@@ -1,0 +1,832 @@
+extends RefCounted
+## Explains why an attempt did not get a full score (spec 15.11): turns a
+## finished attempt into a ranked list of the concrete mistakes it made.
+## Pure and deterministic: no scene tree, no autoloads, no GameEvents.
+##
+##     const AttemptAnalysis := preload("res://src/systems/attempt_analysis.gd")
+##     var analysis: Dictionary = AttemptAnalysis.analyse_session(session)
+##     # or, from plain data:
+##     var analysis: Dictionary = AttemptAnalysis.analyse(level, session.get_attempt_record())
+##
+## INPUT: GameSession.get_attempt_record() (its per-turn digests come from
+## GameSession._record_turn()). analyse() also plays the level's stored
+## solution headlessly as the "best known play": its per-turn scores, the
+## combos it reaches, the operator types it uses and the stock it leaves.
+##
+## RESULT (plain data: Strings, ints, floats, bools, Arrays, Dictionaries; every
+## cell is an [x, y] Array, so it can travel in navigate params):
+##   full_score: bool        won with 3 stars; then `mistakes` is empty
+##   won: bool, outcome: String, score: int, stars: int
+##   star_line: String       the gap to the next star, one sentence
+##   mistakes: Array[Dictionary]   the MAX_SHOWN most costly, ranked
+##   more: int               mistakes left out of `mistakes`
+##   more_text: String       "And 2 more smaller mistakes." ("" when more == 0)
+##   total: int              every mistake found (after merging)
+##   turn_gaps: Array[{turn: int (1-based), score, best, gap}]  turns that
+##                           scored less than the best known play
+##   turn_gap_text: String   one sentence for them ("" when there are none)
+##   markers: Array[{turn: int (1-based, 0 = every turn), cells: [[x, y]...],
+##                   kind: String, text: String}]   for the board, from every
+##                           mistake that has cells (not only the shown ones)
+##   has_reference: bool     the stored solution could be played
+##
+## MISTAKE: {kind: String (KIND_*), turn: int (first turn, 1-based; 0 = the
+## whole level), turns: Array[int], turn_text: String ("on turns 1-3"),
+## cells: Array (of [x, y]), place: String ("row 2, column 5" or ""),
+## count: int, cost: int (estimated points), stars: int (1 when it cost the
+## win), cost_text: String, label: String (a few words), what: String (what
+## happened), try: String (what to try), note: String (the same, said from the
+## marked cell, for the board)}
+##
+## Ranking: win-blocking first, then estimated cost, then turn, kind, cell.
+## Repeats of the same mistake on the same cell are merged ("on turns 1-3").
+##
+## NO SPOILERS: the reference is used only for numbers (scores per turn,
+## stock left) and for WHICH combos and operator types are reachable. Its
+## placements, directions and cells never appear in the result: every cell in
+## the result comes from the attempt itself or from the level's collectors.
+
+const GameTypes := preload("res://src/systems/game_types.gd")
+const LevelData := preload("res://src/levels/level_data.gd")
+const GameSession := preload("res://src/systems/game_session.gd")
+
+## At most this many mistakes are listed; the rest are counted in `more`.
+const MAX_SHOWN: int = 6
+
+const KIND_COLLECTOR: String = "collector"
+const KIND_REQUIRED: String = "required_combo"
+const KIND_OVERLOAD: String = "overload"
+const KIND_STASIS: String = "stasis"
+const KIND_BALANCE: String = "balance"
+const KIND_WALL: String = "wall"
+const KIND_EXIT: String = "exit"
+const KIND_REJECTED: String = "rejected"
+const KIND_TIMEOUT: String = "timeout"
+const KIND_CAP: String = "cap"
+const KIND_HALF_COMBO: String = "half_combo"
+const KIND_COMBO: String = "combo_missed"
+const KIND_PERFECT: String = "perfect"
+const KIND_NEAR_MISS: String = "near_miss"
+const KIND_EFFICIENCY: String = "efficiency"
+const KIND_UNUSED: String = "unused"
+
+## Every kind, in tie-break order (also the order of the pictogram legend).
+const KINDS: Array[String] = [
+	KIND_COLLECTOR, KIND_REQUIRED, KIND_OVERLOAD, KIND_STASIS, KIND_BALANCE,
+	KIND_WALL, KIND_EXIT, KIND_REJECTED, KIND_TIMEOUT, KIND_CAP,
+	KIND_HALF_COMBO, KIND_COMBO, KIND_PERFECT, KIND_NEAR_MISS,
+	KIND_EFFICIENCY, KIND_UNUSED,
+]
+
+## Short spoken / written name of each kind (for legends and announcements).
+const KIND_LABELS: Dictionary = {
+	"collector": "Collector short",
+	"required_combo": "Required combo missing",
+	"overload": "Overload",
+	"stasis": "Stasis",
+	"balance": "Chaos out of balance",
+	"wall": "Hit a wall",
+	"exit": "Left the grid",
+	"rejected": "Wrong collector",
+	"timeout": "Caught in a loop",
+	"cap": "Density over 9 lost",
+	"half_combo": "Combo left half done",
+	"combo_missed": "Combo never triggered",
+	"perfect": "No perfect turn",
+	"near_miss": "Near-miss bonus missed",
+	"efficiency": "Extra operators used",
+	"unused": "Operator never used",
+}
+
+
+## Analyses a finished (or abandoned) session. See the class description.
+static func analyse_session(session: GameSession) -> Dictionary:
+	if session == null or session.level == null:
+		return empty_result()
+	return analyse(session.level, session.get_attempt_record())
+
+
+## Analyses `attempt` (GameSession.get_attempt_record()) on `level`.
+static func analyse(level: LevelData, attempt: Dictionary) -> Dictionary:
+	var result: Dictionary = empty_result()
+	if level == null or not level.is_valid():
+		return result
+	var won: bool = bool(attempt.get("won", false))
+	var stars: int = int(attempt.get("stars", 0))
+	var score: int = int(attempt.get("score", 0))
+	result["won"] = won
+	result["stars"] = stars
+	result["score"] = score
+	result["outcome"] = str(attempt.get("outcome", ""))
+	result["star_line"] = star_line(won, stars, score, level.star_2, level.star_3)
+	if won and stars >= 3:
+		result["full_score"] = true
+		result["star_line"] = "No mistakes."
+		return result
+
+	var reference: Dictionary = play_reference(level)
+	var has_reference: bool = bool(reference.get("ok", false))
+	result["has_reference"] = has_reference
+
+	var items: Array[Dictionary] = []
+	_find_win_blockers(level, attempt, items)
+	_find_turn_mistakes(level, attempt, reference, items)
+	_find_level_mistakes(level, attempt, reference, items)
+
+	var merged: Array[Dictionary] = _merge(items)
+	var points_to_next: int = _points_to_next_star(won, stars, score, level.star_2, level.star_3)
+	for item: Dictionary in merged:
+		_finish_text(level, item, points_to_next)
+	merged.sort_custom(_ranks_before)
+
+	var shown: Array[Dictionary] = []
+	var markers: Array[Dictionary] = []
+	for i: int in merged.size():
+		var item: Dictionary = merged[i]
+		if i < MAX_SHOWN:
+			shown.append(_public(item))
+		var cells: Array = item["cells"]
+		if cells.is_empty():
+			continue
+		var marker_turns: Array = item["turns"]
+		if marker_turns.is_empty():
+			marker_turns = [0]
+		for marker_turn: int in marker_turns:
+			markers.append({
+				"turn": marker_turn,
+				"cells": cells.duplicate(true),
+				"kind": item["kind"],
+				"text": item["note"],
+			})
+	result["mistakes"] = shown
+	result["total"] = merged.size()
+	result["more"] = maxi(0, merged.size() - shown.size())
+	if int(result["more"]) > 0:
+		result["more_text"] = "And %s." % _plural(int(result["more"]), "more smaller mistake", "more smaller mistakes")
+	result["markers"] = markers
+	var gaps: Array[Dictionary] = _turn_gaps(attempt, reference)
+	result["turn_gaps"] = gaps
+	result["turn_gap_text"] = _turn_gap_text(gaps)
+	return result
+
+
+## The result for "nothing to say" (also used for invalid input).
+static func empty_result() -> Dictionary:
+	return {
+		"full_score": false, "won": false, "outcome": "", "score": 0, "stars": 0,
+		"star_line": "", "mistakes": [], "more": 0, "more_text": "", "total": 0,
+		"turn_gaps": [], "turn_gap_text": "", "markers": [], "has_reference": false,
+	}
+
+
+## One sentence about the next star.
+static func star_line(won: bool, stars: int, score: int, star_2: int, star_3: int) -> String:
+	if not won:
+		return "No stars this time: the first star comes with the win, so the mistakes that cost the win come first."
+	if stars >= 3:
+		return "No mistakes."
+	var target: int = star_2 if stars < 2 else star_3
+	var next_star: int = 2 if stars < 2 else 3
+	return "%s short of %d stars (%s needed)." % [_plural(maxi(0, target - score), "point", "points"), next_star, _thousands(target)]
+
+
+## Plays the level's stored solution in a fresh session. Returns {ok: bool,
+## turns: the session's turn_records, operators_unused: int, combo_ids:
+## Array[String], types_used: Array[int], score: int}. ok is false when the
+## level has no solution or it does not win.
+static func play_reference(level: LevelData) -> Dictionary:
+	var reference: Dictionary = {"ok": false, "turns": [], "operators_unused": 0, "combo_ids": [], "types_used": [], "score": 0}
+	if level == null or not level.is_valid() or not level.has_solution:
+		return reference
+	var session: GameSession = GameSession.create(level)
+	if session == null:
+		return reference
+	var guard: int = 0
+	while not session.is_finished and guard <= GameTypes.MAX_TURNS:
+		guard += 1
+		if not session.apply_actions(level.solution_actions(session.turn_index)):
+			return reference
+		session.resolve_pulse()
+	var types_used: Array[int] = []
+	for record: Dictionary in session.turn_records:
+		var arrangement: Array = record["arrangement"]
+		for entry: Array in arrangement:
+			var op_type: int = entry[0]
+			if not types_used.has(op_type):
+				types_used.append(op_type)
+	types_used.sort()
+	var combo_ids: Array[String] = []
+	for combo_id: StringName in session.combo_ids_triggered:
+		if not combo_ids.has(String(combo_id)):
+			combo_ids.append(String(combo_id))
+	reference["ok"] = session.outcome == GameTypes.OUTCOME_WIN
+	reference["turns"] = session.turn_records
+	reference["operators_unused"] = session.operators_unused()
+	reference["combo_ids"] = combo_ids
+	reference["types_used"] = types_used
+	reference["score"] = session.score
+	return reference
+
+
+## "turn 2", "turns 1-3", "turns 1, 3 and 5", "turns 1-2 and 4".
+static func turns_text(turns: Array) -> String:
+	if turns.is_empty():
+		return ""
+	var sorted: Array = turns.duplicate()
+	sorted.sort()
+	if sorted.size() == 1:
+		return "turn %d" % int(sorted[0])
+	var parts: PackedStringArray = PackedStringArray()
+	var start: int = int(sorted[0])
+	var last: int = start
+	for i: int in range(1, sorted.size() + 1):
+		var value: int = int(sorted[i]) if i < sorted.size() else -100
+		if value == last + 1:
+			last = value
+			continue
+		parts.append(str(start) if start == last else "%d-%d" % [start, last])
+		start = value
+		last = value
+	if parts.size() == 1:
+		return "turns %s" % parts[0]
+	return "turns %s and %s" % [", ".join(parts.slice(0, parts.size() - 1)), parts[parts.size() - 1]]
+
+
+## "row 2, column 5" for an [x, y] cell (rows and columns count from 1).
+static func cell_text(cell: Array) -> String:
+	if cell.size() < 2:
+		return ""
+	return "row %d, column %d" % [int(cell[1]) + 1, int(cell[0]) + 1]
+
+
+# ----------------------------------------------------------------------------
+# Finding mistakes. Every finder appends raw items:
+#   {kind, key (merge key), turns: [int], cells: [[x, y]], count, cost, stars,
+#    data: Dictionary (what the text needs)}
+# ----------------------------------------------------------------------------
+
+static func _item(kind: String, key: String, turn: int, cells: Array, count: int, cost: int, stars: int, data: Dictionary) -> Dictionary:
+	return {
+		"kind": kind, "key": "%s|%s" % [kind, key],
+		"turns": [] if turn <= 0 else [turn], "cells": cells,
+		"count": count, "cost": cost, "stars": stars, "data": data,
+	}
+
+
+## Mistakes that cost the win: collectors short, required combos, the chaos
+## that ended the level.
+static func _find_win_blockers(level: LevelData, attempt: Dictionary, items: Array[Dictionary]) -> void:
+	var won: bool = bool(attempt.get("won", false))
+	if won:
+		return
+	var outcome: String = str(attempt.get("outcome", ""))
+	var turns: Array = attempt.get("turns", [])
+	var last_turn: int = turns.size()
+	var chaos: float = float(attempt.get("chaos", GameTypes.DEFAULT_CHAOS_START))
+	if outcome == String(GameTypes.OUTCOME_OVERLOAD):
+		items.append(_item(KIND_OVERLOAD, "", last_turn, [], 1, 0, 1, {"chaos": chaos, "limit": level.overload_threshold}))
+		return
+	if outcome == String(GameTypes.OUTCOME_STASIS):
+		items.append(_item(KIND_STASIS, "", last_turn, [], 1, 0, 1, {"chaos": chaos, "limit": level.stagnation_threshold}))
+		return
+	var zones: Array = attempt.get("zones", [])
+	for zone: Dictionary in zones:
+		var delivered: int = int(zone.get("delivered", 0))
+		var required: int = int(zone.get("required", 0))
+		if delivered >= required:
+			continue
+		var pos: Array = zone.get("pos", [0, 0])
+		var index: int = int(zone.get("zone_index", 0))
+		# Combine with the losses: density of an accepted type lost anywhere.
+		var lost_accepted: int = 0
+		if index >= 0 and index < level.collectors.size():
+			var accepts: Array[int] = level.collectors[index].accepts
+			for record: Dictionary in turns:
+				var losses: Array = record.get("losses", [])
+				for loss: Dictionary in losses:
+					if accepts.has(int(loss.get("type", -1))):
+						lost_accepted += int(loss.get("density", 0))
+		items.append(_item(KIND_COLLECTOR, str(index), 0, [pos.duplicate()], required - delivered, 0, 1,
+				{"delivered": delivered, "required": required, "zone_index": index, "lost_accepted": lost_accepted}))
+	var triggered: Array = attempt.get("combo_ids", [])
+	for combo_id: StringName in level.required_combos:
+		if triggered.has(String(combo_id)):
+			continue
+		items.append(_item(KIND_REQUIRED, String(combo_id), 0, [], 1, 0, 1, {"combo": String(combo_id)}))
+	# All turns played but chaos outside the band at the end: no win.
+	if bool(attempt.get("entropy_enabled", false)) and last_turn > 0:
+		var final_record: Dictionary = turns[last_turn - 1]
+		if not bool(final_record.get("in_equilibrium", true)):
+			var side: String = "above" if chaos > level.equilibrium_max else "below"
+			items.append(_item(KIND_BALANCE, side + "|final", last_turn, [], 1, 0, 1, {"chaos": chaos, "side": side, "final": true}))
+
+
+## Per-turn mistakes: losses, the cap, half-done combos, chaos, perfect turns.
+static func _find_turn_mistakes(level: LevelData, attempt: Dictionary, reference: Dictionary, items: Array[Dictionary]) -> void:
+	var has_reference: bool = bool(reference.get("ok", false))
+	var reference_turns: Array = reference.get("turns", [])
+	var combos_worth_finishing: Array[String] = _combos_worth_finishing(level, reference)
+	var turns: Array = attempt.get("turns", [])
+	var entropy_on: bool = bool(attempt.get("entropy_enabled", false))
+	for record: Dictionary in turns:
+		var turn: int = int(record.get("turn", 0)) + 1
+		var multiplier: int = maxi(1, int(record.get("multiplier", 1)))
+		var collected_points: int = int(record.get("collected_points", 0))
+
+		var losses: Array = record.get("losses", [])
+		for loss: Dictionary in losses:
+			var reason: String = str(loss.get("reason", ""))
+			var kind: String = KIND_EXIT
+			match reason:
+				"wall": kind = KIND_WALL
+				"rejected": kind = KIND_REJECTED
+				"timeout": kind = KIND_TIMEOUT
+			var cell: Array = loss.get("cell", [0, 0])
+			var count: int = int(loss.get("count", 1))
+			var density: int = int(loss.get("density", count))
+			var particle_type: int = int(loss.get("type", 0))
+			var key: String = "%d,%d" % [int(cell[0]), int(cell[1])]
+			if kind == KIND_REJECTED:
+				key += "|%d" % particle_type
+			items.append(_item(kind, key, turn, [cell.duplicate()], count,
+					density * GameTypes.POINTS_PER_DENSITY * multiplier, 0,
+					{"density": density, "types": [particle_type]}))
+
+		var capped: Array = record.get("capped", [])
+		for cap: Dictionary in capped:
+			var cap_cell: Array = cap.get("cell", [0, 0])
+			var units: int = int(cap.get("units", 0))
+			items.append(_item(KIND_CAP, "%d,%d" % [int(cap_cell[0]), int(cap_cell[1])], turn, [cap_cell.duplicate()],
+					units, units * GameTypes.POINTS_PER_DENSITY * multiplier, 0, {"density": units}))
+
+		var endings: Array = record.get("endings", [])
+		for ending: Dictionary in endings:
+			var chain: Array = ending.get("chain", [])
+			var half: Dictionary = _half_combo(chain, combos_worth_finishing)
+			if half.is_empty():
+				continue
+			var combo: Dictionary = GameTypes.combo_by_id(StringName(str(half["combo"])))
+			var combo_multiplier: int = int(combo.get("multiplier", 1))
+			var cost: int = int(combo.get("bonus", 0)) + collected_points * maxi(0, combo_multiplier - multiplier)
+			var end_cell: Array = ending.get("cell", [0, 0])
+			items.append(_item(KIND_HALF_COMBO, "%s|%d,%d" % [str(half["combo"]), int(end_cell[0]), int(end_cell[1])],
+					turn, [end_cell.duplicate()], int(ending.get("count", 1)), cost, 0, half))
+
+		var in_band: bool = bool(record.get("in_equilibrium", true))
+		var is_last: bool = turn == turns.size() and str(attempt.get("outcome", "")) != ""
+		if entropy_on and not in_band and not is_last:
+			var chaos_after: float = float(record.get("chaos_after", 50.0))
+			var side: String = "above" if chaos_after > level.equilibrium_max else "below"
+			var only_chaos: bool = int(record.get("collected", 0)) > 0 and int(record.get("lost", 0)) == 0
+			items.append(_item(KIND_BALANCE, side, turn, [], 1,
+					GameTypes.PERFECT_TURN_BONUS if only_chaos else 0, 0, {"chaos": chaos_after, "side": side}))
+
+		if not bool(record.get("perfect", false)):
+			var reference_perfect: bool = true
+			if has_reference:
+				var index: int = turn - 1
+				reference_perfect = index < reference_turns.size() and bool((reference_turns[index] as Dictionary).get("perfect", false))
+			if reference_perfect:
+				var why: String = ""
+				if int(record.get("lost", 0)) > 0:
+					why = "lost"
+				elif int(record.get("collected", 0)) == 0:
+					why = "nothing"
+				if not why.is_empty():
+					items.append(_item(KIND_PERFECT, why, turn, [], 1, GameTypes.PERFECT_TURN_BONUS, 0, {"why": why}))
+
+
+## Whole-level mistakes: combos never triggered, end bonuses, unused operators.
+static func _find_level_mistakes(level: LevelData, attempt: Dictionary, reference: Dictionary, items: Array[Dictionary]) -> void:
+	var has_reference: bool = bool(reference.get("ok", false))
+	var won: bool = bool(attempt.get("won", false))
+	var triggered: Array = attempt.get("combo_ids", [])
+
+	# Reachable combos never triggered (not required ones: those are win blockers,
+	# and not ones a half-done entry already explains).
+	var half_done: Array[String] = []
+	for item: Dictionary in items:
+		if str(item["kind"]) == KIND_HALF_COMBO:
+			var data: Dictionary = item["data"]
+			half_done.append(str(data["combo"]))
+	var reachable: Array = reference.get("combo_ids", []) if has_reference else []
+	for combo_id: Variant in reachable:
+		var id_text: String = str(combo_id)
+		if triggered.has(id_text) or half_done.has(id_text) or level.required_combos.has(StringName(id_text)):
+			continue
+		var combo: Dictionary = GameTypes.combo_by_id(StringName(id_text))
+		items.append(_item(KIND_COMBO, id_text, 0, [], 1, int(combo.get("bonus", 0)), 0, {"combo": id_text}))
+
+	if won and bool(attempt.get("entropy_enabled", false)) and int(attempt.get("near_miss_bonus", 0)) == 0:
+		items.append(_item(KIND_NEAR_MISS, "", 0, [], 1, GameTypes.NEAR_MISS_BONUS, 0,
+				{"chaos": float(attempt.get("chaos", 50.0))}))
+
+	if won and has_reference:
+		var extra: int = int(reference.get("operators_unused", 0)) - int(attempt.get("operators_unused", 0))
+		if extra > 0:
+			items.append(_item(KIND_EFFICIENCY, "", 0, [], extra, extra * GameTypes.UNUSED_OPERATOR_BONUS, 0, {}))
+
+	if has_reference:
+		var used: Array[int] = []
+		var turns: Array = attempt.get("turns", [])
+		for record: Dictionary in turns:
+			var arrangement: Array = record.get("arrangement", [])
+			for entry: Array in arrangement:
+				var op_type: int = int(entry[0])
+				if not used.has(op_type):
+					used.append(op_type)
+		var reference_types: Array = reference.get("types_used", [])
+		for op_type: int in GameTypes.OP_TYPE_COUNT:
+			if level.stock_of(op_type) <= 0 or used.has(op_type) or not reference_types.has(op_type):
+				continue
+			items.append(_item(KIND_UNUSED, str(op_type), 0, [], level.stock_of(op_type), 0, 0, {"op": op_type}))
+
+
+## Combos a half-done chain is worth reporting for: every operator of the combo
+## is in stock, and the combo is required or the best known play reaches it
+## (without a reference: every combo the stock allows).
+static func _combos_worth_finishing(level: LevelData, reference: Dictionary) -> Array[String]:
+	var worth: Array[String] = []
+	var has_reference: bool = bool(reference.get("ok", false))
+	var reachable: Array = reference.get("combo_ids", [])
+	for combo: Dictionary in GameTypes.COMBOS:
+		var combo_id: StringName = combo["id"]
+		var sequence: Array = combo["sequence"]
+		var stocked: bool = true
+		for op_type: int in sequence:
+			if level.stock_of(op_type) <= 0:
+				stocked = false
+		if not stocked:
+			continue
+		if level.required_combos.has(combo_id) or not has_reference or reachable.has(String(combo_id)):
+			worth.append(String(combo_id))
+	return worth
+
+
+## The combo `chain` (an operator history) came closest to finishing without
+## finishing it: {combo: String, done: int, missing: int, next_op: int,
+## chain: Array[int]}, or {} when it is not on the way to any combo in
+## `worth`, or more than two operators short.
+static func _half_combo(chain: Array, worth: Array[String]) -> Dictionary:
+	var best: Dictionary = {}
+	for combo: Dictionary in GameTypes.COMBOS:
+		var combo_id: String = String(combo["id"])
+		if not worth.has(combo_id):
+			continue
+		var sequence: Array = combo["sequence"]
+		# Longest suffix of the chain that is a PROPER prefix of the sequence.
+		for length: int in range(mini(sequence.size() - 1, chain.size()), 0, -1):
+			var offset: int = chain.size() - length
+			var matches: bool = true
+			for i: int in length:
+				if int(chain[offset + i]) != int(sequence[i]):
+					matches = false
+					break
+			if not matches:
+				continue
+			var missing: int = sequence.size() - length
+			if missing > 2:
+				break
+			var better: bool = best.is_empty() or missing < int(best["missing"]) \
+					or (missing == int(best["missing"]) and int(combo["bonus"]) > int(best["bonus"]))
+			if better:
+				best = {
+					"combo": combo_id, "done": length, "missing": missing,
+					"next_op": int(sequence[length]), "bonus": int(combo["bonus"]),
+					"chain": chain.slice(offset),
+				}
+			break
+	return best
+
+
+# ----------------------------------------------------------------------------
+# Merging, text, ranking
+# ----------------------------------------------------------------------------
+
+## Merges items with the same key: turns joined, counts and costs summed.
+static func _merge(items: Array[Dictionary]) -> Array[Dictionary]:
+	var by_key: Dictionary[String, Dictionary] = {}
+	var order: Array[String] = []
+	for item: Dictionary in items:
+		var key: String = item["key"]
+		if not by_key.has(key):
+			var copy: Dictionary = item.duplicate(true)
+			by_key[key] = copy
+			order.append(key)
+			continue
+		var merged: Dictionary = by_key[key]
+		var turns: Array = merged["turns"]
+		for turn: int in item["turns"]:
+			if not turns.has(turn):
+				turns.append(turn)
+		turns.sort()
+		merged["count"] = int(merged["count"]) + int(item["count"])
+		merged["cost"] = int(merged["cost"]) + int(item["cost"])
+		merged["stars"] = maxi(int(merged["stars"]), int(item["stars"]))
+		var data: Dictionary = merged["data"]
+		var more: Dictionary = item["data"]
+		if data.has("density"):
+			data["density"] = int(data["density"]) + int(more.get("density", 0))
+		if data.has("types"):
+			var types: Array = data["types"]
+			for particle_type: int in more.get("types", []):
+				if not types.has(particle_type):
+					types.append(particle_type)
+		if data.has("chaos") and more.has("chaos"):
+			var side: String = str(data.get("side", "above"))
+			var a: float = float(data["chaos"])
+			var b: float = float(more["chaos"])
+			data["chaos"] = maxf(a, b) if side == "above" else minf(a, b)
+	var merged_items: Array[Dictionary] = []
+	for key: String in order:
+		merged_items.append(by_key[key])
+	return merged_items
+
+
+## Sorting: win blockers, then cost, then first turn, kind order, cell, key.
+static func _ranks_before(a: Dictionary, b: Dictionary) -> bool:
+	if int(a["stars"]) != int(b["stars"]):
+		return int(a["stars"]) > int(b["stars"])
+	if int(a["cost"]) != int(b["cost"]):
+		return int(a["cost"]) > int(b["cost"])
+	var turn_a: int = _first_turn(a)
+	var turn_b: int = _first_turn(b)
+	if turn_a != turn_b:
+		return turn_a < turn_b
+	var kind_a: int = KINDS.find(str(a["kind"]))
+	var kind_b: int = KINDS.find(str(b["kind"]))
+	if kind_a != kind_b:
+		return kind_a < kind_b
+	return str(a["key"]) < str(b["key"])
+
+
+static func _first_turn(item: Dictionary) -> int:
+	var turns: Array = item["turns"]
+	return 0 if turns.is_empty() else int(turns[0])
+
+
+## The mistake as the result lists it (no internal fields).
+static func _public(item: Dictionary) -> Dictionary:
+	return {
+		"kind": item["kind"], "turn": _first_turn(item), "turns": (item["turns"] as Array).duplicate(),
+		"turn_text": item["turn_text"], "cells": (item["cells"] as Array).duplicate(true),
+		"place": item["place"], "count": item["count"], "cost": item["cost"],
+		"stars": item["stars"], "cost_text": item["cost_text"], "label": item["label"],
+		"what": item["what"], "try": item["try"], "note": item["note"],
+	}
+
+
+## Fills label, turn_text, place, cost_text, what, try and note.
+static func _finish_text(level: LevelData, item: Dictionary, points_to_next: int) -> void:
+	var kind: String = item["kind"]
+	var data: Dictionary = item["data"]
+	var count: int = item["count"]
+	var turns: Array = item["turns"]
+	var cells: Array = item["cells"]
+	var on_turns: String = ("on " + turns_text(turns)) if not turns.is_empty() else ""
+	var place: String = cell_text(cells[0]) if not cells.is_empty() else ""
+	var what: String = ""
+	var try_text: String = ""
+	var note: String = ""
+	match kind:
+		KIND_COLLECTOR:
+			var zone_text: String = _zone_text(level, int(data["zone_index"]))
+			what = "The collector at %s%s received %d of %d density." % [place, zone_text, int(data["delivered"]), int(data["required"])]
+			var lost_on_way: int = int(data.get("lost_accepted", 0))
+			if lost_on_way > 0:
+				try_text = "It needs %d more density, and %d density of a type it accepts was lost on the way: fix the losses listed here first." % [count, lost_on_way]
+			else:
+				try_text = "It needs %d more density: route more particles of a type it accepts there, or merge them with an Adder [+] on the way." % count
+			note = "This collector received %d of %d density." % [int(data["delivered"]), int(data["required"])]
+		KIND_REQUIRED:
+			var combo: Dictionary = GameTypes.combo_by_id(StringName(str(data["combo"])))
+			what = "This level needs %s, and it was never triggered." % str(combo.get("name", data["combo"]))
+			try_text = "One particle has to pass %s, in that order." % _sequence_text(combo.get("sequence", []))
+		KIND_OVERLOAD:
+			what = "Chaos reached %s at the end of turn %d, at or past the overload limit of %s, so the level stopped." % [
+				_percent(float(data["chaos"])), _first_turn(item), _percent(float(data["limit"]))]
+			try_text = "Lose fewer particles and use fewer Multipliers [*] and Dividers [/] before then; collecting, merging and resolving lower chaos."
+		KIND_STASIS:
+			what = "Chaos fell to %s at the end of turn %d, at or below the stasis limit of %s, so the level stopped." % [
+				_percent(float(data["chaos"])), _first_turn(item), _percent(float(data["limit"]))]
+			try_text = "Keep some energy in the grid: fewer Adders [+] and Subtractors [-], or a Multiplier [*] or Divider [/] somewhere."
+		KIND_BALANCE:
+			var side: String = data["side"]
+			if bool(data.get("final", false)):
+				what = "The last turn ended with chaos at %s, %s the equilibrium zone of %s to %s, so the level could not be won." % [
+					_percent(float(data["chaos"])), side, _percent(level.equilibrium_min), _percent(level.equilibrium_max)]
+			else:
+				what = "Chaos ended %s the equilibrium zone (%s to %s) %s, reaching %s." % [
+					side, _percent(level.equilibrium_min), _percent(level.equilibrium_max), on_turns, _percent(float(data["chaos"]))]
+			if side == "above":
+				try_text = "Lower chaos: collect more, lose fewer, and merge with an Adder [+] or resolve with a Subtractor [-]."
+			else:
+				try_text = "Raise chaos: fewer Adders [+] and Subtractors [-], or add a Multiplier [*] or a Divider [/]."
+		KIND_WALL:
+			what = "%s ran into a wall after %s %s." % [_particles(count, int(data["density"])), place, on_turns]
+			try_text = "Place or turn an operator on that path so they bend before the wall."
+			note = "%s ran into a wall after this cell %s." % [_particles(count, int(data["density"])), on_turns]
+		KIND_EXIT:
+			what = "%s left the grid from %s %s." % [_particles(count, int(data["density"])), place, on_turns]
+			try_text = "Place or turn an operator on that path so they bend before the edge."
+			note = "%s left the grid from this cell %s." % [_particles(count, int(data["density"])), on_turns]
+		KIND_REJECTED:
+			var names: String = _type_names(data["types"])
+			var zone_index: int = _zone_at(level, cells[0])
+			var turned: String = _particles(count, int(data["density"]), names)
+			what = "The collector at %s%s turned away %s %s." % [place, _zone_text(level, zone_index), turned, on_turns]
+			try_text = "Send %s particles to a collector that accepts them, or turn them away from this one." % names
+			note = "This collector turned away %s %s." % [turned, on_turns]
+		KIND_TIMEOUT:
+			what = "%s were still moving near %s when the cascade hit its step limit %s: they were caught in a loop." % [
+				_particles(count, int(data["density"])), place, on_turns]
+			try_text = "Give the loop a way out: turn one of its operators towards a collector."
+			note = "%s were caught in a loop here %s." % [_particles(count, int(data["density"])), on_turns]
+		KIND_CAP:
+			what = "Merging at the operator on %s went over the density cap of 9, and %d density was lost %s." % [place, count, on_turns]
+			try_text = "Merge fewer or smaller particles there, or send part of the flow another way."
+			note = "Merging here went over 9, and %d density was lost %s." % [count, on_turns]
+		KIND_HALF_COMBO:
+			var combo_name: String = GameTypes.combo_name(StringName(str(data["combo"])))
+			var combo_info: Dictionary = GameTypes.combo_by_id(StringName(str(data["combo"])))
+			var missing: int = data["missing"]
+			var short: String = "one operator" if missing == 1 else "two operators"
+			var history: String = _sequence_text(data["chain"])
+			what = "%s passed %s and stopped %s short of %s %s (last operator at %s)." % [
+				_plural(count, "particle", "particles"), history, short, combo_name, on_turns, place]
+			try_text = "Put %s on their path after that operator to finish %s (x%d, +%d)." % [
+				_with_article(int(data["next_op"])) if missing == 1 else "the rest of the sequence, starting with %s," % _with_article(int(data["next_op"])),
+				combo_name, int(combo_info.get("multiplier", 1)), int(combo_info.get("bonus", 0))]
+			if int(data["next_op"]) == GameTypes.OpType.ADDER:
+				try_text += " An Adder only counts when two or more particles of one type reach it together."
+			note = "After this operator %s stopped %s short of %s %s." % [_plural(count, "particle", "particles"), short, combo_name, on_turns]
+		KIND_COMBO:
+			var missed: Dictionary = GameTypes.combo_by_id(StringName(str(data["combo"])))
+			what = "%s (x%d, +%d) was never triggered; the best known play reaches it." % [
+				str(missed.get("name", data["combo"])), int(missed.get("multiplier", 1)), int(missed.get("bonus", 0))]
+			try_text = "One particle has to pass %s, in that order." % _sequence_text(missed.get("sequence", []))
+		KIND_PERFECT:
+			var why: String = "particles were lost" if str(data["why"]) == "lost" else "nothing was collected"
+			what = "No perfect-turn bonus %s (+%d each): %s." % [on_turns, GameTypes.PERFECT_TURN_BONUS, why]
+			try_text = "A turn with at least one collection, no losses and chaos in the equilibrium zone earns +%d." % GameTypes.PERFECT_TURN_BONUS
+		KIND_NEAR_MISS:
+			what = "Chaos ended at %s, not within %d of an edge of the equilibrium zone (%s to %s), so the near-miss bonus (+%d) was missed." % [
+				_percent(float(data["chaos"])), roundi(GameTypes.NEAR_MISS_MARGIN), _percent(level.equilibrium_min),
+				_percent(level.equilibrium_max), GameTypes.NEAR_MISS_BONUS]
+			try_text = "On the last turn, finish with chaos just inside the zone: within %d of either edge." % roundi(GameTypes.NEAR_MISS_MARGIN)
+		KIND_EFFICIENCY:
+			what = "You placed %s than the best known play needs; each operator left in stock is worth +%d." % [
+				_plural(count, "operator more", "operators more"), GameTypes.UNUSED_OPERATOR_BONUS]
+			try_text = "Look for an operator that does not change where particles end up, and take it off."
+		KIND_UNUSED:
+			var op_type: int = data["op"]
+			what = "You never placed %s (%d in stock); the best known play uses one." % [_op_text(op_type), count]
+			try_text = "Think about what %s does to the flow and where that would help." % _op_text(op_type)
+	if note.is_empty():
+		note = what
+	item["label"] = str(KIND_LABELS.get(kind, kind))
+	item["turn_text"] = on_turns
+	item["place"] = place
+	item["what"] = what
+	item["try"] = try_text
+	item["note"] = "Last attempt: " + note
+	item["cost_text"] = _cost_text(int(item["cost"]), int(item["stars"]), points_to_next)
+
+
+static func _cost_text(cost: int, stars: int, points_to_next: int) -> String:
+	if stars > 0:
+		return "Cost the win"
+	if cost <= 0:
+		return ""
+	var text: String = "About %s" % _plural(cost, "point", "points")
+	if points_to_next > 0 and cost >= points_to_next:
+		text += ", enough for the next star"
+	return text
+
+
+static func _points_to_next_star(won: bool, stars: int, score: int, star_2: int, star_3: int) -> int:
+	if not won or stars >= 3:
+		return 0
+	return maxi(0, (star_2 if stars < 2 else star_3) - score)
+
+
+static func _turn_gaps(attempt: Dictionary, reference: Dictionary) -> Array[Dictionary]:
+	var gaps: Array[Dictionary] = []
+	if not bool(reference.get("ok", false)):
+		return gaps
+	var reference_turns: Array = reference.get("turns", [])
+	var turns: Array = attempt.get("turns", [])
+	for index: int in reference_turns.size():
+		var best: int = int((reference_turns[index] as Dictionary).get("score_gained", 0))
+		var played: bool = index < turns.size()
+		var scored: int = int((turns[index] as Dictionary).get("score_gained", 0)) if played else 0
+		if best > scored:
+			gaps.append({"turn": index + 1, "score": scored, "best": best, "gap": best - scored, "played": played})
+	return gaps
+
+
+static func _turn_gap_text(gaps: Array[Dictionary]) -> String:
+	if gaps.is_empty():
+		return ""
+	var parts: PackedStringArray = PackedStringArray()
+	var not_played: Array = []
+	for gap: Dictionary in gaps:
+		if bool(gap.get("played", true)):
+			parts.append("%s on turn %d" % [_thousands(int(gap["gap"])), int(gap["turn"])])
+		else:
+			not_played.append(int(gap["turn"]))
+	var text: String = ""
+	if not parts.is_empty():
+		var joined: String = parts[0]
+		if parts.size() > 1:
+			joined = "%s and %s" % [", ".join(parts.slice(0, parts.size() - 1)), parts[parts.size() - 1]]
+		text = "Points behind the best known play: %s." % joined
+	if not not_played.is_empty():
+		var rest: String = turns_text(not_played)
+		var sentence: String = "%s%s %s never played." % [
+			rest.substr(0, 1).to_upper(), rest.substr(1), "were" if not_played.size() > 1 else "was"]
+		text = sentence if text.is_empty() else "%s %s" % [text, sentence]
+	return text
+
+
+# ----------------------------------------------------------------------------
+# Small text helpers
+# ----------------------------------------------------------------------------
+
+## "3 particles", "2 Blue square particles (5 density)".
+static func _particles(count: int, density: int, adjective: String = "") -> String:
+	var noun: String = "particle" if count == 1 else "particles"
+	if not adjective.is_empty():
+		noun = "%s %s" % [adjective, noun]
+	var text: String = "%s %s" % [_thousands(count), noun]
+	if density != count:
+		text += " (%d density)" % density
+	return text
+
+
+static func _plural(count: int, one: String, many: String) -> String:
+	return "%s %s" % [_thousands(count), one if count == 1 else many]
+
+
+static func _thousands(value: int) -> String:
+	var digits: String = str(absi(value))
+	var out: String = ""
+	while digits.length() > 3:
+		out = "," + digits.substr(digits.length() - 3) + out
+		digits = digits.substr(0, digits.length() - 3)
+	return ("-" if value < 0 else "") + digits + out
+
+
+static func _percent(value: float) -> String:
+	return "%d%%" % roundi(value)
+
+
+static func _op_text(op_type: int) -> String:
+	return "%s [%s]" % [GameTypes.op_name(op_type), GameTypes.op_symbol(op_type)]
+
+
+static func _with_article(op_type: int) -> String:
+	var name: String = GameTypes.op_name(op_type)
+	var article: String = "an" if "AEIOU".contains(name.substr(0, 1)) else "a"
+	return "%s %s" % [article, _op_text(op_type)]
+
+
+static func _sequence_text(sequence: Array) -> String:
+	var parts: PackedStringArray = PackedStringArray()
+	for op_type: Variant in sequence:
+		parts.append(_op_text(int(op_type)))
+	if parts.size() <= 1:
+		return "".join(parts)
+	return "%s then %s" % [", ".join(parts.slice(0, parts.size() - 1)), parts[parts.size() - 1]]
+
+
+## "Red (circle) and Blue (square)": colour AND shape, never colour alone.
+static func _type_names(types: Array) -> String:
+	var parts: PackedStringArray = PackedStringArray()
+	var sorted: Array = types.duplicate()
+	sorted.sort()
+	for particle_type: Variant in sorted:
+		var type_index: int = int(particle_type)
+		parts.append("%s %s" % [GameTypes.particle_type_name(type_index), GameTypes.PARTICLE_SHAPE_NAMES[clampi(type_index, 0, GameTypes.PARTICLE_SHAPE_NAMES.size() - 1)]])
+	if parts.size() <= 1:
+		return "".join(parts)
+	return "%s and %s" % [", ".join(parts.slice(0, parts.size() - 1)), parts[parts.size() - 1]]
+
+
+static func _zone_at(level: LevelData, cell: Array) -> int:
+	if cell.size() < 2:
+		return -1
+	for collector: LevelData.CollectorDef in level.collectors:
+		if collector.pos == Vector2i(int(cell[0]), int(cell[1])):
+			return collector.index
+	return -1
+
+
+## " (accepts Red circle)" for a collector index, "" when unknown or any type.
+static func _zone_text(level: LevelData, zone_index: int) -> String:
+	if zone_index < 0 or zone_index >= level.collectors.size():
+		return ""
+	var accepts: Array[int] = level.collectors[zone_index].accepts
+	if accepts.size() >= GameTypes.PARTICLE_TYPE_COUNT:
+		return ""
+	return " (accepts %s)" % _type_names(accepts)

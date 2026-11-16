@@ -5,6 +5,34 @@
   "world": 1,
   "intro": "Each collector accepts only its own colour; any other particle that enters is lost. An Adder turns every particle that reaches it, whatever its colour.",
   "hint": "An Adder where the two paths cross would turn both colours, so give one colour a longer way round.",
+  "tutorial": [
+    {
+      "caption": "A [collector:collector] takes | its own [red:colour]",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right"}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"]}]
+      }
+    },
+    {
+      "caption": "[blue:Any other colour] | is [bad:lost]",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "blue", "direction": "right"}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"]}]
+      }
+    },
+    {
+      "caption": "An [adder:Adder] turns | every colour",
+      "cue": "turn",
+      "demo": {
+        "grid_size": [5, 4],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right"}, {"position": [4, 1], "type": "blue", "direction": "left"}],
+        "collection_zones": [{"position": [2, 3], "accepts": ["red"]}],
+        "operators": [{"type": "adder", "pos": [2, 1], "dir": "down"}]
+      }
+    }
+  ],
   "grid_size": [6, 6],
   "operators_available": {
     "adder": 3,

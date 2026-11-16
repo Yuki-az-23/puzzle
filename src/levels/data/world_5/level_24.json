@@ -1,0 +1,69 @@
+{
+  "id": "level_24",
+  "number": 24,
+  "name": "The Gauntlet",
+  "world": 5,
+  "intro": "Three waves, each harder than the last, and only one of each operator: rebuild your machine for every wave. Divider, Adder, Multiplier, Subtractor in a row is the Full Spectrum combo: it scores x5, but it heats the gauge.",
+  "hint": "The gauge has room for the hot four-operator chain only once, so decide which wave deserves it and answer the others with cooler combos.",
+  "tutorial": [
+    {
+      "caption": "Three waves, | each one harder",
+      "point": "wave"
+    },
+    {
+      "caption": "[divider:Divide], [adder:add], [multiplier:copy], [subtractor:subtract]: | [combo:Full Spectrum x5]",
+      "demo": {
+        "grid_size": [7, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [6]}],
+        "collection_zones": [{"position": [6, 1], "accepts": ["red"], "required": 6}],
+        "operators": [{"type": "divider", "pos": [1, 1], "dir": "right"}, {"type": "adder", "pos": [2, 1], "dir": "right"}, {"type": "multiplier", "pos": [3, 1], "dir": "right"}, {"type": "subtractor", "pos": [5, 1], "dir": "right"}]
+      }
+    },
+    {
+      "caption": "The full chain | pushes [chaos:chaos] up",
+      "cue": "end",
+      "demo": {
+        "grid_size": [7, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 9, "wave": [2]}],
+        "collection_zones": [{"position": [6, 1], "accepts": ["red", "blue"], "required": 18}],
+        "operators": [{"type": "divider", "pos": [1, 1], "dir": "right"}, {"type": "adder", "pos": [2, 1], "dir": "right"}, {"type": "multiplier", "pos": [3, 1], "dir": "right"}, {"type": "subtractor", "pos": [5, 1], "dir": "right"}],
+        "entropy": {"start": 45}
+      }
+    },
+    {
+      "caption": "One of each: | rebuild every wave",
+      "point": "tray"
+    }
+  ],
+  "grid_size": [12, 10],
+  "operators_available": {"adder": 1, "subtractor": 1, "multiplier": 1, "divider": 1},
+  "sources": [
+    {"position": [0, 4], "type": "red", "direction": "right", "density": 1, "wave": [8, 0, 8]},
+    {"position": [6, 0], "type": "blue", "direction": "down", "density": 9, "wave": [0, 3, 0]},
+    {"position": [11, 7], "type": "green", "direction": "left", "density": 6, "wave": [0, 0, 3]}
+  ],
+  "collection_zones": [
+    {"position": [9, 9], "accepts": ["red", "blue", "green", "yellow"], "required": 34}
+  ],
+  "obstacles": [],
+  "entropy": {"equilibrium_min": 46, "equilibrium_max": 54, "overload_threshold": 63, "stagnation_threshold": 37, "start": 48},
+  "turns": 3,
+  "stars": {"1_star": 2030, "2_star": 4070, "3_star": 6100},
+  "solution": [
+    {"turn": 0, "actions": [
+      {"op": "place", "type": "divider", "pos": [3, 4], "dir": "right"},
+      {"op": "place", "type": "adder", "pos": [5, 4], "dir": "right"},
+      {"op": "place", "type": "subtractor", "pos": [9, 4], "dir": "down"}
+    ]},
+    {"turn": 1, "actions": [
+      {"op": "place", "type": "multiplier", "pos": [6, 4], "dir": "right"}
+    ]},
+    {"turn": 2, "actions": [
+      {"op": "move", "from": [9, 4], "to": [9, 8]},
+      {"op": "move", "from": [5, 4], "to": [9, 4]},
+      {"op": "rotate", "pos": [9, 4], "dir": "down"},
+      {"op": "move", "from": [6, 4], "to": [9, 7]},
+      {"op": "rotate", "pos": [9, 7], "dir": "down"}
+    ]}
+  ]
+}

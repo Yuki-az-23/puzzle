@@ -5,6 +5,31 @@
   "world": 3,
   "intro": "New operator: the Multiplier. A density 1 particle that enters it leaves as two copies. Every copy pushes chaos up, so make only as many as the collector needs.",
   "hint": "Order matters: an Adder placed after the Multiplier gathers the copies, an Adder placed before it leaves nothing small to copy.",
+  "tutorial": [
+    {
+      "caption": "The [multiplier:Multiplier]: | one in, two out",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right"}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 2}],
+        "operators": [{"type": "multiplier", "pos": [2, 1], "dir": "right"}]
+      }
+    },
+    {
+      "caption": "Every copy | pushes [chaos:chaos] up",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [3]}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 6}],
+        "operators": [{"type": "multiplier", "pos": [2, 1], "dir": "right"}],
+        "entropy": {"start": 50}
+      }
+    },
+    {
+      "caption": "Make only | what you need",
+      "point": "gauge"
+    }
+  ],
   "grid_size": [8, 8],
   "operators_available": {
     "adder": 1,

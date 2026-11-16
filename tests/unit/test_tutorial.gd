@@ -1,0 +1,505 @@
+extends "res://tests/test_base.gd"
+## The animated tutorial's data and demos (spec 15.10): parsing and
+## validation of a level's "tutorial" (src/levels/tutorial_data.gd, through
+## LevelData), the demos played by the real simulation
+## (src/systems/tutorial_demo.gd), and every shipped level's tutorial: each
+## step loads cleanly, each demo plays as written, and what each demo really
+## does agrees with the words of its caption.
+
+const TutorialData := preload("res://src/levels/tutorial_data.gd")
+const TutorialDemo := preload("res://src/systems/tutorial_demo.gd")
+const KeyBindings := preload("res://src/systems/key_bindings.gd")
+
+## Levels whose captions are held to 2-7 words here. World 5 (21-25) is
+## written separately; the parser still warns there above MAX_CAPTION_WORDS.
+const SHORT_CAPTION_LEVELS: int = 20
+
+
+func _path(n: int) -> String:
+	return "res://src/levels/data/world_%d/level_%02d.json" % [GameTypes.world_of(n), n]
+
+
+## A 5x3 demo: red source at [0, 1] going right, red collector at [4, 1].
+func _demo(overrides: Dictionary = {}) -> Dictionary:
+	var demo: Dictionary = {
+		"grid_size": [5, 3],
+		"sources": [{"position": [0, 1], "type": "red", "direction": "right"}],
+		"collection_zones": [{"position": [4, 1], "accepts": ["red"]}],
+	}
+	for key: Variant in overrides:
+		demo[key] = overrides[key]
+	return demo
+
+
+func _level_with(tutorial: Variant, overrides: Dictionary = {}) -> LevelData:
+	var data: Dictionary = level_dict(overrides)
+	data["intro"] = "The full sentence."
+	data["tutorial"] = tutorial
+	return LevelData.from_dict(data)
+
+
+func _expect_error(tutorial: Variant, fragment: String) -> void:
+	var level: LevelData = _level_with(tutorial)
+	assert_false(level.is_valid(), "expected an error containing '%s'" % fragment)
+	assert_any_contains(level.errors, fragment)
+
+
+func _expect_warning(tutorial: Variant, fragment: String, overrides: Dictionary = {}) -> void:
+	var level: LevelData = _level_with(tutorial, overrides)
+	assert_true(level.is_valid(), "a warning must not make the level invalid: %s" % [level.errors])
+	assert_any_contains(level.warnings, fragment)
+
+
+func _run_step(step: Dictionary) -> TutorialDemo:
+	var level: LevelData = _level_with([step])
+	assert_true(level.is_valid(), "the demo level is valid: %s" % [level.errors])
+	if not level.is_valid() or level.tutorial.steps.is_empty():
+		return TutorialDemo.new()
+	var parsed: TutorialData.Step = level.tutorial.steps[0]
+	return TutorialDemo.run(parsed.demo, parsed.cue)
+
+
+# ----------------------------------------------------------------------------
+# Parsing
+# ----------------------------------------------------------------------------
+
+func test_no_tutorial_is_an_empty_one() -> void:
+	var level: LevelData = make_level()
+	assert_not_null(level.tutorial)
+	assert_false(level.tutorial.has_steps())
+
+
+func test_caption_markup_is_split_into_words() -> void:
+	var level: LevelData = _level_with([{"caption": "An [adder:Adder] turns them | ([good:collected]),"}])
+	assert_true(level.is_valid(), str(level.errors))
+	var step: TutorialData.Step = level.tutorial.steps[0]
+	assert_eq(step.kind(), TutorialData.KIND_TEXT)
+	assert_eq(step.segments, 2)
+	assert_eq(step.words.size(), 5)
+	assert_eq(step.words[1].kind, &"adder")
+	assert_eq(step.words[1].text, "Adder")
+	assert_eq(step.words[1].segment, 0)
+	var last: TutorialData.Word = step.words[4]
+	assert_eq(last.kind, &"good")
+	assert_eq(last.pre, "(")
+	assert_eq(last.post, "),")
+	assert_eq(last.segment, 1)
+	assert_eq(step.emphasis_kinds(), [&"adder", &"good"] as Array[StringName])
+	assert_eq(step.word_count(), 5)
+	# Markup removed, a full stop instead of the trailing comma.
+	assert_eq(step.plain_caption(), "An Adder turns them (collected).")
+
+
+func test_multi_word_emphasis_counts_every_word() -> void:
+	var level: LevelData = _level_with([{"caption": "End inside the [good:green band]"}])
+	var step: TutorialData.Step = level.tutorial.steps[0]
+	assert_eq(step.words.size(), 4)
+	assert_eq(step.words[3].text, "green band")
+	assert_eq(step.word_count(), 5)
+
+
+func test_key_token_shows_the_current_binding() -> void:
+	var previous: KeyBindings = KeyBindings.active()
+	var mine: KeyBindings = KeyBindings.new()
+	KeyBindings.set_active(mine)
+	var level: LevelData = _level_with([{"caption": "Tap again, or {key:rotate_operator}"}])
+	var step: TutorialData.Step = level.tutorial.steps[0]
+	var key: TutorialData.Word = step.words[3]
+	assert_eq(key.kind, TutorialData.WORD_KEY)
+	assert_eq(key.action, KeyBindings.ROTATE)
+	assert_eq(key.shown_text(), "R")
+	assert_eq(step.plain_caption(), "Tap again, or R.")
+	mine.rebind(KeyBindings.ROTATE, KEY_Q)
+	assert_eq(key.shown_text(), "Q", "the caption follows a rebinding")
+	assert_eq(step.plain_caption(), "Tap again, or Q.")
+	mine.clear(KeyBindings.ROTATE)
+	assert_eq(key.shown_text(), KeyBindings.NO_KEY_TEXT)
+	KeyBindings.set_active(previous)
+
+
+func test_point_step() -> void:
+	var level: LevelData = _level_with([{"caption": "Then [good:Pulse]", "point": "Pulse"}])
+	assert_true(level.is_valid(), str(level.errors))
+	assert_eq(level.tutorial.steps[0].kind(), TutorialData.KIND_POINT)
+	assert_eq(level.tutorial.steps[0].point, &"pulse")
+
+
+func test_demo_step_becomes_a_valid_miniature_level() -> void:
+	var level: LevelData = _level_with([{"caption": "Watch | this", "cue": "collect", "demo": _demo({
+		"operators": [{"type": "adder", "pos": [2, 1], "dir": "right"}],
+		"turns": [{"actions": [{"op": "rotate", "pos": [2, 1], "dir": "right"}]}, {"actions": []}],
+	})}])
+	assert_true(level.is_valid(), str(level.errors))
+	var step: TutorialData.Step = level.tutorial.steps[0]
+	assert_eq(step.kind(), TutorialData.KIND_DEMO)
+	assert_eq(step.cue, &"collect")
+	assert_eq(step.demo.preplaced, 1)
+	assert_eq(step.demo.turns, 2)
+	var mini: LevelData = step.demo.level as LevelData
+	assert_not_null(mini)
+	assert_true(mini.is_valid(), str(mini.errors))
+	assert_eq(mini.grid_size, Vector2i(5, 3))
+	# One particle every turn when "wave" is left out; stock = what is placed.
+	assert_eq(mini.turns, 2)
+	assert_eq(mini.solution_actions(0).size(), 2)
+	assert_false(mini.tutorial.has_steps(), "a demo never holds a tutorial itself")
+
+
+func test_steps_with_errors_are_left_out_and_reported_with_their_index() -> void:
+	var level: LevelData = _level_with([{"caption": "Fine"}, {"caption": ""}, {"caption": "Also fine"}])
+	assert_false(level.is_valid())
+	assert_any_contains(level.errors, "tutorial[1].caption: required")
+	assert_eq(level.tutorial.steps.size(), 2)
+	assert_eq(level.tutorial.steps[1].index, 1)
+	assert_eq(level.tutorial.steps[1].source_index, 2)
+
+
+# ----------------------------------------------------------------------------
+# Validation: errors
+# ----------------------------------------------------------------------------
+
+func test_error_tutorial_not_an_array() -> void:
+	_expect_error({"caption": "x"}, "tutorial: must be an array")
+
+
+func test_error_step_not_an_object() -> void:
+	_expect_error(["just words"], "tutorial[0]: must be an object")
+
+
+func test_error_two_bars() -> void:
+	_expect_error([{"caption": "a | b | c"}], "more than one \"|\"")
+
+
+func test_error_empty_part() -> void:
+	_expect_error([{"caption": "a |"}], "the part after \"|\" is empty")
+
+
+func test_error_unknown_emphasis() -> void:
+	_expect_error([{"caption": "A [purple:thing]"}], "unknown emphasis 'purple'")
+
+
+func test_error_emphasis_without_colon() -> void:
+	_expect_error([{"caption": "A [adder]"}], "needs a kind and a colon")
+
+
+func test_error_unclosed_bracket() -> void:
+	_expect_error([{"caption": "A [adder:Adder"}], "is missing its ']'")
+
+
+func test_error_unknown_key_action() -> void:
+	_expect_error([{"caption": "Press {key:jump}"}], "names no action")
+
+
+func test_error_demo_and_point() -> void:
+	_expect_error([{"caption": "x", "point": "tray", "demo": _demo()}], "has both \"demo\" and \"point\"")
+
+
+func test_error_unknown_point() -> void:
+	_expect_error([{"caption": "x", "point": "minimap"}], "tutorial[0].point: unknown target 'minimap'")
+
+
+func test_error_unknown_cue() -> void:
+	_expect_error([{"caption": "a | b", "cue": "later", "demo": _demo()}], "tutorial[0].cue: unknown cue 'later'")
+
+
+func test_error_demo_grid_too_big() -> void:
+	_expect_error([{"caption": "x", "demo": _demo({"grid_size": [9, 3]})}], "a demo grid is 3x3 to 7x5")
+
+
+func test_error_demo_without_grid_size() -> void:
+	var demo: Dictionary = _demo()
+	demo.erase("grid_size")
+	_expect_error([{"caption": "x", "demo": demo}], "tutorial[0].demo.grid_size: required")
+
+
+func test_error_demo_action_outside_grid() -> void:
+	_expect_error([{"caption": "x", "demo": _demo({"operators": [{"type": "adder", "pos": [6, 1], "dir": "up"}]})}],
+		"[6, 1] is outside the 5x3 demo grid")
+
+
+func test_error_demo_unknown_operator() -> void:
+	_expect_error([{"caption": "x", "demo": _demo({"operators": [{"type": "rotator", "pos": [2, 1], "dir": "up"}]})}],
+		"unknown operator 'rotator'")
+
+
+func test_error_demo_too_many_turns() -> void:
+	var turns: Array = [{"actions": []}, {"actions": []}, {"actions": []}, {"actions": []}]
+	_expect_error([{"caption": "x", "demo": _demo({"turns": turns})}], "4 turns; a demo has at most 3")
+
+
+func test_error_demo_no_pulse_with_two_turns() -> void:
+	_expect_error([{"caption": "x", "demo": _demo({"pulse": false, "turns": [{"actions": []}, {"actions": []}]})}],
+		"false shows one plan only")
+
+
+func test_error_demo_wave_longer_than_turns() -> void:
+	_expect_error([{"caption": "x", "demo": _demo({
+		"sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [1, 1]}]})}],
+		"a wave has 2 entries but the demo has 1 turn")
+
+
+func test_error_invalid_miniature_level_is_prefixed() -> void:
+	# Placing on the source cell: caught by LevelData's own solution rules.
+	_expect_error([{"caption": "x", "demo": _demo({"operators": [{"type": "adder", "pos": [0, 1], "dir": "up"}]})}],
+		"tutorial[0].demo: ")
+
+
+# ----------------------------------------------------------------------------
+# Validation: warnings
+# ----------------------------------------------------------------------------
+
+func test_warning_empty_tutorial() -> void:
+	_expect_warning([], "has no steps, the intro text is shown instead")
+
+
+func test_warning_too_many_steps() -> void:
+	var steps: Array = []
+	for i: int in TutorialData.MAX_STEPS + 1:
+		steps.append({"caption": "Step %d" % i})
+	_expect_warning(steps, "keep it to %d or fewer" % TutorialData.MAX_STEPS)
+
+
+func test_warning_long_caption() -> void:
+	_expect_warning([{"caption": "one two three four five six seven eight nine ten"}], "10 words; aim for 2 to 7")
+
+
+func test_warning_cue_without_bar() -> void:
+	_expect_warning([{"caption": "No bar here", "cue": "collect", "demo": _demo()}], "has no effect, the caption has no \"|\"")
+
+
+func test_warning_unknown_step_key() -> void:
+	_expect_warning([{"caption": "x", "colour": "red"}], "tutorial[0]: unknown key 'colour'")
+
+
+func test_warning_gauge_on_a_level_without_entropy() -> void:
+	_expect_warning([{"caption": "The gauge", "point": "gauge"}], "has no entropy gauge", {"entropy": null})
+
+
+# ----------------------------------------------------------------------------
+# Demos played by the real simulation
+# ----------------------------------------------------------------------------
+
+func test_demo_particle_flies_straight_and_is_collected() -> void:
+	var run: TutorialDemo = _run_step({"caption": "Straight | in", "demo": _demo()})
+	assert_true(run.is_ok(), str(run.problems))
+	assert_eq(run.beats.size(), 1)
+	var result: TurnResult = run.beats[0].result
+	assert_not_null(result)
+	assert_eq(result.collected_count, 1)
+	assert_eq(result.lost_count, 0)
+	assert_eq(run.cue_kind, TutorialData.CUE_COLLECT, "auto picks the collection when nothing else happens")
+	assert_eq(run.cue_beat, 0)
+	assert_true(run.cue_step >= 0)
+	var picture: TutorialDemo.Frame = run.frame()
+	assert_true(picture.pulsed)
+	assert_eq(picture.ends.size(), 1)
+	assert_eq(picture.ends[0]["kind"], TutorialDemo.END_COLLECT)
+	assert_true(run.describe().contains("1 particle collected"), run.describe())
+
+
+func test_demo_adder_merges_what_arrives_together() -> void:
+	var run: TutorialDemo = _run_step({"caption": "Together | they add up", "demo": _demo({
+		"sources": [{"position": [0, 0], "type": "red", "direction": "right", "wave": [3]}],
+		"collection_zones": [{"position": [3, 2], "accepts": ["red"], "required": 3}],
+		"operators": [{"type": "adder", "pos": [3, 0], "dir": "down"}],
+	})})
+	assert_true(run.is_ok(), str(run.problems))
+	var merges: Array[Dictionary] = []
+	for event: Dictionary in run.beats[0].result.events_of(&"operate"):
+		if event["kind"] == GameTypes.KIND_MERGE:
+			merges.append(event)
+	assert_eq(merges.size(), 1)
+	assert_eq(run.cue_kind, TutorialData.CUE_OPERATE)
+	assert_eq(run.beats[0].delivered_after, PackedInt32Array([3]))
+	var picture: TutorialDemo.Frame = run.frame()
+	assert_eq(picture.labels.size(), 1)
+	assert_eq(picture.labels[0]["text"], "merge")
+	assert_true(run.describe().contains("merges 3 particles into Red 3"), run.describe())
+
+
+func test_demo_wrong_colour_is_rejected() -> void:
+	var run: TutorialDemo = _run_step({"caption": "Other colours | are lost", "demo": _demo({
+		"sources": [{"position": [0, 1], "type": "blue", "direction": "right"}]})})
+	assert_true(run.is_ok(), str(run.problems))
+	var lost: Array[Dictionary] = run.beats[0].result.events_of(&"lost")
+	assert_eq(lost.size(), 1)
+	assert_eq(lost[0]["reason"], GameTypes.LOST_REJECTED)
+	assert_eq(run.cue_kind, TutorialData.CUE_LOST)
+
+
+func test_demo_shown_actions_and_no_pulse() -> void:
+	var run: TutorialDemo = _run_step({"caption": "Tap again: | it turns", "cue": "end", "demo": _demo({
+		"operators": [{"type": "adder", "pos": [2, 1], "dir": "right"}],
+		"turns": [{"actions": [{"op": "rotate", "pos": [2, 1], "dir": "down"}]}],
+		"pulse": false,
+	})})
+	assert_true(run.is_ok(), str(run.problems))
+	var beat: TutorialDemo.Beat = run.beats[0]
+	assert_null(beat.result, "nothing is fired")
+	assert_eq(beat.before.size(), 1, "the operator that was already there")
+	assert_eq(beat.actions.size(), 1, "only the rotation is shown being done")
+	assert_eq(beat.actions[0]["op"], "rotate")
+	assert_eq(beat.actions[0]["dir"], DOWN)
+	assert_eq(run.cue_kind, TutorialData.CUE_END)
+	assert_eq(run.cue_action, 0)
+	assert_false(run.frame().pulsed)
+	assert_eq(run.describe(), "The Adder on row 2, column 3 is turned to face down.")
+
+
+func test_demo_two_pulses() -> void:
+	var run: TutorialDemo = _run_step({"caption": "Re-arrange | each pulse", "demo": _demo({
+		"turns": [{"actions": [{"op": "place", "type": "adder", "pos": [2, 1], "dir": "down"}]},
+			{"actions": [{"op": "rotate", "pos": [2, 1], "dir": "right"}]}],
+		"collection_zones": [{"position": [4, 1], "accepts": ["red"]}, {"position": [2, 2], "accepts": ["red"]}],
+	})})
+	assert_true(run.is_ok(), str(run.problems))
+	assert_eq(run.beats.size(), 2)
+	assert_eq(run.beats[0].result.collected_count, 1)
+	assert_eq(run.beats[1].result.collected_count, 1)
+	assert_eq(run.beats[1].delivered_after, PackedInt32Array([1, 1]))
+	assert_true(run.describe().begins_with("Pulse 1: "), run.describe())
+
+
+func test_demo_cue_that_never_happens_is_a_problem() -> void:
+	var run: TutorialDemo = _run_step({"caption": "No | combo here", "cue": "combo", "demo": _demo()})
+	assert_false(run.is_ok())
+	assert_any_contains(run.problems, "cue 'combo' never happens")
+	assert_eq(run.cue_kind, TutorialData.CUE_END, "the second part still appears, at the end")
+
+
+func test_demo_action_that_cannot_be_applied_is_a_problem() -> void:
+	# Valid in shape, but there is nothing to rotate on [2, 1].
+	var run: TutorialDemo = _run_step({"caption": "x", "demo": _demo({
+		"turns": [{"actions": [{"op": "rotate", "pos": [2, 1]}]}]})})
+	assert_false(run.is_ok())
+	assert_any_contains(run.problems, "turn 0, action 0")
+
+
+func test_demo_gauge_note() -> void:
+	var run: TutorialDemo = _run_step({"caption": "Lost | pushes chaos up", "demo": _demo({
+		"sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [3]}],
+		"collection_zones": [{"position": [2, 0], "accepts": ["red"]}],
+		"entropy": entropy_dict(),
+	})})
+	assert_true(run.is_ok(), str(run.problems))
+	assert_true(run.entropy_enabled)
+	assert_true(run.chaos_end > 50.0, "lost particles push chaos up (%.1f)" % run.chaos_end)
+	assert_true(run.gauge_note().begins_with("Chaos 50 to "), run.gauge_note())
+	assert_true(run.describe().contains("Chaos goes from 50 to"), run.describe())
+
+
+func test_demo_runs_are_deterministic() -> void:
+	var step: Dictionary = {"caption": "Same | every time", "demo": _demo({
+		"sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 6}],
+		"operators": [{"type": "divider", "pos": [2, 1], "dir": "right"}],
+		"collection_zones": [{"position": [4, 1], "accepts": ["red", "blue"], "required": 6}],
+	})}
+	var first: TutorialDemo = _run_step(step)
+	var second: TutorialDemo = _run_step(step)
+	assert_true(first.is_ok(), str(first.problems))
+	assert_eq(first.describe(), second.describe())
+	assert_eq(first.beats[0].result.all_events().size(), second.beats[0].result.all_events().size())
+
+
+func test_operate_word() -> void:
+	assert_eq(TutorialDemo.operate_word({"kind": GameTypes.KIND_PASS}), "")
+	assert_eq(TutorialDemo.operate_word({"kind": GameTypes.KIND_MERGE, "actions": [{"kind": GameTypes.KIND_MERGE, "discarded": 3}]}), "max 9: -3")
+	assert_eq(TutorialDemo.operate_word({"kind": GameTypes.KIND_FRAGMENT, "removed": [], "actions": []}), TutorialDemo.UNBROKEN_WORD)
+	assert_eq(TutorialDemo.operate_word({"kind": GameTypes.KIND_DUPLICATE, "actions": []}), "copy")
+
+
+# ----------------------------------------------------------------------------
+# Every shipped level
+# ----------------------------------------------------------------------------
+
+## Disagreements between a demo step's caption and what its demo really does:
+## an operator named in the caption is on the stage, a colour named is there,
+## a [wall:...] has a wall, [chaos:...] / [order:...] have a gauge, a
+## [combo:...] really triggers a combo, and a [bad:...] really shows something
+## going wrong (a loss, a shatter, density thrown away, a gauge outside its
+## zone).
+func _caption_mismatches(step: TutorialData.Step, run: TutorialDemo) -> PackedStringArray:
+	var out: PackedStringArray = PackedStringArray()
+	var op_types: Dictionary[int, bool] = {}
+	var colours: Dictionary[int, bool] = {}
+	var combos: int = 0
+	var bad: bool = run.outcome == GameTypes.OUTCOME_OVERLOAD or run.outcome == GameTypes.OUTCOME_STASIS
+	if run.entropy_enabled and not run.in_zone:
+		bad = true
+	for beat: TutorialDemo.Beat in run.beats:
+		for entry: Dictionary in beat.layout + beat.before:
+			op_types[int(entry["type"])] = true
+		if beat.result == null:
+			continue
+		for event: Dictionary in beat.result.all_events():
+			match event["t"]:
+				&"spawn":
+					colours[int(event["type"])] = true
+				&"operate":
+					for snapshot: Dictionary in event["outputs"]:
+						colours[int(snapshot["type"])] = true
+					if event["kind"] == GameTypes.KIND_SHATTER or TutorialDemo.discarded_density(event) > 0:
+						bad = true
+					var removed: Array = event.get("removed", [])
+					if event["kind"] != GameTypes.KIND_FRAGMENT and not removed.is_empty():
+						bad = true
+				&"combo":
+					combos += 1
+				&"lost":
+					bad = true
+	var mini: LevelData = run.level
+	for kind: StringName in step.emphasis_kinds():
+		var op_type: int = GameTypes.OP_TYPE_KEYS.find(String(kind))
+		var particle_type: int = GameTypes.PARTICLE_TYPE_KEYS.find(String(kind))
+		if op_type >= 0 and not op_types.has(op_type):
+			out.append("names [%s] but the demo has no such operator" % kind)
+		elif particle_type >= 0 and not colours.has(particle_type):
+			out.append("names [%s] but no such particle appears" % kind)
+		elif kind == &"wall" and mini.walls.is_empty():
+			out.append("names [wall] but the demo has no wall")
+		elif (kind == &"chaos" or kind == &"order") and not run.entropy_enabled:
+			out.append("names [%s] but the demo has no gauge" % kind)
+		elif kind == &"combo" and combos == 0:
+			out.append("names [combo] but no combo is triggered")
+		elif kind == &"bad" and not bad:
+			out.append("names [bad] but nothing goes wrong in the demo")
+	return out
+
+
+func test_every_level_tutorial_loads_plays_and_matches_its_captions() -> void:
+	var levels_with_tutorial: int = 0
+	for n: int in range(1, GameTypes.LEVEL_COUNT + 1):
+		var path: String = _path(n)
+		if not FileAccess.file_exists(path):
+			continue
+		var level: LevelData = LevelData.load_from_file(path)
+		assert_true(level.is_valid(), "level %d is valid: %s" % [n, level.errors])
+		for warning: String in level.warnings:
+			assert_false(warning.begins_with("tutorial"), "level %d: %s" % [n, warning])
+		if not level.tutorial.has_steps():
+			continue
+		levels_with_tutorial += 1
+		assert_false(level.intro.strip_edges().is_empty(), "level %d keeps its intro sentence for screen readers" % n)
+		assert_true(level.tutorial.steps.size() <= TutorialData.MAX_STEPS, "level %d: at most %d steps" % [n, TutorialData.MAX_STEPS])
+		for step: TutorialData.Step in level.tutorial.steps:
+			var where: String = "level %d step %d (%s)" % [n, step.index + 1, step.plain_caption()]
+			var words: int = step.word_count()
+			if n <= SHORT_CAPTION_LEVELS:
+				assert_true(words >= 2 and words <= 7, "%s: %d words, captions are 2 to 7" % [where, words])
+			if step.demo == null:
+				continue
+			var run: TutorialDemo = TutorialDemo.run(step.demo, step.cue)
+			assert_true(run.is_ok(), "%s plays as written: %s" % [where, run.problems])
+			assert_false(run.describe().is_empty(), "%s is described for screen readers" % where)
+			for problem: String in _caption_mismatches(step, run):
+				fail("%s %s" % [where, problem])
+	assert_true(levels_with_tutorial >= SHORT_CAPTION_LEVELS, "levels 1-%d have a tutorial (%d found)" % [SHORT_CAPTION_LEVELS, levels_with_tutorial])
+
+
+func test_mismatch_check_catches_a_wrong_caption() -> void:
+	# The consistency check above must be able to fail.
+	var level: LevelData = _level_with([{"caption": "The [subtractor:Subtractor] | [bad:shatters] it", "demo": _demo()}])
+	var step: TutorialData.Step = level.tutorial.steps[0]
+	var problems: PackedStringArray = _caption_mismatches(step, TutorialDemo.run(step.demo, step.cue))
+	assert_any_contains(problems, "no such operator")
+	assert_any_contains(problems, "nothing goes wrong")

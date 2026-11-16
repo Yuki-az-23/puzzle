@@ -5,6 +5,37 @@
   "world": 5,
   "intro": "These waves are too large to keep whole: an Adder holds at most 9, and every particle you keep pushes chaos up. Both streams may pass through the same operators, so one chain built where they cross can serve them both.",
   "hint": "A Subtractor right in front of a source shatters a whole wave of light particles without moving the gauge. Save your chaos for the last wave.",
+  "tutorial": [
+    {
+      "caption": "Too many to keep: | an [adder:Adder] holds 9",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [12]}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 9}],
+        "operators": [{"type": "adder", "pos": [2, 1], "dir": "right"}]
+      }
+    },
+    {
+      "caption": "Every particle kept | pushes [chaos:chaos] up",
+      "cue": "collect",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [6]}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 6}],
+        "entropy": {"start": 30}
+      }
+    },
+    {
+      "caption": "Two streams, | one shared chain",
+      "cue": "turn",
+      "demo": {
+        "grid_size": [5, 4],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right"}, {"position": [2, 0], "type": "blue", "direction": "down"}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red", "blue"], "required": 2}],
+        "operators": [{"type": "adder", "pos": [2, 1], "dir": "right"}]
+      }
+    }
+  ],
   "grid_size": [10, 10],
   "operators_available": {"adder": 1, "subtractor": 2, "multiplier": 1, "divider": 1},
   "sources": [

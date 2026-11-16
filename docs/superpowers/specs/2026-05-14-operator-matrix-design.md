@@ -704,3 +704,57 @@ After the last turn the level is won if every collector met its `required`, ever
 ### 15.8 Level file additions
 
 Beyond section 11.4, a level file also has: `number` (1–25), `intro` (text shown at level start), `hint`, per-source `density`, optional `required_combos`, optional `entropy.start` and `entropy.weights`, and `solution` — a verified list of plan actions per turn, used by the automated level verifier.
+
+### 15.9 Keyboard and key bindings
+
+Extends 13.3 and 14.4. The rules live in `src/systems/key_bindings.gd` (pure, unit-tested); `SettingsManager` stores them and `GameEvents` copies them into the InputMap.
+
+**Default keys.** Every key is a *physical* keycode (the position of the key on a US keyboard), so W A S D sit in the same place on every layout.
+
+| Action | Fixed keys (always work) | Default keys (the player can change these) |
+|--------|--------------------------|--------------------------------------------|
+| Move up / down / left / right | Up / Down / Left / Right arrow | W / S / A / D |
+| Confirm | Enter, Keypad Enter, Space | none |
+| Back | Escape | none |
+| Select Adder / Subtractor / Multiplier / Divider | none | 1 / 2 / 3 / 4 |
+| Rotate operator | none | R |
+| Remove operator | none | X, Delete, Backspace |
+| Start pulse | none | P |
+| Show hint | none | H |
+| Restart level | none | F5 |
+
+The movement keys are extra keys on the built-in `ui_up`, `ui_down`, `ui_left` and `ui_right` actions, so W A S D move wherever the arrows move: the grid cursor, the menus, the settings, the level select and the level complete screen.
+
+**Lockout safety.** The player can never make the game unusable:
+
+- The fixed keys cannot be removed and cannot be given to another action.
+- Reserved, never bindable: every fixed key, Tab (focus order between the grid, the tray and the HUD), F1 and F2 (debug overlay and console; reserved in release builds too, so a binding never depends on the build), and the modifier and lock keys on their own (Shift, Ctrl, Alt, Meta, Caps Lock, Num Lock, Scroll Lock).
+- Every action other than movement, Confirm and Back also has a button on screen, so an action without a key is still reachable by keyboard (Tab to the button, Enter) and by pointer.
+- "Reset all controls" always works.
+
+**Rebinding rules.**
+
+- An action has up to 3 keys of its own, besides its fixed keys. *Change* replaces them with one key, *Add* adds one, *Clear* removes them, *Reset* restores the action's defaults.
+- A key triggers at most one action. A key that another action uses is **refused** with a message that names that action ("P is already used by Start pulse. Rotate operator is unchanged."); nothing is swapped silently. The player frees the key first.
+- Resetting one action is refused while another action uses one of its default keys; resetting all controls is not.
+- Bindings are single keys; there are no key combinations.
+- While the settings screen waits for a key, Escape cancels, a refused key keeps it waiting, and a click or tap elsewhere, losing focus, or Back cancels as well. Every step is shown on the status line and announced to screen readers ("Press a key for Rotate operator.", "Rotate operator is now Q.").
+- While a text field has the keyboard focus (the debug console), only the fixed keys are in the InputMap, so a letter bound to an action is typed, not acted on.
+
+**Storage.** `user://settings.cfg`, section `controls`: `action id = [physical keycodes]`, only for actions that differ from their defaults. Loading is defensive: an unknown action, a value that is not a list, an entry that is not a key, a reserved key, a key already taken or more than 3 keys is skipped with a warning and the rest loads; an unreadable file gives the defaults.
+
+**Key names on screen.** No text names a key literally. Hints, button labels, tooltips, accessibility descriptions and announcements ask `KeyBindings` for the current name (`KeyBindings.label(&"rotate_operator")` gives "R", `KeyBindings.keys_text(&"remove_operator")` gives "X, Delete or Backspace") and are rewritten when the bindings change. Level `intro` and `hint` texts use the tokens `{key:ACTION}` and `{keys:ACTION}`; a token that names no action is a level warning. On desktop a name is the key printed at that position on the player's layout; in the browser, which cannot tell the layout, it is the US name.
+
+### 15.10 Animated tutorial
+
+Replaces the plain intro paragraph at level start (extends 12 and 14). The format is documented in the header of `src/levels/level_data.gd`; parsing and validation are in `src/levels/tutorial_data.gd`, the demos run in `src/systems/tutorial_demo.gd`, and the overlay is `src/ui/tutorial_player.gd` (with `tutorial_stage.gd` for the picture and `tutorial_caption.gd` for the words).
+
+**Data.** A level may have a `"tutorial"`: a list of at most 8 steps (more is a warning). Each step has a `caption` of a few words, aimed at 2–7 (more than 9 is a warning; the unit tests hold levels 1–20 to 2–7), and either a `demo`, a `point` at a part of the HUD (tray, wave, pulse, gauge, score, collectors, hint), or neither. `intro` stays the full sentence: it is what screen readers hear and what is shown when a level has no tutorial. Captions use `[KIND:words]` for emphasis, `{key:ACTION}` / `{keys:ACTION}` for key names as bound right now (15.9), and `|` to split the caption in two parts; the second part appears when the step's `cue` happens in the demo (auto, start, place, spawn, turn, operate, collect, lost, combo, end).
+
+**Demos are real.** A demo is a miniature level (3×3 to 7×5, at most 3 turns) that `GameSession` resolves with the real rules; the picture replays that event log. A demo never states a result the simulation did not produce: the level verifier fails a level whose demo action cannot be applied or whose cue never happens, and the unit tests fail a caption that names an operator, colour, wall, gauge side, combo or bad outcome that its demo does not show.
+
+**When it shows.** The board shows the tutorial instead of the intro panel when a level starts. It is not shown on Restart or when the level resumes after Settings. The Hint panel has a "Show tutorial" button that opens it again from step 1. It cannot open during a replay.
+
+**Controls.** The player sets the pace; nothing advances on its own (only the second caption part waits for its cue inside a step). Next: the Next button, Confirm on it, Move right, or a tap on the still picture; after the last step it closes. Back: the Back button or Move left. Replay: the Replay button or Move up / Move down. Skip: the Skip button or Back (Escape), which closes the tutorial and stays on the board. A tap on a moving picture shows its end at once. Keys are InputMap actions, so W A S D and rebound keys work, and every button and key cap names the key as bound right now, also when the bindings change while it is open. Closing puts the focus on the grid.
+
+**Accessibility.** Emphasised words carry a picture and an underline as well as a colour. With reduced motion every step is a still picture of the demo's end with the whole caption, and Replay is off; switching it on while a step moves stops the step at once. The screen reader hears the level's intro sentence once per opening, then each step once ("Step 2 of 5: …" with the caption as a sentence and a description of the picture, from the step's `alt` or from what the demo's simulation did). Font scale up to 2.0, high contrast and the colour-blind palettes are followed; at the smallest layout (1280×720 logical) the panel and its buttons stay on screen and left of the HUD, and the caption shrinks to fit at most three lines.

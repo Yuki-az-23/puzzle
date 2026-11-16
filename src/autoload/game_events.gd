@@ -82,6 +82,8 @@ var key_bindings: KeyBindings = KeyBindings.new()
 ## True while a text field has the keyboard focus (custom keys are out of
 ## the InputMap then).
 var _typing: bool = false
+## True when this node installed the layout translator (desktop builds).
+var _owns_translator: bool = false
 
 
 func _init() -> void:
@@ -99,6 +101,12 @@ func _ready() -> void:
 	_setup_layout_labels()
 	register_input_actions()
 	get_viewport().gui_focus_changed.connect(_on_focus_changed)
+
+
+func _exit_tree() -> void:
+	if _owns_translator:
+		_owns_translator = false
+		KeyBindings.set_layout_translator(Callable())
 
 
 func _input(event: InputEvent) -> void:
@@ -192,8 +200,11 @@ func _setup_layout_labels() -> void:
 		return
 	if not (OS.has_feature("windows") or OS.has_feature("macos") or OS.has_feature("linuxbsd")):
 		return
-	KeyBindings.set_layout_translator(func(physical: Key) -> Key:
-		return DisplayServer.keyboard_get_keycode_from_physical(physical))
+	# A plain method reference, and cleared again in _exit_tree(): a script
+	# lambda kept in KeyBindings' static storage outlives the script language
+	# at shutdown and aborts the process on exit (seen on macOS).
+	KeyBindings.set_layout_translator(Callable(DisplayServer, &"keyboard_get_keycode_from_physical"))
+	_owns_translator = true
 
 
 ## Convenience: emits navigate(screen, params).

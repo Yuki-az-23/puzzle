@@ -1,0 +1,93 @@
+{
+  "id": "level_15",
+  "number": 15,
+  "name": "Controlled Explosion",
+  "world": 3,
+  "intro": "Boss: four waves. Multipliers create the density you need but push chaos up, and the Subtractor calms it again. The gauge must end inside the equilibrium zone, so decide wave by wave how big to go.",
+  "hint": "Double a wave of three or five before merging it; a wave of six splits into threes on its own, and a density 4 particle should reach the Subtractor without touching a Multiplier.",
+  "tutorial": [
+    {
+      "caption": "Double, merge, split, | then [subtractor:subtract]",
+      "cue": "combo",
+      "demo": {
+        "grid_size": [7, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [3]}],
+        "collection_zones": [{"position": [6, 1], "accepts": ["red"], "required": 6}],
+        "operators": [{"type": "multiplier", "pos": [1, 1], "dir": "right"}, {"type": "adder", "pos": [2, 1], "dir": "right"}, {"type": "multiplier", "pos": [3, 1], "dir": "right"}, {"type": "subtractor", "pos": [5, 1], "dir": "right"}],
+        "entropy": {"start": 50}
+      }
+    },
+    {
+      "caption": "Six split into threes | without doubling",
+      "cue": "combo",
+      "demo": {
+        "grid_size": [7, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [6]}],
+        "collection_zones": [{"position": [6, 1], "accepts": ["red"], "required": 6}],
+        "operators": [{"type": "adder", "pos": [1, 1], "dir": "right"}, {"type": "multiplier", "pos": [3, 1], "dir": "right"}, {"type": "subtractor", "pos": [5, 1], "dir": "right"}],
+        "entropy": {"start": 50}
+      }
+    },
+    {
+      "caption": "End inside | the [good:equilibrium zone]",
+      "point": "gauge"
+    }
+  ],
+  "grid_size": [9, 9],
+  "operators_available": {
+    "adder": 1,
+    "subtractor": 1,
+    "multiplier": 2,
+    "divider": 0
+  },
+  "sources": [
+    {"position": [0, 3], "type": "red", "direction": "right", "density": 1, "wave": [6, 3, 5, 4]},
+    {"position": [6, 0], "type": "blue", "direction": "down", "density": 6, "wave": [0, 1, 0, 1]}
+  ],
+  "collection_zones": [
+    {"position": [8, 7], "accepts": ["red", "blue"], "required": 34}
+  ],
+  "obstacles": [],
+  "entropy": {
+    "equilibrium_min": 30,
+    "equilibrium_max": 70,
+    "overload_threshold": 95,
+    "stagnation_threshold": 5,
+    "start": 42
+  },
+  "turns": 4,
+  "stars": {
+    "1_star": 990,
+    "2_star": 1980,
+    "3_star": 2965
+  },
+  "_design": "Every wave wants a different chain, and chaos has room for +28 in total. Wave of 6: Adder, Multiplier, Subtractor gives two Refined 3s (6 density, chaos +4); doubling first would give 9 but costs +16. Wave of 3 with a blue 6: Multiplier, Adder, Multiplier, Subtractor turns 3 into 6 into two 3s, and blue joins at the Adder (it passes alone, one step earlier) and is split by the same Multiplier: 12 density, +6. Wave of 5: the same chain, 10 copies merge to 9 (one unit is lost to the cap), three 3s: 9 density, +13. Wave of 4 with a blue 6: a merged 4 would be split into 2 + 2 and shatter, so red goes Adder -> Subtractor down column 7 while blue is split on [6,7] and joins at the Subtractor: 10 density, +1. Total 37 of 34, chaos 42 -> 46 -> 52 -> 65 -> 66 (near-miss), score 535 + 970 + 715 + 1075 = 3295. The last wave may also be played the plain way (Adder, Subtractor: 7 density) for 2 stars. Exhaustive search with free re-arranging (all 4 operators): no win without the Subtractor, the Adder or a Multiplier; without a Quantum Collapse the best is 1910, with at most 3 operators on the board 2695.",
+  "solution": [
+    {
+      "turn": 0,
+      "actions": [
+        {"op": "place", "type": "adder", "pos": [6, 3], "dir": "right"},
+        {"op": "place", "type": "multiplier", "pos": [8, 3], "dir": "down"},
+        {"op": "place", "type": "subtractor", "pos": [8, 6], "dir": "down"}
+      ]
+    },
+    {
+      "turn": 1,
+      "actions": [
+        {"op": "place", "type": "multiplier", "pos": [2, 3], "dir": "right"}
+      ]
+    },
+    {
+      "turn": 3,
+      "actions": [
+        {"op": "remove", "pos": [2, 3]},
+        {"op": "move", "from": [6, 3], "to": [7, 3]},
+        {"op": "rotate", "pos": [7, 3], "dir": "down"},
+        {"op": "move", "from": [8, 3], "to": [6, 7]},
+        {"op": "rotate", "pos": [6, 7], "dir": "right"},
+        {"op": "move", "from": [8, 6], "to": [7, 7]},
+        {"op": "rotate", "pos": [7, 7], "dir": "right"}
+      ]
+    }
+  ]
+}

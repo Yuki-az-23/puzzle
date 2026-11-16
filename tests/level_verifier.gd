@@ -12,11 +12,16 @@ extends RefCounted
 ##      can be applied (legal cell, operator in stock, level not over yet);
 ##   3. the solution's score reaches the level's 3_star threshold;
 ##   4. playing with NO operators at all does not win
-##      (unless the level sets "allow_trivial": true).
+##      (unless the level sets "allow_trivial": true);
+##   5. every demo of the level's "tutorial" plays through the real simulation
+##      exactly as written: each shown action can be applied and each cue
+##      happens (tutorial_problems()).
 ## Things that look wrong but do not fail the level are in report["warnings"].
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
+const TutorialData := preload("res://src/levels/tutorial_data.gd")
+const TutorialDemo := preload("res://src/systems/tutorial_demo.gd")
 const GameSession := preload("res://src/systems/game_session.gd")
 const TurnResult := preload("res://src/systems/turn_result.gd")
 const OperatorBase := preload("res://src/operators/operator_base.gd")

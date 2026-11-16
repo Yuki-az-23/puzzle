@@ -1,0 +1,90 @@
+{
+  "id": "level_14",
+  "number": 14,
+  "name": "The Only Gate",
+  "world": 3,
+  "intro": "One Subtractor, three streams. Put it on a cell that every stream passes, and shape each stream so it survives: merge the small ones to 3 or 4, split the big one into threes.",
+  "hint": "A Multiplier does not have to turn anything: it can stand in a stream's path, facing the way the stream already moves.",
+  "tutorial": [
+    {
+      "caption": "Only one [subtractor:Subtractor] | for three streams",
+      "point": "tray"
+    },
+    {
+      "caption": "Put it where | streams cross",
+      "demo": {
+        "grid_size": [5, 5],
+        "sources": [{"position": [0, 2], "type": "blue", "direction": "right", "density": 4}, {"position": [2, 0], "type": "red", "direction": "down", "density": 3}],
+        "collection_zones": [{"position": [4, 2], "required": 7}],
+        "operators": [{"type": "subtractor", "pos": [2, 2], "dir": "right"}]
+      }
+    },
+    {
+      "caption": "A [multiplier:Multiplier] can stand | in the path",
+      "cue": "combo",
+      "demo": {
+        "grid_size": [5, 5],
+        "sources": [{"position": [2, 4], "type": "green", "direction": "up", "density": 9}],
+        "collection_zones": [{"position": [4, 1], "required": 9}],
+        "operators": [{"type": "multiplier", "pos": [2, 3], "dir": "up"}, {"type": "subtractor", "pos": [2, 1], "dir": "right"}]
+      }
+    }
+  ],
+  "grid_size": [9, 9],
+  "operators_available": {
+    "adder": 1,
+    "subtractor": 1,
+    "multiplier": 1,
+    "divider": 0
+  },
+  "sources": [
+    {"position": [2, 0], "type": "red", "direction": "down", "density": 1, "wave": [3, 2, 4]},
+    {"position": [0, 4], "type": "blue", "direction": "right", "density": 4, "wave": [1, 1, 1]},
+    {"position": [6, 8], "type": "green", "direction": "up", "density": 9, "wave": [1, 0, 1]}
+  ],
+  "collection_zones": [
+    {"position": [8, 4], "accepts": ["red", "blue", "green"], "required": 37}
+  ],
+  "obstacles": [
+    {"position": [8, 3], "type": "wall"},
+    {"position": [8, 5], "type": "wall"}
+  ],
+  "entropy": {
+    "equilibrium_min": 30,
+    "equilibrium_max": 70,
+    "overload_threshold": 95,
+    "stagnation_threshold": 5,
+    "start": 55
+  },
+  "turns": 3,
+  "stars": {
+    "1_star": 930,
+    "2_star": 1870,
+    "3_star": 2850
+  },
+  "_design": "The collector is entered along row 4 only. Red (small) comes down column 2, green (9) comes up column 6, blue (4) runs along row 4, so the Subtractor belongs on [6,4]: every stream passes it. Turns 0 and 2: Adder on [2,4] merges red to 3 or 4 (blue passes it two steps earlier, alone), Multiplier in green's path below the gate splits 9 into three 3s, everything is refined: 16 and 17 density, Perfect Loop + Quantum Collapse. Turn 1: only two red, which merge to 2 and would shatter, and no green: the free Multiplier goes into red's column above the Adder, so red becomes 4 copies that merge to 4 (Perfect Loop), 8 density with blue. Total 41 of the 37 required: missing the turn-1 trick (4 density, 240 points) still wins, with 2820 points and 2 stars. Scores 1185 + 630 + 1245 = 3060, chaos 55 -> 54 -> 57 -> 57. Best known is 3110: on turn 1 put the Multiplier on [2,4] and the Adder on [3,4], so blue is split and re-merged too (a second Perfect Loop, +50). The Multiplier used as the gate instead of the Subtractor delivers everything raw but adds 13 to 14 chaos per turn and ends at 89. Exhaustive search with free re-arranging: no win without all three operator types; without a Quantum Collapse the best is 2330.",
+  "solution": [
+    {
+      "turn": 0,
+      "actions": [
+        {"op": "place", "type": "adder", "pos": [2, 4], "dir": "right"},
+        {"op": "place", "type": "multiplier", "pos": [6, 6], "dir": "up"},
+        {"op": "place", "type": "subtractor", "pos": [6, 4], "dir": "right"}
+      ]
+    },
+    {
+      "turn": 1,
+      "actions": [
+        {"op": "move", "from": [6, 6], "to": [2, 2]},
+        {"op": "rotate", "pos": [2, 2], "dir": "down"}
+      ]
+    },
+    {
+      "turn": 2,
+      "actions": [
+        {"op": "move", "from": [2, 2], "to": [6, 6]},
+        {"op": "rotate", "pos": [6, 6], "dir": "up"}
+      ]
+    }
+  ]
+}

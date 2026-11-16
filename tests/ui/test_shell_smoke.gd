@@ -12,18 +12,28 @@ extends SceneTree
 ##
 ## Exit code = number of failed checks (capped at 100; 99 = the run hung).
 ##
-## Nothing of the player's is changed: SaveManager is pointed at a scratch
-## file for the run, the accessibility settings are changed in memory only
-## (never through the set_* methods, which would schedule a save) and are
-## put back at the end, and so are the mute and the volumes.
+## Keyboard (spec 15.9) is covered with real key events: W A S D next to the
+## arrows on every screen, the Controls section of the settings (rebinding by
+## keyboard and by pointer, conflicts, reserved keys, add / clear / reset,
+## lockout safety, persistence), the key hints that follow the bindings, and
+## typing into the debug console while letters are bound to actions.
+##
+## Nothing of the player's is changed: SaveManager and SettingsManager are
+## pointed at scratch files for the run (so the run starts from the default
+## keys and whatever it saves lands in the scratch file), the accessibility
+## settings are changed in memory only and are put back at the end, and so
+## are the mute and the volumes. The run checks at the end that the player's
+## settings file is byte for byte what it was.
 
 const GameSession := preload("res://src/systems/game_session.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
+const KeyBindings := preload("res://src/systems/key_bindings.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
 const BOARD_SCRIPT: String = "res://src/main/game_board.gd"
 const SCRATCH_SAVE: String = "user://test_shell_smoke_save.cfg"
+const SCRATCH_SETTINGS: String = "user://test_shell_smoke_settings.cfg"
 const WATCHDOG_SEC: float = 90.0
 
 
@@ -53,6 +63,7 @@ var _levels: Node = null
 var _audio: Node = null
 var _audio_init: Node = null
 var _main: Control = null
+var _bindings: KeyBindings = null
 
 var _pressed_count: int = 0
 var _focus_count: int = 0
@@ -98,6 +109,53 @@ func _tap(action: StringName) -> void:
 		event.pressed = pressed
 		root.push_input(event)
 	await _frames(2)
+
+
+## Sends a real key press and release (physical key `keycode`; `unicode` is
+## the character it types, 0 for none) through the root viewport.
+func _key(keycode: Key, unicode: int = 0) -> void:
+	for pressed: bool in [true, false]:
+		var event: InputEventKey = InputEventKey.new()
+		event.keycode = keycode
+		event.physical_keycode = keycode
+		event.unicode = unicode if pressed else 0
+		event.pressed = pressed
+		root.push_input(event)
+	await _frames(2)
+
+
+## A left click (press and release) at a point of the screen.
+func _click(at: Vector2) -> void:
+	for pressed: bool in [true, false]:
+		var event: InputEventMouseButton = InputEventMouseButton.new()
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.pressed = pressed
+		event.position = at
+		event.global_position = at
+		event.button_mask = MOUSE_BUTTON_MASK_LEFT if pressed else 0
+		root.push_input(event, true)
+	await _frames(2)
+
+
+## True when `key` is one of the keys of the InputMap action.
+func _map_has(action: StringName, key: Key) -> bool:
+	for event: InputEvent in InputMap.action_get_events(action):
+		var key_event: InputEventKey = event as InputEventKey
+		if key_event != null and (key_event.physical_keycode == key or key_event.keycode == key):
+			return true
+	return false
+
+
+## The text a controls row shows under the action name.
+func _row_keys(action: StringName) -> String:
+	var row: Node = _find("KeyRow_%s" % action)
+	var label: Label = row.find_child("KeysLabel", true, false) as Label if row != null else null
+	return label.text if label != null else "(missing row %s)" % action
+
+
+func _last_announcement() -> String:
+	var announcer: Node = _main.get_node_or_null("SRAnnouncer")
+	return str(announcer.get(&"last_announcement")) if announcer != null else ""
 
 
 func _navigate(screen: StringName, params: Dictionary = {}) -> void:
@@ -192,6 +250,17 @@ func _run() -> void:
 	_save.set(&"save_path", SCRATCH_SAVE)
 	_save.call(&"load_from_disk")
 	_save.set(&"unlock_all", false)
+	# The settings file too: the run starts from the default keys, and what
+	# the Controls tests save goes to the scratch file.
+	var real_settings_path: String = _settings.get(&"settings_path")
+	var real_settings_exists: bool = FileAccess.file_exists(real_settings_path)
+	var real_settings_text: String = FileAccess.get_file_as_string(real_settings_path) if real_settings_exists else ""
+	if FileAccess.file_exists(SCRATCH_SETTINGS):
+		DirAccess.remove_absolute(SCRATCH_SETTINGS)
+	_settings.set(&"settings_path", SCRATCH_SETTINGS)
+	_settings.call(&"load_from_disk")
+	_bindings = _settings.get(&"key_bindings") as KeyBindings
+	_check(_bindings != null and _bindings.is_all_default(), "the run starts from the default keys")
 	_settings.set(&"high_contrast_mode", false)
 	_settings.set(&"font_scale", 1.0)
 	_settings.set(&"reduced_motion", false)
@@ -206,6 +275,9 @@ func _run() -> void:
 	await _test_title()
 	await _test_level_select()
 	await _test_settings()
+	await _test_controls()
+	await _test_key_hints()
+	await _test_text_entry()
 	await _test_level_complete()
 	await _test_fallbacks()
 	await _test_announcer()
@@ -228,6 +300,15 @@ func _run() -> void:
 	_save.call(&"load_from_disk")
 	if FileAccess.file_exists(SCRATCH_SAVE):
 		DirAccess.remove_absolute(SCRATCH_SAVE)
+	# The same for the settings: pending writes go to the scratch file, then
+	# the player's own file is read again.
+	_settings.call(&"flush")
+	_settings.set(&"settings_path", real_settings_path)
+	_settings.call(&"load_from_disk")
+	if FileAccess.file_exists(SCRATCH_SETTINGS):
+		DirAccess.remove_absolute(SCRATCH_SETTINGS)
+	var settings_text_now: String = FileAccess.get_file_as_string(real_settings_path) if FileAccess.file_exists(real_settings_path) else ""
+	_check(FileAccess.file_exists(real_settings_path) == real_settings_exists and settings_text_now == real_settings_text, "the player's settings file is untouched")
 
 	_check(_catcher.messages.is_empty(), "no engine or script errors were logged (%d)" % _catcher.messages.size())
 	_print_errors()
@@ -296,6 +377,16 @@ func _test_title() -> void:
 	_set_setting(&"reduced_motion", &"reduced_motion", true)
 	_check(not title_screen.is_processing(), "the background stands still with reduced motion")
 	_set_setting(&"reduced_motion", &"reduced_motion", false)
+
+	# The hint names the current keys, and W A S D move like the arrows.
+	_check(_label_text("KeyHint") == "Move with the arrow keys, W A S D or Tab. Select with Enter or Space.", "the key hint names the keys (%s)" % _label_text("KeyHint"))
+	await _key(KEY_S)
+	_check(_focus_name() == "LevelSelectButton", "S moves focus down (got %s)" % _focus_name())
+	await _key(KEY_W)
+	_check(_focus_name() == "PlayButton", "W moves focus up (got %s)" % _focus_name())
+	await _key(KEY_DOWN)
+	await _key(KEY_UP)
+	_check(_focus_name() == "PlayButton", "the arrow keys still move (got %s)" % _focus_name())
 
 	# Keyboard only: Down moves to Level Select, Enter opens it.
 	var focus_before: int = _focus_count
@@ -379,6 +470,15 @@ func _test_level_select() -> void:
 	_set_setting(&"high_contrast_mode", &"high_contrast", false)
 	_check(dimmed.modulate.a < 1.0 or bool(_levels.call(&"has_level", 25)) and bool(_save.call(&"is_unlocked", 25)), "and dimmed otherwise")
 
+	# W A S D follow the grid like the arrows.
+	await _key(KEY_D)
+	_check(_focus_name() == "Level_02", "D moves to level 2 (got %s)" % _focus_name())
+	await _key(KEY_S)
+	_check(_focus_name() == "Level_07", "S moves to level 7 (got %s)" % _focus_name())
+	await _key(KEY_W)
+	await _key(KEY_A)
+	_check(_focus_name() == "Level_01", "W and A move back to level 1 (got %s)" % _focus_name())
+
 	# Arrow keys follow the grid; Up from the first row reaches Back.
 	await _tap(&"ui_right")
 	_check(_focus_name() == "Level_02", "Right moves to level 2 (got %s)" % _focus_name())
@@ -402,7 +502,8 @@ func _test_settings() -> void:
 
 	var names: PackedStringArray = PackedStringArray([
 		"BackButton", "HighContrastToggle", "FontScaleSlider", "ReducedMotionToggle", "ColorBlindOption",
-		"ScreenReaderToggle", "AnnouncementTextToggle", "MuteToggle", "SfxVolumeSlider", "MusicVolumeSlider", "ResetButton",
+		"ScreenReaderToggle", "AnnouncementTextToggle", "MuteToggle", "SfxVolumeSlider", "MusicVolumeSlider",
+		"ResetControlsButton", "ResetButton",
 	])
 	var all_ok: bool = true
 	for control_name: String in names:
@@ -540,6 +641,339 @@ func _test_settings() -> void:
 	_save.call(&"set_value", "audio", "muted", false)
 
 
+## The Controls section of the settings screen (spec 15.9), by keyboard and
+## by pointer.
+func _test_controls() -> void:
+	_section("settings: controls")
+	await _navigate(&"settings", {})
+	_check_screen(&"settings", "AccessibilitySettings")
+	var screen: Node = _screen()
+	_check(_find("ControlsSection") != null and _find("ControlsHelp") != null, "the Controls section and its explanation exist")
+
+	var actions: Array[StringName] = KeyBindings.action_ids()
+	var rows_ok: bool = true
+	for action: StringName in actions:
+		var row: Control = _find("KeyRow_%s" % action) as Control
+		if row == null:
+			rows_ok = false
+			print("        missing the row of %s" % action)
+			continue
+		var title: Label = row.find_child("RowTitle", true, false) as Label
+		if title == null or title.text != KeyBindings.action_name(action):
+			rows_ok = false
+			print("        the row of %s is not titled '%s'" % [action, KeyBindings.action_name(action)])
+		for prefix: String in ["Change_", "Add_", "Clear_", "Reset_"]:
+			var button: Button = _find(prefix + action) as Button
+			if button == null:
+				rows_ok = false
+				print("        missing %s%s" % [prefix, action])
+				continue
+			if button.focus_mode != Control.FOCUS_ALL or button.get_combined_minimum_size().y < 44.0:
+				rows_ok = false
+				print("        %s is not focusable or lower than 44 px" % button.name)
+			if button.accessibility_name.is_empty() or button.accessibility_description.is_empty() or not button.accessibility_name.contains(KeyBindings.action_name(action)):
+				rows_ok = false
+				print("        %s is not described for screen readers" % button.name)
+	_check(rows_ok, "one row per action (%d), each with Change, Add, Clear, Reset: focusable, >= 44 px, named and described" % actions.size())
+	_check(_row_keys(&"ui_up") == "Up arrow (always) or W", "Move up shows its fixed key and W (%s)" % _row_keys(&"ui_up"))
+	_check(_row_keys(&"ui_accept") == "Enter or Space (always)", "Confirm shows its fixed keys (%s)" % _row_keys(&"ui_accept"))
+	_check(_row_keys(&"remove_operator") == "X, Delete or Backspace", "Remove operator shows three keys (%s)" % _row_keys(&"remove_operator"))
+	_check(_label_text("KeyHint").contains("Up arrow and Down arrow (or W and S) move between settings") and _label_text("KeyHint").contains("Escape goes back"), "the key hint names the current keys (%s)" % _label_text("KeyHint"))
+	var view_width: float = root.get_visible_rect().size.x
+	var widest: Control = _find("KeyRow_remove_operator") as Control
+	_check(widest.get_global_rect().end.x <= view_width and widest.get_global_rect().position.x >= 0.0, "a controls row fits the screen")
+
+	# --- keyboard only: Enter on Change, then the new key ---------------------
+	var change: Button = _find("Change_rotate_operator") as Button
+	change.grab_focus()
+	await _frames(2)
+	_check(change.accessibility_name == "Rotate operator: R. Change key", "the Change button reads '%s'" % change.accessibility_name)
+	await _tap(&"ui_accept")
+	_check(screen.call(&"is_capturing_key") == true and screen.call(&"capture_action") == &"rotate_operator", "Enter on Change waits for a key")
+	_check(_last_announcement() == "Press a key for Rotate operator. Escape cancels.", "it is announced (%s)" % _last_announcement())
+	_check(_row_keys(&"rotate_operator") == "Press a key now. Escape cancels.", "the row says it is waiting (%s)" % _row_keys(&"rotate_operator"))
+	await _key(KEY_Q)
+	_check(screen.call(&"is_capturing_key") == false and _bindings.custom_keys(KeyBindings.ROTATE) == [KEY_Q], "pressing Q binds it")
+	_check(_map_has(&"rotate_operator", KEY_Q) and not _map_has(&"rotate_operator", KEY_R), "the InputMap follows at once")
+	_check(_last_announcement() == "Rotate operator is now Q." and _label_text("StatusLabel") == "Rotate operator is now Q.", "it is announced and shown (%s)" % _last_announcement())
+	_check(_row_keys(&"rotate_operator") == "Q" and change.accessibility_name == "Rotate operator: Q. Change key", "the row shows the new key")
+	_check(_focus_name() == "Change_rotate_operator" and _screen_id() == &"settings", "focus stays where it was (%s)" % _focus_name())
+	_settings.call(&"flush")
+	var stored: ConfigFile = ConfigFile.new()
+	stored.load(SCRATCH_SETTINGS)
+	_check(stored.get_value("controls", "rotate_operator", null) == [KEY_Q], "the binding is saved in the settings file, section 'controls'")
+
+	# --- refused keys keep the capture open; Escape cancels it ----------------
+	await _tap(&"ui_accept")
+	await _key(KEY_P)
+	_check(screen.call(&"is_capturing_key") == true and _label_text("StatusLabel") == "P is already used by Start pulse. Rotate operator is unchanged. Press another key, or Escape to cancel.", "a key of another action is refused and named (%s)" % _label_text("StatusLabel"))
+	_check(_last_announcement() == _label_text("StatusLabel"), "the refusal is announced")
+	await _key(KEY_UP)
+	_check(screen.call(&"is_capturing_key") == true and _label_text("StatusLabel").begins_with("Up arrow always works as Move up"), "an arrow key is reserved (%s)" % _label_text("StatusLabel"))
+	await _key(KEY_ENTER)
+	_check(screen.call(&"is_capturing_key") == true and _label_text("StatusLabel").begins_with("Enter always works as Confirm"), "Enter is reserved (%s)" % _label_text("StatusLabel"))
+	await _key(KEY_TAB)
+	_check(screen.call(&"is_capturing_key") == true and _focus_name() == "Change_rotate_operator" and _label_text("StatusLabel").begins_with("Tab is reserved"), "Tab is reserved and does not move the focus (%s)" % _label_text("StatusLabel"))
+	await _key(KEY_SHIFT)
+	_check(screen.call(&"is_capturing_key") == true and _label_text("StatusLabel").begins_with("Shift cannot be used on its own"), "a modifier alone is refused (%s)" % _label_text("StatusLabel"))
+	_check(_bindings.custom_keys(KeyBindings.ROTATE) == [KEY_Q] and _bindings.custom_keys(KeyBindings.PULSE) == [KEY_P], "nothing changed meanwhile")
+	await _key(KEY_ESCAPE)
+	_check(screen.call(&"is_capturing_key") == false and _screen_id() == &"settings", "Escape cancels the capture and stays on the settings")
+	_check(_last_announcement() == "Cancelled. Rotate operator is still Q.", "the cancel is announced (%s)" % _last_announcement())
+	_check(_row_keys(&"rotate_operator") == "Q", "the row shows the key again")
+
+	# --- Right reaches Add, Clear and Reset ------------------------------------
+	await _tap(&"ui_right")
+	_check(_focus_name() == "Add_rotate_operator", "Right moves to Add (got %s)" % _focus_name())
+	await _tap(&"ui_accept")
+	_check(screen.call(&"is_capturing_key") == true and _last_announcement() == "Press a key to add for Rotate operator. Escape cancels.", "Add waits for a key (%s)" % _last_announcement())
+	await _key(KEY_E)
+	_check(_bindings.custom_keys(KeyBindings.ROTATE) == [KEY_Q, KEY_E] and _last_announcement() == "Rotate operator is now Q or E.", "a second key is added (%s)" % _last_announcement())
+	_check(_map_has(&"rotate_operator", KEY_Q) and _map_has(&"rotate_operator", KEY_E), "both keys are in the InputMap")
+	await _tap(&"ui_accept")
+	await _key(KEY_E)
+	_check(screen.call(&"is_capturing_key") == true and _label_text("StatusLabel").begins_with("E is already a key for Rotate operator."), "the same key twice is refused (%s)" % _label_text("StatusLabel"))
+	await _key(KEY_ESCAPE)
+	await _tap(&"ui_right")
+	_check(_focus_name() == "Clear_rotate_operator", "Right moves to Clear (got %s)" % _focus_name())
+	await _tap(&"ui_accept")
+	_check(_bindings.custom_keys(KeyBindings.ROTATE).is_empty() and _last_announcement() == "Rotate operator has no key now.", "Clear removes the keys (%s)" % _last_announcement())
+	_check(_row_keys(&"rotate_operator") == "No key" and InputMap.has_action(&"rotate_operator") and InputMap.action_get_events(&"rotate_operator").is_empty(), "the row reads 'No key' and the action has no key")
+	await _tap(&"ui_right")
+	_check(_focus_name() == "Reset_rotate_operator", "Right moves to Reset (got %s)" % _focus_name())
+	await _tap(&"ui_accept")
+	_check(_bindings.custom_keys(KeyBindings.ROTATE) == [KEY_R] and _last_announcement() == "Rotate operator is back to R.", "Reset restores the default (%s)" % _last_announcement())
+	await _tap(&"ui_right")
+	_check(_focus_name() == "Reset_rotate_operator", "Right on the last button stays (got %s)" % _focus_name())
+	await _tap(&"ui_down")
+	_check(_focus_name() == "Change_remove_operator", "Down leaves the row for the next action (got %s)" % _focus_name())
+	await _tap(&"ui_up")
+	_check(_focus_name() == "Change_rotate_operator", "Up comes back to the row's Change button (got %s)" % _focus_name())
+
+	# --- W A S D move here too, and follow a rebind ----------------------------
+	await _key(KEY_S)
+	_check(_focus_name() == "Change_remove_operator", "S moves down (got %s)" % _focus_name())
+	await _key(KEY_W)
+	_check(_focus_name() == "Change_rotate_operator", "W moves up (got %s)" % _focus_name())
+	await _key(KEY_D)
+	_check(_focus_name() == "Add_rotate_operator", "D moves right (got %s)" % _focus_name())
+	await _key(KEY_A)
+	_check(_focus_name() == "Change_rotate_operator", "A moves left (got %s)" % _focus_name())
+	var font_slider: HSlider = _find("FontScaleSlider") as HSlider
+	_check(font_slider.accessibility_description.contains("Left arrow and Right arrow (or A and D) change it"), "a slider names the keys that change it (%s)" % font_slider.accessibility_description)
+
+	(_find("Change_ui_up") as Button).emit_signal(&"pressed")
+	await _key(KEY_I)
+	_check(_bindings.custom_keys(KeyBindings.MOVE_UP) == [KEY_I] and _row_keys(&"ui_up") == "Up arrow (always) or I", "Move up is rebound to I (%s)" % _row_keys(&"ui_up"))
+	_check(_label_text("KeyHint").contains("Up arrow and Down arrow (or I and S)"), "the key hint follows (%s)" % _label_text("KeyHint"))
+	(_find("Change_remove_operator") as Button).grab_focus()
+	await _frames(1)
+	await _key(KEY_W)
+	_check(_focus_name() == "Change_remove_operator", "W no longer moves (got %s)" % _focus_name())
+	await _key(KEY_I)
+	_check(_focus_name() == "Change_rotate_operator", "I moves up now (got %s)" % _focus_name())
+
+	# --- lockout safety ---------------------------------------------------------
+	(_find("Change_ui_down") as Button).emit_signal(&"pressed")
+	await _key(KEY_DOWN)
+	_check(screen.call(&"is_capturing_key") == true and _bindings.custom_keys(KeyBindings.MOVE_DOWN) == [KEY_S], "the Down arrow cannot be moved to another slot")
+	await _key(KEY_ESCAPE)
+	(_find("Clear_ui_down") as Button).emit_signal(&"pressed")
+	(_find("Clear_ui_cancel") as Button).emit_signal(&"pressed")
+	_check(_last_announcement() == "Back has no extra key to clear. Escape always works.", "Escape cannot be cleared (%s)" % _last_announcement())
+	(_find("Clear_ui_accept") as Button).emit_signal(&"pressed")
+	_check(_map_has(&"ui_down", KEY_DOWN) and not _map_has(&"ui_down", KEY_S) and _map_has(&"ui_cancel", KEY_ESCAPE) and _map_has(&"ui_accept", KEY_ENTER) and _map_has(&"ui_accept", KEY_SPACE), "after clearing, the arrows, Enter, Space and Escape are still bound")
+	change.grab_focus()
+	await _frames(1)
+	await _key(KEY_S)
+	_check(_focus_name() == "Change_rotate_operator", "S no longer moves down (got %s)" % _focus_name())
+	await _key(KEY_DOWN)
+	_check(_focus_name() == "Change_remove_operator", "the Down arrow still does (got %s)" % _focus_name())
+	await _key(KEY_ENTER)
+	_check(screen.call(&"is_capturing_key") == true and screen.call(&"capture_action") == &"remove_operator", "Enter still activates")
+	await _key(KEY_ESCAPE)
+	_check(screen.call(&"is_capturing_key") == false, "Escape still cancels")
+
+	# --- a refused reset of one action -----------------------------------------
+	_bindings.rebind(KeyBindings.ROTATE, KEY_Q)
+	_bindings.rebind(KeyBindings.HINT, KEY_R)
+	(_find("Reset_rotate_operator") as Button).emit_signal(&"pressed")
+	_check(_bindings.custom_keys(KeyBindings.ROTATE) == [KEY_Q] and _label_text("StatusLabel").begins_with("Cannot reset Rotate operator: R is now used by Show hint."), "resetting onto a key that is in use is refused (%s)" % _label_text("StatusLabel"))
+
+	# --- Reset all controls: press twice ---------------------------------------
+	var reset_all: Button = _find("ResetControlsButton") as Button
+	reset_all.grab_focus()
+	await _frames(2)
+	await _tap(&"ui_accept")
+	_check(not _bindings.is_all_default() and reset_all.text == "Press again to reset" and _last_announcement().begins_with("Reset every key to its default?"), "the first press asks (%s)" % _last_announcement())
+	await _tap(&"ui_up")
+	_check(reset_all.text == "Reset all controls" and not _bindings.is_all_default(), "moving away keeps the keys")
+	reset_all.grab_focus()
+	await _frames(1)
+	await _tap(&"ui_accept")
+	await _tap(&"ui_accept")
+	_check(_bindings.is_all_default() and _last_announcement() == "All controls are back to their default keys.", "the second press resets every key (%s)" % _last_announcement())
+	_check(_row_keys(&"ui_up") == "Up arrow (always) or W" and _row_keys(&"rotate_operator") == "R" and _map_has(&"ui_up", KEY_W) and _map_has(&"rotate_operator", KEY_R), "rows and InputMap are back at the defaults")
+	await _tap(&"ui_accept")
+	_check(_last_announcement() == "All controls already use their default keys.", "nothing left to reset (%s)" % _last_announcement())
+	_settings.call(&"flush")
+	stored = ConfigFile.new()
+	stored.load(SCRATCH_SETTINGS)
+	_check(not stored.has_section("controls"), "default keys are not stored")
+
+	# --- pointer ----------------------------------------------------------------
+	change.grab_focus()
+	await _frames(3)
+	await _click(change.get_global_rect().get_center())
+	_check(screen.call(&"is_capturing_key") == true and screen.call(&"capture_action") == &"rotate_operator", "a click on Change waits for a key")
+	await _click(change.get_global_rect().get_center())
+	_check(screen.call(&"is_capturing_key") == false, "a second click on it cancels")
+	await _click(change.get_global_rect().get_center())
+	await _click((_find("Title") as Control).get_global_rect().get_center())
+	_check(screen.call(&"is_capturing_key") == false and _bindings.is_all_default(), "a click elsewhere cancels")
+	var add: Button = _find("Add_rotate_operator") as Button
+	await _click(add.get_global_rect().get_center())
+	_check(screen.call(&"is_capturing_key") == true, "a click on Add waits for a key")
+	await _key(KEY_T)
+	_check(_bindings.custom_keys(KeyBindings.ROTATE) == [KEY_R, KEY_T], "the key pressed after the click is added")
+	await _click((_find("Reset_rotate_operator") as Control).get_global_rect().get_center())
+	_check(_bindings.custom_keys(KeyBindings.ROTATE) == [KEY_R], "a click on Reset restores the default")
+
+	# --- a capture never survives its button -----------------------------------
+	change.emit_signal(&"pressed")
+	_check(screen.call(&"is_capturing_key") == true, "capturing again")
+	(_find("BackButton") as Button).grab_focus()
+	await _frames(1)
+	_check(screen.call(&"is_capturing_key") == false, "losing the focus cancels the capture")
+	change.grab_focus()
+	change.emit_signal(&"pressed")
+	_check(screen.call(&"handle_back") == true and screen.call(&"is_capturing_key") == false and _screen_id() == &"settings", "a back request cancels the capture first")
+
+	# --- large text: the four buttons wrap instead of leaving the screen --------
+	_set_setting(&"font_scale", &"font_scale", 2.0)
+	await _frames(3)
+	var grid: GridContainer = widest.find_child("Buttons", true, false) as GridContainer
+	_check(grid != null and grid.columns == 2, "the buttons stand in two lines at font scale 2.0")
+	_check(widest.get_global_rect().end.x <= view_width, "the row still fits the screen (%d of %d px)" % [int(widest.get_global_rect().end.x), int(view_width)])
+	_set_setting(&"high_contrast_mode", &"high_contrast", true)
+	_set_setting(&"reduced_motion", &"reduced_motion", true)
+	await _frames(2)
+	change.emit_signal(&"pressed")
+	await _key(KEY_Q)
+	_check(_bindings.custom_keys(KeyBindings.ROTATE) == [KEY_Q], "rebinding works with large text, high contrast and reduced motion")
+	_set_setting(&"font_scale", &"font_scale", 1.0)
+	_set_setting(&"high_contrast_mode", &"high_contrast", false)
+	_set_setting(&"reduced_motion", &"reduced_motion", false)
+	await _frames(2)
+	_check(grid.columns == 4, "and in one line again at font scale 1.0")
+	await _tap(&"ui_cancel")
+	_check_screen(&"title", "TitleScreen")
+
+
+## Hints on the other screens name the keys as they are bound (rotate is Q
+## here, left over from _test_controls).
+func _test_key_hints() -> void:
+	_section("key hints follow the bindings")
+	_bindings.rebind(KeyBindings.MOVE_UP, KEY_I)
+	_bindings.rebind(KeyBindings.MOVE_LEFT, KEY_J)
+	_bindings.rebind(KeyBindings.MOVE_DOWN, KEY_K)
+	_bindings.rebind(KeyBindings.MOVE_RIGHT, KEY_L)
+	_bindings.add_key(KeyBindings.ACCEPT, KEY_E)
+	await _navigate(&"title", {})
+	_check(_label_text("KeyHint") == "Move with the arrow keys, I J K L or Tab. Select with Enter, Space or E.", "the title hint (%s)" % _label_text("KeyHint"))
+	await _key(KEY_K)
+	_check(_focus_name() == "LevelSelectButton", "K moves down on the title screen (got %s)" % _focus_name())
+	await _key(KEY_S)
+	_check(_focus_name() == "LevelSelectButton", "S does nothing any more (got %s)" % _focus_name())
+	await _key(KEY_I)
+	_check(_focus_name() == "PlayButton", "I moves up (got %s)" % _focus_name())
+
+	if ResourceLoader.exists(BOARD_SCENE) and ResourceLoader.exists(BOARD_SCRIPT) and bool(_levels.call(&"has_level", 1)):
+		_bindings.rebind(KeyBindings.SELECT_OP_1, KEY_U)
+		_bindings.clear(KeyBindings.HINT)
+		await _navigate(&"game", {"level_number": 1})
+		var rotate: Button = _find("RotateButton") as Button
+		var remove: Button = _find("RemoveButton") as Button
+		var pulse: Button = _find("PulseButton") as Button
+		var hint: Button = _find("HintButton") as Button
+		var restart: Button = _find("RestartButton") as Button
+		var menu: Button = _find("MenuButton") as Button
+		var adder: Button = _find("AdderButton") as Button
+		_check(rotate != null and rotate.text == "Rotate (Q)" and rotate.accessibility_description.ends_with("Shortcut: Q."), "the Rotate button names Q (%s)" % (rotate.text if rotate != null else ""))
+		_check(remove != null and remove.text == "Remove (X)" and remove.accessibility_description.ends_with("Shortcut: X, Delete or Backspace."), "the Remove button names its three keys")
+		_check(pulse != null and pulse.text == "Pulse (P)" and pulse.tooltip_text.ends_with("Shortcut: P."), "the Pulse button names P")
+		_check(hint != null and hint.text == "Hint" and not hint.accessibility_description.contains("Shortcut"), "an action without a key shows none (%s)" % (hint.text if hint != null else ""))
+		_check(restart != null and restart.accessibility_description.ends_with("Shortcut: F5."), "Restart names F5")
+		_check(menu != null and menu.accessibility_description.ends_with("Shortcut: Escape."), "Menu names Escape")
+		_check(adder != null and adder.tooltip_text.begins_with("Adder (U)") and adder.accessibility_description.ends_with("Shortcut: key U."), "the tray names the key that arms the Adder (%s)" % (adder.tooltip_text if adder != null else ""))
+		var board: Control = _screen() as Control
+		_check(board.accessibility_description.ends_with("Arrow keys or I J K L move between cells."), "the board says what moves the cursor (%s)" % board.accessibility_description)
+		# A change while the board is open reaches its texts as well.
+		_bindings.rebind(KeyBindings.ROTATE, KEY_Y)
+		_check(rotate.text == "Rotate (Y)", "a change while the board is open reaches the HUD (%s)" % rotate.text)
+		# A level text names keys with tokens; the board fills them in.
+		var level_data: LevelData = board.get(&"level") as LevelData
+		level_data.hint = "Press {key:rotate_operator}, or {keys:remove_operator}."
+		board.call(&"close_dialog")
+		board.call(&"show_hint")
+		var dialog_text: Label = board.get_node("Dialog").find_child("Text", true, false) as Label
+		_check(dialog_text != null and dialog_text.text == "Press Y, or X, Delete or Backspace.", "the hint dialog fills in {key:...} tokens (%s)" % (dialog_text.text if dialog_text != null else ""))
+		board.call(&"close_dialog")
+	else:
+		print("  skip  the game board or level 1 is not there")
+	_bindings.reset_all()
+	await _navigate(&"title", {})
+	_check(_label_text("KeyHint") == "Move with the arrow keys, W A S D or Tab. Select with Enter or Space.", "and the defaults again after a reset")
+
+
+## Letters that are bound to actions must still type into a text field: the
+## debug console (debug builds).
+func _test_text_entry() -> void:
+	_section("typing in a text field")
+	var overlay_value: Variant = _main.get(&"debug_overlay")
+	var overlay: Node = overlay_value as Node
+	if overlay == null:
+		print("  skip  no debug overlay in this build")
+		return
+	# The worst case: letters bound to Back and Confirm.
+	_bindings.add_key(KeyBindings.BACK, KEY_Q)
+	_bindings.add_key(KeyBindings.ACCEPT, KEY_E)
+	await _navigate(&"level_select", {})
+	overlay.call(&"toggle_console")
+	await _frames(2)
+	var console: Node = overlay.get(&"console") as Node
+	var line: LineEdit = console.call(&"get_line_edit") as LineEdit
+	_check(line != null and line.has_focus() and _events.call(&"is_typing") == true, "the console's input line has the focus and GameEvents knows it")
+	_check(not _map_has(&"ui_up", KEY_W) and not _map_has(&"ui_cancel", KEY_Q) and not _map_has(&"ui_accept", KEY_E) and not _map_has(&"rotate_operator", KEY_R), "the player's keys are out of the InputMap while typing")
+	_check(_map_has(&"ui_up", KEY_UP) and _map_has(&"ui_cancel", KEY_ESCAPE) and _map_has(&"ui_accept", KEY_ENTER), "the fixed keys stay")
+	line.clear()
+	var typed: String = "wasd qe r1x"
+	for index: int in typed.length():
+		var character: String = typed[index]
+		var code: int = character.to_upper().unicode_at(0)
+		await _key(code as Key, character.unicode_at(0))
+	_check(line.text == typed, "every letter arrives in the text field ('%s')" % line.text)
+	_check(line.has_focus() and _screen_id() == &"level_select" and overlay.call(&"is_console_open") == true, "nothing moved, went back or closed")
+	line.clear()
+	overlay.call(&"toggle_console")
+	await _frames(2)
+	_check(_events.call(&"is_typing") == false and _map_has(&"ui_up", KEY_W) and _map_has(&"ui_cancel", KEY_Q), "closing the console brings the player's keys back")
+	# Focus released to nothing: the next key press notices.
+	overlay.call(&"toggle_console")
+	await _frames(2)
+	line.release_focus()
+	_check(_events.call(&"is_typing") == true and root.gui_get_focus_owner() == null, "focus released without a new owner")
+	await _key(KEY_SHIFT)
+	_check(_events.call(&"is_typing") == false and _map_has(&"ui_up", KEY_W), "the next key press restores the player's keys")
+	overlay.call(&"toggle_console")
+	await _frames(1)
+	if overlay.call(&"is_console_open") == true:
+		overlay.call(&"toggle_console")
+	_bindings.reset_all()
+	await _navigate(&"title", {})
+	_check_screen(&"title", "TitleScreen")
+
+
 ## Plays level 1 with or without its stored solution and returns the summary.
 func _play_level_one(with_solution: bool) -> Dictionary:
 	var level: LevelData = _levels.call(&"load_level", 1)
@@ -555,6 +989,15 @@ func _play_level_one(with_solution: bool) -> Dictionary:
 			session.apply_actions(session.solution_actions_for_current_turn())
 		session.resolve_pulse()
 	return session.get_summary()
+
+
+## The density the first collector of level 1 asks for (0 when the level
+## cannot be loaded).
+func _level_one_required() -> int:
+	var level: LevelData = _levels.call(&"load_level", 1)
+	if level == null or level.collectors.is_empty():
+		return 0
+	return level.collectors[0].required
 
 
 func _complete_params(level_number: int, summary: Dictionary) -> Dictionary:
@@ -601,6 +1044,22 @@ func _test_level_complete() -> void:
 	await _tap(&"ui_left")
 	await _tap(&"ui_right")
 	_check(root.gui_get_focus_owner() is Button, "Left/Right keep the focus on a button (%s)" % _focus_name())
+	# A / D do what Left / Right do from the same button.
+	var start_button: Control = root.gui_get_focus_owner()
+	var same_as_arrows: bool = true
+	for pair: Array in [[&"ui_right", KEY_D], [&"ui_left", KEY_A]]:
+		var action: StringName = pair[0]
+		var key: Key = pair[1]
+		start_button.grab_focus()
+		await _tap(action)
+		var by_arrow: String = _focus_name()
+		start_button.grab_focus()
+		await _key(key)
+		if _focus_name() != by_arrow or not (root.gui_get_focus_owner() is Button):
+			same_as_arrows = false
+			print("        %s went to %s, the arrow to %s" % [KeyBindings.key_label(key), _focus_name(), by_arrow])
+	_check(same_as_arrows, "A / D move between the buttons like Left / Right")
+	start_button.grab_focus()
 
 	_section("level complete: the last level")
 	await _navigate(&"level_complete", {"level_number": 25, "outcome": &"win", "score": 5000, "stars": 2, "best_score": 5000, "summary": {}})
@@ -615,7 +1074,11 @@ func _test_level_complete() -> void:
 	await _navigate(&"level_complete", _complete_params(1, lost))
 	_check_screen(&"level_complete", "LevelComplete")
 	_check(_label_text("Heading") == "Level not completed", "the heading reads 'Level not completed'")
-	_check(_label_text("Reason1").contains("0 of 7"), "it says what the collector still needed (%s)" % _label_text("Reason1"))
+	# The amount comes from the level file: level 1 has been rebalanced before
+	# (7, then 3), and this check is about the sentence, not about the number.
+	var needed: int = _level_one_required()
+	_check(needed > 0 and _label_text("Reason1").contains("received 0 of %d density" % needed),
+		"it says what the collector still needed, 0 of %d (%s)" % [needed, _label_text("Reason1")])
 	_check(_find("Tip1") != null, "it says what to try")
 	_check(_find("NextButton") == null and _find("Stars") == null, "no Next level and no stars on a failure")
 	_check(_focus_name() == "RetryButton", "Retry has the focus (got %s)" % _focus_name())

@@ -202,6 +202,22 @@ func test_expand_fills_in_key_tokens() -> void:
 	assert_eq(bindings.expand("Press {key:rotate_operator}."), "Press %s." % KeyBindings.NO_KEY_TEXT)
 
 
+func test_unknown_tokens_lists_what_expand_cannot_fill_in() -> void:
+	assert_eq(KeyBindings.unknown_tokens("No tokens here."), PackedStringArray())
+	assert_eq(KeyBindings.unknown_tokens("Press {key:rotate_operator}, or {keys:remove_operator}."), PackedStringArray())
+	assert_eq(KeyBindings.unknown_tokens("Press {key:rotate} or {keys:delete}."), PackedStringArray(["{key:rotate}", "{keys:delete}"]))
+	assert_eq(KeyBindings.unknown_tokens("{key:rotate} and again {key:rotate}"), PackedStringArray(["{key:rotate}"]), "each token once")
+	assert_eq(KeyBindings.unknown_tokens("{key:} is empty"), PackedStringArray(["{key:}"]))
+	assert_eq(KeyBindings.unknown_tokens("Press {key:rotate_operator to turn"), PackedStringArray(["{key:rotate_operator to "]), "no closing brace: its first 24 characters")
+	assert_eq(KeyBindings.unknown_tokens("a {keyboard} and {key} are not tokens"), PackedStringArray())
+	# Every action id is a valid token, and expand() agrees with the check.
+	var bindings: KeyBindings = KeyBindings.new()
+	for action: StringName in KeyBindings.action_ids():
+		var text: String = "{key:%s} {keys:%s}" % [action, action]
+		assert_eq(KeyBindings.unknown_tokens(text), PackedStringArray(), String(action))
+		assert_false(bindings.expand(text).contains("{"), String(action))
+
+
 func test_layout_translator_changes_printable_labels_only() -> void:
 	var bindings: KeyBindings = KeyBindings.new()
 	# An AZERTY-like layout: the key at the W position is printed "Z".

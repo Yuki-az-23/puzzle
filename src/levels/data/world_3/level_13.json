@@ -1,0 +1,82 @@
+{
+  "id": "level_13",
+  "number": 13,
+  "name": "Quantum Collapse",
+  "world": 3,
+  "intro": "A Subtractor halves a big particle, but it refines density 3 or 4 without loss. Split the big one with a Multiplier first, then subtract: that is a Quantum Collapse, and it doubles the turn's score.",
+  "hint": "One Subtractor can serve both streams if it stands where their roads meet; the small blue pairs must be merged before they reach it.",
+  "tutorial": [
+    {
+      "caption": "A [subtractor:Subtractor] halves | a big particle",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 9}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 5}],
+        "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}]
+      }
+    },
+    {
+      "caption": "[multiplier:Split] it first: | [combo:Quantum Collapse]",
+      "cue": "combo",
+      "demo": {
+        "grid_size": [6, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 9}],
+        "collection_zones": [{"position": [5, 1], "accepts": ["red"], "required": 9}],
+        "operators": [{"type": "multiplier", "pos": [1, 1], "dir": "right"}, {"type": "subtractor", "pos": [3, 1], "dir": "right"}]
+      }
+    },
+    {
+      "caption": "Small ones: | [adder:merge] before the [subtractor:Subtractor]",
+      "demo": {
+        "grid_size": [6, 3],
+        "sources": [{"position": [0, 1], "type": "blue", "direction": "right", "density": 2, "wave": [2]}],
+        "collection_zones": [{"position": [5, 1], "accepts": ["blue"], "required": 4}],
+        "operators": [{"type": "adder", "pos": [1, 1], "dir": "right"}, {"type": "subtractor", "pos": [3, 1], "dir": "right"}]
+      }
+    }
+  ],
+  "grid_size": [9, 9],
+  "operators_available": {
+    "adder": 1,
+    "subtractor": 1,
+    "multiplier": 1,
+    "divider": 0
+  },
+  "sources": [
+    {"position": [2, 0], "type": "red", "direction": "down", "density": 9, "wave": [1, 1, 1]},
+    {"position": [6, 0], "type": "blue", "direction": "down", "density": 2, "wave": [0, 2, 2]}
+  ],
+  "collection_zones": [
+    {"position": [8, 6], "accepts": ["red", "blue"], "required": 35}
+  ],
+  "obstacles": [],
+  "entropy": {
+    "equilibrium_min": 30,
+    "equilibrium_max": 70,
+    "overload_threshold": 95,
+    "stagnation_threshold": 5,
+    "start": 60
+  },
+  "turns": 3,
+  "stars": {
+    "1_star": 820,
+    "2_star": 1640,
+    "3_star": 2450
+  },
+  "_design": "Red density 9 every turn, two blue density 2 from turn 1. Everything must arrive (9 + 13 + 13 = 35). Red: Multiplier then Subtractor in a straight line gives three Refined 3s (Quantum Collapse; a Subtractor alone leaves 5). Blue: the pair shatters unless an Adder merges it to 4 first (Perfect Loop). One Subtractor serves both when it stands where red's row meets blue's column. Per turn 615 + 100, then 905 + 100 twice: 2725, chaos 60 -> 59 -> 58 -> 57. Routes without the Subtractor (Multiplier or Adder as turners) add 7 to 11 chaos per turn and end above the zone. Exhaustive search with free re-arranging: no win without a Quantum Collapse, none without one of the three operator types; other winning routes exist (for example through row 1 and column 8) and partial plays score 1465 to 2515.",
+  "solution": [
+    {
+      "turn": 0,
+      "actions": [
+        {"op": "place", "type": "multiplier", "pos": [2, 6], "dir": "right"},
+        {"op": "place", "type": "subtractor", "pos": [6, 6], "dir": "right"}
+      ]
+    },
+    {
+      "turn": 1,
+      "actions": [
+        {"op": "place", "type": "adder", "pos": [6, 3], "dir": "down"}
+      ]
+    }
+  ]
+}

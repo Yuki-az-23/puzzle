@@ -15,7 +15,7 @@ There is no `godot` on PATH. Use the app binary:
 ```sh
 GODOT=/Applications/Godot.app/Contents/MacOS/Godot
 
-# Unit tests (390 tests, ~4s). Exit code = number of failures.
+# Unit tests (487 tests, ~4s). Exit code = number of failures.
 $GODOT --headless --path . --script res://tests/run_tests.gd
 # Filter: runs any test whose "file::method" contains one of the given texts
 $GODOT --headless --path . --script res://tests/run_tests.gd -- combos
@@ -69,13 +69,27 @@ Everything under `src/systems/`, `src/operators/`, `src/grid/grid_manager.gd`, `
 
 `Main` (`src/main/main.gd`) owns the active screen. Screens never reference each other; they call `GameEvents.go_to(screen, params)`, and Main instantiates the scene and calls its optional `setup(params)` **before** it enters the tree. Screen ids and their params are listed at the top of `main.gd`. The second half of `main.gd` is the shared static look of the menu screens, used as `const Shell := preload("res://src/main/main.gd")`.
 
-`GameEvents` (autoload) is the global signal bus between board, HUD, audio and accessibility. It also registers the keyboard InputMap actions in `_ready`, so those actions are not in `project.godot`.
+`GameEvents` (autoload) is the global signal bus between board, HUD, audio and accessibility. It also owns the keyboard part of the InputMap (see "Keyboard and key bindings"), so the game actions are not in `project.godot`.
 
 Other autoloads: `SettingsManager`, `SaveManager`, `LevelManager`, `AudioManager`, `AudioInit`. Scripts look the singletons up in the tree instead of using their global names, so they still compile where autoloads are not registered (the `--script` test runs).
+
+### Keyboard and key bindings
+
+The player can rebind keys (spec 15.9). Three places, one direction of flow:
+
+- `src/systems/key_bindings.gd` (`KeyBindings`, pure `RefCounted`) holds the rules: the action list with names and default keys (`ACTIONS`), fixed keys that can never be removed (arrows, Enter, Space, Escape), reserved keys, conflict refusal, reset, key names for hints, plain-data load/save. An action id is its InputMap action name.
+- `SettingsManager.key_bindings` is the live instance. It is stored in `user://settings.cfg`, section `controls` (only actions that differ from their defaults), and read back defensively.
+- `GameEvents.register_input_actions()` copies it into the InputMap at startup and after every change. W A S D are extra keys on the built-in `ui_up/down/left/right`, which is why they move wherever the arrows move. While a `LineEdit`/`TextEdit` has focus, only the fixed keys stay in the InputMap.
+
+Never write a key name into a string. Ask for it: `KeyBindings.label(&"rotate_operator")` gives `"R"`, `KeyBindings.keys_text(&"remove_operator")` gives `"X, Delete or Backspace"`, both `""` when the action has no key; level `intro`/`hint` texts use `{key:rotate_operator}` / `{keys:remove_operator}` tokens (an unknown token is a `LevelData` warning). Code tests InputMap actions, never keycodes. The rebinding UI is the Controls section of `src/ui/accessibility_settings.gd`.
+
+Tests that change bindings or settings first point `SettingsManager.settings_path` at a scratch file and call `load_from_disk()` (as the smoke tests do), so the player's `settings.cfg` is never written.
 
 ### Levels
 
 Levels are JSON at `src/levels/data/world_W/level_NN.json`: 5 worlds of 5 levels, numbered 1-25 across worlds. The format is documented in the header of `src/levels/level_data.gd`. `LevelData.load_from_file()` always returns an object; check `is_valid()` before using it. Every level stores a `"solution"`, which the verifier plays. Keys starting with `_` are comments.
+
+Most levels also have a `"tutorial"` (spec 15.10): a few short animated steps shown instead of the `intro` panel at level start (not on restart or resume; the Hint panel reopens it). Each step's `demo` is a miniature level resolved by the real `GameSession` (`src/systems/tutorial_demo.gd`) and replayed by `src/ui/tutorial_player.gd`; `intro` stays the full sentence that screen readers hear. Captions use `[KIND:words]`, `{key:ACTION}` and `|`; `tests/unit/test_tutorial.gd` fails a caption that names something its demo does not show, and the verifier fails a demo that does not play.
 
 ### Other things to know
 

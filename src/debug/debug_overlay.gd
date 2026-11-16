@@ -82,6 +82,8 @@ var _levels_filled: bool = false
 var _greeted: bool = false
 var _refresh_left: float = 0.0
 var _last_event_kind: StringName = &""
+## Particle id of the last &"move" event of the current run of moves.
+var _last_move_id: int = -1
 var _live_combos: PackedStringArray = PackedStringArray()
 
 var _scroll: ScrollContainer = null
@@ -353,6 +355,7 @@ func _reset_step_counter() -> void:
 	cascade_step = 0
 	cascade_events = 0
 	_last_event_kind = &""
+	_last_move_id = -1
 	_live_combos.clear()
 
 
@@ -375,9 +378,19 @@ func _on_cascade_event(event: Dictionary) -> void:
 	var kind_value: Variant = event.get("t", &"")
 	if kind_value is StringName or kind_value is String:
 		kind = StringName(str(kind_value))
-	# A cascade step opens with the moves of every live particle.
-	if kind == &"move" and _last_event_kind != &"move":
-		cascade_step += 1
+	# A cascade step opens with the moves of every live particle, ordered by
+	# particle id, each particle once. So a new step starts at a move that
+	# follows another kind of event, and also at a move whose id does not go
+	# up: on a level without entropy a step can be nothing but moves, and then
+	# no other event separates it from the next one.
+	if kind == &"move":
+		var move_id: int = -1
+		var id_value: Variant = event.get("id", -1)
+		if id_value is int:
+			move_id = id_value
+		if _last_event_kind != &"move" or move_id <= _last_move_id:
+			cascade_step += 1
+		_last_move_id = move_id
 	elif kind == &"combo":
 		_live_combos.append(DebugCommands.combo_event_text(event))
 	_last_event_kind = kind

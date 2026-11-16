@@ -5,6 +5,45 @@
   "world": 4,
   "intro": "Divided pieces shift one step along the colour cycle: red, blue, green, yellow, then back to red. A collector rejects colours it does not accept, so make the colour each collector wants.",
   "hint": "No source can feed the collector nearest to it: yellow is the colour that turns into red.",
+  "tutorial": [
+    {
+      "caption": "[red:Red] pieces | shift to [blue:blue]",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 4}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red", "blue"], "required": 4}],
+        "operators": [{"type": "divider", "pos": [2, 1], "dir": "right"}]
+      }
+    },
+    {
+      "caption": "[blue:Blue] to [green:green], green to [yellow:yellow]",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 0], "type": "blue", "direction": "right", "density": 4}, {"position": [0, 2], "type": "green", "direction": "right", "density": 4}],
+        "collection_zones": [{"position": [4, 0], "accepts": ["blue", "green"], "required": 4}, {"position": [4, 2], "accepts": ["green", "yellow"], "required": 4}],
+        "operators": [{"type": "divider", "pos": [2, 0], "dir": "right"}, {"type": "divider", "pos": [2, 2], "dir": "right"}]
+      }
+    },
+    {
+      "caption": "[yellow:Yellow] shifts | back to [red:red]",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "yellow", "direction": "right", "density": 4}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["yellow", "red"], "required": 4}],
+        "operators": [{"type": "divider", "pos": [2, 1], "dir": "right"}]
+      }
+    },
+    {
+      "caption": "Make the colour | the [collector:collector] wants",
+      "cue": "collect",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "yellow", "direction": "right", "density": 4}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 2}],
+        "operators": [{"type": "divider", "pos": [2, 1], "dir": "right"}]
+      }
+    }
+  ],
   "grid_size": [9, 9],
   "operators_available": {
     "adder": 2,

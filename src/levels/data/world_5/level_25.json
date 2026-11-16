@@ -1,0 +1,50 @@
+{
+  "id": "level_25",
+  "number": 25,
+  "name": "The Operator Matrix",
+  "world": 5,
+  "intro": "Four colours, four operators, one of each: trigger the Full Spectrum combo (Divider, Adder, Multiplier, Subtractor in that order). The grid starts too calm, so every wave must add a little chaos to end inside the narrow green band.",
+  "hint": "Each stream suits a different operator, and the four streams cross around four neighbouring cells.",
+  "tutorial": [
+    {
+      "caption": "Four colours, | four operators"
+    },
+    {
+      "caption": "[divider:Divide], [adder:add], [multiplier:copy], [subtractor:subtract]: | [combo:Full Spectrum]",
+      "demo": {
+        "grid_size": [7, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 9}],
+        "collection_zones": [{"position": [6, 1], "accepts": ["red", "blue"], "required": 3}],
+        "operators": [{"type": "divider", "pos": [1, 1], "dir": "right"}, {"type": "adder", "pos": [2, 1], "dir": "right"}, {"type": "multiplier", "pos": [3, 1], "dir": "right"}, {"type": "subtractor", "pos": [5, 1], "dir": "right"}]
+      }
+    },
+    {
+      "caption": "Too calm: add [chaos:chaos] | to reach the [good:band]",
+      "point": "gauge"
+    }
+  ],
+  "grid_size": [12, 12],
+  "operators_available": {"adder": 1, "subtractor": 1, "multiplier": 1, "divider": 1},
+  "sources": [
+    {"position": [0, 6], "type": "red", "direction": "right", "density": 9, "wave": [1, 1, 1]},
+    {"position": [6, 0], "type": "blue", "direction": "down", "density": 1, "wave": [5, 5, 5]},
+    {"position": [11, 7], "type": "green", "direction": "left", "density": 6, "wave": [0, 1, 1]},
+    {"position": [5, 11], "type": "yellow", "direction": "up", "density": 4, "wave": [0, 0, 1]}
+  ],
+  "collection_zones": [
+    {"position": [0, 7], "accepts": ["red", "blue", "green", "yellow"], "required": 40}
+  ],
+  "obstacles": [],
+  "entropy": {"equilibrium_min": 48, "equilibrium_max": 52, "overload_threshold": 68, "stagnation_threshold": 24, "start": 32},
+  "turns": 3,
+  "required_combos": ["full_spectrum"],
+  "stars": {"1_star": 2835, "2_star": 5670, "3_star": 8500},
+  "solution": [
+    {"turn": 0, "actions": [
+      {"op": "place", "type": "divider", "pos": [5, 6], "dir": "right"},
+      {"op": "place", "type": "adder", "pos": [6, 6], "dir": "down"},
+      {"op": "place", "type": "multiplier", "pos": [6, 7], "dir": "left"},
+      {"op": "place", "type": "subtractor", "pos": [5, 7], "dir": "left"}
+    ]}
+  ]
+}

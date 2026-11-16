@@ -1,0 +1,76 @@
+{
+  "id": "level_08",
+  "number": 8,
+  "name": "Wave Collapse",
+  "world": 2,
+  "intro": "Adder, then Subtractor on the same particles is the Perfect Loop combo: the whole turn scores x2. A particle of density 5 or more collapses in the Subtractor to half its density, rounded up, so two 4s are worth more than one 8.",
+  "hint": "Before every pulse, decide whether the two streams should merge or arrive apart: 2 and 2 only survive as a 4, but 4 and 4 deliver more as two 4s.",
+  "tutorial": [
+    {
+      "caption": "[adder:Add], [subtractor:subtract]: | [combo:Perfect Loop]",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [4]}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 4}],
+        "operators": [{"type": "adder", "pos": [1, 1], "dir": "right"}, {"type": "subtractor", "pos": [3, 1], "dir": "right"}]
+      }
+    },
+    {
+      "caption": "5 or more | [subtractor:collapses] to half",
+      "cue": "collect",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [8]}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 4}],
+        "operators": [{"type": "adder", "pos": [1, 1], "dir": "right"}, {"type": "subtractor", "pos": [3, 1], "dir": "right"}]
+      }
+    },
+    {
+      "caption": "Two 4s deliver more | than one 8",
+      "point": "collectors"
+    }
+  ],
+  "grid_size": [8, 8],
+  "operators_available": {
+    "adder": 2,
+    "subtractor": 1,
+    "multiplier": 0,
+    "divider": 0
+  },
+  "sources": [
+    {"position": [0, 2], "type": "red", "direction": "right", "density": 1, "wave": [2, 4, 5, 6]},
+    {"position": [5, 7], "type": "red", "direction": "up", "density": 1, "wave": [2, 4, 2, 3]}
+  ],
+  "collection_zones": [
+    {"position": [7, 5], "accepts": ["red"], "required": 22}
+  ],
+  "obstacles": [],
+  "entropy": {
+    "equilibrium_min": 30,
+    "equilibrium_max": 70,
+    "overload_threshold": 95,
+    "stagnation_threshold": 5,
+    "start": 42
+  },
+  "turns": 4,
+  "required_combos": ["perfect_loop"],
+  "stars": {
+    "1_star": 600,
+    "2_star": 1200,
+    "3_star": 1850
+  },
+  "_design": "One decision per turn: do the two red stacks merge before the Subtractor or reach it apart? Through the Subtractor a stack is worth 0 (density 1-2), itself (3-4) or half rounded up (5-9). Waves (row, column): 2+2 merge (4 against 0), 4+4 apart (8 against 4), 5+2 merge (7 -> 4 against 3), 6+3 apart (3+3 against 9 -> 5). Best delivery is 4+8+4+6 = 22 = required; always merging or never merging both deliver 17. Both streams reach [5,2] in step 5, so an Adder there merges them; to keep them apart turn the column stream early ([5,4] right) into a Subtractor at [7,4], or run both through one Adder at different steps ([5,2] left, [1,2] down, Subtractor [1,5] right). A stream sent home unrefined delivers its full density but leaves 4-8 more chaos and a fraction of the points: one loop and three unrefined turns still end inside the zone (68) but score about 1180, 1 star. The clean line ends at 50. Exhaustive search over all layouts of up to 3 operators, all turn combinations: best 2020; the best line that reaches the near-miss band by losing particles scores 1820, so 3_star is 1850.",
+  "solution": [
+    {
+      "turn": 0,
+      "actions": [
+        {"op": "place", "type": "adder", "pos": [5, 2], "dir": "right"},
+        {"op": "place", "type": "adder", "pos": [7, 2], "dir": "down"},
+        {"op": "place", "type": "subtractor", "pos": [7, 4], "dir": "down"}
+      ]
+    },
+    {"turn": 1, "actions": [{"op": "move", "from": [5, 2], "to": [5, 4]}]},
+    {"turn": 2, "actions": [{"op": "move", "from": [5, 4], "to": [5, 2]}]},
+    {"turn": 3, "actions": [{"op": "move", "from": [5, 2], "to": [5, 4]}]}
+  ]
+}

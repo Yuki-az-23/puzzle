@@ -31,6 +31,14 @@ extends RefCounted
 ## for your replay to finish before showing the result screen.
 ##
 ## The session never emits GameEvents signals; the board/UI does that.
+##
+## ATTEMPT RECORD (spec 15.11): every committed turn appends one compact digest
+## to `turn_records` (see _record_turn() for its keys): the arrangement used,
+## losses grouped by reason and cell, density lost to the cap of 9, the operator
+## history of every particle that left the grid, score parts and chaos. It is a
+## digest, never the event log, so memory stays bounded. get_attempt_record()
+## hands it, with the final totals, to AttemptAnalysis
+## (src/systems/attempt_analysis.gd), which explains a non-full score.
 
 ## An operator was placed, removed, rotated or moved.
 signal operators_changed()
@@ -90,6 +98,8 @@ var perfect_turns: int = 0
 var last_result: TurnResult = null
 ## Why the last apply_action() / apply_actions() call failed ("" on success).
 var last_action_error: String = ""
+## One digest per committed turn, in order (see _record_turn()). Plain data.
+var turn_records: Array[Dictionary] = []
 
 ## Debug: no win/loss evaluation. The level never ends; after the last turn
 ## the waves repeat from the start (turn_index modulo turns_total).
@@ -496,6 +506,48 @@ func get_summary() -> Dictionary:
 	}
 
 
+## What AttemptAnalysis needs to explain this attempt, as plain data:
+## {level_number, outcome: String, won: bool, score, stars, turns_played,
+##  turns_total, chaos: float, entropy_enabled: bool,
+##  combo_ids: Array[String], zones: Array[Dictionary] ({zone_index,
+##  pos: [x, y], delivered, required}), operators_unused, efficiency_bonus,
+##  near_miss_bonus, turns: copies of turn_records}.
+func get_attempt_record() -> Dictionary:
+	var summary: Dictionary = get_summary()
+	var zones: Array[Dictionary] = []
+	for zone: Dictionary in zone_progress():
+		var zone_pos: Vector2i = zone["pos"]
+		zones.append({
+			"zone_index": zone["zone_index"],
+			"pos": [zone_pos.x, zone_pos.y],
+			"delivered": zone["delivered"],
+			"required": zone["required"],
+		})
+	var combo_names: Array[String] = []
+	for combo_id: StringName in combo_ids_triggered:
+		combo_names.append(String(combo_id))
+	var turns: Array[Dictionary] = []
+	for record: Dictionary in turn_records:
+		turns.append(record.duplicate(true))
+	return {
+		"level_number": level.number,
+		"outcome": String(outcome),
+		"won": outcome == GameTypes.OUTCOME_WIN,
+		"score": score,
+		"stars": stars,
+		"turns_played": turn_index,
+		"turns_total": turns_total,
+		"chaos": chaos,
+		"entropy_enabled": entropy_enabled,
+		"combo_ids": combo_names,
+		"zones": zones,
+		"operators_unused": operators_unused(),
+		"efficiency_bonus": summary["efficiency_bonus"],
+		"near_miss_bonus": summary["near_miss_bonus"],
+		"turns": turns,
+	}
+
+
 # ----------------------------------------------------------------------------
 # Debug (spec 10)
 # ----------------------------------------------------------------------------
@@ -640,6 +692,7 @@ func _simulate(commit: bool) -> TurnResult:
 	scoring.add_turn(gained)
 	_queued_spawns.clear()
 	last_result = result
+	turn_records.append(_record_turn(result, working_entropy.in_equilibrium()))
 	turn_index += 1
 
 	if turn_outcome != GameTypes.OUTCOME_NONE:
@@ -650,3 +703,132 @@ func _simulate(commit: bool) -> TurnResult:
 	else:
 		_set_phase(PHASE_RESOLVED)
 	return result
+
+
+## The digest of one committed turn (plain data; cells are [x, y] arrays):
+##   turn (0-based), arrangement: [[op_type, x, y, dir_x, dir_y], ...] (row-major),
+##   emitted, collected, lost, collected_points, multiplier, combo_bonus,
+##   perfect: bool, perfect_bonus, efficiency_bonus, near_miss_bonus,
+##   score_gained, chaos_before, chaos_after, in_equilibrium: bool,
+##   timed_out: bool, outcome: String, zone_delivered: Array[int],
+##   combos: [{id: String, cell}],
+##   losses: [{reason: String, cell, at, type, count, density}] grouped by
+##     reason + cell + type. `cell` is the last cell inside the grid the
+##     particle stood on (the collector itself for &"rejected"); `at` is the
+##     event's own position (outside the grid for &"exit").
+##   capped: [{cell, units}] density destroyed by the cap of 9, per Adder.
+##   endings: [{chain: Array[int], cell, end: String, count}] operator
+##     history of particles that were collected ("collect") or lost (the loss
+##     reason), grouped by chain + the cell of the last operator that added
+##     to that history (a lone Adder pass adds nothing).
+##     Particles with an empty history are left out.
+func _record_turn(result: TurnResult, in_band: bool) -> Dictionary:
+	var arrangement: Array = []
+	for op: OperatorBase in grid.operators_row_major():
+		arrangement.append([op.type, op.pos.x, op.pos.y, op.dir.x, op.dir.y])
+
+	# Per particle id (ids restart every turn): density, type, history, the last
+	# cell inside the grid and the last operator that acted on it.
+	var density_of: Dictionary[int, int] = {}
+	var type_of: Dictionary[int, int] = {}
+	var chain_of: Dictionary[int, Array] = {}
+	var cell_of: Dictionary[int, Vector2i] = {}
+	var op_of: Dictionary[int, Vector2i] = {}
+	var losses: Dictionary[String, Dictionary] = {}
+	var capped: Dictionary[Vector2i, int] = {}
+	var endings: Dictionary[String, Dictionary] = {}
+	var combos: Array = []
+	for event: Dictionary in result.all_events():
+		var kind: StringName = event["t"]
+		match kind:
+			&"spawn":
+				var spawn_id: int = event["id"]
+				density_of[spawn_id] = event["density"]
+				type_of[spawn_id] = event["type"]
+				chain_of[spawn_id] = []
+				cell_of[spawn_id] = event["pos"]
+			&"move":
+				var move_id: int = event["id"]
+				var path: Array = event["path"]
+				for step_cell: Vector2i in path:
+					if grid.in_bounds(step_cell) and grid.cell_kind(step_cell) != GameTypes.CellKind.WALL:
+						cell_of[move_id] = step_cell
+			&"operate":
+				var op_pos: Vector2i = event["pos"]
+				var outputs: Array = event["outputs"]
+				for snapshot: Dictionary in outputs:
+					var out_id: int = snapshot["id"]
+					density_of[out_id] = snapshot["density"]
+					type_of[out_id] = snapshot["type"]
+					var history: Array = snapshot["chain"]
+					var before: Array = chain_of.get(out_id, [])
+					# A lone Adder pass keeps the history: it is not "the last operator".
+					if history.size() != before.size() or not op_of.has(out_id):
+						if not history.is_empty():
+							op_of[out_id] = op_pos
+					chain_of[out_id] = history.duplicate()
+					cell_of[out_id] = op_pos
+				var actions: Array = event["actions"]
+				for action: Dictionary in actions:
+					var discarded: int = int(action.get("discarded", 0))
+					if discarded > 0:
+						capped[op_pos] = capped.get(op_pos, 0) + discarded
+			&"combo":
+				var combo_pos: Vector2i = event["pos"]
+				combos.append({"id": String(event["id"]), "cell": [combo_pos.x, combo_pos.y]})
+			&"collect", &"lost":
+				var end_id: int = event["id"]
+				var end_pos: Vector2i = event["pos"]
+				var end: String = "collect"
+				if kind == &"lost":
+					end = String(event["reason"])
+					var cell: Vector2i = cell_of.get(end_id, end_pos)
+					if end == String(GameTypes.LOST_REJECTED):
+						cell = end_pos
+					var particle_type: int = type_of.get(end_id, 0)
+					var loss_key: String = "%s|%d|%d|%d" % [end, cell.x, cell.y, particle_type]
+					if not losses.has(loss_key):
+						losses[loss_key] = {
+							"reason": end, "cell": [cell.x, cell.y], "at": [end_pos.x, end_pos.y],
+							"type": particle_type, "count": 0, "density": 0,
+						}
+					var loss: Dictionary = losses[loss_key]
+					loss["count"] = int(loss["count"]) + 1
+					loss["density"] = int(loss["density"]) + density_of.get(end_id, 1)
+				var chain: Array = chain_of.get(end_id, [])
+				if not chain.is_empty():
+					var last_op: Vector2i = op_of.get(end_id, end_pos)
+					var chain_key: String = "%s|%s|%d|%d" % [end, str(chain), last_op.x, last_op.y]
+					if not endings.has(chain_key):
+						endings[chain_key] = {"chain": chain.duplicate(), "cell": [last_op.x, last_op.y], "end": end, "count": 0}
+					var ending: Dictionary = endings[chain_key]
+					ending["count"] = int(ending["count"]) + 1
+
+	var capped_list: Array = []
+	for cap_cell: Vector2i in capped:
+		capped_list.append({"cell": [cap_cell.x, cap_cell.y], "units": capped[cap_cell]})
+	return {
+		"turn": result.turn,
+		"arrangement": arrangement,
+		"emitted": result.emitted_count,
+		"collected": result.collected_count,
+		"lost": result.lost_count,
+		"collected_points": result.collected_points,
+		"multiplier": result.multiplier,
+		"combo_bonus": result.combo_bonus,
+		"perfect": result.perfect,
+		"perfect_bonus": result.perfect_bonus,
+		"efficiency_bonus": result.efficiency_bonus,
+		"near_miss_bonus": result.near_miss_bonus,
+		"score_gained": result.score_gained,
+		"chaos_before": result.chaos_before,
+		"chaos_after": result.chaos_after,
+		"in_equilibrium": in_band,
+		"timed_out": result.timed_out,
+		"outcome": String(result.outcome),
+		"zone_delivered": Array(result.zone_delivered),
+		"combos": combos,
+		"losses": losses.values(),
+		"capped": capped_list,
+		"endings": endings.values(),
+	}

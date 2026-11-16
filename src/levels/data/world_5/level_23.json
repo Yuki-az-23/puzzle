@@ -5,6 +5,44 @@
   "world": 5,
   "intro": "This level only opens once you have triggered all three combos shown: Perfect Loop, Quantum Collapse and Fragment-Gather-Resolve. Particles that reach an operator in the same step are handled as one group and count for one combo only.",
   "hint": "Every one of these combos ends on a Subtractor and you have just one, so all three streams must reach it, each at a different moment.",
+  "tutorial": [
+    {
+      "caption": "[adder:Add], [subtractor:subtract]: | [combo:Perfect Loop]",
+      "demo": {
+        "grid_size": [6, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [4]}],
+        "collection_zones": [{"position": [5, 1], "accepts": ["red"], "required": 4}],
+        "operators": [{"type": "adder", "pos": [2, 1], "dir": "right"}, {"type": "subtractor", "pos": [4, 1], "dir": "right"}]
+      }
+    },
+    {
+      "caption": "[multiplier:Copy], [subtractor:subtract]: | [combo:Quantum Collapse]",
+      "demo": {
+        "grid_size": [6, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 9}],
+        "collection_zones": [{"position": [5, 1], "accepts": ["red"], "required": 9}],
+        "operators": [{"type": "multiplier", "pos": [2, 1], "dir": "right"}, {"type": "subtractor", "pos": [4, 1], "dir": "right"}]
+      }
+    },
+    {
+      "caption": "[divider:Divide], [adder:add], [subtractor:subtract]: | [combo:Fragment-Gather-Resolve]",
+      "demo": {
+        "grid_size": [7, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 8}],
+        "collection_zones": [{"position": [6, 1], "accepts": ["red", "blue"], "required": 8}],
+        "operators": [{"type": "divider", "pos": [2, 1], "dir": "right"}, {"type": "adder", "pos": [4, 1], "dir": "right"}, {"type": "subtractor", "pos": [5, 1], "dir": "right"}]
+      }
+    },
+    {
+      "caption": "Same step, one group: | one [combo:combo] only",
+      "demo": {
+        "grid_size": [7, 4],
+        "sources": [{"position": [1, 3], "type": "red", "direction": "right", "wave": [4]}, {"position": [4, 0], "type": "blue", "direction": "down", "density": 9}],
+        "collection_zones": [{"position": [6, 3], "accepts": ["red", "blue"], "required": 13}],
+        "operators": [{"type": "adder", "pos": [3, 3], "dir": "right"}, {"type": "multiplier", "pos": [4, 2], "dir": "down"}, {"type": "subtractor", "pos": [4, 3], "dir": "right"}]
+      }
+    }
+  ],
   "grid_size": [12, 10],
   "operators_available": {"adder": 2, "subtractor": 1, "multiplier": 1, "divider": 1},
   "sources": [

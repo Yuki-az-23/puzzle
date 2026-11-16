@@ -5,6 +5,36 @@
   "world": 4,
   "intro": "New operator: the Divider. It breaks a particle into pieces of density 2, and every second piece shifts to the next colour (red becomes blue). Extra pieces add chaos, and this grid starts too calm to win without them.",
   "hint": "You have one Divider and two streams: look for a cell that both streams can pass through.",
+  "tutorial": [
+    {
+      "caption": "The [divider:Divider] | breaks it into 2s",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 6}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red", "blue"], "required": 6}],
+        "operators": [{"type": "divider", "pos": [2, 1], "dir": "right"}]
+      }
+    },
+    {
+      "caption": "Every second piece | shifts to [blue:blue]",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 4}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red", "blue"], "required": 4}],
+        "operators": [{"type": "divider", "pos": [2, 1], "dir": "right"}]
+      }
+    },
+    {
+      "caption": "Too calm? | Pieces add [chaos:chaos]",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 9}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red", "blue"], "required": 9}],
+        "operators": [{"type": "divider", "pos": [2, 1], "dir": "right"}],
+        "entropy": {"equilibrium_min": 40, "equilibrium_max": 70, "start": 36}
+      }
+    }
+  ],
   "grid_size": [9, 9],
   "operators_available": {
     "adder": 2,

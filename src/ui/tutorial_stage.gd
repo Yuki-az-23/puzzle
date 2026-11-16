@@ -1,0 +1,1116 @@
+extends Control
+## The picture of a tutorial step (spec 15.10): a miniature grid on which a
+## resolved demo (src/systems/tutorial_demo.gd) is REPLAYED with the board's
+## own visuals - grid_cell.gd cells, operator_view.gd tiles, particle.gd
+## particles and the particle_spawner.gd effects - plus an entropy_gauge.gd
+## when the demo has entropy, below the grid, or to its right when the stage
+## is short of height (large text). The gauge is never narrower than its labels.
+##
+##     const TutorialStage := preload("res://src/ui/tutorial_stage.gd")
+##     stage.show_run(run, true)      # animated
+##     stage.show_run(run, false)     # the static illustration at once
+##     stage.show_pointer("Operator tray")   # "point" steps: just a name tag
+##
+## ANIMATED: for every pulse of the demo the shown plan actions happen one by
+## one (a tap ring on the cell, then the operator appears, turns or moves),
+## then the turn's event log is replayed step by step exactly like the board
+## does. `cue_reached` fires when the moment the caption waits for has been
+## shown. When everything has played the stage settles on the static
+## illustration and emits `finished`.
+##
+## STATIC (reduced motion, or finish()): TutorialDemo.Frame drawn as one
+## picture - the operators, a dotted path with arrow heads where particles
+## went, one drawing of each particle on its way, a word next to every
+## operator that acted ("merge", "split", "max 9: -3"), a tick where particles
+## were collected and a cross with "lost" where they were lost, and the gauge
+## at its final value with "inside / outside the zone" written out.
+##
+## Nothing here decides a rule: every number and every movement comes from
+## the TurnResult. The stage never takes input or focus.
+
+## The moment the second part of the caption waits for has been shown.
+signal cue_reached()
+## The animation is over; the static illustration is showing.
+signal finished()
+
+const GameTypes := preload("res://src/systems/game_types.gd")
+const LevelData := preload("res://src/levels/level_data.gd")
+const TurnResult := preload("res://src/systems/turn_result.gd")
+const TutorialData := preload("res://src/levels/tutorial_data.gd")
+const TutorialDemo := preload("res://src/systems/tutorial_demo.gd")
+const ThemePalette := preload("res://src/ui/theme_palette.gd")
+const GridCell := preload("res://src/grid/grid_cell.gd")
+const OperatorView := preload("res://src/operators/operator_view.gd")
+const Particle := preload("res://src/particles/particle.gd")
+const ParticleSpawner := preload("res://src/particles/particle_spawner.gd")
+const EntropyGauge := preload("res://src/ui/entropy_gauge.gd")
+const GRID_CELL_SCENE: PackedScene = preload("res://src/grid/grid_cell.tscn")
+
+## Seconds per cascade step (slower than the board: this is for reading).
+const STEP_SECONDS: float = 0.55
+## Part of a step spent sliding; the rest shows what happened on arrival.
+const MOVE_FRACTION: float = 0.6
+const TAP_SECONDS: float = 0.45
+const ACTION_SECONDS: float = 0.6
+const BEAT_PAUSE: float = 0.55
+const SETTLE_SECONDS: float = 0.35
+const MIN_CELL: float = 18.0
+const MAX_CELL: float = 116.0
+const COMBO_COLOR: Color = Color("#fbbf24")
+const NO_CELL: Vector2i = Vector2i(-1, -1)
+
+var _run: TutorialDemo = null
+var _pointer_title: String = ""
+var _grid_size: Vector2i = Vector2i.ZERO
+var _cell: float = 48.0
+var _origin: Vector2 = Vector2.ZERO
+
+var _board: Control = null
+var _cells_root: Control = null
+var _ops_root: Control = null
+var _particles: ParticleSpawner = null
+var _top: Control = null
+var _gauge: EntropyGauge = null
+var _note: Label = null
+var _cells: Dictionary[Vector2i, GridCell] = {}
+var _views: Dictionary[Vector2i, OperatorView] = {}
+
+# Playback.
+var _playing: bool = false
+var _queue: Array[Dictionary] = []
+var _entry: Dictionary = {}
+var _entry_t: float = 0.0
+var _cue_done: bool = true
+var _result: TurnResult = null
+var _landed: bool = true
+var _moves: Array[Particle] = []
+var _delivered: PackedInt32Array = PackedInt32Array()
+var _chaos_shown: float = 0.0
+var _taps: Array[Dictionary] = []
+## The plan action that was just shown ({op, cell, from}); its mark stays
+## until the next thing happens.
+var _action_mark: Dictionary = {}
+var _pointer_y: float = -1.0
+
+# The static illustration (null while the animation runs).
+var _frame: TutorialDemo.Frame = null
+var _frame_alpha: float = 1.0
+
+
+func _init() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	focus_mode = Control.FOCUS_NONE
+	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	size_flags_vertical = Control.SIZE_EXPAND_FILL
+	custom_minimum_size = Vector2(0.0, 110.0)
+	set_process(false)
+
+
+func _ready() -> void:
+	_board = _plain("Board")
+	add_child(_board)
+	_cells_root = _plain("Cells")
+	_board.add_child(_cells_root)
+	_ops_root = _plain("Operators")
+	_board.add_child(_ops_root)
+	_particles = ParticleSpawner.new()
+	_particles.name = "Particles"
+	_board.add_child(_particles)
+	_top = _plain("Top")
+	_top.draw.connect(_draw_top)
+	_board.add_child(_top)
+	_gauge = EntropyGauge.new()
+	_gauge.name = "Gauge"
+	_gauge.focus_mode = Control.FOCUS_NONE
+	_gauge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_gauge.visible = false
+	add_child(_gauge)
+	_note = ThemePalette.make_label("", 15)
+	_note.name = "GaugeNote"
+	_note.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_note.visible = false
+	add_child(_note)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_RESIZED and _board != null:
+		_layout()
+
+
+# ----------------------------------------------------------------------------
+# Public API
+# ----------------------------------------------------------------------------
+
+## Shows a resolved demo. With `animate` it is replayed after `lead` seconds
+## (time for the first words of the caption); without, the static
+## illustration is shown at once and no signal is emitted.
+func show_run(run: TutorialDemo, animate: bool, lead: float = 0.5) -> void:
+	_stop()
+	_pointer_title = ""
+	_run = run
+	_build()
+	_layout()
+	if run == null or run.beats.is_empty():
+		return
+	if not animate:
+		_show_final()
+		return
+	_begin_playback(lead)
+
+
+## "point" steps have no grid: the stage shows a name tag for the thing that
+## is being pointed at (the player draws the arrow from chip_rect()).
+## `global_y` is the height on screen of that thing: the tag sits level with
+## it, at the right edge of the stage, so the arrow is short. Negative: the
+## tag is centred.
+func show_pointer(title: String, global_y: float = -1.0) -> void:
+	_stop()
+	_run = null
+	_build()
+	_pointer_title = title
+	_pointer_y = global_y
+	queue_redraw()
+
+
+## Empties the stage.
+func clear() -> void:
+	show_pointer("")
+
+
+## True while the animation is running.
+func is_playing() -> bool:
+	return _playing
+
+
+## Jumps to the static illustration. Emits cue_reached (when the cue has not
+## been shown yet) and finished. Does nothing when nothing is playing.
+func finish() -> void:
+	if not _playing:
+		return
+	_playing = false
+	_queue.clear()
+	_entry = {}
+	set_process(false)
+	_show_final()
+	if not _cue_done:
+		_cue_done = true
+		cue_reached.emit()
+	finished.emit()
+
+
+## True when the static illustration is showing.
+func is_static() -> bool:
+	return _frame != null and not _playing
+
+
+## The demo being shown, or null.
+func current_run() -> TutorialDemo:
+	return _run
+
+
+## Number of particles on the stage right now (only during the animation).
+func particle_count() -> int:
+	return _particles.count() if _particles != null else 0
+
+
+## Screen rectangle of the first thing on the stage that an emphasis kind
+## names: an operator of that type, a source of that colour, a wall, a
+## source, a collector, or the gauge for chaos / order. Empty when there is
+## none (yet).
+func target_rect(kind: StringName) -> Rect2:
+	if _run == null or _board == null:
+		return Rect2()
+	var op_type: int = GameTypes.OP_TYPE_KEYS.find(String(kind))
+	if op_type >= 0:
+		for pos: Vector2i in _sorted(_views.keys()):
+			var view: OperatorView = _views[pos]
+			if view.op_type == op_type:
+				return view.get_global_rect()
+		return Rect2()
+	var particle_type: int = GameTypes.PARTICLE_TYPE_KEYS.find(String(kind))
+	var wanted_kind: int = -1
+	match kind:
+		&"wall":
+			wanted_kind = GameTypes.CellKind.WALL
+		&"source":
+			wanted_kind = GameTypes.CellKind.SOURCE
+		&"collector":
+			wanted_kind = GameTypes.CellKind.COLLECTOR
+		&"chaos", &"order":
+			return _gauge.get_global_rect() if _gauge.visible else Rect2()
+	for pos: Vector2i in _sorted(_cells.keys()):
+		var cell: GridCell = _cells[pos]
+		if particle_type >= 0 and cell.kind == GameTypes.CellKind.SOURCE and cell.source_type == particle_type:
+			return cell.get_global_rect()
+		if wanted_kind >= 0 and cell.kind == wanted_kind:
+			return cell.get_global_rect()
+	return Rect2()
+
+
+## Screen rectangle of the name tag of a "point" step (empty otherwise).
+func chip_rect() -> Rect2:
+	if _pointer_title.is_empty():
+		return Rect2()
+	var local: Rect2 = _chip_local()
+	return Rect2(get_global_transform() * local.position, local.size)
+
+
+## Re-reads font scale, contrast and colours.
+func refresh_theme() -> void:
+	if _board == null:
+		return
+	ThemePalette.restyle_tree(_note)
+	_gauge.apply_theme()
+	_particles.refresh_style()
+	for pos: Vector2i in _cells:
+		_cells[pos].queue_redraw()
+	for pos: Vector2i in _views:
+		_views[pos].queue_redraw()
+	_layout()
+	queue_redraw()
+
+
+# ----------------------------------------------------------------------------
+# Building and layout
+# ----------------------------------------------------------------------------
+
+static func _plain(node_name: String) -> Control:
+	var node: Control = Control.new()
+	node.name = node_name
+	node.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	node.focus_mode = Control.FOCUS_NONE
+	return node
+
+
+static func _sorted(keys: Array) -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	for key: Vector2i in keys:
+		cells.append(key)
+	cells.sort_custom(func(a: Vector2i, b: Vector2i) -> bool: return a.y < b.y or (a.y == b.y and a.x < b.x))
+	return cells
+
+
+func _stop() -> void:
+	_playing = false
+	_queue.clear()
+	_entry = {}
+	_entry_t = 0.0
+	_cue_done = true
+	_result = null
+	_landed = true
+	_moves.clear()
+	_taps.clear()
+	_action_mark = {}
+	_frame = null
+	_frame_alpha = 1.0
+	set_process(false)
+
+
+func _build() -> void:
+	if _board == null:
+		return
+	for pos: Vector2i in _cells:
+		var old_cell: GridCell = _cells[pos]
+		_cells_root.remove_child(old_cell)
+		old_cell.queue_free()
+	_cells.clear()
+	for pos: Vector2i in _views:
+		var old_view: OperatorView = _views[pos]
+		_ops_root.remove_child(old_view)
+		old_view.queue_free()
+	_views.clear()
+	_particles.clear(true)
+	_gauge.visible = false
+	_note.visible = false
+	_note.text = ""
+	_grid_size = Vector2i.ZERO
+	_board.visible = _run != null and _run.level != null
+	_top.queue_redraw()
+	queue_redraw()
+	if not _board.visible:
+		return
+	var level: LevelData = _run.level
+	_grid_size = level.grid_size
+	for y: int in _grid_size.y:
+		for x: int in _grid_size.x:
+			var pos: Vector2i = Vector2i(x, y)
+			var cell: GridCell = GRID_CELL_SCENE.instantiate() as GridCell
+			cell.configure(pos)
+			# A picture, not a control: the real grid keeps the keyboard cursor.
+			cell.focus_mode = Control.FOCUS_NONE
+			_cells_root.add_child(cell)
+			_cells[pos] = cell
+	for wall: Vector2i in level.walls:
+		_cells[wall].set_wall()
+	for source: LevelData.SourceDef in level.sources:
+		_cells[source.pos].set_source(source.index, source.type, source.dir, source.density)
+	for collector: LevelData.CollectorDef in level.collectors:
+		_cells[collector.pos].set_collector(collector.index, collector.accepts, collector.required)
+	if _run.entropy_enabled and _run.entropy != null:
+		_gauge.configure(_run.entropy)
+		_gauge.visible = true
+		_note.visible = true
+	_delivered = PackedInt32Array()
+	_delivered.resize(level.collectors.size())
+	_delivered.fill(0)
+	if not _run.beats.is_empty():
+		_show_plan(_run.beats[0])
+
+
+func _layout() -> void:
+	if _board == null or _grid_size.x <= 0 or _grid_size.y <= 0:
+		return
+	var below: float = 0.0
+	var gauge_height: float = 0.0
+	var note_height: float = 0.0
+	var gauge_width: float = 0.0
+	if _gauge.visible:
+		gauge_height = _gauge.custom_minimum_size.y
+		note_height = float(ThemePalette.font_size(15)) * 1.5
+		below = gauge_height + note_height + 14.0
+		gauge_width = minf(_gauge_min_width(), size.x)
+	var columns: float = float(_grid_size.x) + 0.9
+	var rows: float = float(_grid_size.y) + 0.95
+	# Half a cell of room around the grid for the marks of particles that leave it.
+	var fit: float = floorf(minf(size.x / columns, (size.y - below) / rows))
+	# Short of height (large text), the gauge goes to the right of the grid
+	# when that gives clearly bigger cells.
+	var beside: bool = false
+	if _gauge.visible:
+		var side_fit: float = floorf(minf((size.x - gauge_width - 16.0) / columns, size.y / rows))
+		beside = side_fit > fit * 1.25
+		if beside:
+			fit = side_fit
+			note_height *= 2.0
+	_cell = clampf(fit, MIN_CELL, MAX_CELL)
+	var pixels: Vector2 = Vector2(_grid_size) * _cell
+	# The words above the top row ("merge") need a line of room.
+	if beside:
+		var total: float = pixels.x + _cell * 0.45 + 16.0 + gauge_width
+		_origin = Vector2((size.x - total) * 0.5 + _cell * 0.45, maxf(_cell * 0.5, (size.y - pixels.y) * 0.5)).floor()
+	else:
+		_origin = Vector2((size.x - pixels.x) * 0.5, maxf(_cell * 0.5, (size.y - below - pixels.y) * 0.5)).floor()
+	_board.position = _origin
+	_board.size = pixels
+	for layer: Control in [_cells_root, _ops_root, _top]:
+		layer.position = Vector2.ZERO
+		layer.size = pixels
+	for pos: Vector2i in _cells:
+		var cell: GridCell = _cells[pos]
+		cell.position = Vector2(pos) * _cell
+		cell.size = Vector2(_cell, _cell)
+		cell.queue_redraw()
+	for pos: Vector2i in _views:
+		_place_view(_views[pos])
+	_particles.set_cell_size(_cell)
+	if _gauge.visible and beside:
+		var left: float = _origin.x + pixels.x + _cell * 0.45 + 16.0
+		var top: float = maxf(0.0, _origin.y + (pixels.y - gauge_height - note_height) * 0.5)
+		_gauge.position = Vector2(left, top).floor()
+		_gauge.size = Vector2(gauge_width, gauge_height)
+		_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		# Label does not invalidate its minimum size for this; the size below
+		# would be clamped to the old one-line width.
+		_note.update_minimum_size()
+		_note.position = Vector2(_gauge.position.x, _gauge.position.y + gauge_height + 2.0)
+		_note.size = Vector2(gauge_width, note_height)
+	elif _gauge.visible:
+		var width: float = clampf(maxf(pixels.x, gauge_width), 120.0, size.x)
+		_gauge.position = Vector2((size.x - width) * 0.5, _origin.y + pixels.y + _cell * 0.3 + 8.0).floor()
+		_gauge.size = Vector2(width, gauge_height)
+		_note.autowrap_mode = TextServer.AUTOWRAP_OFF
+		_note.update_minimum_size()
+		_note.position = Vector2(0.0, _gauge.position.y + gauge_height + 2.0)
+		_note.size = Vector2(size.x, note_height)
+	_top.queue_redraw()
+
+
+## The gauge is never narrower than its two labels side by side, so they
+## cannot overlap at a large font scale.
+func _gauge_min_width() -> float:
+	var face: Font = ThemePalette.font()
+	var label_size: int = ThemePalette.font_size(14)
+	var labels: float = 0.0
+	for text: String in ["CHAOS 100%", "ORDER 100%"]:
+		labels += face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, label_size).x
+	return maxf(260.0, ceilf(labels + 24.0))
+
+
+func _place_view(view: OperatorView) -> void:
+	view.position = Vector2(view.grid_pos) * _cell
+	view.size = Vector2(_cell, _cell)
+	view.queue_redraw()
+
+
+func _center(pos: Vector2i) -> Vector2:
+	return (Vector2(pos) + Vector2(0.5, 0.5)) * _cell
+
+
+func _in_grid(pos: Vector2i) -> bool:
+	return pos.x >= 0 and pos.y >= 0 and pos.x < _grid_size.x and pos.y < _grid_size.y
+
+
+## Keeps a pixel position within `margin` cells of the grid.
+func _clamp_to_board(at: Vector2, margin: float) -> Vector2:
+	var pixels: Vector2 = Vector2(_grid_size) * _cell
+	var slack: float = _cell * margin
+	return Vector2(clampf(at.x, -slack, pixels.x + slack), clampf(at.y, -slack, pixels.y + slack))
+
+
+## Makes the operator tiles match `layout` ([{type, pos, dir}]). `changed`
+## is the cell an action just touched: its tile pops in (or flashes).
+func _sync_views(layout: Array[Dictionary], changed: Vector2i = NO_CELL) -> void:
+	var wanted: Dictionary[Vector2i, Dictionary] = {}
+	for entry: Dictionary in layout:
+		var pos: Vector2i = entry["pos"]
+		wanted[pos] = entry
+	for pos: Vector2i in _views.keys():
+		if not wanted.has(pos):
+			var gone: OperatorView = _views[pos]
+			_views.erase(pos)
+			_ops_root.remove_child(gone)
+			gone.queue_free()
+	for pos: Vector2i in wanted:
+		var entry: Dictionary = wanted[pos]
+		var op_type: int = entry["type"]
+		var dir: Vector2i = entry["dir"]
+		var view: OperatorView = _views.get(pos)
+		var is_new: bool = view == null
+		if is_new:
+			view = OperatorView.new()
+			view.name = "Operator_%d_%d" % [pos.x, pos.y]
+			_ops_root.add_child(view)
+			_views[pos] = view
+		var turned: bool = not is_new and view.dir != dir
+		view.configure(op_type, dir, pos)
+		_place_view(view)
+		if pos == changed:
+			if is_new:
+				view.pop()
+			elif turned:
+				view.flash(Color.WHITE)
+
+
+## The state before a pulse: operators as they were, what the sources emit.
+func _show_plan(beat: TutorialDemo.Beat) -> void:
+	_sync_views(beat.before)
+	for entry: Dictionary in beat.wave:
+		var pos: Vector2i = entry["pos"]
+		var count: int = entry["count"]
+		var cell: GridCell = _cells.get(pos)
+		if cell != null:
+			cell.set_next_count(count)
+
+
+func _show_delivered(delivered: PackedInt32Array) -> void:
+	if _run == null or _run.level == null:
+		return
+	for collector: LevelData.CollectorDef in _run.level.collectors:
+		var cell: GridCell = _cells.get(collector.pos)
+		if cell != null and collector.index < delivered.size():
+			cell.set_delivered(delivered[collector.index])
+
+
+# ----------------------------------------------------------------------------
+# The static illustration
+# ----------------------------------------------------------------------------
+
+func _show_final() -> void:
+	if _run == null or _run.beats.is_empty():
+		return
+	var last: TutorialDemo.Beat = _run.beats[_run.beats.size() - 1]
+	_particles.clear(true)
+	_moves.clear()
+	_taps.clear()
+	_action_mark = {}
+	_show_plan(last)
+	_sync_views(last.layout)
+	_delivered = last.delivered_after.duplicate()
+	_show_delivered(_delivered)
+	_frame = _run.frame(-1)
+	_frame_alpha = 1.0
+	if _gauge.visible:
+		_gauge.set_chaos(_run.chaos_end, false)
+		_chaos_shown = _run.chaos_end
+		_show_note()
+	_top.queue_redraw()
+
+
+func _show_note() -> void:
+	if not _gauge.visible or _run == null or _run.entropy == null:
+		return
+	# The words say it (inside / outside / overload / frozen); the colour only repeats it.
+	_note.text = _run.gauge_note()
+	ThemePalette.style_label(_note, 15, ThemePalette.good() if _run.in_zone else ThemePalette.danger())
+
+
+func _draw_top() -> void:
+	if _grid_size.x <= 0:
+		return
+	var canvas: Control = _top
+	var pixels: Vector2 = Vector2(_grid_size) * _cell
+	canvas.draw_rect(Rect2(Vector2.ZERO, pixels).grow(1.0), ThemePalette.cell_border(), false, 2.0)
+	for tap: Dictionary in _taps:
+		var tap_cell: Vector2i = tap["cell"]
+		var age: float = tap["age"]
+		var t: float = clampf(age / TAP_SECONDS, 0.0, 1.0)
+		var ring: Color = ThemePalette.focus()
+		canvas.draw_circle(_center(tap_cell), _cell * 0.12, Color(ring.r, ring.g, ring.b, 0.9 * (1.0 - t)))
+		canvas.draw_arc(_center(tap_cell), _cell * (0.16 + 0.34 * t), 0.0, TAU, 32, Color(0.0, 0.0, 0.0, 0.7 * (1.0 - t)), 6.0, true)
+		canvas.draw_arc(_center(tap_cell), _cell * (0.16 + 0.34 * t), 0.0, TAU, 32, Color(ring.r, ring.g, ring.b, 1.0 - t * t), 3.0, true)
+	if not _action_mark.is_empty():
+		_draw_action(canvas, _action_mark, 1.0)
+	if _frame != null:
+		_draw_frame(canvas, _frame, _frame_alpha)
+
+
+## The mark a shown plan action leaves, so a still picture says what was done:
+##   place   corner brackets around the cell (the cursor that put it there)
+##   rotate  a round arrow around the tile
+##   move    a dashed outline where it stood and an arrow to where it went
+##   remove  a dashed outline where it stood
+func _draw_action(canvas: Control, action: Dictionary, alpha: float) -> void:
+	var op: String = action["op"]
+	var cell: Vector2i = action["cell"]
+	var from: Vector2i = action["from"]
+	var ink: Color = ThemePalette.focus()
+	ink.a = alpha
+	var shadow: Color = Color(0.0, 0.0, 0.0, 0.75 * alpha)
+	match op:
+		"move":
+			_draw_move(canvas, from, cell, alpha)
+		"remove":
+			_draw_dashed_cell(canvas, cell, ink)
+		"rotate":
+			var center: Vector2 = _center(cell)
+			# Clockwise, like the turn itself: from the left, over the top.
+			var radius: float = _cell * 0.53
+			var sweep_from: float = -PI * 0.95
+			var sweep_to: float = PI * 0.12
+			canvas.draw_arc(center, radius, sweep_from, sweep_to, 28, shadow, 8.0, true)
+			canvas.draw_arc(center, radius, sweep_from, sweep_to, 28, ink, 4.0, true)
+			var tip: Vector2 = center + Vector2(cos(sweep_to), sin(sweep_to)) * radius
+			var tangent: Vector2 = Vector2(-sin(sweep_to), cos(sweep_to))
+			ThemePalette.draw_arrow_head(canvas, tip + tangent * (_cell * 0.24 + 3.0), tangent, _cell * 0.3 + 5.0, _cell * 0.26 + 6.0, shadow)
+			ThemePalette.draw_arrow_head(canvas, tip + tangent * _cell * 0.24, tangent, _cell * 0.28, _cell * 0.22, ink)
+		_:
+			var ring: Rect2 = Rect2(Vector2(cell) * _cell, Vector2(_cell, _cell)).grow(-2.0)
+			var corner: float = _cell * 0.22
+			for point: Vector2 in [ring.position, Vector2(ring.end.x, ring.position.y), ring.end, Vector2(ring.position.x, ring.end.y)]:
+				var inward: Vector2 = (ring.get_center() - point).sign()
+				canvas.draw_line(point, point + Vector2(inward.x * corner, 0.0), shadow, 7.0)
+				canvas.draw_line(point, point + Vector2(0.0, inward.y * corner), shadow, 7.0)
+				canvas.draw_line(point, point + Vector2(inward.x * corner, 0.0), ink, 4.0)
+				canvas.draw_line(point, point + Vector2(0.0, inward.y * corner), ink, 4.0)
+
+
+func _draw_dashed_cell(canvas: Control, cell: Vector2i, ink: Color) -> void:
+	var old: Rect2 = Rect2(Vector2(cell) * _cell, Vector2(_cell, _cell)).grow(-_cell * 0.1)
+	var corners: Array[Vector2] = [old.position, Vector2(old.end.x, old.position.y), old.end, Vector2(old.position.x, old.end.y)]
+	for i: int in 4:
+		ThemePalette.draw_dotted_line(canvas, corners[i], corners[(i + 1) % 4], ink, 2.0, _cell * 0.09, _cell * 0.07)
+
+
+## An operator was moved: a dashed outline where it stood and an arrow to
+## where it went.
+func _draw_move(canvas: Control, from: Vector2i, to: Vector2i, alpha: float) -> void:
+	var ink: Color = ThemePalette.focus()
+	ink.a = alpha
+	var shadow: Color = Color(0.0, 0.0, 0.0, 0.75 * alpha)
+	_draw_dashed_cell(canvas, from, ink)
+	var start: Vector2 = _center(from)
+	var end: Vector2 = _center(to)
+	var direction: Vector2 = (end - start).normalized()
+	end -= direction * _cell * 0.5
+	canvas.draw_line(start, end, shadow, 7.0, true)
+	canvas.draw_line(start, end - direction * _cell * 0.1, ink, 3.0, true)
+	ThemePalette.draw_arrow_head(canvas, end + direction * 2.0, direction, _cell * 0.24 + 3.0, _cell * 0.3 + 4.0, shadow)
+	ThemePalette.draw_arrow_head(canvas, end, direction, _cell * 0.22, _cell * 0.26, ink)
+
+
+func _draw_frame(canvas: Control, picture: TutorialDemo.Frame, alpha: float) -> void:
+	var high_contrast: bool = ThemePalette.high_contrast()
+	var width: float = 3.5 if high_contrast else 2.5
+	var dash: float = maxf(3.0, _cell * 0.08)
+	var line_alpha: float = (0.95 if high_contrast else 0.75) * alpha
+	var text_size: int = ThemePalette.fitted_font_size(_cell, 0.23, 0.32)
+
+	for action: Dictionary in picture.actions:
+		_draw_action(canvas, action, alpha)
+
+	# Where particles went: a dotted path with an arrow head on every stretch.
+	for segment: Dictionary in picture.segments:
+		var from: Vector2i = segment["from"]
+		var to: Vector2i = segment["to"]
+		var type: int = segment["type"]
+		var leaves: bool = segment["exit"]
+		var color: Color = ThemePalette.particle_color(type).lightened(0.3)
+		color.a = line_alpha
+		var start: Vector2 = _center(from)
+		var end: Vector2 = _center(to)
+		if leaves:
+			end = start.lerp(end, 0.62)
+		ThemePalette.draw_dotted_line(canvas, start, end, color, width, dash, dash)
+		ThemePalette.draw_arrow_head(canvas, start.lerp(end, 0.66), end - start, _cell * 0.13, _cell * 0.13, color)
+
+	# One drawing of every particle on its way (shape, pattern, density).
+	# Different particles on the same spot fan out, like a stack on the board.
+	var sharing: Dictionary[Vector2, int] = {}
+	for ghost: Dictionary in picture.ghosts:
+		var spot: Vector2 = ghost["at"]
+		sharing[spot] = sharing.get(spot, 0) + 1
+	var placed: Dictionary[Vector2, int] = {}
+	for ghost: Dictionary in picture.ghosts:
+		var at_cells: Vector2 = ghost["at"]
+		var ghost_type: int = ghost["type"]
+		var density: int = ghost["density"]
+		var state: int = ghost["state"]
+		var count: int = ghost["count"]
+		var dir: Vector2i = ghost["dir"]
+		var together: int = sharing.get(at_cells, 1)
+		var slot: int = placed.get(at_cells, 0)
+		placed[at_cells] = slot + 1
+		var radius: float = Particle.radius_for(density, _cell) * 0.9 * _stack_scale(together).x
+		var at: Vector2 = at_cells * _cell + _stack_offset(slot, together) * 1.15
+		at = Vector2(clampf(at.x, radius, _pixels_x() - radius), clampf(at.y, radius, _pixels_y() - radius))
+		Particle.draw_icon(canvas, at, radius, ghost_type, state, str(density), alpha, false, Vector2(dir))
+		if count > 1:
+			ThemePalette.draw_text_centered(
+				canvas, at + Vector2(radius * 1.05, radius * 1.0), "x%d" % count, text_size,
+				Color(1.0, 1.0, 1.0, alpha), 5, Color(0.0, 0.0, 0.0, alpha))
+
+	# Where they ended: a tick on a collector, a cross and "lost" elsewhere.
+	for end_mark: Dictionary in picture.ends:
+		var pos: Vector2i = end_mark["pos"]
+		var kind: StringName = end_mark["kind"]
+		if kind == TutorialDemo.END_COLLECT:
+			var good: Color = ThemePalette.good()
+			var badge: Vector2 = (Vector2(pos) + Vector2(0.82, 0.18)) * _cell
+			var badge_radius: float = _cell * 0.16
+			canvas.draw_circle(badge, badge_radius + 2.0, Color(0.0, 0.0, 0.0, 0.85 * alpha))
+			canvas.draw_circle(badge, badge_radius, Color(good.r, good.g, good.b, alpha))
+			canvas.draw_polyline(PackedVector2Array([
+				badge + Vector2(-0.5, 0.0) * badge_radius, badge + Vector2(-0.12, 0.4) * badge_radius,
+				badge + Vector2(0.55, -0.42) * badge_radius,
+			]), Color(0.0, 0.0, 0.0, alpha), maxf(2.0, badge_radius * 0.28), true)
+		elif _cells.has(pos) and _cells[pos].kind == GameTypes.CellKind.COLLECTOR:
+			# Rejected by a collector: a cross badge, opposite the tick.
+			var refused: Color = ThemePalette.danger()
+			var corner: Vector2 = (Vector2(pos) + Vector2(0.18, 0.18)) * _cell
+			var corner_radius: float = _cell * 0.16
+			canvas.draw_circle(corner, corner_radius + 2.0, Color(0.0, 0.0, 0.0, 0.85 * alpha))
+			canvas.draw_circle(corner, corner_radius, Color(refused.r, refused.g, refused.b, alpha))
+			var reach: float = corner_radius * 0.48
+			var stroke: float = maxf(2.0, corner_radius * 0.3)
+			canvas.draw_line(corner + Vector2(-reach, -reach), corner + Vector2(reach, reach), Color(1.0, 1.0, 1.0, alpha), stroke, true)
+			canvas.draw_line(corner + Vector2(-reach, reach), corner + Vector2(reach, -reach), Color(1.0, 1.0, 1.0, alpha), stroke, true)
+		else:
+			var bad: Color = ThemePalette.danger().lightened(0.15)
+			bad.a = alpha
+			var cross: Vector2 = _clamp_to_board(_center(pos), 0.12)
+			var arm: float = _cell * 0.2
+			var shadow: Color = Color(0.0, 0.0, 0.0, 0.85 * alpha)
+			canvas.draw_line(cross + Vector2(-arm, -arm), cross + Vector2(arm, arm), shadow, 8.0, true)
+			canvas.draw_line(cross + Vector2(-arm, arm), cross + Vector2(arm, -arm), shadow, 8.0, true)
+			canvas.draw_line(cross + Vector2(-arm, -arm), cross + Vector2(arm, arm), bad, 4.0, true)
+			canvas.draw_line(cross + Vector2(-arm, arm), cross + Vector2(arm, -arm), bad, 4.0, true)
+			_draw_label(canvas, cross + Vector2(0.0, arm + float(text_size) * 0.75), "lost", text_size, bad)
+
+	# What every operator did, as a word on its top edge.
+	var stacked: Dictionary[Vector2i, int] = {}
+	for label: Dictionary in picture.labels:
+		var label_pos: Vector2i = label["pos"]
+		var text: String = label["text"]
+		var label_kind: StringName = label["kind"]
+		var is_bad: bool = label["bad"]
+		var slot: int = stacked.get(label_pos, 0)
+		stacked[label_pos] = slot + 1
+		var color: Color = ThemePalette.text()
+		if label_kind == &"combo":
+			color = COMBO_COLOR
+		elif is_bad:
+			color = ThemePalette.danger().lightened(0.25)
+		color.a = alpha
+		# Above the cell, clear of the tile and of the frame around it.
+		var anchor: Vector2 = Vector2(
+			(float(label_pos.x) + 0.5) * _cell,
+			float(label_pos.y) * _cell - float(text_size) * (0.85 + 1.25 * float(slot)) - 4.0)
+		_draw_label(canvas, anchor, text, text_size, color)
+
+
+func _pixels_x() -> float:
+	return float(_grid_size.x) * _cell
+
+
+func _pixels_y() -> float:
+	return float(_grid_size.y) * _cell
+
+
+## Outlined text centred on `at` (board pixels), kept inside the stage.
+func _draw_label(canvas: Control, at: Vector2, text: String, text_size: int, color: Color) -> void:
+	var half: float = ThemePalette.font().get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, text_size).x * 0.5 + 4.0
+	var left: float = -_origin.x + half
+	var right: float = size.x - _origin.x - half
+	var x: float = at.x if left > right else clampf(at.x, left, right)
+	var y: float = maxf(at.y, -_origin.y + float(text_size) * 0.6)
+	ThemePalette.draw_text_centered(canvas, Vector2(x, y), text, text_size, color, 6, Color(0.0, 0.0, 0.0, color.a))
+
+
+# ----------------------------------------------------------------------------
+# "Point" steps: a name tag
+# ----------------------------------------------------------------------------
+
+func _chip_local() -> Rect2:
+	var text_size: int = ThemePalette.font_size(20)
+	var extent: Vector2 = ThemePalette.font().get_string_size(_pointer_title, HORIZONTAL_ALIGNMENT_LEFT, -1.0, text_size)
+	var chip: Vector2 = Vector2(minf(extent.x + 36.0, maxf(60.0, size.x - 8.0)), float(text_size) * 2.1)
+	if _pointer_y < 0.0:
+		return Rect2(((size - chip) * 0.5).floor(), chip)
+	var local_y: float = (get_global_transform().affine_inverse() * Vector2(0.0, _pointer_y)).y
+	var top: float = clampf(local_y - chip.y * 0.5, 0.0, maxf(0.0, size.y - chip.y))
+	return Rect2(Vector2(maxf(0.0, size.x - chip.x - 28.0), top).floor(), chip)
+
+
+func _draw() -> void:
+	if _pointer_title.is_empty():
+		return
+	var chip: Rect2 = _chip_local()
+	var accent: Color = ThemePalette.accent()
+	var box: StyleBoxFlat = ThemePalette.panel_stylebox(Color(accent.r, accent.g, accent.b, 0.14), accent, 10, 0)
+	box.set_border_width_all(2)
+	box.draw(get_canvas_item(), chip)
+	ThemePalette.draw_text_centered(
+		self, chip.get_center(), _pointer_title, ThemePalette.font_size(20), ThemePalette.text(),
+		4 if ThemePalette.high_contrast() else 0)
+
+
+# ----------------------------------------------------------------------------
+# Playback
+# ----------------------------------------------------------------------------
+
+func _begin_playback(lead: float) -> void:
+	_queue.clear()
+	_cue_done = _run.cue_beat < 0
+	_queue.append({"k": &"wait", "s": maxf(0.05, lead)})
+	for beat: TutorialDemo.Beat in _run.beats:
+		if beat.index > 0:
+			_queue.append({"k": &"plan", "beat": beat.index, "s": BEAT_PAUSE})
+		for index: int in beat.actions.size():
+			var action: Dictionary = beat.actions[index]
+			var op: String = action["op"]
+			var tap_cell: Vector2i = action["from"] if op == "move" else action["cell"]
+			_queue.append({"k": &"tap", "cell": tap_cell, "s": TAP_SECONDS})
+			_queue.append({"k": &"act", "beat": beat.index, "action": index, "s": ACTION_SECONDS})
+		if beat.result != null:
+			for step_index: int in beat.result.steps.size():
+				_queue.append({"k": &"step", "beat": beat.index, "step": step_index, "s": STEP_SECONDS})
+			_queue.append({"k": &"wait", "s": BEAT_PAUSE})
+	_queue.append({"k": &"settle", "s": SETTLE_SECONDS})
+	_playing = true
+	_chaos_shown = _run.entropy.chaos if _run.entropy != null else 0.0
+	_delivered.fill(0)
+	_show_delivered(_delivered)
+	if _gauge.visible:
+		_gauge.set_chaos(_chaos_shown, false)
+		_note.text = ""
+	_particles.static_labels = false
+	_particles.time_scale = 1.0
+	set_process(true)
+	_advance()
+
+
+func _advance() -> void:
+	while _playing:
+		if _queue.is_empty():
+			_playing = false
+			set_process(false)
+			finished.emit()
+			return
+		_entry = _queue.pop_front()
+		_entry_t = 0.0
+		_enter(_entry)
+		var seconds: float = _entry["s"]
+		if seconds > 0.0:
+			return
+
+
+func _reach_cue(beat: int, action: int, step: int) -> void:
+	if _cue_done or _run == null or beat != _run.cue_beat:
+		return
+	if (action >= 0 and action == _run.cue_action) or (step >= 0 and step == _run.cue_step):
+		_cue_done = true
+		cue_reached.emit()
+
+
+func _enter(entry: Dictionary) -> void:
+	var kind: StringName = entry["k"]
+	match kind:
+		&"plan":
+			var beat_index: int = entry["beat"]
+			_particles.clear(false)
+			_show_plan(_run.beats[beat_index])
+		&"tap":
+			var tap_cell: Vector2i = entry["cell"]
+			_taps.append({"cell": tap_cell, "age": 0.0})
+			_top.queue_redraw()
+		&"act":
+			var beat_index: int = entry["beat"]
+			var action_index: int = entry["action"]
+			var action: Dictionary = _run.beats[beat_index].actions[action_index]
+			var layout: Array[Dictionary] = action["layout"]
+			var cell: Vector2i = action["cell"]
+			var op: String = action["op"]
+			_sync_views(layout, cell)
+			_action_mark = {"op": op, "cell": cell, "from": action["from"]}
+			if op == "move":
+				var moved: OperatorView = _views.get(cell)
+				if moved != null:
+					moved.pop()
+			_top.queue_redraw()
+			_reach_cue(beat_index, action_index, -1)
+		&"step":
+			var beat_index: int = entry["beat"]
+			var step_index: int = entry["step"]
+			_action_mark = {}
+			_result = _run.beats[beat_index].result
+			_start_step(step_index)
+		&"settle":
+			_show_final()
+			_frame_alpha = 0.0
+			if not _cue_done:
+				_cue_done = true
+				cue_reached.emit()
+
+
+func _process(delta: float) -> void:
+	if not _playing:
+		set_process(false)
+		return
+	_entry_t += delta
+	var index: int = _taps.size() - 1
+	while index >= 0:
+		var tap: Dictionary = _taps[index]
+		var age: float = tap["age"]
+		tap["age"] = age + delta
+		if age + delta >= TAP_SECONDS:
+			_taps.remove_at(index)
+		index -= 1
+		_top.queue_redraw()
+	var kind: StringName = _entry.get("k", &"wait")
+	var seconds: float = _entry.get("s", 0.0)
+	match kind:
+		&"step":
+			if not _landed:
+				var travelled: float = clampf(_entry_t / (seconds * MOVE_FRACTION), 0.0, 1.0)
+				var eased: float = travelled * travelled * (3.0 - 2.0 * travelled)
+				for particle: Particle in _moves:
+					if is_instance_valid(particle):
+						particle.position = particle.move_from.lerp(particle.move_to, eased)
+				if travelled >= 1.0:
+					_land_step()
+		&"settle":
+			_frame_alpha = clampf(_entry_t / maxf(0.01, seconds), 0.0, 1.0)
+			_top.queue_redraw()
+	if _entry_t >= seconds:
+		if kind == &"step" and not _landed:
+			_land_step()
+		if kind == &"settle":
+			_frame_alpha = 1.0
+			_top.queue_redraw()
+		_advance()
+
+
+func _stack_offset(index: int, count: int) -> Vector2:
+	if count <= 1:
+		return Vector2.ZERO
+	var reach: float = _cell * (0.2 if count <= 4 else 0.26)
+	var angle: float = TAU * float(index) / float(count) - PI * 0.5
+	return Vector2(cos(angle), sin(angle)) * reach
+
+
+static func _stack_scale(count: int) -> Vector2:
+	if count <= 1:
+		return Vector2.ONE
+	if count == 2:
+		return Vector2(0.9, 0.9)
+	if count <= 4:
+		return Vector2(0.78, 0.78)
+	return Vector2(0.62, 0.62)
+
+
+## Everything moves first; particles heading for the same cell fan out.
+func _start_step(index: int) -> void:
+	_landed = false
+	_moves.clear()
+	_entry["step"] = index
+	var step: Array = _result.steps[index]
+	var heading: Dictionary[Vector2i, int] = {}
+	for event: Dictionary in step:
+		var kind: StringName = event["t"]
+		if kind == &"move":
+			var to: Vector2i = event["to"]
+			heading[to] = heading.get(to, 0) + 1
+	var arrived: Dictionary[Vector2i, int] = {}
+	for event: Dictionary in step:
+		var kind: StringName = event["t"]
+		if kind != &"move":
+			continue
+		var id: int = event["id"]
+		var to: Vector2i = event["to"]
+		var particle: Particle = _particles.get_particle(id)
+		if particle == null:
+			continue
+		var slot: int = arrived.get(to, 0)
+		arrived[to] = slot + 1
+		var total: int = heading.get(to, 1)
+		particle.cell = to
+		particle.stack_offset = _stack_offset(slot, total)
+		particle.scale = _stack_scale(total)
+		particle.move_from = particle.position
+		particle.move_to = _particles.cell_center(to) + particle.stack_offset
+		_moves.append(particle)
+	if _moves.is_empty():
+		_land_step()
+
+
+## The particles have arrived: everything else of the step happens.
+func _land_step() -> void:
+	_landed = true
+	for particle: Particle in _moves:
+		if is_instance_valid(particle):
+			particle.position = particle.move_to
+	_moves.clear()
+	var step_index: int = _entry.get("step", 0)
+	var beat_index: int = _entry.get("beat", 0)
+	var touched: Dictionary[Vector2i, bool] = {}
+	var step: Array = _result.steps[step_index]
+	var text_size: int = ThemePalette.fitted_font_size(_cell, 0.23, 0.32)
+	for event: Dictionary in step:
+		var kind: StringName = event["t"]
+		match kind:
+			&"spawn":
+				var spawned: Particle = _particles.spawn(event)
+				_particles.add_effect(ParticleSpawner.EFFECT_SPAWN, spawned.position, ThemePalette.particle_color(spawned.type), "", 0.4)
+				var spawn_pos: Vector2i = event["pos"]
+				touched[spawn_pos] = true
+			&"collect":
+				var collect_id: int = event["id"]
+				var collect_pos: Vector2i = event["pos"]
+				var zone_index: int = event["zone_index"]
+				var density: int = event["density"]
+				_particles.remove(collect_id)
+				if zone_index >= 0 and zone_index < _delivered.size():
+					_delivered[zone_index] += density
+				_show_delivered(_delivered)
+				var collector_cell: GridCell = _cells.get(collect_pos)
+				if collector_cell != null:
+					collector_cell.flash(ThemePalette.good())
+				_particles.add_effect(ParticleSpawner.EFFECT_COLLECT, _center(collect_pos), ThemePalette.good(), "", 0.5)
+			&"lost":
+				var lost_id: int = event["id"]
+				var lost_pos: Vector2i = event["pos"]
+				var lost: Particle = _particles.get_particle(lost_id)
+				var at: Vector2 = lost.position if lost != null else _center(lost_pos)
+				at = _clamp_to_board(at, 0.12)
+				_particles.remove(lost_id)
+				_particles.add_effect(ParticleSpawner.EFFECT_LOST, at, ThemePalette.danger(), "", 0.8)
+				_particles.add_effect(ParticleSpawner.EFFECT_TEXT, at + Vector2(0.0, _cell * 0.3), ThemePalette.danger().lightened(0.25), "lost", 1.1, text_size)
+				var lost_cell: GridCell = _cells.get(lost_pos)
+				if lost_cell != null and lost_cell.kind != GameTypes.CellKind.EMPTY:
+					lost_cell.flash(ThemePalette.danger())
+			&"operate":
+				_show_operate(event, text_size)
+				var op_pos: Vector2i = event["pos"]
+				touched[op_pos] = true
+			&"combo":
+				var combo_name: String = event["name"]
+				var multiplier: int = event["multiplier"]
+				var combo_pos: Vector2i = event["pos"]
+				_particles.add_effect(ParticleSpawner.EFFECT_RING, _center(combo_pos), COMBO_COLOR, "", 0.8)
+				_particles.add_effect(
+					ParticleSpawner.EFFECT_TEXT, _center(combo_pos) - Vector2(0.0, _cell * 0.75),
+					COMBO_COLOR, "%s x%d" % [combo_name, multiplier], 1.6, text_size)
+			&"entropy":
+				var chaos: float = event["chaos"]
+				_show_chaos(chaos, text_size)
+	for pos: Vector2i in touched:
+		_restack(pos)
+	_reach_cue(beat_index, -1, step_index)
+
+
+func _restack(pos: Vector2i) -> void:
+	var here: Array[Particle] = _particles.particles_in_cell(pos)
+	for index: int in here.size():
+		var particle: Particle = here[index]
+		particle.stack_offset = _stack_offset(index, here.size())
+		particle.scale = _stack_scale(here.size())
+		particle.position = _particles.cell_center(pos) + particle.stack_offset
+		particle.move_from = particle.position
+		particle.move_to = particle.position
+
+
+func _show_operate(event: Dictionary, text_size: int) -> void:
+	var pos: Vector2i = event["pos"]
+	var op_type: int = event["op"]
+	var removed: Array = event["removed"]
+	var outputs: Array = event["outputs"]
+	var kind: StringName = event["kind"]
+	for removed_id: int in removed:
+		_particles.remove(removed_id)
+	for snapshot: Dictionary in outputs:
+		var out_id: int = snapshot["id"]
+		var existing: Particle = _particles.get_particle(out_id)
+		if existing != null:
+			existing.apply_snapshot(snapshot)
+			existing.cell = pos
+		else:
+			_particles.spawn(snapshot)
+	var view: OperatorView = _views.get(pos)
+	if kind == GameTypes.KIND_PASS:
+		return
+	var color: Color = ThemePalette.operator_color(op_type)
+	var at: Vector2 = _center(pos)
+	var word: String = TutorialDemo.operate_word(event)
+	if word == TutorialDemo.UNBROKEN_WORD:
+		# A Divider that broke nothing: a ping, not shards.
+		kind = GameTypes.KIND_DUPLICATE
+	match kind:
+		GameTypes.KIND_MERGE:
+			_particles.add_effect(ParticleSpawner.EFFECT_MERGE, at, color, "", 0.55)
+		GameTypes.KIND_SHATTER:
+			_particles.add_effect(ParticleSpawner.EFFECT_SHATTER, at, color, "", 0.55)
+		GameTypes.KIND_REFINE:
+			_particles.add_effect(ParticleSpawner.EFFECT_RING, at, Color(0.82, 0.96, 1.0), "", 0.5)
+		GameTypes.KIND_COLLAPSE:
+			_particles.add_effect(ParticleSpawner.EFFECT_RING, at, color, "", 0.6)
+			_particles.add_effect(ParticleSpawner.EFFECT_SHATTER, at, Color(0.82, 0.96, 1.0), "", 0.55)
+		GameTypes.KIND_DUPLICATE:
+			_particles.add_effect(ParticleSpawner.EFFECT_PING, at, color, "", 0.55)
+		GameTypes.KIND_FRAGMENT:
+			_particles.add_effect(ParticleSpawner.EFFECT_SHARDS, at, color, "", 0.55)
+	if view != null:
+		view.flash(Color.WHITE)
+	# The word for what happened, in step with it.
+	var word_color: Color = ThemePalette.text()
+	if TutorialDemo.discarded_density(event) > 0:
+		word_color = ThemePalette.danger().lightened(0.25)
+	_particles.add_effect(ParticleSpawner.EFFECT_TEXT, at - Vector2(0.0, _cell * 0.42), word_color, word, 1.3, text_size)
+
+
+## The gauge follows the cascade, and says by how much it just moved.
+func _show_chaos(chaos: float, text_size: int) -> void:
+	if not _gauge.visible:
+		return
+	var delta: float = chaos - _chaos_shown
+	_chaos_shown = chaos
+	_gauge.set_chaos(chaos, true)
+	if absf(delta) < 0.5:
+		return
+	var rising: bool = delta > 0.0
+	var color: Color = (ThemePalette.chaos_color() if rising else ThemePalette.order_color()).lightened(0.3)
+	var x: float = _gauge.position.x + _gauge.size.x * chaos / GameTypes.CHAOS_MAX - _origin.x
+	var y: float = _gauge.position.y - _origin.y + 4.0
+	_particles.add_effect(
+		ParticleSpawner.EFFECT_TEXT, Vector2(x, y), color,
+		"%s%d" % ["+" if rising else "-", roundi(absf(delta))], 1.2, maxi(text_size, ThemePalette.font_size(15)))

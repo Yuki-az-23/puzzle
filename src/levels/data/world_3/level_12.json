@@ -1,0 +1,82 @@
+{
+  "id": "level_12",
+  "number": 12,
+  "name": "Double Time",
+  "world": 3,
+  "intro": "Copies leave a Multiplier excited: they move two cells per step. An Adder only merges particles that reach it in the same step, so count the steps of the fast copies and of the slow particle.",
+  "hint": "Two copies and one slow particle make density 3, just enough to survive the Subtractor: find the column where both need the same number of steps.",
+  "tutorial": [
+    {
+      "caption": "[multiplier:Copies] are fast: | two cells per step",
+      "demo": {
+        "grid_size": [7, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right"}],
+        "collection_zones": [{"position": [6, 1], "accepts": ["red"], "required": 2}],
+        "operators": [{"type": "multiplier", "pos": [2, 1], "dir": "right"}]
+      }
+    },
+    {
+      "caption": "Same step: | the [adder:Adder] merges all",
+      "cue": "collect",
+      "demo": {
+        "grid_size": [7, 5],
+        "sources": [{"position": [0, 0], "type": "red", "direction": "right"}, {"position": [5, 2], "type": "red", "direction": "left"}],
+        "collection_zones": [{"position": [2, 4], "accepts": ["red"], "required": 3}],
+        "operators": [{"type": "multiplier", "pos": [2, 0], "dir": "down"}, {"type": "adder", "pos": [2, 2], "dir": "down"}]
+      }
+    },
+    {
+      "caption": "Count steps, | not cells"
+    }
+  ],
+  "grid_size": [8, 8],
+  "operators_available": {
+    "adder": 1,
+    "subtractor": 1,
+    "multiplier": 1,
+    "divider": 0
+  },
+  "sources": [
+    {"position": [0, 0], "type": "red", "direction": "right", "density": 1, "wave": [1, 1]},
+    {"position": [7, 5], "type": "red", "direction": "left", "density": 1, "wave": [1, 0]},
+    {"position": [7, 2], "type": "red", "direction": "left", "density": 1, "wave": [0, 1]}
+  ],
+  "collection_zones": [
+    {"position": [7, 7], "accepts": ["red"], "required": 5}
+  ],
+  "obstacles": [
+    {"position": [7, 6], "type": "wall"}
+  ],
+  "entropy": {
+    "equilibrium_min": 30,
+    "equilibrium_max": 70,
+    "overload_threshold": 95,
+    "stagnation_threshold": 5,
+    "start": 50
+  },
+  "turns": 2,
+  "stars": {
+    "1_star": 200,
+    "2_star": 400,
+    "3_star": 590
+  },
+  "_design": "The collector is walled off from above, so it is entered along row 7 and every stream needs two turns. Three operators, three cells in one column: Multiplier on row 0 (down), Adder where the slow particle crosses (down), Subtractor on row 7 (right). Two copies alone merge to density 2 and shatter; they must meet the slow particle on the Adder in the same step. Turn 0: copies need 3 steps for the 5 cells to row 5, the slow particle starts at column 7, so the column is 2 (2 + 3 = 7 - 2). Turn 1: 2 cells to row 2 take 1 step, column 3 (3 + 1 = 7 - 3). Each synced turn: density 3 Refined, 90 x 2 (Perfect Loop) + 50 + 100 perfect = 330. Chaos 50 -> 52 -> 54. Exhaustive search (every arrangement, re-arranging freely): the column is the only arrangement that delivers 3 in a turn; a turn can also deliver 2 without syncing (an Adder turns the row 0 particle down a column, a Multiplier on row 7 sends two copies in, the slow particle is lost), so required is 5: at least one turn must be synced (400 or 450 points, 2 stars), both for 3 stars (660).",
+  "solution": [
+    {
+      "turn": 0,
+      "actions": [
+        {"op": "place", "type": "multiplier", "pos": [2, 0], "dir": "down"},
+        {"op": "place", "type": "adder", "pos": [2, 5], "dir": "down"},
+        {"op": "place", "type": "subtractor", "pos": [2, 7], "dir": "right"}
+      ]
+    },
+    {
+      "turn": 1,
+      "actions": [
+        {"op": "move", "from": [2, 0], "to": [3, 0]},
+        {"op": "move", "from": [2, 5], "to": [3, 2]},
+        {"op": "move", "from": [2, 7], "to": [3, 7]}
+      ]
+    }
+  ]
+}

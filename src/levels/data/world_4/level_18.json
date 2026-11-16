@@ -5,6 +5,31 @@
   "world": 4,
   "intro": "Divider, then Adder, then Subtractor on the same particles is the Fragment-Gather-Resolve combo: the whole turn scores x3. The Subtractor shatters the small leftovers, so nothing is lost and the gauge stays calm.",
   "hint": "The red pieces and the blue particle must reach the Adder in the same step, and that is not where their paths first cross.",
+  "tutorial": [
+    {
+      "caption": "[divider:Divide], [adder:add], [subtractor:subtract]: | [combo:combo x3]",
+      "demo": {
+        "grid_size": [7, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 8}],
+        "collection_zones": [{"position": [6, 1], "accepts": ["red", "blue"], "required": 8}],
+        "operators": [{"type": "divider", "pos": [2, 1], "dir": "right"}, {"type": "adder", "pos": [4, 1], "dir": "right"}, {"type": "subtractor", "pos": [5, 1], "dir": "right"}]
+      }
+    },
+    {
+      "caption": "It [subtractor:shatters] leftovers: | the [order:gauge] stays calm",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 2, "wave": [2]}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"]}],
+        "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}],
+        "entropy": {"start": 60}
+      }
+    },
+    {
+      "caption": "The whole turn | scores [combo:x3]",
+      "point": "score"
+    }
+  ],
   "grid_size": [10, 10],
   "operators_available": {
     "adder": 2,

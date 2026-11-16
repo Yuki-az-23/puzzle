@@ -5,6 +5,30 @@
   "world": 1,
   "intro": "A particle holds at most 9 density: merge more than that and the surplus is destroyed. The wave is different every turn, so read the preview and re-arrange your Adders before each pulse.",
   "hint": "When the two red stacks add up to more than 9, keep them from reaching an Adder at the same moment: give one a longer road, or its own way into the collector.",
+  "tutorial": [
+    {
+      "caption": "At most 9: | the rest is [bad:destroyed]",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 0], "type": "red", "direction": "right", "wave": [6]}, {"position": [4, 0], "type": "red", "direction": "left", "wave": [6]}],
+        "collection_zones": [{"position": [2, 2], "accepts": ["red"], "required": 9}],
+        "operators": [{"type": "adder", "pos": [2, 0], "dir": "down"}]
+      }
+    },
+    {
+      "caption": "Every wave differs: | read the preview",
+      "point": "wave"
+    },
+    {
+      "caption": "Re-arrange before each pulse",
+      "demo": {
+        "grid_size": [4, 3],
+        "sources": [{"position": [0, 0], "type": "red", "direction": "right", "wave": [1, 0]}, {"position": [0, 2], "type": "red", "direction": "right", "wave": [0, 1]}],
+        "collection_zones": [{"position": [3, 1], "accepts": ["red"], "required": 2}],
+        "turns": [{"actions": [{"op": "place", "type": "adder", "pos": [3, 0], "dir": "down"}]}, {"actions": [{"op": "move", "from": [3, 0], "to": [3, 2]}, {"op": "rotate", "pos": [3, 2], "dir": "up"}]}]
+      }
+    }
+  ],
   "grid_size": [8, 8],
   "operators_available": {
     "adder": 3,

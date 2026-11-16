@@ -24,6 +24,21 @@ extends RefCounted
 ##   "world": 2,                    optional int 1-5; must equal ceil(number / 5)
 ##   "intro": "Text shown at level start.",   optional string
 ##   "hint": "Text shown when the player asks for a hint.",   optional string
+##                                  Never write a key name into these two: the
+##                                  player can rebind keys (spec 15.9). Write
+##                                  "{key:ACTION}" for the key shown for an
+##                                  action ("R") or "{keys:ACTION}" for all of
+##                                  its keys ("X, Delete or Backspace"), e.g.
+##                                  "Press {key:rotate_operator} to turn it."
+##                                  ACTION is an id from KeyBindings.ACTIONS
+##                                  (src/systems/key_bindings.gd): ui_up,
+##                                  ui_down, ui_left, ui_right, ui_accept,
+##                                  ui_cancel, select_op_1 .. select_op_4,
+##                                  rotate_operator, remove_operator,
+##                                  start_pulse, show_hint, restart_level. The
+##                                  board fills the tokens in when it shows the
+##                                  text; a token that names no action is a
+##                                  warning.
 ##
 ##   "grid_size": [7, 7],           REQUIRED [width, height], each 3-16
 ##
@@ -116,10 +131,84 @@ extends RefCounted
 ##   The loader checks the shape of every action and that place/move targets
 ##   are empty cells. Whether the solution actually wins is checked by
 ##   tests/verify_levels.gd.
+##
+##   "tutorial": [                  optional (spec 15.10). Shown INSTEAD of the
+##     { step }, { step }           intro panel when the level starts: an
+##   ]                              animated demonstration with a few words per
+##                                  step. "intro" stays the full sentence: it is
+##                                  what screen readers hear, and what is shown
+##                                  when there is no "tutorial". More than 8
+##                                  steps is a warning.
 ## }
+##
+## A TUTORIAL STEP (parsed by src/levels/tutorial_data.gd into `tutorial`)
+## {
+##   "caption": "An [adder:Adder] turns them | [good:collected]",
+##                                  REQUIRED. A few words (aim for 2 to 7; more
+##                                  than 9 is a warning). Markup:
+##                                    [KIND:words]  emphasised words, drawn in
+##                                      the colour and with the shape of what
+##                                      they name. KIND: adder, subtractor,
+##                                      multiplier, divider, red, blue, green,
+##                                      yellow, wall, source, collector, chaos,
+##                                      order, good, bad, combo.
+##                                    {key:ACTION} / {keys:ACTION}  a key cap
+##                                      with the key as it is bound right now
+##                                      (same ACTION ids as in "intro"). Say the
+##                                      pointer way too: "Tap, or {key:...}".
+##                                    |  splits the caption in two parts; the
+##                                      second appears when "cue" happens.
+##   "alt": "A red particle ...",   optional sentence for screen readers that
+##                                  describes the picture. Without it a demo is
+##                                  described from what its simulation did.
+##   "cue": "operate",              optional, when the part after "|" appears:
+##                                  auto (default: the first combo, else the
+##                                  first operator that acts, else the first
+##                                  lost particle, else the first particle an
+##                                  operator turns, else the first collected
+##                                  one, else the first placement, else the
+##                                  end), start, place, spawn, turn, operate,
+##                                  collect, lost, combo, end.
+##
+##   then ONE of the following, or neither for a caption on its own:
+##
+##   "point": "tray",               highlights a part of the HUD: tray, wave,
+##                                  pulse, gauge, score, collectors, hint.
+##
+##   "demo": {                      a MINIATURE LEVEL that is resolved by the
+##                                  real rules (GameSession) and replayed with
+##                                  the board's own cells, operators and
+##                                  particles. It never depends on the layout
+##                                  or the numbers of the level it sits in.
+##     "grid_size": [5, 3],         REQUIRED, 3x3 to 7x5
+##     "sources": [ ... ],          REQUIRED, same format as the level's. "wave"
+##                                  may be left out: one particle every turn.
+##     "collection_zones": [ ... ], REQUIRED, same format; "required" may be
+##                                  left out (1).
+##     "obstacles": [ ... ],        optional, same format
+##     "entropy": { ... },          optional, same format. With it the demo
+##                                  shows a gauge that follows the cascade.
+##     "operators": [               optional: operators that are already on
+##       {"type": "adder", "pos": [2, 1], "dir": "down"}     the grid
+##     ],
+##     "turns": [                   optional, 1 to 3 entries, one per pulse:
+##       {"actions": [ ... ]}       plan actions (same format as "solution")
+##     ],                           that are SHOWN being done before that
+##                                  pulse: a tap on the cell, then the result.
+##                                  Stock is whatever the demo places.
+##     "pulse": false               optional: only show the plan actions, fire
+##                                  nothing (one turn only).
+##   }
+## }
+## Mistakes in a tutorial are level errors ("tutorial[2].caption: ..."), like
+## mistakes in a solution. Whether every demo really plays (each action can be
+## applied, each cue happens) is checked by tests/verify_levels.gd and the
+## unit tests, which run them through src/systems/tutorial_demo.gd.
 ## ============================================================================
 
 const GameTypes := preload("res://src/systems/game_types.gd")
+const KeyBindings := preload("res://src/systems/key_bindings.gd")
+const TutorialData := preload("res://src/levels/tutorial_data.gd")
 const Self := preload("res://src/levels/level_data.gd")
 
 
@@ -166,7 +255,7 @@ class CollectorDef:
 const KNOWN_KEYS: Array[String] = [
 	"id", "number", "name", "world", "intro", "hint", "grid_size",
 	"operators_available", "sources", "collection_zones", "obstacles", "entropy",
-	"turns", "required_combos", "stars", "allow_trivial", "solution",
+	"turns", "required_combos", "stars", "allow_trivial", "solution", "tutorial",
 ]
 const ACTION_OPS: Array[String] = ["place", "remove", "rotate", "move"]
 
@@ -185,7 +274,8 @@ var number: int = 0
 var name: String = ""
 ## World 1-5 (always GameTypes.world_of(number)).
 var world: int = 1
-## Text shown at level start.
+## The full-sentence text of the level start: read to screen readers, and
+## shown as a panel when the level has no tutorial.
 var intro: String = ""
 ## Text shown when the player asks for a hint.
 var hint: String = ""
@@ -233,6 +323,10 @@ var has_solution: bool = false
 ## The stored solution in file format: Array of {"turn": int, "actions": Array}.
 ## Use solution_actions(turn) to read it.
 var solution: Array[Dictionary] = []
+## The animated tutorial shown when the level starts (spec 15.10). Never null;
+## tutorial.has_steps() is false when the file has none. Each demo step holds
+## its validated miniature level in step.demo.level.
+var tutorial: TutorialData = TutorialData.new()
 
 
 ## Builds a level from a parsed JSON dictionary. Always returns an object;
@@ -369,6 +463,7 @@ func _parse(data: Dictionary) -> void:
 	_parse_required_combos(data)
 	_parse_stars(data)
 	_parse_solution(data, occupied)
+	_parse_tutorial(data)
 
 	if data.has("allow_trivial"):
 		if typeof(data["allow_trivial"]) == TYPE_BOOL:
@@ -423,6 +518,8 @@ func _optional_string(data: Dictionary, key: String) -> String:
 		errors.append("%s: must be a string" % key)
 		return ""
 	var text: String = value
+	for token: String in KeyBindings.unknown_tokens(text):
+		warnings.append("%s: '%s' names no action, it will be shown as written" % [key, token])
 	return text
 
 
@@ -811,6 +908,25 @@ func _parse_solution(data: Dictionary, occupied: Dictionary) -> void:
 		for j: int in actions.size():
 			_validate_action(actions[j], "%s.actions[%d]" % [label, j], occupied)
 		solution.append({"turn": turn, "actions": actions})
+
+
+## The optional tutorial. Its demos are miniature levels, validated with the
+## same rules as this level (they never hold a tutorial themselves).
+func _parse_tutorial(data: Dictionary) -> void:
+	if not data.has("tutorial") or data["tutorial"] == null:
+		return
+	tutorial = TutorialData.parse(data["tutorial"], number, entropy_enabled)
+	errors.append_array(tutorial.errors)
+	warnings.append_array(tutorial.warnings)
+	for step: TutorialData.Step in tutorial.steps:
+		if step.demo == null:
+			continue
+		var mini: Self = Self.from_dict(step.demo.level_dict)
+		step.demo.level = mini
+		for problem: String in mini.errors:
+			errors.append("tutorial[%d].demo: %s" % [step.source_index, problem])
+		for problem: String in mini.warnings:
+			warnings.append("tutorial[%d].demo: %s" % [step.source_index, problem])
 
 
 func _validate_action(value: Variant, label: String, occupied: Dictionary) -> void:

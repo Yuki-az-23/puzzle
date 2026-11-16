@@ -1,0 +1,819 @@
+extends Control
+## The animated tutorial of a level (spec 15.10): shown by the board instead
+## of the intro panel when the level file has a "tutorial". One step at a
+## time, each a few large words (tutorial_caption.gd) appearing in step with
+## a demonstration (tutorial_stage.gd) that the real simulation resolved
+## (src/systems/tutorial_demo.gd), or with a highlight on a part of the HUD.
+##
+##     const TutorialPlayer := preload("res://src/ui/tutorial_player.gd")
+##     player.right_margin = hud_width        # keep the HUD visible
+##     player.open(level, {&"tray": tray_control, &"pulse": pulse_button, ...})
+##     player.closed.connect(...)
+##
+## The player is a full-screen overlay: it dims the board, swallows pointer
+## input and keeps keyboard focus on its own buttons while it is open.
+##
+## CONTROLS (the player sets the pace; nothing ever advances on its own)
+##   Next     the Next button, Confirm (ui_accept) on it, Move right, or a
+##            tap on the picture. After the last step it closes the tutorial.
+##   Back     the Back button or Move left
+##   Replay   the Replay button or Move up / Move down
+##   Skip     the Skip button; the board also closes the tutorial on Back
+##            (ui_cancel) through close().
+##   A tap on the picture while it is still moving finishes the animation.
+## Keys are read from the InputMap actions, so W A S D and whatever the player
+## bound work (spec 15.9), and the buttons, key caps and announcements name the
+## keys as bound right now (they follow KeyBindings.changed while open).
+##
+## ACCESSIBILITY (spec 14)
+##   - Reduced motion: every step is the static illustration with the whole
+##     caption; nothing moves and Replay is off.
+##   - Screen readers: opening announces the level's full `intro` sentence
+##     once; every step announces "Step 2 of 5", its caption as a sentence and
+##     a description of the picture (the step's "alt", or what the demo's
+##     simulation did). The same text is the description of the Next button.
+##   - Font scale, high contrast and the colour-blind palettes are followed;
+##     emphasised words carry a picture and an underline, never colour alone.
+##
+## Tests drive it with next() / back() / replay() / skip() and read state().
+
+## The tutorial was closed (skipped, finished, or close() was called).
+signal closed()
+## A step is now showing.
+signal step_changed(index: int)
+
+const GameTypes := preload("res://src/systems/game_types.gd")
+const LevelData := preload("res://src/levels/level_data.gd")
+const TutorialData := preload("res://src/levels/tutorial_data.gd")
+const TutorialDemo := preload("res://src/systems/tutorial_demo.gd")
+const ThemePalette := preload("res://src/ui/theme_palette.gd")
+const KeyBindings := preload("res://src/systems/key_bindings.gd")
+const TutorialCaption := preload("res://src/ui/tutorial_caption.gd")
+const TutorialStage := preload("res://src/ui/tutorial_stage.gd")
+const GameEventsScript := preload("res://src/autoload/game_events.gd")
+
+## What a "point" target is called.
+const POINT_NAMES: Dictionary = {
+	&"tray": "Operator tray", &"wave": "Next wave", &"pulse": "Pulse button", &"gauge": "Chaos gauge",
+	&"score": "Score", &"collectors": "Collectors", &"hint": "Hint button",
+}
+const PANEL_MAX: Vector2 = Vector2(880.0, 680.0)
+const PANEL_MIN: Vector2 = Vector2(280.0, 260.0)
+## A step ties at most this many emphasised words to things in the picture.
+const MAX_LEADERS: int = 3
+
+## Pixels at the right edge of the screen the panel keeps clear, so the HUD
+## stays visible for the steps that point at it.
+var right_margin: float = 0.0:
+	set(value):
+		right_margin = maxf(0.0, value)
+		if _panel != null:
+			_layout_panel()
+
+var _level: LevelData = null
+var _tutorial: TutorialData = null
+var _targets: Dictionary[StringName, Control] = {}
+var _runs: Dictionary[int, TutorialDemo] = {}
+var _open: bool = false
+var _index: int = 0
+var _intro_said: bool = false
+var _spoken: String = ""
+var _clock: float = 0.0
+var _reveal_in: float = -1.0
+var _settle_frames: int = 0
+var _cue_shown: bool = true
+var _bindings: KeyBindings = null
+
+var _dim: Control = null
+var _panel: PanelContainer = null
+var _title: Label = null
+var _dots: Control = null
+var _step_label: Label = null
+var _caption: TutorialCaption = null
+var _stage: TutorialStage = null
+var _back_button: Button = null
+var _replay_button: Button = null
+var _next_button: Button = null
+var _skip_button: Button = null
+var _leaders: Control = null
+
+
+func _init() -> void:
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	focus_mode = Control.FOCUS_NONE
+	visible = false
+	set_process(false)
+	set_process_input(false)
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_build()
+	ThemePalette.connect_changed(_on_setting_changed)
+	_bindings = KeyBindings.active()
+	if not _bindings.changed.is_connected(_on_key_bindings_changed):
+		_bindings.changed.connect(_on_key_bindings_changed)
+
+
+func _exit_tree() -> void:
+	ThemePalette.disconnect_changed(_on_setting_changed)
+	if _bindings != null and _bindings.changed.is_connected(_on_key_bindings_changed):
+		_bindings.changed.disconnect(_on_key_bindings_changed)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_RESIZED and _panel != null:
+		_layout_panel()
+
+
+# ----------------------------------------------------------------------------
+# Public API
+# ----------------------------------------------------------------------------
+
+## Opens the tutorial of `level` at `start_step`. `targets` maps the names a
+## step can point at (TutorialData.POINT_TARGETS) to the controls that are
+## highlighted; a missing or hidden one is simply not highlighted. Returns
+## false, and stays closed, when the level has no tutorial.
+func open(level: LevelData, targets: Dictionary[StringName, Control] = {}, start_step: int = 0) -> bool:
+	if level == null or level.tutorial == null or not level.tutorial.has_steps() or _panel == null:
+		return false
+	_level = level
+	_tutorial = level.tutorial
+	_targets = targets
+	_runs.clear()
+	_open = true
+	_intro_said = false
+	visible = true
+	set_process(true)
+	set_process_input(true)
+	_title.text = "Level %d: %s" % [level.number, level.name]
+	_refresh_key_hints()
+	_layout_panel()
+	_show_step(clampi(start_step, 0, _tutorial.steps.size() - 1), true)
+	_focus_next()
+	return true
+
+
+## Closes the tutorial and emits `closed`. Does nothing when it is not open.
+func close() -> void:
+	if not _open:
+		return
+	_open = false
+	visible = false
+	set_process(false)
+	set_process_input(false)
+	if _stage != null:
+		_stage.clear()
+	closed.emit()
+
+
+## Same as close(): the player has seen enough.
+func skip() -> void:
+	close()
+
+
+## True while the tutorial is on screen.
+func is_open() -> bool:
+	return _open
+
+
+## Shows the next step; after the last one the tutorial closes.
+func next() -> void:
+	if not _open:
+		return
+	if _index >= _tutorial.steps.size() - 1:
+		close()
+		return
+	_show_step(_index + 1, true)
+
+
+## Shows the step before this one (nothing happens on the first).
+func back() -> void:
+	if _open and _index > 0:
+		_show_step(_index - 1, true)
+
+
+## Plays the current step again from the start and announces it again.
+func replay() -> void:
+	if _open:
+		_show_step(_index, true)
+
+
+## Index of the step that is showing, from 0.
+func step_index() -> int:
+	return _index
+
+
+## Number of steps of the open tutorial (0 when closed).
+func step_count() -> int:
+	return _tutorial.steps.size() if _open and _tutorial != null else 0
+
+
+## True while words are still appearing or the demo is still moving.
+func is_animating() -> bool:
+	if not _open:
+		return false
+	return _stage.is_playing() or not _caption.is_done()
+
+
+## Shows the end of the current step at once: every word, the static picture.
+func finish_animation() -> void:
+	if not _open:
+		return
+	_reveal_in = -1.0
+	_stage.finish()
+	_caption.finish()
+	_cue_shown = true
+	_settle_frames = 3
+
+
+## Everything a test wants to know:
+## {open: bool, step: int, steps: int, kind: StringName (&"demo" | &"point" |
+##  &"text"), caption: String (the plain sentence), animating: bool,
+##  reduced_motion: bool, static: bool (the still picture is showing),
+##  cue_shown: bool (the second caption part was released), point: StringName,
+##  highlighted: bool (a point step found its HUD element), spoken: String
+##  (the last announcement), demo_ok: bool (the demo played without problems),
+##  can_back: bool, can_replay: bool, next_text: String}
+func state() -> Dictionary:
+	var info: Dictionary = {
+		"open": _open, "step": _index, "steps": step_count(), "kind": &"", "caption": "",
+		"animating": is_animating(), "reduced_motion": ThemePalette.reduced_motion(), "static": false,
+		"cue_shown": _cue_shown, "point": &"", "highlighted": false, "spoken": _spoken, "demo_ok": true,
+		"can_back": false, "can_replay": false, "next_text": "",
+	}
+	if not _open:
+		return info
+	var step: TutorialData.Step = current_step()
+	info["kind"] = step.kind()
+	info["caption"] = step.plain_caption()
+	info["point"] = step.point
+	info["static"] = _stage.is_static()
+	info["highlighted"] = step.point != &"" and _target_rect(step.point).has_area()
+	if step.demo != null:
+		info["demo_ok"] = _run_for(_index).is_ok()
+	info["can_back"] = not _back_button.disabled
+	info["can_replay"] = not _replay_button.disabled
+	info["next_text"] = _next_button.text
+	return info
+
+
+## The step that is showing (null when closed).
+func current_step() -> TutorialData.Step:
+	if not _open or _tutorial == null:
+		return null
+	return _tutorial.steps[_index]
+
+
+## The picture (for tests).
+func get_stage() -> TutorialStage:
+	return _stage
+
+
+## The caption (for tests).
+func get_caption() -> TutorialCaption:
+	return _caption
+
+
+# ----------------------------------------------------------------------------
+# Building and layout
+# ----------------------------------------------------------------------------
+
+func _build() -> void:
+	_dim = Control.new()
+	_dim.name = "Dim"
+	_dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_dim.draw.connect(_draw_dim)
+	add_child(_dim)
+	_dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	_panel = PanelContainer.new()
+	_panel.name = "Panel"
+	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	ThemePalette.style_panel(_panel)
+	_panel.gui_input.connect(_on_panel_gui_input)
+	add_child(_panel)
+
+	var margin: MarginContainer = MarginContainer.new()
+	margin.name = "Margin"
+	margin.mouse_filter = Control.MOUSE_FILTER_PASS
+	for side: StringName in [&"margin_left", &"margin_right", &"margin_top", &"margin_bottom"]:
+		margin.add_theme_constant_override(side, 8)
+	_panel.add_child(margin)
+	var column: VBoxContainer = VBoxContainer.new()
+	column.name = "Column"
+	column.mouse_filter = Control.MOUSE_FILTER_PASS
+	column.add_theme_constant_override(&"separation", 10)
+	margin.add_child(column)
+
+	var header: HBoxContainer = HBoxContainer.new()
+	header.name = "Header"
+	header.mouse_filter = Control.MOUSE_FILTER_PASS
+	header.add_theme_constant_override(&"separation", 12)
+	column.add_child(header)
+	_title = ThemePalette.make_label("", 15, ThemePalette.text_dim())
+	_title.name = "Title"
+	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_title.clip_text = true
+	header.add_child(_title)
+	_dots = Control.new()
+	_dots.name = "Dots"
+	_dots.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_dots.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_dots.draw.connect(_draw_dots)
+	header.add_child(_dots)
+	_step_label = ThemePalette.make_label("", 15, ThemePalette.accent())
+	_step_label.name = "StepLabel"
+	header.add_child(_step_label)
+
+	_caption = TutorialCaption.new()
+	_caption.name = "Caption"
+	_caption.resized.connect(_redraw_leaders)
+	column.add_child(_caption)
+
+	_stage = TutorialStage.new()
+	_stage.name = "Stage"
+	_stage.resized.connect(_redraw_leaders)
+	_stage.cue_reached.connect(_on_cue_reached)
+	_stage.finished.connect(_redraw_leaders)
+	column.add_child(_stage)
+
+	var buttons: HFlowContainer = HFlowContainer.new()
+	buttons.name = "Buttons"
+	buttons.mouse_filter = Control.MOUSE_FILTER_PASS
+	buttons.alignment = FlowContainer.ALIGNMENT_CENTER
+	buttons.add_theme_constant_override(&"h_separation", 10)
+	buttons.add_theme_constant_override(&"v_separation", 8)
+	column.add_child(buttons)
+	_skip_button = ThemePalette.make_button("Skip", "Skip the tutorial", "", 16)
+	_skip_button.name = "SkipButton"
+	_skip_button.pressed.connect(_on_button.bind(&"skip"))
+	_back_button = ThemePalette.make_button("Back", "Previous step", "", 16)
+	_back_button.name = "BackButton"
+	_back_button.pressed.connect(_on_button.bind(&"back"))
+	_replay_button = ThemePalette.make_button("Replay", "Replay this step", "", 16)
+	_replay_button.name = "ReplayButton"
+	_replay_button.pressed.connect(_on_button.bind(&"replay"))
+	_next_button = ThemePalette.make_button("Next", "Next step", "", 19, ThemePalette.good())
+	_next_button.name = "NextButton"
+	_next_button.custom_minimum_size = Vector2(150.0, 50.0)
+	_next_button.pressed.connect(_on_button.bind(&"next"))
+	for button: Button in [_skip_button, _back_button, _replay_button, _next_button]:
+		buttons.add_child(button)
+
+	_leaders = Control.new()
+	_leaders.name = "Leaders"
+	_leaders.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_leaders.draw.connect(_draw_leaders)
+	add_child(_leaders)
+	_leaders.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+
+func _layout_panel() -> void:
+	var area: Vector2 = Vector2(maxf(PANEL_MIN.x + 16.0, size.x - right_margin), size.y)
+	var scale_now: float = ThemePalette.font_scale()
+	var limit: Vector2 = Vector2(PANEL_MAX.x, PANEL_MAX.y * clampf(scale_now, 1.0, 1.5))
+	var wanted: Vector2 = Vector2(
+		clampf(area.x - 32.0, PANEL_MIN.x, limit.x), clampf(area.y - 24.0, PANEL_MIN.y, limit.y))
+	_dots.custom_minimum_size = Vector2(_dots_width(), float(ThemePalette.font_size(15)))
+	# Room for the longest caption, so the picture does not jump between steps.
+	if _tutorial != null:
+		var inner: float = wanted.x - 44.0
+		var tallest: float = 0.0
+		for step: TutorialData.Step in _tutorial.steps:
+			tallest = maxf(tallest, _caption.height_for(step.words, inner))
+		_caption.reserve_height = tallest
+	# A step with a demo gets the tall panel. A step that points at the HUD
+	# needs only its words: the panel shrinks, but its bottom edge - and so
+	# the buttons - stays where it was, and the board shows above it.
+	var step: TutorialData.Step = current_step()
+	var compact: bool = step != null and step.demo == null
+	_stage.custom_minimum_size = Vector2(0.0, float(ThemePalette.font_size(20)) * 2.1 + 8.0 if compact else 110.0)
+	_panel.custom_minimum_size = Vector2.ZERO
+	_panel.size = wanted
+	var needed: Vector2 = _panel.get_combined_minimum_size()
+	var tall: Vector2 = Vector2(maxf(wanted.x, needed.x), maxf(wanted.y, needed.y))
+	var top_left: Vector2 = Vector2(maxf(4.0, (area.x - tall.x) * 0.5), maxf(4.0, (area.y - tall.y) * 0.5)).floor()
+	var actual: Vector2 = Vector2(tall.x, needed.y) if compact else tall
+	_panel.size = actual
+	_panel.position = Vector2(top_left.x, top_left.y + tall.y - actual.y)
+	_settle_frames = 3
+	_dim.queue_redraw()
+	_redraw_leaders()
+
+
+func _dots_width() -> float:
+	var count: int = _tutorial.steps.size() if _tutorial != null else 0
+	return float(count) * float(ThemePalette.font_size(15)) * 0.95
+
+
+## Labels and descriptions that name a key, as the keys are bound right now.
+func _refresh_key_hints() -> void:
+	_next_button.accessibility_name = "Next step"
+	_back_button.text = _with_key("Back", KeyBindings.label(KeyBindings.MOVE_LEFT))
+	_back_button.accessibility_description = "Shows the step before this one.%s" % _shortcut(KeyBindings.MOVE_LEFT)
+	_replay_button.text = _with_key("Replay", KeyBindings.label(KeyBindings.MOVE_UP))
+	_skip_button.text = _with_key("Skip", KeyBindings.label(KeyBindings.BACK))
+	_skip_button.accessibility_description = "Closes the tutorial and starts the level.%s" % _shortcut(KeyBindings.BACK)
+	for button: Button in [_back_button, _skip_button]:
+		button.tooltip_text = button.accessibility_description
+
+
+static func _with_key(text: String, key: String) -> String:
+	return text if key.is_empty() else "%s (%s)" % [text, key]
+
+
+static func _shortcut(action: StringName) -> String:
+	var keys: String = KeyBindings.keys_text(action)
+	return "" if keys.is_empty() else " Shortcut: %s." % keys
+
+
+# ----------------------------------------------------------------------------
+# Steps
+# ----------------------------------------------------------------------------
+
+func _run_for(index: int) -> TutorialDemo:
+	if not _runs.has(index):
+		var step: TutorialData.Step = _tutorial.steps[index]
+		_runs[index] = TutorialDemo.run(step.demo, step.cue)
+	return _runs[index]
+
+
+func _show_step(index: int, announce_it: bool) -> void:
+	_index = index
+	var step: TutorialData.Step = _tutorial.steps[index]
+	var total: int = _tutorial.steps.size()
+	var last: bool = index >= total - 1
+	var animate: bool = not ThemePalette.reduced_motion()
+	_step_label.text = "%d / %d" % [index + 1, total]
+	_step_label.accessibility_name = "Step %d of %d" % [index + 1, total]
+	_dots.queue_redraw()
+
+	_caption.set_words(step.words)
+	_layout_panel()
+	_reveal_in = -1.0
+	_cue_shown = step.segments < 2 or not animate
+	var waits_for_stage: bool = false
+	match step.kind():
+		TutorialData.KIND_DEMO:
+			var run: TutorialDemo = _run_for(index)
+			if run.beats.is_empty():
+				_stage.clear()
+			else:
+				_caption.start(not animate)
+				_stage.show_run(run, animate, maxf(0.35, _caption.first_part_seconds() * 0.7))
+				waits_for_stage = animate and run.cue_beat >= 0
+		TutorialData.KIND_POINT:
+			_scroll_to(step.point)
+			var pointed: Rect2 = _target_rect(step.point)
+			_stage.show_pointer(
+				POINT_NAMES.get(step.point, String(step.point)), pointed.get_center().y if pointed.has_area() else -1.0)
+		_:
+			_stage.clear()
+	if not waits_for_stage:
+		_caption.start(not animate)
+		if animate and step.segments > 1:
+			_reveal_in = _caption.first_part_seconds() + 0.35
+
+	_back_button.disabled = index == 0
+	_replay_button.disabled = not animate
+	_replay_button.accessibility_description = (
+		"Plays this step again.%s" % _shortcut(KeyBindings.MOVE_UP) if animate
+		else "Nothing to replay: reduced motion shows every step as a still picture.")
+	_replay_button.tooltip_text = _replay_button.accessibility_description
+	_next_button.text = _with_key("Got it" if last else "Next", KeyBindings.label(KeyBindings.ACCEPT))
+	_next_button.accessibility_name = "Close the tutorial" if last else "Next step"
+	_link_focus()
+
+	var spoken: String = _step_speech(step)
+	_next_button.accessibility_description = spoken
+	_panel.accessibility_name = "Tutorial, step %d of %d" % [index + 1, total]
+	_panel.accessibility_description = spoken
+	if announce_it:
+		_announce(spoken)
+	_settle_frames = 4
+	_clock = 0.0
+	_dim.queue_redraw()
+	_redraw_leaders()
+	step_changed.emit(index)
+
+
+## What a screen reader is told for a step: once per opening the level's full
+## intro sentence and how to move on, then the step itself.
+func _step_speech(step: TutorialData.Step) -> String:
+	var total: int = _tutorial.steps.size()
+	var parts: PackedStringArray = PackedStringArray()
+	var first_time: bool = not _intro_said
+	if first_time:
+		_intro_said = true
+		parts.append("Tutorial for level %d, %s: %d step%s." % [_level.number, _level.name, total, "" if total == 1 else "s"])
+		var intro: String = KeyBindings.active().expand(_level.intro.strip_edges())
+		if not intro.is_empty():
+			parts.append(intro)
+	parts.append("Step %d of %d: %s" % [step.index + 1, total, step.plain_caption()])
+	var picture: String = KeyBindings.active().expand(step.alt.strip_edges())
+	if picture.is_empty():
+		match step.kind():
+			TutorialData.KIND_DEMO:
+				picture = _run_for(step.index).describe()
+			TutorialData.KIND_POINT:
+				var target: String = POINT_NAMES.get(step.point, String(step.point))
+				picture = "The %s is highlighted." % target.to_lower()
+	if not picture.is_empty():
+		parts.append(picture)
+	if first_time:
+		var keys: PackedStringArray = PackedStringArray()
+		keys.append("%s for the next step" % KeyBindings.keys_text(KeyBindings.MOVE_RIGHT))
+		keys.append("%s to go back" % KeyBindings.keys_text(KeyBindings.MOVE_LEFT))
+		keys.append("%s to skip the tutorial" % KeyBindings.keys_text(KeyBindings.BACK))
+		parts.append("Press %s." % ", ".join(keys))
+	return " ".join(parts)
+
+
+func _announce(text: String) -> void:
+	_spoken = text
+	var events: GameEventsScript = _events()
+	if events != null and not text.is_empty():
+		events.announce.emit(text)
+
+
+func _events() -> GameEventsScript:
+	if not is_inside_tree():
+		return null
+	return get_tree().root.get_node_or_null(^"GameEvents") as GameEventsScript
+
+
+## Keeps Tab inside the panel, on the buttons that can be pressed.
+func _link_focus() -> void:
+	var usable: Array[Button] = []
+	for button: Button in [_skip_button, _back_button, _replay_button, _next_button]:
+		button.focus_mode = Control.FOCUS_NONE if button.disabled else Control.FOCUS_ALL
+		if not button.disabled:
+			usable.append(button)
+	for i: int in usable.size():
+		var button: Button = usable[i]
+		var after: Button = usable[(i + 1) % usable.size()]
+		var before: Button = usable[(i + usable.size() - 1) % usable.size()]
+		button.focus_next = button.get_path_to(after)
+		button.focus_previous = button.get_path_to(before)
+		button.focus_neighbor_right = button.get_path_to(after)
+		button.focus_neighbor_left = button.get_path_to(before)
+		button.focus_neighbor_top = NodePath(".")
+		button.focus_neighbor_bottom = NodePath(".")
+	if is_inside_tree():
+		var owner_now: Control = get_viewport().gui_get_focus_owner()
+		if owner_now == null or not usable.has(owner_now as Button):
+			_focus_next()
+
+
+func _focus_next() -> void:
+	if _next_button != null and _next_button.is_inside_tree() and _next_button.is_visible_in_tree():
+		_next_button.grab_focus()
+
+
+## The screen rectangle of a HUD element a step points at; empty when the
+## board gave none or it is hidden.
+func _target_rect(point: StringName) -> Rect2:
+	var target: Control = _targets.get(point)
+	if target == null or not is_instance_valid(target) or not target.is_visible_in_tree():
+		return Rect2()
+	return target.get_global_rect()
+
+
+## Brings a HUD element into view when the HUD's info block is scrolled.
+func _scroll_to(point: StringName) -> void:
+	var target: Control = _targets.get(point)
+	if target == null or not is_instance_valid(target) or not target.is_visible_in_tree():
+		return
+	var node: Node = target.get_parent()
+	while node != null:
+		if node is ScrollContainer:
+			(node as ScrollContainer).ensure_control_visible(target)
+			return
+		node = node.get_parent()
+
+
+# ----------------------------------------------------------------------------
+# Input
+# ----------------------------------------------------------------------------
+
+func _on_button(which: StringName) -> void:
+	var events: GameEventsScript = _events()
+	if events != null:
+		events.ui_pressed.emit()
+	match which:
+		&"next":
+			next()
+		&"back":
+			back()
+		&"replay":
+			replay()
+		&"skip":
+			skip()
+
+
+func _action(event: InputEvent, action: StringName) -> bool:
+	return InputMap.has_action(action) and event.is_action_pressed(action)
+
+
+## Left / right step through the tutorial and up / down replay the step,
+## before the focus system would use those keys to move between the buttons.
+func _input(event: InputEvent) -> void:
+	if not _open or not is_visible_in_tree() or not (event is InputEventKey):
+		return
+	if not event.is_pressed() or event.is_echo():
+		return
+	var owner_now: Control = get_viewport().gui_get_focus_owner()
+	if owner_now is LineEdit or owner_now is TextEdit:
+		return
+	if _action(event, &"ui_right"):
+		next()
+	elif _action(event, &"ui_left"):
+		back()
+	elif _action(event, &"ui_up") or _action(event, &"ui_down"):
+		if not _replay_button.disabled:
+			replay()
+	else:
+		return
+	get_viewport().set_input_as_handled()
+
+
+## A tap on the picture: finish the animation, or go on when it is over.
+func _on_panel_gui_input(event: InputEvent) -> void:
+	if not (event is InputEventMouseButton):
+		return
+	var button: InputEventMouseButton = event
+	if not button.pressed or button.button_index != MOUSE_BUTTON_LEFT:
+		return
+	_panel.accept_event()
+	if is_animating():
+		finish_animation()
+	else:
+		next()
+
+
+func _on_cue_reached() -> void:
+	_cue_shown = true
+	_caption.reveal_segment(1)
+
+
+func _process(delta: float) -> void:
+	if not _open:
+		return
+	_clock += delta
+	if _reveal_in >= 0.0:
+		_reveal_in -= delta
+		if _reveal_in < 0.0:
+			_cue_shown = true
+			_caption.reveal_segment(1)
+	var step: TutorialData.Step = current_step()
+	var pulsing: bool = step != null and step.point != &"" and not ThemePalette.reduced_motion()
+	if _settle_frames > 0 or pulsing or is_animating():
+		_settle_frames = maxi(0, _settle_frames - 1)
+		_dim.queue_redraw()
+		_leaders.queue_redraw()
+
+
+func _on_setting_changed(_key: StringName, _value: Variant) -> void:
+	if _panel == null:
+		return
+	ThemePalette.restyle_tree(self)
+	_stage.refresh_theme()
+	if _open:
+		_layout_panel()
+		_show_step(_index, false)
+
+
+## A key was rebound: buttons, key caps and descriptions name the new keys.
+func _on_key_bindings_changed(_action: StringName) -> void:
+	if _panel == null:
+		return
+	_refresh_key_hints()
+	if _open:
+		_show_step(_index, false)
+
+
+func _redraw_leaders() -> void:
+	if _leaders != null:
+		_leaders.queue_redraw()
+
+
+# ----------------------------------------------------------------------------
+# Drawing
+# ----------------------------------------------------------------------------
+
+func _draw_dots() -> void:
+	if _tutorial == null:
+		return
+	var count: int = _tutorial.steps.size()
+	var pitch: float = _dots.size.x / float(maxi(1, count))
+	var radius: float = minf(pitch * 0.3, _dots.size.y * 0.3)
+	for i: int in count:
+		var center: Vector2 = Vector2(pitch * (float(i) + 0.5), _dots.size.y * 0.5)
+		if i == _index:
+			# The current step is larger and ringed, not just brighter.
+			_dots.draw_circle(center, radius * 1.25, ThemePalette.accent())
+			_dots.draw_arc(center, radius * 1.9, 0.0, TAU, 20, ThemePalette.accent(), 1.5, true)
+		elif i < _index:
+			_dots.draw_circle(center, radius, ThemePalette.text_dim())
+		else:
+			_dots.draw_arc(center, radius, 0.0, TAU, 16, ThemePalette.text_dim(), 1.5, true)
+
+
+func _hole() -> Rect2:
+	var step: TutorialData.Step = current_step()
+	if step == null or step.point == &"":
+		return Rect2()
+	var target: Rect2 = _target_rect(step.point)
+	if not target.has_area():
+		return Rect2()
+	var local: Rect2 = Rect2(get_global_transform().affine_inverse() * target.position, target.size)
+	return local.grow(8.0)
+
+
+## Darkens everything behind the panel, except the HUD element a step points at.
+func _draw_dim() -> void:
+	if not _open:
+		return
+	var shade: Color = Color(0.0, 0.0, 0.0, 0.8 if ThemePalette.high_contrast() else 0.66)
+	var hole: Rect2 = _hole()
+	if not hole.has_area():
+		_dim.draw_rect(Rect2(Vector2.ZERO, size), shade, true)
+		return
+	_dim.draw_rect(Rect2(0.0, 0.0, size.x, maxf(0.0, hole.position.y)), shade, true)
+	_dim.draw_rect(Rect2(0.0, hole.end.y, size.x, maxf(0.0, size.y - hole.end.y)), shade, true)
+	_dim.draw_rect(Rect2(0.0, hole.position.y, maxf(0.0, hole.position.x), hole.size.y), shade, true)
+	_dim.draw_rect(Rect2(hole.end.x, hole.position.y, maxf(0.0, size.x - hole.end.x), hole.size.y), shade, true)
+
+
+func _draw_leaders() -> void:
+	if not _open:
+		return
+	var step: TutorialData.Step = current_step()
+	if step == null:
+		return
+	match step.kind():
+		TutorialData.KIND_POINT:
+			_draw_point_leader()
+		TutorialData.KIND_DEMO:
+			_draw_word_leaders(step)
+
+
+## A frame around the HUD element and an arrow to it from the name tag.
+func _draw_point_leader() -> void:
+	var hole: Rect2 = _hole()
+	if not hole.has_area():
+		return
+	var accent: Color = ThemePalette.focus()
+	var beat: float = 0.0 if ThemePalette.reduced_motion() else 0.5 + 0.5 * sin(_clock * 4.0)
+	var frame: Rect2 = hole.grow(2.0 + 3.0 * beat)
+	_leaders.draw_rect(frame, Color(0.0, 0.0, 0.0, 0.85), false, 8.0)
+	_leaders.draw_rect(frame, accent, false, 4.0)
+	var chip: Rect2 = _stage.chip_rect()
+	if not chip.has_area():
+		return
+	var to_local: Transform2D = get_global_transform().affine_inverse()
+	var start: Vector2 = to_local * Vector2(chip.end.x, chip.get_center().y)
+	var end: Vector2 = Vector2(frame.position.x - 6.0, clampf(start.y, frame.position.y + 10.0, frame.end.y - 10.0))
+	if end.x <= start.x + 12.0:
+		return
+	var direction: Vector2 = (end - start).normalized()
+	var shadow: Color = Color(0.0, 0.0, 0.0, 0.85)
+	_leaders.draw_line(start, end - direction * 14.0, shadow, 10.0, true)
+	_leaders.draw_line(start, end - direction * 14.0, accent, 5.0, true)
+	ThemePalette.draw_arrow_head(_leaders, end + direction * 3.0, direction, 28.0, 30.0, shadow)
+	ThemePalette.draw_arrow_head(_leaders, end, direction, 22.0, 22.0, accent)
+
+
+## Ties emphasised words to the things they name on the stage: a frame around
+## the thing and a dotted line down to it from under the word.
+func _draw_word_leaders(step: TutorialData.Step) -> void:
+	var to_local: Transform2D = get_global_transform().affine_inverse()
+	var caption_origin: Transform2D = to_local * _caption.get_global_transform()
+	var drawn: int = 0
+	for kind: StringName in step.emphasis_kinds():
+		if drawn >= MAX_LEADERS:
+			break
+		var progress: float = _caption.mark_progress(kind)
+		var target_global: Rect2 = _stage.target_rect(kind)
+		if progress <= 0.0 or not target_global.has_area():
+			continue
+		drawn += 1
+		var mark: Rect2 = _caption.mark_rect(kind)
+		var target: Rect2 = Rect2(to_local * target_global.position, target_global.size)
+		var color: Color = TutorialCaption.kind_color(kind)
+		if color.get_luminance() < 0.35:
+			color = color.lightened(0.35)
+		color.a = progress
+		var shadow: Color = Color(0.0, 0.0, 0.0, 0.8 * progress)
+		var frame: Rect2 = target.grow(3.0)
+		_leaders.draw_rect(frame, shadow, false, 6.0)
+		_leaders.draw_rect(frame, color, false, 3.0)
+		var font_px: float = float(_caption.font_pixels())
+		var start: Vector2 = caption_origin * Vector2(mark.get_center().x, mark.get_center().y + font_px * 0.72)
+		var end: Vector2 = Vector2(clampf(start.x, frame.position.x + 6.0, frame.end.x - 6.0), frame.position.y - 2.0)
+		if end.y <= start.y + 6.0:
+			continue
+		ThemePalette.draw_dotted_line(_leaders, start, end, shadow, 5.0, 7.0, 5.0)
+		ThemePalette.draw_dotted_line(_leaders, start, end, color, 2.5, 7.0, 5.0)

@@ -5,6 +5,45 @@
   "world": 5,
   "intro": "The green band is now only a few points wide. Too much order fails just like too much chaos, so every operator on the board has to be weighed against the others.",
   "hint": "Heavy particles can be refined one by one before they are merged; light ones must be merged first.",
+  "tutorial": [
+    {
+      "caption": "The [good:green band] | is narrow now",
+      "point": "gauge"
+    },
+    {
+      "caption": "Too much [chaos:chaos] | [bad:fails]",
+      "cue": "end",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [2]}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 4}],
+        "operators": [{"type": "multiplier", "pos": [2, 1], "dir": "right"}],
+        "entropy": {"equilibrium_min": 47, "equilibrium_max": 53, "overload_threshold": 70, "stagnation_threshold": 30, "start": 50}
+      }
+    },
+    {
+      "caption": "Too much [order:order] | [bad:fails] too",
+      "cue": "end",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 6}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 3}],
+        "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}],
+        "entropy": {"equilibrium_min": 47, "equilibrium_max": 53, "overload_threshold": 70, "stagnation_threshold": 30, "start": 50}
+      }
+    },
+    {
+      "caption": "Weigh each operator | against the others",
+      "cue": "end",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 0], "type": "red", "direction": "right", "density": 6}, {"position": [0, 2], "type": "blue", "direction": "right"}],
+        "collection_zones": [{"position": [4, 0], "accepts": ["red"], "required": 3}, {"position": [4, 2], "accepts": ["blue"], "required": 2}],
+        "operators": [{"type": "subtractor", "pos": [2, 0], "dir": "right"}, {"type": "multiplier", "pos": [2, 2], "dir": "right"}],
+        "entropy": {"equilibrium_min": 47, "equilibrium_max": 53, "overload_threshold": 70, "stagnation_threshold": 30, "start": 50}
+      }
+    }
+  ],
   "grid_size": [10, 10],
   "operators_available": {"adder": 2, "subtractor": 2, "multiplier": 1, "divider": 1},
   "sources": [

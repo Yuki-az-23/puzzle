@@ -5,6 +5,37 @@
   "world": 1,
   "intro": "Two streams that reach an Adder at the same moment merge as well, but only if they share a colour. A different colour is turned by the Adder and never merged.",
   "hint": "Blue joins on the second turn and falls through the cell where the two reds meet, so turn it aside before it gets there.",
+  "tutorial": [
+    {
+      "caption": "Same moment, same colour: | [adder:merged]",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 0], "type": "red", "direction": "right"}, {"position": [4, 0], "type": "red", "direction": "left"}],
+        "collection_zones": [{"position": [2, 2], "accepts": ["red"], "required": 2}],
+        "operators": [{"type": "adder", "pos": [2, 0], "dir": "down"}]
+      }
+    },
+    {
+      "caption": "A step apart: | no merge",
+      "cue": "collect",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 0], "type": "red", "direction": "right"}, {"position": [3, 0], "type": "red", "direction": "left"}],
+        "collection_zones": [{"position": [2, 2], "accepts": ["red"], "required": 2}],
+        "operators": [{"type": "adder", "pos": [2, 0], "dir": "down"}]
+      }
+    },
+    {
+      "caption": "A [blue:different colour] | never merges",
+      "cue": "turn",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 0], "type": "red", "direction": "right"}, {"position": [4, 0], "type": "blue", "direction": "left"}],
+        "collection_zones": [{"position": [2, 2], "accepts": ["red", "blue"], "required": 2}],
+        "operators": [{"type": "adder", "pos": [2, 0], "dir": "down"}]
+      }
+    }
+  ],
   "grid_size": [7, 7],
   "operators_available": {
     "adder": 3,

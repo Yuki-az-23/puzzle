@@ -1,0 +1,88 @@
+{
+  "id": "level_09",
+  "number": 9,
+  "name": "Close Call",
+  "world": 2,
+  "intro": "Too much order loses as well: chaos has to end inside the green band, not below it. Ending within 5 points of either edge of the band earns a near-miss bonus of 200.",
+  "hint": "The heavy particle collapsing in the Subtractor is what drains the gauge: on one turn, find it a way to the collector that goes round the Subtractor.",
+  "tutorial": [
+    {
+      "caption": "A heavy particle [subtractor:collapsing] | drains the [chaos:gauge]",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 6}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 3}],
+        "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}],
+        "entropy": {"start": 50}
+      }
+    },
+    {
+      "caption": "Below the [good:green band] | [bad:fails] too",
+      "cue": "end",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 6}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 3}],
+        "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}],
+        "entropy": {"start": 33}
+      }
+    },
+    {
+      "caption": "End near its edge: | [good:near-miss bonus]",
+      "point": "gauge"
+    }
+  ],
+  "grid_size": [8, 8],
+  "operators_available": {
+    "adder": 2,
+    "subtractor": 1,
+    "multiplier": 0,
+    "divider": 0
+  },
+  "sources": [
+    {"position": [3, 0], "type": "red", "direction": "down", "density": 6, "wave": [1, 1, 1, 1]},
+    {"position": [0, 5], "type": "red", "direction": "right", "density": 1, "wave": [3, 3, 3, 3]}
+  ],
+  "collection_zones": [
+    {"position": [6, 7], "accepts": ["red"], "required": 24}
+  ],
+  "obstacles": [],
+  "entropy": {
+    "equilibrium_min": 30,
+    "equilibrium_max": 70,
+    "overload_threshold": 95,
+    "stagnation_threshold": 5,
+    "start": 43
+  },
+  "turns": 4,
+  "required_combos": ["perfect_loop"],
+  "stars": {
+    "1_star": 670,
+    "2_star": 1340,
+    "3_star": 2000
+  },
+  "_design": "Every turn is the same wave (one density 6 from the top, three density 1 from the left), so the only question is how to spend the gauge. Everything through the Subtractor (Adder [3,5] right, Subtractor [6,5] down) is the best turn, 510, and moves chaos by -4: four of those end at 27, below the band, and the level is lost on its best-looking line. Sending the heavy particle home unrefined on one turn (Adders [2,5] right and [3,7] right) scores 450 and moves chaos by +2: three full turns and one held back end at 33, inside the band and inside the near-miss margin. Any turn can be the held-back one. Two held back end at 39: a win without the bonus (1970, 2 stars). Merging heavy and light at [3,4] (9 collapses to 5, chaos -2) delivers too little to be used twice. Exhaustive search over all layouts of up to 3 operators, all turn combinations: best 2230, next 2170, best without the near-miss 1970.",
+  "solution": [
+    {
+      "turn": 0,
+      "actions": [
+        {"op": "place", "type": "adder", "pos": [3, 5], "dir": "right"},
+        {"op": "place", "type": "subtractor", "pos": [6, 5], "dir": "down"}
+      ]
+    },
+    {
+      "turn": 2,
+      "actions": [
+        {"op": "move", "from": [3, 5], "to": [2, 5]},
+        {"op": "place", "type": "adder", "pos": [3, 7], "dir": "right"}
+      ]
+    },
+    {
+      "turn": 3,
+      "actions": [
+        {"op": "remove", "pos": [3, 7]},
+        {"op": "move", "from": [2, 5], "to": [3, 5]}
+      ]
+    }
+  ]
+}

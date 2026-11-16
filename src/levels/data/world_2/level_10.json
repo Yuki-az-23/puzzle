@@ -1,0 +1,92 @@
+{
+  "id": "level_10",
+  "number": 10,
+  "name": "Balance Act",
+  "world": 2,
+  "intro": "Boss: five waves and a gauge that is already running warm. Streams kept apart deliver the most density; streams merged into one mass and collapsed calm the grid the most, and you will need both.",
+  "hint": "An Adder merges junk too, and three junk particles merged are too big to shatter: on that turn, merge the reds where their paths cross and keep your Adders off the bottom row.",
+  "tutorial": [
+    {
+      "caption": "Apart: | more density [good:delivered]",
+      "cue": "collect",
+      "demo": {
+        "grid_size": [7, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [3]}, {"position": [0, 0], "type": "red", "direction": "right", "wave": [3]}],
+        "collection_zones": [{"position": [6, 1], "accepts": ["red"], "required": 6}],
+        "operators": [{"type": "adder", "pos": [3, 0], "dir": "down"}, {"type": "adder", "pos": [3, 1], "dir": "right"}, {"type": "subtractor", "pos": [5, 1], "dir": "right"}],
+        "entropy": {"start": 60}
+      }
+    },
+    {
+      "caption": "One mass, [subtractor:collapsed]: | a calmer [chaos:gauge]",
+      "cue": "collect",
+      "demo": {
+        "grid_size": [7, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [3]}, {"position": [1, 0], "type": "red", "direction": "right", "wave": [3]}],
+        "collection_zones": [{"position": [6, 1], "accepts": ["red"], "required": 3}],
+        "operators": [{"type": "adder", "pos": [4, 0], "dir": "down"}, {"type": "adder", "pos": [4, 1], "dir": "right"}, {"type": "subtractor", "pos": [5, 1], "dir": "right"}],
+        "entropy": {"start": 60}
+      }
+    },
+    {
+      "caption": "Three [blue:junk] merged | [bad:survive] the Subtractor",
+      "cue": "lost",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "blue", "direction": "right", "wave": [3]}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"]}],
+        "operators": [{"type": "adder", "pos": [1, 1], "dir": "right"}, {"type": "subtractor", "pos": [3, 1], "dir": "right"}],
+        "entropy": {"start": 60}
+      }
+    }
+  ],
+  "grid_size": [8, 8],
+  "operators_available": {
+    "adder": 2,
+    "subtractor": 1,
+    "multiplier": 0,
+    "divider": 0
+  },
+  "sources": [
+    {"position": [5, 0], "type": "red", "direction": "down", "density": 1, "wave": [3, 4, 4, 3, 4]},
+    {"position": [0, 5], "type": "red", "direction": "right", "density": 1, "wave": [2, 4, 2, 3, 3]},
+    {"position": [4, 7], "type": "blue", "direction": "right", "density": 1, "wave": [1, 2, 3, 1, 2]}
+  ],
+  "collection_zones": [
+    {"position": [7, 7], "accepts": ["red"], "required": 25}
+  ],
+  "obstacles": [],
+  "entropy": {
+    "equilibrium_min": 30,
+    "equilibrium_max": 70,
+    "overload_threshold": 95,
+    "stagnation_threshold": 5,
+    "start": 56
+  },
+  "turns": 5,
+  "required_combos": ["perfect_loop"],
+  "stars": {
+    "1_star": 830,
+    "2_star": 1660,
+    "3_star": 2500
+  },
+  "_design": "Boss: the merge-or-apart decision of level 8 under a chaos budget, with junk that punishes the wrong layout. Both red streams reach [5,5] in step 5. Merged there and collapsed (Adder [5,5], Subtractor on the bottom row) a turn is calm but delivers little; kept apart (Adders [6,5] down and [5,7] right, Subtractor [6,7] right) it delivers everything refined and costs 2 to 5 more chaos. Waves (column, row, junk): 3+2+1, 4+4+2, 4+2+3, 3+3+1, 4+3+2. Always merged delivers 17 of the 25 required. Always apart ends at 77: on the turn with three junk the Adder at [5,7] fuses them into a density 3 that the Subtractor refines instead of shattering, and it is lost at the collector. Leaving only that turn wrong still ends at 74. The stored line merges on turns 0 and 2 (on turn 2 with both Adders off the bottom row: [5,5] right, [6,5] down) and moves one Adder per turn: chaos 55, 60, 60, 62, 66. A third arrangement, one stream refined and the other sent home unrefined down column 7, is safe against the junk and costs 3 to 7 chaos; used on turn 2 it gives the best line, 2770, which ends at exactly 70. Used on every turn it ends at 78. Search over all layouts of up to 3 operators, all turn combinations: every winning line ends between 66 and 70 and scores 2590 to 2770, so winning at all is the 3-star performance here.",
+  "solution": [
+    {
+      "turn": 0,
+      "actions": [
+        {"op": "place", "type": "adder", "pos": [5, 5], "dir": "down"},
+        {"op": "place", "type": "adder", "pos": [5, 7], "dir": "right"},
+        {"op": "place", "type": "subtractor", "pos": [6, 7], "dir": "right"}
+      ]
+    },
+    {"turn": 1, "actions": [{"op": "move", "from": [5, 5], "to": [6, 5]}]},
+    {
+      "turn": 2,
+      "actions": [
+        {"op": "move", "from": [5, 7], "to": [5, 5]}
+      ]
+    },
+    {"turn": 3, "actions": [{"op": "move", "from": [5, 5], "to": [5, 7]}]}
+  ]
+}

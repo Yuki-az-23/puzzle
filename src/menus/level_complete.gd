@@ -8,6 +8,10 @@ extends Control
 ##   score: int, stars: int (0-3), best_score: int
 ##   summary: Dictionary   GameSession.get_summary(); optional, used for the
 ##                         breakdown and for the explanation of a failure
+##   analysis: Dictionary  AttemptAnalysis.analyse_session() of this attempt;
+##                         optional (spec 15.11). With it, every result short
+##                         of a full score gets a "What went wrong" section and
+##                         a 3-star win the line "No mistakes."
 ## Missing score / stars are taken from the summary, a missing best score
 ## from SaveManager.
 ##
@@ -21,12 +25,25 @@ extends Control
 ## Failure: what happened, in plain language with the numbers of this
 ## attempt, and what to try; buttons Retry, Level select.
 ##
-## Keys: Left/Right move between the buttons, Up/Down (and Page Up/Down)
-## scroll the text when it does not fit, Escape goes to the level select.
+## What went wrong (with an analysis, any outcome short of 3 stars): the
+## mistakes of THIS attempt, most costly first, each with a pictogram, the
+## turn, the place in words, what happened and what to try. On a failure it
+## replaces the generic "What happened" / "What to try" lists (which stay as
+## the fallback without an analysis). "Retry and show my mistakes" (shown
+## when the analysis has board markers) starts the level with
+## {"level_number", "mistakes": analysis.markers}, so the board marks the cells.
+## Every entry can take keyboard focus and is announced when it does; the
+## screen announcement lists them most costly first.
+##
+## Keys: Left/Right move between the buttons. Up/Down (and Page Up/Down)
+## scroll the text when it does not fit; when there are mistake entries,
+## Up/Down move through them instead (the text scrolls with the focus) and
+## Page Up/Down still scroll. Escape goes to the level select.
 
 const Shell := preload("res://src/main/main.gd")
 const GameTypes := preload("res://src/systems/game_types.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
+const MistakePictogram := preload("res://src/ui/mistake_pictogram.gd")
 
 const TEXT_WIDTH: float = 720.0
 const STAR_SEC: float = 0.35
@@ -38,6 +55,8 @@ var score: int = 0
 var stars: int = 0
 var best_score: int = 0
 var summary: Dictionary = {}
+## AttemptAnalysis result of this attempt (empty when none was given).
+var analysis: Dictionary = {}
 
 var _next_level: int = 0
 var _scroll: ScrollContainer = null
@@ -46,7 +65,11 @@ var _score_label: Label = null
 var _next_button: Button = null
 var _retry_button: Button = null
 var _levels_button: Button = null
+var _retry_mistakes_button: Button = null
 var _tween: Tween = null
+## The focusable "What went wrong" entries, in ranked order.
+var _mistake_rows: Array[PanelContainer] = []
+var _pictograms: Array[MistakePictogram] = []
 
 
 func setup(params: Dictionary) -> void:
@@ -69,6 +92,7 @@ func setup(params: Dictionary) -> void:
 		best_score = save_node.get_best_score(level_number) if save_node != null else 0
 	if is_win():
 		best_score = maxi(best_score, score)
+	analysis = clean_analysis(params.get("analysis", {}))
 
 
 func _ready() -> void:
@@ -92,11 +116,13 @@ func _input(event: InputEvent) -> void:
 	if bar.max_value <= bar.page:
 		return
 	var step: float = 0.0
-	if event.is_action_pressed(&"ui_down", true):
+	if not _mistake_rows.is_empty():
+		pass  # Up/Down move the focus through the entries (focus neighbours).
+	elif event.is_action_pressed(&"ui_down", true):
 		step = 1.0
 	elif event.is_action_pressed(&"ui_up", true):
 		step = -1.0
-	elif event.is_action_pressed(&"ui_page_down", true):
+	if event.is_action_pressed(&"ui_page_down", true):
 		step = 5.0
 	elif event.is_action_pressed(&"ui_page_up", true):
 		step = -5.0
@@ -260,6 +286,7 @@ func _build() -> void:
 	_scroll.name = "Scroll"
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.follow_focus = true
 	layout.add_child(_scroll)
 
 	var body: VBoxContainer = VBoxContainer.new()
@@ -301,8 +328,16 @@ func _build_win(body: VBoxContainer) -> void:
 	body.add_child(best_label)
 
 	var star_hint: String = _next_star_text()
+	if _has_mistakes() and stars < 3:
+		star_hint = ""
 	if not star_hint.is_empty():
 		body.add_child(_wrapped(star_hint, 16, &"muted", true))
+	if stars >= 3 and bool(analysis.get("full_score", false)):
+		var clean: Label = _wrapped("No mistakes.", 18, &"accent", true)
+		clean.name = "NoMistakes"
+		body.add_child(clean)
+	elif _has_mistakes():
+		_build_mistakes(body)
 
 	var level_node: Shell.LevelsScript = Shell.levels()
 	var last_level: int = level_node.get_level_count() if level_node != null else GameTypes.LEVEL_COUNT
@@ -325,6 +360,19 @@ func _build_failure(body: VBoxContainer, failure: Dictionary) -> void:
 	lead.name = "Lead"
 	body.add_child(lead)
 
+	if _has_mistakes():
+		# The specific mistakes of this attempt replace the generic lists.
+		_build_mistakes(body)
+	else:
+		_build_generic_failure(body, failure)
+
+	_score_label = Shell.make_label("%s. Best score %s." % [_score_text(score), Shell.format_score(best_score)], 16, &"muted")
+	_score_label.name = "Score"
+	body.add_child(_score_label)
+
+
+## The generic explanation (explain_failure), used without an analysis.
+func _build_generic_failure(body: VBoxContainer, failure: Dictionary) -> void:
 	var reasons: Array = failure.get("reasons", [])
 	if not reasons.is_empty():
 		body.add_child(Shell.make_label("What happened", 18, &"accent"))
@@ -340,9 +388,142 @@ func _build_failure(body: VBoxContainer, failure: Dictionary) -> void:
 			tip.name = "Tip%d" % (i + 1)
 			body.add_child(tip)
 
-	_score_label = Shell.make_label("%s. Best score %s." % [_score_text(score), Shell.format_score(best_score)], 16, &"muted")
-	_score_label.name = "Score"
-	body.add_child(_score_label)
+
+## "What went wrong": the star line, one focusable entry per mistake (most
+## costly first), "and N more", and the gap to the best known play per turn.
+func _build_mistakes(body: VBoxContainer) -> void:
+	var section: VBoxContainer = VBoxContainer.new()
+	section.name = "WhatWentWrong"
+	section.add_theme_constant_override(&"separation", 8)
+	body.add_child(section)
+	var title: Label = Shell.make_label("What went wrong", 18, &"accent")
+	title.name = "MistakesTitle"
+	section.add_child(title)
+	var star_text: String = str(analysis.get("star_line", ""))
+	if not star_text.is_empty():
+		var star_label: Label = _wrapped(star_text, 16, &"muted", false)
+		star_label.name = "StarLine"
+		section.add_child(star_label)
+	var mistakes: Array = analysis.get("mistakes", [])
+	for i: int in mistakes.size():
+		section.add_child(_mistake_row(i, mistakes.size(), mistakes[i]))
+	var more_text: String = str(analysis.get("more_text", ""))
+	if not more_text.is_empty():
+		var more: Label = _wrapped(more_text, 16, &"muted", false)
+		more.name = "MoreMistakes"
+		section.add_child(more)
+	var gap_text: String = str(analysis.get("turn_gap_text", ""))
+	if not gap_text.is_empty():
+		var gaps: Label = _wrapped(gap_text, 16, &"muted", false)
+		gaps.name = "TurnGaps"
+		section.add_child(gaps)
+
+
+## One entry: pictogram | "Turn 2 - Hit a wall - About 60 points" / what / Try.
+func _mistake_row(index: int, total: int, mistake: Dictionary) -> PanelContainer:
+	var row: PanelContainer = Shell.make_panel(&"row")
+	row.name = "Mistake%d" % (index + 1)
+	row.focus_mode = Control.FOCUS_ALL
+	row.mouse_filter = Control.MOUSE_FILTER_STOP
+	var line: HBoxContainer = HBoxContainer.new()
+	line.add_theme_constant_override(&"separation", 12)
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(line)
+	var blocking: bool = int(mistake.get("stars", 0)) > 0
+	var icon: MistakePictogram = MistakePictogram.create(str(mistake.get("kind", "")), _icon_side(), Shell.color(&"danger" if blocking else &"accent"))
+	icon.set_meta(&"mistake_role", &"danger" if blocking else &"accent")
+	icon.name = "Pictogram"
+	line.add_child(icon)
+	_pictograms.append(icon)
+	var texts: VBoxContainer = VBoxContainer.new()
+	texts.add_theme_constant_override(&"separation", 2)
+	texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	texts.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	line.add_child(texts)
+	var head: Label = Shell.make_label(_mistake_head(mistake), 16, &"danger" if blocking else &"accent")
+	head.name = "Head"
+	head.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	texts.add_child(head)
+	var what: Label = Shell.make_label(str(mistake.get("what", "")), 17, &"text")
+	what.name = "What"
+	what.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	texts.add_child(what)
+	var try_text: String = str(mistake.get("try", ""))
+	if not try_text.is_empty():
+		var tip: Label = Shell.make_label("Try: " + try_text, 16, &"muted")
+		tip.name = "Try"
+		tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		texts.add_child(tip)
+	for label: Label in [head, what]:
+		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.accessibility_name = "Mistake %d of %d. %s" % [index + 1, total, mistake_text(mistake)]
+	row.focus_entered.connect(_on_mistake_focus.bind(row))
+	row.focus_exited.connect(_on_mistake_blur.bind(row))
+	_mistake_rows.append(row)
+	return row
+
+
+## "Turn 2 - Hit a wall - About 60 points" (the parts that exist).
+static func _mistake_head(mistake: Dictionary) -> String:
+	var parts: PackedStringArray = PackedStringArray()
+	var turn_text: String = str(mistake.get("turn_text", ""))
+	if turn_text.begins_with("on "):
+		turn_text = turn_text.substr(3)
+	parts.append(turn_text.substr(0, 1).to_upper() + turn_text.substr(1) if not turn_text.is_empty() else "Whole level")
+	parts.append(str(mistake.get("label", "")))
+	var cost: String = str(mistake.get("cost_text", ""))
+	if not cost.is_empty():
+		parts.append(cost)
+	return " - ".join(parts)
+
+
+## One mistake as one spoken sentence group (head, what, try).
+static func mistake_text(mistake: Dictionary) -> String:
+	var text: String = "%s. %s" % [_mistake_head(mistake), str(mistake.get("what", ""))]
+	var try_text: String = str(mistake.get("try", ""))
+	if not try_text.is_empty():
+		text += " Try: " + try_text
+	return text
+
+
+func _icon_side() -> float:
+	return roundf(26.0 * Shell.font_scale())
+
+
+func _on_mistake_focus(row: PanelContainer) -> void:
+	row.set_meta(Shell.META_ACTIVE, true)
+	Shell.restyle(row)
+	Shell.notify_focus()
+	if not Shell._silent_focus:
+		Shell.announce(row.accessibility_name)
+
+
+func _on_mistake_blur(row: PanelContainer) -> void:
+	row.set_meta(Shell.META_ACTIVE, false)
+	Shell.restyle(row)
+
+
+func _has_mistakes() -> bool:
+	var mistakes: Array = analysis.get("mistakes", [])
+	return not mistakes.is_empty()
+
+
+## A copy of `value` that is safe to read: {} unless it is a Dictionary, and
+## only the Dictionary entries of "mistakes" and "markers" are kept.
+static func clean_analysis(value: Variant) -> Dictionary:
+	if not (value is Dictionary):
+		return {}
+	var given: Dictionary = value
+	var clean: Dictionary = given.duplicate(true)
+	for key: String in ["mistakes", "markers"]:
+		var kept: Array = []
+		var entries: Variant = given.get(key, [])
+		if entries is Array:
+			for entry: Variant in entries:
+				if entry is Dictionary:
+					kept.append(entry)
+		clean[key] = kept
+	return clean
 
 
 ## Numbers from the summary, as two columns. Skipped without a summary.
@@ -428,10 +609,12 @@ static func breakdown_rows(p_summary: Dictionary) -> Array[PackedStringArray]:
 
 
 func _build_buttons(layout: VBoxContainer) -> void:
-	var row: HBoxContainer = HBoxContainer.new()
+	# A flow row: at large font sizes the buttons wrap instead of overflowing.
+	var row: HFlowContainer = HFlowContainer.new()
 	row.name = "Buttons"
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override(&"separation", 16)
+	row.alignment = FlowContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override(&"h_separation", 16)
+	row.add_theme_constant_override(&"v_separation", 10)
 	layout.add_child(row)
 
 	if is_win() and _next_level > 0:
@@ -447,6 +630,15 @@ func _build_buttons(layout: VBoxContainer) -> void:
 	_retry_button.pressed.connect(_on_retry)
 	row.add_child(_retry_button)
 
+	var markers: Array = analysis.get("markers", [])
+	if not markers.is_empty() and not bool(analysis.get("full_score", false)):
+		_retry_mistakes_button = Shell.make_button("Retry and show my mistakes", &"button",
+				"Plays level %d again and marks the cells where this attempt went wrong." % level_number)
+		_retry_mistakes_button.name = "RetryMistakesButton"
+		_retry_mistakes_button.custom_minimum_size = Vector2(150.0, 48.0)
+		_retry_mistakes_button.pressed.connect(_on_retry_with_mistakes)
+		row.add_child(_retry_mistakes_button)
+
 	_levels_button = Shell.make_button("Level select", &"button", "Returns to the level select.")
 	_levels_button.name = "LevelSelectButton"
 	_levels_button.custom_minimum_size = Vector2(180.0, 48.0)
@@ -459,11 +651,27 @@ func _link_focus() -> void:
 	if _next_button != null:
 		order.append(_next_button)
 	order.append(_retry_button)
+	if _retry_mistakes_button != null:
+		order.append(_retry_mistakes_button)
 	order.append(_levels_button)
 	Shell.link_row(order, true)
+	# Up from a button goes to the last mistake entry (if any); the entries
+	# form a column whose Down end comes back to the buttons.
+	var above: Control = _mistake_rows[_mistake_rows.size() - 1] if not _mistake_rows.is_empty() else null
 	for control: Control in order:
-		control.focus_neighbor_top = control.get_path_to(control)
+		control.focus_neighbor_top = control.get_path_to(above if above != null else control)
 		control.focus_neighbor_bottom = control.get_path_to(control)
+	var back_to: Control = order[0]
+	if _retry_button != null:
+		back_to = _retry_button
+	for i: int in _mistake_rows.size():
+		var entry: Control = _mistake_rows[i]
+		var up: Control = _mistake_rows[i - 1] if i > 0 else entry
+		var down: Control = _mistake_rows[i + 1] if i + 1 < _mistake_rows.size() else back_to
+		entry.focus_neighbor_top = entry.get_path_to(up)
+		entry.focus_neighbor_bottom = entry.get_path_to(down)
+		entry.focus_neighbor_left = entry.get_path_to(entry)
+		entry.focus_neighbor_right = entry.get_path_to(entry)
 	if _next_button != null:
 		Shell.focus_silently(_next_button)
 	elif is_win():
@@ -570,15 +778,37 @@ func _announcement() -> String:
 		var text: String = "Level complete. %s. %s. %d of 3 stars." % [_level_title(), _score_text(score), stars]
 		if _next_button == null and level_number >= GameTypes.LEVEL_COUNT:
 			text += " You have completed the final level."
+		if stars >= 3 and bool(analysis.get("full_score", false)):
+			text += " No mistakes."
+		elif _has_mistakes():
+			text += " " + _mistakes_announcement()
 		return text
 	var failure: Dictionary = explain_failure(outcome, summary, _limits())
 	var parts: PackedStringArray = PackedStringArray([str(failure.get("heading", "")) + ".", _level_title() + ".", str(failure.get("lead", ""))])
+	if _has_mistakes():
+		parts.append(_mistakes_announcement())
+		return " ".join(parts)
 	var reasons: Array = failure.get("reasons", [])
 	for reason: Variant in reasons:
 		parts.append(str(reason))
 	var tips: Array = failure.get("tips", [])
 	for tip: Variant in tips:
 		parts.append(str(tip))
+	return " ".join(parts)
+
+
+## "What went wrong, most costly first. 1: ... 2: ... And 2 more smaller mistakes."
+func _mistakes_announcement() -> String:
+	var parts: PackedStringArray = PackedStringArray(["What went wrong, most costly first."])
+	var star_text: String = str(analysis.get("star_line", ""))
+	if not star_text.is_empty():
+		parts.append(star_text)
+	var mistakes: Array = analysis.get("mistakes", [])
+	for i: int in mistakes.size():
+		parts.append("%d: %s" % [i + 1, mistake_text(mistakes[i])])
+	var more_text: String = str(analysis.get("more_text", ""))
+	if not more_text.is_empty():
+		parts.append(more_text)
 	return " ".join(parts)
 
 
@@ -642,6 +872,11 @@ static func _number(source: Dictionary, key: String, fallback: float) -> float:
 
 func _on_setting_changed(key: StringName, _value: Variant) -> void:
 	Shell.style_tree(self)
+	for icon: MistakePictogram in _pictograms:
+		if is_instance_valid(icon):
+			var role: StringName = icon.get_meta(&"mistake_role", &"accent")
+			icon.color = Shell.color(role)
+			icon.custom_minimum_size = Vector2(_icon_side(), _icon_side())
 	if key == Shell.SettingsScript.SETTING_REDUCED_MOTION and Shell.is_reduced_motion():
 		_finish_intro()
 
@@ -653,3 +888,9 @@ func _on_next() -> void:
 
 func _on_retry() -> void:
 	Shell.go_to(Shell.SCREEN_GAME, {"level_number": level_number})
+
+
+## Retry with the board marking where this attempt went wrong (plain data).
+func _on_retry_with_mistakes() -> void:
+	var markers: Array = analysis.get("markers", [])
+	Shell.go_to(Shell.SCREEN_GAME, {"level_number": level_number, "mistakes": markers.duplicate(true)})

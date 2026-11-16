@@ -186,6 +186,21 @@ func test_comment_keys_ignored_and_unknown_keys_warn() -> void:
 	assert_any_contains(level.warnings, "colour")
 
 
+func test_key_tokens_in_intro_and_hint() -> void:
+	var good: LevelData = LevelData.from_dict(level_dict({
+		"intro": "Press {key:rotate_operator} to turn it.",
+		"hint": "Remove it with {keys:remove_operator}.",
+	}))
+	assert_true(good.is_valid())
+	assert_eq(good.warnings, PackedStringArray(), "known key tokens are fine")
+	assert_eq(good.intro, "Press {key:rotate_operator} to turn it.", "the token is stored as written; the board fills it in")
+	var bad: LevelData = LevelData.from_dict(level_dict({"intro": "Press {key:rotate}.", "hint": "Or {keys:nothing}."}))
+	assert_true(bad.is_valid(), "an unknown key token is a warning, not an error")
+	assert_eq(bad.warnings.size(), 2)
+	assert_any_contains(bad.warnings, "intro: '{key:rotate}'")
+	assert_any_contains(bad.warnings, "hint: '{keys:nothing}'")
+
+
 func test_sample_level_file_loads() -> void:
 	var level: LevelData = LevelData.load_from_file(SAMPLE_PATH)
 	assert_eq(level.errors, PackedStringArray())

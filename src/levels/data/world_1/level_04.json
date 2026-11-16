@@ -5,6 +5,40 @@
   "world": 1,
   "intro": "Walls destroy every particle that hits them. Turn a blocked stream onto another stream's path and the two can share the same Adders from there on.",
   "hint": "Red and blue both want the near gap, but an Adder standing in it would turn both colours, so try the far gap for one of them.",
+  "tutorial": [
+    {
+      "caption": "[wall:Walls] destroy | every particle",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right"}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"]}],
+        "obstacles": [{"position": [3, 1], "type": "wall"}]
+      }
+    },
+    {
+      "caption": "Turn a blocked stream | onto another's path",
+      "cue": "turn",
+      "demo": {
+        "grid_size": [5, 4],
+        "sources": [{"position": [0, 0], "type": "red", "direction": "right"}, {"position": [0, 2], "type": "red", "direction": "right"}],
+        "collection_zones": [{"position": [4, 3], "accepts": ["red"], "required": 2}],
+        "obstacles": [{"position": [4, 0], "type": "wall"}],
+        "operators": [{"type": "adder", "pos": [4, 2], "dir": "down"}],
+        "turns": [{"actions": [{"op": "place", "type": "adder", "pos": [2, 0], "dir": "down"}, {"op": "place", "type": "adder", "pos": [2, 2], "dir": "right"}]}]
+      }
+    },
+    {
+      "caption": "Then both share | the same [adder:Adders]",
+      "cue": "collect",
+      "demo": {
+        "grid_size": [5, 4],
+        "sources": [{"position": [0, 0], "type": "red", "direction": "right"}, {"position": [0, 2], "type": "red", "direction": "right"}],
+        "collection_zones": [{"position": [4, 3], "accepts": ["red"], "required": 2}],
+        "obstacles": [{"position": [4, 0], "type": "wall"}],
+        "operators": [{"type": "adder", "pos": [2, 0], "dir": "down"}, {"type": "adder", "pos": [2, 2], "dir": "right"}, {"type": "adder", "pos": [4, 2], "dir": "down"}]
+      }
+    }
+  ],
   "grid_size": [7, 7],
   "operators_available": {
     "adder": 5,

@@ -1,0 +1,106 @@
+{
+  "id": "level_19",
+  "number": 19,
+  "name": "Hot and Cold",
+  "world": 4,
+  "intro": "The gauge now fails at both ends: too much chaos overloads the grid, too little freezes it. There are no Adders here: the Multiplier heats, the Subtractor cools, and the Divider only turns particles that are too small to break.",
+  "hint": "Count what each collector still needs: one heavy blue pulse must keep its full density and one red flood must be doubled, but never while the gauge already sits near a limit.",
+  "tutorial": [
+    {
+      "caption": "Two limits: | [chaos:too hot], [order:too cold]",
+      "point": "gauge"
+    },
+    {
+      "caption": "The [subtractor:Subtractor] cools: | too cold [bad:freezes]",
+      "cue": "end",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "blue", "direction": "right", "density": 6, "wave": [3]}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["blue"], "required": 9}],
+        "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}],
+        "entropy": {"equilibrium_min": 40, "equilibrium_max": 60, "overload_threshold": 70, "stagnation_threshold": 30, "start": 44}
+      }
+    },
+    {
+      "caption": "The [multiplier:Multiplier] heats: | too hot [bad:overloads]",
+      "cue": "end",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [6]}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 12}],
+        "operators": [{"type": "multiplier", "pos": [2, 1], "dir": "right"}],
+        "entropy": {"equilibrium_min": 40, "equilibrium_max": 60, "overload_threshold": 70, "stagnation_threshold": 30, "start": 56}
+      }
+    },
+    {
+      "caption": "Too small? | A [divider:Divider] just turns it",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 0], "type": "red", "direction": "right", "wave": [3]}],
+        "collection_zones": [{"position": [2, 2], "accepts": ["red"], "required": 3}],
+        "operators": [{"type": "divider", "pos": [2, 0], "dir": "down"}],
+        "entropy": {"equilibrium_min": 40, "equilibrium_max": 60, "overload_threshold": 70, "stagnation_threshold": 30, "start": 50}
+      }
+    },
+    {
+      "caption": "No [adder:Adders] here: | re-arrange every pulse",
+      "point": "tray"
+    }
+  ],
+  "grid_size": [10, 10],
+  "operators_available": {
+    "adder": 0,
+    "subtractor": 1,
+    "multiplier": 1,
+    "divider": 1
+  },
+  "sources": [
+    {"position": [0, 1], "type": "blue", "direction": "right", "density": 6, "wave": [3, 1, 3, 1]},
+    {"position": [0, 7], "type": "red", "direction": "right", "density": 1, "wave": [1, 6, 1, 6]}
+  ],
+  "collection_zones": [
+    {"position": [1, 0], "accepts": ["blue"], "required": 33},
+    {"position": [4, 4], "accepts": ["red"], "required": 20}
+  ],
+  "obstacles": [
+    {"position": [0, 0], "type": "wall"},
+    {"position": [2, 0], "type": "wall"},
+    {"position": [2, 1], "type": "wall"}
+  ],
+  "entropy": {
+    "equilibrium_min": 40,
+    "equilibrium_max": 60,
+    "overload_threshold": 70,
+    "stagnation_threshold": 30,
+    "start": 44
+  },
+  "turns": 4,
+  "stars": {
+    "1_star": 450,
+    "2_star": 890,
+    "3_star": 1340
+  },
+  "solution": [
+    {
+      "turn": 0,
+      "actions": [
+        {"op": "place", "type": "multiplier", "pos": [1, 1], "dir": "up"},
+        {"op": "place", "type": "divider", "pos": [4, 7], "dir": "up"}
+      ]
+    },
+    {
+      "turn": 1,
+      "actions": [
+        {"op": "remove", "pos": [1, 1]},
+        {"op": "place", "type": "subtractor", "pos": [1, 1], "dir": "up"}
+      ]
+    },
+    {
+      "turn": 2,
+      "actions": [
+        {"op": "remove", "pos": [4, 7]},
+        {"op": "place", "type": "multiplier", "pos": [4, 7], "dir": "up"}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,91 @@
+{
+  "id": "level_07",
+  "number": 7,
+  "name": "Pressure",
+  "world": 2,
+  "intro": "Meet the gauge: every particle that enters the grid pushes chaos up, and every particle you lose pushes it higher still. The Subtractor brings it back down: finish the last turn with chaos inside the green band.",
+  "hint": "An Adder turns everything that reaches it, junk included: use that to steer a blue stream into the Subtractor.",
+  "tutorial": [
+    {
+      "caption": "End the [chaos:gauge] | in the [good:green band]",
+      "point": "gauge"
+    },
+    {
+      "caption": "Lost particles | push [chaos:chaos] up",
+      "cue": "lost",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "blue", "direction": "right", "wave": [3]}],
+        "collection_zones": [{"position": [2, 2], "accepts": ["red"]}],
+        "entropy": {"start": 50}
+      }
+    },
+    {
+      "caption": "The [subtractor:Subtractor] | brings it back down",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "blue", "direction": "right", "wave": [3]}],
+        "collection_zones": [{"position": [2, 2], "accepts": ["red"]}],
+        "operators": [{"type": "subtractor", "pos": [3, 1], "dir": "right"}],
+        "entropy": {"start": 50}
+      }
+    },
+    {
+      "caption": "An [adder:Adder] can steer | [blue:junk] into it",
+      "cue": "operate",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [1, 0], "type": "blue", "direction": "down"}],
+        "collection_zones": [{"position": [4, 2], "accepts": ["red"]}],
+        "operators": [{"type": "adder", "pos": [1, 1], "dir": "right"}, {"type": "subtractor", "pos": [3, 1], "dir": "right"}],
+        "entropy": {"start": 50}
+      }
+    }
+  ],
+  "grid_size": [7, 7],
+  "operators_available": {
+    "adder": 2,
+    "subtractor": 1,
+    "multiplier": 0,
+    "divider": 0
+  },
+  "sources": [
+    {"position": [0, 3], "type": "red", "direction": "right", "density": 1, "wave": [3, 4, 4]},
+    {"position": [2, 0], "type": "blue", "direction": "down", "density": 1, "wave": [2, 2, 1]},
+    {"position": [5, 0], "type": "blue", "direction": "down", "density": 1, "wave": [0, 1, 2]}
+  ],
+  "collection_zones": [
+    {"position": [6, 6], "accepts": ["red"], "required": 11}
+  ],
+  "obstacles": [],
+  "entropy": {
+    "equilibrium_min": 30,
+    "equilibrium_max": 70,
+    "overload_threshold": 95,
+    "stagnation_threshold": 5,
+    "start": 59
+  },
+  "turns": 3,
+  "stars": {
+    "1_star": 440,
+    "2_star": 880,
+    "3_star": 1300
+  },
+  "_design": "First gauge. Blue is junk again, now on two lanes that never cross (columns 2 and 5; the second lane starts on turn 1), with one Subtractor. A blue particle that leaves the board costs 5 chaos; shattered it costs none. The clean line gains 6 to 8 over the level, so with start 59 it ends at 65-67 and an escaped blue pushes it out of the band (only the calmest clean line survives a single one, at exactly 70): every blue has to reach the Subtractor. The step to find is herding: an Adder on a junk lane turns the junk along with the reds. Answers on turns 1-2 include [2,3] down + [2,6] right + Subtractor [5,6] right, and both Adders on the red row ([2,3] right, [5,3] right) + Subtractor [6,3] down. Because the clean line ends just under the top of the band it also collects the near-miss bonus that level 9 explains; this is deliberate, a start in mid-band would pay that bonus only to players who let junk escape on the last turn. Exhaustive search over all layouts of up to 3 operators, all turn combinations: best 1460 (junk pairs merged before they shatter add a second Perfect Loop), plain clean line 1410, one junk lost on turn 1 still wins at chaos 70 with 1260, no refining at all 610.",
+  "solution": [
+    {
+      "turn": 0,
+      "actions": [
+        {"op": "place", "type": "adder", "pos": [2, 3], "dir": "down"},
+        {"op": "place", "type": "subtractor", "pos": [2, 6], "dir": "right"}
+      ]
+    },
+    {
+      "turn": 1,
+      "actions": [
+        {"op": "move", "from": [2, 6], "to": [5, 6]},
+        {"op": "place", "type": "adder", "pos": [2, 6], "dir": "right"}
+      ]
+    }
+  ]
+}

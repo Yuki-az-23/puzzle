@@ -4,7 +4,10 @@ extends Control
 ## (ScoreDisplay), the entropy gauge (EntropyGauge, hidden on levels without
 ## entropy), the upcoming wave (WavePreview), per-collector progress, a status
 ## line, the operator tray (OperatorTray) with Rotate / Remove, and the Pulse,
-## Hint, Restart, Menu and Settings buttons.
+## Hint, Restart, Menu and Settings buttons, plus a "Hide mistakes" /
+## "Show mistakes" toggle (MistakesButton) that is only visible while the
+## board marks the mistakes of the last attempt (spec 15.11,
+## set_mistakes_available(); it emits mistakes_toggled).
 ##
 ##     const Hud := preload("res://src/ui/hud.gd")
 ##
@@ -27,6 +30,8 @@ signal settings_pressed()
 signal operator_chosen(op_type: int)
 signal rotate_pressed()
 signal remove_pressed()
+## The mistakes toggle was pressed; `shown` is the new state.
+signal mistakes_toggled(shown: bool)
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
@@ -58,6 +63,8 @@ var menu_button: Button = null
 var settings_button: Button = null
 var rotate_button: Button = null
 var remove_button: Button = null
+## Shows / hides the mistake markers; hidden when the board has none.
+var mistakes_button: Button = null
 
 var _panel: PanelContainer = null
 var _level_label: Label = null
@@ -204,6 +211,32 @@ func set_edit_enabled(enabled: bool) -> void:
 	var allow: bool = enabled and _mode == MODE_PLAN
 	rotate_button.disabled = not allow
 	remove_button.disabled = not allow
+
+
+## Shows the mistakes toggle when `available` (the board marks the mistakes of
+## the last attempt) with the state `shown`, and hides it otherwise.
+func set_mistakes_available(available: bool, shown: bool) -> void:
+	mistakes_button.visible = available
+	mistakes_button.set_pressed_no_signal(shown)
+	_refresh_mistakes_button()
+
+
+## True while the toggle is visible and set to show the markers.
+func mistakes_shown() -> bool:
+	return mistakes_button.visible and mistakes_button.button_pressed
+
+
+func _refresh_mistakes_button() -> void:
+	var shown: bool = mistakes_button.button_pressed
+	mistakes_button.text = "Hide mistakes" if shown else "Show mistakes"
+	mistakes_button.accessibility_name = "Mistake markers: %s" % ("shown" if shown else "hidden")
+	mistakes_button.accessibility_description = "Shows or hides the marks on the cells where your last attempt went wrong."
+	mistakes_button.tooltip_text = mistakes_button.accessibility_description
+
+
+func _on_mistakes_toggled(shown: bool) -> void:
+	_refresh_mistakes_button()
+	mistakes_toggled.emit(shown)
 
 
 ## Shows or hides the entropy gauge (levels with "entropy": null have none).
@@ -367,7 +400,15 @@ func _build() -> void:
 	settings_button = ThemePalette.make_button("Settings", "Settings", "Opens the accessibility settings.", 15)
 	settings_button.name = "SettingsButton"
 	settings_button.pressed.connect(_emit_pressed.bind(&"settings_pressed"))
-	for button: Button in [hint_button, restart_button, menu_button, settings_button]:
+	mistakes_button = ThemePalette.make_button("Hide mistakes", "Mistake markers", "", 15)
+	mistakes_button.name = "MistakesButton"
+	mistakes_button.toggle_mode = true
+	mistakes_button.button_pressed = true
+	mistakes_button.visible = false
+	mistakes_button.toggled.connect(_on_mistakes_toggled)
+	_refresh_mistakes_button()
+	# Settings stays last: it is the end of the Tab order (last_focus()).
+	for button: Button in [hint_button, restart_button, menu_button, mistakes_button, settings_button]:
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button_row.add_child(button)
 

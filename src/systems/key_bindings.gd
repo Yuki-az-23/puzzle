@@ -20,7 +20,9 @@ extends RefCounted
 ##                    board fills in when it shows the text (expand()):
 ##                        "Press {key:rotate_operator} to turn it."
 ##                    {key:ACTION} is the key to show, {keys:ACTION} all of
-##                    its keys; ACTION is an action id from ACTIONS.
+##                    its keys; ACTION is an action id from ACTIONS. A token
+##                    that names no action is shown as written, so LevelData
+##                    warns about it (unknown_tokens()).
 ##   The settings screen changes it with rebind() / add_key() / clear() /
 ##   reset_action() / reset_all().
 ##
@@ -477,6 +479,30 @@ func expand(text: String) -> String:
 		out = out.replace("{key:%s}" % id, one if not one.is_empty() else NO_KEY_TEXT)
 		out = out.replace("{keys:%s}" % id, every if not every.is_empty() else NO_KEY_TEXT)
 	return out
+
+
+## The "{key:...}" and "{keys:...}" tokens of `text` that expand() cannot fill
+## in: they name no action of ACTIONS (a typing mistake in a level file), or
+## the closing brace is missing. Each one once, as written. Empty when every
+## token is fine.
+static func unknown_tokens(text: String) -> PackedStringArray:
+	var unknown: PackedStringArray = PackedStringArray()
+	var from: int = text.find("{key")
+	while from >= 0:
+		var colon: int = from + 4
+		if text.substr(colon, 1) == "s":
+			colon += 1
+		if text.substr(colon, 1) != ":":
+			# "{key" followed by something else is not a token at all.
+			from = text.find("{key", from + 4)
+			continue
+		var end: int = text.find("}", colon)
+		var token: String = text.substr(from, 24) if end < 0 else text.substr(from, end - from + 1)
+		var action: String = "" if end < 0 else text.substr(colon + 1, end - colon - 1)
+		if (end < 0 or not has_action(StringName(action))) and not unknown.has(token):
+			unknown.append(token)
+		from = text.find("{key", colon)
+	return unknown
 
 
 # ----------------------------------------------------------------------------

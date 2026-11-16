@@ -17,6 +17,16 @@ extends Control
 ##   |- Overlay         keyboard cursor, placement ghost, drag preview
 ##   |- HUD             hud.tscn
 ##   |- Banner / Flash / Dialog
+##   |- Tutorial        tutorial_player.gd: the animated tutorial (spec 15.10)
+##
+## LEVEL START
+##   A level whose file has a "tutorial" opens it instead of the intro panel:
+##   an animated demonstration with a few words per step, played by
+##   src/ui/tutorial_player.gd on miniature grids of its own. It can be
+##   skipped at any moment and the level is playable at once. Other levels
+##   show their "intro" text in the Dialog panel. Neither is shown again by
+##   restart_level() or when the board resumes after Settings; the Hint panel
+##   has a "Show tutorial" button that opens it again (open_tutorial()).
 ##
 ## TURN FLOW
 ##   Plan    The player arranges operators (mouse, touch or keyboard). Faint
@@ -51,6 +61,19 @@ extends Control
 ##             "{key:...}" tokens in a level's intro or hint) is read from
 ##             KeyBindings and follows a change of the bindings.
 ##
+## MISTAKE MARKERS (spec 15.11)
+##   "Retry and show my mistakes" on the result screen starts the level with
+##   {"level_number", "mistakes": AttemptAnalysis markers}. While planning a
+##   turn, the cells where the last attempt went wrong on THAT turn (and the
+##   whole-level ones, turn 0) carry a pictogram badge and a dashed outline on
+##   the Overlay; each kind has its own shape, so colour is never the only
+##   cue, and the marks are static (nothing moves under reduced motion). The
+##   HUD's Mistakes toggle hides / shows them. A marked cell's description
+##   includes the note and the keyboard cursor announces it. The markers stay
+##   through restart_level() and the Settings round trip, and vanish with the
+##   board or when another level is loaded. They never show the solution:
+##   every cell comes from the player's own attempt.
+##
 ## The "Debug and test API" section below is for the debug overlay, the debug
 ## console and tests.
 
@@ -69,6 +92,9 @@ const GameEventsScript := preload("res://src/autoload/game_events.gd")
 const SaveScript := preload("res://src/levels/save_manager.gd")
 const LevelsScript := preload("res://src/levels/level_manager.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
+const TutorialPlayer := preload("res://src/ui/tutorial_player.gd")
+const AttemptAnalysis := preload("res://src/systems/attempt_analysis.gd")
+const MistakePictogram := preload("res://src/ui/mistake_pictogram.gd")
 const GRID_CELL_SCENE: PackedScene = preload("res://src/grid/grid_cell.tscn")
 const HUD_SCENE: PackedScene = preload("res://src/ui/hud.tscn")
 
@@ -101,6 +127,8 @@ const DIALOG_NONE: StringName = &""
 const DIALOG_INTRO: StringName = &"intro"
 const DIALOG_HINT: StringName = &"hint"
 const DIALOG_ERROR: StringName = &"error"
+## The animated tutorial is open (the Dialog panel itself is hidden).
+const DIALOG_TUTORIAL: StringName = &"tutorial"
 
 const KIND_NAMES: Array[String] = ["empty", "wall", "source", "collector"]
 
@@ -131,6 +159,8 @@ var _dialog_panel: PanelContainer = null
 var _dialog_title: Label = null
 var _dialog_text: Label = null
 var _dialog_button: Button = null
+var _dialog_tutorial_button: Button = null
+var _tutorial: TutorialPlayer = null
 
 # Grid.
 var _cells: Dictionary[Vector2i, GridCell] = {}
@@ -189,6 +219,12 @@ var _end_left: float = 0.0
 var _navigated: bool = false
 var _dialog_mode: StringName = DIALOG_NONE
 
+# Mistake markers of the last attempt (spec 15.11): {turn: int (1-based, 0 =
+# every turn), cells: Array[Vector2i], kind: String, text: String}.
+var _mistakes: Array[Dictionary] = []
+var _mistakes_level: int = 0
+var _show_mistakes: bool = true
+
 # Banner / flash / shake timers.
 var _banner_left: float = 0.0
 var _flash_left: float = 0.0
@@ -214,6 +250,9 @@ var _key_select: String = "1 to 4"
 ##   level_number: int     the level to play (default 1)
 ##   resume: Dictionary    optional, from get_resume_state(): continues a
 ##                         playthrough (used when coming back from Settings)
+##   mistakes: Array       optional, AttemptAnalysis markers of the last
+##                         attempt ({turn, cells: [[x, y]...], kind, text});
+##                         the board marks those cells (spec 15.11)
 func setup(params: Dictionary) -> void:
 	var number: Variant = params.get("level_number", 1)
 	if number is int or number is float:
@@ -221,6 +260,10 @@ func setup(params: Dictionary) -> void:
 	var resume: Variant = params.get("resume", {})
 	if resume is Dictionary:
 		_resume = resume
+	var marks: Variant = params.get("mistakes", _resume.get("mistakes", []))
+	_mistakes = clean_mistakes(marks)
+	_mistakes_level = level_number
+	_show_mistakes = bool(_resume.get("mistakes_shown", true))
 
 
 func _ready() -> void:
@@ -294,13 +337,17 @@ func handle_back() -> bool:
 
 ## Loads level `n` and starts a new session on this board (debug "level 15").
 ## Returns false, and shows a message with a button back to the level select,
-## when the level is missing or invalid. `show_intro` opens the level's intro
-## panel. `resume` (from get_resume_state()) replays an earlier playthrough of
-## the same level up to where it was.
+## when the level is missing or invalid. `show_intro` opens the level's
+## tutorial, or its intro panel when it has none. `resume` (from
+## get_resume_state()) replays an earlier playthrough of the same level up to
+## where it was, and shows neither.
 func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> bool:
 	_stop_everything()
 	_clear_grid()
 	_release_session()
+	if n != _mistakes_level:
+		# The markers belong to one level.
+		_mistakes.clear()
 	level_number = n
 	level = null
 
@@ -337,6 +384,7 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 	_layout()
 	_sync_operator_views(false)
 	_refresh_hud()
+	_hud.set_mistakes_available(not _mistakes.is_empty(), _show_mistakes)
 	_link_tab_order()
 	_mark_preview_dirty()
 	_update_all_cell_a11y()
@@ -344,14 +392,51 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 	accessibility_description = _board_description()
 	_set_status(_plan_status())
 	_announce("Level %d: %s. Turn %d of %d." % [level.number, level.name, session.turn_index + 1, session.turns_total])
-	if show_intro and not resumed and not level.intro.strip_edges().is_empty():
+	if show_intro and not resumed and open_tutorial():
+		pass
+	elif show_intro and not resumed and not level.intro.strip_edges().is_empty():
 		_show_dialog(DIALOG_INTRO, "Level %d: %s" % [level.number, level.name], KeyBindings.active().expand(level.intro), "Start")
 	else:
 		_focus_cursor()
 	return true
 
 
-## Starts the current level again from turn 1 (no intro panel).
+## Opens the level's animated tutorial at `step` (from 0), as at the start of
+## the level. Returns false when the level has none, or while a turn is being
+## replayed or the level is ending. Closing it (Skip, the last step, Escape or
+## close_dialog()) gives the grid back at once.
+func open_tutorial(step: int = 0) -> bool:
+	if level == null or _tutorial == null or _replaying or _ending or not level.tutorial.has_steps():
+		return false
+	if _dialog_mode == DIALOG_ERROR:
+		return false
+	_cancel_pointer()
+	_dialog.visible = false
+	_dialog_mode = DIALOG_TUTORIAL
+	var targets: Dictionary[StringName, Control] = {
+		&"tray": _hud.operator_tray, &"wave": _hud.wave_preview, &"pulse": _hud.pulse_button,
+		&"gauge": _hud.entropy_gauge, &"score": _hud.score_display, &"collectors": _hud.info_last_focus(),
+		&"hint": _hud.hint_button,
+	}
+	if not _tutorial.open(level, targets, step):
+		_dialog_mode = DIALOG_NONE
+		return false
+	_hud.set_edit_enabled(false)
+	return true
+
+
+## True while the animated tutorial is open (is_dialog_open() is true too).
+func is_tutorial_open() -> bool:
+	return _dialog_mode == DIALOG_TUTORIAL
+
+
+## The tutorial player, for tests and debug tools: next(), back(), replay(),
+## skip(), state(). It exists even when the level has no tutorial.
+func get_tutorial() -> TutorialPlayer:
+	return _tutorial
+
+
+## Starts the current level again from turn 1 (no tutorial, no intro panel).
 func restart_level() -> bool:
 	return load_level(level_number, false)
 
@@ -722,12 +807,13 @@ func show_hint() -> void:
 	_announce("Hint: %s" % text)
 
 
-## True while the intro, hint or error panel is open.
+## True while the tutorial or the intro, hint or error panel is open.
 func is_dialog_open() -> bool:
 	return _dialog_mode != DIALOG_NONE
 
 
-## Closes the intro / hint panel (not the "level could not be loaded" one).
+## Closes the tutorial or the intro / hint panel (not the "level could not be
+## loaded" one).
 func close_dialog() -> void:
 	_close_dialog()
 
@@ -739,7 +825,76 @@ func close_dialog() -> void:
 func get_resume_state() -> Dictionary:
 	if session == null:
 		return {}
-	return {"level_number": level_number, "turns": _history.duplicate(true), "current": _layout_snapshot()}
+	var state: Dictionary = {"level_number": level_number, "turns": _history.duplicate(true), "current": _layout_snapshot()}
+	if not _mistakes.is_empty():
+		state["mistakes"] = _mistakes_as_data()
+		state["mistakes_shown"] = _show_mistakes
+	return state
+
+
+## The mistake markers that apply to `turn` (1-based; -1 = the turn being
+## planned): its own and the whole-level ones. Empty while they are hidden,
+## during a replay and once the level is over.
+func get_mistake_markers(turn: int = -1) -> Array[Dictionary]:
+	var found: Array[Dictionary] = []
+	if not _show_mistakes or session == null or session.is_finished or _replaying or _ending:
+		return found
+	var wanted: int = turn if turn > 0 else session.turn_index + 1
+	for marker: Dictionary in _mistakes:
+		var marker_turn: int = marker.get("turn", 0)
+		if marker_turn == 0 or marker_turn == wanted:
+			found.append(marker)
+	return found
+
+
+## Shows or hides the mistake markers (the HUD toggle does the same).
+func set_show_mistakes(on: bool) -> void:
+	_show_mistakes = on
+	if _hud != null:
+		_hud.set_mistakes_available(not _mistakes.is_empty(), on)
+	_after_mistakes_changed()
+
+
+## True when the board has markers and shows them.
+func mistakes_shown() -> bool:
+	return _show_mistakes and not _mistakes.is_empty()
+
+
+## A safe copy of mistake markers from navigate params: only Dictionaries
+## with at least one in-range-looking cell ([x, y] or Vector2i) are kept.
+static func clean_mistakes(value: Variant) -> Array[Dictionary]:
+	var clean: Array[Dictionary] = []
+	if not (value is Array):
+		return clean
+	var entries: Array = value
+	for entry: Variant in entries:
+		if not (entry is Dictionary):
+			continue
+		var marker: Dictionary = entry
+		var cells: Array[Vector2i] = []
+		var raw_cells: Variant = marker.get("cells", [])
+		if raw_cells is Array:
+			var cell_list: Array = raw_cells
+			for raw: Variant in cell_list:
+				var pos: Vector2i = NO_CELL
+				if raw is Vector2i:
+					pos = raw
+				elif raw is Array and (raw as Array).size() >= 2:
+					var pair: Array = raw
+					if (pair[0] is int or pair[0] is float) and (pair[1] is int or pair[1] is float):
+						pos = Vector2i(int(pair[0]), int(pair[1]))
+				if pos.x >= 0 and pos.y >= 0 and not cells.has(pos):
+					cells.append(pos)
+		if cells.is_empty():
+			continue
+		var turn: Variant = marker.get("turn", 0)
+		clean.append({
+			"turn": maxi(0, int(turn)) if (turn is int or turn is float) else 0,
+			"cells": cells,
+			"kind": str(marker.get("kind", "")),
+			"text": str(marker.get("text", "")),
+		})
+	return clean
 
 
 # ----------------------------------------------------------------------------
@@ -778,6 +933,7 @@ func _build_ui() -> void:
 	_hud.operator_chosen.connect(_on_operator_chosen)
 	_hud.rotate_pressed.connect(_on_rotate_pressed)
 	_hud.remove_pressed.connect(_on_remove_pressed)
+	_hud.mistakes_toggled.connect(_on_mistakes_toggled)
 	_wire_focus_sounds(_hud)
 
 	_banner_holder = CenterContainer.new()
@@ -857,6 +1013,22 @@ func _build_ui() -> void:
 	_dialog_button.focus_neighbor_top = own_path
 	_dialog_button.focus_neighbor_bottom = own_path
 	column.add_child(_dialog_button)
+	# Only on the Hint panel of a level that has a tutorial (_show_dialog()).
+	_dialog_tutorial_button = ThemePalette.make_button(
+		"Show tutorial", "Show the tutorial again", "Opens the animated tutorial of this level.", 16)
+	_dialog_tutorial_button.name = "TutorialButton"
+	_dialog_tutorial_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_dialog_tutorial_button.visible = false
+	_dialog_tutorial_button.pressed.connect(_on_dialog_tutorial_pressed)
+	_dialog_tutorial_button.focus_neighbor_left = own_path
+	_dialog_tutorial_button.focus_neighbor_right = own_path
+	_dialog_tutorial_button.focus_neighbor_bottom = own_path
+	column.add_child(_dialog_tutorial_button)
+
+	_tutorial = TutorialPlayer.new()
+	_tutorial.name = "Tutorial"
+	add_child(_tutorial)
+	_tutorial.closed.connect(_on_tutorial_closed)
 
 
 func _make_layer(layer_name: String) -> Control:
@@ -983,6 +1155,8 @@ func _layout() -> void:
 	if not _built:
 		return
 	var total: Vector2 = size
+	if _tutorial != null:
+		_tutorial.right_margin = Hud.panel_width_for(total.x) + 16.0
 	if _dialog_text != null:
 		_dialog_text.custom_minimum_size = Vector2(clampf(total.x - 120.0, 200.0, 560.0), 0.0)
 		_dialog_title.custom_minimum_size = _dialog_text.custom_minimum_size
@@ -1132,6 +1306,7 @@ func _stop_everything() -> void:
 		_operator_layer.modulate = Color.WHITE
 		_dialog.visible = false
 		_dialog_mode = DIALOG_NONE
+		_tutorial.close()
 
 
 func _delivered_now() -> PackedInt32Array:
@@ -1438,6 +1613,9 @@ func _update_cell_a11y(pos: Vector2i) -> void:
 				description = "Choose an operator in the tray, then press %s to place it here." % _key_accept
 			else:
 				description = "Press %s to arm an operator, then %s to place it here." % [_key_select, _key_accept]
+	var notes: String = _mistake_notes(pos)
+	if not notes.is_empty():
+		description = (description + " " + notes).strip_edges()
 	cell.set_accessibility(name_text, description)
 
 
@@ -1543,6 +1721,9 @@ func _on_cell_focus_entered(pos: Vector2i) -> void:
 		var events: GameEventsScript = _events()
 		if events != null:
 			events.ui_focus_moved.emit()
+		var notes: String = _mistake_notes(pos)
+		if not notes.is_empty():
+			_announce("%s: %s" % [_where(pos), notes])
 
 
 func _on_cell_focus_exited() -> void:
@@ -1638,8 +1819,14 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		return
 	if _dialog_mode != DIALOG_NONE:
-		if _action(event, &"ui_accept"):
-			_on_dialog_button_pressed()
+		# Only when no button has the focus: a focused button acts on Confirm
+		# itself (on release), and the press still arrives here unconsumed.
+		var focused: Control = get_viewport().gui_get_focus_owner()
+		if _action(event, &"ui_accept") and not (focused is BaseButton and focused.is_visible_in_tree()):
+			if _dialog_mode == DIALOG_TUTORIAL:
+				_tutorial.next()
+			else:
+				_on_dialog_button_pressed()
 			get_viewport().set_input_as_handled()
 		return
 	if _replaying or _ending:
@@ -1855,12 +2042,26 @@ func _cancel_pointer() -> void:
 
 
 # ----------------------------------------------------------------------------
-# Dialog (intro, hint, load error)
+# Dialog (intro, hint, load error) and tutorial
 # ----------------------------------------------------------------------------
 
 func _show_dialog(mode: StringName, title: String, body: String, button_text: String) -> void:
 	_cancel_pointer()
+	if _dialog_mode == DIALOG_TUTORIAL:
+		_dialog_mode = DIALOG_NONE
+		_tutorial.close()
 	_dialog_mode = mode
+	# The Hint panel also leads back to the tutorial; Tab moves between the two.
+	var offer_tutorial: bool = mode == DIALOG_HINT and level != null and level.tutorial.has_steps()
+	_dialog_tutorial_button.visible = offer_tutorial
+	var other: NodePath = _dialog_button.get_path_to(_dialog_tutorial_button) if offer_tutorial else NodePath(".")
+	_dialog_button.focus_next = other
+	_dialog_button.focus_previous = other
+	_dialog_button.focus_neighbor_bottom = other
+	var main: NodePath = _dialog_tutorial_button.get_path_to(_dialog_button)
+	_dialog_tutorial_button.focus_next = main
+	_dialog_tutorial_button.focus_previous = main
+	_dialog_tutorial_button.focus_neighbor_top = main
 	_dialog_title.text = title
 	_dialog_text.text = body
 	_dialog_button.text = button_text
@@ -1881,10 +2082,31 @@ func _show_dialog(mode: StringName, title: String, body: String, button_text: St
 func _close_dialog() -> void:
 	if _dialog_mode == DIALOG_NONE or _dialog_mode == DIALOG_ERROR:
 		return
+	var was_tutorial: bool = _dialog_mode == DIALOG_TUTORIAL
 	_dialog_mode = DIALOG_NONE
 	_dialog.visible = false
+	if was_tutorial:
+		_tutorial.close()
 	_refresh_selection()
 	_focus_cursor()
+
+
+## The player skipped or finished the tutorial: the grid is theirs at once.
+func _on_tutorial_closed() -> void:
+	if _dialog_mode != DIALOG_TUTORIAL:
+		return
+	_dialog_mode = DIALOG_NONE
+	_refresh_selection()
+	_focus_cursor()
+	if session != null and not session.is_finished:
+		_set_status(_plan_status())
+		_announce("Tutorial closed. %s" % _plan_status())
+
+
+func _on_dialog_tutorial_pressed() -> void:
+	_ui_pressed()
+	_close_dialog()
+	open_tutorial()
 
 
 func _show_load_error(n: int) -> void:
@@ -2088,6 +2310,8 @@ func _draw_overlay() -> void:
 				layer.draw_rect(_cell_rect(target).grow(-2.0), tint, false, 3.0)
 			var half: Vector2 = Vector2(_cell_size, _cell_size) * 0.5
 			OperatorView.draw_operator(layer, Rect2(_pointer_pos - half, half * 2.0), op.type, op.dir, 0.85, true, _wireframe)
+
+	_draw_mistakes(layer)
 
 	# Keyboard cursor.
 	if focused != NO_CELL:
@@ -2516,6 +2740,8 @@ func _enter_plan(status: String = "") -> void:
 	_set_status(status if not status.is_empty() else _plan_status())
 	if is_inside_tree() and get_viewport().gui_get_focus_owner() == null:
 		_focus_cursor()
+	if not _mistakes.is_empty():
+		_overlay.queue_redraw()
 
 
 # ----------------------------------------------------------------------------
@@ -2609,6 +2835,8 @@ func _go_level_complete() -> void:
 			"stars": session.stars,
 			"best_score": best,
 			"summary": session.get_summary(),
+			# The mistakes of this attempt for "What went wrong" (spec 15.11).
+			"analysis": AttemptAnalysis.analyse_session(session),
 		})
 
 
@@ -2700,3 +2928,86 @@ func _on_setting_changed(_key: StringName, _value: Variant) -> void:
 		view.queue_redraw()
 	_layout()
 	queue_redraw()
+	_overlay.queue_redraw()
+
+
+# ----------------------------------------------------------------------------
+# Mistake markers (spec 15.11)
+# ----------------------------------------------------------------------------
+
+func _on_mistakes_toggled(shown: bool) -> void:
+	_ui_pressed()
+	_show_mistakes = shown
+	_after_mistakes_changed()
+	_announce("Mistake markers shown." if shown else "Mistake markers hidden.")
+
+
+func _after_mistakes_changed() -> void:
+	if _overlay != null:
+		_overlay.queue_redraw()
+	if session != null:
+		_update_all_cell_a11y()
+
+
+## The notes of the markers on `pos` for the turn being planned, as one
+## sentence group ("" when none or hidden).
+func _mistake_notes(pos: Vector2i) -> String:
+	if _mistakes.is_empty():
+		return ""
+	var notes: PackedStringArray = PackedStringArray()
+	for marker: Dictionary in get_mistake_markers():
+		var cells: Array[Vector2i] = marker.get("cells", [] as Array[Vector2i])
+		var text: String = marker.get("text", "")
+		if cells.has(pos) and not text.is_empty() and not notes.has(text):
+			notes.append(text)
+	return " ".join(notes)
+
+
+## Dashed outline plus one pictogram badge per marker along the top edge of
+## each marked cell (up to three per cell). Static: no animation at all.
+func _draw_mistakes(layer: Control) -> void:
+	var markers: Array[Dictionary] = get_mistake_markers()
+	if markers.is_empty():
+		return
+	var line_color: Color = ThemePalette.danger()
+	var backing: Color = Color(0.0, 0.0, 0.0, 0.85 if ThemePalette.high_contrast() else 0.6)
+	var badges: Dictionary[Vector2i, Array] = {}
+	for marker: Dictionary in markers:
+		var cells: Array[Vector2i] = marker.get("cells", [] as Array[Vector2i])
+		for pos: Vector2i in cells:
+			if pos.x >= _grid_size.x or pos.y >= _grid_size.y:
+				continue
+			if not badges.has(pos):
+				badges[pos] = []
+			var kinds: Array = badges[pos]
+			var kind: String = marker.get("kind", "")
+			if not kinds.has(kind):
+				kinds.append(kind)
+	var width: float = 3.0 if ThemePalette.high_contrast() else 2.0
+	for pos: Vector2i in badges:
+		var rect: Rect2 = _cell_rect(pos).grow(-5.0)
+		var corners: Array[Vector2] = [rect.position, Vector2(rect.end.x, rect.position.y), rect.end, Vector2(rect.position.x, rect.end.y)]
+		var dash: float = maxf(4.0, _cell_size * 0.08)
+		for i: int in 4:
+			layer.draw_line(corners[i], corners[(i + 1) % 4], backing, width + 2.0)
+			layer.draw_dashed_line(corners[i], corners[(i + 1) % 4], line_color, width, dash)
+		var kinds: Array = badges[pos]
+		var side: float = clampf(_cell_size * 0.36, 14.0, 34.0)
+		for i: int in mini(3, kinds.size()):
+			var kind: String = kinds[i]
+			var center: Vector2 = Vector2(rect.end.x - side * 0.5 - float(i) * (side + 2.0), rect.position.y + side * 0.5)
+			layer.draw_circle(center, side * 0.5 + 1.5, line_color)
+			layer.draw_circle(center, side * 0.5, ThemePalette.panel())
+			var inner: float = side * 0.72
+			MistakePictogram.draw_pictogram(layer, kind, Rect2(center - Vector2(inner, inner) * 0.5, Vector2(inner, inner)), ThemePalette.text())
+
+
+func _mistakes_as_data() -> Array:
+	var data: Array = []
+	for marker: Dictionary in _mistakes:
+		var cells: Array = []
+		var own: Array[Vector2i] = marker.get("cells", [] as Array[Vector2i])
+		for pos: Vector2i in own:
+			cells.append([pos.x, pos.y])
+		data.append({"turn": marker.get("turn", 0), "cells": cells, "kind": marker.get("kind", ""), "text": marker.get("text", "")})
+	return data

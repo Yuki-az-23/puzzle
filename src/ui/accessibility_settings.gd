@@ -847,6 +847,10 @@ func _on_capture_pressed(entry: BindingRow, adding: bool) -> void:
 	if adding and _bindings().custom_keys(entry.action).size() >= KeyBindings.MAX_KEYS:
 		_report("%s already has %d keys. Change or clear them first." % [action_name, KeyBindings.MAX_KEYS])
 		return
+	# The capture belongs to its button: it ends when the button loses focus,
+	# so the button has to have it (a press from code does not move focus).
+	if not button.has_focus():
+		Shell.focus_silently(button)
 	_capture_action = entry.action
 	_capture_adding = adding
 	_capture_button = button

@@ -8,9 +8,10 @@ extends Control
 ## The cell is the keyboard cursor: it takes focus, the movement keys (ui_up
 ## / ui_down / ui_left / ui_right: the arrows plus W A S D or whatever the
 ## player bound) move between cells through focus neighbours (set by the
-## board) and Confirm (ui_accept: Enter / Space) emits `activated`. Pointer input is handled by the board, so the cell ignores
-## the mouse. The board keeps accessibility_name / accessibility_description
-## up to date through set_accessibility().
+## board) and Confirm (ui_accept: Enter / Space) emits `activated`. Pointer
+## input is handled by the board, so the cell ignores the mouse. The board
+## keeps accessibility_name / accessibility_description up to date through
+## set_accessibility().
 ##
 ##     const GridCell := preload("res://src/grid/grid_cell.gd")
 

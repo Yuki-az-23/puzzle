@@ -5,6 +5,64 @@
   "world": 1,
   "intro": "Particles fly straight out of the source. An Adder [+] sends everything that reaches it the way it points, and adds particles that arrive together into one denser particle.",
   "hint": "The Adder belongs somewhere in the particles' row: which cell lines up with the collector?",
+  "tutorial": [
+    {
+      "caption": "[red:Particles] fly straight | and [bad:miss]",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 0], "type": "red", "direction": "right"}],
+        "collection_zones": [{"position": [3, 2], "accepts": ["red"]}]
+      }
+    },
+    {
+      "caption": "An [adder:Adder] | turns them its way",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 0], "type": "red", "direction": "right"}],
+        "collection_zones": [{"position": [3, 2], "accepts": ["red"]}],
+        "turns": [{"actions": [{"op": "place", "type": "adder", "pos": [3, 0], "dir": "down"}]}]
+      }
+    },
+    {
+      "caption": "Arriving together, | they [adder:add up]",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 0], "type": "red", "direction": "right", "wave": [3]}],
+        "collection_zones": [{"position": [3, 2], "accepts": ["red"], "required": 3}],
+        "operators": [{"type": "adder", "pos": [3, 0], "dir": "down"}]
+      }
+    },
+    {
+      "caption": "Pick one: tap, or {key:select_op_1}",
+      "point": "tray"
+    },
+    {
+      "caption": "Tap a cell, or {key:ui_accept}",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 0], "type": "red", "direction": "right"}],
+        "collection_zones": [{"position": [3, 2], "accepts": ["red"]}],
+        "turns": [{"actions": [{"op": "place", "type": "adder", "pos": [3, 0], "dir": "right"}]}],
+        "pulse": false
+      }
+    },
+    {
+      "caption": "Tap again, or {key:rotate_operator}: | it turns",
+      "cue": "end",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 0], "type": "red", "direction": "right"}],
+        "collection_zones": [{"position": [3, 2], "accepts": ["red"]}],
+        "operators": [{"type": "adder", "pos": [3, 0], "dir": "right"}],
+        "turns": [{"actions": [{"op": "rotate", "pos": [3, 0], "dir": "down"}]}],
+        "pulse": false
+      }
+    },
+    {
+      "caption": "Then [good:Pulse]: tap, or {key:start_pulse}",
+      "point": "pulse"
+    }
+  ],
   "grid_size": [6, 6],
   "operators_available": {
     "adder": 2,

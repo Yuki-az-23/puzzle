@@ -9,27 +9,39 @@ extends SceneTree
 ## advance every turn and end in a win; level_finished and the navigation to
 ## &"level_complete" must fire.
 ## Part 2, on the first level that exists: an animated replay, reduced motion,
-## mouse / touch / keyboard input pushed through the viewport, rejected
-## placements, the debug API, resume after Settings, a level that does not
-## exist, and forced overload / stasis.
-## Part 3: the board inside Main (navigation, Escape).
+## mouse / touch / keyboard input pushed through the viewport (arrow keys and
+## W A S D, the default game keys, and keys rebound by the player, spec 15.9),
+## rejected placements, the debug API, resume after Settings, a level that
+## does not exist, and forced overload / stasis.
+## Part 3, the animated tutorial (spec 15.10): every level's tutorial opens
+## at the start, steps to the end and closes, with normal and with reduced
+## motion; then on the first level that has one: the animation settling,
+## keys (arrows, W A S D, rebound keys, Confirm, Escape), pointer and touch,
+## Skip, reopening from the Hint panel, no tutorial on restart or resume,
+## screen-reader announcements, and font scale 2.0 + high contrast.
+## Part 4: the board inside Main (navigation, Escape).
 ##
 ## Nothing here depends on the layout of a particular level: cells are picked
 ## from the session (free cells, the first source, the first collector).
 ##
 ## A check also fails when the engine logs an error (script errors included).
 ## Exit code = number of failed checks (max 100). Progress is written to a
-## scratch save file, never to the player's user://save.cfg, and settings are
-## changed in memory only.
+## scratch save file, never to the player's user://save.cfg. SettingsManager
+## is pointed at a scratch settings file as well, so the run starts from the
+## default keys and the rebinding test saves nothing of the player's; the
+## accessibility settings are changed in memory only.
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const GameSession := preload("res://src/systems/game_session.gd")
 const TurnResult := preload("res://src/systems/turn_result.gd")
 const OperatorBase := preload("res://src/operators/operator_base.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
+const TutorialData := preload("res://src/levels/tutorial_data.gd")
+const KeyBindings := preload("res://src/systems/key_bindings.gd")
 
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
 const SCRATCH_SAVE: String = "user://test_board_smoke_save.cfg"
+const SCRATCH_SETTINGS: String = "user://test_board_smoke_settings.cfg"
 const NO_CELL: Vector2i = Vector2i(-1, -1)
 const TYPE_KEYS: Array[Key] = [KEY_1, KEY_2, KEY_3, KEY_4]
 
@@ -63,6 +75,8 @@ var _events: Node = null
 var _saves: Node = null
 var _levels: Node = null
 var _settings: Node = null
+var _bindings: KeyBindings = null
+var _real_settings_path: String = ""
 ## The level the detailed tests run on (the first one that exists).
 var _detail: int = 0
 
@@ -127,6 +141,14 @@ func _run() -> void:
 	_saves.set("save_path", SCRATCH_SAVE)
 	_saves.call("load_from_disk")
 	_saves.call("reset_progress")
+	# Nor the settings: default keys for the run, saves go to a scratch file.
+	_real_settings_path = _settings.get("settings_path")
+	if FileAccess.file_exists(SCRATCH_SETTINGS):
+		DirAccess.remove_absolute(SCRATCH_SETTINGS)
+	_settings.set("settings_path", SCRATCH_SETTINGS)
+	_settings.call("load_from_disk")
+	_bindings = _settings.get("key_bindings") as KeyBindings
+	_check(_bindings != null and _bindings.is_all_default(), "the run starts from the default keys")
 
 	_events.connect("cascade_event", func(_event: Dictionary) -> void: _cascade_events += 1)
 	_events.connect("turn_finished", func(_result: RefCounted) -> void: _turns_finished += 1)
@@ -155,10 +177,12 @@ func _run() -> void:
 		await _test_reduced_motion()
 		await _test_pointer_input()
 		await _test_keyboard_input()
+		await _test_rebound_keys()
 		await _test_debug_api()
 		await _test_resume()
 	await _test_missing_level()
 	await _test_failed_outcomes()
+	await _test_tutorials()
 	if _detail > 0:
 		await _test_inside_main()
 	_check(_announcements > 0, "screen-reader announcements were requested (%d)" % _announcements)
@@ -172,6 +196,13 @@ func _finish() -> void:
 	var absolute: String = ProjectSettings.globalize_path(SCRATCH_SAVE)
 	if FileAccess.file_exists(SCRATCH_SAVE):
 		DirAccess.remove_absolute(absolute)
+	if _settings != null and not _real_settings_path.is_empty():
+		# Pending writes go to the scratch file; then the player's file is read again.
+		_settings.call("flush")
+		_settings.set("settings_path", _real_settings_path)
+		_settings.call("load_from_disk")
+		if FileAccess.file_exists(SCRATCH_SETTINGS):
+			DirAccess.remove_absolute(SCRATCH_SETTINGS)
 	OS.remove_logger(_catcher)
 	print("")
 	print("=== %d of %d check(s) failed ===" % [_failures, _checks])
@@ -587,6 +618,25 @@ func _test_keyboard_input() -> void:
 	_check(cursor == expected, "arrow keys move the cursor and stay inside the grid (%s -> %s)" % [start, cursor])
 	_check(focus != null and focus.accessibility_name.contains("row %d, column %d" % [cursor.y + 1, cursor.x + 1]), "the focused cell has an accessibility name ('%s')" % (focus.accessibility_name if focus != null else ""))
 
+	# W A S D move the cursor like the arrows.
+	_key(KEY_W)
+	_key(KEY_A)
+	focus = root.gui_get_focus_owner()
+	var back: Vector2i = focus.get("grid_pos") if focus != null and focus.get_parent() == grid else NO_CELL
+	var expected_back: Vector2i = Vector2i(maxi(cursor.x - 1, 0), maxi(cursor.y - 1, 0))
+	_check(back == expected_back, "W and A move the cursor up and left (%s -> %s)" % [cursor, back])
+	_key(KEY_S)
+	_key(KEY_D)
+	focus = root.gui_get_focus_owner()
+	var forth: Vector2i = focus.get("grid_pos") if focus != null and focus.get_parent() == grid else NO_CELL
+	var expected_forth: Vector2i = Vector2i(mini(back.x + 1, session.grid.size.x - 1), mini(back.y + 1, session.grid.size.y - 1))
+	_check(forth == expected_forth, "S and D move it down and right (%s -> %s)" % [back, forth])
+	_check(String(board.accessibility_description).ends_with("Arrow keys or W A S D move between cells."), "the board says which keys move the cursor ('%s')" % board.accessibility_description)
+	var hud: Node = board.get_node("HUD")
+	var rotate_button: Button = hud.get("rotate_button")
+	var pulse_button: Button = hud.get("pulse_button")
+	_check(rotate_button.text == "Rotate (R)" and pulse_button.text == "Pulse (P)", "the HUD names the default keys ('%s', '%s')" % [rotate_button.text, pulse_button.text])
+
 	var op_type: int = _stocked_type(session)
 	var free: Array[Vector2i] = _free_cells(session, 1)
 	if op_type >= 0 and not free.is_empty():
@@ -657,6 +707,90 @@ func _test_keyboard_input() -> void:
 		_check(_navigations_to(&"level_select") == 1, "Escape with nothing armed goes back to the level select")
 	await _frames(2)
 	_check_no_errors("during keyboard input")
+	await _free_board(board)
+
+
+## Keys the player rebound (spec 15.9): the board acts on the new keys, not
+## on the old ones, and every hint names them.
+func _test_rebound_keys() -> void:
+	print("")
+	print("--- level %d: rebound keys ---" % _detail)
+	_bindings.rebind(KeyBindings.ROTATE, KEY_Q)
+	_bindings.rebind(KeyBindings.REMOVE, KEY_Z)
+	_bindings.rebind(KeyBindings.MOVE_RIGHT, KEY_L)
+	_bindings.clear(KeyBindings.PULSE)
+	_bindings.add_key(KeyBindings.ACCEPT, KEY_E)
+	var board: Control = _make_board({"level_number": _detail})
+	await _frames(3)
+	var session: GameSession = _session_of(board)
+	var grid: Node = board.get_node("GridContainer")
+	board.call("close_dialog")
+	await _frames(1)
+	var hud: Node = board.get_node("HUD")
+	var rotate_button: Button = hud.get("rotate_button")
+	var remove_button: Button = hud.get("remove_button")
+	var pulse_button: Button = hud.get("pulse_button")
+	_check(rotate_button.text == "Rotate (Q)" and remove_button.text == "Remove (Z)", "the HUD names the new keys ('%s', '%s')" % [rotate_button.text, remove_button.text])
+	_check(pulse_button.text == "Pulse" and not pulse_button.accessibility_description.contains("Shortcut"), "an action without a key shows none ('%s')" % pulse_button.text)
+
+	var op_type: int = _stocked_type(session)
+	var free: Array[Vector2i] = _free_cells(session, 1)
+	if op_type >= 0 and not free.is_empty():
+		var cell: Vector2i = free[0]
+		_grid_cell(board, cell).grab_focus()
+		_key(TYPE_KEYS[op_type])
+		_check(String(_grid_cell(board, cell).accessibility_description).begins_with("Press E to place"), "an empty cell names the player's Confirm key ('%s')" % _grid_cell(board, cell).accessibility_description)
+		_key(KEY_E)
+		var op: OperatorBase = session.get_operator(cell)
+		_check(op != null and op.type == op_type, "E (added to Confirm) places the armed operator")
+		var status: Label = hud.find_child("Status", true, false) as Label
+		_check(status != null and status.text.contains("press Q to rotate"), "the status line names the new rotate key ('%s')" % (status.text if status != null else ""))
+		var described: String = _grid_cell(board, cell).accessibility_description
+		_check(described.contains("Q rotates it") and described.contains("Z removes it") and not described.contains("R rotates"), "the cell names the new keys ('%s')" % described)
+		_key(KEY_R)
+		op = session.get_operator(cell)
+		_check(op != null and op.dir == GameTypes.DIR_RIGHT, "R no longer rotates")
+		_key(KEY_Q)
+		op = session.get_operator(cell)
+		_check(op != null and op.dir == GameTypes.DIR_DOWN, "Q rotates now")
+		_key(KEY_X)
+		_check(session.get_operator(cell) != null, "X no longer removes")
+		_key(KEY_Z)
+		_check(session.get_operator(cell) == null, "Z removes now")
+
+		_grid_cell(board, cell).grab_focus()
+		var before: Vector2i = cell
+		_key(KEY_D)
+		var focus: Control = root.gui_get_focus_owner()
+		_check(focus == _grid_cell(board, cell), "D no longer moves the cursor")
+		_key(KEY_L)
+		focus = root.gui_get_focus_owner()
+		var moved: Vector2i = focus.get("grid_pos") if focus != null and focus.get_parent() == grid else NO_CELL
+		_check(moved == Vector2i(mini(before.x + 1, session.grid.size.x - 1), before.y), "L moves it right now (%s -> %s)" % [before, moved])
+		_key(KEY_LEFT)
+		_key(KEY_RIGHT)
+		focus = root.gui_get_focus_owner()
+		_check(focus != null and focus.get("grid_pos") == moved, "the arrow keys always work")
+	else:
+		print("  skip  level %d has no operator stock or no free cell" % _detail)
+
+	var pulses_before: int = _pulses
+	_key(KEY_P)
+	_check(_pulses == pulses_before and not board.call("is_replaying"), "P does nothing once Start pulse has no key")
+	pulse_button.pressed.emit()
+	_check(_pulses == pulses_before + 1, "the Pulse button still starts the pulse")
+	board.call("skip_replay")
+
+	# Back to the defaults while the board is open: keys and hints follow.
+	_bindings.reset_all()
+	_check(rotate_button.text == "Rotate (R)" and remove_button.text == "Remove (X)", "after a reset the HUD names the defaults again ('%s')" % rotate_button.text)
+	if not session.is_finished:
+		pulses_before = _pulses
+		_key(KEY_P)
+		_check(_pulses == pulses_before + 1, "and P starts the pulse again")
+		board.call("skip_replay")
+	await _frames(2)
+	_check_no_errors("with rebound keys")
 	await _free_board(board)
 
 
@@ -849,7 +983,327 @@ func _test_failed_outcomes() -> void:
 
 
 # ----------------------------------------------------------------------------
-# Part 3: the board inside Main
+# Part 3: the animated tutorial
+# ----------------------------------------------------------------------------
+
+func _test_tutorials() -> void:
+	var first: int = 0
+	var with_gauge: int = 0
+	var count: int = _levels.call("get_level_count")
+	for n: int in range(1, count + 1):
+		if not _levels.call("has_level", n):
+			continue
+		var level: LevelData = _levels.call("load_level", n)
+		if level == null or not level.tutorial.has_steps():
+			continue
+		if first == 0:
+			first = n
+		if with_gauge == 0 and _has_gauge_demo(level):
+			with_gauge = n
+		await _walk_tutorial(n, false)
+		await _walk_tutorial(n, true)
+	_check(first > 0, "at least one level has a tutorial")
+	if first == 0:
+		return
+	await _test_tutorial_controls(first)
+	await _test_tutorial_reopen(first)
+	await _test_tutorial_large_text(first)
+	_check(with_gauge > 0, "a tutorial demo shows the chaos gauge")
+	if with_gauge > 0 and with_gauge != first:
+		await _test_tutorial_large_text(with_gauge)
+
+
+func _has_gauge_demo(level: LevelData) -> bool:
+	for step: TutorialData.Step in level.tutorial.steps:
+		if step.demo != null and (step.demo.level as LevelData).entropy_enabled:
+			return true
+	return false
+
+
+func _tutorial_of(board: Control) -> Control:
+	return board.call("get_tutorial") as Control
+
+
+func _tutorial_button(player: Control, node_name: String) -> Button:
+	return player.find_child(node_name, true, false) as Button
+
+
+func _grid_has_focus(board: Control) -> bool:
+	var focus: Control = root.gui_get_focus_owner()
+	return focus != null and focus.get_parent() == board.get_node("GridContainer")
+
+
+## Opens level `n`, walks its tutorial from the first step to the last with
+## next() and checks every step on the way; then that it closed.
+func _walk_tutorial(n: int, reduced: bool) -> void:
+	print("")
+	print("--- level %d: tutorial, %s ---" % [n, "reduced motion" if reduced else "normal motion"])
+	_set_setting("reduced_motion", &"reduced_motion", reduced)
+	var spoken: PackedStringArray = PackedStringArray()
+	var listener: Callable = func(text: String) -> void: spoken.append(text)
+	_events.connect("announce", listener)
+	var board: Control = _make_board({"level_number": n})
+	await _frames(3)
+	var session: GameSession = _session_of(board)
+	var player: Control = _tutorial_of(board)
+	var steps: int = session.level.tutorial.steps.size()
+	_check(board.call("is_tutorial_open") and board.call("is_dialog_open"), "level %d: the tutorial opens instead of the intro panel" % n)
+	var state: Dictionary = player.call("state")
+	_check(state["open"] and state["steps"] == steps and state["step"] == 0, "level %d: on step 1 of %d" % [n, steps])
+	var problems: PackedStringArray = PackedStringArray()
+	for i: int in steps:
+		state = player.call("state")
+		if not state["open"] or state["step"] != i:
+			problems.append("step %d is not showing" % (i + 1))
+			break
+		var kind: StringName = state["kind"]
+		if String(state["caption"]).is_empty():
+			problems.append("step %d has no caption" % (i + 1))
+		if not state["demo_ok"]:
+			problems.append("step %d: the demo did not play as written" % (i + 1))
+		if kind == &"point" and not state["highlighted"]:
+			problems.append("step %d: '%s' is not highlighted" % [i + 1, state["point"]])
+		if reduced:
+			if state["animating"] or not state["cue_shown"] or state["can_replay"]:
+				problems.append("step %d moves with reduced motion" % (i + 1))
+			if kind == &"demo" and not state["static"]:
+				problems.append("step %d: no still picture with reduced motion" % (i + 1))
+		else:
+			await _frames(2)
+			if not player.call("is_animating"):
+				problems.append("step %d does not animate" % (i + 1))
+			player.call("finish_animation")
+			await _frames(1)
+			state = player.call("state")
+			if state["animating"] or not state["cue_shown"] or (kind == &"demo" and not state["static"]):
+				problems.append("step %d: finish_animation() did not show the end state" % (i + 1))
+		player.call("next")
+		await _frames(1)
+	_check(problems.is_empty(), "level %d: every step shows its caption, picture and highlight %s" % [n, problems])
+	_check(not player.call("is_open") and not board.call("is_dialog_open"), "level %d: Next on the last step closes the tutorial" % n)
+	_check(_grid_has_focus(board), "level %d: the grid has the focus afterwards" % n)
+	_check(session.phase == GameSession.PHASE_PLAN and session.turn_index == 0, "level %d: the level is ready to play" % n)
+	# Screen readers hear the intro sentence once and every step once.
+	var intro: String = KeyBindings.active().expand(session.level.intro.strip_edges())
+	var intro_times: int = 0
+	var step_times: PackedInt32Array = PackedInt32Array()
+	step_times.resize(steps)
+	for text: String in spoken:
+		if not intro.is_empty() and text.contains(intro):
+			intro_times += 1
+		for i: int in steps:
+			if text.contains("Step %d of %d: " % [i + 1, steps]):
+				step_times[i] += 1
+	_check(intro_times == 1, "level %d: the intro sentence is announced once (%d)" % [n, intro_times])
+	_check(Array(step_times).all(func(times: int) -> bool: return times == 1), "level %d: every step is announced once %s" % [n, step_times])
+	_events.disconnect("announce", listener)
+	_set_setting("reduced_motion", &"reduced_motion", false)
+	await _frames(1)
+	_check_no_errors("in the tutorial of level %d" % n)
+	await _free_board(board)
+
+
+func _test_tutorial_controls(n: int) -> void:
+	print("")
+	print("--- level %d: tutorial controls ---" % n)
+	_navigations.clear()
+	var board: Control = _make_board({"level_number": n})
+	await _frames(3)
+	var player: Control = _tutorial_of(board)
+	var steps: int = player.call("step_count")
+	var deadline: int = Time.get_ticks_msec() + 30000
+	while player.call("is_animating") and Time.get_ticks_msec() < deadline:
+		await process_frame
+	var state: Dictionary = player.call("state")
+	_check(not state["animating"] and state["cue_shown"], "step 1 finishes animating on its own, with both caption parts")
+	await _frames(20)
+	_check(player.call("is_open") and player.call("step_index") == 0, "it never moves on by itself")
+
+	# Arrows and W A S D.
+	_key(KEY_RIGHT)
+	_check(player.call("step_index") == 1, "Right arrow: next step")
+	if steps > 2:
+		_key(KEY_D)
+		_check(player.call("step_index") == 2, "D: next step")
+		_key(KEY_A)
+		_check(player.call("step_index") == 1, "A: step back")
+	_key(KEY_LEFT)
+	_check(player.call("step_index") == 0, "Left arrow: step back")
+	_key(KEY_LEFT)
+	_check(player.call("step_index") == 0 and player.call("is_open"), "Left on the first step stays there")
+	player.call("finish_animation")
+	_key(KEY_W)
+	_check(player.call("is_animating") and player.call("step_index") == 0, "W replays the step")
+	player.call("finish_animation")
+	_key(KEY_UP)
+	_check(player.call("is_animating"), "Up arrow replays the step")
+	player.call("finish_animation")
+	_key(KEY_ENTER)
+	_check(player.call("step_index") == 1, "Enter (Confirm) on the focused Next button: next step")
+	_key(KEY_LEFT)
+
+	# Keys rebound by the player, while the tutorial is open.
+	var back_button: Button = _tutorial_button(player, "BackButton")
+	var next_button: Button = _tutorial_button(player, "NextButton")
+	_bindings.rebind(KeyBindings.MOVE_RIGHT, KEY_L)
+	_bindings.rebind(KeyBindings.MOVE_LEFT, KEY_J)
+	_bindings.rebind(KeyBindings.ACCEPT, KEY_E)
+	await _frames(1)
+	_check(back_button.text == "Back (%s)" % KeyBindings.display_label(KEY_J), "the Back button names the new key ('%s')" % back_button.text)
+	_check(next_button.text.ends_with("(%s)" % KeyBindings.display_label(KEY_E)), "the Next button names the new Confirm key ('%s')" % next_button.text)
+	_key(KEY_D)
+	_check(player.call("step_index") == 0, "D no longer moves on")
+	_key(KEY_L)
+	_check(player.call("step_index") == 1, "L moves on now")
+	_key(KEY_J)
+	_check(player.call("step_index") == 0, "J steps back now")
+	_key(KEY_RIGHT)
+	_key(KEY_LEFT)
+	_check(player.call("step_index") == 0, "the arrow keys always work")
+	_bindings.reset_all()
+	await _frames(1)
+	_check(back_button.text == "Back (%s)" % KeyBindings.label(KeyBindings.MOVE_LEFT), "after a reset the Back button names the default key again ('%s')" % back_button.text)
+
+	# Pointer and touch.
+	player.call("finish_animation")
+	await _frames(1)
+	_click(next_button.get_global_rect().get_center())
+	_check(player.call("step_index") == 1, "a click on Next: next step")
+	_click(back_button.get_global_rect().get_center())
+	_check(player.call("step_index") == 0, "a click on Back: step back")
+	player.call("replay")
+	await _frames(2)
+	var stage: Control = player.call("get_stage")
+	var picture: Vector2 = stage.get_global_rect().get_center()
+	_check(player.call("is_animating"), "Replay animates the step again")
+	_click(picture)
+	_check(not player.call("is_animating") and player.call("step_index") == 0, "a tap on the moving picture shows its end at once")
+	_click(picture)
+	_check(player.call("step_index") == 1, "a tap on the still picture: next step")
+	# A finger: the touch itself, then the mouse click the browser emulates
+	# from it. Only the emulated click presses the button, and only once.
+	var back_px: Vector2 = back_button.get_global_rect().get_center()
+	_touch(true, back_px)
+	_touch(false, back_px)
+	_check(player.call("step_index") == 1, "the raw touch alone does nothing")
+	for pressed: bool in [true, false]:
+		var emulated: InputEventMouseButton = InputEventMouseButton.new()
+		emulated.device = InputEvent.DEVICE_ID_EMULATION
+		emulated.button_index = MOUSE_BUTTON_LEFT
+		emulated.pressed = pressed
+		emulated.position = back_px
+		emulated.global_position = back_px
+		root.push_input(emulated, true)
+	_check(player.call("step_index") == 0, "a touch on Back: step back")
+	# Skip, and Escape.
+	_click(_tutorial_button(player, "SkipButton").get_global_rect().get_center())
+	_check(not player.call("is_open") and not board.call("is_dialog_open"), "Skip closes the tutorial")
+	_check(_grid_has_focus(board), "the grid has the focus after Skip")
+	_check(board.call("open_tutorial"), "open_tutorial() opens it again")
+	_key(KEY_ESCAPE)
+	_check(not board.call("is_tutorial_open") and _navigations_to(&"level_select") == 0, "Escape closes the tutorial and the board stays")
+	await _frames(1)
+	_check_no_errors("with the tutorial controls")
+	await _free_board(board)
+
+
+func _test_tutorial_reopen(n: int) -> void:
+	print("")
+	print("--- level %d: tutorial reopened, not shown on restart or resume ---" % n)
+	var board: Control = _make_board({"level_number": n})
+	await _frames(3)
+	var player: Control = _tutorial_of(board)
+	var steps: int = player.call("step_count")
+	player.call("skip")
+	_check(not board.call("is_dialog_open"), "skipped")
+	_key(KEY_H)
+	var reopen: Button = board.find_child("TutorialButton", true, false) as Button
+	_check(board.call("is_dialog_open") and reopen != null and reopen.is_visible_in_tree(), "the Hint panel offers the tutorial again")
+	if reopen != null:
+		_click(reopen.get_global_rect().get_center())
+	_check(board.call("is_tutorial_open") and player.call("step_index") == 0, "Show tutorial opens it at step 1")
+	player.call("skip")
+	_check(board.call("open_tutorial", steps - 1) and player.call("step_index") == steps - 1, "open_tutorial(step) opens it on that step")
+	player.call("next")
+	_check(not board.call("is_tutorial_open"), "and Next there closes it")
+
+	_check(board.call("restart_level"), "restart_level()")
+	await _frames(2)
+	_check(not board.call("is_dialog_open") and not player.call("is_open"), "no tutorial after a restart")
+
+	var session: GameSession = _session_of(board)
+	board.call("play_solution_step")
+	board.call("start_pulse")
+	_check(not board.call("open_tutorial"), "the tutorial does not open during a replay")
+	board.call("skip_replay")
+	if session.is_finished:
+		print("  skip  level %d has a single turn" % n)
+		await _free_board(board)
+		return
+	var resume: Dictionary = board.call("get_resume_state")
+	await _free_board(board)
+	var again: Control = _make_board({"level_number": n, "resume": resume})
+	await _frames(3)
+	_check(_session_of(again).turn_index == 1 and not again.call("is_dialog_open") and not _tutorial_of(again).call("is_open"), "no tutorial when the level resumes after Settings")
+	await _frames(1)
+	_check_no_errors("reopening the tutorial")
+	await _free_board(again)
+
+
+func _inside(inner: Rect2, outer: Rect2) -> bool:
+	return outer.grow(0.5).encloses(inner)
+
+
+func _test_tutorial_large_text(n: int) -> void:
+	print("")
+	print("--- level %d: tutorial at font scale 2.0, high contrast, colour-blind palette ---" % n)
+	_set_setting("high_contrast_mode", &"high_contrast", true)
+	_set_setting("font_scale", &"font_scale", 2.0)
+	_set_setting("color_blind_mode", &"color_blind_mode", &"deuteranopia")
+	var board: Control = _make_board({"level_number": n})
+	await _frames(3)
+	var player: Control = _tutorial_of(board)
+	var steps: int = player.call("step_count")
+	var screen: Rect2 = board.get_global_rect()
+	var hud_panel: Control = board.get_node("HUD/Panel") as Control
+	var panel: Control = player.get_node("Panel") as Control
+	var problems: PackedStringArray = PackedStringArray()
+	for i: int in steps:
+		player.call("finish_animation")
+		await _frames(2)
+		var box: Rect2 = panel.get_global_rect()
+		if not _inside(box, screen):
+			problems.append("step %d: the panel %s leaves the screen %s" % [i + 1, box, screen])
+		if box.end.x > hud_panel.get_global_rect().position.x + 0.5:
+			problems.append("step %d: the panel covers the HUD" % (i + 1))
+		for node_name: String in ["SkipButton", "BackButton", "ReplayButton", "NextButton", "Caption", "Stage"]:
+			var part: Control = player.find_child(node_name, true, false) as Control
+			if part == null or not _inside(part.get_global_rect(), box):
+				problems.append("step %d: %s is outside the panel" % [i + 1, node_name])
+		# The demo's own gauge and its note stay inside the picture.
+		var stage_box: Rect2 = (player.find_child("Stage", true, false) as Control).get_global_rect()
+		for node_name: String in ["Gauge", "GaugeNote"]:
+			var part: Control = player.find_child(node_name, true, false) as Control
+			if part != null and part.is_visible_in_tree() and not _inside(part.get_global_rect(), stage_box):
+				problems.append("step %d: the demo's %s %s leaves the picture %s" % [i + 1, node_name, part.get_global_rect(), stage_box])
+		player.call("next")
+	_check(problems.is_empty(), "every step fits the screen, left of the HUD %s" % [problems])
+	_check(board.call("open_tutorial"), "reopened")
+	_set_setting("reduced_motion", &"reduced_motion", true)
+	await _frames(1)
+	var state: Dictionary = player.call("state")
+	_check(not state["animating"] and not state["can_replay"], "switching on reduced motion stops the animation at once")
+	_set_setting("reduced_motion", &"reduced_motion", false)
+	_set_setting("high_contrast_mode", &"high_contrast", false)
+	_set_setting("font_scale", &"font_scale", 1.0)
+	_set_setting("color_blind_mode", &"color_blind_mode", &"off")
+	await _frames(2)
+	_check_no_errors("with large text and high contrast in the tutorial")
+	await _free_board(board)
+
+
+# ----------------------------------------------------------------------------
+# Part 4: the board inside Main
 # ----------------------------------------------------------------------------
 
 func _test_inside_main() -> void:
