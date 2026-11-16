@@ -1,0 +1,652 @@
+extends RefCounted
+## One playthrough of one level: the facade the UI, the tests and the level
+## verifier use. Pure simulation, no scene tree, no autoloads.
+##
+##     const GameSession := preload("res://src/systems/game_session.gd")
+##     var session: GameSession = GameSession.create(level)
+##     session.place_operator(GameTypes.OpType.ADDER, Vector2i(2, 2), GameTypes.DIR_DOWN)
+##     var result: TurnResult = session.resolve_pulse()   # whole turn, instantly
+##     # ... replay result.steps on screen, then:
+##     session.begin_plan()
+##
+## TURN FLOW
+##   phase &"plan"      The player arranges operators (place / remove / rotate /
+##                      move). The grid holds no particles.
+##   resolve_pulse()    Simulates the whole turn at once, commits it, advances
+##                      turn_index and returns the TurnResult to replay.
+##   phase &"resolved"  A turn has been resolved and the level continues.
+##                      Operators are LOCKED (edits return false) so the UI can
+##                      replay the cascade. Call begin_plan() when the replay
+##                      is done. (resolve_pulse() and apply_actions() call it
+##                      for you, so headless loops need no extra call.)
+##   phase &"ended"     The level is over: is_finished is true and `outcome`
+##                      / `stars` are set. Nothing can be changed any more.
+##
+## turn_index is the index of the UPCOMING turn (= number of turns resolved so
+## far). While a resolved turn is being replayed, the turn on screen is
+## TurnResult.turn (= turn_index - 1).
+##
+## SIGNALS are emitted synchronously inside the call that causes them. `ended`
+## fires inside resolve_pulse(), before the UI has replayed anything, so wait
+## for your replay to finish before showing the result screen.
+##
+## The session never emits GameEvents signals; the board/UI does that.
+
+## An operator was placed, removed, rotated or moved.
+signal operators_changed()
+## A turn was resolved and committed. `result` is the TurnResult.
+signal turn_resolved(result: RefCounted)
+## The level is over. `outcome` is &"win", &"overload", &"stasis" or &"incomplete".
+signal ended(outcome: StringName)
+## `phase` changed to &"plan", &"resolved" or &"ended".
+signal phase_changed(phase: StringName)
+
+const GameTypes := preload("res://src/systems/game_types.gd")
+const LevelData := preload("res://src/levels/level_data.gd")
+const GridManager := preload("res://src/grid/grid_manager.gd")
+const OperatorBase := preload("res://src/operators/operator_base.gd")
+const EntropyManager := preload("res://src/systems/entropy_manager.gd")
+const ScoreManager := preload("res://src/systems/score_manager.gd")
+const CascadeResolver := preload("res://src/systems/cascade_resolver.gd")
+const TurnResult := preload("res://src/systems/turn_result.gd")
+const Self := preload("res://src/systems/game_session.gd")
+
+const PHASE_PLAN: StringName = &"plan"
+const PHASE_RESOLVED: StringName = &"resolved"
+const PHASE_ENDED: StringName = &"ended"
+
+## The level being played.
+var level: LevelData
+## Grid state. Use it for read-only queries (cell_kind, get_operator, sources,
+## collectors, size...); change operators through the session methods.
+var grid: GridManager
+## Entropy state (thresholds, weights, in_equilibrium(), describe()...).
+var entropy: EntropyManager
+## Score state (turn_scores, star thresholds).
+var scoring: ScoreManager
+## Index of the upcoming turn, from 0. Equals the number of resolved turns.
+var turn_index: int = 0
+## Number of turns in the level.
+var turns_total: int = 0
+## &"plan", &"resolved" or &"ended". See the class description.
+var phase: StringName = PHASE_PLAN
+## True once the level is over.
+var is_finished: bool = false
+## &"" while playing, then &"win", &"overload", &"stasis" or &"incomplete".
+var outcome: StringName = GameTypes.OUTCOME_NONE
+## Stars earned (0 while playing and on any failure; 1-3 on a win).
+var stars: int = 0
+## Display names of every combo triggered so far, in order, repeats included.
+var combos_triggered: Array[String] = []
+## Ids (GameTypes.COMBO_*) of the same combos, same order.
+var combo_ids_triggered: Array[StringName] = []
+## Total particles collected so far.
+var collected_total: int = 0
+## Total particles lost so far.
+var lost_total: int = 0
+## Number of perfect turns so far.
+var perfect_turns: int = 0
+## The last committed TurnResult (null before the first pulse).
+var last_result: TurnResult = null
+## Why the last apply_action() / apply_actions() call failed ("" on success).
+var last_action_error: String = ""
+
+## Debug: no win/loss evaluation. The level never ends; after the last turn
+## the waves repeat from the start (turn_index modulo turns_total).
+var god_mode: bool = false
+## Debug: placing operators ignores stock limits.
+var ignore_stock: bool = false:
+	set(value):
+		ignore_stock = value
+		if grid != null:
+			grid.ignore_stock = value
+
+## Current score.
+var score: int:
+	get:
+		return scoring.score if scoring != null else 0
+## Current chaos, 0-100 (order is 100 - chaos). Constant when entropy is disabled.
+var chaos: float:
+	get:
+		return entropy.chaos if entropy != null else GameTypes.DEFAULT_CHAOS_START
+## False for levels with "entropy": null (no gauge, no entropy conditions).
+var entropy_enabled: bool:
+	get:
+		return entropy != null and entropy.enabled
+
+## Density units delivered so far per collector (index = zone_index).
+var _delivered: PackedInt32Array = PackedInt32Array()
+## Debug spawns for the next pulse (CascadeResolver.make_spawn entries).
+var _queued_spawns: Array[Dictionary] = []
+
+
+## Starts a new playthrough of `level`. Returns null (with an error) when the
+## level is null or failed validation.
+static func create(p_level: LevelData) -> Self:
+	if p_level == null or not p_level.is_valid():
+		push_error("GameSession.create: the level is missing or invalid")
+		return null
+	var session: Self = Self.new()
+	session.level = p_level
+	session.grid = GridManager.create(p_level)
+	session.entropy = EntropyManager.from_level(p_level)
+	session.scoring = ScoreManager.from_level(p_level)
+	session.turns_total = p_level.turns
+	session._delivered.resize(p_level.collectors.size())
+	session._delivered.fill(0)
+	return session
+
+
+# ----------------------------------------------------------------------------
+# Plan phase: operators
+# ----------------------------------------------------------------------------
+
+## True when an operator of `op_type` (GameTypes.OpType) can be placed on `pos`
+## right now: Plan phase, in-bounds empty cell without an operator, stock left.
+func can_place(op_type: int, pos: Vector2i) -> bool:
+	return phase == PHASE_PLAN and grid.can_place(op_type, pos)
+
+
+## Why can_place() is false, as a short sentence ("" when it is allowed).
+func placement_problem(op_type: int, pos: Vector2i) -> String:
+	if phase != PHASE_PLAN:
+		return "operators are locked outside the plan phase"
+	return grid.placement_problem(op_type, pos)
+
+
+## Places an operator facing `dir` (a unit Vector2i, see GameTypes.DIR_*).
+## Returns false and changes nothing when it is not allowed.
+func place_operator(op_type: int, pos: Vector2i, dir: Vector2i) -> bool:
+	if phase != PHASE_PLAN:
+		return false
+	if not grid.place(op_type, pos, dir):
+		return false
+	operators_changed.emit()
+	return true
+
+
+## Removes the operator on `pos` and returns it to stock.
+func remove_operator(pos: Vector2i) -> bool:
+	if phase != PHASE_PLAN:
+		return false
+	if not grid.remove(pos):
+		return false
+	operators_changed.emit()
+	return true
+
+
+## Turns the operator on `pos` to face `dir`. With the default (Vector2i.ZERO)
+## it turns to the next direction clockwise.
+func rotate_operator(pos: Vector2i, dir: Vector2i = Vector2i.ZERO) -> bool:
+	if phase != PHASE_PLAN:
+		return false
+	var op: OperatorBase = grid.get_operator(pos)
+	if op == null:
+		return false
+	var new_dir: Vector2i = dir
+	if new_dir == Vector2i.ZERO:
+		new_dir = GameTypes.rotate_cw(op.dir)
+	if not grid.rotate(pos, new_dir):
+		return false
+	operators_changed.emit()
+	return true
+
+
+## Moves the operator on `from` to the free empty cell `to`, keeping its
+## facing direction. Stock is unaffected.
+func move_operator(from: Vector2i, to: Vector2i) -> bool:
+	if phase != PHASE_PLAN:
+		return false
+	if not grid.move(from, to):
+		return false
+	operators_changed.emit()
+	return true
+
+
+## The operator on `pos` (fields: type, pos, dir), or null.
+func get_operator(pos: Vector2i) -> OperatorBase:
+	return grid.get_operator(pos)
+
+
+## Operators of `op_type` still in stock (total stock minus placed).
+func stock_remaining(op_type: int) -> int:
+	return grid.stock_remaining(op_type)
+
+
+## All placed operators in row-major order.
+func operators_placed() -> Array[OperatorBase]:
+	return grid.operators_row_major()
+
+
+## Applies one solution-format action (see LevelData for the file format):
+##   {"op": "place",  "type": "adder", "pos": [x, y], "dir": "right"}
+##   {"op": "remove", "pos": [x, y]}
+##   {"op": "rotate", "pos": [x, y], "dir": "down"}     ("dir" optional: clockwise)
+##   {"op": "move",   "from": [x, y], "to": [x, y]}
+## Positions may be [x, y] arrays or Vector2i; "type" may be a key string or an
+## OpType int; "dir" may be a name or a unit Vector2i.
+## Returns false and sets last_action_error when the action is malformed or
+## not allowed.
+func apply_action(action: Dictionary) -> bool:
+	last_action_error = ""
+	if phase == PHASE_RESOLVED:
+		begin_plan()
+	if phase != PHASE_PLAN:
+		last_action_error = "the level is over"
+		return false
+
+	var op: String = str(action.get("op", ""))
+	match op:
+		"place":
+			var op_type: int = _action_op_type(action.get("type"))
+			var pos_value: Variant = LevelData.parse_pos(action.get("pos"))
+			var dir: Vector2i = _action_dir(action.get("dir"))
+			if op_type < 0:
+				last_action_error = "place: unknown operator '%s'" % str(action.get("type"))
+				return false
+			if pos_value == null:
+				last_action_error = "place: bad pos %s" % str(action.get("pos"))
+				return false
+			if dir == Vector2i.ZERO:
+				last_action_error = "place: unknown dir '%s'" % str(action.get("dir"))
+				return false
+			var place_pos: Vector2i = pos_value
+			if not place_operator(op_type, place_pos, dir):
+				last_action_error = "place %s at [%d, %d]: %s" % [
+					GameTypes.op_type_key(op_type), place_pos.x, place_pos.y,
+					grid.placement_problem(op_type, place_pos),
+				]
+				return false
+		"remove":
+			var remove_value: Variant = LevelData.parse_pos(action.get("pos"))
+			if remove_value == null:
+				last_action_error = "remove: bad pos %s" % str(action.get("pos"))
+				return false
+			var remove_pos: Vector2i = remove_value
+			if not remove_operator(remove_pos):
+				last_action_error = "remove at [%d, %d]: no operator there" % [remove_pos.x, remove_pos.y]
+				return false
+		"rotate":
+			var rotate_value: Variant = LevelData.parse_pos(action.get("pos"))
+			if rotate_value == null:
+				last_action_error = "rotate: bad pos %s" % str(action.get("pos"))
+				return false
+			var rotate_pos: Vector2i = rotate_value
+			var rotate_dir: Vector2i = Vector2i.ZERO
+			if action.has("dir"):
+				rotate_dir = _action_dir(action["dir"])
+				if rotate_dir == Vector2i.ZERO:
+					last_action_error = "rotate: unknown dir '%s'" % str(action["dir"])
+					return false
+			if not rotate_operator(rotate_pos, rotate_dir):
+				last_action_error = "rotate at [%d, %d]: no operator there" % [rotate_pos.x, rotate_pos.y]
+				return false
+		"move":
+			var from_value: Variant = LevelData.parse_pos(action.get("from"))
+			var to_value: Variant = LevelData.parse_pos(action.get("to"))
+			if from_value == null or to_value == null:
+				last_action_error = "move: bad from/to %s -> %s" % [str(action.get("from")), str(action.get("to"))]
+				return false
+			var from_pos: Vector2i = from_value
+			var to_pos: Vector2i = to_value
+			if not move_operator(from_pos, to_pos):
+				var reason: String = "target cell is not free"
+				if grid.get_operator(from_pos) == null:
+					reason = "no operator on the source cell"
+				last_action_error = "move [%d, %d] -> [%d, %d]: %s" % [from_pos.x, from_pos.y, to_pos.x, to_pos.y, reason]
+				return false
+		_:
+			last_action_error = "unknown action op '%s'" % op
+			return false
+	return true
+
+
+## Applies a list of solution-format actions in order (used by tests, the
+## level verifier and hints). Stops at the first action that fails and returns
+## false; earlier actions stay applied and last_action_error says what failed.
+## An empty list succeeds.
+func apply_actions(actions: Array) -> bool:
+	last_action_error = ""
+	for i: int in actions.size():
+		if typeof(actions[i]) != TYPE_DICTIONARY:
+			last_action_error = "action %d is not an object" % i
+			return false
+		var action: Dictionary = actions[i]
+		if not apply_action(action):
+			last_action_error = "action %d: %s" % [i, last_action_error]
+			return false
+	return true
+
+
+## The stored solution's actions for the upcoming turn (for hints). Empty when
+## the level has no solution or nothing changes on this turn.
+func solution_actions_for_current_turn() -> Array:
+	return level.solution_actions(turn_index)
+
+
+# ----------------------------------------------------------------------------
+# Wave preview and pulse
+# ----------------------------------------------------------------------------
+
+## What will enter the grid on the upcoming turn. One Dictionary per emitting
+## source: {source_index: int, type: int, count: int, density: int,
+## pos: Vector2i, dir: Vector2i}. Sources that emit nothing this turn are
+## skipped unless `include_empty` is true. Queued debug spawns are appended
+## with source_index -1. Empty once the level is finished.
+func get_wave_preview(include_empty: bool = false) -> Array[Dictionary]:
+	var preview: Array[Dictionary] = []
+	if is_finished:
+		return preview
+	var wave_turn: int = _wave_turn(turn_index)
+	for source: LevelData.SourceDef in level.sources:
+		var count: int = source.count_for_turn(wave_turn)
+		if count <= 0 and not include_empty:
+			continue
+		preview.append({
+			"source_index": source.index,
+			"type": source.type,
+			"count": count,
+			"density": source.density,
+			"pos": source.pos,
+			"dir": source.dir,
+		})
+	for spawn: Dictionary in _queued_spawns:
+		preview.append(spawn.duplicate())
+	return preview
+
+
+## Simulates the upcoming pulse with the current operators WITHOUT committing
+## anything: no state changes, no signals. Use the result's steps (or
+## TurnResult.particle_paths()) for predicted path lines. The result has
+## is_preview = true and predicts score, chaos and outcome exactly as
+## resolve_pulse() would produce them. Returns null once the level is finished.
+func preview_pulse() -> TurnResult:
+	if is_finished:
+		return null
+	return _simulate(false)
+
+
+## Resolves the upcoming turn: emits the wave, runs the cascade, commits score,
+## chaos and collector progress, advances turn_index, runs the end-of-turn
+## entropy checks (15.6) and, after the last turn, the win check (15.7) and the
+## end-of-level bonuses (15.5). Emits turn_resolved, and ended when the level
+## is over. Afterwards phase is &"resolved" or &"ended".
+## Callable from &"plan" or &"resolved". Returns null once the level is finished.
+func resolve_pulse() -> TurnResult:
+	if is_finished:
+		return null
+	if phase == PHASE_RESOLVED:
+		begin_plan()
+	var result: TurnResult = _simulate(true)
+	turn_resolved.emit(result)
+	if is_finished:
+		ended.emit(outcome)
+	return result
+
+
+## Returns from &"resolved" to &"plan" (call it when the cascade replay is
+## done). Returns false in any other phase.
+func begin_plan() -> bool:
+	if phase != PHASE_RESOLVED:
+		return false
+	_set_phase(PHASE_PLAN)
+	return true
+
+
+# ----------------------------------------------------------------------------
+# Progress
+# ----------------------------------------------------------------------------
+
+## Delivered vs required per collector. One Dictionary per collection zone:
+## {zone_index: int, pos: Vector2i, accepts: Array[int] (ParticleType),
+##  delivered: int, required: int, met: bool}. Both numbers are DENSITY UNITS.
+func zone_progress() -> Array[Dictionary]:
+	var progress: Array[Dictionary] = []
+	for collector: LevelData.CollectorDef in level.collectors:
+		var delivered: int = _delivered[collector.index]
+		progress.append({
+			"zone_index": collector.index,
+			"pos": collector.pos,
+			"accepts": collector.accepts.duplicate(),
+			"delivered": delivered,
+			"required": collector.required,
+			"met": delivered >= collector.required,
+		})
+	return progress
+
+
+## Density units delivered so far to collector `zone_index`.
+func zone_delivered(zone_index: int) -> int:
+	if zone_index < 0 or zone_index >= _delivered.size():
+		return 0
+	return _delivered[zone_index]
+
+
+## True when every collector has received its required density.
+func all_zones_met() -> bool:
+	return _zones_met(_delivered)
+
+
+## True when the combo with this id (GameTypes.COMBO_*) has been triggered.
+func has_combo(combo_id: StringName) -> bool:
+	return combo_ids_triggered.has(combo_id)
+
+
+## Required combos (ids) that have not been triggered yet.
+func missing_required_combos() -> Array[StringName]:
+	var missing: Array[StringName] = []
+	for combo_id: StringName in level.required_combos:
+		if not combo_ids_triggered.has(combo_id):
+			missing.append(combo_id)
+	return missing
+
+
+## Turns left to play (0 once the last turn has been resolved).
+func turns_remaining() -> int:
+	return maxi(0, turns_total - turn_index)
+
+
+## Operators left in stock right now, summed over all types (what the tray
+## shows; never negative). 15.5: when the level is WON, each one is worth +50,
+## counted with the operators that are on the board at the final pulse.
+func operators_unused() -> int:
+	var unused: int = 0
+	for op_type: int in GameTypes.OP_TYPE_COUNT:
+		unused += maxi(0, grid.stock_remaining(op_type))
+	return unused
+
+
+## Everything a result screen needs, as plain data:
+## {level_number, level_name, outcome: StringName, won: bool, score, stars,
+##  star_2, star_3, turns_played, turns_total, chaos: float,
+##  entropy_enabled: bool, combos: Array[String], combo_ids: Array[StringName],
+##  zones: zone_progress(), collected_total, lost_total, perfect_turns,
+##  turn_scores: Array[int], efficiency_bonus, near_miss_bonus,
+##  operators_unused, missing_required_combos: Array[StringName]}
+func get_summary() -> Dictionary:
+	var efficiency: int = 0
+	var near_miss: int = 0
+	if last_result != null and is_finished:
+		efficiency = last_result.efficiency_bonus
+		near_miss = last_result.near_miss_bonus
+	return {
+		"level_number": level.number,
+		"level_name": level.name,
+		"outcome": outcome,
+		"won": outcome == GameTypes.OUTCOME_WIN,
+		"score": score,
+		"stars": stars,
+		"star_2": level.star_2,
+		"star_3": level.star_3,
+		"turns_played": turn_index,
+		"turns_total": turns_total,
+		"chaos": chaos,
+		"entropy_enabled": entropy_enabled,
+		"combos": combos_triggered.duplicate(),
+		"combo_ids": combo_ids_triggered.duplicate(),
+		"zones": zone_progress(),
+		"collected_total": collected_total,
+		"lost_total": lost_total,
+		"perfect_turns": perfect_turns,
+		"turn_scores": scoring.turn_scores.duplicate(),
+		"efficiency_bonus": efficiency,
+		"near_miss_bonus": near_miss,
+		"operators_unused": operators_unused(),
+		"missing_required_combos": missing_required_combos(),
+	}
+
+
+# ----------------------------------------------------------------------------
+# Debug (spec 10)
+# ----------------------------------------------------------------------------
+
+## Debug: sets chaos directly (clamped to 0-100).
+func debug_set_chaos(value: float) -> void:
+	entropy.set_chaos(value)
+
+
+## Debug: adds one extra particle to the NEXT pulse, appearing on `pos` and
+## moving in `dir`. It shows up in get_wave_preview() and preview_pulse() and
+## is consumed by resolve_pulse(). Returns false for an out-of-grid cell, an
+## invalid direction or type, or when the level is finished.
+func debug_queue_spawn(type: int, density: int, pos: Vector2i, dir: Vector2i) -> bool:
+	if is_finished or not grid.in_bounds(pos):
+		return false
+	if not GameTypes.is_valid_dir(dir) or not GameTypes.is_valid_particle_type(type):
+		return false
+	_queued_spawns.append(CascadeResolver.make_spawn(type, density, pos, dir, -1, 1))
+	return true
+
+
+## Debug: removes all queued debug spawns.
+func debug_clear_spawns() -> void:
+	_queued_spawns.clear()
+
+
+# ----------------------------------------------------------------------------
+# Internals
+# ----------------------------------------------------------------------------
+
+## Action "type": operator key string ("adder") or OpType int. -1 if unknown.
+static func _action_op_type(value: Variant) -> int:
+	match typeof(value):
+		TYPE_STRING, TYPE_STRING_NAME:
+			return GameTypes.op_type_from_name(str(value))
+		TYPE_INT, TYPE_FLOAT:
+			var number_value: Variant = LevelData.to_int(value)
+			if number_value != null and GameTypes.is_valid_op_type(int(number_value)):
+				return int(number_value)
+	return -1
+
+
+## Action "dir": direction name or unit Vector2i. Vector2i.ZERO if unknown.
+static func _action_dir(value: Variant) -> Vector2i:
+	match typeof(value):
+		TYPE_STRING, TYPE_STRING_NAME:
+			return GameTypes.dir_from_name(str(value))
+		TYPE_VECTOR2I:
+			var dir: Vector2i = value
+			if GameTypes.is_valid_dir(dir):
+				return dir
+	return Vector2i.ZERO
+
+
+func _set_phase(new_phase: StringName) -> void:
+	if phase == new_phase:
+		return
+	phase = new_phase
+	phase_changed.emit(phase)
+
+
+## Wave index used for `turn`: in god mode the waves repeat after the last turn.
+func _wave_turn(turn: int) -> int:
+	if god_mode and turns_total > 0 and turn >= turns_total:
+		return turn % turns_total
+	return turn
+
+
+func _build_spawns(turn: int) -> Array[Dictionary]:
+	var spawns: Array[Dictionary] = []
+	var wave_turn: int = _wave_turn(turn)
+	for source: LevelData.SourceDef in level.sources:
+		var count: int = source.count_for_turn(wave_turn)
+		if count > 0:
+			spawns.append(CascadeResolver.make_spawn(source.type, source.density, source.pos, source.dir, source.index, count))
+	for spawn: Dictionary in _queued_spawns:
+		spawns.append(spawn.duplicate())
+	return spawns
+
+
+func _zones_met(delivered: PackedInt32Array) -> bool:
+	for collector: LevelData.CollectorDef in level.collectors:
+		if delivered[collector.index] < collector.required:
+			return false
+	return true
+
+
+## Runs the upcoming turn. With commit = false nothing in the session changes.
+func _simulate(commit: bool) -> TurnResult:
+	var working_entropy: EntropyManager = entropy if commit else entropy.clone()
+	var result: TurnResult = CascadeResolver.resolve(grid, _build_spawns(turn_index), working_entropy)
+	result.turn = turn_index
+	result.is_preview = not commit
+
+	# Turn score (15.5).
+	result.perfect = result.collected_count > 0 and result.lost_count == 0 and working_entropy.in_equilibrium()
+	result.perfect_bonus = GameTypes.PERFECT_TURN_BONUS if result.perfect else 0
+	var gained: int = ScoreManager.turn_score(result.collected_points, result.multiplier, result.combo_bonus, result.perfect)
+
+	# Progress as it would be after this turn.
+	var delivered: PackedInt32Array = _delivered.duplicate()
+	for i: int in delivered.size():
+		delivered[i] += result.zone_delivered[i]
+	var combo_ids: Array[StringName] = combo_ids_triggered.duplicate()
+	combo_ids.append_array(result.combo_ids)
+
+	# End-of-turn entropy check (15.6), then the win check after the last turn (15.7).
+	var turn_outcome: StringName = GameTypes.OUTCOME_NONE
+	if not god_mode:
+		turn_outcome = working_entropy.check_end_of_turn()
+		if turn_outcome == GameTypes.OUTCOME_NONE and turn_index + 1 >= turns_total:
+			var won: bool = _zones_met(delivered) and working_entropy.in_equilibrium()
+			for required_id: StringName in level.required_combos:
+				if not combo_ids.has(required_id):
+					won = false
+			turn_outcome = GameTypes.OUTCOME_WIN if won else GameTypes.OUTCOME_INCOMPLETE
+
+	# End-of-level bonuses (15.5), only on a win. Operators cannot change between
+	# the pulse and the end of the turn, so "left in stock" is the stock now.
+	if turn_outcome == GameTypes.OUTCOME_WIN:
+		result.efficiency_bonus = ScoreManager.efficiency_bonus(operators_unused())
+		result.near_miss_bonus = GameTypes.NEAR_MISS_BONUS if working_entropy.is_near_miss() else 0
+		gained += result.efficiency_bonus + result.near_miss_bonus
+
+	result.score_gained = gained
+	result.outcome = turn_outcome
+	result.score_after = scoring.score + gained
+	result.stars = ScoreManager.stars_for_score(
+		result.score_after, turn_outcome == GameTypes.OUTCOME_WIN, level.star_2, level.star_3)
+
+	if not commit:
+		return result
+
+	_delivered = delivered
+	combo_ids_triggered = combo_ids
+	combos_triggered.append_array(result.combos)
+	collected_total += result.collected_count
+	lost_total += result.lost_count
+	if result.perfect:
+		perfect_turns += 1
+	scoring.add_turn(gained)
+	_queued_spawns.clear()
+	last_result = result
+	turn_index += 1
+
+	if turn_outcome != GameTypes.OUTCOME_NONE:
+		outcome = turn_outcome
+		stars = result.stars
+		is_finished = true
+		_set_phase(PHASE_ENDED)
+	else:
+		_set_phase(PHASE_RESOLVED)
+	return result

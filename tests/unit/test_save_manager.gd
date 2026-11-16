@@ -1,0 +1,191 @@
+extends "res://tests/test_base.gd"
+## SaveManager: unlock logic, best results, persistence.
+## Uses a scratch save file so the real user://save.cfg is never touched.
+
+const SaveManagerScript := preload("res://src/levels/save_manager.gd")
+const TEST_PATH: String = "user://test_save_manager.cfg"
+
+var _managers: Array[Node] = []
+
+
+func before_each() -> void:
+	_delete_file()
+
+
+func after_each() -> void:
+	for manager: Node in _managers:
+		manager.free()
+	_managers.clear()
+	_delete_file()
+
+
+func _delete_file() -> void:
+	if FileAccess.file_exists(TEST_PATH):
+		DirAccess.remove_absolute(TEST_PATH)
+
+
+## A SaveManager outside the scene tree, pointed at the scratch file.
+func _manager() -> Node:
+	var manager: Node = SaveManagerScript.new()
+	manager.set("save_path", TEST_PATH)
+	manager.call("load_from_disk")
+	_managers.append(manager)
+	return manager
+
+
+func test_fresh_save_has_only_level_one_unlocked() -> void:
+	var save: Node = _manager()
+	assert_true(save.is_unlocked(1))
+	for n: int in range(2, 26):
+		assert_false(save.is_unlocked(n), "level %d" % n)
+	assert_eq(save.get_stars(1), 0)
+	assert_eq(save.get_best_score(1), 0)
+	assert_eq(save.total_stars(), 0)
+	assert_eq(save.highest_unlocked(), 1)
+
+
+func test_level_unlocks_when_previous_has_a_star() -> void:
+	var save: Node = _manager()
+	save.record_result(1, 300, 1)
+	assert_true(save.is_unlocked(2))
+	assert_false(save.is_unlocked(3), "level 2 has no star yet")
+	save.record_result(2, 100, 2)
+	assert_true(save.is_unlocked(3))
+	assert_eq(save.highest_unlocked(), 3)
+
+
+func test_failed_attempt_does_not_unlock() -> void:
+	var save: Node = _manager()
+	save.record_result(1, 250, 0)
+	assert_false(save.is_unlocked(2), "0 stars means the level was not won")
+	assert_eq(save.get_best_score(1), 250, "the score is still remembered")
+	assert_eq(save.get_stars(1), 0)
+
+
+func test_unlock_needs_the_directly_previous_level() -> void:
+	var save: Node = _manager()
+	save.record_result(1, 100, 3)
+	save.record_result(3, 100, 3)
+	assert_true(save.is_unlocked(2))
+	assert_false(save.is_unlocked(3), "level 2 has no star")
+	assert_true(save.is_unlocked(4), "level 3 has stars")
+
+
+func test_out_of_range_levels() -> void:
+	var save: Node = _manager()
+	assert_false(save.is_unlocked(0))
+	assert_false(save.is_unlocked(-3))
+	assert_false(save.is_unlocked(26))
+	save.record_result(0, 999, 3)
+	save.record_result(26, 999, 3)
+	assert_eq(save.total_stars(), 0, "results for unknown levels are ignored")
+	assert_eq(save.get_stars(26), 0)
+
+
+func test_record_keeps_the_best_of_each_value() -> void:
+	var save: Node = _manager()
+	save.record_result(4, 500, 2)
+	save.record_result(4, 300, 3)
+	assert_eq(save.get_stars(4), 3, "stars went up")
+	assert_eq(save.get_best_score(4), 500, "a lower score does not replace the best")
+	save.record_result(4, 900, 1)
+	assert_eq(save.get_stars(4), 3, "stars never go down")
+	assert_eq(save.get_best_score(4), 900)
+	save.record_result(4, 100, 9)
+	assert_eq(save.get_stars(4), 3, "stars are capped at 3")
+
+
+func test_total_stars() -> void:
+	var save: Node = _manager()
+	save.record_result(1, 10, 3)
+	save.record_result(2, 10, 2)
+	save.record_result(3, 10, 1)
+	save.record_result(25, 10, 3)
+	assert_eq(save.total_stars(), 9)
+
+
+func test_unlock_all_debug_flag() -> void:
+	var save: Node = _manager()
+	save.set("unlock_all", true)
+	for n: int in range(1, 26):
+		assert_true(save.is_unlocked(n))
+	assert_false(save.is_unlocked(26), "still only 25 levels")
+	save.set("unlock_all", false)
+	assert_false(save.is_unlocked(2))
+
+
+func test_progress_survives_flush_and_reload() -> void:
+	var save: Node = _manager()
+	save.record_result(1, 420, 3)
+	save.record_result(2, 150, 1)
+	save.set_value("audio", "sfx_volume", 0.25)
+	assert_false(FileAccess.file_exists(TEST_PATH), "saving is debounced, nothing written yet")
+	save.flush()
+	assert_true(FileAccess.file_exists(TEST_PATH))
+
+	var reloaded: Node = _manager()
+	assert_eq(reloaded.get_stars(1), 3)
+	assert_eq(reloaded.get_best_score(1), 420)
+	assert_eq(reloaded.get_stars(2), 1)
+	assert_true(reloaded.is_unlocked(3))
+	assert_near(reloaded.get_value("audio", "sfx_volume", 1.0), 0.25)
+	assert_eq(reloaded.total_stars(), 4)
+
+
+func test_unlock_all_is_not_saved() -> void:
+	var save: Node = _manager()
+	save.set("unlock_all", true)
+	save.record_result(1, 1, 1)
+	save.flush()
+	var reloaded: Node = _manager()
+	assert_false(reloaded.get("unlock_all"))
+	assert_false(reloaded.is_unlocked(5))
+
+
+func test_reset_progress_keeps_other_sections() -> void:
+	var save: Node = _manager()
+	save.record_result(1, 420, 3)
+	save.set_value("audio", "music_volume", 0.5)
+	save.reset_progress()
+	assert_eq(save.get_stars(1), 0)
+	assert_eq(save.get_best_score(1), 0)
+	assert_false(save.is_unlocked(2))
+	assert_near(save.get_value("audio", "music_volume", 1.0), 0.5)
+	save.flush()
+	var reloaded: Node = _manager()
+	assert_eq(reloaded.total_stars(), 0)
+	assert_near(reloaded.get_value("audio", "music_volume", 1.0), 0.5)
+
+
+func test_get_value_default() -> void:
+	var save: Node = _manager()
+	assert_eq(save.get_value("nothing", "here", 7), 7)
+	assert_null(save.get_value("nothing", "here"))
+	save.set_value("misc", "seen_intro", true)
+	assert_eq(save.get_value("misc", "seen_intro", false), true)
+
+
+func test_progress_changed_signal() -> void:
+	var save: Node = _manager()
+	var count: Array[int] = [0]
+	save.connect("progress_changed", func() -> void: count[0] += 1)
+	save.record_result(1, 100, 1)
+	assert_eq(count[0], 1)
+	save.record_result(1, 50, 1)
+	assert_eq(count[0], 1, "nothing improved, nothing emitted")
+	save.record_result(1, 150, 1)
+	assert_eq(count[0], 2)
+	save.reset_progress()
+	assert_eq(count[0], 3)
+
+
+func test_corrupt_values_read_as_zero() -> void:
+	var config: ConfigFile = ConfigFile.new()
+	config.set_value("progress", "stars_1", "three")
+	config.set_value("progress", "best_1", [1, 2])
+	config.set_value("progress", "stars_2", 99)
+	config.save(TEST_PATH)
+	var save: Node = _manager()
+	assert_eq(save.get_stars(1), 0)
+	assert_eq(save.get_best_score(1), 0)
+	assert_eq(save.get_stars(2), 3, "clamped to 3")

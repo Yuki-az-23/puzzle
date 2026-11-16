@@ -1,0 +1,50 @@
+{
+  "id": "level_04",
+  "number": 4,
+  "name": "Two Gaps",
+  "world": 1,
+  "intro": "Walls destroy every particle that hits them. Turn a blocked stream onto another stream's path and the two can share the same Adders from there on.",
+  "hint": "Red and blue both want the near gap, but an Adder standing in it would turn both colours, so try the far gap for one of them.",
+  "grid_size": [7, 7],
+  "operators_available": {
+    "adder": 5,
+    "subtractor": 0,
+    "multiplier": 0,
+    "divider": 0
+  },
+  "sources": [
+    {"position": [0, 2], "type": "red", "direction": "right", "density": 1, "wave": [1, 2, 3]},
+    {"position": [2, 0], "type": "red", "direction": "down", "density": 1, "wave": [1, 2, 3]},
+    {"position": [0, 5], "type": "blue", "direction": "right", "density": 1, "wave": [1, 2, 2]}
+  ],
+  "collection_zones": [
+    {"position": [2, 6], "accepts": ["red"], "required": 8},
+    {"position": [4, 0], "accepts": ["blue"], "required": 3}
+  ],
+  "obstacles": [
+    {"position": [0, 4], "type": "wall"},
+    {"position": [1, 4], "type": "wall"},
+    {"position": [2, 4], "type": "wall"},
+    {"position": [3, 4], "type": "wall"},
+    {"position": [5, 4], "type": "wall"}
+  ],
+  "entropy": null,
+  "turns": 3,
+  "stars": {
+    "1_star": 160,
+    "2_star": 310,
+    "3_star": 470
+  },
+  "_design": "The wall blocks the top red source, so it must be turned onto the other red's row (they merge at [2,2] in step 2) and share Adders from there. Reds going down the near gap (column 4) and blue coming up it cannot both have an Adder in that lane. Best 520 with 4 Adders (reds through the far gap); blue through the far gap needs all 5 and scores 470.",
+  "solution": [
+    {
+      "turn": 0,
+      "actions": [
+        {"op": "place", "type": "adder", "pos": [2, 2], "dir": "right"},
+        {"op": "place", "type": "adder", "pos": [6, 2], "dir": "down"},
+        {"op": "place", "type": "adder", "pos": [6, 6], "dir": "left"},
+        {"op": "place", "type": "adder", "pos": [4, 5], "dir": "up"}
+      ]
+    }
+  ]
+}

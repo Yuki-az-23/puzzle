@@ -514,7 +514,6 @@ puzzle/
 └── addons/
     └── godot_mcp/                 # MCP integration (existing)
     └── godot-aria/                # Web screen reader accessibility plugin
-    └── godot-aria/                # Web screen reader accessibility plugin
 ```
 
 ---
@@ -617,3 +616,91 @@ When enabled:
 - Operator symbols: 24px bold white with black outline
 - Entropy bars: thick outlines + numeric value labels
 - Grid lines: 2px #3a3a6a
+
+---
+
+## 15. Implementation Rulings
+
+Sections 1–14 leave several rules open or contradictory. This section settles them and **wins over any earlier section where they disagree**.
+
+### 15.1 Grid and movement
+
+- Coordinates are `[x, y]`: `x` is the column from the left, `y` is the row from the top, both from 0.
+- Directions are `up`, `down`, `left`, `right` only. No diagonal or radial movement.
+- Cell kinds: empty, wall, source, collector. Operators may be placed only on empty cells.
+- Several particles may share a cell and pass through each other.
+- No particle survives a turn. The grid holds no particles during the Plan phase.
+
+### 15.2 Operators
+
+- Every operator has a **facing direction**. Everything it outputs leaves in that direction. This is the only way to turn particles.
+- The level's `operators_available` is the total stock per type. Placed operators stay on the board between turns and can be moved, rotated or removed during any Plan phase.
+- An operator processes, as one group, all particles that arrive on its cell in the same cascade step. Outputs start moving on the next step.
+
+| Operator | Rule | Output state |
+|---|---|---|
+| Adder | Per particle type in the group: k particles become one with density `min(9, sum)`. A lone particle passes through unchanged (only redirected). | Dense if k ≥ 2 (Refined only if every input was Refined) |
+| Subtractor | Per particle: density ≤ 2 shatters (removed, no points); density 3–4 becomes Refined at the same density; density ≥ 5 becomes Refined at `ceil(d / 2)`. An already Refined particle passes unchanged. | Refined |
+| Multiplier | Per particle: `N = max(2, ceil(d / 3))` outputs. Density `d` is shared out as evenly as possible, each at least 1 (so density 1 gives two particles of density 1; every other case conserves density). | Excited |
+| Divider | Per particle: `N = ceil(d / 2)` outputs of density 2, the last one density 1 when `d` is odd. Outputs at odd index (1, 3, …) change to the next type in the cycle red → blue → green → yellow → red. | Fragmented |
+
+- **Excited** particles move two cells per step. They stop early on the first operator, collector, wall or edge they meet.
+
+### 15.3 Turn and cascade
+
+1. Plan: the player arranges operators.
+2. Pulse: each source emits `wave[turn]` particles of its type and its `density` (default 1) as a stack on the source cell, moving in the source direction.
+3. Cascade, one step at a time: every particle moves; then operators process arrivals in row-major order.
+   - Leaving the grid or hitting a wall: the particle is lost.
+   - Entering a collector that accepts its type: collected. A collector that does not accept it: lost.
+   - Source cells are passed through.
+   - After 200 steps any particle still moving is lost.
+4. Score: totals for the turn, then the entropy check.
+
+The level lasts exactly `turns` turns.
+
+### 15.4 Combos
+
+A particle remembers the operators that acted on it (a lone pass through an Adder does not count). When an operator acts on a group, the longest matching suffix of any input's history plus this operator triggers a combo:
+
+| Combo | Sequence | Turn multiplier | Bonus |
+|---|---|---|---|
+| Perfect Loop | `+ -` | ×2 | 50 |
+| Quantum Collapse | `* -` | ×2 | 75 |
+| Fragment-Gather-Resolve | `/ + -` | ×3 | 150 |
+| Full Spectrum | `/ + * -` | ×5 | 400 |
+
+The turn multiplier is the highest one triggered that turn.
+
+### 15.5 Scoring
+
+- Collected particle: `density × 10`, tripled if Refined.
+- Turn score: `collected points × turn multiplier + combo bonuses`.
+- Perfect turn (at least one particle collected, none lost, and entropy in the equilibrium zone or entropy disabled): +100.
+- End of level: +50 per operator left in stock; +200 near-miss bonus if entropy ends within 5 points of an equilibrium edge.
+- A collector's `required` counts **density units** delivered, so merging never hurts progress.
+- Stars: completing the level always gives at least 1 star; `2_star` and `3_star` are score thresholds.
+
+### 15.6 Entropy
+
+One value, `chaos`, from 0 to 100; order is `100 − chaos`. It starts at `entropy.start` (default 50). Levels with `"entropy": null` (levels 1–6) have no gauge and no entropy conditions.
+
+| Event | Chaos change |
+|---|---|
+| Particle emitted | +3 |
+| Particle collected | −2 |
+| Particle lost | +2 |
+| Adder absorbs a particle | −2 each |
+| Subtractor shatters / refines / collapses | −3 / −2 / −6 |
+| Multiplier, per extra particle | +4 |
+| Divider, per extra particle | +3 |
+
+A level may override these in `entropy.weights`. Checked at the end of each turn: `chaos ≥ overload_threshold` fails with Overload; `chaos ≤ stagnation_threshold` fails with Stasis.
+
+### 15.7 Winning
+
+After the last turn the level is won if every collector met its `required`, every combo in the optional `required_combos` list was triggered, and chaos is within `[equilibrium_min, equilibrium_max]` (when entropy is enabled). Otherwise it fails as Incomplete.
+
+### 15.8 Level file additions
+
+Beyond section 11.4, a level file also has: `number` (1–25), `intro` (text shown at level start), `hint`, per-source `density`, optional `required_combos`, optional `entropy.start` and `entropy.weights`, and `solution` — a verified list of plan actions per turn, used by the automated level verifier.

@@ -1,0 +1,281 @@
+extends Control
+## One cell of the board (scene: grid_cell.tscn, a child of the board's
+## GridContainer). Draws the cell itself: empty, wall, source (arrow in the
+## source direction, particle shape in its type colour, how many it emits on
+## the upcoming turn) or collector (accepted types and delivered / required).
+## Operators and particles are drawn by other layers on top.
+##
+## The cell is the keyboard cursor: it takes focus, the movement keys (ui_up
+## / ui_down / ui_left / ui_right: the arrows plus W A S D or whatever the
+## player bound) move between cells through focus neighbours (set by the
+## board) and Confirm (ui_accept: Enter / Space) emits `activated`. Pointer input is handled by the board, so the cell ignores
+## the mouse. The board keeps accessibility_name / accessibility_description
+## up to date through set_accessibility().
+##
+##     const GridCell := preload("res://src/grid/grid_cell.gd")
+
+## Enter / Space was pressed while this cell had keyboard focus.
+signal activated(pos: Vector2i)
+
+const GameTypes := preload("res://src/systems/game_types.gd")
+const ThemePalette := preload("res://src/ui/theme_palette.gd")
+const Particle := preload("res://src/particles/particle.gd")
+
+const FLASH_SECONDS: float = 0.35
+
+## Grid coordinates: x = column from the left, y = row from the top.
+var grid_pos: Vector2i = Vector2i.ZERO
+## GameTypes.CellKind.
+var kind: int = GameTypes.CellKind.EMPTY
+## Source cells: particle type, direction, density, number in the level's
+## source list (0-based) and how many particles the upcoming turn emits.
+var source_type: int = GameTypes.ParticleType.RED
+var source_dir: Vector2i = GameTypes.DIR_RIGHT
+var source_density: int = 1
+var source_index: int = -1
+var source_next_count: int = 0
+## Collector cells: accepted particle types and progress in density units.
+var collector_accepts: Array[int] = []
+var collector_index: int = -1
+var delivered: int = 0
+var required: int = 0
+## Number sources / collectors when the level has more than one of them.
+var show_index: bool = false
+## Debug wireframe mode: border and text labels only.
+var wireframe: bool = false
+
+var _flash_left: float = 0.0
+var _flash_color: Color = Color.WHITE
+
+
+func _init() -> void:
+	focus_mode = Control.FOCUS_ALL
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	set_process(false)
+
+
+## Sets the grid position and resets the cell to an empty cell.
+func configure(pos: Vector2i) -> void:
+	grid_pos = pos
+	kind = GameTypes.CellKind.EMPTY
+	name = "GridCell_%d_%d" % [pos.x, pos.y]
+	queue_redraw()
+
+
+## Makes this a wall cell.
+func set_wall() -> void:
+	kind = GameTypes.CellKind.WALL
+	queue_redraw()
+
+
+## Makes this a source cell.
+func set_source(index: int, type: int, direction: Vector2i, density: int) -> void:
+	kind = GameTypes.CellKind.SOURCE
+	source_index = index
+	source_type = type
+	source_dir = direction
+	source_density = density
+	queue_redraw()
+
+
+## Makes this a collector cell.
+func set_collector(index: int, accepts: Array[int], required_density: int) -> void:
+	kind = GameTypes.CellKind.COLLECTOR
+	collector_index = index
+	collector_accepts = accepts.duplicate()
+	required = required_density
+	queue_redraw()
+
+
+## Updates a collector's delivered density.
+func set_delivered(value: int) -> void:
+	if delivered != value:
+		delivered = value
+		queue_redraw()
+
+
+## Updates how many particles a source emits on the upcoming turn.
+func set_next_count(value: int) -> void:
+	if source_next_count != value:
+		source_next_count = value
+		queue_redraw()
+
+
+## Screen-reader texts (spec 14.2).
+func set_accessibility(a11y_name: String, a11y_description: String) -> void:
+	if accessibility_name != a11y_name:
+		accessibility_name = a11y_name
+	if accessibility_description != a11y_description:
+		accessibility_description = a11y_description
+
+
+## "row 3, column 4" (1-based).
+func where() -> String:
+	return "row %d, column %d" % [grid_pos.y + 1, grid_pos.x + 1]
+
+
+## What the cell itself is, without operators or particles:
+## "Empty cell", "Wall", "Red source facing right, emits 2 next turn",
+## "Collector for Red, 3 of 7 delivered".
+func describe_kind() -> String:
+	match kind:
+		GameTypes.CellKind.WALL:
+			return "Wall"
+		GameTypes.CellKind.SOURCE:
+			var text: String = "%s source facing %s" % [GameTypes.particle_type_name(source_type), GameTypes.dir_name(source_dir)]
+			if source_density > 1:
+				text += ", density %d" % source_density
+			if source_next_count > 0:
+				text += ", emits %d next turn" % source_next_count
+			else:
+				text += ", emits nothing next turn"
+			return text
+		GameTypes.CellKind.COLLECTOR:
+			return "Collector for %s, %d of %d delivered" % [accepts_text(), delivered, required]
+	return "Empty cell"
+
+
+## "Red", "Red and Blue" or "any type".
+func accepts_text() -> String:
+	if collector_accepts.is_empty() or collector_accepts.size() >= GameTypes.PARTICLE_TYPE_COUNT:
+		return "any type"
+	var names: PackedStringArray = PackedStringArray()
+	for type: int in collector_accepts:
+		names.append(GameTypes.particle_type_name(type))
+	return " and ".join(names)
+
+
+## Brief coloured highlight (rejected placement, collection, reduced-motion
+## step highlight).
+func flash(color: Color) -> void:
+	_flash_color = color
+	_flash_left = FLASH_SECONDS
+	set_process(true)
+	queue_redraw()
+
+
+func _process(delta: float) -> void:
+	_flash_left = maxf(0.0, _flash_left - delta)
+	queue_redraw()
+	if _flash_left <= 0.0:
+		set_process(false)
+
+
+func _gui_input(event: InputEvent) -> void:
+	if event.is_action_pressed(&"ui_accept"):
+		accept_event()
+		activated.emit(grid_pos)
+
+
+func _draw() -> void:
+	var extent: float = minf(size.x, size.y)
+	if extent < 4.0:
+		return
+	var rect: Rect2 = Rect2(Vector2.ZERO, size)
+	var center: Vector2 = size * 0.5
+	var line_width: float = ThemePalette.grid_line_width()
+	draw_rect(rect, ThemePalette.cell_fill(), true)
+	draw_rect(rect.grow(-line_width * 0.5), ThemePalette.grid_line(), false, line_width)
+
+	if wireframe:
+		_draw_wireframe(center, extent)
+	else:
+		match kind:
+			GameTypes.CellKind.WALL:
+				_draw_wall(rect, extent)
+			GameTypes.CellKind.SOURCE:
+				_draw_source(center, extent)
+			GameTypes.CellKind.COLLECTOR:
+				_draw_collector(center, extent)
+
+	if _flash_left > 0.0:
+		var strength: float = _flash_left / FLASH_SECONDS
+		draw_rect(rect, Color(_flash_color.r, _flash_color.g, _flash_color.b, 0.4 * strength), true)
+		draw_rect(rect.grow(-2.0), Color(_flash_color.r, _flash_color.g, _flash_color.b, strength), false, 3.0)
+
+
+func _draw_wireframe(center: Vector2, extent: float) -> void:
+	var text: String = ""
+	match kind:
+		GameTypes.CellKind.WALL:
+			text = "#"
+		GameTypes.CellKind.SOURCE:
+			text = "S%s%s" % [GameTypes.particle_type_name(source_type).left(1), GameTypes.dir_arrow(source_dir)]
+		GameTypes.CellKind.COLLECTOR:
+			text = "C %d/%d" % [delivered, required]
+	if not text.is_empty():
+		ThemePalette.draw_text_centered(self, center, text, maxi(8, roundi(extent * 0.24)), ThemePalette.text())
+
+
+func _draw_wall(rect: Rect2, extent: float) -> void:
+	var inner: Rect2 = rect.grow(-extent * 0.06)
+	var color: Color = ThemePalette.wall()
+	draw_rect(inner, color, true)
+	# Brick-like hatch so walls do not rely on colour alone.
+	var dark: Color = color.darkened(0.45)
+	var step: float = inner.size.y / 3.0
+	for row: int in range(1, 3):
+		var y: float = inner.position.y + step * float(row)
+		draw_line(Vector2(inner.position.x, y), Vector2(inner.end.x, y), dark, 2.0)
+	for row: int in 3:
+		var shift: float = 0.33 if row % 2 == 0 else 0.66
+		var x: float = inner.position.x + inner.size.x * shift
+		var top: float = inner.position.y + step * float(row)
+		draw_line(Vector2(x, top), Vector2(x, top + step), dark, 2.0)
+	draw_rect(inner, color.lightened(0.25), false, 2.0)
+
+
+func _draw_source(center: Vector2, extent: float) -> void:
+	var color: Color = ThemePalette.particle_color(source_type)
+	var facing: Vector2 = Vector2(source_dir)
+	var frame: Rect2 = Rect2(center - Vector2(extent, extent) * 0.42, Vector2(extent, extent) * 0.84)
+	draw_rect(frame, Color(color.r, color.g, color.b, 0.16), true)
+	draw_rect(frame, color, false, maxf(2.0, extent * 0.04))
+	# The particle shape it emits, behind an arrow pointing where they go.
+	Particle.draw_icon(
+		self, center - facing * extent * 0.14, extent * 0.17, source_type,
+		GameTypes.ParticleState.DRIFTING, str(source_density) if source_density > 1 else "")
+	var tip: Vector2 = center + facing * extent * 0.4
+	ThemePalette.draw_arrow_head(self, tip + facing * 2.0, facing, extent * 0.2 + 3.0, extent * 0.36 + 5.0, Color(0.0, 0.0, 0.0, 0.8))
+	ThemePalette.draw_arrow_head(self, tip, facing, extent * 0.18, extent * 0.3, Color.WHITE)
+	# How many particles the upcoming turn emits, in the corner behind the arrow.
+	var corner_size: int = ThemePalette.fitted_font_size(extent, 0.2, 0.26)
+	var side: Vector2 = Vector2(absf(facing.y), absf(facing.x))
+	var count_pos: Vector2 = center - facing * extent * 0.27 + side * extent * 0.27
+	if source_next_count > 0:
+		ThemePalette.draw_text_centered(self, count_pos, "x%d" % source_next_count, corner_size, ThemePalette.text(), 3)
+	if show_index:
+		var index_pos: Vector2 = center - facing * extent * 0.27 - side * extent * 0.27
+		ThemePalette.draw_text_centered(self, index_pos, "S%d" % (source_index + 1), corner_size, ThemePalette.text_dim(), 3)
+
+
+func _draw_collector(center: Vector2, extent: float) -> void:
+	var met: bool = required > 0 and delivered >= required
+	var any_type: bool = collector_accepts.is_empty() or collector_accepts.size() >= GameTypes.PARTICLE_TYPE_COUNT
+	var color: Color = Color.WHITE if any_type else ThemePalette.particle_color(collector_accepts[0])
+	var ring: Color = ThemePalette.good() if met else color
+	# Target rings.
+	draw_circle(center, extent * 0.42, Color(ring.r, ring.g, ring.b, 0.14))
+	draw_arc(center, extent * 0.42, 0.0, TAU, 40, ring, maxf(2.0, extent * 0.05), true)
+	draw_arc(center, extent * 0.3, 0.0, TAU, 32, Color(ring.r, ring.g, ring.b, 0.55), maxf(1.5, extent * 0.025), true)
+	# Progress arc on the outer ring.
+	if required > 0 and delivered > 0:
+		var fraction: float = clampf(float(delivered) / float(required), 0.0, 1.0)
+		draw_arc(center, extent * 0.42, -PI * 0.5, -PI * 0.5 + TAU * fraction, 40, ThemePalette.good(), maxf(3.0, extent * 0.08), true)
+	# Accepted types as small shapes along the top ("*" = any type).
+	var icon_radius: float = extent * 0.085
+	if any_type:
+		ThemePalette.draw_text_centered(self, center - Vector2(0.0, extent * 0.2), "ANY", ThemePalette.fitted_font_size(extent, 0.16, 0.2), ThemePalette.text(), 3)
+	else:
+		var total: int = collector_accepts.size()
+		for i: int in total:
+			var offset: float = (float(i) - float(total - 1) * 0.5) * icon_radius * 2.6
+			Particle.draw_icon(self, center + Vector2(offset, -extent * 0.17), icon_radius, collector_accepts[i])
+	# Delivered / required.
+	var progress_size: int = ThemePalette.fitted_font_size(extent, 0.22, 0.28)
+	var progress_color: Color = ThemePalette.good() if met else ThemePalette.text()
+	ThemePalette.draw_text_centered(self, center + Vector2(0.0, extent * 0.14), "%d/%d" % [delivered, required], progress_size, progress_color, 3)
+	if show_index:
+		ThemePalette.draw_text_centered(
+			self, Vector2(extent * 0.15, extent * 0.13), "C%d" % (collector_index + 1),
+			ThemePalette.fitted_font_size(extent, 0.16, 0.2), ThemePalette.text_dim(), 3)

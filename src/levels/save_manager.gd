@@ -1,0 +1,170 @@
+extends Node
+## Level progress, best scores and small persistent values (autoload "SaveManager").
+##
+## File: user://save.cfg (ConfigFile). Saves are debounced like
+## SettingsManager: changes are written half a second after the last change,
+## and immediately when the window closes or loses focus. Call flush() to
+## write right away.
+##
+## Unlock rule: level 1 is always unlocked; level n is unlocked when level
+## n - 1 has at least 1 star.
+##
+## The "progress" section belongs to this class (keys "stars_<n>" and
+## "best_<n>"). Other code may keep its own values in other sections through
+## get_value() / set_value(), e.g. set_value("audio", "sfx_volume", 0.8).
+
+## Stars or best score of a level changed, or progress was reset.
+signal progress_changed()
+
+const SAVE_PATH: String = "user://save.cfg"
+const SECTION_PROGRESS: String = "progress"
+const SAVE_DEBOUNCE_SEC: float = 0.5
+const LEVEL_COUNT: int = 25
+const MAX_STARS: int = 3
+
+## Where the save lives. Tests point this at a scratch file before load_from_disk().
+var save_path: String = SAVE_PATH
+## Debug: every level counts as unlocked. Not saved.
+var unlock_all: bool = false
+
+var _config: ConfigFile = ConfigFile.new()
+var _save_pending: bool = false
+var _save_timer: Timer = null
+
+
+func _ready() -> void:
+	_save_timer = Timer.new()
+	_save_timer.one_shot = true
+	_save_timer.wait_time = SAVE_DEBOUNCE_SEC
+	_save_timer.process_mode = Node.PROCESS_MODE_ALWAYS
+	_save_timer.timeout.connect(_write_to_disk)
+	add_child(_save_timer)
+	load_from_disk()
+
+
+func _notification(what: int) -> void:
+	match what:
+		NOTIFICATION_WM_CLOSE_REQUEST, NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT:
+			flush()
+
+
+## True when level `n` (1-based) may be played.
+func is_unlocked(n: int) -> bool:
+	if n < 1 or n > LEVEL_COUNT:
+		return false
+	if n == 1 or unlock_all:
+		return true
+	return get_stars(n - 1) >= 1
+
+
+## Best star count for level `n` (0-3; 0 when never won).
+func get_stars(n: int) -> int:
+	return clampi(_read_int(SECTION_PROGRESS, "stars_%d" % n), 0, MAX_STARS)
+
+
+## Best score for level `n` (0 when never played).
+func get_best_score(n: int) -> int:
+	return maxi(0, _read_int(SECTION_PROGRESS, "best_%d" % n))
+
+
+## Records a finished attempt at level `n`. Keeps the best of each value
+## separately (stars never go down, the best score never goes down). Pass
+## stars = 0 for a failed attempt. Ignores level numbers outside 1-25.
+func record_result(n: int, score: int, stars: int) -> void:
+	if n < 1 or n > LEVEL_COUNT:
+		return
+	var changed: bool = false
+	var new_stars: int = clampi(stars, 0, MAX_STARS)
+	if new_stars > get_stars(n):
+		_config.set_value(SECTION_PROGRESS, "stars_%d" % n, new_stars)
+		changed = true
+	if score > get_best_score(n):
+		_config.set_value(SECTION_PROGRESS, "best_%d" % n, score)
+		changed = true
+	if changed:
+		_request_save()
+		progress_changed.emit()
+
+
+## Sum of the best stars of all levels (0-75).
+func total_stars() -> int:
+	var total: int = 0
+	for n: int in range(1, LEVEL_COUNT + 1):
+		total += get_stars(n)
+	return total
+
+
+## Highest unlocked level number (at least 1).
+func highest_unlocked() -> int:
+	var highest: int = 1
+	for n: int in range(1, LEVEL_COUNT + 1):
+		if is_unlocked(n):
+			highest = n
+	return highest
+
+
+## Forgets all stars and best scores. Values in other sections are kept.
+func reset_progress() -> void:
+	if _config.has_section(SECTION_PROGRESS):
+		_config.erase_section(SECTION_PROGRESS)
+	_request_save()
+	progress_changed.emit()
+
+
+## Reads a stored value from any section; `default` when it is not there.
+func get_value(section: String, key: String, default: Variant = null) -> Variant:
+	if not _config.has_section_key(section, key):
+		return default
+	return _config.get_value(section, key)
+
+
+## Stores a value in any section (do not use the "progress" section) and
+## schedules a save.
+func set_value(section: String, key: String, value: Variant) -> void:
+	_config.set_value(section, key, value)
+	_request_save()
+
+
+## Writes any pending changes to disk now.
+func flush() -> void:
+	if _save_pending:
+		_write_to_disk()
+
+
+## Replaces the in-memory state with what is stored at save_path. A missing
+## file means a fresh save. Called automatically at startup.
+func load_from_disk() -> void:
+	_config = ConfigFile.new()
+	_save_pending = false
+	var err: Error = _config.load(save_path)
+	if err == ERR_FILE_NOT_FOUND:
+		return
+	if err != OK:
+		push_warning("SaveManager: could not read %s (%s), starting fresh" % [save_path, error_string(err)])
+		_config = ConfigFile.new()
+
+
+func _request_save() -> void:
+	_save_pending = true
+	# Without the scene tree (unit tests) there is no timer: call flush().
+	if _save_timer != null and _save_timer.is_inside_tree():
+		_save_timer.start()
+
+
+func _write_to_disk() -> void:
+	if _save_timer != null:
+		_save_timer.stop()
+	_save_pending = false
+	var err: Error = _config.save(save_path)
+	if err != OK:
+		push_warning("SaveManager: could not save %s (%s)" % [save_path, error_string(err)])
+
+
+## Stored int, or 0 when missing or not a number.
+func _read_int(section: String, key: String) -> int:
+	var value: Variant = get_value(section, key, 0)
+	if typeof(value) == TYPE_INT:
+		return value
+	if typeof(value) == TYPE_FLOAT:
+		return int(value)
+	return 0

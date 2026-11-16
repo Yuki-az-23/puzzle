@@ -1,0 +1,46 @@
+{
+  "id": "level_18",
+  "number": 18,
+  "name": "Fragment, Gather, Resolve",
+  "world": 4,
+  "intro": "Divider, then Adder, then Subtractor on the same particles is the Fragment-Gather-Resolve combo: the whole turn scores x3. The Subtractor shatters the small leftovers, so nothing is lost and the gauge stays calm.",
+  "hint": "The red pieces and the blue particle must reach the Adder in the same step, and that is not where their paths first cross.",
+  "grid_size": [10, 10],
+  "operators_available": {
+    "adder": 2,
+    "subtractor": 1,
+    "multiplier": 0,
+    "divider": 1
+  },
+  "sources": [
+    {"position": [0, 6], "type": "red", "direction": "right", "density": 4, "wave": [1, 1, 1]},
+    {"position": [4, 0], "type": "blue", "direction": "down", "density": 2, "wave": [1, 1, 1]}
+  ],
+  "collection_zones": [
+    {"position": [9, 5], "accepts": ["blue"], "required": 8}
+  ],
+  "obstacles": [],
+  "entropy": {
+    "equilibrium_min": 30,
+    "equilibrium_max": 70,
+    "overload_threshold": 95,
+    "stagnation_threshold": 5,
+    "start": 60
+  },
+  "turns": 3,
+  "stars": {
+    "1_star": 560,
+    "2_star": 1120,
+    "3_star": 1690
+  },
+  "solution": [
+    {
+      "turn": 0,
+      "actions": [
+        {"op": "place", "type": "divider", "pos": [4, 6], "dir": "up"},
+        {"op": "place", "type": "adder", "pos": [4, 5], "dir": "right"},
+        {"op": "place", "type": "subtractor", "pos": [7, 5], "dir": "right"}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "id": "level_02",
+  "number": 2,
+  "name": "Crossed Lines",
+  "world": 1,
+  "intro": "Each collector accepts only its own colour; any other particle that enters is lost. An Adder turns every particle that reaches it, whatever its colour.",
+  "hint": "An Adder where the two paths cross would turn both colours, so give one colour a longer way round.",
+  "grid_size": [6, 6],
+  "operators_available": {
+    "adder": 3,
+    "subtractor": 0,
+    "multiplier": 0,
+    "divider": 0
+  },
+  "sources": [
+    {"position": [0, 2], "type": "red", "direction": "right", "density": 1, "wave": [1, 2, 3]},
+    {"position": [3, 0], "type": "blue", "direction": "down", "density": 1, "wave": [1, 2, 2]}
+  ],
+  "collection_zones": [
+    {"position": [3, 5], "accepts": ["red"], "required": 5},
+    {"position": [5, 4], "accepts": ["blue"], "required": 4}
+  ],
+  "obstacles": [],
+  "entropy": null,
+  "turns": 3,
+  "stars": {
+    "1_star": 120,
+    "2_star": 250,
+    "3_star": 370
+  },
+  "_design": "Trap: the one-bend cell for red, [3,2], lies in blue's column, and blue's one-bend cell, [3,4], lies below it, so the two obvious Adders drag one colour into the other's collector. Four 3-Adder answers: red detours down column 1, 2 or 4, or blue detours along row 1. Best 410.",
+  "solution": [
+    {
+      "turn": 0,
+      "actions": [
+        {"op": "place", "type": "adder", "pos": [2, 2], "dir": "down"},
+        {"op": "place", "type": "adder", "pos": [2, 5], "dir": "right"},
+        {"op": "place", "type": "adder", "pos": [3, 4], "dir": "right"}
+      ]
+    }
+  ]
+}

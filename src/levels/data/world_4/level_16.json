@@ -1,0 +1,45 @@
+{
+  "id": "level_16",
+  "number": 16,
+  "name": "Break It Down",
+  "world": 4,
+  "intro": "New operator: the Divider. It breaks a particle into pieces of density 2, and every second piece shifts to the next colour (red becomes blue). Extra pieces add chaos, and this grid starts too calm to win without them.",
+  "hint": "You have one Divider and two streams: look for a cell that both streams can pass through.",
+  "grid_size": [9, 9],
+  "operators_available": {
+    "adder": 2,
+    "subtractor": 0,
+    "multiplier": 0,
+    "divider": 1
+  },
+  "sources": [
+    {"position": [2, 0], "type": "red", "direction": "down", "density": 9, "wave": [1, 1]},
+    {"position": [0, 5], "type": "red", "direction": "right", "density": 9, "wave": [1, 1]}
+  ],
+  "collection_zones": [
+    {"position": [8, 7], "accepts": ["red", "blue"], "required": 34}
+  ],
+  "obstacles": [],
+  "entropy": {
+    "equilibrium_min": 40,
+    "equilibrium_max": 70,
+    "overload_threshold": 95,
+    "stagnation_threshold": 5,
+    "start": 24
+  },
+  "turns": 2,
+  "stars": {
+    "1_star": 210,
+    "2_star": 420,
+    "3_star": 640
+  },
+  "solution": [
+    {
+      "turn": 0,
+      "actions": [
+        {"op": "place", "type": "divider", "pos": [2, 5], "dir": "down"},
+        {"op": "place", "type": "adder", "pos": [2, 7], "dir": "right"}
+      ]
+    }
+  ]
+}

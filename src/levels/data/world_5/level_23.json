@@ -1,0 +1,32 @@
+{
+  "id": "level_23",
+  "number": 23,
+  "name": "Three Proofs",
+  "world": 5,
+  "intro": "This level only opens once you have triggered all three combos shown: Perfect Loop, Quantum Collapse and Fragment-Gather-Resolve. Particles that reach an operator in the same step are handled as one group and count for one combo only.",
+  "hint": "Every one of these combos ends on a Subtractor and you have just one, so all three streams must reach it, each at a different moment.",
+  "grid_size": [12, 10],
+  "operators_available": {"adder": 2, "subtractor": 1, "multiplier": 1, "divider": 1},
+  "sources": [
+    {"position": [0, 1], "type": "red", "direction": "right", "density": 1, "wave": [4, 3]},
+    {"position": [3, 9], "type": "blue", "direction": "up", "density": 9, "wave": [1, 1]},
+    {"position": [11, 7], "type": "green", "direction": "left", "density": 6, "wave": [1, 1]}
+  ],
+  "collection_zones": [
+    {"position": [11, 3], "accepts": ["red", "blue", "green", "yellow"], "required": 33}
+  ],
+  "obstacles": [],
+  "entropy": {"equilibrium_min": 47, "equilibrium_max": 53, "overload_threshold": 68, "stagnation_threshold": 32, "start": 50},
+  "turns": 2,
+  "required_combos": ["perfect_loop", "quantum_collapse", "fragment_gather_resolve"],
+  "stars": {"1_star": 1250, "2_star": 2500, "3_star": 3750},
+  "solution": [
+    {"turn": 0, "actions": [
+      {"op": "place", "type": "adder", "pos": [8, 1], "dir": "down"},
+      {"op": "place", "type": "multiplier", "pos": [3, 3], "dir": "right"},
+      {"op": "place", "type": "divider", "pos": [10, 7], "dir": "left"},
+      {"op": "place", "type": "adder", "pos": [8, 7], "dir": "up"},
+      {"op": "place", "type": "subtractor", "pos": [8, 3], "dir": "right"}
+    ]}
+  ]
+}

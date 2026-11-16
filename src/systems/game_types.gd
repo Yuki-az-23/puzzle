@@ -1,0 +1,519 @@
+extends RefCounted
+## Shared enums, constants and lookup tables for The Operator Matrix.
+##
+## Pure data and static helpers: no state, no scene tree. Use it from other
+## scripts with:
+##     const GameTypes := preload("res://src/systems/game_types.gd")
+##     var t: int = GameTypes.ParticleType.RED
+## Enum values are plain ints, so they can be stored in typed `int` variables,
+## used as array indices into the tables below, and written to event logs.
+
+# ----------------------------------------------------------------------------
+# Enums
+# ----------------------------------------------------------------------------
+
+## Particle colour category. Order matters: it is the Divider's type cycle
+## (red -> blue -> green -> yellow -> red) and the index into the colour tables.
+enum ParticleType { RED, BLUE, GREEN, YELLOW }
+
+## Particle state (spec 4.2). Only EXCITED changes behaviour (speed 2) and only
+## REFINED changes scoring (points x3).
+enum ParticleState { DRIFTING, EXCITED, DENSE, REFINED, FRAGMENTED }
+
+## Operator kinds. The order is the tray order and the index into OP_* tables.
+enum OpType { ADDER, SUBTRACTOR, MULTIPLIER, DIVIDER }
+
+## What a grid cell is. Operators may be placed only on EMPTY cells.
+enum CellKind { EMPTY, WALL, SOURCE, COLLECTOR }
+
+# ----------------------------------------------------------------------------
+# Limits
+# ----------------------------------------------------------------------------
+
+const PARTICLE_TYPE_COUNT: int = 4
+const OP_TYPE_COUNT: int = 4
+const MIN_DENSITY: int = 1
+const MAX_DENSITY: int = 9
+## Excited particles move this many cells per cascade step; everything else 1.
+const EXCITED_SPEED: int = 2
+## 15.3: after this many cascade steps every particle still moving is lost.
+const MAX_CASCADE_STEPS: int = 200
+## Safety cap (not in the spec): if a cascade ever holds more live particles
+## than this at the end of a step (only possible with Multiplier loops), all of
+## them are lost with reason &"timeout" and the cascade ends.
+const MAX_LIVE_PARTICLES: int = 256
+const GRID_MIN_SIZE: int = 3
+const GRID_MAX_SIZE: int = 16
+const LEVEL_COUNT: int = 25
+const WORLD_COUNT: int = 5
+const LEVELS_PER_WORLD: int = 5
+## Largest stack a source may emit in one turn (level validation).
+const MAX_WAVE_COUNT: int = 20
+## Most turns a level may have (level validation; keeps a typo such as
+## "turns": 1e9 from freezing the loader).
+const MAX_TURNS: int = 99
+
+# ----------------------------------------------------------------------------
+# Scoring (15.5)
+# ----------------------------------------------------------------------------
+
+## Points per density unit of a collected particle.
+const POINTS_PER_DENSITY: int = 10
+## Collected Refined particles score this many times the base points.
+const REFINED_MULTIPLIER: int = 3
+## Bonus for a perfect turn.
+const PERFECT_TURN_BONUS: int = 100
+## End-of-level bonus (wins only) per operator still in stock when the last
+## turn is resolved, i.e. not on the board at the final pulse.
+const UNUSED_OPERATOR_BONUS: int = 50
+## End-of-level bonus when chaos ends within NEAR_MISS_MARGIN of an equilibrium edge.
+const NEAR_MISS_BONUS: int = 200
+const NEAR_MISS_MARGIN: float = 5.0
+
+# ----------------------------------------------------------------------------
+# Entropy (15.6)
+# ----------------------------------------------------------------------------
+
+const CHAOS_MIN: float = 0.0
+const CHAOS_MAX: float = 100.0
+const DEFAULT_CHAOS_START: float = 50.0
+const DEFAULT_EQUILIBRIUM_MIN: float = 30.0
+const DEFAULT_EQUILIBRIUM_MAX: float = 70.0
+const DEFAULT_OVERLOAD_THRESHOLD: float = 95.0
+const DEFAULT_STAGNATION_THRESHOLD: float = 5.0
+
+## Entropy weight keys. These exact strings are also the keys of
+## `entropy.weights` in level files and of OperatorBase.Result.entropy_events.
+const W_EMIT: StringName = &"emit"
+const W_COLLECT: StringName = &"collect"
+const W_LOST: StringName = &"lost"
+const W_ADDER_ABSORB: StringName = &"adder_absorb"
+const W_SUBTRACTOR_SHATTER: StringName = &"subtractor_shatter"
+const W_SUBTRACTOR_REFINE: StringName = &"subtractor_refine"
+const W_SUBTRACTOR_COLLAPSE: StringName = &"subtractor_collapse"
+const W_MULTIPLIER_EXTRA: StringName = &"multiplier_extra"
+const W_DIVIDER_EXTRA: StringName = &"divider_extra"
+
+## Chaos change per event (15.6). A level may override any of these.
+const DEFAULT_ENTROPY_WEIGHTS: Dictionary = {
+	&"emit": 3.0,
+	&"collect": -2.0,
+	&"lost": 2.0,
+	&"adder_absorb": -2.0,
+	&"subtractor_shatter": -3.0,
+	&"subtractor_refine": -2.0,
+	&"subtractor_collapse": -6.0,
+	&"multiplier_extra": 4.0,
+	&"divider_extra": 3.0,
+}
+
+# ----------------------------------------------------------------------------
+# Operator action kinds, loss reasons, outcomes
+# ----------------------------------------------------------------------------
+
+const KIND_PASS: StringName = &"pass"
+const KIND_MERGE: StringName = &"merge"
+const KIND_SHATTER: StringName = &"shatter"
+const KIND_REFINE: StringName = &"refine"
+const KIND_COLLAPSE: StringName = &"collapse"
+const KIND_DUPLICATE: StringName = &"duplicate"
+const KIND_FRAGMENT: StringName = &"fragment"
+
+const LOST_EXIT: StringName = &"exit"
+const LOST_WALL: StringName = &"wall"
+const LOST_REJECTED: StringName = &"rejected"
+const LOST_TIMEOUT: StringName = &"timeout"
+
+const OUTCOME_NONE: StringName = &""
+const OUTCOME_WIN: StringName = &"win"
+const OUTCOME_OVERLOAD: StringName = &"overload"
+const OUTCOME_STASIS: StringName = &"stasis"
+const OUTCOME_INCOMPLETE: StringName = &"incomplete"
+
+# ----------------------------------------------------------------------------
+# Name / symbol / colour tables (spec 8.1, 14.3). Arrays are indexed by enum.
+# ----------------------------------------------------------------------------
+
+## Level-file keys for particle types.
+const PARTICLE_TYPE_KEYS: Array[String] = ["red", "blue", "green", "yellow"]
+const PARTICLE_TYPE_NAMES: Array[String] = ["Red", "Blue", "Green", "Yellow"]
+## Shape used to tell types apart without colour (14.3).
+const PARTICLE_SHAPES: Array[StringName] = [&"circle", &"square", &"triangle", &"diamond"]
+const PARTICLE_SHAPE_NAMES: Array[String] = ["circle", "square", "triangle", "diamond"]
+## Fill pattern used to tell types apart without colour (14.3).
+const PARTICLE_PATTERNS: Array[StringName] = [&"solid", &"hatch", &"dots", &"stripes"]
+
+const PARTICLE_COLORS: Array[Color] = [
+	Color("#ef4444"), Color("#3b82f6"), Color("#22c55e"), Color("#eab308"),
+]
+const PARTICLE_COLORS_DEUTERANOPIA: Array[Color] = [
+	Color("#e6a800"), Color("#3b82f6"), Color("#3b82f6"), Color("#eab308"),
+]
+const PARTICLE_COLORS_PROTANOPIA: Array[Color] = [
+	Color("#e6a800"), Color("#3b82f6"), Color("#3b82f6"), Color("#eab308"),
+]
+## Not in the spec table; chosen to separate along the red/green axis and by
+## lightness, since tritanopia confuses blue with green and yellow with pink.
+const PARTICLE_COLORS_TRITANOPIA: Array[Color] = [
+	Color("#ef4444"), Color("#06b6d4"), Color("#166534"), Color("#f9a8d4"),
+]
+
+const PARTICLE_STATE_KEYS: Array[String] = ["drifting", "excited", "dense", "refined", "fragmented"]
+const PARTICLE_STATE_NAMES: Array[String] = ["Drifting", "Excited", "Dense", "Refined", "Fragmented"]
+## Two-letter labels for reduced-motion mode (14.5).
+const PARTICLE_STATE_ABBREVIATIONS: Array[String] = ["Dr", "Ex", "De", "Re", "Fr"]
+
+## Level-file keys for operator types.
+const OP_TYPE_KEYS: Array[String] = ["adder", "subtractor", "multiplier", "divider"]
+const OP_NAMES: Array[String] = ["Adder", "Subtractor", "Multiplier", "Divider"]
+## ASCII symbols, also used in combo sequences and traces.
+const OP_SYMBOLS: Array[String] = ["+", "-", "*", "/"]
+const OP_COLORS: Array[Color] = [
+	Color("#f59e0b"), Color("#06b6d4"), Color("#ec4899"), Color("#10b981"),
+]
+
+const COLOR_BACKGROUND: Color = Color("#0a0a1a")
+const COLOR_GRID_LINES: Color = Color("#1a1a3a")
+const COLOR_EQUILIBRIUM: Color = Color("#34d399")
+const COLOR_OVERLOAD: Color = Color("#dc2626")
+const COLOR_STASIS: Color = Color("#6b7280")
+## High contrast mode (14.6).
+const COLOR_BACKGROUND_HIGH_CONTRAST: Color = Color("#1a1a1a")
+const COLOR_GRID_LINES_HIGH_CONTRAST: Color = Color("#3a3a6a")
+
+const CELL_KIND_NAMES: Array[String] = ["empty", "wall", "source", "collector"]
+
+# ----------------------------------------------------------------------------
+# Directions. Grid y grows downwards, so "up" is (0, -1).
+# ----------------------------------------------------------------------------
+
+const DIR_UP: Vector2i = Vector2i(0, -1)
+const DIR_RIGHT: Vector2i = Vector2i(1, 0)
+const DIR_DOWN: Vector2i = Vector2i(0, 1)
+const DIR_LEFT: Vector2i = Vector2i(-1, 0)
+## The four directions in clockwise order starting from up.
+const DIRECTIONS: Array[Vector2i] = [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
+## Level-file keys, same order as DIRECTIONS.
+const DIRECTION_KEYS: Array[String] = ["up", "right", "down", "left"]
+const DIRECTION_ARROWS: Array[String] = ["^", ">", "v", "<"]
+
+# ----------------------------------------------------------------------------
+# Combos (15.4)
+# ----------------------------------------------------------------------------
+
+const COMBO_PERFECT_LOOP: StringName = &"perfect_loop"
+const COMBO_QUANTUM_COLLAPSE: StringName = &"quantum_collapse"
+const COMBO_FRAGMENT_GATHER_RESOLVE: StringName = &"fragment_gather_resolve"
+const COMBO_FULL_SPECTRUM: StringName = &"full_spectrum"
+
+## Combo table. `sequence` lists OpType values in the order they must have acted
+## on a particle. `id` is what level files use in "required_combos"; `name` is
+## the display name.
+const COMBOS: Array[Dictionary] = [
+	{
+		"id": &"perfect_loop", "name": "Perfect Loop",
+		"sequence": [OpType.ADDER, OpType.SUBTRACTOR],
+		"multiplier": 2, "bonus": 50,
+	},
+	{
+		"id": &"quantum_collapse", "name": "Quantum Collapse",
+		"sequence": [OpType.MULTIPLIER, OpType.SUBTRACTOR],
+		"multiplier": 2, "bonus": 75,
+	},
+	{
+		"id": &"fragment_gather_resolve", "name": "Fragment-Gather-Resolve",
+		"sequence": [OpType.DIVIDER, OpType.ADDER, OpType.SUBTRACTOR],
+		"multiplier": 3, "bonus": 150,
+	},
+	{
+		"id": &"full_spectrum", "name": "Full Spectrum",
+		"sequence": [OpType.DIVIDER, OpType.ADDER, OpType.MULTIPLIER, OpType.SUBTRACTOR],
+		"multiplier": 5, "bonus": 400,
+	},
+]
+
+
+# ----------------------------------------------------------------------------
+# Direction helpers
+# ----------------------------------------------------------------------------
+
+## "up" / "down" / "left" / "right" (any case) -> unit vector.
+## Returns Vector2i.ZERO for anything else.
+static func dir_from_name(text: String) -> Vector2i:
+	var index: int = DIRECTION_KEYS.find(text.strip_edges().to_lower())
+	if index < 0:
+		return Vector2i.ZERO
+	return DIRECTIONS[index]
+
+
+## Unit vector -> "up" / "right" / "down" / "left"; "" for an invalid vector.
+static func dir_name(dir: Vector2i) -> String:
+	var index: int = DIRECTIONS.find(dir)
+	if index < 0:
+		return ""
+	return DIRECTION_KEYS[index]
+
+
+## Unit vector -> "^" / ">" / "v" / "<"; "?" for an invalid vector.
+static func dir_arrow(dir: Vector2i) -> String:
+	var index: int = DIRECTIONS.find(dir)
+	if index < 0:
+		return "?"
+	return DIRECTION_ARROWS[index]
+
+
+## True for one of the four unit directions.
+static func is_valid_dir(dir: Vector2i) -> bool:
+	return DIRECTIONS.has(dir)
+
+
+## Next direction clockwise (up -> right -> down -> left -> up).
+## An invalid vector returns DIR_RIGHT.
+static func rotate_cw(dir: Vector2i) -> Vector2i:
+	var index: int = DIRECTIONS.find(dir)
+	if index < 0:
+		return DIR_RIGHT
+	return DIRECTIONS[(index + 1) % 4]
+
+
+## Next direction counter-clockwise. An invalid vector returns DIR_RIGHT.
+static func rotate_ccw(dir: Vector2i) -> Vector2i:
+	var index: int = DIRECTIONS.find(dir)
+	if index < 0:
+		return DIR_RIGHT
+	return DIRECTIONS[(index + 3) % 4]
+
+
+## Rotation in radians for drawing something that points right by default.
+static func dir_angle(dir: Vector2i) -> float:
+	return Vector2(dir).angle()
+
+
+# ----------------------------------------------------------------------------
+# Particle helpers
+# ----------------------------------------------------------------------------
+
+## "red" / "blue" / "green" / "yellow" (any case) -> ParticleType; -1 if unknown.
+static func particle_type_from_name(text: String) -> int:
+	return PARTICLE_TYPE_KEYS.find(text.strip_edges().to_lower())
+
+
+## ParticleType -> level-file key ("red"); "" if out of range.
+static func particle_type_key(type: int) -> String:
+	if type < 0 or type >= PARTICLE_TYPE_COUNT:
+		return ""
+	return PARTICLE_TYPE_KEYS[type]
+
+
+## ParticleType -> display name ("Red"); "?" if out of range.
+static func particle_type_name(type: int) -> String:
+	if type < 0 or type >= PARTICLE_TYPE_COUNT:
+		return "?"
+	return PARTICLE_TYPE_NAMES[type]
+
+
+## Next type in the Divider cycle red -> blue -> green -> yellow -> red.
+static func next_particle_type(type: int) -> int:
+	return posmod(type + 1, PARTICLE_TYPE_COUNT)
+
+
+## Particle colour for the given SettingsManager.color_blind_mode
+## (&"off", &"deuteranopia", &"protanopia", &"tritanopia").
+static func particle_color(type: int, color_blind_mode: StringName = &"off") -> Color:
+	var index: int = clampi(type, 0, PARTICLE_TYPE_COUNT - 1)
+	match color_blind_mode:
+		&"deuteranopia":
+			return PARTICLE_COLORS_DEUTERANOPIA[index]
+		&"protanopia":
+			return PARTICLE_COLORS_PROTANOPIA[index]
+		&"tritanopia":
+			return PARTICLE_COLORS_TRITANOPIA[index]
+	return PARTICLE_COLORS[index]
+
+
+## ParticleType -> shape id (&"circle", &"square", &"triangle", &"diamond").
+static func particle_shape(type: int) -> StringName:
+	return PARTICLE_SHAPES[clampi(type, 0, PARTICLE_TYPE_COUNT - 1)]
+
+
+## ParticleType -> pattern id (&"solid", &"hatch", &"dots", &"stripes").
+static func particle_pattern(type: int) -> StringName:
+	return PARTICLE_PATTERNS[clampi(type, 0, PARTICLE_TYPE_COUNT - 1)]
+
+
+## ParticleState -> display name ("Refined"); "?" if out of range.
+static func state_name(state: int) -> String:
+	if state < 0 or state >= PARTICLE_STATE_NAMES.size():
+		return "?"
+	return PARTICLE_STATE_NAMES[state]
+
+
+## ParticleState -> two-letter abbreviation ("Re"); "?" if out of range.
+static func state_abbreviation(state: int) -> String:
+	if state < 0 or state >= PARTICLE_STATE_ABBREVIATIONS.size():
+		return "?"
+	return PARTICLE_STATE_ABBREVIATIONS[state]
+
+
+## Cells moved per cascade step for a particle in the given state.
+static func speed_for_state(state: int) -> int:
+	return EXCITED_SPEED if state == ParticleState.EXCITED else 1
+
+
+## Screen-reader description, e.g. "Red circle particle, density 5, drifting".
+static func describe_particle(type: int, density: int, state: int) -> String:
+	return "%s %s particle, density %d, %s" % [
+		particle_type_name(type),
+		PARTICLE_SHAPE_NAMES[clampi(type, 0, PARTICLE_TYPE_COUNT - 1)],
+		density,
+		state_name(state).to_lower(),
+	]
+
+
+# ----------------------------------------------------------------------------
+# Operator helpers
+# ----------------------------------------------------------------------------
+
+## "adder" / "subtractor" / "multiplier" / "divider" (any case), or the symbols
+## "+", "-", "*", "/" -> OpType; -1 if unknown.
+static func op_type_from_name(text: String) -> int:
+	var key: String = text.strip_edges().to_lower()
+	var index: int = OP_TYPE_KEYS.find(key)
+	if index < 0:
+		index = OP_SYMBOLS.find(key)
+	return index
+
+
+## OpType -> level-file key ("adder"); "" if out of range.
+static func op_type_key(op_type: int) -> String:
+	if op_type < 0 or op_type >= OP_TYPE_COUNT:
+		return ""
+	return OP_TYPE_KEYS[op_type]
+
+
+## OpType -> display name ("Adder"); "?" if out of range.
+static func op_name(op_type: int) -> String:
+	if op_type < 0 or op_type >= OP_TYPE_COUNT:
+		return "?"
+	return OP_NAMES[op_type]
+
+
+## OpType -> "+", "-", "*", "/"; "?" if out of range.
+static func op_symbol(op_type: int) -> String:
+	if op_type < 0 or op_type >= OP_TYPE_COUNT:
+		return "?"
+	return OP_SYMBOLS[op_type]
+
+
+## OpType -> tile colour (spec 8.1).
+static func op_color(op_type: int) -> Color:
+	return OP_COLORS[clampi(op_type, 0, OP_TYPE_COUNT - 1)]
+
+
+## True for a valid OpType value.
+static func is_valid_op_type(op_type: int) -> bool:
+	return op_type >= 0 and op_type < OP_TYPE_COUNT
+
+
+## True for a valid ParticleType value.
+static func is_valid_particle_type(type: int) -> bool:
+	return type >= 0 and type < PARTICLE_TYPE_COUNT
+
+
+# ----------------------------------------------------------------------------
+# Combo helpers
+# ----------------------------------------------------------------------------
+
+## "Perfect Loop", "perfect-loop", "PERFECT_LOOP" -> &"perfect_loop".
+## Does not check that the combo exists; see combo_by_id().
+static func normalize_combo_id(text: String) -> StringName:
+	var key: String = text.strip_edges().to_lower().replace(" ", "_").replace("-", "_")
+	return StringName(key)
+
+
+## Combo table entry for an id, or an empty Dictionary if there is none.
+static func combo_by_id(id: StringName) -> Dictionary:
+	for combo: Dictionary in COMBOS:
+		var combo_id: StringName = combo["id"]
+		if combo_id == id:
+			return combo
+	return {}
+
+
+## Display name for a combo id ("Perfect Loop"); the id itself if unknown.
+static func combo_name(id: StringName) -> String:
+	var combo: Dictionary = combo_by_id(id)
+	if combo.is_empty():
+		return String(id)
+	var display: String = combo["name"]
+	return display
+
+
+## The combo whose sequence is the LONGEST suffix of `sequence` (a list of
+## OpType values: a particle's history plus the operator acting now).
+## Returns the COMBOS entry, or an empty Dictionary when nothing matches.
+## Example: [DIVIDER, ADDER, SUBTRACTOR] matches Fragment-Gather-Resolve, not
+## the shorter Perfect Loop.
+static func match_combo(sequence: PackedInt32Array) -> Dictionary:
+	var best: Dictionary = {}
+	var best_length: int = 0
+	for combo: Dictionary in COMBOS:
+		var combo_sequence: Array = combo["sequence"]
+		var length: int = combo_sequence.size()
+		if length <= best_length or length > sequence.size():
+			continue
+		var offset: int = sequence.size() - length
+		var matches: bool = true
+		for i: int in length:
+			var expected: int = combo_sequence[i]
+			if sequence[offset + i] != expected:
+				matches = false
+				break
+		if matches:
+			best = combo
+			best_length = length
+	return best
+
+
+## How far `sequence` has progressed towards any combo: the length of the
+## longest suffix of `sequence` that is a prefix of some combo sequence.
+## Used by the Adder to pick which input's history a merged particle inherits.
+static func combo_progress(sequence: PackedInt32Array) -> int:
+	var best: int = 0
+	for combo: Dictionary in COMBOS:
+		var combo_sequence: Array = combo["sequence"]
+		var max_length: int = mini(combo_sequence.size(), sequence.size())
+		for length: int in range(max_length, best, -1):
+			var offset: int = sequence.size() - length
+			var matches: bool = true
+			for i: int in length:
+				var expected: int = combo_sequence[i]
+				if sequence[offset + i] != expected:
+					matches = false
+					break
+			if matches:
+				best = length
+				break
+	return best
+
+
+## Operator history -> "/ + -" (for logs, traces and the debug overlay).
+static func chain_to_string(chain: PackedInt32Array) -> String:
+	var parts: PackedStringArray = PackedStringArray()
+	for op_type: int in chain:
+		parts.append(op_symbol(op_type))
+	return " ".join(parts)
+
+
+# ----------------------------------------------------------------------------
+# Misc
+# ----------------------------------------------------------------------------
+
+## World (1-5) that level number `n` (1-25) belongs to.
+static func world_of(level_number: int) -> int:
+	return clampi((level_number - 1) / LEVELS_PER_WORLD + 1, 1, WORLD_COUNT)
+
+
+## Copy of DEFAULT_ENTROPY_WEIGHTS that is safe to modify.
+static func default_entropy_weights() -> Dictionary:
+	return DEFAULT_ENTROPY_WEIGHTS.duplicate()

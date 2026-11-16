@@ -1,0 +1,158 @@
+extends HBoxContainer
+## Operator tray: one button per operator type showing its tile, its keyboard
+## shortcut (1-4 by default; the key currently bound to select_op_N, from
+## KeyBindings) and how many are left in stock. Pressing a button emits
+## operator_chosen; the board arms that type and tells the tray with
+## set_armed(). Call refresh_key_hints() after the bindings change.
+##
+##     const OperatorTray := preload("res://src/ui/operator_tray.gd")
+##
+## Each button's accessibility_name is "Adder operator, 2 remaining. Press to
+## select." (spec 14.2) and is updated by set_stock().
+
+## A tray button was pressed. `op_type` is GameTypes.OpType.
+signal operator_chosen(op_type: int)
+
+const GameTypes := preload("res://src/systems/game_types.gd")
+const ThemePalette := preload("res://src/ui/theme_palette.gd")
+const OperatorView := preload("res://src/operators/operator_view.gd")
+const KeyBindings := preload("res://src/systems/key_bindings.gd")
+
+const OPERATOR_HELP: Array[String] = [
+	"Merges particles of the same type that arrive together.",
+	"Shatters density 1 to 2, refines 3 to 4, collapses 5 and above into a refined particle.",
+	"Duplicates a particle into excited copies.",
+	"Splits a particle into fragments of density 1 to 2, alternating types.",
+]
+
+var _buttons: Array[Button] = []
+var _remaining: Array[int] = [0, 0, 0, 0]
+var _totals: Array[int] = [0, 0, 0, 0]
+var _armed: int = -1
+var _locked: bool = false
+
+
+func _init() -> void:
+	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	add_theme_constant_override(&"separation", 8)
+
+
+func _ready() -> void:
+	for op_type: int in GameTypes.OP_TYPE_COUNT:
+		var button: Button = Button.new()
+		button.name = "%sButton" % GameTypes.op_name(op_type)
+		button.focus_mode = Control.FOCUS_ALL
+		button.toggle_mode = true
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.pressed.connect(_on_button_pressed.bind(op_type))
+		button.draw.connect(_draw_button.bind(button, op_type))
+		add_child(button)
+		_buttons.append(button)
+	apply_theme()
+	_refresh()
+
+
+## Sets the stock numbers: `remaining[op_type]` left of `totals[op_type]`.
+func set_stock(remaining: Array[int], totals: Array[int]) -> void:
+	for op_type: int in GameTypes.OP_TYPE_COUNT:
+		_remaining[op_type] = remaining[op_type] if op_type < remaining.size() else 0
+		_totals[op_type] = totals[op_type] if op_type < totals.size() else 0
+	_refresh()
+
+
+## Highlights the armed operator type (-1 for none).
+func set_armed(op_type: int) -> void:
+	_armed = op_type
+	_refresh()
+
+
+## Disables the buttons while the cascade replays.
+func set_locked(locked: bool) -> void:
+	_locked = locked
+	_refresh()
+
+
+## The button of an operator type (for focus links), or null.
+func button_for(op_type: int) -> Button:
+	if op_type < 0 or op_type >= _buttons.size():
+		return null
+	return _buttons[op_type]
+
+
+## Operators of `op_type` left in stock, as shown.
+func stock_shown(op_type: int) -> int:
+	if op_type < 0 or op_type >= _remaining.size():
+		return 0
+	return _remaining[op_type]
+
+
+## Re-reads the shortcut keys shown on the buttons and in their descriptions.
+func refresh_key_hints() -> void:
+	_refresh()
+
+
+## The key that arms `op_type` right now ("1"), "" when it has none.
+static func shortcut_key(op_type: int) -> String:
+	if op_type < 0 or op_type >= KeyBindings.SELECT_OPS.size():
+		return ""
+	return KeyBindings.label(KeyBindings.SELECT_OPS[op_type])
+
+
+## Re-reads font scale and colours.
+func apply_theme() -> void:
+	# Grows with the font scale, but four buttons must still fit the HUD panel.
+	var side: float = clampf(44.0 * ThemePalette.font_scale() + 12.0, ThemePalette.MIN_TOUCH_TARGET + 12.0, 78.0)
+	for op_type: int in _buttons.size():
+		var button: Button = _buttons[op_type]
+		button.custom_minimum_size = Vector2(side, side + 10.0)
+		ThemePalette.style_button(button, 16, ThemePalette.operator_color(op_type))
+		button.queue_redraw()
+
+
+func _refresh() -> void:
+	for op_type: int in _buttons.size():
+		var button: Button = _buttons[op_type]
+		button.set_pressed_no_signal(op_type == _armed)
+		button.disabled = _locked
+		var name_text: String = GameTypes.op_name(op_type)
+		button.accessibility_name = "%s operator, %d remaining. Press to select." % [name_text, _remaining[op_type]]
+		var key: String = shortcut_key(op_type)
+		var description: String = OPERATOR_HELP[op_type]
+		if not key.is_empty():
+			description += " Shortcut: key %s." % key
+		if op_type == _armed:
+			description = "Selected. " + description
+		if _totals[op_type] <= 0:
+			description = "Not available on this level. " + description
+		button.accessibility_description = description
+		if key.is_empty():
+			button.tooltip_text = "%s: %s" % [name_text, OPERATOR_HELP[op_type]]
+		else:
+			button.tooltip_text = "%s (%s): %s" % [name_text, key, OPERATOR_HELP[op_type]]
+		button.queue_redraw()
+
+
+func _on_button_pressed(op_type: int) -> void:
+	# The board decides whether the type really gets armed.
+	_buttons[op_type].set_pressed_no_signal(op_type == _armed)
+	operator_chosen.emit(op_type)
+
+
+func _draw_button(button: Button, op_type: int) -> void:
+	var area: Vector2 = button.size
+	var left: int = _remaining[op_type]
+	var available: bool = left > 0 and not _locked
+	var alpha: float = 1.0 if available else 0.35
+	var count_size: int = ThemePalette.font_size(15)
+	var tile_side: float = minf(area.x - 10.0, area.y - float(count_size) - 12.0)
+	var tile: Rect2 = Rect2(Vector2((area.x - tile_side) * 0.5, 4.0), Vector2(tile_side, tile_side))
+	OperatorView.draw_operator(button, tile, op_type, Vector2i.ZERO, alpha, op_type == _armed)
+	var face: Font = ThemePalette.font()
+	var baseline: float = area.y - 5.0 - face.get_descent(count_size)
+	var count_color: Color = ThemePalette.text() if left > 0 else ThemePalette.danger()
+	button.draw_string(face, Vector2(0.0, baseline), "x%d" % left, HORIZONTAL_ALIGNMENT_CENTER, area.x, count_size, count_color)
+	# Keyboard shortcut in the corner.
+	var key_size: int = ThemePalette.font_size(11)
+	var key: String = shortcut_key(op_type)
+	if not key.is_empty():
+		button.draw_string(face, Vector2(5.0, 3.0 + face.get_ascent(key_size)), key, HORIZONTAL_ALIGNMENT_LEFT, area.x - 10.0, key_size, ThemePalette.text_dim())

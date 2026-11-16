@@ -20,6 +20,12 @@ config/icon="res://icon.svg"
 MCPRuntime="*uid://bm2tv8jnhqbal"
 AudioInit="*res://src/autoload/audio_init.gd"
 SettingsManager="*res://src/autoload/settings_manager.gd"
+GameEvents="*res://src/autoload/game_events.gd"
+SaveManager="*res://src/levels/save_manager.gd"
+LevelManager="*res://src/levels/level_manager.gd"
+AudioManager="*res://src/systems/audio_manager.gd"
+GodotAIBridgeRuntime="*uid://d2f6gyik3qkuk"
+GodotARIA="*uid://bfw5kla2bucak"
 
 [display]
 
@@ -27,7 +33,10 @@ window/size/viewport_width=1280
 window/size/viewport_height=720
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
-window/handheld/orientation=0
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/godot-aria/plugin.cfg", "res://addons/godot_ai_bridge/plugin.cfg", "res://addons/godot_mcp/plugin.cfg")
 
 [input]
 

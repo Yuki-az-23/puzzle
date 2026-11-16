@@ -1,0 +1,33 @@
+{
+  "id": "level_01",
+  "number": 1,
+  "name": "First Pulse",
+  "world": 1,
+  "intro": "Particles fly straight out of the source. An Adder [+] sends everything that reaches it the way it points, and adds particles that arrive together into one denser particle.",
+  "hint": "The Adder belongs somewhere in the particles' row: which cell lines up with the collector?",
+  "grid_size": [6, 6],
+  "operators_available": {
+    "adder": 2,
+    "subtractor": 0,
+    "multiplier": 0,
+    "divider": 0
+  },
+  "sources": [
+    {"position": [0, 2], "type": "red", "direction": "right", "density": 1, "wave": [1, 2, 3]}
+  ],
+  "collection_zones": [
+    {"position": [4, 5], "accepts": ["red"], "required": 3}
+  ],
+  "obstacles": [],
+  "entropy": null,
+  "turns": 3,
+  "stars": {
+    "1_star": 120,
+    "2_star": 250,
+    "3_star": 360
+  },
+  "_design": "One bend: a single Adder at [4,2] facing down. Best 410 = 60 density points + 3 perfect turns + 50 for the spare Adder. A two-Adder detour scores 360 and still earns 3 stars; required 3 of 6 lets the player get the first two pulses wrong.",
+  "solution": [
+    {"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [4, 2], "dir": "down"}]}
+  ]
+}

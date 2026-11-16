@@ -1,0 +1,43 @@
+{
+  "id": "level_03",
+  "number": 3,
+  "name": "Meeting Point",
+  "world": 1,
+  "intro": "Two streams that reach an Adder at the same moment merge as well, but only if they share a colour. A different colour is turned by the Adder and never merged.",
+  "hint": "Blue joins on the second turn and falls through the cell where the two reds meet, so turn it aside before it gets there.",
+  "grid_size": [7, 7],
+  "operators_available": {
+    "adder": 3,
+    "subtractor": 0,
+    "multiplier": 0,
+    "divider": 0
+  },
+  "sources": [
+    {"position": [0, 3], "type": "red", "direction": "right", "density": 1, "wave": [1, 2, 2]},
+    {"position": [6, 3], "type": "red", "direction": "left", "density": 1, "wave": [1, 2, 2]},
+    {"position": [3, 0], "type": "blue", "direction": "down", "density": 1, "wave": [0, 2, 3]}
+  ],
+  "collection_zones": [
+    {"position": [3, 6], "accepts": ["red"], "required": 6},
+    {"position": [1, 5], "accepts": ["blue"], "required": 3}
+  ],
+  "obstacles": [],
+  "entropy": null,
+  "turns": 3,
+  "stars": {
+    "1_star": 130,
+    "2_star": 270,
+    "3_star": 400
+  },
+  "_design": "Turn 0 is reds only: one Adder at [3,3] facing down merges both in step 3. From turn 1 blue drops through [3,3] too, and its obvious bend at [3,5] sits on the reds' way out. Five 3-Adder answers: blue leaves column 3 on row 1 or 2, or the reds turn off-centre and come in along the bottom row. Best 450.",
+  "solution": [
+    {"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [3, 3], "dir": "down"}]},
+    {
+      "turn": 1,
+      "actions": [
+        {"op": "place", "type": "adder", "pos": [3, 1], "dir": "left"},
+        {"op": "place", "type": "adder", "pos": [1, 1], "dir": "down"}
+      ]
+    }
+  ]
+}

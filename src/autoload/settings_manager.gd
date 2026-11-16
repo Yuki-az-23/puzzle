@@ -1,15 +1,34 @@
 extends Node
-## Accessibility settings.
+## Accessibility settings and keyboard bindings (autoload "SettingsManager").
 ##
-## Values start from system preferences (web media queries). Only settings the
-## player has explicitly changed are written to disk, so untouched settings keep
-## following the system preference on later launches.
+## Accessibility values start from system preferences (web media queries).
+## Only settings the player has explicitly changed are written to disk, so
+## untouched settings keep following the system preference on later launches.
 ## Change values through the set_* methods so listeners and the save stay in sync.
+##
+## Keyboard bindings: `key_bindings` is the live KeyBindings object (spec
+## 15.9; src/systems/key_bindings.gd holds the rules). Change it through its
+## own methods (rebind, add_key, clear, reset_action, reset_all); this node
+## then saves it and emits key_bindings_changed, and GameEvents copies it into
+## the InputMap. Only actions that differ from their defaults are stored.
+##
+## File: user://settings.cfg (ConfigFile), section "accessibility" plus
+## section "controls" (action id = [physical keycodes]). It is read
+## defensively: a file that cannot be parsed, a value of the wrong type, an
+## unknown action or an unusable key logs a warning and falls back to the
+## default, never an error. Saves are debounced by half a second and written
+## at once when the window closes or loses focus; flush() writes right away.
 
 signal setting_changed(key: StringName, value: Variant)
+## The keys of `action` changed (&"" = several actions, e.g. a reset or a
+## reload). Emitted after the bindings object itself has changed.
+signal key_bindings_changed(action: StringName)
+
+const KeyBindings := preload("res://src/systems/key_bindings.gd")
 
 const SETTINGS_PATH: String = "user://settings.cfg"
 const SECTION: String = "accessibility"
+const SECTION_CONTROLS: String = "controls"
 const SAVE_DEBOUNCE_SEC: float = 0.5
 const FONT_SCALE_MIN: float = 0.8
 const FONT_SCALE_MAX: float = 2.0
@@ -23,16 +42,29 @@ const SETTING_REDUCED_MOTION: StringName = &"reduced_motion"
 const SETTING_COLOR_BLIND_MODE: StringName = &"color_blind_mode"
 const SETTING_SR_ANNOUNCEMENTS: StringName = &"sr_announcements"
 
+## Where the settings live. Tests point this at a scratch file before
+## load_from_disk(), so the player's file is never read or written by them.
+var settings_path: String = SETTINGS_PATH
+
 var high_contrast_mode: bool = false
 var font_scale: float = 1.0
 var reduced_motion: bool = false
 var color_blind_mode: StringName = &"off"
 var sr_announcements: bool = true
 
+## The player's keyboard bindings. Always the same object; see the header.
+var key_bindings: KeyBindings = KeyBindings.new()
+
 ## Settings the player has explicitly chosen; only these are persisted.
 var _overrides: Dictionary[StringName, bool] = {}
 var _save_pending: bool = false
 var _save_timer: Timer
+## True while load_from_disk() fills the bindings: nothing to save then.
+var _loading: bool = false
+
+
+func _init() -> void:
+	key_bindings.changed.connect(_on_key_bindings_changed)
 
 
 func _ready() -> void:
@@ -43,8 +75,13 @@ func _ready() -> void:
 	_save_timer.timeout.connect(_save_settings)
 	add_child(_save_timer)
 
-	_detect_system_preferences()
-	_load_settings()
+	KeyBindings.set_active(key_bindings)
+	load_from_disk()
+
+
+func _exit_tree() -> void:
+	if KeyBindings.active() == key_bindings:
+		KeyBindings.set_active(null)
 
 
 func _notification(what: int) -> void:
@@ -97,14 +134,45 @@ func flush() -> void:
 		_save_settings()
 
 
+## (Re)reads `settings_path`: every value goes back to its default (or the
+## system preference), then the file is applied on top. Called at startup; a
+## test calls it again after changing `settings_path`. A pending save is
+## dropped, so flush() first when it matters. Emits key_bindings_changed when
+## the bindings differ afterwards, but not setting_changed.
+func load_from_disk() -> void:
+	if _save_timer != null:
+		_save_timer.stop()
+	_save_pending = false
+	_overrides.clear()
+	high_contrast_mode = false
+	font_scale = 1.0
+	reduced_motion = false
+	color_blind_mode = &"off"
+	sr_announcements = true
+	_detect_system_preferences()
+	_load_settings()
+
+
 func _commit(key: StringName, value: Variant, changed: bool) -> void:
 	var newly_overridden: bool = not _overrides.has(key)
 	_overrides[key] = true
 	if changed:
 		setting_changed.emit(key, value)
 	if changed or newly_overridden:
-		_save_pending = true
+		_request_save()
+
+
+func _request_save() -> void:
+	_save_pending = true
+	# Outside the tree (unit tests) there is no timer: flush() writes.
+	if _save_timer != null:
 		_save_timer.start()
+
+
+func _on_key_bindings_changed(action: StringName) -> void:
+	if not _loading:
+		_request_save()
+	key_bindings_changed.emit(action)
 
 
 func _detect_system_preferences() -> void:
@@ -120,7 +188,8 @@ func _media_query_matches(query: String) -> bool:
 
 
 func _save_settings() -> void:
-	_save_timer.stop()
+	if _save_timer != null:
+		_save_timer.stop()
 	_save_pending = false
 
 	var values: Dictionary[StringName, Variant] = {
@@ -133,20 +202,25 @@ func _save_settings() -> void:
 	var config := ConfigFile.new()
 	for key: StringName in _overrides:
 		config.set_value(SECTION, String(key), values[key])
+	var bindings: Dictionary = key_bindings.to_data()
+	for action: String in bindings:
+		config.set_value(SECTION_CONTROLS, action, bindings[action])
 
-	var err: Error = config.save(SETTINGS_PATH)
+	var err: Error = config.save(settings_path)
 	if err != OK:
 		push_warning("SettingsManager: could not save settings (%s)" % error_string(err))
 
 
 func _load_settings() -> void:
 	var config := ConfigFile.new()
-	var err: Error = config.load(SETTINGS_PATH)
-	if err == ERR_FILE_NOT_FOUND:
-		return
+	var err: Error = config.load(settings_path)
 	if err != OK:
-		push_warning("SettingsManager: could not read settings (%s), using defaults" % error_string(err))
+		# No file, or one that cannot be read: everything keeps its default.
+		_load_key_bindings(null)
+		if err != ERR_FILE_NOT_FOUND:
+			push_warning("SettingsManager: could not read settings (%s), using defaults" % error_string(err))
 		return
+	_load_key_bindings(config)
 
 	var value: Variant = _read(config, SETTING_HIGH_CONTRAST, [TYPE_BOOL])
 	if value != null:
@@ -176,6 +250,21 @@ func _load_settings() -> void:
 	if value != null:
 		sr_announcements = value
 		_overrides[SETTING_SR_ANNOUNCEMENTS] = true
+
+
+## Fills `key_bindings` from the "controls" section (defaults when `config`
+## is null or has no such section). Whatever cannot be used is skipped with a
+## warning; see KeyBindings.from_data().
+func _load_key_bindings(config: ConfigFile) -> void:
+	var data: Dictionary = {}
+	if config != null and config.has_section(SECTION_CONTROLS):
+		for action: String in config.get_section_keys(SECTION_CONTROLS):
+			data[action] = config.get_value(SECTION_CONTROLS, action)
+	_loading = true
+	var warnings: PackedStringArray = key_bindings.from_data(data)
+	_loading = false
+	for warning: String in warnings:
+		push_warning("SettingsManager: key bindings: %s" % warning)
 
 
 ## Returns the stored value, or null when it is missing or has the wrong type.

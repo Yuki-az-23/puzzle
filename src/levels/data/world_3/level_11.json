@@ -1,0 +1,47 @@
+{
+  "id": "level_11",
+  "number": 11,
+  "name": "Echo",
+  "world": 3,
+  "intro": "New operator: the Multiplier. A density 1 particle that enters it leaves as two copies. Every copy pushes chaos up, so make only as many as the collector needs.",
+  "hint": "Order matters: an Adder placed after the Multiplier gathers the copies, an Adder placed before it leaves nothing small to copy.",
+  "grid_size": [8, 8],
+  "operators_available": {
+    "adder": 1,
+    "subtractor": 0,
+    "multiplier": 2,
+    "divider": 0
+  },
+  "sources": [
+    {"position": [0, 1], "type": "red", "direction": "right", "density": 1, "wave": [2, 2, 3]}
+  ],
+  "collection_zones": [
+    {"position": [4, 6], "accepts": ["red"], "required": 14}
+  ],
+  "obstacles": [
+    {"position": [4, 3], "type": "wall"}
+  ],
+  "entropy": {
+    "equilibrium_min": 30,
+    "equilibrium_max": 70,
+    "overload_threshold": 95,
+    "stagnation_threshold": 5,
+    "start": 46
+  },
+  "turns": 3,
+  "stars": {
+    "1_star": 210,
+    "2_star": 410,
+    "3_star": 620
+  },
+  "_comment_solution": "Multiplier first, Adder second, every turn: 2 -> 4 copies -> density 4 (40 + 100 perfect), again (140), 3 -> 6 (60 + 100). Chaos 46 -> 52 -> 58 -> 67. End: +50 (one Multiplier in stock) +200 near-miss. Total 690. Adder first delivers only 7 of 14; two Multipliers in a row end above the equilibrium zone.",
+  "solution": [
+    {
+      "turn": 0,
+      "actions": [
+        {"op": "place", "type": "multiplier", "pos": [6, 1], "dir": "down"},
+        {"op": "place", "type": "adder", "pos": [6, 6], "dir": "left"}
+      ]
+    }
+  ]
+}

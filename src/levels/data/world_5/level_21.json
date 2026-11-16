@@ -1,0 +1,31 @@
+{
+  "id": "level_21",
+  "number": 21,
+  "name": "Knife Edge",
+  "world": 5,
+  "intro": "The green band is now only a few points wide. Too much order fails just like too much chaos, so every operator on the board has to be weighed against the others.",
+  "hint": "Heavy particles can be refined one by one before they are merged; light ones must be merged first.",
+  "grid_size": [10, 10],
+  "operators_available": {"adder": 2, "subtractor": 2, "multiplier": 1, "divider": 1},
+  "sources": [
+    {"position": [0, 2], "type": "red", "direction": "right", "density": 3, "wave": [2, 2, 2]},
+    {"position": [0, 7], "type": "blue", "direction": "right", "density": 1, "wave": [4, 4, 4]}
+  ],
+  "collection_zones": [
+    {"position": [9, 5], "accepts": ["red"], "required": 9},
+    {"position": [9, 4], "accepts": ["blue"], "required": 12}
+  ],
+  "obstacles": [],
+  "entropy": {"equilibrium_min": 47, "equilibrium_max": 53, "overload_threshold": 70, "stagnation_threshold": 30, "start": 50},
+  "turns": 3,
+  "stars": {"1_star": 1100, "2_star": 2250, "3_star": 3400},
+  "solution": [
+    {"turn": 0, "actions": [
+      {"op": "place", "type": "subtractor", "pos": [3, 2], "dir": "down"},
+      {"op": "place", "type": "adder", "pos": [3, 5], "dir": "right"},
+      {"op": "place", "type": "divider", "pos": [2, 7], "dir": "right"},
+      {"op": "place", "type": "adder", "pos": [5, 7], "dir": "up"},
+      {"op": "place", "type": "subtractor", "pos": [5, 4], "dir": "right"}
+    ]}
+  ]
+}

@@ -1,0 +1,49 @@
+{
+  "id": "level_17",
+  "number": 17,
+  "name": "Colour Shift",
+  "world": 4,
+  "intro": "Divided pieces shift one step along the colour cycle: red, blue, green, yellow, then back to red. A collector rejects colours it does not accept, so make the colour each collector wants.",
+  "hint": "No source can feed the collector nearest to it: yellow is the colour that turns into red.",
+  "grid_size": [9, 9],
+  "operators_available": {
+    "adder": 2,
+    "subtractor": 0,
+    "multiplier": 0,
+    "divider": 2
+  },
+  "sources": [
+    {"position": [0, 2], "type": "red", "direction": "right", "density": 4, "wave": [1, 1]},
+    {"position": [0, 6], "type": "yellow", "direction": "right", "density": 4, "wave": [1, 1]}
+  ],
+  "collection_zones": [
+    {"position": [3, 0], "accepts": ["red"], "required": 4},
+    {"position": [6, 8], "accepts": ["blue"], "required": 4}
+  ],
+  "obstacles": [
+    {"position": [3, 4], "type": "wall"}
+  ],
+  "entropy": {
+    "equilibrium_min": 30,
+    "equilibrium_max": 70,
+    "overload_threshold": 95,
+    "stagnation_threshold": 5,
+    "start": 40
+  },
+  "turns": 2,
+  "stars": {
+    "1_star": 40,
+    "2_star": 80,
+    "3_star": 115
+  },
+  "solution": [
+    {
+      "turn": 0,
+      "actions": [
+        {"op": "place", "type": "divider", "pos": [6, 2], "dir": "down"},
+        {"op": "place", "type": "divider", "pos": [5, 6], "dir": "up"},
+        {"op": "place", "type": "adder", "pos": [5, 0], "dir": "left"}
+      ]
+    }
+  ]
+}

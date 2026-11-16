@@ -1,0 +1,77 @@
+{
+  "id": "level_05",
+  "number": 5,
+  "name": "Critical Mass",
+  "world": 1,
+  "intro": "A particle holds at most 9 density: merge more than that and the surplus is destroyed. The wave is different every turn, so read the preview and re-arrange your Adders before each pulse.",
+  "hint": "When the two red stacks add up to more than 9, keep them from reaching an Adder at the same moment: give one a longer road, or its own way into the collector.",
+  "grid_size": [8, 8],
+  "operators_available": {
+    "adder": 3,
+    "subtractor": 0,
+    "multiplier": 0,
+    "divider": 0
+  },
+  "sources": [
+    {"position": [0, 3], "type": "red", "direction": "right", "density": 1, "wave": [2, 6, 4, 6, 5]},
+    {"position": [3, 0], "type": "red", "direction": "down", "density": 1, "wave": [2, 6, 4, 5, 4]},
+    {"position": [7, 5], "type": "blue", "direction": "left", "density": 1, "wave": [3, 0, 0, 0, 5]},
+    {"position": [0, 6], "type": "green", "direction": "right", "density": 1, "wave": [0, 0, 4, 0, 0]}
+  ],
+  "collection_zones": [
+    {"position": [6, 6], "accepts": ["red"], "required": 41},
+    {"position": [1, 7], "accepts": ["blue"], "required": 5},
+    {"position": [4, 0], "accepts": ["green"], "required": 4}
+  ],
+  "obstacles": [
+    {"position": [5, 6], "type": "wall"}
+  ],
+  "entropy": null,
+  "turns": 5,
+  "stars": {
+    "1_star": 320,
+    "2_star": 640,
+    "3_star": 1050
+  },
+  "_design": "Three Adders cannot serve everything at once. Small red turns (4, 8, 9 in total): merge both reds at [3,3], bend at [6,3], third Adder for blue or green. Big red turns (12, 11): the same merge would overflow 9, so the reds need separate entrances ([6,3] down; [3,7] right, [6,7] up) or a detour that staggers them ([3,3] up, [3,1] right, [6,1] down). Red needs 41 of 44, so one overflow is forgiven and two are not. Every flawless play scores exactly 1060; one overflow scores 1030 or 1040 and a missed blue turn 930, so 3_star is 1050 (above the usual 90 percent) to keep an overflow from earning 3 stars.",
+  "solution": [
+    {
+      "turn": 0,
+      "actions": [
+        {"op": "place", "type": "adder", "pos": [3, 3], "dir": "right"},
+        {"op": "place", "type": "adder", "pos": [6, 3], "dir": "down"},
+        {"op": "place", "type": "adder", "pos": [1, 5], "dir": "down"}
+      ]
+    },
+    {
+      "turn": 1,
+      "actions": [
+        {"op": "move", "from": [3, 3], "to": [3, 7]},
+        {"op": "move", "from": [1, 5], "to": [6, 7]},
+        {"op": "rotate", "pos": [6, 7], "dir": "up"}
+      ]
+    },
+    {
+      "turn": 2,
+      "actions": [
+        {"op": "move", "from": [3, 7], "to": [3, 3]},
+        {"op": "move", "from": [6, 7], "to": [4, 6]}
+      ]
+    },
+    {
+      "turn": 3,
+      "actions": [
+        {"op": "move", "from": [3, 3], "to": [3, 7]},
+        {"op": "move", "from": [4, 6], "to": [6, 7]}
+      ]
+    },
+    {
+      "turn": 4,
+      "actions": [
+        {"op": "move", "from": [3, 7], "to": [3, 3]},
+        {"op": "move", "from": [6, 7], "to": [1, 5]},
+        {"op": "rotate", "pos": [1, 5], "dir": "down"}
+      ]
+    }
+  ]
+}

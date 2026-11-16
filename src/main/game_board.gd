@@ -1,0 +1,2702 @@
+extends Control
+## The game screen (scene: game_board.tscn): the board the player plays on and
+## its HUD.
+##
+##     GameEvents.go_to(&"game", {"level_number": 7})
+##
+## Main calls setup(params) before the board enters the tree. The board loads
+## the level through LevelManager, creates a GameSession, publishes it as
+## GameEvents.current_session / current_board and emits level_started.
+##
+## NODES (built in code, names from spec 11.1)
+##   GameBoard (this Control)
+##   |- GridContainer   one GridCell per cell; also catches pointer input
+##   |- PathLayer       predicted paths and the debug heatmap
+##   |- OperatorLayer   one OperatorView per placed operator
+##   |- ParticleLayer   particle_spawner.gd: particles and effects of the replay
+##   |- Overlay         keyboard cursor, placement ghost, drag preview
+##   |- HUD             hud.tscn
+##   |- Banner / Flash / Dialog
+##
+## TURN FLOW
+##   Plan    The player arranges operators (mouse, touch or keyboard). Faint
+##           dotted lines show where the upcoming wave will travel
+##           (GameSession.preview_pulse()).
+##   Pulse   start_pulse() calls GameSession.resolve_pulse() and then REPLAYS
+##           the returned event log step by step. Input is locked; a tap, Space
+##           or the Skip button finishes the replay at once.
+##   After   A short turn summary, then back to Plan - or, when the session
+##           ended, the result is saved (wins only), level_finished is emitted,
+##           a banner is shown and the board navigates to &"level_complete".
+##
+## GameEvents emitted here: level_started, operator_placed, operator_removed,
+## operator_rotated, placement_rejected, pulse_started, cascade_event (one per
+## replayed event), turn_finished, level_finished, navigate, announce,
+## ui_pressed, ui_focus_moved.
+##
+## INPUT
+##   Pointer   tap a tray operator to arm it, tap an empty cell to place it;
+##             tap a placed operator to select it, tap it again to rotate it
+##             clockwise; drag it to another empty cell to move it; right-click
+##             or long-press removes it. Only touch index 0 is used and
+##             emulated mouse events are ignored (spec 13.2).
+##   Keyboard  arrows (and W A S D) move the cell cursor; Tab goes grid ->
+##             tray -> buttons -> info -> grid; 1-4 arm an operator; Enter /
+##             Space place or select; R rotates; X / Delete removes; P pulses;
+##             H shows the hint; F5 restarts; Escape closes a dialog, disarms
+##             / deselects, and otherwise goes back to the level select
+##             screen. These are the DEFAULT keys: the player can rebind them
+##             (spec 15.9). The board only ever tests InputMap actions, and
+##             every key it names (status line, cell descriptions, HUD,
+##             "{key:...}" tokens in a level's intro or hint) is read from
+##             KeyBindings and follows a change of the bindings.
+##
+## The "Debug and test API" section below is for the debug overlay, the debug
+## console and tests.
+
+const GameTypes := preload("res://src/systems/game_types.gd")
+const LevelData := preload("res://src/levels/level_data.gd")
+const GameSession := preload("res://src/systems/game_session.gd")
+const TurnResult := preload("res://src/systems/turn_result.gd")
+const OperatorBase := preload("res://src/operators/operator_base.gd")
+const ThemePalette := preload("res://src/ui/theme_palette.gd")
+const GridCell := preload("res://src/grid/grid_cell.gd")
+const OperatorView := preload("res://src/operators/operator_view.gd")
+const Particle := preload("res://src/particles/particle.gd")
+const ParticleSpawner := preload("res://src/particles/particle_spawner.gd")
+const Hud := preload("res://src/ui/hud.gd")
+const GameEventsScript := preload("res://src/autoload/game_events.gd")
+const SaveScript := preload("res://src/levels/save_manager.gd")
+const LevelsScript := preload("res://src/levels/level_manager.gd")
+const KeyBindings := preload("res://src/systems/key_bindings.gd")
+const GRID_CELL_SCENE: PackedScene = preload("res://src/grid/grid_cell.tscn")
+const HUD_SCENE: PackedScene = preload("res://src/ui/hud.tscn")
+
+## "No cell": returned by cell_at_position() outside the grid.
+const NO_CELL: Vector2i = Vector2i(-1, -1)
+## Seconds per cascade step at speed 1.
+const STEP_SECONDS: float = 0.35
+## Part of a step spent sliding; the rest shows what happened on arrival.
+const MOVE_FRACTION: float = 0.6
+## Seconds per step with reduced motion (at most).
+const REDUCED_STEP_SECONDS: float = 0.1
+## Long cascades are sped up so a whole replay stays under this (at speed 1).
+const MAX_REPLAY_SECONDS: float = 14.0
+## Pointer travel that turns a press on an operator into a drag (spec 13.2).
+const DRAG_THRESHOLD: float = 20.0
+## Pointer travel allowed during a long-press.
+const TAP_SLOP: float = 10.0
+const LONG_PRESS_SECONDS: float = 0.5
+const BOARD_MARGIN: float = 16.0
+const MAX_CELL_SIZE: float = 104.0
+const MIN_CELL_SIZE: float = 12.0
+## How long the result banner stays before the level-complete screen opens.
+const END_SECONDS: float = 1.7
+const END_SECONDS_REDUCED: float = 0.9
+const BANNER_SECONDS: float = 2.6
+const SHAKE_SECONDS: float = 0.45
+const MAX_PATH_SEGMENTS: int = 800
+
+const DIALOG_NONE: StringName = &""
+const DIALOG_INTRO: StringName = &"intro"
+const DIALOG_HINT: StringName = &"hint"
+const DIALOG_ERROR: StringName = &"error"
+
+const KIND_NAMES: Array[String] = ["empty", "wall", "source", "collector"]
+
+## The session being played (null when the level failed to load).
+var session: GameSession = null
+## The level being played (null when it failed to load).
+var level: LevelData = null
+## The level number asked for (also when it failed to load).
+var level_number: int = 1
+
+var _resume: Dictionary = {}
+var _built: bool = false
+
+# Nodes.
+var _grid: GridContainer = null
+var _path_layer: Control = null
+var _operator_layer: Control = null
+var _particle_layer: ParticleSpawner = null
+var _overlay: Control = null
+var _hud: Hud = null
+var _banner_holder: CenterContainer = null
+var _banner: PanelContainer = null
+var _banner_label: Label = null
+var _flash: ColorRect = null
+var _flash_label: Label = null
+var _dialog: Control = null
+var _dialog_panel: PanelContainer = null
+var _dialog_title: Label = null
+var _dialog_text: Label = null
+var _dialog_button: Button = null
+
+# Grid.
+var _cells: Dictionary[Vector2i, GridCell] = {}
+var _op_views: Dictionary[Vector2i, OperatorView] = {}
+var _grid_size: Vector2i = Vector2i.ZERO
+var _cell_size: float = 64.0
+var _origin: Vector2 = Vector2.ZERO
+
+# Plan-phase interaction.
+var _armed: int = -1
+var _place_dir: Vector2i = GameTypes.DIR_RIGHT
+var _selected: Vector2i = NO_CELL
+var _cursor: Vector2i = Vector2i.ZERO
+var _hover: Vector2i = NO_CELL
+var _silent_focus: bool = false
+
+# Pointer.
+var _pointer_down: bool = false
+var _pointer_pos: Vector2 = Vector2.ZERO
+var _press_pos: Vector2 = Vector2.ZERO
+var _press_cell: Vector2i = NO_CELL
+var _press_time: float = 0.0
+var _dragging: bool = false
+var _long_press_done: bool = false
+var _pointer_is_touch: bool = false
+
+# Prediction and debug views.
+var _show_paths: bool = true
+var _show_heatmap: bool = false
+var _wireframe: bool = false
+var _preview_dirty: bool = false
+var _path_segments: Array[Dictionary] = []
+var _path_ends: Array[Dictionary] = []
+var _heat: Dictionary[Vector2i, int] = {}
+
+# Replay.
+var _speed: float = 1.0
+var _replaying: bool = false
+var _replay_instant: bool = false
+var _replay_result: TurnResult = null
+var _replay_step: int = 0
+var _replay_t: float = 0.0
+var _replay_landed: bool = true
+var _replay_moves: Array[Particle] = []
+var _step_seconds: float = STEP_SECONDS
+var _shown_delivered: PackedInt32Array = PackedInt32Array()
+var _shown_points: int = 0
+var _shown_multiplier: int = 1
+var _particle_cells: Dictionary[Vector2i, bool] = {}
+## Operator layout at each resolved pulse (for get_resume_state()).
+var _history: Array = []
+
+# End of level.
+var _ending: bool = false
+var _end_left: float = 0.0
+var _navigated: bool = false
+var _dialog_mode: StringName = DIALOG_NONE
+
+# Banner / flash / shake timers.
+var _banner_left: float = 0.0
+var _flash_left: float = 0.0
+var _flash_total: float = 1.0
+var _flash_color: Color = Color.WHITE
+var _shake_left: float = 0.0
+var _shake_offset: Vector2 = Vector2.ZERO
+
+# Key names for the hints, from the current bindings (_refresh_key_texts()).
+# "" = the action has no key.
+var _bindings: KeyBindings = null
+var _key_accept: String = "Enter"
+var _key_rotate: String = "R"
+var _key_remove: String = "X"
+var _key_select: String = "1 to 4"
+
+
+# ----------------------------------------------------------------------------
+# Screen contract
+# ----------------------------------------------------------------------------
+
+## Called by Main before the board enters the tree.
+##   level_number: int     the level to play (default 1)
+##   resume: Dictionary    optional, from get_resume_state(): continues a
+##                         playthrough (used when coming back from Settings)
+func setup(params: Dictionary) -> void:
+	var number: Variant = params.get("level_number", 1)
+	if number is int or number is float:
+		level_number = int(number)
+	var resume: Variant = params.get("resume", {})
+	if resume is Dictionary:
+		_resume = resume
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	focus_mode = Control.FOCUS_NONE
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	_build_ui()
+	_built = true
+	ThemePalette.connect_changed(_on_setting_changed)
+	_bindings = KeyBindings.active()
+	_bindings.changed.connect(_on_key_bindings_changed)
+	_refresh_key_texts()
+	var events: GameEventsScript = _events()
+	if events != null:
+		events.current_board = self
+	var resume: Dictionary = _resume
+	_resume = {}
+	load_level(level_number, true, resume)
+
+
+func _exit_tree() -> void:
+	ThemePalette.disconnect_changed(_on_setting_changed)
+	if _bindings != null and _bindings.changed.is_connected(_on_key_bindings_changed):
+		_bindings.changed.disconnect(_on_key_bindings_changed)
+	var events: GameEventsScript = _events()
+	if events != null:
+		if events.current_board == self:
+			events.current_board = null
+		if session != null and events.current_session == session:
+			events.current_session = null
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_RESIZED and _built:
+		_layout()
+
+
+## Main's "back" protocol (Escape, Android back, browser back). Returns true
+## when the board used the request itself: it closed a dialog, skipped the
+## replay or the result banner, or disarmed / deselected. False lets Main go
+## to the level select.
+func handle_back() -> bool:
+	if _dialog_mode == DIALOG_ERROR:
+		return false
+	if _dialog_mode != DIALOG_NONE:
+		_close_dialog()
+		return true
+	if _replaying:
+		skip_replay()
+		return true
+	if _ending:
+		# Cuts the result banner short instead of leaving the level.
+		_go_level_complete()
+		return true
+	if _dragging or _pointer_down:
+		_cancel_pointer()
+		return true
+	if _armed >= 0 or _selected != NO_CELL:
+		_armed = -1
+		_selected = NO_CELL
+		_refresh_selection()
+		_set_status(_plan_status())
+		_announce("Selection cleared.")
+		return true
+	return false
+
+
+# ----------------------------------------------------------------------------
+# Debug and test API
+# ----------------------------------------------------------------------------
+
+## Loads level `n` and starts a new session on this board (debug "level 15").
+## Returns false, and shows a message with a button back to the level select,
+## when the level is missing or invalid. `show_intro` opens the level's intro
+## panel. `resume` (from get_resume_state()) replays an earlier playthrough of
+## the same level up to where it was.
+func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> bool:
+	_stop_everything()
+	_clear_grid()
+	_release_session()
+	level_number = n
+	level = null
+
+	var loaded: LevelData = null
+	var levels: LevelsScript = _levels()
+	if levels != null:
+		if levels.has_level(n):
+			loaded = levels.load_level(n)
+	else:
+		var path: String = "res://src/levels/data/world_%d/level_%02d.json" % [GameTypes.world_of(n), n]
+		if FileAccess.file_exists(path):
+			loaded = LevelData.load_from_file(path)
+	var new_session: GameSession = null
+	if loaded != null and loaded.is_valid():
+		new_session = GameSession.create(loaded)
+	if new_session == null:
+		_show_load_error(n)
+		return false
+
+	level = loaded
+	session = new_session
+	_grid_size = level.grid_size
+	_build_grid()
+	var resumed: bool = _restore(resume)
+	session.operators_changed.connect(_on_operators_changed)
+	_cursor = _default_cursor()
+
+	var events: GameEventsScript = _events()
+	if events != null:
+		events.current_session = session
+		events.current_board = self
+		events.level_started.emit(session)
+
+	_layout()
+	_sync_operator_views(false)
+	_refresh_hud()
+	_link_tab_order()
+	_mark_preview_dirty()
+	_update_all_cell_a11y()
+	accessibility_name = "Game board, level %d: %s" % [level.number, level.name]
+	accessibility_description = _board_description()
+	_set_status(_plan_status())
+	_announce("Level %d: %s. Turn %d of %d." % [level.number, level.name, session.turn_index + 1, session.turns_total])
+	if show_intro and not resumed and not level.intro.strip_edges().is_empty():
+		_show_dialog(DIALOG_INTRO, "Level %d: %s" % [level.number, level.name], KeyBindings.active().expand(level.intro), "Start")
+	else:
+		_focus_cursor()
+	return true
+
+
+## Starts the current level again from turn 1 (no intro panel).
+func restart_level() -> bool:
+	return load_level(level_number, false)
+
+
+## Starts the pulse for the upcoming turn and begins its replay. Returns false
+## when there is no session, the level is over or a replay is running.
+func start_pulse() -> bool:
+	if session == null or session.is_finished or _replaying or _ending:
+		return false
+	_close_dialog()
+	_cancel_pointer()
+	if session.phase == GameSession.PHASE_RESOLVED:
+		session.begin_plan()
+	_history.append(_layout_snapshot())
+	_shown_delivered = _delivered_now()
+	var turn: int = session.turn_index
+	var emitted: int = 0
+	for entry: Dictionary in session.get_wave_preview():
+		var count: int = entry.get("count", 0)
+		emitted += count
+	var result: TurnResult = session.resolve_pulse()
+	if result == null:
+		_history.pop_back()
+		return false
+	var events: GameEventsScript = _events()
+	if events != null:
+		events.pulse_started.emit(turn)
+	_announce("Pulse started. Turn %d of %d. %d particle%s enter the grid." % [
+		turn + 1, session.turns_total, emitted, "" if emitted == 1 else "s"])
+	_begin_replay(result)
+	return true
+
+
+## True while a turn is being replayed.
+func is_replaying() -> bool:
+	return _replaying
+
+
+## True after the level ended, while the result banner is shown (the board
+## navigates to the level-complete screen when it is over).
+func is_ending() -> bool:
+	return _ending
+
+
+## Finishes the running replay at once: every remaining event is applied (and
+## emitted as cascade_event) without animation, then the turn ends as usual.
+## Called while the end-of-level banner is shown, it opens the level-complete
+## screen immediately. Does nothing otherwise.
+func skip_replay() -> void:
+	if _replaying:
+		_replay_instant = true
+		if not _replay_landed:
+			_land_step()
+		var last: int = _replay_result.steps.size() - 1
+		while _replaying and _replay_step < last:
+			_replay_step += 1
+			_start_step(_replay_step)
+		if _replaying:
+			_finish_replay()
+	elif _ending:
+		_go_level_complete()
+
+
+## Cascade playback speed: 1 is normal (about 0.35 s per step), 0.25 slow,
+## 4 fast. Clamped to 0.05-64. Applies to a running replay too.
+func set_cascade_speed(mult: float) -> void:
+	if not is_finite(mult):
+		return
+	_speed = clampf(mult, 0.05, 64.0)
+	if _particle_layer != null:
+		_particle_layer.time_scale = _speed
+	if _replaying:
+		_step_seconds = _compute_step_seconds(_replay_result.steps.size())
+
+
+## The current cascade playback speed.
+func get_cascade_speed() -> float:
+	return _speed
+
+
+## Redraws everything after the session was changed from outside (debug
+## console: operators forced onto the grid, chaos set, turns skipped with
+## session.resolve_pulse()). A running replay is finished first. When the
+## session has ended, the end-of-level flow starts.
+func refresh_from_session() -> void:
+	if session == null:
+		return
+	if _replaying:
+		skip_replay()
+	if _ending:
+		return
+	if session.phase == GameSession.PHASE_RESOLVED:
+		session.begin_plan()
+	_particle_layer.clear(true)
+	if _selected != NO_CELL and session.get_operator(_selected) == null:
+		_selected = NO_CELL
+	_sync_operator_views(false)
+	_refresh_hud()
+	_mark_preview_dirty()
+	_update_all_cell_a11y()
+	_refresh_selection()
+	if session.is_finished:
+		_begin_ending()
+
+
+## Applies the level's stored solution actions for the upcoming turn (used by
+## the UI smoke test and as a debug "show me"). Returns false when an action
+## could not be applied or there is no session to apply it to. A turn without
+## stored actions succeeds and changes nothing.
+func play_solution_step() -> bool:
+	if session == null or session.is_finished or _replaying or _ending:
+		return false
+	_close_dialog()
+	_cancel_pointer()
+	var ok: bool = session.apply_actions(session.solution_actions_for_current_turn())
+	refresh_from_session()
+	if ok:
+		_set_status(_plan_status())
+	else:
+		_set_status("Solution step failed: %s" % session.last_action_error, true)
+	return ok
+
+
+## Shows / hides the dotted predicted-path lines (on by default).
+func set_show_paths(on: bool) -> void:
+	_show_paths = on
+	_path_layer.queue_redraw()
+
+
+## Debug: overlay with how many particles are predicted to visit each cell.
+func set_show_heatmap(on: bool) -> void:
+	_show_heatmap = on
+	_mark_preview_dirty()
+	_path_layer.queue_redraw()
+
+
+## Debug: draws cells, operators and particles as outlines with text labels.
+func set_wireframe(on: bool) -> void:
+	_wireframe = on
+	for pos: Vector2i in _cells:
+		var cell: GridCell = _cells[pos]
+		cell.wireframe = on
+		cell.queue_redraw()
+	for pos: Vector2i in _op_views:
+		var view: OperatorView = _op_views[pos]
+		view.wireframe = on
+	_particle_layer.wireframe = on
+	_particle_layer.refresh_style()
+	queue_redraw()
+
+
+## Debug grid inspector: everything known about one cell.
+##   {pos: Vector2i, in_bounds: bool, kind: int (GameTypes.CellKind),
+##    kind_name: String ("empty" | "wall" | "source" | "collector"),
+##    description: String (the screen-reader text of the cell),
+##    operator: {} or {type, name, symbol, dir, dir_name},
+##    source: {} or {index, type, dir, density, next_count},
+##    collector: {} or {index, accepts: Array[int], delivered, required},
+##    particles: Array of {id, type, density, state, description} shown on the
+##               cell right now (only during a replay),
+##    particle_count: int, predicted_visits: int (particles predicted to
+##    enter the cell on the upcoming pulse)}
+## Outside the grid only pos, in_bounds (false) and kind (WALL) are meaningful.
+func get_cell_info(pos: Vector2i) -> Dictionary:
+	var info: Dictionary = {
+		"pos": pos, "in_bounds": false, "kind": GameTypes.CellKind.WALL, "kind_name": "wall",
+		"description": "", "operator": {}, "source": {}, "collector": {},
+		"particles": [], "particle_count": 0, "predicted_visits": 0,
+	}
+	if session == null or not session.grid.in_bounds(pos):
+		return info
+	_ensure_preview()
+	var kind: int = session.grid.cell_kind(pos)
+	info["in_bounds"] = true
+	info["kind"] = kind
+	info["kind_name"] = KIND_NAMES[clampi(kind, 0, KIND_NAMES.size() - 1)]
+	var cell: GridCell = _cells.get(pos)
+	if cell != null:
+		info["description"] = cell.accessibility_name
+	var op: OperatorBase = session.get_operator(pos)
+	if op != null:
+		info["operator"] = {
+			"type": op.type, "name": op.get_display_name(), "symbol": op.get_symbol(),
+			"dir": op.dir, "dir_name": GameTypes.dir_name(op.dir),
+		}
+	var source: LevelData.SourceDef = session.grid.source_at(pos)
+	if source != null:
+		info["source"] = {
+			"index": source.index, "type": source.type, "dir": source.dir, "density": source.density,
+			"next_count": source.count_for_turn(session.turn_index),
+		}
+	var collector: LevelData.CollectorDef = session.grid.collector_at(pos)
+	if collector != null:
+		info["collector"] = {
+			"index": collector.index, "accepts": collector.accepts.duplicate(),
+			"delivered": session.zone_delivered(collector.index), "required": collector.required,
+		}
+	var particles: Array = []
+	for particle: Particle in _particle_layer.particles_in_cell(pos):
+		particles.append({
+			"id": particle.particle_id, "type": particle.type, "density": particle.density,
+			"state": particle.state, "description": particle.describe(),
+		})
+	info["particles"] = particles
+	info["particle_count"] = particles.size()
+	var visits: int = _heat.get(pos, 0)
+	info["predicted_visits"] = visits
+	return info
+
+
+## The grid cell under a global (viewport) position, or NO_CELL (-1, -1).
+func cell_at_position(global_pos: Vector2) -> Vector2i:
+	if _grid == null:
+		return NO_CELL
+	return _cell_at_local(_grid.get_global_transform().affine_inverse() * global_pos)
+
+
+## Global (viewport) rectangle of a grid cell.
+func get_cell_rect(pos: Vector2i) -> Rect2:
+	var top_left: Vector2 = _grid.get_global_transform() * (Vector2(pos) * _cell_size)
+	var scale_now: Vector2 = _grid.get_global_transform().get_scale()
+	return Rect2(top_left, Vector2(_cell_size, _cell_size) * scale_now)
+
+
+## Arms an operator type for placement (GameTypes.OpType). The armed type, or
+## anything outside 0-3, disarms. Same as pressing a tray button or 1-4.
+func arm_operator(op_type: int) -> void:
+	if not _can_edit():
+		return
+	if op_type < 0 or op_type >= GameTypes.OP_TYPE_COUNT or op_type == _armed:
+		_armed = -1
+		_refresh_selection()
+		_set_status(_plan_status())
+		if op_type >= 0:
+			_announce("Nothing armed.")
+		return
+	if not session.ignore_stock and session.stock_remaining(op_type) <= 0:
+		var problem: String = "No %s left in stock." % GameTypes.op_name(op_type)
+		if session.grid.stock_total(op_type) <= 0:
+			problem = "%s is not available on this level." % GameTypes.op_name(op_type)
+		_set_status(problem, true)
+		_announce(problem)
+		_hud.operator_tray.set_armed(_armed)
+		return
+	_armed = op_type
+	_selected = NO_CELL
+	_refresh_selection()
+	_set_status(_plan_status())
+	_announce("%s armed, facing %s. %d left." % [
+		GameTypes.op_name(op_type), GameTypes.dir_name(_place_dir), session.stock_remaining(op_type)])
+
+
+## The armed operator type, or -1.
+func get_armed_operator() -> int:
+	return _armed
+
+
+## The cell of the selected operator, or NO_CELL.
+func get_selected_cell() -> Vector2i:
+	return _selected
+
+
+## Places an operator on `pos` like a player would: with feedback, sounds and
+## announcements. `op_type` -1 uses the armed type, `dir` ZERO the current
+## placement direction. A refused placement flashes the cell and emits
+## GameEvents.placement_rejected.
+func place_operator_at(pos: Vector2i, op_type: int = -1, dir: Vector2i = Vector2i.ZERO) -> bool:
+	if not _can_edit():
+		return false
+	var type: int = op_type if op_type >= 0 else _armed
+	var facing: Vector2i = dir if dir != Vector2i.ZERO else _place_dir
+	if type < 0:
+		return false
+	if not session.place_operator(type, pos, facing):
+		_reject(pos, "Cannot place %s: %s." % [GameTypes.op_name(type), session.placement_problem(type, pos)])
+		return false
+	_selected = pos
+	var left: int = session.stock_remaining(type)
+	if _armed == type and left <= 0 and not session.ignore_stock:
+		_armed = -1
+	_refresh_selection()
+	var view: OperatorView = _op_views.get(pos)
+	if view != null:
+		view.pop()
+	var events: GameEventsScript = _events()
+	if events != null:
+		events.operator_placed.emit(type, pos)
+	var text: String = "%s placed on %s, facing %s. %d left." % [
+		GameTypes.op_name(type), _where(pos), GameTypes.dir_name(facing), maxi(0, left)]
+	_set_status(text + " Tap it%s to rotate." % _or_press(_key_rotate))
+	_announce(text)
+	return true
+
+
+## Rotates the operator on `pos` clockwise, like a player would.
+func rotate_operator_at(pos: Vector2i) -> bool:
+	if not _can_edit() or not session.rotate_operator(pos):
+		return false
+	var op: OperatorBase = session.get_operator(pos)
+	_place_dir = op.dir
+	_selected = pos
+	_refresh_selection()
+	var events: GameEventsScript = _events()
+	if events != null:
+		events.operator_rotated.emit(pos)
+	var text: String = "%s on %s now faces %s." % [op.get_display_name(), _where(pos), GameTypes.dir_name(op.dir)]
+	_set_status(text)
+	_announce(text)
+	return true
+
+
+## Removes the operator on `pos` (back to stock), like a player would.
+func remove_operator_at(pos: Vector2i) -> bool:
+	if not _can_edit():
+		return false
+	var op: OperatorBase = session.get_operator(pos)
+	if op == null:
+		return false
+	var type: int = op.type
+	if not session.remove_operator(pos):
+		return false
+	if _selected == pos:
+		_selected = NO_CELL
+	_refresh_selection()
+	var events: GameEventsScript = _events()
+	if events != null:
+		events.operator_removed.emit(pos)
+	var text: String = "%s removed from %s. %d in stock." % [
+		GameTypes.op_name(type), _where(pos), maxi(0, session.stock_remaining(type))]
+	_set_status(text)
+	_announce(text)
+	return true
+
+
+## Moves the operator on `from` to the empty cell `to`, like a drag. A refused
+## move flashes the target and emits GameEvents.placement_rejected.
+func move_operator_to(from: Vector2i, to: Vector2i) -> bool:
+	if not _can_edit():
+		return false
+	var op: OperatorBase = session.get_operator(from)
+	if op == null:
+		return false
+	var type: int = op.type
+	if from == to:
+		return true
+	if not session.move_operator(from, to):
+		_reject(to, "Cannot move %s there: %s." % [GameTypes.op_name(type), _block_reason(to)])
+		return false
+	_selected = to
+	_refresh_selection()
+	var events: GameEventsScript = _events()
+	if events != null:
+		events.operator_placed.emit(type, to)
+	var text: String = "%s moved to %s." % [GameTypes.op_name(type), _where(to)]
+	_set_status(text)
+	_announce(text)
+	return true
+
+
+## Opens the hint panel.
+func show_hint() -> void:
+	if level == null or _replaying or _ending:
+		return
+	var text: String = KeyBindings.active().expand(level.hint.strip_edges())
+	if text.is_empty():
+		text = "There is no hint for this level."
+	_show_dialog(DIALOG_HINT, "Hint", text, "Got it")
+	_announce("Hint: %s" % text)
+
+
+## True while the intro, hint or error panel is open.
+func is_dialog_open() -> bool:
+	return _dialog_mode != DIALOG_NONE
+
+
+## Closes the intro / hint panel (not the "level could not be loaded" one).
+func close_dialog() -> void:
+	_close_dialog()
+
+
+## What a new board needs to continue this playthrough: pass it as
+## setup({"level_number": n, "resume": state}). Holds the operator layout of
+## every resolved pulse plus the current layout; the simulation is
+## deterministic, so replaying them restores score, chaos and progress.
+func get_resume_state() -> Dictionary:
+	if session == null:
+		return {}
+	return {"level_number": level_number, "turns": _history.duplicate(true), "current": _layout_snapshot()}
+
+
+# ----------------------------------------------------------------------------
+# Building
+# ----------------------------------------------------------------------------
+
+func _build_ui() -> void:
+	_grid = GridContainer.new()
+	_grid.name = "GridContainer"
+	_grid.mouse_filter = Control.MOUSE_FILTER_STOP
+	_grid.add_theme_constant_override(&"h_separation", 0)
+	_grid.add_theme_constant_override(&"v_separation", 0)
+	_grid.gui_input.connect(_on_grid_gui_input)
+	_grid.mouse_exited.connect(_on_grid_mouse_exited)
+	add_child(_grid)
+
+	_path_layer = _make_layer("PathLayer")
+	_path_layer.draw.connect(_draw_paths)
+	_operator_layer = _make_layer("OperatorLayer")
+
+	_particle_layer = ParticleSpawner.new()
+	_particle_layer.name = "ParticleLayer"
+	add_child(_particle_layer)
+
+	_overlay = _make_layer("Overlay")
+	_overlay.draw.connect(_draw_overlay)
+
+	_hud = HUD_SCENE.instantiate() as Hud
+	_hud.name = "HUD"
+	add_child(_hud)
+	_hud.pulse_pressed.connect(_on_pulse_pressed)
+	_hud.hint_pressed.connect(_on_hint_pressed)
+	_hud.restart_pressed.connect(_on_restart_pressed)
+	_hud.menu_pressed.connect(_on_menu_pressed)
+	_hud.settings_pressed.connect(_on_settings_pressed)
+	_hud.operator_chosen.connect(_on_operator_chosen)
+	_hud.rotate_pressed.connect(_on_rotate_pressed)
+	_hud.remove_pressed.connect(_on_remove_pressed)
+	_wire_focus_sounds(_hud)
+
+	_banner_holder = CenterContainer.new()
+	_banner_holder.name = "Banner"
+	_banner_holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_banner_holder.visible = false
+	add_child(_banner_holder)
+	_banner = PanelContainer.new()
+	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ThemePalette.style_panel(_banner)
+	_banner_holder.add_child(_banner)
+	_banner_label = ThemePalette.make_label("", 20)
+	_banner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_banner.add_child(_banner_label)
+
+	_flash = ColorRect.new()
+	_flash.name = "Flash"
+	_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_flash.color = Color(0.0, 0.0, 0.0, 0.0)
+	_flash.visible = false
+	add_child(_flash)
+	_flash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_flash_label = ThemePalette.make_label("", 60)
+	_flash_label.name = "FlashLabel"
+	_flash_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_flash_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_flash_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_flash_label.add_theme_constant_override(&"outline_size", 10)
+	_flash_label.add_theme_color_override(&"font_outline_color", Color.BLACK)
+	_flash.add_child(_flash_label)
+	_flash_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	_dialog = Control.new()
+	_dialog.name = "Dialog"
+	_dialog.mouse_filter = Control.MOUSE_FILTER_STOP
+	_dialog.visible = false
+	add_child(_dialog)
+	_dialog.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_dialog.gui_input.connect(_on_dialog_gui_input)
+	var dim: ColorRect = ColorRect.new()
+	dim.name = "Dim"
+	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dim.color = Color(0.0, 0.0, 0.0, 0.6)
+	_dialog.add_child(dim)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center: CenterContainer = CenterContainer.new()
+	center.name = "Center"
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_dialog.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_dialog_panel = PanelContainer.new()
+	_dialog_panel.name = "Panel"
+	ThemePalette.style_panel(_dialog_panel)
+	center.add_child(_dialog_panel)
+	var column: VBoxContainer = VBoxContainer.new()
+	column.add_theme_constant_override(&"separation", 14)
+	_dialog_panel.add_child(column)
+	_dialog_title = ThemePalette.make_label("", 26, ThemePalette.accent())
+	_dialog_title.name = "Title"
+	_dialog_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(_dialog_title)
+	_dialog_text = ThemePalette.make_label("", 18)
+	_dialog_text.name = "Text"
+	_dialog_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(_dialog_text)
+	_dialog_button = ThemePalette.make_button("OK", "", "", 20, ThemePalette.good())
+	_dialog_button.name = "Button"
+	_dialog_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_dialog_button.custom_minimum_size = Vector2(180.0, 52.0)
+	_dialog_button.pressed.connect(_on_dialog_button_pressed)
+	# Keep keyboard focus inside the panel while it is open.
+	var own_path: NodePath = NodePath(".")
+	_dialog_button.focus_next = own_path
+	_dialog_button.focus_previous = own_path
+	_dialog_button.focus_neighbor_left = own_path
+	_dialog_button.focus_neighbor_right = own_path
+	_dialog_button.focus_neighbor_top = own_path
+	_dialog_button.focus_neighbor_bottom = own_path
+	column.add_child(_dialog_button)
+
+
+func _make_layer(layer_name: String) -> Control:
+	var layer: Control = Control.new()
+	layer.name = layer_name
+	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.focus_mode = Control.FOCUS_NONE
+	add_child(layer)
+	return layer
+
+
+func _wire_focus_sounds(root: Node) -> void:
+	if root is Control:
+		var control: Control = root
+		if control.focus_mode != Control.FOCUS_NONE:
+			control.focus_entered.connect(_on_hud_focus_entered)
+	for child: Node in root.get_children():
+		_wire_focus_sounds(child)
+
+
+func _clear_grid() -> void:
+	for pos: Vector2i in _cells:
+		var cell: GridCell = _cells[pos]
+		_grid.remove_child(cell)
+		cell.queue_free()
+	_cells.clear()
+	for pos: Vector2i in _op_views:
+		var view: OperatorView = _op_views[pos]
+		_operator_layer.remove_child(view)
+		view.queue_free()
+	_op_views.clear()
+	_particle_layer.clear(true)
+	_particle_cells.clear()
+	_path_segments.clear()
+	_path_ends.clear()
+	_heat.clear()
+	_grid_size = Vector2i.ZERO
+	_path_layer.queue_redraw()
+	_overlay.queue_redraw()
+
+
+func _build_grid() -> void:
+	_grid.columns = maxi(1, _grid_size.x)
+	var many_sources: bool = session.grid.sources.size() > 1
+	var many_collectors: bool = session.grid.collectors.size() > 1
+	for y: int in _grid_size.y:
+		for x: int in _grid_size.x:
+			var pos: Vector2i = Vector2i(x, y)
+			var cell: GridCell = GRID_CELL_SCENE.instantiate() as GridCell
+			cell.configure(pos)
+			cell.wireframe = _wireframe
+			match session.grid.cell_kind(pos):
+				GameTypes.CellKind.WALL:
+					cell.set_wall()
+				GameTypes.CellKind.SOURCE:
+					var source: LevelData.SourceDef = session.grid.source_at(pos)
+					cell.set_source(source.index, source.type, source.dir, source.density)
+					cell.show_index = many_sources
+				GameTypes.CellKind.COLLECTOR:
+					var collector: LevelData.CollectorDef = session.grid.collector_at(pos)
+					cell.set_collector(collector.index, collector.accepts, collector.required)
+					cell.show_index = many_collectors
+			cell.custom_minimum_size = Vector2(_cell_size, _cell_size)
+			cell.activated.connect(_on_cell_activated)
+			cell.focus_entered.connect(_on_cell_focus_entered.bind(pos))
+			cell.focus_exited.connect(_on_cell_focus_exited)
+			_grid.add_child(cell)
+			_cells[pos] = cell
+	# Arrow keys walk the grid and stay inside it; Tab leaves it.
+	var first: Control = _hud.first_focus()
+	var info_last: Control = _hud.info_last_focus()
+	for pos: Vector2i in _cells:
+		var cell: GridCell = _cells[pos]
+		cell.focus_neighbor_left = _neighbor_path(cell, pos + GameTypes.DIR_LEFT)
+		cell.focus_neighbor_right = _neighbor_path(cell, pos + GameTypes.DIR_RIGHT)
+		cell.focus_neighbor_top = _neighbor_path(cell, pos + GameTypes.DIR_UP)
+		cell.focus_neighbor_bottom = _neighbor_path(cell, pos + GameTypes.DIR_DOWN)
+		if first != null:
+			cell.focus_next = cell.get_path_to(first)
+		if info_last != null:
+			cell.focus_previous = cell.get_path_to(info_last)
+
+
+func _neighbor_path(cell: GridCell, target: Vector2i) -> NodePath:
+	var other: GridCell = _cells.get(target)
+	if other == null:
+		return NodePath(".")
+	return cell.get_path_to(other)
+
+
+## Tab order: grid -> tray -> buttons -> score / gauge / wave / collectors ->
+## grid. The grid end of the chain is the cursor cell.
+func _link_tab_order() -> void:
+	var cell: GridCell = _cells.get(_cursor)
+	if cell == null or not cell.is_inside_tree():
+		return
+	var first: Control = _hud.first_focus()
+	var last: Control = _hud.last_focus()
+	var info_first: Control = _hud.info_first_focus()
+	var info_last: Control = _hud.info_last_focus()
+	if first == null or last == null or info_first == null or info_last == null:
+		return
+	first.focus_previous = first.get_path_to(cell)
+	last.focus_next = last.get_path_to(info_first)
+	info_first.focus_previous = info_first.get_path_to(last)
+	info_last.focus_next = info_last.get_path_to(cell)
+
+
+func _default_cursor() -> Vector2i:
+	if session != null and not session.grid.sources.is_empty():
+		var source: LevelData.SourceDef = session.grid.sources[0]
+		var ahead: Vector2i = source.pos + source.dir
+		if session.grid.in_bounds(ahead):
+			return ahead
+		return source.pos
+	return Vector2i.ZERO
+
+
+# ----------------------------------------------------------------------------
+# Layout
+# ----------------------------------------------------------------------------
+
+func _layout() -> void:
+	if not _built:
+		return
+	var total: Vector2 = size
+	if _dialog_text != null:
+		_dialog_text.custom_minimum_size = Vector2(clampf(total.x - 120.0, 200.0, 560.0), 0.0)
+		_dialog_title.custom_minimum_size = _dialog_text.custom_minimum_size
+	if _grid_size.x <= 0 or _grid_size.y <= 0:
+		return
+	var panel: float = Hud.panel_width_for(total.x) + 16.0
+	var area: Rect2 = Rect2(
+		BOARD_MARGIN, BOARD_MARGIN,
+		maxf(40.0, total.x - panel - BOARD_MARGIN * 2.0), maxf(40.0, total.y - BOARD_MARGIN * 2.0))
+	var fit: float = floorf(minf(area.size.x / float(_grid_size.x), area.size.y / float(_grid_size.y)))
+	_cell_size = clampf(fit, MIN_CELL_SIZE, MAX_CELL_SIZE)
+	var pixels: Vector2 = Vector2(_grid_size) * _cell_size
+	_origin = (area.position + (area.size - pixels) * 0.5).floor()
+	for pos: Vector2i in _cells:
+		var cell: GridCell = _cells[pos]
+		cell.custom_minimum_size = Vector2(_cell_size, _cell_size)
+		cell.queue_redraw()
+	for pos: Vector2i in _op_views:
+		_place_view(_op_views[pos])
+	_particle_layer.set_cell_size(_cell_size)
+	_place_layers()
+	_banner_holder.position = Vector2(_origin.x, _origin.y + 6.0)
+	_banner_holder.size = Vector2(pixels.x, 0.0)
+	queue_redraw()
+
+
+func _place_layers() -> void:
+	var pixels: Vector2 = Vector2(_grid_size) * _cell_size
+	var at: Vector2 = _origin + _shake_offset
+	_grid.position = at
+	_grid.size = pixels
+	for layer: Control in [_path_layer, _operator_layer, _overlay]:
+		layer.position = at
+		layer.size = pixels
+		layer.queue_redraw()
+	_particle_layer.position = at
+
+
+func _place_view(view: OperatorView) -> void:
+	view.position = Vector2(view.grid_pos) * _cell_size
+	view.size = Vector2(_cell_size, _cell_size)
+	view.queue_redraw()
+
+
+func _cell_center(pos: Vector2i) -> Vector2:
+	return (Vector2(pos) + Vector2(0.5, 0.5)) * _cell_size
+
+
+func _cell_rect(pos: Vector2i) -> Rect2:
+	return Rect2(Vector2(pos) * _cell_size, Vector2(_cell_size, _cell_size))
+
+
+func _cell_at_local(local: Vector2) -> Vector2i:
+	if _cell_size <= 0.0 or local.x < 0.0 or local.y < 0.0:
+		return NO_CELL
+	var pos: Vector2i = Vector2i(floori(local.x / _cell_size), floori(local.y / _cell_size))
+	if pos.x >= _grid_size.x or pos.y >= _grid_size.y:
+		return NO_CELL
+	return pos
+
+
+func _draw() -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), ThemePalette.background(), true)
+
+
+# ----------------------------------------------------------------------------
+# Session helpers
+# ----------------------------------------------------------------------------
+
+func _events() -> GameEventsScript:
+	if not is_inside_tree():
+		return null
+	return get_tree().root.get_node_or_null(^"GameEvents") as GameEventsScript
+
+
+func _saves() -> SaveScript:
+	if not is_inside_tree():
+		return null
+	return get_tree().root.get_node_or_null(^"SaveManager") as SaveScript
+
+
+func _levels() -> LevelsScript:
+	if not is_inside_tree():
+		return null
+	return get_tree().root.get_node_or_null(^"LevelManager") as LevelsScript
+
+
+func _announce(text: String) -> void:
+	var events: GameEventsScript = _events()
+	if events != null and not text.is_empty():
+		events.announce.emit(text)
+
+
+func _set_status(text: String, is_error: bool = false) -> void:
+	if _hud != null:
+		_hud.set_status(text, is_error)
+
+
+func _can_edit() -> bool:
+	return (
+		session != null and not session.is_finished and not _replaying and not _ending
+		and session.phase == GameSession.PHASE_PLAN and _dialog_mode == DIALOG_NONE)
+
+
+func _where(pos: Vector2i) -> String:
+	return "row %d, column %d" % [pos.y + 1, pos.x + 1]
+
+
+func _release_session() -> void:
+	if session == null:
+		return
+	if session.operators_changed.is_connected(_on_operators_changed):
+		session.operators_changed.disconnect(_on_operators_changed)
+	var events: GameEventsScript = _events()
+	if events != null and events.current_session == session:
+		events.current_session = null
+	session = null
+
+
+func _stop_everything() -> void:
+	_replaying = false
+	_replay_instant = false
+	_replay_result = null
+	_replay_moves.clear()
+	_replay_landed = true
+	_ending = false
+	_navigated = false
+	_end_left = 0.0
+	_pointer_down = false
+	_dragging = false
+	_long_press_done = false
+	_armed = -1
+	_selected = NO_CELL
+	_hover = NO_CELL
+	_history.clear()
+	_shown_points = 0
+	_shown_multiplier = 1
+	_banner_left = 0.0
+	_flash_left = 0.0
+	_shake_left = 0.0
+	_shake_offset = Vector2.ZERO
+	_preview_dirty = false
+	if _built:
+		_banner_holder.visible = false
+		_flash.visible = false
+		_grid.modulate = Color.WHITE
+		_operator_layer.modulate = Color.WHITE
+		_dialog.visible = false
+		_dialog_mode = DIALOG_NONE
+
+
+func _delivered_now() -> PackedInt32Array:
+	var delivered: PackedInt32Array = PackedInt32Array()
+	if session == null:
+		return delivered
+	delivered.resize(session.grid.collectors.size())
+	for index: int in delivered.size():
+		delivered[index] = session.zone_delivered(index)
+	return delivered
+
+
+func _layout_snapshot() -> Array:
+	var layout: Array = []
+	if session != null:
+		for op: OperatorBase in session.operators_placed():
+			layout.append(op.snapshot())
+	return layout
+
+
+func _apply_layout(layout: Array) -> void:
+	for op: OperatorBase in session.operators_placed():
+		session.remove_operator(op.pos)
+	for entry: Variant in layout:
+		if not entry is Dictionary:
+			continue
+		var data: Dictionary = entry
+		var type: Variant = data.get("type")
+		var pos: Variant = data.get("pos")
+		var dir: Variant = data.get("dir")
+		if type is int and pos is Vector2i and dir is Vector2i:
+			session.place_operator(type, pos, dir)
+
+
+## Replays an earlier playthrough from get_resume_state(). Returns true when
+## the session now continues that playthrough.
+func _restore(resume: Dictionary) -> bool:
+	if resume.is_empty():
+		return false
+	var number: Variant = resume.get("level_number", level_number)
+	var turns: Variant = resume.get("turns", [])
+	var current: Variant = resume.get("current", [])
+	if not (number is int) or int(number) != level_number or not (turns is Array) or not (current is Array):
+		return false
+	var layouts: Array = turns
+	for layout: Variant in layouts:
+		if not (layout is Array) or session.is_finished:
+			break
+		session.begin_plan()
+		var past: Array = layout
+		_apply_layout(past)
+		_history.append(_layout_snapshot())
+		session.resolve_pulse()
+	if session.is_finished:
+		# A finished level cannot be continued: start it again instead.
+		session = GameSession.create(level)
+		_history.clear()
+		return false
+	session.begin_plan()
+	var now: Array = current
+	_apply_layout(now)
+	return true
+
+
+func _block_reason(pos: Vector2i) -> String:
+	if not session.grid.in_bounds(pos):
+		return "outside the grid"
+	if session.grid.has_operator(pos):
+		return "cell already holds an operator"
+	match session.grid.cell_kind(pos):
+		GameTypes.CellKind.WALL:
+			return "cell is a wall"
+		GameTypes.CellKind.SOURCE:
+			return "cell is a source"
+		GameTypes.CellKind.COLLECTOR:
+			return "cell is a collector"
+	return "cell is not free"
+
+
+func _reject(pos: Vector2i, message: String) -> void:
+	var cell: GridCell = _cells.get(pos)
+	if cell != null:
+		cell.flash(ThemePalette.danger())
+	_set_status(message, true)
+	var events: GameEventsScript = _events()
+	if events != null:
+		events.placement_rejected.emit(pos)
+	_announce(message)
+
+
+func _plan_status() -> String:
+	if session == null:
+		return ""
+	if _armed >= 0:
+		var turns: String = "" if _key_rotate.is_empty() else " (%s turns it)" % _key_rotate
+		return "%s armed, facing %s. Tap an empty cell to place it%s." % [
+			GameTypes.op_name(_armed), GameTypes.dir_name(_place_dir), turns]
+	if _selected != NO_CELL:
+		var op: OperatorBase = session.get_operator(_selected)
+		if op != null:
+			var removes: String = "" if _key_remove.is_empty() else ", %s to remove" % _key_remove
+			return "%s selected. Tap it again%s to rotate, drag to move%s." % [
+				op.get_display_name(), _or_press(_key_rotate), removes]
+	if session.operators_unused() > 0:
+		var keys: String = "" if _key_select.is_empty() else " (keys %s)" % _key_select
+		return "Pick an operator%s, place it, then press Pulse." % keys
+	return "Press Pulse to run the turn."
+
+
+## " or press R" for a key name, "" for an action without a key.
+static func _or_press(key: String) -> String:
+	return "" if key.is_empty() else " or press %s" % key
+
+
+func _board_description() -> String:
+	return "%d columns by %d rows. %s move between cells." % [_grid_size.x, _grid_size.y, KeyBindings.active().move_keys_text()]
+
+
+## Reads the key names the hints use from the current bindings.
+func _refresh_key_texts() -> void:
+	var bindings: KeyBindings = KeyBindings.active()
+	_key_accept = bindings.label_for(KeyBindings.ACCEPT)
+	_key_rotate = bindings.label_for(KeyBindings.ROTATE)
+	_key_remove = bindings.label_for(KeyBindings.REMOVE)
+	_key_select = bindings.select_keys_text()
+
+
+## The player changed a key: every text that names one is written again.
+func _on_key_bindings_changed(_action: StringName) -> void:
+	_refresh_key_texts()
+	if _hud != null:
+		_hud.refresh_key_hints()
+	if session == null:
+		return
+	accessibility_description = _board_description()
+	_update_all_cell_a11y()
+	if _can_edit():
+		_set_status(_plan_status())
+
+
+# ----------------------------------------------------------------------------
+# Views and HUD
+# ----------------------------------------------------------------------------
+
+func _on_operators_changed() -> void:
+	if session == null:
+		return
+	if _selected != NO_CELL and session.get_operator(_selected) == null:
+		_selected = NO_CELL
+	if _armed >= 0 and not session.ignore_stock and session.stock_remaining(_armed) <= 0:
+		_armed = -1
+	_sync_operator_views(true)
+	_refresh_stock()
+	_mark_preview_dirty()
+	_update_all_cell_a11y()
+	_refresh_selection()
+
+
+func _sync_operator_views(_animated: bool) -> void:
+	var wanted: Dictionary[Vector2i, OperatorBase] = {}
+	for op: OperatorBase in session.operators_placed():
+		wanted[op.pos] = op
+	for pos: Vector2i in _op_views.keys():
+		if not wanted.has(pos):
+			var gone: OperatorView = _op_views[pos]
+			_op_views.erase(pos)
+			_operator_layer.remove_child(gone)
+			gone.queue_free()
+	for pos: Vector2i in wanted:
+		var op: OperatorBase = wanted[pos]
+		var view: OperatorView = _op_views.get(pos)
+		if view == null:
+			view = OperatorView.new()
+			view.name = "Operator_%d_%d" % [pos.x, pos.y]
+			_operator_layer.add_child(view)
+			_op_views[pos] = view
+		view.configure(op.type, op.dir, pos)
+		view.wireframe = _wireframe
+		view.selected = pos == _selected
+		view.lifted = _dragging and pos == _press_cell
+		_place_view(view)
+
+
+func _refresh_selection() -> void:
+	for pos: Vector2i in _op_views:
+		var view: OperatorView = _op_views[pos]
+		view.selected = pos == _selected
+		view.lifted = _dragging and pos == _press_cell
+	if _hud != null:
+		_hud.operator_tray.set_armed(_armed)
+		_hud.set_edit_enabled(_can_edit() and (_edit_target() != NO_CELL or _armed >= 0))
+	if _overlay != null:
+		_overlay.queue_redraw()
+	_update_cell_a11y(_cursor)
+	if _selected != NO_CELL:
+		_update_cell_a11y(_selected)
+
+
+func _refresh_stock() -> void:
+	var remaining: Array[int] = []
+	var totals: Array[int] = []
+	for op_type: int in GameTypes.OP_TYPE_COUNT:
+		remaining.append(maxi(0, session.stock_remaining(op_type)))
+		totals.append(session.grid.stock_total(op_type))
+	_hud.operator_tray.set_stock(remaining, totals)
+
+
+func _refresh_zones(delivered: PackedInt32Array) -> void:
+	var progress: Array[Dictionary] = session.zone_progress()
+	for zone: Dictionary in progress:
+		var index: int = zone.get("zone_index", 0)
+		if index >= 0 and index < delivered.size():
+			var required: int = zone.get("required", 0)
+			zone["delivered"] = delivered[index]
+			zone["met"] = delivered[index] >= required
+	_hud.set_zones(progress)
+	for collector: LevelData.CollectorDef in session.grid.collectors:
+		var cell: GridCell = _cells.get(collector.pos)
+		if cell != null and collector.index < delivered.size():
+			cell.set_delivered(delivered[collector.index])
+
+
+func _refresh_turn_info() -> void:
+	var shown_turn: int = session.turn_index + 1
+	if session.is_finished:
+		shown_turn = session.turn_index
+	_hud.set_turn(maxi(1, shown_turn), session.turns_total)
+	_hud.wave_preview.set_wave(session.get_wave_preview())
+	var wave_turn: int = session.turn_index
+	if session.god_mode and session.turns_total > 0:
+		wave_turn = session.turn_index % session.turns_total
+	for source: LevelData.SourceDef in session.grid.sources:
+		var cell: GridCell = _cells.get(source.pos)
+		if cell != null:
+			cell.set_next_count(0 if session.is_finished else source.count_for_turn(wave_turn))
+
+
+## Everything in the HUD from the session's current state.
+func _refresh_hud() -> void:
+	var world_name: String = ""
+	var levels: LevelsScript = _levels()
+	if levels != null:
+		world_name = levels.world_name(level.world)
+	_hud.set_level_title(level.number, level.name, world_name)
+	_hud.score_display.set_thresholds(level.star_2, level.star_3)
+	_hud.score_display.set_score(session.score, false)
+	_hud.score_display.set_multiplier(1)
+	_hud.score_display.set_gain_text("")
+	_hud.score_display.set_won(session.outcome == GameTypes.OUTCOME_WIN)
+	_hud.set_entropy_visible(session.entropy_enabled)
+	if session.entropy_enabled:
+		_hud.entropy_gauge.configure(session.entropy)
+	_refresh_turn_info()
+	_refresh_zones(_delivered_now())
+	_refresh_stock()
+	if session.is_finished:
+		_hud.set_mode(Hud.MODE_LOCKED)
+	else:
+		_hud.set_mode(Hud.MODE_PLAN)
+	_hud.operator_tray.set_armed(_armed)
+	_hud.set_edit_enabled(_can_edit() and (_edit_target() != NO_CELL or _armed >= 0))
+
+
+func _update_all_cell_a11y() -> void:
+	for pos: Vector2i in _cells:
+		_update_cell_a11y(pos)
+
+
+func _update_cell_a11y(pos: Vector2i) -> void:
+	var cell: GridCell = _cells.get(pos)
+	if cell == null or session == null:
+		return
+	var name_text: String = ""
+	var description: String = ""
+	var particles: Array[Particle] = []
+	if _replaying:
+		particles = _particle_layer.particles_in_cell(pos)
+	var op: OperatorBase = session.get_operator(pos)
+	if not particles.is_empty():
+		name_text = "%s, %s" % [particles[0].describe(), cell.where()]
+		if particles.size() > 1:
+			description = "%d particles on this cell. " % particles.size()
+		if op != null:
+			description += "%s operator facing %s." % [op.get_display_name(), GameTypes.dir_name(op.dir)]
+		else:
+			description += "%s." % cell.describe_kind()
+	elif op != null:
+		name_text = "%s operator, %s" % [op.get_display_name(), cell.where()]
+		description = "Facing %s. " % GameTypes.dir_name(op.dir)
+		if pos == _selected:
+			description += "Selected. "
+		description += "%s selects it" % _key_accept
+		if not _key_rotate.is_empty():
+			description += ", %s rotates it" % _key_rotate
+		if not _key_remove.is_empty():
+			description += ", %s removes it" % _key_remove
+		description += "."
+	else:
+		name_text = "%s, %s" % [cell.describe_kind(), cell.where()]
+		if cell.kind == GameTypes.CellKind.EMPTY:
+			if _armed >= 0:
+				description = "Press %s to place the %s facing %s." % [_key_accept, GameTypes.op_name(_armed), GameTypes.dir_name(_place_dir)]
+			elif _key_select.is_empty():
+				description = "Choose an operator in the tray, then press %s to place it here." % _key_accept
+			else:
+				description = "Press %s to arm an operator, then %s to place it here." % [_key_select, _key_accept]
+	cell.set_accessibility(name_text, description)
+
+
+# ----------------------------------------------------------------------------
+# Plan-phase interaction
+# ----------------------------------------------------------------------------
+
+## The operator Rotate / Remove act on: the selected one, else the one under
+## the keyboard cursor.
+func _edit_target() -> Vector2i:
+	if session == null:
+		return NO_CELL
+	if _selected != NO_CELL and session.get_operator(_selected) != null:
+		return _selected
+	if session.get_operator(_cursor) != null:
+		return _cursor
+	return NO_CELL
+
+
+func _activate_cell(pos: Vector2i) -> void:
+	if not _can_edit() or not session.grid.in_bounds(pos):
+		return
+	var op: OperatorBase = session.get_operator(pos)
+	if op != null:
+		if _selected == pos:
+			rotate_operator_at(pos)
+		else:
+			_selected = pos
+			_refresh_selection()
+			_set_status(_plan_status())
+			_announce("%s selected, facing %s." % [op.get_display_name(), GameTypes.dir_name(op.dir)])
+		return
+	if _armed >= 0:
+		place_operator_at(pos)
+		return
+	if _selected != NO_CELL:
+		_selected = NO_CELL
+		_refresh_selection()
+	var cell: GridCell = _cells.get(pos)
+	if cell != null:
+		_set_status("%s, %s." % [cell.describe_kind(), cell.where()])
+
+
+func _rotate_target() -> void:
+	if not _can_edit():
+		return
+	var target: Vector2i = _edit_target()
+	if target != NO_CELL:
+		rotate_operator_at(target)
+	elif _armed >= 0:
+		_place_dir = GameTypes.rotate_cw(_place_dir)
+		_overlay.queue_redraw()
+		_update_cell_a11y(_cursor)
+		_set_status(_plan_status())
+		_announce("%s will face %s." % [GameTypes.op_name(_armed), GameTypes.dir_name(_place_dir)])
+	else:
+		_set_status("Select an operator to rotate it.", true)
+
+
+func _remove_target() -> void:
+	if not _can_edit():
+		return
+	var target: Vector2i = _edit_target()
+	if target != NO_CELL:
+		remove_operator_at(target)
+	else:
+		_set_status("Select an operator to remove it.", true)
+
+
+func _focus_cursor() -> void:
+	var cell: GridCell = _cells.get(_cursor)
+	if cell == null or not cell.is_inside_tree() or not cell.is_visible_in_tree():
+		return
+	_silent_focus = true
+	cell.grab_focus()
+	_silent_focus = false
+
+
+func _focused_cell() -> Vector2i:
+	if not is_inside_tree():
+		return NO_CELL
+	var owner_now: Control = get_viewport().gui_get_focus_owner()
+	if owner_now is GridCell and owner_now.get_parent() == _grid:
+		var cell: GridCell = owner_now
+		return cell.grid_pos
+	return NO_CELL
+
+
+func _on_cell_activated(pos: Vector2i) -> void:
+	if _replaying or _ending:
+		skip_replay()
+		return
+	_activate_cell(pos)
+
+
+func _on_cell_focus_entered(pos: Vector2i) -> void:
+	_cursor = pos
+	_link_tab_order()
+	_overlay.queue_redraw()
+	if _hud != null:
+		_hud.set_edit_enabled(_can_edit() and (_edit_target() != NO_CELL or _armed >= 0))
+	if not _silent_focus:
+		var events: GameEventsScript = _events()
+		if events != null:
+			events.ui_focus_moved.emit()
+
+
+func _on_cell_focus_exited() -> void:
+	_overlay.queue_redraw()
+
+
+func _on_hud_focus_entered() -> void:
+	if _silent_focus:
+		return
+	var events: GameEventsScript = _events()
+	if events != null:
+		events.ui_focus_moved.emit()
+
+
+func _ui_pressed() -> void:
+	var events: GameEventsScript = _events()
+	if events != null:
+		events.ui_pressed.emit()
+
+
+func _on_pulse_pressed() -> void:
+	if _replaying or _ending:
+		skip_replay()
+	else:
+		start_pulse()
+
+
+func _on_hint_pressed() -> void:
+	_ui_pressed()
+	show_hint()
+
+
+func _on_restart_pressed() -> void:
+	_ui_pressed()
+	restart_level()
+
+
+func _on_menu_pressed() -> void:
+	_ui_pressed()
+	_go_menu()
+
+
+func _on_settings_pressed() -> void:
+	_ui_pressed()
+	_go_settings()
+
+
+func _on_operator_chosen(op_type: int) -> void:
+	_ui_pressed()
+	arm_operator(op_type)
+
+
+func _on_rotate_pressed() -> void:
+	_rotate_target()
+
+
+func _on_remove_pressed() -> void:
+	_remove_target()
+
+
+func _go_menu() -> void:
+	var events: GameEventsScript = _events()
+	if events != null:
+		events.navigate.emit(&"level_select", {"level_number": level_number})
+
+
+func _go_settings() -> void:
+	if _replaying:
+		skip_replay()
+	var params: Dictionary = {"level_number": level_number}
+	if session != null and not session.is_finished and not _ending:
+		params["resume"] = get_resume_state()
+	var events: GameEventsScript = _events()
+	if events != null:
+		events.navigate.emit(&"settings", {"return_to": &"game", "return_params": params})
+
+
+# ----------------------------------------------------------------------------
+# Keyboard
+# ----------------------------------------------------------------------------
+
+func _action(event: InputEvent, action: StringName) -> bool:
+	return InputMap.has_action(action) and event.is_action_pressed(action)
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not event.is_pressed() or event.is_echo():
+		return
+	if _action(event, &"ui_cancel"):
+		# Consumed here; Main's own Escape fallback is for screens without one.
+		if not handle_back():
+			_go_menu()
+		get_viewport().set_input_as_handled()
+		return
+	if _dialog_mode != DIALOG_NONE:
+		if _action(event, &"ui_accept"):
+			_on_dialog_button_pressed()
+			get_viewport().set_input_as_handled()
+		return
+	if _replaying or _ending:
+		if _action(event, &"ui_accept") or _action(event, &"start_pulse"):
+			skip_replay()
+			get_viewport().set_input_as_handled()
+		return
+	if session == null:
+		return
+	var handled: bool = true
+	if _action(event, &"select_op_1"):
+		_arm_from_key(GameTypes.OpType.ADDER)
+	elif _action(event, &"select_op_2"):
+		_arm_from_key(GameTypes.OpType.SUBTRACTOR)
+	elif _action(event, &"select_op_3"):
+		_arm_from_key(GameTypes.OpType.MULTIPLIER)
+	elif _action(event, &"select_op_4"):
+		_arm_from_key(GameTypes.OpType.DIVIDER)
+	elif _action(event, &"rotate_operator"):
+		_rotate_target()
+	elif _action(event, &"remove_operator"):
+		_remove_target()
+	elif _action(event, &"start_pulse"):
+		start_pulse()
+	elif _action(event, &"show_hint"):
+		show_hint()
+	elif _action(event, &"restart_level"):
+		restart_level()
+	else:
+		handled = false
+	if handled:
+		get_viewport().set_input_as_handled()
+
+
+func _arm_from_key(op_type: int) -> void:
+	arm_operator(op_type)
+	# The next Enter should land on the grid, not on a HUD button.
+	if _armed >= 0 and _focused_cell() == NO_CELL:
+		_focus_cursor()
+
+
+# ----------------------------------------------------------------------------
+# Pointer (mouse and touch)
+# ----------------------------------------------------------------------------
+
+func _is_web_mobile() -> bool:
+	return OS.has_feature("web_android") or OS.has_feature("web_ios")
+
+
+func _gui_input(event: InputEvent) -> void:
+	# A tap on the empty part of the screen skips the replay too.
+	if not (_replaying or _ending):
+		return
+	if event is InputEventMouseButton:
+		var button: InputEventMouseButton = event
+		if button.pressed and button.button_index == MOUSE_BUTTON_LEFT and button.device != InputEvent.DEVICE_ID_EMULATION:
+			skip_replay()
+			accept_event()
+	elif event is InputEventScreenTouch:
+		var touch: InputEventScreenTouch = event
+		if touch.pressed and touch.index == 0 and touch.device != InputEvent.DEVICE_ID_EMULATION:
+			skip_replay()
+			accept_event()
+
+
+func _on_grid_gui_input(event: InputEvent) -> void:
+	# Spec 13.2: only the first finger counts, drag distances are computed from
+	# positions, and mouse events emulated from touches are ignored (the touch
+	# itself is handled), as is mouse motion on mobile browsers.
+	if event is InputEventScreenTouch:
+		var touch: InputEventScreenTouch = event
+		if touch.index != 0 or touch.device == InputEvent.DEVICE_ID_EMULATION:
+			return
+		if touch.pressed:
+			_pointer_is_touch = true
+			_pointer_press(touch.position)
+		else:
+			_pointer_release(touch.position, touch.canceled)
+			# A finger does not hover: no highlight or ghost stays behind.
+			_hover = NO_CELL
+			_overlay.queue_redraw()
+		_grid.accept_event()
+	elif event is InputEventScreenDrag:
+		var drag: InputEventScreenDrag = event
+		if drag.index != 0 or drag.device == InputEvent.DEVICE_ID_EMULATION:
+			return
+		_pointer_move(drag.position)
+		_grid.accept_event()
+	elif event is InputEventMouseButton:
+		var button: InputEventMouseButton = event
+		if button.device == InputEvent.DEVICE_ID_EMULATION:
+			return
+		if button.button_index == MOUSE_BUTTON_LEFT:
+			if button.pressed:
+				_pointer_is_touch = false
+				_pointer_press(button.position)
+			else:
+				_pointer_release(button.position, button.canceled)
+			_grid.accept_event()
+		elif button.button_index == MOUSE_BUTTON_RIGHT and button.pressed:
+			_pointer_secondary(button.position)
+			_grid.accept_event()
+	elif event is InputEventMouseMotion:
+		var motion: InputEventMouseMotion = event
+		if motion.device == InputEvent.DEVICE_ID_EMULATION or _is_web_mobile():
+			return
+		if not _pointer_down:
+			_pointer_is_touch = false
+		_pointer_move(motion.position)
+
+
+func _on_grid_mouse_exited() -> void:
+	if _hover != NO_CELL and not _pointer_down:
+		_hover = NO_CELL
+		_overlay.queue_redraw()
+
+
+func _pointer_press(local: Vector2) -> void:
+	if _replaying or _ending:
+		skip_replay()
+		return
+	if not _can_edit():
+		return
+	_pointer_down = true
+	_pointer_pos = local
+	_press_pos = local
+	_press_cell = _cell_at_local(local)
+	_press_time = 0.0
+	_dragging = false
+	_long_press_done = false
+	_hover = _press_cell
+	if _press_cell != NO_CELL and _press_cell != _cursor:
+		_cursor = _press_cell
+		_focus_cursor()
+	_overlay.queue_redraw()
+
+
+func _pointer_move(local: Vector2) -> void:
+	_pointer_pos = local
+	var cell: Vector2i = _cell_at_local(local)
+	if _pointer_is_touch and not _pointer_down:
+		cell = NO_CELL
+	if cell != _hover:
+		_hover = cell
+		_overlay.queue_redraw()
+	if not _pointer_down:
+		return
+	if not _dragging and not _long_press_done and _press_cell != NO_CELL and _can_edit():
+		if session.get_operator(_press_cell) != null and local.distance_to(_press_pos) > DRAG_THRESHOLD:
+			_dragging = true
+			_selected = _press_cell
+			_refresh_selection()
+	if _dragging:
+		_overlay.queue_redraw()
+
+
+func _pointer_release(local: Vector2, canceled: bool) -> void:
+	if not _pointer_down:
+		return
+	_pointer_down = false
+	_pointer_pos = local
+	var from: Vector2i = _press_cell
+	var was_dragging: bool = _dragging
+	_dragging = false
+	if was_dragging:
+		_refresh_selection()
+		var target: Vector2i = _cell_at_local(local)
+		if not canceled and target != NO_CELL and target != from:
+			move_operator_to(from, target)
+		elif not canceled and target == NO_CELL:
+			_set_status("Drop the operator on an empty cell to move it.", true)
+	elif not canceled and not _long_press_done and from != NO_CELL:
+		if _cell_at_local(local) == from:
+			_activate_cell(from)
+	_overlay.queue_redraw()
+
+
+func _pointer_secondary(local: Vector2) -> void:
+	if not _can_edit():
+		return
+	var cell: Vector2i = _cell_at_local(local)
+	if cell != NO_CELL and session.get_operator(cell) != null:
+		remove_operator_at(cell)
+	elif _armed >= 0 or _selected != NO_CELL:
+		_armed = -1
+		_selected = NO_CELL
+		_refresh_selection()
+		_set_status(_plan_status())
+
+
+func _long_press(cell: Vector2i) -> void:
+	if not _can_edit() or cell == NO_CELL:
+		return
+	if session.get_operator(cell) != null:
+		remove_operator_at(cell)
+		return
+	var view: GridCell = _cells.get(cell)
+	if view != null:
+		var text: String = "%s, %s." % [view.describe_kind(), view.where()]
+		_set_status(text)
+		_announce(text)
+
+
+func _cancel_pointer() -> void:
+	var was_dragging: bool = _dragging
+	_pointer_down = false
+	_dragging = false
+	_long_press_done = false
+	if was_dragging:
+		_refresh_selection()
+	if _overlay != null:
+		_overlay.queue_redraw()
+
+
+# ----------------------------------------------------------------------------
+# Dialog (intro, hint, load error)
+# ----------------------------------------------------------------------------
+
+func _show_dialog(mode: StringName, title: String, body: String, button_text: String) -> void:
+	_cancel_pointer()
+	_dialog_mode = mode
+	_dialog_title.text = title
+	_dialog_text.text = body
+	_dialog_button.text = button_text
+	_dialog_button.accessibility_name = button_text
+	_dialog_button.accessibility_description = "%s. %s" % [title, body]
+	_dialog.accessibility_name = title
+	_dialog.accessibility_description = body
+	_dialog.visible = true
+	_dialog_panel.reset_size()
+	if _dialog_button.is_inside_tree() and _dialog_button.is_visible_in_tree():
+		_silent_focus = true
+		_dialog_button.grab_focus()
+		_silent_focus = false
+	if _hud != null:
+		_hud.set_edit_enabled(false)
+
+
+func _close_dialog() -> void:
+	if _dialog_mode == DIALOG_NONE or _dialog_mode == DIALOG_ERROR:
+		return
+	_dialog_mode = DIALOG_NONE
+	_dialog.visible = false
+	_refresh_selection()
+	_focus_cursor()
+
+
+func _show_load_error(n: int) -> void:
+	_grid_size = Vector2i.ZERO
+	if _hud != null:
+		_hud.set_level_title(n, "not available")
+		_hud.set_turn(1, 1)
+		_hud.score_display.set_thresholds(0, 0)
+		_hud.score_display.set_score(0, false)
+		_hud.score_display.set_multiplier(1)
+		_hud.score_display.set_gain_text("")
+		_hud.score_display.set_won(false)
+		_hud.wave_preview.set_wave([])
+		_hud.set_zones([])
+		_hud.operator_tray.set_stock([0, 0, 0, 0], [0, 0, 0, 0])
+		_hud.operator_tray.set_armed(-1)
+		_hud.set_mode(Hud.MODE_LOCKED)
+		_hud.set_entropy_visible(false)
+		_hud.set_status("Level %d could not be loaded." % n, true)
+	var body: String = "Level %d could not be loaded. Its file is missing or contains errors." % n
+	_show_dialog(DIALOG_ERROR, "Level not available", body, "Back to level select")
+	_announce(body)
+
+
+func _on_dialog_button_pressed() -> void:
+	_ui_pressed()
+	if _dialog_mode == DIALOG_ERROR:
+		_go_menu()
+	else:
+		_close_dialog()
+
+
+func _on_dialog_gui_input(event: InputEvent) -> void:
+	# A tap outside the panel closes the intro / hint.
+	if event is InputEventMouseButton:
+		var button: InputEventMouseButton = event
+		if button.pressed and button.button_index == MOUSE_BUTTON_LEFT:
+			_close_dialog()
+			_dialog.accept_event()
+
+
+# ----------------------------------------------------------------------------
+# Predicted paths
+# ----------------------------------------------------------------------------
+
+func _mark_preview_dirty() -> void:
+	_preview_dirty = true
+	if _path_layer != null:
+		_path_layer.queue_redraw()
+
+
+func _ensure_preview() -> void:
+	if _preview_dirty:
+		_update_preview()
+
+
+func _update_preview() -> void:
+	_preview_dirty = false
+	_path_segments.clear()
+	_path_ends.clear()
+	_heat.clear()
+	if _path_layer != null:
+		_path_layer.queue_redraw()
+	if session == null or session.is_finished or _replaying or _ending:
+		return
+	var result: TurnResult = session.preview_pulse()
+	if result == null:
+		return
+	var types: Dictionary[int, int] = {}
+	var seen: Dictionary[Vector4i, bool] = {}
+	for step: Array in result.steps:
+		for event: Dictionary in step:
+			var kind: StringName = event["t"]
+			match kind:
+				&"spawn":
+					var spawn_id: int = event["id"]
+					var spawn_type: int = event["type"]
+					var spawn_pos: Vector2i = event["pos"]
+					types[spawn_id] = spawn_type
+					_heat[spawn_pos] = _heat.get(spawn_pos, 0) + 1
+				&"operate":
+					var outputs: Array = event["outputs"]
+					for snapshot: Dictionary in outputs:
+						var out_id: int = snapshot["id"]
+						var out_type: int = snapshot["type"]
+						types[out_id] = out_type
+				&"move":
+					var move_id: int = event["id"]
+					var previous: Vector2i = event["from"]
+					var path: Array = event["path"]
+					for entered: Vector2i in path:
+						var inside: bool = session.grid.in_bounds(entered)
+						if inside:
+							_heat[entered] = _heat.get(entered, 0) + 1
+						var key: Vector4i = Vector4i(previous.x, previous.y, entered.x, entered.y)
+						if not seen.has(key) and _path_segments.size() < MAX_PATH_SEGMENTS:
+							seen[key] = true
+							var segment_type: int = types.get(move_id, 0)
+							_path_segments.append({"from": previous, "to": entered, "type": segment_type, "exit": not inside})
+						previous = entered
+				&"collect":
+					var collect_pos: Vector2i = event["pos"]
+					_path_ends.append({"pos": collect_pos, "kind": &"collect"})
+				&"lost":
+					var lost_pos: Vector2i = event["pos"]
+					_path_ends.append({"pos": lost_pos, "kind": &"lost"})
+
+
+func _draw_paths() -> void:
+	if session == null or _replaying or _ending or session.is_finished:
+		return
+	_ensure_preview()
+	var layer: Control = _path_layer
+	var cell: float = _cell_size
+	if _show_heatmap:
+		var count_size: int = maxi(8, roundi(cell * 0.2))
+		for pos: Vector2i in _heat:
+			var visits: int = _heat[pos]
+			var heat: float = clampf(float(visits) / 8.0, 0.0, 1.0)
+			var color: Color = Color(1.0, 0.85, 0.2).lerp(Color(1.0, 0.15, 0.1), heat)
+			layer.draw_rect(_cell_rect(pos).grow(-1.0), Color(color.r, color.g, color.b, 0.18 + 0.4 * heat), true)
+			ThemePalette.draw_text_centered(
+				layer, _cell_rect(pos).position + Vector2(cell * 0.82, cell * 0.16), str(visits), count_size, Color.WHITE, 3)
+	if not _show_paths:
+		return
+	var high_contrast: bool = ThemePalette.high_contrast()
+	var width: float = 3.0 if high_contrast else 2.0
+	var dash: float = maxf(3.0, cell * 0.07)
+	var alpha: float = 0.9 if high_contrast else 0.55
+	for segment: Dictionary in _path_segments:
+		var from: Vector2i = segment["from"]
+		var to: Vector2i = segment["to"]
+		var type: int = segment["type"]
+		var leaves: bool = segment["exit"]
+		var color: Color = ThemePalette.particle_color(type).lightened(0.25)
+		color.a = alpha
+		var start: Vector2 = _cell_center(from)
+		var end: Vector2 = _cell_center(to)
+		if leaves:
+			end = start.lerp(end, 0.6)
+		ThemePalette.draw_dotted_line(layer, start, end, color, width, dash, dash)
+		var middle: Vector2 = start.lerp(end, 0.62)
+		ThemePalette.draw_arrow_head(layer, middle, end - start, cell * 0.12, cell * 0.12, color)
+	for mark: Dictionary in _path_ends:
+		var pos: Vector2i = mark["pos"]
+		var kind: StringName = mark["kind"]
+		var at: Vector2 = _clamp_to_board(_cell_center(pos), 0.1)
+		if kind == &"collect":
+			var good: Color = ThemePalette.good()
+			layer.draw_arc(at, cell * 0.46, 0.0, TAU, 32, Color(good.r, good.g, good.b, alpha), width, true)
+		else:
+			var bad: Color = ThemePalette.danger()
+			bad.a = minf(1.0, alpha + 0.2)
+			var arm: float = cell * 0.13
+			layer.draw_line(at + Vector2(-arm, -arm), at + Vector2(arm, arm), bad, width + 1.0)
+			layer.draw_line(at + Vector2(-arm, arm), at + Vector2(arm, -arm), bad, width + 1.0)
+
+
+## Keeps a pixel position within `margin` cells of the grid (for marks and
+## effects of particles that left the board).
+func _clamp_to_board(at: Vector2, margin: float) -> Vector2:
+	var pixels: Vector2 = Vector2(_grid_size) * _cell_size
+	var slack: float = _cell_size * margin
+	return Vector2(clampf(at.x, -slack, pixels.x + slack), clampf(at.y, -slack, pixels.y + slack))
+
+
+# ----------------------------------------------------------------------------
+# Overlay: grid border, cursor, ghost, drag
+# ----------------------------------------------------------------------------
+
+func _draw_overlay() -> void:
+	if _grid_size.x <= 0 or session == null:
+		return
+	var layer: Control = _overlay
+	var pixels: Vector2 = Vector2(_grid_size) * _cell_size
+	layer.draw_rect(Rect2(Vector2.ZERO, pixels).grow(1.0), ThemePalette.cell_border(), false, 2.0)
+	var editable: bool = _can_edit()
+	var focused: Vector2i = _focused_cell()
+
+	if editable and _hover != NO_CELL and not _dragging and not _is_web_mobile():
+		layer.draw_rect(_cell_rect(_hover).grow(-1.0), Color(1.0, 1.0, 1.0, 0.07), true)
+
+	# Placement ghost under the pointer, or under the keyboard cursor.
+	if editable and _armed >= 0 and not _dragging:
+		var ghost_cell: Vector2i = _hover if _hover != NO_CELL else focused
+		if ghost_cell != NO_CELL and session.get_operator(ghost_cell) == null:
+			if session.can_place(_armed, ghost_cell):
+				OperatorView.draw_operator(layer, _cell_rect(ghost_cell), _armed, _place_dir, 0.45, false, _wireframe)
+			else:
+				var bad: Color = ThemePalette.danger()
+				layer.draw_rect(_cell_rect(ghost_cell).grow(-3.0), Color(bad.r, bad.g, bad.b, 0.8), false, 2.0)
+
+	if _dragging:
+		var op: OperatorBase = session.get_operator(_press_cell)
+		if op != null:
+			var target: Vector2i = _cell_at_local(_pointer_pos)
+			if target != NO_CELL:
+				var allowed: bool = target == _press_cell or session.grid.is_free(target)
+				var tint: Color = ThemePalette.good() if allowed else ThemePalette.danger()
+				layer.draw_rect(_cell_rect(target).grow(-2.0), Color(tint.r, tint.g, tint.b, 0.22), true)
+				layer.draw_rect(_cell_rect(target).grow(-2.0), tint, false, 3.0)
+			var half: Vector2 = Vector2(_cell_size, _cell_size) * 0.5
+			OperatorView.draw_operator(layer, Rect2(_pointer_pos - half, half * 2.0), op.type, op.dir, 0.85, true, _wireframe)
+
+	# Keyboard cursor.
+	if focused != NO_CELL:
+		var ring: Rect2 = _cell_rect(focused).grow(-2.0)
+		var color: Color = ThemePalette.focus()
+		layer.draw_rect(ring, Color(0.0, 0.0, 0.0, 0.7), false, 6.0)
+		layer.draw_rect(ring, color, false, 3.0)
+		var corner: float = _cell_size * 0.2
+		for point: Vector2 in [ring.position, Vector2(ring.end.x, ring.position.y), ring.end, Vector2(ring.position.x, ring.end.y)]:
+			var inward: Vector2 = (ring.get_center() - point).sign()
+			layer.draw_line(point, point + Vector2(inward.x * corner, 0.0), color, 5.0)
+			layer.draw_line(point, point + Vector2(0.0, inward.y * corner), color, 5.0)
+
+
+# ----------------------------------------------------------------------------
+# Replay
+# ----------------------------------------------------------------------------
+
+func _reduced() -> bool:
+	return ThemePalette.reduced_motion()
+
+
+func _compute_step_seconds(step_total: int) -> float:
+	var steps: float = float(maxi(1, step_total))
+	var seconds: float = minf(STEP_SECONDS, MAX_REPLAY_SECONDS / steps) / _speed
+	if _reduced():
+		seconds = minf(seconds, REDUCED_STEP_SECONDS)
+	return maxf(0.001, seconds)
+
+
+func _begin_replay(result: TurnResult) -> void:
+	_replaying = true
+	_replay_instant = false
+	_replay_result = result
+	_replay_step = 0
+	_shown_points = 0
+	_shown_multiplier = 1
+	_armed = -1
+	_selected = NO_CELL
+	_hover = NO_CELL
+	_refresh_selection()
+	_hud.set_mode(Hud.MODE_REPLAY)
+	_hud.set_turn(result.turn + 1, session.turns_total)
+	_hud.score_display.set_multiplier(1)
+	_hud.score_display.set_gain_text("")
+	_hud.wave_preview.set_wave(_spawned_wave(result), "This wave")
+	_banner_left = 0.0
+	_banner_holder.visible = false
+	_particle_layer.clear(true)
+	_particle_layer.static_labels = _reduced()
+	_particle_layer.wireframe = _wireframe
+	_particle_layer.time_scale = _speed
+	_step_seconds = _compute_step_seconds(result.steps.size())
+	_path_layer.queue_redraw()
+	_overlay.queue_redraw()
+	_start_step(0)
+
+
+## The wave of the turn being replayed, in WavePreview format.
+func _spawned_wave(result: TurnResult) -> Array[Dictionary]:
+	var by_source: Dictionary[Vector3i, Dictionary] = {}
+	var order: Array[Vector3i] = []
+	if result.steps.is_empty():
+		return []
+	var first: Array = result.steps[0]
+	for event: Dictionary in first:
+		var kind: StringName = event["t"]
+		if kind != &"spawn":
+			continue
+		var pos: Vector2i = event["pos"]
+		var source_index: int = event["source_index"]
+		var key: Vector3i = Vector3i(pos.x, pos.y, source_index)
+		if not by_source.has(key):
+			by_source[key] = {
+				"source_index": source_index, "type": event["type"], "count": 0,
+				"density": event["density"], "pos": pos, "dir": event["dir"],
+			}
+			order.append(key)
+		var entry: Dictionary = by_source[key]
+		var count: int = entry["count"]
+		entry["count"] = count + 1
+	var wave: Array[Dictionary] = []
+	for key: Vector3i in order:
+		wave.append(by_source[key])
+	return wave
+
+
+func _stack_offset(index: int, count: int) -> Vector2:
+	if count <= 1:
+		return Vector2.ZERO
+	var reach: float = _cell_size * (0.2 if count <= 4 else 0.26)
+	var angle: float = TAU * float(index) / float(count) - PI * 0.5
+	return Vector2(cos(angle), sin(angle)) * reach
+
+
+## Particles that share a cell are drawn smaller so the stack stays readable
+## (the number on each one still gives its density).
+func _stack_scale(count: int) -> Vector2:
+	if count <= 1:
+		return Vector2.ONE
+	if count == 2:
+		return Vector2(0.9, 0.9)
+	if count <= 4:
+		return Vector2(0.78, 0.78)
+	return Vector2(0.62, 0.62)
+
+
+func _emit_cascade(event: Dictionary) -> void:
+	var events: GameEventsScript = _events()
+	if events != null:
+		events.cascade_event.emit(event)
+
+
+func _start_step(index: int) -> void:
+	_replay_step = index
+	_replay_t = 0.0
+	_replay_landed = false
+	_replay_moves.clear()
+	var step: Array = _replay_result.steps[index]
+	if not _replay_instant:
+		_set_status("Cascade step %d of %d." % [index, maxi(1, _replay_result.step_count)] if index > 0 else "Particles enter the grid.")
+
+	# Everything moves first. Particles heading for the same cell fan out.
+	var heading: Dictionary[Vector2i, int] = {}
+	for event: Dictionary in step:
+		var kind: StringName = event["t"]
+		if kind == &"move":
+			var to: Vector2i = event["to"]
+			heading[to] = heading.get(to, 0) + 1
+	var arrived: Dictionary[Vector2i, int] = {}
+	for event: Dictionary in step:
+		var kind: StringName = event["t"]
+		if kind != &"move":
+			continue
+		_emit_cascade(event)
+		var id: int = event["id"]
+		var to: Vector2i = event["to"]
+		var particle: Particle = _particle_layer.get_particle(id)
+		if particle == null:
+			continue
+		var slot: int = arrived.get(to, 0)
+		arrived[to] = slot + 1
+		var total: int = heading.get(to, 1)
+		particle.cell = to
+		particle.stack_offset = _stack_offset(slot, total)
+		particle.scale = _stack_scale(total)
+		particle.move_from = particle.position
+		particle.move_to = _particle_layer.cell_center(to) + particle.stack_offset
+		_replay_moves.append(particle)
+
+	if _replay_instant or _reduced() or _replay_moves.is_empty():
+		_land_step()
+
+
+## The particles have arrived: everything else of the step happens.
+func _land_step() -> void:
+	_replay_landed = true
+	for particle: Particle in _replay_moves:
+		if is_instance_valid(particle):
+			particle.position = particle.move_to
+	_replay_moves.clear()
+	var show: bool = not _replay_instant
+	var touched: Dictionary[Vector2i, bool] = {}
+	var step: Array = _replay_result.steps[_replay_step]
+	for event: Dictionary in step:
+		var kind: StringName = event["t"]
+		match kind:
+			&"move":
+				continue
+			&"spawn":
+				_show_spawn(event, show)
+				var spawn_pos: Vector2i = event["pos"]
+				touched[spawn_pos] = true
+			&"collect":
+				_show_collect(event, show)
+			&"lost":
+				_show_lost(event, show)
+			&"operate":
+				_show_operate(event, show)
+				var op_pos: Vector2i = event["pos"]
+				touched[op_pos] = true
+			&"combo":
+				_show_combo(event, show)
+			&"entropy":
+				var chaos: float = event["chaos"]
+				_hud.entropy_gauge.set_chaos(chaos, show)
+		_emit_cascade(event)
+	for pos: Vector2i in touched:
+		_restack(pos)
+	if show:
+		_update_particle_a11y()
+		if _reduced():
+			# Reduced motion: a brief highlight where something is, no sliding.
+			for pos: Vector2i in _particle_layer.occupied_cells():
+				_particle_layer.add_effect(ParticleSpawner.EFFECT_FLASH, _cell_center(pos), ThemePalette.accent(), "", 0.12)
+
+
+func _restack(pos: Vector2i) -> void:
+	var here: Array[Particle] = _particle_layer.particles_in_cell(pos)
+	for index: int in here.size():
+		var particle: Particle = here[index]
+		particle.stack_offset = _stack_offset(index, here.size())
+		particle.scale = _stack_scale(here.size())
+		particle.position = _particle_layer.cell_center(pos) + particle.stack_offset
+		particle.move_from = particle.position
+		particle.move_to = particle.position
+
+
+func _effect(kind: StringName, at: Vector2, color: Color, seconds: float = 0.45) -> void:
+	_particle_layer.add_effect(kind, at, color, "", seconds)
+
+
+func _float_text(at: Vector2, text: String, color: Color, seconds: float = 0.9, text_size: int = 0) -> void:
+	_particle_layer.add_effect(ParticleSpawner.EFFECT_TEXT, at, color, text, seconds, text_size)
+
+
+func _show_spawn(event: Dictionary, show: bool) -> void:
+	var particle: Particle = _particle_layer.spawn(event)
+	if show and not _reduced():
+		_effect(ParticleSpawner.EFFECT_SPAWN, particle.position, ThemePalette.particle_color(particle.type), 0.35)
+
+
+func _show_collect(event: Dictionary, show: bool) -> void:
+	var id: int = event["id"]
+	var pos: Vector2i = event["pos"]
+	var zone_index: int = event["zone_index"]
+	var points: int = event["points"]
+	var density: int = event["density"]
+	_particle_layer.remove(id)
+	if zone_index >= 0 and zone_index < _shown_delivered.size():
+		_shown_delivered[zone_index] += density
+	_shown_points += points
+	if not show:
+		return
+	var at: Vector2 = _cell_center(pos)
+	var cell: GridCell = _cells.get(pos)
+	if cell != null:
+		cell.flash(ThemePalette.good())
+	if not _reduced():
+		_effect(ParticleSpawner.EFFECT_COLLECT, at, ThemePalette.good())
+	_float_text(at - Vector2(0.0, _cell_size * 0.2), "+%d" % points, ThemePalette.good())
+	_refresh_zones(_shown_delivered)
+	_hud.score_display.set_gain_text("+%d" % (_shown_points * _shown_multiplier))
+
+
+func _show_lost(event: Dictionary, show: bool) -> void:
+	var id: int = event["id"]
+	var pos: Vector2i = event["pos"]
+	var reason: StringName = event["reason"]
+	var particle: Particle = _particle_layer.get_particle(id)
+	var at: Vector2 = _cell_center(pos)
+	if particle != null:
+		at = particle.position
+	at = _clamp_to_board(at, 0.25)
+	_particle_layer.remove(id)
+	if not show:
+		return
+	if _reduced():
+		_float_text(at, "lost", ThemePalette.danger(), 0.6)
+	else:
+		_effect(ParticleSpawner.EFFECT_LOST, at, ThemePalette.danger(), 0.6)
+	if reason == &"rejected" or reason == &"wall":
+		var cell: GridCell = _cells.get(pos)
+		if cell != null:
+			cell.flash(ThemePalette.danger())
+
+
+func _show_operate(event: Dictionary, show: bool) -> void:
+	var pos: Vector2i = event["pos"]
+	var op_type: int = event["op"]
+	var removed: Array = event["removed"]
+	var outputs: Array = event["outputs"]
+	var actions: Array = event["actions"]
+	for removed_id: int in removed:
+		_particle_layer.remove(removed_id)
+	for snapshot: Dictionary in outputs:
+		var out_id: int = snapshot["id"]
+		var existing: Particle = _particle_layer.get_particle(out_id)
+		if existing != null:
+			existing.apply_snapshot(snapshot)
+			existing.cell = pos
+		else:
+			_particle_layer.spawn(snapshot)
+	if not show:
+		return
+	var color: Color = ThemePalette.operator_color(op_type)
+	var view: OperatorView = _op_views.get(pos)
+	var at: Vector2 = _cell_center(pos)
+	var kinds: Dictionary[StringName, bool] = {}
+	for action: Dictionary in actions:
+		var action_kind: StringName = action["kind"]
+		kinds[action_kind] = true
+	var acted: bool = false
+	for action_kind: StringName in kinds:
+		if action_kind == GameTypes.KIND_PASS:
+			continue
+		acted = true
+		if _reduced():
+			continue
+		match action_kind:
+			GameTypes.KIND_MERGE:
+				_effect(ParticleSpawner.EFFECT_MERGE, at, color, 0.5)
+			GameTypes.KIND_SHATTER:
+				_effect(ParticleSpawner.EFFECT_SHATTER, at, color, 0.5)
+			GameTypes.KIND_REFINE:
+				_effect(ParticleSpawner.EFFECT_RING, at, Color(0.82, 0.96, 1.0), 0.45)
+			GameTypes.KIND_COLLAPSE:
+				_effect(ParticleSpawner.EFFECT_RING, at, color, 0.55)
+				_effect(ParticleSpawner.EFFECT_SHATTER, at, Color(0.82, 0.96, 1.0), 0.5)
+			GameTypes.KIND_DUPLICATE:
+				_effect(ParticleSpawner.EFFECT_PING, at, color, 0.5)
+			GameTypes.KIND_FRAGMENT:
+				_effect(ParticleSpawner.EFFECT_SHARDS, at, color, 0.5)
+	if view != null and acted:
+		view.flash(Color.WHITE)
+	if _reduced() and acted:
+		# Text labels instead of effects (spec 14.5).
+		var dominant: StringName = event["kind"]
+		_float_text(at - Vector2(0.0, _cell_size * 0.3), String(dominant), ThemePalette.text(), 0.7)
+
+
+func _show_combo(event: Dictionary, show: bool) -> void:
+	var combo_name: String = event["name"]
+	var multiplier: int = event["multiplier"]
+	var bonus: int = event["bonus"]
+	var pos: Vector2i = event["pos"]
+	_shown_multiplier = maxi(_shown_multiplier, multiplier)
+	if not show:
+		return
+	_hud.score_display.set_multiplier(_shown_multiplier)
+	_hud.score_display.set_gain_text("+%d" % (_shown_points * _shown_multiplier))
+	var text: String = "%s x%d" % [combo_name, multiplier]
+	_float_text(
+		_cell_center(pos) - Vector2(0.0, _cell_size * 0.45), text, Color("#fbbf24"), 1.3,
+		ThemePalette.fitted_font_size(_cell_size, 0.34, 0.5))
+	if not _reduced():
+		_effect(ParticleSpawner.EFFECT_RING, _cell_center(pos), Color("#fbbf24"), 0.7)
+	_show_banner("COMBO  %s  x%d  +%d" % [combo_name, multiplier, bonus], Color("#fbbf24"), 1.6)
+	_announce("Combo: %s, multiplier %d, bonus %d." % [combo_name, multiplier, bonus])
+
+
+func _update_particle_a11y() -> void:
+	var now: Dictionary[Vector2i, bool] = _particle_layer.occupied_cells()
+	for pos: Vector2i in _particle_cells:
+		if not now.has(pos):
+			_update_cell_a11y(pos)
+	for pos: Vector2i in now:
+		_update_cell_a11y(pos)
+	_particle_cells = now
+
+
+func _process_replay(delta: float) -> void:
+	_replay_t += delta / _step_seconds
+	if not _replay_landed:
+		var travelled: float = clampf(_replay_t / MOVE_FRACTION, 0.0, 1.0)
+		var eased: float = travelled * travelled * (3.0 - 2.0 * travelled)
+		for particle: Particle in _replay_moves:
+			if is_instance_valid(particle):
+				particle.position = particle.move_from.lerp(particle.move_to, eased)
+		if travelled >= 1.0:
+			_land_step()
+	if _replay_t >= 1.0 and _replaying:
+		if _replay_step >= _replay_result.steps.size() - 1:
+			_finish_replay()
+		else:
+			_start_step(_replay_step + 1)
+
+
+func _finish_replay() -> void:
+	var result: TurnResult = _replay_result
+	var skipped: bool = _replay_instant
+	_replaying = false
+	_replay_instant = false
+	_replay_moves.clear()
+	_replay_landed = true
+	_particle_layer.clear(skipped)
+	var had_particles: Dictionary[Vector2i, bool] = _particle_cells
+	_particle_cells = {}
+	for pos: Vector2i in had_particles:
+		_update_cell_a11y(pos)
+
+	_hud.score_display.set_multiplier(result.multiplier)
+	_hud.score_display.set_score(session.score, true)
+	_hud.score_display.set_gain_text("+%d" % result.score_gained)
+	if session.entropy_enabled:
+		_hud.entropy_gauge.set_chaos(session.chaos, not skipped)
+	_refresh_zones(_delivered_now())
+
+	var events: GameEventsScript = _events()
+	if events != null:
+		events.turn_finished.emit(result)
+
+	var short_text: String = "Turn %d: +%d" % [result.turn + 1, result.score_gained]
+	if result.multiplier > 1:
+		short_text += "   x%d combo" % result.multiplier
+	if result.perfect:
+		short_text += "   PERFECT TURN"
+	var spoken: String = "Turn %d of %d finished. %d collected, %d lost. Plus %d points" % [
+		result.turn + 1, session.turns_total, result.collected_count, result.lost_count, result.score_gained]
+	if result.multiplier > 1:
+		spoken += ", combo multiplier %d" % result.multiplier
+	spoken += "."
+	if result.perfect:
+		spoken += " Perfect turn."
+	if session.entropy_enabled:
+		spoken += " Chaos %d percent." % roundi(session.chaos)
+	spoken += " Score %d." % session.score
+	_announce(spoken)
+
+	if session.is_finished:
+		_set_status(short_text)
+		_begin_ending()
+		return
+	_show_banner(short_text, ThemePalette.good() if result.perfect else ThemePalette.text(), BANNER_SECONDS)
+	session.begin_plan()
+	_enter_plan(short_text)
+
+
+func _enter_plan(status: String = "") -> void:
+	_hud.set_mode(Hud.MODE_PLAN)
+	_refresh_turn_info()
+	_refresh_stock()
+	_refresh_selection()
+	_mark_preview_dirty()
+	_update_all_cell_a11y()
+	_set_status(status if not status.is_empty() else _plan_status())
+	if is_inside_tree() and get_viewport().gui_get_focus_owner() == null:
+		_focus_cursor()
+
+
+# ----------------------------------------------------------------------------
+# End of level
+# ----------------------------------------------------------------------------
+
+func _begin_ending() -> void:
+	if _ending or session == null or not session.is_finished:
+		return
+	_ending = true
+	_navigated = false
+	_cancel_pointer()
+	_hud.set_mode(Hud.MODE_LOCKED)
+	_refresh_turn_info()
+	_path_layer.queue_redraw()
+	_overlay.queue_redraw()
+	var won: bool = session.outcome == GameTypes.OUTCOME_WIN
+	_hud.score_display.set_won(won)
+	if won:
+		var saves: SaveScript = _saves()
+		if saves != null:
+			saves.record_result(level_number, session.score, session.stars)
+	var summary: Dictionary = session.get_summary()
+	var events: GameEventsScript = _events()
+	if events != null:
+		events.level_finished.emit(summary)
+
+	var reduced: bool = _reduced()
+	var spoken: String = ""
+	match session.outcome:
+		GameTypes.OUTCOME_WIN:
+			var perfect_end: bool = session.last_result != null and session.last_result.perfect and session.entropy_enabled
+			_show_flash("EQUILIBRIUM" if perfect_end else "LEVEL COMPLETE", ThemePalette.good())
+			spoken = "Level complete. Score %d, %d star%s." % [session.score, session.stars, "" if session.stars == 1 else "s"]
+		GameTypes.OUTCOME_OVERLOAD:
+			_show_flash("SYSTEM BREACH", GameTypes.COLOR_OVERLOAD)
+			if not reduced:
+				_shake_left = SHAKE_SECONDS
+			spoken = "System breach. Chaos reached %d percent: overload. Level failed." % roundi(session.chaos)
+		GameTypes.OUTCOME_STASIS:
+			_show_flash("STASIS", GameTypes.COLOR_STASIS)
+			# Everything greys out.
+			_grid.modulate = Color(0.55, 0.57, 0.62)
+			_operator_layer.modulate = Color(0.55, 0.57, 0.62)
+			spoken = "Stasis. Chaos fell to %d percent. Level failed." % roundi(session.chaos)
+		_:
+			_show_flash("INCOMPLETE", ThemePalette.text_dim())
+			spoken = "Level not completed. %s" % _incomplete_reason(summary)
+	_announce(spoken)
+	_end_left = END_SECONDS_REDUCED if reduced else END_SECONDS
+
+
+func _incomplete_reason(summary: Dictionary) -> String:
+	var parts: PackedStringArray = PackedStringArray()
+	var zones: Array = summary.get("zones", [])
+	for zone: Variant in zones:
+		if zone is Dictionary:
+			var data: Dictionary = zone
+			var met: bool = data.get("met", false)
+			if not met:
+				var index: int = data.get("zone_index", 0)
+				var delivered: int = data.get("delivered", 0)
+				var required: int = data.get("required", 0)
+				parts.append("collector %d got %d of %d" % [index + 1, delivered, required])
+	var missing: Array = summary.get("missing_required_combos", [])
+	for combo_id: Variant in missing:
+		if combo_id is StringName:
+			parts.append("combo %s was not triggered" % GameTypes.combo_name(combo_id))
+	if session.entropy_enabled and not session.entropy.in_equilibrium():
+		parts.append("chaos ended outside the equilibrium zone")
+	if parts.is_empty():
+		return ""
+	return "%s." % ", ".join(parts).capitalize()
+
+
+func _go_level_complete() -> void:
+	if _navigated or session == null:
+		return
+	_navigated = true
+	_end_left = 0.0
+	var best: int = session.score
+	var saves: SaveScript = _saves()
+	if saves != null:
+		best = saves.get_best_score(level_number)
+	var events: GameEventsScript = _events()
+	if events != null:
+		events.navigate.emit(&"level_complete", {
+			"level_number": level_number,
+			"outcome": session.outcome,
+			"score": session.score,
+			"stars": session.stars,
+			"best_score": best,
+			"summary": session.get_summary(),
+		})
+
+
+# ----------------------------------------------------------------------------
+# Banner, flash, shake
+# ----------------------------------------------------------------------------
+
+func _show_banner(text: String, color: Color, seconds: float) -> void:
+	_banner_label.text = text
+	ThemePalette.style_label(_banner_label, 20, color)
+	# Wraps instead of growing past the grid at a large font scale.
+	var wanted: float = ThemePalette.font().get_string_size(
+		text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, ThemePalette.font_size(20)).x + 4.0
+	var room: float = maxf(120.0, float(_grid_size.x) * _cell_size - 48.0)
+	_banner_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_banner_label.custom_minimum_size = Vector2(minf(wanted, room), 0.0)
+	_banner.reset_size()
+	_banner_holder.visible = true
+	_banner_holder.modulate = Color.WHITE
+	_banner_left = seconds
+
+
+func _show_flash(text: String, color: Color) -> void:
+	_flash_color = color
+	_flash_label.text = text
+	_flash_label.add_theme_font_size_override(&"font_size", ThemePalette.font_size(60))
+	_flash_label.add_theme_color_override(&"font_color", color.lightened(0.55))
+	_flash_label.accessibility_name = text
+	_flash.visible = true
+	_flash_total = 0.8
+	_flash_left = 0.0 if _reduced() else _flash_total
+	_flash.color = Color(color.r, color.g, color.b, 0.18 if _reduced() else 0.5)
+	_banner_holder.visible = false
+	_banner_left = 0.0
+
+
+func _process(delta: float) -> void:
+	if _pointer_down and not _dragging and not _long_press_done:
+		_press_time += delta
+		if _press_time >= LONG_PRESS_SECONDS and _pointer_pos.distance_to(_press_pos) <= TAP_SLOP:
+			_long_press_done = true
+			_long_press(_press_cell)
+	if _replaying:
+		_process_replay(delta)
+	if _preview_dirty and not _replaying:
+		_update_preview()
+	if _banner_left > 0.0:
+		_banner_left -= delta
+		_banner_holder.modulate.a = clampf(_banner_left / 0.4, 0.0, 1.0)
+		if _banner_left <= 0.0:
+			_banner_holder.visible = false
+	if _flash_left > 0.0:
+		_flash_left = maxf(0.0, _flash_left - delta)
+		# Settles from a strong flash to a light tint behind the label.
+		_flash.color.a = 0.18 + 0.32 * (_flash_left / _flash_total)
+	if _shake_left > 0.0:
+		_shake_left = maxf(0.0, _shake_left - delta)
+		var strength: float = 7.0 * _shake_left / SHAKE_SECONDS
+		_shake_offset = Vector2(randf_range(-strength, strength), randf_range(-strength, strength))
+		if _shake_left <= 0.0:
+			_shake_offset = Vector2.ZERO
+		_place_layers()
+	if _ending and not _navigated:
+		_end_left -= delta
+		if _end_left <= 0.0:
+			_go_level_complete()
+
+
+# ----------------------------------------------------------------------------
+# Settings
+# ----------------------------------------------------------------------------
+
+func _on_setting_changed(_key: StringName, _value: Variant) -> void:
+	if not _built:
+		return
+	_hud.apply_theme()
+	ThemePalette.restyle_tree(_dialog)
+	ThemePalette.restyle_tree(_banner_holder)
+	_flash_label.add_theme_font_size_override(&"font_size", ThemePalette.font_size(60))
+	_particle_layer.static_labels = _reduced()
+	_particle_layer.refresh_style()
+	if _replaying:
+		_step_seconds = _compute_step_seconds(_replay_result.steps.size())
+	for pos: Vector2i in _cells:
+		var cell: GridCell = _cells[pos]
+		cell.queue_redraw()
+	for pos: Vector2i in _op_views:
+		var view: OperatorView = _op_views[pos]
+		view.queue_redraw()
+	_layout()
+	queue_redraw()
