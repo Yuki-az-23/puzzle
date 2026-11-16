@@ -4,10 +4,12 @@
 
 A turn-based grid puzzle game where players place mathematical operator tiles (`[+]`, `[-]`, `[*]`, `[/]`) on a grid to control the flow of information particles from source zones to collection zones. The core tension: manage entropy (chaos vs. order) to achieve equilibrium. Every action produces visible cascading results — chain reactions, combos, and resolution pulses that create a dopamine-driven "one more turn" loop.
 
-**Platform:** Godot 4.6 (GL Compatibility renderer, Jolt Physics)  
-**Perspective:** 2D top-down grid  
-**Genre:** Turn-based puzzle / strategy  
+**Platform:** Godot 4.6 (GL Compatibility renderer) — **web export target (HTML5)**
+**Perspective:** 2D top-down grid
+**Genre:** Turn-based puzzle / strategy
 **Target:** 25 levels across 5 worlds
+**Input:** Mouse + touch + keyboard (all required)
+**Accessibility:** godot-aria (web screen reader), keyboard navigation, high contrast, color-blind support, reduced motion
 
 ---
 
@@ -456,6 +458,9 @@ puzzle/
 │   │   ├── main.tscn              # Main game scene
 │   │   ├── main.gd                # Entry point, scene management
 │   │   └── game_board.tscn        # Game board scene
+│   ├── autoload/
+│   │   ├── audio_init.gd          # Defers audio until first user tap
+│   │   └── settings_manager.gd    # Accessibility settings (high contrast, font scale, etc.)
 │   ├── grid/
 │   │   ├── grid_cell.tscn
 │   │   ├── grid_cell.gd
@@ -491,7 +496,9 @@ puzzle/
 │   │   ├── entropy_gauge.gd
 │   │   ├── wave_preview.gd
 │   │   ├── operator_tray.gd
-│   │   └── score_display.gd
+│   │   ├── score_display.gd
+│   │   ├── accessibility_settings.tscn
+│   │   └── accessibility_settings.gd
 │   ├── debug/
 │   │   ├── debug_overlay.tscn
 │   │   ├── debug_overlay.gd
@@ -506,4 +513,107 @@ puzzle/
 │   └── fonts/
 └── addons/
     └── godot_mcp/                 # MCP integration (existing)
+    └── godot-aria/                # Web screen reader accessibility plugin
+    └── godot-aria/                # Web screen reader accessibility plugin
 ```
+
+---
+
+## 13. Web Deployment
+
+### 13.1 Browser Target
+
+- **Renderer:** GL Compatibility (only option for web export)
+- **Threading:** Single-threaded (avoids COOP/COEP header requirements)
+- **Viewport:** 1280×720, `canvas_items` stretch, `expand` aspect, `fractional` scale
+- **PWA:** Enabled — offline caching, landscape orientation lock, install-to-homescreen
+- **Audio:** Sample mode (low latency, no effects). Initialize on first user tap to satisfy autoplay policy.
+- **Safari:** Show browser recommendation on load. Single-finger-only input. Known WebGL 2.0 issues.
+
+### 13.2 Touch Input
+
+| Gesture | Trigger | Action |
+|---------|---------|--------|
+| Tap | press+release <300ms, <10px move | Select cell |
+| Double-tap | two taps <400ms | Activate (place operator) |
+| Long-press | hold 500ms no move | Info overlay (replaces right-click) |
+| Drag | press+move >20px | Pick up and move operator |
+| Drag release | lift on valid cell | Place operator; invalid → snap back |
+
+**Web touch bug workarounds:**
+- Only handle `event.index == 0` (avoids iOS Safari #95941)
+- Manually compute drag `relative` from position deltas (avoids #94346)
+- Filter `InputEventMouseMotion` on `web_android`/`web_ios` (avoids #116465)
+
+### 13.3 Keyboard Navigation
+
+- Arrow keys navigate grid cells (2D layout via `focus_neighbor_*`)
+- Tab moves between UI sections (grid, operator tray, HUD)
+- Enter/Space selects/activates focused element
+- Escape cancels (deselects, closes overlays)
+- F1 debug overlay, F2 debug console
+
+---
+
+## 14. Accessibility
+
+### 14.1 Screen Reader Support (godot-aria)
+
+Godot's built-in AccessKit does **NOT** work on web exports. The game canvas is invisible to browser accessibility trees. The [godot-aria](https://github.com/btzr-io/godot-aria) plugin creates hidden DOM elements with ARIA roles that mirror Control nodes, making them accessible to browser screen readers.
+
+- Requires custom HTML shell: `godot_aria_shell.html`
+- Supported: NVDA+Chrome/Firefox (Windows), ORCA+Firefox (Linux), JAWS+Chrome (Windows)
+- Not yet supported: VoiceOver+macOS (planned)
+- All interactive Controls must have `accessibility_name` and `accessibility_description`
+
+### 14.2 Accessibility Properties
+
+Every interactive element sets:
+
+| Element | accessibility_name example |
+|---------|---------------------------|
+| Grid cell (empty) | "Empty cell, row 3, column 4" |
+| Grid cell (operator) | "Adder operator, row 3, column 4" |
+| Grid cell (particle) | "Red circle particle, density 5, drifting" |
+| Operator tray button | "Adder operator, 2 remaining. Press to select." |
+| Entropy gauge | "Chaos 45 percent, Order 55 percent. Equilibrium zone 30 to 70." |
+| Level button | "Level 7, The Perfect Loop, 2 stars" |
+
+### 14.3 Color-Blind Support
+
+Particles are **always** distinguished by shape+pattern first, color second:
+
+| Type | Shape | Pattern | Default Color | Deuteranopia | Protanopia |
+|------|-------|---------|---------------|-------------|------------|
+| Red | Circle | Solid fill, thick border | #ef4444 | #e6a800 | #e6a800 |
+| Blue | Square | Diagonal hatch | #3b82f6 | #3b82f6 | #3b82f6 |
+| Green | Triangle | Dots/dashed | #22c55e | #3b82f6 | #3b82f6 |
+| Yellow | Diamond | Horizontal stripes | #eab308 | #eab308 | #eab308 |
+
+### 14.4 Settings
+
+| Setting | Type | Default |
+|---------|------|---------|
+| High Contrast Mode | Toggle | Auto-detect (`prefers-contrast`) |
+| Font Scale | Slider 0.8–2.0 | 1.0 |
+| Reduced Motion | Toggle | Auto-detect (`prefers-reduced-motion`) |
+| Color Blind Mode | Off/Deuteranopia/Protanopia/Tritanopia | Off |
+| Screen Reader Announcements | Toggle | On |
+
+### 14.5 Reduced Motion
+
+When enabled (auto-detected or manual):
+- Skip all cascade animations — resolve instantly with 0.1s total delay
+- Show static state transitions with brief flash
+- Replace particle animations with text labels showing state abbreviation
+- Audio still plays (reduced motion is visual only)
+
+### 14.6 High Contrast Mode
+
+When enabled:
+- Cell borders: 2px white (instead of 1px dim blue)
+- Background: #1a1a1a (instead of #0a0a1a)
+- Particle outlines: 2px black border
+- Operator symbols: 24px bold white with black outline
+- Entropy bars: thick outlines + numeric value labels
+- Grid lines: 2px #3a3a6a
