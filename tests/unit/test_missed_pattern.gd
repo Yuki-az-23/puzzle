@@ -594,6 +594,28 @@ func test_a_failure_that_outscored_the_best_play_gets_a_pattern_without_points()
 	assert_eq(str(pattern.get("points_text", "?")), "", "no points text")
 	assert_false(str(pattern.get("change", "")).is_empty(), "a change")
 	assert_eq(str(pattern.get("text", "")), "Pattern you missed: %s. %s" % [pattern["name"], pattern["change"]], "spoken without points")
+	# It loses on blue: the shortfall is the blue wave through a Multiplier
+	# (its _design: "Multiplier on blue"), not the red wave's Divider that a
+	# chain-only match once named.
+	assert_eq(int(pattern.get("wave", -1)), int(GameTypes.ParticleType.BLUE), "the blue wave")
+	assert_eq(pattern.get("sequence"), [int(GameTypes.OpType.MULTIPLIER)], "through a Multiplier")
+
+
+## A sequence is one chain on one wave: particles of another wave do not
+## complete it, an ending without a wave split (an older record) still does.
+func test_a_sequence_counts_only_endings_of_its_wave() -> void:
+	var multiplier: int = GameTypes.OpType.MULTIPLIER
+	var pattern: Dictionary = {"kind": MissedPattern.KIND_SEQUENCE, "id": "", "sequence": [multiplier], "wave": 1}
+	var red: Dictionary = {"endings": [{"chain": [multiplier], "end": "collect", "count": 3, "waves": {0: 3}}]}
+	var blue: Dictionary = {"endings": [{"chain": [multiplier], "end": "collect", "count": 2, "waves": {1: 2}}]}
+	var both: Dictionary = {"endings": [{"chain": [multiplier], "end": "collect", "count": 5, "waves": {"0": 3, "1": 2}}]}
+	var unknown: Dictionary = {"endings": [{"chain": [multiplier], "end": "collect", "count": 4}]}
+	assert_eq(MissedPattern._record_count(red, pattern), 0, "the red wave does not count for blue")
+	assert_eq(MissedPattern._record_count(blue, pattern), 2, "the blue wave counts")
+	assert_eq(MissedPattern._record_count(both, pattern), 2, "only the blue part of a shared ending (String keys after JSON)")
+	assert_eq(MissedPattern._record_count(unknown, pattern), 4, "an ending without a wave split counts")
+	assert_eq(MissedPattern._attempt_chains([red, blue], 1), [[multiplier]], "blue chains only")
+	assert_eq(MissedPattern._attempt_chains([red], 1), [], "no blue chain")
 
 
 ## A failure is compared only on the turns it played: the block never names a
@@ -844,6 +866,13 @@ func test_change_text_kinds() -> void:
 	assert_true(MissedPattern.change_text(base, [[multiplier]]).begins_with("After the Multiplier, send"), "half done")
 	assert_true(MissedPattern.change_text(base, [[adder]]).contains("through two operators, not one"), "one operator short")
 	assert_true(MissedPattern.change_text(base, []).contains("through two operators before it is collected"), "nothing collected")
+	# A combo fires where its last operator acts, not at a collector: level
+	# 23's Full Spectrum ends in a shatter, so its advice never says "collected".
+	var combo: Dictionary = base.duplicate(true)
+	combo["kind"] = MissedPattern.KIND_COMBO
+	assert_eq(MissedPattern.change_text(combo, []), "Send %s through two operators: a Multiplier and then a Subtractor." % MissedPattern.wave_text(0), "a combo is not about collecting")
+	combo["sequence"] = [multiplier]
+	assert_false(MissedPattern.change_text(combo, []).contains("collected"), "a one-step combo either")
 	var fewer: Dictionary = base.duplicate(true)
 	fewer["never"] = false
 	fewer["attempt_count"] = 1
@@ -870,3 +899,128 @@ func test_names_and_words() -> void:
 	var wave: String = MissedPattern.wave_text(1)
 	assert_true(wave.contains(GameTypes.particle_type_name(1)) and wave.contains(GameTypes.PARTICLE_SHAPE_NAMES[1]), "colour and shape: " + wave)
 	assert_eq(MissedPattern.spoken({}), "")
+
+
+## The attempt record groups endings by end + chain + last operator cell
+## only: the wave is a split of the count, never a second row (two rows
+## doubled the "Combo left half done" cost in AttemptAnalysis). Level 7's
+## solution without its first action sends two waves out past one Adder.
+func test_endings_split_their_count_by_wave_without_new_rows() -> void:
+	var level: LevelData = _level(7)
+	var first: Array = level.solution_actions(0).duplicate(true)
+	first.remove_at(0)
+	var session: GameSession = _play_plan(level, {0: first})
+	var shared: int = 0
+	for record: Dictionary in session.get_attempt_record()["turns"]:
+		var seen: Dictionary = {}
+		for ending: Dictionary in record["endings"]:
+			var key: String = "%s|%s|%s" % [ending["end"], str(ending["chain"]), str(ending["cell"])]
+			assert_false(seen.has(key), "turn %d: one row for %s" % [int(record["turn"]), key])
+			seen[key] = true
+			var waves: Dictionary = ending["waves"]
+			var total: int = 0
+			for wave: Variant in waves:
+				total += int(waves[wave])
+			assert_eq(total, int(ending["count"]), "turn %d: the wave split adds up to the count" % int(record["turn"]))
+			if waves.size() > 1:
+				shared += 1
+	assert_true(shared > 0, "some ending carries two waves")
+
+
+## A debug spawn has no source: its wave is its type at spawn, and the shards
+## a Divider makes from it (new particles, some of another type) inherit it.
+func test_divider_shards_of_a_debug_spawn_keep_its_wave() -> void:
+	var level: LevelData = make_level({"sources": [{"position": [0, 3], "type": "red", "direction": "right", "wave": [1, 1]}]})
+	var session: GameSession = GameSession.create(level)
+	assert_true(session.apply_action({"op": "place", "type": "divider", "pos": [3, 2], "dir": "down"}), "the Divider is placed")
+	assert_true(session.debug_queue_spawn(GameTypes.ParticleType.RED, 5, Vector2i(3, 0), Vector2i.DOWN), "the debug spawn is queued")
+	session.resolve_pulse()
+	var checked: int = 0
+	for ending: Dictionary in session.get_attempt_record()["turns"][0]["endings"]:
+		if not (ending["chain"] as Array).has(int(GameTypes.OpType.DIVIDER)):
+			continue
+		checked += 1
+		assert_eq((ending["waves"] as Dictionary).keys(), [int(GameTypes.ParticleType.RED)], "the shards stay on the red wave: %s" % str(ending))
+	assert_true(checked > 0, "the shards were recorded")
+
+
+## Two debug spawns split by one Divider in the same step: each shard keeps
+## the wave of the particle it came from, not the first input's.
+func test_shards_of_two_debug_spawns_keep_their_own_waves() -> void:
+	var level: LevelData = make_level({"sources": [{"position": [0, 3], "type": "red", "direction": "right", "wave": [1, 1]}]})
+	var session: GameSession = GameSession.create(level)
+	assert_true(session.apply_action({"op": "place", "type": "divider", "pos": [3, 2], "dir": "down"}), "the Divider is placed")
+	assert_true(session.debug_queue_spawn(GameTypes.ParticleType.RED, 5, Vector2i(3, 0), Vector2i.DOWN), "red queued")
+	assert_true(session.debug_queue_spawn(GameTypes.ParticleType.BLUE, 5, Vector2i(3, 0), Vector2i.DOWN), "blue queued")
+	session.resolve_pulse()
+	var per_wave: Dictionary = {}
+	for ending: Dictionary in session.get_attempt_record()["turns"][0]["endings"]:
+		if not (ending["chain"] as Array).has(int(GameTypes.OpType.DIVIDER)):
+			continue
+		var waves: Dictionary = ending["waves"]
+		for wave: Variant in waves:
+			per_wave[int(wave)] = int(per_wave.get(int(wave), 0)) + int(waves[wave])
+	assert_eq(per_wave.get(int(GameTypes.ParticleType.RED), 0), per_wave.get(int(GameTypes.ParticleType.BLUE), 0), "as many red shards as blue: %s" % str(per_wave))
+	assert_true(int(per_wave.get(int(GameTypes.ParticleType.BLUE), 0)) > 0, "the blue shards are on the blue wave")
+
+
+## A combo's wave is the wave of the particles its operation acted on, and
+## a combo that two waves trigger names none. Traced by hand on the stored
+## solutions: level 8's Perfect Loop is once carried by blue, level 13's
+## Quantum Collapse once by blue, level 22's Full Spectrum and level 24's
+## Quantum Collapse by another wave on a later turn; level 23's Perfect Loop
+## is always red (a chain-based guess once said green).
+func test_a_combo_names_a_wave_only_when_one_wave_carries_it() -> void:
+	var waves: Dictionary = {}
+	for level: LevelData in _levels():
+		var reference: Dictionary = MissedPattern.reference_patterns(level)
+		for pattern: Dictionary in reference["patterns"]:
+			if String(pattern["kind"]) == MissedPattern.KIND_COMBO:
+				waves["%d %s" % [level.number, pattern["id"]]] = int(pattern["wave"])
+	for unnamed: String in ["8 perfect_loop", "13 quantum_collapse", "22 full_spectrum", "24 quantum_collapse"]:
+		assert_eq(waves.get(unnamed, -2), -1, "%s names no wave" % unnamed)
+	assert_eq(waves.get("23 perfect_loop", -2), int(GameTypes.ParticleType.RED), "level 23's Perfect Loop is red")
+	# Bystander inputs of the same Merger (the other wave's particle, or a
+	# pass-through) do not trigger the combo, so they must not clear its wave.
+	assert_eq(waves.get("18 fragment_gather_resolve", -2), int(GameTypes.ParticleType.BLUE), "level 18's is blue")
+	# Level 20's Adder merges blue with red shards; the merged particle keeps
+	# the red shards' history (Divider first), so the combo is red's.
+	for red: String in ["20 fragment_gather_resolve", "20 full_spectrum"]:
+		assert_eq(waves.get(red, -2), int(GameTypes.ParticleType.RED), "%s is red" % red)
+
+
+## A merged particle takes the wave of the input whose history it keeps (the
+## Adder's donor), not the wave of its first member: level 20's advice must
+## never tell the blue wave to pass the Divider that only red passes.
+func test_a_merge_takes_the_wave_of_the_history_it_keeps() -> void:
+	var adder: int = GameTypes.OpType.ADDER
+	var divider: int = GameTypes.OpType.DIVIDER
+	var event: Dictionary = {"t": &"operate", "op": adder, "inputs": [1, 2, 3],
+		"outputs": [{"id": 9, "chain": [divider, adder]}],
+		"actions": [{"kind": GameTypes.KIND_MERGE, "inputs": [1, 2, 3], "outputs": [9]}]}
+	var waves: Dictionary = {1: 1, 2: 1, 3: 0}
+	var chains: Dictionary = {1: [], 2: [], 3: [divider]}
+	assert_eq(GameSession.operate_output_waves(event, waves, chains), {9: 0}, "the donor's wave")
+	chains[3] = []
+	event["outputs"] = [{"id": 9, "chain": [adder]}]
+	assert_eq(GameSession.operate_output_waves(event, waves, chains), {9: 1}, "equal histories: the first input")
+	waves[9] = 2
+	assert_eq(GameSession.operate_output_waves(event, waves, chains), {}, "a surviving id keeps its wave")
+	var pattern: Dictionary = MissedPattern.find(_level(20), _idle(_level(20)).get_attempt_record())
+	assert_eq(int(pattern.get("wave", -1)), int(GameTypes.ParticleType.RED), "level 20 names red: %s" % str(pattern.get("change", "")))
+
+
+## The advice names the pattern's wave, so its counts and half-done steps
+## come from that wave's chains only. Level 21's Fragment-Gather-Resolve is
+## blue; with its first Divider swapped for an Adder only a red [Adder]
+## chain is collected, which must not become "through three operators, not
+## one" on the blue wave.
+func test_combo_advice_reads_only_its_own_waves_chains() -> void:
+	var level: LevelData = _level(21)
+	var first: Array = level.solution_actions(0).duplicate(true)
+	(first[0] as Dictionary)["type"] = "adder"
+	var session: GameSession = _play_plan(level, {0: first})
+	var pattern: Dictionary = MissedPattern.find(level, session.get_attempt_record())
+	assert_eq(str(pattern.get("id", "")), "fragment_gather_resolve", "the combo is the pattern")
+	assert_eq(int(pattern.get("wave", -1)), int(GameTypes.ParticleType.BLUE), "it is blue")
+	assert_false(str(pattern.get("change", "")).contains("not one"), "no count from the red chain: %s" % str(pattern.get("change", "")))

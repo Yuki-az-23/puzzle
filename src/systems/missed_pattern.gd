@@ -14,7 +14,16 @@ extends RefCounted
 ## ("chain") of a collected particle. Each pattern is counted per turn and
 ## compared with the attempt's turn records (GameSession._record_turn():
 ## `combos` and the `endings` that end in "collect"). An attempt chain
-## completes a sequence when it contains it, in order, without gaps.
+## completes a sequence when it contains it, in order, without gaps, on the
+## same wave: a sequence is one chain on one wave (the same operators on two
+## waves are two patterns), and an ending's particles count only for their
+## own wave (its `waves` split; an ending without one, or a pattern without a
+## known wave, counts every particle). Combos are counted by id, whatever
+## wave carries them; a combo names its wave only when every time the best
+## known play triggers it the operation acts on particles of that one wave.
+## The advice (change_text) compares a pattern with the attempt's chains of
+## the wave it names, or with every chain when it names none. Candidates
+## that tie on everything else are ordered by wave.
 ##
 ## A pattern is MISSED when, on at least one turn the attempt PLAYED, the
 ## best known play completed it more often than the attempt did. Counts,
@@ -163,7 +172,9 @@ static func find(level: LevelData, attempt: Dictionary) -> Dictionary:
 	if bool(best.get("unplayed", false)):
 		best["change"] = unplayed_text(best)
 	else:
-		best["change"] = change_text(best, _attempt_chains(attempt_turns))
+		# The advice names the pattern's wave, so it compares with that wave's
+		# chains (every chain when no one wave carries it).
+		best["change"] = change_text(best, _attempt_chains(attempt_turns, int(best.get("wave", -1))))
 	return _finish(best, cap)
 
 
@@ -379,9 +390,13 @@ static func reference_patterns(level: LevelData) -> Dictionary:
 			return out
 		turn_scores[turn] = result.score_gained - result.efficiency_bonus - result.near_miss_bonus
 		var collected: Array[Dictionary] = _collected_chains(level, result)
+		var event_waves: Array[int] = _combo_waves(level, result)
+		var combo_index: int = -1
 		for event: Dictionary in result.all_events():
 			if StringName(event["t"]) != &"combo":
 				continue
+			combo_index += 1
+			var combo_wave: int = event_waves[combo_index]
 			var combo_id: String = String(event["id"])
 			if not combos.has(combo_id):
 				var combo: Dictionary = GameTypes.combo_by_id(StringName(combo_id))
@@ -390,14 +405,17 @@ static func reference_patterns(level: LevelData) -> Dictionary:
 					sequence.append(int(op_type))
 				combos[combo_id] = {
 					"kind": KIND_COMBO, "id": combo_id, "name": GameTypes.combo_name(StringName(combo_id)),
-					"sequence": sequence, "wave": _wave_for(collected, sequence), "counts": {},
+					"sequence": sequence, "wave": combo_wave, "counts": {},
 				}
 				combo_order.append(combo_id)
+			# A combo that another wave also carries names no wave.
+			if combo_wave != int(combos[combo_id]["wave"]):
+				combos[combo_id]["wave"] = -1
 			var combo_counts: Dictionary = combos[combo_id]["counts"]
 			combo_counts[turn] = int(combo_counts.get(turn, 0)) + 1
 		for entry: Dictionary in collected:
 			var chain: Array[int] = entry["chain"]
-			var key: String = str(chain)
+			var key: String = "%s|%d" % [str(chain), int(entry["wave"])]
 			if not chains.has(key):
 				chains[key] = {
 					"kind": KIND_SEQUENCE, "id": "", "name": sequence_name(chain),
@@ -428,8 +446,12 @@ static func reference_patterns(level: LevelData) -> Dictionary:
 
 ## The plain-words change for `pattern` given every chain the attempt
 ## collected (Arrays of OpType ints). Never names a cell or a direction.
+## Only a sequence says "before it is collected": a combo fires where its
+## last operator acts, and the best known play may shatter or lose those
+## particles afterwards (level 23's Full Spectrum ends in a shatter).
 static func change_text(pattern: Dictionary, attempt_chains: Array) -> String:
 	var sequence: Array = pattern.get("sequence", [])
+	var collected: String = "" if String(pattern.get("kind", KIND_SEQUENCE)) == KIND_COMBO else " before it is collected"
 	var wave: String = wave_text(int(pattern.get("wave", -1)))
 	var steps: String = sequence_words(sequence)
 	if not bool(pattern.get("never", true)) and not bool(pattern.get("short", true)):
@@ -452,9 +474,9 @@ static func change_text(pattern: Dictionary, attempt_chains: Array) -> String:
 				GameTypes.op_name(int(sequence[done - 1])), wave, sequence_words(sequence.slice(done))]
 	if sequence.size() > 1 and longest < sequence.size():
 		if longest == 0:
-			return "Send %s through %s operators before it is collected: %s." % [wave, _number(sequence.size()), steps]
+			return "Send %s through %s operators%s: %s." % [wave, _number(sequence.size()), collected, steps]
 		return "Send %s through %s operators, not %s: %s." % [wave, _number(sequence.size()), _number(longest), steps]
-	return "Send %s through %s before it is collected." % [wave, steps]
+	return "Send %s through %s%s." % [wave, steps, collected]
 
 
 ## The block as one sentence: "Pattern you missed: Quantum Collapse,
@@ -518,26 +540,25 @@ static func wave_text(particle_type: int) -> String:
 # ----------------------------------------------------------------------------
 
 ## Collected particles of `result`: [{chain: Array[int], wave: int}], in event
-## order. `wave` is the type of the source that emitted the particle (or its
-## first ancestor); a debug spawn uses the particle's own type.
+## order. `wave` is the type of the source that emitted the particle's
+## history (GameSession.operate_output_waves(), the same rule the attempt
+## record uses); a debug spawn uses its type at spawn.
 static func _collected_chains(level: LevelData, result: TurnResult) -> Array[Dictionary]:
-	var source_of: Dictionary[int, int] = {}
-	var type_of: Dictionary[int, int] = {}
-	var chain_of: Dictionary[int, Array] = {}
+	var wave_of: Dictionary = {}
+	var chain_of: Dictionary = {}
 	var out: Array[Dictionary] = []
 	for event: Dictionary in result.all_events():
 		match StringName(event["t"]):
 			&"spawn":
 				var spawn_id: int = event["id"]
-				source_of[spawn_id] = int(event.get("source_index", -1))
-				type_of[spawn_id] = int(event["type"])
+				wave_of[spawn_id] = _source_wave(level, int(event.get("source_index", -1)), int(event["type"]))
 				chain_of[spawn_id] = []
 			&"operate":
+				var new_waves: Dictionary = GameSession.operate_output_waves(event, wave_of, chain_of)
+				wave_of.merge(new_waves)
 				var outputs: Array = event["outputs"]
 				for snapshot: Dictionary in outputs:
 					var out_id: int = snapshot["id"]
-					source_of[out_id] = int(snapshot.get("source_index", -1))
-					type_of[out_id] = int(snapshot["type"])
 					var history: Array = []
 					for op_type: Variant in snapshot["chain"]:
 						history.append(int(op_type))
@@ -549,20 +570,81 @@ static func _collected_chains(level: LevelData, result: TurnResult) -> Array[Dic
 					chain.append(int(op_type))
 				if chain.is_empty():
 					continue
-				var source_index: int = source_of.get(collect_id, -1)
-				var wave: int = type_of.get(collect_id, -1)
-				if source_index >= 0 and source_index < level.sources.size():
-					wave = level.sources[source_index].type
-				out.append({"chain": chain, "wave": wave})
+				out.append({"chain": chain, "wave": int(wave_of.get(collect_id, -1))})
 	return out
 
 
-## The wave of the first collected chain that contains `sequence` (-1 if none).
-static func _wave_for(collected: Array[Dictionary], sequence: Array) -> int:
-	for entry: Dictionary in collected:
-		if _contains(entry["chain"], sequence):
-			return int(entry["wave"])
-	return -1
+## The wave of each combo event of `result`, in event order: the wave of
+## the particles that completed it, the way CascadeResolver.detect_combo()
+## finds them (an input the operation acted on whose history plus the
+## operator ends with the combo's sequence); other inputs of the same
+## operation do not count. -1 when those come from different waves or none
+## is known.
+static func _combo_waves(level: LevelData, result: TurnResult) -> Array[int]:
+	var wave_of: Dictionary = {}
+	var chain_of: Dictionary = {}
+	var last_operate: Dictionary = {}
+	var out: Array[int] = []
+	for event: Dictionary in result.all_events():
+		match StringName(event["t"]):
+			&"spawn":
+				var spawn_id: int = event["id"]
+				wave_of[spawn_id] = _source_wave(level, int(event.get("source_index", -1)), int(event["type"]))
+				chain_of[spawn_id] = []
+			&"operate":
+				# Waves and histories of the inputs as they were before this operation.
+				last_operate = {"op": int(event["op"]), "acted": [], "waves": {}, "chains": {}}
+				for action_value: Variant in event.get("actions", []):
+					if StringName((action_value as Dictionary).get("kind", &"")) == GameTypes.KIND_PASS:
+						continue
+					for input_id: Variant in (action_value as Dictionary).get("inputs", []):
+						var id: int = int(input_id)
+						if not (last_operate["acted"] as Array).has(id):
+							(last_operate["acted"] as Array).append(id)
+							last_operate["waves"][id] = wave_of.get(id, -1)
+							last_operate["chains"][id] = chain_of.get(id, [])
+				wave_of.merge(GameSession.operate_output_waves(event, wave_of, chain_of))
+				for snapshot: Dictionary in event["outputs"]:
+					var out_id: int = snapshot["id"]
+					var history: Array = []
+					for op_type: Variant in snapshot["chain"]:
+						history.append(int(op_type))
+					chain_of[out_id] = history
+			&"combo":
+				var sequence: Array = GameTypes.combo_by_id(StringName(event["id"])).get("sequence", [])
+				var wave: int = -1
+				var found: bool = false
+				for id: int in last_operate.get("acted", []):
+					var history: Array = (last_operate["chains"][id] as Array).duplicate()
+					history.append(int(last_operate["op"]))
+					if not _ends_with(history, sequence):
+						continue
+					var input_wave: int = int(last_operate["waves"][id])
+					if not found:
+						wave = input_wave
+						found = true
+					elif input_wave != wave:
+						wave = -1
+				out.append(wave)
+	return out
+
+
+## True when `history` ends with `suffix` (both Arrays of OpType ints).
+static func _ends_with(history: Array, suffix: Array) -> bool:
+	if suffix.is_empty() or suffix.size() > history.size():
+		return false
+	var offset: int = history.size() - suffix.size()
+	for index: int in suffix.size():
+		if int(history[offset + index]) != int(suffix[index]):
+			return false
+	return true
+
+
+## The type of source `source_index`, or `fallback` without a valid source.
+static func _source_wave(level: LevelData, source_index: int, fallback: int) -> int:
+	if source_index >= 0 and source_index < level.sources.size():
+		return level.sources[source_index].type
+	return fallback
 
 
 ## How often the attempt completed `pattern` on `turn`.
@@ -594,7 +676,22 @@ static func _record_count(record: Dictionary, pattern: Dictionary) -> int:
 		if String(ending.get("end", "")) != "collect":
 			continue
 		if _contains(ending.get("chain", []), pattern["sequence"]):
-			count += int(ending.get("count", 1))
+			count += _wave_count(ending, int(pattern.get("wave", -1)))
+	return count
+
+
+## How many particles of attempt `ending` were carried by wave `wave`: all
+## of them (`count`) when the wave is unknown (-1) or the ending has no
+## per-wave split (a record from before endings carried one). The split's
+## keys may be ints or, after a JSON round trip, Strings.
+static func _wave_count(ending: Dictionary, wave: int) -> int:
+	var waves: Dictionary = ending.get("waves", {})
+	if wave < 0 or waves.is_empty():
+		return int(ending.get("count", 1))
+	var count: int = 0
+	for key: Variant in waves:
+		if int(key) == wave:
+			count += int(waves[key])
 	return count
 
 
@@ -683,14 +780,18 @@ static func _join_and(parts: PackedStringArray) -> String:
 	return "%s and %s" % [", ".join(parts.slice(0, parts.size() - 1)), parts[parts.size() - 1]]
 
 
-## Every distinct chain the attempt collected, as Arrays of ints.
-static func _attempt_chains(attempt_turns: Array) -> Array:
+## Every distinct chain the attempt collected, as Arrays of ints; only those
+## of wave `wave` when it is known (>= 0), so the advice compares the
+## pattern with what this attempt did on the same wave.
+static func _attempt_chains(attempt_turns: Array, wave: int = -1) -> Array:
 	var chains: Array = []
 	for record_value: Variant in attempt_turns:
 		var record: Dictionary = record_value
 		for ending_value: Variant in record.get("endings", []):
 			var ending: Dictionary = ending_value
 			if String(ending.get("end", "")) != "collect":
+				continue
+			if _wave_count(ending, wave) <= 0:
 				continue
 			var chain: Array = []
 			for op_type: Variant in ending.get("chain", []):
@@ -752,7 +853,11 @@ static func _ranks_before(a: Dictionary, b: Dictionary) -> bool:
 	var size_b: int = (b["sequence"] as Array).size()
 	if size_a != size_b:
 		return size_a > size_b
-	return str(a["sequence"]) + String(a["id"]) < str(b["sequence"]) + String(b["id"])
+	var name_a: String = str(a["sequence"]) + String(a["id"])
+	var name_b: String = str(b["sequence"]) + String(b["id"])
+	if name_a == name_b:
+		return int(a.get("wave", -1)) < int(b.get("wave", -1))
+	return name_a < name_b
 
 
 static func _with_article(op_type: int) -> String:
