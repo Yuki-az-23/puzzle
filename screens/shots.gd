@@ -9,11 +9,16 @@ extends SceneTree
 ## screen at font scales 0.8, 1.0, 1.5 and 2.0, in normal and in high
 ## contrast (reduced motion on, so every picture is still):
 ##   title, level select, settings (each of its six tabs), a board level
-##   (planning, --level, default 25), the result screen of a failure with an
-##   analysis (both tabs, Summary and What went wrong), and every step of a
-##   tutorial (--tutorial, default level 1).
+##   (planning, --level, default 25), the result screen of three attempts
+##   (each with an analysis: a failure, a win below 3 stars and a 3-star win;
+##   both tabs, Summary and What went wrong, where the screen has them: a
+##   3-star win has only Summary), and every step of a tutorial (--tutorial,
+##   default level 1).
 ## On each it runs the layout measurer (screens/layout_measurer.gd): one row
-## per fixed region ("page", every scroll, "text"), each "short by N" px.
+## per fixed region ("page", "squeeze", "parent", every scroll, "text"), each
+## "short by N" px. On the board and the tutorial it also checks the HUD rail
+## width, row "rail" (style spec 4.3 / 5.4, LayoutMeasurer.rail_row(): 392 at
+## font scale 1.0 and below, at most 480).
 ## Vertical scrolling is allowed only in the regions spec section 4 / 5.4
 ## names (SCROLL_OK; the result's outcome column only above font scale 1.0);
 ## every other region must be short by 0.
@@ -21,6 +26,12 @@ extends SceneTree
 ## With a rendering display (not --headless) it also saves one PNG per state
 ## to --out DIR (default user://shots/), named
 ## <contrast>_<scale>_<screen>.png, e.g. normal_1.5_settings_controls.png.
+## The result shots are named result_<attempt>_<tab>, attempt fail, win or
+## win3 (e.g. normal_1.0_result_win_mistakes); --only result_win3 picks one.
+## The attempts are played by the real GameSession: the failure is level 1
+## with nothing placed, the 3-star win level 1's stored solution, and the win
+## below 3 stars the first level whose first-turn arrangement, left in place,
+## wins short of 3 stars (spec 15.12 escalation; found at run time).
 ##
 ## Options after `--`:
 ##   --out DIR        where the PNGs go (default user://shots/)
@@ -38,6 +49,7 @@ extends SceneTree
 const LayoutMeasurer := preload("res://screens/layout_measurer.gd")
 const GameSession := preload("res://src/systems/game_session.gd")
 const AttemptAnalysis := preload("res://src/systems/attempt_analysis.gd")
+const GameTypes := preload("res://src/systems/game_types.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://shots_save.cfg"
@@ -262,8 +274,8 @@ func _visit_all() -> void:
 			await _shoot(shot, &"settings")
 	if _wanted("game"):
 		await _visit_board()
-	if _wanted("result_summary") or _wanted("result_mistakes"):
-		await _visit_result()
+	if _wanted("result"):
+		await _visit_results()
 	if _wanted("tutorial"):
 		await _visit_tutorial()
 
@@ -279,33 +291,83 @@ func _visit_board() -> void:
 	await _shoot("game_level_%02d" % _level, &"game")
 
 
-func _visit_result() -> void:
-	var session: GameSession = GameSession.create(_levels.call(&"load_level", 1))
-	while not session.is_finished:
+## Plays level `number` headless: `plan` "none" (nothing placed), "solution"
+## (the stored solution, re-planned every turn) or "static" (the first turn's
+## actions only, left in place). Returns the finished session, or null.
+func _play(number: int, plan: String) -> GameSession:
+	var level: Variant = _levels.call(&"load_level", number)
+	if level == null:
+		return null
+	var session: GameSession = GameSession.create(level)
+	var turns: int = 0
+	while not session.is_finished and turns < 200:
+		if plan == "solution" or (plan == "static" and turns == 0):
+			session.apply_actions(session.solution_actions_for_current_turn())
 		session.resolve_pulse()
-	var summary: Dictionary = session.get_summary()
-	await _navigate(&"level_complete", {
-		"level_number": 1,
-		"outcome": summary.get("outcome", &"incomplete"),
-		"score": summary.get("score", 0),
-		"stars": summary.get("stars", 0),
-		"best_score": summary.get("score", 0),
-		"summary": summary,
-		"analysis": AttemptAnalysis.analyse_session(session),
-	})
-	var screen: Control = _screen()
-	if screen == null:
-		_report_missing("result")
-		return
-	for tab: StringName in [&"summary", &"mistakes"]:
-		var shot: String = "result_%s" % tab
-		if not _wanted(shot):
+		turns += 1
+	return session if session.is_finished else null
+
+
+## The attempts the result screen is measured on, as [tag, session] pairs:
+## "fail", "win" (below 3 stars) and "win3". A missing one counts as short.
+func _result_attempts() -> Array[Array]:
+	var attempts: Array[Array] = []
+	var fail: GameSession = _play(1, "none")
+	if fail != null and fail.outcome != GameTypes.OUTCOME_WIN:
+		attempts.append(["fail", fail])
+	else:
+		_report_missing("result_fail")
+	var partial: GameSession = null
+	for number: int in range(1, 26):
+		var tried: GameSession = _play(number, "static")
+		if tried != null and tried.outcome == GameTypes.OUTCOME_WIN and tried.stars < 3:
+			partial = tried
+			break
+	if partial != null:
+		attempts.append(["win", partial])
+	else:
+		_report_missing("result_win")
+	var full: GameSession = _play(1, "solution")
+	if full != null and full.outcome == GameTypes.OUTCOME_WIN and full.stars == 3:
+		attempts.append(["win3", full])
+	else:
+		_report_missing("result_win3")
+	return attempts
+
+
+func _visit_results() -> void:
+	for attempt: Array in _result_attempts():
+		var tag: String = attempt[0]
+		var session: GameSession = attempt[1]
+		if not _wanted("result_%s_summary" % tag) and not _wanted("result_%s_mistakes" % tag):
 			continue
-		if not bool(screen.call(&"open_tab", tab)):
-			_report_missing(shot)
+		var summary: Dictionary = session.get_summary()
+		await _navigate(&"level_complete", {
+			"level_number": session.level.number,
+			"outcome": summary.get("outcome", &"incomplete"),
+			"score": summary.get("score", 0),
+			"stars": summary.get("stars", 0),
+			"best_score": summary.get("score", 0),
+			"summary": summary,
+			"analysis": AttemptAnalysis.analyse_session(session),
+		})
+		var screen: Control = _screen()
+		if screen == null:
+			_report_missing("result_%s" % tag)
 			continue
-		await _frames(3)
-		await _shoot(shot, &"level_complete")
+		if _verbose:
+			print("  result_%s: level %d, %s, %d star(s)" % [tag, session.level.number, session.outcome, session.stars])
+		for tab: StringName in [&"summary", &"mistakes"]:
+			var shot: String = "result_%s_%s" % [tag, tab]
+			if not _wanted(shot):
+				continue
+			if not bool(screen.call(&"open_tab", tab)):
+				# A 3-star win has no "What went wrong" tab (level_complete.gd).
+				if tag != "win3" or tab != &"mistakes":
+					_report_missing(shot)
+				continue
+			await _frames(3)
+			await _shoot(shot, &"level_complete")
 
 
 func _visit_tutorial() -> void:
@@ -354,7 +416,14 @@ func _shoot(shot: String, kind: StringName) -> void:
 	var allowed: PackedStringArray = PackedStringArray(SCROLL_OK.get(kind, []))
 	if _scale > 1.0 + 0.01:
 		allowed.append_array(PackedStringArray(SCROLL_OK_LARGE.get(kind, [])))
-	var rows: Array[Dictionary] = LayoutMeasurer.measure(screen, root.get_visible_rect(), allowed)
+	var view: Rect2 = root.get_visible_rect()
+	var rows: Array[Dictionary] = LayoutMeasurer.measure(screen, view, allowed, _scale)
+	if kind == &"game" or kind == &"tutorial":
+		var rail: Control = screen.get_node_or_null("HUD/Panel") as Control
+		if rail == null:
+			rows.append({"region": "rail", "short_by": 1.0, "detail": "no HUD/Panel on the board"})
+		else:
+			rows.append(LayoutMeasurer.rail_row(rail.size.x, _scale, view.size))
 	var name: String = "%s_%.1f_%s" % [_contrast, _scale, shot]
 	var short_here: int = 0
 	for row: Dictionary in rows:

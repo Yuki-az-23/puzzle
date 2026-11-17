@@ -1,7 +1,10 @@
 extends "res://tests/test_base.gd"
 ## Unit tests of the layout measurer of the screenshot script
-## (screens/layout_measurer.gd, visual style spec 5.4): page overflow, scroll
-## regions (allowed to scroll down or not, never sideways) and cut text.
+## (screens/layout_measurer.gd, visual style spec 5.4): page overflow,
+## squeezed controls, children outside their parent, scroll regions (allowed
+## to scroll down or not, never sideways), cut text (labels with uppercase,
+## buttons, rich text; tooltips that carry the whole text; settings help text
+## above font scale 1.0) and the HUD rail width rule (style spec 4.3).
 ## Plain Controls with set rects are added to the test tree and freed again.
 
 const LayoutMeasurer := preload("res://screens/layout_measurer.gd")
@@ -127,3 +130,172 @@ func test_a_label_that_fits_or_does_not_trim_is_not_cut() -> void:
 	plain.text = "A plain label grows with its text and is never cut"
 	_screen.add_child(plain)
 	assert_eq(LayoutMeasurer.label_cut(plain), 0.0)
+
+
+func _cut_label(node_name: String, text_value: String, width: float) -> Label:
+	var label: Label = Label.new()
+	label.name = node_name
+	label.text = text_value
+	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_screen.add_child(label)
+	label.position = Vector2(10, 10)
+	label.size = Vector2(width, 30)
+	return label
+
+
+func test_a_control_smaller_than_its_minimum_size_is_squeezed() -> void:
+	assert_eq(LayoutMeasurer.shortfall(Vector2(130, 52), Vector2(100, 40)), 30.0, "the worse axis")
+	assert_eq(LayoutMeasurer.shortfall(Vector2(100, 60), Vector2(100, 40)), 20.0)
+	assert_eq(LayoutMeasurer.shortfall(Vector2(80, 30), Vector2(100, 40)), 0.0, "room to spare")
+	# Godot grows a control to its minimum size when its size is set, so a
+	# laid-out control reads 0 and the row stays 0.
+	var box: Control = Control.new()
+	box.name = "Grown"
+	box.custom_minimum_size = Vector2(130, 52)
+	_screen.add_child(box)
+	box.size = Vector2(100, 40)
+	assert_eq(LayoutMeasurer.squeeze(box), 0.0)
+	var rows: Array[Dictionary] = LayoutMeasurer.measure(_screen, VIEW, PackedStringArray())
+	assert_eq(_row(rows, "squeeze")["short_by"], 0.0)
+
+
+func test_a_child_outside_its_parent_is_reported_with_a_count() -> void:
+	var card: Control = _box("Card", Rect2(100, 100, 200, 80))
+	_box("Wide", Rect2(0, 0, 213, 80), card)
+	_box("Low", Rect2(0, 10, 200, 75), card)
+	var rows: Array[Dictionary] = LayoutMeasurer.measure(_screen, VIEW, PackedStringArray())
+	assert_eq(_row(rows, "parent")["short_by"], 13.0)
+	var detail: String = _row(rows, "parent")["detail"]
+	assert_true(detail.contains("Card/Wide") and detail.contains("+1 more"), "the worst is named and the other counted: %s" % detail)
+	assert_eq(_row(rows, "page")["short_by"], 0.0, "inside the window, so the page is fine")
+
+
+func test_parent_overflow_ignores_sub_pixels_scroll_parents_and_top_level() -> void:
+	var card: Control = _box("Card", Rect2(100, 100, 200, 80))
+	_box("Rounded", Rect2(0, 0, 200, 80.7), card)
+	var floating: Control = _box("Floating", Rect2(0, 0, 400, 400), card)
+	floating.top_level = true
+	_scroll("List", Rect2(0, 300, 400, 100), Vector2(380, 900))
+	var holder: Control = _box("Holder", Rect2(500, 10, 0, 0))
+	_box("FreeChild", Rect2(0, 0, 50, 50), holder)
+	_box("PastTheWindow", Rect2(1200, 0, 100, 50))
+	var rows: Array[Dictionary] = LayoutMeasurer.measure(_screen, VIEW, PackedStringArray(["List"]))
+	assert_eq(_row(rows, "parent")["short_by"], 0.0, "detail: %s" % _row(rows, "parent")["detail"])
+	assert_eq(_row(rows, "page")["short_by"], 20.0, "a child of the screen itself is the page row's")
+
+
+func test_a_child_cut_by_its_parent_inside_a_scroll_still_counts() -> void:
+	var scroll: ScrollContainer = _scroll("List", Rect2(0, 0, 400, 300), Vector2(380, 900))
+	var row_box: Control = _box("Row", Rect2(0, 0, 300, 40), scroll.get_node("Content"))
+	_box("TooWide", Rect2(0, 0, 320, 40), row_box)
+	var rows: Array[Dictionary] = LayoutMeasurer.measure(_screen, VIEW, PackedStringArray(["List"]))
+	assert_eq(_row(rows, "parent")["short_by"], 20.0)
+
+
+func test_uppercase_is_measured_as_shown() -> void:
+	var text_value: String = "quiet mumbling words"
+	var label: Label = _cut_label("Upper", text_value, 10.0)
+	var font: Font = label.get_theme_font(&"font")
+	var font_size: int = label.get_theme_font_size(&"font_size")
+	var lower: float = font.get_string_size(text_value, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x
+	var upper: float = font.get_string_size(text_value.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x
+	assert_true(upper > lower + 4.0, "the test text is wider in capitals (%.0f vs %.0f)" % [upper, lower])
+	label.size = Vector2(lower + 2.0, 30)
+	assert_eq(LayoutMeasurer.label_cut(label), 0.0, "fits in lower case")
+	label.uppercase = true
+	assert_true(LayoutMeasurer.label_cut(label) > 2.0, "cut in capitals (%.1f)" % LayoutMeasurer.label_cut(label))
+
+
+func test_a_tooltip_must_hold_the_whole_text_as_a_whole() -> void:
+	assert_true(LayoutMeasurer.has_whole("Level 2: Twins", "Level 2"))
+	assert_true(LayoutMeasurer.has_whole("Level 2", "Level 2"))
+	assert_true(LayoutMeasurer.has_whole("(Level 2)", "Level 2"))
+	assert_false(LayoutMeasurer.has_whole("Level 25", "Level 2"), "not inside a longer number")
+	assert_false(LayoutMeasurer.has_whole("Display", "Play"), "not inside a longer word")
+	assert_true(LayoutMeasurer.has_whole("Display, then Play", "Play"), "a later whole match counts")
+	assert_false(LayoutMeasurer.has_whole("anything", ""))
+	var label: Label = _cut_label("Name", "Level 2 Crossing Paths Again", 40.0)
+	label.tooltip_text = "Level 2 Crossing Paths Again and more"
+	assert_eq(LayoutMeasurer.label_cut(label), 0.0, "the full text as a whole")
+	label.tooltip_text = "Level 2 Crossing Paths Against"
+	assert_true(LayoutMeasurer.label_cut(label) > 0.0, "a tooltip where the text runs into a longer word does not carry it")
+	label.tooltip_text = "Level 2 Crossing"
+	assert_true(LayoutMeasurer.label_cut(label) > 0.0, "a truncated tooltip does not carry it")
+
+
+func test_settings_help_text_is_not_excused_by_a_tooltip_above_scale_one() -> void:
+	# An elided help line (the wrapped case needs a laid-out tree, which the
+	# screenshot script has; the rule is the same for both).
+	var row_box: Control = _box("Row", Rect2(10, 10, 300, 60))
+	var help: Label = Label.new()
+	help.name = "RowHelp"
+	help.text = "A long help sentence that does not fit in a narrow row"
+	help.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	row_box.add_child(help)
+	help.position = Vector2.ZERO
+	help.size = Vector2(80, 30)
+	row_box.tooltip_text = help.text
+	assert_eq(LayoutMeasurer.label_cut(help, 1.0), 0.0, "at 1.0 the tooltip carries it")
+	assert_true(LayoutMeasurer.label_cut(help, 1.5) > 0.0, "above 1.0 the help must wrap, not hide")
+	var rows: Array[Dictionary] = LayoutMeasurer.measure(_screen, VIEW, PackedStringArray(), 2.0)
+	assert_true(float(_row(rows, "text")["short_by"]) > 0.0, "measure() passes the font scale on")
+	help.name = "Caption"
+	assert_eq(LayoutMeasurer.label_cut(help, 1.5), 0.0, "other labels keep the tooltip excuse")
+
+
+func test_a_button_that_clips_its_text_is_cut() -> void:
+	var button: Button = Button.new()
+	button.name = "Tab"
+	button.text = "What went wrong in this attempt"
+	button.clip_text = true
+	_screen.add_child(button)
+	button.position = Vector2(10, 10)
+	button.size = Vector2(60, 44)
+	assert_true(LayoutMeasurer.button_cut(button) > 40.0, "cut (%.0f)" % LayoutMeasurer.button_cut(button))
+	var rows: Array[Dictionary] = LayoutMeasurer.measure(_screen, VIEW, PackedStringArray())
+	assert_true(String(_row(rows, "text")["detail"]).contains("Tab"), "the text row names the button")
+	button.tooltip_text = button.text
+	assert_eq(LayoutMeasurer.button_cut(button), 0.0, "a tooltip with the full text excuses it")
+	button.tooltip_text = ""
+	button.clip_text = false
+	button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	assert_true(LayoutMeasurer.button_cut(button) > 40.0, "trimming cuts too")
+	button.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+	assert_eq(LayoutMeasurer.button_cut(button), 0.0, "a button that neither clips nor trims grows instead")
+	button.text = "Go"
+	button.clip_text = true
+	button.size = Vector2(200, 44)
+	assert_eq(LayoutMeasurer.button_cut(button), 0.0, "fits")
+
+
+func test_a_rich_text_label_that_does_not_fit_its_content_is_cut() -> void:
+	# The content size needs a laid-out tree (the screenshot script has one),
+	# so the arithmetic is checked on its own here.
+	var box: Vector2 = Vector2(300, 30)
+	var margins: Vector2 = Vector2(8, 4)
+	assert_eq(LayoutMeasurer.rich_overflow(Vector2(200, 100), box, margins, false), 73.0, "taller than its box (100 - 26 - 1)")
+	assert_eq(LayoutMeasurer.rich_overflow(Vector2(200, 20), box, margins, false), 0.0, "fits")
+	assert_eq(LayoutMeasurer.rich_overflow(Vector2(350, 20), box, margins, false), 57.0, "too wide with autowrap off (350 - 292 - 1)")
+	assert_eq(LayoutMeasurer.rich_overflow(Vector2(350, 20), box, margins, true), 0.0, "a wrapping label is not measured sideways")
+	var rich: RichTextLabel = RichTextLabel.new()
+	rich.text = "One line.\nTwo lines.\nThree lines."
+	rich.fit_content = true
+	_screen.add_child(rich)
+	rich.size = Vector2(300, 10)
+	assert_eq(LayoutMeasurer.rich_cut(rich), 0.0, "fit_content grows with its text")
+
+
+func test_the_rail_rule_of_style_spec_4_3() -> void:
+	var base: Vector2 = Vector2(1280, 720)
+	assert_eq(LayoutMeasurer.rail_row(392.0, 1.0, base)["short_by"], 0.0)
+	assert_eq(LayoutMeasurer.rail_row(392.0, 0.8, base)["short_by"], 0.0)
+	assert_eq(LayoutMeasurer.rail_row(400.0, 1.0, base)["short_by"], 8.0, "wider than 392 at 1.0")
+	assert_eq(LayoutMeasurer.rail_row(380.0, 1.0, base)["short_by"], 12.0, "narrower than 392 at 1.0")
+	assert_eq(LayoutMeasurer.rail_row(480.0, 2.0, base)["short_by"], 0.0)
+	assert_eq(LayoutMeasurer.rail_row(436.0, 1.25, base)["short_by"], 0.0)
+	assert_eq(LayoutMeasurer.rail_row(500.0, 2.0, base)["short_by"], 20.0, "never past 480")
+	assert_eq(LayoutMeasurer.rail_row(370.0, 1.5, base)["short_by"], 22.0, "never under 392 at a large scale")
+	assert_eq(LayoutMeasurer.rail_row(500.0, 1.5, Vector2(1920, 1080))["short_by"], 20.0, "the same rule on a larger window")
+	assert_eq(LayoutMeasurer.rail_row(400.0, 1.0, Vector2(960, 540))["short_by"], 0.0, "a compact rail has its own width")
+	assert_eq(LayoutMeasurer.rail_row(490.0, 2.0, Vector2(960, 540))["short_by"], 10.0, "but is capped at 480 too")
+	assert_eq(LayoutMeasurer.rail_row(400.0, 1.0, base)["region"], "rail")
