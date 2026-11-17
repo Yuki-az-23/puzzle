@@ -117,7 +117,7 @@ func where() -> String:
 
 
 ## What the cell itself is, without operators or particles:
-## "Empty cell", "Wall", "Red source facing right, emits 2 next turn",
+## "Empty cell", "Wall", "Red source facing right, emits 2 next wave",
 ## "Collector for Red, 3 of 7 delivered".
 func describe_kind() -> String:
 	match kind:
@@ -128,9 +128,9 @@ func describe_kind() -> String:
 			if source_density > 1:
 				text += ", density %d" % source_density
 			if source_next_count > 0:
-				text += ", emits %d next turn" % source_next_count
+				text += ", emits %d next wave" % source_next_count
 			else:
-				text += ", emits nothing next turn"
+				text += ", emits nothing next wave"
 			return text
 		GameTypes.CellKind.COLLECTOR:
 			return "Collector for %s, %d of %d delivered" % [accepts_text(), delivered, required]
@@ -157,7 +157,9 @@ func describe_role() -> String:
 			return text + " Particles pass over it. No operator can be placed here."
 		GameTypes.CellKind.COLLECTOR:
 			var text: String = "Collects %s particles. " % accepts_text()
-			if required > 0 and delivered >= required:
+			if required <= 0:
+				text += "No density required: %d delivered." % delivered
+			elif delivered >= required:
 				text += "Done: %d of %d density delivered." % [delivered, required]
 			else:
 				text += "Needs %d density in total: %d delivered, %d to go." % [required, delivered, maxi(0, required - delivered)]

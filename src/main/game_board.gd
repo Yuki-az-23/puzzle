@@ -119,7 +119,7 @@ extends Control
 ##   board or when another level is loaded. They never show the solution:
 ##   every cell comes from the player's own attempt.
 ##
-## CRYSTAL EFFECTS (spec 4 "Equilibrium Wave" / "Fragment", spec 6 level 25)
+## CRYSTAL EFFECTS (spec 8.2 "Equilibrium Wave" / "Fragment", spec 7 level 25)
 ##   A perfect turn floods the grid with light from the middle outwards and
 ##   crystallizes it (CrystalLayer, MODE_PERFECT), and a crystal grows where
 ##   each particle of the turn was collected; both fade out. When level 25
@@ -215,7 +215,7 @@ const MIN_CELL_SIZE: float = 12.0
 ## How long the result banner stays before the level-complete screen opens.
 const END_SECONDS: float = 1.7
 const END_SECONDS_REDUCED: float = 0.9
-## The last level: winning it crystallizes the grid (spec 6, level 25).
+## The last level: winning it crystallizes the grid (spec 7, level 25).
 const FINALE_LEVEL: int = 25
 ## How long the board shows the finale before the result screen opens.
 const FINALE_END_SECONDS: float = CrystalField.FINALE_SECONDS + 0.8
@@ -2992,7 +2992,7 @@ func _show_operate(event: Dictionary, show: bool) -> void:
 		_float_text(at - Vector2(0.0, _cell_size * 0.3), String(dominant), ThemePalette.text(), 0.7)
 
 
-## A Divider split (spec 4 "Fragment"): crystallize THEN shatter. Per split
+## A Divider split (spec 8.2 "Fragment"): crystallize THEN shatter. Per split
 ## particle, a crystal in the input's colour (the first output keeps the
 ## input type) forms on the cell for fragment_form_seconds() while the
 ## fragments are hidden; then they appear wearing crystal facets for a
@@ -3131,7 +3131,10 @@ func _finish_replay() -> void:
 	if not nudge.is_empty():
 		spoken = "%s %s" % [spoken, nudge]
 	_announce(spoken)
-	if result.perfect:
+	# The flood celebrates, so a perfect last wave of a level that still
+	# fails (not enough density in total) does not get it. On level 25's
+	# win the finale in _begin_ending replaces it.
+	if result.perfect and (not session.is_finished or session.outcome == GameTypes.OUTCOME_WIN):
 		_show_perfect_turn()
 
 	if session.is_finished:
@@ -3146,7 +3149,7 @@ func _finish_replay() -> void:
 	_enter_plan(nudge)
 
 
-## A perfect turn (spec 4 "Equilibrium Wave"): the grid floods with light
+## A perfect turn (spec 8.2 "Equilibrium Wave", 15.18): the grid floods with light
 ## and crystallizes, and a crystal grows on every cell where a particle of
 ## the turn was collected, in ThemePalette.good(). Reduced motion: only the
 ## static facets (CrystalField), no particle crystals.

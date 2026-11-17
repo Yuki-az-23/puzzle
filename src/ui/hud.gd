@@ -125,6 +125,7 @@ const PulseTimer := preload("res://src/ui/pulse_timer.gd")
 const ComboGoals := preload("res://src/ui/combo_goals.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
+const AriaSupport := preload("res://src/ui/aria_support.gd")
 
 ## Plan phase: everything enabled, the main button says "Pulse".
 const MODE_PLAN: StringName = &"plan"
@@ -617,6 +618,7 @@ func _build() -> void:
 	operator_tray = OperatorTray.new()
 	operator_tray.name = "OperatorTray"
 	operator_tray.accessibility_name = "Operators"
+	operator_tray.set_meta(AriaSupport.GROUP_META, true)
 	operator_tray.operator_chosen.connect(_on_operator_chosen)
 	column.add_child(operator_tray)
 

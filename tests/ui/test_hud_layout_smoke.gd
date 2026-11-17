@@ -302,6 +302,16 @@ func _check_rail(board: Control, label: String, n: int, level: LevelData, compac
 	for i: int in range(1, tray_buttons.size()):
 		rest_ok = rest_ok and not AriaSupport.described(tray_buttons[i] as Control).begins_with("Operators")
 	_check(first_ok and rest_ok, "%s: on the web the first tray button is described 'Operators: ...', the others are not" % label)
+	# A container that only names itself (a dialog, a panel) does not opt in
+	# with AriaSupport.GROUP_META, so its first button is not prefixed.
+	var named := VBoxContainer.new()
+	named.accessibility_name = "Some dialog"
+	var inner := Button.new()
+	inner.accessibility_description = "Does a thing."
+	named.add_child(inner)
+	_check(AriaSupport.described(inner) == "Does a thing.",
+		"%s: a named container without GROUP_META does not prefix its first button" % label)
+	named.free()
 	var line: Label = _part(hud, "LevelLabel") as Label
 	var full: String = "Level %d: %s" % [n, level.name]
 	var face: Font = line.get_theme_font(&"font")

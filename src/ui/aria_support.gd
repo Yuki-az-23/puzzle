@@ -20,8 +20,9 @@ extends Node
 ## GROUPS: the addon does not mirror containers, so a group name set on one
 ## (the HUD's operator tray, an HBoxContainer named "Operators") would never
 ## reach the browser. described() gives the first Button or Range inside a
-## named container (group_name(): the nearest named parent within
-## GROUP_DEPTH levels) its group as context: the tray's first button is
+## group container (group_name(): the nearest parent within GROUP_DEPTH
+## levels that opts in with set_meta(GROUP_META, true) and has an
+## accessibility_name) its group as context: the tray's first button is
 ## described as "Operators: Merges particles ...". Pure, so it is tested
 ## without the addon (tests/ui/test_hud_layout_smoke.gd).
 ##
@@ -35,6 +36,9 @@ const ADDON_AUTOLOAD: NodePath = ^"/root/GodotARIA"
 
 ## How many parents up the name of a control's group is looked for.
 const GROUP_DEPTH: int = 3
+## Meta key a container sets to true to name its first control (GROUPS).
+## Opt-in, so a dialog or panel that only names itself is not repeated.
+const GROUP_META: StringName = &"aria_group"
 
 ## Controls synced since this node started (for tests and the debug overlay).
 var synced_count: int = 0
@@ -104,8 +108,8 @@ static func described(control: Control) -> String:
 
 
 ## The name of the group `control` opens: the accessibility_name of its
-## nearest named parent (within GROUP_DEPTH levels, and one the addon does
-## not mirror itself: not a Button, Range or Label) when `control` is the
+## nearest group parent (within GROUP_DEPTH levels, with GROUP_META set, and
+## one the addon does not mirror itself: not a Button, Range or Label) when `control` is the
 ## first visible Button or Range inside that parent; "" otherwise. Pure.
 static func group_name(control: Control) -> String:
 	if control == null:
@@ -116,7 +120,7 @@ static func group_name(control: Control) -> String:
 		if parent == null or parent is BaseButton or parent is Range or parent is Label:
 			return ""
 		var group: String = parent.accessibility_name.strip_edges()
-		if not group.is_empty():
+		if not group.is_empty() and bool(parent.get_meta(GROUP_META, false)):
 			return group if _first_mirrored(parent) == control else ""
 		node = parent.get_parent()
 	return ""
