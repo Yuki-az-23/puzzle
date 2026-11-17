@@ -11,6 +11,22 @@ extends Node2D
 ## Drifting = gentle pulse, Excited = trail behind it and fast pulse,
 ## Dense = glow, Refined = crystalline outline, Fragmented = split into shards.
 ##
+## DENSITY AND WEIGHT (spec 4: "density controls size, glow intensity";
+## Dense: "larger, brighter glow, heavier movement"). Everything is driven by
+## the particle data the replay applies (apply_snapshot()):
+##   glow_alpha()   halo strength from density and state: none at density 1,
+##                  growing to density 9; Dense adds to it. The plain density
+##                  halo is skipped in high contrast (no glow there); the
+##                  Dense halo stays, it is the state's cue.
+##   pulse_scale()  the body's breathing: Dense breathes slowly and deeply,
+##                  heavier particles breathe slower; none under reduced
+##                  motion (static_labels).
+##   travel_ease()  the slide curve the board's replay uses: Dense particles
+##                  start slow and catch up late (heavier), others smoothstep.
+## crystallize() briefly overlays crystal facets (draw_crystal()) that fade
+## out: the Divider's fragments crystallize before they shatter apart. The
+## board never calls it under reduced motion.
+##
 ## The static draw_icon() draws the same picture on any CanvasItem (used by
 ## the wave preview, the collectors and the sources).
 
@@ -43,16 +59,38 @@ var move_to: Vector2 = Vector2.ZERO
 var stack_offset: Vector2 = Vector2.ZERO
 
 var _phase: float = 0.0
+# crystallize(): seconds left, total seconds and the facet colour.
+var _crystal_left: float = 0.0
+var _crystal_total: float = 1.0
+var _crystal_color: Color = Color.WHITE
 
 
 func _ready() -> void:
 	_phase = float(particle_id) * 0.7
-	set_process(not static_labels)
+	set_process(not static_labels or _crystal_left > 0.0)
 
 
 func _process(delta: float) -> void:
 	_phase += delta
+	if _crystal_left > 0.0:
+		_crystal_left = maxf(0.0, _crystal_left - delta)
+		if _crystal_left <= 0.0 and static_labels:
+			set_process(false)
 	queue_redraw()
+
+
+## Overlays crystal facets in `color` that fade out over `seconds`.
+func crystallize(seconds: float, color: Color) -> void:
+	_crystal_total = maxf(0.01, seconds)
+	_crystal_left = _crystal_total
+	_crystal_color = color
+	set_process(true)
+	queue_redraw()
+
+
+## True while the crystallize() facets are showing.
+func is_crystallized() -> bool:
+	return _crystal_left > 0.0
 
 
 ## Copies type, density, state and dir from a TurnResult "spawn" event or an
@@ -72,7 +110,7 @@ func apply_snapshot(snapshot: Dictionary) -> void:
 ## Turns pulsing off / on (reduced motion) and shows the state abbreviation.
 func set_static_labels(enabled: bool) -> void:
 	static_labels = enabled
-	set_process(not enabled)
+	set_process(not enabled or _crystal_left > 0.0)
 	queue_redraw()
 
 
@@ -89,20 +127,64 @@ func describe() -> String:
 func _draw() -> void:
 	var body: float = radius()
 	if not static_labels and not wireframe:
-		match state:
-			GameTypes.ParticleState.EXCITED:
-				body *= 1.0 + 0.08 * sin(_phase * 14.0)
-			GameTypes.ParticleState.REFINED:
-				pass
-			_:
-				body *= 1.0 + 0.035 * sin(_phase * 3.0)
+		body *= pulse_scale(state, density, _phase)
 	var sub_label: String = GameTypes.state_abbreviation(state) if static_labels else ""
-	draw_icon(self, Vector2.ZERO, body, type, state, str(density), 1.0, wireframe, Vector2(dir), sub_label)
+	draw_icon(self, Vector2.ZERO, body, type, state, str(density), 1.0, wireframe, Vector2(dir), sub_label, density)
+	if _crystal_left > 0.0 and not wireframe:
+		draw_crystal(self, Vector2.ZERO, body * 1.35, _crystal_color, _crystal_left / _crystal_total)
+
+
+# ----------------------------------------------------------------------------
+# Density and weight (pure)
+# ----------------------------------------------------------------------------
+
+## Halo alpha for a particle of `p_density` in `p_state`: 0 at density 1,
+## rising with density (at most DENSITY_GLOW_MAX at density 9); Dense adds
+## DENSE_GLOW_BASE and glows 1.4x as strongly.
+static func glow_alpha(p_density: int, p_state: int) -> float:
+	var weight: float = float(clampi(p_density, 1, GameTypes.MAX_DENSITY) - 1) / float(GameTypes.MAX_DENSITY - 1)
+	var alpha: float = DENSITY_GLOW_MAX * weight
+	if p_state == GameTypes.ParticleState.DENSE:
+		alpha = DENSE_GLOW_BASE + alpha * 1.4
+	return alpha
+
+
+## Body scale at animation time `phase`: Excited jitters fast, Refined holds
+## still, Dense breathes slowly and deeply, the rest pulse gently, a little
+## slower the denser they are.
+static func pulse_scale(p_state: int, p_density: int, phase: float) -> float:
+	match p_state:
+		GameTypes.ParticleState.EXCITED:
+			return 1.0 + 0.08 * sin(phase * 14.0)
+		GameTypes.ParticleState.REFINED:
+			return 1.0
+		GameTypes.ParticleState.DENSE:
+			return 1.0 + 0.055 * sin(phase * 1.7)
+	var speed: float = 3.4 - 0.15 * float(clampi(p_density, 1, GameTypes.MAX_DENSITY))
+	return 1.0 + 0.035 * sin(phase * speed)
+
+
+## The slide curve of one replay step: `t` (0-1 of the slide) to the part of
+## the way covered. Every state starts at 0 and ends at 1; a Dense particle
+## lags behind (it starts slow and catches up late), more so the denser it
+## is. Others use smoothstep.
+static func travel_ease(t: float, p_state: int, p_density: int) -> float:
+	var x: float = clampf(t, 0.0, 1.0)
+	if p_state == GameTypes.ParticleState.DENSE:
+		var heaviness: float = 0.6 + 0.08 * float(clampi(p_density, 1, GameTypes.MAX_DENSITY))
+		x = pow(x, 1.0 + heaviness)
+	return x * x * (3.0 - 2.0 * x)
 
 
 # ----------------------------------------------------------------------------
 # Static drawing
 # ----------------------------------------------------------------------------
+
+## Halo alpha at density 9 (Drifting, Excited, Refined, Fragmented).
+const DENSITY_GLOW_MAX: float = 0.26
+## Extra halo alpha of the Dense state.
+const DENSE_GLOW_BASE: float = 0.14
+
 
 ## Body radius for a density on a cell of `p_cell_size` pixels: density 1 is
 ## about 18% of the cell, density 9 about 36%.
@@ -143,10 +225,13 @@ static func shape_points(shape: StringName, shape_radius: float, center: Vector2
 ##   alpha      overall opacity
 ##   trail_dir  travel direction, used for the Excited trail
 ##   sub_label  small text under the particle (state abbreviation)
+##   p_density  > 0: a halo whose strength follows the density (glow_alpha());
+##              0 (icons): only the Dense state glows, as at density 5
 static func draw_icon(
 		canvas: CanvasItem, center: Vector2, icon_radius: float, p_type: int,
 		p_state: int = GameTypes.ParticleState.DRIFTING, label: String = "", alpha: float = 1.0,
-		p_wireframe: bool = false, trail_dir: Vector2 = Vector2.ZERO, sub_label: String = "") -> void:
+		p_wireframe: bool = false, trail_dir: Vector2 = Vector2.ZERO, sub_label: String = "",
+		p_density: int = 0) -> void:
 	if icon_radius < 2.0:
 		return
 	var shape: StringName = GameTypes.particle_shape(p_type)
@@ -168,10 +253,16 @@ static func draw_icon(
 		ThemePalette.draw_text_centered(canvas, center, wire_text, maxi(8, roundi(icon_radius * 0.8)), Color(1.0, 1.0, 1.0, alpha))
 		return
 
+	var halo: float = 0.0
+	if p_state == GameTypes.ParticleState.DENSE:
+		halo = glow_alpha(p_density if p_density > 0 else 5, p_state)
+	elif p_density > 0 and not ThemePalette.high_contrast():
+		halo = glow_alpha(p_density, p_state)
+	if halo > 0.01:
+		var reach: float = 1.5 if p_state == GameTypes.ParticleState.DENSE else 1.4
+		canvas.draw_circle(center, icon_radius * reach, Color(fill.r, fill.g, fill.b, halo * 0.65 * alpha))
+		canvas.draw_circle(center, icon_radius * 1.22, Color(fill.r, fill.g, fill.b, halo * alpha))
 	match p_state:
-		GameTypes.ParticleState.DENSE:
-			canvas.draw_circle(center, icon_radius * 1.5, Color(fill.r, fill.g, fill.b, 0.16 * alpha))
-			canvas.draw_circle(center, icon_radius * 1.25, Color(fill.r, fill.g, fill.b, 0.24 * alpha))
 		GameTypes.ParticleState.EXCITED:
 			if trail_dir != Vector2.ZERO:
 				var back: Vector2 = -trail_dir.normalized()
@@ -272,3 +363,22 @@ static func _draw_shards(
 		var shard_closed: PackedVector2Array = shard.duplicate()
 		shard_closed.append(shard[0])
 		canvas.draw_polyline(shard_closed, outline, maxf(1.0, outline_width * 0.7), true)
+
+
+## Crystal facets around `center`: a hexagon of `crystal_radius` with lines
+## from each corner towards the middle, in `color` at `alpha` (0-1). Used by
+## crystallize() and by the board's crystal effects.
+static func draw_crystal(canvas: CanvasItem, center: Vector2, crystal_radius: float, color: Color, alpha: float = 1.0) -> void:
+	if crystal_radius < 2.0 or alpha <= 0.0:
+		return
+	var tint: Color = Color(color.r, color.g, color.b, clampf(alpha, 0.0, 1.0))
+	var width: float = maxf(1.5, crystal_radius * 0.07)
+	var corners: PackedVector2Array = PackedVector2Array()
+	for i: int in 6:
+		var angle: float = TAU * float(i) / 6.0 - PI * 0.5
+		corners.append(center + Vector2(cos(angle), sin(angle)) * crystal_radius)
+	var closed: PackedVector2Array = corners.duplicate()
+	closed.append(corners[0])
+	canvas.draw_polyline(closed, tint, width, true)
+	for i: int in 6:
+		canvas.draw_line(corners[i], corners[i].lerp(center, 0.55), tint, maxf(1.0, width * 0.7), true)

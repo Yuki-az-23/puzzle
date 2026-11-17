@@ -28,6 +28,13 @@ extends SceneTree
 ## Synth Console look (level 1): the BoardFrame plate under the grid, the
 ## chamfered Pulse button that keeps its box after a restyle, the collector
 ## meter's segment count.
+## Board visuals and accessibility: on every level, every focusable grid cell
+## has a name and a non-empty description at the start and after every turn
+## (spec 14.1); a perfect turn starts the crystal flood (spec 4); winning
+## level 25 crystallizes the grid before the result (spec 6). Then the
+## keyboard cursor ring is 3 px, 4 px in high contrast (style spec 5.2), and
+## the finale and the perfect flood are static and lightless under reduced
+## motion and without glow in high contrast.
 ##
 ## Nothing here depends on the layout of a particular level: cells are picked
 ## from the session (free cells, the first source, the first collector).
@@ -104,6 +111,9 @@ var _removed: int = 0
 var _announcements: int = 0
 var _navigations: Array[Dictionary] = []
 var _last_announcement: String = ""
+## Perfect turns seen while playing every level (each must start the flood).
+var _perfect_turns: int = 0
+var _perfect_flooded: int = 0
 
 
 func _initialize() -> void:
@@ -187,6 +197,7 @@ func _run() -> void:
 			await _play_level(n)
 			played += 1
 	_check(played >= 1, "at least one level file exists (%d played)" % played)
+	_check(_perfect_turns > 0 and _perfect_flooded == _perfect_turns, "every perfect turn floods the grid (%d of %d)" % [_perfect_flooded, _perfect_turns])
 	await _test_visual_hints(count)
 
 	if _detail > 0:
@@ -198,6 +209,8 @@ func _run() -> void:
 		await _test_debug_api()
 		await _test_resume()
 		await _test_mistake_markers()
+		await _test_cursor_ring()
+	await _test_crystal_accessibility()
 	await _test_missing_level()
 	await _test_failed_outcomes()
 	await _test_tutorials()
@@ -518,6 +531,22 @@ func _check_synth_look(board: Control) -> void:
 	_check(segments == Vector2i(4, 3), "collector meter: 3 of 4 lights 3 of 4 segments (%s)" % str(segments))
 
 
+## Grid cells that take focus but have an empty accessibility name or
+## description (spec 14.1).
+func _cells_without_description(board: Control) -> Array[Vector2i]:
+	var missing: Array[Vector2i] = []
+	var grid: Node = board.get_node_or_null("GridContainer")
+	if grid == null:
+		return missing
+	for child: Node in grid.get_children():
+		var cell: Control = child as Control
+		if cell == null or cell.focus_mode == Control.FOCUS_NONE:
+			continue
+		if cell.accessibility_name.strip_edges().is_empty() or cell.accessibility_description.strip_edges().is_empty():
+			missing.append(cell.get("grid_pos"))
+	return missing
+
+
 func _play_level(n: int) -> void:
 	print("")
 	print("--- level %d: solution with skipped replay ---" % n)
@@ -544,9 +573,12 @@ func _play_level(n: int) -> void:
 	_check(board.call("is_dialog_open") == has_intro, "level %d: intro panel shown when the level has an intro" % n)
 	var gauge: Control = board.get_node("HUD").get("entropy_gauge")
 	_check(gauge.visible == session.entropy_enabled, "level %d: entropy gauge %s" % [n, "shown" if session.entropy_enabled else "hidden"])
+	var unnamed: Array[Vector2i] = _cells_without_description(board)
+	_check(unnamed.is_empty(), "level %d: every focusable cell has a name and a description at the start %s" % [n, str(unnamed.slice(0, 4))])
 
 	var guard: int = 0
 	var advanced: bool = true
+	var described: bool = true
 	while not session.is_finished and guard < 120:
 		guard += 1
 		var turn: int = session.turn_index
@@ -562,8 +594,21 @@ func _play_level(n: int) -> void:
 		if board.call("is_replaying") or session.turn_index != turn + 1:
 			advanced = false
 			break
+		if session.last_result.perfect:
+			_perfect_turns += 1
+			var crystal: Dictionary = board.call("get_crystal_state")
+			if crystal.get("mode") in [&"perfect", &"finale"]:
+				_perfect_flooded += 1
+		if not _cells_without_description(board).is_empty():
+			described = false
 		await process_frame
 	_check(advanced and session.is_finished, "level %d: the session advanced every turn and finished (%d turns)" % [n, session.turn_index])
+	_check(described, "level %d: every focusable cell keeps a non-empty description after each turn" % n)
+	if board.call("is_finale") and session.outcome == GameTypes.OUTCOME_WIN:
+		var finale: Dictionary = board.call("get_crystal_state")
+		_check(finale.get("mode") == &"finale", "level %d: winning the last level crystallizes the grid" % n)
+		_check(float(finale.get("progress", 1.0)) < 1.0 and float(finale.get("flood_alpha", 0.0)) >= 0.0, "level %d: the finale animates (progress %.2f)" % [n, float(finale.get("progress", 1.0))])
+		_check(_navigations_to(&"level_complete") == 0, "level %d: the finale shows before the result screen" % n)
 	_check(session.outcome == GameTypes.OUTCOME_WIN, "level %d: the stored solution wins (outcome '%s', score %d, %d stars)" % [n, session.outcome, session.score, session.stars])
 	_check(_levels_finished == finished_before + 1, "level %d: level_finished emitted once" % n)
 	_check(board.call("is_ending"), "level %d: the result banner is showing" % n)
@@ -1161,6 +1206,124 @@ func _test_mistake_markers() -> void:
 	_check(not plain.call("mistakes_shown") and not plain_toggle.visible, "a plain start has no markers and no toggle")
 	await _free_board(plain)
 	_check_no_errors("with mistake markers")
+
+
+# ----------------------------------------------------------------------------
+# Cursor ring and crystal effects (style spec 5.2, spec 4 and 6)
+# ----------------------------------------------------------------------------
+
+func _test_cursor_ring() -> void:
+	print("")
+	print("--- level %d: keyboard cursor ring width ---" % _detail)
+	var board: Control = _make_board({"level_number": _detail})
+	await _frames(3)
+	board.call("close_dialog")
+	_check(is_equal_approx(board.call("cursor_ring_width"), float(UiStyle.BORDER_FOCUS)), "the cursor ring is UiStyle.BORDER_FOCUS (%d px)" % UiStyle.BORDER_FOCUS)
+	_set_setting("high_contrast_mode", &"high_contrast", true)
+	await _frames(2)
+	_check(is_equal_approx(board.call("cursor_ring_width"), float(UiStyle.BORDER_FOCUS_HIGH_CONTRAST)), "high contrast: the cursor ring is %d px" % UiStyle.BORDER_FOCUS_HIGH_CONTRAST)
+	_check(UiStyle.BORDER_FOCUS_HIGH_CONTRAST == 4 and UiStyle.BORDER_FOCUS == 3, "the focus widths are 3 and 4 px")
+	_set_setting("high_contrast_mode", &"high_contrast", false)
+	await _frames(2)
+	_check(is_equal_approx(board.call("cursor_ring_width"), 3.0), "back to 3 px")
+	_check_no_errors("with the cursor ring")
+	await _free_board(board)
+
+
+## Plays level `n`'s stored solution with skipped replays until the session
+## ends or a turn is perfect (when `stop_at_perfect`). Returns the board.
+func _play_solution(n: int, stop_at_perfect: bool) -> Control:
+	var board: Control = _make_board({"level_number": n})
+	await _frames(3)
+	var session: GameSession = _session_of(board)
+	var guard: int = 0
+	while session != null and not session.is_finished and guard < 120:
+		guard += 1
+		if not board.call("play_solution_step") or not board.call("start_pulse"):
+			break
+		board.call("skip_replay")
+		if stop_at_perfect and session.last_result != null and session.last_result.perfect:
+			break
+	return board
+
+
+func _first_level_with_perfect_turn() -> int:
+	var count: int = _levels.call("get_level_count")
+	for n: int in range(1, count + 1):
+		if not _levels.call("has_level", n):
+			continue
+		var level: LevelData = _levels.call("load_level", n)
+		var session: GameSession = GameSession.create(level)
+		while not session.is_finished:
+			if not session.apply_actions(session.solution_actions_for_current_turn()):
+				break
+			var result: TurnResult = session.resolve_pulse()
+			if result == null:
+				break
+			if result.perfect and not session.is_finished:
+				return n
+	return 0
+
+
+func _test_crystal_accessibility() -> void:
+	print("")
+	print("--- crystal effects: reduced motion and high contrast ---")
+	var perfect_level: int = _first_level_with_perfect_turn()
+	_check(perfect_level > 0, "a level has a perfect turn before its end (level %d)" % perfect_level)
+	if perfect_level > 0:
+		var board: Control = await _play_solution(perfect_level, true)
+		var state: Dictionary = board.call("get_crystal_state")
+		_check(state.get("mode") == &"perfect", "level %d: a perfect turn starts the crystal flood" % perfect_level)
+		await _frames(5)
+		state = board.call("get_crystal_state")
+		_check(state.get("mode") == &"perfect" and float(state.get("flood_alpha", 0.0)) > 0.0, "the grid floods with light (%s)" % str(state))
+		_check(not bool(state.get("reduced", true)) and not bool(state.get("high_contrast", true)), "the flood was started with normal settings")
+		var particles: Node = board.get_node("ParticleLayer")
+		_check(int(particles.call("effect_count")) > 0, "particles crystallize where they were collected")
+		await _free_board(board)
+
+		_set_setting("reduced_motion", &"reduced_motion", true)
+		board = await _play_solution(perfect_level, true)
+		state = board.call("get_crystal_state")
+		_check(state.get("mode") == &"perfect" and bool(state.get("reduced", false)), "reduced motion: the perfect turn still crystallizes")
+		_check(is_equal_approx(float(state.get("progress", 0.0)), 1.0) and is_zero_approx(float(state.get("flood_alpha", 1.0))), "reduced motion: no wave and no flash of light (%s)" % str(state))
+		await _free_board(board)
+		_set_setting("reduced_motion", &"reduced_motion", false)
+
+		_set_setting("high_contrast_mode", &"high_contrast", true)
+		board = await _play_solution(perfect_level, true)
+		state = board.call("get_crystal_state")
+		_check(state.get("mode") == &"perfect" and is_zero_approx(float(state.get("flood_alpha", 1.0))) and float(state.get("facet_alpha", 0.0)) > 0.0, "high contrast: facets without glow (%s)" % str(state))
+		await _free_board(board)
+		_set_setting("high_contrast_mode", &"high_contrast", false)
+
+	var finale: int = 25
+	if _levels.call("has_level", finale):
+		_set_setting("reduced_motion", &"reduced_motion", true)
+		var board: Control = await _play_solution(finale, false)
+		var session: GameSession = _session_of(board)
+		if session.outcome == GameTypes.OUTCOME_WIN:
+			var state: Dictionary = board.call("get_crystal_state")
+			_check(state.get("mode") == &"finale" and is_equal_approx(float(state.get("progress", 0.0)), 1.0), "reduced motion: the finale is crystallized at once (%s)" % str(state))
+			_check(is_zero_approx(float(state.get("flood_alpha", 1.0))), "reduced motion: the finale has no light")
+			await _frames(10)
+			state = board.call("get_crystal_state")
+			_check(state.get("mode") == &"finale", "reduced motion: the finale holds")
+		else:
+			_check(false, "level %d: the stored solution wins" % finale)
+		await _free_board(board)
+		_set_setting("reduced_motion", &"reduced_motion", false)
+		_set_setting("high_contrast_mode", &"high_contrast", true)
+		board = await _play_solution(finale, false)
+		var hc_state: Dictionary = board.call("get_crystal_state")
+		_check(hc_state.get("mode") == &"finale" and bool(hc_state.get("high_contrast", false)), "high contrast: the finale crystallizes")
+		await _frames(30)
+		hc_state = board.call("get_crystal_state")
+		_check(is_zero_approx(float(hc_state.get("flood_alpha", 1.0))) and float(hc_state.get("facet_alpha", 0.0)) > 0.0, "high contrast: the finale has no glow (%s)" % str(hc_state))
+		await _free_board(board)
+		_set_setting("high_contrast_mode", &"high_contrast", false)
+	await _frames(2)
+	_check_no_errors("with the crystal effects")
 
 
 func _test_missing_level() -> void:

@@ -2,7 +2,13 @@ extends Node2D
 ## The board's "ParticleLayer": creates and owns the particle visuals of the
 ## cascade replay and draws the short effects around them (merge spiral,
 ## shatter sparkles, shockwave ring, duplicate ping, fragment shards, collect,
-## lost, floating texts).
+## lost, floating texts, crystals).
+##
+## EFFECT_FRAGMENT (the Divider, spec 4 "Fragment"): a crystal forms on the
+## cell for the first FRAGMENT_CRYSTAL_PART of the effect, then breaks into
+## shards that fly apart. EFFECT_CRYSTAL (a perfect turn, spec 4 "Equilibrium
+## Wave"): a crystal grows where a particle was collected and fades. Both are
+## motion: the board does not play them under reduced motion.
 ##
 ##     const ParticleSpawner := preload("res://src/particles/particle_spawner.gd")
 ##
@@ -24,6 +30,10 @@ const EFFECT_LOST: StringName = &"lost"
 const EFFECT_SPAWN: StringName = &"spawn"
 const EFFECT_FLASH: StringName = &"flash"
 const EFFECT_TEXT: StringName = &"text"
+const EFFECT_FRAGMENT: StringName = &"fragment"
+const EFFECT_CRYSTAL: StringName = &"crystal"
+## Part of an EFFECT_FRAGMENT spent as a crystal before it shatters.
+const FRAGMENT_CRYSTAL_PART: float = 0.4
 
 ## Pixel size of one grid cell. Change it with set_cell_size().
 var cell_size: float = 64.0
@@ -263,6 +273,29 @@ func _draw_effects() -> void:
 						middle + direction * shard_size, middle + side * shard_size * 0.5, middle - side * shard_size * 0.5,
 					])
 					canvas.draw_colored_polygon(shard, Color(color.r, color.g, color.b, fade))
+			EFFECT_FRAGMENT:
+				if t < FRAGMENT_CRYSTAL_PART:
+					# The crystal forms: grows in and brightens.
+					var form: float = t / FRAGMENT_CRYSTAL_PART
+					Particle.draw_crystal(canvas, pos, reach * (0.45 + 0.25 * form), color, 0.4 + 0.6 * form)
+				else:
+					# ... then breaks: six facets fly apart and fade.
+					var burst: float = (t - FRAGMENT_CRYSTAL_PART) / (1.0 - FRAGMENT_CRYSTAL_PART)
+					var left: float = 1.0 - burst
+					for i: int in 6:
+						var angle: float = TAU * float(i) / 6.0 - PI * 0.5 + phase * 0.1
+						var direction: Vector2 = Vector2(cos(angle), sin(angle))
+						var side: Vector2 = Vector2(-direction.y, direction.x)
+						var middle: Vector2 = pos + direction * reach * (0.55 + 0.75 * burst)
+						var shard_size: float = maxf(2.0, reach * 0.24 * (1.0 - 0.4 * burst))
+						var shard: PackedVector2Array = PackedVector2Array([
+							middle + direction * shard_size, middle + side * shard_size * 0.45,
+							middle - direction * shard_size * 0.35, middle - side * shard_size * 0.45,
+						])
+						canvas.draw_colored_polygon(shard, Color(color.r, color.g, color.b, left))
+			EFFECT_CRYSTAL:
+				var grow: float = minf(1.0, t / 0.35)
+				Particle.draw_crystal(canvas, pos, reach * (0.35 + 0.35 * grow), color, minf(1.0, 2.0 * fade))
 			EFFECT_COLLECT:
 				canvas.draw_circle(pos, reach * 0.9 * fade, Color(color.r, color.g, color.b, 0.25 * fade))
 				canvas.draw_arc(pos, maxf(1.0, reach * (1.1 - 0.9 * t)), 0.0, TAU, 28, Color(color.r, color.g, color.b, fade), 3.0, true)

@@ -15,6 +15,7 @@ extends Control
 ##   |- GridContainer   one GridCell per cell; also catches pointer input
 ##   |- PathLayer       socket marks, predicted paths and the debug heatmap
 ##   |- OperatorLayer   one OperatorView per placed operator
+##   |- CrystalLayer    crystal_field.gd: perfect-turn flood, level 25 finale
 ##   |- ParticleLayer   particle_spawner.gd: particles and effects of the replay
 ##   |- Overlay         keyboard cursor, placement ghost, drag preview
 ##   |- HUD             hud.tscn
@@ -118,6 +119,29 @@ extends Control
 ##   board or when another level is loaded. They never show the solution:
 ##   every cell comes from the player's own attempt.
 ##
+## CRYSTAL EFFECTS (spec 4 "Equilibrium Wave" / "Fragment", spec 6 level 25)
+##   A perfect turn floods the grid with light from the middle outwards and
+##   crystallizes it (CrystalLayer, MODE_PERFECT), and a crystal grows where
+##   each particle of the turn was collected; both fade out. When level 25
+##   (FINALE_LEVEL) is won, the grid crystallizes and stays so (MODE_FINALE)
+##   until the result screen opens; the board waits FINALE_END_SECONDS for
+##   it. The colour is ThemePalette.good() (UiStyle status.good). Reduced
+##   motion: no wave, no light and no particle crystals, only static facets
+##   (the finale's at once, held). High contrast: facets only, no glow.
+##   A Divider split shows a crystal that shatters (ParticleSpawner
+##   EFFECT_FRAGMENT) and its fragments wear crystal facets for a moment
+##   (Particle.crystallize()); not under reduced motion. Particle slides use
+##   Particle.travel_ease(), so Dense particles move heavier.
+##
+## ACCESSIBILITY (spec 14.1, 14.2)
+##   Every grid cell has a name and a non-empty description: an empty cell
+##   says how to place an operator, an operator how to select, rotate and
+##   remove it, a wall / source / collector what it does
+##   (GridCell.describe_role(): what a source emits and on the next wave,
+##   what a collector still needs). The keyboard cursor ring is
+##   cursor_ring_width() wide: UiStyle.BORDER_FOCUS, or
+##   BORDER_FOCUS_HIGH_CONTRAST in high contrast (style spec 5.2).
+##
 ## WAVES AND TIME (spec 15.14)
 ##   The WavePacer child (src/main/wave_pacer.gd) measures each wave's
 ##   planning and replay time, drives the HUD's WaveIndicator and PulseTimer
@@ -158,6 +182,7 @@ const HintPlanner := preload("res://src/systems/hint_planner.gd")
 const HintOverlay := preload("res://src/ui/hint_overlay.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
+const CrystalField := preload("res://src/ui/crystal_field.gd")
 const GRID_CELL_SCENE: PackedScene = preload("res://src/grid/grid_cell.tscn")
 const HUD_SCENE: PackedScene = preload("res://src/ui/hud.tscn")
 
@@ -186,6 +211,12 @@ const MIN_CELL_SIZE: float = 12.0
 ## How long the result banner stays before the level-complete screen opens.
 const END_SECONDS: float = 1.7
 const END_SECONDS_REDUCED: float = 0.9
+## The last level: winning it crystallizes the grid (spec 6, level 25).
+const FINALE_LEVEL: int = 25
+## How long the board shows the finale before the result screen opens.
+const FINALE_END_SECONDS: float = CrystalField.FINALE_SECONDS + 0.8
+## Seconds the crystal facets of a Divider's fragments show (at most).
+const FRAGMENT_CRYSTAL_SECONDS: float = 0.3
 const BANNER_SECONDS: float = 2.6
 const SHAKE_SECONDS: float = 0.45
 const MAX_PATH_SEGMENTS: int = 800
@@ -214,6 +245,8 @@ var _grid: GridContainer = null
 var _path_layer: Control = null
 var _operator_layer: Control = null
 var _particle_layer: ParticleSpawner = null
+## Perfect-turn flood and level 25 finale over the grid.
+var _crystal: CrystalField = null
 var _overlay: Control = null
 var _hud: Hud = null
 ## Chaos / order background behind everything (spec 15.13); hidden on
@@ -288,6 +321,9 @@ var _shown_delivered: PackedInt32Array = PackedInt32Array()
 var _shown_points: int = 0
 var _shown_multiplier: int = 1
 var _particle_cells: Dictionary[Vector2i, bool] = {}
+## Cells where a particle was collected during the turn being replayed (the
+## perfect-turn crystals grow there).
+var _turn_collect_cells: Dictionary[Vector2i, bool] = {}
 ## Operator layout at each resolved pulse (for get_resume_state()).
 var _history: Array = []
 
@@ -660,6 +696,18 @@ func play_solution_step() -> bool:
 	else:
 		_set_status("Solution step failed: %s" % session.last_action_error, true)
 	return ok
+
+
+## True on the last level (FINALE_LEVEL), whose win crystallizes the grid.
+func is_finale() -> bool:
+	return level != null and level.number == FINALE_LEVEL
+
+
+## The grid-wide crystal effect: CrystalField.get_state() ({mode: &"" |
+## &"perfect" | &"finale", progress, reduced, high_contrast, flood_alpha,
+## facet_alpha}).
+func get_crystal_state() -> Dictionary:
+	return _crystal.get_state() if _crystal != null else {"mode": CrystalField.MODE_NONE}
 
 
 ## Shows / hides the dotted predicted-path lines (on by default).
@@ -1084,6 +1132,9 @@ func _build_ui() -> void:
 	_path_layer = _make_layer("PathLayer")
 	_path_layer.draw.connect(_draw_paths)
 	_operator_layer = _make_layer("OperatorLayer")
+	_crystal = CrystalField.new()
+	_crystal.name = "CrystalLayer"
+	add_child(_crystal)
 
 	_particle_layer = ParticleSpawner.new()
 	_particle_layer.name = "ParticleLayer"
@@ -1378,10 +1429,11 @@ func _place_layers() -> void:
 	var at: Vector2 = _origin + _shake_offset
 	_grid.position = at
 	_grid.size = pixels
-	for layer: Control in [_path_layer, _operator_layer, _overlay]:
+	for layer: Control in [_path_layer, _operator_layer, _crystal, _overlay]:
 		layer.position = at
 		layer.size = pixels
 		layer.queue_redraw()
+	_crystal.cell_size = _cell_size
 	_particle_layer.position = at
 
 
@@ -1544,6 +1596,7 @@ func _stop_everything() -> void:
 	if _built:
 		_banner_holder.visible = false
 		_flash.visible = false
+		_crystal.stop()
 		_grid.modulate = Color.WHITE
 		_operator_layer.modulate = Color.WHITE
 		_dialog.visible = false
@@ -1852,6 +1905,7 @@ func _update_cell_a11y(pos: Vector2i) -> void:
 		description += "."
 	else:
 		name_text = "%s, %s" % [cell.describe_kind(), cell.where()]
+		description = cell.describe_role()
 		if cell.kind == GameTypes.CellKind.EMPTY:
 			if _armed >= 0:
 				description = "Press %s to place the %s facing %s." % [_key_accept, GameTypes.op_name(_armed), GameTypes.dir_name(_place_dir)]
@@ -2588,13 +2642,22 @@ func _draw_overlay() -> void:
 	if focused != NO_CELL:
 		var ring: Rect2 = _cell_rect(focused).grow(-2.0)
 		var color: Color = ThemePalette.focus()
-		layer.draw_rect(ring, Color(UiStyle.color(&"bg.base"), 0.7), false, 6.0)
-		layer.draw_rect(ring, color, false, 3.0)
+		var width: float = cursor_ring_width()
+		layer.draw_rect(ring, Color(UiStyle.color(&"bg.base"), 0.7), false, width * 2.0)
+		layer.draw_rect(ring, color, false, width)
 		var corner: float = _cell_size * 0.2
 		for point: Vector2 in [ring.position, Vector2(ring.end.x, ring.position.y), ring.end, Vector2(ring.position.x, ring.end.y)]:
 			var inward: Vector2 = (ring.get_center() - point).sign()
-			layer.draw_line(point, point + Vector2(inward.x * corner, 0.0), color, 5.0)
-			layer.draw_line(point, point + Vector2(0.0, inward.y * corner), color, 5.0)
+			layer.draw_line(point, point + Vector2(inward.x * corner, 0.0), color, width + 2.0)
+			layer.draw_line(point, point + Vector2(0.0, inward.y * corner), color, width + 2.0)
+
+
+## Width of the keyboard cursor ring in pixels: the focus border of the
+## style spec (5.2), UiStyle.BORDER_FOCUS, or BORDER_FOCUS_HIGH_CONTRAST in
+## high contrast. Its dark backing is twice as wide, its corner ticks 2 px
+## wider.
+func cursor_ring_width() -> float:
+	return float(UiStyle.BORDER_FOCUS_HIGH_CONTRAST if UiStyle.high_contrast() else UiStyle.BORDER_FOCUS)
 
 
 # ----------------------------------------------------------------------------
@@ -2623,6 +2686,8 @@ func _begin_replay(result: TurnResult) -> void:
 	_replay_step = 0
 	_shown_points = 0
 	_shown_multiplier = 1
+	_turn_collect_cells.clear()
+	_crystal.stop()
 	_armed = -1
 	_selected = NO_CELL
 	_hover = NO_CELL
@@ -2815,6 +2880,7 @@ func _show_collect(event: Dictionary, show: bool) -> void:
 	var points: int = event["points"]
 	var density: int = event["density"]
 	_particle_layer.remove(id)
+	_turn_collect_cells[pos] = true
 	if zone_index >= 0 and zone_index < _shown_delivered.size():
 		_shown_delivered[zone_index] += density
 	_shown_points += points
@@ -2828,6 +2894,7 @@ func _show_collect(event: Dictionary, show: bool) -> void:
 		_effect(ParticleSpawner.EFFECT_COLLECT, at, ThemePalette.good())
 	_float_text(at - Vector2(0.0, _cell_size * 0.2), "+%d" % points, ThemePalette.good())
 	_refresh_zones(_shown_delivered)
+	_update_cell_a11y(pos)
 	_hud.score_display.set_gain_text("+%d" % (_shown_points * _shown_multiplier))
 
 
@@ -2898,13 +2965,37 @@ func _show_operate(event: Dictionary, show: bool) -> void:
 			GameTypes.KIND_DUPLICATE:
 				_effect(ParticleSpawner.EFFECT_PING, at, color, 0.5)
 			GameTypes.KIND_FRAGMENT:
-				_effect(ParticleSpawner.EFFECT_SHARDS, at, color, 0.5)
+				_show_fragment(actions, at)
 	if view != null and acted:
 		view.flash(Color.WHITE)
 	if _reduced() and acted:
 		# Text labels instead of effects (spec 14.5).
 		var dominant: StringName = event["kind"]
 		_float_text(at - Vector2(0.0, _cell_size * 0.3), String(dominant), ThemePalette.text(), 0.7)
+
+
+## A Divider split (spec 4 "Fragment"): a crystal forms on the cell and
+## shatters into shards of the particle's colour, and each fragment wears
+## crystal facets for a moment. Not called under reduced motion.
+func _show_fragment(actions: Array, at: Vector2) -> void:
+	var tint: Color = ThemePalette.operator_color(GameTypes.OpType.DIVIDER)
+	var seconds: float = clampf(_step_seconds * 0.6, 0.08, FRAGMENT_CRYSTAL_SECONDS)
+	var first: bool = true
+	for action: Dictionary in actions:
+		var action_kind: StringName = action["kind"]
+		if action_kind != GameTypes.KIND_FRAGMENT:
+			continue
+		var outputs: Array = action["outputs"]
+		for out_id: int in outputs:
+			var fragment: Particle = _particle_layer.get_particle(out_id)
+			if fragment == null:
+				continue
+			var shard_color: Color = ThemePalette.particle_color(fragment.type)
+			if first:
+				tint = shard_color
+				first = false
+			fragment.crystallize(seconds, shard_color.lightened(0.45))
+	_effect(ParticleSpawner.EFFECT_FRAGMENT, at, tint, 0.6)
 
 
 func _show_combo(event: Dictionary, show: bool) -> void:
@@ -2944,10 +3035,11 @@ func _process_replay(delta: float) -> void:
 	_replay_t += delta / _step_seconds
 	if not _replay_landed:
 		var travelled: float = clampf(_replay_t / MOVE_FRACTION, 0.0, 1.0)
-		var eased: float = travelled * travelled * (3.0 - 2.0 * travelled)
 		for particle: Particle in _replay_moves:
 			if is_instance_valid(particle):
-				particle.position = particle.move_from.lerp(particle.move_to, eased)
+				# Dense particles move heavier (Particle.travel_ease()).
+				var weighted: float = Particle.travel_ease(travelled, particle.state, particle.density)
+				particle.position = particle.move_from.lerp(particle.move_to, weighted)
 		if travelled >= 1.0:
 			_land_step()
 	if _replay_t >= 1.0 and _replaying:
@@ -3008,6 +3100,8 @@ func _finish_replay() -> void:
 	if not nudge.is_empty():
 		spoken = "%s %s" % [spoken, nudge]
 	_announce(spoken)
+	if result.perfect:
+		_show_perfect_turn()
 
 	if session.is_finished:
 		_set_status(short_text)
@@ -3019,6 +3113,19 @@ func _finish_replay() -> void:
 	# The banner shows the wave's result; the status line goes back to what to
 	# do next (or the hint's nudge) instead of repeating it.
 	_enter_plan(nudge)
+
+
+## A perfect turn (spec 4 "Equilibrium Wave"): the grid floods with light
+## and crystallizes, and a crystal grows on every cell where a particle of
+## the turn was collected, in ThemePalette.good(). Reduced motion: only the
+## static facets (CrystalField), no particle crystals.
+func _show_perfect_turn() -> void:
+	var color: Color = ThemePalette.good()
+	_crystal.play(CrystalField.MODE_PERFECT, _grid_size, _cell_size, color)
+	if _reduced():
+		return
+	for pos: Vector2i in _turn_collect_cells:
+		_particle_layer.add_effect(ParticleSpawner.EFFECT_CRYSTAL, _cell_center(pos), color, "", 0.9)
 
 
 func _enter_plan(status: String = "") -> void:
@@ -3068,6 +3175,9 @@ func _begin_ending() -> void:
 			var perfect_end: bool = session.last_result != null and session.last_result.perfect and session.entropy_enabled
 			_show_flash("EQUILIBRIUM" if perfect_end else "LEVEL COMPLETE", ThemePalette.good())
 			spoken = "Level complete. Score %d, %d star%s." % [session.score, session.stars, "" if session.stars == 1 else "s"]
+			if is_finale():
+				_crystal.play(CrystalField.MODE_FINALE, _grid_size, _cell_size, ThemePalette.good())
+				spoken += " The grid crystallizes."
 		GameTypes.OUTCOME_OVERLOAD:
 			_show_flash("SYSTEM BREACH", GameTypes.COLOR_OVERLOAD)
 			if not reduced:
@@ -3084,6 +3194,8 @@ func _begin_ending() -> void:
 			spoken = "Level not completed. %s" % _incomplete_reason(summary)
 	_announce(spoken)
 	_end_left = END_SECONDS_REDUCED if reduced else END_SECONDS
+	if _crystal.mode == CrystalField.MODE_FINALE and not reduced:
+		_end_left = maxf(_end_left, FINALE_END_SECONDS)
 
 
 func _incomplete_reason(summary: Dictionary) -> String:
