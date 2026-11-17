@@ -65,16 +65,19 @@ extends RefCounted
 ##      (Fewer operators: the best known play ends with more operators left
 ##      in stock, +UNUSED_OPERATOR_BONUS each) and "near_miss" (Near miss:
 ##      the best known play earns the near-miss bonus, the attempt did not).
-##      "near_miss" is CURRENTLY UNREACHABLE: no shipped level's stored
-##      solution earns the near-miss bonus (tests/unit/test_missed_pattern.gd
-##      checks this, so a level that starts to earn it gets real coverage);
-##      only synthetic data reaches it today.
+##      Level 7's stored line earns it, so a 2-star win there reaches
+##      "near_miss" (tests/unit/test_missed_pattern.gd plays one).
 ## Within the first two the turns are every turn where it applies. These
 ## kinds have no operators: `sequence` is [] and `wave` is -1.
 ##
 ## LAST RESORT on a failure with no played-turn pattern and no fallback: a
 ## missed combo or sequence of the turns it never reached, with `unplayed`
 ## true, points 0, `turns` [] and an "ended too early" change (unplayed_text()).
+## When there is none either: "balance" (Chaos in balance, balance_pattern())
+## if the failure played every turn and ended the last one with chaos outside
+## the equilibrium zone where the best known play ends it inside: points 0,
+## `turns` [the last turn], no operators. Nothing else picks it, so a result
+## that had a pattern before keeps it.
 ##
 ## WHEN {} IS STILL POSSIBLE: a turn score is value + combo bonus + perfect
 ## bonus, and the level adds the two end bonuses on a win. An attempt with no
@@ -83,22 +86,25 @@ extends RefCounted
 ## below 3 stars always has a pattern with points. A failure always has the
 ## last resort unless it completed, on the turns it played, every pattern of
 ## the best known play and the best known play completes none on the turns
-## after them: {} is then the honest answer (nothing to teach; the mistake
-## rows say why it lost). On the shipped levels this happens only on level 7,
-## when a later turn keeps the turn-0 layout: every turn ties the best known
-## play's score and patterns, and only the chaos ends outside the zone
-## (tests/unit/test_missed_pattern.gd EMPTY_PATTERN_FAILURES).
+## after them. Such a failure played every turn (its turns match the best
+## known play's patterns and scores), so it lost on a collector, a required
+## combo or the final chaos: "balance" covers the chaos (level 7, a later
+## turn that keeps the turn-0 layout, ties every turn and ends chaos outside
+## the zone). {} is left only when it lost on something no pattern of the
+## best known play shows (the mistake rows say why); no shipped level's
+## generated failures reach it (tests/unit/test_missed_pattern.gd).
 ##
 ## REPEATS: refer_to_mistake() rewrites a fallback whose advice is already a
 ## mistake row of the same result (AttemptAnalysis does this for "perfect",
-## "efficiency" and "near_miss"), so the screen and the announcement do not
+## "efficiency", "near_miss" and "balance"), so the screen and the announcement do not
 ## say the same thing twice.
 ##
 ## RESULT ({} on a 3-star win, without a playable solution, or as above):
 ##   {kind: "combo" | "sequence" | "perfect" | "value" | "efficiency" |
-##    "near_miss", id: String (combo id, "" otherwise),
+##    "near_miss" | "balance", id: String (combo id, "" otherwise),
 ##    name: String ("Quantum Collapse", "Adder then Multiplier", "Perfect
-##    turn", "Denser particles", "Fewer operators", "Near miss"),
+##    turn", "Denser particles", "Fewer operators", "Near miss", "Chaos in
+##    balance"),
 ##    sequence: Array[int] (OpType, in order; [] for the fallbacks),
 ##    points: int, points_text: String ("about 120 more points", "" when 0),
 ##    wave: int (ParticleType of the wave that carries it, -1 unknown),
@@ -126,13 +132,15 @@ const KIND_PERFECT: String = "perfect"
 const KIND_VALUE: String = "value"
 const KIND_EFFICIENCY: String = "efficiency"
 const KIND_NEAR_MISS: String = "near_miss"
+const KIND_BALANCE: String = "balance"
 ## The kinds without operators, in their order of choice (see FALLBACKS).
-const FALLBACK_KINDS: Array[String] = [KIND_PERFECT, KIND_VALUE, KIND_EFFICIENCY, KIND_NEAR_MISS]
+const FALLBACK_KINDS: Array[String] = [KIND_PERFECT, KIND_VALUE, KIND_EFFICIENCY, KIND_NEAR_MISS, KIND_BALANCE]
 
 const NAME_PERFECT: String = "Perfect turn"
 const NAME_VALUE: String = "Denser particles"
 const NAME_EFFICIENCY: String = "Fewer operators"
 const NAME_NEAR_MISS: String = "Near miss"
+const NAME_BALANCE: String = "Chaos in balance"
 
 const _NUMBER_WORDS: Array[String] = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
 
@@ -164,7 +172,10 @@ static func find(level: LevelData, attempt: Dictionary) -> Dictionary:
 			# Last resort on a failure: a pattern of the turns it never reached.
 			candidates = _candidates(reference, attempt_turns, false)
 		if candidates.is_empty():
-			return {}
+			# Every pattern and score of the played turns matched: what is left
+			# is where the last turn left chaos.
+			var balance: Dictionary = balance_pattern(level, reference, attempt)
+			return {} if balance.is_empty() else _finish(balance, cap)
 	else:
 		candidates = scoring
 	candidates.sort_custom(_ranks_before)
@@ -245,6 +256,36 @@ static func refer_to_mistake(pattern: Dictionary, number: int) -> Dictionary:
 	pattern["change"] = "Mistake %d above is this pattern: fix that one first." % number
 	pattern["text"] = spoken(pattern)
 	return pattern
+
+
+## The "balance" pattern (Chaos in balance) of a FAILURE that played every
+## turn and ended the last one with chaos outside the equilibrium zone, where
+## the best known play ends that turn inside it; {} otherwise. Points 0 (the
+## score is not what it lost on), turns [the last turn], with its change.
+static func balance_pattern(level: LevelData, reference: Dictionary, attempt: Dictionary) -> Dictionary:
+	if level == null or bool(attempt.get("won", false)) or not bool(attempt.get("entropy_enabled", false)):
+		return {}
+	var attempt_turns: Array = attempt.get("turns", [])
+	if attempt_turns.is_empty() or int(attempt.get("turns_played", 0)) < level.turns:
+		return {}
+	var last: Dictionary = attempt_turns[attempt_turns.size() - 1]
+	if bool(last.get("in_equilibrium", true)):
+		return {}
+	var turn: int = int(last.get("turn", -1))
+	var reference_last: Dictionary = _attempt_record(reference.get("turns", []), turn)
+	if reference_last.is_empty() or not bool(reference_last.get("in_equilibrium", false)):
+		return {}
+	var chaos: float = float(last.get("chaos_after", attempt.get("chaos", GameTypes.DEFAULT_CHAOS_START)))
+	var pattern: Dictionary = _fallback(KIND_BALANCE, NAME_BALANCE, 0, [turn + 1] as Array[int], 1, 0)
+	pattern["change"] = balance_text(turn + 1, chaos > level.equilibrium_max, level.equilibrium_min, level.equilibrium_max)
+	return pattern
+
+
+## "Finish turn 4 with chaos inside the equilibrium zone of 30% to 70%: the
+## best known play does, this attempt ended it above the zone."
+static func balance_text(turn_number: int, above: bool, zone_min: float, zone_max: float) -> String:
+	return "Finish turn %d with chaos inside the equilibrium zone of %d%% to %d%%: the best known play does, this attempt ended it %s the zone." % [
+		turn_number, roundi(zone_min), roundi(zone_max), "above" if above else "below"]
 
 
 ## The change of a pattern from the turns a failure never reached.

@@ -63,8 +63,15 @@ extends RefCounted
 ##      turns, never by a clock: the result stays deterministic.
 ##   6. SOLVED ("ready, pulse") when no correction is left, or when the board
 ##      differs from the stored arrangement but the &"current" line wins too
-##      and scores at least as much this turn. A board that out-scores the
-##      goal this turn but loses the level later is NOT solved.
+##      and FINISHES with at least the stored line's final score (bonuses
+##      included). A board that out-scores the goal this turn but loses the
+##      level later, or finishes lower (say, by missing the near-miss bonus
+##      the stored line earns with a weaker turn), is NOT solved.
+##      next_changes on a solved plan is true only when the next turn's plan
+##      will ask for a change: this turn is played with the board as it is on
+##      a fork, and plan() for the next turn (no further look-ahead) is not
+##      solved. On any route, so "the next wave needs a change" is never a
+##      promise the next hint breaks.
 ## In god mode nothing can win or lose, so the stored line is the route.
 ##
 ## TIERS (what the board draws; each Hint press goes one tier further):
@@ -82,7 +89,8 @@ extends RefCounted
 ## PLAN (plain data; positions and directions are Vector2i):
 ##   {ok: bool, solved: bool, lost: bool, winnable: bool,
 ##    route: StringName (&"solution", &"current", &"recovery", &"none"),
-##    next_changes: bool (the route re-arranges the board on the next turn),
+##    next_changes: bool (on a solved plan: the next turn's plan will ask for
+##                  a change; otherwise the route re-arranges the board then),
 ##    turn: int, current_score: int, target_score: int, distance: int,
 ##    corrections: Array[Dictionary],
 ##    top: Dictionary (the first correction, {} when none),
@@ -145,7 +153,9 @@ const REGION_AREA: StringName = &"area"
 
 
 ## The plan for `session`'s upcoming turn. See the class description.
-static func plan(session: GameSession) -> Dictionary:
+## `look_ahead` false leaves next_changes as the plain arrangement comparison
+## (used by the look-ahead itself, so it plans one turn ahead, never more).
+static func plan(session: GameSession, look_ahead: bool = true) -> Dictionary:
 	var result: Dictionary = empty_plan()
 	if session == null or session.level == null or session.is_finished:
 		return result
@@ -169,13 +179,17 @@ static func plan(session: GameSession) -> Dictionary:
 	var goal: Array[Dictionary] = stored_now
 	var route: StringName = ROUTE_SOLUTION
 	var current_line_wins: bool = true
+	var current_holds: bool = false
 	var played: Array[int] = [0]
 	if not session.god_mode:
 		var current_is_stored: bool = arrangement_key(current) == arrangement_key(stored_now)
 		var current_line: Array = line.duplicate()
 		current_line[0] = current
-		var stored_wins: bool = line_wins(base, line, played)
-		current_line_wins = stored_wins if current_is_stored else line_wins(base, current_line, played)
+		var stored_score: int = line_score(base, line, played)
+		var stored_wins: bool = stored_score >= 0
+		var current_line_score: int = stored_score if current_is_stored else line_score(base, current_line, played)
+		current_line_wins = current_line_score >= 0
+		current_holds = stored_wins and current_line_wins and current_line_score >= stored_score
 		if stored_wins:
 			route = ROUTE_SOLUTION
 		elif current_line_wins:
@@ -226,12 +240,14 @@ static func plan(session: GameSession) -> Dictionary:
 	corrections.sort_custom(_ranks_before)
 	result["corrections"] = corrections
 	result["simulations"] = simulations
-	var solved: bool = corrections.is_empty() or (
-		route == ROUTE_SOLUTION and current_line_wins and current_score >= target_score and target_score > 0)
+	var solved: bool = corrections.is_empty() or (route == ROUTE_SOLUTION and current_holds)
 	result["solved"] = solved
 	if line.size() > 1:
 		var after: Array[Dictionary] = line[1]
-		result["next_changes"] = arrangement_key(current if solved else goal) != arrangement_key(after)
+		var next_changes: bool = arrangement_key(current if solved else goal) != arrangement_key(after)
+		if next_changes and solved and look_ahead:
+			next_changes = not _held_next_turn(base, current)
+		result["next_changes"] = next_changes
 	if corrections.is_empty():
 		return result
 	var top: Dictionary = corrections[0]
@@ -483,11 +499,19 @@ static func arrangement_key(arrangement: Array[Dictionary]) -> String:
 ## arrangement is kept for any turns after it. `base` is not changed.
 ## `played[0]` (when given) is raised by the number of turns played.
 static func line_wins(base: GameSession, line: Array, played: Array[int] = []) -> bool:
+	return line_score(base, line, played) >= 0
+
+
+## The final score of playing `line` from the state of `base` (as line_wins()),
+## or -1 when the line does not win. The score includes the end-of-level
+## bonuses, so a line that gives up points on one turn to earn the near-miss
+## bonus at the end is weighed by what it finishes with.
+static func line_score(base: GameSession, line: Array, played: Array[int] = []) -> int:
 	if base == null or base.is_finished or base.god_mode or line.is_empty():
-		return false
+		return -1
 	var copy: GameSession = fork_session(base)
 	if copy == null:
-		return false
+		return -1
 	var index: int = 0
 	while not copy.is_finished:
 		var arrangement: Array[Dictionary] = line[mini(index, line.size() - 1)]
@@ -496,7 +520,23 @@ static func line_wins(base: GameSession, line: Array, played: Array[int] = []) -
 		if not played.is_empty():
 			played[0] += 1
 		index += 1
-	return copy.outcome == GameTypes.OUTCOME_WIN
+	return copy.score if copy.outcome == GameTypes.OUTCOME_WIN else -1
+
+
+## True when the next turn's plan() says "ready" for `current` kept as it
+## is: `current` is played from `base` on a fork, then plan() is asked about
+## the next turn with no look-ahead of its own. The level ending on this turn
+## counts as held (nothing comes next).
+static func _held_next_turn(base: GameSession, current: Array[Dictionary]) -> bool:
+	var next: GameSession = fork_session(base)
+	if next == null:
+		return false
+	set_arrangement(next, current)
+	next.resolve_pulse()
+	if next.is_finished:
+		return true
+	next.begin_plan()
+	return bool(plan(next, false).get("solved", false))
 
 
 ## Every difference between `current` and `target` as a correction (gain 0,

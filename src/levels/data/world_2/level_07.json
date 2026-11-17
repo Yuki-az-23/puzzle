@@ -71,7 +71,7 @@
     "2_star": 1000,
     "3_star": 1390
   },
-  "_design": "First gauge, started low (38) so a first try has room. Blue is junk on two lanes: a column from the top ([2,0], waves 2, 0, 2, 2) and a row from the right ([6,5], waking on turn 1 with 3 per pulse). Reds (3, 4, 4, 4) run along row 2 into the collector at [6,2]; required is all 15, which every layout that turns nothing away delivers. A blue particle that leaves the board or reaches the red collector pushes chaos up; one the Subtractor shatters pulls it down. The natural layout from turn 1 on: Adder [1,2] right merges the reds into the Subtractor at [2,2], which also catches the top junk, and Adder [1,5] up herds the right-hand junk into the same lane (+7 a turn). Turn 0 has no right-hand junk yet, so the stored line opens with two Perfect Loops (Adders [2,1] right and [2,2] up, Subtractor [6,1] down: 380) and makes that one change on turn 1: 1400, chaos 40, 47, 54, 61 (9 below the top, 31 above the bottom). Holding the turn-1 layout from the start wins 1350 (2 stars, ends 60); the turn-0 layout held ends Incomplete. Exhaustive search over all layouts of up to 3 operators: 676 static layouts win (1.2% of those along the particle paths; 11 outcomes, 550 to 1400 points, final chaos 53 to 69), all of them with the Subtractor. Best line found 1550 lets junk escape on the last turn to end near the top edge for the near-miss bonus. Stars from 1550: 620 / 1000 / 1390. Static layouts reach 3 stars here (the lesson is the gauge, not re-arranging).",
+  "_design": "First gauge, started low (38) so a first try has room. Blue is junk on two lanes: a column from the top ([2,0], waves 2, 0, 2, 2) and a row from the right ([6,5], waking on turn 1 with 3 per pulse). Reds (3, 4, 4, 4) run along row 2 into the collector at [6,2]; required is all 15, which every layout that turns nothing away delivers. A blue particle that leaves the board or reaches the red collector pushes chaos up; one the Subtractor shatters pulls it down. The natural layout from turn 1 on: Adder [1,2] right merges the reds into the Subtractor at [2,2], which also catches the top junk, and Adder [1,5] up herds the right-hand junk into the same lane (+7 a turn). Turn 0 has no right-hand junk yet, so the stored line opens with two Perfect Loops (Adders [2,1] right and [2,2] up, Subtractor [6,1] down: 380), makes that one change on turn 1, and on turn 2 turns the Adder [1,5] right so the right-hand junk escapes on turns 2 and 3 and chaos ends at 65, inside the top edge, for the near-miss bonus: 1500 (380, 340, 290, 490). Without the rotate it is 1400, ending at 61; rotating only on turn 3 ends at 63 for 1350 (2 stars), the case whose missed pattern is \"Near miss\". Holding the turn-1 layout from the start wins 1350 (2 stars, ends 60); holding the rotated layout from the start wins 1400 (3 stars, a verifier warning: static play reaching 3 stars is this level's accepted exception); the turn-0 layout held ends Incomplete. Exhaustive search over all layouts of up to 3 operators: 676 static layouts win (1.2% of those along the particle paths; 11 outcomes, 550 to 1400 points, final chaos 53 to 69), all of them with the Subtractor. Best line found 1550 lets junk escape on the last turn to end near the top edge for the near-miss bonus. Stars from 1550: 620 / 1000 / 1390. Static layouts reach 3 stars here (the lesson is the gauge, not re-arranging).",
   "solution": [
     {
       "turn": 0,
@@ -90,6 +90,12 @@
         {"op": "rotate", "pos": [2, 2], "dir": "right"},
         {"op": "move", "from": [2, 1], "to": [1, 5]},
         {"op": "rotate", "pos": [1, 5], "dir": "up"}
+      ]
+    },
+    {
+      "turn": 2,
+      "actions": [
+        {"op": "rotate", "pos": [1, 5], "dir": "right"}
       ]
     }
   ]

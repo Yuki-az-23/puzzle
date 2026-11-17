@@ -31,7 +31,9 @@ extends RefCounted
 ##   has_reference: bool     the stored solution could be played
 ##   pattern: Dictionary     the combo or operator sequence the best known play
 ##                           completes and this attempt missed, or else a
-##                           perfect turn, denser particles or an end bonus
+##                           perfect turn, denser particles or an end bonus,
+##                           or on a failure the turns it never reached or
+##                           chaos in balance
 ##                           (MissedPattern, src/systems/missed_pattern.gd);
 ##                           {} on 3 stars or when nothing was missed (never
 ##                           on a win below 3 stars). When one of `mistakes`
@@ -94,6 +96,7 @@ const KINDS: Array[String] = [
 ## repeating it (MissedPattern.refer_to_mistake()).
 const PATTERN_MISTAKE_KINDS: Dictionary = {
 	"perfect": KIND_PERFECT, "efficiency": KIND_EFFICIENCY, "near_miss": KIND_NEAR_MISS,
+	"balance": KIND_BALANCE,
 }
 
 ## Short spoken / written name of each kind (for legends and announcements).

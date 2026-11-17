@@ -18,6 +18,8 @@ extends RefCounted
 ##   - the hint says no way to win is known (TIER_LOST), or there is no hint;
 ##   - the hint shows a change the player cannot make (no stock, cell taken);
 ##   - the hints do not come to "ready" within MAX_CHANGES_PER_TURN changes;
+##   - a "ready" hint said the next wave needs a change and the next wave's
+##     first hint (on a board the scramble left alone) says "ready" again;
 ##   - the hints were followed to the end and the level is still not won.
 ## After a failure it keeps pulsing without changes so the report still has
 ## a final outcome, score and chaos.
@@ -86,6 +88,8 @@ static func play(level: LevelData, options: Dictionary = {}) -> Dictionary:
 	rng.seed = int(options.get("seed", 1)) + level.number * 7919
 	var late: int = int(options.get("late", 0))
 	var following: bool = true
+	# The last "ready" hint said the next wave needs a change (next_changes).
+	var promised_change: bool = false
 
 	while not session.is_finished:
 		var turn: int = session.turn_index
@@ -99,18 +103,23 @@ static func play(level: LevelData, options: Dictionary = {}) -> Dictionary:
 			if not session.is_finished:
 				session.begin_plan()
 			continue
+		var board_before: String = HintPlanner.arrangement_key(HintPlanner.arrangement_of(session))
 		if following and scramble:
 			log.append("  turn %d: board scrambled to %s" % [turn + 1, _board_text(session, scramble_board(session, rng))])
+		var scrambled: bool = HintPlanner.arrangement_key(HintPlanner.arrangement_of(session)) != board_before
 		var changes: int = 0
 		while following:
 			var plan: Dictionary = HintPlanner.plan(session)
 			report["hints"] = int(report["hints"]) + 1
 			var tier: int = HintPlanner.first_tier(plan)
-			if tier == HintPlanner.TIER_SOLVED:
-				log.append("  turn %d: %s" % [turn + 1, HintPlanner.describe(plan, tier)])
-				break
 			var problem: String = ""
-			if tier == HintPlanner.TIER_NONE:
+			if tier == HintPlanner.TIER_SOLVED and promised_change and changes == 0 and not scrambled:
+				problem = "the last wave's hint said this wave needs a change, and this wave's hint asks for none"
+			elif tier == HintPlanner.TIER_SOLVED:
+				log.append("  turn %d: %s" % [turn + 1, HintPlanner.describe(plan, tier)])
+				promised_change = bool(plan.get("next_changes", false))
+				break
+			elif tier == HintPlanner.TIER_NONE:
 				problem = "there is no hint"
 			elif tier == HintPlanner.TIER_LOST:
 				problem = "the hint says no way to win is known from here"

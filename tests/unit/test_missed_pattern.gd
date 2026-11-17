@@ -19,22 +19,18 @@ const OperatorBase := preload("res://src/operators/operator_base.gd")
 ## Levels where no spoilt play of the generator below wins with 1 or 2 stars.
 ## A level that stops yielding one must be added here, with its reason, by
 ## hand.
-##   12 Double Time: its 1-star wins (its _design: "one synced turn plus 2
-##      from an unsynced turn") need a turn arrangement the stored solution
-##      never uses; test_design_note_wins_have_a_pattern plays one of them.
-## (19 Hot and Cold was here until the generator learnt to exchange two
-## operators for one turn: that is its _design's 2-star line.)
-const NO_SUB_THREE_STAR_WIN: Array[int] = [12]
+## None today. (12 Double Time was here: its 1-star win, its _design's "one
+## synced turn plus 2 from an unsynced turn", needs a turn arrangement the
+## stored solution never uses, so the generator now also plays each level's
+## _design_note_plans(). 19 Hot and Cold was here until the generator learnt
+## to exchange two operators for one turn: its _design's 2-star line.)
+const NO_SUB_THREE_STAR_WIN: Array[int] = []
 ## The generator's failures that get no pattern ({}, MissedPattern header
-## "WHEN {} IS STILL POSSIBLE"), as "level N, how". Each one played every
-## turn, tied the best known play on every turn's score and patterns, and
-## lost only because chaos ended outside the equilibrium zone: there is no
-## pattern to teach, and the "Chaos out of balance" mistake row says why.
-##   7 Gauge: a later turn played with the turn-0 layout.
-const EMPTY_PATTERN_FAILURES: Array[String] = [
-	"level 7, turn 2 played with the arrangement of turn 0",
-	"level 7, turn 3 played with the arrangement of turn 0",
-]
+## "WHEN {} IS STILL POSSIBLE"), as "level N, how". None today: the level 7
+## failures that tie every turn and lose only on the final chaos get the
+## "balance" pattern (test_a_chaos_only_failure_gets_the_balance_pattern).
+## A failure that lands here needs its reason, by hand.
+const EMPTY_PATTERN_FAILURES: Array[String] = []
 ## Levels where some spoilt FAILURE gets a pattern without points: the
 ## attempt outscored the best known play on the turns where the pattern is
 ## short (MissedPattern header, "0 points"). 19 Hot and Cold: the natural
@@ -253,12 +249,41 @@ func _spoilt_arrangements(level: LevelData) -> Array:
 	return out
 
 
+## Plans a level's own _design note describes as a 1- or 2-star win, which
+## no single-action change of the stored solution reaches:
+## [[how: String, plan: Dictionary, stars: int]] ([] for other levels).
+## _spoilt_attempts() plays them too, so the generator covers them.
+func _design_note_plans(level: LevelData) -> Array:
+	if level.number == 19:
+		# Hot and Cold: "Multiplier on blue for pulse 2 then back": the two
+		# operators exchanged before turn 2 and back before turn 3.
+		return [["the design-note plan (Multiplier on blue for pulse 2)", {
+			0: [{"op": "place", "type": "subtractor", "pos": [1, 1], "dir": "up"},
+				{"op": "place", "type": "multiplier", "pos": [4, 7], "dir": "up"}],
+			1: [{"op": "remove", "pos": [1, 1]}, {"op": "move", "from": [4, 7], "to": [1, 1]},
+				{"op": "place", "type": "subtractor", "pos": [4, 7], "dir": "up"}],
+			2: [{"op": "remove", "pos": [4, 7]}, {"op": "move", "from": [1, 1], "to": [4, 7]},
+				{"op": "place", "type": "subtractor", "pos": [1, 1], "dir": "up"}],
+		}, 2]]
+	if level.number == 12:
+		# Double Time: "one synced turn plus 2 from an unsynced turn: 400
+		# points, 1 star".
+		return [["the design-note plan (one synced turn, then unsynced)", {
+			0: level.solution_actions(0).duplicate(true),
+			1: [{"op": "remove", "pos": [2, 0]}, {"op": "remove", "pos": [2, 5]}, {"op": "remove", "pos": [2, 7]},
+				{"op": "place", "type": "adder", "pos": [1, 0], "dir": "down"},
+				{"op": "place", "type": "multiplier", "pos": [1, 7], "dir": "right"}],
+		}, 1]]
+	return []
+
+
 ## Every attempt the generator makes from the stored solution:
 ## [{how: String, attempt: get_attempt_record()}]: the _spoilt_plans(), the
 ## _spoilt_arrangements(), then a spare operator on turn 0 (any type, any
 ## cell where it can be placed, kept to MAX_SPARE_WINS wins), and, when all
 ## of those find no 1- or 2-star win, a hint follower that starts a wave late
-## on a spoilt board (HintFollower, three seeds).
+## on a spoilt board (HintFollower, three seeds); last, the level's
+## _design_note_plans().
 func _spoilt_attempts(level: LevelData) -> Array[Dictionary]:
 	var attempts: Array[Dictionary] = []
 	for entry: Variant in _spoilt_plans(level):
@@ -294,6 +319,9 @@ func _spoilt_attempts(level: LevelData) -> Array[Dictionary]:
 			var report: Dictionary = HintFollower.play(level, {"late": 1, "scramble": true, "seed": seed_value})
 			if report.has("attempt"):
 				attempts.append({"how": "hints after a late, spoilt start, seed %d" % seed_value, "attempt": report["attempt"]})
+	for entry: Variant in _design_note_plans(level):
+		var note: Array = entry
+		attempts.append({"how": str(note[0]), "attempt": _play_plan(level, note[1]).get_attempt_record()})
 	return attempts
 
 
@@ -530,6 +558,14 @@ func test_every_failure_has_a_pattern() -> void:
 			if bool(pattern.get("unplayed", false)):
 				assert_eq(pattern["turns"], [], "%s: the last resort names no turn" % context)
 				continue
+			if str(pattern["kind"]) == MissedPattern.KIND_BALANCE:
+				# Only when nothing else applies: every turn played, the last
+				# one ended with chaos outside the zone.
+				var all_turns: Array = attempt.get("turns", [])
+				assert_eq(all_turns.size(), reference_turns.size(), "%s: balance only after every turn" % context)
+				assert_eq(pattern["turns"], [all_turns.size()], "%s: balance names the last turn" % context)
+				assert_false(bool((all_turns[all_turns.size() - 1] as Dictionary).get("in_equilibrium", true)), "%s: lost on chaos" % context)
+				continue
 			if not zero_levels.has(level.number):
 				zero_levels.append(level.number)
 			# 0 points only because the attempt scored at least as well there.
@@ -544,39 +580,74 @@ func test_every_failure_has_a_pattern() -> void:
 	assert_eq(empty, EMPTY_PATTERN_FAILURES, "failures without a pattern")
 
 
+## Level 7's failures that play every turn with the turn-0 layout tie the
+## best known play on every turn's score and patterns and lose only on the
+## final chaos: the block names that ("Chaos in balance"), and on the result
+## screen it points at the "Chaos out of balance" mistake row instead of
+## saying it twice.
+func test_a_chaos_only_failure_gets_the_balance_pattern() -> void:
+	var level: LevelData = _level(7)
+	var seen: Array[String] = []
+	for found: Dictionary in _cached_attempts(level):
+		var how: String = str(found["how"])
+		if not ["turn 2 played with the arrangement of turn 0", "turn 3 played with the arrangement of turn 0"].has(how):
+			continue
+		var attempt: Dictionary = found["attempt"]
+		assert_false(bool(attempt.get("won", false)), "%s: a failure" % how)
+		seen.append(how)
+		var pattern: Dictionary = MissedPattern.find(level, attempt)
+		assert_eq(str(pattern.get("kind", "")), MissedPattern.KIND_BALANCE, "%s: balance" % how)
+		assert_eq(int(pattern.get("points", -1)), 0, "%s: no points" % how)
+		assert_eq(pattern.get("sequence", [0]), [], "%s: no operators" % how)
+		assert_true(str(pattern.get("change", "")).begins_with("Finish turn %d with chaos inside the equilibrium zone of " % level.turns), "%s: %s" % [how, str(pattern.get("change", ""))])
+		_assert_no_spoiler(str(pattern["change"]), how)
+		var result: Dictionary = AttemptAnalysis.analyse(level, attempt)
+		var shown: Dictionary = result["pattern"]
+		var number: int = int(shown.get("mistake", 0))
+		assert_true(number >= 1, "%s: points at a mistake row" % how)
+		if number >= 1:
+			assert_eq(str((result["mistakes"] as Array)[number - 1].get("kind", "")), AttemptAnalysis.KIND_BALANCE, "%s: the chaos row" % how)
+	assert_eq(seen.size(), 2, "the generator still makes both level 7 chaos-only failures")
+	# Not on a win, not without entropy, not when the best known play's last
+	# turn is outside the zone too.
+	var reference: Dictionary = MissedPattern.reference_patterns(level)
+	var record: Dictionary = {"won": false, "entropy_enabled": true, "turns_played": level.turns, "chaos": 90.0,
+		"turns": [{"turn": level.turns - 1, "in_equilibrium": false, "chaos_after": 90.0}]}
+	assert_eq(str(MissedPattern.balance_pattern(level, reference, record).get("change", "")),
+		MissedPattern.balance_text(level.turns, true, level.equilibrium_min, level.equilibrium_max), "the plain case")
+	var won: Dictionary = record.duplicate(true)
+	won["won"] = true
+	assert_eq(MissedPattern.balance_pattern(level, reference, won), {}, "not on a win")
+	var calm: Dictionary = record.duplicate(true)
+	calm["entropy_enabled"] = false
+	assert_eq(MissedPattern.balance_pattern(level, reference, calm), {}, "not without entropy")
+	var early: Dictionary = record.duplicate(true)
+	early["turns_played"] = level.turns - 1
+	assert_eq(MissedPattern.balance_pattern(level, reference, early), {}, "not before the last turn")
+	var both_out: Dictionary = reference.duplicate(true)
+	for turn_record: Dictionary in both_out["turns"]:
+		turn_record["in_equilibrium"] = false
+	assert_eq(MissedPattern.balance_pattern(level, both_out, record), {}, "not when the best known play ends outside too")
+
+
 ## Plans the levels' own _design notes describe as 1- or 2-star wins, which
 ## no single-action change of the solution reaches.
 func test_design_note_wins_have_a_pattern() -> void:
-	# 19 Hot and Cold: "Multiplier on blue for pulse 2 then back": the two
-	# operators exchanged before turn 2 and back before turn 3.
-	var plan_19: Dictionary = {
-		0: [{"op": "place", "type": "subtractor", "pos": [1, 1], "dir": "up"},
-			{"op": "place", "type": "multiplier", "pos": [4, 7], "dir": "up"}],
-		1: [{"op": "remove", "pos": [1, 1]}, {"op": "move", "from": [4, 7], "to": [1, 1]},
-			{"op": "place", "type": "subtractor", "pos": [4, 7], "dir": "up"}],
-		2: [{"op": "remove", "pos": [4, 7]}, {"op": "move", "from": [1, 1], "to": [4, 7]},
-			{"op": "place", "type": "subtractor", "pos": [1, 1], "dir": "up"}],
-	}
-	# 12 Double Time: "one synced turn plus 2 from an unsynced turn: 400
-	# points, 1 star".
-	var level_12: LevelData = _level(12)
-	var plan_12: Dictionary = {
-		0: level_12.solution_actions(0).duplicate(true),
-		1: [{"op": "remove", "pos": [2, 0]}, {"op": "remove", "pos": [2, 5]}, {"op": "remove", "pos": [2, 7]},
-			{"op": "place", "type": "adder", "pos": [1, 0], "dir": "down"},
-			{"op": "place", "type": "multiplier", "pos": [1, 7], "dir": "right"}],
-	}
-	for case: Array in [[_level(19), plan_19, 2], [level_12, plan_12, 1]]:
-		var level: LevelData = case[0]
-		var session: GameSession = _play_plan(level, case[1])
-		var context: String = "level %d, the design-note plan" % level.number
-		assert_true(session.outcome == GameTypes.OUTCOME_WIN, "%s wins (%s)" % [context, str(session.outcome)])
-		assert_eq(session.stars, int(case[2]), "%s: stars" % context)
-		var attempt: Dictionary = session.get_attempt_record()
-		var pattern: Dictionary = MissedPattern.find(level, attempt)
-		_assert_pattern(pattern, context)
-		var reference: Dictionary = MissedPattern.reference_patterns(level)
-		assert_true(int(pattern.get("points", 0)) <= int(reference["score"]) - session.score, "%s: points within the deficit" % context)
+	var played: int = 0
+	for level: LevelData in [_level(19), _level(12)]:
+		for entry: Variant in _design_note_plans(level):
+			var note: Array = entry
+			played += 1
+			var session: GameSession = _play_plan(level, note[1])
+			var context: String = "level %d, %s" % [level.number, str(note[0])]
+			assert_true(session.outcome == GameTypes.OUTCOME_WIN, "%s wins (%s)" % [context, str(session.outcome)])
+			assert_eq(session.stars, int(note[2]), "%s: stars" % context)
+			var attempt: Dictionary = session.get_attempt_record()
+			var pattern: Dictionary = MissedPattern.find(level, attempt)
+			_assert_pattern(pattern, context)
+			var reference: Dictionary = MissedPattern.reference_patterns(level)
+			assert_true(int(pattern.get("points", 0)) <= int(reference["score"]) - session.score, "%s: points within the deficit" % context)
+	assert_eq(played, 2, "both design-note plans")
 
 
 ## Level 19's "natural start" (its _design: the layout players hold, never
@@ -660,13 +731,36 @@ func test_the_last_resort_names_no_turn() -> void:
 	_assert_no_spoiler(text, "last resort")
 
 
-## No shipped stored solution earns the near-miss bonus, so the "near_miss"
-## kind is reached only by synthetic data (MissedPattern header). When a
-## level's solution starts to earn it, this fails: add a real case for it.
-func test_near_miss_is_unreachable_on_shipped_levels() -> void:
-	for level: LevelData in _levels():
-		assert_eq(int(MissedPattern.reference_patterns(level)["near_miss_bonus"]), 0,
-				"level %d: the solution earns no near-miss bonus (cover the near_miss pattern if it does)" % level.number)
+## Level 7's stored line lets the right-hand junk escape from turn 3 (1-based) to end
+## at 65, inside the top edge, for the near-miss bonus (1500). The same line
+## that waits until turn 4 to do it plays every turn at least as well but
+## ends at 63: 1350, 2 stars. Its pattern is "Near miss", worth the deficit
+## (150), not the full +200, and AttemptAnalysis points it at the near-miss
+## mistake row.
+func test_a_missed_near_miss_gets_its_pattern() -> void:
+	var level: LevelData = _level(7)
+	var reference: Dictionary = MissedPattern.reference_patterns(level)
+	assert_eq(int(reference["near_miss_bonus"]), GameTypes.NEAR_MISS_BONUS, "the stored line earns the near-miss bonus")
+	var plan: Dictionary = {0: level.solution_actions(0), 1: level.solution_actions(1), 3: level.solution_actions(2)}
+	var session: GameSession = _play_plan(level, plan)
+	assert_true(session.outcome == GameTypes.OUTCOME_WIN and session.stars == 2, "a 2-star win (%d)" % session.score)
+	assert_eq(int(session.get_summary()["near_miss_bonus"]), 0, "no near-miss bonus")
+	var pattern: Dictionary = MissedPattern.find(level, session.get_attempt_record())
+	_assert_pattern(pattern, "level 7, late escape")
+	assert_eq(pattern.get("kind"), MissedPattern.KIND_NEAR_MISS)
+	assert_eq(pattern.get("name"), MissedPattern.NAME_NEAR_MISS)
+	assert_eq(int(pattern.get("points", 0)), int(reference["score"]) - session.score, "capped at the deficit")
+	assert_eq(pattern.get("sequence"), [], "no operators")
+	assert_eq(pattern.get("turns"), [], "no turn number")
+	assert_eq(str(pattern.get("change", "")), MissedPattern.near_miss_text())
+	var analysis: Dictionary = AttemptAnalysis.analyse_session(session)
+	var shown: Dictionary = analysis.get("pattern", {})
+	assert_eq(shown.get("kind"), MissedPattern.KIND_NEAR_MISS, "the result screen shows it")
+	var row: int = int(shown.get("mistake", 0))
+	var mistakes: Array = analysis.get("mistakes", [])
+	assert_true(row >= 1 and row <= mistakes.size(), "points at a mistake row (%d)" % row)
+	if row >= 1 and row <= mistakes.size():
+		assert_eq((mistakes[row - 1] as Dictionary).get("kind"), AttemptAnalysis.KIND_NEAR_MISS, "the near-miss row")
 
 
 # ----------------------------------------------------------------------------
