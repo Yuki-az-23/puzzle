@@ -310,7 +310,13 @@ Text-based command console for advanced debugging:
 ] trace on                  -- enable particle path tracing
 ] entropy                   -- print current entropy values
 ] combos                    -- list all combos triggered this level
+] ranges on                 -- draw operator range circles on the board (ranges off; "ranges" lists them)
+] track 3,4                 -- track a particle on that cell (again: the next one)
+] track 12                  -- track particle #12 of the last turn
+] track off                 -- stop tracking (the panel's Clear button does the same)
 ```
+
+The particle tracker and the range circles are drawn by the overlay's `Marks` layer in the style's chrome accent tokens (path `accent`, end mark `star.fill`), so they follow high contrast and the colour-blind modes and never read as an operator. With "Click to track" ticked in the panel, a click on a board cell runs `track at x,y`: during a replay it picks the particle on that cell now, otherwise one that passed it in the last turn; a track is dropped when the next turn is resolved.
 
 ### 10.3 Visual Debug Aids
 
@@ -860,5 +866,5 @@ These record where the build deliberately differs from sections 1-14. Each one w
 - **Cascade step time.** 5.1 and 5.2 say about 0.5 s per step. A step takes 0.35 s at speed 1 (`game_board.gd` `STEP_SECONDS`), and a whole replay is capped at 14 s (`MAX_REPLAY_SECONDS`), so long cascades step faster. At 0.5 s a 40-step turn would take 20 s to watch on every pulse. The debug console's speed command changes it for testing; players have no speed setting.
 - **Reduced motion.** 14.5 says reduced motion resolves with a 0.1 s total delay. The replay still walks every step, at most 0.1 s each, with no tweens, flashes or shakes. Skipping the steps would hide what happened to each particle; a whole replay with reduced motion is short (a 40-step cascade is 4 s).
 - **Touch.** 13.2's tap / double-tap table is replaced by one rule: a tap selects a cell and, if an operator is armed, places it; a tap on the selected operator turns it; a drag moves it. A 300-400 ms double-tap window delayed every placement and was easy to trigger by accident. A long press (500 ms, under 10 px of movement) does what right-click does (13.1): it removes the operator under the finger; on any other cell it shows and announces the cell's description in the status line, which is the info view.
-- **Scene structure (11.1-11.3).** The simulation is pure `RefCounted` code owned by `GameSession` (the cascade resolver, score and entropy managers), not nodes under Main, so tests and the verifier run headless. `LevelManager` is an autoload; the HUD is a child of the board, which owns the turn; the debug overlay's children are `Panel` and `Console`. Particle emission happens in `CascadeResolver` step 0; `particle_spawner.gd` is the board's visual particle layer; win and loss are decided in `GameSession`; unlock state lives in `SaveManager`. CLAUDE.md's Architecture section is the current map.
+- **Scene structure (11.1-11.3).** The simulation is pure `RefCounted` code owned by `GameSession` (the cascade resolver, score and entropy managers), not nodes under Main, so tests and the verifier run headless. `LevelManager` is an autoload; the HUD is a child of the board, which owns the turn; the debug overlay's children are `Marks` (`debug_marks.gd`: operator range circles and the tracked particle's path, drawn over the board, never taking the mouse), `Panel` and `Console`. Particle emission happens in `CascadeResolver` step 0; `particle_spawner.gd` is the board's visual particle layer; win and loss are decided in `GameSession`; unlock state lives in `SaveManager`. CLAUDE.md's Architecture section is the current map.
 - **Perfect-turn vocal.** The game ships no audio files (section 9 and 15.13 synthesise every sound), so the "EQUILIBRIUM" vocal is a synthesised vowel-like swell over the resolution chord, and the word itself is the on-screen flash and the screen-reader announcement.

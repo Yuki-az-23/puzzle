@@ -2,7 +2,8 @@ extends "res://tests/test_base.gd"
 ## Debug tools beyond the console basics (spec 10.1 particle tracker, spec
 ## 10.3 operator range circles): the pure functions in debug_commands.gd
 ## (operator_range, operator_ranges, ranges_text, particle_track, track_text,
-## pick_particle_at) and the "ranges" / "track" commands.
+## pick_particle_at) and the "ranges" / "track" commands; the colours and
+## line widths of the Marks layer (debug_marks.gd) that draws them.
 ##
 ## Fixture: the training level of test_debug_commands.gd. 6x6, red source at
 ## 0,1 moving right with wave [2, 3, 4], collector at 0,4 needing 7 red.
@@ -12,6 +13,8 @@ extends "res://tests/test_base.gd"
 
 const DebugCommands := preload("res://src/debug/debug_commands.gd")
 const OperatorBase := preload("res://src/operators/operator_base.gd")
+const DebugMarks := preload("res://src/debug/debug_marks.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
 
 
 ## Board stand-in for "track at" during a replay.
@@ -294,3 +297,29 @@ func test_parse_ranges_and_track() -> void:
 		_has(str(command["error"]), "usage: track")
 	assert_true(DebugCommands.command_names().has("ranges") and DebugCommands.command_names().has("track"))
 	_has(DebugCommands.help_text(), "track <id> | track [at] <x>,<y> | track off")
+
+
+func test_marks_draw_in_chrome_accent_tokens() -> void:
+	# Chrome accents are the tokens the style test keeps apart from every
+	# operator and particle colour in every vision mode.
+	for token: StringName in [DebugMarks.TOKEN_TRACK, DebugMarks.TOKEN_TRACK_END]:
+		assert_true(UiStyle.has_token(token), "%s is a UiStyle token" % token)
+		assert_true(UiStyle.CHROME_ACCENTS.has(token), "%s is a chrome accent" % token)
+	assert_ne(DebugMarks.TOKEN_TRACK, DebugMarks.TOKEN_TRACK_END, "the end mark stands out from the path")
+	assert_eq(DebugMarks.track_color(), UiStyle.color(DebugMarks.TOKEN_TRACK))
+	assert_eq(DebugMarks.track_end_color(), UiStyle.color(DebugMarks.TOKEN_TRACK_END))
+
+
+func test_marks_source_has_no_colour_literals() -> void:
+	var text: String = FileAccess.get_file_as_string("res://src/debug/debug_marks.gd")
+	assert_false(text.is_empty(), "debug_marks.gd reads")
+	for literal: String in ["Color(\"", "Color.", "Color(0", "Color(1"]:
+		assert_false(text.contains(literal), "no colour literal '%s' in debug_marks.gd" % literal)
+
+
+func test_marks_stroke_scales_and_never_vanishes() -> void:
+	var scale: float = UiStyle.font_scale()
+	var extra: float = 1.0 if UiStyle.high_contrast() else 0.0
+	assert_near(DebugMarks.stroke(3.0), 3.0 * scale + extra)
+	assert_true(DebugMarks.stroke(0.1) >= 1.0, "a hairline is still 1 px")
+	assert_true(DebugMarks.stroke(DebugMarks.WIDTH_TRACK) > DebugMarks.stroke(DebugMarks.WIDTH_RANGE_RING))
