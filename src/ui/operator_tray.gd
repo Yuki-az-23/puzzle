@@ -15,7 +15,9 @@ extends HBoxContainer
 ## the keycap in its corner and the count under it.
 ##
 ## Each button's accessibility_name is "Adder operator, 2 remaining. Press to
-## select." (spec 14.2) and is updated by set_stock().
+## select." (spec 14.2) and is updated by set_stock(). When the tray has an
+## accessibility_name (the HUD names it "Operators"), the first button's
+## accessibility_description starts with it: "Operators: Merges ...".
 
 ## A tray button was pressed. `op_type` is GameTypes.OpType.
 signal operator_chosen(op_type: int)
@@ -152,6 +154,12 @@ func _refresh() -> void:
 			description = "Selected. " + description
 		if _totals[op_type] <= 0:
 			description = "Not available on this level. " + description
+		# The tray has no visible title; its first button carries the group
+		# name ("Operators: ...") on every platform, so a desktop screen
+		# reader that does not announce the container still hears it.
+		# AriaSupport.described() leaves an existing prefix alone on the web.
+		if op_type == 0 and not accessibility_name.strip_edges().is_empty():
+			description = "%s: %s" % [accessibility_name.strip_edges(), description]
 		button.accessibility_description = description
 		if key.is_empty():
 			Keycap.set_tooltip(button, "%s: %s" % [name_text, OPERATOR_HELP[op_type]], "")

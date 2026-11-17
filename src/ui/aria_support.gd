@@ -102,7 +102,7 @@ static func sync_control(control: Control) -> bool:
 static func described(control: Control) -> String:
 	var description: String = control.accessibility_description.strip_edges()
 	var group: String = group_name(control).trim_suffix(".").trim_suffix(":")
-	if group.is_empty():
+	if group.is_empty() or description.begins_with(group + ":"):
 		return description
 	return "%s." % group if description.is_empty() else "%s: %s" % [group, description]
 

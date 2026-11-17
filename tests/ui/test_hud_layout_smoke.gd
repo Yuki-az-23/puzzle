@@ -302,6 +302,12 @@ func _check_rail(board: Control, label: String, n: int, level: LevelData, compac
 	for i: int in range(1, tray_buttons.size()):
 		rest_ok = rest_ok and not AriaSupport.described(tray_buttons[i] as Control).begins_with("Operators")
 	_check(first_ok and rest_ok, "%s: on the web the first tray button is described 'Operators: ...', the others are not" % label)
+	# Desktop too: the description itself carries the group name (a desktop
+	# screen reader may not announce the container), and the web layer does
+	# not add it twice.
+	var raw_ok: bool = not tray_buttons.is_empty() and (tray_buttons[0] as Control).accessibility_description.begins_with("Operators: ")
+	var once: bool = not tray_buttons.is_empty() and not AriaSupport.described(tray_buttons[0] as Control).begins_with("Operators: Operators")
+	_check(raw_ok and once, "%s: the first tray button's own description starts 'Operators: ', once" % label)
 	# A container that only names itself (a dialog, a panel) does not opt in
 	# with AriaSupport.GROUP_META, so its first button is not prefixed.
 	var named := VBoxContainer.new()
