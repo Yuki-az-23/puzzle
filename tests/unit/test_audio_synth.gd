@@ -54,7 +54,8 @@ func _stats(samples: PackedInt32Array) -> Array[float]:
 
 
 func test_name_lists() -> void:
-	assert_eq(AudioSynth.SFX_NAMES.size(), 29)
+	# 29 + one level-complete phrase per world (spec 9).
+	assert_eq(AudioSynth.SFX_NAMES.size(), 34)
 	# 4 layers in C (or both keys) + 3 F major partners (spec 15.13).
 	assert_eq(AudioSynth.MUSIC_LAYERS.size(), 7)
 	var seen: Dictionary = {}
@@ -212,6 +213,133 @@ func test_synthesis_is_deterministic() -> void:
 		var first: AudioStreamWAV = AudioSynth.synthesize(sound)
 		var second: AudioStreamWAV = AudioSynth.synthesize(sound)
 		assert_true(first.data == second.data, String(sound))
+
+
+func test_one_level_complete_phrase_per_world() -> void:
+	assert_eq(AudioSynth.LEVEL_COMPLETE_SOUNDS.size(), 5)
+	for world: int in range(1, 6):
+		var sound: StringName = AudioSynth.level_complete_sound(world)
+		assert_eq(sound, StringName("level_complete_%d" % world))
+		assert_true(AudioSynth.SFX_NAMES.has(sound), String(sound))
+	for odd: int in [0, -1, 6, 99]:
+		assert_eq(AudioSynth.level_complete_sound(odd), &"level_complete", "world %d" % odd)
+
+	var phrases: Array[PackedInt32Array] = []
+	for world: int in range(1, 6):
+		var sound: StringName = AudioSynth.level_complete_sound(world)
+		var label: String = String(sound)
+		var stream: AudioStreamWAV = AudioSynth.synthesize(sound)
+		assert_not_null(stream, label)
+		if stream == null:
+			return
+		# A phrase, not a blip, and short enough not to hold up the result screen.
+		var seconds: float = stream.get_length()
+		assert_true(seconds >= 1.5 and seconds <= 2.4, "%s length %.2f s" % [label, seconds])
+		var samples: PackedInt32Array = _pcm(stream)
+		# Not silent anywhere that matters: sound in the opening, the middle
+		# and the held chord, and quiet at the very end.
+		var quarter: int = samples.size() / 4
+		for part: int in range(3):
+			var slice: PackedInt32Array = samples.slice(part * quarter, (part + 1) * quarter)
+			var rms: float = _stats(slice)[2]
+			assert_true(rms > 0.02, "%s is audible in quarter %d (rms %.4f)" % [label, part + 1, rms])
+		# Deterministic: the same samples every time.
+		var again: AudioStreamWAV = AudioSynth.synthesize(sound)
+		assert_true(again.data == stream.data, "%s is deterministic" % label)
+		phrases.append(samples)
+	# Five distinct phrases: no two share their samples, and no phrase is just
+	# another one played louder or softer (their loudness shapes differ).
+	var neutral: PackedInt32Array = _pcm(AudioSynth.synthesize(&"level_complete"))
+	for i: int in range(phrases.size()):
+		assert_false(phrases[i] == neutral, "world %d differs from the neutral phrase" % (i + 1))
+		for j: int in range(i + 1, phrases.size()):
+			assert_false(phrases[i] == phrases[j], "worlds %d and %d differ" % [i + 1, j + 1])
+			var distance: float = _envelope_distance(phrases[i], phrases[j])
+			assert_true(distance > 0.05, "worlds %d and %d have different shapes (%.3f)" % [i + 1, j + 1, distance])
+
+
+# Mean absolute difference of the two loudness envelopes (RMS per 50 ms,
+# each scaled to its own loudest window) over the shorter length.
+func _envelope_distance(a: PackedInt32Array, b: PackedInt32Array) -> float:
+	var ea: Array[float] = _envelope(a)
+	var eb: Array[float] = _envelope(b)
+	var count: int = mini(ea.size(), eb.size())
+	var total: float = 0.0
+	for i: int in range(count):
+		total += absf(ea[i] - eb[i])
+	return total / float(maxi(count, 1))
+
+
+func _envelope(samples: PackedInt32Array) -> Array[float]:
+	var window: int = AudioSynth.SFX_RATE / 20
+	var out: Array[float] = []
+	var loudest: float = 0.0
+	var start: int = 0
+	while start + window <= samples.size():
+		var rms: float = _stats(samples.slice(start, start + window))[2]
+		out.append(rms)
+		loudest = maxf(loudest, rms)
+		start += window
+	for i: int in range(out.size()):
+		out[i] = out[i] / maxf(loudest, 0.000001)
+	return out
+
+
+func test_formant_partials() -> void:
+	for vowel: StringName in AudioSynth.VOWEL_FORMANTS:
+		for f0: float in [196.0, 392.0, 523.25]:
+			var label: String = "%s on %.0f Hz" % [vowel, f0]
+			var partials: Array[Vector2] = AudioSynth.formant_partials(f0, vowel)
+			assert_true(partials.size() >= 2, "%s has partials (%d)" % [label, partials.size()])
+			var strongest: float = 0.0
+			for partial: Vector2 in partials:
+				# Whole harmonics of the sung note, in range, normalised.
+				var k: float = partial.x / f0
+				assert_near(k, roundf(k), label, 0.0001)
+				assert_true(partial.x <= AudioSynth.VOWEL_MAX_HZ, label)
+				assert_true(partial.y >= AudioSynth.VOWEL_MIN_PARTIAL and partial.y <= 1.0, label)
+				strongest = maxf(strongest, partial.y)
+			assert_near(strongest, 1.0, label)
+	# The formants shape the spectrum: on G3 the strongest harmonic of "ah"
+	# sits near its first formant (850 Hz), that of "ee" low (F1 310 Hz), and "ee"
+	# keeps a second peak high up (near 2790 Hz) that "oo" does not have.
+	assert_near(_strongest_hz(AudioSynth.formant_partials(196.0, &"ah")), 784.0, "ah", 1.0)
+	assert_true(_strongest_hz(AudioSynth.formant_partials(196.0, &"ee")) < 500.0, "ee peaks low")
+	assert_true(_level_near(AudioSynth.formant_partials(196.0, &"ee"), 2744.0) > 2.0 * _level_near(AudioSynth.formant_partials(196.0, &"oo"), 2744.0),
+			"ee is brighter than oo")
+	assert_eq(AudioSynth.formant_partials(0.0, &"ah").size(), 0)
+	assert_eq(AudioSynth.formant_partials(392.0, &"zz").size(), 0)
+
+
+func _strongest_hz(partials: Array[Vector2]) -> float:
+	var best: Vector2 = Vector2.ZERO
+	for partial: Vector2 in partials:
+		if partial.y > best.y:
+			best = partial
+	return best.x
+
+
+func _level_near(partials: Array[Vector2], hz: float) -> float:
+	for partial: Vector2 in partials:
+		if absf(partial.x - hz) < 1.0:
+			return partial.y
+	return 0.0
+
+
+func test_perfect_turn_sings_over_the_chord() -> void:
+	# The "equilibrium" voice (spec 9): the perfect-turn job holds the formant
+	# partials of the sung notes on top of the resolution chord.
+	var job: AudioSynth.Job = AudioSynth.build(&"perfect_turn")
+	var frequencies: Dictionary = {}
+	for voice: AudioSynth.Voice in job.voices:
+		if voice.wave == AudioSynth.Wave.SINE:
+			frequencies[roundi(voice.inc * float(job.rate) / TAU)] = true
+	for vowel: StringName in [&"eh", &"ee", &"oo"]:
+		for partial: Vector2 in AudioSynth.formant_partials(AudioSynth.C5, vowel):
+			assert_true(frequencies.has(roundi(partial.x)), "%s partial at %.0f Hz is sung" % [vowel, partial.x])
+	# Still the resolution chord underneath: C3 and E4 are there.
+	assert_true(frequencies.has(roundi(AudioSynth.C3)) and frequencies.has(roundi(AudioSynth.E4)))
+	assert_true(job.seconds() <= 2.0, "a bonus, not a song (%.2f s)" % job.seconds())
 
 
 func test_voice_envelope_and_bounds() -> void:

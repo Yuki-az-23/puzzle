@@ -14,7 +14,7 @@ extends Node
 ## Extras: play_pitched(), play_delayed(), has_sfx(), get_sfx_names(),
 ## get_stream(), is_synthesis_finished(), synthesize_all(),
 ## set_music_enabled(), is_music_playing(), reset_rate_limits(),
-## get_active_voice_count(), bind(); play_counts / skip_counts for the debug
+## get_active_voice_count(), level_complete_sound(), bind(); play_counts / skip_counts for the debug
 ## overlay.
 ##
 ## Sound effect names (keys of SOUNDS):
@@ -32,7 +32,9 @@ extends Node
 ##   combo_2, combo_3, combo_5           combo chords: 2, 3 and 5 notes
 ##   perfect_turn, near_miss             end-of-turn / end-of-level bonuses
 ##   overload_warning, stasis_warning    chaos near a limit
-##   level_complete, level_failed
+##   level_complete, level_failed        level_complete is the world-neutral
+##                                       phrase
+##   level_complete_1 .. _5              the phrase of each world (1-5)
 ##
 ## Event mapping (GameEvents signal -> sound):
 ##   operator_placed -> place (pitch varies a little per operator type)
@@ -52,7 +54,11 @@ extends Node
 ##                comes within WARNING_MARGIN of the level's threshold
 ##   turn_finished -> perfect_turn when result.perfect
 ##   level_finished, by summary.outcome:
-##     win -> near_miss first when near_miss_bonus > 0, then level_complete
+##     win -> near_miss first when near_miss_bonus > 0, then the level-complete
+##            phrase of the level's world (level_complete_sound(summary)):
+##            summary "world", else the world of summary "level_number", else
+##            the world of the level that level_started reported; the neutral
+##            level_complete when none of them is known
 ##     overload -> overload_warning, then level_failed
 ##     stasis -> stasis_warning, then level_failed
 ##     incomplete -> level_failed
@@ -85,7 +91,7 @@ extends Node
 ## get_music_key() is the key heard most (C while the music is off). The
 ## collect pluck uses that key's major pentatonic (COLLECT_SEMITONES /
 ## COLLECT_SEMITONES_F) and the chords (combos, perfect turn, near miss,
-## level complete) are raised a fourth (KEY_F_PITCH) in F, so effects stay
+## every level-complete phrase) are raised a fourth (KEY_F_PITCH) in F, so effects stay
 ## consonant with the music.
 ##
 ## Polyphony: POOL_SIZE players. Every sound has a minimum interval between
@@ -94,15 +100,17 @@ extends Node
 ## important than everything playing is dropped. Many voices at once are
 ## turned down a little (DUCK_*), so a 30-particle cascade does not clip.
 ##
-## Synthesis takes about 200 ms in total (measured headless), so it is spread
-## over frames (WARMUP_BUDGET_USEC per frame, about a second in all) and
-## startup does not stall; a sound that is needed earlier is finished on the
-## spot (at most about 20 ms, for the longest chord).
+## Synthesis takes about 450 ms in total (measured headless, music included),
+## so it is spread over frames (WARMUP_BUDGET_USEC per frame, a few seconds in
+## all) and startup does not stall; a sound that is needed earlier is
+## finished on the spot (at most about 45 ms, for the sung World 5 phrase and
+## the perfect-turn chord with its vowel pad).
 
 const AudioSynth := preload("res://src/systems/audio_synth.gd")
 const EntropyMood := preload("res://src/systems/entropy_mood.gd")
 const EntropyManager := preload("res://src/systems/entropy_manager.gd")
 const MusicKeyCycle := preload("res://src/systems/music_key_cycle.gd")
+const GameTypes := preload("res://src/systems/game_types.gd")
 
 const SFX_BUS: StringName = &"SFX"
 const MUSIC_BUS: StringName = &"Music"
@@ -120,6 +128,8 @@ const KEY_F_PITCH: float = 1.3348398541700344
 ## in F (the collect pluck has its own scale, COLLECT_SEMITONES_F).
 const KEYED_SOUNDS: Array[StringName] = [
 	&"combo_2", &"combo_3", &"combo_5", &"perfect_turn", &"near_miss", &"level_complete",
+	&"level_complete_1", &"level_complete_2", &"level_complete_3", &"level_complete_4",
+	&"level_complete_5",
 ]
 
 ## Players available for sound effects at the same time.
@@ -173,6 +183,11 @@ const SOUNDS: Dictionary = {
 	&"stasis_warning": [-9.0, 1000, 7, 1],
 	&"level_complete": [-4.0, 500, 9, 1],
 	&"level_failed": [-9.0, 500, 9, 1],
+	&"level_complete_1": [-4.0, 500, 9, 1],
+	&"level_complete_2": [-4.0, 500, 9, 1],
+	&"level_complete_3": [-4.0, 500, 9, 1],
+	&"level_complete_4": [-4.0, 500, 9, 1],
+	&"level_complete_5": [-4.0, 500, 9, 1],
 }
 
 ## Music layer -> gain in dB.
@@ -233,6 +248,8 @@ var _music_volume: float = DEFAULT_MUSIC_VOLUME
 
 var _events: Node = null
 var _save: Node = null
+# World (1-5) of the level level_started last reported, 0 when unknown.
+var _level_world: int = 0
 var _audio_init: Node = null
 
 var _streams: Dictionary[StringName, AudioStreamWAV] = {}
@@ -487,6 +504,18 @@ func collect_pitch(density: int) -> float:
 	return pow(2.0, float(steps[index]) / 12.0)
 
 
+## The level-complete phrase for the level_finished `summary`: the phrase of
+## its world (AudioSynth.level_complete_sound), taken from summary "world",
+## else from summary "level_number", else from the level that level_started
+## last reported; the world-neutral level_complete when none is known.
+func level_complete_sound(summary: Dictionary) -> StringName:
+	var world: int = _as_int(summary.get("world"), 0)
+	if world < 1 or world > GameTypes.WORLD_COUNT:
+		var number: int = _as_int(summary.get("level_number"), 0)
+		world = GameTypes.world_of(number) if number >= 1 else _level_world
+	return AudioSynth.level_complete_sound(world)
+
+
 ## Pitch scale that puts the chord `sfx` in the current key: KEY_F_PITCH for
 ## KEYED_SOUNDS while the music is in F, otherwise 1.0.
 func chord_pitch(sfx: StringName) -> float:
@@ -556,6 +585,22 @@ func _on_level_started(session: RefCounted) -> void:
 	_chaos_alarm = 0
 	_queue.clear()
 	_track_mood_session(session)
+	_level_world = _session_world(session)
+
+
+# World (1-5) of the level `session` plays, 0 when it cannot be told.
+func _session_world(session: Object) -> int:
+	if session == null or not is_instance_valid(session):
+		return 0
+	var level: Variant = session.get(&"level")
+	if not (level is Object) or not is_instance_valid(level):
+		return 0
+	var level_object: Object = level
+	var world: int = _as_int(level_object.get(&"world"), 0)
+	if world >= 1 and world <= GameTypes.WORLD_COUNT:
+		return world
+	var number: int = _as_int(level_object.get(&"number"), 0)
+	return GameTypes.world_of(number) if number >= 1 else 0
 
 
 func _on_operator_placed(op_type: int, _pos: Vector2i) -> void:
@@ -634,7 +679,8 @@ func _on_level_finished(summary: Dictionary) -> void:
 			if _as_int(summary.get("near_miss_bonus"), 0) > 0:
 				play_delayed(&"near_miss", delay, chord_pitch(&"near_miss"))
 				delay += 0.8
-			play_delayed(&"level_complete", delay, chord_pitch(&"level_complete"))
+			var phrase: StringName = level_complete_sound(summary)
+			play_delayed(phrase, delay, chord_pitch(phrase))
 		&"overload":
 			play(&"overload_warning")
 			play_delayed(&"level_failed", 0.7)

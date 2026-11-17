@@ -616,9 +616,10 @@ func test_replaying_a_real_turn() -> void:
 	assert_eq(_plays(audio, &"perfect_turn"), 1)
 	assert_eq(session.outcome, GameTypes.OUTCOME_WIN)
 	_events.emit_signal(&"level_finished", session.get_summary())
-	assert_eq(_plays(audio, &"level_complete"), 0, "waits for the perfect-turn chord")
+	assert_eq(_plays(audio, &"level_complete_1"), 0, "waits for the perfect-turn chord")
 	_advance(audio, 800)
-	assert_eq(_plays(audio, &"level_complete"), 1)
+	assert_eq(_plays(audio, &"level_complete_1"), 1, "level 1: the World 1 phrase")
+	assert_eq(_plays(audio, &"level_complete"), 0)
 	assert_eq(_plays(audio, &"level_failed"), 0)
 
 
@@ -810,18 +811,18 @@ func test_level_finished_outcomes() -> void:
 	summary["outcome"] = GameTypes.OUTCOME_WIN
 	summary["near_miss_bonus"] = 0
 	_events.emit_signal(&"level_finished", summary)
-	assert_eq(_plays(audio, &"level_complete"), 1, "at once when no chord is in the way")
+	assert_eq(_plays(audio, &"level_complete_1"), 1, "at once when no chord is in the way")
 	assert_eq(_plays(audio, &"near_miss"), 0)
 	_advance(audio, 5000)
 
 	summary["near_miss_bonus"] = GameTypes.NEAR_MISS_BONUS
 	_events.emit_signal(&"level_finished", summary)
 	assert_eq(_plays(audio, &"near_miss"), 1, "the sting comes first")
-	assert_eq(_plays(audio, &"level_complete"), 1)
+	assert_eq(_plays(audio, &"level_complete_1"), 1)
 	_advance(audio, 400)
-	assert_eq(_plays(audio, &"level_complete"), 1)
+	assert_eq(_plays(audio, &"level_complete_1"), 1)
 	_advance(audio, 500)
-	assert_eq(_plays(audio, &"level_complete"), 2, "the phrase follows the sting")
+	assert_eq(_plays(audio, &"level_complete_1"), 2, "the phrase follows the sting")
 	_advance(audio, 5000)
 
 	summary["outcome"] = GameTypes.OUTCOME_OVERLOAD
@@ -850,6 +851,32 @@ func test_level_finished_outcomes() -> void:
 	_events.emit_signal(&"level_finished", summary)
 	_advance(audio, 5000)
 	assert_eq(_total_plays(audio), plays)
+
+
+func test_level_complete_phrase_matches_the_world() -> void:
+	var audio: AudioManagerScript = _make()
+	# From the summary: "world" first, then "level_number".
+	for n: int in range(1, 26):
+		var world: int = GameTypes.world_of(n)
+		var expected: StringName = StringName("level_complete_%d" % world)
+		assert_eq(audio.level_complete_sound({"level_number": n}), expected, "level %d" % n)
+		assert_eq(audio.level_complete_sound({"world": world, "level_number": 99}), expected, "world %d wins" % world)
+	assert_eq(audio.level_complete_sound({}), &"level_complete", "unknown world: the neutral phrase")
+	assert_eq(audio.level_complete_sound({"level_number": "x", "world": 9}), &"level_complete")
+	# Without either, the level level_started reported.
+	var session: GameSession = make_session({"number": 17})
+	_events.emit_signal(&"level_started", session)
+	assert_eq(audio.level_complete_sound({}), &"level_complete_4", "level 17 is in World 4")
+	_events.emit_signal(&"level_started", null)
+	assert_eq(audio.level_complete_sound({}), &"level_complete")
+	# Through the event: each world's win plays its own phrase, once.
+	for world: int in range(1, 6):
+		_advance(audio, 5000)
+		_events.emit_signal(&"level_finished", {"outcome": &"win", "near_miss_bonus": 0, "level_number": world * 5})
+		for other: int in range(1, 6):
+			assert_eq(_plays(audio, StringName("level_complete_%d" % other)), 1 if other <= world else 0,
+					"after the World %d win: phrase %d" % [world, other])
+	assert_eq(_plays(audio, &"level_complete"), 0)
 
 
 func test_a_new_level_drops_delayed_sounds() -> void:

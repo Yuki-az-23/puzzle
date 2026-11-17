@@ -295,3 +295,12 @@ func test_chords_follow_the_key() -> void:
 		if player != null and player.stream == audio.get_stream(&"combo_5"):
 			found = is_equal_approx(player.pitch_scale, AudioManagerScript.KEY_F_PITCH)
 	assert_true(found, "the combo chord is played in F")
+	# The world's level-complete phrase is raised a fourth in F too.
+	audio.reset_rate_limits()
+	_events.emit_signal(&"level_finished", {"outcome": &"win", "near_miss_bonus": 0, "level_number": 23})
+	var phrase_in_f: bool = false
+	for child: Node in audio.get_children():
+		var player: AudioStreamPlayer = child as AudioStreamPlayer
+		if player != null and player.stream == audio.get_stream(&"level_complete_5"):
+			phrase_in_f = is_equal_approx(player.pitch_scale, AudioManagerScript.KEY_F_PITCH)
+	assert_true(phrase_in_f, "the World 5 phrase is played in F")
