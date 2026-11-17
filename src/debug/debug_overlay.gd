@@ -6,12 +6,22 @@ extends CanvasLayer
 ##
 ## NODES (built in code)
 ##   DebugOverlay (this CanvasLayer, layer 100)
+##   |- Marks     debug_marks.gd: operator range circles and the tracked
+##   |            particle's path, drawn over the board (first child, so the
+##   |            panel and the console cover it); never takes the mouse
 ##   |- Panel     the tool panel: docked to the right edge, draggable by its
 ##   |            header (double-click the header to dock it again), and
 ##   |            collapsible to the header alone
 ##   |- Console   debug_console.gd, bottom left
-## Both are hidden until toggled. Nothing else is added, so the overlay never
-## covers or blocks the board outside those two rectangles.
+## Panel and console are hidden until toggled; Marks shows itself only while
+## "ranges on" or a track is active. So the overlay never covers or blocks
+## the board outside the panel and console rectangles.
+##
+## PARTICLE TRACKER: with "Click to track" ticked in the panel (and the panel
+## open), a left click on a board cell runs "track at x,y" instead of reaching
+## the board: during a replay the particle on that cell now, otherwise one
+## that passed it in the last turn; clicking the same cell again picks the
+## next one. The click is logged in the console like every panel action.
 ##
 ## The tools act on GameEvents.current_session (the GameSession) and
 ## GameEvents.current_board (the game board). Every panel control runs a
@@ -40,6 +50,7 @@ const GameTypes := preload("res://src/systems/game_types.gd")
 const GameSession := preload("res://src/systems/game_session.gd")
 const DebugCommands := preload("res://src/debug/debug_commands.gd")
 const DebugConsole := preload("res://src/debug/debug_console.gd")
+const DebugMarks := preload("res://src/debug/debug_marks.gd")
 
 const ACTION_PANEL: StringName = &"debug_overlay"
 const ACTION_CONSOLE: StringName = &"debug_console"
@@ -64,6 +75,8 @@ var context: DebugCommands.Context = DebugCommands.Context.new()
 var panel: PanelContainer = null
 ## The console (null in a release build).
 var console: DebugConsole = null
+## Range circles and the tracked path over the board (null in a release build).
+var marks: DebugMarks = null
 ## Cascade step being replayed (0 = the spawns), counted from
 ## GameEvents.cascade_event since the last pulse_started.
 var cascade_step: int = 0
@@ -101,6 +114,8 @@ var _speed_buttons: Array[Button] = []
 var _paths_check: CheckBox = null
 var _heatmap_check: CheckBox = null
 var _wireframe_check: CheckBox = null
+var _ranges_check: CheckBox = null
+var _track_check: CheckBox = null
 var _target_label: Label = null
 var _pick_button: Button = null
 var _dir_option: OptionButton = null
@@ -120,6 +135,9 @@ func _ready() -> void:
 		return
 	layer = OVERLAY_LAYER
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	marks = DebugMarks.new()
+	marks.context = context
+	add_child(marks)
 	_build_panel()
 	_build_console()
 	panel.hide()
@@ -231,6 +249,8 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton:
 		_pick_input(event as InputEventMouseButton)
+		if not get_viewport().is_input_handled():
+			_track_input(event as InputEventMouseButton)
 
 
 func _shortcut_input(event: InputEvent) -> void:
@@ -287,6 +307,24 @@ func _pick_input(click: InputEventMouseButton) -> void:
 	_swallow_release = true
 	get_viewport().set_input_as_handled()
 	_refresh_panel()
+
+
+## "Click to track" mode: a left click on a board cell tracks the particle
+## there ("track at x,y") instead of reaching the board.
+func _track_input(click: InputEventMouseButton) -> void:
+	if click.button_index != MOUSE_BUTTON_LEFT or not click.pressed:
+		return
+	if not panel.visible or not context.track_click or _pick_button.button_pressed:
+		return
+	if _over_own_ui(click.position):
+		return
+	_sync_context()
+	var cell: Vector2i = _cell_at(click.position)
+	if cell == NO_CELL:
+		return
+	_swallow_release = true
+	get_viewport().set_input_as_handled()
+	run_command("track at %d,%d" % [cell.x, cell.y])
 
 
 func _over_own_ui(point: Vector2) -> bool:
@@ -542,6 +580,15 @@ func _build_panel() -> void:
 	view_row.add_child(_heatmap_check)
 	_wireframe_check = _make_check("Wireframe", "Outlines and type labels only", _on_wireframe_toggled)
 	view_row.add_child(_wireframe_check)
+	var view_row_2: HBoxContainer = _make_row()
+	_body.add_child(view_row_2)
+	_ranges_check = _make_check("Ranges", "Operator range circles: the cells each operator's output reaches", _on_ranges_toggled)
+	_ranges_check.name = "Ranges"
+	view_row_2.add_child(_ranges_check)
+	_track_check = _make_check("Click to track", "Particle tracker: click a cell on the board to trace a particle of the last turn (again: the next one)", _on_track_click_toggled)
+	_track_check.name = "TrackClick"
+	view_row_2.add_child(_track_check)
+	view_row_2.add_child(_make_button("Clear", "Stop tracking the particle", func() -> void: run_command("track off")))
 
 	_add_section("Target cell")
 	var cell_row: HBoxContainer = _make_row()
@@ -816,6 +863,16 @@ func _on_wireframe_toggled(on: bool) -> void:
 	_board_call(&"set_wireframe", [on])
 
 
+func _on_ranges_toggled(on: bool) -> void:
+	run_command("ranges on" if on else "ranges off")
+
+
+func _on_track_click_toggled(on: bool) -> void:
+	context.track_click = on
+	if on:
+		_pick_button.button_pressed = false
+
+
 func _step_target(delta: Vector2i) -> void:
 	_sync_context()
 	target_cell = _clamp_target(target_cell + delta)
@@ -924,6 +981,8 @@ func _refresh_panel() -> void:
 	_paths_check.set_pressed_no_signal(context.show_paths)
 	_heatmap_check.set_pressed_no_signal(context.show_heatmap)
 	_wireframe_check.set_pressed_no_signal(context.wireframe)
+	_ranges_check.set_pressed_no_signal(context.show_ranges)
+	_track_check.set_pressed_no_signal(context.track_click)
 	var save: Node = context.save
 	_unlock_check.set_pressed_no_signal(save != null and (&"unlock_all" in save) and save.get(&"unlock_all") == true)
 

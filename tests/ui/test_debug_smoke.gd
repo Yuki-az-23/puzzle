@@ -16,7 +16,11 @@ extends SceneTree
 ##   - replays a real level 1 turn through GameEvents.cascade_event and checks
 ##     the cascade step counter;
 ##   - registers a real level 1 session (still no board) and uses the panel
-##     and the console on it.
+##     and the console on it;
+##   - with a stand-in board that places cells: operator range circles
+##     ("ranges on" and the panel's Ranges box) and the particle tracker
+##     (a real mouse click on a cell with "Click to track" ticked), checking
+##     what the Marks layer draws and that a newer turn drops the track.
 ## Any engine or script error logged on the way fails the run.
 ##
 ## Exit code = number of failed checks (capped at 100; 99 = the run hung).
@@ -32,6 +36,7 @@ const TurnResult := preload("res://src/systems/turn_result.gd")
 const DebugCommands := preload("res://src/debug/debug_commands.gd")
 const DebugConsole := preload("res://src/debug/debug_console.gd")
 const DebugOverlay := preload("res://src/debug/debug_overlay.gd")
+const DebugMarks := preload("res://src/debug/debug_marks.gd")
 
 const OVERLAY_SCENE: String = "res://src/debug/debug_overlay.tscn"
 const SCRATCH_SAVE: String = "user://test_debug_smoke_save.cfg"
@@ -91,6 +96,33 @@ class InputProbe:
 
 	func _unhandled_input(event: InputEvent) -> void:
 		_count(event)
+
+
+## A board that only places cells: cell (x, y) is the CELL px square at
+## ORIGIN + (x, y) * CELL. Clicks that reach it are counted.
+class CellBoard:
+	extends Node
+	const ORIGIN: Vector2 = Vector2(40.0, 40.0)
+	const CELL: float = 48.0
+	var size: Vector2i = Vector2i(8, 8)
+	var clicks: int = 0
+
+	func is_replaying() -> bool:
+		return false
+
+	func get_cell_rect(pos: Vector2i) -> Rect2:
+		return Rect2(ORIGIN + Vector2(pos) * CELL, Vector2(CELL, CELL))
+
+	func cell_at_position(global_pos: Vector2) -> Vector2i:
+		var local: Vector2 = (global_pos - ORIGIN) / CELL
+		var cell: Vector2i = Vector2i(floori(local.x), floori(local.y))
+		if cell.x < 0 or cell.y < 0 or cell.x >= size.x or cell.y >= size.y:
+			return Vector2i(-1, -1)
+		return cell
+
+	func _unhandled_input(event: InputEvent) -> void:
+		if event is InputEventMouseButton and (event as InputEventMouseButton).pressed:
+			clicks += 1
 
 
 var _failures: int = 0
@@ -266,6 +298,7 @@ func _run() -> void:
 		await _test_typing()
 		await _test_step_counter()
 		await _test_with_session()
+		await _test_ranges_and_tracker()
 		await _test_teardown()
 
 	_events.disconnect(&"navigate", _on_navigate)
@@ -663,6 +696,105 @@ func _test_with_session() -> void:
 	await create_timer(REFRESH_WAIT_SEC).timeout
 	_check(_label_text("Status") == DebugCommands.NO_LEVEL, "without the session the panel says 'no level running' again")
 	_overlay.toggle_panel()
+	await _frames(1)
+
+
+## A real left click (press and release) at a viewport position.
+func _click(at: Vector2) -> void:
+	for pressed: bool in [true, false]:
+		var event: InputEventMouseButton = InputEventMouseButton.new()
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.pressed = pressed
+		# push_input() takes window coordinates and applies the content
+		# scale itself, so `at` (viewport coordinates) is converted back.
+		var window_at: Vector2 = root.get_final_transform() * at
+		event.position = window_at
+		event.global_position = window_at
+		root.push_input(event)
+	await _frames(2)
+
+
+func _test_ranges_and_tracker() -> void:
+	_section("operator ranges and the particle tracker (stand-in board)")
+	var session: GameSession = _new_level_one_session()
+	if session == null:
+		_check(false, "level 1 loads")
+		return
+	var board: CellBoard = CellBoard.new()
+	board.size = session.grid.size
+	root.add_child(board)
+	root.move_child(board, 0)
+	_events.set(&"current_session", session)
+	_events.set(&"current_board", board)
+	var marks: DebugMarks = _overlay.marks
+	_check(marks != null and marks.mouse_filter == Control.MOUSE_FILTER_IGNORE, "the Marks layer exists and never takes the mouse")
+	_check(_overlay.get_child(0) == marks, "it is the overlay's first child, under the panel and the console")
+	await _frames(2)
+	_check(not marks.visible, "it is hidden while nothing is shown")
+
+	session.apply_actions(session.solution_actions_for_current_turn())
+	var operators: int = session.grid.operator_count()
+	_check(operators > 0, "the level 1 solution places %d operator(s)" % operators)
+	_check(_overlay.run_command("ranges on").contains("ON") and _overlay.context.show_ranges, "ranges on")
+	await _frames(3)
+	var expected_cells: int = 0
+	for cells: Variant in DebugCommands.operator_ranges(session).values():
+		expected_cells += (cells as Array).size()
+	_check(marks.visible and marks.range_cell_count() == expected_cells, "the range circles cover %d cells (%d expected)" % [marks.range_cell_count(), expected_cells])
+	_check(_overlay.run_command("ranges").contains("facing"), "'ranges' lists them as text")
+
+	_overlay.toggle_panel()
+	await _frames(2)
+	var ranges_box: CheckBox = _overlay.panel.find_child("Ranges", true, false) as CheckBox
+	_check(ranges_box != null and ranges_box.button_pressed, "the panel's Ranges box shows the state")
+	if ranges_box != null:
+		ranges_box.button_pressed = false
+		await _frames(3)
+	_check(not _overlay.context.show_ranges and marks.range_cell_count() == 0, "unticking it turns the circles off")
+
+	var turn: TurnResult = session.resolve_pulse()
+	var spawns: Array[Dictionary] = turn.events_of(&"spawn")
+	_check(not spawns.is_empty(), "turn 1 spawned %d particle(s)" % spawns.size())
+	var source_cell: Vector2i = spawns[0]["pos"] if not spawns.is_empty() else Vector2i.ZERO
+	var click_at: Vector2 = board.get_cell_rect(source_cell).get_center()
+	board.clicks = 0
+	await _click(click_at)
+	_check(_overlay.context.track.is_empty() and board.clicks == 1, "without 'Click to track' a click reaches the board")
+	var track_box: CheckBox = _overlay.panel.find_child("TrackClick", true, false) as CheckBox
+	_check(track_box != null, "the panel has a 'Click to track' box")
+	if track_box != null:
+		track_box.button_pressed = true
+		await _frames(1)
+	board.clicks = 0
+	await _click(click_at)
+	var tracked: bool = not _overlay.context.track.is_empty()
+	_check(tracked and _label_text("Feedback").begins_with("tracking #"), "a click on the source cell tracks a particle: '%s'" % _label_text("Feedback").get_slice("\n", 0))
+	_check(board.clicks == 0, "and the click does not reach the board")
+	var first_id: int = _overlay.context.track.get("id", -1)
+	await _frames(3)
+	var path_cells: int = (_overlay.context.track.get("cells", []) as Array).size()
+	_check(marks.visible and path_cells > 1 and marks.track_cell_count() == path_cells, "the path is drawn (%d of %d cells)" % [marks.track_cell_count(), path_cells])
+	if spawns.size() >= 2:
+		await _click(click_at)
+		_check(_overlay.context.track.get("id", -1) != first_id, "clicking the same cell again tracks the next particle")
+	await _click(_label("Status").get_global_rect().get_center())
+	_check(not _overlay.context.track.is_empty(), "a click on the panel is not a track click")
+	_check(_overlay.run_command("track").begins_with("tracking #"), "'track' shows the tracked path again")
+
+	if not session.is_finished:
+		session.begin_plan()
+		session.resolve_pulse()
+		await _frames(3)
+		_check(marks.track_cell_count() == 0, "a newer turn drops the old track from the board")
+	_check(_overlay.run_command("track off").contains("cleared") and _overlay.context.track.is_empty(), "track off")
+	if track_box != null:
+		track_box.button_pressed = false
+	_overlay.toggle_panel()
+	await _frames(3)
+	_check(not marks.visible, "with both tools off the Marks layer hides again")
+	_events.set(&"current_session", null)
+	_events.set(&"current_board", null)
+	board.queue_free()
 	await _frames(1)
 
 
