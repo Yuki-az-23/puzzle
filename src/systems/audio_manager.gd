@@ -14,8 +14,8 @@ extends Node
 ## Extras: play_pitched(), play_delayed(), has_sfx(), get_sfx_names(),
 ## get_stream(), is_synthesis_finished(), synthesize_all(),
 ## set_music_enabled(), is_music_playing(), reset_rate_limits(),
-## get_active_voice_count(), level_complete_sound(), bind(); play_counts / skip_counts for the debug
-## overlay.
+## get_active_voice_count(), level_complete_sound(), chord_pitch(),
+## collect_pitch(), bind(); play_counts / skip_counts for the debug overlay.
 ##
 ## Sound effect names (keys of SOUNDS):
 ##   ui_press, ui_focus                  button activated / focus moved
@@ -91,8 +91,13 @@ extends Node
 ## get_music_key() is the key heard most (C while the music is off). The
 ## collect pluck uses that key's major pentatonic (COLLECT_SEMITONES /
 ## COLLECT_SEMITONES_F) and the chords (combos, perfect turn, near miss,
-## every level-complete phrase) are raised a fourth (KEY_F_PITCH) in F, so effects stay
-## consonant with the music.
+## every level-complete phrase) are raised a fourth (KEY_F_PITCH) in F, so
+## effects stay consonant with the music. A sound with a sung vowel is not
+## raised by playing it faster, which would raise its formants too and change
+## the vowel: play_pitched() asked for one of AudioSynth.KEY_F_VARIANTS at
+## KEY_F_PITCH plays that sound's F variant at its own pitch instead (notes a
+## fourth up, formants unchanged). Rate limits, voices and play_counts still
+## go by the sound's own name.
 ##
 ## Polyphony: POOL_SIZE players. Every sound has a minimum interval between
 ## two plays, a priority and a voice limit (see SOUNDS). When all players are
@@ -100,11 +105,11 @@ extends Node
 ## important than everything playing is dropped. Many voices at once are
 ## turned down a little (DUCK_*), so a 30-particle cascade does not clip.
 ##
-## Synthesis takes about 450 ms in total (measured headless, music included),
-## so it is spread over frames (WARMUP_BUDGET_USEC per frame, a few seconds in
-## all) and startup does not stall; a sound that is needed earlier is
-## finished on the spot (at most about 45 ms, for the sung World 5 phrase and
-## the perfect-turn chord with its vowel pad).
+## Synthesis takes about 500 ms in total (measured headless, music and the F
+## variants included), so it is spread over frames (WARMUP_BUDGET_USEC per
+## frame, a few seconds in all) and startup does not stall; a sound that is
+## needed earlier is finished on the spot (at most about 45 ms, for the sung
+## World 5 phrase and the perfect-turn chord with its vowel pad).
 
 const AudioSynth := preload("res://src/systems/audio_synth.gd")
 const EntropyMood := preload("res://src/systems/entropy_mood.gd")
@@ -123,7 +128,7 @@ const MUSIC_F_BUS: StringName = &"MusicF"
 ## How fast the mood position (-1..1) may move, per second.
 const MOOD_RAMP_PER_SEC: float = 0.5
 ## Pitch scale that moves a C major sound to F major (up a fourth).
-const KEY_F_PITCH: float = 1.3348398541700344
+const KEY_F_PITCH: float = AudioSynth.KEY_F_PITCH
 ## Chords synthesised in C that are raised by KEY_F_PITCH while the music is
 ## in F (the collect pluck has its own scale, COLLECT_SEMITONES_F).
 const KEYED_SOUNDS: Array[StringName] = [
@@ -296,8 +301,7 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS  # menus keep their sounds while paused
 	_ensure_buses()
 	_build_players()
-	_pending.assign(AudioSynth.SFX_NAMES)
-	_pending.append_array(AudioSynth.MUSIC_LAYERS)
+	_pending.assign(_all_sounds())
 	if auto_bind:
 		bind(get_node_or_null(^"/root/GameEvents"), get_node_or_null(^"/root/SaveManager"), get_node_or_null(^"/root/AudioInit"))
 	else:
@@ -322,8 +326,10 @@ func play(sfx: StringName) -> void:
 
 
 ## Plays `sfx` with a pitch scale (1.0 = as synthesised) and a linear volume
-## factor. Returns true when the sound started; false when it is unknown, was
-## played too recently, lost to more important sounds, or audio is not ready.
+## factor. At KEY_F_PITCH a sound with an F variant (AudioSynth.KEY_F_VARIANTS)
+## plays that variant unscaled, so its vowel keeps its formants. Returns true
+## when the sound started; false when it is unknown, was played too recently,
+## lost to more important sounds, or audio is not ready.
 func play_pitched(sfx: StringName, pitch_scale: float = 1.0, volume_linear: float = 1.0) -> bool:
 	if not SOUNDS.has(sfx):
 		if not _warned.has(sfx):
@@ -344,7 +350,13 @@ func play_pitched(sfx: StringName, pitch_scale: float = 1.0, volume_linear: floa
 		_count(skip_counts, sfx)
 		return false
 
-	var stream: AudioStreamWAV = _stream_for(sfx)
+	var pitch: float = clampf(pitch_scale, 0.25, 4.0)
+	var stream_name: StringName = sfx
+	var variant: StringName = AudioSynth.KEY_F_VARIANTS.get(sfx, &"")
+	if variant != &"" and is_equal_approx(pitch, KEY_F_PITCH):
+		stream_name = variant
+		pitch = 1.0
+	var stream: AudioStreamWAV = _stream_for(stream_name)
 	if stream == null:
 		return false
 	var active: int = _active_voice_count(now)
@@ -353,7 +365,6 @@ func play_pitched(sfx: StringName, pitch_scale: float = 1.0, volume_linear: floa
 		_count(skip_counts, sfx)
 		return false
 
-	var pitch: float = clampf(pitch_scale, 0.25, 4.0)
 	var duck_db: float = maxf(DUCK_DB_PER_VOICE * float(maxi(active - DUCK_FREE_VOICES, 0)), DUCK_FLOOR_DB)
 	var player: AudioStreamPlayer = _players[voice]
 	player.stream = stream
@@ -442,23 +453,22 @@ func is_music_playing() -> bool:
 	return _music_started
 
 
-## True when every sound effect and music layer has been synthesised.
+## True when every sound effect, F variant and music layer has been
+## synthesised.
 func is_synthesis_finished() -> bool:
-	return _pending.is_empty() and _streams.size() >= AudioSynth.SFX_NAMES.size() + AudioSynth.MUSIC_LAYERS.size()
+	return _pending.is_empty() and _streams.size() >= _all_sounds().size()
 
 
 ## Synthesises everything that is still missing, right now (blocks for a few
 ## hundred milliseconds; meant for tests and loading screens).
 func synthesize_all() -> void:
-	for sound: StringName in AudioSynth.SFX_NAMES:
+	for sound: StringName in _all_sounds():
 		_stream_for(sound)
-	for layer: StringName in AudioSynth.MUSIC_LAYERS:
-		_stream_for(layer)
 	_pending.clear()
 
 
-## The synthesised stream of a sound effect or music layer (made now when it
-## is not ready yet); null for an unknown name.
+## The synthesised stream of a sound effect, F variant or music layer (made
+## now when it is not ready yet); null for an unknown name.
 func get_stream(sound: StringName) -> AudioStreamWAV:
 	return _stream_for(sound)
 
@@ -517,7 +527,8 @@ func level_complete_sound(summary: Dictionary) -> StringName:
 
 
 ## Pitch scale that puts the chord `sfx` in the current key: KEY_F_PITCH for
-## KEYED_SOUNDS while the music is in F, otherwise 1.0.
+## KEYED_SOUNDS while the music is in F, otherwise 1.0. (play_pitched() turns
+## KEY_F_PITCH into the F variant for the sounds that have one.)
 func chord_pitch(sfx: StringName) -> float:
 	if KEYED_SOUNDS.has(sfx) and get_music_key() == MusicKeyCycle.KEY_F:
 		return KEY_F_PITCH
@@ -999,6 +1010,17 @@ func _job_for(sound: StringName) -> AudioSynth.Job:
 	if job != null:
 		_jobs[sound] = job
 	return job
+
+
+# Every sound synthesis makes: the sound effects, their F variants and the
+# music layers.
+func _all_sounds() -> Array[StringName]:
+	var sounds: Array[StringName] = []
+	sounds.assign(AudioSynth.SFX_NAMES)
+	for variant: StringName in AudioSynth.KEY_F_VARIANTS.values():
+		sounds.append(variant)
+	sounds.append_array(AudioSynth.MUSIC_LAYERS)
+	return sounds
 
 
 func _keep(job: AudioSynth.Job) -> void:

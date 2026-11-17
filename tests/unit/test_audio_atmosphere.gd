@@ -298,9 +298,50 @@ func test_chords_follow_the_key() -> void:
 	# The world's level-complete phrase is raised a fourth in F too.
 	audio.reset_rate_limits()
 	_events.emit_signal(&"level_finished", {"outcome": &"win", "near_miss_bonus": 0, "level_number": 23})
-	var phrase_in_f: bool = false
+	# It sings, so in F it is its pre-rendered F variant at its own pitch
+	# (notes a fourth up, formants kept), not the C phrase played faster.
+	assert_eq(_player_pitch(audio, &"level_complete_5_f"), 1.0, "the World 5 phrase is played in F, as its F variant")
+	assert_eq(_player_pitch(audio, &"level_complete_5"), -1.0, "not the C phrase sped up")
+	assert_eq(audio.play_counts.get(&"level_complete_5", 0), 1, "counted under its own name")
+
+
+func test_sung_sounds_use_their_f_variant() -> void:
+	var audio: AudioManagerScript = _make()
+	_playing_audio(audio)
+	var result: FakeResult = FakeResult.new()
+	result.perfect = true
+	# In C: the perfect-turn chord as synthesised.
+	_events.emit_signal(&"turn_finished", result)
+	assert_eq(_player_pitch(audio, &"perfect_turn"), 1.0, "in C the C chord")
+	assert_eq(_player_pitch(audio, &"perfect_turn_f"), -1.0)
+	audio.reset_rate_limits()
+	_advance(audio, 3000)
+	# In F: the F variant, unscaled.
+	audio.key_cycle.stage = MusicKeyCycle.Stage.HOLD_F
+	audio.key_cycle.stage_length = 1000.0
+	_events.emit_signal(&"turn_finished", result)
+	assert_eq(_player_pitch(audio, &"perfect_turn_f"), 1.0, "in F the F variant at its own pitch")
+	assert_eq(audio.play_counts.get(&"perfect_turn", 0), 2, "both plays count as perfect_turn")
+	# The same rule for a direct call; other pitches still scale the C sound.
+	audio.reset_rate_limits()
+	_advance(audio, 3000)
+	assert_true(audio.play_pitched(&"perfect_turn", 1.5))
+	assert_eq(_player_pitch(audio, &"perfect_turn"), 1.5, "only the F transposition swaps in the variant")
+	audio.reset_rate_limits()
+	_advance(audio, 3000)
+	assert_true(audio.play_pitched(&"combo_5", AudioManagerScript.KEY_F_PITCH))
+	assert_near(_player_pitch(audio, &"combo_5"), AudioManagerScript.KEY_F_PITCH, "a chord without a voice is still pitch scaled")
+	# The variants are part of the warm-up.
+	for variant: StringName in AudioSynth.KEY_F_VARIANTS.values():
+		assert_not_null(audio.get_stream(variant), String(variant))
+	assert_true(audio.is_synthesis_finished())
+
+
+# Pitch scale of the player now holding the stream of `sound`; -1 when none.
+func _player_pitch(audio: AudioManagerScript, sound: StringName) -> float:
+	var stream: AudioStreamWAV = audio.get_stream(sound)
 	for child: Node in audio.get_children():
 		var player: AudioStreamPlayer = child as AudioStreamPlayer
-		if player != null and player.stream == audio.get_stream(&"level_complete_5"):
-			phrase_in_f = is_equal_approx(player.pitch_scale, AudioManagerScript.KEY_F_PITCH)
-	assert_true(phrase_in_f, "the World 5 phrase is played in F")
+		if player != null and player.bus == &"SFX" and player.stream == stream and stream != null:
+			return player.pitch_scale
+	return -1.0
