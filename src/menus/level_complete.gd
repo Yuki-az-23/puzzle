@@ -180,6 +180,9 @@ var _tab_bar: HBoxContainer = null
 ## The last outcome column fit: (normal column width, inner width, compact 1/0).
 var _outcome_fit: Vector3 = Vector3.ZERO
 var _tab_hint: RichTextLabel = null
+## The spacer before the tab hint, shown and hidden with it (a shown spacer
+## adds a separation to the tab bar's width).
+var _tab_spacer: Control = null
 var _tab_group: ButtonGroup = null
 ## Tab ids, their buttons and their pages (ScrollContainers), in order.
 var _tab_ids: Array[StringName] = []
@@ -666,10 +669,11 @@ func _add_tab(id: StringName, page: ScrollContainer, holder: PanelContainer) -> 
 func _build_tab_hint() -> void:
 	if _tab_ids.size() < 2 or OS.has_feature("web"):
 		return
-	var spacer: Control = Control.new()
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_tab_bar.add_child(spacer)
+	_tab_spacer = Control.new()
+	_tab_spacer.name = "TabHintSpacer"
+	_tab_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_tab_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tab_bar.add_child(_tab_spacer)
 	_tab_hint = Keycap.make_rich_label(_caption_base())
 	_tab_hint.name = "TabHint"
 	_tab_hint.size_flags_horizontal = Control.SIZE_SHRINK_END
@@ -1509,6 +1513,7 @@ func _restyle() -> void:
 	if _tab_hint != null:
 		# Large type needs the room for the tabs themselves.
 		_tab_hint.visible = scale <= DISPLAY_MAX_SCALE and not compact
+		_tab_spacer.visible = _tab_hint.visible
 	_fill_tab_hint()
 	_fit_outcome_column(column, inner, compact)
 	_fit_heading()
@@ -1530,15 +1535,17 @@ func _restyle() -> void:
 ## panel never grows past the window at large font scales. When even that is
 ## not enough (wide stars at font scale 2.0), the tabs share what is left
 ## and cut their words with "..." (the full name stays in the tooltip and
-## the accessible name). It runs again when the tab bar's minimum size
-## changes (_refit_outcome()).
+## the accessible name). The tabs' width is the tab bar's own minimum (its
+## separations and whole-pixel rounding included), plus what clipped tabs
+## need to show their whole names. It runs again when the tab bar's minimum
+## size changes (_refit_outcome()).
 func _fit_outcome_column(column: float, inner: float, compact: bool) -> void:
 	_outcome_fit = Vector3(column, inner, 1.0 if compact else 0.0)
 	var clip: bool = false
 	if compact and _tab_bar.visible:
-		var tabs: float = float(UiStyle.SPACE_1 * maxi(0, _tabs.size() - 1))
+		var tabs: float = _tab_bar.get_combined_minimum_size().x
 		for tab: Button in _tabs:
-			tabs += _tab_full_width(tab)
+			tabs += _tab_full_width(tab) - tab.get_combined_minimum_size().x
 		var trace: Control = _columns.get_node_or_null("Trace") as Control
 		var spare: float = inner - float(UiStyle.SPACE_4) * 2.0 - (trace.get_combined_minimum_size().x if trace != null else 0.0) - tabs
 		var fitted: float = roundf(clampf(spare, OUTCOME_MIN_COMPACT, column))

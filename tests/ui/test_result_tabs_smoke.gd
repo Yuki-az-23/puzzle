@@ -9,8 +9,9 @@ extends SceneTree
 ## bar, a failure without an analysis keeps the generic reasons on its own
 ## tab); the tabs' screen-reader names ("..., tab 2 of 2, selected");
 ## Ctrl+Tab / Ctrl+Shift+Tab from anywhere; Left/Right on the tab bar and
-## Down into the page; every button on screen and the panel inside the
-## window (no page scroll) at font scale 1.0, at 2.0 and in high contrast.
+## Down into the page; every button on screen, the panel inside the window
+## and the page no wider than it (no page scroll) at font scale 1.0, at 2.0
+## (failure on both tabs and a 2-star win, normal and high contrast).
 ## Then all of it again on a 960x540 window (the compact layout, spec
 ## 15.16), where the buttons must also stay at least 44 px tall. A 2-star
 ## win whose missed pattern has no operators (a perfect turn, spec 15.17)
@@ -320,6 +321,11 @@ func _check_fits(where: String) -> void:
 	var panel: Control = _find("Panel") as Control
 	var inside: bool = panel != null and view.grow(1.0).encloses(panel.get_global_rect())
 	_check(inside, "the panel fits the window %s (%s in %s)" % [where, str(panel.get_global_rect()) if panel != null else "?", str(view.size)])
+	# The page (the margin around the panel) must not need more than the
+	# window: a wider minimum pushes the panel's right margin off screen.
+	var page: Control = _find("Margin") as Control
+	var page_width: float = maxf(page.size.x, page.get_combined_minimum_size().x) if page != null else INF
+	_check(page_width <= view.size.x + 0.5, "the page is no wider than the window %s (%.0f in %.0f)" % [where, page_width, view.size.x])
 	var count: int = 0
 	var all_in: bool = true
 	for button_name: String in BUTTONS:
@@ -570,6 +576,21 @@ func _test_large_font_and_contrast() -> void:
 	await _frames(3)
 	_check_pattern_block("at font scale 2.0", (perfect["analysis"] as Dictionary).get("pattern", {}))
 	_check_fits("with a pattern without operators at font scale 2.0")
+	# Normal contrast too (the tab bar and its separations set the width):
+	# a failure on both tabs and a 2-star win.
+	_settings.call(&"set_high_contrast", false)
+	await _frames(2)
+	await _navigate(&"level_complete", _params(session, true))
+	await _frames(3)
+	screen = _screen()
+	if screen != null:
+		_check_fits("on a failure's What went wrong at font scale 2.0 in normal contrast")
+		screen.call(&"open_tab", &"summary")
+		await _frames(3)
+		_check_fits("on a failure's Summary at font scale 2.0 in normal contrast")
+	await _navigate(&"level_complete", win)
+	await _frames(3)
+	_check_fits("on a 2-star win at font scale 2.0 in normal contrast")
 	_settings.call(&"set_font_scale", 1.0)
 	_settings.call(&"set_high_contrast", false)
 	await _frames(3)
