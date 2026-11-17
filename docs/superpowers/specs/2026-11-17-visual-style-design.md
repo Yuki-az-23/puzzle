@@ -269,22 +269,29 @@ Set `theme_type_variation` to the constant; the name string is the same as the c
 | (none) | Button | `surface.raised`, 2 px `line.control`, cut 6; hover `surface.hover` + accent edge; disabled `surface.panel`, `text.disabled` |
 | `BUTTON_PRIMARY` (`ButtonPrimary`) | Button | fill `action.primary`, text `on.primary`, height 56 |
 | `BUTTON_PULSE` (`ButtonPulse`) | Button | `action.pulse` edge and tint |
+| `BUTTON_PULSE_COMPACT` (`ButtonPulseCompact`) | `BUTTON_PULSE` | the Pulse / Skip key of the compact HUD: 4 px vertical padding, so it stays one 44–46 px row beside the timer |
+| `BUTTON_RAIL` (`ButtonRail`) | Button | the HUD's small buttons (Hint, Restart, Menu, Settings, Rotate, Remove, the mistakes toggle): the base button's look with rail button text (15 x font scale) and 6 px vertical padding; 44 px tall |
 | `BUTTON_DANGER` (`ButtonDanger`) | Button | edge and text `status.danger` |
 | `BUTTON_QUIET` (`ButtonQuiet`) | Button | no fill or edge until hover / focus |
 | `BUTTON_CARD`, `BUTTON_CARD_DIM` | Button | level card, cut 12, 2 px `line.control` edge; dim (locked) has a darker fill, never a translucent modulate |
 | `BUTTON_TAB` (`ButtonTab`) | Button | a tab, top corners cut, `line.control` edge; active (pressed) = `surface.raised` fill with a 2 px accent edge. `UiStyle.style_led_tab(button, lit)` adds the LED space and draws an LED that is lit on the selected tab, so selection is never colour alone (also in HC, where both edges are white) |
 | `PANEL_CHAMFER`, `PANEL_RAIL` | PanelContainer | `surface.panel`, 1 px `line.subtle` (2 px `line.control` in HC), cut 12 on the top-left and bottom-right corners; padding 24 / 16 |
+| `PANEL_RAIL_COMPACT` (`PanelRailCompact`) | PanelContainer | the rail in the compact layout: cut 8, padding 10 / 8 (`COMPACT_RAIL_PAD`, `COMPACT_RAIL_PAD_Y`) |
 | `PANEL_ROW`, `PANEL_ROW_ACTIVE` | PanelContainer | settings / mistake row, `line.control` edge; active has the focus ring |
 | `PANEL_NOTE`, `PANEL_INSET` | PanelContainer | notes (also the screen-reader text toast and the board's flash plate), sunken areas (`line.control` edge) |
 | `CHIP` (`Chip`) | PanelContainer | cut 4, 1 px edge, padding 4/8 |
 | `KEYCAP` (`Keycap`) | PanelContainer | keycap box with a raised bottom edge |
 | `LABEL_BODY`, `LABEL_CAPTION`, `LABEL_MUTED`, `LABEL_ACCENT`, `LABEL_GOOD`, `LABEL_DANGER`, `LABEL_WARN` | Label | type step and colour |
 | `LABEL_NUMERIC`, `LABEL_NUMERIC_LARGE` | Label | JetBrains Mono |
+| `LABEL_SECTION` (`LabelSection`) | Label | a HUD section title ("OPERATORS"): the section step (12, mono capitals), `text.secondary` |
+| `LABEL_STATUS`, `LABEL_STATUS_ERROR` | Label | the HUD status line: caption step in `text.secondary`, or `status.danger` for a refused action |
+| `LABEL_READOUT_ACCENT`, `LABEL_READOUT_GOOD` | Label | the score's combo line: small mono readouts in `accent` (multiplier) / `status.good` (gain) |
+| `LABEL_STEP` (`LabelStep`) | Label | "Step 2 of 5" under the tutorial picture: JetBrains Mono, numeric step |
 | `HEADER_SMALL`, `HEADER_LARGE`, `HEADER_TITLE`, `HEADER_DISPLAY` | Label | heading, title, display steps |
 
 Base types styled directly: Label, RichTextLabel, Button, OptionButton, MenuButton, CheckButton, CheckBox, PanelContainer, Panel, separators, box containers, TabContainer, TabBar, sliders, scroll bars, ScrollContainer, LineEdit, ProgressBar, tooltips, PopupMenu, PopupPanel.
 
-Box builders for code that draws or overrides: `UiStyle.box(fill, edge, edge_width, cut, pad_h, pad_v, corners)`, `button_box(kind, state, tint)` (kinds `button`, `primary`, `pulse`, `danger`, `quiet`, `card`, `card_dim`, `tab`; states `normal`, `hover`, `pressed`, `hover_pressed`, `disabled`, `focus`), `button_font_colors(kind)`, `panel_box(kind)` (`panel`, `rail`, `row`, `row_active`, `note`, `inset`, `chip`, `keycap`, `tooltip`, `clear`), `focus_box(cut, corners)`. Lit details: `draw_led()`, `draw_scanlines()`, `glow_color()`, `style_led_tab()`, `chevron_texture()` (the OptionButton arrow, drawn as a 45° chevron so no glyph is needed).
+Box builders for code that draws or overrides: `UiStyle.box(fill, edge, edge_width, cut, pad_h, pad_v, corners)`, `button_box(kind, state, tint)` (kinds `button`, `primary`, `pulse`, `danger`, `quiet`, `card`, `card_dim`, `tab`; states `normal`, `hover`, `pressed`, `hover_pressed`, `disabled`, `focus`), `button_font_colors(kind)`, `panel_box(kind)` (`panel`, `rail`, `rail_compact`, `row`, `row_active`, `note`, `inset`, `chip`, `keycap`, `tooltip`, `clear`), `focus_box(cut, corners)`. Lit details: `draw_led()`, `draw_scanlines()`, `glow_color()`, `style_led_tab()`, `chevron_texture()` (the OptionButton arrow, drawn as a 45° chevron so no glyph is needed).
 
 ---
 
@@ -623,9 +630,19 @@ Built:
 
 Left as it is (judged out of scope of the review):
 
-- The hint chip (`hint_overlay.gd`) can cover a source on the top row: the overlay only knows the grid rectangle, not where the pieces are; moving it needs the board to pass piece positions.
-- Several HUD widgets still set per-node overrides from the kits rather than `theme_type_variation`; `restyle_tree()` / `style_tree()` stay until they do.
-- The 960×540 compact layout (question 11).
+- ~~The hint chip (`hint_overlay.gd`) can cover a source on the top row.~~ **Done (2026-11-17).** The board passes the overlay the cells that hold a piece or a wall, the cells the predicted paths cross (weighed half a piece) and its own screen area left of the HUD panel (`HintOverlay.set_board()`, and the keyboard cursor's cell through `set_cursor()`, so the chip moves off the cursor; called by `_tell_hint_board()` before every `show_plan()` and after every layout). `HintOverlay.choose_chip_rect()` (static, pure) tries above, below, left and right of the hinted cell (or BROAD region), then the top and bottom edges of the grid, then a scan of the area nearest the target, and takes the first spot that covers no piece and none of the hint's own marks (hinted cell, the cell its arrow points into, a move's start cell, the BROAD region and path, the SOLVED / LOST badge); with no free spot, the least covering one (marks weigh 4x). Screen-reader text is unchanged. Tests: `tests/unit/test_hint_chip_place.gd`, part 4 of `tests/ui/test_hint_smoke.gd` (every level's first hint at each tier, plus a hint under a top-row source on every level that has one) and part 5 (font scale 2.0 at 960×540 and 1024×576: the chip stays in its area and off the rail, its buttons on screen).
+- ~~Several HUD widgets still set per-node overrides from the kits rather than `theme_type_variation`.~~ **Done (2026-11-17).** The HUD rail, its buttons, section titles, status line, readouts and the tutorial's step label take their look from the variations in 3.4 (`BUTTON_RAIL`, `BUTTON_PULSE(_COMPACT)`, `PANEL_RAIL(_COMPACT)`, `LABEL_SECTION`, `LABEL_STATUS(_ERROR)`, `LABEL_READOUT_*`, `LABEL_STEP`), so high contrast, the colour-blind modes and the font scale reach them through the Theme. Board and particle colours (semantic) still come from `ThemePalette`; `restyle_tree()` stays for the widgets that draw themselves.
+- ~~The 960×540 compact layout (question 11).~~ **Done (2026-11-17)**, see 7.1.
+
+### 7.1 Compact layout (960×540 up to 1280×720; spec 15.16)
+
+Main sets `Window.content_scale_size` to `UiStyle.content_base_size(window_px, screen_scale)`, with the window measured in points (pixels divided by `DisplayServer.screen_get_scale()`; re-fitted on `size_changed` and `dpi_changed`): 1280×720 scaled up on larger windows, the window itself at scale 1 between 960×540 and 1280×720, 960×540 scaled down below that. A screen is compact when `UiStyle.is_compact(view)` (below 1280×720 in either direction); gaps come from `UiStyle.compact_or()` and the `COMPACT_*` constants. Touch targets stay at least 44 px and no text goes below `MIN_TEXT_PX` (12). Grid cells keep 44 px at font scale 1.0; at 2.0 the wider rail leaves a 12-column grid 38 px cells at 960×540.
+
+- **HUD:** `PANEL_RAIL_COMPACT`, the rail at least `COMPACT_RAIL_MIN` (400) wide and as narrow as the info needs, so 12×12 grids keep 44 px cells; the level name `HEADER_SMALL`, the score `LABEL_NUMERIC`; compact combos, gauge bars (10 px) and wave chips (13 px text, 22 px icons); the tray draws the tile beside its count with the shortcut keycap under the count, never over the tile (falls back to the tall tray when it does not fit); the timer becomes one 12 px line left of Pulse (`BUTTON_PULSE_COMPACT`), with a vertical fallback when "Skip" + timer do not fit; the mistakes toggle joins Rotate / Remove so the button row stays one row; the status line is one line, and takes a second when its text needs one and the info block still fits, cut with "…" past that, with its full text in the tooltip and the accessible name; a focused mistakes toggle keeps the focus when it moves between rows. The info block needs no scrolling on any level at font scale 1.0.
+- **Board:** margin `COMPACT_BOARD_MARGIN` (6). The hint chip stays inside the board's area left of the rail: it lays out on one row, else puts its buttons on a second row, else stacks them (`HintOverlay.chip_layout()`).
+- **Tutorial:** when the panel would not fit, compact spacing (margins 6, gaps 6, Next 44 px, picture at least 72 px); then the panel may cover the HUD for width; at large font scales the title line is dropped and the words wrap to two lines. The bottom stays 4 px inside the window.
+- **Title:** smaller frame margins and column gap; the title's type shrinks and the pitch wraps narrower so the panel stays inside the window's width at any font scale. **Level select:** smaller margins, long names end in "…" (full name in tooltip and accessible name); the list scrolls. **Settings:** fits as at 1280×720 (Controls scrolls). **Result:** page margins 16 / 12, columns 16 apart, heading at the title step, no Ctrl+Tab hint; at large font scales the outcome column narrows (down to 220 px), the heading's type shrinks until its longest word fits, and, if still needed, the tabs cut their names with "…". The [label, value] grids wrap their labels before they break a word or number.
+- **Tests:** `test_hud_layout_smoke.gd` (every level, every wave at 960×540, font scale 2.0, every tutorial step at font scale 1.0 and 2.0), `test_menus_smoke.gd`, `test_settings_tabs_smoke.gd` and `test_result_tabs_smoke.gd` (a 960×540 pass each), and unit tests for the helpers in `test_ui_style.gd`.
 
 ---
 
@@ -644,10 +661,10 @@ Decided by the implementer (see 3.0; the owner may overrule):
 3. **Accent colour:** violet #b17cff with a lime signal #a8f04a, both far from every operator and particle hue; under protanopia and deuteranopia a leaf-green accent #88d070 and a pale lime signal #ddff99. Pulse and "good" use the signal lime, "warn" is orchid #f0a6ff (amber #c86818 / magenta #e818f0 in the colour-blind modes), stars are pale gold #fff1c2 (3.0, call 1).
 12. **Reduced motion:** no glow and no scanlines at all (3.0, call 2), rather than a held glow.
 4. **High-contrast primary button:** white fill, black text; the focus ring stays yellow #ffe14d, so the ring-swap special case is gone.
+11. **Smaller screens:** yes, compact rules (spec 15.16, section 7.1). Stretching 1280×720 down to 960×540 shrinks every target to 33 px and 12 px text to 9 px, below the accessibility floor; the compact layout keeps 44 px targets and 12 px text instead. Below 960×540 the 960×540 layout is scaled down.
 
 Still open:
 
 5. **Status strip under the board:** acceptable that the grid shrinks from 57 to 54 px cells on 12×12 levels to make room, or should the status stay in the rail (and the rail scroll on the largest levels)?
 9. **Section titles:** drop the all-caps HUD section titles for sentence case (proposed)?
 10. **Light theme:** is a light mode wanted at all, now or later?
-11. **Smaller screens:** should 960×540 get its own compact layout rules in 15.16, or is 1280×720 with stretch enough?

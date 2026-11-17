@@ -39,7 +39,18 @@ extends RefCounted
 ##                  BUTTON_*, PANEL_*, LABEL_*, HEADER_* constants, CHIP and
 ##                  KEYCAP; TabContainer, TabBar, sliders, scroll bars, check
 ##                  buttons, option buttons, popups, line edits, progress bars,
-##                  rich text and tooltips are styled as base types.
+##                  rich text and tooltips are styled as base types. The HUD
+##                  and board use variations too (BUTTON_RAIL, BUTTON_PULSE /
+##                  BUTTON_PULSE_COMPACT, PANEL_RAIL / PANEL_RAIL_COMPACT,
+##                  LABEL_SECTION, LABEL_STATUS(_ERROR), LABEL_READOUT_*,
+##                  LABEL_STEP) instead of per-control overrides.
+##   Compact layout content_base_size(window_px, screen_scale) is the logical
+##                  size Main gives the window (measured in points, so HiDPI
+##                  screens behave like any other); is_compact(view) is true below 1280x720 (down
+##                  to COMPACT_MIN_WIDTH x COMPACT_MIN_HEIGHT, spec 15.16);
+##                  compact_or(view, normal, compact) picks a gap by layout;
+##                  the COMPACT_* constants are the compact rail, gaps, board
+##                  margin and primary button height (never below SIZE_TARGET).
 ##   Motion         motion(sec) is 0 under reduced motion; glow_level(t) is the
 ##                  slow breathing of lit chrome (one cycle per half music
 ##                  phrase, never a flash; constant under reduced motion);
@@ -239,7 +250,13 @@ const TYPE_SCALE: Dictionary = {
 	&"numeric": [16, 24, WEIGHT_MEDIUM, true],
 	&"numeric.large": [22, 28, WEIGHT_BOLD, true],
 	&"keycap": [14, 20, WEIGHT_BOLD, true],
+	# HUD rail readouts: section titles ("OPERATORS") and the combo line.
+	&"section": [12, 16, WEIGHT_BOLD, true],
+	&"numeric.small": [13, 18, WEIGHT_BOLD, true],
 }
+## Base text size of the HUD rail's small buttons (Rotate, Remove, Hint,
+## Restart, Menu, Settings): between caption and label, so four fit a row.
+const RAIL_BUTTON_PX: int = 15
 ## No text is drawn smaller than this, at any font scale.
 const MIN_TEXT_PX: int = 12
 const FONT_SCALE_MIN: float = 0.8
@@ -266,6 +283,32 @@ const SIZE_RAIL_MAX: float = 480.0
 const SIZE_CONTENT_MAX: float = 960.0
 const BASE_WIDTH: float = 1280.0
 const BASE_HEIGHT: float = 720.0
+
+## Compact layout (visual style spec, question 11; spec 15.16): a window
+## smaller than the 1280x720 design size, down to COMPACT_MIN_WIDTH x
+## COMPACT_MIN_HEIGHT, is laid out at its own size at scale 1 (Main sets the
+## window's content_scale_size from content_base_size()), so text keeps its
+## real size; below that the 960x540 layout is scaled down. Screens that are
+## compact (is_compact()) use the COMPACT_* values.
+const COMPACT_MIN_WIDTH: float = 960.0
+const COMPACT_MIN_HEIGHT: float = 540.0
+## The HUD rail's padding (left and right, top and bottom), gap between its
+## parts and distance from the window edge in the compact layout (SPACE_4,
+## SPACE_4, 6 and 8 otherwise).
+const COMPACT_RAIL_PAD: float = 10.0
+const COMPACT_RAIL_PAD_Y: float = 8.0
+const COMPACT_GAP: int = SPACE_1
+const COMPACT_EDGE: float = 4.0
+## Narrowest compact rail: the four rail buttons fit one row, Rotate, Remove
+## and the mistakes toggle fit the edit row, and the compact timer fits
+## beside the Skip key; a 12 x 12 grid keeps 44 px cells beside it at
+## 960 x 540.
+const COMPACT_RAIL_MIN: float = 400.0
+## Board margin in the compact layout (16 otherwise): small enough that the
+## 12-row grid of level 25 keeps 44 px cells in a 540 px tall window.
+const COMPACT_BOARD_MARGIN: float = 6.0
+## Primary buttons (Pulse) in the compact layout: the touch target, not 56.
+const COMPACT_BUTTON_PRIMARY: float = SIZE_TARGET
 
 ## 45-degree corner cuts: chips, keycaps, pips / buttons, rows, tabs / panels,
 ## cards, dialogs.
@@ -305,8 +348,16 @@ const BUTTON_QUIET: StringName = &"ButtonQuiet"
 const BUTTON_CARD: StringName = &"ButtonCard"
 const BUTTON_CARD_DIM: StringName = &"ButtonCardDim"
 const BUTTON_TAB: StringName = &"ButtonTab"
+## The HUD rail's small buttons: the plain console button at RAIL_BUTTON_PX
+## with 6 px vertical padding (still >= SIZE_TARGET tall).
+const BUTTON_RAIL: StringName = &"ButtonRail"
+## The Pulse key of the compact HUD: BUTTON_PULSE with 4 px vertical padding,
+## so its row is SIZE_TARGET (44 px) tall.
+const BUTTON_PULSE_COMPACT: StringName = &"ButtonPulseCompact"
 const PANEL_CHAMFER: StringName = &"PanelChamfer"
 const PANEL_RAIL: StringName = &"PanelRail"
+## The rail with COMPACT_RAIL_PAD / COMPACT_RAIL_PAD_Y padding (compact layout).
+const PANEL_RAIL_COMPACT: StringName = &"PanelRailCompact"
 const PANEL_ROW: StringName = &"PanelRow"
 const PANEL_ROW_ACTIVE: StringName = &"PanelRowActive"
 const PANEL_NOTE: StringName = &"PanelNote"
@@ -326,18 +377,26 @@ const HEADER_SMALL: StringName = &"HeaderSmall"
 const HEADER_LARGE: StringName = &"HeaderLarge"
 const HEADER_TITLE: StringName = &"HeaderTitle"
 const HEADER_DISPLAY: StringName = &"HeaderDisplay"
+## HUD rail labels: section titles (mono capitals, secondary), the status
+## line (caption, secondary / danger), score readouts (mono).
+const LABEL_SECTION: StringName = &"LabelSection"
+const LABEL_STATUS: StringName = &"LabelStatus"
+const LABEL_STATUS_ERROR: StringName = &"LabelStatusError"
+const LABEL_READOUT_ACCENT: StringName = &"LabelReadoutAccent"
+const LABEL_READOUT_GOOD: StringName = &"LabelReadoutGood"
+const LABEL_STEP: StringName = &"LabelStep"
 
 ## variation -> button kind of button_box().
 const BUTTON_VARIATIONS: Dictionary = {
 	&"ButtonPrimary": &"primary", &"ButtonPulse": &"pulse", &"ButtonDanger": &"danger",
 	&"ButtonQuiet": &"quiet", &"ButtonCard": &"card", &"ButtonCardDim": &"card_dim",
-	&"ButtonTab": &"tab",
+	&"ButtonTab": &"tab", &"ButtonRail": &"button",
 }
 ## variation -> panel kind of panel_box().
 const PANEL_VARIATIONS: Dictionary = {
 	&"PanelChamfer": &"panel", &"PanelRail": &"rail", &"PanelRow": &"row",
 	&"PanelRowActive": &"row_active", &"PanelNote": &"note", &"PanelInset": &"inset",
-	&"Chip": &"chip",
+	&"Chip": &"chip", &"PanelRailCompact": &"rail_compact",
 }
 ## variation -> [type step, colour token].
 const LABEL_VARIATIONS: Dictionary = {
@@ -355,6 +414,12 @@ const LABEL_VARIATIONS: Dictionary = {
 	&"HeaderTitle": [&"title", &"text.primary"],
 	&"HeaderDisplay": [&"display", &"text.primary"],
 	&"Keycap": [&"keycap", &"text.primary"],
+	&"LabelSection": [&"section", &"text.secondary"],
+	&"LabelStatus": [&"caption", &"text.secondary"],
+	&"LabelStatusError": [&"caption", &"status.danger"],
+	&"LabelReadoutAccent": [&"numeric.small", &"accent"],
+	&"LabelReadoutGood": [&"numeric.small", &"status.good"],
+	&"LabelStep": [&"numeric", &"text.primary"],
 }
 
 static var _fonts: Dictionary = {}
@@ -548,6 +613,31 @@ static func px(base: int) -> int:
 ## (ThemePalette.font_size, so every HUD and board label, uses it).
 static func text_px(base: int) -> int:
 	return maxi(MIN_TEXT_PX, roundi(float(base) * font_scale()))
+
+
+## The logical size (Window.content_scale_size) for a window of
+## `window_px` device pixels on a screen of `screen_scale` device pixels per
+## point (DisplayServer.screen_get_scale(): 2 on a Retina Mac, the
+## devicePixelRatio on the web, 1 elsewhere). The window is measured in
+## points / CSS px: the window itself at scale 1 between 960x540 and 1280x720
+## (keeping the 16:9 base), 1280x720 above that (scaled up), and 960x540
+## below it (scaled down). Pure.
+static func content_base_size(window_px: Vector2, screen_scale: float = 1.0) -> Vector2i:
+	var points: Vector2 = window_px / maxf(1.0, screen_scale)
+	var fit: float = minf(points.x / BASE_WIDTH, points.y / BASE_HEIGHT)
+	var s: float = clampf(fit, COMPACT_MIN_HEIGHT / BASE_HEIGHT, 1.0)
+	return Vector2i(roundi(BASE_WIDTH * s), roundi(BASE_HEIGHT * s))
+
+
+## True when a screen of logical size `view` is smaller than the 1280x720
+## design size in either direction: it then uses the compact layout. Pure.
+static func is_compact(view: Vector2) -> bool:
+	return view.x < BASE_WIDTH - 0.5 or view.y < BASE_HEIGHT - 0.5
+
+
+## A gap or margin: `normal` px, or `compact` px in the compact layout.
+static func compact_or(view: Vector2, normal: float, compact: float) -> float:
+	return compact if is_compact(view) else normal
 
 
 ## Size of a TYPE_SCALE step at the current font scale (>= MIN_TEXT_PX).
@@ -797,7 +887,8 @@ static func button_font_colors(kind: StringName = &"button") -> Dictionary:
 
 
 ## Panel StyleBox. `kind`: &"panel" (menus, dialogs; padding 24/20),
-## &"rail" (HUD; padding 16), &"row", &"row_active" (a focused/selected row:
+## &"rail" (HUD; padding 16), &"rail_compact" (the HUD in the compact
+## layout: COMPACT_RAIL_PAD / COMPACT_RAIL_PAD_Y, CUT_M), &"row", &"row_active" (a focused/selected row:
 ## focus.ring edge), &"note" (accent edge), &"inset" (a dark socket),
 ## &"chip" (wave chips, tags), &"keycap", &"tooltip", &"clear".
 static func panel_box(kind: StringName = &"panel") -> ChamferStyleBox:
@@ -810,6 +901,8 @@ static func panel_box(kind: StringName = &"panel") -> ChamferStyleBox:
 	match kind:
 		&"rail":
 			return box(color(&"surface.panel"), subtle, subtle_width, CUT_L, float(SPACE_4), float(SPACE_4), ChamferStyleBox.CORNERS_DIAGONAL)
+		&"rail_compact":
+			return box(color(&"surface.panel"), subtle, subtle_width, CUT_M, COMPACT_RAIL_PAD, COMPACT_RAIL_PAD_Y, ChamferStyleBox.CORNERS_DIAGONAL)
 		&"row":
 			return box(color(&"surface.panel"), control_edge, subtle_width, CUT_M, float(SPACE_4), 10.0)
 		&"row_active":
@@ -905,6 +998,21 @@ static func _build_buttons(t: Theme) -> void:
 	t.set_font_size(&"font_size", BUTTON_PRIMARY, type_px(&"label"))
 	t.set_font(&"font", BUTTON_PRIMARY, font(WEIGHT_BOLD))
 	t.set_font(&"font", BUTTON_PULSE, font(WEIGHT_BOLD))
+	# The Pulse key is the HUD's one big action: heading size.
+	t.set_font_size(&"font_size", BUTTON_PULSE, type_px(&"heading"))
+	# Rail buttons: smaller text and 6 px vertical padding (44 px tall).
+	t.set_font_size(&"font_size", BUTTON_RAIL, text_px(RAIL_BUTTON_PX))
+	for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled"]:
+		var rail_box: ChamferStyleBox = button_box(&"button", state)
+		rail_box.content_margin_top = 6.0
+		rail_box.content_margin_bottom = 6.0
+		t.set_stylebox(state, BUTTON_RAIL, rail_box)
+	t.set_type_variation(BUTTON_PULSE_COMPACT, BUTTON_PULSE)
+	for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled"]:
+		var pulse_box: ChamferStyleBox = button_box(BUTTON_VARIATIONS[BUTTON_PULSE], state)
+		pulse_box.content_margin_top = 4.0
+		pulse_box.content_margin_bottom = 4.0
+		t.set_stylebox(state, BUTTON_PULSE_COMPACT, pulse_box)
 	# Option buttons and menu buttons look like buttons.
 	for type_name: StringName in [&"OptionButton", &"MenuButton"]:
 		_apply_button(t, type_name, &"button")

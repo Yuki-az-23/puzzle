@@ -21,6 +21,9 @@ extends Control
 ## give the operator order each combo needs ("Perfect Loop: Adder, then
 ## Subtractor."). Sizes follow the font scale, colours ThemePalette; call
 ## apply_theme() after a change. The height follows the width it is given.
+## COMPACT (`compact`, set by the HUD's compact layout): the names at 12 px
+## (UiStyle.MIN_TEXT_PX) and a COMPACT_GAP between entries, so the rows are
+## shorter.
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
@@ -29,6 +32,8 @@ const UiStyle := preload("res://src/ui/ui_style.gd")
 const BASE_FONT: int = 14
 const HEADING_FONT: int = 12
 const GAP: float = 12.0
+const COMPACT_FONT: int = 12
+const COMPACT_GAP: float = 8.0
 
 ## Required combo ids, in level order.
 var goals: Array[StringName] = []
@@ -36,6 +41,12 @@ var goals: Array[StringName] = []
 var done: Array[StringName] = []
 
 var _layout_width: float = -1.0
+## The compact form (see the header).
+var compact: bool = false:
+	set(value):
+		if compact != value:
+			compact = value
+			_refresh()
 
 
 func _init() -> void:
@@ -118,7 +129,7 @@ func _refresh() -> void:
 
 
 func _font_px() -> int:
-	return ThemePalette.font_size(BASE_FONT)
+	return ThemePalette.font_size(COMPACT_FONT if compact else BASE_FONT)
 
 
 func _heading() -> String:
@@ -141,7 +152,7 @@ func _layout(width: float) -> Dictionary:
 			x = heading_w
 			y += line_h
 		entries.append(Rect2(x, y, w, line_h))
-		x += w + GAP
+		x += w + (COMPACT_GAP if compact else GAP)
 	return {"line_h": line_h, "heading_w": heading_w, "entries": entries, "height": y + line_h}
 
 

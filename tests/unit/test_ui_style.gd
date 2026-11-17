@@ -363,3 +363,41 @@ func _lab_f(t: float) -> float:
 
 func _delta_e(a: Vector3, b: Vector3) -> float:
 	return _lab(a).distance_to(_lab(b))
+
+
+# --- compact layout (spec 15.16) ---------------------------------------------
+
+func test_content_base_size_keeps_the_window_between_960_and_1280() -> void:
+	assert_eq(UiStyle.content_base_size(Vector2(1280, 720)), Vector2i(1280, 720), "the design size")
+	assert_eq(UiStyle.content_base_size(Vector2(1920, 1080)), Vector2i(1280, 720), "larger windows scale 1280x720 up")
+	assert_eq(UiStyle.content_base_size(Vector2(960, 540)), Vector2i(960, 540), "the smallest compact size is used at scale 1")
+	assert_eq(UiStyle.content_base_size(Vector2(1024, 600)), Vector2i(1024, 576), "a 1024x600 window keeps the 16:9 base at scale 1")
+	assert_eq(UiStyle.content_base_size(Vector2(640, 360)), Vector2i(960, 540), "smaller windows scale 960x540 down")
+
+
+func test_content_base_size_measures_hidpi_windows_in_points() -> void:
+	assert_eq(UiStyle.content_base_size(Vector2(2200, 1240), 2.0), Vector2i(1100, 619), "a 1100x620-point Retina window is compact at scale 1 in points")
+	assert_eq(UiStyle.content_base_size(Vector2(2560, 1440), 2.0), Vector2i(1280, 720), "1280x720 points is the design size")
+	assert_eq(UiStyle.content_base_size(Vector2(1920, 1080), 2.0), Vector2i(960, 540), "960x540 points is the smallest compact size")
+	assert_eq(UiStyle.content_base_size(Vector2(1100, 620), 0.5), UiStyle.content_base_size(Vector2(1100, 620)), "a scale below 1 counts as 1")
+
+
+func test_is_compact_below_the_design_size_in_either_direction() -> void:
+	assert_false(UiStyle.is_compact(Vector2(1280, 720)), "1280x720 is the normal layout")
+	assert_false(UiStyle.is_compact(Vector2(1600, 900)), "larger is the normal layout")
+	assert_true(UiStyle.is_compact(Vector2(960, 540)), "960x540 is compact")
+	assert_true(UiStyle.is_compact(Vector2(1280, 600)), "short is compact")
+	assert_true(UiStyle.is_compact(Vector2(1100, 720)), "narrow is compact")
+
+
+func test_compact_or_picks_by_layout() -> void:
+	assert_eq(UiStyle.compact_or(Vector2(1280, 720), 24.0, 8.0), 24.0, "the normal value at 1280x720")
+	assert_eq(UiStyle.compact_or(Vector2(960, 540), 24.0, 8.0), 8.0, "the compact value at 960x540")
+
+
+func test_compact_sizes_keep_targets_and_text() -> void:
+	assert_true(UiStyle.COMPACT_BUTTON_PRIMARY >= UiStyle.SIZE_TARGET, "compact buttons stay at least 44 px")
+	assert_eq(UiStyle.COMPACT_MIN_WIDTH, 960.0, "the compact layout goes down to 960 px wide")
+	assert_eq(UiStyle.COMPACT_MIN_HEIGHT, 540.0, "and 540 px high")
+	for step: StringName in UiStyle.TYPE_SCALE:
+		assert_true(UiStyle.type_px_at(step, 0.8) >= UiStyle.MIN_TEXT_PX, "%s never goes below MIN_TEXT_PX" % step)

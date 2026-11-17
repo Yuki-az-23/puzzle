@@ -44,6 +44,11 @@ const ANIMATION_SPEED: float = 45.0
 const ANNOUNCE_SETTLE_SEC: float = 0.6
 ## Extra space above the bars with balance hints, for the prediction diamond.
 const PREDICTION_GAP: float = 8.0
+## Height of each bar and the gap between them; compact sizes after them.
+const BAR: float = 13.0
+const BAR_GAP: float = 4.0
+const COMPACT_BAR: float = 10.0
+const COMPACT_BAR_GAP: float = 3.0
 
 var equilibrium_min: float = GameTypes.DEFAULT_EQUILIBRIUM_MIN
 var equilibrium_max: float = GameTypes.DEFAULT_EQUILIBRIUM_MAX
@@ -69,6 +74,13 @@ var _settle_current: float = -1.0
 var _settle_predicted: float = -1.0
 ## advice_inline() as of the last layout.
 var _inline_laid_out: bool = false
+## The compact form (set by the HUD's compact layout): thinner bars
+## (COMPACT_BAR px, COMPACT_BAR_GAP apart), the same labels, ticks and marks.
+var compact: bool = false:
+	set(value):
+		if compact != value:
+			compact = value
+			apply_theme()
 
 
 func _init() -> void:
@@ -180,13 +192,18 @@ static func advice_text(direction: int) -> String:
 func apply_theme() -> void:
 	var label_size: int = ThemePalette.font_size(14)
 	var small: int = ThemePalette.font_size(12)
-	var height: float = float(label_size) + float(small) * 1.4 + 52.0
+	var height: float = float(label_size) + float(small) * 1.4 + 52.0 + (_bars_height() - (BAR * 2.0 + BAR_GAP))
 	if balance_hints:
 		height += PREDICTION_GAP
 		if not advice_inline():
 			height += float(small) * 1.5 + 6.0
 	custom_minimum_size = Vector2(200.0, height)
 	queue_redraw()
+
+
+## The two bars with the gap between them.
+func _bars_height() -> float:
+	return COMPACT_BAR * 2.0 + COMPACT_BAR_GAP if compact else BAR * 2.0 + BAR_GAP
 
 
 ## True when the advice fits on the zone legend's line at the current width
@@ -321,8 +338,8 @@ func _draw() -> void:
 	# With hints, room above the bars for the prediction diamond, so it never
 	# touches the CHAOS / ORDER labels (at 0 or 100 it sits under them).
 	var top: float = float(label_size) + 8.0 + (PREDICTION_GAP if balance_hints else 0.0)
-	var bar_height: float = 13.0
-	var gap: float = 4.0
+	var bar_height: float = COMPACT_BAR if compact else BAR
+	var gap: float = COMPACT_BAR_GAP if compact else BAR_GAP
 	var meet: float = width * _shown / GameTypes.CHAOS_MAX
 	var chaos_rect: Rect2 = Rect2(0.0, top, width, bar_height)
 	var order_rect: Rect2 = Rect2(0.0, top + bar_height + gap, width, bar_height)

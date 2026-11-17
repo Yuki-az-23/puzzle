@@ -15,7 +15,7 @@ extends SceneTree
 ## - everything essential fits: the info block needs no scrolling, and the
 ##   level name, score, combos, gauge, wave readout, wave list, collectors,
 ##   status line, tray, Rotate / Remove, timer, Pulse and the button row all
-##   lie inside the 720 pixels;
+##   lie inside the 720 pixels and inside the window's width;
 ## - the star marks ("win", 2-star and 3-star score) are under the stars and
 ##   in the accessible description; the ScoreDisplay has the same height
 ##   with and without a combo multiplier and gain, so nothing below it jumps;
@@ -23,10 +23,21 @@ extends SceneTree
 ##   says "Turn", and the status line does not repeat it;
 ## - levels with "required_combos" show them (ComboGoals) as not done, and
 ##   the stored solution marks them done; other levels hide ComboGoals.
+## Then every level again, every wave, on a 960x540 frame (the compact
+## layout, spec 15.16): the same fit checks (no scrolling for the info
+## block), and also: every HUD button is at least 44 x 44 px, the grid's
+## cells are at least 44 px and lie left of the rail, the status line is at
+## most two lines (the longest placement message fits them without scrolling),
+## and the mistakes toggle shown after "Retry and show my mistakes"
+## keeps the button row on one row.
 ## Then a 1024x600 frame: the controls below the info block still fit, the
 ## grid stays left of the HUD, and the info block can scroll to its end.
-## Then font scale 2.0 at 1280x720: the controls still fit, and the info
-## block follows the focus (focus on the collector list scrolls it into view).
+## Then font scale 2.0 at 1280x720 and at 960x540: the controls still fit,
+## the rail stays on screen, and the info block follows the focus (focus on
+## the collector list scrolls it into view).
+## Last, every tutorial step of every level with a tutorial on a 960x540
+## frame at font scale 1.0 and 2.0: the tutorial panel and its buttons lie
+## inside the frame, and the Next button is at least 44 px tall.
 ##
 ## A check also fails when the engine logs an error. Exit code = number of
 ## failed checks (max 100). Settings go to a scratch file; the player's files
@@ -81,6 +92,8 @@ var _levels: Node = null
 var _settings: Node = null
 var _real_settings_path: String = ""
 var _real_save_path: String = ""
+var _long_status_runs: int = 0
+var _long_status_two_lines: int = 0
 
 
 func _initialize() -> void:
@@ -143,10 +156,21 @@ func _run() -> void:
 	var count: int = _levels.call("get_level_count")
 	_check(count == 25, "25 levels (%d)" % count)
 	for n: int in range(1, count + 1):
-		await _test_level(n)
+		await _test_level(n, Vector2(1280.0, 720.0))
+	for n: int in range(1, count + 1):
+		await _test_level(n, Vector2(960.0, 540.0))
+	_check(_long_status_two_lines * 2 >= _long_status_runs,
+		"960x540: a long status takes two lines on most levels (%d of %d)" % [_long_status_two_lines, _long_status_runs])
+	await _test_compact_mistakes(23)
 	await _test_small_frame(25)
 	await _test_small_frame(23)
-	await _test_large_font(23)
+	await _test_large_font(23, Vector2(1280.0, 720.0))
+	await _test_large_font(25, Vector2(960.0, 540.0))
+	for scale: float in [1.0, 2.0]:
+		_settings.call("set_font_scale", scale)
+		for n: int in range(1, count + 1):
+			await _test_tutorial_fit(n, Vector2(960.0, 540.0), scale)
+	_settings.call("set_font_scale", 1.0)
 	_finish()
 
 
@@ -234,6 +258,8 @@ func _check_fits(board: Control, label: String, bottom: float, level: LevelData)
 		var rect: Rect2 = node.get_global_rect()
 		if rect.end.y > bottom + 0.5 or rect.size.y < 1.0:
 			outside.append("%s ends at %.0f" % [node_name, rect.end.y])
+		elif rect.end.x > board.size.x + 0.5:
+			outside.append("%s ends at x %.0f, right of the window (%.0f)" % [node_name, rect.end.x, board.size.x])
 		elif not FIXED.has(node_name) and rect.end.y > scroll_rect.end.y + 0.5:
 			outside.append("%s ends at %.0f, under the info block (%.0f)" % [node_name, rect.end.y, scroll_rect.end.y])
 	_check(outside.is_empty(), "%s: every essential control is on screen %s" % [label, str(outside)])
@@ -315,22 +341,29 @@ func _check_combos(board: Control, label: String, level: LevelData, expect_done:
 # Tests
 # ----------------------------------------------------------------------------
 
-func _test_level(n: int) -> void:
-	_section("level %d at 1280x720" % n)
-	var board: Control = await _make_board(n, Vector2(1280.0, 720.0))
+func _test_level(n: int, frame: Vector2) -> void:
+	var at: String = "%dx%d" % [roundi(frame.x), roundi(frame.y)]
+	var bottom: float = frame.y
+	var compact: bool = frame.y < 719.5
+	_section("level %d at %s" % [n, at])
+	var board: Control = await _make_board(n, frame)
 	var session: GameSession = board.get("session") as GameSession
 	var level: LevelData = board.get("level") as LevelData
 	if session == null or level == null or _hud(board) == null:
 		_check(false, "level %d: board, session and HUD exist" % n)
 		await _free_board(board)
 		return
-	var label: String = "level %d plan" % n
+	var label: String = "level %d plan" % n if not compact else "level %d %s plan" % [n, at]
 	_check_one_readout(board, label, "Next wave")
-	_check_fits(board, label, 720.0, level)
+	_check_fits(board, label, bottom, level)
+	if compact:
+		_check_compact(board, label, level)
 	_check_score_marks(board, label, level)
 	_check_combos(board, label, level, false)
 
 	_check_score_height(board, label)
+	if compact:
+		await _check_long_status(board, label, bottom, level)
 
 	# Every wave: planning, mid-replay, and the planning right after the
 	# replay. play_solution_step() refreshes the HUD from the session, which
@@ -340,27 +373,92 @@ func _test_level(n: int) -> void:
 	while not session.is_finished and wave < 40:
 		wave += 1
 		if wave > 1:
-			label = "level %d wave %d plan" % [n, wave]
-			_check_fits(board, label + " (after the replay)", 720.0, level)
+			label = "level %d%s wave %d plan" % [n, " " + at if compact else "", wave]
+			_check_fits(board, label + " (after the replay)", bottom, level)
 			_check_one_readout(board, label + " (after the replay)", "Next wave")
 			_check_banner(board, label, wave - 1)
 		board.call("play_solution_step")
 		await _frames(1)
 		if wave > 1:
-			_check_fits(board, label, 720.0, level)
+			_check_fits(board, label, bottom, level)
 		board.call("start_pulse")
 		await _frames(4)
-		label = "level %d wave %d replay" % [n, wave]
+		label = "level %d%s wave %d replay" % [n, " " + at if compact else "", wave]
 		_check(bool(board.call("is_replaying")), "%s: the replay runs" % label)
 		_check_one_readout(board, label, "This wave")
-		_check_fits(board, label, 720.0, level)
+		_check_fits(board, label, bottom, level)
 		board.call("skip_replay")
 		await _frames(2)
 	_check(session.outcome == GameTypes.OUTCOME_WIN, "level %d: the stored solution wins" % n)
 	_check_combos(board, "level %d won" % n, level, true)
 	var preview: WavePreview = _hud(board).get("wave_preview") as WavePreview
 	_check(preview.accessibility_name == "No more waves.", "level %d: the wave list says '%s' at the end" % [n, preview.accessibility_name])
-	_check_no_errors("on level %d" % n)
+	if compact:
+		_check_compact(board, "level %d %s won" % [n, at], level)
+	_check_no_errors("on level %d at %s" % [n, at])
+	await _free_board(board)
+
+
+## The longest status message the board shows while planning (a placement)
+## takes the compact status line's two lines where the info block has room,
+## and never makes the info block scroll.
+func _check_long_status(board: Control, label: String, bottom: float, level: LevelData) -> void:
+	var hud: Control = _hud(board)
+	var status: Label = _part(hud, "Status") as Label
+	var saved: String = status.text
+	hud.call("set_status", "Subtractor placed on row 12, column 12, facing right. 9 left. Tap it or press R to rotate.")
+	await _frames(2)
+	var shown: int = status.get_visible_line_count()
+	_check(shown >= 1 and shown <= 2, "%s: a placement message takes one or two lines (%d)" % [label, shown])
+	_long_status_runs += 1
+	if shown == 2:
+		_long_status_two_lines += 1
+	_check_fits(board, "%s with a long status" % label, bottom, level)
+	hud.call("set_status", saved)
+	await _frames(1)
+
+
+## The compact layout's own rules: HUD buttons at least 44 x 44, grid cells
+## at least 44 px and left of the rail, the status line at most two lines,
+## and the button row one row.
+func _check_compact(board: Control, label: String, level: LevelData) -> void:
+	var hud: Control = _hud(board)
+	_check(bool(hud.call("is_compact")), "%s: the HUD uses its compact layout" % label)
+	var small: PackedStringArray = PackedStringArray()
+	for node: Node in hud.find_children("*", "Button", true, false):
+		var button: Button = node as Button
+		if button.is_visible_in_tree() and (button.size.x < 43.5 or button.size.y < 43.5):
+			small.append("%s %s" % [button.name, str(button.size)])
+	_check(small.is_empty(), "%s: every HUD button is at least 44 x 44 %s" % [label, str(small)])
+	var panel: Control = _part(hud, "Panel")
+	var first: Rect2 = board.call("get_cell_rect", Vector2i.ZERO)
+	var last: Rect2 = board.call("get_cell_rect", level.grid_size - Vector2i.ONE)
+	_check(first.size.x >= 43.5 and first.position.x >= -0.5 and first.position.y >= -0.5
+		and last.end.x <= panel.get_global_rect().position.x + 0.5 and last.end.y <= board.size.y + 0.5,
+		"%s: %.0f px cells, the grid ends at %s left of the rail at %.0f" % [label, first.size.x, str(last.end), panel.get_global_rect().position.x])
+	var status: Label = _part(hud, "Status") as Label
+	var line: float = status.get_theme_font(&"font").get_height(status.get_theme_font_size(&"font_size"))
+	_check(status.size.y <= line * 2.5 + 0.5 and status.tooltip_text == status.text,
+		"%s: the status line is at most two lines (%.0f px), its tooltip is the full text" % [label, status.size.y])
+	var row: Control = _part(hud, "ButtonRow")
+	_check(row.size.y <= 44.5, "%s: the button row is one row (%.0f px)" % [label, row.size.y])
+
+
+## 960x540 after "Retry and show my mistakes": the mistakes toggle is in the
+## edit row, both rows stay one row, and the info block still fits.
+func _test_compact_mistakes(n: int) -> void:
+	_section("level %d at 960x540 with the mistakes toggle" % n)
+	var board: Control = await _make_board(n, Vector2(960.0, 540.0))
+	var hud: Control = _hud(board)
+	hud.call("set_mistakes_available", true, true)
+	await _frames(3)
+	var toggle: Button = hud.get("mistakes_button") as Button
+	var edit_row: Control = _part(hud, "EditRow")
+	_check(toggle.is_visible_in_tree() and toggle.get_parent() == edit_row, "level %d 960x540: the mistakes toggle is in the edit row" % n)
+	_check(edit_row.size.y <= 44.5 and _part(hud, "ButtonRow").size.y <= 44.5,
+		"level %d 960x540: the edit row (%.0f px) and the button row stay one row" % [n, edit_row.size.y])
+	_check_fits(board, "level %d 960x540 with the mistakes toggle" % n, 540.0, board.get("level") as LevelData)
+	_check_no_errors("with the mistakes toggle at 960x540")
 	await _free_board(board)
 
 
@@ -393,27 +491,73 @@ func _test_small_frame(n: int) -> void:
 
 ## Font scale 2.0 at 1280x720: the controls fit, the info block keeps room,
 ## scrolls, and follows the focus.
-func _test_large_font(n: int) -> void:
-	_section("level %d at font scale 2.0" % n)
+func _test_large_font(n: int, frame: Vector2) -> void:
+	var at: String = "%dx%d" % [roundi(frame.x), roundi(frame.y)]
+	var where: String = "level %d %s" % [n, at]
+	_section("level %d at font scale 2.0, %s" % [n, at])
 	_settings.call("set_font_scale", 2.0)
-	var board: Control = await _make_board(n, Vector2(1280.0, 720.0))
+	var board: Control = await _make_board(n, frame)
 	var hud: Control = _hud(board)
 	var scroll: ScrollContainer = _part(hud, "InfoScroll") as ScrollContainer
-	_check(scroll.follow_focus, "level %d font 2.0: the info block follows the focus" % n)
+	_check(scroll.follow_focus, "%s font 2.0: the info block follows the focus" % where)
 	var outside: PackedStringArray = PackedStringArray()
 	for node_name: String in FIXED:
 		var node: Control = _part(hud, node_name)
-		if node == null or not node.is_visible_in_tree() or node.get_global_rect().end.y > 720.5:
+		if node == null or not node.is_visible_in_tree() or node.get_global_rect().end.y > frame.y + 0.5 or node.get_global_rect().end.x > frame.x + 0.5:
 			outside.append(node_name)
-	_check(outside.is_empty(), "level %d font 2.0: tray, Rotate / Remove, timer, Pulse and buttons fit %s" % [n, str(outside)])
-	_check(scroll.size.y >= 200.0, "level %d font 2.0: the info block keeps %.0f px" % [n, scroll.size.y])
+	_check(outside.is_empty(), "%s font 2.0: tray, Rotate / Remove, timer, Pulse and buttons fit %s" % [where, str(outside)])
+	_check(scroll.size.y >= (200.0 if frame.y > 700.0 else 80.0), "%s font 2.0: the info block keeps %.0f px" % [where, scroll.size.y])
 	var zones: Control = _part(hud, "ZoneProgress")
 	zones.grab_focus()
 	await _frames(3)
 	var rect: Rect2 = zones.get_global_rect()
 	var view: Rect2 = scroll.get_global_rect()
 	_check(rect.position.y >= view.position.y - 0.5 and rect.end.y <= view.end.y + 0.5,
-		"level %d font 2.0: focus on the collectors scrolls them into view (%.0f..%.0f in %.0f..%.0f)" % [n, rect.position.y, rect.end.y, view.position.y, view.end.y])
-	_check_no_errors("at font scale 2.0 on level %d" % n)
+		"%s font 2.0: focus on the collectors scrolls them into view (%.0f..%.0f in %.0f..%.0f)" % [where, rect.position.y, rect.end.y, view.position.y, view.end.y])
+	_check_no_errors("at font scale 2.0 on level %d at %s" % [n, at])
+	var panel: Control = _part(hud, "Panel")
+	var last_cell: Rect2 = board.call("get_cell_rect", (board.get("level") as LevelData).grid_size - Vector2i.ONE)
+	_check(panel.get_global_rect().end.x <= frame.x + 0.5 and last_cell.end.x <= panel.get_global_rect().position.x + 0.5,
+		"level %d %s font 2.0: the rail stays on screen (ends at %.0f) and the grid left of it" % [n, at, panel.get_global_rect().end.x])
 	await _free_board(board)
 	_settings.call("set_font_scale", 1.0)
+
+
+## Every step of level `n`'s tutorial on `frame` at font scale `scale`: the
+## panel and its buttons lie inside the frame (spec 15.16).
+func _test_tutorial_fit(n: int, frame: Vector2, scale: float) -> void:
+	var holder: Control = Control.new()
+	holder.name = "Frame"
+	holder.size = frame
+	root.add_child(holder)
+	var board: Control = (load(BOARD_SCENE) as PackedScene).instantiate() as Control
+	board.call("setup", {"level_number": n})
+	holder.add_child(board)
+	await _frames(4)
+	if not bool(board.call("is_tutorial_open")):
+		await _free_board(board)
+		return
+	var where: String = "level %d tutorial %dx%d font %.1f" % [n, roundi(frame.x), roundi(frame.y), scale]
+	var tutorial: Control = board.call("get_tutorial")
+	var total: int = (board.get("level") as LevelData).tutorial.steps.size()
+	var outside: PackedStringArray = PackedStringArray()
+	var short: PackedStringArray = PackedStringArray()
+	for step: int in total:
+		await _frames(3)
+		var parts: Array[Control] = [tutorial.find_child("Panel", true, false) as Control]
+		for button_name: String in ["SkipButton", "BackButton", "ReplayButton", "NextButton"]:
+			parts.append(tutorial.find_child(button_name, true, false) as Control)
+		for part: Control in parts:
+			if part == null or not part.is_visible_in_tree():
+				continue
+			var rect: Rect2 = part.get_global_rect()
+			if rect.position.x < -0.5 or rect.position.y < -0.5 or rect.end.x > frame.x + 0.5 or rect.end.y > frame.y + 0.5:
+				outside.append("step %d %s %s" % [step + 1, part.name, str(rect)])
+		var next: Control = tutorial.find_child("NextButton", true, false) as Control
+		if next.size.y < 43.5:
+			short.append("step %d %.0f" % [step + 1, next.size.y])
+		tutorial.call("next")
+	_check(outside.is_empty(), "%s: every step's panel and buttons fit %s" % [where, str(outside)])
+	_check(short.is_empty(), "%s: Next is at least 44 px tall %s" % [where, str(short)])
+	_check_no_errors(where)
+	await _free_board(board)

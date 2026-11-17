@@ -39,6 +39,12 @@ extends Control
 ## colour-blind mode change, so every screen and popup follows the settings
 ## live.
 ##
+## Main also owns the window's logical size (Window.content_scale_size): it
+## sets it from UiStyle.content_base_size() at startup and whenever the
+## window's size or DPI changes (_fit_window()), measuring the window in
+## points, so windows between 960x540 and 1280x720 points get the compact
+## layout at scale 1 (spec 15.16).
+##
 ## The second half of this file is the shared look of the shell screens
 ## (colours, styled buttons, the star row), built from UiStyle tokens. The menus use it through
 ##     const Shell := preload("res://src/main/main.gd")
@@ -129,6 +135,12 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_restore_audio_settings()
 	_build()
+	_fit_window()
+	var window: Window = get_window()
+	if window != null and not window.size_changed.is_connected(_fit_window):
+		window.size_changed.connect(_fit_window)
+		# Moving the window to a screen of another scale changes its size in points.
+		window.dpi_changed.connect(_fit_window)
 	events().navigate.connect(_on_navigate)
 	settings().setting_changed.connect(_on_setting_changed)
 	# Main decides what "back" does, per screen.
@@ -260,6 +272,20 @@ func _apply_theme() -> void:
 	var window: Window = get_window()
 	if window != null:
 		window.theme = look
+
+
+## Sets the window's logical size for its size in points
+## (UiStyle.content_base_size() of the pixel size and the screen's scale, so
+## a Retina or high-DPR window gets the compact layout at the same size in
+## points as any other); nothing changes when it already matches.
+func _fit_window() -> void:
+	var window: Window = get_window()
+	if window == null:
+		return
+	var screen_scale: float = DisplayServer.screen_get_scale(window.current_screen)
+	var base: Vector2i = UiStyle.content_base_size(Vector2(window.size), screen_scale)
+	if window.content_scale_size != base:
+		window.content_scale_size = base
 
 
 func _instantiate(screen: StringName) -> Node:

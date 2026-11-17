@@ -68,6 +68,8 @@ const POINT_NAMES: Dictionary = {
 }
 const PANEL_MAX: Vector2 = Vector2(880.0, 680.0)
 const PANEL_MIN: Vector2 = Vector2(280.0, 260.0)
+## The least height of a demo picture with the compact spacing.
+const STAGE_MIN_COMPACT: float = 72.0
 ## A step ties at most this many emphasised words to things in the picture.
 const MAX_LEADERS: int = 3
 
@@ -92,6 +94,18 @@ var _reveal_in: float = -1.0
 var _settle_frames: int = 0
 var _cue_shown: bool = true
 var _bindings: KeyBindings = null
+## The panel's minimum size at the last layout, and whether a re-layout is
+## already queued (see _queue_relayout()).
+var _laid_out_min: Vector2 = Vector2.ZERO
+var _relayout_queued: bool = false
+## How tight the panel is laid out (_apply_density()): 0 normal, 1 compact
+## spacing, 2 compact spacing without the title line, with room for only
+## the words of the step shown, wrapped to at most 2 lines.
+var _density: int = 0
+var _header: HBoxContainer = null
+var _margin: MarginContainer = null
+var _column: VBoxContainer = null
+var _buttons: HFlowContainer = null
 
 var _dim: Control = null
 var _panel: PanelContainer = null
@@ -312,25 +326,29 @@ func _build() -> void:
 	_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	ThemePalette.style_panel(_panel)
 	_panel.gui_input.connect(_on_panel_gui_input)
+	# The button flow's height depends on the width it was last sorted at, so
+	# the first layout (before the panel had its width) can be too tall: lay
+	# out again, once per frame, whenever the minimum size changes.
+	_panel.minimum_size_changed.connect(_queue_relayout)
 	add_child(_panel)
 
 	var margin: MarginContainer = MarginContainer.new()
 	margin.name = "Margin"
 	margin.mouse_filter = Control.MOUSE_FILTER_PASS
-	for side: StringName in [&"margin_left", &"margin_right", &"margin_top", &"margin_bottom"]:
-		margin.add_theme_constant_override(side, 8)
 	_panel.add_child(margin)
+	_margin = margin
 	var column: VBoxContainer = VBoxContainer.new()
 	column.name = "Column"
 	column.mouse_filter = Control.MOUSE_FILTER_PASS
-	column.add_theme_constant_override(&"separation", 10)
 	margin.add_child(column)
+	_column = column
 
 	var header: HBoxContainer = HBoxContainer.new()
 	header.name = "Header"
 	header.mouse_filter = Control.MOUSE_FILTER_PASS
 	header.add_theme_constant_override(&"separation", 12)
 	column.add_child(header)
+	_header = header
 	_title = ThemePalette.make_label("", 15, ThemePalette.text_dim())
 	_title.name = "Title"
 	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -363,6 +381,7 @@ func _build() -> void:
 	buttons.add_theme_constant_override(&"h_separation", 10)
 	buttons.add_theme_constant_override(&"v_separation", 8)
 	column.add_child(buttons)
+	_buttons = buttons
 	_skip_button = Keycap.make_button("Skip", "Skip the tutorial", "", 16)
 	_skip_button.name = "SkipButton"
 	_skip_button.pressed.connect(_on_button.bind(&"skip"))
@@ -374,7 +393,6 @@ func _build() -> void:
 	_replay_button.pressed.connect(_on_button.bind(&"replay"))
 	_next_button = Keycap.make_button("Next", "Next step", "", 19, ThemePalette.good())
 	_next_button.name = "NextButton"
-	_next_button.custom_minimum_size = Vector2(150.0, 50.0)
 	_next_button.pressed.connect(_on_button.bind(&"next"))
 	for button: Button in [_skip_button, _back_button, _replay_button, _next_button]:
 		buttons.add_child(button)
@@ -385,10 +403,50 @@ func _build() -> void:
 	_leaders.draw.connect(_draw_leaders)
 	add_child(_leaders)
 	_leaders.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_apply_density(0)
 
 
+## Spacing of the panel (see _density): the normal values, or the compact
+## ones when the window is compact and the panel would not fit otherwise
+## (_layout_panel). Touch targets stay at least ThemePalette.MIN_TOUCH_TARGET.
+## The title hidden at level 2 is also the HUD's level name, and screen
+## readers still hear the level's intro when the tutorial opens.
+func _apply_density(level: int) -> void:
+	_density = level
+	var compact: bool = level > 0
+	_header.visible = level < 2
+	_caption.max_lines = 2 if level >= 2 else TutorialCaption.MAX_LINES
+	for side: StringName in [&"margin_left", &"margin_right", &"margin_top", &"margin_bottom"]:
+		_margin.add_theme_constant_override(side, 6 if compact else 8)
+	_column.add_theme_constant_override(&"separation", 6 if compact else 10)
+	_buttons.add_theme_constant_override(&"v_separation", 4 if compact else 8)
+	_next_button.custom_minimum_size = Vector2(150.0, float(ThemePalette.MIN_TOUCH_TARGET) if compact else 50.0)
+
+
+## Lays the panel out. On a compact window (UiStyle.is_compact) a panel that
+## would not fit gets the compact spacing and a shorter picture; if it still
+## does not fit it may cover the HUD (right_margin is dropped) to get the
+## width that saves rows of words and buttons; and last (large font scales)
+## it drops the title line and keeps this step's words to 2 lines.
 func _layout_panel() -> void:
-	var area: Vector2 = Vector2(maxf(PANEL_MIN.x + 16.0, size.x - right_margin), size.y)
+	if _density != 0:
+		_apply_density(0)
+	_layout_panel_in(size.x - right_margin)
+	if not UiStyle.is_compact(size):
+		return
+	var room: float = size.y - 8.0
+	if _panel.size.y > room:
+		_apply_density(1)
+		_layout_panel_in(size.x - right_margin)
+	if _panel.size.y > room:
+		_layout_panel_in(size.x)
+	if _panel.size.y > room:
+		_apply_density(2)
+		_layout_panel_in(size.x)
+
+
+func _layout_panel_in(width: float) -> void:
+	var area: Vector2 = Vector2(maxf(PANEL_MIN.x + 16.0, width), size.y)
 	var scale_now: float = ThemePalette.font_scale()
 	var limit: Vector2 = Vector2(PANEL_MAX.x, PANEL_MAX.y * clampf(scale_now, 1.0, 1.5))
 	var wanted: Vector2 = Vector2(
@@ -398,14 +456,15 @@ func _layout_panel() -> void:
 		var inner: float = wanted.x - 44.0
 		var tallest: float = 0.0
 		for step: TutorialData.Step in _tutorial.steps:
-			tallest = maxf(tallest, _caption.height_for(step.words, inner))
+			if _density < 2 or step == current_step():
+				tallest = maxf(tallest, _caption.height_for(step.words, inner))
 		_caption.reserve_height = tallest
 	# A step with a demo gets the tall panel. A step that points at the HUD
 	# needs only its words: the panel shrinks, but its bottom edge - and so
 	# the buttons - stays where it was, and the board shows above it.
 	var step: TutorialData.Step = current_step()
 	var compact: bool = step != null and step.demo == null
-	_stage.custom_minimum_size = Vector2(0.0, float(ThemePalette.font_size(20)) * 2.1 + 8.0 if compact else 110.0)
+	_stage.custom_minimum_size = Vector2(0.0, float(ThemePalette.font_size(20)) * 2.1 + 8.0 if compact else (STAGE_MIN_COMPACT if _density > 0 else 110.0))
 	_panel.custom_minimum_size = Vector2.ZERO
 	_panel.size = wanted
 	var needed: Vector2 = _panel.get_combined_minimum_size()
@@ -413,10 +472,26 @@ func _layout_panel() -> void:
 	var top_left: Vector2 = Vector2(maxf(4.0, (area.x - tall.x) * 0.5), maxf(4.0, (area.y - tall.y) * 0.5)).floor()
 	var actual: Vector2 = Vector2(tall.x, needed.y) if compact else tall
 	_panel.size = actual
-	_panel.position = Vector2(top_left.x, top_left.y + tall.y - actual.y)
+	# Never below the window: on a short (compact) window the bottom stays 4 px
+	# above the edge even when the panel is as tall as the area.
+	_panel.position = Vector2(top_left.x, maxf(0.0, minf(top_left.y + tall.y - actual.y, area.y - 4.0 - actual.y)))
+	_laid_out_min = needed
 	_settle_frames = 3
 	_dim.queue_redraw()
 	_redraw_leaders()
+
+
+func _queue_relayout() -> void:
+	if _relayout_queued or not _open:
+		return
+	_relayout_queued = true
+	_relayout.call_deferred()
+
+
+func _relayout() -> void:
+	_relayout_queued = false
+	if _open and _panel != null and not _panel.get_combined_minimum_size().is_equal_approx(_laid_out_min):
+		_layout_panel()
 
 
 ## Key caps and descriptions that name a key, as the keys are bound right

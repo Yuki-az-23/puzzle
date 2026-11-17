@@ -17,9 +17,11 @@ extends SceneTree
 ##   - Left/Right on the tab bar select the focused tab, Down enters the
 ##     page, Up from the first setting returns to the tab, Up from the tab
 ##     reaches Back
-##   - at font scale 1.0 every page but Controls fits the page without
-##     scrolling; Back and the tab bar are on screen on every tab, also at
-##     font scale 2.0 (where the pages may scroll)
+##   - at 1280x720 and at 960x540 (the compact layout, spec 15.16): at font
+##     scale 1.0 every page but Controls fits the page without scrolling and
+##     every button is at least 44 px tall; Back and the tab bar are on
+##     screen on every tab, also at font scale 2.0 (where the pages may
+##     scroll)
 ##   - focus moved by code into a hidden page selects its tab
 ##   - leaving Progress closes an open reset question unanswered
 ##   - opening the screen again shows the tab selected last
@@ -305,29 +307,50 @@ func _test_keyboard() -> void:
 
 
 func _test_fit() -> void:
-	print("\n--- fit at 1280x720 ---")
-	for scale: float in [1.0, 2.0]:
-		_settings.set(&"font_scale", scale)
-		_settings.emit_signal(&"setting_changed", &"font_scale", scale)
+	for frame: Vector2i in [Vector2i(1280, 720), Vector2i(960, 540)]:
+		print("\n--- fit at %dx%d ---" % [frame.x, frame.y])
+		root.size = frame
 		await _frames(3)
-		for i: int in TAB_NAMES.size():
-			_screen().call(&"select_tab", i)
+		var at: String = "%dx%d" % [frame.x, frame.y]
+		_check(root.get_visible_rect().size == Vector2(frame), "the view is %s (%s)" % [at, str(root.get_visible_rect().size)])
+		for scale: float in [1.0, 2.0]:
+			_settings.set(&"font_scale", scale)
+			_settings.emit_signal(&"setting_changed", &"font_scale", scale)
 			await _frames(3)
-			var back_ok: bool = _on_screen(_find("BackButton") as Control)
-			var tab_ok: bool = _on_screen(_find(TAB_NAMES[i]) as Control)
-			var room: float = _scroll_room()
-			var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
-			_check(back_ok and tab_ok and scroll.follow_focus, "%s at %.1f: Back and its tab on screen, follow_focus on (scroll room %.0f px)" % [TAB_TITLES[i], scale, room])
-			if is_equal_approx(scale, 1.0) and i != 4:
-				_check(room <= 0.5, "%s fits at font scale 1.0 without scrolling (%.0f px over)" % [TAB_TITLES[i], room])
-		var header_ok: bool = true
-		for name: String in TAB_NAMES:
-			if not _on_screen(_find(name) as Control):
-				header_ok = false
-		_check(header_ok, "every tab button is on screen at font scale %.1f" % scale)
-	_settings.set(&"font_scale", 1.0)
-	_settings.emit_signal(&"setting_changed", &"font_scale", 1.0)
+			for i: int in TAB_NAMES.size():
+				_screen().call(&"select_tab", i)
+				await _frames(3)
+				var back_ok: bool = _on_screen(_find("BackButton") as Control)
+				var tab_ok: bool = _on_screen(_find(TAB_NAMES[i]) as Control)
+				var room: float = _scroll_room()
+				var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
+				_check(back_ok and tab_ok and scroll.follow_focus, "%s %s at %.1f: Back and its tab on screen, follow_focus on (scroll room %.0f px)" % [at, TAB_TITLES[i], scale, room])
+				if is_equal_approx(scale, 1.0) and i != 4:
+					_check(room <= 0.5, "%s %s fits at font scale 1.0 without scrolling (%.0f px over)" % [at, TAB_TITLES[i], room])
+				if is_equal_approx(scale, 1.0):
+					_check(_targets_ok(), "%s %s: every button on the page is at least 44 px tall" % [at, TAB_TITLES[i]])
+			var header_ok: bool = true
+			for name: String in TAB_NAMES:
+				if not _on_screen(_find(name) as Control):
+					header_ok = false
+			_check(header_ok, "%s: every tab button is on screen at font scale %.1f" % [at, scale])
+		_settings.set(&"font_scale", 1.0)
+		_settings.emit_signal(&"setting_changed", &"font_scale", 1.0)
+		await _frames(3)
+	root.size = Vector2i(1280, 720)
 	await _frames(3)
+
+
+## Every visible Button of the settings screen is at least 44 px tall
+## (UiStyle.SIZE_TARGET; the compact layout keeps touch targets).
+func _targets_ok() -> bool:
+	var ok: bool = true
+	for node: Node in _screen().find_children("*", "Button", true, false):
+		var button: Button = node as Button
+		if button.is_visible_in_tree() and button.size.y < UiStyle.SIZE_TARGET - 0.5:
+			ok = false
+			print("        %s is %.0f px tall" % [button.name, button.size.y])
+	return ok
 
 
 func _test_hidden_focus_and_confirm() -> void:

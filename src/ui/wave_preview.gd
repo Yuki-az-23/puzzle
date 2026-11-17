@@ -10,6 +10,10 @@ extends HBoxContainer
 ##     wave_preview.set_wave(spawned, "This wave")                      # replay
 ##     wave_preview.set_wave([], "Waves", "No more waves.")             # level over
 ##
+## COMPACT (`compact`, set by the HUD's compact layout): chips at 13 px text
+## with a 22 px particle icon (the normal ones are 15 px / 26 px), so a wave
+## of several sources takes less height. Rows are CHIP_GAP apart.
+##
 ## Focusable; accessibility_name reads the whole wave, e.g.
 ## "Next wave: 3 Red circle particles from source 1, moving right."
 
@@ -20,12 +24,25 @@ const Particle := preload("res://src/particles/particle.gd")
 
 ## Shown when no source emits.
 const EMPTY_TEXT: String = "Nothing enters this turn."
+## Gap between chips and between rows of chips.
+const CHIP_GAP: int = 4
+## Chip text size and smallest icon, normal and compact.
+const CHIP_FONT: int = 15
+const CHIP_ICON: float = 26.0
+const COMPACT_CHIP_FONT: int = 13
+const COMPACT_CHIP_ICON: float = 22.0
 
 var _entries: Array[Dictionary] = []
 var _flow: HFlowContainer = null
 var _empty_label: Label = null
 var _caption: String = "Next wave"
 var _empty_text: String = EMPTY_TEXT
+## The compact form (see the header).
+var compact: bool = false:
+	set(value):
+		if compact != value:
+			compact = value
+			apply_theme()
 
 
 func _init() -> void:
@@ -37,8 +54,8 @@ func _ready() -> void:
 	_flow = HFlowContainer.new()
 	_flow.name = "Chips"
 	_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_flow.add_theme_constant_override(&"h_separation", 6)
-	_flow.add_theme_constant_override(&"v_separation", 6)
+	_flow.add_theme_constant_override(&"h_separation", CHIP_GAP)
+	_flow.add_theme_constant_override(&"v_separation", CHIP_GAP)
 	add_child(_flow)
 	_empty_label = ThemePalette.make_label(_empty_text, 14, ThemePalette.text_dim())
 	_empty_label.visible = false
@@ -120,11 +137,19 @@ func _chip_text(entry: Dictionary) -> String:
 	return text
 
 
+func _chip_font() -> int:
+	return ThemePalette.font_size(COMPACT_CHIP_FONT if compact else CHIP_FONT)
+
+
+func _chip_icon() -> float:
+	return maxf(COMPACT_CHIP_ICON if compact else CHIP_ICON, float(_chip_font()) * 1.7)
+
+
 func _make_chip(entry: Dictionary) -> Control:
 	var chip: Control = Control.new()
 	chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var font_size: int = ThemePalette.font_size(15)
-	var icon: float = maxf(26.0, float(font_size) * 1.7)
+	var font_size: int = _chip_font()
+	var icon: float = _chip_icon()
 	var text_width: float = ThemePalette.font().get_string_size(_chip_text(entry), HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x
 	chip.custom_minimum_size = Vector2(icon + 4.0 + text_width + 4.0 + icon * 0.5 + 6.0, icon + 6.0)
 	chip.draw.connect(_draw_chip.bind(chip, entry))
@@ -134,8 +159,8 @@ func _make_chip(entry: Dictionary) -> Control:
 func _draw_chip(chip: Control, entry: Dictionary) -> void:
 	var type: int = entry.get("type", 0)
 	var dir: Vector2i = entry.get("dir", GameTypes.DIR_RIGHT)
-	var font_size: int = ThemePalette.font_size(15)
-	var icon: float = maxf(26.0, float(font_size) * 1.7)
+	var font_size: int = _chip_font()
+	var icon: float = _chip_icon()
 	var height: float = chip.size.y
 	var color: Color = ThemePalette.particle_color(type)
 	var box: ThemePalette.ChamferStyleBox = ThemePalette.panel_stylebox(Color(color.r, color.g, color.b, 0.12), Color(color.r, color.g, color.b, 0.8), 8, 0)

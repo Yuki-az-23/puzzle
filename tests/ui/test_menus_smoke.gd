@@ -11,7 +11,12 @@ extends SceneTree
 ## focus ring (clip_contents), that all five worlds fit 1280x720 without
 ## scrolling at font scale 1.0, and how high contrast and reduced motion
 ## change the screens (no glow, no breathing, nothing dimmed in high
-## contrast). Any engine or script error logged on the way fails the run.
+## contrast). Then both screens on a 960x540 window (the compact layout,
+## spec 15.16): the title fits without scrolling, every button and card is on
+## screen horizontally and at least 44 px tall, the level select's Back,
+## total and detail line stay on screen, and every level name stays inside
+## its card (long names end in "..." with the full name in the tooltip).
+## Any engine or script error logged on the way fails the run.
 ##
 ## SaveManager and SettingsManager are pointed at scratch files, and the
 ## settings are changed in memory only; everything is put back at the end.
@@ -143,6 +148,7 @@ func _run() -> void:
 	await _test_title()
 	await _test_level_select()
 	await _test_high_contrast()
+	await _test_compact()
 
 	_section("teardown")
 	_main.queue_free()
@@ -263,3 +269,48 @@ func _test_high_contrast() -> void:
 	var title: Node = _screen()
 	_check(title != null and not title.is_processing(), "the title has no drift in high contrast")
 	await _set_setting(&"high_contrast_mode", &"high_contrast_mode", false)
+
+
+func _test_compact() -> void:
+	_section("compact layout at 960x540")
+	root.size = Vector2i(960, 540)
+	await _frames(3)
+	var view: Rect2 = root.get_visible_rect()
+	_check(view.size == Vector2(960, 540), "the view is 960x540 (%s)" % str(view.size))
+	await _navigate(&"title")
+	_check(_buttons_fit(view), "title: every button is on screen and at least 44 px tall")
+	var title_scroll: ScrollContainer = _find("Scroll") as ScrollContainer
+	if title_scroll != null:
+		var bar: VScrollBar = title_scroll.get_v_scroll_bar()
+		_check(bar.max_value - bar.page <= 0.5, "title: fits without scrolling (overflow %.0f px)" % (bar.max_value - bar.page))
+	var caps: Control = _find("KeyHintCaps") as Control
+	_check(caps != null and view.grow(0.5).encloses(caps.get_global_rect()), "title: the key hint is on screen")
+	await _navigate(&"level_select")
+	_check(_buttons_fit(view), "level select: every button and card is on screen across and at least 44 px tall")
+	for node_name: String in ["BackButton", "TotalChip", "Readout"]:
+		var part: Control = _find(node_name) as Control
+		_check(part != null and part.is_visible_in_tree() and view.grow(0.5).encloses(part.get_global_rect()), "level select: %s is on screen" % node_name)
+	var outside: PackedStringArray = PackedStringArray()
+	for n: int in range(1, 26):
+		var card: Button = _find("Level_%02d" % n) as Button
+		var label: Label = card.find_child("LevelName", true, false) as Label if card != null else null
+		if label == null or not card.get_global_rect().grow(1.0).encloses(label.get_global_rect()):
+			outside.append("Level_%02d" % n)
+	_check(outside.is_empty(), "level select: every level name stays inside its card %s" % str(outside))
+	root.size = Vector2i(1280, 720)
+	await _frames(3)
+
+
+## True when every visible Button of the screen lies across the view and is
+## at least 44 px tall (cards in a scroll may be below the fold).
+func _buttons_fit(view: Rect2) -> bool:
+	var ok: bool = true
+	for node: Node in _screen().find_children("*", "Button", true, false):
+		var button: Button = node as Button
+		if not button.is_visible_in_tree():
+			continue
+		var rect: Rect2 = button.get_global_rect()
+		if rect.position.x < view.position.x - 0.5 or rect.end.x > view.end.x + 0.5 or rect.size.y < UiStyle.SIZE_TARGET - 0.5:
+			ok = false
+			print("        %s at %s" % [button.name, str(rect)])
+	return ok

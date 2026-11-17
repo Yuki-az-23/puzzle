@@ -66,6 +66,16 @@ extends Control
 ## 1.25 the pattern's strip sits over its text, the heading drops from the
 ## display to the title step and the Ctrl+Tab hint is hidden.
 ##
+## COMPACT (windows below 1280x720, UiStyle.is_compact(); spec 15.16): the
+## page margins are PAGE_MARGIN_COMPACT / PAGE_MARGIN_V_COMPACT, the columns
+## SPACE_4 apart, the heading uses the title step and the Ctrl+Tab hint is
+## hidden (each tab's accessible description still names the keys), so the
+## tab bar fits beside the outcome at 960x540; at large font scales the
+## outcome column narrows (to OUTCOME_MIN_COMPACT) to leave the tabs room,
+## and the heading's type shrinks until its longest word fits that column
+## (_fit_heading()). In every layout the [label, value] grids never break a
+## word or number: their labels wrap first (_fit_value_grid()).
+##
 ## KEYS
 ##   Left/Right move between the buttons in reading order (wrapping).
 ##   Ctrl+Tab / Ctrl+Shift+Tab switch tabs from anywhere (focus moves to the
@@ -110,10 +120,16 @@ const TAB_TITLES: Dictionary = {&"summary": "Summary", &"mistakes": "What went w
 const PAGE_MARGIN: float = 48.0
 const PAGE_MARGIN_V: float = 32.0
 const PANEL_PADDING: float = 24.0
+## The page margins of the compact layout.
+const PAGE_MARGIN_COMPACT: float = 16.0
+const PAGE_MARGIN_V_COMPACT: float = 12.0
 ## Width of the outcome column at font scale 1.0 (grows up to x1.2, never
 ## more than OUTCOME_SHARE of the panel's inner width).
 const OUTCOME_WIDTH: float = 440.0
 const OUTCOME_SHARE: float = 0.4
+## The narrowest the outcome column gets in the compact layout, to leave the
+## tab bar its width (_fit_outcome_column()).
+const OUTCOME_MIN_COMPACT: float = 220.0
 ## Above this font scale the outcome heading uses the title step, not display.
 const DISPLAY_MAX_SCALE: float = 1.25
 ## The main button (Next level / Retry): larger than the others.
@@ -141,6 +157,8 @@ var timing: Dictionary = {}
 
 var _next_level: int = 0
 var _panel: PanelContainer = null
+var _page: MarginContainer = null
+var _columns: HBoxContainer = null
 var _outcome_scroll: ScrollContainer = null
 var _outcome_box: VBoxContainer = null
 var _led: Control = null
@@ -148,6 +166,8 @@ var _heading: Label = null
 var _star_row: Shell.StarRow = null
 var _score_label: Label = null
 var _tab_bar: HBoxContainer = null
+## The last outcome column fit: (normal column width, inner width, compact 1/0).
+var _outcome_fit: Vector3 = Vector3.ZERO
 var _tab_hint: RichTextLabel = null
 var _tab_group: ButtonGroup = null
 ## Tab ids, their buttons and their pages (ScrollContainers), in order.
@@ -485,6 +505,7 @@ func _build() -> void:
 	margin.add_theme_constant_override(&"margin_bottom", int(PAGE_MARGIN_V))
 	add_child(margin)
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_page = margin
 
 	_panel = PanelContainer.new()
 	_panel.name = "Panel"
@@ -502,6 +523,7 @@ func _build() -> void:
 	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	columns.add_theme_constant_override(&"separation", UiStyle.SPACE_6)
 	layout.add_child(columns)
+	_columns = columns
 
 	_outcome_scroll = ScrollContainer.new()
 	_outcome_scroll.name = "OutcomeScroll"
@@ -529,6 +551,7 @@ func _build() -> void:
 	_tab_bar = HBoxContainer.new()
 	_tab_bar.name = "Tabs"
 	_tab_bar.add_theme_constant_override(&"separation", UiStyle.SPACE_1)
+	_tab_bar.minimum_size_changed.connect(_refit_outcome, CONNECT_DEFERRED)
 	tab_area.add_child(_tab_bar)
 	var tab_panel: PanelContainer = PanelContainer.new()
 	tab_panel.name = "TabPanel"
@@ -1075,7 +1098,66 @@ func _value_grid(node_name: String) -> GridContainer:
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	grid.add_theme_constant_override(&"h_separation", UiStyle.SPACE_6)
 	grid.add_theme_constant_override(&"v_separation", UiStyle.SPACE_1)
+	grid.resized.connect(_fit_value_grid.bind(grid))
 	return grid
+
+
+## Keeps a [label, value] grid inside its width without breaking a word: the
+## labels stay on one line while every row fits, else they wrap (as wide as
+## the values leave them, never narrower than their longest word); a value is
+## never narrower than its longest word, so "370" or "5 of 5" never break
+## inside a word or number.
+func _fit_value_grid(grid: GridContainer) -> void:
+	if not is_instance_valid(grid) or grid.size.x <= 0.0:
+		return
+	var labels: Array[Node] = grid.get_children()
+	var sep: float = float(grid.get_theme_constant(&"h_separation"))
+	var key_full: float = 0.0
+	var key_word: float = 0.0
+	var value_full: float = 0.0
+	for i: int in range(0, labels.size() - 1, 2):
+		var key_label: Label = labels[i] as Label
+		var value_label: Label = labels[i + 1] as Label
+		key_full = maxf(key_full, _text_width(key_label, key_label.text))
+		key_word = maxf(key_word, _longest_word(key_label))
+		value_full = maxf(value_full, _text_width(value_label, value_label.text))
+		value_label.custom_minimum_size.x = ceilf(_longest_word(value_label))
+	var wrap_keys: bool = key_full + sep + value_full > grid.size.x + 0.5
+	var key_width: float = clampf(grid.size.x - sep - value_full, key_word, key_full)
+	for i: int in range(0, labels.size() - 1, 2):
+		var key_label: Label = labels[i] as Label
+		key_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if wrap_keys else TextServer.AUTOWRAP_OFF
+		key_label.custom_minimum_size.x = ceilf(key_width) if wrap_keys else 0.0
+
+
+## The width of `text` in `label`'s font.
+static func _text_width(label: Label, text: String) -> float:
+	var font: Font = label.get_theme_font(&"font")
+	return font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, label.get_theme_font_size(&"font_size")).x
+
+
+## The width of the widest word of `label`'s text.
+static func _longest_word(label: Label) -> float:
+	var widest: float = 0.0
+	for word: String in label.text.split(" ", false):
+		widest = maxf(widest, _text_width(label, word))
+	return widest
+
+
+## Shrinks the heading's type until its longest word fits the outcome column
+## (a narrow compact column at a large font scale), so "Overload" never
+## breaks inside the word; never below MIN_TEXT_PX.
+func _fit_heading() -> void:
+	if _heading == null:
+		return
+	_heading.remove_theme_font_size_override(&"font_size")
+	var width: float = _outcome_box.custom_minimum_size.x
+	if width <= 0.0 or _heading.text.is_empty():
+		return
+	var widest: float = _longest_word(_heading)
+	if widest > width:
+		var px: int = _heading.get_theme_font_size(&"font_size")
+		_heading.add_theme_font_size_override(&"font_size", maxi(UiStyle.MIN_TEXT_PX, floori(float(px) * width / widest * 0.98)))
 
 
 ## [label, value]: the label muted (plain text on the total row), the value
@@ -1270,7 +1352,7 @@ func _arrange_buttons() -> void:
 	var widths: PackedFloat32Array = PackedFloat32Array()
 	for button: Button in _side_buttons:
 		widths.append(button.get_combined_minimum_size().x)
-	var available: float = get_viewport_rect().size.x - 2.0 * PAGE_MARGIN - 2.0 * PANEL_PADDING
+	var available: float = get_viewport_rect().size.x - 2.0 * _page_margin() - 2.0 * PANEL_PADDING
 	var wanted: StringName = choose_button_layout(_primary_button.get_combined_minimum_size().x, widths, available)
 	var focused: Control = get_viewport().gui_get_focus_owner()
 	for button: Button in _side_buttons:
@@ -1358,18 +1440,35 @@ func _link_focus() -> void:
 # Look
 # ----------------------------------------------------------------------------
 
+## True below 1280x720 (the compact layout, see the header).
+func _is_compact() -> bool:
+	return is_inside_tree() and UiStyle.is_compact(get_viewport_rect().size)
+
+
+## The page margin at the sides (PAGE_MARGIN, or the compact one).
+func _page_margin() -> float:
+	return PAGE_MARGIN_COMPACT if _is_compact() else PAGE_MARGIN
+
+
 ## Token overrides that the Theme cannot carry (outcome colour, score face,
 ## sizes that follow the font scale). Called on build and on every setting
 ## change; the Theme itself is swapped by Main.
 func _restyle() -> void:
 	var scale: float = Shell.font_scale()
-	var inner: float = get_viewport_rect().size.x - 2.0 * PAGE_MARGIN - 2.0 * PANEL_PADDING if is_inside_tree() else 1184.0
+	var compact: bool = _is_compact()
+	var inner: float = get_viewport_rect().size.x - 2.0 * _page_margin() - 2.0 * PANEL_PADDING if is_inside_tree() else 1184.0
+	var page_v: int = int(PAGE_MARGIN_V_COMPACT if compact else PAGE_MARGIN_V)
+	for side: StringName in [&"margin_left", &"margin_right"]:
+		_page.add_theme_constant_override(side, int(_page_margin()))
+	for side: StringName in [&"margin_top", &"margin_bottom"]:
+		_page.add_theme_constant_override(side, page_v)
+	_columns.add_theme_constant_override(&"separation", UiStyle.SPACE_4 if compact else UiStyle.SPACE_6)
 	var column: float = roundf(minf(OUTCOME_WIDTH * clampf(scale, 0.8, 1.2), inner * OUTCOME_SHARE))
 	_outcome_scroll.custom_minimum_size = Vector2(column, 0.0)
 	# A fixed text width, with room for the scroll bar: the text wraps the
 	# same whether or not the bar shows, so the layout cannot flip-flop.
 	_outcome_box.custom_minimum_size = Vector2(column - float(UiStyle.SPACE_4), 0.0)
-	_heading.theme_type_variation = UiStyle.HEADER_DISPLAY if scale <= DISPLAY_MAX_SCALE else UiStyle.HEADER_TITLE
+	_heading.theme_type_variation = UiStyle.HEADER_DISPLAY if scale <= DISPLAY_MAX_SCALE and not compact else UiStyle.HEADER_TITLE
 	_heading.add_theme_color_override(&"font_color", UiStyle.color(_outcome_token()))
 	if _score_label != null:
 		if is_win():
@@ -1389,8 +1488,12 @@ func _restyle() -> void:
 		UiStyle.style_led_tab(_tabs[i], func() -> bool: return i == _current_tab)
 	if _tab_hint != null:
 		# Large type needs the room for the tabs themselves.
-		_tab_hint.visible = scale <= DISPLAY_MAX_SCALE
+		_tab_hint.visible = scale <= DISPLAY_MAX_SCALE and not compact
 	_fill_tab_hint()
+	_fit_outcome_column(column, inner, compact)
+	_fit_heading()
+	for grid: Node in find_children("*", "GridContainer", true, false):
+		_fit_value_grid(grid as GridContainer)
 	if _pattern_line != null:
 		_pattern_line.vertical = scale > DISPLAY_MAX_SCALE
 	for icon: MistakePictogram in _pictograms:
@@ -1400,6 +1503,50 @@ func _restyle() -> void:
 			icon.custom_minimum_size = Vector2(_icon_side(), _icon_side())
 	_size_pattern_strip()
 	_panel.queue_redraw()
+
+
+## In the compact layout the tab bar keeps its full width: the outcome
+## column gives up what the tabs need (down to OUTCOME_MIN_COMPACT), so the
+## panel never grows past the window at large font scales. When even that is
+## not enough (wide stars at font scale 2.0), the tabs share what is left
+## and cut their words with "..." (the full name stays in the tooltip and
+## the accessible name). It runs again when the tab bar's minimum size
+## changes (_refit_outcome()).
+func _fit_outcome_column(column: float, inner: float, compact: bool) -> void:
+	_outcome_fit = Vector3(column, inner, 1.0 if compact else 0.0)
+	var clip: bool = false
+	if compact and _tab_bar.visible:
+		var tabs: float = float(UiStyle.SPACE_1 * maxi(0, _tabs.size() - 1))
+		for tab: Button in _tabs:
+			tabs += _tab_full_width(tab)
+		var trace: Control = _columns.get_node_or_null("Trace") as Control
+		var spare: float = inner - float(UiStyle.SPACE_4) * 2.0 - (trace.get_combined_minimum_size().x if trace != null else 0.0) - tabs
+		var fitted: float = roundf(clampf(spare, OUTCOME_MIN_COMPACT, column))
+		if fitted < column:
+			_outcome_scroll.custom_minimum_size = Vector2(fitted, 0.0)
+			_outcome_box.custom_minimum_size = Vector2(fitted - float(UiStyle.SPACE_4), 0.0)
+			_fit_heading()
+		clip = spare + 0.5 < _outcome_box.get_combined_minimum_size().x + float(UiStyle.SPACE_4)
+	for tab: Button in _tabs:
+		if tab.clip_text != clip:
+			tab.clip_text = clip
+			tab.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS if clip else TextServer.OVERRUN_NO_TRIMMING
+			tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL if clip else Control.SIZE_FILL
+			tab.tooltip_text = tab.text if clip else ""
+
+
+## The width tab `tab` needs to show its whole name.
+func _tab_full_width(tab: Button) -> float:
+	var width: float = tab.get_combined_minimum_size().x
+	if tab.clip_text:
+		var font: Font = tab.get_theme_font(&"font")
+		width += font.get_string_size(tab.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, tab.get_theme_font_size(&"font_size")).x
+	return width
+
+
+func _refit_outcome() -> void:
+	if _outcome_fit.z > 0.5 and is_inside_tree():
+		_fit_outcome_column(_outcome_fit.x, _outcome_fit.y, true)
 
 
 ## The colour token of the outcome (heading and LED).

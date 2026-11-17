@@ -63,7 +63,13 @@ extends Control
 ##   screen reader (the HUD's Hint button description), and each hint is
 ##   announced in one short sentence. Hints are free: they only add to
 ##   GameSession.hints_used. `hint_visible` (and hint_visibility_changed)
-##   tells the WavePacer to hold the auto-pulse countdown.
+##   tells the WavePacer to hold the auto-pulse countdown. Before each
+##   show_plan() and after each layout the board passes the overlay the
+##   cells that hold a piece or a wall, the cells the predicted paths cross
+##   and the board's screen area (_tell_hint_board()), and the keyboard
+##   cursor's cell whenever it moves, so the chip never covers a source,
+##   collector, operator, wall or the cursor when any free spot exists, and
+##   keeps off the path lines when it can.
 ##
 ## TURN FLOW
 ##   Plan    The player arranges operators (mouse, touch or keyboard). Faint
@@ -170,6 +176,8 @@ const DRAG_THRESHOLD: float = 20.0
 ## Pointer travel allowed during a long-press.
 const TAP_SLOP: float = 10.0
 const LONG_PRESS_SECONDS: float = 0.5
+## Room around the grid area (UiStyle.COMPACT_BOARD_MARGIN in the compact
+## layout, see board_margin()).
 const BOARD_MARGIN: float = 16.0
 ## Room between the grid and the edge of its plate (BoardFrame), px.
 const FRAME_MARGIN: float = 10.0
@@ -352,6 +360,9 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	focus_mode = Control.FOCUS_NONE
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	# The UiStyle Theme (Main gives it too; this keeps the board's look the
+	# same when it runs without Main, as in the smoke tests).
+	theme = UiStyle.theme()
 	_build_ui()
 	_built = true
 	ThemePalette.connect_changed(_on_setting_changed)
@@ -1322,17 +1333,18 @@ func _layout() -> void:
 		return
 	var total: Vector2 = size
 	if _tutorial != null:
-		_tutorial.right_margin = Hud.panel_width_for(total.x) + 16.0
+		_tutorial.right_margin = Hud.reserved_width_for(total)
 	if _dialog_text != null:
 		_dialog_text.custom_minimum_size = Vector2(clampf(total.x - 120.0, 200.0, 560.0), 0.0)
 		_dialog_title.custom_minimum_size = _dialog_text.custom_minimum_size
 		_dialog_caps.custom_minimum_size = _dialog_text.custom_minimum_size
 	if _grid_size.x <= 0 or _grid_size.y <= 0:
 		return
-	var panel: float = Hud.panel_width_for(total.x) + 16.0
+	var panel: float = Hud.reserved_width_for(total)
+	var margin: float = board_margin()
 	var area: Rect2 = Rect2(
-		BOARD_MARGIN, BOARD_MARGIN,
-		maxf(40.0, total.x - panel - BOARD_MARGIN * 2.0), maxf(40.0, total.y - BOARD_MARGIN * 2.0))
+		margin, margin,
+		maxf(40.0, total.x - panel - margin * 2.0), maxf(40.0, total.y - margin * 2.0))
 	var fit: float = floorf(minf(area.size.x / float(_grid_size.x), area.size.y / float(_grid_size.y)))
 	_cell_size = clampf(fit, MIN_CELL_SIZE, MAX_CELL_SIZE)
 	var pixels: Vector2 = Vector2(_grid_size) * _cell_size
@@ -1345,11 +1357,20 @@ func _layout() -> void:
 		_place_view(_op_views[pos])
 	_particle_layer.set_cell_size(_cell_size)
 	_place_layers()
+	if _hint != null and _hint.is_showing():
+		_tell_hint_board()
 	_place_banner()
 	if _flash.visible:
 		_place_flash_label()
 	_frame.queue_redraw()
 	queue_redraw()
+
+
+## The room around the grid area: BOARD_MARGIN, or
+## UiStyle.COMPACT_BOARD_MARGIN on a screen smaller than 1280x720 (the
+## compact layout, spec 15.16), so the 12-row grid keeps 44 px cells at 540.
+func board_margin() -> float:
+	return UiStyle.compact_or(size, BOARD_MARGIN, UiStyle.COMPACT_BOARD_MARGIN)
 
 
 func _place_layers() -> void:
@@ -1943,6 +1964,8 @@ func _on_cell_focus_entered(pos: Vector2i) -> void:
 	_cursor = pos
 	_link_tab_order()
 	_overlay.queue_redraw()
+	if _hint != null:
+		_hint.set_cursor(pos)
 	if _hud != null:
 		_hud.set_edit_enabled(_can_edit() and (_edit_target() != NO_CELL or _armed >= 0))
 	if not _silent_focus:
@@ -1956,6 +1979,8 @@ func _on_cell_focus_entered(pos: Vector2i) -> void:
 
 func _on_cell_focus_exited() -> void:
 	_overlay.queue_redraw()
+	if _hint != null:
+		_hint.set_cursor(NO_CELL)
 
 
 func _on_hud_focus_entered() -> void:
@@ -3162,17 +3187,24 @@ func _place_banner() -> void:
 ## Sources, collectors and operators in grid rows [first, end).
 func _pieces_in_rows(first: int, end: int) -> int:
 	var count: int = 0
+	for pos: Vector2i in _piece_cells():
+		if pos.y >= first and pos.y < end:
+			count += 1
+	return count
+
+
+## The cells that hold a piece: sources, collectors and operators.
+func _piece_cells() -> Array[Vector2i]:
 	var cells: Array[Vector2i] = []
+	if session == null:
+		return cells
 	for source: LevelData.SourceDef in session.grid.sources:
 		cells.append(source.pos)
 	for collector: LevelData.CollectorDef in session.grid.collectors:
 		cells.append(collector.pos)
 	for pos: Vector2i in _op_views:
 		cells.append(pos)
-	for pos: Vector2i in cells:
-		if pos.y >= first and pos.y < end:
-			count += 1
-	return count
+	return cells
 
 
 ## The end-of-level flash text is a console plate centred on the board (not
@@ -3263,6 +3295,7 @@ func _process(delta: float) -> void:
 func _on_setting_changed(_key: StringName, _value: Variant) -> void:
 	if not _built:
 		return
+	theme = UiStyle.theme()
 	_hud.apply_theme()
 	# The HUD panel's width follows the font scale (Hud.panel_width_for()).
 	_layout()
@@ -3390,6 +3423,7 @@ func _set_hint_tier(tier: int) -> void:
 	var showing: bool = tier != HintPlanner.TIER_NONE and _hint != null
 	if _hint != null:
 		if showing:
+			_tell_hint_board()
 			_hint.show_plan(_hint_plan, tier, _grid_size, level != null and level.tutorial.has_steps())
 		else:
 			_hint.clear()
@@ -3399,6 +3433,42 @@ func _set_hint_tier(tier: int) -> void:
 	if hint_visible != showing:
 		hint_visible = showing
 		hint_visibility_changed.emit(showing)
+
+
+## Tells the hint overlay where the pieces are and where its chip may go:
+## the board's part of the screen left of the HUD panel, inside the margin,
+## in the overlay's coordinates (spec 15.17: the chip never covers a piece).
+func _tell_hint_board() -> void:
+	if _hint == null or _overlay == null:
+		return
+	var panel: float = Hud.reserved_width_for(size)
+	var margin: float = board_margin()
+	var visible_area: Rect2 = Rect2(Vector2(margin, margin) * 0.5,
+		Vector2(maxf(40.0, size.x - panel - margin), maxf(40.0, size.y - margin)))
+	visible_area.position -= _origin
+	var pieces: Array[Vector2i] = _piece_cells()
+	if session != null:
+		for wall: Vector2i in session.grid.level.walls:
+			pieces.append(wall)
+	_hint.set_board(pieces, visible_area, _path_cells())
+	_hint.set_cursor(_focused_cell())
+
+
+## The cells inside the grid that the predicted paths cross (shown only
+## while the path lines are on).
+func _path_cells() -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	if session == null or not _show_paths:
+		return cells
+	_ensure_preview()
+	var seen: Dictionary[Vector2i, bool] = {}
+	for segment: Dictionary in _path_segments:
+		for key: String in ["from", "to"]:
+			var pos: Vector2i = segment[key]
+			if session.grid.in_bounds(pos) and not seen.has(pos):
+				seen[pos] = true
+				cells.append(pos)
+	return cells
 
 
 ## The arrangement changed while a hint is shown: plan again and keep the

@@ -29,6 +29,13 @@ extends Control
 ## contrast they have no glow (the lit fill stays). Faint static scanlines
 ## lie on the background (none under reduced motion or in high contrast).
 ##
+## COMPACT (windows below 1280x720, UiStyle.is_compact(); spec 15.16): the
+## screen margins are SPACE_4 at the sides and SPACE_2 at the top and bottom,
+## and the cards are SPACE_2 apart, so five cards still fit a row at 960x540
+## (CARD_MIN_WIDTH each); the world list scrolls, as at large font scales. A
+## name too long for its card ends in "..." (the card's accessible name and
+## tooltip have it in full).
+##
 ## setup(params): optional {level_number: int} puts the initial focus on that
 ## level (used when coming back from a level).
 
@@ -50,6 +57,8 @@ var _level_count: int = 0
 var _worlds: Dictionary = {}
 
 var _back_button: Button = null
+var _margin: MarginContainer = null
+var _grids: Array[GridContainer] = []
 var _scroll: ScrollContainer = null
 var _detail_label: Label = null
 var _detail_led: StatusPip = null
@@ -85,6 +94,8 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_collect_levels()
 	_build()
+	resized.connect(_fit_compact)
+	_fit_compact()
 	_refresh()
 	var settings_node: Shell.SettingsScript = Shell.settings()
 	if settings_node != null:
@@ -181,6 +192,19 @@ func _initial_level() -> int:
 	return 1 if _level_count > 0 else 0
 
 
+## The compact margins and gaps (see the header) below 1280x720.
+func _fit_compact() -> void:
+	var view: Vector2 = get_viewport_rect().size if size.x < 1.0 else size
+	var compact: bool = UiStyle.is_compact(view)
+	_margin.add_theme_constant_override(&"margin_left", UiStyle.SPACE_4 if compact else UiStyle.SPACE_8)
+	_margin.add_theme_constant_override(&"margin_right", UiStyle.SPACE_4 if compact else UiStyle.SPACE_8)
+	_margin.add_theme_constant_override(&"margin_top", UiStyle.SPACE_2 if compact else UiStyle.SPACE_4)
+	_margin.add_theme_constant_override(&"margin_bottom", UiStyle.SPACE_2 if compact else UiStyle.SPACE_3)
+	for grid: GridContainer in _grids:
+		grid.add_theme_constant_override(&"h_separation", UiStyle.SPACE_2 if compact else UiStyle.SPACE_3)
+		grid.add_theme_constant_override(&"v_separation", UiStyle.SPACE_2 if compact else UiStyle.SPACE_3)
+
+
 static func _label(text: String, variation: StringName) -> Label:
 	var label: Label = Label.new()
 	label.text = text
@@ -198,6 +222,7 @@ func _build() -> void:
 	margin.add_theme_constant_override(&"margin_bottom", UiStyle.SPACE_3)
 	add_child(margin)
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_margin = margin
 
 	var layout: VBoxContainer = VBoxContainer.new()
 	layout.name = "Layout"
@@ -313,6 +338,7 @@ func _build() -> void:
 		grid.add_theme_constant_override(&"h_separation", UiStyle.SPACE_3)
 		grid.add_theme_constant_override(&"v_separation", UiStyle.SPACE_3)
 		section.add_child(grid)
+		_grids.append(grid)
 		for n: int in members:
 			grid.add_child(_make_card(n))
 

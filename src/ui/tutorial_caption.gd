@@ -37,7 +37,7 @@ const APPEAR_SECONDS: float = 0.26
 ## Font size before the font scale (spec 14.4) is applied.
 const BASE_FONT_SIZE: int = 30
 ## The caption shrinks its font, down to this share of the wanted size, to
-## stay within MAX_LINES lines.
+## stay within max_lines lines (MAX_LINES unless the player asks for fewer).
 const MIN_SHRINK: float = 0.6
 const MAX_LINES: int = 3
 
@@ -62,6 +62,14 @@ var _content_height: float = 0.0
 var reserve_height: float = 0.0:
 	set(value):
 		reserve_height = value
+		_laid_out_width = -1.0
+		_layout()
+
+## The most lines the caption wraps to before it shrinks its font (the
+## tutorial player lowers it to 2 when a compact window is short of room).
+var max_lines: int = MAX_LINES:
+	set(value):
+		max_lines = maxi(1, value)
 		_laid_out_width = -1.0
 		_layout()
 
@@ -343,7 +351,7 @@ func _measure(words: Array[TutorialData.Word], width: float) -> Dictionary:
 	var smallest: int = maxi(ThemePalette.font_size(14), roundi(float(wanted) * MIN_SHRINK))
 	var font_px: int = wanted
 	var result: Dictionary = _wrap(words, maxf(60.0, width), font_px)
-	while int(result["lines"]) > MAX_LINES and font_px > smallest:
+	while int(result["lines"]) > max_lines and font_px > smallest:
 		font_px = maxi(smallest, font_px - maxi(1, roundi(float(wanted) * 0.08)))
 		result = _wrap(words, maxf(60.0, width), font_px)
 	return result

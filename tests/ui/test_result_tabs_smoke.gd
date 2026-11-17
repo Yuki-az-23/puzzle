@@ -11,6 +11,8 @@ extends SceneTree
 ## Ctrl+Tab / Ctrl+Shift+Tab from anywhere; Left/Right on the tab bar and
 ## Down into the page; every button on screen and the panel inside the
 ## window (no page scroll) at font scale 1.0, at 2.0 and in high contrast.
+## Then all of it again on a 960x540 window (the compact layout, spec
+## 15.16), where the buttons must also stay at least 44 px tall.
 ## A check also fails when the engine logs an error. Exit code = number of
 ## failed checks (max 100). Progress and settings go to scratch files; the
 ## player's files are never written.
@@ -55,6 +57,8 @@ var _main: Control = null
 var _real_settings_path: String = ""
 var _real_save_path: String = ""
 var _done: bool = false
+## True for the second pass, on a 960x540 window.
+var _compact: bool = false
 
 
 func _initialize() -> void:
@@ -121,6 +125,16 @@ func _run() -> void:
 	root.add_child(_main)
 	await _frames(4)
 
+	await _test_failure_with_analysis()
+	await _test_failure_without_analysis()
+	await _test_three_star_win()
+	await _test_large_font_and_contrast()
+
+	# The compact layout (spec 15.16): the same screens on a 960x540 window.
+	root.size = Vector2i(960, 540)
+	await _frames(3)
+	_check(root.get_visible_rect().size == Vector2(960, 540), "the view is 960x540 (%s)" % str(root.get_visible_rect().size))
+	_compact = true
 	await _test_failure_with_analysis()
 	await _test_failure_without_analysis()
 	await _test_three_star_win()
@@ -233,6 +247,8 @@ func _params(session: GameSession, with_analysis: bool) -> Dictionary:
 ## Every shown button and the panel lie inside the window, and the panel
 ## (the page) needs no scrolling.
 func _check_fits(where: String) -> void:
+	if _compact:
+		where += " at 960x540"
 	var view: Rect2 = root.get_visible_rect()
 	var panel: Control = _find("Panel") as Control
 	var inside: bool = panel != null and view.grow(1.0).encloses(panel.get_global_rect())
@@ -244,10 +260,13 @@ func _check_fits(where: String) -> void:
 		if button == null:
 			continue
 		count += 1
-		if not button.is_visible_in_tree() or not view.grow(1.0).encloses(button.get_global_rect()):
+		if not button.is_visible_in_tree() or not view.grow(1.0).encloses(button.get_global_rect()) or button.size.y < 43.5:
 			all_in = false
 			print("          %s at %s" % [button_name, str(button.get_global_rect())])
-	_check(count >= 2 and all_in, "all %d buttons are visible on screen %s" % [count, where])
+	_check(count >= 2 and all_in, "all %d buttons are visible on screen and at least 44 px tall %s" % [count, where])
+	var tabs: Control = _find("Tabs") as Control
+	if tabs != null and tabs.is_visible_in_tree():
+		_check(view.grow(1.0).encloses(tabs.get_global_rect()), "the tab bar is on screen %s" % where)
 
 
 # ----------------------------------------------------------------------------

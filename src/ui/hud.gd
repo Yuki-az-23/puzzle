@@ -38,8 +38,36 @@ extends Control
 ##
 ## The HUD only shows values and reports button presses through signals; the
 ## board (game_board.gd) owns the game state and calls the set_* methods.
-## Everything is built in code in _ready(). Fonts and colours come from
-## theme_palette.gd and ui_style.gd; call apply_theme() after a settings change.
+## Everything is built in code in _ready(). The HUD sets UiStyle.theme() on
+## itself (so it looks the same with or without Main above it) and its own
+## parts use UiStyle type variations: PANEL_RAIL / PANEL_RAIL_COMPACT for the
+## rail, HEADER_LARGE for the level name, LABEL_SECTION for "OPERATORS",
+## LABEL_STATUS / LABEL_STATUS_ERROR for the status line, BUTTON_RAIL for the
+## small buttons and BUTTON_PULSE for Pulse. The operator tray keeps its
+## operator colours (ThemePalette). Call apply_theme() after a settings change.
+##
+## COMPACT LAYOUT (spec 15.16, visual style spec question 11): when the HUD
+## is smaller than 1280x720 (UiStyle.is_compact(), windows down to 960x540)
+## the rail is at least UiStyle.COMPACT_RAIL_MIN wide, 4 px from the window
+## edge, PANEL_RAIL_COMPACT (10 px padding) with 4 px gaps, and:
+##   - the OPERATORS title is hidden (the tray's tiles say what they are) and
+##     the tray's buttons are short wide keys (OperatorTray.compact) when
+##     four of them fit;
+##   - the level name is HEADER_SMALL, the score LABEL_NUMERIC, the combos,
+##     the entropy bars and the wave chips smaller (their `compact` forms);
+##   - the wave timer sits left of the Pulse button in one row (PulseRow, the
+##     timer in its one-line compact form, the button BUTTON_PULSE_COMPACT)
+##     when both fit, otherwise above it;
+##   - the mistakes toggle moves to the edit row (after Remove), so the
+##     button row stays one row;
+##   - the status line is one line, and grows to a second when its text
+##     needs it and the info block still fits without scrolling; past that
+##     it is cut with "..." (the full text is its tooltip and accessible
+##     name);
+##   - a focused mistakes toggle keeps the focus when it moves between rows.
+## Everything still fits without scrolling at 960x540 on every level and wave
+## (tests/ui/test_hud_layout_smoke.gd). reserved_width_for() is the width the
+## board must leave free.
 ##
 ## SYNTH CONSOLE LOOK (visual style spec, direction C; spec 15.15)
 ##   The panel is the rail: UiStyle.panel_box(&"rail") (near-black, chamfered
@@ -97,10 +125,14 @@ const MODE_LOCKED: StringName = &"locked"
 
 const PANEL_MIN_WIDTH: float = 340.0
 const PANEL_MAX_WIDTH: float = 440.0
-## Space between the parts of the panel.
+## Space between the parts of the panel (UiStyle.COMPACT_GAP when compact).
 const SEPARATION: int = 6
-## Base font size of the section titles ("OPERATORS").
-const TITLE_FONT: int = 12
+## Distance of the rail from the window edge (UiStyle.COMPACT_EDGE when
+## compact).
+const EDGE: float = 8.0
+## Keycap size on the rail buttons and on Pulse.
+const RAIL_CAP: int = UiStyle.RAIL_BUTTON_PX - 1
+const PULSE_CAP: int = 21
 ## Most segments of a collector's LED meter.
 const METER_MAX_SEGMENTS: int = 16
 ## Redraws of the Pulse button's halo per second (it breathes slowly).
@@ -127,6 +159,15 @@ var remove_button: Button = null
 var mistakes_button: Button = null
 
 var _panel: PanelContainer = null
+var _column: VBoxContainer = null
+var _info: VBoxContainer = null
+var _info_scroll: ScrollContainer = null
+var _edit_row: HFlowContainer = null
+var _button_row: HFlowContainer = null
+## Timer and Pulse button: stacked, or side by side when compact.
+var _pulse_row: BoxContainer = null
+var _operators_title: Label = null
+var _compact: bool = false
 ## The breathing halo around the Pulse button (drawn by _draw_pulse_glow()).
 var _pulse_glow: ChamferStyleBox = null
 var _glow_clock: float = 0.0
@@ -143,8 +184,10 @@ var _hint_note: String = ""
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	theme = UiStyle.theme()
 	_build()
 	_style_rail()
+	_apply_compact(UiStyle.is_compact(size), true)
 	_layout_panel()
 	set_mode(MODE_PLAN)
 
@@ -172,13 +215,34 @@ func panel_width() -> float:
 	return panel_width_for(size.x)
 
 
-## Width the side panel takes on a screen that is `total_width` pixels wide
-## (usable before the HUD itself has been laid out). Above font scale 1.0 it
-## grows by up to a quarter (at 2.0), never past half the screen.
-static func panel_width_for(total_width: float) -> float:
-	var wanted: float = clampf(total_width * 0.3, PANEL_MIN_WIDTH, PANEL_MAX_WIDTH)
+## Width the side panel takes on a screen that is `total_width` x
+## `total_height` pixels (usable before the HUD itself has been laid out).
+## Compact screens (UiStyle.is_compact()) give it at least
+## UiStyle.COMPACT_RAIL_MIN. Above font scale 1.0 it grows by up to a quarter
+## (at 2.0), never past half the screen.
+static func panel_width_for(total_width: float, total_height: float = UiStyle.BASE_HEIGHT) -> float:
+	var narrowest: float = PANEL_MIN_WIDTH
+	if UiStyle.is_compact(Vector2(total_width, total_height)):
+		narrowest = UiStyle.COMPACT_RAIL_MIN
+	var wanted: float = clampf(total_width * 0.3, narrowest, PANEL_MAX_WIDTH)
 	wanted *= 1.0 + 0.25 * clampf(ThemePalette.font_scale() - 1.0, 0.0, 1.0)
 	return minf(wanted, maxf(120.0, total_width * 0.5))
+
+
+## The width the board must leave free at the right of a `view` sized
+## screen: the rail plus its distance from the edge on both sides.
+static func reserved_width_for(view: Vector2) -> float:
+	return panel_width_for(view.x, view.y) + 2.0 * edge_for(view)
+
+
+## Distance of the rail from the screen edge for a `view` sized screen.
+static func edge_for(view: Vector2) -> float:
+	return UiStyle.compact_or(view, EDGE, UiStyle.COMPACT_EDGE)
+
+
+## True while the HUD uses its compact layout.
+func is_compact() -> bool:
+	return _compact
 
 
 ## "Level 7: The Perfect Loop" plus the world name underneath.
@@ -227,7 +291,9 @@ func set_status(text: String, is_error: bool = false) -> void:
 	_status_is_error = is_error
 	_status_label.text = text
 	_status_label.accessibility_name = text
-	ThemePalette.style_label(_status_label, 14, ThemePalette.danger() if is_error else ThemePalette.text_dim())
+	_status_label.tooltip_text = text
+	_status_label.theme_type_variation = UiStyle.LABEL_STATUS_ERROR if is_error else UiStyle.LABEL_STATUS
+	_fit_status_lines()
 
 
 ## MODE_PLAN, MODE_REPLAY or MODE_LOCKED.
@@ -257,26 +323,26 @@ func refresh_key_hints() -> void:
 	if _mode == MODE_REPLAY:
 		# Confirm (Space, Enter) and the pulse key both skip.
 		pulse_button.text = "Skip"
-		Keycap.set_button_key(pulse_button, KeyBindings.display_label(KEY_SPACE))
+		Keycap.set_button_key(pulse_button, KeyBindings.display_label(KEY_SPACE), PULSE_CAP)
 		pulse_button.accessibility_name = "Skip the cascade animation"
 		pulse_button.accessibility_description = "Finishes the replay of this turn at once.%s" % shortcut_text(KeyBindings.ACCEPT)
 		tooltips[pulse_button] = "Finishes the replay of this turn at once.%s" % shortcut_tokens(KeyBindings.ACCEPT)
 	else:
 		pulse_button.text = "Pulse"
-		Keycap.set_button_key(pulse_button, KeyBindings.label(KeyBindings.PULSE))
+		Keycap.set_button_key(pulse_button, KeyBindings.label(KeyBindings.PULSE), PULSE_CAP)
 		pulse_button.accessibility_name = "Start pulse"
 		pulse_button.accessibility_description = "Emits the wave and runs the cascade for this turn.%s" % shortcut_text(KeyBindings.PULSE)
 		tooltips[pulse_button] = "Emits the wave and runs the cascade for this turn.%s" % shortcut_tokens(KeyBindings.PULSE)
 	rotate_button.text = "Rotate"
-	Keycap.set_button_key(rotate_button, KeyBindings.label(KeyBindings.ROTATE))
+	Keycap.set_button_key(rotate_button, KeyBindings.label(KeyBindings.ROTATE), RAIL_CAP)
 	rotate_button.accessibility_description = "Turns the selected operator clockwise.%s" % shortcut_text(KeyBindings.ROTATE)
 	tooltips[rotate_button] = "Turns the selected operator clockwise.%s" % shortcut_tokens(KeyBindings.ROTATE)
 	remove_button.text = "Remove"
-	Keycap.set_button_key(remove_button, KeyBindings.label(KeyBindings.REMOVE))
+	Keycap.set_button_key(remove_button, KeyBindings.label(KeyBindings.REMOVE), RAIL_CAP)
 	remove_button.accessibility_description = "Returns the selected operator to the tray.%s" % shortcut_text(KeyBindings.REMOVE)
 	tooltips[remove_button] = "Returns the selected operator to the tray.%s" % shortcut_tokens(KeyBindings.REMOVE)
 	hint_button.text = "Hint"
-	Keycap.set_button_key(hint_button, KeyBindings.label(KeyBindings.HINT))
+	Keycap.set_button_key(hint_button, KeyBindings.label(KeyBindings.HINT), RAIL_CAP)
 	# The hint is drawn on the board (spec 15.17); the level's own hint text
 	# only reaches the screen reader, through set_hint_note().
 	var hint_note: String = "" if _hint_note.is_empty() else " %s" % _hint_note
@@ -379,6 +445,7 @@ func info_last_focus() -> Control:
 
 ## Re-reads font scale, contrast and colours for the whole HUD.
 func apply_theme() -> void:
+	theme = UiStyle.theme()
 	ThemePalette.restyle_tree(self)
 	_style_rail()
 	set_process(_mode == MODE_PLAN and not UiStyle.reduced_motion() and not UiStyle.high_contrast())
@@ -391,7 +458,7 @@ func apply_theme() -> void:
 	wave_indicator.apply_theme()
 	pulse_timer.apply_theme()
 	_size_zone_rows()
-	_status_label.custom_minimum_size = Vector2(0.0, float(ThemePalette.font_size(14)) * 2.7)
+	_apply_compact(_compact, true)
 	for child: Node in _zones_box.get_children():
 		if child is Control:
 			(child as Control).queue_redraw()
@@ -412,6 +479,7 @@ func _build() -> void:
 	column.name = "Column"
 	column.add_theme_constant_override(&"separation", SEPARATION)
 	_panel.add_child(column)
+	_column = column
 
 	# Info block (scrolls only when a large font scale or a short window makes
 	# it too tall).
@@ -427,8 +495,13 @@ func _build() -> void:
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	info.add_theme_constant_override(&"separation", SEPARATION)
 	scroll.add_child(info)
+	_info = info
+	_info_scroll = scroll
+	scroll.resized.connect(_fit_status_lines)
 
-	_level_label = ThemePalette.make_label("Level", 20)
+	_level_label = Label.new()
+	_level_label.text = "Level"
+	_level_label.theme_type_variation = UiStyle.HEADER_LARGE
 	_level_label.name = "LevelLabel"
 	_level_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_level_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -469,14 +542,15 @@ func _build() -> void:
 	_zones_box.focus_exited.connect(_zones_box.queue_redraw)
 	info.add_child(_zones_box)
 
-	_status_label = ThemePalette.make_label("", 14, ThemePalette.text_dim())
+	_status_label = Label.new()
+	_status_label.theme_type_variation = UiStyle.LABEL_STATUS
 	_status_label.name = "Status"
-	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_status_label.custom_minimum_size = Vector2(0.0, float(ThemePalette.font_size(14)) * 2.7)
+	_status_label.mouse_filter = Control.MOUSE_FILTER_PASS
 	info.add_child(_status_label)
 
 	# Controls (always visible).
-	column.add_child(_section_title("Operators"))
+	_operators_title = _section_title("Operators")
+	column.add_child(_operators_title)
 	operator_tray = OperatorTray.new()
 	operator_tray.name = "OperatorTray"
 	operator_tray.operator_chosen.connect(_on_operator_chosen)
@@ -489,50 +563,61 @@ func _build() -> void:
 	edit_row.add_theme_constant_override(&"h_separation", 8)
 	edit_row.add_theme_constant_override(&"v_separation", SEPARATION)
 	column.add_child(edit_row)
+	_edit_row = edit_row
 	# Key names in the labels and descriptions come from refresh_key_hints().
-	rotate_button = Keycap.make_button("Rotate", "Rotate operator", "", 15)
+	rotate_button = _rail_button("Rotate", "Rotate operator", "")
 	rotate_button.name = "RotateButton"
 	rotate_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rotate_button.pressed.connect(_emit_pressed.bind(&"rotate_pressed"))
 	edit_row.add_child(rotate_button)
-	remove_button = Keycap.make_button("Remove", "Remove operator", "", 15)
+	remove_button = _rail_button("Remove", "Remove operator", "")
 	remove_button.name = "RemoveButton"
 	remove_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	remove_button.pressed.connect(_emit_pressed.bind(&"remove_pressed"))
 	edit_row.add_child(remove_button)
 
+	# The timer and the Pulse button: stacked, or side by side (timer first)
+	# in the compact layout (_apply_compact()).
+	_pulse_row = BoxContainer.new()
+	_pulse_row.name = "PulseRow"
+	_pulse_row.vertical = true
+	_pulse_row.add_theme_constant_override(&"separation", SEPARATION)
+	column.add_child(_pulse_row)
 	pulse_timer = PulseTimer.new()
 	pulse_timer.name = "PulseTimer"
-	column.add_child(pulse_timer)
+	_pulse_row.add_child(pulse_timer)
 
-	pulse_button = Keycap.make_button("Pulse", "Start pulse", "", 22)
+	pulse_button = Keycap.KeyButton.new()
+	pulse_button.text = "Pulse"
+	pulse_button.focus_mode = Control.FOCUS_ALL
+	pulse_button.accessibility_name = "Start pulse"
 	pulse_button.name = "PulseButton"
-	pulse_button.custom_minimum_size = Vector2(0.0, UiStyle.SIZE_BUTTON_PRIMARY)
-	# Styled by _style_rail() as the console's &"pulse" button, not by
-	# ThemePalette.restyle_tree() (its font size stays for the keycap size).
-	pulse_button.remove_meta(&"tp_kind")
+	pulse_button.theme_type_variation = UiStyle.BUTTON_PULSE
+	pulse_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pulse_button.custom_minimum_size = Vector2(UiStyle.SIZE_TARGET, UiStyle.SIZE_BUTTON_PRIMARY)
 	pulse_button.draw.connect(_draw_pulse_glow)
 	pulse_button.pressed.connect(_emit_pressed.bind(&"pulse_pressed"))
-	column.add_child(pulse_button)
+	_pulse_row.add_child(pulse_button)
 
 	var button_row: HFlowContainer = HFlowContainer.new()
 	button_row.name = "ButtonRow"
 	button_row.add_theme_constant_override(&"h_separation", 8)
 	button_row.add_theme_constant_override(&"v_separation", SEPARATION)
 	column.add_child(button_row)
-	hint_button = Keycap.make_button("Hint", "Hint", "", 15)
+	_button_row = button_row
+	hint_button = _rail_button("Hint", "Hint", "")
 	hint_button.name = "HintButton"
 	hint_button.pressed.connect(_emit_pressed.bind(&"hint_pressed"))
-	restart_button = Keycap.make_button("Restart", "Restart level", "", 15)
+	restart_button = _rail_button("Restart", "Restart level", "")
 	restart_button.name = "RestartButton"
 	restart_button.pressed.connect(_emit_pressed.bind(&"restart_pressed"))
-	menu_button = Keycap.make_button("Menu", "Menu", "", 15)
+	menu_button = _rail_button("Menu", "Menu", "")
 	menu_button.name = "MenuButton"
 	menu_button.pressed.connect(_emit_pressed.bind(&"menu_pressed"))
-	settings_button = ThemePalette.make_button("Settings", "Settings", "Opens the accessibility settings.", 15)
+	settings_button = _rail_button("Settings", "Settings", "Opens the accessibility settings.")
 	settings_button.name = "SettingsButton"
 	settings_button.pressed.connect(_emit_pressed.bind(&"settings_pressed"))
-	mistakes_button = ThemePalette.make_button("Hide mistakes", "Mistake markers", "", 15)
+	mistakes_button = _rail_button("Hide mistakes", "Mistake markers", "")
 	mistakes_button.name = "MistakesButton"
 	mistakes_button.toggle_mode = true
 	mistakes_button.button_pressed = true
@@ -545,8 +630,24 @@ func _build() -> void:
 		button_row.add_child(button)
 
 
+## A small rail button (BUTTON_RAIL) that can show a keycap (Keycap's
+## KeyButton draws its tooltip with keycaps), at least 44 x 44.
+func _rail_button(text_value: String, a11y_name: String, a11y_description: String) -> Button:
+	var button: Button = Keycap.KeyButton.new()
+	button.text = text_value
+	button.focus_mode = Control.FOCUS_ALL
+	button.accessibility_name = text_value if a11y_name.is_empty() else a11y_name
+	button.accessibility_description = a11y_description
+	button.tooltip_text = a11y_description
+	button.theme_type_variation = UiStyle.BUTTON_RAIL
+	button.custom_minimum_size = Vector2(UiStyle.SIZE_TARGET, UiStyle.SIZE_TARGET)
+	return button
+
+
 func _section_title(text: String) -> Label:
-	var label: Label = ThemePalette.make_label(text.to_upper(), TITLE_FONT, ThemePalette.text_dim())
+	var label: Label = Label.new()
+	label.text = text.to_upper()
+	label.theme_type_variation = UiStyle.LABEL_SECTION
 	label.name = "%sTitle" % text.replace(" ", "")
 	label.set_meta(&"hud_title", true)
 	label.draw.connect(_draw_title_rule.bind(label))
@@ -565,23 +666,9 @@ func _draw_title_rule(label: Label) -> void:
 	label.draw_line(Vector2(start, y), Vector2(label.size.x, y), ThemePalette.panel_border(), 1.0)
 
 
-## The Synth Console parts that ThemePalette's kit does not know: the rail
-## box, the mono section titles and level number, the &"pulse" button.
-## Runs after every restyle_tree().
+## The breathing halo box of the Pulse button (the rail, titles and buttons
+## come from the Theme's type variations). Runs after every settings change.
 func _style_rail() -> void:
-	_panel.add_theme_stylebox_override(&"panel", UiStyle.panel_box(&"rail"))
-	_level_label.add_theme_font_override(&"font", UiStyle.font(UiStyle.WEIGHT_BOLD))
-	for node: Node in find_children("*Title", "Label", true, false):
-		if node.has_meta(&"hud_title"):
-			var title: Label = node as Label
-			title.add_theme_font_override(&"font", UiStyle.mono_font(UiStyle.WEIGHT_BOLD))
-	for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled", &"focus"]:
-		pulse_button.add_theme_stylebox_override(state, UiStyle.button_box(&"pulse", state))
-	var colors: Dictionary = UiStyle.button_font_colors(&"pulse")
-	for key: StringName in colors.keys():
-		pulse_button.add_theme_color_override(key, colors[key])
-	pulse_button.add_theme_font_override(&"font", UiStyle.font(UiStyle.WEIGHT_BOLD))
-	pulse_button.add_theme_font_size_override(&"font_size", UiStyle.type_px(&"heading"))
 	_pulse_glow = UiStyle.box(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, UiStyle.CUT_M, 0.0, 0.0)
 	_pulse_glow.draw_center = false
 	_pulse_glow.glow_width = UiStyle.GLOW_WIDTH * 1.5
@@ -608,15 +695,112 @@ func _draw_pulse_glow() -> void:
 
 
 func _layout_panel() -> void:
-	var width: float = panel_width()
+	_apply_compact(UiStyle.is_compact(size))
+	var width: float = panel_width_for(size.x, size.y)
+	var edge: float = edge_for(size)
 	_panel.anchor_left = 1.0
 	_panel.anchor_right = 1.0
 	_panel.anchor_top = 0.0
 	_panel.anchor_bottom = 1.0
-	_panel.offset_left = -width - 8.0
-	_panel.offset_right = -8.0
-	_panel.offset_top = 8.0
-	_panel.offset_bottom = -8.0
+	_panel.offset_left = -width - edge
+	_panel.offset_right = -edge
+	_panel.offset_top = edge
+	_panel.offset_bottom = -edge
+	_fit_pulse_row(width)
+
+
+## Compact: the timer and the Pulse button share one row, and the tray uses
+## its short wide keys, when they fit in the rail at the current font scale;
+## otherwise the timer goes above the button and the tray keeps its tall keys.
+func _fit_pulse_row(panel_width: float) -> void:
+	var inner: float = panel_width - UiStyle.COMPACT_RAIL_PAD * 2.0
+	operator_tray.compact = _compact and operator_tray.compact_width() <= inner
+	if not _compact:
+		_pulse_row.vertical = true
+		return
+	var button: float = _pulse_button_widest()
+	_pulse_row.vertical = pulse_timer.compact_width() + float(UiStyle.COMPACT_GAP) + maxf(button, UiStyle.SIZE_TARGET * 2.0) > inner
+
+
+## The Pulse button's minimum width with its widest label ("Skip" and the
+## Space keycap during the replay), so the Pulse row does not change shape
+## between planning and replay.
+func _pulse_button_widest() -> float:
+	var widest: float = pulse_button.get_combined_minimum_size().x
+	var saved_text: String = pulse_button.text
+	var saved_key: String = Keycap.key_of(pulse_button)
+	for pair: Array in [["Pulse", KeyBindings.label(KeyBindings.PULSE)], ["Skip", KeyBindings.display_label(KEY_SPACE)]]:
+		pulse_button.text = pair[0]
+		Keycap.set_button_key(pulse_button, pair[1], PULSE_CAP)
+		widest = maxf(widest, pulse_button.get_combined_minimum_size().x)
+	pulse_button.text = saved_text
+	Keycap.set_button_key(pulse_button, saved_key, PULSE_CAP)
+	return widest
+
+
+## Switches between the normal and the compact layout (see the header).
+## `force` re-applies the sizes after a settings change.
+func _apply_compact(compact: bool, force: bool = false) -> void:
+	if compact == _compact and not force:
+		return
+	_compact = compact
+	var gap: int = UiStyle.COMPACT_GAP if compact else SEPARATION
+	_panel.theme_type_variation = UiStyle.PANEL_RAIL_COMPACT if compact else UiStyle.PANEL_RAIL
+	for box: BoxContainer in [_column, _info, _pulse_row]:
+		box.add_theme_constant_override(&"separation", gap)
+	for flow: HFlowContainer in [_edit_row, _button_row]:
+		flow.add_theme_constant_override(&"v_separation", gap)
+	_operators_title.visible = not compact
+	# The mistakes toggle: in the button row, or (compact) after Remove in the
+	# edit row, so the button row never wraps onto a second row.
+	var mistakes_home: HFlowContainer = _edit_row if compact else _button_row
+	if mistakes_button.get_parent() != mistakes_home:
+		# Leaving the tree drops the focus: give it back after the move.
+		var had_focus: bool = mistakes_button.has_focus()
+		mistakes_button.reparent(mistakes_home, false)
+		if not compact:
+			_button_row.move_child(mistakes_button, settings_button.get_index())
+		if had_focus and mistakes_button.is_visible_in_tree():
+			mistakes_button.grab_focus.call_deferred()
+	_level_label.theme_type_variation = UiStyle.HEADER_SMALL if compact else UiStyle.HEADER_LARGE
+	score_display.compact = compact
+	combo_goals.compact = compact
+	entropy_gauge.compact = compact
+	wave_preview.compact = compact
+	_fit_pulse_row(panel_width_for(size.x, size.y))
+	pulse_timer.compact = compact
+	pulse_timer.size_flags_horizontal = Control.SIZE_FILL if compact else Control.SIZE_EXPAND_FILL
+	pulse_timer.size_flags_vertical = Control.SIZE_SHRINK_CENTER if compact else Control.SIZE_FILL
+	pulse_button.theme_type_variation = UiStyle.BUTTON_PULSE_COMPACT if compact else UiStyle.BUTTON_PULSE
+	pulse_button.custom_minimum_size = Vector2(UiStyle.SIZE_TARGET, UiStyle.COMPACT_BUTTON_PRIMARY if compact else UiStyle.SIZE_BUTTON_PRIMARY)
+	# The status line: two lines tall, or (compact) one line that grows to a
+	# second only when the text needs it, cut with "..." after that (the full
+	# text is the tooltip and the accessible name).
+	var line: float = UiStyle.font_for(&"caption").get_height(UiStyle.type_px(&"caption"))
+	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if compact:
+		_status_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		_status_label.custom_minimum_size = Vector2(0.0, ceilf(line))
+	else:
+		_status_label.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+		_status_label.custom_minimum_size = Vector2(0.0, ceilf(line * 2.0 + 2.0))
+	_fit_status_lines()
+
+
+## Compact: the status line may take a second line when its text needs one
+## and the info block still fits without scrolling; otherwise one line, cut
+## with "...". Normal layout: no limit.
+func _fit_status_lines() -> void:
+	if _status_label == null:
+		return
+	if not _compact:
+		_status_label.max_lines_visible = -1
+		return
+	_status_label.max_lines_visible = 2
+	if _info == null or _info_scroll == null or _info_scroll.size.y <= 0.0:
+		return
+	if _info.get_combined_minimum_size().y > _info_scroll.size.y + 0.5:
+		_status_label.max_lines_visible = 1
 
 
 func _emit_pressed(signal_name: StringName) -> void:

@@ -27,6 +27,14 @@ extends Control
 ## "KeyHintCaps" draws them as keycaps (key_hint_caps_text()); its
 ## accessibility_name is the same sentence as plain text (key_hint_text()).
 ## It follows rebinding.
+##
+## COMPACT (windows below 1280x720, UiStyle.is_compact(); spec 15.16): the
+## gaps in the panel are SPACE_2 instead of SPACE_3 and the panel sits
+## SPACE_1 from the window edge, so the whole menu fits 960x540 without
+## scrolling. The scroll stays for large font scales (it scrolls only
+## vertically). On every window the panel keeps inside the window's width:
+## the title's type shrinks until it fits on one line and the pitch wraps
+## narrower than PITCH_WIDTH when it must (_fit_compact()).
 
 const Shell := preload("res://src/main/main.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
@@ -50,6 +58,10 @@ const DRIFT_COUNT: int = 18
 const DRIFT_RADIUS: float = 9.0
 
 var _scroll: ScrollContainer = null
+var _frame: MarginContainer = null
+var _title: Label = null
+var _pitch: Label = null
+var _column: VBoxContainer = null
 var _panel: PanelContainer = null
 var _trace: PanelTrace = null
 var _play_button: Button = null
@@ -81,6 +93,8 @@ func _ready() -> void:
 	_refresh_progress()
 	_apply_settings()
 	resized.connect(_seed_drift)
+	resized.connect(_fit_compact)
+	_fit_compact()
 	_seed_drift()
 	var settings_node: Shell.SettingsScript = Shell.settings()
 	if settings_node != null:
@@ -231,6 +245,7 @@ func _build() -> void:
 	for side: StringName in [&"margin_left", &"margin_right", &"margin_top", &"margin_bottom"]:
 		frame.add_theme_constant_override(side, UiStyle.SPACE_3)
 	center.add_child(frame)
+	_frame = frame
 
 	_panel = PanelContainer.new()
 	_panel.name = "MenuPanel"
@@ -241,6 +256,7 @@ func _build() -> void:
 	column.name = "Column"
 	column.add_theme_constant_override(&"separation", UiStyle.SPACE_3)
 	_panel.add_child(column)
+	_column = column
 
 	var tile_row: HBoxContainer = HBoxContainer.new()
 	tile_row.name = "OperatorRow"
@@ -263,6 +279,7 @@ func _build() -> void:
 	title.name = "Title"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(title)
+	_title = title
 
 	var pitch: Label = _label(PITCH, UiStyle.LABEL_MUTED)
 	pitch.name = "Pitch"
@@ -271,6 +288,7 @@ func _build() -> void:
 	pitch.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	pitch.custom_minimum_size = Vector2(PITCH_WIDTH, 0.0)
 	column.add_child(pitch)
+	_pitch = pitch
 
 	var menu: VBoxContainer = VBoxContainer.new()
 	menu.name = "Menu"
@@ -333,6 +351,26 @@ func _build() -> void:
 	_build_note()
 	_fill_key_hint()
 	_link_focus()
+
+
+## The compact spacing (see the header) below 1280x720, the normal above,
+## and the panel kept inside the window's width (see the header).
+func _fit_compact() -> void:
+	var view: Vector2 = get_viewport_rect().size if size.x < 1.0 else size
+	var edge: int = roundi(UiStyle.compact_or(view, UiStyle.SPACE_3, UiStyle.SPACE_1))
+	for side: StringName in [&"margin_left", &"margin_right", &"margin_top", &"margin_bottom"]:
+		_frame.add_theme_constant_override(side, edge)
+	_column.add_theme_constant_override(&"separation", roundi(UiStyle.compact_or(view, UiStyle.SPACE_3, UiStyle.SPACE_2)))
+	# The room inside the panel, less a scroll bar's width.
+	var box: StyleBox = _panel.get_theme_stylebox(&"panel")
+	var room: float = view.x - 2.0 * float(edge) - (box.get_minimum_size().x if box != null else 0.0) - float(UiStyle.SPACE_3)
+	_pitch.custom_minimum_size = Vector2(minf(PITCH_WIDTH, maxf(120.0, room)), 0.0)
+	_title.remove_theme_font_size_override(&"font_size")
+	var font: Font = _title.get_theme_font(&"font")
+	var px: int = _title.get_theme_font_size(&"font_size")
+	var wide: float = font.get_string_size(_title.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x
+	if wide > room and room > 0.0:
+		_title.add_theme_font_size_override(&"font_size", maxi(UiStyle.MIN_TEXT_PX, floori(float(px) * room / wide * 0.98)))
 
 
 ## The size of a TYPE_SCALE step at font scale 1.0 (Keycap scales it).
@@ -488,6 +526,7 @@ func _seed_drift() -> void:
 
 func _on_setting_changed(_key: StringName, _value: Variant) -> void:
 	_apply_settings()
+	_fit_compact.call_deferred()
 
 
 func _on_bindings_changed(_action: StringName) -> void:

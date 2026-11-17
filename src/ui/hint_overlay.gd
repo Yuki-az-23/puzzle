@@ -13,7 +13,8 @@ extends Control
 ## It fills its parent (the board's Overlay, which covers the grid exactly),
 ## so a cell is size / grid_size pixels. It draws behind the parent's own
 ## drawing (show_behind_parent), so the keyboard cursor stays on top, and
-## above the operators, so a ghost can sit on an occupied cell.
+## above the operators, so a ghost can sit on an occupied cell. The chip
+## draws there too, so it keeps off the cursor's cell instead (set_cursor()).
 ##
 ## WHAT EACH TIER DRAWS (HintPlanner.TIER_*)
 ##   BROAD   the region (a row, a column or a 3x3 area): glowing fill, dotted
@@ -38,9 +39,35 @@ extends Control
 ## The chip: "Hint" with three tier pips (SOLVED and LOST: the few words
 ## above instead, without pips), a Restart button on LOST only, a Hide button
 ## whose keycap is the Back key, and a Tutorial button (node
-## "HintTutorialButton") on levels with a tutorial. It sits at the top or the
-## bottom edge of the grid, away from the hinted cell. focus_buttons() lists
-## its visible buttons in Tab order.
+## "HintTutorialButton") on levels with a tutorial. focus_buttons() lists
+## its visible buttons in Tab order. Nodes: HintChip/Row/Head/{Title, Pips}
+## and HintChip/Row/Buttons/{HintRestartButton, HideButton,
+## HintTutorialButton}. The chip is one row, or the buttons go on a second
+## row, or they stack one per row (chip_layout(): CHIP_ONE_ROW,
+## CHIP_TWO_ROWS, CHIP_STACKED): the first layout that fits the chip area
+## and finds a spot covering nothing, else the one covering least, so at a
+## large font scale on a small window it still fits beside the HUD.
+##
+## WHERE THE CHIP GOES. The board tells the overlay which cells hold a piece
+## (source, collector, operator, wall), which cells the predicted particle
+## paths cross ("clues") and where the chip may go, before every show_plan()
+## and after every layout change, and where the keyboard cursor is:
+##     hint.set_board(piece_cells, area, clue_cells)  # area in overlay coords
+##     hint.set_cursor(cell)    # Vector2i(-1, -1): no cursor
+## Without set_board() the chip may go anywhere inside the grid and knows no
+## pieces. choose_chip_rect() (static, pure) then picks the spot: next to the
+## target (above, below, left, right of the hinted cell or region), then the
+## top and bottom edges of the grid, then a scan of the whole area nearest
+## the target first. The first spot that covers no piece (the cursor's cell
+## counts as one), none of the hint's own marks and no clue wins; when every
+## spot covers something, the one covering the least (the hint's marks count
+## HINT_MARK_WEIGHT times a piece, clues CLUE_WEIGHT). The marks are
+## mark_rects(): the hinted cell, the cell its arrow points into, the cell a
+## move starts from, the BROAD region and path, the SOLVED / LOST badge. The
+## chip always stays inside the area. When the cursor moves onto the chip,
+## the chip moves away; otherwise it stays put while the cursor moves.
+## chip_rect() and piece_rects() report the result in this overlay's
+## coordinates (for tests).
 
 ## The Hide button was pressed.
 signal hide_pressed()
@@ -59,6 +86,18 @@ const Keycap := preload("res://src/ui/keycap.gd")
 
 ## Seconds for one slow breath of the glow (without reduced motion).
 const BREATH_SECONDS: float = 2.4
+## Gap in pixels between the chip and what it sits next to.
+const CHIP_GAP: float = 6.0
+## Covering a mark of the hint costs this many times covering a piece.
+const HINT_MARK_WEIGHT: float = 4.0
+## Covering a predicted path cell costs this many times covering a piece.
+const CLUE_WEIGHT: float = 0.5
+## chip_layout(): everything on one row.
+const CHIP_ONE_ROW: int = 0
+## chip_layout(): the title and pips, then the buttons on a second row.
+const CHIP_TWO_ROWS: int = 1
+## chip_layout(): the title and pips, then one button per row.
+const CHIP_STACKED: int = 2
 
 ## The plan being shown ({} = nothing).
 var plan: Dictionary = {}
@@ -66,8 +105,20 @@ var plan: Dictionary = {}
 var tier: int = HintPlanner.TIER_NONE
 ## Grid size in cells.
 var grid_size: Vector2i = Vector2i.ONE
+## Cells that hold a piece (set_board()).
+var piece_cells: Array[Vector2i] = []
+## Cells the predicted paths cross (set_board()).
+var clue_cells: Array[Vector2i] = []
+## The keyboard cursor's cell (set_cursor(); Vector2i(-1, -1): none).
+var cursor_cell: Vector2i = Vector2i(-1, -1)
+## Where the chip may go, in this overlay's coordinates (set_board(); an
+## empty rect means the grid itself).
+var chip_area: Rect2 = Rect2()
 
 var chip: PanelContainer = null
+var _row: BoxContainer = null
+var _buttons: BoxContainer = null
+var _layout: int = CHIP_ONE_ROW
 var hide_button: Button = null
 var restart_button: Button = null
 var tutorial_button: Button = null
@@ -120,6 +171,33 @@ func show_plan(p_plan: Dictionary, p_tier: int, p_grid_size: Vector2i, has_tutor
 	_place_chip()
 	set_process(visible and not ThemePalette.reduced_motion())
 	queue_redraw()
+
+
+## The cells that hold a piece, the area the chip may use (in this
+## overlay's coordinates, so it can reach past the grid) and the cells the
+## predicted paths cross. Places the chip again.
+func set_board(p_piece_cells: Array[Vector2i], p_area: Rect2, p_clue_cells: Array[Vector2i] = []) -> void:
+	piece_cells = p_piece_cells.duplicate()
+	clue_cells = p_clue_cells.duplicate()
+	chip_area = p_area
+	_place_chip()
+
+
+## The keyboard cursor is on `cell` (Vector2i(-1, -1): nowhere). The chip
+## moves only when it covers that cell.
+func set_cursor(cell: Vector2i) -> void:
+	if cell == cursor_cell:
+		return
+	cursor_cell = cell
+	if not is_showing() or cell.x < 0:
+		return
+	if chip_rect().intersection(_cell_rect(cell, _cell_px())).get_area() > 0.5:
+		_place_chip()
+
+
+## How the chip is laid out now: CHIP_ONE_ROW, CHIP_TWO_ROWS or CHIP_STACKED.
+func chip_layout() -> int:
+	return _layout
 
 
 ## Hides everything.
@@ -187,21 +265,32 @@ func _build_chip() -> void:
 	chip.mouse_filter = Control.MOUSE_FILTER_STOP
 	ThemePalette.style_panel(chip)
 	add_child(chip)
-	var row: HBoxContainer = HBoxContainer.new()
-	row.name = "Row"
-	row.add_theme_constant_override(&"separation", 10)
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	chip.add_child(row)
+	_row = BoxContainer.new()
+	_row.name = "Row"
+	_row.add_theme_constant_override(&"separation", 10)
+	_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	chip.add_child(_row)
+	var head: HBoxContainer = HBoxContainer.new()
+	head.name = "Head"
+	head.add_theme_constant_override(&"separation", 10)
+	head.alignment = BoxContainer.ALIGNMENT_CENTER
+	_row.add_child(head)
 	_chip_label = ThemePalette.make_label("Hint", 15, ThemePalette.accent())
 	_chip_label.name = "Title"
 	_chip_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	row.add_child(_chip_label)
+	head.add_child(_chip_label)
 	_pips = Control.new()
 	_pips.name = "Pips"
 	_pips.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_pips.custom_minimum_size = Vector2(54.0, 18.0)
 	_pips.draw.connect(_draw_pips)
-	row.add_child(_pips)
+	head.add_child(_pips)
+	_buttons = BoxContainer.new()
+	_buttons.name = "Buttons"
+	_buttons.add_theme_constant_override(&"separation", 10)
+	_buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	_row.add_child(_buttons)
+	var row: BoxContainer = _buttons
 	restart_button = Keycap.make_button("Restart", "Restart the level", "Starts this level again from the first wave.", 14)
 	restart_button.name = "HintRestartButton"
 	restart_button.visible = false
@@ -233,20 +322,192 @@ func _refresh_keys() -> void:
 	restart_button.accessibility_description = "Starts this level again from the first wave.%s" % restart_shortcut
 
 
-## At the top or the bottom edge of the grid, whichever is further from the
-## hinted cell; centred, and kept inside the grid when it fits.
+## Lays the chip out and puts it where choose_chip_rect() says (see the
+## header): of the layouts that fit the chip area, the first whose spot
+## covers nothing, else the one whose spot covers the least (the last
+## layout when none fits).
 func _place_chip() -> void:
 	if chip == null:
 		return
+	var area: Rect2 = _chip_area()
+	var grid: Rect2 = Rect2(Vector2.ZERO, size)
+	var target: Rect2 = _target_rect()
+	var pieces: Array[Rect2] = piece_rects()
+	if cursor_cell.x >= 0:
+		pieces.append(_cell_rect(cursor_cell, _cell_px()))
+	var marks: Array[Rect2] = mark_rects()
+	var clues: Array[Rect2] = _cell_rects(clue_cells)
+	var layouts: Array[int] = [CHIP_ONE_ROW, CHIP_TWO_ROWS, CHIP_STACKED]
+	var best_layout: int = -1
+	var best_rect: Rect2 = Rect2()
+	var best_cost: float = INF
+	for layout: int in layouts:
+		_set_layout(layout)
+		var chip_size: Vector2 = chip.get_combined_minimum_size()
+		var fits: bool = chip_size.x <= area.size.x + 0.5 and chip_size.y <= area.size.y + 0.5
+		if not fits and (best_layout >= 0 or layout != layouts[layouts.size() - 1]):
+			continue
+		var rect: Rect2 = choose_chip_rect(chip_size, area, grid, target, pieces, marks, CHIP_GAP, clues)
+		var cost: float = chip_cost(rect, pieces, marks, clues)
+		if cost < best_cost:
+			best_cost = cost
+			best_layout = layout
+			best_rect = rect
+		if cost <= 0.0:
+			break
+	if _layout != best_layout:
+		_set_layout(best_layout)
+	chip.position = best_rect.position.floor()
+	chip.size = best_rect.size
+
+
+## What a chip at `rect` costs: the area of `pieces` it covers, plus
+## HINT_MARK_WEIGHT times that of `marks` and CLUE_WEIGHT times that of
+## `clues` (0: it covers nothing).
+static func chip_cost(rect: Rect2, pieces: Array[Rect2], marks: Array[Rect2], clues: Array[Rect2] = []) -> float:
+	return _covered(rect, pieces) + HINT_MARK_WEIGHT * _covered(rect, marks) + CLUE_WEIGHT * _covered(rect, clues)
+
+
+func _set_layout(layout: int) -> void:
+	_layout = layout
+	_row.vertical = layout != CHIP_ONE_ROW
+	_buttons.vertical = layout == CHIP_STACKED
+	_buttons.alignment = BoxContainer.ALIGNMENT_BEGIN if layout == CHIP_STACKED else BoxContainer.ALIGNMENT_CENTER
 	chip.reset_size()
-	var chip_size: Vector2 = chip.get_combined_minimum_size()
+
+
+## The chip's rectangle in this overlay's coordinates.
+func chip_rect() -> Rect2:
+	return Rect2(chip.position, chip.size)
+
+
+## The rectangles of the cells that hold a piece, in this overlay's coordinates.
+func piece_rects() -> Array[Rect2]:
+	return _cell_rects(piece_cells)
+
+
+func _cell_rects(cells: Array[Vector2i]) -> Array[Rect2]:
+	var rects: Array[Rect2] = []
+	var cell_size: float = _cell_px()
+	for pos: Vector2i in cells:
+		rects.append(_cell_rect(pos, cell_size))
+	return rects
+
+
+## The hint's own marks the chip keeps clear of (see the header).
+func mark_rects() -> Array[Rect2]:
+	var rects: Array[Rect2] = []
+	var cell_size: float = _cell_px()
+	match tier:
+		HintPlanner.TIER_NONE:
+			pass
+		HintPlanner.TIER_SOLVED, HintPlanner.TIER_LOST:
+			rects.append(_badge_rect(cell_size))
+		HintPlanner.TIER_BROAD:
+			var region: Rect2i = (plan.get("region", {}) as Dictionary).get("rect", Rect2i())
+			if region.size.x > 0 and region.size.y > 0:
+				rects.append(Rect2(Vector2(region.position) * cell_size, Vector2(region.size) * cell_size))
+			for cell_value: Variant in (plan.get("path", {}) as Dictionary).get("cells", []):
+				rects.append(_cell_rect(cell_value as Vector2i, cell_size))
+		_:
+			var top: Dictionary = plan.get("top", {})
+			if not top.is_empty():
+				var pos: Vector2i = top["pos"]
+				rects.append(_cell_rect(pos, cell_size))
+				if tier == HintPlanner.TIER_EXACT and top.get("dir", Vector2i.ZERO) != Vector2i.ZERO:
+					rects.append(_cell_rect(pos + (top["dir"] as Vector2i), cell_size))
+				if StringName(top.get("kind", &"")) == HintPlanner.KIND_MOVE:
+					rects.append(_cell_rect(top["from"] as Vector2i, cell_size))
+	return rects
+
+
+## Picks the chip's rectangle (all in one coordinate system): `chip_size`
+## inside `area`, next to `target` (empty: nothing to sit next to) when that
+## covers none of `pieces`, `marks` and `clues`, else the top or bottom edge
+## of `grid`, else the spot of a scan of `area` nearest the target that
+## covers nothing; when every spot covers something, the one with the least
+## covered area (marks weigh HINT_MARK_WEIGHT, clues CLUE_WEIGHT). Ties go to
+## the earlier spot.
+static func choose_chip_rect(chip_size: Vector2, area: Rect2, grid: Rect2, target: Rect2,
+		pieces: Array[Rect2], marks: Array[Rect2], gap: float, clues: Array[Rect2] = []) -> Rect2:
+	var spots: Array[Vector2] = []
+	var w: float = chip_size.x
+	var h: float = chip_size.y
+	if target.has_area():
+		var mid: Vector2 = target.get_center()
+		spots.append(Vector2(mid.x - w * 0.5, target.position.y - gap - h))
+		spots.append(Vector2(mid.x - w * 0.5, target.end.y + gap))
+		spots.append(Vector2(target.position.x - gap - w, mid.y - h * 0.5))
+		spots.append(Vector2(target.end.x + gap, mid.y - h * 0.5))
+	var grid_mid: float = grid.get_center().x - w * 0.5
+	var near_top: bool = not target.has_area() or target.get_center().y >= grid.get_center().y
+	var top_y: float = grid.position.y + gap
+	var bottom_y: float = grid.end.y - h - gap
+	spots.append(Vector2(grid_mid, top_y if near_top else bottom_y))
+	spots.append(Vector2(grid_mid, bottom_y if near_top else top_y))
+	# The scan, nearest the target (or the grid's centre) first.
+	var focus: Vector2 = target.get_center() if target.has_area() else grid.get_center()
+	var step: float = maxf(8.0, minf(w, h) * 0.5)
+	var scan: Array[Vector2] = []
+	var y: float = area.position.y
+	while y <= area.end.y - h + 0.5:
+		var x: float = area.position.x
+		while x <= area.end.x - w + 0.5:
+			scan.append(Vector2(x, y))
+			x += step
+		y += step
+	scan.sort_custom(func(a: Vector2, b: Vector2) -> bool:
+		return (a + chip_size * 0.5).distance_squared_to(focus) < (b + chip_size * 0.5).distance_squared_to(focus))
+	spots.append_array(scan)
+	var best: Rect2 = Rect2()
+	var best_cost: float = INF
+	for spot: Vector2 in spots:
+		var rect: Rect2 = Rect2(_clamp_into(spot, chip_size, area), chip_size)
+		var cost: float = chip_cost(rect, pieces, marks, clues)
+		if cost <= 0.0:
+			return rect
+		if cost < best_cost:
+			best_cost = cost
+			best = rect
+	return best
+
+
+## `at` moved so that a box of `box` fits inside `area` (top-left wins when
+## it cannot fit).
+static func _clamp_into(at: Vector2, box: Vector2, area: Rect2) -> Vector2:
+	var x: float = clampf(at.x, area.position.x, maxf(area.position.x, area.end.x - box.x))
+	var y: float = clampf(at.y, area.position.y, maxf(area.position.y, area.end.y - box.y))
+	return Vector2(x, y)
+
+
+## The area of `rect` covered by `rects` (overlaps counted once per rect;
+## touching edges cost nothing).
+static func _covered(rect: Rect2, rects: Array[Rect2]) -> float:
+	var total: float = 0.0
+	for other: Rect2 in rects:
+		total += rect.intersection(other).get_area()
+	return total
+
+
+func _chip_area() -> Rect2:
+	return chip_area if chip_area.has_area() else Rect2(Vector2.ZERO, size)
+
+
+func _cell_px() -> float:
+	return minf(size.x / float(grid_size.x), size.y / float(grid_size.y))
+
+
+## What the chip sits next to: the hinted cell, or the BROAD region.
+func _target_rect() -> Rect2:
+	var cell_size: float = _cell_px()
+	if tier == HintPlanner.TIER_BROAD:
+		var region: Rect2i = (plan.get("region", {}) as Dictionary).get("rect", Rect2i())
+		if region.size.x > 0 and region.size.y > 0:
+			return Rect2(Vector2(region.position) * cell_size, Vector2(region.size) * cell_size)
 	var cell: Vector2i = hinted_cell()
-	var at_top: bool = cell.y < 0 or cell.y >= grid_size.y / 2
-	var x: float = (size.x - chip_size.x) * 0.5
-	var margin: float = 4.0
-	var y: float = margin if at_top else size.y - chip_size.y - margin
-	chip.position = Vector2(x, y).floor()
-	chip.size = chip_size
+	if cell.x < 0 or tier == HintPlanner.TIER_SOLVED or tier == HintPlanner.TIER_LOST:
+		return Rect2()
+	return _cell_rect(cell, cell_size)
 
 
 func _draw_pips() -> void:
@@ -375,6 +636,14 @@ func _draw_path(cell_size: float, width: float, high: bool) -> void:
 		draw_arc(end_point, cell_size * 0.22, 0.0, TAU, 24, color, width + 1.0)
 	elif end != &"":
 		_cross(end_point, cell_size * 0.2, ThemePalette.danger(), width + 1.5)
+
+
+## The SOLVED / LOST badge's square (bottom-right corner of the grid).
+func _badge_rect(cell_size: float) -> Rect2:
+	var whole: Rect2 = Rect2(Vector2.ZERO, Vector2(grid_size) * cell_size).grow(-3.0)
+	var radius: float = clampf(cell_size * 0.42, 14.0, 40.0)
+	var center: Vector2 = Vector2(whole.end.x - radius - 6.0, whole.end.y - radius - 6.0)
+	return Rect2(center - Vector2(radius + 2.0, radius + 2.0), Vector2(radius + 2.0, radius + 2.0) * 2.0)
 
 
 func _draw_solved(cell_size: float, glow: float, width: float) -> void:

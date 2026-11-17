@@ -8,6 +8,12 @@ extends HBoxContainer
 ##
 ##     const OperatorTray := preload("res://src/ui/operator_tray.gd")
 ##
+## COMPACT (`compact`, set by the HUD's compact layout when compact_width()
+## fits the rail): each button is a short wide key, the tile at the left and
+## the count beside it with the keycap under the count (never over the tile),
+## SIZE_TARGET (44 px) tall at font scale 1.0, instead of a tall tile with
+## the keycap in its corner and the count under it.
+##
 ## Each button's accessibility_name is "Adder operator, 2 remaining. Press to
 ## select." (spec 14.2) and is updated by set_stock().
 
@@ -32,6 +38,13 @@ var _remaining: Array[int] = [0, 0, 0, 0]
 var _totals: Array[int] = [0, 0, 0, 0]
 var _armed: int = -1
 var _locked: bool = false
+## The compact form (see the header).
+var compact: bool = false:
+	set(value):
+		if compact != value:
+			compact = value
+			if is_inside_tree():
+				apply_theme()
 
 
 func _init() -> void:
@@ -100,13 +113,26 @@ static func shortcut_key(op_type: int) -> String:
 	return KeyBindings.label(KeyBindings.SELECT_OPS[op_type])
 
 
+## The size of one compact button at the current font scale.
+func compact_button_size() -> Vector2:
+	var tall: float = maxf(ThemePalette.MIN_TOUCH_TARGET, 30.0 * ThemePalette.font_scale() + 14.0)
+	var count_w: float = ThemePalette.font().get_string_size("x99", HORIZONTAL_ALIGNMENT_LEFT, -1.0, ThemePalette.font_size(15)).x
+	return Vector2(ceilf(tall - 8.0 + count_w + 16.0), tall)
+
+
+## The width the compact tray needs (all buttons and the gaps between them).
+func compact_width() -> float:
+	return compact_button_size().x * float(GameTypes.OP_TYPE_COUNT) + float(get_theme_constant(&"separation")) * float(GameTypes.OP_TYPE_COUNT - 1)
+
+
 ## Re-reads font scale and colours.
 func apply_theme() -> void:
 	# Grows with the font scale, but four buttons must still fit the HUD panel.
 	var side: float = clampf(44.0 * ThemePalette.font_scale() + 12.0, ThemePalette.MIN_TOUCH_TARGET + 12.0, 78.0)
+	var button_size: Vector2 = compact_button_size() if compact else Vector2(side, side + 10.0)
 	for op_type: int in _buttons.size():
 		var button: Button = _buttons[op_type]
-		button.custom_minimum_size = Vector2(side, side + 10.0)
+		button.custom_minimum_size = button_size
 		ThemePalette.style_button(button, 16, ThemePalette.operator_color(op_type))
 		button.queue_redraw()
 
@@ -147,17 +173,39 @@ func _draw_button(button: Button, op_type: int) -> void:
 	var available: bool = left > 0 and not _locked
 	var alpha: float = 1.0 if available else 0.35
 	var count_size: int = ThemePalette.font_size(15)
-	var tile_side: float = minf(area.x - 10.0, area.y - float(count_size) - 12.0)
-	var tile: Rect2 = Rect2(Vector2((area.x - tile_side) * 0.5, 4.0), Vector2(tile_side, tile_side))
-	OperatorView.draw_operator(button, tile, op_type, Vector2i.ZERO, alpha, op_type == _armed)
 	var face: Font = ThemePalette.font()
-	var baseline: float = area.y - 5.0 - face.get_descent(count_size)
 	var count_color: Color = ThemePalette.text() if left > 0 else ThemePalette.danger()
-	button.draw_string(face, Vector2(0.0, baseline), "x%d" % left, HORIZONTAL_ALIGNMENT_CENTER, area.x, count_size, count_color)
-	# Keyboard shortcut in the corner, as a keycap.
 	var key_size: int = ThemePalette.font_size(10)
 	var key: String = shortcut_key(op_type)
+	var key_color: Color = Color(1.0, 1.0, 1.0, 1.0 if not _locked else 0.5)
+	if compact:
+		# The tile at the left; the count and, under it, the keycap beside
+		# it, so the key never covers the operator's symbol.
+		var small_side: float = area.y - 8.0
+		var small_tile: Rect2 = Rect2(Vector2(4.0, 4.0), Vector2(small_side, small_side))
+		OperatorView.draw_operator(button, small_tile, op_type, Vector2i.ZERO, alpha, op_type == _armed)
+		var column_left: float = small_tile.end.x + 2.0
+		var column_width: float = maxf(1.0, area.x - column_left - 2.0)
+		var count_height: float = face.get_ascent(count_size) + face.get_descent(count_size)
+		var key_cap: Vector2 = Vector2.ZERO
+		if not key.is_empty():
+			key_cap = Keycap.cap_size(key, key_size)
+			key_cap.x = minf(key_cap.x, column_width)
+		var gap: float = 2.0 if key_cap.y > 0.0 else 0.0
+		var top: float = floorf((area.y - count_height - gap - key_cap.y) * 0.5)
+		button.draw_string(face, Vector2(column_left, top + face.get_ascent(count_size)), "x%d" % left, HORIZONTAL_ALIGNMENT_CENTER, column_width, count_size, count_color)
+		if key_cap.y > 0.0:
+			var key_at: Vector2 = Vector2(floorf(column_left + (column_width - key_cap.x) * 0.5), top + count_height + gap)
+			Keycap.draw_cap(button.get_canvas_item(), Rect2(key_at, key_cap), key, key_size, key_color)
+		return
+	else:
+		var tile_side: float = minf(area.x - 10.0, area.y - float(count_size) - 12.0)
+		var tile: Rect2 = Rect2(Vector2((area.x - tile_side) * 0.5, 4.0), Vector2(tile_side, tile_side))
+		OperatorView.draw_operator(button, tile, op_type, Vector2i.ZERO, alpha, op_type == _armed)
+		var baseline: float = area.y - 5.0 - face.get_descent(count_size)
+		button.draw_string(face, Vector2(0.0, baseline), "x%d" % left, HORIZONTAL_ALIGNMENT_CENTER, area.x, count_size, count_color)
+	# Keyboard shortcut in the corner, as a keycap.
 	if not key.is_empty():
 		var cap: Vector2 = Keycap.cap_size(key, key_size)
 		cap.x = minf(cap.x, area.x - 6.0)
-		Keycap.draw_cap(button.get_canvas_item(), Rect2(Vector2(3.0, 3.0), cap), key, key_size, Color(1.0, 1.0, 1.0, 1.0 if not _locked else 0.5))
+		Keycap.draw_cap(button.get_canvas_item(), Rect2(Vector2(3.0, 3.0), cap), key, key_size, key_color)

@@ -21,6 +21,11 @@ extends HFlowContainer
 ## its mark in the "good" colour; the filled star shape tells it apart without
 ## colour. Synth Console look: the score, the combo line and the marks are
 ## JetBrains Mono readouts; the stars use the star.fill / star.empty tokens.
+## The labels use UiStyle type variations (LABEL_NUMERIC_LARGE for the
+## score, LABEL_READOUT_ACCENT / LABEL_READOUT_GOOD for the combo line), so
+## they need the UiStyle Theme above them (the HUD sets it).
+## COMPACT (`compact`, set by the HUD's compact layout): the score is a
+## LABEL_NUMERIC readout (16 px) instead of LABEL_NUMERIC_LARGE.
 ## Focusable; accessibility_name reads the score, the description the
 ## three marks (star_marks_text()).
 
@@ -31,8 +36,6 @@ const UiStyle := preload("res://src/ui/ui_style.gd")
 const COUNT_SECONDS: float = 0.6
 ## Base font size of the star marks under the stars.
 const MARK_FONT: int = 11
-## Base font size of the combo line under the score.
-const COMBO_FONT: int = 13
 
 var _score: int = 0
 var _shown: float = 0.0
@@ -49,6 +52,12 @@ var _combo_line: HBoxContainer = null
 var _multiplier_label: Label = null
 var _gain_label: Label = null
 var _stars: Control = null
+## The compact form (see the header).
+var compact: bool = false:
+	set(value):
+		compact = value
+		if _score_label != null:
+			_score_label.theme_type_variation = UiStyle.LABEL_NUMERIC if compact else UiStyle.LABEL_NUMERIC_LARGE
 
 
 func _init() -> void:
@@ -66,23 +75,23 @@ func _ready() -> void:
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	column.add_theme_constant_override(&"separation", 0)
 	add_child(column)
-	_score_label = ThemePalette.make_label("Score 0", 20)
+	_score_label = Label.new()
+	_score_label.text = "Score 0"
 	_score_label.name = "ScoreLabel"
-	# The score is a readout: JetBrains Mono (apply_theme() sets it again).
-	_score_label.add_theme_font_override(&"font", UiStyle.mono_font(UiStyle.WEIGHT_BOLD))
+	_score_label.theme_type_variation = UiStyle.LABEL_NUMERIC if compact else UiStyle.LABEL_NUMERIC_LARGE
 	column.add_child(_score_label)
 	_combo_line = HBoxContainer.new()
 	_combo_line.name = "ComboLine"
 	_combo_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_combo_line.add_theme_constant_override(&"separation", 8)
 	column.add_child(_combo_line)
-	_multiplier_label = ThemePalette.make_label("", COMBO_FONT, ThemePalette.accent())
+	_multiplier_label = Label.new()
 	_multiplier_label.name = "MultiplierLabel"
-	_multiplier_label.add_theme_font_override(&"font", UiStyle.mono_font(UiStyle.WEIGHT_BOLD))
+	_multiplier_label.theme_type_variation = UiStyle.LABEL_READOUT_ACCENT
 	_combo_line.add_child(_multiplier_label)
-	_gain_label = ThemePalette.make_label("", COMBO_FONT, ThemePalette.good())
+	_gain_label = Label.new()
 	_gain_label.name = "GainLabel"
-	_gain_label.add_theme_font_override(&"font", UiStyle.mono_font(UiStyle.WEIGHT_BOLD))
+	_gain_label.theme_type_variation = UiStyle.LABEL_READOUT_GOOD
 	_combo_line.add_child(_gain_label)
 	_stars = Control.new()
 	_stars.name = "Stars"
@@ -154,12 +163,9 @@ func get_score() -> int:
 func apply_theme() -> void:
 	if _stars == null:
 		return
-	# restyle_tree() puts the UI face back: the readouts stay mono.
-	for label: Label in [_score_label, _multiplier_label, _gain_label]:
-		label.add_theme_font_override(&"font", UiStyle.mono_font(UiStyle.WEIGHT_BOLD))
 	_stars.custom_minimum_size = _stars_size()
 	# The combo line is one line tall even while it is empty.
-	_combo_line.custom_minimum_size = Vector2(0.0, ThemePalette.font().get_height(ThemePalette.font_size(COMBO_FONT)))
+	_combo_line.custom_minimum_size = Vector2(0.0, UiStyle.font_for(&"numeric.small").get_height(UiStyle.type_px(&"numeric.small")))
 	_stars.queue_redraw()
 
 

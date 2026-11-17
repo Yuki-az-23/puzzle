@@ -15,7 +15,7 @@ There is no `godot` on PATH. Use the app binary:
 ```sh
 GODOT=/Applications/Godot.app/Contents/MacOS/Godot
 
-# Unit tests (656 tests, ~15s). Exit code = number of failures.
+# Unit tests (669 tests, ~15s). Exit code = number of failures.
 $GODOT --headless --path . --script res://tests/run_tests.gd
 # Filter: runs any test whose "file::method" contains one of the given texts
 $GODOT --headless --path . --script res://tests/run_tests.gd -- combos
@@ -46,8 +46,10 @@ $GODOT --headless --path . --script res://tests/ui/test_atmosphere_smoke.gd
 # Waves and time (spec 15.14): wave indicator on every level, planning/replay
 # times, auto-pulse countdown (injected into a loaded level), holds, timer setting
 $GODOT --headless --path . --script res://tests/ui/test_wave_timing_smoke.gd
-# HUD layout (spec 15.14 "HUD fit"): every level fits 1280x720 without
-# scrolling, one wave readout, star marks, required combos; 1024x600 too
+# HUD layout (spec 15.14 "HUD fit", 15.16): every level fits 1280x720 and
+# 960x540 (compact: 44 px buttons and cells) without scrolling, one wave
+# readout, star marks, required combos; 1024x600 and font scale 2.0 too; every
+# tutorial step fits 960x540 at font scale 1.0 and 2.0 (~2-3 min)
 $GODOT --headless --path . --script res://tests/ui/test_hud_layout_smoke.gd
 # End to end through main.tscn: every level from the title screen to its
 # result (expected stars read from the level files), a failure with
@@ -59,7 +61,8 @@ $GODOT --headless --path . --script res://tests/ui/test_hint_smoke.gd
 # (type variations, keycap hint, LED stars, five worlds fit 1280x720, high
 # contrast, reduced motion); the result tabs (which tab opens, names, Ctrl+Tab,
 # fit at font scale 2.0 and in high contrast); the settings tabs (six tabs,
-# keyboard switching, Tab order, 720 px fit, the tab remembered for the session)
+# keyboard switching, Tab order, 720 px fit, the tab remembered for the session);
+# each of the three also has a 960x540 (compact layout) pass
 $GODOT --headless --path . --script res://tests/ui/test_menus_smoke.gd
 $GODOT --headless --path . --script res://tests/ui/test_result_tabs_smoke.gd
 $GODOT --headless --path . --script res://tests/ui/test_settings_tabs_smoke.gd
@@ -149,6 +152,7 @@ Most levels also have a `"tutorial"` (spec 15.10): a few short animated steps sh
   - Sizes: `UiStyle.px(base)` scales a size or gap with the font scale (floor 8), `text_px(base)` / `ThemePalette.font_size(base)` a text size (floor 12, `MIN_TEXT_PX`).
   - Motion: glow (`glow_color()`) and the scanlines are subtle, never flash, and are off under reduced motion; glow is off in high contrast too.
   - Boxes: `src/ui/chamfer_stylebox.gd` (`ChamferStyleBox`) draws every chamfered box (cut corners, optional glow, raised bottom edge); make them with `UiStyle.box()`, `button_box()`, `panel_box()`, `focus_box()`.
+  - Compact layout (spec 15.16, style doc 7.1): Main sets `content_scale_size` to `UiStyle.content_base_size(window)`, so windows from 960x540 up to 1280x720 are laid out at their own size. Screens ask `UiStyle.is_compact(view)` and take gaps from `UiStyle.compact_or()` / the `COMPACT_*` constants; HUD widgets have a `compact` property that `HUD._apply_compact()` sets. Keep 44 px targets and 12 px text there too, and check new HUD or menu parts at 960x540 (the smoke tests above do).
   - Tabs: the settings screen (`src/ui/accessibility_settings.gd`, one tab per category, the last tab remembered for the session) and the result screen (`src/menus/level_complete.gd`, Summary / What went wrong) use a row of tab buttons styled by `UiStyle.style_led_tab()`: an LED on the selected tab, so selection is never colour alone. Left/Right move along the bar, Down or Tab enter the page, Ctrl+Tab / Ctrl+Shift+Tab switch tabs from anywhere except on the web (the browser keeps them). Both screens fit 1280x720 without a page scroll: each tab page scrolls on its own, and a full-width footer (the result buttons, main action centred; the settings status and key hint) stays on screen.
 - **"What went wrong"** (spec 15.11): `GameSession` keeps a compact record of each turn (`get_attempt_record()`), and the pure `src/systems/attempt_analysis.gd` turns it into ranked mistakes for the result screen. It plays the stored solution only for numbers and never puts the solution's cells, placements or directions in its output.
 - "Retry and show my mistakes" sends the analysis `markers` to the board as `{"mistakes": [...]}`. The board draws them on the Overlay for the turn being planned, and the HUD toggle hides them. Everything in navigate params stays plain data: cells are `[x, y]` arrays.

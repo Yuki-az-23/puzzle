@@ -22,6 +22,15 @@ extends Control
 ##   Reduced motion: no ring. The number and a static bar instead, updated in
 ##   whole seconds only.
 ##
+## COMPACT FORM (`compact`, set by the HUD in its compact layout, where the
+## timer sits left of the Pulse button in one 44 px row): one line at
+## COMPACT_FONT, with a small ring (or the stopwatch / pictogram) before it and
+## no "Standard timer" line; reduced motion draws a thin bar under the line.
+## The ring, the pictograms and the warning triangle stay. The minimum width
+## fits the widest line the timer can show (COMPACT_SAMPLES), so the text is
+## never cut; compact_width() tells the HUD that width before it chooses
+## between one row and two.
+##
 ## Not focusable (the WaveIndicator above the score carries the same facts in
 ## its accessible text). mouse_filter IGNORE. Sizes follow the font scale;
 ## call apply_theme() after a settings change.
@@ -32,11 +41,21 @@ const WaveClock := preload("res://src/systems/wave_clock.gd")
 
 const BASE_FONT: int = 15
 const SMALL_FONT: int = 13
+## Text size of the compact form (UiStyle.MIN_TEXT_PX at font scale 1.0).
+const COMPACT_FONT: int = 12
 ## The countdown turns into a warning from here on (seconds).
 const WARN_SECONDS: int = 10
 
 ## The clock shown (null = nothing shown).
 var clock: WaveClock = null
+## The one-line compact form (see the header).
+var compact: bool = false:
+	set(value):
+		if compact != value:
+			compact = value
+			_shown_key = ""
+			_update_min_size()
+			queue_redraw()
 
 ## The last drawn state, so refresh() only redraws on a change.
 var _shown_key: String = ""
@@ -175,8 +194,36 @@ func _ring_size() -> float:
 	return maxf(40.0, float(_font_px()) * 2.9)
 
 
+## The widest lines of the compact form (its minimum width fits them all).
+const COMPACT_SAMPLES: Array[String] = [
+	"Auto-pulse in 0:00 (paused)", "Next wave in 9 (paused)",
+	"Planning 00:00 (paused)", "Replay 00:00 (paused)", "Time 00:00",
+]
+
+
+## The width the compact form needs at the current font scale.
+func compact_width() -> float:
+	var face: Font = ThemePalette.font()
+	var small: int = _compact_px()
+	var widest: float = 0.0
+	for sample: String in COMPACT_SAMPLES:
+		widest = maxf(widest, face.get_string_size(sample, HORIZONTAL_ALIGNMENT_LEFT, -1.0, small).x)
+	return ceilf(_compact_lead() + 8.0 + widest + 2.0)
+
+
+func _compact_lead() -> float:
+	return maxf(_compact_ring(), float(_compact_px()) * 1.1)
+
+
 func _update_min_size() -> void:
 	var face: Font = ThemePalette.font()
+	if compact:
+		var small: int = _compact_px()
+		var tall: float = face.get_height(small) + 4.0
+		if is_auto():
+			tall = maxf(_compact_ring(), tall + (6.0 if uses_bar() else 0.0))
+		custom_minimum_size = Vector2(compact_width(), ceilf(tall))
+		return
 	var height: float = face.get_height(_small_px()) + 6.0
 	if is_auto():
 		height = maxf(_ring_size(), face.get_height(_font_px()) * 2.0 + 10.0)
@@ -188,12 +235,68 @@ func _update_min_size() -> void:
 func _draw() -> void:
 	if clock == null:
 		return
-	if not is_auto():
+	if compact:
+		_draw_compact()
+	elif not is_auto():
 		_draw_quiet()
 	elif uses_bar():
 		_draw_bar()
 	else:
 		_draw_ring()
+
+
+## The ring of the compact form.
+func _compact_ring() -> float:
+	return maxf(26.0, float(_compact_px()) * 2.0)
+
+
+func _compact_px() -> int:
+	return ThemePalette.font_size(COMPACT_FONT)
+
+
+## Compact: a ring (or the stopwatch / pictogram) at the left, then one
+## small line; reduced motion draws a thin bar under it.
+func _draw_compact() -> void:
+	var face: Font = ThemePalette.font()
+	var small: int = _compact_px()
+	var warn: bool = is_warning()
+	var auto: bool = is_auto()
+	var color: Color = (ThemePalette.danger() if warn else ThemePalette.accent()) if auto else ThemePalette.text_dim()
+	var lead: float = _compact_lead()
+	var center: Vector2 = Vector2(lead * 0.5, size.y * 0.5)
+	if auto and not uses_bar():
+		var radius: float = _compact_ring() * 0.5 - 2.0
+		var width: float = maxf(2.5, radius * 0.2) * (1.5 if warn else 1.0)
+		draw_arc(center, radius, 0.0, TAU, 40, ThemePalette.panel_border(), maxf(2.0, width * 0.5), true)
+		var fraction: float = shown_fraction()
+		if fraction > 0.0:
+			var start: float = -PI * 0.5
+			draw_arc(center, radius, start, start + TAU * fraction, maxi(8, roundi(56.0 * fraction)), color, width, true)
+		var number: String = number_text()
+		if warn:
+			# The warning is never colour alone: the triangle replaces the number.
+			_draw_pictogram(center, radius * 0.55, color, true)
+		elif not number.is_empty():
+			ThemePalette.draw_text_centered(self, center, number, small, ThemePalette.text())
+		else:
+			_draw_pictogram(center, radius * 0.55, color, false)
+	elif auto:
+		_draw_pictogram(center, lead * 0.4, color, warn)
+	else:
+		_draw_stopwatch(center + Vector2(0.0, 1.0), lead * 0.38, color)
+	var line_h: float = face.get_height(small)
+	var top: float = (size.y - line_h) * 0.5
+	if auto and uses_bar():
+		top = (size.y - line_h - 6.0) * 0.5
+	var x: float = lead + 8.0
+	var ink: Color = ThemePalette.danger() if warn else (ThemePalette.text() if auto else ThemePalette.text_dim())
+	draw_string(face, Vector2(x, top + face.get_ascent(small)), main_text(), HORIZONTAL_ALIGNMENT_LEFT, size.x - x, small, ink)
+	if auto and uses_bar():
+		var bar: Rect2 = Rect2(x, size.y - 4.0, maxf(10.0, size.x - x - 2.0), 3.0)
+		draw_rect(bar, UiStyle.color(&"signal.off"), true)
+		var fraction: float = shown_fraction()
+		if fraction > 0.0:
+			draw_rect(Rect2(bar.position, Vector2(bar.size.x * fraction, bar.size.y)), color, true)
 
 
 ## Normal levels: stopwatch + one dim line.

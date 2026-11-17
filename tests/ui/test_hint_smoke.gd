@@ -18,6 +18,18 @@ extends SceneTree
 ## a whole level (the first level that needs a change on a later wave, and
 ## the level whose solution changes the board on the most waves).
 ##
+## Part 4, "chip": on every level, at each tier of the first hint, the
+## chip covers no source, collector or operator, nor the hinted cell, stays
+## on the board's side of the screen (not under the HUD panel); and on every
+## level with a source on the top row, a hint placed on the cell under that
+## source puts the chip off the source too.
+## Part 5, "compact chip": at font scale 2.0 on 960x540 and 1024x576 frames
+## (the compact layout), on every level, for the first hint's tiers and for
+## the hint after one solution step, the chip stays inside its area, on the
+## board's side of the screen and off the HUD panel, and every chip button
+## that Tab reaches is on screen and clear of the HUD panel; it switches to
+## two rows or a stack rather than run past the area.
+##
 ## Levels are picked at run time from the shipped data (the first that
 ## fits), so nothing depends on one level's numbers. A part whose kind of
 ## level does not exist is skipped and says so.
@@ -101,7 +113,7 @@ func _frames(count: int) -> void:
 
 func _run() -> void:
 	print("")
-	print("=== hint smoke test (ready, lost, following) ===")
+	print("=== hint smoke test (ready, lost, following, chip) ===")
 	var events: Node = root.get_node_or_null("GameEvents")
 	_saves = root.get_node_or_null("SaveManager")
 	_settings = root.get_node_or_null("SettingsManager")
@@ -132,6 +144,8 @@ func _run() -> void:
 	await _test_ready(levels)
 	await _test_lost(levels)
 	await _test_following(levels)
+	await _test_chip(levels)
+	await _test_compact_chip(levels)
 	_finish()
 
 
@@ -209,8 +223,8 @@ func _test_ready(levels: Array[LevelData]) -> void:
 	_check(bool(board.call("play_solution_step")), "the stored first arrangement is on the board")
 	var tier: int = int(board.call("show_hint"))
 	await _frames(1)
-	var title: Label = overlay.get_node("HintChip/Row/Title") as Label
-	var restart: Button = overlay.get_node("HintChip/Row/HintRestartButton") as Button
+	var title: Label = overlay.get_node("HintChip/Row/Head/Title") as Label
+	var restart: Button = overlay.get_node("HintChip/Row/Buttons/HintRestartButton") as Button
 	_check(tier == HintPlanner.TIER_SOLVED and bool(overlay.call("is_showing")), "Hint shows the check: nothing to change (tier %d)" % tier)
 	_check(title != null and title.text == "Pulse, then ask again", "the chip says that the next wave needs the hint again ('%s')" % (title.text if title != null else ""))
 	_check(restart != null and not restart.visible, "no Restart button while the level can be won")
@@ -263,8 +277,8 @@ func _test_lost(levels: Array[LevelData]) -> void:
 	_check(not session.is_finished and session.turn_index == idle, "wave %d is being planned" % (idle + 1))
 	var tier: int = int(board.call("show_hint"))
 	await _frames(1)
-	var title: Label = overlay.get_node("HintChip/Row/Title") as Label
-	var restart: Button = overlay.get_node("HintChip/Row/HintRestartButton") as Button
+	var title: Label = overlay.get_node("HintChip/Row/Head/Title") as Label
+	var restart: Button = overlay.get_node("HintChip/Row/Buttons/HintRestartButton") as Button
 	_check(tier == HintPlanner.TIER_LOST and bool(overlay.call("is_showing")) and bool(board.call("is_hint_visible")), "Hint shows that the level is lost (tier %d)" % tier)
 	_check(title.text == "No way to win now", "the chip says so ('%s')" % title.text)
 	_check(restart.is_visible_in_tree(), "and offers Restart")
@@ -361,3 +375,151 @@ func _follow(picked: LevelData) -> void:
 	_check(session.is_finished and session.outcome == GameTypes.OUTCOME_WIN, "following the hints wins level %d (outcome '%s', %d stars)" % [picked.number, session.outcome, session.stars])
 	_check_no_errors("while following the hints")
 	await _free_board(board)
+
+
+# ----------------------------------------------------------------------------
+# Part 4: the chip never covers a piece
+# ----------------------------------------------------------------------------
+
+func _test_chip(levels: Array[LevelData]) -> void:
+	print("")
+	print("--- chip: never over a piece or the hinted cell ---")
+	var covered: PackedStringArray = PackedStringArray()
+	var outside: PackedStringArray = PackedStringArray()
+	var shown: int = 0
+	var top_row: int = 0
+	for level: LevelData in levels:
+		var board: Control = _make_board(level.number)
+		await _frames(2)
+		board.call("close_dialog")
+		await _frames(1)
+		var overlay: Control = board.call("get_hint_overlay") as Control
+		for press: int in 3:
+			var tier: int = int(board.call("show_hint"))
+			await _frames(1)
+			if not bool(overlay.call("is_showing")):
+				continue
+			shown += 1
+			var problem: String = _chip_problem(board, overlay)
+			if problem.begins_with("covers"):
+				covered.append("L%d tier %d %s" % [level.number, tier, problem])
+			elif not problem.is_empty():
+				outside.append("L%d tier %d %s" % [level.number, tier, problem])
+		# A hint right under a source on the top row.
+		var session: GameSession = _session_of(board)
+		for source: LevelData.SourceDef in session.grid.sources:
+			var below: Vector2i = source.pos + GameTypes.DIR_DOWN
+			if source.pos.y != 0 or not session.grid.in_bounds(below):
+				continue
+			top_row += 1
+			var plan: Dictionary = {"top": {"kind": HintPlanner.KIND_PLACE, "pos": below, "type": GameTypes.OpType.ADDER, "dir": GameTypes.DIR_DOWN}}
+			overlay.call("show_plan", plan, HintPlanner.TIER_EXACT, level.grid_size, level.tutorial.has_steps())
+			await _frames(1)
+			var problem: String = _chip_problem(board, overlay)
+			if not problem.is_empty():
+				covered.append("L%d hint under top-row source %s: %s" % [level.number, str(source.pos), problem])
+			break
+		await _free_board(board)
+	_check(shown >= levels.size(), "the first hint was shown on every level (%d times)" % shown)
+	_check(covered.is_empty(), "the chip covers no source, collector, operator or hinted cell%s" % ("" if covered.is_empty() else ": " + "; ".join(covered)))
+	_check(outside.is_empty(), "the chip stays on the board, clear of the HUD panel%s" % ("" if outside.is_empty() else ": " + "; ".join(outside)))
+	_check(top_row > 0, "levels with a source on the top row were tried (%d)" % top_row)
+	_check_no_errors("while placing the chip")
+
+
+## "" when the chip is fine, else what is wrong. The pieces are worked out
+## here from the session, not asked of the overlay.
+func _chip_problem(board: Control, overlay: Control) -> String:
+	var chip: Control = overlay.get_node("HintChip") as Control
+	var chip_rect: Rect2 = chip.get_global_rect()
+	var session: GameSession = _session_of(board)
+	var cells: Array[Vector2i] = []
+	for source: LevelData.SourceDef in session.grid.sources:
+		cells.append(source.pos)
+	for collector: LevelData.CollectorDef in session.grid.collectors:
+		cells.append(collector.pos)
+	for op: RefCounted in session.operators_placed():
+		cells.append(op.get("pos"))
+	var hinted: Vector2i = overlay.call("hinted_cell")
+	if hinted.x >= 0:
+		cells.append(hinted)
+	var hits: PackedStringArray = PackedStringArray()
+	for cell: Vector2i in cells:
+		var rect: Rect2 = board.call("get_cell_rect", cell)
+		if rect.intersection(chip_rect).get_area() > 0.5:
+			hits.append(str(cell))
+	if not hits.is_empty():
+		return "covers %s (chip %s)" % [", ".join(hits), str(chip_rect)]
+	var panel: Control = board.get_node_or_null("HUD/Panel") as Control
+	if panel != null and panel.get_global_rect().intersects(chip_rect):
+		return "under the HUD panel (chip %s)" % str(chip_rect)
+	if not board.get_global_rect().encloses(chip_rect):
+		return "off the board (chip %s, board %s)" % [str(chip_rect), str(board.get_global_rect())]
+	return ""
+
+
+# ----------------------------------------------------------------------------
+# Part 5: the chip at font scale 2.0 in the compact layout
+# ----------------------------------------------------------------------------
+
+func _test_compact_chip(levels: Array[LevelData]) -> void:
+	print("")
+	print("--- compact chip: font scale 2.0 at 960x540 and 1024x576 ---")
+	_settings.call("set_font_scale", 2.0)
+	var problems: PackedStringArray = PackedStringArray()
+	var shown: int = 0
+	var wrapped: int = 0
+	for frame_size: Vector2 in [Vector2(960.0, 540.0), Vector2(1024.0, 576.0)]:
+		for level: LevelData in levels:
+			var frame: Control = Control.new()
+			frame.size = frame_size
+			root.add_child(frame)
+			var packed: PackedScene = load(BOARD_SCENE) as PackedScene
+			var board: Control = packed.instantiate() as Control
+			board.call("setup", {"level_number": level.number})
+			frame.add_child(board)
+			await _frames(2)
+			board.call("close_dialog")
+			await _frames(1)
+			var overlay: Control = board.call("get_hint_overlay") as Control
+			var at: String = "L%d %dx%d" % [level.number, roundi(frame_size.x), roundi(frame_size.y)]
+			for press: int in 4:
+				if press == 3:
+					board.call("hide_hint")
+					board.call("play_solution_step")
+					await _frames(1)
+				var tier: int = int(board.call("show_hint"))
+				await _frames(1)
+				if not bool(overlay.call("is_showing")):
+					continue
+				shown += 1
+				if int(overlay.call("chip_layout")) != 0:
+					wrapped += 1
+				var problem: String = _compact_chip_problem(board, overlay, frame_size)
+				if not problem.is_empty():
+					problems.append("%s tier %d: %s" % [at, tier, problem])
+			frame.queue_free()
+			await _frames(2)
+	_settings.call("set_font_scale", 1.0)
+	_check(shown >= levels.size() * 2, "the hint was shown on every level at both sizes (%d times)" % shown)
+	_check(wrapped > 0, "the chip wraps on some level at font scale 2.0 (%d times)" % wrapped)
+	_check(problems.is_empty(), "at font scale 2.0 the chip stays in its area, off the HUD, its buttons on screen%s" % ("" if problems.is_empty() else ": " + "; ".join(problems)))
+	_check_no_errors("while placing the compact chip")
+
+
+func _compact_chip_problem(board: Control, overlay: Control, frame_size: Vector2) -> String:
+	var chip: Control = overlay.get_node("HintChip") as Control
+	var local: Rect2 = overlay.call("chip_rect")
+	var area: Rect2 = overlay.get("chip_area")
+	if area.has_area() and not area.grow(1.0).encloses(local):
+		return "outside its area (chip %s, area %s)" % [str(local), str(area)]
+	var chip_rect: Rect2 = chip.get_global_rect()
+	var panel: Control = board.get_node_or_null("HUD/Panel") as Control
+	if panel != null and panel.get_global_rect().intersects(chip_rect):
+		return "under the HUD panel (chip %s, panel %s)" % [str(chip_rect), str(panel.get_global_rect())]
+	var screen: Rect2 = Rect2(Vector2.ZERO, frame_size).grow(0.5)
+	for button: Button in overlay.call("focus_buttons"):
+		var rect: Rect2 = button.get_global_rect()
+		if not screen.encloses(rect) or (panel != null and panel.get_global_rect().intersects(rect)):
+			return "button %s off screen or under the HUD (%s)" % [button.name, str(rect)]
+	return ""

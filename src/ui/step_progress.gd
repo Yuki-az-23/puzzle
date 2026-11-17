@@ -23,6 +23,9 @@ extends HFlowContainer
 ##   Screen readers read each pip as "Step 2 of 5" with "done", "showing now"
 ##   or "not seen yet" as its description.
 ##
+## The text is a UiStyle.LABEL_STEP label (JetBrains Mono, the numeric step
+## of the type scale), so it takes its look from the UiStyle Theme above it.
+##
 ## The flow wraps on a narrow panel: the text then goes under the pips, and
 ## with many steps at font scale 2.0 the pips wrap too, all centred.
 
@@ -43,8 +46,6 @@ const STATE_UPCOMING: StringName = &"upcoming"
 const STATE_WORDS: Dictionary = {
 	&"done": "done", &"current": "showing now", &"upcoming": "not seen yet",
 }
-## Font size of "Step 2 of 5" before the font scale.
-const LABEL_SIZE: int = 17
 ## Size unit of a pip's shape before the font scale (a done dot is 1.2
 ## units wide, the current pill 2.6 x 1.3).
 const PIP_UNIT: int = 15
@@ -139,9 +140,10 @@ func _init() -> void:
 	_label_box = MarginContainer.new()
 	_label_box.name = "LabelBox"
 	_label_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_label = ThemePalette.make_label("", LABEL_SIZE)
+	_label = Label.new()
 	_label.name = "StepLabel"
-	_label.add_theme_font_override(&"font", UiStyle.mono_font(UiStyle.WEIGHT_MEDIUM))
+	# "Step 2 of 5": a mono readout (UiStyle.LABEL_STEP, from the Theme).
+	_label.theme_type_variation = UiStyle.LABEL_STEP
 	_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_label_box.add_child(_label)
@@ -168,8 +170,6 @@ func show_step(index: int, total: int) -> void:
 		_pips.append(pip)
 	_label.text = "Step %d of %d" % [_index + 1, _total] if _total > 0 else ""
 	_label.accessibility_name = _label.text
-	ThemePalette.style_label(_label, LABEL_SIZE)
-	_label.add_theme_font_override(&"font", UiStyle.mono_font(UiStyle.WEIGHT_MEDIUM))
 	_label_box.add_theme_constant_override(&"margin_left", UiStyle.px(8))
 	var unit: float = float(UiStyle.px(PIP_UNIT))
 	var side: Vector2 = Vector2(maxf(ThemePalette.MIN_TOUCH_TARGET, unit * 1.9), maxf(ThemePalette.MIN_TOUCH_TARGET, unit * 1.9))
