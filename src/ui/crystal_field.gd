@@ -55,7 +55,7 @@ var mode: StringName = MODE_NONE
 var grid_size: Vector2i = Vector2i.ZERO
 var cell_size: float = 64.0
 var color: Color = Color.WHITE
-## Captured when play() is called.
+## Captured when play() is called and read again by restyle().
 var reduced: bool = false
 var high_contrast: bool = false
 

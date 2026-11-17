@@ -27,7 +27,9 @@ extends SceneTree
 ## to --out DIR (default user://shots/), named
 ## <contrast>_<scale>_<screen>.png, e.g. normal_1.5_settings_controls.png.
 ## The result shots are named result_<attempt>_<tab>, attempt fail, win or
-## win3 (e.g. normal_1.0_result_win_mistakes); --only result_win3 picks one.
+## win3 and tab summary or mistakes (e.g. normal_1.0_result_win_mistakes);
+## --only result_win3 picks the 3-star win, --only mistakes every "What went
+## wrong" tab, --only result every result shot.
 ## The attempts are played by the real GameSession: the failure is level 1
 ## with nothing placed, the 3-star win level 1's stored solution, and the win
 ## below 3 stars the first level whose first-turn arrangement, left in place,
@@ -36,14 +38,18 @@ extends SceneTree
 ## Options after `--`:
 ##   --out DIR        where the PNGs go (default user://shots/)
 ##   --size WxH       window size (default 1280x720; 960x540 = compact layout)
-##   --only a,b       only screens whose name contains one of these texts
+##   --only a,b       only shots whose name (without the contrast and scale
+##                    prefix, e.g. settings_sound, result_fail_mistakes,
+##                    tutorial_level_01_step_2) contains one of these texts;
+##                    a text that matches no shot fails the run (exit 253)
 ##   --scales a,b     font scales (default 0.8,1.0,1.5,2.0)
 ##   --level N        the board level (default 25)
 ##   --tutorial N     the tutorial level (default 1)
 ##   --verbose        print every region, not only the short ones
 ##
 ## Exit code = number of regions short by more than 0 (max 250; 251 = the
-## run hung, 252 = the autoloads are missing). Progress and settings go to
+## run hung, 252 = the autoloads are missing or an option is bad, 253 = an
+## --only text matched no shot). Progress and settings go to
 ## scratch files; the player's files are never written.
 
 const LayoutMeasurer := preload("res://screens/layout_measurer.gd")
@@ -57,6 +63,10 @@ const SCRATCH_SETTINGS: String = "user://shots_settings.cfg"
 const DEFAULT_OUT: String = "user://shots/"
 const DEFAULT_SCALES: Array[float] = [0.8, 1.0, 1.5, 2.0]
 const WATCHDOG_SEC: float = 900.0
+## The result attempts and tabs, in shot names result_<tag>_<tab>.
+const RESULT_TAGS: Array[String] = ["fail", "win", "win3"]
+const RESULT_TABS: Array[String] = ["summary", "mistakes"]
+const MAX_TUTORIAL_STEPS: int = 12
 const SETTINGS_TABS: Array[StringName] = [&"display", &"motion", &"sound", &"screen_reader", &"controls", &"progress"]
 ## ScrollContainer names that may scroll vertically, per screen kind.
 const SCROLL_OK: Dictionary = {
@@ -91,6 +101,8 @@ var _verbose: bool = false
 var _render: bool = false
 
 var _states: int = 0
+## The --only texts that matched at least one visited (or missing) shot.
+var _only_matched: Dictionary = {}
 var _short: int = 0
 var _shots: int = 0
 var _scale: float = 1.0
@@ -213,6 +225,14 @@ func _run() -> void:
 	_done = true
 	print("")
 	print("=== %d state(s) measured, %d PNG(s) saved, %d region(s) short by more than 0 ===" % [_states, _shots, _short])
+	var unmatched: PackedStringArray = PackedStringArray()
+	for part: String in _only:
+		if not _only_matched.has(part):
+			unmatched.append(part)
+	if not unmatched.is_empty():
+		print("FAIL  --only %s matched no shot (names: title, level_select, settings_<tab>, game_level_NN, result_<fail|win|win3>_<summary|mistakes>, tutorial_level_NN_step_N)" % ",".join(unmatched))
+		quit(253)
+		return
 	quit(mini(_short, 250))
 
 
@@ -234,6 +254,7 @@ func _restore() -> void:
 		_real_settings_path = ""
 
 
+## True when shot `shot` passes the --only filter.
 func _wanted(shot: String) -> bool:
 	if _only.is_empty():
 		return true
@@ -241,6 +262,23 @@ func _wanted(shot: String) -> bool:
 		if shot.contains(part):
 			return true
 	return false
+
+
+## True when any shot in `shots` passes the --only filter. Gates a screen on
+## the names of the shots it would take, so a text that names only one of
+## them (result_win3, mistakes, step_2) still opens the screen.
+func _any_wanted(shots: PackedStringArray) -> bool:
+	for shot: String in shots:
+		if _wanted(shot):
+			return true
+	return false
+
+
+## Records which --only texts `shot` matched (for the exit-253 check).
+func _note_match(shot: String) -> void:
+	for part: String in _only:
+		if shot.contains(part):
+			_only_matched[part] = true
 
 
 func _navigate(screen: StringName, params: Dictionary = {}) -> void:
@@ -272,12 +310,25 @@ func _visit_all() -> void:
 			_screen().call(&"select_tab", tab)
 			await _frames(3)
 			await _shoot(shot, &"settings")
-	if _wanted("game"):
+	if _wanted("game_level_%02d" % _level):
 		await _visit_board()
-	if _wanted("result"):
+	var result_shots: PackedStringArray = PackedStringArray()
+	for tag: String in RESULT_TAGS:
+		for tab: String in RESULT_TABS:
+			result_shots.append("result_%s_%s" % [tag, tab])
+	if _any_wanted(result_shots):
 		await _visit_results()
-	if _wanted("tutorial"):
+	if _any_wanted(_tutorial_shots()):
 		await _visit_tutorial()
+
+
+## The names a tutorial visit can take (the step count is known only once the
+## level is loaded; MAX_TUTORIAL_STEPS covers every level).
+func _tutorial_shots() -> PackedStringArray:
+	var shots: PackedStringArray = PackedStringArray()
+	for step: int in MAX_TUTORIAL_STEPS:
+		shots.append("tutorial_level_%02d_step_%d" % [_tutorial_level, step + 1])
+	return shots
 
 
 func _visit_board() -> void:
@@ -357,11 +408,11 @@ func _visit_results() -> void:
 			continue
 		if _verbose:
 			print("  result_%s: level %d, %s, %d star(s)" % [tag, session.level.number, session.outcome, session.stars])
-		for tab: StringName in [&"summary", &"mistakes"]:
+		for tab: String in RESULT_TABS:
 			var shot: String = "result_%s_%s" % [tag, tab]
 			if not _wanted(shot):
 				continue
-			if not bool(screen.call(&"open_tab", tab)):
+			if not bool(screen.call(&"open_tab", StringName(tab))):
 				# A 3-star win has no "What went wrong" tab (level_complete.gd).
 				if tag != "win3" or tab != &"mistakes":
 					_report_missing(shot)
@@ -384,8 +435,10 @@ func _visit_tutorial() -> void:
 	var tutorial: Node = board.call(&"get_tutorial")
 	var total: int = int(tutorial.call(&"step_count"))
 	for step: int in total:
-		await _frames(3)
-		await _shoot("tutorial_level_%02d_step_%d" % [_tutorial_level, step + 1], &"tutorial")
+		var shot: String = "tutorial_level_%02d_step_%d" % [_tutorial_level, step + 1]
+		if _wanted(shot):
+			await _frames(3)
+			await _shoot(shot, &"tutorial")
 		if step + 1 < total:
 			tutorial.call(&"next")
 	board.call(&"close_dialog")
@@ -402,6 +455,7 @@ func _hold_board(board: Control) -> void:
 
 
 func _report_missing(shot: String) -> void:
+	_note_match(shot)
 	_short += 1
 	print("  SHORT %s: the screen could not be opened" % shot)
 
@@ -412,6 +466,7 @@ func _shoot(shot: String, kind: StringName) -> void:
 	if screen == null:
 		_report_missing(shot)
 		return
+	_note_match(shot)
 	_states += 1
 	var allowed: PackedStringArray = PackedStringArray(SCROLL_OK.get(kind, []))
 	if _scale > 1.0 + 0.01:

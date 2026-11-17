@@ -68,13 +68,19 @@ $GODOT --headless --path . --script res://tests/ui/test_result_tabs_smoke.gd
 $GODOT --headless --path . --script res://tests/ui/test_settings_tabs_smoke.gd
 
 # Screenshots + layout measurer (style spec 5.4): title, level select, every
-# settings tab, a board level, both result tabs and every tutorial step at
-# font scales 0.8 / 1.0 / 1.5 / 2.0 in both contrast modes. Each fixed region
-# must be "short by 0"; exit code = regions short by more than 0. Headless it
-# only measures; with a display it also saves PNGs (default user://shots/).
-# Options after --: --out DIR, --size WxH (960x540 = compact), --only a,b,
+# settings tab, a board level, the result screen of three attempts (fail, win
+# below 3 stars, 3-star win; Summary and What went wrong where it has them)
+# and every tutorial step, at font scales 0.8 / 1.0 / 1.5 / 2.0 in both
+# contrast modes. Rows per state: page, squeeze, parent, each scroll, text,
+# and on the board and tutorial the HUD rail width. Each must be "short by
+# 0"; exit code = regions short by more than 0 (253 = an --only text matched
+# no shot). Run it at both sizes: the default 1280x720 and --size 960x540
+# (compact layout). Headless it only measures; with a display it also saves
+# PNGs (default user://shots/). Options after --: --out DIR, --size WxH,
+# --only a,b (shot names: result_win3, mistakes, settings_sound, step_2, ...),
 # --scales a,b, --level N, --tutorial N, --verbose
 $GODOT --headless --path . --script res://screens/shots.gd
+$GODOT --headless --path . --script res://screens/shots.gd -- --size 960x540
 $GODOT --path . --script res://screens/shots.gd -- --out /tmp/shots
 
 # Run the game

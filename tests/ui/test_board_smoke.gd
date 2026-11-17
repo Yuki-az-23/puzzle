@@ -38,8 +38,10 @@ extends SceneTree
 ## (or a colour-blind mode) change mid-flood. A Divider split (spec 4
 ## "Fragment") plays EFFECT_FRAGMENT on the real board: shards in each
 ## fragment's colour, the fragments crystallized and hidden while the crystal
-## forms, then shown within the step; nothing of it under reduced motion. A
-## source cell with particles on it keeps its role in its description.
+## forms (checked while the crystal is still forming), the crystal in the
+## split particle's own colour, then shown within the step; nothing of it
+## under reduced motion. A source cell and a collector cell with particles on
+## them keep their role in their description.
 ##
 ## Nothing here depends on the layout of a particular level: cells are picked
 ## from the session (free cells, the first source, the first collector).
@@ -1308,10 +1310,16 @@ func _test_crystal_accessibility() -> void:
 		_check(bool(state.get("high_contrast", false)) and is_zero_approx(float(state.get("flood_alpha", 1.0))) and state.get("color") == UiStyle.color(&"status.good"),
 			"high contrast switched on mid-flood: no glow, the high-contrast colour (%s)" % str(state))
 		_set_setting("high_contrast_mode", &"high_contrast", false)
-		_set_setting("color_blind_mode", &"color_blind_mode", &"tritanopia")
+		# Deuteranopia overrides status.good (UiStyle.COLOR_BLIND_OVERRIDES);
+		# tritanopia does not, so it could not show a restyle.
+		var normal_good: Color = UiStyle.color(&"status.good")
 		state = board.call("get_crystal_state")
-		_check(state.get("color") == UiStyle.color(&"status.good") and not bool(state.get("high_contrast", true)),
-			"a colour-blind mode switched on mid-flood: the flood takes its colour (%s)" % str(state))
+		_check(state.get("color") == normal_good, "the flood starts in the normal status.good (%s)" % str(state.get("color")))
+		_set_setting("color_blind_mode", &"color_blind_mode", &"deuteranopia")
+		state = board.call("get_crystal_state")
+		var cb_good: Color = UiStyle.color(&"status.good")
+		_check(cb_good != normal_good and state.get("color") == cb_good and not bool(state.get("high_contrast", true)),
+			"deuteranopia switched on mid-flood: the flood takes its colour (%s, normal %s)" % [str(state.get("color")), str(normal_good)])
 		_set_setting("color_blind_mode", &"color_blind_mode", &"off")
 		await _free_board(board)
 
@@ -1381,21 +1389,35 @@ func _first_divider_split() -> Array[int]:
 
 
 ## The fragment actions with two or more outputs in `result`, each as
-## {outputs: [snapshots], ids: [int]}.
+## {outputs: [snapshots], ids: [int], input_type: int}. input_type is the
+## type of the particle that was split, followed through the turn's events
+## (its spawn, then every operator output that carried its id); -1 when it
+## cannot be found.
 func _split_events(result: TurnResult) -> Array[Dictionary]:
 	var found: Array[Dictionary] = []
-	for event: Dictionary in result.events_of(&"operate"):
-		var actions: Array = event["actions"]
-		var snapshots: Array = event["outputs"]
-		for action: Dictionary in actions:
-			var ids: Array = action["outputs"]
-			if action["kind"] != GameTypes.KIND_FRAGMENT or ids.size() < 2:
+	var types: Dictionary = {}
+	for step: Array in result.steps:
+		for event: Dictionary in step:
+			if event["t"] == &"spawn":
+				types[int(event["id"])] = int(event["type"])
 				continue
-			var outputs: Array = []
+			if event["t"] != &"operate":
+				continue
+			var actions: Array = event["actions"]
+			var snapshots: Array = event["outputs"]
+			for action: Dictionary in actions:
+				var ids: Array = action["outputs"]
+				var inputs: Array = action["inputs"]
+				if action["kind"] != GameTypes.KIND_FRAGMENT or ids.size() < 2:
+					continue
+				var outputs: Array = []
+				for snapshot: Dictionary in snapshots:
+					if ids.has(snapshot["id"]):
+						outputs.append(snapshot)
+				var input_type: int = int(types.get(int(inputs[0]), -1)) if inputs.size() == 1 else -1
+				found.append({"outputs": outputs, "ids": ids, "input_type": input_type})
 			for snapshot: Dictionary in snapshots:
-				if ids.has(snapshot["id"]):
-					outputs.append(snapshot)
-			found.append({"outputs": outputs, "ids": ids})
+				types[int(snapshot["id"])] = int(snapshot["type"])
 	return found
 
 
@@ -1455,7 +1477,10 @@ func _test_divider_split() -> void:
 		var colors: Array = effect.get("colors", [])
 		_check(colors == wanted, "each shard takes its fragment's own colour (%s, wanted %s)" % [str(colors), str(wanted)])
 		_check(distinct.size() >= 2, "the odd output changed type, so the shards differ in colour")
-		_check(effect.get("color") == wanted[0], "the crystal is in the input particle's colour")
+		var input_type: int = int(split["input_type"])
+		var input_color: Color = ThemePalette.particle_color(input_type) if input_type >= 0 else Color(0, 0, 0, 0)
+		_check(input_type >= 0 and effect.get("color") == input_color,
+			"the crystal is in the input particle's colour (type %d: %s, drawn %s)" % [input_type, str(input_color), str(effect.get("color"))])
 		var crystal_part: float = float(effect.get("split", 0.0))
 		_check(crystal_part > 0.0 and crystal_part < 1.0, "the crystal forms before it shatters (split %.2f)" % crystal_part)
 		var form_seconds: float = board.call("fragment_form_seconds")
@@ -1471,8 +1496,11 @@ func _test_divider_split() -> void:
 			crystallized = crystallized and bool(fragment.call("is_crystallized"))
 			hidden = hidden and not fragment.visible
 		_check(crystallized, "the fragments are crystallized")
+		# Sampled on the first frame the effect plays, so the crystal must
+		# still be forming; otherwise the hidden check below would prove nothing.
 		var still_forming: bool = float(effect.get("age", 1.0)) < crystal_part * float(effect.get("dur", 0.0))
-		_check(hidden or not still_forming, "the fragments are hidden while the crystal forms (hidden %s, forming %s)" % [hidden, still_forming])
+		_check(still_forming, "the crystal is still forming when the fragments are sampled (age %.3f of %.3f s)" % [float(effect.get("age", -1.0)), crystal_part * float(effect.get("dur", 0.0))])
+		_check(still_forming and hidden, "the fragments are hidden while the crystal forms (hidden %s)" % hidden)
 		var step_now: int = board.get("_replay_step")
 		var shown: bool = false
 		deadline = Time.get_ticks_msec() + 5000
@@ -1514,8 +1542,9 @@ func _test_divider_split() -> void:
 	_check_no_errors("with the Divider split")
 
 
-## A source cell with particles on it still describes what the source does
-## (GridCell.describe_role()) next to the particle info (spec 14.1).
+## A source cell, and then a collector cell, with particles on it still
+## describes what the cell does (GridCell.describe_role()) next to the
+## particle info (spec 14.1).
 func _test_particle_cell_descriptions() -> void:
 	print("")
 	print("--- level %d: a cell with particles keeps its role ---" % _detail)
@@ -1548,6 +1577,32 @@ func _test_particle_cell_descriptions() -> void:
 		await process_frame
 	_check(seen, "a particle sits on a source cell during the replay")
 	_check(seen and good, "the source cell's description keeps its role and names the particles ('%s')" % example)
+	# A collector with a particle on it: its role (what it collects and the
+	# delivered count) stays next to the particle info. A particle is usually
+	# collected in the step it lands, before the per-step refresh of the cell
+	# texts, so the cell's texts are rebuilt (_update_cell_a11y) on the frame
+	# a particle is seen on it.
+	var seen_collector: bool = false
+	var collector_good: bool = false
+	var collector_text: String = ""
+	deadline = Time.get_ticks_msec() + 10000
+	while board.call("is_replaying") and Time.get_ticks_msec() < deadline and not collector_good:
+		for collector: LevelData.CollectorDef in session.grid.collectors:
+			var here: Array = layer.call("particles_in_cell", collector.pos)
+			if here.is_empty():
+				continue
+			seen_collector = true
+			var cell: Control = _grid_cell(board, collector.pos)
+			var first: Node2D = here[0]
+			board.call("_update_cell_a11y", collector.pos)
+			var role: String = cell.call("describe_role")
+			collector_text = cell.accessibility_description
+			collector_good = (String(cell.accessibility_name).contains(String(first.call("describe")))
+				and role.begins_with("Collects ") and collector_text.contains(role))
+			break
+		await process_frame
+	_check(seen_collector, "a particle sits on a collector cell during the replay")
+	_check(collector_good, "the collector cell names its particle and its description keeps its role ('%s')" % collector_text)
 	board.call("skip_replay")
 	await _free_board(board)
 

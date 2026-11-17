@@ -22,9 +22,10 @@ extends SceneTree
 ## pulse, the holds (hint, tutorial, debug console inside Main), every timer
 ## setting including Off, and reduced motion (static bar). Then level 21
 ## (180 s) at 1280x720 and 960x540, plain, with reduced motion, with high
-## contrast and with both: the seconds are in the drawn text, the bar has its
-## 2 px line.control outline under the text, "Standard timer" shows on the
-## full form only (and at font scale 2.0 only with room), nothing overflows.
+## contrast and with both: the seconds are in the drawn text, the bar as
+## drawn (PulseTimer's draw_log test hook) has a 2 px line.control outline
+## under the text, "Standard timer" shows on the full form only (and at font
+## scale 2.0 exactly when the drawn text leaves room), nothing overflows.
 ## Part 4, the shell: the "Auto-pulse timer" setting round trip through a
 ## scratch settings file and the settings screen, and the result screen's
 ## time rows (WaveTimes), also through Main (game -> Settings -> game ->
@@ -43,6 +44,7 @@ const WavePacer := preload("res://src/main/wave_pacer.gd")
 const WaveIndicator := preload("res://src/ui/wave_indicator.gd")
 const PulseTimer := preload("res://src/ui/pulse_timer.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
+const ThemePalette := preload("res://src/ui/theme_palette.gd")
 
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
 const MAIN_SCENE: String = "res://src/main/main.tscn"
@@ -102,6 +104,32 @@ func _check(condition: bool, what: String) -> void:
 	else:
 		_failures += 1
 		print("  FAIL  %s" % what)
+
+
+## The reduced-motion bar outline as drawn (PulseTimer.draw_log): "sides"
+## (number of outline rects), "frame" (their union), "thickness" (the
+## thinnest side), "color" (the side colour; sides of differing colours
+## make "sides" negative) and "track" (the drawn track rect).
+func _drawn_bar_outline(entries: Array[Dictionary]) -> Dictionary:
+	var sides: int = 0
+	var frame: Rect2 = Rect2()
+	var thickness: float = INF
+	var color: Variant = null
+	var track: Rect2 = Rect2()
+	for entry: Dictionary in entries:
+		if entry["kind"] == "bar_track":
+			track = entry["rect"] as Rect2
+		if entry["kind"] != "bar_edge":
+			continue
+		var rect: Rect2 = entry["rect"] as Rect2
+		frame = rect if sides == 0 else frame.merge(rect)
+		thickness = minf(thickness, minf(rect.size.x, rect.size.y))
+		if color == null:
+			color = entry["color"]
+		elif color != entry["color"]:
+			sides = -100
+		sides += 1
+	return {"sides": sides, "frame": frame, "thickness": thickness, "color": color if color != null else Color(0, 0, 0, 0), "track": track}
 
 
 func _check_no_errors(where: String) -> void:
@@ -592,7 +620,9 @@ func _test_timed_level_looks() -> void:
 			var timer: PulseTimer = _timer_of(board)
 			var label: String = "%dx%d %s" % [int(frame_size.x), int(frame_size.y), mode["name"]]
 			pacer.step(WaveClock.BREAK_SECONDS + 1.5)
+			timer.record_draws = true
 			timer.refresh()
+			timer.queue_redraw()
 			await _frames(1)
 			var seconds: String = timer.number_text()
 			var text: Rect2 = timer.text_rect()
@@ -608,14 +638,16 @@ func _test_timed_level_looks() -> void:
 			_check(timer.compact == (frame_size.x < 1280.0), "%s: compact form %s" % [label, str(timer.compact)])
 			var bar: Rect2 = timer.bar_rect()
 			if bool(mode["motion"]):
-				var panel: Color = UiStyle.color(&"surface.panel")
-				var ratio: float = UiStyle.contrast_ratio(timer.bar_outline_color(), panel)
 				_check(timer.uses_bar() and bar.has_area() and box.grow(0.5).encloses(bar) and bar.position.y >= text.end.y - 0.5,
 					"%s: a static bar under the text, inside the timer (%s, text ends at %.0f)" % [label, str(bar), text.end.y])
-				_check(is_equal_approx(PulseTimer.BAR_OUTLINE, float(UiStyle.BORDER_CONTROL)) and UiStyle.BORDER_CONTROL == 2
-					and bar.size.y >= PulseTimer.BAR_OUTLINE * 2.0 + 1.0
-					and timer.bar_outline_color() == UiStyle.color(&"line.control") and ratio >= 3.0,
-					"%s: the bar has a 2 px line.control outline, %.2f:1 on the panel" % [label, ratio])
+				var outline: Dictionary = _drawn_bar_outline(timer.draw_log)
+				var drawn_edge: Color = outline.get("color", Color(0, 0, 0, 0)) as Color
+				var ratio: float = UiStyle.contrast_ratio(drawn_edge, UiStyle.color(&"surface.panel"))
+				_check(int(outline.get("sides", 0)) == 4 and (outline["frame"] as Rect2).is_equal_approx(bar)
+					and is_equal_approx(float(outline["thickness"]), 2.0)
+					and (outline["track"] as Rect2).has_area()
+					and drawn_edge == UiStyle.color(&"line.control") and ratio >= 3.0,
+					"%s: the drawn bar has a 2 px line.control outline around a visible track, %.2f:1 on the panel (%s)" % [label, ratio, str(outline)])
 			else:
 				_check(not timer.uses_bar() and not bar.has_area(), "%s: the ring, no bar" % label)
 			if timer.compact:
@@ -638,14 +670,38 @@ func _test_timed_level_looks() -> void:
 	var big_pacer: WavePacer = _ready_to_plan(big)
 	var big_timer: PulseTimer = _timer_of(big)
 	big_pacer.step(WaveClock.BREAK_SECONDS + 1.5)
+	big_timer.record_draws = true
 	big_timer.refresh()
+	big_timer.queue_redraw()
 	await _frames(1)
-	var big_layout: Dictionary = big_timer.line_layout()
-	var big_box: Rect2 = Rect2(Vector2.ZERO, big_timer.size)
-	var big_sub: Rect2 = big_layout.get("sub_rect", Rect2()) as Rect2
-	_check(big_box.grow(0.5).encloses(big_timer.text_rect())
-		and (not big_timer.shows_setting_label() or big_box.grow(0.5).encloses(big_sub)),
-		"font scale 2.0: the text fits, the setting is drawn only with room (shown: %s)" % str(big_timer.shows_setting_label()))
+	# Measured from what was drawn, not from line_layout(): every string ends
+	# inside the timer, the main text is drawn, and the setting is drawn
+	# exactly when the text, a 12 px gap and the setting (measured here) fit.
+	var big_texts: Array[Dictionary] = []
+	for entry: Dictionary in big_timer.draw_log:
+		if entry["kind"] == "text":
+			big_texts.append(entry)
+	var big_width: float = big_timer.size.x
+	var all_inside: bool = not big_texts.is_empty()
+	var main_drawn: Dictionary = {}
+	var setting_drawn: bool = false
+	for entry: Dictionary in big_texts:
+		var pos: Vector2 = entry["pos"] as Vector2
+		all_inside = all_inside and pos.x >= 0.0 and pos.x + float(entry["width"]) <= big_width + 0.5
+		if String(entry["text"]) == big_timer.main_text():
+			main_drawn = entry
+		elif String(entry["text"]) == "Standard timer":
+			setting_drawn = true
+	var face: Font = ThemePalette.font()
+	var main_px: int = ThemePalette.font_size(PulseTimer.SMALL_FONT)
+	var room_needed: float = -1.0
+	if not main_drawn.is_empty():
+		var setting_px: int = maxi(UiStyle.MIN_TEXT_PX, main_px - 1)
+		room_needed = (main_drawn["pos"] as Vector2).x + face.get_string_size(big_timer.main_text(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, main_px).x \
+			+ 12.0 + face.get_string_size("Standard timer", HORIZONTAL_ALIGNMENT_LEFT, -1.0, setting_px).x
+	_check(not main_drawn.is_empty() and int(main_drawn["px"]) == main_px and all_inside
+		and setting_drawn == (room_needed <= big_width),
+		"font scale 2.0: the drawn text fits (%d string(s) inside %.0f px), the setting drawn: %s, needs %.0f px" % [big_texts.size(), big_width, str(setting_drawn), room_needed])
 	await _free(big_frame)
 	_settings.call("set_font_scale", 1.0)
 	_check_no_errors("in the level 21 look tests")

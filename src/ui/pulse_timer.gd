@@ -15,10 +15,9 @@ extends Control
 ##   Auto-pulse level: still ONE line of the same height as the quiet line,
 ##   so a timed level costs the HUD no extra height (levels 21-25 are timed
 ##   and must fit 1280x720 and 960x540 like the rest). A ring the height of
-##   the line (about 22 px at font scale 1.0, too small to hold even two
-##   digits) drains as the planning time runs out, with the pulse pictogram
-##   in its middle. The seconds left are the number in the text BESIDE the
-##   ring: "Auto-pulse in 0:23" / "Next wave in 2" (the break) / "Pulse
+##   the line drains as the planning time runs out, with the pulse pictogram
+##   in its middle. By design the seconds left are never drawn inside the
+##   ring, at any size: they are the number in the text BESIDE the ring: "Auto-pulse in 0:23" / "Next wave in 2" (the break) / "Pulse
 ##   running". After the text comes the timer setting in dim small print
 ##   ("Standard timer"), only when the row has room for it beside the text
 ##   (shows_setting_label(); at font scale 1.0 on the 1280x720 rail it has).
@@ -41,6 +40,12 @@ extends Control
 ## the text is never cut; compact_width() tells the HUD that width before it
 ## chooses between one row and two. line_layout() / text_rect() report where
 ## the text, the setting and the bar are drawn (tests check they fit).
+##
+## TEST HOOK: with `record_draws` on, each redraw fills `draw_log` with what
+## _draw() drew for the text and the reduced-motion bar, one Dictionary per
+## call: {"kind": "text", "text", "pos", "px", "width"} (width = the measured
+## string width), {"kind": "bar_edge", "rect", "color"} (one per outline
+## side) and {"kind": "bar_track", "rect", "color"}. Off by default.
 ##
 ## Not focusable (the WaveIndicator above the score carries the same facts in
 ## its accessible text). mouse_filter IGNORE. Sizes follow the font scale;
@@ -71,6 +76,10 @@ var compact: bool = false:
 			_shown_key = ""
 			_update_min_size()
 			queue_redraw()
+
+## Test hook (see the header): record the drawn text and bar in draw_log.
+var record_draws: bool = false
+var draw_log: Array[Dictionary] = []
 
 ## The last drawn state, so refresh() only redraws on a change.
 var _shown_key: String = ""
@@ -246,6 +255,7 @@ func _line_height() -> float:
 
 
 func _draw() -> void:
+	draw_log.clear()
 	if clock == null:
 		return
 	if compact:
@@ -375,11 +385,13 @@ func _draw_line(px: int, lead: float, ring: float, sub: String) -> void:
 	var ink: Color = ThemePalette.danger() if warn else (ThemePalette.text() if auto else ThemePalette.text_dim())
 	var base: float = rect.position.y + face.get_ascent(px)
 	draw_string(face, Vector2(rect.position.x, base), main_text(), HORIZONTAL_ALIGNMENT_LEFT, size.x - rect.position.x, px, ink)
+	_log_text(face, main_text(), Vector2(rect.position.x, base), px)
 	var shown_sub: String = String(layout["sub"])
 	if not shown_sub.is_empty():
 		var sub_rect: Rect2 = layout["sub_rect"] as Rect2
 		var small: int = maxi(UiStyle.MIN_TEXT_PX, px - 1)
 		draw_string(face, Vector2(sub_rect.position.x, base), shown_sub, HORIZONTAL_ALIGNMENT_LEFT, size.x - sub_rect.position.x, small, ThemePalette.text_dim())
+		_log_text(face, shown_sub, Vector2(sub_rect.position.x, base), small)
 	var bar: Rect2 = layout["bar"] as Rect2
 	if bar.has_area():
 		_draw_bar(bar, color)
@@ -391,15 +403,30 @@ func _draw_line(px: int, lead: float, ring: float, sub: String) -> void:
 func _draw_bar(bar: Rect2, color: Color) -> void:
 	var edge: Color = bar_outline_color()
 	var o: float = BAR_OUTLINE
-	draw_rect(Rect2(bar.position, Vector2(bar.size.x, o)), edge, true)
-	draw_rect(Rect2(bar.position.x, bar.end.y - o, bar.size.x, o), edge, true)
-	draw_rect(Rect2(bar.position.x, bar.position.y + o, o, bar.size.y - o * 2.0), edge, true)
-	draw_rect(Rect2(bar.end.x - o, bar.position.y + o, o, bar.size.y - o * 2.0), edge, true)
+	var sides: Array[Rect2] = [
+		Rect2(bar.position, Vector2(bar.size.x, o)),
+		Rect2(bar.position.x, bar.end.y - o, bar.size.x, o),
+		Rect2(bar.position.x, bar.position.y + o, o, bar.size.y - o * 2.0),
+		Rect2(bar.end.x - o, bar.position.y + o, o, bar.size.y - o * 2.0),
+	]
+	for side: Rect2 in sides:
+		draw_rect(side, edge, true)
+		if record_draws:
+			draw_log.append({"kind": "bar_edge", "rect": side, "color": edge})
 	var track: Rect2 = bar.grow(-o)
 	draw_rect(track, UiStyle.color(&"signal.off"), true)
+	if record_draws:
+		draw_log.append({"kind": "bar_track", "rect": track, "color": UiStyle.color(&"signal.off")})
 	var fraction: float = shown_fraction()
 	if fraction > 0.0:
 		draw_rect(Rect2(track.position, Vector2(track.size.x * fraction, track.size.y)), color, true)
+
+
+## Test hook: logs one drawn string (see the header).
+func _log_text(face: Font, text: String, pos: Vector2, px: int) -> void:
+	if record_draws:
+		draw_log.append({"kind": "text", "text": text, "pos": pos, "px": px,
+			"width": face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x})
 
 
 ## Normal levels: stopwatch + one dim line.
