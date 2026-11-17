@@ -218,14 +218,18 @@ func panel_width() -> float:
 ## Width the side panel takes on a screen that is `total_width` x
 ## `total_height` pixels (usable before the HUD itself has been laid out).
 ## Compact screens (UiStyle.is_compact()) give it at least
-## UiStyle.COMPACT_RAIL_MIN. Above font scale 1.0 it grows by up to a quarter
-## (at 2.0), never past half the screen.
+## UiStyle.COMPACT_RAIL_MIN and do not grow with the font scale, so a 12x12
+## grid keeps 44 px cells (the info block scrolls instead). Elsewhere, above
+## font scale 1.0 it grows by up to a quarter (at 2.0), never past half the
+## screen.
 static func panel_width_for(total_width: float, total_height: float = UiStyle.BASE_HEIGHT) -> float:
 	var narrowest: float = PANEL_MIN_WIDTH
-	if UiStyle.is_compact(Vector2(total_width, total_height)):
+	var compact: bool = UiStyle.is_compact(Vector2(total_width, total_height))
+	if compact:
 		narrowest = UiStyle.COMPACT_RAIL_MIN
 	var wanted: float = clampf(total_width * 0.3, narrowest, PANEL_MAX_WIDTH)
-	wanted *= 1.0 + 0.25 * clampf(ThemePalette.font_scale() - 1.0, 0.0, 1.0)
+	if not compact:
+		wanted *= 1.0 + 0.25 * clampf(ThemePalette.font_scale() - 1.0, 0.0, 1.0)
 	return minf(wanted, maxf(120.0, total_width * 0.5))
 
 

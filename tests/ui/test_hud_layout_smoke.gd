@@ -50,6 +50,7 @@ const WaveIndicator := preload("res://src/ui/wave_indicator.gd")
 const WavePreview := preload("res://src/ui/wave_preview.gd")
 const ComboGoals := preload("res://src/ui/combo_goals.gd")
 const ScoreDisplay := preload("res://src/ui/score_display.gd")
+const ThemePalette := preload("res://src/ui/theme_palette.gd")
 
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
 const SCRATCH_SAVE: String = "user://test_hud_layout_save.cfg"
@@ -506,7 +507,13 @@ func _test_large_font(n: int, frame: Vector2) -> void:
 		if node == null or not node.is_visible_in_tree() or node.get_global_rect().end.y > frame.y + 0.5 or node.get_global_rect().end.x > frame.x + 0.5:
 			outside.append(node_name)
 	_check(outside.is_empty(), "%s font 2.0: tray, Rotate / Remove, timer, Pulse and buttons fit %s" % [where, str(outside)])
-	_check(scroll.size.y >= (200.0 if frame.y > 700.0 else 80.0), "%s font 2.0: the info block keeps %.0f px" % [where, scroll.size.y])
+	# Compact frames keep the rail narrow so grid cells stay 44 px (spec 15.16);
+	# the info block then scrolls and must still show two lines of its text.
+	var least_info: float = 200.0 if frame.y > 700.0 else 2.0 * float(ThemePalette.font_size(13)) + 4.0
+	_check(scroll.size.y >= least_info, "%s font 2.0: the info block keeps %.0f px (needs %.0f)" % [where, scroll.size.y, least_info])
+	if frame.y < 700.0:
+		var cell: Rect2 = board.call("get_cell_rect", Vector2i.ZERO)
+		_check(cell.size.x >= 43.5, "%s font 2.0: grid cells stay 44 px (%.0f px)" % [where, cell.size.x])
 	var zones: Control = _part(hud, "ZoneProgress")
 	zones.grab_focus()
 	await _frames(3)
