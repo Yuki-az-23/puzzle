@@ -20,7 +20,11 @@ extends SceneTree
 ## is as tall as the quiet line, the break, the 10 / 5 second announcements, the
 ## ticks, the pulse at zero exactly once, a pulse at the last moment, an early
 ## pulse, the holds (hint, tutorial, debug console inside Main), every timer
-## setting including Off, and reduced motion (static bar).
+## setting including Off, and reduced motion (static bar). Then level 21
+## (180 s) at 1280x720 and 960x540, plain, with reduced motion, with high
+## contrast and with both: the seconds are in the drawn text, the bar has its
+## 2 px line.control outline under the text, "Standard timer" shows on the
+## full form only (and at font scale 2.0 only with room), nothing overflows.
 ## Part 4, the shell: the "Auto-pulse timer" setting round trip through a
 ## scratch settings file and the settings screen, and the result screen's
 ## time rows (WaveTimes), also through Main (game -> Settings -> game ->
@@ -38,6 +42,7 @@ const WaveClock := preload("res://src/systems/wave_clock.gd")
 const WavePacer := preload("res://src/main/wave_pacer.gd")
 const WaveIndicator := preload("res://src/ui/wave_indicator.gd")
 const PulseTimer := preload("res://src/ui/pulse_timer.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
 
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
 const MAIN_SCENE: String = "res://src/main/main.tscn"
@@ -155,6 +160,7 @@ func _run() -> void:
 	await _test_holds()
 	await _test_timer_settings()
 	await _test_reduced_motion()
+	await _test_timed_level_looks()
 	await _test_setting_round_trip()
 	await _test_settings_screen()
 	await _test_result_rows()
@@ -558,6 +564,91 @@ func _test_reduced_motion() -> void:
 	_check(not timer.uses_bar(), "the ring is back without reduced motion")
 	await _free(board)
 	_check_no_errors("in the reduced motion tests")
+
+
+## Level 21 (a real timed level, 180 s) on a 1280x720 and a 960x540 frame,
+## plain, with reduced motion, with high contrast, and with both: the
+## seconds left are in the drawn text beside the ring / above the bar, the
+## reduced-motion bar has its 2 px line.control outline (>= 3:1 on the panel)
+## under the text, the timer setting shows only where the header says, and
+## nothing the timer draws leaves the timer or the window.
+func _test_timed_level_looks() -> void:
+	_section("level 21: the countdown with reduced motion and high contrast")
+	var modes: Array[Dictionary] = [
+		{"name": "plain", "motion": false, "hc": false},
+		{"name": "reduced motion", "motion": true, "hc": false},
+		{"name": "high contrast", "motion": false, "hc": true},
+		{"name": "reduced motion + high contrast", "motion": true, "hc": true},
+	]
+	for frame_size: Vector2 in [Vector2(1280.0, 720.0), Vector2(960.0, 540.0)]:
+		for mode: Dictionary in modes:
+			_settings.call("set_reduced_motion", bool(mode["motion"]))
+			_settings.call("set_high_contrast", bool(mode["hc"]))
+			var frame: Control = Control.new()
+			frame.size = frame_size
+			root.add_child(frame)
+			var board: Control = await _make_board({"level_number": 21}, frame)
+			var pacer: WavePacer = _ready_to_plan(board)
+			var timer: PulseTimer = _timer_of(board)
+			var label: String = "%dx%d %s" % [int(frame_size.x), int(frame_size.y), mode["name"]]
+			pacer.step(WaveClock.BREAK_SECONDS + 1.5)
+			timer.refresh()
+			await _frames(1)
+			var seconds: String = timer.number_text()
+			var text: Rect2 = timer.text_rect()
+			var box: Rect2 = Rect2(Vector2.ZERO, timer.size)
+			_check(timer.is_auto() and pacer.clock.phase == WaveClock.PHASE_PLAN and not seconds.is_empty()
+				and timer.main_text() == "Auto-pulse in %s" % WaveClock.clock_text(float(seconds.to_int())),
+				"%s: the seconds left (%s) are in the text '%s'" % [label, seconds, timer.main_text()])
+			_check(text.has_area() and box.grow(0.5).encloses(text),
+				"%s: the text is drawn inside the timer (%s in %s)" % [label, str(text), str(box)])
+			var global: Rect2 = timer.get_global_rect()
+			_check(timer.is_visible_in_tree() and Rect2(Vector2.ZERO, frame_size).grow(0.5).encloses(global),
+				"%s: the timer is inside the window (%s)" % [label, str(global)])
+			_check(timer.compact == (frame_size.x < 1280.0), "%s: compact form %s" % [label, str(timer.compact)])
+			var bar: Rect2 = timer.bar_rect()
+			if bool(mode["motion"]):
+				var panel: Color = UiStyle.color(&"surface.panel")
+				var ratio: float = UiStyle.contrast_ratio(timer.bar_outline_color(), panel)
+				_check(timer.uses_bar() and bar.has_area() and box.grow(0.5).encloses(bar) and bar.position.y >= text.end.y - 0.5,
+					"%s: a static bar under the text, inside the timer (%s, text ends at %.0f)" % [label, str(bar), text.end.y])
+				_check(is_equal_approx(PulseTimer.BAR_OUTLINE, float(UiStyle.BORDER_CONTROL)) and UiStyle.BORDER_CONTROL == 2
+					and bar.size.y >= PulseTimer.BAR_OUTLINE * 2.0 + 1.0
+					and timer.bar_outline_color() == UiStyle.color(&"line.control") and ratio >= 3.0,
+					"%s: the bar has a 2 px line.control outline, %.2f:1 on the panel" % [label, ratio])
+			else:
+				_check(not timer.uses_bar() and not bar.has_area(), "%s: the ring, no bar" % label)
+			if timer.compact:
+				_check(not timer.shows_setting_label(), "%s: no timer setting in the compact form" % label)
+			else:
+				var layout: Dictionary = timer.line_layout()
+				var sub: Rect2 = layout.get("sub_rect", Rect2()) as Rect2
+				_check(timer.shows_setting_label() and String(layout["sub"]) == "Standard timer" and box.grow(0.5).encloses(sub),
+					"%s: 'Standard timer' fits beside the text at font scale 1.0 (%s)" % [label, str(sub)])
+			await _free(frame)
+	_settings.call("set_reduced_motion", false)
+	_settings.call("set_high_contrast", false)
+	# At font scale 2.0 the setting gives way when the row has no room; the
+	# text and the ring still fit.
+	_settings.call("set_font_scale", 2.0)
+	var big_frame: Control = Control.new()
+	big_frame.size = Vector2(1280.0, 720.0)
+	root.add_child(big_frame)
+	var big: Control = await _make_board({"level_number": 21}, big_frame)
+	var big_pacer: WavePacer = _ready_to_plan(big)
+	var big_timer: PulseTimer = _timer_of(big)
+	big_pacer.step(WaveClock.BREAK_SECONDS + 1.5)
+	big_timer.refresh()
+	await _frames(1)
+	var big_layout: Dictionary = big_timer.line_layout()
+	var big_box: Rect2 = Rect2(Vector2.ZERO, big_timer.size)
+	var big_sub: Rect2 = big_layout.get("sub_rect", Rect2()) as Rect2
+	_check(big_box.grow(0.5).encloses(big_timer.text_rect())
+		and (not big_timer.shows_setting_label() or big_box.grow(0.5).encloses(big_sub)),
+		"font scale 2.0: the text fits, the setting is drawn only with room (shown: %s)" % str(big_timer.shows_setting_label()))
+	await _free(big_frame)
+	_settings.call("set_font_scale", 1.0)
+	_check_no_errors("in the level 21 look tests")
 
 
 # ----------------------------------------------------------------------------

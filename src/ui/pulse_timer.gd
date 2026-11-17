@@ -15,26 +15,32 @@ extends Control
 ##   Auto-pulse level: still ONE line of the same height as the quiet line,
 ##   so a timed level costs the HUD no extra height (levels 21-25 are timed
 ##   and must fit 1280x720 and 960x540 like the rest). A ring the height of
-##   the line drains as the planning time runs out, with the seconds left in
-##   its middle when the number fits inside it (else the pulse pictogram),
-##   then "Auto-pulse in 0:23" / "Next wave in 2" (the break) / "Pulse
-##   running" and, when the row is wide enough, the timer setting in dim
-##   small print ("Standard timer"). In the last WARN_SECONDS the ring and
-##   text switch to the warning colour AND a warning triangle replaces the
-##   number and the text says "Pulse in 0:08!", so the warning never rests on
-##   colour alone. "Paused" is added while the clock is held (a menu, the
-##   tutorial, a hint or the debug console). Reduced motion: no ring; the
-##   pictogram and a thin static bar along the bottom of the line, updated in
-##   whole seconds only.
+##   the line (about 22 px at font scale 1.0, too small to hold even two
+##   digits) drains as the planning time runs out, with the pulse pictogram
+##   in its middle. The seconds left are the number in the text BESIDE the
+##   ring: "Auto-pulse in 0:23" / "Next wave in 2" (the break) / "Pulse
+##   running". After the text comes the timer setting in dim small print
+##   ("Standard timer"), only when the row has room for it beside the text
+##   (shows_setting_label(); at font scale 1.0 on the 1280x720 rail it has).
+##   In the last WARN_SECONDS the ring and text switch to the warning colour
+##   AND a warning triangle replaces the pictogram and the text says "Pulse
+##   in 0:08!", so the warning never rests on colour alone. "Paused" is added
+##   while the clock is held (a menu, the tutorial, a hint or the debug
+##   console). Reduced motion: no ring; the pictogram, the same text with the
+##   number, and a static bar under the text (bar_rect(), BAR_HEIGHT tall: a
+##   BAR_OUTLINE px line.control outline around the track, so the empty
+##   track meets 3:1 in every mode), stepping in whole seconds only. The bar
+##   sits in the 6 px under the text, so the line keeps its height.
 ##
 ## COMPACT FORM (`compact`, set by the HUD in its compact layout, where the
 ## timer sits left of the Pulse button in one 44 px row): one line at
 ## COMPACT_FONT, with a small ring (or the stopwatch / pictogram) before it and
-## no "Standard timer" line; reduced motion draws a thin bar under the line.
-## The ring, the pictograms and the warning triangle stay. The minimum width
-## fits the widest line the timer can show (COMPACT_SAMPLES), so the text is
-## never cut; compact_width() tells the HUD that width before it chooses
-## between one row and two.
+## never the timer setting; reduced motion draws the same outlined bar under
+## the line. The ring, the pictograms and the warning triangle stay. The
+## minimum width fits the widest line the timer can show (COMPACT_SAMPLES), so
+## the text is never cut; compact_width() tells the HUD that width before it
+## chooses between one row and two. line_layout() / text_rect() report where
+## the text, the setting and the bar are drawn (tests check they fit).
 ##
 ## Not focusable (the WaveIndicator above the score carries the same facts in
 ## its accessible text). mouse_filter IGNORE. Sizes follow the font scale;
@@ -50,6 +56,10 @@ const SMALL_FONT: int = 13
 const COMPACT_FONT: int = 12
 ## The countdown turns into a warning from here on (seconds).
 const WARN_SECONDS: int = 10
+## Reduced motion: height of the static bar, outline included (2 + 2 + 2),
+## and the width of its line.control outline (UiStyle.BORDER_CONTROL).
+const BAR_HEIGHT: float = 6.0
+const BAR_OUTLINE: float = float(UiStyle.BORDER_CONTROL)
 
 ## The clock shown (null = nothing shown).
 var clock: WaveClock = null
@@ -147,7 +157,9 @@ func main_text() -> String:
 	return text
 
 
-## The number in the ring / next to the bar ("23"); "" when none is shown.
+## The seconds left as a number ("23"; during the break the length of the
+## coming countdown); "" when not counting down. The line shows it in
+## main_text() ("Auto-pulse in 0:23"), beside the ring or above the bar.
 func number_text() -> String:
 	if not is_auto():
 		return ""
@@ -218,7 +230,7 @@ func _update_min_size() -> void:
 		var small: int = _compact_px()
 		var tall: float = face.get_height(small) + 4.0
 		if is_auto():
-			tall = maxf(_compact_ring(), tall + (6.0 if uses_bar() else 0.0))
+			tall = maxf(_compact_ring(), tall + (BAR_HEIGHT if uses_bar() else 0.0))
 		custom_minimum_size = Vector2(compact_width(), ceilf(tall))
 		return
 	# One line in every state: the countdown costs the HUD no more height
@@ -227,9 +239,10 @@ func _update_min_size() -> void:
 	custom_minimum_size = Vector2(0.0, ceilf(_line_height()))
 
 
-## Height of the full (non-compact) form, the same with and without auto-pulse.
+## Height of the full (non-compact) form, the same with and without auto-pulse:
+## the text line plus BAR_HEIGHT, the room the reduced-motion bar takes.
 func _line_height() -> float:
-	return ThemePalette.font().get_height(_small_px()) + 6.0
+	return ThemePalette.font().get_height(_small_px()) + BAR_HEIGHT
 
 
 func _draw() -> void:
@@ -240,9 +253,7 @@ func _draw() -> void:
 	elif not is_auto():
 		_draw_quiet()
 	else:
-		var ring: float = size.y
-		_draw_line(_small_px(), maxf(ring, float(_small_px()) * 1.1), ring,
-			"%s timer" % String(WaveClock.TIMER_LABELS.get(clock.timer_mode, "Standard")))
+		_draw_line(_small_px(), _full_lead(), size.y, _setting_label())
 
 
 ## The ring of the compact form: 26 px at font scale 1.0, and no taller than
@@ -261,12 +272,84 @@ func _draw_compact() -> void:
 	_draw_line(_compact_px(), _compact_lead(), _compact_ring(), "")
 
 
+## Where the parts of one auto-pulse line go (local coordinates):
+## "text" (the rect of main_text() as drawn), "sub" (the timer setting, ""
+## when it is not drawn), "sub_rect", "bar" (the outer rect of the
+## reduced-motion bar including its outline; Rect2() without one).
+func _line_layout(px: int, lead: float, sub: String) -> Dictionary:
+	var face: Font = ThemePalette.font()
+	var line_h: float = face.get_height(px)
+	var bar_on: bool = is_auto() and uses_bar()
+	var top: float = (size.y - line_h) * 0.5
+	if bar_on:
+		top = maxf(0.0, (size.y - line_h - BAR_HEIGHT) * 0.5)
+	var x: float = lead + 8.0
+	var text_rect: Rect2 = Rect2(x, top, face.get_string_size(main_text(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x, line_h)
+	var shown_sub: String = ""
+	var sub_rect: Rect2 = Rect2()
+	if not sub.is_empty():
+		var small: int = maxi(UiStyle.MIN_TEXT_PX, px - 1)
+		var after: float = text_rect.end.x + 12.0
+		var sub_w: float = face.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1.0, small).x
+		# The setting is shown only when the row has room for it (header).
+		if after + sub_w <= size.x:
+			shown_sub = sub
+			sub_rect = Rect2(after, top, sub_w, line_h)
+	var bar: Rect2 = Rect2()
+	if bar_on:
+		bar = Rect2(x, size.y - BAR_HEIGHT, maxf(10.0, size.x - x - 2.0), BAR_HEIGHT)
+	return {"text": text_rect, "sub": shown_sub, "sub_rect": sub_rect, "bar": bar}
+
+
+## The layout of the auto-pulse line as drawn now (see _line_layout); {} on
+## the quiet line or without a clock.
+func line_layout() -> Dictionary:
+	if clock == null or not (compact or is_auto()):
+		return {}
+	if compact:
+		return _line_layout(_compact_px(), _compact_lead(), "")
+	return _line_layout(_small_px(), _full_lead(), _setting_label())
+
+
+## True when the timer setting ("Standard timer") is drawn beside the text.
+func shows_setting_label() -> bool:
+	return not String(line_layout().get("sub", "")).is_empty()
+
+
+## The outer rect of the reduced-motion bar, outline included (Rect2() when
+## there is none).
+func bar_rect() -> Rect2:
+	return line_layout().get("bar", Rect2()) as Rect2
+
+
+## The colour of the reduced-motion bar's outline (the line.control token).
+func bar_outline_color() -> Color:
+	return UiStyle.color(&"line.control")
+
+
+## The rect of main_text() as drawn on the auto-pulse line (Rect2() on the
+## quiet line).
+func text_rect() -> Rect2:
+	return line_layout().get("text", Rect2()) as Rect2
+
+
+## "Standard timer", "Long timer", ... for the current timer setting.
+func _setting_label() -> String:
+	return "%s timer" % String(WaveClock.TIMER_LABELS.get(clock.timer_mode, "Standard"))
+
+
+## Width of the ring slot of the full form (the ring is as tall as the line).
+func _full_lead() -> float:
+	return maxf(size.y, float(_small_px()) * 1.1)
+
+
 ## One line: a ring of diameter `ring` (or the pictogram / stopwatch) in a
 ## lead of width `lead`, then main_text() at `px`, then `sub` in dim small
 ## print when it fits. Used by the compact form and by the full form on an
-## auto-pulse level. Reduced motion: no ring, the pictogram and a thin bar
-## along the bottom. The number sits in the ring only when it fits inside;
-## otherwise the pulse pictogram does (the text always says the time).
+## auto-pulse level. The ring holds the pulse pictogram (the warning triangle
+## in the last WARN_SECONDS); the seconds left are in the text beside it.
+## Reduced motion: no ring, the pictogram, and the outlined static bar along
+## the bottom.
 func _draw_line(px: int, lead: float, ring: float, sub: String) -> void:
 	var face: Font = ThemePalette.font()
 	var warn: bool = is_warning()
@@ -281,39 +364,42 @@ func _draw_line(px: int, lead: float, ring: float, sub: String) -> void:
 		if fraction > 0.0:
 			var start: float = -PI * 0.5
 			draw_arc(center, radius, start, start + TAU * fraction, maxi(8, roundi(56.0 * fraction)), color, width, true)
-		var number: String = number_text()
-		var inside: float = (radius - width) * 2.0 - 1.0
-		if warn:
-			# The warning is never colour alone: the triangle replaces the number.
-			_draw_pictogram(center, radius * 0.55, color, true)
-		elif not number.is_empty() and face.get_string_size(number, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x <= inside:
-			ThemePalette.draw_text_centered(self, center, number, px, ThemePalette.text())
-		else:
-			_draw_pictogram(center, radius * 0.55, color, false)
+		# The warning is never colour alone: the triangle replaces the pictogram.
+		_draw_pictogram(center, radius * 0.55, color, warn)
 	elif auto:
 		_draw_pictogram(center, lead * 0.4, color, warn)
 	else:
 		_draw_stopwatch(center + Vector2(0.0, 1.0), lead * 0.38, color)
-	var line_h: float = face.get_height(px)
-	var top: float = (size.y - line_h) * 0.5
-	if auto and uses_bar():
-		top = maxf(0.0, (size.y - line_h - 6.0) * 0.5)
-	var x: float = lead + 8.0
+	var layout: Dictionary = _line_layout(px, lead, sub)
+	var rect: Rect2 = layout["text"] as Rect2
 	var ink: Color = ThemePalette.danger() if warn else (ThemePalette.text() if auto else ThemePalette.text_dim())
-	var text: String = main_text()
-	var base: float = top + face.get_ascent(px)
-	draw_string(face, Vector2(x, base), text, HORIZONTAL_ALIGNMENT_LEFT, size.x - x, px, ink)
-	if not sub.is_empty():
-		var after: float = x + face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x + 12.0
+	var base: float = rect.position.y + face.get_ascent(px)
+	draw_string(face, Vector2(rect.position.x, base), main_text(), HORIZONTAL_ALIGNMENT_LEFT, size.x - rect.position.x, px, ink)
+	var shown_sub: String = String(layout["sub"])
+	if not shown_sub.is_empty():
+		var sub_rect: Rect2 = layout["sub_rect"] as Rect2
 		var small: int = maxi(UiStyle.MIN_TEXT_PX, px - 1)
-		if after + face.get_string_size(sub, HORIZONTAL_ALIGNMENT_LEFT, -1.0, small).x <= size.x:
-			draw_string(face, Vector2(after, base), sub, HORIZONTAL_ALIGNMENT_LEFT, size.x - after, small, ThemePalette.text_dim())
-	if auto and uses_bar():
-		var bar: Rect2 = Rect2(x, size.y - 4.0, maxf(10.0, size.x - x - 2.0), 3.0)
-		draw_rect(bar, UiStyle.color(&"signal.off"), true)
-		var fraction: float = shown_fraction()
-		if fraction > 0.0:
-			draw_rect(Rect2(bar.position, Vector2(bar.size.x * fraction, bar.size.y)), color, true)
+		draw_string(face, Vector2(sub_rect.position.x, base), shown_sub, HORIZONTAL_ALIGNMENT_LEFT, size.x - sub_rect.position.x, small, ThemePalette.text_dim())
+	var bar: Rect2 = layout["bar"] as Rect2
+	if bar.has_area():
+		_draw_bar(bar, color)
+
+
+## The reduced-motion bar: a BAR_OUTLINE px line.control frame (>= 3:1 on
+## the panel in every mode, so the empty track is visible) around a
+## signal.off track, filled to shown_fraction() in `color`.
+func _draw_bar(bar: Rect2, color: Color) -> void:
+	var edge: Color = bar_outline_color()
+	var o: float = BAR_OUTLINE
+	draw_rect(Rect2(bar.position, Vector2(bar.size.x, o)), edge, true)
+	draw_rect(Rect2(bar.position.x, bar.end.y - o, bar.size.x, o), edge, true)
+	draw_rect(Rect2(bar.position.x, bar.position.y + o, o, bar.size.y - o * 2.0), edge, true)
+	draw_rect(Rect2(bar.end.x - o, bar.position.y + o, o, bar.size.y - o * 2.0), edge, true)
+	var track: Rect2 = bar.grow(-o)
+	draw_rect(track, UiStyle.color(&"signal.off"), true)
+	var fraction: float = shown_fraction()
+	if fraction > 0.0:
+		draw_rect(Rect2(track.position, Vector2(track.size.x * fraction, track.size.y)), color, true)
 
 
 ## Normal levels: stopwatch + one dim line.
