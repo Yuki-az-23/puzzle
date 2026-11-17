@@ -67,6 +67,16 @@ $GODOT --headless --path . --script res://tests/ui/test_menus_smoke.gd
 $GODOT --headless --path . --script res://tests/ui/test_result_tabs_smoke.gd
 $GODOT --headless --path . --script res://tests/ui/test_settings_tabs_smoke.gd
 
+# Screenshots + layout measurer (style spec 5.4): title, level select, every
+# settings tab, a board level, both result tabs and every tutorial step at
+# font scales 0.8 / 1.0 / 1.5 / 2.0 in both contrast modes. Each fixed region
+# must be "short by 0"; exit code = regions short by more than 0. Headless it
+# only measures; with a display it also saves PNGs (default user://shots/).
+# Options after --: --out DIR, --size WxH (960x540 = compact), --only a,b,
+# --scales a,b, --level N, --tutorial N, --verbose
+$GODOT --headless --path . --script res://screens/shots.gd
+$GODOT --path . --script res://screens/shots.gd -- --out /tmp/shots
+
 # Run the game
 $GODOT --path .
 ```
@@ -75,7 +85,7 @@ Headless runs always print two harmless warnings from addons ("Addon only availa
 
 All 25 level files exist, so a full `verify_levels.gd` run checks every level, including the escalation rule (spec 15.12: a round-1 layout left in place must not reach 3 stars). A missing file counts as a failure only in a full run or with `--strict`, so one world or one level can be checked while it is being rewritten.
 
-Web export: `export_presets.cfg` has a "Web" preset (single-threaded, PWA in landscape, adaptive canvas, the godot-aria HTML shell). It writes to `build/web/index.html`, and `build/` is git-ignored. It leaves out `addons/godot_ai_bridge/`, `addons/godot_mcp/`, `tests/` and `docs/`. Their two autoloads stay in `project.godot` for the editor, so a web build only logs that it cannot load them. Exporting needs the 4.6.2 web export templates, which are not installed on this machine.
+Web export: `export_presets.cfg` has a "Web" preset (single-threaded, PWA in landscape, adaptive canvas, the godot-aria HTML shell). It writes to `build/web/index.html`, and `build/` is git-ignored. It leaves out `addons/godot_ai_bridge/`, `addons/godot_mcp/`, `tests/`, `docs/` and `screens/`. Their two autoloads stay in `project.godot` for the editor, so a web build only logs that it cannot load them. Exporting needs the 4.6.2 web export templates, which are not installed on this machine.
 
 The verifier prints two escalation lines per level and a summary table at the end (spec 15.12). In `demand per round`, a FLAT tag on a round is a warning. In `static play`, a result of 3 stars fails the level unless it sets `"allow_static": true` (level 1 only). A re-planned count of 0 means the stored solution never changes its arrangement.
 
