@@ -24,9 +24,23 @@ extends SceneTree
 ##      (empty cell, operator in stock);
 ##   3. the solution's score reaches the level's 3_star threshold;
 ##   4. playing with NO operators at all does not win
-##      (unless the level sets "allow_trivial": true).
+##      (unless the level sets "allow_trivial": true);
+##   5. ESCALATION (spec 15.12): keeping the solution's round-1 arrangement for
+##      every round does not reach 3 stars (unless "allow_static": true).
 ## It prints outcome, score, stars, per-turn scores and final chaos, every
 ## warning, and the exact reason for every failure ("FAILED: ...").
+##
+## Two escalation lines per level:
+##   demand per round (particles/density/sources/colours[/chaos after pulse]):
+##       r1 3/3/1/1 | r2 5/5/1/1 more | r3 4/4/2/2 new: blue, source 1 | r4 4/4/2/2 FLAT
+##     each round after the first is tagged "new: ..." (a source or colour
+##     emits for the first time), "more" (no total lower, one higher),
+##     "shifted" (same totals, some source emits more), "tighter" (same wave,
+##     higher chaos after the pulse in the solution's run) or FLAT (asks no
+##     more than the round before: a warning). See tests/level_verifier.gd.
+##   static play (round-1 arrangement kept): incomplete, score 230, 0 stars   re-planned rounds: 2 of 2
+##     3 stars there is a FAILURE; a static win below 3 stars is a warning.
+## After all levels an "escalation summary" table repeats this, one line each.
 ##
 ## Exit code = number of failing levels (capped at 100; bad arguments = 100).
 ## A missing level file is reported as "missing". It counts as a failure when
@@ -114,6 +128,7 @@ func _initialize() -> void:
 	var missing: int = 0
 	var missing_ignored: int = 0
 	var failed_levels: PackedStringArray = PackedStringArray()
+	var summary: PackedStringArray = PackedStringArray()
 
 	for n: int in selected:
 		var path: String = level_path(n)
@@ -128,7 +143,9 @@ func _initialize() -> void:
 				print("level %02d  missing   (%s)" % [n, path])
 			continue
 		var level: LevelData = LevelData.load_from_file(path)
-		if _print_report("level %02d" % n, LevelVerifier.verify_level(level, n)):
+		var report: Dictionary = LevelVerifier.verify_level(level, n)
+		summary.append(LevelVerifier.escalation_summary_line("level %02d" % n, report))
+		if _print_report("level %02d" % n, report):
 			passed += 1
 		else:
 			failed += 1
@@ -144,7 +161,9 @@ func _initialize() -> void:
 			print("file %s  MISSING" % path)
 			continue
 		var level: LevelData = LevelData.load_from_file(path)
-		if _print_report("file %s" % path, LevelVerifier.verify_level(level, 0)):
+		var file_report: Dictionary = LevelVerifier.verify_level(level, 0)
+		summary.append(LevelVerifier.escalation_summary_line("file %s" % path, file_report))
+		if _print_report("file %s" % path, file_report):
 			passed += 1
 		else:
 			failed += 1
@@ -153,6 +172,11 @@ func _initialize() -> void:
 			_print_lines(LevelVerifier.trace_lines(level))
 
 	_report_stray_files()
+
+	if not summary.is_empty():
+		print("")
+		print("=== escalation summary (spec 15.12) ===")
+		_print_lines(summary)
 
 	print("")
 	print("=== %d passed, %d failed, %d missing%s ===" % [

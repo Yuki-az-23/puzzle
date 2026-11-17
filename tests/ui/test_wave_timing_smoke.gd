@@ -1,0 +1,725 @@
+extends SceneTree
+## Headless smoke test of the wave indicator, the wave timing and the
+## auto-pulse countdown (spec 15.14).
+##
+##   godot --headless --path . --script res://tests/ui/test_wave_timing_smoke.gd
+##
+## Part 1, every level: the HUD has a WaveIndicator ("NEXT WAVE 1 of M", one
+## pip per wave, "THIS WAVE" during the replay) over the per-source
+## WavePreview, and a PulseTimer; playing the
+## stored solution moves the indicator wave by wave, the turn banner and its
+## announcement carry the wave's time, and the &"level_complete" navigation
+## carries a "timing" summary with one record per wave.
+## Part 2, the timing metric on level 1: planning and replay time, held while
+## the hint, the tutorial or a test hold is up, the resume state, and the
+## free of the pacer with the board.
+## Part 3, auto-pulse, injected into the board's loaded LevelData (no level
+## file has "auto_pulse" yet): the break, the 10 / 5 second announcements, the
+## ticks, the pulse at zero exactly once, a pulse at the last moment, an early
+## pulse, the holds (hint, tutorial, debug console inside Main), every timer
+## setting including Off, and reduced motion (static bar).
+## Part 4, the shell: the "Auto-pulse timer" setting round trip through a
+## scratch settings file and the settings screen, and the result screen's
+## time rows (WaveTimes), also through Main (game -> Settings -> game ->
+## level complete).
+##
+## Time is driven through WavePacer.step(delta) with the pacer's own frame
+## loop turned off, never by waiting real seconds.
+## A check also fails when the engine logs an error. Exit code = number of
+## failed checks (max 100). Progress and settings go to scratch files; the
+## player's files are never written.
+
+const GameSession := preload("res://src/systems/game_session.gd")
+const LevelData := preload("res://src/levels/level_data.gd")
+const WaveClock := preload("res://src/systems/wave_clock.gd")
+const WavePacer := preload("res://src/main/wave_pacer.gd")
+const WaveIndicator := preload("res://src/ui/wave_indicator.gd")
+const PulseTimer := preload("res://src/ui/pulse_timer.gd")
+
+const BOARD_SCENE: String = "res://src/main/game_board.tscn"
+const MAIN_SCENE: String = "res://src/main/main.tscn"
+const SETTINGS_SCENE: String = "res://src/ui/accessibility_settings.tscn"
+const COMPLETE_SCENE: String = "res://src/menus/level_complete.tscn"
+const SCRATCH_SAVE: String = "user://test_wave_timing_save.cfg"
+const SCRATCH_SETTINGS: String = "user://test_wave_timing_settings.cfg"
+## The Standard planning time injected for the auto-pulse tests.
+const AUTO_SECONDS: int = 20
+
+
+## Counts engine errors (not warnings) logged while the test runs.
+class ErrorCatcher:
+	extends Logger
+	var count: int = 0
+	var messages: PackedStringArray = PackedStringArray()
+
+	func _log_error(function: String, file: String, line: int, code: String, rationale: String, _editor_notify: bool, error_type: int, _script_backtraces: Array[ScriptBacktrace]) -> void:
+		if error_type == ERROR_TYPE_WARNING:
+			return
+		if file.contains("addons/") or file.contains("stream_peer_tcp") or file.contains("tcp_server"):
+			return
+		count += 1
+		var text: String = rationale if not rationale.is_empty() else code
+		messages.append("%s (%s:%d in %s)" % [text, file, line, function])
+
+	func _log_message(_message: String, _error: bool) -> void:
+		pass
+
+
+var _failures: int = 0
+var _checks: int = 0
+var _catcher: ErrorCatcher = null
+var _errors_seen: int = 0
+
+var _events: Node = null
+var _saves: Node = null
+var _levels: Node = null
+var _settings: Node = null
+var _real_settings_path: String = ""
+var _real_save_path: String = ""
+var _pulses: int = 0
+var _announced: PackedStringArray = PackedStringArray()
+var _navigations: Array[Dictionary] = []
+
+
+func _initialize() -> void:
+	_catcher = ErrorCatcher.new()
+	OS.add_logger(_catcher)
+	process_frame.connect(_run, CONNECT_ONE_SHOT)
+
+
+func _check(condition: bool, what: String) -> void:
+	_checks += 1
+	if condition:
+		print("  ok    %s" % what)
+	else:
+		_failures += 1
+		print("  FAIL  %s" % what)
+
+
+func _check_no_errors(where: String) -> void:
+	_checks += 1
+	if _catcher.count > _errors_seen:
+		_failures += 1
+		print("  FAIL  no engine errors %s" % where)
+		for index: int in range(_errors_seen, _catcher.count):
+			print("          %s" % _catcher.messages[index])
+		_errors_seen = _catcher.count
+	else:
+		print("  ok    no engine errors %s" % where)
+
+
+func _section(title: String) -> void:
+	print("")
+	print("--- %s ---" % title)
+
+
+func _frames(count: int = 2) -> void:
+	for i: int in count:
+		await process_frame
+
+
+func _run() -> void:
+	print("")
+	print("=== wave timing smoke test ===")
+	_events = root.get_node_or_null("GameEvents")
+	_saves = root.get_node_or_null("SaveManager")
+	_levels = root.get_node_or_null("LevelManager")
+	_settings = root.get_node_or_null("SettingsManager")
+	_check(_events != null and _saves != null and _levels != null and _settings != null, "autoloads are in the tree")
+	if _events == null or _saves == null or _levels == null or _settings == null:
+		_finish()
+		return
+	_real_save_path = _saves.get("save_path")
+	_saves.set("save_path", SCRATCH_SAVE)
+	_saves.call("load_from_disk")
+	_saves.call("reset_progress")
+	_real_settings_path = _settings.get("settings_path")
+	if FileAccess.file_exists(SCRATCH_SETTINGS):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SCRATCH_SETTINGS))
+	_settings.set("settings_path", SCRATCH_SETTINGS)
+	_settings.call("load_from_disk")
+	_check(_settings.get("auto_pulse_timer") == WaveClock.TIMER_STANDARD, "the timer setting starts at Standard")
+
+	_events.connect("pulse_started", func(_turn: int) -> void: _pulses += 1)
+	_events.connect("announce", func(text: String) -> void: _announced.append(text))
+	_events.connect("navigate", func(screen: StringName, params: Dictionary) -> void:
+		_navigations.append({"screen": screen, "params": params}))
+
+	await _test_every_level()
+	await _test_timing_metric()
+	await _test_auto_pulse_fires()
+	await _test_last_moment_and_early_pulse()
+	await _test_holds()
+	await _test_timer_settings()
+	await _test_reduced_motion()
+	await _test_setting_round_trip()
+	await _test_settings_screen()
+	await _test_result_rows()
+	await _test_through_main()
+	_finish()
+
+
+func _finish() -> void:
+	if _saves != null:
+		_saves.call("reset_progress")
+		_saves.call("flush")
+		if FileAccess.file_exists(SCRATCH_SAVE):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(SCRATCH_SAVE))
+		if not _real_save_path.is_empty():
+			_saves.set("save_path", _real_save_path)
+			_saves.call("load_from_disk")
+	if _settings != null and not _real_settings_path.is_empty():
+		_settings.call("flush")
+		_settings.set("settings_path", _real_settings_path)
+		_settings.call("load_from_disk")
+		if FileAccess.file_exists(SCRATCH_SETTINGS):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(SCRATCH_SETTINGS))
+	_check_no_errors("during the whole run")
+	OS.remove_logger(_catcher)
+	print("")
+	print("=== %d of %d check(s) failed ===" % [_failures, _checks])
+	quit(mini(_failures, 100))
+
+
+# ----------------------------------------------------------------------------
+# Helpers
+# ----------------------------------------------------------------------------
+
+func _make_board(params: Dictionary, parent: Node = null) -> Control:
+	var packed: PackedScene = load(BOARD_SCENE) as PackedScene
+	var board: Control = packed.instantiate() as Control
+	board.call("setup", params)
+	(parent if parent != null else root).add_child(board)
+	await _frames(2)
+	return board
+
+
+func _free(node: Node) -> void:
+	if node != null and is_instance_valid(node):
+		node.queue_free()
+	await _frames(2)
+
+
+func _session_of(board: Control) -> GameSession:
+	return board.get("session") as GameSession
+
+
+func _level_of(board: Control) -> LevelData:
+	return board.get("level") as LevelData
+
+
+func _pacer_of(board: Control) -> WavePacer:
+	return board.get_node_or_null("WavePacer") as WavePacer
+
+
+func _indicator_of(board: Control) -> WaveIndicator:
+	var hud: Node = board.get_node_or_null("HUD")
+	return hud.get("wave_indicator") as WaveIndicator if hud != null else null
+
+
+func _timer_of(board: Control) -> PulseTimer:
+	var hud: Node = board.get_node_or_null("HUD")
+	return hud.get("pulse_timer") as PulseTimer if hud != null else null
+
+
+func _banner_text(board: Control) -> String:
+	var label: Label = board.get("_banner_label") as Label
+	return label.text if label != null else ""
+
+
+## Closes the tutorial or intro and stops the pacer's own frame loop.
+func _ready_to_plan(board: Control) -> WavePacer:
+	board.call("close_dialog")
+	var pacer: WavePacer = _pacer_of(board)
+	if pacer != null:
+		pacer.set_process(false)
+	return pacer
+
+
+## Injects an auto-pulse of `seconds` into the board's loaded level and
+## restarts the pacer on it, as if the file had said so.
+func _inject_auto(board: Control, seconds: int) -> WavePacer:
+	var level: LevelData = _level_of(board)
+	level.auto_pulse_seconds = seconds
+	var pacer: WavePacer = _ready_to_plan(board)
+	pacer.level_loaded(_session_of(board), level)
+	return pacer
+
+
+func _last_announcement() -> String:
+	return _announced[_announced.size() - 1] if not _announced.is_empty() else ""
+
+
+# ----------------------------------------------------------------------------
+# Part 1: every level
+# ----------------------------------------------------------------------------
+
+func _test_every_level() -> void:
+	_section("wave indicator on every level")
+	var count: int = _levels.call("get_level_count")
+	var played: int = 0
+	for n: int in range(1, count + 1):
+		if not bool(_levels.call("has_level", n)):
+			continue
+		played += 1
+		var board: Control = await _make_board({"level_number": n})
+		var session: GameSession = _session_of(board)
+		var indicator: WaveIndicator = _indicator_of(board)
+		var timer: PulseTimer = _timer_of(board)
+		var pacer: WavePacer = _ready_to_plan(board)
+		var label: String = "level %d" % n
+		if session == null or indicator == null or timer == null or pacer == null:
+			_check(false, "%s: board, session, WaveIndicator, PulseTimer and WavePacer exist" % label)
+			await _free(board)
+			continue
+		var total: int = session.turns_total
+		var ok_start: bool = indicator.is_visible_in_tree() and indicator.total == total and indicator.current == 0 \
+			and indicator.title_text() == "Wave 1 of %d" % total and indicator.pip_state(0) == WaveIndicator.STATE_CURRENT \
+			and (total < 2 or indicator.pip_state(1) == WaveIndicator.STATE_UPCOMING)
+		_check(ok_start, "%s: '%s', current pip first (%d waves)" % [label, indicator.title_text(), total])
+		# The particles of the wave are listed once, per source, by the HUD's
+		# WavePreview under the indicator's "NEXT WAVE" heading.
+		var preview: Node = board.get_node_or_null("HUD").get("wave_preview") if board.get_node_or_null("HUD") != null else null
+		var expected_speech: String = "Next wave: %s" % ("nothing enters the grid." if session.get_wave_preview().is_empty() else "")
+		_check(preview != null and String(preview.get("accessibility_name")).begins_with(expected_speech)
+			and indicator.caption_text() == "Next wave" and indicator.accessibility_name.contains("Wave 1 of %d" % total),
+			"%s: heading '%s', the per-source list '%s' and the accessible text '%s'" % [label, indicator.caption_text(),
+				"" if preview == null else String(preview.get("accessibility_name")).left(50), indicator.accessibility_name.left(60)])
+		_check(indicator.focus_mode == Control.FOCUS_ALL and timer.is_visible_in_tree(), "%s: the indicator is focusable, the timer shown" % label)
+		_navigations.clear()
+		var moved: bool = true
+		var banners: bool = true
+		var turn: int = 0
+		while not session.is_finished and turn < 40:
+			board.call("play_solution_step")
+			pacer.step(1.0)
+			board.call("start_pulse")
+			if turn == 0 and not session.is_finished:
+				_check(indicator.replaying and indicator.caption_text() == "This wave",
+					"%s wave 1: the indicator shows the replay under the heading '%s'" % [label, indicator.caption_text()])
+			board.call("skip_replay")
+			turn += 1
+			if not session.is_finished:
+				moved = moved and indicator.current == turn and indicator.pip_state(turn - 1) == WaveIndicator.STATE_DONE \
+					and indicator.pip_state(turn) == WaveIndicator.STATE_CURRENT and indicator.title_text() == "Wave %d of %d" % [turn + 1, total]
+				banners = banners and _banner_text(board).begins_with("Wave %d: +" % turn) and _banner_text(board).contains("\n0:01 planning") \
+					and _last_announcement().contains("Wave %d took" % turn) and _last_announcement().contains("Next: wave %d of %d" % [turn + 1, total])
+		_check(session.is_finished and moved, "%s: the indicator follows every wave (%d)" % [label, turn])
+		_check(banners, "%s: the turn banner and its announcement carry the wave's time" % label)
+		_check(indicator.finished and indicator.pip_state(0) == WaveIndicator.STATE_DONE, "%s: all pips done at the end ('%s')" % [label, indicator.title_text()])
+		# The result navigation (the end banner is skipped).
+		board.call("skip_replay")
+		await _frames(1)
+		var timing: Dictionary = {}
+		for nav: Dictionary in _navigations:
+			if nav["screen"] == &"level_complete":
+				var params: Dictionary = nav["params"]
+				timing = WaveClock.clean_summary(params.get("timing", {}))
+		var waves: Array = timing.get("waves", [])
+		_check(waves.size() == turn and is_equal_approx(float(timing.get("plan_total", 0.0)), float(turn)),
+			"%s: level_complete gets timing for %d waves (plan total %s)" % [label, waves.size(), str(timing.get("plan_total", "-"))])
+		await _free(board)
+	_check(played == count, "every level was checked (%d of %d)" % [played, count])
+	_check_no_errors("on every level")
+
+
+# ----------------------------------------------------------------------------
+# Part 2: timing metric
+# ----------------------------------------------------------------------------
+
+func _test_timing_metric() -> void:
+	_section("timing metric")
+	var board: Control = await _make_board({"level_number": 1})
+	var pacer: WavePacer = _pacer_of(board)
+	var timer: PulseTimer = _timer_of(board)
+	var indicator: WaveIndicator = _indicator_of(board)
+	pacer.set_process(false)
+	# The tutorial (or intro) is open at the start: nothing counts.
+	pacer.step(5.0)
+	_check(bool(board.call("is_dialog_open")) and is_zero_approx(pacer.clock.plan_elapsed),
+		"nothing counts while the level's tutorial / intro is open (%s)" % pacer.hold_reason())
+	board.call("close_dialog")
+	pacer.step(3.0)
+	timer.refresh()
+	_check(is_equal_approx(pacer.clock.plan_elapsed, 3.0) and timer.main_text() == "Planning 0:03",
+		"planning time counts: '%s'" % timer.main_text())
+	_check(indicator.accessibility_name.contains("Planning time 3 seconds"), "the indicator says the planning time ('%s')" % indicator.accessibility_name)
+	board.call("show_hint")
+	pacer.step(7.0)
+	_check(pacer.hold_reason() == WavePacer.HOLD_HINT and is_equal_approx(pacer.clock.plan_elapsed, 3.0)
+		and timer.main_text().contains("paused"), "the hint panel holds the clock ('%s')" % timer.main_text())
+	board.call("close_dialog")
+	pacer.hold_for_test = true
+	pacer.step(4.0)
+	_check(pacer.hold_reason() == WavePacer.HOLD_TEST and is_equal_approx(pacer.clock.plan_elapsed, 3.0), "the test hold holds the clock")
+	pacer.hold_for_test = false
+	if bool(board.call("open_tutorial")):
+		pacer.step(4.0)
+		_check(pacer.hold_reason() == WavePacer.HOLD_TUTORIAL and is_equal_approx(pacer.clock.plan_elapsed, 3.0), "the reopened tutorial holds the clock")
+		board.call("close_dialog")
+	board.call("play_solution_step")
+	board.call("start_pulse")
+	pacer.step(1.5)
+	timer.refresh()
+	_check(is_equal_approx(pacer.clock.replay_elapsed, 1.5) and timer.main_text() == "Replay 0:01", "replay time counts: '%s'" % timer.main_text())
+	board.call("skip_replay")
+	var records: Array[Dictionary] = pacer.clock.records
+	_check(records.size() == 1 and is_equal_approx(float(records[0]["plan"]), 3.0) and is_equal_approx(float(records[0]["replay"]), 1.5)
+		and not bool(records[0]["auto"]), "wave 1 is recorded: %s" % str(records))
+	_check(_banner_text(board).begins_with("Wave 1: +") and _banner_text(board).contains("\n0:03 planning + 0:01 replay.  Total 0:04"), "the turn banner: '%s'" % _banner_text(board).replace("\n", " | "))
+	_check(_last_announcement().contains("Wave 1 took 4 seconds: 3 seconds planning, 1 second replay"), "the turn announcement: '%s'" % _last_announcement())
+	# Resume after Settings keeps the records and the time of the wave being planned.
+	pacer.step(2.0)
+	var state: Dictionary = board.call("get_resume_state")
+	_check(state.has("timing"), "the resume state carries the timing")
+	await _free(board)
+	_check(not is_instance_valid(pacer), "the pacer is freed with the board")
+	var resumed: Control = await _make_board({"level_number": 1, "resume": state})
+	var again: WavePacer = _pacer_of(resumed)
+	again.set_process(false)
+	# (A couple of real frames pass before the frame loop is turned off.)
+	_check(again.clock.records.size() == 1 and again.clock.wave == 1 and absf(again.clock.plan_elapsed - 2.0) < 0.25,
+		"the resumed board continues the clock (wave %d, plan %.1f, %d record)" % [again.clock.wave + 1, again.clock.plan_elapsed, again.clock.records.size()])
+	_check(_indicator_of(resumed).title_text() == "Wave 2 of %d" % _session_of(resumed).turns_total, "the resumed indicator is on wave 2")
+	await _free(resumed)
+	_check_no_errors("in the timing metric tests")
+
+
+# ----------------------------------------------------------------------------
+# Part 3: auto-pulse
+# ----------------------------------------------------------------------------
+
+func _test_auto_pulse_fires() -> void:
+	_section("auto-pulse fires at zero")
+	var board: Control = await _make_board({"level_number": 1})
+	var session: GameSession = _session_of(board)
+	var pacer: WavePacer = _inject_auto(board, AUTO_SECONDS)
+	var timer: PulseTimer = _timer_of(board)
+	_check(pacer.clock.is_auto() and is_equal_approx(pacer.clock.limit, float(AUTO_SECONDS)) and pacer.clock.phase == WaveClock.PHASE_BREAK,
+		"the injected level counts down %d s after a break" % AUTO_SECONDS)
+	pacer.step(1.0)
+	timer.refresh()
+	_check(timer.is_auto() and timer.main_text() == "Next wave in 1" and timer.number_text() == str(AUTO_SECONDS),
+		"the break is visible: '%s' (%s)" % [timer.main_text(), timer.number_text()])
+	_announced.clear()
+	pacer.step(1.5)  # break over, 0.5 s counted: 19.5 s left, shown as 20
+	_check(pacer.clock.phase == WaveClock.PHASE_PLAN and _last_announcement().contains("Auto-pulse in 20 seconds"),
+		"the countdown starts and is announced ('%s')" % _last_announcement())
+	timer.refresh()
+	_check(timer.main_text() == "Auto-pulse in 0:20" and not timer.is_warning() and not timer.uses_bar(), "the ring shows '%s'" % timer.main_text())
+	pacer.step(9.6)  # 9.9 s left
+	_check(_last_announcement() == "10 seconds left before the auto-pulse.", "announced at 10 s: '%s'" % _last_announcement())
+	timer.refresh()
+	_check(timer.is_warning() and timer.main_text() == "Pulse in 0:10!", "the warning is not colour alone: '%s'" % timer.main_text())
+	pacer.step(5.0)  # 4.9 s left
+	_check(_last_announcement() == "5 seconds left before the auto-pulse.", "announced at 5 s: '%s'" % _last_announcement())
+	var ticks: int = pacer.tick_count
+	pacer.step(2.0)
+	pacer.step(1.0)
+	pacer.step(1.0)  # 0.9 s left
+	_check(pacer.tick_count - ticks == 3 and pacer.fired_count == 0 and not bool(board.call("is_replaying")),
+		"three soft ticks in the last 3 seconds, no pulse yet (%d ticks)" % (pacer.tick_count - ticks))
+	var pulses_before: int = _pulses
+	var turn_before: int = session.turn_index
+	pacer.step(1.0)
+	_check(pacer.fired_count == 1 and _pulses == pulses_before + 1 and session.turn_index == turn_before + 1 and bool(board.call("is_replaying")),
+		"at zero the pulse fires once (turn %d -> %d)" % [turn_before + 1, session.turn_index + 1])
+	pacer.step(100.0)
+	_check(not bool(board.call("start_pulse")), "a player pulse during the replay starts no second pulse")
+	_check(pacer.fired_count == 1 and _pulses == pulses_before + 1, "no second pulse in the same wave")
+	board.call("skip_replay")
+	var records: Array[Dictionary] = pacer.clock.records
+	_check(records.size() == 1 and bool(records[0]["auto"]) and _banner_text(board).contains("(auto)"),
+		"the record says auto-pulse (%s)" % _banner_text(board).replace("\n", " | "))
+	_check(pacer.clock.phase == WaveClock.PHASE_BREAK and is_equal_approx(pacer.clock.time_left(), float(AUTO_SECONDS)),
+		"after the replay the next wave starts with a visible pause")
+	_check(_last_announcement().contains("Its countdown of 20 seconds starts in 2 seconds."), "the next countdown is announced with the turn ('%s')" % _last_announcement())
+	await _free(board)
+	_check(not is_instance_valid(pacer), "leaving the level frees the countdown")
+	_check_no_errors("in the auto-pulse tests")
+
+
+func _test_last_moment_and_early_pulse() -> void:
+	_section("pulse at the last moment, early pulse")
+	var board: Control = await _make_board({"level_number": 1})
+	var pacer: WavePacer = _inject_auto(board, AUTO_SECONDS)
+	pacer.step(WaveClock.BREAK_SECONDS + float(AUTO_SECONDS) - 0.05)
+	var pulses_before: int = _pulses
+	_check(pacer.fired_count == 0 and pacer.clock.time_left() > 0.0, "50 ms left (%.2f)" % pacer.clock.time_left())
+	_check(bool(board.call("start_pulse")), "the player pulses at the last moment")
+	pacer.step(1.0)
+	pacer.step(1.0)
+	_check(pacer.fired_count == 0 and _pulses == pulses_before + 1, "exactly one pulse (%d)" % (_pulses - pulses_before))
+	board.call("skip_replay")
+	_check(pacer.clock.records.size() == 1 and not bool(pacer.clock.records[0]["auto"]), "the wave is recorded as the player's pulse")
+	# Early pulse in wave 2.
+	pacer.step(WaveClock.BREAK_SECONDS + 3.0)
+	_check(bool(board.call("start_pulse")), "an early pulse with %d s left" % pacer.clock.seconds_left())
+	pacer.step(500.0)
+	_check(pacer.fired_count == 0 and _pulses == pulses_before + 2, "the countdown of that wave never fires")
+	board.call("skip_replay")
+	await _free(board)
+	_check_no_errors("in the last-moment tests")
+
+
+func _test_holds() -> void:
+	_section("the countdown pauses")
+	var board: Control = await _make_board({"level_number": 1})
+	var pacer: WavePacer = _inject_auto(board, AUTO_SECONDS)
+	pacer.step(WaveClock.BREAK_SECONDS + 5.0)
+	var left: float = pacer.clock.time_left()
+	board.call("show_hint")
+	pacer.step(500.0)
+	_check(pacer.fired_count == 0 and is_equal_approx(pacer.clock.time_left(), left) and pacer.hold_reason() == WavePacer.HOLD_HINT,
+		"a visible hint pauses it (%.1f s left)" % pacer.clock.time_left())
+	board.call("close_dialog")
+	if bool(board.call("open_tutorial")):
+		pacer.step(500.0)
+		_check(pacer.fired_count == 0 and is_equal_approx(pacer.clock.time_left(), left) and pacer.hold_reason() == WavePacer.HOLD_TUTORIAL,
+			"it never runs during the tutorial")
+		board.call("close_dialog")
+	board.visible = false
+	pacer.step(500.0)
+	_check(pacer.fired_count == 0 and pacer.hold_reason() == WavePacer.HOLD_HIDDEN, "a hidden board pauses it")
+	board.visible = true
+	paused = true
+	pacer.step(500.0)
+	_check(pacer.fired_count == 0 and pacer.hold_reason() == WavePacer.HOLD_PAUSED, "a paused tree pauses it")
+	paused = false
+	pacer.step(1.0)
+	_check(is_equal_approx(pacer.clock.time_left(), left - 1.0), "it runs on afterwards (%.1f s left)" % pacer.clock.time_left())
+	await _free(board)
+	_check_no_errors("in the hold tests")
+
+
+func _test_timer_settings() -> void:
+	_section("timer settings")
+	var board: Control = await _make_board({"level_number": 1})
+	var pacer: WavePacer = _inject_auto(board, AUTO_SECONDS)
+	var timer: PulseTimer = _timer_of(board)
+	var expected: Dictionary = {WaveClock.TIMER_STANDARD: 20.0, WaveClock.TIMER_LONG: 40.0, WaveClock.TIMER_VERY_LONG: 80.0, WaveClock.TIMER_OFF: 0.0}
+	for mode: StringName in WaveClock.TIMER_MODES:
+		_settings.call("set_auto_pulse_timer", mode)
+		_check(is_equal_approx(pacer.clock.limit, float(expected[mode])), "%s: the countdown is %d s" % [mode, int(expected[mode])])
+	# Off: the level plays like any other.
+	_check(not pacer.clock.is_auto(), "Off: no countdown")
+	pacer.step(1000.0)
+	timer.refresh()
+	_check(pacer.fired_count == 0 and not bool(board.call("is_replaying")) and timer.main_text().begins_with("Planning"),
+		"Off: nothing fires, the timer only measures ('%s')" % timer.main_text())
+	# A new level under Long starts with 40 s.
+	_settings.call("set_auto_pulse_timer", WaveClock.TIMER_LONG)
+	pacer = _inject_auto(board, AUTO_SECONDS)
+	pacer.step(WaveClock.BREAK_SECONDS + 39.5)
+	_check(pacer.fired_count == 0, "Long: nothing after 39.5 s")
+	pacer.step(1.0)
+	_check(pacer.fired_count == 1, "Long: the pulse fires at 40 s")
+	board.call("skip_replay")
+	_settings.call("set_auto_pulse_timer", WaveClock.TIMER_VERY_LONG)
+	pacer.step(WaveClock.BREAK_SECONDS + 79.5)
+	_check(pacer.fired_count == 1, "Very long, applied mid-level: nothing after 79.5 s")
+	pacer.step(1.0)
+	_check(pacer.fired_count == 2, "Very long: the pulse fires at 80 s")
+	board.call("skip_replay")
+	_settings.call("set_auto_pulse_timer", WaveClock.TIMER_STANDARD)
+	await _free(board)
+	_check_no_errors("in the timer setting tests")
+
+
+func _test_reduced_motion() -> void:
+	_section("reduced motion")
+	_settings.call("set_reduced_motion", true)
+	var board: Control = await _make_board({"level_number": 1})
+	var pacer: WavePacer = _inject_auto(board, AUTO_SECONDS)
+	var timer: PulseTimer = _timer_of(board)
+	pacer.step(WaveClock.BREAK_SECONDS + 0.4)
+	timer.refresh()
+	var first: float = timer.shown_fraction()
+	pacer.step(0.3)
+	timer.refresh()
+	_check(timer.uses_bar() and is_equal_approx(first, timer.shown_fraction()) and is_equal_approx(first, 1.0),
+		"the bar does not move within a second (%.3f)" % timer.shown_fraction())
+	pacer.step(0.5)
+	timer.refresh()
+	_check(is_equal_approx(timer.shown_fraction(), 19.0 / 20.0), "the bar steps in whole seconds (%.3f)" % timer.shown_fraction())
+	_settings.call("set_reduced_motion", false)
+	await _frames(1)
+	_check(not timer.uses_bar(), "the ring is back without reduced motion")
+	await _free(board)
+	_check_no_errors("in the reduced motion tests")
+
+
+# ----------------------------------------------------------------------------
+# Part 4: shell
+# ----------------------------------------------------------------------------
+
+func _test_setting_round_trip() -> void:
+	_section("setting round trip")
+	_settings.call("set_auto_pulse_timer", WaveClock.TIMER_VERY_LONG)
+	_settings.call("flush")
+	var config: ConfigFile = ConfigFile.new()
+	_check(config.load(SCRATCH_SETTINGS) == OK and str(config.get_value("accessibility", "auto_pulse_timer", "")) == "very_long",
+		"the setting is written to settings.cfg (scratch copy)")
+	_settings.call("load_from_disk")
+	_check(_settings.get("auto_pulse_timer") == WaveClock.TIMER_VERY_LONG, "and read back")
+	config.set_value("accessibility", "auto_pulse_timer", "forever")
+	config.save(SCRATCH_SETTINGS)
+	_settings.call("load_from_disk")
+	_check(_settings.get("auto_pulse_timer") == WaveClock.TIMER_STANDARD, "an unknown value falls back to Standard")
+	config.set_value("accessibility", "auto_pulse_timer", 12)
+	config.save(SCRATCH_SETTINGS)
+	_settings.call("load_from_disk")
+	_check(_settings.get("auto_pulse_timer") == WaveClock.TIMER_STANDARD, "a value of the wrong type falls back to Standard")
+	_settings.call("set_auto_pulse_timer", WaveClock.TIMER_OFF)
+	_settings.call("flush")
+	_settings.call("load_from_disk")
+	_check(_settings.get("auto_pulse_timer") == WaveClock.TIMER_OFF, "Off is stored too")
+	_settings.call("set_auto_pulse_timer", WaveClock.TIMER_STANDARD)
+	_settings.call("flush")
+	_check_no_errors("in the setting round trip")
+
+
+func _test_settings_screen() -> void:
+	_section("settings screen")
+	var packed: PackedScene = load(SETTINGS_SCENE) as PackedScene
+	var screen: Control = packed.instantiate() as Control
+	root.add_child(screen)
+	await _frames(2)
+	var option: OptionButton = screen.find_child("AutoPulseTimerOption", true, false) as OptionButton
+	_check(option != null and screen.find_child("AutoPulseTimerRow", true, false) != null, "the settings have an Auto-pulse timer row")
+	if option != null:
+		var labels: PackedStringArray = PackedStringArray()
+		for index: int in option.item_count:
+			labels.append(option.get_item_text(index))
+		_check(labels == PackedStringArray(["Standard", "Long (x2)", "Very long (x4)", "Off (I pulse myself)"]), "its choices: %s" % str(labels))
+		_check(option.selected == 0 and option.accessibility_name == "Auto-pulse timer, Standard", "Standard is selected ('%s')" % option.accessibility_name)
+		_check(option.focus_mode == Control.FOCUS_ALL and option.custom_minimum_size.y >= 44.0, "it is keyboard focusable and a touch-size target")
+		option.select(3)
+		option.item_selected.emit(3)
+		_check(_settings.get("auto_pulse_timer") == WaveClock.TIMER_OFF and option.accessibility_name.ends_with("Off (I pulse myself)"),
+			"choosing Off changes the setting ('%s')" % option.accessibility_name)
+		_settings.call("set_font_scale", 2.0)
+		await _frames(1)
+		_check(option.selected == 3, "the choice survives a font-scale change")
+		_settings.call("set_font_scale", 1.0)
+		option.select(0)
+		option.item_selected.emit(0)
+		_check(_settings.get("auto_pulse_timer") == WaveClock.TIMER_STANDARD, "back to Standard")
+	await _free(screen)
+	_check_no_errors("on the settings screen")
+
+
+func _sample_timing() -> Dictionary:
+	var clock: WaveClock = WaveClock.new()
+	clock.configure(2, 0)
+	clock.begin_wave(0)
+	clock.advance(12.0)
+	clock.mark_pulse()
+	clock.advance(4.0)
+	clock.mark_replay_done()
+	clock.begin_wave(1)
+	clock.advance(65.0)
+	clock.mark_pulse()
+	clock.advance(3.0)
+	clock.finish()
+	return clock.summary()
+
+
+func _test_result_rows() -> void:
+	_section("result screen time rows")
+	var packed: PackedScene = load(COMPLETE_SCENE) as PackedScene
+	for case: Dictionary in [
+		{"name": "a win", "outcome": &"win", "stars": 3},
+		{"name": "a failure", "outcome": &"incomplete", "stars": 0},
+	]:
+		for scale: float in [1.0, 2.0]:
+			_settings.call("set_font_scale", scale)
+			var screen: Control = packed.instantiate() as Control
+			screen.call("setup", {"level_number": 1, "outcome": case["outcome"], "score": 100, "stars": case["stars"], "best_score": 100,
+				"summary": {}, "timing": _sample_timing()})
+			root.add_child(screen)
+			await _frames(2)
+			var grid: GridContainer = screen.find_child("WaveTimes", true, false) as GridContainer
+			var texts: PackedStringArray = PackedStringArray()
+			if grid != null:
+				for child: Node in grid.get_children():
+					if child is Label:
+						texts.append((child as Label).text)
+			_check(texts.size() == 6 and texts[0] == "Wave 1" and texts[1] == "0:12 planning + 0:04 replay = 0:16"
+				and texts[3] == "1:05 planning + 0:03 replay = 1:08" and texts[4] == "Total time" and texts[5] == "1:24 (planning 1:17, replay 0:07)",
+				"%s at font scale %.1f: time rows %s" % [case["name"], scale, str(texts)])
+			var view: Rect2 = root.get_visible_rect()
+			var rect: Rect2 = grid.get_global_rect() if grid != null else Rect2()
+			_check(grid != null and rect.position.x >= -1.0 and rect.end.x <= view.size.x + 1.0,
+				"%s at font scale %.1f: the rows fit the window width (%s in %s)" % [case["name"], scale, str(rect), str(view.size)])
+			await _free(screen)
+	_settings.call("set_font_scale", 1.0)
+	for bad: Variant in [null, {}, "nope", {"waves": "x"}, {"waves": [1, "a"]}]:
+		var screen: Control = packed.instantiate() as Control
+		screen.call("setup", {"level_number": 1, "outcome": &"win", "score": 1, "stars": 1, "timing": bad})
+		root.add_child(screen)
+		await _frames(1)
+		_check(screen.find_child("WaveTimes", true, false) == null, "no time rows for timing %s" % str(bad))
+		await _free(screen)
+	_check_no_errors("on the result screen")
+
+
+## Main: game -> console hold -> Settings (timer changed there) -> back ->
+## finish -> result screen with time rows.
+func _test_through_main() -> void:
+	_section("through Main")
+	var packed: PackedScene = load(MAIN_SCENE) as PackedScene
+	var main: Control = packed.instantiate() as Control
+	root.add_child(main)
+	await _frames(3)
+	_events.emit_signal(&"navigate", &"game", {"level_number": 2})
+	await _frames(3)
+	var board: Control = main.get(&"current_screen") as Control
+	if board == null or _pacer_of(board) == null:
+		_check(false, "Main opens the board")
+		await _free(main)
+		return
+	var pacer: WavePacer = _inject_auto(board, AUTO_SECONDS)
+	pacer.step(WaveClock.BREAK_SECONDS + 4.0)
+	var overlay: Node = main.get(&"debug_overlay") as Node
+	if overlay != null and overlay.has_method(&"toggle_console") and OS.is_debug_build():
+		overlay.call("toggle_console")
+		await _frames(1)
+		var left: float = pacer.clock.time_left()
+		pacer.step(500.0)
+		_check(pacer.hold_reason() == WavePacer.HOLD_CONSOLE and pacer.fired_count == 0 and is_equal_approx(pacer.clock.time_left(), left),
+			"the debug console pauses the countdown (%s)" % pacer.hold_reason())
+		overlay.call("toggle_console")
+		await _frames(1)
+	var state: Dictionary = board.call("get_resume_state")
+	_events.emit_signal(&"navigate", &"settings", {"return_to": &"game", "return_params": {"level_number": 2, "resume": state}})
+	await _frames(3)
+	_settings.call("set_auto_pulse_timer", WaveClock.TIMER_OFF)
+	var settings_screen: Node = main.get(&"current_screen") as Node
+	settings_screen.call("handle_back")
+	await _frames(3)
+	board = main.get(&"current_screen") as Control
+	pacer = _pacer_of(board)
+	pacer.set_process(false)
+	_check(pacer.clock.timer_mode == WaveClock.TIMER_OFF and absf(pacer.clock.plan_elapsed - (WaveClock.BREAK_SECONDS + 4.0)) < 0.25,
+		"back from Settings: the planning time is kept (%.1f s), the new setting applies" % pacer.clock.plan_elapsed)
+	board.call("close_dialog")
+	_navigations.clear()
+	var session: GameSession = _session_of(board)
+	while not session.is_finished:
+		board.call("play_solution_step")
+		pacer.step(2.0)
+		board.call("start_pulse")
+		board.call("skip_replay")
+	board.call("skip_replay")
+	await _frames(3)
+	var complete: Node = main.get(&"current_screen") as Node
+	var grid: GridContainer = complete.find_child("WaveTimes", true, false) as GridContainer if complete != null else null
+	_check(grid != null and grid.get_child_count() == 2 * (session.turns_total + 1),
+		"the result screen shows a row per wave and the total (%d labels)" % (grid.get_child_count() if grid != null else -1))
+	if grid != null:
+		var first_value: Label = grid.get_child(1) as Label
+		_check(first_value != null and first_value.text.begins_with("0:08 planning"), "wave 1 kept its time across Settings ('%s')" % (first_value.text if first_value != null else ""))
+	_settings.call("set_auto_pulse_timer", WaveClock.TIMER_STANDARD)
+	await _free(main)
+	_check_no_errors("through Main")

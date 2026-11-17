@@ -4,12 +4,16 @@ extends Control
 ## Accessibility: high contrast, font scale (0.8-2.0), reduced motion,
 ## colour-blind mode, screen-reader announcements, and a testing aid that
 ## shows every announcement as text on screen.
+## Auto-pulse timer (spec 15.14, WCAG 2.2.1): "AutoPulseTimerOption" chooses
+## how long the countdown of an auto-pulse level runs: Standard, Long (x2),
+## Very long (x4) or Off (I pulse myself) (SettingsManager.auto_pulse_timer).
 ## Audio: mute (AudioInit.user_muted), SFX volume and music volume
 ## (AudioManager). The three values are stored through SaveManager in the
 ## section "audio" (keys "muted", "sfx_volume", "music_volume"); Main applies
 ## them again at startup.
 ## Controls (spec 15.9): one row per action of KeyBindings.ACTIONS showing its
-## keys, with four buttons:
+## keys as keycaps (Keycap; the hidden "KeysLabel" keeps the same line as
+## plain text), with four buttons:
 ##   Change  press it, then press a key: that key replaces the action's keys
 ##   Add     press it, then press a key: the action gets one more key
 ##   Clear   removes the action's own keys (fixed keys stay)
@@ -35,11 +39,14 @@ extends Control
 ## move along the buttons of a controls row, Enter or Space toggles or opens,
 ## Escape goes back (or cancels a key capture, or closes the reset
 ## confirmation when it is open). W A S D, or whatever the player bound,
-## work like the arrows; the hint at the bottom names the current keys.
+## work like the arrows; the hint at the bottom names the current keys as
+## keycaps ("KeyHintCaps"; the hidden "KeyHint" keeps it as plain text).
 
 const Shell := preload("res://src/main/main.gd")
 const GameTypes := preload("res://src/systems/game_types.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
+const Keycap := preload("res://src/ui/keycap.gd")
+const WaveClock := preload("res://src/systems/wave_clock.gd")
 
 const COLUMN_WIDTH: float = 780.0
 const CONTROL_WIDTH: float = 240.0
@@ -75,6 +82,8 @@ var _font_slider: HSlider = null
 var _font_value: Label = null
 var _reduced_motion: CheckButton = null
 var _color_blind: OptionButton = null
+## Auto-pulse timer choice, in WaveClock.TIMER_MODES order.
+var _auto_pulse_timer: OptionButton = null
 var _preview: Control = null
 var _sr_toggle: CheckButton = null
 var _toast_toggle: CheckButton = null
@@ -95,6 +104,8 @@ var _controls: Array[Control] = []
 ## The controls rows, in the order of KeyBindings.ACTIONS.
 var _binding_rows: Array[BindingRow] = []
 var _key_hint: Label = null
+## _key_hint as the player sees it, with keycaps (key_hint_caps_text()).
+var _key_hint_caps: RichTextLabel = null
 var _reset_keys_button: Button = null
 ## True after the first press of "Reset all controls" (the second confirms).
 var _reset_keys_armed: bool = false
@@ -268,6 +279,13 @@ func _build() -> void:
 	_key_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_key_hint.custom_minimum_size = Vector2(320.0, 0.0)
 	layout.add_child(_key_hint)
+	# What the player sees: the same hint with the keys drawn as keycaps.
+	# KeyHint stays as its plain-text copy, hidden.
+	_key_hint_caps = Keycap.make_rich_label(14)
+	_key_hint_caps.name = "KeyHintCaps"
+	_key_hint_caps.custom_minimum_size = Vector2(320.0, 0.0)
+	layout.add_child(_key_hint_caps)
+	_key_hint.visible = false
 
 
 func _build_accessibility(column: VBoxContainer) -> void:
@@ -311,6 +329,20 @@ func _build_accessibility(column: VBoxContainer) -> void:
 	option_box.add_child(_color_blind)
 	_add_row(column, "ColorBlindRow", "Colour-blind mode",
 		"Changes the particle colours. Particles also always differ by shape.", option_box, _color_blind)
+
+	_auto_pulse_timer = OptionButton.new()
+	_auto_pulse_timer.name = "AutoPulseTimerOption"
+	_auto_pulse_timer.focus_mode = Control.FOCUS_ALL
+	_auto_pulse_timer.custom_minimum_size = Vector2(CONTROL_WIDTH, 48.0)
+	_auto_pulse_timer.set_meta(Shell.META_FONT, 18)
+	_auto_pulse_timer.set_meta(Shell.META_KIND, &"button")
+	for mode: StringName in WaveClock.TIMER_MODES:
+		_auto_pulse_timer.add_item(str(WaveClock.TIMER_LABELS.get(mode, String(mode).capitalize())))
+	_auto_pulse_timer.item_selected.connect(_on_auto_pulse_timer_selected)
+	Shell.wire_feedback(_auto_pulse_timer)
+	_add_row(column, "AutoPulseTimerRow", "Auto-pulse timer",
+		"Some levels pulse by themselves when the planning time runs out. Long and Very long give two and four times the time; Off lets you pulse yourself.",
+		_auto_pulse_timer, _auto_pulse_timer)
 
 	_sr_toggle = _make_toggle("ScreenReaderToggle", "Screen-reader announcements")
 	_sr_toggle.toggled.connect(_on_sr_toggled)
@@ -387,6 +419,13 @@ func _build_binding_row(column: VBoxContainer, action: StringName) -> BindingRow
 	entry.row = _add_row(column, "KeyRow_%s" % action, KeyBindings.action_name(action), "", entry.grid, entry.change)
 	entry.keys_label = entry.row.find_child("RowHelp", true, false) as Label
 	entry.keys_label.name = "KeysLabel"
+	# What the player sees: the same line with the keys drawn as keycaps.
+	# KeysLabel stays as its plain-text copy, hidden.
+	entry.caps = Keycap.make_rich_label(15)
+	entry.caps.name = "KeyCaps"
+	entry.caps.custom_minimum_size = entry.keys_label.custom_minimum_size
+	entry.keys_label.add_sibling(entry.caps)
+	entry.keys_label.visible = false
 	for button: Button in [entry.add, entry.clear, entry.reset]:
 		button.focus_entered.connect(_set_row_active.bind(entry.row, true))
 		button.focus_exited.connect(_set_row_active.bind(entry.row, false))
@@ -575,6 +614,7 @@ func _sync() -> void:
 		_reduced_motion.set_pressed_no_signal(settings_node.reduced_motion)
 		var index: int = Shell.SettingsScript.COLOR_BLIND_MODES.find(settings_node.color_blind_mode)
 		_color_blind.select(maxi(index, 0))
+		_auto_pulse_timer.select(maxi(WaveClock.TIMER_MODES.find(settings_node.auto_pulse_timer), 0))
 		_sr_toggle.set_pressed_no_signal(settings_node.sr_announcements)
 	var announcer: Shell.SrAnnouncer = _announcer()
 	_toast_toggle.set_pressed_no_signal(announcer != null and announcer.toast_enabled)
@@ -597,6 +637,7 @@ func _update_texts() -> void:
 	_sfx_slider.accessibility_description = "Currently %s. %s change it." % [_spoken_percent(_sfx_slider.value), sideways]
 	_music_slider.accessibility_description = "Currently %s. %s change it." % [_spoken_percent(_music_slider.value), sideways]
 	_color_blind.accessibility_name = "Colour-blind mode, %s" % _color_blind_label()
+	_auto_pulse_timer.accessibility_name = "Auto-pulse timer, %s" % _auto_pulse_timer_label()
 	_update_binding_texts()
 	_update_reset_texts()
 	if _preview != null:
@@ -623,6 +664,9 @@ func _apply_settings() -> void:
 	var popup: PopupMenu = _color_blind.get_popup()
 	popup.add_theme_font_size_override(&"font_size", Shell.font_px(18))
 	popup.add_theme_constant_override(&"v_separation", 14)
+	var timer_popup: PopupMenu = _auto_pulse_timer.get_popup()
+	timer_popup.add_theme_font_size_override(&"font_size", Shell.font_px(18))
+	timer_popup.add_theme_constant_override(&"v_separation", 14)
 	var count: int = GameTypes.PARTICLE_COLORS.size()
 	_preview.custom_minimum_size = Vector2(PREVIEW_CELL * float(count), PREVIEW_CELL)
 	_preview.queue_redraw()
@@ -703,6 +747,13 @@ func _back_description() -> String:
 	return "Returns to the previous screen."
 
 
+func _auto_pulse_timer_label() -> String:
+	var index: int = _auto_pulse_timer.selected
+	if index < 0 or index >= WaveClock.TIMER_MODES.size():
+		return str(WaveClock.TIMER_LABELS[WaveClock.TIMER_STANDARD])
+	return str(WaveClock.TIMER_LABELS.get(WaveClock.TIMER_MODES[index], "Standard"))
+
+
 func _color_blind_label() -> String:
 	var index: int = _color_blind.selected
 	if index < 0 or index >= Shell.SettingsScript.COLOR_BLIND_MODES.size():
@@ -721,6 +772,7 @@ class BindingRow:
 	var action: StringName = &""
 	var row: PanelContainer = null
 	var keys_label: Label = null
+	var caps: RichTextLabel = null
 	var grid: GridContainer = null
 	var change: Button = null
 	var add: Button = null
@@ -742,6 +794,42 @@ func key_hint_text() -> String:
 		bindings.describe(KeyBindings.ACCEPT),
 		bindings.describe(KeyBindings.BACK),
 	]
+
+
+## key_hint_text() with every key as a keycap token (Keycap.cap_token());
+## Keycap.plain_text() of it is key_hint_text().
+func key_hint_caps_text() -> String:
+	var bindings: KeyBindings = _bindings()
+	return "%s move between settings. %s change a slider or move along a row. %s toggles or opens. %s goes back." % [
+		_pair_caps(KeyBindings.MOVE_UP, KeyBindings.MOVE_DOWN),
+		_pair_caps(KeyBindings.MOVE_LEFT, KeyBindings.MOVE_RIGHT),
+		KeyBindings.join_labels(_capped(bindings.labels_for(KeyBindings.ACCEPT))),
+		KeyBindings.join_labels(_capped(bindings.labels_for(KeyBindings.BACK))),
+	]
+
+
+## KeyBindings.pair_text() with every key as a keycap token.
+func _pair_caps(first: StringName, second: StringName) -> String:
+	var fixed: PackedStringArray = PackedStringArray()
+	for action: StringName in [first, second]:
+		for key: Key in KeyBindings.fixed_keys(action):
+			if not KeyBindings.UNLISTED_KEYS.has(key):
+				fixed.append(Keycap.cap_token(KeyBindings.display_label(key)))
+				break
+	var custom: PackedStringArray = _capped(_bindings().custom_labels([first, second]))
+	var text: String = KeyBindings.join_labels(fixed, "and")
+	if custom.is_empty():
+		return text
+	if text.is_empty():
+		return KeyBindings.join_labels(custom, "and")
+	return "%s (or %s)" % [text, KeyBindings.join_labels(custom, "and")]
+
+
+static func _capped(labels: PackedStringArray) -> PackedStringArray:
+	var out: PackedStringArray = PackedStringArray()
+	for text: String in labels:
+		out.append(Keycap.cap_token(text))
+	return out
 
 
 ## True while the screen waits for the key of a Change or Add.
@@ -791,6 +879,23 @@ func _keys_summary(action: StringName) -> String:
 	return KeyBindings.join_labels(parts)
 
 
+## _keys_summary() with every key as a keycap token (Keycap.cap_token()).
+func _keys_caps(action: StringName) -> String:
+	var bindings: KeyBindings = _bindings()
+	var parts: PackedStringArray = PackedStringArray()
+	var fixed: PackedStringArray = PackedStringArray()
+	for key: Key in KeyBindings.fixed_keys(action):
+		if not KeyBindings.UNLISTED_KEYS.has(key):
+			fixed.append(Keycap.cap_token(KeyBindings.display_label(key)))
+	if not fixed.is_empty():
+		parts.append("%s (always)" % KeyBindings.join_labels(fixed))
+	for key: Key in bindings.custom_keys(action):
+		parts.append(Keycap.cap_token(KeyBindings.display_label(key)))
+	if parts.is_empty():
+		return "No key"
+	return KeyBindings.join_labels(parts)
+
+
 ## Key names, spoken names and descriptions of every controls row, and the
 ## key hint at the bottom.
 func _update_binding_texts() -> void:
@@ -803,6 +908,8 @@ func _update_binding_texts() -> void:
 		entry.keys_label.text = "Press a key now. Escape cancels." if capturing else summary
 		entry.keys_label.set_meta(Shell.META_COLOR, &"accent" if capturing else &"muted")
 		Shell.restyle(entry.keys_label)
+		var caps_text: String = "Press a key now. %s cancels." % Keycap.cap_token(KeyBindings.display_label(KEY_ESCAPE)) if capturing else _keys_caps(action)
+		Keycap.fill_rich_text(entry.caps, caps_text, 15, Shell.color(&"accent" if capturing else &"muted"))
 
 		var fixed: String = bindings.describe_fixed(action)
 		var keeps: String = (" %s always works." % fixed) if not fixed.is_empty() else ""
@@ -824,6 +931,8 @@ func _update_binding_texts() -> void:
 			button.tooltip_text = button.accessibility_description
 	if _key_hint != null:
 		_key_hint.text = key_hint_text()
+	if _key_hint_caps != null:
+		Keycap.fill_rich_text(_key_hint_caps, key_hint_caps_text(), 14, Shell.color(&"muted"))
 	if _reset_keys_button != null:
 		_reset_keys_button.text = "Press again to reset" if _reset_keys_armed else "Reset all controls"
 		_reset_keys_button.accessibility_name = "Reset all controls"
@@ -969,6 +1078,16 @@ func _on_color_blind_selected(index: int) -> void:
 		settings_node.set_color_blind_mode(modes[index])
 	_sync()
 	_report("Colour-blind mode: %s." % _color_blind_label())
+
+
+func _on_auto_pulse_timer_selected(index: int) -> void:
+	if index < 0 or index >= WaveClock.TIMER_MODES.size():
+		return
+	var settings_node: Shell.SettingsScript = Shell.settings()
+	if settings_node != null:
+		settings_node.set_auto_pulse_timer(WaveClock.TIMER_MODES[index])
+	_sync()
+	_report("Auto-pulse timer: %s." % _auto_pulse_timer_label())
 
 
 func _on_sr_toggled(on: bool) -> void:

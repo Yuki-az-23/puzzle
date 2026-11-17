@@ -3,8 +3,8 @@
   "number": 11,
   "name": "Echo",
   "world": 3,
-  "intro": "New operator: the Multiplier. A density 1 particle that enters it leaves as two copies. Every copy pushes chaos up, so make only as many as the collector needs.",
-  "hint": "Order matters: an Adder placed after the Multiplier gathers the copies, an Adder placed before it leaves nothing small to copy.",
+  "intro": "New operator: the Multiplier. A density 1 particle that enters it leaves as two copies, and a second Multiplier doubles them again. Every copy pushes chaos up, so spend copies only where a collector needs them.",
+  "hint": "Give each stream its own Multiplier, facing its collector. Chaos starts low and must end between 30 and 80. The blue source wakes on turn 2.",
   "tutorial": [
     {
       "caption": "The [multiplier:Multiplier]: | one in, two out",
@@ -25,47 +25,53 @@
         "entropy": {"start": 50}
       }
     },
-    {
-      "caption": "Make only | what you need",
-      "point": "gauge"
-    }
+    {"caption": "Make only | what you need", "point": "gauge"}
   ],
   "grid_size": [8, 8],
-  "operators_available": {
-    "adder": 1,
-    "subtractor": 0,
-    "multiplier": 2,
-    "divider": 0
-  },
+  "operators_available": {"adder": 1, "subtractor": 0, "multiplier": 2, "divider": 0},
   "sources": [
-    {"position": [0, 1], "type": "red", "direction": "right", "density": 1, "wave": [2, 2, 3]}
+    {"position": [0, 2], "type": "red", "direction": "right", "density": 1, "wave": [2, 2, 3]},
+    {"position": [7, 2], "type": "blue", "direction": "left", "density": 1, "wave": [0, 2, 3]}
   ],
   "collection_zones": [
-    {"position": [4, 6], "accepts": ["red"], "required": 14}
+    {"position": [2, 6], "accepts": ["red"], "required": 11},
+    {"position": [5, 0], "accepts": ["blue"], "required": 7}
   ],
-  "obstacles": [
-    {"position": [4, 3], "type": "wall"}
-  ],
+  "obstacles": [],
   "entropy": {
     "equilibrium_min": 30,
-    "equilibrium_max": 70,
+    "equilibrium_max": 80,
     "overload_threshold": 95,
     "stagnation_threshold": 5,
-    "start": 46
+    "start": 22
   },
   "turns": 3,
-  "stars": {
-    "1_star": 210,
-    "2_star": 410,
-    "3_star": 620
-  },
-  "_comment_solution": "Multiplier first, Adder second, every turn: 2 -> 4 copies -> density 4 (40 + 100 perfect), again (140), 3 -> 6 (60 + 100). Chaos 46 -> 52 -> 58 -> 67. End: +50 (one Multiplier in stock) +200 near-miss. Total 690. Adder first delivers only 7 of 14; two Multipliers in a row end above the equilibrium zone.",
+  "stars": {"1_star": 260, "2_star": 450, "3_star": 585},
+  "_design": "Red enters row 2 from the left, blue from the right from turn 2 (wave red 2,2,3 blue 0,2,3); each meets the first operator on that row. Raw delivery gives only 7 red and 5 blue, so both collectors (11 red, 7 blue) need copies: the lesson. Per density 1 particle: raw +1 chaos 10 points, one Multiplier +3 chaos 20 points, two in a row +7 chaos 40 points. The obvious static board, one Multiplier per stream ([2,2] down, [5,2] up), wins on its own: 14 red, 10 blue, 490 points, 2 stars, chaos 22 -> 28 -> 40 -> 58; its variants with the Adder somewhere on a path win with 410-440 (1 star). Random boards almost never win (3 of 6000 sampled). Stored solution (best known, 650): turn 1 doubles red twice (* right, * down): 180, chaos 36; turn 2 rebuilds: blue doubled twice up column 5, red merged by the Adder down column 2: 200, chaos 52; turn 3 one Multiplier per stream and the Adder back in stock: 270, chaos 70, 10 inside the zone. The simpler line, turn 1 as stored then one move of a Multiplier to [5,2] facing up, scores 630 (3 stars). The turn-1 board kept all level sends blue into the red collector and overloads. Stars 260/450/585 (40/69/90% of 650).",
   "solution": [
     {
       "turn": 0,
       "actions": [
-        {"op": "place", "type": "multiplier", "pos": [6, 1], "dir": "down"},
-        {"op": "place", "type": "adder", "pos": [6, 6], "dir": "left"}
+        {"op": "place", "type": "multiplier", "pos": [1, 2], "dir": "right"},
+        {"op": "place", "type": "multiplier", "pos": [2, 2], "dir": "down"}
+      ]
+    },
+    {
+      "turn": 1,
+      "actions": [
+        {"op": "remove", "pos": [1, 2]},
+        {"op": "remove", "pos": [2, 2]},
+        {"op": "place", "type": "adder", "pos": [2, 2], "dir": "down"},
+        {"op": "place", "type": "multiplier", "pos": [6, 2], "dir": "left"},
+        {"op": "place", "type": "multiplier", "pos": [5, 2], "dir": "up"}
+      ]
+    },
+    {
+      "turn": 2,
+      "actions": [
+        {"op": "remove", "pos": [2, 2]},
+        {"op": "move", "from": [6, 2], "to": [2, 2]},
+        {"op": "rotate", "pos": [2, 2], "dir": "down"}
       ]
     }
   ]

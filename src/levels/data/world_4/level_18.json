@@ -3,8 +3,8 @@
   "number": 18,
   "name": "Fragment, Gather, Resolve",
   "world": 4,
-  "intro": "Divider, then Adder, then Subtractor on the same particles is the Fragment-Gather-Resolve combo: the whole turn scores x3. The Subtractor shatters the small leftovers, so nothing is lost and the gauge stays calm.",
-  "hint": "The red pieces and the blue particle must reach the Adder in the same step, and that is not where their paths first cross.",
+  "intro": "Divider, then Adder, then Subtractor on the same particles is the Fragment-Gather-Resolve combo: the whole turn scores x3, and this level needs it once. The Subtractor shatters the small leftovers, so nothing is lost and the gauge stays calm.",
+  "hint": "Put the Divider where the red and the blue paths cross: they arrive there together. Then the Adder, then the Subtractor on the way to the collector. On the last pulse only a new blue stream fires: move the Divider and the Adder onto its path, in front of the Subtractor.",
   "tutorial": [
     {
       "caption": "[divider:Divide], [adder:add], [subtractor:subtract]: | [combo:combo x3]",
@@ -32,39 +32,51 @@
   ],
   "grid_size": [10, 10],
   "operators_available": {
-    "adder": 2,
+    "adder": 1,
     "subtractor": 1,
     "multiplier": 0,
     "divider": 1
   },
   "sources": [
-    {"position": [0, 6], "type": "red", "direction": "right", "density": 4, "wave": [1, 1, 1]},
-    {"position": [4, 0], "type": "blue", "direction": "down", "density": 2, "wave": [1, 1, 1]}
+    {"position": [0, 6], "type": "red", "direction": "right", "density": 4, "wave": [1, 1, 0]},
+    {"position": [4, 2], "type": "blue", "direction": "down", "density": 2, "wave": [1, 3, 0]},
+    {"position": [7, 0], "type": "blue", "direction": "down", "density": 2, "wave": [0, 0, 3]}
   ],
   "collection_zones": [
-    {"position": [9, 5], "accepts": ["blue"], "required": 8}
+    {"position": [9, 5], "accepts": ["blue"], "required": 6}
   ],
   "obstacles": [],
+  "required_combos": ["fragment_gather_resolve"],
   "entropy": {
     "equilibrium_min": 30,
     "equilibrium_max": 70,
     "overload_threshold": 95,
     "stagnation_threshold": 5,
-    "start": 60
+    "start": 46
   },
   "turns": 3,
   "stars": {
-    "1_star": 560,
-    "2_star": 1120,
-    "3_star": 1690
+    "1_star": 700,
+    "2_star": 1200,
+    "3_star": 1600
   },
+  "_design": "Fragment-Gather-Resolve where the paths cross. R1: red d4 along row 6 and one blue d2 down column 4 from [4,2] both reach [4,6] in step 4. Divider on the crossing (or on the red just before it), Adder after it, Subtractor on the way to [9,5]: the blue pieces merge into b4, the Subtractor refines it and shatters the red piece -> x3, 610, chaos flat. Twelve clearly different static layouts do this (Divider on [1..4,6] facing right or on [4,6] facing down; Adder on [4..8,6] or [4,7]; Subtractor on row 5 facing right, or on [9,6]/[9,7] facing up; found by enumerating 95,424 layouts). R2: three blue d2 join the red pieces into b8, refined to 4 -> 610. R3: the red stops and a new source fires three blue d2 down column 7 from [7,0], which no R1 layout crosses with its Divider; the stored solution moves the Divider to [7,4] facing down and the Adder to [7,5] facing right, in front of the Subtractor on [8,5] -> 520; 1740 in all, chaos 46 44 41. Holding the R1 layout wins with 1220 (2 stars; R3 collects nothing, three blues lost, chaos ends 59); the best static, Adder [7,6] right + Subtractor [9,6] up, catches R3 without a Divider (Perfect Loop) for 1550, still 2 stars. Required FGR combo: 92 of the enumerated static layouts deliver the 6 blue without it, so it stays required. Required 6 of the 8 a static layout delivers. Stars 700/1200/1600 = 40/69/92% of 1740.",
   "solution": [
     {
       "turn": 0,
       "actions": [
-        {"op": "place", "type": "divider", "pos": [4, 6], "dir": "up"},
-        {"op": "place", "type": "adder", "pos": [4, 5], "dir": "right"},
-        {"op": "place", "type": "subtractor", "pos": [7, 5], "dir": "right"}
+        {"op": "place", "type": "divider", "pos": [4, 6], "dir": "right"},
+        {"op": "place", "type": "adder", "pos": [8, 6], "dir": "up"},
+        {"op": "place", "type": "subtractor", "pos": [8, 5], "dir": "right"}
+      ]
+    },
+    {
+      "turn": 2,
+      "actions": [
+        {"op": "move", "from": [4, 6], "to": [7, 4]},
+        {"op": "rotate", "pos": [7, 4], "dir": "down"},
+        {"op": "move", "from": [8, 6], "to": [7, 5]},
+        {"op": "rotate", "pos": [7, 5], "dir": "right"}
       ]
     }
   ]

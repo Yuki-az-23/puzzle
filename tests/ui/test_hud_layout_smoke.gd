@@ -1,0 +1,419 @@
+extends SceneTree
+## Headless smoke test of the HUD's layout and contents (spec 15.14, 5.3,
+## 15.4).
+##
+##   godot --headless --path . --script res://tests/ui/test_hud_layout_smoke.gd
+##
+## Every level 1-25, on a 1280x720 frame at font scale 1.0, in EVERY wave of
+## the stored solution: while planning, in the middle of the replay, and in
+## the planning right after the replay (with the combo multiplier and the
+## gain still shown, as in normal play: nothing refreshes the HUD there):
+## - ONE wave / turn readout: the WaveIndicator, no turn label, no "NEXT
+##   WAVE" title label; its heading says "Next wave" while planning and
+##   "This wave" during the replay, and the per-source WavePreview's
+##   accessible text starts the same way;
+## - everything essential fits: the info block needs no scrolling, and the
+##   level name, score, combos, gauge, wave readout, wave list, collectors,
+##   status line, tray, Rotate / Remove, timer, Pulse and the button row all
+##   lie inside the 720 pixels;
+## - the star marks ("win", 2-star and 3-star score) are under the stars and
+##   in the accessible description; the ScoreDisplay has the same height
+##   with and without a combo multiplier and gain, so nothing below it jumps;
+## - after a replay the banner names the wave ("Wave 2: +130 ...") and never
+##   says "Turn", and the status line does not repeat it;
+## - levels with "required_combos" show them (ComboGoals) as not done, and
+##   the stored solution marks them done; other levels hide ComboGoals.
+## Then a 1024x600 frame: the controls below the info block still fit, the
+## grid stays left of the HUD, and the info block can scroll to its end.
+## Then font scale 2.0 at 1280x720: the controls still fit, and the info
+## block follows the focus (focus on the collector list scrolls it into view).
+##
+## A check also fails when the engine logs an error. Exit code = number of
+## failed checks (max 100). Settings go to a scratch file; the player's files
+## are never written.
+
+const GameSession := preload("res://src/systems/game_session.gd")
+const LevelData := preload("res://src/levels/level_data.gd")
+const GameTypes := preload("res://src/systems/game_types.gd")
+const WaveIndicator := preload("res://src/ui/wave_indicator.gd")
+const WavePreview := preload("res://src/ui/wave_preview.gd")
+const ComboGoals := preload("res://src/ui/combo_goals.gd")
+const ScoreDisplay := preload("res://src/ui/score_display.gd")
+
+const BOARD_SCENE: String = "res://src/main/game_board.tscn"
+const SCRATCH_SAVE: String = "user://test_hud_layout_save.cfg"
+const SCRATCH_SETTINGS: String = "user://test_hud_layout_settings.cfg"
+## Controls that must always be on screen without scrolling at 1280x720.
+const ESSENTIAL: Array[String] = [
+	"LevelLabel", "ScoreDisplay", "WaveIndicator", "WavePreview", "ZoneProgress", "Status",
+	"OperatorTray", "EditRow", "PulseTimer", "PulseButton", "ButtonRow",
+]
+## The fixed controls under the info block (they never scroll).
+const FIXED: Array[String] = ["OperatorTray", "EditRow", "PulseTimer", "PulseButton", "ButtonRow"]
+
+
+## Counts engine errors (not warnings) logged while the test runs.
+class ErrorCatcher:
+	extends Logger
+	var count: int = 0
+	var messages: PackedStringArray = PackedStringArray()
+
+	func _log_error(function: String, file: String, line: int, code: String, rationale: String, _editor_notify: bool, error_type: int, _script_backtraces: Array[ScriptBacktrace]) -> void:
+		if error_type == ERROR_TYPE_WARNING:
+			return
+		if file.contains("addons/") or file.contains("stream_peer_tcp") or file.contains("tcp_server"):
+			return
+		count += 1
+		var text: String = rationale if not rationale.is_empty() else code
+		messages.append("%s (%s:%d in %s)" % [text, file, line, function])
+
+	func _log_message(_message: String, _error: bool) -> void:
+		pass
+
+
+var _failures: int = 0
+var _checks: int = 0
+var _catcher: ErrorCatcher = null
+var _errors_seen: int = 0
+
+var _saves: Node = null
+var _levels: Node = null
+var _settings: Node = null
+var _real_settings_path: String = ""
+var _real_save_path: String = ""
+
+
+func _initialize() -> void:
+	_catcher = ErrorCatcher.new()
+	OS.add_logger(_catcher)
+	process_frame.connect(_run, CONNECT_ONE_SHOT)
+
+
+func _check(condition: bool, what: String) -> void:
+	_checks += 1
+	if condition:
+		print("  ok    %s" % what)
+	else:
+		_failures += 1
+		print("  FAIL  %s" % what)
+
+
+func _check_no_errors(where: String) -> void:
+	_checks += 1
+	if _catcher.count > _errors_seen:
+		_failures += 1
+		print("  FAIL  no engine errors %s" % where)
+		for index: int in range(_errors_seen, _catcher.count):
+			print("          %s" % _catcher.messages[index])
+		_errors_seen = _catcher.count
+	else:
+		print("  ok    no engine errors %s" % where)
+
+
+func _section(title: String) -> void:
+	print("")
+	print("--- %s ---" % title)
+
+
+func _frames(count: int = 2) -> void:
+	for i: int in count:
+		await process_frame
+
+
+func _run() -> void:
+	print("")
+	print("=== HUD layout smoke test ===")
+	_saves = root.get_node_or_null("SaveManager")
+	_levels = root.get_node_or_null("LevelManager")
+	_settings = root.get_node_or_null("SettingsManager")
+	_check(_saves != null and _levels != null and _settings != null, "autoloads are in the tree")
+	if _saves == null or _levels == null or _settings == null:
+		_finish()
+		return
+	_real_save_path = _saves.get("save_path")
+	_saves.set("save_path", SCRATCH_SAVE)
+	_saves.call("load_from_disk")
+	_real_settings_path = _settings.get("settings_path")
+	if FileAccess.file_exists(SCRATCH_SETTINGS):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SCRATCH_SETTINGS))
+	_settings.set("settings_path", SCRATCH_SETTINGS)
+	_settings.call("load_from_disk")
+	_check(is_equal_approx(float(_settings.get("font_scale")), 1.0), "font scale 1.0")
+
+	var count: int = _levels.call("get_level_count")
+	_check(count == 25, "25 levels (%d)" % count)
+	for n: int in range(1, count + 1):
+		await _test_level(n)
+	await _test_small_frame(25)
+	await _test_small_frame(23)
+	await _test_large_font(23)
+	_finish()
+
+
+func _finish() -> void:
+	if _saves != null:
+		_saves.call("reset_progress")
+		_saves.call("flush")
+		if FileAccess.file_exists(SCRATCH_SAVE):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(SCRATCH_SAVE))
+		if not _real_save_path.is_empty():
+			_saves.set("save_path", _real_save_path)
+			_saves.call("load_from_disk")
+	if _settings != null and not _real_settings_path.is_empty():
+		_settings.call("flush")
+		_settings.set("settings_path", _real_settings_path)
+		_settings.call("load_from_disk")
+		if FileAccess.file_exists(SCRATCH_SETTINGS):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(SCRATCH_SETTINGS))
+	_check_no_errors("during the whole run")
+	OS.remove_logger(_catcher)
+	print("")
+	print("=== %d of %d check(s) failed ===" % [_failures, _checks])
+	quit(mini(_failures, 100))
+
+
+# ----------------------------------------------------------------------------
+# Helpers
+# ----------------------------------------------------------------------------
+
+## A board inside a plain Control of `frame_size` (the board fills its parent).
+func _make_board(n: int, frame_size: Vector2) -> Control:
+	var frame: Control = Control.new()
+	frame.name = "Frame"
+	frame.position = Vector2.ZERO
+	frame.size = frame_size
+	root.add_child(frame)
+	var packed: PackedScene = load(BOARD_SCENE) as PackedScene
+	var board: Control = packed.instantiate() as Control
+	board.call("setup", {"level_number": n})
+	frame.add_child(board)
+	await _frames(3)
+	board.call("close_dialog")
+	var pacer: Node = board.get_node_or_null("WavePacer")
+	if pacer != null:
+		pacer.set_process(false)
+	await _frames(3)
+	return board
+
+
+func _free_board(board: Control) -> void:
+	var frame: Node = board.get_parent() if board != null else null
+	if frame != null and is_instance_valid(frame):
+		frame.queue_free()
+	await _frames(2)
+
+
+func _hud(board: Control) -> Control:
+	return board.get_node_or_null("HUD") as Control
+
+
+func _part(hud: Control, node_name: String) -> Control:
+	return hud.find_child(node_name, true, false) as Control
+
+
+## Every essential control is visible and lies inside `bottom` and inside the
+## visible part of the info block; the info block needs no scrolling.
+func _check_fits(board: Control, label: String, bottom: float, level: LevelData) -> void:
+	var hud: Control = _hud(board)
+	var scroll: ScrollContainer = _part(hud, "InfoScroll") as ScrollContainer
+	var info: Control = _part(hud, "Info")
+	var content: float = info.get_combined_minimum_size().y
+	_check(content <= scroll.size.y + 0.5, "%s: the info block fits without scrolling (needs %.0f of %.0f px)" % [label, content, scroll.size.y])
+	var names: Array[String] = ESSENTIAL.duplicate()
+	if level.entropy_enabled:
+		names.append("EntropyGauge")
+	if not level.required_combos.is_empty():
+		names.append("ComboGoals")
+	var outside: PackedStringArray = PackedStringArray()
+	var scroll_rect: Rect2 = scroll.get_global_rect()
+	for node_name: String in names:
+		var node: Control = _part(hud, node_name)
+		if node == null or not node.is_visible_in_tree():
+			outside.append("%s missing" % node_name)
+			continue
+		var rect: Rect2 = node.get_global_rect()
+		if rect.end.y > bottom + 0.5 or rect.size.y < 1.0:
+			outside.append("%s ends at %.0f" % [node_name, rect.end.y])
+		elif not FIXED.has(node_name) and rect.end.y > scroll_rect.end.y + 0.5:
+			outside.append("%s ends at %.0f, under the info block (%.0f)" % [node_name, rect.end.y, scroll_rect.end.y])
+	_check(outside.is_empty(), "%s: every essential control is on screen %s" % [label, str(outside)])
+
+
+## One wave / turn readout and one per-source wave list.
+func _check_one_readout(board: Control, label: String, caption: String) -> void:
+	var hud: Control = _hud(board)
+	var indicators: Array[Node] = hud.find_children("*", "Control", true, false).filter(
+		func(node: Node) -> bool: return node.get_script() == WaveIndicator)
+	var previews: Array[Node] = hud.find_children("*", "Control", true, false).filter(
+		func(node: Node) -> bool: return node.get_script() == WavePreview)
+	var extra: PackedStringArray = PackedStringArray()
+	for node: Node in hud.find_children("*", "Label", true, false):
+		var text: String = (node as Label).text
+		if text.begins_with("Turn ") or text.to_upper() == "NEXT WAVE" or text.begins_with("Wave "):
+			extra.append(text)
+	_check(indicators.size() == 1 and previews.size() == 1 and extra.is_empty() and _part(hud, "TurnLabel") == null,
+		"%s: one wave readout, one wave list, no other turn or wave label %s" % [label, str(extra)])
+	var indicator: WaveIndicator = hud.get("wave_indicator") as WaveIndicator
+	var preview: WavePreview = hud.get("wave_preview") as WavePreview
+	_check(indicator.caption_text() == caption and preview.accessibility_name.begins_with(caption),
+		"%s: the heading says '%s' and the wave list reads '%s'" % [label, indicator.caption_text(), preview.accessibility_name.left(48)])
+
+
+func _check_score_marks(board: Control, label: String, level: LevelData) -> void:
+	var score: ScoreDisplay = _hud(board).get("score_display") as ScoreDisplay
+	var marks: PackedStringArray = score.star_marks()
+	var stars: Control = score.get_node_or_null("Stars") as Control
+	_check(marks.size() == 3 and marks[0] == "win" and marks[1].replace(",", "") == str(level.star_2)
+		and marks[2].replace(",", "") == str(level.star_3) and stars != null and stars.size.x > 40.0 and stars.size.y > 20.0,
+		"%s: star marks %s under the stars" % [label, str(marks)])
+	_check(score.accessibility_description.contains("%d points" % level.star_2) and score.accessibility_description.contains("%d points" % level.star_3),
+		"%s: the marks are in the accessible description" % label)
+
+
+## The ScoreDisplay keeps its height when a combo multiplier and a gain
+## appear (the worst case: a large score, "x9 combo", a five-digit gain).
+func _check_score_height(board: Control, label: String) -> void:
+	var score: ScoreDisplay = _hud(board).get("score_display") as ScoreDisplay
+	var plain: float = score.get_combined_minimum_size().y
+	var before: int = score.get_score()
+	score.set_score(99999)
+	score.set_multiplier(9)
+	score.set_gain_text("+99999")
+	var with_combo: float = score.get_combined_minimum_size().y
+	score.set_multiplier(1)
+	score.set_gain_text("")
+	score.set_score(before)
+	_check(is_equal_approx(plain, with_combo), "%s: the score keeps its height with a combo shown (%.0f / %.0f px)" % [label, plain, with_combo])
+
+
+## The banner after wave `wave` (1-based) names the wave and never says
+## "Turn"; the status line does not repeat it.
+func _check_banner(board: Control, label: String, wave: int) -> void:
+	var banner: Label = board.get("_banner_label") as Label
+	var text: String = banner.text if banner != null else ""
+	var status: Label = _part(_hud(board), "Status") as Label
+	var status_text: String = status.text.strip_edges() if status != null else ""
+	_check(text.begins_with("Wave %d: +" % wave) and not text.contains("Turn") and not status_text.is_empty() and not text.contains(status_text),
+		"%s: the banner says '%s', the status '%s'" % [label, text.replace("\n", " | "), status_text])
+
+
+func _check_combos(board: Control, label: String, level: LevelData, expect_done: bool) -> void:
+	var goals: ComboGoals = _hud(board).get("combo_goals") as ComboGoals
+	if level.required_combos.is_empty():
+		_check(not goals.visible, "%s: no required combo, ComboGoals hidden" % label)
+		return
+	var all_listed: bool = goals.visible and goals.goals == level.required_combos
+	var state_ok: bool = true
+	for combo_id: StringName in level.required_combos:
+		state_ok = state_ok and goals.is_done(combo_id) == expect_done \
+			and goals.accessibility_name.contains("%s, %s" % [GameTypes.combo_name(combo_id), "done" if expect_done else "not done yet"])
+	_check(all_listed and state_ok and goals.focus_mode == Control.FOCUS_ALL and not goals.accessibility_description.is_empty(),
+		"%s: required combos %s shown as %s ('%s')" % [label, str(level.required_combos), "done" if expect_done else "not done", goals.accessibility_name])
+
+
+# ----------------------------------------------------------------------------
+# Tests
+# ----------------------------------------------------------------------------
+
+func _test_level(n: int) -> void:
+	_section("level %d at 1280x720" % n)
+	var board: Control = await _make_board(n, Vector2(1280.0, 720.0))
+	var session: GameSession = board.get("session") as GameSession
+	var level: LevelData = board.get("level") as LevelData
+	if session == null or level == null or _hud(board) == null:
+		_check(false, "level %d: board, session and HUD exist" % n)
+		await _free_board(board)
+		return
+	var label: String = "level %d plan" % n
+	_check_one_readout(board, label, "Next wave")
+	_check_fits(board, label, 720.0, level)
+	_check_score_marks(board, label, level)
+	_check_combos(board, label, level, false)
+
+	_check_score_height(board, label)
+
+	# Every wave: planning, mid-replay, and the planning right after the
+	# replay. play_solution_step() refreshes the HUD from the session, which
+	# clears the combo multiplier and gain, so the after-replay checks run
+	# before it, as the player sees that state.
+	var wave: int = 0
+	while not session.is_finished and wave < 40:
+		wave += 1
+		if wave > 1:
+			label = "level %d wave %d plan" % [n, wave]
+			_check_fits(board, label + " (after the replay)", 720.0, level)
+			_check_one_readout(board, label + " (after the replay)", "Next wave")
+			_check_banner(board, label, wave - 1)
+		board.call("play_solution_step")
+		await _frames(1)
+		if wave > 1:
+			_check_fits(board, label, 720.0, level)
+		board.call("start_pulse")
+		await _frames(4)
+		label = "level %d wave %d replay" % [n, wave]
+		_check(bool(board.call("is_replaying")), "%s: the replay runs" % label)
+		_check_one_readout(board, label, "This wave")
+		_check_fits(board, label, 720.0, level)
+		board.call("skip_replay")
+		await _frames(2)
+	_check(session.outcome == GameTypes.OUTCOME_WIN, "level %d: the stored solution wins" % n)
+	_check_combos(board, "level %d won" % n, level, true)
+	var preview: WavePreview = _hud(board).get("wave_preview") as WavePreview
+	_check(preview.accessibility_name == "No more waves.", "level %d: the wave list says '%s' at the end" % [n, preview.accessibility_name])
+	_check_no_errors("on level %d" % n)
+	await _free_board(board)
+
+
+## A 1024x600 frame: scrolling the info block is allowed there, but the
+## controls under it must fit and the info block must reach its end.
+func _test_small_frame(n: int) -> void:
+	_section("level %d at 1024x600" % n)
+	var board: Control = await _make_board(n, Vector2(1024.0, 600.0))
+	var hud: Control = _hud(board)
+	var outside: PackedStringArray = PackedStringArray()
+	for node_name: String in FIXED:
+		var node: Control = _part(hud, node_name)
+		if node == null or not node.is_visible_in_tree() or node.get_global_rect().end.y > 600.5:
+			outside.append(node_name)
+	_check(outside.is_empty(), "level %d 1024x600: tray, Rotate / Remove, timer, Pulse and buttons fit %s" % [n, str(outside)])
+	var scroll: ScrollContainer = _part(hud, "InfoScroll") as ScrollContainer
+	_check(scroll.size.y > 100.0, "level %d 1024x600: the info block keeps %.0f px" % [n, scroll.size.y])
+	scroll.scroll_vertical = 100000
+	await _frames(2)
+	var status: Control = _part(hud, "Status")
+	_check(status.get_global_rect().end.y <= scroll.get_global_rect().end.y + 0.5,
+		"level %d 1024x600: scrolled to its end, the status line is visible" % n)
+	var panel: Control = _part(hud, "Panel")
+	var last_cell: Rect2 = board.call("get_cell_rect", (board.get("level") as LevelData).grid_size - Vector2i.ONE)
+	_check(last_cell.end.x <= panel.get_global_rect().position.x + 0.5 and last_cell.end.y <= 600.5,
+		"level %d 1024x600: the grid stays left of the HUD (%s)" % [n, str(last_cell)])
+	_check_no_errors("at 1024x600 on level %d" % n)
+	await _free_board(board)
+
+
+## Font scale 2.0 at 1280x720: the controls fit, the info block keeps room,
+## scrolls, and follows the focus.
+func _test_large_font(n: int) -> void:
+	_section("level %d at font scale 2.0" % n)
+	_settings.call("set_font_scale", 2.0)
+	var board: Control = await _make_board(n, Vector2(1280.0, 720.0))
+	var hud: Control = _hud(board)
+	var scroll: ScrollContainer = _part(hud, "InfoScroll") as ScrollContainer
+	_check(scroll.follow_focus, "level %d font 2.0: the info block follows the focus" % n)
+	var outside: PackedStringArray = PackedStringArray()
+	for node_name: String in FIXED:
+		var node: Control = _part(hud, node_name)
+		if node == null or not node.is_visible_in_tree() or node.get_global_rect().end.y > 720.5:
+			outside.append(node_name)
+	_check(outside.is_empty(), "level %d font 2.0: tray, Rotate / Remove, timer, Pulse and buttons fit %s" % [n, str(outside)])
+	_check(scroll.size.y >= 200.0, "level %d font 2.0: the info block keeps %.0f px" % [n, scroll.size.y])
+	var zones: Control = _part(hud, "ZoneProgress")
+	zones.grab_focus()
+	await _frames(3)
+	var rect: Rect2 = zones.get_global_rect()
+	var view: Rect2 = scroll.get_global_rect()
+	_check(rect.position.y >= view.position.y - 0.5 and rect.end.y <= view.end.y + 0.5,
+		"level %d font 2.0: focus on the collectors scrolls them into view (%.0f..%.0f in %.0f..%.0f)" % [n, rect.position.y, rect.end.y, view.position.y, view.end.y])
+	_check_no_errors("at font scale 2.0 on level %d" % n)
+	await _free_board(board)
+	_settings.call("set_font_scale", 1.0)

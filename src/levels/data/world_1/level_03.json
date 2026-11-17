@@ -3,14 +3,17 @@
   "number": 3,
   "name": "Meeting Point",
   "world": 1,
-  "intro": "Two streams that reach an Adder at the same moment merge as well, but only if they share a colour. A different colour is turned by the Adder and never merged.",
-  "hint": "Blue joins on the second turn and falls through the cell where the two reds meet, so turn it aside before it gets there.",
+  "intro": "Particles of one colour that reach an Adder at the same moment merge into one denser particle. A different colour arriving with them is turned the same way but never merged.",
+  "hint": "Blue reaches the red Adder at the very moment red does and is turned with it, so give blue its own turn before it gets there. Each new wave may need a different answer.",
   "tutorial": [
     {
       "caption": "Same moment, same colour: | [adder:merged]",
       "demo": {
         "grid_size": [5, 3],
-        "sources": [{"position": [0, 0], "type": "red", "direction": "right"}, {"position": [4, 0], "type": "red", "direction": "left"}],
+        "sources": [
+          {"position": [0, 0], "type": "red", "direction": "right"},
+          {"position": [4, 0], "type": "red", "direction": "left"}
+        ],
         "collection_zones": [{"position": [2, 2], "accepts": ["red"], "required": 2}],
         "operators": [{"type": "adder", "pos": [2, 0], "dir": "down"}]
       }
@@ -20,7 +23,10 @@
       "cue": "collect",
       "demo": {
         "grid_size": [5, 3],
-        "sources": [{"position": [0, 0], "type": "red", "direction": "right"}, {"position": [3, 0], "type": "red", "direction": "left"}],
+        "sources": [
+          {"position": [0, 0], "type": "red", "direction": "right"},
+          {"position": [3, 0], "type": "red", "direction": "left"}
+        ],
         "collection_zones": [{"position": [2, 2], "accepts": ["red"], "required": 2}],
         "operators": [{"type": "adder", "pos": [2, 0], "dir": "down"}]
       }
@@ -30,7 +36,10 @@
       "cue": "turn",
       "demo": {
         "grid_size": [5, 3],
-        "sources": [{"position": [0, 0], "type": "red", "direction": "right"}, {"position": [4, 0], "type": "blue", "direction": "left"}],
+        "sources": [
+          {"position": [0, 0], "type": "red", "direction": "right"},
+          {"position": [4, 0], "type": "blue", "direction": "left"}
+        ],
         "collection_zones": [{"position": [2, 2], "accepts": ["red", "blue"], "required": 2}],
         "operators": [{"type": "adder", "pos": [2, 0], "dir": "down"}]
       }
@@ -44,31 +53,27 @@
     "divider": 0
   },
   "sources": [
-    {"position": [0, 3], "type": "red", "direction": "right", "density": 1, "wave": [1, 2, 2]},
-    {"position": [6, 3], "type": "red", "direction": "left", "density": 1, "wave": [1, 2, 2]},
-    {"position": [3, 0], "type": "blue", "direction": "down", "density": 1, "wave": [0, 2, 3]}
+    {"position": [0, 3], "type": "red", "direction": "right", "density": 1, "wave": [2, 2, 2]},
+    {"position": [6, 3], "type": "red", "direction": "left", "density": 1, "wave": [0, 0, 2]},
+    {"position": [3, 0], "type": "blue", "direction": "down", "density": 1, "wave": [0, 3, 0]},
+    {"position": [0, 6], "type": "blue", "direction": "right", "density": 1, "wave": [0, 0, 4]}
   ],
   "collection_zones": [
     {"position": [3, 6], "accepts": ["red"], "required": 6},
-    {"position": [1, 5], "accepts": ["blue"], "required": 3}
+    {"position": [6, 1], "accepts": ["blue"], "required": 3}
   ],
   "obstacles": [],
   "entropy": null,
   "turns": 3,
   "stars": {
-    "1_star": 130,
-    "2_star": 270,
-    "3_star": 400
+    "1_star": 180,
+    "2_star": 300,
+    "3_star": 410
   },
-  "_design": "Turn 0 is reds only: one Adder at [3,3] facing down merges both in step 3. From turn 1 blue drops through [3,3] too, and its obvious bend at [3,5] sits on the reds' way out. Five 3-Adder answers: blue leaves column 3 on row 1 or 2, or the reds turn off-centre and come in along the bottom row. Best 450.",
+  "_design": "Round 1 (2/2/1/1): a red pair from the left merges on one Adder at [3,3] facing down. Round 2 (5/5/2/2, new: blue): the top blue source falls down column 3 and reaches [3,3] in the same step as red; it is turned with red, never merged, and lost in the red collector, so blue needs its own Adder at [3,1] facing right. Round 3 (8/8/3/2, new: a second red pair from the right and a blue stack on the bottom row): the two reds meet and merge on [3,3]; the bottom blue would run into the red collector, so the stored solution makes it climb column 1 and run along row 1 ([1,6] up, [1,1] right), which takes the round-2 Adder. Best 450 = 150 density points + 3 perfect turns. Required 6 of 8 red and 3 of 7 blue leave room, so one arrangement held all level also wins: [3,3] down + [3,1] right (360, the bottom blue is lost), red down column 1 or 5 and back along row 6 with [3,1] right (310), or [3,3] down with blue up column 1 and along row 1 (320). These get 2 stars, never 3; fewer than 0.1% of random layouts along the paths win (1 of 6000 sampled), and sending blue with red always loses it. Stars 180/300/410 = 40/67/91% of 450.",
   "solution": [
     {"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [3, 3], "dir": "down"}]},
-    {
-      "turn": 1,
-      "actions": [
-        {"op": "place", "type": "adder", "pos": [3, 1], "dir": "left"},
-        {"op": "place", "type": "adder", "pos": [1, 1], "dir": "down"}
-      ]
-    }
+    {"turn": 1, "actions": [{"op": "place", "type": "adder", "pos": [3, 1], "dir": "right"}]},
+    {"turn": 2, "actions": [{"op": "move", "from": [3, 1], "to": [1, 1]}, {"op": "place", "type": "adder", "pos": [1, 6], "dir": "up"}]}
   ]
 }

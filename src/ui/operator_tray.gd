@@ -1,7 +1,8 @@
 extends HBoxContainer
 ## Operator tray: one button per operator type showing its tile, its keyboard
-## shortcut (1-4 by default; the key currently bound to select_op_N, from
-## KeyBindings) and how many are left in stock. Pressing a button emits
+## shortcut as a keycap in the corner (1-4 by default; the key currently
+## bound to select_op_N, from KeyBindings; src/ui/keycap.gd) and how many are
+## left in stock. The tooltips draw the key as a keycap too. Pressing a button emits
 ## operator_chosen; the board arms that type and tells the tray with
 ## set_armed(). Call refresh_key_hints() after the bindings change.
 ##
@@ -17,6 +18,7 @@ const GameTypes := preload("res://src/systems/game_types.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const OperatorView := preload("res://src/operators/operator_view.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
+const Keycap := preload("res://src/ui/keycap.gd")
 
 const OPERATOR_HELP: Array[String] = [
 	"Merges particles of the same type that arrive together.",
@@ -39,7 +41,7 @@ func _init() -> void:
 
 func _ready() -> void:
 	for op_type: int in GameTypes.OP_TYPE_COUNT:
-		var button: Button = Button.new()
+		var button: Button = Keycap.KeyButton.new()
 		button.name = "%sButton" % GameTypes.op_name(op_type)
 		button.focus_mode = Control.FOCUS_ALL
 		button.toggle_mode = true
@@ -126,9 +128,10 @@ func _refresh() -> void:
 			description = "Not available on this level. " + description
 		button.accessibility_description = description
 		if key.is_empty():
-			button.tooltip_text = "%s: %s" % [name_text, OPERATOR_HELP[op_type]]
+			Keycap.set_tooltip(button, "%s: %s" % [name_text, OPERATOR_HELP[op_type]], "")
 		else:
-			button.tooltip_text = "%s (%s): %s" % [name_text, key, OPERATOR_HELP[op_type]]
+			Keycap.set_tooltip(button, "%s (%s): %s" % [name_text, key, OPERATOR_HELP[op_type]],
+				"%s {key:%s}: %s" % [name_text, KeyBindings.SELECT_OPS[op_type], OPERATOR_HELP[op_type]])
 		button.queue_redraw()
 
 
@@ -151,8 +154,10 @@ func _draw_button(button: Button, op_type: int) -> void:
 	var baseline: float = area.y - 5.0 - face.get_descent(count_size)
 	var count_color: Color = ThemePalette.text() if left > 0 else ThemePalette.danger()
 	button.draw_string(face, Vector2(0.0, baseline), "x%d" % left, HORIZONTAL_ALIGNMENT_CENTER, area.x, count_size, count_color)
-	# Keyboard shortcut in the corner.
-	var key_size: int = ThemePalette.font_size(11)
+	# Keyboard shortcut in the corner, as a keycap.
+	var key_size: int = ThemePalette.font_size(10)
 	var key: String = shortcut_key(op_type)
 	if not key.is_empty():
-		button.draw_string(face, Vector2(5.0, 3.0 + face.get_ascent(key_size)), key, HORIZONTAL_ALIGNMENT_LEFT, area.x - 10.0, key_size, ThemePalette.text_dim())
+		var cap: Vector2 = Keycap.cap_size(key, key_size)
+		cap.x = minf(cap.x, area.x - 6.0)
+		Keycap.draw_cap(button.get_canvas_item(), Rect2(Vector2(3.0, 3.0), cap), key, key_size, Color(1.0, 1.0, 1.0, 1.0 if not _locked else 0.5))

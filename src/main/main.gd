@@ -10,9 +10,14 @@ extends Control
 ## Screens and their params:
 ##   &"title"           {}
 ##   &"level_select"    {level_number: int}  optional: the level to focus
-##   &"game"            {level_number: int}
+##   &"game"            {level_number: int}  optional: resume (the board's
+##                       get_resume_state(), back from Settings) and mistakes
+##                       (AttemptAnalysis markers, "Retry and show my mistakes");
+##                       resume.timing carries the wave times (WavePacer)
 ##   &"level_complete"  {level_number, outcome: StringName, score, stars,
-##                       best_score, summary: Dictionary}
+##                       best_score, summary: Dictionary, analysis: Dictionary
+##                       (AttemptAnalysis result, for "What went wrong"),
+##                       timing: Dictionary (WaveClock.summary(), spec 15.14)}
 ##   &"settings"        {return_to: StringName, return_params: Dictionary}
 ## An unknown screen, or one whose scene is missing or broken, logs a warning
 ## and shows the title screen instead.
@@ -40,6 +45,7 @@ signal screen_changed(screen: StringName)
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const SrAnnouncer := preload("res://src/ui/sr_announcer.gd")
+const AriaSupport := preload("res://src/ui/aria_support.gd")
 # The autoload scripts, used as types. The singletons themselves are looked
 # up in the tree (see "Autoload access" below) instead of by their global
 # names, so this file also compiles where autoloads are not registered
@@ -94,6 +100,8 @@ var current_params: Dictionary = {}
 var debug_overlay: Node = null
 ## The screen-reader announcer (always present after _ready).
 var announcer: SrAnnouncer = null
+## The godot-aria bridge (web builds with the addon only), or null.
+var aria_support: Node = null
 
 var _background: ColorRect = null
 var _fade: ColorRect = null
@@ -212,6 +220,11 @@ func _build() -> void:
 	announcer = SrAnnouncer.new()
 	announcer.name = "SRAnnouncer"
 	add_child(announcer)
+
+	# Web build with godot-aria: give its HTML elements our button names.
+	if AriaSupport.is_wanted():
+		aria_support = AriaSupport.new()
+		add_child(aria_support)
 
 	if OS.is_debug_build() and ResourceLoader.exists(DEBUG_OVERLAY_PATH):
 		var packed: PackedScene = load(DEBUG_OVERLAY_PATH) as PackedScene
@@ -416,9 +429,11 @@ static func set_volume(channel: StringName, linear: float) -> void:
 # Shared look of the shell screens (static)
 # ============================================================================
 
-## Shared palette of the game screens (another owner's file). It is loaded at
-## runtime when it exists, so the menus use the same neutral colours as the
-## board; without it the local values in color() apply.
+## Shared palette of the game screens (src/ui/theme_palette.gd). It is loaded
+## at runtime when it exists, so the menus use the same colours as the board
+## (background, panels, text, accent, focus ring, danger), in both contrast
+## modes; without it the local values in color() apply. "on_accent" is then
+## the palette's contrast_on(accent).
 const PALETTE_PATH: String = "res://src/ui/theme_palette.gd"
 ## color() role -> static function of the shared palette.
 const PALETTE_ROLES: Dictionary = {
@@ -429,6 +444,8 @@ const PALETTE_ROLES: Dictionary = {
 	&"text": &"text",
 	&"muted": &"text_dim",
 	&"focus": &"focus",
+	&"accent": &"accent",
+	&"danger_border": &"danger",
 }
 
 ## Metadata keys read by style_tree().
@@ -500,6 +517,11 @@ static func color(role: StringName) -> Color:
 	if shared is Color:
 		var shared_color: Color = shared
 		return shared_color
+	if role == &"on_accent" and _palette != null and _palette_methods.has(&"contrast_on"):
+		var on_accent: Variant = _palette.call(&"contrast_on", color(&"accent"))
+		if on_accent is Color:
+			var on_accent_color: Color = on_accent
+			return on_accent_color
 	var hc: bool = is_high_contrast()
 	match role:
 		&"background":
@@ -561,10 +583,12 @@ static func make_box(bg: Color, border: Color, border_width: int = 2, radius: in
 	return box
 
 
-## The outline drawn around the control that has keyboard focus.
-static func make_focus_box(radius: int = 8) -> StyleBoxFlat:
+## The outline drawn around the control that has keyboard focus. `ring`
+## replaces the focus colour (a transparent colour keeps it).
+static func make_focus_box(radius: int = 8, ring: Color = Color(0, 0, 0, 0)) -> StyleBoxFlat:
 	var width: int = 4 if is_high_contrast() else 3
-	var box: StyleBoxFlat = make_box(Color(0, 0, 0, 0), color(&"focus"), width, radius + 2, 0.0, 0.0)
+	var ring_color: Color = color(&"focus") if ring.a <= 0.0 else ring
+	var box: StyleBoxFlat = make_box(Color(0, 0, 0, 0), ring_color, width, radius + 2, 0.0, 0.0)
 	box.draw_center = false
 	box.set_expand_margin_all(3.0)
 	return box
@@ -684,7 +708,12 @@ static func _style_button(button: Button, kind: StringName) -> void:
 	button.add_theme_stylebox_override(&"hover", make_box(bg_hover, border_hover, border_width, radius))
 	button.add_theme_stylebox_override(&"pressed", make_box(bg_pressed, border_hover, border_width, radius))
 	button.add_theme_stylebox_override(&"disabled", make_box(color(&"panel"), Color(border, 0.5), border_width, radius))
-	button.add_theme_stylebox_override(&"focus", make_focus_box(radius))
+	# A filled button whose fill is the focus colour (the accent in high
+	# contrast) gets a ring in the text colour, so focus stays visible.
+	var ring: Color = Color(0, 0, 0, 0)
+	if kind == &"primary" and bg.is_equal_approx(color(&"focus")):
+		ring = color(&"text")
+	button.add_theme_stylebox_override(&"focus", make_focus_box(radius, ring))
 	button.add_theme_color_override(&"font_color", text)
 	button.add_theme_color_override(&"font_hover_color", text_hover)
 	button.add_theme_color_override(&"font_pressed_color", text_hover)

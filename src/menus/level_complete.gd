@@ -12,6 +12,10 @@ extends Control
 ##                         optional (spec 15.11). With it, every result short
 ##                         of a full score gets a "What went wrong" section and
 ##                         a 3-star win the line "No mistakes."
+##   timing: Dictionary    WaveClock.summary() of this attempt; optional (spec
+##                         15.14). With it, a "Time" section lists the
+##                         planning + replay time of every wave and the total
+##                         (grid "WaveTimes", WaveClock.result_rows()).
 ## Missing score / stars are taken from the summary, a missing best score
 ## from SaveManager.
 ##
@@ -25,6 +29,14 @@ extends Control
 ## Failure: what happened, in plain language with the numbers of this
 ## attempt, and what to try; buttons Retry, Level select.
 ##
+## Buttons: the main action is larger, primary-styled, exactly centred and
+## has the first focus: Next level on a win with an unlocked next level,
+## Retry otherwise (failure, no next level, level 25). When it fits, the
+## first two other buttons sit left and right of it in two equal slots
+## (Retry | Next level | Level select); the rest, or all of them when that
+## does not fit (narrow window, large font), sit on a centred row below.
+## The arrangement follows window resizes and font-scale changes.
+##
 ## What went wrong (with an analysis, any outcome short of 3 stars): the
 ## mistakes of THIS attempt, most costly first, each with a pictogram, the
 ## turn, the place in words, what happened and what to try. On a failure it
@@ -35,7 +47,16 @@ extends Control
 ## Every entry can take keyboard focus and is announced when it does; the
 ## screen announcement lists them most costly first.
 ##
-## Keys: Left/Right move between the buttons. Up/Down (and Page Up/Down)
+## Pattern you missed (spec 15.17; any result short of 3 stars whose
+## analysis has a "pattern", AttemptAnalysis / MissedPattern.find()): one
+## focusable entry ("MissedPattern") after the mistakes, with the operators of
+## the pattern as pictograms in order ("PatternStrip"), its name, about how
+## many points it would have added and the kind of arrangement change in
+## plain words. It never names a cell or a direction. It is shown even when
+## there are no other mistakes, is announced after them, and Up/Down reach it
+## like a mistake entry. A 3-star result has none.
+##
+## Keys: Left/Right move between the buttons in reading order. Up/Down (and Page Up/Down)
 ## scroll the text when it does not fit; when there are mistake entries,
 ## Up/Down move through them instead (the text scrolls with the focus) and
 ## Page Up/Down still scroll. Escape goes to the level select.
@@ -44,8 +65,20 @@ const Shell := preload("res://src/main/main.gd")
 const GameTypes := preload("res://src/systems/game_types.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
 const MistakePictogram := preload("res://src/ui/mistake_pictogram.gd")
+const WaveClock := preload("res://src/systems/wave_clock.gd")
+const OperatorView := preload("res://src/operators/operator_view.gd")
 
 const TEXT_WIDTH: float = 720.0
+## Margin around the panel and padding inside it (see _build()).
+const PAGE_MARGIN: float = 40.0
+const PANEL_PADDING: float = 24.0
+## The main button (Next level / Retry): larger than the others.
+const PRIMARY_FONT: int = 24
+const PRIMARY_MIN_SIZE: Vector2 = Vector2(240.0, 60.0)
+const BUTTON_GAP: int = 16
+## Button arrangements (choose_button_layout()).
+const LAYOUT_ROW: StringName = &"row"
+const LAYOUT_STACK: StringName = &"stack"
 const STAR_SEC: float = 0.35
 const COUNT_SEC: float = 0.6
 
@@ -57,6 +90,8 @@ var best_score: int = 0
 var summary: Dictionary = {}
 ## AttemptAnalysis result of this attempt (empty when none was given).
 var analysis: Dictionary = {}
+## WaveClock.clean_summary() of the "timing" param ({} = no time rows).
+var timing: Dictionary = {}
 
 var _next_level: int = 0
 var _scroll: ScrollContainer = null
@@ -66,10 +101,22 @@ var _next_button: Button = null
 var _retry_button: Button = null
 var _levels_button: Button = null
 var _retry_mistakes_button: Button = null
+## The main button (_next_button or _retry_button).
+var _primary_button: Button = null
+## The other buttons, in reading order.
+var _side_buttons: Array[Button] = []
+var _buttons_box: VBoxContainer = null
+var _primary_row: HBoxContainer = null
+var _left_slot: HBoxContainer = null
+var _right_slot: HBoxContainer = null
+var _more_row: HFlowContainer = null
+var _button_layout: StringName = &""
 var _tween: Tween = null
 ## The focusable "What went wrong" entries, in ranked order.
 var _mistake_rows: Array[PanelContainer] = []
 var _pictograms: Array[MistakePictogram] = []
+## The operator pictogram strip of "Pattern you missed" (null without one).
+var _pattern_strip: Control = null
 
 
 func setup(params: Dictionary) -> void:
@@ -93,6 +140,7 @@ func setup(params: Dictionary) -> void:
 	if is_win():
 		best_score = maxi(best_score, score)
 	analysis = clean_analysis(params.get("analysis", {}))
+	timing = WaveClock.clean_summary(params.get("timing", {}))
 
 
 func _ready() -> void:
@@ -103,7 +151,9 @@ func _ready() -> void:
 	var settings_node: Shell.SettingsScript = Shell.settings()
 	if settings_node != null:
 		settings_node.setting_changed.connect(_on_setting_changed)
-	_link_focus()
+	get_viewport().size_changed.connect(_arrange_buttons)
+	_arrange_buttons()
+	Shell.focus_silently(_primary_button)
 	_play_intro()
 	Shell.announce(_announcement())
 
@@ -243,8 +293,8 @@ static func explain_failure(p_outcome: StringName, p_summary: Dictionary, limits
 func _build() -> void:
 	var margin: MarginContainer = MarginContainer.new()
 	margin.name = "Margin"
-	margin.add_theme_constant_override(&"margin_left", 40)
-	margin.add_theme_constant_override(&"margin_right", 40)
+	margin.add_theme_constant_override(&"margin_left", int(PAGE_MARGIN))
+	margin.add_theme_constant_override(&"margin_right", int(PAGE_MARGIN))
 	margin.add_theme_constant_override(&"margin_top", 28)
 	margin.add_theme_constant_override(&"margin_bottom", 28)
 	add_child(margin)
@@ -302,6 +352,7 @@ func _build() -> void:
 	else:
 		_build_failure(body, failure)
 	_build_breakdown(body)
+	_build_timing(body)
 	_build_buttons(layout)
 
 
@@ -338,6 +389,8 @@ func _build_win(body: VBoxContainer) -> void:
 		body.add_child(clean)
 	elif _has_mistakes():
 		_build_mistakes(body)
+	if _has_pattern():
+		_build_pattern(body)
 
 	var level_node: Shell.LevelsScript = Shell.levels()
 	var last_level: int = level_node.get_level_count() if level_node != null else GameTypes.LEVEL_COUNT
@@ -365,6 +418,8 @@ func _build_failure(body: VBoxContainer, failure: Dictionary) -> void:
 		_build_mistakes(body)
 	else:
 		_build_generic_failure(body, failure)
+	if _has_pattern():
+		_build_pattern(body)
 
 	_score_label = Shell.make_label("%s. Best score %s." % [_score_text(score), Shell.format_score(best_score)], 16, &"muted")
 	_score_label.name = "Score"
@@ -508,6 +563,128 @@ func _has_mistakes() -> bool:
 	return not mistakes.is_empty()
 
 
+# ----------------------------------------------------------------------------
+# Pattern you missed (spec 15.17)
+# ----------------------------------------------------------------------------
+
+## True when the result is short of 3 stars and the analysis names a pattern.
+func _has_pattern() -> bool:
+	if stars >= 3:
+		return false
+	var pattern: Variant = analysis.get("pattern", {})
+	if not (pattern is Dictionary):
+		return false
+	var found: Dictionary = pattern
+	return not found.is_empty() and not str(found.get("name", "")).is_empty()
+
+
+## The operators of the pattern, in order (OpType values that exist).
+func _pattern_sequence() -> Array[int]:
+	var sequence: Array[int] = []
+	var pattern: Dictionary = analysis.get("pattern", {})
+	var given: Variant = pattern.get("sequence", [])
+	if given is Array or given is PackedInt32Array:
+		for value: Variant in given:
+			if (value is int or value is float) and int(value) >= 0 and int(value) < GameTypes.OP_TYPE_COUNT:
+				sequence.append(int(value))
+	return sequence
+
+
+## One focusable entry: pictograms | "Pattern you missed" / name / points /
+## change. Joins the mistake entries for Up/Down.
+func _build_pattern(body: VBoxContainer) -> void:
+	var pattern: Dictionary = analysis.get("pattern", {})
+	var row: PanelContainer = Shell.make_panel(&"row")
+	row.name = "MissedPattern"
+	row.focus_mode = Control.FOCUS_ALL
+	row.mouse_filter = Control.MOUSE_FILTER_STOP
+	row.custom_minimum_size = Vector2(TEXT_WIDTH, 0.0)
+	body.add_child(row)
+	var line: HBoxContainer = HBoxContainer.new()
+	line.add_theme_constant_override(&"separation", 14)
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(line)
+	var sequence: Array[int] = _pattern_sequence()
+	if not sequence.is_empty():
+		_pattern_strip = Control.new()
+		_pattern_strip.name = "PatternStrip"
+		_pattern_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_pattern_strip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		_pattern_strip.set_meta(&"sequence", sequence)
+		_pattern_strip.draw.connect(_draw_pattern_strip)
+		_size_pattern_strip()
+		line.add_child(_pattern_strip)
+	var texts: VBoxContainer = VBoxContainer.new()
+	texts.add_theme_constant_override(&"separation", 2)
+	texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	texts.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	line.add_child(texts)
+	var title: Label = Shell.make_label("Pattern you missed", 18, &"accent")
+	title.name = "PatternTitle"
+	texts.add_child(title)
+	var name_label: Label = Shell.make_label(str(pattern.get("name", "")), 17, &"text")
+	name_label.name = "PatternName"
+	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	texts.add_child(name_label)
+	var points_text: String = str(pattern.get("points_text", ""))
+	if not points_text.is_empty():
+		var points: Label = Shell.make_label(points_text.substr(0, 1).to_upper() + points_text.substr(1), 16, &"accent")
+		points.name = "PatternPoints"
+		texts.add_child(points)
+	var change: String = str(pattern.get("change", ""))
+	if not change.is_empty():
+		var change_label: Label = Shell.make_label(change, 16, &"muted")
+		change_label.name = "PatternChange"
+		change_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		texts.add_child(change_label)
+	for child: Node in texts.get_children():
+		(child as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.accessibility_name = _pattern_spoken()
+	row.focus_entered.connect(_on_mistake_focus.bind(row))
+	row.focus_exited.connect(_on_mistake_blur.bind(row))
+	_mistake_rows.append(row)
+
+
+## The block as one sentence for screen readers.
+func _pattern_spoken() -> String:
+	var pattern: Dictionary = analysis.get("pattern", {})
+	var text: String = str(pattern.get("text", ""))
+	if text.is_empty():
+		text = "Pattern you missed: %s." % str(pattern.get("name", ""))
+	return text
+
+
+func _pattern_side() -> float:
+	return roundf(40.0 * Shell.font_scale())
+
+
+func _size_pattern_strip() -> void:
+	if _pattern_strip == null or not is_instance_valid(_pattern_strip):
+		return
+	var sequence: Array[int] = _pattern_strip.get_meta(&"sequence", [] as Array[int])
+	var side: float = _pattern_side()
+	var count: int = sequence.size()
+	_pattern_strip.custom_minimum_size = Vector2(side * float(count) + side * 0.5 * float(maxi(0, count - 1)), side)
+	_pattern_strip.queue_redraw()
+
+
+## Operator tiles without arrows (the pattern never names a direction),
+## joined by chevrons that read left to right.
+func _draw_pattern_strip() -> void:
+	var sequence: Array[int] = _pattern_strip.get_meta(&"sequence", [] as Array[int])
+	var side: float = _pattern_side()
+	var gap: float = side * 0.5
+	var ink: Color = Shell.color(&"muted")
+	for i: int in sequence.size():
+		var x: float = float(i) * (side + gap)
+		OperatorView.draw_operator(_pattern_strip, Rect2(x, 0.0, side, side), sequence[i], Vector2i.ZERO)
+		if i + 1 < sequence.size():
+			var mid: Vector2 = Vector2(x + side + gap * 0.5, side * 0.5)
+			var arm: float = gap * 0.28
+			_pattern_strip.draw_polyline(PackedVector2Array([
+				mid + Vector2(-arm, -arm * 1.3), mid + Vector2(arm, 0.0), mid + Vector2(-arm, arm * 1.3)]), ink, maxf(2.0, side * 0.07))
+
+
 ## A copy of `value` that is safe to read: {} unless it is a Dictionary, and
 ## only the Dictionary entries of "mistakes" and "markers" are kept.
 static func clean_analysis(value: Variant) -> Dictionary:
@@ -542,6 +719,33 @@ func _build_breakdown(body: VBoxContainer) -> void:
 	body.add_child(grid)
 	for row: PackedStringArray in rows:
 		var key_label: Label = Shell.make_label(row[0], 16, &"muted")
+		key_label.custom_minimum_size = Vector2(220.0, 0.0)
+		grid.add_child(key_label)
+		var value_label: Label = Shell.make_label(row[1], 16, &"text")
+		value_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		value_label.custom_minimum_size = Vector2(TEXT_WIDTH - 244.0, 0.0)
+		grid.add_child(value_label)
+
+
+## Planning + replay time per wave and the total (spec 15.14), laid out like
+## the breakdown. Skipped without timing.
+func _build_timing(body: VBoxContainer) -> void:
+	var rows: Array[PackedStringArray] = WaveClock.result_rows(timing)
+	if rows.is_empty():
+		return
+	var title: Label = Shell.make_label("Time", 18, &"accent")
+	title.name = "WaveTimesTitle"
+	body.add_child(title)
+	var grid: GridContainer = GridContainer.new()
+	grid.name = "WaveTimes"
+	grid.columns = 2
+	grid.add_theme_constant_override(&"h_separation", 24)
+	grid.add_theme_constant_override(&"v_separation", 4)
+	body.add_child(grid)
+	for index: int in rows.size():
+		var row: PackedStringArray = rows[index]
+		var total_row: bool = index == rows.size() - 1
+		var key_label: Label = Shell.make_label(row[0], 16, &"text" if total_row else &"muted")
 		key_label.custom_minimum_size = Vector2(220.0, 0.0)
 		grid.add_child(key_label)
 		var value_label: Label = Shell.make_label(row[1], 16, &"text")
@@ -608,27 +812,45 @@ static func breakdown_rows(p_summary: Dictionary) -> Array[PackedStringArray]:
 	return rows
 
 
+## The buttons: the main action (Next level on a win when the next level is
+## unlocked, Retry otherwise) is larger, primary-styled and exactly centred
+## on its own row; the others sit symmetrically beside it or below it (see
+## choose_button_layout() and _arrange_buttons()).
 func _build_buttons(layout: VBoxContainer) -> void:
-	# A flow row: at large font sizes the buttons wrap instead of overflowing.
-	var row: HFlowContainer = HFlowContainer.new()
-	row.name = "Buttons"
-	row.alignment = FlowContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override(&"h_separation", 16)
-	row.add_theme_constant_override(&"v_separation", 10)
-	layout.add_child(row)
+	_buttons_box = VBoxContainer.new()
+	_buttons_box.name = "Buttons"
+	_buttons_box.add_theme_constant_override(&"separation", 12)
+	layout.add_child(_buttons_box)
+	_primary_row = HBoxContainer.new()
+	_primary_row.name = "PrimaryRow"
+	_primary_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_primary_row.add_theme_constant_override(&"separation", BUTTON_GAP)
+	_buttons_box.add_child(_primary_row)
+	# Two equal side slots keep the main button in the middle whatever sits
+	# beside it.
+	_left_slot = HBoxContainer.new()
+	_left_slot.name = "LeftSlot"
+	_left_slot.alignment = BoxContainer.ALIGNMENT_END
+	_left_slot.add_theme_constant_override(&"separation", BUTTON_GAP)
+	_primary_row.add_child(_left_slot)
+	# A flow row below: at large font sizes the buttons wrap instead of
+	# overflowing.
+	_more_row = HFlowContainer.new()
+	_more_row.name = "MoreButtons"
+	_more_row.alignment = FlowContainer.ALIGNMENT_CENTER
+	_more_row.add_theme_constant_override(&"h_separation", BUTTON_GAP)
+	_more_row.add_theme_constant_override(&"v_separation", 10)
 
-	if is_win() and _next_level > 0:
+	var next_first: bool = is_win() and _next_level > 0
+	if next_first:
 		_next_button = Shell.make_button("Next level", &"primary", "Starts level %d, %s." % [_next_level, _name_of(_next_level)])
 		_next_button.name = "NextButton"
-		_next_button.custom_minimum_size = Vector2(180.0, 48.0)
 		_next_button.pressed.connect(_on_next)
-		row.add_child(_next_button)
 
-	_retry_button = Shell.make_button("Retry", &"button" if is_win() else &"primary", "Plays level %d again." % level_number)
+	_retry_button = Shell.make_button("Retry", &"button" if next_first else &"primary", "Plays level %d again." % level_number)
 	_retry_button.name = "RetryButton"
 	_retry_button.custom_minimum_size = Vector2(150.0, 48.0)
 	_retry_button.pressed.connect(_on_retry)
-	row.add_child(_retry_button)
 
 	var markers: Array = analysis.get("markers", [])
 	if not markers.is_empty() and not bool(analysis.get("full_score", false)):
@@ -637,47 +859,141 @@ func _build_buttons(layout: VBoxContainer) -> void:
 		_retry_mistakes_button.name = "RetryMistakesButton"
 		_retry_mistakes_button.custom_minimum_size = Vector2(150.0, 48.0)
 		_retry_mistakes_button.pressed.connect(_on_retry_with_mistakes)
-		row.add_child(_retry_mistakes_button)
 
 	_levels_button = Shell.make_button("Level select", &"button", "Returns to the level select.")
 	_levels_button.name = "LevelSelectButton"
-	_levels_button.custom_minimum_size = Vector2(180.0, 48.0)
+	_levels_button.custom_minimum_size = Vector2(150.0, 48.0)
 	_levels_button.pressed.connect(handle_back)
-	row.add_child(_levels_button)
+
+	_primary_button = _next_button if next_first else _retry_button
+	_primary_button.set_meta(Shell.META_FONT, PRIMARY_FONT)
+	_primary_button.custom_minimum_size = PRIMARY_MIN_SIZE
+	_primary_row.add_child(_primary_button)
+	_right_slot = HBoxContainer.new()
+	_right_slot.name = "RightSlot"
+	_right_slot.alignment = BoxContainer.ALIGNMENT_BEGIN
+	_right_slot.add_theme_constant_override(&"separation", BUTTON_GAP)
+	_primary_row.add_child(_right_slot)
+	_buttons_box.add_child(_more_row)
+
+	# The others, in reading order: beside the main button the first goes
+	# left and the second right; the rest go below.
+	_side_buttons.clear()
+	if next_first:
+		_side_buttons.append(_retry_button)
+		_side_buttons.append(_levels_button)
+		if _retry_mistakes_button != null:
+			_side_buttons.append(_retry_mistakes_button)
+	else:
+		if _retry_mistakes_button != null:
+			_side_buttons.append(_retry_mistakes_button)
+		_side_buttons.append(_levels_button)
+	for button: Button in _side_buttons:
+		button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		_more_row.add_child(button)
 
 
-func _link_focus() -> void:
+## How the buttons are arranged: LAYOUT_ROW puts the first two `side_widths`
+## left and right of the main button (both slots as wide as the wider one,
+## so the main button stays centred) when that fits in `available` pixels;
+## LAYOUT_STACK puts every other button on a centred row below it.
+static func choose_button_layout(primary_width: float, side_widths: PackedFloat32Array, available: float, gap: float = float(BUTTON_GAP)) -> StringName:
+	if side_widths.size() < 2:
+		return LAYOUT_STACK
+	var side: float = maxf(side_widths[0], side_widths[1])
+	if side * 2.0 + primary_width + gap * 2.0 <= available:
+		return LAYOUT_ROW
+	return LAYOUT_STACK
+
+
+## The current arrangement (LAYOUT_ROW or LAYOUT_STACK).
+func button_layout() -> StringName:
+	return _button_layout
+
+
+## The main button (Next level, or Retry): centred, focused first.
+func primary_button() -> Button:
+	return _primary_button
+
+
+## Places the side buttons for the current width and font scale (called
+## after building, after a settings change and when the window resizes) and
+## links the focus order again. Keeps the focus where it was.
+func _arrange_buttons() -> void:
+	if _primary_button == null or not is_inside_tree():
+		return
+	var widths: PackedFloat32Array = PackedFloat32Array()
+	for button: Button in _side_buttons:
+		widths.append(button.get_combined_minimum_size().x)
+	var available: float = get_viewport_rect().size.x - 2.0 * PAGE_MARGIN - 2.0 * PANEL_PADDING
+	var wanted: StringName = choose_button_layout(_primary_button.get_combined_minimum_size().x, widths, available)
+	var focused: Control = get_viewport().gui_get_focus_owner()
+	for button: Button in _side_buttons:
+		var parent: Node = button.get_parent()
+		if parent != null:
+			parent.remove_child(button)
+	var side_width: float = 0.0
+	if wanted == LAYOUT_ROW:
+		side_width = maxf(widths[0], widths[1])
+		_left_slot.add_child(_side_buttons[0])
+		_right_slot.add_child(_side_buttons[1])
+		for i: int in range(2, _side_buttons.size()):
+			_more_row.add_child(_side_buttons[i])
+	else:
+		for button: Button in _side_buttons:
+			_more_row.add_child(button)
+	_left_slot.custom_minimum_size = Vector2(side_width, 0.0)
+	_right_slot.custom_minimum_size = Vector2(side_width, 0.0)
+	_left_slot.visible = wanted == LAYOUT_ROW
+	_right_slot.visible = wanted == LAYOUT_ROW
+	_more_row.visible = _more_row.get_child_count() > 0
+	_button_layout = wanted
+	_link_focus()
+	if focused != null and is_instance_valid(focused) and focused is Button and _side_buttons.has(focused as Button):
+		Shell.focus_silently(focused)
+
+
+## Buttons in reading order: the main row left to right, then the row below.
+func _button_order() -> Array[Control]:
 	var order: Array[Control] = []
-	if _next_button != null:
-		order.append(_next_button)
-	order.append(_retry_button)
-	if _retry_mistakes_button != null:
-		order.append(_retry_mistakes_button)
-	order.append(_levels_button)
+	for child: Node in _left_slot.get_children():
+		order.append(child as Control)
+	order.append(_primary_button)
+	for child: Node in _right_slot.get_children():
+		order.append(child as Control)
+	for child: Node in _more_row.get_children():
+		order.append(child as Control)
+	return order
+
+
+## Left/Right walk the buttons in reading order (wrapping). Down from the
+## main row goes to the row below, Up from there to the main button, Up from
+## the main row to the last mistake entry (if any); the entries form a
+## column whose Down end comes back to the main button.
+func _link_focus() -> void:
+	var order: Array[Control] = _button_order()
 	Shell.link_row(order, true)
-	# Up from a button goes to the last mistake entry (if any); the entries
-	# form a column whose Down end comes back to the buttons.
+	var main_row: Array[Control] = []
+	for control: Control in order:
+		if control.get_parent() != _more_row:
+			main_row.append(control)
+	var below: Control = _more_row.get_child(0) as Control if _more_row.get_child_count() > 0 else null
 	var above: Control = _mistake_rows[_mistake_rows.size() - 1] if not _mistake_rows.is_empty() else null
 	for control: Control in order:
-		control.focus_neighbor_top = control.get_path_to(above if above != null else control)
-		control.focus_neighbor_bottom = control.get_path_to(control)
-	var back_to: Control = order[0]
-	if _retry_button != null:
-		back_to = _retry_button
+		if main_row.has(control):
+			control.focus_neighbor_top = control.get_path_to(above if above != null else control)
+			control.focus_neighbor_bottom = control.get_path_to(below if below != null else control)
+		else:
+			control.focus_neighbor_top = control.get_path_to(_primary_button)
+			control.focus_neighbor_bottom = control.get_path_to(control)
 	for i: int in _mistake_rows.size():
 		var entry: Control = _mistake_rows[i]
 		var up: Control = _mistake_rows[i - 1] if i > 0 else entry
-		var down: Control = _mistake_rows[i + 1] if i + 1 < _mistake_rows.size() else back_to
+		var down: Control = _mistake_rows[i + 1] if i + 1 < _mistake_rows.size() else _primary_button
 		entry.focus_neighbor_top = entry.get_path_to(up)
 		entry.focus_neighbor_bottom = entry.get_path_to(down)
 		entry.focus_neighbor_left = entry.get_path_to(entry)
 		entry.focus_neighbor_right = entry.get_path_to(entry)
-	if _next_button != null:
-		Shell.focus_silently(_next_button)
-	elif is_win():
-		Shell.focus_silently(_levels_button)
-	else:
-		Shell.focus_silently(_retry_button)
 
 
 ## Stars pop in one after another and the score counts up; with reduced
@@ -782,11 +1098,15 @@ func _announcement() -> String:
 			text += " No mistakes."
 		elif _has_mistakes():
 			text += " " + _mistakes_announcement()
+		if _has_pattern():
+			text += " " + _pattern_spoken()
 		return text
 	var failure: Dictionary = explain_failure(outcome, summary, _limits())
 	var parts: PackedStringArray = PackedStringArray([str(failure.get("heading", "")) + ".", _level_title() + ".", str(failure.get("lead", ""))])
 	if _has_mistakes():
 		parts.append(_mistakes_announcement())
+		if _has_pattern():
+			parts.append(_pattern_spoken())
 		return " ".join(parts)
 	var reasons: Array = failure.get("reasons", [])
 	for reason: Variant in reasons:
@@ -794,6 +1114,8 @@ func _announcement() -> String:
 	var tips: Array = failure.get("tips", [])
 	for tip: Variant in tips:
 		parts.append(str(tip))
+	if _has_pattern():
+		parts.append(_pattern_spoken())
 	return " ".join(parts)
 
 
@@ -872,11 +1194,13 @@ static func _number(source: Dictionary, key: String, fallback: float) -> float:
 
 func _on_setting_changed(key: StringName, _value: Variant) -> void:
 	Shell.style_tree(self)
+	_arrange_buttons()
 	for icon: MistakePictogram in _pictograms:
 		if is_instance_valid(icon):
 			var role: StringName = icon.get_meta(&"mistake_role", &"accent")
 			icon.color = Shell.color(role)
 			icon.custom_minimum_size = Vector2(_icon_side(), _icon_side())
+	_size_pattern_strip()
 	if key == Shell.SettingsScript.SETTING_REDUCED_MOTION and Shell.is_reduced_motion():
 		_finish_intro()
 

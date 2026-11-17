@@ -1,13 +1,38 @@
 extends Control
-## The game screen's HUD (scene: hud.tscn): a side panel on the right with
-## the level name and turn counter (LevelInfo), score and combo multiplier
-## (ScoreDisplay), the entropy gauge (EntropyGauge, hidden on levels without
-## entropy), the upcoming wave (WavePreview), per-collector progress, a status
-## line, the operator tray (OperatorTray) with Rotate / Remove, and the Pulse,
-## Hint, Restart, Menu and Settings buttons, plus a "Hide mistakes" /
-## "Show mistakes" toggle (MistakesButton) that is only visible while the
-## board marks the mistakes of the last attempt (spec 15.11,
-## set_mistakes_available(); it emits mistakes_toggled).
+## The game screen's HUD (scene: hud.tscn): a side panel on the right with,
+## top to bottom:
+##   LevelLabel     the level name (one line; cut with "..." when too long,
+##                  the full name is in the tooltip and accessible name)
+##   ScoreDisplay   score, combo multiplier, the three stars with their score
+##                  marks under them ("win", "1,900", "2,650")
+##   ComboGoals     the level's required combos, each done / not yet (hidden
+##                  on levels that require none; src/ui/combo_goals.gd)
+##   EntropyGauge   hidden on levels without entropy
+##   WaveIndicator  THE wave / turn readout: "NEXT WAVE 4 of 5" (or "THIS
+##                  WAVE" while it replays) and one pip per wave (spec 15.14)
+##   WavePreview    the wave per source, under that heading (spec 5.3)
+##   ZoneProgress   one row per collector
+##   Status         one line of feedback (two lines tall)
+## then, always visible below: the operator tray (OperatorTray) with Rotate /
+## Remove, the wave timer (PulseTimer: planning time, or the auto-pulse
+## countdown) right above the Pulse button, and the Hint, Restart, Menu and
+## Settings buttons, plus a "Hide mistakes" / "Show mistakes" toggle
+## (MistakesButton) that is only visible while the board marks the mistakes
+## of the last attempt (spec 15.11, set_mistakes_available(); it emits
+## mistakes_toggled). The board's WavePacer drives WaveIndicator and
+## PulseTimer. There is no separate turn counter: a turn is a wave.
+##
+## The info part (LevelLabel to Status) sits in a ScrollContainer (InfoScroll)
+## that only scrolls when it must (large font scale, a window shorter than the
+## 1280x720 design size). It follows the keyboard focus, so Tab to a read-only
+## info control (score, combos, gauge, wave readout, wave list, collectors)
+## scrolls it into view. At font scale 1.0 and 1280x720 it fits without
+## scrolling on every level, in every wave, during the replay and in the
+## planning after it (the ScoreDisplay keeps one height whether a combo is
+## shown or not); tests/ui/test_hud_layout_smoke.gd checks this for every
+## wave of every level. Large font scales widen the panel a little
+## (panel_width_for()) so the buttons below take fewer rows and leave the
+## info block more room.
 ##
 ##     const Hud := preload("res://src/ui/hud.gd")
 ##
@@ -16,10 +41,13 @@ extends Control
 ## Everything is built in code in _ready(). Fonts and colours come from
 ## theme_palette.gd; call apply_theme() after a settings change.
 ##
-## Button labels and descriptions name the keys as they are bound right now
-## ("Rotate (R)", "Shortcut: X, Delete or Backspace."): refresh_key_hints()
-## reads them from KeyBindings. It runs when the HUD is built and whenever
-## the mode changes; call it after the bindings change.
+## Buttons name the keys as they are bound right now: Pulse, Rotate, Remove
+## and Hint show theirs as a keycap after the label ("Rotate [R]", see
+## src/ui/keycap.gd), every tooltip draws the keys as keycaps, and the
+## accessible descriptions say them in plain text ("Shortcut: X, Delete or
+## Backspace."). refresh_key_hints() reads them from KeyBindings. It runs
+## when the HUD is built and whenever the mode changes; call it after the
+## bindings change.
 
 signal pulse_pressed()
 signal hint_pressed()
@@ -41,6 +69,10 @@ const WavePreview := preload("res://src/ui/wave_preview.gd")
 const OperatorTray := preload("res://src/ui/operator_tray.gd")
 const ScoreDisplay := preload("res://src/ui/score_display.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
+const Keycap := preload("res://src/ui/keycap.gd")
+const WaveIndicator := preload("res://src/ui/wave_indicator.gd")
+const PulseTimer := preload("res://src/ui/pulse_timer.gd")
+const ComboGoals := preload("res://src/ui/combo_goals.gd")
 
 ## Plan phase: everything enabled, the main button says "Pulse".
 const MODE_PLAN: StringName = &"plan"
@@ -51,11 +83,19 @@ const MODE_LOCKED: StringName = &"locked"
 
 const PANEL_MIN_WIDTH: float = 340.0
 const PANEL_MAX_WIDTH: float = 440.0
+## Space between the parts of the panel.
+const SEPARATION: int = 6
 
 var entropy_gauge: EntropyGauge = null
 var wave_preview: WavePreview = null
 var operator_tray: OperatorTray = null
 var score_display: ScoreDisplay = null
+## The wave / turn readout and heading of the wave list (spec 15.14).
+var wave_indicator: WaveIndicator = null
+## Required combos with their state (hidden when the level needs none).
+var combo_goals: ComboGoals = null
+## Planning time / auto-pulse countdown above the Pulse button (spec 15.14).
+var pulse_timer: PulseTimer = null
 var pulse_button: Button = null
 var hint_button: Button = null
 var restart_button: Button = null
@@ -68,12 +108,13 @@ var mistakes_button: Button = null
 
 var _panel: PanelContainer = null
 var _level_label: Label = null
-var _turn_label: Label = null
 var _status_label: Label = null
 var _zones_box: VBoxContainer = null
 var _zones: Array[Dictionary] = []
 var _mode: StringName = MODE_PLAN
 var _status_is_error: bool = false
+## The level's hint text, read only by the screen reader (set_hint_note()).
+var _hint_note: String = ""
 
 
 func _ready() -> void:
@@ -99,9 +140,11 @@ func panel_width() -> float:
 
 
 ## Width the side panel takes on a screen that is `total_width` pixels wide
-## (usable before the HUD itself has been laid out).
+## (usable before the HUD itself has been laid out). Above font scale 1.0 it
+## grows by up to a quarter (at 2.0), never past half the screen.
 static func panel_width_for(total_width: float) -> float:
 	var wanted: float = clampf(total_width * 0.3, PANEL_MIN_WIDTH, PANEL_MAX_WIDTH)
+	wanted *= 1.0 + 0.25 * clampf(ThemePalette.font_scale() - 1.0, 0.0, 1.0)
 	return minf(wanted, maxf(120.0, total_width * 0.5))
 
 
@@ -110,13 +153,12 @@ func set_level_title(number: int, level_name: String, world_name: String = "") -
 	var title: String = "Level %d: %s" % [number, level_name]
 	_level_label.text = title
 	_level_label.accessibility_name = title if world_name.is_empty() else "%s. World: %s." % [title, world_name]
-	_level_label.tooltip_text = world_name
+	_level_label.tooltip_text = title if world_name.is_empty() else "%s\n%s" % [title, world_name]
 
 
-## "Turn 3/8" (1-based).
-func set_turn(current: int, total: int) -> void:
-	_turn_label.text = "Turn %d/%d" % [current, total]
-	_turn_label.accessibility_name = "Turn %d of %d" % [current, total]
+## The level's required combos (ids) and those triggered so far.
+func set_required_combos(required: Array[StringName], triggered: Array[StringName]) -> void:
+	combo_goals.set_goals(required, triggered)
 
 
 ## Per-collector progress: the Array from GameSession.zone_progress()
@@ -172,29 +214,57 @@ func set_mode(mode: StringName) -> void:
 func refresh_key_hints() -> void:
 	if pulse_button == null:
 		return
+	# The label is plain text; the key is drawn after it as a keycap
+	# (Keycap.set_button_key) and the tooltip draws the keys as caps too. The
+	# accessible names and descriptions stay plain text.
+	var tooltips: Dictionary[Button, String] = {}
 	if _mode == MODE_REPLAY:
 		# Confirm (Space, Enter) and the pulse key both skip.
-		pulse_button.text = with_key("Skip", KeyBindings.display_label(KEY_SPACE))
+		pulse_button.text = "Skip"
+		Keycap.set_button_key(pulse_button, KeyBindings.display_label(KEY_SPACE))
 		pulse_button.accessibility_name = "Skip the cascade animation"
 		pulse_button.accessibility_description = "Finishes the replay of this turn at once.%s" % shortcut_text(KeyBindings.ACCEPT)
+		tooltips[pulse_button] = "Finishes the replay of this turn at once.%s" % shortcut_tokens(KeyBindings.ACCEPT)
 	else:
-		pulse_button.text = with_key("Pulse", KeyBindings.label(KeyBindings.PULSE))
+		pulse_button.text = "Pulse"
+		Keycap.set_button_key(pulse_button, KeyBindings.label(KeyBindings.PULSE))
 		pulse_button.accessibility_name = "Start pulse"
 		pulse_button.accessibility_description = "Emits the wave and runs the cascade for this turn.%s" % shortcut_text(KeyBindings.PULSE)
-	rotate_button.text = with_key("Rotate", KeyBindings.label(KeyBindings.ROTATE))
+		tooltips[pulse_button] = "Emits the wave and runs the cascade for this turn.%s" % shortcut_tokens(KeyBindings.PULSE)
+	rotate_button.text = "Rotate"
+	Keycap.set_button_key(rotate_button, KeyBindings.label(KeyBindings.ROTATE))
 	rotate_button.accessibility_description = "Turns the selected operator clockwise.%s" % shortcut_text(KeyBindings.ROTATE)
-	remove_button.text = with_key("Remove", KeyBindings.label(KeyBindings.REMOVE))
+	tooltips[rotate_button] = "Turns the selected operator clockwise.%s" % shortcut_tokens(KeyBindings.ROTATE)
+	remove_button.text = "Remove"
+	Keycap.set_button_key(remove_button, KeyBindings.label(KeyBindings.REMOVE))
 	remove_button.accessibility_description = "Returns the selected operator to the tray.%s" % shortcut_text(KeyBindings.REMOVE)
-	hint_button.text = with_key("Hint", KeyBindings.label(KeyBindings.HINT))
-	hint_button.accessibility_description = "Shows the hint for this level.%s" % shortcut_text(KeyBindings.HINT)
+	tooltips[remove_button] = "Returns the selected operator to the tray.%s" % shortcut_tokens(KeyBindings.REMOVE)
+	hint_button.text = "Hint"
+	Keycap.set_button_key(hint_button, KeyBindings.label(KeyBindings.HINT))
+	# The hint is drawn on the board (spec 15.17); the level's own hint text
+	# only reaches the screen reader, through set_hint_note().
+	var hint_note: String = "" if _hint_note.is_empty() else " %s" % _hint_note
+	hint_button.accessibility_description = "Shows a hint on the board; each press shows more. Hints are free.%s%s" % [shortcut_text(KeyBindings.HINT), hint_note]
+	tooltips[hint_button] = "Shows a hint on the board; each press shows more. Hints are free.%s" % shortcut_tokens(KeyBindings.HINT)
 	restart_button.accessibility_description = "Starts this level again.%s" % shortcut_text(KeyBindings.RESTART)
+	tooltips[restart_button] = "Starts this level again.%s" % shortcut_tokens(KeyBindings.RESTART)
 	menu_button.accessibility_description = "Back to the level select screen.%s" % shortcut_text(KeyBindings.BACK)
-	for button: Button in [pulse_button, rotate_button, remove_button, hint_button, restart_button, menu_button]:
-		button.tooltip_text = button.accessibility_description
+	tooltips[menu_button] = "Back to the level select screen.%s" % shortcut_tokens(KeyBindings.BACK)
+	for button: Button in tooltips:
+		Keycap.set_tooltip(button, button.accessibility_description, tooltips[button])
 	operator_tray.refresh_key_hints()
 
 
-## "Rotate (R)", or just "Rotate" when `key` is empty.
+## Sets the level's written hint (already expanded, may be ""). It is added to
+## the Hint button's accessible description only: on screen the hint is
+## drawn on the board, never written out (spec 15.17).
+func set_hint_note(text: String) -> void:
+	_hint_note = text.strip_edges()
+	refresh_key_hints()
+
+
+## "Rotate (R)", or just "Rotate" when `key` is empty. Plain text only: the
+## HUD buttons show their key as a keycap instead (Keycap.set_button_key).
 static func with_key(text: String, key: String) -> String:
 	return text if key.is_empty() else "%s (%s)" % [text, key]
 
@@ -204,6 +274,12 @@ static func with_key(text: String, key: String) -> String:
 static func shortcut_text(action: StringName) -> String:
 	var keys: String = KeyBindings.keys_text(action)
 	return "" if keys.is_empty() else " Shortcut: %s." % keys
+
+
+## shortcut_text() with a key token in place of the key names, for a
+## tooltip that draws them as keycaps (Keycap.set_tooltip).
+static func shortcut_tokens(action: StringName) -> String:
+	return "" if KeyBindings.keys_text(action).is_empty() else " Shortcut: {keys:%s}." % action
 
 
 ## Enables Rotate / Remove (an operator is selected or under the cursor).
@@ -273,6 +349,9 @@ func apply_theme() -> void:
 	wave_preview.apply_theme()
 	operator_tray.apply_theme()
 	score_display.apply_theme()
+	combo_goals.apply_theme()
+	wave_indicator.apply_theme()
+	pulse_timer.apply_theme()
 	_size_zone_rows()
 	_status_label.custom_minimum_size = Vector2(0.0, float(ThemePalette.font_size(14)) * 2.7)
 	for child: Node in _zones_box.get_children():
@@ -293,49 +372,56 @@ func _build() -> void:
 
 	var column: VBoxContainer = VBoxContainer.new()
 	column.name = "Column"
-	column.add_theme_constant_override(&"separation", 8)
+	column.add_theme_constant_override(&"separation", SEPARATION)
 	_panel.add_child(column)
 
-	# Info block (scrolls when a large font scale makes it too tall).
+	# Info block (scrolls only when a large font scale or a short window makes
+	# it too tall).
 	var scroll: ScrollContainer = ScrollContainer.new()
 	scroll.name = "InfoScroll"
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	# Tab to an info control scrolls it into view (large font scales).
+	scroll.follow_focus = true
 	column.add_child(scroll)
 	var info: VBoxContainer = VBoxContainer.new()
 	info.name = "Info"
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	info.add_theme_constant_override(&"separation", 8)
+	info.add_theme_constant_override(&"separation", SEPARATION)
 	scroll.add_child(info)
 
-	var level_info: HBoxContainer = HBoxContainer.new()
-	level_info.name = "LevelInfo"
-	level_info.add_theme_constant_override(&"separation", 10)
-	info.add_child(level_info)
 	_level_label = ThemePalette.make_label("Level", 20)
 	_level_label.name = "LevelLabel"
 	_level_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_level_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	level_info.add_child(_level_label)
-	_turn_label = ThemePalette.make_label("Turn 1/1", 18, ThemePalette.accent())
-	_turn_label.name = "TurnLabel"
-	_turn_label.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	level_info.add_child(_turn_label)
+	_level_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_level_label.clip_text = true
+	_level_label.mouse_filter = Control.MOUSE_FILTER_PASS
+	info.add_child(_level_label)
 
 	score_display = ScoreDisplay.new()
 	score_display.name = "ScoreDisplay"
 	info.add_child(score_display)
 
+	combo_goals = ComboGoals.new()
+	combo_goals.name = "ComboGoals"
+	info.add_child(combo_goals)
+
 	entropy_gauge = EntropyGauge.new()
 	entropy_gauge.name = "EntropyGauge"
+	entropy_gauge.balance_hints = true  # predicted value, advice row, announcements (spec 15.13)
 	info.add_child(entropy_gauge)
 
-	info.add_child(_section_title("Next wave"))
+	# The wave block: one readout that is also the heading of the per-source
+	# list right under it (spec 15.14, 5.3).
+	wave_indicator = WaveIndicator.new()
+	wave_indicator.name = "WaveIndicator"
+	info.add_child(wave_indicator)
 	wave_preview = WavePreview.new()
 	wave_preview.name = "WavePreview"
 	info.add_child(wave_preview)
 
-	info.add_child(_section_title("Collectors"))
+	# Collector rows (no title: each row starts with its "C1" tag; the
+	# accessible name says "Collectors: ...").
 	_zones_box = VBoxContainer.new()
 	_zones_box.name = "ZoneProgress"
 	_zones_box.focus_mode = Control.FOCUS_ALL
@@ -363,21 +449,25 @@ func _build() -> void:
 	var edit_row: HFlowContainer = HFlowContainer.new()
 	edit_row.name = "EditRow"
 	edit_row.add_theme_constant_override(&"h_separation", 8)
-	edit_row.add_theme_constant_override(&"v_separation", 8)
+	edit_row.add_theme_constant_override(&"v_separation", SEPARATION)
 	column.add_child(edit_row)
 	# Key names in the labels and descriptions come from refresh_key_hints().
-	rotate_button = ThemePalette.make_button("Rotate", "Rotate operator", "", 15)
+	rotate_button = Keycap.make_button("Rotate", "Rotate operator", "", 15)
 	rotate_button.name = "RotateButton"
 	rotate_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rotate_button.pressed.connect(_emit_pressed.bind(&"rotate_pressed"))
 	edit_row.add_child(rotate_button)
-	remove_button = ThemePalette.make_button("Remove", "Remove operator", "", 15)
+	remove_button = Keycap.make_button("Remove", "Remove operator", "", 15)
 	remove_button.name = "RemoveButton"
 	remove_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	remove_button.pressed.connect(_emit_pressed.bind(&"remove_pressed"))
 	edit_row.add_child(remove_button)
 
-	pulse_button = ThemePalette.make_button("Pulse", "Start pulse", "", 22, ThemePalette.good())
+	pulse_timer = PulseTimer.new()
+	pulse_timer.name = "PulseTimer"
+	column.add_child(pulse_timer)
+
+	pulse_button = Keycap.make_button("Pulse", "Start pulse", "", 22, ThemePalette.good())
 	pulse_button.name = "PulseButton"
 	pulse_button.custom_minimum_size = Vector2(0.0, 56.0)
 	pulse_button.pressed.connect(_emit_pressed.bind(&"pulse_pressed"))
@@ -386,15 +476,15 @@ func _build() -> void:
 	var button_row: HFlowContainer = HFlowContainer.new()
 	button_row.name = "ButtonRow"
 	button_row.add_theme_constant_override(&"h_separation", 8)
-	button_row.add_theme_constant_override(&"v_separation", 8)
+	button_row.add_theme_constant_override(&"v_separation", SEPARATION)
 	column.add_child(button_row)
-	hint_button = ThemePalette.make_button("Hint", "Hint", "", 15)
+	hint_button = Keycap.make_button("Hint", "Hint", "", 15)
 	hint_button.name = "HintButton"
 	hint_button.pressed.connect(_emit_pressed.bind(&"hint_pressed"))
-	restart_button = ThemePalette.make_button("Restart", "Restart level", "", 15)
+	restart_button = Keycap.make_button("Restart", "Restart level", "", 15)
 	restart_button.name = "RestartButton"
 	restart_button.pressed.connect(_emit_pressed.bind(&"restart_pressed"))
-	menu_button = ThemePalette.make_button("Menu", "Menu", "", 15)
+	menu_button = Keycap.make_button("Menu", "Menu", "", 15)
 	menu_button.name = "MenuButton"
 	menu_button.pressed.connect(_emit_pressed.bind(&"menu_pressed"))
 	settings_button = ThemePalette.make_button("Settings", "Settings", "Opens the accessibility settings.", 15)

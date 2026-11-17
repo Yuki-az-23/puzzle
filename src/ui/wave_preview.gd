@@ -2,9 +2,13 @@ extends HBoxContainer
 ## Wave preview (spec 5.3): what will enter the grid on the upcoming turn, one
 ## chip per emitting source - the particle shape in its type colour, how many,
 ## their density, the source number and an arrow for the travel direction.
+## The HUD's only list of a wave's particles; its heading ("NEXT WAVE" /
+## "THIS WAVE") is the WaveIndicator line right above it.
 ##
 ##     const WavePreview := preload("res://src/ui/wave_preview.gd")
-##     wave_preview.set_wave(session.get_wave_preview())
+##     wave_preview.set_wave(session.get_wave_preview())                # planning
+##     wave_preview.set_wave(spawned, "This wave")                      # replay
+##     wave_preview.set_wave([], "Waves", "No more waves.")             # level over
 ##
 ## Focusable; accessibility_name reads the whole wave, e.g.
 ## "Next wave: 3 Red circle particles from source 1, moving right."
@@ -13,10 +17,14 @@ const GameTypes := preload("res://src/systems/game_types.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const Particle := preload("res://src/particles/particle.gd")
 
+## Shown when no source emits.
+const EMPTY_TEXT: String = "Nothing enters this turn."
+
 var _entries: Array[Dictionary] = []
 var _flow: HFlowContainer = null
 var _empty_label: Label = null
 var _caption: String = "Next wave"
+var _empty_text: String = EMPTY_TEXT
 
 
 func _init() -> void:
@@ -28,10 +36,10 @@ func _ready() -> void:
 	_flow = HFlowContainer.new()
 	_flow.name = "Chips"
 	_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_flow.add_theme_constant_override(&"h_separation", 10)
+	_flow.add_theme_constant_override(&"h_separation", 6)
 	_flow.add_theme_constant_override(&"v_separation", 6)
 	add_child(_flow)
-	_empty_label = ThemePalette.make_label("Nothing enters this turn.", 14, ThemePalette.text_dim())
+	_empty_label = ThemePalette.make_label(_empty_text, 14, ThemePalette.text_dim())
 	_empty_label.visible = false
 	_flow.add_child(_empty_label)
 	focus_entered.connect(queue_redraw)
@@ -41,10 +49,12 @@ func _ready() -> void:
 
 ## Shows a wave: the Array from GameSession.get_wave_preview()
 ## ({source_index, type, count, density, pos, dir} per emitting source).
-## `caption` starts the screen-reader text ("Next wave", "This wave").
-func set_wave(entries: Array[Dictionary], caption: String = "Next wave") -> void:
+## `caption` starts the screen-reader text ("Next wave", "This wave");
+## `empty_text` is shown (and read) when `entries` is empty.
+func set_wave(entries: Array[Dictionary], caption: String = "Next wave", empty_text: String = EMPTY_TEXT) -> void:
 	_entries = entries.duplicate()
 	_caption = caption
+	_empty_text = empty_text
 	if is_inside_tree():
 		_rebuild()
 
@@ -58,6 +68,8 @@ func apply_theme() -> void:
 ## The whole wave as one sentence for screen readers.
 func describe() -> String:
 	if _entries.is_empty():
+		if _empty_text != EMPTY_TEXT:
+			return _empty_text
 		return "%s: nothing enters the grid." % _caption
 	var parts: PackedStringArray = PackedStringArray()
 	for entry: Dictionary in _entries:
@@ -86,6 +98,7 @@ func _rebuild() -> void:
 			_flow.remove_child(child)
 			child.queue_free()
 	_empty_label.visible = _entries.is_empty()
+	_empty_label.text = _empty_text
 	ThemePalette.style_label(_empty_label, 14, ThemePalette.text_dim())
 	for entry: Dictionary in _entries:
 		_flow.add_child(_make_chip(entry))
@@ -102,7 +115,7 @@ func _chip_text(entry: Dictionary) -> String:
 	if density > 1:
 		text += " d%d" % density
 	if source_index >= 0:
-		text += "  S%d" % (source_index + 1)
+		text += " S%d" % (source_index + 1)
 	return text
 
 
@@ -112,7 +125,7 @@ func _make_chip(entry: Dictionary) -> Control:
 	var font_size: int = ThemePalette.font_size(15)
 	var icon: float = maxf(26.0, float(font_size) * 1.7)
 	var text_width: float = ThemePalette.font().get_string_size(_chip_text(entry), HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x
-	chip.custom_minimum_size = Vector2(icon + 6.0 + text_width + 6.0 + icon * 0.6 + 8.0, icon + 6.0)
+	chip.custom_minimum_size = Vector2(icon + 4.0 + text_width + 4.0 + icon * 0.5 + 6.0, icon + 6.0)
 	chip.draw.connect(_draw_chip.bind(chip, entry))
 	return chip
 
@@ -131,9 +144,9 @@ func _draw_chip(chip: Control, entry: Dictionary) -> void:
 	var text: String = _chip_text(entry)
 	var text_width: float = face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x
 	var baseline: float = height * 0.5 + (face.get_ascent(font_size) - face.get_descent(font_size)) * 0.5
-	chip.draw_string(face, Vector2(icon + 8.0, baseline), text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, ThemePalette.text())
+	chip.draw_string(face, Vector2(icon + 4.0, baseline), text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, ThemePalette.text())
 	# Travel direction.
-	var arrow_center: Vector2 = Vector2(icon + 8.0 + text_width + 6.0 + icon * 0.3, height * 0.5)
+	var arrow_center: Vector2 = Vector2(icon + 4.0 + text_width + 4.0 + icon * 0.25, height * 0.5)
 	var facing: Vector2 = Vector2(dir)
 	ThemePalette.draw_arrow_head(chip, arrow_center + facing * icon * 0.26, facing, icon * 0.36, icon * 0.42, ThemePalette.text())
 	chip.draw_line(arrow_center - facing * icon * 0.26, arrow_center, ThemePalette.text(), 2.0)

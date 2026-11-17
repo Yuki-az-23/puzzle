@@ -1,0 +1,134 @@
+extends "res://tests/test_base.gd"
+## Keycap (src/ui/keycap.gd): the token parser, the plain text screen readers
+## get, the cap size, the keycap face (also its web fallback) and keycaps on
+## buttons and in rich text. Uses the default bindings (KeyBindings.active()
+## without the SettingsManager autoload); nothing is stored.
+
+const Keycap := preload("res://src/ui/keycap.gd")
+const KeyBindings := preload("res://src/systems/key_bindings.gd")
+const ThemePalette := preload("res://src/ui/theme_palette.gd")
+
+
+func after_each() -> void:
+	Keycap.use_fallback_face(false)
+
+
+func test_split_reads_key_tokens() -> void:
+	var parts: Array[Dictionary] = Keycap.split("Press {key:rotate_operator} now")
+	assert_eq(parts.size(), 3)
+	assert_eq(parts[0]["kind"], &"text")
+	assert_eq(parts[0]["text"], "Press ")
+	assert_eq(parts[1]["kind"], &"keys")
+	assert_eq(parts[1]["keys"], PackedStringArray([KeyBindings.label(KeyBindings.ROTATE)]))
+	assert_eq(parts[2]["text"], " now")
+
+
+func test_split_lists_every_key_of_keys_token() -> void:
+	var parts: Array[Dictionary] = Keycap.split("{keys:remove_operator}")
+	assert_eq(parts.size(), 1)
+	assert_eq(parts[0]["keys"], KeyBindings.active().labels_for(KeyBindings.REMOVE))
+	assert_true((parts[0]["keys"] as PackedStringArray).size() > 1, "Remove has several default keys")
+
+
+func test_split_cap_token_is_a_literal_key() -> void:
+	var parts: Array[Dictionary] = Keycap.split("{cap:Escape} cancels")
+	assert_eq(parts[0]["keys"], PackedStringArray(["Escape"]))
+	assert_eq(parts[1]["text"], " cancels")
+
+
+func test_split_leaves_unknown_tokens_and_stray_braces_as_text() -> void:
+	var parts: Array[Dictionary] = Keycap.split("a {key:no_such_action} b {oops")
+	assert_eq(parts.size(), 1)
+	assert_eq(parts[0]["kind"], &"text")
+	assert_eq(parts[0]["text"], "a {key:no_such_action} b {oops")
+
+
+func test_plain_text_writes_keys_out() -> void:
+	var text: String = "Press {key:rotate_operator}, or {keys:remove_operator}."
+	var expected: String = "Press %s, or %s." % [KeyBindings.label(KeyBindings.ROTATE), KeyBindings.keys_text(KeyBindings.REMOVE)]
+	assert_eq(Keycap.plain_text(text), expected)
+	assert_eq(Keycap.plain_text(text), KeyBindings.active().expand(text), "the same as the level-text expansion")
+
+
+func test_cap_token_round_trips_and_refuses_braces() -> void:
+	assert_eq(Keycap.cap_token("W"), "{cap:W}")
+	assert_eq(Keycap.plain_text(Keycap.cap_token("Up arrow") + " (always)"), "Up arrow (always)")
+	assert_eq(Keycap.cap_token("}"), "}", "a brace cannot be inside a token")
+	assert_eq(Keycap.cap_token(""), "")
+
+
+func test_spoken_form_is_plain_text() -> void:
+	assert_eq(Keycap.spoken("Rotate", "R"), "Rotate, key R")
+	assert_eq(Keycap.spoken("Pulse", ""), "Pulse")
+
+
+func test_cap_size_is_padded_and_never_narrower_than_tall() -> void:
+	var one: Vector2 = Keycap.cap_size("R", 14)
+	var long: Vector2 = Keycap.cap_size("Backspace", 14)
+	assert_eq(one.y, roundf(14.0 * 1.6) + 2.0)
+	assert_true(one.x >= one.y, "a one-letter cap is at least square")
+	assert_true(long.x > one.x, "a longer name makes a wider cap")
+	assert_true(Keycap.cap_size("R", 28).y > one.y, "the cap grows with the font")
+
+
+func test_keycap_face_differs_from_the_label_font_even_without_a_monospace_font() -> void:
+	Keycap.use_fallback_face(true)
+	var face: FontVariation = Keycap.font() as FontVariation
+	assert_not_null(face)
+	assert_false(Keycap.has_mono_font(), "forced to the web look")
+	assert_true(face.variation_embolden > 0.0, "the web look is heavier")
+	assert_true(face.spacing_glyph > 0, "and wider")
+	Keycap.use_fallback_face(false)
+	assert_not_null(Keycap.font())
+	assert_true(Keycap.font() != face, "the face is rebuilt after the switch")
+
+
+func test_keycap_texture_sizes_itself() -> void:
+	var cap: Keycap = Keycap.for_key("Space", 14)
+	assert_eq(cap.key_text, "Space")
+	assert_eq(cap.font_pixels(), ThemePalette.font_size(14))
+	assert_eq(Vector2(cap.get_width(), cap.get_height()), Keycap.cap_size("Space", cap.font_pixels()).ceil())
+	var empty: Keycap = Keycap.for_key("", 14)
+	assert_eq(empty.get_width(), 0, "no key, no cap")
+
+
+func test_keycap_for_action_shows_the_bound_key() -> void:
+	var cap: Keycap = Keycap.for_action(KeyBindings.ROTATE)
+	assert_eq(cap.key_text, KeyBindings.label(KeyBindings.ROTATE))
+
+
+func test_button_key_is_an_icon_and_text_stays_plain() -> void:
+	var button: Button = Keycap.make_button("Rotate", "Rotate", "Shortcut: R.", 18)
+	var cap: Keycap = Keycap.set_button_key(button, "R")
+	assert_eq(button.text, "Rotate")
+	assert_true(button.icon == cap)
+	assert_eq(Keycap.key_of(button), "R")
+	assert_eq(button.icon_alignment, HORIZONTAL_ALIGNMENT_RIGHT)
+	assert_true(Keycap.set_button_key(button, "Q") == cap, "the keycap is reused")
+	assert_eq(Keycap.key_of(button), "Q")
+	assert_null(Keycap.set_button_key(button, ""))
+	assert_null(button.icon)
+	assert_eq(Keycap.key_of(button), "")
+	button.free()
+
+
+func test_tooltip_keeps_plain_text_and_draws_tokens() -> void:
+	var button: Button = Keycap.make_button("Rotate")
+	Keycap.set_tooltip(button, "Turns it. Shortcut: R.", "Turns it. Shortcut: {keys:rotate_operator}.")
+	assert_eq(button.tooltip_text, "Turns it. Shortcut: R.")
+	var tip: Control = Keycap.make_tooltip(button, button.tooltip_text)
+	assert_true(tip is RichTextLabel, "a keycap tooltip")
+	assert_eq(tip.accessibility_name, "Turns it. Shortcut: %s." % KeyBindings.keys_text(KeyBindings.ROTATE))
+	tip.free()
+	Keycap.set_tooltip(button, "Plain.", "")
+	assert_null(Keycap.make_tooltip(button, "Plain."), "no tokens: the default tooltip")
+	button.free()
+
+
+func test_rich_text_reads_as_plain_text() -> void:
+	var label: RichTextLabel = Keycap.make_rich_label(16)
+	Keycap.fill_rich_text(label, "Press {cap:Space} or {key:rotate_operator}.")
+	assert_eq(label.accessibility_name, "Press Space or %s." % KeyBindings.label(KeyBindings.ROTATE))
+	assert_eq(label.get_meta(&"keycap_text"), "Press {cap:Space} or {key:rotate_operator}.")
+	assert_eq(label.focus_mode, Control.FOCUS_NONE)
+	label.free()

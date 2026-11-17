@@ -134,7 +134,7 @@ func test_sound_table_matches_the_synth() -> void:
 
 
 func test_buses_are_created_and_master_is_left_alone() -> void:
-	for bus: StringName in [&"SFX", &"Music"]:
+	for bus: StringName in [&"SFX", &"Music", &"Reverb", &"MusicC", &"MusicF"]:
 		var existing: int = AudioServer.get_bus_index(bus)
 		if existing > 0:
 			AudioServer.remove_bus(existing)
@@ -142,10 +142,17 @@ func test_buses_are_created_and_master_is_left_alone() -> void:
 	var master_db: float = AudioServer.get_bus_volume_db(0)
 
 	var audio: AudioManagerScript = _make()
-	for bus: StringName in [&"SFX", &"Music"]:
+	# Spec 15.13: SFX and Music go through the Reverb bus to Master, and the
+	# two music keys through Music. Every send goes to a bus on the left.
+	var sends: Dictionary[StringName, StringName] = {
+		&"Reverb": &"Master", &"SFX": &"Reverb", &"Music": &"Reverb",
+		&"MusicC": &"Music", &"MusicF": &"Music",
+	}
+	for bus: StringName in sends:
 		var index: int = AudioServer.get_bus_index(bus)
 		assert_true(index > 0, "%s bus exists" % bus)
-		assert_eq(AudioServer.get_bus_send(index), &"Master", "%s sends to Master" % bus)
+		assert_eq(AudioServer.get_bus_send(index), sends[bus], "%s sends to %s" % [bus, sends[bus]])
+		assert_true(AudioServer.get_bus_index(sends[bus]) < index, "%s sends to a bus on its left" % bus)
 		assert_false(AudioServer.is_bus_mute(index), "%s is not muted" % bus)
 	var bus_count: int = AudioServer.bus_count
 
@@ -172,7 +179,7 @@ func test_buses_are_created_and_master_is_left_alone() -> void:
 			continue
 		if player.bus == &"SFX":
 			sfx_players += 1
-		elif player.bus == &"Music":
+		elif player.bus in [&"Music", &"MusicC", &"MusicF"]:
 			music_players += 1
 	assert_eq(sfx_players, AudioManagerScript.POOL_SIZE)
 	assert_eq(music_players, AudioSynth.MUSIC_LAYERS.size())
@@ -939,7 +946,7 @@ func test_nothing_plays_and_music_waits_while_audio_is_locked() -> void:
 	var layers: int = 0
 	for child: Node in audio.get_children():
 		var player: AudioStreamPlayer = child as AudioStreamPlayer
-		if player == null or player.bus != &"Music":
+		if player == null or not player.bus in [&"Music", &"MusicC", &"MusicF"]:
 			continue
 		var stream: AudioStreamWAV = player.stream as AudioStreamWAV
 		assert_not_null(stream)

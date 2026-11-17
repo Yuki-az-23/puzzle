@@ -4,7 +4,7 @@
   "name": "Crossed Lines",
   "world": 1,
   "intro": "Each collector accepts only its own colour; any other particle that enters is lost. An Adder turns every particle that reaches it, whatever its colour.",
-  "hint": "An Adder where the two paths cross would turn both colours, so give one colour a longer way round.",
+  "hint": "Read the wave preview before every pulse. An Adder that serves one source also turns every other colour that reaches it, so a new source may need its own way to its collector.",
   "tutorial": [
     {
       "caption": "A [collector:collector] takes | its own [red:colour]",
@@ -27,7 +27,10 @@
       "cue": "turn",
       "demo": {
         "grid_size": [5, 4],
-        "sources": [{"position": [0, 1], "type": "red", "direction": "right"}, {"position": [4, 1], "type": "blue", "direction": "left"}],
+        "sources": [
+          {"position": [0, 1], "type": "red", "direction": "right"},
+          {"position": [4, 1], "type": "blue", "direction": "left"}
+        ],
         "collection_zones": [{"position": [2, 3], "accepts": ["red"]}],
         "operators": [{"type": "adder", "pos": [2, 1], "dir": "down"}]
       }
@@ -35,36 +38,32 @@
   ],
   "grid_size": [6, 6],
   "operators_available": {
-    "adder": 3,
+    "adder": 4,
     "subtractor": 0,
     "multiplier": 0,
     "divider": 0
   },
   "sources": [
-    {"position": [0, 2], "type": "red", "direction": "right", "density": 1, "wave": [1, 2, 3]},
-    {"position": [3, 0], "type": "blue", "direction": "down", "density": 1, "wave": [1, 2, 2]}
+    {"position": [0, 2], "type": "red", "direction": "right", "density": 1, "wave": [2, 0, 3]},
+    {"position": [3, 0], "type": "blue", "direction": "down", "density": 1, "wave": [0, 4, 0]},
+    {"position": [5, 2], "type": "blue", "direction": "left", "density": 1, "wave": [0, 0, 3]}
   ],
   "collection_zones": [
-    {"position": [3, 5], "accepts": ["red"], "required": 5},
+    {"position": [3, 5], "accepts": ["red"], "required": 3},
     {"position": [5, 4], "accepts": ["blue"], "required": 4}
   ],
   "obstacles": [],
   "entropy": null,
   "turns": 3,
   "stars": {
-    "1_star": 120,
-    "2_star": 250,
-    "3_star": 370
+    "1_star": 190,
+    "2_star": 320,
+    "3_star": 430
   },
-  "_design": "Trap: the one-bend cell for red, [3,2], lies in blue's column, and blue's one-bend cell, [3,4], lies below it, so the two obvious Adders drag one colour into the other's collector. Four 3-Adder answers: red detours down column 1, 2 or 4, or blue detours along row 1. Best 410.",
+  "_design": "Three pulses, three different questions, four Adders in stock. Round 1 (2/2/1/1): red only, one Adder at [3,2] facing down. Round 2 (4/4/1/1, new: blue): the top blue source falls down column 3 through the red Adder into the red collector, so it needs [3,4] facing right. Round 3 (6/6/2/2, new: the right-hand blue source): red and the second blue fly at each other along row 2; the stored solution bends that blue down at [4,2] and right at [4,4] (moving [3,4] there), so it uses three Adders and keeps one: best 470 = 120 density points + 3 perfect turns + 50. One arrangement held all level also wins: with four Adders red takes its own bend before column 3 ([1,2] or [2,2] down, then right along row 5) and both blues share [3,2] down + [3,4] right (420, every pulse perfect); three or four Adders that let one blue source go still meet the 4 blue (290-340). All static boards get 1-2 stars, 3 stars needs the saved Adder, and few random boards win (fewer than 0.1% of random layouts along the paths: 3 of 6000 sampled). Required 3 of 5 red, 4 of 7 blue. Stars 190/320/430 = 40/68/91% of 470.",
   "solution": [
-    {
-      "turn": 0,
-      "actions": [
-        {"op": "place", "type": "adder", "pos": [2, 2], "dir": "down"},
-        {"op": "place", "type": "adder", "pos": [2, 5], "dir": "right"},
-        {"op": "place", "type": "adder", "pos": [3, 4], "dir": "right"}
-      ]
-    }
+    {"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [3, 2], "dir": "down"}]},
+    {"turn": 1, "actions": [{"op": "place", "type": "adder", "pos": [3, 4], "dir": "right"}]},
+    {"turn": 2, "actions": [{"op": "move", "from": [3, 4], "to": [4, 4]}, {"op": "place", "type": "adder", "pos": [4, 2], "dir": "down"}]}
   ]
 }

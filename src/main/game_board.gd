@@ -25,8 +25,30 @@ extends Control
 ##   src/ui/tutorial_player.gd on miniature grids of its own. It can be
 ##   skipped at any moment and the level is playable at once. Other levels
 ##   show their "intro" text in the Dialog panel. Neither is shown again by
-##   restart_level() or when the board resumes after Settings; the Hint panel
-##   has a "Show tutorial" button that opens it again (open_tutorial()).
+##   restart_level() or when the board resumes after Settings; the hint chip
+##   has a "Tutorial" button that opens it again (open_tutorial()).
+##
+## VISUAL HINT (spec 15.17)
+##   The Hint action and the HUD's Hint button work on every level, as often
+##   as the player likes, while planning. show_hint() asks HintPlanner for the
+##   upcoming turn and draws it on the Overlay (src/ui/hint_overlay.gd): the
+##   first press shows the tier that matches how far the arrangement is from
+##   the best known one (far: a region and the path that goes wrong; close:
+##   the cell with a ghost of the operator), each further press on the same
+##   turn one tier more (then the direction), and a press after the exact
+##   tier moves the keyboard cursor to the hinted cell. The planner only
+##   points at an arrangement from which the rest of the level can still be
+##   won. When nothing is left to change the hint says "ready" (a check; the
+##   chip adds "then ask again" when the next wave needs a new arrangement),
+##   and when no way to win is known any more it says so and its chip offers
+##   Restart. A turn that starts after the player used a hint, and that
+##   needs a change, says so on the status line. Editing recomputes
+##   it; Escape, the chip's Hide button, a pulse or the end of the level hide
+##   it. No hint text is shown: the level's "hint" string only reaches the
+##   screen reader (the HUD's Hint button description), and each hint is
+##   announced in one short sentence. Hints are free: they only add to
+##   GameSession.hints_used. `hint_visible` (and hint_visibility_changed)
+##   tells the WavePacer to hold the auto-pulse countdown.
 ##
 ## TURN FLOW
 ##   Plan    The player arranges operators (mouse, touch or keyboard). Faint
@@ -53,7 +75,8 @@ extends Control
 ##   Keyboard  arrows (and W A S D) move the cell cursor; Tab goes grid ->
 ##             tray -> buttons -> info -> grid; 1-4 arm an operator; Enter /
 ##             Space place or select; R rotates; X / Delete removes; P pulses;
-##             H shows the hint; F5 restarts; Escape closes a dialog, disarms
+##             H shows the hint (again: more of it); F5 restarts; Escape
+##             closes a dialog, hides the hint, disarms
 ##             / deselects, and otherwise goes back to the level select
 ##             screen. These are the DEFAULT keys: the player can rebind them
 ##             (spec 15.9). The board only ever tests InputMap actions, and
@@ -74,8 +97,20 @@ extends Control
 ##   board or when another level is loaded. They never show the solution:
 ##   every cell comes from the player's own attempt.
 ##
+## WAVES AND TIME (spec 15.14)
+##   The WavePacer child (src/main/wave_pacer.gd) measures each wave's
+##   planning and replay time, drives the HUD's WaveIndicator and PulseTimer
+##   and, on a level with "auto_pulse", fires the pulse when the countdown
+##   runs out (start_pulse(), once per wave). Its clock is held while a
+##   dialog, the tutorial or the debug console is open. The times are UI
+##   state only: they go into the turn banner and its announcement, the
+##   resume state ("timing") and the "timing" param of &"level_complete".
+##
 ## The "Debug and test API" section below is for the debug overlay, the debug
 ## console and tests.
+
+## A visual hint appeared (true) or went away (false) (spec 15.17).
+signal hint_visibility_changed(visible: bool)
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
@@ -95,6 +130,11 @@ const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const TutorialPlayer := preload("res://src/ui/tutorial_player.gd")
 const AttemptAnalysis := preload("res://src/systems/attempt_analysis.gd")
 const MistakePictogram := preload("res://src/ui/mistake_pictogram.gd")
+const Keycap := preload("res://src/ui/keycap.gd")
+const EntropyBackdrop := preload("res://src/ui/entropy_backdrop.gd")
+const WavePacer := preload("res://src/main/wave_pacer.gd")
+const HintPlanner := preload("res://src/systems/hint_planner.gd")
+const HintOverlay := preload("res://src/ui/hint_overlay.gd")
 const GRID_CELL_SCENE: PackedScene = preload("res://src/grid/grid_cell.tscn")
 const HUD_SCENE: PackedScene = preload("res://src/ui/hud.tscn")
 
@@ -149,6 +189,9 @@ var _operator_layer: Control = null
 var _particle_layer: ParticleSpawner = null
 var _overlay: Control = null
 var _hud: Hud = null
+## Chaos / order background behind everything (spec 15.13); hidden on
+## levels without entropy.
+var _backdrop: EntropyBackdrop = null
 var _banner_holder: CenterContainer = null
 var _banner: PanelContainer = null
 var _banner_label: Label = null
@@ -158,9 +201,15 @@ var _dialog: Control = null
 var _dialog_panel: PanelContainer = null
 var _dialog_title: Label = null
 var _dialog_text: Label = null
+## The dialog text as shown, with keys as keycaps; _dialog_text is its hidden
+## plain copy. _dialog_tokens is the text it was filled from.
+var _dialog_caps: RichTextLabel = null
+var _dialog_tokens: String = ""
 var _dialog_button: Button = null
 var _dialog_tutorial_button: Button = null
 var _tutorial: TutorialPlayer = null
+## Wave times and the auto-pulse countdown (spec 15.14).
+var _pacer: WavePacer = null
 
 # Grid.
 var _cells: Dictionary[Vector2i, GridCell] = {}
@@ -224,6 +273,18 @@ var _dialog_mode: StringName = DIALOG_NONE
 var _mistakes: Array[Dictionary] = []
 var _mistakes_level: int = 0
 var _show_mistakes: bool = true
+
+## True while a visual hint is drawn (spec 15.17). The WavePacer holds the
+## auto-pulse countdown while it is.
+var hint_visible: bool = false
+# The visual hint: the overlay node, the plan it shows, the tier shown
+# (HintPlanner.TIER_NONE = hidden), and the turn and most specific tier the
+# player has asked for on that turn.
+var _hint: HintOverlay = null
+var _hint_plan: Dictionary = {}
+var _hint_tier: int = HintPlanner.TIER_NONE
+var _hint_turn: int = -1
+var _hint_max_tier: int = HintPlanner.TIER_NONE
 
 # Banner / flash / shake timers.
 var _banner_left: float = 0.0
@@ -311,6 +372,10 @@ func handle_back() -> bool:
 	if _dialog_mode != DIALOG_NONE:
 		_close_dialog()
 		return true
+	if hide_hint():
+		_announce("Hint hidden.")
+		_focus_cursor()
+		return true
 	if _replaying:
 		skip_replay()
 		return true
@@ -384,18 +449,20 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 	_layout()
 	_sync_operator_views(false)
 	_refresh_hud()
+	_pacer.level_loaded(session, level, resume.get("timing") if resumed else null)
 	_hud.set_mistakes_available(not _mistakes.is_empty(), _show_mistakes)
+	_refresh_hint_note()
 	_link_tab_order()
 	_mark_preview_dirty()
 	_update_all_cell_a11y()
 	accessibility_name = "Game board, level %d: %s" % [level.number, level.name]
 	accessibility_description = _board_description()
 	_set_status(_plan_status())
-	_announce("Level %d: %s. Turn %d of %d." % [level.number, level.name, session.turn_index + 1, session.turns_total])
+	_announce("Level %d: %s. Wave %d of %d." % [level.number, level.name, session.turn_index + 1, session.turns_total])
 	if show_intro and not resumed and open_tutorial():
 		pass
 	elif show_intro and not resumed and not level.intro.strip_edges().is_empty():
-		_show_dialog(DIALOG_INTRO, "Level %d: %s" % [level.number, level.name], KeyBindings.active().expand(level.intro), "Start")
+		_show_dialog(DIALOG_INTRO, "Level %d: %s" % [level.number, level.name], KeyBindings.active().expand(level.intro), "Start", level.intro.strip_edges())
 	else:
 		_focus_cursor()
 	return true
@@ -411,6 +478,7 @@ func open_tutorial(step: int = 0) -> bool:
 	if _dialog_mode == DIALOG_ERROR:
 		return false
 	_cancel_pointer()
+	hide_hint()
 	_dialog.visible = false
 	_dialog_mode = DIALOG_TUTORIAL
 	var targets: Dictionary[StringName, Control] = {
@@ -448,6 +516,7 @@ func start_pulse() -> bool:
 		return false
 	_close_dialog()
 	_cancel_pointer()
+	hide_hint()
 	if session.phase == GameSession.PHASE_RESOLVED:
 		session.begin_plan()
 	_history.append(_layout_snapshot())
@@ -464,7 +533,8 @@ func start_pulse() -> bool:
 	var events: GameEventsScript = _events()
 	if events != null:
 		events.pulse_started.emit(turn)
-	_announce("Pulse started. Turn %d of %d. %d particle%s enter the grid." % [
+	_pacer.pulse_started()
+	_announce("Pulse started. Wave %d of %d. %d particle%s enter the grid." % [
 		turn + 1, session.turns_total, emitted, "" if emitted == 1 else "s"])
 	_begin_replay(result)
 	return true
@@ -796,15 +866,73 @@ func move_operator_to(from: Vector2i, to: Vector2i) -> bool:
 	return true
 
 
-## Opens the hint panel.
-func show_hint() -> void:
-	if level == null or _replaying or _ending:
-		return
-	var text: String = KeyBindings.active().expand(level.hint.strip_edges())
-	if text.is_empty():
-		text = "There is no hint for this level."
-	_show_dialog(DIALOG_HINT, "Hint", text, "Got it")
-	_announce("Hint: %s" % text)
+## Shows the visual hint for the turn being planned, or one tier more of the
+## hint already shown (spec 15.17, see VISUAL HINT above). After the exact
+## tier a press moves the keyboard cursor to the hinted cell. Returns the
+## tier now shown (HintPlanner.TIER_*; TIER_NONE when there is no hint).
+## Free: it only counts GameSession.hints_used.
+func show_hint() -> int:
+	if level == null or session == null or session.is_finished or _replaying or _ending:
+		return HintPlanner.TIER_NONE
+	if _dialog_mode != DIALOG_NONE:
+		return _hint_tier
+	var turn: int = session.turn_index
+	if _hint_turn != turn:
+		_hint_turn = turn
+		_hint_max_tier = HintPlanner.TIER_NONE
+	if _hint_tier == HintPlanner.TIER_EXACT and not _hint_plan.is_empty():
+		# Already as specific as it gets: take the cursor there.
+		var top: Dictionary = _hint_plan.get("top", {})
+		if not top.is_empty():
+			_cursor = top["pos"]
+			_focus_cursor()
+			_overlay.queue_redraw()
+		_announce(HintPlanner.describe(_hint_plan, _hint_tier))
+		return _hint_tier
+	if _hint_tier == HintPlanner.TIER_NONE or _hint_plan.is_empty():
+		_hint_plan = HintPlanner.plan(session)
+	var tier: int = HintPlanner.first_tier(_hint_plan)
+	var solved: bool = tier == HintPlanner.TIER_SOLVED or tier == HintPlanner.TIER_NONE or tier == HintPlanner.TIER_LOST
+	if not solved:
+		var from: int = _hint_tier if _hint_tier != HintPlanner.TIER_NONE else _hint_max_tier
+		if from != HintPlanner.TIER_NONE and from != HintPlanner.TIER_SOLVED and from != HintPlanner.TIER_LOST:
+			tier = maxi(tier, HintPlanner.next_tier(_hint_plan, from))
+	if tier == HintPlanner.TIER_NONE:
+		_hint_plan = {}
+		_set_hint_tier(HintPlanner.TIER_NONE)
+		_announce("No hint for this turn.")
+		return tier
+	session.note_hint_used()
+	if tier != HintPlanner.TIER_SOLVED and tier != HintPlanner.TIER_LOST:
+		_hint_max_tier = maxi(_hint_max_tier, tier)
+	_set_hint_tier(tier)
+	_announce(HintPlanner.describe(_hint_plan, tier))
+	return tier
+
+
+## Hides the visual hint. Returns true when one was shown.
+func hide_hint() -> bool:
+	if _hint_tier == HintPlanner.TIER_NONE:
+		return false
+	_hint_plan = {}
+	_set_hint_tier(HintPlanner.TIER_NONE)
+	return true
+
+
+## True while a visual hint is drawn on the board.
+func is_hint_visible() -> bool:
+	return hint_visible
+
+
+## The hint shown, for tests and debug tools: {plan: HintPlanner.plan(),
+## tier: int} ({} plan and TIER_NONE while hidden).
+func get_hint() -> Dictionary:
+	return {"plan": _hint_plan, "tier": _hint_tier}
+
+
+## The overlay node that draws the hint (tests).
+func get_hint_overlay() -> HintOverlay:
+	return _hint
 
 
 ## True while the tutorial or the intro, hint or error panel is open.
@@ -829,6 +957,7 @@ func get_resume_state() -> Dictionary:
 	if not _mistakes.is_empty():
 		state["mistakes"] = _mistakes_as_data()
 		state["mistakes_shown"] = _show_mistakes
+	state["timing"] = _pacer.resume_data()
 	return state
 
 
@@ -902,6 +1031,9 @@ static func clean_mistakes(value: Variant) -> Array[Dictionary]:
 # ----------------------------------------------------------------------------
 
 func _build_ui() -> void:
+	_backdrop = EntropyBackdrop.new()  # first child: drawn behind everything
+	add_child(_backdrop)
+
 	_grid = GridContainer.new()
 	_grid.name = "GridContainer"
 	_grid.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -921,6 +1053,7 @@ func _build_ui() -> void:
 
 	_overlay = _make_layer("Overlay")
 	_overlay.draw.connect(_draw_overlay)
+	_build_hint()  # drawn under the cursor, over the operators (spec 15.17)
 
 	_hud = HUD_SCENE.instantiate() as Hud
 	_hud.name = "HUD"
@@ -935,6 +1068,10 @@ func _build_ui() -> void:
 	_hud.remove_pressed.connect(_on_remove_pressed)
 	_hud.mistakes_toggled.connect(_on_mistakes_toggled)
 	_wire_focus_sounds(_hud)
+	_pacer = WavePacer.new()
+	_pacer.name = "WavePacer"
+	add_child(_pacer)
+	_pacer.attach(self, _hud.wave_indicator, _hud.pulse_timer)
 
 	_banner_holder = CenterContainer.new()
 	_banner_holder.name = "Banner"
@@ -998,7 +1135,11 @@ func _build_ui() -> void:
 	_dialog_text = ThemePalette.make_label("", 18)
 	_dialog_text.name = "Text"
 	_dialog_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_dialog_text.visible = false
 	column.add_child(_dialog_text)
+	_dialog_caps = Keycap.make_rich_label(18)
+	_dialog_caps.name = "TextCaps"
+	column.add_child(_dialog_caps)
 	_dialog_button = ThemePalette.make_button("OK", "", "", 20, ThemePalette.good())
 	_dialog_button.name = "Button"
 	_dialog_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -1160,6 +1301,7 @@ func _layout() -> void:
 	if _dialog_text != null:
 		_dialog_text.custom_minimum_size = Vector2(clampf(total.x - 120.0, 200.0, 560.0), 0.0)
 		_dialog_title.custom_minimum_size = _dialog_text.custom_minimum_size
+		_dialog_caps.custom_minimum_size = _dialog_text.custom_minimum_size
 	if _grid_size.x <= 0 or _grid_size.y <= 0:
 		return
 	var panel: float = Hud.panel_width_for(total.x) + 16.0
@@ -1299,6 +1441,11 @@ func _stop_everything() -> void:
 	_shake_left = 0.0
 	_shake_offset = Vector2.ZERO
 	_preview_dirty = false
+	hide_hint()
+	_hint_turn = -1
+	_hint_max_tier = HintPlanner.TIER_NONE
+	if _pacer != null:
+		_pacer.stop()
 	if _built:
 		_banner_holder.visible = false
 		_flash.visible = false
@@ -1413,7 +1560,7 @@ func _plan_status() -> String:
 	if session.operators_unused() > 0:
 		var keys: String = "" if _key_select.is_empty() else " (keys %s)" % _key_select
 		return "Pick an operator%s, place it, then press Pulse." % keys
-	return "Press Pulse to run the turn."
+	return "Press Pulse to send this wave."
 
 
 ## " or press R" for a key name, "" for an action without a key.
@@ -1439,6 +1586,7 @@ func _on_key_bindings_changed(_action: StringName) -> void:
 	_refresh_key_texts()
 	if _hud != null:
 		_hud.refresh_key_hints()
+	_refresh_hint_note()
 	if session == null:
 		return
 	accessibility_description = _board_description()
@@ -1461,6 +1609,7 @@ func _on_operators_changed() -> void:
 	_sync_operator_views(true)
 	_refresh_stock()
 	_mark_preview_dirty()
+	_recompute_hint()
 	_update_all_cell_a11y()
 	_refresh_selection()
 
@@ -1530,11 +1679,12 @@ func _refresh_zones(delivered: PackedInt32Array) -> void:
 
 
 func _refresh_turn_info() -> void:
-	var shown_turn: int = session.turn_index + 1
+	# The turn itself is the HUD's WaveIndicator, which the WavePacer drives.
 	if session.is_finished:
-		shown_turn = session.turn_index
-	_hud.set_turn(maxi(1, shown_turn), session.turns_total)
-	_hud.wave_preview.set_wave(session.get_wave_preview())
+		_hud.wave_preview.set_wave([], "Waves", "No more waves.")
+	else:
+		_hud.wave_preview.set_wave(session.get_wave_preview())
+	_hud.set_required_combos(level.required_combos, session.combo_ids_triggered)
 	var wave_turn: int = session.turn_index
 	if session.god_mode and session.turns_total > 0:
 		wave_turn = session.turn_index % session.turns_total
@@ -1559,6 +1709,7 @@ func _refresh_hud() -> void:
 	_hud.set_entropy_visible(session.entropy_enabled)
 	if session.entropy_enabled:
 		_hud.entropy_gauge.configure(session.entropy)
+	_backdrop.configure(session.entropy if session.entropy_enabled else null)
 	_refresh_turn_info()
 	_refresh_zones(_delivered_now())
 	_refresh_stock()
@@ -1616,6 +1767,9 @@ func _update_cell_a11y(pos: Vector2i) -> void:
 	var notes: String = _mistake_notes(pos)
 	if not notes.is_empty():
 		description = (description + " " + notes).strip_edges()
+	var hint_text: String = _hint_note(pos)
+	if not hint_text.is_empty():
+		description = (description + " " + hint_text).strip_edges()
 	cell.set_accessibility(name_text, description)
 
 
@@ -2045,7 +2199,9 @@ func _cancel_pointer() -> void:
 # Dialog (intro, hint, load error) and tutorial
 # ----------------------------------------------------------------------------
 
-func _show_dialog(mode: StringName, title: String, body: String, button_text: String) -> void:
+## `body` is plain text (spoken, and the hidden "Text" label); `body_tokens`,
+## when given, is the same text with key tokens, shown with keycaps.
+func _show_dialog(mode: StringName, title: String, body: String, button_text: String, body_tokens: String = "") -> void:
 	_cancel_pointer()
 	if _dialog_mode == DIALOG_TUTORIAL:
 		_dialog_mode = DIALOG_NONE
@@ -2064,6 +2220,8 @@ func _show_dialog(mode: StringName, title: String, body: String, button_text: St
 	_dialog_tutorial_button.focus_neighbor_top = main
 	_dialog_title.text = title
 	_dialog_text.text = body
+	_dialog_tokens = body_tokens if not body_tokens.is_empty() else body
+	_fill_dialog_caps()
 	_dialog_button.text = button_text
 	_dialog_button.accessibility_name = button_text
 	_dialog_button.accessibility_description = "%s. %s" % [title, body]
@@ -2077,6 +2235,12 @@ func _show_dialog(mode: StringName, title: String, body: String, button_text: St
 		_silent_focus = false
 	if _hud != null:
 		_hud.set_edit_enabled(false)
+
+
+## Draws the dialog text again (font scale, high contrast).
+func _fill_dialog_caps() -> void:
+	if _dialog_caps != null:
+		Keycap.fill_rich_text(_dialog_caps, _dialog_tokens, 18)
 
 
 func _close_dialog() -> void:
@@ -2113,7 +2277,7 @@ func _show_load_error(n: int) -> void:
 	_grid_size = Vector2i.ZERO
 	if _hud != null:
 		_hud.set_level_title(n, "not available")
-		_hud.set_turn(1, 1)
+		_hud.set_required_combos([], [])
 		_hud.score_display.set_thresholds(0, 0)
 		_hud.score_display.set_score(0, false)
 		_hud.score_display.set_multiplier(1)
@@ -2125,6 +2289,7 @@ func _show_load_error(n: int) -> void:
 		_hud.operator_tray.set_armed(-1)
 		_hud.set_mode(Hud.MODE_LOCKED)
 		_hud.set_entropy_visible(false)
+		_backdrop.configure(null)
 		_hud.set_status("Level %d could not be loaded." % n, true)
 	var body: String = "Level %d could not be loaded. Its file is missing or contains errors." % n
 	_show_dialog(DIALOG_ERROR, "Level not available", body, "Back to level select")
@@ -2175,6 +2340,11 @@ func _update_preview() -> void:
 	var result: TurnResult = session.preview_pulse()
 	if result == null:
 		return
+	if session.entropy_enabled:
+		# While planning, the gauge and the background show where this pulse
+		# would leave chaos (spec 15.13).
+		_hud.entropy_gauge.set_predicted(result.chaos_after)
+		_backdrop.set_chaos(result.chaos_after)
 	var types: Dictionary[int, int] = {}
 	var seen: Dictionary[Vector4i, bool] = {}
 	for step: Array in result.steps:
@@ -2346,6 +2516,9 @@ func _begin_replay(result: TurnResult) -> void:
 	_replaying = true
 	_replay_instant = false
 	_replay_result = result
+	_hud.entropy_gauge.clear_predicted()
+	if session.entropy_enabled:
+		_backdrop.set_chaos(result.chaos_before)  # then follows the replay
 	_replay_step = 0
 	_shown_points = 0
 	_shown_multiplier = 1
@@ -2354,7 +2527,6 @@ func _begin_replay(result: TurnResult) -> void:
 	_hover = NO_CELL
 	_refresh_selection()
 	_hud.set_mode(Hud.MODE_REPLAY)
-	_hud.set_turn(result.turn + 1, session.turns_total)
 	_hud.score_display.set_multiplier(1)
 	_hud.score_display.set_gain_text("")
 	_hud.wave_preview.set_wave(_spawned_wave(result), "This wave")
@@ -2498,6 +2670,7 @@ func _land_step() -> void:
 			&"entropy":
 				var chaos: float = event["chaos"]
 				_hud.entropy_gauge.set_chaos(chaos, show)
+				_backdrop.set_chaos(chaos, show)
 		_emit_cascade(event)
 	for pos: Vector2i in touched:
 		_restack(pos)
@@ -2639,6 +2812,9 @@ func _show_combo(event: Dictionary, show: bool) -> void:
 	var bonus: int = event["bonus"]
 	var pos: Vector2i = event["pos"]
 	_shown_multiplier = maxi(_shown_multiplier, multiplier)
+	var combo_id: Variant = event.get("id")
+	if combo_id != null:
+		_hud.combo_goals.mark_done(StringName(str(combo_id)))
 	if not show:
 		return
 	_hud.score_display.set_multiplier(_shown_multiplier)
@@ -2698,36 +2874,50 @@ func _finish_replay() -> void:
 	_hud.score_display.set_gain_text("+%d" % result.score_gained)
 	if session.entropy_enabled:
 		_hud.entropy_gauge.set_chaos(session.chaos, not skipped)
+		_backdrop.set_chaos(session.chaos, not skipped)
 	_refresh_zones(_delivered_now())
 
 	var events: GameEventsScript = _events()
 	if events != null:
 		events.turn_finished.emit(result)
 
-	var short_text: String = "Turn %d: +%d" % [result.turn + 1, result.score_gained]
+	# A turn is a wave (spec 15.14): the banner, the status and the screen
+	# reader all call it "wave", like the HUD's wave readout.
+	var short_text: String = "Wave %d: +%d" % [result.turn + 1, result.score_gained]
 	if result.multiplier > 1:
 		short_text += "   x%d combo" % result.multiplier
 	if result.perfect:
-		short_text += "   PERFECT TURN"
-	var spoken: String = "Turn %d of %d finished. %d collected, %d lost. Plus %d points" % [
+		short_text += "   PERFECT WAVE"
+	var spoken: String = "Wave %d of %d finished. %d collected, %d lost. Plus %d points" % [
 		result.turn + 1, session.turns_total, result.collected_count, result.lost_count, result.score_gained]
 	if result.multiplier > 1:
 		spoken += ", combo multiplier %d" % result.multiplier
 	spoken += "."
 	if result.perfect:
-		spoken += " Perfect turn."
+		spoken += " Perfect wave."
 	if session.entropy_enabled:
 		spoken += " Chaos %d percent." % roundi(session.chaos)
 	spoken += " Score %d." % session.score
+	var timing: Dictionary = _pacer.replay_finished()
+	spoken = ("%s %s" % [spoken, str(timing.get("spoken", ""))]).strip_edges()
+	# The times without their own "Wave N:" (short_text above names the wave).
+	var time_line: String = str(timing.get("times", ""))
+	# After a hint was used: say when the next wave needs a change (15.17).
+	var nudge: String = _hint_nudge()
+	if not nudge.is_empty():
+		spoken = "%s %s" % [spoken, nudge]
 	_announce(spoken)
 
 	if session.is_finished:
 		_set_status(short_text)
 		_begin_ending()
 		return
-	_show_banner(short_text, ThemePalette.good() if result.perfect else ThemePalette.text(), BANNER_SECONDS)
+	_show_banner(short_text if time_line.is_empty() else "%s\n%s" % [short_text, time_line],
+		ThemePalette.good() if result.perfect else ThemePalette.text(), BANNER_SECONDS)
 	session.begin_plan()
-	_enter_plan(short_text)
+	# The banner shows the wave's result; the status line goes back to what to
+	# do next (or the hint's nudge) instead of repeating it.
+	_enter_plan(nudge)
 
 
 func _enter_plan(status: String = "") -> void:
@@ -2754,6 +2944,7 @@ func _begin_ending() -> void:
 	_ending = true
 	_navigated = false
 	_cancel_pointer()
+	hide_hint()
 	_hud.set_mode(Hud.MODE_LOCKED)
 	_refresh_turn_info()
 	_path_layer.queue_redraw()
@@ -2837,6 +3028,8 @@ func _go_level_complete() -> void:
 			"summary": session.get_summary(),
 			# The mistakes of this attempt for "What went wrong" (spec 15.11).
 			"analysis": AttemptAnalysis.analyse_session(session),
+			# Planning and replay time per wave (spec 15.14, WaveClock.summary()).
+			"timing": _pacer.summary(),
 		})
 
 
@@ -2913,7 +3106,10 @@ func _on_setting_changed(_key: StringName, _value: Variant) -> void:
 	if not _built:
 		return
 	_hud.apply_theme()
+	# The HUD panel's width follows the font scale (Hud.panel_width_for()).
+	_layout()
 	ThemePalette.restyle_tree(_dialog)
+	_fill_dialog_caps()
 	ThemePalette.restyle_tree(_banner_holder)
 	_flash_label.add_theme_font_size_override(&"font_size", ThemePalette.font_size(60))
 	_particle_layer.static_labels = _reduced()
@@ -3011,3 +3207,147 @@ func _mistakes_as_data() -> Array:
 			cells.append([pos.x, pos.y])
 		data.append({"turn": marker.get("turn", 0), "cells": cells, "kind": marker.get("kind", ""), "text": marker.get("text", "")})
 	return data
+
+
+# ----------------------------------------------------------------------------
+# Visual hint (spec 15.17)
+# ----------------------------------------------------------------------------
+
+func _build_hint() -> void:
+	_hint = HintOverlay.new()
+	_overlay.add_child(_hint)
+	_hint.hide_pressed.connect(_on_hint_hide_pressed)
+	_hint.tutorial_pressed.connect(_on_hint_tutorial_pressed)
+	_hint.restart_pressed.connect(_on_hint_restart_pressed)
+	_wire_focus_sounds(_hint)
+
+
+## Shows `tier` of _hint_plan (TIER_NONE hides it) and keeps everything that
+## depends on it in step: Tab order, cell descriptions, hint_visible.
+func _set_hint_tier(tier: int) -> void:
+	_hint_tier = tier
+	var showing: bool = tier != HintPlanner.TIER_NONE and _hint != null
+	if _hint != null:
+		if showing:
+			_hint.show_plan(_hint_plan, tier, _grid_size, level != null and level.tutorial.has_steps())
+		else:
+			_hint.clear()
+	_link_hint_tab()
+	if session != null:
+		_update_all_cell_a11y()
+	if hint_visible != showing:
+		hint_visible = showing
+		hint_visibility_changed.emit(showing)
+
+
+## The arrangement changed while a hint is shown: plan again and keep the
+## tier (a solved arrangement shows SOLVED, a lost level LOST; one that is no
+## longer solved or lost goes back to the first tier). Not counted as a hint
+## use.
+func _recompute_hint() -> void:
+	if _hint_tier == HintPlanner.TIER_NONE or session == null:
+		return
+	if session.is_finished or _replaying or _ending:
+		hide_hint()
+		return
+	_hint_plan = HintPlanner.plan(session)
+	var first: int = HintPlanner.first_tier(_hint_plan)
+	var tier: int = _hint_tier
+	if first == HintPlanner.TIER_NONE or first == HintPlanner.TIER_SOLVED or first == HintPlanner.TIER_LOST:
+		tier = first
+	elif tier == HintPlanner.TIER_SOLVED or tier == HintPlanner.TIER_LOST:
+		tier = maxi(first, mini(_hint_max_tier, HintPlanner.TIER_EXACT))
+	var changed: bool = tier != _hint_tier
+	_set_hint_tier(tier)
+	if changed and tier != HintPlanner.TIER_NONE:
+		_announce(HintPlanner.describe(_hint_plan, tier))
+
+
+## The hint sentence for `pos` when the shown hint points at that cell ("").
+func _hint_note(pos: Vector2i) -> String:
+	if _hint_tier != HintPlanner.TIER_CELL and _hint_tier != HintPlanner.TIER_EXACT:
+		return ""
+	var top: Dictionary = _hint_plan.get("top", {})
+	if top.is_empty() or top["pos"] != pos:
+		return ""
+	return HintPlanner.describe(_hint_plan, _hint_tier)
+
+
+## The level's written hint goes to the screen reader only: the HUD's Hint
+## button and the hint overlay describe it; it is never drawn as text.
+func _refresh_hint_note() -> void:
+	var text: String = ""
+	if level != null:
+		text = KeyBindings.active().expand(level.hint.strip_edges())
+	if _hud != null:
+		_hud.set_hint_note(text)
+	if _hint != null:
+		_hint.accessibility_description = text
+		_hint.refresh_keys()
+
+
+## While the hint chip is shown, Tab goes grid -> chip buttons -> HUD;
+## otherwise grid -> HUD (as _build_grid() links it).
+func _link_hint_tab() -> void:
+	if _hud == null or _cells.is_empty():
+		return
+	var first: Control = _hud.first_focus()
+	if first == null:
+		return
+	var buttons: Array[Button] = [] if _hint == null else _hint.focus_buttons()
+	var after: Control = first if buttons.is_empty() else buttons[0]
+	for pos: Vector2i in _cells:
+		var cell: GridCell = _cells[pos]
+		if cell.is_inside_tree() and after.is_inside_tree():
+			cell.focus_next = cell.get_path_to(after)
+	var cursor_cell: GridCell = _cells.get(_cursor)
+	for index: int in buttons.size():
+		var button: Button = buttons[index]
+		if not button.is_inside_tree():
+			continue
+		if index == 0:
+			if cursor_cell != null:
+				button.focus_previous = button.get_path_to(cursor_cell)
+		else:
+			button.focus_previous = button.get_path_to(buttons[index - 1])
+		if index == buttons.size() - 1:
+			button.focus_next = button.get_path_to(first)
+		else:
+			button.focus_next = button.get_path_to(buttons[index + 1])
+
+
+func _on_hint_hide_pressed() -> void:
+	_ui_pressed()
+	if hide_hint():
+		_announce("Hint hidden.")
+	_focus_cursor()
+
+
+func _on_hint_tutorial_pressed() -> void:
+	_ui_pressed()
+	hide_hint()
+	open_tutorial()
+
+
+## The chip's Restart button (shown when the hint says the level is lost).
+func _on_hint_restart_pressed() -> void:
+	_ui_pressed()
+	restart_level()
+
+
+## One sentence for the status line when a new turn starts, the player has
+## used a hint in this attempt and the board as it stands is not what the
+## hint would pulse with ("" otherwise): the hints of a level are not over
+## after the first wave, and a pulse hides them.
+func _hint_nudge() -> String:
+	if session == null or session.is_finished or session.hints_used <= 0 or session.turn_index <= 0:
+		return ""
+	var plan: Dictionary = HintPlanner.plan(session)
+	var tier: int = HintPlanner.first_tier(plan)
+	var key: String = KeyBindings.label(KeyBindings.HINT)
+	var ask: String = "" if key.is_empty() else " Press %s for the hint." % key
+	if tier == HintPlanner.TIER_LOST:
+		return "The hint knows no way to win from here.%s" % ask
+	if tier == HintPlanner.TIER_BROAD or tier == HintPlanner.TIER_CELL:
+		return "This wave needs a new arrangement.%s" % ask
+	return ""

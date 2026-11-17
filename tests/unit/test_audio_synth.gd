@@ -55,7 +55,8 @@ func _stats(samples: PackedInt32Array) -> Array[float]:
 
 func test_name_lists() -> void:
 	assert_eq(AudioSynth.SFX_NAMES.size(), 29)
-	assert_eq(AudioSynth.MUSIC_LAYERS.size(), 4)
+	# 4 layers in C (or both keys) + 3 F major partners (spec 15.13).
+	assert_eq(AudioSynth.MUSIC_LAYERS.size(), 7)
 	var seen: Dictionary = {}
 	for sound: StringName in AudioSynth.SFX_NAMES + AudioSynth.MUSIC_LAYERS:
 		assert_false(seen.has(sound), "duplicate name %s" % sound)
@@ -145,9 +146,22 @@ func test_music_layers_loop_without_a_click() -> void:
 				"%s: a badly cut loop is noticed" % label)
 
 	# Different lengths that share no factor: the mix takes hours to repeat.
+	# An F major layer ("_f", spec 15.13) is the same length as its C major
+	# partner, because the two play in step and are crossfaded; the families
+	# are what must not share a factor.
+	var family_lengths: Dictionary[String, int] = {}
 	for i: int in range(lengths.size()):
-		for j: int in range(i + 1, lengths.size()):
-			assert_eq(_gcd(lengths[i], lengths[j]), 1, "loop lengths %d and %d" % [lengths[i], lengths[j]])
+		var family: String = String(AudioSynth.MUSIC_LAYERS[i]).trim_suffix("_f")
+		if family_lengths.has(family):
+			assert_eq(lengths[i], family_lengths[family], "%s loops with its C partner" % AudioSynth.MUSIC_LAYERS[i])
+		else:
+			family_lengths[family] = lengths[i]
+	var families: Array[int] = []
+	families.assign(family_lengths.values())
+	assert_eq(families.size(), 4, "four layer families")
+	for i: int in range(families.size()):
+		for j: int in range(i + 1, families.size()):
+			assert_eq(_gcd(families[i], families[j]), 1, "loop lengths %d and %d" % [families[i], families[j]])
 
 
 func _loudest_index(samples: PackedInt32Array) -> int:

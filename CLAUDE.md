@@ -15,7 +15,7 @@ There is no `godot` on PATH. Use the app binary:
 ```sh
 GODOT=/Applications/Godot.app/Contents/MacOS/Godot
 
-# Unit tests (487 tests, ~4s). Exit code = number of failures.
+# Unit tests (630 tests, ~15s). Exit code = number of failures.
 $GODOT --headless --path . --script res://tests/run_tests.gd
 # Filter: runs any test whose "file::method" contains one of the given texts
 $GODOT --headless --path . --script res://tests/run_tests.gd -- combos
@@ -27,10 +27,32 @@ $GODOT --headless --path . --script res://tests/verify_levels.gd              # 
 $GODOT --headless --path . --script res://tests/verify_levels.gd -- world_1   # one world
 $GODOT --headless --path . --script res://tests/verify_levels.gd -- --trace 7 # with event log
 
+# Hint follower: plays every level by doing only what the hint says; must win
+# all 25. --scramble [--seed N] spoils the board each turn, --late N skips waves,
+# --verbose prints each hint. Exit code = levels not won.
+$GODOT --headless --path . --script res://tests/hint_player.gd
+# Level slack (measuring tool, always exit 0): static winners, chaos margins,
+# star shares. ~20 s per level; run one world at a time.
+$GODOT --headless --path . --script res://tests/level_slack.gd -- world_2
+$GODOT --headless --path . --script res://tests/level_slack.gd -- --no-search   # all 25, fast
+
 # Smoke tests (need the real scene tree / autoloads)
 $GODOT --headless --path . --script res://tests/smoke_autoloads.gd
 $GODOT --headless --path . --script res://tests/ui/test_board_smoke.gd
 $GODOT --headless --path . --script res://tests/ui/test_shell_smoke.gd
+$GODOT --headless --path . --script res://tests/ui/test_debug_smoke.gd
+# Chaos atmosphere (spec 15.13): backdrop, gauge hints, reverb across 0-100-0
+$GODOT --headless --path . --script res://tests/ui/test_atmosphere_smoke.gd
+# Waves and time (spec 15.14): wave indicator on every level, planning/replay
+# times, auto-pulse countdown (injected into a loaded level), holds, timer setting
+$GODOT --headless --path . --script res://tests/ui/test_wave_timing_smoke.gd
+# HUD layout (spec 15.14 "HUD fit"): every level fits 1280x720 without
+# scrolling, one wave readout, star marks, required combos; 1024x600 too
+$GODOT --headless --path . --script res://tests/ui/test_hud_layout_smoke.gd
+# End to end through main.tscn: every level from the title screen to its
+# result (expected stars read from the level files), a failure with
+# "What went wrong", the settings round trip, godot-aria present/absent
+$GODOT --headless --path . --script res://tests/ui/test_full_game.gd
 
 # Run the game
 $GODOT --path .
@@ -38,7 +60,11 @@ $GODOT --path .
 
 Headless runs always print two harmless warnings from addons ("Addon only available for web platform", "Unable to set TCP no delay option"). Add `2>/dev/null` to hide them.
 
-Running `verify_levels.gd` with no arguments currently fails: only 12 of the 25 level files exist (1-5, 11, 16-18, 21-23). Check one world or one level while the rest are being written; a missing file only counts as a failure for a full run or with `--strict`.
+All 25 level files exist, so a full `verify_levels.gd` run checks every level, including the escalation rule (spec 15.12: a round-1 layout left in place must not reach 3 stars). A missing file counts as a failure only in a full run or with `--strict`, so one world or one level can be checked while it is being rewritten.
+
+Web export: `export_presets.cfg` has a "Web" preset (single-threaded, PWA in landscape, adaptive canvas, the godot-aria HTML shell). It writes to `build/web/index.html`, and `build/` is git-ignored. It leaves out `addons/godot_ai_bridge/`, `addons/godot_mcp/`, `tests/` and `docs/`. Their two autoloads stay in `project.godot` for the editor, so a web build only logs that it cannot load them. Exporting needs the 4.6.2 web export templates, which are not installed on this machine.
+
+The verifier prints two escalation lines per level and a summary table at the end (spec 15.12). In `demand per round`, a FLAT tag on a round is a warning. In `static play`, a result of 3 stars fails the level unless it sets `"allow_static": true` (level 1 only). A re-planned count of 0 means the stored solution never changes its arrangement.
 
 There is no linter and no build step. A script error shows up as a failed test, because the runner fails any test during which the engine logs an error.
 
@@ -48,7 +74,7 @@ Three addons are enabled in `project.godot`. Do not edit any of them.
 
 - `addons/godot_ai_bridge/` — the bridge for the `godot-mcp` server that this setup uses (tools named `godot_*`: scene, script, editor and `godot_runtime_*` tools). It listens on `127.0.0.1:6550` and only works while the Godot editor is open on this project. Check with `godot_connection_status` before relying on editor or runtime tools; the file-based tools and the headless commands above work without the editor.
 - `addons/godot_mcp/` (v0.5.0) — client for a different MCP server. It does not talk to the server above.
-- `addons/godot-aria/` — ARIA / screen-reader layer for the web export. It is inactive on desktop.
+- `addons/godot-aria/` — ARIA / screen-reader layer for the web export. It is inactive on desktop. On the web it mirrors every Button, Range and Label as a hidden HTML element, as an extra child node, so code must not assume those controls have only its own children. `src/ui/aria_support.gd` (created by Main on web builds only) copies `accessibility_name` / `accessibility_description` onto those elements, and `sr_announcer.gd` uses the addon's live region. The game must run with the autoload missing.
 
 ## Architecture
 
@@ -83,19 +109,32 @@ The player can rebind keys (spec 15.9). Three places, one direction of flow:
 
 Never write a key name into a string. Ask for it: `KeyBindings.label(&"rotate_operator")` gives `"R"`, `KeyBindings.keys_text(&"remove_operator")` gives `"X, Delete or Backspace"`, both `""` when the action has no key; level `intro`/`hint` texts use `{key:rotate_operator}` / `{keys:remove_operator}` tokens (an unknown token is a `LevelData` warning). Code tests InputMap actions, never keycodes. The rebinding UI is the Controls section of `src/ui/accessibility_settings.gd`.
 
+**Show a key on screen as a keycap.** `src/ui/keycap.gd` (`Keycap`) draws a key name as a small raised key: its own bold monospace face (on the web, where `SystemFont` falls back, a heavier and wider default face), in a rounded outlined box. It follows font scale and high contrast, and it updates itself when a binding changes. Every new button or text that names a key uses it:
+- A button: make it with `Keycap.make_button(...)` (the same arguments as `ThemePalette.make_button`). Keep `text` as the plain label and call `Keycap.set_button_key(button, KeyBindings.label(action))` whenever its key can change. Put the key into `accessibility_description` as text ("Shortcut: R."), so screen readers read words, not the picture.
+- A tooltip with keys: call `Keycap.set_tooltip(control, plain_text, "... {keys:ACTION}")`.
+- Text with keys: use `Keycap.make_rich_label()` + `Keycap.fill_rich_text(label, "Press {key:ACTION}")`; `{cap:Name}` draws a key that is not an action. `Keycap.plain_text()` gives the same text for screen readers.
+- Custom drawing: use `Keycap.cap_size()` + `Keycap.draw_cap()`.
+
+The HUD, the operator tray, tutorial captions and buttons, and the Controls list already use it.
+
 Tests that change bindings or settings first point `SettingsManager.settings_path` at a scratch file and call `load_from_disk()` (as the smoke tests do), so the player's `settings.cfg` is never written.
 
 ### Levels
 
 Levels are JSON at `src/levels/data/world_W/level_NN.json`: 5 worlds of 5 levels, numbered 1-25 across worlds. The format is documented in the header of `src/levels/level_data.gd`. `LevelData.load_from_file()` always returns an object; check `is_valid()` before using it. Every level stores a `"solution"`, which the verifier plays. Keys starting with `_` are comments.
 
-Most levels also have a `"tutorial"` (spec 15.10): a few short animated steps shown instead of the `intro` panel at level start (not on restart or resume; the Hint panel reopens it). Each step's `demo` is a miniature level resolved by the real `GameSession` (`src/systems/tutorial_demo.gd`) and replayed by `src/ui/tutorial_player.gd`; `intro` stays the full sentence that screen readers hear. Captions use `[KIND:words]`, `{key:ACTION}` and `|`; `tests/unit/test_tutorial.gd` fails a caption that names something its demo does not show, and the verifier fails a demo that does not play.
+Most levels also have a `"tutorial"` (spec 15.10): a few short animated steps shown instead of the `intro` panel at level start (not on restart or resume; the Hint panel reopens it). Each step's `demo` is a miniature level resolved by the real `GameSession` (`src/systems/tutorial_demo.gd`) and replayed by `src/ui/tutorial_player.gd`; `intro` stays the full sentence that screen readers hear. Captions use `[KIND:words]`, `{key:ACTION}` and `|`; `tests/unit/test_tutorial.gd` fails a caption that names something its demo does not show, and the verifier fails a demo that does not play. The step progress (`src/ui/step_progress.gd`) sits centred under the picture: one pip per step, plus "Step 2 of 5". The pips can be clicked or reached with Tab.
 
 ### Other things to know
 
 - **No audio files.** Every sound is synthesised in `src/systems/audio_synth.gd` and rendered in small blocks over several frames, because the web export has one thread.
+- **Chaos atmosphere** (spec 15.13). `src/systems/entropy_mood.gd` (pure) maps chaos + the level's limits to one mood position p from -1 (order) through 0 (band middle) to 1 (chaos), and p to every look and sound value. The board's first child `src/ui/entropy_backdrop.gd` (one shader, hidden without entropy) shows the predicted chaos while planning and the replayed chaos during the replay; the HUD gauge (`balance_hints`) adds the prediction diamond, the "more order / more chaos" arrow and the announcements. `AudioManager` owns the `Reverb` bus (Master <- Reverb <- SFX / Music <- MusicC, MusicF) and crossfades the C major and F major music layers on the schedule of `src/systems/music_key_cycle.gd`; the collect pluck and chords follow `get_music_key()`. A new music layer with a key goes in `AudioSynth.MUSIC_LAYER_KEYS` and needs a partner of the same length in the other key.
+- **Waves and time** (spec 15.14). Time is UI state only; the simulation never sees it. `src/systems/wave_clock.gd` (pure) holds the rules: per-wave planning and replay times, the auto-pulse countdown, the player's "Auto-pulse timer" setting (`SettingsManager.auto_pulse_timer`: standard / long x2 / very_long x4 / off), and the result-screen rows. The board's child `WavePacer` (`src/main/wave_pacer.gd`) drives it each frame, stops it while anything holds the game (pause, Settings, tutorial, hint, dialog, debug console), fires the auto-pulse through `start_pulse()` once, and feeds the HUD's `src/ui/wave_indicator.gd` (the one wave / turn readout: "NEXT WAVE 4 of 5" + pips, the heading of the per-source `wave_preview.gd` list under it; there is no turn label) and `src/ui/pulse_timer.gd` (stopwatch, or the countdown ring / reduced-motion bar). Times go to the result screen in the `timing` param and survive Settings in the resume state. Tests drive time with `WavePacer.step(delta)` after `set_process(false)`, never with real waits.
 - **Debug tools** (spec 10) load only in debug builds: an overlay and a console whose commands live in `src/debug/debug_commands.gd` (pure parsing and execution, unit-tested).
 - The board builds its node tree in code. `game_board.tscn` is nearly empty; node names follow spec 11.1.
+- **One palette.** `src/ui/theme_palette.gd` holds the colours of the board and HUD. The menus' `Shell.color()` reads the same palette for background, panels, text, accent, focus and danger, so high contrast changes every screen alike. A new colour role belongs in the palette, not in a screen.
+- **"What went wrong"** (spec 15.11): `GameSession` keeps a compact record of each turn (`get_attempt_record()`), and the pure `src/systems/attempt_analysis.gd` turns it into ranked mistakes for the result screen. It plays the stored solution only for numbers and never puts the solution's cells, placements or directions in its output.
+- "Retry and show my mistakes" sends the analysis `markers` to the board as `{"mistakes": [...]}`. The board draws them on the Overlay for the turn being planned, and the HUD toggle hides them. Everything in navigate params stays plain data: cells are `[x, y]` arrays.
 
 ## Conventions
 

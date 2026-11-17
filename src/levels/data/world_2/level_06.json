@@ -4,7 +4,7 @@
   "name": "Clean Cut",
   "world": 2,
   "intro": "New operator: the Subtractor. It shatters particles of density 1 or 2 and turns density 3 or 4 into Refined particles, which score three times as much.",
-  "hint": "The reds must be merged before they meet the Subtractor, and a merged pair is still too small to survive it.",
+  "hint": "An Adder steers junk as well as reds. Read the wave before every pulse: the junk does not always come from the same side, and a merged pair is still too small to survive the Subtractor.",
   "tutorial": [
     {
       "caption": "The [subtractor:Subtractor] | [bad:shatters] small particles",
@@ -37,6 +37,17 @@
         "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 3}],
         "operators": [{"type": "adder", "pos": [1, 1], "dir": "right"}, {"type": "subtractor", "pos": [3, 1], "dir": "right"}]
       }
+    },
+    {
+      "caption": "New junk lane: | move the [subtractor:Subtractor]",
+      "cue": "place",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 0], "type": "blue", "direction": "right", "wave": [1, 0]}, {"position": [0, 2], "type": "blue", "direction": "right", "wave": [0, 1]}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"]}],
+        "operators": [{"type": "subtractor", "pos": [2, 0], "dir": "right"}],
+        "turns": [{"actions": []}, {"actions": [{"op": "move", "from": [2, 0], "to": [2, 2]}]}]
+      }
     }
   ],
   "grid_size": [7, 7],
@@ -48,32 +59,36 @@
   },
   "sources": [
     {"position": [0, 1], "type": "red", "direction": "right", "density": 1, "wave": [3, 4, 2]},
-    {"position": [3, 0], "type": "blue", "direction": "down", "density": 2, "wave": [1, 1, 1]}
+    {"position": [3, 0], "type": "blue", "direction": "down", "density": 2, "wave": [1, 2, 2]},
+    {"position": [6, 3], "type": "blue", "direction": "left", "density": 1, "wave": [0, 0, 3]}
   ],
   "collection_zones": [
-    {"position": [6, 5], "accepts": ["red"], "required": 9}
+    {"position": [6, 5], "accepts": ["red"], "required": 8}
   ],
   "obstacles": [],
   "entropy": null,
   "turns": 3,
   "stars": {
-    "1_star": 270,
-    "2_star": 530,
+    "1_star": 350,
+    "2_star": 600,
     "3_star": 800
   },
-  "_design": "Blue has no collector: it is junk that costs the perfect-turn bonus unless the Subtractor shatters it. Turns 0-1: Adder then Subtractor, with the Subtractor on a cell the junk also reaches. Two 2-operator answers ([3,1] down + [3,5] right, or [3,1] right herding the junk + [6,1] down) and about 80 with all three. Subtractor first shatters the reds. Turn 2 has only two reds: merged they are density 2 and would shatter, so they go round the Subtractor (Adder at [6,1] down) while it keeps clearing the junk. Required is all 9: leaving the turn-0 layout in place shatters the last pair and ends at 7 of 9 (it would otherwise score 820, because a shatter after a merge still pays the Perfect Loop bonus). Never refining the reds wins with 440, 1 star. Search over all layouts of up to 3 operators: best 890.",
+  "_design": "Blue has no collector: it is junk that costs the perfect-turn bonus unless the Subtractor shatters it. Waves (reds, junk from the top, junk from the right): 3+1+0, 4+2+0, 2+2+3, so every pulse is bigger than the one before. Turns 0 and 1: Adder [1,1] right merges the reds into a Subtractor at [3,1], which also catches the junk column where it crosses the red row, and Adder [6,1] turns the refined reds down to the collector (720). Turn 2: a second junk source wakes on the far side, firing left along row 3, and only two reds come: merged they are density 2 and would shatter. The Subtractor moves to [3,3], where both junk lanes cross, and the reds go home unrefined through the Adder at [6,1] (+170): 890, the best line found by exhaustive search over all layouts of up to 3 operators with every turn re-planned. Required is 8 of the 9 reds, so one stray red is forgiven, but the turn-0 layout left in place shatters the last pair and ends Incomplete at 7. Static layouts win (1455 of 58818 along the paths, 90 to 440 points), all at 1 star: the lesson is moving the Subtractor. Stars from 890: 350 / 600 / 800; the next best lines found score 840 and 790.",
   "solution": [
     {
       "turn": 0,
       "actions": [
-        {"op": "place", "type": "adder", "pos": [3, 1], "dir": "down"},
-        {"op": "place", "type": "subtractor", "pos": [3, 5], "dir": "right"}
+        {"op": "place", "type": "adder", "pos": [1, 1], "dir": "right"},
+        {"op": "place", "type": "subtractor", "pos": [3, 1], "dir": "right"},
+        {"op": "place", "type": "adder", "pos": [6, 1], "dir": "down"}
       ]
     },
     {
       "turn": 2,
       "actions": [
-        {"op": "move", "from": [3, 1], "to": [6, 1]}
+        {"op": "remove", "pos": [1, 1]},
+        {"op": "move", "from": [3, 1], "to": [3, 3]},
+        {"op": "rotate", "pos": [3, 3], "dir": "up"}
       ]
     }
   ]

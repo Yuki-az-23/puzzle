@@ -3,8 +3,8 @@
   "number": 19,
   "name": "Hot and Cold",
   "world": 4,
-  "intro": "The gauge now fails at both ends: too much chaos overloads the grid, too little freezes it. There are no Adders here: the Multiplier heats, the Subtractor cools, and the Divider only turns particles that are too small to break.",
-  "hint": "Count what each collector still needs: one heavy blue pulse must keep its full density and one red flood must be doubled, but never while the gauge already sits near a limit.",
+  "intro": "The gauge now fails at both ends: too much chaos overloads the grid, too little freezes it. The Multiplier heats, the Subtractor cools, and the Divider only turns particles that are too small to break. One arrangement will not do it all: swap two operators before the last pulse.",
+  "hint": "Cool the blue with the Subtractor and double the red with the Multiplier. The Subtractor halves blue density, so blue falls short: before the last pulse, which brings a single blue particle, move the Multiplier onto the blue path and let the Divider turn the red.",
   "tutorial": [
     {
       "caption": "Two limits: | [chaos:too hot], [order:too cold]",
@@ -43,7 +43,7 @@
       }
     },
     {
-      "caption": "No [adder:Adders] here: | re-arrange every pulse",
+      "caption": "One swap | before the last pulse",
       "point": "tray"
     }
   ],
@@ -59,8 +59,8 @@
     {"position": [0, 7], "type": "red", "direction": "right", "density": 1, "wave": [1, 6, 1, 6]}
   ],
   "collection_zones": [
-    {"position": [1, 0], "accepts": ["blue"], "required": 33},
-    {"position": [4, 4], "accepts": ["red"], "required": 20}
+    {"position": [1, 0], "accepts": ["blue"], "required": 27},
+    {"position": [4, 4], "accepts": ["red"], "required": 16}
   ],
   "obstacles": [
     {"position": [0, 0], "type": "wall"},
@@ -68,38 +68,33 @@
     {"position": [2, 1], "type": "wall"}
   ],
   "entropy": {
-    "equilibrium_min": 40,
+    "equilibrium_min": 38,
     "equilibrium_max": 60,
     "overload_threshold": 70,
     "stagnation_threshold": 30,
-    "start": 44
+    "start": 52
   },
   "turns": 4,
   "stars": {
-    "1_star": 450,
-    "2_star": 890,
-    "3_star": 1340
+    "1_star": 500,
+    "2_star": 900,
+    "3_star": 1240
   },
+  "_design": "Dual entropy, no Adders. Blue d6 must turn up at [1,1] (wall at [2,1]); red d1 must turn up at [4,7] or be routed to [4,4] another way. Per particle: blue through the Subtractor -5 chaos and 3 density, through the Multiplier +3 and 6 density (the Divider loses the green piece); red through the Multiplier +3 and 2 density, through the Divider +1 and 1 density. Waves alternate: blue 3 1 3 1, red 1 6 1 6. The natural start, Subtractor on blue and Multiplier on red, keeps the gauge at 40 53 41 54 but delivers only 24 of 27 blue, so holding it loses (Incomplete, 3 short). The stored solution swaps once, before the last pulse (one blue, six red): Multiplier to [1,1], Divider on [4,7] -> chaos 40 53 41 50, 390 + 310 + 390 + 270 = 1360. Other one- or two-swap lines also win (Multiplier on blue for pulse 2 then back; Subtractor and Multiplier exchanged for the last pulse; 1200-1360). Multiplier on blue at the start overheats; the Subtractor with the Divider freezes (stasis). Zone 38-60, start 52, stasis 30, overload 70: the stored line stays 10 from stasis and 17 from overload and ends 12 and 10 inside the zone. Stars 500/900/1240 = 37/66/91% of 1360.",
   "solution": [
     {
       "turn": 0,
       "actions": [
-        {"op": "place", "type": "multiplier", "pos": [1, 1], "dir": "up"},
-        {"op": "place", "type": "divider", "pos": [4, 7], "dir": "up"}
+        {"op": "place", "type": "subtractor", "pos": [1, 1], "dir": "up"},
+        {"op": "place", "type": "multiplier", "pos": [4, 7], "dir": "up"}
       ]
     },
     {
-      "turn": 1,
+      "turn": 3,
       "actions": [
         {"op": "remove", "pos": [1, 1]},
-        {"op": "place", "type": "subtractor", "pos": [1, 1], "dir": "up"}
-      ]
-    },
-    {
-      "turn": 2,
-      "actions": [
-        {"op": "remove", "pos": [4, 7]},
-        {"op": "place", "type": "multiplier", "pos": [4, 7], "dir": "up"}
+        {"op": "move", "from": [4, 7], "to": [1, 1]},
+        {"op": "place", "type": "divider", "pos": [4, 7], "dir": "up"}
       ]
     }
   ]

@@ -1,0 +1,193 @@
+extends Control
+## Required combos of the level (spec 15.4, level key "required_combos"),
+## shown in the HUD under the score while the level is played. One line:
+## a "NEEDS" heading, then one entry per required combo, each a status mark
+## and the combo's name. The entries wrap onto more rows when the panel is
+## narrow. Hidden on levels that require no combo.
+##
+##     const ComboGoals := preload("res://src/ui/combo_goals.gd")
+##     goals.set_goals(level.required_combos, session.combo_ids_triggered)
+##     goals.mark_done(&"perfect_loop")    # a combo just fired in the replay
+##
+## THE MARK (never colour alone, spec 14)
+##   not yet   a hollow ring, the name in the normal text colour
+##   done      a filled "good" disc with a tick cut into it, the name in the
+##             "good" colour
+##   The same shapes as the done / upcoming pips of the WaveIndicator.
+##
+## Focusable (an info control of the HUD, after the score). accessibility_name
+## reads every combo with its state, e.g. "Required combos: Perfect Loop,
+## done; Quantum Collapse, not done yet."; the description and the tooltip
+## give the operator order each combo needs ("Perfect Loop: Adder, then
+## Subtractor."). Sizes follow the font scale, colours ThemePalette; call
+## apply_theme() after a change. The height follows the width it is given.
+
+const GameTypes := preload("res://src/systems/game_types.gd")
+const ThemePalette := preload("res://src/ui/theme_palette.gd")
+
+const BASE_FONT: int = 14
+const HEADING_FONT: int = 12
+const GAP: float = 12.0
+
+## Required combo ids, in level order.
+var goals: Array[StringName] = []
+## The ids of `goals` that have been triggered.
+var done: Array[StringName] = []
+
+var _layout_width: float = -1.0
+
+
+func _init() -> void:
+	focus_mode = Control.FOCUS_ALL
+	mouse_filter = Control.MOUSE_FILTER_PASS
+	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	visible = false
+	focus_entered.connect(queue_redraw)
+	focus_exited.connect(queue_redraw)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_RESIZED and not is_equal_approx(size.x, _layout_width):
+		_update_min_size()
+		queue_redraw()
+
+
+## Shows `required` (combo ids); those in `triggered` are marked done.
+## Hidden when `required` is empty.
+func set_goals(required: Array[StringName], triggered: Array[StringName] = []) -> void:
+	goals = required.duplicate()
+	done.clear()
+	for combo_id: StringName in goals:
+		if triggered.has(combo_id) and not done.has(combo_id):
+			done.append(combo_id)
+	visible = not goals.is_empty()
+	_refresh()
+
+
+## Marks one required combo as done (no effect for a combo not required).
+func mark_done(combo_id: StringName) -> void:
+	if goals.has(combo_id) and not done.has(combo_id):
+		done.append(combo_id)
+		_refresh()
+
+
+## True when the combo with this id is required and done.
+func is_done(combo_id: StringName) -> bool:
+	return done.has(combo_id)
+
+
+## Re-reads font scale and colours.
+func apply_theme() -> void:
+	_refresh()
+
+
+## "Required combos: Perfect Loop, done; Quantum Collapse, not done yet."
+func describe() -> String:
+	if goals.is_empty():
+		return "No combo required."
+	var parts: PackedStringArray = PackedStringArray()
+	for combo_id: StringName in goals:
+		parts.append("%s, %s" % [GameTypes.combo_name(combo_id), "done" if is_done(combo_id) else "not done yet"])
+	return "Required combo%s: %s." % ["" if goals.size() == 1 else "s", "; ".join(parts)]
+
+
+## "Perfect Loop: Adder, then Subtractor." for every required combo.
+func recipe_text() -> String:
+	var lines: PackedStringArray = PackedStringArray()
+	for combo_id: StringName in goals:
+		var combo: Dictionary = GameTypes.combo_by_id(combo_id)
+		var names: PackedStringArray = PackedStringArray()
+		var sequence: Array = combo.get("sequence", [])
+		for op_type: Variant in sequence:
+			names.append(GameTypes.op_name(int(op_type)))
+		lines.append("%s: %s." % [GameTypes.combo_name(combo_id), ", then ".join(names)])
+	return " ".join(lines)
+
+
+# ----------------------------------------------------------------------------
+# Layout and drawing
+# ----------------------------------------------------------------------------
+
+func _refresh() -> void:
+	accessibility_name = describe()
+	accessibility_description = "Combos this level needs to be won: operators acting on one particle in this order. %s" % recipe_text()
+	tooltip_text = "%s\n%s" % [describe(), recipe_text()]
+	_update_min_size()
+	queue_redraw()
+
+
+func _font_px() -> int:
+	return ThemePalette.font_size(BASE_FONT)
+
+
+func _heading() -> String:
+	return "NEEDS"
+
+
+## {line_h, heading_w, entries: [Rect2], height} for width `width`.
+func _layout(width: float) -> Dictionary:
+	var face: Font = ThemePalette.font()
+	var font_px: int = _font_px()
+	var line_h: float = face.get_height(font_px) + 2.0
+	var mark: float = _mark_size()
+	var heading_w: float = face.get_string_size(_heading(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, ThemePalette.font_size(HEADING_FONT)).x + 8.0
+	var x: float = heading_w
+	var y: float = 0.0
+	var entries: Array[Rect2] = []
+	for combo_id: StringName in goals:
+		var w: float = mark + 6.0 + face.get_string_size(GameTypes.combo_name(combo_id), HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_px).x
+		if x > heading_w and x + w > width:
+			x = heading_w
+			y += line_h
+		entries.append(Rect2(x, y, w, line_h))
+		x += w + GAP
+	return {"line_h": line_h, "heading_w": heading_w, "entries": entries, "height": y + line_h}
+
+
+func _mark_size() -> float:
+	return maxf(12.0, float(_font_px()) * 0.85)
+
+
+func _update_min_size() -> void:
+	var width: float = size.x if size.x > 1.0 else 300.0
+	_layout_width = size.x
+	var height: float = float(_layout(width)["height"]) if not goals.is_empty() else 0.0
+	if not is_equal_approx(custom_minimum_size.y, height):
+		custom_minimum_size = Vector2(0.0, height)
+
+
+func _draw() -> void:
+	if goals.is_empty():
+		return
+	var face: Font = ThemePalette.font()
+	var font_px: int = _font_px()
+	var layout: Dictionary = _layout(size.x)
+	var line_h: float = float(layout["line_h"])
+	var heading_px: int = ThemePalette.font_size(HEADING_FONT)
+	var baseline: float = line_h * 0.5 + (face.get_ascent(font_px) - face.get_descent(font_px)) * 0.5
+	draw_string(face, Vector2(0.0, baseline), _heading(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, heading_px, ThemePalette.text_dim())
+	var entries: Array[Rect2] = []
+	entries.assign(layout["entries"])
+	var mark: float = _mark_size()
+	for index: int in mini(entries.size(), goals.size()):
+		var rect: Rect2 = entries[index]
+		var combo_id: StringName = goals[index]
+		var finished: bool = is_done(combo_id)
+		var center: Vector2 = Vector2(rect.position.x + mark * 0.5, rect.position.y + line_h * 0.5)
+		_draw_mark(center, mark * 0.5, finished)
+		draw_string(face, Vector2(rect.position.x + mark + 6.0, rect.position.y + baseline), GameTypes.combo_name(combo_id),
+			HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_px, ThemePalette.good() if finished else ThemePalette.text())
+	if has_focus():
+		draw_rect(Rect2(Vector2(-3.0, -3.0), size + Vector2(6.0, 6.0)), ThemePalette.focus(), false, 2.0)
+
+
+func _draw_mark(center: Vector2, radius: float, finished: bool) -> void:
+	if finished:
+		draw_circle(center, radius * 0.9, ThemePalette.good(), true, -1.0, true)
+		var cut: Color = ThemePalette.panel()
+		var a: Vector2 = center + Vector2(-radius * 0.42, 0.0)
+		var b: Vector2 = center + Vector2(-radius * 0.1, radius * 0.34)
+		var c: Vector2 = center + Vector2(radius * 0.46, -radius * 0.36)
+		draw_polyline(PackedVector2Array([a, b, c]), cut, maxf(1.6, radius * 0.26), true)
+	else:
+		draw_arc(center, radius * 0.8, 0.0, TAU, 24, ThemePalette.text_dim(), maxf(2.0, radius * 0.25), true)

@@ -57,10 +57,36 @@ extends Node
 ##     stasis -> stasis_warning, then level_failed
 ##     incomplete -> level_failed
 ##
-## Buses: "SFX" and "Music" are created at runtime when missing and send to
-## Master. Master mute belongs to AudioInit (AudioInit.user_muted); this class
-## never touches it. Nothing plays while AudioInit reports audio as locked
+## Buses, created at runtime when missing (a bus can only send to a bus left
+## of it, so they are also put in this order):
+##   Master <- Reverb <- SFX
+##                    <- Music <- MusicC, MusicF
+## Master mute belongs to AudioInit (AudioInit.user_muted); this class never
+## touches Master. Nothing plays while AudioInit reports audio as locked
 ## (web, before the first user gesture); music starts after the unlock.
+##
+## ATMOSPHERE (spec 15.13). The Reverb bus holds an AudioEffectReverb that
+## follows the chaos of the level being played: dry and tight towards order,
+## moderate in the equilibrium band, wide and washy towards chaos
+## (EntropyMood.reverb_*). Chaos is read from level_started, the replayed
+## "entropy" cascade events and turn_finished, so the reverb moves with the
+## replay; outside an entropy level the mood is neutral (p = 0). The mood
+## glides at MOOD_RAMP_PER_SEC, so the reverb never jumps. Both SFX and music
+## pass through it, after their own volume, so the volume settings hold.
+## (With the web export's sample playback, bus effects may not be applied;
+## the reverb then simply is not heard. Nothing else depends on it.)
+##
+## The music flows between C major and F major: each layer with a key
+## (AudioSynth.MUSIC_LAYER_KEYS) plays on MusicC or MusicF, partner layers
+## start at the same loop position, and key_cycle (music_key_cycle.gd)
+## crossfades the two buses with an equal-power curve over several seconds,
+## every 2-4 phrases, never cutting a stream. The mood biases it: more time in
+## C (home) in equilibrium and order, drifting towards F as chaos rises.
+## get_music_key() is the key heard most (C while the music is off). The
+## collect pluck uses that key's major pentatonic (COLLECT_SEMITONES /
+## COLLECT_SEMITONES_F) and the chords (combos, perfect turn, near miss,
+## level complete) are raised a fourth (KEY_F_PITCH) in F, so effects stay
+## consonant with the music.
 ##
 ## Polyphony: POOL_SIZE players. Every sound has a minimum interval between
 ## two plays, a priority and a voice limit (see SOUNDS). When all players are
@@ -74,10 +100,27 @@ extends Node
 ## spot (at most about 20 ms, for the longest chord).
 
 const AudioSynth := preload("res://src/systems/audio_synth.gd")
+const EntropyMood := preload("res://src/systems/entropy_mood.gd")
+const EntropyManager := preload("res://src/systems/entropy_manager.gd")
+const MusicKeyCycle := preload("res://src/systems/music_key_cycle.gd")
 
 const SFX_BUS: StringName = &"SFX"
 const MUSIC_BUS: StringName = &"Music"
 const MASTER_BUS: StringName = &"Master"
+## Holds the reverb; SFX and Music send to it.
+const REVERB_BUS: StringName = &"Reverb"
+## The C major and F major music layers (they send to Music).
+const MUSIC_C_BUS: StringName = &"MusicC"
+const MUSIC_F_BUS: StringName = &"MusicF"
+## How fast the mood position (-1..1) may move, per second.
+const MOOD_RAMP_PER_SEC: float = 0.5
+## Pitch scale that moves a C major sound to F major (up a fourth).
+const KEY_F_PITCH: float = 1.3348398541700344
+## Chords synthesised in C that are raised by KEY_F_PITCH while the music is
+## in F (the collect pluck has its own scale, COLLECT_SEMITONES_F).
+const KEYED_SOUNDS: Array[StringName] = [
+	&"combo_2", &"combo_3", &"combo_5", &"perfect_turn", &"near_miss", &"level_complete",
+]
 
 ## Players available for sound effects at the same time.
 const POOL_SIZE: int = 12
@@ -138,6 +181,9 @@ const MUSIC_GAIN_DB: Dictionary = {
 	&"music_pad": -12.0,
 	&"music_bells_a": -9.0,
 	&"music_bells_b": -9.0,
+	&"music_drone_f": -12.0,
+	&"music_pad_f": -12.0,
+	&"music_bells_b_f": -9.0,
 }
 
 ## Operate action kind -> sound.
@@ -159,8 +205,11 @@ const COMBO_SOUNDS: Dictionary = {
 	&"full_spectrum": [&"combo_5", 1.0],
 }
 
-## Semitones above C4 of the collect pluck for density 1-9 (major pentatonic).
+## Semitones above C4 of the collect pluck for density 1-9 (C major
+## pentatonic: C D E G A), used while the music is in C.
 const COLLECT_SEMITONES: Array[int] = [0, 2, 4, 7, 9, 12, 14, 16, 19]
+## The same in F major pentatonic (F G A C D, same register), used in F.
+const COLLECT_SEMITONES_F: Array[int] = [0, 2, 5, 7, 9, 12, 14, 17, 19]
 ## Pitch scale of the place thud per operator type (Adder, Subtractor,
 ## Multiplier, Divider).
 const PLACE_PITCHES: Array[float] = [1.0, 0.92, 1.08, 1.16]
@@ -208,11 +257,27 @@ var _music_fade: float = 0.0
 var _chaos_alarm: int = 0
 var _last_perfect_msec: int = -1000000
 
+## The C major <-> F major schedule; it advances while the music plays.
+var key_cycle: MusicKeyCycle = MusicKeyCycle.new()
+## Tests / debug: when not NaN, the mood position used instead of the one
+## from the level's chaos.
+var mood_override: float = NAN
+
+var _reverb: AudioEffectReverb = null
+# The entropy of the level being played (null: neutral mood), its session
+# (weak, to notice when the level is left) and the chaos last replayed.
+var _mood_entropy: EntropyManager = null
+var _mood_session: WeakRef = null
+var _mood_chaos: float = 50.0
+# The mood position heard now (glides towards the target) and the one the
+# reverb was last set to.
+var _mood_position: float = 0.0
+var _mood_applied: float = INF
+
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS  # menus keep their sounds while paused
-	_ensure_bus(SFX_BUS)
-	_ensure_bus(MUSIC_BUS)
+	_ensure_buses()
 	_build_players()
 	_pending.assign(AudioSynth.SFX_NAMES)
 	_pending.append_array(AudioSynth.MUSIC_LAYERS)
@@ -225,6 +290,7 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	_flush_queue(_now())
 	_warm_up(WARMUP_BUDGET_USEC)
+	_update_mood(delta)
 	_update_music(delta)
 
 
@@ -393,6 +459,42 @@ func get_active_voice_count() -> int:
 	return _active_voice_count(_now())
 
 
+## The key the music is heard in most right now: &"C" or &"F" (always C
+## while the music is not playing).
+func get_music_key() -> StringName:
+	if not _music_started:
+		return MusicKeyCycle.KEY_C
+	return key_cycle.current_key()
+
+
+## The mood position the reverb and the key bias follow now: -1 deep order,
+## 0 balanced (and every level without entropy), 1 deep chaos. It glides
+## towards the level's chaos at MOOD_RAMP_PER_SEC.
+func get_mood_position() -> float:
+	return _mood_position
+
+
+## The reverb on the Reverb bus (null only when the bus could not be made).
+func get_reverb() -> AudioEffectReverb:
+	return _reverb
+
+
+## Pitch scale of the collect pluck for `density` (1-9, clamped) in the
+## current key's major pentatonic.
+func collect_pitch(density: int) -> float:
+	var steps: Array[int] = COLLECT_SEMITONES_F if get_music_key() == MusicKeyCycle.KEY_F else COLLECT_SEMITONES
+	var index: int = clampi(density, 1, steps.size()) - 1
+	return pow(2.0, float(steps[index]) / 12.0)
+
+
+## Pitch scale that puts the chord `sfx` in the current key: KEY_F_PITCH for
+## KEYED_SOUNDS while the music is in F, otherwise 1.0.
+func chord_pitch(sfx: StringName) -> float:
+	if KEYED_SOUNDS.has(sfx) and get_music_key() == MusicKeyCycle.KEY_F:
+		return KEY_F_PITCH
+	return 1.0
+
+
 ## Connects to the given nodes instead of the autoloads: `events` is a
 ## GameEvents, `save` a SaveManager (volumes are restored from it and stored
 ## to it), `audio_init` an AudioInit. Any of them may be null.
@@ -450,9 +552,10 @@ func _disconnect_events() -> void:
 			_events.disconnect(signal_name, callback)
 
 
-func _on_level_started(_session: RefCounted) -> void:
+func _on_level_started(session: RefCounted) -> void:
 	_chaos_alarm = 0
 	_queue.clear()
+	_track_mood_session(session)
 
 
 func _on_operator_placed(op_type: int, _pos: Vector2i) -> void:
@@ -493,8 +596,7 @@ func _on_cascade_event(event: Dictionary) -> void:
 		&"move":
 			play(&"move")
 		&"collect":
-			var density: int = clampi(_as_int(event.get("density"), 1), 1, COLLECT_SEMITONES.size())
-			var pitch: float = pow(2.0, float(COLLECT_SEMITONES[density - 1]) / 12.0)
+			var pitch: float = collect_pitch(_as_int(event.get("density"), 1))
 			var refined: bool = _as_bool(event.get("refined"))
 			play_pitched(&"collect_refined" if refined else &"collect", pitch)
 		&"lost":
@@ -508,13 +610,17 @@ func _on_cascade_event(event: Dictionary) -> void:
 			if typeof(chaos) == TYPE_FLOAT or typeof(chaos) == TYPE_INT:
 				var chaos_value: float = chaos
 				_check_chaos(chaos_value)
+				_mood_chaos = chaos_value
 
 
 func _on_turn_finished(result: RefCounted) -> void:
 	if result == null:
 		return
+	var chaos_after: Variant = result.get(&"chaos_after")
+	if typeof(chaos_after) == TYPE_FLOAT or typeof(chaos_after) == TYPE_INT:
+		_mood_chaos = chaos_after
 	if _as_bool(result.get(&"perfect")):
-		if play_pitched(&"perfect_turn"):
+		if play_pitched(&"perfect_turn", chord_pitch(&"perfect_turn")):
 			_last_perfect_msec = _now()
 
 
@@ -526,9 +632,9 @@ func _on_level_finished(summary: Dictionary) -> void:
 			if _now() - _last_perfect_msec < 500:
 				delay = 0.7
 			if _as_int(summary.get("near_miss_bonus"), 0) > 0:
-				play_delayed(&"near_miss", delay)
+				play_delayed(&"near_miss", delay, chord_pitch(&"near_miss"))
 				delay += 0.8
-			play_delayed(&"level_complete", delay)
+			play_delayed(&"level_complete", delay, chord_pitch(&"level_complete"))
 		&"overload":
 			play(&"overload_warning")
 			play_delayed(&"level_failed", 0.7)
@@ -593,16 +699,16 @@ func _play_combo(event: Dictionary) -> void:
 		var entry: Array = COMBO_SOUNDS[combo_id]
 		var sound: StringName = entry[0]
 		var pitch: float = entry[1]
-		play_pitched(sound, pitch)
+		play_pitched(sound, pitch * chord_pitch(sound))
 		return
 	# A combo this table does not know: pick the chord by its multiplier.
 	var multiplier: int = _as_int(event.get("multiplier"), 2)
+	var chord: StringName = &"combo_2"
 	if multiplier >= 5:
-		play(&"combo_5")
+		chord = &"combo_5"
 	elif multiplier >= 3:
-		play(&"combo_3")
-	else:
-		play(&"combo_2")
+		chord = &"combo_3"
+	play_pitched(chord, chord_pitch(chord))
 
 
 func _max_output_density(event: Dictionary) -> int:
@@ -657,6 +763,81 @@ func _chaos_limits() -> Vector2:
 
 
 # ----------------------------------------------------------------------------
+# Atmosphere: mood, reverb, key
+# ----------------------------------------------------------------------------
+
+# Starts following `session` (a GameSession, or null for the neutral mood).
+func _track_mood_session(session: Object) -> void:
+	_mood_entropy = null
+	_mood_session = null
+	_mood_chaos = 50.0
+	if session == null or not is_instance_valid(session):
+		return
+	_mood_session = weakref(session)
+	var entropy: Variant = session.get(&"entropy")
+	if entropy is EntropyManager:
+		_mood_entropy = entropy
+	var chaos: Variant = session.get(&"chaos")
+	if typeof(chaos) == TYPE_FLOAT or typeof(chaos) == TYPE_INT:
+		_mood_chaos = chaos
+
+
+# Notices a level being left (or another one being entered) without its
+# own signal: GameEvents.current_session is the truth while bound.
+func _follow_current_session() -> void:
+	if _events == null or not is_instance_valid(_events):
+		return
+	var current: Variant = _events.get(&"current_session")
+	var current_object: Object = null
+	if current is Object and is_instance_valid(current):
+		current_object = current
+	var tracked: Object = null
+	if _mood_session != null:
+		var ref: Variant = _mood_session.get_ref()
+		if ref is Object:
+			tracked = ref
+	# A tracked session that was freed also counts as a change.
+	if current_object != tracked or (_mood_session != null and tracked == null):
+		_track_mood_session(current_object)
+
+
+## The mood position the atmosphere is heading to (mood_override when set).
+func get_mood_target() -> float:
+	if not is_nan(mood_override):
+		return clampf(mood_override, -1.0, 1.0)
+	return EntropyMood.position_for(_mood_entropy, _mood_chaos)
+
+
+func _update_mood(delta: float) -> void:
+	_follow_current_session()
+	var step: float = MOOD_RAMP_PER_SEC * maxf(delta, 0.0)
+	_mood_position = move_toward(_mood_position, get_mood_target(), step)
+	if _mood_position != _mood_applied:
+		_apply_reverb()
+	if _music_started:
+		key_cycle.advance(delta, EntropyMood.key_bias(_mood_position))
+	_apply_key_volumes()
+
+
+func _apply_reverb() -> void:
+	_mood_applied = _mood_position
+	if _reverb == null:
+		return
+	_reverb.wet = EntropyMood.reverb_wet(_mood_position)
+	_reverb.room_size = EntropyMood.reverb_room(_mood_position)
+	_reverb.damping = EntropyMood.reverb_damping(_mood_position)
+	_reverb.spread = EntropyMood.reverb_spread(_mood_position)
+
+
+# Equal-power gains of the C and F layers; C alone while no music plays.
+func _apply_key_volumes() -> void:
+	var gain_c: float = key_cycle.gain_c() if _music_started else 1.0
+	var gain_f: float = key_cycle.gain_f() if _music_started else 0.0
+	_set_bus_linear(MUSIC_C_BUS, gain_c)
+	_set_bus_linear(MUSIC_F_BUS, gain_f)
+
+
+# ----------------------------------------------------------------------------
 # Voices
 # ----------------------------------------------------------------------------
 
@@ -676,7 +857,7 @@ func _build_players() -> void:
 	for layer: StringName in AudioSynth.MUSIC_LAYERS:
 		var music: AudioStreamPlayer = AudioStreamPlayer.new()
 		music.name = String(layer).to_pascal_case()
-		music.bus = MUSIC_BUS
+		music.bus = _music_bus_for(layer)
 		var gain_db: float = MUSIC_GAIN_DB.get(layer, -12.0)
 		music.volume_db = gain_db
 		add_child(music)
@@ -824,15 +1005,23 @@ func _update_music(delta: float) -> void:
 func _start_music() -> void:
 	_music_fade = 0.0
 	_apply_bus_volumes()
+	key_cycle.reset(EntropyMood.key_bias(_mood_position))
+	# Each layer starts somewhere else in its loop, so no two sessions begin
+	# with the same combination; a C layer and its F partner ("_f") share one
+	# position, so the key changes line up with the same swell.
+	var offsets: Dictionary[String, float] = {}
 	for i: int in range(_music_players.size()):
 		var layer: StringName = AudioSynth.MUSIC_LAYERS[i]
 		var stream: AudioStreamWAV = _streams[layer]
 		var player: AudioStreamPlayer = _music_players[i]
 		player.stream = stream
-		# Each layer starts somewhere else in its loop, so no two sessions
-		# begin with the same combination.
-		_start_player(player, randf() * stream.get_length())
+		var family: String = String(layer).trim_suffix("_f")
+		if not offsets.has(family):
+			offsets[family] = randf() * 64.0
+		var offset: float = offsets[family]
+		_start_player(player, fmod(offset, maxf(stream.get_length(), 0.001)))
 	_music_started = true
+	_apply_key_volumes()
 
 
 func _stop_music() -> void:
@@ -840,6 +1029,19 @@ func _stop_music() -> void:
 		player.stop()
 	_music_started = false
 	_music_fade = 0.0
+	key_cycle.reset()
+	_apply_key_volumes()
+
+
+# The bus of a music layer: MusicC / MusicF for a layer in one key, Music for
+# a layer that fits both (AudioSynth.MUSIC_LAYER_KEYS).
+func _music_bus_for(layer: StringName) -> StringName:
+	var key: StringName = AudioSynth.MUSIC_LAYER_KEYS.get(layer, &"")
+	if key == MusicKeyCycle.KEY_C:
+		return MUSIC_C_BUS
+	if key == MusicKeyCycle.KEY_F:
+		return MUSIC_F_BUS
+	return MUSIC_BUS
 
 
 # ----------------------------------------------------------------------------
@@ -854,6 +1056,45 @@ func _ensure_bus(bus: StringName) -> void:
 	var index: int = AudioServer.bus_count - 1
 	AudioServer.set_bus_name(index, bus)
 	AudioServer.set_bus_send(index, MASTER_BUS)
+
+
+# The whole layout of the header: creates what is missing, puts the buses in
+# an order where each one sends to a bus on its left (a send to the right is
+# ignored by the mixer), sets the sends and finds or adds the reverb.
+func _ensure_buses() -> void:
+	var chain: Array[StringName] = [REVERB_BUS, SFX_BUS, MUSIC_BUS, MUSIC_C_BUS, MUSIC_F_BUS]
+	for bus: StringName in chain:
+		_ensure_bus(bus)
+	# Moving a bus keeps its effects, and sends are kept by name.
+	var previous: int = 0
+	for bus: StringName in chain:
+		var index: int = AudioServer.get_bus_index(bus)
+		if index <= previous:
+			AudioServer.move_bus(index, -1)
+			index = AudioServer.get_bus_index(bus)
+		previous = index
+	AudioServer.set_bus_send(AudioServer.get_bus_index(REVERB_BUS), MASTER_BUS)
+	AudioServer.set_bus_send(AudioServer.get_bus_index(SFX_BUS), REVERB_BUS)
+	AudioServer.set_bus_send(AudioServer.get_bus_index(MUSIC_BUS), REVERB_BUS)
+	AudioServer.set_bus_send(AudioServer.get_bus_index(MUSIC_C_BUS), MUSIC_BUS)
+	AudioServer.set_bus_send(AudioServer.get_bus_index(MUSIC_F_BUS), MUSIC_BUS)
+	var reverb_index: int = AudioServer.get_bus_index(REVERB_BUS)
+	_reverb = null
+	for effect_index: int in range(AudioServer.get_bus_effect_count(reverb_index)):
+		var effect: AudioEffect = AudioServer.get_bus_effect(reverb_index, effect_index)
+		if effect is AudioEffectReverb:
+			_reverb = effect
+			break
+	if _reverb == null:
+		_reverb = AudioEffectReverb.new()
+		_reverb.predelay_msec = 30.0
+		_reverb.predelay_feedback = 0.2
+		_reverb.hipass = 0.15
+		_reverb.dry = 1.0
+		AudioServer.add_bus_effect(reverb_index, _reverb)
+	_mood_applied = INF
+	_apply_reverb()
+	_apply_key_volumes()
 
 
 func _apply_bus_volumes() -> void:

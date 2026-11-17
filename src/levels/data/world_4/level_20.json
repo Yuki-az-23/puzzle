@@ -3,8 +3,8 @@
   "number": 20,
   "name": "All Four",
   "world": 4,
-  "intro": "Boss: three streams and only one of each operator, so no pulse can serve them all the same way. Divider, Adder, Multiplier, Subtractor in that order on the same particles is the Full Spectrum: the whole turn scores x5.",
-  "hint": "The Multiplier is wanted in two places, so look for the pulse that has no yellow, and put the Divider on the stream that has the wrong colour.",
+  "intro": "Boss: three streams and only one of each operator. Divider, Adder, Multiplier, Subtractor in that order on the same particles is the Full Spectrum: the whole turn scores x5. The yellow stream needs the Multiplier too, so the Full Spectrum costs a move.",
+  "hint": "Divide the red where the blue meets it, gather with the Adder, and finish with the Subtractor; the Multiplier turns the yellow to its collector. On the pulse that has no yellow, move the Multiplier between the Adder and the Subtractor, then move it back.",
   "tutorial": [
     {
       "caption": "Three streams, | one of each operator",
@@ -47,7 +47,7 @@
     {"position": [9, 1], "type": "yellow", "direction": "left", "density": 6, "wave": [3, 0, 2]}
   ],
   "collection_zones": [
-    {"position": [4, 9], "accepts": ["blue"], "required": 14},
+    {"position": [4, 9], "accepts": ["blue"], "required": 10},
     {"position": [8, 0], "accepts": ["yellow"], "required": 27}
   ],
   "obstacles": [
@@ -74,17 +74,18 @@
   ],
   "entropy": {
     "equilibrium_min": 40,
-    "equilibrium_max": 60,
+    "equilibrium_max": 66,
     "overload_threshold": 70,
     "stagnation_threshold": 30,
     "start": 35
   },
   "turns": 3,
   "stars": {
-    "1_star": 1220,
-    "2_star": 2450,
-    "3_star": 3670
+    "1_star": 1550,
+    "2_star": 2600,
+    "3_star": 3500
   },
+  "_design": "Boss, all four operators. Blue d1 runs along row 6 and must turn down column 4 at [4,6] (wall at [5,6]); red d4 falls down column 4 from [4,2] and meets the blue at [4,6] in step 4; yellow d6 must turn up at [8,1] (wall at [7,1]). Yellow needs 27 and only the Multiplier keeps its full density (6 per particle, 30 in all), so it sits on [8,1] for the yellow pulses 1 and 3. The obvious layout, Divider on the red above or at the meeting cell, Adder at or below it, Subtractor below that, Multiplier on the yellow, wins held all level: FGR x3 every pulse, blue 12 of 10, chaos 43 45 52, 2730 points, 2 stars (Divider [4,4]/[4,5]/[4,6] all work). The stored solution moves the Multiplier onto [4,7] for pulse 2 (no yellow), between Adder and Subtractor, for the Full Spectrum x5, and back for pulse 3: 1060 + 1850 + 970 = 3880, chaos 43 50 57. Without the Subtractor the gauge overloads; without the Divider blue falls short. Zone 40-66 (was 40-60, which left the stored line 3 from the edge), start 35, stasis 30, overload 70: the stored line ends 17 and 9 inside the zone and stays 13 from both thresholds. Blue required 10 (was 14) so the static layout has room. Stars 1550/2600/3500 = 40/67/90% of 3880.",
   "solution": [
     {
       "turn": 0,

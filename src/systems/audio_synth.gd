@@ -16,6 +16,15 @@ extends RefCounted
 ## build(name) knows every name in SFX_NAMES and MUSIC_LAYERS. Sound effects
 ## are one-shots that start and end at silence. Music layers are loops whose
 ## voices wrap around the loop end, so they repeat without a click.
+##
+## MUSIC IN TWO KEYS (spec 15.13): the music flows between C major and F major
+## (I <-> IV). MUSIC_LAYER_KEYS gives each layer's key: the drone, the pad and
+## the second bell layer exist twice, once in C (root C, B natural) and once
+## in F (root F, B flat), voiced so each note of one moves by a step or less
+## to its partner in the other; the first bell layer uses only notes common
+## to both keys and plays all the time. AudioManager crossfades the C and F
+## layers (music_key_cycle.gd). The sound effects are in C; AudioManager
+## raises the tonal ones a fourth (KEY_F_PITCH) while F is the key.
 
 enum Wave { SINE, TRIANGLE, SAW, SQUARE, FM, NOISE_LOW, NOISE_HIGH, NOISE_BAND }
 
@@ -49,19 +58,41 @@ const SFX_NAMES: Array[StringName] = [
 
 ## The looping layers of the ambient music bed. Their lengths (8, 11, 13 and
 ## 17 seconds) share no factor, so the combination repeats only after hours.
+## The "_f" layers are the F major partners of the C major layers of the same
+## name and have the same length (see MUSIC_LAYER_KEYS).
 const MUSIC_LAYERS: Array[StringName] = [
 	&"music_drone", &"music_pad", &"music_bells_a", &"music_bells_b",
+	&"music_drone_f", &"music_pad_f", &"music_bells_b_f",
 ]
 
-# Note frequencies (equal temperament, A4 = 440 Hz). Everything is written in
-# C major pentatonic / A minor pentatonic so overlapping sounds stay consonant.
+## Music layer -> its key: &"C", &"F", or &"" for a layer that fits both and
+## always plays.
+const MUSIC_LAYER_KEYS: Dictionary = {
+	&"music_drone": &"C",
+	&"music_pad": &"C",
+	&"music_bells_a": &"",
+	&"music_bells_b": &"C",
+	&"music_drone_f": &"F",
+	&"music_pad_f": &"F",
+	&"music_bells_b_f": &"F",
+}
+
+# Note frequencies (equal temperament, A4 = 440 Hz). The sound effects are
+# written in C major pentatonic so overlapping sounds stay consonant; the
+# music adds B (C major) and B flat (F major).
 const A2: float = 110.0
 const C3: float = 130.81
+const F3: float = 174.61
+const G3: float = 196.0
 const A3: float = 220.0
+const BB3: float = 233.08
+const B3: float = 246.94
 const C4: float = 261.63
 const E4: float = 329.63
+const F4: float = 349.23
 const G4: float = 392.0
 const A4: float = 440.0
+const BB4: float = 466.16
 const B4: float = 493.88
 const C5: float = 523.25
 const D5: float = 587.33
@@ -546,9 +577,14 @@ static func build(sound: StringName) -> Job:
 		&"level_complete": return _level_complete()
 		&"level_failed": return _level_failed()
 		&"music_drone": return _music_drone()
-		&"music_pad": return _music_pad()
+		&"music_drone_f": return _music_drone_f()
+		&"music_pad": return _music_pad(&"music_pad", [E4, G3, C4, B3])
+		&"music_pad_f": return _music_pad(&"music_pad_f", [F4, A3, C4, BB3])
+		# Notes common to C major and F major only.
 		&"music_bells_a": return _music_bells(&"music_bells_a", 13.0, [E5, A4, D5], [0.8, 5.3, 9.1])
-		&"music_bells_b": return _music_bells(&"music_bells_b", 17.0, [G4, C5, A4], [2.0, 8.3, 13.6])
+		# B resolves up to C in C major; B flat falls to A in F major.
+		&"music_bells_b": return _music_bells(&"music_bells_b", 17.0, [G4, B4, C5], [2.0, 8.3, 13.6])
+		&"music_bells_b_f": return _music_bells(&"music_bells_b_f", 17.0, [C5, BB4, A4], [2.0, 8.3, 13.6])
 	return null
 
 
@@ -832,25 +868,39 @@ static func _level_failed() -> Job:
 	return job
 
 
-# Music: a breathing drone on A and E. Every frequency is a multiple of 1/8 Hz,
-# so each sine closes exactly on the 8 second loop; the pairs a fraction of a
-# hertz apart beat slowly against each other, which is the "breathing".
+# Music: a breathing drone on C and G (C major). Every frequency is a multiple
+# of 1/8 Hz, so each sine closes exactly on the 8 second loop; the pairs a
+# fraction of a hertz apart beat slowly against each other, which is the
+# "breathing". (Rounding to 1/8 Hz moves a note by at most one cent.)
 static func _music_drone() -> Job:
 	var job: Job = Job.new(&"music_drone", 8.0, MUSIC_RATE, true)
-	job.sustain(110.0, 0.5)
-	job.sustain(110.125, 0.3)
-	job.sustain(165.0, 0.22)
-	job.sustain(164.75, 0.14)
+	job.sustain(130.75, 0.5)
+	job.sustain(130.875, 0.3)
+	job.sustain(196.0, 0.22)
+	job.sustain(195.75, 0.14)
+	job.sustain(65.375, 0.16)
 	return job
 
 
-# Music: three slow swells (A, E, C) that overlap; the last one wraps around
-# the end of the 11 second loop.
-static func _music_pad() -> Job:
-	var job: Job = Job.new(&"music_pad", 11.0, MUSIC_RATE, true)
-	var notes: Array[float] = [A3, E4, C4]
-	var starts: Array[float] = [0.0, 4.5, 8.0]
-	for i: int in range(notes.size()):
+# Music: the F major drone (F2, F3 and the fifth C3 between them), built the
+# same way as the C drone: whole cycles in 8 seconds and slow beating pairs.
+static func _music_drone_f() -> Job:
+	var job: Job = Job.new(&"music_drone_f", 8.0, MUSIC_RATE, true)
+	job.sustain(174.625, 0.45)
+	job.sustain(174.75, 0.27)
+	job.sustain(130.75, 0.2)
+	job.sustain(130.5, 0.12)
+	job.sustain(87.25, 0.3)
+	return job
+
+
+# Music: four slow swells that overlap; the last one wraps around the end of
+# the 11 second loop. The C and F versions start their swells at the same
+# moments, so a crossfade moves each swell to its partner note.
+static func _music_pad(sound: StringName, notes: Array[float]) -> Job:
+	var job: Job = Job.new(sound, 11.0, MUSIC_RATE, true)
+	var starts: Array[float] = [0.0, 3.0, 5.5, 8.0]
+	for i: int in range(mini(notes.size(), starts.size())):
 		job.tone(Wave.SINE, starts[i], 6.0, notes[i], notes[i], 0.5, 2.5, 0.0, 3.0)
 		job.tone(Wave.SINE, starts[i], 6.0, notes[i] + 0.6, notes[i] + 0.6, 0.35, 2.5, 0.0, 3.0)
 	return job

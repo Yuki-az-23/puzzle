@@ -21,6 +21,12 @@ extends Control
 ##   Skip     the Skip button; the board also closes the tutorial on Back
 ##            (ui_cancel) through close().
 ##   A tap on the picture while it is still moving finishes the animation.
+##   Pips     the step progress (step_progress.gd) sits centred under the
+##            picture, above the buttons: one pip per step (done / current /
+##            upcoming by shape) and "Step 2 of 5". A click, a tap or Confirm
+##            on a pip shows that step; Tab reaches the pips first, then the
+##            buttons, and a focused pip is announced ("Step 2 of 5, done.
+##            Press <the Confirm keys> to show it.").
 ## Keys are read from the InputMap actions, so W A S D and whatever the player
 ## bound work (spec 15.9), and the buttons, key caps and announcements name the
 ## keys as bound right now (they follow KeyBindings.changed while open).
@@ -50,6 +56,8 @@ const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const TutorialCaption := preload("res://src/ui/tutorial_caption.gd")
 const TutorialStage := preload("res://src/ui/tutorial_stage.gd")
+const Keycap := preload("res://src/ui/keycap.gd")
+const StepProgress := preload("res://src/ui/step_progress.gd")
 const GameEventsScript := preload("res://src/autoload/game_events.gd")
 
 ## What a "point" target is called.
@@ -87,8 +95,7 @@ var _bindings: KeyBindings = null
 var _dim: Control = null
 var _panel: PanelContainer = null
 var _title: Label = null
-var _dots: Control = null
-var _step_label: Label = null
+var _progress: StepProgress = null
 var _caption: TutorialCaption = null
 var _stage: TutorialStage = null
 var _back_button: Button = null
@@ -234,16 +241,23 @@ func finish_animation() -> void:
 ##  cue_shown: bool (the second caption part was released), point: StringName,
 ##  highlighted: bool (a point step found its HUD element), spoken: String
 ##  (the last announcement), demo_ok: bool (the demo played without problems),
-##  can_back: bool, can_replay: bool, next_text: String}
+##  can_back: bool, can_replay: bool, next_text: String,
+##  progress_text: String ("Step 2 of 5"), pips: Array[StringName] (the
+##  state of every pip: &"done", &"current" or &"upcoming")}
 func state() -> Dictionary:
 	var info: Dictionary = {
 		"open": _open, "step": _index, "steps": step_count(), "kind": &"", "caption": "",
 		"animating": is_animating(), "reduced_motion": ThemePalette.reduced_motion(), "static": false,
 		"cue_shown": _cue_shown, "point": &"", "highlighted": false, "spoken": _spoken, "demo_ok": true,
-		"can_back": false, "can_replay": false, "next_text": "",
+		"can_back": false, "can_replay": false, "next_text": "", "progress_text": "", "pips": [],
 	}
 	if not _open:
 		return info
+	info["progress_text"] = _progress.text()
+	var pip_states: Array[StringName] = []
+	for i: int in _progress.pips().size():
+		pip_states.append(_progress.state_of(i))
+	info["pips"] = pip_states
 	var step: TutorialData.Step = current_step()
 	info["kind"] = step.kind()
 	info["caption"] = step.plain_caption()
@@ -273,6 +287,11 @@ func get_stage() -> TutorialStage:
 ## The caption (for tests).
 func get_caption() -> TutorialCaption:
 	return _caption
+
+
+## The step progress under the picture (for tests).
+func get_progress() -> StepProgress:
+	return _progress
 
 
 # ----------------------------------------------------------------------------
@@ -317,15 +336,6 @@ func _build() -> void:
 	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_title.clip_text = true
 	header.add_child(_title)
-	_dots = Control.new()
-	_dots.name = "Dots"
-	_dots.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_dots.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_dots.draw.connect(_draw_dots)
-	header.add_child(_dots)
-	_step_label = ThemePalette.make_label("", 15, ThemePalette.accent())
-	_step_label.name = "StepLabel"
-	header.add_child(_step_label)
 
 	_caption = TutorialCaption.new()
 	_caption.name = "Caption"
@@ -339,6 +349,12 @@ func _build() -> void:
 	_stage.finished.connect(_redraw_leaders)
 	column.add_child(_stage)
 
+	# Step progress: centred under the picture, above the buttons.
+	_progress = StepProgress.new()
+	_progress.step_chosen.connect(_on_pip_chosen)
+	_progress.pip_focused.connect(_on_pip_focused)
+	column.add_child(_progress)
+
 	var buttons: HFlowContainer = HFlowContainer.new()
 	buttons.name = "Buttons"
 	buttons.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -346,16 +362,16 @@ func _build() -> void:
 	buttons.add_theme_constant_override(&"h_separation", 10)
 	buttons.add_theme_constant_override(&"v_separation", 8)
 	column.add_child(buttons)
-	_skip_button = ThemePalette.make_button("Skip", "Skip the tutorial", "", 16)
+	_skip_button = Keycap.make_button("Skip", "Skip the tutorial", "", 16)
 	_skip_button.name = "SkipButton"
 	_skip_button.pressed.connect(_on_button.bind(&"skip"))
-	_back_button = ThemePalette.make_button("Back", "Previous step", "", 16)
+	_back_button = Keycap.make_button("Back", "Previous step", "", 16)
 	_back_button.name = "BackButton"
 	_back_button.pressed.connect(_on_button.bind(&"back"))
-	_replay_button = ThemePalette.make_button("Replay", "Replay this step", "", 16)
+	_replay_button = Keycap.make_button("Replay", "Replay this step", "", 16)
 	_replay_button.name = "ReplayButton"
 	_replay_button.pressed.connect(_on_button.bind(&"replay"))
-	_next_button = ThemePalette.make_button("Next", "Next step", "", 19, ThemePalette.good())
+	_next_button = Keycap.make_button("Next", "Next step", "", 19, ThemePalette.good())
 	_next_button.name = "NextButton"
 	_next_button.custom_minimum_size = Vector2(150.0, 50.0)
 	_next_button.pressed.connect(_on_button.bind(&"next"))
@@ -376,7 +392,6 @@ func _layout_panel() -> void:
 	var limit: Vector2 = Vector2(PANEL_MAX.x, PANEL_MAX.y * clampf(scale_now, 1.0, 1.5))
 	var wanted: Vector2 = Vector2(
 		clampf(area.x - 32.0, PANEL_MIN.x, limit.x), clampf(area.y - 24.0, PANEL_MIN.y, limit.y))
-	_dots.custom_minimum_size = Vector2(_dots_width(), float(ThemePalette.font_size(15)))
 	# Room for the longest caption, so the picture does not jump between steps.
 	if _tutorial != null:
 		var inner: float = wanted.x - 44.0
@@ -403,30 +418,30 @@ func _layout_panel() -> void:
 	_redraw_leaders()
 
 
-func _dots_width() -> float:
-	var count: int = _tutorial.steps.size() if _tutorial != null else 0
-	return float(count) * float(ThemePalette.font_size(15)) * 0.95
-
-
-## Labels and descriptions that name a key, as the keys are bound right now.
+## Key caps and descriptions that name a key, as the keys are bound right
+## now. Button labels stay plain words; the key is a keycap (Keycap) after
+## the word, and screen readers get it as text in the description.
 func _refresh_key_hints() -> void:
 	_next_button.accessibility_name = "Next step"
-	_back_button.text = _with_key("Back", KeyBindings.label(KeyBindings.MOVE_LEFT))
+	Keycap.set_button_key(_back_button, KeyBindings.label(KeyBindings.MOVE_LEFT))
 	_back_button.accessibility_description = "Shows the step before this one.%s" % _shortcut(KeyBindings.MOVE_LEFT)
-	_replay_button.text = _with_key("Replay", KeyBindings.label(KeyBindings.MOVE_UP))
-	_skip_button.text = _with_key("Skip", KeyBindings.label(KeyBindings.BACK))
+	Keycap.set_button_key(_replay_button, KeyBindings.label(KeyBindings.MOVE_UP))
+	Keycap.set_button_key(_skip_button, KeyBindings.label(KeyBindings.BACK))
 	_skip_button.accessibility_description = "Closes the tutorial and starts the level.%s" % _shortcut(KeyBindings.BACK)
-	for button: Button in [_back_button, _skip_button]:
-		button.tooltip_text = button.accessibility_description
-
-
-static func _with_key(text: String, key: String) -> String:
-	return text if key.is_empty() else "%s (%s)" % [text, key]
+	Keycap.set_tooltip(_back_button, _back_button.accessibility_description,
+		"Shows the step before this one.%s" % _shortcut_tokens(KeyBindings.MOVE_LEFT))
+	Keycap.set_tooltip(_skip_button, _skip_button.accessibility_description,
+		"Closes the tutorial and starts the level.%s" % _shortcut_tokens(KeyBindings.BACK))
 
 
 static func _shortcut(action: StringName) -> String:
 	var keys: String = KeyBindings.keys_text(action)
 	return "" if keys.is_empty() else " Shortcut: %s." % keys
+
+
+## _shortcut() with the keys as tokens, for a keycap tooltip.
+static func _shortcut_tokens(action: StringName) -> String:
+	return "" if KeyBindings.keys_text(action).is_empty() else " Shortcut: {keys:%s}." % action
 
 
 # ----------------------------------------------------------------------------
@@ -446,9 +461,7 @@ func _show_step(index: int, announce_it: bool) -> void:
 	var total: int = _tutorial.steps.size()
 	var last: bool = index >= total - 1
 	var animate: bool = not ThemePalette.reduced_motion()
-	_step_label.text = "%d / %d" % [index + 1, total]
-	_step_label.accessibility_name = "Step %d of %d" % [index + 1, total]
-	_dots.queue_redraw()
+	_progress.show_step(index, total)
 
 	_caption.set_words(step.words)
 	_layout_panel()
@@ -481,8 +494,11 @@ func _show_step(index: int, announce_it: bool) -> void:
 	_replay_button.accessibility_description = (
 		"Plays this step again.%s" % _shortcut(KeyBindings.MOVE_UP) if animate
 		else "Nothing to replay: reduced motion shows every step as a still picture.")
-	_replay_button.tooltip_text = _replay_button.accessibility_description
-	_next_button.text = _with_key("Got it" if last else "Next", KeyBindings.label(KeyBindings.ACCEPT))
+	Keycap.set_tooltip(_replay_button, _replay_button.accessibility_description,
+		"Plays this step again.%s" % _shortcut_tokens(KeyBindings.MOVE_UP) if animate
+		else _replay_button.accessibility_description)
+	_next_button.text = "Got it" if last else "Next"
+	Keycap.set_button_key(_next_button, KeyBindings.label(KeyBindings.ACCEPT))
 	_next_button.accessibility_name = "Close the tutorial" if last else "Next step"
 	_link_focus()
 
@@ -544,9 +560,11 @@ func _events() -> GameEventsScript:
 	return get_tree().root.get_node_or_null(^"GameEvents") as GameEventsScript
 
 
-## Keeps Tab inside the panel, on the buttons that can be pressed.
+## Keeps Tab inside the panel, on the step pips (reading order: they sit
+## above the buttons) and the buttons that can be pressed.
 func _link_focus() -> void:
 	var usable: Array[Button] = []
+	usable.append_array(_progress.pips())
 	for button: Button in [_skip_button, _back_button, _replay_button, _next_button]:
 		button.focus_mode = Control.FOCUS_NONE if button.disabled else Control.FOCUS_ALL
 		if not button.disabled:
@@ -653,6 +671,30 @@ func _on_panel_gui_input(event: InputEvent) -> void:
 		next()
 
 
+## A pip of the step progress was pressed (click, tap, or Confirm on it):
+## show that step (the current one plays again). The focus stays on the pip.
+func _on_pip_chosen(index: int) -> void:
+	if not _open or _tutorial == null or index < 0 or index >= _tutorial.steps.size():
+		return
+	var events: GameEventsScript = _events()
+	if events != null:
+		events.ui_pressed.emit()
+	_show_step(index, true)
+
+
+## A pip got the keyboard focus: say which step it is and how to show it,
+## with the Confirm key as it is bound right now.
+func _on_pip_focused(index: int) -> void:
+	if not _open:
+		return
+	var speech: String = _progress.pip_speech(index)
+	if speech.is_empty():
+		return
+	var keys: String = KeyBindings.keys_text(KeyBindings.ACCEPT)
+	var what: String = "play it again" if index == _index else "show it"
+	_announce("%s. Press %s to %s." % [speech, keys, what] if not keys.is_empty() else "%s." % speech)
+
+
 func _on_cue_reached() -> void:
 	_cue_shown = true
 	_caption.reveal_segment(1)
@@ -702,24 +744,6 @@ func _redraw_leaders() -> void:
 # ----------------------------------------------------------------------------
 # Drawing
 # ----------------------------------------------------------------------------
-
-func _draw_dots() -> void:
-	if _tutorial == null:
-		return
-	var count: int = _tutorial.steps.size()
-	var pitch: float = _dots.size.x / float(maxi(1, count))
-	var radius: float = minf(pitch * 0.3, _dots.size.y * 0.3)
-	for i: int in count:
-		var center: Vector2 = Vector2(pitch * (float(i) + 0.5), _dots.size.y * 0.5)
-		if i == _index:
-			# The current step is larger and ringed, not just brighter.
-			_dots.draw_circle(center, radius * 1.25, ThemePalette.accent())
-			_dots.draw_arc(center, radius * 1.9, 0.0, TAU, 20, ThemePalette.accent(), 1.5, true)
-		elif i < _index:
-			_dots.draw_circle(center, radius, ThemePalette.text_dim())
-		else:
-			_dots.draw_arc(center, radius, 0.0, TAU, 16, ThemePalette.text_dim(), 1.5, true)
-
 
 func _hole() -> Rect2:
 	var step: TutorialData.Step = current_step()

@@ -18,6 +18,12 @@ extends Node
 ## unknown action or an unusable key logs a warning and falls back to the
 ## default, never an error. Saves are debounced by half a second and written
 ## at once when the window closes or loses focus; flush() writes right away.
+##
+## auto_pulse_timer (spec 15.14, WCAG 2.2.1): how long the countdown of an
+## auto-pulse level runs, one of WaveClock.TIMER_MODES: &"standard" (the
+## level's time, the default), &"long" (x2), &"very_long" (x4) or &"off" (no
+## auto-pulse: those levels play like any other). Stored in section
+## "accessibility" like the other settings.
 
 signal setting_changed(key: StringName, value: Variant)
 ## The keys of `action` changed (&"" = several actions, e.g. a reset or a
@@ -25,6 +31,7 @@ signal setting_changed(key: StringName, value: Variant)
 signal key_bindings_changed(action: StringName)
 
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
+const WaveClock := preload("res://src/systems/wave_clock.gd")
 
 const SETTINGS_PATH: String = "user://settings.cfg"
 const SECTION: String = "accessibility"
@@ -41,6 +48,7 @@ const SETTING_FONT_SCALE: StringName = &"font_scale"
 const SETTING_REDUCED_MOTION: StringName = &"reduced_motion"
 const SETTING_COLOR_BLIND_MODE: StringName = &"color_blind_mode"
 const SETTING_SR_ANNOUNCEMENTS: StringName = &"sr_announcements"
+const SETTING_AUTO_PULSE_TIMER: StringName = &"auto_pulse_timer"
 
 ## Where the settings live. Tests point this at a scratch file before
 ## load_from_disk(), so the player's file is never read or written by them.
@@ -51,6 +59,8 @@ var font_scale: float = 1.0
 var reduced_motion: bool = false
 var color_blind_mode: StringName = &"off"
 var sr_announcements: bool = true
+## Auto-pulse countdown length (see the header); a WaveClock.TIMER_MODES value.
+var auto_pulse_timer: StringName = WaveClock.TIMER_STANDARD
 
 ## The player's keyboard bindings. Always the same object; see the header.
 var key_bindings: KeyBindings = KeyBindings.new()
@@ -128,6 +138,16 @@ func set_sr_announcements(enabled: bool) -> void:
 	_commit(SETTING_SR_ANNOUNCEMENTS, enabled, changed)
 
 
+## One of WaveClock.TIMER_MODES; anything else is refused with a warning.
+func set_auto_pulse_timer(mode: StringName) -> void:
+	if mode not in WaveClock.TIMER_MODES:
+		push_warning("SettingsManager: unknown auto-pulse timer '%s'" % mode)
+		return
+	var changed: bool = auto_pulse_timer != mode
+	auto_pulse_timer = mode
+	_commit(SETTING_AUTO_PULSE_TIMER, mode, changed)
+
+
 ## Writes any pending save immediately.
 func flush() -> void:
 	if _save_pending:
@@ -149,6 +169,7 @@ func load_from_disk() -> void:
 	reduced_motion = false
 	color_blind_mode = &"off"
 	sr_announcements = true
+	auto_pulse_timer = WaveClock.TIMER_STANDARD
 	_detect_system_preferences()
 	_load_settings()
 
@@ -198,6 +219,7 @@ func _save_settings() -> void:
 		SETTING_REDUCED_MOTION: reduced_motion,
 		SETTING_COLOR_BLIND_MODE: String(color_blind_mode),
 		SETTING_SR_ANNOUNCEMENTS: sr_announcements,
+		SETTING_AUTO_PULSE_TIMER: String(auto_pulse_timer),
 	}
 	var config := ConfigFile.new()
 	for key: StringName in _overrides:
@@ -250,6 +272,15 @@ func _load_settings() -> void:
 	if value != null:
 		sr_announcements = value
 		_overrides[SETTING_SR_ANNOUNCEMENTS] = true
+
+	value = _read(config, SETTING_AUTO_PULSE_TIMER, [TYPE_STRING, TYPE_STRING_NAME])
+	if value != null:
+		var timer := StringName(value)
+		if timer in WaveClock.TIMER_MODES:
+			auto_pulse_timer = timer
+			_overrides[SETTING_AUTO_PULSE_TIMER] = true
+		else:
+			push_warning("SettingsManager: ignoring unknown auto-pulse timer '%s'" % timer)
 
 
 ## Fills `key_bindings` from the "controls" section (defaults when `config`

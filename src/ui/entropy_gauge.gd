@@ -5,24 +5,69 @@ extends Control
 ## ticks, and numeric labels. Hidden by the HUD on levels without entropy.
 ##
 ##     const EntropyGauge := preload("res://src/ui/entropy_gauge.gd")
+##     gauge.balance_hints = true      # the HUD's gauge; off in the tutorial
+##     gauge.configure(session.entropy)
+##     gauge.set_chaos(chaos)          # the replayed value
+##     gauge.set_predicted(turn.chaos_after)  # while planning; clear_predicted()
 ##
 ## Focusable; accessibility_name is kept as
 ## "Chaos 45 percent, Order 55 percent. Equilibrium zone 30 to 70."
+##
+## BALANCE HINTS (spec 15.13; only with `balance_hints`, which also makes the
+## gauge taller: room for the diamond, and the advice row when it does not
+## fit on the zone legend's line):
+## - the PREDICTED chaos after the planned pulse is a hollow diamond above
+##   the bars (the current value is a line with a solid arrow head: the two
+##   differ in shape, not only colour) and "next n%" beside the zone legend;
+## - the advice: a left arrow + "more order" when the predicted (or, with
+##   no prediction, the current) chaos is above the zone, a right arrow +
+##   "more chaos" below it (the marker moves right as chaos rises), and an
+##   "=" sign + "in balance" inside it. It sits centred on the legend line,
+##   between "zone 30-70" and "next n%", when all three fit the width (the
+##   HUD at font scale 1.0), else on a row of its own (advice_inline());
+## - accessibility_description carries the prediction and the advice;
+## - the screen reader hears (GameEvents.announce) when the current value
+##   leaves or re-enters the zone and when the prediction moves across it,
+##   with the way to push. Each is said once the value has settled for
+##   ANNOUNCE_SETTLE_SEC, so a replay sweeping through the zone or a run of
+##   edits is not read out step by step. configure() starts silently.
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const EntropyManager := preload("res://src/systems/entropy_manager.gd")
+const EntropyMood := preload("res://src/systems/entropy_mood.gd")
 
 ## Gauge speed in chaos points per second while animating.
 const ANIMATION_SPEED: float = 45.0
+## Seconds a value must stay put before its zone change is announced.
+const ANNOUNCE_SETTLE_SEC: float = 0.6
+## Extra space above the bars with balance hints, for the prediction diamond.
+const PREDICTION_GAP: float = 8.0
 
 var equilibrium_min: float = GameTypes.DEFAULT_EQUILIBRIUM_MIN
 var equilibrium_max: float = GameTypes.DEFAULT_EQUILIBRIUM_MAX
 var overload_threshold: float = GameTypes.DEFAULT_OVERLOAD_THRESHOLD
 var stagnation_threshold: float = GameTypes.DEFAULT_STAGNATION_THRESHOLD
 
+## Shows the predicted value, the advice row and announces zone changes.
+var balance_hints: bool = false:
+	set(value):
+		balance_hints = value
+		apply_theme()
+		_update_accessibility()
+
 var _target: float = GameTypes.DEFAULT_CHAOS_START
 var _shown: float = GameTypes.DEFAULT_CHAOS_START
+var _predicted: float = NAN
+
+# Announcements: the push direction (EntropyMood.PUSH_*) last spoken for the
+# current and the predicted value, and the countdowns until the next check.
+var _spoken_current: int = EntropyMood.PUSH_NONE
+var _spoken_predicted: int = EntropyMood.PUSH_NONE
+var _settle_current: float = -1.0
+var _settle_predicted: float = -1.0
+## advice_inline() as of the last layout.
+var _inline_laid_out: bool = false
 
 
 func _init() -> void:
@@ -39,7 +84,7 @@ func _ready() -> void:
 
 
 ## Copies the thresholds and the current chaos from a level's EntropyManager
-## (no animation).
+## (no animation, no announcement, no prediction).
 func configure(entropy: EntropyManager) -> void:
 	if entropy == null:
 		return
@@ -47,18 +92,26 @@ func configure(entropy: EntropyManager) -> void:
 	equilibrium_max = entropy.equilibrium_max
 	overload_threshold = entropy.overload_threshold
 	stagnation_threshold = entropy.stagnation_threshold
+	_predicted = NAN
+	# A level that starts outside the zone says so (once settled); one that
+	# starts inside says nothing.
+	_spoken_current = EntropyMood.PUSH_NONE
+	_spoken_predicted = EntropyMood.PUSH_NONE
+	_settle_predicted = -1.0
 	set_chaos(entropy.chaos, false)
 
 
 ## Shows `value` (0-100). With `animate` the bars glide there, unless reduced
 ## motion is on.
 func set_chaos(value: float, animate: bool = true) -> void:
+	if is_nan(value):
+		return
 	_target = clampf(value, GameTypes.CHAOS_MIN, GameTypes.CHAOS_MAX)
 	if not animate or ThemePalette.reduced_motion() or not is_inside_tree():
 		_shown = _target
-		set_process(false)
-	else:
-		set_process(not is_equal_approx(_shown, _target))
+	if balance_hints:
+		_settle_current = ANNOUNCE_SETTLE_SEC
+	_update_processing()
 	_update_accessibility()
 	queue_redraw()
 
@@ -68,9 +121,40 @@ func get_chaos() -> float:
 	return _target
 
 
+## Shows where the planned pulse would leave chaos (0-100). NaN clears it.
+func set_predicted(value: float) -> void:
+	var cleaned: float = NAN if is_nan(value) else clampf(value, GameTypes.CHAOS_MIN, GameTypes.CHAOS_MAX)
+	if is_same_value(cleaned, _predicted):
+		return
+	_predicted = cleaned
+	if balance_hints and not is_nan(cleaned):
+		_settle_predicted = ANNOUNCE_SETTLE_SEC
+	_update_processing()
+	_update_accessibility()
+	queue_redraw()
+
+
+## Removes the predicted marker (during a replay, or with nothing to show).
+func clear_predicted() -> void:
+	set_predicted(NAN)
+	_settle_predicted = -1.0
+
+
+## The predicted chaos, or NaN when there is none.
+func get_predicted() -> float:
+	return _predicted
+
+
 ## True when the shown value is inside the equilibrium zone.
 func in_equilibrium() -> bool:
 	return _target >= equilibrium_min and _target <= equilibrium_max
+
+
+## Which way the player should push chaos now (EntropyMood.PUSH_*), judged
+## on the prediction when there is one, else on the current value.
+func advice() -> int:
+	var value: float = _target if is_nan(_predicted) else _predicted
+	return EntropyMood.push(value, equilibrium_min, equilibrium_max)
 
 
 ## "Chaos 45 percent, Order 55 percent. Equilibrium zone 30 to 70."
@@ -80,25 +164,139 @@ func describe() -> String:
 	]
 
 
+## The advice in words: "More order needed.", "More chaos needed.", "In
+## balance." (the arrow row says the same with a shape).
+static func advice_text(direction: int) -> String:
+	match direction:
+		EntropyMood.PUSH_ORDER:
+			return "More order needed."
+		EntropyMood.PUSH_CHAOS:
+			return "More chaos needed."
+	return "In balance."
+
+
 ## Re-reads font scale and colours.
 func apply_theme() -> void:
 	var label_size: int = ThemePalette.font_size(14)
-	custom_minimum_size = Vector2(200.0, float(label_size) + float(ThemePalette.font_size(12)) * 1.4 + 52.0)
+	var small: int = ThemePalette.font_size(12)
+	var height: float = float(label_size) + float(small) * 1.4 + 52.0
+	if balance_hints:
+		height += PREDICTION_GAP
+		if not advice_inline():
+			height += float(small) * 1.5 + 6.0
+	custom_minimum_size = Vector2(200.0, height)
 	queue_redraw()
+
+
+## True when the advice fits on the zone legend's line at the current width
+## (the widest advice and the widest "next" value are measured, so the
+## height does not change with the value).
+func advice_inline() -> bool:
+	if not balance_hints or size.x < 20.0:
+		return false
+	var face: Font = ThemePalette.font()
+	var small: int = ThemePalette.font_size(12)
+	var legend_w: float = face.get_string_size("zone %d-%d" % [roundi(equilibrium_min), roundi(equilibrium_max)], HORIZONTAL_ALIGNMENT_LEFT, -1.0, small).x
+	var next_w: float = face.get_string_size("next 100%", HORIZONTAL_ALIGNMENT_LEFT, -1.0, small).x
+	var advice_w: float = _advice_width("more order", small)
+	# The advice is centred: each side needs room for the wider neighbour.
+	return advice_w + 2.0 * (maxf(legend_w, next_w) + 10.0) <= size.x
+
+
+func _advice_width(words: String, font_size: int) -> float:
+	var icon: float = float(font_size)
+	return icon * 1.6 + 6.0 + ThemePalette.font().get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_RESIZED and balance_hints:
+		var inline: bool = advice_inline()
+		if inline != _inline_laid_out:
+			_inline_laid_out = inline
+			apply_theme()
+
+
+func is_same_value(a: float, b: float) -> bool:
+	if is_nan(a) or is_nan(b):
+		return is_nan(a) and is_nan(b)
+	return is_equal_approx(a, b)
 
 
 func _process(delta: float) -> void:
-	_shown = move_toward(_shown, _target, ANIMATION_SPEED * delta * maxf(1.0, absf(_target - _shown) / 10.0))
-	queue_redraw()
-	if is_equal_approx(_shown, _target):
-		_shown = _target
-		set_process(false)
+	if not is_equal_approx(_shown, _target):
+		_shown = move_toward(_shown, _target, ANIMATION_SPEED * delta * maxf(1.0, absf(_target - _shown) / 10.0))
+		if is_equal_approx(_shown, _target):
+			_shown = _target
+		queue_redraw()
+	if _settle_current >= 0.0:
+		_settle_current -= delta
+		if _settle_current < 0.0:
+			_announce_current()
+	if _settle_predicted >= 0.0:
+		_settle_predicted -= delta
+		if _settle_predicted < 0.0:
+			_announce_predicted()
+	_update_processing()
+
+
+func _update_processing() -> void:
+	var animating: bool = not is_equal_approx(_shown, _target)
+	var waiting: bool = balance_hints and (_settle_current >= 0.0 or _settle_predicted >= 0.0)
+	set_process(animating or waiting)
+
+
+func _announce_current() -> void:
+	var direction: int = EntropyMood.push(_target, equilibrium_min, equilibrium_max)
+	if direction == _spoken_current:
+		return
+	_spoken_current = direction
+	var text: String = "Chaos %d percent, " % roundi(_target)
+	match direction:
+		EntropyMood.PUSH_ORDER:
+			text += "above the equilibrium zone. More order needed."
+		EntropyMood.PUSH_CHAOS:
+			text += "below the equilibrium zone. More chaos needed."
+		_:
+			text += "back inside the equilibrium zone."
+	_say(text)
+
+
+func _announce_predicted() -> void:
+	if is_nan(_predicted):
+		return
+	var direction: int = EntropyMood.push(_predicted, equilibrium_min, equilibrium_max)
+	if direction == _spoken_predicted:
+		return
+	_spoken_predicted = direction
+	var text: String = "After this pulse chaos would be %d percent, " % roundi(_predicted)
+	match direction:
+		EntropyMood.PUSH_ORDER:
+			text += "above the equilibrium zone. More order needed."
+		EntropyMood.PUSH_CHAOS:
+			text += "below the equilibrium zone. More chaos needed."
+		_:
+			text += "inside the equilibrium zone."
+	_say(text)
+
+
+func _say(text: String) -> void:
+	# A hidden gauge (a level without entropy) says nothing.
+	if not is_inside_tree() or not is_visible_in_tree():
+		return
+	var events: Node = get_tree().root.get_node_or_null(^"GameEvents")
+	if events != null and events.has_signal(&"announce"):
+		events.emit_signal(&"announce", text)
 
 
 func _update_accessibility() -> void:
 	var state: String = "Inside the equilibrium zone." if in_equilibrium() else "Outside the equilibrium zone."
 	accessibility_name = describe()
-	accessibility_description = "%s Overload at %d, stasis at %d." % [state, roundi(overload_threshold), roundi(stagnation_threshold)]
+	var description: String = state
+	if balance_hints:
+		if not is_nan(_predicted):
+			description += " After this pulse: chaos %d percent." % roundi(_predicted)
+		description += " " + advice_text(advice())
+	accessibility_description = "%s Overload at %d, stasis at %d." % [description, roundi(overload_threshold), roundi(stagnation_threshold)]
 
 
 func _draw() -> void:
@@ -119,7 +317,9 @@ func _draw() -> void:
 	draw_string(face, Vector2(0.0, baseline), chaos_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, label_size, chaos_color.lightened(0.25))
 	draw_string(face, Vector2(0.0, baseline), order_text, HORIZONTAL_ALIGNMENT_RIGHT, width, label_size, order_color.lightened(0.3))
 
-	var top: float = float(label_size) + 8.0
+	# With hints, room above the bars for the prediction diamond, so it never
+	# touches the CHAOS / ORDER labels (at 0 or 100 it sits under them).
+	var top: float = float(label_size) + 8.0 + (PREDICTION_GAP if balance_hints else 0.0)
 	var bar_height: float = 13.0
 	var gap: float = 4.0
 	var meet: float = width * _shown / GameTypes.CHAOS_MAX
@@ -154,16 +354,82 @@ func _draw() -> void:
 	draw_line(Vector2(overload_x, tick_top), Vector2(overload_x, tick_bottom), ThemePalette.danger(), 3.0)
 	draw_line(Vector2(stasis_x, tick_top), Vector2(stasis_x, tick_bottom), ThemePalette.muted().lightened(0.3), 3.0)
 
+	# Predicted value: a hollow diamond above the bars and a dotted line down.
+	var has_prediction: bool = balance_hints and not is_nan(_predicted)
+	if has_prediction:
+		var px: float = clampf(width * _predicted / GameTypes.CHAOS_MAX, 5.0, width - 5.0)
+		var predicted_in: bool = _predicted >= equilibrium_min and _predicted <= equilibrium_max
+		var predicted_color: Color = good.lightened(0.2) if predicted_in else text_color
+		ThemePalette.draw_dotted_line(self, Vector2(px, tick_top), Vector2(px, tick_bottom), predicted_color, 1.5, 3.0, 3.0)
+		_draw_diamond(Vector2(px, tick_top - 1.0), 5.5, predicted_color)
+
 	# Marker at the current value.
 	var marker_color: Color = good if (_shown >= equilibrium_min and _shown <= equilibrium_max) else text_color
 	draw_line(Vector2(meet, tick_top), Vector2(meet, tick_bottom), marker_color, 2.0)
 	ThemePalette.draw_arrow_head(self, Vector2(meet, tick_bottom - 1.0), Vector2.UP, 8.0, 12.0, marker_color)
 
-	# Zone legend.
+	# Zone legend (and, with hints, the predicted value beside it).
 	var small: int = ThemePalette.font_size(12)
 	var legend_y: float = tick_bottom + 9.0 + face.get_ascent(small)
 	var legend: String = "zone %d-%d" % [roundi(equilibrium_min), roundi(equilibrium_max)]
-	draw_string(face, Vector2(0.0, legend_y), legend, HORIZONTAL_ALIGNMENT_CENTER, width, small, good)
+	if not balance_hints:
+		draw_string(face, Vector2(0.0, legend_y), legend, HORIZONTAL_ALIGNMENT_CENTER, width, small, good)
+	else:
+		var next_text: String = "next %d%%" % roundi(_predicted) if has_prediction else ""
+		var fitted: int = small
+		while fitted > 8 and face.get_string_size(legend + "    " + next_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fitted).x > width:
+			fitted -= 1
+		draw_string(face, Vector2(0.0, legend_y), legend, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fitted, good)
+		if has_prediction:
+			draw_string(face, Vector2(0.0, legend_y), next_text, HORIZONTAL_ALIGNMENT_RIGHT, width, fitted, text_color)
+		if advice_inline():
+			var icon: float = float(small)
+			_draw_advice(legend_y - (face.get_ascent(small) - face.get_descent(small)) * 0.5 - icon * 0.6, small)
+		else:
+			_draw_advice(legend_y + float(small) * 0.45 + 4.0, small)
 
 	if has_focus():
 		draw_rect(Rect2(Vector2(-3.0, -3.0), size + Vector2(6.0, 6.0)), ThemePalette.focus(), false, 2.0)
+
+
+# The advice row: a pictogram (arrow left / arrow right / "=") and words.
+func _draw_advice(row_top: float, font_size: int) -> void:
+	var face: Font = ThemePalette.font()
+	var direction: int = advice()
+	var words: String = "in balance"
+	var tint: Color = ThemePalette.good()
+	if direction == EntropyMood.PUSH_ORDER:
+		words = "more order"
+		tint = ThemePalette.order_color().lightened(0.35)
+	elif direction == EntropyMood.PUSH_CHAOS:
+		words = "more chaos"
+		tint = ThemePalette.chaos_color().lightened(0.3)
+	var icon: float = float(font_size)
+	var text_width: float = face.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x
+	var total: float = icon * 1.6 + 6.0 + text_width
+	var left: float = maxf(0.0, (size.x - total) * 0.5)
+	var mid_y: float = row_top + icon * 0.6
+	var shaft_from: Vector2 = Vector2(left, mid_y)
+	var shaft_to: Vector2 = Vector2(left + icon * 1.6, mid_y)
+	var line_width: float = maxf(2.0, icon * 0.14)
+	if direction == EntropyMood.PUSH_ORDER:
+		draw_line(shaft_from + Vector2(icon * 0.5, 0.0), shaft_to, tint, line_width)
+		ThemePalette.draw_arrow_head(self, shaft_from, Vector2.LEFT, icon * 0.6, icon * 0.8, tint)
+	elif direction == EntropyMood.PUSH_CHAOS:
+		draw_line(shaft_from, shaft_to - Vector2(icon * 0.5, 0.0), tint, line_width)
+		ThemePalette.draw_arrow_head(self, shaft_to, Vector2.RIGHT, icon * 0.6, icon * 0.8, tint)
+	else:
+		var bar: float = icon * 0.18
+		draw_line(shaft_from + Vector2(icon * 0.2, -bar), shaft_to - Vector2(icon * 0.2, bar), tint, line_width)
+		draw_line(shaft_from + Vector2(icon * 0.2, bar), shaft_to - Vector2(icon * 0.2, -bar), tint, line_width)
+	var baseline: float = mid_y + (face.get_ascent(font_size) - face.get_descent(font_size)) * 0.5
+	draw_string(face, Vector2(shaft_to.x + 6.0, baseline), words, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, tint)
+
+
+func _draw_diamond(center: Vector2, radius: float, tint: Color) -> void:
+	var points: PackedVector2Array = PackedVector2Array([
+		center + Vector2(0.0, -radius), center + Vector2(radius, 0.0),
+		center + Vector2(0.0, radius), center + Vector2(-radius, 0.0), center + Vector2(0.0, -radius),
+	])
+	draw_polyline(points, Color(0.0, 0.0, 0.0, 0.6), 4.0)
+	draw_polyline(points, tint, 2.0)

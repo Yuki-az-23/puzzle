@@ -4,7 +4,7 @@
   "name": "Colour Shift",
   "world": 4,
   "intro": "Divided pieces shift one step along the colour cycle: red, blue, green, yellow, then back to red. A collector rejects colours it does not accept, so make the colour each collector wants.",
-  "hint": "No source can feed the collector nearest to it: yellow is the colour that turns into red.",
+  "hint": "No source can feed the collector nearest to it: yellow is the colour that turns into red. Red fires on the first pulse and yellow on the second, and every operator still in the tray at the end scores 50.",
   "tutorial": [
     {
       "caption": "[red:Red] pieces | shift to [blue:blue]",
@@ -52,12 +52,12 @@
     "divider": 2
   },
   "sources": [
-    {"position": [0, 2], "type": "red", "direction": "right", "density": 4, "wave": [1, 1]},
-    {"position": [0, 6], "type": "yellow", "direction": "right", "density": 4, "wave": [1, 1]}
+    {"position": [0, 2], "type": "red", "direction": "right", "density": 4, "wave": [1, 0]},
+    {"position": [0, 6], "type": "yellow", "direction": "right", "density": 4, "wave": [0, 2]}
   ],
   "collection_zones": [
-    {"position": [3, 0], "accepts": ["red"], "required": 4},
-    {"position": [6, 8], "accepts": ["blue"], "required": 4}
+    {"position": [3, 0], "accepts": ["red"], "required": 2},
+    {"position": [6, 8], "accepts": ["blue"], "required": 2}
   ],
   "obstacles": [
     {"position": [3, 4], "type": "wall"}
@@ -71,16 +71,23 @@
   },
   "turns": 2,
   "stars": {
-    "1_star": 40,
-    "2_star": 80,
-    "3_star": 115
+    "1_star": 60,
+    "2_star": 105,
+    "3_star": 145
   },
+  "_design": "Colour cycle: red divides into red + blue, yellow into yellow + red, and each collector takes one colour, so neither source can feed the collector nearest to it. R1: one red d4 -> Divider [6,2] down sends its blue piece to [6,8] (the red piece is lost) -> 46. R2 (new: yellow wakes): two yellow d4 -> Divider [5,6] up, Adder [5,0] left gathers the two red pieces into one d4 for [3,0] -> 54. Every routing that serves both streams is static-winnable with two Dividers (110 points with one Adder, 60 with both, 2 or 1 star). The stored solution moves the one Divider from the red to the yellow stream before R2 and ends with an Adder and a Divider in the tray: 20 + 40 + 100 = 160. Chaos only climbs +6 to +8 a turn, far from both edges. Required 2 of 4 red and 2 of 2 blue; no route without a Divider delivers anything. Stars 60/105/145 = 38/66/91% of 160.",
   "solution": [
     {
       "turn": 0,
       "actions": [
-        {"op": "place", "type": "divider", "pos": [6, 2], "dir": "down"},
-        {"op": "place", "type": "divider", "pos": [5, 6], "dir": "up"},
+        {"op": "place", "type": "divider", "pos": [6, 2], "dir": "down"}
+      ]
+    },
+    {
+      "turn": 1,
+      "actions": [
+        {"op": "move", "from": [6, 2], "to": [5, 6]},
+        {"op": "rotate", "pos": [5, 6], "dir": "up"},
         {"op": "place", "type": "adder", "pos": [5, 0], "dir": "left"}
       ]
     }

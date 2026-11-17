@@ -29,6 +29,10 @@ extends RefCounted
 ##                   kind: String, text: String}]   for the board, from every
 ##                           mistake that has cells (not only the shown ones)
 ##   has_reference: bool     the stored solution could be played
+##   pattern: Dictionary     the combo or operator sequence the best known play
+##                           completes and this attempt missed (MissedPattern,
+##                           src/systems/missed_pattern.gd); {} on 3 stars or
+##                           when nothing was missed
 ##
 ## MISTAKE: {kind: String (KIND_*), turn: int (first turn, 1-based; 0 = the
 ## whole level), turns: Array[int], turn_text: String ("on turns 1-3"),
@@ -49,6 +53,7 @@ extends RefCounted
 const GameTypes := preload("res://src/systems/game_types.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
 const GameSession := preload("res://src/systems/game_session.gd")
+const MissedPattern := preload("res://src/systems/missed_pattern.gd")
 
 ## At most this many mistakes are listed; the rest are counted in `more`.
 const MAX_SHOWN: int = 6
@@ -167,6 +172,7 @@ static func analyse(level: LevelData, attempt: Dictionary) -> Dictionary:
 	var gaps: Array[Dictionary] = _turn_gaps(attempt, reference)
 	result["turn_gaps"] = gaps
 	result["turn_gap_text"] = _turn_gap_text(gaps)
+	result["pattern"] = MissedPattern.find(level, attempt)
 	return result
 
 
@@ -176,6 +182,7 @@ static func empty_result() -> Dictionary:
 		"full_score": false, "won": false, "outcome": "", "score": 0, "stars": 0,
 		"star_line": "", "mistakes": [], "more": 0, "more_text": "", "total": 0,
 		"turn_gaps": [], "turn_gap_text": "", "markers": [], "has_reference": false,
+		"pattern": {},
 	}
 
 

@@ -3,8 +3,8 @@
   "number": 10,
   "name": "Balance Act",
   "world": 2,
-  "intro": "Boss: five waves and a gauge that is already running warm. Streams kept apart deliver the most density; streams merged into one mass and collapsed calm the grid the most, and you will need both.",
-  "hint": "An Adder merges junk too, and three junk particles merged are too big to shatter: on that turn, merge the reds where their paths cross and keep your Adders off the bottom row.",
+  "intro": "Boss: five waves, two red streams and blue junk. Keep the streams apart and refine both for the most points; merging them into one mass is calmer but delivers less. End inside the green band.",
+  "hint": "Keep the two red streams apart and refine both in one Subtractor next to the collector. Junk merged into a stack of three survives the Subtractor and heats the gauge.",
   "tutorial": [
     {
       "caption": "Apart: | more density [good:delivered]",
@@ -48,45 +48,37 @@
     "divider": 0
   },
   "sources": [
-    {"position": [5, 0], "type": "red", "direction": "down", "density": 1, "wave": [3, 4, 4, 3, 4]},
-    {"position": [0, 5], "type": "red", "direction": "right", "density": 1, "wave": [2, 4, 2, 3, 3]},
-    {"position": [4, 7], "type": "blue", "direction": "right", "density": 1, "wave": [1, 2, 3, 1, 2]}
+    {"position": [5, 0], "type": "red", "direction": "down", "density": 1, "wave": [3, 4, 4, 4, 4]},
+    {"position": [0, 5], "type": "red", "direction": "right", "density": 1, "wave": [2, 4, 3, 3, 4]},
+    {"position": [4, 7], "type": "blue", "direction": "right", "density": 1, "wave": [1, 2, 3, 3, 2]}
   ],
   "collection_zones": [
-    {"position": [7, 7], "accepts": ["red"], "required": 25}
+    {"position": [7, 7], "accepts": ["red"], "required": 16}
   ],
   "obstacles": [],
   "entropy": {
     "equilibrium_min": 30,
-    "equilibrium_max": 70,
+    "equilibrium_max": 76,
     "overload_threshold": 95,
     "stagnation_threshold": 5,
-    "start": 56
+    "start": 36
   },
   "turns": 5,
-  "required_combos": ["perfect_loop"],
   "stars": {
-    "1_star": 830,
-    "2_star": 1660,
-    "3_star": 2500
+    "1_star": 1150,
+    "2_star": 1900,
+    "3_star": 2650
   },
-  "_design": "Boss: the merge-or-apart decision of level 8 under a chaos budget, with junk that punishes the wrong layout. Both red streams reach [5,5] in step 5. Merged there and collapsed (Adder [5,5], Subtractor on the bottom row) a turn is calm but delivers little; kept apart (Adders [6,5] down and [5,7] right, Subtractor [6,7] right) it delivers everything refined and costs 2 to 5 more chaos. Waves (column, row, junk): 3+2+1, 4+4+2, 4+2+3, 3+3+1, 4+3+2. Always merged delivers 17 of the 25 required. Always apart ends at 77: on the turn with three junk the Adder at [5,7] fuses them into a density 3 that the Subtractor refines instead of shattering, and it is lost at the collector. Leaving only that turn wrong still ends at 74. The stored line merges on turns 0 and 2 (on turn 2 with both Adders off the bottom row: [5,5] right, [6,5] down) and moves one Adder per turn: chaos 55, 60, 60, 62, 66. A third arrangement, one stream refined and the other sent home unrefined down column 7, is safe against the junk and costs 3 to 7 chaos; used on turn 2 it gives the best line, 2770, which ends at exactly 70. Used on every turn it ends at 78. Search over all layouts of up to 3 operators, all turn combinations: every winning line ends between 66 and 70 and scores 2590 to 2770, so winning at all is the 3-star performance here.",
+  "_design": "Boss: everything World 2 taught on one board. Two red streams (column from [5,0], row from [0,5]) both pass [5,5] in step 5; blue junk runs along the bottom row into the red-only collector at [7,7]. Waves (column, row, junk): 3+2+1, 4+4+2, 4+3+3, 4+3+3, 4+4+2, so every round asks more (no flat round). The natural layout keeps the streams apart: Adder [5,7] right merges the column, Adder [6,5] down turns the row, Subtractor [6,7] right refines both and shatters junk pairs. Held all level it wins 2730, 3 stars, ending at 64. Its one weak turn is the first: two reds on the row merge into a pair that shatters, so the stored line opens with the row Adder at [7,5] (the row goes home unrefined, nothing lost) and moves it to [6,5] on turn 1: 2770, chaos 39, 44, 52, 60, 65 against a zone of 30-76 (11 inside the top edge, 30 below overload). On turns 2 and 3 the Adder at [5,7] fuses three junk into a density 3 that survives the Subtractor and is lost; that costs chaos, not the level. Merging both streams at [5,5] into one mass (Adder [5,5] down, Subtractor [5,7] right) is the calm line: chaos ends 43, 19 of 35 delivered, 1940. Required is 16, so every sensible refining layout wins; Adders without the Subtractor overload. Exhaustive search over all layouts of up to 3 operators: 89 static layouts win (12 different outcomes, 660 to 2730 points, final chaos 43 to 75); best line found 2970 overheats on purpose on turn 2 to end near the top edge for the near-miss bonus. Stars from 2970: 1150 / 1900 / 2650.",
   "solution": [
     {
       "turn": 0,
       "actions": [
-        {"op": "place", "type": "adder", "pos": [5, 5], "dir": "down"},
         {"op": "place", "type": "adder", "pos": [5, 7], "dir": "right"},
-        {"op": "place", "type": "subtractor", "pos": [6, 7], "dir": "right"}
+        {"op": "place", "type": "subtractor", "pos": [6, 7], "dir": "right"},
+        {"op": "place", "type": "adder", "pos": [7, 5], "dir": "down"}
       ]
     },
-    {"turn": 1, "actions": [{"op": "move", "from": [5, 5], "to": [6, 5]}]},
-    {
-      "turn": 2,
-      "actions": [
-        {"op": "move", "from": [5, 7], "to": [5, 5]}
-      ]
-    },
-    {"turn": 3, "actions": [{"op": "move", "from": [5, 5], "to": [5, 7]}]}
+    {"turn": 1, "actions": [{"op": "move", "from": [7, 5], "to": [6, 5]}]}
   ]
 }

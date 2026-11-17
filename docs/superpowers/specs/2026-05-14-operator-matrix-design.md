@@ -112,6 +112,8 @@ Before each turn, the UI shows:
 - Which source zones they'll enter from
 - This allows strategic placement before committing
 
+The HUD shows this once, per source: one chip per emitting source with the particle shape in its type colour, the count, the density when above 1, the source number and the travel direction (`src/ui/wave_preview.gd`). Its heading is the wave readout right above it (15.14): "NEXT WAVE 4 of 5" while planning, "THIS WAVE 4 of 5" while that wave's pulse is replayed (the chips then show what was emitted), "WAVES all 5 done" with "No more waves." once the level is over. The source cells on the grid also show their next count. There is no second, per-type list and no separate turn counter: a turn is a wave.
+
 ---
 
 ## 6. Entropy System
@@ -350,11 +352,14 @@ Main (Control)
 │   ├── ParticleLayer (Node2D) — particles render here
 │   └── OperatorLayer (Control) — operators render here
 ├── HUD (Control)
-│   ├── LevelInfo (HBoxContainer)
+│   ├── LevelLabel (Label)
+│   ├── ScoreDisplay (HFlowContainer) — score, stars with their score marks
+│   ├── ComboGoals (Custom Control) — required combos (15.14)
 │   ├── EntropyGauge (Custom Control)
-│   ├── WavePreview (HBoxContainer)
-│   ├── OperatorTray (HBoxContainer)
-│   └── ScoreDisplay (HBoxContainer)
+│   ├── WaveIndicator (Custom Control) — the one wave / turn readout (15.14)
+│   ├── WavePreview (HBoxContainer) — the wave per source (5.3)
+│   ├── ZoneProgress (VBoxContainer) — one row per collector
+│   └── OperatorTray (HBoxContainer)
 ├── CascadeManager (Node) — orchestrates cascade resolution
 ├── ScoreManager (Node) — tracks scoring, combos, stars
 ├── LevelManager (Node) — loads levels, manages progression
@@ -758,3 +763,83 @@ Replaces the plain intro paragraph at level start (extends 12 and 14). The forma
 **Controls.** The player sets the pace; nothing advances on its own (only the second caption part waits for its cue inside a step). Next: the Next button, Confirm on it, Move right, or a tap on the still picture; after the last step it closes. Back: the Back button or Move left. Replay: the Replay button or Move up / Move down. Skip: the Skip button or Back (Escape), which closes the tutorial and stays on the board. A tap on a moving picture shows its end at once. Keys are InputMap actions, so W A S D and rebound keys work, and every button and key cap names the key as bound right now, also when the bindings change while it is open. Closing puts the focus on the grid.
 
 **Accessibility.** Emphasised words carry a picture and an underline as well as a colour. With reduced motion every step is a still picture of the demo's end with the whole caption, and Replay is off; switching it on while a step moves stops the step at once. The screen reader hears the level's intro sentence once per opening, then each step once ("Step 2 of 5: …" with the caption as a sentence and a description of the picture, from the step's `alt` or from what the demo's simulation did). Font scale up to 2.0, high contrast and the colour-blind palettes are followed; at the smallest layout (1280×720 logical) the panel and its buttons stay on screen and left of the HUD, and the caption shrinks to fit at most three lines.
+
+### 15.11 What went wrong
+
+Extends 12 and 14. Every result that is not a full score (a failure, or a win with fewer than 3 stars) explains the mistakes of *this* attempt, so the player knows what to change on Retry. The analysis is `src/systems/attempt_analysis.gd` (pure, unit-tested); the result screen is `src/menus/level_complete.gd`; the board markers are in `src/main/game_board.gd`, with a toggle in `src/ui/hud.gd` and the pictograms in `src/ui/mistake_pictogram.gd`.
+
+**The attempt record.** `GameSession` keeps a plain digest of every committed turn (`turn_records`): the arrangement of operators, the score and its parts, particles lost grouped by reason and cell, density destroyed by the cap of 9, the operator history of every particle that was collected or lost, combos triggered, delivery per collector, and chaos before and after. It is a digest, not the event log, so memory stays bounded. Previews are not recorded. `get_attempt_record()` returns it with the outcome, so the analysis needs no scene tree.
+
+**Mistakes.** The analysis compares the record with the level's rules and with the stored solution played headlessly as the best known play. The kinds: collector short, required combo missing, overload, stasis, chaos out of balance, hit a wall, left the grid, wrong collector, timed out, spilled over a collector's cap, combo left half done (one operator of a chain short), optional combo missed, perfect bonus missed, near miss, more operators than needed, operator never used. Each mistake carries its turn(s), the cells it happened on (when it has any), an estimated cost in points, what happened and what to try.
+
+**Ranking.** Mistakes that cost the win come first, then by estimated cost, then by turn, kind and cell, so the same attempt always gives the same list. Repeats of one mistake on one cell are merged ("on turns 1-3"). At most 6 are listed; the rest are counted ("And 2 more smaller mistakes."). A line says how far the score is from the next star, and another names the turns that scored less than the best known play.
+
+**No spoilers.** The stored solution is used only for numbers (scores per turn, stock left) and for which combos and operator types are reachable. Its placements, directions and cells never appear: every cell named comes from the attempt itself or from the level's collectors. A half-done combo may name the operator type that completes it, which the public combo table already tells.
+
+**Result screen.** A "What went wrong" section replaces the generic failure reasons (they remain the fallback when nothing specific is found). Each mistake is a row with a pictogram (a distinct shape per kind, never colour alone), a heading ("Turn 2 - Hit a wall - About 60 points"), what happened and "Try: …". The section scrolls, fits at font scale 2.0 and follows high contrast. Every row takes the keyboard focus (Move up / Move down through the rows, then down to the buttons) and is read when focused ("Mistake 1 of 3. …"). The screen announcement lists them most costly first. A 3-star win shows only "No mistakes."
+
+**Retry and show my mistakes.** When a mistake has cells, a button next to Retry restarts the level with markers on those cells: a dashed outline and the mistake's pictogram on a badge, drawn on the Overlay. A marker tied to a turn shows only while that turn is being planned. The HUD gets a "Show mistakes" / "Hide mistakes" toggle. A marked cell's accessibility description, and the keyboard cursor when it moves there, add the mistake ("Last attempt: hit a wall here on turn 2."). Markers follow high contrast and the colour-blind palettes, never animate (so reduced motion changes nothing), are hidden during a replay and after the level ends, survive Restart and resuming after Settings, and are dropped when the player goes to another level or leaves the board. Plain Retry starts without markers.
+
+### 15.12 Escalation and auto-pulse
+
+Extends 7 and 15.8. Every pulse round of a level must ask more than the round before it, so the round-1 arrangement cannot win the whole level. Across levels the curve climbs more steeply, and each level still teaches its section 7 mechanic. The measurement is in `tests/level_verifier.gd` (pure, unit-tested) and printed by `tests/verify_levels.gd`.
+
+**Demand of a round.** The demand of a round is the number of particles in its wave, their total density, the sources that emit, and the colours that emit. When entropy is on, it also includes the chaos after that round's pulse in the stored solution's run. Each round after the first gets one verdict:
+
+- *new*: a source or colour emits for the first time.
+- *more*: no total is lower and at least one is higher.
+- *shifted*: the totals are the same and some source emits more.
+- *tighter*: the wave is the same and the chaos after the pulse is higher.
+- *flat*: anything else, including any lower total. A flat round is a **warning**.
+
+**Static play.** The verifier replays the stored solution's round-1 arrangement, unchanged, for every round. If that reaches 3 stars, the level **fails**. Only a level with `"allow_static": true` is exempt, and only level 1 may set it; on a later level it is a warning. A static win below 3 stars is a warning. So is any other arrangement from the solution that reaches 3 stars when held from round 1. The report also counts how many rounds of the solution change the arrangement. This check uses the solution's own arrangements only; it does not search every possible static arrangement.
+
+**The solution is the best play.** A level's stored `solution` must be the best play found for every turn, not just a winning one. The on-board hints and the result screen's comparison (15.11) are computed from it.
+
+**Auto-pulse.** A level may set `"auto_pulse": {"plan_seconds": N}`, where N is an integer from 10 to 300. When it is set, the pulse fires by itself N seconds after planning starts, if the player has not fired it. Null or missing means the player always fires the pulse. N is the time at the Standard timer setting. A player setting must scale it longer or turn it off (14; WCAG 2.2.1 Timing Adjustable), and the countdown is shown and announced. The simulation and the verifier ignore time completely: a solution is verified the same with or without auto-pulse. Auto-pulse is for World 5 and, at most, the end of World 4. It starts generous and tightens gently.
+
+### 15.13 Chaos atmosphere and music
+
+Extends 6.1, 9 and 14. On a level with entropy the background, the reverb and the gauge tell the player how close chaos is to balance. The mapping is `src/systems/entropy_mood.gd` (pure, unit-tested); the background is `src/ui/entropy_backdrop.gd`, the reverb and music are in `src/systems/audio_manager.gd` and `src/systems/audio_synth.gd`, and the key schedule is `src/systems/music_key_cycle.gd`.
+
+**Mood position.** Chaos maps to one value from −1 to 1: −1 at or below the stagnation threshold, ±0.25 at the edges of the equilibrium band, 0 in its middle, +1 at or above the overload threshold, linear in between. A level without entropy is always 0 (neutral).
+
+**Background.** One shader on a ColorRect behind the board, hidden on levels without entropy. Order shows a still, rigid lattice in a cool tint; balance shows soft concentric rings that breathe on a 6 second cycle; chaos shows warped, drifting contour lines over a fixed grain in a warm tint. Each state has its own pattern, so it never relies on hue. It is dim (a few percent of luminance), changes well below one cycle per second and never flashes (WCAG 2.3.1). While planning it shows the predicted chaos after this pulse; during the replay it follows the replayed chaos, gliding. Reduced motion: a still image of the current value. High contrast: muted and desaturated. Colour-blind modes: desaturated tints and thicker pattern lines. Grid cells and HUD panels are opaque above it.
+
+**Reverb.** All sound goes Master ← Reverb ← SFX / Music, and the Reverb bus has an `AudioEffectReverb` made in code: dry and tight towards order, moderate in balance, wide and washy towards chaos (wet 0.03 / 0.09 / 0.26). It follows the replayed chaos and glides at 0.5 mood units per second, so it never jumps. Volume settings apply before it.
+
+**Balance indicator.** The HUD's gauge shows the band, the current value (a line with a solid arrow head), the predicted value after this pulse (a hollow diamond and "next n%"), and an advice row: a left arrow and "more order" above the band, a right arrow and "more chaos" below it, "=" and "in balance" inside. The screen reader hears when the current or the predicted value leaves or re-enters the band and which way to push, once the value has settled for 0.6 s.
+
+**Music in two keys.** The music flows between C major and F major (I ↔ IV). The drone, the pad and one bell layer exist in C (root C, B natural) and in F (root F, B flat) with the same lengths and swell times; the other bell layer uses only notes common to both keys and always plays. The two keys sit on the MusicC and MusicF buses and crossfade with an equal-power curve over 8 seconds: hold C, fade to F, hold F, fade to C, forever. A hold lasts 2 to 4 phrases of 8 seconds. In balance and order C, the home key, is held 4 phrases and F 2; as chaos rises the split tilts towards F. Both keys are always heard. The collect pluck uses the current key's major pentatonic (C D E G A or F G A C D), and the combo, perfect-turn, near-miss and level-complete chords are raised a fourth in F, so the effects stay consonant.
+
+### 15.14 Waves, time and the auto-pulse countdown
+
+Extends 8, 14 and 15.12. The rules are `src/systems/wave_clock.gd` (pure, unit-tested); the board's driver is `src/main/wave_pacer.gd`, and the HUD parts are `src/ui/wave_indicator.gd` and `src/ui/pulse_timer.gd`. Time is UI state only: `GameSession`, the cascade and the verifier never see it.
+
+**Wave indicator.** The HUD's one wave / turn readout is a single line: a heading, the wave number and one pip per wave ("NEXT WAVE 4 of 5" and five pips while planning, "THIS WAVE 4 of 5" while its pulse is replayed, "WAVES all 5 done" at the end). The heading titles the per-source wave list right under it (5.3); the indicator itself lists no particles. Pips differ by shape, never by colour alone: a done wave is a filled circle with a tick, the current wave a wide outlined pill (with a play arrow while it is replayed), an upcoming wave a hollow ring; they wrap onto a row of their own only when the panel is too narrow. The indicator is focusable; its accessibility name says the wave, whether it is next or running, how many are done and to come, and the timer ("Wave 4 of 5, next to pulse. 3 done, 1 to come. Planning time 12 seconds."); the wave list reads the particles per source. When a replay ends, the board makes one announcement: the turn result followed by the next wave ("Next: wave 3 of 4, 4 red circles and 3 blue squares."), so the next wave never replaces the turn result in the live region.
+
+**HUD fit.** At font scale 1.0 everything the player needs while playing (level name, score with the star marks, required combos, entropy gauge, wave readout and list, collectors, status line, operator tray, Rotate / Remove, timer, Pulse and the button row) fits a 1280x720 screen on every level without scrolling (`tests/ui/test_hud_layout_smoke.gd`). The info part of the panel scrolls only with a larger font scale or a shorter window; the controls under it never scroll. Under each of the three stars beside the score its mark is written small: "win" for the first star, then the 2-star and 3-star scores. A level with `required_combos` shows them under the score ("NEEDS" and each combo's name), each with a hollow ring until it has been triggered and a filled disc with a tick once done (`src/ui/combo_goals.gd`); the tooltip and the accessible description give the operator order of each combo.
+
+**Timing metric.** For each wave the board measures planning time (from the moment planning starts to the pulse) and replay time (from the pulse to the end of the replay). The clock stops while the game is held: the pause or Settings menu, the tutorial, a visible hint, any board dialog, the debug console, and a hidden or paused board. The HUD shows the running planning time small, beside a stopwatch pictogram ("Planning 0:12"). The replay banner adds a line with the wave's times. The times travel in the `timing` param to the result screen, which shows a "Time" section with one row per wave ("0:12 planning + 0:04 replay = 0:16", marked "(auto-pulse)" when the countdown fired it) and a total. They also travel in the board's resume state, so Settings does not reset them. Times are whole seconds when shown and spoken.
+
+**Auto-pulse countdown.** On a level with `"auto_pulse"` (15.12), each wave starts with a 2 second visible break ("Next wave in 2"), then the countdown runs. The HUD shows a ring that empties, the seconds left in the middle, a pulse pictogram (a warning triangle in the last 10 seconds) and the text "Auto-pulse in 0:23" / "Pulse in 0:08!", plus the timer setting in small print. With reduced motion the ring is replaced by the number and a static bar that steps in whole seconds. The screen reader hears the countdown when the first wave starts and at 10 and 5 seconds left; the last 3 seconds play a soft rising tick through `AudioManager.play_pitched` (the `countdown_tick` sound if it exists, else `ui_focus`). At zero the board calls its own `start_pulse()` exactly once; the clock leaves the planning phase on the first pulse, so a later tick, a pulse the player pressed in the same frame, or a resumed board cannot fire again. The player may always pulse early. The countdown pauses for every hold listed above and never runs during the tutorial. After a resume the countdown restarts with at least 10 seconds left.
+
+**Timer setting (WCAG 2.2.1).** Settings has "Auto-pulse timer": Standard (x1, the default), Long (x2), Very long (x4) and Off (I pulse myself). It is stored as `auto_pulse_timer` in the `accessibility` section of `settings.cfg`; an unknown value falls back to Standard with a warning. A change applies at once: the countdown gets its new length and keeps the time already counted. With Off, an auto-pulse level plays exactly like a normal level: no countdown, no break, and the plain planning clock.
+
+**Lifetime.** The pacer is a child of the board and is freed with it; leaving the level stops every timer.
+
+### 15.17 Hints are visual, tiered by distance, free
+
+Replaces the hint dialog of 12 and extends 15.11. The planner is `src/systems/hint_planner.gd` and the missed-pattern finder is `src/systems/missed_pattern.gd` (both pure, deterministic, unit-tested); the drawing is `src/ui/hint_overlay.gd`, driven by `src/main/game_board.gd`; the result block is in `src/menus/level_complete.gd`.
+
+**Planner.** For the turn being planned the planner compares the board with the stored solution's arrangement for that turn and lists the corrections: place a missing operator, remove an extra one, move one to another cell, replace its type, or turn it. Each correction is applied to a copy and previewed through `GameSession.preview_pulse()`; corrections are ranked by the points they add (then by kind and cell, so the order is stable). The distance to full score is the number of corrections plus the gap between the current preview and the solution's turn score. The search is bounded (a fixed number of previews, a few milliseconds on the largest level) and never changes the session.
+
+**Tiers.** BROAD shows the region where the best correction lies and the path of the particle it would fix, dotted, with a cross where it is lost or a ring where it is collected. CELL marks the cell (glow, dashed outline) and shows a ghost of the operator type. EXACT adds the direction arrow (and, for a move, an arrow from the operator's current cell). SOLVED is a check on the board when the arrangement already scores like the solution. The first press shows the tier that matches the distance (BROAD when several corrections are needed or the preview is far below the solution's turn score, CELL when it is close); each later press goes one tier further; a press after EXACT moves the keyboard cursor to the hinted cell. An edit recomputes the hint at the same tier. Escape, a pulse, the tutorial and the end of the level hide it.
+
+**Free.** Hints never change score, stars or saves. `GameSession.hints_used` counts presses and is in `get_summary()`. While a hint is visible the board's `hint_visible` is true, which holds the planning clock and the auto-pulse countdown (15.14).
+
+**No text.** The hint is never a paragraph. A small chip shows "Hint", one pip per tier, a Hide keycap and a Tutorial button. The level's `"hint"` string is only the screen-reader description of the Hint button and of the overlay. Each hint is announced briefly from the planner ("Hint: look along row 3.", "Hint: row 3, column 5, an Adder facing right."), and the hinted cell's description adds it.
+
+**Accessibility.** Shapes and outlines carry the meaning, never colour alone. The glow breathes slowly; with reduced motion everything is still. High contrast thickens every line; colour-blind palettes and font scale 2.0 are followed, and the chip stays on screen on the side away from the hinted cell.
+
+**Pattern you missed.** Every result below 3 stars adds a block under the mistakes: the operators of the pattern in order as pictograms (no arrows), its name (a combo name, or "Adder then Multiplier"), the points it would have added ("About 260 more points") and the kind of change in plain words ("Same operators, new order", "After the Multiplier, send the red circles through a Subtractor"). It is found by playing the stored solution headlessly and comparing the combos and operator chains of its collected particles with the attempt's. It names no cell and no direction. It is focusable, read when focused, and in the screen announcement. A 3-star result has none.

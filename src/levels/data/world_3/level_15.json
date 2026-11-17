@@ -3,8 +3,8 @@
   "number": 15,
   "name": "Controlled Explosion",
   "world": 3,
-  "intro": "Boss: four waves. Multipliers create the density you need but push chaos up, and the Subtractor calms it again. The gauge must end inside the equilibrium zone, so decide wave by wave how big to go.",
-  "hint": "Double a wave of three or five before merging it; a wave of six splits into threes on its own, and a density 4 particle should reach the Subtractor without touching a Multiplier.",
+  "intro": "Boss: four waves. Multipliers create the density you need but push chaos up, and the Subtractor calms it again. Between waves, add or remove one Multiplier to decide how big each wave goes: one or two such changes are enough. The gauge must end inside the equilibrium zone.",
+  "hint": "Double a wave of three or five before merging it; a wave of six splits into threes on its own, and a density 4 particle should reach the Subtractor without touching a Multiplier. Watch the predicted chaos before the last pulse.",
   "tutorial": [
     {
       "caption": "Double, merge, split, | then [subtractor:subtract]",
@@ -45,23 +45,23 @@
     {"position": [6, 0], "type": "blue", "direction": "down", "density": 6, "wave": [0, 1, 0, 1]}
   ],
   "collection_zones": [
-    {"position": [8, 7], "accepts": ["red", "blue"], "required": 34}
+    {"position": [8, 7], "accepts": ["red", "blue"], "required": 26}
   ],
   "obstacles": [],
   "entropy": {
     "equilibrium_min": 30,
-    "equilibrium_max": 70,
+    "equilibrium_max": 66,
     "overload_threshold": 95,
     "stagnation_threshold": 5,
-    "start": 42
+    "start": 34
   },
   "turns": 4,
   "stars": {
-    "1_star": 990,
-    "2_star": 1980,
-    "3_star": 2965
+    "1_star": 1240,
+    "2_star": 2070,
+    "3_star": 2790
   },
-  "_design": "Every wave wants a different chain, and chaos has room for +28 in total. Wave of 6: Adder, Multiplier, Subtractor gives two Refined 3s (6 density, chaos +4); doubling first would give 9 but costs +16. Wave of 3 with a blue 6: Multiplier, Adder, Multiplier, Subtractor turns 3 into 6 into two 3s, and blue joins at the Adder (it passes alone, one step earlier) and is split by the same Multiplier: 12 density, +6. Wave of 5: the same chain, 10 copies merge to 9 (one unit is lost to the cap), three 3s: 9 density, +13. Wave of 4 with a blue 6: a merged 4 would be split into 2 + 2 and shatter, so red goes Adder -> Subtractor down column 7 while blue is split on [6,7] and joins at the Subtractor: 10 density, +1. Total 37 of 34, chaos 42 -> 46 -> 52 -> 65 -> 66 (near-miss), score 535 + 970 + 715 + 1075 = 3295. The last wave may also be played the plain way (Adder, Subtractor: 7 density) for 2 stars. Exhaustive search with free re-arranging (all 4 operators): no win without the Subtractor, the Adder or a Multiplier; without a Quantum Collapse the best is 1910, with at most 3 operators on the board 2695.",
+  "_design": "Every wave wants a different chain. Wave of 6: Adder, Multiplier, Subtractor gives two Refined 3s (6 density, chaos +4); doubling first would give 9 but costs +16. Wave of 3 with a blue 6: Multiplier, Adder, Multiplier, Subtractor turns 3 into 6 into two 3s, and blue joins at the Adder (it passes alone, one step earlier) and is split by the same Multiplier: 12 density, +6. Wave of 5: the same chain, 10 copies merge to 9, three 3s: 9 density, +13. Wave of 4 with a blue 6: a merged 4 would be split into 2 + 2 and shatter, so red goes Adder -> Subtractor down column 7 while blue is split on [6,7] and joins at the Subtractor: 10 density, +1. Re-arranging is the lesson: the plain board (Adder [6,3] right, Multiplier [8,3] down, Subtractor [8,6] down) kept all level delivers 21 of the 26 required; adding the doubling Multiplier on [2,3] for wave 2 and keeping it ends at 67, just above the zone (the gauge's prediction shows it). One or two changes win: doubler from wave 2, removed for wave 4: 33 density, 2880, chaos 60 (3 stars); doubler from wave 3 only: 3030 at 63; doubler for wave 2 only: 2520 at 51. A static board also wins (red doubled on row 3, Adder [7,3] down, blue split on [6,7], Subtractor [7,7] right: 29 density, 2690, 2 stars, chaos 62). Two Multipliers in a row with no Subtractor deliver everything raw and end at 68 (fail). Stored solution (best known): the plain board, the doubler for waves 2 and 3, the column-7 chain for wave 4: 37 density, 535 + 970 + 715 + 875 = 3095, chaos 34 -> 38 -> 44 -> 57 -> 58 (8 inside 66; no near-miss). Stars 1240/2070/2790 (40/67/90% of 3095).",
   "solution": [
     {
       "turn": 0,

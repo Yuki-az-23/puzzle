@@ -100,6 +100,9 @@ var last_result: TurnResult = null
 var last_action_error: String = ""
 ## One digest per committed turn, in order (see _record_turn()). Plain data.
 var turn_records: Array[Dictionary] = []
+## How many times the player asked for a hint (spec 15.17). Hints are free:
+## this is only reported, it never changes score or stars.
+var hints_used: int = 0
 
 ## Debug: no win/loss evaluation. The level never ends; after the last turn
 ## the waves repeat from the start (turn_index modulo turns_total).
@@ -472,7 +475,7 @@ func operators_unused() -> int:
 ##  entropy_enabled: bool, combos: Array[String], combo_ids: Array[StringName],
 ##  zones: zone_progress(), collected_total, lost_total, perfect_turns,
 ##  turn_scores: Array[int], efficiency_bonus, near_miss_bonus,
-##  operators_unused, missing_required_combos: Array[StringName]}
+##  operators_unused, missing_required_combos: Array[StringName], hints_used}
 func get_summary() -> Dictionary:
 	var efficiency: int = 0
 	var near_miss: int = 0
@@ -503,7 +506,14 @@ func get_summary() -> Dictionary:
 		"near_miss_bonus": near_miss,
 		"operators_unused": operators_unused(),
 		"missing_required_combos": missing_required_combos(),
+		"hints_used": hints_used,
 	}
+
+
+## Counts one hint shown or made more specific (spec 15.17). Free: it never
+## touches score, stars or the phase.
+func note_hint_used() -> void:
+	hints_used += 1
 
 
 ## What AttemptAnalysis needs to explain this attempt, as plain data:

@@ -3,8 +3,9 @@
   "number": 24,
   "name": "The Gauntlet",
   "world": 5,
-  "intro": "Three waves, each harder than the last, and only one of each operator: rebuild your machine for every wave. Divider, Adder, Multiplier, Subtractor in a row is the Full Spectrum combo: it scores x5, but it heats the gauge.",
-  "hint": "The gauge has room for the hot four-operator chain only once, so decide which wave deserves it and answer the others with cooler combos.",
+  "intro": "Three waves from three sides, and one of each operator. Divider, Adder, Multiplier, Subtractor in a row is the Full Spectrum combo: it scores x5 but heats the gauge, so use it on one wave only. Moving an operator or two between waves is enough.",
+  "hint": "Keep the hot four-operator chain for the last wave. Give the blue wave a cooler combo: a Multiplier straight into the Subtractor.",
+  "_design": "Teaches rebuilding between waves under a chaos budget. Zone 40-60, start 49, overload 65. Each wave comes from a new source (red, then blue, then red and green). The Full Spectrum chain on column 9 held all level overloads on the blue wave (66). Best play (6580, ends 52, never above 52): red Divider, Adder, Subtractor on wave 1; add a Multiplier in front of the Subtractor for blue (Quantum Collapse cools); then rebuild the full chain down column 9 for the last wave. Lines with one or two changes win with 1 star (about 2-4 thousand points), and a few static routings win with 1 star, but no random layout wins. Required is 34 of 55 delivered by best play.",
   "tutorial": [
     {
       "caption": "Three waves, | each one harder",
@@ -46,9 +47,9 @@
     {"position": [9, 9], "accepts": ["red", "blue", "green", "yellow"], "required": 34}
   ],
   "obstacles": [],
-  "entropy": {"equilibrium_min": 46, "equilibrium_max": 54, "overload_threshold": 63, "stagnation_threshold": 37, "start": 48},
+  "entropy": {"equilibrium_min": 40, "equilibrium_max": 60, "overload_threshold": 65, "stagnation_threshold": 28, "start": 49},
   "turns": 3,
-  "stars": {"1_star": 2030, "2_star": 4070, "3_star": 6100},
+  "stars": {"1_star": 2600, "2_star": 4400, "3_star": 5900},
   "solution": [
     {"turn": 0, "actions": [
       {"op": "place", "type": "divider", "pos": [3, 4], "dir": "right"},

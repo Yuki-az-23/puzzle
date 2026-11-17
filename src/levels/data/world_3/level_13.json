@@ -3,8 +3,8 @@
   "number": 13,
   "name": "Quantum Collapse",
   "world": 3,
-  "intro": "A Subtractor halves a big particle, but it refines density 3 or 4 without loss. Split the big one with a Multiplier first, then subtract: that is a Quantum Collapse, and it doubles the turn's score.",
-  "hint": "One Subtractor can serve both streams if it stands where their roads meet; the small blue pairs must be merged before they reach it.",
+  "intro": "A Subtractor halves a big particle, but it refines density 3 or 4 without loss. Split the big one with a Multiplier first, then subtract: that is a Quantum Collapse, and it doubles the turn's score. The collector needs 50 of the 59 density units, so keep the big particles whole.",
+  "hint": "Blue density 2 particles shatter on their own, so merge them before the Subtractor. A merged blue 6 would be halved, and the operator that splits big particles into threes can serve more than one stream.",
   "tutorial": [
     {
       "caption": "A [subtractor:Subtractor] halves | a big particle",
@@ -22,7 +22,10 @@
         "grid_size": [6, 3],
         "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 9}],
         "collection_zones": [{"position": [5, 1], "accepts": ["red"], "required": 9}],
-        "operators": [{"type": "multiplier", "pos": [1, 1], "dir": "right"}, {"type": "subtractor", "pos": [3, 1], "dir": "right"}]
+        "operators": [
+          {"type": "multiplier", "pos": [1, 1], "dir": "right"},
+          {"type": "subtractor", "pos": [3, 1], "dir": "right"}
+        ]
       }
     },
     {
@@ -31,24 +34,34 @@
         "grid_size": [6, 3],
         "sources": [{"position": [0, 1], "type": "blue", "direction": "right", "density": 2, "wave": [2]}],
         "collection_zones": [{"position": [5, 1], "accepts": ["blue"], "required": 4}],
-        "operators": [{"type": "adder", "pos": [1, 1], "dir": "right"}, {"type": "subtractor", "pos": [3, 1], "dir": "right"}]
+        "operators": [
+          {"type": "adder", "pos": [1, 1], "dir": "right"},
+          {"type": "subtractor", "pos": [3, 1], "dir": "right"}
+        ]
+      }
+    },
+    {
+      "caption": "Six? [adder:Merge], [multiplier:split], | then [subtractor:subtract]",
+      "cue": "combo",
+      "demo": {
+        "grid_size": [7, 3],
+        "sources": [{"position": [0, 1], "type": "blue", "direction": "right", "density": 2, "wave": [3]}],
+        "collection_zones": [{"position": [6, 1], "accepts": ["blue"], "required": 6}],
+        "operators": [
+          {"type": "adder", "pos": [1, 1], "dir": "right"},
+          {"type": "multiplier", "pos": [3, 1], "dir": "right"},
+          {"type": "subtractor", "pos": [5, 1], "dir": "right"}
+        ]
       }
     }
   ],
   "grid_size": [9, 9],
-  "operators_available": {
-    "adder": 1,
-    "subtractor": 1,
-    "multiplier": 1,
-    "divider": 0
-  },
+  "operators_available": {"adder": 1, "subtractor": 1, "multiplier": 1, "divider": 0},
   "sources": [
-    {"position": [2, 0], "type": "red", "direction": "down", "density": 9, "wave": [1, 1, 1]},
-    {"position": [6, 0], "type": "blue", "direction": "down", "density": 2, "wave": [0, 2, 2]}
+    {"position": [2, 0], "type": "red", "direction": "down", "density": 9, "wave": [1, 1, 1, 2]},
+    {"position": [6, 0], "type": "blue", "direction": "down", "density": 2, "wave": [0, 2, 3, 2]}
   ],
-  "collection_zones": [
-    {"position": [8, 6], "accepts": ["red", "blue"], "required": 35}
-  ],
+  "collection_zones": [{"position": [8, 6], "accepts": ["red", "blue"], "required": 50}],
   "obstacles": [],
   "entropy": {
     "equilibrium_min": 30,
@@ -57,25 +70,38 @@
     "stagnation_threshold": 5,
     "start": 60
   },
-  "turns": 3,
-  "stars": {
-    "1_star": 820,
-    "2_star": 1640,
-    "3_star": 2450
-  },
-  "_design": "Red density 9 every turn, two blue density 2 from turn 1. Everything must arrive (9 + 13 + 13 = 35). Red: Multiplier then Subtractor in a straight line gives three Refined 3s (Quantum Collapse; a Subtractor alone leaves 5). Blue: the pair shatters unless an Adder merges it to 4 first (Perfect Loop). One Subtractor serves both when it stands where red's row meets blue's column. Per turn 615 + 100, then 905 + 100 twice: 2725, chaos 60 -> 59 -> 58 -> 57. Routes without the Subtractor (Multiplier or Adder as turners) add 7 to 11 chaos per turn and end above the zone. Exhaustive search with free re-arranging: no win without a Quantum Collapse, none without one of the three operator types; other winning routes exist (for example through row 1 and column 8) and partial plays score 1465 to 2515.",
+  "turns": 4,
+  "stars": {"1_star": 1700, "2_star": 2950, "3_star": 4250},
+  "_design": "Red density 9 comes down column 2 (wave 1,1,1,2), blue density 2 down column 6 from turn 2 (wave 0,2,3,2); one collector on the right edge needs 50 of the 59 density (9, 13, 15, 22), so a halved blue 6 or one shattered pair can be afforded, a halved red 9 every turn cannot (a Subtractor without a Multiplier first delivers 38 at most). Raw delivery without a Subtractor adds +1 chaos per particle and ends above 70. The obvious static board wins: Adder [6,2] down merges blue, Multiplier [2,6] right splits red into three 3s, Subtractor [6,6] right refines everything on row 6: 56 delivered (only the blue 6 of turn 3 is halved), 4210 points, chaos 52. Other static winners: the shared-Multiplier board (Multiplier [2,3] down, Adder [6,3] left, Subtractor [2,6] right) 3985 at 60, and Multiplier [2,1] right + Subtractor [8,1] down + Adder [6,6] right 3680 at 62. Stored solution (best known, 4415): the static board, except on turn 3, where blue 6 is sent left into the Multiplier on [2,1] (two 3s) and red 9 falls into it from above (three 3s), one Subtractor below refines all five (1150 instead of 945), then the static board again for turn 4 (the shared Multiplier would split the blue 4 into 2s that shatter). Scores 715 + 1005 + 1150 + 1545, chaos 60 -> 59 -> 58 -> 58 -> 56. 3 stars needs the turn-3 trick (the static board scores 95% of the best), so 3_star is 96%. Stars 1700/2950/4250 (39/67/96% of 4415).",
   "solution": [
     {
       "turn": 0,
       "actions": [
+        {"op": "place", "type": "adder", "pos": [6, 2], "dir": "down"},
         {"op": "place", "type": "multiplier", "pos": [2, 6], "dir": "right"},
         {"op": "place", "type": "subtractor", "pos": [6, 6], "dir": "right"}
       ]
     },
     {
-      "turn": 1,
+      "turn": 2,
       "actions": [
-        {"op": "place", "type": "adder", "pos": [6, 3], "dir": "down"}
+        {"op": "remove", "pos": [6, 2]},
+        {"op": "remove", "pos": [2, 6]},
+        {"op": "remove", "pos": [6, 6]},
+        {"op": "place", "type": "multiplier", "pos": [2, 1], "dir": "down"},
+        {"op": "place", "type": "adder", "pos": [6, 1], "dir": "left"},
+        {"op": "place", "type": "subtractor", "pos": [2, 6], "dir": "right"}
+      ]
+    },
+    {
+      "turn": 3,
+      "actions": [
+        {"op": "remove", "pos": [2, 1]},
+        {"op": "remove", "pos": [6, 1]},
+        {"op": "remove", "pos": [2, 6]},
+        {"op": "place", "type": "adder", "pos": [6, 2], "dir": "down"},
+        {"op": "place", "type": "multiplier", "pos": [2, 6], "dir": "right"},
+        {"op": "place", "type": "subtractor", "pos": [6, 6], "dir": "right"}
       ]
     }
   ]

@@ -4,7 +4,7 @@
   "name": "Wave Collapse",
   "world": 2,
   "intro": "Adder, then Subtractor on the same particles is the Perfect Loop combo: the whole turn scores x2. A particle of density 5 or more collapses in the Subtractor to half its density, rounded up, so two 4s are worth more than one 8.",
-  "hint": "Before every pulse, decide whether the two streams should merge or arrive apart: 2 and 2 only survive as a 4, but 4 and 4 deliver more as two 4s.",
+  "hint": "Watch each wave: a pair of reds shatters in the Subtractor unless it is merged into a 4 first, and two 4s deliver more apart than one 8. An Adder merges blue only with blue.",
   "tutorial": [
     {
       "caption": "[adder:Add], [subtractor:subtract]: | [combo:Perfect Loop]",
@@ -28,6 +28,16 @@
     {
       "caption": "Two 4s deliver more | than one 8",
       "point": "collectors"
+    },
+    {
+      "caption": "Each colour merges | [good:separately]",
+      "cue": "operate",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [1, 1], "type": "red", "direction": "right", "wave": [3]}, {"position": [2, 0], "type": "blue", "direction": "down", "wave": [3]}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red", "blue"], "required": 6}],
+        "operators": [{"type": "adder", "pos": [2, 1], "dir": "right"}, {"type": "subtractor", "pos": [3, 1], "dir": "right"}]
+      }
     }
   ],
   "grid_size": [8, 8],
@@ -38,11 +48,12 @@
     "divider": 0
   },
   "sources": [
-    {"position": [0, 2], "type": "red", "direction": "right", "density": 1, "wave": [2, 4, 5, 6]},
-    {"position": [5, 7], "type": "red", "direction": "up", "density": 1, "wave": [2, 4, 2, 3]}
+    {"position": [0, 2], "type": "red", "direction": "right", "density": 1, "wave": [2, 4, 8, 5]},
+    {"position": [5, 7], "type": "red", "direction": "up", "density": 1, "wave": [2, 4, 2, 3]},
+    {"position": [0, 5], "type": "blue", "direction": "right", "density": 1, "wave": [0, 0, 0, 4]}
   ],
   "collection_zones": [
-    {"position": [7, 5], "accepts": ["red"], "required": 22}
+    {"position": [7, 5], "accepts": ["red", "blue"], "required": 21}
   ],
   "obstacles": [],
   "entropy": {
@@ -55,22 +66,27 @@
   "turns": 4,
   "required_combos": ["perfect_loop"],
   "stars": {
-    "1_star": 600,
-    "2_star": 1200,
-    "3_star": 1850
+    "1_star": 950,
+    "2_star": 1600,
+    "3_star": 2130
   },
-  "_design": "One decision per turn: do the two red stacks merge before the Subtractor or reach it apart? Through the Subtractor a stack is worth 0 (density 1-2), itself (3-4) or half rounded up (5-9). Waves (row, column): 2+2 merge (4 against 0), 4+4 apart (8 against 4), 5+2 merge (7 -> 4 against 3), 6+3 apart (3+3 against 9 -> 5). Best delivery is 4+8+4+6 = 22 = required; always merging or never merging both deliver 17. Both streams reach [5,2] in step 5, so an Adder there merges them; to keep them apart turn the column stream early ([5,4] right) into a Subtractor at [7,4], or run both through one Adder at different steps ([5,2] left, [1,2] down, Subtractor [1,5] right). A stream sent home unrefined delivers its full density but leaves 4-8 more chaos and a fraction of the points: one loop and three unrefined turns still end inside the zone (68) but score about 1180, 1 star. The clean line ends at 50. Exhaustive search over all layouts of up to 3 operators, all turn combinations: best 2020; the best line that reaches the near-miss band by losing particles scores 1820, so 3_star is 1850.",
+  "_design": "Teaches the Perfect Loop (Adder then Subtractor, required once) and the collapse of density 5 or more to half, rounded up. Reds from the left on row 2 (2, 4, 8, 5) and from the bottom on column 5 (2, 4, 2, 3) both reach [5,2] in step 5; four blue join on row 5 on the last turn; collector [7,5] takes red and blue, required 21 of 34. Through the Subtractor a stack is worth 0 (density 1-2), itself (3-4) or half rounded up (5-9, and a merge caps at 9). Turn 0 (2+2): merge at [5,2] and refine the 4 (Adder [5,2] right, Adder [6,2] down, Subtractor [6,5] right). From turn 1 one layout handles every wave: Adder [5,2] turns the row stack down column 5, Adder [5,5] right merges it with the column stack only when they meet, and Subtractor [6,5] right refines into the collector; the blue merge with blue. Stored line: that one change on turn 1, 2360, chaos 44, 48, 51, 53 (23 above the band, 17 below the top). Held from turn 0 that second layout wins 2070 (2 stars); the turn-0 layout held ends Incomplete. Exhaustive search over all layouts of up to 3 operators: 59 static layouts win (11 outcomes, 930 to 2070 points, final chaos 53 to 70); best line found 2370 re-plans every turn. Stars from 2370: 950 / 1600 / 2130.",
   "solution": [
     {
       "turn": 0,
       "actions": [
         {"op": "place", "type": "adder", "pos": [5, 2], "dir": "right"},
-        {"op": "place", "type": "adder", "pos": [7, 2], "dir": "down"},
-        {"op": "place", "type": "subtractor", "pos": [7, 4], "dir": "down"}
+        {"op": "place", "type": "adder", "pos": [6, 2], "dir": "down"},
+        {"op": "place", "type": "subtractor", "pos": [6, 5], "dir": "right"}
       ]
     },
-    {"turn": 1, "actions": [{"op": "move", "from": [5, 2], "to": [5, 4]}]},
-    {"turn": 2, "actions": [{"op": "move", "from": [5, 4], "to": [5, 2]}]},
-    {"turn": 3, "actions": [{"op": "move", "from": [5, 2], "to": [5, 4]}]}
+    {
+      "turn": 1,
+      "actions": [
+        {"op": "rotate", "pos": [5, 2], "dir": "down"},
+        {"op": "move", "from": [6, 2], "to": [5, 5]},
+        {"op": "rotate", "pos": [5, 5], "dir": "right"}
+      ]
+    }
   ]
 }
