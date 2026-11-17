@@ -67,7 +67,10 @@ var stack_offset: Vector2 = Vector2.ZERO
 
 var _phase: float = 0.0
 # crystallize(): seconds hidden before the facets show, seconds left, total
-# seconds and the facet colour.
+# seconds and the facet colour. Real seconds (the raw _process delta): the
+# board passes real seconds too (fragment_form_seconds() and the facets come
+# from its _step_seconds, already divided by the cascade speed), so they stay
+# in step with the replay at any debug speed.
 var _hidden_left: float = 0.0
 var _crystal_left: float = 0.0
 var _crystal_total: float = 1.0
