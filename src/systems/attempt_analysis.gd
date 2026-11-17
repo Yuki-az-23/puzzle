@@ -36,7 +36,8 @@ extends RefCounted
 ##                           {} on 3 stars or when nothing was missed (never
 ##                           on a win below 3 stars). When one of `mistakes`
 ##                           already gives its advice (PATTERN_MISTAKE_KINDS)
-##                           its change points to that row instead
+##                           for every one of the pattern's turns, its change
+##                           points to that row instead
 ##                           (`mistake`: the row's 1-based number).
 ##
 ## MISTAKE: {kind: String (KIND_*), turn: int (first turn, 1-based; 0 = the
@@ -188,11 +189,23 @@ static func analyse(level: LevelData, attempt: Dictionary) -> Dictionary:
 	var repeated_kind: String = str(PATTERN_MISTAKE_KINDS.get(str(pattern.get("kind", "")), ""))
 	if not repeated_kind.is_empty():
 		for i: int in shown.size():
-			if str(shown[i].get("kind", "")) == repeated_kind:
+			if str(shown[i].get("kind", "")) == repeated_kind and _covers_turns(shown[i], pattern):
 				MissedPattern.refer_to_mistake(pattern, i + 1)
 				break
 	result["pattern"] = pattern
 	return result
+
+
+## True when the mistake row `item` names every turn of `pattern`, so the
+## pattern may point at it instead of giving its own advice (a pattern that
+## spans more turns, or other reasons, keeps its own text). A pattern without
+## a turn list is covered by any row of its kind.
+static func _covers_turns(item: Dictionary, pattern: Dictionary) -> bool:
+	var row_turns: Array = item.get("turns", [])
+	for turn: Variant in pattern.get("turns", []):
+		if not row_turns.has(int(turn)):
+			return false
+	return true
 
 
 ## The result for "nothing to say" (also used for invalid input).

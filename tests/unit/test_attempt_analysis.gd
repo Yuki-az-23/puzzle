@@ -564,3 +564,15 @@ func test_previews_do_not_add_records() -> void:
 	assert_eq(session.turn_records.size(), 0)
 	session.resolve_pulse()
 	assert_eq(session.turn_records.size(), 1)
+
+
+# ----------------------------------------------------------------------------
+# The missed pattern points at a mistake row only when that row covers it
+# ----------------------------------------------------------------------------
+
+func test_pattern_points_only_at_a_row_with_all_its_turns() -> void:
+	var row: Dictionary = {"kind": "perfect", "turns": [4]}
+	assert_false(AttemptAnalysis._covers_turns(row, {"kind": "perfect", "turns": [2, 4]}), "turn 2 is not in the row: the pattern keeps its own advice")
+	assert_true(AttemptAnalysis._covers_turns(row, {"kind": "perfect", "turns": [4]}), "the row names every turn of the pattern")
+	assert_true(AttemptAnalysis._covers_turns({"kind": "perfect", "turns": [2, 3, 4]}, {"turns": [2, 4]}), "a wider row covers it")
+	assert_true(AttemptAnalysis._covers_turns(row, {"kind": "perfect"}), "a pattern without turns is covered by any row")
