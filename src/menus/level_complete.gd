@@ -62,7 +62,14 @@ extends Control
 ## or the pointer (visual spec 4.5) and is always in its accessible name. The
 ## pattern you missed (spec 15.17, "MissedPattern" with "PatternStrip") comes
 ## after them: operators in order, its name, about how many points, the kind
-## of change, never a cell or a direction; none on 3 stars. Above font scale
+## of change, never a cell or a direction; none on 3 stars. A pattern without
+## operators (a perfect turn, denser particles, an end bonus) shows the
+## pattern pictogram ("PatternIcon", PATTERN_ICON: a magnifier, a shape no
+## mistake row uses) instead of the strip, with the same name, points (the
+## "PatternPoints" label is left out when points_text is "", as on a failure
+## that outscored the best known play) and change. When the pattern repeats a
+## mistake row, its change points to that row (AttemptAnalysis), so neither
+## the screen nor the announcement says the same advice twice. Above font scale
 ## 1.25 the pattern's strip sits over its text, the heading drops from the
 ## display to the title step and the Ctrl+Tab hint is hidden.
 ##
@@ -115,6 +122,10 @@ const OperatorView := preload("res://src/operators/operator_view.gd")
 const TAB_SUMMARY: StringName = &"summary"
 const TAB_MISTAKES: StringName = &"mistakes"
 const TAB_TITLES: Dictionary = {&"summary": "Summary", &"mistakes": "What went wrong"}
+## The pictogram (MistakePictogram kind) of every missed pattern without
+## operators ("PatternIcon"); no mistake row uses it, so the block never looks
+## like a repeat of a row above it.
+const PATTERN_ICON: String = MistakePictogram.KIND_PATTERN
 
 ## Margin around the panel and its horizontal padding (UiStyle.panel_box).
 const PAGE_MARGIN: float = 48.0
@@ -979,6 +990,15 @@ func _build_pattern(body: VBoxContainer) -> void:
 		_pattern_strip.draw.connect(_draw_pattern_strip)
 		_size_pattern_strip()
 		line.add_child(_pattern_strip)
+	else:
+		# A pattern without operators (perfect turn, denser particles, the end
+		# bonuses): the pattern pictogram stands in for the strip.
+		var icon: MistakePictogram = MistakePictogram.create(PATTERN_ICON, _icon_side(), UiStyle.color(&"accent"))
+		icon.set_meta(&"mistake_token", &"accent")
+		icon.name = "PatternIcon"
+		icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		line.add_child(icon)
+		_pictograms.append(icon)
 	var texts: VBoxContainer = VBoxContainer.new()
 	texts.add_theme_constant_override(&"separation", 2)
 	texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL

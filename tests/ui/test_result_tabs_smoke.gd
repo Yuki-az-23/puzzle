@@ -12,13 +12,25 @@ extends SceneTree
 ## Down into the page; every button on screen and the panel inside the
 ## window (no page scroll) at font scale 1.0, at 2.0 and in high contrast.
 ## Then all of it again on a 960x540 window (the compact layout, spec
-## 15.16), where the buttons must also stay at least 44 px tall.
+## 15.16), where the buttons must also stay at least 44 px tall. A 2-star
+## win whose missed pattern has no operators (a perfect turn, spec 15.17)
+## shows the pattern block with the pattern pictogram and no strip, its name
+## and points, a change that points to the perfect-turn mistake row instead of
+## repeating it, an accessible name that starts "Pattern you missed", and
+## fits at both sizes and at font scale 2.0. Every other kind without
+## operators is rendered once too (denser particles and fewer operators from
+## level 9's spoilt plays, a near miss from a made-up analysis), and a
+## failure whose pattern has no points (level 19's natural start) shows no
+## points line. No mistake row ever shares the pattern's pictogram, and no
+## mistake row's advice is repeated in the pattern's accessible name.
 ## A check also fails when the engine logs an error. Exit code = number of
 ## failed checks (max 100). Progress and settings go to scratch files; the
 ## player's files are never written.
 
 const GameSession := preload("res://src/systems/game_session.gd")
 const AttemptAnalysis := preload("res://src/systems/attempt_analysis.gd")
+const MissedPattern := preload("res://src/systems/missed_pattern.gd")
+const MistakePictogram := preload("res://src/ui/mistake_pictogram.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://test_result_tabs_save.cfg"
@@ -128,6 +140,8 @@ func _run() -> void:
 	await _test_failure_with_analysis()
 	await _test_failure_without_analysis()
 	await _test_three_star_win()
+	await _test_pattern_without_operators()
+	await _test_other_pattern_kinds()
 	await _test_large_font_and_contrast()
 
 	# The compact layout (spec 15.16): the same screens on a 960x540 window.
@@ -138,6 +152,8 @@ func _run() -> void:
 	await _test_failure_with_analysis()
 	await _test_failure_without_analysis()
 	await _test_three_star_win()
+	await _test_pattern_without_operators()
+	await _test_other_pattern_kinds()
 	await _test_large_font_and_contrast()
 	_finish()
 
@@ -226,6 +242,57 @@ func _failed_session(level_number: int) -> GameSession:
 	var session: GameSession = GameSession.create(_levels.call(&"load_level", level_number))
 	while not session.is_finished:
 		session.resolve_pulse()
+	return session
+
+
+## Level 1's stored solution without the second action of its first turn: a
+## win below 3 stars whose missed pattern is a perfect turn (no operators).
+func _perfect_turn_session() -> GameSession:
+	var level: Variant = _levels.call(&"load_level", 1)
+	var session: GameSession = GameSession.create(level)
+	while not session.is_finished:
+		var actions: Array = session.level.solution_actions(session.turn_index).duplicate()
+		if session.turn_index == 0 and actions.size() > 1:
+			actions.remove_at(1)
+		session.apply_actions(actions)
+		session.resolve_pulse()
+		if not session.is_finished:
+			session.begin_plan()
+	return session
+
+
+## Level `number`'s stored solution with action `index` of `turn` dropped
+## (-1: every action of that turn).
+func _spoilt_session(number: int, turn: int, index: int) -> GameSession:
+	var level: Variant = _levels.call(&"load_level", number)
+	var session: GameSession = GameSession.create(level)
+	while not session.is_finished:
+		var actions: Array = session.level.solution_actions(session.turn_index).duplicate()
+		if session.turn_index == turn:
+			if index < 0:
+				actions.clear()
+			elif index < actions.size():
+				actions.remove_at(index)
+		for action: Variant in actions:
+			session.apply_action(action)
+		session.resolve_pulse()
+		if not session.is_finished:
+			session.begin_plan()
+	return session
+
+
+## Level 19's natural start (its _design): Subtractor and Multiplier placed on
+## turn 0 and never swapped. It loses while scoring more than the best known
+## play, so its pattern has no points.
+func _natural_start_session() -> GameSession:
+	var level: Variant = _levels.call(&"load_level", 19)
+	var session: GameSession = GameSession.create(level)
+	session.apply_actions([{"op": "place", "type": "subtractor", "pos": [1, 1], "dir": "up"},
+		{"op": "place", "type": "multiplier", "pos": [4, 7], "dir": "up"}])
+	while not session.is_finished:
+		session.resolve_pulse()
+		if not session.is_finished:
+			session.begin_plan()
 	return session
 
 
@@ -365,6 +432,115 @@ func _test_three_star_win() -> void:
 	_check_fits("on a 3-star win")
 
 
+## The pattern block of a pattern without operators: no PatternStrip, the
+## pattern pictogram (a kind no mistake row uses), its name, the points line
+## when `with_points`, the change, the accessible name, and no mistake row's
+## advice repeated in it.
+func _check_pattern_block(where: String, pattern: Dictionary, with_points: bool = true) -> void:
+	if _compact:
+		where += " at 960x540"
+	var row: Control = _find("MissedPattern") as Control
+	_check(row != null and row.is_visible_in_tree(), "the pattern block is shown %s" % where)
+	if row == null:
+		return
+	var name: String = str(pattern.get("name", ""))
+	_check(row.find_child("PatternStrip", true, false) == null, "no operator strip for a pattern without operators %s" % where)
+	var icon: Control = row.find_child("PatternIcon", true, false) as Control
+	_check(icon != null and icon.is_visible_in_tree() and icon.size.x > 0.0, "a pictogram stands in for the strip %s" % where)
+	if icon != null:
+		var icon_kind: String = str(icon.get(&"kind"))
+		_check(icon_kind == MistakePictogram.KIND_PATTERN, "the pattern pictogram (%s) %s" % [icon_kind, where])
+		var shared: bool = false
+		var page: Node = _find("WhatWentWrong")
+		var index: int = 1
+		while page != null and page.find_child("Mistake%d" % index, true, false) != null:
+			var mistake: Node = page.find_child("Mistake%d" % index, true, false)
+			var picture: Node = mistake.find_child("Pictogram", true, false)
+			if picture != null and str(picture.get(&"kind")) == icon_kind:
+				shared = true
+			var tip: Label = mistake.find_child("Try", true, false) as Label
+			if tip != null and str(row.accessibility_name).contains(tip.text.trim_prefix("Try: ")):
+				shared = true
+			index += 1
+		_check(not shared, "no mistake row shares the pattern's pictogram or advice %s" % where)
+	var name_label: Label = row.find_child("PatternName", true, false) as Label
+	_check(name_label != null and name_label.text == name, "the name is '%s' %s (got '%s')" % [
+		name, where, name_label.text if name_label != null else "?"])
+	var points: Label = row.find_child("PatternPoints", true, false) as Label
+	if with_points:
+		_check(points != null and points.text.begins_with("About "), "the points are shown %s" % where)
+	else:
+		_check(points == null, "no points line for a pattern without points %s" % where)
+	var change: Label = row.find_child("PatternChange", true, false) as Label
+	_check(change != null and change.text == str(pattern.get("change", "")), "the change is shown %s ('%s')" % [where, change.text if change != null else "?"])
+	_check(str(row.accessibility_name).begins_with("Pattern you missed: %s" % name), "the accessible name ('%s')" % row.accessibility_name)
+	var view: Rect2 = root.get_visible_rect()
+	_check(row.get_global_rect().size.x <= view.size.x + 1.0, "the block is no wider than the window %s" % where)
+
+
+func _test_pattern_without_operators() -> void:
+	_section("a pattern without operators")
+	var session: GameSession = _perfect_turn_session()
+	_check(session.outcome == &"win" and session.stars > 0 and session.stars < 3, "a win below 3 stars (%s, %d stars)" % [session.outcome, session.stars])
+	var params: Dictionary = _params(session, true)
+	var pattern: Dictionary = (params["analysis"] as Dictionary).get("pattern", {})
+	_check(str(pattern.get("kind", "")) == MissedPattern.KIND_PERFECT and (pattern.get("sequence", [0]) as Array).is_empty(),
+			"the analysis names a perfect turn without operators (%s)" % str(pattern.get("kind", "")))
+	_check(int(pattern.get("mistake", 0)) >= 1 and str(pattern.get("change", "")).begins_with("Mistake "),
+			"the perfect turn points to its mistake row ('%s')" % str(pattern.get("change", "")))
+	await _navigate(&"level_complete", params)
+	var screen: Control = _screen()
+	if screen == null:
+		_check(false, "the result screen is shown")
+		return
+	_check(screen.call(&"current_tab") == &"mistakes", "a 2-star win opens on What went wrong")
+	_check_pattern_block("at font scale 1.0", pattern)
+	_check_fits("with a pattern without operators")
+	var announcement: String = str(screen.call(&"_announcement"))
+	_check(announcement.contains(str(pattern.get("text", "@"))) and not announcement.contains("Make turn 3 perfect"),
+			"the announcement does not repeat the perfect-turn advice")
+
+
+## The other kinds without operators, once each: denser particles and fewer
+## operators (level 9 spoilt), near miss (made up: no shipped solution earns
+## it), and a failure's pattern without points (level 19's natural start).
+func _test_other_pattern_kinds() -> void:
+	_section("the other patterns without operators")
+	var cases: Array = [
+		[MissedPattern.KIND_VALUE, _params(_spoilt_session(9, 2, -1), true), true],
+		[MissedPattern.KIND_EFFICIENCY, _params(_spoilt_session(9, 2, 0), true), true],
+	]
+	var near: Dictionary = _params(_spoilt_session(9, 2, 0), true)
+	var near_pattern: Dictionary = {"kind": MissedPattern.KIND_NEAR_MISS, "id": "", "name": MissedPattern.NAME_NEAR_MISS,
+		"sequence": [], "wave": -1, "points": 200, "points_text": "about 200 more points", "turns": [],
+		"change": MissedPattern.near_miss_text()}
+	near_pattern["text"] = MissedPattern.spoken(near_pattern)
+	(near["analysis"] as Dictionary)["pattern"] = near_pattern
+	cases.append([MissedPattern.KIND_NEAR_MISS, near, true])
+	var natural: GameSession = _natural_start_session()
+	_check(natural.outcome != &"win", "level 19's natural start loses (%s)" % natural.outcome)
+	cases.append([MissedPattern.KIND_SEQUENCE, _params(natural, true), false])
+	for case: Array in cases:
+		var params: Dictionary = case[1]
+		var pattern: Dictionary = (params["analysis"] as Dictionary).get("pattern", {})
+		_check(str(pattern.get("kind", "")) == str(case[0]), "the analysis names a '%s' pattern (got '%s')" % [case[0], pattern.get("kind", "")])
+		await _navigate(&"level_complete", params)
+		if _screen() == null:
+			_check(false, "the result screen is shown")
+			continue
+		await _frames(2)
+		var where: String = "for '%s'" % str(case[0])
+		if (pattern.get("sequence", []) as Array).is_empty():
+			_check_pattern_block(where, pattern, bool(case[2]))
+		else:
+			var row: Control = _find("MissedPattern") as Control
+			_check(row != null and row.is_visible_in_tree() and row.find_child("PatternStrip", true, false) != null, "the strip is shown %s" % where)
+			_check(row != null and row.find_child("PatternPoints", true, false) == null, "no points line without points %s" % where)
+			_check(row != null and str(row.accessibility_name) == str(pattern.get("text", "")) and not str(row.accessibility_name).contains("more points"),
+					"the accessible name has no points %s ('%s')" % [where, row.accessibility_name if row != null else "?"])
+		_check_fits(where)
+
+
 func _test_large_font_and_contrast() -> void:
 	_section("font scale 2.0 and high contrast")
 	_settings.call(&"set_font_scale", 2.0)
@@ -389,6 +565,11 @@ func _test_large_font_and_contrast() -> void:
 	await _navigate(&"level_complete", win)
 	await _frames(3)
 	_check_fits("on a 2-star win at font scale 2.0")
+	var perfect: Dictionary = _params(_perfect_turn_session(), true)
+	await _navigate(&"level_complete", perfect)
+	await _frames(3)
+	_check_pattern_block("at font scale 2.0", (perfect["analysis"] as Dictionary).get("pattern", {}))
+	_check_fits("with a pattern without operators at font scale 2.0")
 	_settings.call(&"set_font_scale", 1.0)
 	_settings.call(&"set_high_contrast", false)
 	await _frames(3)

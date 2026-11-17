@@ -30,9 +30,14 @@ extends RefCounted
 ##                           mistake that has cells (not only the shown ones)
 ##   has_reference: bool     the stored solution could be played
 ##   pattern: Dictionary     the combo or operator sequence the best known play
-##                           completes and this attempt missed (MissedPattern,
-##                           src/systems/missed_pattern.gd); {} on 3 stars or
-##                           when nothing was missed
+##                           completes and this attempt missed, or else a
+##                           perfect turn, denser particles or an end bonus
+##                           (MissedPattern, src/systems/missed_pattern.gd);
+##                           {} on 3 stars or when nothing was missed (never
+##                           on a win below 3 stars). When one of `mistakes`
+##                           already gives its advice (PATTERN_MISTAKE_KINDS)
+##                           its change points to that row instead
+##                           (`mistake`: the row's 1-based number).
 ##
 ## MISTAKE: {kind: String (KIND_*), turn: int (first turn, 1-based; 0 = the
 ## whole level), turns: Array[int], turn_text: String ("on turns 1-3"),
@@ -82,6 +87,13 @@ const KINDS: Array[String] = [
 	KIND_HALF_COMBO, KIND_COMBO, KIND_PERFECT, KIND_NEAR_MISS,
 	KIND_EFFICIENCY, KIND_UNUSED,
 ]
+
+## The mistake kind that gives the same advice as a MissedPattern fallback
+## kind; a pattern of such a kind points to that mistake row instead of
+## repeating it (MissedPattern.refer_to_mistake()).
+const PATTERN_MISTAKE_KINDS: Dictionary = {
+	"perfect": KIND_PERFECT, "efficiency": KIND_EFFICIENCY, "near_miss": KIND_NEAR_MISS,
+}
 
 ## Short spoken / written name of each kind (for legends and announcements).
 const KIND_LABELS: Dictionary = {
@@ -172,7 +184,14 @@ static func analyse(level: LevelData, attempt: Dictionary) -> Dictionary:
 	var gaps: Array[Dictionary] = _turn_gaps(attempt, reference)
 	result["turn_gaps"] = gaps
 	result["turn_gap_text"] = _turn_gap_text(gaps)
-	result["pattern"] = MissedPattern.find(level, attempt)
+	var pattern: Dictionary = MissedPattern.find(level, attempt)
+	var repeated_kind: String = str(PATTERN_MISTAKE_KINDS.get(str(pattern.get("kind", "")), ""))
+	if not repeated_kind.is_empty():
+		for i: int in shown.size():
+			if str(shown[i].get("kind", "")) == repeated_kind:
+				MissedPattern.refer_to_mistake(pattern, i + 1)
+				break
+	result["pattern"] = pattern
 	return result
 
 

@@ -10,9 +10,13 @@ extends Control
 ##     # or draw one on any CanvasItem (the board's Overlay does):
 ##     MistakePictogram.draw_pictogram(canvas, "wall", rect, color)
 ##
-## Unknown kinds draw a plain ring.
+## KIND_PATTERN ("pattern", a magnifier) is not a mistake: it is the "Pattern
+## you missed" block's picture for a pattern without operators (level_complete),
+## a shape no mistake kind uses. Unknown kinds draw a plain ring.
 
 const Self := preload("res://src/ui/mistake_pictogram.gd")
+
+const KIND_PATTERN: String = "pattern"
 
 ## The kind drawn (AttemptAnalysis.KIND_*).
 var kind: String = "":
@@ -134,6 +138,12 @@ static func draw_pictogram(canvas: CanvasItem, p_kind: String, rect: Rect2, p_co
 			var corners: Array[Vector2] = [p.call(0.18, 0.18), p.call(0.82, 0.18), p.call(0.82, 0.82), p.call(0.18, 0.82)]
 			for i: int in 4:
 				canvas.draw_dashed_line(corners[i], corners[(i + 1) % 4], p_color, w * 0.8, s * 0.1)
+		"pattern":
+			# A magnifier over three small squares in a row.
+			canvas.draw_arc(p.call(0.42, 0.42), s * 0.27, 0.0, TAU, 28, p_color, w)
+			canvas.draw_line(p.call(0.62, 0.62), p.call(0.88, 0.88), p_color, w * 1.3)
+			for i: int in 3:
+				canvas.draw_rect(Rect2(p.call(0.25 + 0.12 * float(i), 0.37), Vector2(s * 0.09, s * 0.09)), p_color, true)
 		_:
 			canvas.draw_arc(c, s * 0.36, 0.0, TAU, 24, p_color, w)
 

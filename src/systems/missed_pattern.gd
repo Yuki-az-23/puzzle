@@ -16,29 +16,95 @@ extends RefCounted
 ## `combos` and the `endings` that end in "collect"). An attempt chain
 ## completes a sequence when it contains it, in order, without gaps.
 ##
-## A pattern is MISSED when, on at least one turn, the best known play
-## completed it more often than the attempt did.
+## A pattern is MISSED when, on at least one turn the attempt PLAYED, the
+## best known play completed it more often than the attempt did. Counts,
+## totals, `turns` and `points` all come from the played turns only, the same
+## turns the fallbacks compare, so the block never cites a turn the player
+## did not see.
 ## CHOICE: patterns the attempt never completed come first, then the ones it
-## completed fewer times in total, then the most points, then combos before plain sequences, then the longer sequence, then
-## the id. `points` is the score the best known play made more than the
-## attempt on the turns where it completed the pattern more often (at least
-## the combo bonus for each missing combo): an estimate, said as "about".
+## completed fewer times in total, then the most points, then combos before
+## plain sequences, then the longer sequence, then the id. `points` is the
+## turn score (without the end-of-level bonuses) the best known play made more
+## than the attempt on the turns where it completed the pattern more often (at
+## least the combo bonus for each missing combo): an estimate, said as "about".
 ##
-## RESULT ({} on a 3-star win, without a playable solution, or when the
-## attempt completed every pattern of the best known play on every turn):
-##   {kind: "combo" | "sequence", id: String (combo id, "" for a sequence),
-##    name: String ("Quantum Collapse", "Adder then Multiplier"),
-##    sequence: Array[int] (OpType, in order), points: int,
-##    points_text: String ("about 120 more points", "" when 0),
+## POINTS CAP: every kind's points are capped at the attempt's whole deficit
+## (the best known play's final score minus the attempt's, end bonuses
+## included) when that is positive, so "about N more points" is never more
+## than the "Points behind the best known play" row (AttemptAnalysis
+## turn_gaps, whose sum is at least that deficit). A win below 3 stars always
+## has a positive deficit (the best known play reaches 3 stars).
+##
+## A missed combo or sequence with 0 points (the attempt scored at least as
+## well on its turns anyway) is passed over while one with points exists, and
+## also when a fallback exists; it is only shown when nothing else is (then
+## points is 0 and points_text ""). This happens only on a FAILURE: a failing
+## attempt can outscore the best known play on the turns it played (level 19,
+## the "natural start" that never swaps, scores more red than the best known
+## play) and still lose on a collector.
+##
+## FALLBACKS, only when no combo or sequence with points is missed (the
+## attempt found every pattern but scored less with them), first match wins:
+##   1. "perfect" (Perfect turn): on a turn the attempt played, the best known
+##      play earned the perfect-turn bonus and the attempt did not. Points:
+##      per such turn, the larger of the turn-score gap and the bonus (then
+##      the cap above).
+##   2. "value" (Denser particles): on a turn the attempt played, the best
+##      known play collected more value (collected_points x multiplier).
+##      Points: the summed value gap.
+##   3. the end-of-level bonuses of a win, the larger first: "efficiency"
+##      (Fewer operators: the best known play ends with more operators left
+##      in stock, +UNUSED_OPERATOR_BONUS each) and "near_miss" (Near miss:
+##      the best known play earns the near-miss bonus, the attempt did not).
+##      "near_miss" is CURRENTLY UNREACHABLE: no shipped level's stored
+##      solution earns the near-miss bonus (tests/unit/test_missed_pattern.gd
+##      checks this, so a level that starts to earn it gets real coverage);
+##      only synthetic data reaches it today.
+## Within the first two the turns are every turn where it applies. These
+## kinds have no operators: `sequence` is [] and `wave` is -1.
+##
+## LAST RESORT on a failure with no played-turn pattern and no fallback: a
+## missed combo or sequence of the turns it never reached, with `unplayed`
+## true, points 0, `turns` [] and an "ended too early" change (unplayed_text()).
+##
+## WHEN {} IS STILL POSSIBLE: a turn score is value + combo bonus + perfect
+## bonus, and the level adds the two end bonuses on a win. An attempt with no
+## missed combo (each one is worth at least its bonus) and no fallback is at
+## least as good as the best known play in each of those parts, so a WIN
+## below 3 stars always has a pattern with points. A failure always has the
+## last resort unless it completed, on the turns it played, every pattern of
+## the best known play and the best known play completes none on the turns
+## after them: {} is then the honest answer (nothing to teach; the mistake
+## rows say why it lost). On the shipped levels this happens only on level 7,
+## when a later turn keeps the turn-0 layout: every turn ties the best known
+## play's score and patterns, and only the chaos ends outside the zone
+## (tests/unit/test_missed_pattern.gd EMPTY_PATTERN_FAILURES).
+##
+## REPEATS: refer_to_mistake() rewrites a fallback whose advice is already a
+## mistake row of the same result (AttemptAnalysis does this for "perfect",
+## "efficiency" and "near_miss"), so the screen and the announcement do not
+## say the same thing twice.
+##
+## RESULT ({} on a 3-star win, without a playable solution, or as above):
+##   {kind: "combo" | "sequence" | "perfect" | "value" | "efficiency" |
+##    "near_miss", id: String (combo id, "" otherwise),
+##    name: String ("Quantum Collapse", "Adder then Multiplier", "Perfect
+##    turn", "Denser particles", "Fewer operators", "Near miss"),
+##    sequence: Array[int] (OpType, in order; [] for the fallbacks),
+##    points: int, points_text: String ("about 120 more points", "" when 0),
 ##    wave: int (ParticleType of the wave that carries it, -1 unknown),
 ##    never: bool (the attempt never completed it), short: bool (it completed
 ##    it fewer times in total), turns: Array[int] (1-based turns where it
-##    completed it less often), reference_count: int, attempt_count: int,
+##    completed it less often; [] for the end bonuses and the last resort),
+##    reference_count: int, attempt_count: int (for "perfect": perfect turns
+##    among those played; for "efficiency": operators left in stock),
 ##    change: String (the kind of arrangement change, in plain words),
-##    text: String (the whole block as one sentence, for screen readers)}
+##    text: String (the whole block as one sentence, for screen readers),
+##    optional unplayed: bool (the last resort), optional mistake: int
+##    (1-based mistake row it repeats, set by refer_to_mistake())}
 ##
 ## NO SPOILERS: it names operator types, combo names and wave colours (with
-## their shapes) only, never a cell or a direction.
+## their shapes) only, never a cell, a row, a column or a direction.
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
@@ -47,6 +113,17 @@ const TurnResult := preload("res://src/systems/turn_result.gd")
 
 const KIND_COMBO: String = "combo"
 const KIND_SEQUENCE: String = "sequence"
+const KIND_PERFECT: String = "perfect"
+const KIND_VALUE: String = "value"
+const KIND_EFFICIENCY: String = "efficiency"
+const KIND_NEAR_MISS: String = "near_miss"
+## The kinds without operators, in their order of choice (see FALLBACKS).
+const FALLBACK_KINDS: Array[String] = [KIND_PERFECT, KIND_VALUE, KIND_EFFICIENCY, KIND_NEAR_MISS]
+
+const NAME_PERFECT: String = "Perfect turn"
+const NAME_VALUE: String = "Denser particles"
+const NAME_EFFICIENCY: String = "Fewer operators"
+const NAME_NEAR_MISS: String = "Near miss"
 
 const _NUMBER_WORDS: Array[String] = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
 
@@ -62,58 +139,225 @@ static func find(level: LevelData, attempt: Dictionary) -> Dictionary:
 	if not bool(reference.get("ok", false)):
 		return {}
 	var attempt_turns: Array = attempt.get("turns", [])
+	var cap: int = int(reference.get("score", 0)) - int(attempt.get("score", 0))
+	var candidates: Array[Dictionary] = _candidates(reference, attempt_turns, true)
+	# A combo or sequence whose turns the attempt scored at least as well on
+	# would add no points: a fallback that would is the better advice.
+	var scoring: Array[Dictionary] = []
+	for candidate: Dictionary in candidates:
+		if int(candidate["points"]) > 0:
+			scoring.append(candidate)
+	if scoring.is_empty():
+		var fallback: Dictionary = fallback_pattern(reference, attempt)
+		if not fallback.is_empty():
+			return _finish(fallback, cap)
+		if candidates.is_empty() and not bool(attempt.get("won", false)):
+			# Last resort on a failure: a pattern of the turns it never reached.
+			candidates = _candidates(reference, attempt_turns, false)
+		if candidates.is_empty():
+			return {}
+	else:
+		candidates = scoring
+	candidates.sort_custom(_ranks_before)
+	var best: Dictionary = candidates[0]
+	if bool(best.get("unplayed", false)):
+		best["change"] = unplayed_text(best)
+	else:
+		best["change"] = change_text(best, _attempt_chains(attempt_turns))
+	return _finish(best, cap)
+
+
+## Sets points (capped at `cap`, the attempt's whole deficit to the best known
+## play, when that is positive), points_text and text.
+static func _finish(pattern: Dictionary, cap: int) -> Dictionary:
+	if cap > 0:
+		pattern["points"] = mini(int(pattern["points"]), cap)
+	pattern["points_text"] = "about %d more points" % int(pattern["points"]) if int(pattern["points"]) > 0 else ""
+	pattern["text"] = spoken(pattern)
+	return pattern
+
+
+## The missed combos and sequences of the attempt. `played`: compare only the
+## turns the attempt has a record of (the counts, totals, turns and points all
+## come from those turns). Otherwise only the turns it never played, as a
+## pattern with no points and no turns (`unplayed` true): the level ended
+## before them, so no number or turn of them is shown.
+static func _candidates(reference: Dictionary, attempt_turns: Array, played: bool) -> Array[Dictionary]:
 	var candidates: Array[Dictionary] = []
-	var patterns: Array = reference["patterns"]
-	for pattern_value: Variant in patterns:
+	var turn_scores: Dictionary = reference["turn_scores"]
+	for pattern_value: Variant in reference["patterns"]:
 		var pattern: Dictionary = pattern_value
 		var counts: Dictionary = pattern["counts"]
 		var reference_total: int = 0
-		var attempt_total: int = 0
 		var points: int = 0
 		var missing_combos: int = 0
-		var turn_scores: Dictionary = reference["turn_scores"]
 		var short_turns: Array[int] = []
 		for turn_value: Variant in counts:
 			var turn: int = int(turn_value)
+			if _attempt_record(attempt_turns, turn).is_empty() == played:
+				continue
 			var reference_count: int = int(counts[turn_value])
 			var attempt_count: int = _attempt_count(attempt_turns, turn, pattern)
 			reference_total += reference_count
 			if reference_count > attempt_count:
-				var attempt_score: int = _attempt_turn_score(attempt_turns, turn)
-				points += maxi(0, int(turn_scores.get(turn, 0)) - attempt_score)
+				points += maxi(0, int(turn_scores.get(turn, 0)) - _attempt_turn_score(attempt_turns, turn))
 				missing_combos += reference_count - attempt_count
 				short_turns.append(turn + 1)
-		attempt_total = _attempt_total(attempt_turns, pattern)
 		if short_turns.is_empty():
 			continue
 		short_turns.sort()
+		var attempt_total: int = _attempt_total(attempt_turns, pattern)
 		if String(pattern["kind"]) == KIND_COMBO:
 			var combo: Dictionary = GameTypes.combo_by_id(StringName(pattern["id"]))
 			points = maxi(points, int(combo.get("bonus", 0)) * missing_combos)
 		var candidate: Dictionary = pattern.duplicate(true)
 		candidate.erase("counts")
-		candidate["points"] = points
+		candidate["points"] = points if played else 0
 		candidate["never"] = attempt_total == 0
-		candidate["short"] = attempt_total < reference_total
-		candidate["turns"] = short_turns
+		candidate["short"] = attempt_total < reference_total if played else true
+		candidate["turns"] = short_turns if played else [] as Array[int]
 		candidate["reference_count"] = reference_total
 		candidate["attempt_count"] = attempt_total
+		if not played:
+			candidate["unplayed"] = true
 		candidates.append(candidate)
-	if candidates.is_empty():
+	return candidates
+
+
+## `pattern` (a fallback) said as a pointer to mistake row `number` (1-based)
+## that already gives the same advice: the change no longer repeats it, the
+## name and points stay. Returns the same Dictionary.
+static func refer_to_mistake(pattern: Dictionary, number: int) -> Dictionary:
+	if pattern.is_empty() or number < 1:
+		return pattern
+	pattern["mistake"] = number
+	pattern["change"] = "Mistake %d above is this pattern: fix that one first." % number
+	pattern["text"] = spoken(pattern)
+	return pattern
+
+
+## The change of a pattern from the turns a failure never reached.
+static func unplayed_text(pattern: Dictionary) -> String:
+	return "The level ended too early: on the turns after it, the best known play sends %s through %s. Keep the level going to reach them." % [
+		wave_text(int(pattern.get("wave", -1))), sequence_words(pattern.get("sequence", []))]
+
+
+## The first fallback (see FALLBACKS) of `attempt` against `reference`
+## (reference_patterns()), with its `change` text but without points_text
+## and text; {} when none applies.
+static func fallback_pattern(reference: Dictionary, attempt: Dictionary) -> Dictionary:
+	var reference_turns: Array = reference.get("turns", [])
+	var attempt_turns: Array = attempt.get("turns", [])
+	var perfect_turns: Array[int] = []
+	var perfect_points: int = 0
+	var value_turns: Array[int] = []
+	var value_points: int = 0
+	var reference_density: int = 0
+	var attempt_density: int = 0
+	var reasons: Array[String] = []
+	var reference_perfect: int = 0
+	var attempt_perfect: int = 0
+	for reference_value: Variant in reference_turns:
+		var reference_record: Dictionary = reference_value
+		var turn: int = int(reference_record.get("turn", -1))
+		var record: Dictionary = _attempt_record(attempt_turns, turn)
+		if record.is_empty():
+			continue
+		if bool(reference_record.get("perfect", false)):
+			reference_perfect += 1
+		if bool(record.get("perfect", false)):
+			attempt_perfect += 1
+		if bool(reference_record.get("perfect", false)) and not bool(record.get("perfect", false)):
+			perfect_turns.append(turn + 1)
+			perfect_points += maxi(play_score(reference_record) - play_score(record), GameTypes.PERFECT_TURN_BONUS)
+			if int(record.get("collected", 0)) == 0:
+				_add_once(reasons, "collected nothing")
+			if int(record.get("lost", 0)) > 0:
+				_add_once(reasons, "lost particles")
+			if not bool(record.get("in_equilibrium", true)):
+				_add_once(reasons, "ended with chaos outside the equilibrium zone")
+		var gap: int = _value(reference_record) - _value(record)
+		if gap > 0:
+			value_turns.append(turn + 1)
+			value_points += gap
+			reference_density += int(reference_record.get("collected_points", 0)) / GameTypes.POINTS_PER_DENSITY
+			attempt_density += int(record.get("collected_points", 0)) / GameTypes.POINTS_PER_DENSITY
+	if not perfect_turns.is_empty():
+		var pattern: Dictionary = _fallback(KIND_PERFECT, NAME_PERFECT, perfect_points, perfect_turns, reference_perfect, attempt_perfect)
+		pattern["change"] = perfect_text(perfect_turns, reasons, bool(attempt.get("entropy_enabled", true)))
+		return pattern
+	if not value_turns.is_empty():
+		var pattern: Dictionary = _fallback(KIND_VALUE, NAME_VALUE, value_points, value_turns, reference_density, attempt_density)
+		pattern["change"] = value_text(value_turns, reference_density, attempt_density, _value_advice(reference_turns, attempt_turns, value_turns))
+		return pattern
+	if not bool(attempt.get("won", false)):
 		return {}
-	candidates.sort_custom(_ranks_before)
-	var best: Dictionary = candidates[0]
-	best["points_text"] = "about %d more points" % int(best["points"]) if int(best["points"]) > 0 else ""
-	best["change"] = change_text(best, _attempt_chains(attempt_turns))
-	best["text"] = spoken(best)
-	return best
+	var end_bonuses: Array[Dictionary] = []
+	var extra: int = int(reference.get("operators_unused", 0)) - int(attempt.get("operators_unused", 0))
+	if extra > 0:
+		var efficiency: Dictionary = _fallback(KIND_EFFICIENCY, NAME_EFFICIENCY, extra * GameTypes.UNUSED_OPERATOR_BONUS, [],
+				int(reference.get("operators_unused", 0)), int(attempt.get("operators_unused", 0)))
+		efficiency["change"] = efficiency_text(extra)
+		end_bonuses.append(efficiency)
+	var near_miss_gap: int = int(reference.get("near_miss_bonus", 0)) - int(attempt.get("near_miss_bonus", 0))
+	if near_miss_gap > 0:
+		var near_miss: Dictionary = _fallback(KIND_NEAR_MISS, NAME_NEAR_MISS, near_miss_gap, [], 1, 0)
+		near_miss["change"] = near_miss_text()
+		end_bonuses.append(near_miss)
+	if end_bonuses.is_empty():
+		return {}
+	if end_bonuses.size() > 1 and int(end_bonuses[1]["points"]) > int(end_bonuses[0]["points"]):
+		return end_bonuses[1]
+	return end_bonuses[0]
+
+
+## "Make turn 3 perfect: collect at least one particle, lose none and keep
+## chaos in the equilibrium zone, for +100 each. The best known play does;
+## this attempt lost particles." (the chaos clause only with entropy on).
+static func perfect_text(turns: Array, reasons: Array[String], entropy_on: bool) -> String:
+	var rule: String = "collect at least one particle, lose none and keep chaos in the equilibrium zone" if entropy_on \
+			else "collect at least one particle and lose none"
+	var why: String = _join_and(PackedStringArray(reasons))
+	var text: String = "Make %s perfect: %s, for +%d each. The best known play does" % [
+		turns_text(turns), rule, GameTypes.PERFECT_TURN_BONUS]
+	if why.is_empty():
+		return text + "."
+	return "%s; this attempt %s." % [text, why]
+
+
+## "Same patterns, less density: on turn 3 the best known play brings 18
+## density into the collectors, this attempt 15. <advice>"
+static func value_text(turns: Array, reference_density: int, attempt_density: int, advice: String) -> String:
+	var text: String = "Same patterns, less density: on %s the best known play brings %d density into the collectors, this attempt %d." % [
+		turns_text(turns), reference_density, attempt_density]
+	return text if advice.is_empty() else "%s %s" % [text, advice]
+
+
+## "Finish with fewer operators placed: the best known play ends with one
+## more still in stock, worth +50 each. Look for ..."
+static func efficiency_text(extra: int) -> String:
+	return "Finish with fewer operators placed: the best known play ends with %s more still in stock, worth +%d each. Look for an operator that does not change where the particles go." % [
+		_number(extra), GameTypes.UNUSED_OPERATOR_BONUS]
+
+
+static func near_miss_text() -> String:
+	return "On the last turn, finish with chaos just inside the equilibrium zone, within %d of either edge, for +%d. The best known play does." % [
+		roundi(GameTypes.NEAR_MISS_MARGIN), GameTypes.NEAR_MISS_BONUS]
+
+
+## A turn's score without the end-of-level bonuses (efficiency, near miss).
+static func play_score(record: Dictionary) -> int:
+	return int(record.get("score_gained", 0)) - int(record.get("efficiency_bonus", 0)) - int(record.get("near_miss_bonus", 0))
 
 
 ## The patterns of the level's best known play: {ok: bool, turn_scores:
-## {turn: score}, patterns: [{kind, id, name, sequence: Array[int], wave: int,
-## counts: {turn: count}}]} (combos first, in first-seen order, then chains).
+## {turn: play_score()}, turns: its turn records (GameSession._record_turn()),
+## operators_unused: int, score: int (its final score, end bonuses included),
+## near_miss_bonus: int, patterns: [{kind, id, name,
+## sequence: Array[int], wave: int, counts: {turn: count}}]} (combos first, in
+## first-seen order, then chains).
 static func reference_patterns(level: LevelData) -> Dictionary:
-	var out: Dictionary = {"ok": false, "turn_scores": {}, "patterns": []}
+	var out: Dictionary = {"ok": false, "turn_scores": {}, "turns": [], "operators_unused": 0, "score": 0, "near_miss_bonus": 0, "patterns": []}
 	if level == null or not level.is_valid() or not level.has_solution:
 		return out
 	var session: GameSession = GameSession.create(level)
@@ -133,7 +377,7 @@ static func reference_patterns(level: LevelData) -> Dictionary:
 		var result: TurnResult = session.resolve_pulse()
 		if result == null:
 			return out
-		turn_scores[turn] = result.score_gained
+		turn_scores[turn] = result.score_gained - result.efficiency_bonus - result.near_miss_bonus
 		var collected: Array[Dictionary] = _collected_chains(level, result)
 		for event: Dictionary in result.all_events():
 			if StringName(event["t"]) != &"combo":
@@ -171,6 +415,13 @@ static func reference_patterns(level: LevelData) -> Dictionary:
 		patterns.append(chains[key])
 	out["ok"] = true
 	out["turn_scores"] = turn_scores
+	var turns: Array = []
+	for record: Dictionary in session.turn_records:
+		turns.append(record.duplicate(true))
+	out["turns"] = turns
+	out["operators_unused"] = session.operators_unused()
+	out["score"] = session.score
+	out["near_miss_bonus"] = session.last_result.near_miss_bonus if session.last_result != null else 0
 	out["patterns"] = patterns
 	return out
 
@@ -348,11 +599,88 @@ static func _record_count(record: Dictionary, pattern: Dictionary) -> int:
 
 
 static func _attempt_turn_score(attempt_turns: Array, turn: int) -> int:
+	var record: Dictionary = _attempt_record(attempt_turns, turn)
+	return 0 if record.is_empty() else play_score(record)
+
+
+## The attempt's record of `turn` (0-based), {} when it never played it.
+static func _attempt_record(attempt_turns: Array, turn: int) -> Dictionary:
 	for record_value: Variant in attempt_turns:
 		var record: Dictionary = record_value
 		if int(record.get("turn", -1)) == turn:
-			return int(record.get("score_gained", 0))
-	return 0
+			return record
+	return {}
+
+
+## What a turn's collected particles are worth: collected_points x multiplier.
+static func _value(record: Dictionary) -> int:
+	return int(record.get("collected_points", 0)) * maxi(1, int(record.get("multiplier", 1)))
+
+
+static func _fallback(kind: String, name: String, points: int, turns: Array[int], reference_count: int, attempt_count: int) -> Dictionary:
+	return {
+		"kind": kind, "id": "", "name": name, "sequence": [] as Array[int], "wave": -1,
+		"points": points, "never": false, "short": false, "turns": turns.duplicate(),
+		"reference_count": reference_count, "attempt_count": attempt_count,
+	}
+
+
+## One sentence on where the density went on `value_turns` (1-based), from
+## the turn records only: a re-plan the attempt skipped, density cut off at
+## the cap of 9, particles lost, or, when the best known play has an Adder
+## on the board, merging. "" when none of these is known.
+static func _value_advice(reference_turns: Array, attempt_turns: Array, value_turns: Array[int]) -> String:
+	var skipped_replan: int = 0
+	var more_capped: bool = false
+	var more_lost: bool = false
+	var reference_adder: bool = false
+	for turn_number: int in value_turns:
+		var turn: int = turn_number - 1
+		var reference_record: Dictionary = _attempt_record(reference_turns, turn)
+		var record: Dictionary = _attempt_record(attempt_turns, turn)
+		if turn > 0:
+			var reference_before: Dictionary = _attempt_record(reference_turns, turn - 1)
+			var attempt_before: Dictionary = _attempt_record(attempt_turns, turn - 1)
+			if str(reference_record.get("arrangement", [])) != str(reference_before.get("arrangement", [])) \
+					and str(record.get("arrangement", [])) == str(attempt_before.get("arrangement", [])):
+				if skipped_replan == 0:
+					skipped_replan = turn_number
+		if _capped_units(record) > _capped_units(reference_record):
+			more_capped = true
+		if int(record.get("lost", 0)) > int(reference_record.get("lost", 0)):
+			more_lost = true
+		for entry_value: Variant in reference_record.get("arrangement", []):
+			var entry: Array = entry_value
+			if not entry.is_empty() and int(entry[0]) == GameTypes.OpType.ADDER:
+				reference_adder = true
+	if skipped_replan > 0:
+		return "The best known play changes its arrangement before turn %d; this attempt kept the one it had." % skipped_replan
+	if more_capped:
+		return "Some density was cut off at the cap of 9: merge less into one particle."
+	if more_lost:
+		return "Particles were lost on the way: bring every one of them home."
+	if reference_adder:
+		return "Let more particles of one type meet at an Adder before they are collected."
+	return ""
+
+
+static func _capped_units(record: Dictionary) -> int:
+	var units: int = 0
+	for cap_value: Variant in record.get("capped", []):
+		units += int((cap_value as Dictionary).get("units", 0))
+	return units
+
+
+static func _add_once(list: Array[String], text: String) -> void:
+	if not list.has(text):
+		list.append(text)
+
+
+## "a", "a and b", "a, b and c".
+static func _join_and(parts: PackedStringArray) -> String:
+	if parts.size() <= 1:
+		return "".join(parts)
+	return "%s and %s" % [", ".join(parts.slice(0, parts.size() - 1)), parts[parts.size() - 1]]
 
 
 ## Every distinct chain the attempt collected, as Arrays of ints.

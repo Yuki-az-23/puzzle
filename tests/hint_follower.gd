@@ -43,7 +43,8 @@ extends RefCounted
 ##    reason: String ("" when won), told_lost: bool (the hint said that no
 ##    way to win is known), hints: int (plans asked for),
 ##    changes: int (changes made), log: PackedStringArray (every hint, change
-##    and pulse, in order)}
+##    and pulse, in order), attempt: Dictionary (the session's
+##    get_attempt_record() at the end; missing when the level never started)}
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
@@ -157,6 +158,7 @@ static func play(level: LevelData, options: Dictionary = {}) -> Dictionary:
 			report["reason"] = "every hint was followed and the level still ended with '%s'" % session.outcome
 		log.append("  WRONG: %s" % report["reason"])
 	report["log"] = log
+	report["attempt"] = session.get_attempt_record()
 	return report
 
 
