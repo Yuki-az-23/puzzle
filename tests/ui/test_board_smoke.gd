@@ -34,7 +34,12 @@ extends SceneTree
 ## level 25 crystallizes the grid before the result (spec 6). Then the
 ## keyboard cursor ring is 3 px, 4 px in high contrast (style spec 5.2), and
 ## the finale and the perfect flood are static and lightless under reduced
-## motion and without glow in high contrast.
+## motion and without glow in high contrast, and restyle when those settings
+## (or a colour-blind mode) change mid-flood. A Divider split (spec 4
+## "Fragment") plays EFFECT_FRAGMENT on the real board: shards in each
+## fragment's colour, the fragments crystallized and hidden while the crystal
+## forms, then shown within the step; nothing of it under reduced motion. A
+## source cell with particles on it keeps its role in its description.
 ##
 ## Nothing here depends on the layout of a particular level: cells are picked
 ## from the session (free cells, the first source, the first collector).
@@ -58,6 +63,8 @@ const Keycap := preload("res://src/ui/keycap.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const Hud := preload("res://src/ui/hud.gd")
+const ParticleSpawner := preload("res://src/particles/particle_spawner.gd")
+const ThemePalette := preload("res://src/ui/theme_palette.gd")
 
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
 const SCRATCH_SAVE: String = "user://test_board_smoke_save.cfg"
@@ -211,6 +218,9 @@ func _run() -> void:
 		await _test_mistake_markers()
 		await _test_cursor_ring()
 	await _test_crystal_accessibility()
+	await _test_divider_split()
+	if _detail > 0:
+		await _test_particle_cell_descriptions()
 	await _test_missing_level()
 	await _test_failed_outcomes()
 	await _test_tutorials()
@@ -607,7 +617,14 @@ func _play_level(n: int) -> void:
 	if board.call("is_finale") and session.outcome == GameTypes.OUTCOME_WIN:
 		var finale: Dictionary = board.call("get_crystal_state")
 		_check(finale.get("mode") == &"finale", "level %d: winning the last level crystallizes the grid" % n)
-		_check(float(finale.get("progress", 1.0)) < 1.0 and float(finale.get("flood_alpha", 0.0)) >= 0.0, "level %d: the finale animates (progress %.2f)" % [n, float(finale.get("progress", 1.0))])
+		var start_progress: float = float(finale.get("progress", 1.0))
+		_check(start_progress < 1.0, "level %d: the finale starts as a wave (progress %.2f)" % [n, start_progress])
+		await _frames(4)
+		finale = board.call("get_crystal_state")
+		var later_progress: float = float(finale.get("progress", 0.0))
+		_check(
+			later_progress > start_progress and float(finale.get("flood_alpha", 0.0)) > 0.0 and float(finale.get("facet_alpha", 0.0)) > 0.0,
+			"level %d: the finale animates and lights the grid (progress %.2f -> %.2f, %s)" % [n, start_progress, later_progress, str(finale)])
 		_check(_navigations_to(&"level_complete") == 0, "level %d: the finale shows before the result screen" % n)
 	_check(session.outcome == GameTypes.OUTCOME_WIN, "level %d: the stored solution wins (outcome '%s', score %d, %d stars)" % [n, session.outcome, session.score, session.stars])
 	_check(_levels_finished == finished_before + 1, "level %d: level_finished emitted once" % n)
@@ -1280,6 +1297,22 @@ func _test_crystal_accessibility() -> void:
 		_check(not bool(state.get("reduced", true)) and not bool(state.get("high_contrast", true)), "the flood was started with normal settings")
 		var particles: Node = board.get_node("ParticleLayer")
 		_check(int(particles.call("effect_count")) > 0, "particles crystallize where they were collected")
+		# Settings changed while the flood shows restyle it at once.
+		_set_setting("reduced_motion", &"reduced_motion", true)
+		state = board.call("get_crystal_state")
+		_check(bool(state.get("reduced", false)) and is_zero_approx(float(state.get("flood_alpha", 1.0))) and float(state.get("facet_alpha", 0.0)) > 0.0,
+			"reduced motion switched on mid-flood: static facets, no light (%s)" % str(state))
+		_set_setting("reduced_motion", &"reduced_motion", false)
+		_set_setting("high_contrast_mode", &"high_contrast", true)
+		state = board.call("get_crystal_state")
+		_check(bool(state.get("high_contrast", false)) and is_zero_approx(float(state.get("flood_alpha", 1.0))) and state.get("color") == UiStyle.color(&"status.good"),
+			"high contrast switched on mid-flood: no glow, the high-contrast colour (%s)" % str(state))
+		_set_setting("high_contrast_mode", &"high_contrast", false)
+		_set_setting("color_blind_mode", &"color_blind_mode", &"tritanopia")
+		state = board.call("get_crystal_state")
+		_check(state.get("color") == UiStyle.color(&"status.good") and not bool(state.get("high_contrast", true)),
+			"a colour-blind mode switched on mid-flood: the flood takes its colour (%s)" % str(state))
+		_set_setting("color_blind_mode", &"color_blind_mode", &"off")
 		await _free_board(board)
 
 		_set_setting("reduced_motion", &"reduced_motion", true)
@@ -1324,6 +1357,199 @@ func _test_crystal_accessibility() -> void:
 		_set_setting("high_contrast_mode", &"high_contrast", false)
 	await _frames(2)
 	_check_no_errors("with the crystal effects")
+
+
+## The first level whose stored solution has a Divider split into two or
+## more fragments: [level, turn], or [0, 0].
+func _first_divider_split() -> Array[int]:
+	var count: int = _levels.call("get_level_count")
+	for n: int in range(1, count + 1):
+		if not _levels.call("has_level", n):
+			continue
+		var level: LevelData = _levels.call("load_level", n)
+		var session: GameSession = GameSession.create(level)
+		while not session.is_finished:
+			var turn: int = session.turn_index
+			if not session.apply_actions(session.solution_actions_for_current_turn()):
+				break
+			var result: TurnResult = session.resolve_pulse()
+			if result == null:
+				break
+			if not _split_events(result).is_empty():
+				return [n, turn]
+	return [0, 0]
+
+
+## The fragment actions with two or more outputs in `result`, each as
+## {outputs: [snapshots], ids: [int]}.
+func _split_events(result: TurnResult) -> Array[Dictionary]:
+	var found: Array[Dictionary] = []
+	for event: Dictionary in result.events_of(&"operate"):
+		var actions: Array = event["actions"]
+		var snapshots: Array = event["outputs"]
+		for action: Dictionary in actions:
+			var ids: Array = action["outputs"]
+			if action["kind"] != GameTypes.KIND_FRAGMENT or ids.size() < 2:
+				continue
+			var outputs: Array = []
+			for snapshot: Dictionary in snapshots:
+				if ids.has(snapshot["id"]):
+					outputs.append(snapshot)
+			found.append({"outputs": outputs, "ids": ids})
+	return found
+
+
+## Plays level `n` with skipped replays up to the start of `turn`, then
+## applies its solution step. Returns the board.
+func _board_at_turn(n: int, turn: int) -> Control:
+	var board: Control = _make_board({"level_number": n})
+	await _frames(3)
+	var session: GameSession = _session_of(board)
+	while session != null and not session.is_finished and session.turn_index < turn:
+		if not board.call("play_solution_step") or not board.call("start_pulse"):
+			break
+		board.call("skip_replay")
+	board.call("play_solution_step")
+	return board
+
+
+## Divider split on the real board (spec 4 "Fragment"): EFFECT_FRAGMENT
+## plays with a crystal in the input's colour and one shard colour per
+## fragment, the fragments are crystallized and hidden while the crystal
+## forms, and they show before the next step. Nothing of it under reduced
+## motion.
+func _test_divider_split() -> void:
+	print("")
+	print("--- Divider split: crystallize, then shatter ---")
+	var found: Array[int] = _first_divider_split()
+	var n: int = found[0]
+	var turn: int = found[1]
+	_check(n > 0, "a level's stored solution splits a particle with the Divider (level %d, turn %d)" % [n, turn + 1])
+	if n == 0:
+		return
+	var board: Control = await _board_at_turn(n, turn)
+	var session: GameSession = _session_of(board)
+	board.call("set_cascade_speed", 1.0)
+	_check(board.call("start_pulse"), "level %d turn %d: start_pulse()" % [n, turn + 1])
+	var splits: Array[Dictionary] = _split_events(session.last_result)
+	var layer: Node = board.get_node("ParticleLayer")
+	var effect: Dictionary = {}
+	var deadline: int = Time.get_ticks_msec() + 20000
+	while board.call("is_replaying") and Time.get_ticks_msec() < deadline:
+		await process_frame
+		var playing: Array[Dictionary] = layer.call("effects_of", ParticleSpawner.EFFECT_FRAGMENT)
+		if not playing.is_empty():
+			effect = playing[0]
+			break
+	_check(not effect.is_empty(), "EFFECT_FRAGMENT plays on the Divider split")
+	if not effect.is_empty() and not splits.is_empty():
+		var split: Dictionary = splits[0]
+		var outputs: Array = split["outputs"]
+		var ids: Array = split["ids"]
+		var wanted: Array[Color] = []
+		var distinct: Dictionary = {}
+		for snapshot: Dictionary in outputs:
+			var color: Color = ThemePalette.particle_color(int(snapshot["type"]))
+			wanted.append(color)
+			distinct[color] = true
+		var colors: Array = effect.get("colors", [])
+		_check(colors == wanted, "each shard takes its fragment's own colour (%s, wanted %s)" % [str(colors), str(wanted)])
+		_check(distinct.size() >= 2, "the odd output changed type, so the shards differ in colour")
+		_check(effect.get("color") == wanted[0], "the crystal is in the input particle's colour")
+		var crystal_part: float = float(effect.get("split", 0.0))
+		_check(crystal_part > 0.0 and crystal_part < 1.0, "the crystal forms before it shatters (split %.2f)" % crystal_part)
+		var form_seconds: float = board.call("fragment_form_seconds")
+		var step_left: float = float(board.get("_step_seconds")) * (1.0 - float(board.get("MOVE_FRACTION")))
+		_check(form_seconds > 0.0 and form_seconds < step_left, "the crystal phase fits in the step (%.3f s of %.3f s)" % [form_seconds, step_left])
+		var crystallized: bool = true
+		var hidden: bool = true
+		for id: Variant in ids:
+			var fragment: Node2D = layer.call("get_particle", int(id))
+			if fragment == null:
+				crystallized = false
+				continue
+			crystallized = crystallized and bool(fragment.call("is_crystallized"))
+			hidden = hidden and not fragment.visible
+		_check(crystallized, "the fragments are crystallized")
+		var still_forming: bool = float(effect.get("age", 1.0)) < crystal_part * float(effect.get("dur", 0.0))
+		_check(hidden or not still_forming, "the fragments are hidden while the crystal forms (hidden %s, forming %s)" % [hidden, still_forming])
+		var step_now: int = board.get("_replay_step")
+		var shown: bool = false
+		deadline = Time.get_ticks_msec() + 5000
+		while board.call("is_replaying") and int(board.get("_replay_step")) == step_now and Time.get_ticks_msec() < deadline:
+			var all_visible: bool = true
+			for id: Variant in ids:
+				var fragment: Node2D = layer.call("get_particle", int(id))
+				if fragment != null and not fragment.visible:
+					all_visible = false
+			if all_visible:
+				shown = true
+				break
+			await process_frame
+		_check(shown, "the fragments appear within the split's step")
+	board.call("skip_replay")
+	await _free_board(board)
+
+	_set_setting("reduced_motion", &"reduced_motion", true)
+	board = await _board_at_turn(n, turn)
+	board.call("set_cascade_speed", 1.0)
+	board.call("start_pulse")
+	layer = board.get_node("ParticleLayer")
+	var any_effect: bool = false
+	var any_crystal: bool = false
+	var any_hidden: bool = false
+	deadline = Time.get_ticks_msec() + 20000
+	while board.call("is_replaying") and Time.get_ticks_msec() < deadline:
+		var playing: Array[Dictionary] = layer.call("effects_of", ParticleSpawner.EFFECT_FRAGMENT)
+		any_effect = any_effect or not playing.is_empty()
+		for particle: Node2D in layer.call("all_particles"):
+			any_crystal = any_crystal or bool(particle.call("is_crystallized"))
+			any_hidden = any_hidden or not particle.visible
+		await process_frame
+	_check(not any_effect and not any_crystal and not any_hidden, "reduced motion: no split effect, no crystals, no hidden fragments")
+	board.call("skip_replay")
+	await _free_board(board)
+	_set_setting("reduced_motion", &"reduced_motion", false)
+	await _frames(2)
+	_check_no_errors("with the Divider split")
+
+
+## A source cell with particles on it still describes what the source does
+## (GridCell.describe_role()) next to the particle info (spec 14.1).
+func _test_particle_cell_descriptions() -> void:
+	print("")
+	print("--- level %d: a cell with particles keeps its role ---" % _detail)
+	var board: Control = _make_board({"level_number": _detail})
+	await _frames(3)
+	var session: GameSession = _session_of(board)
+	board.call("set_cascade_speed", 1.0)
+	board.call("play_solution_step")
+	board.call("start_pulse")
+	var layer: Node = board.get_node("ParticleLayer")
+	var seen: bool = false
+	var good: bool = true
+	var example: String = ""
+	var deadline: int = Time.get_ticks_msec() + 5000
+	while board.call("is_replaying") and Time.get_ticks_msec() < deadline and not seen:
+		for source: LevelData.SourceDef in session.grid.sources:
+			var here: Array = layer.call("particles_in_cell", source.pos)
+			if here.is_empty():
+				continue
+			seen = true
+			var cell: Control = _grid_cell(board, source.pos)
+			var role: String = cell.call("describe_role")
+			var text: String = cell.accessibility_description
+			example = text
+			var first: Node2D = here[0]
+			good = good and not role.is_empty() and text.contains(role) and String(cell.accessibility_name).contains(String(first.call("describe")))
+			if here.size() > 1:
+				var last: Node2D = here[here.size() - 1]
+				good = good and text.contains(String(last.call("describe")))
+		await process_frame
+	_check(seen, "a particle sits on a source cell during the replay")
+	_check(seen and good, "the source cell's description keeps its role and names the particles ('%s')" % example)
+	board.call("skip_replay")
+	await _free_board(board)
 
 
 func _test_missing_level() -> void:

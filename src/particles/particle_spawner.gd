@@ -5,8 +5,11 @@ extends Node2D
 ## lost, floating texts, crystals).
 ##
 ## EFFECT_FRAGMENT (the Divider, spec 4 "Fragment"): a crystal forms on the
-## cell for the first FRAGMENT_CRYSTAL_PART of the effect, then breaks into
-## shards that fly apart. EFFECT_CRYSTAL (a perfect turn, spec 4 "Equilibrium
+## cell, then breaks into shards that fly apart. add_fragment() plays it with
+## the crystal in the input particle's colour, each shard in the colour of
+## one output fragment (they take turns) and its own crystal and shatter
+## times; through add_effect() the crystal takes FRAGMENT_CRYSTAL_PART of
+## the time and everything is in the one colour. EFFECT_CRYSTAL (a perfect turn, spec 4 "Equilibrium
 ## Wave"): a crystal grows where a particle was collected and fades. Both are
 ## motion: the board does not play them under reduced motion.
 ##
@@ -219,9 +222,32 @@ func add_effect(kind: StringName, at: Vector2, color: Color, text: String = "", 
 		_effects_node.queue_redraw()
 
 
+## Plays EFFECT_FRAGMENT at `at`: a crystal in `crystal_color` forms for
+## `crystal_seconds`, then shatters for `shatter_seconds` into shards that
+## take the colours of `shard_colors` in turn (one per output fragment).
+## Seconds are effect time (scaled by time_scale like every effect).
+func add_fragment(at: Vector2, crystal_color: Color, shard_colors: Array[Color], crystal_seconds: float, shatter_seconds: float) -> void:
+	var crystal: float = maxf(0.01, crystal_seconds)
+	var total: float = crystal + maxf(0.05, shatter_seconds)
+	add_effect(EFFECT_FRAGMENT, at, crystal_color, "", total)
+	var effect: Dictionary = _effects[_effects.size() - 1]
+	effect["split"] = crystal / total
+	effect["colors"] = shard_colors.duplicate()
+
+
 ## Number of effects still playing.
 func effect_count() -> int:
 	return _effects.size()
+
+
+## Copies of the effects of `kind` still playing ({kind, pos, color, age,
+## dur, ...}; a fragment also has "split" and "colors"), for tests.
+func effects_of(kind: StringName) -> Array[Dictionary]:
+	var found: Array[Dictionary] = []
+	for effect: Dictionary in _effects:
+		if effect["kind"] == kind:
+			found.append(effect.duplicate(true))
+	return found
 
 
 func _draw_effects() -> void:
@@ -274,15 +300,21 @@ func _draw_effects() -> void:
 					])
 					canvas.draw_colored_polygon(shard, Color(color.r, color.g, color.b, fade))
 			EFFECT_FRAGMENT:
-				if t < FRAGMENT_CRYSTAL_PART:
+				var split: float = effect.get("split", FRAGMENT_CRYSTAL_PART)
+				var shard_colors: Array = effect.get("colors", [])
+				if t < split:
 					# The crystal forms: grows in and brightens.
-					var form: float = t / FRAGMENT_CRYSTAL_PART
+					var form: float = t / split
 					Particle.draw_crystal(canvas, pos, reach * (0.45 + 0.25 * form), color, 0.4 + 0.6 * form)
 				else:
-					# ... then breaks: six facets fly apart and fade.
-					var burst: float = (t - FRAGMENT_CRYSTAL_PART) / (1.0 - FRAGMENT_CRYSTAL_PART)
+					# ... then breaks: six facets fly apart and fade, each in
+					# the colour of one fragment in turn.
+					var burst: float = (t - split) / maxf(0.001, 1.0 - split)
 					var left: float = 1.0 - burst
 					for i: int in 6:
+						var shard_color: Color = color
+						if not shard_colors.is_empty():
+							shard_color = shard_colors[i % shard_colors.size()]
 						var angle: float = TAU * float(i) / 6.0 - PI * 0.5 + phase * 0.1
 						var direction: Vector2 = Vector2(cos(angle), sin(angle))
 						var side: Vector2 = Vector2(-direction.y, direction.x)
@@ -292,7 +324,7 @@ func _draw_effects() -> void:
 							middle + direction * shard_size, middle + side * shard_size * 0.45,
 							middle - direction * shard_size * 0.35, middle - side * shard_size * 0.45,
 						])
-						canvas.draw_colored_polygon(shard, Color(color.r, color.g, color.b, left))
+						canvas.draw_colored_polygon(shard, Color(shard_color.r, shard_color.g, shard_color.b, left))
 			EFFECT_CRYSTAL:
 				var grow: float = minf(1.0, t / 0.35)
 				Particle.draw_crystal(canvas, pos, reach * (0.35 + 0.35 * grow), color, minf(1.0, 2.0 * fade))

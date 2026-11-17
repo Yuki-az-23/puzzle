@@ -1,7 +1,10 @@
 extends "res://tests/test_base.gd"
 ## Board visuals that are pure: particle glow and weight (Particle), the
-## crystal effect timing (CrystalField), the fragment / crystal effects
-## (ParticleSpawner) and the cell role descriptions (GridCell, spec 14.1).
+## halo rules (no glow under reduced motion or in high contrast, the Dense
+## ring instead), crystallize() with its reveal delay, the crystal effect
+## timing and restyle (CrystalField), the fragment / crystal effects
+## (ParticleSpawner: shards in each fragment's colour, crystal before
+## shatter) and the cell role descriptions (GridCell, spec 14.1).
 
 const Particle := preload("res://src/particles/particle.gd")
 const ParticleSpawner := preload("res://src/particles/particle_spawner.gd")
@@ -30,6 +33,23 @@ func test_dense_glows_brighter_than_drifting() -> void:
 	assert_true(Particle.glow_alpha(1, DENSE) >= Particle.DENSE_GLOW_BASE, "Dense always glows")
 	assert_true(Particle.glow_alpha(9, DENSE) > Particle.glow_alpha(2, DENSE), "a denser Dense particle glows more")
 	assert_true(Particle.glow_alpha(9, DENSE) < 1.0)
+
+
+func test_no_halo_under_reduced_motion_or_high_contrast() -> void:
+	for state: int in [DRIFTING, DENSE]:
+		for density: int in [0, 1, 5, 9]:
+			assert_near(Particle.halo_alpha(density, state, true, false), 0.0, "reduced motion: no glow (state %d, density %d)" % [state, density])
+			assert_near(Particle.halo_alpha(density, state, false, true), 0.0, "high contrast: no glow (state %d, density %d)" % [state, density])
+	assert_near(Particle.halo_alpha(7, DRIFTING, false, false), Particle.glow_alpha(7, DRIFTING), "normal look: the density halo")
+	assert_near(Particle.halo_alpha(0, DRIFTING, false, false), 0.0, "an icon has no density halo")
+	assert_near(Particle.halo_alpha(0, DENSE, false, false), Particle.glow_alpha(5, DENSE), "a Dense icon glows as at density 5")
+
+
+func test_dense_reads_without_glow() -> void:
+	assert_true(Particle.dense_ring(DENSE, true, false), "reduced motion: Dense gets its ring")
+	assert_true(Particle.dense_ring(DENSE, false, true), "high contrast: Dense gets its ring")
+	assert_false(Particle.dense_ring(DENSE, false, false), "normal look: the halo is the cue")
+	assert_false(Particle.dense_ring(DRIFTING, true, true), "only Dense has a ring")
 
 
 func test_travel_ease_endpoints() -> void:
@@ -77,6 +97,25 @@ func test_crystallize_fades() -> void:
 	particle.free()
 
 
+func test_crystallize_with_delay_hides_first() -> void:
+	var particle: Particle = Particle.new()
+	particle.crystallize(0.2, Color.WHITE, 0.1)
+	assert_false(particle.visible, "hidden while the crystal forms")
+	assert_true(particle.is_crystallized())
+	assert_near(particle.reveal_delay(), 0.1)
+	particle._process(0.05)
+	assert_false(particle.visible, "still hidden halfway through the delay")
+	particle._process(0.06)
+	assert_true(particle.visible, "appears when the delay has passed")
+	assert_near(particle.reveal_delay(), 0.0)
+	assert_true(particle.is_crystallized(), "and shows its facets")
+	particle._process(0.15)
+	assert_true(particle.is_crystallized(), "the facets time starts when it appears")
+	particle._process(0.1)
+	assert_false(particle.is_crystallized(), "gone after its time")
+	particle.free()
+
+
 # ----------------------------------------------------------------------------
 # ParticleSpawner: fragment and crystal effects
 # ----------------------------------------------------------------------------
@@ -87,6 +126,22 @@ func test_fragment_and_crystal_effects_play_and_end() -> void:
 	spawner.add_effect(ParticleSpawner.EFFECT_CRYSTAL, Vector2(32, 32), Color.GREEN, "", 0.9)
 	assert_eq(spawner.effect_count(), 2)
 	assert_true(ParticleSpawner.FRAGMENT_CRYSTAL_PART > 0.0 and ParticleSpawner.FRAGMENT_CRYSTAL_PART < 1.0, "crystal first, then shatter")
+	spawner.free()
+
+
+func test_fragment_shards_take_each_fragment_colour() -> void:
+	var spawner: ParticleSpawner = ParticleSpawner.new()
+	var colors: Array[Color] = [Color.RED, Color.BLUE, Color.RED]
+	spawner.add_fragment(Vector2(32, 32), Color.RED, colors, 0.1, 0.4)
+	var effects: Array[Dictionary] = spawner.effects_of(ParticleSpawner.EFFECT_FRAGMENT)
+	assert_eq(effects.size(), 1)
+	var effect: Dictionary = effects[0]
+	var shard_colors: Array = effect["colors"]
+	assert_eq(shard_colors.size(), 3, "one colour per fragment")
+	assert_eq(shard_colors[1], Color.BLUE, "the odd output's changed type")
+	assert_eq(effect["color"], Color.RED, "the crystal in the input's colour")
+	assert_near(float(effect["dur"]), 0.5, "crystal + shatter")
+	assert_near(float(effect["split"]), 0.2, "the crystal forms first, then it shatters")
 	spawner.free()
 
 
@@ -161,6 +216,22 @@ func test_field_steps() -> void:
 	assert_near(field.progress(), 1.0)
 	field.stop()
 	assert_false(field.is_active())
+	field.free()
+
+
+func test_field_restyles() -> void:
+	var field: CrystalField = CrystalField.new()
+	field.play(CrystalField.MODE_FINALE, Vector2i(4, 4), 40.0, Color.GREEN)
+	field.step(CrystalField.FINALE_SECONDS * 2.0)
+	assert_false(field.is_processing(), "the held finale stops processing")
+	field.restyle(Color.YELLOW)
+	assert_eq(field.color, Color.YELLOW, "the new colour is used at once")
+	assert_eq(field.get_state().get("mode"), CrystalField.MODE_FINALE, "the effect keeps playing")
+	assert_false(field.is_processing(), "a held finale stays still")
+	field.play(CrystalField.MODE_PERFECT, Vector2i(4, 4), 40.0, Color.GREEN)
+	field.step(0.1)
+	field.restyle(Color.WHITE)
+	assert_true(field.is_processing(), "a running wave keeps going")
 	field.free()
 
 

@@ -9,23 +9,30 @@ extends Node2D
 ## diagonal hatch; green = triangle, dots; yellow = diamond, horizontal
 ## stripes. Density is shown as size plus a number. State is shown as:
 ## Drifting = gentle pulse, Excited = trail behind it and fast pulse,
-## Dense = glow, Refined = crystalline outline, Fragmented = split into shards.
+## Dense = glow (a ring where there is no glow), Refined = crystalline
+## outline, Fragmented = split into shards.
 ##
 ## DENSITY AND WEIGHT (spec 4: "density controls size, glow intensity";
 ## Dense: "larger, brighter glow, heavier movement"). Everything is driven by
 ## the particle data the replay applies (apply_snapshot()):
 ##   glow_alpha()   halo strength from density and state: none at density 1,
-##                  growing to density 9; Dense adds to it. The plain density
-##                  halo is skipped in high contrast (no glow there); the
-##                  Dense halo stays, it is the state's cue.
+##                  growing to density 9; Dense adds to it.
+##   halo_alpha()   the halo actually drawn: glow_alpha(), or none under
+##                  reduced motion or in high contrast (style rule: no glow
+##                  there). A Dense particle without its halo gets a solid
+##                  ring in its own colour around the shape instead
+##                  (dense_ring()), so the state still reads without glow;
+##                  under reduced motion its "DN" label is written too.
 ##   pulse_scale()  the body's breathing: Dense breathes slowly and deeply,
 ##                  heavier particles breathe slower; none under reduced
 ##                  motion (static_labels).
 ##   travel_ease()  the slide curve the board's replay uses: Dense particles
 ##                  start slow and catch up late (heavier), others smoothstep.
 ## crystallize() briefly overlays crystal facets (draw_crystal()) that fade
-## out: the Divider's fragments crystallize before they shatter apart. The
-## board never calls it under reduced motion.
+## out: the Divider's fragments crystallize before they shatter apart. With
+## a `delay` the particle stays hidden that long first (the board's split:
+## the input's crystal forms, then the fragments appear and the shards fly).
+## The board never calls it under reduced motion.
 ##
 ## The static draw_icon() draws the same picture on any CanvasItem (used by
 ## the wave preview, the collectors and the sources).
@@ -59,7 +66,9 @@ var move_to: Vector2 = Vector2.ZERO
 var stack_offset: Vector2 = Vector2.ZERO
 
 var _phase: float = 0.0
-# crystallize(): seconds left, total seconds and the facet colour.
+# crystallize(): seconds hidden before the facets show, seconds left, total
+# seconds and the facet colour.
+var _hidden_left: float = 0.0
 var _crystal_left: float = 0.0
 var _crystal_total: float = 1.0
 var _crystal_color: Color = Color.WHITE
@@ -67,30 +76,46 @@ var _crystal_color: Color = Color.WHITE
 
 func _ready() -> void:
 	_phase = float(particle_id) * 0.7
-	set_process(not static_labels or _crystal_left > 0.0)
+	set_process(not static_labels or _crystal_left > 0.0 or _hidden_left > 0.0)
 
 
 func _process(delta: float) -> void:
 	_phase += delta
-	if _crystal_left > 0.0:
+	if _hidden_left > 0.0:
+		_hidden_left = maxf(0.0, _hidden_left - delta)
+		if _hidden_left <= 0.0:
+			visible = true
+	elif _crystal_left > 0.0:
 		_crystal_left = maxf(0.0, _crystal_left - delta)
-		if _crystal_left <= 0.0 and static_labels:
-			set_process(false)
+	if _crystal_left <= 0.0 and _hidden_left <= 0.0 and static_labels:
+		set_process(false)
 	queue_redraw()
 
 
-## Overlays crystal facets in `color` that fade out over `seconds`.
-func crystallize(seconds: float, color: Color) -> void:
+## Overlays crystal facets in `color` that fade out over `seconds`. With a
+## `delay` (seconds) the particle is hidden first and appears, crystallized,
+## when it has passed.
+func crystallize(seconds: float, color: Color, delay: float = 0.0) -> void:
 	_crystal_total = maxf(0.01, seconds)
 	_crystal_left = _crystal_total
 	_crystal_color = color
+	_hidden_left = maxf(0.0, delay)
+	if _hidden_left > 0.0:
+		visible = false
 	set_process(true)
 	queue_redraw()
 
 
-## True while the crystallize() facets are showing.
+## True while crystallize() is under way: hidden for its delay or showing
+## its facets.
 func is_crystallized() -> bool:
-	return _crystal_left > 0.0
+	return _crystal_left > 0.0 or _hidden_left > 0.0
+
+
+## Seconds the particle stays hidden before it appears (crystallize()'s
+## delay); 0 once it shows.
+func reveal_delay() -> float:
+	return _hidden_left
 
 
 ## Copies type, density, state and dir from a TurnResult "spawn" event or an
@@ -110,7 +135,7 @@ func apply_snapshot(snapshot: Dictionary) -> void:
 ## Turns pulsing off / on (reduced motion) and shows the state abbreviation.
 func set_static_labels(enabled: bool) -> void:
 	static_labels = enabled
-	set_process(not enabled or _crystal_left > 0.0)
+	set_process(not enabled or _crystal_left > 0.0 or _hidden_left > 0.0)
 	queue_redraw()
 
 
@@ -147,6 +172,25 @@ static func glow_alpha(p_density: int, p_state: int) -> float:
 	if p_state == GameTypes.ParticleState.DENSE:
 		alpha = DENSE_GLOW_BASE + alpha * 1.4
 	return alpha
+
+
+## The halo actually drawn (draw_icon()): glow_alpha(), with `p_density` 0
+## (icons) counting as density 5 for a Dense particle and as no halo
+## otherwise; 0 under reduced motion and in high contrast (no glow there).
+static func halo_alpha(p_density: int, p_state: int, is_reduced: bool, is_high_contrast: bool) -> float:
+	if is_reduced or is_high_contrast:
+		return 0.0
+	if p_state == GameTypes.ParticleState.DENSE:
+		return glow_alpha(p_density if p_density > 0 else 5, p_state)
+	if p_density > 0:
+		return glow_alpha(p_density, p_state)
+	return 0.0
+
+
+## True when a Dense particle shows its ring instead of the halo: whenever
+## halo_alpha() is 0 for it (reduced motion, high contrast).
+static func dense_ring(p_state: int, is_reduced: bool, is_high_contrast: bool) -> bool:
+	return p_state == GameTypes.ParticleState.DENSE and (is_reduced or is_high_contrast)
 
 
 ## Body scale at animation time `phase`: Excited jitters fast, Refined holds
@@ -253,11 +297,15 @@ static func draw_icon(
 		ThemePalette.draw_text_centered(canvas, center, wire_text, maxi(8, roundi(icon_radius * 0.8)), Color(1.0, 1.0, 1.0, alpha))
 		return
 
-	var halo: float = 0.0
-	if p_state == GameTypes.ParticleState.DENSE:
-		halo = glow_alpha(p_density if p_density > 0 else 5, p_state)
-	elif p_density > 0 and not ThemePalette.high_contrast():
-		halo = glow_alpha(p_density, p_state)
+	var is_reduced: bool = ThemePalette.reduced_motion()
+	var is_high_contrast: bool = ThemePalette.high_contrast()
+	var halo: float = halo_alpha(p_density, p_state, is_reduced, is_high_contrast)
+	if dense_ring(p_state, is_reduced, is_high_contrast):
+		# Dense without glow: a solid ring in the particle's colour around the
+		# shape (Refined's outer outline is pale and has facet lines).
+		var ring: PackedVector2Array = shape_points(shape, icon_radius * 1.32, center)
+		ring.append(ring[0])
+		canvas.draw_polyline(ring, fill, maxf(2.0, outline_width * 1.3), true)
 	if halo > 0.01:
 		var reach: float = 1.5 if p_state == GameTypes.ParticleState.DENSE else 1.4
 		canvas.draw_circle(center, icon_radius * reach, Color(fill.r, fill.g, fill.b, halo * 0.65 * alpha))

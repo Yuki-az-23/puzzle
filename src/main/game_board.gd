@@ -128,9 +128,13 @@ extends Control
 ##   it. The colour is ThemePalette.good() (UiStyle status.good). Reduced
 ##   motion: no wave, no light and no particle crystals, only static facets
 ##   (the finale's at once, held). High contrast: facets only, no glow.
-##   A Divider split shows a crystal that shatters (ParticleSpawner
-##   EFFECT_FRAGMENT) and its fragments wear crystal facets for a moment
-##   (Particle.crystallize()); not under reduced motion. Particle slides use
+##   A Divider split reads as crystallize THEN shatter: a crystal in the
+##   input particle's colour forms on the cell (ParticleSpawner
+##   add_fragment()) while the fragments stay hidden, then, still inside the
+##   step's time after landing, the fragments appear wearing crystal facets
+##   for a moment (Particle.crystallize() with a delay) and the shards fly
+##   apart, each shard in one fragment's own colour (the Divider changes
+##   the type of odd outputs); not under reduced motion. Particle slides use
 ##   Particle.travel_ease(), so Dense particles move heavier.
 ##
 ## ACCESSIBILITY (spec 14.1, 14.2)
@@ -217,6 +221,12 @@ const FINALE_LEVEL: int = 25
 const FINALE_END_SECONDS: float = CrystalField.FINALE_SECONDS + 0.8
 ## Seconds the crystal facets of a Divider's fragments show (at most).
 const FRAGMENT_CRYSTAL_SECONDS: float = 0.3
+## Seconds a Divider's crystal forms before it shatters (at most); never
+## more than FRAGMENT_FORM_PART of the time left in the step after landing.
+const FRAGMENT_FORM_SECONDS: float = 0.15
+const FRAGMENT_FORM_PART: float = 0.45
+## Effect seconds the shards of a Divider split fly apart.
+const FRAGMENT_SHATTER_SECONDS: float = 0.4
 const BANNER_SECONDS: float = 2.6
 const SHAKE_SECONDS: float = 0.45
 const MAX_PATH_SEGMENTS: int = 800
@@ -704,8 +714,8 @@ func is_finale() -> bool:
 
 
 ## The grid-wide crystal effect: CrystalField.get_state() ({mode: &"" |
-## &"perfect" | &"finale", progress, reduced, high_contrast, flood_alpha,
-## facet_alpha}).
+## &"perfect" | &"finale", progress, reduced, high_contrast, color,
+## flood_alpha, facet_alpha}).
 func get_crystal_state() -> Dictionary:
 	return _crystal.get_state() if _crystal != null else {"mode": CrystalField.MODE_NONE}
 
@@ -1887,11 +1897,19 @@ func _update_cell_a11y(pos: Vector2i) -> void:
 	if not particles.is_empty():
 		name_text = "%s, %s" % [particles[0].describe(), cell.where()]
 		if particles.size() > 1:
-			description = "%d particles on this cell. " % particles.size()
+			var others: PackedStringArray = PackedStringArray()
+			for index: int in range(1, particles.size()):
+				others.append(particles[index].describe())
+			description = "%d particles on this cell; also %s. " % [particles.size(), ", ".join(others)]
 		if op != null:
 			description += "%s operator facing %s." % [op.get_display_name(), GameTypes.dir_name(op.dir)]
 		else:
 			description += "%s." % cell.describe_kind()
+			# A source or collector still says what it does (collector
+			# progress, the next wave) under its particles.
+			var role: String = cell.describe_role()
+			if not role.is_empty():
+				description += " " + role
 	elif op != null:
 		name_text = "%s operator, %s" % [op.get_display_name(), cell.where()]
 		description = "Facing %s. " % GameTypes.dir_name(op.dir)
@@ -2974,28 +2992,41 @@ func _show_operate(event: Dictionary, show: bool) -> void:
 		_float_text(at - Vector2(0.0, _cell_size * 0.3), String(dominant), ThemePalette.text(), 0.7)
 
 
-## A Divider split (spec 4 "Fragment"): a crystal forms on the cell and
-## shatters into shards of the particle's colour, and each fragment wears
-## crystal facets for a moment. Not called under reduced motion.
+## A Divider split (spec 4 "Fragment"): crystallize THEN shatter. Per split
+## particle, a crystal in the input's colour (the first output keeps the
+## input type) forms on the cell for fragment_form_seconds() while the
+## fragments are hidden; then they appear wearing crystal facets for a
+## moment and the shards fly apart, each in one fragment's own colour.
+## Not called under reduced motion.
 func _show_fragment(actions: Array, at: Vector2) -> void:
-	var tint: Color = ThemePalette.operator_color(GameTypes.OpType.DIVIDER)
-	var seconds: float = clampf(_step_seconds * 0.6, 0.08, FRAGMENT_CRYSTAL_SECONDS)
-	var first: bool = true
+	var facets: float = clampf(_step_seconds * 0.6, 0.08, FRAGMENT_CRYSTAL_SECONDS)
+	var form: float = fragment_form_seconds()
+	var effect_scale: float = maxf(0.05, _particle_layer.time_scale)
 	for action: Dictionary in actions:
 		var action_kind: StringName = action["kind"]
 		if action_kind != GameTypes.KIND_FRAGMENT:
 			continue
 		var outputs: Array = action["outputs"]
+		var shard_colors: Array[Color] = []
 		for out_id: int in outputs:
 			var fragment: Particle = _particle_layer.get_particle(out_id)
 			if fragment == null:
 				continue
 			var shard_color: Color = ThemePalette.particle_color(fragment.type)
-			if first:
-				tint = shard_color
-				first = false
-			fragment.crystallize(seconds, shard_color.lightened(0.45))
-	_effect(ParticleSpawner.EFFECT_FRAGMENT, at, tint, 0.6)
+			shard_colors.append(shard_color)
+			fragment.crystallize(facets, shard_color.lightened(0.45), form)
+		if shard_colors.is_empty():
+			continue
+		_particle_layer.add_fragment(
+			at, shard_colors[0], shard_colors, form * effect_scale, FRAGMENT_SHATTER_SECONDS)
+
+
+## Real seconds a Divider's crystal forms before the fragments appear: part
+## of the time the step has left after landing (MOVE_FRACTION), at most
+## FRAGMENT_FORM_SECONDS, so the fragments always show before the next step.
+func fragment_form_seconds() -> float:
+	var left: float = _step_seconds * (1.0 - MOVE_FRACTION)
+	return minf(left * FRAGMENT_FORM_PART, FRAGMENT_FORM_SECONDS)
 
 
 func _show_combo(event: Dictionary, show: bool) -> void:
@@ -3420,6 +3451,9 @@ func _on_setting_changed(_key: StringName, _value: Variant) -> void:
 		_place_flash_label()
 	_particle_layer.static_labels = _reduced()
 	_particle_layer.refresh_style()
+	# The crystal effects follow reduced motion, high contrast and the
+	# colour-blind modes at once.
+	_crystal.restyle(ThemePalette.good())
 	if _replaying:
 		_step_seconds = _compute_step_seconds(_replay_result.steps.size())
 	for pos: Vector2i in _cells:

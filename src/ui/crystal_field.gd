@@ -9,7 +9,10 @@ extends Control
 ## The board places it over the grid, under the particles (same position and
 ## size as the other layers) and feeds it the colour: ThemePalette.good()
 ## (UiStyle token status.good, so high contrast and the colour-blind modes
-## change it with the rest of the screen). It never takes input.
+## change it with the rest of the screen). It never takes input. When a
+## setting changes the board calls restyle() with the new colour: the
+## reduced-motion and high-contrast flags are read again and an effect that
+## is showing switches to the new look at once.
 ##
 ## MODES
 ##   MODE_PERFECT  a perfect turn: from the middle of the grid outwards every
@@ -24,7 +27,8 @@ extends Control
 ##                   on every cell (perfect: until PERFECT_SECONDS have
 ##                   passed; finale: until the board leaves).
 ##   High contrast   no fill (flood_alpha() is 0): crisp, wider facet lines
-##                   at full opacity.
+##                   (2.5 px). Their opacity follows facet_alpha() as in the
+##                   normal look (the perfect turn's facets still fade out).
 ##
 ## The pure statics (cell_delay(), cell_amount(), flood_alpha(),
 ## facet_alpha()) hold the timing so it is unit-tested without a scene.
@@ -79,6 +83,21 @@ func play(kind: StringName, cells: Vector2i, cell_pixels: float, tint: Color) ->
 	queue_redraw()
 
 
+## Applies changed settings to the effect: `tint` is the new colour
+## (ThemePalette.good()), and reduced motion and high contrast are read
+## again. Turning reduced motion on shows the static facets at once (a
+## perfect turn still ends after PERFECT_SECONDS); turning it off lets the
+## wave go on from where its time is.
+func restyle(tint: Color) -> void:
+	color = tint
+	reduced = ThemePalette.reduced_motion()
+	high_contrast = ThemePalette.high_contrast()
+	if mode != MODE_NONE:
+		var running: bool = mode == MODE_PERFECT or _age < duration_of(mode)
+		set_process(running)
+	queue_redraw()
+
+
 ## Removes the effect at once.
 func stop() -> void:
 	mode = MODE_NONE
@@ -99,12 +118,12 @@ func progress() -> float:
 	return clampf(_age / duration_of(mode), 0.0, 1.0)
 
 
-## {mode, progress, reduced, high_contrast, flood_alpha, facet_alpha} for
-## tests and the debug overlay.
+## {mode, progress, reduced, high_contrast, color, flood_alpha, facet_alpha}
+## for tests and the debug overlay.
 func get_state() -> Dictionary:
 	var at: float = progress()
 	return {
-		"mode": mode, "progress": at, "reduced": reduced, "high_contrast": high_contrast,
+		"mode": mode, "progress": at, "reduced": reduced, "high_contrast": high_contrast, "color": color,
 		"flood_alpha": flood_alpha(mode, at, reduced, high_contrast),
 		"facet_alpha": facet_alpha(mode, at, reduced),
 	}

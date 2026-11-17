@@ -236,7 +236,7 @@ All operators available, hardest puzzles.
 | Particles (Blue type) | Sky | #3b82f6 |
 | Particles (Green type) | Lime | #22c55e |
 | Particles (Yellow type) | Gold | #eab308 |
-| Equilibrium glow | Mint | #34d399 |
+| Equilibrium glow | Mint | #34d399. The build uses the `status.good` token (lime) instead, because mint is too close to the Divider colour. |
 | Overload warning | Red flash | #dc2626 |
 | Stasis warning | Gray flash | #6b7280 |
 
