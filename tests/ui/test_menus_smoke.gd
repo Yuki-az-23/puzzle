@@ -16,6 +16,11 @@ extends SceneTree
 ## screen horizontally and at least 44 px tall, the level select's Back,
 ## total and detail line stay on screen, and every level name stays inside
 ## its card (long names end in "..." with the full name in the tooltip).
+## Card fit at 960x540: at font scales 0.8, 1.0, 1.25, 1.5 and 2.0 (2.0 also
+## in high contrast), with a long best score on one card, every card's
+## content and every visible part of it lie inside the card, no label is
+## narrower than its text, every card is one size and at least 44 px tall,
+## and no card text is under 12 px.
 ## The title never scrolls (style spec 4.1 / 5.4): at 1280x720 and 960x540,
 ## at font scales 0.8, 1.0, 1.5 and 2.0 (2.0 also in high contrast), it fits
 ## without scrolling, every button is on screen and at least 44 px tall, no
@@ -155,6 +160,7 @@ func _run() -> void:
 	await _test_level_select()
 	await _test_high_contrast()
 	await _test_compact()
+	await _test_card_fit()
 	await _test_title_fit()
 
 	_section("teardown")
@@ -315,6 +321,64 @@ func _test_compact() -> void:
 		if label == null or not card.get_global_rect().grow(1.0).encloses(label.get_global_rect()):
 			outside.append("Level_%02d" % n)
 	_check(outside.is_empty(), "level select: every level name stays inside its card %s" % str(outside))
+	root.size = Vector2i(1280, 720)
+	await _frames(3)
+
+
+## Every level card's content fits its card in the compact layout (the
+## layout measurer of screens/shots.gd found Level_01/Content 187 px wide
+## in a 174 px card at font scale 1.0, 178 in 174 at 2.0).
+func _test_card_fit() -> void:
+	_section("level card fit at 960x540")
+	root.size = Vector2i(960, 540)
+	await _frames(3)
+	# A long best score: the widest bottom row a card can have here.
+	_save.call(&"record_result", 2, 123456, 3)
+	var runs: Array[Array] = [[0.8, false], [1.0, false], [1.25, false], [1.5, false], [2.0, false], [2.0, true]]
+	for run: Array in runs:
+		var scale: float = run[0]
+		var hc: bool = run[1]
+		await _set_setting(&"high_contrast_mode", &"high_contrast_mode", hc)
+		await _set_setting(&"font_scale", &"font_scale", scale)
+		await _navigate(&"level_select")
+		await _frames(3)
+		var where: String = "960x540 font %.2f%s" % [scale, " high contrast" if hc else ""]
+		var outside: PackedStringArray = PackedStringArray()
+		var cut: PackedStringArray = PackedStringArray()
+		var small: PackedStringArray = PackedStringArray()
+		var heights: Dictionary = {}
+		var too_short: PackedStringArray = PackedStringArray()
+		for n: int in range(1, 26):
+			var card: Button = _find("Level_%02d" % n) as Button
+			var content: Control = card.find_child("Content", true, false) as Control if card != null else null
+			if content == null:
+				outside.append("missing %d" % n)
+				continue
+			var card_rect: Rect2 = card.get_global_rect().grow(0.5)
+			if not card_rect.encloses(content.get_global_rect()):
+				outside.append("Level_%02d/Content %.0f in %.0f" % [n, content.size.x, card.size.x])
+			for node: Node in content.find_children("*", "Control", true, false):
+				var part: Control = node as Control
+				if not part.is_visible_in_tree():
+					continue
+				if not card_rect.encloses(part.get_global_rect()):
+					outside.append("Level_%02d/%s" % [n, part.name])
+				if part is Label:
+					var label: Label = part as Label
+					if label.get_combined_minimum_size().x > label.size.x + 0.5:
+						cut.append("Level_%02d/%s" % [n, label.name])
+					if not label.text.is_empty() and label.get_theme_font_size(&"font_size") < UiStyle.MIN_TEXT_PX:
+						small.append("Level_%02d/%s" % [n, label.name])
+			heights[roundi(card.size.y)] = true
+			if card.size.y < UiStyle.SIZE_TARGET - 0.5:
+				too_short.append(String(card.name))
+		_check(outside.is_empty(), "%s: every card's content fits its card %s" % [where, str(outside)])
+		_check(cut.is_empty(), "%s: no card label is narrower than its text %s" % [where, str(cut)])
+		_check(small.is_empty(), "%s: no card text under %d px %s" % [where, UiStyle.MIN_TEXT_PX, str(small)])
+		_check(heights.size() == 1, "%s: every card is one size %s" % [where, str(heights.keys())])
+		_check(too_short.is_empty(), "%s: every card is at least %d px tall %s" % [where, UiStyle.SIZE_TARGET, str(too_short)])
+	await _set_setting(&"high_contrast_mode", &"high_contrast_mode", false)
+	await _set_setting(&"font_scale", &"font_scale", 1.0)
 	root.size = Vector2i(1280, 720)
 	await _frames(3)
 

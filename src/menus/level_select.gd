@@ -12,8 +12,9 @@ extends Control
 ## The status pip (StatusPip) is a lit signal LED on an open level with at
 ## least one star, a dark socket LED on an open level not cleared yet, and a
 ## lock pictogram on a locked level; a coming-soon level says "Soon" in words.
-## Every card shows its three star sockets (empty until earned), so all cards
-## are one size.
+## Every card shows its three star sockets (empty until earned), and every
+## card takes the height of the tallest card content (_fit_card), so all
+## cards are one size.
 ## The words ("locked", "coming soon", the stars) are always in the card's
 ## accessibility_name, so nothing rests on the pictures or on colour.
 ##
@@ -24,7 +25,13 @@ extends Control
 ##
 ## Layout: at 1280x720 and font scale 1.0 all five worlds fit without
 ## scrolling; at larger font scales the cards stack their lines, grow, and
-## the world list scrolls and follows the focus. Lit LEDs breathe with
+## the world list scrolls and follows the focus. A card's bottom row (stars,
+## best score) stacks above STACK_FONT_SCALE, and also at any font scale
+## where that row would not fit across the narrowest card (_needs_stack(),
+## checked again whenever a card changes width); all cards stack together,
+## so they stay one size. A stacked best score wraps ("Best" over the
+## number) when even it is wider than the card, so a card's content never
+## sticks out of its card. Lit LEDs breathe with
 ## UiStyle.glow_level() (never a flash); under reduced motion and in high
 ## contrast they have no glow (the lit fill stays). Faint static scanlines
 ## lie on the background (none under reduced motion or in high contrast).
@@ -32,7 +39,9 @@ extends Control
 ## COMPACT (windows below 1280x720, UiStyle.is_compact(); spec 15.16): the
 ## screen margins are SPACE_4 at the sides and SPACE_2 at the top and bottom,
 ## and the cards are SPACE_2 apart, so five cards still fit a row at 960x540
-## (CARD_MIN_WIDTH each); the world list scrolls, as at large font scales. A
+## (CARD_MIN_WIDTH each), with SPACE_2 inside a card at the sides instead of
+## SPACE_3 (CARD_PAD_X / CARD_PAD_X_COMPACT); the world list scrolls, as at
+## large font scales. A
 ## name too long for its card ends in "..." (the card's accessible name and
 ## tooltip have it in full).
 ##
@@ -50,6 +59,11 @@ const MAX_STARS: int = 3
 const STACK_FONT_SCALE: float = 1.25
 ## Narrowest a card gets (five fit in 1280 with the margins).
 const CARD_MIN_WIDTH: float = 170.0
+## Space inside a card at its left and right, normal and compact layout.
+const CARD_PAD_X: int = UiStyle.SPACE_3
+const CARD_PAD_X_COMPACT: int = UiStyle.SPACE_2
+## Gap between the stars and the best score on a card's bottom row.
+const BOTTOM_GAP: int = UiStyle.SPACE_2
 
 var _focus_level: int = 0
 var _level_count: int = 0
@@ -74,9 +88,13 @@ var _best_labels: Array[Label] = []
 var _star_rows: Array[LedStars] = []
 var _pips: Array[StatusPip] = []
 ## The bottom row of every card, which stacks vertically at large font
-## scales, and the spacers that only make sense while it is horizontal.
+## scales or when it does not fit across the card.
 var _flow_boxes: Array[BoxContainer] = []
-var _spacers: Array[Control] = []
+## Whether the bottom rows are stacked now (all cards alike).
+var _stacked: bool = false
+## Side padding inside a card now (CARD_PAD_X or CARD_PAD_X_COMPACT).
+var _pad_x: int = CARD_PAD_X
+var _restack_queued: bool = false
 var _states: PackedInt32Array = PackedInt32Array()
 ## World number -> the "x of 15 stars" label of that world.
 var _world_star_labels: Dictionary = {}
@@ -203,6 +221,12 @@ func _fit_compact() -> void:
 	for grid: GridContainer in _grids:
 		grid.add_theme_constant_override(&"h_separation", UiStyle.SPACE_2 if compact else UiStyle.SPACE_3)
 		grid.add_theme_constant_override(&"v_separation", UiStyle.SPACE_2 if compact else UiStyle.SPACE_3)
+	_pad_x = CARD_PAD_X_COMPACT if compact else CARD_PAD_X
+	for content: MarginContainer in _contents:
+		if content != null:
+			content.add_theme_constant_override(&"margin_left", _pad_x)
+			content.add_theme_constant_override(&"margin_right", _pad_x)
+	_queue_restack()
 
 
 static func _label(text: String, variation: StringName) -> Label:
@@ -380,14 +404,16 @@ func _make_card(n: int) -> Button:
 	var content: MarginContainer = MarginContainer.new()
 	content.name = "Content"
 	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	content.add_theme_constant_override(&"margin_left", UiStyle.SPACE_3)
-	content.add_theme_constant_override(&"margin_right", UiStyle.SPACE_3)
+	content.add_theme_constant_override(&"margin_left", _pad_x)
+	content.add_theme_constant_override(&"margin_right", _pad_x)
 	content.add_theme_constant_override(&"margin_top", UiStyle.SPACE_2)
 	content.add_theme_constant_override(&"margin_bottom", UiStyle.SPACE_2)
 	card.add_child(content)
 	content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	# A Button does not size itself to child controls: follow the content.
 	content.minimum_size_changed.connect(_fit_card.bind(n))
+	# Whether the bottom row fits across depends on the card's width.
+	card.resized.connect(_queue_restack)
 
 	var box: VBoxContainer = VBoxContainer.new()
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -417,30 +443,27 @@ func _make_card(n: int) -> Button:
 	box.add_child(name_label)
 
 	# Bottom: stars and best score. A plain BoxContainer: it turns vertical
-	# when the text is large (see _apply_settings), so the score is not
-	# squeezed next to the stars.
+	# when the text is large or the card narrow (see _apply_settings), so the
+	# score is not squeezed next to the stars. The score fills the rest of
+	# the row and sits at its right end (one gap, no spacer).
 	var bottom: BoxContainer = BoxContainer.new()
 	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bottom.add_theme_constant_override(&"separation", UiStyle.SPACE_2)
+	bottom.add_theme_constant_override(&"separation", BOTTOM_GAP)
 	box.add_child(bottom)
 	var stars: LedStars = LedStars.new()
 	stars.name = "Stars"
 	stars.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	bottom.add_child(stars)
-	var spacer: Control = Control.new()
-	spacer.name = "Spacer"
-	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bottom.add_child(spacer)
 	var best_label: Label = _label("", UiStyle.LABEL_NUMERIC)
 	best_label.name = "Best"
+	best_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	best_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	best_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	bottom.add_child(best_label)
 
 	_cards[n - 1] = card
 	# The top row (number + pip) stays a row: it is short at any scale.
 	_flow_boxes.append(bottom)
-	_spacers.append(spacer)
 	_contents[n - 1] = content
 	_number_labels[n - 1] = number_label
 	_name_labels[n - 1] = name_label
@@ -540,17 +563,22 @@ func _refresh() -> void:
 ## scales, the card sizes, and whether the LEDs breathe.
 func _apply_settings() -> void:
 	var hc: bool = Shell.is_high_contrast()
-	var stacked: bool = Shell.font_scale() > STACK_FONT_SCALE
+	# StarRow icons follow the font scale and contrast through the Shell kit.
+	# Styled first: _needs_stack() measures the styled text.
+	Shell.style_tree(self)
+	for row: LedStars in _star_rows:
+		row.update_minimum_size()
+	var stacked: bool = _needs_stack()
+	_stacked = stacked
 	for flow: BoxContainer in _flow_boxes:
 		flow.vertical = stacked
-	for spacer: Control in _spacers:
-		spacer.visible = not stacked
 	# An empty score keeps its line while the row is a row (so every card is
-	# one size) and gives it up once the row stacks.
+	# one size) and gives it up once the row stacks. Stacked, it is under the
+	# stars at the left and may wrap; in a row it sits at the right.
 	for best: Label in _best_labels:
 		best.visible = not stacked or not best.text.is_empty()
-	# StarRow icons follow the font scale and contrast through the Shell kit.
-	Shell.style_tree(self)
+		best.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if stacked else HORIZONTAL_ALIGNMENT_RIGHT
+		best.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if stacked else TextServer.AUTOWRAP_OFF
 	var accent: Color = UiStyle.color(&"accent")
 	var muted: Color = UiStyle.color(&"text.secondary")
 	for title: Label in _world_titles:
@@ -562,8 +590,8 @@ func _apply_settings() -> void:
 	var name_face: Font = UiStyle.font(UiStyle.WEIGHT_SEMIBOLD)
 	# Levels that cannot be played show their number and name in
 	# text.secondary (>= 4.5:1) with the lock or "Soon", never faded below
-	# readable contrast. Above STACK_FONT_SCALE the name wraps instead of
-	# being cut off.
+	# readable contrast. While the cards are stacked the name wraps instead
+	# of being cut off.
 	for i: int in _cards.size():
 		var open: bool = _states[i] == CardState.OPEN
 		_number_labels[i].add_theme_font_override(&"font", number_face)
@@ -579,20 +607,68 @@ func _apply_settings() -> void:
 		_star_rows[i].queue_redraw()
 		_pips[i].update_minimum_size()
 		_pips[i].queue_redraw()
-		_fit_card(i + 1)
+	_fit_card(0)
 	_detail_led.update_minimum_size()
 	_detail_led.queue_redraw()
 	set_process(not Shell.is_reduced_motion() and not hc)
 	queue_redraw()
 
 
-## Sizes card `n` to its content (a Button does not do that by itself).
-func _fit_card(n: int) -> void:
-	var i: int = n - 1
-	if i < 0 or i >= _cards.size() or _cards[i] == null:
+## True when the cards' bottom rows must stack: above STACK_FONT_SCALE, or
+## when the widest row (stars, gap, widest best score) does not fit inside
+## the narrowest laid-out card. Before layout (no card width yet) only the
+## font scale counts; the card's resized signal asks again.
+func _needs_stack() -> bool:
+	if Shell.font_scale() > STACK_FONT_SCALE:
+		return true
+	var inner: float = INF
+	var widest: float = 0.0
+	for i: int in _cards.size():
+		if _cards[i] == null:
+			continue
+		if _cards[i].size.x >= 1.0:
+			inner = minf(inner, _cards[i].size.x - 2.0 * _pad_x)
+		var row: float = _star_rows[i].get_combined_minimum_size().x
+		var best: Label = _best_labels[i]
+		if not best.text.is_empty():
+			var font: Font = best.get_theme_font(&"font")
+			var font_size: int = best.get_theme_font_size(&"font_size")
+			var text_w: float = font.get_string_size(best.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x
+			text_w += best.get_theme_stylebox(&"normal").get_minimum_size().x
+			row += BOTTOM_GAP + ceilf(text_w)
+		widest = maxf(widest, row)
+	return widest > inner
+
+
+## Re-checks the stacking once the layout has settled (deferred, at most
+## once per frame), after a card width or the compact layout changed.
+func _queue_restack() -> void:
+	if _restack_queued:
 		return
-	var wanted: Vector2 = _contents[i].get_combined_minimum_size()
-	_cards[i].custom_minimum_size = Vector2(CARD_MIN_WIDTH, maxf(UiStyle.SIZE_TARGET, wanted.y))
+	_restack_queued = true
+	_restack.call_deferred()
+
+
+func _restack() -> void:
+	_restack_queued = false
+	if not is_inside_tree() or _cards.is_empty() or _states.is_empty():
+		return
+	if _needs_stack() != _stacked:
+		_apply_settings()
+
+
+## Sizes the cards to their content (a Button does not do that by itself):
+## every card gets the height of the tallest content, so all cards stay one
+## size even when only some show a best score or a wrapped name. `n` is the
+## card whose content changed (unused: they all follow).
+func _fit_card(_n: int) -> void:
+	var tallest: float = UiStyle.SIZE_TARGET
+	for content: MarginContainer in _contents:
+		if content != null:
+			tallest = maxf(tallest, content.get_combined_minimum_size().y)
+	for card: Button in _cards:
+		if card != null and not is_equal_approx(card.custom_minimum_size.y, tallest):
+			card.custom_minimum_size = Vector2(CARD_MIN_WIDTH, tallest)
 
 
 func _level_name(n: int) -> String:
