@@ -15,7 +15,9 @@ extends Control
 ##
 ## Tabs (TABS; ids in this order):
 ##   display        High contrast, Font scale, Colour-blind mode (with the four
-##                  particle shapes in the current colours, "ParticlePreview")
+##                  particle shapes in the current colours, "ParticlePreview",
+##                  beside the option, or above it at font scales over
+##                  BINDING_WRAP_SCALE so the row fits a 960 px window)
 ##   motion         Reduced motion; Auto-pulse timer (spec 15.14, WCAG 2.2.1):
 ##                  "AutoPulseTimerOption" chooses how long the countdown of an
 ##                  auto-pulse level runs: Standard, Long (x2), Very long (x4)
@@ -181,6 +183,9 @@ var _color_blind: OptionButton = null
 ## Auto-pulse timer choice, in WaveClock.TIMER_MODES order.
 var _auto_pulse_timer: OptionButton = null
 var _preview: Control = null
+## The particle preview and the colour-blind option: side by side, or the
+## preview above the option at large text (_apply_settings()).
+var _color_blind_box: BoxContainer = null
 var _sr_toggle: CheckButton = null
 var _toast_toggle: CheckButton = null
 var _toast_row: PanelContainer = null
@@ -658,9 +663,12 @@ func _build_display(page: VBoxContainer) -> void:
 	_preview.name = "ParticlePreview"
 	_preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_preview.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_preview.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_preview.draw.connect(_draw_preview)
-	var option_box: HBoxContainer = HBoxContainer.new()
+	var option_box: BoxContainer = BoxContainer.new()
+	option_box.name = "ColorBlindBox"
 	option_box.add_theme_constant_override(&"separation", UiStyle.SPACE_3)
+	_color_blind_box = option_box
 	option_box.add_child(_preview)
 	option_box.add_child(_color_blind)
 	_add_row(page, "ColorBlindRow", "Colour-blind mode",
@@ -1026,6 +1034,9 @@ func _apply_settings() -> void:
 	var wrap: bool = Shell.font_scale() > BINDING_WRAP_SCALE
 	for entry: BindingRow in _binding_rows:
 		entry.grid.columns = 2 if wrap else 4
+	# Side by side, the preview and the option outgrow a 960 px window at
+	# font scale 2.0: above BINDING_WRAP_SCALE the preview sits on top.
+	_color_blind_box.vertical = wrap
 	for option: OptionButton in [_color_blind, _auto_pulse_timer]:
 		var popup: PopupMenu = option.get_popup()
 		popup.add_theme_font_size_override(&"font_size", Shell.font_px(_type_size(&"label")))

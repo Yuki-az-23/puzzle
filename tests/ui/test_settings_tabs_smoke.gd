@@ -21,7 +21,8 @@ extends SceneTree
 ##     scale 1.0 every page but Controls fits the page without scrolling and
 ##     every button is at least 44 px tall; Back and the tab bar are on
 ##     screen on every tab, also at font scale 2.0 (where the pages may
-##     scroll)
+##     scroll); at 960x540 and font scale 2.0 no tab is wider than the
+##     window (the settings layout "Margin", laid out or minimum width)
 ##   - focus moved by code into a hidden page selects its tab
 ##   - leaving Progress closes an open reset question unanswered
 ##   - opening the screen again shows the tab selected last
@@ -325,6 +326,9 @@ func _test_fit() -> void:
 				var room: float = _scroll_room()
 				var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
 				_check(back_ok and tab_ok and scroll.follow_focus, "%s %s at %.1f: Back and its tab on screen, follow_focus on (scroll room %.0f px)" % [at, TAB_TITLES[i], scale, room])
+				if is_equal_approx(scale, 2.0):
+					var wide: float = _page_width()
+					_check(wide <= float(frame.x) + 0.5, "%s %s at font scale 2.0 is no wider than the window (%.0f px)" % [at, TAB_TITLES[i], wide])
 				if is_equal_approx(scale, 1.0) and i != 4:
 					_check(room <= 0.5, "%s %s fits at font scale 1.0 without scrolling (%.0f px over)" % [at, TAB_TITLES[i], room])
 				if is_equal_approx(scale, 1.0):
@@ -339,6 +343,22 @@ func _test_fit() -> void:
 		await _frames(3)
 	root.size = Vector2i(1280, 720)
 	await _frames(3)
+
+
+## Width the settings layout ("Margin") takes: its laid-out width or its
+## minimum width, whichever is larger. On a miss it prints the widest shown
+## rows of the open page with their minimum widths.
+func _page_width() -> float:
+	var margin: Control = _find("Margin") as Control
+	if margin == null:
+		return INF
+	var wide: float = maxf(margin.size.x, margin.get_combined_minimum_size().x)
+	if wide > root.get_visible_rect().size.x + 0.5:
+		for node: Node in _screen().find_children("*Row", "PanelContainer", true, false):
+			var row: Control = node as Control
+			if row.is_visible_in_tree():
+				print("        %s: minimum %.0f px" % [row.name, row.get_combined_minimum_size().x])
+	return wide
 
 
 ## Every visible Button of the settings screen is at least 44 px tall
