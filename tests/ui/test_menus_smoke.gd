@@ -222,6 +222,17 @@ func _test_level_select() -> void:
 	_check(too_short.is_empty(), "every card is at least %d px tall %s" % [UiStyle.SIZE_TARGET, str(too_short)])
 	_check(_variation("Level_01") == UiStyle.BUTTON_CARD, "an open level is a card")
 	_check(_variation("Level_03") == UiStyle.BUTTON_CARD_DIM, "a locked level is a dim card")
+	# Style spec 3.4 / 4.2: open and locked cards draw a 2 px line.control
+	# edge at rest, cut 12.
+	var edges: PackedStringArray = PackedStringArray()
+	for card_name: String in ["Level_01", "Level_03"]:
+		var card_box: StyleBox = (_find(card_name) as Button).get_theme_stylebox(&"normal")
+		var width: int = int(card_box.get(&"border_width"))
+		var cut: float = float(card_box.get(&"cut"))
+		var edge: Color = card_box.get(&"border_color")
+		if width != UiStyle.BORDER_CONTROL or not is_equal_approx(cut, UiStyle.CUT_L) or edge != UiStyle.color(&"line.control"):
+			edges.append("%s %d px cut %.0f" % [card_name, width, cut])
+	_check(edges.is_empty(), "cards have a 2 px line.control edge at rest, cut 12 %s" % str(edges))
 	var pip1: Control = screen.call(&"pip_for", 1)
 	var pip2: Control = screen.call(&"pip_for", 2)
 	var pip3: Control = screen.call(&"pip_for", 3)

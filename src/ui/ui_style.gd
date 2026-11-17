@@ -250,7 +250,7 @@ const TYPE_SCALE: Dictionary = {
 	&"numeric": [16, 24, WEIGHT_MEDIUM, true],
 	&"numeric.large": [22, 28, WEIGHT_BOLD, true],
 	&"keycap": [14, 20, WEIGHT_BOLD, true],
-	# HUD rail readouts: section titles ("OPERATORS") and the combo line.
+	# HUD rail readouts: section titles (none on the rail since style spec 4.3 item 5) and the combo line.
 	&"section": [12, 16, WEIGHT_BOLD, true],
 	&"numeric.small": [13, 18, WEIGHT_BOLD, true],
 }
@@ -823,15 +823,15 @@ static func button_box(kind: StringName = &"button", state: StringName = &"norma
 				fill = hover
 				edge_color = color(&"line.control")
 		&"card", &"card_dim":
-			# A card is a control: its edge is line.control (>= 3:1), thin.
+			# A card is a control (style spec 3.4 / 4.2): a 2 px line.control
+			# edge (>= 3:1) at rest in every mode, cut CUT_L. Hover and press
+			# change the fill only, so the card keeps its size and edge.
 			edge_color = color(&"line.control")
-			edge_width = BORDER_CONTROL if hc else BORDER_SUBTLE
+			edge_width = BORDER_CONTROL
 			if kind == &"card_dim":
 				fill = color(&"surface.panel")
 			elif state == &"hover" or pressed:
 				fill = hover
-				edge_color = color(&"line.control")
-				edge_width = BORDER_CONTROL
 		&"tab":
 			fill = Color(0, 0, 0, 0)
 			edge_color = color(&"line.control")

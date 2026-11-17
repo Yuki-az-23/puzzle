@@ -23,6 +23,12 @@ extends SceneTree
 ##   says "Turn", and the status line does not repeat it;
 ## - levels with "required_combos" show them (ComboGoals) as not done, and
 ##   the stored solution marks them done; other levels hide ComboGoals.
+## Also on every level at both sizes (style spec 3.3 / 4.3, spec 15.16): the
+## rail is UiStyle.SIZE_RAIL wide at 1280x720 (COMPACT_RAIL_MIN at 960x540),
+## there is no "OPERATORS" title (the tray is named "Operators" for screen
+## readers), and the level line says "Level N: name" when that fits on one
+## line, else "Lv N: name", while its accessible name keeps the full title; a
+## name too long for the rail forces the short form.
 ## Then every level again, every wave, on a 960x540 frame (the compact
 ## layout, spec 15.16): the same fit checks (no scrolling for the info
 ## block), and also: every HUD button is at least 44 x 44 px, the grid's
@@ -33,7 +39,8 @@ extends SceneTree
 ## Then a 1024x600 frame: the controls below the info block still fit, the
 ## grid stays left of the HUD, and the info block can scroll to its end.
 ## Then font scale 2.0 at 1280x720 and at 960x540: the controls still fit,
-## the rail stays on screen, and the info block follows the focus (focus on
+## the rail stays on screen (UiStyle.SIZE_RAIL_MAX wide at 1280x720; at
+## 960x540 at least COMPACT_RAIL_MIN and at most SIZE_RAIL_MAX), and the info block follows the focus (focus on
 ## the collector list scrolls it into view).
 ## Last, every tutorial step of every level with a tutorial on a 960x540
 ## frame at font scale 1.0 and 2.0: the tutorial panel and its buttons lie
@@ -51,6 +58,7 @@ const WavePreview := preload("res://src/ui/wave_preview.gd")
 const ComboGoals := preload("res://src/ui/combo_goals.gd")
 const ScoreDisplay := preload("res://src/ui/score_display.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
 
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
 const SCRATCH_SAVE: String = "user://test_hud_layout_save.cfg"
@@ -266,6 +274,35 @@ func _check_fits(board: Control, label: String, bottom: float, level: LevelData)
 	_check(outside.is_empty(), "%s: every essential control is on screen %s" % [label, str(outside)])
 
 
+## The rail's width, no OPERATORS title, and the level line's full or short
+## form (style spec 3.3, 4.3 items 3 and 5).
+func _check_rail(board: Control, label: String, n: int, level: LevelData, compact: bool) -> void:
+	var hud: Control = _hud(board)
+	var panel: Control = _part(hud, "Panel")
+	var want: float = UiStyle.COMPACT_RAIL_MIN if compact else UiStyle.SIZE_RAIL
+	_check(absf(panel.size.x - want) < 0.5, "%s: the rail is %.0f px wide (%.0f)" % [label, want, panel.size.x])
+	var title: Control = _part(hud, "OperatorsTitle")
+	var tray: Control = _part(hud, "OperatorTray")
+	_check(title == null and tray != null and tray.accessibility_name == "Operators",
+		"%s: no OPERATORS title; the tray is named 'Operators' for screen readers" % label)
+	var line: Label = _part(hud, "LevelLabel") as Label
+	var full: String = "Level %d: %s" % [n, level.name]
+	var face: Font = line.get_theme_font(&"font")
+	var px: int = line.get_theme_font_size(&"font_size")
+	var fits: bool = face.get_string_size(full, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x <= line.size.x + 0.5
+	var shown: String = full if fits else "Lv %d: %s" % [n, level.name]
+	_check(line.text == shown and line.accessibility_name.begins_with(full) and line.tooltip_text.begins_with(full),
+		"%s: the level line says '%s' (fits: %s), its accessible name the full title" % [label, line.text, fits])
+	if n == 25:
+		var saved: String = line.text
+		var long_name: String = "A Level Name Far Too Long For One Line Of The Rail"
+		hud.call("set_level_title", n, long_name, "Test")
+		_check(line.text == "Lv %d: %s" % [n, long_name] and line.accessibility_name.begins_with("Level %d: %s" % [n, long_name]),
+			"%s: a name too long for the rail uses 'Lv %d' on screen, 'Level %d' for screen readers" % [label, n, n])
+		hud.call("set_level_title", n, level.name, "")
+		_check(line.text == saved, "%s: the level line goes back to '%s'" % [label, saved])
+
+
 ## One wave / turn readout and one per-source wave list.
 func _check_one_readout(board: Control, label: String, caption: String) -> void:
 	var hud: Control = _hud(board)
@@ -357,6 +394,7 @@ func _test_level(n: int, frame: Vector2) -> void:
 	var label: String = "level %d plan" % n if not compact else "level %d %s plan" % [n, at]
 	_check_one_readout(board, label, "Next wave")
 	_check_fits(board, label, bottom, level)
+	_check_rail(board, label, n, level, compact)
 	if compact:
 		_check_compact(board, label, level)
 	_check_score_marks(board, label, level)
@@ -523,6 +561,12 @@ func _test_large_font(n: int, frame: Vector2) -> void:
 		"%s font 2.0: focus on the collectors scrolls them into view (%.0f..%.0f in %.0f..%.0f)" % [where, rect.position.y, rect.end.y, view.position.y, view.end.y])
 	_check_no_errors("at font scale 2.0 on level %d at %s" % [n, at])
 	var panel: Control = _part(hud, "Panel")
+	# 1280x720: exactly SIZE_RAIL_MAX. Compact: at least COMPACT_RAIL_MIN (a
+	# few px more when its buttons need them), never past SIZE_RAIL_MAX.
+	var rail_ok: bool = absf(panel.size.x - UiStyle.SIZE_RAIL_MAX) < 0.5
+	if frame.y < 700.0:
+		rail_ok = panel.size.x >= UiStyle.COMPACT_RAIL_MIN - 0.5 and panel.size.x <= UiStyle.SIZE_RAIL_MAX + 0.5
+	_check(rail_ok, "%s font 2.0: the rail is %s (%.0f px)" % [where, "COMPACT_RAIL_MIN to SIZE_RAIL_MAX" if frame.y < 700.0 else "SIZE_RAIL_MAX", panel.size.x])
 	var last_cell: Rect2 = board.call("get_cell_rect", (board.get("level") as LevelData).grid_size - Vector2i.ONE)
 	_check(panel.get_global_rect().end.x <= frame.x + 0.5 and last_cell.end.x <= panel.get_global_rect().position.x + 0.5,
 		"level %d %s font 2.0: the rail stays on screen (ends at %.0f) and the grid left of it" % [n, at, panel.get_global_rect().end.x])

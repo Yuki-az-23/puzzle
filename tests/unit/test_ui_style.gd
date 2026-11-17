@@ -130,6 +130,18 @@ func test_control_edges_meet_three_to_one() -> void:
 			assert_true(ratio >= 3.0, "edge %s on %s is %.2f:1" % [edge.to_html(false), bg, ratio])
 
 
+func test_level_cards_have_a_two_pixel_control_edge_at_rest() -> void:
+	# Style spec 3.4 / 4.2: open and locked cards, cut 12, 2 px line.control
+	# edge in normal mode (not the 1 px decorative edge); hover keeps it.
+	for kind: StringName in [&"card", &"card_dim"]:
+		for state: StringName in [&"normal", &"hover", &"pressed"]:
+			var card: ChamferStyleBox = UiStyle.button_box(kind, state)
+			assert_eq(card.border_width, UiStyle.BORDER_CONTROL, "%s/%s edge width" % [kind, state])
+			assert_eq(card.border_color, UiStyle.color(&"line.control"), "%s/%s edge colour" % [kind, state])
+			assert_eq(card.cut, UiStyle.CUT_L, "%s/%s cut" % [kind, state])
+	assert_true(UiStyle.BORDER_CONTROL == 2 and UiStyle.CUT_L == 12.0, "the tokens are 2 px and 12")
+
+
 func test_color_blind_overrides_only_touch_chrome() -> void:
 	for mode: StringName in UiStyle.COLOR_BLIND_OVERRIDES.keys():
 		var overrides: Dictionary = UiStyle.COLOR_BLIND_OVERRIDES[mode]

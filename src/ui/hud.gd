@@ -1,8 +1,11 @@
 extends Control
 ## The game screen's HUD (scene: hud.tscn): a side panel on the right with,
 ## top to bottom:
-##   LevelLabel     the level name (one line; cut with "..." when too long,
-##                  the full name is in the tooltip and accessible name)
+##   LevelLabel     the level name on one line: "Level 25: The Operator
+##                  Matrix", shortened to "Lv 25: ..." only when the full
+##                  text does not fit, then cut with "..." if still too long
+##                  (short_level_title(); the full name is always in the
+##                  tooltip and the accessible name)
 ##   ScoreDisplay   score, combo multiplier, the three stars with their score
 ##                  marks under them ("win", "1,900", "2,650")
 ##   ComboGoals     the level's required combos, each done / not yet (hidden
@@ -13,7 +16,9 @@ extends Control
 ##   WavePreview    the wave per source, under that heading (spec 5.3)
 ##   ZoneProgress   one row per collector
 ##   Status         one line of feedback (two lines tall)
-## then, always visible below: the operator tray (OperatorTray) with Rotate /
+## then, always visible below: the operator tray (OperatorTray, no section
+## title at any size: its tiles carry their key number and name, and the tray
+## itself is named "Operators" for screen readers) with Rotate /
 ## Remove, the wave timer (PulseTimer: planning time, or the auto-pulse
 ## countdown) right above the Pulse button, and the Hint, Restart, Menu and
 ## Settings buttons, plus a "Hide mistakes" / "Show mistakes" toggle
@@ -30,9 +35,10 @@ extends Control
 ## scrolling on every level, in every wave, during the replay and in the
 ## planning after it (the ScoreDisplay keeps one height whether a combo is
 ## shown or not); tests/ui/test_hud_layout_smoke.gd checks this for every
-## wave of every level. Large font scales widen the panel a little
-## (panel_width_for()) so the buttons below take fewer rows and leave the
-## info block more room.
+## wave of every level. The rail is UiStyle.SIZE_RAIL (392) wide at font
+## scale 1.0 and widens with the font scale up to UiStyle.SIZE_RAIL_MAX (480,
+## reached at 1.5; rail_width_at(), style spec 3.3 / 4.3), so the buttons
+## below take fewer rows and leave the info block more room.
 ##
 ##     const Hud := preload("res://src/ui/hud.gd")
 ##
@@ -41,17 +47,16 @@ extends Control
 ## Everything is built in code in _ready(). The HUD sets UiStyle.theme() on
 ## itself (so it looks the same with or without Main above it) and its own
 ## parts use UiStyle type variations: PANEL_RAIL / PANEL_RAIL_COMPACT for the
-## rail, HEADER_LARGE for the level name, LABEL_SECTION for "OPERATORS",
-## LABEL_STATUS / LABEL_STATUS_ERROR for the status line, BUTTON_RAIL for the
+## rail, HEADER_LARGE for the level name, LABEL_STATUS / LABEL_STATUS_ERROR for the status line, BUTTON_RAIL for the
 ## small buttons and BUTTON_PULSE for Pulse. The operator tray keeps its
 ## operator colours (ThemePalette). Call apply_theme() after a settings change.
 ##
 ## COMPACT LAYOUT (spec 15.16, visual style spec question 11): when the HUD
 ## is smaller than 1280x720 (UiStyle.is_compact(), windows down to 960x540)
-## the rail is at least UiStyle.COMPACT_RAIL_MIN wide, 4 px from the window
-## edge, PANEL_RAIL_COMPACT (10 px padding) with 4 px gaps, and:
-##   - the OPERATORS title is hidden (the tray's tiles say what they are) and
-##     the tray's buttons are short wide keys (OperatorTray.compact) when
+## the rail is UiStyle.COMPACT_RAIL_MIN wide (it does not grow with the
+## font scale), 4 px from the window edge, PANEL_RAIL_COMPACT (10 px padding)
+## with 4 px gaps, and:
+##   - the tray's buttons are short wide keys (OperatorTray.compact) when
 ##     four of them fit;
 ##   - the level name is HEADER_SMALL, the score LABEL_NUMERIC, the combos,
 ##     the entropy bars and the wave chips smaller (their `compact` forms);
@@ -72,8 +77,8 @@ extends Control
 ## SYNTH CONSOLE LOOK (visual style spec, direction C; spec 15.15)
 ##   The panel is the rail: UiStyle.panel_box(&"rail") (near-black, chamfered
 ##   on the diagonal corners) with faint static scanlines (none in high
-##   contrast or under reduced motion). Section titles ("OPERATORS", the wave heading) are small
-##   JetBrains Mono capitals; numbers (score, collector counts, wave readout,
+##   contrast or under reduced motion). The wave heading is small JetBrains
+##   Mono capitals; numbers (score, collector counts, wave readout,
 ##   timer) are JetBrains Mono. Each collector row is an LED segment meter
 ##   (lit segments in the signal colour, the count written beside it, so the
 ##   meter is never colour alone). The Pulse button is the &"pulse" console
@@ -123,8 +128,12 @@ const MODE_REPLAY: StringName = &"replay"
 ## Level over or failed to load: tray and main button disabled.
 const MODE_LOCKED: StringName = &"locked"
 
-const PANEL_MIN_WIDTH: float = 340.0
-const PANEL_MAX_WIDTH: float = 440.0
+## The level line's short form ("Lv 25: ...") replaces "Level 25: ..." only
+## when the full text would not fit on one line (style spec 4.3 item 3).
+const LEVEL_PREFIX_FULL: String = "Level %d: %s"
+const LEVEL_PREFIX_SHORT: String = "Lv %d: %s"
+## The font scale at which the rail reaches UiStyle.SIZE_RAIL_MAX.
+const RAIL_FULL_SCALE: float = 1.5
 ## Space between the parts of the panel (UiStyle.COMPACT_GAP when compact).
 const SEPARATION: int = 6
 ## Distance of the rail from the window edge (UiStyle.COMPACT_EDGE when
@@ -166,13 +175,15 @@ var _edit_row: HFlowContainer = null
 var _button_row: HFlowContainer = null
 ## Timer and Pulse button: stacked, or side by side when compact.
 var _pulse_row: BoxContainer = null
-var _operators_title: Label = null
 var _compact: bool = false
 ## The breathing halo around the Pulse button (drawn by _draw_pulse_glow()).
 var _pulse_glow: ChamferStyleBox = null
 var _glow_clock: float = 0.0
 var _glow_redraw: float = 0.0
 var _level_label: Label = null
+## The level line's number and name (set_level_title()).
+var _level_number: int = 0
+var _level_name: String = ""
 var _status_label: Label = null
 var _zones_box: VBoxContainer = null
 var _zones: Array[Dictionary] = []
@@ -216,20 +227,23 @@ func panel_width() -> float:
 
 
 ## Width the side panel takes on a screen that is `total_width` x
-## `total_height` pixels (usable before the HUD itself has been laid out).
-## Compact screens (UiStyle.is_compact()) give it at least
-## UiStyle.COMPACT_RAIL_MIN and do not grow with the font scale, so a 12x12
-## grid keeps 44 px cells (the info block scrolls instead). Elsewhere, above
-## font scale 1.0 it grows by up to a quarter (at 2.0), never past half the
-## screen.
+## `total_height` pixels at the current font scale (usable before the HUD
+## itself has been laid out). See rail_width_at().
 static func panel_width_for(total_width: float, total_height: float = UiStyle.BASE_HEIGHT) -> float:
-	var narrowest: float = PANEL_MIN_WIDTH
-	var compact: bool = UiStyle.is_compact(Vector2(total_width, total_height))
-	if compact:
-		narrowest = UiStyle.COMPACT_RAIL_MIN
-	var wanted: float = clampf(total_width * 0.3, narrowest, PANEL_MAX_WIDTH)
-	if not compact:
-		wanted *= 1.0 + 0.25 * clampf(ThemePalette.font_scale() - 1.0, 0.0, 1.0)
+	return rail_width_at(total_width, total_height, ThemePalette.font_scale())
+
+
+## The rail width at font scale `scale` (pure; style spec 3.3 / 4.3, spec
+## 15.16). At 1280x720 and up: UiStyle.SIZE_RAIL at scale 1.0 (and below),
+## growing linearly to UiStyle.SIZE_RAIL_MAX at RAIL_FULL_SCALE and staying
+## there. Compact screens (UiStyle.is_compact()): UiStyle.COMPACT_RAIL_MIN at
+## every scale, so a 12x12 grid keeps 44 px cells (the info block scrolls
+## instead). Never past half the screen.
+static func rail_width_at(total_width: float, total_height: float, scale: float) -> float:
+	var wanted: float = UiStyle.COMPACT_RAIL_MIN
+	if not UiStyle.is_compact(Vector2(total_width, total_height)):
+		var grow: float = clampf((scale - 1.0) / (RAIL_FULL_SCALE - 1.0), 0.0, 1.0)
+		wanted = lerpf(UiStyle.SIZE_RAIL, UiStyle.SIZE_RAIL_MAX, grow)
 	return minf(wanted, maxf(120.0, total_width * 0.5))
 
 
@@ -249,12 +263,40 @@ func is_compact() -> bool:
 	return _compact
 
 
-## "Level 7: The Perfect Loop" plus the world name underneath.
+## "Level 7: The Perfect Loop" ("Lv 7: ..." when that does not fit, see
+## short_level_title()). The accessible name and the tooltip always say the
+## full title and the world name.
 func set_level_title(number: int, level_name: String, world_name: String = "") -> void:
-	var title: String = "Level %d: %s" % [number, level_name]
+	var title: String = LEVEL_PREFIX_FULL % [number, level_name]
+	_level_number = number
+	_level_name = level_name
 	_level_label.text = title
 	_level_label.accessibility_name = title if world_name.is_empty() else "%s. World: %s." % [title, world_name]
 	_level_label.tooltip_text = title if world_name.is_empty() else "%s\n%s" % [title, world_name]
+	_fit_level_title()
+
+
+## The text the level line shows: "Level N: name" when it fits `width` px in
+## `font` at `px`, else "Lv N: name" (the label then cuts it with "..." if it
+## is still too long). Pure.
+static func short_level_title(number: int, level_name: String, font: Font, px: int, width: float) -> String:
+	var full: String = LEVEL_PREFIX_FULL % [number, level_name]
+	if font == null or width <= 0.0:
+		return full
+	if font.get_string_size(full, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x <= width + 0.5:
+		return full
+	return LEVEL_PREFIX_SHORT % [number, level_name]
+
+
+## Picks the level line's full or short form for its current width and font.
+func _fit_level_title() -> void:
+	if _level_label == null or _level_number <= 0:
+		return
+	var face: Font = _level_label.get_theme_font(&"font")
+	var px: int = _level_label.get_theme_font_size(&"font_size")
+	var text: String = short_level_title(_level_number, _level_name, face, px, _level_label.size.x)
+	if _level_label.text != text:
+		_level_label.text = text
 
 
 ## The level's required combos (ids) and those triggered so far.
@@ -511,6 +553,7 @@ func _build() -> void:
 	_level_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_level_label.clip_text = true
 	_level_label.mouse_filter = Control.MOUSE_FILTER_PASS
+	_level_label.resized.connect(_fit_level_title)
 	info.add_child(_level_label)
 
 	score_display = ScoreDisplay.new()
@@ -552,11 +595,12 @@ func _build() -> void:
 	_status_label.mouse_filter = Control.MOUSE_FILTER_PASS
 	info.add_child(_status_label)
 
-	# Controls (always visible).
-	_operators_title = _section_title("Operators")
-	column.add_child(_operators_title)
+	# Controls (always visible). No "OPERATORS" title (style spec 4.3 item
+	# 5): the tiles carry their key number and name; the tray keeps the group
+	# name for screen readers.
 	operator_tray = OperatorTray.new()
 	operator_tray.name = "OperatorTray"
+	operator_tray.accessibility_name = "Operators"
 	operator_tray.operator_chosen.connect(_on_operator_chosen)
 	column.add_child(operator_tray)
 
@@ -648,28 +692,6 @@ func _rail_button(text_value: String, a11y_name: String, a11y_description: Strin
 	return button
 
 
-func _section_title(text: String) -> Label:
-	var label: Label = Label.new()
-	label.text = text.to_upper()
-	label.theme_type_variation = UiStyle.LABEL_SECTION
-	label.name = "%sTitle" % text.replace(" ", "")
-	label.set_meta(&"hud_title", true)
-	label.draw.connect(_draw_title_rule.bind(label))
-	return label
-
-
-## The hairline after a section title ("OPERATORS ------"): a module seam of
-## the console, drawn in the title's own space (no extra height).
-func _draw_title_rule(label: Label) -> void:
-	var face: Font = label.get_theme_font(&"font")
-	var px: int = label.get_theme_font_size(&"font_size")
-	var start: float = face.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x + float(UiStyle.SPACE_2)
-	if start >= label.size.x - 8.0:
-		return
-	var y: float = roundf(label.size.y * 0.5) + 0.5
-	label.draw_line(Vector2(start, y), Vector2(label.size.x, y), ThemePalette.panel_border(), 1.0)
-
-
 ## The breathing halo box of the Pulse button (the rail, titles and buttons
 ## come from the Theme's type variations). Runs after every settings change.
 func _style_rail() -> void:
@@ -754,7 +776,6 @@ func _apply_compact(compact: bool, force: bool = false) -> void:
 		box.add_theme_constant_override(&"separation", gap)
 	for flow: HFlowContainer in [_edit_row, _button_row]:
 		flow.add_theme_constant_override(&"v_separation", gap)
-	_operators_title.visible = not compact
 	# The mistakes toggle: in the button row, or (compact) after Remove in the
 	# edit row, so the button row never wraps onto a second row.
 	var mistakes_home: HFlowContainer = _edit_row if compact else _button_row
@@ -767,6 +788,7 @@ func _apply_compact(compact: bool, force: bool = false) -> void:
 		if had_focus and mistakes_button.is_visible_in_tree():
 			mistakes_button.grab_focus.call_deferred()
 	_level_label.theme_type_variation = UiStyle.HEADER_SMALL if compact else UiStyle.HEADER_LARGE
+	_fit_level_title()
 	score_display.compact = compact
 	combo_goals.compact = compact
 	entropy_gauge.compact = compact
