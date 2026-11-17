@@ -16,6 +16,12 @@ extends SceneTree
 ## screen horizontally and at least 44 px tall, the level select's Back,
 ## total and detail line stay on screen, and every level name stays inside
 ## its card (long names end in "..." with the full name in the tooltip).
+## The title never scrolls (style spec 4.1 / 5.4): at 1280x720 and 960x540,
+## at font scales 0.8, 1.0, 1.5 and 2.0 (2.0 also in high contrast), it fits
+## without scrolling, every button is on screen and at least 44 px tall, no
+## text is under 12 px, and the fit tier is the plain one at 1280x720 / 1.0;
+## a font scale change while Settings has the focus keeps the focus there
+## when the buttons move into one row, and Left/Right walk that row.
 ## Any engine or script error logged on the way fails the run.
 ##
 ## SaveManager and SettingsManager are pointed at scratch files, and the
@@ -149,6 +155,7 @@ func _run() -> void:
 	await _test_level_select()
 	await _test_high_contrast()
 	await _test_compact()
+	await _test_title_fit()
 
 	_section("teardown")
 	_main.queue_free()
@@ -308,6 +315,61 @@ func _test_compact() -> void:
 		if label == null or not card.get_global_rect().grow(1.0).encloses(label.get_global_rect()):
 			outside.append("Level_%02d" % n)
 	_check(outside.is_empty(), "level select: every level name stays inside its card %s" % str(outside))
+	root.size = Vector2i(1280, 720)
+	await _frames(3)
+
+
+## The title fits without scrolling at every size and font scale (FIT tiers
+## of src/menus/title_screen.gd).
+func _test_title_fit() -> void:
+	_section("title fit at large font scales")
+	for frame: Vector2i in [Vector2i(1280, 720), Vector2i(960, 540)]:
+		root.size = frame
+		await _frames(3)
+		var view: Rect2 = root.get_visible_rect()
+		var runs: Array[Array] = [[0.8, false], [1.0, false], [1.5, false], [2.0, false], [2.0, true]]
+		for run: Array in runs:
+			var scale: float = run[0]
+			var hc: bool = run[1]
+			_settings.set(&"high_contrast_mode", hc)
+			_settings.set(&"font_scale", scale)
+			_settings.emit_signal(&"setting_changed", &"font_scale", scale)
+			await _frames(2)
+			await _navigate(&"title")
+			var where: String = "%dx%d font %.1f%s" % [frame.x, frame.y, scale, " high contrast" if hc else ""]
+			var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
+			var bar: VScrollBar = scroll.get_v_scroll_bar() if scroll != null else null
+			var overflow: float = (bar.max_value - bar.page) if bar != null else 999.0
+			var tier: int = int(_screen().get(&"fit_tier"))
+			_check(overflow <= 0.5, "%s: the title fits without scrolling (overflow %.0f px, tier %d)" % [where, overflow, tier])
+			_check(_buttons_fit(view), "%s: every title button is on screen and at least 44 px tall" % where)
+			var small: PackedStringArray = PackedStringArray()
+			for node: Node in _screen().find_children("*", "Label", true, false):
+				var label: Label = node as Label
+				if label.is_visible_in_tree() and label.get_theme_font_size(&"font_size") < UiStyle.MIN_TEXT_PX:
+					small.append(String(label.name))
+			_check(small.is_empty(), "%s: no title text under %d px %s" % [where, UiStyle.MIN_TEXT_PX, str(small)])
+			if frame == Vector2i(1280, 720) and scale == 1.0:
+				_check(tier == 0 and (_find("OperatorRow") as Control).visible, "%s: the plain layout, operator tiles shown" % where)
+	# A live font scale change moves the buttons into one row; the focus stays.
+	root.size = Vector2i(960, 540)
+	_settings.set(&"high_contrast_mode", false)
+	await _set_setting(&"font_scale", &"font_scale", 1.0)
+	await _navigate(&"title")
+	var settings_button: Button = _find("SettingsButton") as Button
+	settings_button.grab_focus()
+	await _set_setting(&"font_scale", &"font_scale", 2.0)
+	await _frames(2)
+	var row: Control = _find("MenuRow") as Control
+	_check(row != null and row.visible and settings_button.get_parent() == row, "960x540 font 2.0: the secondary buttons share one row")
+	_check(settings_button.has_focus(), "the Settings button keeps the focus when it moves into the row")
+	var right: Node = settings_button.get_node_or_null(settings_button.focus_neighbor_right)
+	var left: Node = settings_button.get_node_or_null(settings_button.focus_neighbor_left)
+	_check(right != null and right.name == "QuitButton" and left != null and left.name == "LevelSelectButton", "Left/Right walk the row")
+	await _set_setting(&"font_scale", &"font_scale", 1.0)
+	await _frames(2)
+	_check(row != null and not row.visible and settings_button.get_parent() != row and settings_button.has_focus(),
+		"back at font 1.0 the buttons are a column again, the focus kept")
 	root.size = Vector2i(1280, 720)
 	await _frames(3)
 

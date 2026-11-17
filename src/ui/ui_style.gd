@@ -42,8 +42,11 @@ extends RefCounted
 ##                  rich text and tooltips are styled as base types. The HUD
 ##                  and board use variations too (BUTTON_RAIL, BUTTON_PULSE /
 ##                  BUTTON_PULSE_COMPACT, PANEL_RAIL / PANEL_RAIL_COMPACT,
-##                  LABEL_SECTION, LABEL_STATUS(_ERROR), LABEL_READOUT_*,
-##                  LABEL_STEP) instead of per-control overrides.
+##                  LABEL_STATUS(_ERROR), LABEL_READOUT_*, LABEL_STEP)
+##                  instead of per-control overrides. The rail has no
+##                  section titles (style spec 4.3 item 5); the "section"
+##                  type step is the size of the small mono headings that
+##                  widgets draw themselves (the wave readout's "NEXT WAVE").
 ##   Compact layout content_base_size(window_px, screen_scale) is the logical
 ##                  size Main gives the window (measured in points, so HiDPI
 ##                  screens behave like any other); is_compact(view) is true below 1280x720 (down
@@ -250,7 +253,8 @@ const TYPE_SCALE: Dictionary = {
 	&"numeric": [16, 24, WEIGHT_MEDIUM, true],
 	&"numeric.large": [22, 28, WEIGHT_BOLD, true],
 	&"keycap": [14, 20, WEIGHT_BOLD, true],
-	# HUD rail readouts: section titles (none on the rail since style spec 4.3 item 5) and the combo line.
+	# Small mono headings drawn by widgets (the wave readout's "NEXT WAVE"; the
+	# rail has no section titles since style spec 4.3 item 5) and the combo line.
 	&"section": [12, 16, WEIGHT_BOLD, true],
 	&"numeric.small": [13, 18, WEIGHT_BOLD, true],
 }
@@ -377,9 +381,8 @@ const HEADER_SMALL: StringName = &"HeaderSmall"
 const HEADER_LARGE: StringName = &"HeaderLarge"
 const HEADER_TITLE: StringName = &"HeaderTitle"
 const HEADER_DISPLAY: StringName = &"HeaderDisplay"
-## HUD rail labels: section titles (mono capitals, secondary), the status
-## line (caption, secondary / danger), score readouts (mono).
-const LABEL_SECTION: StringName = &"LabelSection"
+## HUD rail labels: the status line (caption, secondary / danger), score
+## readouts (mono), the tutorial's step label.
 const LABEL_STATUS: StringName = &"LabelStatus"
 const LABEL_STATUS_ERROR: StringName = &"LabelStatusError"
 const LABEL_READOUT_ACCENT: StringName = &"LabelReadoutAccent"
@@ -414,7 +417,6 @@ const LABEL_VARIATIONS: Dictionary = {
 	&"HeaderTitle": [&"title", &"text.primary"],
 	&"HeaderDisplay": [&"display", &"text.primary"],
 	&"Keycap": [&"keycap", &"text.primary"],
-	&"LabelSection": [&"section", &"text.secondary"],
 	&"LabelStatus": [&"caption", &"text.secondary"],
 	&"LabelStatusError": [&"caption", &"status.danger"],
 	&"LabelReadoutAccent": [&"numeric.small", &"accent"],

@@ -9,6 +9,7 @@ extends "res://tests/test_base.gd"
 
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
+const WaveIndicator := preload("res://src/ui/wave_indicator.gd")
 
 const MODES: Array[StringName] = [&"off", &"deuteranopia", &"protanopia", &"tritanopia"]
 ## Smallest CIELAB (CIE76) distance between a chrome accent and any operator
@@ -192,6 +193,16 @@ func test_type_scale_follows_font_scale_and_has_a_floor() -> void:
 	assert_eq(UiStyle.type_px_at(&"caption", 0.8), UiStyle.MIN_TEXT_PX, "captions never go below the floor")
 	assert_eq(UiStyle.type_px_at(&"display", 9.0), 104, "the scale is clamped to 2.0")
 	assert_eq(UiStyle.type_px_at(&"no_such_step", 1.0), 16, "an unknown step is body text")
+
+
+func test_section_step_sizes_drawn_headings_only() -> void:
+	var section: Array = UiStyle.TYPE_SCALE[&"section"]
+	assert_eq(WaveIndicator.HEADING_FONT, int(section[0]), "the wave readout's heading is the section step")
+	assert_true(bool(section[3]), "the section step is mono")
+	# The rail has no section titles (style spec 4.3 item 5), so there is no
+	# Label variation for one.
+	assert_false(UiStyle.LABEL_VARIATIONS.has(&"LabelSection"), "no LabelSection variation")
+	assert_false((UiStyle as Script).get_script_constant_map().has("LABEL_SECTION"), "no LABEL_SECTION constant")
 
 
 func test_glow_is_slow_and_bounded() -> void:

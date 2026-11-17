@@ -2,10 +2,13 @@ extends Control
 ## The game screen's HUD (scene: hud.tscn): a side panel on the right with,
 ## top to bottom:
 ##   LevelLabel     the level name on one line: "Level 25: The Operator
-##                  Matrix", shortened to "Lv 25: ..." only when the full
-##                  text does not fit, then cut with "..." if still too long
-##                  (short_level_title(); the full name is always in the
-##                  tooltip and the accessible name)
+##                  Matrix", shortened to "Lv 25: The Operator Matrix" only
+##                  when the full text does not fit, then cut with "..." if
+##                  still too long (short_level_title()). The accessible name
+##                  is always the full title ("Level 25: ..." and the world);
+##                  the tooltip is the line's whole, uncut text (the full
+##                  title, or "Lv 25: The Operator Matrix" when shortened)
+##                  and the world, so a cut name is always reachable
 ##   ScoreDisplay   score, combo multiplier, the three stars with their score
 ##                  marks under them ("win", "1,900", "2,650")
 ##   ComboGoals     the level's required combos, each done / not yet (hidden
@@ -18,7 +21,9 @@ extends Control
 ##   Status         one line of feedback (two lines tall)
 ## then, always visible below: the operator tray (OperatorTray, no section
 ## title at any size: its tiles carry their key number and name, and the tray
-## itself is named "Operators" for screen readers) with Rotate /
+## itself is named "Operators" for screen readers; on the web, where
+## godot-aria mirrors only buttons, src/ui/aria_support.gd puts "Operators: "
+## before the first tray button's description) with Rotate /
 ## Remove, the wave timer (PulseTimer: planning time, or the auto-pulse
 ## countdown) right above the Pulse button, and the Hint, Restart, Menu and
 ## Settings buttons, plus a "Hide mistakes" / "Show mistakes" toggle
@@ -184,6 +189,7 @@ var _level_label: Label = null
 ## The level line's number and name (set_level_title()).
 var _level_number: int = 0
 var _level_name: String = ""
+var _world_name: String = ""
 var _status_label: Label = null
 var _zones_box: VBoxContainer = null
 var _zones: Array[Dictionary] = []
@@ -263,17 +269,26 @@ func is_compact() -> bool:
 	return _compact
 
 
-## "Level 7: The Perfect Loop" ("Lv 7: ..." when that does not fit, see
-## short_level_title()). The accessible name and the tooltip always say the
-## full title and the world name.
+## "Level 7: The Perfect Loop" ("Lv 7: The Perfect Loop" when that does not
+## fit, see short_level_title()). The accessible name always says the full
+## title and the world name; the tooltip says the line's uncut text and the
+## world name (level_tooltip()).
 func set_level_title(number: int, level_name: String, world_name: String = "") -> void:
 	var title: String = LEVEL_PREFIX_FULL % [number, level_name]
 	_level_number = number
 	_level_name = level_name
+	_world_name = world_name
 	_level_label.text = title
 	_level_label.accessibility_name = title if world_name.is_empty() else "%s. World: %s." % [title, world_name]
-	_level_label.tooltip_text = title if world_name.is_empty() else "%s\n%s" % [title, world_name]
+	_level_label.tooltip_text = level_tooltip(title, world_name)
 	_fit_level_title()
+
+
+## The level line's tooltip: `shown` (the line's text before any "..." cut,
+## so the whole name is reachable when the label elides it) and, on a
+## second line, the world name. Pure.
+static func level_tooltip(shown: String, world_name: String) -> String:
+	return shown if world_name.is_empty() else "%s\n%s" % [shown, world_name]
 
 
 ## The text the level line shows: "Level N: name" when it fits `width` px in
@@ -297,6 +312,7 @@ func _fit_level_title() -> void:
 	var text: String = short_level_title(_level_number, _level_name, face, px, _level_label.size.x)
 	if _level_label.text != text:
 		_level_label.text = text
+		_level_label.tooltip_text = level_tooltip(text, _world_name)
 
 
 ## The level's required combos (ids) and those triggered so far.

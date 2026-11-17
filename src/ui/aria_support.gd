@@ -17,6 +17,14 @@ extends Node
 ##   - every time a control receives keyboard focus (texts are current then).
 ## Labels are left to the addon (it reads their text as a paragraph).
 ##
+## GROUPS: the addon does not mirror containers, so a group name set on one
+## (the HUD's operator tray, an HBoxContainer named "Operators") would never
+## reach the browser. described() gives the first Button or Range inside a
+## named container (group_name(): the nearest named parent within
+## GROUP_DEPTH levels) its group as context: the tray's first button is
+## described as "Operators: Merges particles ...". Pure, so it is tested
+## without the addon (tests/ui/test_hud_layout_smoke.gd).
+##
 ## Contract: never required. Without the addon, outside the web, or for a
 ## control the addon did not mirror, every function does nothing and returns
 ## false. The addon's node is found by duck typing (a child with
@@ -24,6 +32,9 @@ extends Node
 ## addon's classes and this file compiles without it.
 
 const ADDON_AUTOLOAD: NodePath = ^"/root/GodotARIA"
+
+## How many parents up the name of a control's group is looked for.
+const GROUP_DEPTH: int = 3
 
 ## Controls synced since this node started (for tests and the debug overlay).
 var synced_count: int = 0
@@ -75,10 +86,55 @@ static func sync_control(control: Control) -> bool:
 	if not label_text.is_empty():
 		module.set(&"label", label_text)
 		module.call(&"update_property", "ariaLabel", label_text)
-	var description: String = control.accessibility_description.strip_edges()
+	var description: String = described(control)
 	if not description.is_empty():
 		module.call(&"update_property", "ariaDescription", description)
 	return true
+
+
+## The accessible description of `control` as the addon's element gets it:
+## accessibility_description, led by "<group>: " when `control` opens a named
+## group (group_name()). Pure.
+static func described(control: Control) -> String:
+	var description: String = control.accessibility_description.strip_edges()
+	var group: String = group_name(control).trim_suffix(".").trim_suffix(":")
+	if group.is_empty():
+		return description
+	return "%s." % group if description.is_empty() else "%s: %s" % [group, description]
+
+
+## The name of the group `control` opens: the accessibility_name of its
+## nearest named parent (within GROUP_DEPTH levels, and one the addon does
+## not mirror itself: not a Button, Range or Label) when `control` is the
+## first visible Button or Range inside that parent; "" otherwise. Pure.
+static func group_name(control: Control) -> String:
+	if control == null:
+		return ""
+	var node: Node = control.get_parent()
+	for depth: int in GROUP_DEPTH:
+		var parent: Control = node as Control
+		if parent == null or parent is BaseButton or parent is Range or parent is Label:
+			return ""
+		var group: String = parent.accessibility_name.strip_edges()
+		if not group.is_empty():
+			return group if _first_mirrored(parent) == control else ""
+		node = parent.get_parent()
+	return ""
+
+
+## The first visible Button or Range under `root` (depth first, in child
+## order), or null.
+static func _first_mirrored(root: Node) -> Control:
+	for child: Node in root.get_children():
+		var control: Control = child as Control
+		if control == null or not control.visible:
+			continue
+		if control is BaseButton or control is Range:
+			return control
+		var found: Control = _first_mirrored(control)
+		if found != null:
+			return found
+	return null
 
 
 func _on_node_added(node: Node) -> void:

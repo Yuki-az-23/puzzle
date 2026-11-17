@@ -32,9 +32,11 @@ extends Control
 ## accessibility_name reads the readout, e.g. "Wave 3 of 8, next to pulse. 2
 ## done, 5 to come." plus `extra_speech`; the particles are read by the
 ## WavePreview. Sizes follow the font scale, colours the UiStyle tokens (high
-## contrast, colour-blind modes). The heading is drawn like the HUD's section
-## titles (UiStyle.mono_font, text.secondary), the readout ("4 of 5") in
-## JetBrains Mono; call apply_theme() after a change. The
+## contrast, colour-blind modes). The heading is small JetBrains Mono Bold
+## capitals at UiStyle's "section" type step (12 px at font scale 1.0, in
+## text.secondary; the rail has no section titles since style spec 4.3 item
+## 5), the readout ("4 of 5") JetBrains Mono; call apply_theme() after a
+## change. The
 ## height follows the width it is given (the pips wrap).
 
 const GameTypes := preload("res://src/systems/game_types.gd")
@@ -47,7 +49,7 @@ const STATE_DONE: StringName = &"done"
 const STATE_CURRENT: StringName = &"current"
 const STATE_UPCOMING: StringName = &"upcoming"
 const BASE_FONT: int = 15
-## The heading has the size of the HUD's section titles.
+## The heading's size: UiStyle.TYPE_SCALE's "section" step (tested equal).
 const HEADING_FONT: int = 12
 const GAP: float = 6.0
 
@@ -270,7 +272,7 @@ func _update_min_size() -> void:
 		custom_minimum_size = Vector2(0.0, height)
 
 
-## The face of the heading: the HUD's section-title face.
+## The face of the heading: JetBrains Mono Bold (the "section" step's face).
 static func _heading_face() -> Font:
 	return UiStyle.mono_font(UiStyle.WEIGHT_BOLD)
 
@@ -286,7 +288,7 @@ func _draw() -> void:
 	var font_px: int = _font_px()
 	var line_h: float = float(layout["line_h"])
 	var baseline: float = line_h * 0.5 + (face.get_ascent(font_px) - face.get_descent(font_px)) * 0.5
-	# Heading, in the style of the HUD's section titles, then the readout.
+	# Heading (mono capitals, "section" step, text.secondary), then the readout.
 	draw_string(_heading_face(), Vector2(0.0, baseline), caption_text().to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, _heading_px(), ThemePalette.text_dim())
 	var text_x: float = float(layout["heading_w"]) + 8.0
 	draw_string(face, Vector2(text_x, baseline), short_title_text(), HORIZONTAL_ALIGNMENT_LEFT, maxf(1.0, size.x - text_x), font_px, ThemePalette.text())

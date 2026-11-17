@@ -27,8 +27,11 @@ extends SceneTree
 ## rail is UiStyle.SIZE_RAIL wide at 1280x720 (COMPACT_RAIL_MIN at 960x540),
 ## there is no "OPERATORS" title (the tray is named "Operators" for screen
 ## readers), and the level line says "Level N: name" when that fits on one
-## line, else "Lv N: name", while its accessible name keeps the full title; a
-## name too long for the rail forces the short form.
+## line, else "Lv N: name", while its accessible name keeps the full title
+## and its tooltip the line's uncut text (so the layout measurer never counts
+## it as cut); a name too long for the rail forces the short form. The tray
+## is a group named "Operators", and its first button's accessible
+## description starts with "Operators:" (godot-aria mirrors only buttons).
 ## Then every level again, every wave, on a 960x540 frame (the compact
 ## layout, spec 15.16): the same fit checks (no scrolling for the info
 ## block), and also: every HUD button is at least 44 x 44 px, the grid's
@@ -41,7 +44,8 @@ extends SceneTree
 ## Then font scale 2.0 at 1280x720 and at 960x540: the controls still fit,
 ## the rail stays on screen (UiStyle.SIZE_RAIL_MAX wide at 1280x720; at
 ## 960x540 at least COMPACT_RAIL_MIN and at most SIZE_RAIL_MAX), and the info block follows the focus (focus on
-## the collector list scrolls it into view).
+## the collector list scrolls it into view); level 25 also at 1280x720,
+## where "Lv 25: The Operator Matrix" is elided and its tooltip must carry it.
 ## Last, every tutorial step of every level with a tutorial on a 960x540
 ## frame at font scale 1.0 and 2.0: the tutorial panel and its buttons lie
 ## inside the frame, and the Next button is at least 44 px tall.
@@ -59,6 +63,8 @@ const ComboGoals := preload("res://src/ui/combo_goals.gd")
 const ScoreDisplay := preload("res://src/ui/score_display.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
+const LayoutMeasurer := preload("res://screens/layout_measurer.gd")
+const AriaSupport := preload("res://src/ui/aria_support.gd")
 
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
 const SCRATCH_SAVE: String = "user://test_hud_layout_save.cfg"
@@ -174,6 +180,7 @@ func _run() -> void:
 	await _test_small_frame(25)
 	await _test_small_frame(23)
 	await _test_large_font(23, Vector2(1280.0, 720.0))
+	await _test_large_font(25, Vector2(1280.0, 720.0))
 	await _test_large_font(25, Vector2(960.0, 540.0))
 	for scale: float in [1.0, 2.0]:
 		_settings.call("set_font_scale", scale)
@@ -285,20 +292,34 @@ func _check_rail(board: Control, label: String, n: int, level: LevelData, compac
 	var tray: Control = _part(hud, "OperatorTray")
 	_check(title == null and tray != null and tray.accessibility_name == "Operators",
 		"%s: no OPERATORS title; the tray is named 'Operators' for screen readers" % label)
+	# godot-aria mirrors buttons only, so the group name rides on the first
+	# tray button's description on the web (AriaSupport.described()).
+	var tray_buttons: Array[Node] = []
+	if tray != null:
+		tray_buttons = tray.find_children("*", "Button", true, false)
+	var first_ok: bool = not tray_buttons.is_empty() and AriaSupport.described(tray_buttons[0] as Control).begins_with("Operators: ")
+	var rest_ok: bool = true
+	for i: int in range(1, tray_buttons.size()):
+		rest_ok = rest_ok and not AriaSupport.described(tray_buttons[i] as Control).begins_with("Operators")
+	_check(first_ok and rest_ok, "%s: on the web the first tray button is described 'Operators: ...', the others are not" % label)
 	var line: Label = _part(hud, "LevelLabel") as Label
 	var full: String = "Level %d: %s" % [n, level.name]
 	var face: Font = line.get_theme_font(&"font")
 	var px: int = line.get_theme_font_size(&"font_size")
 	var fits: bool = face.get_string_size(full, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x <= line.size.x + 0.5
 	var shown: String = full if fits else "Lv %d: %s" % [n, level.name]
-	_check(line.text == shown and line.accessibility_name.begins_with(full) and line.tooltip_text.begins_with(full),
-		"%s: the level line says '%s' (fits: %s), its accessible name the full title" % [label, line.text, fits])
+	_check(line.text == shown and line.accessibility_name.begins_with(full) and line.tooltip_text.begins_with(shown),
+		"%s: the level line says '%s' (fits: %s), its accessible name the full title, its tooltip the uncut line" % [label, line.text, fits])
+	_check(LayoutMeasurer.label_cut(line) == 0.0,
+		"%s: the level line is never cut without its whole text in the tooltip (layout measurer)" % label)
 	if n == 25:
 		var saved: String = line.text
 		var long_name: String = "A Level Name Far Too Long For One Line Of The Rail"
 		hud.call("set_level_title", n, long_name, "Test")
 		_check(line.text == "Lv %d: %s" % [n, long_name] and line.accessibility_name.begins_with("Level %d: %s" % [n, long_name]),
 			"%s: a name too long for the rail uses 'Lv %d' on screen, 'Level %d' for screen readers" % [label, n, n])
+		_check(line.tooltip_text == "Lv %d: %s\nTest" % [n, long_name] and LayoutMeasurer.label_cut(line) == 0.0,
+			"%s: the elided long name is whole in the tooltip, with the world" % label)
 		hud.call("set_level_title", n, level.name, "")
 		_check(line.text == saved, "%s: the level line goes back to '%s'" % [label, saved])
 
@@ -559,6 +580,10 @@ func _test_large_font(n: int, frame: Vector2) -> void:
 	var view: Rect2 = scroll.get_global_rect()
 	_check(rect.position.y >= view.position.y - 0.5 and rect.end.y <= view.end.y + 0.5,
 		"%s font 2.0: focus on the collectors scrolls them into view (%.0f..%.0f in %.0f..%.0f)" % [where, rect.position.y, rect.end.y, view.position.y, view.end.y])
+	var line: Label = _part(hud, "LevelLabel") as Label
+	var full: String = "Level %d: %s" % [n, (board.get("level") as LevelData).name]
+	_check(line.accessibility_name.begins_with(full) and line.tooltip_text.begins_with(line.text) and LayoutMeasurer.label_cut(line) == 0.0,
+		"%s font 2.0: the level line '%s' is whole in its tooltip, full in its accessible name" % [where, line.text])
 	_check_no_errors("at font scale 2.0 on level %d at %s" % [n, at])
 	var panel: Control = _part(hud, "Panel")
 	# 1280x720: exactly SIZE_RAIL_MAX. Compact: at least COMPACT_RAIL_MIN (a

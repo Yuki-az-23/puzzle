@@ -283,7 +283,7 @@ Set `theme_type_variation` to the constant; the name string is the same as the c
 | `KEYCAP` (`Keycap`) | PanelContainer | keycap box with a raised bottom edge |
 | `LABEL_BODY`, `LABEL_CAPTION`, `LABEL_MUTED`, `LABEL_ACCENT`, `LABEL_GOOD`, `LABEL_DANGER`, `LABEL_WARN` | Label | type step and colour |
 | `LABEL_NUMERIC`, `LABEL_NUMERIC_LARGE` | Label | JetBrains Mono |
-| `LABEL_SECTION` (`LabelSection`) | Label | a HUD section title ("OPERATORS"): the section step (12, mono capitals), `text.secondary` |
+| ~~`LABEL_SECTION` (`LabelSection`)~~ | — | **Removed (2026-11-17).** The rail has no section titles any more (4.3 item 5), so nothing used it. The `section` type step (12 / 16, 700, mono) stays: it sizes the small mono capitals that widgets draw themselves, such as the wave readout's "NEXT WAVE" heading in `text.secondary` (`WaveIndicator.HEADING_FONT`, tested equal) |
 | `LABEL_STATUS`, `LABEL_STATUS_ERROR` | Label | the HUD status line: caption step in `text.secondary`, or `status.danger` for a refused action |
 | `LABEL_READOUT_ACCENT`, `LABEL_READOUT_GOOD` | Label | the score's combo line: small mono readouts in `accent` (multiplier) / `status.good` (gain) |
 | `LABEL_STEP` (`LabelStep`) | Label | "Step 2 of 5" under the tutorial picture: JetBrains Mono, numeric step |
@@ -327,6 +327,17 @@ Changes: "Level Select" becomes sentence case "Level select" (matches the result
 
 **As built:** the menu panel is `PANEL_CHAMFER` with a `PanelTrace` on top: two accent traces along its cut corners and a signal LED where the top trace ends; the traces' halo breathes with `glow_level()` (none under reduced motion or in high contrast, where the traces are solid). The four operator tiles are lit sockets in their operator colours. The title uses `HEADER_DISPLAY`; the star count is JetBrains Mono with a `star.fill` star. The key hint is one `KeyHintCaps` rich label of keycaps whose `accessibility_name` is the same sentence as plain text (`key_hint_text()`); there is no separate plain-text label. Background: the faint grid, drifting particle shapes (still under reduced motion, none in high contrast) and static scanlines (none under reduced motion or in high contrast). Quit shows on desktop only.
 
+**As built, fit (2026-11-17):** the title screen never scrolls (5.4 names no scroll region for it). `_fit_compact()` in `src/menus/title_screen.gd` tries these tiers in order and keeps the first whose panel fits the window's height (`fit_tier`):
+
+1. **Normal:** gaps 12 (8 compact), the panel 12 (4 compact) from the window edge.
+2. **Tight:** gaps 4, the panel 4 from the edge with 12 / 8 padding; the pitch and the key hint wrap as wide as 600 × font scale (or the window) allows, so they take fewer lines.
+3. The game name at the `title` step instead of `display`.
+4. The operator tiles and the rule are hidden (decoration only).
+5. The game name at the `heading` step.
+6. Level select, Settings and Quit side by side in one row (`MenuRow`) under Play, when they fit the column. Up/Down still walk the menu in order, Left/Right walk the row, and a focused button keeps the focus when it moves.
+
+Measured: 1280×720 needs step 2 (tight) at font scale 1.5 and 2.0; 960×540 needs step 4 (no tiles) at 1.5 and step 6 (one row) at 2.0; everything else is step 1. Every case from 0.8 to 2.0, at 1280×720, 1024×600 and 960×540, fits with buttons at least 44 px tall and no text under 12 px (`tests/ui/test_menus_smoke.gd`, `screens/shots.gd`). On every window the game name's type also shrinks until it fits on one line, and the pitch wraps narrower than 600 px when it must. The scroll container stays only as a safety net.
+
 ### 4.2 Level select (kept; spacing and focus fixed)
 
 ```
@@ -356,7 +367,7 @@ Changes: one card size (224×96) and 12 px gaps; the focused card gets the stand
 
 ```
 +------------------------------------------------------+-------------------------+
-|                                                      | Lv 25  The Operator ... | heading, 1 line,
+|                                                      | Lv 25: The Operator ... | heading, 1 line,
 |  chaos backdrop (behind everything, 15.13)           |              Turn 1/3   | ellipsis   32
 |                                                      | Score 0         o o o   | num.heading 28
 |   +----------------------------------------------+   |-------------------------|
@@ -397,6 +408,12 @@ How the 91+ px are found:
 5. The "OPERATORS" title (17 px) goes: the tray tiles already carry their key number and name.
 
 At font scale 1.5–2.0 the rail widens to 480 px, the board shrinks to fit, the info region scrolls (with the focused item kept in view, as now), and the controls region wraps buttons into two rows (`HFlowContainer`, as now). The tutorial overlay (15.10) keeps its current place left of the rail.
+
+**As built (2026-11-17):**
+
+- **No "OPERATORS" title** (item 5) at any size or font scale. The tray (`OperatorTray`, an `HBoxContainer`) has the accessible name "Operators". godot-aria mirrors only buttons, ranges and labels on the web, so `src/ui/aria_support.gd` (`described()`, `group_name()`) gives the first Button or Range inside a named container that group as context: on the web the tray's first button is described "Operators: Merges particles …".
+- **The level line** (item 3) reads "Level 25: The Operator Matrix" when that fits on one line, else "Lv 25: The Operator Matrix" (the same "Lv N: name" form as the sketch above), and the label cuts that with "…" if it is still too long (`Hud.short_level_title()`). The accessible name is always the full title plus the world ("Level 25: The Operator Matrix. World: …"). The tooltip is the line's whole, uncut text plus the world on a second line (`Hud.level_tooltip()`), so an elided name is always reachable and the layout measurer (5.4) does not count it as cut.
+- **Rail widths** (3.3): `SIZE_RAIL` 392 at font scale 1.0, growing linearly to `SIZE_RAIL_MAX` 480 at font scale 1.5 and staying there above it (`Hud.rail_width_at()`, never more than half the window). In the compact layout (7.1) the rail is `COMPACT_RAIL_MIN` 400 at every font scale (a few pixels more only when its buttons need them, never more than 480), so grid cells keep 44 px.
 
 ### 4.4 Result screen: win
 
@@ -631,7 +648,7 @@ Built:
 Left as it is (judged out of scope of the review):
 
 - ~~The hint chip (`hint_overlay.gd`) can cover a source on the top row.~~ **Done (2026-11-17).** The board passes the overlay the cells that hold a piece or a wall, the cells the predicted paths cross (weighed half a piece) and its own screen area left of the HUD panel (`HintOverlay.set_board()`, and the keyboard cursor's cell through `set_cursor()`, so the chip moves off the cursor; called by `_tell_hint_board()` before every `show_plan()` and after every layout). `HintOverlay.choose_chip_rect()` (static, pure) tries above, below, left and right of the hinted cell (or BROAD region), then the top and bottom edges of the grid, then a scan of the area nearest the target, and takes the first spot that covers no piece and none of the hint's own marks (hinted cell, the cell its arrow points into, a move's start cell, the BROAD region and path, the SOLVED / LOST badge); with no free spot, the least covering one (marks weigh 4x). Screen-reader text is unchanged. Tests: `tests/unit/test_hint_chip_place.gd`, part 4 of `tests/ui/test_hint_smoke.gd` (every level's first hint at each tier, plus a hint under a top-row source on every level that has one) and part 5 (font scale 2.0 at 960×540 and 1024×576: the chip stays in its area and off the rail, its buttons on screen).
-- ~~Several HUD widgets still set per-node overrides from the kits rather than `theme_type_variation`.~~ **Done (2026-11-17).** The HUD rail, its buttons, section titles, status line, readouts and the tutorial's step label take their look from the variations in 3.4 (`BUTTON_RAIL`, `BUTTON_PULSE(_COMPACT)`, `PANEL_RAIL(_COMPACT)`, `LABEL_SECTION`, `LABEL_STATUS(_ERROR)`, `LABEL_READOUT_*`, `LABEL_STEP`), so high contrast, the colour-blind modes and the font scale reach them through the Theme. Board and particle colours (semantic) still come from `ThemePalette`; `restyle_tree()` stays for the widgets that draw themselves.
+- ~~Several HUD widgets still set per-node overrides from the kits rather than `theme_type_variation`.~~ **Done (2026-11-17).** The HUD rail, its buttons, section titles, status line, readouts and the tutorial's step label take their look from the variations in 3.4 (`BUTTON_RAIL`, `BUTTON_PULSE(_COMPACT)`, `PANEL_RAIL(_COMPACT)`, `LABEL_STATUS(_ERROR)`, `LABEL_READOUT_*`, `LABEL_STEP`; `LABEL_SECTION` was removed with the rail's last section title), so high contrast, the colour-blind modes and the font scale reach them through the Theme. Board and particle colours (semantic) still come from `ThemePalette`; `restyle_tree()` stays for the widgets that draw themselves.
 - ~~The 960×540 compact layout (question 11).~~ **Done (2026-11-17)**, see 7.1.
 
 ### 7.1 Compact layout (960×540 up to 1280×720; spec 15.16)
@@ -641,7 +658,7 @@ Main sets `Window.content_scale_size` to `UiStyle.content_base_size(window_px, s
 - **HUD:** `PANEL_RAIL_COMPACT`, the rail at least `COMPACT_RAIL_MIN` (400) wide and as narrow as the info needs, so 12×12 grids keep 44 px cells; the level name `HEADER_SMALL`, the score `LABEL_NUMERIC`; compact combos, gauge bars (10 px) and wave chips (13 px text, 22 px icons); the tray draws the tile beside its count with the shortcut keycap under the count, never over the tile (falls back to the tall tray when it does not fit); the timer becomes one 12 px line left of Pulse (`BUTTON_PULSE_COMPACT`), with a vertical fallback when "Skip" + timer do not fit; the mistakes toggle joins Rotate / Remove so the button row stays one row; the status line is one line, and takes a second when its text needs one and the info block still fits, cut with "…" past that, with its full text in the tooltip and the accessible name; a focused mistakes toggle keeps the focus when it moves between rows. The info block needs no scrolling on any level at font scale 1.0.
 - **Board:** margin `COMPACT_BOARD_MARGIN` (6). The hint chip stays inside the board's area left of the rail: it lays out on one row, else puts its buttons on a second row, else stacks them (`HintOverlay.chip_layout()`).
 - **Tutorial:** when the panel would not fit, compact spacing (margins 6, gaps 6, Next 44 px, picture at least 72 px); then the panel may cover the HUD for width; at large font scales the title line is dropped and the words wrap to two lines. The bottom stays 4 px inside the window.
-- **Title:** smaller frame margins and column gap; the title's type shrinks and the pitch wraps narrower so the panel stays inside the window's width at any font scale. **Level select:** smaller margins, long names end in "…" (full name in tooltip and accessible name); the list scrolls. **Settings:** fits as at 1280×720 (Controls scrolls). **Result:** page margins 16 / 12, columns 16 apart, heading at the title step, no Ctrl+Tab hint; at large font scales the outcome column narrows (down to 220 px), the heading's type shrinks until its longest word fits, and, if still needed, the tabs cut their names with "…". The [label, value] grids wrap their labels before they break a word or number.
+- **Title:** smaller frame margins and column gap; the title's type shrinks and the pitch wraps narrower so the panel stays inside the window's width at any font scale. At large font scales the fit tiers of 4.1 apply; 960×540 fits without scrolling at every font scale up to 2.0 (the last tier puts Level select, Settings and Quit in one row), so no scroll region is needed. **Level select:** smaller margins, long names end in "…" (full name in tooltip and accessible name); the list scrolls. **Settings:** fits as at 1280×720 (Controls scrolls). **Result:** page margins 16 / 12, columns 16 apart, heading at the title step, no Ctrl+Tab hint; at large font scales the outcome column narrows (down to 220 px), the heading's type shrinks until its longest word fits, and, if still needed, the tabs cut their names with "…". The [label, value] grids wrap their labels before they break a word or number.
 - **Tests:** `test_hud_layout_smoke.gd` (every level, every wave at 960×540, font scale 2.0, every tutorial step at font scale 1.0 and 2.0), `test_menus_smoke.gd`, `test_settings_tabs_smoke.gd` and `test_result_tabs_smoke.gd` (a 960×540 pass each), and unit tests for the helpers in `test_ui_style.gd`.
 
 ---

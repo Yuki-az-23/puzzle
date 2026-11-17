@@ -28,13 +28,29 @@ extends Control
 ## accessibility_name is the same sentence as plain text (key_hint_text()).
 ## It follows rebinding.
 ##
-## COMPACT (windows below 1280x720, UiStyle.is_compact(); spec 15.16): the
-## gaps in the panel are SPACE_2 instead of SPACE_3 and the panel sits
-## SPACE_1 from the window edge, so the whole menu fits 960x540 without
-## scrolling. The scroll stays for large font scales (it scrolls only
-## vertically). On every window the panel keeps inside the window's width:
-## the title's type shrinks until it fits on one line and the pitch wraps
-## narrower than PITCH_WIDTH when it must (_fit_compact()).
+## FIT (windows below 1280x720 are compact, UiStyle.is_compact(); spec
+## 15.16; visual style spec 4.1 "As built" and 5.4): the title screen never
+## scrolls. _fit_compact() tries these tiers in order and keeps the first one
+## whose panel fits the window's height (fit_tier, FIT_*):
+##   FIT_NORMAL      gaps SPACE_3 (SPACE_2 compact), the panel SPACE_3 (SPACE_1
+##                   compact) from the window edge;
+##   FIT_TIGHT       gaps SPACE_1, the panel SPACE_1 from the edge with
+##                   SPACE_3 / SPACE_2 padding, and the pitch and the key hint
+##                   wrap as wide as PITCH_WIDTH x font scale (or the window)
+##                   allows, so they take fewer lines;
+##   FIT_TITLE_STEP  the game name at the "title" step instead of "display";
+##   FIT_NO_DECOR    the operator tiles and the rule are hidden (decoration);
+##   FIT_HEADING     the game name at the "heading" step;
+##   FIT_MENU_ROW    Level select, Settings and Quit side by side in one row
+##                   ("MenuRow") under Play, when they fit the column's width
+##                   (Up/Down still walk the menu in order, Left/Right walk
+##                   the row; a focused button keeps the focus).
+## With these, the menu fits 1280x720 and 960x540 at every font scale (0.8
+## to 2.0). Buttons stay at least 44 px tall and no text goes below
+## MIN_TEXT_PX. The ScrollContainer stays as a safety net only (it scrolls
+## only vertically, and follows the focus). On every window the panel keeps
+## inside the window's width: the title's type shrinks further until it fits
+## on one line, and the pitch wraps narrower than PITCH_WIDTH when it must.
 
 const Shell := preload("res://src/main/main.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
@@ -53,6 +69,14 @@ const NOTE_KEY: String = "browser_note_dismissed"
 const MENU_WIDTH: float = 360.0
 const PITCH_WIDTH: float = 600.0
 
+## Fit tiers of _fit_compact() (see FIT in the header), in the order tried.
+const FIT_NORMAL: int = 0
+const FIT_TIGHT: int = 1
+const FIT_TITLE_STEP: int = 2
+const FIT_NO_DECOR: int = 3
+const FIT_HEADING: int = 4
+const FIT_MENU_ROW: int = 5
+
 const GRID_STEP: float = 64.0
 const DRIFT_COUNT: int = 18
 const DRIFT_RADIUS: float = 9.0
@@ -62,6 +86,8 @@ var _frame: MarginContainer = null
 var _title: Label = null
 var _pitch: Label = null
 var _column: VBoxContainer = null
+var _menu: VBoxContainer = null
+var _menu_row: HBoxContainer = null
 var _panel: PanelContainer = null
 var _trace: PanelTrace = null
 var _play_button: Button = null
@@ -74,8 +100,13 @@ var _note_label: Label = null
 var _stars_label: Label = null
 var _star_icon: Shell.StarRow = null
 var _key_hint_caps: RichTextLabel = null
+var _tile_row: HBoxContainer = null
+var _rule: HSeparator = null
 var _tiles: Array[PanelContainer] = []
 var _tile_labels: Array[Label] = []
+
+## The fit tier _fit_compact() chose last (FIT_*; see the header).
+var fit_tier: int = FIT_NORMAL
 
 ## Level the Play button starts (0: open the level select instead).
 var _continue_level: int = 0
@@ -263,6 +294,7 @@ func _build() -> void:
 	tile_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	tile_row.add_theme_constant_override(&"separation", UiStyle.SPACE_3)
 	column.add_child(tile_row)
+	_tile_row = tile_row
 	for op_type: int in GameTypes.OP_SYMBOLS.size():
 		var tile: PanelContainer = PanelContainer.new()
 		tile.name = "Operator_%d" % op_type
@@ -296,6 +328,7 @@ func _build() -> void:
 	menu.custom_minimum_size = Vector2(MENU_WIDTH, 0.0)
 	menu.add_theme_constant_override(&"separation", UiStyle.SPACE_2)
 	column.add_child(menu)
+	_menu = menu
 
 	_play_button = _button("Play", UiStyle.BUTTON_PRIMARY, "")
 	_play_button.name = "PlayButton"
@@ -318,9 +351,17 @@ func _build() -> void:
 	_quit_button.visible = not OS.has_feature("web") and not OS.has_feature("mobile")
 	menu.add_child(_quit_button)
 
+	# FIT_MENU_ROW puts the three secondary buttons in here (see the header).
+	_menu_row = HBoxContainer.new()
+	_menu_row.name = "MenuRow"
+	_menu_row.add_theme_constant_override(&"separation", UiStyle.SPACE_2)
+	_menu_row.visible = false
+	menu.add_child(_menu_row)
+
 	var rule: HSeparator = HSeparator.new()
 	rule.name = "Rule"
 	column.add_child(rule)
+	_rule = rule
 
 	var stars_row: HBoxContainer = HBoxContainer.new()
 	stars_row.name = "StarsRow"
@@ -353,24 +394,143 @@ func _build() -> void:
 	_link_focus()
 
 
-## The compact spacing (see the header) below 1280x720, the normal above,
-## and the panel kept inside the window's width (see the header).
+## Picks the first fit tier (see FIT in the header) whose panel fits the
+## window's height, and keeps the panel inside the window's width.
 func _fit_compact() -> void:
 	var view: Vector2 = get_viewport_rect().size if size.x < 1.0 else size
-	var edge: int = roundi(UiStyle.compact_or(view, UiStyle.SPACE_3, UiStyle.SPACE_1))
+	var tier: int = FIT_NORMAL
+	while true:
+		var width: float = _apply_fit(view, tier)
+		var last: bool = tier >= FIT_MENU_ROW or (tier == FIT_HEADING and not _row_fits(width))
+		if last or _needed_height(width, tier >= FIT_MENU_ROW) <= view.y + 0.5:
+			break
+		tier += 1
+	fit_tier = tier
+	_set_menu_row(tier >= FIT_MENU_ROW)
+
+
+## Applies fit tier `tier` for a window of `view`; returns the width the
+## column will get (for _needed_height()).
+func _apply_fit(view: Vector2, tier: int) -> float:
+	var compact: bool = UiStyle.is_compact(view)
+	var tight: bool = tier >= FIT_TIGHT
+	var edge: int = UiStyle.SPACE_1 if compact or tight else UiStyle.SPACE_3
 	for side: StringName in [&"margin_left", &"margin_right", &"margin_top", &"margin_bottom"]:
 		_frame.add_theme_constant_override(side, edge)
-	_column.add_theme_constant_override(&"separation", roundi(UiStyle.compact_or(view, UiStyle.SPACE_3, UiStyle.SPACE_2)))
+	var gap: int = UiStyle.SPACE_1 if tight else (UiStyle.SPACE_2 if compact else UiStyle.SPACE_3)
+	_column.add_theme_constant_override(&"separation", gap)
+	if tight:
+		var padded: StyleBox = UiStyle.panel_box(&"panel")
+		padded.content_margin_left = float(UiStyle.SPACE_3)
+		padded.content_margin_right = float(UiStyle.SPACE_3)
+		padded.content_margin_top = float(UiStyle.SPACE_2)
+		padded.content_margin_bottom = float(UiStyle.SPACE_2)
+		_panel.add_theme_stylebox_override(&"panel", padded)
+	else:
+		_panel.remove_theme_stylebox_override(&"panel")
+	_tile_row.visible = tier < FIT_NO_DECOR
+	_rule.visible = tier < FIT_NO_DECOR
 	# The room inside the panel, less a scroll bar's width.
 	var box: StyleBox = _panel.get_theme_stylebox(&"panel")
 	var room: float = view.x - 2.0 * float(edge) - (box.get_minimum_size().x if box != null else 0.0) - float(UiStyle.SPACE_3)
-	_pitch.custom_minimum_size = Vector2(minf(PITCH_WIDTH, maxf(120.0, room)), 0.0)
+	var text_width: float = PITCH_WIDTH * (UiStyle.font_scale() if tight else 1.0)
+	var wrap_width: float = minf(text_width, maxf(120.0, room))
+	_pitch.custom_minimum_size = Vector2(wrap_width, 0.0)
+	_key_hint_caps.custom_minimum_size = Vector2(wrap_width if tight else minf(MENU_WIDTH, wrap_width), 0.0)
 	_title.remove_theme_font_size_override(&"font_size")
+	if tier >= FIT_HEADING:
+		_title.add_theme_font_size_override(&"font_size", UiStyle.type_px(&"heading"))
+	elif tier >= FIT_TITLE_STEP:
+		_title.add_theme_font_size_override(&"font_size", UiStyle.type_px(&"title"))
 	var font: Font = _title.get_theme_font(&"font")
 	var px: int = _title.get_theme_font_size(&"font_size")
 	var wide: float = font.get_string_size(_title.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x
 	if wide > room and room > 0.0:
 		_title.add_theme_font_size_override(&"font_size", maxi(UiStyle.MIN_TEXT_PX, floori(float(px) * room / wide * 0.98)))
+	var width: float = 0.0
+	for child: Node in _column.get_children():
+		var part: Control = child as Control
+		if part != null and part.visible and part != _pitch and part != _key_hint_caps:
+			width = maxf(width, part.get_combined_minimum_size().x)
+	return maxf(width, maxf(_pitch.custom_minimum_size.x, _key_hint_caps.custom_minimum_size.x))
+
+
+## The secondary menu buttons that are shown (Quit is desktop-only).
+func _secondary_buttons() -> Array[Button]:
+	var buttons: Array[Button] = []
+	for button: Button in [_level_select_button, _settings_button, _quit_button]:
+		if button.visible:
+			buttons.append(button)
+	return buttons
+
+
+## True when the secondary buttons fit side by side in a column `width` wide.
+func _row_fits(width: float) -> bool:
+	var total: float = 0.0
+	var buttons: Array[Button] = _secondary_buttons()
+	for button: Button in buttons:
+		total += button.get_combined_minimum_size().x
+	total += float(maxi(0, buttons.size() - 1) * _menu_row.get_theme_constant(&"separation"))
+	return total <= width + 0.5
+
+
+## The menu's height: Play over the secondary buttons, in a column or (with
+## `row`) side by side.
+func _menu_height(row: bool) -> float:
+	var gap: float = float(_menu.get_theme_constant(&"separation"))
+	var height: float = _play_button.get_combined_minimum_size().y
+	var buttons: Array[Button] = _secondary_buttons()
+	if buttons.is_empty():
+		return height
+	var tallest: float = 0.0
+	for button: Button in buttons:
+		var h: float = button.get_combined_minimum_size().y
+		tallest = maxf(tallest, h)
+		if not row:
+			height += h + gap
+	return height + (tallest + gap if row else 0.0)
+
+
+## Moves the secondary buttons into MenuRow (`row`) or back into the menu
+## column, keeping the keyboard focus where it was.
+func _set_menu_row(row: bool) -> void:
+	if _menu_row.visible == row:
+		return
+	var viewport: Viewport = get_viewport()
+	var focused: Control = viewport.gui_get_focus_owner() if viewport != null else null
+	var buttons: Array[Button] = [_level_select_button, _settings_button, _quit_button]
+	for i: int in buttons.size():
+		var button: Button = buttons[i]
+		button.reparent(_menu_row if row else _menu, false)
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL if row else Control.SIZE_FILL
+		if not row:
+			_menu.move_child(button, i + 1)
+	_menu_row.visible = row
+	_link_focus()
+	if focused != null and focused in buttons:
+		Shell.focus_silently(focused)
+
+
+## The height the scroll's content needs when the column is `width` wide
+## (`row`: the secondary buttons side by side): the frame margins, the
+## panel's padding, the visible parts and the gaps.
+func _needed_height(width: float, row: bool) -> float:
+	# The wrapping parts take their height from their width: give them the
+	# width the column will give them (the container lays them out again).
+	for part: Control in [_pitch, _key_hint_caps]:
+		part.size = Vector2(width, part.size.y)
+	var total: float = 0.0
+	var count: int = 0
+	for child: Node in _column.get_children():
+		var part: Control = child as Control
+		if part == null or not part.visible:
+			continue
+		total += _menu_height(row) if part == _menu else part.get_combined_minimum_size().y
+		count += 1
+	total += float(maxi(0, count - 1) * _column.get_theme_constant(&"separation"))
+	var box: StyleBox = _panel.get_theme_stylebox(&"panel")
+	total += box.get_minimum_size().y if box != null else 0.0
+	return total + float(_frame.get_theme_constant(&"margin_top") + _frame.get_theme_constant(&"margin_bottom"))
 
 
 ## The size of a TYPE_SCALE step at font scale 1.0 (Keycap scales it).
@@ -429,6 +589,11 @@ func _link_focus() -> void:
 		if button != null and button.is_visible_in_tree():
 			order.append(button)
 	Shell.link_column(order, true)
+	if _menu_row != null and _menu_row.visible:
+		var row: Array[Control] = []
+		for button: Button in _secondary_buttons():
+			row.append(button)
+		Shell.link_row(row, false)
 
 
 ## The key hint, plain and with keycaps, for the current bindings and look.
