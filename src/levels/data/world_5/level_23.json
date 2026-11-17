@@ -5,7 +5,7 @@
   "world": 5,
   "intro": "Trigger all three combos shown: Perfect Loop, Quantum Collapse and Fragment-Gather-Resolve. Particles that reach an operator in the same step count as one group, for one combo only.",
   "hint": "Each combo ends on a Subtractor. If two streams reach the same Subtractor in the same step, give one of them its own Subtractor.",
-  "_design": "Teaches the three ending combos together (all required) and the same-step grouping rule. Zone 40-60, start 50; red wave grows from 4 to 5. Obvious build: red Adder turning down onto a shared Subtractor on row 3, blue Multiplier at its source turning right into it, green Divider then Adder turning up into it. The shared Subtractor on column 4, 8 or 9 wins as it is (3770, 2 stars, ends 49); on columns 5-7 two streams arrive together and Quantum Collapse is lost, which the second Subtractor fixes when placed right after the Multiplier (3720, 2 stars). 3 stars needs one move: start with the green-path Adder on the blue column at [3,7] (Full Spectrum on wave 1, 2575), then move it to [8,7] for wave 2 (4440, ends 52, 12 and 8 inside the edges). Random layouts never trigger all three combos. Required is 24 of about 30 delivered.",
+  "_design": "Teaches the three ending combos together (all required) and the same-step grouping rule. Zone 40-60, start 50; red wave grows from 4 to 5. Obvious build: red Adder turning down onto a shared Subtractor on row 3, blue Multiplier at its source turning right into it, green Divider then Adder turning up into it. The shared Subtractor on column 4, 8 or 9 wins as it is (3770, 2 stars, ends 49); on columns 5-7 two streams arrive together and Quantum Collapse is lost, which the second Subtractor fixes when placed right after the Multiplier (3720, 2 stars). 3 stars needs one move: start with the green-path Adder on the blue column at [3,7] (Full Spectrum on wave 1, 2575), then move it to [8,7] for wave 2 (4440, ends 52, 12 and 8 inside the edges). Random layouts never trigger all three combos. Required is 24 of about 30 delivered. Auto-pulse 150 s per wave: only two waves, each worth a careful look at the same-step grouping.",
   "tutorial": [
     {
       "caption": "[adder:Add], [subtractor:subtract]: | [combo:Perfect Loop]",
@@ -57,6 +57,7 @@
   "obstacles": [],
   "entropy": {"equilibrium_min": 40, "equilibrium_max": 60, "overload_threshold": 72, "stagnation_threshold": 28, "start": 50},
   "turns": 2,
+  "auto_pulse": {"plan_seconds": 150},
   "required_combos": ["perfect_loop", "quantum_collapse", "fragment_gather_resolve"],
   "stars": {"1_star": 1700, "2_star": 2900, "3_star": 3950},
   "solution": [

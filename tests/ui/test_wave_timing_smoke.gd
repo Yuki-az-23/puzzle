@@ -13,8 +13,11 @@ extends SceneTree
 ## Part 2, the timing metric on level 1: planning and replay time, held while
 ## the hint, the tutorial or a test hold is up, the resume state, and the
 ## free of the pacer with the board.
-## Part 3, auto-pulse, injected into the board's loaded LevelData (no level
-## file has "auto_pulse" yet): the break, the 10 / 5 second announcements, the
+## Part 1 also checks that exactly levels 21-25 (World 5) count down to an
+## auto-pulse (spec 15.12).
+## Part 3, auto-pulse, injected into level 1's loaded LevelData with a short
+## time (AUTO_SECONDS) so every mark is reached quickly: the countdown line
+## is as tall as the quiet line, the break, the 10 / 5 second announcements, the
 ## ticks, the pulse at zero exactly once, a pulse at the last moment, an early
 ## pulse, the holds (hint, tutorial, debug console inside Main), every timer
 ## setting including Off, and reduced motion (static bar).
@@ -286,6 +289,10 @@ func _test_every_level() -> void:
 			"%s: heading '%s', the per-source list '%s' and the accessible text '%s'" % [label, indicator.caption_text(),
 				"" if preview == null else String(preview.get("accessibility_name")).left(50), indicator.accessibility_name.left(60)])
 		_check(indicator.focus_mode == Control.FOCUS_ALL and timer.is_visible_in_tree(), "%s: the indicator is focusable, the timer shown" % label)
+		# Spec 15.12: World 5 (levels 21-25) is timed, the levels before it are not.
+		var timed: bool = n >= 21
+		_check(pacer.clock.is_auto() == timed and timer.is_auto() == timed,
+			"%s: %s" % [label, "counts down to an auto-pulse" if timed else "has no auto-pulse"])
 		_navigations.clear()
 		var moved: bool = true
 		var banners: bool = true
@@ -393,8 +400,12 @@ func _test_auto_pulse_fires() -> void:
 	_section("auto-pulse fires at zero")
 	var board: Control = await _make_board({"level_number": 1})
 	var session: GameSession = _session_of(board)
+	var quiet_height: float = _timer_of(board).custom_minimum_size.y
 	var pacer: WavePacer = _inject_auto(board, AUTO_SECONDS)
 	var timer: PulseTimer = _timer_of(board)
+	timer.refresh()
+	_check(quiet_height > 0.0 and is_equal_approx(timer.custom_minimum_size.y, quiet_height),
+		"the countdown line is as tall as the quiet line (%.0f / %.0f px), so a timed level fits the HUD" % [timer.custom_minimum_size.y, quiet_height])
 	_check(pacer.clock.is_auto() and is_equal_approx(pacer.clock.limit, float(AUTO_SECONDS)) and pacer.clock.phase == WaveClock.PHASE_BREAK,
 		"the injected level counts down %d s after a break" % AUTO_SECONDS)
 	pacer.step(1.0)
