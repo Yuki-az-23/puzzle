@@ -9,12 +9,13 @@ extends HFlowContainer
 ##     progress.pip_focused.connect(_announce_pip)
 ##     progress.show_step(index, total)          # after every step change
 ##
-## THE PIPS (never colour alone, spec 14)
-##   done      a small filled circle with a tick cut into it
-##   current   a wide filled pill with an outline (larger than the others)
-##   upcoming  a hollow ring
-##   Their size follows the font scale, their colours high contrast and the
-##   colour-blind palettes (ThemePalette). Each pip is a Button of at least
+## THE PIPS (never colour alone, spec 14): Synth Console LEDs, drawn by the
+## static draw_pip() that the HUD's wave indicator uses too
+##   done      a lit LED with a tick cut into it
+##   current   a wide chamfered pill with an outline (larger than the others)
+##   upcoming  a dark, unlit LED socket with a rim (hollow)
+##   Their size follows the font scale, their colours the UiStyle tokens
+##   (high contrast, colour-blind modes). Each pip is a Button of at least
 ##   ThemePalette.MIN_TOUCH_TARGET pixels: a click, a tap, or Confirm on a
 ##   focused pip emits step_chosen(index). Tab reaches them (the player puts
 ##   them in its focus cycle); a focused pip draws a focus ring and emits
@@ -31,6 +32,9 @@ signal step_chosen(index: int)
 signal pip_focused(index: int)
 
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
+const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
+const StepProgressScript := preload("res://src/ui/step_progress.gd")
 
 const STATE_DONE: StringName = &"done"
 const STATE_CURRENT: StringName = &"current"
@@ -70,40 +74,52 @@ class Pip:
 
 	func _draw() -> void:
 		var center: Vector2 = size * 0.5
-		var hc: bool = ThemePalette.high_contrast()
-		var line: float = maxf(3.0 if hc else 2.0, unit * (0.24 if hc else 0.18))
 		if is_hovered() and not has_focus():
-			draw_rect(Rect2(Vector2(2.0, 2.0), size - Vector2(4.0, 4.0)), Color(ThemePalette.accent(), 0.16), true)
-		match state:
-			&"current":
-				var pill: Vector2 = Vector2(unit * 2.6, unit * 1.3)
-				var box: StyleBoxFlat = StyleBoxFlat.new()
-				box.bg_color = ThemePalette.accent()
-				box.border_color = ThemePalette.text()
-				box.set_border_width_all(int(line))
-				box.set_corner_radius_all(roundi(pill.y * 0.5))
-				box.anti_aliasing = true
-				draw_style_box(box, Rect2(center - pill * 0.5, pill))
-			&"done":
-				var radius: float = unit * 0.6
-				var fill: Color = ThemePalette.text_dim()
-				draw_circle(center, radius, fill, true, -1.0, true)
-				var ink: Color = ThemePalette.contrast_on(fill)
-				var tick: PackedVector2Array = PackedVector2Array([
-					center + Vector2(-0.42, 0.02) * radius,
-					center + Vector2(-0.12, 0.34) * radius,
-					center + Vector2(0.44, -0.32) * radius,
-				])
-				draw_polyline(tick, ink, maxf(2.0, radius * 0.24), true)
-			_:
-				draw_arc(center, unit * 0.55, 0.0, TAU, 24, ThemePalette.text_dim(), line, true)
+			UiStyle.box(UiStyle.color(&"surface.hover"), Color(0, 0, 0, 0), 0, UiStyle.CUT_S, 0.0, 0.0).draw(
+				get_canvas_item(), Rect2(Vector2(2.0, 2.0), size - Vector2(4.0, 4.0)))
+		StepProgressScript.draw_pip(self, center, unit, state)
 		if has_focus():
-			var ring: StyleBoxFlat = StyleBoxFlat.new()
-			ring.draw_center = false
-			ring.border_color = ThemePalette.focus()
-			ring.set_border_width_all(3)
-			ring.set_corner_radius_all(8)
-			draw_style_box(ring, Rect2(Vector2(1.0, 1.0), size - Vector2(2.0, 2.0)))
+			UiStyle.focus_box(UiStyle.CUT_S).draw(get_canvas_item(), Rect2(Vector2(5.0, 5.0), size - Vector2(10.0, 10.0)))
+
+
+## Draws one LED pip centred on `center` (the shapes of the HUD's wave
+## indicator and of the tutorial's step progress; never colour alone):
+##   STATE_DONE      a lit LED (token signal) with a tick cut into it
+##   STATE_CURRENT   a chamfered pill (accent, text.primary rim, a faint
+##                   static halo; no halo in high contrast), 2.6 x 1.3 units;
+##                   `playing` adds a "play" arrow head
+##   STATE_UPCOMING  a dark LED socket with a line.control rim (hollow)
+## `unit` is the size unit in pixels (a done LED is 1.2 units wide).
+static func draw_pip(canvas: CanvasItem, center: Vector2, unit: float, state: StringName, playing: bool = false) -> void:
+	var hc: bool = UiStyle.high_contrast()
+	match state:
+		STATE_CURRENT:
+			var pill: Vector2 = Vector2(unit * 2.6, unit * 1.3)
+			var rect: Rect2 = Rect2(center - pill * 0.5, pill)
+			var accent: Color = UiStyle.color(&"accent")
+			var box: ChamferStyleBox = UiStyle.box(accent, UiStyle.color(&"text.primary"),
+				UiStyle.BORDER_CONTROL if not hc else 3, maxf(3.0, roundf(pill.y * 0.32)), 0.0, 0.0)
+			if not hc:
+				box.glow_color = Color(accent, UiStyle.GLOW_ALPHA_MAX)
+				box.glow_width = UiStyle.GLOW_WIDTH
+			box.draw(canvas.get_canvas_item(), rect)
+			if playing:
+				var radius: float = pill.y * 0.5
+				ThemePalette.draw_arrow_head(canvas, center + Vector2(radius * 0.45, 0.0), Vector2.RIGHT,
+					radius * 0.9, radius * 0.95, UiStyle.color(&"on.accent"))
+		STATE_DONE:
+			var radius: float = unit * 0.6
+			UiStyle.draw_led(canvas, center, radius, true)
+			var tick: PackedVector2Array = PackedVector2Array([
+				center + Vector2(-0.42, 0.02) * radius,
+				center + Vector2(-0.12, 0.34) * radius,
+				center + Vector2(0.44, -0.32) * radius,
+			])
+			canvas.draw_polyline(tick, UiStyle.color(&"surface.panel"), maxf(2.0, radius * 0.26), true)
+		_:
+			UiStyle.draw_led(canvas, center, unit * 0.55, false)
+			if hc:
+				canvas.draw_arc(center, unit * 0.55 - 1.5, 0.0, TAU, 24, UiStyle.color(&"line.control"), 3.0, true)
 
 
 var _pips: Array[Pip] = []
@@ -125,6 +141,7 @@ func _init() -> void:
 	_label_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_label = ThemePalette.make_label("", LABEL_SIZE)
 	_label.name = "StepLabel"
+	_label.add_theme_font_override(&"font", UiStyle.mono_font(UiStyle.WEIGHT_MEDIUM))
 	_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_label_box.add_child(_label)
@@ -152,8 +169,9 @@ func show_step(index: int, total: int) -> void:
 	_label.text = "Step %d of %d" % [_index + 1, _total] if _total > 0 else ""
 	_label.accessibility_name = _label.text
 	ThemePalette.style_label(_label, LABEL_SIZE)
-	_label_box.add_theme_constant_override(&"margin_left", ThemePalette.font_size(8))
-	var unit: float = float(ThemePalette.font_size(PIP_UNIT))
+	_label.add_theme_font_override(&"font", UiStyle.mono_font(UiStyle.WEIGHT_MEDIUM))
+	_label_box.add_theme_constant_override(&"margin_left", UiStyle.px(8))
+	var unit: float = float(UiStyle.px(PIP_UNIT))
 	var side: Vector2 = Vector2(maxf(ThemePalette.MIN_TOUCH_TARGET, unit * 1.9), maxf(ThemePalette.MIN_TOUCH_TARGET, unit * 1.9))
 	for i: int in _pips.size():
 		var pip: Pip = _pips[i]

@@ -31,6 +31,10 @@ extends CanvasLayer
 ## whatever is left is swallowed in the shortcut and unhandled-input stages,
 ## which this node gets before the screens because it is Main's last child.
 ## Other code can ask is_capturing_keyboard().
+##
+## LOOK: the panel is a UiStyle chamfered box (bg.base at 93%, signal outline)
+## with every control in JetBrains Mono at the fixed debug size FONT_SIZE;
+## colours come from UiStyle tokens (text.primary, text.secondary, signal).
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const GameSession := preload("res://src/systems/game_session.gd")
@@ -49,9 +53,7 @@ const NO_CELL: Vector2i = Vector2i(-1, -1)
 ## Lines of a command result shown in the panel (the console has all of it).
 const FEEDBACK_LINES: int = 6
 
-const COLOR_TEXT: Color = Color("d7dbea")
-const COLOR_DIM: Color = Color("8a90ad")
-const COLOR_ACCENT: Color = Color("34d399")
+const UiStyle := preload("res://src/ui/ui_style.gd")
 
 ## Spawn direction choices; "auto" leaves the direction to the command.
 const DIR_CHOICES: Array[String] = ["auto", "up", "right", "down", "left"]
@@ -447,13 +449,10 @@ func _build_panel() -> void:
 	panel = PanelContainer.new()
 	panel.name = "Panel"
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	var box: StyleBoxFlat = StyleBoxFlat.new()
-	box.bg_color = Color(0.03, 0.03, 0.08, 0.93)
-	box.border_color = COLOR_ACCENT
-	box.set_border_width_all(1)
-	box.set_corner_radius_all(6)
-	box.set_content_margin_all(8.0)
-	panel.add_theme_stylebox_override(&"panel", box)
+	panel.add_theme_stylebox_override(&"panel", UiStyle.box(Color(UiStyle.color(&"bg.base"), 0.93), UiStyle.color(&"signal"), 1, UiStyle.CUT_M, 8.0, 8.0))
+	# Mono face for the whole panel (Synth Console look), inherited by its children.
+	panel.theme = Theme.new()
+	panel.theme.default_font = UiStyle.mono_font(UiStyle.WEIGHT_MEDIUM)
 	add_child(panel)
 
 	var column: VBoxContainer = VBoxContainer.new()
@@ -469,10 +468,10 @@ func _build_panel() -> void:
 	header.tooltip_text = "Drag to move. Double-click to dock on the right."
 	header.gui_input.connect(_on_header_gui_input)
 	column.add_child(header)
-	var title: Label = _make_label("DEBUG  F1", COLOR_ACCENT)
+	var title: Label = _make_label("DEBUG  F1", UiStyle.color(&"signal"))
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
-	_fps_label = _make_label("0 fps", COLOR_DIM)
+	_fps_label = _make_label("0 fps", UiStyle.color(&"text.secondary"))
 	_fps_label.name = "Fps"
 	header.add_child(_fps_label)
 	_collapse_button = _make_button("-", "Collapse the panel to its header", _on_collapse_pressed)
@@ -525,7 +524,7 @@ func _build_panel() -> void:
 	var speed_row: HBoxContainer = _make_row()
 	speed_row.name = "Speed"
 	_body.add_child(speed_row)
-	speed_row.add_child(_make_label("Speed", COLOR_DIM))
+	speed_row.add_child(_make_label("Speed", UiStyle.color(&"text.secondary")))
 	for preset: float in DebugCommands.SPEED_PRESETS:
 		var text: String = "%sx" % DebugCommands.fmt(preset)
 		var speed_button: Button = _make_button(text, "Cascade playback speed %s" % text, _on_speed_pressed.bind(preset))
@@ -551,7 +550,7 @@ func _build_panel() -> void:
 	cell_row.add_child(_make_button("x+", "Target one column right", _step_target.bind(Vector2i(1, 0))))
 	cell_row.add_child(_make_button("y-", "Target one row up", _step_target.bind(Vector2i(0, -1))))
 	cell_row.add_child(_make_button("y+", "Target one row down", _step_target.bind(Vector2i(0, 1))))
-	_target_label = _make_label("0,0", COLOR_ACCENT)
+	_target_label = _make_label("0,0", UiStyle.color(&"signal"))
 	_target_label.name = "Target"
 	_target_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_target_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -620,12 +619,13 @@ func _make_row() -> HBoxContainer:
 	return row
 
 
-func _make_label(text: String, color: Color = COLOR_TEXT) -> Label:
+func _make_label(text: String, color: Color = Color(0.0, 0.0, 0.0, 0.0)) -> Label:
 	var label: Label = Label.new()
 	label.text = text
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	label.add_theme_font_size_override(&"font_size", FONT_SIZE)
-	label.add_theme_color_override(&"font_color", color)
+	# A transparent `color` means "the default text colour".
+	label.add_theme_color_override(&"font_color", color if color.a > 0.0 else UiStyle.color(&"text.primary"))
 	return label
 
 
@@ -638,7 +638,7 @@ func _make_text(text: String) -> Label:
 
 
 func _add_section(title: String) -> void:
-	var label: Label = _make_label(title.to_upper(), COLOR_DIM)
+	var label: Label = _make_label(title.to_upper(), UiStyle.color(&"text.secondary"))
 	label.add_theme_font_size_override(&"font_size", FONT_SIZE - 2)
 	_body.add_child(label)
 

@@ -10,14 +10,29 @@ extends Control
 ##
 ## NODES (built in code, names from spec 11.1)
 ##   GameBoard (this Control)
+##   |- EntropyBackdrop chaos / order background (hidden without entropy)
+##   |- BoardFrame      the Synth Console plate the grid sits in (see LOOK)
 ##   |- GridContainer   one GridCell per cell; also catches pointer input
-##   |- PathLayer       predicted paths and the debug heatmap
+##   |- PathLayer       socket marks, predicted paths and the debug heatmap
 ##   |- OperatorLayer   one OperatorView per placed operator
 ##   |- ParticleLayer   particle_spawner.gd: particles and effects of the replay
 ##   |- Overlay         keyboard cursor, placement ghost, drag preview
 ##   |- HUD             hud.tscn
 ##   |- Banner / Flash / Dialog
 ##   |- Tutorial        tutorial_player.gd: the animated tutorial (spec 15.10)
+##
+## LOOK (visual style spec, direction C; spec 15.15, design call 5)
+##   The board stays the hero: cells, operators and particles keep their own
+##   colours and shapes. Only the framing is Synth Console: BoardFrame draws a
+##   near-black chamfered plate around the grid (token surface.panel, a
+##   line.board rim, a tick per row and column on its margin), PathLayer
+##   draws a faint "+" socket mark where four cells meet, and the turn banner
+##   is a chamfered console panel with a rim in its own colour, placed below
+##   or above the board when there is room, else on the board edge that
+##   covers fewer pieces (_place_banner). The end-of-level flash ("LEVEL
+##   COMPLETE", "SYSTEM BREACH") is a bold console plate centred on the
+##   board and wrapped to its width. No glow on the board; in high contrast
+##   the rim is white and 2 px.
 ##
 ## LEVEL START
 ##   A level whose file has a "tutorial" opens it instead of the intro panel:
@@ -135,6 +150,8 @@ const EntropyBackdrop := preload("res://src/ui/entropy_backdrop.gd")
 const WavePacer := preload("res://src/main/wave_pacer.gd")
 const HintPlanner := preload("res://src/systems/hint_planner.gd")
 const HintOverlay := preload("res://src/ui/hint_overlay.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
+const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const GRID_CELL_SCENE: PackedScene = preload("res://src/grid/grid_cell.tscn")
 const HUD_SCENE: PackedScene = preload("res://src/ui/hud.tscn")
 
@@ -154,6 +171,8 @@ const DRAG_THRESHOLD: float = 20.0
 const TAP_SLOP: float = 10.0
 const LONG_PRESS_SECONDS: float = 0.5
 const BOARD_MARGIN: float = 16.0
+## Room between the grid and the edge of its plate (BoardFrame), px.
+const FRAME_MARGIN: float = 10.0
 const MAX_CELL_SIZE: float = 104.0
 const MIN_CELL_SIZE: float = 12.0
 ## How long the result banner stays before the level-complete screen opens.
@@ -192,6 +211,8 @@ var _hud: Hud = null
 ## Chaos / order background behind everything (spec 15.13); hidden on
 ## levels without entropy.
 var _backdrop: EntropyBackdrop = null
+## The plate the grid sits in (drawn by _draw_frame()).
+var _frame: Control = null
 var _banner_holder: CenterContainer = null
 var _banner: PanelContainer = null
 var _banner_label: Label = null
@@ -1033,6 +1054,12 @@ static func clean_mistakes(value: Variant) -> Array[Dictionary]:
 func _build_ui() -> void:
 	_backdrop = EntropyBackdrop.new()  # first child: drawn behind everything
 	add_child(_backdrop)
+	_frame = Control.new()
+	_frame.name = "BoardFrame"
+	_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_frame.draw.connect(_draw_frame)
+	add_child(_frame)
+	_frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	_grid = GridContainer.new()
 	_grid.name = "GridContainer"
@@ -1080,7 +1107,7 @@ func _build_ui() -> void:
 	add_child(_banner_holder)
 	_banner = PanelContainer.new()
 	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ThemePalette.style_panel(_banner)
+	_banner.add_theme_stylebox_override(&"panel", UiStyle.panel_box(&"note"))
 	_banner_holder.add_child(_banner)
 	_banner_label = ThemePalette.make_label("", 20)
 	_banner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1098,10 +1125,8 @@ func _build_ui() -> void:
 	_flash_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_flash_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_flash_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_flash_label.add_theme_constant_override(&"outline_size", 10)
-	_flash_label.add_theme_color_override(&"font_outline_color", Color.BLACK)
+	_flash_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_flash.add_child(_flash_label)
-	_flash_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	_dialog = Control.new()
 	_dialog.name = "Dialog"
@@ -1113,7 +1138,7 @@ func _build_ui() -> void:
 	var dim: ColorRect = ColorRect.new()
 	dim.name = "Dim"
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	dim.color = Color(0.0, 0.0, 0.0, 0.6)
+	dim.color = Color(UiStyle.color(&"bg.base"), 0.72)
 	_dialog.add_child(dim)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var center: CenterContainer = CenterContainer.new()
@@ -1320,8 +1345,10 @@ func _layout() -> void:
 		_place_view(_op_views[pos])
 	_particle_layer.set_cell_size(_cell_size)
 	_place_layers()
-	_banner_holder.position = Vector2(_origin.x, _origin.y + 6.0)
-	_banner_holder.size = Vector2(pixels.x, 0.0)
+	_place_banner()
+	if _flash.visible:
+		_place_flash_label()
+	_frame.queue_redraw()
 	queue_redraw()
 
 
@@ -1362,6 +1389,53 @@ func _cell_at_local(local: Vector2) -> Vector2i:
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), ThemePalette.background(), true)
+
+
+## The plate of the board (BoardFrame): a chamfered near-black panel around
+## the grid with a rim and one tick per column (top and bottom) and per row
+## (left and right) on its margin. Static; no glow.
+func _draw_frame() -> void:
+	if _grid_size.x <= 0 or _grid_size.y <= 0 or _cell_size <= 0.0:
+		return
+	var pixels: Vector2 = Vector2(_grid_size) * _cell_size
+	var margin: float = minf(FRAME_MARGIN, maxf(2.0, minf(_origin.x, _origin.y) - 2.0))
+	var plate: Rect2 = Rect2(_origin, pixels).grow(margin)
+	var hc: bool = UiStyle.high_contrast()
+	var rim: Color = UiStyle.color(&"line.board")
+	var box: ChamferStyleBox = UiStyle.box(UiStyle.color(&"surface.panel"), rim,
+		UiStyle.BORDER_CONTROL if hc else UiStyle.BORDER_SUBTLE, UiStyle.CUT_L, 0.0, 0.0, ChamferStyleBox.CORNERS_DIAGONAL)
+	box.draw(_frame.get_canvas_item(), plate)
+	if margin < 6.0:
+		return
+	var tick: float = minf(4.0, margin * 0.45)
+	var tick_color: Color = Color(rim, 0.9 if hc else 0.8)
+	var points: PackedVector2Array = PackedVector2Array()
+	for column: int in _grid_size.x:
+		var x: float = _origin.x + (float(column) + 0.5) * _cell_size
+		points.append_array([Vector2(x, plate.position.y + 2.0), Vector2(x, plate.position.y + 2.0 + tick)])
+		points.append_array([Vector2(x, plate.end.y - 2.0), Vector2(x, plate.end.y - 2.0 - tick)])
+	for row: int in _grid_size.y:
+		var y: float = _origin.y + (float(row) + 0.5) * _cell_size
+		points.append_array([Vector2(plate.position.x + 2.0, y), Vector2(plate.position.x + 2.0 + tick, y)])
+		points.append_array([Vector2(plate.end.x - 2.0, y), Vector2(plate.end.x - 2.0 - tick, y)])
+	_frame.draw_multiline(points, tick_color, 2.0 if hc else 1.0)
+
+
+## The faint "+" socket marks where four cells meet (PathLayer, under the
+## predicted paths). None on small cells.
+func _draw_sockets(layer: Control) -> void:
+	var cell: float = _cell_size
+	if cell < 28.0:
+		return
+	var arm: float = clampf(cell * 0.06, 2.0, 5.0)
+	var color: Color = Color(UiStyle.color(&"line.board"), 1.0 if UiStyle.high_contrast() else 0.9)
+	var points: PackedVector2Array = PackedVector2Array()
+	for column: int in range(1, _grid_size.x):
+		for row: int in range(1, _grid_size.y):
+			var at: Vector2 = Vector2(float(column), float(row)) * cell
+			points.append_array([at - Vector2(arm, 0.0), at + Vector2(arm, 0.0), at - Vector2(0.0, arm), at + Vector2(0.0, arm)])
+	if not points.is_empty():
+		layer.draw_multiline(points, color, 1.0)
 
 
 # ----------------------------------------------------------------------------
@@ -2386,6 +2460,8 @@ func _update_preview() -> void:
 
 
 func _draw_paths() -> void:
+	if session != null and _grid_size.x > 0:
+		_draw_sockets(_path_layer)
 	if session == null or _replaying or _ending or session.is_finished:
 		return
 	_ensure_preview()
@@ -2457,7 +2533,7 @@ func _draw_overlay() -> void:
 	var focused: Vector2i = _focused_cell()
 
 	if editable and _hover != NO_CELL and not _dragging and not _is_web_mobile():
-		layer.draw_rect(_cell_rect(_hover).grow(-1.0), Color(1.0, 1.0, 1.0, 0.07), true)
+		layer.draw_rect(_cell_rect(_hover).grow(-1.0), Color(UiStyle.color(&"text.primary"), 0.07), true)
 
 	# Placement ghost under the pointer, or under the keyboard cursor.
 	if editable and _armed >= 0 and not _dragging:
@@ -2487,7 +2563,7 @@ func _draw_overlay() -> void:
 	if focused != NO_CELL:
 		var ring: Rect2 = _cell_rect(focused).grow(-2.0)
 		var color: Color = ThemePalette.focus()
-		layer.draw_rect(ring, Color(0.0, 0.0, 0.0, 0.7), false, 6.0)
+		layer.draw_rect(ring, Color(UiStyle.color(&"bg.base"), 0.7), false, 6.0)
 		layer.draw_rect(ring, color, false, 3.0)
 		var corner: float = _cell_size * 0.2
 		for point: Vector2 in [ring.position, Vector2(ring.end.x, ring.position.y), ring.end, Vector2(ring.position.x, ring.end.y)]:
@@ -2821,11 +2897,11 @@ func _show_combo(event: Dictionary, show: bool) -> void:
 	_hud.score_display.set_gain_text("+%d" % (_shown_points * _shown_multiplier))
 	var text: String = "%s x%d" % [combo_name, multiplier]
 	_float_text(
-		_cell_center(pos) - Vector2(0.0, _cell_size * 0.45), text, Color("#fbbf24"), 1.3,
+		_cell_center(pos) - Vector2(0.0, _cell_size * 0.45), text, UiStyle.color(&"status.warn"), 1.3,
 		ThemePalette.fitted_font_size(_cell_size, 0.34, 0.5))
 	if not _reduced():
-		_effect(ParticleSpawner.EFFECT_RING, _cell_center(pos), Color("#fbbf24"), 0.7)
-	_show_banner("COMBO  %s  x%d  +%d" % [combo_name, multiplier, bonus], Color("#fbbf24"), 1.6)
+		_effect(ParticleSpawner.EFFECT_RING, _cell_center(pos), UiStyle.color(&"status.warn"), 0.7)
+	_show_banner("COMBO  %s  x%d  +%d" % [combo_name, multiplier, bonus], UiStyle.color(&"status.warn"), 1.6)
 	_announce("Combo: %s, multiplier %d, bonus %d." % [combo_name, multiplier, bonus])
 
 
@@ -3040,6 +3116,12 @@ func _go_level_complete() -> void:
 func _show_banner(text: String, color: Color, seconds: float) -> void:
 	_banner_label.text = text
 	ThemePalette.style_label(_banner_label, 20, color)
+	_banner_label.add_theme_font_override(&"font", UiStyle.font(UiStyle.WEIGHT_BOLD))
+	# A console panel with a rim in the banner's own colour.
+	var plate: ChamferStyleBox = UiStyle.panel_box(&"note")
+	plate.border_color = color
+	plate.bg_color = UiStyle.color(&"surface.panel")
+	_banner.add_theme_stylebox_override(&"panel", plate)
 	# Wraps instead of growing past the grid at a large font scale.
 	var wanted: float = ThemePalette.font().get_string_size(
 		text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, ThemePalette.font_size(20)).x + 4.0
@@ -3047,18 +3129,94 @@ func _show_banner(text: String, color: Color, seconds: float) -> void:
 	_banner_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_banner_label.custom_minimum_size = Vector2(minf(wanted, room), 0.0)
 	_banner.reset_size()
+	_place_banner()
 	_banner_holder.visible = true
 	_banner_holder.modulate = Color.WHITE
 	_banner_left = seconds
 
 
+## The turn banner sits just below or above the board when there is room
+## there; otherwise on the board's top or bottom edge, whichever covers
+## fewer sources, collectors and operators, so it hides as little of the
+## game as it can.
+func _place_banner() -> void:
+	if _banner_holder == null or session == null:
+		return
+	var pixels: Vector2 = Vector2(_grid_size) * _cell_size
+	var board: Rect2 = Rect2(_origin, pixels)
+	var height: float = _banner.get_combined_minimum_size().y
+	var gap: float = 10.0
+	var y: float = board.position.y + 6.0
+	if size.y - board.end.y >= height + gap + 4.0:
+		y = board.end.y + gap
+	elif board.position.y >= height + gap + 4.0:
+		y = board.position.y - height - gap
+	else:
+		var rows: int = ceili((height + 8.0) / maxf(1.0, _cell_size))
+		if _pieces_in_rows(0, rows) > _pieces_in_rows(_grid_size.y - rows, _grid_size.y):
+			y = board.end.y - height - 6.0
+	_banner_holder.position = Vector2(_origin.x, floorf(y))
+	_banner_holder.size = Vector2(pixels.x, height)
+
+
+## Sources, collectors and operators in grid rows [first, end).
+func _pieces_in_rows(first: int, end: int) -> int:
+	var count: int = 0
+	var cells: Array[Vector2i] = []
+	for source: LevelData.SourceDef in session.grid.sources:
+		cells.append(source.pos)
+	for collector: LevelData.CollectorDef in session.grid.collectors:
+		cells.append(collector.pos)
+	for pos: Vector2i in _op_views:
+		cells.append(pos)
+	for pos: Vector2i in cells:
+		if pos.y >= first and pos.y < end:
+			count += 1
+	return count
+
+
+## The end-of-level flash text is a console plate centred on the board (not
+## the window), wrapped to the board's width, in the bold face.
+func _place_flash_label() -> void:
+	var pixels: Vector2 = Vector2(_grid_size) * _cell_size
+	var board: Rect2 = Rect2(_origin, pixels)
+	var px: int = ThemePalette.font_size(52)
+	var plate: StyleBox = _flash_label.get_theme_stylebox(&"normal")
+	var pad: Vector2 = plate.get_minimum_size() if plate != null else Vector2.ZERO
+	var face: Font = UiStyle.font(UiStyle.WEIGHT_BOLD)
+	var wanted: float = face.get_string_size(_flash_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x + pad.x + 8.0
+	var width: float = minf(wanted, maxf(160.0, board.size.x - 24.0))
+	# The height is measured here, not left to the Label: an autowrapped
+	# Label reports the minimum height of its previous (narrower) width until
+	# it is shaped again at the new one, and a size set against that stale
+	# minimum sticks (the plate became as tall as the screen). So the size is
+	# set once to reshape at the new width, and again once the minimum is fresh.
+	var text_height: float = face.get_multiline_string_size(_flash_label.text, HORIZONTAL_ALIGNMENT_CENTER, width - pad.x, px).y
+	var plate_size: Vector2 = Vector2(width, ceilf(text_height + pad.y))
+	_flash_label.add_theme_font_size_override(&"font_size", px)
+	_flash_label.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	_flash_label.custom_minimum_size = plate_size
+	_flash_label.size = plate_size
+	_flash_label.update_minimum_size()
+	_flash_label.size = plate_size
+	_flash_label.position = (board.get_center() - _flash_label.size * 0.5).floor()
+
+
 func _show_flash(text: String, color: Color) -> void:
 	_flash_color = color
 	_flash_label.text = text
-	_flash_label.add_theme_font_size_override(&"font_size", ThemePalette.font_size(60))
+	_flash_label.add_theme_font_override(&"font", UiStyle.font(UiStyle.WEIGHT_BOLD))
 	_flash_label.add_theme_color_override(&"font_color", color.lightened(0.55))
+	var plate: ChamferStyleBox = UiStyle.panel_box(&"note")
+	plate.border_color = color.lightened(0.3)
+	plate.content_margin_left = float(UiStyle.SPACE_6)
+	plate.content_margin_right = float(UiStyle.SPACE_6)
+	plate.content_margin_top = float(UiStyle.SPACE_3)
+	plate.content_margin_bottom = float(UiStyle.SPACE_3)
+	_flash_label.add_theme_stylebox_override(&"normal", plate)
 	_flash_label.accessibility_name = text
 	_flash.visible = true
+	_place_flash_label()
 	_flash_total = 0.8
 	_flash_left = 0.0 if _reduced() else _flash_total
 	_flash.color = Color(color.r, color.g, color.b, 0.18 if _reduced() else 0.5)
@@ -3111,7 +3269,10 @@ func _on_setting_changed(_key: StringName, _value: Variant) -> void:
 	ThemePalette.restyle_tree(_dialog)
 	_fill_dialog_caps()
 	ThemePalette.restyle_tree(_banner_holder)
-	_flash_label.add_theme_font_size_override(&"font_size", ThemePalette.font_size(60))
+	_frame.queue_redraw()
+	_path_layer.queue_redraw()
+	if _flash.visible:
+		_place_flash_label()
 	_particle_layer.static_labels = _reduced()
 	_particle_layer.refresh_style()
 	if _replaying:
@@ -3166,7 +3327,7 @@ func _draw_mistakes(layer: Control) -> void:
 	if markers.is_empty():
 		return
 	var line_color: Color = ThemePalette.danger()
-	var backing: Color = Color(0.0, 0.0, 0.0, 0.85 if ThemePalette.high_contrast() else 0.6)
+	var backing: Color = Color(UiStyle.color(&"bg.base"), 0.85 if ThemePalette.high_contrast() else 0.6)
 	var badges: Dictionary[Vector2i, Array] = {}
 	for marker: Dictionary in markers:
 		var cells: Array[Vector2i] = marker.get("cells", [] as Array[Vector2i])

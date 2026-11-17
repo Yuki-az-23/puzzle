@@ -31,6 +31,7 @@ const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const AttemptAnalysis := preload("res://src/systems/attempt_analysis.gd")
 const GameTypes := preload("res://src/systems/game_types.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
@@ -213,6 +214,13 @@ func _focus_name() -> String:
 	return String(owner.name) if owner != null else "(none)"
 
 
+## The title screen's key hint as screen readers hear it (the plain
+## sentence is the accessibility_name of its keycap label).
+func _caps_hint_text() -> String:
+	var caps: RichTextLabel = _find("KeyHintCaps") as RichTextLabel
+	return caps.accessibility_name if caps != null else "(missing KeyHintCaps)"
+
+
 func _label_text(node_name: String) -> String:
 	var label: Label = _find(node_name) as Label
 	return label.text if label != null else "(missing %s)" % node_name
@@ -350,7 +358,7 @@ func _test_startup() -> void:
 
 	_check_screen(&"title", "TitleScreen")
 	var background: ColorRect = _main.get_node_or_null("Background") as ColorRect
-	_check(background != null and background.color.is_equal_approx(Color("0a0a1a")), "the background is #0a0a1a")
+	_check(background != null and background.color.is_equal_approx(UiStyle.color_for(&"bg.base", false)), "the background is the bg.base token (#05060a)")
 	_check(_main.get_node_or_null("SRAnnouncer") != null, "the screen-reader announcer is a child of Main")
 	_check(is_equal_approx(_main.size.x, root.get_visible_rect().size.x), "Main fills the viewport")
 	var has_overlay_scene: bool = ResourceLoader.exists("res://src/debug/debug_overlay.tscn")
@@ -394,7 +402,7 @@ func _test_title() -> void:
 	_set_setting(&"reduced_motion", &"reduced_motion", false)
 
 	# The hint names the current keys, and W A S D move like the arrows.
-	_check(_label_text("KeyHint") == "Move with the arrow keys, W A S D or Tab. Select with Enter or Space.", "the key hint names the keys (%s)" % _label_text("KeyHint"))
+	_check(_caps_hint_text() == "Move with the arrow keys, W A S D or Tab. Select with Enter or Space.", "the key hint names the keys (%s)" % _caps_hint_text())
 	await _key(KEY_S)
 	_check(_focus_name() == "LevelSelectButton", "S moves focus down (got %s)" % _focus_name())
 	await _key(KEY_W)
@@ -483,7 +491,9 @@ func _test_level_select() -> void:
 	var dimmed: Control = (_find("Level_25") as Button).get_node("Content") as Control
 	_check(is_equal_approx(dimmed.modulate.a, 1.0), "unavailable levels are not dimmed in high contrast")
 	_set_setting(&"high_contrast_mode", &"high_contrast", false)
-	_check(dimmed.modulate.a < 1.0 or bool(_levels.call(&"has_level", 25)) and bool(_save.call(&"is_unlocked", 25)), "and dimmed otherwise")
+	# A locked card says so with its plate, lock and words, never with a
+	# translucent modulate: its text keeps full contrast (WCAG 1.4.3).
+	_check(is_equal_approx(dimmed.modulate.a, 1.0), "nor otherwise: locked text keeps its contrast")
 
 	# W A S D follow the grid like the arrows.
 	await _key(KEY_D)
@@ -552,7 +562,10 @@ func _test_settings() -> void:
 	_check(_focus_name() == "FontScaleSlider", "Down moves to the font scale (got %s)" % _focus_name())
 	await _tap(&"ui_up")
 	await _tap(&"ui_up")
-	_check(_focus_name() == "BackButton", "Up from the first setting reaches Back (got %s)" % _focus_name())
+	_check(_focus_name() == "DisplayTab", "Up from the first setting reaches its tab (got %s)" % _focus_name())
+	await _tap(&"ui_up")
+	_check(_focus_name() == "BackButton", "Up from the tab bar reaches Back (got %s)" % _focus_name())
+	await _tap(&"ui_down")
 	await _tap(&"ui_down")
 
 	# Settings changed elsewhere show up live (and restyle the shell).
@@ -565,7 +578,7 @@ func _test_settings() -> void:
 	_check(background.color.is_equal_approx(Color("1a1a1a")), "high contrast changes the background to #1a1a1a")
 	_check(title.get_theme_color(&"font_color").is_equal_approx(Color.WHITE), "high contrast makes the text white")
 	_set_setting(&"high_contrast_mode", &"high_contrast", false)
-	_check(background.color.is_equal_approx(Color("0a0a1a")), "and back to #0a0a1a")
+	_check(background.color.is_equal_approx(UiStyle.color_for(&"bg.base", false)), "and back to bg.base (#05060a)")
 
 	var size_before: int = title.get_theme_font_size(&"font_size")
 	_set_setting(&"font_scale", &"font_scale", 2.0)
@@ -664,6 +677,9 @@ func _test_controls() -> void:
 	_check_screen(&"settings", "AccessibilitySettings")
 	var screen: Node = _screen()
 	_check(_find("ControlsSection") != null and _find("ControlsHelp") != null, "the Controls section and its explanation exist")
+	# Settings has one tab per category: show the Controls tab.
+	screen.call(&"select_tab", &"controls")
+	await _frames(2)
 
 	var actions: Array[StringName] = KeyBindings.action_ids()
 	var rows_ok: bool = true
@@ -909,7 +925,7 @@ func _test_key_hints() -> void:
 	_bindings.rebind(KeyBindings.MOVE_RIGHT, KEY_L)
 	_bindings.add_key(KeyBindings.ACCEPT, KEY_E)
 	await _navigate(&"title", {})
-	_check(_label_text("KeyHint") == "Move with the arrow keys, I J K L or Tab. Select with Enter, Space or E.", "the title hint (%s)" % _label_text("KeyHint"))
+	_check(_caps_hint_text() == "Move with the arrow keys, I J K L or Tab. Select with Enter, Space or E.", "the title hint (%s)" % _caps_hint_text())
 	await _key(KEY_K)
 	_check(_focus_name() == "LevelSelectButton", "K moves down on the title screen (got %s)" % _focus_name())
 	await _key(KEY_S)
@@ -964,7 +980,7 @@ func _test_key_hints() -> void:
 		print("  skip  the game board or level 1 is not there")
 	_bindings.reset_all()
 	await _navigate(&"title", {})
-	_check(_label_text("KeyHint") == "Move with the arrow keys, W A S D or Tab. Select with Enter or Space.", "and the defaults again after a reset")
+	_check(_caps_hint_text() == "Move with the arrow keys, W A S D or Tab. Select with Enter or Space.", "and the defaults again after a reset")
 
 
 ## Letters that are bound to actions must still type into a text field: the

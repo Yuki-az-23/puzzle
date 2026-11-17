@@ -34,8 +34,13 @@ extends Control
 ## the parent screen (see BACK_TARGETS). On the title screen a system back
 ## request quits a native build.
 ##
+## Main applies the UiStyle Theme (src/ui/ui_style.gd) to itself and to the
+## window at startup, and rebuilds it when high contrast, font scale or the
+## colour-blind mode change, so every screen and popup follows the settings
+## live.
+##
 ## The second half of this file is the shared look of the shell screens
-## (colours, styled buttons, the star row). The menus use it through
+## (colours, styled buttons, the star row), built from UiStyle tokens. The menus use it through
 ##     const Shell := preload("res://src/main/main.gd")
 ## All of it is static, so a screen also works when it is run on its own.
 
@@ -44,6 +49,8 @@ extends Control
 signal screen_changed(screen: StringName)
 
 const GameTypes := preload("res://src/systems/game_types.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
+const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const SrAnnouncer := preload("res://src/ui/sr_announcer.gd")
 const AriaSupport := preload("res://src/ui/aria_support.gd")
 # The autoload scripts, used as types. The singletons themselves are looked
@@ -79,6 +86,12 @@ const BACK_TARGETS: Dictionary = {
 	&"game": &"level_select",
 	&"level_complete": &"level_select",
 }
+
+## Settings that change the Theme (UiStyle.theme() rebuilds for them).
+const THEME_SETTINGS: Array[StringName] = [
+	SettingsScript.SETTING_HIGH_CONTRAST, SettingsScript.SETTING_FONT_SCALE,
+	SettingsScript.SETTING_COLOR_BLIND_MODE,
+]
 
 const DEBUG_OVERLAY_PATH: String = "res://src/debug/debug_overlay.tscn"
 const FADE_SEC: float = 0.18
@@ -203,6 +216,7 @@ static func flush_saves() -> void:
 
 
 func _build() -> void:
+	_apply_theme()
 	_background = ColorRect.new()
 	_background.name = "Background"
 	_background.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -234,6 +248,18 @@ func _build() -> void:
 				add_child(debug_overlay)
 		else:
 			push_warning("Main: %s could not be loaded" % DEBUG_OVERLAY_PATH)
+
+
+## Gives Main and its window the UiStyle Theme for the current settings, so
+## every screen, popup and tooltip inherits the fonts, type variations and
+## chamfered boxes. UiStyle.theme() rebuilds only when a setting it depends on
+## changed.
+func _apply_theme() -> void:
+	var look: Theme = UiStyle.theme()
+	theme = look
+	var window: Window = get_window()
+	if window != null:
+		window.theme = look
 
 
 func _instantiate(screen: StringName) -> Node:
@@ -279,7 +305,9 @@ func _on_navigate(screen: StringName, params: Dictionary) -> void:
 
 
 func _on_setting_changed(key: StringName, _value: Variant) -> void:
-	if key == SettingsScript.SETTING_HIGH_CONTRAST:
+	if key in THEME_SETTINGS:
+		_apply_theme()
+	if key == SettingsScript.SETTING_HIGH_CONTRAST or key == SettingsScript.SETTING_COLOR_BLIND_MODE:
 		_background.color = color(&"background")
 		_fade.color = Color(_background.color, _fade.color.a)
 	elif key == SettingsScript.SETTING_REDUCED_MOTION and is_reduced_motion():
@@ -429,23 +457,26 @@ static func set_volume(channel: StringName, linear: float) -> void:
 # Shared look of the shell screens (static)
 # ============================================================================
 
-## Shared palette of the game screens (src/ui/theme_palette.gd). It is loaded
-## at runtime when it exists, so the menus use the same colours as the board
-## (background, panels, text, accent, focus ring, danger), in both contrast
-## modes; without it the local values in color() apply. "on_accent" is then
-## the palette's contrast_on(accent).
-const PALETTE_PATH: String = "res://src/ui/theme_palette.gd"
-## color() role -> static function of the shared palette.
-const PALETTE_ROLES: Dictionary = {
-	&"background": &"background",
-	&"grid": &"grid_line",
-	&"panel": &"panel",
-	&"border": &"panel_border",
-	&"text": &"text",
-	&"muted": &"text_dim",
-	&"focus": &"focus",
+## The look comes from UiStyle (src/ui/ui_style.gd, spec 15.15), the single
+## token source that ThemePalette (board, HUD) reads too, so menus and the
+## board share background, panels, text, accent, focus ring and danger in
+## every contrast and colour-blind mode. color() roles -> UiStyle tokens:
+const ROLE_TOKENS: Dictionary = {
+	&"background": &"bg.base",
+	&"grid": &"bg.grid",
+	&"panel": &"surface.panel",
+	&"panel_raised": &"surface.raised",
+	&"panel_hover": &"surface.hover",
+	&"border": &"line.control",
+	&"text": &"text.primary",
+	&"muted": &"text.secondary",
 	&"accent": &"accent",
-	&"danger_border": &"danger",
+	&"on_accent": &"on.accent",
+	&"focus": &"focus.ring",
+	&"danger": &"status.danger",
+	&"danger_border": &"status.danger",
+	&"stasis": &"status.stasis",
+	&"gold": &"star.fill",
 }
 
 ## Metadata keys read by style_tree().
@@ -460,9 +491,6 @@ const MIN_TARGET: float = 44.0
 
 ## Set while focus is moved by code, so no focus tick is played for it.
 static var _silent_focus: bool = false
-static var _palette: Script = null
-static var _palette_methods: Dictionary = {}
-static var _palette_checked: bool = false
 
 
 static func is_high_contrast() -> bool:
@@ -485,75 +513,19 @@ static func color_blind_mode() -> StringName:
 	return node.color_blind_mode if node != null else &"off"
 
 
-## Colour of `role` from the shared palette, or null when the palette is
-## missing or has no such colour.
-static func _palette_color(role: StringName) -> Variant:
-	if not _palette_checked:
-		_palette_checked = true
-		if ResourceLoader.exists(PALETTE_PATH):
-			_palette = load(PALETTE_PATH) as Script
-		if _palette != null:
-			for method: Dictionary in _palette.get_script_method_list():
-				_palette_methods[StringName(str(method.get("name", "")))] = true
-	if _palette == null or not PALETTE_ROLES.has(role):
-		return null
-	var method_name: StringName = PALETTE_ROLES[role]
-	if not _palette_methods.has(method_name):
-		return null
-	var value: Variant = _palette.call(method_name)
-	if value is Color:
-		return value
-	return null
-
-
 ## Font size in pixels for a size given at scale 1.0.
 static func font_px(base_size: int) -> int:
 	return maxi(8, roundi(float(base_size) * font_scale()))
 
 
-## Colour of a named role, for the current contrast mode (spec 8.1, 14.6).
+## Colour of a named role (ROLE_TOKENS) for the current settings. Any
+## UiStyle token name works too (&"signal", &"status.warn", ...). An unknown
+## name is white.
 static func color(role: StringName) -> Color:
-	var shared: Variant = _palette_color(role)
-	if shared is Color:
-		var shared_color: Color = shared
-		return shared_color
-	if role == &"on_accent" and _palette != null and _palette_methods.has(&"contrast_on"):
-		var on_accent: Variant = _palette.call(&"contrast_on", color(&"accent"))
-		if on_accent is Color:
-			var on_accent_color: Color = on_accent
-			return on_accent_color
-	var hc: bool = is_high_contrast()
-	match role:
-		&"background":
-			return Color("1a1a1a") if hc else Color("0a0a1a")
-		&"grid":
-			return Color("3a3a6a") if hc else Color("1a1a3a")
-		&"panel":
-			return Color("000000") if hc else Color("10102a")
-		&"panel_raised":
-			return Color("0d0d0d") if hc else Color("15153a")
-		&"panel_hover":
-			return Color("262626") if hc else Color("1d1d50")
-		&"border":
-			return Color("ffffff") if hc else Color("2a2a5a")
-		&"text":
-			return Color("ffffff") if hc else Color("e8eaf2")
-		&"muted":
-			return Color("e5e5e5") if hc else Color("a3a8c3")
-		&"accent":
-			return Color("6ee7b7") if hc else Color("34d399")
-		&"on_accent":
-			return Color("000000") if hc else Color("052e1f")
-		&"focus":
-			return Color("ffd60a") if hc else Color("34d399")
-		&"danger":
-			return Color("ff6b6b") if hc else Color("f87171")
-		&"danger_border":
-			return Color("ff6b6b") if hc else Color("dc2626")
-		&"stasis":
-			return Color("d1d5db") if hc else Color("9ca3af")
-		&"gold":
-			return Color("ffd60a") if hc else Color("eab308")
+	if ROLE_TOKENS.has(role):
+		return UiStyle.color(ROLE_TOKENS[role])
+	if UiStyle.has_token(role):
+		return UiStyle.color(role)
 	return Color.WHITE
 
 
@@ -570,27 +542,13 @@ static func format_score(value: int) -> String:
 	return ("-" + out) if value < 0 else out
 
 
-static func make_box(bg: Color, border: Color, border_width: int = 2, radius: int = 8, pad_h: float = 16.0, pad_v: float = 10.0) -> StyleBoxFlat:
-	var box: StyleBoxFlat = StyleBoxFlat.new()
-	box.bg_color = bg
-	box.border_color = border
-	box.set_border_width_all(border_width)
-	box.set_corner_radius_all(radius)
-	box.content_margin_left = pad_h
-	box.content_margin_right = pad_h
-	box.content_margin_top = pad_v
-	box.content_margin_bottom = pad_v
-	return box
-
-
-## The outline drawn around the control that has keyboard focus. `ring`
-## replaces the focus colour (a transparent colour keeps it).
-static func make_focus_box(radius: int = 8, ring: Color = Color(0, 0, 0, 0)) -> StyleBoxFlat:
-	var width: int = 4 if is_high_contrast() else 3
-	var ring_color: Color = color(&"focus") if ring.a <= 0.0 else ring
-	var box: StyleBoxFlat = make_box(Color(0, 0, 0, 0), ring_color, width, radius + 2, 0.0, 0.0)
-	box.draw_center = false
-	box.set_expand_margin_all(3.0)
+## The outline drawn around the control that has keyboard focus: the
+## focus.ring colour with a focus.gap band inside, outside the control.
+## `ring` replaces the ring colour (a transparent colour keeps it).
+static func make_focus_box(radius: int = 8, ring: Color = Color(0, 0, 0, 0)) -> ChamferStyleBox:
+	var box: ChamferStyleBox = UiStyle.focus_box(UiStyle.CUT_L if radius >= 10 else UiStyle.CUT_M)
+	if ring.a > 0.0:
+		box.border_color = ring
 	return box
 
 
@@ -604,13 +562,14 @@ static func make_label(text: String, base_size: int = BASE_FONT_SIZE, role: Stri
 	return label
 
 
-## A styled button. `kind`: &"button", &"primary", &"danger", &"card" or
-## &"card_dim". It is wired to the UI sounds and is at least 44 px tall.
+## A styled button. `kind`: &"button", &"primary", &"pulse", &"danger",
+## &"quiet", &"card", &"card_dim" or &"tab" (UiStyle.button_box kinds). It is
+## wired to the UI sounds and is at least 44 px tall (56 for &"primary").
 static func make_button(text: String, kind: StringName = &"button", description: String = "") -> Button:
 	var button: Button = Button.new()
 	button.text = text
 	button.focus_mode = Control.FOCUS_ALL
-	button.custom_minimum_size = Vector2(MIN_TARGET, 48.0)
+	button.custom_minimum_size = Vector2(MIN_TARGET, UiStyle.SIZE_BUTTON_PRIMARY if kind == &"primary" else 48.0)
 	button.set_meta(META_FONT, BASE_FONT_SIZE + 2)
 	button.set_meta(META_KIND, kind)
 	button.accessibility_name = text
@@ -621,7 +580,8 @@ static func make_button(text: String, kind: StringName = &"button", description:
 	return button
 
 
-## A bordered panel. `kind`: &"panel", &"row" or &"note".
+## A bordered panel. `kind`: &"panel", &"row" or &"note" (any
+## UiStyle.panel_box kind works: &"rail", &"inset", &"chip").
 static func make_panel(kind: StringName = &"panel") -> PanelContainer:
 	var panel: PanelContainer = PanelContainer.new()
 	panel.set_meta(META_KIND, kind)
@@ -643,6 +603,8 @@ static func restyle(control: Control) -> void:
 	if control.has_meta(META_FONT):
 		var base_size: int = control.get_meta(META_FONT)
 		control.add_theme_font_size_override(&"font_size", font_px(base_size))
+		if control is Label:
+			control.add_theme_font_override(&"font", UiStyle.font(UiStyle.WEIGHT_BOLD if base_size >= 28 else (UiStyle.WEIGHT_SEMIBOLD if base_size >= 20 else UiStyle.WEIGHT_REGULAR)))
 	if control.has_meta(META_COLOR):
 		var role: StringName = control.get_meta(META_COLOR)
 		control.add_theme_color_override(&"font_color", color(role))
@@ -652,7 +614,7 @@ static func restyle(control: Control) -> void:
 		return
 	var kind: StringName = control.get_meta(META_KIND)
 	match kind:
-		&"button", &"primary", &"danger", &"card", &"card_dim":
+		&"button", &"primary", &"pulse", &"danger", &"quiet", &"card", &"card_dim", &"tab":
 			if control is Button:
 				_style_button(control as Button, kind)
 		&"toggle":
@@ -661,83 +623,45 @@ static func restyle(control: Control) -> void:
 		&"slider":
 			if control is Slider:
 				_style_slider(control as Slider)
-		&"panel":
-			control.add_theme_stylebox_override(&"panel", make_box(color(&"panel"), color(&"border"), 2, 12, 24.0, 20.0))
-		&"note":
-			control.add_theme_stylebox_override(&"panel", make_box(color(&"panel"), color(&"accent"), 2, 8, 14.0, 10.0))
 		&"row":
 			var active: bool = control.get_meta(META_ACTIVE, false)
-			var border: Color = color(&"focus") if active else color(&"border")
-			var fill: Color = color(&"panel_raised") if active else color(&"panel")
-			var width: int = (3 if active else 1) if not is_high_contrast() else (4 if active else 2)
-			control.add_theme_stylebox_override(&"panel", make_box(fill, border, width, 8, 16.0, 10.0))
+			control.add_theme_stylebox_override(&"panel", UiStyle.panel_box(&"row_active" if active else &"row"))
+		_:
+			if control is PanelContainer or control is Panel:
+				control.add_theme_stylebox_override(&"panel", UiStyle.panel_box(kind))
 
 
 static func _style_button(button: Button, kind: StringName) -> void:
-	var radius: int = 10 if kind == &"card" or kind == &"card_dim" else 8
-	var border_width: int = 2
-	var bg: Color = color(&"panel_raised")
-	var bg_hover: Color = color(&"panel_hover")
-	var bg_pressed: Color = color(&"panel_hover").lerp(color(&"accent"), 0.25)
-	var border: Color = color(&"border")
-	var border_hover: Color = color(&"accent")
-	var text: Color = color(&"text")
-	var text_hover: Color = color(&"text")
-	match kind:
-		&"primary":
-			bg = color(&"accent")
-			bg_hover = color(&"accent").lightened(0.15)
-			bg_pressed = color(&"accent").darkened(0.15)
-			border = color(&"accent")
-			border_hover = color(&"text")
-			text = color(&"on_accent")
-			text_hover = color(&"on_accent")
-		&"danger":
-			border = color(&"danger_border")
-			border_hover = color(&"danger")
-			text = color(&"danger")
-			text_hover = color(&"danger")
-		&"card_dim":
-			bg = color(&"panel")
-			bg_hover = color(&"panel")
-			bg_pressed = color(&"panel")
-			border_hover = color(&"border")
-			if not is_high_contrast():
-				border = Color(color(&"border"), 0.55)
-	button.add_theme_stylebox_override(&"normal", make_box(bg, border, border_width, radius))
-	button.add_theme_stylebox_override(&"hover", make_box(bg_hover, border_hover, border_width, radius))
-	button.add_theme_stylebox_override(&"pressed", make_box(bg_pressed, border_hover, border_width, radius))
-	button.add_theme_stylebox_override(&"disabled", make_box(color(&"panel"), Color(border, 0.5), border_width, radius))
-	# A filled button whose fill is the focus colour (the accent in high
-	# contrast) gets a ring in the text colour, so focus stays visible.
-	var ring: Color = Color(0, 0, 0, 0)
-	if kind == &"primary" and bg.is_equal_approx(color(&"focus")):
-		ring = color(&"text")
-	button.add_theme_stylebox_override(&"focus", make_focus_box(radius, ring))
-	button.add_theme_color_override(&"font_color", text)
-	button.add_theme_color_override(&"font_hover_color", text_hover)
-	button.add_theme_color_override(&"font_pressed_color", text_hover)
-	button.add_theme_color_override(&"font_hover_pressed_color", text_hover)
-	button.add_theme_color_override(&"font_focus_color", text)
-	button.add_theme_color_override(&"font_disabled_color", color(&"muted"))
+	for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled", &"focus"]:
+		button.add_theme_stylebox_override(state, UiStyle.button_box(kind, state))
+	var colors: Dictionary = UiStyle.button_font_colors(kind)
+	for key: StringName in colors.keys():
+		button.add_theme_color_override(key, colors[key])
+	button.add_theme_font_override(&"font", UiStyle.font(UiStyle.WEIGHT_BOLD if kind == &"primary" or kind == &"pulse" else UiStyle.WEIGHT_SEMIBOLD))
 
 
 static func _style_toggle(button: Button) -> void:
-	var clear: StyleBoxFlat = make_box(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 8, 8.0, 6.0)
+	var clear: ChamferStyleBox = UiStyle.panel_box(&"clear")
+	clear.content_margin_left = 8.0
+	clear.content_margin_right = 8.0
+	clear.content_margin_top = 6.0
+	clear.content_margin_bottom = 6.0
 	for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled"]:
 		button.add_theme_stylebox_override(state, clear)
 	button.add_theme_stylebox_override(&"focus", make_focus_box(8))
 	for state: StringName in [&"font_color", &"font_hover_color", &"font_pressed_color", &"font_hover_pressed_color", &"font_focus_color"]:
 		button.add_theme_color_override(state, color(&"text"))
+	button.add_theme_font_override(&"font", UiStyle.font(UiStyle.WEIGHT_SEMIBOLD))
 
 
 static func _style_slider(slider: Slider) -> void:
-	var track: StyleBoxFlat = make_box(color(&"panel_hover"), color(&"border"), 1, 4, 0.0, 4.0)
-	var filled: StyleBoxFlat = make_box(color(&"accent"), color(&"accent"), 0, 4, 0.0, 4.0)
-	var filled_focus: StyleBoxFlat = make_box(color(&"focus"), color(&"text"), 1, 4, 0.0, 4.0)
+	var track: ChamferStyleBox = UiStyle.box(color(&"panel_hover"), color(&"border"), 1, 2.0, 0.0, 4.0)
+	var filled: ChamferStyleBox = UiStyle.box(color(&"accent"), color(&"accent"), 0, 2.0, 0.0, 4.0)
+	var filled_focus: ChamferStyleBox = UiStyle.box(color(&"focus"), color(&"text"), 1, 2.0, 0.0, 4.0)
 	slider.add_theme_stylebox_override(&"slider", track)
 	slider.add_theme_stylebox_override(&"grabber_area", filled)
 	slider.add_theme_stylebox_override(&"grabber_area_highlight", filled_focus)
+	slider.add_theme_stylebox_override(&"focus", make_focus_box(4))
 
 
 ## Connects a control to the UI sounds: GameEvents.ui_focus_moved when it gets
@@ -902,8 +826,8 @@ class StarRow:
 
 	func _draw() -> void:
 		var hc: bool = high_contrast
-		var fill: Color = Color("ffd60a") if hc else Color("eab308")
-		var outline: Color = Color("ffffff") if hc else Color("4b4f7a")
+		var fill: Color = UiStyle.color_for(&"star.fill", hc)
+		var outline: Color = UiStyle.color_for(&"star.empty", hc)
 		var px: float = star_px()
 		var top: float = (size.y - px) * 0.5
 		for i: int in total:

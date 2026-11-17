@@ -15,7 +15,7 @@ There is no `godot` on PATH. Use the app binary:
 ```sh
 GODOT=/Applications/Godot.app/Contents/MacOS/Godot
 
-# Unit tests (630 tests, ~15s). Exit code = number of failures.
+# Unit tests (656 tests, ~15s). Exit code = number of failures.
 $GODOT --headless --path . --script res://tests/run_tests.gd
 # Filter: runs any test whose "file::method" contains one of the given texts
 $GODOT --headless --path . --script res://tests/run_tests.gd -- combos
@@ -53,6 +53,16 @@ $GODOT --headless --path . --script res://tests/ui/test_hud_layout_smoke.gd
 # result (expected stars read from the level files), a failure with
 # "What went wrong", the settings round trip, godot-aria present/absent
 $GODOT --headless --path . --script res://tests/ui/test_full_game.gd
+# Hint states beyond one turn (spec 15.17, F1) on the real board
+$GODOT --headless --path . --script res://tests/ui/test_hint_smoke.gd
+# Synth Console look (visual style spec 4.1-4.6): title and level select
+# (type variations, keycap hint, LED stars, five worlds fit 1280x720, high
+# contrast, reduced motion); the result tabs (which tab opens, names, Ctrl+Tab,
+# fit at font scale 2.0 and in high contrast); the settings tabs (six tabs,
+# keyboard switching, Tab order, 720 px fit, the tab remembered for the session)
+$GODOT --headless --path . --script res://tests/ui/test_menus_smoke.gd
+$GODOT --headless --path . --script res://tests/ui/test_result_tabs_smoke.gd
+$GODOT --headless --path . --script res://tests/ui/test_settings_tabs_smoke.gd
 
 # Run the game
 $GODOT --path .
@@ -109,7 +119,7 @@ The player can rebind keys (spec 15.9). Three places, one direction of flow:
 
 Never write a key name into a string. Ask for it: `KeyBindings.label(&"rotate_operator")` gives `"R"`, `KeyBindings.keys_text(&"remove_operator")` gives `"X, Delete or Backspace"`, both `""` when the action has no key; level `intro`/`hint` texts use `{key:rotate_operator}` / `{keys:remove_operator}` tokens (an unknown token is a `LevelData` warning). Code tests InputMap actions, never keycodes. The rebinding UI is the Controls section of `src/ui/accessibility_settings.gd`.
 
-**Show a key on screen as a keycap.** `src/ui/keycap.gd` (`Keycap`) draws a key name as a small raised key: its own bold monospace face (on the web, where `SystemFont` falls back, a heavier and wider default face), in a rounded outlined box. It follows font scale and high contrast, and it updates itself when a binding changes. Every new button or text that names a key uses it:
+**Show a key on screen as a keycap.** `src/ui/keycap.gd` (`Keycap`) draws a key name as a small raised key: JetBrains Mono Bold (bundled, so it is the same on the web; no `SystemFont`) with a little letter spacing, in a small chamfered `ChamferStyleBox` with an outline and a raised bottom edge. It follows font scale and high contrast, and it updates itself when a binding changes. Every new button or text that names a key uses it:
 - A button: make it with `Keycap.make_button(...)` (the same arguments as `ThemePalette.make_button`). Keep `text` as the plain label and call `Keycap.set_button_key(button, KeyBindings.label(action))` whenever its key can change. Put the key into `accessibility_description` as text ("Shortcut: R."), so screen readers read words, not the picture.
 - A tooltip with keys: call `Keycap.set_tooltip(control, plain_text, "... {keys:ACTION}")`.
 - Text with keys: use `Keycap.make_rich_label()` + `Keycap.fill_rich_text(label, "Press {key:ACTION}")`; `{cap:Name}` draws a key that is not an action. `Keycap.plain_text()` gives the same text for screen readers.
@@ -132,7 +142,14 @@ Most levels also have a `"tutorial"` (spec 15.10): a few short animated steps sh
 - **Waves and time** (spec 15.14). Time is UI state only; the simulation never sees it. `src/systems/wave_clock.gd` (pure) holds the rules: per-wave planning and replay times, the auto-pulse countdown, the player's "Auto-pulse timer" setting (`SettingsManager.auto_pulse_timer`: standard / long x2 / very_long x4 / off), and the result-screen rows. The board's child `WavePacer` (`src/main/wave_pacer.gd`) drives it each frame, stops it while anything holds the game (pause, Settings, tutorial, hint, dialog, debug console), fires the auto-pulse through `start_pulse()` once, and feeds the HUD's `src/ui/wave_indicator.gd` (the one wave / turn readout: "NEXT WAVE 4 of 5" + pips, the heading of the per-source `wave_preview.gd` list under it; there is no turn label) and `src/ui/pulse_timer.gd` (stopwatch, or the countdown ring / reduced-motion bar). Times go to the result screen in the `timing` param and survive Settings in the resume state. Tests drive time with `WavePacer.step(delta)` after `set_process(false)`, never with real waits.
 - **Debug tools** (spec 10) load only in debug builds: an overlay and a console whose commands live in `src/debug/debug_commands.gd` (pure parsing and execution, unit-tested).
 - The board builds its node tree in code. `game_board.tscn` is nearly empty; node names follow spec 11.1.
-- **One palette.** `src/ui/theme_palette.gd` holds the colours of the board and HUD. The menus' `Shell.color()` reads the same palette for background, panels, text, accent, focus and danger, so high contrast changes every screen alike. A new colour role belongs in the palette, not in a screen.
+- **One style** (spec 15.15 / 15.16, `docs/superpowers/specs/2026-11-17-visual-style-design.md`, the "Synth Console" look). `src/ui/ui_style.gd` (`UiStyle`) holds every colour token (`TOKENS_NORMAL`, `TOKENS_HIGH_CONTRAST`, `COLOR_BLIND_OVERRIDES`), the fonts, the type scale, spacing, chamfer cuts, motion values and the Theme that Main applies to the window. `src/ui/theme_palette.gd` (board and HUD) and the menus' `Shell.color()` read their colours from it, so high contrast and the colour-blind modes change every screen alike. A new colour role is a new token in `UiStyle` (and a `CONTRAST_PAIRS` entry if it is text or an edge), not a literal in a screen. Rules the unit test (`tests/unit/test_ui_style.gd`) enforces:
+  - Every `CONTRAST_PAIRS` entry passes in both contrast modes and every colour-blind mode (4.5:1 text, 3:1 edges, focus rings and graphics). Control outlines (tabs, cards, setting rows, insets) use `line.control`, never `line.subtle`.
+  - Each `CHROME_ACCENTS` token (accent, signal, pulse, good, warn, star) stays at least ΔE 20 (CIE76, Machado simulation) from every operator and particle colour in every vision mode, and a saturated one at least 30° of hue away. `COLOR_BLIND_OVERRIDES` may change only those tokens. The accent and the focus ring differ by at least `ACCENT_FOCUS_MIN_RATIO`.
+  - Fonts: Space Grotesk (text) and JetBrains Mono (numbers, keycaps), variable TTFs under `assets/fonts/` with their OFL texts. `UiStyle.font(weight)` / `mono_font(weight)` return cached `FontVariation`s whose `variation_opentype` is keyed by the integer `wght` tag (`UiStyle.weight_tag()`); a String key is silently ignored by Godot.
+  - Sizes: `UiStyle.px(base)` scales a size or gap with the font scale (floor 8), `text_px(base)` / `ThemePalette.font_size(base)` a text size (floor 12, `MIN_TEXT_PX`).
+  - Motion: glow (`glow_color()`) and the scanlines are subtle, never flash, and are off under reduced motion; glow is off in high contrast too.
+  - Boxes: `src/ui/chamfer_stylebox.gd` (`ChamferStyleBox`) draws every chamfered box (cut corners, optional glow, raised bottom edge); make them with `UiStyle.box()`, `button_box()`, `panel_box()`, `focus_box()`.
+  - Tabs: the settings screen (`src/ui/accessibility_settings.gd`, one tab per category, the last tab remembered for the session) and the result screen (`src/menus/level_complete.gd`, Summary / What went wrong) use a row of tab buttons styled by `UiStyle.style_led_tab()`: an LED on the selected tab, so selection is never colour alone. Left/Right move along the bar, Down or Tab enter the page, Ctrl+Tab / Ctrl+Shift+Tab switch tabs from anywhere except on the web (the browser keeps them). Both screens fit 1280x720 without a page scroll: each tab page scrolls on its own, and a full-width footer (the result buttons, main action centred; the settings status and key hint) stays on screen.
 - **"What went wrong"** (spec 15.11): `GameSession` keeps a compact record of each turn (`get_attempt_record()`), and the pure `src/systems/attempt_analysis.gd` turns it into ranked mistakes for the result screen. It plays the stored solution only for numbers and never puts the solution's cells, placements or directions in its output.
 - "Retry and show my mistakes" sends the analysis `markers` to the board as `{"mistakes": [...]}`. The board draws them on the Overlay for the turn being planned, and the HUD toggle hides them. Everything in navigate params stays plain data: cells are `[x, y]` arrays.
 

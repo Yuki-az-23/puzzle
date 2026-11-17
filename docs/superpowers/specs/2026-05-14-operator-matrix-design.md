@@ -252,25 +252,7 @@ All operators available, hardest puzzles.
 
 ### 8.3 UI Layout
 
-```
-+---------------------------------------------+
-|  **   Level 7: "The Perfect Loop"    12     |
-|  +===================================+      |
-|  |  .  .  [+]  .  .  .  [-]  .  .  |      |
-|  |  .  .  .  .  .  .  .  .  .  .   |      |
-|  |  .  [+]  .  .  .  [*]  .  .  .  |      |
-|  |  .  .  .  .  .  .  .  .  .  .   |      |
-|  |  .  .  .  [-]  .  .  .  .  .  .  |      |
-|  |  .  .  .  .  .  .  .  [+]  .  .  |      |
-|  +===================================+      |
-|                                              |
-|  CHAOS  |||||||.....  ORDER                  |
-|  Wave preview: (3 red, 2 blue)              |
-|                                              |
-|  [+] [-] [*] [/]    Score: 1,240  x3 combo   |
-|   2   1   0    0     Turn 3/8                |
-+---------------------------------------------+
-```
+Replaced. The old sketch (title bar on top, operator tray at the bottom) no longer described the game. The visual style and tokens are in 15.15 and the layout rules in 15.16; the screen-by-screen layouts are in `docs/superpowers/specs/2026-11-17-visual-style-design.md`, section 4.
 
 ---
 
@@ -827,6 +809,31 @@ Extends 8, 14 and 15.12. The rules are `src/systems/wave_clock.gd` (pure, unit-t
 **Timer setting (WCAG 2.2.1).** Settings has "Auto-pulse timer": Standard (x1, the default), Long (x2), Very long (x4) and Off (I pulse myself). It is stored as `auto_pulse_timer` in the `accessibility` section of `settings.cfg`; an unknown value falls back to Standard with a warning. A change applies at once: the countdown gets its new length and keeps the time already counted. With Off, an auto-pulse level plays exactly like a normal level: no countdown, no break, and the plain planning clock.
 
 **Lifetime.** The pacer is a child of the board and is freed with it; leaving the level stops every timer.
+
+### 15.15 Visual style and tokens
+
+Approved 2026-11-17: direction C, "Synth Console" (dark console panels, chamfered corners, violet accent, lime signal). Full detail, values and contrast tables: `docs/superpowers/specs/2026-11-17-visual-style-design.md`, section 3 and 5.1.
+
+- **One source.** `src/ui/ui_style.gd` holds every colour token (`color(token)` for the current settings, `color_for(token, high_contrast, color_blind_mode)` for any mode), the type scale, spacing, sizes, chamfer cuts, borders and motion values, the box builders and the Theme. Main assigns `UiStyle.theme()` to itself and the window and rebuilds it when high contrast, font scale or colour-blind mode change. `ThemePalette` and the Shell kit in `main.gd` read from it. A new colour role is a new token there, never a literal in a screen. An unknown token draws magenta and logs a warning.
+- **Fonts.** Space Grotesk (UI text) and JetBrains Mono (numbers, timers, badges, keycaps), bundled variable fonts under `assets/fonts/` with their OFL texts, used on every platform including the web. Weights are `FontVariation`s (400 / 500 / 600 / 700) keyed by the integer `wght` tag.
+- **Type scale.** caption 14, body 16, label 18, heading 22, title 32, display 52; numeric 16 / 22 and keycap 14 in mono. Every size is multiplied by the font scale (0.8–2.0) and never drawn under 12 px.
+- **Shapes.** Panels, buttons, chips, keycaps and focus rings are `src/ui/chamfer_stylebox.gd`: 45° cuts of 4 (chips, keycaps), 6 (buttons, rows, tabs) or 12 px (panels, cards). Control edges 2 px, decorative edges 1 px, focus ring 3 px (4 in high contrast) outside the control with a 2 px dark gap.
+- **Contrast.** Text ≥ 4.5:1, control edges, focus rings and graphics ≥ 3:1, in every mode; every pair is listed in `UiStyle.CONTRAST_PAIRS` and computed by `tests/unit/test_ui_style.gd`.
+- **Chrome never looks like the board.** The accent (#b17cff) and signal (#a8f04a) are at least ΔE 20 from every operator and particle colour in every colour-vision mode (unit-tested). Every saturated chrome colour is also at least 30° of hue from every board colour. Under protanopia and deuteranopia they become #88d070 and #ddff99. Pulse and "good" use the signal lime; "warn" is orchid #f0a6ff (#c86818 under protanopia / deuteranopia, #e818f0 under tritanopia); stars are pale gold #fff1c2. High contrast has its own values (14.6 kept: #1a1a1a screen, black panels, white edges, yellow #ffe14d focus); its primary button is white with black text.
+- **No flashing.** Glow breathes once per 4 s between alpha 0.10 and 0.22. Scanlines (alpha 0.035, every 3 px) are static. Under reduced motion and in high contrast there is no glow and no scanlines at all. Both are plain geometry, no shader.
+- **The board is the hero.** Cells, operators (8.1), particles (14.3), sources, collectors and the chaos backdrop (15.13) keep their own colours and drawing; the style changes only the framing around them.
+
+### 15.16 Layout rules
+
+Detail and sketches: `docs/superpowers/specs/2026-11-17-visual-style-design.md`, section 4 and 5.4.
+
+- **Base size 1280×720**, `canvas_items` stretch. At font scale 1.0 no screen scrolls as a page. Only lists that can grow scroll, inside their own region: the level grid, the HUD info block, a result tab page, a Settings tab page, the Controls list.
+- **Font scale 0.8–2.0** must not clip text or cause horizontal scrolling on any screen. The HUD rail is 392 px wide at 1.0 and grows to at most 480 px; past that its buttons wrap. Buttons grow with their text and are never under 44 px (primary buttons 56 px).
+- **Spacing** follows the 4 px grid: 4, 8, 12, 16, 24, 32, 48. Menu content is at most 960 px wide.
+- **Settings** has one tab per category: Display, Motion & time, Sound, Screen reader, Controls, Progress. It fits 1280×720; only Controls scrolls inside its tab. Ctrl+Tab / Ctrl+Shift+Tab switch tabs from anywhere on the screen, Left / Right switch them on the tab bar, and every tab has a screen-reader name ("Display, tab 1 of 6").
+- **Result screen** keeps the outcome, stars, score and buttons in a left column that never scrolls, and puts "Summary" (breakdown, time) and "What went wrong" (mistakes, pattern; 15.11) in two tabs on the right, with the same keys and names as Settings. A 3-star win opens on Summary, anything else on What went wrong. The screen fits 720 px.
+- **HUD** stays a right-hand rail beside the board and keeps both its Menu and Settings buttons.
+- Status: the tokens, fonts and Theme are in place; the Settings tabs, the result tabs and the HUD rail restructure are not built yet (visual style document, section 7).
 
 ### 15.17 Hints are visual, tiered by distance, free
 

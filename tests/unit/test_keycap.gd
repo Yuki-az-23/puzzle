@@ -1,16 +1,13 @@
 extends "res://tests/test_base.gd"
 ## Keycap (src/ui/keycap.gd): the token parser, the plain text screen readers
-## get, the cap size, the keycap face (also its web fallback) and keycaps on
+## get, the cap size, the keycap face (bundled JetBrains Mono Bold) and keycaps on
 ## buttons and in rich text. Uses the default bindings (KeyBindings.active()
 ## without the SettingsManager autoload); nothing is stored.
 
 const Keycap := preload("res://src/ui/keycap.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
-
-
-func after_each() -> void:
-	Keycap.use_fallback_face(false)
+const UiStyle := preload("res://src/ui/ui_style.gd")
 
 
 func test_split_reads_key_tokens() -> void:
@@ -71,16 +68,18 @@ func test_cap_size_is_padded_and_never_narrower_than_tall() -> void:
 	assert_true(Keycap.cap_size("R", 28).y > one.y, "the cap grows with the font")
 
 
-func test_keycap_face_differs_from_the_label_font_even_without_a_monospace_font() -> void:
-	Keycap.use_fallback_face(true)
+func test_keycap_face_is_bundled_bold_mono_and_differs_from_the_label_font() -> void:
 	var face: FontVariation = Keycap.font() as FontVariation
 	assert_not_null(face)
-	assert_false(Keycap.has_mono_font(), "forced to the web look")
-	assert_true(face.variation_embolden > 0.0, "the web look is heavier")
-	assert_true(face.spacing_glyph > 0, "and wider")
-	Keycap.use_fallback_face(false)
-	assert_not_null(Keycap.font())
-	assert_true(Keycap.font() != face, "the face is rebuilt after the switch")
+	assert_true(face.spacing_glyph > 0, "a little wider than plain text")
+	assert_eq(face.base_font, UiStyle.mono_font(UiStyle.WEIGHT_BOLD), "JetBrains Mono Bold, the same on the web")
+	var base: FontVariation = face.base_font as FontVariation
+	assert_not_null(base, "a weight variation of the bundled font")
+	assert_eq(base.variation_opentype.get(UiStyle.weight_tag(), 0), 700, "weight keyed by the integer wght tag")
+	assert_true(base.base_font != (UiStyle.font() as FontVariation).base_font, "not the label face")
+	var mono_width: float = face.get_string_size("ii", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 16).x
+	var mono_wide: float = face.get_string_size("MM", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 16).x
+	assert_near(mono_width, mono_wide, "monospace: i and M take the same width", 0.5)
 
 
 func test_keycap_texture_sizes_itself() -> void:

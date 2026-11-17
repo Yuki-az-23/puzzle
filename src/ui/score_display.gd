@@ -19,10 +19,13 @@ extends HFlowContainer
 ## "win" for the first, then the 2-star and 3-star scores ("1,900"), so the
 ## player sees during play what each star needs. A star that is earned has
 ## its mark in the "good" colour; the filled star shape tells it apart without
-## colour. Focusable; accessibility_name reads the score, the description the
+## colour. Synth Console look: the score, the combo line and the marks are
+## JetBrains Mono readouts; the stars use the star.fill / star.empty tokens.
+## Focusable; accessibility_name reads the score, the description the
 ## three marks (star_marks_text()).
 
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
 
 ## How long the score takes to count up to a new value.
 const COUNT_SECONDS: float = 0.6
@@ -65,6 +68,8 @@ func _ready() -> void:
 	add_child(column)
 	_score_label = ThemePalette.make_label("Score 0", 20)
 	_score_label.name = "ScoreLabel"
+	# The score is a readout: JetBrains Mono (apply_theme() sets it again).
+	_score_label.add_theme_font_override(&"font", UiStyle.mono_font(UiStyle.WEIGHT_BOLD))
 	column.add_child(_score_label)
 	_combo_line = HBoxContainer.new()
 	_combo_line.name = "ComboLine"
@@ -73,9 +78,11 @@ func _ready() -> void:
 	column.add_child(_combo_line)
 	_multiplier_label = ThemePalette.make_label("", COMBO_FONT, ThemePalette.accent())
 	_multiplier_label.name = "MultiplierLabel"
+	_multiplier_label.add_theme_font_override(&"font", UiStyle.mono_font(UiStyle.WEIGHT_BOLD))
 	_combo_line.add_child(_multiplier_label)
 	_gain_label = ThemePalette.make_label("", COMBO_FONT, ThemePalette.good())
 	_gain_label.name = "GainLabel"
+	_gain_label.add_theme_font_override(&"font", UiStyle.mono_font(UiStyle.WEIGHT_BOLD))
 	_combo_line.add_child(_gain_label)
 	_stars = Control.new()
 	_stars.name = "Stars"
@@ -147,6 +154,9 @@ func get_score() -> int:
 func apply_theme() -> void:
 	if _stars == null:
 		return
+	# restyle_tree() puts the UI face back: the readouts stay mono.
+	for label: Label in [_score_label, _multiplier_label, _gain_label]:
+		label.add_theme_font_override(&"font", UiStyle.mono_font(UiStyle.WEIGHT_BOLD))
 	_stars.custom_minimum_size = _stars_size()
 	# The combo line is one line tall even while it is empty.
 	_combo_line.custom_minimum_size = Vector2(0.0, ThemePalette.font().get_height(ThemePalette.font_size(COMBO_FONT)))
@@ -157,7 +167,7 @@ func apply_theme() -> void:
 ## or its mark, whichever is wider.
 func _stars_size() -> Vector2:
 	var star: float = float(ThemePalette.font_size(20))
-	var face: Font = ThemePalette.font()
+	var face: Font = _mark_face()
 	var mark_px: int = ThemePalette.font_size(MARK_FONT)
 	var width: float = 0.0
 	for slot: float in _slot_widths():
@@ -167,7 +177,7 @@ func _stars_size() -> Vector2:
 
 func _slot_widths() -> Array[float]:
 	var star: float = float(ThemePalette.font_size(20))
-	var face: Font = ThemePalette.font()
+	var face: Font = _mark_face()
 	var mark_px: int = ThemePalette.font_size(MARK_FONT)
 	var widths: Array[float] = []
 	for mark: String in star_marks():
@@ -210,10 +220,10 @@ func _draw_stars() -> void:
 	var radius: float = star * 0.5
 	if radius < 3.0:
 		return
-	var face: Font = ThemePalette.font()
+	var face: Font = _mark_face()
 	var mark_px: int = ThemePalette.font_size(MARK_FONT)
-	var gold: Color = Color("#fbbf24")
-	var dim: Color = ThemePalette.text_dim()
+	var gold: Color = UiStyle.color(&"star.fill")
+	var dim: Color = UiStyle.color(&"star.empty")
 	# Star 1 fills when the level is won; stars 2 and 3 fill as soon as the
 	# score passes their thresholds.
 	var passed: Array[bool] = [_won, _star_2 > 0 and _score >= _star_2, _star_3 > 0 and _score >= _star_3]
@@ -236,7 +246,7 @@ func _draw_stars() -> void:
 		closed.append(points[0])
 		if passed[i]:
 			_stars.draw_colored_polygon(points, gold)
-			_stars.draw_polyline(closed, Color.WHITE, 1.5, true)
+			_stars.draw_polyline(closed, UiStyle.color(&"text.primary"), 1.5, true)
 		else:
 			_stars.draw_polyline(closed, dim, 1.5, true)
 		_stars.draw_string(face, Vector2(x, mark_baseline), marks[i], HORIZONTAL_ALIGNMENT_CENTER, widths[i], mark_px,
@@ -244,9 +254,14 @@ func _draw_stars() -> void:
 		x += widths[i]
 
 
+## The face of the star marks: JetBrains Mono (they are numbers).
+static func _mark_face() -> Font:
+	return UiStyle.mono_font(UiStyle.WEIGHT_MEDIUM)
+
+
 func _draw() -> void:
 	if has_focus():
-		draw_rect(Rect2(Vector2(-3.0, -3.0), size + Vector2(6.0, 6.0)), ThemePalette.focus(), false, 2.0)
+		UiStyle.focus_box(UiStyle.CUT_S).draw(get_canvas_item(), Rect2(Vector2.ZERO, size))
 
 
 static func _with_commas(value: int) -> String:

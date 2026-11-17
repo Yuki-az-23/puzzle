@@ -43,6 +43,8 @@ const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const ScoreManager := preload("res://src/systems/score_manager.gd")
 const OperatorBase := preload("res://src/operators/operator_base.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
+const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const AriaSupport := preload("res://src/ui/aria_support.gd")
 const Shell := preload("res://src/main/main.gd")
 
@@ -528,8 +530,9 @@ func _check_result_screen(n: int, stars: int, score: int, count: int) -> void:
 		_check(bool(analysis.get("full_score", false)) and none != null and none.is_visible_in_tree(), "level %d: a 3-star win says 'No mistakes.'" % n)
 
 
-## The menus and the board take their colours from one palette, also in high
-## contrast; a primary button keeps a visible focus ring.
+## The menus and the board take their colours from one palette (UiStyle
+## tokens), also in high contrast; a primary button is a chamfered box filled
+## with action.primary and keeps a visible focus ring.
 func _check_one_look(where: String) -> void:
 	var background: ColorRect = _main.get_node_or_null("Background") as ColorRect
 	_check(background != null and background.color.is_equal_approx(ThemePalette.background()), "%s: the background is the palette's" % where)
@@ -537,9 +540,9 @@ func _check_one_look(where: String) -> void:
 	var primaries: Array[Button] = []
 	_collect_primaries(_screen(), primaries)
 	for button: Button in primaries:
-		var normal: StyleBoxFlat = button.get_theme_stylebox(&"normal") as StyleBoxFlat
-		var focus: StyleBoxFlat = button.get_theme_stylebox(&"focus") as StyleBoxFlat
-		_check(normal != null and normal.bg_color.is_equal_approx(ThemePalette.accent()), "%s: %s is filled with the palette accent" % [where, button.name])
+		var normal: ChamferStyleBox = button.get_theme_stylebox(&"normal") as ChamferStyleBox
+		var focus: ChamferStyleBox = button.get_theme_stylebox(&"focus") as ChamferStyleBox
+		_check(normal != null and normal.bg_color.is_equal_approx(UiStyle.color(&"action.primary")), "%s: %s is filled with the action.primary token" % [where, button.name])
 		_check(focus != null and not focus.border_color.is_equal_approx(normal.bg_color), "%s: %s has a focus ring that differs from its fill" % [where, button.name])
 
 
@@ -628,6 +631,9 @@ func _test_settings_round_trip(board: Control) -> void:
 	if not _check(_screen_id() == &"settings", "the HUD's Settings button opens the settings screen"):
 		return
 
+	# Settings has one tab per category: open the Controls tab first.
+	if not await _press(_find_button("ControlsTab"), "Settings: Controls tab"):
+		return
 	# Rebind "Rotate operator" with the keyboard: Enter on Change, then Q.
 	var change: Button = _find_button("Change_rotate_operator")
 	if await _press(change, "Change key of Rotate operator"):

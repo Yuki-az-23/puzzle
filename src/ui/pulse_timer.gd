@@ -27,6 +27,7 @@ extends Control
 ## call apply_theme() after a settings change.
 
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
 const WaveClock := preload("res://src/systems/wave_clock.gd")
 
 const BASE_FONT: int = 15
@@ -242,7 +243,7 @@ func _draw_bar() -> void:
 	var base: float = mid + (face.get_ascent(px) - face.get_descent(px)) * 0.5
 	draw_string(face, Vector2(icon + 8.0, base), main_text(), HORIZONTAL_ALIGNMENT_LEFT, size.x - icon - 8.0, px, ThemePalette.danger() if warn else ThemePalette.text())
 	var bar: Rect2 = Rect2(icon + 8.0, line_h * 1.2 + 2.0, maxf(10.0, size.x - icon - 10.0), 8.0)
-	draw_rect(bar, Color(1.0, 1.0, 1.0, 0.1), true)
+	draw_rect(bar, UiStyle.color(&"signal.off"), true)
 	var fraction: float = shown_fraction()
 	if fraction > 0.0:
 		draw_rect(Rect2(bar.position, Vector2(bar.size.x * fraction, bar.size.y)), color, true)

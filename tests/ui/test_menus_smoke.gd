@@ -1,0 +1,265 @@
+extends SceneTree
+## Headless smoke test of the Synth Console look of the two menu screens:
+## the title screen and the level select (visual style spec, 4.1 and 4.2).
+##
+##   godot --headless --path . --script res://tests/ui/test_menus_smoke.gd
+##
+## It runs res://src/main/main.tscn with the real autoloads and checks what
+## the shared shell smoke test does not: the UiStyle type variations on the
+## title and the cards, the keycap key hint and the panel trace on the title,
+## the LED star pips and the lock pip on the cards, that no card clips its
+## focus ring (clip_contents), that all five worlds fit 1280x720 without
+## scrolling at font scale 1.0, and how high contrast and reduced motion
+## change the screens (no glow, no breathing, nothing dimmed in high
+## contrast). Any engine or script error logged on the way fails the run.
+##
+## SaveManager and SettingsManager are pointed at scratch files, and the
+## settings are changed in memory only; everything is put back at the end.
+##
+## Exit code = number of failed checks (99 = the run hung).
+
+const UiStyle := preload("res://src/ui/ui_style.gd")
+
+const MAIN_SCENE: String = "res://src/main/main.tscn"
+const SCRATCH_SAVE: String = "user://test_menus_smoke_save.cfg"
+const SCRATCH_SETTINGS: String = "user://test_menus_smoke_settings.cfg"
+const WATCHDOG_SEC: float = 60.0
+
+
+class ErrorCatcher:
+	extends Logger
+	var messages: PackedStringArray = PackedStringArray()
+
+	func _log_error(function: String, file: String, line: int, code: String, rationale: String, _editor_notify: bool, error_type: int, _script_backtraces: Array[ScriptBacktrace]) -> void:
+		if error_type == ERROR_TYPE_WARNING:
+			return
+		var text: String = rationale if not rationale.is_empty() else code
+		messages.append("%s (%s:%d in %s)" % [text, file, line, function])
+
+	func _log_message(_message: String, _error: bool) -> void:
+		pass
+
+
+var _failures: int = 0
+var _checks: int = 0
+var _catcher: ErrorCatcher = null
+var _events: Node = null
+var _settings: Node = null
+var _save: Node = null
+var _main: Control = null
+
+
+func _initialize() -> void:
+	process_frame.connect(_run, CONNECT_ONE_SHOT)
+	create_timer(WATCHDOG_SEC).timeout.connect(_on_watchdog)
+
+
+func _on_watchdog() -> void:
+	print("  FAIL  the run did not finish within %d seconds" % int(WATCHDOG_SEC))
+	quit(99)
+
+
+func _check(condition: bool, what: String) -> void:
+	_checks += 1
+	if condition:
+		print("  ok    %s" % what)
+	else:
+		_failures += 1
+		print("  FAIL  %s" % what)
+
+
+func _frames(count: int = 2) -> void:
+	for i: int in count:
+		await process_frame
+
+
+func _section(title: String) -> void:
+	print("")
+	print("--- %s ---" % title)
+
+
+func _screen() -> Node:
+	var node: Variant = _main.get(&"current_screen")
+	return node if node is Node else null
+
+
+func _find(node_name: String) -> Node:
+	var screen: Node = _screen()
+	return screen.find_child(node_name, true, false) if screen != null else null
+
+
+func _navigate(screen: StringName, params: Dictionary = {}) -> void:
+	_events.emit_signal(&"navigate", screen, params)
+	await _frames(4)
+
+
+func _set_setting(property: StringName, key: StringName, value: Variant) -> void:
+	_settings.set(property, value)
+	_settings.emit_signal(&"setting_changed", key, value)
+	await _frames(2)
+
+
+func _variation(node_name: String) -> StringName:
+	var control: Control = _find(node_name) as Control
+	return control.theme_type_variation if control != null else &"(missing)"
+
+
+func _run() -> void:
+	print("")
+	print("=== menus smoke test ===")
+	_catcher = ErrorCatcher.new()
+	OS.add_logger(_catcher)
+	_events = root.get_node_or_null("GameEvents")
+	_settings = root.get_node_or_null("SettingsManager")
+	_save = root.get_node_or_null("SaveManager")
+	if _events == null or _settings == null or _save == null:
+		print("  FAIL  the autoloads are missing")
+		quit(1)
+		return
+
+	var real_save_path: String = _save.get(&"save_path")
+	var real_unlock_all: bool = _save.get(&"unlock_all")
+	var real_settings_path: String = _settings.get(&"settings_path")
+	var real_settings: Dictionary = {}
+	for property: StringName in [&"high_contrast_mode", &"font_scale", &"reduced_motion", &"color_blind_mode"]:
+		real_settings[property] = _settings.get(property)
+	for path: String in [SCRATCH_SAVE, SCRATCH_SETTINGS]:
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(path)
+	_save.set(&"save_path", SCRATCH_SAVE)
+	_save.call(&"load_from_disk")
+	_save.set(&"unlock_all", false)
+	_settings.set(&"settings_path", SCRATCH_SETTINGS)
+	_settings.call(&"load_from_disk")
+	_settings.set(&"high_contrast_mode", false)
+	_settings.set(&"font_scale", 1.0)
+	_settings.set(&"reduced_motion", false)
+	_settings.set(&"color_blind_mode", &"off")
+
+	_main = (load(MAIN_SCENE) as PackedScene).instantiate() as Control
+	root.add_child(_main)
+	await _frames(4)
+
+	await _test_title()
+	await _test_level_select()
+	await _test_high_contrast()
+
+	_section("teardown")
+	_main.queue_free()
+	await _frames(2)
+	for property: StringName in real_settings:
+		_settings.set(property, real_settings[property])
+	_save.set(&"unlock_all", real_unlock_all)
+	_save.call(&"flush")
+	_save.set(&"save_path", real_save_path)
+	_save.call(&"load_from_disk")
+	_settings.call(&"flush")
+	_settings.set(&"settings_path", real_settings_path)
+	_settings.call(&"load_from_disk")
+	for path: String in [SCRATCH_SAVE, SCRATCH_SETTINGS]:
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(path)
+	_check(_catcher.messages.is_empty(), "no engine or script errors were logged (%d)" % _catcher.messages.size())
+	for message: String in _catcher.messages:
+		print("        error: %s" % message)
+	print("")
+	print("=== %d checks, %d failed ===" % [_checks, _failures])
+	quit(mini(_failures, 98))
+
+
+func _test_title() -> void:
+	_section("title screen")
+	_check(_variation("MenuPanel") == UiStyle.PANEL_CHAMFER, "the menu panel is a chamfered panel (%s)" % _variation("MenuPanel"))
+	_check(_variation("Title") == UiStyle.HEADER_DISPLAY, "the game name uses the display type")
+	_check(_variation("Pitch") == UiStyle.LABEL_MUTED, "the pitch is muted body text")
+	_check(_variation("PlayButton") == UiStyle.BUTTON_PRIMARY, "Play is the primary button")
+	var play: Button = _find("PlayButton") as Button
+	_check(play != null and play.size.y >= UiStyle.SIZE_BUTTON_PRIMARY, "the primary button is at least %d px tall" % UiStyle.SIZE_BUTTON_PRIMARY)
+	var level_select: Button = _find("LevelSelectButton") as Button
+	_check(level_select != null and level_select.text == "Level select", "the level select button is in sentence case")
+	_check(_find("PanelTrace") != null, "the panel has its circuit trace")
+	var caps: RichTextLabel = _find("KeyHintCaps") as RichTextLabel
+	_check(caps != null and caps.is_visible_in_tree() and caps.get_parsed_text().length() > 0, "the key hint is shown as keycaps")
+	_check(caps != null and caps.accessibility_name == _screen().call(&"key_hint_text"), "the keycap hint reads as the plain sentence")
+	_check(_find("KeyHint") == null, "no hidden duplicate of the hint")
+	var tile: Control = _find("Operator_0") as Control
+	var box: StyleBox = tile.get_theme_stylebox(&"panel") if tile is PanelContainer else null
+	_check(tile != null, "the operator sockets are there")
+	_check(box != null, "an operator socket has a socket box")
+	var screen: Node = _screen()
+	_check(screen != null and screen.is_processing(), "the title animates with motion on")
+	await _set_setting(&"reduced_motion", &"reduced_motion", true)
+	_check(screen != null and not screen.is_processing(), "the title holds still under reduced motion")
+	await _set_setting(&"reduced_motion", &"reduced_motion", false)
+
+
+func _test_level_select() -> void:
+	_section("level select")
+	_save.call(&"record_result", 1, 390, 2)
+	await _navigate(&"level_select")
+	var screen: Node = _screen()
+	_check(screen != null and String(screen.name) == "LevelSelect", "the level select is open")
+	if screen == null:
+		return
+	var clipped: PackedStringArray = PackedStringArray()
+	var too_short: PackedStringArray = PackedStringArray()
+	for n: int in range(1, 26):
+		var card: Button = _find("Level_%02d" % n) as Button
+		if card == null:
+			clipped.append("missing %d" % n)
+			continue
+		if card.clip_contents:
+			clipped.append(String(card.name))
+		if card.size.y < UiStyle.SIZE_TARGET:
+			too_short.append(String(card.name))
+	_check(clipped.is_empty(), "no card clips its focus ring %s" % str(clipped))
+	_check(too_short.is_empty(), "every card is at least %d px tall %s" % [UiStyle.SIZE_TARGET, str(too_short)])
+	_check(_variation("Level_01") == UiStyle.BUTTON_CARD, "an open level is a card")
+	_check(_variation("Level_03") == UiStyle.BUTTON_CARD_DIM, "a locked level is a dim card")
+	var pip1: Control = screen.call(&"pip_for", 1)
+	var pip2: Control = screen.call(&"pip_for", 2)
+	var pip3: Control = screen.call(&"pip_for", 3)
+	_check(pip1 != null and pip1.call(&"lit"), "a level with stars has a lit LED")
+	_check(pip2 != null and pip2.visible and not pip2.call(&"lit"), "an open level without stars has a dark LED")
+	_check(pip3 != null and pip3.visible and int(pip3.get(&"mode")) == 3, "a locked level shows the lock")
+	var status3: Label = (_find("Level_03") as Node).find_child("Status", true, false) as Label
+	_check(status3 != null and not status3.visible, "a locked card has no 'Locked' word on it")
+	_check(String((_find("Level_03") as Button).accessibility_name).contains("locked"), "the accessible name still says locked")
+	var stars1: Control = screen.call(&"stars_for", 1)
+	_check(stars1 != null and int(stars1.get(&"earned")) == 2 and int(stars1.get(&"total")) == 3, "level 1 shows 2 of 3 star LEDs")
+	var stars3: Control = screen.call(&"stars_for", 3)
+	_check(stars3 != null and stars3.visible and int(stars3.get(&"earned")) == 0, "a locked level shows three empty star sockets")
+	var card1_h: float = (_find("Level_01") as Control).size.y
+	var card25_h: float = (_find("Level_25") as Control).size.y
+	_check(is_equal_approx(card1_h, card25_h), "every card is one size (%.0f / %.0f)" % [card1_h, card25_h])
+	_check(_variation("TotalChip") == UiStyle.CHIP, "the total stars sit in a chip")
+	_check(_variation("Readout") == UiStyle.PANEL_INSET, "the detail line is an inset readout")
+	var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
+	var bar: VScrollBar = scroll.get_v_scroll_bar() if scroll != null else null
+	var overflow: float = (bar.max_value - bar.page) if bar != null else 999.0
+	_check(scroll != null and overflow <= 0.5, "all five worlds fit 1280x720 at font scale 1.0 (overflow %.0f px)" % overflow)
+	_check(screen.is_processing(), "lit LEDs breathe with motion on")
+	await _set_setting(&"reduced_motion", &"reduced_motion", true)
+	_check(not screen.is_processing(), "the LEDs hold still under reduced motion")
+	await _set_setting(&"reduced_motion", &"reduced_motion", false)
+	var card1: Button = _find("Level_01") as Button
+	var name1: Label = card1.find_child("LevelName", true, false) as Label
+	await _set_setting(&"font_scale", &"font_scale", 2.0)
+	await _frames(2)
+	var name_inside: bool = name1 != null and card1.get_global_rect().grow(1.0).encloses(name1.get_global_rect())
+	_check(name_inside, "at font scale 2.0 the level name stays inside its card")
+	await _set_setting(&"font_scale", &"font_scale", 1.0)
+
+
+func _test_high_contrast() -> void:
+	_section("high contrast")
+	await _set_setting(&"high_contrast_mode", &"high_contrast_mode", true)
+	var screen: Node = _screen()
+	_check(screen != null and not screen.is_processing(), "no breathing glow in high contrast")
+	var content: Control = (_find("Level_03") as Node).find_child("Content", true, false) as Control
+	_check(content != null and is_equal_approx(content.modulate.a, 1.0), "locked cards are not dimmed in high contrast")
+	_check(UiStyle.glow_color(UiStyle.color(&"accent"), 0.0).a == 0.0, "glow is transparent in high contrast")
+	await _navigate(&"title")
+	var title: Node = _screen()
+	_check(title != null and not title.is_processing(), "the title has no drift in high contrast")
+	await _set_setting(&"high_contrast_mode", &"high_contrast_mode", false)

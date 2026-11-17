@@ -51,6 +51,7 @@ signal restart_pressed()
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
 const OperatorView := preload("res://src/operators/operator_view.gd")
 const HintPlanner := preload("res://src/systems/hint_planner.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
@@ -344,7 +345,7 @@ func _draw_region(cell_size: float, glow: float, width: float, accent: Color, hi
 		if clipped.size() == 2:
 			draw_line(clipped[0], clipped[1], hatch, 1.5)
 		offset += step
-	var backing: Color = Color(0.0, 0.0, 0.0, 0.85 if high else 0.5)
+	var backing: Color = Color(UiStyle.color(&"bg.base"), 0.85 if high else 0.5)
 	var corners: Array[Vector2] = [rect.position, Vector2(rect.end.x, rect.position.y), rect.end, Vector2(rect.position.x, rect.end.y)]
 	for i: int in 4:
 		draw_line(corners[i], corners[(i + 1) % 4], backing, width + 2.0)
@@ -358,7 +359,7 @@ func _draw_path(cell_size: float, width: float, high: bool) -> void:
 		return
 	var particle_type: int = int(path.get("type", 0))
 	var color: Color = ThemePalette.particle_color(particle_type)
-	var backing: Color = Color(0.0, 0.0, 0.0, 0.85 if high else 0.6)
+	var backing: Color = Color(UiStyle.color(&"bg.base"), 0.85 if high else 0.6)
 	var points: PackedVector2Array = PackedVector2Array()
 	for cell_value: Variant in cells:
 		var cell: Vector2i = cell_value
@@ -382,7 +383,7 @@ func _draw_solved(cell_size: float, glow: float, width: float) -> void:
 	_dashed_rect(whole, Color(good.r, good.g, good.b, 0.6 + 0.4 * glow), width, cell_size)
 	var radius: float = clampf(cell_size * 0.42, 14.0, 40.0)
 	var center: Vector2 = Vector2(whole.end.x - radius - 6.0, whole.end.y - radius - 6.0)
-	draw_circle(center, radius + 2.0, Color(0.0, 0.0, 0.0, 0.8))
+	draw_circle(center, radius + 2.0, Color(UiStyle.color(&"bg.base"), 0.8))
 	draw_circle(center, radius, good)
 	var ink: Color = ThemePalette.contrast_on(good)
 	var tick: PackedVector2Array = PackedVector2Array([
@@ -398,7 +399,7 @@ func _draw_lost(cell_size: float, glow: float, width: float) -> void:
 	_dashed_rect(whole, Color(bad.r, bad.g, bad.b, 0.6 + 0.4 * glow), width, cell_size)
 	var radius: float = clampf(cell_size * 0.42, 14.0, 40.0)
 	var center: Vector2 = Vector2(whole.end.x - radius - 6.0, whole.end.y - radius - 6.0)
-	draw_circle(center, radius + 2.0, Color(0.0, 0.0, 0.0, 0.8))
+	draw_circle(center, radius + 2.0, Color(UiStyle.color(&"bg.base"), 0.8))
 	draw_circle(center, radius, bad)
 	var ink: Color = ThemePalette.contrast_on(bad)
 	var arm: Vector2 = Vector2(radius * 0.42, radius * 0.42)
@@ -416,7 +417,7 @@ func _cell_rect(pos: Vector2i, cell_size: float) -> Rect2:
 
 
 func _dashed_rect(rect: Rect2, color: Color, width: float, cell_size: float) -> void:
-	var backing: Color = Color(0.0, 0.0, 0.0, 0.85 if ThemePalette.high_contrast() else 0.6)
+	var backing: Color = Color(UiStyle.color(&"bg.base"), 0.85 if ThemePalette.high_contrast() else 0.6)
 	var corners: Array[Vector2] = [rect.position, Vector2(rect.end.x, rect.position.y), rect.end, Vector2(rect.position.x, rect.end.y)]
 	var dash: float = maxf(5.0, cell_size * 0.12)
 	for i: int in 4:
@@ -431,7 +432,7 @@ func _dashed_arrow(from: Vector2, to: Vector2, color: Color, width: float, cell_
 	var forward: Vector2 = direction.normalized()
 	var tip: Vector2 = to - forward * cell_size * 0.34
 	var start: Vector2 = from + forward * cell_size * 0.34
-	var backing: Color = Color(0.0, 0.0, 0.0, 0.7)
+	var backing: Color = Color(UiStyle.color(&"bg.base"), 0.7)
 	draw_line(start, tip, backing, width + 3.0)
 	draw_dashed_line(start, tip, color, width + 0.5, maxf(5.0, cell_size * 0.12))
 	ThemePalette.draw_arrow_head(self, tip + forward * 2.0, forward, cell_size * 0.2 + 3.0, cell_size * 0.22 + 5.0, backing)
@@ -446,7 +447,7 @@ func _bold_arrow(rect: Rect2, dir: Vector2i, color: Color, width: float) -> void
 	var extent: float = minf(rect.size.x, rect.size.y)
 	var start: Vector2 = rect.get_center() + facing * extent * 0.5
 	var tip: Vector2 = rect.get_center() + facing * extent * 0.95
-	var backing: Color = Color(0.0, 0.0, 0.0, 0.85)
+	var backing: Color = Color(UiStyle.color(&"bg.base"), 0.85)
 	draw_line(start, tip, backing, width * 2.0 + 3.0)
 	draw_line(start, tip - facing * extent * 0.12, color, width * 2.0)
 	ThemePalette.draw_arrow_head(self, tip + facing * 2.0, facing, extent * 0.26 + 3.0, extent * 0.34 + 5.0, backing)
@@ -457,7 +458,7 @@ func _bold_arrow(rect: Rect2, dir: Vector2i, color: Color, width: float) -> void
 func _turn_glyph(rect: Rect2, color: Color, width: float) -> void:
 	var center: Vector2 = rect.get_center()
 	var radius: float = minf(rect.size.x, rect.size.y) * 0.44
-	var backing: Color = Color(0.0, 0.0, 0.0, 0.8)
+	var backing: Color = Color(UiStyle.color(&"bg.base"), 0.8)
 	draw_arc(center, radius, -PI * 0.85, PI * 0.35, 28, backing, width + 3.0)
 	draw_arc(center, radius, -PI * 0.85, PI * 0.35, 28, color, width + 0.5)
 	var end_angle: float = PI * 0.35
@@ -467,7 +468,7 @@ func _turn_glyph(rect: Rect2, color: Color, width: float) -> void:
 
 
 func _cross(at: Vector2, arm: float, color: Color, width: float) -> void:
-	var backing: Color = Color(0.0, 0.0, 0.0, 0.85)
+	var backing: Color = Color(UiStyle.color(&"bg.base"), 0.85)
 	var a: Vector2 = Vector2(arm, arm)
 	var b: Vector2 = Vector2(arm, -arm)
 	draw_line(at - a, at + a, backing, width + 3.0)

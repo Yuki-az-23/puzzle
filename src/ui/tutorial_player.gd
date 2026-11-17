@@ -53,6 +53,7 @@ const LevelData := preload("res://src/levels/level_data.gd")
 const TutorialData := preload("res://src/levels/tutorial_data.gd")
 const TutorialDemo := preload("res://src/systems/tutorial_demo.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const TutorialCaption := preload("res://src/ui/tutorial_caption.gd")
 const TutorialStage := preload("res://src/ui/tutorial_stage.gd")
@@ -760,7 +761,7 @@ func _hole() -> Rect2:
 func _draw_dim() -> void:
 	if not _open:
 		return
-	var shade: Color = Color(0.0, 0.0, 0.0, 0.8 if ThemePalette.high_contrast() else 0.66)
+	var shade: Color = Color(UiStyle.color(&"bg.base"), 0.8 if ThemePalette.high_contrast() else 0.66)
 	var hole: Rect2 = _hole()
 	if not hole.has_area():
 		_dim.draw_rect(Rect2(Vector2.ZERO, size), shade, true)
@@ -792,7 +793,7 @@ func _draw_point_leader() -> void:
 	var accent: Color = ThemePalette.focus()
 	var beat: float = 0.0 if ThemePalette.reduced_motion() else 0.5 + 0.5 * sin(_clock * 4.0)
 	var frame: Rect2 = hole.grow(2.0 + 3.0 * beat)
-	_leaders.draw_rect(frame, Color(0.0, 0.0, 0.0, 0.85), false, 8.0)
+	_leaders.draw_rect(frame, Color(UiStyle.color(&"bg.base"), 0.85), false, 8.0)
 	_leaders.draw_rect(frame, accent, false, 4.0)
 	var chip: Rect2 = _stage.chip_rect()
 	if not chip.has_area():
@@ -803,7 +804,7 @@ func _draw_point_leader() -> void:
 	if end.x <= start.x + 12.0:
 		return
 	var direction: Vector2 = (end - start).normalized()
-	var shadow: Color = Color(0.0, 0.0, 0.0, 0.85)
+	var shadow: Color = Color(UiStyle.color(&"bg.base"), 0.85)
 	_leaders.draw_line(start, end - direction * 14.0, shadow, 10.0, true)
 	_leaders.draw_line(start, end - direction * 14.0, accent, 5.0, true)
 	ThemePalette.draw_arrow_head(_leaders, end + direction * 3.0, direction, 28.0, 30.0, shadow)
@@ -830,7 +831,7 @@ func _draw_word_leaders(step: TutorialData.Step) -> void:
 		if color.get_luminance() < 0.35:
 			color = color.lightened(0.35)
 		color.a = progress
-		var shadow: Color = Color(0.0, 0.0, 0.0, 0.8 * progress)
+		var shadow: Color = Color(UiStyle.color(&"bg.base"), 0.8 * progress)
 		var frame: Rect2 = target.grow(3.0)
 		_leaders.draw_rect(frame, shadow, false, 6.0)
 		_leaders.draw_rect(frame, color, false, 3.0)

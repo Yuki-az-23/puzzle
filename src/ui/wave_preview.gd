@@ -15,6 +15,7 @@ extends HBoxContainer
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
 const Particle := preload("res://src/particles/particle.gd")
 
 ## Shown when no source emits.
@@ -137,7 +138,7 @@ func _draw_chip(chip: Control, entry: Dictionary) -> void:
 	var icon: float = maxf(26.0, float(font_size) * 1.7)
 	var height: float = chip.size.y
 	var color: Color = ThemePalette.particle_color(type)
-	var box: StyleBoxFlat = ThemePalette.panel_stylebox(Color(color.r, color.g, color.b, 0.12), Color(color.r, color.g, color.b, 0.8), 8, 0)
+	var box: ThemePalette.ChamferStyleBox = ThemePalette.panel_stylebox(Color(color.r, color.g, color.b, 0.12), Color(color.r, color.g, color.b, 0.8), 8, 0)
 	box.draw(chip.get_canvas_item(), Rect2(Vector2.ZERO, chip.size))
 	Particle.draw_icon(chip, Vector2(icon * 0.5 + 4.0, height * 0.5), icon * 0.36, type)
 	var face: Font = ThemePalette.font()
@@ -154,4 +155,4 @@ func _draw_chip(chip: Control, entry: Dictionary) -> void:
 
 func _draw() -> void:
 	if has_focus():
-		draw_rect(Rect2(Vector2(-3.0, -3.0), size + Vector2(6.0, 6.0)), ThemePalette.focus(), false, 2.0)
+		UiStyle.focus_box(UiStyle.CUT_S).draw(get_canvas_item(), Rect2(Vector2.ZERO, size))

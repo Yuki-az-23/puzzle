@@ -31,6 +31,7 @@ extends ColorRect
 const EntropyMood := preload("res://src/systems/entropy_mood.gd")
 const EntropyManager := preload("res://src/systems/entropy_manager.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
 
 ## How fast the shown mood follows a new value (p units per second).
 const GLIDE_PER_SEC: float = 1.6
@@ -231,7 +232,7 @@ func apply_theme() -> void:
 	color = ThemePalette.background()
 	_shader_material.set_shader_parameter(&"base_color", ThemePalette.background())
 	_shader_material.set_shader_parameter(&"order_tint", ThemePalette.order_color())
-	_shader_material.set_shader_parameter(&"chaos_tint", ThemePalette.chaos_color().lerp(Color("#f59e0b"), 0.35))
+	_shader_material.set_shader_parameter(&"chaos_tint", ThemePalette.chaos_color().lerp(UiStyle.color(&"status.warn"), 0.35))
 	_shader_material.set_shader_parameter(&"calm_tint", ThemePalette.good())
 	_shader_material.set_shader_parameter(&"strength", STRENGTH_HIGH_CONTRAST if high_contrast else STRENGTH_NORMAL)
 	_shader_material.set_shader_parameter(&"pattern_boost", 1.0 if color_blind else 0.0)

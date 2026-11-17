@@ -39,7 +39,19 @@ extends Control
 ## The HUD only shows values and reports button presses through signals; the
 ## board (game_board.gd) owns the game state and calls the set_* methods.
 ## Everything is built in code in _ready(). Fonts and colours come from
-## theme_palette.gd; call apply_theme() after a settings change.
+## theme_palette.gd and ui_style.gd; call apply_theme() after a settings change.
+##
+## SYNTH CONSOLE LOOK (visual style spec, direction C; spec 15.15)
+##   The panel is the rail: UiStyle.panel_box(&"rail") (near-black, chamfered
+##   on the diagonal corners) with faint static scanlines (none in high
+##   contrast or under reduced motion). Section titles ("OPERATORS", the wave heading) are small
+##   JetBrains Mono capitals; numbers (score, collector counts, wave readout,
+##   timer) are JetBrains Mono. Each collector row is an LED segment meter
+##   (lit segments in the signal colour, the count written beside it, so the
+##   meter is never colour alone). The Pulse button is the &"pulse" console
+##   button; while planning a faint halo breathes around it with the music
+##   phrase (UiStyle.glow_level, one breath per 4 s, never a flash; still
+##   under reduced motion, absent in high contrast).
 ##
 ## Buttons name the keys as they are bound right now: Pulse, Rotate, Remove
 ## and Hint show theirs as a keycap after the label ("Rotate [R]", see
@@ -73,6 +85,8 @@ const Keycap := preload("res://src/ui/keycap.gd")
 const WaveIndicator := preload("res://src/ui/wave_indicator.gd")
 const PulseTimer := preload("res://src/ui/pulse_timer.gd")
 const ComboGoals := preload("res://src/ui/combo_goals.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
+const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 
 ## Plan phase: everything enabled, the main button says "Pulse".
 const MODE_PLAN: StringName = &"plan"
@@ -85,6 +99,12 @@ const PANEL_MIN_WIDTH: float = 340.0
 const PANEL_MAX_WIDTH: float = 440.0
 ## Space between the parts of the panel.
 const SEPARATION: int = 6
+## Base font size of the section titles ("OPERATORS").
+const TITLE_FONT: int = 12
+## Most segments of a collector's LED meter.
+const METER_MAX_SEGMENTS: int = 16
+## Redraws of the Pulse button's halo per second (it breathes slowly).
+const GLOW_FPS: float = 20.0
 
 var entropy_gauge: EntropyGauge = null
 var wave_preview: WavePreview = null
@@ -107,6 +127,10 @@ var remove_button: Button = null
 var mistakes_button: Button = null
 
 var _panel: PanelContainer = null
+## The breathing halo around the Pulse button (drawn by _draw_pulse_glow()).
+var _pulse_glow: ChamferStyleBox = null
+var _glow_clock: float = 0.0
+var _glow_redraw: float = 0.0
 var _level_label: Label = null
 var _status_label: Label = null
 var _zones_box: VBoxContainer = null
@@ -120,9 +144,18 @@ var _hint_note: String = ""
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_build()
+	_style_rail()
 	_layout_panel()
 	set_mode(MODE_PLAN)
 
+
+func _process(delta: float) -> void:
+	# The Pulse button's halo breathes while planning (a few redraws a second).
+	_glow_clock += delta
+	_glow_redraw -= delta
+	if _glow_redraw <= 0.0 and pulse_button != null and pulse_button.is_visible_in_tree():
+		_glow_redraw = 1.0 / GLOW_FPS
+		pulse_button.queue_redraw()
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_RESIZED and _panel != null:
@@ -207,6 +240,9 @@ func set_mode(mode: StringName) -> void:
 	refresh_key_hints()
 	if not plan:
 		set_edit_enabled(false)
+	set_process(plan and not UiStyle.reduced_motion() and not UiStyle.high_contrast())
+	if pulse_button != null:
+		pulse_button.queue_redraw()
 
 
 ## Rewrites every label and description that names a key from the current
@@ -344,6 +380,8 @@ func info_last_focus() -> Control:
 ## Re-reads font scale, contrast and colours for the whole HUD.
 func apply_theme() -> void:
 	ThemePalette.restyle_tree(self)
+	_style_rail()
+	set_process(_mode == MODE_PLAN and not UiStyle.reduced_motion() and not UiStyle.high_contrast())
 	set_status(_status_label.text, _status_is_error)
 	entropy_gauge.apply_theme()
 	wave_preview.apply_theme()
@@ -367,7 +405,7 @@ func apply_theme() -> void:
 func _build() -> void:
 	_panel = PanelContainer.new()
 	_panel.name = "Panel"
-	ThemePalette.style_panel(_panel)
+	_panel.draw.connect(_draw_rail)
 	add_child(_panel)
 
 	var column: VBoxContainer = VBoxContainer.new()
@@ -467,9 +505,13 @@ func _build() -> void:
 	pulse_timer.name = "PulseTimer"
 	column.add_child(pulse_timer)
 
-	pulse_button = Keycap.make_button("Pulse", "Start pulse", "", 22, ThemePalette.good())
+	pulse_button = Keycap.make_button("Pulse", "Start pulse", "", 22)
 	pulse_button.name = "PulseButton"
-	pulse_button.custom_minimum_size = Vector2(0.0, 56.0)
+	pulse_button.custom_minimum_size = Vector2(0.0, UiStyle.SIZE_BUTTON_PRIMARY)
+	# Styled by _style_rail() as the console's &"pulse" button, not by
+	# ThemePalette.restyle_tree() (its font size stays for the keycap size).
+	pulse_button.remove_meta(&"tp_kind")
+	pulse_button.draw.connect(_draw_pulse_glow)
 	pulse_button.pressed.connect(_emit_pressed.bind(&"pulse_pressed"))
 	column.add_child(pulse_button)
 
@@ -504,9 +546,65 @@ func _build() -> void:
 
 
 func _section_title(text: String) -> Label:
-	var label: Label = ThemePalette.make_label(text.to_upper(), 12, ThemePalette.text_dim())
+	var label: Label = ThemePalette.make_label(text.to_upper(), TITLE_FONT, ThemePalette.text_dim())
 	label.name = "%sTitle" % text.replace(" ", "")
+	label.set_meta(&"hud_title", true)
+	label.draw.connect(_draw_title_rule.bind(label))
 	return label
+
+
+## The hairline after a section title ("OPERATORS ------"): a module seam of
+## the console, drawn in the title's own space (no extra height).
+func _draw_title_rule(label: Label) -> void:
+	var face: Font = label.get_theme_font(&"font")
+	var px: int = label.get_theme_font_size(&"font_size")
+	var start: float = face.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x + float(UiStyle.SPACE_2)
+	if start >= label.size.x - 8.0:
+		return
+	var y: float = roundf(label.size.y * 0.5) + 0.5
+	label.draw_line(Vector2(start, y), Vector2(label.size.x, y), ThemePalette.panel_border(), 1.0)
+
+
+## The Synth Console parts that ThemePalette's kit does not know: the rail
+## box, the mono section titles and level number, the &"pulse" button.
+## Runs after every restyle_tree().
+func _style_rail() -> void:
+	_panel.add_theme_stylebox_override(&"panel", UiStyle.panel_box(&"rail"))
+	_level_label.add_theme_font_override(&"font", UiStyle.font(UiStyle.WEIGHT_BOLD))
+	for node: Node in find_children("*Title", "Label", true, false):
+		if node.has_meta(&"hud_title"):
+			var title: Label = node as Label
+			title.add_theme_font_override(&"font", UiStyle.mono_font(UiStyle.WEIGHT_BOLD))
+	for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled", &"focus"]:
+		pulse_button.add_theme_stylebox_override(state, UiStyle.button_box(&"pulse", state))
+	var colors: Dictionary = UiStyle.button_font_colors(&"pulse")
+	for key: StringName in colors.keys():
+		pulse_button.add_theme_color_override(key, colors[key])
+	pulse_button.add_theme_font_override(&"font", UiStyle.font(UiStyle.WEIGHT_BOLD))
+	pulse_button.add_theme_font_size_override(&"font_size", UiStyle.type_px(&"heading"))
+	_pulse_glow = UiStyle.box(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, UiStyle.CUT_M, 0.0, 0.0)
+	_pulse_glow.draw_center = false
+	_pulse_glow.glow_width = UiStyle.GLOW_WIDTH * 1.5
+	_panel.queue_redraw()
+
+
+## Faint static scanlines over the rail (none in high contrast or under
+## reduced motion).
+func _draw_rail() -> void:
+	UiStyle.draw_scanlines(_panel, Rect2(Vector2(2.0, 2.0), _panel.size - Vector2(4.0, 4.0)))
+
+
+## The halo around the Pulse button while planning: it breathes with the
+## music phrase (UiStyle.glow_level); still under reduced motion, none in high
+## contrast or while the button is disabled.
+func _draw_pulse_glow() -> void:
+	if _pulse_glow == null or pulse_button.disabled or _mode != MODE_PLAN:
+		return
+	var halo: Color = UiStyle.glow_color(UiStyle.color(&"action.pulse"), _glow_clock)
+	if halo.a <= 0.0:
+		return
+	_pulse_glow.glow_color = halo
+	pulse_button.draw_style_box(_pulse_glow, Rect2(Vector2.ZERO, pulse_button.size))
 
 
 func _layout_panel() -> void:
@@ -563,6 +661,17 @@ func _zone_text(zone: Dictionary) -> String:
 	return "collector %d for %s, %d of %d delivered" % [index + 1, accepts_text, delivered, required]
 
 
+## Segments of a collector's LED meter for `required` (one per particle up
+## to METER_MAX_SEGMENTS, at least 1) and how many of them are lit.
+static func meter_segments(delivered: int, required: int) -> Vector2i:
+	var count: int = clampi(required, 1, METER_MAX_SEGMENTS)
+	var fraction: float = clampf(float(delivered) / float(maxi(1, required)), 0.0, 1.0)
+	var lit: int = floori(fraction * float(count) + 0.0001)
+	if delivered > 0 and lit == 0:
+		lit = 1
+	return Vector2i(count, lit)
+
+
 func _draw_zone_row(row: Control, index: int) -> void:
 	if index < 0 or index >= _zones.size():
 		return
@@ -574,7 +683,7 @@ func _draw_zone_row(row: Control, index: int) -> void:
 	var any_type: bool = accepts.is_empty() or accepts.size() >= GameTypes.PARTICLE_TYPE_COUNT
 	var area: Vector2 = row.size
 	var font_size: int = ThemePalette.font_size(14)
-	var face: Font = ThemePalette.font()
+	var face: Font = UiStyle.mono_font(UiStyle.WEIGHT_MEDIUM)
 	var baseline: float = area.y * 0.5 + (face.get_ascent(font_size) - face.get_descent(font_size)) * 0.5
 	var x: float = 0.0
 	# Collector number, then the accepted types as shapes.
@@ -590,20 +699,38 @@ func _draw_zone_row(row: Control, index: int) -> void:
 			Particle.draw_icon(row, Vector2(x + icon_radius, area.y * 0.5), icon_radius, type)
 			x += icon_radius * 2.0 + 6.0
 		x += 2.0
-	# Progress text on the right, bar in between.
-	var progress: String = "%d / %d" % [delivered, required]
+	# Count on the right (mono), the LED meter in between.
+	var progress: String = "%d/%d" % [delivered, required]
 	var progress_width: float = face.get_string_size(progress, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x
 	var color: Color = ThemePalette.good() if met else ThemePalette.text()
 	row.draw_string(face, Vector2(area.x - progress_width, baseline), progress, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, color)
-	var bar: Rect2 = Rect2(x, area.y * 0.5 - 5.0, area.x - progress_width - 10.0 - x, 10.0)
-	if bar.size.x > 8.0:
-		row.draw_rect(bar, Color(1.0, 1.0, 1.0, 0.1), true)
+	var meter: Rect2 = Rect2(x, area.y * 0.5 - 5.0, area.x - progress_width - 10.0 - x, 10.0)
+	if meter.size.x > 8.0:
+		_draw_meter(row, meter, delivered, required, met)
+
+
+## An LED segment meter in `rect`: a dark socket strip with one segment per
+## particle (at most METER_MAX_SEGMENTS); lit segments use the signal colour
+## (status.good once the collector is satisfied). Unlit segments keep a rim,
+## so the count of lit ones reads without colour.
+func _draw_meter(row: Control, rect: Rect2, delivered: int, required: int, met: bool) -> void:
+	var segments: Vector2i = meter_segments(delivered, required)
+	UiStyle.panel_box(&"inset").draw(row.get_canvas_item(), rect)
+	var gap: float = 2.0
+	var inner: Rect2 = rect.grow(-2.0)
+	var width: float = (inner.size.x - gap * float(segments.x - 1)) / float(segments.x)
+	if width < 1.5:
+		# Too narrow for segments: one bar.
 		var fraction: float = clampf(float(delivered) / float(maxi(1, required)), 0.0, 1.0)
-		if fraction > 0.0:
-			row.draw_rect(Rect2(bar.position, Vector2(bar.size.x * fraction, bar.size.y)), ThemePalette.good() if met else ThemePalette.accent(), true)
-		row.draw_rect(bar, ThemePalette.panel_border(), false, 1.0)
+		row.draw_rect(Rect2(inner.position, Vector2(inner.size.x * fraction, inner.size.y)), UiStyle.color(&"status.good" if met else &"signal"), true)
+		return
+	var lit_color: Color = UiStyle.color(&"status.good" if met else &"signal")
+	var off_color: Color = UiStyle.color(&"signal.off")
+	for k: int in segments.x:
+		var cell: Rect2 = Rect2(inner.position.x + float(k) * (width + gap), inner.position.y, width, inner.size.y)
+		row.draw_rect(cell, lit_color if k < segments.y else off_color, true)
 
 
 func _draw_zone_focus() -> void:
 	if _zones_box.has_focus():
-		_zones_box.draw_rect(Rect2(Vector2(-3.0, -3.0), _zones_box.size + Vector2(6.0, 6.0)), ThemePalette.focus(), false, 2.0)
+		UiStyle.focus_box(UiStyle.CUT_S).draw(_zones_box.get_canvas_item(), Rect2(Vector2.ZERO, _zones_box.size))

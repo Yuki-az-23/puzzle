@@ -1,5 +1,8 @@
 extends RefCounted
-## Shared colours, sizes and widget styling for every screen.
+## Shared colours, sizes and widget styling for the board, HUD and in-game
+## panels. Every value comes from UiStyle (src/ui/ui_style.gd, spec 15.15),
+## the single token source; this file keeps the function names the board and
+## HUD code calls.
 ##
 ##     const ThemePalette := preload("res://src/ui/theme_palette.gd")
 ##     var label: Label = ThemePalette.make_label("Score", 18)
@@ -16,10 +19,16 @@ extends RefCounted
 ## does that for widgets made with make_* / style_*). Without a SettingsManager
 ## in the tree (bare unit tests) the defaults are used.
 ##
-## Colours follow spec 8.1, 14.3 and 14.6. Custom-drawn controls should take
-## every colour from here instead of hard-coding it.
+## Chrome colours (panels, text, accent, focus, status, gauge) are UiStyle
+## tokens; board colours that belong to the simulation's look (operators,
+## particles, grid lines of spec 8.1) stay as before (design call 5: the board
+## stays the hero). Custom-drawn controls should take every colour from here
+## or from UiStyle.color() instead of hard-coding it. StyleBoxes are
+## ChamferStyleBox values (45-degree cut corners).
 
 const GameTypes := preload("res://src/systems/game_types.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
+const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 
 ## Smallest size of anything the player taps (spec: 44 px touch targets).
 const MIN_TOUCH_TARGET: float = 44.0
@@ -107,14 +116,14 @@ static func disconnect_changed(callback: Callable) -> void:
 # Colours
 # ----------------------------------------------------------------------------
 
-## Screen background (#0a0a1a; #1a1a1a in high contrast).
+## Screen background (token bg.base: #05060a; #1a1a1a in high contrast).
 static func background() -> Color:
-	return GameTypes.COLOR_BACKGROUND_HIGH_CONTRAST if high_contrast() else GameTypes.COLOR_BACKGROUND
+	return UiStyle.color(&"bg.base")
 
 
-## Fill of an empty grid cell.
+## Fill of an empty grid cell (token surface.cell).
 static func cell_fill() -> Color:
-	return Color("#0b0b0b") if high_contrast() else Color("#0e0e24")
+	return UiStyle.color(&"surface.cell")
 
 
 ## Grid lines (#1a1a3a; #3a3a6a in high contrast).
@@ -127,69 +136,71 @@ static func grid_line_width() -> float:
 	return 2.0 if high_contrast() else 1.0
 
 
-## Border around the whole board and around cells that need emphasis.
+## Border around the whole board and around cells that need emphasis
+## (token line.board).
 static func cell_border() -> Color:
-	return Color.WHITE if high_contrast() else Color("#2c2c5a")
+	return UiStyle.color(&"line.board")
 
 
-## Wall cells.
+## Wall cells (token surface.wall).
 static func wall() -> Color:
-	return Color("#6a6a6a") if high_contrast() else Color("#2a2a4e")
+	return UiStyle.color(&"surface.wall")
 
 
-## Panel fill (HUD, dialogs).
+## Panel fill: HUD, dialogs (token surface.panel).
 static func panel() -> Color:
-	return Color("#000000") if high_contrast() else Color("#11112b")
+	return UiStyle.color(&"surface.panel")
 
 
-## Panel border.
+## Panel border (token line.subtle; line.control in high contrast).
 static func panel_border() -> Color:
-	return Color.WHITE if high_contrast() else Color("#2c2c5a")
+	return UiStyle.color(&"line.control") if high_contrast() else UiStyle.color(&"line.subtle")
 
 
-## Main text.
+## Main text (token text.primary).
 static func text() -> Color:
-	return Color.WHITE if high_contrast() else Color("#e8eaff")
+	return UiStyle.color(&"text.primary")
 
 
-## Secondary text.
+## Secondary text (token text.secondary, >= 4.5:1 on every surface).
 static func text_dim() -> Color:
-	return Color("#dcdcdc") if high_contrast() else Color("#9aa0c8")
+	return UiStyle.color(&"text.secondary")
 
 
-## Highlight colour for primary buttons and selections.
+## Chrome highlight: selections, links, slider fills (token accent).
 static func accent() -> Color:
-	return Color("#ffe14d") if high_contrast() else Color("#8aa2ff")
+	return UiStyle.color(&"accent")
 
 
-## Keyboard-focus ring.
+## Keyboard-focus ring (token focus.ring).
 static func focus() -> Color:
-	return Color("#ffe14d") if high_contrast() else Color.WHITE
+	return UiStyle.color(&"focus.ring")
 
 
-## Success / equilibrium (#34d399).
+## Success / equilibrium (token status.good).
 static func good() -> Color:
-	return GameTypes.COLOR_EQUILIBRIUM
+	return UiStyle.color(&"status.good")
 
 
-## Failure / overload / rejected action (#dc2626; brighter in high contrast).
+## Failure / overload / rejected action, readable as text (token
+## status.danger).
 static func danger() -> Color:
-	return Color("#ff5a5a") if high_contrast() else GameTypes.COLOR_OVERLOAD
+	return UiStyle.color(&"status.danger")
 
 
-## Stasis / disabled (#6b7280).
+## Stasis / disabled (token status.stasis).
 static func muted() -> Color:
-	return GameTypes.COLOR_STASIS
+	return UiStyle.color(&"status.stasis")
 
 
-## Chaos side of the entropy gauge.
+## Chaos side of the entropy gauge (token gauge.chaos).
 static func chaos_color() -> Color:
-	return Color("#ff5a5a") if high_contrast() else Color("#ef4444")
+	return UiStyle.color(&"gauge.chaos")
 
 
-## Order side of the entropy gauge.
+## Order side of the entropy gauge (token gauge.order).
 static func order_color() -> Color:
-	return Color("#5aa0ff") if high_contrast() else Color("#3b82f6")
+	return UiStyle.color(&"gauge.order")
 
 
 ## Tile colour of an operator type (GameTypes.OpType).
@@ -225,14 +236,21 @@ static func contrast_on(fill: Color) -> Color:
 # Fonts
 # ----------------------------------------------------------------------------
 
-## The default font (no font assets are shipped).
-static func font() -> Font:
-	return ThemeDB.fallback_font
+## The UI face: Space Grotesk at `weight` (UiStyle.font()).
+static func font(weight: int = UiStyle.WEIGHT_REGULAR) -> Font:
+	return UiStyle.font(weight)
 
 
-## `base` pixels scaled by SettingsManager.font_scale (never below 8).
+## The number face: JetBrains Mono at `weight` (UiStyle.mono_font()).
+static func mono_font(weight: int = UiStyle.WEIGHT_MEDIUM) -> Font:
+	return UiStyle.mono_font(weight)
+
+
+## A text size: `base` pixels scaled by SettingsManager.font_scale, never
+## below UiStyle.MIN_TEXT_PX (UiStyle.text_px). Gaps and margins use
+## UiStyle.px().
 static func font_size(base: int) -> int:
-	return maxi(8, roundi(float(base) * font_scale()))
+	return UiStyle.text_px(base)
 
 
 ## Font size for text drawn inside something of a fixed pixel size (a grid
@@ -247,51 +265,29 @@ static func fitted_font_size(extent: float, fraction: float, max_fraction: float
 # StyleBoxes
 # ----------------------------------------------------------------------------
 
-## Panel StyleBox: rounded, bordered. DEFAULT_COLOR arguments use panel() /
-## panel_border().
-static func panel_stylebox(bg: Color = DEFAULT_COLOR, border: Color = DEFAULT_COLOR, radius: int = 10, padding: int = 12) -> StyleBoxFlat:
-	var box: StyleBoxFlat = StyleBoxFlat.new()
-	box.bg_color = panel() if bg == DEFAULT_COLOR else bg
-	box.border_color = panel_border() if border == DEFAULT_COLOR else border
-	box.set_border_width_all(2 if high_contrast() else 1)
-	box.set_corner_radius_all(radius)
-	box.set_content_margin_all(float(padding))
-	return box
+## Panel StyleBox: a chamfered, outlined ChamferStyleBox. DEFAULT_COLOR
+## arguments use panel() / panel_border(). `radius` picks the cut size
+## (0: square; < 6: UiStyle.CUT_S; < 10: CUT_M; else CUT_L), `padding` the
+## content margins. The type is ChamferStyleBox, which has StyleBoxFlat's
+## bg_color, border_color, draw_center and set_border_width_all().
+static func panel_stylebox(bg: Color = DEFAULT_COLOR, border: Color = DEFAULT_COLOR, radius: int = 10, padding: int = 12) -> ChamferStyleBox:
+	var cut: float = 0.0
+	if radius > 0:
+		cut = UiStyle.CUT_S if radius < 6 else (UiStyle.CUT_M if radius < 10 else UiStyle.CUT_L)
+	var edge_width: int = UiStyle.BORDER_CONTROL if high_contrast() else UiStyle.BORDER_SUBTLE
+	return UiStyle.box(panel() if bg == DEFAULT_COLOR else bg, panel_border() if border == DEFAULT_COLOR else border, edge_width, cut, float(padding), float(padding))
 
 
-## Button StyleBox for `state`: &"normal", &"hover", &"pressed", &"disabled"
-## or &"focus" (an outline only). `tint` colours the border and the pressed
-## fill (DEFAULT_COLOR = accent()).
-static func button_stylebox(state: StringName = &"normal", tint: Color = DEFAULT_COLOR) -> StyleBoxFlat:
-	var hc: bool = high_contrast()
-	var color: Color = accent() if tint == DEFAULT_COLOR else tint
-	var box: StyleBoxFlat = StyleBoxFlat.new()
-	box.set_corner_radius_all(8)
-	box.set_border_width_all(2)
-	box.content_margin_left = 12.0
-	box.content_margin_right = 12.0
-	box.content_margin_top = 6.0
-	box.content_margin_bottom = 6.0
-	var base: Color = Color("#000000") if hc else Color("#191938")
-	match state:
-		&"hover":
-			box.bg_color = base.lerp(color, 0.22)
-			box.border_color = color.lightened(0.2)
-		&"pressed":
-			box.bg_color = base.lerp(color, 0.5)
-			box.border_color = Color.WHITE
-		&"disabled":
-			box.bg_color = base.darkened(0.2)
-			box.border_color = Color("#8a8a8a") if hc else Color("#33334f")
-		&"focus":
-			box.draw_center = false
-			box.border_color = focus()
-			box.set_border_width_all(3)
-			box.set_expand_margin_all(3.0)
-		_:
-			box.bg_color = base.lerp(color, 0.08)
-			box.border_color = color
-	return box
+## Button StyleBox for `state`: &"normal", &"hover", &"pressed",
+## &"hover_pressed", &"disabled" or &"focus" (the focus ring, outside the
+## button). `tint` colours the edge and the fill tint (operator tray);
+## DEFAULT_COLOR is the plain console button (UiStyle.button_box).
+static func button_stylebox(state: StringName = &"normal", tint: Color = DEFAULT_COLOR) -> ChamferStyleBox:
+	var out: ChamferStyleBox = UiStyle.button_box(&"button", state, tint)
+	if state != &"focus":
+		out.content_margin_top = 6.0
+		out.content_margin_bottom = 6.0
+	return out
 
 
 # ----------------------------------------------------------------------------
@@ -305,19 +301,13 @@ static func style_button(button: Button, base_font_size: int = 18, tint: Color =
 	button.set_meta(_META_KIND, &"button")
 	button.set_meta(_META_FONT, base_font_size)
 	button.set_meta(_META_TINT, tint)
+	button.add_theme_font_override(&"font", UiStyle.font(UiStyle.WEIGHT_SEMIBOLD))
 	button.add_theme_font_size_override(&"font_size", font_size(base_font_size))
-	button.add_theme_stylebox_override(&"normal", button_stylebox(&"normal", tint))
-	button.add_theme_stylebox_override(&"hover", button_stylebox(&"hover", tint))
-	button.add_theme_stylebox_override(&"pressed", button_stylebox(&"pressed", tint))
-	button.add_theme_stylebox_override(&"hover_pressed", button_stylebox(&"pressed", tint))
-	button.add_theme_stylebox_override(&"disabled", button_stylebox(&"disabled", tint))
-	button.add_theme_stylebox_override(&"focus", button_stylebox(&"focus", tint))
-	button.add_theme_color_override(&"font_color", text())
-	button.add_theme_color_override(&"font_hover_color", text())
-	button.add_theme_color_override(&"font_focus_color", text())
-	button.add_theme_color_override(&"font_pressed_color", Color.WHITE)
-	button.add_theme_color_override(&"font_hover_pressed_color", Color.WHITE)
-	button.add_theme_color_override(&"font_disabled_color", text_dim().darkened(0.25))
+	for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled", &"focus"]:
+		button.add_theme_stylebox_override(state, button_stylebox(state, tint))
+	var colors: Dictionary = UiStyle.button_font_colors(&"button")
+	for key: StringName in colors.keys():
+		button.add_theme_color_override(key, colors[key])
 	var minimum: Vector2 = button.custom_minimum_size
 	button.custom_minimum_size = Vector2(maxf(minimum.x, MIN_TOUCH_TARGET), maxf(minimum.y, MIN_TOUCH_TARGET))
 
@@ -341,6 +331,7 @@ static func style_label(label: Label, base_font_size: int = 16, color: Color = D
 	label.set_meta(_META_FONT, base_font_size)
 	label.set_meta(_META_TINT, color)
 	label.add_theme_font_size_override(&"font_size", font_size(base_font_size))
+	label.add_theme_font_override(&"font", UiStyle.font(UiStyle.WEIGHT_SEMIBOLD if base_font_size >= 18 else UiStyle.WEIGHT_REGULAR))
 	label.add_theme_color_override(&"font_color", text() if color == DEFAULT_COLOR else color)
 	if high_contrast():
 		label.add_theme_constant_override(&"outline_size", 4)

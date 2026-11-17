@@ -25,6 +25,9 @@ extends SceneTree
 ## hides them, a marked cell's description and the cursor announcement carry
 ## the note, they survive Restart and Settings, and vanish with another
 ## level; the result navigation carries the attempt's analysis.
+## Synth Console look (level 1): the BoardFrame plate under the grid, the
+## chamfered Pulse button that keeps its box after a restyle, the collector
+## meter's segment count.
 ##
 ## Nothing here depends on the layout of a particular level: cells are picked
 ## from the session (free cells, the first source, the first collector).
@@ -45,6 +48,9 @@ const TutorialData := preload("res://src/levels/tutorial_data.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const AttemptAnalysis := preload("res://src/systems/attempt_analysis.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
+const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
+const Hud := preload("res://src/ui/hud.gd")
 
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
 const SCRATCH_SAVE: String = "user://test_board_smoke_save.cfg"
@@ -490,6 +496,28 @@ func _test_visual_hints(count: int) -> void:
 # Part 1: every level, solution + skipped replay
 # ----------------------------------------------------------------------------
 
+## Synth Console framing (visual style spec): the BoardFrame plate sits right
+## after the backdrop and before the grid, the HUD rail and the Pulse button
+## are chamfered boxes, and the Pulse button keeps its &"pulse" box after a
+## settings change restyles the HUD.
+func _check_synth_look(board: Control) -> void:
+	var frame: Node = board.get_node_or_null("BoardFrame")
+	var grid: Node = board.get_node_or_null("GridContainer")
+	_check(frame != null and grid != null and frame.get_index() < grid.get_index() and frame.get_index() == 1,
+		"BoardFrame is the board's second child, under the grid")
+	var hud: Node = board.get_node("HUD")
+	var pulse: Button = hud.get("pulse_button") as Button
+	_check(pulse != null and pulse.get_theme_stylebox(&"normal") is ChamferStyleBox, "the Pulse button is a chamfered box")
+	var expected_border: Color = UiStyle.button_box(&"pulse", &"normal").border_color
+	_set_setting("high_contrast_mode", &"high_contrast", true)
+	_set_setting("high_contrast_mode", &"high_contrast", false)
+	var box: StyleBox = pulse.get_theme_stylebox(&"normal") if pulse != null else null
+	_check(box is ChamferStyleBox and (box as ChamferStyleBox).border_color.is_equal_approx(expected_border),
+		"the Pulse button keeps its pulse box after a restyle")
+	var segments: Vector2i = Hud.meter_segments(3, 4)
+	_check(segments == Vector2i(4, 3), "collector meter: 3 of 4 lights 3 of 4 segments (%s)" % str(segments))
+
+
 func _play_level(n: int) -> void:
 	print("")
 	print("--- level %d: solution with skipped replay ---" % n)
@@ -510,6 +538,8 @@ func _play_level(n: int) -> void:
 	var grid: Node = board.get_node_or_null("GridContainer")
 	_check(grid != null and grid.get_child_count() == session.grid.size.x * session.grid.size.y, "level %d: one GridCell per cell (%d x %d)" % [n, session.grid.size.x, session.grid.size.y])
 	_check(board.get_node_or_null("HUD") != null and board.get_node_or_null("ParticleLayer") != null and board.get_node_or_null("OperatorLayer") != null, "level %d: HUD, ParticleLayer and OperatorLayer exist" % n)
+	if n == 1:
+		_check_synth_look(board)
 	var has_intro: bool = not session.level.intro.strip_edges().is_empty()
 	_check(board.call("is_dialog_open") == has_intro, "level %d: intro panel shown when the level has an intro" % n)
 	var gauge: Control = board.get_node("HUD").get("entropy_gauge")

@@ -34,6 +34,7 @@ extends Control
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
 const EntropyManager := preload("res://src/systems/entropy_manager.gd")
 const EntropyMood := preload("res://src/systems/entropy_mood.gd")
 
@@ -325,7 +326,7 @@ func _draw() -> void:
 	var meet: float = width * _shown / GameTypes.CHAOS_MAX
 	var chaos_rect: Rect2 = Rect2(0.0, top, width, bar_height)
 	var order_rect: Rect2 = Rect2(0.0, top + bar_height + gap, width, bar_height)
-	var track: Color = Color(1.0, 1.0, 1.0, 0.08)
+	var track: Color = UiStyle.color(&"signal.off")
 	draw_rect(chaos_rect, track, true)
 	draw_rect(order_rect, track, true)
 
@@ -343,8 +344,8 @@ func _draw() -> void:
 	if width - meet > 0.5:
 		draw_rect(Rect2(meet, top + bar_height + gap, width - meet, bar_height), order_color, true)
 	if high_contrast:
-		draw_rect(chaos_rect, Color.WHITE, false, 2.0)
-		draw_rect(order_rect, Color.WHITE, false, 2.0)
+		draw_rect(chaos_rect, UiStyle.color(&"text.primary"), false, 2.0)
+		draw_rect(order_rect, UiStyle.color(&"text.primary"), false, 2.0)
 
 	# Threshold ticks: overload (red) and stasis (grey).
 	var overload_x: float = width * overload_threshold / GameTypes.CHAOS_MAX
@@ -389,7 +390,7 @@ func _draw() -> void:
 			_draw_advice(legend_y + float(small) * 0.45 + 4.0, small)
 
 	if has_focus():
-		draw_rect(Rect2(Vector2(-3.0, -3.0), size + Vector2(6.0, 6.0)), ThemePalette.focus(), false, 2.0)
+		UiStyle.focus_box(UiStyle.CUT_S).draw(get_canvas_item(), Rect2(Vector2.ZERO, size))
 
 
 # The advice row: a pictogram (arrow left / arrow right / "=") and words.
@@ -431,5 +432,5 @@ func _draw_diamond(center: Vector2, radius: float, tint: Color) -> void:
 		center + Vector2(0.0, -radius), center + Vector2(radius, 0.0),
 		center + Vector2(0.0, radius), center + Vector2(-radius, 0.0), center + Vector2(0.0, -radius),
 	])
-	draw_polyline(points, Color(0.0, 0.0, 0.0, 0.6), 4.0)
+	draw_polyline(points, Color(UiStyle.color(&"bg.base"), 0.6), 4.0)
 	draw_polyline(points, tint, 2.0)

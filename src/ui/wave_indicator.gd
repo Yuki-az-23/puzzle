@@ -18,12 +18,12 @@ extends Control
 ## helpers wave_types() / preview_types() / types_text() sum a wave per
 ## particle type for spoken text (the pacer's "Next: wave 4 of 5, ...").
 ##
-## THE PIPS (never colour alone, spec 14)
-##   done      a small filled circle with a tick cut into it
-##   current   a wide filled pill with an outline; while its replay runs it
+## THE PIPS (never colour alone, spec 14): Synth Console LEDs
+##   done      a lit LED with a tick cut into it
+##   current   a wide chamfered pill with an outline; while its replay runs it
 ##             carries a "play" arrow head
-##   upcoming  a hollow ring
-##   The same shapes as the tutorial's StepProgress. They follow the text on
+##   upcoming  a dark, unlit LED socket with a rim (hollow)
+##   The same shapes as the tutorial's StepProgress (StepProgress.draw_pip()). They follow the text on
 ##   the same line and wrap onto more rows only when the panel is too narrow
 ##   (font scale 2.0, many waves).
 ##
@@ -31,13 +31,17 @@ extends Control
 ## required combos and the entropy gauge, those that are shown). Its
 ## accessibility_name reads the readout, e.g. "Wave 3 of 8, next to pulse. 2
 ## done, 5 to come." plus `extra_speech`; the particles are read by the
-## WavePreview. Sizes follow the font scale, colours ThemePalette (high
-## contrast, colour-blind palettes); call apply_theme() after a change. The
+## WavePreview. Sizes follow the font scale, colours the UiStyle tokens (high
+## contrast, colour-blind modes). The heading is drawn like the HUD's section
+## titles (UiStyle.mono_font, text.secondary), the readout ("4 of 5") in
+## JetBrains Mono; call apply_theme() after a change. The
 ## height follows the width it is given (the pips wrap).
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
+const StepProgress := preload("res://src/ui/step_progress.gd")
 
 const STATE_DONE: StringName = &"done"
 const STATE_CURRENT: StringName = &"current"
@@ -235,9 +239,9 @@ func _pip_width(index: int) -> float:
 ## Lays the line out for width `width`: {line_h, heading_w, pips: [Rect2],
 ## height}. The pips follow the text and wrap onto rows of their own.
 func _layout(width: float) -> Dictionary:
-	var face: Font = ThemePalette.font()
+	var face: Font = _number_face()
 	var line_h: float = face.get_height(_font_px())
-	var heading_w: float = face.get_string_size(caption_text().to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, _heading_px()).x
+	var heading_w: float = _heading_face().get_string_size(caption_text().to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, _heading_px()).x
 	var text_w: float = face.get_string_size(short_title_text(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, _font_px()).x
 	var side: float = _pip_side()
 	var pips: Array[Rect2] = []
@@ -266,14 +270,24 @@ func _update_min_size() -> void:
 		custom_minimum_size = Vector2(0.0, height)
 
 
+## The face of the heading: the HUD's section-title face.
+static func _heading_face() -> Font:
+	return UiStyle.mono_font(UiStyle.WEIGHT_BOLD)
+
+
+## The face of the readout: JetBrains Mono.
+static func _number_face() -> Font:
+	return UiStyle.mono_font(UiStyle.WEIGHT_MEDIUM)
+
+
 func _draw() -> void:
-	var face: Font = ThemePalette.font()
+	var face: Font = _number_face()
 	var layout: Dictionary = _layout(size.x)
 	var font_px: int = _font_px()
 	var line_h: float = float(layout["line_h"])
 	var baseline: float = line_h * 0.5 + (face.get_ascent(font_px) - face.get_descent(font_px)) * 0.5
 	# Heading, in the style of the HUD's section titles, then the readout.
-	draw_string(face, Vector2(0.0, baseline), caption_text().to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, _heading_px(), ThemePalette.text_dim())
+	draw_string(_heading_face(), Vector2(0.0, baseline), caption_text().to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, _heading_px(), ThemePalette.text_dim())
 	var text_x: float = float(layout["heading_w"]) + 8.0
 	draw_string(face, Vector2(text_x, baseline), short_title_text(), HORIZONTAL_ALIGNMENT_LEFT, maxf(1.0, size.x - text_x), font_px, ThemePalette.text())
 	var pips: Array[Rect2] = []
@@ -281,33 +295,10 @@ func _draw() -> void:
 	for index: int in pips.size():
 		_draw_pip(pips[index], pip_state(index))
 	if has_focus():
-		draw_rect(Rect2(Vector2(-3.0, -3.0), size + Vector2(6.0, 6.0)), ThemePalette.focus(), false, 2.0)
+		UiStyle.focus_box(UiStyle.CUT_S).draw(get_canvas_item(), Rect2(Vector2.ZERO, size))
 
 
 func _draw_pip(rect: Rect2, state: StringName) -> void:
-	var center: Vector2 = rect.get_center()
-	var radius: float = rect.size.y * 0.5
-	var line: float = maxf(2.0, radius * 0.28)
-	match state:
-		STATE_DONE:
-			var fill: Color = ThemePalette.good()
-			draw_circle(center, radius * 0.82, fill, true, -1.0, true)
-			# A tick cut into the disc.
-			var cut: Color = ThemePalette.panel()
-			var a: Vector2 = center + Vector2(-radius * 0.42, 0.0)
-			var b: Vector2 = center + Vector2(-radius * 0.1, radius * 0.34)
-			var c: Vector2 = center + Vector2(radius * 0.46, -radius * 0.36)
-			draw_polyline(PackedVector2Array([a, b, c]), cut, maxf(1.6, radius * 0.26), true)
-		STATE_CURRENT:
-			var box: StyleBoxFlat = StyleBoxFlat.new()
-			box.bg_color = ThemePalette.accent()
-			box.border_color = ThemePalette.text()
-			box.set_border_width_all(int(maxf(2.0, line * 0.8)))
-			box.set_corner_radius_all(int(radius))
-			box.anti_aliasing = true
-			draw_style_box(box, rect)
-			if replaying:
-				var on_fill: Color = ThemePalette.contrast_on(ThemePalette.accent())
-				ThemePalette.draw_arrow_head(self, center + Vector2(radius * 0.45, 0.0), Vector2.RIGHT, radius * 0.9, radius * 0.95, on_fill)
-		_:
-			draw_arc(center, radius * 0.78, 0.0, TAU, 24, ThemePalette.text_dim(), line, true)
+	# The shapes are shared with the tutorial's step progress (LEDs).
+	var unit: float = rect.size.y / 1.3 if state == STATE_CURRENT else rect.size.y / 1.2
+	StepProgress.draw_pip(self, rect.get_center(), unit, state, replaying and state == STATE_CURRENT)

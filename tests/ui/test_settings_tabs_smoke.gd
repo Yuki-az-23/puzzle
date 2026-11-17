@@ -1,0 +1,361 @@
+extends SceneTree
+## Headless smoke test of the tabs of the settings screen (visual style spec
+## 4.6): one tab per category, keyboard switching, screen-reader names, the
+## 720 px fit and the session memory.
+##
+##   godot --headless --path . --script res://tests/ui/test_settings_tabs_smoke.gd
+##
+## It instantiates res://src/main/main.tscn with the real autoloads at
+## 1280x720 and opens the settings screen through GameEvents.navigate.
+## Checks:
+##   - six tabs in spec order, each a 44 px button with a name of the form
+##     "Display, tab 1 of 6, selected", and one page per tab, only the
+##     selected one shown
+##   - Ctrl+Tab / Ctrl+Shift+Tab (real key events) move to the next /
+##     previous tab and wrap, and put the focus on the tab; the switch is
+##     announced with the tab name
+##   - Left/Right on the tab bar select the focused tab, Down enters the
+##     page, Up from the first setting returns to the tab, Up from the tab
+##     reaches Back
+##   - at font scale 1.0 every page but Controls fits the page without
+##     scrolling; Back and the tab bar are on screen on every tab, also at
+##     font scale 2.0 (where the pages may scroll)
+##   - focus moved by code into a hidden page selects its tab
+##   - leaving Progress closes an open reset question unanswered
+##   - opening the screen again shows the tab selected last
+## Any engine or script error logged on the way fails the run.
+##
+## The player's files are not touched: SaveManager and SettingsManager point
+## at scratch files, and the settings changed in memory are put back.
+##
+## Exit code = number of failed checks (99 = the run hung).
+
+const UiStyle := preload("res://src/ui/ui_style.gd")
+
+const MAIN_SCENE: String = "res://src/main/main.tscn"
+const SCRATCH_SAVE: String = "user://test_settings_tabs_save.cfg"
+const SCRATCH_SETTINGS: String = "user://test_settings_tabs_settings.cfg"
+const WATCHDOG_SEC: float = 60.0
+const TAB_NAMES: PackedStringArray = ["DisplayTab", "MotionTab", "SoundTab", "ScreenReaderTab", "ControlsTab", "ProgressTab"]
+const TAB_TITLES: PackedStringArray = ["Display", "Motion & time", "Sound", "Screen reader", "Controls", "Progress"]
+const PAGE_NAMES: PackedStringArray = ["DisplaySection", "MotionSection", "SoundSection", "ScreenReaderSection", "ControlsSection", "ProgressSection"]
+
+
+class ErrorCatcher:
+	extends Logger
+	var messages: PackedStringArray = PackedStringArray()
+
+	func _log_error(function: String, file: String, line: int, code: String, rationale: String, _editor_notify: bool, error_type: int, _script_backtraces: Array[ScriptBacktrace]) -> void:
+		if error_type == ERROR_TYPE_WARNING:
+			return
+		var text: String = rationale if not rationale.is_empty() else code
+		messages.append("%s (%s:%d in %s)" % [text, file, line, function])
+
+	func _log_message(_message: String, _error: bool) -> void:
+		pass
+
+
+var _failures: int = 0
+var _checks: int = 0
+var _catcher: ErrorCatcher = null
+var _events: Node = null
+var _settings: Node = null
+var _save: Node = null
+var _main: Control = null
+
+
+func _initialize() -> void:
+	process_frame.connect(_run, CONNECT_ONE_SHOT)
+	create_timer(WATCHDOG_SEC).timeout.connect(_on_watchdog)
+
+
+func _on_watchdog() -> void:
+	print("  FAIL  the run did not finish within %d seconds" % int(WATCHDOG_SEC))
+	quit(99)
+
+
+func _check(condition: bool, what: String) -> bool:
+	_checks += 1
+	if condition:
+		print("  ok    %s" % what)
+	else:
+		_failures += 1
+		print("  FAIL  %s" % what)
+	return condition
+
+
+func _frames(count: int = 2) -> void:
+	for i: int in count:
+		await process_frame
+
+
+func _tap(action: StringName) -> void:
+	for pressed: bool in [true, false]:
+		var event: InputEventAction = InputEventAction.new()
+		event.action = action
+		event.pressed = pressed
+		root.push_input(event)
+	await _frames(2)
+
+
+## A real key press with Ctrl (and Shift when `shift`).
+func _ctrl_key(keycode: Key, shift: bool = false) -> void:
+	for pressed: bool in [true, false]:
+		var event: InputEventKey = InputEventKey.new()
+		event.keycode = keycode
+		event.physical_keycode = keycode
+		event.ctrl_pressed = true
+		event.shift_pressed = shift
+		event.pressed = pressed
+		root.push_input(event)
+	await _frames(2)
+
+
+func _screen() -> Node:
+	var node: Variant = _main.get(&"current_screen")
+	return node if node is Node else null
+
+
+func _find(node_name: String) -> Node:
+	var screen: Node = _screen()
+	return screen.find_child(node_name, true, false) if screen != null else null
+
+
+func _focus_name() -> String:
+	var owner: Control = root.gui_get_focus_owner()
+	return String(owner.name) if owner != null else "(none)"
+
+
+func _tab() -> StringName:
+	var screen: Node = _screen()
+	return screen.call(&"current_tab") if screen != null else &""
+
+
+func _last_announcement() -> String:
+	var announcer: Node = _main.get_node_or_null("SRAnnouncer")
+	if announcer == null:
+		return ""
+	var text: Variant = announcer.get(&"last_announcement")
+	return str(text) if text != null else ""
+
+
+func _open_settings() -> void:
+	_events.emit_signal(&"navigate", &"settings", {})
+	await _frames(4)
+
+
+## True when `control` lies fully inside the window.
+func _on_screen(control: Control) -> bool:
+	if control == null or not control.is_visible_in_tree():
+		return false
+	return root.get_visible_rect().encloses(control.get_global_rect().grow(-0.5))
+
+
+func _scroll_room() -> float:
+	var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
+	if scroll == null:
+		return -1.0
+	var bar: VScrollBar = scroll.get_v_scroll_bar()
+	return maxf(0.0, bar.max_value - bar.page)
+
+
+func _run() -> void:
+	print("")
+	print("=== settings tabs smoke test ===")
+	_catcher = ErrorCatcher.new()
+	OS.add_logger(_catcher)
+	_events = root.get_node_or_null("GameEvents")
+	_settings = root.get_node_or_null("SettingsManager")
+	_save = root.get_node_or_null("SaveManager")
+	if not _check(_events != null and _settings != null and _save != null, "the autoloads are in the tree"):
+		quit(_failures)
+		return
+
+	var real_save_path: String = _save.get(&"save_path")
+	var real_settings_path: String = _settings.get(&"settings_path")
+	var real: Dictionary = {}
+	for property: StringName in [&"high_contrast_mode", &"font_scale", &"reduced_motion", &"color_blind_mode", &"sr_announcements"]:
+		real[property] = _settings.get(property)
+	for path: String in [SCRATCH_SAVE, SCRATCH_SETTINGS]:
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(path)
+	_save.set(&"save_path", SCRATCH_SAVE)
+	_save.call(&"load_from_disk")
+	_settings.set(&"settings_path", SCRATCH_SETTINGS)
+	_settings.call(&"load_from_disk")
+	_settings.set(&"font_scale", 1.0)
+	_settings.set(&"high_contrast_mode", false)
+	_settings.set(&"sr_announcements", true)
+
+	root.size = Vector2i(1280, 720)
+	var packed: PackedScene = load(MAIN_SCENE) as PackedScene
+	_main = packed.instantiate() as Control
+	root.add_child(_main)
+	await _frames(3)
+
+	await _test_structure()
+	await _test_keyboard()
+	await _test_fit()
+	await _test_hidden_focus_and_confirm()
+	await _test_memory()
+
+	_main.queue_free()
+	await _frames(2)
+	for property: StringName in real:
+		_settings.set(property, real[property])
+	_save.call(&"flush")
+	_save.set(&"save_path", real_save_path)
+	_save.call(&"load_from_disk")
+	_settings.call(&"flush")
+	_settings.set(&"settings_path", real_settings_path)
+	_settings.call(&"load_from_disk")
+	for path: String in [SCRATCH_SAVE, SCRATCH_SETTINGS]:
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(path)
+
+	_check(_catcher.messages.is_empty(), "no engine or script errors were logged (%d)" % _catcher.messages.size())
+	for message: String in _catcher.messages:
+		print("        error: %s" % message)
+	print("=== %d checks, %d failed ===" % [_checks, _failures])
+	quit(mini(_failures, 100))
+
+
+func _test_structure() -> void:
+	print("\n--- tabs and pages ---")
+	await _open_settings()
+	var screen: Node = _screen()
+	_check(screen != null and String(screen.name) == "AccessibilitySettings", "the settings screen is open")
+	_check(int(screen.call(&"tab_count")) == 6, "six tabs")
+	_check(_tab() == &"display", "the first opening shows Display (%s)" % _tab())
+	_check(_focus_name() == "HighContrastToggle", "the focus starts on the first setting of the tab (%s)" % _focus_name())
+	var named: bool = true
+	for i: int in TAB_NAMES.size():
+		var button: Button = _find(TAB_NAMES[i]) as Button
+		if button == null:
+			named = false
+			print("        missing %s" % TAB_NAMES[i])
+			continue
+		var want: String = "%s, tab %d of 6%s" % [TAB_TITLES[i], i + 1, ", selected" if i == 0 else ""]
+		if button.text != TAB_TITLES[i] or button.accessibility_name != want or button.accessibility_description.is_empty() \
+				or button.focus_mode != Control.FOCUS_ALL or button.size.y < UiStyle.SIZE_TAB - 0.5:
+			named = false
+			print("        %s: '%s' / '%s' / %.0f px" % [button.name, button.text, button.accessibility_name, button.size.y])
+	_check(named, "each tab is a focusable 44 px button named 'Title, tab i of 6' (selected on the shown one) and described")
+	var pages_ok: bool = true
+	for i: int in PAGE_NAMES.size():
+		var page: Control = _find(PAGE_NAMES[i]) as Control
+		if page == null or page.visible != (i == 0):
+			pages_ok = false
+	_check(pages_ok, "one page per tab, only the selected one shown")
+	_check(_find("TabReadout") != null and (_find("TabReadout") as Label).text.begins_with("01 / 06"), "the header readout shows the tab number (%s)" % (_find("TabReadout") as Label).text)
+	var hint: Label = _find("KeyHint") as Label
+	_check(hint != null and hint.text.contains("Ctrl+Tab and Ctrl+Shift+Tab switch tabs"), "the key hint names the tab keys")
+
+
+func _test_keyboard() -> void:
+	print("\n--- keyboard ---")
+	await _ctrl_key(KEY_TAB)
+	_check(_tab() == &"motion" and _focus_name() == "MotionTab", "Ctrl+Tab selects the next tab and focuses it (%s, %s)" % [_tab(), _focus_name()])
+	_check(_last_announcement().begins_with("Motion & time, tab 2 of 6"), "the switch is announced (%s)" % _last_announcement())
+	_check((_find("MotionTab") as Button).accessibility_name.ends_with("selected") and not (_find("DisplayTab") as Button).accessibility_name.ends_with("selected"), "only the selected tab is named 'selected'")
+	await _ctrl_key(KEY_TAB, true)
+	_check(_tab() == &"display", "Ctrl+Shift+Tab goes back (%s)" % _tab())
+	await _ctrl_key(KEY_TAB, true)
+	_check(_tab() == &"progress", "Ctrl+Shift+Tab from the first tab wraps to the last (%s)" % _tab())
+	await _ctrl_key(KEY_TAB)
+	_check(_tab() == &"display", "Ctrl+Tab from the last tab wraps to the first (%s)" % _tab())
+	await _ctrl_key(KEY_PAGEDOWN)
+	_check(_tab() == &"motion", "Ctrl+Page Down selects the next tab (%s)" % _tab())
+	await _ctrl_key(KEY_PAGEUP)
+	_check(_tab() == &"display", "Ctrl+Page Up selects the previous tab (%s)" % _tab())
+
+	await _tap(&"ui_right")
+	_check(_focus_name() == "MotionTab" and _tab() == &"motion", "Right on the tab bar selects the next tab (%s, %s)" % [_focus_name(), _tab()])
+	await _tap(&"ui_left")
+	await _tap(&"ui_left")
+	_check(_focus_name() == "ProgressTab" and _tab() == &"progress", "Left on the tab bar wraps (%s, %s)" % [_focus_name(), _tab()])
+	await _tap(&"ui_right")
+	await _tap(&"ui_right")
+	await _tap(&"ui_right")
+	_check(_tab() == &"sound", "back on Sound (%s)" % _tab())
+	await _tap(&"ui_down")
+	_check(_focus_name() == "MuteToggle", "Down from the tab enters the page (%s)" % _focus_name())
+	await _tap(&"ui_up")
+	_check(_focus_name() == "SoundTab", "Up from the first setting returns to the tab (%s)" % _focus_name())
+	await _tap(&"ui_up")
+	_check(_focus_name() == "BackButton", "Up from the tab bar reaches Back (%s)" % _focus_name())
+	await _tap(&"ui_down")
+	_check(_focus_name() == "SoundTab", "Down from Back reaches the selected tab (%s)" % _focus_name())
+	await _tap(&"ui_up")
+	await _tap(&"ui_up")
+	_check(_focus_name() == "MusicVolumeSlider", "Up from Back reaches the last setting of the page (%s)" % _focus_name())
+
+	# A capture holds the keyboard: Ctrl+Tab does not switch tabs then.
+	_screen().call(&"select_tab", &"controls")
+	await _frames(2)
+	var change: Button = _find("Change_rotate_operator") as Button
+	change.grab_focus()
+	change.emit_signal(&"pressed")
+	await _frames(2)
+	_check(bool(_screen().call(&"is_capturing_key")), "Change starts a key capture")
+	await _ctrl_key(KEY_TAB)
+	_check(_tab() == &"controls", "Ctrl+Tab during a capture does not switch tabs (%s)" % _tab())
+	_screen().call(&"cancel_key_capture")
+	await _frames(2)
+
+
+func _test_fit() -> void:
+	print("\n--- fit at 1280x720 ---")
+	for scale: float in [1.0, 2.0]:
+		_settings.set(&"font_scale", scale)
+		_settings.emit_signal(&"setting_changed", &"font_scale", scale)
+		await _frames(3)
+		for i: int in TAB_NAMES.size():
+			_screen().call(&"select_tab", i)
+			await _frames(3)
+			var back_ok: bool = _on_screen(_find("BackButton") as Control)
+			var tab_ok: bool = _on_screen(_find(TAB_NAMES[i]) as Control)
+			var room: float = _scroll_room()
+			var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
+			_check(back_ok and tab_ok and scroll.follow_focus, "%s at %.1f: Back and its tab on screen, follow_focus on (scroll room %.0f px)" % [TAB_TITLES[i], scale, room])
+			if is_equal_approx(scale, 1.0) and i != 4:
+				_check(room <= 0.5, "%s fits at font scale 1.0 without scrolling (%.0f px over)" % [TAB_TITLES[i], room])
+		var header_ok: bool = true
+		for name: String in TAB_NAMES:
+			if not _on_screen(_find(name) as Control):
+				header_ok = false
+		_check(header_ok, "every tab button is on screen at font scale %.1f" % scale)
+	_settings.set(&"font_scale", 1.0)
+	_settings.emit_signal(&"setting_changed", &"font_scale", 1.0)
+	await _frames(3)
+
+
+func _test_hidden_focus_and_confirm() -> void:
+	print("\n--- focus into a hidden page, leaving Progress ---")
+	_screen().call(&"select_tab", &"display")
+	await _frames(2)
+	(_find("MuteToggle") as Control).grab_focus()
+	await _frames(2)
+	_check(_tab() == &"sound" and (_find("SoundSection") as Control).visible, "focus moved into the hidden Sound page selects its tab (%s)" % _tab())
+
+	_screen().call(&"select_tab", &"progress")
+	await _frames(2)
+	(_find("ResetButton") as Button).emit_signal(&"pressed")
+	await _frames(2)
+	_check(bool(_screen().call(&"is_reset_confirmation_open")) and _focus_name() == "CancelResetButton", "Reset progress asks first (%s)" % _focus_name())
+	await _ctrl_key(KEY_TAB)
+	_check(_tab() == &"display" and not bool(_screen().call(&"is_reset_confirmation_open")), "leaving Progress closes the question unanswered")
+	_check((_find("StatusLabel") as Label).text.begins_with("Reset cancelled"), "the status says the reset was cancelled")
+
+
+func _test_memory() -> void:
+	print("\n--- session memory ---")
+	_screen().call(&"select_tab", &"controls")
+	await _frames(2)
+	_events.emit_signal(&"navigate", &"title", {})
+	await _frames(3)
+	await _open_settings()
+	_check(_tab() == &"controls", "opening the settings again shows the tab selected last (%s)" % _tab())
+	_check(_focus_name() == "Change_ui_up", "the focus starts on that tab's first setting (%s)" % _focus_name())
+	_screen().call(&"select_tab", &"display")
+	await _frames(2)

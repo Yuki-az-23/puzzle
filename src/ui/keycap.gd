@@ -5,14 +5,14 @@ extends Texture2D
 ##     const Keycap := preload("res://src/ui/keycap.gd")
 ##
 ## THE LOOK
-##   A rounded box with an outline and a thicker bottom edge (a raised key),
-##   holding the key name in the keycap face: font(), a bold monospace system
-##   font (Menlo, Consolas, DejaVu Sans Mono...) with wider letter spacing.
-##   Where no such font exists (the web export: SystemFont falls back to the
-##   default font) the default font is made heavier and wider instead, so the
-##   key still reads differently from the label next to it. The size follows
-##   the font scale (ThemePalette.font_size), the colours follow high
-##   contrast (ThemePalette.text(); a 2 px outline in high contrast).
+##   A chamfered box (ChamferStyleBox, small 45-degree cuts) with an outline
+##   and a raised bottom edge, holding the key name in the keycap face:
+##   font(), JetBrains Mono Bold (UiStyle.mono_font(700), bundled, so it is
+##   the same on every platform, the web included) with a little extra letter
+##   spacing, so the key reads differently from the Space Grotesk label next
+##   to it. The size follows the font scale (ThemePalette.font_size), the
+##   colours follow high contrast (UiStyle tokens surface.hover / text.primary;
+##   a black cap with a 2 px outline in high contrast).
 ##
 ## AS A TEXTURE (this script)
 ##   A Keycap is a Texture2D that draws itself, so it works as a Button icon
@@ -47,14 +47,11 @@ extends Texture2D
 ##   tray corners, the tutorial caption).
 
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
+const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const Self := preload("res://src/ui/keycap.gd")
 
-## Monospace faces tried for the keycap face, best first.
-const MONO_FONTS: PackedStringArray = [
-	"Menlo", "SF Mono", "Consolas", "Cascadia Mono", "DejaVu Sans Mono",
-	"Liberation Mono", "Noto Sans Mono", "Ubuntu Mono", "Courier New", "monospace",
-]
 ## Key size before the font scale, when nothing else is asked for.
 const DEFAULT_BASE_SIZE: int = 14
 ## Metadata on a Button: the Keycap it shows (set_button_key()).
@@ -65,8 +62,6 @@ const META_TOOLTIP: StringName = &"keycap_tooltip"
 const CAP_TOKEN: String = "{cap:"
 
 static var _font: Font = null
-static var _font_is_mono: bool = false
-static var _force_fallback: bool = false
 
 ## The action whose key is shown (&"" = show `fixed_text`).
 var action: StringName = &""
@@ -178,41 +173,17 @@ func _draw_rect_region(to_canvas_item: RID, rect: Rect2, _src_rect: Rect2, modul
 # The look (static)
 # ----------------------------------------------------------------------------
 
-## The keycap face: a bold monospace system font with wider spacing, or the
-## default font made heavier and wider where no monospace font is found.
+## The keycap face: JetBrains Mono Bold with 1 px extra letter spacing
+## (the engine default font when the bundled font cannot be loaded).
 static func font() -> Font:
 	if _font != null:
 		return _font
+	var base: Font = UiStyle.mono_font(UiStyle.WEIGHT_BOLD)
 	var variation: FontVariation = FontVariation.new()
-	var fallback_name: String = ThemeDB.fallback_font.get_font_name()
-	var system: SystemFont = SystemFont.new()
-	system.font_names = MONO_FONTS
-	system.font_weight = 700
-	system.fallbacks = [ThemeDB.fallback_font]
-	var found: String = system.get_font_name()
-	_font_is_mono = not _force_fallback and not OS.has_feature("web") and not found.is_empty() and found != fallback_name
-	if _font_is_mono:
-		variation.base_font = system
-		variation.spacing_glyph = 1
-	else:
-		variation.base_font = ThemeDB.fallback_font
-		variation.variation_embolden = 0.9
-		variation.spacing_glyph = 2
+	variation.base_font = base
+	variation.spacing_glyph = 1
 	_font = variation
 	return _font
-
-
-## True when font() found a monospace system font (false on the web).
-static func has_mono_font() -> bool:
-	font()
-	return _font_is_mono
-
-
-## Makes font() use the web look (the heavier, wider default font) even
-## where a monospace font exists. For tests and visual checks only.
-static func use_fallback_face(on: bool) -> void:
-	_force_fallback = on
-	_font = null
 
 
 ## Size of a cap holding `text` at `font_px`: at least square, padded.
@@ -230,19 +201,16 @@ static func draw_cap(canvas: RID, rect: Rect2, text: String, font_px: int, modul
 		return
 	var hc: bool = ThemePalette.high_contrast()
 	var ink: Color = ThemePalette.text() * modulate
-	var fill: Color = (Color("#000000") if hc else Color("#262a52")) * modulate
+	var fill: Color = UiStyle.color(&"surface.panel" if hc else &"surface.hover") * modulate
 	var edge: int = 2 if hc else 1
-	var box: StyleBoxFlat = StyleBoxFlat.new()
-	box.bg_color = fill
-	box.border_color = ink
-	box.set_border_width_all(edge)
-	box.border_width_bottom = edge + maxi(2, roundi(float(font_px) * 0.16))
-	box.set_corner_radius_all(maxi(3, roundi(float(font_px) * 0.28)))
-	box.anti_aliasing = true
-	box.draw(canvas, rect)
+	var raise: int = maxi(2, roundi(float(font_px) * 0.16))
+	var box: ChamferStyleBox = UiStyle.box(fill, ink, edge, clampf(roundf(float(font_px) * 0.28), 3.0, UiStyle.CUT_M), 0.0, 0.0)
+	box.bottom_edge = raise
+	# The raised edge is drawn below the box, so the box leaves room for it.
+	box.draw(canvas, Rect2(rect.position, rect.size - Vector2(0.0, float(raise))))
 	var face: Font = font()
 	var width: float = face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_px).x
-	var inner_height: float = rect.size.y - float(box.border_width_bottom - edge)
+	var inner_height: float = rect.size.y - float(raise)
 	var baseline: float = rect.position.y + inner_height * 0.5 + (face.get_ascent(font_px) - face.get_descent(font_px)) * 0.5
 	var origin: Vector2 = Vector2(rect.position.x + (rect.size.x - width) * 0.5, baseline).round()
 	face.draw_string(canvas, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_px, ink)
@@ -294,7 +262,7 @@ static func set_button_key(button: Button, key_text: String, p_base_size: int = 
 	button.icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	button.vertical_icon_alignment = VERTICAL_ALIGNMENT_CENTER
 	button.expand_icon = false
-	button.add_theme_constant_override(&"h_separation", maxi(6, roundi(float(ThemePalette.font_size(10)))))
+	button.add_theme_constant_override(&"h_separation", maxi(6, UiStyle.px(10)))
 	# The icon colours tint the cap: full strength, faded when disabled.
 	for state: StringName in [&"icon_normal_color", &"icon_hover_color", &"icon_pressed_color", &"icon_hover_pressed_color", &"icon_focus_color"]:
 		button.add_theme_color_override(state, Color.WHITE)

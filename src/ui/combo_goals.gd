@@ -24,6 +24,7 @@ extends Control
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
 
 const BASE_FONT: int = 14
 const HEADING_FONT: int = 12
@@ -178,7 +179,7 @@ func _draw() -> void:
 		draw_string(face, Vector2(rect.position.x + mark + 6.0, rect.position.y + baseline), GameTypes.combo_name(combo_id),
 			HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_px, ThemePalette.good() if finished else ThemePalette.text())
 	if has_focus():
-		draw_rect(Rect2(Vector2(-3.0, -3.0), size + Vector2(6.0, 6.0)), ThemePalette.focus(), false, 2.0)
+		UiStyle.focus_box(UiStyle.CUT_S).draw(get_canvas_item(), Rect2(Vector2.ZERO, size))
 
 
 func _draw_mark(center: Vector2, radius: float, finished: bool) -> void:

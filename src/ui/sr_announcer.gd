@@ -12,7 +12,9 @@ extends CanvasLayer
 ## Announcements made while the setting is off are dropped.
 ##
 ## For testing, `toast_enabled` shows every announcement as text at the
-## bottom of the screen for a few seconds. The choice is stored in
+## bottom of the screen for a few seconds, on a UiStyle note plate (tokens
+## and type scale; restyled when contrast, colour-blind mode or font scale
+## change). The choice is stored in
 ## SaveManager ("accessibility" / "announcement_toast"). Other code finds this
 ## node through the group "sr_announcer".
 
@@ -22,12 +24,12 @@ signal announced(text: String)
 const SettingsScript := preload("res://src/autoload/settings_manager.gd")
 const GameEventsScript := preload("res://src/autoload/game_events.gd")
 const SaveScript := preload("res://src/levels/save_manager.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
 
 const GROUP: StringName = &"sr_announcer"
 const SAVE_SECTION: String = "accessibility"
 const SAVE_KEY_TOAST: String = "announcement_toast"
 const TOAST_SEC: float = 4.0
-const TOAST_FONT_SIZE: int = 18
 
 ## Creates the hidden live region once, then swaps its text. Clearing first
 ## makes screen readers repeat a message that is identical to the last one.
@@ -196,21 +198,17 @@ func _build_toast() -> void:
 	_style_toast()
 
 
+## The toast in the Synth Console look: a UiStyle "note" plate (chamfered,
+## accent edge, its own values in high contrast and the colour-blind modes),
+## Space Grotesk at the body step of the type scale (never under 12 px).
 func _style_toast() -> void:
-	var hc: bool = _settings != null and _settings.high_contrast_mode
-	var scale: float = _settings.font_scale if _settings != null else 1.0
-	var box: StyleBoxFlat = StyleBoxFlat.new()
-	box.bg_color = Color("000000") if hc else Color("10102a")
-	box.border_color = Color("ffffff") if hc else Color("34d399")
-	box.set_border_width_all(2)
-	box.set_corner_radius_all(8)
-	box.content_margin_left = 16.0
-	box.content_margin_right = 16.0
-	box.content_margin_top = 10.0
-	box.content_margin_bottom = 10.0
-	_toast_panel.add_theme_stylebox_override(&"panel", box)
-	_toast_label.add_theme_color_override(&"font_color", Color("ffffff") if hc else Color("e8eaf2"))
-	_toast_label.add_theme_font_size_override(&"font_size", maxi(8, roundi(TOAST_FONT_SIZE * scale)))
+	var plate: StyleBox = UiStyle.panel_box(&"note")
+	plate.content_margin_left = float(UiStyle.SPACE_4)
+	plate.content_margin_right = float(UiStyle.SPACE_4)
+	_toast_panel.add_theme_stylebox_override(&"panel", plate)
+	_toast_label.add_theme_color_override(&"font_color", UiStyle.color(&"text.primary"))
+	_toast_label.add_theme_font_override(&"font", UiStyle.font(UiStyle.WEIGHT_MEDIUM))
+	_toast_label.add_theme_font_size_override(&"font_size", UiStyle.type_px(&"label"))
 
 
 func _show_toast(text: String) -> void:
@@ -229,7 +227,7 @@ func _hide_toast() -> void:
 
 
 func _on_setting_changed(key: StringName, _value: Variant) -> void:
-	if key == SettingsScript.SETTING_HIGH_CONTRAST or key == SettingsScript.SETTING_FONT_SCALE:
+	if key == SettingsScript.SETTING_HIGH_CONTRAST or key == SettingsScript.SETTING_FONT_SCALE or key == SettingsScript.SETTING_COLOR_BLIND_MODE:
 		_style_toast()
 	elif key == SettingsScript.SETTING_SR_ANNOUNCEMENTS and not _announcements_on():
 		_hide_toast()

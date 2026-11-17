@@ -24,6 +24,7 @@ extends Control
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
 const TutorialData := preload("res://src/levels/tutorial_data.gd")
 const Particle := preload("res://src/particles/particle.gd")
 const OperatorView := preload("res://src/operators/operator_view.gd")
@@ -39,7 +40,6 @@ const BASE_FONT_SIZE: int = 30
 ## stay within MAX_LINES lines.
 const MIN_SHRINK: float = 0.6
 const MAX_LINES: int = 3
-const COMBO_COLOR: Color = Color("#fbbf24")
 
 const NEVER: float = 1.0e9
 
@@ -218,7 +218,7 @@ static func kind_color(kind: StringName) -> Color:
 		&"good":
 			return ThemePalette.good()
 		&"combo":
-			return COMBO_COLOR
+			return UiStyle.color(&"status.warn")
 	return ThemePalette.text()
 
 
@@ -252,14 +252,14 @@ static func draw_kind_icon(canvas: CanvasItem, kind: StringName, center: Vector2
 		Particle.draw_icon(canvas, center, half * 0.8, particle_type, GameTypes.ParticleState.DRIFTING, "", alpha)
 		return
 	var stroke: float = maxf(2.0, extent * 0.13)
-	var ink: Color = Color(1.0, 1.0, 1.0, alpha)
+	var ink: Color = Color(UiStyle.color(&"text.primary"), alpha)
 	match kind:
 		&"wall":
 			var wall: Rect2 = Rect2(center - Vector2(half, half) * 0.86, Vector2(extent, extent) * 0.86)
 			var fill: Color = ThemePalette.wall()
 			fill.a = alpha
 			canvas.draw_rect(wall, fill, true)
-			var dark: Color = Color(0.0, 0.0, 0.0, 0.55 * alpha)
+			var dark: Color = Color(UiStyle.color(&"bg.base"), 0.55 * alpha)
 			var row: float = wall.size.y / 3.0
 			for i: int in range(1, 3):
 				canvas.draw_line(Vector2(wall.position.x, wall.position.y + row * float(i)), Vector2(wall.end.x, wall.position.y + row * float(i)), dark, 2.0)
@@ -476,5 +476,5 @@ func _draw() -> void:
 
 func _draw_text(face: Font, origin: Vector2, text: String, font_px: int, color: Color, outline: int) -> void:
 	if outline > 0:
-		draw_string_outline(face, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_px, outline, Color(0.0, 0.0, 0.0, color.a))
+		draw_string_outline(face, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_px, outline, Color(UiStyle.color(&"bg.base"), color.a))
 	draw_string(face, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_px, color)
