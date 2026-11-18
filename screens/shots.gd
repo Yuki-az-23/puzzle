@@ -8,8 +8,9 @@ extends SceneTree
 ## Runs res://src/main/main.tscn with the real autoloads and visits every
 ## screen at font scales 0.8, 1.0, 1.5 and 2.0, in normal and in high
 ## contrast (reduced motion on, so every picture is still):
-##   title, level select, settings (each of its six tabs), a board level
-##   (planning, --level, default 25), the result screen of three attempts
+##   the creator splash, title, level select, settings (each of its six
+##   tabs), a board level (planning, --level, default 25), the result
+##   screen of three attempts
 ##   (each with an analysis: a failure, a win below 3 stars and a 3-star win;
 ##   both tabs, Summary and What went wrong, where the screen has them: a
 ##   3-star win has only Summary), and every step of a tutorial (--tutorial,
@@ -70,6 +71,7 @@ const MAX_TUTORIAL_STEPS: int = 12
 const SETTINGS_TABS: Array[StringName] = [&"display", &"motion", &"sound", &"screen_reader", &"controls", &"progress"]
 ## ScrollContainer names that may scroll vertically, per screen kind.
 const SCROLL_OK: Dictionary = {
+	&"splash": [],
 	&"title": [],
 	&"level_select": ["Scroll"],
 	&"settings": ["Scroll"],
@@ -230,7 +232,7 @@ func _run() -> void:
 		if not _only_matched.has(part):
 			unmatched.append(part)
 	if not unmatched.is_empty():
-		print("FAIL  --only %s matched no shot (names: title, level_select, settings_<tab>, game_level_NN, result_<fail|win|win3>_<summary|mistakes>, tutorial_level_NN_step_N)" % ",".join(unmatched))
+		print("FAIL  --only %s matched no shot (names: splash, title, level_select, settings_<tab>, game_level_NN, result_<fail|win|win3>_<summary|mistakes>, tutorial_level_NN_step_N)" % ",".join(unmatched))
 		quit(253)
 		return
 	quit(mini(_short, 250))
@@ -292,6 +294,9 @@ func _screen() -> Control:
 
 
 func _visit_all() -> void:
+	if _wanted("splash"):
+		await _navigate(&"splash")
+		await _shoot("splash", &"splash")
 	if _wanted("title"):
 		await _navigate(&"title")
 		await _shoot("title", &"title")

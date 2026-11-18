@@ -1,0 +1,315 @@
+extends Control
+## Creator splash: a short personal note from the game's creator, shown once
+## when the game starts, before the title screen (Main decides when; see
+## "The splash" in the header of src/main/main.gd). It recommends playing
+## with headphones, somewhere quiet, under a blanket, next to a
+## black-and-white drawing of exactly that (src/ui/blanket_illustration.gd).
+##
+## CONTINUING
+##   One press continues to the title screen: the Continue button (click, tap,
+##   or Confirm on it; it has the focus from the start), Confirm (ui_accept)
+##   anywhere, Escape (ui_cancel), or a system / browser back request
+##   (handle_back()). Nothing advances on a timer: a screen-reader user gets
+##   all the time they need. The button shows the Confirm key as a keycap and
+##   follows rebinding.
+##
+## GENTLE (the game promises a gentle experience)
+##   The screen plays no sound when it opens and nothing flashes. The only
+##   motion is the slow breath of the drawing's screen glow, which is off
+##   under reduced motion and in high contrast (BlanketIllustration).
+##
+## ACCESSIBILITY
+##   The focus starts on Continue (set silently, no focus tick). The whole
+##   note is announced through GameEvents.announce (spoken_text()): the
+##   signature, the heading, the lines and how to continue. The drawing has
+##   its description in words. The button's accessibility_description names
+##   its key as text.
+##
+## LOOK AND FIT
+##   Everything comes from the UiStyle Theme that Main sets (type variations,
+##   the chamfered panel, the primary button), so contrast, colour-blind mode
+##   and font scale follow live. The screen never scrolls. _fit() tries the
+##   arrangements of _candidates() in order and keeps the first whose panel
+##   fits the window (fit_index, fit_stacked, fit_side): the drawing beside
+##   the text at ILLUSTRATION_SIDES from the largest down, then the drawing
+##   stacked above the text at STACKED_SIDES (stacked first on a window that
+##   is taller than wide), each first with the heading at the "title" step
+##   and then at the "heading" step. The text column is as wide as TEXT_WIDTH
+##   x font scale or as the window allows, and its lines wrap. With these the
+##   note fits 1280x720 and 960x540 (compact, UiStyle.is_compact(): smaller
+##   gaps and a 44 px button) at every font scale from 0.8 to 2.0; Continue
+##   stays at least 44 px tall and no text goes below UiStyle.MIN_TEXT_PX.
+
+const Shell := preload("res://src/main/main.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
+const Keycap := preload("res://src/ui/keycap.gd")
+const KeyBindings := preload("res://src/systems/key_bindings.gd")
+const BlanketIllustration := preload("res://src/ui/blanket_illustration.gd")
+
+const HEADING: String = "Best with headphones"
+const LINES: PackedStringArray = [
+	"This game is made of sound as much as light.",
+	"Find a quiet spot. A blanket helps.",
+	"Take your time. You can rest whenever you like.",
+]
+const SIGNATURE: String = "A note from the game's creator"
+const CONTINUE: String = "Continue"
+
+## Width of the text column at font scale 1.0.
+const TEXT_WIDTH: float = 440.0
+## The narrowest text column an arrangement may leave.
+const TEXT_WIDTH_MIN: float = 220.0
+const BUTTON_WIDTH: float = 200.0
+## Sizes of the (square) drawing, in the order tried: beside the text, and
+## stacked above it.
+const ILLUSTRATION_SIDES: Array[float] = [280.0, 240.0, 200.0, 168.0, 136.0, 112.0, 96.0]
+const STACKED_SIDES: Array[float] = [200.0, 160.0, 128.0, 96.0]
+## Heading type steps, in the order tried.
+const HEADING_STEPS: Array[StringName] = [&"title", &"heading"]
+
+var _frame: MarginContainer = null
+var _panel: PanelContainer = null
+var _layout: BoxContainer = null
+var _illustration: BlanketIllustration = null
+var _text_column: VBoxContainer = null
+var _heading: Label = null
+var _lines: Array[Label] = []
+var _signature: Label = null
+var _continue_button: Button = null
+var _leaving: bool = false
+
+## What _fit() chose last: the index into _candidates(), whether the drawing
+## is stacked above the text, and the drawing's side in px.
+var fit_index: int = 0
+var fit_stacked: bool = false
+var fit_side: float = 0.0
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	accessibility_name = SIGNATURE
+	_build()
+	_refresh_key()
+	resized.connect(_fit)
+	_fit()
+	var settings_node: Shell.SettingsScript = Shell.settings()
+	if settings_node != null:
+		settings_node.setting_changed.connect(_on_setting_changed)
+		settings_node.key_bindings_changed.connect(_on_bindings_changed)
+	Shell.focus_silently(_continue_button)
+	Shell.announce(spoken_text())
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_echo():
+		return
+	if event.is_action_pressed(&"ui_accept") or event.is_action_pressed(&"ui_cancel"):
+		get_viewport().set_input_as_handled()
+		continue_to_title()
+
+
+## Main's "back" (Android back, browser back): the same as Continue.
+func handle_back() -> bool:
+	continue_to_title()
+	return true
+
+
+## Leaves for the title screen (once; later calls do nothing).
+func continue_to_title() -> void:
+	if _leaving:
+		return
+	_leaving = true
+	Shell.go_to(Shell.SCREEN_TITLE, {})
+
+
+## The whole note as one run of sentences for screen readers, with the keys
+## of Confirm as they are bound right now.
+static func spoken_text() -> String:
+	var keys: String = KeyBindings.keys_text(KeyBindings.ACCEPT)
+	var how: String = "Activate Continue to go on." if keys.is_empty() else "Press %s to continue." % keys
+	return "%s. %s. %s %s" % [SIGNATURE, HEADING, " ".join(LINES), how]
+
+
+## A Theme-styled label that wraps inside the text column.
+static func _label(text: String, variation: StringName) -> Label:
+	var label: Label = Label.new()
+	label.text = text
+	label.theme_type_variation = variation
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	return label
+
+
+func _build() -> void:
+	var center: CenterContainer = CenterContainer.new()
+	center.name = "Center"
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	_frame = MarginContainer.new()
+	_frame.name = "Frame"
+	center.add_child(_frame)
+
+	_panel = PanelContainer.new()
+	_panel.name = "NotePanel"
+	_panel.theme_type_variation = UiStyle.PANEL_CHAMFER
+	_frame.add_child(_panel)
+
+	_layout = BoxContainer.new()
+	_layout.name = "Layout"
+	_layout.alignment = BoxContainer.ALIGNMENT_CENTER
+	_panel.add_child(_layout)
+
+	_illustration = BlanketIllustration.new()
+	_illustration.name = "Illustration"
+	_illustration.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_illustration.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_layout.add_child(_illustration)
+
+	_text_column = VBoxContainer.new()
+	_text_column.name = "TextColumn"
+	_text_column.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_layout.add_child(_text_column)
+
+	_heading = _label(HEADING, UiStyle.HEADER_TITLE)
+	_heading.name = "Heading"
+	_text_column.add_child(_heading)
+
+	for i: int in LINES.size():
+		var line: Label = _label(LINES[i], UiStyle.LABEL_BODY)
+		line.name = "Line_%d" % i
+		_text_column.add_child(line)
+		_lines.append(line)
+
+	_signature = _label(SIGNATURE, UiStyle.LABEL_MUTED)
+	_signature.name = "Signature"
+	_text_column.add_child(_signature)
+
+	# A Shell button (sounds, accessibility, 44 px target) with the Theme's
+	# primary look, as on the title screen.
+	_continue_button = Shell.make_button(CONTINUE, &"button", "")
+	_continue_button.name = "ContinueButton"
+	_continue_button.remove_meta(Shell.META_FONT)
+	_continue_button.remove_meta(Shell.META_KIND)
+	_continue_button.theme_type_variation = UiStyle.BUTTON_PRIMARY
+	_continue_button.pressed.connect(continue_to_title)
+	_text_column.add_child(_continue_button)
+
+
+## The Continue button's keycap and its spoken shortcut, for the keys bound
+## right now.
+func _refresh_key() -> void:
+	var key: String = KeyBindings.label(KeyBindings.ACCEPT)
+	Keycap.set_button_key(_continue_button, key)
+	_continue_button.accessibility_name = CONTINUE
+	var shortcut: String = "" if key.is_empty() else " Shortcut: %s." % key
+	_continue_button.accessibility_description = "Opens the title screen.%s" % shortcut
+	_continue_button.tooltip_text = "Opens the title screen."
+
+
+## Every arrangement _fit() may use for a window of `view`, in the order
+## tried, as [stacked: bool, side: float, heading step: StringName].
+static func _candidates(view: Vector2) -> Array[Array]:
+	var beside: Array[Array] = []
+	var stacked: Array[Array] = []
+	for step: StringName in HEADING_STEPS:
+		for side: float in ILLUSTRATION_SIDES:
+			beside.append([false, side, step])
+		for side: float in STACKED_SIDES:
+			stacked.append([true, side, step])
+	var all: Array[Array] = []
+	if view.y > view.x:
+		all.append_array(stacked)
+		all.append_array(beside)
+	else:
+		all.append_array(beside)
+		all.append_array(stacked)
+	return all
+
+
+## Picks the first arrangement that fits the window (see LOOK AND FIT); the
+## last one when none does.
+func _fit() -> void:
+	if _layout == null:
+		return
+	var view: Vector2 = get_viewport_rect().size if size.x < 1.0 else size
+	var candidates: Array[Array] = _candidates(view)
+	var chosen: int = candidates.size() - 1
+	var fits: bool = false
+	for i: int in candidates.size():
+		if _apply(view, candidates[i]):
+			chosen = i
+			fits = true
+			break
+	if not fits:
+		_apply(view, candidates[chosen])
+	fit_index = chosen
+	var picked: Array = candidates[chosen]
+	fit_stacked = picked[0]
+	fit_side = picked[1]
+
+
+## Lays the screen out as `candidate` for a window of `view`. Returns true
+## when the panel then fits the window in both directions.
+func _apply(view: Vector2, candidate: Array) -> bool:
+	var stacked: bool = candidate[0]
+	var side: float = candidate[1]
+	var step: StringName = candidate[2]
+	var compact: bool = UiStyle.is_compact(view)
+	var edge: int = UiStyle.SPACE_1 if compact else UiStyle.SPACE_3
+	for margin: StringName in [&"margin_left", &"margin_right", &"margin_top", &"margin_bottom"]:
+		_frame.add_theme_constant_override(margin, edge)
+	var gap: int = UiStyle.SPACE_3 if compact else UiStyle.SPACE_6
+	var text_gap: int = UiStyle.SPACE_1 if compact else UiStyle.SPACE_3
+	_layout.vertical = stacked
+	_layout.add_theme_constant_override(&"separation", gap)
+	_text_column.add_theme_constant_override(&"separation", text_gap)
+	_illustration.side = side
+
+	_heading.add_theme_font_size_override(&"font_size", UiStyle.type_px(step))
+	var align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_CENTER if stacked else HORIZONTAL_ALIGNMENT_LEFT
+	var labels: Array[Label] = [_heading, _signature]
+	labels.append_array(_lines)
+	for label: Label in labels:
+		label.horizontal_alignment = align
+	_continue_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if stacked else Control.SIZE_SHRINK_BEGIN
+	_continue_button.custom_minimum_size = Vector2(BUTTON_WIDTH, UiStyle.COMPACT_BUTTON_PRIMARY if compact else UiStyle.SIZE_BUTTON_PRIMARY)
+
+	var box: StyleBox = _panel.get_theme_stylebox(&"panel")
+	var pad: Vector2 = box.get_minimum_size() if box != null else Vector2.ZERO
+	var room: Vector2 = view - Vector2(2.0 * float(edge), 2.0 * float(edge)) - pad
+	var text_room: float = room.x if stacked else room.x - side - float(gap)
+	var text_width: float = floorf(minf(TEXT_WIDTH * maxf(1.0, UiStyle.font_scale()), text_room))
+	var wide_enough: bool = text_width >= TEXT_WIDTH_MIN
+	text_width = maxf(text_width, minf(TEXT_WIDTH_MIN, maxf(8.0, text_room)))
+	# The wrapping labels take their height from their width: give them the
+	# width the column will have, then read the height they need.
+	var text_height: float = 0.0
+	var parts: int = 0
+	for child: Node in _text_column.get_children():
+		var part: Control = child as Control
+		if part == null or not part.visible:
+			continue
+		if part is Label:
+			part.custom_minimum_size = Vector2(text_width, 0.0)
+			part.size = Vector2(text_width, part.size.y)
+			part.update_minimum_size()
+		text_height += part.get_combined_minimum_size().y
+		parts += 1
+	text_height += float(maxi(0, parts - 1) * text_gap)
+	var button_width: float = _continue_button.get_combined_minimum_size().x
+	var needed: Vector2 = Vector2.ZERO
+	if stacked:
+		needed = Vector2(maxf(side, maxf(text_width, button_width)), side + float(gap) + text_height)
+	else:
+		needed = Vector2(side + float(gap) + maxf(text_width, button_width), maxf(side, text_height))
+	return wide_enough and needed.x <= room.x + 0.5 and needed.y <= room.y + 0.5
+
+
+func _on_setting_changed(_key: StringName, _value: Variant) -> void:
+	_refresh_key()
+	_fit.call_deferred()
+
+
+func _on_bindings_changed(_action: StringName) -> void:
+	_refresh_key()

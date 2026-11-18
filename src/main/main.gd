@@ -19,8 +19,18 @@ extends Control
 ##                       (AttemptAnalysis result, for "What went wrong"),
 ##                       timing: Dictionary (WaveClock.summary(), spec 15.14)}
 ##   &"settings"        {return_to: StringName, return_params: Dictionary}
+##   &"splash"          {}  the creator's note (src/menus/creator_splash.gd)
 ## An unknown screen, or one whose scene is missing or broken, logs a warning
 ## and shows the title screen instead.
+##
+## The splash: the first screen is start_screen(). It is the creator splash
+## when Main was launched as the game, that is when Main is the tree's
+## current scene (the project's main scene, or a change_scene_to_file() to
+## main.tscn), and `show_splash` is true (the default). A Main that a test
+## or tool instantiates and adds to the tree itself is not the current
+## scene and starts on the title screen, as it always did. Nothing navigates
+## to the splash afterwards, so it is shown once per launch; "back" on it
+## leads to the title.
 ##
 ## The switch itself is synchronous: when navigate returns, the new screen is
 ## in the tree and `current_screen` points at it. The old screen is hidden,
@@ -75,10 +85,12 @@ const SCREEN_LEVEL_SELECT: StringName = &"level_select"
 const SCREEN_GAME: StringName = &"game"
 const SCREEN_LEVEL_COMPLETE: StringName = &"level_complete"
 const SCREEN_SETTINGS: StringName = &"settings"
+const SCREEN_SPLASH: StringName = &"splash"
 
 ## Screen id -> scene path. Scenes are loaded at runtime with load(), so a
 ## scene another owner has not written yet is not a parse error here.
 const SCREEN_SCENES: Dictionary = {
+	&"splash": "res://src/menus/creator_splash.tscn",
 	&"title": "res://src/menus/title_screen.tscn",
 	&"level_select": "res://src/menus/level_select.tscn",
 	&"game": "res://src/main/game_board.tscn",
@@ -88,6 +100,7 @@ const SCREEN_SCENES: Dictionary = {
 
 ## Where "back" leads when the screen does not handle it itself.
 const BACK_TARGETS: Dictionary = {
+	&"splash": &"title",
 	&"level_select": &"title",
 	&"settings": &"title",
 	&"game": &"level_select",
@@ -122,6 +135,9 @@ var debug_overlay: Node = null
 var announcer: SrAnnouncer = null
 ## The godot-aria bridge (web builds with the addon only), or null.
 var aria_support: Node = null
+## False: never start on the creator splash. Read once, in _ready(), so set
+## it before Main enters the tree (see "The splash" in the header).
+var show_splash: bool = true
 
 var _background: ColorRect = null
 var _fade: ColorRect = null
@@ -147,7 +163,16 @@ func _ready() -> void:
 	# Main decides what "back" does, per screen.
 	get_tree().quit_on_go_back = false
 	_setup_web_back()
-	show_screen(SCREEN_TITLE, {})
+	show_screen(start_screen(), {})
+
+
+## The screen Main opens first: the creator splash when the game was
+## launched (Main is the tree's current scene) and `show_splash` is true,
+## the title screen otherwise.
+func start_screen() -> StringName:
+	if show_splash and is_inside_tree() and get_tree().current_scene == self:
+		return SCREEN_SPLASH
+	return SCREEN_TITLE
 
 
 func _notification(what: int) -> void:
@@ -374,8 +399,9 @@ func _restore_audio_settings() -> void:
 # ----------------------------------------------------------------------------
 
 ## The browser's back button cannot be cancelled, so while a screen other
-## than the title is open Main keeps one extra history entry; going "back"
-## pops that entry (the page stays) and Main treats it as a back request.
+## than the title or the splash is open Main keeps one extra history entry;
+## going "back" pops that entry (the page stays) and Main treats it as a back
+## request.
 func _setup_web_back() -> void:
 	if not OS.has_feature("web"):
 		return
@@ -389,7 +415,7 @@ func _setup_web_back() -> void:
 func _arm_web_history() -> void:
 	if not OS.has_feature("web") or _web_back_callback == null:
 		return
-	if _web_history_armed or current_screen_id == SCREEN_TITLE:
+	if _web_history_armed or current_screen_id == SCREEN_TITLE or current_screen_id == SCREEN_SPLASH:
 		return
 	_web_history_armed = true
 	JavaScriptBridge.eval("try { history.pushState({operatorMatrix: 1}, ''); } catch (e) {}", true)

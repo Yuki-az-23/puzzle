@@ -67,7 +67,13 @@ $GODOT --headless --path . --script res://tests/ui/test_menus_smoke.gd
 $GODOT --headless --path . --script res://tests/ui/test_result_tabs_smoke.gd
 $GODOT --headless --path . --script res://tests/ui/test_settings_tabs_smoke.gd
 
-# Screenshots + layout measurer (style spec 5.4): title, level select, every
+# Creator splash (src/menus/creator_splash.gd): a normal start shows it first,
+# a Main added by a harness starts on the title; Continue / Confirm / Escape /
+# back lead to the title; not shown again; fit at 1280x720 and 960x540, font
+# scales 0.8-2.0, both contrast modes; the drawing's two tokens and its breath
+$GODOT --headless --path . --script res://tests/ui/test_splash_smoke.gd
+
+# Screenshots + layout measurer (style spec 5.4): creator splash, title, level select, every
 # settings tab, a board level, the result screen of three attempts (fail, win
 # below 3 stars, 3-star win; Summary and What went wrong where it has them)
 # and every tutorial step, at font scales 0.8 / 1.0 / 1.5 / 2.0 in both
@@ -77,7 +83,7 @@ $GODOT --headless --path . --script res://tests/ui/test_settings_tabs_smoke.gd
 # no shot). Run it at both sizes: the default 1280x720 and --size 960x540
 # (compact layout). Headless it only measures; with a display it also saves
 # PNGs (default user://shots/). Options after --: --out DIR, --size WxH,
-# --only a,b (shot names: result_win3, mistakes, settings_sound, step_2, ...),
+# --only a,b (shot names: splash, result_win3, mistakes, settings_sound, step_2, ...),
 # --scales a,b, --level N, --tutorial N, --verbose
 $GODOT --headless --path . --script res://screens/shots.gd
 $GODOT --headless --path . --script res://screens/shots.gd -- --size 960x540
@@ -122,7 +128,9 @@ Everything under `src/systems/`, `src/operators/`, `src/grid/grid_manager.gd`, `
 
 ### Screens and the signal bus
 
-`Main` (`src/main/main.gd`) owns the active screen. Screens never reference each other; they call `GameEvents.go_to(screen, params)`, and Main instantiates the scene and calls its optional `setup(params)` **before** it enters the tree. Screen ids and their params are listed at the top of `main.gd`. The second half of `main.gd` is the shared static look of the menu screens, used as `const Shell := preload("res://src/main/main.gd")`.
+`Main` (`src/main/main.gd`) owns the active screen. Screens never reference each other; they call `GameEvents.go_to(screen, params)`, and Main instantiates the scene and calls its optional `setup(params)` **before** it enters the tree. Screen ids and their params are listed at the top of `main.gd`: `&"splash"`, `&"title"`, `&"level_select"`, `&"game"`, `&"level_complete"`, `&"settings"`. The second half of `main.gd` is the shared static look of the menu screens, used as `const Shell := preload("res://src/main/main.gd")`.
+
+**Creator splash.** The first screen is `Main.start_screen()`: the creator's note (`src/menus/creator_splash.gd`: "Best with headphones", a black-and-white drawing made in code by `src/ui/blanket_illustration.gd`, one press continues, no timer, no sound on entry) when Main is the tree's `current_scene` (the game was launched, or `change_scene_to_file()` to `main.tscn`) and `Main.show_splash` is true; otherwise the title. A test or tool that instantiates `main.tscn` and adds it to the tree itself is not the current scene, so it still starts on the title and needs no change. Nothing navigates to `&"splash"` later, so it is shown once per launch. The drawing uses two tokens only (`text.primary`, `surface.panel`); its one motion is a slow breath of the screen glow, off under reduced motion and in high contrast.
 
 `GameEvents` (autoload) is the global signal bus between board, HUD, audio and accessibility. It also owns the keyboard part of the InputMap (see "Keyboard and key bindings"), so the game actions are not in `project.godot`.
 
