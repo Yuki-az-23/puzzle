@@ -166,7 +166,7 @@ func describe() -> String:
 		var to_come: int = total - current - 1
 		parts.append(I18n.t("%d done, %d to come.") % [current, to_come])
 	else:
-		parts.append(I18n.t("%s.") % title_text())
+		parts.append(I18n.t_noted("%s. (the wave readout as a sentence)") % title_text())
 	if not extra_speech.is_empty():
 		parts.append(extra_speech)
 	return " ".join(parts)

@@ -13,17 +13,36 @@ extends RefCounted
 ## Catalogs: res://locale/<code>.json, one object of English text ->
 ## translation ("_"-prefixed keys are comments, as in level files). English
 ## has no catalog. apply(code) loads the catalog into a Godot Translation,
-## gives it to TranslationServer and sets the locale, so:
-##   - every Label, Button, tooltip and RichTextLabel text that equals a key
-##     is shown translated by the engine itself (auto translate); its `text`
-##     property keeps the English source, which is what tests compare;
-##   - code that composes a text translates the template FIRST, then fills
-##     it: I18n.t("Wave %d of %d") % [n, total]. Never translate the filled
-##     text: "Wave 3 of 5" is no key;
-##   - the root's layout direction follows the locale (Hebrew mirrors
-##     containers), see the project setting
-##     internationalization/rendering/root_node_layout_direction.
+## gives it to TranslationServer and sets the locale.
+##
+## TWO WAYS A TEXT GETS TRANSLATED, and both are allowed:
+##   - the engine (auto translate, on for every control): a Label, Button,
+##     tooltip or RichTextLabel text that equals a key is DRAWN translated
+##     while its `text` keeps the English source (atr(text) is what is
+##     drawn). A static text set once may rely on this;
+##   - I18n.t() in code: every text the code composes, and most texts a
+##     screen sets, are translated before they are assigned, so `text`
+##     already holds the translation. Code that composes a text translates
+##     the template FIRST, then fills it: I18n.t("Wave %d of %d") % [n,
+##     total]. Never translate the filled text: "Wave 3 of 5" is no key.
+## The engine still runs over an already translated text. That is harmless
+## only while no translation is itself another key with a different
+## translation; tests/unit/test_i18n.gd fails a catalog that breaks this.
+##
+## Two uses that share an English text but may need different words in
+## another language get keys of their own, told apart by a note in brackets
+## at the end ("%s, %s (list of reasons)"); t_noted() returns such a key's
+## translation, or its English text without the note. A key made only of
+## placeholders and punctuation ("%s %s") is not allowed: the catalog test
+## fails one, because it would silently serve every use of that text.
+##
+## Direction: the root's layout direction follows the locale (Hebrew
+## mirrors containers), see the project setting
+## internationalization/rendering/root_node_layout_direction.
 ## Numbers: group_digits() groups thousands the active language's way.
+## Lists: join_list() ("Red, Blue and Green", "X, Delete or Backspace"),
+## the one place that joins a list, with "%s and %s" / "%s or %s" templates;
+## list_joints() gives its joints for a list drawn piece by piece (key caps).
 ## t() works in pure code (no scene tree) and in the --script test runs; with
 ## English, or before apply(), it returns its argument unchanged.
 ##
@@ -65,6 +84,10 @@ const DIGIT_GROUP_SEPARATORS: Dictionary[StringName, String] = {
 	&"en": ",", &"nl": ".", &"he": ",", &"ru": "\u00a0", &"pl": "\u00a0", &"rm": "'",
 }
 const CATALOG_DIR: String = "res://locale"
+
+# The script itself, so its own calls read as I18n.t("...") to the catalog
+# tool (tests/i18n_catalog.gd).
+const I18n := preload("res://src/systems/i18n.gd")
 
 static var _language: StringName = ENGLISH
 static var _translation: Translation = null
@@ -114,6 +137,68 @@ static func group_digits(value: int) -> String:
 		out = separator + digits.right(3) + out
 		digits = digits.left(digits.length() - 3)
 	return ("-" if value < 0 else "") + digits + out
+
+
+## t() for a key with a note for translators in brackets at its end
+## ("%s, %s (list of reasons)", see the header): its translation, or else
+## the English text without the note ("%s, %s").
+static func t_noted(key: String) -> String:
+	var found: String = t(key)
+	return found if found != key else without_note(key)
+
+
+## `key` without its note for translators: the bracketed end of a noted key
+## when that bracket holds no placeholder ("%s, %s (list of reasons)" ->
+## "%s, %s"); any other text unchanged.
+static func without_note(key: String) -> String:
+	var cut: int = key.rfind(" (")
+	if cut <= 0 or not key.ends_with(")") or key.substr(cut).contains("%"):
+		return key
+	return key.left(cut)
+
+
+## `parts` as one list in the active language: "A", "A and B", "A, B and
+## C" (last_word "and"), or with "or" ("X, Delete or Backspace"). "and" and
+## "or" are whole templates, so a language can join them its own way; any
+## other last_word is placed as given. Empty parts are left out. Every list
+## the player reads or hears is joined here.
+static func join_list(parts: PackedStringArray, last_word: String = "and") -> String:
+	var kept: PackedStringArray = PackedStringArray()
+	for text: String in parts:
+		if not text.is_empty():
+			kept.append(text)
+	if kept.is_empty():
+		return ""
+	if kept.size() == 1:
+		return kept[0]
+	var head: String = ", ".join(kept.slice(0, kept.size() - 1))
+	var last: String = kept[kept.size() - 1]
+	match last_word:
+		"and":
+			return I18n.t("%s and %s") % [head, last]
+		"or":
+			return I18n.t("%s or %s") % [head, last]
+	return "%s %s %s" % [head, last_word, last]
+
+
+## What join_list() puts between the parts of a list of `count` parts
+## (count - 1 texts: ", ", ..., " or "), for a list drawn piece by piece
+## (Keycap draws key caps between them). Taken from join_list() itself, so
+## both always agree.
+static func list_joints(count: int, last_word: String = "and") -> PackedStringArray:
+	var joints: PackedStringArray = PackedStringArray()
+	if count < 2:
+		return joints
+	# Private-use characters stand in for the parts: no template holds them.
+	var marks: PackedStringArray = PackedStringArray()
+	for i: int in count:
+		marks.append(char(0xE000 + i))
+	var joined: String = join_list(marks, last_word)
+	for i: int in range(1, count):
+		var start: int = joined.find(marks[i - 1]) + 1
+		var end: int = joined.find(marks[i])
+		joints.append(joined.substr(start, end - start) if start > 0 and end >= start else ", ")
+	return joints
 
 
 ## t() for a text that comes from a data file (a level's name, intro, hint,
@@ -176,8 +261,11 @@ static func plural_count(code: StringName) -> int:
 
 
 ## Makes `code` the active language: loads its catalog, hands it to
-## TranslationServer and sets the locale. Returns false (and changes
-## nothing) for a code that is not in LANGUAGES.
+## TranslationServer and sets the locale. On the web it also sets the page's
+## language (document_language_js()), so screen readers read the mirrored
+## ARIA elements (godot-aria) and the live regions, which inherit it, with
+## the right voice. Returns false (and changes nothing) for a code that is
+## not in LANGUAGES.
 static func apply(code: StringName) -> bool:
 	if not is_language(code):
 		push_warning("I18n: unknown language '%s'" % code)
@@ -198,7 +286,15 @@ static func apply(code: StringName) -> bool:
 		TranslationServer.add_translation(translation)
 		_translation = translation
 	TranslationServer.set_locale(String(code))
+	if OS.has_feature("web") and Engine.has_singleton("JavaScriptBridge"):
+		JavaScriptBridge.eval(document_language_js(code), true)
 	return true
+
+
+## The JavaScript that makes `code` the page's language: <html lang="..">,
+## which the godot-aria shell writes as "en".
+static func document_language_js(code: StringName) -> String:
+	return "document.documentElement.lang = %s;" % JSON.stringify(String(code))
 
 
 ## The catalog of `code` (English has none: {}). Read once and cached; a

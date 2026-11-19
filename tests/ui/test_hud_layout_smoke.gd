@@ -56,6 +56,10 @@ extends SceneTree
 ## row before Settings, which stays one row; and at font scale 2.0 they sit
 ## in the Pulse button's row at both sizes. With the mistakes toggle shown at
 ## 960x540 they stay in the button row.
+## Then the replay at 960x540 and font scale 2.0 in English, Russian, Dutch,
+## Polish, Romansh and Hebrew (_test_replay_fit()): "Skip" drops its Space
+## keycap (never its "Shortcut:" text) or the rewind buttons move to the
+## button row, so the Pulse row fits the rail and the rail the window.
 ## Last, every tutorial step of every level with a tutorial on a 960x540
 ## frame at font scale 1.0 and 2.0: the tutorial panel and its buttons lie
 ## inside the frame, and the Next button is at least 44 px tall.
@@ -75,10 +79,15 @@ const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const LayoutMeasurer := preload("res://screens/layout_measurer.gd")
 const AriaSupport := preload("res://src/ui/aria_support.gd")
+const Keycap := preload("res://src/ui/keycap.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
 const SCRATCH_SAVE: String = "user://test_hud_layout_save.cfg"
 const SCRATCH_SETTINGS: String = "user://test_hud_layout_settings.cfg"
+## Languages whose replay is measured at 960x540 and font scale 2.0
+## (_test_replay_fit()): English and the longest "Skip" + Space labels.
+const REPLAY_LANGUAGES: Array[StringName] = [&"en", &"ru", &"nl", &"pl", &"rm", &"he"]
 ## Controls that must always be on screen without scrolling at 1280x720.
 const ESSENTIAL: Array[String] = [
 	"LevelLabel", "ScoreDisplay", "WaveIndicator", "WavePreview", "ZoneProgress", "Status",
@@ -196,6 +205,8 @@ func _run() -> void:
 	await _test_large_font(23, Vector2(1280.0, 720.0))
 	await _test_large_font(25, Vector2(1280.0, 720.0))
 	await _test_large_font(25, Vector2(960.0, 540.0))
+	for code: StringName in REPLAY_LANGUAGES:
+		await _test_replay_fit(23, code)
 	for scale: float in [1.0, 2.0]:
 		_settings.call("set_font_scale", scale)
 		for n: int in range(1, count + 1):
@@ -674,6 +685,60 @@ func _test_large_font(n: int, frame: Vector2) -> void:
 	_check(panel.get_global_rect().end.x <= frame.x + 0.5 and last_cell.end.x <= panel.get_global_rect().position.x + 0.5,
 		"level %d %s font 2.0: the rail stays on screen (ends at %.0f) and the grid left of it" % [n, at, panel.get_global_rect().end.x])
 	await _free_board(board)
+	_settings.call("set_font_scale", 1.0)
+
+
+## The replay at 960x540 and font scale 2.0 in language `code` (spec 15.22):
+## the Pulse button's replay label ("Skip", with the Space keycap only when
+## it fits) and the rewind buttons beside it fit the rail, the rail stays
+## inside the window, the fixed controls stay on screen, and a label without
+## its keycap still names the keys in its description and tooltip. After the
+## replay the planning row is back as it was.
+func _test_replay_fit(n: int, code: StringName) -> void:
+	var where: String = "level %d 960x540 font 2.0 %s replay" % [n, code]
+	_section(where)
+	_settings.call("set_font_scale", 2.0)
+	_settings.call("set_language", code)
+	var frame: Vector2 = Vector2(960.0, 540.0)
+	var board: Control = await _make_board(n, frame)
+	var hud: Control = _hud(board)
+	var control: Control = hud.get("rewind_control") as Control
+	var plan_home: Node = control.get_parent()
+	board.call("play_solution_step")
+	await _frames(1)
+	board.call("start_pulse")
+	await _frames(4)
+	_check(bool(board.call("is_replaying")), "%s: the replay runs" % where)
+	var pulse: Button = _part(hud, "PulseButton") as Button
+	var line: Control = pulse.get_parent() as Control
+	var panel: Rect2 = _part(hud, "Panel").get_global_rect()
+	# The board's own rect: right to left, the frame may sit elsewhere in the
+	# root viewport, so the window is the board, not 0..960.
+	var window: Rect2 = board.get_global_rect()
+	_check(panel.position.x >= window.position.x - 0.5 and panel.end.x <= window.end.x + 0.5,
+		"%s: the rail stays inside the window (%.0f..%.0f in %.0f..%.0f)" % [where, panel.position.x, panel.end.x, window.position.x, window.end.x])
+	_check(line.get_combined_minimum_size().x <= line.size.x + 0.5 and pulse.get_global_rect().end.x <= panel.end.x + 0.5,
+		"%s: the Pulse row needs %.0f of %.0f px" % [where, line.get_combined_minimum_size().x, line.size.x])
+	var outside: PackedStringArray = PackedStringArray()
+	for node_name: String in FIXED:
+		var node: Control = _part(hud, node_name)
+		if node == null or not node.is_visible_in_tree():
+			outside.append("%s missing" % node_name)
+			continue
+		var rect: Rect2 = node.get_global_rect()
+		if rect.end.y > window.end.y + 0.5 or rect.position.x < panel.position.x - 0.5 or rect.end.x > panel.end.x + 0.5:
+			outside.append("%s at %s" % [node_name, str(rect)])
+	_check(outside.is_empty(), "%s: tray, Rotate / Remove, timer, Pulse, rewind and buttons fit the rail %s" % [where, str(outside)])
+	var key: String = Keycap.key_of(pulse)
+	_check(pulse.accessibility_description.contains(I18n.t("Shortcut: %s.").get_slice("%s", 0)) and not pulse.tooltip_text.is_empty(),
+		"%s: the keycap is %s, the description still names the keys ('%s')" % [where, "shown" if not key.is_empty() else "left out", pulse.accessibility_description])
+	board.call("skip_replay")
+	await _frames(3)
+	_check(control.get_parent() == plan_home and not Keycap.key_of(pulse).is_empty(),
+		"%s: after the replay the rewind buttons are back in %s and Pulse shows its keycap" % [where, plan_home.name])
+	_check_no_errors(where)
+	await _free_board(board)
+	_settings.call("set_language", I18n.ENGLISH)
 	_settings.call("set_font_scale", 1.0)
 
 

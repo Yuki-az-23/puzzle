@@ -43,7 +43,9 @@ extends Control
 ## SPACE_3 (CARD_PAD_X / CARD_PAD_X_COMPACT); the world list scrolls, as at
 ## large font scales. A
 ## name too long for its card ends in "..." (the card's accessible name and
-## tooltip have it in full).
+## tooltip have it in full). Stacked, a name wraps onto at most NAME_LINES
+## lines and always keeps that room, so the stars sit at one height on every
+## card (_fit_name()).
 ##
 ## setup(params): optional {level_number: int} puts the initial focus on that
 ## level (used when coming back from a level).
@@ -57,6 +59,8 @@ enum CardState { OPEN, LOCKED, COMING_SOON }
 
 const MAX_STARS: int = 3
 ## Above this font scale a card shows its lines one below the other.
+## Lines a stacked card's name takes at most, and always keeps (_fit_name()).
+const NAME_LINES: int = 2
 const STACK_FONT_SCALE: float = 1.25
 ## Narrowest a card gets (five fit in 1280 with the margins).
 const CARD_MIN_WIDTH: float = 170.0
@@ -492,8 +496,11 @@ func _link_focus(world_numbers: Array) -> void:
 			if w < world_numbers.size() - 1:
 				var next: Array[int] = _worlds[world_numbers[w + 1]]
 				below = card_for(next[mini(c, next.size() - 1)])
-			card.focus_neighbor_left = card.get_path_to(left)
-			card.focus_neighbor_right = card.get_path_to(right)
+			# Right to left (Hebrew) a world's row is mirrored: the next card is
+			# drawn on the left, so Left and Right swap (spec 15.22).
+			var mirrored: bool = card.is_layout_rtl()
+			card.focus_neighbor_left = card.get_path_to(right if mirrored else left)
+			card.focus_neighbor_right = card.get_path_to(left if mirrored else right)
 			card.focus_neighbor_top = card.get_path_to(above)
 			card.focus_neighbor_bottom = card.get_path_to(below)
 	_back_button.focus_neighbor_left = _back_button.get_path_to(_back_button)
@@ -546,7 +553,7 @@ func _refresh() -> void:
 				card.theme_type_variation = UiStyle.BUTTON_CARD_DIM
 				card.accessibility_name = I18n.t("Level %d, coming soon") % n
 				card.accessibility_description = I18n.t("This level is not available yet.")
-		card.tooltip_text = I18n.t("%s. %s") % [card.accessibility_name, card.accessibility_description]
+		card.tooltip_text = I18n.t_noted("%s. %s (level card tooltip: name, description)") % [card.accessibility_name, card.accessibility_description]
 		# An empty label would still take up a line once the card is stacked.
 		_status_labels[n - 1].visible = not _status_labels[n - 1].text.is_empty()
 		pip.visible = pip.mode != StatusPip.Mode.NONE
@@ -601,9 +608,7 @@ func _apply_settings() -> void:
 		_name_labels[i].add_theme_color_override(&"font_color", UiStyle.color(&"text.primary") if open else muted)
 		_best_labels[i].add_theme_color_override(&"font_color", muted)
 		_contents[i].modulate = Color.WHITE
-		_name_labels[i].clip_text = not stacked
-		_name_labels[i].text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING if stacked else TextServer.OVERRUN_TRIM_ELLIPSIS
-		_name_labels[i].autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if stacked else TextServer.AUTOWRAP_OFF
+		_fit_name(_name_labels[i], stacked)
 		_star_rows[i].update_minimum_size()
 		_star_rows[i].queue_redraw()
 		_pips[i].update_minimum_size()
@@ -613,6 +618,28 @@ func _apply_settings() -> void:
 	_detail_led.queue_redraw()
 	set_process(not Shell.is_reduced_motion() and not hc)
 	queue_redraw()
+
+
+## A card's name: one line cut with "..." while the card is a row; stacked,
+## it wraps onto at most NAME_LINES lines (the last cut with "..." when the
+## name needs more), and every name keeps NAME_LINES lines of room, so the
+## stars below sit at the same height on every card, whatever the name's
+## length (spec 15.22: a long translated name never pushes them down). The
+## whole name is the label's tooltip and in the card's accessible name.
+static func _fit_name(label: Label, stacked: bool) -> void:
+	label.tooltip_text = label.text
+	label.clip_text = true
+	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if stacked else TextServer.AUTOWRAP_OFF
+	label.max_lines_visible = NAME_LINES if stacked else -1
+	var height: float = 0.0
+	if stacked:
+		var face: Font = label.get_theme_font(&"font")
+		var px: int = label.get_theme_font_size(&"font_size")
+		var spacing: float = float(label.get_theme_constant(&"line_spacing"))
+		if face != null:
+			height = ceilf(face.get_height(px) * NAME_LINES + spacing * (NAME_LINES - 1))
+	label.custom_minimum_size = Vector2(0.0, height)
 
 
 ## True when the cards' bottom rows must stack: above STACK_FONT_SCALE, or

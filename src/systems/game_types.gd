@@ -153,12 +153,20 @@ const OUTCOME_INCOMPLETE: StringName = &"incomplete"
 ## Level-file keys for particle types.
 const PARTICLE_TYPE_KEYS: Array[String] = ["red", "blue", "green", "yellow"]
 const PARTICLE_TYPE_NAMES: Array[String] = ["Red", "Blue", "Green", "Yellow"]
+## The short label of each colour (wireframe cells and particles, spec 15.22):
+## English "R", "B", "G", "Y". The catalog keys are PARTICLE_LETTER_KEYS (a
+## bare "R" or "B" would be the same key as a key name), and each language
+## gives labels that differ from each other (Dutch "Gr" / "Ge" for groen and
+## geel); see particle_type_letter().
+const PARTICLE_LETTERS: Array[String] = ["R", "B", "G", "Y"]
+const PARTICLE_LETTER_KEYS: Array[String] = ["red (letter)", "blue (letter)", "green (letter)", "yellow (letter)"]
 ## Shape used to tell types apart without colour (14.3).
 const PARTICLE_SHAPES: Array[StringName] = [&"circle", &"square", &"triangle", &"diamond"]
 const PARTICLE_SHAPE_NAMES: Array[String] = ["circle", "square", "triangle", "diamond"]
-## Colour + shape ("Red circle"), filled by particle_phrase(): the one key
-## a language reorders to put the shape first.
-const PARTICLE_PHRASE: String = "%s %s"
+## Colour + shape ("Red circle"), one whole catalog key per type, so a
+## language can put the shape first or inflect the colour (a template could
+## not: String % fills its placeholders in order). See particle_phrase().
+const PARTICLE_PHRASES: Array[String] = ["Red circle", "Blue square", "Green triangle", "Yellow diamond"]
 ## Fill pattern used to tell types apart without colour (14.3).
 const PARTICLE_PATTERNS: Array[StringName] = [&"solid", &"hatch", &"dots", &"stripes"]
 
@@ -353,6 +361,16 @@ static func particle_type_name(type: int) -> String:
 	return I18n.t(PARTICLE_TYPE_NAMES[type])
 
 
+## ParticleType -> its short label in the active language ("R" for Red in
+## English; never the first letter of the name, which can collide: Dutch
+## Groen and Geel); "?" if out of range.
+static func particle_type_letter(type: int) -> String:
+	if type < 0 or type >= PARTICLE_TYPE_COUNT:
+		return "?"
+	var shown: String = I18n.t(PARTICLE_LETTER_KEYS[type])
+	return PARTICLE_LETTERS[type] if shown == PARTICLE_LETTER_KEYS[type] else shown
+
+
 ## ParticleType -> the colour word for the middle of a sentence ("red"), in
 ## the active language; "?" if out of range.
 static func particle_type_word(type: int) -> String:
@@ -369,11 +387,13 @@ static func particle_shape_name(type: int) -> String:
 
 
 ## The particle's colour and shape as one phrase for text ("Red circle"),
-## in the active language. One catalog key (PARTICLE_PHRASE) so a language
-## can put the shape before the colour. An out-of-range type gives "?" for
-## the colour and the nearest shape.
+## in the active language: one whole catalog key per type (PARTICLE_PHRASES),
+## so a language chooses its own word order. An out-of-range type gives "?"
+## and the nearest shape ("? circle").
 static func particle_phrase(type: int) -> String:
-	return I18n.t(PARTICLE_PHRASE) % [particle_type_name(type), particle_shape_name(clampi(type, 0, PARTICLE_TYPE_COUNT - 1))]
+	if type < 0 or type >= PARTICLE_TYPE_COUNT:
+		return "%s %s" % [particle_type_name(type), particle_shape_name(clampi(type, 0, PARTICLE_TYPE_COUNT - 1))]
+	return I18n.t(PARTICLE_PHRASES[type])
 
 
 ## Next type in the Divider cycle red -> blue -> green -> yellow -> red.

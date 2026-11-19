@@ -132,3 +132,89 @@ func test_catalogs_are_complete_and_keep_their_tokens() -> void:
 		assert_eq(missing.size(), 0, "%s: missing %s" % [code, ", ".join(PackedStringArray(missing.slice(0, 5)))])
 		assert_eq(broken.size(), 0, "%s: broken %s" % [code, ", ".join(PackedStringArray(broken.slice(0, 5)))])
 		assert_eq(stale.size(), 0, "%s: stale %s" % [code, ", ".join(PackedStringArray(stale.slice(0, 5)))])
+		# The engine translates a control's text once more after code put a
+		# translation there (I18n header): harmless only while no translation
+		# is itself another key with a different translation.
+		var twice: Array[String] = []
+		for key: String in catalog:
+			var value: Variant = catalog[key]
+			if value is String and value != key and catalog.has(value):
+				var again: Variant = catalog[value]
+				if again is String and again != value:
+					twice.append("%s -> %s -> %s" % [key, value, again])
+		assert_eq(twice.size(), 0, "%s: translated twice %s" % [code, ", ".join(PackedStringArray(twice.slice(0, 5)))])
+
+
+## A key with no words ("%s %s", "%s, %s") would serve every use of that
+## text with one translation; two uses get noted keys (I18n.t_noted()).
+func test_no_key_is_only_placeholders_and_punctuation() -> void:
+	var texts: Dictionary = (I18nCatalog.collect()["texts"] as Dictionary)
+	var bare: Array[String] = []
+	var letters: RegEx = RegEx.create_from_string("\\p{L}")
+	for key: String in texts:
+		var rest: String = key
+		for token: String in I18nCatalog.tokens(key):
+			rest = rest.replace(token, "")
+		if letters.search(rest) == null:
+			bare.append("%s (%s)" % [key, texts[key]])
+	assert_eq(bare, [] as Array[String], "keys made only of placeholders and punctuation")
+
+
+func test_noted_keys_fall_back_to_their_english_text() -> void:
+	assert_eq(I18n.t_noted("%s, %s (list of reasons)"), "%s, %s")
+	assert_eq(I18n.t_noted("No note"), "No note")
+	I18n.override_catalog(&"nl", {"%s, %s (list of reasons)": "%s; %s"})
+	I18n.apply(&"nl")
+	assert_eq(I18n.t_noted("%s, %s (list of reasons)"), "%s; %s")
+	assert_eq(I18n.t_noted("%s, %s (operator name, sign word)"), "%s, %s", "a separate key: untouched")
+
+
+func test_join_list() -> void:
+	assert_eq(I18n.join_list(PackedStringArray()), "")
+	assert_eq(I18n.join_list(PackedStringArray(["Red"])), "Red")
+	assert_eq(I18n.join_list(PackedStringArray(["Red", "Blue"])), "Red and Blue")
+	assert_eq(I18n.join_list(PackedStringArray(["Red", "", "Blue", "Green"])), "Red, Blue and Green")
+	assert_eq(I18n.join_list(PackedStringArray(["X", "Delete", "Backspace"]), "or"), "X, Delete or Backspace")
+	assert_eq(I18n.list_joints(1, "or"), PackedStringArray())
+	assert_eq(I18n.list_joints(3, "or"), PackedStringArray([", ", " or "]), "the joints of the same list, for key caps")
+	I18n.override_catalog(&"he", {"%s and %s": "%s וגם %s"})
+	I18n.apply(&"he")
+	assert_eq(I18n.join_list(PackedStringArray(["a", "b", "c"])), "a, b וגם c", "one joint word, not one per pair")
+	assert_eq(I18n.list_joints(3), PackedStringArray([", ", " וגם "]), "the joints follow the translated template")
+
+
+## Each particle type is one whole key, so a language picks its own order.
+func test_particle_phrase_is_one_key_per_type() -> void:
+	const GameTypes := preload("res://src/systems/game_types.gd")
+	assert_eq(GameTypes.particle_phrase(0), "Red circle")
+	assert_eq(GameTypes.particle_phrase(3), "Yellow diamond")
+	assert_eq(GameTypes.particle_phrase(-1), "? circle")
+	I18n.apply(&"he")
+	assert_eq(GameTypes.particle_phrase(0), "עיגול אדום", "Hebrew puts the noun first")
+	I18n.apply(&"rm")
+	assert_eq(GameTypes.particle_phrase(0), "Circul cotschen", "Romansh puts the noun first")
+
+
+func test_document_language_script() -> void:
+	assert_eq(I18n.document_language_js(&"he"), "document.documentElement.lang = \"he\";")
+	const SrAnnouncer := preload("res://src/ui/sr_announcer.gd")
+	I18n.apply(&"nl")
+	var js: String = SrAnnouncer.live_region_js("Hallo")
+	assert_true(js.ends_with("(\"Hallo\", \"nl\");"), "the live region gets the language: %s" % js.right(40))
+	assert_true(js.contains("region.lang = lang"))
+
+
+## The colour labels of the wireframe view differ from each other in every
+## language (the first letter of the name would not: Dutch Groen / Geel).
+func test_particle_letters_are_distinct_in_every_language() -> void:
+	const GameTypes := preload("res://src/systems/game_types.gd")
+	for code: StringName in I18n.LANGUAGES:
+		assert_true(I18n.apply(code), "apply %s" % code)
+		var seen: Dictionary = {}
+		for type: int in GameTypes.PARTICLE_TYPE_COUNT:
+			var letter: String = GameTypes.particle_type_letter(type)
+			assert_true(not letter.is_empty() and letter.length() <= 2 and letter != "?", "%s: short label '%s' of %s" % [code, letter, GameTypes.PARTICLE_TYPE_NAMES[type]])
+			assert_false(seen.has(letter), "%s: '%s' is the label of two colours" % [code, letter])
+			seen[letter] = true
+	I18n.apply(I18n.ENGLISH)
+	assert_eq(GameTypes.particle_type_letter(GameTypes.ParticleType.YELLOW), "Y", "English keeps R, B, G, Y")

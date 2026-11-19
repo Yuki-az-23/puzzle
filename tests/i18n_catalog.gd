@@ -4,7 +4,7 @@ extends RefCounted
 ## Not exported (tests/ is left out of the web build).
 ##
 ## A text is translatable when the code hands it to I18n:
-##   I18n.t("literal")                     the literal
+##   I18n.t("literal")                     the literal (I18n.t_noted() too)
 ##   I18n.tn("singular", "plural", n)      a plural entry, key "plural"
 ##   I18n.t(NAME) / I18n.t(NAME[...]) / I18n.t(str(NAME[...]))
 ##                                         every string literal in the
@@ -162,13 +162,12 @@ static func _aliases(source: String) -> Dictionary:
 
 
 static func _find_call(line: String, from: int) -> int:
-	var a: int = line.find("I18n.t(", from)
-	var b: int = line.find("I18n.tn(", from)
-	if a < 0:
-		return b
-	if b < 0:
-		return a
-	return mini(a, b)
+	var best: int = -1
+	for call: String in ["I18n.t(", "I18n.tn(", "I18n.t_noted("]:
+		var at: int = line.find(call, from)
+		if at >= 0 and (best < 0 or at < best):
+			best = at
+	return best
 
 
 ## The text between the bracket at `open` and its partner (to the end of the

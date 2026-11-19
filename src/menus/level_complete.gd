@@ -21,6 +21,10 @@ extends Control
 ##   rewinds_used: int     rewinds of this attempt (spec 15.19); optional.
 ##                         Above 0 the Breakdown gets the row "Rewinds used"
 ##                         with the number. It never changes score or stars.
+##   attempt_record: Dictionary   GameSession.get_attempt_record(); optional.
+##                         "Retry and show my mistakes" hands it to the board
+##                         with the markers, so a language change there can
+##                         write the markers' notes again (spec 15.22).
 ## Missing score / stars are taken from the summary, a missing best score
 ## from SaveManager.
 ##
@@ -62,7 +66,8 @@ extends Control
 ##     Level select); the rest, or all of them when that does not fit (narrow
 ##     window, large font), sit on a centred row below. "Retry and show my
 ##     mistakes" (when the analysis has board markers) starts the level with
-##     {"level_number", "mistakes": analysis.markers}, so the board marks
+##     {"level_number", "mistakes": analysis.markers} (plus the attempt
+##     record and the language, see attempt_record), so the board marks
 ##     the cells. The arrangement follows window resizes and font scale.
 ##
 ## What went wrong (spec 15.11): the mistakes of THIS attempt, most costly
@@ -185,7 +190,9 @@ extends Control
 ## tab bar fits beside the outcome at 960x540; at large font scales the
 ## outcome column narrows (to OUTCOME_MIN_COMPACT) to leave the tabs room,
 ## and the heading's type shrinks until its longest word fits that column
-## (_fit_heading()). In every layout the [label, value] grids never break a
+## (_fit_heading()). In any layout, tab names too long for the room left
+## end in "..." (full name in the tooltip and the accessible name;
+## _fit_outcome_column()). In every layout the [label, value] grids never break a
 ## word or number: their labels wrap first (_fit_value_grid()).
 ##
 ## KEYS
@@ -317,6 +324,8 @@ var analysis: Dictionary = {}
 var timing: Dictionary = {}
 ## Rewinds of this attempt (the "rewinds_used" param, spec 15.19); 0 = no row.
 var rewinds_used: int = 0
+## The attempt record from setup() ({} without one).
+var attempt_record: Dictionary = {}
 
 var _next_level: int = 0
 var _panel: PanelContainer = null
@@ -422,6 +431,8 @@ func setup(params: Dictionary) -> void:
 	analysis = clean_analysis(params.get("analysis", {}))
 	timing = WaveClock.clean_summary(params.get("timing", {}))
 	rewinds_used = maxi(0, int(_number(params, "rewinds_used", 0.0)))
+	var record: Variant = params.get("attempt_record", {})
+	attempt_record = (record as Dictionary).duplicate(true) if record is Dictionary else {}
 
 
 func _ready() -> void:
@@ -1484,7 +1495,7 @@ static func _mistake_head(mistake: Dictionary) -> String:
 	# The separator is a template, so a language can use its own dash.
 	var head: String = parts[0]
 	for i: int in range(1, parts.size()):
-		head = I18n.t("%s - %s") % [head, parts[i]]
+		head = I18n.t_noted("%s - %s (parts of a mistake card's title)") % [head, parts[i]]
 	return head
 
 
@@ -2248,25 +2259,45 @@ func _restyle() -> void:
 ## panel never grows past the window at large font scales. When even that is
 ## not enough (wide stars at font scale 2.0), the tabs share what is left
 ## and cut their words with "..." (the full name stays in the tooltip and
-## the accessible name). The tabs' width is the tab bar's own minimum (its
+## the accessible name). The full layout keeps its outcome column: tab names
+## that a translation makes too long for the rest drop the Ctrl+Tab hint
+## first and are then cut the same way. Section captions wrap, so a long
+## caption never widens a page. The tabs' width is the tab bar's own minimum (its
 ## separations and whole-pixel rounding included), plus what clipped tabs
 ## need to show their whole names. It runs again when the tab bar's minimum
 ## size changes (_refit_outcome()).
 func _fit_outcome_column(column: float, inner: float, compact: bool) -> void:
 	_outcome_fit = Vector3(column, inner, 1.0 if compact else 0.0)
 	var clip: bool = false
-	if compact and _tab_bar.visible:
+	if _tab_bar.visible:
 		var tabs: float = _tab_bar.get_combined_minimum_size().x
 		for tab: Button in _tabs:
 			tabs += _tab_full_width(tab) - tab.get_combined_minimum_size().x
+		var hint_width: float = 0.0
+		if _tab_hint != null and _tab_hint.visible:
+			hint_width = _tab_hint.get_combined_minimum_size().x + _tab_spacer.get_combined_minimum_size().x + 2.0 * float(_tab_bar.get_theme_constant(&"separation"))
 		var trace: Control = _columns.get_node_or_null("Trace") as Control
-		var spare: float = inner - float(UiStyle.SPACE_4) * 2.0 - (trace.get_combined_minimum_size().x if trace != null else 0.0) - tabs
-		var fitted: float = roundf(clampf(spare, OUTCOME_MIN_COMPACT, column))
-		if fitted < column:
-			_outcome_scroll.custom_minimum_size = Vector2(fitted, 0.0)
-			_outcome_box.custom_minimum_size = Vector2(fitted - float(UiStyle.SPACE_4), 0.0)
-			_fit_heading()
-		clip = spare + 0.5 < _outcome_box.get_combined_minimum_size().x + float(UiStyle.SPACE_4)
+		var gap: float = float(UiStyle.SPACE_4 if compact else UiStyle.SPACE_6)
+		var spare: float = inner - gap * 2.0 - (trace.get_combined_minimum_size().x if trace != null else 0.0) - tabs
+		if compact:
+			var fitted: float = roundf(clampf(spare, OUTCOME_MIN_COMPACT, column))
+			if fitted < column:
+				_outcome_scroll.custom_minimum_size = Vector2(fitted, 0.0)
+				_outcome_box.custom_minimum_size = Vector2(fitted - float(UiStyle.SPACE_4), 0.0)
+				_fit_heading()
+			clip = spare + 0.5 < _outcome_box.get_combined_minimum_size().x + float(UiStyle.SPACE_4)
+		else:
+			# The full layout keeps its outcome column; a translation whose
+			# tab names do not fit beside it first gives up the Ctrl+Tab hint
+			# (each tab's accessible description still names the keys), then
+			# cuts the names with "...".
+			var lacking: bool = spare + 0.5 < column
+			if _tab_hint != null and _tab_hint.visible and lacking:
+				_tab_hint.visible = false
+				_tab_spacer.visible = false
+				spare += hint_width
+				lacking = spare + 0.5 < column
+			clip = lacking
 	for tab: Button in _tabs:
 		if tab.clip_text != clip:
 			tab.clip_text = clip
@@ -2501,6 +2532,10 @@ func _section_title(text: String, node_name: String) -> Label:
 	var title: Label = _label(text, UiStyle.LABEL_CAPTION)
 	title.name = node_name
 	title.uppercase = true
+	# A long translation wraps instead of widening the page: an unwrapped
+	# caption sets the page's minimum width and pushes the tab bar past the
+	# window, where its last tab is cut without an ellipsis.
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	title.add_theme_color_override(&"font_color", UiStyle.color(&"accent"))
 	title.set_meta(&"accent_caption", true)
 	return title
@@ -2584,4 +2619,10 @@ func _on_retry() -> void:
 ## Retry with the board marking where this attempt went wrong (plain data).
 func _on_retry_with_mistakes() -> void:
 	var markers: Array = analysis.get("markers", [])
-	Shell.go_to(Shell.SCREEN_GAME, {"level_number": level_number, "mistakes": markers.duplicate(true)})
+	var params: Dictionary = {"level_number": level_number, "mistakes": markers.duplicate(true)}
+	if not attempt_record.is_empty():
+		# The markers' notes are in the language of this screen; the board
+		# writes them again from the record after a language change.
+		params["mistakes_record"] = attempt_record.duplicate(true)
+		params["mistakes_language"] = String(I18n.language())
+	Shell.go_to(Shell.SCREEN_GAME, params)

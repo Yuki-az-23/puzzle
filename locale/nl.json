@@ -1,7 +1,7 @@
 {
 	"_status": "draft: machine translation, not yet checked by a native speaker",
 	"_language": "Dutch",
-	"_notes": "Informal 'je'. Operator names (Kin, Tide, Echo, Prism) and Basis, Overlord, Equilibrium are never translated. The particle phrase 'colour shape' is written as 'Rood (cirkel)' because the colour is a noun here and Dutch would otherwise need an inflected adjective.",
+	"_notes": "Informal 'je'. Operator names (Kin, Tide, Echo, Prism) and Basis, Overlord, Equilibrium are never translated. Each particle phrase ('Red circle', one key per type) is written as 'Rood (cirkel)' because the colour is a noun here and Dutch would otherwise need an inflected adjective.",
 	"_glossary": {
 		"pulse (noun / verb)": "puls / pulsen",
 		"wave": "golf",
@@ -266,7 +266,8 @@
 	"collector %d got %d of %d": "collector %d kreeg %d van %d",
 	"combo %s was not triggered": "combo %s is niet gemaakt",
 	"chaos ended outside the %s zone": "chaos eindigde buiten de %s-zone",
-	"%s, %s": "%s, %s",
+	"%s, %s (list of reasons)": "%s, %s",
+	"%s, %s (operator name, sign word)": "%s, %s",
 	"Mistake markers shown.": "Foutmarkeringen getoond.",
 	"Mistake markers hidden.": "Foutmarkeringen verborgen.",
 	"Press %s for the hint.": "Druk op %s voor de hint.",
@@ -289,7 +290,7 @@
 	"This game is made of sound as much as light.": "Dit spel bestaat net zo goed uit geluid als uit licht.",
 	"Find a quiet spot. A blanket helps.": "Zoek een rustig plekje. Een dekentje helpt.",
 	"Take your time. You can rest whenever you like.": "Neem je tijd. Je kunt rusten wanneer je maar wilt.",
-	"%s. %s. %s %s: %s %s": "%s. %s. %s %s: %s %s",
+	"%s. %s. %s %s: %s %s (splash: signature, heading, lines, picture, its description, how to go on)": "%s. %s. %s %s: %s %s",
 	"Best with headphones": "Het best met koptelefoon",
 	"Drawing": "Tekening",
 	"A small figure sits under a blanket, wearing large headphones, eyes closed, lit by a small screen. The picture is made of thin horizontal lines, like an old television.": "Een klein figuurtje zit onder een deken, met een grote koptelefoon op en de ogen dicht, verlicht door een klein scherm. Het plaatje bestaat uit dunne horizontale lijnen, zoals een oude televisie.",
@@ -418,7 +419,7 @@
 	"Soon": "Binnenkort",
 	"Level %d, coming soon": "Level %d, komt binnenkort",
 	"This level is not available yet.": "Dit level is nog niet beschikbaar.",
-	"%s. %s": "%s. %s",
+	"%s. %s (level card tooltip: name, description)": "%s. %s",
 	"%d of %d stars": [
 		"%d van %d ster",
 		"%d van %d sterren"
@@ -587,6 +588,10 @@
 	"Blue": "Blauw",
 	"Green": "Groen",
 	"Yellow": "Geel",
+	"red (letter)": "R",
+	"blue (letter)": "B",
+	"green (letter)": "Gr",
+	"yellow (letter)": "Ge",
 	"red": "rood",
 	"blue": "blauw",
 	"green": "groen",
@@ -595,7 +600,10 @@
 	"square": "vierkant",
 	"triangle": "driehoek",
 	"diamond": "ruit",
-	"%s %s": "%s (%s)",
+	"Red circle": "Rood (cirkel)",
+	"Blue square": "Blauw (vierkant)",
+	"Green triangle": "Groen (driehoek)",
+	"Yellow diamond": "Geel (ruit)",
 	"drifting": "zwevend",
 	"excited": "aangeslagen",
 	"dense": "dicht",
@@ -753,7 +761,6 @@
 		"%s keer"
 	],
 	"%s at %d and above, %s at %d and below.": "%s bij %d en hoger, %s bij %d en lager.",
-	"%s zone": "%s-zone",
 	"plus": "plus",
 	"minus": "min",
 	"times": "maal",
@@ -984,7 +991,7 @@
 	"All controls already use their default keys.": "Alle besturing gebruikt al de standaardtoetsen.",
 	"Reset every key to its default? Press again to confirm, or move away to keep your keys.": "Elke toets terugzetten op de standaard? Druk nog eens om te bevestigen, of ga weg om je toetsen te houden.",
 	"All controls are back to their default keys.": "Alle besturing staat weer op de standaardtoetsen.",
-	"%d%%": "%d%%",
+	"%d%% (a percentage)": "%d%%",
 	"%d percent": [
 		"%d procent",
 		"%d procent"
@@ -1028,7 +1035,8 @@
 	],
 	"; then ": "; dan ",
 	", then ": ", dan ",
-	"%s: %s.": "%s: %s.",
+	"%s: %s. (combo name, its operators)": "%s: %s.",
+	"%s: %s. (wave preview: its heading, the particles)": "%s: %s.",
 	"Combos this level needs to be won: operators acting on one particle in this order. %s": "Combo's die dit level nodig heeft om te winnen: operators die in deze volgorde op één deeltje werken. %s",
 	"Needs": "Nodig",
 	"More order needed.": "Meer orde nodig.",
@@ -1102,8 +1110,8 @@
 	"%s Shortcut: key %s.": "%s Sneltoets: toets %s.",
 	"Selected. %s": "Geselecteerd. %s",
 	"Not available on this level. %s": "Niet beschikbaar in dit level. %s",
-	"%s: %s": "%s: %s",
-	"%s (%s): %s": "%s (%s): %s",
+	"%s: %s (operator name, what it does)": "%s: %s",
+	"%s (%s): %s (operator name, key, what it does)": "%s (%s): %s",
 	"%s {key:%s}: %s": "%s {key:%s}: %s",
 	"%s %s Three choices: %s, %s, %s.": "%s %s Drie keuzes: %s, %s, %s.",
 	"Results only: each level's result, stars, score, chaos, losses, waves, tries, hints, rewinds, times and date, game version and browser type, under a random number, never linked. Detailed adds each wave's operators (where, which way) and what it collected and lost, linked to a sign-up made in this browser. Change or delete it in Settings.": "Alleen resultaten: per level de uitkomst, sterren, score, chaos, verliezen, golven, pogingen, hints, terugspoelingen, tijden, datum, spelversie en browser, onder een willekeurig nummer, nooit gekoppeld. Uitgebreid: ook per golf de operators (waar, welke kant) en wat die verzamelde en verloor, gekoppeld aan je aanmelding in deze browser. Wijzig of wis dit in Opties.",
@@ -1198,7 +1206,7 @@
 	"%s, its pulse is running.": "%s, de puls loopt.",
 	"%s, next to pulse.": "%s, gaat als volgende.",
 	"%d done, %d to come.": "%d klaar, nog %d te gaan.",
-	"%s.": "%s.",
+	"%s. (the wave readout as a sentence)": "%s.",
 	"nothing enters the grid": "er komt niets het rooster in",
 	"Waves of this level: which one comes next and how many are left. The particles it brings are listed below, per source.": "Golven van dit level: welke de volgende is en hoeveel er nog over zijn. De deeltjes die hij brengt staan hieronder, per bron.",
 	"%s: nothing enters the grid.": "%s: er komt niets het rooster in.",
@@ -1395,5 +1403,5 @@
 	"Minus": "Min",
 	"Equals": "Is-gelijk",
 	"Backtick": "Accent grave",
-	"%s - %s": "%s - %s"
+	"%s - %s (parts of a mistake card's title)": "%s - %s"
 }

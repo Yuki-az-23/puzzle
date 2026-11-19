@@ -133,7 +133,7 @@ func _recipe(spoken: bool) -> String:
 		for op_type: Variant in sequence:
 			names.append(Names.spoken(int(op_type)) if spoken else Names.signed(int(op_type)))
 		var joint: String = I18n.t("; then ") if spoken else I18n.t(", then ")
-		lines.append(I18n.t("%s: %s.") % [GameTypes.combo_name(combo_id), joint.join(names)])
+		lines.append(I18n.t_noted("%s: %s. (combo name, its operators)") % [GameTypes.combo_name(combo_id), joint.join(names)])
 	return " ".join(lines)
 
 

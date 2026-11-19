@@ -19,7 +19,8 @@ extends SceneTree
 ## time (AUTO_SECONDS) so every mark is reached quickly: the countdown line
 ## is as tall as the quiet line, the break, the 10 / 5 second announcements, the
 ## ticks, the pulse at zero exactly once, a pulse at the last moment, an early
-## pulse, the holds (hint, tutorial, debug console inside Main), every timer
+## pulse, the holds (hint, tutorial, the HUD language popup, debug console
+## inside Main), every timer
 ## setting including Off, and reduced motion (static bar). Then level 21
 ## (180 s) at 1280x720 and 960x540, plain, with reduced motion, with high
 ## contrast and with both: the seconds are in the drawn text, the bar as
@@ -531,6 +532,24 @@ func _test_holds() -> void:
 	pacer.step(500.0)
 	_check(pacer.fired_count == 0 and pacer.hold_reason() == WavePacer.HOLD_PAUSED, "a paused tree pauses it")
 	paused = false
+	# The HUD's language popup (spec 15.22): choosing a language must not
+	# cost the player wave time.
+	var hud: Node = board.get_node_or_null("HUD")
+	var picker: Node = hud.get(&"language_picker") if hud != null else null
+	_check(picker != null, "the HUD has its language picker")
+	if picker != null:
+		picker.call(&"open_popup")
+		await process_frame
+		pacer.step(500.0)
+		_check(bool(picker.call(&"popup_open")) and pacer.fired_count == 0 and is_equal_approx(pacer.clock.time_left(), left)
+			and pacer.hold_reason() == WavePacer.HOLD_LANGUAGE,
+			"the open language popup pauses it (%s, %.1f s left)" % [pacer.hold_reason(), pacer.clock.time_left()])
+		var popup: Window = picker.get_node_or_null("LanguagePopup") as Window
+		if popup != null:
+			popup.hide()
+		await process_frame
+		# The pacer processes its own frames too: that frame may have run.
+		left = pacer.clock.time_left()
 	pacer.step(1.0)
 	_check(is_equal_approx(pacer.clock.time_left(), left - 1.0), "it runs on afterwards (%.1f s left)" % pacer.clock.time_left())
 	await _free(board)

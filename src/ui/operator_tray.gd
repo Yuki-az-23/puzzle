@@ -169,10 +169,10 @@ func _refresh() -> void:
 			description = "%s: %s" % [accessibility_name.strip_edges(), description]
 		button.accessibility_description = description
 		if key.is_empty():
-			Keycap.set_tooltip(button, I18n.t("%s: %s") % [name_text, help], "")
+			Keycap.set_tooltip(button, I18n.t_noted("%s: %s (operator name, what it does)") % [name_text, help], "")
 		else:
 			# The layouts are templates, so a language can place the key.
-			Keycap.set_tooltip(button, I18n.t("%s (%s): %s") % [name_text, key, help],
+			Keycap.set_tooltip(button, I18n.t_noted("%s (%s): %s (operator name, key, what it does)") % [name_text, key, help],
 				I18n.t("%s {key:%s}: %s") % [name_text, KeyBindings.SELECT_OPS[op_type], help])
 		button.queue_redraw()
 

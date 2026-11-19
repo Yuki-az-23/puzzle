@@ -294,7 +294,7 @@ static func draw_icon(
 
 	if p_wireframe:
 		canvas.draw_polyline(closed, fill, 1.5)
-		var wire_text: String = GameTypes.particle_type_name(p_type).left(1) + label
+		var wire_text: String = GameTypes.particle_type_letter(p_type) + label
 		if p_state != GameTypes.ParticleState.DRIFTING:
 			wire_text += GameTypes.state_abbreviation(p_state)
 		ThemePalette.draw_text_centered(canvas, center, wire_text, maxi(8, roundi(icon_radius * 0.8)), Color(1.0, 1.0, 1.0, alpha))

@@ -318,7 +318,8 @@ func _pseudo_catalog() -> Dictionary:
 	var plurals: Dictionary = found["plurals"]
 	var pseudo: Dictionary = {}
 	for key: String in texts:
-		pseudo[key] = OPEN + key + CLOSE
+		# A noted key shows its text, not the note (I18n.t_noted()).
+		pseudo[key] = OPEN + I18n.without_note(key) + CLOSE
 	for plural: String in plurals:
 		var singular: String = plurals[plural]
 		pseudo[plural] = [OPEN + singular + CLOSE, OPEN + plural + CLOSE]

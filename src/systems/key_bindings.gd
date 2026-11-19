@@ -390,25 +390,10 @@ static func display_label(keycode: Key) -> String:
 	return key_label(keycode)
 
 
-## ["X", "Delete", "Backspace"] -> "X, Delete or Backspace".
+## ["X", "Delete", "Backspace"] -> "X, Delete or Backspace" (I18n.join_list()
+## with "or" by default).
 static func join_labels(labels: PackedStringArray, last_word: String = "or") -> String:
-	var parts: PackedStringArray = PackedStringArray()
-	for text: String in labels:
-		if not text.is_empty():
-			parts.append(text)
-	if parts.is_empty():
-		return ""
-	if parts.size() == 1:
-		return parts[0]
-	var head: PackedStringArray = parts.slice(0, parts.size() - 1)
-	# "or" and "and" are whole templates, so a language can order or join
-	# them its own way; any other word is placed as given.
-	match last_word:
-		"or":
-			return I18n.t("%s or %s") % [", ".join(head), parts[parts.size() - 1]]
-		"and":
-			return I18n.t("%s and %s") % [", ".join(head), parts[parts.size() - 1]]
-	return "%s %s %s" % [", ".join(head), last_word, parts[parts.size() - 1]]
+	return I18n.join_list(labels, last_word)
 
 
 # ----------------------------------------------------------------------------

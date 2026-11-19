@@ -102,6 +102,15 @@ extends Control
 ##     and the row 4 px gaps (_tighten_button_row()), so it stays one row.
 ##   A focused rewind button keeps the focus when it moves between rows.
 ##
+## REPLAY LABEL (_place_rewind())
+##   During the replay the Pulse button says "Skip" with the Space keycap.
+##   When that does not fit the button's room in its row (960x540 at font
+##   scale 2.0, in English too), the keycap is left out of the visible label;
+##   the tooltip and the accessible description still name the keys
+##   ("Shortcut: ..."). When even "Skip" alone does not fit beside the rewind
+##   buttons (compact layout), they move into the button row while the
+##   replay runs, as they do for planning, and come back after it.
+##
 ## SYNTH CONSOLE LOOK (visual style spec, direction C; spec 15.15)
 ##   The panel is the rail: UiStyle.panel_box(&"rail") (near-black, chamfered
 ##   on the diagonal corners) with faint static scanlines (none in high
@@ -235,6 +244,13 @@ var _buttons_tight: bool = false
 ## The Pulse button's minimum width with its planning label ("Pulse" and its
 ## keycap), measured by _pulse_button_widest().
 var _pulse_planning_width: float = 0.0
+## The Pulse button's minimum width with its replay label: "Skip" and the
+## Space keycap, and "Skip" alone (_pulse_button_widest()).
+var _skip_full_width: float = 0.0
+var _skip_bare_width: float = 0.0
+## True when the replay label leaves out its keycap because "Skip" and the
+## Space keycap do not fit the Pulse button's room (_place_rewind()).
+var _skip_bare: bool = false
 var _compact: bool = false
 ## The breathing halo around the Pulse button (drawn by _draw_pulse_glow()).
 var _pulse_glow: ChamferStyleBox = null
@@ -413,6 +429,12 @@ func set_status(text: String, is_error: bool = false) -> void:
 	_fit_status_lines()
 
 
+## True while the language button's popup of flags is open; the WavePacer
+## holds the wave clock meanwhile (spec 15.14, 15.22).
+func language_popup_open() -> bool:
+	return language_picker != null and is_instance_valid(language_picker) and language_picker.popup_open()
+
+
 ## MODE_PLAN, MODE_REPLAY or MODE_LOCKED.
 func set_mode(mode: StringName) -> void:
 	_mode = mode
@@ -440,7 +462,7 @@ func refresh_key_hints() -> void:
 	if _mode == MODE_REPLAY:
 		# Confirm (Space, Enter) and the pulse key both skip.
 		pulse_button.text = I18n.t("Skip")
-		Keycap.set_button_key(pulse_button, KeyBindings.display_label(KEY_SPACE), PULSE_CAP)
+		Keycap.set_button_key(pulse_button, "" if _skip_bare else KeyBindings.display_label(KEY_SPACE), PULSE_CAP)
 		pulse_button.accessibility_name = I18n.t("Skip the cascade animation")
 		var skip_text: String = I18n.t("Finishes the replay of this turn at once.")
 		pulse_button.accessibility_description = skip_text + shortcut_text(KeyBindings.ACCEPT)
@@ -884,7 +906,11 @@ func _fit_pulse_row(panel_width: float) -> void:
 ## Puts the rewind buttons where they cost no height (see REWIND in the
 ## header): left of the Pulse button, or, while the compact timer shares that
 ## row, in the button row before Settings. `inner` is the rail's inner width,
-## `pulse_width` the Pulse button's widest minimum width.
+## `pulse_width` the Pulse button's widest minimum width. Also picks the
+## replay label's form (REPLAY LABEL in the header): "Skip" with the Space
+## keycap when it fits the Pulse button's room, else "Skip" alone; and when
+## even that does not fit beside the rewind buttons, they move to the button
+## row while the replay runs.
 func _place_rewind(inner: float, pulse_width: float) -> void:
 	# Compact: the button row also when even the narrow form does not fit
 	# beside the Pulse button's planning label (a long translated "Pulse" and
@@ -894,6 +920,17 @@ func _place_rewind(inner: float, pulse_width: float) -> void:
 	var narrow: float = rewind_control.get_combined_minimum_size().x
 	var beside: bool = narrow + line_gap + _pulse_planning_width <= inner + 0.5
 	var in_buttons: bool = _compact and (not _pulse_row.vertical or not beside)
+	# The replay label: the room the Pulse button has in its row.
+	var room: float = inner if in_buttons else inner - narrow - line_gap
+	if not in_buttons and _compact and _mode == MODE_REPLAY and _skip_bare_width > room + 0.5:
+		in_buttons = true
+		room = inner
+	var bare: bool = _skip_full_width > room + 0.5
+	if bare != _skip_bare:
+		_skip_bare = bare
+		if _mode == MODE_REPLAY:
+			Keycap.set_button_key(pulse_button, "" if bare else KeyBindings.display_label(KEY_SPACE), PULSE_CAP)
+	pulse_width = maxf(_pulse_planning_width, _skip_bare_width if bare else _skip_full_width)
 	var home: Container = _button_row if in_buttons else _pulse_line
 	if rewind_control.get_parent() != home:
 		# Leaving the tree drops the focus: give it back after the move.
@@ -949,12 +986,20 @@ func _pulse_button_widest() -> float:
 	var widest: float = pulse_button.get_combined_minimum_size().x
 	var saved_text: String = pulse_button.text
 	var saved_key: String = Keycap.key_of(pulse_button)
-	for pair: Array in [[I18n.t("Pulse"), KeyBindings.label(KeyBindings.PULSE)], [I18n.t("Skip"), KeyBindings.display_label(KEY_SPACE)]]:
-		pulse_button.text = pair[0]
-		Keycap.set_button_key(pulse_button, pair[1], PULSE_CAP)
-		widest = maxf(widest, pulse_button.get_combined_minimum_size().x)
-		if pair[0] == I18n.t("Pulse"):
-			_pulse_planning_width = pulse_button.get_combined_minimum_size().x
+	var forms: Array[Array] = [
+		[I18n.t("Pulse"), KeyBindings.label(KeyBindings.PULSE)],
+		[I18n.t("Skip"), KeyBindings.display_label(KEY_SPACE)],
+		[I18n.t("Skip"), ""],
+	]
+	for index: int in forms.size():
+		pulse_button.text = forms[index][0]
+		Keycap.set_button_key(pulse_button, forms[index][1], PULSE_CAP)
+		var width: float = pulse_button.get_combined_minimum_size().x
+		widest = maxf(widest, width)
+		match index:
+			0: _pulse_planning_width = width
+			1: _skip_full_width = width
+			2: _skip_bare_width = width
 	pulse_button.text = saved_text
 	Keycap.set_button_key(pulse_button, saved_key, PULSE_CAP)
 	return widest
@@ -1063,9 +1108,7 @@ func _zone_text(zone: Dictionary) -> String:
 		names.append(GameTypes.particle_type_name(type))
 	var accepts_text: String = I18n.t("any type")
 	if not names.is_empty() and names.size() < GameTypes.PARTICLE_TYPE_COUNT:
-		accepts_text = names[0]
-		for i: int in range(1, names.size()):
-			accepts_text = I18n.t("%s and %s") % [accepts_text, names[i]]
+		accepts_text = I18n.join_list(names)
 	return I18n.t("collector %d for %s, %d of %d delivered") % [index + 1, accepts_text, delivered, required]
 
 
@@ -1123,17 +1166,17 @@ func _draw_zone_row(row: Control, index: int) -> void:
 		_draw_meter(row, meter, delivered, required, met, rtl)
 
 
-## An LED segment meter in `rect`: a dark socket strip with one segment per
-## particle (at most METER_MAX_SEGMENTS); lit segments use the signal colour
-## (status.good once the collector is satisfied). Unlit segments keep a rim,
-## so the count of lit ones reads without colour.
 ## Where something `w` wide whose left edge is `left` in a left-to-right row
 ## `row_width` wide is drawn: there, or mirrored right to left.
 static func _row_x(rtl: bool, row_width: float, left: float, w: float) -> float:
 	return row_width - left - w if rtl else left
 
 
-## `from_right` (right to left) lights the segments from the right end.
+## An LED segment meter in `rect`: a dark socket strip with one segment per
+## particle (at most METER_MAX_SEGMENTS); lit segments use the signal colour
+## (status.good once the collector is satisfied). Unlit segments keep a rim,
+## so the count of lit ones reads without colour. `from_right` (right to
+## left) lights the segments from the right end.
 func _draw_meter(row: Control, rect: Rect2, delivered: int, required: int, met: bool, from_right: bool = false) -> void:
 	var segments: Vector2i = meter_segments(delivered, required)
 	UiStyle.panel_box(&"inset").draw(row.get_canvas_item(), rect)

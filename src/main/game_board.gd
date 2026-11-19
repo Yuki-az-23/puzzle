@@ -419,6 +419,11 @@ var _dialog_mode: StringName = DIALOG_NONE
 # every turn), cells: Array[Vector2i], kind: String, text: String}.
 var _mistakes: Array[Dictionary] = []
 var _mistakes_level: int = 0
+# The attempt record the markers came from and the language their notes are
+# written in (spec 15.22): a board opened in another language analyses the
+# record again, so the notes follow the language.
+var _mistakes_record: Dictionary = {}
+var _mistakes_language: String = ""
 var _show_mistakes: bool = true
 
 ## True while a visual hint is drawn (spec 15.17). The WavePacer holds the
@@ -475,6 +480,11 @@ var _key_select: String = "1 to 4"
 ##   mistakes: Array       optional, AttemptAnalysis markers of the last
 ##                         attempt ({turn, cells: [[x, y]...], kind, text});
 ##                         the board marks those cells (spec 15.11)
+##   mistakes_record: Dictionary   optional, the attempt record the markers
+##                         came from (GameSession.get_attempt_record()), and
+##   mistakes_language: String     the language their texts are written in;
+##                         when it is not the active language, the board
+##                         analyses the record again for new notes (15.22)
 func setup(params: Dictionary) -> void:
 	var number: Variant = params.get("level_number", 1)
 	if number is int or number is float:
@@ -485,6 +495,9 @@ func setup(params: Dictionary) -> void:
 	var marks: Variant = params.get("mistakes", _resume.get("mistakes", []))
 	_mistakes = clean_mistakes(marks)
 	_mistakes_level = level_number
+	var record: Variant = params.get("mistakes_record", _resume.get("mistakes_record", {}))
+	_mistakes_record = (record as Dictionary).duplicate(true) if record is Dictionary else {}
+	_mistakes_language = str(params.get("mistakes_language", _resume.get("mistakes_language", "")))
 	_show_mistakes = bool(_resume.get("mistakes_shown", true))
 
 
@@ -590,6 +603,7 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 	if n != _mistakes_level:
 		# The markers belong to one level.
 		_mistakes.clear()
+		_mistakes_record = {}
 	level_number = n
 	level = null
 
@@ -612,6 +626,7 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 	level = loaded
 	session = new_session
 	_grid_size = level.grid_size
+	_retranslate_mistakes()
 	_build_grid()
 	var resumed: bool = _restore(resume)
 	if _stamina == null:
@@ -1164,7 +1179,7 @@ func get_resume_state() -> Dictionary:
 		return {}
 	var state: Dictionary = {"level_number": level_number, "turns": _history.duplicate(true), "current": _layout_snapshot()}
 	if not _mistakes.is_empty():
-		state["mistakes"] = _mistakes_as_data()
+		_add_mistakes_data(state)
 		state["mistakes_shown"] = _show_mistakes
 	state["timing"] = _pacer.resume_data()
 	# The hint state of every fired wave and of the wave being planned, so a
@@ -2515,14 +2530,23 @@ func _go_menu() -> void:
 
 ## Main reopens the board with these params when the language changes
 ## (spec 15.22): the level and, mid-level, the resume state, as for Settings
-## (the mistake markers of "Retry and show my mistakes" stay too).
+## (the mistake markers of "Retry and show my mistakes" stay too, and their
+## notes are written again in the new language). Once the level has ended
+## (a change during the last replay, which is finished first, or during the
+## end banner) the attempt is already recorded, so the params lead on to
+## the result screen instead: {"screen": &"level_complete", "params": ...}.
 func reload_params() -> Dictionary:
 	if _replaying:
 		skip_replay()
+	if session != null and (session.is_finished or _ending):
+		_begin_ending()
+		_navigated = true
+		_end_left = 0.0
+		return {"screen": &"level_complete", "params": _level_complete_params()}
 	var params: Dictionary = {"level_number": level_number}
 	if not _mistakes.is_empty():
-		params["mistakes"] = _mistakes_as_data()
-	if session != null and not session.is_finished and not _ending:
+		_add_mistakes_data(params)
+	if session != null:
 		params["resume"] = get_resume_state()
 	return params
 
@@ -3695,10 +3719,11 @@ func _incomplete_reason(summary: Dictionary) -> String:
 		return ""
 	# Only the first letter: String.capitalize() would capitalise every word
 	# and take the hyphens out of a combo's name. The clauses are joined by a
-	# template, so a language can choose its own separator.
+	# template of their own (a noted key, not the one that joins an
+	# operator's spoken name), so a language can choose its own separator.
 	var sentence: String = parts[0]
 	for i: int in range(1, parts.size()):
-		sentence = I18n.t("%s, %s") % [sentence, parts[i]]
+		sentence = I18n.t_noted("%s, %s (list of reasons)") % [sentence, parts[i]]
 	return "%s%s." % [sentence.substr(0, 1).to_upper(), sentence.substr(1)]
 
 
@@ -3707,26 +3732,34 @@ func _go_level_complete() -> void:
 		return
 	_navigated = true
 	_end_left = 0.0
+	var events: GameEventsScript = _events()
+	if events != null:
+		events.navigate.emit(&"level_complete", _level_complete_params())
+
+
+## The params of the result screen for the ended session.
+func _level_complete_params() -> Dictionary:
 	var best: int = session.score
 	var saves: SaveScript = _saves()
 	if saves != null:
 		best = saves.get_best_score(level_number)
-	var events: GameEventsScript = _events()
-	if events != null:
-		events.navigate.emit(&"level_complete", {
-			"level_number": level_number,
-			"outcome": session.outcome,
-			"score": session.score,
-			"stars": session.stars,
-			"best_score": best,
-			"summary": session.get_summary(),
-			# The mistakes of this attempt for "What went wrong" (spec 15.11).
-			"analysis": AttemptAnalysis.analyse_session(session),
-			# Planning and replay time per wave (spec 15.14, WaveClock.summary()).
-			"timing": _pacer.summary(),
-			# Rewinds of this attempt (spec 15.19); they change no score.
-			"rewinds_used": get_rewinds_used(),
-		})
+	return {
+		"level_number": level_number,
+		"outcome": session.outcome,
+		"score": session.score,
+		"stars": session.stars,
+		"best_score": best,
+		"summary": session.get_summary(),
+		# The mistakes of this attempt for "What went wrong" (spec 15.11).
+		"analysis": AttemptAnalysis.analyse_session(session),
+		# Planning and replay time per wave (spec 15.14, WaveClock.summary()).
+		"timing": _pacer.summary(),
+		# Rewinds of this attempt (spec 15.19); they change no score.
+		"rewinds_used": get_rewinds_used(),
+		# For "Retry and show my mistakes": the board analyses it again
+		# when the language changes (spec 15.22).
+		"attempt_record": session.get_attempt_record(),
+	}
 
 
 # ----------------------------------------------------------------------------
@@ -4005,6 +4038,32 @@ func _draw_mistakes(layer: Control) -> void:
 			layer.draw_circle(center, side * 0.5, ThemePalette.panel())
 			var inner: float = side * 0.72
 			MistakePictogram.draw_pictogram(layer, kind, Rect2(center - Vector2(inner, inner) * 0.5, Vector2(inner, inner)), ThemePalette.text())
+
+
+## Puts the markers into navigate params or a resume state, with the attempt
+## record they came from and the language of their notes (spec 15.22).
+func _add_mistakes_data(into: Dictionary) -> void:
+	into["mistakes"] = _mistakes_as_data()
+	if not _mistakes_record.is_empty():
+		into["mistakes_record"] = _mistakes_record.duplicate(true)
+		into["mistakes_language"] = _mistakes_language
+
+
+## Language (spec 15.22): the markers' notes were written when the result
+## screen analysed the attempt. When the board opens in another language and
+## has that attempt's record, it analyses the record again, so the notes
+## follow the language (the cells and kinds come out the same).
+func _retranslate_mistakes() -> void:
+	if _mistakes.is_empty() or _mistakes_record.is_empty() or level == null:
+		return
+	var now: String = String(I18n.language())
+	if _mistakes_language == now:
+		return
+	var markers: Variant = AttemptAnalysis.analyse(level, _mistakes_record).get("markers", [])
+	var fresh: Array[Dictionary] = clean_mistakes(markers)
+	if not fresh.is_empty():
+		_mistakes = fresh
+	_mistakes_language = now
 
 
 func _mistakes_as_data() -> Array:

@@ -202,7 +202,7 @@ static func _finish(pattern: Dictionary, cap: int) -> Dictionary:
 	if cap > 0:
 		pattern["points"] = mini(int(pattern["points"]), cap)
 	var points: int = int(pattern["points"])
-	pattern["points_text"] = I18n.tn("about %d more points", "about %d more points", points) % points if points > 0 else ""
+	pattern["points_text"] = I18n.tn("about %d more point", "about %d more points", points) % points if points > 0 else ""
 	pattern["text"] = spoken(pattern)
 	return pattern
 
@@ -380,7 +380,7 @@ static func fallback_pattern(reference: Dictionary, attempt: Dictionary) -> Dict
 static func perfect_text(turns: Array, reasons: Array[String], entropy_on: bool) -> String:
 	var rule: String = I18n.t("collect at least one particle, lose none and keep chaos in the %s zone") % Names.EQUILIBRIUM if entropy_on \
 			else I18n.t("collect at least one particle and lose none")
-	var why: String = _join_and(PackedStringArray(reasons))
+	var why: String = I18n.join_list(PackedStringArray(reasons))
 	if why.is_empty():
 		return I18n.t("Make %s perfect: %s, for +%d each. The best known play does.") % [
 			turns_text(turns), rule, GameTypes.PERFECT_TURN_BONUS]
@@ -830,12 +830,6 @@ static func _add_once(list: Array[String], text: String) -> void:
 
 
 ## "a", "a and b", "a, b and c".
-static func _join_and(parts: PackedStringArray) -> String:
-	if parts.size() <= 1:
-		return "".join(parts)
-	return I18n.t("%s and %s") % [", ".join(parts.slice(0, parts.size() - 1)), parts[parts.size() - 1]]
-
-
 ## Every distinct chain the attempt collected, as Arrays of ints; only those
 ## of wave `wave` when it is known (>= 0), so the advice compares the
 ## pattern with what this attempt did on the same wave.

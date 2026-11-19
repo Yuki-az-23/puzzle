@@ -598,7 +598,7 @@ func _result_sentences(beat: Beat) -> PackedStringArray:
 	for type: int in by_type:
 		entering.append(I18n.tn("%d %s particle", "%d %s particles", by_type[type]) % [by_type[type], GameTypes.particle_type_name(type)])
 	if not entering.is_empty():
-		parts.append(I18n.tn("%s enters the grid.", "%s enter the grid.", result.emitted_count) % _join(entering))
+		parts.append(I18n.tn("%s enters the grid.", "%s enter the grid.", result.emitted_count) % I18n.join_list(entering))
 
 	for event: Dictionary in result.all_events():
 		var kind: StringName = event["t"]
@@ -671,7 +671,7 @@ static func _operate_sentence(event: Dictionary, layout: Array[Dictionary]) -> S
 		GameTypes.KIND_MERGE:
 			# "it" / "them" follows the number of particles sent on.
 			var text: String = I18n.tn("The %s merges %s into %s and sends it %s.", "The %s merges %s into %s and sends them %s.", outputs.size()) % [
-				op_name, _particles(inputs.size()), _join(out_parts), GameTypes.dir_word(facing)]
+				op_name, _particles(inputs.size()), I18n.join_list(out_parts), GameTypes.dir_word(facing)]
 			var discarded: int = discarded_density(event)
 			if discarded > 0:
 				text += " " + I18n.t("A particle holds at most %d density, so %d density is destroyed.") % [GameTypes.MAX_DENSITY, discarded]
@@ -680,16 +680,16 @@ static func _operate_sentence(event: Dictionary, layout: Array[Dictionary]) -> S
 			var removed: Array = event["removed"]
 			if not removed.is_empty() and not outputs.is_empty():
 				return I18n.tn("The %s shatters %d small particle and leaves %s refined.", "The %s shatters %d small particles and leaves %s refined.", removed.size()) % [
-					op_name, removed.size(), _join(out_parts)]
+					op_name, removed.size(), I18n.join_list(out_parts)]
 			if not removed.is_empty():
 				return I18n.tn("The %s shatters %d small particle.", "The %s shatters %d small particles.", removed.size()) % [op_name, removed.size()]
 			if not outputs.is_empty():
-				return I18n.t("The %s leaves %s refined.") % [op_name, _join(out_parts)]
+				return I18n.t("The %s leaves %s refined.") % [op_name, I18n.join_list(out_parts)]
 			# Nothing shattered and nothing left: not a real case.
 			return I18n.t("The %s.") % op_name
 		GameTypes.KIND_DUPLICATE:
 			return I18n.tn("The %s turns %s into %d fast copy: %s.", "The %s turns %s into %d fast copies: %s.", outputs.size()) % [
-				op_name, _particles(inputs.size()), outputs.size(), _join(out_parts)]
+				op_name, _particles(inputs.size()), outputs.size(), I18n.join_list(out_parts)]
 		GameTypes.KIND_FRAGMENT:
 			# Density 1 or 2 keeps its id: nothing breaks, the particle is turned.
 			var removed_ids: Array = event["removed"]
@@ -702,22 +702,13 @@ static func _operate_sentence(event: Dictionary, layout: Array[Dictionary]) -> S
 			if not removed_ids.is_empty():
 				var into: String = I18n.tn("%d piece", "%d pieces", pieces.size()) % pieces.size()
 				if whole <= 0:
-					return I18n.t("The %s breaks %s into %s: %s.") % [op_name, _particles(removed_ids.size()), into, _join(pieces)]
+					return I18n.t("The %s breaks %s into %s: %s.") % [op_name, _particles(removed_ids.size()), into, I18n.join_list(pieces)]
 				# "it" / "them" follows the number of particles left whole.
 				return I18n.tn("The %s breaks %s into %s: %s, and cannot break %d particle that small and only turns it %s.", "The %s breaks %s into %s: %s, and cannot break %d particles that small and only turns them %s.", whole) % [
-					op_name, _particles(removed_ids.size()), into, _join(pieces), whole, GameTypes.dir_word(facing)]
+					op_name, _particles(removed_ids.size()), into, I18n.join_list(pieces), whole, GameTypes.dir_word(facing)]
 			if whole > 0:
 				return I18n.tn("The %s cannot break %d particle that small and only turns it %s.", "The %s cannot break %d particles that small and only turns them %s.", whole) % [
 					op_name, whole, GameTypes.dir_word(facing)]
 			# Nothing broken and nothing whole: not a real case.
 			return I18n.t("The %s.") % op_name
 	return ""
-
-
-static func _join(parts: PackedStringArray) -> String:
-	if parts.is_empty():
-		return ""
-	if parts.size() == 1:
-		return parts[0]
-	var head: PackedStringArray = parts.slice(0, parts.size() - 1)
-	return I18n.t("%s and %s") % [", ".join(head), parts[parts.size() - 1]]

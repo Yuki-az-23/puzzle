@@ -143,7 +143,7 @@ static func spoken_text() -> String:
 	var lines: PackedStringArray = PackedStringArray()
 	for i: int in LINES.size():
 		lines.append(I18n.t(LINES[i]))
-	return I18n.t("%s. %s. %s %s: %s %s") % [
+	return I18n.t_noted("%s. %s. %s %s: %s %s (splash: signature, heading, lines, picture, its description, how to go on)") % [
 		I18n.t(SIGNATURE), I18n.t(HEADING), " ".join(lines),
 		I18n.t(BlanketIllustration.NAME), I18n.t(BlanketIllustration.DESCRIPTION), how]
 

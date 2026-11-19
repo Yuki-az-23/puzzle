@@ -396,18 +396,27 @@ func _on_setting_changed(key: StringName, _value: Variant) -> void:
 ## composed ones were made in the old language, so the current screen is
 ## opened again with the same params; a screen that holds state it would
 ## lose gives its params from `reload_params() -> Dictionary` (the board:
-## its resume state, as for Settings). Afterwards the screen's optional
+## its resume state, as for Settings). When that screen should not come back
+## (the board after its level ended), reload_params() returns
+## {"screen": id, "params": {...}} and that screen opens instead (the
+## board's result screen). Afterwards the screen's optional
 ## `focus_language_picker()` puts the focus back on the picker, and the new
 ## language is announced in that language.
 func _reload_for_language() -> void:
 	if current_screen == null or not is_instance_valid(current_screen):
 		return
+	var screen_id: StringName = current_screen_id
 	var params: Dictionary = current_params
 	if current_screen.has_method(&"reload_params"):
 		var given: Variant = current_screen.call(&"reload_params")
 		if given is Dictionary:
 			params = given
-	show_screen(current_screen_id, params)
+			var other: Variant = params.get("screen", null)
+			var other_params: Variant = params.get("params", null)
+			if (other is StringName or other is String) and other_params is Dictionary:
+				screen_id = StringName(str(other))
+				params = other_params
+	show_screen(screen_id, params)
 	if current_screen.has_method(&"focus_language_picker"):
 		current_screen.call_deferred(&"focus_language_picker")
 	var code: StringName = I18n.language()
@@ -807,15 +816,21 @@ static func link_column(controls: Array[Control], wrap: bool = true) -> void:
 		control.focus_neighbor_right = control.get_path_to(control)
 
 
-## Left/Right focus order for a horizontal row. Up/Down are left to Godot.
+## Left/Right focus order for a horizontal row, `controls` in their order in
+## the row's container. Up/Down are left to Godot. A mirrored row (right to
+## left, Hebrew: the first control is drawn on the right) swaps them, so
+## Right always moves to the control drawn on the right (spec 15.22).
 static func link_row(controls: Array[Control], wrap: bool = true) -> void:
 	var count: int = controls.size()
+	if count == 0:
+		return
+	var mirrored: bool = controls[0].is_layout_rtl()
 	for i: int in count:
 		var control: Control = controls[i]
 		var before: Control = controls[(i - 1 + count) % count] if (wrap or i > 0) else control
 		var after: Control = controls[(i + 1) % count] if (wrap or i < count - 1) else control
-		control.focus_neighbor_left = control.get_path_to(before)
-		control.focus_neighbor_right = control.get_path_to(after)
+		control.focus_neighbor_left = control.get_path_to(after if mirrored else before)
+		control.focus_neighbor_right = control.get_path_to(before if mirrored else after)
 
 
 ## Fill colour of a particle type for the current colour-blind mode.

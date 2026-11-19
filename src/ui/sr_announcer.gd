@@ -42,8 +42,11 @@ const TOAST_SEC: float = 4.0
 
 ## Creates the hidden live region once, then swaps its text. Clearing first
 ## makes screen readers repeat a message that is identical to the last one.
-## The placeholder is replaced by a JSON string literal.
-const LIVE_REGION_JS: String = """(function (text) {
+## The placeholders are replaced by JSON string literals: the text and the
+## game's language (I18n.language()), which the region carries as its lang
+## so the screen reader picks the right voice (the page's own lang follows
+## too, I18n.apply()).
+const LIVE_REGION_JS: String = """(function (text, lang) {
 	var id = 'operator-matrix-sr-live';
 	var region = document.getElementById(id);
 	if (!region) {
@@ -55,9 +58,10 @@ const LIVE_REGION_JS: String = """(function (text) {
 		region.style.cssText = 'position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;';
 		document.body.appendChild(region);
 	}
+	region.lang = lang;
 	region.textContent = '';
 	window.setTimeout(function () { region.textContent = text; }, 60);
-})(__TEXT__);"""
+})(__TEXT__, __LANG__);"""
 
 ## Show announcements on screen (testing aid, also usable as captions).
 var toast_enabled: bool = false:
@@ -143,9 +147,14 @@ func _speak_web(text: String) -> void:
 	# Prefer godot-aria's own live region when its HTML shell is in use.
 	var aria: Node = get_node_or_null(^"/root/GodotARIA")
 	if aria != null and aria.has_method(&"notify_screen_reader") and aria.get(&"aria_proxy") != null:
-		aria.call(&"notify_screen_reader", text, true)
+		aria.call(&"notify_screen_reader", text, true, String(I18n.language()))
 		return
-	JavaScriptBridge.eval(LIVE_REGION_JS.replace("__TEXT__", JSON.stringify(text)), true)
+	JavaScriptBridge.eval(live_region_js(text), true)
+
+
+## LIVE_REGION_JS filled for `text` in the active language.
+static func live_region_js(text: String) -> String:
+	return LIVE_REGION_JS.replace("__TEXT__", JSON.stringify(text)).replace("__LANG__", JSON.stringify(String(I18n.language())))
 
 
 func _speak_tts(text: String) -> void:

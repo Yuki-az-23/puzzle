@@ -42,6 +42,8 @@ extends Texture2D
 ##   `text` is already in the player's language (the caller translates the
 ##   template with its tokens, I18n.t, before handing it over); the words
 ##   this script adds ("or", "key", NO_KEY_TEXT) are translated here.
+##   It sets the label's text_direction to the language's (I18n.is_rtl()),
+##   so a Hebrew line that starts with a cap still runs right to left.
 ##   make_rich_label() makes a RichTextLabel set up for it.
 ##
 ## FOR CUSTOM DRAWING
@@ -366,6 +368,13 @@ static func fill_rich_text(label: RichTextLabel, text: String, p_base_size: int 
 	else:
 		label.remove_theme_constant_override(&"outline_size")
 		label.remove_theme_color_override(&"font_outline_color")
+	# The paragraph takes the direction of the language (right to left in
+	# Hebrew), also inside a container that is forced left to right (the
+	# board). On AUTO it would take the direction of its first strong
+	# letter, and a cap is an image (a neutral): a Hebrew line that opens
+	# with a key, or with a Latin key name, came out left to right, its caps
+	# and brackets on the wrong side and the lines aligned left.
+	label.text_direction = Control.TEXT_DIRECTION_RTL if I18n.is_rtl() else Control.TEXT_DIRECTION_LTR
 	var cap_base: int = maxi(8, p_base_size - 1)
 	for part: Dictionary in split(text):
 		var kind: StringName = part["kind"]
@@ -376,21 +385,15 @@ static func fill_rich_text(label: RichTextLabel, text: String, p_base_size: int 
 		if keys.is_empty():
 			label.add_text(I18n.t(KeyBindings.NO_KEY_TEXT))
 			continue
+		# The same joints as the text form (KeyBindings.keys_text()).
+		var joints: PackedStringArray = I18n.list_joints(keys.size(), "or")
 		for i: int in keys.size():
 			if i > 0:
-				label.add_text(_or_joint() if i == keys.size() - 1 else ", ")
+				label.add_text(joints[i - 1])
 			var cap: Self = for_key(keys[i], cap_base)
 			label.add_image(cap, 0, 0, cap_modulate, INLINE_ALIGNMENT_CENTER, Rect2(), null, false, "", false, false, keys[i])
 	label.accessibility_name = plain_text(text)
 	label.set_meta(&"keycap_text", text)
-
-
-## What stands between the last two caps of a list (" or " in English): the
-## middle of the translated "%s or %s" template that KeyBindings.join_labels()
-## uses for the same list as text.
-static func _or_joint() -> String:
-	var pieces: PackedStringArray = I18n.t("%s or %s").split("%s")
-	return pieces[1] if pieces.size() == 3 else " or "
 
 
 ## The "{cap:Name}" token for a key name, to build text for

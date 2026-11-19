@@ -176,15 +176,14 @@ func describe_role() -> String:
 	return ""
 
 
-## "Red", "Red and Blue" or "any type".
+## "Red", "Red and Blue", "Red, Blue and Green" or "any type".
 func accepts_text() -> String:
 	if _accepts_any():
 		return I18n.t("any type")
-	var text: String = ""
+	var names: PackedStringArray = PackedStringArray()
 	for type: int in collector_accepts:
-		var type_name: String = GameTypes.particle_type_name(type)
-		text = type_name if text.is_empty() else I18n.t("%s and %s") % [text, type_name]
-	return text
+		names.append(GameTypes.particle_type_name(type))
+	return I18n.join_list(names)
 
 
 ## True when the collector takes every particle type.
@@ -247,7 +246,7 @@ func _draw_wireframe(center: Vector2, extent: float) -> void:
 		GameTypes.CellKind.WALL:
 			text = "#"
 		GameTypes.CellKind.SOURCE:
-			text = "S%s%s" % [GameTypes.particle_type_name(source_type).left(1), GameTypes.dir_arrow(source_dir)]
+			text = "S%s%s" % [GameTypes.particle_type_letter(source_type), GameTypes.dir_arrow(source_dir)]
 		GameTypes.CellKind.COLLECTOR:
 			text = "C %d/%d" % [delivered, required]
 	if not text.is_empty():
@@ -289,11 +288,33 @@ func _draw_source(center: Vector2, extent: float) -> void:
 	var corner_size: int = ThemePalette.fitted_font_size(extent, 0.2, 0.26)
 	var side: Vector2 = Vector2(absf(facing.y), absf(facing.x))
 	var count_pos: Vector2 = center - facing * extent * 0.27 + side * extent * 0.27
+	var inside: Rect2 = frame.grow(-maxf(2.0, extent * 0.04))
 	if source_next_count > 0:
-		ThemePalette.draw_text_centered(self, count_pos, "x%d" % source_next_count, corner_size, ThemePalette.text(), 3)
+		var count_text: String = "x%d" % source_next_count
+		ThemePalette.draw_text_centered(self, corner_center(count_pos, count_text, corner_size, inside), count_text, corner_size, ThemePalette.text(), 3)
 	if show_index:
 		var index_pos: Vector2 = center - facing * extent * 0.27 - side * extent * 0.27
-		ThemePalette.draw_text_centered(self, index_pos, I18n.t("S%d") % (source_index + 1), corner_size, ThemePalette.text_dim(), 3)
+		var index_text: String = I18n.t("S%d") % (source_index + 1)
+		ThemePalette.draw_text_centered(self, corner_center(index_pos, index_text, corner_size, inside), index_text, corner_size, ThemePalette.text_dim(), 3)
+
+
+## Where to centre a corner label (`text` at `px`, drawn with
+## ThemePalette.draw_text_centered) wanted at `wanted`, so its whole line box
+## stays inside `room`: the box spans the font's full ascent and descent, so
+## an accent above a capital ("Ź2" in Polish, spec 15.22) or a descender is
+## never cut by the frame or the cell's edge. A label wider or taller than
+## `room` is centred in it. Pure.
+static func corner_center(wanted: Vector2, text: String, px: int, room: Rect2) -> Vector2:
+	var face: Font = ThemePalette.font()
+	var half: Vector2 = Vector2(
+		face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x,
+		face.get_ascent(px) + face.get_descent(px)) * 0.5
+	var at: Vector2 = wanted
+	for axis: int in 2:
+		var low: float = room.position[axis] + half[axis]
+		var high: float = room.end[axis] - half[axis]
+		at[axis] = room.get_center()[axis] if low > high else clampf(wanted[axis], low, high)
+	return at
 
 
 func _draw_collector(center: Vector2, extent: float) -> void:

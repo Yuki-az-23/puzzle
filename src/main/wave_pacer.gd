@@ -31,6 +31,8 @@ extends Node
 ##               UI exposes one)
 ##   &"dialog"   the intro or error panel is open
 ##   &"console"  the debug console is open (Main's debug_overlay)
+##   &"language" the HUD's language popup is open (spec 15.22; the HUD's
+##               `language_popup_open()`)
 ##   &"test"     hold_for_test is true
 ## Settings and Menu free the board, which stops everything; Settings carries
 ## the clock over in the resume state (WaveClock.restore()).
@@ -69,6 +71,7 @@ const HOLD_DIALOG: StringName = &"dialog"
 const HOLD_HINT: StringName = &"hint"
 const HOLD_CONSOLE: StringName = &"console"
 const HOLD_TEST: StringName = &"test"
+const HOLD_LANGUAGE: StringName = &"language"
 
 var clock: WaveClock = WaveClock.new()
 var indicator: WaveIndicator = null
@@ -246,6 +249,8 @@ func hold_reason() -> StringName:
 			return HOLD_HINT
 		if _console_open():
 			return HOLD_CONSOLE
+		if _flag(_hud(), &"language_popup_open"):
+			return HOLD_LANGUAGE
 	return HOLD_NONE
 
 
@@ -408,12 +413,17 @@ static func _flag(node: Object, property: StringName) -> bool:
 
 
 func _hud_flag() -> bool:
+	return _flag(_hud(), &"hint_visible")
+
+
+## The HUD that holds the wave indicator (null without one).
+func _hud() -> Node:
 	if indicator == null or not is_instance_valid(indicator):
-		return false
+		return null
 	var hud: Node = indicator.get_parent()
 	while hud != null and not hud.has_signal(&"pulse_pressed"):
 		hud = hud.get_parent()
-	return _flag(hud, &"hint_visible")
+	return hud
 
 
 func _console_open() -> bool:

@@ -148,7 +148,7 @@ func set_won(won: bool) -> void:
 
 ## The marks written under the three stars: ["win", "1,900", "2,650"].
 func star_marks() -> PackedStringArray:
-	return PackedStringArray([I18n.t("win"), _with_commas(_star_2), _with_commas(_star_3)])
+	return PackedStringArray([I18n.t("win"), I18n.group_digits(_star_2), I18n.group_digits(_star_3)])
 
 
 ## The marks as a sentence: "1 star for completing the level, 2 stars at
@@ -208,7 +208,7 @@ func _process(delta: float) -> void:
 func _refresh() -> void:
 	if _score_label == null:
 		return
-	_score_label.text = I18n.t("Score %s") % _with_commas(roundi(_shown))
+	_score_label.text = I18n.t("Score %s") % I18n.group_digits(roundi(_shown))
 	_multiplier_label.text = I18n.t("x%d combo") % _multiplier if _multiplier > 1 else ""
 	_multiplier_label.visible = _multiplier > 1
 	_gain_label.text = _gain_text
@@ -279,7 +279,3 @@ static func _mark_face() -> Font:
 func _draw() -> void:
 	if has_focus():
 		UiStyle.focus_box(UiStyle.CUT_S).draw(get_canvas_item(), Rect2(Vector2.ZERO, size))
-
-
-static func _with_commas(value: int) -> String:
-	return I18n.group_digits(value)

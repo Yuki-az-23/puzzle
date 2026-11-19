@@ -1,7 +1,7 @@
 {
 	"_status": "draft: machine translation, not yet checked by a native speaker",
 	"_language": "Hebrew",
-	"_notes": "Buttons and instructions use the infinitive (לבחור, להציב); descriptions of controls use the present masculine (פותח, מציג). Operator names and Basis, Overlord, Equilibrium stay Latin; a Hebrew prefix before them takes a maqaf (ב־Kin, ה־Tide). \"%s and %s\" is \"%s וגם %s\" so it also works before numbers and Latin names. Plural one-forms keep the digit first (\"%d חלקיק\"). The number words of missed_pattern are the feminine counting forms (שלוש), which fit \"%s פעמים\" and \"רצף באורך %s\". A few texts carry U+200E/U+200F marks so that \"+%d\" and parentheses after Latin names display correctly right to left.",
+	"_notes": "Buttons and instructions use the infinitive (לבחור, להציב); descriptions of controls use the present masculine (פותח, מציג). Operator names and Basis, Overlord, Equilibrium stay Latin; a Hebrew prefix before them takes a maqaf (ב־Kin, ה־Tide). \"%s and %s\" is \"%s וגם %s\" so it also works before numbers and Latin names. Plural one-forms keep the digit first (\"%d חלקיק\"). The number words of missed_pattern are the feminine counting forms (שלוש), which fit \"%s פעמים\" and \"רצף באורך %s\". A few texts carry U+200E/U+200F marks so that \"+%d\" and parentheses after Latin names display correctly right to left. Each particle phrase (\"Red circle\", one key per type) puts the noun first: \"עיגול אדום\".",
 	"_glossary": {
 		"pulse": "פולס",
 		"wave": "גל",
@@ -261,7 +261,8 @@
 	"collector %d got %d of %d": "קולט %d קיבל %d מתוך %d",
 	"combo %s was not triggered": "הקומבו %s לא הופעל",
 	"chaos ended outside the %s zone": "הכאוס הסתיים מחוץ לאזור %s",
-	"%s, %s": "%s, %s",
+	"%s, %s (list of reasons)": "%s, %s",
+	"%s, %s (operator name, sign word)": "%s, %s",
 	"Mistake markers shown.": "סימוני הטעויות מוצגים.",
 	"Mistake markers hidden.": "סימוני הטעויות הוסתרו.",
 	"Press %s for the hint.": "ללחוץ %s לרמז.",
@@ -284,7 +285,7 @@
 	"This game is made of sound as much as light.": "המשחק הזה עשוי מצליל לא פחות מאור.",
 	"Find a quiet spot. A blanket helps.": "כדאי למצוא פינה שקטה. שמיכה עוזרת.",
 	"Take your time. You can rest whenever you like.": "אין לחץ. אפשר לנוח מתי שרוצים.",
-	"%s. %s. %s %s: %s %s": "%s. %s. %s %s: %s %s",
+	"%s. %s. %s %s: %s %s (splash: signature, heading, lines, picture, its description, how to go on)": "%s. %s. %s %s: %s %s",
 	"Best with headphones": "מומלץ עם אוזניות",
 	"Drawing": "ציור",
 	"A small figure sits under a blanket, wearing large headphones, eyes closed, lit by a small screen. The picture is made of thin horizontal lines, like an old television.": "דמות קטנה יושבת מתחת לשמיכה, עם אוזניות גדולות ועיניים עצומות, מוארת במסך קטן. התמונה עשויה מקווים אופקיים דקים, כמו בטלוויזיה ישנה.",
@@ -413,7 +414,7 @@
 	"Soon": "בקרוב",
 	"Level %d, coming soon": "שלב %d, בקרוב",
 	"This level is not available yet.": "השלב הזה עוד לא זמין.",
-	"%s. %s": "%s. %s",
+	"%s. %s (level card tooltip: name, description)": "%s. %s",
 	"%d of %d stars": [
 		"%d מתוך %d כוכבים",
 		"%d מתוך %d כוכבים"
@@ -582,6 +583,10 @@
 	"Blue": "כחול",
 	"Green": "ירוק",
 	"Yellow": "צהוב",
+	"red (letter)": "א",
+	"blue (letter)": "כ",
+	"green (letter)": "י",
+	"yellow (letter)": "צ",
 	"red": "אדום",
 	"blue": "כחול",
 	"green": "ירוק",
@@ -590,7 +595,10 @@
 	"square": "ריבוע",
 	"triangle": "משולש",
 	"diamond": "מעוין",
-	"%s %s": "%s־%s",
+	"Red circle": "עיגול אדום",
+	"Blue square": "ריבוע כחול",
+	"Green triangle": "משולש ירוק",
+	"Yellow diamond": "מעוין צהוב",
 	"drifting": "נסחף",
 	"excited": "נרגש",
 	"dense": "דחוס",
@@ -748,7 +756,6 @@
 		"%s פעמים"
 	],
 	"%s at %d and above, %s at %d and below.": "%s מ־%d ומעלה, %s מ־%d ומטה.",
-	"%s zone": "אזור %s",
 	"plus": "פלוס",
 	"minus": "מינוס",
 	"times": "כפול",
@@ -979,7 +986,7 @@
 	"All controls already use their default keys.": "כל הפעולות כבר משתמשות במקשי ברירת המחדל.",
 	"Reset every key to its default? Press again to confirm, or move away to keep your keys.": "להחזיר כל מקש לברירת המחדל? ללחוץ שוב לאישור, או לזוז הלאה כדי לשמור את המקשים שלך.",
 	"All controls are back to their default keys.": "כל הפעולות חזרו למקשי ברירת המחדל.",
-	"%d%%": "%d%%",
+	"%d%% (a percentage)": "%d%%",
 	"%d percent": [
 		"%d אחוז",
 		"%d אחוז"
@@ -1023,7 +1030,8 @@
 	],
 	"; then ": "; ואז ",
 	", then ": ", ואז ",
-	"%s: %s.": "%s: %s.",
+	"%s: %s. (combo name, its operators)": "%s: %s.",
+	"%s: %s. (wave preview: its heading, the particles)": "%s: %s.",
 	"Combos this level needs to be won: operators acting on one particle in this order. %s": "קומבו שנדרשים כדי לנצח בשלב: אופרטורים שפועלים על חלקיק אחד בסדר הזה. %s",
 	"Needs": "צריך",
 	"More order needed.": "צריך יותר סדר.",
@@ -1097,8 +1105,8 @@
 	"%s Shortcut: key %s.": "%s קיצור: מקש %s.",
 	"Selected. %s": "נבחר. %s",
 	"Not available on this level. %s": "לא זמין בשלב הזה. %s",
-	"%s: %s": "%s: %s",
-	"%s (%s): %s": "%s (%s): %s",
+	"%s: %s (operator name, what it does)": "%s: %s",
+	"%s (%s): %s (operator name, key, what it does)": "%s (%s): %s",
 	"%s {key:%s}: %s": "%s {key:%s}: %s",
 	"%s %s Three choices: %s, %s, %s.": "%s %s שלוש אפשרויות: %s, %s, %s.",
 	"Results only: each level's result, stars, score, chaos, losses, waves, tries, hints, rewinds, times and date, game version and browser type, under a random number, never linked. Detailed adds each wave's operators (where, which way) and what it collected and lost, linked to a sign-up made in this browser. Change or delete it in Settings.": "תוצאות בלבד: התוצאה של כל שלב, כוכבים, ניקוד, כאוס, אובדנים, גלים, ניסיונות, רמזים, חזרות לאחור, זמנים ותאריך, גרסת המשחק וסוג הדפדפן, תחת מספר אקראי, בלי קישור אף פעם. מפורט מוסיף את האופרטורים של כל גל (איפה, לאיזה כיוון) ומה הגל קלט ואיבד, עם קישור להרשמה שנעשתה בדפדפן הזה. אפשר לשנות או למחוק בהגדרות.",
@@ -1193,7 +1201,7 @@
 	"%s, its pulse is running.": "%s, הפולס שלו רץ.",
 	"%s, next to pulse.": "%s, הבא בתור לפולס.",
 	"%d done, %d to come.": "%d הושלמו, %d עוד יבואו.",
-	"%s.": "%s.",
+	"%s. (the wave readout as a sentence)": "%s.",
 	"nothing enters the grid": "שום דבר לא נכנס לרשת",
 	"Waves of this level: which one comes next and how many are left. The particles it brings are listed below, per source.": "הגלים של השלב: איזה גל בא עכשיו וכמה נשארו. החלקיקים שהוא מביא מופיעים למטה, לפי מקור.",
 	"%s: nothing enters the grid.": "%s: שום דבר לא נכנס לרשת.",
@@ -1390,5 +1398,5 @@
 	"Minus": "מינוס",
 	"Equals": "שווה",
 	"Backtick": "גרש הפוך",
-	"%s - %s": "%s - %s"
+	"%s - %s (parts of a mistake card's title)": "%s - %s"
 }

@@ -111,7 +111,7 @@ func describe() -> String:
 			text = I18n.t("%s from source %d") % [text, source_index + 1]
 		text = I18n.t("%s, moving %s") % [text, GameTypes.dir_word(dir)]
 		parts.append(text)
-	return I18n.t("%s: %s.") % [_shown_caption(), "; ".join(parts)]
+	return I18n.t_noted("%s: %s. (wave preview: its heading, the particles)") % [_shown_caption(), "; ".join(parts)]
 
 
 func _shown_caption() -> String:

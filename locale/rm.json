@@ -1,7 +1,7 @@
 {
 	"_status": "draft: machine translation, not yet checked by a native speaker",
 	"_language": "Romansh",
-	"_notes": "Rumantsch Grischun, informal 'ti'. Proper names never translated: Kin, Tide, Echo, Prism, Basis, Overlord, Equilibrium. Particle type names (Cotschen, Blau, ...) are treated as invariable names; the particle phrase '%s %s' keeps colour then shape because placeholders cannot be reordered.",
+	"_notes": "Rumantsch Grischun, informal 'ti'. Proper names never translated: Kin, Tide, Echo, Prism, Basis, Overlord, Equilibrium. Particle type names (Cotschen, Blau, ...) are treated as invariable names; each particle phrase ('Red circle', one key per type) puts the shape first, as Romansh does: 'Circul cotschen'.",
 	"_glossary": {
 		"pulse": "puls (m)",
 		"auto-pulse": "auto-puls",
@@ -281,7 +281,8 @@
 	"collector %d got %d of %d": "collectur %d ha survegnì %d da %d",
 	"combo %s was not triggered": "la combo %s n'è betg vegnida activada",
 	"chaos ended outside the %s zone": "il caos è finì ordaifer la zona %s",
-	"%s, %s": "%s, %s",
+	"%s, %s (list of reasons)": "%s, %s",
+	"%s, %s (operator name, sign word)": "%s, %s",
 	"Mistake markers shown.": "Marcas dals sbagls mussadas.",
 	"Mistake markers hidden.": "Marcas dals sbagls zuppadas.",
 	"Press %s for the hint.": "Smatga %s per il cussegl.",
@@ -304,7 +305,7 @@
 	"This game is made of sound as much as light.": "Quest gieu è fatg da tun tant sco da glisch.",
 	"Find a quiet spot. A blanket helps.": "Tschertga in lieu quiet. Ina cuverta gida.",
 	"Take your time. You can rest whenever you like.": "Prenda temp. Ti pos pausar cura che ti vuls.",
-	"%s. %s. %s %s: %s %s": "%s. %s. %s %s: %s %s",
+	"%s. %s. %s %s: %s %s (splash: signature, heading, lines, picture, its description, how to go on)": "%s. %s. %s %s: %s %s",
 	"Best with headphones": "Il meglier cun auditivs",
 	"Drawing": "Dissegn",
 	"A small figure sits under a blanket, wearing large headphones, eyes closed, lit by a small screen. The picture is made of thin horizontal lines, like an old television.": "Ina pitschna figura sesa sut ina cuverta, porta auditivs gronds, ha ils egls serrads ed è illuminada d'in pitschen visur. Il maletg è fatg da lingias orizontalas finas, sco ina televisiun veglia.",
@@ -433,7 +434,7 @@
 	"Soon": "Prest",
 	"Level %d, coming soon": "Nivel %d, vegn prest",
 	"This level is not available yet.": "Quest nivel n'è anc betg disponibel.",
-	"%s. %s": "%s. %s",
+	"%s. %s (level card tooltip: name, description)": "%s. %s",
 	"%d of %d stars": [
 		"%d da %d staila",
 		"%d da %d stailas"
@@ -602,6 +603,10 @@
 	"Blue": "Blau",
 	"Green": "Verd",
 	"Yellow": "Mellen",
+	"red (letter)": "C",
+	"blue (letter)": "B",
+	"green (letter)": "V",
+	"yellow (letter)": "M",
 	"red": "cotschen",
 	"blue": "blau",
 	"green": "verd",
@@ -610,7 +615,10 @@
 	"square": "quadrat",
 	"triangle": "triangul",
 	"diamond": "rumb",
-	"%s %s": "%s %s",
+	"Red circle": "Circul cotschen",
+	"Blue square": "Quadrat blau",
+	"Green triangle": "Triangul verd",
+	"Yellow diamond": "Rumb mellen",
 	"drifting": "flottanta",
 	"excited": "excitada",
 	"dense": "densa",
@@ -768,7 +776,6 @@
 		"%s giadas"
 	],
 	"%s at %d and above, %s at %d and below.": "%s tar %d e dapli, %s tar %d e main.",
-	"%s zone": "zona %s",
 	"plus": "plus",
 	"minus": "minus",
 	"times": "giadas",
@@ -999,7 +1006,7 @@
 	"All controls already use their default keys.": "Tut las commandas dovran gia lur tastas da standard.",
 	"Reset every key to its default? Press again to confirm, or move away to keep your keys.": "Metter mintga tasta enavos sin sia valur da standard? Smatga anc ina giada per confermar, u va sin in auter element per mantegnair tias tastas.",
 	"All controls are back to their default keys.": "Tut las commandas èn puspè sin lur tastas da standard.",
-	"%d%%": "%d%%",
+	"%d%% (a percentage)": "%d%%",
 	"%d percent": [
 		"%d pertschient",
 		"%d pertschient"
@@ -1043,7 +1050,8 @@
 	],
 	"; then ": "; lura ",
 	", then ": ", lura ",
-	"%s: %s.": "%s: %s.",
+	"%s: %s. (combo name, its operators)": "%s: %s.",
+	"%s: %s. (wave preview: its heading, the particles)": "%s: %s.",
 	"Combos this level needs to be won: operators acting on one particle in this order. %s": "Combos che quest nivel basegna per vegnir gudagnà: operaturs che ageschan sin ina particla en quest urden. %s",
 	"Needs": "Basegna",
 	"More order needed.": "Dapli urden necessari.",
@@ -1117,8 +1125,8 @@
 	"%s Shortcut: key %s.": "%s Scursanida: tasta %s.",
 	"Selected. %s": "Tschernì. %s",
 	"Not available on this level. %s": "Betg disponibel en quest nivel. %s",
-	"%s: %s": "%s: %s",
-	"%s (%s): %s": "%s (%s): %s",
+	"%s: %s (operator name, what it does)": "%s: %s",
+	"%s (%s): %s (operator name, key, what it does)": "%s (%s): %s",
 	"%s {key:%s}: %s": "%s {key:%s}: %s",
 	"%s %s Three choices: %s, %s, %s.": "%s %s Trais pussaivladads: %s, %s, %s.",
 	"Results only: each level's result, stars, score, chaos, losses, waves, tries, hints, rewinds, times and date, game version and browser type, under a random number, never linked. Detailed adds each wave's operators (where, which way) and what it collected and lost, linked to a sign-up made in this browser. Change or delete it in Settings.": "Mo resultats: il resultat da mintga nivel, stailas, puncts, caos, perditas, undas, emprovs, cussegls, turnadas enavos, temps e data, versiun dal gieu e tip da navigatur, sut in numer casual, mai collià. Detaglià agiunta ils operaturs da mintga unda (nua, en tge direcziun) e tge ch'ella ha rimnà e pers, collià cun ina inscripziun fatga en quest navigatur. Mida u stizza quai en las Opziuns.",
@@ -1213,7 +1221,7 @@
 	"%s, its pulse is running.": "%s, ses puls è en cursa.",
 	"%s, next to pulse.": "%s, la proxima per il puls.",
 	"%d done, %d to come.": "%d fatgas, anc %d.",
-	"%s.": "%s.",
+	"%s. (the wave readout as a sentence)": "%s.",
 	"nothing enters the grid": "nagut n'entra en la grilla",
 	"Waves of this level: which one comes next and how many are left. The particles it brings are listed below, per source.": "Undas da quest nivel: tgenina che vegn sco proxima e quantas che restan. Las particlas ch'ella porta èn enumeradas sutvart, per funtauna.",
 	"%s: nothing enters the grid.": "%s: nagut n'entra en la grilla.",
@@ -1410,5 +1418,5 @@
 	"Minus": "Minus",
 	"Equals": "Egual",
 	"Backtick": "Accent grav",
-	"%s - %s": "%s - %s"
+	"%s - %s (parts of a mistake card's title)": "%s - %s"
 }

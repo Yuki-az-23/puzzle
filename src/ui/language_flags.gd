@@ -33,17 +33,6 @@ const PL_RED := Color("#dc143c")
 const CH_RED := Color("#da291c")
 const WHITE := Color("#ffffff")
 
-## The flag's own country (for tests and descriptions), by language.
-const COUNTRY: Dictionary[StringName, String] = {
-	&"en": "United Kingdom",
-	&"nl": "Netherlands",
-	&"he": "Israel",
-	&"ru": "Russia",
-	&"pl": "Poland",
-	&"rm": "Switzerland",
-}
-
-
 ## Draws the flag of `code` into `rect`. An unknown code draws nothing.
 static func draw_flag(canvas: CanvasItem, code: StringName, rect: Rect2) -> void:
 	if rect.size.x <= 0.0 or rect.size.y <= 0.0:

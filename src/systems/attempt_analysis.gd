@@ -191,7 +191,7 @@ static func analyse(level: LevelData, attempt: Dictionary) -> Dictionary:
 	result["more"] = maxi(0, merged.size() - shown.size())
 	if int(result["more"]) > 0:
 		var more: int = int(result["more"])
-		result["more_text"] = I18n.tn("And %s more smaller mistake.", "And %s more smaller mistakes.", more) % _thousands(more)
+		result["more_text"] = I18n.tn("And %s more smaller mistake.", "And %s more smaller mistakes.", more) % I18n.group_digits(more)
 	result["markers"] = markers
 	var gaps: Array[Dictionary] = _turn_gaps(attempt, reference)
 	result["turn_gaps"] = gaps
@@ -238,7 +238,7 @@ static func star_line(won: bool, stars: int, score: int, star_2: int, star_3: in
 	var target: int = star_2 if stars < 2 else star_3
 	var next_star: int = 2 if stars < 2 else 3
 	var gap: int = maxi(0, target - score)
-	return I18n.tn("%s point short of %d stars (%s needed).", "%s points short of %d stars (%s needed).", gap) % [_thousands(gap), next_star, _thousands(target)]
+	return I18n.tn("%s point short of %d stars (%s needed).", "%s points short of %d stars (%s needed).", gap) % [I18n.group_digits(gap), next_star, I18n.group_digits(target)]
 
 
 ## Plays the level's stored solution in a fresh session. Returns {ok: bool,
@@ -321,7 +321,7 @@ static func _ranges_text(turns: Array) -> String:
 		parts.append(str(start) if start == last else "%d-%d" % [start, last])
 		start = value
 		last = value
-	return _and_list(parts)
+	return I18n.join_list(parts)
 
 
 ## "row 2, column 5" for an [x, y] cell (rows and columns count from 1).
@@ -741,7 +741,7 @@ static func _finish_text(level: LevelData, item: Dictionary, points_to_next: int
 			var combo_info: Dictionary = GameTypes.combo_by_id(StringName(str(data["combo"])))
 			var missing: int = data["missing"]
 			var history: String = _sequence_text(data["chain"])
-			var shown: String = _thousands(count)
+			var shown: String = I18n.group_digits(count)
 			var next_op: String = _with_article(int(data["next_op"]))
 			var multiplier: int = int(combo_info.get("multiplier", 1))
 			var bonus: int = int(combo_info.get("bonus", 0))
@@ -778,7 +778,7 @@ static func _finish_text(level: LevelData, item: Dictionary, points_to_next: int
 			try_text = I18n.t("On the last turn, finish with chaos just inside the zone: within %d of either edge.") % roundi(GameTypes.NEAR_MISS_MARGIN)
 		KIND_EFFICIENCY:
 			what = I18n.tn("You placed %s operator more than the best known play needs; each operator left in stock is worth +%d.", "You placed %s operators more than the best known play needs; each operator left in stock is worth +%d.", count) % [
-				_thousands(count), GameTypes.UNUSED_OPERATOR_BONUS]
+				I18n.group_digits(count), GameTypes.UNUSED_OPERATOR_BONUS]
 			try_text = I18n.t("Look for an operator that does not change where particles end up, and take it off.")
 		KIND_UNUSED:
 			var op_type: int = data["op"]
@@ -802,8 +802,8 @@ static func _cost_text(cost: int, stars: int, points_to_next: int) -> String:
 	if cost <= 0:
 		return ""
 	if points_to_next > 0 and cost >= points_to_next:
-		return I18n.tn("About %s point, enough for the next star", "About %s points, enough for the next star", cost) % _thousands(cost)
-	return I18n.tn("About %s point", "About %s points", cost) % _thousands(cost)
+		return I18n.tn("About %s point, enough for the next star", "About %s points, enough for the next star", cost) % I18n.group_digits(cost)
+	return I18n.tn("About %s point", "About %s points", cost) % I18n.group_digits(cost)
 
 
 static func _points_to_next_star(won: bool, stars: int, score: int, star_2: int, star_3: int) -> int:
@@ -834,12 +834,12 @@ static func _turn_gap_text(gaps: Array[Dictionary]) -> String:
 	var not_played: Array = []
 	for gap: Dictionary in gaps:
 		if bool(gap.get("played", true)):
-			parts.append(I18n.t("%s on turn %d") % [_thousands(int(gap["gap"])), int(gap["turn"])])
+			parts.append(I18n.t("%s on turn %d") % [I18n.group_digits(int(gap["gap"])), int(gap["turn"])])
 		else:
 			not_played.append(int(gap["turn"]))
 	var text: String = ""
 	if not parts.is_empty():
-		text = I18n.t("Points behind the best known play: %s.") % _and_list(parts)
+		text = I18n.t("Points behind the best known play: %s.") % I18n.join_list(parts)
 	if not not_played.is_empty():
 		var sentence: String = I18n.t("Turn %d was never played.") % int(not_played[0]) if not_played.size() == 1 \
 				else I18n.t("Turns %s were never played.") % _ranges_text(not_played)
@@ -853,7 +853,7 @@ static func _turn_gap_text(gaps: Array[Dictionary]) -> String:
 
 ## "3 particles", "2 Blue square particles (5 density)".
 static func _particles(count: int, density: int, adjective: String = "") -> String:
-	var shown: String = _thousands(count)
+	var shown: String = I18n.group_digits(count)
 	if adjective.is_empty():
 		if density != count:
 			return I18n.tn("%s particle (%d density)", "%s particles (%d density)", count) % [shown, density]
@@ -864,16 +864,6 @@ static func _particles(count: int, density: int, adjective: String = "") -> Stri
 
 
 ## "a", "a and b", "a, b and c" (the last joint translated).
-static func _and_list(parts: PackedStringArray) -> String:
-	if parts.size() <= 1:
-		return "".join(parts)
-	return I18n.t("%s and %s") % [", ".join(parts.slice(0, parts.size() - 1)), parts[parts.size() - 1]]
-
-
-static func _thousands(value: int) -> String:
-	return I18n.group_digits(value)
-
-
 static func _percent(value: float) -> String:
 	return "%d%%" % roundi(value)
 
@@ -903,7 +893,7 @@ static func _type_names(types: Array) -> String:
 	for particle_type: Variant in sorted:
 		var type_index: int = int(particle_type)
 		parts.append(GameTypes.particle_phrase(type_index))
-	return _and_list(parts)
+	return I18n.join_list(parts)
 
 
 static func _zone_at(level: LevelData, cell: Array) -> int:

@@ -20,10 +20,19 @@ extends SceneTree
 ##   - Hebrew: the root and the screen lay out right to left, the board and
 ##     the operator tray stay left to right, the HUD column follows the
 ##     language;
-##   - the Settings screen's Display tab, Language row: Right + Confirm
+##   - Hebrew, the arrow keys: Right moves to the control drawn on the
+##     right, Left to the one on the left, on the level select cards, the
+##     Settings tab bar and the Settings flags (mirrored rows);
+##   - Hebrew, "Retry and show my mistakes": markers whose notes were
+##     written in English are written again in Hebrew when the board opens
+##     with the attempt record;
+##   - the Settings screen's Display tab, Language row: Left + Confirm
 ##     chooses Russian; Main reopens Settings on the Display tab with the
 ##     focus on the new active flag;
 ##   - the setting survives a flush + load_from_disk of settings.cfg;
+##   - a language change while the last wave is replayed, and one during
+##     the end banner, lead on to the result screen of that attempt (not
+##     back to the board);
 ##   - back to English from the title column: left to right again, labels
 ##     read English, I18n.language() is "en".
 ## Any engine or script error logged on the way fails the run.
@@ -34,6 +43,10 @@ extends SceneTree
 ## Exit code = number of failed checks (99 = the run hung).
 
 const I18n := preload("res://src/systems/i18n.gd")
+const GameTypes := preload("res://src/systems/game_types.gd")
+const GameSession := preload("res://src/systems/game_session.gd")
+const LevelData := preload("res://src/levels/level_data.gd")
+const AttemptAnalysis := preload("res://src/systems/attempt_analysis.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://test_language_smoke_save.cfg"
@@ -184,8 +197,15 @@ func _run() -> void:
 
 	await _test_title_column()
 	await _test_hud_picker()
+	await _test_rtl_arrows()
+	await _test_mistakes_follow_language()
 	await _test_settings_row()
 	_test_round_trip()
+	await _test_change_at_level_end(true)
+	await _test_change_at_level_end(false)
+	# Those two wins are progress in the scratch save; forget them, so the
+	# title's first button reads "Play" again, as on a fresh start.
+	_save.call(&"reset_progress")
 	await _test_back_to_english()
 
 	_section("teardown")
@@ -233,8 +253,8 @@ func _test_title_column() -> void:
 	_check(not (picker as Control).is_layout_rtl(), "the column is laid out left to right")
 	var all_named: bool = true
 	for flag: Control in flags:
-		all_named = all_named and flag.accessibility_name == I18n.native_name(_code_of(flag)) and flag.size.x >= 43.5 and flag.size.y >= 43.5
-	_check(all_named, "each flag is named in its own language and is at least 44 x 44")
+		all_named = all_named and flag.accessibility_name == I18n.t("Language: %s") % I18n.native_name(_code_of(flag)) and flag.tooltip_text == I18n.native_name(_code_of(flag)) and flag.size.x >= 43.5 and flag.size.y >= 43.5
+	_check(all_named, "each flag is named 'Language: <its own name>', shows that name and is at least 44 x 44")
 
 	var play: Button = _find("PlayButton") as Button
 	if not _check(play != null, "the title has its Play button"):
@@ -353,6 +373,188 @@ func _test_hud_picker() -> void:
 
 
 # ----------------------------------------------------------------------------
+# Right to left: the arrow keys follow what is drawn
+# ----------------------------------------------------------------------------
+
+## Checks that `move` from `start` reaches `expected` and that it is drawn
+## on that side of `start` (right for ui_right, left for ui_left).
+func _check_arrow(start: Control, move: StringName, expected: Control, what: String) -> void:
+	start.grab_focus()
+	await _frames(1)
+	await _tap(move)
+	var now: Control = _focus()
+	var start_x: float = start.get_global_rect().get_center().x
+	var now_x: float = now.get_global_rect().get_center().x if now != null else start_x
+	var on_its_side: bool = now_x > start_x if move == &"ui_right" else now_x < start_x
+	_check(now == expected and on_its_side, "%s (%s)" % [what, now])
+
+
+func _test_rtl_arrows() -> void:
+	_section("Hebrew: the arrows follow the mirrored rows")
+	_check(I18n.language() == &"he", "the language is Hebrew (%s)" % I18n.language())
+	await _navigate(&"level_select")
+	var select: Node = _screen()
+	if _check(_screen_id() == &"level_select" and select != null, "the level select is open"):
+		var first: Control = select.call(&"card_for", 1)
+		var second: Control = select.call(&"card_for", 2)
+		var third: Control = select.call(&"card_for", 3)
+		_check(first != null and second != null and third != null and first.is_layout_rtl(), "a world's cards are laid out right to left")
+		if first != null and second != null and third != null:
+			_check(first.get_global_rect().position.x > second.get_global_rect().position.x, "level 1 is drawn right of level 2")
+			await _check_arrow(second, &"ui_right", first, "level select: Right from level 2 moves to level 1, drawn on its right")
+			await _check_arrow(second, &"ui_left", third, "level select: Left from level 2 moves to level 3, drawn on its left")
+
+	await _navigate(&"settings", {"return_to": &"title", "return_params": {}})
+	var settings: Node = _screen()
+	if not _check(_screen_id() == &"settings" and settings != null, "Settings is open"):
+		return
+	settings.call(&"select_tab", 1)
+	await _frames(2)
+	var tabs: Array = settings.get(&"_tab_buttons")
+	if _check(tabs.size() >= 3, "the tab bar has its tabs (%d)" % tabs.size()):
+		_check((tabs[0] as Control).get_global_rect().position.x > (tabs[1] as Control).get_global_rect().position.x, "the first tab is drawn on the right")
+		await _check_arrow(tabs[1], &"ui_right", tabs[0], "tab bar: Right from the second tab moves to the first, drawn on its right")
+		await _check_arrow(tabs[1], &"ui_left", tabs[2], "tab bar: Left from the second tab moves to the third, drawn on its left")
+	settings.call(&"select_tab", 0)
+	await _frames(2)
+
+
+# ----------------------------------------------------------------------------
+# "Retry and show my mistakes" in another language
+# ----------------------------------------------------------------------------
+
+## The first level whose near miss (the solution with the last action of
+## each wave left out) gives mistake markers with notes, analysed in
+## English: {"level": n, "record": attempt record, "markers": [...]}.
+func _english_mistakes() -> Dictionary:
+	var was: StringName = I18n.language()
+	I18n.apply(I18n.ENGLISH)
+	var found: Dictionary = {}
+	for n: int in range(1, GameTypes.LEVEL_COUNT + 1):
+		var path: String = "res://src/levels/data/world_%d/level_%02d.json" % [GameTypes.world_of(n), n]
+		var level: LevelData = LevelData.load_from_file(path)
+		if not level.is_valid() or not level.has_solution:
+			continue
+		var session: GameSession = GameSession.create(level)
+		var guard: int = 0
+		while not session.is_finished and guard < 50:
+			guard += 1
+			var actions: Array = level.solution_actions(session.turn_index)
+			if actions.size() > 1:
+				actions = actions.slice(0, actions.size() - 1)
+			session.apply_actions(actions)
+			session.resolve_pulse()
+		var record: Dictionary = session.get_attempt_record()
+		var markers: Array = AttemptAnalysis.analyse(level, record).get("markers", [])
+		var with_text: bool = false
+		for marker: Dictionary in markers:
+			with_text = with_text or not str(marker.get("text", "")).is_empty()
+		if with_text:
+			found = {"level": n, "record": record, "markers": markers}
+			break
+	I18n.apply(was)
+	return found
+
+
+func _test_mistakes_follow_language() -> void:
+	_section("Hebrew: mistake markers written in English are written again")
+	var english: Dictionary = _english_mistakes()
+	if not _check(not english.is_empty(), "a level's near miss gives mistake markers with notes"):
+		return
+	var english_texts: Array[String] = []
+	var data: Array = []
+	for marker: Dictionary in english["markers"]:
+		english_texts.append(str(marker.get("text", "")))
+		var cells: Array = []
+		for cell: Variant in marker.get("cells", []):
+			if cell is Vector2i:
+				cells.append([(cell as Vector2i).x, (cell as Vector2i).y])
+			else:
+				cells.append(cell)
+		data.append({"turn": marker.get("turn", 0), "cells": cells, "kind": marker.get("kind", ""), "text": marker.get("text", "")})
+	await _navigate(&"game", {"level_number": english["level"], "mistakes": data,
+		"mistakes_record": english["record"], "mistakes_language": "en"})
+	var board: Node = _screen()
+	if not _check(_screen_id() == &"game" and board != null, "level %d is open with its markers" % english["level"]):
+		return
+	board.call(&"close_dialog")
+	var pacer: Node = board.get_node_or_null("WavePacer")
+	if pacer != null:
+		pacer.set_process(false)
+	var shown: Array = board.get(&"_mistakes")
+	var hebrew_texts: Array[String] = []
+	for marker: Dictionary in shown:
+		hebrew_texts.append(str(marker.get("text", "")))
+	_check(shown.size() == data.size(), "the same number of markers (%d, was %d)" % [shown.size(), data.size()])
+	var rewritten: bool = not hebrew_texts.is_empty()
+	for i: int in mini(hebrew_texts.size(), english_texts.size()):
+		if not english_texts[i].is_empty():
+			rewritten = rewritten and hebrew_texts[i] != english_texts[i]
+	_check(rewritten, "every note is written again in Hebrew (%s)" % (hebrew_texts[0] if not hebrew_texts.is_empty() else ""))
+	var state: Dictionary = board.call(&"get_resume_state")
+	_check(str(state.get("mistakes_language", "")) == "he", "the resume state says the notes are Hebrew now (%s)" % state.get("mistakes_language", ""))
+
+
+# ----------------------------------------------------------------------------
+# A language change once the level has ended
+# ----------------------------------------------------------------------------
+
+## Plays level LEVEL's solution; stops while the last wave is replayed
+## (`mid_replay`) or during the end banner after it. Returns the board.
+func _play_to_the_end(mid_replay: bool) -> Node:
+	await _navigate(&"game", {"level_number": LEVEL})
+	var board: Node = _screen()
+	if board == null or _screen_id() != &"game":
+		return null
+	board.call(&"close_dialog")
+	var pacer: Node = board.get_node_or_null("WavePacer")
+	if pacer != null:
+		pacer.set_process(false)
+	await _frames(2)
+	var session: RefCounted = board.get(&"session")
+	var guard: int = 0
+	while guard < 20:
+		guard += 1
+		board.call(&"play_solution_step")
+		board.call(&"start_pulse")
+		await _frames(2)
+		if bool(session.get(&"is_finished")):
+			break
+		board.call(&"skip_replay")
+		await _frames(2)
+	if not mid_replay:
+		board.call(&"skip_replay")
+		await _frames(1)
+	return board
+
+
+func _test_change_at_level_end(mid_replay: bool) -> void:
+	var when: String = "while the last wave is replayed" if mid_replay else "during the end banner"
+	var to: StringName = &"nl" if mid_replay else &"ru"
+	_section("a language change %s" % when)
+	var board: Node = await _play_to_the_end(mid_replay)
+	if not _check(board != null, "level %d is open" % LEVEL):
+		return
+	var session: RefCounted = board.get(&"session")
+	_check(bool(session.get(&"is_finished")), "the level has ended")
+	if mid_replay:
+		_check(bool(board.call(&"is_replaying")), "the last wave is still being replayed")
+	else:
+		_check(not bool(board.call(&"is_replaying")) and bool(board.call(&"is_ending")), "the end banner is showing")
+	var stars: int = int(session.get(&"stars"))
+	var score: int = int(session.get(&"score"))
+	_settings.call(&"set_language", to)
+	await _await_reload()
+	_check(I18n.language() == to, "the language is %s (%s)" % [to, I18n.language()])
+	_check(_screen_id() == &"level_complete", "Main went on to the result screen, not back to the board (%s)" % _screen_id())
+	var params: Dictionary = _main.get(&"current_params")
+	_check(int(params.get("level_number", 0)) == LEVEL and int(params.get("stars", -1)) == stars and int(params.get("score", -1)) == score,
+		"the result screen shows that attempt (level %s, %s stars, score %s)" % [params.get("level_number"), params.get("stars"), params.get("score")])
+	_check(params.get("attempt_record", null) is Dictionary and not (params.get("attempt_record") as Dictionary).is_empty(),
+		"it carries the attempt record (for its mistake markers)")
+
+
+# ----------------------------------------------------------------------------
 # Settings
 # ----------------------------------------------------------------------------
 
@@ -375,15 +577,18 @@ func _test_settings_row() -> void:
 	_check(_code_of(target) == &"he", "the row's focus stop is the active flag (%s)" % _code_of(target))
 	target.grab_focus()
 	await _frames(1)
-	# Right to left the row is mirrored, so "next" is ui_left there; the
-	# focus neighbours walk I18n.LANGUAGES either way.
+	# Right to left the row is mirrored: Hebrew's neighbour on the right is
+	# Dutch (before it in I18n.LANGUAGES), on the left Russian.
 	await _tap(&"ui_right")
-	var walked: StringName = _code_of(_focus())
-	_check(walked == &"ru" or walked == &"nl", "an arrow walks along the row (%s)" % walked)
-	if walked != &"ru":
-		await _tap(&"ui_left")
-		await _tap(&"ui_left")
-	_check(_code_of(_focus()) == &"ru", "the focus is on Russian (%s)" % _code_of(_focus()))
+	var right_of: Control = _focus()
+	_check(_code_of(right_of) == &"nl" and right_of.get_global_rect().position.x > target.get_global_rect().position.x,
+		"Right moves to the flag drawn on the right, Dutch (%s)" % _code_of(right_of))
+	await _tap(&"ui_left")
+	_check(_code_of(_focus()) == &"he", "Left comes back to Hebrew (%s)" % _code_of(_focus()))
+	await _tap(&"ui_left")
+	var left_of: Control = _focus()
+	_check(_code_of(left_of) == &"ru" and left_of.get_global_rect().position.x < target.get_global_rect().position.x,
+		"Left moves to the flag drawn on the left, Russian (%s)" % _code_of(left_of))
 	await _tap(&"ui_accept")
 	await _await_reload()
 	_check(I18n.language() == &"ru", "the language is Russian (%s)" % I18n.language())
@@ -430,7 +635,7 @@ func _test_back_to_english() -> void:
 	_check(StringName(_settings.get(&"language")) == I18n.ENGLISH, "SettingsManager.language is en")
 	_check(not root.is_layout_rtl() and not (_main as Control).is_layout_rtl(), "everything is left to right")
 	var play: Button = _find("PlayButton") as Button
-	_check(play != null and play.atr(play.text) == "Play", "Play reads 'Play' again")
+	_check(play != null and play.atr(play.text) == "Play", "Play reads 'Play' again (%s / %s)" % [play.text if play != null else "", play.atr(play.text) if play != null else ""])
 	_check(I18n.t("Settings") == "Settings", "I18n.t() returns English")
 	_check(_code_of(_focus()) == I18n.ENGLISH, "the focus is on the English flag (%s)" % _code_of(_focus()))
 	await _navigate(&"game", {"level_number": LEVEL})

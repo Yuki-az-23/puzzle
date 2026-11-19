@@ -23,10 +23,15 @@ extends BoxContainer
 ##
 ## Accessibility: each flag button is a real Button of at least 44 x 44
 ## (ThemePalette.MIN_TOUCH_TARGET), reached with Tab and the arrow keys,
-## pressed with Confirm. Its accessible name and tooltip are the language's
-## own name ("Nederlands", "עברית"), so a speaker of that language finds it
-## whatever language is active; the description says whether it is the
-## active language. The active flag is never marked by colour alone: it has a
+## pressed with Confirm. Its tooltip is the language's own name
+## ("Nederlands", "עברית"), so a speaker of that language finds it whatever
+## language is active; its accessible name says what the control is for as
+## well ("Language: Nederlands", the word "Language" in the active
+## language), so a screen reader that lands on a flag never hears a bare
+## language name; the description says whether it is the active language.
+## The picker itself is named "Language". Left / Right follow the screen:
+## right to left (Hebrew) the row is mirrored, so Right moves to the flag
+## drawn on the right, the one before in I18n.LANGUAGES order. The active flag is never marked by colour alone: it has a
 ## thicker text.primary rim and a lit LED bar under it (UiStyle.draw_led).
 
 ## A flag was chosen (also when it is the active language already).
@@ -117,6 +122,7 @@ func _init() -> void:
 
 
 func _ready() -> void:
+	accessibility_name = I18n.t("Language")
 	_rebuild()
 	ThemePalette.connect_changed(_on_setting_changed)
 
@@ -228,15 +234,17 @@ func _fill(row: BoxContainer, own_row: bool) -> void:
 		var button: FlagButton = _make_button(code, false)
 		button.name = "Flag_%s" % code
 		button.active = code == I18n.language()
-		button.accessibility_name = I18n.native_name(code)
+		button.accessibility_name = I18n.t("Language: %s") % I18n.native_name(code)
 		button.accessibility_description = I18n.t("Active language.") if button.active else I18n.t("Switches the game to this language.")
 		button.tooltip_text = I18n.native_name(code)
 		button.pressed.connect(choose.bind(code))
 		row.add_child(button)
 		_buttons.append(button)
 	# The arrows along the row (Left / Right) or the column (Up / Down) walk
-	# it and wrap; Tab leaves it.
+	# it and wrap; Tab leaves it. A mirrored row (right to left) runs the
+	# other way on screen, so Left and Right swap.
 	var along_column: bool = own_row and vertical
+	var mirrored: bool = not along_column and row.is_layout_rtl()
 	for i: int in _buttons.size():
 		var here: FlagButton = _buttons[i]
 		var before: NodePath = here.get_path_to(_buttons[(i - 1 + _buttons.size()) % _buttons.size()])
@@ -245,8 +253,8 @@ func _fill(row: BoxContainer, own_row: bool) -> void:
 			here.focus_neighbor_top = before
 			here.focus_neighbor_bottom = after
 		else:
-			here.focus_neighbor_left = before
-			here.focus_neighbor_right = after
+			here.focus_neighbor_left = after if mirrored else before
+			here.focus_neighbor_right = before if mirrored else after
 	_size_buttons()
 
 

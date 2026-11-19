@@ -110,6 +110,10 @@ extends Control
 ## are. Tab names are TAB_TITLES (English keys). The screen is built once in
 ## the active language; a language change rebuilds it (Main).
 ##
+## The header's title and readout never push the page wider: past their
+## room (a long translation) they are cut with "..." and keep the whole text
+## in their tooltips (_fit_header()).
+##
 ## Compact layout (spec 15.16, a window below 1280x720): rows have SPACE_1
 ## padding top and bottom, the gap between rows is COMPACT_GAP and the page
 ## panel is slimmer (_apply_compact()), so Display fits 960x540 at font
@@ -145,6 +149,9 @@ extends Control
 ## still under reduced motion and has no halo in high contrast.
 
 const Shell := preload("res://src/main/main.gd")
+## The most of the header's width the tab readout ("03 / 06  SOUND") takes
+## before it is cut with "..." (_fit_header()).
+const HEADER_READOUT_SHARE: float = 0.45
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const GameTypes := preload("res://src/systems/game_types.gd")
@@ -542,6 +549,43 @@ func _update_tab_texts() -> void:
 		button.tooltip_text = button.accessibility_description
 	if _readout != null:
 		_readout.text = "%02d / %02d  %s" % [_tab + 1, count, _tab_title(_tab).to_upper()]
+		_readout.tooltip_text = _readout.text
+		_fit_header()
+
+
+## The width `label` needs for its whole text on one line.
+static func _label_natural_width(label: Label) -> float:
+	var face: Font = label.get_theme_font(&"font")
+	var px: int = label.get_theme_font_size(&"font_size")
+	var width: float = 0.0
+	if face != null:
+		width = ceilf(face.get_string_size(TranslationServer.translate(label.text), HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x) + 1.0
+	var style: StyleBox = label.get_theme_stylebox(&"normal")
+	if style != null:
+		width += style.get_minimum_size().x
+	return width
+
+
+## The header's readout keeps its natural width while the title leaves room
+## for it, and at least HEADER_READOUT_SHARE of the header; past that (a long translated tab name at a large font
+## scale) it is cut with "...", and the title takes the rest, cut the same
+## way. So no translation can make the page wider than the window; English
+## never reaches either limit. The whole texts are in the tooltips.
+func _fit_header() -> void:
+	if _readout == null or _readout.get_parent() == null:
+		return
+	var header: Control = _readout.get_parent() as Control
+	var natural: float = _label_natural_width(_readout)
+	var cap: float = natural
+	if header.size.x >= 1.0:
+		# The room the title leaves free, and at least HEADER_READOUT_SHARE
+		# of the header when the title is long too.
+		var title_width: float = _label_natural_width(_title)
+		var gaps: float = float(header.get_theme_constant(&"separation")) * 2.0
+		var room: float = header.size.x - _back_button.size.x - title_width - gaps
+		cap = minf(natural, floorf(maxf(room, header.size.x * HEADER_READOUT_SHARE)))
+	if not is_equal_approx(_readout.custom_minimum_size.x, cap):
+		_readout.custom_minimum_size = Vector2(cap, 0.0)
 
 
 ## The name of tab `index` in the active language.
@@ -652,13 +696,20 @@ func _build() -> void:
 	_title.name = "Title"
 	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	# A long translation is cut with "..." instead of pushing the page wider
+	# (_fit_header()); the whole text stays in the tooltip and the name.
+	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_title.tooltip_text = _title.text
+	_title.accessibility_name = _title.text
 	header.add_child(_title)
 
 	_readout = Shell.make_label("", _type_size(&"caption"), &"muted")
 	_readout.name = "TabReadout"
 	_readout.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_readout.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_readout.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	header.add_child(_readout)
+	header.resized.connect(_fit_header)
 
 	# The tab bar sits on the page panel: no gap between them.
 	var deck: VBoxContainer = VBoxContainer.new()
@@ -1151,21 +1202,29 @@ func _switch_placeholder() -> Texture2D:
 ## socket with a square knob and an LED. On: knob right in the accent colour,
 ## LED lit at the left. Off: knob left, LED dark at the right. Position,
 ## fill and the "On" / "Off" text beside it all differ, not colour alone.
+## Right to left (is_layout_rtl(), Hebrew) the whole switch is mirrored, as
+## the CheckButton mirrors its icon space: it sits at the left edge, on puts
+## the knob at the left and the LED at the right.
 func _draw_switch(toggle: CheckButton) -> void:
 	var on: bool = toggle.button_pressed
+	var rtl: bool = toggle.is_layout_rtl()
 	var box: StyleBox = toggle.get_theme_stylebox(&"normal")
 	var right: float = box.get_margin(SIDE_RIGHT) if box != null else 0.0
 	var origin: Vector2 = Vector2(toggle.size.x - SWITCH_SIZE.x - right, (toggle.size.y - SWITCH_SIZE.y) * 0.5)
+	if rtl:
+		origin.x = box.get_margin(SIDE_LEFT) if box != null else 0.0
+	var mirror: Callable = func(x: float, width: float) -> float:
+		return origin.x + SWITCH_SIZE.x - (x - origin.x) - width if rtl else x
 	var accent: Color = UiStyle.color(&"accent")
 	var track: ChamferStyleBox = UiStyle.box(UiStyle.color(&"surface.cell"), accent if on else UiStyle.color(&"line.control"),
 		UiStyle.BORDER_CONTROL, UiStyle.CUT_S, 0.0, 0.0)
 	toggle.draw_style_box(track, Rect2(origin, SWITCH_SIZE))
 	var inset: float = 5.0
 	var knob_side: float = SWITCH_SIZE.y - inset * 2.0
-	var knob_x: float = origin.x + (SWITCH_SIZE.x - inset - knob_side if on else inset)
+	var knob_x: float = mirror.call(origin.x + (SWITCH_SIZE.x - inset - knob_side if on else inset), knob_side)
 	var knob: ChamferStyleBox = UiStyle.box(accent if on else UiStyle.color(&"text.secondary"), Color(0, 0, 0, 0), 0, 3.0, 0.0, 0.0)
 	toggle.draw_style_box(knob, Rect2(Vector2(knob_x, origin.y + inset), Vector2(knob_side, knob_side)))
-	var led_x: float = origin.x + (inset + 6.0 if on else SWITCH_SIZE.x - inset - 6.0)
+	var led_x: float = mirror.call(origin.x + (inset + 6.0 if on else SWITCH_SIZE.x - inset - 6.0), 0.0)
 	UiStyle.draw_led(toggle, Vector2(led_x, origin.y + SWITCH_SIZE.y * 0.5), 3.5, on, 0.0)
 
 
@@ -1441,8 +1500,10 @@ func _link_focus() -> void:
 	for button: Button in _tab_buttons:
 		tab_controls.append(button)
 	Shell.link_row(tab_controls, true)
-	_back_button.focus_neighbor_left = _back_button.get_path_to(_back_button)
-	_back_button.focus_neighbor_right = _back_button.get_path_to(tab_button)
+	# The tab bar follows Back: to its right, or to its left right to left.
+	var tabs_side_right: bool = not _back_button.is_layout_rtl()
+	_back_button.focus_neighbor_left = _back_button.get_path_to(_back_button if tabs_side_right else tab_button)
+	_back_button.focus_neighbor_right = _back_button.get_path_to(tab_button if tabs_side_right else _back_button)
 	_back_button.focus_neighbor_bottom = _back_button.get_path_to(tab_button)
 	var first: Control = order[0] if not order.is_empty() else _back_button
 	var last: Control = order[order.size() - 1] if not order.is_empty() else tab_button
@@ -1913,7 +1974,7 @@ func _disarm_reset_keys() -> void:
 
 
 static func _percent(value: float) -> String:
-	return I18n.t("%d%%") % roundi(value)
+	return I18n.t_noted("%d%% (a percentage)") % roundi(value)
 
 
 static func _spoken_percent(value: float) -> String:
@@ -2136,7 +2197,9 @@ func _open_question(confirmation: Confirmation, yes_text: String) -> void:
 	_link_focus()
 	Shell.focus_silently(confirmation.cancel)
 	_status_label.text = ""
-	Shell.announce(I18n.t("%s Cancel is selected. Press %s for %s.") % [confirmation.label.text, _bindings().describe(KeyBindings.MOVE_RIGHT), yes_text])
+	# Yes is drawn after Cancel: on its right, or on its left right to left.
+	var toward_yes: StringName = KeyBindings.MOVE_LEFT if confirmation.cancel.is_layout_rtl() else KeyBindings.MOVE_RIGHT
+	Shell.announce(I18n.t("%s Cancel is selected. Press %s for %s.") % [confirmation.label.text, _bindings().describe(toward_yes), yes_text])
 	# The question appears below the button: bring it into view.
 	get_tree().create_timer(0.05).timeout.connect(_reveal_confirmation)
 
