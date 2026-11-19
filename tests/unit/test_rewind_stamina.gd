@@ -1,7 +1,9 @@
 extends "res://tests/test_base.gd"
 ## RewindStamina (src/systems/rewind_stamina.gd, spec 15.19): costs, caps,
-## refusals, the furthest-wave recovery rule (and that it cannot be farmed),
-## attempts, and the texts. Also the two neighbours that carry a rewind
+## refusals, the furthest-wave recovery rule (and that it cannot be farmed:
+## not by rewinding, not by restarting, not by hopping between levels; the
+## mark is kept per level for the whole launch), the wave-2 price of "to wave
+## 1", attempts, and the texts. Also the two neighbours that carry a rewind
 ## through the pure code: WaveClock.rewind_to() and the "rewind" entries of
 ## the key bindings, the sound table and the vibration plan.
 
@@ -45,6 +47,29 @@ func test_costs() -> void:
 	assert_false(stamina.spend(true))
 	assert_eq(stamina.stamina, 0, "a refused spend changes nothing")
 	assert_eq(stamina.rewinds_used, 2)
+
+
+func test_on_wave_two_wave_one_is_one_wave_back() -> void:
+	# Planning wave 2 (index 1): the tap, the hold and To wave 1 all land on
+	# wave 1, so they all cost 1.
+	assert_eq(RewindStamina.cost(true, 1), RewindStamina.COST_ONE, "to wave 1 from wave 2 costs what a tap costs")
+	assert_eq(RewindStamina.cost(false, 1), RewindStamina.COST_ONE)
+	assert_eq(RewindStamina.cost(true, 2), RewindStamina.COST_FIRST, "from wave 3 on it costs 2")
+	assert_eq(RewindStamina.cost(true, 4), RewindStamina.COST_FIRST)
+	var stamina: RewindStamina = RewindStamina.new()
+	stamina.set_stamina(1)
+	assert_eq(stamina.refusal(true, 1, true), RewindStamina.REASON_NONE, "1 stamina pays for wave 1 from wave 2")
+	assert_eq(stamina.refusal(true, 2, true), RewindStamina.REASON_NO_STAMINA, "not from wave 3")
+	assert_true(stamina.describe(true, 1, true).contains("Costs 1 stamina here, the same as one wave back, 1 of 3 left."), stamina.describe(true, 1, true))
+	assert_false(stamina.describe(true, 1, true).begins_with("Not enough"), "and the button is not described as refused")
+	assert_true(stamina.describe(false, 1, true).contains("does the same here and also costs 1"), stamina.describe(false, 1, true))
+	assert_true(stamina.spend(true, 1), "the spend agrees")
+	assert_eq(stamina.stamina, 0)
+	assert_eq(stamina.rewinds_used, 1)
+	# With nothing left the refusal names the price that applies.
+	var text: String = stamina.refusal_text(RewindStamina.REASON_NO_STAMINA, true, 1)
+	assert_true(text.begins_with("Not enough stamina: a rewind costs 1, 0 of 3 left."), text)
+	assert_false(stamina.spend(true, 1))
 
 
 func test_spend_first_needs_two() -> void:
@@ -129,7 +154,7 @@ func test_recovery_is_capped_and_not_banked() -> void:
 	assert_eq(stamina.stamina, 2)
 
 
-func test_a_new_attempt_resets_the_mark_not_the_stamina() -> void:
+func test_a_new_attempt_resets_the_count_not_the_mark_or_the_stamina() -> void:
 	var stamina: RewindStamina = RewindStamina.new()
 	stamina.begin_attempt(4)
 	stamina.note_wave_resolved(1)
@@ -139,12 +164,57 @@ func test_a_new_attempt_resets_the_mark_not_the_stamina() -> void:
 	assert_eq(stamina.rewinds_used, 1)
 	stamina.begin_attempt(4)  # restart
 	assert_eq(stamina.stamina, 1, "stamina is not per level and not per attempt")
-	assert_eq(stamina.furthest, 0)
-	assert_eq(stamina.rewinds_used, 0)
-	assert_true(stamina.note_wave_resolved(1), "wave 1 of the new attempt is new")
+	assert_eq(stamina.furthest, 2, "the level's mark outlives the restart")
+	assert_eq(stamina.rewinds_used, 0, "the rewind count is the attempt's")
+	assert_false(stamina.note_wave_resolved(1), "wave 1 after a restart was reached before")
+	assert_false(stamina.note_wave_resolved(2))
+	assert_eq(stamina.stamina, 1)
+	assert_true(stamina.note_wave_resolved(3), "a wave further than ever on this level still pays")
 	stamina.begin_attempt(5)  # another level
 	assert_eq(stamina.stamina, 2)
 	assert_eq(stamina.attempt_level, 5)
+	assert_eq(stamina.furthest, 0, "a level not played yet has no mark")
+
+
+func test_restart_loops_give_nothing() -> void:
+	# The farm of the review: resolve wave 1, restart, resolve wave 1, ...
+	var stamina: RewindStamina = RewindStamina.new()
+	stamina.set_stamina(0)
+	stamina.begin_attempt(5)
+	assert_true(stamina.note_wave_resolved(1), "the first time wave 1 pays")
+	for _round: int in 5:
+		stamina.begin_attempt(5)
+		assert_false(stamina.note_wave_resolved(1), "wave 1 after a restart gives nothing")
+	assert_eq(stamina.stamina, 1, "0 + 1, however often the level is restarted")
+	assert_eq(stamina.furthest_of(5), 1)
+
+
+func test_level_hopping_gives_nothing() -> void:
+	var stamina: RewindStamina = RewindStamina.new()
+	stamina.set_stamina(0)
+	stamina.begin_attempt(1)
+	assert_true(stamina.note_wave_resolved(1), "level 1, wave 1: +1")
+	stamina.begin_attempt(2)
+	assert_true(stamina.note_wave_resolved(1), "level 2, wave 1: +1 (another level, its own mark)")
+	assert_eq(stamina.stamina, 2)
+	stamina.set_stamina(0)
+	for _round: int in 4:
+		stamina.begin_attempt(1)
+		assert_eq(stamina.furthest, 1, "level 1 remembers its mark")
+		assert_false(stamina.note_wave_resolved(1))
+		stamina.begin_attempt(2)
+		assert_false(stamina.note_wave_resolved(1))
+	assert_eq(stamina.stamina, 0, "hopping between two levels refills nothing")
+	# Each wave of each level pays once per launch, no more.
+	stamina.begin_attempt(1)
+	assert_true(stamina.note_wave_resolved(2), "level 1, wave 2 is new")
+	stamina.begin_attempt(2)
+	stamina.begin_attempt(1)
+	assert_false(stamina.note_wave_resolved(2), "and only once")
+	assert_eq(stamina.furthest_of(1), 2)
+	assert_eq(stamina.furthest_of(2), 1)
+	assert_eq(stamina.furthest_of(3), 0)
+	assert_eq(RewindStamina.new().furthest_of(1), 0, "a new launch (a new instance) starts without marks")
 
 
 func test_resume_continues_the_attempt() -> void:
@@ -169,6 +239,10 @@ func test_resume_continues_the_attempt() -> void:
 	assert_eq(stamina.rewinds_used, 0)
 	assert_eq(stamina.furthest, 2)
 	assert_false(stamina.note_wave_resolved(2))
+	# Back on level 9 its mark is still there, also through a resume.
+	stamina.resume_attempt(9, 1)
+	assert_eq(stamina.furthest, 4, "level 9 keeps its mark")
+	assert_false(stamina.note_wave_resolved(4))
 
 
 func test_changed_is_emitted() -> void:
@@ -202,9 +276,10 @@ func test_texts() -> void:
 		assert_false(stamina.refusal_text(reason, false).is_empty(), String(reason))
 
 
-func test_hold_is_longer_than_a_tap() -> void:
+func test_hold_time_and_bar_delay() -> void:
 	assert_near(RewindStamina.HOLD_SECONDS, 0.7)
-	assert_true(RewindStamina.TAP_SECONDS < RewindStamina.HOLD_SECONDS)
+	assert_true(RewindStamina.HOLD_BAR_DELAY > 0.0 and RewindStamina.HOLD_BAR_DELAY < RewindStamina.HOLD_SECONDS,
+		"the bar starts to fill before the hold completes")
 
 
 # ----------------------------------------------------------------------------

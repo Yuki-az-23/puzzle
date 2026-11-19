@@ -30,6 +30,13 @@ extends Control
 ##                   (2.5 px). Their opacity follows facet_alpha() as in the
 ##                   normal look (the perfect turn's facets still fade out).
 ##
+## FADING OUT. stop() removes the effect in one frame; fade_out() lets what
+## is showing fade to nothing over FADE_SECONDS first (the board uses it when
+## a rewind interrupts a perfect turn's flood, so a grid-wide fill is never
+## cut in one frame). While it fades the wave stands still, so the light
+## only gets weaker. Under reduced motion and in high contrast there is no
+## fill to cut, and fade_out() stops at once.
+##
 ## The pure statics (cell_delay(), cell_amount(), flood_alpha(),
 ## facet_alpha()) hold the timing so it is unit-tested without a scene.
 
@@ -50,6 +57,8 @@ const WAVE_CELL_PART: float = 0.3
 ## Strongest fill alpha of the flood (perfect) and of the held finale.
 const FLOOD_PEAK: float = 0.32
 const FINALE_FILL: float = 0.16
+## Length of fade_out(), seconds.
+const FADE_SECONDS: float = 0.2
 
 var mode: StringName = MODE_NONE
 var grid_size: Vector2i = Vector2i.ZERO
@@ -60,6 +69,9 @@ var reduced: bool = false
 var high_contrast: bool = false
 
 var _age: float = 0.0
+## Seconds of fade_out() left and its whole length (0 = not fading).
+var _fade_left: float = 0.0
+var _fade_total: float = 0.0
 
 
 func _init() -> void:
@@ -79,6 +91,8 @@ func play(kind: StringName, cells: Vector2i, cell_pixels: float, tint: Color) ->
 	reduced = ThemePalette.reduced_motion()
 	high_contrast = ThemePalette.high_contrast()
 	_age = 0.0
+	_fade_left = 0.0
+	_fade_total = 0.0
 	set_process(mode != MODE_NONE)
 	queue_redraw()
 
@@ -93,7 +107,10 @@ func restyle(tint: Color) -> void:
 	reduced = ThemePalette.reduced_motion()
 	high_contrast = ThemePalette.high_contrast()
 	if mode != MODE_NONE:
-		var running: bool = mode == MODE_PERFECT or _age < duration_of(mode)
+		if is_fading() and (reduced or high_contrast):
+			stop()
+			return
+		var running: bool = mode == MODE_PERFECT or _age < duration_of(mode) or is_fading()
 		set_process(running)
 	queue_redraw()
 
@@ -102,8 +119,38 @@ func restyle(tint: Color) -> void:
 func stop() -> void:
 	mode = MODE_NONE
 	_age = 0.0
+	_fade_left = 0.0
+	_fade_total = 0.0
 	set_process(false)
 	queue_redraw()
+
+
+## Lets the effect fade to nothing over `seconds` and then removes it; the
+## wave stops where it is, so nothing gets brighter on the way. At once
+## (stop()) under reduced motion and in high contrast (the settings are read
+## now), where there is no fill, and when nothing is showing.
+func fade_out(seconds: float = FADE_SECONDS) -> void:
+	if mode == MODE_NONE:
+		return
+	if seconds <= 0.0 or reduced or high_contrast or ThemePalette.reduced_motion() or ThemePalette.high_contrast():
+		stop()
+		return
+	if is_fading():
+		return
+	_fade_total = seconds
+	_fade_left = seconds
+	set_process(true)
+	queue_redraw()
+
+
+## True while fade_out() runs.
+func is_fading() -> bool:
+	return _fade_total > 0.0
+
+
+## 1 normally; falling from 1 to 0 while fade_out() runs.
+func fade_factor() -> float:
+	return clampf(_fade_left / _fade_total, 0.0, 1.0) if _fade_total > 0.0 else 1.0
 
 
 ## True while something is drawn.
@@ -118,20 +165,30 @@ func progress() -> float:
 	return clampf(_age / duration_of(mode), 0.0, 1.0)
 
 
-## {mode, progress, reduced, high_contrast, color, flood_alpha, facet_alpha}
+## {mode, progress, reduced, high_contrast, color, flood_alpha, facet_alpha,
+## fading} (the two alphas already include fade_out())
 ## for tests and the debug overlay.
 func get_state() -> Dictionary:
 	var at: float = progress()
+	var fade: float = fade_factor()
 	return {
 		"mode": mode, "progress": at, "reduced": reduced, "high_contrast": high_contrast, "color": color,
-		"flood_alpha": flood_alpha(mode, at, reduced, high_contrast),
-		"facet_alpha": facet_alpha(mode, at, reduced),
+		"flood_alpha": flood_alpha(mode, at, reduced, high_contrast) * fade,
+		"facet_alpha": facet_alpha(mode, at, reduced) * fade,
+		"fading": is_fading(),
 	}
 
 
 ## Advances the effect by `delta` seconds (also used by tests).
 func step(delta: float) -> void:
 	if mode == MODE_NONE:
+		return
+	if is_fading():
+		_fade_left -= maxf(0.0, delta)
+		if _fade_left <= 0.0:
+			stop()
+		else:
+			queue_redraw()
 		return
 	_age += maxf(0.0, delta)
 	if _age >= duration_of(mode):
@@ -153,8 +210,9 @@ func _draw() -> void:
 	if mode == MODE_NONE or grid_size.x <= 0 or grid_size.y <= 0:
 		return
 	var at: float = progress()
-	var fill: float = flood_alpha(mode, at, reduced, high_contrast)
-	var facets: float = facet_alpha(mode, at, reduced)
+	var fade: float = fade_factor()
+	var fill: float = flood_alpha(mode, at, reduced, high_contrast) * fade
+	var facets: float = facet_alpha(mode, at, reduced) * fade
 	var width: float = 2.5 if high_contrast else maxf(1.0, cell_size * 0.025)
 	for y: int in grid_size.y:
 		for x: int in grid_size.x:

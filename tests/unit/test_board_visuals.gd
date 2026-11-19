@@ -219,6 +219,54 @@ func test_field_steps() -> void:
 	field.free()
 
 
+func test_field_fades_out_instead_of_cutting() -> void:
+	var field: CrystalField = CrystalField.new()
+	field.play(CrystalField.MODE_PERFECT, Vector2i(5, 5), 64.0, Color.WHITE)
+	field.set_process(false)
+	field.step(CrystalField.PERFECT_SECONDS * 0.3)
+	var before: float = field.get_state()["flood_alpha"]
+	assert_true(before > 0.2, "the flood is bright (%.2f)" % before)
+	field.fade_out()
+	assert_true(field.is_active() and field.is_fading(), "fade_out() does not cut the flood")
+	assert_near(float(field.get_state()["flood_alpha"]), before, "it starts from what was showing")
+	var last: float = before
+	var last_facets: float = field.get_state()["facet_alpha"]
+	for _index: int in 3:
+		field.step(0.05)
+		var now: float = field.get_state()["flood_alpha"]
+		var facets: float = field.get_state()["facet_alpha"]
+		assert_true(field.is_active() and now < last and now > 0.0, "it only gets weaker (%.3f after %.3f)" % [now, last])
+		assert_true(facets < last_facets, "the facets too")
+		last = now
+		last_facets = facets
+	field.step(0.06)
+	assert_false(field.is_active(), "gone after %.2f s" % CrystalField.FADE_SECONDS)
+	assert_near(CrystalField.FADE_SECONDS, 0.2)
+	field.fade_out()
+	assert_false(field.is_active(), "fading nothing is nothing")
+	# play() during a fade starts a whole new effect.
+	field.play(CrystalField.MODE_PERFECT, Vector2i(5, 5), 64.0, Color.WHITE)
+	field.set_process(false)
+	field.step(0.3)
+	field.fade_out()
+	field.play(CrystalField.MODE_PERFECT, Vector2i(5, 5), 64.0, Color.WHITE)
+	field.set_process(false)
+	assert_false(field.is_fading())
+	# Reduced motion and high contrast have no fill: the stop stays instant.
+	# (No SettingsManager here: the field's captured flags stand in for it.)
+	field.play(CrystalField.MODE_PERFECT, Vector2i(5, 5), 64.0, Color.WHITE)
+	field.set_process(false)
+	field.reduced = true
+	field.fade_out()
+	assert_false(field.is_active(), "reduced motion: at once")
+	field.play(CrystalField.MODE_PERFECT, Vector2i(5, 5), 64.0, Color.WHITE)
+	field.set_process(false)
+	field.high_contrast = true
+	field.fade_out()
+	assert_false(field.is_active(), "high contrast: at once")
+	field.free()
+
+
 func test_field_restyles() -> void:
 	var field: CrystalField = CrystalField.new()
 	field.play(CrystalField.MODE_FINALE, Vector2i(4, 4), 40.0, Color.GREEN)

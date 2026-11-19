@@ -21,28 +21,46 @@ extends HBoxContainer
 ##                      with the pips and the number on a second line under
 ##                      them; in the narrow form the key is in the tooltip
 ##                      (drawn as a keycap) and in the accessible description.
-##   RewindFirstButton  "To wave 1": a skip-to-start pictogram and a "1". The
-##                      second way to the hold action, for players who cannot
-##                      hold (switch access, a screen reader, some touch
-##                      users): one activation does what holding does.
+##   RewindFirstButton  "To wave 1": a skip-to-start pictogram and, under
+##                      it, its COST: one stamina pip and the number (2; 1
+##                      while wave 2 is planned, where it is the same as a
+##                      tap), so the price is on the button and not only in
+##                      the tooltip (touch has none). The second way to the
+##                      hold action, for players who cannot hold (switch
+##                      access, a screen reader, some touch users): one
+##                      activation does what holding does.
 ##   Both are at least UiStyle.SIZE_TARGET (44 px) wide and tall, focusable
 ##   also while disabled, and say in their accessible description and tooltip
 ##   what they do, what it costs, how much stamina is left and, when
-##   disabled, why (RewindStamina.describe()).
+##   disabled, why (RewindStamina.describe()). A DISABLED button that is
+##   clicked, tapped or activated with Enter / Space emits refused(), so the
+##   board says the reason on the status line and to the screen reader.
 ##
 ## TAP AND HOLD (on RewindButton, with the mouse, a finger, Enter / Space on
-## the focused button, or the rewind key through press_begin() / press_end())
-##   released within RewindStamina.TAP_SECONDS    -> rewind_requested(false)
+## the focused button, or the rewind key through press_begin(true) /
+## press_end())
+##   released before RewindStamina.HOLD_SECONDS   -> rewind_requested(false):
+##                                                   ANY release before the
+##                                                   hold completes is a tap
 ##   held for RewindStamina.HOLD_SECONDS (0.7 s)  -> rewind_requested(true),
 ##                                                   once, while still down
-##   released in between                          -> hold_cancelled, nothing
-##   While the hold runs past the tap time a bar fills along the bottom of
+##   From RewindStamina.HOLD_BAR_DELAY on a bar fills along the bottom of
 ##   the button (hold_fraction()); it is a plain bar in every mode, steps
 ##   with the frames and never flashes. When the hold completes without
 ##   enough stamina for wave 1, refused(true) is emitted instead. An
 ##   activation that comes without a press (an accessibility click) is a tap.
 ##   The hold belongs to this button only: its press never reaches the grid,
 ##   so it cannot start the board's own long press.
+##
+## CANCELLING (nothing is rewound, nothing is said)
+##   A pointer press that slides off the button: the hold counts only while
+##   the press is still inside (its time starts again if the pointer comes
+##   back), and the tap comes from the button's own `pressed`, which Godot
+##   emits only for a release inside. A release outside does nothing.
+##   Focus leaving the Rewind button during a press of Enter / Space on it.
+##   The window or the application losing focus (the key's release would be
+##   lost), and, for a press of the rewind key, the action no longer being
+##   pressed (Input.is_action_pressed) without a release having arrived.
 ##
 ## Time moves with step(delta); _process() calls it. Tests call
 ## set_process(false) and step() themselves, never a real wait.
@@ -54,10 +72,9 @@ extends HBoxContainer
 ## The player asked for a rewind: one wave back (false) or to wave 1 (true).
 signal rewind_requested(to_first: bool)
 ## The player asked for a rewind that is not possible now (a completed hold
-## without the stamina for wave 1). The board says why.
+## without the stamina for wave 1, or a disabled button that was clicked,
+## tapped or activated). The board says why.
 signal refused(to_first: bool)
-## A hold was released after the tap time and before it completed.
-signal hold_cancelled()
 
 const RewindStamina := preload("res://src/systems/rewind_stamina.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
@@ -99,8 +116,11 @@ var _down: bool = false
 var _held: float = 0.0
 ## The hold of this press already did its work (or was refused).
 var _fired: bool = false
-## Frame of the last release: the `pressed` that belongs to it is ignored.
-var _release_frame: int = -1
+## The press is the rewind key's (press_begin(true)), not the button's.
+var _from_key: bool = false
+## A button press was cancelled while still down: the `pressed` its release
+## may still bring is not a tap.
+var _swallow: bool = false
 
 
 func _init() -> void:
@@ -112,9 +132,11 @@ func _init() -> void:
 	_setup_button(rewind_button)
 	rewind_button.accessibility_name = "Rewind"
 	rewind_button.draw.connect(_draw_rewind)
-	rewind_button.button_down.connect(press_begin)
-	rewind_button.button_up.connect(press_end)
+	rewind_button.button_down.connect(_on_rewind_down)
+	rewind_button.button_up.connect(_on_rewind_up)
 	rewind_button.pressed.connect(_on_rewind_pressed)
+	rewind_button.focus_exited.connect(_on_rewind_focus_exited)
+	rewind_button.gui_input.connect(_on_disabled_input.bind(rewind_button))
 	add_child(rewind_button)
 	first_button = Keycap.KeyButton.new()
 	first_button.name = "RewindFirstButton"
@@ -122,6 +144,7 @@ func _init() -> void:
 	first_button.accessibility_name = "To wave 1"
 	first_button.draw.connect(_draw_first)
 	first_button.pressed.connect(_on_first_pressed)
+	first_button.gui_input.connect(_on_disabled_input.bind(first_button))
 	add_child(first_button)
 
 
@@ -136,6 +159,12 @@ func _process(delta: float) -> void:
 
 func _exit_tree() -> void:
 	_drop_press()
+
+
+func _notification(what: int) -> void:
+	# A release that happens while the window is away never arrives.
+	if what == NOTIFICATION_WM_WINDOW_FOCUS_OUT or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		cancel_press()
 
 
 # ----------------------------------------------------------------------------
@@ -169,49 +198,61 @@ func can_rewind(to_first: bool) -> bool:
 	return stamina != null and stamina.can_rewind(to_first, _wave_index, _planning)
 
 
-## A press of the Rewind button or of the rewind key went down. Returns false
-## (and starts nothing) when not even one wave back is possible.
-func press_begin() -> bool:
+## The cost of this kind of rewind on the wave being planned.
+func cost(to_first: bool) -> int:
+	return RewindStamina.cost(to_first, _wave_index)
+
+
+## A press went down: of the rewind key (`from_key` true; the board calls
+## this) or of the Rewind button. Returns false (and starts nothing) when not
+## even one wave back is possible.
+func press_begin(from_key: bool = false) -> bool:
 	if _down or not can_rewind(false):
 		return false
 	_down = true
 	_held = 0.0
 	_fired = false
+	_from_key = from_key
 	rewind_button.queue_redraw()
 	return true
 
 
-## The press ended. A short one is a tap (one wave back); a longer one that
-## did not complete the hold is cancelled and does nothing.
+## The press of the rewind key ended (the board calls this). Before the hold
+## completed it is a tap, one wave back, however long it lasted.
 func press_end() -> void:
 	if not _down:
 		return
-	var held: float = _held
 	var fired: bool = _fired
 	_drop_press()
-	_release_frame = Engine.get_process_frames()
-	if fired:
-		return
-	if held <= RewindStamina.TAP_SECONDS:
-		if can_rewind(false):
-			rewind_requested.emit(false)
-	else:
-		hold_cancelled.emit()
+	if not fired and can_rewind(false):
+		rewind_requested.emit(false)
 
 
 ## Forgets a running press without acting on it (the board lost the plan
 ## phase, the focus went away, the control left the tree).
 func cancel_press() -> void:
+	if _down and not _from_key:
+		_swallow = true
 	_drop_press()
 
 
 ## Moves the hold on by `delta` seconds; at RewindStamina.HOLD_SECONDS it asks
-## for "to wave 1" once.
+## for "to wave 1" once. A key press whose action is no longer pressed is
+## dropped; a button press counts only while it is still inside the button.
 func step(delta: float) -> void:
 	if not _down or _fired:
 		return
 	if not can_rewind(false):
 		_drop_press()
+		return
+	if _from_key:
+		if not Input.is_action_pressed(KeyBindings.REWIND):
+			_drop_press()
+			return
+	elif not _press_inside():
+		if _held > 0.0:
+			_held = 0.0
+			rewind_button.queue_redraw()
 		return
 	_held += maxf(0.0, delta)
 	if _held >= RewindStamina.HOLD_SECONDS:
@@ -228,15 +269,15 @@ func is_holding() -> bool:
 	return _down and not _fired
 
 
-## How far the hold bar is filled, 0-1: 0 during the tap time, then rising to
-## 1 at RewindStamina.HOLD_SECONDS.
+## How far the hold bar is filled, 0-1: 0 for the first
+## RewindStamina.HOLD_BAR_DELAY seconds, then rising to 1 at HOLD_SECONDS.
 func hold_fraction() -> float:
 	if not _down:
 		return 0.0
 	if _fired:
 		return 1.0
-	var span: float = RewindStamina.HOLD_SECONDS - RewindStamina.TAP_SECONDS
-	return clampf((_held - RewindStamina.TAP_SECONDS) / span, 0.0, 1.0)
+	var span: float = RewindStamina.HOLD_SECONDS - RewindStamina.HOLD_BAR_DELAY
+	return clampf((_held - RewindStamina.HOLD_BAR_DELAY) / span, 0.0, 1.0)
 
 
 ## Re-reads fonts, sizes and colours after a settings change.
@@ -305,17 +346,60 @@ func _drop_press() -> void:
 	_down = false
 	_held = 0.0
 	_fired = false
+	_from_key = false
 	if rewind_button != null:
 		rewind_button.queue_redraw()
 
 
+## True while the Rewind button's own press (pointer, or Enter / Space on the
+## focused button) is down AND still inside the button.
+func _press_inside() -> bool:
+	var drawn: int = rewind_button.get_draw_mode()
+	return drawn == BaseButton.DRAW_PRESSED or drawn == BaseButton.DRAW_HOVER_PRESSED
+
+
+func _on_rewind_down() -> void:
+	_swallow = false
+	press_begin(false)
+
+
+## Godot emits `pressed` only for a release inside the button (and for an
+## activation without a press, an accessibility click): that is the tap.
 func _on_rewind_pressed() -> void:
-	# A press that came through button_down / button_up was handled there.
-	# `pressed` alone is an activation without a press (accessibility click).
-	if _down or _release_frame == Engine.get_process_frames():
+	if _swallow:
+		_swallow = false
 		return
-	if can_rewind(false):
+	if _down and _from_key:
+		return
+	var fired: bool = _down and _fired
+	_drop_press()
+	if not fired and can_rewind(false):
 		rewind_requested.emit(false)
+
+
+## `button_up` comes after `pressed`, and also for a release outside the
+## button: whatever is left of the press is dropped, nothing is rewound.
+func _on_rewind_up() -> void:
+	_swallow = false
+	if _down and not _from_key:
+		_drop_press()
+
+
+func _on_rewind_focus_exited() -> void:
+	if _down and not _from_key:
+		cancel_press()
+
+
+## A disabled button was clicked, tapped or activated: ask the board to say
+## why (touch has no tooltip to read the reason from).
+func _on_disabled_input(event: InputEvent, button: Button) -> void:
+	if not button.disabled:
+		return
+	var mouse: InputEventMouseButton = event as InputEventMouseButton
+	var click: bool = mouse != null and mouse.pressed and mouse.button_index == MOUSE_BUTTON_LEFT
+	var key: bool = event.is_action_pressed(&"ui_accept") and not event.is_echo()
+	if click or key:
+		refused.emit(button == first_button)
 
 
 func _on_first_pressed() -> void:
@@ -393,9 +477,18 @@ func _glyph_width() -> float:
 
 
 func _first_width() -> float:
+	return maxf(UiStyle.SIZE_TARGET, ceilf(maxf(_glyph_width() + _unit(3.0), _cost_width(str(RewindStamina.COST_FIRST))) + PAD_X * 2.0))
+
+
+## Width of the cost line of the To wave 1 button: one pip, a gap, `text`.
+func _cost_width(text: String) -> float:
 	var face: Font = UiStyle.mono_font(UiStyle.WEIGHT_MEDIUM)
-	var one: float = face.get_string_size("1", HORIZONTAL_ALIGNMENT_LEFT, -1.0, _number_px()).x
-	return maxf(UiStyle.SIZE_TARGET, ceilf(maxf(_glyph_width() + _unit(3.0), one) + PAD_X * 2.0))
+	return _unit(PIP_WIDTH) + _unit(2.0) + face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, _number_px()).x
+
+
+## The cost shown on the To wave 1 button ("2"; "1" while wave 2 is planned).
+func first_cost_text() -> String:
+	return str(cost(true))
 
 
 func _key_text() -> String:
@@ -496,7 +589,9 @@ func _draw_hold_bar(button: Button) -> void:
 	button.draw_rect(track.grow(-0.5), UiStyle.color(&"line.control"), false, 1.0)
 
 
-## Skip to the start: a bar and two arrowheads, with a "1" under them.
+## Skip to the start (a bar and two arrowheads) and, under it, the cost: one
+## stamina pip (the same filled shape as on the Rewind button, so it is the
+## shape that says "stamina", not the colour) and the number.
 func _draw_first() -> void:
 	var button: Button = first_button
 	var area: Vector2 = button.size
@@ -511,5 +606,12 @@ func _draw_first() -> void:
 	var x: float = roundf((area.x - (_glyph_width() + bar + 1.0)) * 0.5)
 	button.draw_rect(Rect2(x, roundf(y), bar, glyph), ink, true)
 	_draw_arrows(button, Vector2(x + bar + 1.0, roundf(y)), glyph, ink)
-	var one: float = face.get_string_size("1", HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x
-	button.draw_string(face, Vector2((area.x - one) * 0.5, y + glyph + 2.0 + face.get_ascent(px)).round(), "1", HORIZONTAL_ALIGNMENT_LEFT, -1.0, px, ink)
+	var text: String = first_cost_text()
+	var pip: Vector2 = Vector2(_unit(PIP_WIDTH), _unit(PIP_HEIGHT))
+	var low_x: float = roundf((area.x - _cost_width(text)) * 0.5)
+	var low_y: float = y + glyph + 2.0
+	var lit: Color = UiStyle.color(&"signal")
+	if button.disabled:
+		lit = lit.lerp(UiStyle.color(&"text.disabled"), 0.5)
+	button.draw_rect(Rect2(Vector2(low_x, roundf(low_y + (line - pip.y) * 0.5)), pip), lit, true)
+	button.draw_string(face, Vector2(low_x + pip.x + _unit(2.0), low_y + face.get_ascent(px)).round(), text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px, ink)

@@ -90,8 +90,10 @@ extends Control
 ##   dialog) the player can go back: rewind(false) to the planning of the
 ##   previous wave, rewind(true) to the planning of wave 1, each with the
 ##   operators as they were when that wave was fired. The rules and the price
-##   (stamina 0-3; 1 for one wave, 2 for wave 1; +1 for every wave resolved
-##   further than before in this attempt) are RewindStamina
+##   (stamina 0-3; 1 for one wave, 2 for wave 1, but 1 while wave 2 is
+##   planned, where wave 1 is one wave back: rewind_cost(); +1 for every wave
+##   resolved further than ever on this level in this launch, so neither a
+##   restart nor another level and back gives anything) are RewindStamina
 ##   (src/systems/rewind_stamina.gd); the live instance is
 ##   LevelManager.rewind_stamina, so it outlives the board and is never saved
 ##   (get_stamina(); a board without LevelManager keeps its own).
@@ -109,14 +111,22 @@ extends Control
 ##   backdrop, wave list, collectors, tray stock), the WavePacer drops the
 ##   times of the undone waves and starts the wave's planning time and
 ##   countdown afresh (WavePacer.rewound()), the path preview, the cell
-##   descriptions and the mistake markers follow the wave, and the result
-##   banner of the undone wave is hidden. The board refuses a rewind when
+##   descriptions and the mistake markers follow the wave, the result banner
+##   of the undone wave is hidden, the selection is cleared when its operator
+##   is gone, and a perfect turn's flood still on the grid fades out
+##   (CrystalField.fade_out(): 0.2 s, at once under reduced motion and in
+##   high contrast; never a one-frame cut). The board refuses a rewind when
 ##   `_history` does not match the session (the debug console resolved turns
 ##   behind the board's back).
-##   CONTROLS: the HUD's RewindControl (tap = one wave, hold 0.7 s = wave 1,
-##   or its "To wave 1" button, which needs no hold) and the rewind key (the
-##   same tap and hold; KeyBindings.REWIND, rebindable). A refused rewind
-##   says why on the status line and to the screen reader. Every rewind is
+##   CONTROLS: the HUD's RewindControl (any release before 0.7 s = one wave,
+##   hold 0.7 s = wave 1, or its "To wave 1" button, which needs no hold) and
+##   the rewind key (the same tap and hold; KeyBindings.REWIND, rebindable).
+##   A refused rewind says why on the status line and to the screen reader,
+##   also when a DISABLED rewind button is clicked or tapped (the control's
+##   `refused`). A hold never runs on by itself: when the window or the
+##   application loses focus the board cancels it (_notification), and the
+##   control drops a key press whose action is no longer pressed. Every
+##   rewind is
 ##   announced ("Rewound to wave 2 of 5. Stamina 1 of 3."), and so is stamina
 ##   that comes back (with the wave's result).
 ##   LOOK AND SOUND: RewindLayer (src/ui/rewind_effect.gd) shows a faint
@@ -500,6 +510,12 @@ func _exit_tree() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_RESIZED and _built:
 		_layout()
+	elif what == NOTIFICATION_WM_WINDOW_FOCUS_OUT or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		# The rewind key's release would be lost while the window is away: a
+		# hold must not run on to "wave 1" by itself (spec 15.19).
+		_rewind_key_down = false
+		if _hud != null and _hud.rewind_control != null:
+			_hud.rewind_control.cancel_press()
 
 
 ## Main's "back" protocol (Escape, Android back, browser back). Returns true
@@ -580,7 +596,8 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 	if _stamina == null:
 		_stamina = _find_stamina()
 	# A resumed playthrough continues its attempt; anything else is a new one
-	# (spec 15.19: the furthest-wave mark belongs to the attempt).
+	# (spec 15.19: only the rewind count starts again; the furthest-wave mark
+	# is kept per level for the whole launch).
 	if resumed:
 		_stamina.resume_attempt(level_number, session.turn_index)
 	else:
@@ -681,8 +698,8 @@ func start_pulse() -> bool:
 		_history.pop_back()
 		_rewind_marks.pop_back()
 		return false
-	# Stamina comes back for a wave further than any before in this attempt
-	# (spec 15.19); it is said with the wave's result.
+	# Stamina comes back for a wave further than any of this level before in
+	# this launch (spec 15.19); it is said with the wave's result.
 	if _stamina.note_wave_resolved(session.turn_index):
 		_stamina_note = "Stamina back: %s." % _stamina.count_text()
 	var events: GameEventsScript = _events()
@@ -1157,6 +1174,12 @@ func rewind_refusal(to_first: bool = false) -> StringName:
 	return _stamina.refusal(to_first, session.turn_index, _rewind_planning())
 
 
+## What rewind(to_first) costs now: RewindStamina.cost() for the wave being
+## planned (on wave 2, "to wave 1" is one wave back and costs the same).
+func rewind_cost(to_first: bool = false) -> int:
+	return RewindStamina.cost(to_first, session.turn_index if session != null else -1)
+
+
 ## True when rewind(to_first) would work now.
 func can_rewind(to_first: bool = false) -> bool:
 	return rewind_refusal(to_first) == RewindStamina.REASON_NONE
@@ -1178,7 +1201,7 @@ func rewind(to_first: bool = false) -> bool:
 		_set_status("Rewind failed: the earlier waves could not be played again.", true)
 		_announce("Rewind failed. Nothing was changed.")
 		return false
-	if not _stamina.spend(to_first):
+	if not _stamina.spend(to_first, session.turn_index):
 		return false
 	var mark: Dictionary = _rewind_marks[target]
 	fresh.hints_used = int(mark.get("hints_used", 0))
@@ -1203,7 +1226,9 @@ func rewind(to_first: bool = false) -> bool:
 	_turn_collect_cells.clear()
 	_banner_left = 0.0
 	_banner_holder.visible = false
-	_crystal.stop()
+	# A perfect turn's flood fades out; it is never cut in one frame (at once
+	# only under reduced motion and in high contrast, where it has no fill).
+	_crystal.fade_out()
 	_particle_layer.clear(true)
 	if _selected != NO_CELL and session.get_operator(_selected) == null:
 		_selected = NO_CELL
@@ -1355,7 +1380,6 @@ func _build_ui() -> void:
 	_hud.mistakes_toggled.connect(_on_mistakes_toggled)
 	_hud.rewind_control.rewind_requested.connect(_on_rewind_requested)
 	_hud.rewind_control.refused.connect(_on_rewind_refused)
-	_hud.rewind_control.hold_cancelled.connect(_on_rewind_hold_cancelled)
 	_wire_focus_sounds(_hud)
 	_pacer = WavePacer.new()
 	_pacer.name = "WavePacer"
@@ -1923,7 +1947,9 @@ func _find_stamina() -> RewindStamina:
 
 
 func _say_rewind_refused(reason: StringName, to_first: bool) -> void:
-	var text: String = _stamina.refusal_text(reason, to_first) if _stamina != null else ""
+	var text: String = ""
+	if _stamina != null:
+		text = _stamina.refusal_text(reason, to_first, session.turn_index if session != null else -1)
 	if text.is_empty():
 		return
 	_set_status(text, true)
@@ -1936,12 +1962,6 @@ func _on_rewind_requested(to_first: bool) -> void:
 
 func _on_rewind_refused(to_first: bool) -> void:
 	_say_rewind_refused(rewind_refusal(to_first), to_first)
-
-
-func _on_rewind_hold_cancelled() -> void:
-	var text: String = "Hold released early: nothing was rewound."
-	_set_status(text)
-	_announce(text)
 
 
 ## The soft "tape pulled back" look over the board and its pieces (nothing
@@ -1969,7 +1989,7 @@ func _rewind_key_input(event: InputEvent) -> bool:
 	var reason: StringName = rewind_refusal(false)
 	if reason != RewindStamina.REASON_NONE:
 		_say_rewind_refused(reason, false)
-	elif _hud.rewind_control.press_begin():
+	elif _hud.rewind_control.press_begin(true):
 		_rewind_key_down = true
 	return true
 
@@ -3764,6 +3784,9 @@ func _process(delta: float) -> void:
 		_process_replay(delta)
 	# Dialogs, the tutorial and debug tools change whether a rewind can happen.
 	_refresh_rewind()
+	# The control drops a key press whose release was lost.
+	if _rewind_key_down and not _hud.rewind_control.is_holding() and not Input.is_action_pressed(KeyBindings.REWIND):
+		_rewind_key_down = false
 	if _preview_dirty and not _replaying:
 		_update_preview()
 	if _banner_left > 0.0:

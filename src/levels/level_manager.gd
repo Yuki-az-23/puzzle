@@ -12,7 +12,9 @@ extends Node
 ## It also holds the one live RewindStamina (`rewind_stamina`, spec 15.19):
 ## the stamina that pays for the board's rewind belongs to the running game,
 ## not to a level, so it lives on this autoload, which outlives every board.
-## Nothing saves it: a new launch starts with full stamina.
+## It also remembers, per level, the furthest wave reached in this launch (so
+## a wave gives stamina back only once, whatever is restarted or revisited).
+## Nothing saves it: a new launch starts with full stamina and no marks.
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const LevelData := preload("res://src/levels/level_data.gd")

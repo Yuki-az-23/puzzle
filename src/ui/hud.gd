@@ -84,7 +84,7 @@ extends Control
 ##   Two buttons: RewindButton (tap = one wave back, hold 0.7 s = to wave 1;
 ##   it carries the stamina as three pips and the number "2 of 3") and
 ##   RewindFirstButton ("To wave 1", the same as the hold, for players who
-##   cannot hold). The HUD only places them and passes the board's state on
+##   cannot hold; it shows its cost as one pip and the number). The HUD only places them and passes the board's state on
 ##   (set_rewind_state()); the board connects to the control's signals. They
 ##   cost the rail no height at any size:
 ##   - they sit in PulseLine, the row of the Pulse button, left of it, where

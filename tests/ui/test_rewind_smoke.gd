@@ -11,7 +11,12 @@ extends SceneTree
 ## score, stars, chaos, stock, operator layout, density delivered per
 ## collector, wave number, combos, the whole attempt record, the wave
 ## preview, and the HUD (wave readout, score, combo goals, gauge, wave list,
-## collectors) and the WavePacer's clock. Then the same for "back to wave 1" from wave 3, and the
+## collectors), the WavePacer's clock, and what the screen reader and the
+## eye get from the board itself: the board's accessibility_description, the
+## name and description of every focusable cell, the path-preview data
+## (segments, ends, heat), the result banner's visibility, the selection, the
+## operator views drawn as selected and whether Rotate / Remove are enabled.
+## Then the same for "back to wave 1" from wave 3, and the
 ## level is played to its end from there: it ends with the stored solution's
 ## score and stars, so nothing of an undone wave was kept. On level 21 the
 ## countdown of the wave returned to starts again (break, full time) and
@@ -20,24 +25,41 @@ extends SceneTree
 ## dialog, with no stamina, and "to wave 1" with 1 stamina; each changes
 ## nothing and says why.
 ## Part 3, stamina: the costs, the furthest-wave recovery (announced), that
-## rewinding and replaying a wave gives nothing back, that a restart starts a
-## new attempt, and that stamina survives a level change.
-## Part 4, the hint state comes back with the wave.
-## Part 5, the controls: the Rewind button's tap, a hold released early
-## (nothing happens), a full hold (wave 1), the To wave 1 button (no hold),
-## the rewind key (tap and hold), a mouse press on the Rewind button that
-## never reaches the board's own long press, the accessible texts, the 44 px
-## targets at 1280x720 and 960x540, and the debug console's "stamina N".
+## rewinding and replaying a wave gives nothing back, that a restart and a
+## trip to another level and back give nothing either (the mark is kept per
+## level for the whole launch), and that stamina survives a level change.
+## On wave 2 the hold and To wave 1 cost 1, like the tap.
+## Part 4, the hint state comes back with the wave. One rewind is made while
+## the wave banner still shows and an operator placed only in the undone
+## wave is selected: the banner hides, the selection clears, and the cell
+## texts and the path preview are those of the wave returned to.
+## Part 5, the controls: the Rewind button's tap, a release at 0.5 s (also a
+## tap: any release before the hold completes), a full hold (wave 1), the To
+## wave 1 button (no hold), the rewind key (tap and hold), a mouse press on
+## the Rewind button that never reaches the board's own long press, the
+## accessible texts, the 44 px targets at 1280x720 and 960x540, and the debug
+## console's "stamina N". With real mouse events: a press that slides off
+## the button never rewinds (held outside, released outside), sliding back
+## starts the hold again, and a release inside is a tap; focus leaving the
+## button during Space on it cancels. A lost key release (window focus out,
+## the action no longer pressed) never becomes "to wave 1". A disabled
+## button that is clicked says why on the status line and through the
+## announcer, and To wave 1 shows its cost.
 ## Part 6, look: the effect runs after a rewind, is over within 0.6 s, only
 ## gets weaker, and is absent under reduced motion and in high contrast
-## (the rewind and its announcement still happen).
+## (the rewind and its announcement still happen). A rewind during the
+## perfect-turn flood fades the flood out over 0.2 s (at once under reduced
+## motion and in high contrast).
 ## Part 7, the result screen's "Rewinds used" row, and through Main: stamina,
-## the furthest-wave mark and the rewind count survive the Settings round
-## trip, and the count reaches the result screen.
+## the furthest-wave mark, the rewind count and the recorded hint state of
+## every wave survive the Settings round trip, and the count reaches the
+## result screen.
 ##
-## Time is driven with RewindControl.step(), RewindEffect.step() and
-## WavePacer.step(), with their own frame loops off; nothing waits for real
-## seconds. A check also fails when the engine logs an error. Exit code =
+## Time is driven with RewindControl.step(), RewindEffect.step(),
+## CrystalField.step() and WavePacer.step(), with their own frame loops off;
+## nothing waits for real seconds. Each part starts with a new RewindStamina
+## on LevelManager ("a new launch"), because the per-level marks of one part
+## would otherwise decide what the next one earns. A check also fails when the engine logs an error. Exit code =
 ## number of failed checks (max 100). Progress and settings go to scratch
 ## files; the player's files are never written.
 
@@ -48,6 +70,7 @@ const OperatorBase := preload("res://src/operators/operator_base.gd")
 const RewindStamina := preload("res://src/systems/rewind_stamina.gd")
 const RewindControl := preload("res://src/ui/rewind_control.gd")
 const RewindEffect := preload("res://src/ui/rewind_effect.gd")
+const CrystalField := preload("res://src/ui/crystal_field.gd")
 const WaveClock := preload("res://src/systems/wave_clock.gd")
 const WavePacer := preload("res://src/main/wave_pacer.gd")
 const WaveIndicator := preload("res://src/ui/wave_indicator.gd")
@@ -65,6 +88,13 @@ const LEVEL_ENTROPY: int = 10
 const LEVEL_INTERIOR: int = 18
 const LEVEL_TIMED: int = 21
 const LEVEL_PLAIN: int = 5
+## A level whose stored solution leaves operators in stock while wave 3 is
+## planned (with entropy), so one more can be placed there.
+const LEVEL_SPARE: int = 16
+const NO_CELL: Vector2i = Vector2i(-1, -1)
+## No level has this many waves: a loop that plays "to the end" stops here
+## instead of hanging when the session never finishes.
+const WAVE_GUARD: int = 50
 
 
 ## Counts engine errors (not warnings) logged while the test runs.
@@ -177,8 +207,13 @@ func _run() -> void:
 		await _test_exact_state(n)
 	await _test_refusals()
 	await _test_stamina()
+	await _test_wave_two_cost()
 	await _test_hint_state()
+	await _test_views_after_rewind()
 	await _test_controls()
+	await _test_slide_off()
+	await _test_lost_release()
+	await _test_disabled_says_why()
 	await _test_sizes(Vector2(1280.0, 720.0))
 	await _test_sizes(Vector2(960.0, 540.0))
 	await _test_look()
@@ -196,6 +231,8 @@ func _finish() -> void:
 		if not _real_save_path.is_empty():
 			_saves.set("save_path", _real_save_path)
 			_saves.call("load_from_disk")
+	if InputMap.has_action(KeyBindings.REWIND):
+		Input.action_release(KeyBindings.REWIND)
 	if _settings != null and not _real_settings_path.is_empty():
 		_settings.call("flush")
 		_settings.set("settings_path", _real_settings_path)
@@ -250,6 +287,95 @@ func _session_of(board: Control) -> GameSession:
 	return board.get("session") as GameSession
 
 
+## A new launch as far as the stamina goes: LevelManager gets a new
+## RewindStamina (3 of 3, no level has a furthest-wave mark). Boards made
+## after this use it.
+func _fresh_stamina() -> void:
+	_stamina = RewindStamina.new()
+	_levels.set("rewind_stamina", _stamina)
+
+
+## Plays the stored solution to the end of the level, at most WAVE_GUARD
+## waves, reading the board's session again every wave (a rewind swaps it).
+## Returns the session it ended on.
+func _play_to_end(board: Control) -> GameSession:
+	var session: GameSession = _session_of(board)
+	for _wave: int in WAVE_GUARD:
+		if session == null or session.is_finished:
+			break
+		_plan_and_pulse(board)
+		session = _session_of(board)
+	return session
+
+
+func _banner_of(board: Control) -> Control:
+	return board.find_child("Banner", true, false) as Control
+
+
+func _status_of(board: Control) -> String:
+	var label: Label = _hud_of(board).find_child("Status", true, false) as Label
+	return label.text if label != null else ""
+
+
+func _crystal_of(board: Control) -> CrystalField:
+	return board.find_child("CrystalLayer", true, false) as CrystalField
+
+
+func _mouse_button(at: Vector2, pressed: bool) -> void:
+	var event: InputEventMouseButton = InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.pressed = pressed
+	event.position = at
+	event.global_position = at
+	event.button_mask = MOUSE_BUTTON_MASK_LEFT if pressed else 0
+	root.push_input(event, true)
+
+
+## The pointer moves to `at` with the left button still down.
+func _mouse_drag(at: Vector2) -> void:
+	var event: InputEventMouseMotion = InputEventMouseMotion.new()
+	event.position = at
+	event.global_position = at
+	event.button_mask = MOUSE_BUTTON_MASK_LEFT
+	root.push_input(event, true)
+
+
+## The rewind key goes down or up as it does for a player: the event reaches
+## the board, and Input knows the action's state (the control asks it, so a
+## lost release cannot run a hold on).
+func _key(pressed: bool) -> void:
+	if pressed:
+		Input.action_press(KeyBindings.REWIND)
+	else:
+		Input.action_release(KeyBindings.REWIND)
+	root.push_input(_rewind_key(pressed))
+
+
+func _accept_key(pressed: bool) -> void:
+	var event: InputEventKey = InputEventKey.new()
+	event.keycode = KEY_SPACE
+	event.physical_keycode = KEY_SPACE
+	event.pressed = pressed
+	root.push_input(event)
+
+
+## Puts an operator on a cell that is free now (so it exists only in the wave
+## being planned). Returns its cell, NO_CELL when the stock or the grid has
+## no room.
+func _place_extra(board: Control) -> Vector2i:
+	var session: GameSession = _session_of(board)
+	var level: LevelData = board.get("level") as LevelData
+	for op_type: int in GameTypes.OpType.size():
+		if session.stock_remaining(op_type) <= 0:
+			continue
+		for y: int in level.grid_size.y:
+			for x: int in level.grid_size.x:
+				var pos: Vector2i = Vector2i(x, y)
+				if session.get_operator(pos) == null and session.can_place(op_type, pos) and bool(board.call("place_operator_at", pos, op_type)):
+					return pos
+	return NO_CELL
+
+
 func _pacer_of(board: Control) -> WavePacer:
 	return board.get_node_or_null("WavePacer") as WavePacer
 
@@ -292,7 +418,32 @@ func _state(board: Control) -> Dictionary:
 		delivered.append(int(zone["delivered"]))
 	var indicator: WaveIndicator = hud.get("wave_indicator") as WaveIndicator
 	var pacer: WavePacer = _pacer_of(board)
+	# What the board itself shows and says: the path preview (brought up to
+	# date the way the board's own frame does it) and every focusable cell.
+	board.call("_ensure_preview")
+	var cell_texts: PackedStringArray = PackedStringArray()
+	var cells: Dictionary = board.get("_cells")
+	for pos: Vector2i in cells:
+		var cell: Control = cells[pos] as Control
+		if cell != null and cell.focus_mode != Control.FOCUS_NONE:
+			cell_texts.append("%s: %s | %s" % [str(pos), cell.accessibility_name, cell.accessibility_description])
+	var banner: Control = _banner_of(board)
+	var selected_views: Array[Vector2i] = []
+	var views: Dictionary = board.get("_op_views")
+	for pos: Vector2i in views:
+		if bool((views[pos] as Node).get("selected")):
+			selected_views.append(pos)
 	return {
+		"selected views": selected_views,
+		"rotate disabled": (hud.get("rotate_button") as Button).disabled,
+		"remove disabled": (hud.get("remove_button") as Button).disabled,
+		"board description": board.accessibility_description,
+		"cell texts": cell_texts,
+		"path segments": (board.get("_path_segments") as Array).duplicate(true),
+		"path ends": (board.get("_path_ends") as Array).duplicate(true),
+		"path heat": (board.get("_heat") as Dictionary).duplicate(),
+		"banner shown": banner != null and banner.visible,
+		"selected": board.call("get_selected_cell"),
 		"score": session.score,
 		"stars": session.stars,
 		"chaos": session.chaos,
@@ -337,6 +488,8 @@ func _differences(got: Dictionary, want: Dictionary) -> PackedStringArray:
 func _plan_and_pulse(board: Control, place: bool = true) -> Dictionary:
 	if place:
 		board.call("play_solution_step")
+	# The banner of the wave before has run out by the time a wave is planned.
+	board.call("_process", 10.0)
 	var state: Dictionary = _state(board)
 	board.call("start_pulse")
 	board.call("skip_replay")
@@ -360,15 +513,13 @@ func _test_exact_state(n: int) -> void:
 	_section("level %d: pulse, pulse, rewind" % n)
 	# What the stored solution earns when nothing is rewound.
 	var plain: Control = await _make_board(n)
-	var plain_session: GameSession = _session_of(plain)
-	while not plain_session.is_finished:
-		_plan_and_pulse(plain)
+	var plain_session: GameSession = _play_to_end(plain)
 	var want_score: int = plain_session.score
 	var want_stars: int = plain_session.stars
 	var want_outcome: StringName = plain_session.outcome
 	await _free_board(plain)
 
-	_stamina.set_stamina(RewindStamina.MAX_STAMINA)
+	_fresh_stamina()
 	var board: Control = await _make_board(n)
 	var session: GameSession = _session_of(board)
 	var level: LevelData = board.get("level") as LevelData
@@ -442,9 +593,7 @@ func _test_exact_state(n: int) -> void:
 		board.call("skip_replay")
 	else:
 		_plan_and_pulse(board, false)
-	session = _session_of(board)
-	while not session.is_finished:
-		_plan_and_pulse(board)
+	session = _play_to_end(board)
 	_check(session.outcome == want_outcome and session.score == want_score and session.stars == want_stars,
 		"played to the end after two rewinds: %s, score %d, %d stars (the stored solution: %d, %d)" % [session.outcome, session.score, session.stars, want_score, want_stars])
 	_check(int(board.call("get_rewinds_used")) == 2, "two rewinds were counted (%d)" % int(board.call("get_rewinds_used")))
@@ -467,14 +616,13 @@ func _refused(board: Control, to_first: bool, reason: StringName, where: String)
 	_check(not done and same and _stamina.stamina == stamina_before and _stamina.rewinds_used == used
 		and board.call("rewind_refusal", to_first) == reason,
 		"%s: refused, nothing changed (%s)" % [where, board.call("rewind_refusal", to_first)])
-	_check(_said(_stamina.refusal_text(reason, to_first), from), "%s: it says why ('%s')" % [where, _last_announcement()])
+	_check(_said(_stamina.refusal_text(reason, to_first, _session_of(board).turn_index), from), "%s: it says why ('%s')" % [where, _last_announcement()])
 
 
 func _test_refusals() -> void:
 	_section("refusals")
-	_stamina.set_stamina(RewindStamina.MAX_STAMINA)
+	_fresh_stamina()
 	var board: Control = await _make_board(LEVEL_PLAIN)
-	var session: GameSession = _session_of(board)
 	_refused(board, false, RewindStamina.REASON_FIRST_WAVE, "wave 1")
 	_refused(board, true, RewindStamina.REASON_FIRST_WAVE, "wave 1, to wave 1")
 	_check(_control_of(board).rewind_button.disabled and _control_of(board).first_button.disabled, "both buttons are disabled on wave 1")
@@ -505,8 +653,10 @@ func _test_refusals() -> void:
 		board.call("close_dialog")
 	_check(bool(board.call("can_rewind", false)), "with the board free again a rewind is possible")
 
-	while not session.is_finished:
-		_plan_and_pulse(board)
+	# The board's session is read again every wave and the loop is bounded: a
+	# refused rewind that wrongly succeeds swaps the session, and this must
+	# then fail, not hang.
+	var session: GameSession = _play_to_end(board)
 	_check(session.is_finished and bool(board.call("is_ending")), "the level ended")
 	_refused(board, false, RewindStamina.REASON_NOT_PLANNING, "after the end")
 	_refused(board, true, RewindStamina.REASON_NOT_PLANNING, "after the end, to wave 1")
@@ -520,6 +670,7 @@ func _test_refusals() -> void:
 
 func _test_stamina() -> void:
 	_section("stamina")
+	_fresh_stamina()
 	_stamina.set_stamina(0)
 	var board: Control = await _make_board(LEVEL_PLAIN)
 	_check(_stamina.attempt_level == LEVEL_PLAIN and _stamina.furthest == 0 and _stamina.stamina == 0,
@@ -541,21 +692,90 @@ func _test_stamina() -> void:
 	_check(_stamina.stamina == 1 and _stamina.furthest == 3, "wave 3 is further than before: +1 (%d)" % _stamina.stamina)
 	_check(int(board.call("get_rewinds_used")) == 2, "2 rewinds in this attempt")
 
-	board.call("restart_level")
-	_quiet(board)
-	_check(_stamina.stamina == 1 and _stamina.furthest == 0 and int(board.call("get_rewinds_used")) == 0,
-		"a restart is a new attempt: the stamina stays (%d), the mark and the count start again" % _stamina.stamina)
-	_check(_session_of(board).operators_placed().is_empty(), "and, unlike a rewind to wave 1, it clears the board")
+	# Restart, wave 1, restart, wave 1, ...: the level remembers how far the
+	# player got in this launch, so nothing comes back.
+	_stamina.set_stamina(0)
+	for round_index: int in 3:
+		board.call("restart_level")
+		_quiet(board)
+		_check(_stamina.stamina == 0 and _stamina.furthest == 3 and int(board.call("get_rewinds_used")) == 0,
+			"restart %d: the stamina stays (%d), the level's mark stays (%d), the rewind count starts again" % [round_index + 1, _stamina.stamina, _stamina.furthest])
+		_check(_session_of(board).operators_placed().is_empty(), "and, unlike a rewind to wave 1, it clears the board")
+		from = _announced.size()
+		_plan_and_pulse(board)
+		_check(_stamina.stamina == 0 and not _said("Stamina back", from), "wave 1 after restart %d gives nothing back" % (round_index + 1))
 	await _free_board(board)
 
+	# Another level has its own mark: its wave 1 pays, once.
 	var other: Control = await _make_board(LEVEL_ENTROPY)
-	_check(other.call("get_stamina") == _stamina and _stamina.stamina == 1 and _stamina.attempt_level == LEVEL_ENTROPY,
-		"another level uses the same stamina (%d of 3), not reset per level" % _stamina.stamina)
+	_check(other.call("get_stamina") == _stamina and _stamina.stamina == 0 and _stamina.attempt_level == LEVEL_ENTROPY and _stamina.furthest == 0,
+		"another level uses the same stamina (%d of 3), not reset per level, and starts its own mark" % _stamina.stamina)
+	_plan_and_pulse(other)
+	_check(_stamina.stamina == 1, "its wave 1 is new: +1 (%d)" % _stamina.stamina)
+	await _free_board(other)
+	# Hopping: back to the first level, then to the second again.
+	for round_index: int in 2:
+		for n: int in [LEVEL_PLAIN, LEVEL_ENTROPY]:
+			var hop: Control = await _make_board(n)
+			from = _announced.size()
+			_plan_and_pulse(hop)
+			_check(_stamina.stamina == 1 and not _said("Stamina back", from),
+				"hop %d: wave 1 of level %d was reached before in this launch, nothing comes back (%d)" % [round_index + 1, n, _stamina.stamina])
+			await _free_board(hop)
+	other = await _make_board(LEVEL_ENTROPY)
+	_plan_and_pulse(other)
+	_plan_and_pulse(other)
+	_check(_stamina.stamina == 2, "wave 2 of that level is further than before there: +1 (%d)" % _stamina.stamina)
 	_stamina.set_stamina(RewindStamina.MAX_STAMINA)
 	_plan_and_pulse(other)
 	_check(_stamina.stamina == RewindStamina.MAX_STAMINA, "it never goes above 3")
 	_check_no_errors("in the stamina rules")
 	await _free_board(other)
+
+
+## Planning wave 2, wave 1 is one wave back: the tap, the hold and To wave 1
+## do the same thing and cost the same 1.
+func _test_wave_two_cost() -> void:
+	_section("wave 2: the hold and To wave 1 cost 1")
+	_fresh_stamina()
+	var board: Control = await _make_board(LEVEL_PLAIN)
+	var control: RewindControl = _control_of(board)
+	_plan_and_pulse(board)
+	board.call("play_solution_step")
+	_stamina.set_stamina(1)
+	_check(_session_of(board).turn_index == 1 and _stamina.stamina == 1, "planning wave 2 with 1 stamina")
+	_check(int(board.call("rewind_cost", true)) == 1 and int(board.call("rewind_cost", false)) == 1, "both routes to wave 1 cost 1")
+	_check(bool(board.call("can_rewind", true)) and not control.first_button.disabled, "To wave 1 is enabled with 1 stamina")
+	_check(control.first_cost_text() == "1", "the To wave 1 button shows the cost 1 (%s)" % control.first_cost_text())
+	var about: String = control.first_button.accessibility_description
+	_check(about.contains("Costs 1 stamina") and not about.begins_with("Not enough"), "its description says 1 ('%s')" % about.left(80))
+	_check(control.rewind_button.accessibility_description.contains("also costs 1"), "and so does the Rewind button's, for the hold")
+	# The hold.
+	_key(true)
+	control.step(0.4)
+	control.step(0.4)
+	_key(false)
+	_check(_session_of(board).turn_index == 0 and _stamina.stamina == 0 and int(board.call("get_rewinds_used")) == 1,
+		"the hold on wave 2 goes to wave 1 for 1 stamina (%d left)" % _stamina.stamina)
+	# The To wave 1 button.
+	_plan_and_pulse(board, false)
+	_stamina.set_stamina(1)
+	control.first_button.pressed.emit()
+	_check(_session_of(board).turn_index == 0 and _stamina.stamina == 0, "To wave 1 on wave 2 costs 1 too (%d left)" % _stamina.stamina)
+	# With nothing left, the refusal names the price that applies here.
+	_plan_and_pulse(board, false)
+	_stamina.set_stamina(0)
+	var from: int = _announced.size()
+	_check(not bool(board.call("rewind", true)), "with 0 stamina it is refused")
+	_check(_said("Not enough stamina: a rewind costs 1, 0 of 3 left.", from), "and the refusal says 1, not 2 (%s)" % _last_announcement())
+	# One wave later the list price is back.
+	_stamina.set_stamina(1)
+	_plan_and_pulse(board, false)
+	_stamina.set_stamina(1)
+	_check(int(board.call("rewind_cost", true)) == 2 and control.first_button.disabled and control.first_cost_text() == "2",
+		"on wave 3 To wave 1 costs 2 again and is disabled with 1 stamina")
+	_check_no_errors("on wave 2")
+	await _free_board(board)
 
 
 # ----------------------------------------------------------------------------
@@ -564,7 +784,7 @@ func _test_stamina() -> void:
 
 func _test_hint_state() -> void:
 	_section("hint state")
-	_stamina.set_stamina(RewindStamina.MAX_STAMINA)
+	_fresh_stamina()
 	var board: Control = await _make_board(LEVEL_PLAIN)
 	_plan_and_pulse(board)
 	# Wave 2: two presses of Hint, then its solution and the pulse.
@@ -583,6 +803,38 @@ func _test_hint_state() -> void:
 		"the hint count and tier are those of wave 2's planning (%d hints)" % _session_of(board).hints_used)
 	_check(_session_of(board).get_summary()["hints_used"] == hints_then, "and so is the summary")
 	_check_no_errors("in the hint state")
+	await _free_board(board)
+
+
+## One rewind made while the result banner of the wave before still shows
+## and an operator that exists only in the undone wave is selected.
+func _test_views_after_rewind() -> void:
+	_section("banner, selection, cell texts and path preview after a rewind")
+	_fresh_stamina()
+	var board: Control = await _make_board(LEVEL_SPARE)
+	_plan_and_pulse(board)
+	var want: Dictionary = _plan_and_pulse(board)
+	var banner: Control = _banner_of(board)
+	_check(banner != null and banner.visible, "the banner of wave 2 is showing while wave 3 is planned")
+	var placed: Vector2i = _place_extra(board)
+	_check(placed != NO_CELL, "an operator is placed in wave 3 only (%s)" % str(placed))
+	if placed == NO_CELL:
+		await _free_board(board)
+		return
+	board.call("_activate_cell", placed)
+	_check(board.call("get_selected_cell") == placed and banner.visible, "it is selected, the banner still shows")
+	var with_extra: Dictionary = _state(board)
+	_check(with_extra["selected views"] == [placed] and not bool(with_extra["rotate disabled"]) and bool(want["rotate disabled"]),
+		"its view is drawn selected and Rotate / Remove are enabled for it (they were not while wave 2 was planned)")
+	_check(with_extra["cell texts"] != want["cell texts"], "the cell texts name the extra operator")
+	_check(with_extra["path segments"] != want["path segments"] or with_extra["path heat"] != want["path heat"] or with_extra["path ends"] != want["path ends"]
+		or with_extra["layout"] != want["layout"], "the board is not that of wave 2's planning")
+	_check(bool(board.call("rewind", false)), "rewind with the banner up and the extra operator selected")
+	_check(not banner.visible, "the banner of the undone wave is hidden")
+	_check(board.call("get_selected_cell") == NO_CELL, "the selection is cleared: its operator is gone (%s)" % str(board.call("get_selected_cell")))
+	var differing: PackedStringArray = _differences(_state(board), want)
+	_check(differing.is_empty(), "board description, cell texts, path preview, banner and selection equal wave 2's planning %s" % str(differing))
+	_check_no_errors("in the views after a rewind")
 	await _free_board(board)
 
 
@@ -615,34 +867,45 @@ func _test_controls() -> void:
 	_check(control.first_button.accessibility_description.contains("Costs 2 stamina, 3 of 3 left."), "To wave 1 says its cost")
 	_check(is_equal_approx(RewindStamina.HOLD_SECONDS, 0.7), "the hold is 0.7 s")
 
-	# Tap.
-	_check(control.press_begin() and control.is_holding(), "a press on Rewind starts")
+	# Tap (the press of the rewind key, given to the control as the board
+	# gives it; Input holds the action down, as it does for a real key).
+	Input.action_press(KeyBindings.REWIND)
+	_check(control.press_begin(true) and control.is_holding(), "a press on Rewind starts")
 	control.step(0.2)
-	_check(is_zero_approx(control.hold_fraction()), "no bar during the tap time")
+	_check(is_zero_approx(control.hold_fraction()), "no bar for the first 0.3 s")
 	control.press_end()
 	_check(_session_of(board).turn_index == 1 and _stamina.stamina == 2, "released at 0.2 s: one wave back (wave %d, %d stamina)" % [_session_of(board).turn_index + 1, _stamina.stamina])
 	_plan_and_pulse(board, false)
 
-	# A hold released early does nothing.
+	# ANY release before the hold completes is a tap: there is no "released
+	# early, nothing happened" zone.
 	var from: int = _announced.size()
-	control.press_begin()
+	control.press_begin(true)
 	control.step(0.25)
 	control.step(0.25)
 	_check(control.hold_fraction() > 0.4 and control.hold_fraction() < 0.6, "at 0.5 s the bar is half full (%.2f)" % control.hold_fraction())
 	control.press_end()
-	_check(_session_of(board).turn_index == 2 and _stamina.stamina == 2 and not control.is_holding() and is_zero_approx(control.hold_fraction()),
-		"released at 0.5 s: cancelled, nothing rewound, nothing spent")
-	_check(_said("Hold released early", from), "and it says so (%s)" % _last_announcement())
+	_check(_session_of(board).turn_index == 1 and _stamina.stamina == 1 and not control.is_holding() and is_zero_approx(control.hold_fraction()),
+		"released at 0.5 s: a tap, one wave back (wave %d, %d stamina)" % [_session_of(board).turn_index + 1, _stamina.stamina])
+	_check(_said("Rewound to wave 2", from) and not _said("released early", from), "it is announced as a rewind (%s)" % _last_announcement())
+	_plan_and_pulse(board, false)
+	control.press_begin(true)
+	control.step(0.69)
+	control.press_end()
+	_check(_session_of(board).turn_index == 1 and _stamina.stamina == 0, "released at 0.69 s: still a tap (%d stamina)" % _stamina.stamina)
+	_plan_and_pulse(board, false)
+	_stamina.set_stamina(2)
 
 	# A full hold goes to wave 1, once.
-	control.press_begin()
+	control.press_begin(true)
 	control.step(0.35)
 	_check(_session_of(board).turn_index == 2, "at 0.35 s nothing yet")
 	control.step(0.36)
 	_check(_session_of(board).turn_index == 0 and _stamina.stamina == 0, "held 0.71 s: back to wave 1 for 2 stamina")
 	control.step(1.0)
 	control.press_end()
-	_check(_session_of(board).turn_index == 0 and int(board.call("get_rewinds_used")) == 2, "holding on and releasing does nothing more")
+	Input.action_release(KeyBindings.REWIND)
+	_check(_session_of(board).turn_index == 0 and int(board.call("get_rewinds_used")) == 4, "holding on and releasing does nothing more")
 	await _free_board(board)
 
 	# The To wave 1 button: no hold needed.
@@ -664,21 +927,27 @@ func _test_controls() -> void:
 	# The rewind key.
 	board = await _board_on_wave_three()
 	control = _control_of(board)
-	root.push_input(_rewind_key(true))
+	_key(true)
 	_check(control.is_holding(), "the rewind key starts the same press")
 	control.step(0.1)
-	root.push_input(_rewind_key(false))
+	_key(false)
 	_check(_session_of(board).turn_index == 1 and _stamina.stamina == 2, "key tapped: one wave back")
 	_plan_and_pulse(board, false)
-	root.push_input(_rewind_key(true))
+	_key(true)
+	control.step(0.5)
+	_key(false)
+	_check(_session_of(board).turn_index == 1 and _stamina.stamina == 1, "key released at 0.5 s: a tap too")
+	_plan_and_pulse(board, false)
+	_stamina.set_stamina(2)
+	_key(true)
 	control.step(0.4)
 	control.step(0.4)
 	_check(_session_of(board).turn_index == 0 and _stamina.stamina == 0, "key held 0.8 s: back to wave 1")
-	root.push_input(_rewind_key(false))
+	_key(false)
 	_check(_session_of(board).turn_index == 0, "its release does nothing more")
 	from = _announced.size()
-	root.push_input(_rewind_key(true))
-	root.push_input(_rewind_key(false))
+	_key(true)
+	_key(false)
 	_check(_said("This is wave 1", from), "the key on wave 1 says why nothing happens (%s)" % _last_announcement())
 	await _free_board(board)
 
@@ -687,13 +956,7 @@ func _test_controls() -> void:
 	board = await _board_on_wave_three()
 	control = _control_of(board)
 	var at: Vector2 = control.rewind_button.get_global_rect().get_center()
-	var press: InputEventMouseButton = InputEventMouseButton.new()
-	press.button_index = MOUSE_BUTTON_LEFT
-	press.pressed = true
-	press.position = at
-	press.global_position = at
-	press.button_mask = MOUSE_BUTTON_MASK_LEFT
-	root.push_input(press, true)
+	_mouse_button(at, true)
 	_check(control.is_holding(), "a mouse press on Rewind starts its hold")
 	_check(not bool(board.get("_pointer_down")), "the board saw no press of its own")
 	var operators: int = _session_of(board).operators_placed().size()
@@ -702,10 +965,7 @@ func _test_controls() -> void:
 		control.step(0.1)
 	_check(not bool(board.get("_long_press_done")), "the board's long press did not fire while the button was held")
 	_check(_session_of(board).turn_index == 0, "the held button went back to wave 1")
-	var release: InputEventMouseButton = press.duplicate() as InputEventMouseButton
-	release.pressed = false
-	release.button_mask = 0
-	root.push_input(release, true)
+	_mouse_button(at, false)
 	await _frames(1)
 	_check(_session_of(board).turn_index == 0 and int(board.call("get_rewinds_used")) == 1 and operators > 0,
 		"the release adds nothing (1 rewind)")
@@ -723,6 +983,209 @@ func _test_controls() -> void:
 	_check(DebugCommands.run("stamina 7", ctx).contains("0-3") and _stamina.stamina == 1, "'stamina 7' is refused")
 	_check_no_errors("in the controls")
 	await _free_board(board)
+
+
+## Sliding off the Rewind button cancels, as on any button (real mouse
+## events; a touch arrives the same way). Scenarios A, B and C of the review.
+func _test_slide_off() -> void:
+	_section("controls: sliding off the Rewind button cancels")
+	var board: Control = await _board_on_wave_three()
+	var control: RewindControl = _control_of(board)
+	var on_button: Vector2 = control.rewind_button.get_global_rect().get_center()
+	var off_button: Vector2 = Vector2(300.0, 300.0)
+	_check(not control.rewind_button.get_global_rect().has_point(off_button), "the second point is off the button")
+
+	# A: press, slide off, keep the pointer down 0.8 s, release outside.
+	_mouse_button(on_button, true)
+	_check(control.is_holding(), "A: the press starts on the button")
+	control.step(0.2)
+	_mouse_drag(off_button)
+	for index: int in 8:
+		board.call("_process", 0.1)
+		control.step(0.1)
+	_check(_session_of(board).turn_index == 2 and _stamina.stamina == 3, "A: held 0.8 s off the button: nothing is rewound (wave %d, %d stamina)" % [_session_of(board).turn_index + 1, _stamina.stamina])
+	_check(is_zero_approx(control.hold_fraction()), "A: the hold bar is empty off the button (%.2f)" % control.hold_fraction())
+	_mouse_button(off_button, false)
+	await _frames(1)
+	_check(_session_of(board).turn_index == 2 and _stamina.stamina == 3 and int(board.call("get_rewinds_used")) == 0 and not control.is_holding(),
+		"A: the release outside does nothing either")
+
+	# B: press, slide off, release outside at 0.1 s.
+	_mouse_button(on_button, true)
+	_mouse_drag(off_button)
+	control.step(0.1)
+	_mouse_button(off_button, false)
+	await _frames(1)
+	_check(_session_of(board).turn_index == 2 and _stamina.stamina == 3 and int(board.call("get_rewinds_used")) == 0 and not control.is_holding(),
+		"B: slide off and release at 0.1 s: no tap (wave %d, %d stamina)" % [_session_of(board).turn_index + 1, _stamina.stamina])
+
+	# Sliding back on starts the hold from 0; it completes only after a full
+	# 0.7 s inside.
+	_mouse_button(on_button, true)
+	control.step(0.5)
+	_mouse_drag(off_button)
+	control.step(0.5)
+	_mouse_drag(on_button)
+	control.step(0.35)
+	_check(_session_of(board).turn_index == 2 and control.is_holding(), "back on the button the hold starts again (nothing after 0.35 s)")
+	control.step(0.36)
+	_check(_session_of(board).turn_index == 0 and _stamina.stamina == 1, "and completes after 0.7 s inside: wave 1")
+	_mouse_button(on_button, false)
+	await _frames(1)
+	_check(_session_of(board).turn_index == 0 and int(board.call("get_rewinds_used")) == 1, "its release adds nothing")
+	await _free_board(board)
+
+	# A real press released inside at 0.5 s is a tap.
+	board = await _board_on_wave_three()
+	control = _control_of(board)
+	on_button = control.rewind_button.get_global_rect().get_center()
+	_mouse_button(on_button, true)
+	control.step(0.5)
+	_mouse_button(on_button, false)
+	await _frames(1)
+	_check(_session_of(board).turn_index == 1 and _stamina.stamina == 2 and int(board.call("get_rewinds_used")) == 1,
+		"a mouse press released on the button at 0.5 s is a tap, once (wave %d, %d rewinds)" % [_session_of(board).turn_index + 1, int(board.call("get_rewinds_used"))])
+	_plan_and_pulse(board, false)
+
+	# C: Space on the focused Rewind button, then the focus moves away.
+	control.rewind_button.grab_focus()
+	_accept_key(true)
+	_check(control.is_holding(), "C: Space on the focused Rewind button starts its press")
+	control.step(0.1)
+	control.first_button.grab_focus()
+	_check(not control.is_holding(), "C: focus leaving the button cancels the press")
+	control.step(0.8)
+	_accept_key(false)
+	await _frames(1)
+	_check(_session_of(board).turn_index == 2 and _stamina.stamina == 2 and int(board.call("get_rewinds_used")) == 1,
+		"C: nothing is rewound, by the hold or by the release (wave %d, %d stamina)" % [_session_of(board).turn_index + 1, _stamina.stamina])
+	# Space pressed and released on the button is still a tap.
+	control.rewind_button.grab_focus()
+	_accept_key(true)
+	control.step(0.1)
+	_accept_key(false)
+	await _frames(1)
+	_check(_session_of(board).turn_index == 1 and _stamina.stamina == 1, "Space pressed and released on the button is a tap")
+	_check_no_errors("in the slide-off cases")
+	await _free_board(board)
+
+
+## A release that never arrives must not become "to wave 1".
+func _test_lost_release() -> void:
+	_section("controls: a lost release cancels the hold")
+	var board: Control = await _board_on_wave_three()
+	var control: RewindControl = _control_of(board)
+	# The window loses focus while the rewind key is down.
+	_key(true)
+	control.step(0.2)
+	_check(control.is_holding(), "the rewind key is held")
+	board.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	_check(not control.is_holding() and not bool(board.get("_rewind_key_down")), "window focus out: the hold is cancelled")
+	Input.action_release(KeyBindings.REWIND)
+	control.step(0.8)
+	root.push_input(_rewind_key(false))
+	_check(_session_of(board).turn_index == 2 and _stamina.stamina == 3, "nothing is rewound, also not by a late release")
+	# The same for the application.
+	_key(true)
+	control.step(0.2)
+	board.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	_check(not control.is_holding() and not bool(board.get("_rewind_key_down")), "application focus out: the hold is cancelled")
+	Input.action_release(KeyBindings.REWIND)
+	control.step(0.8)
+	_check(_session_of(board).turn_index == 2 and _stamina.stamina == 3, "nothing is rewound")
+	# The release is lost without any notification: Input no longer has the
+	# action pressed, no event came.
+	_key(true)
+	control.step(0.2)
+	Input.action_release(KeyBindings.REWIND)
+	control.step(0.3)
+	_check(not control.is_holding(), "the action is no longer pressed: the hold is dropped")
+	control.step(0.5)
+	board.call("_process", 0.1)
+	_check(_session_of(board).turn_index == 2 and _stamina.stamina == 3 and not bool(board.get("_rewind_key_down")),
+		"and 0.8 s later nothing was rewound (wave %d, %d stamina)" % [_session_of(board).turn_index + 1, _stamina.stamina])
+	# The control hears the notification itself too (a pointer press).
+	var on_button: Vector2 = control.rewind_button.get_global_rect().get_center()
+	_mouse_button(on_button, true)
+	control.step(0.2)
+	control.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	_check(not control.is_holding(), "window focus out cancels a pointer press on the button")
+	control.step(0.8)
+	_mouse_button(on_button, false)
+	await _frames(1)
+	_check(_session_of(board).turn_index == 2 and _stamina.stamina == 3 and int(board.call("get_rewinds_used")) == 0, "and its release is not a tap")
+	# After all that the key still works.
+	_key(true)
+	control.step(0.1)
+	_key(false)
+	_check(_session_of(board).turn_index == 1 and _stamina.stamina == 2, "the next tap of the key rewinds one wave as usual")
+	_check_no_errors("with lost releases")
+	await _free_board(board)
+
+
+## Touch has no tooltip: a disabled button that is tapped says why. And the
+## cost of To wave 1 is on the button.
+func _test_disabled_says_why() -> void:
+	_section("controls: a disabled button says why; the cost is on To wave 1")
+	_fresh_stamina()
+	var board: Control = await _make_board(LEVEL_PLAIN)
+	var control: RewindControl = _control_of(board)
+	_check(control.rewind_button.disabled and control.first_button.disabled, "wave 1: both buttons are disabled")
+	for button: Button in [control.rewind_button, control.first_button]:
+		var from: int = _announced.size()
+		var at: Vector2 = button.get_global_rect().get_center()
+		_mouse_button(at, true)
+		_mouse_button(at, false)
+		_check(_said("This is wave 1: there is no earlier wave", from), "wave 1: a click on the disabled %s is announced with the reason (%s)" % [button.name, _last_announcement() if _announced.size() > from else "nothing"])
+		_check(_status_of(board).begins_with("This is wave 1"), "and the status line says it ('%s')" % _status_of(board))
+		board.call("_set_status", "")
+	_check(_session_of(board).turn_index == 0 and _stamina.stamina == 3, "nothing else happened")
+	_plan_and_pulse(board)
+	_plan_and_pulse(board)
+	_stamina.set_stamina(1)
+	_check(not control.rewind_button.disabled and control.first_button.disabled, "wave 3 with 1 stamina: To wave 1 is disabled")
+	var first_at: Vector2 = control.first_button.get_global_rect().get_center()
+	var mark: int = _announced.size()
+	_mouse_button(first_at, true)
+	_mouse_button(first_at, false)
+	_check(_said("Not enough stamina: going back to wave 1 costs 2, 1 of 3 left.", mark), "a click on the disabled To wave 1 says the cost and what is left (%s)" % _last_announcement())
+	_check(_status_of(board).begins_with("Not enough stamina: going back to wave 1 costs 2"), "on the status line too ('%s')" % _status_of(board).left(60))
+	_check(_session_of(board).turn_index == 2 and _stamina.stamina == 1, "and nothing is rewound")
+	_stamina.set_stamina(0)
+	mark = _announced.size()
+	var rewind_at: Vector2 = control.rewind_button.get_global_rect().get_center()
+	_mouse_button(rewind_at, true)
+	_mouse_button(rewind_at, false)
+	_check(_said("Not enough stamina: a rewind costs 1, 0 of 3 left.", mark), "a click on the disabled Rewind says why (%s)" % _last_announcement())
+	# Enter / Space on the focused disabled button.
+	mark = _announced.size()
+	control.first_button.grab_focus()
+	_accept_key(true)
+	_accept_key(false)
+	_check(_said("Not enough stamina", mark), "Space on the focused disabled To wave 1 says why too")
+	_check(_session_of(board).turn_index == 2 and not bool(board.call("is_replaying")), "and the key did nothing else")
+	# An enabled button says nothing of the kind.
+	_stamina.set_stamina(RewindStamina.MAX_STAMINA)
+	mark = _announced.size()
+	_mouse_button(first_at, true)
+	_mouse_button(first_at, false)
+	await _frames(1)
+	_check(not _said("Not enough", mark) and _session_of(board).turn_index == 0, "an enabled To wave 1 just works")
+	await _free_board(board)
+
+	# The cost on the To wave 1 button: a pip and the number, at both sizes.
+	for frame_size: Vector2 in [Vector2(1280.0, 720.0), Vector2(960.0, 540.0)]:
+		for scale: float in [1.0, 2.0]:
+			_settings.call("set_font_scale", scale)
+			board = await _make_board(LEVEL_PLAIN, frame_size)
+			control = _control_of(board)
+			var need: float = float(control.call("_cost_width", control.first_cost_text())) + RewindControl.PAD_X * 2.0
+			_check(control.first_cost_text() == str(RewindStamina.COST_FIRST) and control.first_button.size.x >= need - 0.5,
+				"%dx%d font %.1f: To wave 1 shows its cost '%s' with a pip and has room for it (%.0f px, needs %.0f)" % [
+					roundi(frame_size.x), roundi(frame_size.y), scale, control.first_cost_text(), control.first_button.size.x, need])
+			await _free_board(board)
+	_settings.call("set_font_scale", 1.0)
+	_check_no_errors("with disabled buttons")
 
 
 func _test_sizes(frame_size: Vector2) -> void:
@@ -801,6 +1264,46 @@ func _test_look() -> void:
 	effect.step(0.01)
 	_check(not effect.is_playing(), "turning reduced motion on stops a running effect")
 	_settings.call("set_reduced_motion", false)
+	await _free_board(board)
+
+	# A rewind during the perfect-turn flood: the flood fades, it is not cut.
+	board = await _board_on_wave_three()
+	var crystal: CrystalField = _crystal_of(board)
+	board.call("_show_perfect_turn")
+	crystal.set_process(false)
+	crystal.step(0.4)
+	var bright: float = board.call("get_crystal_state")["flood_alpha"]
+	_check(crystal.is_active() and bright > 0.2, "a perfect turn's flood is on the grid (fill alpha %.2f)" % bright)
+	_check(bool(board.call("rewind", false)), "a rewind during the flood")
+	crystal.set_process(false)
+	var now: float = board.call("get_crystal_state")["flood_alpha"]
+	_check(crystal.is_active() and crystal.is_fading() and now > bright * 0.95, "the flood is not cut in one frame (%.2f, was %.2f)" % [now, bright])
+	var falling: bool = true
+	var last_fill: float = now
+	for index: int in 3:
+		crystal.step(0.05)
+		var fill: float = board.call("get_crystal_state")["flood_alpha"]
+		if fill >= last_fill or fill <= 0.0:
+			falling = false
+		last_fill = fill
+	_check(falling and crystal.is_active(), "it only gets weaker for 0.15 s (%.3f)" % last_fill)
+	crystal.step(0.06)
+	_check(not crystal.is_active(), "after 0.21 s it is gone")
+	_plan_and_pulse(board, false)
+	crystal.stop()
+	_settings.call("set_reduced_motion", true)
+	board.call("_show_perfect_turn")
+	crystal.set_process(false)
+	_check(crystal.is_active(), "reduced motion: the static facets of a perfect turn show")
+	_check(bool(board.call("rewind", false)) and not crystal.is_active(), "reduced motion: a rewind removes them at once")
+	_settings.call("set_reduced_motion", false)
+	_plan_and_pulse(board, false)
+	crystal.stop()
+	_settings.call("set_high_contrast", true)
+	board.call("_show_perfect_turn")
+	crystal.set_process(false)
+	_check(bool(board.call("rewind", false)) and not crystal.is_active(), "high contrast: a rewind removes the facets at once")
+	_settings.call("set_high_contrast", false)
 	_check_no_errors("in the look")
 	await _free_board(board)
 
@@ -849,7 +1352,7 @@ func _test_result_row() -> void:
 
 func _test_through_main() -> void:
 	_section("through Main: Settings round trip, result screen")
-	_stamina.set_stamina(RewindStamina.MAX_STAMINA)
+	_fresh_stamina()
 	var packed: PackedScene = load(MAIN_SCENE) as PackedScene
 	var main: Control = packed.instantiate() as Control
 	root.add_child(main)
@@ -864,11 +1367,26 @@ func _test_through_main() -> void:
 		return
 	board.call("close_dialog")
 	_quiet(board)
+	# Hints while planning wave 1 and more while planning wave 2: the hint
+	# state of each wave is recorded when its pulse is fired.
+	board.call("show_hint")
+	board.call("show_hint")
+	var hints_one: int = _session_of(board).hints_used
+	var tier_one: int = board.get("_hint_max_tier")
+	board.call("hide_hint")
 	_plan_and_pulse(board)
+	board.call("show_hint")
+	board.call("show_hint")
+	board.call("show_hint")
+	var hints_two: int = _session_of(board).hints_used
+	var tier_two: int = board.get("_hint_max_tier")
+	board.call("hide_hint")
+	_check(hints_one >= 1 and hints_two > hints_one, "hints on wave 1 (%d) and more on wave 2 (%d)" % [hints_one, hints_two])
 	_plan_and_pulse(board)
 	_stamina.set_stamina(2)
 	board.call("rewind", false)
 	_check(_stamina.stamina == 1 and _stamina.furthest == 2 and _stamina.rewinds_used == 1, "two waves, one rewind: 1 stamina, mark 2, 1 rewind")
+	_check(_session_of(board).hints_used == hints_two, "the rewind put wave 2's hint count back (%d)" % _session_of(board).hints_used)
 	var planned: Dictionary = _state(board)
 	var state: Dictionary = board.call("get_resume_state")
 	_events.emit_signal(&"navigate", &"settings", {"return_to": &"game", "return_params": {"level_number": LEVEL_PLAIN, "resume": state}})
@@ -885,26 +1403,35 @@ func _test_through_main() -> void:
 	var differing: PackedStringArray = _differences(_state(board), planned)
 	differing = PackedStringArray(Array(differing).filter(func(entry: String) -> bool: return not entry.begins_with("clock ")))
 	_check(differing.is_empty(), "the resumed board is the wave that was rewound to %s" % str(differing))
+	_check(_session_of(board).hints_used == hints_two and int(board.get("_hint_max_tier")) == tier_two and int(board.get("_hint_turn")) == 1,
+		"back from Settings the hint state is that of wave 2's planning (%d hints, tier %d, turn %d)" % [
+			_session_of(board).hints_used, int(board.get("_hint_max_tier")), int(board.get("_hint_turn"))])
 	_plan_and_pulse(board, false)
 	_check(_stamina.stamina == 1, "wave 2 after Settings is not new: nothing comes back")
 	_check(bool(board.call("rewind", true)) == false and board.call("rewind_refusal", true) == RewindStamina.REASON_NO_STAMINA,
 		"to wave 1 is refused with 1 stamina")
 	_check(bool(board.call("rewind", false)) and _session_of(board).turn_index == 1, "a rewind works after the round trip (the recorded layouts came along)")
-	_plan_and_pulse(board, false)
-	var session: GameSession = _session_of(board)
+	_check(_session_of(board).hints_used == hints_two and int(board.get("_hint_max_tier")) == tier_two and int(board.get("_hint_turn")) == 1,
+		"with wave 2's hint state (%d hints)" % _session_of(board).hints_used)
+	# Back to wave 1: its hint state was recorded BEFORE Settings and came
+	# along in the resume state.
+	_stamina.set_stamina(1)
+	_check(bool(board.call("rewind", true)) and _session_of(board).turn_index == 0, "to wave 1 after the round trip (from wave 2: costs 1)")
+	_check(_session_of(board).hints_used == hints_one and int(board.get("_hint_max_tier")) == tier_one and int(board.get("_hint_turn")) == 0,
+		"the hint state of wave 1's planning survived Settings (%d hints, tier %d, turn %d; wanted %d, %d, 0)" % [
+			_session_of(board).hints_used, int(board.get("_hint_max_tier")), int(board.get("_hint_turn")), hints_one, tier_one])
 	_navigations.clear()
-	while not session.is_finished:
-		_plan_and_pulse(board)
+	var session: GameSession = _play_to_end(board)
 	board.call("skip_replay")
 	await _frames(3)
 	var sent: Dictionary = {}
 	for entry: Dictionary in _navigations:
 		if entry["screen"] == &"level_complete":
 			sent = entry["params"]
-	_check(int(sent.get("rewinds_used", -1)) == 2, "the navigation carries rewinds_used = 2 (%s)" % str(sent.get("rewinds_used")))
+	_check(int(sent.get("rewinds_used", -1)) == 3, "the navigation carries rewinds_used = 3 (%s)" % str(sent.get("rewinds_used")))
 	_check(sent.get("rewinds_used") is int, "as plain data")
 	var complete: Node = main.get(&"current_screen") as Node
-	_check(complete != null and _find_row(complete, "Rewinds used") == "2", "the result screen shows 'Rewinds used' 2")
+	_check(complete != null and _find_row(complete, "Rewinds used") == "3", "the result screen shows 'Rewinds used' 3")
 	_check(session.outcome == GameTypes.OUTCOME_WIN and int(sent.get("stars", 0)) == session.stars, "the stars are the session's (%d)" % session.stars)
 	main.queue_free()
 	await _frames(2)
