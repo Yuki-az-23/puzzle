@@ -607,6 +607,16 @@ func _check_note_portrait(where: String, view: Rect2, scale: float) -> void:
 	_check(dismiss.get_global_rect().position.y >= text.get_global_rect().end.y - 0.5, "%s: the note's Dismiss button is under its text" % where)
 	_check(view.grow(0.5).encloses(note_rect), "%s: the note is inside the window (%s)" % [where, str(note_rect)])
 	_check(dismiss.size.y >= UiStyle.SIZE_TARGET - 0.5 and dismiss.size.x >= UiStyle.SIZE_TARGET - 0.5, "%s: Dismiss is at least 44 px" % where)
+	var dismiss_button: Button = dismiss as Button
+	var font: Font = dismiss_button.get_theme_font(&"font")
+	var font_px: int = dismiss_button.get_theme_font_size(&"font_size")
+	var text_width: float = font.get_string_size(dismiss_button.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_px).x
+	var one_line: float = font.get_height(font_px)
+	var box: StyleBox = dismiss_button.get_theme_stylebox(&"normal")
+	var pad: Vector2 = box.get_minimum_size() if box != null else Vector2.ZERO
+	_check(dismiss.size.x >= ceilf(text_width) + pad.x - 0.5, "%s: Dismiss is as wide as its one-line text (%.0f >= %.0f)" % [where, dismiss.size.x, ceilf(text_width) + pad.x])
+	_check(dismiss.size.y <= maxf(UiStyle.SIZE_BUTTON, ceilf(one_line) + pad.y) + 0.5, "%s: Dismiss is one line high (%.0f)" % [where, dismiss.size.y])
+	_check(note_rect.size.y <= view.size.y * 0.45 + 0.5, "%s: the note is at most 45%% of the window high (%.0f)" % [where, note_rect.size.y])
 	_check(note_rect.end.y <= picker.get_global_rect().position.y + 0.5, "%s: the note is above the language bar" % where)
 	var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
 	var bar: VScrollBar = scroll.get_v_scroll_bar() if scroll != null else null

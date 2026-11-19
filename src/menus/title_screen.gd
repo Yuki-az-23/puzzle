@@ -87,7 +87,8 @@ extends Control
 ## scrolling; above 1.0 the ScrollContainer may scroll (spec 15.25 allows a
 ## page scroll there). The language bar's flags grow less with the font
 ## scale so the open row fits the window (LanguagePicker.max_row_width).
-## The browser note stacks its Dismiss button under its text, is
+## The browser note stacks its Dismiss button under its text (one line,
+## never wrapped: its one-word label keeps its width), is
 ## NOTE_PORTRAIT_SHARE of the window high at most (its text scrolls inside
 ## "NoteScroll" beyond that) and, while shown, its height is kept free under
 ## the panel (the frame's bottom margin), so the menu never sits under it.
@@ -791,6 +792,9 @@ func _build_note() -> void:
 	_dismiss_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	if portrait:
 		_dismiss_button.size_flags_horizontal = Control.SIZE_SHRINK_END
+		# One short word: a wrapping button reports no minimum width, so in
+		# a shrinking slot it would fall to 44 px and break letter by letter.
+		_dismiss_button.autowrap_mode = TextServer.AUTOWRAP_OFF
 	_dismiss_button.pressed.connect(_on_dismiss_note)
 	row.add_child(_dismiss_button)
 
