@@ -78,6 +78,7 @@ const AriaSupport := preload("res://src/ui/aria_support.gd")
 const Haptics := preload("res://src/systems/haptics.gd")
 const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
 const InputMode := preload("res://src/ui/input_mode.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 # The autoload scripts, used as types. The singletons themselves are looked
 # up in the tree (see "Autoload access" below) instead of by their global
 # names, so this file also compiles where autoloads are not registered
@@ -386,6 +387,31 @@ func _on_setting_changed(key: StringName, _value: Variant) -> void:
 		if _fade_tween != null and _fade_tween.is_valid():
 			_fade_tween.kill()
 		_fade.color = Color(_fade.color, 0.0)
+	if key == SettingsScript.SETTING_LANGUAGE:
+		_reload_for_language.call_deferred()
+
+
+## Language (spec 15.22): the language is already applied (I18n.apply(), by
+## SettingsManager.set_language()). Static texts follow by themselves, but
+## composed ones were made in the old language, so the current screen is
+## opened again with the same params; a screen that holds state it would
+## lose gives its params from `reload_params() -> Dictionary` (the board:
+## its resume state, as for Settings). Afterwards the screen's optional
+## `focus_language_picker()` puts the focus back on the picker, and the new
+## language is announced in that language.
+func _reload_for_language() -> void:
+	if current_screen == null or not is_instance_valid(current_screen):
+		return
+	var params: Dictionary = current_params
+	if current_screen.has_method(&"reload_params"):
+		var given: Variant = current_screen.call(&"reload_params")
+		if given is Dictionary:
+			params = given
+	show_screen(current_screen_id, params)
+	if current_screen.has_method(&"focus_language_picker"):
+		current_screen.call_deferred(&"focus_language_picker")
+	var code: StringName = I18n.language()
+	events().announce.emit("%s: %s" % [I18n.t("Language"), I18n.native_name(code)])
 
 
 ## Applies the audio preferences the settings screen stored. Values that were

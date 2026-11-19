@@ -20,7 +20,9 @@ extends RefCounted
 ##                  its WCAG minimum (tests/unit/test_ui_style.gd computes them).
 ##   Fonts          font(weight) Space Grotesk, mono_font(weight) JetBrains
 ##                  Mono: variable fonts, one FontVariation per weight, cached,
-##                  keyed by the integer "wght" tag (weight_tag()).
+##                  keyed by the integer "wght" tag (weight_tag()). Each has
+##                  Noto Sans fallbacks at the same weight for Cyrillic and
+##                  Hebrew (FONT_FALLBACK_PATHS, spec 15.22).
 ##   Type scale     TYPE_SCALE steps caption/body/label/heading/title/display;
 ##                  type_px(step) and text_px(base) apply
 ##                  SettingsManager.font_scale (0.8-2.0); no text is smaller
@@ -237,6 +239,14 @@ const CONTRAST_PAIRS: Array = [
 
 const FONT_UI_PATH: String = "res://assets/fonts/SpaceGrotesk-Variable.ttf"
 const FONT_MONO_PATH: String = "res://assets/fonts/JetBrainsMono-Variable.ttf"
+## Fallback faces for the languages of spec 15.22 that the two fonts above do
+## not cover: Cyrillic (Russian; Space Grotesk has none) and Hebrew (neither
+## has it). Both are Noto Sans (OFL), cut down to those scripts, variable on
+## the weight axis, so a fallback glyph has the weight of the text around it.
+const FONT_FALLBACK_PATHS: Array[String] = [
+	"res://assets/fonts/NotoSans-Cyrillic-Variable.ttf",
+	"res://assets/fonts/NotoSansHebrew-Variable.ttf",
+]
 const WEIGHT_REGULAR: int = 400
 const WEIGHT_MEDIUM: int = 500
 const WEIGHT_SEMIBOLD: int = 600
@@ -597,6 +607,15 @@ static func _variation(path: String, weight: int, spacing: int) -> Font:
 		# ("wght") is ignored and every weight renders at the file default.
 		variation.variation_opentype = {weight_tag(): weight}
 		variation.spacing_glyph = spacing
+		var fallbacks: Array[Font] = []
+		for fallback_path: String in FONT_FALLBACK_PATHS:
+			var fallback_file: FontFile = _file(fallback_path)
+			if fallback_file != null:
+				var fallback: FontVariation = FontVariation.new()
+				fallback.base_font = fallback_file
+				fallback.variation_opentype = {weight_tag(): clampi(weight, 100, 900)}
+				fallbacks.append(fallback)
+		variation.fallbacks = fallbacks
 		face = variation
 	_fonts[key] = face
 	return face

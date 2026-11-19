@@ -18,6 +18,13 @@ extends Control
 ## button can still emit `pressed`, so the question stays modal for screen
 ## reader users too. Answering restores them.
 ##
+## LANGUAGE (spec 15.22): a column of six flags (LanguagePicker) sits at the
+## right edge of the screen, vertically centred, outside the menu panel, so
+## the panel's fit tiers do not change. Tab reaches it after the menu; Right
+## on a menu button goes to the active flag and Left on a flag back to Play.
+## The play data question blocks it with the menu. After a language change
+## Main reopens this screen and calls focus_language_picker().
+##
 ## LOOK
 ##   Everything comes from the UiStyle Theme that Main sets (type variations,
 ##   chamfered boxes, the focus ring) and from UiStyle colour tokens, so high
@@ -72,6 +79,7 @@ const GameTypes := preload("res://src/systems/game_types.gd")
 const Names := preload("res://src/systems/names.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const PlayDataConsent := preload("res://src/ui/play_data_consent.gd")
+const LanguagePicker := preload("res://src/ui/language_picker.gd")
 
 const GAME_NAME: String = Names.GAME_TITLE
 const GAME_SUBTITLE: String = Names.GAME_SUBTITLE
@@ -121,6 +129,8 @@ var _rule: HSeparator = null
 var _tiles: Array[PanelContainer] = []
 var _tile_labels: Array[Label] = []
 var _consent: PlayDataConsent = null
+## The six flags in a column at the right edge (spec 15.22).
+var language_picker: LanguagePicker = null
 
 ## The fit tier _fit_compact() chose last (FIT_*; see the header).
 var fit_tier: int = FIT_NORMAL
@@ -180,6 +190,9 @@ func _menu_buttons() -> Array[Button]:
 	for button: Button in [_play_button, _level_select_button, _settings_button, _quit_button, _dismiss_button]:
 		if button != null:
 			list.append(button)
+	if language_picker != null:
+		for flag: Button in language_picker.flag_buttons():
+			list.append(flag)
 	return list
 
 
@@ -363,6 +376,8 @@ func _build() -> void:
 	tile_row.add_theme_constant_override(&"separation", UiStyle.SPACE_3)
 	column.add_child(tile_row)
 	_tile_row = tile_row
+	# The operators keep their key order (1 to 4) in every language.
+	tile_row.layout_direction = Control.LAYOUT_DIRECTION_LTR
 	for op_type: int in GameTypes.OP_SYMBOLS.size():
 		var tile: PanelContainer = PanelContainer.new()
 		tile.name = "Operator_%d" % op_type
@@ -466,6 +481,13 @@ func _build() -> void:
 	_trace = PanelTrace.new()
 	_trace.name = "PanelTrace"
 	_panel.add_child(_trace)
+
+	language_picker = LanguagePicker.new()
+	language_picker.vertical = true
+	# The flags stay at the right edge in a right-to-left language too.
+	language_picker.layout_direction = Control.LAYOUT_DIRECTION_LTR
+	add_child(language_picker)
+	language_picker.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT, Control.PRESET_MODE_MINSIZE, UiStyle.SPACE_2)
 
 	_build_note()
 	_fill_key_hint()
@@ -674,6 +696,19 @@ func _link_focus() -> void:
 		for button: Button in _secondary_buttons():
 			row.append(button)
 		Shell.link_row(row, false)
+	if language_picker != null and language_picker.focus_target() != null:
+		var flag: Control = language_picker.focus_target()
+		for control: Control in order:
+			if control.focus_neighbor_right == control.get_path_to(control):
+				control.focus_neighbor_right = control.get_path_to(flag)
+		for each: Button in language_picker.flag_buttons():
+			each.focus_neighbor_left = each.get_path_to(_play_button)
+
+
+## Puts the focus on the active flag (Main calls it after a language change).
+func focus_language_picker() -> void:
+	if language_picker != null and language_picker.focus_target() != null:
+		Shell.focus_silently(language_picker.focus_target())
 
 
 ## The key hint, plain and with keycaps, for the current bindings and look.

@@ -47,6 +47,8 @@ extends SceneTree
 ##   --scales a,b     font scales (default 0.8,1.0,1.5,2.0)
 ##   --level N        the board level (default 25)
 ##   --tutorial N     the tutorial level (default 1)
+##   --lang CODE      the game's language (spec 15.22; an I18n.LANGUAGES
+##                    code, default en); PNG names then start with CODE_
 ##   --verbose        print every region, not only the short ones
 ##
 ## Exit code = number of regions short by more than 0 (max 250; 251 = the
@@ -101,6 +103,7 @@ var _scales: Array[float] = DEFAULT_SCALES.duplicate()
 var _level: int = 25
 var _tutorial_level: int = 1
 var _verbose: bool = false
+var _lang: String = "en"
 var _render: bool = false
 
 var _states: int = 0
@@ -156,6 +159,9 @@ func _parse_args(args: PackedStringArray) -> bool:
 			"--tutorial":
 				_tutorial_level = value.to_int()
 				i += 1
+			"--lang":
+				_lang = value
+				i += 1
 			"--verbose":
 				_verbose = true
 			_:
@@ -204,6 +210,15 @@ func _run() -> void:
 	_settings.call(&"load_from_disk")
 	_settings.call(&"set_reduced_motion", true)
 	_settings.call(&"set_color_blind_mode", &"off")
+	if _lang != "en":
+		_settings.call(&"set_language", StringName(_lang))
+		if _settings.get(&"language") != StringName(_lang):
+			print("bad --lang '%s'" % _lang)
+			_restore()
+			_done = true
+			quit(252)
+			return
+		print("language: %s" % _lang)
 
 	root.size = _size
 	await _frames(2)
@@ -509,7 +524,7 @@ func _shoot(shot: String, kind: StringName) -> void:
 	if _render:
 		await RenderingServer.frame_post_draw
 		var image: Image = root.get_texture().get_image()
-		var path: String = _out_dir + name + ".png"
+		var path: String = _out_dir + ("" if _lang == "en" else _lang + "_") + name + ".png"
 		if image != null and image.save_png(path) == OK:
 			_shots += 1
 		else:

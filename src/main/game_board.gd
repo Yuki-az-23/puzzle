@@ -482,6 +482,10 @@ func setup(params: Dictionary) -> void:
 
 
 func _ready() -> void:
+	# Right-to-left languages (spec 15.22) do not mirror the board: the grid
+	# stays left and the HUD rail right. The HUD's own content follows the
+	# language (hud.gd).
+	layout_direction = Control.LAYOUT_DIRECTION_LTR
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	focus_mode = Control.FOCUS_NONE
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -2482,6 +2486,28 @@ func _go_menu() -> void:
 	var events: GameEventsScript = _events()
 	if events != null:
 		events.navigate.emit(&"level_select", {"level_number": level_number})
+
+
+## Main reopens the board with these params when the language changes
+## (spec 15.22): the level and, mid-level, the resume state, as for Settings
+## (the mistake markers of "Retry and show my mistakes" stay too).
+func reload_params() -> Dictionary:
+	if _replaying:
+		skip_replay()
+	var params: Dictionary = {"level_number": level_number}
+	if not _mistakes.is_empty():
+		params["mistakes"] = _mistakes_as_data()
+	if session != null and not session.is_finished and not _ending:
+		params["resume"] = get_resume_state()
+	return params
+
+
+## Puts the focus on the HUD's language button (after a language change).
+func focus_language_picker() -> void:
+	if _hud != null and _hud.language_picker != null:
+		var target: Control = _hud.language_picker.focus_target()
+		if target != null and target.is_inside_tree():
+			target.grab_focus()
 
 
 func _go_settings() -> void:

@@ -149,6 +149,7 @@ const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const AriaSupport := preload("res://src/ui/aria_support.gd")
 const RewindControl := preload("res://src/ui/rewind_control.gd")
 const RewindStamina := preload("res://src/systems/rewind_stamina.gd")
+const LanguagePicker := preload("res://src/ui/language_picker.gd")
 
 ## Plan phase: everything enabled, the main button says "Pulse".
 const MODE_PLAN: StringName = &"plan"
@@ -196,6 +197,8 @@ var hint_button: Button = null
 var restart_button: Button = null
 var menu_button: Button = null
 var settings_button: Button = null
+## The language button at the right of the level title (spec 15.22).
+var language_picker: LanguagePicker = null
 var rotate_button: Button = null
 var remove_button: Button = null
 ## Shows / hides the mistake markers; hidden when the board has none.
@@ -595,6 +598,9 @@ func _build() -> void:
 	var column: VBoxContainer = VBoxContainer.new()
 	column.name = "Column"
 	column.add_theme_constant_override(&"separation", SEPARATION)
+	# The board is always left to right (game_board.gd); inside the rail,
+	# rows and text follow the language (Hebrew mirrors them, spec 15.22).
+	column.layout_direction = Control.LAYOUT_DIRECTION_APPLICATION_LOCALE
 	_panel.add_child(column)
 	_column = column
 
@@ -625,7 +631,17 @@ func _build() -> void:
 	_level_label.clip_text = true
 	_level_label.mouse_filter = Control.MOUSE_FILTER_PASS
 	_level_label.resized.connect(_fit_level_title)
-	info.add_child(_level_label)
+	# The title row: the level title and, at its right end, the language
+	# button (spec 15.22; it opens the six flags in a popup).
+	var title_row: HBoxContainer = HBoxContainer.new()
+	title_row.name = "TitleRow"
+	title_row.add_theme_constant_override(&"separation", ROW_GAP)
+	info.add_child(title_row)
+	title_row.add_child(_level_label)
+	language_picker = LanguagePicker.new()
+	language_picker.compact = true
+	language_picker.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	title_row.add_child(language_picker)
 
 	score_display = ScoreDisplay.new()
 	score_display.name = "ScoreDisplay"
@@ -674,6 +690,8 @@ func _build() -> void:
 	operator_tray.accessibility_name = "Operators"
 	operator_tray.set_meta(AriaSupport.GROUP_META, true)
 	operator_tray.operator_chosen.connect(_on_operator_chosen)
+	# The operators keep their key order (1 to 4) in every language.
+	operator_tray.layout_direction = Control.LAYOUT_DIRECTION_LTR
 	column.add_child(operator_tray)
 
 	# Flow containers: the buttons wrap instead of widening the panel when a
