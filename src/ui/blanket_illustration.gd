@@ -82,6 +82,8 @@ const BREATH_PERIOD: float = 6.0
 ## Line widths of the mask in units: gaps between parts, and the finer ones.
 const STROKE: float = 2.4
 const STROKE_FINE: float = 2.0
+## The face lines (closed eyes, smile): the thinnest gaps in the picture.
+const FACE_STROKE: float = 1.5
 
 ## Tones of the mask. level = round(tone x LEVELS).
 const TONE_FAINT: float = 0.2
@@ -132,6 +134,9 @@ func _ready() -> void:
 	if settings_node != null and settings_node.has_signal(&"setting_changed"):
 		settings_node.connect(&"setting_changed", _on_setting_changed)
 	_apply_settings()
+	# The rows are laid out in screen pixels, so a window stretch that keeps
+	# this control's size still needs a redraw.
+	get_viewport().size_changed.connect(queue_redraw)
 
 
 func _process(delta: float) -> void:
@@ -318,9 +323,11 @@ static func shapes(glow: float = 0.0) -> Array[Dictionary]:
 		list.append(_polygon(0.0, _capsule(Vector2(x, 58.0), 6.6, 11.6)))
 		list.append(_polygon(TONE_FULL, _capsule(Vector2(x, 58.0), 5.0, 10.0)))
 	# A calm face: closed eyes and a small smile, as gaps in the lines.
-	list.append(_line(0.0, [Vector2(37.2, 55.5), Vector2(42.8, 55.5)], STROKE + 0.8))
-	list.append(_line(0.0, [Vector2(49.2, 55.5), Vector2(54.8, 55.5)], STROKE + 0.8))
-	list.append(_arc(0.0, Vector2(46, 61.5), 2.6, PI * 0.2, PI * 0.8, STROKE))
+	# Kept small and curved (two short lashes, one wide smile) so the gaps
+	# read as a sleeping face and never as dark sockets.
+	list.append(_arc(0.0, Vector2(40.0, 53.6), 2.3, PI * 0.15, PI * 0.85, FACE_STROKE))
+	list.append(_arc(0.0, Vector2(52.0, 53.6), 2.3, PI * 0.15, PI * 0.85, FACE_STROKE))
+	list.append(_arc(0.0, Vector2(46, 58.6), 4.6, PI * 0.22, PI * 0.78, FACE_STROKE))
 	# The screen, held in front: a gap around a lit face, two hands.
 	list.append(_polygon(0.0, [Vector2(35.5, 75.5), Vector2(56.5, 75.5), Vector2(58, 90), Vector2(34, 90)]))
 	list.append(_polygon(TONE_FULL, [Vector2(38, 78), Vector2(54, 78), Vector2(55, 88.4), Vector2(37, 88.4)]))
