@@ -87,15 +87,18 @@ extends Control
 ##   so the form never changes on a live HUD):
 ##   - InfoStrip: the info block's ScrollContainer, full width at the top. Its
 ##     first lines are the TitleRow (level line, wave readout, language
-##     button); then the wave list, score, combos, gauge and collectors,
-##     which scroll inside the strip. The strip sits left to right like the
-##     board; its lines follow the language (Hebrew mirrors them).
+##     button); then the gauge (its thin form, EntropyGauge.thin), the wave
+##     list, score, combos and collectors, which scroll inside the strip.
+##     The strip sits left to right like the board; its lines follow the
+##     language (Hebrew mirrors them).
 ##   - ControlPanel (the rail's PanelContainer, renamed): full width at the
 ##     bottom. Top to bottom: StatusRow (the status line, one or two lines,
 ##     beside the timer, or above it when the timer would leave it less than
-##     STATUS_MIN_SHARE of the width; the timer's compact text shrinks to fit
-##     the width, PulseTimer.width_limit), the tray, the edit row (Rotate,
-##     Remove, the mistakes toggle (see MISTAKES TOGGLE), the rewind buttons,
+##     STATUS_MIN_SHARE of the width or, on a touch phone, too little for
+##     the touch line in two lines (_touch_line_fits()); the timer's compact
+##     text shrinks to fit the width, PulseTimer.width_limit), the tray,
+##     the edit row (Rotate, Remove, the mistakes toggle (see MISTAKES
+##     TOGGLE), the rewind buttons,
 ##     and any button of the last row that fits there without a new line)
 ##     and the last row: Hint,
 ##     Restart, Menu, Settings and Pulse, the largest button, at the bottom
@@ -217,6 +220,7 @@ const OperatorTray := preload("res://src/ui/operator_tray.gd")
 const ScoreDisplay := preload("res://src/ui/score_display.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
+const Names := preload("res://src/systems/names.gd")
 const WaveIndicator := preload("res://src/ui/wave_indicator.gd")
 const PulseTimer := preload("res://src/ui/pulse_timer.gd")
 const ComboGoals := preload("res://src/ui/combo_goals.gd")
@@ -1005,11 +1009,14 @@ func _build_portrait() -> void:
 	_info_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	_info_scroll.draw.connect(_draw_strip)
 	# Its two lines: the level name over the wave readout, the language
-	# button beside both. The rest scrolls inside the strip: the wave list,
-	# the score, the combos, the gauge, the collectors.
+	# button beside both. The rest scrolls inside the strip: the gauge, the
+	# wave list, the score, the combos, the collectors.
 	wave_indicator.reparent(_title_column, false)
 	score_display.reparent(_info, false)
-	var order: Array[Control] = [_title_column.get_parent() as Control, wave_preview, score_display, combo_goals, entropy_gauge, _zones_box]
+	# The gauge is the thin bar (spec 15.25), the first of them: the strip's
+	# third line wherever the board leaves room for one.
+	entropy_gauge.thin = true
+	var order: Array[Control] = [_title_column.get_parent() as Control, entropy_gauge, wave_preview, score_display, combo_goals, _zones_box]
 	for index: int in order.size():
 		_info.move_child(order[index], index)
 	# The two lines' height follows the wave readout, whose pips wrap with
@@ -1298,7 +1305,8 @@ func _layout_portrait(notify: bool = true) -> void:
 	var line: float = ceilf(UiStyle.font_for(&"caption").get_height(UiStyle.type_px(&"caption")))
 	pulse_timer.width_limit = inner
 	var timer: Vector2 = pulse_timer.get_combined_minimum_size()
-	var stacked: bool = inner - timer.x - gap < inner * STATUS_MIN_SHARE
+	var stacked: bool = inner - timer.x - gap < inner * STATUS_MIN_SHARE \
+		or not _touch_line_fits(inner - timer.x - gap)
 	var status_one: float = line + gap + timer.y if stacked else maxf(line, timer.y)
 	var status_two: float = line * 2.0 + gap + timer.y if stacked else maxf(line * 2.0, timer.y)
 	var box_h: float = panel_box.get_minimum_size().y + tray_h + gap * 3.0
@@ -1624,6 +1632,27 @@ func _apply_compact(compact: bool, force: bool = false) -> void:
 		_status_label.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 		_status_label.custom_minimum_size = Vector2(0.0, ceilf(line * 2.0 + 2.0))
 	_fit_status_lines()
+
+
+## Portrait on a touch phone (key hints hidden, spec 15.23): whether the
+## board's touch status line ("<operator> selected. Tap again to turn, hold
+## to remove, drag to move.", with each operator name) fits two lines of
+## `width`. When it does not, the status line goes above the timer, so the
+## line players read most on a phone is never cut. Always true while keys
+## are shown.
+func _touch_line_fits(width: float) -> bool:
+	if Keycap.hints_shown():
+		return true
+	if width <= 0.0:
+		return false
+	var font: Font = UiStyle.font_for(&"caption")
+	var px: int = UiStyle.type_px(&"caption")
+	var template: String = I18n.t("%s selected. Tap again to turn, hold to remove, drag to move.")
+	for op_name: String in Names.OPERATORS:
+		var lines: float = font.get_multiline_string_size(template % op_name, HORIZONTAL_ALIGNMENT_LEFT, width, px).y / font.get_height(px)
+		if lines > 2.05:
+			return false
+	return true
 
 
 ## Compact: the status line may take a second line when its text needs one

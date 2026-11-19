@@ -15,6 +15,11 @@ extends BoxContainer
 ##               active language with a small chevron; pressing it opens a
 ##               popup with the same six flags, focus on the active one.
 ##               Escape or a click outside closes it without a change.
+##               The popup opens under the button, or above it when there
+##               is no room below; it is never wider than the window - 32
+##               (spec 15.25, a phone held upright): when six flags in a
+##               row would be, they sit in two rows of three (Up / Down
+##               move between the rows).
 ##   collapsible (collapsible = true; the title screen's bar at the bottom)
 ##               the row, folded to one "LanguageToggle" button (the active
 ##               flag with an upward open mark) while collapsed. The toggle
@@ -154,7 +159,7 @@ var _countdown: float = -1.0
 var _blocked: bool = false
 var _fade: Tween = null
 var _popup: PopupPanel = null
-var _popup_row: HBoxContainer = null
+var _popup_row: GridContainer = null
 
 
 func _init() -> void:
@@ -335,18 +340,24 @@ func open_popup() -> void:
 		_popup = PopupPanel.new()
 		_popup.name = "LanguagePopup"
 		_popup.add_theme_stylebox_override(&"panel", UiStyle.panel_box())
-		_popup_row = HBoxContainer.new()
+		_popup_row = GridContainer.new()
 		_popup_row.name = "Flags"
-		_popup_row.add_theme_constant_override(&"separation", 2)
+		_popup_row.add_theme_constant_override(&"h_separation", 2)
+		_popup_row.add_theme_constant_override(&"v_separation", 2)
 		_popup.add_child(_popup_row)
 		_popup.popup_hide.connect(_on_popup_hidden)
 		add_child(_popup)
+	_popup_row.columns = I18n.LANGUAGES.size()
 	_fill(_popup_row, false)
+	var view: Vector2 = get_viewport_rect().size
+	_popup.reset_size()
+	if _popup.get_contents_minimum_size().x > view.x - 32.0:
+		_popup_row.columns = ceili(float(I18n.LANGUAGES.size()) / 2.0)
+		_link_rows(_popup_row.columns)
 	_apply_blocked()
 	var window_rect: Rect2 = _opener.get_global_rect()
 	_popup.reset_size()
 	var wanted: Vector2 = _popup.get_contents_minimum_size()
-	var view: Vector2 = get_viewport_rect().size
 	var x: float = clampf(window_rect.end.x - wanted.x, 0.0, maxf(0.0, view.x - wanted.x))
 	var y: float = window_rect.end.y + 4.0
 	if y + wanted.y > view.y:
@@ -424,7 +435,18 @@ func _apply_blocked() -> void:
 		button.focus_mode = Control.FOCUS_NONE if _blocked else Control.FOCUS_ALL
 
 
-func _fill(row: BoxContainer, own_row: bool) -> void:
+## Up / Down between the rows of the popup's flags when they wrap to
+## `columns` per row (the order of _buttons is the reading order).
+func _link_rows(columns: int) -> void:
+	for i: int in _buttons.size():
+		var here: FlagButton = _buttons[i]
+		var above: int = i - columns
+		var below: int = i + columns
+		here.focus_neighbor_top = here.get_path_to(_buttons[above]) if above >= 0 else NodePath(".")
+		here.focus_neighbor_bottom = here.get_path_to(_buttons[below]) if below < _buttons.size() else NodePath(".")
+
+
+func _fill(row: Container, own_row: bool) -> void:
 	if not own_row:
 		for child: Node in row.get_children():
 			row.remove_child(child)

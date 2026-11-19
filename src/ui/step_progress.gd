@@ -28,6 +28,10 @@ extends HFlowContainer
 ##
 ## The flow wraps on a narrow panel: the text then goes under the pips, and
 ## with many steps at font scale 2.0 the pips wrap too, all centred.
+## `tight` (the tutorial's last density, a phone upright at a large font
+## scale) makes every pip exactly the touch target, so more fit a row, and
+## hides the "Step 2 of 5" text (the pips show the same; each pip's
+## accessible name still says it, and the player announces every step).
 
 ## A pip was pressed (click, tap or Confirm): show step `index` (from 0).
 signal step_chosen(index: int)
@@ -135,6 +139,14 @@ var _label_box: MarginContainer = null
 var _index: int = 0
 var _total: int = 0
 
+## Pips at the touch target's size (see the header).
+var tight: bool = false:
+	set(value):
+		if tight != value:
+			tight = value
+			if _total > 0:
+				show_step(_index, _total)
+
 
 func _init() -> void:
 	name = "StepProgress"
@@ -175,9 +187,12 @@ func show_step(index: int, total: int) -> void:
 		move_child(pip, at)
 		_pips.append(pip)
 	_label.text = I18n.t("Step %d of %d") % [_index + 1, _total] if _total > 0 else ""
+	_label_box.visible = not tight
 	_label.accessibility_name = _label.text
 	_label_box.add_theme_constant_override(&"margin_left", UiStyle.px(8))
 	var unit: float = float(UiStyle.px(PIP_UNIT))
+	if tight:
+		unit = minf(unit, floorf(float(ThemePalette.MIN_TOUCH_TARGET) / 1.9))
 	var side: Vector2 = Vector2(maxf(ThemePalette.MIN_TOUCH_TARGET, unit * 1.9), maxf(ThemePalette.MIN_TOUCH_TARGET, unit * 1.9))
 	for i: int in _pips.size():
 		var pip: Pip = _pips[i]

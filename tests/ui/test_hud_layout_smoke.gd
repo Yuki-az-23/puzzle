@@ -83,6 +83,14 @@ extends SceneTree
 ## (_test_portrait_large_font()): cells of at least 24 px, Pulse and the tray
 ## reachable (on screen or in the board's PageScroll) and not inside a
 ## scroll region of their own.
+## Overlays upright, at both phone sizes: the turn banner after the first
+## replay lies over the grid (never on the control panel below it); every
+## tutorial step's panel and buttons fit the window at font scale 1.0 and
+## 2.0 (_test_portrait_tutorial()); the intro dialog is at most the window
+## width - 32 and inside the window (_test_portrait_dialog()); the HUD's
+## language popup lies inside the window, at most its width - 32, with all
+## six flags (_test_portrait_popup(); it opens above its flag when there is
+## no room below).
 ## A check also fails when the engine logs an error. Exit code = number of
 ## failed checks (max 100). Settings go to a scratch file; the player's files
 ## are never written.
@@ -98,6 +106,7 @@ const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const LayoutMeasurer := preload("res://screens/layout_measurer.gd")
 const AriaSupport := preload("res://src/ui/aria_support.gd")
+const LanguagePicker := preload("res://src/ui/language_picker.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 
@@ -246,6 +255,16 @@ func _run() -> void:
 		for n: int in PORTRAIT_MISTAKE_LEVELS:
 			await _test_portrait_level(n, frame, &"en", true)
 	await _test_portrait_large_font(25)
+	# Overlays upright: every tutorial step, the dialog and the HUD language
+	# popup at both phone sizes, font scale 1.0 and 2.0.
+	for scale: float in [1.0, 2.0]:
+		_settings.call("set_font_scale", scale)
+		for frame: Vector2 in PORTRAIT_FRAMES:
+			for n: int in range(1, count + 1):
+				await _test_portrait_tutorial(n, frame, scale)
+			await _test_portrait_dialog(frame, scale)
+			await _test_portrait_popup(frame, scale)
+	_settings.call("set_font_scale", 1.0)
 	_finish()
 
 
@@ -994,6 +1013,7 @@ func _test_portrait_level(n: int, frame: Vector2, language: StringName = &"en", 
 	_check(is_equal_approx(cell, during), "%s: the cells keep their size in the replay (%.0f / %.0f)" % [label, cell, during])
 	board.call("skip_replay")
 	await _frames(2)
+	_check_portrait_banner(board, label)
 	_check_no_errors("on level %d portrait %s" % [n, at])
 	await _free_portrait_board(board)
 	if language != &"en":
@@ -1067,3 +1087,112 @@ func _test_portrait_large_font(n: int) -> void:
 	_check_no_errors(label)
 	await _free_portrait_board(board)
 	_settings.call("set_font_scale", 1.0)
+
+
+## The turn banner after the first replay (when the level goes on) lies over
+## the grid: upright the room under the board is the control panel's.
+func _check_portrait_banner(board: Control, label: String) -> void:
+	var session: GameSession = board.get("session") as GameSession
+	if session == null or session.is_finished:
+		return
+	var holder: Control = board.get_node_or_null("Banner") as Control
+	var banner: Control = board.get("_banner") as Control
+	var level: LevelData = board.get("level") as LevelData
+	var first: Rect2 = board.call("get_cell_rect", Vector2i.ZERO)
+	var last: Rect2 = board.call("get_cell_rect", level.grid_size - Vector2i.ONE)
+	var grid: Rect2 = Rect2(first.position, last.end - first.position)
+	var rect: Rect2 = banner.get_global_rect() if banner != null else Rect2()
+	_check(holder != null and holder.visible and banner != null and grid.grow(0.5).encloses(rect),
+		"%s: the banner %s lies over the grid %s" % [label, str(rect), str(grid)])
+
+
+## Every step of level `n`'s tutorial upright (see _test_tutorial_fit()).
+func _test_portrait_tutorial(n: int, frame: Vector2, scale: float) -> void:
+	UiStyle.set_portrait_form(true)
+	await _test_tutorial_fit(n, frame, scale)
+	UiStyle.set_portrait_form(false)
+
+
+## The intro dialog (every level opens its tutorial instead, so level 25's
+## intro is shown the way load_level() shows one): upright it is at most
+## the window's width - 32 and lies inside the window.
+func _test_portrait_dialog(frame: Vector2, scale: float) -> void:
+	var where: String = "dialog portrait %dx%d font %.1f" % [roundi(frame.x), roundi(frame.y), scale]
+	_section(where)
+	UiStyle.set_portrait_form(true)
+	var holder: Control = Control.new()
+	holder.name = "Frame"
+	holder.size = frame
+	root.add_child(holder)
+	var board: Control = (load(BOARD_SCENE) as PackedScene).instantiate() as Control
+	board.call("setup", {"level_number": 25})
+	holder.add_child(board)
+	await _frames(4)
+	board.call("close_dialog")
+	var level: LevelData = board.get("level") as LevelData
+	board.call("_show_dialog", &"intro", "Level %d" % level.number, level.intro, "Start")
+	await _frames(4)
+	var panel: Control = board.find_child("Dialog", false, false).find_child("Panel", true, false) as Control
+	var rect: Rect2 = panel.get_global_rect() if panel != null else Rect2()
+	_check(panel != null and panel.is_visible_in_tree(), "%s: the intro dialog opens" % where)
+	_check(rect.size.x <= frame.x - 32.0 + 0.5 and Rect2(Vector2.ZERO, frame).grow(0.5).encloses(rect),
+		"%s: the dialog %s is at most %.0f wide and inside the window" % [where, str(rect), frame.x - 32.0])
+	_check_no_errors(where)
+	holder.queue_free()
+	await _frames(2)
+	UiStyle.set_portrait_form(false)
+
+
+## The HUD's language popup upright: inside the window, at most its width -
+## 32, all six flags at least 44 x 44. The root's content is the frame
+## here (content_scale_size, aspect ignored: a headless window keeps its own
+## size), as on a phone, so the popup measures the real screen.
+func _test_portrait_popup(frame: Vector2, scale: float) -> void:
+	var where: String = "language popup portrait %dx%d font %.1f" % [roundi(frame.x), roundi(frame.y), scale]
+	_section(where)
+	var real_scale: Vector2i = root.content_scale_size
+	var real_aspect: Window.ContentScaleAspect = root.content_scale_aspect
+	root.content_scale_size = Vector2i(frame)
+	root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_IGNORE
+	await _frames(2)
+	var board: Control = await _make_portrait_board(10, frame)
+	var picker: Control = _any_hud(board).get("language_picker") as Control
+	picker.call("open_popup")
+	await _frames(3)
+	var popup: Window = picker.find_child("LanguagePopup", true, false) as Window
+	var rect: Rect2 = Rect2(Vector2(popup.position), Vector2(popup.size)) if popup != null else Rect2()
+	_check(popup != null and popup.visible, "%s: the popup opens" % where)
+	_check(rect.size.x <= frame.x - 32.0 + 0.5 and Rect2(Vector2.ZERO, frame).grow(0.5).encloses(rect),
+		"%s: the popup %s is at most %.0f wide and inside the window" % [where, str(rect), frame.x - 32.0])
+	var flags: Array = picker.call("flag_buttons")
+	var small: PackedStringArray = PackedStringArray()
+	for flag: Control in flags:
+		if flag.size.x < 43.5 or flag.size.y < 43.5:
+			small.append("%s %s" % [flag.name, str(flag.size)])
+	_check(flags.size() == 6 and small.is_empty(), "%s: six flags of at least 44 x 44 (%d) %s" % [where, flags.size(), str(small)])
+	if popup != null:
+		popup.hide()
+	await _frames(2)
+	# A flag button near the bottom of the window opens its popup above it.
+	var low: Control = LanguagePicker.new()
+	low.set("compact", true)
+	board.add_child(low)
+	low.position = Vector2(frame.x - 80.0, frame.y - 60.0)
+	await _frames(2)
+	low.call("open_popup")
+	await _frames(2)
+	var low_popup: Window = low.find_child("LanguagePopup", true, false) as Window
+	var low_rect: Rect2 = Rect2(Vector2(low_popup.position), Vector2(low_popup.size)) if low_popup != null else Rect2()
+	var opener: Control = low.call("opener") as Control
+	_check(low_popup != null and low_popup.visible and Rect2(Vector2.ZERO, frame).grow(0.5).encloses(low_rect)
+		and low_rect.end.y <= opener.get_global_rect().position.y + 0.5,
+		"%s: near the bottom it opens above its flag (%s, flag %s)" % [where, str(low_rect), str(opener.get_global_rect())])
+	if low_popup != null:
+		low_popup.hide()
+	await _frames(2)
+	_check_no_errors(where)
+	await _free_portrait_board(board)
+	root.content_scale_size = real_scale
+	root.content_scale_aspect = real_aspect
+	await _frames(2)
+

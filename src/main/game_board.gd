@@ -161,7 +161,9 @@ extends Control
 ##             emulated mouse events are ignored (spec 13.2). A held
 ##             operator shows a ring on the Overlay that fills over the
 ##             long press (hold_ring_progress(): from HOLD_RING_DELAY,
-##             linear under reduced motion; spec 15.23), and on a touch
+##             linear under reduced motion; spec 15.23; hold_ring_rect()
+##             stays inside the cell, also on a portrait phone's small
+##             cells), and on a touch
 ##             phone the selected status says "Tap again to turn, hold to
 ##             remove, drag to move".
 ##   Keyboard  arrows (and W A S D) move the cell cursor; Tab goes grid ->
@@ -1503,6 +1505,11 @@ func _build_ui() -> void:
 	_banner.layout_direction = Control.LAYOUT_DIRECTION_APPLICATION_LOCALE
 	_banner.add_theme_stylebox_override(&"panel", UiStyle.panel_box(&"note"))
 	_banner_holder.add_child(_banner)
+	# A wrapped label knows its height only after a sort: place it again
+	# then (portrait, where it must stay inside the grid).
+	_banner.minimum_size_changed.connect(func() -> void:
+		if _hud != null and _hud.is_portrait() and _banner_holder.visible:
+			_place_banner())
 	_banner_label = ThemePalette.make_label("", 20)
 	_banner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_banner.add_child(_banner_label)
@@ -1718,12 +1725,20 @@ func _layout() -> void:
 	if not _built:
 		return
 	var total: Vector2 = size
+	var portrait: bool = _hud != null and _hud.is_portrait()
 	if _tutorial != null:
 		_tutorial.right_margin = Hud.reserved_width_for(total)
 	if _dialog_text != null:
-		_dialog_text.custom_minimum_size = Vector2(clampf(total.x - 120.0, 200.0, 560.0), 0.0)
+		var text_width: float = clampf(total.x - 120.0, 200.0, 560.0)
+		if portrait:
+			# Portrait (spec 15.25): the panel at most view.x - 32 wide.
+			var box: StyleBox = _dialog_panel.get_theme_stylebox(&"panel")
+			var box_w: float = box.get_minimum_size().x if box != null else 0.0
+			text_width = clampf(total.x - 32.0 - box_w, 120.0, 560.0)
+		_dialog_text.custom_minimum_size = Vector2(text_width, 0.0)
 		_dialog_title.custom_minimum_size = _dialog_text.custom_minimum_size
 		_dialog_caps.custom_minimum_size = _dialog_text.custom_minimum_size
+		_fit_dialog_height()
 	if _grid_size.x <= 0 or _grid_size.y <= 0:
 		return
 	var area: Rect2
@@ -1735,6 +1750,13 @@ func _layout() -> void:
 		_update_page()
 		area = _hud.board_area()
 		least = UiStyle.PORTRAIT_MIN_CELL
+		if _tutorial != null:
+			# The tutorial keeps the strip and the control panel clear when
+			# it fits between them (it may cover them otherwise); not on a
+			# page that scrolls, where they move.
+			var paged: bool = _page_scroll != null
+			_tutorial.top_margin = 0.0 if paged else area.position.y
+			_tutorial.bottom_margin = 0.0 if paged else maxf(0.0, total.y - area.end.y)
 	else:
 		var panel: float = Hud.reserved_width_for(total)
 		var margin: float = board_margin()
@@ -3032,6 +3054,7 @@ func _show_dialog(mode: StringName, title: String, body: String, button_text: St
 	_dialog.accessibility_name = title
 	_dialog.accessibility_description = body
 	_dialog.visible = true
+	_fit_dialog_height()
 	_dialog_panel.reset_size()
 	if _dialog_button.is_inside_tree() and _dialog_button.is_visible_in_tree():
 		_silent_focus = true
@@ -3041,10 +3064,40 @@ func _show_dialog(mode: StringName, title: String, body: String, button_text: St
 		_hud.set_edit_enabled(false)
 
 
+## Portrait form (spec 15.25): a body text taller than the window leaves
+## for the title and the buttons scrolls inside the dialog (its own scroll,
+## by wheel or drag; screen readers read it whole), so the panel stays on
+## screen. Elsewhere the text keeps its full height.
+func _fit_dialog_height() -> void:
+	if _dialog_caps == null:
+		return
+	_dialog_caps.fit_content = true
+	_dialog_caps.scroll_active = false
+	_dialog_caps.custom_minimum_size.y = 0.0
+	if _hud == null or not _hud.is_portrait() or not _dialog.visible:
+		return
+	_dialog_caps.size = Vector2(_dialog_caps.custom_minimum_size.x, _dialog_caps.size.y)
+	var content: float = float(_dialog_caps.get_content_height())
+	var column: VBoxContainer = _dialog_caps.get_parent() as VBoxContainer
+	var gap: float = float(column.get_theme_constant(&"separation"))
+	var rest: float = 0.0
+	for child: Node in column.get_children():
+		var control: Control = child as Control
+		if control != null and control != _dialog_caps and control.visible:
+			rest += control.get_combined_minimum_size().y + gap
+	var box: StyleBox = _dialog_panel.get_theme_stylebox(&"panel")
+	var room: float = size.y - 32.0 - rest - (box.get_minimum_size().y if box != null else 0.0)
+	if content > room:
+		_dialog_caps.fit_content = false
+		_dialog_caps.scroll_active = true
+		_dialog_caps.custom_minimum_size.y = maxf(UiStyle.SIZE_TARGET, floorf(room))
+
+
 ## Draws the dialog text again (font scale, high contrast).
 func _fill_dialog_caps() -> void:
 	if _dialog_caps != null:
 		Keycap.fill_rich_text(_dialog_caps, _dialog_tokens, 18)
+		_fit_dialog_height()
 
 
 func _close_dialog() -> void:
@@ -3268,6 +3321,26 @@ func hold_ring_progress() -> float:
 	return p if _reduced() else 1.0 - (1.0 - p) * (1.0 - p)
 
 
+## The square the hold ring covers, stroke included, in grid coordinates
+## (as _cell_rect(); an empty Rect2 while no ring shows). The radius is 0.46
+## of the cell, but never so large that the stroke leaves the cell: on a
+## portrait phone's ~31 px cell (spec 15.25) the ring stays inside its
+## operator's cell. The stroke is 3 px (font scaled), at most a tenth of a
+## cell.
+func hold_ring_rect() -> Rect2:
+	if hold_ring_progress() < 0.0:
+		return Rect2()
+	var width: float = _hold_ring_width()
+	var radius: float = minf(_cell_size * 0.46, _cell_size * 0.5 - width * 0.5)
+	var outer: float = radius + width * 0.5
+	var center: Vector2 = _cell_rect(_press_cell).get_center()
+	return Rect2(center - Vector2(outer, outer), Vector2(outer, outer) * 2.0)
+
+
+func _hold_ring_width() -> float:
+	return minf(float(UiStyle.px(3)), maxf(1.0, _cell_size * 0.1))
+
+
 ## The hold ring around the held operator: a track and a fill that grows
 ## clockwise from the top. Existing tokens, no glow.
 func _draw_hold_ring(layer: Control) -> void:
@@ -3275,9 +3348,10 @@ func _draw_hold_ring(layer: Control) -> void:
 	_ring_drawn = progress >= 0.0
 	if progress < 0.0:
 		return
-	var center: Vector2 = _cell_rect(_press_cell).get_center()
-	var radius: float = _cell_size * 0.46
-	var width: float = float(UiStyle.px(3))
+	var ring: Rect2 = hold_ring_rect()
+	var width: float = _hold_ring_width()
+	var center: Vector2 = ring.get_center()
+	var radius: float = (ring.size.x - width) * 0.5
 	layer.draw_arc(center, radius, 0.0, TAU, 48, UiStyle.color(&"line.control"), width, true)
 	if progress > 0.0:
 		var start: float = -PI * 0.5
@@ -4027,7 +4101,16 @@ func _place_banner() -> void:
 	var height: float = _banner.get_combined_minimum_size().y
 	var gap: float = 10.0
 	var y: float = board.position.y + 6.0
-	if size.y - board.end.y >= height + gap + 4.0:
+	if _hud != null and _hud.is_portrait():
+		# Portrait (spec 15.25): over the board, never below it (the control
+		# panel is there): along the top or the bottom edge, whichever
+		# covers fewer pieces, inside the grid.
+		var covered: int = ceili((height + 8.0) / maxf(1.0, _cell_size))
+		y = board.position.y + 4.0
+		if _pieces_in_rows(0, covered) > _pieces_in_rows(_grid_size.y - covered, _grid_size.y):
+			y = board.end.y - height - 4.0
+		y = clampf(y, board.position.y, maxf(board.position.y, board.end.y - height))
+	elif size.y - board.end.y >= height + gap + 4.0:
 		y = board.end.y + gap
 	elif board.position.y >= height + gap + 4.0:
 		y = board.position.y - height - gap
@@ -4346,10 +4429,16 @@ func _set_hint_tier(tier: int) -> void:
 func _tell_hint_board() -> void:
 	if _hint == null or _overlay == null:
 		return
-	var panel: float = Hud.reserved_width_for(size)
-	var margin: float = board_margin()
-	var visible_area: Rect2 = Rect2(Vector2(margin, margin) * 0.5,
-		Vector2(maxf(40.0, size.x - panel - margin), maxf(40.0, size.y - margin)))
+	var visible_area: Rect2
+	if _hud != null and _hud.is_portrait():
+		# Portrait (spec 15.25): between the info strip and the control
+		# panel, in the same coordinates as _origin.
+		visible_area = _hud.board_area()
+	else:
+		var panel: float = Hud.reserved_width_for(size)
+		var margin: float = board_margin()
+		visible_area = Rect2(Vector2(margin, margin) * 0.5,
+			Vector2(maxf(40.0, size.x - panel - margin), maxf(40.0, size.y - margin)))
 	visible_area.position -= _origin
 	var pieces: Array[Vector2i] = _piece_cells()
 	if session != null:
