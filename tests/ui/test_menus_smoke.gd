@@ -47,6 +47,17 @@ extends SceneTree
 ## 360x560 font 2.0); a body that fits takes no focus. A flip from
 ## landscape reopens the title with the focus on Play (focus_default()),
 ## and on the question's first button while the question is open.
+## Level select upright (spec 15.25): at the same four sizes (font 1.0, and
+## 360x560 at font 2.0, where the titles wrap) each
+## world's grid has as many columns as fit at CARD_MIN_WIDTH (2 at
+## 390x664), nothing sticks out of the window at the side, the list does
+## not scroll across, and every card is at least 44 px tall. The arrow
+## keys walk the visual rows (real key events at 390x664): Down from level
+## 1 to level 3, from the world's last row to the next world's first row,
+## Up back and from the first row to Back, Left/Right along a row and no
+## further; the same walk in Hebrew with Left/Right mirrored; a flip
+## reopens the level select with the focus on a card (focus_default()).
+## Landscape keeps its walk: Down from level 1 to level 6, Up to Back.
 ## Any engine or script error logged on the way fails the run.
 ##
 ## SaveManager and SettingsManager are pointed at scratch files, and the
@@ -55,6 +66,7 @@ extends SceneTree
 ## Exit code = number of failed checks (99 = the run hung).
 
 const UiStyle := preload("res://src/ui/ui_style.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://test_menus_smoke_save.cfg"
@@ -183,6 +195,7 @@ func _run() -> void:
 	await _test_card_fit()
 	await _test_title_fit()
 	await _test_title_portrait()
+	await _test_level_select_portrait()
 
 	_section("teardown")
 	_main.queue_free()
@@ -290,6 +303,11 @@ func _test_level_select() -> void:
 	var overflow: float = (bar.max_value - bar.page) if bar != null else 999.0
 	_check(scroll != null and overflow <= 0.5, "all five worlds fit 1280x720 at font scale 1.0 (overflow %.0f px)" % overflow)
 	_check(screen.is_processing(), "lit LEDs breathe with motion on")
+	await _check_walk(screen, 1, KEY_DOWN, 6, "landscape: Down from level 1 reaches level 6")
+	await _check_walk(screen, 6, KEY_UP, 1, "landscape: Up from level 6 reaches level 1")
+	await _check_walk(screen, 1, KEY_RIGHT, 2, "landscape: Right from level 1 reaches level 2")
+	await _check_walk(screen, 5, KEY_RIGHT, 5, "landscape: Right from level 5 stays")
+	await _check_walk(screen, 1, KEY_UP, 0, "landscape: Up from level 1 reaches Back")
 	await _set_setting(&"reduced_motion", &"reduced_motion", true)
 	_check(not screen.is_processing(), "the LEDs hold still under reduced motion")
 	await _set_setting(&"reduced_motion", &"reduced_motion", false)
@@ -715,6 +733,139 @@ func _check_body_keys(where: String, dialog: Control, body: ScrollContainer) -> 
 	_check(body.has_focus(), "%s: Tab from the last button reaches Body" % where)
 	first.grab_focus()
 	await _frames(1)
+
+
+## Level select upright (see the header).
+func _test_level_select_portrait() -> void:
+	_section("level select portrait")
+	_settings.set(&"high_contrast_mode", false)
+	await _set_setting(&"font_scale", &"font_scale", 1.0)
+	await _navigate(&"level_select")
+	await _resize(PORTRAIT_FRAMES[0])
+	await _frames(2)
+	_check(UiStyle.portrait_form(), "a 390x664 window is the portrait form")
+	var after_flip: Control = root.gui_get_focus_owner()
+	_check(after_flip != null and String(after_flip.name).begins_with("Level_"), "after the flip the level select has the focus on a card (%s)" % after_flip)
+	for frame: Vector2i in PORTRAIT_FRAMES:
+		await _resize(frame)
+		await _navigate(&"level_select")
+		await _frames(2)
+		var view: Rect2 = root.get_visible_rect()
+		var where: String = "level select portrait %dx%d (view %dx%d)" % [frame.x, frame.y, int(view.size.x), int(view.size.y)]
+		_check_select_portrait(where, view, frame == PORTRAIT_FRAMES[0])
+	# Font scale 2.0 at 360x560: the titles wrap, nothing sticks out.
+	await _resize(PORTRAIT_FRAMES[1])
+	await _set_setting(&"font_scale", &"font_scale", 2.0)
+	await _navigate(&"level_select")
+	await _frames(2)
+	_check_select_portrait("level select portrait 360x560 font 2.0", root.get_visible_rect(), false)
+	await _set_setting(&"font_scale", &"font_scale", 1.0)
+	await _resize(PORTRAIT_FRAMES[0])
+	await _navigate(&"level_select")
+	await _frames(2)
+	await _check_portrait_walk("390x664")
+	# Hebrew: the rows are mirrored, so Left and Right swap.
+	_settings.call(&"set_language", &"he")
+	await _frames(4)
+	await _navigate(&"level_select")
+	await _frames(2)
+	var screen: Node = _screen()
+	var one: Control = screen.call(&"card_for", 1) if screen != null else null
+	var two: Control = screen.call(&"card_for", 2) if screen != null else null
+	_check(one != null and two != null and one.get_global_rect().position.x > two.get_global_rect().position.x, "Hebrew: level 1 is drawn right of level 2")
+	await _check_portrait_walk("390x664 Hebrew")
+	_settings.call(&"set_language", &"en")
+	I18n.clear_cache()
+	await _frames(4)
+	await _resize(Vector2i(1280, 720))
+	_check(not UiStyle.portrait_form(), "back to landscape at 1280x720")
+	UiStyle.set_portrait_form(false)
+	await _navigate(&"level_select")
+	await _frames(2)
+	screen = _screen()
+	var grid: GridContainer = _find("Levels") as GridContainer
+	_check(grid != null and grid.columns == 5, "landscape: five columns again (%d)" % (grid.columns if grid != null else -1))
+	await _check_walk(screen, 1, KEY_DOWN, 6, "landscape again: Down from level 1 reaches level 6")
+	await _check_walk(screen, 1, KEY_UP, 0, "landscape again: Up from level 1 reaches Back")
+	await _navigate(&"title")
+
+
+## The level select's upright layout at one size (font scale 1.0).
+func _check_select_portrait(where: String, view: Rect2, expect_two: bool) -> void:
+	var screen: Node = _screen()
+	var open: bool = screen != null and String(screen.name) == "LevelSelect"
+	_check(open, "%s: the level select is open" % where)
+	if not open:
+		return
+	var columns: PackedStringArray = PackedStringArray()
+	var counts: Dictionary = {}
+	for node: Node in screen.find_children("Levels", "GridContainer", true, false):
+		var grid: GridContainer = node as GridContainer
+		var sep: float = float(grid.get_theme_constant(&"h_separation"))
+		var room: float = (grid.get_parent_control() as Control).size.x
+		var card_min: float = screen.get(&"CARD_MIN_WIDTH")
+		var fits: int = int(floorf((room + sep) / (card_min + sep)))
+		var wanted: int = clampi(fits, 1, grid.get_child_count())
+		counts[grid.columns] = true
+		if grid.columns != wanted or grid.size.x > room + 0.5:
+			columns.append("%s: %d columns (fit %d), %.0f in %.0f" % [grid.get_parent().name, grid.columns, wanted, grid.size.x, room])
+	_check(columns.is_empty(), "%s: each world has as many columns as fit %s" % [where, str(columns)])
+	if expect_two:
+		_check(counts.keys() == [2], "%s: two card columns (%s)" % [where, str(counts.keys())])
+	var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
+	_check(scroll != null and scroll.horizontal_scroll_mode == ScrollContainer.SCROLL_MODE_DISABLED and scroll.get_h_scroll_bar().max_value <= scroll.size.x + 0.5,
+		"%s: the list does not scroll across" % where)
+	var outside: PackedStringArray = PackedStringArray()
+	var short: PackedStringArray = PackedStringArray()
+	for node: Node in screen.find_children("*", "Control", true, false):
+		var control: Control = node as Control
+		if not control.is_visible_in_tree() or control is ScrollBar:
+			continue
+		var rect: Rect2 = control.get_global_rect()
+		if rect.position.x < view.position.x - 0.5 or rect.end.x > view.end.x + 0.5:
+			outside.append("%s %s" % [control.name, str(rect)])
+		if String(control.name).begins_with("Level_") and rect.size.y < UiStyle.SIZE_TARGET - 0.5:
+			short.append(String(control.name))
+	_check(outside.is_empty(), "%s: nothing sticks out at the side %s" % [where, str(outside)])
+	_check(short.is_empty(), "%s: every card is at least 44 px tall %s" % [where, str(short)])
+
+
+## The arrow keys walk the visual rows at 390x664 (two columns, worlds of
+## five: rows 1-2, 3-4, 5; 6-7, ...). Left/Right are what is drawn there.
+func _check_portrait_walk(where: String) -> void:
+	var screen: Node = _screen()
+	var rtl: bool = screen != null and (screen.call(&"card_for", 1) as Control).is_layout_rtl()
+	var toward_two: Key = KEY_LEFT if rtl else KEY_RIGHT
+	var toward_one: Key = KEY_RIGHT if rtl else KEY_LEFT
+	await _check_walk(screen, 1, KEY_DOWN, 3, "%s: Down from level 1 reaches level 3" % where)
+	await _check_walk(screen, 3, KEY_DOWN, 5, "%s: Down from level 3 reaches level 5" % where)
+	await _check_walk(screen, 5, KEY_DOWN, 6, "%s: Down from the world's last row reaches level 6" % where)
+	await _check_walk(screen, 4, KEY_DOWN, 5, "%s: Down from level 4 reaches level 5" % where)
+	await _check_walk(screen, 6, KEY_UP, 5, "%s: Up from level 6 reaches level 5" % where)
+	await _check_walk(screen, 3, KEY_UP, 1, "%s: Up from level 3 reaches level 1" % where)
+	await _check_walk(screen, 4, KEY_UP, 2, "%s: Up from level 4 reaches level 2" % where)
+	await _check_walk(screen, 1, KEY_UP, 0, "%s: Up from level 1 reaches Back" % where)
+	await _check_walk(screen, 2, KEY_UP, 0, "%s: Up from level 2 reaches Back" % where)
+	await _check_walk(screen, 1, toward_two, 2, "%s: toward level 2 from level 1 along the row" % where)
+	await _check_walk(screen, 2, toward_one, 1, "%s: back to level 1 along the row" % where)
+	await _check_walk(screen, 2, toward_two, 2, "%s: the row ends at level 2" % where)
+	await _check_walk(screen, 3, toward_one, 3, "%s: the row starts at level 3" % where)
+	await _check_walk(screen, 25, KEY_DOWN, 25, "%s: Down from level 25 stays" % where)
+
+
+## Focus level `from`, press `keycode`, expect level `to` (0 = Back).
+func _check_walk(screen: Node, from: int, keycode: Key, to: int, what: String) -> void:
+	if screen == null:
+		_check(false, what)
+		return
+	var start: Control = screen.call(&"card_for", from)
+	var expected: Control = screen.call(&"card_for", to) if to > 0 else _find("BackButton") as Control
+	start.grab_focus()
+	await _frames(1)
+	_key(keycode)
+	await _frames(1)
+	var now: Control = root.gui_get_focus_owner()
+	_check(now == expected, "%s (%s)" % [what, now.name if now != null else "nothing"])
 
 
 func _key(keycode: Key, shift: bool = false) -> void:

@@ -47,8 +47,24 @@ extends Control
 ## lines and always keeps that room, so the stars sit at one height on every
 ## card (_fit_name()).
 ##
+## PORTRAIT (spec 15.25, UiStyle.portrait_form(), built once: a flip of the
+## form reopens the screen): the screen margins are SPACE_2 at the sides and
+## the list keeps only the focus ring's room on the right (the scroll bar
+## has its own), so each world's grid takes as many columns as fit at
+## CARD_MIN_WIDTH (portrait_columns(): 2 at 390 wide, 1 at 360, 3 at 600);
+## the header and each world's header are flow rows, so the star counts move
+## under the titles when they do not fit beside them, and the readout's text
+## has no minimum width. The arrow keys walk the visual rows
+## (Main.link_lines() over every world's rows, top to bottom, re-linked after
+## each grid sort): Up/Down to the row above / below (the nearest card
+## across), from a world's last row into the next world's first row, and Up
+## from the first row to Back; Left/Right along a row and no further,
+## mirrored right to left. Landscape keeps one row per world and
+## _link_focus()'s links.
+##
 ## setup(params): optional {level_number: int} puts the initial focus on that
-## level (used when coming back from a level).
+## level (used when coming back from a level). focus_default() puts it there
+## again (Main, after a layout flip).
 
 const Shell := preload("res://src/main/main.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
@@ -100,6 +116,14 @@ var _stacked: bool = false
 ## Side padding inside a card now (CARD_PAD_X or CARD_PAD_X_COMPACT).
 var _pad_x: int = CARD_PAD_X
 var _restack_queued: bool = false
+var _relink_queued: bool = false
+## Built in the portrait form (UiStyle.portrait_form() at _ready()).
+var _portrait: bool = false
+## Upright: the width of the page inside its margins and of the world list
+## inside its scroll (_fit_portrait()); 0 until the first fit.
+var _page_room: float = 0.0
+var _list_room: float = 0.0
+var _title: Label = null
 var _states: PackedInt32Array = PackedInt32Array()
 ## World number -> the "x of 15 stars" label of that world.
 var _world_star_labels: Dictionary = {}
@@ -115,6 +139,7 @@ func setup(params: Dictionary) -> void:
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_portrait = UiStyle.portrait_form()
 	_collect_levels()
 	_build()
 	resized.connect(_fit_compact)
@@ -153,6 +178,21 @@ func _process(_delta: float) -> void:
 
 func _draw() -> void:
 	UiStyle.draw_scanlines(self, Rect2(Vector2.ZERO, size))
+
+
+## The default focus (Main, after a layout flip): the card the screen opened
+## on (setup's level, else the furthest open level), else Back.
+func focus_default() -> void:
+	var start: Button = card_for(_initial_level())
+	Shell.focus_silently(start if start != null else _back_button)
+	_reveal_focus.call_deferred()
+
+
+## Columns of cards that fit across `room` px with `gap` px between them, at
+## CARD_MIN_WIDTH each: at least 1, at most `most` (a world's levels). Pure.
+static func portrait_columns(room: float, gap: float, most: int) -> int:
+	var fits: int = int(floorf((room + gap) / (CARD_MIN_WIDTH + gap)))
+	return clampi(fits, 1, maxi(1, most))
 
 
 ## Back / Escape: return to the title screen.
@@ -227,11 +267,63 @@ func _fit_compact() -> void:
 		grid.add_theme_constant_override(&"h_separation", UiStyle.SPACE_2 if compact else UiStyle.SPACE_3)
 		grid.add_theme_constant_override(&"v_separation", UiStyle.SPACE_2 if compact else UiStyle.SPACE_3)
 	_pad_x = CARD_PAD_X_COMPACT if compact else CARD_PAD_X
+	if _portrait:
+		_fit_portrait(view)
 	for content: MarginContainer in _contents:
 		if content != null:
 			content.add_theme_constant_override(&"margin_left", _pad_x)
 			content.add_theme_constant_override(&"margin_right", _pad_x)
 	_queue_restack()
+
+
+## Upright: narrower side margins and as many columns as fit (see the
+## header). The room is the view less the margins, the focus ring's room on
+## both sides of the list and the scroll bar's width.
+func _fit_portrait(view: Vector2) -> void:
+	_margin.add_theme_constant_override(&"margin_left", UiStyle.SPACE_2)
+	_margin.add_theme_constant_override(&"margin_right", UiStyle.SPACE_2)
+	var bar: float = _scroll.get_v_scroll_bar().get_combined_minimum_size().x
+	_page_room = view.x - 2.0 * UiStyle.SPACE_2
+	_list_room = _page_room - 2.0 * _ring_px() - bar
+	for grid: GridContainer in _grids:
+		var gap: float = float(grid.get_theme_constant(&"h_separation"))
+		var wanted: int = portrait_columns(_list_room, gap, grid.get_child_count())
+		if grid.columns != wanted:
+			grid.columns = wanted
+	_fit_titles()
+
+
+## Upright: the screen title and the world titles wrap at word breaks when
+## their text is wider than the page or the list (large font scales, long
+## translations), and keep their natural width otherwise, so the flow rows
+## move the star counts under them instead of squeezing them.
+func _fit_titles() -> void:
+	if not _portrait or _page_room <= 0.0:
+		return
+	_fit_wrap(_title, _page_room)
+	for title: Label in _world_titles:
+		_fit_wrap(title, _list_room)
+
+
+static func _fit_wrap(label: Label, room: float) -> void:
+	if label == null:
+		return
+	var face: Font = label.get_theme_font(&"font")
+	var px: int = label.get_theme_font_size(&"font_size")
+	var natural: float = 0.0
+	if face != null:
+		natural = ceilf(face.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x)
+	var normal: StyleBox = label.get_theme_stylebox(&"normal")
+	if normal != null:
+		natural += normal.get_minimum_size().x
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.custom_minimum_size = Vector2(minf(natural, maxf(1.0, room)), 0.0)
+
+
+## Room for a card's focus ring, drawn outside the card (border 3-4 px plus
+## the 2 px gap).
+static func _ring_px() -> int:
+	return UiStyle.BORDER_FOCUS_HIGH_CONTRAST + UiStyle.FOCUS_GAP + 1
 
 
 static func _label(text: String, variation: StringName) -> Label:
@@ -258,9 +350,15 @@ func _build() -> void:
 	layout.add_theme_constant_override(&"separation", UiStyle.SPACE_2)
 	margin.add_child(layout)
 
-	var header: HBoxContainer = HBoxContainer.new()
+	# Upright the header is a flow row: the total chip moves under the
+	# title when it does not fit beside it.
+	var header: Container = HFlowContainer.new() if _portrait else HBoxContainer.new()
 	header.name = "Header"
-	header.add_theme_constant_override(&"separation", UiStyle.SPACE_4)
+	if _portrait:
+		header.add_theme_constant_override(&"h_separation", UiStyle.SPACE_4)
+		header.add_theme_constant_override(&"v_separation", UiStyle.SPACE_1)
+	else:
+		header.add_theme_constant_override(&"separation", UiStyle.SPACE_4)
 	layout.add_child(header)
 
 	_back_button = Shell.make_button(I18n.t("Back"), &"button", I18n.t("Returns to the title screen."))
@@ -275,6 +373,7 @@ func _build() -> void:
 	title.name = "Title"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
+	_title = title
 
 	var total_chip: PanelContainer = PanelContainer.new()
 	total_chip.name = "TotalChip"
@@ -304,10 +403,11 @@ func _build() -> void:
 	var scroll_margin: MarginContainer = MarginContainer.new()
 	scroll_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	# Room for the focus ring, which is drawn outside the card (border 3-4 px
-	# plus the 2 px gap), and for the scroll bar on the right.
-	var ring: int = UiStyle.BORDER_FOCUS_HIGH_CONTRAST + UiStyle.FOCUS_GAP + 1
+	# plus the 2 px gap), and for the scroll bar on the right (upright only
+	# the ring: the bar keeps its own width, see _fit_portrait()).
+	var ring: int = _ring_px()
 	scroll_margin.add_theme_constant_override(&"margin_left", ring)
-	scroll_margin.add_theme_constant_override(&"margin_right", ring + UiStyle.SPACE_2)
+	scroll_margin.add_theme_constant_override(&"margin_right", ring if _portrait else ring + UiStyle.SPACE_2)
 	scroll_margin.add_theme_constant_override(&"margin_top", ring)
 	scroll_margin.add_theme_constant_override(&"margin_bottom", ring)
 	_scroll.add_child(scroll_margin)
@@ -343,9 +443,15 @@ func _build() -> void:
 
 		# "World 1: Accumulation ------------------------ 14 of 15 stars": the
 		# rule between them is a patch trace from the title to the count.
-		var world_header: HBoxContainer = HBoxContainer.new()
+		# Upright a flow row: the count moves under the title when the two
+		# do not fit across.
+		var world_header: Container = HFlowContainer.new() if _portrait else HBoxContainer.new()
 		world_header.name = "WorldHeader"
-		world_header.add_theme_constant_override(&"separation", UiStyle.SPACE_3)
+		if _portrait:
+			world_header.add_theme_constant_override(&"h_separation", UiStyle.SPACE_3)
+			world_header.add_theme_constant_override(&"v_separation", 0)
+		else:
+			world_header.add_theme_constant_override(&"separation", UiStyle.SPACE_3)
 		section.add_child(world_header)
 		var world_title: Label = _label(I18n.t("World %d: %s") % [world, level_node.world_name(world)], UiStyle.HEADER_SMALL)
 		world_title.name = "WorldTitle"
@@ -368,6 +474,10 @@ func _build() -> void:
 		grid.add_theme_constant_override(&"v_separation", UiStyle.SPACE_3)
 		section.add_child(grid)
 		_grids.append(grid)
+		if _portrait:
+			# The rows are linked by where the cards are drawn: again after
+			# every sort (a change of columns or widths).
+			grid.sort_children.connect(_queue_relink)
 		for n: int in members:
 			grid.add_child(_make_card(n))
 
@@ -388,7 +498,7 @@ func _build() -> void:
 	_detail_label.name = "DetailLabel"
 	_detail_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_detail_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_detail_label.custom_minimum_size = Vector2(320.0, 0.0)
+	_detail_label.custom_minimum_size = Vector2(0.0 if _portrait else 320.0, 0.0)
 	readout_row.add_child(_detail_label)
 
 	_link_focus(world_numbers)
@@ -481,8 +591,11 @@ func _make_card(n: int) -> Button:
 
 ## Arrow keys: left/right inside a world, up/down to the same column of the
 ## neighbouring world; up from the first world reaches the Back button.
+## Upright the cards are linked by visual rows instead (_link_rows()).
 func _link_focus(world_numbers: Array) -> void:
-	for w: int in world_numbers.size():
+	# Upright no card is linked here (only Back): _link_rows() does it.
+	var linked: int = 0 if _portrait else world_numbers.size()
+	for w: int in linked:
 		var members: Array[int] = _worlds[world_numbers[w]]
 		for c: int in members.size():
 			var card: Button = card_for(members[c])
@@ -509,6 +622,43 @@ func _link_focus(world_numbers: Array) -> void:
 	var first: Button = card_for(1)
 	if first != null:
 		_back_button.focus_neighbor_bottom = _back_button.get_path_to(first)
+	if _portrait:
+		_queue_relink()
+
+
+## Re-links the visual rows once the layout has settled (deferred, at most
+## once per frame).
+func _queue_relink() -> void:
+	if _relink_queued:
+		return
+	_relink_queued = true
+	_link_rows.call_deferred()
+
+
+## Upright: every world's grid rows, top to bottom, through Main.link_lines()
+## (see the header); Up from the first row reaches Back.
+func _link_rows() -> void:
+	_relink_queued = false
+	if not is_inside_tree():
+		return
+	var lines: Array = []
+	var world_numbers: Array = _worlds.keys()
+	world_numbers.sort()
+	for w: int in world_numbers.size():
+		var members: Array[int] = _worlds[world_numbers[w]]
+		var columns: int = maxi(1, _grids[w].columns) if w < _grids.size() else members.size()
+		var line: Array[Control] = []
+		for n: int in members:
+			line.append(card_for(n))
+			if line.size() == columns:
+				lines.append(line)
+				line = []
+		if not line.is_empty():
+			lines.append(line)
+	Shell.link_lines(lines)
+	if not lines.is_empty():
+		for control: Control in lines[0]:
+			control.focus_neighbor_top = control.get_path_to(_back_button)
 
 
 ## Re-reads progress and level files into the cards.
@@ -574,6 +724,7 @@ func _apply_settings() -> void:
 	# StarRow icons follow the font scale and contrast through the Shell kit.
 	# Styled first: _needs_stack() measures the styled text.
 	Shell.style_tree(self)
+	_fit_titles()
 	for row: LedStars in _star_rows:
 		row.update_minimum_size()
 	var stacked: bool = _needs_stack()
