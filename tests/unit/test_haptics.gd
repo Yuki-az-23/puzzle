@@ -16,6 +16,8 @@ class Recorder:
 	var handheld: bool = true
 	var pads: Array[int] = [0, 3]
 	var calls: Array[Array] = []
+	## The amplitude of each "handheld" call, in order.
+	var amplitudes: Array[float] = []
 
 	func is_web() -> bool:
 		return false
@@ -26,8 +28,9 @@ class Recorder:
 	func joypads() -> Array[int]:
 		return pads
 
-	func vibrate_handheld(ms: int) -> void:
+	func vibrate_handheld(ms: int, amplitude: float) -> void:
 		calls.append(["handheld", ms])
+		amplitudes.append(amplitude)
 
 	func start_joy(device: int, weak: float, strong: float, seconds: float) -> void:
 		calls.append(["joy", device, weak, strong, seconds])
@@ -55,6 +58,7 @@ class FakeWeb:
 class FakeResult:
 	extends RefCounted
 	var perfect: bool = false
+	var outcome: StringName = &""
 
 
 var _now: int = 1000
@@ -166,6 +170,43 @@ func test_a_lost_level_makes_no_calls() -> void:
 	assert_true(_recorder(driver).calls.is_empty(), "a loss never vibrates")
 
 
+func test_a_perfect_last_wave_of_a_lost_level_makes_no_calls() -> void:
+	for outcome: StringName in [&"incomplete", &"overload", &"stasis"]:
+		var driver: Haptics = _driver(HapticsPlan.LEVEL_STRONG)
+		var result: FakeResult = FakeResult.new()
+		result.perfect = true
+		result.outcome = outcome
+		driver._on_turn_finished(result)
+		assert_true(_recorder(driver).calls.is_empty(), "%s: no call" % outcome)
+		assert_eq(driver.queued_count(), 0, "%s: nothing queued" % outcome)
+		_now += 1000
+		driver.step()
+		assert_true(_recorder(driver).calls.is_empty(), "%s: no call later either" % outcome)
+
+
+func test_a_perfect_last_wave_of_a_won_level_still_plays() -> void:
+	var driver: Haptics = _driver()
+	_recorder(driver).pads = []
+	var result: FakeResult = FakeResult.new()
+	result.perfect = true
+	result.outcome = &"win"
+	driver._on_turn_finished(result)
+	assert_eq(_recorder(driver).count("handheld"), 1)
+	assert_eq(driver.queued_count(), 1)
+
+
+func test_the_phone_gets_the_plan_s_amplitude_not_the_device_default() -> void:
+	var soft: Haptics = _driver()
+	soft._on_pulse_started(0)
+	assert_eq(_recorder(soft).amplitudes.size(), 1)
+	assert_near(_recorder(soft).amplitudes[0], 0.35)
+	var strong: Haptics = _driver(HapticsPlan.LEVEL_STRONG)
+	strong._on_level_finished({"outcome": &"win"})
+	assert_eq(_recorder(strong).amplitudes.size(), 1)
+	assert_near(_recorder(strong).amplitudes[0], 0.525)
+	assert_true(_recorder(strong).amplitudes[0] <= HapticsPlan.MAX_HANDHELD_AMPLITUDE)
+
+
 func test_a_won_level_gives_one_warm_pulse() -> void:
 	var driver: Haptics = _driver()
 	driver._on_level_finished({"outcome": "win"})
@@ -263,7 +304,7 @@ func test_a_missing_web_api_does_not_error() -> void:
 	assert_false(web.has_web_interface(), "no page, no navigator")
 	assert_null(web.web_eval("navigator.vibrate(10)"))
 	assert_false(web.can_handheld(), "without navigator.vibrate the device does not count as vibrating")
-	web.vibrate_handheld(20)
+	web.vibrate_handheld(20, 0.35)
 	web.vibrate_joypads(0.2, 0.1, 0.05)
 	assert_true(driver.notify(HapticsPlan.EVENT_PULSE), "a controller is connected, so the pattern is played")
 	driver._on_level_finished({"outcome": &"win"})

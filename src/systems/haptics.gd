@@ -11,7 +11,11 @@ extends Node
 ##   cascade_event "collect"            -> collect
 ##   cascade_event "combo"              -> combo
 ##   cascade_event "lost"               -> lost            (nothing)
-##   turn_finished with result.perfect  -> perfect_turn
+##   turn_finished with result.perfect  -> perfect_turn, but only when the
+##                                         turn's outcome (TurnResult.outcome)
+##                                         is &"" (the level continues) or
+##                                         &"win": a perfect last wave of a
+##                                         level that is lost gives nothing
 ##   level_finished, outcome win        -> level_won
 ##   level_finished, any other outcome  -> overload / stasis / level_lost
 ##                                         (nothing)
@@ -31,11 +35,14 @@ extends Node
 ##
 ## Platform calls go through `platform` (the inner class Platform), so a test
 ## replaces it with a recorder and nothing vibrates:
-##   native  Input.vibrate_handheld(ms) on Android / iOS;
+##   native  Input.vibrate_handheld(ms, amplitude) on Android / iOS, the
+##           amplitude being the pattern's handheld_amplitude (without it
+##           the device would use its own default strength);
 ##           Input.start_joy_vibration(device, weak, strong, seconds) for
 ##           every id of Input.get_connected_joypads()
 ##   web     JavaScriptBridge, only with OS.has_feature("web") and a
-##           `navigator` interface: navigator.vibrate(ms) on a touch device,
+##           `navigator` interface: navigator.vibrate(ms) on a touch device (the
+##           browser API has no amplitude; the strength is the device's),
 ##           and for every gamepad vibrationActuator.playEffect("dual-rumble")
 ##           (Chrome, Edge, Safari) or hapticActuators[0].pulse() (Firefox).
 ##           Every call is guarded and inside try/catch: a browser without
@@ -108,11 +115,13 @@ class Platform:
 	func joypads() -> Array[int]:
 		return Input.get_connected_joypads()
 
-	func vibrate_handheld(ms: int) -> void:
+	## `amplitude` (0-1) is used on native builds only: navigator.vibrate
+	## has no strength.
+	func vibrate_handheld(ms: int, amplitude: float) -> void:
 		if is_web():
 			web_eval(WEB_VIBRATE % ms)
 		else:
-			Input.vibrate_handheld(ms)
+			Input.vibrate_handheld(ms, clampf(amplitude, 0.0, 1.0))
 
 	## One controller, native builds.
 	func start_joy(device: int, weak: float, strong: float, seconds: float) -> void:
@@ -262,7 +271,7 @@ func _play(pattern: Dictionary) -> void:
 		return
 	var ms: int = int(pattern.get("handheld_ms", 0))
 	if ms > 0 and platform.can_handheld():
-		platform.vibrate_handheld(ms)
+		platform.vibrate_handheld(ms, float(pattern.get("handheld_amplitude", HapticsPlan.HANDHELD_AMPLITUDE)))
 	var weak: float = float(pattern.get("weak", 0.0))
 	var strong: float = float(pattern.get("strong", 0.0))
 	var seconds: float = float(pattern.get("seconds", 0.0))
@@ -296,7 +305,12 @@ func _on_cascade_event(event: Dictionary) -> void:
 
 
 func _on_turn_finished(result: RefCounted) -> void:
-	if result != null and result.get(&"perfect") == true:
+	if result == null or result.get(&"perfect") != true:
+		return
+	# A perfect last wave of a level that is lost must stay quiet.
+	var outcome: Variant = result.get(&"outcome")
+	var ended: StringName = StringName(str(outcome)) if (outcome is String or outcome is StringName) else &""
+	if ended == &"" or ended == &"win":
 		notify(HapticsPlan.EVENT_PERFECT_TURN)
 
 

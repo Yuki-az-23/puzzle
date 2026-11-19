@@ -32,7 +32,12 @@ extends SceneTree
 ## advice and the opening announcement reads no advice; with every card open
 ## the screen still fits, also at font scale 2.0 in both contrast modes; the
 ## advice fades in without reduced motion and shows at once with it, and the
-## page scrolls an opened card into view.
+## page scrolls an opened card into view: its top edge is on the page and as
+## much of it as the page can hold, at font scale 1.0 and at 2.0 (where a
+## card is taller than the page: the 2-star win of level 1, Mistake1 clicked
+## and the last card opened). A real mouse click (through Input, so the left
+## button counts as pressed) on an unfocused card announces its name and then
+## its advice, never the stale "Closed. Press ...".
 ## A check also fails when the engine logs an error. Exit code = number of
 ## failed checks (max 100). Progress and settings go to scratch files; the
 ## player's files are never written.
@@ -84,6 +89,8 @@ var _done: bool = false
 var _compact: bool = false
 ## The last text sent to GameEvents.announce.
 var _announced: String = ""
+## Every text sent to GameEvents.announce, in order (cleared by the checks).
+var _announcements: PackedStringArray = PackedStringArray()
 
 
 func _initialize() -> void:
@@ -140,7 +147,7 @@ func _run() -> void:
 	_settings.set("settings_path", SCRATCH_SETTINGS)
 	_settings.call("load_from_disk")
 	_settings.call("set_reduced_motion", true)
-	_events.connect(&"announce", func(text: String) -> void: _announced = text)
+	_events.connect(&"announce", _on_announce)
 
 	# The design size (headless windows start square).
 	root.size = Vector2i(1280, 720)
@@ -153,6 +160,7 @@ func _run() -> void:
 
 	await _test_failure_with_analysis()
 	await _test_cards()
+	await _test_card_click_announcement()
 	await _test_failure_without_analysis()
 	await _test_three_star_win()
 	await _test_pattern_without_operators()
@@ -166,6 +174,7 @@ func _run() -> void:
 	_compact = true
 	await _test_failure_with_analysis()
 	await _test_cards()
+	await _test_card_click_announcement()
 	await _test_failure_without_analysis()
 	await _test_three_star_win()
 	await _test_pattern_without_operators()
@@ -256,7 +265,11 @@ func _ctrl_tab(shift: bool = false) -> void:
 
 ## A left click (press and release) in the middle of `control`.
 func _click(control: Control) -> void:
-	var at: Vector2 = control.get_global_rect().get_center()
+	await _click_at(control.get_global_rect().get_center())
+
+
+## A left click (press and release) at `at`.
+func _click_at(at: Vector2) -> void:
 	for pressed: bool in [true, false]:
 		var event: InputEventMouseButton = InputEventMouseButton.new()
 		event.button_index = MOUSE_BUTTON_LEFT
@@ -265,6 +278,111 @@ func _click(control: Control) -> void:
 		event.global_position = at
 		root.push_input(event)
 	await _frames(3)
+
+
+func _on_announce(text: String) -> void:
+	_announced = text
+	_announcements.append(text)
+
+
+## A left click that goes through Input, as a real mouse does: while the
+## button is down Input.is_mouse_button_pressed() is true.
+func _real_click(control: Control) -> void:
+	var at: Vector2 = control.get_global_rect().get_center()
+	for pressed: bool in [true, false]:
+		var event: InputEventMouseButton = InputEventMouseButton.new()
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.button_mask = MOUSE_BUTTON_MASK_LEFT if pressed else 0
+		event.pressed = pressed
+		event.position = at
+		event.global_position = at
+		Input.parse_input_event(event)
+		Input.flush_buffered_events()
+		await _frames(2)
+	await _frames(2)
+
+
+## The opened `card` starts on the page: its top edge is not above the page
+## top and as much of it as the page can hold is shown.
+func _check_card_top(card: Control, page: ScrollContainer, what: String) -> void:
+	var top: float = card.get_global_rect().position.y - page.get_global_rect().position.y
+	var shown: float = minf(card.size.y, page.size.y)
+	_check(top >= -1.0 and top + shown <= page.size.y + 1.0,
+			"%s (card top %.0f px from the page top, card %.0f px, page %.0f px, scroll %d)" % [what, top, card.size.y, page.size.y, page.scroll_vertical])
+
+
+## Mistake1 clicked with the page at its top (or as near to it as lets the
+## click reach the card), then the last card opened from
+## there: each must start on the page, also when it is taller than the page.
+func _check_opened_cards_start_on_the_page(where: String) -> void:
+	var screen: Control = _screen()
+	var page: ScrollContainer = _find("Scroll") as ScrollContainer
+	var cards: Array = _cards()
+	var first: Control = _find("Mistake1") as Control
+	if screen == null or page == null or first == null or cards.is_empty():
+		_check(false, "the cards to open exist %s" % where)
+		return
+	for card: Variant in cards:
+		screen.call(&"set_card_open", card, false, false)
+	page.scroll_vertical = 0
+	await _frames(3)
+	# Near its top: the middle of a card taller than the page is off the page.
+	# On a short page the closed card starts below the page: bring its top
+	# edge 60 px above the page's bottom first, so the click can reach it.
+	var below: float = first.get_global_rect().position.y - (page.get_global_rect().end.y - 60.0)
+	if below > 0.0:
+		page.scroll_vertical = ceili(below)
+		await _frames(3)
+	var card_rect: Rect2 = first.get_global_rect()
+	await _click_at(Vector2(card_rect.get_center().x, card_rect.position.y + 22.0))
+	await _frames(4)
+	if _screen() != screen:
+		_check(false, "the click stays on the result screen %s" % where)
+		return
+	_check(bool(screen.call(&"is_card_open", first)), "the click opens Mistake1 %s" % where)
+	_check_card_top(first, page, "the clicked card starts on the page %s" % where)
+	var last: Control = cards[cards.size() - 1]
+	if last != first:
+		page.scroll_vertical = 0
+		await _frames(2)
+		screen.call(&"set_card_open", last, true, false)
+		await _frames(5)
+		_check_card_top(last, page, "the last card, opened from the page top, starts on the page %s" % where)
+
+
+## A mouse click on a card that does not have the focus: one click gives the
+## focus and opens the card, so the focus announcement must not describe the
+## closed state.
+func _test_card_click_announcement() -> void:
+	_section("a mouse click on an unfocused card")
+	await _navigate(&"level_complete", _params(_failed_session(1), true))
+	await _frames(3)
+	var screen: Control = _screen()
+	var first: Control = _find("Mistake1") as Control
+	var tip: Label = _advice_label(first) if first != null else null
+	if screen == null or first == null or tip == null:
+		_check(false, "the first mistake card with advice is shown")
+		return
+	_check(root.gui_get_focus_owner() != first and not bool(screen.call(&"is_card_open", first)), "the card starts unfocused and closed")
+	_announcements.clear()
+	await _real_click(first)
+	_check(not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT), "the button is released again")
+	_check(root.gui_get_focus_owner() == first and bool(screen.call(&"is_card_open", first)), "the click focuses and opens the card (focus %s)" % _focus_name())
+	var stale: bool = false
+	for text: String in _announcements:
+		if text.contains("Closed."):
+			stale = true
+	_check(not stale, "nothing says 'Closed' about a card that is opening (%s)" % " | ".join(_announcements))
+	_check(_announcements.size() == 2 and _announcements[0] == str(first.accessibility_name) and _announcements[1] == tip.text,
+			"the click announces the card's name, then its advice (%s)" % " | ".join(_announcements))
+	# The keyboard still hears the state: focus moved by a key reads name + description.
+	(_find("RetryButton") as Control).grab_focus()
+	await _frames(2)
+	_announcements.clear()
+	first.grab_focus()
+	await _frames(2)
+	_check(_announcements.size() == 1 and _announcements[0] == str(screen.call(&"card_spoken", first)) and _announcements[0].contains("Open. "),
+			"focus without the mouse reads the name and the state (%s)" % " | ".join(_announcements))
 
 
 ## The cards of the open result screen (the mistakes, then the pattern).
@@ -610,8 +728,7 @@ func _test_cards() -> void:
 	await _frames(2)
 	screen.call(&"set_card_open", last, true, false)
 	await _frames(5)
-	_check(page.get_global_rect().grow(1.0).encloses(last.get_global_rect()) or last.size.y > page.size.y,
-			"the page scrolls the opened card into view%s" % where)
+	_check_card_top(last, page, "the page scrolls the opened card into view%s" % where)
 	var retry: Control = _find("RetryMistakesButton") as Control
 	_check(retry != null and retry.is_visible_in_tree(), "'Retry and show my mistakes' is still offered")
 
@@ -826,6 +943,7 @@ func _test_large_font_and_contrast() -> void:
 	await _navigate(&"level_complete", win)
 	await _frames(3)
 	_check_fits("on a 2-star win at font scale 2.0")
+	await _check_opened_cards_start_on_the_page("on a 2-star win at font scale 2.0 in high contrast")
 	await _open_all_cards()
 	_check_fits("on a 2-star win with every card open at font scale 2.0")
 	var perfect: Dictionary = _params(_perfect_turn_session(), true)
@@ -854,6 +972,7 @@ func _test_large_font_and_contrast() -> void:
 	await _navigate(&"level_complete", win)
 	await _frames(3)
 	_check_fits("on a 2-star win at font scale 2.0 in normal contrast")
+	await _check_opened_cards_start_on_the_page("on a 2-star win at font scale 2.0")
 	_settings.call(&"set_font_scale", 1.0)
 	_settings.call(&"set_high_contrast", false)
 	await _frames(3)

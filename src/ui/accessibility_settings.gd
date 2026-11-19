@@ -29,7 +29,8 @@ extends Control
 ##                  "VibrationTestButton" ("Test") plays the pulse pattern
 ##                  once; it is shown only while something can vibrate (the
 ##                  Haptics node of Main says so; a controller plugged in or
-##                  out updates it) and vibration is not Off. Both controls
+##                  out updates it) and vibration is not Off; when it hides
+##                  while it has focus, focus moves to the option. Both controls
 ##                  keep their own focus ring, as the row has two. It sits on
 ##                  this tab because it is a sensory setting like Reduced
 ##                  motion, and this tab has the room.
@@ -1030,8 +1031,12 @@ func _sync() -> void:
 	_toast_toggle.set_pressed_no_signal(announcer != null and announcer.toast_enabled)
 	_toast_row.visible = announcer != null and _sr_toggle.button_pressed
 	var driver: Haptics = _haptics()
-	_vibration_test.visible = driver != null and driver.can_vibrate() \
+	var can_test: bool = driver != null and driver.can_vibrate() \
 		and _vibration_level() != HapticsPlan.LEVEL_OFF
+	# Hiding the focused button would leave the keyboard with no focus at all.
+	if not can_test and _vibration_test.has_focus():
+		_vibration.grab_focus()
+	_vibration_test.visible = can_test
 	_mute_toggle.set_pressed_no_signal(Shell.is_muted())
 	_sfx_slider.set_value_no_signal(roundf(Shell.get_volume(&"sfx") * 100.0))
 	_music_slider.set_value_no_signal(roundf(Shell.get_volume(&"music") * 100.0))

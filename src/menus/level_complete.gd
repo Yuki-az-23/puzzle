@@ -75,8 +75,11 @@ extends Control
 ## text style and the Confirm keycap, so open / closed is never colour alone.
 ## Every card is one focus stop and at least UiStyle.SIZE_TARGET tall. The
 ## advice fades in over UiStyle.MOTION_FAST (at once under reduced motion)
-## and the page scrolls to keep the opened card in view. A card without
-## advice has no cue and does not open.
+## and the page scrolls to the opened card (_reveal_card()): a card that
+## fits the tab page is brought fully into view; a card taller than the page
+## (large font scales) gets its top edge at the top of the page, so its
+## title and the start of the advice are what the player sees, and the rest
+## is one scroll away. A card without advice has no cue and does not open.
 ##
 ## A pattern without
 ## operators (a perfect turn, denser particles, an end bonus) shows the
@@ -121,6 +124,15 @@ extends Control
 ## and how to open it, with the keys in words from KeyBindings, or "Open",
 ## the advice and how to hide it. A focused card is read as name plus
 ## description; opening one announces its advice, closing it says so.
+## A card that takes the focus from a mouse click or tap (the left button is
+## down, the test Shell.notify_focus() uses) is about to be toggled by that
+## same click, so only its name is announced then, not the "Closed. Press
+## ..." of a state that is already changing; the toggle announces the rest.
+## On the web the cards are PanelContainers, which godot-aria does not
+## mirror (AriaSupport.sync_control() returns early for anything but a
+## BaseButton or a Range): there the name, the open / closed state and the
+## advice reach a screen reader only through these announcements (the
+## announcer's live region), not as attributes of an element.
 ##
 ## LOOK: UiStyle type variations and tokens only (PANEL_CHAMFER, PANEL_INSET,
 ## PANEL_ROW / _ACTIVE, BUTTON_PRIMARY, BUTTON_TAB, LABEL_*, HEADER_*); the
@@ -1073,15 +1085,28 @@ func _on_row_input(event: InputEvent, row: PanelContainer) -> void:
 		_press_row = null
 		if click.global_position.distance_to(_press_at) <= TAP_SLOP:
 			toggle_card(row)
+		elif row.has_focus():
+			# A drag, not a tap: the focus announcement gave only the name
+			# (it expected a toggle), so say the card's state now.
+			Shell.announce(str(row.accessibility_description))
 
 
-## Scrolls the open page so the card that was just opened is in view.
+## Scrolls the open page to the card that was just opened. A card that fits
+## the page is brought fully into view. A taller one gets its top at the top
+## of the page (ensure_control_visible() would align its bottom and push its
+## title and the start of the advice out of view).
 func _reveal_card() -> void:
 	var row: PanelContainer = _reveal_row
 	_reveal_row = null
 	var scroll: ScrollContainer = _open_page()
-	if row != null and is_instance_valid(row) and scroll != null and scroll.is_ancestor_of(row) and is_card_open(row):
+	if row == null or not is_instance_valid(row) or scroll == null or not scroll.is_ancestor_of(row) or not is_card_open(row):
+		return
+	if row.size.y <= scroll.size.y:
 		scroll.ensure_control_visible(row)
+		return
+	var top: float = row.get_global_rect().position.y - scroll.get_global_rect().position.y
+	if absf(top) >= 1.0:
+		scroll.scroll_vertical += roundi(top)
 
 
 ## The cue's chevron: pointing right on a closed card, down on an open one.
@@ -1133,7 +1158,13 @@ func _on_row_focus(row: PanelContainer) -> void:
 	row.theme_type_variation = UiStyle.PANEL_ROW_ACTIVE
 	_show_what(row, true)
 	Shell.notify_focus()
-	if not Shell._silent_focus:
+	if Shell._silent_focus:
+		return
+	if Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) and card_has_advice(row):
+		# This click also toggles the card: its state is announced by the
+		# toggle, so "Closed. Press ..." here would be stale.
+		Shell.announce(str(row.accessibility_name))
+	else:
 		Shell.announce(card_spoken(row))
 
 

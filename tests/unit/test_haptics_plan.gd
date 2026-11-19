@@ -4,7 +4,7 @@ extends "res://tests/test_base.gd"
 
 const HapticsPlan := preload("res://src/systems/haptics_plan.gd")
 
-const KEYS: Array[String] = ["handheld_ms", "weak", "strong", "seconds", "pulses", "gap_seconds"]
+const KEYS: Array[String] = ["handheld_ms", "handheld_amplitude", "weak", "strong", "seconds", "pulses", "gap_seconds"]
 const PLAYED: Array[StringName] = [
 	HapticsPlan.EVENT_PULSE, HapticsPlan.EVENT_COLLECT, HapticsPlan.EVENT_COMBO,
 	HapticsPlan.EVENT_PERFECT_TURN, HapticsPlan.EVENT_LEVEL_WON,
@@ -102,7 +102,7 @@ func test_strong_scales_soft_by_at_most_1_6_and_keeps_the_caps() -> void:
 	for event: StringName in PLAYED:
 		var soft: Dictionary = HapticsPlan.pattern(event, HapticsPlan.LEVEL_SOFT)
 		var strong: Dictionary = HapticsPlan.pattern(event, HapticsPlan.LEVEL_STRONG)
-		for key: String in ["handheld_ms", "weak", "strong", "seconds"]:
+		for key: String in ["handheld_ms", "handheld_amplitude", "weak", "strong", "seconds"]:
 			var low: float = float(soft[key])
 			var high: float = float(strong[key])
 			assert_true(high >= low, "%s %s: strong is not weaker than soft" % [event, key])
@@ -122,11 +122,17 @@ func test_caps_hold_for_every_pattern() -> void:
 			assert_true(float(pattern["weak"]) <= 0.6 + 0.0001, what)
 			assert_true(float(pattern["strong"]) <= 0.6 + 0.0001, what)
 			assert_true(int(pattern["handheld_ms"]) <= 60, what)
+			assert_true(float(pattern["handheld_amplitude"]) > 0.0 and float(pattern["handheld_amplitude"]) <= 0.6 + 0.0001, what)
 			assert_true(float(pattern["seconds"]) <= 0.3 + 0.0001, what)
 			assert_true(float(pattern["weak"]) >= 0.0 and float(pattern["strong"]) >= 0.0, what)
 	assert_near(HapticsPlan.MAX_WEAK, 0.6)
 	assert_near(HapticsPlan.MAX_STRONG, 0.6)
 	assert_eq(HapticsPlan.MAX_HANDHELD_MS, 60)
+	assert_near(HapticsPlan.MAX_HANDHELD_AMPLITUDE, 0.6)
+	assert_near(HapticsPlan.HANDHELD_AMPLITUDE, 0.35)
+	for event: StringName in PLAYED:
+		assert_near(float(HapticsPlan.pattern(event, HapticsPlan.LEVEL_SOFT)["handheld_amplitude"]), 0.35, "%s at soft" % event)
+		assert_near(float(HapticsPlan.pattern(event, HapticsPlan.LEVEL_STRONG)["handheld_amplitude"]), 0.525, "%s at strong" % event)
 	assert_near(HapticsPlan.MAX_SECONDS, 0.3)
 
 

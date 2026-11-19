@@ -28,7 +28,10 @@ extends SceneTree
 ##     Test button in the same row is hidden while nothing can vibrate,
 ##     shown once a controller is there (a recording platform on Main's
 ##     Haptics node, so nothing vibrates), plays the pulse pattern, and hides
-##     again with Off. The fit checks above then run with the Test button
+##     again with Off; with reduced motion on and Soft a pulse in the game
+##     still vibrates (vibration is its own setting); when the controllers
+##     go while the Test button has focus, focus moves to the option. The
+##     fit checks above then run with the Test button
 ##     shown; at 960x540 and font scale 2.0 the row is no wider than the page
 ##     and the Test button scrolls into view when focused
 ##   - focus moved by code into a hidden page selects its tab
@@ -433,7 +436,6 @@ func _test_vibration() -> void:
 	option.emit_signal(&"item_selected", 0)
 	await _frames(2)
 	_check(_settings.get(&"haptics") == &"off" and not test_button.visible, "Off sets the setting and hides the Test button")
-	_check(bool(_settings.get(&"reduced_motion")) == false and _settings.get(&"haptics") == &"off", "vibration is its own setting (reduced motion untouched)")
 	platform.calls.clear()
 	_events.emit_signal(&"pulse_started", 0)
 	_check(platform.calls.is_empty(), "with Off a pulse in the game calls nothing")
@@ -445,6 +447,32 @@ func _test_vibration() -> void:
 	_events.emit_signal(&"pulse_started", 0)
 	_check(platform.calls.size() == 2, "with Soft a pulse in the game reaches the controllers through GameEvents (%d calls)" % platform.calls.size())
 	_check(test_button.is_visible_in_tree(), "back at Soft the Test button is shown again")
+
+	# Vibration is its own setting: reduced motion does not silence it.
+	var motion_before: bool = bool(_settings.get(&"reduced_motion"))
+	_settings.call(&"set_reduced_motion", true)
+	await _frames(2)
+	# The pulse above is still playing (80 ms) and a second one would be dropped.
+	await create_timer(0.25).timeout
+	platform.calls.clear()
+	_events.emit_signal(&"pulse_started", 1)
+	_check(bool(_settings.get(&"reduced_motion")) and _settings.get(&"haptics") == &"soft" and platform.calls.size() == 2,
+		"vibration is its own setting: with reduced motion on and Soft, a pulse in the game still vibrates (%d calls)" % platform.calls.size())
+	_settings.call(&"set_reduced_motion", motion_before)
+	await _frames(2)
+
+	# The only controller disconnects while the Test button has focus.
+	test_button.grab_focus()
+	await _frames(2)
+	_check(_focus_name() == "VibrationTestButton", "the Test button takes focus (%s)" % _focus_name())
+	platform.pads = []
+	driver.availability_changed.emit()
+	await _frames(2)
+	_check(not test_button.visible and _focus_name() == "VibrationOption", "the controller is removed while Test has focus: focus moves to the Vibration option (%s)" % _focus_name())
+	platform.pads = [0, 1]
+	driver.availability_changed.emit()
+	await _frames(2)
+	_check(test_button.is_visible_in_tree(), "the controllers are back: the Test button shows again")
 
 
 ## The Vibration row at the size the caller set (960x540, font scale 2.0):

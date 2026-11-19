@@ -13,6 +13,8 @@ extends RefCounted
 ##
 ## pattern(event, level) returns {} for "nothing", or:
 ##   {handheld_ms: int     phone: length of one pulse in milliseconds
+##    handheld_amplitude: float  phone: strength of that pulse, 0-1 (native
+##                         builds; a browser's navigator.vibrate has none)
 ##    weak: float          controller: high-frequency (light) motor, 0-1
 ##    strong: float        controller: low-frequency (heavy) motor, 0-1
 ##    seconds: float       controller: length of one pulse
@@ -30,7 +32,10 @@ extends RefCounted
 ## Levels (LEVELS; SettingsManager.haptics): off = nothing at all, soft (the
 ## default) = the SOFT table, strong = the SOFT table times STRONG_SCALE in
 ## both amplitude and length, then cut to the caps MAX_WEAK, MAX_STRONG,
-## MAX_HANDHELD_MS and MAX_SECONDS. An unknown event or level gives {}.
+## MAX_HANDHELD_MS, MAX_HANDHELD_AMPLITUDE and MAX_SECONDS. An unknown event
+## or level gives {}. On a phone every pattern has the same strength:
+## HANDHELD_AMPLITUDE at Soft, scaled and capped at Strong, so the device's
+## own default strength (often full) is never used.
 ##
 ## Rate limit: allows(event, now_msec, last_msec) is false while the last
 ## pattern of the same event started less than MIN_INTERVAL_MSEC[event] ago,
@@ -81,6 +86,9 @@ const STRONG_SCALE: float = 1.5
 const MAX_WEAK: float = 0.6
 const MAX_STRONG: float = 0.6
 const MAX_HANDHELD_MS: int = 60
+const MAX_HANDHELD_AMPLITUDE: float = 0.6
+## Strength of every phone pulse at Soft (0-1); Strong scales it.
+const HANDHELD_AMPLITUDE: float = 0.35
 const MAX_SECONDS: float = 0.3
 
 ## Shortest time between two patterns of the same event, in milliseconds.
@@ -101,6 +109,7 @@ static func pattern(event: StringName, level: StringName) -> Dictionary:
 	var scale: float = STRONG_SCALE if level == LEVEL_STRONG else 1.0
 	return {
 		"handheld_ms": mini(roundi(float(row[0]) * scale), MAX_HANDHELD_MS),
+		"handheld_amplitude": minf(HANDHELD_AMPLITUDE * scale, MAX_HANDHELD_AMPLITUDE),
 		"weak": minf(float(row[1]) * scale, MAX_WEAK),
 		"strong": minf(float(row[2]) * scale, MAX_STRONG),
 		"seconds": minf(float(row[3]) * scale, MAX_SECONDS),
