@@ -104,16 +104,27 @@ func describe() -> String:
 	return "Required combo%s: %s." % ["" if goals.size() == 1 else "s", "; ".join(parts)]
 
 
-## "Perfect Loop: Kin [+], then Tide [-]." for every required combo.
+## "Perfect Loop: Kin [+], then Tide [-]." for every required combo: the
+## written text (the tooltip).
 func recipe_text() -> String:
+	return _recipe(false)
+
+
+## The same for screen readers, with the signs in words (Names.spoken()):
+## "Perfect Loop: Kin, plus; then Tide, minus."
+func recipe_spoken() -> String:
+	return _recipe(true)
+
+
+func _recipe(spoken: bool) -> String:
 	var lines: PackedStringArray = PackedStringArray()
 	for combo_id: StringName in goals:
 		var combo: Dictionary = GameTypes.combo_by_id(combo_id)
 		var names: PackedStringArray = PackedStringArray()
 		var sequence: Array = combo.get("sequence", [])
 		for op_type: Variant in sequence:
-			names.append(Names.signed(int(op_type)))
-		lines.append("%s: %s." % [GameTypes.combo_name(combo_id), ", then ".join(names)])
+			names.append(Names.spoken(int(op_type)) if spoken else Names.signed(int(op_type)))
+		lines.append("%s: %s." % [GameTypes.combo_name(combo_id), ("; then " if spoken else ", then ").join(names)])
 	return " ".join(lines)
 
 
@@ -123,7 +134,7 @@ func recipe_text() -> String:
 
 func _refresh() -> void:
 	accessibility_name = describe()
-	accessibility_description = "Combos this level needs to be won: operators acting on one particle in this order. %s" % recipe_text()
+	accessibility_description = "Combos this level needs to be won: operators acting on one particle in this order. %s" % recipe_spoken()
 	tooltip_text = "%s\n%s" % [describe(), recipe_text()]
 	_update_min_size()
 	queue_redraw()

@@ -248,7 +248,7 @@ func describe() -> String:
 		if not parts.is_empty():
 			sentences.append(prefix + " ".join(parts))
 	if entropy_enabled and demo.pulse and entropy != null:
-		sentences.append("Chaos goes from %d to %d percent, %s the Equilibrium zone of %d to %d." % [
+		sentences.append(("Chaos goes from %d to %d percent, %s the " + Names.EQUILIBRIUM_ZONE + " of %d to %d.") % [
 			roundi(entropy.chaos), roundi(chaos_end), "inside" if in_zone else "outside",
 			roundi(entropy.equilibrium_min), roundi(entropy.equilibrium_max)])
 		match outcome:

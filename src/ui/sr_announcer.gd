@@ -11,6 +11,12 @@ extends CanvasLayer
 ##     installed. Otherwise nothing happens.
 ## Announcements made while the setting is off are dropped.
 ##
+## Every announcement goes through Names.spoken_text() first, so an operator
+## written with its sign ("Kin [+]", as level intros and the Controls list
+## write it) is heard as "Kin, plus": no caller has to remember that, and no
+## screen reader is handed a bracket or a bare sign. `last_announcement`, the
+## toast and `announced` carry the spoken form.
+##
 ## For testing, `toast_enabled` shows every announcement as text at the
 ## bottom of the screen for a few seconds, on a UiStyle note plate (tokens
 ## and type scale; restyled when contrast, colour-blind mode or font scale
@@ -25,6 +31,7 @@ const SettingsScript := preload("res://src/autoload/settings_manager.gd")
 const GameEventsScript := preload("res://src/autoload/game_events.gd")
 const SaveScript := preload("res://src/levels/save_manager.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
+const Names := preload("res://src/systems/names.gd")
 
 const GROUP: StringName = &"sr_announcer"
 const SAVE_SECTION: String = "accessibility"
@@ -93,7 +100,7 @@ func _ready() -> void:
 
 ## Delivers `text` as an announcement (same as emitting GameEvents.announce).
 func announce(text: String) -> void:
-	var clean: String = text.strip_edges()
+	var clean: String = Names.spoken_text(text.strip_edges())
 	if clean.is_empty() or not _announcements_on():
 		return
 	last_announcement = clean

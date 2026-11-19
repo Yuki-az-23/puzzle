@@ -4,14 +4,14 @@
   "name": "All Four",
   "world": 4,
   "intro": "Boss: three streams and only one of each operator. Prism, Kin, Echo, Tide in that order on the same particles is the Full Spectrum: the whole turn scores x5. The yellow stream needs the Echo too, so the Full Spectrum costs a move.",
-  "hint": "Divide the red where the blue meets it, gather with the Kin, and finish with the Tide; the Echo turns the yellow to its collector. On the pulse that has no yellow, move the Echo between the Kin and the Tide, then move it back.",
+  "hint": "Break the red with the Prism where the blue meets it, gather with the Kin, and finish with the Tide; the Echo turns the yellow to its collector. On the pulse that has no yellow, move the Echo between the Kin and the Tide, then move it back.",
   "tutorial": [
     {
       "caption": "Three streams, | one of each operator",
       "point": "tray"
     },
     {
-      "caption": "[divider:Divide], [adder:add], [multiplier:copy], [subtractor:subtract]: | [combo:Full Spectrum x5]",
+      "caption": "[divider:Prism], [adder:Kin], [multiplier:Echo], [subtractor:Tide]: | [combo:Full Spectrum x5]",
       "demo": {
         "grid_size": [7, 3],
         "sources": [{"position": [0, 1], "type": "blue", "direction": "right", "density": 5, "wave": [2]}],
@@ -20,7 +20,7 @@
       }
     },
     {
-      "caption": "Wrong colour? | [divider:Divide] it, then [adder:gather]",
+      "caption": "Wrong colour? | [divider:Break] it, then [adder:gather]",
       "cue": "collect",
       "demo": {
         "grid_size": [5, 4],

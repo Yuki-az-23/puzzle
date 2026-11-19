@@ -33,8 +33,10 @@ extends Control
 ##   is a chamfered console panel with a rim in its own colour, placed below
 ##   or above the board when there is room, else on the board edge that
 ##   covers fewer pieces (_place_banner). The end-of-level flash ("LEVEL
-##   COMPLETE", "OVERLORD") is a bold console plate centred on the
-##   board and wrapped to its width. No glow on the board; in high contrast
+##   COMPLETE", "CHAOS REACHED OVERLORD", "ORDER FELL INTO BASIS": a clause,
+##   never the bare name of an end of the gauge) is a bold console plate
+##   centred on the board, wrapped to its width and made smaller until its
+##   longest word and all its lines fit the board. No glow on the board; in high contrast
 ##   the rim is white and 2 px.
 ##
 ## LEVEL START
@@ -286,6 +288,10 @@ const FRAGMENT_FORM_PART: float = 0.45
 const FRAGMENT_SHATTER_SECONDS: float = 0.4
 const BANNER_SECONDS: float = 2.6
 const SHAKE_SECONDS: float = 0.45
+## The end-of-level flash text: its size at font scale 1.0 and the smallest
+## size it is brought down to so that it fits the board.
+const FLASH_TEXT_PX: int = 52
+const FLASH_TEXT_MIN_PX: int = 20
 const MAX_PATH_SEGMENTS: int = 800
 
 const DIALOG_NONE: StringName = &""
@@ -3578,18 +3584,18 @@ func _begin_ending() -> void:
 	match session.outcome:
 		GameTypes.OUTCOME_WIN:
 			var perfect_end: bool = session.last_result != null and session.last_result.perfect and session.entropy_enabled
-			_show_flash("EQUILIBRIUM" if perfect_end else "LEVEL COMPLETE", ThemePalette.good())
+			_show_flash(Names.EQUILIBRIUM.to_upper() if perfect_end else "LEVEL COMPLETE", ThemePalette.good())
 			spoken = "Level complete. Score %d, %d star%s." % [session.score, session.stars, "" if session.stars == 1 else "s"]
 			if is_finale():
 				_crystal.play(CrystalField.MODE_FINALE, _grid_size, _cell_size, ThemePalette.good())
 				spoken += " The grid crystallizes."
 		GameTypes.OUTCOME_OVERLOAD:
-			_show_flash(Names.OVERLORD.to_upper(), GameTypes.COLOR_OVERLOAD)
+			_show_flash(Names.ENDING_OVERLORD.to_upper(), GameTypes.COLOR_OVERLOAD)
 			if not reduced:
 				_shake_left = SHAKE_SECONDS
 			spoken = "%s at %d percent: chaos rules. Level failed." % [Names.ENDING_OVERLORD, roundi(session.chaos)]
 		GameTypes.OUTCOME_STASIS:
-			_show_flash(Names.BASIS.to_upper(), GameTypes.COLOR_STASIS)
+			_show_flash(Names.ENDING_BASIS.to_upper(), GameTypes.COLOR_STASIS)
 			# Everything greys out.
 			_grid.modulate = Color(0.55, 0.57, 0.62)
 			_operator_layer.modulate = Color(0.55, 0.57, 0.62)
@@ -3620,10 +3626,13 @@ func _incomplete_reason(summary: Dictionary) -> String:
 		if combo_id is StringName:
 			parts.append("combo %s was not triggered" % GameTypes.combo_name(combo_id))
 	if session.entropy_enabled and not session.entropy.in_equilibrium():
-		parts.append("chaos ended outside the Equilibrium zone")
+		parts.append("chaos ended outside the " + Names.EQUILIBRIUM_ZONE)
 	if parts.is_empty():
 		return ""
-	return "%s." % ", ".join(parts).capitalize()
+	# Only the first letter: String.capitalize() would capitalise every word
+	# and take the hyphens out of a combo's name.
+	var sentence: String = ", ".join(parts)
+	return "%s%s." % [sentence.substr(0, 1).to_upper(), sentence.substr(1)]
 
 
 func _go_level_complete() -> void:
@@ -3727,16 +3736,28 @@ func _piece_cells() -> Array[Vector2i]:
 
 
 ## The end-of-level flash text is a console plate centred on the board (not
-## the window), wrapped to the board's width, in the bold face.
+## the window), wrapped to the board's width, in the bold face. The text is
+## FLASH_TEXT_PX (with the font scale) and goes down in steps, not below
+## FLASH_TEXT_MIN_PX, until its longest word fits the plate's width and its
+## lines fit the board's height ("CHAOS REACHED OVERLORD" is three words).
 func _place_flash_label() -> void:
 	var pixels: Vector2 = Vector2(_grid_size) * _cell_size
 	var board: Rect2 = Rect2(_origin, pixels)
-	var px: int = ThemePalette.font_size(52)
+	var px: int = ThemePalette.font_size(FLASH_TEXT_PX)
 	var plate: StyleBox = _flash_label.get_theme_stylebox(&"normal")
 	var pad: Vector2 = plate.get_minimum_size() if plate != null else Vector2.ZERO
 	var face: Font = UiStyle.font(UiStyle.WEIGHT_BOLD)
+	var room: Vector2 = Vector2(maxf(160.0, board.size.x - 24.0), maxf(80.0, board.size.y - 24.0))
+	while px > FLASH_TEXT_MIN_PX:
+		var longest: float = 0.0
+		for word: String in _flash_label.text.split(" ", false):
+			longest = maxf(longest, face.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x)
+		var lines_height: float = face.get_multiline_string_size(_flash_label.text, HORIZONTAL_ALIGNMENT_CENTER, room.x - pad.x, px).y
+		if longest + pad.x + 8.0 <= room.x and lines_height + pad.y <= room.y:
+			break
+		px = maxi(FLASH_TEXT_MIN_PX, px - 4)
 	var wanted: float = face.get_string_size(_flash_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x + pad.x + 8.0
-	var width: float = minf(wanted, maxf(160.0, board.size.x - 24.0))
+	var width: float = minf(wanted, room.x)
 	# The height is measured here, not left to the Label: an autowrapped
 	# Label reports the minimum height of its previous (narrower) width until
 	# it is shaped again at the new one, and a size set against that stale

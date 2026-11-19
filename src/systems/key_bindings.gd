@@ -251,6 +251,15 @@ static func action_name(action: StringName) -> String:
 	return name_text
 
 
+## action_name() for screen readers: the same words, with an operator's sign
+## in words instead of in brackets ("Select Kin, plus"; Names.spoken()).
+static func action_spoken_name(action: StringName) -> String:
+	var op_type: int = SELECT_OPS.find(action)
+	if op_type >= 0:
+		return "Select %s" % Names.spoken(op_type)
+	return action_name(action)
+
+
 ## Keys that always trigger `action` and cannot be removed.
 static func fixed_keys(action: StringName) -> Array[Key]:
 	return _key_list(_definition(action).get("fixed", []))

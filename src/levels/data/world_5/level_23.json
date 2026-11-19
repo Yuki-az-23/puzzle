@@ -8,7 +8,7 @@
   "_design": "Teaches the three ending combos together (all required) and the same-step grouping rule. Zone 40-60, start 50; red wave grows from 4 to 5. Obvious build: red Adder turning down onto a shared Subtractor on row 3, blue Multiplier at its source turning right into it, green Divider then Adder turning up into it. The shared Subtractor on column 4, 8 or 9 wins as it is (3770, 2 stars, ends 49); on columns 5-7 two streams arrive together and Quantum Collapse is lost, which the second Subtractor fixes when placed right after the Multiplier (3720, 2 stars). 3 stars needs one move: start with the green-path Adder on the blue column at [3,7] (Full Spectrum on wave 1, 2575), then move it to [8,7] for wave 2 (4440, ends 52, 12 and 8 inside the edges). Random layouts never trigger all three combos. Required is 24 of about 30 delivered. Auto-pulse 150 s per wave: only two waves, each worth a careful look at the same-step grouping.",
   "tutorial": [
     {
-      "caption": "[adder:Add], [subtractor:subtract]: | [combo:Perfect Loop]",
+      "caption": "[adder:Kin], [subtractor:Tide]: | [combo:Perfect Loop]",
       "demo": {
         "grid_size": [6, 3],
         "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [4]}],
@@ -17,7 +17,7 @@
       }
     },
     {
-      "caption": "[multiplier:Copy], [subtractor:subtract]: | [combo:Quantum Collapse]",
+      "caption": "[multiplier:Echo], [subtractor:Tide]: | [combo:Quantum Collapse]",
       "demo": {
         "grid_size": [6, 3],
         "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 9}],
@@ -26,7 +26,7 @@
       }
     },
     {
-      "caption": "[divider:Divide], [adder:add], [subtractor:subtract]: | [combo:Fragment-Gather-Resolve]",
+      "caption": "[divider:Prism], [adder:Kin], [subtractor:Tide]: | [combo:Fragment-Gather-Resolve]",
       "demo": {
         "grid_size": [7, 3],
         "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 8}],

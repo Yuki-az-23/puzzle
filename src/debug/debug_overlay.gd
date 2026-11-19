@@ -47,6 +47,7 @@ extends CanvasLayer
 ## colours come from UiStyle tokens (text.primary, text.secondary, signal).
 
 const GameTypes := preload("res://src/systems/game_types.gd")
+const Names := preload("res://src/systems/names.gd")
 const GameSession := preload("res://src/systems/game_session.gd")
 const DebugCommands := preload("res://src/debug/debug_commands.gd")
 const DebugConsole := preload("res://src/debug/debug_console.gd")
@@ -179,7 +180,7 @@ func toggle_console() -> void:
 	else:
 		if not _greeted:
 			_greeted = true
-			console.print_line("Equilibrium debug console. 'help' lists the commands; Up/Down recall, Tab completes.", DebugConsole.KIND_INFO)
+			console.print_line(Names.GAME_TITLE + " debug console. 'help' lists the commands; Up/Down recall, Tab completes.", DebugConsole.KIND_INFO)
 		console.open()
 
 

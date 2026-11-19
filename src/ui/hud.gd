@@ -1,13 +1,14 @@
 extends Control
 ## The game screen's HUD (scene: hud.tscn): a side panel on the right with,
 ## top to bottom:
-##   LevelLabel     the level name on one line: "Level 24: Crossfire
-##                  Reprise", shortened to "Lv 24: Crossfire Reprise" only
-##                  when the full text does not fit, then cut with "..." if
+##   LevelLabel     the level name on one line: "Level 18: Fragment,
+##                  Gather, Resolve", shortened to "Lv 18: Fragment, Gather,
+##                  Resolve" only when the full text does not fit, then cut
+##                  with "..." if
 ##                  still too long (short_level_title()). The accessible name
 ##                  is always the full title ("Level 25: ..." and the world);
 ##                  the tooltip is the line's whole, uncut text (the full
-##                  title, or "Lv 24: Crossfire Reprise" when shortened)
+##                  title, or the "Lv 18: ..." form when shortened)
 ##                  and the world, so a cut name is always reachable
 ##   ScoreDisplay   score, combo multiplier, the three stars with their score
 ##                  marks under them ("win", "1,900", "2,650")

@@ -7,7 +7,7 @@
   "hint": "Double a wave of three or five before merging it; a wave of six splits into threes on its own, and a density 4 particle should reach the Tide without touching an Echo. Watch the predicted chaos before the last pulse.",
   "tutorial": [
     {
-      "caption": "Double, merge, split, | then [subtractor:subtract]",
+      "caption": "Double, merge, split, | then [subtractor:refine]",
       "cue": "combo",
       "demo": {
         "grid_size": [7, 3],

@@ -3,7 +3,7 @@
   "number": 17,
   "name": "Colour Shift",
   "world": 4,
-  "intro": "Divided pieces shift one step along the colour cycle: red, blue, green, yellow, then back to red. A collector rejects colours it does not accept, so make the colour each collector wants.",
+  "intro": "The pieces a Prism makes shift one step along the colour cycle: red, blue, green, yellow, then back to red. A collector rejects colours it does not accept, so make the colour each collector wants.",
   "hint": "No source can feed the collector nearest to it: yellow is the colour that turns into red. Red fires on the first pulse and yellow on the second, and every operator still in the tray at the end scores 50.",
   "tutorial": [
     {

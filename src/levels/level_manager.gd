@@ -19,11 +19,12 @@ extends Node
 const GameTypes := preload("res://src/systems/game_types.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
 const RewindStamina := preload("res://src/systems/rewind_stamina.gd")
+const Names := preload("res://src/systems/names.gd")
 
 const LEVEL_COUNT: int = 25
 const DATA_DIR: String = "res://src/levels/data"
 const WORLD_NAMES: Array[String] = [
-	"Accumulation", "Resolution", "Multiplication", "Division", "Equilibrium",
+	"Accumulation", "Resolution", "Resonance", "Refraction", Names.EQUILIBRIUM,
 ]
 
 ## The rewind stamina of this run of the game (0-3, never saved; spec 15.19).
@@ -49,8 +50,9 @@ func world_of(n: int) -> int:
 	return GameTypes.world_of(n)
 
 
-## Name of world `w` (1-5): "Accumulation", "Resolution", "Multiplication",
-## "Division", "Equilibrium". "" for other numbers.
+## Name of world `w` (1-5): "Accumulation", "Resolution", "Resonance",
+## "Refraction", "Equilibrium" (spec 15.20: worlds 3 and 4 are named after
+## what an Echo and a Prism do, not after the working names). "" for other numbers.
 func world_name(w: int) -> String:
 	if w < 1 or w > WORLD_NAMES.size():
 		return ""

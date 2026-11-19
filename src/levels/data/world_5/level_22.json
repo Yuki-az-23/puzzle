@@ -1,7 +1,7 @@
 {
   "id": "level_22",
   "number": 22,
-  "name": "Flood Tide",
+  "name": "High Water",
   "world": 5,
   "intro": "These waves are too large to keep whole: a Kin holds at most 9, and every particle you keep pushes chaos up. Both streams may pass through the same operators, so one chain built where they cross can serve them both.",
   "hint": "A Tide right in front of a source shatters a whole wave of light particles without moving the gauge. Save your chaos for the last wave.",

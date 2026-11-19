@@ -12,7 +12,7 @@
       "point": "wave"
     },
     {
-      "caption": "[divider:Divide], [adder:add], [multiplier:copy], [subtractor:subtract]: | [combo:Full Spectrum x5]",
+      "caption": "[divider:Prism], [adder:Kin], [multiplier:Echo], [subtractor:Tide]: | [combo:Full Spectrum x5]",
       "demo": {
         "grid_size": [7, 3],
         "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [6]}],

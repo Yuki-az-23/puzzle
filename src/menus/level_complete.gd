@@ -717,10 +717,10 @@ static func explain_failure(p_outcome: StringName, p_summary: Dictionary, limits
 						str(combo.get("name", combo_id)), _sequence_text(sequence),
 					])
 			if has_chaos and chaos > zone_max:
-				reasons.append("Chaos ended at %s, above the Equilibrium zone of %s to %s." % [_percent(chaos), _percent(zone_min), _percent(zone_max)])
+				reasons.append(("Chaos ended at %s, above the " + Names.EQUILIBRIUM_ZONE + " of %s to %s.") % [_percent(chaos), _percent(zone_min), _percent(zone_max)])
 				tips.append("Lower chaos before the last turn ends: collect more particles, merge with %s or resolve with %s." % [kin, tide])
 			elif has_chaos and chaos < zone_min:
-				reasons.append("Chaos ended at %s, below the Equilibrium zone of %s to %s." % [_percent(chaos), _percent(zone_min), _percent(zone_max)])
+				reasons.append(("Chaos ended at %s, below the " + Names.EQUILIBRIUM_ZONE + " of %s to %s.") % [_percent(chaos), _percent(zone_min), _percent(zone_max)])
 				tips.append("Raise chaos before the last turn ends: use fewer %s and %s, or add %s or %s." % [fewer_kin, fewer_tides, echo, prism])
 			if lost > 0 and zone_missed:
 				reasons.append("%s lost instead of collected." % _plural(lost, "particle was", "particles were"))
@@ -973,7 +973,7 @@ func _build_win(summary_body: VBoxContainer, mistakes_body: VBoxContainer) -> vo
 		var save_node: Shell.SaveScript = Shell.saves()
 		var total: int = save_node.total_stars() if save_node != null else 0
 		var ending: Label = _wrapped(
-			"Equilibrium holds. You have balanced the whole board: all %d levels are complete, with %d of %d stars. Thank you for playing." % [last_level, total, last_level * 3],
+			"%s holds. You have balanced the whole board: all %d levels are complete, with %d of %d stars. Thank you for playing." % [Names.EQUILIBRIUM, last_level, total, last_level * 3],
 			UiStyle.LABEL_ACCENT)
 		ending.name = "Ending"
 		summary_body.add_child(ending)
@@ -1385,10 +1385,12 @@ func _card_description(row: PanelContainer) -> String:
 		if keys.is_empty():
 			return "Closed. Open it to show what to try."
 		return "Closed. Press %s to show what to try." % keys
+	# The advice is written with signs ("a Kin [+]"); it is heard in words.
 	var advice: Label = row.get_meta(&"advice_label")
+	var advice_spoken: String = Names.spoken_text(advice.text)
 	if keys.is_empty():
-		return "Open. %s" % advice.text
-	return "Open. %s Press %s to hide it." % [advice.text, keys]
+		return "Open. %s" % advice_spoken
+	return "Open. %s Press %s to hide it." % [advice_spoken, keys]
 
 
 ## What a screen reader hears for `row`: its name, then its description.

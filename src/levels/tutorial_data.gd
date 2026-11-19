@@ -390,7 +390,7 @@ func _parse_word(chunk: String, label: String) -> Word:
 	var inner: String = chunk.substr(open + 1, close - open - 1)
 	var colon: int = inner.find(":")
 	if colon < 0:
-		errors.append("%s: '%s' needs a kind and a colon, e.g. [adder:Kin]" % [label, chunk.substr(open, close - open + 1)])
+		errors.append("%s: '%s' needs a kind and a colon, e.g. [adder:%s]" % [label, chunk.substr(open, close - open + 1), GameTypes.op_name(GameTypes.OpType.ADDER)])
 		return null
 	var kind_text: String = inner.left(colon).strip_edges().to_lower()
 	var body: String = inner.substr(colon + 1).strip_edges()

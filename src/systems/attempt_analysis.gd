@@ -659,10 +659,10 @@ static func _finish_text(level: LevelData, item: Dictionary, points_to_next: int
 		KIND_BALANCE:
 			var side: String = data["side"]
 			if bool(data.get("final", false)):
-				what = "The last turn ended with chaos at %s, %s the Equilibrium zone of %s to %s, so the level could not be won." % [
+				what = ("The last turn ended with chaos at %s, %s the " + Names.EQUILIBRIUM_ZONE + " of %s to %s, so the level could not be won.") % [
 					_percent(float(data["chaos"])), side, _percent(level.equilibrium_min), _percent(level.equilibrium_max)]
 			else:
-				what = "Chaos ended %s the Equilibrium zone (%s to %s) %s, reaching %s." % [
+				what = ("Chaos ended %s the " + Names.EQUILIBRIUM_ZONE + " (%s to %s) %s, reaching %s.") % [
 					side, _percent(level.equilibrium_min), _percent(level.equilibrium_max), on_turns, _percent(float(data["chaos"]))]
 			if side == "above":
 				try_text = "Lower chaos: collect more, lose fewer, and merge with %s or resolve with %s." % [
@@ -717,9 +717,9 @@ static func _finish_text(level: LevelData, item: Dictionary, points_to_next: int
 		KIND_PERFECT:
 			var why: String = "particles were lost" if str(data["why"]) == "lost" else "nothing was collected"
 			what = "No perfect-turn bonus %s (+%d each): %s." % [on_turns, GameTypes.PERFECT_TURN_BONUS, why]
-			try_text = "A turn with at least one collection, no losses and chaos in the Equilibrium zone earns +%d." % GameTypes.PERFECT_TURN_BONUS
+			try_text = ("A turn with at least one collection, no losses and chaos in the " + Names.EQUILIBRIUM_ZONE + " earns +%d.") % GameTypes.PERFECT_TURN_BONUS
 		KIND_NEAR_MISS:
-			what = "Chaos ended at %s, not within %d of an edge of the Equilibrium zone (%s to %s), so the near-miss bonus (+%d) was missed." % [
+			what = ("Chaos ended at %s, not within %d of an edge of the " + Names.EQUILIBRIUM_ZONE + " (%s to %s), so the near-miss bonus (+%d) was missed.") % [
 				_percent(float(data["chaos"])), roundi(GameTypes.NEAR_MISS_MARGIN), _percent(level.equilibrium_min),
 				_percent(level.equilibrium_max), GameTypes.NEAR_MISS_BONUS]
 			try_text = "On the last turn, finish with chaos just inside the zone: within %d of either edge." % roundi(GameTypes.NEAR_MISS_MARGIN)

@@ -3,7 +3,7 @@
   "number": 7,
   "name": "Pressure",
   "world": 2,
-  "intro": "Meet the gauge: every particle that enters the grid pushes chaos up, and every particle you lose pushes it higher still. The Tide brings it back down: finish the last turn with chaos inside the green band.",
+  "intro": "Meet the gauge: every particle that enters the grid pushes chaos up, and every particle you lose pushes it higher still. The Tide brings it back down: finish the last turn with chaos inside the green band, Equilibrium. The two ends of the gauge lose the level at once: Overlord at the top, where chaos rules, and Basis at the bottom, where the board is all order.",
   "hint": "A Kin turns everything that reaches it, junk included: use that to steer a blue stream into the Tide. When the gauge runs hot, catching every blue particle is worth more than refining the reds.",
   "tutorial": [
     {

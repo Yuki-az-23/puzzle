@@ -12,6 +12,9 @@ extends Control
 ##
 ## Focusable; accessibility_name is kept as
 ## "Chaos 45 percent, Order 55 percent. Equilibrium zone 30 to 70."
+## The description and the tooltip name the two ends that lose the level
+## ("Overlord at 95 and above, Basis at 5 and below."); the bars themselves
+## carry no names, only the ticks.
 ##
 ## BALANCE HINTS (spec 15.13; only with `balance_hints`, which also makes the
 ## gauge taller: room for the diamond, and the advice row when it does not
@@ -173,7 +176,7 @@ func advice() -> int:
 
 ## "Chaos 45 percent, Order 55 percent. Equilibrium zone 30 to 70."
 func describe() -> String:
-	return "Chaos %d percent, Order %d percent. Equilibrium zone %d to %d." % [
+	return ("Chaos %d percent, Order %d percent. " + Names.EQUILIBRIUM_ZONE + " %d to %d.") % [
 		roundi(_target), roundi(GameTypes.CHAOS_MAX - _target), roundi(equilibrium_min), roundi(equilibrium_max),
 	]
 
@@ -272,11 +275,11 @@ func _announce_current() -> void:
 	var text: String = "Chaos %d percent, " % roundi(_target)
 	match direction:
 		EntropyMood.PUSH_ORDER:
-			text += "above the Equilibrium zone. More order needed."
+			text += "above the " + Names.EQUILIBRIUM_ZONE + ". More order needed."
 		EntropyMood.PUSH_CHAOS:
-			text += "below the Equilibrium zone. More chaos needed."
+			text += "below the " + Names.EQUILIBRIUM_ZONE + ". More chaos needed."
 		_:
-			text += "back inside the Equilibrium zone."
+			text += "back inside the " + Names.EQUILIBRIUM_ZONE + "."
 	_say(text)
 
 
@@ -290,11 +293,11 @@ func _announce_predicted() -> void:
 	var text: String = "After this pulse chaos would be %d percent, " % roundi(_predicted)
 	match direction:
 		EntropyMood.PUSH_ORDER:
-			text += "above the Equilibrium zone. More order needed."
+			text += "above the " + Names.EQUILIBRIUM_ZONE + ". More order needed."
 		EntropyMood.PUSH_CHAOS:
-			text += "below the Equilibrium zone. More chaos needed."
+			text += "below the " + Names.EQUILIBRIUM_ZONE + ". More chaos needed."
 		_:
-			text += "inside the Equilibrium zone."
+			text += "inside the " + Names.EQUILIBRIUM_ZONE + "."
 	_say(text)
 
 
@@ -308,15 +311,17 @@ func _say(text: String) -> void:
 
 
 func _update_accessibility() -> void:
-	var state: String = "Inside the Equilibrium zone." if in_equilibrium() else "Outside the Equilibrium zone."
+	var state: String = "Inside the " + Names.EQUILIBRIUM_ZONE + "." if in_equilibrium() else "Outside the " + Names.EQUILIBRIUM_ZONE + "."
 	accessibility_name = describe()
 	var description: String = state
 	if balance_hints:
 		if not is_nan(_predicted):
 			description += " After this pulse: chaos %d percent." % roundi(_predicted)
 		description += " " + advice_text(advice())
-	accessibility_description = "%s %s at %d and above, %s at %d and below." % [
-		description, Names.OVERLORD, roundi(overload_threshold), Names.BASIS, roundi(stagnation_threshold)]
+	var ends: String = Names.gauge_ends(roundi(overload_threshold), roundi(stagnation_threshold))
+	accessibility_description = "%s %s" % [description, ends]
+	# The pointer reads the three names here: the bars have no room for them.
+	tooltip_text = "%s %d to %d. %s" % [Names.EQUILIBRIUM_ZONE, roundi(equilibrium_min), roundi(equilibrium_max), ends]
 
 
 func _draw() -> void:

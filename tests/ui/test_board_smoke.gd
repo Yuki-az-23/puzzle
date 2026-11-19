@@ -1674,8 +1674,18 @@ func _test_failed_outcomes() -> void:
 		board.call("skip_replay")
 		_check(session.outcome == wanted and board.call("is_ending"), "level %d: forced %s ends the level" % [n, wanted])
 		var label: Label = board.get_node("Flash/FlashLabel") as Label
-		var banner: String = "OVERLORD" if wanted == GameTypes.OUTCOME_OVERLOAD else "BASIS"
+		var banner: String = "CHAOS REACHED OVERLORD" if wanted == GameTypes.OUTCOME_OVERLOAD else "ORDER FELL INTO BASIS"
 		_check(board.get_node("Flash").visible and label.text == banner, "level %d: the '%s' flash is shown" % [n, banner])
+		# The banner is a clause, never the bare name, and it fits the window.
+		var plate_rect: Rect2 = label.get_global_rect()
+		_check(Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(plate_rect), "level %d: the flash plate is on screen (%s)" % [n, plate_rect])
+		# The spoken reason of an unfinished level is one sentence: only its
+		# first letter is made a capital, names and hyphens stay as written.
+		var reason: String = board.call("_incomplete_reason", {
+			"zones": [{"met": false, "zone_index": 0, "delivered": 0, "required": 3}],
+			"missing_required_combos": [&"fragment_gather_resolve"],
+		})
+		_check(reason == "Collector 1 got 0 of 3, combo Fragment-Gather-Resolve was not triggered, chaos ended outside the Equilibrium zone.", "level %d: the reason is a plain sentence ('%s')" % [n, reason])
 		_check(_saves.call("get_stars", n) == stars_before and _saves.call("get_best_score", n) == best_before, "level %d: a failure is not recorded" % n)
 		# The banner ends on its own and the board moves on.
 		var deadline: int = Time.get_ticks_msec() + 5000

@@ -4,7 +4,8 @@ extends Node
 ## File: user://save.cfg (ConfigFile). Saves are debounced like
 ## SettingsManager: changes are written half a second after the last change,
 ## and immediately when the window closes or loses focus. Call flush() to
-## write right away.
+## write right away. At startup a save made under the game's working name is
+## copied in first, once (src/systems/legacy_user_data.gd, spec 15.20).
 ##
 ## Unlock rule: level 1 is always unlocked; level n is unlocked when level
 ## n - 1 has at least 1 star.
@@ -15,6 +16,8 @@ extends Node
 
 ## Stars or best score of a level changed, or progress was reset.
 signal progress_changed()
+
+const LegacyUserData := preload("res://src/systems/legacy_user_data.gd")
 
 const SAVE_PATH: String = "user://save.cfg"
 const SECTION_PROGRESS: String = "progress"
@@ -39,6 +42,8 @@ func _ready() -> void:
 	_save_timer.process_mode = Node.PROCESS_MODE_ALWAYS
 	_save_timer.timeout.connect(_write_to_disk)
 	add_child(_save_timer)
+	# A save made before the game was renamed lives in the old user folder.
+	LegacyUserData.adopt_at_startup(SAVE_PATH.get_file())
 	load_from_disk()
 
 

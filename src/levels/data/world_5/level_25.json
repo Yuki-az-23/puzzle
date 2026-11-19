@@ -1,7 +1,7 @@
 {
   "id": "level_25",
   "number": 25,
-  "name": "Equilibrium",
+  "name": "Hold Equilibrium",
   "world": 5,
   "intro": "Four colours and one of each operator: trigger the Full Spectrum combo (Prism, Kin, Echo, Tide in that order). The grid starts too calm, so the waves must add some chaos. The last wave brings yellow from a new side: one move catches it.",
   "hint": "The red, blue and green streams cross around four neighbouring cells. For the last wave, move the Prism to where yellow crosses the blue stream, facing down.",
@@ -11,7 +11,7 @@
       "caption": "Four colours, | four operators"
     },
     {
-      "caption": "[divider:Divide], [adder:add], [multiplier:copy], [subtractor:subtract]: | [combo:Full Spectrum]",
+      "caption": "[divider:Prism], [adder:Kin], [multiplier:Echo], [subtractor:Tide]: | [combo:Full Spectrum]",
       "demo": {
         "grid_size": [7, 3],
         "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 9}],

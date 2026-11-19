@@ -63,7 +63,7 @@ const KeyBindings := preload("res://src/systems/key_bindings.gd")
 
 const GAME_NAME: String = Names.GAME_TITLE
 const GAME_SUBTITLE: String = Names.GAME_SUBTITLE
-const PITCH: String = "Place operators, send the pulse, and steer chaos into Equilibrium."
+const PITCH: String = "Place operators, send the pulse, and steer chaos into " + Names.EQUILIBRIUM + "."
 const NOTE_SAFARI: String = "Safari has known WebGL 2 problems and supports single-finger touch only. The game still runs, but Chrome, Firefox or Edge will give you a smoother experience."
 const NOTE_IOS: String = "On iPhone and iPad every browser uses Safari's engine, which has known WebGL 2 problems and supports single-finger touch only. The game still runs; a desktop browser gives the smoothest experience."
 const NOTE_SECTION: String = "web"

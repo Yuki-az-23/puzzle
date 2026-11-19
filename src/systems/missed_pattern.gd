@@ -285,7 +285,7 @@ static func balance_pattern(level: LevelData, reference: Dictionary, attempt: Di
 ## "Finish turn 4 with chaos inside the Equilibrium zone of 30% to 70%: the
 ## best known play does, this attempt ended it above the zone."
 static func balance_text(turn_number: int, above: bool, zone_min: float, zone_max: float) -> String:
-	return "Finish turn %d with chaos inside the Equilibrium zone of %d%% to %d%%: the best known play does, this attempt ended it %s the zone." % [
+	return ("Finish turn %d with chaos inside the " + Names.EQUILIBRIUM_ZONE + " of %d%% to %d%%: the best known play does, this attempt ended it %s the zone.") % [
 		turn_number, roundi(zone_min), roundi(zone_max), "above" if above else "below"]
 
 
@@ -328,7 +328,7 @@ static func fallback_pattern(reference: Dictionary, attempt: Dictionary) -> Dict
 			if int(record.get("lost", 0)) > 0:
 				_add_once(reasons, "lost particles")
 			if not bool(record.get("in_equilibrium", true)):
-				_add_once(reasons, "ended with chaos outside the Equilibrium zone")
+				_add_once(reasons, "ended with chaos outside the " + Names.EQUILIBRIUM_ZONE)
 		var gap: int = _value(reference_record) - _value(record)
 		if gap > 0:
 			value_turns.append(turn + 1)
@@ -368,7 +368,7 @@ static func fallback_pattern(reference: Dictionary, attempt: Dictionary) -> Dict
 ## chaos in the Equilibrium zone, for +100 each. The best known play does;
 ## this attempt lost particles." (the chaos clause only with entropy on).
 static func perfect_text(turns: Array, reasons: Array[String], entropy_on: bool) -> String:
-	var rule: String = "collect at least one particle, lose none and keep chaos in the Equilibrium zone" if entropy_on \
+	var rule: String = "collect at least one particle, lose none and keep chaos in the " + Names.EQUILIBRIUM_ZONE if entropy_on \
 			else "collect at least one particle and lose none"
 	var why: String = _join_and(PackedStringArray(reasons))
 	var text: String = "Make %s perfect: %s, for +%d each. The best known play does" % [
@@ -394,7 +394,7 @@ static func efficiency_text(extra: int) -> String:
 
 
 static func near_miss_text() -> String:
-	return "On the last turn, finish with chaos just inside the Equilibrium zone, within %d of either edge, for +%d. The best known play does." % [
+	return ("On the last turn, finish with chaos just inside the " + Names.EQUILIBRIUM_ZONE + ", within %d of either edge, for +%d. The best known play does.") % [
 		roundi(GameTypes.NEAR_MISS_MARGIN), GameTypes.NEAR_MISS_BONUS]
 
 

@@ -7,7 +7,7 @@
   "hint": "Put the Prism where the red and the blue paths cross: they arrive there together. Then the Kin, then the Tide on the way to the collector. On the last pulse only a new blue stream fires: move the Prism and the Kin onto its path, in front of the Tide.",
   "tutorial": [
     {
-      "caption": "[divider:Divide], [adder:add], [subtractor:subtract]: | [combo:combo x3]",
+      "caption": "[divider:Prism], [adder:Kin], [subtractor:Tide]: | [combo:combo x3]",
       "demo": {
         "grid_size": [7, 3],
         "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 8}],

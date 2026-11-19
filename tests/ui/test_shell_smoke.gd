@@ -703,7 +703,7 @@ func _test_controls() -> void:
 			if button.focus_mode != Control.FOCUS_ALL or button.get_combined_minimum_size().y < 44.0:
 				rows_ok = false
 				print("        %s is not focusable or lower than 44 px" % button.name)
-			if button.accessibility_name.is_empty() or button.accessibility_description.is_empty() or not button.accessibility_name.contains(KeyBindings.action_name(action)):
+			if button.accessibility_name.is_empty() or button.accessibility_description.is_empty() or not button.accessibility_name.contains(KeyBindings.action_spoken_name(action)) or button.accessibility_name.contains("["):
 				rows_ok = false
 				print("        %s is not described for screen readers" % button.name)
 	_check(rows_ok, "one row per action (%d), each with Change, Add, Clear, Reset: focusable, >= 44 px, named and described" % actions.size())

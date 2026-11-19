@@ -3,7 +3,7 @@
   "number": 19,
   "name": "Hot and Cold",
   "world": 4,
-  "intro": "The gauge now has two ends that lose the level: rise to Overlord and chaos rules, fall into Basis and the board is all order. The Echo heats, the Tide cools, and the Prism only turns particles that are too small to break. One arrangement will not do it all: swap two operators before the last pulse.",
+  "intro": "Here both ends of the gauge are close: rise to Overlord and chaos rules, fall into Basis and the board is all order. The Echo heats, the Tide cools, and the Prism only turns particles that are too small to break. One arrangement will not do it all: swap two operators before the last pulse.",
   "hint": "Cool the blue with the Tide and double the red with the Echo. The Tide halves blue density, so blue falls short: before the last pulse, which brings a single blue particle, move the Echo onto the blue path and let the Prism turn the red.",
   "tutorial": [
     {

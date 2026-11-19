@@ -18,6 +18,8 @@ extends Node
 ## unknown action or an unusable key logs a warning and falls back to the
 ## default, never an error. Saves are debounced by half a second and written
 ## at once when the window closes or loses focus; flush() writes right away.
+## At startup a file made under the game's working name is copied in first,
+## once (src/systems/legacy_user_data.gd, spec 15.20).
 ##
 ## auto_pulse_timer (spec 15.14, WCAG 2.2.1): how long the countdown of an
 ## auto-pulse level runs, one of WaveClock.TIMER_MODES: &"standard" (the
@@ -38,6 +40,7 @@ signal key_bindings_changed(action: StringName)
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const WaveClock := preload("res://src/systems/wave_clock.gd")
 const HapticsPlan := preload("res://src/systems/haptics_plan.gd")
+const LegacyUserData := preload("res://src/systems/legacy_user_data.gd")
 
 const SETTINGS_PATH: String = "user://settings.cfg"
 const SECTION: String = "accessibility"
@@ -95,6 +98,8 @@ func _ready() -> void:
 	add_child(_save_timer)
 
 	KeyBindings.set_active(key_bindings)
+	# Settings made before the game was renamed live in the old user folder.
+	LegacyUserData.adopt_at_startup(SETTINGS_PATH.get_file())
 	load_from_disk()
 
 

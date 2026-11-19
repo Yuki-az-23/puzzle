@@ -1300,6 +1300,8 @@ func _set_row_active(row: PanelContainer, active: bool) -> void:
 
 
 ## Shows `text` on the status line and announces it.
+## Shows `text` on the status line and announces it. The announcer speaks an
+## operator's sign in words ("Select Kin [+]" is heard as "Select Kin, plus").
 func _report(text: String) -> void:
 	_status_label.text = text
 	Shell.announce(text)
@@ -1515,7 +1517,7 @@ func _update_binding_texts() -> void:
 	var body: int = _type_size(&"body")
 	for entry: BindingRow in _binding_rows:
 		var action: StringName = entry.action
-		var action_name: String = KeyBindings.action_name(action)
+		var action_name: String = KeyBindings.action_spoken_name(action)
 		var summary: String = _keys_summary(action)
 		var capturing: bool = _capture_action == action
 		entry.keys_label.text = "Press a key now. Escape cancels." if capturing else summary
