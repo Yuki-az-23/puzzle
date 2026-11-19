@@ -6,9 +6,10 @@ extends RefCounted
 ## translation stays English. So code and tests keep English literals, and a
 ## language with gaps still shows every screen.
 ##
-## Languages: LANGUAGES, in the order the picker shows them: English, Dutch,
-## Hebrew, Russian, Polish, Romansh (Rumantsch Grischun). Hebrew is written
-## right to left (is_rtl()).
+## Languages: LANGUAGES, in the order the pickers show them: Romansh
+## (Rumantsch Grischun), Dutch, Polish, English, Hebrew, Russian. The order
+## decides nothing else: a new player still gets English, or the browser's
+## language. Hebrew is written right to left (is_rtl()).
 ##
 ## Catalogs: res://locale/<code>.json, one object of English text ->
 ## translation ("_"-prefixed keys are comments, as in level files). English
@@ -55,7 +56,7 @@ extends RefCounted
 ## adds a token, a format placeholder (%d, %s, %.1f, %%) or a BBCode tag.
 
 const ENGLISH: StringName = &"en"
-const LANGUAGES: Array[StringName] = [&"en", &"nl", &"he", &"ru", &"pl", &"rm"]
+const LANGUAGES: Array[StringName] = [&"rm", &"nl", &"pl", &"en", &"he", &"ru"]
 ## Each language's name in that language: what the picker's flags are called
 ## for screen readers and in tooltips, whatever language is active.
 const NATIVE_NAMES: Dictionary[StringName, String] = {

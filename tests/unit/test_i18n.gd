@@ -14,7 +14,7 @@ func after_each() -> void:
 
 
 func test_six_languages_in_picker_order() -> void:
-	assert_eq(I18n.LANGUAGES, [&"en", &"nl", &"he", &"ru", &"pl", &"rm"] as Array[StringName])
+	assert_eq(I18n.LANGUAGES, [&"rm", &"nl", &"pl", &"en", &"he", &"ru"] as Array[StringName])
 	for code: StringName in I18n.LANGUAGES:
 		assert_true(I18n.NATIVE_NAMES.has(code), "native name of %s" % code)
 		assert_true(I18n.ENGLISH_NAMES.has(code), "English name of %s" % code)

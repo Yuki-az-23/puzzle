@@ -18,12 +18,18 @@ extends Control
 ## button can still emit `pressed`, so the question stays modal for screen
 ## reader users too. Answering restores them.
 ##
-## LANGUAGE (spec 15.22): a column of six flags (LanguagePicker) sits at the
-## right edge of the screen, vertically centred, outside the menu panel, so
-## the panel's fit tiers do not change. Tab reaches it after the menu; Right
-## on a menu button goes to the active flag and Left on a flag back to Play.
-## The play data question blocks it with the menu. After a language change
-## Main reopens this screen and calls focus_language_picker().
+## LANGUAGE (spec 15.22): a bar of flags (LanguagePicker, collapsible form)
+## sits centred at the bottom edge, outside the menu panel, pinned left to
+## right in Hebrew. Collapsed it is one button, the active flag; pressing it
+## opens the six flags in place, and a pick folds it back. It opens by itself
+## on the first title of a launch for LanguagePicker.FIRST_SHOW_SECONDS. The
+## fit counts it: the frame's bottom margin keeps the panel above the bar,
+## and the browser note sits above it too. Down from the last menu button
+## (the last of the secondary row in the menu row tier) goes to the bar, Up
+## from any bar button back to it; Left / Right move along the open row.
+## Escape folds an open bar (handle_back()). The play data question blocks
+## it with the menu. After a language change Main reopens this screen and
+## calls focus_language_picker(), which focuses the folded bar.
 ##
 ## LOOK
 ##   Everything comes from the UiStyle Theme that Main sets (type variations,
@@ -170,6 +176,7 @@ func _ready() -> void:
 		save_node.progress_changed.connect(_refresh_progress)
 	Shell.focus_silently(_play_button)
 	Shell.announce(entry_announcement())
+	language_picker.start_first_show()
 	if PlayDataConsent.should_ask():
 		show_consent()
 
@@ -208,9 +215,6 @@ func _menu_buttons() -> Array[Button]:
 	for button: Button in [_play_button, _level_select_button, _settings_button, _quit_button, _dismiss_button]:
 		if button != null:
 			list.append(button)
-	if language_picker != null:
-		for flag: Button in language_picker.flag_buttons():
-			list.append(flag)
 	return list
 
 
@@ -218,6 +222,8 @@ func _block_menu(blocked: bool) -> void:
 	for button: Button in _menu_buttons():
 		button.disabled = blocked
 		button.focus_mode = Control.FOCUS_NONE if blocked else Control.FOCUS_ALL
+	if language_picker != null:
+		language_picker.set_blocked(blocked)
 
 
 ## The play data question while it is open, else null.
@@ -227,14 +233,19 @@ func consent_dialog() -> PlayDataConsent:
 	return null
 
 
-## Escape / back: answers an open play data question with "Level counts only".
-## Main calls it before its own back handling.
+## Escape / back: answers an open play data question with "Level counts
+## only", or folds an open language bar (focus on its button when the focus
+## was in it). Main calls it before its own back handling.
 func handle_back() -> bool:
 	var dialog: PlayDataConsent = consent_dialog()
-	if dialog == null:
-		return false
-	dialog.cancel()
-	return true
+	if dialog != null:
+		dialog.cancel()
+		return true
+	if language_picker != null and language_picker.is_open():
+		var focused: Control = get_viewport().gui_get_focus_owner() if is_inside_tree() else null
+		language_picker.collapse(focused != null and language_picker.is_ancestor_of(focused))
+		return true
+	return false
 
 
 func _process(delta: float) -> void:
@@ -501,11 +512,14 @@ func _build() -> void:
 	_panel.add_child(_trace)
 
 	language_picker = LanguagePicker.new()
-	language_picker.vertical = true
-	# The flags stay at the right edge in a right-to-left language too.
+	language_picker.name = "LanguageBar"
+	language_picker.collapsible = true
+	# The flags keep their order in a right-to-left language too.
 	language_picker.layout_direction = Control.LAYOUT_DIRECTION_LTR
 	add_child(language_picker)
-	language_picker.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT, Control.PRESET_MODE_MINSIZE, UiStyle.SPACE_2)
+	language_picker.open_changed.connect(_on_bar_open_changed)
+	language_picker.minimum_size_changed.connect(_place_bar)
+	_place_bar()
 
 	_build_note()
 	_fill_key_hint()
@@ -533,8 +547,10 @@ func _apply_fit(view: Vector2, tier: int) -> float:
 	var compact: bool = UiStyle.is_compact(view)
 	var tight: bool = tier >= FIT_TIGHT
 	var edge: int = UiStyle.SPACE_1 if compact or tight else UiStyle.SPACE_3
-	for side: StringName in [&"margin_left", &"margin_right", &"margin_top", &"margin_bottom"]:
+	for side: StringName in [&"margin_left", &"margin_right", &"margin_top"]:
 		_frame.add_theme_constant_override(side, edge)
+	# The language bar at the bottom edge: the panel stays above it.
+	_frame.add_theme_constant_override(&"margin_bottom", edge + bar_room())
 	var gap: int = UiStyle.SPACE_1 if tight else (UiStyle.SPACE_2 if compact else UiStyle.SPACE_3)
 	_column.add_theme_constant_override(&"separation", gap)
 	if tight:
@@ -670,8 +686,8 @@ func _build_note() -> void:
 	_note_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_note_panel.offset_left = float(UiStyle.SPACE_6)
 	_note_panel.offset_right = -float(UiStyle.SPACE_6)
-	_note_panel.offset_bottom = -float(UiStyle.SPACE_4)
-	_note_panel.offset_top = -float(UiStyle.SPACE_4)
+	_note_panel.offset_bottom = -float(UiStyle.SPACE_4 + bar_room())
+	_note_panel.offset_top = _note_panel.offset_bottom
 
 	var row: HBoxContainer = HBoxContainer.new()
 	row.add_theme_constant_override(&"separation", UiStyle.SPACE_4)
@@ -714,16 +730,52 @@ func _link_focus() -> void:
 		for button: Button in _secondary_buttons():
 			row.append(button)
 		Shell.link_row(row, false)
-	if language_picker != null and language_picker.focus_target() != null:
-		var flag: Control = language_picker.focus_target()
-		for control: Control in order:
-			if control.focus_neighbor_right == control.get_path_to(control):
-				control.focus_neighbor_right = control.get_path_to(flag)
-		for each: Button in language_picker.flag_buttons():
-			each.focus_neighbor_left = each.get_path_to(_play_button)
+	if language_picker == null or language_picker.focus_target() == null:
+		return
+	# Down from the bottom of the menu reaches the bar, Up from the bar
+	# returns there. The note's Dismiss button is below the menu, so the
+	# last menu button is the one above the bar, not the column's last.
+	var menu_last: Array[Control] = []
+	if _menu_row != null and _menu_row.visible:
+		for button: Button in _secondary_buttons():
+			menu_last.append(button)
+	else:
+		for button: Button in [_quit_button, _settings_button, _level_select_button, _play_button]:
+			if button != null and button.is_visible_in_tree():
+				menu_last.append(button)
+				break
+	if _dismiss_button != null and _dismiss_button.is_visible_in_tree():
+		menu_last = [_dismiss_button]
+	if menu_last.is_empty():
+		return
+	var bar: Control = language_picker.focus_target()
+	for control: Control in menu_last:
+		control.focus_neighbor_bottom = control.get_path_to(bar)
+	for each: Button in language_picker.all_buttons():
+		each.focus_neighbor_top = each.get_path_to(menu_last[0])
 
 
-## Puts the focus on the active flag (Main calls it after a language change).
+## The height the language bar takes at the bottom edge, with its gap.
+func bar_room() -> int:
+	if language_picker == null:
+		return 0
+	return int(ceilf(language_picker.get_combined_minimum_size().y)) + UiStyle.SPACE_2
+
+
+## Centres the language bar at the bottom edge at its own size.
+func _place_bar() -> void:
+	language_picker.reset_size()
+	language_picker.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, UiStyle.SPACE_2)
+	language_picker.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	language_picker.grow_vertical = Control.GROW_DIRECTION_BEGIN
+
+
+func _on_bar_open_changed(_open: bool) -> void:
+	_place_bar()
+	_link_focus()
+
+
+## Puts the focus on the language bar (Main calls it after a language change).
 func focus_language_picker() -> void:
 	if language_picker != null and language_picker.focus_target() != null:
 		Shell.focus_silently(language_picker.focus_target())

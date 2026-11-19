@@ -7,14 +7,33 @@ extends BoxContainer
 ##     picker.compact = true          # the HUD: one button that opens the row
 ##     add_child(picker)
 ##
-## Two forms:
-##   row      (compact = false) six flag buttons side by side, the active
-##            language marked; with `vertical = true` (BoxContainer's own
-##            property) a column instead: the title screen's right edge.
-##   compact  (compact = true; the game HUD) one flag button showing the
-##            active language with a small chevron; pressing it opens a popup
-##            with the same six flags, focus on the active one. Escape or a
-##            click outside closes it without a change.
+## Three forms:
+##   row         (the default; the Settings Language row) six flag buttons
+##               side by side, the active language marked; with
+##               `vertical = true` (BoxContainer's own property) a column.
+##   compact     (compact = true; the game HUD) one flag button showing the
+##               active language with a small chevron; pressing it opens a
+##               popup with the same six flags, focus on the active one.
+##               Escape or a click outside closes it without a change.
+##   collapsible (collapsible = true; the title screen's bar at the bottom)
+##               the row, folded to one "LanguageToggle" button (the active
+##               flag with an upward open mark) while collapsed. The toggle
+##               opens the row in place (open_row(), focus on the active
+##               flag); a pick, the active flag or collapse() folds it back
+##               (focus on the toggle). The six flags and the toggle always
+##               exist and only change visibility, so nothing is freed in
+##               its own `pressed` and set_blocked() survives a fold.
+##               flag_buttons() is empty while it is folded. Opening fades
+##               the flags in over UiStyle.MOTION_FAST (not under reduced
+##               motion or high contrast); folding is immediate.
+##               FIRST SHOW: start_first_show() opens it once per launch (a
+##               static flag) for FIRST_SHOW_SECONDS and folds it after
+##               that; the countdown waits while any of its buttons has the
+##               focus or the pointer (a collapse never takes the focus from
+##               a keyboard or screen-reader player). _process() drives it
+##               through step(delta); tests call set_process(false) and
+##               step() (and reset_first_show() first). A manual open has no
+##               countdown.
 ##
 ## Choosing a flag calls SettingsManager.set_language(code) and emits
 ## language_chosen(code). Main hears the setting and reopens the screen in
@@ -36,6 +55,8 @@ extends BoxContainer
 
 ## A flag was chosen (also when it is the active language already).
 signal language_chosen(code: StringName)
+## The collapsible form opened (true) or folded (false).
+signal open_changed(open: bool)
 
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
@@ -44,6 +65,11 @@ const LanguageFlags := preload("res://src/ui/language_flags.gd")
 
 ## Flag picture size before the font scale (3:2).
 const FLAG_BASE: Vector2 = Vector2(30.0, 20.0)
+## How long the collapsible form stays open on its first show.
+const FIRST_SHOW_SECONDS: float = 4.0
+
+## The collapsible form has had its first show in this launch.
+static var _first_show_done: bool = false
 
 
 ## One flag: a flat Button that draws the flag, its rim, the active mark and
@@ -60,6 +86,8 @@ class FlagButton:
 	var active: bool = false
 	## Draw a "opens a list" chevron right of the flag (the compact button).
 	var chevron: bool = false
+	## Where the chevron points (down: a popup below; up: the title's bar).
+	var chevron_dir: Vector2 = Vector2.DOWN
 	var flag_size: Vector2 = Vector2(30.0, 20.0)
 
 	func _init() -> void:
@@ -95,8 +123,8 @@ class FlagButton:
 			UiStyleRef.box(UiStyleRef.color(&"signal"), UiStyleRef.color(&"text.primary"),
 				1 if not UiStyleRef.high_contrast() else 2, 2.0, 0.0, 0.0).draw(ci, bar)
 		if chevron:
-			var tip: Vector2 = Vector2(rect.end.x + flag_size.y * 0.42, rect.get_center().y + flag_size.y * 0.12)
-			ThemePaletteRef.draw_arrow_head(self, tip, Vector2.DOWN, flag_size.y * 0.32, flag_size.y * 0.36,
+			var tip: Vector2 = Vector2(rect.end.x + flag_size.y * 0.42, rect.get_center().y + flag_size.y * 0.12 * chevron_dir.y)
+			ThemePaletteRef.draw_arrow_head(self, tip, chevron_dir, flag_size.y * 0.32, flag_size.y * 0.36,
 				UiStyleRef.color(&"text.secondary"))
 		if has_focus():
 			UiStyleRef.focus_box(UiStyleRef.CUT_S).draw(ci, Rect2(Vector2(2.0, 2.0), size - Vector2(4.0, 4.0)))
@@ -109,8 +137,22 @@ var compact: bool = false:
 		if is_node_ready():
 			_rebuild()
 
+## The folding row of the title screen (see the header). Set before _ready.
+var collapsible: bool = false:
+	set(value):
+		collapsible = value
+		if is_node_ready():
+			_rebuild()
+
 var _buttons: Array[FlagButton] = []
 var _opener: FlagButton = null
+var _toggle: FlagButton = null
+## The collapsible form shows its six flags.
+var _open: bool = false
+## Seconds left of the first show; below 0: no countdown.
+var _countdown: float = -1.0
+var _blocked: bool = false
+var _fade: Tween = null
 var _popup: PopupPanel = null
 var _popup_row: HBoxContainer = null
 
@@ -125,6 +167,11 @@ func _ready() -> void:
 	accessibility_name = I18n.t("Language")
 	_rebuild()
 	ThemePalette.connect_changed(_on_setting_changed)
+	set_process(collapsible)
+
+
+func _process(delta: float) -> void:
+	step(delta)
 
 
 func _exit_tree() -> void:
@@ -132,9 +179,112 @@ func _exit_tree() -> void:
 
 
 ## The flag buttons of the row form (the popup's while it is built), in
-## I18n.LANGUAGES order. Empty in the compact form while the popup is closed.
+## I18n.LANGUAGES order. Empty in the compact form while the popup is closed
+## and in the collapsible form while it is folded.
 func flag_buttons() -> Array[FlagButton]:
+	if collapsible and not _open:
+		var none: Array[FlagButton] = []
+		return none
 	return _buttons
+
+
+## Every button the picker holds, shown or not (the collapsible form's
+## toggle first): for focus links that must hold in both states.
+func all_buttons() -> Array[FlagButton]:
+	var list: Array[FlagButton] = []
+	for button: FlagButton in [_toggle, _opener]:
+		if button != null:
+			list.append(button)
+	list.append_array(_buttons)
+	return list
+
+
+## The collapsible form's one button while folded (null otherwise).
+func toggle_button() -> FlagButton:
+	return _toggle if collapsible and not _open else null
+
+
+## True in the row form; the collapsible form: its six flags show; the
+## compact form: its popup is open.
+func is_open() -> bool:
+	if collapsible:
+		return _open
+	if compact:
+		return popup_open()
+	return true
+
+
+## Opens the collapsible form's row (focus on the active flag when
+## `focus_active`). No countdown: it stays open until a pick or collapse().
+func open_row(focus_active: bool = true) -> void:
+	if not collapsible or _open:
+		return
+	_open = true
+	_countdown = -1.0
+	_apply_open()
+	_fade_in()
+	open_changed.emit(true)
+	if focus_active:
+		var target: Control = focus_target()
+		if target != null and target.focus_mode != Control.FOCUS_NONE:
+			target.grab_focus()
+
+
+## Folds the collapsible form back to its toggle (focus on the toggle when
+## `focus_toggle`).
+func collapse(focus_toggle: bool = true) -> void:
+	if not collapsible or not _open:
+		return
+	_open = false
+	_countdown = -1.0
+	_apply_open()
+	open_changed.emit(false)
+	if focus_toggle and _toggle != null and _toggle.focus_mode != Control.FOCUS_NONE:
+		_toggle.grab_focus()
+
+
+## Opens the collapsible form for FIRST_SHOW_SECONDS, once per launch;
+## returns whether it did. The focus stays where it is.
+func start_first_show() -> bool:
+	if not collapsible or _first_show_done:
+		return false
+	_first_show_done = true
+	if not _open:
+		_open = true
+		_apply_open()
+		open_changed.emit(true)
+	_countdown = FIRST_SHOW_SECONDS
+	return true
+
+
+## Tests: lets the next start_first_show() open the bar again.
+static func reset_first_show() -> void:
+	_first_show_done = false
+
+
+## Seconds left of the first show (below 0: none running).
+func first_show_left() -> float:
+	return _countdown
+
+
+## Advances the first show's countdown; waits while one of the buttons has
+## the focus or the pointer.
+func step(delta: float) -> void:
+	if _countdown < 0.0:
+		return
+	for button: FlagButton in all_buttons():
+		if button.is_visible_in_tree() and (button.has_focus() or button.is_hovered()):
+			return
+	_countdown -= delta
+	if _countdown <= 0.0:
+		collapse(false)
+
+
+## Disables every button (now and those built later) and takes them out of
+## the focus chain, or gives them back (the title's play data question).
+func set_blocked(blocked: bool) -> void:
+	_blocked = blocked
+	_apply_blocked()
 
 
 ## The compact form's button (null in the row form).
@@ -142,10 +292,13 @@ func opener() -> FlagButton:
 	return _opener
 
 
-## The control to focus first: the active flag of the row, or the opener.
+## The control to focus first: the active flag of the row, the opener, or
+## the folded collapsible form's toggle.
 func focus_target() -> Control:
 	if _opener != null:
 		return _opener
+	if collapsible and not _open:
+		return _toggle
 	for button: FlagButton in _buttons:
 		if button.active:
 			return button
@@ -162,6 +315,11 @@ func choose(code: StringName) -> void:
 		return
 	if popup_open():
 		_popup.hide()
+	if collapsible and _open:
+		collapse(true)
+	if code == I18n.language():
+		language_chosen.emit(code)
+		return
 	var settings: Node = ThemePalette.settings()
 	if settings != null and settings.has_method(&"set_language"):
 		settings.call(&"set_language", code)
@@ -183,6 +341,7 @@ func open_popup() -> void:
 		_popup.popup_hide.connect(_on_popup_hidden)
 		add_child(_popup)
 	_fill(_popup_row, false)
+	_apply_blocked()
 	var window_rect: Rect2 = _opener.get_global_rect()
 	_popup.reset_size()
 	var wanted: Vector2 = _popup.get_contents_minimum_size()
@@ -211,6 +370,7 @@ func _rebuild() -> void:
 			child.queue_free()
 	_buttons.clear()
 	_opener = null
+	_toggle = null
 	if compact:
 		_opener = _make_button(I18n.language(), true)
 		_opener.name = "LanguageButton"
@@ -219,9 +379,48 @@ func _rebuild() -> void:
 		_opener.tooltip_text = I18n.t("Language: %s") % I18n.native_name(I18n.language())
 		_opener.pressed.connect(open_popup)
 		add_child(_opener)
+	elif collapsible:
+		_toggle = _make_button(I18n.language(), true)
+		_toggle.name = "LanguageToggle"
+		_toggle.chevron_dir = Vector2.UP
+		_toggle.accessibility_name = I18n.t("Language")
+		_toggle.accessibility_description = "%s. %s" % [I18n.native_name(I18n.language()), I18n.t("Opens the list of languages.")]
+		_toggle.tooltip_text = I18n.t("Language: %s") % I18n.native_name(I18n.language())
+		_toggle.pressed.connect(open_row)
+		add_child(_toggle)
+		_fill(self, true)
+		_apply_open()
 	else:
 		_fill(self, true)
 	_size_buttons()
+	_apply_blocked()
+
+
+## The collapsible form: the toggle or the six flags.
+func _apply_open() -> void:
+	if not collapsible:
+		return
+	if _toggle != null:
+		_toggle.visible = not _open
+	for button: FlagButton in _buttons:
+		button.visible = _open
+
+
+func _fade_in() -> void:
+	if _fade != null and _fade.is_valid():
+		_fade.kill()
+	modulate.a = 1.0
+	if UiStyle.reduced_motion() or UiStyle.high_contrast() or not is_inside_tree():
+		return
+	modulate.a = 0.0
+	_fade = create_tween()
+	_fade.tween_property(self, ^"modulate:a", 1.0, UiStyle.MOTION_FAST)
+
+
+func _apply_blocked() -> void:
+	for button: FlagButton in all_buttons():
+		button.disabled = _blocked
+		button.focus_mode = Control.FOCUS_NONE if _blocked else Control.FOCUS_ALL
 
 
 func _fill(row: BoxContainer, own_row: bool) -> void:
@@ -270,7 +469,7 @@ func _size_buttons() -> void:
 	var scale: float = clampf(UiStyle.font_scale(), 1.0, 1.5)
 	var flag: Vector2 = (FLAG_BASE * scale).round()
 	var target: float = ThemePalette.MIN_TOUCH_TARGET
-	for button: FlagButton in _buttons + ([_opener] if _opener != null else []):
+	for button: FlagButton in all_buttons():
 		button.flag_size = flag
 		var width: float = flag.x + 14.0 + (flag.y * 0.7 if button.chevron else 0.0)
 		button.custom_minimum_size = Vector2(maxf(target, width), maxf(target, flag.y + 20.0))
@@ -287,5 +486,6 @@ func _on_setting_changed(_key: StringName, _value: Variant) -> void:
 	_size_buttons()
 	for button: FlagButton in _buttons:
 		button.queue_redraw()
-	if _opener != null:
-		_opener.queue_redraw()
+	for extra: FlagButton in [_opener, _toggle]:
+		if extra != null:
+			extra.queue_redraw()
