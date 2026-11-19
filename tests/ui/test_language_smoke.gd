@@ -418,6 +418,23 @@ func _test_rtl_arrows() -> void:
 	settings.call(&"select_tab", 0)
 	await _frames(2)
 
+	# The play data question: its first two buttons share a row, mirrored.
+	await _navigate(&"title")
+	var title: Node = _screen()
+	if not _check(_screen_id() == &"title" and title != null, "the title is open again"):
+		return
+	var consent: Node = title.call(&"show_consent")
+	await _frames(3)
+	var choices: Array = consent.get(&"buttons") if consent != null else []
+	if _check(choices.size() == 3, "the play data question has its three buttons (%d)" % choices.size()):
+		var counts: Control = choices[0]
+		var results: Control = choices[1]
+		_check(counts.is_layout_rtl() and counts.get_global_rect().position.x > results.get_global_rect().position.x, "play data question: the first button is drawn on the right")
+		await _check_arrow(results, &"ui_right", counts, "play data question: Right from the second button moves to the first, drawn on its right")
+		await _check_arrow(counts, &"ui_left", results, "play data question: Left from the first button moves to the second, drawn on its left")
+	# A fresh title, without the question.
+	await _navigate(&"title")
+
 
 # ----------------------------------------------------------------------------
 # "Retry and show my mistakes" in another language

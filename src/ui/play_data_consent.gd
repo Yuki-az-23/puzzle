@@ -197,16 +197,23 @@ func _build() -> void:
 
 
 ## Focus stays among the three buttons: arrows and Tab walk them in a ring.
+## Up, Down, Tab and Shift+Tab follow the order of the buttons; Left and Right
+## follow the drawing, so in a right-to-left language (the row is mirrored)
+## Right still moves to the button drawn on the right (spec 15.22, as in
+## Shell.link_row).
 func _link_focus() -> void:
 	var count: int = buttons.size()
 	for i: int in count:
 		var button: Button = buttons[i]
 		var before: Button = buttons[(i - 1 + count) % count]
 		var after: Button = buttons[(i + 1) % count]
-		for side: StringName in [&"focus_neighbor_left", &"focus_neighbor_top", &"focus_previous"]:
+		var rtl: bool = button.is_layout_rtl()
+		for side: StringName in [&"focus_neighbor_top", &"focus_previous"]:
 			button.set(side, button.get_path_to(before))
-		for side: StringName in [&"focus_neighbor_right", &"focus_neighbor_bottom", &"focus_next"]:
+		for side: StringName in [&"focus_neighbor_bottom", &"focus_next"]:
 			button.set(side, button.get_path_to(after))
+		button.focus_neighbor_left = button.get_path_to(after if rtl else before)
+		button.focus_neighbor_right = button.get_path_to(before if rtl else after)
 
 
 func _apply_look() -> void:
