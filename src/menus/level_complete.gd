@@ -57,12 +57,28 @@ extends Control
 ##     the cells. The arrangement follows window resizes and font scale.
 ##
 ## What went wrong (spec 15.11): the mistakes of THIS attempt, most costly
-## first, each a focusable row with a pictogram, the turn, the place in words
-## and what to try; the "what happened" sentence opens when the row has focus
-## or the pointer (visual spec 4.5) and is always in its accessible name. The
-## pattern you missed (spec 15.17, "MissedPattern" with "PatternStrip") comes
-## after them: operators in order, its name, about how many points, the kind
-## of change, never a cell or a direction; none on 3 stars. A pattern without
+## first, each a focusable card ("Mistake1"...) with a pictogram, the turn and
+## the place in words; the "what happened" sentence shows while the card has
+## focus or the pointer (visual spec 4.5) and is always in its accessible name.
+## The pattern you missed (spec 15.17, "MissedPattern" with "PatternStrip")
+## comes after them: operators in order, its name, about how many points, the
+## kind of change, never a cell or a direction; none on 3 stars.
+##
+## CARDS: the advice of a card (a mistake's "Try: ..." line, node "Try"; the
+## pattern's kind of change, node "PatternChange") is hidden until the player
+## opens that card: a click or tap on it (a press that moved more than
+## TAP_SLOP is a scroll, not a tap), or Confirm (ui_accept) while it has
+## focus. The same again closes it; cards open and close independently
+## (is_card_open(), set_card_open(), toggle_card(), card_rows()). A card with
+## advice ends with a cue line ("Cue"): a chevron drawn in code (pointing
+## right when closed, down when open), CUE_SHOW / CUE_HIDE in the secondary
+## text style and the Confirm keycap, so open / closed is never colour alone.
+## Every card is one focus stop and at least UiStyle.SIZE_TARGET tall. The
+## advice fades in over UiStyle.MOTION_FAST (at once under reduced motion)
+## and the page scrolls to keep the opened card in view. A card without
+## advice has no cue and does not open.
+##
+## A pattern without
 ## operators (a perfect turn, denser particles, an end bonus) shows the
 ## pattern pictogram ("PatternIcon", PATTERN_ICON: a magnifier, a shape no
 ## mistake row uses) instead of the strip, with the same name, points (the
@@ -94,10 +110,17 @@ extends Control
 ##   from the buttons scroll it while it can scroll and Up then reaches the
 ##   tab bar. Page Up/Down always scroll the open page. Escape goes to the
 ##   level select.
+##   Confirm on a focused card opens or closes its advice (see CARDS).
 ## Screen readers: each tab's accessible name is "What went wrong, tab 2 of
 ## 2, selected"; switching tabs is announced; the screen announcement on
-## arrival is the whole result (heading, level, score or reasons, the
-## mistakes most costly first and the pattern).
+## arrival is the result (heading, level, score or reasons, the titles of
+## the mistakes most costly first and the pattern's name and points) and
+## says that each card opens for what to try; it reads no advice. A card's
+## accessible name is its title ("Mistake 1 of 3. ..." with what happened;
+## the pattern's name and points); its accessible description says "Closed"
+## and how to open it, with the keys in words from KeyBindings, or "Open",
+## the advice and how to hide it. A focused card is read as name plus
+## description; opening one announces its advice, closing it says so.
 ##
 ## LOOK: UiStyle type variations and tokens only (PANEL_CHAMFER, PANEL_INSET,
 ## PANEL_ROW / _ACTIVE, BUTTON_PRIMARY, BUTTON_TAB, LABEL_*, HEADER_*); the
@@ -117,6 +140,7 @@ const LevelData := preload("res://src/levels/level_data.gd")
 const MistakePictogram := preload("res://src/ui/mistake_pictogram.gd")
 const WaveClock := preload("res://src/systems/wave_clock.gd")
 const OperatorView := preload("res://src/operators/operator_view.gd")
+const KeyBindings := preload("res://src/systems/key_bindings.gd")
 
 ## Tab ids, in tab-bar order, and their titles.
 const TAB_SUMMARY: StringName = &"summary"
@@ -154,6 +178,16 @@ const STAR_SEC: float = 0.35
 const COUNT_SEC: float = 0.6
 ## One arrow-key scroll step at font scale 1.0, px.
 const SCROLL_STEP: float = 48.0
+## The cue line of a card that opens for its advice (closed / open).
+const CUE_SHOW: String = "Show what to try"
+const CUE_HIDE: String = "Hide what to try"
+## The sentence of the screen announcement that replaces the advice texts.
+const CARDS_HINT: String = "Each card opens for what to try."
+## A pointer press that moved further than this (px) before its release is a
+## drag (scrolling the page), not a tap on the card.
+const TAP_SLOP: float = 12.0
+## Side of the cue's chevron at font scale 1.0, px.
+const CHEVRON_SIDE: float = 12.0
 
 var level_number: int = 0
 var outcome: StringName = GameTypes.OUTCOME_INCOMPLETE
@@ -207,6 +241,13 @@ var _tween: Tween = null
 ## The focusable "What went wrong" entries, in ranked order.
 var _mistake_rows: Array[PanelContainer] = []
 var _pictograms: Array[MistakePictogram] = []
+## The card a pointer press started on, and where (a tap toggles it).
+var _press_row: PanelContainer = null
+var _press_at: Vector2 = Vector2.ZERO
+## The card just opened, scrolled into view once the page is laid out again
+## (after _reveal_frames frames).
+var _reveal_row: PanelContainer = null
+var _reveal_frames: int = 0
 ## The operator pictogram strip of "Pattern you missed" (null without one).
 var _pattern_strip: Control = null
 var _pattern_line: BoxContainer = null
@@ -257,6 +298,10 @@ func _process(delta: float) -> void:
 	# Only the LED breathes; nothing moves under reduced motion or in high
 	# contrast (no glow there), so the redraw is skipped then.
 	_clock += delta
+	if _reveal_row != null:
+		_reveal_frames -= 1
+		if _reveal_frames <= 0:
+			_reveal_card()
 	if _led != null and not UiStyle.reduced_motion() and not UiStyle.high_contrast():
 		_led.queue_redraw()
 		if _current_tab >= 0 and _current_tab < _tabs.size():
@@ -832,14 +877,16 @@ func _build_mistakes(body: VBoxContainer) -> void:
 		body.add_child(gaps)
 
 
-## One entry: pictogram | "Turn 2 - Hit a wall - About 60 points" / what /
-## Try. "What" shows while the row has focus or the pointer.
+## One card: pictogram | "Turn 2 - Hit a wall - About 60 points" / what /
+## Try / cue. "What" shows while the card has focus or the pointer, "Try"
+## only while the card is open (see CARDS in the header).
 func _mistake_row(index: int, total: int, mistake: Dictionary) -> PanelContainer:
 	var row: PanelContainer = PanelContainer.new()
 	row.name = "Mistake%d" % (index + 1)
 	row.theme_type_variation = UiStyle.PANEL_ROW
 	row.focus_mode = Control.FOCUS_ALL
-	row.mouse_filter = Control.MOUSE_FILTER_STOP
+	# PASS: the wheel and a touch drag over a card still scroll the page.
+	row.mouse_filter = Control.MOUSE_FILTER_PASS
 	var line: HBoxContainer = HBoxContainer.new()
 	line.add_theme_constant_override(&"separation", UiStyle.SPACE_3)
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -868,21 +915,186 @@ func _mistake_row(index: int, total: int, mistake: Dictionary) -> PanelContainer
 	if not try_text.is_empty():
 		var tip: Label = _wrapped("Try: " + try_text, UiStyle.LABEL_MUTED)
 		tip.name = "Try"
-		texts.add_child(tip)
+		_add_advice(row, texts, tip)
 	for child: Node in texts.get_children():
 		(child as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.accessibility_name = "Mistake %d of %d. %s" % [index + 1, total, mistake_text(mistake)]
+	row.accessibility_name = "Mistake %d of %d. %s" % [index + 1, total, mistake_title(mistake)]
 	_wire_row(row)
 	return row
 
 
-## Focus and pointer handling shared by the mistake rows and the pattern.
+## Focus and pointer handling shared by the mistake cards and the pattern.
 func _wire_row(row: PanelContainer) -> void:
 	row.focus_entered.connect(_on_row_focus.bind(row))
 	row.focus_exited.connect(_on_row_blur.bind(row))
-	row.mouse_entered.connect(_open_row.bind(row))
+	row.mouse_entered.connect(_show_what.bind(row))
 	row.mouse_exited.connect(_on_row_pointer_left.bind(row))
+	row.gui_input.connect(_on_row_input.bind(row))
 	_mistake_rows.append(row)
+	_refresh_card(row)
+
+
+# ----------------------------------------------------------------------------
+# Cards that open for their advice (see CARDS in the header)
+# ----------------------------------------------------------------------------
+
+## Makes `row` a card that opens: `advice` (its text is what is spoken when
+## the card opens) goes into `texts`, hidden, with the cue line after it.
+func _add_advice(row: PanelContainer, texts: VBoxContainer, advice: Label) -> void:
+	advice.visible = false
+	texts.add_child(advice)
+	var cue: HBoxContainer = HBoxContainer.new()
+	cue.name = "Cue"
+	cue.add_theme_constant_override(&"separation", UiStyle.SPACE_2)
+	texts.add_child(cue)
+	var chevron: Control = Control.new()
+	chevron.name = "Chevron"
+	chevron.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	chevron.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	chevron.draw.connect(_draw_chevron.bind(chevron, row))
+	cue.add_child(chevron)
+	var cue_text: RichTextLabel = Keycap.make_rich_label(_caption_base())
+	cue_text.name = "CueText"
+	cue_text.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	cue.add_child(cue_text)
+	row.set_meta(&"advice_label", advice)
+	row.set_meta(&"advice_chevron", chevron)
+	row.set_meta(&"advice_cue", cue_text)
+	row.set_meta(&"advice_open", false)
+
+
+## The focusable cards of "What went wrong", in order (the mistakes, then
+## the pattern you missed).
+func card_rows() -> Array[PanelContainer]:
+	return _mistake_rows.duplicate()
+
+
+## True when `row` is a card with advice to show.
+func card_has_advice(row: PanelContainer) -> bool:
+	return row != null and is_instance_valid(row) and row.has_meta(&"advice_label")
+
+
+## True while the advice of `row` is shown.
+func is_card_open(row: PanelContainer) -> bool:
+	return card_has_advice(row) and bool(row.get_meta(&"advice_open", false))
+
+
+## Opens the card `row` when it is closed, closes it when it is open.
+func toggle_card(row: PanelContainer) -> void:
+	set_card_open(row, not is_card_open(row))
+
+
+## Shows (`open`) or hides the advice of `row`; the other cards stay as they
+## are. With `announce` the advice (or that it is hidden) is announced. Does
+## nothing for a card without advice or one already in that state.
+func set_card_open(row: PanelContainer, open: bool, announce: bool = true) -> void:
+	if not card_has_advice(row) or is_card_open(row) == open:
+		return
+	row.set_meta(&"advice_open", open)
+	_refresh_card(row)
+	var advice: Label = row.get_meta(&"advice_label")
+	if row.has_meta(&"advice_tween"):
+		var running: Variant = row.get_meta(&"advice_tween")
+		if running is Tween and (running as Tween).is_valid():
+			(running as Tween).kill()
+		row.remove_meta(&"advice_tween")
+	advice.modulate.a = 1.0
+	if open and not Shell.is_reduced_motion() and is_inside_tree():
+		# A short fade, never a flash; the height changes at once.
+		advice.modulate.a = 0.0
+		var fade: Tween = create_tween()
+		fade.tween_property(advice, ^"modulate:a", 1.0, UiStyle.MOTION_FAST)
+		row.set_meta(&"advice_tween", fade)
+	if open:
+		_reveal_row = row
+		_reveal_frames = 2
+	if announce:
+		Shell.announce(advice.text if open else "What to try hidden.")
+
+
+## Brings the look, the cue and the accessible description of `row` in line
+## with its state, the font scale and the contrast mode.
+func _refresh_card(row: PanelContainer) -> void:
+	row.custom_minimum_size = Vector2(0.0, UiStyle.SIZE_TARGET)
+	if not card_has_advice(row):
+		row.accessibility_description = ""
+		return
+	var open: bool = is_card_open(row)
+	var advice: Label = row.get_meta(&"advice_label")
+	advice.visible = open
+	var chevron: Control = row.get_meta(&"advice_chevron")
+	var side: float = roundf(CHEVRON_SIDE * Shell.font_scale())
+	chevron.custom_minimum_size = Vector2(side, side)
+	chevron.queue_redraw()
+	var cue_text: RichTextLabel = row.get_meta(&"advice_cue")
+	Keycap.fill_rich_text(cue_text, "%s {key:%s}" % [CUE_HIDE if open else CUE_SHOW, KeyBindings.ACCEPT],
+			_caption_base(), UiStyle.color(&"text.secondary"))
+	row.accessibility_description = _card_description(row)
+
+
+## "Closed. Press Enter or Space to show what to try." / "Open. Try: ...
+## Press Enter or Space to hide it." ("" for a card without advice).
+func _card_description(row: PanelContainer) -> String:
+	if not card_has_advice(row):
+		return ""
+	var keys: String = KeyBindings.keys_text(KeyBindings.ACCEPT)
+	if not is_card_open(row):
+		if keys.is_empty():
+			return "Closed. Open it to show what to try."
+		return "Closed. Press %s to show what to try." % keys
+	var advice: Label = row.get_meta(&"advice_label")
+	if keys.is_empty():
+		return "Open. %s" % advice.text
+	return "Open. %s Press %s to hide it." % [advice.text, keys]
+
+
+## What a screen reader hears for `row`: its name, then its description.
+func card_spoken(row: PanelContainer) -> String:
+	var text: String = str(row.accessibility_name)
+	var more: String = str(row.accessibility_description)
+	return text if more.is_empty() else "%s %s" % [text, more]
+
+
+## Confirm on the focused card, or a click / tap on it, opens or closes it.
+func _on_row_input(event: InputEvent, row: PanelContainer) -> void:
+	if not card_has_advice(row):
+		return
+	if event.is_action_pressed(&"ui_accept"):
+		row.accept_event()
+		toggle_card(row)
+		return
+	var click: InputEventMouseButton = event as InputEventMouseButton
+	if click == null or click.button_index != MOUSE_BUTTON_LEFT:
+		return
+	if click.pressed:
+		_press_row = row
+		_press_at = click.global_position
+	elif _press_row == row:
+		_press_row = null
+		if click.global_position.distance_to(_press_at) <= TAP_SLOP:
+			toggle_card(row)
+
+
+## Scrolls the open page so the card that was just opened is in view.
+func _reveal_card() -> void:
+	var row: PanelContainer = _reveal_row
+	_reveal_row = null
+	var scroll: ScrollContainer = _open_page()
+	if row != null and is_instance_valid(row) and scroll != null and scroll.is_ancestor_of(row) and is_card_open(row):
+		scroll.ensure_control_visible(row)
+
+
+## The cue's chevron: pointing right on a closed card, down on an open one.
+func _draw_chevron(chevron: Control, row: PanelContainer) -> void:
+	var side: float = minf(chevron.size.x, chevron.size.y)
+	var centre: Vector2 = chevron.size * 0.5
+	var reach: float = side * 0.34
+	var points: PackedVector2Array = PackedVector2Array()
+	if is_card_open(row):
+		points = PackedVector2Array([centre + Vector2(-reach, -reach * 0.5), centre + Vector2(0.0, reach * 0.5), centre + Vector2(reach, -reach * 0.5)])
+	else:
+		points = PackedVector2Array([centre + Vector2(-reach * 0.5, -reach), centre + Vector2(reach * 0.5, 0.0), centre + Vector2(-reach * 0.5, reach)])
+	chevron.draw_polyline(points, UiStyle.color(&"text.secondary"), maxf(2.0, side / 6.0), true)
 
 
 ## "Turn 2 - Hit a wall - About 60 points" (the parts that exist).
@@ -899,9 +1111,14 @@ static func _mistake_head(mistake: Dictionary) -> String:
 	return " - ".join(parts)
 
 
+## The title of one mistake as spoken (head, what), without its advice.
+static func mistake_title(mistake: Dictionary) -> String:
+	return ("%s. %s" % [_mistake_head(mistake), str(mistake.get("what", ""))]).strip_edges()
+
+
 ## One mistake as one spoken sentence group (head, what, try).
 static func mistake_text(mistake: Dictionary) -> String:
-	var text: String = "%s. %s" % [_mistake_head(mistake), str(mistake.get("what", ""))]
+	var text: String = mistake_title(mistake)
 	var try_text: String = str(mistake.get("try", ""))
 	if not try_text.is_empty():
 		text += " Try: " + try_text
@@ -914,26 +1131,26 @@ func _icon_side() -> float:
 
 func _on_row_focus(row: PanelContainer) -> void:
 	row.theme_type_variation = UiStyle.PANEL_ROW_ACTIVE
-	_open_row(row, true)
+	_show_what(row, true)
 	Shell.notify_focus()
 	if not Shell._silent_focus:
-		Shell.announce(row.accessibility_name)
+		Shell.announce(card_spoken(row))
 
 
 func _on_row_blur(row: PanelContainer) -> void:
 	row.theme_type_variation = UiStyle.PANEL_ROW
-	_open_row(row, false)
+	_show_what(row, false)
 
 
 func _on_row_pointer_left(row: PanelContainer) -> void:
-	_open_row(row, row.has_focus())
+	_show_what(row, row.has_focus())
 
 
-## Shows or hides the "what happened" line of a mistake row.
-func _open_row(row: PanelContainer, open: bool = true) -> void:
+## Shows or hides the "what happened" line of a mistake card.
+func _show_what(row: PanelContainer, shown: bool = true) -> void:
 	var what: Variant = row.get_meta(&"what_label") if row.has_meta(&"what_label") else null
 	if what is Label and is_instance_valid(what):
-		(what as Label).visible = open
+		(what as Label).visible = shown
 
 
 func _has_mistakes() -> bool:
@@ -968,15 +1185,16 @@ func _pattern_sequence() -> Array[int]:
 	return sequence
 
 
-## One focusable entry: pictograms | "Pattern you missed" / name / points /
-## change. Joins the mistake entries for Up/Down.
+## One focusable card: pictograms | "Pattern you missed" / name / points /
+## change / cue. The change is its advice: shown only while the card is open
+## (see CARDS in the header). Joins the mistake cards for Up/Down.
 func _build_pattern(body: VBoxContainer) -> void:
 	var pattern: Dictionary = analysis.get("pattern", {})
 	var row: PanelContainer = PanelContainer.new()
 	row.name = "MissedPattern"
 	row.theme_type_variation = UiStyle.PANEL_ROW
 	row.focus_mode = Control.FOCUS_ALL
-	row.mouse_filter = Control.MOUSE_FILTER_STOP
+	row.mouse_filter = Control.MOUSE_FILTER_PASS
 	body.add_child(row)
 	# Strip beside the text; above it at large font scales (_restyle()).
 	var line: BoxContainer = BoxContainer.new()
@@ -1024,14 +1242,25 @@ func _build_pattern(body: VBoxContainer) -> void:
 	if not change.is_empty():
 		var change_label: Label = _wrapped(change, UiStyle.LABEL_MUTED)
 		change_label.name = "PatternChange"
-		texts.add_child(change_label)
+		_add_advice(row, texts, change_label)
 	for child: Node in texts.get_children():
 		(child as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.accessibility_name = _pattern_spoken()
+	row.accessibility_name = _pattern_title()
 	_wire_row(row)
 
 
-## The block as one sentence for screen readers.
+## The block's title for screen readers: its name and points, without the
+## kind of change (the advice, heard when the card is opened).
+func _pattern_title() -> String:
+	var pattern: Dictionary = analysis.get("pattern", {})
+	var text: String = _pattern_spoken()
+	var change: String = str(pattern.get("change", ""))
+	if not change.is_empty() and text.ends_with(change):
+		text = text.trim_suffix(change).strip_edges()
+	return text
+
+
+## The whole block (title and change) as one sentence for screen readers.
 func _pattern_spoken() -> String:
 	var pattern: Dictionary = analysis.get("pattern", {})
 	var text: String = str(pattern.get("text", ""))
@@ -1527,6 +1756,9 @@ func _restyle() -> void:
 			icon.color = UiStyle.color(token)
 			icon.custom_minimum_size = Vector2(_icon_side(), _icon_side())
 	_size_pattern_strip()
+	for row: PanelContainer in _mistake_rows:
+		if is_instance_valid(row):
+			_refresh_card(row)
 	_panel.queue_redraw()
 
 
@@ -1710,14 +1942,18 @@ func _announcement() -> String:
 		elif _has_mistakes():
 			text += " " + _mistakes_announcement()
 		if _has_pattern():
-			text += " " + _pattern_spoken()
+			text += " " + _pattern_title()
+		if _has_advice():
+			text += " " + CARDS_HINT
 		return text
 	var failure: Dictionary = explain_failure(outcome, summary, _limits())
 	var parts: PackedStringArray = PackedStringArray([str(failure.get("heading", "")) + ".", _level_title() + ".", str(failure.get("lead", ""))])
 	if _has_mistakes():
 		parts.append(_mistakes_announcement())
 		if _has_pattern():
-			parts.append(_pattern_spoken())
+			parts.append(_pattern_title())
+		if _has_advice():
+			parts.append(CARDS_HINT)
 		return " ".join(parts)
 	var reasons: Array = failure.get("reasons", [])
 	for reason: Variant in reasons:
@@ -1726,11 +1962,26 @@ func _announcement() -> String:
 	for tip: Variant in tips:
 		parts.append(str(tip))
 	if _has_pattern():
-		parts.append(_pattern_spoken())
+		parts.append(_pattern_title())
+	if _has_advice():
+		parts.append(CARDS_HINT)
 	return " ".join(parts)
 
 
-## "What went wrong, most costly first. 1: ... 2: ... And 2 more smaller mistakes."
+## True when a mistake or the pattern shown has advice behind its card.
+func _has_advice() -> bool:
+	var mistakes: Array = analysis.get("mistakes", [])
+	for mistake: Variant in mistakes:
+		if mistake is Dictionary and not str((mistake as Dictionary).get("try", "")).is_empty():
+			return true
+	if _has_pattern():
+		var pattern: Dictionary = analysis.get("pattern", {})
+		return not str(pattern.get("change", "")).is_empty()
+	return false
+
+
+## "What went wrong, most costly first. 1: ... 2: ... And 2 more smaller
+## mistakes." The titles only: the advice is behind each card.
 func _mistakes_announcement() -> String:
 	var parts: PackedStringArray = PackedStringArray(["What went wrong, most costly first."])
 	var star_text: String = str(analysis.get("star_line", ""))
@@ -1738,7 +1989,7 @@ func _mistakes_announcement() -> String:
 		parts.append(star_text)
 	var mistakes: Array = analysis.get("mistakes", [])
 	for i: int in mistakes.size():
-		parts.append("%d: %s" % [i + 1, mistake_text(mistakes[i])])
+		parts.append("%d: %s" % [i + 1, mistake_title(mistakes[i])])
 	var more_text: String = str(analysis.get("more_text", ""))
 	if not more_text.is_empty():
 		parts.append(more_text)

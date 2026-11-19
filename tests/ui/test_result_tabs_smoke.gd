@@ -24,6 +24,15 @@ extends SceneTree
 ## failure whose pattern has no points (level 19's natural start) shows no
 ## points line. No mistake row ever shares the pattern's pictogram, and no
 ## mistake row's advice is repeated in the pattern's accessible name.
+## The cards (spec 15.11): every mistake card and the pattern block are closed
+## by default (advice hidden, a cue that says how to open it, at least 44 px
+## tall), a click opens one (taller, the advice shown, announced and in the
+## accessible description), Confirm on the focused card closes and opens it,
+## the other cards keep their state, the accessible name never holds the
+## advice and the opening announcement reads no advice; with every card open
+## the screen still fits, also at font scale 2.0 in both contrast modes; the
+## advice fades in without reduced motion and shows at once with it, and the
+## page scrolls an opened card into view.
 ## A check also fails when the engine logs an error. Exit code = number of
 ## failed checks (max 100). Progress and settings go to scratch files; the
 ## player's files are never written.
@@ -32,11 +41,12 @@ const GameSession := preload("res://src/systems/game_session.gd")
 const AttemptAnalysis := preload("res://src/systems/attempt_analysis.gd")
 const MissedPattern := preload("res://src/systems/missed_pattern.gd")
 const MistakePictogram := preload("res://src/ui/mistake_pictogram.gd")
+const KeyBindings := preload("res://src/systems/key_bindings.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://test_result_tabs_save.cfg"
 const SCRATCH_SETTINGS: String = "user://test_result_tabs_settings.cfg"
-const WATCHDOG_SEC: float = 90.0
+const WATCHDOG_SEC: float = 150.0
 const BUTTONS: Array[String] = ["NextButton", "RetryButton", "LevelSelectButton", "RetryMistakesButton"]
 
 
@@ -72,6 +82,8 @@ var _real_save_path: String = ""
 var _done: bool = false
 ## True for the second pass, on a 960x540 window.
 var _compact: bool = false
+## The last text sent to GameEvents.announce.
+var _announced: String = ""
 
 
 func _initialize() -> void:
@@ -128,6 +140,7 @@ func _run() -> void:
 	_settings.set("settings_path", SCRATCH_SETTINGS)
 	_settings.call("load_from_disk")
 	_settings.call("set_reduced_motion", true)
+	_events.connect(&"announce", func(text: String) -> void: _announced = text)
 
 	# The design size (headless windows start square).
 	root.size = Vector2i(1280, 720)
@@ -139,6 +152,7 @@ func _run() -> void:
 	await _frames(4)
 
 	await _test_failure_with_analysis()
+	await _test_cards()
 	await _test_failure_without_analysis()
 	await _test_three_star_win()
 	await _test_pattern_without_operators()
@@ -151,6 +165,7 @@ func _run() -> void:
 	_check(root.get_visible_rect().size == Vector2(960, 540), "the view is 960x540 (%s)" % str(root.get_visible_rect().size))
 	_compact = true
 	await _test_failure_with_analysis()
+	await _test_cards()
 	await _test_failure_without_analysis()
 	await _test_three_star_win()
 	await _test_pattern_without_operators()
@@ -237,6 +252,55 @@ func _ctrl_tab(shift: bool = false) -> void:
 		event.pressed = pressed
 		root.push_input(event)
 	await _frames(2)
+
+
+## A left click (press and release) in the middle of `control`.
+func _click(control: Control) -> void:
+	var at: Vector2 = control.get_global_rect().get_center()
+	for pressed: bool in [true, false]:
+		var event: InputEventMouseButton = InputEventMouseButton.new()
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.pressed = pressed
+		event.position = at
+		event.global_position = at
+		root.push_input(event)
+	await _frames(3)
+
+
+## The cards of the open result screen (the mistakes, then the pattern).
+func _cards() -> Array:
+	var screen: Control = _screen()
+	return screen.call(&"card_rows") if screen != null else []
+
+
+## Opens every card of the open result screen.
+func _open_all_cards() -> void:
+	var screen: Control = _screen()
+	for card: Variant in _cards():
+		screen.call(&"set_card_open", card, true, false)
+	await _frames(4)
+
+
+func _all_cards_open() -> bool:
+	var screen: Control = _screen()
+	var cards: Array = _cards()
+	for card: Variant in cards:
+		if bool(screen.call(&"card_has_advice", card)) and not bool(screen.call(&"is_card_open", card)):
+			return false
+	return not cards.is_empty()
+
+
+## The label of `card` that holds its advice ("Try", or "PatternChange").
+func _advice_label(card: Control) -> Label:
+	var label: Label = card.find_child("Try", true, false) as Label
+	if label == null:
+		label = card.find_child("PatternChange", true, false) as Label
+	return label
+
+
+func _cue_text(card: Control) -> String:
+	var cue: Control = card.find_child("CueText", true, false) as Control
+	return str(cue.accessibility_name) if cue != null and cue.is_visible_in_tree() else ""
 
 
 func _failed_session(level_number: int) -> GameSession:
@@ -401,6 +465,157 @@ func _test_failure_with_analysis() -> void:
 	_check(_focus_name() == "Tab_mistakes", "Up from the first mistake returns to the tab (got %s)" % _focus_name())
 
 
+## The mistake cards (spec 15.11): closed by default, a click opens one,
+## Confirm on the focused card closes and opens it, the others keep their
+## state, and the screen reader texts follow.
+func _test_cards() -> void:
+	_section("mistake cards open for what to try")
+	var session: GameSession = _failed_session(1)
+	var params: Dictionary = _params(session, true)
+	await _navigate(&"level_complete", params)
+	var screen: Control = _screen()
+	if screen == null:
+		_check(false, "the result screen is shown")
+		return
+	var where: String = " at 960x540" if _compact else ""
+	var mistakes: Array = (params["analysis"] as Dictionary).get("mistakes", [])
+	var cards: Array = _cards()
+	_check(not mistakes.is_empty() and cards.size() >= mistakes.size(), "one card per mistake (%d for %d)%s" % [cards.size(), mistakes.size(), where])
+	if mistakes.is_empty() or cards.is_empty():
+		return
+	var keys: String = KeyBindings.keys_text(&"ui_accept")
+	_check(not keys.is_empty(), "the Confirm action has keys to name ('%s')" % keys)
+	# Closed by default: no advice on screen, a cue, 44 px, one focus stop.
+	var all_closed: bool = true
+	var no_advice_in_names: bool = true
+	var with_advice: int = 0
+	for card: Variant in cards:
+		var row: Control = card
+		var advice: Label = _advice_label(row)
+		if advice == null:
+			continue
+		with_advice += 1
+		if advice.is_visible_in_tree() or bool(screen.call(&"is_card_open", row)) or not _cue_text(row).begins_with("Show what to try"):
+			all_closed = false
+			print("          %s: advice shown %s, cue '%s'" % [row.name, advice.is_visible_in_tree(), _cue_text(row)])
+		if row.size.y < 43.5 or row.focus_mode != Control.FOCUS_ALL:
+			all_closed = false
+			print("          %s is %.0f px tall" % [row.name, row.size.y])
+		if str(row.accessibility_name).contains(advice.text):
+			no_advice_in_names = false
+		var chevron: Control = row.find_child("Chevron", true, false) as Control
+		if chevron == null or not chevron.is_visible_in_tree() or chevron.size.x < 8.0:
+			all_closed = false
+			print("          %s has no chevron" % row.name)
+	_check(with_advice >= 1 and all_closed, "all %d cards with advice are closed, with a cue and a chevron, at least 44 px tall%s" % [with_advice, where])
+	_check(no_advice_in_names, "no card's accessible name holds its advice%s" % where)
+	var announcement: String = str(screen.call(&"_announcement"))
+	var silent: bool = announcement.contains("Each card opens for what to try.")
+	for mistake: Variant in mistakes:
+		var try_text: String = str((mistake as Dictionary).get("try", ""))
+		if not try_text.is_empty() and announcement.contains(try_text):
+			silent = false
+		if not announcement.contains(str((mistake as Dictionary).get("label", "@"))):
+			silent = false
+	_check(silent, "the opening announcement reads the titles, no advice, and says the cards open%s" % where)
+
+	var first: Control = _find("Mistake1") as Control
+	var tip: Label = _advice_label(first) if first != null else null
+	_check(first != null and tip != null, "the first mistake has advice")
+	if first == null or tip == null:
+		return
+	var name_before: String = str(first.accessibility_name)
+	_check(name_before.begins_with("Mistake 1 of %d. " % mistakes.size()), "the card's name is its title ('%s')" % name_before)
+	var closed_text: String = str(first.accessibility_description)
+	_check(closed_text == "Closed. Press %s to show what to try." % keys, "the closed card says how to open it ('%s')" % closed_text)
+	# Measured with the focus on it (the focus alone shows what happened).
+	first.grab_focus()
+	await _frames(3)
+	_check(not tip.is_visible_in_tree(), "the focus alone does not show the advice")
+	var closed_height: float = first.size.y
+
+	# A click opens it.
+	_announced = ""
+	await _click(first)
+	_check(bool(screen.call(&"is_card_open", first)) and tip.is_visible_in_tree() and tip.text.begins_with("Try: "), "a click opens the card and shows the advice%s" % where)
+	_check(first.size.y > closed_height + 1.0, "the open card is taller (%.0f, closed %.0f)%s" % [first.size.y, closed_height, where])
+	_check(_cue_text(first).begins_with("Hide what to try"), "the open card shows the reverse cue ('%s')" % _cue_text(first))
+	_check(_announced.contains(tip.text), "opening announces the advice ('%s')" % _announced)
+	var open_text: String = str(first.accessibility_description)
+	_check(open_text != closed_text and open_text == "Open. %s Press %s to hide it." % [tip.text, keys], "the open card's description holds the advice ('%s')" % open_text)
+	_check(str(first.accessibility_name) == name_before, "the card's name stays the title")
+	var others_closed: bool = true
+	for card: Variant in cards:
+		if card != first and bool(screen.call(&"is_card_open", card)):
+			others_closed = false
+	_check(others_closed, "opening one card leaves the others closed")
+	_check_fits("with one card open")
+
+	# Confirm on the focused card closes it, and opens it again.
+	_check(root.gui_get_focus_owner() == first, "the clicked card has the focus (got %s)" % _focus_name())
+	first.grab_focus()
+	await _frames(2)
+	await _tap(&"ui_accept")
+	_check(not bool(screen.call(&"is_card_open", first)) and not tip.is_visible_in_tree(), "Confirm on the focused card closes it")
+	_check(str(first.accessibility_description) == closed_text and absf(first.size.y - closed_height) < 1.0, "it is closed as before (%.0f px, '%s')" % [first.size.y, first.accessibility_description])
+	_check(_announced == "What to try hidden.", "closing is announced ('%s')" % _announced)
+	await _tap(&"ui_accept")
+	_check(bool(screen.call(&"is_card_open", first)) and tip.is_visible_in_tree() and _announced.contains(tip.text), "Confirm opens it again and announces the advice")
+	_check(_focus_name() == "Mistake1", "the focus stays on the card (got %s)" % _focus_name())
+
+	# A second card opens beside the first; closing one keeps the other.
+	var second: Control = null
+	for card: Variant in cards:
+		if card != first and _advice_label(card as Control) != null:
+			second = card
+			break
+	if second != null:
+		await _tap(&"ui_down")
+		var focused: Control = root.gui_get_focus_owner()
+		_check(focused != null and focused != first and cards.has(focused), "Down moves to the next card (got %s)" % _focus_name())
+		_check(_announced.contains("Closed. Press %s" % keys), "a focused closed card is read with how to open it ('%s')" % _announced)
+		second = focused if focused != null and _advice_label(focused) != null else second
+		second.grab_focus()
+		await _frames(2)
+		await _tap(&"ui_accept")
+		_check(bool(screen.call(&"is_card_open", second)) and bool(screen.call(&"is_card_open", first)), "a second card opens and the first stays open")
+		await _tap(&"ui_accept")
+		_check(not bool(screen.call(&"is_card_open", second)) and bool(screen.call(&"is_card_open", first)), "closing it leaves the first open")
+	else:
+		print("  note  level 1's failure has one card with advice: the second-card checks are skipped")
+
+	# Without reduced motion the advice fades in (it starts transparent: no
+	# flash) and ends fully shown; with it, it is there at once.
+	screen.call(&"set_card_open", first, false, false)
+	screen.call(&"set_card_open", first, true, false)
+	_check(is_equal_approx(tip.modulate.a, 1.0), "under reduced motion the advice shows at once")
+	_settings.call("set_reduced_motion", false)
+	screen.call(&"set_card_open", first, false, false)
+	screen.call(&"set_card_open", first, true, false)
+	_check(tip.visible and tip.modulate.a < 0.5, "otherwise the advice starts a fade (alpha %.2f)" % tip.modulate.a)
+	await create_timer(0.4).timeout
+	_check(is_equal_approx(tip.modulate.a, 1.0), "and the fade ends fully shown (alpha %.2f)" % tip.modulate.a)
+	_settings.call("set_reduced_motion", true)
+	await _frames(2)
+
+	# Every card open: the page scrolls on its own, the screen still fits.
+	await _open_all_cards()
+	_check(_all_cards_open(), "every card is open")
+	_check_fits("with every card open")
+	# The opened card is scrolled into view.
+	var page: ScrollContainer = _find("Scroll") as ScrollContainer
+	var last: Control = cards[cards.size() - 1]
+	screen.call(&"set_card_open", last, false, false)
+	page.scroll_vertical = 0
+	await _frames(2)
+	screen.call(&"set_card_open", last, true, false)
+	await _frames(5)
+	_check(page.get_global_rect().grow(1.0).encloses(last.get_global_rect()) or last.size.y > page.size.y,
+			"the page scrolls the opened card into view%s" % where)
+	var retry: Control = _find("RetryMistakesButton") as Control
+	_check(retry != null and retry.is_visible_in_tree(), "'Retry and show my mistakes' is still offered")
+
+
 func _test_failure_without_analysis() -> void:
 	_section("failure without an analysis")
 	var session: GameSession = _failed_session(1)
@@ -478,7 +693,16 @@ func _check_pattern_block(where: String, pattern: Dictionary, with_points: bool 
 	else:
 		_check(points == null, "no points line for a pattern without points %s" % where)
 	var change: Label = row.find_child("PatternChange", true, false) as Label
-	_check(change != null and change.text == str(pattern.get("change", "")), "the change is shown %s ('%s')" % [where, change.text if change != null else "?"])
+	var screen: Control = _screen()
+	if change != null and not bool(screen.call(&"is_card_open", row)):
+		_check(not change.is_visible_in_tree() and _cue_text(row).begins_with("Show what to try"),
+				"the pattern's change is hidden until the block is opened %s (cue '%s')" % [where, _cue_text(row)])
+		_check(not str(row.accessibility_name).contains(change.text), "the block's name does not hold the change %s" % where)
+		screen.call(&"set_card_open", row, true)
+		await _frames(3)
+		_check(_announced == change.text, "opening the block announces the change %s ('%s')" % [where, _announced])
+	_check(change != null and change.is_visible_in_tree() and change.text == str(pattern.get("change", "")), "the change is shown %s ('%s')" % [where, change.text if change != null else "?"])
+	_check(change != null and str(row.accessibility_description).begins_with("Open. " + change.text), "the open block's description holds the change %s ('%s')" % [where, row.accessibility_description])
 	_check(str(row.accessibility_name).begins_with("Pattern you missed: %s" % name), "the accessible name ('%s')" % row.accessibility_name)
 	var view: Rect2 = root.get_visible_rect()
 	_check(row.get_global_rect().size.x <= view.size.x + 1.0, "the block is no wider than the window %s" % where)
@@ -500,11 +724,28 @@ func _test_pattern_without_operators() -> void:
 		_check(false, "the result screen is shown")
 		return
 	_check(screen.call(&"current_tab") == &"mistakes", "a 2-star win opens on What went wrong")
-	_check_pattern_block("at font scale 1.0", pattern)
+	await _check_pattern_block("at font scale 1.0", pattern)
 	_check_fits("with a pattern without operators")
 	var announcement: String = str(screen.call(&"_announcement"))
-	_check(announcement.contains(str(pattern.get("text", "@"))) and not announcement.contains("Make turn 3 perfect"),
-			"the announcement does not repeat the perfect-turn advice")
+	var pattern_title: String = str(pattern.get("text", "@")).trim_suffix(str(pattern.get("change", ""))).strip_edges()
+	_check(announcement.contains(pattern_title) and not announcement.contains("Make turn 3 perfect"),
+			"the announcement names the pattern ('%s') and does not repeat the perfect-turn advice" % pattern_title)
+	_check(not announcement.contains(str(pattern.get("change", "@"))) and announcement.ends_with("Each card opens for what to try."),
+			"the announcement leaves the pattern's change to its card")
+	# The block opens and closes with Confirm like a mistake card.
+	var block: Control = _find("MissedPattern") as Control
+	var change: Label = _advice_label(block) if block != null else null
+	if block != null and change != null:
+		block.grab_focus()
+		await _frames(2)
+		await _tap(&"ui_accept")
+		_check(not change.is_visible_in_tree() and str(block.accessibility_description).begins_with("Closed."),
+				"Confirm closes the focused pattern block ('%s')" % block.accessibility_description)
+		await _tap(&"ui_accept")
+		_check(change.is_visible_in_tree() and _announced == change.text, "Confirm opens it again and announces the change ('%s')" % _announced)
+		await _open_all_cards()
+		_check(_all_cards_open(), "every card is open")
+		_check_fits("with a pattern and every card open")
 
 
 ## The other kinds without operators, once each: denser particles and fewer
@@ -537,13 +778,22 @@ func _test_other_pattern_kinds() -> void:
 		await _frames(2)
 		var where: String = "for '%s'" % str(case[0])
 		if (pattern.get("sequence", []) as Array).is_empty():
-			_check_pattern_block(where, pattern, bool(case[2]))
+			await _check_pattern_block(where, pattern, bool(case[2]))
 		else:
 			var row: Control = _find("MissedPattern") as Control
 			_check(row != null and row.is_visible_in_tree() and row.find_child("PatternStrip", true, false) != null, "the strip is shown %s" % where)
 			_check(row != null and row.find_child("PatternPoints", true, false) == null, "no points line without points %s" % where)
-			_check(row != null and str(row.accessibility_name) == str(pattern.get("text", "")) and not str(row.accessibility_name).contains("more points"),
-					"the accessible name has no points %s ('%s')" % [where, row.accessibility_name if row != null else "?"])
+			# The name is the title; the change follows once the block is open:
+			# together they are the pattern's whole spoken text.
+			if row != null:
+				_screen().call(&"set_card_open", row, true)
+				await _frames(3)
+			var change: Label = _advice_label(row) if row != null else null
+			var whole: String = ("%s %s" % [row.accessibility_name, change.text if change != null else ""]).strip_edges() if row != null else "?"
+			_check(row != null and whole == str(pattern.get("text", "")) and not whole.contains("more points"),
+					"the accessible name and the opened change have no points %s ('%s')" % [where, whole])
+			_check(row != null and change != null and change.is_visible_in_tree() and str(row.accessibility_description).contains(change.text),
+					"the opened block shows and describes its change %s" % where)
 		_check_fits(where)
 
 
@@ -560,6 +810,11 @@ func _test_large_font_and_contrast() -> void:
 		_check(false, "the result screen is shown")
 		return
 	_check_fits("at font scale 2.0 in high contrast")
+	for card: Variant in _cards():
+		_check((card as Control).size.y >= 43.5, "the closed card %s is at least 44 px tall at font scale 2.0 (%.0f)" % [(card as Control).name, (card as Control).size.y])
+	await _open_all_cards()
+	_check(_all_cards_open(), "every card is open at font scale 2.0 in high contrast")
+	_check_fits("with every card open at font scale 2.0 in high contrast")
 	await _ctrl_tab()
 	await _frames(2)
 	_check(screen.call(&"current_tab") == &"summary", "Ctrl+Tab still switches")
@@ -571,11 +826,16 @@ func _test_large_font_and_contrast() -> void:
 	await _navigate(&"level_complete", win)
 	await _frames(3)
 	_check_fits("on a 2-star win at font scale 2.0")
+	await _open_all_cards()
+	_check_fits("on a 2-star win with every card open at font scale 2.0")
 	var perfect: Dictionary = _params(_perfect_turn_session(), true)
 	await _navigate(&"level_complete", perfect)
 	await _frames(3)
-	_check_pattern_block("at font scale 2.0", (perfect["analysis"] as Dictionary).get("pattern", {}))
+	await _check_pattern_block("at font scale 2.0", (perfect["analysis"] as Dictionary).get("pattern", {}))
 	_check_fits("with a pattern without operators at font scale 2.0")
+	await _open_all_cards()
+	_check(_all_cards_open(), "every card and the pattern are open at font scale 2.0")
+	_check_fits("with the pattern and every card open at font scale 2.0")
 	# Normal contrast too (the tab bar and its separations set the width):
 	# a failure on both tabs and a 2-star win.
 	_settings.call(&"set_high_contrast", false)
@@ -585,6 +845,9 @@ func _test_large_font_and_contrast() -> void:
 	screen = _screen()
 	if screen != null:
 		_check_fits("on a failure's What went wrong at font scale 2.0 in normal contrast")
+		await _open_all_cards()
+		_check(_all_cards_open(), "every card is open at font scale 2.0 in normal contrast")
+		_check_fits("with every card open at font scale 2.0 in normal contrast")
 		screen.call(&"open_tab", &"summary")
 		await _frames(3)
 		_check_fits("on a failure's Summary at font scale 2.0 in normal contrast")
