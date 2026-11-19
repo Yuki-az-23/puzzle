@@ -2581,7 +2581,7 @@ static func _describe_zone(zone: Dictionary) -> String:
 	var accepts: Variant = zone.get("accepts", [])
 	if accepts is Array:
 		var accept_list: Array = accepts
-		if accept_list.is_empty() or accept_list.size() >= GameTypes.PARTICLE_TYPE_NAMES.size():
+		if accept_list.is_empty() or accept_list.size() >= GameTypes.PARTICLE_TYPE_COUNT:
 			return I18n.t("%s (accepts any type)") % where
 		var names: PackedStringArray = PackedStringArray()
 		for type: Variant in accept_list:

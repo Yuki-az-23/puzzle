@@ -38,7 +38,7 @@ func test_particle_type_conversion() -> void:
 	assert_eq(GameTypes.particle_type_from_name("Yellow"), YELLOW)
 	assert_eq(GameTypes.particle_type_from_name("purple"), -1)
 	assert_eq(GameTypes.particle_type_key(GREEN), "green")
-	assert_eq(GameTypes.particle_type_name(GREEN), "Green")
+	assert_eq(GameTypes.particle_type_name(GREEN), "Resonance")
 	assert_eq(GameTypes.particle_type_key(9), "")
 
 
@@ -98,7 +98,7 @@ func test_shapes_are_distinct_per_type() -> void:
 	assert_eq(GameTypes.particle_shape(BLUE), &"square")
 	assert_eq(GameTypes.particle_shape(GREEN), &"triangle")
 	assert_eq(GameTypes.particle_shape(YELLOW), &"diamond")
-	assert_eq(GameTypes.describe_particle(RED, 5, DRIFTING), "Red circle particle, density 5, drifting")
+	assert_eq(GameTypes.describe_particle(RED, 5, DRIFTING), "Amplitude circle particle, density 5, drifting")
 
 
 func test_speed_for_state() -> void:

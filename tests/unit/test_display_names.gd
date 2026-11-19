@@ -54,7 +54,9 @@ const ONE_WORD_INTERNAL: Dictionary = {
 	"res://src/systems/game_types.gd": ["Adder", "Subtractor", "Multiplier", "Divider"],
 }
 ## The display names: only names.gd may write them in a string.
-const DISPLAY_NAMES: Array[String] = ["Kin", "Tide", "Echo", "Prism", "Basis", "Overlord", "Equilibrium"]
+const DISPLAY_NAMES: Array[String] = ["Kin", "Tide", "Echo", "Prism", "Basis", "Overlord", "Equilibrium",
+	"Amplitude", "Frequency", "Resonance", "Decay", "Emitter", "Observer", "Barrier",
+	"Hum", "Surge", "Feedback", "Undertow", "Stillness"]
 ## The one script that spells them.
 const NAMES_SCRIPT: String = "res://src/systems/names.gd"
 ## Words of the working names' arithmetic that a world's name must not carry.
@@ -126,6 +128,14 @@ func test_names_table() -> void:
 	assert_eq(Names.BASIS, "Basis")
 	assert_eq(Names.OVERLORD, "Overlord")
 	assert_eq(Names.EQUILIBRIUM, "Equilibrium")
+	assert_eq(Names.PARTICLES, ["Amplitude", "Frequency", "Resonance", "Decay"] as Array[String])
+	assert_eq(Names.PARTICLES.size(), GameTypes.PARTICLE_TYPE_COUNT)
+	assert_eq(Names.particle(GameTypes.ParticleType.GREEN), "Resonance")
+	assert_eq(Names.particle_letter(GameTypes.ParticleType.YELLOW), "D")
+	assert_eq(Names.particle(9), "?")
+	assert_eq([Names.EMITTER, Names.OBSERVER, Names.BARRIER], ["Emitter", "Observer", "Barrier"])
+	assert_eq(Names.WORLDS, ["Hum", "Surge", "Feedback", "Undertow", "Stillness"] as Array[String])
+	assert_eq(GameTypes.describe_particle(GameTypes.ParticleType.RED, 5, GameTypes.ParticleState.DRIFTING), "Amplitude circle particle, density 5, drifting")
 	assert_eq(Names.OPERATORS.size(), GameTypes.OP_TYPE_COUNT)
 	assert_eq(Names.OPERATOR_SIGNS, GameTypes.OP_SYMBOLS, "the signs are the game's symbols")
 	assert_eq(Names.operator(ADDER), "Kin")
@@ -204,7 +214,8 @@ func test_world_names_do_not_carry_the_working_names() -> void:
 		_expect_clean(world_name, "world %d" % world)
 		for word: String in WORLD_OLD_WORDS:
 			assert_false(world_name.to_lower().contains(word), "world %d is named after the working name of an operator: %s" % [world, world_name])
-	assert_eq(levels.world_name(5), Names.EQUILIBRIUM)
+	assert_eq(levels.world_name(5), "Stillness")
+	assert_ne(levels.world_name(5), Names.EQUILIBRIUM, "world 5 is no longer the band's name")
 	levels.free()
 
 

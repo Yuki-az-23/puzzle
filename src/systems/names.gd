@@ -16,6 +16,11 @@ extends RefCounted
 ##     Names.OVERLORD / Names.BASIS        -> the two ends of the chaos gauge
 ##     Names.EQUILIBRIUM                   -> its middle band ("the %s zone")
 ##     Names.gauge_ends(95, 5)             -> "Overlord at 95 and above, Basis at 5 and below."
+##     Names.particle(type)                -> "Amplitude" (GameTypes.ParticleType: red, blue, green, yellow)
+##     Names.particle_letter(type)         -> "A"
+##     Names.particle_phrase(type)         -> "Amplitude circle"
+##     Names.EMITTER(S) / OBSERVER(S) / BARRIER(S) -> the board pieces
+##     Names.WORLDS[i]                     -> "Hum" ... "Stillness" (show with I18n.t())
 ##
 ## Contract:
 ## - These are DISPLAY names only. Internal ids keep the working names and
@@ -31,6 +36,13 @@ extends RefCounted
 ##   of the board), never a verb and never a character.
 ## - Level JSON texts cannot call this script; tests/unit/test_display_names.gd
 ##   fails any of them that still uses a working name.
+## - Amplitude, Frequency, Resonance, Decay (the four particles), Emitter,
+##   Observer, Barrier (the board pieces) are names too: always capitalised,
+##   English in every language, never passed through I18n.t() on their own.
+##   The internal ids stay "red", "blue", "green", "yellow" and the
+##   sources / collectors / walls of the level files and the code.
+## - The world headings WORLDS are translated (I18n.t(Names.WORLDS[i])), one
+##   mood word each, never a stage of grief.
 ## - Languages (spec 15.22): the names themselves are never translated. The
 ##   words around them are: the sign words of spoken()/spoken_text() and
 ##   the way name and sign are joined (its own key, "%s, %s (operator name,
@@ -48,6 +60,25 @@ const GAME_TITLE: String = "Equilibrium"
 ## Shown under the title on the title screen (the creator splash shows
 ## neither the title nor the subtitle).
 const GAME_SUBTITLE: String = "Quantum Equilibrium State of Notion"
+## The four particles, indexed by GameTypes.ParticleType (red, blue, green,
+## yellow). Proper names: capitalised mid-sentence too, never translated.
+const PARTICLES: Array[String] = ["Amplitude", "Frequency", "Resonance", "Decay"]
+## The short label of each particle (wireframe cells and particles).
+const PARTICLE_LETTERS: Array[String] = ["A", "F", "R", "D"]
+## Name + shape, one whole catalog key per type, so a language can put the
+## shape first or inflect it. Only the shape word translates; the name stays.
+const PARTICLE_PHRASES: Array[String] = ["Amplitude circle", "Frequency square", "Resonance triangle", "Decay diamond"]
+
+## The board pieces (sources, collectors and walls in the level files).
+const EMITTER: String = "Emitter"
+const EMITTERS: String = "Emitters"
+const OBSERVER: String = "Observer"
+const OBSERVERS: String = "Observers"
+const BARRIER: String = "Barrier"
+const BARRIERS: String = "Barriers"
+
+## The five world headings, in order. Translated with I18n.t().
+const WORLDS: Array[String] = ["Hum", "Surge", "Feedback", "Undertow", "Stillness"]
 
 ## Operator names, indexed by GameTypes.OpType.
 const OPERATORS: Array[String] = ["Kin", "Tide", "Echo", "Prism"]
@@ -70,6 +101,28 @@ const OVERLORD: String = "Overlord"
 ## The two losing endings as a clause ("Chaos reached Overlord at 97%.").
 const ENDING_OVERLORD: String = "Chaos reached Overlord"
 const ENDING_BASIS: String = "Order fell into Basis"
+
+
+## "Amplitude"; "?" if out of range.
+static func particle(type: int) -> String:
+	if type < 0 or type >= PARTICLES.size():
+		return "?"
+	return PARTICLES[type]
+
+
+## "A"; "?" if out of range.
+static func particle_letter(type: int) -> String:
+	if type < 0 or type >= PARTICLE_LETTERS.size():
+		return "?"
+	return PARTICLE_LETTERS[type]
+
+
+## "Amplitude circle" in the active language (the shape word translates, the
+## name stays); out of range gives "? circle".
+static func particle_phrase(type: int) -> String:
+	if type < 0 or type >= PARTICLE_PHRASES.size():
+		return "? circle"
+	return I18n.t(PARTICLE_PHRASES[type])
 
 
 ## "Kin"; "?" if out of range.

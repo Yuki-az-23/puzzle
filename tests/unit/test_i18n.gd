@@ -3,6 +3,7 @@ extends "res://tests/test_base.gd"
 ## res://locale against the texts the game translates (tests/i18n_catalog.gd).
 
 const I18n := preload("res://src/systems/i18n.gd")
+const Names := preload("res://src/systems/names.gd")
 const I18nCatalog := preload("res://tests/i18n_catalog.gd")
 const LanguageFlags := preload("res://src/ui/language_flags.gd")
 
@@ -183,16 +184,17 @@ func test_join_list() -> void:
 	assert_eq(I18n.list_joints(3), PackedStringArray([", ", " וגם "]), "the joints follow the translated template")
 
 
-## Each particle type is one whole key, so a language picks its own order.
+## Each particle type is one whole key, so a language picks its own order:
+## the name stays, the shape word is translated.
 func test_particle_phrase_is_one_key_per_type() -> void:
 	const GameTypes := preload("res://src/systems/game_types.gd")
-	assert_eq(GameTypes.particle_phrase(0), "Red circle")
-	assert_eq(GameTypes.particle_phrase(3), "Yellow diamond")
+	assert_eq(GameTypes.particle_phrase(0), "Amplitude circle")
+	assert_eq(GameTypes.particle_phrase(3), "Decay diamond")
 	assert_eq(GameTypes.particle_phrase(-1), "? circle")
 	I18n.apply(&"he")
-	assert_eq(GameTypes.particle_phrase(0), "עיגול אדום", "Hebrew puts the noun first")
+	assert_eq(GameTypes.particle_phrase(0), "עיגול Amplitude", "Hebrew puts the noun first")
 	I18n.apply(&"rm")
-	assert_eq(GameTypes.particle_phrase(0), "Circul cotschen", "Romansh puts the noun first")
+	assert_eq(GameTypes.particle_phrase(0), "Circul Amplitude", "Romansh puts the noun first")
 
 
 func test_document_language_script() -> void:
@@ -204,17 +206,44 @@ func test_document_language_script() -> void:
 	assert_true(js.contains("region.lang = lang"))
 
 
-## The colour labels of the wireframe view differ from each other in every
-## language (the first letter of the name would not: Dutch Groen / Geel).
-func test_particle_letters_are_distinct_in_every_language() -> void:
+## The particle names and letters are proper names: the same in every language.
+func test_particle_names_and_letters_are_the_same_in_every_language() -> void:
 	const GameTypes := preload("res://src/systems/game_types.gd")
 	for code: StringName in I18n.LANGUAGES:
 		assert_true(I18n.apply(code), "apply %s" % code)
-		var seen: Dictionary = {}
 		for type: int in GameTypes.PARTICLE_TYPE_COUNT:
-			var letter: String = GameTypes.particle_type_letter(type)
-			assert_true(not letter.is_empty() and letter.length() <= 2 and letter != "?", "%s: short label '%s' of %s" % [code, letter, GameTypes.PARTICLE_TYPE_NAMES[type]])
-			assert_false(seen.has(letter), "%s: '%s' is the label of two colours" % [code, letter])
-			seen[letter] = true
+			assert_eq(GameTypes.particle_type_letter(type), Names.PARTICLE_LETTERS[type], "%s: letter of %s" % [code, Names.PARTICLES[type]])
+			assert_eq(GameTypes.particle_type_name(type), Names.PARTICLES[type], "%s: name of type %d" % [code, type])
 	I18n.apply(I18n.ENGLISH)
-	assert_eq(GameTypes.particle_type_letter(GameTypes.ParticleType.YELLOW), "Y", "English keeps R, B, G, Y")
+
+
+## A proper name (Amplitude, Emitter, ...) stays as it is in every catalog
+## value whose key holds it.
+func test_story_names_survive_translation() -> void:
+	var proper: Array[String] = []
+	proper.append_array(Names.PARTICLES)
+	proper.append_array([Names.EMITTER, Names.EMITTERS, Names.OBSERVER, Names.OBSERVERS, Names.BARRIER, Names.BARRIERS])
+	for code: StringName in I18n.LANGUAGES:
+		if code == I18n.ENGLISH:
+			continue
+		var file: FileAccess = FileAccess.open("res://locale/%s.json" % code, FileAccess.READ)
+		assert_true(file != null, "catalog %s opens" % code)
+		if file == null:
+			continue
+		var catalog: Dictionary = JSON.parse_string(file.get_as_text())
+		for key: String in catalog:
+			if key.begins_with("_"):
+				continue
+			for word: String in proper:
+				if not _has_word(key, word):
+					continue
+				var value: Variant = catalog[key]
+				var forms: Array = value if value is Array else [value]
+				for form: Variant in forms:
+					assert_true(_has_word(str(form), word), "%s: '%s' lost the name %s in '%s'" % [code, key, word, str(form)])
+
+
+func _has_word(text: String, word: String) -> bool:
+	var rx: RegEx = RegEx.new()
+	rx.compile("(?<![A-Za-z])%s(?![A-Za-z])" % word)
+	return rx.search(text) != null

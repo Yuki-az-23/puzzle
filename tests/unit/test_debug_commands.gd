@@ -71,7 +71,7 @@ class FakeBoard:
 
 	func get_cell_info(_pos: Vector2i) -> Dictionary:
 		return {
-			"particles": [{"id": 7, "type": 0, "density": 3, "state": 0, "description": "Red circle particle, density 3, drifting"}],
+			"particles": [{"id": 7, "type": 0, "density": 3, "state": 0, "description": "Amplitude circle particle, density 3, drifting"}],
 			"particle_count": 1,
 			"predicted_visits": 4,
 		}
@@ -225,7 +225,7 @@ func test_spawn_queues_a_particle_for_the_next_pulse() -> void:
 	var session: GameSession = _fixture()
 	var ctx: DebugCommands.Context = _ctx(session)
 	var text: String = _run("spawn red 5 at 3,4", ctx)
-	_has(text, "queued Red density 5 at 3,4 moving right")
+	_has(text, "queued Amplitude density 5 at 3,4 moving right")
 	var extras: Array[Dictionary] = []
 	for entry: Dictionary in session.get_wave_preview():
 		if entry["source_index"] == -1:
@@ -589,7 +589,7 @@ func test_cell_inspector() -> void:
 	var ctx: DebugCommands.Context = _ctx(session)
 	var source_text: String = _run("cell 0,1", ctx)
 	_has(source_text, "cell 0,1 (row 2, column 1): source")
-	_has(source_text, "source 0: Red density 1 moving right; emits 2 on the next pulse")
+	_has(source_text, "source 0: Amplitude density 1 moving right; emits 2 on the next pulse")
 	_has(source_text, "next pulse: 2 particles predicted to pass")
 	var collector_text: String = _run("cell 0,4", ctx)
 	_has(collector_text, "collector 0: accepts red; 0 of 7 density delivered")
@@ -614,7 +614,7 @@ func test_cell_inspector_lists_the_particles_the_board_reports() -> void:
 	var board: FakeBoard = _board(session)
 	var text: String = DebugCommands.describe_cell(session, board, Vector2i(2, 2))
 	_has(text, "particles here now: 1")
-	_has(text, "#7 Red circle particle, density 3, drifting")
+	_has(text, "#7 Amplitude circle particle, density 3, drifting")
 	_has(text, "next pulse: 4 particles predicted to pass")
 	assert_eq(DebugCommands.describe_cell(null, board, Vector2i(2, 2)), NO_LEVEL)
 

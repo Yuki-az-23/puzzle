@@ -24,9 +24,7 @@ const I18n := preload("res://src/systems/i18n.gd")
 
 const LEVEL_COUNT: int = 25
 const DATA_DIR: String = "res://src/levels/data"
-const WORLD_NAMES: Array[String] = [
-	"Accumulation", "Resolution", "Resonance", "Refraction", Names.EQUILIBRIUM,
-]
+const WORLD_NAMES: Array[String] = Names.WORLDS
 
 ## The rewind stamina of this run of the game (0-3, never saved; spec 15.19).
 ## The game board reads, spends and refills it; the debug console sets it.
@@ -51,15 +49,13 @@ func world_of(n: int) -> int:
 	return GameTypes.world_of(n)
 
 
-## Name of world `w` (1-5): "Accumulation", "Resolution", "Resonance",
-## "Refraction", "Equilibrium" (spec 15.20: worlds 3 and 4 are named after
-## what an Echo and a Prism do, not after the working names). "" for other numbers.
-## In the active language (spec 15.22): the name is what the player reads.
-## "Equilibrium" is a display name (Names) and stays as it is.
+## Name of world `w` (1-5): "Hum", "Surge", "Feedback", "Undertow",
+## "Stillness" (Names.WORLDS, spec 15.25); "" for other numbers.
+## In the active language (spec 15.22): each heading is one translated mood word.
 func world_name(w: int) -> String:
 	if w < 1 or w > WORLD_NAMES.size():
 		return ""
-	return I18n.t(WORLD_NAMES[w - 1])
+	return I18n.t(Names.WORLDS[w - 1])
 
 
 ## Level numbers that belong to world `w`, in order (e.g. world 2 -> 6..10).

@@ -386,7 +386,7 @@ func test_demo_adder_merges_what_arrives_together() -> void:
 	var picture: TutorialDemo.Frame = run.frame()
 	assert_eq(picture.labels.size(), 1)
 	assert_eq(picture.labels[0]["text"], "merge")
-	assert_true(run.describe().contains("merges 3 particles into Red 3"), run.describe())
+	assert_true(run.describe().contains("merges 3 particles into Amplitude 3"), run.describe())
 
 
 func test_demo_wrong_colour_is_rejected() -> void:

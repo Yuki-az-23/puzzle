@@ -657,7 +657,7 @@ func _build_panel() -> void:
 
 	_add_section("Last command")
 	_feedback_label = _make_text("")
-	_feedback_label.name = "Feedback"
+	_feedback_label.name = "FeedbackLabel"
 	_body.add_child(_feedback_label)
 
 

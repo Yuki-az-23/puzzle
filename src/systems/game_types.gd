@@ -152,21 +152,10 @@ const OUTCOME_INCOMPLETE: StringName = &"incomplete"
 
 ## Level-file keys for particle types.
 const PARTICLE_TYPE_KEYS: Array[String] = ["red", "blue", "green", "yellow"]
-const PARTICLE_TYPE_NAMES: Array[String] = ["Red", "Blue", "Green", "Yellow"]
-## The short label of each colour (wireframe cells and particles, spec 15.22):
-## English "R", "B", "G", "Y". The catalog keys are PARTICLE_LETTER_KEYS (a
-## bare "R" or "B" would be the same key as a key name), and each language
-## gives labels that differ from each other (Dutch "Gr" / "Ge" for groen and
-## geel); see particle_type_letter().
-const PARTICLE_LETTERS: Array[String] = ["R", "B", "G", "Y"]
-const PARTICLE_LETTER_KEYS: Array[String] = ["red (letter)", "blue (letter)", "green (letter)", "yellow (letter)"]
+## The display names, letters and phrases are in Names (spec 15.25).
 ## Shape used to tell types apart without colour (14.3).
 const PARTICLE_SHAPES: Array[StringName] = [&"circle", &"square", &"triangle", &"diamond"]
 const PARTICLE_SHAPE_NAMES: Array[String] = ["circle", "square", "triangle", "diamond"]
-## Colour + shape ("Red circle"), one whole catalog key per type, so a
-## language can put the shape first or inflect the colour (a template could
-## not: String % fills its placeholders in order). See particle_phrase().
-const PARTICLE_PHRASES: Array[String] = ["Red circle", "Blue square", "Green triangle", "Yellow diamond"]
 ## Fill pattern used to tell types apart without colour (14.3).
 const PARTICLE_PATTERNS: Array[StringName] = [&"solid", &"hatch", &"dots", &"stripes"]
 
@@ -354,29 +343,22 @@ static func particle_type_key(type: int) -> String:
 	return PARTICLE_TYPE_KEYS[type]
 
 
-## ParticleType -> display name ("Red"); "?" if out of range.
+## ParticleType -> display name ("Amplitude"); "?" if out of range. A
+## proper name: never translated (Names).
 static func particle_type_name(type: int) -> String:
-	if type < 0 or type >= PARTICLE_TYPE_COUNT:
-		return "?"
-	return I18n.t(PARTICLE_TYPE_NAMES[type])
+	return Names.particle(type)
 
 
-## ParticleType -> its short label in the active language ("R" for Red in
-## English; never the first letter of the name, which can collide: Dutch
-## Groen and Geel); "?" if out of range.
+## ParticleType -> its short label ("A" for Amplitude, "F", "R", "D"); "?" if
+## out of range. Same in every language.
 static func particle_type_letter(type: int) -> String:
-	if type < 0 or type >= PARTICLE_TYPE_COUNT:
-		return "?"
-	var shown: String = I18n.t(PARTICLE_LETTER_KEYS[type])
-	return PARTICLE_LETTERS[type] if shown == PARTICLE_LETTER_KEYS[type] else shown
+	return Names.particle_letter(type)
 
 
-## ParticleType -> the colour word for the middle of a sentence ("red"), in
-## the active language; "?" if out of range.
+## ParticleType -> the name for the middle of a sentence. A proper name is
+## capitalised there too, so this is particle_type_name().
 static func particle_type_word(type: int) -> String:
-	if type < 0 or type >= PARTICLE_TYPE_COUNT:
-		return "?"
-	return I18n.t(PARTICLE_TYPE_KEYS[type])
+	return Names.particle(type)
 
 
 ## ParticleType -> shape name for text ("circle"); "?" if out of range.
@@ -386,14 +368,11 @@ static func particle_shape_name(type: int) -> String:
 	return I18n.t(PARTICLE_SHAPE_NAMES[type])
 
 
-## The particle's colour and shape as one phrase for text ("Red circle"),
-## in the active language: one whole catalog key per type (PARTICLE_PHRASES),
-## so a language chooses its own word order. An out-of-range type gives "?"
-## and the nearest shape ("? circle").
+## The particle's name and shape as one phrase for text ("Amplitude
+## circle"), in the active language (Names.particle_phrase()). An
+## out-of-range type gives "? circle".
 static func particle_phrase(type: int) -> String:
-	if type < 0 or type >= PARTICLE_TYPE_COUNT:
-		return "%s %s" % [particle_type_name(type), particle_shape_name(clampi(type, 0, PARTICLE_TYPE_COUNT - 1))]
-	return I18n.t(PARTICLE_PHRASES[type])
+	return Names.particle_phrase(type)
 
 
 ## Next type in the Divider cycle red -> blue -> green -> yellow -> red.
@@ -452,7 +431,7 @@ static func speed_for_state(state: int) -> int:
 	return EXCITED_SPEED if state == ParticleState.EXCITED else 1
 
 
-## Screen-reader description, e.g. "Red circle particle, density 5, drifting".
+## Screen-reader description, e.g. "Amplitude circle particle, density 5, drifting".
 static func describe_particle(type: int, density: int, state: int) -> String:
 	return I18n.t("%s particle, density %d, %s") % [particle_phrase(type), density, state_word(state)]
 

@@ -447,7 +447,7 @@ func _test_panel_without_session() -> void:
 
 	for caption: String in ["Skip turn", "God: off", "Restart", "Spawn", "Place", "Win"]:
 		var pressed: bool = await _press(caption)
-		_check(pressed and _label_text("Feedback") == DebugCommands.NO_LEVEL, "button '%s' answers '%s'" % [caption, _label_text("Feedback")])
+		_check(pressed and _label_text("FeedbackLabel") == DebugCommands.NO_LEVEL, "button '%s' answers '%s'" % [caption, _label_text("FeedbackLabel")])
 
 	var slider: HSlider = _overlay.panel.find_child("ChaosOverride", true, false) as HSlider
 	_check(slider != null and not slider.editable, "the entropy override slider is there and disabled")
@@ -500,7 +500,7 @@ func _test_panel_without_session() -> void:
 		await _press("Go")
 		var went: bool = _navigations.size() == 1 and _navigations[0]["screen"] == &"game"
 		var params: Dictionary = _navigations[0]["params"] if went else {}
-		_check(went and params.get("level_number", 0) == 1, "'Go' asks for the game screen with level 1 (%s)" % _label_text("Feedback"))
+		_check(went and params.get("level_number", 0) == 1, "'Go' asks for the game screen with level 1 (%s)" % _label_text("FeedbackLabel"))
 
 	await _press("-")
 	var scroll: Control = _overlay.panel.find_child("Scroll", true, false) as Control
@@ -681,7 +681,7 @@ func _test_with_session() -> void:
 
 	_overlay.target_cell = cell
 	await _press("Spawn")
-	_check(_label_text("Feedback").begins_with("queued "), "force spawn: '%s'" % _label_text("Feedback"))
+	_check(_label_text("FeedbackLabel").begins_with("queued "), "force spawn: '%s'" % _label_text("FeedbackLabel"))
 	var debug_spawns: int = 0
 	for entry: Dictionary in session.get_wave_preview():
 		if entry.get("source_index", 0) == -1:
@@ -690,7 +690,7 @@ func _test_with_session() -> void:
 	var stock_before: int = session.operators_unused()
 	session.ignore_stock = false
 	await _press("Place")
-	_check(session.get_operator(cell) != null, "force operator: '%s'" % _label_text("Feedback"))
+	_check(session.get_operator(cell) != null, "force operator: '%s'" % _label_text("FeedbackLabel"))
 	_check(not session.ignore_stock, "and the session's stock rule is back afterwards")
 	var extra: String = _overlay.run_command("place divider at %d,%d up" % [cell.x, cell.y])
 	var placed_type: int = session.get_operator(cell).type if session.get_operator(cell) != null else -1
@@ -717,7 +717,7 @@ func _test_with_session() -> void:
 	_check(_overlay.run_command("cell %d,%d" % [cell.x, cell.y]).contains("Divider"), "cell describes it")
 
 	await _press("Skip turn")
-	_check(session.turn_index == 1 or session.is_finished, "skip turn resolves the turn (%s)" % _label_text("Feedback").replace("\n", " | "))
+	_check(session.turn_index == 1 or session.is_finished, "skip turn resolves the turn (%s)" % _label_text("FeedbackLabel").replace("\n", " | "))
 	_check(session.is_finished or session.phase == GameSession.PHASE_PLAN, "and the session is back in the plan phase")
 	_check(_overlay.run_command("combos").contains("turn 1"), "combos lists the turn")
 	_check(_overlay.run_command("trace").contains("turn 1:"), "trace lists the particle paths of the turn")
@@ -808,7 +808,7 @@ func _test_ranges_and_tracker() -> void:
 	board.clicks = 0
 	await _click(click_at)
 	var tracked: bool = not _overlay.context.track.is_empty()
-	_check(tracked and _label_text("Feedback").begins_with("tracking #"), "a click on the source cell tracks a particle: '%s'" % _label_text("Feedback").get_slice("\n", 0))
+	_check(tracked and _label_text("FeedbackLabel").begins_with("tracking #"), "a click on the source cell tracks a particle: '%s'" % _label_text("FeedbackLabel").get_slice("\n", 0))
 	_check(board.clicks == 0, "and the click does not reach the board")
 	var first_id: int = _overlay.context.track.get("id", -1)
 	await _frames(3)
@@ -827,9 +827,9 @@ func _test_ranges_and_tracker() -> void:
 	var panel_point: Vector2 = _label("Status").get_global_rect().get_center()
 	board.origin = panel_point - (Vector2(source_cell) + Vector2(0.5, 0.5)) * CellBoard.CELL
 	_check(board.cell_at_position(panel_point) == source_cell, "the source cell %s now lies under the panel" % str(source_cell))
-	var feedback_before: String = _label_text("Feedback")
+	var feedback_before: String = _label_text("FeedbackLabel")
 	await _click(panel_point)
-	_check(_overlay.context.track.is_empty() and _label_text("Feedback") == feedback_before, "a click on the panel over that cell is not a track click")
+	_check(_overlay.context.track.is_empty() and _label_text("FeedbackLabel") == feedback_before, "a click on the panel over that cell is not a track click")
 	board.origin = CellBoard.ORIGIN
 	await _click(click_at)
 	_check(_overlay.context.track.get("id", -1) == first_id, "the same cell outside the panel tracks #%d again" % first_id)
@@ -1113,8 +1113,8 @@ func _test_real_board(compact: bool) -> void:
 
 	var clear_pressed: bool = await _press("Clear")
 	await _frames(2)
-	_check(clear_pressed and _overlay.context.track.is_empty() and marks.track_cell_count() == 0 and _label_text("Feedback").contains("cleared"),
-		"%s: the panel's Clear button stops tracking ('%s')" % [label, _label_text("Feedback")])
+	_check(clear_pressed and _overlay.context.track.is_empty() and marks.track_cell_count() == 0 and _label_text("FeedbackLabel").contains("cleared"),
+		"%s: the panel's Clear button stops tracking ('%s')" % [label, _label_text("FeedbackLabel")])
 	track_box.button_pressed = false
 	_overlay.toggle_panel()
 	await _frames(2)

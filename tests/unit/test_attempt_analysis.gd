@@ -154,8 +154,8 @@ func test_rejected_loss_from_a_real_session() -> void:
 	var rejected: Dictionary = _find(AttemptAnalysis.analyse_session(session), "rejected")
 	assert_false(rejected.is_empty())
 	assert_eq(rejected["cells"], [[6, 3]], "the collector cell")
-	assert_true(str(rejected["what"]).contains("turned away 1 Red circle particle"))
-	assert_true(str(rejected["try"]).contains("Red circle"))
+	assert_true(str(rejected["what"]).contains("turned away 1 Amplitude circle particle"))
+	assert_true(str(rejected["try"]).contains("Amplitude circle"))
 
 
 # ----------------------------------------------------------------------------

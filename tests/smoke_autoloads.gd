@@ -141,7 +141,7 @@ func _run() -> void:
 	if levels != null:
 		_check(levels.call("get_level_count") == 25, "LevelManager.get_level_count() == 25")
 		_check(levels.call("get_level_path", 7) == "res://src/levels/data/world_2/level_07.json", "LevelManager.get_level_path(7)")
-		_check(levels.call("world_name", 3) == "Resonance", "LevelManager.world_name(3)")
+		_check(levels.call("world_name", 3) == "Feedback", "LevelManager.world_name(3)")
 		var meta: Dictionary = levels.call("get_level_meta", 1)
 		_check(meta.has("number") and meta.has("name") and meta.has("world") and meta.has("id"), "LevelManager.get_level_meta(1) keys")
 		_check(levels.call("has_level", 1) == true, "LevelManager.has_level(1)")
