@@ -23,14 +23,12 @@ The Worker (`src/worker.ts` is the entry, the rules are in `src/site.ts`):
 - Answers `/play/index.html` (the PWA's start page) and
   `/play/index.offline.html` with 200 from their canonical asset paths
   (`/play/`, `/play/index.offline`) instead of the assets layer's 307, because
-  Godot's service worker caches them by those names and a cached redirect
-  cannot answer a navigation.
+  a redirect cannot answer the PWA's start or a stored offline page.
 - Serves everything else from `dist/`. It sets the cache and security headers
   (Content-Security-Policy, nosniff, Referrer-Policy).
 - Every file under `/play/` gets `no-cache`. The export's file names are not
   hashed, so a browser must never pair a new `index.html` with an old
-  `index.js`, `.wasm` or `.pck` (Godot's PWA service worker would also copy
-  such a mix into its cache). Each load revalidates against the ETag, which
+  `index.js`, `.wasm` or `.pck`. Each load revalidates against the ETag, which
   is a small 304 when nothing changed. HTML pages, the service worker and the
   manifest get `no-cache` everywhere; other files get an hour.
 - Picks the Content-Security-Policy by path. Only `/play/` allows
@@ -41,6 +39,18 @@ The Worker (`src/worker.ts` is the entry, the rules are in `src/site.ts`):
 - Serves `/play/index.wasm` from `index.wasm.gz` with `Content-Encoding: gzip`.
   The engine is about 37 MB, which is over Cloudflare's 25 MiB limit for one
   static file. Gzipped it is about 9 MB.
+
+The game's service worker is ours, not Godot's: `build-site.sh` copies
+`src/play-sw.js` over the `play/index.service.worker.js` the export writes.
+Godot's worker answered cache first and only took over once every tab of the
+site was closed, so phones (which keep tabs for weeks) stayed on the first copy
+they had loaded, whatever was deployed later. Ours takes over at once, stores
+only the offline page and answers only a navigation to the start page (from
+the network, or with the offline page when that fails); the game's files go
+through the browser's HTTP cache and its `no-cache` revalidation, so a phone
+can never start a mix of two builds. On its first activation it deletes
+Godot's caches, turns off navigation preload, and then reloads the open game
+tabs once. `test/play-sw.test.ts` runs it against fakes of the worker globals.
 
 ## Build and test
 
@@ -130,7 +140,10 @@ To update the game or the page later, repeat steps 3 and 5.
   needs it.
 - Every game load sends a revalidation request for each game file (a 304 when
   nothing changed). That is the price of unhashed file names; hashing them
-  would mean rewriting `GODOT_CONFIG` and the service worker's file list.
-- Godot's PWA service worker serves its cached copy first. After a deploy, a
-  player who already has it gets the new build once the new service worker
-  has installed, usually on the next visit.
+  would mean rewriting `GODOT_CONFIG`.
+- A game tab that is already open keeps the build it loaded until it is
+  reloaded. Only the switch away from Godot's old worker reloads open tabs
+  (once, as the old game starts and registers the worker, so almost always on
+  the splash or the title); later deploys reach a player on their next load.
+- The game does not play offline: without a network a phone sees the offline
+  page.

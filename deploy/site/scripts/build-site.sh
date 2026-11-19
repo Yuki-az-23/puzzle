@@ -69,6 +69,19 @@ else
   rm "$DIST/play/index.wasm"
 fi
 
+# ---- the game's service worker ---------------------------------------------------
+# Replace the worker the export writes with src/play-sw.js (it leaves the game
+# files to the HTTP cache, takes over at once and clears the caches of Godot's
+# cache-first worker, which kept phones on their first copy of the game). Its
+# header says why. The
+# engine registers it by this name, so the export must still write one (the
+# PWA option in export_presets.cfg).
+if [[ ! -s "$DIST/play/index.service.worker.js" ]]; then
+  echo "build-site: the export wrote no play/index.service.worker.js (is the PWA option off?)" >&2
+  exit 1
+fi
+cp "$SITE_DIR/src/play-sw.js" "$DIST/play/index.service.worker.js"
+
 # Cloudflare refuses a static file over 25 MiB: fail here, not at deploy.
 LIMIT=$((25 * 1024 * 1024))
 while IFS= read -r -d '' f; do
