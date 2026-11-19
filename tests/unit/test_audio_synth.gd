@@ -57,8 +57,8 @@ func _stats(samples: PackedInt32Array) -> Array[float]:
 
 
 func test_name_lists() -> void:
-	# 29 + one level-complete phrase per world (spec 9).
-	assert_eq(AudioSynth.SFX_NAMES.size(), 34)
+	# 29 + one level-complete phrase per world (spec 9) + rewind (spec 15.19).
+	assert_eq(AudioSynth.SFX_NAMES.size(), 35)
 	# 4 layers in C (or both keys) + 3 F major partners (spec 15.13).
 	assert_eq(AudioSynth.MUSIC_LAYERS.size(), 7)
 	var seen: Dictionary = {}

@@ -25,8 +25,9 @@ extends Control
 ## godot-aria mirrors only buttons, src/ui/aria_support.gd puts "Operators: "
 ## before the first tray button's description) with Rotate /
 ## Remove, the wave timer (PulseTimer: planning time, or the auto-pulse
-## countdown) right above the Pulse button, and the Hint, Restart, Menu and
-## Settings buttons, plus a "Hide mistakes" / "Show mistakes" toggle
+## countdown) right above the Pulse button, the rewind buttons with the
+## stamina (RewindControl, spec 15.19, see REWIND below) left of the Pulse
+## button, and the Hint, Restart, Menu and Settings buttons, plus a "Hide mistakes" / "Show mistakes" toggle
 ## (MistakesButton) that is only visible while the board marks the mistakes
 ## of the last attempt (spec 15.11, set_mistakes_available(); it emits
 ## mistakes_toggled). The board's WavePacer drives WaveIndicator and
@@ -79,6 +80,25 @@ extends Control
 ## (tests/ui/test_hud_layout_smoke.gd). reserved_width_for() is the width the
 ## board must leave free.
 ##
+## REWIND (spec 15.19; src/ui/rewind_control.gd, `rewind_control`)
+##   Two buttons: RewindButton (tap = one wave back, hold 0.7 s = to wave 1;
+##   it carries the stamina as three pips and the number "2 of 3") and
+##   RewindFirstButton ("To wave 1", the same as the hold, for players who
+##   cannot hold). The HUD only places them and passes the board's state on
+##   (set_rewind_state()); the board connects to the control's signals. They
+##   cost the rail no height at any size:
+##   - they sit in PulseLine, the row of the Pulse button, left of it, where
+##     the Pulse button has width to spare (1280x720 at every font scale, and
+##     the compact layout whenever the timer is above the Pulse button). At
+##     font scale 1.0 on the 1280x720 rail the Rewind button has room for its
+##     wide form: the word "Rewind" and the rewind key as a keycap;
+##   - in the compact layout with the timer LEFT of the Pulse button
+##     (960x540 at font scale 1.0) that row is full, so they move into the
+##     button row, before Settings (which stays the last control of the Tab
+##     order). The four text buttons of that row then use 6 px side padding
+##     and the row 4 px gaps (_tighten_button_row()), so it stays one row.
+##   A focused rewind button keeps the focus when it moves between rows.
+##
 ## SYNTH CONSOLE LOOK (visual style spec, direction C; spec 15.15)
 ##   The panel is the rail: UiStyle.panel_box(&"rail") (near-black, chamfered
 ##   on the diagonal corners) with faint static scanlines (none in high
@@ -126,6 +146,8 @@ const ComboGoals := preload("res://src/ui/combo_goals.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const AriaSupport := preload("res://src/ui/aria_support.gd")
+const RewindControl := preload("res://src/ui/rewind_control.gd")
+const RewindStamina := preload("res://src/systems/rewind_stamina.gd")
 
 ## Plan phase: everything enabled, the main button says "Pulse".
 const MODE_PLAN: StringName = &"plan"
@@ -150,6 +172,11 @@ const RAIL_CAP: int = UiStyle.RAIL_BUTTON_PX - 1
 const PULSE_CAP: int = 21
 ## Most segments of a collector's LED meter.
 const METER_MAX_SEGMENTS: int = 16
+## Gap between the buttons of the edit row and of the button row.
+const ROW_GAP: int = 8
+## Side padding of the button row's text buttons while the rewind buttons
+## share that row (compact layout, see REWIND in the header).
+const TIGHT_PAD: float = 6.0
 ## Redraws of the Pulse button's halo per second (it breathes slowly).
 const GLOW_FPS: float = 20.0
 
@@ -172,6 +199,8 @@ var rotate_button: Button = null
 var remove_button: Button = null
 ## Shows / hides the mistake markers; hidden when the board has none.
 var mistakes_button: Button = null
+## The rewind buttons and the stamina readout (spec 15.19).
+var rewind_control: RewindControl = null
 
 var _panel: PanelContainer = null
 var _column: VBoxContainer = null
@@ -181,6 +210,11 @@ var _edit_row: HFlowContainer = null
 var _button_row: HFlowContainer = null
 ## Timer and Pulse button: stacked, or side by side when compact.
 var _pulse_row: BoxContainer = null
+## The Pulse button's own row: the rewind buttons (when they are not in the
+## button row) and the Pulse button.
+var _pulse_line: HBoxContainer = null
+## True while the button row's text buttons use TIGHT_PAD.
+var _buttons_tight: bool = false
 var _compact: bool = false
 ## The breathing halo around the Pulse button (drawn by _draw_pulse_glow()).
 var _pulse_glow: ChamferStyleBox = null
@@ -418,6 +452,22 @@ func refresh_key_hints() -> void:
 	for button: Button in tooltips:
 		Keycap.set_tooltip(button, button.accessibility_description, tooltips[button])
 	operator_tray.refresh_key_hints()
+	rewind_control.refresh_key_hints()
+	if _panel != null and size.x > 0.0:
+		# A keycap of another width can change which form of a row fits.
+		_fit_pulse_row(panel_width_for(size.x, size.y))
+
+
+## Shows `stamina` on the rewind buttons (the board passes the live
+## RewindStamina once the HUD is built).
+func bind_rewind(stamina: RewindStamina) -> void:
+	rewind_control.bind(stamina)
+
+
+## What the rewind buttons need to know: the 0-based wave being planned, the
+## number of waves, and whether the board can rewind at all right now.
+func set_rewind_state(wave_index: int, turns_total: int, planning: bool) -> void:
+	rewind_control.set_state(wave_index, turns_total, planning)
 
 
 ## Sets the level's written hint (already expanded, may be ""). It is added to
@@ -520,6 +570,9 @@ func apply_theme() -> void:
 	combo_goals.apply_theme()
 	wave_indicator.apply_theme()
 	pulse_timer.apply_theme()
+	rewind_control.apply_theme()
+	# The tight boxes hold the old colours; _apply_compact() makes them again.
+	_buttons_tight = false
 	_size_zone_rows()
 	_apply_compact(_compact, true)
 	for child: Node in _zones_box.get_children():
@@ -626,7 +679,7 @@ func _build() -> void:
 	# large font scale makes them too wide for one row.
 	var edit_row: HFlowContainer = HFlowContainer.new()
 	edit_row.name = "EditRow"
-	edit_row.add_theme_constant_override(&"h_separation", 8)
+	edit_row.add_theme_constant_override(&"h_separation", ROW_GAP)
 	edit_row.add_theme_constant_override(&"v_separation", SEPARATION)
 	column.add_child(edit_row)
 	_edit_row = edit_row
@@ -663,11 +716,20 @@ func _build() -> void:
 	pulse_button.custom_minimum_size = Vector2(UiStyle.SIZE_TARGET, UiStyle.SIZE_BUTTON_PRIMARY)
 	pulse_button.draw.connect(_draw_pulse_glow)
 	pulse_button.pressed.connect(_emit_pressed.bind(&"pulse_pressed"))
-	_pulse_row.add_child(pulse_button)
+	# The Pulse button's row: the rewind buttons sit left of it (spec 15.19),
+	# or in the button row when this row is full (_place_rewind()).
+	_pulse_line = HBoxContainer.new()
+	_pulse_line.name = "PulseLine"
+	_pulse_line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_pulse_line.add_theme_constant_override(&"separation", SEPARATION)
+	_pulse_row.add_child(_pulse_line)
+	rewind_control = RewindControl.new()
+	_pulse_line.add_child(rewind_control)
+	_pulse_line.add_child(pulse_button)
 
 	var button_row: HFlowContainer = HFlowContainer.new()
 	button_row.name = "ButtonRow"
-	button_row.add_theme_constant_override(&"h_separation", 8)
+	button_row.add_theme_constant_override(&"h_separation", ROW_GAP)
 	button_row.add_theme_constant_override(&"v_separation", SEPARATION)
 	column.add_child(button_row)
 	_button_row = button_row
@@ -759,11 +821,68 @@ func _layout_panel() -> void:
 func _fit_pulse_row(panel_width: float) -> void:
 	var inner: float = panel_width - UiStyle.COMPACT_RAIL_PAD * 2.0
 	operator_tray.compact = _compact and operator_tray.compact_width() <= inner
+	var button: float = _pulse_button_widest()
 	if not _compact:
 		_pulse_row.vertical = true
+		var box: StyleBox = _panel.get_theme_stylebox(&"panel")
+		_place_rewind(panel_width - box.get_margin(SIDE_LEFT) - box.get_margin(SIDE_RIGHT), button)
 		return
-	var button: float = _pulse_button_widest()
 	_pulse_row.vertical = pulse_timer.compact_width() + float(UiStyle.COMPACT_GAP) + maxf(button, UiStyle.SIZE_TARGET * 2.0) > inner
+	_place_rewind(inner, button)
+
+
+## Puts the rewind buttons where they cost no height (see REWIND in the
+## header): left of the Pulse button, or, while the compact timer shares that
+## row, in the button row before Settings. `inner` is the rail's inner width,
+## `pulse_width` the Pulse button's widest minimum width.
+func _place_rewind(inner: float, pulse_width: float) -> void:
+	var in_buttons: bool = _compact and not _pulse_row.vertical
+	var home: Container = _button_row if in_buttons else _pulse_line
+	if rewind_control.get_parent() != home:
+		# Leaving the tree drops the focus: give it back after the move.
+		var focused: Control = null
+		for button: Button in [rewind_control.rewind_button, rewind_control.first_button]:
+			if button.has_focus():
+				focused = button
+		rewind_control.cancel_press()
+		rewind_control.reparent(home, false)
+		if focused != null and focused.is_visible_in_tree():
+			focused.grab_focus.call_deferred()
+	if in_buttons:
+		if rewind_control.get_index() != settings_button.get_index() - 1:
+			_button_row.move_child(rewind_control, settings_button.get_index())
+			# Settings stays last: it is the end of the Tab order.
+			_button_row.move_child(settings_button, _button_row.get_child_count() - 1)
+	elif rewind_control.get_index() != 0:
+		_pulse_line.move_child(rewind_control, 0)
+	var gap: float = float(_pulse_line.get_theme_constant(&"separation"))
+	# The wide form (word, keycap) when it fits beside the Pulse button and is
+	# no taller than it, so the row keeps its height.
+	rewind_control.wide = (not in_buttons and rewind_control.wide_width() + gap + pulse_width <= inner + 0.5
+		and rewind_control.wide_size().y <= pulse_button.get_combined_minimum_size().y + 0.5)
+	rewind_control.size_flags_horizontal = Control.SIZE_FILL
+	_tighten_button_row(in_buttons)
+
+
+## The button row's text buttons with TIGHT_PAD side padding and 4 px gaps
+## (`tight`), so the rewind buttons fit beside them in one row; or their
+## normal BUTTON_RAIL look.
+func _tighten_button_row(tight: bool) -> void:
+	if tight == _buttons_tight:
+		return
+	_buttons_tight = tight
+	_button_row.add_theme_constant_override(&"h_separation", UiStyle.COMPACT_GAP if tight else ROW_GAP)
+	for button: Button in [hint_button, restart_button, menu_button, settings_button]:
+		for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled"]:
+			if not tight:
+				button.remove_theme_stylebox_override(state)
+				continue
+			var box: ChamferStyleBox = UiStyle.button_box(&"button", state)
+			box.content_margin_top = 6.0
+			box.content_margin_bottom = 6.0
+			box.content_margin_left = TIGHT_PAD
+			box.content_margin_right = TIGHT_PAD
+			button.add_theme_stylebox_override(state, box)
 
 
 ## The Pulse button's minimum width with its widest label ("Skip" and the
@@ -790,7 +909,7 @@ func _apply_compact(compact: bool, force: bool = false) -> void:
 	_compact = compact
 	var gap: int = UiStyle.COMPACT_GAP if compact else SEPARATION
 	_panel.theme_type_variation = UiStyle.PANEL_RAIL_COMPACT if compact else UiStyle.PANEL_RAIL
-	for box: BoxContainer in [_column, _info, _pulse_row]:
+	for box: BoxContainer in [_column, _info, _pulse_row, _pulse_line]:
 		box.add_theme_constant_override(&"separation", gap)
 	for flow: HFlowContainer in [_edit_row, _button_row]:
 		flow.add_theme_constant_override(&"v_separation", gap)

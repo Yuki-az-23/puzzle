@@ -24,6 +24,7 @@ extends RefCounted
 ##   combos                                    list the combos of this turn / level
 ##   ranges [on|off]                           operator range circles (spec 10.3)
 ##   track <id> | track [at] <x>,<y> | off     particle tracker (spec 10.1)
+##   stamina [n]                               show or set the rewind stamina (0-3)
 ##   help [command]   clear   unlock [off]   stars [<level> <0-3> | reset]
 ##   win [stars]   restart   status   grid   cell <x>,<y>
 ##
@@ -35,7 +36,12 @@ extends RefCounted
 ## commands work without it (unit tests) and with a board that lacks a method.
 ## Methods used when present: is_replaying(), skip_replay(), start_pulse(),
 ## refresh_from_session(), set_cascade_speed(mult), set_show_paths(on),
-## restart_level(), load_level(n), get_cell_info(pos).
+## restart_level(), load_level(n), get_cell_info(pos), get_stamina().
+##
+## STAMINA (spec 15.19). "stamina" prints and "stamina 2" sets the rewind
+## stamina of this run: the RewindStamina of the Context's `levels`
+## (LevelManager.rewind_stamina), or of the board (get_stamina()) when there
+## is no LevelManager. The HUD follows the change by itself.
 ##
 ## RANGES AND TRACKER. "ranges on" and "track ..." only set state in the
 ## Context (show_ranges, track); the overlay draws it on the board. What is
@@ -55,6 +61,7 @@ const TurnResult := preload("res://src/systems/turn_result.gd")
 const OperatorBase := preload("res://src/operators/operator_base.gd")
 const GridManager := preload("res://src/grid/grid_manager.gd")
 const EntropyManager := preload("res://src/systems/entropy_manager.gd")
+const RewindStamina := preload("res://src/systems/rewind_stamina.gd")
 
 ## Answer of every session command when no level is being played (menus).
 const NO_LEVEL: String = "no level running"
@@ -102,6 +109,10 @@ const COMMANDS: Array[Dictionary] = [
 	{
 		"name": "speed", "usage": "speed <x>",
 		"help": "cascade playback speed, e.g. 0.25, 0.5, 1, 2, 4 (allowed: 0.05-64)",
+	},
+	{
+		"name": "stamina", "usage": "stamina [0-3]",
+		"help": "the rewind stamina of this run: without an argument it is printed, with a number it is set (it is never saved)",
 	},
 	{
 		"name": "trace", "usage": "trace on|off",
@@ -266,6 +277,8 @@ static func run(line: String, ctx: Context) -> String:
 			return _do_level(command, context)
 		"speed":
 			return _do_speed(command, context)
+		"stamina":
+			return _do_stamina(command, context)
 		"trace":
 			return _do_trace(command, context)
 		"ranges":
@@ -333,6 +346,7 @@ static func tokenize(line: String) -> PackedStringArray:
 ##   god      mode: "toggle" | "on" | "off"
 ##   level    number: int
 ##   speed    value: float
+##   stamina  mode: "show" | "set", value: int (0-3)
 ##   trace    mode: "on" | "off" | "show"
 ##   ranges   mode: "on" | "off" | "show"
 ##   track    mode: "id" (id: int) | "cell" (pos: Vector2i) | "off" | "show"
@@ -368,6 +382,8 @@ static func parse(line: String) -> Dictionary:
 			return _parse_level(args)
 		"speed":
 			return _parse_speed(args)
+		"stamina":
+			return _parse_stamina(args)
 		"trace":
 			return _parse_trace(args)
 		"ranges":
@@ -638,6 +654,20 @@ static func _parse_speed(args: PackedStringArray) -> Dictionary:
 	if value < SPEED_MIN or value > SPEED_MAX:
 		return _fail("speed", "speed must be %s-%s, not %s" % [fmt(SPEED_MIN), fmt(SPEED_MAX), fmt(value)])
 	return {"ok": true, "cmd": "speed", "value": value}
+
+
+static func _parse_stamina(args: PackedStringArray) -> Dictionary:
+	if args.is_empty():
+		return {"ok": true, "cmd": "stamina", "mode": "show", "value": 0}
+	if args.size() != 1:
+		return _fail("stamina", "stamina takes nothing or one number")
+	var parsed: Variant = _to_int(args[0])
+	if parsed == null:
+		return _fail("stamina", "'%s' is not a whole number" % args[0])
+	var value: int = parsed
+	if value < 0 or value > RewindStamina.MAX_STAMINA:
+		return _fail("stamina", "stamina must be 0-%d, not %d" % [RewindStamina.MAX_STAMINA, value])
+	return {"ok": true, "cmd": "stamina", "mode": "set", "value": value}
 
 
 static func _parse_trace(args: PackedStringArray) -> Dictionary:
@@ -935,6 +965,31 @@ static func _do_speed(command: Dictionary, ctx: Context) -> String:
 		_board_call(ctx, &"set_cascade_speed", [value])
 		return "cascade speed %sx" % fmt(value)
 	return "cascade speed %sx (applies when a level is on screen)" % fmt(value)
+
+
+## The rewind stamina the commands act on: LevelManager's, else the board's,
+## else null (spec 15.19).
+static func rewind_stamina(ctx: Context) -> RewindStamina:
+	if ctx.levels != null and is_instance_valid(ctx.levels):
+		var held: Variant = ctx.levels.get(&"rewind_stamina")
+		if held is RewindStamina:
+			return held
+	var from_board: Variant = _board_call(ctx, &"get_stamina")
+	if from_board is RewindStamina:
+		return from_board
+	return null
+
+
+static func _do_stamina(command: Dictionary, ctx: Context) -> String:
+	var stamina: RewindStamina = rewind_stamina(ctx)
+	if stamina == null:
+		return "no rewind stamina here (it lives on LevelManager)"
+	var mode: String = command["mode"]
+	if mode == "set":
+		var value: int = command["value"]
+		stamina.set_stamina(value)
+	return "rewind stamina %s (one wave back costs %d, back to wave 1 costs %d; rewinds used in this attempt: %d)" % [
+		stamina.count_text(), RewindStamina.COST_ONE, RewindStamina.COST_FIRST, stamina.rewinds_used]
 
 
 static func _do_trace(command: Dictionary, ctx: Context) -> String:

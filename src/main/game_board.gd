@@ -17,6 +17,8 @@ extends Control
 ##   |- OperatorLayer   one OperatorView per placed operator
 ##   |- CrystalLayer    crystal_field.gd: perfect-turn flood, level 25 finale
 ##   |- ParticleLayer   particle_spawner.gd: particles and effects of the replay
+##   |- RewindLayer     rewind_effect.gd: the soft "tape pulled back" look of a
+##   |                  rewind (spec 15.19); hidden otherwise
 ##   |- Overlay         keyboard cursor, placement ghost, drag preview
 ##   |- HUD             hud.tscn
 ##   |- Banner / Flash / Dialog
@@ -83,10 +85,51 @@ extends Control
 ##           ended, the result is saved (wins only), level_finished is emitted,
 ##           a banner is shown and the board navigates to &"level_complete".
 ##
+## REWIND AND STAMINA (spec 15.19)
+##   While planning a wave (never during the replay, after the end or under a
+##   dialog) the player can go back: rewind(false) to the planning of the
+##   previous wave, rewind(true) to the planning of wave 1, each with the
+##   operators as they were when that wave was fired. The rules and the price
+##   (stamina 0-3; 1 for one wave, 2 for wave 1; +1 for every wave resolved
+##   further than before in this attempt) are RewindStamina
+##   (src/systems/rewind_stamina.gd); the live instance is
+##   LevelManager.rewind_stamina, so it outlives the board and is never saved
+##   (get_stamina(); a board without LevelManager keeps its own).
+##   HOW: the simulation is deterministic and `_history` holds the operator
+##   layout of every wave that was fired. A rewind to wave N builds a NEW
+##   GameSession, resolves the first N-1 recorded layouts on it without any
+##   animation, puts the layout of wave N on the grid, and only then swaps it
+##   in for the old session (GameEvents.current_session too). So score, stars,
+##   chaos, stock, collectors, combos, the wave number and the attempt record
+##   are exactly those of the first time: nothing of an undone wave can be
+##   kept, because the session that held it is gone. `_rewind_marks` holds,
+##   per fired wave, the hint state of its planning (hints used, the tier
+##   reached), which is put back as well. Then every view is refreshed from
+##   the new session (_refresh_hud(): score, stars, combo goals, gauge,
+##   backdrop, wave list, collectors, tray stock), the WavePacer drops the
+##   times of the undone waves and starts the wave's planning time and
+##   countdown afresh (WavePacer.rewound()), the path preview, the cell
+##   descriptions and the mistake markers follow the wave, and the result
+##   banner of the undone wave is hidden. The board refuses a rewind when
+##   `_history` does not match the session (the debug console resolved turns
+##   behind the board's back).
+##   CONTROLS: the HUD's RewindControl (tap = one wave, hold 0.7 s = wave 1,
+##   or its "To wave 1" button, which needs no hold) and the rewind key (the
+##   same tap and hold; KeyBindings.REWIND, rebindable). A refused rewind
+##   says why on the status line and to the screen reader. Every rewind is
+##   announced ("Rewound to wave 2 of 5. Stamina 1 of 3."), and so is stamina
+##   that comes back (with the wave's result).
+##   LOOK AND SOUND: RewindLayer (src/ui/rewind_effect.gd) shows a faint
+##   colour split of the board's outlines and a few thin lines for 0.5 s,
+##   nothing under reduced motion or in high contrast; GameEvents.wave_rewound
+##   gives AudioManager its soft "rewind" sound and Haptics one soft pulse.
+##   The number of rewinds of the attempt goes to the result screen
+##   ("rewinds_used" in the navigate params).
+##
 ## GameEvents emitted here: level_started, operator_placed, operator_removed,
 ## operator_rotated, placement_rejected, pulse_started, cascade_event (one per
-## replayed event), turn_finished, level_finished, navigate, announce,
-## ui_pressed, ui_focus_moved.
+## replayed event), turn_finished, level_finished, wave_rewound, navigate,
+## announce, ui_pressed, ui_focus_moved.
 ##
 ## INPUT
 ##   Pointer   tap a tray operator to arm it, tap an empty cell to place it;
@@ -97,7 +140,8 @@ extends Control
 ##   Keyboard  arrows (and W A S D) move the cell cursor; Tab goes grid ->
 ##             tray -> buttons -> info -> grid; 1-4 arm an operator; Enter /
 ##             Space place or select; R rotates; X / Delete removes; P pulses;
-##             H shows the hint (again: more of it); F5 restarts; Escape
+##             H shows the hint (again: more of it); B rewinds one wave
+##             (held: to wave 1, spec 15.19); F5 restarts; Escape
 ##             closes a dialog, hides the hint, disarms
 ##             / deselects, and otherwise goes back to the level select
 ##             screen. These are the DEFAULT keys: the player can rebind them
@@ -187,6 +231,8 @@ const HintOverlay := preload("res://src/ui/hint_overlay.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const CrystalField := preload("res://src/ui/crystal_field.gd")
+const RewindStamina := preload("res://src/systems/rewind_stamina.gd")
+const RewindEffect := preload("res://src/ui/rewind_effect.gd")
 const GRID_CELL_SCENE: PackedScene = preload("res://src/grid/grid_cell.tscn")
 const HUD_SCENE: PackedScene = preload("res://src/ui/hud.tscn")
 
@@ -369,6 +415,20 @@ var _flash_color: Color = Color.WHITE
 var _shake_left: float = 0.0
 var _shake_offset: Vector2 = Vector2.ZERO
 
+## Rewind (spec 15.19). The live stamina (LevelManager's; the board's own
+## without one).
+var _stamina: RewindStamina = null
+## One entry per `_history` entry: the hint state while that wave was being
+## planned, at the moment its pulse was fired (_hint_mark()).
+var _rewind_marks: Array[Dictionary] = []
+var _rewind_fx: RewindEffect = null
+## "Stamina back: 2 of 3." waiting for the announcement of the wave's result.
+var _stamina_note: String = ""
+## The rewind key is down and its press was given to the Rewind button.
+var _rewind_key_down: bool = false
+## What the HUD's rewind buttons were last told (wave, waves, planning 0/1).
+var _rewind_state: Vector3i = Vector3i(-1, -1, -1)
+
 # Key names for the hints, from the current bindings (_refresh_key_texts()).
 # "" = the action has no key.
 var _bindings: KeyBindings = null
@@ -411,6 +471,8 @@ func _ready() -> void:
 	theme = UiStyle.theme()
 	_build_ui()
 	_built = true
+	_stamina = _find_stamina()
+	_hud.bind_rewind(_stamina)
 	ThemePalette.connect_changed(_on_setting_changed)
 	_bindings = KeyBindings.active()
 	_bindings.changed.connect(_on_key_bindings_changed)
@@ -515,6 +577,14 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 	_grid_size = level.grid_size
 	_build_grid()
 	var resumed: bool = _restore(resume)
+	if _stamina == null:
+		_stamina = _find_stamina()
+	# A resumed playthrough continues its attempt; anything else is a new one
+	# (spec 15.19: the furthest-wave mark belongs to the attempt).
+	if resumed:
+		_stamina.resume_attempt(level_number, session.turn_index)
+	else:
+		_stamina.begin_attempt(level_number)
 	session.operators_changed.connect(_on_operators_changed)
 	_cursor = _default_cursor()
 
@@ -528,6 +598,7 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 	_sync_operator_views(false)
 	_refresh_hud()
 	_pacer.level_loaded(session, level, resume.get("timing") if resumed else null)
+	_refresh_rewind(true)
 	_hud.set_mistakes_available(not _mistakes.is_empty(), _show_mistakes)
 	_refresh_hint_note()
 	_link_tab_order()
@@ -598,6 +669,7 @@ func start_pulse() -> bool:
 	if session.phase == GameSession.PHASE_RESOLVED:
 		session.begin_plan()
 	_history.append(_layout_snapshot())
+	_rewind_marks.append(_hint_mark())
 	_shown_delivered = _delivered_now()
 	var turn: int = session.turn_index
 	var emitted: int = 0
@@ -607,7 +679,12 @@ func start_pulse() -> bool:
 	var result: TurnResult = session.resolve_pulse()
 	if result == null:
 		_history.pop_back()
+		_rewind_marks.pop_back()
 		return false
+	# Stamina comes back for a wave further than any before in this attempt
+	# (spec 15.19); it is said with the wave's result.
+	if _stamina.note_wave_resolved(session.turn_index):
+		_stamina_note = "Stamina back: %s." % _stamina.count_text()
 	var events: GameEventsScript = _events()
 	if events != null:
 		events.pulse_started.emit(turn)
@@ -615,6 +692,7 @@ func start_pulse() -> bool:
 	_announce("Pulse started. Wave %d of %d. %d particle%s enter the grid." % [
 		turn + 1, session.turns_total, emitted, "" if emitted == 1 else "s"])
 	_begin_replay(result)
+	_refresh_rewind()
 	return true
 
 
@@ -1048,7 +1126,113 @@ func get_resume_state() -> Dictionary:
 		state["mistakes"] = _mistakes_as_data()
 		state["mistakes_shown"] = _show_mistakes
 	state["timing"] = _pacer.resume_data()
+	# The hint state of every fired wave and of the wave being planned, so a
+	# rewind after Settings still puts it back (spec 15.19).
+	state["rewind_marks"] = _rewind_marks.duplicate(true)
+	state["hint_mark"] = _hint_mark()
 	return state
+
+
+# ----------------------------------------------------------------------------
+# Rewind and stamina (spec 15.19)
+# ----------------------------------------------------------------------------
+
+## The rewind stamina this board uses (LevelManager.rewind_stamina; its own
+## when there is no LevelManager).
+func get_stamina() -> RewindStamina:
+	return _stamina
+
+
+## Rewinds done in this attempt of the level.
+func get_rewinds_used() -> int:
+	return _stamina.rewinds_used if _stamina != null else 0
+
+
+## Why a rewind is not possible right now: RewindStamina.REASON_NONE when it
+## is, else REASON_NOT_PLANNING (replay, end, a dialog, no level),
+## REASON_FIRST_WAVE or REASON_NO_STAMINA. `to_first` = back to wave 1.
+func rewind_refusal(to_first: bool = false) -> StringName:
+	if _stamina == null or session == null:
+		return RewindStamina.REASON_NOT_PLANNING
+	return _stamina.refusal(to_first, session.turn_index, _rewind_planning())
+
+
+## True when rewind(to_first) would work now.
+func can_rewind(to_first: bool = false) -> bool:
+	return rewind_refusal(to_first) == RewindStamina.REASON_NONE
+
+
+## Goes back to the planning of the previous wave, or of wave 1 with
+## `to_first`, with the operators as they were when that wave was fired, and
+## pays for it with stamina (see REWIND AND STAMINA in the header). Returns
+## false, changes nothing and says why (status line and screen reader) when
+## it is refused.
+func rewind(to_first: bool = false) -> bool:
+	var reason: StringName = rewind_refusal(to_first)
+	if reason != RewindStamina.REASON_NONE:
+		_say_rewind_refused(reason, to_first)
+		return false
+	var target: int = 0 if to_first else session.turn_index - 1
+	var fresh: GameSession = _rebuild_session(target)
+	if fresh == null:
+		_set_status("Rewind failed: the earlier waves could not be played again.", true)
+		_announce("Rewind failed. Nothing was changed.")
+		return false
+	if not _stamina.spend(to_first):
+		return false
+	var mark: Dictionary = _rewind_marks[target]
+	fresh.hints_used = int(mark.get("hints_used", 0))
+
+	# The old session, and with it everything the undone waves earned, goes.
+	_cancel_pointer()
+	hide_hint()
+	_release_session()
+	session = fresh
+	session.operators_changed.connect(_on_operators_changed)
+	var events: GameEventsScript = _events()
+	if events != null:
+		events.current_session = session
+	_history.resize(target)
+	_rewind_marks.resize(target)
+	_hint_turn = int(mark.get("hint_turn", -1))
+	_hint_max_tier = int(mark.get("hint_max_tier", HintPlanner.TIER_NONE))
+	_stamina_note = ""
+	_shown_points = 0
+	_shown_multiplier = 1
+	_shown_delivered = _delivered_now()
+	_turn_collect_cells.clear()
+	_banner_left = 0.0
+	_banner_holder.visible = false
+	_crystal.stop()
+	_particle_layer.clear(true)
+	if _selected != NO_CELL and session.get_operator(_selected) == null:
+		_selected = NO_CELL
+
+	# Every view from the new session.
+	_sync_operator_views(false)
+	_refresh_hud()
+	_pacer.rewound(session)
+	_refresh_selection()
+	_mark_preview_dirty()
+	_update_all_cell_a11y()
+	accessibility_description = _board_description()
+	_path_layer.queue_redraw()
+	_overlay.queue_redraw()
+	_refresh_rewind(true)
+	var text: String = "Rewound to wave %d of %d. %s" % [session.turn_index + 1, session.turns_total, _stamina.spoken()]
+	_set_status(text)
+	_announce(text)
+	if events != null:
+		events.wave_rewound.emit(target, to_first)
+	_play_rewind_effect()
+	if is_inside_tree() and get_viewport().gui_get_focus_owner() == null:
+		_focus_cursor()
+	return true
+
+
+## The rewind effect layer (tests).
+func get_rewind_effect() -> RewindEffect:
+	return _rewind_fx
 
 
 ## The mistake markers that apply to `turn` (1-based; -1 = the turn being
@@ -1150,6 +1334,9 @@ func _build_ui() -> void:
 	_particle_layer.name = "ParticleLayer"
 	add_child(_particle_layer)
 
+	_rewind_fx = RewindEffect.new()  # over the particles, under the cursor
+	add_child(_rewind_fx)
+
 	_overlay = _make_layer("Overlay")
 	_overlay.draw.connect(_draw_overlay)
 	_build_hint()  # drawn under the cursor, over the operators (spec 15.17)
@@ -1166,6 +1353,9 @@ func _build_ui() -> void:
 	_hud.rotate_pressed.connect(_on_rotate_pressed)
 	_hud.remove_pressed.connect(_on_remove_pressed)
 	_hud.mistakes_toggled.connect(_on_mistakes_toggled)
+	_hud.rewind_control.rewind_requested.connect(_on_rewind_requested)
+	_hud.rewind_control.refused.connect(_on_rewind_refused)
+	_hud.rewind_control.hold_cancelled.connect(_on_rewind_hold_cancelled)
 	_wire_focus_sounds(_hud)
 	_pacer = WavePacer.new()
 	_pacer.name = "WavePacer"
@@ -1439,7 +1629,7 @@ func _place_layers() -> void:
 	var at: Vector2 = _origin + _shake_offset
 	_grid.position = at
 	_grid.size = pixels
-	for layer: Control in [_path_layer, _operator_layer, _crystal, _overlay]:
+	for layer: Control in [_path_layer, _operator_layer, _crystal, _rewind_fx, _overlay]:
 		layer.position = at
 		layer.size = pixels
 		layer.queue_redraw()
@@ -1591,6 +1781,9 @@ func _stop_everything() -> void:
 	_selected = NO_CELL
 	_hover = NO_CELL
 	_history.clear()
+	_rewind_marks.clear()
+	_stamina_note = ""
+	_rewind_key_down = false
 	_shown_points = 0
 	_shown_multiplier = 1
 	_banner_left = 0.0
@@ -1612,6 +1805,8 @@ func _stop_everything() -> void:
 		_dialog.visible = false
 		_dialog_mode = DIALOG_NONE
 		_tutorial.close()
+		_rewind_fx.stop()
+		_hud.rewind_control.cancel_press()
 
 
 func _delivered_now() -> PackedInt32Array:
@@ -1632,9 +1827,12 @@ func _layout_snapshot() -> Array:
 	return layout
 
 
-func _apply_layout(layout: Array) -> void:
-	for op: OperatorBase in session.operators_placed():
-		session.remove_operator(op.pos)
+## Makes the operators of `to` (the board's session when null) those of
+## `layout` (a _layout_snapshot()).
+func _apply_layout(layout: Array, to: GameSession = null) -> void:
+	var target: GameSession = to if to != null else session
+	for op: OperatorBase in target.operators_placed():
+		target.remove_operator(op.pos)
 	for entry: Variant in layout:
 		if not entry is Dictionary:
 			continue
@@ -1643,7 +1841,137 @@ func _apply_layout(layout: Array) -> void:
 		var pos: Variant = data.get("pos")
 		var dir: Variant = data.get("dir")
 		if type is int and pos is Vector2i and dir is Vector2i:
-			session.place_operator(type, pos, dir)
+			target.place_operator(type, pos, dir)
+
+
+## The hint state of the wave being planned, as plain data: {hints_used,
+## hint_turn, hint_max_tier}. Recorded when the wave is fired (and in the
+## resume state), put back by a rewind to that wave (spec 15.19).
+func _hint_mark() -> Dictionary:
+	return {
+		"hints_used": session.hints_used if session != null else 0,
+		"hint_turn": _hint_turn,
+		"hint_max_tier": _hint_max_tier,
+	}
+
+
+## A safe copy of a _hint_mark() from outside data.
+static func _clean_mark(value: Variant) -> Dictionary:
+	var clean: Dictionary = {"hints_used": 0, "hint_turn": -1, "hint_max_tier": HintPlanner.TIER_NONE}
+	if value is Dictionary:
+		var given: Dictionary = value
+		for key: String in clean.keys():
+			var entry: Variant = given.get(key)
+			if entry is int or entry is float:
+				clean[key] = int(entry)
+		clean["hints_used"] = maxi(0, int(clean["hints_used"]))
+	return clean
+
+
+## A new GameSession of this level in the state of planning wave `target`
+## (0-based) of this playthrough: the first `target` recorded layouts
+## resolved in order, then the layout of wave `target` on the grid. Null when
+## the recorded waves cannot be played again (they never should not: the
+## simulation is deterministic). The board's session is not touched.
+func _rebuild_session(target: int) -> GameSession:
+	if session == null or level == null or target < 0 or target >= _history.size():
+		return null
+	var fresh: GameSession = GameSession.create(level)
+	if fresh == null:
+		return null
+	fresh.god_mode = session.god_mode
+	fresh.ignore_stock = session.ignore_stock
+	for index: int in target:
+		var past: Array = _history[index]
+		fresh.begin_plan()
+		_apply_layout(past, fresh)
+		if fresh.resolve_pulse() == null or fresh.is_finished:
+			return null
+	fresh.begin_plan()
+	var now: Array = _history[target]
+	_apply_layout(now, fresh)
+	return fresh
+
+
+## True while the board can rewind at all: a wave is being planned, nothing
+## covers the board, and the recorded layouts match the session.
+func _rewind_planning() -> bool:
+	return (session != null and _can_edit() and _history.size() == session.turn_index
+		and _rewind_marks.size() == _history.size())
+
+
+## Tells the HUD's rewind buttons the wave and whether a rewind can happen
+## (only when that changed, or with `force`).
+func _refresh_rewind(force: bool = false) -> void:
+	if _hud == null:
+		return
+	var index: int = session.turn_index if session != null else 0
+	var total: int = session.turns_total if session != null else 0
+	var planning: bool = _rewind_planning()
+	var state: Vector3i = Vector3i(index, total, 1 if planning else 0)
+	if state == _rewind_state and not force:
+		return
+	_rewind_state = state
+	_hud.set_rewind_state(index, total, planning)
+
+
+func _find_stamina() -> RewindStamina:
+	var levels: LevelsScript = _levels()
+	if levels != null and levels.rewind_stamina != null:
+		return levels.rewind_stamina
+	return RewindStamina.new()
+
+
+func _say_rewind_refused(reason: StringName, to_first: bool) -> void:
+	var text: String = _stamina.refusal_text(reason, to_first) if _stamina != null else ""
+	if text.is_empty():
+		return
+	_set_status(text, true)
+	_announce(text)
+
+
+func _on_rewind_requested(to_first: bool) -> void:
+	rewind(to_first)
+
+
+func _on_rewind_refused(to_first: bool) -> void:
+	_say_rewind_refused(rewind_refusal(to_first), to_first)
+
+
+func _on_rewind_hold_cancelled() -> void:
+	var text: String = "Hold released early: nothing was rewound."
+	_set_status(text)
+	_announce(text)
+
+
+## The soft "tape pulled back" look over the board and its pieces (nothing
+## under reduced motion or in high contrast: RewindEffect.allowed()).
+func _play_rewind_effect() -> void:
+	var rects: Array[Rect2] = []
+	for pos: Vector2i in _piece_cells():
+		rects.append(_cell_rect(pos).grow(-2.0))
+	_rewind_fx.play(Rect2(Vector2.ZERO, Vector2(_grid_size) * _cell_size), rects)
+
+
+## The rewind key (spec 15.19): going down it starts the Rewind button's tap
+## or hold, coming up it ends it. Returns true when the event was used.
+func _rewind_key_input(event: InputEvent) -> bool:
+	if not InputMap.has_action(KeyBindings.REWIND) or _hud == null:
+		return false
+	if _rewind_key_down and event.is_action_released(KeyBindings.REWIND):
+		_rewind_key_down = false
+		_hud.rewind_control.press_end()
+		return true
+	if event.is_echo() or not event.is_action_pressed(KeyBindings.REWIND):
+		return false
+	if session == null or _dialog_mode != DIALOG_NONE:
+		return false
+	var reason: StringName = rewind_refusal(false)
+	if reason != RewindStamina.REASON_NONE:
+		_say_rewind_refused(reason, false)
+	elif _hud.rewind_control.press_begin():
+		_rewind_key_down = true
+	return true
 
 
 ## Replays an earlier playthrough from get_resume_state(). Returns true when
@@ -1657,6 +1985,8 @@ func _restore(resume: Dictionary) -> bool:
 	if not (number is int) or int(number) != level_number or not (turns is Array) or not (current is Array):
 		return false
 	var layouts: Array = turns
+	var marks: Variant = resume.get("rewind_marks", [])
+	var mark_list: Array = marks if marks is Array else []
 	for layout: Variant in layouts:
 		if not (layout is Array) or session.is_finished:
 			break
@@ -1664,15 +1994,25 @@ func _restore(resume: Dictionary) -> bool:
 		var past: Array = layout
 		_apply_layout(past)
 		_history.append(_layout_snapshot())
+		var at: int = _rewind_marks.size()
+		_rewind_marks.append(_clean_mark(mark_list[at] if at < mark_list.size() else null))
 		session.resolve_pulse()
 	if session.is_finished:
 		# A finished level cannot be continued: start it again instead.
 		session = GameSession.create(level)
 		_history.clear()
+		_rewind_marks.clear()
 		return false
 	session.begin_plan()
 	var now: Array = current
 	_apply_layout(now)
+	# The hint state of the wave being planned (spec 15.19: a rewind after
+	# Settings puts back what was recorded before it).
+	if resume.has("hint_mark"):
+		var mark: Dictionary = _clean_mark(resume.get("hint_mark"))
+		session.hints_used = int(mark["hints_used"])
+		_hint_turn = int(mark["hint_turn"])
+		_hint_max_tier = int(mark["hint_max_tier"])
 	return true
 
 
@@ -2135,6 +2475,10 @@ func _action(event: InputEvent, action: StringName) -> bool:
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
+	# The rewind key is the one key whose release matters (tap or hold).
+	if _rewind_key_input(event):
+		get_viewport().set_input_as_handled()
+		return
 	if not event.is_pressed() or event.is_echo():
 		return
 	if _action(event, &"ui_cancel"):
@@ -3130,6 +3474,10 @@ func _finish_replay() -> void:
 	var nudge: String = _hint_nudge()
 	if not nudge.is_empty():
 		spoken = "%s %s" % [spoken, nudge]
+	# Stamina that came back for this wave (spec 15.19).
+	if not _stamina_note.is_empty():
+		spoken = "%s %s" % [spoken, _stamina_note]
+		_stamina_note = ""
 	_announce(spoken)
 	# The flood celebrates, so a perfect last wave of a level that still
 	# fails (not enough density in total) does not get it. On level 25's
@@ -3174,6 +3522,7 @@ func _enter_plan(status: String = "") -> void:
 		_focus_cursor()
 	if not _mistakes.is_empty():
 		_overlay.queue_redraw()
+	_refresh_rewind()
 
 
 # ----------------------------------------------------------------------------
@@ -3189,6 +3538,7 @@ func _begin_ending() -> void:
 	hide_hint()
 	_hud.set_mode(Hud.MODE_LOCKED)
 	_refresh_turn_info()
+	_refresh_rewind()
 	_path_layer.queue_redraw()
 	_overlay.queue_redraw()
 	var won: bool = session.outcome == GameTypes.OUTCOME_WIN
@@ -3277,6 +3627,8 @@ func _go_level_complete() -> void:
 			"analysis": AttemptAnalysis.analyse_session(session),
 			# Planning and replay time per wave (spec 15.14, WaveClock.summary()).
 			"timing": _pacer.summary(),
+			# Rewinds of this attempt (spec 15.19); they change no score.
+			"rewinds_used": get_rewinds_used(),
 		})
 
 
@@ -3410,6 +3762,8 @@ func _process(delta: float) -> void:
 			_long_press(_press_cell)
 	if _replaying:
 		_process_replay(delta)
+	# Dialogs, the tutorial and debug tools change whether a rewind can happen.
+	_refresh_rewind()
 	if _preview_dirty and not _replaying:
 		_update_preview()
 	if _banner_left > 0.0:

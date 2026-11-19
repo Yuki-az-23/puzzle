@@ -16,6 +16,7 @@ extends Node
 ##     var lines: Dictionary = _pacer.replay_finished()   # _finish_replay(): {banner, spoken}
 ##     _pacer.summary() / _pacer.resume_data()   # navigate params / resume state
 ##     _pacer.stop()                             # _stop_everything()
+##     _pacer.rewound(session)                   # the board rewound (spec 15.19)
 ##
 ## The host (the board) must have start_pulse() -> bool and is_dialog_open()
 ## -> bool; both are called dynamically (game_board.gd preloads this script,
@@ -173,6 +174,22 @@ func replay_finished() -> Dictionary:
 		spoken = (spoken + " " + next).strip_edges()
 	_refresh_views(true)
 	return {"banner": WaveClock.banner_line(data), "times": WaveClock.banner_line(data, false), "spoken": spoken}
+
+
+## The board rewound to the planning of an earlier wave and now plays on
+## `session`, a rebuilt GameSession (spec 15.19). The clock drops the times of
+## the undone waves and starts the wave returned to as new: planning time 0
+## and, on an auto-pulse level, the break and the full countdown again
+## (WaveClock.rewind_to()).
+func rewound(session: GameSession) -> void:
+	_session = session
+	_auto_firing = false
+	_stopped = session == null
+	if session != null:
+		clock.rewind_to(session.turn_index)
+		_types = _preview_types()
+	set_process(not _stopped)
+	_refresh_views(true)
 
 
 ## The timing of the level so far (WaveClock.summary()), for the result screen.

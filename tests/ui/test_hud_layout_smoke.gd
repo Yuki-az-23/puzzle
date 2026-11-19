@@ -46,6 +46,16 @@ extends SceneTree
 ## 960x540 at least COMPACT_RAIL_MIN and at most SIZE_RAIL_MAX), and the info block follows the focus (focus on
 ## the collector list scrolls it into view); level 25 also at 1280x720,
 ## where "Lv 25: The Operator Matrix" is elided and its tooltip must carry it.
+## The rewind buttons (spec 15.19) are part of all of this: RewindButton and
+## RewindFirstButton count as essential and as fixed controls in every check
+## above, and on every level at both sizes, while planning, during the replay
+## and at the end (_check_rewind): both are visible, at least 44 x 44, inside
+## the rail, the Rewind button is big enough for its pips and number, the
+## pair sits left of the Pulse button and is no taller than it (1280x720: in
+## its wide form with the word and the keycap), or (960x540) in the button
+## row before Settings, which stays one row; and at font scale 2.0 they sit
+## in the Pulse button's row at both sizes. With the mistakes toggle shown at
+## 960x540 they stay in the button row.
 ## Last, every tutorial step of every level with a tutorial on a 960x540
 ## frame at font scale 1.0 and 2.0: the tutorial panel and its buttons lie
 ## inside the frame, and the Next button is at least 44 px tall.
@@ -73,9 +83,13 @@ const SCRATCH_SETTINGS: String = "user://test_hud_layout_settings.cfg"
 const ESSENTIAL: Array[String] = [
 	"LevelLabel", "ScoreDisplay", "WaveIndicator", "WavePreview", "ZoneProgress", "Status",
 	"OperatorTray", "EditRow", "PulseTimer", "PulseButton", "ButtonRow",
+	"RewindButton", "RewindFirstButton",
 ]
 ## The fixed controls under the info block (they never scroll).
-const FIXED: Array[String] = ["OperatorTray", "EditRow", "PulseTimer", "PulseButton", "ButtonRow"]
+const FIXED: Array[String] = [
+	"OperatorTray", "EditRow", "PulseTimer", "PulseButton", "ButtonRow",
+	"RewindButton", "RewindFirstButton",
+]
 
 
 ## Counts engine errors (not warnings) logged while the test runs.
@@ -281,6 +295,46 @@ func _check_fits(board: Control, label: String, bottom: float, level: LevelData)
 	_check(outside.is_empty(), "%s: every essential control is on screen %s" % [label, str(outside)])
 
 
+## The rewind buttons (spec 15.19): visible, 44 px targets inside the rail,
+## big enough for the stamina, and in the row that costs no height: left of
+## the Pulse button and no taller than it (`in_pulse_row`), or in the button
+## row before Settings.
+func _check_rewind(board: Control, label: String, in_pulse_row: bool, want_wide: bool) -> void:
+	var hud: Control = _hud(board)
+	var control: Control = hud.get("rewind_control") as Control
+	var rewind: Button = _part(hud, "RewindButton") as Button
+	var first: Button = _part(hud, "RewindFirstButton") as Button
+	if control == null or rewind == null or first == null:
+		_check(false, "%s: the HUD has the rewind buttons" % label)
+		return
+	var panel: Rect2 = _part(hud, "Panel").get_global_rect()
+	var bad: PackedStringArray = PackedStringArray()
+	for button: Button in [rewind, first]:
+		var rect: Rect2 = button.get_global_rect()
+		if not button.is_visible_in_tree() or rect.size.x < 43.5 or rect.size.y < 43.5:
+			bad.append("%s is %s" % [button.name, str(rect.size)])
+		elif rect.position.x < panel.position.x - 0.5 or rect.end.x > panel.end.x + 0.5 or rect.end.y > panel.end.y + 0.5:
+			bad.append("%s at %s leaves the rail %s" % [button.name, str(rect), str(panel)])
+	_check(bad.is_empty(), "%s: Rewind and To wave 1 are visible, at least 44 x 44 and inside the rail %s" % [label, str(bad)])
+	var wide: bool = control.get("wide")
+	var need: Vector2 = control.call("wide_size") if wide else control.call("narrow_size")
+	_check(rewind.size.x >= need.x - 0.5 and rewind.size.y >= need.y - 0.5,
+		"%s: the Rewind button holds its pips and number (%s, needs %s)" % [label, str(rewind.size), str(need)])
+	var pulse: Control = _part(hud, "PulseButton")
+	var settings: Control = hud.get("settings_button") as Control
+	if in_pulse_row:
+		_check(control.get_parent() == pulse.get_parent() and rewind.get_global_rect().end.x <= pulse.get_global_rect().position.x + 0.5
+			and control.size.y <= pulse.size.y + 0.5 and absf(control.global_position.y - pulse.global_position.y) < 0.5,
+			"%s: the rewind buttons sit left of the Pulse button and are no taller (%.0f of %.0f px)" % [label, control.size.y, pulse.size.y])
+		_check(wide == want_wide, "%s: the Rewind button %s the word and the keycap" % [label, "shows" if want_wide else "leaves out"])
+	else:
+		var row: Control = _part(hud, "ButtonRow")
+		_check(control.get_parent() == row and control.get_index() == settings.get_index() - 1 and row.size.y <= 44.5 and not wide,
+			"%s: the rewind buttons are in the button row before Settings, one row (%.0f px)" % [label, row.size.y])
+	_check(hud.call("last_focus") == settings and settings.get_index() == settings.get_parent().get_child_count() - 1,
+		"%s: Settings is still the last control" % label)
+
+
 ## The rail's width, no OPERATORS title, and the level line's full or short
 ## form (style spec 3.3, 4.3 items 3 and 5).
 func _check_rail(board: Control, label: String, n: int, level: LevelData, compact: bool) -> void:
@@ -432,6 +486,7 @@ func _test_level(n: int, frame: Vector2) -> void:
 	_check_one_readout(board, label, "Next wave")
 	_check_fits(board, label, bottom, level)
 	_check_rail(board, label, n, level, compact)
+	_check_rewind(board, label, not compact, not compact)
 	if compact:
 		_check_compact(board, label, level)
 	_check_score_marks(board, label, level)
@@ -463,6 +518,8 @@ func _test_level(n: int, frame: Vector2) -> void:
 		_check(bool(board.call("is_replaying")), "%s: the replay runs" % label)
 		_check_one_readout(board, label, "This wave")
 		_check_fits(board, label, bottom, level)
+		if wave == 1:
+			_check_rewind(board, label, not compact, not compact)
 		board.call("skip_replay")
 		await _frames(2)
 	_check(session.outcome == GameTypes.OUTCOME_WIN, "level %d: the stored solution wins" % n)
@@ -471,6 +528,7 @@ func _test_level(n: int, frame: Vector2) -> void:
 	_check(preview.accessibility_name == "No more waves.", "level %d: the wave list says '%s' at the end" % [n, preview.accessibility_name])
 	if compact:
 		_check_compact(board, "level %d %s won" % [n, at], level)
+	_check_rewind(board, "level %d %s won" % [n, at], not compact, not compact)
 	_check_no_errors("on level %d at %s" % [n, at])
 	await _free_board(board)
 
@@ -534,6 +592,8 @@ func _test_compact_mistakes(n: int) -> void:
 	_check(edit_row.size.y <= 44.5 and _part(hud, "ButtonRow").size.y <= 44.5,
 		"level %d 960x540: the edit row (%.0f px) and the button row stay one row" % [n, edit_row.size.y])
 	_check_fits(board, "level %d 960x540 with the mistakes toggle" % n, 540.0, board.get("level") as LevelData)
+	_check_rewind(board, "level %d 960x540 with the mistakes toggle" % n, false, false)
+	_check_compact(board, "level %d 960x540 with the mistakes toggle" % n, board.get("level") as LevelData)
 	_check_no_errors("with the mistakes toggle at 960x540")
 	await _free_board(board)
 
@@ -549,7 +609,8 @@ func _test_small_frame(n: int) -> void:
 		var node: Control = _part(hud, node_name)
 		if node == null or not node.is_visible_in_tree() or node.get_global_rect().end.y > 600.5:
 			outside.append(node_name)
-	_check(outside.is_empty(), "level %d 1024x600: tray, Rotate / Remove, timer, Pulse and buttons fit %s" % [n, str(outside)])
+	_check(outside.is_empty(), "level %d 1024x600: tray, Rotate / Remove, timer, Pulse, rewind and buttons fit %s" % [n, str(outside)])
+	_check_rewind(board, "level %d 1024x600" % n, false, false)
 	var scroll: ScrollContainer = _part(hud, "InfoScroll") as ScrollContainer
 	_check(scroll.size.y > 100.0, "level %d 1024x600: the info block keeps %.0f px" % [n, scroll.size.y])
 	scroll.scroll_vertical = 100000
@@ -581,7 +642,8 @@ func _test_large_font(n: int, frame: Vector2) -> void:
 		var node: Control = _part(hud, node_name)
 		if node == null or not node.is_visible_in_tree() or node.get_global_rect().end.y > frame.y + 0.5 or node.get_global_rect().end.x > frame.x + 0.5:
 			outside.append(node_name)
-	_check(outside.is_empty(), "%s font 2.0: tray, Rotate / Remove, timer, Pulse and buttons fit %s" % [where, str(outside)])
+	_check(outside.is_empty(), "%s font 2.0: tray, Rotate / Remove, timer, Pulse, rewind and buttons fit %s" % [where, str(outside)])
+	_check_rewind(board, "%s font 2.0" % where, true, false)
 	# Compact frames keep the rail narrow so grid cells stay 44 px (spec 15.16);
 	# the info block then scrolls and must still show two lines of its text.
 	var least_info: float = 200.0 if frame.y > 700.0 else 2.0 * float(ThemePalette.font_size(13)) + 4.0

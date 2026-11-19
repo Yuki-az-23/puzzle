@@ -8,6 +8,7 @@ const KEYS: Array[String] = ["handheld_ms", "handheld_amplitude", "weak", "stron
 const PLAYED: Array[StringName] = [
 	HapticsPlan.EVENT_PULSE, HapticsPlan.EVENT_COLLECT, HapticsPlan.EVENT_COMBO,
 	HapticsPlan.EVENT_PERFECT_TURN, HapticsPlan.EVENT_LEVEL_WON,
+	HapticsPlan.EVENT_REWIND,
 ]
 
 

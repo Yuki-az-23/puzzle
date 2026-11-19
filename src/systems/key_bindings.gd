@@ -34,6 +34,10 @@ extends RefCounted
 ##   the player changes. Keys are PHYSICAL keycodes (the position of the key on
 ##   a US keyboard), so W A S D stay in the same place on every layout.
 ##
+##   REWIND (rewind_wave, spec 15.19) is the one action whose release
+##   matters: the board gives its press and its release to the HUD's Rewind
+##   button (a tap goes back one wave, a hold to wave 1).
+##
 ## RULES (never an ambiguous or unusable state)
 ##   - A key belongs to at most one action. Giving an action a key that
 ##     another action uses is REFUSED with a message that names the other
@@ -76,6 +80,8 @@ const REMOVE: StringName = &"remove_operator"
 const PULSE: StringName = &"start_pulse"
 const HINT: StringName = &"show_hint"
 const RESTART: StringName = &"restart_level"
+## Rewind (spec 15.19): a tap goes back one wave, holding it goes to wave 1.
+const REWIND: StringName = &"rewind_wave"
 
 ## The four "select operator" actions, by GameTypes.OpType.
 const SELECT_OPS: Array[StringName] = [&"select_op_1", &"select_op_2", &"select_op_3", &"select_op_4"]
@@ -108,6 +114,7 @@ const ACTIONS: Array[Dictionary] = [
 	{"id": &"start_pulse", "name": "Start pulse", "fixed": [], "defaults": [KEY_P]},
 	{"id": &"show_hint", "name": "Show hint", "fixed": [], "defaults": [KEY_H]},
 	{"id": &"restart_level", "name": "Restart level", "fixed": [], "defaults": [KEY_F5]},
+	{"id": &"rewind_wave", "name": "Rewind wave", "fixed": [], "defaults": [KEY_B]},
 ]
 
 ## Fixed keys that work but are left out of hints ("Enter or Space" is enough).

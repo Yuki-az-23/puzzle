@@ -80,7 +80,7 @@ const MAX_NOISE_MAKEUP: float = 12.0
 const SFX_NAMES: Array[StringName] = [
 	&"ui_press", &"ui_focus",
 	&"place", &"rotate", &"remove", &"reject",
-	&"pulse", &"spawn", &"move", &"pass",
+	&"pulse", &"rewind", &"spawn", &"move", &"pass",
 	&"merge", &"shatter", &"refine", &"collapse",
 	&"duplicate", &"duplicate_triple", &"fragment",
 	&"collect", &"collect_refined", &"lost",
@@ -665,6 +665,7 @@ static func build(sound: StringName) -> Job:
 		&"remove": return _remove()
 		&"reject": return _reject()
 		&"pulse": return _pulse()
+		&"rewind": return _rewind()
 		&"spawn": return _spawn()
 		&"move": return _move()
 		&"pass": return _pass()
@@ -781,6 +782,18 @@ static func _pulse() -> Job:
 	job.tone(Wave.SINE, 0.05, 0.5, G4 * 0.5, G4, 0.35, 0.15, 0.0, 0.3)
 	job.noise(Wave.NOISE_BAND, 0.0, 0.45, 300.0, 3500.0, 0.3, 0.25, 0.0, 0.2)
 	_bell(job, 0.32, 0.3, G5, 0.14, 0.1)
+	return job
+
+
+# Rewind (spec 15.19): a short soft fall, like tape pulled back: a sine and a
+# faint octave gliding down under a breath of falling band noise. Slow attack
+# and release, no click. It is a glide, not a note, so it has no key and
+# AudioManager never raises it to F.
+static func _rewind() -> Job:
+	var job: Job = Job.new(&"rewind", 0.44)
+	job.tone(Wave.SINE, 0.0, 0.4, 560.0, 190.0, 0.7, 0.06, 0.16, 0.14)
+	job.tone(Wave.SINE, 0.02, 0.32, 1120.0, 380.0, 0.1, 0.05, 0.1, 0.12)
+	job.noise(Wave.NOISE_BAND, 0.0, 0.38, 2600.0, 500.0, 0.2, 0.08, 0.12, 0.14)
 	return job
 
 

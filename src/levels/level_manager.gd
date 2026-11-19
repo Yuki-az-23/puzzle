@@ -8,15 +8,25 @@ extends Node
 ##
 ## Note for export presets: level files are plain JSON, so the preset's
 ## "include non-resource files" filter must contain "*.json".
+##
+## It also holds the one live RewindStamina (`rewind_stamina`, spec 15.19):
+## the stamina that pays for the board's rewind belongs to the running game,
+## not to a level, so it lives on this autoload, which outlives every board.
+## Nothing saves it: a new launch starts with full stamina.
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
+const RewindStamina := preload("res://src/systems/rewind_stamina.gd")
 
 const LEVEL_COUNT: int = 25
 const DATA_DIR: String = "res://src/levels/data"
 const WORLD_NAMES: Array[String] = [
 	"Accumulation", "Resolution", "Multiplication", "Division", "Equilibrium",
 ]
+
+## The rewind stamina of this run of the game (0-3, never saved; spec 15.19).
+## The game board reads, spends and refills it; the debug console sets it.
+var rewind_stamina: RewindStamina = RewindStamina.new()
 
 ## Level number -> {number, name, world, id}; filled on demand by get_level_meta().
 var _meta_cache: Dictionary = {}

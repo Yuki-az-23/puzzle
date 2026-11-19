@@ -22,6 +22,8 @@ extends Node
 ##   ui_press, ui_focus                  button activated / focus moved
 ##   place, rotate, remove, reject       operator edits; reject = refused
 ##   pulse                               the player starts the pulse
+##   rewind                              the player rewound a wave (spec
+##                                       15.19): a soft fall, quieter than pulse
 ##   spawn, move, pass                   particle appears / steps / crosses an
 ##                                       operator unchanged
 ##   merge, shatter, refine, collapse    Adder and Subtractor results
@@ -41,6 +43,7 @@ extends Node
 ##   operator_placed -> place (pitch varies a little per operator type)
 ##   operator_removed -> remove          operator_rotated -> rotate
 ##   placement_rejected -> reject        pulse_started -> pulse
+##   wave_rewound -> rewind
 ##   ui_pressed -> ui_press              ui_focus_moved -> ui_focus
 ##   cascade_event, by event "t":
 ##     spawn -> spawn                    move -> move
@@ -167,6 +170,7 @@ const SOUNDS: Dictionary = {
 	&"remove": [-12.0, 40, 3, 2],
 	&"reject": [-12.0, 120, 3, 1],
 	&"pulse": [-9.0, 200, 6, 1],
+	&"rewind": [-17.0, 300, 5, 1],
 	&"spawn": [-18.0, 50, 1, 2],
 	&"move": [-26.0, 70, 0, 1],
 	&"pass": [-20.0, 60, 1, 1],
@@ -579,6 +583,7 @@ func _signal_table() -> Dictionary[StringName, Callable]:
 		&"operator_rotated": _on_operator_rotated,
 		&"placement_rejected": _on_placement_rejected,
 		&"pulse_started": _on_pulse_started,
+		&"wave_rewound": _on_wave_rewound,
 		&"cascade_event": _on_cascade_event,
 		&"turn_finished": _on_turn_finished,
 		&"level_finished": _on_level_finished,
@@ -650,6 +655,14 @@ func _on_placement_rejected(_pos: Vector2i) -> void:
 
 func _on_pulse_started(_turn: int) -> void:
 	play(&"pulse")
+
+
+func _on_wave_rewound(_turn: int, _to_first: bool) -> void:
+	# The rebuilt session starts with a clean alarm state and no queued sounds
+	# of the waves that were undone.
+	_chaos_alarm = 0
+	_queue.clear()
+	play(&"rewind")
 
 
 func _on_ui_pressed() -> void:

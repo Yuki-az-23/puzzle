@@ -16,6 +16,7 @@ extends RefCounted
 ##     clock.mark_pulse(auto)        # the pulse started (by the player or the clock)
 ##     clock.mark_replay_done()      # its replay is over
 ##     clock.begin_wave(1) / clock.finish()
+##     clock.rewind_to(0)            # the player rewound to wave 1 (spec 15.19)
 ##
 ## PHASES
 ##   idle    nothing measured yet (before begin_wave) or after finish()
@@ -191,6 +192,19 @@ func begin_wave(index: int) -> void:
 	_fired = false
 	_auto_pulse = false
 	_start_break()
+
+
+## The player rewound to the planning of wave `index` (0-based, not after the
+## current wave; spec 15.19). The records of that wave and of every later one
+## are dropped, so undone waves leave no time behind, and the wave starts as
+## new: planning time 0 and, on an auto-pulse level, the break and then the
+## full countdown again. Does nothing once the level is over.
+func rewind_to(index: int) -> void:
+	if phase == PHASE_ENDED or index < 0 or index > wave:
+		return
+	records = records.slice(0, index)
+	phase = PHASE_IDLE
+	begin_wave(index)
 
 
 func _start_break() -> void:

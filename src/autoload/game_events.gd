@@ -29,7 +29,8 @@ extends Node
 ## screen's setup(params):
 ##   &"game"            {level_number: int}
 ##   &"level_complete"  {level_number, outcome: StringName, score, stars,
-##                       best_score, summary: Dictionary}
+##                       best_score, summary: Dictionary, and optionally
+##                       analysis, timing, rewinds_used: see level_complete.gd}
 ##   &"settings"        {return_to: StringName, return_params: Dictionary}
 signal navigate(screen: StringName, params: Dictionary)
 
@@ -48,6 +49,11 @@ signal placement_rejected(pos: Vector2i)
 
 ## The player triggered the pulse for turn `turn` (0-based).
 signal pulse_started(turn: int)
+## The player rewound to the planning of wave `turn` (0-based; spec 15.19).
+## `to_first` is true for "back to wave 1". current_session is already the
+## rebuilt GameSession: the board replaces the session on a rewind, so
+## listeners that keep a session must read current_session again.
+signal wave_rewound(turn: int, to_first: bool)
 ## Emitted by the board for each simulation event as it is replayed. `event`
 ## is one event Dictionary from TurnResult.steps (see turn_result.gd).
 signal cascade_event(event: Dictionary)

@@ -27,6 +27,8 @@ extends RefCounted
 ##   combo         a combo: slightly longer, a touch of the heavy motor
 ##   perfect_turn  two soft pulses with a gap
 ##   level_won     one warm, longer pulse
+##   rewind        the player rewound a wave (spec 15.19): one soft pulse,
+##                 lighter than the pulse's
 ##   lost, overload, stasis, level_lost: nothing (QUIET_EVENTS)
 ##
 ## Levels (LEVELS; SettingsManager.haptics): off = nothing at all, soft (the
@@ -58,13 +60,14 @@ const EVENT_COLLECT: StringName = &"collect"
 const EVENT_COMBO: StringName = &"combo"
 const EVENT_PERFECT_TURN: StringName = &"perfect_turn"
 const EVENT_LEVEL_WON: StringName = &"level_won"
+const EVENT_REWIND: StringName = &"rewind"
 const EVENT_LOST: StringName = &"lost"
 const EVENT_OVERLOAD: StringName = &"overload"
 const EVENT_STASIS: StringName = &"stasis"
 const EVENT_LEVEL_LOST: StringName = &"level_lost"
 const EVENTS: Array[StringName] = [
 	EVENT_PULSE, EVENT_COLLECT, EVENT_COMBO, EVENT_PERFECT_TURN, EVENT_LEVEL_WON,
-	EVENT_LOST, EVENT_OVERLOAD, EVENT_STASIS, EVENT_LEVEL_LOST,
+	EVENT_REWIND, EVENT_LOST, EVENT_OVERLOAD, EVENT_STASIS, EVENT_LEVEL_LOST,
 ]
 ## Events that never vibrate at any level: nobody is punished through the body.
 const QUIET_EVENTS: Array[StringName] = [
@@ -78,6 +81,7 @@ const SOFT: Dictionary = {
 	EVENT_COMBO: [35, 0.3, 0.1, 0.12, 1, 0.0],
 	EVENT_PERFECT_TURN: [25, 0.25, 0.0, 0.08, 2, 0.09],
 	EVENT_LEVEL_WON: [40, 0.3, 0.25, 0.16, 1, 0.0],
+	EVENT_REWIND: [20, 0.2, 0.0, 0.07, 1, 0.0],
 }
 
 ## Strong = Soft times this, in amplitude and in length (never above 1.6).

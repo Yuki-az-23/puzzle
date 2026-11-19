@@ -17,7 +17,8 @@ extends Control
 ##   &"level_complete"  {level_number, outcome: StringName, score, stars,
 ##                       best_score, summary: Dictionary, analysis: Dictionary
 ##                       (AttemptAnalysis result, for "What went wrong"),
-##                       timing: Dictionary (WaveClock.summary(), spec 15.14)}
+##                       timing: Dictionary (WaveClock.summary(), spec 15.14),
+##                       rewinds_used: int (spec 15.19)}
 ##   &"settings"        {return_to: StringName, return_params: Dictionary}
 ##   &"splash"          {}  the creator's note (src/menus/creator_splash.gd)
 ## An unknown screen, or one whose scene is missing or broken, logs a warning

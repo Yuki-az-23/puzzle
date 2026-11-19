@@ -8,6 +8,7 @@ extends Node
 ## It listens to the GameEvents signals the board emits during the replay
 ## (the simulation never emits them) and turns each into a HapticsPlan event:
 ##   pulse_started                      -> pulse
+##   wave_rewound                       -> rewind (spec 15.19)
 ##   cascade_event "collect"            -> collect
 ##   cascade_event "combo"              -> combo
 ##   cascade_event "lost"               -> lost            (nothing)
@@ -164,6 +165,7 @@ func _ready() -> void:
 	var events: Node = get_node_or_null(^"/root/GameEvents")
 	if events != null:
 		_connect(events, &"pulse_started", _on_pulse_started)
+		_connect(events, &"wave_rewound", _on_wave_rewound)
 		_connect(events, &"cascade_event", _on_cascade_event)
 		_connect(events, &"turn_finished", _on_turn_finished)
 		_connect(events, &"level_finished", _on_level_finished)
@@ -292,6 +294,10 @@ func _connect(events: Node, signal_name: StringName, handler: Callable) -> void:
 
 func _on_pulse_started(_turn: int) -> void:
 	notify(HapticsPlan.EVENT_PULSE)
+
+
+func _on_wave_rewound(_turn: int, _to_first: bool) -> void:
+	notify(HapticsPlan.EVENT_REWIND)
 
 
 func _on_cascade_event(event: Dictionary) -> void:

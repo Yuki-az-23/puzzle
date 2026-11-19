@@ -18,6 +18,9 @@ extends Control
 ##                         section with the planning + replay time of every
 ##                         wave and the total (grid "WaveTimes",
 ##                         WaveClock.result_rows()).
+##   rewinds_used: int     rewinds of this attempt (spec 15.19); optional.
+##                         Above 0 the Breakdown gets the row "Rewinds used"
+##                         with the number. It never changes score or stars.
 ## Missing score / stars are taken from the summary, a missing best score
 ## from SaveManager.
 ##
@@ -211,6 +214,8 @@ var summary: Dictionary = {}
 var analysis: Dictionary = {}
 ## WaveClock.clean_summary() of the "timing" param ({} = no time rows).
 var timing: Dictionary = {}
+## Rewinds of this attempt (the "rewinds_used" param, spec 15.19); 0 = no row.
+var rewinds_used: int = 0
 
 var _next_level: int = 0
 var _panel: PanelContainer = null
@@ -289,6 +294,7 @@ func setup(params: Dictionary) -> void:
 		best_score = maxi(best_score, score)
 	analysis = clean_analysis(params.get("analysis", {}))
 	timing = WaveClock.clean_summary(params.get("timing", {}))
+	rewinds_used = maxi(0, int(_number(params, "rewinds_used", 0.0)))
 
 
 func _ready() -> void:
@@ -1352,7 +1358,7 @@ static func clean_analysis(value: Variant) -> Dictionary:
 ## Numbers from the summary, as two columns (labels, mono values). Skipped
 ## without a summary.
 func _build_breakdown(body: VBoxContainer) -> void:
-	var rows: Array[PackedStringArray] = breakdown_rows(summary)
+	var rows: Array[PackedStringArray] = breakdown_rows(summary, rewinds_used)
 	if rows.is_empty():
 		return
 	body.add_child(_section_title("Breakdown", "BreakdownTitle"))
@@ -1455,8 +1461,16 @@ func _add_value_row(grid: GridContainer, row: PackedStringArray, strong: bool) -
 
 
 ## [label, value] pairs describing a GameSession summary (empty when the
-## summary is empty).
-static func breakdown_rows(p_summary: Dictionary) -> Array[PackedStringArray]:
+## summary is empty), and last the row "Rewinds used" when `p_rewinds_used`
+## is above 0 (spec 15.19; shown with or without a summary).
+static func breakdown_rows(p_summary: Dictionary, p_rewinds_used: int = 0) -> Array[PackedStringArray]:
+	var rows: Array[PackedStringArray] = _summary_rows(p_summary)
+	if p_rewinds_used > 0:
+		rows.append(PackedStringArray(["Rewinds used", str(p_rewinds_used)]))
+	return rows
+
+
+static func _summary_rows(p_summary: Dictionary) -> Array[PackedStringArray]:
 	var rows: Array[PackedStringArray] = []
 	if p_summary.is_empty():
 		return rows
