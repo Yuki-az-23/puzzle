@@ -46,7 +46,9 @@ extends Control
 ##   skipped at any moment and the level is playable at once. Other levels
 ##   show their "intro" text in the Dialog panel. Neither is shown again by
 ##   restart_level() or when the board resumes after Settings; the hint chip
-##   has a "Tutorial" button that opens it again (open_tutorial()).
+##   has a "Tutorial" button that opens it again (open_tutorial()). A resume
+##   state taken while the tutorial was open ("tutorial_step", spec 15.25:
+##   a layout flip or a language change) opens it again at that step.
 ##
 ## VISUAL HINT (spec 15.17)
 ##   The Hint action and the HUD's Hint button work on every level, as often
@@ -496,7 +498,10 @@ var _key_select: String = "1 to 4"
 ## Called by Main before the board enters the tree.
 ##   level_number: int     the level to play (default 1)
 ##   resume: Dictionary    optional, from get_resume_state(): continues a
-##                         playthrough (used when coming back from Settings)
+##                         playthrough (used when coming back from Settings,
+##                         and by Main's reloads for a language or a layout
+##                         form); a "tutorial_step" >= 0 in it opens the
+##                         tutorial again at that step (spec 15.25)
 ##   mistakes: Array       optional, AttemptAnalysis markers of the last
 ##                         attempt ({turn, cells: [[x, y]...], kind, text});
 ##                         the board marks those cells (spec 15.11)
@@ -691,7 +696,11 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 	accessibility_description = _board_description()
 	_set_plan_status()
 	_announce(I18n.t("Level %d: %s. Wave %d of %d.") % [level.number, level_name, session.turn_index + 1, session.turns_total])
+	# A resumed board opens the tutorial only when it was open (spec 15.25).
+	var tutorial_step: Variant = resume.get("tutorial_step", -1) if resumed else -1
 	if show_intro and not resumed and open_tutorial():
+		pass
+	elif (tutorial_step is int or tutorial_step is float) and int(tutorial_step) >= 0 and open_tutorial(int(tutorial_step)):
 		pass
 	elif show_intro and not resumed and not level.intro.strip_edges().is_empty():
 		var intro: String = I18n.t_data(level.intro)
@@ -1205,6 +1214,8 @@ func close_dialog() -> void:
 ## setup({"level_number": n, "resume": state}). Holds the operator layout of
 ## every resolved pulse plus the current layout; the simulation is
 ## deterministic, so replaying them restores score, chaos and progress.
+## "tutorial_step" is the step of the open tutorial, -1 when it is closed
+## (spec 15.25: a layout flip keeps it open).
 func get_resume_state() -> Dictionary:
 	if session == null:
 		return {}
@@ -1217,7 +1228,22 @@ func get_resume_state() -> Dictionary:
 	# rewind after Settings still puts it back (spec 15.19).
 	state["rewind_marks"] = _rewind_marks.duplicate(true)
 	state["hint_mark"] = _hint_mark()
+	state["tutorial_step"] = _tutorial.step_index() if is_tutorial_open() and _tutorial != null else -1
 	return state
+
+
+## Main's layout form (spec 15.25): true while a flip of the form must wait,
+## because reopening the board now would cut something short: a turn being
+## replayed, the end banner, a pointer press, hold or drag (mouse or finger),
+## or a rewind hold (button or key). Main flips once it is false again.
+func layout_flip_blocked() -> bool:
+	if _replaying or _ending:
+		return true
+	if _pointer_down or _dragging or _touch_index >= 0:
+		return true
+	if _rewind_key_down:
+		return true
+	return _hud != null and _hud.rewind_control != null and _hud.rewind_control.is_holding()
 
 
 # ----------------------------------------------------------------------------

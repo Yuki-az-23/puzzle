@@ -426,6 +426,62 @@ func test_is_compact_below_the_design_size_in_either_direction() -> void:
 	assert_true(UiStyle.is_compact(Vector2(1100, 720)), "narrow is compact")
 
 
+# --- portrait layout (spec 15.25) --------------------------------------------
+
+func test_is_portrait_hysteresis() -> void:
+	assert_true(UiStyle.is_portrait(Vector2(390, 844), false), "a phone upright enters portrait")
+	assert_false(UiStyle.is_portrait(Vector2(1000, 1100), false), "a near-square window stays landscape")
+	assert_true(UiStyle.is_portrait(Vector2(1000, 1100), true), "and stays portrait when it was")
+	assert_false(UiStyle.is_portrait(Vector2(1000, 1000), true), "a square window returns to landscape")
+	assert_true(UiStyle.is_portrait(Vector2(390, 664), true), "Safari's toolbar shown keeps portrait")
+	assert_true(UiStyle.is_portrait(Vector2(390, 750), true), "Safari's toolbar hidden keeps portrait")
+	assert_false(UiStyle.is_portrait(Vector2(1280, 720), false), "landscape stays landscape")
+	assert_false(UiStyle.is_portrait(Vector2(844, 390), true), "a phone turned sideways leaves portrait")
+	assert_true(UiStyle.is_portrait(Vector2(400, 460), false), "exactly 1.15x enters portrait")
+
+
+func test_portrait_base_size() -> void:
+	assert_eq(UiStyle.content_base_size(Vector2(390, 844), 1.0, true), Vector2i(390, 844), "the phone's own size")
+	assert_eq(UiStyle.content_base_size(Vector2(780, 1688), 2.0, true), Vector2i(390, 844), "measured in points")
+	var narrow: Vector2i = UiStyle.content_base_size(Vector2(320, 568), 1.0, true)
+	assert_eq(narrow.x, 360, "a narrow phone is scaled to 360 wide")
+	assert_true(narrow.y >= 560, "and at least 560 high (%d)" % narrow.y)
+	var short: Vector2i = UiStyle.content_base_size(Vector2(390, 500), 1.0, true)
+	assert_eq(short.y, 560, "a short window is scaled to 560 high")
+	assert_true(short.x >= 360, "and at least 360 wide (%d)" % short.x)
+	assert_eq(short.x, roundi(390.0 * 560.0 / 500.0), "with the window's aspect")
+	assert_eq(UiStyle.content_base_size(Vector2(768, 1024), 1.0, true), Vector2i(600, 800), "a tablet upright is scaled from 600 wide")
+	assert_eq(UiStyle.content_base_size(Vector2(360, 560), 1.0, true), Vector2i(360, 560), "the floor at scale 1")
+	assert_eq(UiStyle.content_base_size(Vector2(600, 1000), 1.0, true), Vector2i(600, 1000), "600 wide at scale 1")
+
+
+func test_landscape_base_unchanged() -> void:
+	assert_eq(UiStyle.content_base_size(Vector2(1280, 720), 1.0, false), Vector2i(1280, 720))
+	assert_eq(UiStyle.content_base_size(Vector2(1920, 1080), 1.0, false), Vector2i(1280, 720))
+	assert_eq(UiStyle.content_base_size(Vector2(960, 540), 1.0, false), Vector2i(960, 540))
+	assert_eq(UiStyle.content_base_size(Vector2(1024, 600), 1.0, false), Vector2i(1024, 576))
+	assert_eq(UiStyle.content_base_size(Vector2(640, 360), 1.0, false), Vector2i(960, 540))
+	assert_eq(UiStyle.content_base_size(Vector2(2200, 1240), 2.0, false), Vector2i(1100, 619))
+	assert_eq(UiStyle.content_base_size(Vector2(390, 844), 1.0, false), UiStyle.content_base_size(Vector2(390, 844)), "portrait=false is the old call")
+
+
+func test_compact_in_portrait() -> void:
+	assert_true(UiStyle.is_compact(Vector2(390, 664)), "390x664 is compact")
+	assert_true(UiStyle.is_compact(Vector2(600, 800)), "a tablet upright is compact")
+
+
+func test_portrait_form_flag() -> void:
+	assert_false(UiStyle.portrait_form(), "landscape by default")
+	UiStyle.set_portrait_form(true)
+	assert_true(UiStyle.portrait_form())
+	UiStyle.set_portrait_form(false)
+	assert_false(UiStyle.portrait_form())
+	assert_eq(UiStyle.PORTRAIT_ENTER_RATIO, 1.15)
+	assert_eq(UiStyle.PORTRAIT_MIN, Vector2(360, 560))
+	assert_eq(UiStyle.PORTRAIT_MAX_WIDTH, 600.0)
+	assert_eq(UiStyle.PORTRAIT_MIN_CELL, 24.0)
+
+
 func test_compact_or_picks_by_layout() -> void:
 	assert_eq(UiStyle.compact_or(Vector2(1280, 720), 24.0, 8.0), 24.0, "the normal value at 1280x720")
 	assert_eq(UiStyle.compact_or(Vector2(960, 540), 24.0, 8.0), 8.0, "the compact value at 960x540")
