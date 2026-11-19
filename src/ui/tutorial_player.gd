@@ -41,6 +41,11 @@ extends Control
 ##   - Font scale, high contrast and the colour-blind palettes are followed;
 ##     emphasised words carry a picture and an underline, never colour alone.
 ##
+## LANGUAGES (spec 15.22): every text is in the active language. The level's
+## name, intro, captions and alt come from the level file and go through
+## I18n.t_data() (captions via Step.shown_words()) before their tokens are
+## filled; the player's own texts through I18n.t() / I18n.tn().
+##
 ## Tests drive it with next() / back() / replay() / skip() and read state().
 
 ## The tutorial was closed (skipped, finished, or close() was called).
@@ -60,11 +65,20 @@ const TutorialStage := preload("res://src/ui/tutorial_stage.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
 const StepProgress := preload("res://src/ui/step_progress.gd")
 const GameEventsScript := preload("res://src/autoload/game_events.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
 ## What a "point" target is called.
 const POINT_NAMES: Dictionary = {
 	&"tray": "Operator tray", &"wave": "Next wave", &"pulse": "Pulse button", &"gauge": "Chaos gauge",
 	&"score": "Score", &"collectors": "Collectors", &"hint": "Hint button",
+}
+## What a screen reader hears for a "point" step with no `alt`: one whole
+## sentence per target, so a language can make the verb agree with the noun.
+const POINT_SENTENCES: Dictionary = {
+	&"tray": "The operator tray is highlighted.", &"wave": "The next wave is highlighted.",
+	&"pulse": "The pulse button is highlighted.", &"gauge": "The chaos gauge is highlighted.",
+	&"score": "The score is highlighted.", &"collectors": "The collectors are highlighted.",
+	&"hint": "The hint button is highlighted.",
 }
 const PANEL_MAX: Vector2 = Vector2(880.0, 680.0)
 const PANEL_MIN: Vector2 = Vector2(280.0, 260.0)
@@ -168,7 +182,7 @@ func open(level: LevelData, targets: Dictionary[StringName, Control] = {}, start
 	visible = true
 	set_process(true)
 	set_process_input(true)
-	_title.text = "Level %d: %s" % [level.number, level.name]
+	_title.text = I18n.t("Level %d: %s") % [level.number, I18n.t_data(level.name)]
 	_refresh_key_hints()
 	_layout_panel()
 	_show_step(clampi(start_step, 0, _tutorial.steps.size() - 1), true)
@@ -382,16 +396,16 @@ func _build() -> void:
 	buttons.add_theme_constant_override(&"v_separation", 8)
 	column.add_child(buttons)
 	_buttons = buttons
-	_skip_button = Keycap.make_button("Skip", "Skip the tutorial", "", 16)
+	_skip_button = Keycap.make_button(I18n.t("Skip"), I18n.t("Skip the tutorial"), "", 16)
 	_skip_button.name = "SkipButton"
 	_skip_button.pressed.connect(_on_button.bind(&"skip"))
-	_back_button = Keycap.make_button("Back", "Previous step", "", 16)
+	_back_button = Keycap.make_button(I18n.t("Back"), I18n.t("Previous step"), "", 16)
 	_back_button.name = "BackButton"
 	_back_button.pressed.connect(_on_button.bind(&"back"))
-	_replay_button = Keycap.make_button("Replay", "Replay this step", "", 16)
+	_replay_button = Keycap.make_button(I18n.t("Replay"), I18n.t("Replay this step"), "", 16)
 	_replay_button.name = "ReplayButton"
 	_replay_button.pressed.connect(_on_button.bind(&"replay"))
-	_next_button = Keycap.make_button("Next", "Next step", "", 19, ThemePalette.good())
+	_next_button = Keycap.make_button(I18n.t("Next"), I18n.t("Next step"), "", 19, ThemePalette.good())
 	_next_button.name = "NextButton"
 	_next_button.pressed.connect(_on_button.bind(&"next"))
 	for button: Button in [_skip_button, _back_button, _replay_button, _next_button]:
@@ -457,7 +471,7 @@ func _layout_panel_in(width: float) -> void:
 		var tallest: float = 0.0
 		for step: TutorialData.Step in _tutorial.steps:
 			if _density < 2 or step == current_step():
-				tallest = maxf(tallest, _caption.height_for(step.words, inner))
+				tallest = maxf(tallest, _caption.height_for(step.shown_words(), inner))
 		_caption.reserve_height = tallest
 	# A step with a demo gets the tall panel. A step that points at the HUD
 	# needs only its words: the panel shrinks, but its bottom edge - and so
@@ -498,26 +512,27 @@ func _relayout() -> void:
 ## now. Button labels stay plain words; the key is a keycap (Keycap) after
 ## the word, and screen readers get it as text in the description.
 func _refresh_key_hints() -> void:
-	_next_button.accessibility_name = "Next step"
+	_next_button.accessibility_name = I18n.t("Next step")
 	Keycap.set_button_key(_back_button, KeyBindings.label(KeyBindings.MOVE_LEFT))
-	_back_button.accessibility_description = "Shows the step before this one.%s" % _shortcut(KeyBindings.MOVE_LEFT)
+	_back_button.accessibility_description = I18n.t("Shows the step before this one.") + _shortcut(KeyBindings.MOVE_LEFT)
 	Keycap.set_button_key(_replay_button, KeyBindings.label(KeyBindings.MOVE_UP))
 	Keycap.set_button_key(_skip_button, KeyBindings.label(KeyBindings.BACK))
-	_skip_button.accessibility_description = "Closes the tutorial and starts the level.%s" % _shortcut(KeyBindings.BACK)
+	_skip_button.accessibility_description = I18n.t("Closes the tutorial and starts the level.") + _shortcut(KeyBindings.BACK)
 	Keycap.set_tooltip(_back_button, _back_button.accessibility_description,
-		"Shows the step before this one.%s" % _shortcut_tokens(KeyBindings.MOVE_LEFT))
+		I18n.t("Shows the step before this one.") + _shortcut_tokens(KeyBindings.MOVE_LEFT))
 	Keycap.set_tooltip(_skip_button, _skip_button.accessibility_description,
-		"Closes the tutorial and starts the level.%s" % _shortcut_tokens(KeyBindings.BACK))
+		I18n.t("Closes the tutorial and starts the level.") + _shortcut_tokens(KeyBindings.BACK))
 
 
+## " Shortcut: X." (with its leading space), "" when the action has no key.
 static func _shortcut(action: StringName) -> String:
 	var keys: String = KeyBindings.keys_text(action)
-	return "" if keys.is_empty() else " Shortcut: %s." % keys
+	return "" if keys.is_empty() else " " + I18n.t("Shortcut: %s.") % keys
 
 
 ## _shortcut() with the keys as tokens, for a keycap tooltip.
 static func _shortcut_tokens(action: StringName) -> String:
-	return "" if KeyBindings.keys_text(action).is_empty() else " Shortcut: {keys:%s}." % action
+	return "" if KeyBindings.keys_text(action).is_empty() else " " + I18n.t("Shortcut: {keys:%s}.") % action
 
 
 # ----------------------------------------------------------------------------
@@ -539,7 +554,7 @@ func _show_step(index: int, announce_it: bool) -> void:
 	var animate: bool = not ThemePalette.reduced_motion()
 	_progress.show_step(index, total)
 
-	_caption.set_words(step.words)
+	_caption.set_words(step.shown_words())
 	_layout_panel()
 	_reveal_in = -1.0
 	_cue_shown = step.segments < 2 or not animate
@@ -556,8 +571,7 @@ func _show_step(index: int, announce_it: bool) -> void:
 		TutorialData.KIND_POINT:
 			_scroll_to(step.point)
 			var pointed: Rect2 = _target_rect(step.point)
-			_stage.show_pointer(
-				POINT_NAMES.get(step.point, String(step.point)), pointed.get_center().y if pointed.has_area() else -1.0)
+			_stage.show_pointer(_point_name(step.point), pointed.get_center().y if pointed.has_area() else -1.0)
 		_:
 			_stage.clear()
 	if not waits_for_stage:
@@ -568,19 +582,19 @@ func _show_step(index: int, announce_it: bool) -> void:
 	_back_button.disabled = index == 0
 	_replay_button.disabled = not animate
 	_replay_button.accessibility_description = (
-		"Plays this step again.%s" % _shortcut(KeyBindings.MOVE_UP) if animate
-		else "Nothing to replay: reduced motion shows every step as a still picture.")
+		I18n.t("Plays this step again.") + _shortcut(KeyBindings.MOVE_UP) if animate
+		else I18n.t("Nothing to replay: reduced motion shows every step as a still picture."))
 	Keycap.set_tooltip(_replay_button, _replay_button.accessibility_description,
-		"Plays this step again.%s" % _shortcut_tokens(KeyBindings.MOVE_UP) if animate
+		I18n.t("Plays this step again.") + _shortcut_tokens(KeyBindings.MOVE_UP) if animate
 		else _replay_button.accessibility_description)
-	_next_button.text = "Got it" if last else "Next"
+	_next_button.text = I18n.t("Got it") if last else I18n.t("Next")
 	Keycap.set_button_key(_next_button, KeyBindings.label(KeyBindings.ACCEPT))
-	_next_button.accessibility_name = "Close the tutorial" if last else "Next step"
+	_next_button.accessibility_name = I18n.t("Close the tutorial") if last else I18n.t("Next step")
 	_link_focus()
 
 	var spoken: String = _step_speech(step)
 	_next_button.accessibility_description = spoken
-	_panel.accessibility_name = "Tutorial, step %d of %d" % [index + 1, total]
+	_panel.accessibility_name = I18n.t("Tutorial, step %d of %d") % [index + 1, total]
 	_panel.accessibility_description = spoken
 	if announce_it:
 		_announce(spoken)
@@ -599,28 +613,33 @@ func _step_speech(step: TutorialData.Step) -> String:
 	var first_time: bool = not _intro_said
 	if first_time:
 		_intro_said = true
-		parts.append("Tutorial for level %d, %s: %d step%s." % [_level.number, _level.name, total, "" if total == 1 else "s"])
-		var intro: String = KeyBindings.active().expand(_level.intro.strip_edges())
+		parts.append(I18n.tn("Tutorial for level %d, %s: %d step.", "Tutorial for level %d, %s: %d steps.", total) % [
+			_level.number, I18n.t_data(_level.name), total])
+		var intro: String = KeyBindings.active().expand(I18n.t_data(_level.intro).strip_edges())
 		if not intro.is_empty():
 			parts.append(intro)
-	parts.append("Step %d of %d: %s" % [step.index + 1, total, step.plain_caption()])
-	var picture: String = KeyBindings.active().expand(step.alt.strip_edges())
+	parts.append(I18n.t("Step %d of %d: %s") % [step.index + 1, total, step.plain_caption()])
+	var picture: String = KeyBindings.active().expand(I18n.t_data(step.alt).strip_edges())
 	if picture.is_empty():
 		match step.kind():
 			TutorialData.KIND_DEMO:
 				picture = _run_for(step.index).describe()
 			TutorialData.KIND_POINT:
-				var target: String = POINT_NAMES.get(step.point, String(step.point))
-				picture = "The %s is highlighted." % target.to_lower()
+				picture = I18n.t(str(POINT_SENTENCES[step.point])) if POINT_SENTENCES.has(step.point) else ""
 	if not picture.is_empty():
 		parts.append(picture)
 	if first_time:
-		var keys: PackedStringArray = PackedStringArray()
-		keys.append("%s for the next step" % KeyBindings.keys_text(KeyBindings.MOVE_RIGHT))
-		keys.append("%s to go back" % KeyBindings.keys_text(KeyBindings.MOVE_LEFT))
-		keys.append("%s to skip the tutorial" % KeyBindings.keys_text(KeyBindings.BACK))
-		parts.append("Press %s." % ", ".join(keys))
+		parts.append(I18n.t("Press %s for the next step, %s to go back, %s to skip the tutorial.") % [
+			KeyBindings.keys_text(KeyBindings.MOVE_RIGHT), KeyBindings.keys_text(KeyBindings.MOVE_LEFT),
+			KeyBindings.keys_text(KeyBindings.BACK)])
 	return " ".join(parts)
+
+
+## What a "point" target is called, in the active language (POINT_NAMES).
+static func _point_name(point: StringName) -> String:
+	if not POINT_NAMES.has(point):
+		return String(point)
+	return I18n.t(str(POINT_NAMES[point]))
 
 
 func _announce(text: String) -> void:
@@ -767,8 +786,8 @@ func _on_pip_focused(index: int) -> void:
 	if speech.is_empty():
 		return
 	var keys: String = KeyBindings.keys_text(KeyBindings.ACCEPT)
-	var what: String = "play it again" if index == _index else "show it"
-	_announce("%s. Press %s to %s." % [speech, keys, what] if not keys.is_empty() else "%s." % speech)
+	var template: String = I18n.t("%s. Press %s to play it again.") if index == _index else I18n.t("%s. Press %s to show it.")
+	_announce(template % [speech, keys] if not keys.is_empty() else "%s." % speech)
 
 
 func _on_cue_reached() -> void:

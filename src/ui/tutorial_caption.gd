@@ -3,7 +3,7 @@ extends Control
 ## that appear one after another, in step with the demonstration next to them.
 ##
 ##     const TutorialCaption := preload("res://src/ui/tutorial_caption.gd")
-##     caption.set_words(step.words)
+##     caption.set_words(step.shown_words())   # in the active language
 ##     caption.start(false)          # part 1 appears word by word
 ##     caption.reveal_segment(1)     # part 2 (after "|"), when the cue happens
 ##

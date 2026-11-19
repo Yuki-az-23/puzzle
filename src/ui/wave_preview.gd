@@ -16,14 +16,22 @@ extends HBoxContainer
 ##
 ## Focusable; accessibility_name reads the whole wave, e.g.
 ## "Next wave: 3 Red circle particles from source 1, moving right."
+##
+## Languages (spec 15.22): every text is shown in the active language. A
+## caption or empty text passed to set_wave() is shown as given, so callers
+## pass it translated (I18n.t("This wave")); the defaults (DEFAULT_CAPTION,
+## EMPTY_TEXT) are translated here.
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const Particle := preload("res://src/particles/particle.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
 ## Shown when no source emits.
 const EMPTY_TEXT: String = "Nothing enters this turn."
+## The caption when set_wave() is given none.
+const DEFAULT_CAPTION: String = "Next wave"
 ## Gap between chips and between rows of chips.
 const CHIP_GAP: int = 4
 ## Chip text size and smallest icon, normal and compact.
@@ -35,7 +43,7 @@ const COMPACT_CHIP_ICON: float = 22.0
 var _entries: Array[Dictionary] = []
 var _flow: HFlowContainer = null
 var _empty_label: Label = null
-var _caption: String = "Next wave"
+var _caption: String = DEFAULT_CAPTION
 var _empty_text: String = EMPTY_TEXT
 ## The compact form (see the header).
 var compact: bool = false:
@@ -69,7 +77,7 @@ func _ready() -> void:
 ## ({source_index, type, count, density, pos, dir} per emitting source).
 ## `caption` starts the screen-reader text ("Next wave", "This wave");
 ## `empty_text` is shown (and read) when `entries` is empty.
-func set_wave(entries: Array[Dictionary], caption: String = "Next wave", empty_text: String = EMPTY_TEXT) -> void:
+func set_wave(entries: Array[Dictionary], caption: String = DEFAULT_CAPTION, empty_text: String = EMPTY_TEXT) -> void:
 	_entries = entries.duplicate()
 	_caption = caption
 	_empty_text = empty_text
@@ -88,7 +96,7 @@ func describe() -> String:
 	if _entries.is_empty():
 		if _empty_text != EMPTY_TEXT:
 			return _empty_text
-		return "%s: nothing enters the grid." % _caption
+		return I18n.t("%s: nothing enters the grid.") % _shown_caption()
 	var parts: PackedStringArray = PackedStringArray()
 	for entry: Dictionary in _entries:
 		var type: int = entry.get("type", 0)
@@ -96,16 +104,22 @@ func describe() -> String:
 		var density: int = entry.get("density", 1)
 		var source_index: int = entry.get("source_index", -1)
 		var dir: Vector2i = entry.get("dir", GameTypes.DIR_RIGHT)
-		var text: String = "%d %s %s particle%s" % [
-			count, GameTypes.particle_type_name(type), String(GameTypes.particle_shape(type)), "" if count == 1 else "s",
-		]
+		var text: String = I18n.tn("%d %s particle", "%d %s particles", count) % [count, GameTypes.particle_phrase(type)]
 		if density > 1:
-			text += " of density %d" % density
+			text = I18n.t("%s of density %d") % [text, density]
 		if source_index >= 0:
-			text += " from source %d" % (source_index + 1)
-		text += ", moving %s" % GameTypes.dir_name(dir)
+			text = I18n.t("%s from source %d") % [text, source_index + 1]
+		text = I18n.t("%s, moving %s") % [text, GameTypes.dir_word(dir)]
 		parts.append(text)
-	return "%s: %s." % [_caption, "; ".join(parts)]
+	return I18n.t("%s: %s.") % [_shown_caption(), "; ".join(parts)]
+
+
+func _shown_caption() -> String:
+	return I18n.t(DEFAULT_CAPTION) if _caption == DEFAULT_CAPTION else _caption
+
+
+func _shown_empty_text() -> String:
+	return I18n.t(EMPTY_TEXT) if _empty_text == EMPTY_TEXT else _empty_text
 
 
 func _rebuild() -> void:
@@ -116,12 +130,12 @@ func _rebuild() -> void:
 			_flow.remove_child(child)
 			child.queue_free()
 	_empty_label.visible = _entries.is_empty()
-	_empty_label.text = _empty_text
+	_empty_label.text = _shown_empty_text()
 	ThemePalette.style_label(_empty_label, 14, ThemePalette.text_dim())
 	for entry: Dictionary in _entries:
 		_flow.add_child(_make_chip(entry))
 	accessibility_name = describe()
-	accessibility_description = "Particles that the sources emit when you start the pulse."
+	accessibility_description = I18n.t("Particles that the sources emit when you start the pulse.")
 	queue_redraw()
 
 
@@ -131,9 +145,9 @@ func _chip_text(entry: Dictionary) -> String:
 	var source_index: int = entry.get("source_index", -1)
 	var text: String = "x%d" % count
 	if density > 1:
-		text += " d%d" % density
+		text = I18n.t("%s d%d") % [text, density]
 	if source_index >= 0:
-		text += " S%d" % (source_index + 1)
+		text = "%s %s" % [text, I18n.t("S%d") % (source_index + 1)]
 	return text
 
 

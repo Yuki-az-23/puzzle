@@ -119,6 +119,10 @@ extends Control
 ## Backspace."). refresh_key_hints() reads them from KeyBindings. It runs
 ## when the HUD is built and whenever the mode changes; call it after the
 ## bindings change.
+##
+## Languages (spec 15.22): every text the HUD writes is in the active
+## language (I18n). Texts handed in (the level and world name, the status
+## line, the hint note) are shown as given, so the caller translates them.
 
 signal pulse_pressed()
 signal hint_pressed()
@@ -150,6 +154,7 @@ const AriaSupport := preload("res://src/ui/aria_support.gd")
 const RewindControl := preload("res://src/ui/rewind_control.gd")
 const RewindStamina := preload("res://src/systems/rewind_stamina.gd")
 const LanguagePicker := preload("res://src/ui/language_picker.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
 ## Plan phase: everything enabled, the main button says "Pulse".
 const MODE_PLAN: StringName = &"plan"
@@ -313,12 +318,12 @@ func is_compact() -> bool:
 ## title and the world name; the tooltip says the line's uncut text and the
 ## world name (level_tooltip()).
 func set_level_title(number: int, level_name: String, world_name: String = "") -> void:
-	var title: String = LEVEL_PREFIX_FULL % [number, level_name]
+	var title: String = I18n.t(LEVEL_PREFIX_FULL) % [number, level_name]
 	_level_number = number
 	_level_name = level_name
 	_world_name = world_name
 	_level_label.text = title
-	_level_label.accessibility_name = title if world_name.is_empty() else "%s. World: %s." % [title, world_name]
+	_level_label.accessibility_name = title if world_name.is_empty() else I18n.t("%s. World: %s.") % [title, world_name]
 	_level_label.tooltip_text = level_tooltip(title, world_name)
 	_fit_level_title()
 
@@ -334,12 +339,12 @@ static func level_tooltip(shown: String, world_name: String) -> String:
 ## `font` at `px`, else "Lv N: name" (the label then cuts it with "..." if it
 ## is still too long). Pure.
 static func short_level_title(number: int, level_name: String, font: Font, px: int, width: float) -> String:
-	var full: String = LEVEL_PREFIX_FULL % [number, level_name]
+	var full: String = I18n.t(LEVEL_PREFIX_FULL) % [number, level_name]
 	if font == null or width <= 0.0:
 		return full
 	if font.get_string_size(full, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x <= width + 0.5:
 		return full
-	return LEVEL_PREFIX_SHORT % [number, level_name]
+	return I18n.t(LEVEL_PREFIX_SHORT) % [number, level_name]
 
 
 ## Picks the level line's full or short form for its current width and font.
@@ -379,8 +384,8 @@ func set_zones(progress: Array[Dictionary]) -> void:
 	var parts: PackedStringArray = PackedStringArray()
 	for zone: Dictionary in _zones:
 		parts.append(_zone_text(zone))
-	_zones_box.accessibility_name = "Collectors: %s." % "; ".join(parts)
-	_zones_box.accessibility_description = "Density that each collector still needs to win the level."
+	_zones_box.accessibility_name = I18n.t("Collectors: %s.") % "; ".join(parts)
+	_zones_box.accessibility_description = I18n.t("Density that each collector still needs to win the level.")
 	for child: Node in _zones_box.get_children():
 		if child is Control:
 			(child as Control).queue_redraw()
@@ -423,36 +428,43 @@ func refresh_key_hints() -> void:
 	var tooltips: Dictionary[Button, String] = {}
 	if _mode == MODE_REPLAY:
 		# Confirm (Space, Enter) and the pulse key both skip.
-		pulse_button.text = "Skip"
+		pulse_button.text = I18n.t("Skip")
 		Keycap.set_button_key(pulse_button, KeyBindings.display_label(KEY_SPACE), PULSE_CAP)
-		pulse_button.accessibility_name = "Skip the cascade animation"
-		pulse_button.accessibility_description = "Finishes the replay of this turn at once.%s" % shortcut_text(KeyBindings.ACCEPT)
-		tooltips[pulse_button] = "Finishes the replay of this turn at once.%s" % shortcut_tokens(KeyBindings.ACCEPT)
+		pulse_button.accessibility_name = I18n.t("Skip the cascade animation")
+		var skip_text: String = I18n.t("Finishes the replay of this turn at once.")
+		pulse_button.accessibility_description = skip_text + shortcut_text(KeyBindings.ACCEPT)
+		tooltips[pulse_button] = skip_text + shortcut_tokens(KeyBindings.ACCEPT)
 	else:
-		pulse_button.text = "Pulse"
+		pulse_button.text = I18n.t("Pulse")
 		Keycap.set_button_key(pulse_button, KeyBindings.label(KeyBindings.PULSE), PULSE_CAP)
-		pulse_button.accessibility_name = "Start pulse"
-		pulse_button.accessibility_description = "Emits the wave and runs the cascade for this turn.%s" % shortcut_text(KeyBindings.PULSE)
-		tooltips[pulse_button] = "Emits the wave and runs the cascade for this turn.%s" % shortcut_tokens(KeyBindings.PULSE)
-	rotate_button.text = "Rotate"
+		pulse_button.accessibility_name = I18n.t("Start pulse")
+		var pulse_text: String = I18n.t("Emits the wave and runs the cascade for this turn.")
+		pulse_button.accessibility_description = pulse_text + shortcut_text(KeyBindings.PULSE)
+		tooltips[pulse_button] = pulse_text + shortcut_tokens(KeyBindings.PULSE)
+	rotate_button.text = I18n.t("Rotate")
 	Keycap.set_button_key(rotate_button, KeyBindings.label(KeyBindings.ROTATE), RAIL_CAP)
-	rotate_button.accessibility_description = "Turns the selected operator clockwise.%s" % shortcut_text(KeyBindings.ROTATE)
-	tooltips[rotate_button] = "Turns the selected operator clockwise.%s" % shortcut_tokens(KeyBindings.ROTATE)
-	remove_button.text = "Remove"
+	var rotate_text: String = I18n.t("Turns the selected operator clockwise.")
+	rotate_button.accessibility_description = rotate_text + shortcut_text(KeyBindings.ROTATE)
+	tooltips[rotate_button] = rotate_text + shortcut_tokens(KeyBindings.ROTATE)
+	remove_button.text = I18n.t("Remove")
 	Keycap.set_button_key(remove_button, KeyBindings.label(KeyBindings.REMOVE), RAIL_CAP)
-	remove_button.accessibility_description = "Returns the selected operator to the tray.%s" % shortcut_text(KeyBindings.REMOVE)
-	tooltips[remove_button] = "Returns the selected operator to the tray.%s" % shortcut_tokens(KeyBindings.REMOVE)
-	hint_button.text = "Hint"
+	var remove_text: String = I18n.t("Returns the selected operator to the tray.")
+	remove_button.accessibility_description = remove_text + shortcut_text(KeyBindings.REMOVE)
+	tooltips[remove_button] = remove_text + shortcut_tokens(KeyBindings.REMOVE)
+	hint_button.text = I18n.t("Hint")
 	Keycap.set_button_key(hint_button, KeyBindings.label(KeyBindings.HINT), RAIL_CAP)
 	# The hint is drawn on the board (spec 15.17); the level's own hint text
 	# only reaches the screen reader, through set_hint_note().
 	var hint_note: String = "" if _hint_note.is_empty() else " %s" % _hint_note
-	hint_button.accessibility_description = "Shows a hint on the board; each press shows more. Hints are free.%s%s" % [shortcut_text(KeyBindings.HINT), hint_note]
-	tooltips[hint_button] = "Shows a hint on the board; each press shows more. Hints are free.%s" % shortcut_tokens(KeyBindings.HINT)
-	restart_button.accessibility_description = "Starts this level again.%s" % shortcut_text(KeyBindings.RESTART)
-	tooltips[restart_button] = "Starts this level again.%s" % shortcut_tokens(KeyBindings.RESTART)
-	menu_button.accessibility_description = "Back to the level select screen.%s" % shortcut_text(KeyBindings.BACK)
-	tooltips[menu_button] = "Back to the level select screen.%s" % shortcut_tokens(KeyBindings.BACK)
+	var hint_text: String = I18n.t("Shows a hint on the board; each press shows more. Hints are free.")
+	hint_button.accessibility_description = hint_text + shortcut_text(KeyBindings.HINT) + hint_note
+	tooltips[hint_button] = hint_text + shortcut_tokens(KeyBindings.HINT)
+	var restart_text: String = I18n.t("Starts this level again.")
+	restart_button.accessibility_description = restart_text + shortcut_text(KeyBindings.RESTART)
+	tooltips[restart_button] = restart_text + shortcut_tokens(KeyBindings.RESTART)
+	var menu_text: String = I18n.t("Back to the level select screen.")
+	menu_button.accessibility_description = menu_text + shortcut_text(KeyBindings.BACK)
+	tooltips[menu_button] = menu_text + shortcut_tokens(KeyBindings.BACK)
 	for button: Button in tooltips:
 		Keycap.set_tooltip(button, button.accessibility_description, tooltips[button])
 	operator_tray.refresh_key_hints()
@@ -492,13 +504,13 @@ static func with_key(text: String, key: String) -> String:
 ## when it has none.
 static func shortcut_text(action: StringName) -> String:
 	var keys: String = KeyBindings.keys_text(action)
-	return "" if keys.is_empty() else " Shortcut: %s." % keys
+	return "" if keys.is_empty() else " " + I18n.t("Shortcut: %s.") % keys
 
 
 ## shortcut_text() with a key token in place of the key names, for a
 ## tooltip that draws them as keycaps (Keycap.set_tooltip).
 static func shortcut_tokens(action: StringName) -> String:
-	return "" if KeyBindings.keys_text(action).is_empty() else " Shortcut: {keys:%s}." % action
+	return "" if KeyBindings.keys_text(action).is_empty() else " " + I18n.t("Shortcut: %s.") % ("{keys:%s}" % action)
 
 
 ## Enables Rotate / Remove (an operator is selected or under the cursor).
@@ -523,9 +535,9 @@ func mistakes_shown() -> bool:
 
 func _refresh_mistakes_button() -> void:
 	var shown: bool = mistakes_button.button_pressed
-	mistakes_button.text = "Hide mistakes" if shown else "Show mistakes"
-	mistakes_button.accessibility_name = "Mistake markers: %s" % ("shown" if shown else "hidden")
-	mistakes_button.accessibility_description = "Shows or hides the marks on the cells where your last attempt went wrong."
+	mistakes_button.text = I18n.t("Hide mistakes") if shown else I18n.t("Show mistakes")
+	mistakes_button.accessibility_name = I18n.t("Mistake markers: shown") if shown else I18n.t("Mistake markers: hidden")
+	mistakes_button.accessibility_description = I18n.t("Shows or hides the marks on the cells where your last attempt went wrong.")
 	mistakes_button.tooltip_text = mistakes_button.accessibility_description
 
 
@@ -623,7 +635,7 @@ func _build() -> void:
 	scroll.resized.connect(_fit_status_lines)
 
 	_level_label = Label.new()
-	_level_label.text = "Level"
+	_level_label.text = I18n.t("Level")
 	_level_label.theme_type_variation = UiStyle.HEADER_LARGE
 	_level_label.name = "LevelLabel"
 	_level_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -687,7 +699,7 @@ func _build() -> void:
 	# name for screen readers.
 	operator_tray = OperatorTray.new()
 	operator_tray.name = "OperatorTray"
-	operator_tray.accessibility_name = "Operators"
+	operator_tray.accessibility_name = I18n.t("Operators")
 	operator_tray.set_meta(AriaSupport.GROUP_META, true)
 	operator_tray.operator_chosen.connect(_on_operator_chosen)
 	# The operators keep their key order (1 to 4) in every language.
@@ -703,12 +715,12 @@ func _build() -> void:
 	column.add_child(edit_row)
 	_edit_row = edit_row
 	# Key names in the labels and descriptions come from refresh_key_hints().
-	rotate_button = _rail_button("Rotate", "Rotate operator", "")
+	rotate_button = _rail_button(I18n.t("Rotate"), I18n.t("Rotate operator"), "")
 	rotate_button.name = "RotateButton"
 	rotate_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rotate_button.pressed.connect(_emit_pressed.bind(&"rotate_pressed"))
 	edit_row.add_child(rotate_button)
-	remove_button = _rail_button("Remove", "Remove operator", "")
+	remove_button = _rail_button(I18n.t("Remove"), I18n.t("Remove operator"), "")
 	remove_button.name = "RemoveButton"
 	remove_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	remove_button.pressed.connect(_emit_pressed.bind(&"remove_pressed"))
@@ -726,9 +738,9 @@ func _build() -> void:
 	_pulse_row.add_child(pulse_timer)
 
 	pulse_button = Keycap.KeyButton.new()
-	pulse_button.text = "Pulse"
+	pulse_button.text = I18n.t("Pulse")
 	pulse_button.focus_mode = Control.FOCUS_ALL
-	pulse_button.accessibility_name = "Start pulse"
+	pulse_button.accessibility_name = I18n.t("Start pulse")
 	pulse_button.name = "PulseButton"
 	pulse_button.theme_type_variation = UiStyle.BUTTON_PULSE
 	pulse_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -752,19 +764,19 @@ func _build() -> void:
 	button_row.add_theme_constant_override(&"v_separation", SEPARATION)
 	column.add_child(button_row)
 	_button_row = button_row
-	hint_button = _rail_button("Hint", "Hint", "")
+	hint_button = _rail_button(I18n.t("Hint"), I18n.t("Hint"), "")
 	hint_button.name = "HintButton"
 	hint_button.pressed.connect(_emit_pressed.bind(&"hint_pressed"))
-	restart_button = _rail_button("Restart", "Restart level", "")
+	restart_button = _rail_button(I18n.t("Restart"), I18n.t("Restart level"), "")
 	restart_button.name = "RestartButton"
 	restart_button.pressed.connect(_emit_pressed.bind(&"restart_pressed"))
-	menu_button = _rail_button("Menu", "Menu", "")
+	menu_button = _rail_button(I18n.t("Menu"), I18n.t("Menu"), "")
 	menu_button.name = "MenuButton"
 	menu_button.pressed.connect(_emit_pressed.bind(&"menu_pressed"))
-	settings_button = _rail_button("Settings", "Settings", "Opens the accessibility settings.")
+	settings_button = _rail_button(I18n.t("Settings"), I18n.t("Settings"), I18n.t("Opens the accessibility settings."))
 	settings_button.name = "SettingsButton"
 	settings_button.pressed.connect(_emit_pressed.bind(&"settings_pressed"))
-	mistakes_button = _rail_button("Hide mistakes", "Mistake markers", "")
+	mistakes_button = _rail_button(I18n.t("Hide mistakes"), I18n.t("Mistake markers"), "")
 	mistakes_button.name = "MistakesButton"
 	mistakes_button.toggle_mode = true
 	mistakes_button.button_pressed = true
@@ -911,7 +923,7 @@ func _pulse_button_widest() -> float:
 	var widest: float = pulse_button.get_combined_minimum_size().x
 	var saved_text: String = pulse_button.text
 	var saved_key: String = Keycap.key_of(pulse_button)
-	for pair: Array in [["Pulse", KeyBindings.label(KeyBindings.PULSE)], ["Skip", KeyBindings.display_label(KEY_SPACE)]]:
+	for pair: Array in [[I18n.t("Pulse"), KeyBindings.label(KeyBindings.PULSE)], [I18n.t("Skip"), KeyBindings.display_label(KEY_SPACE)]]:
 		pulse_button.text = pair[0]
 		Keycap.set_button_key(pulse_button, pair[1], PULSE_CAP)
 		widest = maxf(widest, pulse_button.get_combined_minimum_size().x)
@@ -1021,10 +1033,12 @@ func _zone_text(zone: Dictionary) -> String:
 	var names: PackedStringArray = PackedStringArray()
 	for type: int in accepts:
 		names.append(GameTypes.particle_type_name(type))
-	var accepts_text: String = "any type"
+	var accepts_text: String = I18n.t("any type")
 	if not names.is_empty() and names.size() < GameTypes.PARTICLE_TYPE_COUNT:
-		accepts_text = " and ".join(names)
-	return "collector %d for %s, %d of %d delivered" % [index + 1, accepts_text, delivered, required]
+		accepts_text = names[0]
+		for i: int in range(1, names.size()):
+			accepts_text = I18n.t("%s and %s") % [accepts_text, names[i]]
+	return I18n.t("collector %d for %s, %d of %d delivered") % [index + 1, accepts_text, delivered, required]
 
 
 ## Segments of a collector's LED meter for `required` (one per particle up
@@ -1053,13 +1067,14 @@ func _draw_zone_row(row: Control, index: int) -> void:
 	var baseline: float = area.y * 0.5 + (face.get_ascent(font_size) - face.get_descent(font_size)) * 0.5
 	var x: float = 0.0
 	# Collector number, then the accepted types as shapes.
-	var tag: String = "C%d" % (index + 1)
+	var tag: String = I18n.t("C%d") % (index + 1)
 	row.draw_string(face, Vector2(x, baseline), tag, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, ThemePalette.text_dim())
 	x += face.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x + 8.0
 	var icon_radius: float = area.y * 0.3
 	if any_type:
-		row.draw_string(face, Vector2(x, baseline), "any", HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, ThemePalette.text())
-		x += face.get_string_size("any", HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x + 8.0
+		var any_text: String = I18n.t("any")
+		row.draw_string(face, Vector2(x, baseline), any_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, ThemePalette.text())
+		x += face.get_string_size(any_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x + 8.0
 	else:
 		for type: int in accepts:
 			Particle.draw_icon(row, Vector2(x + icon_radius, area.y * 0.5), icon_radius, type)

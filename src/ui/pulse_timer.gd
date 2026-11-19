@@ -49,11 +49,14 @@ extends Control
 ##
 ## Not focusable (the WaveIndicator above the score carries the same facts in
 ## its accessible text). mouse_filter IGNORE. Sizes follow the font scale;
-## call apply_theme() after a settings change.
+## call apply_theme() after a settings change. Every text is in the active
+## language (I18n, spec 15.22); the compact minimum width is measured on the
+## translated sample lines.
 
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const WaveClock := preload("res://src/systems/wave_clock.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
 ## Text size of the full form, quiet or counting down.
 const SMALL_FONT: int = 13
@@ -143,26 +146,26 @@ func main_text() -> String:
 	if is_auto():
 		match clock.phase:
 			WaveClock.PHASE_BREAK:
-				text = "Next wave in %d" % maxi(1, clock.break_seconds_left())
+				text = I18n.t("Next wave in %d") % maxi(1, clock.break_seconds_left())
 			WaveClock.PHASE_PLAN:
 				if is_warning():
-					text = "Pulse in %s!" % WaveClock.clock_text(float(clock.seconds_left()))
+					text = I18n.t("Pulse in %s!") % WaveClock.clock_text(float(clock.seconds_left()))
 				else:
-					text = "Auto-pulse in %s" % WaveClock.clock_text(float(clock.seconds_left()))
+					text = I18n.t("Auto-pulse in %s") % WaveClock.clock_text(float(clock.seconds_left()))
 			WaveClock.PHASE_REPLAY:
-				text = "Pulse running"
+				text = I18n.t("Pulse running")
 			_:
-				text = "Auto-pulse %s" % WaveClock.clock_text(clock.limit)
+				text = I18n.t("Auto-pulse %s") % WaveClock.clock_text(clock.limit)
 	else:
 		match clock.phase:
 			WaveClock.PHASE_REPLAY:
-				text = "Replay %s" % WaveClock.clock_text(clock.replay_elapsed)
+				text = I18n.t("Replay %s") % WaveClock.clock_text(clock.replay_elapsed)
 			WaveClock.PHASE_ENDED:
-				text = "Time %s" % WaveClock.clock_text(float(clock.totals()["total"]))
+				text = I18n.t("Time %s") % WaveClock.clock_text(float(clock.totals()["total"]))
 			_:
-				text = "Planning %s" % WaveClock.clock_text(clock.plan_elapsed)
+				text = I18n.t("Planning %s") % WaveClock.clock_text(clock.plan_elapsed)
 	if clock.held and clock.phase != WaveClock.PHASE_ENDED:
-		text += " (paused)"
+		text = I18n.t("%s (paused)") % text
 	return text
 
 
@@ -212,11 +215,22 @@ func _small_px() -> int:
 	return ThemePalette.font_size(SMALL_FONT)
 
 
-## The widest lines of the compact form (its minimum width fits them all).
+## The widest lines of the compact form (its minimum width fits them all),
+## in English; compact_samples() gives them in the active language.
 const COMPACT_SAMPLES: Array[String] = [
 	"Auto-pulse in 0:00 (paused)", "Next wave in 9 (paused)",
 	"Planning 00:00 (paused)", "Replay 00:00 (paused)", "Time 00:00",
 ]
+
+
+## COMPACT_SAMPLES in the active language (the same templates as main_text()).
+static func compact_samples() -> Array[String]:
+	var paused: String = I18n.t("%s (paused)")
+	return [
+		paused % (I18n.t("Auto-pulse in %s") % "0:00"), paused % (I18n.t("Next wave in %d") % 9),
+		paused % (I18n.t("Planning %s") % "00:00"), paused % (I18n.t("Replay %s") % "00:00"),
+		I18n.t("Time %s") % "00:00",
+	]
 
 
 ## The width the compact form needs at the current font scale.
@@ -224,7 +238,7 @@ func compact_width() -> float:
 	var face: Font = ThemePalette.font()
 	var small: int = _compact_px()
 	var widest: float = 0.0
-	for sample: String in COMPACT_SAMPLES:
+	for sample: String in compact_samples():
 		widest = maxf(widest, face.get_string_size(sample, HORIZONTAL_ALIGNMENT_LEFT, -1.0, small).x)
 	return ceilf(_compact_lead() + 8.0 + widest + 2.0)
 
@@ -345,7 +359,7 @@ func text_rect() -> Rect2:
 
 ## "Standard timer", "Long timer", ... for the current timer setting.
 func _setting_label() -> String:
-	return "%s timer" % String(WaveClock.TIMER_LABELS.get(clock.timer_mode, "Standard"))
+	return I18n.t("%s timer") % WaveClock.timer_label(clock.timer_mode)
 
 
 ## Width of the ring slot of the full form (the ring is as tall as the line).

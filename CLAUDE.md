@@ -105,6 +105,20 @@ $GODOT --headless --path . --script res://screens/shots.gd
 $GODOT --headless --path . --script res://screens/shots.gd -- --size 960x540
 $GODOT --path . --script res://screens/shots.gd -- --out /tmp/shots
 
+# Pseudo-locale sweep (spec 15.22): every catalog key K becomes "‹K›" (as
+# Dutch; --rtl: Hebrew), the game switches language through the title's
+# picker, and every visible text, tooltip, accessible name / description,
+# drawn widget text and announcement on ~73 states (splash, title + consent,
+# level select, each settings tab + confirmations, levels 1/7/8/13/21:
+# tutorial steps, planning, hint presses, replay, after a pulse, rewind; the
+# HUD language popup; fail / win / 3-star results with both tabs and open
+# cards; retry with mistakes) is checked for English outside ‹ ›. Names,
+# key names and native language names are allowed. Prints
+# "state | path | property | text"; exit code = distinct offenders. ~6 s.
+# Options after --: --only a,b (state names), --rtl, --size WxH, --verbose, --dump
+$GODOT --headless --path . --script res://tests/i18n_pseudo.gd
+$GODOT --headless --path . --script res://tests/i18n_pseudo.gd -- --rtl
+
 # Run the game
 $GODOT --path .
 ```

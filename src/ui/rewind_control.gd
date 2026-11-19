@@ -35,6 +35,7 @@ extends HBoxContainer
 ##   disabled, why (RewindStamina.describe()). A DISABLED button that is
 ##   clicked, tapped or activated with Enter / Space emits refused(), so the
 ##   board says the reason on the status line and to the screen reader.
+##   Every text is in the active language (I18n, spec 15.22).
 ##
 ## TAP AND HOLD (on RewindButton, with the mouse, a finger, Enter / Space on
 ## the focused button, or the rewind key through press_begin(true) /
@@ -81,6 +82,10 @@ const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
+const I18n := preload("res://src/systems/i18n.gd")
+## The word on the wide Rewind button and its accessible name (English, the
+## catalog key; shown through I18n.t()).
+const REWIND_WORD: String = "Rewind"
 
 ## Text size of the number ("2 of 3") before the font scale.
 const NUMBER_PX: int = 12
@@ -130,7 +135,7 @@ func _init() -> void:
 	rewind_button = Keycap.KeyButton.new()
 	rewind_button.name = "RewindButton"
 	_setup_button(rewind_button)
-	rewind_button.accessibility_name = "Rewind"
+	rewind_button.accessibility_name = I18n.t(REWIND_WORD)
 	rewind_button.draw.connect(_draw_rewind)
 	rewind_button.button_down.connect(_on_rewind_down)
 	rewind_button.button_up.connect(_on_rewind_up)
@@ -141,7 +146,7 @@ func _init() -> void:
 	first_button = Keycap.KeyButton.new()
 	first_button.name = "RewindFirstButton"
 	_setup_button(first_button)
-	first_button.accessibility_name = "To wave 1"
+	first_button.accessibility_name = I18n.t("To wave 1")
 	first_button.draw.connect(_draw_first)
 	first_button.pressed.connect(_on_first_pressed)
 	first_button.gui_input.connect(_on_disabled_input.bind(first_button))
@@ -305,7 +310,7 @@ func narrow_size() -> Vector2:
 ## the keycap on one line, the pips and the number on a second.
 func wide_size() -> Vector2:
 	var face: Font = UiStyle.font(UiStyle.WEIGHT_SEMIBOLD)
-	var top: Vector2 = face.get_string_size("Rewind", HORIZONTAL_ALIGNMENT_LEFT, -1.0, _label_px())
+	var top: Vector2 = face.get_string_size(I18n.t(REWIND_WORD), HORIZONTAL_ALIGNMENT_LEFT, -1.0, _label_px())
 	top.y = face.get_height(_label_px())
 	var key: String = _key_text()
 	if not key.is_empty():
@@ -419,10 +424,11 @@ func _refresh() -> void:
 	if not one and _down:
 		_drop_press()
 	var keys: String = KeyBindings.keys_text(KeyBindings.REWIND)
-	var about_one: String = "Rewind is not available." if stamina == null else stamina.describe(false, _wave_index, _planning)
-	var about_all: String = "Rewind is not available." if stamina == null else stamina.describe(true, _wave_index, _planning)
-	var shortcut: String = "" if keys.is_empty() else " Shortcut: %s; hold it for wave 1." % keys
-	var tokens: String = "" if keys.is_empty() else " Shortcut: {keys:%s}; hold it for wave 1." % KeyBindings.REWIND
+	var unavailable: String = I18n.t("Rewind is not available.")
+	var about_one: String = unavailable if stamina == null else stamina.describe(false, _wave_index, _planning)
+	var about_all: String = unavailable if stamina == null else stamina.describe(true, _wave_index, _planning)
+	var shortcut: String = "" if keys.is_empty() else " " + I18n.t("Shortcut: %s; hold it for wave 1.") % keys
+	var tokens: String = "" if keys.is_empty() else " " + I18n.t("Shortcut: {keys:rewind_wave}; hold it for wave 1.")
 	rewind_button.accessibility_description = about_one + shortcut
 	Keycap.set_tooltip(rewind_button, about_one + shortcut, about_one + tokens)
 	first_button.accessibility_description = about_all
@@ -460,11 +466,11 @@ func _cap_px() -> int:
 ## The widest number the readout can show (digits have one width in the mono
 ## face only, so the size is measured on the full text).
 func _sample_number() -> String:
-	return "%d of %d" % [RewindStamina.MAX_STAMINA, RewindStamina.MAX_STAMINA]
+	return I18n.t("%d of %d") % [RewindStamina.MAX_STAMINA, RewindStamina.MAX_STAMINA]
 
 
 func _number_text() -> String:
-	return "0 of %d" % RewindStamina.MAX_STAMINA if stamina == null else stamina.count_text()
+	return I18n.t("%d of %d") % [0, RewindStamina.MAX_STAMINA] if stamina == null else stamina.count_text()
 
 
 func _pips_width() -> float:
@@ -547,7 +553,8 @@ func _draw_rewind() -> void:
 		# Line 1: the word and the keycap. Line 2: the pips and the number.
 		var face: Font = UiStyle.font(UiStyle.WEIGHT_SEMIBOLD)
 		var px: int = _label_px()
-		var word: float = face.get_string_size("Rewind", HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x
+		var word_text: String = I18n.t(REWIND_WORD)
+		var word: float = face.get_string_size(word_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x
 		var key: String = _key_text()
 		var cap: Vector2 = Vector2.ZERO if key.is_empty() else Keycap.cap_size(key, _cap_px())
 		var top_width: float = word + (0.0 if key.is_empty() else _unit(6.0) + cap.x)
@@ -556,7 +563,7 @@ func _draw_rewind() -> void:
 		var y: float = maxf(PAD_Y, (area.y - total) * 0.5)
 		var x: float = (area.x - top_width) * 0.5
 		var baseline: float = y + top_height * 0.5 + (face.get_ascent(px) - face.get_descent(px)) * 0.5
-		button.draw_string(face, Vector2(x, baseline).round(), "Rewind", HORIZONTAL_ALIGNMENT_LEFT, -1.0, px, ink)
+		button.draw_string(face, Vector2(x, baseline).round(), word_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px, ink)
 		if not key.is_empty():
 			Keycap.draw_cap(button.get_canvas_item(), Rect2(Vector2(x + word + _unit(6.0), y + (top_height - cap.y) * 0.5).round(), cap), key, _cap_px(),
 				Color(1.0, 1.0, 1.0, 0.45) if button.disabled else Color.WHITE)

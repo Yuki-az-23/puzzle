@@ -27,10 +27,12 @@ extends HFlowContainer
 ## COMPACT (`compact`, set by the HUD's compact layout): the score is a
 ## LABEL_NUMERIC readout (16 px) instead of LABEL_NUMERIC_LARGE.
 ## Focusable; accessibility_name reads the score, the description the
-## three marks (star_marks_text()).
+## three marks (star_marks_text()). Every text is in the active language
+## (I18n, spec 15.22).
 
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
 ## How long the score takes to count up to a new value.
 const COUNT_SECONDS: float = 0.6
@@ -76,7 +78,7 @@ func _ready() -> void:
 	column.add_theme_constant_override(&"separation", 0)
 	add_child(column)
 	_score_label = Label.new()
-	_score_label.text = "Score 0"
+	_score_label.text = I18n.t("Score %s") % "0"
 	_score_label.name = "ScoreLabel"
 	_score_label.theme_type_variation = UiStyle.LABEL_NUMERIC if compact else UiStyle.LABEL_NUMERIC_LARGE
 	column.add_child(_score_label)
@@ -145,13 +147,14 @@ func set_won(won: bool) -> void:
 
 ## The marks written under the three stars: ["win", "1,900", "2,650"].
 func star_marks() -> PackedStringArray:
-	return PackedStringArray(["win", _with_commas(_star_2), _with_commas(_star_3)])
+	return PackedStringArray([I18n.t("win"), _with_commas(_star_2), _with_commas(_star_3)])
 
 
 ## The marks as a sentence: "1 star for completing the level, 2 stars at
 ## 1900 points, 3 stars at 2650 points."
 func star_marks_text() -> String:
-	return "1 star for completing the level, 2 stars at %d points, 3 stars at %d points." % [_star_2, _star_3]
+	return I18n.t("1 star for completing the level, 2 stars at %s, 3 stars at %s.") % [
+		I18n.tn("%d point", "%d points", _star_2) % _star_2, I18n.tn("%d point", "%d points", _star_3) % _star_3]
 
 
 ## The score being shown (the target of the count-up).
@@ -204,18 +207,18 @@ func _process(delta: float) -> void:
 func _refresh() -> void:
 	if _score_label == null:
 		return
-	_score_label.text = "Score %s" % _with_commas(roundi(_shown))
-	_multiplier_label.text = "x%d combo" % _multiplier if _multiplier > 1 else ""
+	_score_label.text = I18n.t("Score %s") % _with_commas(roundi(_shown))
+	_multiplier_label.text = I18n.t("x%d combo") % _multiplier if _multiplier > 1 else ""
 	_multiplier_label.visible = _multiplier > 1
 	_gain_label.text = _gain_text
 	_gain_label.visible = not _gain_text.is_empty()
 	_stars.queue_redraw()
-	var text: String = "Score %d." % _score
+	var text: String = I18n.t("Score %d.") % _score
 	if _multiplier > 1:
-		text += " Combo multiplier %d." % _multiplier
+		text = I18n.t("Score %d. Combo multiplier %d.") % [_score, _multiplier]
 	accessibility_name = text
 	accessibility_description = star_marks_text()
-	tooltip_text = "Stars: %s" % star_marks_text()
+	tooltip_text = I18n.t("Stars: %s") % star_marks_text()
 	if not _stars_size().is_equal_approx(_stars.custom_minimum_size):
 		_stars.custom_minimum_size = _stars_size()
 
@@ -271,10 +274,4 @@ func _draw() -> void:
 
 
 static func _with_commas(value: int) -> String:
-	var digits: String = str(absi(value))
-	var out: String = ""
-	while digits.length() > 3:
-		out = "," + digits.right(3) + out
-		digits = digits.left(digits.length() - 3)
-	out = digits + out
-	return ("-" if value < 0 else "") + out
+	return I18n.group_digits(value)

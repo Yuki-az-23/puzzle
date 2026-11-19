@@ -55,6 +55,7 @@ const WaveIndicator := preload("res://src/ui/wave_indicator.gd")
 const PulseTimer := preload("res://src/ui/pulse_timer.gd")
 const GameSession := preload("res://src/systems/game_session.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
 const SETTING_KEY: StringName = &"auto_pulse_timer"
 const TICK_SFX: StringName = &"countdown_tick"
@@ -168,9 +169,9 @@ func replay_finished() -> Dictionary:
 	else:
 		clock.begin_wave(_session.turn_index)
 		_types = _preview_types()
-		var next: String = "Next: wave %d of %d, %s." % [clock.wave + 1, clock.turns_total, WaveIndicator.types_text(_types)]
+		var next: String = I18n.t("Next: wave %d of %d, %s.") % [clock.wave + 1, clock.turns_total, WaveIndicator.types_text(_types)]
 		if clock.is_auto():
-			next += " Its countdown of %s starts in %s." % [WaveClock.spoken_time(clock.limit), WaveClock.spoken_time(WaveClock.BREAK_SECONDS)]
+			next += " " + I18n.t("Its countdown of %s starts in %s.") % [WaveClock.spoken_time(clock.limit), WaveClock.spoken_time(WaveClock.BREAK_SECONDS)]
 		spoken = (spoken + " " + next).strip_edges()
 	_refresh_views(true)
 	return {"banner": WaveClock.banner_line(data), "times": WaveClock.banner_line(data, false), "spoken": spoken}
@@ -276,9 +277,9 @@ func _handle(event: Dictionary) -> void:
 	match kind:
 		WaveClock.EVENT_START:
 			if clock.wave == 0:
-				_speak("Auto-pulse in %s. Pulse earlier when you are ready." % WaveClock.spoken_time(float(seconds)))
+				_speak(I18n.t("Auto-pulse in %s. Pulse earlier when you are ready.") % WaveClock.spoken_time(float(seconds)))
 		WaveClock.EVENT_WARN:
-			_speak("%s left before the auto-pulse." % WaveClock.spoken_time(float(seconds)))
+			_speak(I18n.t("%s left before the auto-pulse.") % WaveClock.spoken_time(float(seconds)))
 		WaveClock.EVENT_TICK:
 			_tick(seconds)
 		WaveClock.EVENT_FIRE:
@@ -352,17 +353,17 @@ func _refresh_views(waves_changed: bool) -> void:
 func speech_text() -> String:
 	match clock.phase:
 		WaveClock.PHASE_ENDED:
-			return "Total time %s." % WaveClock.spoken_time(float(clock.totals()["total"]))
+			return I18n.t("Total time %s.") % WaveClock.spoken_time(float(clock.totals()["total"]))
 		WaveClock.PHASE_REPLAY:
-			return "Replay running."
-	var text: String = "Planning time %s." % WaveClock.spoken_time(clock.plan_elapsed)
+			return I18n.t("Replay running.")
+	var text: String = I18n.t("Planning time %s.") % WaveClock.spoken_time(clock.plan_elapsed)
 	if clock.is_auto():
 		if clock.phase == WaveClock.PHASE_BREAK:
-			text += " The countdown starts in %s." % WaveClock.spoken_time(float(maxi(1, clock.break_seconds_left())))
+			text += " " + I18n.t("The countdown starts in %s.") % WaveClock.spoken_time(float(maxi(1, clock.break_seconds_left())))
 		else:
-			text += " Auto-pulse in %s." % WaveClock.spoken_time(float(clock.seconds_left()))
+			text += " " + I18n.t("Auto-pulse in %s.") % WaveClock.spoken_time(float(clock.seconds_left()))
 	if clock.held:
-		text += " Paused."
+		text += " " + I18n.t("Paused.")
 	return text
 
 

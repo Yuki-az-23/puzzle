@@ -24,10 +24,13 @@ extends Control
 ## COMPACT (`compact`, set by the HUD's compact layout): the names at 12 px
 ## (UiStyle.MIN_TEXT_PX) and a COMPACT_GAP between entries, so the rows are
 ## shorter.
+## Every text is in the active language (I18n, spec 15.22); the combo and
+## operator names come from GameTypes.combo_name() and Names.
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const Names := preload("res://src/systems/names.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 
 const BASE_FONT: int = 14
@@ -97,11 +100,14 @@ func apply_theme() -> void:
 ## "Required combos: Perfect Loop, done; Quantum Collapse, not done yet."
 func describe() -> String:
 	if goals.is_empty():
-		return "No combo required."
+		return I18n.t("No combo required.")
 	var parts: PackedStringArray = PackedStringArray()
 	for combo_id: StringName in goals:
-		parts.append("%s, %s" % [GameTypes.combo_name(combo_id), "done" if is_done(combo_id) else "not done yet"])
-	return "Required combo%s: %s." % ["" if goals.size() == 1 else "s", "; ".join(parts)]
+		if is_done(combo_id):
+			parts.append(I18n.t("%s, done") % GameTypes.combo_name(combo_id))
+		else:
+			parts.append(I18n.t("%s, not done yet") % GameTypes.combo_name(combo_id))
+	return I18n.tn("Required combo: %s.", "Required combos: %s.", goals.size()) % "; ".join(parts)
 
 
 ## "Perfect Loop: Kin [+], then Tide [-]." for every required combo: the
@@ -124,7 +130,8 @@ func _recipe(spoken: bool) -> String:
 		var sequence: Array = combo.get("sequence", [])
 		for op_type: Variant in sequence:
 			names.append(Names.spoken(int(op_type)) if spoken else Names.signed(int(op_type)))
-		lines.append("%s: %s." % [GameTypes.combo_name(combo_id), ("; then " if spoken else ", then ").join(names)])
+		var joint: String = I18n.t("; then ") if spoken else I18n.t(", then ")
+		lines.append(I18n.t("%s: %s.") % [GameTypes.combo_name(combo_id), joint.join(names)])
 	return " ".join(lines)
 
 
@@ -134,7 +141,7 @@ func _recipe(spoken: bool) -> String:
 
 func _refresh() -> void:
 	accessibility_name = describe()
-	accessibility_description = "Combos this level needs to be won: operators acting on one particle in this order. %s" % recipe_spoken()
+	accessibility_description = I18n.t("Combos this level needs to be won: operators acting on one particle in this order. %s") % recipe_spoken()
 	tooltip_text = "%s\n%s" % [describe(), recipe_text()]
 	_update_min_size()
 	queue_redraw()
@@ -145,7 +152,7 @@ func _font_px() -> int:
 
 
 func _heading() -> String:
-	return "NEEDS"
+	return I18n.t("Needs").to_upper()
 
 
 ## {line_h, heading_w, entries: [Rect2], height} for width `width`.

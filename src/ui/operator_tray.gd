@@ -18,6 +18,8 @@ extends HBoxContainer
 ## select." (spec 14.2) and is updated by set_stock(). When the tray has an
 ## accessibility_name (the HUD names it "Operators"), the first button's
 ## accessibility_description starts with it: "Operators: Merges ...".
+## Every text is in the active language (I18n, spec 15.22); the HUD passes
+## the tray's name translated.
 
 ## A tray button was pressed. `op_type` is GameTypes.OpType.
 signal operator_chosen(op_type: int)
@@ -28,7 +30,9 @@ const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const OperatorView := preload("res://src/operators/operator_view.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
+## What each operator does (English, the catalog key; shown through I18n.t()).
 const OPERATOR_HELP: Array[String] = [
 	"Merges particles of the same type that arrive together.",
 	"Shatters density 1 to 2, refines 3 to 4, collapses 5 and above into a refined particle.",
@@ -147,15 +151,16 @@ func _refresh() -> void:
 		button.disabled = _locked
 		# The tooltip keeps the sign: "Kin [+]: Merges ...".
 		var name_text: String = Names.signed(op_type)
-		button.accessibility_name = "%s, operator, %d remaining. Press to select." % [Names.spoken(op_type), _remaining[op_type]]
+		button.accessibility_name = I18n.t("%s, operator, %d remaining. Press to select.") % [Names.spoken(op_type), _remaining[op_type]]
 		var key: String = shortcut_key(op_type)
-		var description: String = OPERATOR_HELP[op_type]
+		var help: String = I18n.t(OPERATOR_HELP[op_type])
+		var description: String = help
 		if not key.is_empty():
-			description += " Shortcut: key %s." % key
+			description = I18n.t("%s Shortcut: key %s.") % [description, key]
 		if op_type == _armed:
-			description = "Selected. " + description
+			description = I18n.t("Selected. %s") % description
 		if _totals[op_type] <= 0:
-			description = "Not available on this level. " + description
+			description = I18n.t("Not available on this level. %s") % description
 		# The tray has no visible title; its first button carries the group
 		# name ("Operators: ...") on every platform, so a desktop screen
 		# reader that does not announce the container still hears it.
@@ -164,10 +169,11 @@ func _refresh() -> void:
 			description = "%s: %s" % [accessibility_name.strip_edges(), description]
 		button.accessibility_description = description
 		if key.is_empty():
-			Keycap.set_tooltip(button, "%s: %s" % [name_text, OPERATOR_HELP[op_type]], "")
+			Keycap.set_tooltip(button, I18n.t("%s: %s") % [name_text, help], "")
 		else:
-			Keycap.set_tooltip(button, "%s (%s): %s" % [name_text, key, OPERATOR_HELP[op_type]],
-				"%s {key:%s}: %s" % [name_text, KeyBindings.SELECT_OPS[op_type], OPERATOR_HELP[op_type]])
+			# The layouts are templates, so a language can place the key.
+			Keycap.set_tooltip(button, I18n.t("%s (%s): %s") % [name_text, key, help],
+				I18n.t("%s {key:%s}: %s") % [name_text, KeyBindings.SELECT_OPS[op_type], help])
 		button.queue_redraw()
 
 

@@ -411,7 +411,7 @@ func _reload_for_language() -> void:
 	if current_screen.has_method(&"focus_language_picker"):
 		current_screen.call_deferred(&"focus_language_picker")
 	var code: StringName = I18n.language()
-	events().announce.emit("%s: %s" % [I18n.t("Language"), I18n.native_name(code)])
+	events().announce.emit(I18n.t("Language: %s") % I18n.native_name(code))
 
 
 ## Applies the audio preferences the settings screen stored. Values that were
@@ -628,17 +628,9 @@ static func color(role: StringName) -> Color:
 	return Color.WHITE
 
 
-## "1240" -> "1,240".
+## "1240" -> "1,240" (the active language's separator, I18n.group_digits()).
 static func format_score(value: int) -> String:
-	var digits: String = str(absi(value))
-	var out: String = ""
-	var count: int = 0
-	for i: int in range(digits.length() - 1, -1, -1):
-		out = digits[i] + out
-		count += 1
-		if count % 3 == 0 and i > 0:
-			out = "," + out
-	return ("-" + out) if value < 0 else out
+	return I18n.group_digits(value)
 
 
 ## The outline drawn around the control that has keyboard focus: the

@@ -53,6 +53,11 @@ extends RefCounted
 ## Every change emits `changed(action)`; `action` is &"" when more than one
 ## action changed (reset_all(), from_data()).
 ##
+## LANGUAGE (spec 15.22)
+##   Action names, messages, "or" / "and" in lists and the other words are
+##   translated through I18n (the English text is the key); key names
+##   (KEY_NAMES, "F5", "Keypad 3") stay as they are, like the keycaps.
+##
 ## PLAIN DATA
 ##   to_data() returns {action id (String): [physical keycode (int), ...]} for
 ##   the actions that differ from their defaults only, so untouched actions
@@ -65,6 +70,7 @@ signal changed(action: StringName)
 
 const Self := preload("res://src/systems/key_bindings.gd")
 const Names := preload("res://src/systems/names.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
 const MOVE_UP: StringName = &"ui_up"
 const MOVE_DOWN: StringName = &"ui_down"
@@ -94,28 +100,48 @@ const MAX_KEYS: int = 3
 ## What expand() writes for an action that has no key.
 const NO_KEY_TEXT: String = "(no key set)"
 
+## What each action is called (ACTIONS "name"; translated in action_name()).
+const ACTION_NAMES: Dictionary = {
+	&"ui_up": "Move up",
+	&"ui_down": "Move down",
+	&"ui_left": "Move left",
+	&"ui_right": "Move right",
+	&"ui_accept": "Confirm",
+	&"ui_cancel": "Back",
+	&"select_op_1": "Select operator 1",
+	&"select_op_2": "Select operator 2",
+	&"select_op_3": "Select operator 3",
+	&"select_op_4": "Select operator 4",
+	&"rotate_operator": "Rotate operator",
+	&"remove_operator": "Remove operator",
+	&"start_pulse": "Start pulse",
+	&"show_hint": "Show hint",
+	&"restart_level": "Restart level",
+	&"rewind_wave": "Rewind wave",
+}
+
 ## Every rebindable action, in the order the settings screen lists them.
 ##   id        InputMap action name
 ##   name      what the player and the screen reader are told
 ##   fixed     keys that always work (never stored, never removable)
 ##   defaults  the custom keys of a new player
 const ACTIONS: Array[Dictionary] = [
-	{"id": &"ui_up", "name": "Move up", "fixed": [KEY_UP], "defaults": [KEY_W]},
-	{"id": &"ui_down", "name": "Move down", "fixed": [KEY_DOWN], "defaults": [KEY_S]},
-	{"id": &"ui_left", "name": "Move left", "fixed": [KEY_LEFT], "defaults": [KEY_A]},
-	{"id": &"ui_right", "name": "Move right", "fixed": [KEY_RIGHT], "defaults": [KEY_D]},
-	{"id": &"ui_accept", "name": "Confirm", "fixed": [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE], "defaults": []},
-	{"id": &"ui_cancel", "name": "Back", "fixed": [KEY_ESCAPE], "defaults": []},
-	{"id": &"select_op_1", "name": "Select operator 1", "fixed": [], "defaults": [KEY_1]},
-	{"id": &"select_op_2", "name": "Select operator 2", "fixed": [], "defaults": [KEY_2]},
-	{"id": &"select_op_3", "name": "Select operator 3", "fixed": [], "defaults": [KEY_3]},
-	{"id": &"select_op_4", "name": "Select operator 4", "fixed": [], "defaults": [KEY_4]},
-	{"id": &"rotate_operator", "name": "Rotate operator", "fixed": [], "defaults": [KEY_R]},
-	{"id": &"remove_operator", "name": "Remove operator", "fixed": [], "defaults": [KEY_X, KEY_DELETE, KEY_BACKSPACE]},
-	{"id": &"start_pulse", "name": "Start pulse", "fixed": [], "defaults": [KEY_P]},
-	{"id": &"show_hint", "name": "Show hint", "fixed": [], "defaults": [KEY_H]},
-	{"id": &"restart_level", "name": "Restart level", "fixed": [], "defaults": [KEY_F5]},
-	{"id": &"rewind_wave", "name": "Rewind wave", "fixed": [], "defaults": [KEY_B]},
+	{"id": &"ui_up", "name": ACTION_NAMES[&"ui_up"], "fixed": [KEY_UP], "defaults": [KEY_W]},
+	{"id": &"ui_down", "name": ACTION_NAMES[&"ui_down"], "fixed": [KEY_DOWN], "defaults": [KEY_S]},
+	{"id": &"ui_left", "name": ACTION_NAMES[&"ui_left"], "fixed": [KEY_LEFT], "defaults": [KEY_A]},
+	{"id": &"ui_right", "name": ACTION_NAMES[&"ui_right"], "fixed": [KEY_RIGHT], "defaults": [KEY_D]},
+	{"id": &"ui_accept", "name": ACTION_NAMES[&"ui_accept"], "fixed": [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE], "defaults": []},
+	{"id": &"ui_cancel", "name": ACTION_NAMES[&"ui_cancel"], "fixed": [KEY_ESCAPE], "defaults": []},
+	{"id": &"select_op_1", "name": ACTION_NAMES[&"select_op_1"], "fixed": [], "defaults": [KEY_1]},
+	{"id": &"select_op_2", "name": ACTION_NAMES[&"select_op_2"], "fixed": [], "defaults": [KEY_2]},
+	{"id": &"select_op_3", "name": ACTION_NAMES[&"select_op_3"], "fixed": [], "defaults": [KEY_3]},
+	{"id": &"select_op_4", "name": ACTION_NAMES[&"select_op_4"], "fixed": [], "defaults": [KEY_4]},
+	{"id": &"rotate_operator", "name": ACTION_NAMES[&"rotate_operator"], "fixed": [], "defaults": [KEY_R]},
+	{"id": &"remove_operator", "name": ACTION_NAMES[&"remove_operator"], "fixed": [], "defaults": [KEY_X, KEY_DELETE, KEY_BACKSPACE]},
+	{"id": &"start_pulse", "name": ACTION_NAMES[&"start_pulse"], "fixed": [], "defaults": [KEY_P]},
+	{"id": &"show_hint", "name": ACTION_NAMES[&"show_hint"], "fixed": [], "defaults": [KEY_H]},
+	{"id": &"restart_level", "name": ACTION_NAMES[&"restart_level"], "fixed": [], "defaults": [KEY_F5]},
+	{"id": &"rewind_wave", "name": ACTION_NAMES[&"rewind_wave"], "fixed": [], "defaults": [KEY_B]},
 ]
 
 ## Fixed keys that work but are left out of hints ("Enter or Space" is enough).
@@ -246,9 +272,10 @@ static func has_action(action: StringName) -> bool:
 static func action_name(action: StringName) -> String:
 	var op_type: int = SELECT_OPS.find(action)
 	if op_type >= 0:
-		return "Select %s" % Names.signed(op_type)
-	var name_text: String = _definition(action).get("name", "")
-	return name_text
+		return I18n.t("Select %s") % Names.signed(op_type)
+	if not ACTION_NAMES.has(action):
+		return ""
+	return I18n.t(str(ACTION_NAMES[action]))
 
 
 ## action_name() for screen readers: the same words, with an operator's sign
@@ -256,7 +283,7 @@ static func action_name(action: StringName) -> String:
 static func action_spoken_name(action: StringName) -> String:
 	var op_type: int = SELECT_OPS.find(action)
 	if op_type >= 0:
-		return "Select %s" % Names.spoken(op_type)
+		return I18n.t("Select %s") % Names.spoken(op_type)
 	return action_name(action)
 
 
@@ -296,16 +323,16 @@ static func is_key_code(code: int) -> bool:
 ## codes that are not keys.
 static func reserved_reason(keycode: Key) -> String:
 	if not is_key_code(keycode):
-		return "That key cannot be used."
+		return I18n.t("That key cannot be used.")
 	var owner: StringName = fixed_owner(keycode)
 	if owner != &"":
-		return "%s always works as %s and cannot be changed." % [key_label(keycode), action_name(owner)]
+		return I18n.t("%s always works as %s and cannot be changed.") % [key_label(keycode), action_name(owner)]
 	if FOCUS_KEYS.has(keycode):
-		return "Tab is reserved for moving between groups of controls."
+		return I18n.t("Tab is reserved for moving between groups of controls.")
 	if DEBUG_KEYS.has(keycode):
-		return "%s is reserved for the developer tools." % key_label(keycode)
+		return I18n.t("%s is reserved for the developer tools.") % key_label(keycode)
 	if MODIFIER_KEYS.has(keycode):
-		return "%s cannot be used on its own." % key_label(keycode)
+		return I18n.t("%s cannot be used on its own.") % key_label(keycode)
 	return ""
 
 
@@ -362,6 +389,13 @@ static func join_labels(labels: PackedStringArray, last_word: String = "or") -> 
 	if parts.size() == 1:
 		return parts[0]
 	var head: PackedStringArray = parts.slice(0, parts.size() - 1)
+	# "or" and "and" are whole templates, so a language can order or join
+	# them its own way; any other word is placed as given.
+	match last_word:
+		"or":
+			return I18n.t("%s or %s") % [", ".join(head), parts[parts.size() - 1]]
+		"and":
+			return I18n.t("%s and %s") % [", ".join(head), parts[parts.size() - 1]]
 	return "%s %s %s" % [", ".join(head), last_word, parts[parts.size() - 1]]
 
 
@@ -455,7 +489,7 @@ func move_cluster_text() -> String:
 
 ## What moves the cursor: "Arrow keys or W A S D" (or just "Arrow keys").
 func move_keys_text() -> String:
-	return join_labels(PackedStringArray(["Arrow keys", move_cluster_text()]))
+	return join_labels(PackedStringArray([I18n.t("Arrow keys"), move_cluster_text()]))
 
 
 ## A pair of opposite directions for a hint: "Up arrow and Down arrow (or W
@@ -473,7 +507,7 @@ func pair_text(first: StringName, second: StringName) -> String:
 		return text
 	if text.is_empty():
 		return join_labels(custom, "and")
-	return "%s (or %s)" % [text, join_labels(custom, "and")]
+	return I18n.t("%s (or %s)") % [text, join_labels(custom, "and")]
 
 
 ## The keys that arm the four operators: "1 to 4" for the defaults, otherwise
@@ -483,7 +517,7 @@ func select_keys_text() -> String:
 	for action: StringName in SELECT_OPS:
 		labels.append(label_for(action))
 	if labels == PackedStringArray(["1", "2", "3", "4"]):
-		return "1 to 4"
+		return I18n.t("1 to 4")
 	return join_labels(labels, "and")
 
 
@@ -498,8 +532,8 @@ func expand(text: String) -> String:
 		var id: StringName = definition["id"]
 		var one: String = label_for(id)
 		var every: String = describe(id)
-		out = out.replace("{key:%s}" % id, one if not one.is_empty() else NO_KEY_TEXT)
-		out = out.replace("{keys:%s}" % id, every if not every.is_empty() else NO_KEY_TEXT)
+		out = out.replace("{key:%s}" % id, one if not one.is_empty() else I18n.t(NO_KEY_TEXT))
+		out = out.replace("{keys:%s}" % id, every if not every.is_empty() else I18n.t(NO_KEY_TEXT))
 	return out
 
 
@@ -536,22 +570,22 @@ static func unknown_tokens(text: String) -> PackedStringArray:
 ## nothing. A refusal carries the sentence to show.
 func check(action: StringName, keycode: Key, adding: bool = false) -> Result:
 	if not has_action(action):
-		return _refuse(CODE_UNKNOWN_ACTION, "There is no action called '%s'." % action)
+		return _refuse(CODE_UNKNOWN_ACTION, I18n.t("There is no action called '%s'.") % action)
 	if not is_key_code(keycode):
-		return _refuse(CODE_INVALID_KEY, "That key cannot be used.")
+		return _refuse(CODE_INVALID_KEY, I18n.t("That key cannot be used."))
 	var reason: String = reserved_reason(keycode)
 	if not reason.is_empty():
 		return _refuse(CODE_RESERVED, reason, fixed_owner(keycode))
 	var owner: StringName = action_of(keycode)
 	if owner != &"" and owner != action:
-		return _refuse(CODE_CONFLICT, "%s is already used by %s. %s is unchanged." % [
+		return _refuse(CODE_CONFLICT, I18n.t("%s is already used by %s. %s is unchanged.") % [
 			display_label(keycode), action_name(owner), action_name(action)], owner)
 	if adding:
 		var current: Array = _keys[action]
 		if current.has(keycode):
-			return _refuse(CODE_DUPLICATE, "%s is already a key for %s." % [display_label(keycode), action_name(action)])
+			return _refuse(CODE_DUPLICATE, I18n.t("%s is already a key for %s.") % [display_label(keycode), action_name(action)])
 		if current.size() >= MAX_KEYS:
-			return _refuse(CODE_FULL, "%s already has %d keys. Change or clear them first." % [action_name(action), MAX_KEYS])
+			return _refuse(CODE_FULL, I18n.t("%s already has %d keys. Change or clear them first.") % [action_name(action), MAX_KEYS])
 	return _accept(CODE_OK, "")
 
 
@@ -562,10 +596,10 @@ func rebind(action: StringName, keycode: Key) -> Result:
 		return verdict
 	var current: Array = _keys[action]
 	if current.size() == 1 and current[0] == keycode:
-		return _accept(CODE_UNCHANGED, "%s already uses %s." % [action_name(action), describe(action)])
+		return _accept(CODE_UNCHANGED, I18n.t("%s already uses %s.") % [action_name(action), describe(action)])
 	_keys[action] = [keycode]
 	changed.emit(action)
-	return _accept(CODE_OK, "%s is now %s." % [action_name(action), describe(action)])
+	return _accept(CODE_OK, I18n.t("%s is now %s.") % [action_name(action), describe(action)])
 
 
 ## Gives `action` one more custom key.
@@ -576,41 +610,41 @@ func add_key(action: StringName, keycode: Key) -> Result:
 	var current: Array = _keys[action]
 	current.append(keycode)
 	changed.emit(action)
-	return _accept(CODE_OK, "%s is now %s." % [action_name(action), describe(action)])
+	return _accept(CODE_OK, I18n.t("%s is now %s.") % [action_name(action), describe(action)])
 
 
 ## Removes every custom key of `action`. Its fixed keys stay.
 func clear(action: StringName) -> Result:
 	if not has_action(action):
-		return _refuse(CODE_UNKNOWN_ACTION, "There is no action called '%s'." % action)
+		return _refuse(CODE_UNKNOWN_ACTION, I18n.t("There is no action called '%s'.") % action)
 	var current: Array = _keys[action]
 	var fixed_text: String = describe_fixed(action)
 	if current.is_empty():
 		if fixed_text.is_empty():
-			return _accept(CODE_UNCHANGED, "%s has no key to clear." % action_name(action))
-		return _accept(CODE_UNCHANGED, "%s has no extra key to clear. %s always works." % [action_name(action), fixed_text])
+			return _accept(CODE_UNCHANGED, I18n.t("%s has no key to clear.") % action_name(action))
+		return _accept(CODE_UNCHANGED, I18n.t("%s has no extra key to clear. %s always works.") % [action_name(action), fixed_text])
 	_keys[action] = []
 	changed.emit(action)
 	if fixed_text.is_empty():
-		return _accept(CODE_OK, "%s has no key now." % action_name(action))
-	return _accept(CODE_OK, "%s now only uses %s." % [action_name(action), fixed_text])
+		return _accept(CODE_OK, I18n.t("%s has no key now.") % action_name(action))
+	return _accept(CODE_OK, I18n.t("%s now only uses %s.") % [action_name(action), fixed_text])
 
 
 ## Puts `action` back to its default keys. Refused (CODE_CONFLICT) while
 ## another action uses one of them.
 func reset_action(action: StringName) -> Result:
 	if not has_action(action):
-		return _refuse(CODE_UNKNOWN_ACTION, "There is no action called '%s'." % action)
+		return _refuse(CODE_UNKNOWN_ACTION, I18n.t("There is no action called '%s'.") % action)
 	var defaults: Array[Key] = default_keys(action)
 	if is_default(action):
 		var now: String = describe(action)
 		if now.is_empty():
-			return _accept(CODE_UNCHANGED, "%s already has its default: no key." % action_name(action))
-		return _accept(CODE_UNCHANGED, "%s already uses its default, %s." % [action_name(action), now])
+			return _accept(CODE_UNCHANGED, I18n.t("%s already has its default: no key.") % action_name(action))
+		return _accept(CODE_UNCHANGED, I18n.t("%s already uses its default, %s.") % [action_name(action), now])
 	for key: Key in defaults:
 		var owner: StringName = action_of(key)
 		if owner != &"" and owner != action:
-			return _refuse(CODE_CONFLICT, "Cannot reset %s: %s is now used by %s. Change %s first, or reset all controls." % [
+			return _refuse(CODE_CONFLICT, I18n.t("Cannot reset %s: %s is now used by %s. Change %s first, or reset all controls.") % [
 				action_name(action), display_label(key), action_name(owner), action_name(owner)], owner)
 	var plain: Array = []
 	plain.assign(defaults)
@@ -618,8 +652,8 @@ func reset_action(action: StringName) -> Result:
 	changed.emit(action)
 	var text: String = describe(action)
 	if text.is_empty():
-		return _accept(CODE_OK, "%s is back to its default: no key." % action_name(action))
-	return _accept(CODE_OK, "%s is back to %s." % [action_name(action), text])
+		return _accept(CODE_OK, I18n.t("%s is back to its default: no key.") % action_name(action))
+	return _accept(CODE_OK, I18n.t("%s is back to %s.") % [action_name(action), text])
 
 
 ## Puts every action back to its default keys. Returns true when anything

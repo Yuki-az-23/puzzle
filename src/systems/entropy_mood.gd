@@ -34,6 +34,7 @@ extends RefCounted
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const EntropyManager := preload("res://src/systems/entropy_manager.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
 ## |p| at the edges of the equilibrium band.
 const BAND_EDGE: float = 0.25
@@ -105,10 +106,10 @@ static func push(chaos: float, equilibrium_min: float, equilibrium_max: float) -
 static func push_words(direction: int) -> String:
 	match direction:
 		PUSH_ORDER:
-			return "more order"
+			return I18n.t("more order")
 		PUSH_CHAOS:
-			return "more chaos"
-	return "balanced"
+			return I18n.t("more chaos")
+	return I18n.t("balanced")
 
 
 ## How far towards order, 0-1 (0 for p >= 0).

@@ -39,6 +39,9 @@ extends Texture2D
 ##   "{key:ACTION}" / "{keys:ACTION}" token (the level-text tokens, see
 ##   KeyBindings.expand) and every "{cap:Key name}" drawn as key caps.
 ##   plain_text(text) is the same text for screen readers and plain labels.
+##   `text` is already in the player's language (the caller translates the
+##   template with its tokens, I18n.t, before handing it over); the words
+##   this script adds ("or", "key", NO_KEY_TEXT) are translated here.
 ##   make_rich_label() makes a RichTextLabel set up for it.
 ##
 ## FOR CUSTOM DRAWING
@@ -51,6 +54,7 @@ const UiStyle := preload("res://src/ui/ui_style.gd")
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const Self := preload("res://src/ui/keycap.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
 ## Key size before the font scale, when nothing else is asked for.
 const DEFAULT_BASE_SIZE: int = 14
@@ -292,7 +296,7 @@ static func key_of(button: Control) -> String:
 ## "Rotate, key R" (just `text` when `key_text` is empty): the spoken form of
 ## a label with a keycap.
 static func spoken(text: String, key_text: String) -> String:
-	return text if key_text.is_empty() else "%s, key %s" % [text, key_text]
+	return text if key_text.is_empty() else I18n.t("%s, key %s") % [text, key_text]
 
 
 # ----------------------------------------------------------------------------
@@ -370,15 +374,23 @@ static func fill_rich_text(label: RichTextLabel, text: String, p_base_size: int 
 			continue
 		var keys: PackedStringArray = part["keys"]
 		if keys.is_empty():
-			label.add_text(KeyBindings.NO_KEY_TEXT)
+			label.add_text(I18n.t(KeyBindings.NO_KEY_TEXT))
 			continue
 		for i: int in keys.size():
 			if i > 0:
-				label.add_text(" or " if i == keys.size() - 1 else ", ")
+				label.add_text(_or_joint() if i == keys.size() - 1 else ", ")
 			var cap: Self = for_key(keys[i], cap_base)
 			label.add_image(cap, 0, 0, cap_modulate, INLINE_ALIGNMENT_CENTER, Rect2(), null, false, "", false, false, keys[i])
 	label.accessibility_name = plain_text(text)
 	label.set_meta(&"keycap_text", text)
+
+
+## What stands between the last two caps of a list (" or " in English): the
+## middle of the translated "%s or %s" template that KeyBindings.join_labels()
+## uses for the same list as text.
+static func _or_joint() -> String:
+	var pieces: PackedStringArray = I18n.t("%s or %s").split("%s")
+	return pieces[1] if pieces.size() == 3 else " or "
 
 
 ## The "{cap:Name}" token for a key name, to build text for
@@ -399,7 +411,7 @@ static func plain_text(text: String) -> String:
 			out += str(part["text"])
 		else:
 			var keys: PackedStringArray = part["keys"]
-			out += KeyBindings.join_labels(keys) if not keys.is_empty() else KeyBindings.NO_KEY_TEXT
+			out += KeyBindings.join_labels(keys) if not keys.is_empty() else I18n.t(KeyBindings.NO_KEY_TEXT)
 	return out
 
 

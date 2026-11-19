@@ -14,6 +14,7 @@ extends RefCounted
 const GameTypes := preload("res://src/systems/game_types.gd")
 const Names := preload("res://src/systems/names.gd")
 const ParticleData := preload("res://src/particles/particle_data.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
 
 ## What one operator did to one group of particles.
@@ -121,8 +122,8 @@ func get_id_name() -> String:
 ## Screen-reader description, e.g. "Kin, plus, operator facing right, row 3,
 ## column 4" (rows and columns are 1-based for speech).
 func describe() -> String:
-	return "%s, operator facing %s, row %d, column %d" % [
-		Names.spoken(type), GameTypes.dir_name(dir), pos.y + 1, pos.x + 1,
+	return I18n.t("%s, operator facing %s, row %d, column %d") % [
+		Names.spoken(type), GameTypes.dir_word(dir), pos.y + 1, pos.x + 1,
 	]
 
 

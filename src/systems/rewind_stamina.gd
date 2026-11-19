@@ -46,10 +46,13 @@ extends RefCounted
 ##
 ## `changed` is emitted after every change of stamina, furthest or
 ## rewinds_used. The texts (count_text(), describe(), refusal_text()) are the
-## only wording of these rules on screen and for the screen reader.
+## only wording of these rules on screen and for the screen reader; they
+## come back in the active language (I18n, spec 15.22).
 
 ## Stamina, the furthest wave or the rewind count changed.
 signal changed()
+
+const I18n := preload("res://src/systems/i18n.gd")
 
 const MAX_STAMINA: int = 3
 ## Price of going back one wave.
@@ -175,12 +178,12 @@ func set_stamina(value: int) -> void:
 
 ## "2 of 3".
 func count_text() -> String:
-	return "%d of %d" % [stamina, MAX_STAMINA]
+	return I18n.t("%d of %d") % [stamina, MAX_STAMINA]
 
 
 ## "Stamina 2 of 3."
 func spoken() -> String:
-	return "Stamina %s." % count_text()
+	return I18n.t("Stamina %s.") % count_text()
 
 
 ## One sentence for a refused rewind ("" for REASON_NONE). `wave_index` as
@@ -188,13 +191,16 @@ func spoken() -> String:
 func refusal_text(reason: StringName, to_first: bool, wave_index: int = -1) -> String:
 	match reason:
 		REASON_NOT_PLANNING:
-			return "Rewind works only while you plan a wave."
+			return I18n.t("Rewind works only while you plan a wave.")
 		REASON_FIRST_WAVE:
-			return "This is wave 1: there is no earlier wave to rewind to."
+			return I18n.t("This is wave 1: there is no earlier wave to rewind to.")
 		REASON_NO_STAMINA:
 			var price: int = cost(to_first, wave_index)
-			return "Not enough stamina: %s costs %d, %s left. Stamina comes back when you get further in a level than before." % [
-				"going back to wave 1" if to_first and price == COST_FIRST else "a rewind", price, count_text()]
+			if to_first and price == COST_FIRST:
+				return I18n.t("Not enough stamina: going back to wave 1 costs %d, %s left. Stamina comes back when you get further in a level than before.") % [
+					price, count_text()]
+			return I18n.t("Not enough stamina: a rewind costs %d, %s left. Stamina comes back when you get further in a level than before.") % [
+				price, count_text()]
 	return ""
 
 
@@ -205,12 +211,16 @@ func describe(to_first: bool, wave_index: int, planning: bool) -> String:
 	var text: String = ""
 	var first_price: int = cost(true, wave_index)
 	if to_first:
-		text = "Goes back to the planning of wave 1, with the operators as they were when wave 1 was fired. Costs %d stamina%s, %s left." % [
-			first_price, " here, the same as one wave back" if first_price == COST_ONE else "", count_text()]
+		if first_price == COST_ONE:
+			text = I18n.t("Goes back to the planning of wave 1, with the operators as they were when wave 1 was fired. Costs %d stamina here, the same as one wave back, %s left.") % [
+				first_price, count_text()]
+		else:
+			text = I18n.t("Goes back to the planning of wave 1, with the operators as they were when wave 1 was fired. Costs %d stamina, %s left.") % [
+				first_price, count_text()]
 	elif first_price == COST_ONE:
-		text = "Rewind one wave, to wave 1. Costs %d stamina, %s left. Holding, or To wave 1, does the same here and also costs %d." % [COST_ONE, count_text(), first_price]
+		text = I18n.t("Rewind one wave, to wave 1. Costs %d stamina, %s left. Holding, or To wave 1, does the same here and also costs %d.") % [COST_ONE, count_text(), first_price]
 	else:
-		text = "Rewind one wave. Costs %d stamina, %s left. Hold, or use To wave 1, to go back to the first wave for %d." % [COST_ONE, count_text(), first_price]
+		text = I18n.t("Rewind one wave. Costs %d stamina, %s left. Hold, or use To wave 1, to go back to the first wave for %d.") % [COST_ONE, count_text(), first_price]
 	var reason: StringName = refusal(to_first, wave_index, planning)
 	if reason != REASON_NONE:
 		text = "%s %s" % [refusal_text(reason, to_first, wave_index), text]

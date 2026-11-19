@@ -18,15 +18,18 @@ extends RefCounted
 ## count. A call whose argument is anything else (a variable, a call) is
 ## reported as "unresolved" with its file and line: the text it carries
 ## must reach the catalog another way (a const, or a level file).
-## src/debug/ is skipped: the debug tools stay English.
+## src/debug/ is skipped: the debug tools stay English. I18n.t_data(x) is
+## not a call this tool reads: its texts come from the level files below.
 ##
 ## Level files (src/levels/data/world_*/level_*.json): "name", "intro",
-## "hint" and every tutorial step's "caption".
+## "hint" and every tutorial step's "caption" and "alt" (TUTORIAL_TEXT_KEYS;
+## tutorial_player.gd shows both through I18n.t_data()).
 
 const SOURCE_ROOT: String = "res://src"
 const SKIPPED_DIRS: Array[String] = ["res://src/debug"]
 const LEVEL_ROOT: String = "res://src/levels/data"
 const LEVEL_TEXT_KEYS: Array[String] = ["name", "intro", "hint"]
+const TUTORIAL_TEXT_KEYS: Array[String] = ["caption", "alt"]
 
 static var _call_re: RegEx = null
 static var _literal_re: RegEx = null
@@ -247,8 +250,11 @@ static func _scan_levels(texts: Dictionary) -> void:
 			var steps: Variant = (data as Dictionary).get("tutorial", [])
 			if steps is Array:
 				for step: Variant in steps:
-					if step is Dictionary and (step as Dictionary).get("caption") is String:
-						_add(texts, (step as Dictionary)["caption"], "%s caption" % label)
+					if not step is Dictionary:
+						continue
+					for key: String in TUTORIAL_TEXT_KEYS:
+						if (step as Dictionary).get(key) is String:
+							_add(texts, (step as Dictionary)[key], "%s %s" % [label, key])
 
 
 static func _scripts(root: String) -> Array[String]:

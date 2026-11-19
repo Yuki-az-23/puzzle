@@ -23,6 +23,7 @@ extends RefCounted
 ##   - the root's layout direction follows the locale (Hebrew mirrors
 ##     containers), see the project setting
 ##     internationalization/rendering/root_node_layout_direction.
+## Numbers: group_digits() groups thousands the active language's way.
 ## t() works in pure code (no scene tree) and in the --script test runs; with
 ## English, or before apply(), it returns its argument unchanged.
 ##
@@ -56,6 +57,13 @@ const ENGLISH_NAMES: Dictionary[StringName, String] = {
 	&"rm": "Romansh",
 }
 const RTL_LANGUAGES: Array[StringName] = [&"he"]
+## What separates groups of three digits in a large number (group_digits()):
+## "1,240" in English and Hebrew, "1.240" in Dutch, "1 240" in Russian and
+## Polish (a no-break space, so a number never wraps), "1'240" in Romansh
+## (Swiss usage). A fixed rule per language, not a catalog text.
+const DIGIT_GROUP_SEPARATORS: Dictionary[StringName, String] = {
+	&"en": ",", &"nl": ".", &"he": ",", &"ru": "\u00a0", &"pl": "\u00a0", &"rm": "'",
+}
 const CATALOG_DIR: String = "res://locale"
 
 static var _language: StringName = ENGLISH
@@ -93,6 +101,27 @@ static func t(text: String) -> String:
 	var catalog: Dictionary = catalog(_language)
 	var found: Variant = catalog.get(text)
 	return found if found is String and not (found as String).is_empty() else text
+
+
+## `value` with its digits grouped in threes the active language's way
+## ("1,240" in English, see DIGIT_GROUP_SEPARATORS). Every score, point
+## count and threshold the player reads goes through it.
+static func group_digits(value: int) -> String:
+	var separator: String = DIGIT_GROUP_SEPARATORS.get(_language, ",")
+	var digits: String = str(absi(value))
+	var out: String = ""
+	while digits.length() > 3:
+		out = separator + digits.right(3) + out
+		digits = digits.left(digits.length() - 3)
+	return ("-" if value < 0 else "") + digits + out
+
+
+## t() for a text that comes from a data file (a level's name, intro, hint,
+## a tutorial caption). The same lookup; it is a separate name only so the
+## catalog tool (tests/i18n_catalog.gd) does not try to resolve its argument:
+## it reads those texts from the level files directly.
+static func t_data(text: String) -> String:
+	return t(text)
 
 
 ## A text with a count: `singular` for one, `plural` otherwise in English

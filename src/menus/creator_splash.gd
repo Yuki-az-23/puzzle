@@ -50,6 +50,7 @@ const UiStyle := preload("res://src/ui/ui_style.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const BlanketIllustration := preload("res://src/ui/blanket_illustration.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
 const HEADING: String = "Best with headphones"
 const LINES: PackedStringArray = [
@@ -92,7 +93,7 @@ var fit_side: float = 0.0
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	accessibility_name = SIGNATURE
+	accessibility_name = I18n.t(SIGNATURE)
 	_hold_music(true)
 	_build()
 	_refresh_key()
@@ -138,8 +139,13 @@ func continue_to_title() -> void:
 ## they are bound right now.
 static func spoken_text() -> String:
 	var keys: String = KeyBindings.keys_text(KeyBindings.ACCEPT)
-	var how: String = "Activate Continue to go on." if keys.is_empty() else "Press %s to continue." % keys
-	return "%s. %s. %s %s: %s %s" % [SIGNATURE, HEADING, " ".join(LINES), BlanketIllustration.NAME, BlanketIllustration.DESCRIPTION, how]
+	var how: String = I18n.t("Activate Continue to go on.") if keys.is_empty() else I18n.t("Press %s to continue.") % keys
+	var lines: PackedStringArray = PackedStringArray()
+	for i: int in LINES.size():
+		lines.append(I18n.t(LINES[i]))
+	return I18n.t("%s. %s. %s %s: %s %s") % [
+		I18n.t(SIGNATURE), I18n.t(HEADING), " ".join(lines),
+		I18n.t(BlanketIllustration.NAME), I18n.t(BlanketIllustration.DESCRIPTION), how]
 
 
 ## Holds the music back while the note is open, or lets it start (see
@@ -192,23 +198,23 @@ func _build() -> void:
 	_text_column.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_layout.add_child(_text_column)
 
-	_heading = _label(HEADING, UiStyle.HEADER_TITLE)
+	_heading = _label(I18n.t(HEADING), UiStyle.HEADER_TITLE)
 	_heading.name = "Heading"
 	_text_column.add_child(_heading)
 
 	for i: int in LINES.size():
-		var line: Label = _label(LINES[i], UiStyle.LABEL_BODY)
+		var line: Label = _label(I18n.t(LINES[i]), UiStyle.LABEL_BODY)
 		line.name = "Line_%d" % i
 		_text_column.add_child(line)
 		_lines.append(line)
 
-	_signature = _label(SIGNATURE, UiStyle.LABEL_MUTED)
+	_signature = _label(I18n.t(SIGNATURE), UiStyle.LABEL_MUTED)
 	_signature.name = "Signature"
 	_text_column.add_child(_signature)
 
 	# A Shell button (sounds, accessibility, 44 px target) with the Theme's
 	# primary look, as on the title screen.
-	_continue_button = Shell.make_button(CONTINUE, &"button", "")
+	_continue_button = Shell.make_button(I18n.t(CONTINUE), &"button", "")
 	_continue_button.name = "ContinueButton"
 	_continue_button.remove_meta(Shell.META_FONT)
 	_continue_button.remove_meta(Shell.META_KIND)
@@ -222,10 +228,10 @@ func _build() -> void:
 func _refresh_key() -> void:
 	var key: String = KeyBindings.label(KeyBindings.ACCEPT)
 	Keycap.set_button_key(_continue_button, key)
-	_continue_button.accessibility_name = CONTINUE
-	var shortcut: String = "" if key.is_empty() else " Shortcut: %s." % key
-	_continue_button.accessibility_description = "Opens the title screen.%s" % shortcut
-	_continue_button.tooltip_text = "Opens the title screen."
+	_continue_button.accessibility_name = I18n.t(CONTINUE)
+	var shortcut: String = "" if key.is_empty() else " " + I18n.t("Shortcut: %s.") % key
+	_continue_button.accessibility_description = I18n.t("Opens the title screen.") + shortcut
+	_continue_button.tooltip_text = I18n.t("Opens the title screen.")
 
 
 ## Every arrangement _fit() may use for a window of `view`, in the order

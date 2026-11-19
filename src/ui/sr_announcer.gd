@@ -8,7 +8,8 @@ extends CanvasLayer
 ##     otherwise through an aria-live element this script creates in the page;
 ##   - elsewhere: spoken with DisplayServer.tts_speak(), but only when the
 ##     project enables text-to-speech, the platform supports it and a voice is
-##     installed. Otherwise nothing happens.
+##     installed, in a voice of the game's language (I18n.language(), English
+##     when it has none). Otherwise nothing happens.
 ## Announcements made while the setting is off are dropped.
 ##
 ## Every announcement goes through Names.spoken_text() first, so an operator
@@ -32,6 +33,7 @@ const GameEventsScript := preload("res://src/autoload/game_events.gd")
 const SaveScript := preload("res://src/levels/save_manager.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const Names := preload("res://src/systems/names.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
 const GROUP: StringName = &"sr_announcer"
 const SAVE_SECTION: String = "accessibility"
@@ -75,6 +77,8 @@ var _settings: SettingsScript = null
 var _saves: SaveScript = null
 var _tts_checked: bool = false
 var _tts_voice: String = ""
+## The game language _tts_voice was picked for (picked again on a change).
+var _tts_language: StringName = &""
 
 
 func _ready() -> void:
@@ -152,16 +156,19 @@ func _speak_tts(text: String) -> void:
 
 ## Checks once whether speech can work at all, and picks a voice.
 func _tts_available() -> bool:
-	if _tts_checked:
+	if _tts_checked and _tts_language == I18n.language():
 		return not _tts_voice.is_empty()
 	_tts_checked = true
+	_tts_language = I18n.language()
+	_tts_voice = ""
 	# The DisplayServer logs an error for every TTS call when the project
 	# setting is off, so ask the setting first.
 	if not bool(ProjectSettings.get_setting("audio/general/text_to_speech", false)):
 		return false
 	if not DisplayServer.has_feature(DisplayServer.FEATURE_TEXT_TO_SPEECH):
 		return false
-	var language: String = OS.get_locale_language()
+	# The game's language (spec 15.22), not the system's: the texts are in it.
+	var language: String = String(_tts_language)
 	var preferred: PackedStringArray = DisplayServer.tts_get_voices_for_language(language)
 	if preferred.is_empty() and language != "en":
 		preferred = DisplayServer.tts_get_voices_for_language("en")

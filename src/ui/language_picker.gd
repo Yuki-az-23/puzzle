@@ -210,7 +210,7 @@ func _rebuild() -> void:
 		_opener.name = "LanguageButton"
 		_opener.accessibility_name = I18n.t("Language")
 		_opener.accessibility_description = "%s. %s" % [I18n.native_name(I18n.language()), I18n.t("Opens the list of languages.")]
-		_opener.tooltip_text = "%s: %s" % [I18n.t("Language"), I18n.native_name(I18n.language())]
+		_opener.tooltip_text = I18n.t("Language: %s") % I18n.native_name(I18n.language())
 		_opener.pressed.connect(open_popup)
 		add_child(_opener)
 	else:

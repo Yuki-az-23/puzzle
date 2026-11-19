@@ -80,10 +80,12 @@ const Names := preload("res://src/systems/names.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const PlayDataConsent := preload("res://src/ui/play_data_consent.gd")
 const LanguagePicker := preload("res://src/ui/language_picker.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
 const GAME_NAME: String = Names.GAME_TITLE
 const GAME_SUBTITLE: String = Names.GAME_SUBTITLE
-const PITCH: String = "Place operators, send the pulse, and steer chaos into " + Names.EQUILIBRIUM + "."
+## The pitch line; %s is Names.EQUILIBRIUM (filled after translation).
+const PITCH: String = "Place operators, send the pulse, and steer chaos into %s."
 const NOTE_SAFARI: String = "Safari has known WebGL 2 problems and supports single-finger touch only. The game still runs, but Chrome, Firefox or Edge will give you a smoother experience."
 const NOTE_IOS: String = "On iPhone and iPad every browser uses Safari's engine, which has known WebGL 2 problems and supports single-finger touch only. The game still runs; a desktop browser gives the smoothest experience."
 const NOTE_SECTION: String = "web"
@@ -162,7 +164,7 @@ func _ready() -> void:
 	if save_node != null:
 		save_node.progress_changed.connect(_refresh_progress)
 	Shell.focus_silently(_play_button)
-	Shell.announce("%s. %s. Title screen. %s" % [GAME_NAME, GAME_SUBTITLE, _play_button.accessibility_name])
+	Shell.announce(I18n.t("%s. %s. Title screen. %s") % [GAME_NAME, GAME_SUBTITLE, _play_button.accessibility_name])
 	if PlayDataConsent.should_ask():
 		show_consent()
 
@@ -265,8 +267,8 @@ func _draw() -> void:
 ## with the keys the player has bound.
 static func key_hint_text() -> String:
 	var bindings: KeyBindings = KeyBindings.active()
-	var move: String = KeyBindings.join_labels(PackedStringArray(["the arrow keys", bindings.move_cluster_text(), "Tab"]))
-	return "Move with %s. Select with %s." % [move, bindings.describe(KeyBindings.ACCEPT)]
+	var move: String = KeyBindings.join_labels(PackedStringArray([I18n.t("the arrow keys"), bindings.move_cluster_text(), "Tab"]))
+	return I18n.t("Move with %s. Select with %s.") % [move, bindings.describe(KeyBindings.ACCEPT)]
 
 
 ## key_hint_text() with every key name as a keycap token (Keycap.cap_token());
@@ -279,8 +281,8 @@ static func key_hint_caps_text() -> String:
 	var accept: PackedStringArray = PackedStringArray()
 	for text: String in bindings.labels_for(KeyBindings.ACCEPT):
 		accept.append(Keycap.cap_token(text))
-	var move: String = KeyBindings.join_labels(PackedStringArray(["the arrow keys", " ".join(cluster), Keycap.cap_token("Tab")]))
-	return "Move with %s. Select with %s." % [move, KeyBindings.join_labels(accept)]
+	var move: String = KeyBindings.join_labels(PackedStringArray([I18n.t("the arrow keys"), " ".join(cluster), Keycap.cap_token("Tab")]))
+	return I18n.t("Move with %s. Select with %s.") % [move, KeyBindings.join_labels(accept)]
 
 
 ## True when `user_agent` is Safari itself (not a Chromium or Firefox browser
@@ -300,9 +302,9 @@ static func is_safari_user_agent(user_agent: String) -> bool:
 static func browser_note(user_agent: String) -> String:
 	var lower: String = user_agent.to_lower()
 	if lower.contains("iphone") or lower.contains("ipad") or lower.contains("ipod"):
-		return NOTE_IOS
+		return I18n.t(NOTE_IOS)
 	if is_safari_user_agent(user_agent):
-		return NOTE_SAFARI
+		return I18n.t(NOTE_SAFARI)
 	return ""
 
 
@@ -406,7 +408,7 @@ func _build() -> void:
 	column.add_child(subtitle)
 	_subtitle = subtitle
 
-	var pitch: Label = _label(PITCH, UiStyle.LABEL_MUTED)
+	var pitch: Label = _label(I18n.t(PITCH) % Names.EQUILIBRIUM, UiStyle.LABEL_MUTED)
 	pitch.name = "Pitch"
 	pitch.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	# Wraps inside the panel instead of widening it past the window.
@@ -423,22 +425,22 @@ func _build() -> void:
 	column.add_child(menu)
 	_menu = menu
 
-	_play_button = _button("Play", UiStyle.BUTTON_PRIMARY, "")
+	_play_button = _button(I18n.t("Play"), UiStyle.BUTTON_PRIMARY, "")
 	_play_button.name = "PlayButton"
 	_play_button.pressed.connect(_on_play)
 	menu.add_child(_play_button)
 
-	_level_select_button = _button("Level select", &"", "Choose any unlocked level.")
+	_level_select_button = _button(I18n.t("Level select"), &"", I18n.t("Choose any unlocked level."))
 	_level_select_button.name = "LevelSelectButton"
 	_level_select_button.pressed.connect(_on_level_select)
 	menu.add_child(_level_select_button)
 
-	_settings_button = _button("Settings", &"", "Accessibility, audio and progress settings.")
+	_settings_button = _button(I18n.t("Settings"), &"", I18n.t("Accessibility, audio and progress settings."))
 	_settings_button.name = "SettingsButton"
 	_settings_button.pressed.connect(_on_settings)
 	menu.add_child(_settings_button)
 
-	_quit_button = _button("Quit", &"", "Closes the game.")
+	_quit_button = _button(I18n.t("Quit"), &"", I18n.t("Closes the game."))
 	_quit_button.name = "QuitButton"
 	_quit_button.pressed.connect(_on_quit)
 	_quit_button.visible = not OS.has_feature("web") and not OS.has_feature("mobile")
@@ -666,7 +668,7 @@ func _build_note() -> void:
 	_note_label.custom_minimum_size = Vector2(320.0, 0.0)
 	row.add_child(_note_label)
 
-	_dismiss_button = _button("Dismiss", &"", "Hides the browser recommendation.")
+	_dismiss_button = _button(I18n.t("Dismiss"), &"", I18n.t("Hides the browser recommendation."))
 	_dismiss_button.name = "DismissNoteButton"
 	_dismiss_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_dismiss_button.pressed.connect(_on_dismiss_note)
@@ -734,17 +736,20 @@ func _refresh_progress() -> void:
 				break
 
 	if _continue_level == 0:
-		_play_button.text = "Play"
-		_play_button.accessibility_name = "Play"
-		_play_button.accessibility_description = "Opens the level select."
+		_play_button.text = I18n.t("Play")
+		_play_button.accessibility_name = I18n.t("Play")
+		_play_button.accessibility_description = I18n.t("Opens the level select.")
 	else:
 		var meta: Dictionary = level_node.get_level_meta(_continue_level)
 		var level_name: String = str(meta.get("name", "Level %d" % _continue_level))
-		_play_button.text = ("Continue: Level %d" % _continue_level) if has_progress else "Play"
+		# The fallback name of a level without a file is a template of its own
+		# (as in level_select.gd); a name from a level file is level data.
+		level_name = (I18n.t("Level %d") % _continue_level) if level_name == "Level %d" % _continue_level else I18n.t_data(level_name)
+		_play_button.text = (I18n.t("Continue: Level %d") % _continue_level) if has_progress else I18n.t("Play")
 		_play_button.accessibility_name = _play_button.text
-		_play_button.accessibility_description = "Starts level %d, %s." % [_continue_level, level_name]
+		_play_button.accessibility_description = I18n.t("Starts level %d, %s.") % [_continue_level, level_name]
 	_play_button.tooltip_text = _play_button.accessibility_description
-	_stars_label.text = "%d of %d stars" % [total_stars, max_stars]
+	_stars_label.text = I18n.tn("%d of %d star", "%d of %d stars", max_stars) % [total_stars, max_stars]
 
 
 ## Colours and boxes that are not in the Theme (operator tiles, the key hint

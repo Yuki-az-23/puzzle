@@ -38,12 +38,15 @@ extends Control
 ## 5), the readout ("4 of 5") JetBrains Mono; call apply_theme() after a
 ## change. The
 ## height follows the width it is given (the pips wrap).
+## Every text (heading, readout, speech) is in the active language (I18n,
+## spec 15.22); `extra_speech` is read as given, so pass it translated.
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const StepProgress := preload("res://src/ui/step_progress.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
 const STATE_DONE: StringName = &"done"
 const STATE_CURRENT: StringName = &"current"
@@ -121,38 +124,47 @@ func pip_state(index: int) -> StringName:
 ## "Wave 3 of 8" (or "All 8 waves done").
 func title_text() -> String:
 	if total <= 0:
-		return "No waves"
+		return I18n.t("No waves")
 	if finished:
-		return "All %d waves done" % total if total != 1 else "The wave is done"
-	return "Wave %d of %d" % [current + 1, total]
+		if total == 1:
+			return I18n.t("The wave is done")
+		return I18n.tn("All %d wave done", "All %d waves done", total) % total
+	return I18n.t("Wave %d of %d") % [current + 1, total]
 
 
 ## The heading: "Next wave" / "This wave" / "Waves" (level over). Drawn in
 ## capitals; it titles the HUD's per-source wave list too.
 func caption_text() -> String:
 	if finished or total <= 0:
-		return "Waves"
-	return "This wave" if replaying else "Next wave"
+		return I18n.t("Waves")
+	if replaying:
+		return I18n.t("This wave")
+	return I18n.t("Next wave")
 
 
 ## The readout after the heading: "4 of 5", "all 8 done", "none".
 func short_title_text() -> String:
 	if total <= 0:
-		return "none"
+		return I18n.t("none")
 	if finished:
-		return "all %d done" % total if total != 1 else "done"
-	return "%d of %d" % [current + 1, total]
+		if total == 1:
+			return I18n.t("done")
+		return I18n.tn("all %d done", "all %d done", total) % total
+	return I18n.t("%d of %d") % [current + 1, total]
 
 
 ## Everything as one sentence group for screen readers.
 func describe() -> String:
 	var parts: PackedStringArray = PackedStringArray()
 	if total > 0 and not finished:
-		parts.append("%s, %s." % [title_text(), "its pulse is running" if replaying else "next to pulse"])
+		if replaying:
+			parts.append(I18n.t("%s, its pulse is running.") % title_text())
+		else:
+			parts.append(I18n.t("%s, next to pulse.") % title_text())
 		var to_come: int = total - current - 1
-		parts.append("%d done, %d to come." % [current, to_come])
+		parts.append(I18n.t("%d done, %d to come.") % [current, to_come])
 	else:
-		parts.append(title_text() + ".")
+		parts.append(I18n.t("%s.") % title_text())
 	if not extra_speech.is_empty():
 		parts.append(extra_speech)
 	return " ".join(parts)
@@ -185,13 +197,12 @@ static func preview_types(entries: Array[Dictionary]) -> Array[Dictionary]:
 ## the grid".
 static func types_text(types: Array[Dictionary]) -> String:
 	if types.is_empty():
-		return "nothing enters the grid"
+		return I18n.t("nothing enters the grid")
 	var parts: PackedStringArray = PackedStringArray()
 	for entry: Dictionary in types:
 		var type: int = int(entry.get("type", 0))
 		var count: int = int(entry.get("count", 0))
-		parts.append("%d %s %s particle%s" % [count, GameTypes.particle_type_name(type),
-			String(GameTypes.particle_shape(type)), "" if count == 1 else "s"])
+		parts.append(I18n.tn("%d %s particle", "%d %s particles", count) % [count, GameTypes.particle_phrase(type)])
 	return ", ".join(parts)
 
 
@@ -217,7 +228,7 @@ func _refresh() -> void:
 
 func _update_speech() -> void:
 	accessibility_name = describe()
-	accessibility_description = "Waves of this level: which one comes next and how many are left. The particles it brings are listed below, per source."
+	accessibility_description = I18n.t("Waves of this level: which one comes next and how many are left. The particles it brings are listed below, per source.")
 	tooltip_text = accessibility_name
 
 

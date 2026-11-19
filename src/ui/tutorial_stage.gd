@@ -45,6 +45,7 @@ const OperatorView := preload("res://src/operators/operator_view.gd")
 const Particle := preload("res://src/particles/particle.gd")
 const ParticleSpawner := preload("res://src/particles/particle_spawner.gd")
 const EntropyGauge := preload("res://src/ui/entropy_gauge.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 const GRID_CELL_SCENE: PackedScene = preload("res://src/grid/grid_cell.tscn")
 
 ## Seconds per cascade step (slower than the board: this is for reading).
@@ -432,7 +433,8 @@ func _gauge_min_width() -> float:
 	var face: Font = ThemePalette.font()
 	var label_size: int = ThemePalette.font_size(14)
 	var labels: float = 0.0
-	for text: String in ["CHAOS 100%", "ORDER 100%"]:
+	# The gauge's own label templates (entropy_gauge.gd), at their widest.
+	for text: String in [(I18n.t("Chaos %d%%") % 100).to_upper(), (I18n.t("Order %d%%") % 100).to_upper()]:
 		labels += face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, label_size).x
 	return maxf(260.0, ceilf(labels + 24.0))
 
@@ -720,7 +722,7 @@ func _draw_frame(canvas: Control, picture: TutorialDemo.Frame, alpha: float) -> 
 			canvas.draw_line(cross + Vector2(-arm, arm), cross + Vector2(arm, -arm), shadow, 8.0, true)
 			canvas.draw_line(cross + Vector2(-arm, -arm), cross + Vector2(arm, arm), bad, 4.0, true)
 			canvas.draw_line(cross + Vector2(-arm, arm), cross + Vector2(arm, -arm), bad, 4.0, true)
-			_draw_label(canvas, cross + Vector2(0.0, arm + float(text_size) * 0.75), "lost", text_size, bad)
+			_draw_label(canvas, cross + Vector2(0.0, arm + float(text_size) * 0.75), I18n.t("lost"), text_size, bad)
 
 	# What every operator did, as a word on its top edge.
 	var stacked: Dictionary[Vector2i, int] = {}
@@ -1020,7 +1022,7 @@ func _land_step() -> void:
 				at = _clamp_to_board(at, 0.12)
 				_particles.remove(lost_id)
 				_particles.add_effect(ParticleSpawner.EFFECT_LOST, at, ThemePalette.danger(), "", 0.8)
-				_particles.add_effect(ParticleSpawner.EFFECT_TEXT, at + Vector2(0.0, _cell * 0.3), ThemePalette.danger().lightened(0.25), "lost", 1.1, text_size)
+				_particles.add_effect(ParticleSpawner.EFFECT_TEXT, at + Vector2(0.0, _cell * 0.3), ThemePalette.danger().lightened(0.25), I18n.t("lost"), 1.1, text_size)
 				var lost_cell: GridCell = _cells.get(lost_pos)
 				if lost_cell != null and lost_cell.kind != GameTypes.CellKind.EMPTY:
 					lost_cell.flash(ThemePalette.danger())
@@ -1029,7 +1031,7 @@ func _land_step() -> void:
 				var op_pos: Vector2i = event["pos"]
 				touched[op_pos] = true
 			&"combo":
-				var combo_name: String = event["name"]
+				var combo_name: String = GameTypes.combo_title(event)
 				var multiplier: int = event["multiplier"]
 				var combo_pos: Vector2i = event["pos"]
 				_particles.add_effect(ParticleSpawner.EFFECT_RING, _center(combo_pos), UiStyle.color(&"status.warn"), "", 0.8)
@@ -1077,7 +1079,7 @@ func _show_operate(event: Dictionary, text_size: int) -> void:
 	var color: Color = ThemePalette.operator_color(op_type)
 	var at: Vector2 = _center(pos)
 	var word: String = TutorialDemo.operate_word(event)
-	if word == TutorialDemo.UNBROKEN_WORD:
+	if word == I18n.t(TutorialDemo.UNBROKEN_WORD):
 		# A Divider that broke nothing: a ping, not shards.
 		kind = GameTypes.KIND_DUPLICATE
 	match kind:
