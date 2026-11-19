@@ -40,6 +40,10 @@ extends Control
 ## the text is never cut; compact_width() tells the HUD that width before it
 ## chooses between one row and two. line_layout() / text_rect() report where
 ## the text, the setting and the bar are drawn (tests check they fit).
+## `width_limit` (portrait HUD, 0 = none): when the widest compact line does
+## not fit that many px, the compact text gets a smaller size that fits, never
+## under UiStyle.MIN_TEXT_PX (360 px wide at font scale 2.0), so the line is
+## never cut and never widens the control panel.
 ##
 ## TEST HOOK: with `record_draws` on, each redraw fills `draw_log` with what
 ## _draw() drew for the text and the reduced-motion bar, one Dictionary per
@@ -73,6 +77,13 @@ const BAR_OUTLINE: float = float(UiStyle.BORDER_CONTROL)
 
 ## The clock shown (null = nothing shown).
 var clock: WaveClock = null
+## Compact form: the widest the timer may be (0 = no limit; see the header).
+var width_limit: float = 0.0:
+	set(value):
+		if not is_equal_approx(width_limit, value):
+			width_limit = value
+			_update_min_size()
+			queue_redraw()
 ## The one-line compact form (see the header).
 var compact: bool = false:
 	set(value):
@@ -237,16 +248,24 @@ static func compact_samples() -> Array[String]:
 
 ## The width the compact form needs at the current font scale.
 func compact_width() -> float:
+	return _compact_width_at(_compact_px())
+
+
+## The compact form's width with its text at `px`.
+func _compact_width_at(px: int) -> float:
 	var face: Font = ThemePalette.font()
-	var small: int = _compact_px()
 	var widest: float = 0.0
 	for sample: String in compact_samples():
-		widest = maxf(widest, face.get_string_size(sample, HORIZONTAL_ALIGNMENT_LEFT, -1.0, small).x)
-	return ceilf(_compact_lead() + 8.0 + widest + 2.0)
+		widest = maxf(widest, face.get_string_size(sample, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x)
+	return ceilf(_lead_at(px) + 8.0 + widest + 2.0)
 
 
 func _compact_lead() -> float:
-	return maxf(_compact_ring(), float(_compact_px()) * 1.1)
+	return _lead_at(_compact_px())
+
+
+func _lead_at(px: int) -> float:
+	return maxf(_ring_at(px), float(px) * 1.1)
 
 
 func _update_min_size() -> void:
@@ -285,11 +304,22 @@ func _draw() -> void:
 ## The ring of the compact form: 26 px at font scale 1.0, and no taller than
 ## the line (plus 4) at larger scales, so the countdown keeps the row height.
 func _compact_ring() -> float:
-	return maxf(26.0, ThemePalette.font().get_height(_compact_px()) + 4.0)
+	return _ring_at(_compact_px())
 
 
+func _ring_at(px: int) -> float:
+	return maxf(26.0, ThemePalette.font().get_height(px) + 4.0)
+
+
+## The compact text size: COMPACT_FONT at the font scale, or the largest size
+## down to UiStyle.MIN_TEXT_PX whose widest line fits `width_limit`.
 func _compact_px() -> int:
-	return ThemePalette.font_size(COMPACT_FONT)
+	var px: int = ThemePalette.font_size(COMPACT_FONT)
+	if width_limit <= 0.0:
+		return px
+	while px > UiStyle.MIN_TEXT_PX and _compact_width_at(px) > width_limit + 0.5:
+		px -= 1
+	return px
 
 
 ## Compact: a ring (or the stopwatch / pictogram) at the left, then one

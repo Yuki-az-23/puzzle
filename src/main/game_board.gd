@@ -22,6 +22,12 @@ extends Control
 ##   |- Overlay         keyboard cursor, placement ghost, drag preview
 ##   |- HUD             hud.tscn
 ##   |- Banner / Flash / Dialog
+##   In the portrait form at a font scale above 1.0, when the grid at 24 px
+##   cells, the HUD's two-line strip and its control panel do not fit the
+##   height (Hud.portrait_min_height()), a PageScroll (ScrollContainer, its
+##   child Control "Page") holds BoardFrame, GridContainer, the layers up to
+##   Overlay, the HUD and Banner, and the board screen scrolls as one page
+##   (spec 15.25). It exists only then (_update_page()).
 ##   |- Tutorial        tutorial_player.gd: the animated tutorial (spec 15.10)
 ##
 ## LOOK (visual style spec, direction C; spec 15.15, design call 5)
@@ -348,6 +354,10 @@ var _backdrop: EntropyBackdrop = null
 ## The plate the grid sits in (drawn by _draw_frame()).
 var _frame: Control = null
 var _banner_holder: CenterContainer = null
+## Portrait form at a font scale above 1.0 only: the page that scrolls the
+## board screen as one (see NODES) and its content.
+var _page_scroll: ScrollContainer = null
+var _page: Control = null
 var _banner: PanelContainer = null
 var _banner_label: Label = null
 var _flash: ColorRect = null
@@ -1474,6 +1484,7 @@ func _build_ui() -> void:
 	_hud.rotate_pressed.connect(_on_rotate_pressed)
 	_hud.remove_pressed.connect(_on_remove_pressed)
 	_hud.mistakes_toggled.connect(_on_mistakes_toggled)
+	_hud.board_area_changed.connect(_layout)
 	_hud.rewind_control.rewind_requested.connect(_on_rewind_requested)
 	_hud.rewind_control.refused.connect(_on_rewind_refused)
 	_wire_focus_sounds(_hud)
@@ -1715,13 +1726,23 @@ func _layout() -> void:
 		_dialog_caps.custom_minimum_size = _dialog_text.custom_minimum_size
 	if _grid_size.x <= 0 or _grid_size.y <= 0:
 		return
-	var panel: float = Hud.reserved_width_for(total)
-	var margin: float = board_margin()
-	var area: Rect2 = Rect2(
-		margin, margin,
-		maxf(40.0, total.x - panel - margin * 2.0), maxf(40.0, total.y - margin * 2.0))
+	var area: Rect2
+	var least: float = MIN_CELL_SIZE
+	if _hud != null and _hud.is_portrait():
+		# Portrait (spec 15.25): the grid between the HUD's info strip and
+		# its control panel (in the page's coordinates when it scrolls).
+		_hud.set_grid_size(_grid_size)
+		_update_page()
+		area = _hud.board_area()
+		least = UiStyle.PORTRAIT_MIN_CELL
+	else:
+		var panel: float = Hud.reserved_width_for(total)
+		var margin: float = board_margin()
+		area = Rect2(
+			margin, margin,
+			maxf(40.0, total.x - panel - margin * 2.0), maxf(40.0, total.y - margin * 2.0))
 	var fit: float = floorf(minf(area.size.x / float(_grid_size.x), area.size.y / float(_grid_size.y)))
-	_cell_size = clampf(fit, MIN_CELL_SIZE, MAX_CELL_SIZE)
+	_cell_size = clampf(fit, least, MAX_CELL_SIZE)
 	var pixels: Vector2 = Vector2(_grid_size) * _cell_size
 	_origin = (area.position + (area.size - pixels) * 0.5).floor()
 	for pos: Vector2i in _cells:
@@ -1739,6 +1760,58 @@ func _layout() -> void:
 		_place_flash_label()
 	_frame.queue_redraw()
 	queue_redraw()
+
+
+## Portrait form: makes the board screen one page that scrolls (see NODES)
+## while the font scale is above 1.0 and the screen is shorter than the HUD
+## needs for 24 px cells, and undoes it otherwise. The page is as tall as
+## that need.
+func _update_page() -> void:
+	var need: float = _hud.portrait_min_height()
+	var wanted: bool = ThemePalette.font_scale() > 1.0 + 0.001 and need > size.y + 0.5
+	if wanted and _page_scroll == null:
+		_page_scroll = ScrollContainer.new()
+		_page_scroll.name = "PageScroll"
+		_page_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		_page_scroll.follow_focus = true
+		_page_scroll.mouse_filter = Control.MOUSE_FILTER_PASS
+		add_child(_page_scroll)
+		move_child(_page_scroll, _frame.get_index())
+		_page_scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_page = Control.new()
+		_page.name = "Page"
+		_page.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_page_scroll.add_child(_page)
+		_move_page_nodes(_page)
+	elif not wanted and _page_scroll != null:
+		_move_page_nodes(self)
+		var at: int = _page_scroll.get_index()
+		for node: Node in _page_nodes():
+			move_child(node, at)
+			at += 1
+		_page_scroll.queue_free()
+		remove_child(_page_scroll)
+		_page_scroll = null
+		_page = null
+	if _page != null and not is_equal_approx(_page.custom_minimum_size.y, need):
+		_page.custom_minimum_size = Vector2(0.0, need)
+
+
+## The nodes the page holds, in their drawing order.
+func _page_nodes() -> Array[Node]:
+	return [_frame, _grid, _path_layer, _operator_layer, _crystal, _particle_layer, _rewind_fx, _overlay, _hud, _banner_holder]
+
+
+## Moves the page's nodes under `home`, keeping their order and the focus.
+func _move_page_nodes(home: Control) -> void:
+	var focused: Control = get_viewport().gui_get_focus_owner()
+	for node: Node in _page_nodes():
+		node.reparent(home, false)
+	_frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if focused != null and is_instance_valid(focused) and focused.is_inside_tree() and focused.is_visible_in_tree():
+		focused.grab_focus.call_deferred()
 
 
 ## The room around the grid area: BOARD_MARGIN, or

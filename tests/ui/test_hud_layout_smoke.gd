@@ -64,6 +64,21 @@ extends SceneTree
 ## frame at font scale 1.0 and 2.0: the tutorial panel and its buttons lie
 ## inside the frame, and the Next button is at least 44 px tall.
 ##
+## Portrait (spec 15.25, UiStyle.set_portrait_form(true), put back after):
+## every level at 390x664 and 360x560 (_test_portrait_level()), while
+## planning and during the first replay: the HUD is an InfoStrip above the
+## board and a ControlPanel under it; the grid lies between them and inside
+## the window's width, the panel ends inside the window, there is no
+## PageScroll at font scale 1.0, Pulse is the bottom right control of the
+## panel (bottom left in Hebrew, where the grid stays left to right), the
+## status line is visible, cells are at least 44 px on levels 1-12 and 28 px
+## on all at 390x664, 24 px at 360x560, every HUD button is at least 44 x 44,
+## the strip shows the level line and the wave readout, the cells keep their
+## size between planning and replay, and Tab runs strip -> grid -> control
+## panel with Settings last. Then level 25 at 360x560 and font scale 2.0
+## (_test_portrait_large_font()): cells of at least 24 px, Pulse and the tray
+## reachable (on screen or in the board's PageScroll) and not inside a
+## scroll region of their own.
 ## A check also fails when the engine logs an error. Exit code = number of
 ## failed checks (max 100). Settings go to a scratch file; the player's files
 ## are never written.
@@ -88,6 +103,8 @@ const SCRATCH_SETTINGS: String = "user://test_hud_layout_settings.cfg"
 ## Languages whose replay is measured at 960x540 and font scale 2.0
 ## (_test_replay_fit()): English and the longest "Skip" + Space labels.
 const REPLAY_LANGUAGES: Array[StringName] = [&"en", &"ru", &"nl", &"pl", &"rm", &"he"]
+## Portrait frames (spec 15.25): an iPhone's page area in Safari and the floor.
+const PORTRAIT_FRAMES: Array[Vector2] = [Vector2(390.0, 664.0), Vector2(360.0, 560.0)]
 ## Controls that must always be on screen without scrolling at 1280x720.
 const ESSENTIAL: Array[String] = [
 	"LevelLabel", "ScoreDisplay", "WaveIndicator", "WavePreview", "ZoneProgress", "Status",
@@ -212,6 +229,12 @@ func _run() -> void:
 		for n: int in range(1, count + 1):
 			await _test_tutorial_fit(n, Vector2(960.0, 540.0), scale)
 	_settings.call("set_font_scale", 1.0)
+	# Portrait (spec 15.25): every level upright at both phone sizes.
+	for frame: Vector2 in PORTRAIT_FRAMES:
+		for n: int in range(1, count + 1):
+			await _test_portrait_level(n, frame)
+	await _test_portrait_level(10, PORTRAIT_FRAMES[0], &"he")
+	await _test_portrait_large_font(25)
 	_finish()
 
 
@@ -780,3 +803,223 @@ func _test_tutorial_fit(n: int, frame: Vector2, scale: float) -> void:
 	_check(short.is_empty(), "%s: Next is at least 44 px tall %s" % [where, str(short)])
 	_check_no_errors(where)
 	await _free_board(board)
+
+
+# ----------------------------------------------------------------------------
+# Portrait (spec 15.25)
+# ----------------------------------------------------------------------------
+
+## A portrait board: the form is set before the board is built (as Main does)
+## and put back by _free_portrait_board().
+func _make_portrait_board(n: int, frame: Vector2) -> Control:
+	UiStyle.set_portrait_form(true)
+	return await _make_board(n, frame)
+
+
+func _free_portrait_board(board: Control) -> void:
+	await _free_board(board)
+	UiStyle.set_portrait_form(false)
+
+
+## The HUD wherever it is (a PageScroll moves it under the board's page).
+func _any_hud(board: Control) -> Control:
+	return board.find_child("HUD", true, false) as Control
+
+
+## True when `node` lies under a ScrollContainer below `top` (exclusive).
+func _scroll_between(node: Node, top: Node) -> ScrollContainer:
+	var at: Node = node.get_parent()
+	while at != null and at != top:
+		if at is ScrollContainer:
+			return at as ScrollContainer
+		at = at.get_parent()
+	return null
+
+
+## "strip", "grid", "panel" or "other" for a focusable control of the board.
+func _region_of(control: Control, hud: Control, board: Control) -> String:
+	var strip: Node = hud.get_node_or_null("InfoStrip")
+	var panel: Node = hud.get_node_or_null("ControlPanel")
+	if strip != null and strip.is_ancestor_of(control):
+		return "strip"
+	if panel != null and panel.is_ancestor_of(control):
+		return "panel"
+	if control.get_parent() != null and control.get_parent().name == "GridContainer" and board.is_ancestor_of(control):
+		return "grid"
+	return "other:%s" % control.name
+
+
+## The Tab order (spec 15.25): strip -> grid -> control panel, Settings last,
+## then back to the strip.
+func _check_portrait_tab_order(board: Control, label: String) -> void:
+	var hud: Control = _any_hud(board)
+	var start: Control = hud.call("info_first_focus") as Control
+	var settings: Control = hud.get("settings_button") as Control
+	var regions: PackedStringArray = PackedStringArray()
+	var before_start: Control = null
+	var at: Control = start
+	var steps: int = 0
+	while steps < 400:
+		steps += 1
+		var region: String = _region_of(at, hud, board)
+		if regions.is_empty() or regions[regions.size() - 1] != region:
+			regions.append(region)
+		var next: Control = at.find_next_valid_focus()
+		if next == null or next == start:
+			before_start = at
+			break
+		at = next
+	_check(regions == PackedStringArray(["strip", "grid", "panel"]) and before_start == settings,
+		"%s: Tab runs %s, last %s" % [label, " -> ".join(regions), before_start.name if before_start != null else "none"])
+
+
+## The portrait board's own rules (see the header) at one moment.
+func _check_portrait(board: Control, label: String, n: int, frame: Vector2, rtl: bool) -> void:
+	var hud: Control = _any_hud(board)
+	var level: LevelData = board.get("level") as LevelData
+	var strip: Control = hud.get_node_or_null("InfoStrip") as Control
+	var panel: Control = hud.get_node_or_null("ControlPanel") as Control
+	_check(strip is ScrollContainer and panel is PanelContainer and hud.get_node_or_null("Panel") == null,
+		"%s: the HUD is an InfoStrip and a ControlPanel, no rail" % label)
+	if strip == null or panel == null:
+		return
+	var strip_rect: Rect2 = strip.get_global_rect()
+	var panel_rect: Rect2 = panel.get_global_rect()
+	var first: Rect2 = board.call("get_cell_rect", Vector2i.ZERO)
+	var last: Rect2 = board.call("get_cell_rect", level.grid_size - Vector2i.ONE)
+	_check(first.position.y >= strip_rect.end.y - 0.5 and last.end.y <= panel_rect.position.y + 0.5,
+		"%s: the grid (%.0f..%.0f) lies between the strip (ends %.0f) and the panel (starts %.0f)" % [label, first.position.y, last.end.y, strip_rect.end.y, panel_rect.position.y])
+	# The board's own rect is the window: right to left, the test's frame may
+	# sit elsewhere in the root viewport (as in _test_replay_fit()).
+	var window: Rect2 = board.get_global_rect()
+	_check(window.size.is_equal_approx(frame), "%s: the board fills the %s window (%s)" % [label, str(frame), str(window.size)])
+	_check(first.position.x >= window.position.x - 0.5 and last.end.x <= window.end.x + 0.5 and first.position.x < last.position.x,
+		"%s: the grid lies inside the width, left to right (%.0f..%.0f of %s)" % [label, first.position.x, last.end.x, str(window)])
+	_check(panel_rect.end.y <= window.end.y + 0.5 and panel_rect.position.x >= window.position.x - 0.5 and panel_rect.end.x <= window.end.x + 0.5
+		and strip_rect.position.y >= window.position.y - 0.5 and strip_rect.position.x >= window.position.x - 0.5 and strip_rect.end.x <= window.end.x + 0.5,
+		"%s: strip %s and panel %s lie inside the window %s" % [label, str(strip_rect), str(panel_rect), str(window)])
+	_check(board.find_child("PageScroll", true, false) == null, "%s: no page scroll at font scale 1.0" % label)
+	var least: float = 24.0
+	if frame.x > 380.0:
+		least = 44.0 if n <= 12 else 28.0
+	_check(first.size.x >= least - 0.5, "%s: %.0f px cells (at least %.0f)" % [label, first.size.x, least])
+	# Pulse: the bottom right control of the panel (bottom left right to left).
+	var pulse: Control = hud.get("pulse_button") as Control
+	var pulse_rect: Rect2 = pulse.get_global_rect()
+	var box: StyleBox = panel.get_theme_stylebox(&"panel")
+	var inner: Rect2 = Rect2(panel_rect.position + Vector2(box.get_margin(SIDE_LEFT), box.get_margin(SIDE_TOP)),
+		panel_rect.size - box.get_minimum_size())
+	var at_side: bool = absf(pulse_rect.position.x - inner.position.x) < 1.0 if rtl else absf(pulse_rect.end.x - inner.end.x) < 1.0
+	_check(at_side and absf(pulse_rect.end.y - inner.end.y) < 1.0,
+		"%s: Pulse %s sits at the panel's bottom %s (%s)" % [label, str(pulse_rect), "left" if rtl else "right", str(inner)])
+	var widest: float = 0.0
+	var tallest: float = 0.0
+	for node: Node in panel.find_children("*", "Button", true, false):
+		var button: Button = node as Button
+		if button != pulse and button.is_visible_in_tree():
+			widest = maxf(widest, button.size.x)
+			tallest = maxf(tallest, button.size.y)
+	_check(pulse_rect.size.x * pulse_rect.size.y >= widest * 44.0 - 0.5 and pulse_rect.size.y >= tallest - 0.5,
+		"%s: Pulse (%s) is the largest button" % [label, str(pulse_rect.size)])
+	var status: Control = hud.find_child("Status", true, false) as Control
+	_check(status != null and status.is_visible_in_tree() and panel.is_ancestor_of(status)
+		and status.get_global_rect().end.y <= panel_rect.end.y + 0.5 and status.size.y >= 12.0,
+		"%s: the status line is visible in the panel" % label)
+	var small: PackedStringArray = PackedStringArray()
+	for node: Node in hud.find_children("*", "Button", true, false):
+		var button: Button = node as Button
+		if button.is_visible_in_tree() and (button.size.x < 43.5 or button.size.y < 43.5):
+			small.append("%s %s" % [button.name, str(button.size)])
+	_check(small.is_empty(), "%s: every HUD button is at least 44 x 44 %s" % [label, str(small)])
+	var outside: PackedStringArray = PackedStringArray()
+	for node: Node in panel.find_children("*", "Control", true, false):
+		var control: Control = node as Control
+		if control.is_visible_in_tree() and control.size.x > 0.0 and not panel_rect.grow(0.5).encloses(control.get_global_rect()):
+			outside.append("%s %s" % [control.name, str(control.get_global_rect())])
+	_check(outside.is_empty(), "%s: everything in the panel lies inside it %s" % [label, str(outside.slice(0, 3))])
+	for node_name: String in ["LevelLabel", "WaveIndicator"]:
+		var part: Control = strip.find_child(node_name, true, false) as Control
+		var rect: Rect2 = part.get_global_rect() if part != null else Rect2()
+		_check(part != null and part.is_visible_in_tree() and rect.size.y >= 12.0 and strip_rect.grow(0.5).encloses(rect),
+			"%s: the strip shows %s (%s in %s)" % [label, node_name, str(rect), str(strip_rect)])
+	var line: Label = strip.find_child("LevelLabel", true, false) as Label
+	if line != null:
+		_check(line.text.contains(str(n)) and LayoutMeasurer.label_cut(line) == 0.0,
+			"%s: the level line '%s' is never cut without its tooltip" % [label, line.text])
+	var picker: Control = hud.get("language_picker") as Control
+	_check(picker != null and strip.is_ancestor_of(picker), "%s: the language button is in the strip" % label)
+
+
+func _test_portrait_level(n: int, frame: Vector2, language: StringName = &"en") -> void:
+	var at: String = "%dx%d" % [roundi(frame.x), roundi(frame.y)]
+	var rtl: bool = language == &"he"
+	if language != &"en":
+		_settings.call("set_language", language)
+	_section("level %d portrait %s %s" % [n, at, language])
+	var board: Control = await _make_portrait_board(n, frame)
+	var level: LevelData = board.get("level") as LevelData
+	if level == null or _any_hud(board) == null:
+		_check(false, "level %d portrait: board and HUD exist" % n)
+		await _free_portrait_board(board)
+		return
+	var label: String = "level %d portrait %s%s" % [n, at, " he" if rtl else ""]
+	_check(_any_hud(board).has_method("is_portrait") and bool(_any_hud(board).call("is_portrait")), "%s: the HUD uses its portrait form" % label)
+	_check_portrait(board, label + " plan", n, frame, rtl)
+	if not rtl:
+		_check_portrait_tab_order(board, label)
+	var cell: float = (board.call("get_cell_rect", Vector2i.ZERO) as Rect2).size.x
+	board.call("play_solution_step")
+	await _frames(1)
+	board.call("start_pulse")
+	await _frames(4)
+	_check(bool(board.call("is_replaying")), "%s: the replay runs" % label)
+	_check_portrait(board, label + " replay", n, frame, rtl)
+	var during: float = (board.call("get_cell_rect", Vector2i.ZERO) as Rect2).size.x
+	_check(is_equal_approx(cell, during), "%s: the cells keep their size in the replay (%.0f / %.0f)" % [label, cell, during])
+	board.call("skip_replay")
+	await _frames(2)
+	_check_no_errors("on level %d portrait %s" % [n, at])
+	await _free_portrait_board(board)
+	if language != &"en":
+		_settings.call("set_language", I18n.ENGLISH)
+
+
+## Level `n` upright at 360x560 and font scale 2.0: the one place where the
+## board screen may scroll as a page (spec 15.25).
+func _test_portrait_large_font(n: int) -> void:
+	var frame: Vector2 = Vector2(360.0, 560.0)
+	var label: String = "level %d portrait 360x560 font 2.0" % n
+	_section(label)
+	_settings.call("set_font_scale", 2.0)
+	var board: Control = await _make_portrait_board(n, frame)
+	await _frames(3)
+	var hud: Control = _any_hud(board)
+	var level: LevelData = board.get("level") as LevelData
+	var first: Rect2 = board.call("get_cell_rect", Vector2i.ZERO)
+	_check(first.size.x >= 23.5, "%s: %.0f px cells (at least 24)" % [label, first.size.x])
+	var page: ScrollContainer = board.find_child("PageScroll", true, false) as ScrollContainer
+	var reach: Rect2 = Rect2(Vector2.ZERO, frame)
+	if page != null:
+		var content: Control = page.get_child(0) as Control
+		reach = Rect2(content.global_position, content.size) if content != null else reach
+		_check(page.horizontal_scroll_mode == ScrollContainer.SCROLL_MODE_DISABLED and content.size.x <= page.size.x + 0.5,
+			"%s: the page scrolls only vertically" % label)
+	var last: Rect2 = board.call("get_cell_rect", level.grid_size - Vector2i.ONE)
+	_check(reach.grow(0.5).encloses(Rect2(first.position, last.end - first.position)),
+		"%s: the grid lies on the page (%s in %s)" % [label, str(last), str(reach)])
+	for node_name: String in ["PulseButton", "OperatorTray", "RewindButton", "SettingsButton", "Status"]:
+		var part: Control = hud.find_child(node_name, true, false) as Control
+		var rect: Rect2 = part.get_global_rect() if part != null else Rect2()
+		var nested: ScrollContainer = _scroll_between(part, board) if part != null else null
+		_check(part != null and part.is_visible_in_tree() and reach.grow(0.5).encloses(rect) and (nested == null or nested == page),
+			"%s: %s is reachable %s, in no scroll of its own (%s)" % [label, node_name, str(rect), nested.name if nested != null else "-"])
+	if page != null:
+		var pulse: Control = hud.get("pulse_button") as Control
+		pulse.grab_focus()
+		await _frames(3)
+		var rect: Rect2 = pulse.get_global_rect()
+		_check(rect.position.y >= -0.5 and rect.end.y <= frame.y + 0.5,
+			"%s: focus on Pulse scrolls it into view (%s)" % [label, str(rect)])
+	_check_no_errors(label)
+	await _free_portrait_board(board)
+	_settings.call("set_font_scale", 1.0)
