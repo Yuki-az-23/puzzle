@@ -519,7 +519,7 @@ puzzle/
 - **Threading:** Single-threaded (avoids COOP/COEP header requirements)
 - **Viewport:** 1280×720, `canvas_items` stretch, `expand` aspect, `fractional` scale
 - **PWA:** Enabled — offline caching, landscape orientation lock, install-to-homescreen
-- **Audio:** Sample mode (low latency, no effects). Initialize on first user tap to satisfy autoplay policy.
+- **Audio:** Sample mode (low latency, no effects). Initialize on first user tap to satisfy autoplay policy. On iPhones the game plays even when the phone is on silent; see 15.24.
 - **Safari:** Show browser recommendation on load. Single-finger-only input. Known WebGL 2.0 issues.
 
 ### 13.2 Touch Input
@@ -973,3 +973,12 @@ An addition. On a phone or tablet with no keyboard, keycaps and "press R" texts 
 - **What stays.** Every screen-reader text (accessible names and descriptions, announcements, the spoken status and hint) still names the keys: a screen-reader user on a phone may have a keyboard, and the words cost nothing on screen. Two follow from hiding: the title's hidden key hint line is said at the end of the title's entry announcement instead, and the settings tab names count the shown tabs ("Progress, tab 5 of 5" while Controls is hidden), as does the tab readout. The desktop and the layout with keys are unchanged; the simulation knows nothing of this.
 - **Coming back.** On `KeyHints.changed` every cap restores itself (each button's cap holds a weak reference to its button), and the HUD, the tray, the board status, the title, settings, the tutorial and the result screen refresh their texts.
 - **Tests.** `tests/unit/test_key_hints.gd`, `test_keycap.gd`, `test_tutorial.gd`; `tests/ui/test_touch_hints_smoke.gd` (the HUD, tray, tutorial, title, settings, result screen and splash with the override on, at 1280x720 and 960x540, and a real key press bringing the hints back on each of them without reopening it, including a key the screen consumes); `screens/shots.gd -- --touch` measures every screen that way.
+
+### 15.24 Sound on phones
+
+An addition (2026-11-19, from testing on an iPhone). iOS Safari plays Web Audio as "ambient" sound, which the ring/silent switch mutes, so on a phone set to silent the game made no sound at all.
+
+- **Ruling.** The game plays on silent. The Web preset's `html/head_include` (export_presets.cfg; the godot-aria shell is an addon and is not edited) carries one inline script that sets `navigator.audioSession.type = "playback"` when the browser has `navigator.audioSession` (Safari 16.4 and later; every other browser lacks it and is left alone). It runs in the page head, before the engine makes its AudioContext, inside try/catch, so it can never stop the game loading. The site's `/play/` policy allows inline scripts.
+- **Cost.** Playback audio pauses other audio the player has playing (a music app) once the game's sound starts.
+- **Left out.** A silent looping `<audio>` element started on the first touch also works on iOS older than 16.4, but it puts media controls on the lock screen and adds a media element to a page that has none. Revisit only if a tester on old iOS reports silence. Setting the session from GDScript through `JavaScriptBridge` was left out too: it runs after the AudioContext exists and outside the touch.
+- **Tests.** `tests/unit/test_web_preset.gd` reads the preset and fails when the guarded line is missing. The effect itself needs a real iPhone; a tester checks it after each change here.
