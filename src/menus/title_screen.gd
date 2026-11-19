@@ -39,7 +39,8 @@ extends Control
 ##                   wrap as wide as PITCH_WIDTH x font scale (or the window)
 ##                   allows, so they take fewer lines;
 ##   FIT_TITLE_STEP  the game name at the "title" step instead of "display";
-##   FIT_NO_DECOR    the operator tiles and the rule are hidden (decoration);
+##   FIT_NO_DECOR    the operator tiles, the rule and the subtitle ("Quantum
+##                   Equilibrium State of Notion") are hidden (decoration);
 ##   FIT_HEADING     the game name at the "heading" step;
 ##   FIT_MENU_ROW    Level select, Settings and Quit side by side in one row
 ##                   ("MenuRow") under Play, when they fit the column's width
@@ -57,10 +58,12 @@ const UiStyle := preload("res://src/ui/ui_style.gd")
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
 const GameTypes := preload("res://src/systems/game_types.gd")
+const Names := preload("res://src/systems/names.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 
-const GAME_NAME: String = "The Operator Matrix"
-const PITCH: String = "Place operators, send the pulse, and steer chaos into equilibrium."
+const GAME_NAME: String = Names.GAME_TITLE
+const GAME_SUBTITLE: String = Names.GAME_SUBTITLE
+const PITCH: String = "Place operators, send the pulse, and steer chaos into Equilibrium."
 const NOTE_SAFARI: String = "Safari has known WebGL 2 problems and supports single-finger touch only. The game still runs, but Chrome, Firefox or Edge will give you a smoother experience."
 const NOTE_IOS: String = "On iPhone and iPad every browser uses Safari's engine, which has known WebGL 2 problems and supports single-finger touch only. The game still runs; a desktop browser gives the smoothest experience."
 const NOTE_SECTION: String = "web"
@@ -85,6 +88,7 @@ var _scroll: ScrollContainer = null
 var _frame: MarginContainer = null
 var _title: Label = null
 var _pitch: Label = null
+var _subtitle: Label = null
 var _column: VBoxContainer = null
 var _menu: VBoxContainer = null
 var _menu_row: HBoxContainer = null
@@ -135,7 +139,7 @@ func _ready() -> void:
 	if save_node != null:
 		save_node.progress_changed.connect(_refresh_progress)
 	Shell.focus_silently(_play_button)
-	Shell.announce("%s. Title screen. %s" % [GAME_NAME, _play_button.accessibility_name])
+	Shell.announce("%s. %s. Title screen. %s" % [GAME_NAME, GAME_SUBTITLE, _play_button.accessibility_name])
 
 
 func _process(delta: float) -> void:
@@ -313,6 +317,16 @@ func _build() -> void:
 	column.add_child(title)
 	_title = title
 
+	# The subtitle is decoration: it goes with the tiles and the rule when
+	# the window is short (FIT_NO_DECOR), and it wraps like the pitch.
+	var subtitle: Label = _label(GAME_SUBTITLE, UiStyle.LABEL_MUTED)
+	subtitle.name = "Subtitle"
+	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	subtitle.custom_minimum_size = Vector2(PITCH_WIDTH, 0.0)
+	column.add_child(subtitle)
+	_subtitle = subtitle
+
 	var pitch: Label = _label(PITCH, UiStyle.LABEL_MUTED)
 	pitch.name = "Pitch"
 	pitch.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -430,12 +444,14 @@ func _apply_fit(view: Vector2, tier: int) -> float:
 		_panel.remove_theme_stylebox_override(&"panel")
 	_tile_row.visible = tier < FIT_NO_DECOR
 	_rule.visible = tier < FIT_NO_DECOR
+	_subtitle.visible = tier < FIT_NO_DECOR
 	# The room inside the panel, less a scroll bar's width.
 	var box: StyleBox = _panel.get_theme_stylebox(&"panel")
 	var room: float = view.x - 2.0 * float(edge) - (box.get_minimum_size().x if box != null else 0.0) - float(UiStyle.SPACE_3)
 	var text_width: float = PITCH_WIDTH * (UiStyle.font_scale() if tight else 1.0)
 	var wrap_width: float = minf(text_width, maxf(120.0, room))
 	_pitch.custom_minimum_size = Vector2(wrap_width, 0.0)
+	_subtitle.custom_minimum_size = Vector2(wrap_width, 0.0)
 	_key_hint_caps.custom_minimum_size = Vector2(wrap_width if tight else minf(MENU_WIDTH, wrap_width), 0.0)
 	_title.remove_theme_font_size_override(&"font_size")
 	if tier >= FIT_HEADING:
@@ -450,7 +466,7 @@ func _apply_fit(view: Vector2, tier: int) -> float:
 	var width: float = 0.0
 	for child: Node in _column.get_children():
 		var part: Control = child as Control
-		if part != null and part.visible and part != _pitch and part != _key_hint_caps:
+		if part != null and part.visible and part != _pitch and part != _subtitle and part != _key_hint_caps:
 			width = maxf(width, part.get_combined_minimum_size().x)
 	return maxf(width, maxf(_pitch.custom_minimum_size.x, _key_hint_caps.custom_minimum_size.x))
 
@@ -517,7 +533,7 @@ func _set_menu_row(row: bool) -> void:
 func _needed_height(width: float, row: bool) -> float:
 	# The wrapping parts take their height from their width: give them the
 	# width the column will give them (the container lays them out again).
-	for part: Control in [_pitch, _key_hint_caps]:
+	for part: Control in [_pitch, _subtitle, _key_hint_caps]:
 		part.size = Vector2(width, part.size.y)
 	var total: float = 0.0
 	var count: int = 0

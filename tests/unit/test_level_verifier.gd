@@ -136,12 +136,12 @@ func test_solution_uses_more_operators_than_the_stock() -> void:
 		{"op": "place", "type": "adder", "pos": [3, 3], "dir": "down"},
 		{"op": "place", "type": "adder", "pos": [3, 5], "dir": "down"},
 	]}]})
-	assert_eq(problems, PackedStringArray(["solution turn 0: action 1: place adder at [3, 5]: no Adder left in stock"]))
+	assert_eq(problems, PackedStringArray(["solution turn 0: action 1: place adder at [3, 5]: no Kin left in stock"]))
 
 	var none: PackedStringArray = _problems({"solution": [{"turn": 0, "actions": [
 		{"op": "place", "type": "subtractor", "pos": [3, 3], "dir": "down"},
 	]}]})
-	assert_any_contains(none, "solution turn 0: action 0: place subtractor at [3, 3]: no Subtractor left in stock")
+	assert_any_contains(none, "solution turn 0: action 0: place subtractor at [3, 3]: no Tide left in stock")
 	assert_any_contains(none, "the solution does not win")
 
 

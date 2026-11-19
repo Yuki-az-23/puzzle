@@ -540,7 +540,7 @@ func _show_final() -> void:
 func _show_note() -> void:
 	if not _gauge.visible or _run == null or _run.entropy == null:
 		return
-	# The words say it (inside / outside / overload / frozen); the colour only repeats it.
+	# The words say it (inside / outside / Overlord / Basis); the colour only repeats it.
 	_note.text = _run.gauge_note()
 	ThemePalette.style_label(_note, 15, ThemePalette.good() if _run.in_zone else ThemePalette.danger())
 

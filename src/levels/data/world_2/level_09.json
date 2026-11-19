@@ -4,7 +4,7 @@
   "name": "Close Call",
   "world": 2,
   "intro": "Too much order loses as well: chaos has to end inside the green band, not below it. Ending within 5 points of either edge of the band earns a near-miss bonus of 200.",
-  "hint": "The heavy particle collapsing in the Subtractor is what drains the gauge: on one or two turns, send it to the collector on a path that goes round the Subtractor.",
+  "hint": "The heavy particle collapsing in the Tide is what drains the gauge: on one or two turns, send it to the collector on a path that goes round the Tide.",
   "tutorial": [
     {
       "caption": "A heavy particle [subtractor:collapsing] | drains the [chaos:gauge]",

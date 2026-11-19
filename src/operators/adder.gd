@@ -1,5 +1,5 @@
 extends "res://src/operators/operator_base.gd"
-## Adder [+] (spec 15.2).
+## Adder [+], shown to the player as Kin (spec 15.2; names: spec 15.20).
 ##
 ## Per particle type in the arriving group: k particles of that type become one
 ## particle with density min(9, sum). Density above 9 is discarded.

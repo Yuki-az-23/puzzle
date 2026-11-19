@@ -55,7 +55,7 @@ func _initialize() -> void:
 	var started: int = Time.get_ticks_msec()
 
 	print("")
-	print("=== Operator Matrix unit tests ===")
+	print("=== Equilibrium unit tests ===")
 	for file: String in files:
 		var path: String = "%s/%s" % [UNIT_DIR, file]
 		var suite: String = file.get_basename()

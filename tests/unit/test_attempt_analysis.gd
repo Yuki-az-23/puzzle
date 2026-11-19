@@ -210,11 +210,11 @@ func test_chaos_out_of_band_per_turn_and_at_the_end() -> void:
 			continue
 		if int(mistake["stars"]) == 1:
 			final_found = true
-			assert_true(str(mistake["what"]).contains("below the equilibrium zone"), str(mistake["what"]))
+			assert_true(str(mistake["what"]).contains("below the Equilibrium zone"), str(mistake["what"]))
 		else:
 			turn_found = true
 			assert_eq(mistake["turn"], 1)
-			assert_true(str(mistake["what"]).contains("above the equilibrium zone"))
+			assert_true(str(mistake["what"]).contains("above the Equilibrium zone"))
 			assert_eq(mistake["cost"], GameTypes.PERFECT_TURN_BONUS, "only the chaos kept the turn from being perfect")
 	assert_true(final_found, "the final turn out of the band cost the win")
 	assert_true(turn_found, "an earlier turn out of the band is listed")
@@ -228,7 +228,7 @@ func test_required_combo_missing() -> void:
 	assert_false(required.is_empty())
 	assert_eq(required["stars"], 1)
 	assert_true(str(required["what"]).contains("Perfect Loop"))
-	assert_true(str(required["try"]).contains("Adder [+] then Subtractor [-]"), str(required["try"]))
+	assert_true(str(required["try"]).contains("Kin [+] then Tide [-]"), str(required["try"]))
 
 
 func test_perfect_turn_missed() -> void:
@@ -266,7 +266,7 @@ func test_efficiency_and_unused_operator_need_the_reference() -> void:
 	assert_eq(efficiency["cost"], extra * GameTypes.UNUSED_OPERATOR_BONUS)
 	var unused: Dictionary = _find(analysis, "unused")
 	assert_false(unused.is_empty(), "the Adder was never placed")
-	assert_true(str(unused["what"]).contains("Adder [+]"))
+	assert_true(str(unused["what"]).contains("Kin [+]"))
 	# Without a reference neither is reported.
 	var plain: Dictionary = AttemptAnalysis.analyse(make_level(), won)
 	assert_true(_find(plain, "efficiency").is_empty())
@@ -333,7 +333,7 @@ func test_half_combo_in_an_attempt() -> void:
 	# Bonus + the points the combo multiplier would have added.
 	assert_eq(half["cost"], 75 + 40 * (2 - 1))
 	assert_true(str(half["what"]).contains("one operator short of Quantum Collapse"), str(half["what"]))
-	assert_true(str(half["try"]).contains("Subtractor [-]"))
+	assert_true(str(half["try"]).contains("Tide [-]"))
 
 
 func test_half_combo_needs_the_operators_in_stock() -> void:

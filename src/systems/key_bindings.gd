@@ -64,6 +64,7 @@ extends RefCounted
 signal changed(action: StringName)
 
 const Self := preload("res://src/systems/key_bindings.gd")
+const Names := preload("res://src/systems/names.gd")
 
 const MOVE_UP: StringName = &"ui_up"
 const MOVE_DOWN: StringName = &"ui_down"
@@ -105,10 +106,10 @@ const ACTIONS: Array[Dictionary] = [
 	{"id": &"ui_right", "name": "Move right", "fixed": [KEY_RIGHT], "defaults": [KEY_D]},
 	{"id": &"ui_accept", "name": "Confirm", "fixed": [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE], "defaults": []},
 	{"id": &"ui_cancel", "name": "Back", "fixed": [KEY_ESCAPE], "defaults": []},
-	{"id": &"select_op_1", "name": "Select Adder", "fixed": [], "defaults": [KEY_1]},
-	{"id": &"select_op_2", "name": "Select Subtractor", "fixed": [], "defaults": [KEY_2]},
-	{"id": &"select_op_3", "name": "Select Multiplier", "fixed": [], "defaults": [KEY_3]},
-	{"id": &"select_op_4", "name": "Select Divider", "fixed": [], "defaults": [KEY_4]},
+	{"id": &"select_op_1", "name": "Select operator 1", "fixed": [], "defaults": [KEY_1]},
+	{"id": &"select_op_2", "name": "Select operator 2", "fixed": [], "defaults": [KEY_2]},
+	{"id": &"select_op_3", "name": "Select operator 3", "fixed": [], "defaults": [KEY_3]},
+	{"id": &"select_op_4", "name": "Select operator 4", "fixed": [], "defaults": [KEY_4]},
 	{"id": &"rotate_operator", "name": "Rotate operator", "fixed": [], "defaults": [KEY_R]},
 	{"id": &"remove_operator", "name": "Remove operator", "fixed": [], "defaults": [KEY_X, KEY_DELETE, KEY_BACKSPACE]},
 	{"id": &"start_pulse", "name": "Start pulse", "fixed": [], "defaults": [KEY_P]},
@@ -239,8 +240,13 @@ static func has_action(action: StringName) -> bool:
 	return not _definition(action).is_empty()
 
 
-## "Rotate operator". "" for an unknown action.
+## "Rotate operator", "Select Kin [+]". "" for an unknown action. The four
+## operator actions take the operator's name from Names (a constant table
+## cannot call it), so ACTIONS holds only a neutral "Select operator 1".
 static func action_name(action: StringName) -> String:
+	var op_type: int = SELECT_OPS.find(action)
+	if op_type >= 0:
+		return "Select %s" % Names.signed(op_type)
 	var name_text: String = _definition(action).get("name", "")
 	return name_text
 

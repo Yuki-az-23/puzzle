@@ -1,5 +1,5 @@
 extends "res://src/operators/operator_base.gd"
-## Subtractor [-] (spec 15.2).
+## Subtractor [-], shown to the player as Tide (spec 15.2; names: spec 15.20).
 ##
 ## Per particle, in id order:
 ## - already Refined: passes through unchanged (only redirected); not an

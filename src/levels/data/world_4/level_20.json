@@ -3,8 +3,8 @@
   "number": 20,
   "name": "All Four",
   "world": 4,
-  "intro": "Boss: three streams and only one of each operator. Divider, Adder, Multiplier, Subtractor in that order on the same particles is the Full Spectrum: the whole turn scores x5. The yellow stream needs the Multiplier too, so the Full Spectrum costs a move.",
-  "hint": "Divide the red where the blue meets it, gather with the Adder, and finish with the Subtractor; the Multiplier turns the yellow to its collector. On the pulse that has no yellow, move the Multiplier between the Adder and the Subtractor, then move it back.",
+  "intro": "Boss: three streams and only one of each operator. Prism, Kin, Echo, Tide in that order on the same particles is the Full Spectrum: the whole turn scores x5. The yellow stream needs the Echo too, so the Full Spectrum costs a move.",
+  "hint": "Divide the red where the blue meets it, gather with the Kin, and finish with the Tide; the Echo turns the yellow to its collector. On the pulse that has no yellow, move the Echo between the Kin and the Tide, then move it back.",
   "tutorial": [
     {
       "caption": "Three streams, | one of each operator",
@@ -30,7 +30,7 @@
       }
     },
     {
-      "caption": "Each wave: | who needs the [multiplier:Multiplier]?",
+      "caption": "Each wave: | who needs the [multiplier:Echo]?",
       "point": "wave"
     }
   ],

@@ -253,7 +253,7 @@ func test_static_win_below_three_stars_and_a_later_arrangement_warn() -> void:
 func test_play_static_reports_an_impossible_arrangement() -> void:
 	var level: LevelData = LevelData.from_dict(_replan_level())
 	var run: Dictionary = LevelVerifier.play_static(level, [[ADDER, 3, 3, 0, 1], [ADDER, 3, 1, 0, 1]])
-	assert_eq(run["problems"], PackedStringArray(["static play: cannot place adder at [3, 1]: no Adder left in stock"]))
+	assert_eq(run["problems"], PackedStringArray(["static play: cannot place adder at [3, 1]: no Kin left in stock"]))
 	var arrangements: Array = run["arrangements"]
 	assert_eq(arrangements.size(), 2)
 	assert_eq(arrangements[0], [[ADDER, 3, 3, 0, 1]])

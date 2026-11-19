@@ -1,5 +1,5 @@
 extends "res://src/operators/operator_base.gd"
-## Divider [/] (spec 15.2).
+## Divider [/], shown to the player as Prism (spec 15.2; names: spec 15.20).
 ##
 ## Per particle, in id order: N = ceil(density / 2) outputs of density 2, the
 ## last one density 1 when the density is odd:

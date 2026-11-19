@@ -64,7 +64,7 @@ func test_placement_problem_messages() -> void:
 	assert_eq(grid.placement_problem(ADDER, Vector2i(0, 3)), "cell is a source")
 	assert_eq(grid.placement_problem(ADDER, Vector2i(6, 3)), "cell is a collector")
 	assert_eq(grid.placement_problem(ADDER, Vector2i(9, 9)), "outside the grid")
-	assert_eq(grid.placement_problem(DIVIDER, Vector2i(1, 1)), "no Divider left in stock")
+	assert_eq(grid.placement_problem(DIVIDER, Vector2i(1, 1)), "no Prism left in stock")
 	grid.place(ADDER, Vector2i(1, 1), UP)
 	assert_eq(grid.placement_problem(ADDER, Vector2i(1, 1)), "cell already holds an operator")
 

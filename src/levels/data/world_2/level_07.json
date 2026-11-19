@@ -3,8 +3,8 @@
   "number": 7,
   "name": "Pressure",
   "world": 2,
-  "intro": "Meet the gauge: every particle that enters the grid pushes chaos up, and every particle you lose pushes it higher still. The Subtractor brings it back down: finish the last turn with chaos inside the green band.",
-  "hint": "An Adder turns everything that reaches it, junk included: use that to steer a blue stream into the Subtractor. When the gauge runs hot, catching every blue particle is worth more than refining the reds.",
+  "intro": "Meet the gauge: every particle that enters the grid pushes chaos up, and every particle you lose pushes it higher still. The Tide brings it back down: finish the last turn with chaos inside the green band.",
+  "hint": "A Kin turns everything that reaches it, junk included: use that to steer a blue stream into the Tide. When the gauge runs hot, catching every blue particle is worth more than refining the reds.",
   "tutorial": [
     {
       "caption": "End the [chaos:gauge] | in the [good:green band]",
@@ -21,7 +21,7 @@
       }
     },
     {
-      "caption": "The [subtractor:Subtractor] | brings it back down",
+      "caption": "The [subtractor:Tide] | brings it back down",
       "demo": {
         "grid_size": [5, 3],
         "sources": [{"position": [0, 1], "type": "blue", "direction": "right", "wave": [3]}],
@@ -31,7 +31,7 @@
       }
     },
     {
-      "caption": "An [adder:Adder] can steer | [blue:junk] into it",
+      "caption": "A [adder:Kin] can steer | [blue:junk] into it",
       "cue": "operate",
       "demo": {
         "grid_size": [5, 3],

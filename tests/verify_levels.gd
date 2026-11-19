@@ -122,7 +122,7 @@ func _initialize() -> void:
 	var missing_fails: bool = strict or not filtered
 
 	print("")
-	print("=== Operator Matrix level verifier ===")
+	print("=== Equilibrium level verifier ===")
 	var passed: int = 0
 	var failed: int = 0
 	var missing: int = 0

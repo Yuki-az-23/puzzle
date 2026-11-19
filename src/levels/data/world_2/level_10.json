@@ -4,7 +4,7 @@
   "name": "Balance Act",
   "world": 2,
   "intro": "Boss: five waves, two red streams and blue junk. Keep the streams apart and refine both for the most points; merging them into one mass is calmer but delivers less. End inside the green band.",
-  "hint": "Keep the two red streams apart and refine both in one Subtractor next to the collector. Junk merged into a stack of three survives the Subtractor and heats the gauge.",
+  "hint": "Keep the two red streams apart and refine both in one Tide next to the collector. Junk merged into a stack of three survives the Tide and heats the gauge.",
   "tutorial": [
     {
       "caption": "Apart: | more density [good:delivered]",
@@ -29,7 +29,7 @@
       }
     },
     {
-      "caption": "Three [blue:junk] merged | [bad:survive] the Subtractor",
+      "caption": "Three [blue:junk] merged | [bad:survive] the Tide",
       "cue": "lost",
       "demo": {
         "grid_size": [5, 3],

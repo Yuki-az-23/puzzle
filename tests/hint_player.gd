@@ -33,8 +33,8 @@ extends SceneTree
 ##   L10 Balance Act   WIN   3 stars  score 2670  chaos 66.0 [30-70]  hints 10  changes 6
 ##   L10 Balance Act   FAIL  incomplete  0 stars  score 2380  chaos 74.0 [30-70]  wrong at turn 3: <why>
 ##   L10 Balance Act   LOST  incomplete  ...  (the hint itself said: no known way to win)
-##       turn 1: Hint: row 8, column 6, an Adder facing right.  [place, route solution]
-##       turn 1: pulse with Adder [5,5] down, ...: +330 points, 5 collected, 1 lost, chaos 55.0
+##       turn 1: Hint: row 8, column 6, a Kin facing right.  [place, route solution]
+##       turn 1: pulse with Kin [5,5] down, ...: +330 points, 5 collected, 1 lost, chaos 55.0
 ##   === hint player: 25 won, 0 failed ===
 ## "chaos 66.0 [30-70]" is the final chaos and the equilibrium zone; "hints"
 ## counts the times the hint was asked, "changes" the changes made.
@@ -69,7 +69,7 @@ func _initialize() -> void:
 	var scramble: bool = flags.has("--scramble")
 
 	print("")
-	print("=== Operator Matrix hint player (F1: following the hints wins)%s%s ===" % [
+	print("=== Equilibrium hint player (F1: following the hints wins)%s%s ===" % [
 		" with a scrambled board every turn, seed %d" % seed_value if scramble else "",
 		", hints followed from wave %d on" % (late + 1) if late > 0 else ""])
 	var won: int = 0

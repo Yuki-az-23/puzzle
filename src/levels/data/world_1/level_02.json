@@ -3,8 +3,8 @@
   "number": 2,
   "name": "Crossed Lines",
   "world": 1,
-  "intro": "Each collector accepts only its own colour; any other particle that enters is lost. An Adder turns every particle that reaches it, whatever its colour.",
-  "hint": "Read the wave preview before every pulse. An Adder that serves one source also turns every other colour that reaches it, so a new source may need its own way to its collector.",
+  "intro": "Each collector accepts only its own colour; any other particle that enters is lost. A Kin turns every particle that reaches it, whatever its colour.",
+  "hint": "Read the wave preview before every pulse. A Kin that serves one source also turns every other colour that reaches it, so a new source may need its own way to its collector.",
   "tutorial": [
     {
       "caption": "A [collector:collector] takes | its own [red:colour]",
@@ -23,7 +23,7 @@
       }
     },
     {
-      "caption": "An [adder:Adder] turns | every colour",
+      "caption": "A [adder:Kin] turns | every colour",
       "cue": "turn",
       "demo": {
         "grid_size": [5, 4],

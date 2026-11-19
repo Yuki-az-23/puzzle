@@ -3,8 +3,8 @@
   "number": 18,
   "name": "Fragment, Gather, Resolve",
   "world": 4,
-  "intro": "Divider, then Adder, then Subtractor on the same particles is the Fragment-Gather-Resolve combo: the whole turn scores x3, and this level needs it once. The Subtractor shatters the small leftovers, so nothing is lost and the gauge stays calm.",
-  "hint": "Put the Divider where the red and the blue paths cross: they arrive there together. Then the Adder, then the Subtractor on the way to the collector. On the last pulse only a new blue stream fires: move the Divider and the Adder onto its path, in front of the Subtractor.",
+  "intro": "Prism, then Kin, then Tide on the same particles is the Fragment-Gather-Resolve combo: the whole turn scores x3, and this level needs it once. The Tide shatters the small leftovers, so nothing is lost and the gauge stays calm.",
+  "hint": "Put the Prism where the red and the blue paths cross: they arrive there together. Then the Kin, then the Tide on the way to the collector. On the last pulse only a new blue stream fires: move the Prism and the Kin onto its path, in front of the Tide.",
   "tutorial": [
     {
       "caption": "[divider:Divide], [adder:add], [subtractor:subtract]: | [combo:combo x3]",

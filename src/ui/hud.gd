@@ -1,13 +1,13 @@
 extends Control
 ## The game screen's HUD (scene: hud.tscn): a side panel on the right with,
 ## top to bottom:
-##   LevelLabel     the level name on one line: "Level 25: The Operator
-##                  Matrix", shortened to "Lv 25: The Operator Matrix" only
+##   LevelLabel     the level name on one line: "Level 24: Crossfire
+##                  Reprise", shortened to "Lv 24: Crossfire Reprise" only
 ##                  when the full text does not fit, then cut with "..." if
 ##                  still too long (short_level_title()). The accessible name
 ##                  is always the full title ("Level 25: ..." and the world);
 ##                  the tooltip is the line's whole, uncut text (the full
-##                  title, or "Lv 25: The Operator Matrix" when shortened)
+##                  title, or "Lv 24: Crossfire Reprise" when shortened)
 ##                  and the world, so a cut name is always reachable
 ##   ScoreDisplay   score, combo multiplier, the three stars with their score
 ##                  marks under them ("win", "1,900", "2,650")
@@ -382,7 +382,7 @@ func set_zones(progress: Array[Dictionary]) -> void:
 			(child as Control).queue_redraw()
 
 
-## One line of feedback under the info block ("Adder armed...", "Cannot place
+## One line of feedback under the info block ("Kin armed...", "Cannot place
 ## here: cell is a wall").
 func set_status(text: String, is_error: bool = false) -> void:
 	_status_is_error = is_error

@@ -3,8 +3,8 @@
   "number": 3,
   "name": "Meeting Point",
   "world": 1,
-  "intro": "Particles of one colour that reach an Adder at the same moment merge into one denser particle. A different colour arriving with them is turned the same way but never merged.",
-  "hint": "Blue reaches the red Adder at the very moment red does and is turned with it, so give blue its own turn before it gets there. Each new wave may need a different answer.",
+  "intro": "Particles of one colour that reach a Kin at the same moment merge into one denser particle. A different colour arriving with them is turned the same way but never merged.",
+  "hint": "Blue reaches the red Kin at the very moment red does and is turned with it, so give blue its own turn before it gets there. Each new wave may need a different answer.",
   "tutorial": [
     {
       "caption": "Same moment, same colour: | [adder:merged]",

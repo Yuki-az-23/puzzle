@@ -33,7 +33,7 @@ extends Control
 ##   is a chamfered console panel with a rim in its own colour, placed below
 ##   or above the board when there is room, else on the board edge that
 ##   covers fewer pieces (_place_banner). The end-of-level flash ("LEVEL
-##   COMPLETE", "SYSTEM BREACH") is a bold console plate centred on the
+##   COMPLETE", "OVERLORD") is a bold console plate centred on the
 ##   board and wrapped to its width. No glow on the board; in high contrast
 ##   the rim is white and 2 px.
 ##
@@ -216,6 +216,7 @@ extends Control
 signal hint_visibility_changed(visible: bool)
 
 const GameTypes := preload("res://src/systems/game_types.gd")
+const Names := preload("res://src/systems/names.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
 const GameSession := preload("res://src/systems/game_session.gd")
 const TurnResult := preload("res://src/systems/turn_result.gd")
@@ -2262,7 +2263,7 @@ func _update_cell_a11y(pos: Vector2i) -> void:
 				others.append(particles[index].describe())
 			description = "%d particles on this cell; also %s. " % [particles.size(), ", ".join(others)]
 		if op != null:
-			description += "%s operator facing %s." % [op.get_display_name(), GameTypes.dir_name(op.dir)]
+			description += "%s, operator facing %s." % [Names.spoken(op.type), GameTypes.dir_name(op.dir)]
 		else:
 			description += "%s." % cell.describe_kind()
 			# A source or collector still says what it does (collector
@@ -2271,7 +2272,7 @@ func _update_cell_a11y(pos: Vector2i) -> void:
 			if not role.is_empty():
 				description += " " + role
 	elif op != null:
-		name_text = "%s operator, %s" % [op.get_display_name(), cell.where()]
+		name_text = "%s, operator, %s" % [Names.spoken(op.type), cell.where()]
 		description = "Facing %s. " % GameTypes.dir_name(op.dir)
 		if pos == _selected:
 			description += "Selected. "
@@ -3583,16 +3584,16 @@ func _begin_ending() -> void:
 				_crystal.play(CrystalField.MODE_FINALE, _grid_size, _cell_size, ThemePalette.good())
 				spoken += " The grid crystallizes."
 		GameTypes.OUTCOME_OVERLOAD:
-			_show_flash("SYSTEM BREACH", GameTypes.COLOR_OVERLOAD)
+			_show_flash(Names.OVERLORD.to_upper(), GameTypes.COLOR_OVERLOAD)
 			if not reduced:
 				_shake_left = SHAKE_SECONDS
-			spoken = "System breach. Chaos reached %d percent: overload. Level failed." % roundi(session.chaos)
+			spoken = "%s at %d percent: chaos rules. Level failed." % [Names.ENDING_OVERLORD, roundi(session.chaos)]
 		GameTypes.OUTCOME_STASIS:
-			_show_flash("STASIS", GameTypes.COLOR_STASIS)
+			_show_flash(Names.BASIS.to_upper(), GameTypes.COLOR_STASIS)
 			# Everything greys out.
 			_grid.modulate = Color(0.55, 0.57, 0.62)
 			_operator_layer.modulate = Color(0.55, 0.57, 0.62)
-			spoken = "Stasis. Chaos fell to %d percent. Level failed." % roundi(session.chaos)
+			spoken = "%s at %d percent chaos: the board is all order. Level failed." % [Names.ENDING_BASIS, roundi(session.chaos)]
 		_:
 			_show_flash("INCOMPLETE", ThemePalette.text_dim())
 			spoken = "Level not completed. %s" % _incomplete_reason(summary)
@@ -3619,7 +3620,7 @@ func _incomplete_reason(summary: Dictionary) -> String:
 		if combo_id is StringName:
 			parts.append("combo %s was not triggered" % GameTypes.combo_name(combo_id))
 	if session.entropy_enabled and not session.entropy.in_equilibrium():
-		parts.append("chaos ended outside the equilibrium zone")
+		parts.append("chaos ended outside the Equilibrium zone")
 	if parts.is_empty():
 		return ""
 	return "%s." % ", ".join(parts).capitalize()

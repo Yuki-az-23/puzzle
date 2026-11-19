@@ -3,11 +3,11 @@
   "number": 11,
   "name": "Echo",
   "world": 3,
-  "intro": "New operator: the Multiplier. A density 1 particle that enters it leaves as two copies, and a second Multiplier doubles them again. Every copy pushes chaos up, so spend copies only where a collector needs them.",
-  "hint": "Give each stream its own Multiplier, facing its collector. Chaos starts low and must end between 30 and 80. The blue source wakes on turn 2.",
+  "intro": "New operator: Echo [*]. A density 1 particle that enters it leaves as two copies, and a second Echo doubles them again. Every copy pushes chaos up, so spend copies only where a collector needs them.",
+  "hint": "Give each stream its own Echo, facing its collector. Chaos starts low and must end between 30 and 80. The blue source wakes on turn 2.",
   "tutorial": [
     {
-      "caption": "The [multiplier:Multiplier]: | one in, two out",
+      "caption": "The [multiplier:Echo]: | one in, two out",
       "demo": {
         "grid_size": [5, 3],
         "sources": [{"position": [0, 1], "type": "red", "direction": "right"}],

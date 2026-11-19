@@ -274,7 +274,7 @@ static func report_lines(report: Dictionary, verbose: bool) -> PackedStringArray
 	return lines
 
 
-## "3 operators: Adder [5,5] down, ..." (`count` < 0 hides nothing; it is only
+## "3 operators: Kin [5,5] down, ..." (`count` < 0 hides nothing; it is only
 ## there so scramble_board()'s result can be passed straight in).
 static func _board_text(session: GameSession, _count: int) -> String:
 	var parts: PackedStringArray = PackedStringArray()

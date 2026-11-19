@@ -75,7 +75,7 @@ extends RefCounted
 ## true, points 0, `turns` [] and an "ended too early" change (unplayed_text()).
 ## When there is none either: "balance" (Chaos in balance, balance_pattern())
 ## if the failure played every turn and ended the last one with chaos outside
-## the equilibrium zone where the best known play ends it inside: points 0,
+## the Equilibrium zone where the best known play ends it inside: points 0,
 ## `turns` [the last turn], no operators. Nothing else picks it, so a result
 ## that had a pattern before keeps it.
 ##
@@ -102,7 +102,7 @@ extends RefCounted
 ## RESULT ({} on a 3-star win, without a playable solution, or as above):
 ##   {kind: "combo" | "sequence" | "perfect" | "value" | "efficiency" |
 ##    "near_miss" | "balance", id: String (combo id, "" otherwise),
-##    name: String ("Quantum Collapse", "Adder then Multiplier", "Perfect
+##    name: String ("Quantum Collapse", "Kin then Echo", "Perfect
 ##    turn", "Denser particles", "Fewer operators", "Near miss", "Chaos in
 ##    balance"),
 ##    sequence: Array[int] (OpType, in order; [] for the fallbacks),
@@ -122,6 +122,7 @@ extends RefCounted
 ## their shapes) only, never a cell, a row, a column or a direction.
 
 const GameTypes := preload("res://src/systems/game_types.gd")
+const Names := preload("res://src/systems/names.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
 const GameSession := preload("res://src/systems/game_session.gd")
 const TurnResult := preload("res://src/systems/turn_result.gd")
@@ -259,7 +260,7 @@ static func refer_to_mistake(pattern: Dictionary, number: int) -> Dictionary:
 
 
 ## The "balance" pattern (Chaos in balance) of a FAILURE that played every
-## turn and ended the last one with chaos outside the equilibrium zone, where
+## turn and ended the last one with chaos outside the Equilibrium zone, where
 ## the best known play ends that turn inside it; {} otherwise. Points 0 (the
 ## score is not what it lost on), turns [the last turn], with its change.
 static func balance_pattern(level: LevelData, reference: Dictionary, attempt: Dictionary) -> Dictionary:
@@ -281,10 +282,10 @@ static func balance_pattern(level: LevelData, reference: Dictionary, attempt: Di
 	return pattern
 
 
-## "Finish turn 4 with chaos inside the equilibrium zone of 30% to 70%: the
+## "Finish turn 4 with chaos inside the Equilibrium zone of 30% to 70%: the
 ## best known play does, this attempt ended it above the zone."
 static func balance_text(turn_number: int, above: bool, zone_min: float, zone_max: float) -> String:
-	return "Finish turn %d with chaos inside the equilibrium zone of %d%% to %d%%: the best known play does, this attempt ended it %s the zone." % [
+	return "Finish turn %d with chaos inside the Equilibrium zone of %d%% to %d%%: the best known play does, this attempt ended it %s the zone." % [
 		turn_number, roundi(zone_min), roundi(zone_max), "above" if above else "below"]
 
 
@@ -327,7 +328,7 @@ static func fallback_pattern(reference: Dictionary, attempt: Dictionary) -> Dict
 			if int(record.get("lost", 0)) > 0:
 				_add_once(reasons, "lost particles")
 			if not bool(record.get("in_equilibrium", true)):
-				_add_once(reasons, "ended with chaos outside the equilibrium zone")
+				_add_once(reasons, "ended with chaos outside the Equilibrium zone")
 		var gap: int = _value(reference_record) - _value(record)
 		if gap > 0:
 			value_turns.append(turn + 1)
@@ -364,10 +365,10 @@ static func fallback_pattern(reference: Dictionary, attempt: Dictionary) -> Dict
 
 
 ## "Make turn 3 perfect: collect at least one particle, lose none and keep
-## chaos in the equilibrium zone, for +100 each. The best known play does;
+## chaos in the Equilibrium zone, for +100 each. The best known play does;
 ## this attempt lost particles." (the chaos clause only with entropy on).
 static func perfect_text(turns: Array, reasons: Array[String], entropy_on: bool) -> String:
-	var rule: String = "collect at least one particle, lose none and keep chaos in the equilibrium zone" if entropy_on \
+	var rule: String = "collect at least one particle, lose none and keep chaos in the Equilibrium zone" if entropy_on \
 			else "collect at least one particle and lose none"
 	var why: String = _join_and(PackedStringArray(reasons))
 	var text: String = "Make %s perfect: %s, for +%d each. The best known play does" % [
@@ -393,7 +394,7 @@ static func efficiency_text(extra: int) -> String:
 
 
 static func near_miss_text() -> String:
-	return "On the last turn, finish with chaos just inside the equilibrium zone, within %d of either edge, for +%d. The best known play does." % [
+	return "On the last turn, finish with chaos just inside the Equilibrium zone, within %d of either edge, for +%d. The best known play does." % [
 		roundi(GameTypes.NEAR_MISS_MARGIN), GameTypes.NEAR_MISS_BONUS]
 
 
@@ -521,7 +522,7 @@ static func change_text(pattern: Dictionary, attempt_chains: Array) -> String:
 
 
 ## The block as one sentence: "Pattern you missed: Quantum Collapse,
-## Multiplier then Subtractor, about 120 more points. <change>"
+## Echo then Tide, about 120 more points. <change>"
 static func spoken(pattern: Dictionary) -> String:
 	if pattern.is_empty():
 		return ""
@@ -547,7 +548,7 @@ static func turns_text(turns: Array) -> String:
 	return "turns %s and %s" % [", ".join(parts.slice(0, parts.size() - 1)), parts[parts.size() - 1]]
 
 
-## "Adder then Multiplier"; one operator: "Through an Adder".
+## "Kin then Echo"; one operator: "Through a Kin".
 static func sequence_name(sequence: Array) -> String:
 	if sequence.size() == 1:
 		return "Through %s" % _with_article(int(sequence[0]))
@@ -557,8 +558,7 @@ static func sequence_name(sequence: Array) -> String:
 	return " then ".join(names)
 
 
-## "an Adder", "a Multiplier and then a Subtractor", "a Divider, an Adder and
-## then a Subtractor".
+## "a Kin", "an Echo and then a Tide", "a Prism, a Kin and then a Tide".
 static func sequence_words(sequence: Array) -> String:
 	var parts: PackedStringArray = PackedStringArray()
 	for op_type: Variant in sequence:
@@ -798,7 +798,7 @@ static func _value_advice(reference_turns: Array, attempt_turns: Array, value_tu
 	if more_lost:
 		return "Particles were lost on the way: bring every one of them home."
 	if reference_adder:
-		return "Let more particles of one type meet at an Adder before they are collected."
+		return "Let more particles of one type meet at %s before they are collected." % _with_article(GameTypes.OpType.ADDER)
 	return ""
 
 
@@ -902,8 +902,7 @@ static func _ranks_before(a: Dictionary, b: Dictionary) -> bool:
 
 
 static func _with_article(op_type: int) -> String:
-	var name: String = GameTypes.op_name(op_type)
-	return "%s %s" % ["an" if "AEIOU".contains(name.substr(0, 1)) else "a", name]
+	return Names.with_article(op_type)
 
 
 static func _number(value: int) -> String:

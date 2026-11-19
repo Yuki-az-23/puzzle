@@ -3,8 +3,8 @@
   "number": 5,
   "name": "Critical Mass",
   "world": 1,
-  "intro": "A particle holds at most 9 density: merge more than that and the surplus is destroyed. One arrangement will not last all five pulses: watch the wave preview, and move an Adder or two when it changes.",
-  "hint": "When the two red stacks add up to more than 9, keep them from reaching an Adder at the same moment: give one a longer road, or its own way into the collector.",
+  "intro": "A particle holds at most 9 density: merge more than that and the surplus is destroyed. One arrangement will not last all five pulses: watch the wave preview, and move a Kin or two when it changes.",
+  "hint": "When the two red stacks add up to more than 9, keep them from reaching a Kin at the same moment: give one a longer road, or its own way into the collector.",
   "tutorial": [
     {
       "caption": "At most 9: | the rest is [bad:destroyed]",
@@ -20,7 +20,7 @@
     },
     {"caption": "Every wave differs: | read the preview", "point": "wave"},
     {
-      "caption": "When the wave changes, move an [adder:Adder]",
+      "caption": "When the wave changes, move a [adder:Kin]",
       "demo": {
         "grid_size": [4, 3],
         "sources": [

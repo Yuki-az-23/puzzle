@@ -101,7 +101,7 @@ func _initialize() -> void:
 	options["one_move"] = flags.has("--one-move")
 
 	print("")
-	print("=== Operator Matrix level slack (F2 other ways to win, F3 zone slack, F4 stars)%s ===" % (
+	print("=== Equilibrium level slack (F2 other ways to win, F3 zone slack, F4 stars)%s ===" % (
 		"" if bool(options["search"]) else ", solution only"))
 	var table: PackedStringArray = PackedStringArray()
 	for entry: Dictionary in LevelArgs.entries(parsed):

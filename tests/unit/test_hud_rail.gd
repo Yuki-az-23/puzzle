@@ -39,7 +39,7 @@ func test_rail_never_takes_more_than_half_the_screen() -> void:
 func test_level_title_shortens_only_when_it_does_not_fit() -> void:
 	var font: Font = UiStyle.font(UiStyle.WEIGHT_BOLD)
 	var px: int = 24
-	var name_text: String = "The Operator Matrix"
+	var name_text: String = "Fragment, Gather, Resolve"
 	var full: String = "Level 25: %s" % name_text
 	var full_width: float = font.get_string_size(full, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x
 	assert_eq(Hud.short_level_title(25, name_text, font, px, full_width + 10.0), full, "fits: full form")

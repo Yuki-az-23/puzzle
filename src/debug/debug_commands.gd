@@ -828,7 +828,7 @@ static func _do_place(command: Dictionary, ctx: Context) -> String:
 	if old != null:
 		old_type = old.type
 		old_dir = old.dir
-		replaced = old.get_display_name()
+		replaced = old.get_id_name()
 		session.remove_operator(pos)
 	var placed: bool = session.place_operator(op_type, pos, dir)
 	var problem: String = ""
@@ -839,8 +839,8 @@ static func _do_place(command: Dictionary, ctx: Context) -> String:
 	session.ignore_stock = keep_ignore
 	_refresh_board(ctx)
 	if not placed:
-		return "place: could not place %s at %s: %s" % [GameTypes.op_name(op_type), pos_text(pos), problem]
-	var text: String = "placed %s at %s facing %s (stock ignored" % [GameTypes.op_name(op_type), pos_text(pos), GameTypes.dir_name(dir)]
+		return "place: could not place %s at %s: %s" % [GameTypes.op_id_name(op_type), pos_text(pos), problem]
+	var text: String = "placed %s at %s facing %s (stock ignored" % [GameTypes.op_id_name(op_type), pos_text(pos), GameTypes.dir_name(dir)]
 	if not replaced.is_empty():
 		text += ", replaced the %s there" % replaced
 	return text + ")"
@@ -1363,7 +1363,7 @@ static func grid_text(session: GameSession) -> String:
 		lines.append("%2d %s" % [y, rows[y]])
 	lines.append(". empty  # wall  S source  C collector  + - * / operators")
 	for op: OperatorBase in session.operators_placed():
-		lines.append("  %s at %s facing %s" % [op.get_display_name(), pos_text(op.pos), GameTypes.dir_name(op.dir)])
+		lines.append("  %s at %s facing %s" % [op.get_id_name(), pos_text(op.pos), GameTypes.dir_name(op.dir)])
 	return "\n".join(lines)
 
 
@@ -1381,7 +1381,7 @@ static func describe_cell(session: GameSession, board: Node, pos: Vector2i) -> S
 
 	var op: OperatorBase = session.get_operator(pos)
 	if op != null:
-		lines.append("operator: %s [%s] facing %s" % [op.get_display_name(), op.get_symbol(), GameTypes.dir_name(op.dir)])
+		lines.append("operator: %s [%s] facing %s" % [op.get_id_name(), op.get_symbol(), GameTypes.dir_name(op.dir)])
 	var source: LevelData.SourceDef = grid.source_at(pos)
 	if source != null:
 		var next_count: int = 0
@@ -1538,7 +1538,7 @@ static func ranges_text(session: GameSession) -> String:
 	var lines: PackedStringArray = PackedStringArray()
 	for op: OperatorBase in ops:
 		var cells: Array[Vector2i] = operator_range(session.grid, op)
-		var line: String = "%s [%s] at %s facing %s: " % [op.get_display_name(), op.get_symbol(), pos_text(op.pos), GameTypes.dir_name(op.dir)]
+		var line: String = "%s [%s] at %s facing %s: " % [op.get_id_name(), op.get_symbol(), pos_text(op.pos), GameTypes.dir_name(op.dir)]
 		if cells.size() <= 1:
 			line += "output blocked at once"
 		else:
@@ -1553,7 +1553,7 @@ static func ranges_text(session: GameSession) -> String:
 static func _range_end_text(grid: GridManager, op: OperatorBase, cells: Array[Vector2i]) -> String:
 	var last: Vector2i = cells[cells.size() - 1]
 	if last != op.pos and grid.has_operator(last):
-		return "into the %s" % grid.get_operator(last).get_display_name()
+		return "into the %s" % grid.get_operator(last).get_id_name()
 	if grid.cell_kind(last) == GameTypes.CellKind.COLLECTOR:
 		return "into collector %d" % grid.collector_index_at(last)
 	var beyond: Vector2i = last + op.dir
@@ -1646,12 +1646,12 @@ static func particle_track(result: TurnResult, id: int) -> Dictionary:
 					next_id = chain[link + 1]
 				var ended: bool = next_id == current and removed.has(current)
 				stops.append({"pos": op_pos, "op": op_type, "kind": action, "from_id": current, "to_id": -1 if ended else next_id})
-				var line: String = "%s [%s] at %s: %s" % [GameTypes.op_name(op_type), GameTypes.op_symbol(op_type), pos_text(op_pos), action]
+				var line: String = "%s [%s] at %s: %s" % [GameTypes.op_id_name(op_type), GameTypes.op_symbol(op_type), pos_text(op_pos), action]
 				if next_id != current:
 					line += ", #%d became #%d" % [current, next_id]
 				elif ended:
 					line += ", #%d is gone" % current
-					fate = "removed (%s) by the %s at %s" % [action, GameTypes.op_name(op_type), pos_text(op_pos)]
+					fate = "removed (%s) by the %s at %s" % [action, GameTypes.op_id_name(op_type), pos_text(op_pos)]
 				var snapshot: Dictionary = _output_snapshot(event, next_id)
 				if not snapshot.is_empty():
 					var out_type: int = snapshot["type"]

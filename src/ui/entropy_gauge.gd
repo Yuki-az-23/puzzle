@@ -1,7 +1,7 @@
 extends Control
 ## The entropy gauge (spec 6.1): a CHAOS bar growing from the left and an
 ## ORDER bar growing from the right that meet at the current chaos value, with
-## the equilibrium zone as a green band, the overload / stasis thresholds as
+## the Equilibrium zone as a green band, the Overlord / Basis thresholds as
 ## ticks, and numeric labels. Hidden by the HUD on levels without entropy.
 ##
 ##     const EntropyGauge := preload("res://src/ui/entropy_gauge.gd")
@@ -33,6 +33,7 @@ extends Control
 ##   edits is not read out step by step. configure() starts silently.
 
 const GameTypes := preload("res://src/systems/game_types.gd")
+const Names := preload("res://src/systems/names.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const EntropyManager := preload("res://src/systems/entropy_manager.gd")
@@ -158,7 +159,7 @@ func get_predicted() -> float:
 	return _predicted
 
 
-## True when the shown value is inside the equilibrium zone.
+## True when the shown value is inside the Equilibrium zone.
 func in_equilibrium() -> bool:
 	return _target >= equilibrium_min and _target <= equilibrium_max
 
@@ -271,11 +272,11 @@ func _announce_current() -> void:
 	var text: String = "Chaos %d percent, " % roundi(_target)
 	match direction:
 		EntropyMood.PUSH_ORDER:
-			text += "above the equilibrium zone. More order needed."
+			text += "above the Equilibrium zone. More order needed."
 		EntropyMood.PUSH_CHAOS:
-			text += "below the equilibrium zone. More chaos needed."
+			text += "below the Equilibrium zone. More chaos needed."
 		_:
-			text += "back inside the equilibrium zone."
+			text += "back inside the Equilibrium zone."
 	_say(text)
 
 
@@ -289,11 +290,11 @@ func _announce_predicted() -> void:
 	var text: String = "After this pulse chaos would be %d percent, " % roundi(_predicted)
 	match direction:
 		EntropyMood.PUSH_ORDER:
-			text += "above the equilibrium zone. More order needed."
+			text += "above the Equilibrium zone. More order needed."
 		EntropyMood.PUSH_CHAOS:
-			text += "below the equilibrium zone. More chaos needed."
+			text += "below the Equilibrium zone. More chaos needed."
 		_:
-			text += "inside the equilibrium zone."
+			text += "inside the Equilibrium zone."
 	_say(text)
 
 
@@ -307,14 +308,15 @@ func _say(text: String) -> void:
 
 
 func _update_accessibility() -> void:
-	var state: String = "Inside the equilibrium zone." if in_equilibrium() else "Outside the equilibrium zone."
+	var state: String = "Inside the Equilibrium zone." if in_equilibrium() else "Outside the Equilibrium zone."
 	accessibility_name = describe()
 	var description: String = state
 	if balance_hints:
 		if not is_nan(_predicted):
 			description += " After this pulse: chaos %d percent." % roundi(_predicted)
 		description += " " + advice_text(advice())
-	accessibility_description = "%s Overload at %d, stasis at %d." % [description, roundi(overload_threshold), roundi(stagnation_threshold)]
+	accessibility_description = "%s %s at %d and above, %s at %d and below." % [
+		description, Names.OVERLORD, roundi(overload_threshold), Names.BASIS, roundi(stagnation_threshold)]
 
 
 func _draw() -> void:
@@ -364,7 +366,7 @@ func _draw() -> void:
 		draw_rect(chaos_rect, UiStyle.color(&"text.primary"), false, 2.0)
 		draw_rect(order_rect, UiStyle.color(&"text.primary"), false, 2.0)
 
-	# Threshold ticks: overload (red) and stasis (grey).
+	# Threshold ticks: Overlord (red) and Basis (grey).
 	var overload_x: float = width * overload_threshold / GameTypes.CHAOS_MAX
 	var stasis_x: float = width * stagnation_threshold / GameTypes.CHAOS_MAX
 	var tick_top: float = top - 4.0

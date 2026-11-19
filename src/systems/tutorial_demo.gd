@@ -25,12 +25,13 @@ extends RefCounted
 ##   operate_word(event)  the word shown next to an operator that acted, the
 ##               same in the animation and in the still picture.
 ##   outcome, gauge_note()  how the miniature level ended and the line under
-##               its gauge ("Chaos 56 to 74: overload").
+##               its gauge ("Chaos 56 to 74: Overlord").
 ##   problems    why the demo could not be played as written (an action that
 ##               cannot be applied, a cue that never happens). Empty when fine;
 ##               checked for every level by the unit tests and the verifier.
 
 const GameTypes := preload("res://src/systems/game_types.gd")
+const Names := preload("res://src/systems/names.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
 const TutorialData := preload("res://src/levels/tutorial_data.gd")
 const GameSession := preload("res://src/systems/game_session.gd")
@@ -128,12 +129,12 @@ var problems: PackedStringArray = PackedStringArray()
 var entropy_enabled: bool = false
 ## The gauge at the start of the demo (thresholds and starting chaos).
 var entropy: EntropyManager = null
-## Chaos when the demo is over, and whether that is inside the equilibrium zone.
+## Chaos when the demo is over, and whether that is inside the Equilibrium zone.
 var chaos_end: float = 0.0
 var in_zone: bool = true
 ## How the miniature level ended (GameSession.outcome): &"" while it would
 ## go on, else &"win", &"overload", &"stasis" or &"incomplete". A demo about
-## the gauge shows "overload" / "frozen" from this.
+## the gauge shows "Overlord" / "Basis" from this.
 var outcome: StringName = &""
 
 ## The cue that was found (one of TutorialData.CUES, never CUE_AUTO).
@@ -247,19 +248,19 @@ func describe() -> String:
 		if not parts.is_empty():
 			sentences.append(prefix + " ".join(parts))
 	if entropy_enabled and demo.pulse and entropy != null:
-		sentences.append("Chaos goes from %d to %d percent, %s the equilibrium zone of %d to %d." % [
+		sentences.append("Chaos goes from %d to %d percent, %s the Equilibrium zone of %d to %d." % [
 			roundi(entropy.chaos), roundi(chaos_end), "inside" if in_zone else "outside",
 			roundi(entropy.equilibrium_min), roundi(entropy.equilibrium_max)])
 		match outcome:
 			GameTypes.OUTCOME_OVERLOAD:
-				sentences.append("That is too much chaos: the grid overloads.")
+				sentences.append("%s: chaos rules, and the level is lost." % Names.ENDING_OVERLORD)
 			GameTypes.OUTCOME_STASIS:
-				sentences.append("That is too little chaos: the grid freezes.")
+				sentences.append("%s: the board is all order, and the level is lost." % Names.ENDING_BASIS)
 	return " ".join(sentences)
 
 
 ## What the gauge shows under a demo once it is over: "Chaos 50 to 59:
-## inside the zone", "... outside the zone", "... overload" or "... frozen".
+## inside the zone", "... outside the zone", "... Overlord" or "... Basis".
 ## "" when the demo has no gauge or does not pulse.
 func gauge_note() -> String:
 	if not entropy_enabled or entropy == null or demo == null or not demo.pulse:
@@ -267,9 +268,9 @@ func gauge_note() -> String:
 	var verdict: String = "inside the zone" if in_zone else "outside the zone"
 	match outcome:
 		GameTypes.OUTCOME_OVERLOAD:
-			verdict = "overload"
+			verdict = Names.OVERLORD
 		GameTypes.OUTCOME_STASIS:
-			verdict = "frozen"
+			verdict = Names.BASIS
 	return "Chaos %d to %d: %s" % [roundi(entropy.chaos), roundi(chaos_end), verdict]
 
 
@@ -559,8 +560,8 @@ static func _action_sentence(action: Dictionary) -> String:
 	var op_name: String = GameTypes.op_name(op_type)
 	match op:
 		"place":
-			return "%s %s is placed on %s, facing %s." % [
-				"An" if op_name.left(1) == "A" else "A", op_name, _where(cell), GameTypes.dir_name(dir)]
+			return "%s is placed on %s, facing %s." % [
+				Names.with_article(op_type).capitalize(), _where(cell), GameTypes.dir_name(dir)]
 		"rotate":
 			return "The %s on %s is turned to face %s." % [op_name, _where(cell), GameTypes.dir_name(dir)]
 		"move":

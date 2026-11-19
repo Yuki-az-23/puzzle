@@ -45,7 +45,7 @@ extends SceneTree
 ## the rail stays on screen (UiStyle.SIZE_RAIL_MAX wide at 1280x720; at
 ## 960x540 at least COMPACT_RAIL_MIN and at most SIZE_RAIL_MAX), and the info block follows the focus (focus on
 ## the collector list scrolls it into view); level 25 also at 1280x720,
-## where "Lv 25: The Operator Matrix" is elided and its tooltip must carry it.
+## where a name too long for the rail is elided and its tooltip must carry it.
 ## The rewind buttons (spec 15.19) are part of all of this: RewindButton and
 ## RewindFirstButton count as essential and as fixed controls in every check
 ## above, and on every level at both sizes, while planning, during the replay
@@ -540,7 +540,7 @@ func _check_long_status(board: Control, label: String, bottom: float, level: Lev
 	var hud: Control = _hud(board)
 	var status: Label = _part(hud, "Status") as Label
 	var saved: String = status.text
-	hud.call("set_status", "Subtractor placed on row 12, column 12, facing right. 9 left. Tap it or press R to rotate.")
+	hud.call("set_status", "Prism placed on row 12, column 12, facing right. 9 left. Tap it or press R to rotate.")
 	await _frames(2)
 	var shown: int = status.get_visible_line_count()
 	_check(shown >= 1 and shown <= 2, "%s: a placement message takes one or two lines (%d)" % [label, shown])

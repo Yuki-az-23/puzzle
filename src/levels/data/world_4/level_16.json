@@ -3,11 +3,11 @@
   "number": 16,
   "name": "Break It Down",
   "world": 4,
-  "intro": "New operator: the Divider. It breaks a particle into pieces of density 2, and every second piece shifts to the next colour (red becomes blue). Extra pieces add chaos, and this grid starts too calm to win without them.",
-  "hint": "Turn each cluster to the collector on its side of the wall. Whole clusters barely warm the gauge, so the Divider must break one of them. For the best score, move the Divider to the side where the next cluster comes from.",
+  "intro": "New operator: Prism [/]. It breaks a particle into pieces of density 2, and every second piece shifts to the next colour (red becomes blue). Extra pieces add chaos, and this grid starts too calm to win without them.",
+  "hint": "Turn each cluster to the collector on its side of the wall. Whole clusters barely warm the gauge, so the Prism must break one of them. For the best score, move the Prism to the side where the next cluster comes from.",
   "tutorial": [
     {
-      "caption": "The [divider:Divider] | breaks it into 2s",
+      "caption": "The [divider:Prism] | breaks it into 2s",
       "demo": {
         "grid_size": [5, 3],
         "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 6}],

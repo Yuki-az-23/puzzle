@@ -110,6 +110,7 @@ extends RefCounted
 ## Hints are free (spec 15.17): nothing here touches score or stars.
 
 const GameTypes := preload("res://src/systems/game_types.gd")
+const Names := preload("res://src/systems/names.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
 const GameSession := preload("res://src/systems/game_session.gd")
 const TurnResult := preload("res://src/systems/turn_result.gd")
@@ -301,7 +302,7 @@ static func next_tier(p_plan: Dictionary, tier: int) -> int:
 
 
 ## The short screen-reader sentence for `tier` of `p_plan`, e.g.
-## "Hint: row 3, column 5, a Multiplier facing right."
+## "Hint: row 3, column 5, an Echo facing right."
 static func describe(p_plan: Dictionary, tier: int) -> String:
 	match tier:
 		TIER_SOLVED:
@@ -856,5 +857,4 @@ static func _path_text(path: Dictionary) -> String:
 
 
 static func _with_article(op_type: int) -> String:
-	var name: String = GameTypes.op_name(op_type)
-	return "%s %s" % ["an" if "AEIOU".contains(name.substr(0, 1)) else "a", name]
+	return Names.with_article(op_type)

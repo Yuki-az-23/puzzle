@@ -892,7 +892,7 @@ func _test_keyboard_input() -> void:
 		var op: OperatorBase = session.get_operator(cell)
 		_check(op != null and op.type == op_type, "Enter places the armed operator on the cursor cell")
 		var cell_name: String = _grid_cell(board, cell).accessibility_name
-		_check(cell_name == "%s operator, row %d, column %d" % [op_name, cell.y + 1, cell.x + 1], "the cell now reads '%s'" % cell_name)
+		_check(cell_name == "%s, operator, row %d, column %d" % [GameTypes.Names.spoken(op_type), cell.y + 1, cell.x + 1], "the cell now reads '%s'" % cell_name)
 		_key(KEY_R)
 		op = session.get_operator(cell)
 		_check(op != null and op.dir == GameTypes.DIR_DOWN, "R rotates it")
@@ -1674,7 +1674,7 @@ func _test_failed_outcomes() -> void:
 		board.call("skip_replay")
 		_check(session.outcome == wanted and board.call("is_ending"), "level %d: forced %s ends the level" % [n, wanted])
 		var label: Label = board.get_node("Flash/FlashLabel") as Label
-		var banner: String = "SYSTEM BREACH" if wanted == GameTypes.OUTCOME_OVERLOAD else "STASIS"
+		var banner: String = "OVERLORD" if wanted == GameTypes.OUTCOME_OVERLOAD else "BASIS"
 		_check(board.get_node("Flash").visible and label.text == banner, "level %d: the '%s' flash is shown" % [n, banner])
 		_check(_saves.call("get_stars", n) == stars_before and _saves.call("get_best_score", n) == best_before, "level %d: a failure is not recorded" % n)
 		# The banner ends on its own and the board moves on.

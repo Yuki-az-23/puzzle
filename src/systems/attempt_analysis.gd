@@ -59,6 +59,7 @@ extends RefCounted
 ## the result comes from the attempt itself or from the level's collectors.
 
 const GameTypes := preload("res://src/systems/game_types.gd")
+const Names := preload("res://src/systems/names.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
 const GameSession := preload("res://src/systems/game_session.gd")
 const MissedPattern := preload("res://src/systems/missed_pattern.gd")
@@ -103,8 +104,8 @@ const PATTERN_MISTAKE_KINDS: Dictionary = {
 const KIND_LABELS: Dictionary = {
 	"collector": "Collector short",
 	"required_combo": "Required combo missing",
-	"overload": "Overload",
-	"stasis": "Stasis",
+	"overload": Names.OVERLORD,
+	"stasis": Names.BASIS,
 	"balance": "Chaos out of balance",
 	"wall": "Hit a wall",
 	"exit": "Left the grid",
@@ -638,32 +639,38 @@ static func _finish_text(level: LevelData, item: Dictionary, points_to_next: int
 			if lost_on_way > 0:
 				try_text = "It needs %d more density, and %d density of a type it accepts was lost on the way: fix the losses listed here first." % [count, lost_on_way]
 			else:
-				try_text = "It needs %d more density: route more particles of a type it accepts there, or merge them with an Adder [+] on the way." % count
+				try_text = "It needs %d more density: route more particles of a type it accepts there, or merge them with %s on the way." % [count, _with_article(GameTypes.OpType.ADDER)]
 			note = "This collector received %d of %d density." % [int(data["delivered"]), int(data["required"])]
 		KIND_REQUIRED:
 			var combo: Dictionary = GameTypes.combo_by_id(StringName(str(data["combo"])))
 			what = "This level needs %s, and it was never triggered." % str(combo.get("name", data["combo"]))
 			try_text = "One particle has to pass %s, in that order." % _sequence_text(combo.get("sequence", []))
 		KIND_OVERLOAD:
-			what = "Chaos reached %s at the end of turn %d, at or past the overload limit of %s, so the level stopped." % [
-				_percent(float(data["chaos"])), _first_turn(item), _percent(float(data["limit"]))]
-			try_text = "Lose fewer particles and use fewer Multipliers [*] and Dividers [/] before then; collecting, merging and resolving lower chaos."
+			what = "%s: chaos was at %s at the end of turn %d, and %s begins at %s, so the level stopped." % [
+				Names.ENDING_OVERLORD, _percent(float(data["chaos"])), _first_turn(item), Names.OVERLORD, _percent(float(data["limit"]))]
+			try_text = "Lose fewer particles and use fewer %s and %s before then; collecting, merging and resolving lower chaos." % [
+				Names.signed_plural(GameTypes.OpType.MULTIPLIER), Names.signed_plural(GameTypes.OpType.DIVIDER)]
 		KIND_STASIS:
-			what = "Chaos fell to %s at the end of turn %d, at or below the stasis limit of %s, so the level stopped." % [
-				_percent(float(data["chaos"])), _first_turn(item), _percent(float(data["limit"]))]
-			try_text = "Keep some energy in the grid: fewer Adders [+] and Subtractors [-], or a Multiplier [*] or Divider [/] somewhere."
+			what = "%s: chaos was down to %s at the end of turn %d, and %s begins at %s, so the level stopped." % [
+				Names.ENDING_BASIS, _percent(float(data["chaos"])), _first_turn(item), Names.BASIS, _percent(float(data["limit"]))]
+			try_text = "Keep some energy in the grid: fewer %s and %s, or %s or %s somewhere." % [
+				Names.signed_plural(GameTypes.OpType.ADDER), Names.signed_plural(GameTypes.OpType.SUBTRACTOR),
+				_with_article(GameTypes.OpType.MULTIPLIER), _with_article(GameTypes.OpType.DIVIDER)]
 		KIND_BALANCE:
 			var side: String = data["side"]
 			if bool(data.get("final", false)):
-				what = "The last turn ended with chaos at %s, %s the equilibrium zone of %s to %s, so the level could not be won." % [
+				what = "The last turn ended with chaos at %s, %s the Equilibrium zone of %s to %s, so the level could not be won." % [
 					_percent(float(data["chaos"])), side, _percent(level.equilibrium_min), _percent(level.equilibrium_max)]
 			else:
-				what = "Chaos ended %s the equilibrium zone (%s to %s) %s, reaching %s." % [
+				what = "Chaos ended %s the Equilibrium zone (%s to %s) %s, reaching %s." % [
 					side, _percent(level.equilibrium_min), _percent(level.equilibrium_max), on_turns, _percent(float(data["chaos"]))]
 			if side == "above":
-				try_text = "Lower chaos: collect more, lose fewer, and merge with an Adder [+] or resolve with a Subtractor [-]."
+				try_text = "Lower chaos: collect more, lose fewer, and merge with %s or resolve with %s." % [
+					_with_article(GameTypes.OpType.ADDER), _with_article(GameTypes.OpType.SUBTRACTOR)]
 			else:
-				try_text = "Raise chaos: fewer Adders [+] and Subtractors [-], or add a Multiplier [*] or a Divider [/]."
+				try_text = "Raise chaos: fewer %s and %s, or add %s or %s." % [
+					Names.signed_plural(GameTypes.OpType.ADDER), Names.signed_plural(GameTypes.OpType.SUBTRACTOR),
+					_with_article(GameTypes.OpType.MULTIPLIER), _with_article(GameTypes.OpType.DIVIDER)]
 		KIND_WALL:
 			what = "%s ran into a wall after %s %s." % [_particles(count, int(data["density"])), place, on_turns]
 			try_text = "Place or turn an operator on that path so they bend before the wall."
@@ -700,7 +707,7 @@ static func _finish_text(level: LevelData, item: Dictionary, points_to_next: int
 				_with_article(int(data["next_op"])) if missing == 1 else "the rest of the sequence, starting with %s," % _with_article(int(data["next_op"])),
 				combo_name, int(combo_info.get("multiplier", 1)), int(combo_info.get("bonus", 0))]
 			if int(data["next_op"]) == GameTypes.OpType.ADDER:
-				try_text += " An Adder only counts when two or more particles of one type reach it together."
+				try_text += " %s only counts when two or more particles of one type reach it together." % Names.with_article(GameTypes.OpType.ADDER).capitalize()
 			note = "After this operator %s stopped %s short of %s %s." % [_plural(count, "particle", "particles"), short, combo_name, on_turns]
 		KIND_COMBO:
 			var missed: Dictionary = GameTypes.combo_by_id(StringName(str(data["combo"])))
@@ -710,9 +717,9 @@ static func _finish_text(level: LevelData, item: Dictionary, points_to_next: int
 		KIND_PERFECT:
 			var why: String = "particles were lost" if str(data["why"]) == "lost" else "nothing was collected"
 			what = "No perfect-turn bonus %s (+%d each): %s." % [on_turns, GameTypes.PERFECT_TURN_BONUS, why]
-			try_text = "A turn with at least one collection, no losses and chaos in the equilibrium zone earns +%d." % GameTypes.PERFECT_TURN_BONUS
+			try_text = "A turn with at least one collection, no losses and chaos in the Equilibrium zone earns +%d." % GameTypes.PERFECT_TURN_BONUS
 		KIND_NEAR_MISS:
-			what = "Chaos ended at %s, not within %d of an edge of the equilibrium zone (%s to %s), so the near-miss bonus (+%d) was missed." % [
+			what = "Chaos ended at %s, not within %d of an edge of the Equilibrium zone (%s to %s), so the near-miss bonus (+%d) was missed." % [
 				_percent(float(data["chaos"])), roundi(GameTypes.NEAR_MISS_MARGIN), _percent(level.equilibrium_min),
 				_percent(level.equilibrium_max), GameTypes.NEAR_MISS_BONUS]
 			try_text = "On the last turn, finish with chaos just inside the zone: within %d of either edge." % roundi(GameTypes.NEAR_MISS_MARGIN)
@@ -824,13 +831,11 @@ static func _percent(value: float) -> String:
 
 
 static func _op_text(op_type: int) -> String:
-	return "%s [%s]" % [GameTypes.op_name(op_type), GameTypes.op_symbol(op_type)]
+	return Names.signed(op_type)
 
 
 static func _with_article(op_type: int) -> String:
-	var name: String = GameTypes.op_name(op_type)
-	var article: String = "an" if "AEIOU".contains(name.substr(0, 1)) else "a"
-	return "%s %s" % [article, _op_text(op_type)]
+	return Names.signed_with_article(op_type)
 
 
 static func _sequence_text(sequence: Array) -> String:

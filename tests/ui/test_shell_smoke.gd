@@ -371,7 +371,8 @@ func _test_startup() -> void:
 
 func _test_title() -> void:
 	_section("title screen")
-	_check(_label_text("Title") == "The Operator Matrix", "the game name is shown")
+	_check(_label_text("Title") == "Equilibrium", "the game name is shown")
+	_check(_label_text("Subtitle") == "Quantum Equilibrium State of Notion", "the subtitle is shown under it")
 	_check(not _label_text("Pitch").is_empty(), "a pitch line is shown")
 	_check(_focus_name() == "PlayButton", "initial focus is on Play (got %s)" % _focus_name())
 	for button_name: String in ["PlayButton", "LevelSelectButton", "SettingsButton", "QuitButton"]:
@@ -952,13 +953,13 @@ func _test_key_hints() -> void:
 		if tip != null:
 			tip.free()
 		var adder_tip: Control = adder.call(&"_make_custom_tooltip", adder.tooltip_text) as Control if adder != null else null
-		_check(adder_tip != null and str(adder_tip.accessibility_name).begins_with("Adder U:"), "the tray tooltip draws its key as a keycap (%s)" % (adder_tip.accessibility_name if adder_tip != null else "none"))
+		_check(adder_tip != null and str(adder_tip.accessibility_name).begins_with("Kin [+] U:"), "the tray tooltip draws its key as a keycap (%s)" % (adder_tip.accessibility_name if adder_tip != null else "none"))
 		if adder_tip != null:
 			adder_tip.free()
 		_check(hint != null and hint.text == "Hint" and not hint.accessibility_description.contains("Shortcut"), "an action without a key shows none (%s)" % (hint.text if hint != null else ""))
 		_check(restart != null and restart.accessibility_description.ends_with("Shortcut: F5."), "Restart names F5")
 		_check(menu != null and menu.accessibility_description.ends_with("Shortcut: Escape."), "Menu names Escape")
-		_check(adder != null and adder.tooltip_text.begins_with("Adder (U)") and adder.accessibility_description.ends_with("Shortcut: key U."), "the tray names the key that arms the Adder (%s)" % (adder.tooltip_text if adder != null else ""))
+		_check(adder != null and adder.tooltip_text.begins_with("Kin [+] (U)") and adder.accessibility_description.ends_with("Shortcut: key U."), "the tray names the key that arms the Adder (%s)" % (adder.tooltip_text if adder != null else ""))
 		var board: Control = _screen() as Control
 		_check(board.accessibility_description.ends_with("Arrow keys or I J K L move between cells."), "the board says what moves the cursor (%s)" % board.accessibility_description)
 		# A level text names keys with tokens; the board fills them in.
@@ -1182,13 +1183,13 @@ func _test_level_complete() -> void:
 
 	_section("level complete: overload")
 	var overload: Dictionary = {
-		"level_number": 9, "level_name": "Test Overload", "outcome": &"overload", "won": false, "score": 120, "stars": 0,
+		"level_number": 9, "level_name": "Test Overlord", "outcome": &"overload", "won": false, "score": 120, "stars": 0,
 		"turns_played": 2, "turns_total": 5, "chaos": 97.0, "entropy_enabled": true, "lost_total": 4,
 		"collected_total": 1, "turn_scores": [120, 0], "zones": [], "combos": [], "missing_required_combos": [],
 	}
 	await _navigate(&"level_complete", _complete_params(9, overload))
 	_check_screen(&"level_complete", "LevelComplete")
-	_check(_label_text("Heading") == "Overload", "the heading reads 'Overload'")
+	_check(_label_text("Heading") == "Overlord", "the heading reads 'Overlord'")
 	_check(_label_text("Reason1").contains("97%") and _label_text("Reason1").contains("turn 2 of 5"), "it gives the chaos value and the turn (%s)" % _label_text("Reason1"))
 	_check(_find("Tip1") != null and _find("RetryButton") != null and _find("NextButton") == null, "tips, Retry, no Next level")
 
@@ -1199,7 +1200,7 @@ func _test_level_complete() -> void:
 	stasis["lost_total"] = 0
 	await _navigate(&"level_complete", _complete_params(9, stasis))
 	_check_screen(&"level_complete", "LevelComplete")
-	_check(_label_text("Heading") == "Stasis", "the heading reads 'Stasis'")
+	_check(_label_text("Heading") == "Basis", "the heading reads 'Basis'")
 	_check(_label_text("Reason1").contains("3%"), "it gives the chaos value (%s)" % _label_text("Reason1"))
 	_check(_find("Tip1") != null and _find("NextButton") == null, "tips, no Next level")
 

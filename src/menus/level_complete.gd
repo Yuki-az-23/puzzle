@@ -236,6 +236,7 @@ const Shell := preload("res://src/main/main.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
 const GameTypes := preload("res://src/systems/game_types.gd")
+const Names := preload("res://src/systems/names.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
 const MistakePictogram := preload("res://src/ui/mistake_pictogram.gd")
 const WaveClock := preload("res://src/systems/wave_clock.gd")
@@ -648,31 +649,39 @@ static func explain_failure(p_outcome: StringName, p_summary: Dictionary, limits
 	var overload_at: float = _number(limits, "overload_threshold", GameTypes.DEFAULT_OVERLOAD_THRESHOLD)
 	var stasis_at: float = _number(limits, "stagnation_threshold", GameTypes.DEFAULT_STAGNATION_THRESHOLD)
 	var when: String = "at the end of a turn"
+	# The operators as the texts below name them: "a Kin [+]", "an Echo [*]".
+	var kin: String = Names.signed_with_article(GameTypes.OpType.ADDER)
+	var tide: String = Names.signed_with_article(GameTypes.OpType.SUBTRACTOR)
+	var echo: String = Names.signed_with_article(GameTypes.OpType.MULTIPLIER)
+	var prism: String = Names.signed_with_article(GameTypes.OpType.DIVIDER)
+	var fewer_kin: String = Names.plural(GameTypes.OpType.ADDER)
+	var fewer_tides: String = Names.plural(GameTypes.OpType.SUBTRACTOR)
 	if turns_played > 0 and turns_total > 0:
 		when = "when turn %d of %d ended" % [turns_played, turns_total]
 
 	match p_outcome:
 		GameTypes.OUTCOME_OVERLOAD:
-			heading = "Overload"
-			lead = "Chaos took over the grid, so the level ended early."
+			heading = Names.OVERLORD
+			lead = "%s: chaos rules, so the level ended early." % Names.ENDING_OVERLORD
 			if has_chaos:
-				reasons.append("Chaos was at %s %s. The level fails as soon as chaos is %s or higher at the end of a turn." % [_percent(chaos), when, _percent(overload_at)])
+				reasons.append("Chaos was at %s %s. %s begins at %s: the level is lost as soon as chaos is that high at the end of a turn." % [_percent(chaos), when, Names.OVERLORD, _percent(overload_at)])
 			else:
-				reasons.append("Chaos reached the overload limit of %s at the end of a turn." % _percent(overload_at))
+				reasons.append("Chaos was at %s or higher at the end of a turn, and that is where %s begins." % [_percent(overload_at), Names.OVERLORD])
 			if lost > 0:
 				reasons.append("%s lost on the way. Every lost particle adds chaos." % _plural(lost, "particle was", "particles were"))
-			tips.append("Chaos rises with every particle that is emitted, lost, copied by a Multiplier [*] or split by a Divider [/].")
-			tips.append("Chaos falls when particles are collected, merged by an Adder [+] or resolved by a Subtractor [-].")
-			tips.append("Try guiding more particles into a collector, or place a Subtractor after a Multiplier so the copies are resolved again.")
+			tips.append("Chaos rises with every particle that is emitted, lost, copied by %s or split by %s." % [echo, prism])
+			tips.append("Chaos falls when particles are collected, merged by %s or resolved by %s." % [kin, tide])
+			tips.append("Try guiding more particles into a collector, or place %s after %s so the copies are resolved again." % [
+				Names.with_article(GameTypes.OpType.SUBTRACTOR), Names.with_article(GameTypes.OpType.MULTIPLIER)])
 		GameTypes.OUTCOME_STASIS:
-			heading = "Stasis"
-			lead = "The grid froze in too much order, so the level ended early."
+			heading = Names.BASIS
+			lead = "%s: the board is all order, so the level ended early." % Names.ENDING_BASIS
 			if has_chaos:
-				reasons.append("Chaos was at %s %s. The level fails as soon as chaos is %s or lower at the end of a turn." % [_percent(chaos), when, _percent(stasis_at)])
+				reasons.append("Chaos was at %s %s. %s begins at %s: the level is lost as soon as chaos is that low at the end of a turn." % [_percent(chaos), when, Names.BASIS, _percent(stasis_at)])
 			else:
-				reasons.append("Chaos fell to the stasis limit of %s at the end of a turn." % _percent(stasis_at))
-			tips.append("Collecting particles, merging them with an Adder [+] and resolving them with a Subtractor [-] all lower chaos.")
-			tips.append("Keep some energy in the grid: use fewer Adders and Subtractors, or add a Multiplier [*] or a Divider [/], which raise chaos.")
+				reasons.append("Chaos was at %s or lower at the end of a turn, and that is where %s begins." % [_percent(stasis_at), Names.BASIS])
+			tips.append("Collecting particles, merging them with %s and resolving them with %s all lower chaos." % [kin, tide])
+			tips.append("Keep some energy in the grid: use fewer %s and %s, or add %s or %s, which raise chaos." % [fewer_kin, fewer_tides, echo, prism])
 		_:
 			if turns_total > 0:
 				lead = "All %s were played, but not every goal was met." % _plural(turns_total, "turn", "turns")
@@ -693,7 +702,7 @@ static func explain_failure(p_outcome: StringName, p_summary: Dictionary, limits
 						_describe_zone(zone), int(_number(zone, "delivered", 0.0)), int(_number(zone, "required", 0.0)),
 					])
 			if zone_missed:
-				tips.append("Check that particles reach each collector and that it accepts their type. A collector counts density, so merging particles with an Adder [+] before they arrive loses nothing.")
+				tips.append("Check that particles reach each collector and that it accepts their type. A collector counts density, so merging particles with %s before they arrive loses nothing." % kin)
 			var missing: Variant = p_summary.get("missing_required_combos", [])
 			if missing is Array:
 				var missing_list: Array = missing
@@ -708,11 +717,11 @@ static func explain_failure(p_outcome: StringName, p_summary: Dictionary, limits
 						str(combo.get("name", combo_id)), _sequence_text(sequence),
 					])
 			if has_chaos and chaos > zone_max:
-				reasons.append("Chaos ended at %s, above the equilibrium zone of %s to %s." % [_percent(chaos), _percent(zone_min), _percent(zone_max)])
-				tips.append("Lower chaos before the last turn ends: collect more particles, merge with an Adder [+] or resolve with a Subtractor [-].")
+				reasons.append("Chaos ended at %s, above the Equilibrium zone of %s to %s." % [_percent(chaos), _percent(zone_min), _percent(zone_max)])
+				tips.append("Lower chaos before the last turn ends: collect more particles, merge with %s or resolve with %s." % [kin, tide])
 			elif has_chaos and chaos < zone_min:
-				reasons.append("Chaos ended at %s, below the equilibrium zone of %s to %s." % [_percent(chaos), _percent(zone_min), _percent(zone_max)])
-				tips.append("Raise chaos before the last turn ends: use fewer Adders and Subtractors, or add a Multiplier [*] or a Divider [/].")
+				reasons.append("Chaos ended at %s, below the Equilibrium zone of %s to %s." % [_percent(chaos), _percent(zone_min), _percent(zone_max)])
+				tips.append("Raise chaos before the last turn ends: use fewer %s and %s, or add %s or %s." % [fewer_kin, fewer_tides, echo, prism])
 			if lost > 0 and zone_missed:
 				reasons.append("%s lost instead of collected." % _plural(lost, "particle was", "particles were"))
 			if reasons.is_empty():
@@ -964,7 +973,7 @@ func _build_win(summary_body: VBoxContainer, mistakes_body: VBoxContainer) -> vo
 		var save_node: Shell.SaveScript = Shell.saves()
 		var total: int = save_node.total_stars() if save_node != null else 0
 		var ending: Label = _wrapped(
-			"Equilibrium holds. You have balanced the whole Operator Matrix: all %d levels are complete, with %d of %d stars. Thank you for playing." % [last_level, total, last_level * 3],
+			"Equilibrium holds. You have balanced the whole board: all %d levels are complete, with %d of %d stars. Thank you for playing." % [last_level, total, last_level * 3],
 			UiStyle.LABEL_ACCENT)
 		ending.name = "Ending"
 		summary_body.add_child(ending)
@@ -1838,7 +1847,7 @@ static func _longest_word(label: Label) -> float:
 
 
 ## Shrinks the heading's type until its longest word fits the outcome column
-## (a narrow compact column at a large font scale), so "Overload" never
+## (a narrow compact column at a large font scale), so "Overlord" never
 ## breaks inside the word; never below MIN_TEXT_PX.
 func _fit_heading() -> void:
 	if _heading == null:
@@ -2504,11 +2513,11 @@ static func _describe_zone(zone: Dictionary) -> String:
 	return where
 
 
-## "Divider [/], then Adder [+], then Subtractor [-]".
+## "Prism [/], then Kin [+], then Tide [-]".
 static func _sequence_text(sequence: PackedInt32Array) -> String:
 	var parts: PackedStringArray = PackedStringArray()
 	for op_type: int in sequence:
-		parts.append("%s [%s]" % [GameTypes.op_name(op_type), GameTypes.op_symbol(op_type)])
+		parts.append(Names.signed(op_type))
 	return ", then ".join(parts)
 
 

@@ -18,14 +18,15 @@ extends Control
 ## Focusable (an info control of the HUD, after the score). accessibility_name
 ## reads every combo with its state, e.g. "Required combos: Perfect Loop,
 ## done; Quantum Collapse, not done yet."; the description and the tooltip
-## give the operator order each combo needs ("Perfect Loop: Adder, then
-## Subtractor."). Sizes follow the font scale, colours ThemePalette; call
+## give the operator order each combo needs ("Perfect Loop: Kin [+], then
+## Tide [-]."). Sizes follow the font scale, colours ThemePalette; call
 ## apply_theme() after a change. The height follows the width it is given.
 ## COMPACT (`compact`, set by the HUD's compact layout): the names at 12 px
 ## (UiStyle.MIN_TEXT_PX) and a COMPACT_GAP between entries, so the rows are
 ## shorter.
 
 const GameTypes := preload("res://src/systems/game_types.gd")
+const Names := preload("res://src/systems/names.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 
@@ -103,7 +104,7 @@ func describe() -> String:
 	return "Required combo%s: %s." % ["" if goals.size() == 1 else "s", "; ".join(parts)]
 
 
-## "Perfect Loop: Adder, then Subtractor." for every required combo.
+## "Perfect Loop: Kin [+], then Tide [-]." for every required combo.
 func recipe_text() -> String:
 	var lines: PackedStringArray = PackedStringArray()
 	for combo_id: StringName in goals:
@@ -111,7 +112,7 @@ func recipe_text() -> String:
 		var names: PackedStringArray = PackedStringArray()
 		var sequence: Array = combo.get("sequence", [])
 		for op_type: Variant in sequence:
-			names.append(GameTypes.op_name(int(op_type)))
+			names.append(Names.signed(int(op_type)))
 		lines.append("%s: %s." % [GameTypes.combo_name(combo_id), ", then ".join(names)])
 	return " ".join(lines)
 

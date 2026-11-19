@@ -3,15 +3,15 @@
   "number": 19,
   "name": "Hot and Cold",
   "world": 4,
-  "intro": "The gauge now fails at both ends: too much chaos overloads the grid, too little freezes it. The Multiplier heats, the Subtractor cools, and the Divider only turns particles that are too small to break. One arrangement will not do it all: swap two operators before the last pulse.",
-  "hint": "Cool the blue with the Subtractor and double the red with the Multiplier. The Subtractor halves blue density, so blue falls short: before the last pulse, which brings a single blue particle, move the Multiplier onto the blue path and let the Divider turn the red.",
+  "intro": "The gauge now has two ends that lose the level: rise to Overlord and chaos rules, fall into Basis and the board is all order. The Echo heats, the Tide cools, and the Prism only turns particles that are too small to break. One arrangement will not do it all: swap two operators before the last pulse.",
+  "hint": "Cool the blue with the Tide and double the red with the Echo. The Tide halves blue density, so blue falls short: before the last pulse, which brings a single blue particle, move the Echo onto the blue path and let the Prism turn the red.",
   "tutorial": [
     {
       "caption": "Two limits: | [chaos:too hot], [order:too cold]",
       "point": "gauge"
     },
     {
-      "caption": "The [subtractor:Subtractor] cools: | too cold [bad:freezes]",
+      "caption": "The [subtractor:Tide] cools: | too cold is [bad:Basis]",
       "cue": "end",
       "demo": {
         "grid_size": [5, 3],
@@ -22,7 +22,7 @@
       }
     },
     {
-      "caption": "The [multiplier:Multiplier] heats: | too hot [bad:overloads]",
+      "caption": "The [multiplier:Echo] heats: | too hot is [bad:Overlord]",
       "cue": "end",
       "demo": {
         "grid_size": [5, 3],
@@ -33,7 +33,7 @@
       }
     },
     {
-      "caption": "Too small? | A [divider:Divider] just turns it",
+      "caption": "Too small? | A [divider:Prism] just turns it",
       "demo": {
         "grid_size": [5, 3],
         "sources": [{"position": [0, 0], "type": "red", "direction": "right", "wave": [3]}],

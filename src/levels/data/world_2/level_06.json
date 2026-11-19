@@ -3,11 +3,11 @@
   "number": 6,
   "name": "Clean Cut",
   "world": 2,
-  "intro": "New operator: the Subtractor. It shatters particles of density 1 or 2 and turns density 3 or 4 into Refined particles, which score three times as much.",
-  "hint": "An Adder steers junk as well as reds. Read the wave before every pulse: the junk does not always come from the same side, and a merged pair is still too small to survive the Subtractor.",
+  "intro": "New operator: Tide [-]. It shatters particles of density 1 or 2 and turns density 3 or 4 into Refined particles, which score three times as much.",
+  "hint": "A Kin steers junk as well as reds. Read the wave before every pulse: the junk does not always come from the same side, and a merged pair is still too small to survive the Tide.",
   "tutorial": [
     {
-      "caption": "The [subtractor:Subtractor] | [bad:shatters] small particles",
+      "caption": "The [subtractor:Tide] | [bad:shatters] small particles",
       "demo": {
         "grid_size": [5, 3],
         "sources": [{"position": [0, 1], "type": "blue", "direction": "right", "density": 2}],
@@ -39,7 +39,7 @@
       }
     },
     {
-      "caption": "New junk lane: | move the [subtractor:Subtractor]",
+      "caption": "New junk lane: | move the [subtractor:Tide]",
       "cue": "place",
       "demo": {
         "grid_size": [5, 3],

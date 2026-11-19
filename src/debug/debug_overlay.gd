@@ -179,7 +179,7 @@ func toggle_console() -> void:
 	else:
 		if not _greeted:
 			_greeted = true
-			console.print_line("Operator Matrix debug console. 'help' lists the commands; Up/Down recall, Tab completes.", DebugConsole.KIND_INFO)
+			console.print_line("Equilibrium debug console. 'help' lists the commands; Up/Down recall, Tab completes.", DebugConsole.KIND_INFO)
 		console.open()
 
 

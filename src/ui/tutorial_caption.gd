@@ -8,7 +8,7 @@ extends Control
 ##     caption.reveal_segment(1)     # part 2 (after "|"), when the cue happens
 ##
 ## - A plain word is drawn in the text colour.
-## - An emphasised word ("[adder:Adder]") is drawn in the colour of the thing
+## - An emphasised word ("[adder:Kin]") is drawn in the colour of the thing
 ##   it names, with a small picture of that thing in front of it and a line
 ##   under it, so it never relies on colour alone (spec 14.3).
 ## - A key token ("{key:rotate_operator}") is drawn as a key cap holding the

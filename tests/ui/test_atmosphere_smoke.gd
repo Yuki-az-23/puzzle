@@ -321,7 +321,7 @@ func _test_sweep(n: int) -> void:
 	start = _said.size()
 	_drive(board, (low + high) * 0.5)
 	await _seconds(1.0)
-	_check(_said_since(start, "inside the equilibrium zone"), "coming back into the band is announced")
+	_check(_said_since(start, "inside the Equilibrium zone"), "coming back into the band is announced")
 	start = _said.size()
 	_drive(board, 2.0)
 	await _seconds(1.0)

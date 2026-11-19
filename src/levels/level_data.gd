@@ -160,7 +160,7 @@ extends RefCounted
 ##
 ## A TUTORIAL STEP (parsed by src/levels/tutorial_data.gd into `tutorial`)
 ## {
-##   "caption": "An [adder:Adder] turns them | [good:collected]",
+##   "caption": "A [adder:Kin] turns them | [good:collected]",
 ##                                  REQUIRED. A few words (aim for 2 to 7; more
 ##                                  than 9 is a warning). Markup:
 ##                                    [KIND:words]  emphasised words, drawn in
@@ -318,9 +318,9 @@ var entropy_enabled: bool = false
 var equilibrium_min: float = GameTypes.DEFAULT_EQUILIBRIUM_MIN
 ## Upper edge of the equilibrium zone (inclusive). Default 70.
 var equilibrium_max: float = GameTypes.DEFAULT_EQUILIBRIUM_MAX
-## End of turn: chaos >= this fails the level with Overload. Default 95.
+## End of turn: chaos >= this loses the level (outcome "overload", shown as Overlord). Default 95.
 var overload_threshold: float = GameTypes.DEFAULT_OVERLOAD_THRESHOLD
-## End of turn: chaos <= this fails the level with Stasis. Default 5.
+## End of turn: chaos <= this loses the level (outcome "stasis", shown as Basis). Default 5.
 var stagnation_threshold: float = GameTypes.DEFAULT_STAGNATION_THRESHOLD
 ## Chaos at the start of the level.
 var entropy_start: float = GameTypes.DEFAULT_CHAOS_START

@@ -3,8 +3,8 @@
   "number": 4,
   "name": "Two Gaps",
   "world": 1,
-  "intro": "Walls destroy every particle that hits them. Turn a blocked stream onto another stream's path and the two can share the same Adders from there on.",
-  "hint": "On the shared row, red reaches the left gap first and blue the right one. When both fly at once, an Adder that turns one colour down a gap turns the other colour too.",
+  "intro": "Walls destroy every particle that hits them. Turn a blocked stream onto another stream's path and the two can share the same Kin from there on.",
+  "hint": "On the shared row, red reaches the left gap first and blue the right one. When both fly at once, a Kin that turns one colour down a gap turns the other colour too.",
   "tutorial": [
     {
       "caption": "[wall:Walls] destroy | every particle",
@@ -33,7 +33,7 @@
       }
     },
     {
-      "caption": "Then both share | the same [adder:Adders]",
+      "caption": "Then both share | the same [adder:Kin]",
       "cue": "collect",
       "demo": {
         "grid_size": [5, 4],

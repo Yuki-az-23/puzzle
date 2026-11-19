@@ -70,14 +70,14 @@ func test_no_tutorial_is_an_empty_one() -> void:
 
 
 func test_caption_markup_is_split_into_words() -> void:
-	var level: LevelData = _level_with([{"caption": "An [adder:Adder] turns them | ([good:collected]),"}])
+	var level: LevelData = _level_with([{"caption": "A [adder:Kin] turns them | ([good:collected]),"}])
 	assert_true(level.is_valid(), str(level.errors))
 	var step: TutorialData.Step = level.tutorial.steps[0]
 	assert_eq(step.kind(), TutorialData.KIND_TEXT)
 	assert_eq(step.segments, 2)
 	assert_eq(step.words.size(), 5)
 	assert_eq(step.words[1].kind, &"adder")
-	assert_eq(step.words[1].text, "Adder")
+	assert_eq(step.words[1].text, "Kin")
 	assert_eq(step.words[1].segment, 0)
 	var last: TutorialData.Word = step.words[4]
 	assert_eq(last.kind, &"good")
@@ -87,7 +87,7 @@ func test_caption_markup_is_split_into_words() -> void:
 	assert_eq(step.emphasis_kinds(), [&"adder", &"good"] as Array[StringName])
 	assert_eq(step.word_count(), 5)
 	# Markup removed, a full stop instead of the trailing comma.
-	assert_eq(step.plain_caption(), "An Adder turns them (collected).")
+	assert_eq(step.plain_caption(), "A Kin turns them (collected).")
 
 
 func test_multi_word_emphasis_counts_every_word() -> void:
@@ -183,7 +183,7 @@ func test_error_emphasis_without_colon() -> void:
 
 
 func test_error_unclosed_bracket() -> void:
-	_expect_error([{"caption": "A [adder:Adder"}], "is missing its ']'")
+	_expect_error([{"caption": "A [adder:Kin"}], "is missing its ']'")
 
 
 func test_error_unknown_key_action() -> void:
@@ -343,7 +343,7 @@ func test_demo_shown_actions_and_no_pulse() -> void:
 	assert_eq(run.cue_kind, TutorialData.CUE_END)
 	assert_eq(run.cue_action, 0)
 	assert_false(run.frame().pulsed)
-	assert_eq(run.describe(), "The Adder on row 2, column 3 is turned to face down.")
+	assert_eq(run.describe(), "The Kin on row 2, column 3 is turned to face down.")
 
 
 func test_demo_two_pulses() -> void:
@@ -498,7 +498,7 @@ func test_every_level_tutorial_loads_plays_and_matches_its_captions() -> void:
 
 func test_mismatch_check_catches_a_wrong_caption() -> void:
 	# The consistency check above must be able to fail.
-	var level: LevelData = _level_with([{"caption": "The [subtractor:Subtractor] | [bad:shatters] it", "demo": _demo()}])
+	var level: LevelData = _level_with([{"caption": "The [subtractor:Tide] | [bad:shatters] it", "demo": _demo()}])
 	var step: TutorialData.Step = level.tutorial.steps[0]
 	var problems: PackedStringArray = _caption_mismatches(step, TutorialDemo.run(step.demo, step.cue))
 	assert_any_contains(problems, "no such operator")

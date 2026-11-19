@@ -3,8 +3,8 @@
   "number": 1,
   "name": "First Pulse",
   "world": 1,
-  "intro": "Particles fly straight out of the source. An Adder [+] sends everything that reaches it the way it points, and adds particles that arrive together into one denser particle.",
-  "hint": "The Adder belongs somewhere in the particles' row: which cell lines up with the collector? Then read the wave preview: a second, heavier source joins on the last pulse.",
+  "intro": "Particles fly straight out of the source. A Kin [+] sends everything that reaches it the way it points, and adds particles that arrive together into one denser particle.",
+  "hint": "The Kin belongs somewhere in the particles' row: which cell lines up with the collector? Then read the wave preview: a second, heavier source joins on the last pulse.",
   "tutorial": [
     {
       "caption": "[red:Particles] fly straight | and [bad:miss]",
@@ -15,7 +15,7 @@
       }
     },
     {
-      "caption": "An [adder:Adder] | turns them its way",
+      "caption": "A [adder:Kin] | turns them its way",
       "demo": {
         "grid_size": [5, 3],
         "sources": [{"position": [0, 0], "type": "red", "direction": "right"}],

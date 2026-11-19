@@ -12,6 +12,7 @@ extends RefCounted
 ## (res://src/operators/operator_factory.gd).
 
 const GameTypes := preload("res://src/systems/game_types.gd")
+const Names := preload("res://src/systems/names.gd")
 const ParticleData := preload("res://src/particles/particle_data.gd")
 
 
@@ -92,7 +93,7 @@ func process(group: Array[ParticleData], _next_id: int) -> Result:
 	return result
 
 
-## Display name ("Adder").
+## The name the player reads ("Kin", from Names).
 func get_display_name() -> String:
 	return GameTypes.op_name(type)
 
@@ -112,11 +113,16 @@ func snapshot() -> Dictionary:
 	return {"type": type, "pos": pos, "dir": dir}
 
 
-## Screen-reader description, e.g. "Adder operator facing right, row 3, column 4"
-## (rows and columns are 1-based for speech).
+## The working name with a capital ("Adder"): the debug console and traces.
+func get_id_name() -> String:
+	return GameTypes.op_id_name(type)
+
+
+## Screen-reader description, e.g. "Kin, plus, operator facing right, row 3,
+## column 4" (rows and columns are 1-based for speech).
 func describe() -> String:
-	return "%s operator facing %s, row %d, column %d" % [
-		get_display_name(), GameTypes.dir_name(dir), pos.y + 1, pos.x + 1,
+	return "%s, operator facing %s, row %d, column %d" % [
+		Names.spoken(type), GameTypes.dir_name(dir), pos.y + 1, pos.x + 1,
 	]
 
 

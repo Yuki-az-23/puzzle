@@ -599,7 +599,7 @@ func test_a_chaos_only_failure_gets_the_balance_pattern() -> void:
 		assert_eq(str(pattern.get("kind", "")), MissedPattern.KIND_BALANCE, "%s: balance" % how)
 		assert_eq(int(pattern.get("points", -1)), 0, "%s: no points" % how)
 		assert_eq(pattern.get("sequence", [0]), [], "%s: no operators" % how)
-		assert_true(str(pattern.get("change", "")).begins_with("Finish turn %d with chaos inside the equilibrium zone of " % level.turns), "%s: %s" % [how, str(pattern.get("change", ""))])
+		assert_true(str(pattern.get("change", "")).begins_with("Finish turn %d with chaos inside the Equilibrium zone of " % level.turns), "%s: %s" % [how, str(pattern.get("change", ""))])
 		_assert_no_spoiler(str(pattern["change"]), how)
 		var result: Dictionary = AttemptAnalysis.analyse(level, attempt)
 		var shown: Dictionary = result["pattern"]
@@ -717,7 +717,7 @@ func test_a_failure_names_only_turns_it_played() -> void:
 func test_the_last_resort_names_no_turn() -> void:
 	var reference: Dictionary = {"ok": true, "turn_scores": {0: 50, 1: 300}, "turns": [_turn(0, true, 50), _turn(1, true, 300)],
 		"operators_unused": 0, "score": 350, "near_miss_bonus": 0,
-		"patterns": [{"kind": MissedPattern.KIND_SEQUENCE, "id": "", "name": "Through an Adder",
+		"patterns": [{"kind": MissedPattern.KIND_SEQUENCE, "id": "", "name": "Through a Kin",
 			"sequence": [GameTypes.OpType.ADDER], "wave": 0, "counts": {1: 2}}]}
 	var attempt_turns: Array = [_turn(0, true, 50)]
 	assert_eq(MissedPattern._candidates(reference, attempt_turns, true), [] as Array[Dictionary], "nothing missed on the played turn")
@@ -935,12 +935,12 @@ func test_fallback_texts() -> void:
 	var lost: Array[String] = ["lost particles"]
 	assert_eq(MissedPattern.perfect_text([3], lost, false),
 			"Make turn 3 perfect: collect at least one particle and lose none, for +%d each. The best known play does; this attempt lost particles." % GameTypes.PERFECT_TURN_BONUS)
-	var both: Array[String] = ["collected nothing", "ended with chaos outside the equilibrium zone"]
+	var both: Array[String] = ["collected nothing", "ended with chaos outside the Equilibrium zone"]
 	var text: String = MissedPattern.perfect_text([1, 2], both, true)
-	assert_true(text.begins_with("Make turns 1 and 2 perfect: collect at least one particle, lose none and keep chaos in the equilibrium zone"), text)
-	assert_true(text.ends_with("this attempt collected nothing and ended with chaos outside the equilibrium zone."), text)
+	assert_true(text.begins_with("Make turns 1 and 2 perfect: collect at least one particle, lose none and keep chaos in the Equilibrium zone"), text)
+	assert_true(text.ends_with("this attempt collected nothing and ended with chaos outside the Equilibrium zone."), text)
 	assert_eq(MissedPattern.value_text([2], 18, 15, ""), "Same patterns, less density: on turn 2 the best known play brings 18 density into the collectors, this attempt 15.")
-	for sample: String in [text, MissedPattern.value_text([2, 4], 18, 15, "Let more particles of one type meet at an Adder before they are collected.")]:
+	for sample: String in [text, MissedPattern.value_text([2, 4], 18, 15, "Let more particles of one type meet at a Kin before they are collected.")]:
 		_assert_no_spoiler(sample, "fallback text")
 	# The spoiler check itself catches cell words.
 	var cells: RegEx = RegEx.create_from_string("\\b(rows?|columns?|cells?)\\b|[\\[(]\\s*\\d")
@@ -957,14 +957,14 @@ func test_change_text_kinds() -> void:
 	var subtractor: int = GameTypes.OpType.SUBTRACTOR
 	var base: Dictionary = {"sequence": [multiplier, subtractor], "wave": 0, "never": true, "short": true, "turns": [2], "reference_count": 2, "attempt_count": 0}
 	assert_true(MissedPattern.change_text(base, [[subtractor, multiplier]]).begins_with("Same operators, new order"), "the same operators, swapped")
-	assert_true(MissedPattern.change_text(base, [[multiplier]]).begins_with("After the Multiplier, send"), "half done")
+	assert_true(MissedPattern.change_text(base, [[multiplier]]).begins_with("After the Echo, send"), "half done")
 	assert_true(MissedPattern.change_text(base, [[adder]]).contains("through two operators, not one"), "one operator short")
 	assert_true(MissedPattern.change_text(base, []).contains("through two operators before it is collected"), "nothing collected")
 	# A combo fires where its last operator acts, not at a collector: level
 	# 23's Full Spectrum ends in a shatter, so its advice never says "collected".
 	var combo: Dictionary = base.duplicate(true)
 	combo["kind"] = MissedPattern.KIND_COMBO
-	assert_eq(MissedPattern.change_text(combo, []), "Send %s through two operators: a Multiplier and then a Subtractor." % MissedPattern.wave_text(0), "a combo is not about collecting")
+	assert_eq(MissedPattern.change_text(combo, []), "Send %s through two operators: an Echo and then a Tide." % MissedPattern.wave_text(0), "a combo is not about collecting")
 	combo["sequence"] = [multiplier]
 	assert_false(MissedPattern.change_text(combo, []).contains("collected"), "a one-step combo either")
 	var fewer: Dictionary = base.duplicate(true)
@@ -984,9 +984,9 @@ func test_change_text_kinds() -> void:
 func test_names_and_words() -> void:
 	var adder: int = GameTypes.OpType.ADDER
 	var multiplier: int = GameTypes.OpType.MULTIPLIER
-	assert_eq(MissedPattern.sequence_name([adder]), "Through an Adder")
-	assert_eq(MissedPattern.sequence_name([adder, multiplier]), "Adder then Multiplier")
-	assert_eq(MissedPattern.sequence_words([adder, multiplier]), "an Adder and then a Multiplier")
+	assert_eq(MissedPattern.sequence_name([adder]), "Through a Kin")
+	assert_eq(MissedPattern.sequence_name([adder, multiplier]), "Kin then Echo")
+	assert_eq(MissedPattern.sequence_words([adder, multiplier]), "a Kin and then an Echo")
 	assert_eq(MissedPattern.turns_text([3]), "turn 3")
 	assert_eq(MissedPattern.turns_text([1, 2, 4]), "turns 1, 2 and 4")
 	assert_eq(MissedPattern.wave_text(-1), "the wave")

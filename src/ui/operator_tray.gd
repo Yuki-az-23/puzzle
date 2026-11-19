@@ -14,7 +14,7 @@ extends HBoxContainer
 ## SIZE_TARGET (44 px) tall at font scale 1.0, instead of a tall tile with
 ## the keycap in its corner and the count under it.
 ##
-## Each button's accessibility_name is "Adder operator, 2 remaining. Press to
+## Each button's accessibility_name is "Kin, plus, operator, 2 remaining. Press to
 ## select." (spec 14.2) and is updated by set_stock(). When the tray has an
 ## accessibility_name (the HUD names it "Operators"), the first button's
 ## accessibility_description starts with it: "Operators: Merges ...".
@@ -23,6 +23,7 @@ extends HBoxContainer
 signal operator_chosen(op_type: int)
 
 const GameTypes := preload("res://src/systems/game_types.gd")
+const Names := preload("res://src/systems/names.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const OperatorView := preload("res://src/operators/operator_view.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
@@ -57,7 +58,7 @@ func _init() -> void:
 func _ready() -> void:
 	for op_type: int in GameTypes.OP_TYPE_COUNT:
 		var button: Button = Keycap.KeyButton.new()
-		button.name = "%sButton" % GameTypes.op_name(op_type)
+		button.name = "%sButton" % GameTypes.op_id_name(op_type)
 		button.focus_mode = Control.FOCUS_ALL
 		button.toggle_mode = true
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -144,8 +145,9 @@ func _refresh() -> void:
 		var button: Button = _buttons[op_type]
 		button.set_pressed_no_signal(op_type == _armed)
 		button.disabled = _locked
-		var name_text: String = GameTypes.op_name(op_type)
-		button.accessibility_name = "%s operator, %d remaining. Press to select." % [name_text, _remaining[op_type]]
+		# The tooltip keeps the sign: "Kin [+]: Merges ...".
+		var name_text: String = Names.signed(op_type)
+		button.accessibility_name = "%s, operator, %d remaining. Press to select." % [Names.spoken(op_type), _remaining[op_type]]
 		var key: String = shortcut_key(op_type)
 		var description: String = OPERATOR_HELP[op_type]
 		if not key.is_empty():

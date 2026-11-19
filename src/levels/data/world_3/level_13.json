@@ -3,11 +3,11 @@
   "number": 13,
   "name": "Quantum Collapse",
   "world": 3,
-  "intro": "A Subtractor halves a big particle, but it refines density 3 or 4 without loss. Split the big one with a Multiplier first, then subtract: that is a Quantum Collapse, and it doubles the turn's score. The collector needs 50 of the 59 density units, so keep the big particles whole.",
-  "hint": "Blue density 2 particles shatter on their own, so merge them before the Subtractor. A merged blue 6 would be halved, and the operator that splits big particles into threes can serve more than one stream.",
+  "intro": "A Tide halves a big particle, but it refines density 3 or 4 without loss. Split the big one with an Echo first, then subtract: that is a Quantum Collapse, and it doubles the turn's score. The collector needs 50 of the 59 density units, so keep the big particles whole.",
+  "hint": "Blue density 2 particles shatter on their own, so merge them before the Tide. A merged blue 6 would be halved, and the operator that splits big particles into threes can serve more than one stream.",
   "tutorial": [
     {
-      "caption": "A [subtractor:Subtractor] halves | a big particle",
+      "caption": "A [subtractor:Tide] halves | a big particle",
       "demo": {
         "grid_size": [5, 3],
         "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 9}],
@@ -29,7 +29,7 @@
       }
     },
     {
-      "caption": "Small ones: | [adder:merge] before the [subtractor:Subtractor]",
+      "caption": "Small ones: | [adder:merge] before the [subtractor:Tide]",
       "demo": {
         "grid_size": [6, 3],
         "sources": [{"position": [0, 1], "type": "blue", "direction": "right", "density": 2, "wave": [2]}],
