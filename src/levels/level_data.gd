@@ -182,6 +182,12 @@ extends RefCounted
 ##                                      pointer way too: "Tap, or {key:...}".
 ##                                    |  splits the caption in two parts; the
 ##                                      second appears when "cue" happens.
+##   "caption_touch": "Tap a cell", optional; REQUIRED in spirit when the
+##                                  caption names a key (else a warning): the
+##                                  same caption without its key token, shown
+##                                  on a touch phone while key hints are
+##                                  hidden (spec 15.23). Same markup, the same
+##                                  number of "|" parts, no {key:}/{keys:}.
 ##   "alt": "A red particle ...",   optional sentence for screen readers that
 ##                                  describes the picture. Without it a demo is
 ##                                  described from what its simulation did.

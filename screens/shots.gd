@@ -49,6 +49,10 @@ extends SceneTree
 ##   --tutorial N     the tutorial level (default 1)
 ##   --lang CODE      the game's language (spec 15.22; an I18n.LANGUAGES
 ##                    code, default en); PNG names then start with CODE_
+##   --touch          a touch phone with no key pressed (spec 15.23:
+##                    KeyHints.touch_override = 1, put back at the end): no
+##                    keycaps, no key hint lines, no Controls settings tab
+##                    (its shot is skipped); PNG names then start with touch_
 ##   --verbose        print every region, not only the short ones
 ##
 ## Exit code = number of regions short by more than 0 (max 250; 251 = the
@@ -60,6 +64,7 @@ const LayoutMeasurer := preload("res://screens/layout_measurer.gd")
 const GameSession := preload("res://src/systems/game_session.gd")
 const AttemptAnalysis := preload("res://src/systems/attempt_analysis.gd")
 const GameTypes := preload("res://src/systems/game_types.gd")
+const KeyHints := preload("res://src/ui/key_hints.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://shots_save.cfg"
@@ -105,6 +110,8 @@ var _scales: Array[float] = DEFAULT_SCALES.duplicate()
 var _level: int = 25
 var _tutorial_level: int = 1
 var _verbose: bool = false
+## --touch: key hints hidden as on a touch phone (KeyHints).
+var _touch: bool = false
 var _lang: String = "en"
 var _render: bool = false
 
@@ -166,6 +173,8 @@ func _parse_args(args: PackedStringArray) -> bool:
 				i += 1
 			"--verbose":
 				_verbose = true
+			"--touch":
+				_touch = true
 			_:
 				print("unknown option '%s'" % arg)
 				return false
@@ -226,6 +235,11 @@ func _run() -> void:
 			return
 		print("language: %s" % _lang)
 
+	if _touch:
+		KeyHints.touch_override = 1
+		(KeyHints.shared() as KeyHints).reset()
+		print("touch: key hints hidden (KeyHints)")
+
 	root.size = _size
 	await _frames(2)
 	_main = (load(MAIN_SCENE) as PackedScene).instantiate() as Control
@@ -261,6 +275,9 @@ func _run() -> void:
 
 
 func _restore() -> void:
+	if _touch:
+		KeyHints.touch_override = -1
+		(KeyHints.shared() as KeyHints).reset()
 	if _saves != null and not _real_save_path.is_empty():
 		_saves.call(&"reset_progress")
 		_saves.call(&"flush")
@@ -343,6 +360,8 @@ func _visit_all() -> void:
 			var shot: String = "settings_%s" % tab
 			if not _wanted(shot):
 				continue
+			if _touch and tab == &"controls":
+				continue  # hidden on a touch phone
 			_screen().call(&"select_tab", tab)
 			await _frames(3)
 			await _shoot(shot, &"settings")
@@ -530,7 +549,7 @@ func _shoot(shot: String, kind: StringName) -> void:
 	if _render:
 		await RenderingServer.frame_post_draw
 		var image: Image = root.get_texture().get_image()
-		var path: String = _out_dir + ("" if _lang == "en" else _lang + "_") + name + ".png"
+		var path: String = _out_dir + ("touch_" if _touch else "") + ("" if _lang == "en" else _lang + "_") + name + ".png"
 		if image != null and image.save_png(path) == OK:
 			_shots += 1
 		else:

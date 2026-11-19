@@ -8,6 +8,18 @@ const Keycap := preload("res://src/ui/keycap.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
+const KeyHints := preload("res://src/ui/key_hints.gd")
+
+
+func after_each() -> void:
+	KeyHints.touch_override = -1
+	(KeyHints.shared() as KeyHints).reset()
+
+
+## Hides the key hints as on a touch phone (KeyHints, spec 15.23).
+func _hide_hints() -> void:
+	(KeyHints.shared() as KeyHints).reset()
+	KeyHints.touch_override = 1
 
 
 func test_split_reads_key_tokens() -> void:
@@ -131,3 +143,40 @@ func test_rich_text_reads_as_plain_text() -> void:
 	assert_eq(label.get_meta(&"keycap_text"), "Press {cap:Space} or {key:rotate_operator}.")
 	assert_eq(label.focus_mode, Control.FOCUS_NONE)
 	label.free()
+
+
+func test_touch_only_button_shows_no_cap_and_gets_it_back_on_a_key() -> void:
+	_hide_hints()
+	var button: Button = Keycap.make_button("Rotate", "Rotate", "Shortcut: R.", 18)
+	var plain: float = button.get_combined_minimum_size().x
+	var cap: Keycap = Keycap.set_button_key(button, "R")
+	assert_not_null(cap, "the cap is kept for later")
+	assert_null(button.icon, "no cap while the hints are hidden")
+	assert_eq(Keycap.key_of(button), "")
+	assert_eq(button.get_combined_minimum_size().x, plain, "measures as its plain text")
+	var key: InputEventKey = InputEventKey.new()
+	key.keycode = KEY_R
+	key.pressed = true
+	(KeyHints.shared() as KeyHints).feed(key)
+	assert_true(button.icon == cap, "a key press puts the cap back")
+	assert_eq(Keycap.key_of(button), "R")
+	(KeyHints.shared() as KeyHints).reset()
+	assert_null(button.icon, "hidden again after a reset")
+	button.free()
+
+
+func test_touch_only_rich_text_keeps_words_and_spoken_keys() -> void:
+	_hide_hints()
+	var label: RichTextLabel = Keycap.make_rich_label(16)
+	Keycap.fill_rich_text(label, "Press {cap:Space} or {keys:remove_operator}.")
+	assert_eq(label.get_parsed_text(), "Press  or .", "words only, no caps")
+	assert_eq(label.accessibility_name, "Press Space or %s." % KeyBindings.keys_text(KeyBindings.REMOVE), "screen readers keep the keys")
+	label.free()
+
+
+func test_touch_only_tooltip_is_the_plain_one() -> void:
+	_hide_hints()
+	var button: Button = Keycap.make_button("Rotate")
+	Keycap.set_tooltip(button, "Turns it.", "Turns it. Shortcut: {keys:rotate_operator}.")
+	assert_null(Keycap.make_tooltip(button, button.tooltip_text), "no keycap tooltip")
+	button.free()

@@ -5,6 +5,10 @@ extends HBoxContainer
 ## left in stock. The tooltips draw the key as a keycap too. Pressing a button emits
 ## operator_chosen; the board arms that type and tells the tray with
 ## set_armed(). Call refresh_key_hints() after the bindings change.
+## While key hints are hidden (a touch phone, KeyHints, spec 15.23) the
+## buttons draw no keycap (drawn_key() is "") and the tooltips name no key;
+## the accessible descriptions keep "Shortcut: key 1.". The HUD calls
+## refresh_key_hints() when the hints come back.
 ##
 ##     const OperatorTray := preload("res://src/ui/operator_tray.gd")
 ##
@@ -120,6 +124,12 @@ static func shortcut_key(op_type: int) -> String:
 	return KeyBindings.label(KeyBindings.SELECT_OPS[op_type])
 
 
+## The key drawn on the button of `op_type`: shortcut_key(), or "" while key
+## hints are hidden (a touch phone, KeyHints, spec 15.23).
+static func drawn_key(op_type: int) -> String:
+	return shortcut_key(op_type) if Keycap.hints_shown() else ""
+
+
 ## The size of one compact button at the current font scale.
 func compact_button_size() -> Vector2:
 	var tall: float = maxf(ThemePalette.MIN_TOUCH_TARGET, 30.0 * ThemePalette.font_scale() + 14.0)
@@ -168,7 +178,8 @@ func _refresh() -> void:
 		if op_type == 0 and not accessibility_name.strip_edges().is_empty():
 			description = "%s: %s" % [accessibility_name.strip_edges(), description]
 		button.accessibility_description = description
-		if key.is_empty():
+		# The tooltip names the key only while key hints show (spec 15.23).
+		if drawn_key(op_type).is_empty():
 			Keycap.set_tooltip(button, I18n.t_noted("%s: %s (operator name, what it does)") % [name_text, help], "")
 		else:
 			# The layouts are templates, so a language can place the key.
@@ -192,7 +203,7 @@ func _draw_button(button: Button, op_type: int) -> void:
 	var face: Font = ThemePalette.font()
 	var count_color: Color = ThemePalette.text() if left > 0 else ThemePalette.danger()
 	var key_size: int = ThemePalette.font_size(10)
-	var key: String = shortcut_key(op_type)
+	var key: String = drawn_key(op_type)
 	var key_color: Color = Color(1.0, 1.0, 1.0, 1.0 if not _locked else 0.5)
 	if compact:
 		# The tile at the left; the count and, under it, the keycap beside

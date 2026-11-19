@@ -60,6 +60,10 @@ extends Control
 ## about every input event, without consuming any, so a screen that hides
 ## its keyboard-only decoration for the pointer can open in the mode the
 ## player is already in. Main itself shows and hides nothing with it.
+## The same way it feeds KeyHints (src/ui/key_hints.gd, shared(), spec
+## 15.23), after telling it once in _ready() whether the device is touch
+## only (KeyHints.detect_touch_only()): on a touch phone the screens hide
+## their key hints until the first real key press.
 ##
 ## The second half of this file is the shared look of the shell screens
 ## (colours, styled buttons, the star row), built from UiStyle tokens. The menus use it through
@@ -78,6 +82,7 @@ const AriaSupport := preload("res://src/ui/aria_support.gd")
 const Haptics := preload("res://src/systems/haptics.gd")
 const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
 const InputMode := preload("res://src/ui/input_mode.gd")
+const KeyHints := preload("res://src/ui/key_hints.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 # The autoload scripts, used as types. The singletons themselves are looked
 # up in the tree (see "Autoload access" below) instead of by their global
@@ -160,6 +165,8 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_restore_audio_settings()
+	# Before the first screen is built: a touch phone hides its key hints.
+	(KeyHints.shared() as KeyHints).set_touch_only(KeyHints.detect_touch_only())
 	_build()
 	_fit_window()
 	var window: Window = get_window()
@@ -193,6 +200,8 @@ func _input(event: InputEvent) -> void:
 	# Keyboard or pointer, for the screens that ask (InputMode.shared()).
 	# The event is only looked at.
 	(InputMode.shared() as InputMode).feed(event, float(Time.get_ticks_msec()) / 1000.0)
+	# A real key on a touch phone brings the key hints back (spec 15.23).
+	(KeyHints.shared() as KeyHints).feed(event)
 
 
 func _unhandled_input(event: InputEvent) -> void:

@@ -34,7 +34,7 @@ const OLD_WORDS: Array[String] = [
 	"operator matrix",
 ]
 ## Level-file keys whose value is a text the player reads.
-const LEVEL_TEXT_KEYS: Array[String] = ["name", "intro", "hint", "caption"]
+const LEVEL_TEXT_KEYS: Array[String] = ["name", "intro", "hint", "caption", "caption_touch"]
 ## Level-file keys whose value is an id, never a text.
 const LEVEL_ID_KEYS: Array[String] = [
 	"id", "type", "direction", "accepts", "dir", "cue", "op", "required_combos", "point",

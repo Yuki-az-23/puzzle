@@ -239,6 +239,7 @@ const TutorialPlayer := preload("res://src/ui/tutorial_player.gd")
 const AttemptAnalysis := preload("res://src/systems/attempt_analysis.gd")
 const MistakePictogram := preload("res://src/ui/mistake_pictogram.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
+const KeyHints := preload("res://src/ui/key_hints.gd")
 const EntropyBackdrop := preload("res://src/ui/entropy_backdrop.gd")
 const WavePacer := preload("res://src/main/wave_pacer.gd")
 const HintPlanner := preload("res://src/systems/hint_planner.gd")
@@ -528,6 +529,7 @@ func _ready() -> void:
 	ThemePalette.connect_changed(_on_setting_changed)
 	_bindings = KeyBindings.active()
 	_bindings.changed.connect(_on_key_bindings_changed)
+	(KeyHints.shared() as KeyHints).changed.connect(_on_key_hints_changed)
 	_refresh_key_texts()
 	var events: GameEventsScript = _events()
 	if events != null:
@@ -541,6 +543,9 @@ func _exit_tree() -> void:
 	ThemePalette.disconnect_changed(_on_setting_changed)
 	if _bindings != null and _bindings.changed.is_connected(_on_key_bindings_changed):
 		_bindings.changed.disconnect(_on_key_bindings_changed)
+	var hints: KeyHints = KeyHints.shared() as KeyHints
+	if hints.changed.is_connected(_on_key_hints_changed):
+		hints.changed.disconnect(_on_key_hints_changed)
 	var events: GameEventsScript = _events()
 	if events != null:
 		if events.current_board == self:
@@ -1032,7 +1037,8 @@ func place_operator_at(pos: Vector2i, op_type: int = -1, dir: Vector2i = Vector2
 		events.operator_placed.emit(type, pos)
 	var text: String = I18n.t("%s placed on %s, facing %s. %d left.") % [
 		GameTypes.op_name(type), _where(pos), GameTypes.dir_word(facing), maxi(0, left)]
-	var tap: String = I18n.t("Tap it to rotate.") if _key_rotate.is_empty() else I18n.t("Tap it or press %s to rotate.") % _key_rotate
+	var rotate_key: String = _shown_key(_key_rotate)
+	var tap: String = I18n.t("Tap it to rotate.") if rotate_key.is_empty() else I18n.t("Tap it or press %s to rotate.") % rotate_key
 	_set_status(text + " " + tap)
 	_announce(text)
 	return true
@@ -2119,31 +2125,37 @@ func _reject(pos: Vector2i, message: String) -> void:
 	_announce(message)
 
 
-func _plan_status() -> String:
+## What to do next, for the status line. `written`: the status line names
+## keys only while key hints show (spec 15.23; on a touch phone it reads as
+## if the keys were unbound); false for the spoken form, which keeps them.
+func _plan_status(written: bool = true) -> String:
 	if session == null:
 		return ""
+	var rotate_key: String = _shown_key(_key_rotate) if written else _key_rotate
+	var remove_key: String = _shown_key(_key_remove) if written else _key_remove
+	var select_key: String = _shown_key(_key_select) if written else _key_select
 	if _armed >= 0:
 		var op_name: String = GameTypes.op_name(_armed)
 		var facing: String = GameTypes.dir_word(_place_dir)
-		if _key_rotate.is_empty():
+		if rotate_key.is_empty():
 			return I18n.t("%s armed, facing %s. Tap an empty cell to place it.") % [op_name, facing]
-		return I18n.t("%s armed, facing %s. Tap an empty cell to place it (%s turns it).") % [op_name, facing, _key_rotate]
+		return I18n.t("%s armed, facing %s. Tap an empty cell to place it (%s turns it).") % [op_name, facing, rotate_key]
 	if _selected != NO_CELL:
 		var op: OperatorBase = session.get_operator(_selected)
 		if op != null:
 			var display: String = op.get_display_name()
-			if _key_rotate.is_empty() and _key_remove.is_empty():
+			if rotate_key.is_empty() and remove_key.is_empty():
 				return I18n.t("%s selected. Tap it again to rotate, drag to move.") % display
-			if _key_remove.is_empty():
-				return I18n.t("%s selected. Tap it again or press %s to rotate, drag to move.") % [display, _key_rotate]
-			if _key_rotate.is_empty():
-				return I18n.t("%s selected. Tap it again to rotate, drag to move, %s to remove.") % [display, _key_remove]
+			if remove_key.is_empty():
+				return I18n.t("%s selected. Tap it again or press %s to rotate, drag to move.") % [display, rotate_key]
+			if rotate_key.is_empty():
+				return I18n.t("%s selected. Tap it again to rotate, drag to move, %s to remove.") % [display, remove_key]
 			return I18n.t("%s selected. Tap it again or press %s to rotate, drag to move, %s to remove.") % [
-				display, _key_rotate, _key_remove]
+				display, rotate_key, remove_key]
 	if session.operators_unused() > 0:
-		if _key_select.is_empty():
+		if select_key.is_empty():
 			return I18n.t("Pick an operator, place it, then press Pulse.")
-		return I18n.t("Pick an operator (keys %s), place it, then press Pulse.") % _key_select
+		return I18n.t("Pick an operator (keys %s), place it, then press Pulse.") % select_key
 	return I18n.t("Press Pulse to send this wave.")
 
 
@@ -2152,6 +2164,19 @@ func _board_description() -> String:
 		I18n.tn("%d column", "%d columns", _grid_size.x) % _grid_size.x,
 		I18n.tn("%d row", "%d rows", _grid_size.y) % _grid_size.y,
 		KeyBindings.active().move_keys_text()]
+
+
+## `key` while key hints show, "" while they are hidden (a touch phone with
+## no key pressed yet, KeyHints, spec 15.23): for the written status texts,
+## which then use their no-key form. Spoken texts keep the key.
+func _shown_key(key: String) -> String:
+	return key if Keycap.hints_shown() else ""
+
+
+## Key hints came back (a key pressed on a touch phone): rewrite them.
+func _on_key_hints_changed() -> void:
+	_on_key_bindings_changed(&"")
+	_fill_dialog_caps()
 
 
 ## Reads the key names the hints use from the current bindings.
@@ -2923,7 +2948,7 @@ func _on_tutorial_closed() -> void:
 	_focus_cursor()
 	if session != null and not session.is_finished:
 		_set_status(_plan_status())
-		_announce(I18n.t("Tutorial closed. %s") % _plan_status())
+		_announce(I18n.t("Tutorial closed. %s") % _plan_status(false))
 
 
 func _on_dialog_tutorial_pressed() -> void:
@@ -3618,9 +3643,10 @@ func _finish_replay() -> void:
 	# The times without their own "Wave N:" (short_text above names the wave).
 	var time_line: String = str(timing.get("times", ""))
 	# After a hint was used: say when the next wave needs a change (15.17).
-	var nudge: String = _hint_nudge()
-	if not nudge.is_empty():
-		spoken = "%s %s" % [spoken, nudge]
+	var nudge: String = _hint_nudge(true)
+	var nudge_spoken: String = _hint_nudge(false)
+	if not nudge_spoken.is_empty():
+		spoken = "%s %s" % [spoken, nudge_spoken]
 	# Stamina that came back for this wave (spec 15.19).
 	if not _stamina_note.is_empty():
 		spoken = "%s %s" % [spoken, _stamina_note]
@@ -4286,13 +4312,16 @@ func _on_hint_restart_pressed() -> void:
 ## One sentence for the status line when a new turn starts, the player has
 ## used a hint in this attempt and the board as it stands is not what the
 ## hint would pulse with ("" otherwise): the hints of a level are not over
-## after the first wave, and a pulse hides them.
-func _hint_nudge() -> String:
+## after the first wave, and a pulse hides them. `written`: no key name while
+## key hints are hidden (spec 15.23); false for the spoken form.
+func _hint_nudge(written: bool = true) -> String:
 	if session == null or session.is_finished or session.hints_used <= 0 or session.turn_index <= 0:
 		return ""
 	var plan: Dictionary = HintPlanner.plan(session)
 	var tier: int = HintPlanner.first_tier(plan)
 	var key: String = KeyBindings.label(KeyBindings.HINT)
+	if written:
+		key = _shown_key(key)
 	var ask: String = "" if key.is_empty() else " " + I18n.t("Press %s for the hint.") % key
 	if tier == HintPlanner.TIER_LOST:
 		return I18n.t("The hint knows no way to win from here.") + ask

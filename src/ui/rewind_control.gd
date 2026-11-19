@@ -68,7 +68,9 @@ extends HBoxContainer
 ##
 ## Sizes follow the font scale (narrow_size(), wide_size()); call
 ## apply_theme() after a settings change and refresh_key_hints() after the
-## bindings change. mouse_filter of the row is PASS; the buttons stop it.
+## bindings change or when key hints come back (KeyHints, spec 15.23: while
+## they are hidden the wide form has no keycap and the tooltip no
+## "Shortcut:"; the accessible description keeps it). mouse_filter of the row is PASS; the buttons stop it.
 
 ## The player asked for a rewind: one wave back (false) or to wave 1 (true).
 signal rewind_requested(to_first: bool)
@@ -430,7 +432,11 @@ func _refresh() -> void:
 	var shortcut: String = "" if keys.is_empty() else " " + I18n.t("Shortcut: %s; hold it for wave 1.") % keys
 	var tokens: String = "" if keys.is_empty() else " " + I18n.t("Shortcut: {keys:rewind_wave}; hold it for wave 1.")
 	rewind_button.accessibility_description = about_one + shortcut
-	Keycap.set_tooltip(rewind_button, about_one + shortcut, about_one + tokens)
+	if Keycap.hints_shown():
+		Keycap.set_tooltip(rewind_button, about_one + shortcut, about_one + tokens)
+	else:
+		# The tooltip names no key on a touch phone (spec 15.23).
+		Keycap.set_tooltip(rewind_button, about_one, "")
 	first_button.accessibility_description = about_all
 	Keycap.set_tooltip(first_button, about_all, "")
 	rewind_button.queue_redraw()
@@ -497,8 +503,10 @@ func first_cost_text() -> String:
 	return str(cost(true))
 
 
+## The key drawn as a keycap in the wide form: "" while key hints are
+## hidden (a touch phone, KeyHints, spec 15.23), so the wide form is narrower.
 func _key_text() -> String:
-	return KeyBindings.label(KeyBindings.REWIND)
+	return KeyBindings.label(KeyBindings.REWIND) if Keycap.hints_shown() else ""
 
 
 func _ink(button: Button) -> Color:

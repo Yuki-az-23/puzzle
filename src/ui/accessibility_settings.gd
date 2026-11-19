@@ -94,6 +94,13 @@ extends Control
 ## bindings are stored by SettingsManager. The selected tab is remembered for
 ## the session (a static variable); the first opening shows Display.
 ##
+## TOUCH PHONES (spec 15.23): while key hints are hidden (KeyHints: a touch
+## phone with no key pressed yet) the Controls tab is hidden (its button,
+## and select_tab() / Ctrl+Tab / the arrows skip it; a remembered Controls
+## tab opens Display) and so is the key hint line (KeyHintCaps). Both come
+## back with the first key press (KeyHints.changed). Spoken texts, the tab
+## numbers in them included, do not change.
+##
 ## setup(params): {return_to: StringName, return_params: Dictionary}. Back
 ## (the button, Escape, the system back request) navigates to `return_to`
 ## with `return_params`; without them it returns to the title screen.
@@ -157,6 +164,7 @@ const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const GameTypes := preload("res://src/systems/game_types.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
+const KeyHints := preload("res://src/ui/key_hints.gd")
 const WaveClock := preload("res://src/systems/wave_clock.gd")
 const HapticsPlan := preload("res://src/systems/haptics_plan.gd")
 const Haptics := preload("res://src/systems/haptics.gd")
@@ -344,6 +352,8 @@ func setup(params: Dictionary) -> void:
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_tab = clampi(_remembered_tab, 0, TABS.size() - 1)
+	if not tab_shown(_tab):
+		_tab = TAB_DISPLAY
 	_build()
 	_show_page(_tab)
 	_sync()
@@ -356,6 +366,8 @@ func _ready() -> void:
 	if save_node != null:
 		save_node.progress_changed.connect(_update_reset_texts)
 	_bindings().changed.connect(_on_bindings_changed)
+	(KeyHints.shared() as KeyHints).changed.connect(_on_key_hints_changed)
+	_apply_key_hints()
 	get_viewport().gui_focus_changed.connect(_on_focus_changed)
 	var first: Control = _first_control(_tab)
 	Shell.focus_silently(first if first != null else _tab_buttons[_tab])
@@ -422,7 +434,7 @@ func _tab_shortcut(event: InputEvent) -> void:
 	if step == 0:
 		return
 	get_viewport().set_input_as_handled()
-	select_tab(_tab + step, true, true)
+	select_tab(_next_shown_tab(_tab, step), true, true)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -495,7 +507,7 @@ func select_tab(tab: Variant, focus_tab: bool = false, announce: bool = false) -
 		for i: int in TABS.size():
 			if TABS[i]["id"] == StringName(str(tab)):
 				index = i
-	if index < 0:
+	if index < 0 or not tab_shown(index):
 		return false
 	if index != _tab:
 		if is_capturing_key():
@@ -513,6 +525,44 @@ func select_tab(tab: Variant, focus_tab: bool = false, announce: bool = false) -
 	if announce:
 		Shell.announce(_tab_announcement(index))
 	return true
+
+
+## False for the Controls tab while key hints are hidden (TOUCH PHONES).
+func tab_shown(index: int) -> bool:
+	return index != TAB_CONTROLS or Keycap.hints_shown()
+
+
+## The tab `step` (+1 / -1) from `from`, wrapping, skipping hidden tabs.
+func _next_shown_tab(from: int, step: int) -> int:
+	var index: int = from
+	for i: int in TABS.size():
+		index = wrapi(index + step, 0, TABS.size())
+		if tab_shown(index):
+			return index
+	return from
+
+
+## Shows or hides what names keys: the Controls tab and the key hint line
+## (TOUCH PHONES in the header). Leaves a Controls tab that is hidden.
+func _apply_key_hints() -> void:
+	var shown: bool = Keycap.hints_shown()
+	if _key_hint_caps != null:
+		_key_hint_caps.visible = shown
+	if _tab_buttons.size() > TAB_CONTROLS:
+		_tab_buttons[TAB_CONTROLS].visible = shown
+	if not tab_shown(_tab):
+		var owner: Control = get_viewport().gui_get_focus_owner() if is_inside_tree() else null
+		var focused: bool = owner != null and (owner == _tab_buttons[_tab] or _pages[_tab].is_ancestor_of(owner))
+		_show_page(TAB_DISPLAY)
+		if focused:
+			_tab_buttons[TAB_DISPLAY].grab_focus()
+	_link_focus()
+
+
+## Key hints came back (a key pressed on a touch phone) or went.
+func _on_key_hints_changed() -> void:
+	_apply_key_hints()
+	_update_texts()
 
 
 ## Shows page `index`, hides the others, and updates the tab buttons.
@@ -1499,7 +1549,8 @@ func _link_focus() -> void:
 	var order: Array[Control] = _shown_controls(_tab)
 	var tab_controls: Array[Control] = []
 	for button: Button in _tab_buttons:
-		tab_controls.append(button)
+		if button.visible:
+			tab_controls.append(button)
 	Shell.link_row(tab_controls, true)
 	# The tab bar follows Back: to its right, or to its left right to left.
 	var tabs_side_right: bool = not _back_button.is_layout_rtl()

@@ -22,14 +22,14 @@ extends RefCounted
 ## not a call this tool reads: its texts come from the level files below.
 ##
 ## Level files (src/levels/data/world_*/level_*.json): "name", "intro",
-## "hint" and every tutorial step's "caption" and "alt" (TUTORIAL_TEXT_KEYS;
-## tutorial_player.gd shows both through I18n.t_data()).
+## "hint" and every tutorial step's "caption", "caption_touch" and "alt"
+## (TUTORIAL_TEXT_KEYS; tutorial_player.gd shows them through I18n.t_data()).
 
 const SOURCE_ROOT: String = "res://src"
 const SKIPPED_DIRS: Array[String] = ["res://src/debug"]
 const LEVEL_ROOT: String = "res://src/levels/data"
 const LEVEL_TEXT_KEYS: Array[String] = ["name", "intro", "hint"]
-const TUTORIAL_TEXT_KEYS: Array[String] = ["caption", "alt"]
+const TUTORIAL_TEXT_KEYS: Array[String] = ["caption", "caption_touch", "alt"]
 
 static var _call_re: RegEx = null
 static var _literal_re: RegEx = null

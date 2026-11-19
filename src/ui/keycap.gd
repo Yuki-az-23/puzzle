@@ -50,6 +50,21 @@ extends Texture2D
 ##   cap_size(text, font_px) and draw_cap(canvas_item_rid, rect, text,
 ##   font_px, modulate) draw the same cap into any CanvasItem (the operator
 ##   tray corners, the tutorial caption).
+##
+## TOUCH PHONES (spec 15.23)
+##   While KeyHints (src/ui/key_hints.gd) says the hints are hidden (a touch
+##   phone, no key pressed yet; hints_shown() is false):
+##   - set_button_key() shows no cap: the button gets no icon, so it measures
+##     as its plain text, and key_of() gives "". The cap stays on the button
+##     (META_KEYCAP), and it puts itself back as the icon when the hints
+##     come back (KeyHints.changed), and takes itself off again on reset.
+##   - fill_rich_text() leaves the caps (and their "or" joints) out and keeps
+##     the words; a screen hides whole hint sentences itself.
+##   - draw_cap() draws nothing; a caller that makes room for a cap asks
+##     hints_shown() and makes none.
+##   - make_tooltip() draws no caps (the plain tooltip shows); the caller
+##     leaves the "Shortcut: ..." sentence out of the plain tooltip.
+##   plain_text() and spoken() never change: screen readers keep the keys.
 
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
@@ -57,6 +72,7 @@ const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const Self := preload("res://src/ui/keycap.gd")
 const I18n := preload("res://src/systems/i18n.gd")
+const KeyHints := preload("res://src/ui/key_hints.gd")
 
 ## Key size before the font scale, when nothing else is asked for.
 const DEFAULT_BASE_SIZE: int = 14
@@ -80,6 +96,8 @@ var key_text: String = ""
 
 var _font_px: int = DEFAULT_BASE_SIZE
 var _extent: Vector2 = Vector2.ZERO
+## The button this cap is the key of (set_button_key()), held weakly.
+var _button: WeakRef = null
 
 
 # ----------------------------------------------------------------------------
@@ -126,6 +144,7 @@ func font_pixels() -> int:
 
 
 func _track() -> void:
+	(KeyHints.shared() as KeyHints).changed.connect(_on_hints_changed)
 	var settings: Node = ThemePalette.settings()
 	if settings == null:
 		return
@@ -141,6 +160,27 @@ func _on_setting_changed(_key: StringName, _value: Variant) -> void:
 
 func _on_bindings_changed(_action: StringName) -> void:
 	refresh()
+
+
+func _on_hints_changed() -> void:
+	refresh()
+	_show_on_button()
+
+
+## Puts this cap on its button as the icon while key hints show, and takes
+## it off while they are hidden (TOUCH PHONES in the header).
+func _show_on_button() -> void:
+	var button: Button = _button.get_ref() as Button if _button != null else null
+	if button == null or button.get_meta(META_KEYCAP, null) != self:
+		return
+	var icon: Texture2D = self if hints_shown() else null
+	if button.icon != icon:
+		button.icon = icon
+
+
+## Whether key hints show right now (KeyHints.shown(); TOUCH PHONES).
+static func hints_shown() -> bool:
+	return KeyHints.shown()
 
 
 # ----------------------------------------------------------------------------
@@ -203,7 +243,7 @@ static func cap_size(text: String, font_px: int) -> Vector2:
 ## Draws a cap with `text` into `rect` of the canvas item `canvas` (a RID,
 ## e.g. control.get_canvas_item()). `modulate` tints and fades it.
 static func draw_cap(canvas: RID, rect: Rect2, text: String, font_px: int, modulate: Color = Color.WHITE) -> void:
-	if text.is_empty() or rect.size.x < 4.0 or rect.size.y < 4.0:
+	if text.is_empty() or rect.size.x < 4.0 or rect.size.y < 4.0 or not hints_shown():
 		return
 	var hc: bool = ThemePalette.high_contrast()
 	var ink: Color = ThemePalette.text() * modulate
@@ -248,7 +288,8 @@ static func make_button(text_value: String, a11y_name: String = "", a11y_descrip
 
 ## Shows `key_text` as a keycap after the text of `button` ("" removes it).
 ## The keycap is kept on the button and reused, so it is cheap to call on
-## every refresh. Returns the keycap (null when removed).
+## every refresh. Returns the keycap (null when removed). While key hints
+## are hidden the button shows no icon, but keeps the cap (TOUCH PHONES).
 static func set_button_key(button: Button, key_text: String, p_base_size: int = -1) -> Self:
 	if p_base_size <= 0:
 		p_base_size = button_cap_size(button)
@@ -264,7 +305,8 @@ static func set_button_key(button: Button, key_text: String, p_base_size: int = 
 		cap.fixed_text = key_text
 		cap.base_size = p_base_size
 		cap.refresh()
-	button.icon = cap
+	cap._button = weakref(button)
+	button.icon = cap if hints_shown() else null
 	button.icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	button.vertical_icon_alignment = VERTICAL_ALIGNMENT_CENTER
 	button.expand_icon = false
@@ -320,7 +362,7 @@ static func set_tooltip(control: Control, plain: String, with_tokens: String) ->
 ## (the default tooltip) when it has none.
 static func make_tooltip(control: Control, for_text: String) -> Control:
 	var tokens: String = str(control.get_meta(META_TOOLTIP, ""))
-	if tokens.is_empty() or for_text.is_empty():
+	if tokens.is_empty() or for_text.is_empty() or not hints_shown():
 		return null
 	var label: RichTextLabel = make_rich_label(14, 320.0)
 	label.name = "KeycapTooltip"
@@ -355,7 +397,8 @@ static func make_rich_label(p_base_size: int = 16, width: float = 0.0) -> RichTe
 ## Sets the label's accessibility_name to plain_text(text). Call it again
 ## after a settings or bindings change. `cap_modulate` tints the caps only
 ## (the words keep `color`): a screen that fades its key hints out passes a
-## lower alpha, and the text keeps its size and place.
+## lower alpha, and the text keeps its size and place. While key hints are
+## hidden the caps and their joints are left out (TOUCH PHONES).
 static func fill_rich_text(label: RichTextLabel, text: String, p_base_size: int = 16, color: Color = ThemePalette.DEFAULT_COLOR, cap_modulate: Color = Color.WHITE) -> void:
 	var px: int = ThemePalette.font_size(p_base_size)
 	var ink: Color = ThemePalette.text() if color == ThemePalette.DEFAULT_COLOR else color
@@ -376,10 +419,13 @@ static func fill_rich_text(label: RichTextLabel, text: String, p_base_size: int 
 	# and brackets on the wrong side and the lines aligned left.
 	label.text_direction = Control.TEXT_DIRECTION_RTL if I18n.is_rtl() else Control.TEXT_DIRECTION_LTR
 	var cap_base: int = maxi(8, p_base_size - 1)
+	var caps: bool = hints_shown()
 	for part: Dictionary in split(text):
 		var kind: StringName = part["kind"]
 		if kind == &"text":
 			label.add_text(str(part["text"]))
+			continue
+		if not caps:
 			continue
 		var keys: PackedStringArray = part["keys"]
 		if keys.is_empty():

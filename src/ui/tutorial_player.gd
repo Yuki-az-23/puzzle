@@ -49,6 +49,12 @@ extends Control
 ## right to left (Hebrew) the caption, title, pips and buttons are mirrored;
 ## the miniature grid (Stage) stays left to right.
 ##
+## TOUCH PHONES (spec 15.23): while key hints are hidden (KeyHints) the
+## buttons show no keycap, the tooltips leave "Shortcut:" out, and a step
+## with a caption_touch shows that key-free caption (Step.shown_words(true));
+## screen readers still get the caption with its key. When the hints come
+## back (KeyHints.changed) the step is shown again with its keys.
+##
 ## Tests drive it with next() / back() / replay() / skip() and read state().
 
 ## The tutorial was closed (skipped, finished, or close() was called).
@@ -66,6 +72,7 @@ const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const TutorialCaption := preload("res://src/ui/tutorial_caption.gd")
 const TutorialStage := preload("res://src/ui/tutorial_stage.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
+const KeyHints := preload("res://src/ui/key_hints.gd")
 const StepProgress := preload("res://src/ui/step_progress.gd")
 const GameEventsScript := preload("res://src/autoload/game_events.gd")
 const I18n := preload("res://src/systems/i18n.gd")
@@ -160,12 +167,18 @@ func _ready() -> void:
 	_bindings = KeyBindings.active()
 	if not _bindings.changed.is_connected(_on_key_bindings_changed):
 		_bindings.changed.connect(_on_key_bindings_changed)
+	var hints: KeyHints = KeyHints.shared() as KeyHints
+	if not hints.changed.is_connected(_on_key_hints_changed):
+		hints.changed.connect(_on_key_hints_changed)
 
 
 func _exit_tree() -> void:
 	ThemePalette.disconnect_changed(_on_setting_changed)
 	if _bindings != null and _bindings.changed.is_connected(_on_key_bindings_changed):
 		_bindings.changed.disconnect(_on_key_bindings_changed)
+	var hints: KeyHints = KeyHints.shared() as KeyHints
+	if hints.changed.is_connected(_on_key_hints_changed):
+		hints.changed.disconnect(_on_key_hints_changed)
 
 
 func _notification(what: int) -> void:
@@ -276,7 +289,9 @@ func finish_animation() -> void:
 
 ## Everything a test wants to know:
 ## {open: bool, step: int, steps: int, kind: StringName (&"demo" | &"point" |
-##  &"text"), caption: String (the plain sentence), animating: bool,
+##  &"text"), caption: String (the plain sentence), shown_caption: String
+##  (the words on screen, the touch caption while key hints are hidden),
+##  animating: bool,
 ##  reduced_motion: bool, static: bool (the still picture is showing),
 ##  cue_shown: bool (the second caption part was released), point: StringName,
 ##  highlighted: bool (a point step found its HUD element), spoken: String
@@ -301,6 +316,11 @@ func state() -> Dictionary:
 	var step: TutorialData.Step = current_step()
 	info["kind"] = step.kind()
 	info["caption"] = step.plain_caption()
+	# The words on screen: the touch caption while key hints are hidden.
+	var shown: PackedStringArray = PackedStringArray()
+	for word: TutorialData.Word in step.shown_words(_touch_caption()):
+		shown.append(word.plain())
+	info["shown_caption"] = " ".join(shown)
 	info["point"] = step.point
 	info["static"] = _stage.is_static()
 	info["highlighted"] = step.point != &"" and _target_rect(step.point).has_area()
@@ -489,7 +509,7 @@ func _layout_panel_in(width: float) -> void:
 		var tallest: float = 0.0
 		for step: TutorialData.Step in _tutorial.steps:
 			if _density < 2 or step == current_step():
-				tallest = maxf(tallest, _caption.height_for(step.shown_words(), inner))
+				tallest = maxf(tallest, _caption.height_for(step.shown_words(_touch_caption()), inner))
 		_caption.reserve_height = tallest
 		# The caption wraps to the width it is about to get, so the height
 		# measured below is final (a later sort does not change it and start
@@ -582,10 +602,24 @@ func _refresh_key_hints() -> void:
 	Keycap.set_button_key(_replay_button, KeyBindings.label(KeyBindings.MOVE_UP))
 	Keycap.set_button_key(_skip_button, KeyBindings.label(KeyBindings.BACK))
 	_skip_button.accessibility_description = I18n.t("Closes the tutorial and starts the level.") + _shortcut(KeyBindings.BACK)
-	Keycap.set_tooltip(_back_button, _back_button.accessibility_description,
-		I18n.t("Shows the step before this one.") + _shortcut_tokens(KeyBindings.MOVE_LEFT))
-	Keycap.set_tooltip(_skip_button, _skip_button.accessibility_description,
-		I18n.t("Closes the tutorial and starts the level.") + _shortcut_tokens(KeyBindings.BACK))
+	_set_tip(_back_button, I18n.t("Shows the step before this one."), KeyBindings.MOVE_LEFT)
+	_set_tip(_skip_button, I18n.t("Closes the tutorial and starts the level."), KeyBindings.BACK)
+
+
+## The tooltip of `button`: `text` and its "Shortcut:" sentence with the
+## keys of `action` as caps, or `text` alone while key hints are hidden (a
+## touch phone, spec 15.23). The accessible description is set elsewhere.
+static func _set_tip(button: Button, text: String, action: StringName) -> void:
+	if Keycap.hints_shown():
+		Keycap.set_tooltip(button, text + _shortcut(action), text + _shortcut_tokens(action))
+	else:
+		Keycap.set_tooltip(button, text, "")
+
+
+## True while the captions show their touch form (key hints hidden, a touch
+## phone with no key pressed yet: TutorialData's caption_touch, spec 15.23).
+static func _touch_caption() -> bool:
+	return not Keycap.hints_shown()
 
 
 ## " Shortcut: X." (with its leading space), "" when the action has no key.
@@ -618,7 +652,7 @@ func _show_step(index: int, announce_it: bool) -> void:
 	var animate: bool = not ThemePalette.reduced_motion()
 	_progress.show_step(index, total)
 
-	_caption.set_words(step.shown_words())
+	_caption.set_words(step.shown_words(_touch_caption()))
 	_layout_panel()
 	_reveal_in = -1.0
 	_cue_shown = step.segments < 2 or not animate
@@ -648,9 +682,10 @@ func _show_step(index: int, announce_it: bool) -> void:
 	_replay_button.accessibility_description = (
 		I18n.t("Plays this step again.") + _shortcut(KeyBindings.MOVE_UP) if animate
 		else I18n.t("Nothing to replay: reduced motion shows every step as a still picture."))
-	Keycap.set_tooltip(_replay_button, _replay_button.accessibility_description,
-		I18n.t("Plays this step again.") + _shortcut_tokens(KeyBindings.MOVE_UP) if animate
-		else _replay_button.accessibility_description)
+	if animate:
+		_set_tip(_replay_button, I18n.t("Plays this step again."), KeyBindings.MOVE_UP)
+	else:
+		Keycap.set_tooltip(_replay_button, _replay_button.accessibility_description, "")
 	_next_button.text = I18n.t("Got it") if last else I18n.t("Next")
 	Keycap.set_button_key(_next_button, KeyBindings.label(KeyBindings.ACCEPT))
 	_next_button.accessibility_name = I18n.t("Close the tutorial") if last else I18n.t("Next step")
@@ -895,6 +930,12 @@ func _on_key_bindings_changed(_action: StringName) -> void:
 	_refresh_key_hints()
 	if _open:
 		_show_step(_index, false)
+
+
+## Key hints came back (a key pressed on a touch phone) or went: the caps,
+## the tooltips and the caption (caption_touch) follow.
+func _on_key_hints_changed() -> void:
+	_on_key_bindings_changed(&"")
 
 
 func _redraw_leaders() -> void:

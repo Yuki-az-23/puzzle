@@ -117,6 +117,78 @@ func test_key_token_shows_the_current_binding() -> void:
 	KeyBindings.set_active(previous)
 
 
+func test_touch_caption_is_parsed_and_key_free() -> void:
+	var level: LevelData = _level_with([{"caption": "Tap again, or {key:rotate_operator}: | it turns",
+		"caption_touch": "Tap [adder:again]: | it turns", "cue": "start"}])
+	assert_true(level.is_valid(), "valid: %s" % [level.errors])
+	var step: TutorialData.Step = level.tutorial.steps[0]
+	assert_true(step.has_touch_caption())
+	assert_true(step.names_a_key())
+	assert_eq(step.caption_touch, "Tap [adder:again]: | it turns")
+	var touch: Array[TutorialData.Word] = step.shown_words(true)
+	assert_eq(touch.size(), 4)
+	for word: TutorialData.Word in touch:
+		assert_ne(word.kind, TutorialData.WORD_KEY, "no key in the touch caption")
+	assert_eq(touch[3].segment, 1, "the touch caption keeps the bar")
+	assert_eq(step.emphasis_kinds(true), [&"adder"] as Array[StringName])
+	assert_eq(step.word_count(true), 4)
+	assert_true(step.shown_words(false) == step.words, "the key caption otherwise")
+	assert_true(step.plain_caption().begins_with("Tap again, or "), "screen readers keep the key")
+
+
+func test_touch_caption_falls_back_to_the_caption_when_missing() -> void:
+	var level: LevelData = _level_with([{"caption": "Just words"}])
+	var step: TutorialData.Step = level.tutorial.steps[0]
+	assert_false(step.has_touch_caption())
+	assert_true(step.shown_words(true) == step.words)
+
+
+func test_error_touch_caption_names_a_key() -> void:
+	_expect_error([{"caption": "Tap, or {key:ui_accept}", "caption_touch": "Tap or {key:ui_accept}"}],
+		"tutorial[0].caption_touch: names a key")
+
+
+func test_error_touch_caption_other_parts() -> void:
+	_expect_error([{"caption": "Tap, or {key:ui_accept} | then", "caption_touch": "Tap"}],
+		"tutorial[0].caption_touch: has 1 part(s), the caption 2")
+
+
+func test_error_touch_caption_not_a_string() -> void:
+	_expect_error([{"caption": "Tap, or {key:ui_accept}", "caption_touch": 3}], "tutorial[0].caption_touch: must be a non-empty string")
+
+
+func test_error_touch_caption_bad_markup() -> void:
+	_expect_error([{"caption": "Tap, or {key:ui_accept}", "caption_touch": "Tap [nope:x]"}], "tutorial[0].caption_touch: unknown emphasis")
+
+
+func test_warning_key_caption_without_touch_caption() -> void:
+	_expect_warning([{"caption": "Tap, or {key:ui_accept}"}], "tutorial[0].caption: names a key but has no \"caption_touch\"")
+
+
+func test_every_key_caption_has_a_key_free_touch_caption() -> void:
+	var checked: int = 0
+	for n: int in range(1, GameTypes.LEVEL_COUNT + 1):
+		var path: String = _path(n)
+		if not FileAccess.file_exists(path):
+			continue
+		var raw: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+		if not raw is Dictionary or not (raw as Dictionary).get("tutorial") is Array:
+			continue
+		var list: Array = (raw as Dictionary)["tutorial"]
+		for i: int in list.size():
+			if not list[i] is Dictionary:
+				continue
+			var entry: Dictionary = list[i]
+			var caption: String = str(entry.get("caption", ""))
+			if not caption.contains("{key:") and not caption.contains("{keys:"):
+				continue
+			checked += 1
+			var touch: String = str(entry.get("caption_touch", ""))
+			assert_false(touch.strip_edges().is_empty(), "level %d step %d names a key and needs a caption_touch" % [n, i + 1])
+			assert_false(touch.contains("{key:") or touch.contains("{keys:"), "level %d step %d: caption_touch names no key" % [n, i + 1])
+	assert_true(checked >= 4, "level 1's four key captions are checked (%d)" % checked)
+
+
 func test_point_step() -> void:
 	var level: LevelData = _level_with([{"caption": "Then [good:Pulse]", "point": "Pulse"}])
 	assert_true(level.is_valid(), str(level.errors))
@@ -418,7 +490,7 @@ func test_operate_word() -> void:
 ## [combo:...] really triggers a combo, and a [bad:...] really shows something
 ## going wrong (a loss, a shatter, density thrown away, a gauge outside its
 ## zone).
-func _caption_mismatches(step: TutorialData.Step, run: TutorialDemo) -> PackedStringArray:
+func _caption_mismatches(step: TutorialData.Step, run: TutorialDemo, touch: bool = false) -> PackedStringArray:
 	var out: PackedStringArray = PackedStringArray()
 	var op_types: Dictionary[int, bool] = {}
 	var colours: Dictionary[int, bool] = {}
@@ -448,7 +520,7 @@ func _caption_mismatches(step: TutorialData.Step, run: TutorialDemo) -> PackedSt
 				&"lost":
 					bad = true
 	var mini: LevelData = run.level
-	for kind: StringName in step.emphasis_kinds():
+	for kind: StringName in step.emphasis_kinds(touch):
 		var op_type: int = GameTypes.OP_TYPE_KEYS.find(String(kind))
 		var particle_type: int = GameTypes.PARTICLE_TYPE_KEYS.find(String(kind))
 		if op_type >= 0 and not op_types.has(op_type):
@@ -493,6 +565,13 @@ func test_every_level_tutorial_loads_plays_and_matches_its_captions() -> void:
 			assert_false(run.describe().is_empty(), "%s is described for screen readers" % where)
 			for problem: String in _caption_mismatches(step, run):
 				fail("%s %s" % [where, problem])
+			# The touch caption (spec 15.23) is held to the same rules.
+			if step.has_touch_caption():
+				var touch_words: int = step.word_count(true)
+				if n <= SHORT_CAPTION_LEVELS:
+					assert_true(touch_words >= 2 and touch_words <= 7, "%s touch caption: %d words, captions are 2 to 7" % [where, touch_words])
+				for problem: String in _caption_mismatches(step, run, true):
+					fail("%s touch caption %s" % [where, problem])
 	assert_true(levels_with_tutorial >= SHORT_CAPTION_LEVELS, "levels 1-%d have a tutorial (%d found)" % [SHORT_CAPTION_LEVELS, levels_with_tutorial])
 
 

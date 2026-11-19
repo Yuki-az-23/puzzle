@@ -44,7 +44,9 @@ extends Control
 ## The key hint under the menu names the keys as they are bound right now:
 ## "KeyHintCaps" draws them as keycaps (key_hint_caps_text()); its
 ## accessibility_name is the same sentence as plain text (key_hint_text()).
-## It follows rebinding.
+## It follows rebinding. While key hints are hidden (a touch phone with no
+## key pressed yet; KeyHints, spec 15.23) the whole line is hidden, and it
+## comes back with the first key press (KeyHints.changed).
 ##
 ## FIT (windows below 1280x720 are compact, UiStyle.is_compact(); spec
 ## 15.16; visual style spec 4.1 "As built" and 5.4): the title screen never
@@ -75,6 +77,7 @@ const Shell := preload("res://src/main/main.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
+const KeyHints := preload("res://src/ui/key_hints.gd")
 const GameTypes := preload("res://src/systems/game_types.gd")
 const Names := preload("res://src/systems/names.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
@@ -160,6 +163,7 @@ func _ready() -> void:
 	if settings_node != null:
 		settings_node.setting_changed.connect(_on_setting_changed)
 		settings_node.key_bindings_changed.connect(_on_bindings_changed)
+	(KeyHints.shared() as KeyHints).changed.connect(_on_key_hints_changed)
 	var save_node: Shell.SaveScript = Shell.saves()
 	if save_node != null:
 		save_node.progress_changed.connect(_refresh_progress)
@@ -715,6 +719,7 @@ func focus_language_picker() -> void:
 
 ## The key hint, plain and with keycaps, for the current bindings and look.
 func _fill_key_hint() -> void:
+	_key_hint_caps.visible = Keycap.hints_shown()
 	Keycap.fill_rich_text(_key_hint_caps, key_hint_caps_text(), _step_px(&"caption"), UiStyle.color(&"text.secondary"))
 
 
@@ -816,6 +821,12 @@ func _on_setting_changed(_key: StringName, _value: Variant) -> void:
 
 func _on_bindings_changed(_action: StringName) -> void:
 	_fill_key_hint()
+
+
+## Key hints came back (a key pressed on a touch phone): the key line shows.
+func _on_key_hints_changed() -> void:
+	_fill_key_hint()
+	_fit_compact.call_deferred()
 
 
 func _on_consent_answered(_choice: StringName) -> void:

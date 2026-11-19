@@ -162,7 +162,11 @@ extends Control
 ## keycap of every cue, the "Ctrl Tab switch tabs" hint, the focus ring of
 ## the tabs and buttons and the focused look of a card fade out over
 ## UiStyle.MOTION_FAST (at once under reduced motion); the next key brings
-## them back at once and still does its normal action. Only alpha and
+## them back at once and still does its normal action. On a touch phone
+## (spec 15.23, KeyHints: touch only and no key pressed yet) the screen
+## opens with no key hints at all whatever the mode: the Ctrl+Tab hint is
+## hidden and the cues have no keycap; the first key press brings both back
+## (KeyHints.changed). Only alpha and
 ## colours change (key_hints_alpha(), input_mode()): the faded keycap and
 ## hint keep their place, a card's edge is drawn inside its rectangle, and
 ## the focus ring outside the control, so nothing changes size or moves.
@@ -256,6 +260,7 @@ const WaveClock := preload("res://src/systems/wave_clock.gd")
 const OperatorView := preload("res://src/operators/operator_view.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const InputMode := preload("res://src/ui/input_mode.gd")
+const KeyHints := preload("res://src/ui/key_hints.gd")
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 
@@ -441,13 +446,14 @@ func _ready() -> void:
 	# Open in the mode the player is in (KEY HINTS): no key hints and no
 	# focus ring for someone who came here with the mouse or by touch.
 	_input_mode.start_as((InputMode.shared() as InputMode).mode)
-	_key_hints = 1.0 if _input_mode.is_keyboard() else 0.0
+	_key_hints = _key_hints_target()
 	_build()
 	_restyle()
 	var settings_node: Shell.SettingsScript = Shell.settings()
 	if settings_node != null:
 		settings_node.setting_changed.connect(_on_setting_changed)
 	get_viewport().size_changed.connect(_on_resized)
+	(KeyHints.shared() as KeyHints).changed.connect(_on_key_hints_changed)
 	_arrange_buttons()
 	for row: PanelContainer in _mistake_rows:
 		# A container sets its children's scale back to 1 whenever it sorts
@@ -1575,16 +1581,30 @@ func key_hints_alpha() -> float:
 	return _key_hints
 
 
+## 1 in keyboard mode where key hints are shown at all, else 0 (a touch
+## phone with no key pressed yet: KeyHints, spec 15.23).
+func _key_hints_target() -> float:
+	return 1.0 if _input_mode.is_keyboard() and Keycap.hints_shown() else 0.0
+
+
 func _on_input_mode_changed() -> void:
 	# The keyboard brings the hints back at once; so does reduced motion in
 	# either direction. Otherwise step() fades them out.
 	if _input_mode.is_keyboard() or Shell.is_reduced_motion():
-		_key_hints = 1.0 if _input_mode.is_keyboard() else 0.0
+		_key_hints = _key_hints_target()
 		_apply_key_hints()
 
 
+## The first key on a touch phone (KeyHints.changed): the Ctrl+Tab hint and
+## the cue keycaps come back at once.
+func _on_key_hints_changed() -> void:
+	_key_hints = _key_hints_target()
+	_restyle()
+	_apply_key_hints()
+
+
 func _step_key_hints(delta: float) -> void:
-	var target: float = 1.0 if _input_mode.is_keyboard() else 0.0
+	var target: float = _key_hints_target()
 	if is_equal_approx(_key_hints, target):
 		return
 	if target > 0.0 or Shell.is_reduced_motion():
@@ -2231,7 +2251,8 @@ func _restyle() -> void:
 		UiStyle.style_led_tab(_tabs[i], func() -> bool: return i == _current_tab)
 	if _tab_hint != null:
 		# Large type needs the room for the tabs themselves.
-		_tab_hint.visible = scale <= DISPLAY_MAX_SCALE and not compact
+		# No key hints on a touch phone (KeyHints, spec 15.23).
+		_tab_hint.visible = scale <= DISPLAY_MAX_SCALE and not compact and Keycap.hints_shown()
 		_tab_spacer.visible = _tab_hint.visible
 	_fill_tab_hint()
 	_fit_outcome_column(column, inner, compact)

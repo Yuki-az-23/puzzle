@@ -129,7 +129,12 @@ extends Control
 ## accessible descriptions say them in plain text ("Shortcut: X, Delete or
 ## Backspace."). refresh_key_hints() reads them from KeyBindings. It runs
 ## when the HUD is built and whenever the mode changes; call it after the
-## bindings change.
+## bindings change and when key hints come back (the board does both).
+## While key hints are hidden (a touch phone with no key pressed yet,
+## KeyHints, spec 15.23) the buttons show no keycap (Keycap.set_button_key
+## leaves the icon off, so the fit code measures the plain label), the tray
+## and the rewind buttons draw none, and the tooltips leave "Shortcut:" out;
+## the accessible descriptions are the same.
 ##
 ## Languages (spec 15.22): every text the HUD writes is in the active
 ## language (I18n). Texts handed in (the level and world name, the status
@@ -459,6 +464,8 @@ func refresh_key_hints() -> void:
 	# (Keycap.set_button_key) and the tooltip draws the keys as caps too. The
 	# accessible names and descriptions stay plain text.
 	var tooltips: Dictionary[Button, String] = {}
+	# The tooltips without their "Shortcut:" sentence, for a touch phone.
+	var bare: Dictionary[Button, String] = {}
 	if _mode == MODE_REPLAY:
 		# Confirm (Space, Enter) and the pulse key both skip.
 		pulse_button.text = I18n.t("Skip")
@@ -467,6 +474,7 @@ func refresh_key_hints() -> void:
 		var skip_text: String = I18n.t("Finishes the replay of this turn at once.")
 		pulse_button.accessibility_description = skip_text + shortcut_text(KeyBindings.ACCEPT)
 		tooltips[pulse_button] = skip_text + shortcut_tokens(KeyBindings.ACCEPT)
+		bare[pulse_button] = skip_text
 	else:
 		pulse_button.text = I18n.t("Pulse")
 		Keycap.set_button_key(pulse_button, KeyBindings.label(KeyBindings.PULSE), PULSE_CAP)
@@ -474,16 +482,19 @@ func refresh_key_hints() -> void:
 		var pulse_text: String = I18n.t("Emits the wave and runs the cascade for this turn.")
 		pulse_button.accessibility_description = pulse_text + shortcut_text(KeyBindings.PULSE)
 		tooltips[pulse_button] = pulse_text + shortcut_tokens(KeyBindings.PULSE)
+		bare[pulse_button] = pulse_text
 	rotate_button.text = I18n.t("Rotate")
 	Keycap.set_button_key(rotate_button, KeyBindings.label(KeyBindings.ROTATE), RAIL_CAP)
 	var rotate_text: String = I18n.t("Turns the selected operator clockwise.")
 	rotate_button.accessibility_description = rotate_text + shortcut_text(KeyBindings.ROTATE)
 	tooltips[rotate_button] = rotate_text + shortcut_tokens(KeyBindings.ROTATE)
+	bare[rotate_button] = rotate_text
 	remove_button.text = I18n.t("Remove")
 	Keycap.set_button_key(remove_button, KeyBindings.label(KeyBindings.REMOVE), RAIL_CAP)
 	var remove_text: String = I18n.t("Returns the selected operator to the tray.")
 	remove_button.accessibility_description = remove_text + shortcut_text(KeyBindings.REMOVE)
 	tooltips[remove_button] = remove_text + shortcut_tokens(KeyBindings.REMOVE)
+	bare[remove_button] = remove_text
 	hint_button.text = I18n.t("Hint")
 	Keycap.set_button_key(hint_button, KeyBindings.label(KeyBindings.HINT), RAIL_CAP)
 	# The hint is drawn on the board (spec 15.17); the level's own hint text
@@ -492,14 +503,23 @@ func refresh_key_hints() -> void:
 	var hint_text: String = I18n.t("Shows a hint on the board; each press shows more. Hints are free.")
 	hint_button.accessibility_description = hint_text + shortcut_text(KeyBindings.HINT) + hint_note
 	tooltips[hint_button] = hint_text + shortcut_tokens(KeyBindings.HINT)
+	bare[hint_button] = hint_text
 	var restart_text: String = I18n.t("Starts this level again.")
 	restart_button.accessibility_description = restart_text + shortcut_text(KeyBindings.RESTART)
 	tooltips[restart_button] = restart_text + shortcut_tokens(KeyBindings.RESTART)
+	bare[restart_button] = restart_text
 	var menu_text: String = I18n.t("Back to the level select screen.")
 	menu_button.accessibility_description = menu_text + shortcut_text(KeyBindings.BACK)
 	tooltips[menu_button] = menu_text + shortcut_tokens(KeyBindings.BACK)
+	bare[menu_button] = menu_text
+	var hints: bool = Keycap.hints_shown()
 	for button: Button in tooltips:
-		Keycap.set_tooltip(button, button.accessibility_description, tooltips[button])
+		if hints:
+			Keycap.set_tooltip(button, button.accessibility_description, tooltips[button])
+		else:
+			# Key hints hidden (a touch phone, spec 15.23): no "Shortcut:"
+			# on screen; the accessible description keeps it.
+			Keycap.set_tooltip(button, bare[button], "")
 	operator_tray.refresh_key_hints()
 	rewind_control.refresh_key_hints()
 	if _panel != null and size.x > 0.0:
