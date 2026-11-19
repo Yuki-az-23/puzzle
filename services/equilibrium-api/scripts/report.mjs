@@ -1,0 +1,127 @@
+#!/usr/bin/env node
+// Prints the admin analytics as plain-text tables.
+//
+//   API_URL=https://equilibrium.solorpunk.com/api ADMIN_TOKEN=... node scripts/report.mjs
+//   node scripts/report.mjs levels          only the per-level funnel
+//   node scripts/report.mjs testers         only the per-tester progress
+//   node scripts/report.mjs attempt <id>    one attempt with its turns
+//
+// API_URL is the service root: the public site plus "/api", or the Railway
+// service's own URL. ADMIN_TOKEN is the service's ADMIN_TOKEN variable.
+
+const API_URL = (process.env.API_URL ?? "").replace(/\/+$/, "");
+const ADMIN_TOKEN = process.env.ADMIN_TOKEN ?? "";
+
+if (!API_URL || !ADMIN_TOKEN) {
+  console.error("Set API_URL and ADMIN_TOKEN, for example:");
+  console.error("  API_URL=https://equilibrium.solorpunk.com/api ADMIN_TOKEN=... node scripts/report.mjs");
+  process.exit(2);
+}
+
+async function get(path) {
+  const res = await fetch(`${API_URL}${path}`, { headers: { authorization: `Bearer ${ADMIN_TOKEN}` } });
+  if (!res.ok) {
+    console.error(`${path}: HTTP ${res.status} ${await res.text()}`);
+    process.exit(1);
+  }
+  return res.json();
+}
+
+/** Renders rows (objects) as an aligned text table with the given columns. */
+function table(rows, columns) {
+  const cell = (v) => (v === null || v === undefined ? "-" : typeof v === "object" ? JSON.stringify(v) : String(v));
+  const widths = columns.map(([key, title]) => Math.max(title.length, ...rows.map((r) => cell(r[key]).length)));
+  const line = (vals) => vals.map((v, i) => v.padEnd(widths[i])).join("  ").trimEnd();
+  const out = [line(columns.map(([, title]) => title)), line(widths.map((w) => "-".repeat(w)))];
+  for (const r of rows) out.push(line(columns.map(([key]) => cell(r[key]))));
+  return out.join("\n");
+}
+
+async function levels() {
+  const { levels } = await get("/admin/levels");
+  const rows = levels.map((l) => ({
+    ...l,
+    win_rate: l.win_rate === null ? null : `${Math.round(l.win_rate * 100)}%`,
+    overload: l.outcomes.overload,
+    stasis: l.outcomes.stasis,
+    incomplete: l.outcomes.incomplete,
+  }));
+  console.log("\nLEVELS");
+  console.log(
+    table(rows, [
+      ["level", "Level"],
+      ["testers", "Testers"],
+      ["attempts", "Attempts"],
+      ["wins", "Wins"],
+      ["win_rate", "Win rate"],
+      ["overload", "Overload"],
+      ["stasis", "Stasis"],
+      ["incomplete", "Incomplete"],
+      ["median_time_total", "Median s"],
+    ]),
+  );
+}
+
+async function testers() {
+  const { testers } = await get("/admin/testers");
+  console.log(`\nTESTERS (${testers.length})`);
+  console.log(
+    table(
+      testers.map((t) => ({ ...t, last_seen: String(t.last_seen).slice(0, 16).replace("T", " ") })),
+      [
+        ["tester_id", "Tester"],
+        ["contact", "Contact"],
+        ["furthest_level_won", "Furthest won"],
+        ["total_stars", "Stars"],
+        ["attempts", "Attempts"],
+        ["time_total", "Time s"],
+        ["user_agent_family", "Browser"],
+        ["last_seen", "Last seen (UTC)"],
+      ],
+    ),
+  );
+}
+
+async function attempt(id) {
+  const { attempt: a, turns } = await get(`/admin/attempts/${encodeURIComponent(id)}`);
+  console.log(`\nATTEMPT ${a.id}`);
+  console.log(
+    table(
+      Object.entries(a).map(([field, value]) => ({ field, value })),
+      [
+        ["field", "Field"],
+        ["value", "Value"],
+      ],
+    ),
+  );
+  console.log(`\nTURNS (${turns.length})`);
+  console.log(
+    table(
+      turns.map((t) => ({
+        ...t,
+        layout: t.layout.map((p) => `${p.type}@${p.cell.join(",")}${p.dir === undefined ? "" : `>${p.dir}`}`).join(" "),
+        losses: t.losses.map((l) => `${l.reason}x${l.count}`).join(" "),
+      })),
+      [
+        ["wave", "Wave"],
+        ["collected", "Collected"],
+        ["lost", "Lost"],
+        ["chaos_after", "Chaos after"],
+        ["layout", "Layout"],
+        ["losses", "Losses"],
+      ],
+    ),
+  );
+}
+
+const [what, arg] = process.argv.slice(2);
+if (what === "levels") await levels();
+else if (what === "testers") await testers();
+else if (what === "attempt" && arg) await attempt(arg);
+else if (!what) {
+  await levels();
+  await testers();
+} else {
+  console.error("usage: node scripts/report.mjs [levels | testers | attempt <id>]");
+  process.exit(2);
+}
