@@ -215,6 +215,13 @@ func test_count_rejects_unknown_outcome() -> void:
 	assert_eq(PlayReport.count(_summary({"outcome": "weird"}), "b"), {})
 
 
+func test_count_first_win_only_on_a_win() -> void:
+	assert_eq(PlayReport.count(_summary({"first_win": true}), "b")["first_win"], true)
+	for outcome: StringName in [&"overload", &"stasis", &"incomplete"]:
+		var item: Dictionary = PlayReport.count(_summary({"first_win": true, "outcome": outcome}), "b")
+		assert_eq(item["first_win"], false, String(outcome))
+
+
 func test_count_missing_first_win_is_false() -> void:
 	assert_eq(PlayReport.count(_summary(), "b")["first_win"], false)
 

@@ -743,6 +743,8 @@ describe("POST /events/count", () => {
       { outcome: "lost" },
       { first_win: "yes" },
       { build: "" },
+      { outcome: "overload", first_win: true },
+      { outcome: "incomplete", first_win: true },
     ];
     for (const over of bad) {
       const res = await call("POST", "/events/count", { body: count(over) });
@@ -751,9 +753,15 @@ describe("POST /events/count", () => {
     expect((await pool.query("SELECT count(*) AS n FROM level_counts")).rows[0].n).toEqual(0);
   });
 
+  it("takes first_win true on a win, and any stars on a loss", async () => {
+    expect((await call("POST", "/events/count", { body: count({ first_win: true }) })).status).toBe(204);
+    expect((await call("POST", "/events/count", { body: count({ outcome: "overload", stars: 1 }) })).status).toBe(204);
+  });
+
   it("needs the edge secret", async () => {
     expect((await call("POST", "/events/count", { body: count(), edge: null })).status).toBe(403);
     expect((await call("POST", "/events/count", { body: count(), edge: "wrong" })).status).toBe(403);
+    expect(await rows()).toHaveLength(0);
   });
 
   it("is rate limited", async () => {
@@ -763,6 +771,9 @@ describe("POST /events/count", () => {
     });
     expect((await call("POST", "/events/count", { body: count() })).status).toBe(204);
     expect((await call("POST", "/events/count", { body: count() })).status).toBe(429);
+    const found = await rows();
+    expect(found).toHaveLength(1);
+    expect(found[0].n).toBe(1);
   });
 });
 
@@ -808,6 +819,22 @@ describe("GET /admin/counts", () => {
 
   it("refuses a bad date", async () => {
     expect((await adminGet("/admin/counts?from=yesterday")).status).toBe(400);
+  });
+
+  it("refuses a date that is not on the calendar", async () => {
+    for (const q of ["from=2026-02-31", "to=2026-13-01", "from=0000-01-01", "to=2026-04-31"]) {
+      expect((await adminGet(`/admin/counts?${q}`)).status, q).toBe(400);
+    }
+    expect((await adminGet("/admin/counts?from=2028-02-29")).status).toBe(200);
+  });
+
+  it("counts an unknown stored outcome as a try only", async () => {
+    await seed("2026-11-19", "a", 4, "weird", 0, false, 3);
+    const { levels } = await (await adminGet("/admin/counts")).json();
+    expect(levels[3]).toEqual({
+      level: 4, tries: 3, wins: 0, first_wins: 0,
+      outcomes: { win: 0, overload: 0, stasis: 0, incomplete: 0 }, stars: [3, 0, 0, 0],
+    });
   });
 
   it("needs the admin token and does not exist through the Worker", async () => {

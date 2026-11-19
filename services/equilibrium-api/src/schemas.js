@@ -1,5 +1,6 @@
 // Request body schemas (zod). They follow the shared contract between the
-// landing page, the game and this service; unknown keys are dropped.
+// landing page, the game and this service; unknown keys are dropped, except where a schema is .strict()
+// (countBody refuses them).
 
 import { z } from "zod";
 
@@ -149,7 +150,11 @@ export const countBody = z
     first_win: z.boolean(),
     build: text(1, 40),
   })
-  .strict();
+  .strict()
+  .refine((b) => !b.first_win || b.outcome === "win", {
+    message: "first_win may be true only when outcome is win",
+    path: ["first_win"],
+  });
 
 /** A short, human-readable summary of a zod error for the {error} body. */
 export function describeError(error) {

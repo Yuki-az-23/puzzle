@@ -78,6 +78,13 @@ describe("scripts/report.mjs", () => {
     expect(stdout).toMatch(/^1\s+1\s+1\s+1\s+100%/m);
   });
 
+  it("takes a date as the first counts argument for from, not as a build", async () => {
+    const { stdout } = await report(["counts", "2000-01-01"]);
+    expect(stdout).toMatch(/^1\s+1\s+1\s+1\s+100%/m);
+    const none = await report(["counts", "2999-01-01"]);
+    expect(none.stdout).not.toMatch(/^1\s+1\s+1\s+1\s+100%/m);
+  });
+
   it("lists one tester's attempts with their ids", async () => {
     const { stdout } = await report(["attempts", testerId]);
     expect(stdout).toContain(`ATTEMPTS OF ${testerId} (1, newest first)`);

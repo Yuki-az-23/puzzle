@@ -262,15 +262,40 @@ func test_counts_level_queues_no_attempt() -> void:
 
 
 func test_count_not_retried() -> void:
-	var telemetry: PlayTelemetry = _telemetry(_settings(), PlayReport.DETAIL_COUNTS)
+	for level: StringName in [PlayReport.DETAIL_COUNTS, PlayReport.DETAIL_ANONYMOUS]:
+		var telemetry: PlayTelemetry = _telemetry(_settings(), level)
+		var recorder: Recorder = telemetry.platform
+		telemetry._on_level_finished(_summary())
+		var count_index: int = -1
+		for i: int in recorder.requests.size():
+			if recorder.requests[i][2] == PlayTelemetry.COUNT_PATH:
+				count_index = i
+		assert_true(count_index >= 0, String(level))
+		recorder.answer(0, count_index)
+		telemetry.send_queued()
+		telemetry._on_level_started(null)
+		assert_eq(recorder.count(PlayTelemetry.COUNT_PATH), 1, String(level))
+		for request: Array in recorder.requests:
+			if request[2] == PlayTelemetry.PATH_ATTEMPTS:
+				assert_false(str(request[3]).contains("first_win"), "no attempt carries the count")
+		if level == PlayReport.DETAIL_COUNTS:
+			assert_eq(telemetry.queued_count(), 0)
+			assert_false(FileAccess.file_exists(QUEUE_PATH))
+		_delete_files()
+
+
+func test_send_queued_does_nothing_at_counts() -> void:
+	var settings: SettingsScript = _settings()
+	var telemetry: PlayTelemetry = _telemetry(settings, PlayReport.DETAIL_ANONYMOUS)
 	var recorder: Recorder = telemetry.platform
-	telemetry._on_level_finished(_summary())
-	recorder.answer(0)
-	telemetry.send_queued()
-	telemetry._on_level_started(null)
-	assert_eq(recorder.count(PlayTelemetry.COUNT_PATH), 1)
-	assert_eq(telemetry.queued_count(), 0)
-	assert_false(FileAccess.file_exists(QUEUE_PATH))
+	recorder.refuse = true
+	telemetry.record(_summary())
+	assert_eq(telemetry.queued_count(), 1)
+	recorder.refuse = false
+	# Set the level directly: the setting-changed handler would empty the queue.
+	settings.share_play_data = PlayReport.DETAIL_COUNTS
+	assert_false(telemetry.send_queued())
+	assert_eq(recorder.requests.size(), 0)
 
 
 func test_down_to_counts_empties_queue_and_unlinks() -> void:

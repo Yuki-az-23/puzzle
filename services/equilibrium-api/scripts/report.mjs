@@ -3,7 +3,8 @@
 //
 //   API_URL=https://<service>.up.railway.app ADMIN_TOKEN=... node scripts/report.mjs
 //   node scripts/report.mjs levels          only the per-level funnel
-//   node scripts/report.mjs counts [build] [from] [to]   anonymous level counts (dates YYYY-MM-DD)
+//   node scripts/report.mjs counts [build] [from] [to]   anonymous level counts
+//                                 (dates YYYY-MM-DD; a first argument that is a date is `from`)
 //   node scripts/report.mjs testers         only the per-tester progress
 //   node scripts/report.mjs attempts <tester id>   one tester's attempts and their ids
 //   node scripts/report.mjs attempt <id>    one attempt with its turns (attempt id or client_id)
@@ -167,7 +168,11 @@ async function attempt(id) {
 
 const [what, arg, from, to] = process.argv.slice(2);
 if (what === "levels") await levels();
-else if (what === "counts") await counts(arg, from, to);
+else if (what === "counts") {
+  // A first argument that looks like a date is `from`, not a build.
+  if (arg && /^\d{4}-\d{2}-\d{2}$/.test(arg)) await counts(undefined, arg, from);
+  else await counts(arg, from, to);
+}
 else if (what === "testers") await testers();
 else if (what === "attempts" && arg) await attempts(arg);
 else if (what === "attempt" && arg) await attempt(arg);
@@ -175,6 +180,6 @@ else if (!what) {
   await levels();
   await testers();
 } else {
-  console.error("usage: node scripts/report.mjs [levels | counts [build] [from] [to] | testers | attempts <tester id> | attempt <id>]");
+  console.error("usage: node scripts/report.mjs [levels | counts [build|from] [from] [to] | testers | attempts <tester id> | attempt <id>]");
   process.exit(2);
 }

@@ -37,7 +37,7 @@ extends SceneTree
 ##   - focus moved by code into a hidden page selects its tab
 ##   - leaving Progress closes an open reset question unanswered
 ##   - play data (spec 15.21) on the Progress tab: "Share play data" (Off /
-##     Results only / Detailed, Off by default) stores
+##     Level counts only / Results only / Detailed, Off by default) stores
 ##     SettingsManager.share_play_data and answers the title's question;
 ##     off the web "Delete my play data" is disabled and opens no question;
 ##     with web behaviour forced (PlayTelemetry.web_override) and a recording

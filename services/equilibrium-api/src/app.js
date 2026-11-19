@@ -54,6 +54,13 @@ import {
 } from "./schemas.js";
 import { clientKey, createRateLimiter, hashToken, newToken, safeEqual } from "./security.js";
 
+/** True for a real calendar day written YYYY-MM-DD (2026-02-31 and 0000-01-01 are not). */
+function isRealDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const d = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value && value >= "0001-01-01";
+}
+
 export const MAX_BODY_BYTES = 256 * 1024;
 export const LEVEL_COUNT = 25;
 /** The most attempts GET /admin/testers/:id/attempts returns (newest first). */
@@ -343,7 +350,8 @@ export function createApp({
   });
 
   // One finished level, anonymous. The day is the server's UTC day, taken in
-  // Node (pg-mem has no AT TIME ZONE), so the game sends no clock. The upsert keeps the running total in one row per key.
+  // Node (pg-mem has no AT TIME ZONE), so the game sends no clock. The upsert
+  // keeps the running total in one row per key.
   app.post("/events/count", edge, async (c) => {
     const [body, bad] = await readBody(c, countBody);
     if (bad) return bad;
@@ -435,7 +443,7 @@ export function createApp({
     for (const [name, op] of [["from", ">="], ["to", "<="]]) {
       const value = c.req.query(name);
       if (value === undefined) continue;
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(value))) {
+      if (!isRealDate(value)) {
         return c.json({ error: `invalid request: ${name} must be YYYY-MM-DD` }, 400);
       }
       params.push(value);
@@ -463,7 +471,8 @@ export function createApp({
       if (!row) continue;
       const n = Number(r.n);
       row.tries += n;
-      row.outcomes[r.outcome] += n;
+      // An outcome this code does not know counts as a try only.
+      if (Object.hasOwn(row.outcomes, r.outcome)) row.outcomes[r.outcome] += n;
       row.stars[Number(r.stars)] += n;
       if (r.outcome === "win") row.wins += n;
       if (r.first_win) row.first_wins += n;

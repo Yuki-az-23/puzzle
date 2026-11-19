@@ -1,7 +1,8 @@
 extends RefCounted
 ## Play report (spec 15.21): turns one finished attempt into the plain data
 ## the test server takes at POST /api/events/attempt, and wraps attempts
-## into the batch envelope. Pure: no scene tree, no autoloads, no clock, no
+## into the batch envelope. count() makes the anonymous body of
+## POST /api/events/count. Pure: no scene tree, no autoloads, no clock, no
 ## randomness except new_uuid().
 ##
 ##     const PlayReport := preload("res://src/systems/play_report.gd")
@@ -13,6 +14,8 @@ extends RefCounted
 ## _begin_ending()):
 ##   timing          WaveClock.summary() (plan_total, replay_total, total)
 ##   rewinds_used    int, rewinds of this attempt (spec 15.19)
+##   first_win       bool, true when this attempt is the level's first win
+##                   (only count() reads it)
 ##   attempt_no      int, SaveManager's count of finished attempts at the level
 ##                   including this one
 ##   attempt_record  GameSession.get_attempt_record(): its "turns" are the
@@ -42,7 +45,8 @@ extends RefCounted
 ## (at most MAX_BUILD chars)} for POST /api/events/count, and nothing else:
 ## no id, no time, no turns. `summary["first_win"]` is set by the board
 ## (true when this attempt is the level's first win, read before the save
-## changes); a missing one counts as false. count() returns {} for a level
+## changes); a missing one counts as false, and so does any outcome but win
+## (the server refuses first_win on a loss). count() returns {} for a level
 ## outside 1-25 or an outcome that is not one of OUTCOMES.
 ##
 ## OUTPUT (envelope): {tester_id, build (at most MAX_BUILD chars), platform:
@@ -93,7 +97,7 @@ static func count(summary: Dictionary, build: String) -> Dictionary:
 		"level": level,
 		"outcome": String(outcome),
 		"stars": clampi(_int(summary, "stars", 0), 0, 3),
-		"first_win": summary.get("first_win", false) == true,
+		"first_win": outcome == &"win" and summary.get("first_win", false) == true,
 		"build": build.substr(0, MAX_BUILD),
 	}
 

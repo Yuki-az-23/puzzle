@@ -10,8 +10,8 @@ extends Node
 ##   - GameEvents.level_finished(summary): at every level but off, send_count()
 ##     sends one anonymous count (level, outcome, stars, first_win, build; no
 ##     tester id) with one fetch: never queued, never retried, never saved.
-##     Then, when SettingsManager.share_play_data
-##     is not &"off", PlayReport.attempt() turns the summary into one attempt
+##     Then, only when PlayReport.sends_attempts() (results only or detailed),
+##     PlayReport.attempt() turns the summary into one attempt
 ##     (with a new client_id and the time now) and it joins the queue with the
 ##     tester id and the detail level of that moment. Then the queue is sent.
 ##   - The queue holds at most QUEUE_MAX attempts (the oldest go first) and is
@@ -53,7 +53,8 @@ extends Node
 ##     request for a deleted id (attempts or link) answers or times out after
 ##     that, the DELETE is sent again, so a batch that was on its way cannot
 ##     bring the tester back. It emits delete_finished(ok) once all answered.
-##   - Sharing turned off empties the queue; turned down to results only,
+##   - Sharing turned off or down to level counts empties the queue and
+##     unlinks (a new tester id); turned down to results only,
 ##     queued attempts lose their per-wave detail. A batch already on its way
 ##     still arrives (is_busy() tells; the settings screen says so).
 ##
@@ -225,7 +226,7 @@ func detail() -> StringName:
 
 
 ## Queues one finished attempt and sends. False when nothing was queued (not
-## the web, sharing off, or a summary without a level).
+## the web, sharing off or level counts only, or a summary without a level).
 func record(summary: Dictionary) -> bool:
 	var level_detail: StringName = detail()
 	if not is_web() or not PlayReport.sends_attempts(level_detail):

@@ -64,7 +64,7 @@ extends Control
 ##   progress       Reset all stars and best scores, after a confirmation
 ##                  ("ResetConfirm"; leaving the tab closes it unanswered).
 ##                  Play data (spec 15.21): "Share play data"
-##                  ("SharePlayDataOption": Off / Results only / Detailed,
+##                  ("SharePlayDataOption": Off / Level counts only / Results only / Detailed,
 ##                  SettingsManager.share_play_data; choosing also answers the
 ##                  title screen's question) and "Delete my play data"
 ##                  ("DeletePlayDataButton", then "DeleteDataConfirm" with
@@ -179,7 +179,7 @@ const COLOR_BLIND_LABELS: Dictionary = {
 const META_BINDING_ROW: StringName = &"settings_binding_row"
 ## The Share play data choices, in the order of PlayReport.DETAIL_LEVELS.
 const SHARE_LABELS: Array[String] = ["Off", "Level counts only", "Results only", "Detailed"]
-const SHARE_HELP: String = "What the web version sends to the test server. Level counts only: one added to a shared tally for each finished level (level, win or which loss, stars, first win, game version, day), with no number and nothing to trace back to you. Results only: each level's result (win or which loss, stars, score, chaos, particles lost), waves played, tries, hints, rewinds, times, when you finished, the game version and your browser type, under a random tester number, never linked to a sign-up. Detailed: the same, plus which operators you placed, where and facing which way, on each wave, and what each wave collected and lost, linked to your sign-up if you signed up on our site in this browser."
+const SHARE_HELP: String = "What the web version sends to the test server. Level counts only: one added to a shared tally for each finished level (level, win or which loss, stars, first win, game version, day), with no number and nothing to trace back to you. Results only: the level counts, plus each level's result (win or which loss, stars, score, chaos, particles lost), waves played, tries, hints, rewinds, times, when you finished, the game version and your browser type, under a random tester number, never linked to a sign-up. Detailed: the same as results only, plus which operators you placed, where and facing which way, on each wave, and what each wave collected and lost, linked to your sign-up if you signed up on our site in this browser."
 const SHARE_HELP_DESKTOP: String = "Only the web version sends play data. There it sends nothing, level counts only, your results, or also which operators you placed each wave."
 ## Said after a delete too: a delete stops the link until Detailed is picked again.
 const DELETE_RELINK: String = "Your new play data is not linked to your sign-up until you pick Detailed again."
@@ -2032,7 +2032,7 @@ func _on_delete_confirmed() -> void:
 
 func _on_delete_finished(ok: bool) -> void:
 	if ok:
-		_report("Your play data was deleted. You have a new tester number. Sharing is still: %s. %s" % [_share_label(), DELETE_RELINK])
+		_report("Your play data was deleted. You have a new tester number. Sharing is still: %s. Level counts stay, because they carry no number. %s" % [_share_label(), DELETE_RELINK])
 		if _tab == TAB_PROGRESS:
 			Shell.focus_silently(_share_option)
 	else:

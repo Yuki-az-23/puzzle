@@ -20,8 +20,8 @@ extends Control
 ## The texts say what each level sends, field by field as play_report.gd
 ## sends them and the server stores them: level counts carry no number at
 ## all (level, outcome, stars, first win, game version, day; one added to a
-## shared tally); results only carries no name (a
-## random tester number) and is never linked; only detailed play is linked
+## shared tally); results only carries no name (a random tester number) and
+## is never linked; only detailed play is linked
 ## to a landing page sign-up made in this browser, when there is one
 ## (PlayTelemetry.try_link(); results sent earlier stay under an unlinked
 ## id). answer(choice) is what a button does; Escape / back
@@ -49,7 +49,7 @@ const PlayReport := preload("res://src/systems/play_report.gd")
 const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
 
 const TITLE: String = "Help test " + Names.GAME_TITLE + "?"
-const BODY: String = "Level counts only: each finished level adds one to a shared tally (level, win or which loss, stars, first win, game version, day), with no number, so it cannot be traced to you. Results only adds scores, times and more, under a random number. Detailed adds each wave's operators, linked to a sign-up. Change it in Settings."
+const BODY: String = "Level counts only: each finished level adds one to a shared tally (level, win or which loss, stars, first win, game version, day), with no number, so it cannot be traced to you. Results only adds scores, times and more, under a random number. Detailed adds each wave's operators, linked to a sign-up. Turn it off in Settings, Progress."
 const PANEL_WIDTH: float = 560.0
 const SCRIM_ALPHA: float = 0.86
 
@@ -58,9 +58,9 @@ const CHOICES: Array[Array] = [
 	["CountsOnlyButton", "Level counts only", PlayReport.DETAIL_COUNTS,
 		"Adds one to a shared tally for each level you finish: the level, win or which loss, stars, whether it is your first win there, the game version and the day. No number, nothing to trace back to you. Turn it off in Settings, Progress."],
 	["ShareResultsButton", "Share results only", PlayReport.DETAIL_ANONYMOUS,
-		"Sends each level's result (win or which loss, stars, score, chaos, particles lost), waves played, tries, hints, rewinds, times, when you finished, the game version and your browser type, under a random tester number. The server also keeps when that number first and last sent data. Never linked to a sign-up, not even if you pick Detailed later."],
+		"Sends the level counts, plus each level's result (win or which loss, stars, score, chaos, particles lost), waves played, tries, hints, rewinds, times, when you finished, the game version and your browser type, under a random tester number. The server also keeps when that number first and last sent data. Never linked to a sign-up, not even if you pick Detailed later."],
 	["ShareDetailedButton", "Share detailed play", PlayReport.DETAIL_DETAILED,
-		"Sends the same as results only, plus which operators you placed, where and facing which way, on each wave, and what each wave collected and lost. Linked to your sign-up if you signed up on our site in this browser."],
+		"Sends the level counts and the same as results only, plus which operators you placed, where and facing which way, on each wave, and what each wave collected and lost. Linked to your sign-up if you signed up on our site in this browser."],
 ]
 
 var buttons: Array[Button] = []

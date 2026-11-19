@@ -22,7 +22,7 @@ extends SceneTree
 ## (PlayTelemetry.web_override = 1): it opens over the title with the focus
 ## on its first button, keeps the focus among its three buttons, fits
 ## 1280x720 and 960x540 at font scales 1.0 and 2.0 in both contrast modes,
-## stores the answer, Escape answers "Don't share", and it is not asked again.
+## stores the answer, Escape answers "Level counts only", and it is not asked again.
 ##
 ## Nothing of the player's is changed: SaveManager and SettingsManager are
 ## pointed at scratch files for the run (so the run starts from the default
@@ -1531,7 +1531,8 @@ func _test_consent() -> void:
 	var body: String = (dialog.find_child("ConsentBody", true, false) as Label).text
 	_check(not body.contains("Nothing names you") and body.contains("sign-up"), "the text says when play is linked to a sign-up")
 	var counts_button: Button = dialog.find_child("CountsOnlyButton", true, false) as Button
-	_check(body.contains("Settings") and counts_button != null and counts_button.accessibility_description.contains("Settings"),
+	_check(body.contains("Turn it off in Settings"), "the question says where to turn it off")
+	_check(counts_button != null and counts_button.accessibility_description.contains("Settings"),
 		"the Level counts description points to Settings")
 	var described: bool = true
 	for button_name: String in CONSENT_BUTTONS:
