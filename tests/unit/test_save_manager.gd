@@ -189,3 +189,22 @@ func test_corrupt_values_read_as_zero() -> void:
 	assert_eq(save.get_stars(1), 0)
 	assert_eq(save.get_best_score(1), 0)
 	assert_eq(save.get_stars(2), 3, "clamped to 3")
+
+
+func test_attempt_counter_counts_every_finish_and_resets() -> void:
+	var save: Node = _manager()
+	var emitted: Array[int] = [0]
+	save.progress_changed.connect(func() -> void: emitted[0] += 1)
+	assert_eq(save.get_attempts(4), 0)
+	assert_eq(save.note_attempt(4), 1)
+	assert_eq(save.note_attempt(4), 2)
+	assert_eq(save.get_attempts(4), 2)
+	assert_eq(save.get_attempts(5), 0, "per level")
+	assert_eq(emitted[0], 0, "a count changes no star or unlock")
+	assert_eq(save.note_attempt(0), 0)
+	assert_eq(save.note_attempt(26), 0)
+	save.flush()
+	var reloaded: Node = _manager()
+	assert_eq(reloaded.get_attempts(4), 2, "kept on disk")
+	reloaded.reset_progress()
+	assert_eq(reloaded.get_attempts(4), 0, "reset clears it")

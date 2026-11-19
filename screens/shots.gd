@@ -8,7 +8,8 @@ extends SceneTree
 ## Runs res://src/main/main.tscn with the real autoloads and visits every
 ## screen at font scales 0.8, 1.0, 1.5 and 2.0, in normal and in high
 ## contrast (reduced motion on, so every picture is still):
-##   the creator splash, title, level select, settings (each of its six
+##   the creator splash, title, the title with the play data question
+##   (title_consent, spec 15.21), level select, settings (each of its six
 ##   tabs), a board level (planning, --level, default 25), the result
 ##   screen of three attempts
 ##   (each with an analysis: a failure, a win below 3 stars and a 3-star win;
@@ -232,7 +233,7 @@ func _run() -> void:
 		if not _only_matched.has(part):
 			unmatched.append(part)
 	if not unmatched.is_empty():
-		print("FAIL  --only %s matched no shot (names: splash, title, level_select, settings_<tab>, game_level_NN, result_<fail|win|win3>_<summary|mistakes>, tutorial_level_NN_step_N)" % ",".join(unmatched))
+		print("FAIL  --only %s matched no shot (names: splash, title, title_consent, level_select, settings_<tab>, game_level_NN, result_<fail|win|win3>_<summary|mistakes>, tutorial_level_NN_step_N)" % ",".join(unmatched))
 		quit(253)
 		return
 	quit(mini(_short, 250))
@@ -300,6 +301,15 @@ func _visit_all() -> void:
 	if _wanted("title"):
 		await _navigate(&"title")
 		await _shoot("title", &"title")
+	if _wanted("title_consent"):
+		await _navigate(&"title")
+		var title_screen: Control = _screen()
+		var dialog: Control = title_screen.call(&"show_consent") as Control if title_screen != null and title_screen.has_method(&"show_consent") else null
+		await _frames(3)
+		await _shoot("title_consent", &"title")
+		if dialog != null and is_instance_valid(dialog):
+			dialog.queue_free()
+			await _frames(1)
 	if _wanted("level_select"):
 		await _navigate(&"level_select")
 		await _shoot("level_select", &"level_select")

@@ -18,6 +18,12 @@ extends SceneTree
 ## lockout safety, persistence), the key hints that follow the bindings, and
 ## typing into the debug console while letters are bound to actions.
 ##
+## The play data question (spec 15.21) is shown with web behaviour forced
+## (PlayTelemetry.web_override = 1): it opens over the title with the focus
+## on its first button, keeps the focus among its three buttons, fits
+## 1280x720 and 960x540 at font scales 1.0 and 2.0 in both contrast modes,
+## stores the answer, Escape answers "Don't share", and it is not asked again.
+##
 ## Nothing of the player's is changed: SaveManager and SettingsManager are
 ## pointed at scratch files for the run (so the run starts from the default
 ## keys and whatever it saves lands in the scratch file), the accessibility
@@ -32,6 +38,7 @@ const AttemptAnalysis := preload("res://src/systems/attempt_analysis.gd")
 const GameTypes := preload("res://src/systems/game_types.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
+const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
@@ -304,6 +311,7 @@ func _run() -> void:
 	await _test_what_went_wrong()
 	await _test_fallbacks()
 	await _test_announcer()
+	await _test_consent()
 	await _test_game_board()
 
 	# --- tidy up -------------------------------------------------------------
@@ -1464,6 +1472,149 @@ func _test_announcer() -> void:
 	_check(announcer.call(&"is_toast_visible") == true and toast_label != null and toast_label.text == "Test announcement two.", "the toast shows the last announcement")
 	announcer.set(&"toast_enabled", false)
 	_check(announcer.call(&"is_toast_visible") == false, "turning the toast off hides it")
+
+
+## The consent dialog fits `view`: the panel and every button are on screen,
+## the buttons are 44 px tall and the text is not cut.
+func _consent_fits(dialog: Control, view: Rect2, where: String) -> void:
+	var panel: Control = dialog.find_child("ConsentPanel", true, false) as Control
+	var inside: bool = panel != null and view.grow(0.5).encloses(panel.get_global_rect())
+	var body: Label = dialog.find_child("ConsentBody", true, false) as Label
+	var whole: bool = body != null and body.size.y + 0.5 >= body.get_combined_minimum_size().y
+	var tall: bool = true
+	for button_name: String in CONSENT_BUTTONS:
+		var button: Button = dialog.find_child(button_name, true, false) as Button
+		if button == null or button.size.y < 44.0 or not view.grow(0.5).encloses(button.get_global_rect()) \
+				or not panel.get_global_rect().grow(0.5).encloses(button.get_global_rect()):
+			tall = false
+	_check(inside and whole and tall, "%s: the question fits (panel %s, text whole %s, buttons %s)" % [where, str(panel.get_global_rect() if panel != null else Rect2()), str(whole), str(tall)])
+
+
+## The consent buttons, from least to most data.
+const CONSENT_BUTTONS: Array[String] = ["DontShareButton", "ShareResultsButton", "ShareDetailedButton"]
+
+
+## What a button looks like as drawn: its normal box (class, fill, border)
+## and its font, so two buttons of one look give the same text.
+func _button_look(button: Button) -> String:
+	var box: StyleBox = button.get_theme_stylebox(&"normal")
+	var parts: Array[String] = [box.get_class() if box != null else "none"]
+	if box != null and box.get_script() != null:
+		parts.append(str(box.get_script().resource_path))
+	for property: StringName in [&"bg_color", &"border_color", &"border_width"]:
+		if box != null and property in box:
+			parts.append(str(box.get(property)))
+	var font: Font = button.get_theme_font(&"font")
+	parts.append(str(font.get_instance_id()) if font != null else "nofont")
+	parts.append(str(button.get_theme_font_size(&"font_size")))
+	parts.append(str(button.get_theme_color(&"font_color")))
+	return "|".join(parts)
+
+
+func _test_consent() -> void:
+	_section("play data question (spec 15.21)")
+	await _navigate(&"title")
+	_check(_find("PlayDataConsent") == null, "off the web the title asks nothing")
+	PlayTelemetry.web_override = 1
+	_settings.call(&"set_share_play_data", &"off")
+	_settings.call(&"set_play_data_asked", false)
+	await _navigate(&"title")
+	await _frames(2)
+	var dialog: Control = _find("PlayDataConsent") as Control
+	_check(dialog != null, "the web version asks on the title")
+	if dialog == null:
+		PlayTelemetry.web_override = -1
+		return
+	_check((dialog.find_child("ConsentTitle", true, false) as Label).text == "Help test Equilibrium?", "the question names the game")
+	_check(_focus_name() == "DontShareButton", "the focus starts on Don't share, never on a sharing choice (%s)" % _focus_name())
+	_check(_last_announcement().begins_with("Help test Equilibrium?"), "the question is announced")
+	var body: String = (dialog.find_child("ConsentBody", true, false) as Label).text
+	_check(not body.contains("Nothing names you") and body.contains("sign-up"), "the text says when play is linked to a sign-up")
+	var looks: Array[String] = []
+	for button_name: String in CONSENT_BUTTONS:
+		var button: Button = dialog.find_child(button_name, true, false) as Button
+		_check(button != null and not button.accessibility_name.is_empty() and not button.accessibility_description.is_empty(), "%s has a name and a description" % button_name)
+		if button != null:
+			looks.append(_button_look(button))
+	_check(looks.size() == 3 and looks[0] == looks[1] and looks[1] == looks[2], "the three buttons look alike, none is the main one (%s)" % str(looks))
+	var title_screen: Node = _screen()
+	var play: Button = _find("PlayButton") as Button
+	_check(play != null and play.disabled and play.focus_mode == Control.FOCUS_NONE, "the menu under the question is disabled and out of the focus chain")
+	if play != null:
+		play.emit_signal(&"pressed")
+		await _frames(2)
+	_check(_screen_id() == &"title" and _find("PlayDataConsent") != null, "Play pressed from behind the question (a screen reader's copy) does nothing")
+	_check(title_screen != null and bool(title_screen.call(&"menu_blocked")), "the title says its menu is blocked")
+	await _tap(&"ui_right")
+	_check(_focus_name() == "ShareResultsButton", "Right moves to the next answer (%s)" % _focus_name())
+	await _tap(&"ui_down")
+	await _tap(&"ui_down")
+	_check(_focus_name() == "DontShareButton", "the focus stays among the three (%s)" % _focus_name())
+	await _tap(&"ui_up")
+	_check(_focus_name() == "ShareDetailedButton", "Up from the first goes to the last (%s)" % _focus_name())
+	await _tap(&"ui_focus_next")
+	_check(_focus_name() == "DontShareButton", "Tab from the last wraps to the first (%s)" % _focus_name())
+	await _tap(&"ui_focus_prev")
+	_check(_focus_name() == "ShareDetailedButton", "Shift+Tab from the first wraps to the last (%s)" % _focus_name())
+	await _tap(&"ui_focus_prev")
+	_check(_focus_name() == "ShareResultsButton", "Shift+Tab walks back (%s)" % _focus_name())
+	(dialog.find_child("DontShareButton", true, false) as Button).grab_focus()
+
+	for frame: Vector2i in [Vector2i(1280, 720), Vector2i(960, 540)]:
+		root.size = frame
+		for scale: float in [1.0, 2.0]:
+			for hc: bool in [false, true]:
+				_set_setting(&"font_scale", &"font_scale", scale)
+				_set_setting(&"high_contrast_mode", &"high_contrast", hc)
+				await _frames(4)
+				_consent_fits(dialog, root.get_visible_rect(), "%dx%d font %.1f%s" % [frame.x, frame.y, scale, " high contrast" if hc else ""])
+	_set_setting(&"font_scale", &"font_scale", 1.0)
+	_set_setting(&"high_contrast_mode", &"high_contrast", false)
+	root.size = Vector2i(1280, 720)
+	await _frames(3)
+
+	await _tap(&"ui_cancel")
+	await _frames(2)
+	_check(_find("PlayDataConsent") == null, "Escape closes the question")
+	_check(_settings.get(&"share_play_data") == &"off" and bool(_settings.get(&"play_data_asked")), "Escape is Don't share, and the question was answered")
+	_check(_screen_id() == &"title" and _focus_name() == "PlayButton", "the title is still there with Play focused (%s)" % _focus_name())
+	await _navigate(&"title")
+	await _frames(2)
+	_check(_find("PlayDataConsent") == null, "it is not asked again")
+
+	_settings.call(&"set_play_data_asked", false)
+	await _navigate(&"title")
+	await _frames(2)
+	dialog = _find("PlayDataConsent") as Control
+	(dialog.find_child("ShareResultsButton", true, false) as Button).emit_signal(&"pressed")
+	await _frames(2)
+	_check(_settings.get(&"share_play_data") == &"anonymous" and bool(_settings.get(&"play_data_asked")), "Share results only stores Results only")
+	_check(_find("PlayDataConsent") == null and _focus_name() == "PlayButton", "the answer closes it and Play has the focus")
+	play = _find("PlayButton") as Button
+	_check(play != null and not play.disabled and play.focus_mode == Control.FOCUS_ALL, "the menu works again after the answer")
+
+	# Confirm pressed by habit right after the question opens sends nothing.
+	_settings.call(&"set_share_play_data", &"off")
+	_settings.call(&"set_play_data_asked", false)
+	await _navigate(&"title")
+	await _frames(2)
+	_check(_find("PlayDataConsent") != null, "asked again")
+	await _tap(&"ui_accept")
+	await _frames(2)
+	_check(_find("PlayDataConsent") == null and _settings.get(&"share_play_data") == &"off" and bool(_settings.get(&"play_data_asked")),
+		"Confirm at once answers Don't share (%s)" % str(_settings.get(&"share_play_data")))
+	_settings.call(&"set_play_data_asked", false)
+	await _navigate(&"title")
+	await _frames(2)
+	await _tap(&"ui_right")
+	await _tap(&"ui_right")
+	_check(_focus_name() == "ShareDetailedButton", "Right twice reaches Share detailed play (%s)" % _focus_name())
+	await _tap(&"ui_accept")
+	await _frames(2)
+	_check(_settings.get(&"share_play_data") == &"detailed", "Confirm on the focused answer stores it (%s)" % str(_settings.get(&"share_play_data")))
+	PlayTelemetry.web_override = -1
+	_settings.call(&"set_share_play_data", &"off")
+	_settings.call(&"set_play_data_asked", false)
 
 
 func _test_game_board() -> void:

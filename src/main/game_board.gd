@@ -84,7 +84,9 @@ extends Control
 ##           the returned event log step by step. Input is locked; a tap, Space
 ##           or the Skip button finishes the replay at once.
 ##   After   A short turn summary, then back to Plan - or, when the session
-##           ended, the result is saved (wins only), level_finished is emitted,
+##           ended, the result is saved (wins only), the attempt is counted
+##           (every outcome, SaveManager.note_attempt), level_finished is emitted
+##           with the play report's extras (spec 15.21),
 ##           a banner is shown and the board navigates to &"level_complete".
 ##
 ## REWIND AND STAMINA (spec 15.19)
@@ -3570,11 +3572,19 @@ func _begin_ending() -> void:
 	_overlay.queue_redraw()
 	var won: bool = session.outcome == GameTypes.OUTCOME_WIN
 	_hud.score_display.set_won(won)
-	if won:
-		var saves: SaveScript = _saves()
-		if saves != null:
+	var saves: SaveScript = _saves()
+	var attempt_no: int = 0
+	if saves != null:
+		if won:
 			saves.record_result(level_number, session.score, session.stars)
+		# Every finished attempt counts, won or not (spec 15.21).
+		attempt_no = saves.note_attempt(level_number)
 	var summary: Dictionary = session.get_summary()
+	# The extras the play report needs (spec 15.21; see GameEvents.level_finished).
+	summary["timing"] = _pacer.summary() if _pacer != null else {}
+	summary["rewinds_used"] = get_rewinds_used()
+	summary["attempt_no"] = attempt_no
+	summary["attempt_record"] = session.get_attempt_record()
 	var events: GameEventsScript = _events()
 	if events != null:
 		events.level_finished.emit(summary)

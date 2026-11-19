@@ -63,6 +63,24 @@ extends Control
 ##                  (SettingsManager, GameEvents).
 ##   progress       Reset all stars and best scores, after a confirmation
 ##                  ("ResetConfirm"; leaving the tab closes it unanswered).
+##                  Play data (spec 15.21): "Share play data"
+##                  ("SharePlayDataOption": Off / Results only / Detailed,
+##                  SettingsManager.share_play_data; choosing also answers the
+##                  title screen's question) and "Delete my play data"
+##                  ("DeletePlayDataButton", then "DeleteDataConfirm" with
+##                  "CancelDeleteButton" / "ConfirmDeleteButton", the same
+##                  pattern as the reset; at most one question is open).
+##                  Confirming empties the queue and asks the server to delete
+##                  the attempts of every tester id this browser sent
+##                  (PlayTelemetry.delete_my_data(); the status line reports
+##                  the answer and says that sharing goes on as chosen, and
+##                  focus moves to the Share option). Both rows show on every
+##                  platform; off the web they say that only the web version
+##                  collects play data, and the delete button is disabled.
+##                  Lowering the share level while a batch is on its way says
+##                  that batch may still arrive. Reset progress also gives a
+##                  new tester id (PlayTelemetry keeps the old one, so Delete
+##                  still reaches its data).
 ##
 ## Every change applies at once. The accessibility values and the key
 ## bindings are stored by SettingsManager. The selected tab is remembered for
@@ -74,7 +92,8 @@ extends Control
 ##
 ## Public: select_tab(tab, focus_tab, announce) with a tab id or index,
 ## current_tab(), current_tab_index(), tab_count(), handle_back(),
-## is_reset_confirmation_open(), is_capturing_key(), capture_action(),
+## is_reset_confirmation_open(), is_delete_confirmation_open(),
+## is_capturing_key(), capture_action(),
 ## cancel_key_capture(), key_hint_text(), key_hint_caps_text().
 ##
 ## Keys: Ctrl+Tab / Ctrl+Shift+Tab (and Ctrl+Page Down / Ctrl+Page Up) switch
@@ -90,7 +109,7 @@ extends Control
 ## Down from the last one reaches Back), Left/Right change a slider or move
 ## along the buttons of a controls row, Enter or Space toggles or opens,
 ## Escape goes back (or cancels a key capture, or closes the reset
-## confirmation when it is open). W A S D, or whatever the player bound, work
+## or delete confirmation when it is open). W A S D, or whatever the player bound, work
 ## like the arrows; the hint at the bottom names the current keys as keycaps
 ## ("KeyHintCaps"; the hidden "KeyHint" keeps it as plain text). Above font
 ## scale 1.3 the hint moves from the footer to the end of the scrolled page,
@@ -115,6 +134,8 @@ const Keycap := preload("res://src/ui/keycap.gd")
 const WaveClock := preload("res://src/systems/wave_clock.gd")
 const HapticsPlan := preload("res://src/systems/haptics_plan.gd")
 const Haptics := preload("res://src/systems/haptics.gd")
+const PlayReport := preload("res://src/systems/play_report.gd")
+const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
 
 ## The tabs in order: id, the name on the tab, the node name stem
 ## ("<node>Tab" button, "<node>Section" page).
@@ -156,6 +177,31 @@ const COLOR_BLIND_LABELS: Dictionary = {
 ## Row metadata: a controls row (its own active look; its buttons keep their
 ## focus rings).
 const META_BINDING_ROW: StringName = &"settings_binding_row"
+## The Share play data choices, in the order of PlayReport.DETAIL_LEVELS.
+const SHARE_LABELS: Array[String] = ["Off", "Results only", "Detailed"]
+const SHARE_HELP: String = "What the web version sends to the test server: nothing, your results under a random tester number, or also where you placed operators each wave, linked to your sign-up if you signed up on our site."
+const SHARE_HELP_DESKTOP: String = "Only the web version sends play data. There it sends nothing, your results, or also where you placed operators each wave."
+const DELETE_HELP: String = "Deletes everything this browser sent to the test server and starts a new tester number. Sharing stays as chosen above."
+const DELETE_HELP_DESKTOP: String = "Only the web version collects play data; nothing was collected here."
+const RESET_CANCELLED: String = "Reset cancelled. Your progress is unchanged."
+const DELETE_CANCELLED: String = "Nothing was deleted."
+
+
+## A "really?" question under a button: the panel with its text and the
+## Cancel / Yes buttons. At most one is open at a time.
+class Confirmation:
+	extends RefCounted
+	## The button that opens it (the question sits below its row).
+	var owner: Button = null
+	var panel: PanelContainer = null
+	var label: Label = null
+	var cancel: Button = null
+	var confirm: Button = null
+	## Said when it closes unanswered.
+	var cancelled_text: String = ""
+
+	func is_open() -> bool:
+		return panel != null and panel.visible
 
 ## The tab selected last in this session (opening the screen again shows it).
 static var _remembered_tab: int = 0
@@ -217,6 +263,10 @@ var _confirm_panel: PanelContainer = null
 var _confirm_label: Label = null
 var _cancel_button: Button = null
 var _confirm_button: Button = null
+var _reset_confirmation: Confirmation = null
+var _share_option: OptionButton = null
+var _delete_button: Button = null
+var _delete_confirmation: Confirmation = null
 
 ## The controls rows, in the order of KeyBindings.ACTIONS.
 var _binding_rows: Array[BindingRow] = []
@@ -348,8 +398,9 @@ func handle_back() -> bool:
 	if is_capturing_key():
 		cancel_key_capture()
 		return true
-	if is_reset_confirmation_open():
-		_close_confirmation("Reset cancelled. Your progress is unchanged.")
+	var open: Confirmation = _open_confirmation()
+	if open != null:
+		_close_confirmation(open, open.cancelled_text)
 		return true
 	Shell.flush_saves()
 	Shell.go_to(return_to, return_params)
@@ -358,7 +409,20 @@ func handle_back() -> bool:
 
 ## True while the "really reset?" question is shown.
 func is_reset_confirmation_open() -> bool:
-	return _confirm_panel != null and _confirm_panel.visible
+	return _reset_confirmation != null and _reset_confirmation.is_open()
+
+
+## True while the "really delete my play data?" question is shown.
+func is_delete_confirmation_open() -> bool:
+	return _delete_confirmation != null and _delete_confirmation.is_open()
+
+
+## The open question, or null.
+func _open_confirmation() -> Confirmation:
+	for confirmation: Confirmation in [_reset_confirmation, _delete_confirmation]:
+		if confirmation != null and confirmation.is_open():
+			return confirmation
+	return null
 
 
 # ----------------------------------------------------------------------------
@@ -397,9 +461,10 @@ func select_tab(tab: Variant, focus_tab: bool = false, announce: bool = false) -
 	if index != _tab:
 		if is_capturing_key():
 			cancel_key_capture()
-		if is_reset_confirmation_open():
-			_confirm_panel.visible = false
-			_status_label.text = "Reset cancelled. Your progress is unchanged."
+		var open: Confirmation = _open_confirmation()
+		if open != null:
+			open.panel.visible = false
+			_status_label.text = open.cancelled_text
 		_show_page(index)
 		_link_focus()
 		if _scroll != null:
@@ -858,33 +923,79 @@ func _build_progress(page: VBoxContainer) -> void:
 	_reset_button.pressed.connect(_on_reset_pressed)
 	_add_row(page, "ResetRow", "Reset progress",
 		"Erases all stars and best scores. Settings are kept.", _reset_button, _reset_button)
+	_reset_confirmation = _build_confirmation(page, _reset_button, "ResetConfirm",
+		["CancelResetButton", "Keeps your progress."],
+		["ConfirmResetButton", "Yes, reset progress", "Erases all stars and best scores. This cannot be undone."],
+		RESET_CANCELLED)
+	_reset_confirmation.label.name = "ConfirmLabel"
+	_reset_confirmation.confirm.pressed.connect(_on_reset_confirmed)
+	_confirm_panel = _reset_confirmation.panel
+	_confirm_label = _reset_confirmation.label
+	_cancel_button = _reset_confirmation.cancel
+	_confirm_button = _reset_confirmation.confirm
 
-	_confirm_panel = Shell.make_panel(&"note")
-	_confirm_panel.name = "ResetConfirm"
-	_confirm_panel.visible = false
-	page.add_child(_confirm_panel)
+	# Play data (spec 15.21).
+	_share_option = OptionButton.new()
+	_share_option.name = "SharePlayDataOption"
+	_share_option.focus_mode = Control.FOCUS_ALL
+	_share_option.custom_minimum_size = Vector2(CONTROL_WIDTH, UiStyle.SIZE_BUTTON)
+	_share_option.set_meta(Shell.META_FONT, _type_size(&"label"))
+	_share_option.set_meta(Shell.META_KIND, &"button")
+	for label: String in SHARE_LABELS:
+		_share_option.add_item(label)
+	_share_option.item_selected.connect(_on_share_selected)
+	Shell.wire_feedback(_share_option)
+	_add_row(page, "SharePlayDataRow", "Share play data",
+		SHARE_HELP if PlayTelemetry.is_web() else SHARE_HELP_DESKTOP, _share_option, _share_option)
+
+	_delete_button = Shell.make_button("Delete my play data", &"danger")
+	_delete_button.name = "DeletePlayDataButton"
+	_delete_button.set_meta(Shell.META_FONT, _type_size(&"label"))
+	_delete_button.custom_minimum_size = Vector2(CONTROL_WIDTH - 40.0, UiStyle.SIZE_BUTTON)
+	_delete_button.pressed.connect(_on_delete_pressed)
+	# Off the web nothing was collected: nothing to delete.
+	_delete_button.disabled = not PlayTelemetry.is_web()
+	_add_row(page, "DeletePlayDataRow", "Delete my play data",
+		DELETE_HELP if PlayTelemetry.is_web() else DELETE_HELP_DESKTOP, _delete_button, _delete_button)
+	_delete_confirmation = _build_confirmation(page, _delete_button, "DeleteDataConfirm",
+		["CancelDeleteButton", "Keeps your play data."],
+		["ConfirmDeleteButton", "Yes, delete it", "Deletes your play data on the test server. This cannot be undone."],
+		DELETE_CANCELLED)
+	_delete_confirmation.label.name = "DeleteConfirmLabel"
+	_delete_confirmation.confirm.pressed.connect(_on_delete_confirmed)
+
+
+## A hidden question below `owner`'s row (see Confirmation). `cancel` is
+## [node name, description], `confirm` [node name, text, description].
+func _build_confirmation(page: VBoxContainer, owner: Button, panel_name: String, cancel: Array, confirm: Array, cancelled_text: String) -> Confirmation:
+	var confirmation := Confirmation.new()
+	confirmation.owner = owner
+	confirmation.cancelled_text = cancelled_text
+	confirmation.panel = Shell.make_panel(&"note")
+	confirmation.panel.name = panel_name
+	confirmation.panel.visible = false
+	page.add_child(confirmation.panel)
 	var box: VBoxContainer = VBoxContainer.new()
 	box.add_theme_constant_override(&"separation", UiStyle.SPACE_3)
-	_confirm_panel.add_child(box)
-	_confirm_label = Shell.make_label("", _type_size(&"label"), &"text")
-	_confirm_label.name = "ConfirmLabel"
-	_confirm_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_confirm_label.custom_minimum_size = Vector2(320.0, 0.0)
-	box.add_child(_confirm_label)
+	confirmation.panel.add_child(box)
+	confirmation.label = Shell.make_label("", _type_size(&"label"), &"text")
+	confirmation.label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	confirmation.label.custom_minimum_size = Vector2(320.0, 0.0)
+	box.add_child(confirmation.label)
 	var buttons: HBoxContainer = HBoxContainer.new()
 	buttons.alignment = BoxContainer.ALIGNMENT_END
 	buttons.add_theme_constant_override(&"separation", UiStyle.SPACE_4)
 	box.add_child(buttons)
-	_cancel_button = Shell.make_button("Cancel", &"primary", "Keeps your progress.")
-	_cancel_button.name = "CancelResetButton"
-	_cancel_button.custom_minimum_size = Vector2(140.0, UiStyle.SIZE_BUTTON_PRIMARY)
-	_cancel_button.pressed.connect(_on_reset_cancelled)
-	buttons.add_child(_cancel_button)
-	_confirm_button = Shell.make_button("Yes, reset progress", &"danger", "Erases all stars and best scores. This cannot be undone.")
-	_confirm_button.name = "ConfirmResetButton"
-	_confirm_button.custom_minimum_size = Vector2(220.0, UiStyle.SIZE_BUTTON_PRIMARY)
-	_confirm_button.pressed.connect(_on_reset_confirmed)
-	buttons.add_child(_confirm_button)
+	confirmation.cancel = Shell.make_button("Cancel", &"primary", str(cancel[1]))
+	confirmation.cancel.name = str(cancel[0])
+	confirmation.cancel.custom_minimum_size = Vector2(140.0, UiStyle.SIZE_BUTTON_PRIMARY)
+	confirmation.cancel.pressed.connect(_close_confirmation.bind(confirmation, cancelled_text))
+	buttons.add_child(confirmation.cancel)
+	confirmation.confirm = Shell.make_button(str(confirm[1]), &"danger", str(confirm[2]))
+	confirmation.confirm.name = str(confirm[0])
+	confirmation.confirm.custom_minimum_size = Vector2(220.0, UiStyle.SIZE_BUTTON_PRIMARY)
+	buttons.add_child(confirmation.confirm)
+	return confirmation
 
 
 ## One setting: title and explanation on the left, `widget` on the right.
@@ -1027,6 +1138,7 @@ func _sync() -> void:
 		_auto_pulse_timer.select(maxi(WaveClock.TIMER_MODES.find(settings_node.auto_pulse_timer), 0))
 		_vibration.select(maxi(HapticsPlan.LEVELS.find(settings_node.haptics), 0))
 		_sr_toggle.set_pressed_no_signal(settings_node.sr_announcements)
+		_share_option.select(maxi(PlayReport.DETAIL_LEVELS.find(settings_node.share_play_data), 0))
 	var announcer: Shell.SrAnnouncer = _announcer()
 	_toast_toggle.set_pressed_no_signal(announcer != null and announcer.toast_enabled)
 	_toast_row.visible = announcer != null and _sr_toggle.button_pressed
@@ -1058,6 +1170,10 @@ func _update_texts() -> void:
 	_color_blind.accessibility_name = "Colour-blind mode, %s" % _color_blind_label()
 	_auto_pulse_timer.accessibility_name = "Auto-pulse timer, %s" % _auto_pulse_timer_label()
 	_vibration.accessibility_name = "Vibration, %s" % HapticsPlan.level_label(_vibration_level())
+	_share_option.accessibility_name = "Share play data, %s" % _share_label()
+	_delete_button.accessibility_name = "Delete my play data"
+	_delete_button.accessibility_description = "%s Asks for confirmation first." % (DELETE_HELP if PlayTelemetry.is_web() else DELETE_HELP_DESKTOP)
+	_delete_confirmation.label.text = _delete_question()
 	_update_binding_texts()
 	_update_reset_texts()
 	_update_tab_texts()
@@ -1204,8 +1320,8 @@ func _first_control(index: int) -> Control:
 ## Focus order. The tab bar: Left/Right along the tabs (wrapping), Up to
 ## Back, Down into the page. The page: Up/Down through its settings, Up from
 ## the first to the tab bar, Down from the last to Back. Back: Down to the tab
-## bar, Up to the last setting. The two confirmation buttons sit side by side
-## below the Reset button. Tab / Shift+Tab (_link_tab_order): Back, the
+## bar, Up to the last setting. The two buttons of an open confirmation sit
+## side by side below the button that opened it. Tab / Shift+Tab (_link_tab_order): Back, the
 ## selected tab only (one stop for the tab bar), every control of the open
 ## page, Back again.
 func _link_focus() -> void:
@@ -1244,17 +1360,21 @@ func _link_focus() -> void:
 				button.focus_neighbor_top = button.get_path_to(above)
 			if below != null:
 				button.focus_neighbor_bottom = button.get_path_to(below)
-	if not is_reset_confirmation_open() or _tab != TAB_PROGRESS:
+	var open: Confirmation = _open_confirmation()
+	if open == null or _tab != TAB_PROGRESS:
 		return
-	_reset_button.focus_neighbor_bottom = _reset_button.get_path_to(_cancel_button)
-	_back_button.focus_neighbor_top = _back_button.get_path_to(_cancel_button)
-	for button: Button in [_cancel_button, _confirm_button]:
-		button.focus_neighbor_top = button.get_path_to(_reset_button)
-		button.focus_neighbor_bottom = button.get_path_to(_back_button)
-	_cancel_button.focus_neighbor_left = _cancel_button.get_path_to(_confirm_button)
-	_cancel_button.focus_neighbor_right = _cancel_button.get_path_to(_confirm_button)
-	_confirm_button.focus_neighbor_left = _confirm_button.get_path_to(_cancel_button)
-	_confirm_button.focus_neighbor_right = _confirm_button.get_path_to(_cancel_button)
+	# The question sits between its button and the next setting (or Back).
+	var at: int = order.find(open.owner)
+	var next: Control = order[at + 1] if at >= 0 and at + 1 < order.size() else _back_button
+	open.owner.focus_neighbor_bottom = open.owner.get_path_to(open.cancel)
+	next.focus_neighbor_top = next.get_path_to(open.cancel)
+	for button: Button in [open.cancel, open.confirm]:
+		button.focus_neighbor_top = button.get_path_to(open.owner)
+		button.focus_neighbor_bottom = button.get_path_to(next)
+	open.cancel.focus_neighbor_left = open.cancel.get_path_to(open.confirm)
+	open.cancel.focus_neighbor_right = open.cancel.get_path_to(open.confirm)
+	open.confirm.focus_neighbor_left = open.confirm.get_path_to(open.cancel)
+	open.confirm.focus_neighbor_right = open.confirm.get_path_to(open.cancel)
 
 
 ## Tab / Shift+Tab order (focus_next / focus_previous). The tab bar is one
@@ -1271,8 +1391,9 @@ func _link_tab_order() -> void:
 			chain.append_array([entry.change, entry.add, entry.clear, entry.reset] as Array[Control])
 		else:
 			chain.append(control)
-		if control == _reset_button and is_reset_confirmation_open() and _tab == TAB_PROGRESS:
-			chain.append_array([_cancel_button, _confirm_button] as Array[Control])
+		var open: Confirmation = _open_confirmation()
+		if open != null and control == open.owner and _tab == TAB_PROGRESS:
+			chain.append_array([open.cancel, open.confirm] as Array[Control])
 	for i: int in chain.size():
 		var here: Control = chain[i]
 		var after: Control = chain[(i + 1) % chain.size()]
@@ -1716,6 +1837,42 @@ func _on_vibration_selected(index: int) -> void:
 	_report("Vibration: %s." % HapticsPlan.level_label(_vibration_level()))
 
 
+func _on_share_selected(index: int) -> void:
+	if index < 0 or index >= PlayReport.DETAIL_LEVELS.size():
+		return
+	var settings_node: Shell.SettingsScript = Shell.settings()
+	if settings_node != null:
+		settings_node.set_share_play_data(PlayReport.DETAIL_LEVELS[index])
+		# Choosing here answers the title screen's question too.
+		settings_node.set_play_data_asked(true)
+	_sync()
+	var note: String = "" if PlayTelemetry.is_web() else " Only the web version sends play data."
+	var driver: PlayTelemetry = _telemetry()
+	if PlayTelemetry.is_web() and driver != null and driver.is_busy() \
+			and PlayReport.DETAIL_LEVELS[index] != PlayReport.DETAIL_DETAILED:
+		note = " One batch already on its way may still arrive; Delete my play data removes it."
+	_report("Share play data: %s.%s" % [_share_label(), note])
+
+
+## The choice the Share play data option shows.
+func _share_label() -> String:
+	var index: int = _share_option.selected
+	return SHARE_LABELS[index] if index >= 0 and index < SHARE_LABELS.size() else SHARE_LABELS[0]
+
+
+func _delete_question() -> String:
+	if not PlayTelemetry.is_web():
+		return "Delete your play data? %s" % DELETE_HELP_DESKTOP
+	return "Delete your play data? The test server deletes every attempt this browser sent, and you get a new tester number. Sharing stays as it is. This cannot be undone."
+
+
+## Main's play data sender, or null (the screen run on its own).
+func _telemetry() -> PlayTelemetry:
+	if not is_inside_tree():
+		return null
+	return get_tree().get_first_node_in_group(PlayTelemetry.GROUP) as PlayTelemetry
+
+
 func _on_vibration_test_pressed() -> void:
 	var driver: Haptics = _haptics()
 	if driver != null and driver.play_test():
@@ -1809,28 +1966,40 @@ func _on_drag_ended(changed: bool, _slider: HSlider) -> void:
 
 
 func _on_reset_pressed() -> void:
-	if is_reset_confirmation_open():
-		Shell.focus_silently(_cancel_button)
+	_update_reset_texts()
+	_open_question(_reset_confirmation, "Yes, reset progress")
+
+
+func _on_delete_pressed() -> void:
+	if not PlayTelemetry.is_web():
+		return
+	_delete_confirmation.label.text = _delete_question()
+	_open_question(_delete_confirmation, "Yes, delete it")
+
+
+## Shows `confirmation` (closing any other), focuses its Cancel and reads it.
+func _open_question(confirmation: Confirmation, yes_text: String) -> void:
+	if confirmation.is_open():
+		Shell.focus_silently(confirmation.cancel)
 		return
 	if _tab != TAB_PROGRESS:
 		select_tab(TAB_PROGRESS)
-	_update_reset_texts()
-	_confirm_panel.visible = true
+	for other: Confirmation in [_reset_confirmation, _delete_confirmation]:
+		if other != confirmation:
+			other.panel.visible = false
+	confirmation.panel.visible = true
 	_link_focus()
-	Shell.focus_silently(_cancel_button)
+	Shell.focus_silently(confirmation.cancel)
 	_status_label.text = ""
-	Shell.announce("%s Cancel is selected. Press %s for Yes, reset progress." % [_confirm_label.text, _bindings().describe(KeyBindings.MOVE_RIGHT)])
+	Shell.announce("%s Cancel is selected. Press %s for %s." % [confirmation.label.text, _bindings().describe(KeyBindings.MOVE_RIGHT), yes_text])
 	# The question appears below the button: bring it into view.
 	get_tree().create_timer(0.05).timeout.connect(_reveal_confirmation)
 
 
 func _reveal_confirmation() -> void:
-	if is_reset_confirmation_open() and _scroll != null:
-		_scroll.ensure_control_visible(_confirm_panel)
-
-
-func _on_reset_cancelled() -> void:
-	_close_confirmation("Reset cancelled. Your progress is unchanged.")
+	var open: Confirmation = _open_confirmation()
+	if open != null and _scroll != null:
+		_scroll.ensure_control_visible(open.panel)
 
 
 func _on_reset_confirmed() -> void:
@@ -1838,11 +2007,38 @@ func _on_reset_confirmed() -> void:
 	if save_node != null:
 		save_node.reset_progress()
 		save_node.flush()
-	_close_confirmation("Progress reset. All stars and best scores were erased.")
+	# A fresh start is a new tester too (spec 15.21). PlayTelemetry remembers
+	# every id it sent, so Delete my play data still reaches the old one.
+	var settings_node: Shell.SettingsScript = Shell.settings()
+	if settings_node != null and not settings_node.tester_id.is_empty():
+		settings_node.renew_tester_id()
+	_close_confirmation(_reset_confirmation, "Progress reset. All stars and best scores were erased.")
 
 
-func _close_confirmation(message: String) -> void:
-	_confirm_panel.visible = false
+func _on_delete_confirmed() -> void:
+	var driver: PlayTelemetry = _telemetry()
+	if not PlayTelemetry.is_web() or driver == null:
+		if driver != null:
+			driver.delete_my_data()
+		_close_confirmation(_delete_confirmation, "Nothing to delete. %s" % DELETE_HELP_DESKTOP)
+		return
+	if not driver.delete_finished.is_connected(_on_delete_finished):
+		driver.delete_finished.connect(_on_delete_finished, CONNECT_ONE_SHOT)
+	_close_confirmation(_delete_confirmation, "Deleting your play data...")
+	driver.delete_my_data()
+
+
+func _on_delete_finished(ok: bool) -> void:
+	if ok:
+		_report("Your play data was deleted. You have a new tester number. Sharing is still: %s." % _share_label())
+		if _tab == TAB_PROGRESS:
+			Shell.focus_silently(_share_option)
+	else:
+		_report("Could not reach the test server. Nothing new was sent; please try again later.")
+
+
+func _close_confirmation(confirmation: Confirmation, message: String) -> void:
+	confirmation.panel.visible = false
 	_link_focus()
-	Shell.focus_silently(_reset_button)
+	Shell.focus_silently(confirmation.owner)
 	_report(message)

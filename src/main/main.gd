@@ -76,6 +76,7 @@ const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const SrAnnouncer := preload("res://src/ui/sr_announcer.gd")
 const AriaSupport := preload("res://src/ui/aria_support.gd")
 const Haptics := preload("res://src/systems/haptics.gd")
+const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
 const InputMode := preload("res://src/ui/input_mode.gd")
 # The autoload scripts, used as types. The singletons themselves are looked
 # up in the tree (see "Autoload access" below) instead of by their global
@@ -293,6 +294,9 @@ func _build() -> void:
 
 	# Vibration on a phone or a game controller (spec 15.18); child "Haptics".
 	add_child(Haptics.new())
+	# Play data for the test server (spec 15.21): web only, and only when the
+	# player said yes; child "PlayTelemetry".
+	add_child(PlayTelemetry.new())
 
 	if OS.is_debug_build() and ResourceLoader.exists(DEBUG_OVERLAY_PATH):
 		var packed: PackedScene = load(DEBUG_OVERLAY_PATH) as PackedScene

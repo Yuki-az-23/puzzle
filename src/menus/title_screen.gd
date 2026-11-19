@@ -7,6 +7,17 @@ extends Control
 ## builds only. On Safari (web) a note recommends another browser; it never
 ## blocks the game and can be dismissed.
 ##
+## PLAY DATA (spec 15.21): on the web version, the first time the title shows
+## while SettingsManager.play_data_asked is false, the question "Help test
+## ...?" (src/ui/play_data_consent.gd) opens over the menu and takes the
+## focus. show_consent() opens it at any time (tests, screenshots);
+## consent_dialog() returns it while it is open. Escape / back answers
+## "Don't share" (handle_back()). While it is open the menu buttons under it
+## are disabled and out of the focus chain (menu_blocked()), and their
+## handlers do nothing: on the web, godot-aria's hidden HTML copy of a
+## button can still emit `pressed`, so the question stays modal for screen
+## reader users too. Answering restores them.
+##
 ## LOOK
 ##   Everything comes from the UiStyle Theme that Main sets (type variations,
 ##   chamfered boxes, the focus ring) and from UiStyle colour tokens, so high
@@ -60,6 +71,7 @@ const Keycap := preload("res://src/ui/keycap.gd")
 const GameTypes := preload("res://src/systems/game_types.gd")
 const Names := preload("res://src/systems/names.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
+const PlayDataConsent := preload("res://src/ui/play_data_consent.gd")
 
 const GAME_NAME: String = Names.GAME_TITLE
 const GAME_SUBTITLE: String = Names.GAME_SUBTITLE
@@ -108,6 +120,7 @@ var _tile_row: HBoxContainer = null
 var _rule: HSeparator = null
 var _tiles: Array[PanelContainer] = []
 var _tile_labels: Array[Label] = []
+var _consent: PlayDataConsent = null
 
 ## The fit tier _fit_compact() chose last (FIT_*; see the header).
 var fit_tier: int = FIT_NORMAL
@@ -140,6 +153,57 @@ func _ready() -> void:
 		save_node.progress_changed.connect(_refresh_progress)
 	Shell.focus_silently(_play_button)
 	Shell.announce("%s. %s. Title screen. %s" % [GAME_NAME, GAME_SUBTITLE, _play_button.accessibility_name])
+	if PlayDataConsent.should_ask():
+		show_consent()
+
+
+## Opens the play data question over the menu (see PLAY DATA in the header)
+## and returns it; the open one when it is already open.
+func show_consent() -> PlayDataConsent:
+	if consent_dialog() != null:
+		return _consent
+	_consent = PlayDataConsent.new()
+	_consent.answered.connect(_on_consent_answered)
+	add_child(_consent)
+	_block_menu(true)
+	return _consent
+
+
+## True while the menu under the play data question takes no input.
+func menu_blocked() -> bool:
+	return consent_dialog() != null
+
+
+## The buttons of the menu (and the browser note's dismiss button).
+func _menu_buttons() -> Array[Button]:
+	var list: Array[Button] = []
+	for button: Button in [_play_button, _level_select_button, _settings_button, _quit_button, _dismiss_button]:
+		if button != null:
+			list.append(button)
+	return list
+
+
+func _block_menu(blocked: bool) -> void:
+	for button: Button in _menu_buttons():
+		button.disabled = blocked
+		button.focus_mode = Control.FOCUS_NONE if blocked else Control.FOCUS_ALL
+
+
+## The play data question while it is open, else null.
+func consent_dialog() -> PlayDataConsent:
+	if _consent != null and is_instance_valid(_consent) and _consent.is_open():
+		return _consent
+	return null
+
+
+## Escape / back: answers an open play data question with "Don't share".
+## Main calls it before its own back handling.
+func handle_back() -> bool:
+	var dialog: PlayDataConsent = consent_dialog()
+	if dialog == null:
+		return false
+	dialog.cancel()
+	return true
 
 
 func _process(delta: float) -> void:
@@ -714,7 +778,15 @@ func _on_bindings_changed(_action: StringName) -> void:
 	_fill_key_hint()
 
 
+func _on_consent_answered(_choice: StringName) -> void:
+	_consent = null
+	_block_menu(false)
+	Shell.focus_silently(_play_button)
+
+
 func _on_play() -> void:
+	if menu_blocked():
+		return
 	if _continue_level > 0:
 		Shell.go_to(Shell.SCREEN_GAME, {"level_number": _continue_level})
 	else:
@@ -722,19 +794,27 @@ func _on_play() -> void:
 
 
 func _on_level_select() -> void:
+	if menu_blocked():
+		return
 	Shell.go_to(Shell.SCREEN_LEVEL_SELECT, {"level_number": _continue_level})
 
 
 func _on_settings() -> void:
+	if menu_blocked():
+		return
 	Shell.go_to(Shell.SCREEN_SETTINGS, {"return_to": Shell.SCREEN_TITLE, "return_params": {}})
 
 
 func _on_quit() -> void:
+	if menu_blocked():
+		return
 	Shell.flush_saves()
 	get_tree().quit()
 
 
 func _on_dismiss_note() -> void:
+	if menu_blocked():
+		return
 	var save_node: Shell.SaveScript = Shell.saves()
 	if save_node != null:
 		save_node.set_value(NOTE_SECTION, NOTE_KEY, true)

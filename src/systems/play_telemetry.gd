@@ -1,0 +1,589 @@
+extends Node
+## Play data sender (spec 15.21): on the web version, and only when the
+## player said yes, sends each finished attempt to the test server at the
+## page's own origin.
+##
+##     const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
+##     add_child(PlayTelemetry.new())      # Main does this once; not an autoload
+##
+## WHAT IT DOES
+##   - GameEvents.level_finished(summary): when SettingsManager.share_play_data
+##     is not &"off", PlayReport.attempt() turns the summary into one attempt
+##     (with a new client_id and the time now) and it joins the queue with the
+##     tester id and the detail level of that moment. Then the queue is sent.
+##   - The queue holds at most QUEUE_MAX attempts (the oldest go first) and is
+##     kept in `queue_path` (user://telemetry_queue.json, plain JSON, read
+##     defensively), so attempts made offline go out on a later launch.
+##   - Sending: one request at a time, POST /api/events/attempt with
+##     PlayReport.envelope(): up to PlayReport.BATCH_MAX attempts of one tester
+##     id and one detail level, and never more than BODY_MAX_BYTES. Answer 200:
+##     those attempts leave the queue and the next batch goes. 413, or 400 for
+##     a single attempt (the server will never take it): dropped. 400 for a
+##     batch of several: the server checks a batch as a whole, so each of its
+##     attempts goes again on its own and only the ones refused alone are
+##     dropped. Anything else (offline, 5xx, 429): they stay and go again at
+##     the next start of a level or the next launch. A request without an
+##     answer after REQUEST_TIMEOUT_MSEC no longer blocks the next one.
+##   - Every tester id that was ever sent (attempts or a link) is remembered
+##     in the queue file ("sent_testers"), so a Reset progress, which gives a
+##     new tester id, never leaves data that "Delete my play data" cannot
+##     reach.
+##   - Linking the sign-up happens only at "Share detailed play" (results
+##     only carries no name): when the landing page left a sign-up token in
+##     localStorage (SIGNUP_TOKEN_KEY) and this tester id is not linked yet,
+##     POST /api/testers/link {tester_id, token}, once per tester id (an
+##     answer of 2xx or 4xx counts as done; offline tries again later). After
+##     "Delete my play data" it does not link again by itself
+##     ("link_declined" in the queue file) until the player picks Detailed
+##     again. Turning sharing down from Detailed while this tester id is
+##     linked (or being linked) gives a new tester id, so later results are
+##     not tied to the sign-up; queued attempts move to the new id.
+##   - delete_my_data(): empties the queue and gives the player a new tester
+##     id at once (so a level finished meanwhile goes under the new id), then
+##     sends DELETE /api/testers/<id> for every remembered id. An id leaves
+##     the list on 2xx or 404; a failed one stays for the next try. When a
+##     request for a deleted id (attempts or link) answers or times out after
+##     that, the DELETE is sent again, so a batch that was on its way cannot
+##     bring the tester back. It emits delete_finished(ok) once all answered.
+##   - Sharing turned off empties the queue; turned down to results only,
+##     queued attempts lose their per-wave detail. A batch already on its way
+##     still arrives (is_busy() tells; the settings screen says so).
+##
+## ONLY ON THE WEB. is_web() is OS.has_feature("web"), or `web_override`
+## (a static: 1 forces web behaviour, 0 forces desktop, -1 asks the OS) for
+## tests and for showing the web-only UI on desktop. Off the web nothing is
+## queued, written or sent, and delete_my_data() only empties the queue.
+##
+## PLATFORM. Every call to the page goes through `platform` (the inner class
+## Platform), so a test replaces it with a recorder and nothing is sent:
+##   send(id, method, path, body) -> bool   fetch(path, {method, keepalive,
+##       headers: JSON, body}) through JavaScriptBridge; the answer comes back
+##       through a JavaScriptBridge.create_callback() that the platform keeps
+##       referenced (a callback that is collected never fires), and the
+##       platform calls `on_done.call(id, status)` (status 0 = no answer).
+##   read_signup_token() -> String          localStorage, "" when missing.
+## The real platform does nothing (send() returns false) unless
+## OS.has_feature("web") and the page has a `window`.
+##
+## The node finds itself for others through the group GROUP ("telemetry").
+
+## delete_my_data() ended: `ok` is false when the server could not be reached
+## or refused, true when the data is gone (or there was none).
+signal delete_finished(ok: bool)
+
+const PlayReport := preload("res://src/systems/play_report.gd")
+
+const GROUP: StringName = &"telemetry"
+const QUEUE_PATH: String = "user://telemetry_queue.json"
+const QUEUE_MAX: int = 50
+const BODY_MAX_BYTES: int = 200_000
+## fetch() with keepalive refuses bodies over 64 KiB; larger ones go without.
+const KEEPALIVE_MAX_BYTES: int = 60_000
+const REQUEST_TIMEOUT_MSEC: int = 30_000
+const SIGNUP_TOKEN_KEY: String = "equilibrium.signup_token"
+const PATH_ATTEMPTS: String = "/api/events/attempt"
+const PATH_LINK: String = "/api/testers/link"
+const PATH_TESTER: String = "/api/testers/%s"
+
+const KIND_ATTEMPTS: StringName = &"attempts"
+const KIND_LINK: StringName = &"link"
+const KIND_DELETE: StringName = &"delete"
+
+## 1 forces web behaviour, 0 forces desktop, -1 asks the OS (see the header).
+static var web_override: int = -1
+
+
+## The calls into the page. Override send() and read_signup_token() in a
+## subclass to record them.
+class Platform:
+	extends RefCounted
+
+	const JS_SEND: String = "(function(){try{if(typeof window==='undefined'||typeof fetch!=='function')return false;var done=function(s){try{if(typeof window.equilibriumTelemetryDone==='function')window.equilibriumTelemetryDone(%d,s);}catch(e){}};var o={method:%s,keepalive:%s,headers:{'Content-Type':'application/json'}};var b=%s;if(b!==null)o.body=b;fetch(%s,o).then(function(r){done(r.status);},function(){done(0);});return true;}catch(e){return false;}})()"
+	const JS_TOKEN: String = "(function(){try{return window.localStorage.getItem(%s)||'';}catch(e){return '';}})()"
+
+	## Called with (request id, HTTP status; 0 = no answer).
+	var on_done: Callable = Callable()
+	## Kept so that the page's callback stays alive.
+	var _callback: Variant = null
+
+	func available() -> bool:
+		return OS.has_feature("web") and JavaScriptBridge.get_interface("window") != null
+
+	## Starts one request; false when it could not be started.
+	func send(id: int, method: String, path: String, body: String) -> bool:
+		if not available():
+			return false
+		_ensure_callback()
+		var keepalive: bool = body.to_utf8_buffer().size() <= KEEPALIVE_MAX_BYTES
+		var code: String = JS_SEND % [id, JSON.stringify(method), "true" if keepalive else "false",
+			"null" if body.is_empty() else JSON.stringify(body), JSON.stringify(path)]
+		var started: Variant = JavaScriptBridge.eval(code, true)
+		return started is bool and started
+
+	func read_signup_token() -> String:
+		if not available():
+			return ""
+		var value: Variant = JavaScriptBridge.eval(JS_TOKEN % JSON.stringify(SIGNUP_TOKEN_KEY), true)
+		return str(value).strip_edges() if value is String else ""
+
+	func _ensure_callback() -> void:
+		if _callback != null:
+			return
+		_callback = JavaScriptBridge.create_callback(_on_js_done)
+		# Untyped on purpose: the page's property is set by name.
+		var window: Variant = JavaScriptBridge.get_interface("window")
+		if window != null:
+			window.set(&"equilibriumTelemetryDone", _callback)
+
+	func _on_js_done(args: Array) -> void:
+		if args.size() >= 2 and on_done.is_valid():
+			on_done.call(int(args[0]), int(args[1]))
+
+
+## Where the calls go; a test puts a recording subclass here (set it before
+## the node enters the tree, or call use_platform()).
+var platform: Platform = null
+## The SettingsManager to use; null = the autoload.
+var settings: Node = null
+var queue_path: String = QUEUE_PATH
+## Returns the time in milliseconds; Time.get_ticks_msec() when not valid.
+var clock: Callable = Callable()
+
+## Entries {tester_id, detail, attempt}, oldest first.
+var _queue: Array[Dictionary] = []
+## The tester id already linked to a sign-up.
+var _linked_tester: String = ""
+## Every tester id that went to the server, oldest first (kept on disk).
+var _sent_testers: Array[String] = []
+## True after "Delete my play data": no new link until Detailed is picked.
+var _link_declined: bool = false
+## Tester ids deleted in this launch (an answer for one sends DELETE again).
+var _deleted: Dictionary[String, bool] = {}
+## Client ids of a refused batch, sent again one at a time.
+var _solo: Dictionary[String, bool] = {}
+## DELETE answers still awaited by delete_my_data(), and whether all were ok.
+var _delete_left: int = 0
+var _delete_ok: bool = true
+## Request id -> {kind, ids (client ids), tester_id, at}.
+var _pending: Dictionary[int, Dictionary] = {}
+var _next_id: int = 1
+var _loaded: bool = false
+
+
+func _init() -> void:
+	name = "PlayTelemetry"
+	add_to_group(GROUP)
+
+
+func _ready() -> void:
+	if platform == null:
+		use_platform(Platform.new())
+	var events: Node = get_node_or_null(^"/root/GameEvents")
+	if events != null:
+		_connect(events, &"level_finished", _on_level_finished)
+		_connect(events, &"level_started", _on_level_started)
+	var manager: Node = _settings()
+	if manager != null:
+		_connect(manager, &"setting_changed", _on_setting_changed)
+	if is_web():
+		_load_queue()
+		send_queued()
+		try_link()
+
+
+## True on the web version, or when `web_override` says so.
+static func is_web() -> bool:
+	if web_override >= 0:
+		return web_override == 1
+	return OS.has_feature("web")
+
+
+## Uses `with` for every call to the page.
+func use_platform(with: Platform) -> void:
+	platform = with
+	if platform != null:
+		platform.on_done = _on_done
+
+
+## The player's choice, one of PlayReport.DETAIL_LEVELS.
+func detail() -> StringName:
+	var manager: Node = _settings()
+	if manager == null:
+		return PlayReport.DETAIL_OFF
+	var value: Variant = manager.get(&"share_play_data")
+	return StringName(value) if PlayReport.is_detail(value) else PlayReport.DETAIL_OFF
+
+
+## Queues one finished attempt and sends. False when nothing was queued (not
+## the web, sharing off, or a summary without a level).
+func record(summary: Dictionary) -> bool:
+	var level_detail: StringName = detail()
+	if not is_web() or level_detail == PlayReport.DETAIL_OFF:
+		return false
+	var item: Dictionary = PlayReport.attempt(summary, level_detail, PlayReport.new_uuid(), PlayReport.iso_now())
+	if item.is_empty():
+		return false
+	_ensure_loaded()
+	_queue.append({"tester_id": _settings().call(&"get_tester_id"), "detail": String(level_detail), "attempt": item})
+	while _queue.size() > QUEUE_MAX:
+		_queue.pop_front()
+	_save_queue()
+	send_queued()
+	try_link()
+	return true
+
+
+## Sends the next batch unless one is on its way. False when nothing went.
+func send_queued() -> bool:
+	if not is_web() or platform == null or detail() == PlayReport.DETAIL_OFF:
+		return false
+	_ensure_loaded()
+	_expire_requests()
+	if _queue.is_empty() or _has_pending(KIND_ATTEMPTS):
+		return false
+	var tester: String = str(_queue[0].get("tester_id", ""))
+	var level_detail: StringName = StringName(str(_queue[0].get("detail", "")))
+	var solo: bool = _solo.has(_client_id(_queue[0]))
+	var limit: int = 1 if solo else PlayReport.BATCH_MAX
+	var attempts: Array = []
+	var ids: Array[String] = []
+	var body: String = ""
+	for entry: Dictionary in _queue:
+		if attempts.size() >= limit:
+			break
+		if str(entry.get("tester_id", "")) != tester or StringName(str(entry.get("detail", ""))) != level_detail:
+			continue
+		if not solo and _solo.has(_client_id(entry)):
+			continue
+		attempts.append(entry["attempt"])
+		var candidate: String = JSON.stringify(PlayReport.envelope(tester, PlayReport.build_id(), level_detail, attempts))
+		if candidate.to_utf8_buffer().size() > BODY_MAX_BYTES and not ids.is_empty():
+			attempts.pop_back()
+			break
+		body = candidate
+		ids.append(_client_id(entry))
+	return _start(KIND_ATTEMPTS, "POST", PATH_ATTEMPTS, body, {"ids": ids, "tester_id": tester})
+
+
+## Links this tester id to the landing page's sign-up, once, and only at
+## "Share detailed play" (see the header). False when nothing was sent.
+func try_link() -> bool:
+	if not is_web() or platform == null or detail() != PlayReport.DETAIL_DETAILED or _has_pending(KIND_LINK):
+		return false
+	_ensure_loaded()
+	if _link_declined:
+		return false
+	var tester: String = _settings().call(&"get_tester_id")
+	if tester == _linked_tester:
+		return false
+	var token: String = platform.read_signup_token()
+	if token.is_empty():
+		return false
+	var body: String = JSON.stringify({"tester_id": tester, "token": token})
+	return _start(KIND_LINK, "POST", PATH_LINK, body, {"tester_id": tester})
+
+
+## "Delete my play data": empties the queue, gives a new tester id now and
+## asks the server to delete everything of every tester id this browser
+## sent; delete_finished tells the end (see the header). False when no
+## request was sent (not the web: only the queue is emptied, and
+## delete_finished is not emitted; or no request could be started:
+## delete_finished(false) has been emitted). While one runs, a second call
+## changes nothing and returns true.
+func delete_my_data() -> bool:
+	_queue.clear()
+	if not is_web():
+		return false
+	_ensure_loaded()
+	_queue.clear()
+	if _delete_left > 0:
+		return true
+	var manager: Node = _settings()
+	var current: String = str(manager.get(&"tester_id")) if manager != null else ""
+	var targets: Array[String] = _sent_testers.duplicate()
+	if PlayReport.is_uuid(current) and current not in targets:
+		targets.append(current)
+	# Kept until the server confirms, so a failed one is tried again.
+	_sent_testers = targets.duplicate()
+	# From now on new attempts go under a new id; the old ones are deleted.
+	if manager != null:
+		manager.call(&"renew_tester_id")
+	_linked_tester = ""
+	_link_declined = true
+	_save_queue()
+	if targets.is_empty():
+		# Nothing was ever sent: nothing can be on the server.
+		delete_finished.emit(true)
+		return true
+	_delete_ok = true
+	_delete_left = 0
+	for tester: String in targets:
+		_deleted[tester] = true
+		if platform != null and _start(KIND_DELETE, "DELETE", PATH_TESTER % tester, "", {"tester_id": tester, "counted": true}):
+			_delete_left += 1
+		else:
+			_delete_ok = false
+	if _delete_left == 0:
+		delete_finished.emit(false)
+		return false
+	return true
+
+
+## Tester ids that went to the server and are not deleted yet (tests).
+func sent_testers() -> Array[String]:
+	if is_web():
+		_ensure_loaded()
+	return _sent_testers.duplicate()
+
+
+## Attempts waiting to be sent (tests, the settings screen).
+func queued_count() -> int:
+	if is_web():
+		_ensure_loaded()
+	return _queue.size()
+
+
+## The queued attempts, oldest first (tests).
+func queued() -> Array[Dictionary]:
+	if is_web():
+		_ensure_loaded()
+	return _queue.duplicate(true)
+
+
+## True while a request of `kind` is on its way.
+func is_busy(kind: StringName = KIND_ATTEMPTS) -> bool:
+	return _has_pending(kind)
+
+
+func _start(kind: StringName, method: String, path: String, body: String, info: Dictionary) -> bool:
+	var id: int = _next_id
+	_next_id += 1
+	info["kind"] = kind
+	info["at"] = _now()
+	_pending[id] = info
+	if not platform.send(id, method, path, body):
+		_pending.erase(id)
+		return false
+	if kind != KIND_DELETE:
+		_remember_tester(str(info.get("tester_id", "")))
+	return true
+
+
+func _remember_tester(tester: String) -> void:
+	if PlayReport.is_uuid(tester) and tester not in _sent_testers:
+		_sent_testers.append(tester)
+		_save_queue()
+
+
+## A request for a deleted tester id answered (or timed out) after the
+## DELETE: the server may have made the tester again, so delete it again.
+func _delete_again(tester: String) -> void:
+	if platform != null and _deleted.has(tester):
+		_start(KIND_DELETE, "DELETE", PATH_TESTER % tester, "", {"tester_id": tester, "counted": false})
+
+
+func _on_done(id: int, status: int) -> void:
+	if not _pending.has(id):
+		return
+	var info: Dictionary = _pending[id]
+	_pending.erase(id)
+	var tester: String = str(info.get("tester_id", ""))
+	match info["kind"]:
+		KIND_ATTEMPTS:
+			if _deleted.has(tester):
+				_delete_again(tester)
+				return
+			var ids: Array = info["ids"]
+			if status == 400 and ids.size() > 1:
+				# One bad attempt fails the whole batch: try each on its own.
+				for client_id: Variant in ids:
+					_solo[str(client_id)] = true
+				send_queued()
+			elif status == 200 or status == 400 or status == 413:
+				_remove(ids)
+				send_queued()
+		KIND_LINK:
+			if _deleted.has(tester):
+				_delete_again(tester)
+				return
+			if status >= 200 and status < 500 and status != 429 and tester == _current_tester():
+				_linked_tester = tester
+				_save_queue()
+		KIND_DELETE:
+			var ok: bool = status == 404 or (status >= 200 and status < 300)
+			if ok:
+				_sent_testers.erase(tester)
+				_save_queue()
+			if bool(info.get("counted", false)):
+				_delete_ok = _delete_ok and ok
+				_delete_left -= 1
+				if _delete_left == 0:
+					delete_finished.emit(_delete_ok)
+
+
+func _current_tester() -> String:
+	var manager: Node = _settings()
+	return str(manager.get(&"tester_id")) if manager != null else ""
+
+
+func _client_id(entry: Dictionary) -> String:
+	return str((entry.get("attempt", {}) as Dictionary).get("client_id", ""))
+
+
+func _remove(ids: Array) -> void:
+	var kept: Array[Dictionary] = []
+	for entry: Dictionary in _queue:
+		var client_id: String = _client_id(entry)
+		if client_id not in ids:
+			kept.append(entry)
+		else:
+			_solo.erase(client_id)
+	_queue = kept
+	_save_queue()
+
+
+func _has_pending(kind: StringName) -> bool:
+	for id: int in _pending:
+		if _pending[id]["kind"] == kind:
+			return true
+	return false
+
+
+## Forgets requests that never got an answer, so they do not block forever.
+func _expire_requests() -> void:
+	var now: int = _now()
+	for id: int in _pending.keys():
+		var info: Dictionary = _pending[id]
+		if now - int(info["at"]) > REQUEST_TIMEOUT_MSEC:
+			_pending.erase(id)
+			if info["kind"] != KIND_DELETE and _deleted.has(str(info.get("tester_id", ""))):
+				_delete_again(str(info["tester_id"]))
+
+
+func _on_level_finished(summary: Dictionary) -> void:
+	record(summary)
+
+
+func _on_level_started(_session: RefCounted) -> void:
+	send_queued()
+	try_link()
+
+
+func _on_setting_changed(key: StringName, value: Variant) -> void:
+	if key != &"share_play_data":
+		return
+	if is_web():
+		_ensure_loaded()
+		if StringName(value) == PlayReport.DETAIL_DETAILED:
+			# Picking Detailed again is the player's yes to linking.
+			if _link_declined:
+				_link_declined = false
+				_save_queue()
+		else:
+			_unlink()
+	if StringName(value) == PlayReport.DETAIL_OFF:
+		if not _queue.is_empty():
+			_queue.clear()
+			_save_queue()
+	elif StringName(value) == PlayReport.DETAIL_ANONYMOUS:
+		var changed: bool = false
+		for entry: Dictionary in _queue:
+			if entry.get("detail") != String(PlayReport.DETAIL_ANONYMOUS):
+				entry["detail"] = String(PlayReport.DETAIL_ANONYMOUS)
+				(entry["attempt"] as Dictionary).erase("turns")
+				changed = true
+		if changed:
+			_save_queue()
+	if StringName(value) != PlayReport.DETAIL_OFF:
+		send_queued()
+		try_link()
+
+
+## Sharing went below Detailed: when this tester id is linked to a sign-up
+## (or a link is on its way), later attempts go under a new tester id, so
+## they are not tied to the sign-up. Queued attempts move with them.
+func _unlink() -> void:
+	var current: String = _current_tester()
+	if not PlayReport.is_uuid(current):
+		return
+	var linking: bool = false
+	for id: int in _pending:
+		if _pending[id]["kind"] == KIND_LINK and str(_pending[id].get("tester_id", "")) == current:
+			linking = true
+	if current != _linked_tester and not linking:
+		return
+	var manager: Node = _settings()
+	if manager == null:
+		return
+	var renewed: String = str(manager.call(&"renew_tester_id"))
+	for entry: Dictionary in _queue:
+		if str(entry.get("tester_id", "")) == current:
+			entry["tester_id"] = renewed
+	_linked_tester = ""
+	_save_queue()
+
+
+func _ensure_loaded() -> void:
+	if not _loaded:
+		_load_queue()
+
+
+func _load_queue() -> void:
+	_loaded = true
+	_queue.clear()
+	if not FileAccess.file_exists(queue_path):
+		return
+	# JSON.new().parse() reports a broken file without logging an error.
+	var json := JSON.new()
+	var data: Variant = json.data if json.parse(FileAccess.get_file_as_string(queue_path)) == OK else null
+	if not (data is Dictionary):
+		push_warning("PlayTelemetry: ignoring an unreadable queue file")
+		return
+	_linked_tester = str(data.get("linked_tester", "")) if data.get("linked_tester") is String else ""
+	_link_declined = data.get("link_declined") is bool and bool(data["link_declined"])
+	_sent_testers.clear()
+	var sent: Variant = data.get("sent_testers", [])
+	if sent is Array:
+		for tester: Variant in sent:
+			if PlayReport.is_uuid(tester) and str(tester) not in _sent_testers:
+				_sent_testers.append(str(tester))
+	var entries: Variant = data.get("queue", [])
+	if not (entries is Array):
+		return
+	for entry: Variant in entries:
+		if entry is Dictionary and PlayReport.is_uuid(entry.get("tester_id")) \
+				and PlayReport.is_detail(entry.get("detail")) and entry.get("attempt") is Dictionary:
+			_queue.append(entry)
+	while _queue.size() > QUEUE_MAX:
+		_queue.pop_front()
+
+
+func _save_queue() -> void:
+	if not is_web():
+		return
+	var file: FileAccess = FileAccess.open(queue_path, FileAccess.WRITE)
+	if file == null:
+		push_warning("PlayTelemetry: could not write %s" % queue_path)
+		return
+	file.store_string(JSON.stringify({"linked_tester": _linked_tester, "link_declined": _link_declined,
+		"sent_testers": _sent_testers, "queue": _queue}))
+	file.close()
+
+
+func _settings() -> Node:
+	if settings != null:
+		return settings
+	if is_inside_tree():
+		return get_node_or_null(^"/root/SettingsManager")
+	return null
+
+
+func _now() -> int:
+	if clock.is_valid():
+		return int(clock.call())
+	return Time.get_ticks_msec()
+
+
+func _connect(source: Object, signal_name: StringName, handler: Callable) -> void:
+	if source.has_signal(signal_name) and not source.is_connected(signal_name, handler):
+		source.connect(signal_name, handler)

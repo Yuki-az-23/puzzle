@@ -36,6 +36,17 @@ extends SceneTree
 ##     and the Test button scrolls into view when focused
 ##   - focus moved by code into a hidden page selects its tab
 ##   - leaving Progress closes an open reset question unanswered
+##   - play data (spec 15.21) on the Progress tab: "Share play data" (Off /
+##     Results only / Detailed, Off by default) stores
+##     SettingsManager.share_play_data and answers the title's question;
+##     off the web "Delete my play data" is disabled and opens no question;
+##     with web behaviour forced (PlayTelemetry.web_override) and a recording
+##     platform on Main's PlayTelemetry it asks first (focus on Cancel,
+##     Up/Down around the question, Escape closes it, one question open at a
+##     time), sends DELETE /api/testers/<id>, reports the answer, says that
+##     sharing goes on and moves focus to the Share option, and gives a new
+##     tester id; Reset progress gives a new tester id too, and a delete after
+##     it still sends DELETE for the id used before the reset
 ##   - opening the screen again shows the tab selected last
 ## Any engine or script error logged on the way fails the run.
 ##
@@ -46,6 +57,7 @@ extends SceneTree
 
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const Haptics := preload("res://src/systems/haptics.gd")
+const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://test_settings_tabs_save.cfg"
@@ -87,6 +99,19 @@ class FakePlatform:
 
 	func start_joy(device: int, weak: float, strong: float, seconds: float) -> void:
 		calls.append([device, weak, strong, seconds])
+
+
+## Records the play data requests; nothing is sent.
+class TelemetryRecorder:
+	extends PlayTelemetry.Platform
+	var requests: Array[Array] = []
+
+	func send(id: int, method: String, path: String, body: String) -> bool:
+		requests.append([id, method, path, body])
+		return true
+
+	func read_signup_token() -> String:
+		return ""
 
 
 var _failures: int = 0
@@ -232,6 +257,7 @@ func _run() -> void:
 	await _test_vibration()
 	await _test_fit()
 	await _test_hidden_focus_and_confirm()
+	await _test_play_data()
 	await _test_memory()
 
 	_main.queue_free()
@@ -537,6 +563,106 @@ func _test_hidden_focus_and_confirm() -> void:
 	await _ctrl_key(KEY_TAB)
 	_check(_tab() == &"display" and not bool(_screen().call(&"is_reset_confirmation_open")), "leaving Progress closes the question unanswered")
 	_check((_find("StatusLabel") as Label).text.begins_with("Reset cancelled"), "the status says the reset was cancelled")
+
+
+func _test_play_data() -> void:
+	print("\n--- play data (spec 15.21) ---")
+	_screen().call(&"select_tab", &"progress")
+	await _frames(2)
+	var option: OptionButton = _find("SharePlayDataOption") as OptionButton
+	_check(option != null and option.item_count == 3 and option.selected == 0 and option.get_item_text(0) == "Off",
+		"Share play data offers Off / Results only / Detailed, Off chosen")
+	_check(_settings.get(&"share_play_data") == &"off" and not bool(_settings.get(&"play_data_asked")), "sharing is off and unasked by default")
+	option.select(1)
+	option.emit_signal(&"item_selected", 1)
+	await _frames(2)
+	_check(_settings.get(&"share_play_data") == &"anonymous" and bool(_settings.get(&"play_data_asked")),
+		"choosing Results only stores it and answers the title's question")
+	_check((_find("StatusLabel") as Label).text.begins_with("Share play data: Results only."), "the choice is reported (%s)" % (_find("StatusLabel") as Label).text)
+	var help: Label = (_find("DeletePlayDataRow") as Node).find_child("RowHelp", true, false) as Label
+	_check(help != null and help.text.contains("Only the web version"), "off the web the delete row says it applies to the web version")
+
+	var delete: Button = _find("DeletePlayDataButton") as Button
+	_check(delete.disabled, "off the web the delete button is disabled")
+	delete.emit_signal(&"pressed")
+	await _frames(2)
+	_check(not bool(_screen().call(&"is_delete_confirmation_open")), "off the web it opens no question")
+
+	# The web version, with the requests recorded.
+	PlayTelemetry.web_override = 1
+	var telemetry: PlayTelemetry = _main.get_node_or_null("PlayTelemetry") as PlayTelemetry
+	_check(telemetry != null, "Main has its PlayTelemetry child")
+	var recorder := TelemetryRecorder.new()
+	telemetry.use_platform(recorder)
+	telemetry.queue_path = "user://test_settings_tabs_queue.json"
+	if FileAccess.file_exists(telemetry.queue_path):
+		DirAccess.remove_absolute(telemetry.queue_path)
+	var old_id: String = _settings.call(&"get_tester_id")
+	await _open_settings()
+	_screen().call(&"select_tab", &"progress")
+	await _frames(2)
+	help = (_find("DeletePlayDataRow") as Node).find_child("RowHelp", true, false) as Label
+	_check(not help.text.contains("Only the web version"), "on the web the delete row explains what it deletes")
+	delete = _find("DeletePlayDataButton") as Button
+	_check(not delete.disabled, "on the web the delete button works")
+	(_find("ResetButton") as Button).emit_signal(&"pressed")
+	await _frames(2)
+	delete.emit_signal(&"pressed")
+	await _frames(2)
+	_check(bool(_screen().call(&"is_delete_confirmation_open")) and not bool(_screen().call(&"is_reset_confirmation_open")),
+		"Delete my play data asks first, and only one question is open")
+	_check(_focus_name() == "CancelDeleteButton", "the focus is on Cancel (%s)" % _focus_name())
+	await _tap(&"ui_up")
+	_check(_focus_name() == "DeletePlayDataButton", "Up from the question returns to its button (%s)" % _focus_name())
+	await _tap(&"ui_down")
+	_check(_focus_name() == "CancelDeleteButton", "Down from the button enters the question (%s)" % _focus_name())
+	await _tap(&"ui_cancel")
+	_check(not bool(_screen().call(&"is_delete_confirmation_open")) and _tab() == &"progress", "Escape closes the question and stays on Progress")
+	_check(_focus_name() == "DeletePlayDataButton" and (_find("StatusLabel") as Label).text == "Nothing was deleted.", "back on the button, nothing deleted")
+	_check(recorder.requests.is_empty(), "nothing sent while asking")
+	delete.emit_signal(&"pressed")
+	await _frames(2)
+	(_find("ConfirmDeleteButton") as Button).emit_signal(&"pressed")
+	await _frames(2)
+	_check(recorder.requests.size() == 1 and recorder.requests[0][1] == "DELETE" and recorder.requests[0][2] == "/api/testers/" + old_id,
+		"confirming sends DELETE /api/testers/<id> (%s)" % str(recorder.requests))
+	recorder.on_done.call(int(recorder.requests[0][0]), 204)
+	await _frames(2)
+	var status: String = (_find("StatusLabel") as Label).text
+	_check(status.begins_with("Your play data was deleted") and status.contains("Sharing is still: Results only."),
+		"the answer is reported, and that sharing goes on (%s)" % status)
+	_check(_focus_name() == "SharePlayDataOption", "the focus moves to the Share option (%s)" % _focus_name())
+	var new_id: String = _settings.call(&"get_tester_id")
+	_check(new_id != old_id, "a new tester id after the delete")
+	# Something goes out under the new id, then Reset progress renews it.
+	telemetry.record({"level_number": 3, "outcome": &"win", "stars": 2, "score": 300,
+		"turns_played": 1, "turns_total": 1, "entropy_enabled": false,
+		"timing": {"total": 12.0, "plan_total": 10.0, "replay_total": 2.0},
+		"attempt_no": 1, "rewinds_used": 0, "attempt_record": {"turns": []}})
+	_check(recorder.requests.size() == 2 and str(recorder.requests[1][3]).contains(new_id), "an attempt goes under the new id")
+	recorder.on_done.call(int(recorder.requests[1][0]), 200)
+	(_find("ResetButton") as Button).emit_signal(&"pressed")
+	await _frames(2)
+	(_find("ConfirmResetButton") as Button).emit_signal(&"pressed")
+	await _frames(2)
+	_check(String(_settings.call(&"get_tester_id")) != new_id, "Reset progress gives a new tester id too")
+	delete.emit_signal(&"pressed")
+	await _frames(2)
+	(_find("ConfirmDeleteButton") as Button).emit_signal(&"pressed")
+	await _frames(2)
+	var paths: Array[String] = []
+	for request: Array in recorder.requests.slice(2):
+		paths.append(str(request[2]))
+	_check(paths.has("/api/testers/" + new_id), "a delete after the reset still reaches the id used before it (%s)" % str(paths))
+	for request: Array in recorder.requests.slice(2):
+		recorder.on_done.call(int(request[0]), 204)
+	await _frames(2)
+	PlayTelemetry.web_override = -1
+	_settings.call(&"set_share_play_data", &"off")
+	_settings.call(&"set_play_data_asked", false)
+	if FileAccess.file_exists(telemetry.queue_path):
+		DirAccess.remove_absolute(telemetry.queue_path)
+	await _open_settings()
 
 
 func _test_memory() -> void:
