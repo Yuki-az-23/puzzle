@@ -10,10 +10,15 @@ extends SceneTree
 ##   - a normal start (change_scene_to_file() to main.tscn, so Main is the
 ##     tree's current scene, as when the game is launched) shows the splash
 ##     first: the note's text, the focus on Continue, the Confirm keycap, the
-##     drawing's description in words, the announcement, no UI sound on
-##     entry, and that it does not leave by itself;
+##     drawing's name and description in words, the announcement (the
+##     description included), no UI sound on entry, the music held back, and
+##     that after IDLE_SEC seconds of real time it has not left by itself,
+##     no tween is running and the music has not started although it could
+##     (synthesised, unlocked, enabled);
 ##   - Continue, Confirm (ui_accept, on the button and with nothing focused),
-##     Escape (ui_cancel) and a back request each lead to the title;
+##     Escape (ui_cancel) and a back request each lead to the title; the
+##     music starts some frames after the first Continue, and no way of
+##     leaving the splash keeps the music held;
 ##   - title -> settings -> title never shows it again;
 ##   - fit: at 1280x720 and 960x540 (compact), at font scales 0.8, 1.0, 1.5
 ##     and 2.0, in normal and high contrast, every region of the layout
@@ -22,9 +27,13 @@ extends SceneTree
 ##     is at least 44 px tall; the drawing is beside the text at 1280x720 /
 ##     1.0 and stacks above it on a window taller than wide;
 ##   - the drawing uses only its two UiStyle tokens (text.primary,
-##     surface.panel), stays inside its square, and its glow breathes slowly
-##     (period >= 4 s, within the UiStyle glow range) and stops under reduced
-##     motion and in high contrast.
+##     surface.panel) and its mask stays inside its square; its scan rows are
+##     the same on every call (no randomness), stay inside the square, use
+##     several line densities, leave a gap between rows and trail a few stray
+##     lines; its glow breathes slowly (period >= 4 s, within the UiStyle
+##     glow range) and stops under reduced motion and in high contrast; no
+##     other node of the screen is processing and, once Main's fade has
+##     ended, no tween is running.
 ## Any engine or script error logged on the way fails the run.
 ##
 ## SaveManager and SettingsManager are pointed at scratch files, and the
@@ -42,9 +51,12 @@ const LayoutMeasurer := preload("res://screens/layout_measurer.gd")
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://test_splash_smoke_save.cfg"
 const SCRATCH_SETTINGS: String = "user://test_splash_smoke_settings.cfg"
-const WATCHDOG_SEC: float = 60.0
-## Frames the splash is left alone to show that it does not auto-advance.
-const IDLE_FRAMES: int = 90
+const WATCHDOG_SEC: float = 180.0
+## Seconds of real time the splash is left alone to show that it does not
+## auto-advance (and that the music does not start behind it).
+const IDLE_SEC: float = 6.0
+## Seconds after which Main's screen fade (Main.FADE_SEC) has surely ended.
+const FADE_WAIT_SEC: float = 0.6
 
 
 class ErrorCatcher:
@@ -67,6 +79,7 @@ var _catcher: ErrorCatcher = null
 var _events: Node = null
 var _settings: Node = null
 var _save: Node = null
+var _audio: Node = null
 var _main: Control = null
 var _screens_seen: Array[StringName] = []
 var _announced: PackedStringArray = PackedStringArray()
@@ -95,6 +108,20 @@ func _check(condition: bool, what: String) -> void:
 func _frames(count: int = 2) -> void:
 	for i: int in count:
 		await process_frame
+
+
+## Waits `seconds` of real time (the tree's timer, not a frame count).
+func _wait(seconds: float) -> void:
+	await create_timer(seconds).timeout
+
+
+## The tweens the tree is running right now, as text ("" when none).
+func _running_tweens() -> String:
+	var running: PackedStringArray = PackedStringArray()
+	for tween: Tween in get_processed_tweens():
+		if tween.is_valid() and tween.is_running():
+			running.append(str(tween))
+	return ", ".join(running)
 
 
 func _section(title: String) -> void:
@@ -145,7 +172,8 @@ func _run() -> void:
 	_events = root.get_node_or_null("GameEvents")
 	_settings = root.get_node_or_null("SettingsManager")
 	_save = root.get_node_or_null("SaveManager")
-	if _events == null or _settings == null or _save == null:
+	_audio = root.get_node_or_null("AudioManager")
+	if _events == null or _settings == null or _save == null or _audio == null:
 		print("  FAIL  the autoloads are missing")
 		quit(1)
 		return
@@ -218,6 +246,9 @@ func _test_normal_start() -> void:
 	_events.connect(&"announce", func(text: String) -> void: _announced.append(text))
 	_events.connect(&"ui_pressed", func() -> void: _ui_sounds += 1)
 	_events.connect(&"ui_focus_moved", func() -> void: _ui_sounds += 1)
+	# As at launch: the music has not started yet.
+	_audio.call(&"set_music_enabled", false)
+	_audio.call(&"set_music_enabled", true)
 	var error: Error = change_scene_to_file(MAIN_SCENE)
 	_check(error == OK, "main.tscn is started as the game's scene")
 	await _frames(5)
@@ -252,17 +283,32 @@ func _test_normal_start() -> void:
 	_check(button != null and button.accessibility_name == "Continue" and button.accessibility_description.contains("Shortcut: %s." % key), "Continue names its key in words for screen readers")
 	var picture: BlanketIllustration = _find("Illustration") as BlanketIllustration
 	_check(picture != null and picture.is_visible_in_tree(), "the drawing is shown")
-	_check(picture != null and picture.accessibility_description == "Drawing: a small figure under a blanket wearing headphones, lit by a screen.", "the drawing has its description in words")
+	_check(picture != null and picture.accessibility_name == "Drawing" and picture.accessibility_description == BlanketIllustration.DESCRIPTION, "the drawing is named \"Drawing\" and has its description in words")
+	var words: bool = true
+	for word: String in ["figure", "blanket", "headphones", "screen", "eyes closed"]:
+		words = words and BlanketIllustration.DESCRIPTION.contains(word)
+	_check(words, "the description says what is in the picture (\"%s\")" % BlanketIllustration.DESCRIPTION)
 	_check(screen != null and not screen.accessibility_name.is_empty(), "the screen has an accessibility name")
 	var spoken: bool = false
 	for text: String in _announced:
-		if text.contains(CreatorSplash.HEADING) and text.contains(CreatorSplash.LINES[0]) and text.contains(CreatorSplash.SIGNATURE):
+		if text.contains(CreatorSplash.HEADING) and text.contains(CreatorSplash.LINES[0]) and text.contains(CreatorSplash.SIGNATURE) and text.contains(BlanketIllustration.DESCRIPTION):
 			spoken = true
-	_check(spoken, "the note is announced to screen readers")
+	_check(spoken, "the note and the drawing's description are announced to screen readers")
 	_check(_ui_sounds == 0, "no UI sound is asked for on entry (%d)" % _ui_sounds)
-	await _frames(IDLE_FRAMES)
-	_check(_screen_id() == &"splash" and _screen() == screen, "it stays until the player continues (%d frames)" % IDLE_FRAMES)
+	_check(bool(_audio.call(&"is_music_held")) and not bool(_audio.call(&"is_music_playing")), "the splash holds the music back")
+	await _wait(IDLE_SEC)
+	_check(_screen_id() == &"splash" and _screen() == screen, "it stays until the player continues (%.0f s of real time)" % IDLE_SEC)
 	_check(screen != null and screen.find_children("*", "Timer", true, false).is_empty(), "the screen has no timer")
+	var tweens: String = _running_tweens()
+	_check(tweens.is_empty(), "no tween is running after the wait %s" % tweens)
+	# The music could start now: everything is synthesised, audio is unlocked
+	# (not a web build) and music is enabled. Only the hold keeps it silent.
+	_audio.call(&"synthesize_all")
+	await _frames(5)
+	var audio_init: Node = root.get_node_or_null("AudioInit")
+	var could_start: bool = bool(_audio.call(&"is_synthesis_finished")) and bool(_audio.call(&"is_music_enabled")) and audio_init != null and bool(audio_init.get(&"audio_initialized"))
+	_check(could_start, "the music is ready to start (synthesised, unlocked, enabled)")
+	_check(not bool(_audio.call(&"is_music_playing")), "after the idle wait the music is not playing")
 
 
 func _test_continue_paths() -> void:
@@ -271,9 +317,12 @@ func _test_continue_paths() -> void:
 	button.pressed.emit()
 	await _frames(3)
 	_check(_screen_id() == &"title", "pressing Continue opens the title")
+	await _frames(5)
+	_check(not bool(_audio.call(&"is_music_held")) and bool(_audio.call(&"is_music_playing")), "some frames after Continue the music is playing")
 
 	await _navigate(&"splash")
 	_check(_screen_id() == &"splash", "(the splash is open again)")
+	_check(bool(_audio.call(&"is_music_held")) and bool(_audio.call(&"is_music_playing")), "a hold does not stop music that already plays")
 	await _tap(&"ui_accept")
 	_check(_screen_id() == &"title", "Confirm on the focused button opens the title")
 
@@ -298,6 +347,14 @@ func _test_continue_paths() -> void:
 	splash.call(&"continue_to_title")
 	await _frames(3)
 	_check(_screen_id() == &"title" and _screens_seen.back() == &"title", "continuing twice changes the screen once")
+
+	# Leaving without Continue (any navigation, or the screen being freed)
+	# releases the hold too.
+	await _navigate(&"splash")
+	_check(bool(_audio.call(&"is_music_held")), "(the splash holds the music again)")
+	await _navigate(&"level_select")
+	_check(_screen_id() == &"level_select" and not bool(_audio.call(&"is_music_held")), "leaving the splash another way releases the music hold")
+	await _navigate(&"title")
 
 
 func _test_shown_once() -> void:
@@ -428,7 +485,7 @@ func _test_illustration() -> void:
 	for role: StringName in roles:
 		known = known and BlanketIllustration.ROLE_TOKENS.has(role) and tokens.has(BlanketIllustration.ROLE_TOKENS[role])
 	_check(known and roles.has(BlanketIllustration.INK) and roles.has(BlanketIllustration.DARK), "every shape is drawn in the ink or the dark token %s" % str(roles.keys()))
-	_check(kinds.size() == 4, "it is built from polygons, lines, circles and arcs %s" % str(kinds.keys()))
+	_check(kinds.size() == 4, "its mask is built from polygons, lines, circles and arcs %s" % str(kinds.keys()))
 	for hc: bool in [false, true]:
 		var colors: Dictionary = BlanketIllustration.palette(hc, &"off", 0.2)
 		var ink: Color = UiStyle.color_for(&"text.primary", hc)
@@ -445,7 +502,8 @@ func _test_illustration() -> void:
 	_check(glow_shapes == 0 and lit.size() > still.size(), "without glow no glow shape is drawn (%d fewer shapes)" % (lit.size() - still.size()))
 	var square: Rect2 = Rect2(0.0, 0.0, BlanketIllustration.UNIT, BlanketIllustration.UNIT)
 	var bounds: Rect2 = BlanketIllustration.bounds(lit)
-	_check(square.encloses(bounds) and bounds.size.x > 60.0 and bounds.size.y > 60.0, "the picture stays inside its square and fills it (%s)" % str(bounds))
+	_check(square.encloses(bounds) and bounds.size.x > 60.0 and bounds.size.y > 60.0, "the mask stays inside its square and fills it (%s)" % str(bounds))
+	_check_scan_rows()
 
 	# The breath: slow, small, and the only motion.
 	_check(BlanketIllustration.BREATH_PERIOD >= 4.0, "one breath takes %.0f s (at least 4)" % BlanketIllustration.BREATH_PERIOD)
@@ -467,7 +525,18 @@ func _test_illustration() -> void:
 	var start: float = picture.glow_alpha()
 	picture.advance(BlanketIllustration.BREATH_PERIOD * 0.5)
 	_check(start > 0.0 and picture.glow_alpha() > start, "advance() moves the breath (%.2f -> %.2f)" % [start, picture.glow_alpha()])
-	_check(not _screen().is_processing(), "nothing else on the screen moves")
+	# Nothing else moves: no other node of the screen processes, and once
+	# Main's fade has ended no tween runs.
+	var moving: PackedStringArray = PackedStringArray()
+	var nodes: Array[Node] = [_screen()]
+	nodes.append_array(_screen().find_children("*", "", true, false))
+	for node: Node in nodes:
+		if node != picture and (node.is_processing() or node.is_physics_processing()):
+			moving.append(String(node.name))
+	_check(nodes.size() > 8 and nodes.has(picture) and moving.is_empty(), "no node of the screen other than the drawing is processing (%d nodes) %s" % [nodes.size(), str(moving)])
+	await _wait(FADE_WAIT_SEC)
+	var tweens: String = _running_tweens()
+	_check(tweens.is_empty(), "no tween is running once Main's fade has ended %s" % tweens)
 
 	await _set_setting(&"reduced_motion", true)
 	var held: float = picture.breath_time
@@ -479,3 +548,45 @@ func _test_illustration() -> void:
 	await _set_setting(&"high_contrast_mode", true)
 	_check(not picture.is_processing() and picture.glow_alpha() == 0.0, "high contrast has no glow and no breath")
 	await _set_setting(&"high_contrast_mode", false)
+
+
+## The scan-line picture as data: static, inside the square, lines only.
+func _check_scan_rows() -> void:
+	for side: float in [280.0, 168.0, 96.0]:
+		var pitch: int = BlanketIllustration.row_pitch(side)
+		var count: int = BlanketIllustration.row_count(side)
+		var thin: int = BlanketIllustration.thin_px(pitch)
+		var thick: int = BlanketIllustration.thick_px(pitch)
+		var enough: bool = count >= 56 and count <= 90 if side >= 168.0 else count >= 28
+		_check(enough and pitch * count <= int(side), "%.0f px: %d rows of %d px" % [side, count, pitch])
+		_check(thin >= 1 and thin < thick and thick < pitch, "%.0f px: thin and thick lines differ and every row keeps a gap (%d, %d of %d px)" % [side, thin, thick, pitch])
+		var first: Array[Dictionary] = BlanketIllustration.scan_rows(count)
+		var first_text: String = str(first)
+		BlanketIllustration._row_cache.clear()
+		var again: Array[Dictionary] = BlanketIllustration.scan_rows(count)
+		_check(not first.is_empty() and str(again) == first_text, "%.0f px: the rows are the same on every call (%d segments)" % [side, first.size()])
+		var inside: bool = true
+		var levels: Dictionary = {}
+		var rows_used: Dictionary = {}
+		var strays: int = 0
+		var lit: int = 0
+		var drawn_px: int = 0
+		for segment: Dictionary in again:
+			var row: int = segment["row"]
+			var level: int = segment["level"]
+			var x0: float = segment["x0"]
+			var x1: float = segment["x1"]
+			var stray: bool = segment["stray"]
+			inside = inside and row >= 0 and row < count and x0 >= 0.0 and x1 <= BlanketIllustration.UNIT and x1 > x0 and level >= 1 and level <= BlanketIllustration.LEVELS
+			levels[level] = true
+			rows_used[row] = true
+			if stray:
+				strays += 1
+			if bool(segment["glow"]):
+				lit += 1
+			drawn_px += BlanketIllustration.line_px(level, row, stray, thin, thick)
+		_check(inside, "%.0f px: every segment is a horizontal line inside the square" % side)
+		_check(levels.size() >= 4, "%.0f px: the lines come in several densities %s" % [side, str(levels.keys())])
+		_check(rows_used.size() * 2 >= count and drawn_px > 0, "%.0f px: the picture covers %d of %d rows" % [side, rows_used.size(), count])
+		_check(strays >= 2 and strays * 3 <= count, "%.0f px: a few stray lines trail off (%d)" % [side, strays])
+		_check(lit > 0, "%.0f px: some rows are marked for the screen's glow (%d)" % [side, lit])

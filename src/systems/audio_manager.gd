@@ -13,7 +13,8 @@ extends Node
 ##   get_music_volume()        0.0-1.0
 ## Extras: play_pitched(), play_delayed(), has_sfx(), get_sfx_names(),
 ## get_stream(), is_synthesis_finished(), synthesize_all(),
-## set_music_enabled(), is_music_playing(), reset_rate_limits(),
+## set_music_enabled(), set_music_hold(), is_music_held(),
+## is_music_playing(), reset_rate_limits(),
 ## get_active_voice_count(), level_complete_sound(), chord_pitch(),
 ## collect_pitch(), bind(); play_counts / skip_counts for the debug overlay.
 ##
@@ -272,6 +273,7 @@ var _queue: Array[Dictionary] = []
 
 var _music_players: Array[AudioStreamPlayer] = []
 var _music_enabled: bool = true
+var _music_hold: bool = false
 var _music_started: bool = false
 var _music_fade: float = 0.0
 
@@ -446,6 +448,19 @@ func set_music_enabled(enabled: bool) -> void:
 
 func is_music_enabled() -> bool:
 	return _music_enabled
+
+
+## Holds the music back (true) or lets it go (false). A hold only stops the
+## music from STARTING: music that already plays goes on, and sound effects
+## are not touched. Releasing the hold lets the normal start happen (on the
+## next frame, once the layers are synthesised and audio is unlocked). The
+## creator splash holds it, so the game is silent until the player continues.
+func set_music_hold(held: bool) -> void:
+	_music_hold = held
+
+
+func is_music_held() -> bool:
+	return _music_hold
 
 
 ## True once the music layers have been started.
@@ -1058,7 +1073,7 @@ func _warm_up(budget_usec: int) -> void:
 
 func _update_music(delta: float) -> void:
 	if not _music_started:
-		if not _music_enabled or _music_players.is_empty() or not _is_unlocked():
+		if not _music_enabled or _music_hold or _music_players.is_empty() or not _is_unlocked():
 			return
 		for layer: StringName in AudioSynth.MUSIC_LAYERS:
 			if not _streams.has(layer):

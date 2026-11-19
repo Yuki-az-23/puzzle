@@ -1045,3 +1045,21 @@ func test_synthesis_is_spread_over_frames() -> void:
 	assert_true(eager.play_pitched(&"level_complete"))
 	assert_true(eager.synthesis_usec > 0)
 	assert_false(eager.is_synthesis_finished())
+
+
+func test_a_music_hold_stops_the_music_from_starting_only() -> void:
+	# The creator splash holds the music back until the player continues.
+	var audio: AudioManagerScript = _make()
+	assert_false(audio.is_music_held(), "no hold to begin with")
+	audio.set_music_hold(true)
+	audio.synthesize_all()
+	for i: int in 30:
+		audio._process(0.016)
+	assert_true(audio.is_synthesis_finished() and audio.is_music_enabled())
+	assert_false(audio.is_music_playing(), "held: ready, but it does not start")
+	audio.set_music_hold(false)
+	audio._process(0.016)
+	assert_true(audio.is_music_playing(), "released: the normal start happens")
+	audio.set_music_hold(true)
+	audio._process(0.016)
+	assert_true(audio.is_music_held() and audio.is_music_playing(), "a hold does not stop music that already plays")

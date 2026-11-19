@@ -14,16 +14,21 @@ extends Control
 ##   follows rebinding.
 ##
 ## GENTLE (the game promises a gentle experience)
-##   The screen plays no sound when it opens and nothing flashes. The only
-##   motion is the slow breath of the drawing's screen glow, which is off
-##   under reduced motion and in high contrast (BlanketIllustration).
+##   The screen plays no sound when it opens and nothing flashes. While it is
+##   open it holds the music back (AudioManager.set_music_hold(true) in
+##   _ready()), so the music does not fade in behind the note; the hold is
+##   released in continue_to_title() and again in _exit_tree(), so no way of
+##   leaving the screen keeps it. The only motion is the slow breath of the
+##   drawing's screen glow, which is off under reduced motion and in high
+##   contrast (BlanketIllustration).
 ##
 ## ACCESSIBILITY
 ##   The focus starts on Continue (set silently, no focus tick). The whole
 ##   note is announced through GameEvents.announce (spoken_text()): the
-##   signature, the heading, the lines and how to continue. The drawing has
-##   its description in words. The button's accessibility_description names
-##   its key as text.
+##   signature, the heading, the lines, the drawing's description
+##   (BlanketIllustration.DESCRIPTION) and how to continue. The drawing
+##   carries the same description itself (accessibility_name "Drawing"). The
+##   button's accessibility_description names its key as text.
 ##
 ## LOOK AND FIT
 ##   Everything comes from the UiStyle Theme that Main sets (type variations,
@@ -88,6 +93,7 @@ var fit_side: float = 0.0
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	accessibility_name = SIGNATURE
+	_hold_music(true)
 	_build()
 	_refresh_key()
 	resized.connect(_fit)
@@ -98,6 +104,10 @@ func _ready() -> void:
 		settings_node.key_bindings_changed.connect(_on_bindings_changed)
 	Shell.focus_silently(_continue_button)
 	Shell.announce(spoken_text())
+
+
+func _exit_tree() -> void:
+	_hold_music(false)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -119,15 +129,26 @@ func continue_to_title() -> void:
 	if _leaving:
 		return
 	_leaving = true
+	_hold_music(false)
 	Shell.go_to(Shell.SCREEN_TITLE, {})
 
 
-## The whole note as one run of sentences for screen readers, with the keys
-## of Confirm as they are bound right now.
+## The whole note as one run of sentences for screen readers: the note, the
+## drawing's description, and how to continue with the keys of Confirm as
+## they are bound right now.
 static func spoken_text() -> String:
 	var keys: String = KeyBindings.keys_text(KeyBindings.ACCEPT)
 	var how: String = "Activate Continue to go on." if keys.is_empty() else "Press %s to continue." % keys
-	return "%s. %s. %s %s" % [SIGNATURE, HEADING, " ".join(LINES), how]
+	return "%s. %s. %s %s: %s %s" % [SIGNATURE, HEADING, " ".join(LINES), BlanketIllustration.NAME, BlanketIllustration.DESCRIPTION, how]
+
+
+## Holds the music back while the note is open, or lets it start (see
+## GENTLE). The AudioManager is called by method name, as in Shell: the game
+## must run without it.
+static func _hold_music(held: bool) -> void:
+	var audio: Node = Shell.autoload_node("AudioManager")
+	if audio != null and audio.has_method(&"set_music_hold"):
+		audio.call(&"set_music_hold", held)
 
 
 ## A Theme-styled label that wraps inside the text column.
