@@ -1,0 +1,603 @@
+<title>Equilibrium</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&family=JetBrains+Mono:wght@400;700&display=swap">
+<style>
+/* Layout: one phone-width column of ink on pale grey. Pixel type for the
+   name, monospace for everything else, hairline boxes, one inverted band
+   (the sound), and a join bar that stays at the thumb until the form shows. */
+:root {
+  --bg: #f0f0ee;
+  --panel: #ffffff;
+  --ink: #111111;
+  --ink-2: #444444;
+  --line-soft: #c4c4c0;
+  --warn: #a11212;
+  --band: #161616;
+  --band-panel: #202020;
+  --on-band: #f0f0ee;
+  --on-band-2: #cfcfcf;
+  --band-line: #6c6c6c;
+  --shape-1: #ffffff;
+  --shape-2: #cfcfcf;
+  --shape-3: #9a9a9a;
+  --shape-4: #6c6c6c;
+  --font-display: "Silkscreen", "JetBrains Mono", ui-monospace, monospace;
+  --font-text: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --gutter-l: max(20px, env(safe-area-inset-left, 0px));
+  --gutter-r: max(20px, env(safe-area-inset-right, 0px));
+  --tap: 48px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #121212; --panel: #1b1b1b; --ink: #ecece8; --ink-2: #b4b4ae; --line-soft: #4a4a47; --warn: #ff9d92;
+    --band: #ecece8; --band-panel: #ffffff; --on-band: #111111; --on-band-2: #444444; --band-line: #8a8a86;
+    --shape-1: #111111; --shape-2: #444444; --shape-3: #6c6c6c; --shape-4: #9a9a9a;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #121212; --panel: #1b1b1b; --ink: #ecece8; --ink-2: #b4b4ae; --line-soft: #4a4a47; --warn: #ff9d92;
+  --band: #ecece8; --band-panel: #ffffff; --on-band: #111111; --on-band-2: #444444; --band-line: #8a8a86;
+  --shape-1: #111111; --shape-2: #444444; --shape-3: #6c6c6c; --shape-4: #9a9a9a;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--ink);
+  font-family: var(--font-text); font-size: 16px; line-height: 1.55;
+  -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent;
+}
+main { display: flex; flex-direction: column; gap: 3rem; padding-block: 1.75rem 2rem; }
+/* Every block sits in the same column; the band alone runs edge to edge. */
+.col { width: 100%; max-width: 34rem; margin-inline: auto; padding-left: var(--gutter-l); padding-right: var(--gutter-r); min-width: 0; }
+header.col, section.col, .band .col, #sections { display: flex; flex-direction: column; gap: 1rem; }
+#sections { gap: 3rem; }
+h1, h2 { margin: 0; font-family: var(--font-display); text-transform: uppercase; text-wrap: balance; }
+h1 { font-weight: 700; font-size: min(10vw, 4rem); line-height: 1; white-space: nowrap; }
+h2 { font-weight: 400; font-size: 1.375rem; line-height: 1.2; }
+p { margin: 0; }
+.eyebrow { font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; }
+.sub { font-size: 0.8125rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-2); }
+.muted { color: var(--ink-2); }
+.small { font-size: 0.875rem; }
+.frame { background: var(--panel); border: 1px solid var(--ink); padding: 1.25rem; display: flex; flex-direction: column; gap: 1.25rem; }
+
+/* controls */
+button {
+  font: 400 1rem var(--font-text); color: var(--bg); background: var(--ink);
+  border: 1px solid var(--ink); border-radius: 0; min-height: var(--tap); padding: 0 1.25rem; cursor: pointer;
+  touch-action: manipulation;
+}
+button:disabled { background: transparent; color: var(--ink-2); border-color: var(--line-soft); cursor: default; }
+button.quiet { background: transparent; color: var(--ink); }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+.stack { display: flex; flex-direction: column; gap: 0.75rem; }
+.stack button { width: 100%; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+.seg { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--ink); }
+.seg button { background: transparent; color: var(--ink); border: 0; font-size: 0.875rem; padding: 0 0.5rem; }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+.seg button:focus-visible { outline-offset: -6px; outline-color: currentColor; }
+form { display: flex; flex-direction: column; gap: 1.25rem; }
+.field { display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
+label, legend { font-size: 0.875rem; color: var(--ink-2); padding: 0; }
+/* 16px text in fields: a phone does not zoom the page when one is tapped. */
+input[type=text], select {
+  font: 400 16px var(--font-text); color: var(--ink); background: var(--panel);
+  border: 1px solid var(--ink); border-radius: 0; min-height: var(--tap); padding: 0 0.75rem; width: 100%;
+  -webkit-appearance: none; appearance: none;
+}
+.select { position: relative; }
+.select select { padding-right: 2.75rem; }
+.select::after {
+  content: ""; position: absolute; right: 1rem; top: 50%; width: 0.6rem; height: 0.6rem;
+  border-right: 2px solid var(--ink); border-bottom: 2px solid var(--ink);
+  transform: translateY(-70%) rotate(45deg); pointer-events: none;
+}
+fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.check { display: flex; align-items: center; gap: 0.75rem; min-height: var(--tap); font-size: 1rem; color: var(--ink); border-bottom: 1px solid var(--line-soft); }
+.check:last-child { border-bottom: 0; }
+.check input {
+  -webkit-appearance: none; appearance: none; flex: none; margin: 0;
+  width: 1.5rem; height: 1.5rem; border: 1px solid var(--ink); border-radius: 0; background: var(--panel);
+  display: grid; place-items: center;
+}
+.check input:checked { background: var(--ink); }
+.check input:checked::after {
+  content: ""; width: 0.4rem; height: 0.75rem; border-right: 2px solid var(--bg); border-bottom: 2px solid var(--bg);
+  transform: translateY(-12%) rotate(45deg);
+}
+#signup-status { min-height: 1.6em; font-size: 0.875rem; }
+.ok { color: var(--ink); font-weight: 700; }
+.bad { color: var(--warn); }
+
+/* rings: the game's words on circles, turning very slowly */
+.rings { display: flex; flex-direction: column; gap: 0.75rem; }
+.rings svg { display: block; width: 100%; height: auto; background: var(--band); }
+.rings text { font-family: var(--font-text); fill: var(--on-band); letter-spacing: 2px; }
+.rings g { transform-origin: 300px 300px; animation: turn 240s linear infinite; }
+.rings g:nth-child(even) { animation-direction: reverse; animation-duration: 320s; }
+.rings g:nth-child(3n) { animation-duration: 420s; }
+.rings.still g { animation-play-state: paused; }
+@keyframes turn { to { transform: rotate(360deg); } }
+
+/* rules */
+ol.rules { list-style: none; margin: 0; padding: 0; counter-reset: r; border-top: 1px solid var(--ink); }
+ol.rules li { counter-increment: r; display: grid; grid-template-columns: 2.25rem minmax(0, 1fr); gap: 0.5rem; padding: 0.85rem 0; border-bottom: 1px solid var(--ink); }
+ol.rules li::before { content: counter(r, decimal-leading-zero); font-weight: 700; }
+/* operators: sign in a box, then the name and what it does */
+ul.ops { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.75rem; }
+ul.ops li { display: grid; grid-template-columns: 3rem minmax(0, 1fr); gap: 0.875rem; align-items: start; }
+.sign { width: 3rem; height: 3rem; border: 1px solid var(--ink); background: var(--panel); display: grid; place-items: center; font: 700 1.5rem/1 var(--font-display); }
+.ops strong { display: block; font: 700 1rem/1.3 var(--font-display); text-transform: uppercase; }
+.ops span { font-size: 0.9375rem; }
+.gauge { display: grid; grid-template-columns: 30fr 40fr 30fr; border: 1px solid var(--ink); font-size: 0.75rem; letter-spacing: 0.04em; text-align: center; }
+.gauge div { padding: 0.9rem 0.2rem; min-width: 0; }
+.gauge .mid { background: var(--ink); color: var(--bg); font-weight: 700; }
+ul.plain { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--ink); }
+ul.plain li { padding: 0.85rem 0 0.85rem 1.5rem; border-bottom: 1px solid var(--ink); position: relative; }
+ul.plain li::before { content: ""; position: absolute; left: 0.2rem; top: 1.4rem; width: 0.5rem; height: 0.5rem; background: var(--ink); }
+
+/* the band: the one inverted block, edge to edge */
+.band { background: var(--band); color: var(--on-band); padding-block: 2.25rem; }
+.band .frame { background: var(--band-panel); border-color: var(--band-line); }
+.band .muted, .band label { color: var(--on-band-2); }
+.band button { background: var(--on-band); color: var(--band); border-color: var(--on-band); }
+.band button.quiet { background: transparent; color: var(--on-band); }
+.band :focus-visible { outline-color: var(--on-band); }
+.room { height: 6.5rem; display: flex; align-items: center; justify-content: space-around; background: var(--band); border: 1px solid var(--band-line); }
+.room span { width: 2rem; height: 2rem; animation: breathe 8s ease-in-out infinite; animation-play-state: paused; }
+.room.on span { animation-play-state: running; }
+.room span:nth-child(1) { border-radius: 50%; background: var(--shape-1); }
+.room span:nth-child(2) { background: var(--shape-2); animation-delay: -2s; }
+.room span:nth-child(3) { background: var(--shape-3); clip-path: polygon(50% 0, 100% 100%, 0 100%); animation-delay: -4s; }
+.room span:nth-child(4) { background: var(--shape-4); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); animation-delay: -6s; }
+@keyframes breathe { 0%, 100% { transform: scale(0.82); opacity: 0.6; } 50% { transform: scale(1.12); opacity: 0.95; } }
+input[type=range] { width: 100%; height: var(--tap); margin: 0; accent-color: var(--on-band); }
+#rest-now, #rest-status { font-size: 0.875rem; min-height: 1.6em; }
+footer { font-size: 0.8125rem; color: var(--ink-2); }
+footer p { border-top: 1px solid var(--ink); padding-top: 1.25rem; }
+
+/* join bar: stays at the thumb until the form is on screen */
+.joinbar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 5;
+  background: var(--bg); border-top: 1px solid var(--ink);
+  padding: 0.75rem var(--gutter-r) calc(0.75rem + env(safe-area-inset-bottom, 0px)) var(--gutter-l);
+  transition: transform 0.2s ease, visibility 0.2s;
+}
+.joinbar button { display: block; width: 100%; max-width: calc(34rem - 40px); margin-inline: auto; }
+.joinbar.away { transform: translateY(110%); visibility: hidden; }
+.barspace { height: calc(var(--tap) + 1.5rem); }
+
+@media (min-width: 40rem) {
+  main { gap: 4rem; padding-block: 3rem; }
+  #sections { gap: 4rem; }
+  h2 { font-size: 1.625rem; }
+  .stack.row { flex-direction: row; }
+  .stack.row button { width: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rings g, .room span { animation: none; }
+  #rings-toggle { display: none; }
+  .joinbar { transition: none; }
+}
+</style>
+
+<main>
+
+<header class="col">
+  <span class="eyebrow">Early testers wanted</span>
+  <h1><span id="title-fit">Equilibrium</span></h1>
+  <p class="sub">Quantum Equilibrium State of Notion</p>
+  <p>A turn-based logic puzzle. Place four kinds of operators on a grid, fire a pulse, and keep the board in balance. Be one of the first to play it and tell me what breaks.</p>
+  <div class="rings" id="rings">
+    <svg viewBox="0 0 600 600" role="img" aria-label="Rings of words turning slowly: Equilibrium, Basis, Overlord, Kin, Tide, Echo, Prism"></svg>
+    <button type="button" class="quiet" id="rings-toggle">Pause the rings</button>
+  </div>
+  <div class="field">
+    <span class="small muted" id="order-label">Read the page</span>
+    <div class="seg" role="group" aria-labelledby="order-label">
+      <button type="button" id="order-down" aria-pressed="true">Top to bottom</button>
+      <button type="button" id="order-up" aria-pressed="false">Bottom to top</button>
+    </div>
+  </div>
+</header>
+
+<div id="sections">
+<section class="col" id="join">
+  <div class="frame">
+    <h2 id="join-title" tabindex="-1">Join the test list</h2>
+    <form id="signup" novalidate>
+      <div class="field">
+        <label for="contact">How should I reach you? (email or handle)</label>
+        <input type="text" id="contact" maxlength="120" autocomplete="email" inputmode="email" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
+      </div>
+      <div class="field">
+        <label for="device">Where will you play?</label>
+        <div class="select">
+          <select id="device">
+            <option value="desktop">Computer, with a keyboard</option>
+            <option value="phone">Phone or tablet, by touch</option>
+            <option value="both">Both</option>
+          </select>
+        </div>
+      </div>
+      <fieldset>
+        <legend>I can also test (optional)</legend>
+        <label class="check"><input type="checkbox" id="t-reader"> With a screen reader</label>
+        <label class="check"><input type="checkbox" id="t-motion"> With reduced motion</label>
+        <label class="check"><input type="checkbox" id="t-colour"> With a colour-blind setting</label>
+      </fieldset>
+      <div class="stack">
+        <button type="submit" id="signup-button">Put me on the list</button>
+        <button type="button" id="signup-leave" class="quiet" hidden>Take me off the list</button>
+      </div>
+      <p id="signup-status" role="status" class="muted">Checking the list…</p>
+    </form>
+    <p class="muted small" id="owner-count" hidden></p>
+  </div>
+</section>
+
+<section class="col">
+  <span class="eyebrow">The rules</span>
+  <h2>How it works</h2>
+  <ol class="rules">
+    <li><span>Sources send particles onto the grid in waves. Each particle has a kind and a number, its density, from 1 to 9.</span></li>
+    <li><span>Before each wave you place, turn, move or remove operators. You see what the next wave will send.</span></li>
+    <li><span>You fire the pulse. The whole wave resolves, step by step, and you watch it.</span></li>
+    <li><span>Particles must reach collectors. Each collector accepts certain kinds and needs a total density.</span></li>
+    <li><span>From level 7 on, a chaos gauge moves with everything you do. To win, fill the collectors and end inside its middle band.</span></li>
+  </ol>
+  <span class="eyebrow">The four operators</span>
+  <ul class="ops">
+    <li><div class="sign" aria-hidden="true">+</div><div><strong>Kin</strong><span>Merges particles of the same kind that arrive together.</span></div></li>
+    <li><div class="sign" aria-hidden="true">-</div><div><strong>Tide</strong><span>Removes the smallest particles and refines the large ones.</span></div></li>
+    <li><div class="sign" aria-hidden="true">*</div><div><strong>Echo</strong><span>Splits a particle into two or three copies of the same kind that share its density.</span></div></li>
+    <li><div class="sign" aria-hidden="true">/</div><div><strong>Prism</strong><span>Splits a particle into pieces of density 2 or 1. Every second piece changes to the next kind.</span></div></li>
+  </ul>
+  <span class="eyebrow">The gauge</span>
+  <div class="gauge" role="img" aria-label="Chaos gauge: Basis at the low end, Equilibrium in the middle, Overlord at the high end">
+    <div>BASIS</div><div class="mid">EQUILIBRIUM</div><div>OVERLORD</div>
+  </div>
+  <p class="muted">Fall into Basis and the board is all order: you lose. Rise to Overlord and chaos rules: you lose. Hold Equilibrium to win. Operators in the right sequence form combos that multiply the score, up to 5 times. The first six levels teach the operators without the gauge.</p>
+</section>
+
+<section class="col">
+  <span class="eyebrow">The test</span>
+  <h2>What you get, what I ask</h2>
+  <ul class="plain">
+    <li>25 levels in a web browser. Nothing to install.</li>
+    <li>Keyboard, mouse or touch. Screen-reader text for every cell, button and result.</li>
+    <li>Settings for reduced motion, high contrast, colour-blind modes and larger text. The game has not yet been tested against photosensitivity guidelines: if flashing or sudden movement affects you, switch on Reduced motion before you play.</li>
+    <li>A failed level explains the pattern you missed, without giving the answer. A hint button shows the next change if you ask.</li>
+    <li>I ask for one thing: tell me where you got stuck, and anything that felt wrong to see or hear.</li>
+  </ul>
+</section>
+
+<section class="band">
+  <div class="col">
+    <span class="eyebrow">The sound</span>
+    <h2>Listen first</h2>
+    <div class="frame">
+      <p class="muted">A sketch of the game's calm music, made for this page: a soft running piano line over a quiet chord, moving from C major to F major and back, with soft static that drifts through pink, white and violet noise. The shapes move only while it plays. It starts only when you ask.</p>
+      <div class="room" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+      <div class="pair">
+        <button type="button" id="rest-toggle" data-on="false">Play</button>
+        <button type="button" id="rest-restart" class="quiet">Restart</button>
+      </div>
+      <p class="muted" id="rest-status" role="status">Sound is off.</p>
+      <p class="muted" id="rest-now">&nbsp;</p>
+      <div class="field">
+        <label for="rest-volume">Volume: <span id="rest-volume-num">40</span>%</label>
+        <input type="range" id="rest-volume" min="0" max="100" value="40" step="5">
+      </div>
+    </div>
+  </div>
+</section>
+
+</div>
+
+<footer class="col">
+  <p>Made in Godot 4. The current build still uses its working names: the title "The Operator Matrix", the operators Adder, Subtractor, Multiplier and Divider, and the endings "stasis" and "overload". Your sign-up is stored with this page and only its owner and editors can read the list.</p>
+  <div class="barspace" id="barspace" aria-hidden="true"></div>
+</footer>
+
+</main>
+
+<div class="joinbar" id="joinbar">
+  <button type="button" id="joinbar-button">Join the test list</button>
+</div>
+
+<script>
+(function () {
+  // ---- The name fills the column exactly, at any phone width. ----
+  var titleFit = document.getElementById("title-fit"), title = titleFit.parentNode;
+  function fitTitle() {
+    title.style.fontSize = "";
+    var have = title.clientWidth, need = titleFit.getBoundingClientRect().width;
+    if (!have || !need) { return; }
+    var px = parseFloat(getComputedStyle(title).fontSize) * have / need;
+    title.style.fontSize = Math.floor(Math.min(px, 72) * 10) / 10 + "px";
+  }
+  titleFit.style.display = "inline-block";
+  fitTitle();
+  window.addEventListener("resize", fitTitle);
+  if (document.fonts && document.fonts.ready) { document.fonts.ready.then(fitTitle); }
+
+  // ---- Join bar: hidden while the form is on screen. ----
+  var bar = document.getElementById("joinbar"), barSpace = document.getElementById("barspace");
+  var joinSection = document.getElementById("join"), joinTitle = document.getElementById("join-title");
+  var calm = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function barAway(away) { bar.classList.toggle("away", away); }
+  document.getElementById("joinbar-button").addEventListener("click", function () {
+    joinSection.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
+    try { joinTitle.focus({ preventScroll: true }); } catch (e) { joinTitle.focus(); }
+  });
+  if ("IntersectionObserver" in window) {
+    new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) { barAway(entry.isIntersecting); });
+    }, { threshold: 0.15 }).observe(joinSection);
+  }
+
+  // ---- Section order: top to bottom, or the same sections bottom to top. ----
+  var holder = document.getElementById("sections");
+  var down = document.getElementById("order-down"), up = document.getElementById("order-up");
+  var reversed = false;
+  function setOrder(wantReversed, remember) {
+    if (wantReversed !== reversed) {
+      Array.prototype.slice.call(holder.children).reverse().forEach(function (el) { holder.appendChild(el); });
+      reversed = wantReversed;
+    }
+    down.setAttribute("aria-pressed", String(!reversed));
+    up.setAttribute("aria-pressed", String(reversed));
+    if (remember) { try { localStorage.setItem("order", reversed ? "up" : "down"); } catch (e) { /* not kept */ } }
+  }
+  down.addEventListener("click", function () { setOrder(false, true); });
+  up.addEventListener("click", function () { setOrder(true, true); });
+  try { if (localStorage.getItem("order") === "up") { setOrder(true, false); } } catch (e) { /* default order */ }
+
+  // ---- The rings (Mono look): the game's words set on circles. ----
+  var ringsBox = document.getElementById("rings"), ringsSvg = ringsBox.querySelector("svg");
+  var ringsToggle = document.getElementById("rings-toggle");
+  var NS = "http://www.w3.org/2000/svg";
+  var PHRASES = ["EQUILIBRIUM", "BASIS  OVERLORD", "KIN  TIDE  ECHO  PRISM", "THE QUANTUM EQUILIBRIUM STATE OF NOTION"];
+  for (var ring = 0; ring < 8; ring += 1) {
+    var r = 36 + ring * 35, size = 9 + ring * 0.9, phrase = PHRASES[ring % PHRASES.length] + "   ";
+    var repeat = Math.max(1, Math.floor((2 * Math.PI * r) / (phrase.length * (size * 0.6 + 2))));
+    var g = document.createElementNS(NS, "g"), path = document.createElementNS(NS, "path");
+    var text = document.createElementNS(NS, "text"), tp = document.createElementNS(NS, "textPath");
+    path.setAttribute("id", "ring-" + ring);
+    path.setAttribute("fill", "none");
+    path.setAttribute("d", "M 300 " + (300 - r) + " a " + r + " " + r + " 0 1 1 -0.01 0");
+    text.setAttribute("font-size", String(size));
+    tp.setAttribute("href", "#ring-" + ring);
+    tp.textContent = new Array(repeat + 1).join(phrase);
+    text.appendChild(tp); g.appendChild(path); g.appendChild(text); ringsSvg.appendChild(g);
+  }
+  ringsToggle.addEventListener("click", function () {
+    var still = ringsBox.classList.toggle("still");
+    ringsToggle.textContent = still ? "Turn the rings" : "Pause the rings";
+  });
+
+  // ---- Sign-up: one document per person, signups/<their id>. ----
+  var form = document.getElementById("signup");
+  var submit = document.getElementById("signup-button");
+  var leave = document.getElementById("signup-leave");
+  var note = document.getElementById("signup-status");
+  var ownerCount = document.getElementById("owner-count");
+  var fields = {
+    contact: document.getElementById("contact"),
+    device: document.getElementById("device"),
+    reader: document.getElementById("t-reader"),
+    motion: document.getElementById("t-motion"),
+    colour: document.getElementById("t-colour")
+  };
+  var mine = null, busy = false;
+  function say(text, kind) { note.textContent = text; note.className = kind || "muted"; }
+  function closed(text) { submit.disabled = true; say(text, "bad"); }
+  function showListed(data) {
+    fields.contact.value = String(data.contact || "");
+    fields.device.value = String(data.device || "desktop");
+    fields.reader.checked = !!data.reader; fields.motion.checked = !!data.motion; fields.colour.checked = !!data.colour;
+    submit.textContent = "Update my entry";
+    leave.hidden = false;
+    say("You are on the list.", "ok");
+  }
+  function showOpen() {
+    submit.textContent = "Put me on the list";
+    leave.hidden = true;
+    say("The list is open.");
+  }
+  var giveUp = setTimeout(function () {
+    if (!mine) { closed("Sign-up is not available in this view. Open the page signed in to claude.ai, or ask the owner for access."); }
+  }, 10000);
+  form.addEventListener("submit", function (e) {
+    e.preventDefault();
+    if (!mine || busy) { return; }
+    busy = true; submit.disabled = true; say("Saving…");
+    mine.set({
+      contact: fields.contact.value.trim().slice(0, 120),
+      device: fields.device.value,
+      reader: fields.reader.checked, motion: fields.motion.checked, colour: fields.colour.checked,
+      at: new Date().toISOString()
+    }).then(function () {
+      submit.textContent = "Update my entry"; leave.hidden = false;
+      say("Saved. You are on the list.", "ok");
+    }).catch(function () {
+      say("Could not save. You may have view-only access: ask the owner to let you contribute.", "bad");
+    }).then(function () { busy = false; submit.disabled = false; });
+  });
+  leave.addEventListener("click", function () {
+    if (!mine || busy) { return; }
+    busy = true; say("Removing…");
+    mine.delete().then(function () { showOpen(); say("Removed. You are off the list."); })
+      .catch(function () { say("Could not remove your entry. Try again.", "bad"); })
+      .then(function () { busy = false; });
+  });
+  var api = window.claude && window.claude.use ? window.claude : null;
+  if (!api) {
+    clearTimeout(giveUp);
+    closed("Sign-up works on the published page. This copy cannot save entries.");
+  } else {
+    Promise.all([api.use("db"), api.use("user")]).then(function (got) {
+      var db = got[0], user = got[1];
+      if (!db || !user) { throw new Error("absent"); }
+      return user.id().then(function (id) {
+        if (!id) { throw new Error("no id"); }
+        mine = db.collection("signups").doc(String(id));
+        return mine.get().then(function (snap) {
+          clearTimeout(giveUp);
+          if (snap.exists) { showListed(snap.data() || {}); } else { showOpen(); }
+          return user.canEdit();
+        }).then(function (canEdit) {
+          if (!canEdit) { return; }
+          return db.collection("signups").get().then(function (all) {
+            ownerCount.hidden = false;
+            ownerCount.textContent = "Only you and editors see this: " + all.size + (all.size === 1 ? " person is" : " people are") + " on the list.";
+          });
+        });
+      });
+    }).catch(function () {
+      clearTimeout(giveUp);
+      if (!mine) { closed("Sign-up is not available in this view. Open the page signed in to claude.ai, or ask the owner for access."); }
+    });
+  }
+
+  // ---- The sound: starts only on a click. ----
+  // Looped coloured noise through two banks of narrow filters, one tuned to
+  // C major and one to F major, under a soft piano line. One slow wave
+  // (WAVE_SECONDS) goes C -> F -> C; each wave the static changes colour.
+  var button = document.getElementById("rest-toggle");
+  var status = document.getElementById("rest-status");
+  var restart = document.getElementById("rest-restart");
+  var now = document.getElementById("rest-now");
+  var room = document.querySelector(".room");
+  var volume = document.getElementById("rest-volume");
+  var volumeNum = document.getElementById("rest-volume-num");
+  var ctx = null, master = null, input = null, timer = null;
+  var C_MAJOR = [130.81, 164.81, 196.0, 261.63];
+  var F_MAJOR = [174.61, 220.0, 261.63, 349.23];
+  var MELODY_C = [261.63, 329.63, 392.0, 440.0, 523.25, 587.33, 659.25];
+  var MELODY_F = [261.63, 349.23, 392.0, 440.0, 523.25, 587.33, 698.46];
+  var CONTOUR = [0, 2, 4, 3, 5, 4, 2, 1, 0, 2, 3, 4, 6, 5, 4, 2];
+  var NOTE_SECONDS = 0.55;
+  var COLOURS = ["pink", "white", "violet"];
+  var COLOUR_LEVEL = { pink: 1, white: 0.6, violet: 0.35 };
+  var WAVE_SECONDS = 32;
+  var MAX_GAIN = 0.5;
+  function level() { return MAX_GAIN * Number(volume.value) / 100; }
+  function noiseBuffer(kind) {
+    var n = ctx.sampleRate * 4, buf = ctx.createBuffer(1, n, ctx.sampleRate), d = buf.getChannelData(0);
+    var b0 = 0, b1 = 0, b2 = 0, last = 0, peak = 0, i, w;
+    for (i = 0; i < n; i += 1) {
+      w = Math.random() * 2 - 1;
+      if (kind === "pink") {
+        b0 = 0.99765 * b0 + w * 0.0990460; b1 = 0.96300 * b1 + w * 0.2965164; b2 = 0.57000 * b2 + w * 1.0526913;
+        d[i] = b0 + b1 + b2 + w * 0.1848;
+      } else if (kind === "violet") {
+        d[i] = w - last; last = w;
+      } else {
+        d[i] = w;
+      }
+      peak = Math.max(peak, Math.abs(d[i]));
+    }
+    for (i = 0; i < n; i += 1) { d[i] = d[i] / peak * 0.5; }
+    return buf;
+  }
+  function piano(freq, when) {
+    var out = ctx.createGain(), lp = ctx.createBiquadFilter();
+    lp.type = "lowpass"; lp.frequency.value = 1800;
+    out.gain.setValueAtTime(0, when);
+    out.gain.linearRampToValueAtTime(0.11, when + 0.015);
+    out.gain.exponentialRampToValueAtTime(0.001, when + 2.6);
+    [[1, 1], [2, 0.3], [3, 0.1]].forEach(function (h) {
+      var o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = "sine"; o.frequency.value = freq * h[0]; g.gain.value = h[1];
+      o.connect(g); g.connect(out); o.start(when); o.stop(when + 2.7);
+    });
+    out.connect(lp); lp.connect(master);
+  }
+  function bank(notes) {
+    var out = ctx.createGain();
+    notes.forEach(function (f) {
+      var bp = ctx.createBiquadFilter(), g = ctx.createGain();
+      bp.type = "bandpass"; bp.frequency.value = f; bp.Q.value = 18; g.gain.value = 3;
+      input.connect(bp); bp.connect(g); g.connect(out);
+    });
+    return out;
+  }
+  function start() {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) { status.textContent = "This browser cannot play the sound."; return; }
+    try { ctx = new AC(); } catch (e) { ctx = null; status.textContent = "The sound could not start. Try again in a moment."; return; }
+    var limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -18; limiter.ratio.value = 12;
+    master = ctx.createGain();
+    master.gain.value = 0;
+    master.gain.setTargetAtTime(level(), ctx.currentTime, 1.0);
+    master.connect(limiter); limiter.connect(ctx.destination);
+    input = ctx.createGain();
+    var cBank = bank(C_MAJOR), fBank = bank(F_MAJOR);
+    cBank.gain.value = 1; fBank.gain.value = 0;
+    cBank.connect(master); fBank.connect(master);
+    var bed = ctx.createGain(), soft = ctx.createBiquadFilter();
+    soft.type = "lowpass"; soft.frequency.value = 2400; bed.gain.value = 0.06;
+    input.connect(soft); soft.connect(bed); bed.connect(master);
+    var colourGains = COLOURS.map(function (kind, i) {
+      var src = ctx.createBufferSource(), g = ctx.createGain();
+      src.buffer = noiseBuffer(kind); src.loop = true;
+      g.gain.value = i === 0 ? COLOUR_LEVEL[kind] : 0;
+      src.connect(g); g.connect(input); src.start();
+      return g;
+    });
+    var own = ctx, t0 = ctx.currentTime + 0.2, nextNote = t0, step = 0, shown = "";
+    function tick() {
+      if (ctx !== own || ctx.state !== "running") { return; }
+      var t = ctx.currentTime, phase = ((t - t0) / WAVE_SECONDS) % 1;
+      var f = 0.5 - 0.5 * Math.cos(2 * Math.PI * phase);
+      fBank.gain.setTargetAtTime(f, t, 0.5);
+      cBank.gain.setTargetAtTime(1 - f, t, 0.5);
+      var pos = ((t - t0) / WAVE_SECONDS) % COLOURS.length, at = Math.floor(pos), blend = pos - at;
+      var cross = Math.max(0, (blend - 0.75) / 0.25);
+      COLOURS.forEach(function (kind, i) {
+        var w = i === at ? 1 - cross : (i === (at + 1) % COLOURS.length ? cross : 0);
+        colourGains[i].gain.setTargetAtTime(w * COLOUR_LEVEL[kind], t, 0.5);
+      });
+      while (nextNote < t + 1.5) {
+        var p = ((nextNote - t0) / WAVE_SECONDS) % 1;
+        var inF = 0.5 - 0.5 * Math.cos(2 * Math.PI * p) > 0.5;
+        if (step % 8 !== 7) { piano((inF ? MELODY_F : MELODY_C)[CONTOUR[step % CONTOUR.length]], nextNote); }
+        nextNote += NOTE_SECONDS; step += 1;
+      }
+      var text = (f > 0.5 ? "F major" : "C major") + ", " + COLOURS[cross > 0.5 ? (at + 1) % COLOURS.length : at] + " noise";
+      if (text !== shown) { shown = text; now.textContent = "Now: " + text + "."; }
+    }
+    tick();
+    timer = setInterval(tick, 250);
+    button.dataset.on = "true"; room.classList.add("on");
+    button.textContent = "Stop";
+    status.textContent = "Sound is on. It fades in slowly.";
+  }
+  function stop() {
+    var old = ctx, t = old.currentTime;
+    master.gain.setTargetAtTime(0, t, 0.25);
+    setTimeout(function () { old.close(); }, 1500);
+    clearInterval(timer); timer = null;
+    ctx = null;
+    now.innerHTML = "&nbsp;";
+    button.dataset.on = "false"; room.classList.remove("on");
+    button.textContent = "Play";
+    status.textContent = "Sound is off.";
+  }
+  button.addEventListener("click", function () { if (ctx) { stop(); } else { start(); } });
+  restart.addEventListener("click", function () {
+    if (ctx) { stop(); }
+    volume.value = 40; volumeNum.textContent = "40";
+    start();
+  });
+  volume.addEventListener("input", function () {
+    volumeNum.textContent = volume.value;
+    if (ctx) { master.gain.setTargetAtTime(level(), ctx.currentTime, 0.15); }
+  });
+})();
+</script>
