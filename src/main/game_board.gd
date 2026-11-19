@@ -150,7 +150,12 @@ extends Control
 ##             tap a placed operator to select it, tap it again to rotate it
 ##             clockwise; drag it to another empty cell to move it; right-click
 ##             or long-press removes it. Only touch index 0 is used and
-##             emulated mouse events are ignored (spec 13.2).
+##             emulated mouse events are ignored (spec 13.2). A held
+##             operator shows a ring on the Overlay that fills over the
+##             long press (hold_ring_progress(): from HOLD_RING_DELAY,
+##             linear under reduced motion; spec 15.23), and on a touch
+##             phone the selected status says "Tap again to turn, hold to
+##             remove, drag to move".
 ##   Keyboard  arrows (and W A S D) move the cell cursor; Tab goes grid ->
 ##             tray -> buttons -> info -> grid; 1-4 arm an operator; Enter /
 ##             Space place or select; R rotates; X / Delete removes; P pulses;
@@ -268,6 +273,9 @@ const DRAG_THRESHOLD: float = 20.0
 ## Pointer travel allowed during a long-press.
 const TAP_SLOP: float = 10.0
 const LONG_PRESS_SECONDS: float = 0.5
+## A hold on an operator shows its ring only after this, so a tap shows
+## nothing (spec 15.23, touch help).
+const HOLD_RING_DELAY: float = 0.15
 ## Room around the grid area (UiStyle.COMPACT_BOARD_MARGIN in the compact
 ## layout, see board_margin()).
 const BOARD_MARGIN: float = 16.0
@@ -2155,7 +2163,7 @@ func _plan_status(written: bool = true) -> String:
 		if op != null:
 			var display: String = op.get_display_name()
 			if rotate_key.is_empty() and remove_key.is_empty():
-				return I18n.t("%s selected. Tap it again to rotate, drag to move.") % display
+				return I18n.t("%s selected. Tap again to turn, hold to remove, drag to move.") % display
 			if remove_key.is_empty():
 				return I18n.t("%s selected. Tap it again or press %s to rotate, drag to move.") % [display, rotate_key]
 			if rotate_key.is_empty():
@@ -3143,6 +3151,37 @@ func _clamp_to_board(at: Vector2, margin: float) -> Vector2:
 # Overlay: grid border, cursor, ghost, drag
 # ----------------------------------------------------------------------------
 
+## The hold ring's fill, 0..1, while a press on an operator is held still
+## for HOLD_RING_DELAY or more (spec 15.23); -1 while it is not shown. Eased
+## (1 - (1 - p)^2); linear under reduced motion, where it still shows,
+## because it is progress, not decoration.
+func hold_ring_progress() -> float:
+	if not _pointer_down or _dragging or _long_press_done or _press_cell == NO_CELL:
+		return -1.0
+	if _press_time < HOLD_RING_DELAY or session == null or not _can_edit():
+		return -1.0
+	if session.get_operator(_press_cell) == null or _pointer_pos.distance_to(_press_pos) > TAP_SLOP:
+		return -1.0
+	var p: float = clampf(_press_time / LONG_PRESS_SECONDS, 0.0, 1.0)
+	return p if _reduced() else 1.0 - (1.0 - p) * (1.0 - p)
+
+
+## The hold ring around the held operator: a track and a fill that grows
+## clockwise from the top. Existing tokens, no glow.
+func _draw_hold_ring(layer: Control) -> void:
+	var progress: float = hold_ring_progress()
+	if progress < 0.0:
+		return
+	var center: Vector2 = _cell_rect(_press_cell).get_center()
+	var radius: float = _cell_size * 0.46
+	var width: float = float(UiStyle.px(3))
+	layer.draw_arc(center, radius, 0.0, TAU, 48, UiStyle.color(&"line.control"), width, true)
+	if progress > 0.0:
+		var start: float = -PI * 0.5
+		var points: int = maxi(4, int(48.0 * progress))
+		layer.draw_arc(center, radius, start, start + TAU * progress, points, UiStyle.color(&"text.primary"), width, true)
+
+
 func _draw_overlay() -> void:
 	if _grid_size.x <= 0 or session == null:
 		return
@@ -3178,6 +3217,7 @@ func _draw_overlay() -> void:
 			OperatorView.draw_operator(layer, Rect2(_pointer_pos - half, half * 2.0), op.type, op.dir, 0.85, true, _wireframe)
 
 	_draw_mistakes(layer)
+	_draw_hold_ring(layer)
 
 	# Keyboard cursor.
 	if focused != NO_CELL:
@@ -3982,10 +4022,13 @@ func _show_flash(text: String, color: Color) -> void:
 
 func _process(delta: float) -> void:
 	if _pointer_down and not _dragging and not _long_press_done:
+		var was_ringed: bool = hold_ring_progress() >= 0.0
 		_press_time += delta
 		if _press_time >= LONG_PRESS_SECONDS and _pointer_pos.distance_to(_press_pos) <= TAP_SLOP:
 			_long_press_done = true
 			_long_press(_press_cell)
+		if was_ringed or hold_ring_progress() >= 0.0:
+			_overlay.queue_redraw()
 	if _replaying:
 		_process_replay(delta)
 	# Dialogs, the tutorial and debug tools change whether a rewind can happen.

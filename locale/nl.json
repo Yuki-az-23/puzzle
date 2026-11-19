@@ -180,7 +180,7 @@
 	"cell is not free": "vak is niet vrij",
 	"%s armed, facing %s. Tap an empty cell to place it.": "%s gekozen, wijst %s. Tik op een leeg vak om hem te plaatsen.",
 	"%s armed, facing %s. Tap an empty cell to place it (%s turns it).": "%s gekozen, wijst %s. Tik op een leeg vak om hem te plaatsen (%s draait hem).",
-	"%s selected. Tap it again to rotate, drag to move.": "%s geselecteerd. Tik nog eens om te draaien, sleep om te verplaatsen.",
+	"%s selected. Tap again to turn, hold to remove, drag to move.": "%s geselecteerd. Tik nog eens om te draaien, houd vast om weg te halen, sleep om te verplaatsen.",
 	"%s selected. Tap it again or press %s to rotate, drag to move.": "%s geselecteerd. Tik nog eens of druk op %s om te draaien, sleep om te verplaatsen.",
 	"%s selected. Tap it again to rotate, drag to move, %s to remove.": "%s geselecteerd. Tik nog eens om te draaien, sleep om te verplaatsen, %s om weg te halen.",
 	"%s selected. Tap it again or press %s to rotate, drag to move, %s to remove.": "%s geselecteerd. Tik nog eens of druk op %s om te draaien, sleep om te verplaatsen, %s om weg te halen.",

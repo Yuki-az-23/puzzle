@@ -160,7 +160,7 @@
 	"cell is not free": "клетка занята",
 	"%s armed, facing %s. Tap an empty cell to place it.": "%s в руке, смотрит %s. Коснитесь пустой клетки, чтобы поставить его.",
 	"%s armed, facing %s. Tap an empty cell to place it (%s turns it).": "%s в руке, смотрит %s. Коснитесь пустой клетки, чтобы поставить его (%s — повернуть).",
-	"%s selected. Tap it again to rotate, drag to move.": "Выбран %s. Коснитесь ещё раз, чтобы повернуть; перетащите, чтобы перенести.",
+	"%s selected. Tap again to turn, hold to remove, drag to move.": "Выбран %s. Коснитесь ещё раз, чтобы повернуть; удерживайте, чтобы убрать; перетащите, чтобы перенести.",
 	"%s selected. Tap it again or press %s to rotate, drag to move.": "Выбран %s. Коснитесь ещё раз или нажмите %s, чтобы повернуть; перетащите, чтобы перенести.",
 	"%s selected. Tap it again to rotate, drag to move, %s to remove.": "Выбран %s. Коснитесь ещё раз, чтобы повернуть; перетащите, чтобы перенести; %s — убрать.",
 	"%s selected. Tap it again or press %s to rotate, drag to move, %s to remove.": "Выбран %s. Коснитесь ещё раз или нажмите %s, чтобы повернуть; перетащите, чтобы перенести; %s — убрать.",

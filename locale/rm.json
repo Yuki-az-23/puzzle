@@ -195,7 +195,7 @@
 	"cell is not free": "la cella n'è betg libra",
 	"%s armed, facing %s. Tap an empty cell to place it.": "%s tschernì, orientà %s. Tutga ina cella vida per al plazzar.",
 	"%s armed, facing %s. Tap an empty cell to place it (%s turns it).": "%s tschernì, orientà %s. Tutga ina cella vida per al plazzar (%s al gira).",
-	"%s selected. Tap it again to rotate, drag to move.": "%s selecziunà. Tutga anc ina giada per al girar, tira per al spustar.",
+	"%s selected. Tap again to turn, hold to remove, drag to move.": "%s selecziunà. Tutga anc ina giada per al girar, tegna smatgà per l'allontanar, tira per al spustar.",
 	"%s selected. Tap it again or press %s to rotate, drag to move.": "%s selecziunà. Tutga anc ina giada u smatga %s per al girar, tira per al spustar.",
 	"%s selected. Tap it again to rotate, drag to move, %s to remove.": "%s selecziunà. Tutga anc ina giada per al girar, tira per al spustar, %s per l'allontanar.",
 	"%s selected. Tap it again or press %s to rotate, drag to move, %s to remove.": "%s selecziunà. Tutga anc ina giada u smatga %s per al girar, tira per al spustar, %s per l'allontanar.",
