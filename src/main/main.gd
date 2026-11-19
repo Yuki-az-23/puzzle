@@ -59,6 +59,7 @@ const UiStyle := preload("res://src/ui/ui_style.gd")
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const SrAnnouncer := preload("res://src/ui/sr_announcer.gd")
 const AriaSupport := preload("res://src/ui/aria_support.gd")
+const Haptics := preload("res://src/systems/haptics.gd")
 # The autoload scripts, used as types. The singletons themselves are looked
 # up in the tree (see "Autoload access" below) instead of by their global
 # names, so this file also compiles where autoloads are not registered
@@ -251,6 +252,9 @@ func _build() -> void:
 	if AriaSupport.is_wanted():
 		aria_support = AriaSupport.new()
 		add_child(aria_support)
+
+	# Vibration on a phone or a game controller (spec 15.18); child "Haptics".
+	add_child(Haptics.new())
 
 	if OS.is_debug_build() and ResourceLoader.exists(DEBUG_OVERLAY_PATH):
 		var packed: PackedScene = load(DEBUG_OVERLAY_PATH) as PackedScene

@@ -23,6 +23,14 @@ extends SceneTree
 ##     screen on every tab, also at font scale 2.0 (where the pages may
 ##     scroll); at 960x540 and font scale 2.0 no tab is wider than the
 ##     window (the settings layout "Margin", laid out or minimum width)
+##   - Vibration (spec 15.18) on the Motion & time tab: the option with Off /
+##     Soft / Strong (Soft by default) stores SettingsManager.haptics; the
+##     Test button in the same row is hidden while nothing can vibrate,
+##     shown once a controller is there (a recording platform on Main's
+##     Haptics node, so nothing vibrates), plays the pulse pattern, and hides
+##     again with Off. The fit checks above then run with the Test button
+##     shown; at 960x540 and font scale 2.0 the row is no wider than the page
+##     and the Test button scrolls into view when focused
 ##   - focus moved by code into a hidden page selects its tab
 ##   - leaving Progress closes an open reset question unanswered
 ##   - opening the screen again shows the tab selected last
@@ -34,6 +42,7 @@ extends SceneTree
 ## Exit code = number of failed checks (99 = the run hung).
 
 const UiStyle := preload("res://src/ui/ui_style.gd")
+const Haptics := preload("res://src/systems/haptics.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://test_settings_tabs_save.cfg"
@@ -56,6 +65,25 @@ class ErrorCatcher:
 
 	func _log_message(_message: String, _error: bool) -> void:
 		pass
+
+
+## Stands in for the phone and the controllers: records, never vibrates.
+class FakePlatform:
+	extends Haptics.Platform
+	var pads: Array[int] = []
+	var calls: Array[Array] = []
+
+	func is_web() -> bool:
+		return false
+
+	func can_handheld() -> bool:
+		return false
+
+	func joypads() -> Array[int]:
+		return pads
+
+	func start_joy(device: int, weak: float, strong: float, seconds: float) -> void:
+		calls.append([device, weak, strong, seconds])
 
 
 var _failures: int = 0
@@ -198,6 +226,7 @@ func _run() -> void:
 
 	await _test_structure()
 	await _test_keyboard()
+	await _test_vibration()
 	await _test_fit()
 	await _test_hidden_focus_and_confirm()
 	await _test_memory()
@@ -329,6 +358,8 @@ func _test_fit() -> void:
 				if is_equal_approx(scale, 2.0):
 					var wide: float = _page_width()
 					_check(wide <= float(frame.x) + 0.5, "%s %s at font scale 2.0 is no wider than the window (%.0f px)" % [at, TAB_TITLES[i], wide])
+				if is_equal_approx(scale, 2.0) and i == 1 and frame.x == 960:
+					await _check_vibration_rows_fit(at)
 				if is_equal_approx(scale, 1.0) and i != 4:
 					_check(room <= 0.5, "%s %s fits at font scale 1.0 without scrolling (%.0f px over)" % [at, TAB_TITLES[i], room])
 				if is_equal_approx(scale, 1.0):
@@ -343,6 +374,95 @@ func _test_fit() -> void:
 		await _frames(3)
 	root.size = Vector2i(1280, 720)
 	await _frames(3)
+
+
+## Vibration (spec 15.18): the option, the setting behind it and the Test
+## button. Leaves a fake controller connected and the level at Soft, so the fit
+## checks that follow see the Motion & time tab with every row shown.
+func _test_vibration() -> void:
+	print("\n--- vibration ---")
+	var driver: Haptics = _main.get_node_or_null("Haptics") as Haptics
+	if not _check(driver != null and driver.is_in_group(Haptics.GROUP), "Main has the Haptics node"):
+		return
+	var platform: FakePlatform = FakePlatform.new()
+	driver.platform = platform
+	driver.availability_changed.emit()
+	_screen().call(&"select_tab", &"motion")
+	await _frames(3)
+	var option: OptionButton = _find("VibrationOption") as OptionButton
+	var row: Control = _find("VibrationRow") as Control
+	var test_button: Button = _find("VibrationTestButton") as Button
+	if not _check(option != null and row != null and test_button != null and row.is_ancestor_of(test_button), "the Vibration row, its option and its Test button exist"):
+		return
+	_check(row.get_parent() == _find("MotionSection") and row.is_visible_in_tree(), "the Vibration row is on the Motion & time tab")
+	var items: PackedStringArray = PackedStringArray()
+	for i: int in option.item_count:
+		items.append(option.get_item_text(i))
+	_check(items == PackedStringArray(["Off", "Soft", "Strong"]), "the option offers Off, Soft and Strong (%s)" % ", ".join(items))
+	_check(option.selected == 1 and _settings.get(&"haptics") == &"soft", "Soft is the default (%s)" % str(_settings.get(&"haptics")))
+	_check(option.accessibility_name == "Vibration, Soft" and option.accessibility_description.contains("Nothing on a loss"), "the option is named and described for screen readers (%s)" % option.accessibility_name)
+	var help: Label = row.find_child("RowHelp", true, false) as Label
+	_check(help != null and help.text == "Short, soft pulses on a phone or a game controller. Nothing on a loss.", "the row explains itself in one line")
+	_check(not test_button.visible, "nothing can vibrate: the Test button is hidden")
+	option.grab_focus()
+	await _frames(2)
+	await _tap(&"ui_down")
+	_check(_focus_name() == "BackButton", "Down from the option skips the hidden button (%s)" % _focus_name())
+
+	platform.pads = [0, 1]
+	driver.availability_changed.emit()
+	await _frames(2)
+	_check(test_button.is_visible_in_tree() and test_button.size.y >= UiStyle.SIZE_TARGET - 0.5 and test_button.size.x >= UiStyle.SIZE_TARGET - 0.5, "a controller is connected: the Test button shows, at least 44 px")
+	_check(not test_button.accessibility_description.is_empty(), "the Test button is described for screen readers")
+	option.grab_focus()
+	await _frames(2)
+	await _tap(&"ui_down")
+	_check(_focus_name() == "VibrationTestButton", "Down from the option reaches the Test button (%s)" % _focus_name())
+	test_button.emit_signal(&"pressed")
+	await _frames(2)
+	var played: bool = platform.calls.size() == 2 and is_equal_approx(float(platform.calls[0][1]), 0.25) \
+		and is_zero_approx(float(platform.calls[0][2])) and is_equal_approx(float(platform.calls[0][3]), 0.08)
+	_check(played, "Test plays the pulse pattern on both controllers (%s)" % str(platform.calls))
+	_check((_find("StatusLabel") as Label).text.begins_with("Vibration test played"), "the status line says so")
+
+	option.select(2)
+	option.emit_signal(&"item_selected", 2)
+	await _frames(2)
+	_check(_settings.get(&"haptics") == &"strong" and option.accessibility_name == "Vibration, Strong", "choosing Strong sets the setting (%s)" % str(_settings.get(&"haptics")))
+	option.select(0)
+	option.emit_signal(&"item_selected", 0)
+	await _frames(2)
+	_check(_settings.get(&"haptics") == &"off" and not test_button.visible, "Off sets the setting and hides the Test button")
+	_check(bool(_settings.get(&"reduced_motion")) == false and _settings.get(&"haptics") == &"off", "vibration is its own setting (reduced motion untouched)")
+	platform.calls.clear()
+	_events.emit_signal(&"pulse_started", 0)
+	_check(platform.calls.is_empty(), "with Off a pulse in the game calls nothing")
+	option.select(1)
+	option.emit_signal(&"item_selected", 1)
+	await _frames(2)
+	_events.emit_signal(&"level_finished", {"outcome": &"incomplete"})
+	_check(platform.calls.is_empty(), "a level that was not won calls nothing")
+	_events.emit_signal(&"pulse_started", 0)
+	_check(platform.calls.size() == 2, "with Soft a pulse in the game reaches the controllers through GameEvents (%d calls)" % platform.calls.size())
+	_check(test_button.is_visible_in_tree(), "back at Soft the Test button is shown again")
+
+
+## The Vibration row at the size the caller set (960x540, font scale 2.0):
+## no wider than the page, and the Test button comes into view.
+func _check_vibration_rows_fit(at: String) -> void:
+	var page: Control = _find("MotionSection") as Control
+	var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
+	var row: Control = _find("VibrationRow") as Control
+	var button: Button = _find("VibrationTestButton") as Button
+	var fits: bool = row != null and row.is_visible_in_tree() and button.is_visible_in_tree() \
+		and row.get_combined_minimum_size().x <= scroll.size.x + 0.5 and row.size.x <= page.size.x + 0.5 \
+		and page.size.x <= scroll.size.x + 0.5
+	if not fits and row != null:
+		print("        VibrationRow: minimum %.0f px, row %.0f px, page %.0f px, scroll %.0f px" % [row.get_combined_minimum_size().x, row.size.x, page.size.x, scroll.size.x])
+	_check(fits, "%s at font scale 2.0: the Vibration row with its Test button is no wider than the page" % at)
+	button.grab_focus()
+	await _frames(4)
+	_check(_on_screen(button), "%s at font scale 2.0: the focused Test button is on screen" % at)
 
 
 ## Width the settings layout ("Margin") takes: its laid-out width or its

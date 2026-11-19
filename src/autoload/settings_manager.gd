@@ -24,6 +24,11 @@ extends Node
 ## level's time, the default), &"long" (x2), &"very_long" (x4) or &"off" (no
 ## auto-pulse: those levels play like any other). Stored in section
 ## "accessibility" like the other settings.
+##
+## haptics (spec 15.18): vibration on a phone or a game controller, one of
+## HapticsPlan.LEVELS: &"off", &"soft" (the default) or &"strong". Stored in
+## section "accessibility" too. It is its own setting: reduced motion does
+## not change it.
 
 signal setting_changed(key: StringName, value: Variant)
 ## The keys of `action` changed (&"" = several actions, e.g. a reset or a
@@ -32,6 +37,7 @@ signal key_bindings_changed(action: StringName)
 
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const WaveClock := preload("res://src/systems/wave_clock.gd")
+const HapticsPlan := preload("res://src/systems/haptics_plan.gd")
 
 const SETTINGS_PATH: String = "user://settings.cfg"
 const SECTION: String = "accessibility"
@@ -49,6 +55,7 @@ const SETTING_REDUCED_MOTION: StringName = &"reduced_motion"
 const SETTING_COLOR_BLIND_MODE: StringName = &"color_blind_mode"
 const SETTING_SR_ANNOUNCEMENTS: StringName = &"sr_announcements"
 const SETTING_AUTO_PULSE_TIMER: StringName = &"auto_pulse_timer"
+const SETTING_HAPTICS: StringName = &"haptics"
 
 ## Where the settings live. Tests point this at a scratch file before
 ## load_from_disk(), so the player's file is never read or written by them.
@@ -61,6 +68,8 @@ var color_blind_mode: StringName = &"off"
 var sr_announcements: bool = true
 ## Auto-pulse countdown length (see the header); a WaveClock.TIMER_MODES value.
 var auto_pulse_timer: StringName = WaveClock.TIMER_STANDARD
+## Vibration strength (see the header); a HapticsPlan.LEVELS value.
+var haptics: StringName = HapticsPlan.LEVEL_DEFAULT
 
 ## The player's keyboard bindings. Always the same object; see the header.
 var key_bindings: KeyBindings = KeyBindings.new()
@@ -148,6 +157,16 @@ func set_auto_pulse_timer(mode: StringName) -> void:
 	_commit(SETTING_AUTO_PULSE_TIMER, mode, changed)
 
 
+## One of HapticsPlan.LEVELS; anything else is refused with a warning.
+func set_haptics(level: StringName) -> void:
+	if level not in HapticsPlan.LEVELS:
+		push_warning("SettingsManager: unknown vibration level '%s'" % level)
+		return
+	var changed: bool = haptics != level
+	haptics = level
+	_commit(SETTING_HAPTICS, level, changed)
+
+
 ## Writes any pending save immediately.
 func flush() -> void:
 	if _save_pending:
@@ -170,6 +189,7 @@ func load_from_disk() -> void:
 	color_blind_mode = &"off"
 	sr_announcements = true
 	auto_pulse_timer = WaveClock.TIMER_STANDARD
+	haptics = HapticsPlan.LEVEL_DEFAULT
 	_detect_system_preferences()
 	_load_settings()
 
@@ -220,6 +240,7 @@ func _save_settings() -> void:
 		SETTING_COLOR_BLIND_MODE: String(color_blind_mode),
 		SETTING_SR_ANNOUNCEMENTS: sr_announcements,
 		SETTING_AUTO_PULSE_TIMER: String(auto_pulse_timer),
+		SETTING_HAPTICS: String(haptics),
 	}
 	var config := ConfigFile.new()
 	for key: StringName in _overrides:
@@ -281,6 +302,15 @@ func _load_settings() -> void:
 			_overrides[SETTING_AUTO_PULSE_TIMER] = true
 		else:
 			push_warning("SettingsManager: ignoring unknown auto-pulse timer '%s'" % timer)
+
+	value = _read(config, SETTING_HAPTICS, [TYPE_STRING, TYPE_STRING_NAME])
+	if value != null:
+		var level := StringName(value)
+		if level in HapticsPlan.LEVELS:
+			haptics = level
+			_overrides[SETTING_HAPTICS] = true
+		else:
+			push_warning("SettingsManager: ignoring unknown vibration level '%s'" % level)
 
 
 ## Fills `key_bindings` from the "controls" section (defaults when `config`

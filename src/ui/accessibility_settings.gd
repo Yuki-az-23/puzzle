@@ -21,7 +21,18 @@ extends Control
 ##   motion         Reduced motion; Auto-pulse timer (spec 15.14, WCAG 2.2.1):
 ##                  "AutoPulseTimerOption" chooses how long the countdown of an
 ##                  auto-pulse level runs: Standard, Long (x2), Very long (x4)
-##                  or Off (I pulse myself) (SettingsManager.auto_pulse_timer)
+##                  or Off (I pulse myself) (SettingsManager.auto_pulse_timer);
+##                  Vibration (spec 15.18): "VibrationOption" chooses Off,
+##                  Soft or Strong (SettingsManager.haptics) for a phone or a
+##                  game controller. Beside it in the same row (below it at
+##                  font scales over BINDING_WRAP_SCALE) the button
+##                  "VibrationTestButton" ("Test") plays the pulse pattern
+##                  once; it is shown only while something can vibrate (the
+##                  Haptics node of Main says so; a controller plugged in or
+##                  out updates it) and vibration is not Off. Both controls
+##                  keep their own focus ring, as the row has two. It sits on
+##                  this tab because it is a sensory setting like Reduced
+##                  motion, and this tab has the room.
 ##   sound          Mute (AudioInit.user_muted), SFX volume and music volume
 ##                  (AudioManager). The three values are stored through
 ##                  SaveManager in the section "audio" (keys "muted",
@@ -101,6 +112,8 @@ const GameTypes := preload("res://src/systems/game_types.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
 const WaveClock := preload("res://src/systems/wave_clock.gd")
+const HapticsPlan := preload("res://src/systems/haptics_plan.gd")
+const Haptics := preload("res://src/systems/haptics.gd")
 
 ## The tabs in order: id, the name on the tab, the node name stem
 ## ("<node>Tab" button, "<node>Section" page).
@@ -182,6 +195,10 @@ var _reduced_motion: CheckButton = null
 var _color_blind: OptionButton = null
 ## Auto-pulse timer choice, in WaveClock.TIMER_MODES order.
 var _auto_pulse_timer: OptionButton = null
+## Vibration strength, in HapticsPlan.LEVELS order.
+var _vibration: OptionButton = null
+var _vibration_test: Button = null
+var _vibration_box: BoxContainer = null
 var _preview: Control = null
 ## The particle preview and the colour-blind option: side by side, or the
 ## preview above the option at large text (_apply_settings()).
@@ -695,6 +712,41 @@ func _build_motion(page: VBoxContainer) -> void:
 		"Some levels pulse by themselves when the planning time runs out. Long and Very long give two and four times the time; Off lets you pulse yourself.",
 		_auto_pulse_timer, _auto_pulse_timer)
 
+	_vibration = OptionButton.new()
+	_vibration.name = "VibrationOption"
+	_vibration.focus_mode = Control.FOCUS_ALL
+	_vibration.custom_minimum_size = Vector2(CONTROL_WIDTH - 100.0, UiStyle.SIZE_BUTTON)
+	_vibration.set_meta(Shell.META_FONT, _type_size(&"label"))
+	_vibration.set_meta(Shell.META_KIND, &"button")
+	for level: StringName in HapticsPlan.LEVELS:
+		_vibration.add_item(HapticsPlan.level_label(level))
+	_vibration.item_selected.connect(_on_vibration_selected)
+	Shell.wire_feedback(_vibration)
+	_vibration_test = Shell.make_button("Test", &"button", "Plays one pulse at the chosen strength.")
+	_vibration_test.name = "VibrationTestButton"
+	_vibration_test.set_meta(Shell.META_FONT, _type_size(&"label"))
+	_vibration_test.custom_minimum_size = Vector2(88.0, UiStyle.SIZE_BUTTON)
+	_vibration_test.accessibility_name = "Test vibration"
+	_vibration_test.pressed.connect(_on_vibration_test_pressed)
+	_vibration_box = BoxContainer.new()
+	_vibration_box.name = "VibrationBox"
+	_vibration_box.add_theme_constant_override(&"separation", UiStyle.SPACE_3)
+	_vibration_box.add_child(_vibration)
+	_vibration_box.add_child(_vibration_test)
+	var row: PanelContainer = _add_row(page, "VibrationRow", "Vibration",
+		"Short, soft pulses on a phone or a game controller. Nothing on a loss.",
+		_vibration_box, _vibration)
+	# The row's second control: next after the option in the focus order.
+	# With two controls the row's ring would not say which has the focus, so
+	# both keep their own.
+	_ring_on_row.erase(_vibration)
+	_vibration_test.focus_entered.connect(_set_row_active.bind(row, true))
+	_vibration_test.focus_exited.connect(_set_row_active.bind(row, false))
+	(_page_controls[_building] as Array).append(_vibration_test)
+	var driver: Haptics = _haptics()
+	if driver != null:
+		driver.availability_changed.connect(_on_vibration_availability_changed)
+
 
 func _build_screen_reader(page: VBoxContainer) -> void:
 	_sr_toggle = _make_toggle("ScreenReaderToggle", "Screen-reader announcements")
@@ -972,10 +1024,14 @@ func _sync() -> void:
 		var index: int = Shell.SettingsScript.COLOR_BLIND_MODES.find(settings_node.color_blind_mode)
 		_color_blind.select(maxi(index, 0))
 		_auto_pulse_timer.select(maxi(WaveClock.TIMER_MODES.find(settings_node.auto_pulse_timer), 0))
+		_vibration.select(maxi(HapticsPlan.LEVELS.find(settings_node.haptics), 0))
 		_sr_toggle.set_pressed_no_signal(settings_node.sr_announcements)
 	var announcer: Shell.SrAnnouncer = _announcer()
 	_toast_toggle.set_pressed_no_signal(announcer != null and announcer.toast_enabled)
 	_toast_row.visible = announcer != null and _sr_toggle.button_pressed
+	var driver: Haptics = _haptics()
+	_vibration_test.visible = driver != null and driver.can_vibrate() \
+		and _vibration_level() != HapticsPlan.LEVEL_OFF
 	_mute_toggle.set_pressed_no_signal(Shell.is_muted())
 	_sfx_slider.set_value_no_signal(roundf(Shell.get_volume(&"sfx") * 100.0))
 	_music_slider.set_value_no_signal(roundf(Shell.get_volume(&"music") * 100.0))
@@ -996,6 +1052,7 @@ func _update_texts() -> void:
 	_music_slider.accessibility_description = "Currently %s. %s change it." % [_spoken_percent(_music_slider.value), sideways]
 	_color_blind.accessibility_name = "Colour-blind mode, %s" % _color_blind_label()
 	_auto_pulse_timer.accessibility_name = "Auto-pulse timer, %s" % _auto_pulse_timer_label()
+	_vibration.accessibility_name = "Vibration, %s" % HapticsPlan.level_label(_vibration_level())
 	_update_binding_texts()
 	_update_reset_texts()
 	_update_tab_texts()
@@ -1037,7 +1094,8 @@ func _apply_settings() -> void:
 	# Side by side, the preview and the option outgrow a 960 px window at
 	# font scale 2.0: above BINDING_WRAP_SCALE the preview sits on top.
 	_color_blind_box.vertical = wrap
-	for option: OptionButton in [_color_blind, _auto_pulse_timer]:
+	_vibration_box.vertical = wrap
+	for option: OptionButton in [_color_blind, _auto_pulse_timer, _vibration]:
 		var popup: PopupMenu = option.get_popup()
 		popup.add_theme_font_size_override(&"font_size", Shell.font_px(_type_size(&"label")))
 		popup.add_theme_constant_override(&"v_separation", UiStyle.SPACE_3)
@@ -1264,6 +1322,21 @@ func _auto_pulse_timer_label() -> String:
 	if index < 0 or index >= WaveClock.TIMER_MODES.size():
 		return str(WaveClock.TIMER_LABELS[WaveClock.TIMER_STANDARD])
 	return str(WaveClock.TIMER_LABELS.get(WaveClock.TIMER_MODES[index], "Standard"))
+
+
+## The level the Vibration option shows.
+func _vibration_level() -> StringName:
+	var index: int = _vibration.selected
+	if index < 0 or index >= HapticsPlan.LEVELS.size():
+		return HapticsPlan.LEVEL_DEFAULT
+	return HapticsPlan.LEVELS[index]
+
+
+## Main's vibration driver, or null (the screen run on its own).
+func _haptics() -> Haptics:
+	if not is_inside_tree():
+		return null
+	return get_tree().get_first_node_in_group(Haptics.GROUP) as Haptics
 
 
 func _color_blind_label() -> String:
@@ -1624,6 +1697,29 @@ func _on_auto_pulse_timer_selected(index: int) -> void:
 		settings_node.set_auto_pulse_timer(WaveClock.TIMER_MODES[index])
 	_sync()
 	_report("Auto-pulse timer: %s." % _auto_pulse_timer_label())
+
+
+func _on_vibration_selected(index: int) -> void:
+	if index < 0 or index >= HapticsPlan.LEVELS.size():
+		return
+	var settings_node: Shell.SettingsScript = Shell.settings()
+	if settings_node != null:
+		settings_node.set_haptics(HapticsPlan.LEVELS[index])
+	_sync()
+	_report("Vibration: %s." % HapticsPlan.level_label(_vibration_level()))
+
+
+func _on_vibration_test_pressed() -> void:
+	var driver: Haptics = _haptics()
+	if driver != null and driver.play_test():
+		_report("Vibration test played.")
+	else:
+		_report("Nothing here can vibrate right now.")
+
+
+## A controller was plugged in or out: show or hide the Test button.
+func _on_vibration_availability_changed() -> void:
+	_sync()
 
 
 func _on_sr_toggled(on: bool) -> void:
