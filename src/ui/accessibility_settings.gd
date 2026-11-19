@@ -112,7 +112,8 @@ extends Control
 ## is_reset_confirmation_open(), is_delete_confirmation_open(),
 ## is_capturing_key(), capture_action(),
 ## cancel_key_capture(), key_hint_text(), key_hint_caps_text(),
-## focus_language_picker().
+## focus_language_picker(), focus_default() (the first control of the open
+## tab, else its tab button).
 ##
 ## Language (spec 15.22): every text on this screen goes through I18n; key
 ## names (KeyBindings), the readout's numbers and the node names stay as they
@@ -121,7 +122,29 @@ extends Control
 ##
 ## The header's title and readout never push the page wider: past their
 ## room (a long translation) they are cut with "..." and keep the whole text
-## in their tooltips (_fit_header()).
+## in their tooltips (_fit_header(); upright they wrap instead).
+##
+## UPRIGHT (spec 15.25, UiStyle.portrait_form(), read once when the screen
+## is built; Main reopens it when the form changes and calls
+## focus_default()): side margins SPACE_4 (16) instead of 48, slimmer page
+## and row padding. The header flows (the title on its own line when it does
+## not fit beside Back; title and readout wrap, never cut). The tab bar is a
+## grid of PORTRAIT_TAB_COLUMNS (two lines of three; five tabs on a touch
+## phone) linked with Main.link_lines(): Left/Right along a line, stopping at
+## its ends; Up/Down to the nearest tab of the other line; Up from the first
+## line reaches Back, Down from the second enters the page. Past a third of
+## the view the tabs' text gets smaller until each word fits
+## (_fit_tab_font()). A row whose control does not fit beside its text
+## (_fit_row(): PORTRAIT_TEXT_MIN for the text plus the control's one-line
+## width, _wanted_width()) puts the control under the text at the row's full
+## width; option buttons and row buttons wrap their text, sliders shrink to
+## PORTRAIT_SLIDER_MIN, binding buttons are two lines of two, and the
+## language flags shrink to the row (_portrait_row_room()). The key hint
+## sits at the end of the pages. The Reset progress and Delete my play data
+## questions stack their buttons full width, Confirm above Cancel (the order
+## of Up/Down and Tab; Left/Right still move between the two, as in
+## landscape; the focus still opens on Cancel).
+## Spoken texts do not change with the form.
 ##
 ## Compact layout (spec 15.16, a window below 1280x720): rows have SPACE_1
 ## padding top and bottom, the gap between rows is COMPACT_GAP and the page
@@ -197,6 +220,16 @@ const TAB_PROGRESS: int = 5
 const ANNOUNCE_ROWS_MAX: int = 4
 
 const CONTROL_WIDTH: float = 240.0
+## Portrait (spec 15.25): the least width, at font scale 1.0, a row's title
+## and explanation keep beside its control; with less the control goes under
+## the text, full width (_fit_row()).
+const PORTRAIT_TEXT_MIN: int = 150
+## Portrait: the tab bar's tabs per line (two lines of three).
+const PORTRAIT_TAB_COLUMNS: int = 3
+## Portrait: the narrowest a slider gets under its text (px).
+const PORTRAIT_SLIDER_MIN: float = 120.0
+## Portrait: px kept free beside a row's widest content (_portrait_row_room()).
+const PORTRAIT_ROOM_SLACK: float = 2.0
 const PREVIEW_CELL: float = 34.0
 const SWITCH_SIZE: Vector2 = Vector2(52.0, 28.0)
 const SWITCH_ICONS: Array[StringName] = [
@@ -218,6 +251,8 @@ const COLOR_BLIND_LABELS: Dictionary = {
 ## Row metadata: a controls row (its own active look; its buttons keep their
 ## focus rings).
 const META_BINDING_ROW: StringName = &"settings_binding_row"
+## Button metadata, portrait: its landscape minimum width (_portrait_button()).
+const META_WANTED: StringName = &"settings_wanted_width"
 ## The Share play data choices, in the order of PlayReport.DETAIL_LEVELS.
 const SHARE_LABELS: Array[String] = ["Off", "Level counts only", "Results only", "Detailed"]
 const SHARE_HELP: String = "What the web version sends to the test server. Level counts only: one added to a shared tally for each finished level (level, win or which loss, stars, first win, game version, day), with no number and nothing to trace back to you. Results only: the level counts, plus each level's result (win or which loss, stars, score, chaos, particles lost), waves played, tries, hints, rewinds, times, when you finished, the game version and your browser type, under a random tester number, never linked to a sign-up. Detailed: the same as results only, plus which operators you placed, where and facing which way, on each wave, and what each wave collected and lost, linked to your sign-up if you signed up on our site in this browser."
@@ -338,6 +373,14 @@ var _dragging: bool = false
 var _switch_icon: ImageTexture = null
 ## The compact layout (spec 15.16): the window is smaller than 1280x720.
 var _compact: bool = false
+## The portrait form (spec 15.25), read once in _ready(): a flip reopens the
+## screen (Main).
+var _portrait: bool = false
+## The tab bar: an HFlowContainer, or in portrait a GridContainer of
+## PORTRAIT_TAB_COLUMNS columns.
+var _tabs_bar: Container = null
+## A _link_focus() is queued for after the tab bar's layout (portrait).
+var _relink_queued: bool = false
 
 
 func setup(params: Dictionary) -> void:
@@ -356,6 +399,7 @@ func _ready() -> void:
 	_tab = clampi(_remembered_tab, 0, TABS.size() - 1)
 	if not tab_shown(_tab):
 		_tab = TAB_DISPLAY
+	_portrait = UiStyle.portrait_form()
 	_build()
 	_show_page(_tab)
 	_sync()
@@ -371,9 +415,17 @@ func _ready() -> void:
 	(KeyHints.shared() as KeyHints).changed.connect(_on_key_hints_changed)
 	_apply_key_hints()
 	get_viewport().gui_focus_changed.connect(_on_focus_changed)
+	focus_default()
+	Shell.announce(I18n.t("Settings. %s %s") % [_tab_announcement(_tab), key_hint_text()])
+
+
+## The screen's default focus: the first setting of the open tab, else its
+## tab button (also after a layout flip reopened the screen, Main).
+func focus_default() -> void:
+	if _tab_buttons.is_empty():
+		return
 	var first: Control = _first_control(_tab)
 	Shell.focus_silently(first if first != null else _tab_buttons[_tab])
-	Shell.announce(I18n.t("Settings. %s %s") % [_tab_announcement(_tab), key_hint_text()])
 
 
 func _process(_delta: float) -> void:
@@ -647,6 +699,9 @@ static func _label_natural_width(label: Label) -> float:
 func _fit_header() -> void:
 	if _readout == null or _readout.get_parent() == null:
 		return
+	if _portrait:
+		_fit_header_portrait()
+		return
 	var header: Control = _readout.get_parent() as Control
 	var natural: float = _label_natural_width(_readout)
 	var cap: float = natural
@@ -659,6 +714,30 @@ func _fit_header() -> void:
 		cap = minf(natural, floorf(maxf(room, header.size.x * HEADER_READOUT_SHARE)))
 	if not is_equal_approx(_readout.custom_minimum_size.x, cap):
 		_readout.custom_minimum_size = Vector2(cap, 0.0)
+
+
+## Portrait (spec 15.25): the header is a flow row. The title keeps its
+## whole width, beside Back when it fits there, else on its own line, and
+## wraps at word breaks past the header's width; the
+## readout keeps its whole width up to the header's, so it moves under the
+## title when both do not fit, and wraps past that. Nothing is cut.
+func _fit_header_portrait() -> void:
+	var header: Control = _readout.get_parent() as Control
+	# The header's room from the view: a header that something else made too
+	# wide must not hold the texts wide.
+	var room: float = get_viewport_rect().size.x - float(UiStyle.SPACE_4 * 2) if is_inside_tree() else header.size.x
+	if header.size.x >= 1.0:
+		room = minf(room, header.size.x)
+	if room < 1.0:
+		return
+	# Beside Back when it fits there, else on a line of its own (the header
+	# flows), never squeezed so that it breaks inside the word.
+	var title_cap: float = minf(_label_natural_width(_title), room)
+	var readout_cap: float = minf(_label_natural_width(_readout), room)
+	if not is_equal_approx(_title.custom_minimum_size.x, title_cap):
+		_title.custom_minimum_size = Vector2(title_cap, 0.0)
+	if not is_equal_approx(_readout.custom_minimum_size.x, readout_cap):
+		_readout.custom_minimum_size = Vector2(readout_cap, 0.0)
 
 
 ## The name of tab `index` in the active language.
@@ -742,21 +821,28 @@ static func _type_size(step: StringName) -> int:
 func _build() -> void:
 	var margin: MarginContainer = MarginContainer.new()
 	margin.name = "Margin"
-	margin.add_theme_constant_override(&"margin_left", UiStyle.SPACE_12)
-	margin.add_theme_constant_override(&"margin_right", UiStyle.SPACE_12)
-	margin.add_theme_constant_override(&"margin_top", UiStyle.SPACE_4)
-	margin.add_theme_constant_override(&"margin_bottom", UiStyle.SPACE_3)
+	var side: int = UiStyle.SPACE_4 if _portrait else UiStyle.SPACE_12
+	margin.add_theme_constant_override(&"margin_left", side)
+	margin.add_theme_constant_override(&"margin_right", side)
+	margin.add_theme_constant_override(&"margin_top", UiStyle.SPACE_3 if _portrait else UiStyle.SPACE_4)
+	margin.add_theme_constant_override(&"margin_bottom", UiStyle.SPACE_2 if _portrait else UiStyle.SPACE_3)
 	add_child(margin)
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	var layout: VBoxContainer = VBoxContainer.new()
 	layout.name = "Layout"
-	layout.add_theme_constant_override(&"separation", UiStyle.SPACE_3)
+	layout.add_theme_constant_override(&"separation", UiStyle.SPACE_2 if _portrait else UiStyle.SPACE_3)
 	margin.add_child(layout)
 
-	var header: HBoxContainer = HBoxContainer.new()
+	# Upright the header is a flow row: the readout goes under the title
+	# when both do not fit (_fit_header()).
+	var header: Container = HFlowContainer.new() if _portrait else HBoxContainer.new()
 	header.name = "Header"
-	header.add_theme_constant_override(&"separation", UiStyle.SPACE_4)
+	if _portrait:
+		header.add_theme_constant_override(&"h_separation", UiStyle.SPACE_3)
+		header.add_theme_constant_override(&"v_separation", 0)
+	else:
+		header.add_theme_constant_override(&"separation", UiStyle.SPACE_4)
 	layout.add_child(header)
 
 	_back_button = Shell.make_button(I18n.t("Back"), &"button", _back_description())
@@ -773,6 +859,10 @@ func _build() -> void:
 	# A long translation is cut with "..." instead of pushing the page wider
 	# (_fit_header()); the whole text stays in the tooltip and the name.
 	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	if _portrait:
+		# Upright the title and the readout wrap instead (_fit_header()).
+		_title.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+		_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_title.tooltip_text = _title.text
 	_title.accessibility_name = _title.text
 	header.add_child(_title)
@@ -782,6 +872,9 @@ func _build() -> void:
 	_readout.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_readout.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_readout.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	if _portrait:
+		_readout.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+		_readout.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	header.add_child(_readout)
 	header.resized.connect(_fit_header)
 
@@ -792,17 +885,30 @@ func _build() -> void:
 	deck.add_theme_constant_override(&"separation", 0)
 	layout.add_child(deck)
 
-	var tabs: HFlowContainer = HFlowContainer.new()
+	# Upright: two lines of three (a grid), linked by line (_link_tab_lines()).
+	var tabs: Container = null
+	if _portrait:
+		var grid: GridContainer = GridContainer.new()
+		grid.columns = PORTRAIT_TAB_COLUMNS
+		tabs = grid
+		tabs.sort_children.connect(_queue_relink)
+	else:
+		tabs = HFlowContainer.new()
 	tabs.name = "Tabs"
 	tabs.add_theme_constant_override(&"h_separation", UiStyle.SPACE_1)
 	tabs.add_theme_constant_override(&"v_separation", UiStyle.SPACE_1)
 	deck.add_child(tabs)
+	_tabs_bar = tabs
 	var group: ButtonGroup = ButtonGroup.new()
 	for i: int in TABS.size():
 		var button: Button = Shell.make_button(_tab_title(i), &"tab")
 		button.name = "%sTab" % TABS[i]["node"]
 		button.set_meta(Shell.META_FONT, _type_size(&"label"))
 		button.custom_minimum_size = Vector2(UiStyle.SIZE_TARGET, UiStyle.SIZE_TAB)
+		if _portrait:
+			# A third of the bar each; a long name wraps, it is never cut.
+			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		button.toggle_mode = true
 		button.button_group = group
 		button.pressed.connect(_on_tab_pressed.bind(i))
@@ -826,7 +932,7 @@ func _build() -> void:
 	scroll_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	# Room for the focus outline, which is drawn outside the controls.
 	scroll_margin.add_theme_constant_override(&"margin_left", UiStyle.SPACE_2)
-	scroll_margin.add_theme_constant_override(&"margin_right", UiStyle.SPACE_4)
+	scroll_margin.add_theme_constant_override(&"margin_right", UiStyle.SPACE_1 if _portrait else UiStyle.SPACE_4)
 	scroll_margin.add_theme_constant_override(&"margin_top", UiStyle.SPACE_2)
 	scroll_margin.add_theme_constant_override(&"margin_bottom", UiStyle.SPACE_3)
 	_scroll.add_child(scroll_margin)
@@ -869,19 +975,19 @@ func _build() -> void:
 	_status_label = Shell.make_label("", _type_size(&"body"), &"accent")
 	_status_label.name = "StatusLabel"
 	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_status_label.custom_minimum_size = Vector2(320.0, 0.0)
+	_status_label.custom_minimum_size = Vector2(_text_min_width(), 0.0)
 	footer.add_child(_status_label)
 
 	_key_hint = Shell.make_label(key_hint_text(), _type_size(&"caption"), &"muted")
 	_key_hint.name = "KeyHint"
 	_key_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_key_hint.custom_minimum_size = Vector2(320.0, 0.0)
+	_key_hint.custom_minimum_size = Vector2(_text_min_width(), 0.0)
 	footer.add_child(_key_hint)
 	# What the player sees: the same hint with the keys drawn as keycaps.
 	# KeyHint stays as its plain-text copy, hidden.
 	_key_hint_caps = Keycap.make_rich_label(_type_size(&"caption"))
 	_key_hint_caps.name = "KeyHintCaps"
-	_key_hint_caps.custom_minimum_size = Vector2(320.0, 0.0)
+	_key_hint_caps.custom_minimum_size = Vector2(_text_min_width(), 0.0)
 	footer.add_child(_key_hint_caps)
 	_key_hint.visible = false
 
@@ -907,6 +1013,7 @@ func _build_display(page: VBoxContainer) -> void:
 	_color_blind.set_meta(Shell.META_KIND, &"button")
 	for mode: StringName in Shell.SettingsScript.COLOR_BLIND_MODES:
 		_color_blind.add_item(_color_blind_name(mode))
+	_portrait_option(_color_blind)
 	_color_blind.item_selected.connect(_on_color_blind_selected)
 	Shell.wire_feedback(_color_blind)
 	_preview = Control.new()
@@ -921,6 +1028,8 @@ func _build_display(page: VBoxContainer) -> void:
 	_color_blind_box = option_box
 	option_box.add_child(_preview)
 	option_box.add_child(_color_blind)
+	if _portrait:
+		_color_blind.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_add_row(page, "ColorBlindRow", I18n.t("Colour-blind mode"),
 		I18n.t("Changes the particle colours. Particles also always differ by shape."), option_box, _color_blind)
 
@@ -979,6 +1088,7 @@ func _build_motion(page: VBoxContainer) -> void:
 	_auto_pulse_timer.set_meta(Shell.META_KIND, &"button")
 	for mode: StringName in WaveClock.TIMER_MODES:
 		_auto_pulse_timer.add_item(WaveClock.timer_label(mode))
+	_portrait_option(_auto_pulse_timer)
 	_auto_pulse_timer.item_selected.connect(_on_auto_pulse_timer_selected)
 	Shell.wire_feedback(_auto_pulse_timer)
 	_add_row(page, "AutoPulseTimerRow", I18n.t("Auto-pulse timer"),
@@ -993,6 +1103,7 @@ func _build_motion(page: VBoxContainer) -> void:
 	_vibration.set_meta(Shell.META_KIND, &"button")
 	for level: StringName in HapticsPlan.LEVELS:
 		_vibration.add_item(HapticsPlan.level_label(level))
+	_portrait_option(_vibration)
 	_vibration.item_selected.connect(_on_vibration_selected)
 	Shell.wire_feedback(_vibration)
 	_vibration_test = Shell.make_button(I18n.t("Test"), &"button", I18n.t("Plays one pulse at the chosen strength."))
@@ -1000,12 +1111,15 @@ func _build_motion(page: VBoxContainer) -> void:
 	_vibration_test.set_meta(Shell.META_FONT, _type_size(&"label"))
 	_vibration_test.custom_minimum_size = Vector2(88.0, UiStyle.SIZE_BUTTON)
 	_vibration_test.accessibility_name = I18n.t("Test vibration")
+	_portrait_button(_vibration_test)
 	_vibration_test.pressed.connect(_on_vibration_test_pressed)
 	_vibration_box = BoxContainer.new()
 	_vibration_box.name = "VibrationBox"
 	_vibration_box.add_theme_constant_override(&"separation", UiStyle.SPACE_3)
 	_vibration_box.add_child(_vibration)
 	_vibration_box.add_child(_vibration_test)
+	if _portrait:
+		_vibration.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var row: PanelContainer = _add_row(page, "VibrationRow", I18n.t("Vibration"),
 		I18n.t("Short, soft pulses on a phone or a game controller. Nothing on a loss."),
 		_vibration_box, _vibration)
@@ -1055,7 +1169,7 @@ func _build_controls(page: VBoxContainer) -> void:
 	var help: Label = Shell.make_label(I18n.t(CONTROLS_HELP) % KeyBindings.key_label(KEY_SPACE), _type_size(&"caption"), &"muted")
 	help.name = "ControlsHelp"
 	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	help.custom_minimum_size = Vector2(320.0, 0.0)
+	help.custom_minimum_size = Vector2(_text_min_width(), 0.0)
 	page.add_child(help)
 
 	for action: StringName in KeyBindings.action_ids():
@@ -1065,6 +1179,7 @@ func _build_controls(page: VBoxContainer) -> void:
 	_reset_keys_button.name = "ResetControlsButton"
 	_reset_keys_button.set_meta(Shell.META_FONT, _type_size(&"body"))
 	_reset_keys_button.custom_minimum_size = Vector2(CONTROL_WIDTH - 40.0, UiStyle.SIZE_BUTTON)
+	_portrait_button(_reset_keys_button)
 	_reset_keys_button.pressed.connect(_on_reset_keys_pressed)
 	_reset_keys_button.focus_exited.connect(_disarm_reset_keys)
 	_add_row(page, "ResetControlsRow", I18n.t("Reset all controls"),
@@ -1127,6 +1242,7 @@ func _build_progress(page: VBoxContainer) -> void:
 	_reset_button.name = "ResetButton"
 	_reset_button.set_meta(Shell.META_FONT, _type_size(&"label"))
 	_reset_button.custom_minimum_size = Vector2(CONTROL_WIDTH - 40.0, UiStyle.SIZE_BUTTON)
+	_portrait_button(_reset_button)
 	_reset_button.pressed.connect(_on_reset_pressed)
 	_add_row(page, "ResetRow", I18n.t("Reset progress"),
 		I18n.t("Erases all stars and best scores. Settings are kept."), _reset_button, _reset_button)
@@ -1150,6 +1266,7 @@ func _build_progress(page: VBoxContainer) -> void:
 	_share_option.set_meta(Shell.META_KIND, &"button")
 	for i: int in SHARE_LABELS.size():
 		_share_option.add_item(I18n.t(SHARE_LABELS[i]))
+	_portrait_option(_share_option)
 	_share_option.item_selected.connect(_on_share_selected)
 	Shell.wire_feedback(_share_option)
 	_add_row(page, "SharePlayDataRow", I18n.t("Share play data"),
@@ -1159,6 +1276,7 @@ func _build_progress(page: VBoxContainer) -> void:
 	_delete_button.name = "DeletePlayDataButton"
 	_delete_button.set_meta(Shell.META_FONT, _type_size(&"label"))
 	_delete_button.custom_minimum_size = Vector2(CONTROL_WIDTH - 40.0, UiStyle.SIZE_BUTTON)
+	_portrait_button(_delete_button)
 	_delete_button.pressed.connect(_on_delete_pressed)
 	# Off the web nothing was collected: nothing to delete.
 	_delete_button.disabled = not PlayTelemetry.is_web()
@@ -1188,25 +1306,37 @@ func _build_confirmation(page: VBoxContainer, owner: Button, panel_name: String,
 	confirmation.panel.add_child(box)
 	confirmation.label = Shell.make_label("", _type_size(&"label"), &"text")
 	confirmation.label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	confirmation.label.custom_minimum_size = Vector2(320.0, 0.0)
+	confirmation.label.custom_minimum_size = Vector2(_text_min_width(), 0.0)
 	box.add_child(confirmation.label)
-	var buttons: HBoxContainer = HBoxContainer.new()
-	buttons.alignment = BoxContainer.ALIGNMENT_END
-	buttons.add_theme_constant_override(&"separation", UiStyle.SPACE_4)
+	# Side by side, Cancel first; upright stacked at full width, Confirm on
+	# top (spec 15.25).
+	var buttons: BoxContainer = BoxContainer.new()
+	buttons.vertical = _portrait
+	buttons.alignment = BoxContainer.ALIGNMENT_BEGIN if _portrait else BoxContainer.ALIGNMENT_END
+	buttons.add_theme_constant_override(&"separation", UiStyle.SPACE_3 if _portrait else UiStyle.SPACE_4)
 	box.add_child(buttons)
 	confirmation.cancel = Shell.make_button(I18n.t("Cancel"), &"primary", str(cancel[1]))
 	confirmation.cancel.name = str(cancel[0])
 	confirmation.cancel.custom_minimum_size = Vector2(140.0, UiStyle.SIZE_BUTTON_PRIMARY)
 	confirmation.cancel.pressed.connect(_close_confirmation.bind(confirmation, cancelled_text))
-	buttons.add_child(confirmation.cancel)
 	confirmation.confirm = Shell.make_button(str(confirm[1]), &"danger", str(confirm[2]))
 	confirmation.confirm.name = str(confirm[0])
 	confirmation.confirm.custom_minimum_size = Vector2(220.0, UiStyle.SIZE_BUTTON_PRIMARY)
-	buttons.add_child(confirmation.confirm)
+	if _portrait:
+		for button: Button in [confirmation.cancel, confirmation.confirm]:
+			button.custom_minimum_size.x = 0.0
+			button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		buttons.add_child(confirmation.confirm)
+		buttons.add_child(confirmation.cancel)
+	else:
+		buttons.add_child(confirmation.cancel)
+		buttons.add_child(confirmation.confirm)
 	return confirmation
 
 
 ## One setting: title and explanation on the left, `widget` on the right.
+## Upright (spec 15.25) a row whose widget does not fit beside the text puts
+## it under the text at full width (_fit_row()).
 ## `focus_control` is the control inside `widget` that takes keyboard focus.
 ## The row belongs to the page being built (_building).
 func _add_row(page: VBoxContainer, row_name: String, title: String, help: String, widget: Control, focus_control: Control) -> PanelContainer:
@@ -1215,9 +1345,12 @@ func _add_row(page: VBoxContainer, row_name: String, title: String, help: String
 	page.add_child(row)
 	_rows.append(row)
 
-	var box: HBoxContainer = HBoxContainer.new()
-	box.add_theme_constant_override(&"separation", UiStyle.SPACE_4)
+	var box: BoxContainer = BoxContainer.new()
+	box.name = "RowBox"
+	box.add_theme_constant_override(&"separation", UiStyle.SPACE_3 if _portrait else UiStyle.SPACE_4)
 	row.add_child(box)
+	if _portrait:
+		box.pre_sort_children.connect(_fit_row.bind(box))
 
 	var texts: VBoxContainer = VBoxContainer.new()
 	texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1226,11 +1359,13 @@ func _add_row(page: VBoxContainer, row_name: String, title: String, help: String
 	box.add_child(texts)
 	var title_label: Label = Shell.make_label(title, _type_size(&"label"), &"text")
 	title_label.name = "RowTitle"
+	if _portrait:
+		title_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	texts.add_child(title_label)
 	var help_label: Label = Shell.make_label(help, _type_size(&"caption"), &"muted")
 	help_label.name = "RowHelp"
 	help_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	help_label.custom_minimum_size = Vector2(280.0, 0.0)
+	help_label.custom_minimum_size = Vector2(0.0 if _portrait else 280.0, 0.0)
 	texts.add_child(help_label)
 
 	widget.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -1246,6 +1381,95 @@ func _add_row(page: VBoxContainer, row_name: String, title: String, help: String
 	_page_titles[_building] = _page_titles[_building]
 	_ring_on_row.append(focus_control)
 	return row
+
+
+## Portrait (spec 15.25): `option`, the OptionButton of a row, fills the row
+## and wraps its text, so it is never wider than the page nor cut.
+func _portrait_option(option: OptionButton) -> void:
+	if not _portrait:
+		return
+	option.fit_to_longest_item = false
+	_portrait_button(option)
+	option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+
+## Portrait: `button` wraps its text instead of growing past the page. Its
+## landscape width stays as META_WANTED, the width _fit_row() wants for it
+## beside the text.
+func _portrait_button(button: Button) -> void:
+	if not _portrait:
+		return
+	button.set_meta(META_WANTED, button.custom_minimum_size.x)
+	button.custom_minimum_size.x = 0.0
+	button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+
+## Portrait: the width `control` wants on one line, for the decision of
+## _fit_row(): a wrapping button its whole text (an option its longest item
+## and its arrow), at least its landscape width (META_WANTED); a box the sum
+## (or, vertical, the largest) of its shown children; anything else its
+## minimum width.
+func _wanted_width(control: Control) -> float:
+	if control is Button and (control as Button).autowrap_mode != TextServer.AUTOWRAP_OFF:
+		var button: Button = control as Button
+		var texts: PackedStringArray = PackedStringArray([button.text])
+		var extra: float = 0.0
+		if button is OptionButton:
+			var option: OptionButton = button as OptionButton
+			for i: int in option.item_count:
+				texts.append(option.get_item_text(i))
+			var arrow: Texture2D = option.get_theme_icon(&"arrow")
+			extra = (float(arrow.get_width()) if arrow != null else 0.0) + float(option.get_theme_constant(&"arrow_margin"))
+		var face: Font = button.get_theme_font(&"font")
+		var px: int = button.get_theme_font_size(&"font_size")
+		var widest: float = 0.0
+		if face != null:
+			for text: String in texts:
+				widest = maxf(widest, face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x)
+		var style: StyleBox = button.get_theme_stylebox(&"normal")
+		var width: float = ceilf(widest) + extra + (style.get_minimum_size().x if style != null else 0.0)
+		return maxf(width, float(button.get_meta(META_WANTED, 0.0)))
+	if control is BoxContainer:
+		var box: BoxContainer = control as BoxContainer
+		var total: float = 0.0
+		var shown: int = 0
+		for child: Node in box.get_children():
+			var item: Control = child as Control
+			if item == null or not item.visible:
+				continue
+			var each: float = _wanted_width(item)
+			total = maxf(total, each) if box.vertical else total + each
+			shown += 1
+		if not box.vertical and shown > 1:
+			total += float(box.get_theme_constant(&"separation") * (shown - 1))
+		return maxf(total, box.get_combined_minimum_size().x)
+	return maxf(control.get_combined_minimum_size().x, float(control.get_meta(META_WANTED, 0.0)))
+
+
+## The least width of a wrapping text block (status, key hint, help, a
+## question): 320 px, or none upright, where the page is narrower.
+func _text_min_width() -> float:
+	return 0.0 if _portrait else 320.0
+
+
+## Portrait (spec 15.25), before `box` (a row's RowBox) lays out: its
+## control stays beside the text while the text keeps PORTRAIT_TEXT_MIN
+## (scaled) and its title's whole width; otherwise it goes under the text,
+## where it takes the row's full width (the default SIZE_FILL). Decided from
+## widths only, so the change of height it causes cannot flip it back.
+func _fit_row(box: BoxContainer) -> void:
+	if box.get_child_count() < 2 or box.size.x < 1.0:
+		return
+	var texts: Control = box.get_child(0) as Control
+	var widget: Control = box.get_child(1) as Control
+	var title: Label = texts.get_node_or_null("RowTitle") as Label
+	var text_need: float = float(UiStyle.px(PORTRAIT_TEXT_MIN))
+	if title != null:
+		text_need = maxf(text_need, _label_natural_width(title))
+	var gap: float = float(box.get_theme_constant(&"separation"))
+	var stacked: bool = text_need + gap + _wanted_width(widget) > box.size.x
+	if box.vertical != stacked:
+		box.vertical = stacked
 
 
 func _make_toggle(node_name: String, spoken_name: String) -> CheckButton:
@@ -1332,6 +1556,14 @@ func _make_value_label(node_name: String) -> Label:
 func _slider_box(slider: HSlider, value_label: Label) -> HBoxContainer:
 	var box: HBoxContainer = HBoxContainer.new()
 	box.add_theme_constant_override(&"separation", UiStyle.SPACE_3)
+	# Takes the row's width when the box is under the text (portrait); beside
+	# the text the box has its minimum width, so this changes nothing there.
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if _portrait:
+		# Its landscape width is what _fit_row() wants beside the text; under
+		# it, the slider fills the row and may be narrower than that.
+		slider.set_meta(META_WANTED, slider.custom_minimum_size.x)
+		slider.custom_minimum_size.x = PORTRAIT_SLIDER_MIN
 	box.add_child(slider)
 	box.add_child(value_label)
 	return box
@@ -1409,6 +1641,75 @@ func _update_reset_texts() -> void:
 func _on_resized() -> void:
 	if _compact != _is_compact_view():
 		_apply_settings()
+	elif _portrait:
+		_fit_portrait()
+
+
+## Portrait (spec 15.25): sizes that follow the view's width, which the
+## containers cannot give: the Language row's flags shrink to fit a row,
+## and the header's caps (_fit_header()).
+func _fit_portrait() -> void:
+	if not _portrait or not is_inside_tree():
+		return
+	if _language_picker != null:
+		_language_picker.max_row_width = _portrait_row_room()
+	_fit_tab_font()
+	_fit_header()
+
+
+## Portrait: a tab is a third of the view wide, less its LED and padding. At
+## large text its longest word would not fit and would break inside the
+## word: the tabs' text then gets smaller, the same for all six, until every
+## word fits (never below UiStyle.MIN_TEXT_PX). Their names stay as they are.
+func _fit_tab_font() -> void:
+	if _tab_buttons.is_empty():
+		return
+	var gap: float = float(_tabs_bar.get_theme_constant(&"h_separation"))
+	var room: float = get_viewport_rect().size.x - float(UiStyle.SPACE_4 * 2)
+	var each: float = floorf((room - gap * float(PORTRAIT_TAB_COLUMNS - 1)) / float(PORTRAIT_TAB_COLUMNS))
+	var first: Button = _tab_buttons[0]
+	var style: StyleBox = first.get_theme_stylebox(&"normal")
+	var text_room: float = each - (style.get_minimum_size().x if style != null else 0.0)
+	var face: Font = first.get_theme_font(&"font")
+	# From the tab's own size, not an override an earlier, narrower view left.
+	var base_px: int = Shell.font_px(int(first.get_meta(Shell.META_FONT, _type_size(&"label"))))
+	if face == null or text_room <= 0.0:
+		return
+	var words: PackedStringArray = PackedStringArray()
+	for button: Button in _tab_buttons:
+		words.append_array(button.text.split(" ", false))
+	var px: int = base_px
+	while px > UiStyle.MIN_TEXT_PX and _widest_word(face, words, px) > text_room:
+		px -= 1
+	for button: Button in _tab_buttons:
+		button.add_theme_font_size_override(&"font_size", px)
+
+
+## The width of the widest of `words` in `face` at `px`.
+static func _widest_word(face: Font, words: PackedStringArray, px: int) -> float:
+	var widest: float = 0.0
+	for word: String in words:
+		widest = maxf(widest, face.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x)
+	return widest
+
+
+## Portrait: the width inside a setting row when the view is just wide
+## enough, taken from the view (not from a laid-out row, which a too wide
+## child would have widened already): the side margins, the page panel's and
+## the scroll margin's insets, the row's padding and the scroll bar.
+func _portrait_row_room() -> float:
+	# PORTRAIT_ROOM_SLACK: the page panel's edge, a little wider in high
+	# contrast than its padding says.
+	var room: float = get_viewport_rect().size.x - float(UiStyle.SPACE_4 * 2 + UiStyle.SPACE_2 + UiStyle.SPACE_1) - PORTRAIT_ROOM_SLACK
+	if _page_panel != null:
+		var panel: StyleBox = _page_panel.get_theme_stylebox(&"panel")
+		room -= panel.get_minimum_size().x if panel != null else 0.0
+	if not _rows.is_empty():
+		var row: StyleBox = _rows[0].get_theme_stylebox(&"panel")
+		room -= row.get_minimum_size().x if row != null else 0.0
+	if _scroll != null:
+		room -= _scroll.get_v_scroll_bar().get_combined_minimum_size().x
+	return maxf(0.0, room)
 
 
 func _is_compact_view() -> bool:
@@ -1446,7 +1747,8 @@ func _apply_settings() -> void:
 	var value_width: float = 58.0 * Shell.font_scale()
 	for label: Label in [_font_value, _sfx_value, _music_value]:
 		label.custom_minimum_size = Vector2(value_width, 0.0)
-	var wrap: bool = Shell.font_scale() > BINDING_WRAP_SCALE
+	# Upright (spec 15.25) a phone is narrower still: always wrapped.
+	var wrap: bool = _portrait or Shell.font_scale() > BINDING_WRAP_SCALE
 	for entry: BindingRow in _binding_rows:
 		entry.grid.columns = 2 if wrap else 4
 	# Side by side, the preview and the option outgrow a 960 px window at
@@ -1464,13 +1766,15 @@ func _apply_settings() -> void:
 	_page_panel.queue_redraw()
 	_place_key_hint()
 	_update_binding_texts()
+	_fit_portrait()
 
 
 ## At large text the key hint would take most of the 720 px: there it moves
 ## from the footer to the end of the pages, below the settings, so it scrolls
-## with them (and is still announced when the screen opens).
+## with them (and is still announced when the screen opens). Upright it is
+## always there: several lines at a phone's width.
 func _place_key_hint() -> void:
-	var target: VBoxContainer = _pages_stack if Shell.font_scale() > BINDING_WRAP_SCALE else _footer
+	var target: VBoxContainer = _pages_stack if _portrait or Shell.font_scale() > BINDING_WRAP_SCALE else _footer
 	for node: Control in [_key_hint, _key_hint_caps]:
 		if node.get_parent() != target:
 			node.get_parent().remove_child(node)
@@ -1482,17 +1786,26 @@ func _place_key_hint() -> void:
 func _page_box() -> ChamferStyleBox:
 	var box: ChamferStyleBox = UiStyle.panel_box(&"panel")
 	box.corners = ChamferStyleBox.CORNER_TOP_RIGHT | ChamferStyleBox.CORNER_BOTTOM_RIGHT | ChamferStyleBox.CORNER_BOTTOM_LEFT
-	box.content_margin_left = UiStyle.SPACE_4
-	box.content_margin_right = UiStyle.SPACE_2
+	box.content_margin_left = UiStyle.SPACE_1 if _portrait else UiStyle.SPACE_4
+	box.content_margin_right = UiStyle.SPACE_1 if _portrait else UiStyle.SPACE_2
 	box.content_margin_top = UiStyle.SPACE_2 if _compact else UiStyle.SPACE_4
 	box.content_margin_bottom = UiStyle.SPACE_2 if _compact else UiStyle.SPACE_3
 	return box
 
 
 ## Tab buttons: the ButtonTab look with an LED at the left (UiStyle).
+## Upright (spec 15.25) a tab is a third of a phone wide: its padding shrinks
+## to the LED (drawn at SPACE_3 from the left edge) and a small gap.
 func _style_tabs() -> void:
+	var radius: float = 4.0 * maxf(1.0, Shell.font_scale() * 0.8)
 	for i: int in _tab_buttons.size():
 		UiStyle.style_led_tab(_tab_buttons[i], func() -> bool: return i == _tab)
+		if not _portrait:
+			continue
+		for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled"]:
+			var box: StyleBox = _tab_buttons[i].get_theme_stylebox(state)
+			box.content_margin_left = float(UiStyle.SPACE_3) + radius * 2.0 + float(UiStyle.SPACE_2)
+			box.content_margin_right = float(UiStyle.SPACE_2)
 
 
 ## A setting row, plain or active. A focused plain row carries the focus
@@ -1514,6 +1827,9 @@ func _style_row(row: PanelContainer) -> void:
 		if _compact:
 			box.content_margin_top = UiStyle.SPACE_1
 			box.content_margin_bottom = UiStyle.SPACE_1
+	if _portrait:
+		box.content_margin_left = UiStyle.SPACE_2
+		box.content_margin_right = UiStyle.SPACE_2
 	row.add_theme_stylebox_override(&"panel", box)
 
 
@@ -1557,11 +1873,53 @@ func _first_control(index: int) -> Control:
 	return shown[0] if not shown.is_empty() else null
 
 
+## Portrait: the tab bar was laid out; its line links read global rects,
+## so link again once per frame (deferred).
+func _queue_relink() -> void:
+	if _relink_queued:
+		return
+	_relink_queued = true
+	_relink.call_deferred()
+
+
+func _relink() -> void:
+	_relink_queued = false
+	if is_inside_tree():
+		_link_focus()
+
+
+## Portrait: the shown tabs as visual lines of PORTRAIT_TAB_COLUMNS
+## (Main.link_lines(): Left/Right along a line, Up/Down to the nearest tab
+## of the line above / below). Up from the first line reaches Back, Down
+## from the last enters the page (`first`).
+func _link_tab_lines(first: Control) -> void:
+	var lines: Array = []
+	var line: Array[Control] = []
+	for button: Button in _tab_buttons:
+		if not button.visible:
+			continue
+		line.append(button)
+		if line.size() == PORTRAIT_TAB_COLUMNS:
+			lines.append(line)
+			line = []
+	if not line.is_empty():
+		lines.append(line)
+	if lines.is_empty():
+		return
+	Shell.link_lines(lines)
+	for button: Control in lines[0]:
+		button.focus_neighbor_top = button.get_path_to(_back_button)
+	for button: Control in lines[lines.size() - 1]:
+		button.focus_neighbor_bottom = button.get_path_to(first)
+
+
 ## Focus order. The tab bar: Left/Right along the tabs (wrapping), Up to
 ## Back, Down into the page. The page: Up/Down through its settings, Up from
 ## the first to the tab bar, Down from the last to Back. Back: Down to the tab
 ## bar, Up to the last setting. The two buttons of an open confirmation sit
-## side by side below the button that opened it. Tab / Shift+Tab (_link_tab_order): Back, the
+## side by side below the button that opened it (upright stacked, Confirm
+## above Cancel: Up/Down go through them as drawn and Left/Right still move
+## between them, as side by side). Tab / Shift+Tab (_link_tab_order): Back, the
 ## selected tab only (one stop for the tab bar), every control of the open
 ## page, Back again.
 func _link_focus() -> void:
@@ -1586,6 +1944,8 @@ func _link_focus() -> void:
 	for button: Button in _tab_buttons:
 		button.focus_neighbor_top = button.get_path_to(_back_button)
 		button.focus_neighbor_bottom = button.get_path_to(first)
+	if _portrait:
+		_link_tab_lines(first)
 	if order.is_empty():
 		return
 	Shell.link_column(order, false)
@@ -1610,11 +1970,20 @@ func _link_focus() -> void:
 	# The question sits between its button and the next setting (or Back).
 	var at: int = order.find(open.owner)
 	var next: Control = order[at + 1] if at >= 0 and at + 1 < order.size() else _back_button
-	open.owner.focus_neighbor_bottom = open.owner.get_path_to(open.cancel)
-	next.focus_neighbor_top = next.get_path_to(open.cancel)
-	for button: Button in [open.cancel, open.confirm]:
-		button.focus_neighbor_top = button.get_path_to(open.owner)
-		button.focus_neighbor_bottom = button.get_path_to(next)
+	if _portrait:
+		# Stacked: the button, Confirm, Cancel, the next setting.
+		open.owner.focus_neighbor_bottom = open.owner.get_path_to(open.confirm)
+		next.focus_neighbor_top = next.get_path_to(open.cancel)
+		open.confirm.focus_neighbor_top = open.confirm.get_path_to(open.owner)
+		open.confirm.focus_neighbor_bottom = open.confirm.get_path_to(open.cancel)
+		open.cancel.focus_neighbor_top = open.cancel.get_path_to(open.confirm)
+		open.cancel.focus_neighbor_bottom = open.cancel.get_path_to(next)
+	else:
+		open.owner.focus_neighbor_bottom = open.owner.get_path_to(open.cancel)
+		next.focus_neighbor_top = next.get_path_to(open.cancel)
+		for button: Button in [open.cancel, open.confirm]:
+			button.focus_neighbor_top = button.get_path_to(open.owner)
+			button.focus_neighbor_bottom = button.get_path_to(next)
 	open.cancel.focus_neighbor_left = open.cancel.get_path_to(open.confirm)
 	open.cancel.focus_neighbor_right = open.cancel.get_path_to(open.confirm)
 	open.confirm.focus_neighbor_left = open.confirm.get_path_to(open.cancel)
@@ -1639,7 +2008,11 @@ func _link_tab_order() -> void:
 			chain.append(control)
 		var open: Confirmation = _open_confirmation()
 		if open != null and control == open.owner and _tab == TAB_PROGRESS:
-			chain.append_array([open.cancel, open.confirm] as Array[Control])
+			# In the order drawn: upright Confirm is on top.
+			if _portrait:
+				chain.append_array([open.confirm, open.cancel] as Array[Control])
+			else:
+				chain.append_array([open.cancel, open.confirm] as Array[Control])
 	for i: int in chain.size():
 		var here: Control = chain[i]
 		var after: Control = chain[(i + 1) % chain.size()]

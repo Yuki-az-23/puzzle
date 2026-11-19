@@ -48,6 +48,21 @@ extends SceneTree
 ##     tester id; Reset progress gives a new tester id too, and a delete after
 ##     it still sends DELETE for the id used before the reset
 ##   - opening the screen again shows the tab selected last
+##   - portrait (spec 15.25) at 390x664 and 360x560, font scale 1.0 and 2.0,
+##     both contrast modes, English and Hebrew: a flip keeps the tab and puts
+##     the focus on its first setting; every tab page fits its width (nothing
+##     sticks out at the side, no label cut with "..."), a row whose control
+##     does not fit beside its text has it under the text at full width (the
+##     Auto-pulse timer row always does), the tab bar is two lines of three,
+##     no page scroll at font scale 1.0 (the layout's minimum height fits;
+##     the tab page scrolls inside), targets 44 px; Up/Down move between the
+##     tab lines (nearest tab), Down from the second line enters the page, Up
+##     from the first reaches Back, Left/Right along a line (mirrored in
+##     Hebrew); the Reset progress and Delete my play data questions stack
+##     Confirm above Cancel at full width, focus on Cancel, Up/Down through
+##     them in the order drawn, Left/Right still between them; with key hints
+##     hidden (a touch phone) the five tabs are a line of three and a line of
+##     two; back in landscape the tab bar is one line again
 ## Any engine or script error logged on the way fails the run.
 ##
 ## The player's files are not touched: SaveManager and SettingsManager point
@@ -56,6 +71,8 @@ extends SceneTree
 ## Exit code = number of failed checks (99 = the run hung).
 
 const UiStyle := preload("res://src/ui/ui_style.gd")
+const KeyHints := preload("res://src/ui/key_hints.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 const Haptics := preload("res://src/systems/haptics.gd")
 const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
 
@@ -258,6 +275,7 @@ func _run() -> void:
 	await _test_fit()
 	await _test_hidden_focus_and_confirm()
 	await _test_play_data()
+	await _test_portrait()
 	await _test_memory()
 
 	_main.queue_free()
@@ -698,3 +716,243 @@ func _test_memory() -> void:
 	_check(_focus_name() == "Change_ui_up", "the focus starts on that tab's first setting (%s)" % _focus_name())
 	_screen().call(&"select_tab", &"display")
 	await _frames(2)
+
+
+## The portrait sizes this test checks (spec 15.25).
+const PORTRAIT_FRAMES: Array[Vector2i] = [Vector2i(390, 664), Vector2i(360, 560)]
+
+
+func _resize(frame: Vector2i) -> void:
+	root.size = frame
+	await _frames(4)
+
+
+func _set_scale_and_contrast(scale: float, hc: bool) -> void:
+	_settings.set(&"font_scale", scale)
+	_settings.set(&"high_contrast_mode", hc)
+	_settings.emit_signal(&"setting_changed", &"font_scale", scale)
+	_settings.emit_signal(&"setting_changed", &"high_contrast_mode", hc)
+	await _frames(3)
+
+
+## The settings screen upright (see the header).
+func _test_portrait() -> void:
+	print("\n--- portrait (spec 15.25) ---")
+	await _set_scale_and_contrast(1.0, false)
+	await _open_settings()
+	_screen().call(&"select_tab", &"sound")
+	await _frames(2)
+	await _resize(PORTRAIT_FRAMES[0])
+	await _frames(2)
+	_check(UiStyle.portrait_form(), "a 390x664 window is the portrait form")
+	_check(_tab() == &"sound", "after the flip the settings keep the tab (%s)" % _tab())
+	_check(_focus_name() == "MuteToggle", "after the flip the focus is on the tab's first setting (%s)" % _focus_name())
+	for language: StringName in [&"en", &"he"]:
+		if language != &"en":
+			_settings.call(&"set_language", language)
+			await _frames(4)
+		for frame: Vector2i in PORTRAIT_FRAMES:
+			await _resize(frame)
+			for hc: bool in [false, true]:
+				for scale: float in [1.0, 2.0]:
+					await _set_scale_and_contrast(scale, hc)
+					var where: String = "%s %dx%d font %.1f%s" % [language, frame.x, frame.y, scale, " high contrast" if hc else ""]
+					await _check_portrait_tabs(where, scale)
+		await _set_scale_and_contrast(1.0, false)
+		await _resize(PORTRAIT_FRAMES[0])
+		await _check_portrait_walk(String(language))
+		await _check_portrait_confirmations(String(language))
+	_settings.call(&"set_language", &"en")
+	I18n.clear_cache()
+	await _frames(4)
+
+	# A touch phone: Controls is hidden, five tabs in a line of three and one of two.
+	KeyHints.touch_override = 1
+	(KeyHints.shared() as KeyHints).reset()
+	await _open_settings()
+	await _frames(2)
+	var lines: Array = _tab_lines()
+	_check(lines == [3, 2], "touch 390x664: the five tabs are a line of three and a line of two (%s)" % str(lines))
+	KeyHints.touch_override = -1
+	(KeyHints.shared() as KeyHints).reset()
+	await _open_settings()
+
+	await _resize(Vector2i(1280, 720))
+	_check(not UiStyle.portrait_form(), "back to landscape at 1280x720")
+	UiStyle.set_portrait_form(false)
+	await _open_settings()
+	await _frames(2)
+	lines = _tab_lines()
+	_check(lines == [6], "landscape again: the tab bar is one line (%s)" % str(lines))
+	var margin: MarginContainer = _find("Margin") as MarginContainer
+	_check(margin != null and margin.get_theme_constant(&"margin_left") == UiStyle.SPACE_12, "landscape again: side margins 48")
+
+
+## How many tab buttons each visual line of the tab bar holds, top to bottom.
+func _tab_lines() -> Array:
+	var rows: Dictionary = {}
+	for name: String in TAB_NAMES:
+		var button: Control = _find(name) as Control
+		if button == null or not button.is_visible_in_tree():
+			continue
+		var y: int = roundi(button.get_global_rect().position.y)
+		rows[y] = int(rows.get(y, 0)) + 1
+	var keys: Array = rows.keys()
+	keys.sort()
+	var out: Array = []
+	for y: int in keys:
+		out.append(rows[y])
+	return out
+
+
+## Width the text of `label` needs on one line.
+static func _text_width(label: Label) -> float:
+	var face: Font = label.get_theme_font(&"font")
+	var px: int = label.get_theme_font_size(&"font_size")
+	if face == null:
+		return 0.0
+	return face.get_string_size(TranslationServer.translate(label.text), HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x
+
+
+## Every tab of the open settings screen at the current size and settings.
+func _check_portrait_tabs(where: String, scale: float) -> void:
+	var view: Rect2 = root.get_visible_rect()
+	var margin: MarginContainer = _find("Margin") as MarginContainer
+	_check(margin != null and margin.get_theme_constant(&"margin_left") == UiStyle.SPACE_4 and margin.get_theme_constant(&"margin_right") == UiStyle.SPACE_4,
+		"%s: side margins 16" % where)
+	var lines: Array = _tab_lines()
+	_check(lines == [3, 3], "%s: the tab bar is two lines of three (%s)" % [where, str(lines)])
+	# A tab wraps between words, never inside one.
+	var broken: PackedStringArray = PackedStringArray()
+	for name: String in TAB_NAMES:
+		var tab: Button = _find(name) as Button
+		var face: Font = tab.get_theme_font(&"font")
+		var px: int = tab.get_theme_font_size(&"font_size")
+		var room: float = tab.size.x - tab.get_theme_stylebox(&"normal").get_minimum_size().x
+		for word: String in tab.text.split(" ", false):
+			if face.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x > room + 0.5:
+				broken.append(word)
+	_check(broken.is_empty(), "%s: every word of a tab fits its tab %s" % [where, str(broken)])
+	for i: int in TAB_NAMES.size():
+		_screen().call(&"select_tab", i)
+		await _frames(3)
+		var at: String = "%s %s" % [where, TAB_TITLES[i]]
+		var min_size: Vector2 = margin.get_combined_minimum_size()
+		_check(min_size.x <= view.size.x + 0.5, "%s: the layout is no wider than the view (%.0f px)" % [at, min_size.x])
+		if is_equal_approx(scale, 1.0):
+			_check(min_size.y <= view.size.y + 0.5, "%s: no page scroll (the layout needs %.0f px of %.0f)" % [at, min_size.y, view.size.y])
+			_check(_targets_ok(), "%s: every button is at least 44 px tall" % at)
+		_check(_on_screen(_find("BackButton") as Control) and _on_screen(_find(TAB_NAMES[i]) as Control), "%s: Back and the tab are on screen" % at)
+		var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
+		_check(scroll.horizontal_scroll_mode == ScrollContainer.SCROLL_MODE_DISABLED, "%s: the page does not scroll across" % at)
+		var outside: PackedStringArray = PackedStringArray()
+		var cut: PackedStringArray = PackedStringArray()
+		for node: Node in _screen().find_children("*", "Control", true, false):
+			var control: Control = node as Control
+			if not control.is_visible_in_tree() or control is ScrollBar:
+				continue
+			var rect: Rect2 = control.get_global_rect()
+			if rect.position.x < view.position.x - 0.5 or rect.end.x > view.end.x + 0.5:
+				outside.append("%s %s" % [control.name, str(rect)])
+			if control is Label:
+				var label: Label = control as Label
+				if label.autowrap_mode == TextServer.AUTOWRAP_OFF and label.text_overrun_behavior != TextServer.OVERRUN_NO_TRIMMING \
+						and _text_width(label) > label.size.x + 1.0:
+					cut.append("%s (%.0f of %.0f px)" % [label.name, _text_width(label), label.size.x])
+		_check(outside.is_empty(), "%s: nothing sticks out at the side %s" % [at, str(outside.slice(0, 4))])
+		_check(cut.is_empty(), "%s: no text is cut %s" % [at, str(cut)])
+		var page: Control = _find(PAGE_NAMES[i]) as Control
+		var bad_rows: PackedStringArray = PackedStringArray()
+		for node: Node in page.find_children("*Row*", "PanelContainer", false, false):
+			var row: PanelContainer = node as PanelContainer
+			if not row.is_visible_in_tree():
+				continue
+			var box: Container = row.get_child(0) as Container
+			var texts: Control = box.get_child(0) as Control
+			var widget: Control = box.get_child(1) as Control
+			var stacked: bool = widget.get_global_rect().position.y >= texts.get_global_rect().end.y - 0.5
+			if stacked and widget.size.x < box.size.x - 0.5:
+				bad_rows.append("%s: control %.0f of %.0f px" % [row.name, widget.size.x, box.size.x])
+			if not stacked and texts.size.x + widget.size.x > box.size.x + 0.5:
+				bad_rows.append("%s: side by side %.0f + %.0f in %.0f px" % [row.name, texts.size.x, widget.size.x, box.size.x])
+			if row.name == "AutoPulseTimerRow" and not stacked:
+				bad_rows.append("AutoPulseTimerRow is not stacked")
+		_check(bad_rows.is_empty(), "%s: a row that does not fit has its control under the text at full width %s" % [at, str(bad_rows)])
+
+
+## Focus `from`, press `keycode` (a real key), expect `to`.
+func _walk(from: String, keycode: Key, to: String, what: String) -> void:
+	var start: Control = _find(from) as Control
+	if start == null:
+		_check(false, "%s (no %s)" % [what, from])
+		return
+	start.grab_focus()
+	await _frames(2)
+	for pressed: bool in [true, false]:
+		var event: InputEventKey = InputEventKey.new()
+		event.keycode = keycode
+		event.physical_keycode = keycode
+		event.pressed = pressed
+		root.push_input(event, true)
+	await _frames(2)
+	_check(_focus_name() == to, "%s (%s)" % [what, _focus_name()])
+
+
+## The arrow keys on the two tab lines at 390x664, font scale 1.0.
+func _check_portrait_walk(where: String) -> void:
+	var rtl: bool = (_find("DisplayTab") as Control).is_layout_rtl()
+	var forward: Key = KEY_LEFT if rtl else KEY_RIGHT
+	var backward: Key = KEY_RIGHT if rtl else KEY_LEFT
+	await _walk("DisplayTab", KEY_DOWN, "ScreenReaderTab", "%s: Down from Display reaches Screen reader on the second line" % where)
+	await _walk("MotionTab", KEY_DOWN, "ControlsTab", "%s: Down from Motion & time reaches Controls" % where)
+	await _walk("ProgressTab", KEY_UP, "SoundTab", "%s: Up from Progress reaches Sound" % where)
+	await _walk("ScreenReaderTab", KEY_DOWN, "ScreenReaderToggle", "%s: Down from the second line enters the page" % where)
+	await _walk("ScreenReaderToggle", KEY_UP, "ScreenReaderTab", "%s: Up from the first setting returns to the tab" % where)
+	await _walk("SoundTab", KEY_UP, "BackButton", "%s: Up from the first line reaches Back" % where)
+	await _walk("BackButton", KEY_DOWN, "SoundTab", "%s: Down from Back reaches the selected tab" % where)
+	await _walk("DisplayTab", forward, "MotionTab", "%s: along the first line" % where)
+	await _walk("SoundTab", forward, "SoundTab", "%s: the first line ends at Sound" % where)
+	await _walk("ScreenReaderTab", backward, "ScreenReaderTab", "%s: the second line starts at Screen reader" % where)
+	await _walk("ControlsTab", backward, "ScreenReaderTab", "%s: back along the second line" % where)
+
+
+## The two questions on the Progress tab, stacked (390x664, font scale 1.0).
+func _check_portrait_confirmations(where: String) -> void:
+	PlayTelemetry.web_override = 1
+	var telemetry: PlayTelemetry = _main.get_node_or_null("PlayTelemetry") as PlayTelemetry
+	var recorder := TelemetryRecorder.new()
+	telemetry.use_platform(recorder)
+	await _open_settings()
+	_screen().call(&"select_tab", &"progress")
+	await _frames(2)
+	for spec: Array in [["ResetButton", "CancelResetButton", "ConfirmResetButton", "ResetConfirm", "SharePlayDataOption"],
+			["DeletePlayDataButton", "CancelDeleteButton", "ConfirmDeleteButton", "DeleteDataConfirm", "BackButton"]]:
+		var owner: Button = _find(spec[0]) as Button
+		owner.grab_focus()
+		owner.emit_signal(&"pressed")
+		await _frames(4)
+		var cancel: Control = _find(spec[1]) as Control
+		var confirm: Control = _find(spec[2]) as Control
+		var panel: Control = _find(spec[3]) as Control
+		var at: String = "%s %s" % [where, spec[3]]
+		_check(_focus_name() == spec[1], "%s: the question opens with the focus on Cancel (%s)" % [at, _focus_name()])
+		var stacked: bool = confirm.get_global_rect().end.y <= cancel.get_global_rect().position.y + 0.5
+		_check(stacked, "%s: Confirm is above Cancel" % at)
+		var full: bool = absf(confirm.size.x - cancel.size.x) < 0.5 and confirm.size.x >= (confirm.get_parent() as Control).size.x - 0.5
+		_check(full, "%s: both buttons are the full width (%.0f, %.0f)" % [at, confirm.size.x, cancel.size.x])
+		var view: Rect2 = root.get_visible_rect()
+		_check(panel.get_global_rect().end.x <= view.end.x + 0.5 and panel.get_global_rect().position.x >= -0.5, "%s: the question fits across" % at)
+		_check(_targets_ok(), "%s: its buttons are at least 44 px tall" % at)
+		await _walk(spec[1], KEY_UP, spec[2], "%s: Up from Cancel reaches Confirm" % at)
+		await _walk(spec[2], KEY_UP, spec[0], "%s: Up from Confirm reaches its button" % at)
+		await _walk(spec[0], KEY_DOWN, spec[2], "%s: Down from the button reaches Confirm" % at)
+		await _walk(spec[2], KEY_DOWN, spec[1], "%s: Down from Confirm reaches Cancel" % at)
+		await _walk(spec[1], KEY_DOWN, spec[4], "%s: Down from Cancel leaves the question" % at)
+		await _walk(spec[1], KEY_RIGHT, spec[2], "%s: Right from Cancel still reaches Confirm" % at)
+		await _walk(spec[1], KEY_LEFT, spec[2], "%s: Left from Cancel still reaches Confirm" % at)
+		(_find(spec[1]) as Control).grab_focus()
+		await _tap(&"ui_cancel")
+		_check(not panel.visible, "%s: Escape closes it" % at)
+	_check(recorder.requests.is_empty(), "%s: nothing was sent" % where)
+	PlayTelemetry.web_override = -1
+	await _open_settings()
