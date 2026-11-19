@@ -227,7 +227,7 @@ longer named Equilibrium; Equilibrium stays the gauge band and the title.
 English in all six languages, like Kin, Tide, Echo and Prism. World headings
 are moods and **are translated**.
 
-**Rewording [call].** "green band" becomes "Equilibrium band" everywhere, so the
+**Rewording [call].** "green band" becomes "Equilibrium zone" (the name the game already uses), so the
 gauge's band is not confused with the Resonance particle.
 
 Unchanged: Kin [+], Tide [-], Echo [*], Prism [/], Basis, Overlord, Equilibrium,
