@@ -3,8 +3,9 @@
   "number": 21,
   "name": "Knife Edge",
   "world": 5,
-  "intro": "The green band is now only a few points wide. Too much order fails just like too much chaos, so every operator on the board has to be weighed against the others.",
-  "hint": "Heavy particles can be refined one by one before they are merged; light ones must be merged first.",
+  "intro": "The green band is narrow here. Ending below it, with too much order, loses the level just as ending above it does, so weigh every operator against the others. The last wave is bigger: look again before you pulse it.",
+  "hint": "Refine heavy red particles before you merge them; merge light blue ones first. The big last blue wave has room for one more operator in its chain.",
+  "_design": "Teaches the narrow band (20 points, 40-60, start 50). Waves grow (red 2,3,3; blue 4,4,6), so later rounds ask more. Best play: red Subtractor then Adder, blue Divider, Adder, Subtractor (Fragment-Gather-Resolve) on turn 1, then one placement for the last wave: a Multiplier between the blue Adder and Subtractor, because the merged six blues make two density-3 copies that refine (Full Spectrum). It ends at 50, 10 inside both edges. That turn-1 arrangement held all level wins with 2 stars (3950); simpler Perfect Loop or Adder-only chains held all level win with 1 star and end between 44 and 56. Arrangements that heat the gauge every wave (Multiplier on the reds, lone Divider on the blues) drift past 60 and fail. Required totals are half of what arrives. Auto-pulse starts here (spec 15.12): 180 s per wave at the Standard timer, the most generous in World 5, because this is the first timed level and wave 1 asks for five placements. A careful first plan takes about a minute; the countdown is shown and announced, the player may pulse early, and the timer setting doubles, quadruples or turns it off.",
   "tutorial": [
     {
       "caption": "The [good:green band] | is narrow now",
@@ -15,10 +16,10 @@
       "cue": "end",
       "demo": {
         "grid_size": [5, 3],
-        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [2]}],
-        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 4}],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [4]}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 8}],
         "operators": [{"type": "multiplier", "pos": [2, 1], "dir": "right"}],
-        "entropy": {"equilibrium_min": 47, "equilibrium_max": 53, "overload_threshold": 70, "stagnation_threshold": 30, "start": 50}
+        "entropy": {"equilibrium_min": 40, "equilibrium_max": 60, "overload_threshold": 70, "stagnation_threshold": 30, "start": 50}
       }
     },
     {
@@ -26,10 +27,10 @@
       "cue": "end",
       "demo": {
         "grid_size": [5, 3],
-        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 6}],
-        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 3}],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 6, "wave": [2]}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 6}],
         "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}],
-        "entropy": {"equilibrium_min": 47, "equilibrium_max": 53, "overload_threshold": 70, "stagnation_threshold": 30, "start": 50}
+        "entropy": {"equilibrium_min": 40, "equilibrium_max": 60, "overload_threshold": 70, "stagnation_threshold": 30, "start": 48}
       }
     },
     {
@@ -40,24 +41,25 @@
         "sources": [{"position": [0, 0], "type": "red", "direction": "right", "density": 6}, {"position": [0, 2], "type": "blue", "direction": "right"}],
         "collection_zones": [{"position": [4, 0], "accepts": ["red"], "required": 3}, {"position": [4, 2], "accepts": ["blue"], "required": 2}],
         "operators": [{"type": "subtractor", "pos": [2, 0], "dir": "right"}, {"type": "multiplier", "pos": [2, 2], "dir": "right"}],
-        "entropy": {"equilibrium_min": 47, "equilibrium_max": 53, "overload_threshold": 70, "stagnation_threshold": 30, "start": 50}
+        "entropy": {"equilibrium_min": 40, "equilibrium_max": 60, "overload_threshold": 70, "stagnation_threshold": 30, "start": 50}
       }
     }
   ],
   "grid_size": [10, 10],
   "operators_available": {"adder": 2, "subtractor": 2, "multiplier": 1, "divider": 1},
   "sources": [
-    {"position": [0, 2], "type": "red", "direction": "right", "density": 3, "wave": [2, 2, 2]},
-    {"position": [0, 7], "type": "blue", "direction": "right", "density": 1, "wave": [4, 4, 4]}
+    {"position": [0, 2], "type": "red", "direction": "right", "density": 3, "wave": [2, 3, 3]},
+    {"position": [0, 7], "type": "blue", "direction": "right", "density": 1, "wave": [4, 4, 6]}
   ],
   "collection_zones": [
-    {"position": [9, 5], "accepts": ["red"], "required": 9},
-    {"position": [9, 4], "accepts": ["blue"], "required": 12}
+    {"position": [9, 5], "accepts": ["red"], "required": 12},
+    {"position": [9, 4], "accepts": ["blue"], "required": 8}
   ],
   "obstacles": [],
-  "entropy": {"equilibrium_min": 47, "equilibrium_max": 53, "overload_threshold": 70, "stagnation_threshold": 30, "start": 50},
+  "entropy": {"equilibrium_min": 40, "equilibrium_max": 60, "overload_threshold": 70, "stagnation_threshold": 30, "start": 50},
   "turns": 3,
-  "stars": {"1_star": 1100, "2_star": 2250, "3_star": 3400},
+  "auto_pulse": {"plan_seconds": 180},
+  "stars": {"1_star": 2100, "2_star": 3550, "3_star": 4800},
   "solution": [
     {"turn": 0, "actions": [
       {"op": "place", "type": "subtractor", "pos": [3, 2], "dir": "down"},
@@ -65,6 +67,9 @@
       {"op": "place", "type": "divider", "pos": [2, 7], "dir": "right"},
       {"op": "place", "type": "adder", "pos": [5, 7], "dir": "up"},
       {"op": "place", "type": "subtractor", "pos": [5, 4], "dir": "right"}
+    ]},
+    {"turn": 2, "actions": [
+      {"op": "place", "type": "multiplier", "pos": [5, 6], "dir": "up"}
     ]}
   ]
 }

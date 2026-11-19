@@ -34,6 +34,10 @@ extends RefCounted
 ##   the player changes. Keys are PHYSICAL keycodes (the position of the key on
 ##   a US keyboard), so W A S D stay in the same place on every layout.
 ##
+##   REWIND (rewind_wave, spec 15.19) is the one action whose release
+##   matters: the board gives its press and its release to the HUD's Rewind
+##   button (a tap goes back one wave, a hold to wave 1).
+##
 ## RULES (never an ambiguous or unusable state)
 ##   - A key belongs to at most one action. Giving an action a key that
 ##     another action uses is REFUSED with a message that names the other
@@ -60,6 +64,7 @@ extends RefCounted
 signal changed(action: StringName)
 
 const Self := preload("res://src/systems/key_bindings.gd")
+const Names := preload("res://src/systems/names.gd")
 
 const MOVE_UP: StringName = &"ui_up"
 const MOVE_DOWN: StringName = &"ui_down"
@@ -76,6 +81,8 @@ const REMOVE: StringName = &"remove_operator"
 const PULSE: StringName = &"start_pulse"
 const HINT: StringName = &"show_hint"
 const RESTART: StringName = &"restart_level"
+## Rewind (spec 15.19): a tap goes back one wave, holding it goes to wave 1.
+const REWIND: StringName = &"rewind_wave"
 
 ## The four "select operator" actions, by GameTypes.OpType.
 const SELECT_OPS: Array[StringName] = [&"select_op_1", &"select_op_2", &"select_op_3", &"select_op_4"]
@@ -99,15 +106,16 @@ const ACTIONS: Array[Dictionary] = [
 	{"id": &"ui_right", "name": "Move right", "fixed": [KEY_RIGHT], "defaults": [KEY_D]},
 	{"id": &"ui_accept", "name": "Confirm", "fixed": [KEY_ENTER, KEY_KP_ENTER, KEY_SPACE], "defaults": []},
 	{"id": &"ui_cancel", "name": "Back", "fixed": [KEY_ESCAPE], "defaults": []},
-	{"id": &"select_op_1", "name": "Select Adder", "fixed": [], "defaults": [KEY_1]},
-	{"id": &"select_op_2", "name": "Select Subtractor", "fixed": [], "defaults": [KEY_2]},
-	{"id": &"select_op_3", "name": "Select Multiplier", "fixed": [], "defaults": [KEY_3]},
-	{"id": &"select_op_4", "name": "Select Divider", "fixed": [], "defaults": [KEY_4]},
+	{"id": &"select_op_1", "name": "Select operator 1", "fixed": [], "defaults": [KEY_1]},
+	{"id": &"select_op_2", "name": "Select operator 2", "fixed": [], "defaults": [KEY_2]},
+	{"id": &"select_op_3", "name": "Select operator 3", "fixed": [], "defaults": [KEY_3]},
+	{"id": &"select_op_4", "name": "Select operator 4", "fixed": [], "defaults": [KEY_4]},
 	{"id": &"rotate_operator", "name": "Rotate operator", "fixed": [], "defaults": [KEY_R]},
 	{"id": &"remove_operator", "name": "Remove operator", "fixed": [], "defaults": [KEY_X, KEY_DELETE, KEY_BACKSPACE]},
 	{"id": &"start_pulse", "name": "Start pulse", "fixed": [], "defaults": [KEY_P]},
 	{"id": &"show_hint", "name": "Show hint", "fixed": [], "defaults": [KEY_H]},
 	{"id": &"restart_level", "name": "Restart level", "fixed": [], "defaults": [KEY_F5]},
+	{"id": &"rewind_wave", "name": "Rewind wave", "fixed": [], "defaults": [KEY_B]},
 ]
 
 ## Fixed keys that work but are left out of hints ("Enter or Space" is enough).
@@ -232,10 +240,24 @@ static func has_action(action: StringName) -> bool:
 	return not _definition(action).is_empty()
 
 
-## "Rotate operator". "" for an unknown action.
+## "Rotate operator", "Select Kin [+]". "" for an unknown action. The four
+## operator actions take the operator's name from Names (a constant table
+## cannot call it), so ACTIONS holds only a neutral "Select operator 1".
 static func action_name(action: StringName) -> String:
+	var op_type: int = SELECT_OPS.find(action)
+	if op_type >= 0:
+		return "Select %s" % Names.signed(op_type)
 	var name_text: String = _definition(action).get("name", "")
 	return name_text
+
+
+## action_name() for screen readers: the same words, with an operator's sign
+## in words instead of in brackets ("Select Kin, plus"; Names.spoken()).
+static func action_spoken_name(action: StringName) -> String:
+	var op_type: int = SELECT_OPS.find(action)
+	if op_type >= 0:
+		return "Select %s" % Names.spoken(op_type)
+	return action_name(action)
 
 
 ## Keys that always trigger `action` and cannot be removed.

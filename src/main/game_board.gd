@@ -10,14 +10,34 @@ extends Control
 ##
 ## NODES (built in code, names from spec 11.1)
 ##   GameBoard (this Control)
+##   |- EntropyBackdrop chaos / order background (hidden without entropy)
+##   |- BoardFrame      the Synth Console plate the grid sits in (see LOOK)
 ##   |- GridContainer   one GridCell per cell; also catches pointer input
-##   |- PathLayer       predicted paths and the debug heatmap
+##   |- PathLayer       socket marks, predicted paths and the debug heatmap
 ##   |- OperatorLayer   one OperatorView per placed operator
+##   |- CrystalLayer    crystal_field.gd: perfect-turn flood, level 25 finale
 ##   |- ParticleLayer   particle_spawner.gd: particles and effects of the replay
+##   |- RewindLayer     rewind_effect.gd: the soft "tape pulled back" look of a
+##   |                  rewind (spec 15.19); hidden otherwise
 ##   |- Overlay         keyboard cursor, placement ghost, drag preview
 ##   |- HUD             hud.tscn
 ##   |- Banner / Flash / Dialog
 ##   |- Tutorial        tutorial_player.gd: the animated tutorial (spec 15.10)
+##
+## LOOK (visual style spec, direction C; spec 15.15, design call 5)
+##   The board stays the hero: cells, operators and particles keep their own
+##   colours and shapes. Only the framing is Synth Console: BoardFrame draws a
+##   near-black chamfered plate around the grid (token surface.panel, a
+##   line.board rim, a tick per row and column on its margin), PathLayer
+##   draws a faint "+" socket mark where four cells meet, and the turn banner
+##   is a chamfered console panel with a rim in its own colour, placed below
+##   or above the board when there is room, else on the board edge that
+##   covers fewer pieces (_place_banner). The end-of-level flash ("LEVEL
+##   COMPLETE", "CHAOS REACHED OVERLORD", "ORDER FELL INTO BASIS": a clause,
+##   never the bare name of an end of the gauge) is a bold console plate
+##   centred on the board, wrapped to its width and made smaller until its
+##   longest word and all its lines fit the board. No glow on the board; in high contrast
+##   the rim is white and 2 px.
 ##
 ## LEVEL START
 ##   A level whose file has a "tutorial" opens it instead of the intro panel:
@@ -25,8 +45,36 @@ extends Control
 ##   src/ui/tutorial_player.gd on miniature grids of its own. It can be
 ##   skipped at any moment and the level is playable at once. Other levels
 ##   show their "intro" text in the Dialog panel. Neither is shown again by
-##   restart_level() or when the board resumes after Settings; the Hint panel
-##   has a "Show tutorial" button that opens it again (open_tutorial()).
+##   restart_level() or when the board resumes after Settings; the hint chip
+##   has a "Tutorial" button that opens it again (open_tutorial()).
+##
+## VISUAL HINT (spec 15.17)
+##   The Hint action and the HUD's Hint button work on every level, as often
+##   as the player likes, while planning. show_hint() asks HintPlanner for the
+##   upcoming turn and draws it on the Overlay (src/ui/hint_overlay.gd): the
+##   first press shows the tier that matches how far the arrangement is from
+##   the best known one (far: a region and the path that goes wrong; close:
+##   the cell with a ghost of the operator), each further press on the same
+##   turn one tier more (then the direction), and a press after the exact
+##   tier moves the keyboard cursor to the hinted cell. The planner only
+##   points at an arrangement from which the rest of the level can still be
+##   won. When nothing is left to change the hint says "ready" (a check; the
+##   chip adds "then ask again" when the next wave needs a new arrangement),
+##   and when no way to win is known any more it says so and its chip offers
+##   Restart. A turn that starts after the player used a hint, and that
+##   needs a change, says so on the status line. Editing recomputes
+##   it; Escape, the chip's Hide button, a pulse or the end of the level hide
+##   it. No hint text is shown: the level's "hint" string only reaches the
+##   screen reader (the HUD's Hint button description), and each hint is
+##   announced in one short sentence. Hints are free: they only add to
+##   GameSession.hints_used. `hint_visible` (and hint_visibility_changed)
+##   tells the WavePacer to hold the auto-pulse countdown. Before each
+##   show_plan() and after each layout the board passes the overlay the
+##   cells that hold a piece or a wall, the cells the predicted paths cross
+##   and the board's screen area (_tell_hint_board()), and the keyboard
+##   cursor's cell whenever it moves, so the chip never covers a source,
+##   collector, operator, wall or the cursor when any free spot exists, and
+##   keeps off the path lines when it can.
 ##
 ## TURN FLOW
 ##   Plan    The player arranges operators (mouse, touch or keyboard). Faint
@@ -36,13 +84,66 @@ extends Control
 ##           the returned event log step by step. Input is locked; a tap, Space
 ##           or the Skip button finishes the replay at once.
 ##   After   A short turn summary, then back to Plan - or, when the session
-##           ended, the result is saved (wins only), level_finished is emitted,
+##           ended, the result is saved (wins only), the attempt is counted
+##           (every outcome, SaveManager.note_attempt), level_finished is emitted
+##           with the play report's extras (spec 15.21),
 ##           a banner is shown and the board navigates to &"level_complete".
+##
+## REWIND AND STAMINA (spec 15.19)
+##   While planning a wave (never during the replay, after the end or under a
+##   dialog) the player can go back: rewind(false) to the planning of the
+##   previous wave, rewind(true) to the planning of wave 1, each with the
+##   operators as they were when that wave was fired. The rules and the price
+##   (stamina 0-3; 1 for one wave, 2 for wave 1, but 1 while wave 2 is
+##   planned, where wave 1 is one wave back: rewind_cost(); +1 for every wave
+##   resolved further than ever on this level in this launch, so neither a
+##   restart nor another level and back gives anything) are RewindStamina
+##   (src/systems/rewind_stamina.gd); the live instance is
+##   LevelManager.rewind_stamina, so it outlives the board and is never saved
+##   (get_stamina(); a board without LevelManager keeps its own).
+##   HOW: the simulation is deterministic and `_history` holds the operator
+##   layout of every wave that was fired. A rewind to wave N builds a NEW
+##   GameSession, resolves the first N-1 recorded layouts on it without any
+##   animation, puts the layout of wave N on the grid, and only then swaps it
+##   in for the old session (GameEvents.current_session too). So score, stars,
+##   chaos, stock, collectors, combos, the wave number and the attempt record
+##   are exactly those of the first time: nothing of an undone wave can be
+##   kept, because the session that held it is gone. `_rewind_marks` holds,
+##   per fired wave, the hint state of its planning (hints used, the tier
+##   reached), which is put back as well. Then every view is refreshed from
+##   the new session (_refresh_hud(): score, stars, combo goals, gauge,
+##   backdrop, wave list, collectors, tray stock), the WavePacer drops the
+##   times of the undone waves and starts the wave's planning time and
+##   countdown afresh (WavePacer.rewound()), the path preview, the cell
+##   descriptions and the mistake markers follow the wave, the result banner
+##   of the undone wave is hidden, the selection is cleared when its operator
+##   is gone, and a perfect turn's flood still on the grid fades out
+##   (CrystalField.fade_out(): 0.2 s, at once under reduced motion and in
+##   high contrast; never a one-frame cut). The board refuses a rewind when
+##   `_history` does not match the session (the debug console resolved turns
+##   behind the board's back).
+##   CONTROLS: the HUD's RewindControl (any release before 0.7 s = one wave,
+##   hold 0.7 s = wave 1, or its "To wave 1" button, which needs no hold) and
+##   the rewind key (the same tap and hold; KeyBindings.REWIND, rebindable).
+##   A refused rewind says why on the status line and to the screen reader,
+##   also when a DISABLED rewind button is clicked or tapped (the control's
+##   `refused`). A hold never runs on by itself: when the window or the
+##   application loses focus the board cancels it (_notification), and the
+##   control drops a key press whose action is no longer pressed. Every
+##   rewind is
+##   announced ("Rewound to wave 2 of 5. Stamina 1 of 3."), and so is stamina
+##   that comes back (with the wave's result).
+##   LOOK AND SOUND: RewindLayer (src/ui/rewind_effect.gd) shows a faint
+##   colour split of the board's outlines and a few thin lines for 0.5 s,
+##   nothing under reduced motion or in high contrast; GameEvents.wave_rewound
+##   gives AudioManager its soft "rewind" sound and Haptics one soft pulse.
+##   The number of rewinds of the attempt goes to the result screen
+##   ("rewinds_used" in the navigate params).
 ##
 ## GameEvents emitted here: level_started, operator_placed, operator_removed,
 ## operator_rotated, placement_rejected, pulse_started, cascade_event (one per
-## replayed event), turn_finished, level_finished, navigate, announce,
-## ui_pressed, ui_focus_moved.
+## replayed event), turn_finished, level_finished, wave_rewound, navigate,
+## announce, ui_pressed, ui_focus_moved.
 ##
 ## INPUT
 ##   Pointer   tap a tray operator to arm it, tap an empty cell to place it;
@@ -53,7 +154,9 @@ extends Control
 ##   Keyboard  arrows (and W A S D) move the cell cursor; Tab goes grid ->
 ##             tray -> buttons -> info -> grid; 1-4 arm an operator; Enter /
 ##             Space place or select; R rotates; X / Delete removes; P pulses;
-##             H shows the hint; F5 restarts; Escape closes a dialog, disarms
+##             H shows the hint (again: more of it); B rewinds one wave
+##             (held: to wave 1, spec 15.19); F5 restarts; Escape
+##             closes a dialog, hides the hint, disarms
 ##             / deselects, and otherwise goes back to the level select
 ##             screen. These are the DEFAULT keys: the player can rebind them
 ##             (spec 15.9). The board only ever tests InputMap actions, and
@@ -74,10 +177,50 @@ extends Control
 ##   board or when another level is loaded. They never show the solution:
 ##   every cell comes from the player's own attempt.
 ##
+## CRYSTAL EFFECTS (spec 8.2 "Equilibrium Wave" / "Fragment", spec 7 level 25)
+##   A perfect turn floods the grid with light from the middle outwards and
+##   crystallizes it (CrystalLayer, MODE_PERFECT), and a crystal grows where
+##   each particle of the turn was collected; both fade out. When level 25
+##   (FINALE_LEVEL) is won, the grid crystallizes and stays so (MODE_FINALE)
+##   until the result screen opens; the board waits FINALE_END_SECONDS for
+##   it. The colour is ThemePalette.good() (UiStyle status.good). Reduced
+##   motion: no wave, no light and no particle crystals, only static facets
+##   (the finale's at once, held). High contrast: facets only, no glow.
+##   A Divider split reads as crystallize THEN shatter: a crystal in the
+##   input particle's colour forms on the cell (ParticleSpawner
+##   add_fragment()) while the fragments stay hidden, then, still inside the
+##   step's time after landing, the fragments appear wearing crystal facets
+##   for a moment (Particle.crystallize() with a delay) and the shards fly
+##   apart, each shard in one fragment's own colour (the Divider changes
+##   the type of odd outputs); not under reduced motion. Particle slides use
+##   Particle.travel_ease(), so Dense particles move heavier.
+##
+## ACCESSIBILITY (spec 14.1, 14.2)
+##   Every grid cell has a name and a non-empty description: an empty cell
+##   says how to place an operator, an operator how to select, rotate and
+##   remove it, a wall / source / collector what it does
+##   (GridCell.describe_role(): what a source emits and on the next wave,
+##   what a collector still needs). The keyboard cursor ring is
+##   cursor_ring_width() wide: UiStyle.BORDER_FOCUS, or
+##   BORDER_FOCUS_HIGH_CONTRAST in high contrast (style spec 5.2).
+##
+## WAVES AND TIME (spec 15.14)
+##   The WavePacer child (src/main/wave_pacer.gd) measures each wave's
+##   planning and replay time, drives the HUD's WaveIndicator and PulseTimer
+##   and, on a level with "auto_pulse", fires the pulse when the countdown
+##   runs out (start_pulse(), once per wave). Its clock is held while a
+##   dialog, the tutorial or the debug console is open. The times are UI
+##   state only: they go into the turn banner and its announcement, the
+##   resume state ("timing") and the "timing" param of &"level_complete".
+##
 ## The "Debug and test API" section below is for the debug overlay, the debug
 ## console and tests.
 
+## A visual hint appeared (true) or went away (false) (spec 15.17).
+signal hint_visibility_changed(visible: bool)
+
 const GameTypes := preload("res://src/systems/game_types.gd")
+const Names := preload("res://src/systems/names.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
 const GameSession := preload("res://src/systems/game_session.gd")
 const TurnResult := preload("res://src/systems/turn_result.gd")
@@ -95,6 +238,16 @@ const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const TutorialPlayer := preload("res://src/ui/tutorial_player.gd")
 const AttemptAnalysis := preload("res://src/systems/attempt_analysis.gd")
 const MistakePictogram := preload("res://src/ui/mistake_pictogram.gd")
+const Keycap := preload("res://src/ui/keycap.gd")
+const EntropyBackdrop := preload("res://src/ui/entropy_backdrop.gd")
+const WavePacer := preload("res://src/main/wave_pacer.gd")
+const HintPlanner := preload("res://src/systems/hint_planner.gd")
+const HintOverlay := preload("res://src/ui/hint_overlay.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
+const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
+const CrystalField := preload("res://src/ui/crystal_field.gd")
+const RewindStamina := preload("res://src/systems/rewind_stamina.gd")
+const RewindEffect := preload("res://src/ui/rewind_effect.gd")
 const GRID_CELL_SCENE: PackedScene = preload("res://src/grid/grid_cell.tscn")
 const HUD_SCENE: PackedScene = preload("res://src/ui/hud.tscn")
 
@@ -113,14 +266,34 @@ const DRAG_THRESHOLD: float = 20.0
 ## Pointer travel allowed during a long-press.
 const TAP_SLOP: float = 10.0
 const LONG_PRESS_SECONDS: float = 0.5
+## Room around the grid area (UiStyle.COMPACT_BOARD_MARGIN in the compact
+## layout, see board_margin()).
 const BOARD_MARGIN: float = 16.0
+## Room between the grid and the edge of its plate (BoardFrame), px.
+const FRAME_MARGIN: float = 10.0
 const MAX_CELL_SIZE: float = 104.0
 const MIN_CELL_SIZE: float = 12.0
 ## How long the result banner stays before the level-complete screen opens.
 const END_SECONDS: float = 1.7
 const END_SECONDS_REDUCED: float = 0.9
+## The last level: winning it crystallizes the grid (spec 7, level 25).
+const FINALE_LEVEL: int = 25
+## How long the board shows the finale before the result screen opens.
+const FINALE_END_SECONDS: float = CrystalField.FINALE_SECONDS + 0.8
+## Seconds the crystal facets of a Divider's fragments show (at most).
+const FRAGMENT_CRYSTAL_SECONDS: float = 0.3
+## Seconds a Divider's crystal forms before it shatters (at most); never
+## more than FRAGMENT_FORM_PART of the time left in the step after landing.
+const FRAGMENT_FORM_SECONDS: float = 0.15
+const FRAGMENT_FORM_PART: float = 0.45
+## Effect seconds the shards of a Divider split fly apart.
+const FRAGMENT_SHATTER_SECONDS: float = 0.4
 const BANNER_SECONDS: float = 2.6
 const SHAKE_SECONDS: float = 0.45
+## The end-of-level flash text: its size at font scale 1.0 and the smallest
+## size it is brought down to so that it fits the board.
+const FLASH_TEXT_PX: int = 52
+const FLASH_TEXT_MIN_PX: int = 20
 const MAX_PATH_SEGMENTS: int = 800
 
 const DIALOG_NONE: StringName = &""
@@ -147,8 +320,15 @@ var _grid: GridContainer = null
 var _path_layer: Control = null
 var _operator_layer: Control = null
 var _particle_layer: ParticleSpawner = null
+## Perfect-turn flood and level 25 finale over the grid.
+var _crystal: CrystalField = null
 var _overlay: Control = null
 var _hud: Hud = null
+## Chaos / order background behind everything (spec 15.13); hidden on
+## levels without entropy.
+var _backdrop: EntropyBackdrop = null
+## The plate the grid sits in (drawn by _draw_frame()).
+var _frame: Control = null
 var _banner_holder: CenterContainer = null
 var _banner: PanelContainer = null
 var _banner_label: Label = null
@@ -158,9 +338,15 @@ var _dialog: Control = null
 var _dialog_panel: PanelContainer = null
 var _dialog_title: Label = null
 var _dialog_text: Label = null
+## The dialog text as shown, with keys as keycaps; _dialog_text is its hidden
+## plain copy. _dialog_tokens is the text it was filled from.
+var _dialog_caps: RichTextLabel = null
+var _dialog_tokens: String = ""
 var _dialog_button: Button = null
 var _dialog_tutorial_button: Button = null
 var _tutorial: TutorialPlayer = null
+## Wave times and the auto-pulse countdown (spec 15.14).
+var _pacer: WavePacer = null
 
 # Grid.
 var _cells: Dictionary[Vector2i, GridCell] = {}
@@ -210,6 +396,9 @@ var _shown_delivered: PackedInt32Array = PackedInt32Array()
 var _shown_points: int = 0
 var _shown_multiplier: int = 1
 var _particle_cells: Dictionary[Vector2i, bool] = {}
+## Cells where a particle was collected during the turn being replayed (the
+## perfect-turn crystals grow there).
+var _turn_collect_cells: Dictionary[Vector2i, bool] = {}
 ## Operator layout at each resolved pulse (for get_resume_state()).
 var _history: Array = []
 
@@ -225,6 +414,18 @@ var _mistakes: Array[Dictionary] = []
 var _mistakes_level: int = 0
 var _show_mistakes: bool = true
 
+## True while a visual hint is drawn (spec 15.17). The WavePacer holds the
+## auto-pulse countdown while it is.
+var hint_visible: bool = false
+# The visual hint: the overlay node, the plan it shows, the tier shown
+# (HintPlanner.TIER_NONE = hidden), and the turn and most specific tier the
+# player has asked for on that turn.
+var _hint: HintOverlay = null
+var _hint_plan: Dictionary = {}
+var _hint_tier: int = HintPlanner.TIER_NONE
+var _hint_turn: int = -1
+var _hint_max_tier: int = HintPlanner.TIER_NONE
+
 # Banner / flash / shake timers.
 var _banner_left: float = 0.0
 var _flash_left: float = 0.0
@@ -232,6 +433,20 @@ var _flash_total: float = 1.0
 var _flash_color: Color = Color.WHITE
 var _shake_left: float = 0.0
 var _shake_offset: Vector2 = Vector2.ZERO
+
+## Rewind (spec 15.19). The live stamina (LevelManager's; the board's own
+## without one).
+var _stamina: RewindStamina = null
+## One entry per `_history` entry: the hint state while that wave was being
+## planned, at the moment its pulse was fired (_hint_mark()).
+var _rewind_marks: Array[Dictionary] = []
+var _rewind_fx: RewindEffect = null
+## "Stamina back: 2 of 3." waiting for the announcement of the wave's result.
+var _stamina_note: String = ""
+## The rewind key is down and its press was given to the Rewind button.
+var _rewind_key_down: bool = false
+## What the HUD's rewind buttons were last told (wave, waves, planning 0/1).
+var _rewind_state: Vector3i = Vector3i(-1, -1, -1)
 
 # Key names for the hints, from the current bindings (_refresh_key_texts()).
 # "" = the action has no key.
@@ -270,8 +485,13 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	focus_mode = Control.FOCUS_NONE
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	# The UiStyle Theme (Main gives it too; this keeps the board's look the
+	# same when it runs without Main, as in the smoke tests).
+	theme = UiStyle.theme()
 	_build_ui()
 	_built = true
+	_stamina = _find_stamina()
+	_hud.bind_rewind(_stamina)
 	ThemePalette.connect_changed(_on_setting_changed)
 	_bindings = KeyBindings.active()
 	_bindings.changed.connect(_on_key_bindings_changed)
@@ -299,6 +519,12 @@ func _exit_tree() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_RESIZED and _built:
 		_layout()
+	elif what == NOTIFICATION_WM_WINDOW_FOCUS_OUT or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		# The rewind key's release would be lost while the window is away: a
+		# hold must not run on to "wave 1" by itself (spec 15.19).
+		_rewind_key_down = false
+		if _hud != null and _hud.rewind_control != null:
+			_hud.rewind_control.cancel_press()
 
 
 ## Main's "back" protocol (Escape, Android back, browser back). Returns true
@@ -310,6 +536,10 @@ func handle_back() -> bool:
 		return false
 	if _dialog_mode != DIALOG_NONE:
 		_close_dialog()
+		return true
+	if hide_hint():
+		_announce("Hint hidden.")
+		_focus_cursor()
 		return true
 	if _replaying:
 		skip_replay()
@@ -372,6 +602,15 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 	_grid_size = level.grid_size
 	_build_grid()
 	var resumed: bool = _restore(resume)
+	if _stamina == null:
+		_stamina = _find_stamina()
+	# A resumed playthrough continues its attempt; anything else is a new one
+	# (spec 15.19: only the rewind count starts again; the furthest-wave mark
+	# is kept per level for the whole launch).
+	if resumed:
+		_stamina.resume_attempt(level_number, session.turn_index)
+	else:
+		_stamina.begin_attempt(level_number)
 	session.operators_changed.connect(_on_operators_changed)
 	_cursor = _default_cursor()
 
@@ -384,18 +623,21 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 	_layout()
 	_sync_operator_views(false)
 	_refresh_hud()
+	_pacer.level_loaded(session, level, resume.get("timing") if resumed else null)
+	_refresh_rewind(true)
 	_hud.set_mistakes_available(not _mistakes.is_empty(), _show_mistakes)
+	_refresh_hint_note()
 	_link_tab_order()
 	_mark_preview_dirty()
 	_update_all_cell_a11y()
 	accessibility_name = "Game board, level %d: %s" % [level.number, level.name]
 	accessibility_description = _board_description()
 	_set_status(_plan_status())
-	_announce("Level %d: %s. Turn %d of %d." % [level.number, level.name, session.turn_index + 1, session.turns_total])
+	_announce("Level %d: %s. Wave %d of %d." % [level.number, level.name, session.turn_index + 1, session.turns_total])
 	if show_intro and not resumed and open_tutorial():
 		pass
 	elif show_intro and not resumed and not level.intro.strip_edges().is_empty():
-		_show_dialog(DIALOG_INTRO, "Level %d: %s" % [level.number, level.name], KeyBindings.active().expand(level.intro), "Start")
+		_show_dialog(DIALOG_INTRO, "Level %d: %s" % [level.number, level.name], KeyBindings.active().expand(level.intro), "Start", level.intro.strip_edges())
 	else:
 		_focus_cursor()
 	return true
@@ -411,6 +653,7 @@ func open_tutorial(step: int = 0) -> bool:
 	if _dialog_mode == DIALOG_ERROR:
 		return false
 	_cancel_pointer()
+	hide_hint()
 	_dialog.visible = false
 	_dialog_mode = DIALOG_TUTORIAL
 	var targets: Dictionary[StringName, Control] = {
@@ -448,9 +691,11 @@ func start_pulse() -> bool:
 		return false
 	_close_dialog()
 	_cancel_pointer()
+	hide_hint()
 	if session.phase == GameSession.PHASE_RESOLVED:
 		session.begin_plan()
 	_history.append(_layout_snapshot())
+	_rewind_marks.append(_hint_mark())
 	_shown_delivered = _delivered_now()
 	var turn: int = session.turn_index
 	var emitted: int = 0
@@ -460,13 +705,20 @@ func start_pulse() -> bool:
 	var result: TurnResult = session.resolve_pulse()
 	if result == null:
 		_history.pop_back()
+		_rewind_marks.pop_back()
 		return false
+	# Stamina comes back for a wave further than any of this level before in
+	# this launch (spec 15.19); it is said with the wave's result.
+	if _stamina.note_wave_resolved(session.turn_index):
+		_stamina_note = "Stamina back: %s." % _stamina.count_text()
 	var events: GameEventsScript = _events()
 	if events != null:
 		events.pulse_started.emit(turn)
-	_announce("Pulse started. Turn %d of %d. %d particle%s enter the grid." % [
+	_pacer.pulse_started()
+	_announce("Pulse started. Wave %d of %d. %d particle%s enter the grid." % [
 		turn + 1, session.turns_total, emitted, "" if emitted == 1 else "s"])
 	_begin_replay(result)
+	_refresh_rewind()
 	return true
 
 
@@ -558,6 +810,18 @@ func play_solution_step() -> bool:
 	else:
 		_set_status("Solution step failed: %s" % session.last_action_error, true)
 	return ok
+
+
+## True on the last level (FINALE_LEVEL), whose win crystallizes the grid.
+func is_finale() -> bool:
+	return level != null and level.number == FINALE_LEVEL
+
+
+## The grid-wide crystal effect: CrystalField.get_state() ({mode: &"" |
+## &"perfect" | &"finale", progress, reduced, high_contrast, color,
+## flood_alpha, facet_alpha}).
+func get_crystal_state() -> Dictionary:
+	return _crystal.get_state() if _crystal != null else {"mode": CrystalField.MODE_NONE}
 
 
 ## Shows / hides the dotted predicted-path lines (on by default).
@@ -796,15 +1060,73 @@ func move_operator_to(from: Vector2i, to: Vector2i) -> bool:
 	return true
 
 
-## Opens the hint panel.
-func show_hint() -> void:
-	if level == null or _replaying or _ending:
-		return
-	var text: String = KeyBindings.active().expand(level.hint.strip_edges())
-	if text.is_empty():
-		text = "There is no hint for this level."
-	_show_dialog(DIALOG_HINT, "Hint", text, "Got it")
-	_announce("Hint: %s" % text)
+## Shows the visual hint for the turn being planned, or one tier more of the
+## hint already shown (spec 15.17, see VISUAL HINT above). After the exact
+## tier a press moves the keyboard cursor to the hinted cell. Returns the
+## tier now shown (HintPlanner.TIER_*; TIER_NONE when there is no hint).
+## Free: it only counts GameSession.hints_used.
+func show_hint() -> int:
+	if level == null or session == null or session.is_finished or _replaying or _ending:
+		return HintPlanner.TIER_NONE
+	if _dialog_mode != DIALOG_NONE:
+		return _hint_tier
+	var turn: int = session.turn_index
+	if _hint_turn != turn:
+		_hint_turn = turn
+		_hint_max_tier = HintPlanner.TIER_NONE
+	if _hint_tier == HintPlanner.TIER_EXACT and not _hint_plan.is_empty():
+		# Already as specific as it gets: take the cursor there.
+		var top: Dictionary = _hint_plan.get("top", {})
+		if not top.is_empty():
+			_cursor = top["pos"]
+			_focus_cursor()
+			_overlay.queue_redraw()
+		_announce(HintPlanner.describe(_hint_plan, _hint_tier))
+		return _hint_tier
+	if _hint_tier == HintPlanner.TIER_NONE or _hint_plan.is_empty():
+		_hint_plan = HintPlanner.plan(session)
+	var tier: int = HintPlanner.first_tier(_hint_plan)
+	var solved: bool = tier == HintPlanner.TIER_SOLVED or tier == HintPlanner.TIER_NONE or tier == HintPlanner.TIER_LOST
+	if not solved:
+		var from: int = _hint_tier if _hint_tier != HintPlanner.TIER_NONE else _hint_max_tier
+		if from != HintPlanner.TIER_NONE and from != HintPlanner.TIER_SOLVED and from != HintPlanner.TIER_LOST:
+			tier = maxi(tier, HintPlanner.next_tier(_hint_plan, from))
+	if tier == HintPlanner.TIER_NONE:
+		_hint_plan = {}
+		_set_hint_tier(HintPlanner.TIER_NONE)
+		_announce("No hint for this turn.")
+		return tier
+	session.note_hint_used()
+	if tier != HintPlanner.TIER_SOLVED and tier != HintPlanner.TIER_LOST:
+		_hint_max_tier = maxi(_hint_max_tier, tier)
+	_set_hint_tier(tier)
+	_announce(HintPlanner.describe(_hint_plan, tier))
+	return tier
+
+
+## Hides the visual hint. Returns true when one was shown.
+func hide_hint() -> bool:
+	if _hint_tier == HintPlanner.TIER_NONE:
+		return false
+	_hint_plan = {}
+	_set_hint_tier(HintPlanner.TIER_NONE)
+	return true
+
+
+## True while a visual hint is drawn on the board.
+func is_hint_visible() -> bool:
+	return hint_visible
+
+
+## The hint shown, for tests and debug tools: {plan: HintPlanner.plan(),
+## tier: int} ({} plan and TIER_NONE while hidden).
+func get_hint() -> Dictionary:
+	return {"plan": _hint_plan, "tier": _hint_tier}
+
+
+## The overlay node that draws the hint (tests).
+func get_hint_overlay() -> HintOverlay:
+	return _hint
 
 
 ## True while the tutorial or the intro, hint or error panel is open.
@@ -829,7 +1151,122 @@ func get_resume_state() -> Dictionary:
 	if not _mistakes.is_empty():
 		state["mistakes"] = _mistakes_as_data()
 		state["mistakes_shown"] = _show_mistakes
+	state["timing"] = _pacer.resume_data()
+	# The hint state of every fired wave and of the wave being planned, so a
+	# rewind after Settings still puts it back (spec 15.19).
+	state["rewind_marks"] = _rewind_marks.duplicate(true)
+	state["hint_mark"] = _hint_mark()
 	return state
+
+
+# ----------------------------------------------------------------------------
+# Rewind and stamina (spec 15.19)
+# ----------------------------------------------------------------------------
+
+## The rewind stamina this board uses (LevelManager.rewind_stamina; its own
+## when there is no LevelManager).
+func get_stamina() -> RewindStamina:
+	return _stamina
+
+
+## Rewinds done in this attempt of the level.
+func get_rewinds_used() -> int:
+	return _stamina.rewinds_used if _stamina != null else 0
+
+
+## Why a rewind is not possible right now: RewindStamina.REASON_NONE when it
+## is, else REASON_NOT_PLANNING (replay, end, a dialog, no level),
+## REASON_FIRST_WAVE or REASON_NO_STAMINA. `to_first` = back to wave 1.
+func rewind_refusal(to_first: bool = false) -> StringName:
+	if _stamina == null or session == null:
+		return RewindStamina.REASON_NOT_PLANNING
+	return _stamina.refusal(to_first, session.turn_index, _rewind_planning())
+
+
+## What rewind(to_first) costs now: RewindStamina.cost() for the wave being
+## planned (on wave 2, "to wave 1" is one wave back and costs the same).
+func rewind_cost(to_first: bool = false) -> int:
+	return RewindStamina.cost(to_first, session.turn_index if session != null else -1)
+
+
+## True when rewind(to_first) would work now.
+func can_rewind(to_first: bool = false) -> bool:
+	return rewind_refusal(to_first) == RewindStamina.REASON_NONE
+
+
+## Goes back to the planning of the previous wave, or of wave 1 with
+## `to_first`, with the operators as they were when that wave was fired, and
+## pays for it with stamina (see REWIND AND STAMINA in the header). Returns
+## false, changes nothing and says why (status line and screen reader) when
+## it is refused.
+func rewind(to_first: bool = false) -> bool:
+	var reason: StringName = rewind_refusal(to_first)
+	if reason != RewindStamina.REASON_NONE:
+		_say_rewind_refused(reason, to_first)
+		return false
+	var target: int = 0 if to_first else session.turn_index - 1
+	var fresh: GameSession = _rebuild_session(target)
+	if fresh == null:
+		_set_status("Rewind failed: the earlier waves could not be played again.", true)
+		_announce("Rewind failed. Nothing was changed.")
+		return false
+	if not _stamina.spend(to_first, session.turn_index):
+		return false
+	var mark: Dictionary = _rewind_marks[target]
+	fresh.hints_used = int(mark.get("hints_used", 0))
+
+	# The old session, and with it everything the undone waves earned, goes.
+	_cancel_pointer()
+	hide_hint()
+	_release_session()
+	session = fresh
+	session.operators_changed.connect(_on_operators_changed)
+	var events: GameEventsScript = _events()
+	if events != null:
+		events.current_session = session
+	_history.resize(target)
+	_rewind_marks.resize(target)
+	_hint_turn = int(mark.get("hint_turn", -1))
+	_hint_max_tier = int(mark.get("hint_max_tier", HintPlanner.TIER_NONE))
+	_stamina_note = ""
+	_shown_points = 0
+	_shown_multiplier = 1
+	_shown_delivered = _delivered_now()
+	_turn_collect_cells.clear()
+	_banner_left = 0.0
+	_banner_holder.visible = false
+	# A perfect turn's flood fades out; it is never cut in one frame (at once
+	# only under reduced motion and in high contrast, where it has no fill).
+	_crystal.fade_out()
+	_particle_layer.clear(true)
+	if _selected != NO_CELL and session.get_operator(_selected) == null:
+		_selected = NO_CELL
+
+	# Every view from the new session.
+	_sync_operator_views(false)
+	_refresh_hud()
+	_pacer.rewound(session)
+	_refresh_selection()
+	_mark_preview_dirty()
+	_update_all_cell_a11y()
+	accessibility_description = _board_description()
+	_path_layer.queue_redraw()
+	_overlay.queue_redraw()
+	_refresh_rewind(true)
+	var text: String = "Rewound to wave %d of %d. %s" % [session.turn_index + 1, session.turns_total, _stamina.spoken()]
+	_set_status(text)
+	_announce(text)
+	if events != null:
+		events.wave_rewound.emit(target, to_first)
+	_play_rewind_effect()
+	if is_inside_tree() and get_viewport().gui_get_focus_owner() == null:
+		_focus_cursor()
+	return true
+
+
+## The rewind effect layer (tests).
+func get_rewind_effect() -> RewindEffect:
+	return _rewind_fx
 
 
 ## The mistake markers that apply to `turn` (1-based; -1 = the turn being
@@ -902,6 +1339,15 @@ static func clean_mistakes(value: Variant) -> Array[Dictionary]:
 # ----------------------------------------------------------------------------
 
 func _build_ui() -> void:
+	_backdrop = EntropyBackdrop.new()  # first child: drawn behind everything
+	add_child(_backdrop)
+	_frame = Control.new()
+	_frame.name = "BoardFrame"
+	_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_frame.draw.connect(_draw_frame)
+	add_child(_frame)
+	_frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
 	_grid = GridContainer.new()
 	_grid.name = "GridContainer"
 	_grid.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -914,13 +1360,20 @@ func _build_ui() -> void:
 	_path_layer = _make_layer("PathLayer")
 	_path_layer.draw.connect(_draw_paths)
 	_operator_layer = _make_layer("OperatorLayer")
+	_crystal = CrystalField.new()
+	_crystal.name = "CrystalLayer"
+	add_child(_crystal)
 
 	_particle_layer = ParticleSpawner.new()
 	_particle_layer.name = "ParticleLayer"
 	add_child(_particle_layer)
 
+	_rewind_fx = RewindEffect.new()  # over the particles, under the cursor
+	add_child(_rewind_fx)
+
 	_overlay = _make_layer("Overlay")
 	_overlay.draw.connect(_draw_overlay)
+	_build_hint()  # drawn under the cursor, over the operators (spec 15.17)
 
 	_hud = HUD_SCENE.instantiate() as Hud
 	_hud.name = "HUD"
@@ -934,7 +1387,13 @@ func _build_ui() -> void:
 	_hud.rotate_pressed.connect(_on_rotate_pressed)
 	_hud.remove_pressed.connect(_on_remove_pressed)
 	_hud.mistakes_toggled.connect(_on_mistakes_toggled)
+	_hud.rewind_control.rewind_requested.connect(_on_rewind_requested)
+	_hud.rewind_control.refused.connect(_on_rewind_refused)
 	_wire_focus_sounds(_hud)
+	_pacer = WavePacer.new()
+	_pacer.name = "WavePacer"
+	add_child(_pacer)
+	_pacer.attach(self, _hud.wave_indicator, _hud.pulse_timer)
 
 	_banner_holder = CenterContainer.new()
 	_banner_holder.name = "Banner"
@@ -943,7 +1402,7 @@ func _build_ui() -> void:
 	add_child(_banner_holder)
 	_banner = PanelContainer.new()
 	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ThemePalette.style_panel(_banner)
+	_banner.add_theme_stylebox_override(&"panel", UiStyle.panel_box(&"note"))
 	_banner_holder.add_child(_banner)
 	_banner_label = ThemePalette.make_label("", 20)
 	_banner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -961,10 +1420,8 @@ func _build_ui() -> void:
 	_flash_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_flash_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_flash_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_flash_label.add_theme_constant_override(&"outline_size", 10)
-	_flash_label.add_theme_color_override(&"font_outline_color", Color.BLACK)
+	_flash_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_flash.add_child(_flash_label)
-	_flash_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	_dialog = Control.new()
 	_dialog.name = "Dialog"
@@ -976,7 +1433,7 @@ func _build_ui() -> void:
 	var dim: ColorRect = ColorRect.new()
 	dim.name = "Dim"
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	dim.color = Color(0.0, 0.0, 0.0, 0.6)
+	dim.color = Color(UiStyle.color(&"bg.base"), 0.72)
 	_dialog.add_child(dim)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var center: CenterContainer = CenterContainer.new()
@@ -998,7 +1455,11 @@ func _build_ui() -> void:
 	_dialog_text = ThemePalette.make_label("", 18)
 	_dialog_text.name = "Text"
 	_dialog_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_dialog_text.visible = false
 	column.add_child(_dialog_text)
+	_dialog_caps = Keycap.make_rich_label(18)
+	_dialog_caps.name = "TextCaps"
+	column.add_child(_dialog_caps)
 	_dialog_button = ThemePalette.make_button("OK", "", "", 20, ThemePalette.good())
 	_dialog_button.name = "Button"
 	_dialog_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -1156,16 +1617,18 @@ func _layout() -> void:
 		return
 	var total: Vector2 = size
 	if _tutorial != null:
-		_tutorial.right_margin = Hud.panel_width_for(total.x) + 16.0
+		_tutorial.right_margin = Hud.reserved_width_for(total)
 	if _dialog_text != null:
 		_dialog_text.custom_minimum_size = Vector2(clampf(total.x - 120.0, 200.0, 560.0), 0.0)
 		_dialog_title.custom_minimum_size = _dialog_text.custom_minimum_size
+		_dialog_caps.custom_minimum_size = _dialog_text.custom_minimum_size
 	if _grid_size.x <= 0 or _grid_size.y <= 0:
 		return
-	var panel: float = Hud.panel_width_for(total.x) + 16.0
+	var panel: float = Hud.reserved_width_for(total)
+	var margin: float = board_margin()
 	var area: Rect2 = Rect2(
-		BOARD_MARGIN, BOARD_MARGIN,
-		maxf(40.0, total.x - panel - BOARD_MARGIN * 2.0), maxf(40.0, total.y - BOARD_MARGIN * 2.0))
+		margin, margin,
+		maxf(40.0, total.x - panel - margin * 2.0), maxf(40.0, total.y - margin * 2.0))
 	var fit: float = floorf(minf(area.size.x / float(_grid_size.x), area.size.y / float(_grid_size.y)))
 	_cell_size = clampf(fit, MIN_CELL_SIZE, MAX_CELL_SIZE)
 	var pixels: Vector2 = Vector2(_grid_size) * _cell_size
@@ -1178,9 +1641,20 @@ func _layout() -> void:
 		_place_view(_op_views[pos])
 	_particle_layer.set_cell_size(_cell_size)
 	_place_layers()
-	_banner_holder.position = Vector2(_origin.x, _origin.y + 6.0)
-	_banner_holder.size = Vector2(pixels.x, 0.0)
+	if _hint != null and _hint.is_showing():
+		_tell_hint_board()
+	_place_banner()
+	if _flash.visible:
+		_place_flash_label()
+	_frame.queue_redraw()
 	queue_redraw()
+
+
+## The room around the grid area: BOARD_MARGIN, or
+## UiStyle.COMPACT_BOARD_MARGIN on a screen smaller than 1280x720 (the
+## compact layout, spec 15.16), so the 12-row grid keeps 44 px cells at 540.
+func board_margin() -> float:
+	return UiStyle.compact_or(size, BOARD_MARGIN, UiStyle.COMPACT_BOARD_MARGIN)
 
 
 func _place_layers() -> void:
@@ -1188,10 +1662,11 @@ func _place_layers() -> void:
 	var at: Vector2 = _origin + _shake_offset
 	_grid.position = at
 	_grid.size = pixels
-	for layer: Control in [_path_layer, _operator_layer, _overlay]:
+	for layer: Control in [_path_layer, _operator_layer, _crystal, _rewind_fx, _overlay]:
 		layer.position = at
 		layer.size = pixels
 		layer.queue_redraw()
+	_crystal.cell_size = _cell_size
 	_particle_layer.position = at
 
 
@@ -1220,6 +1695,53 @@ func _cell_at_local(local: Vector2) -> Vector2i:
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), ThemePalette.background(), true)
+
+
+## The plate of the board (BoardFrame): a chamfered near-black panel around
+## the grid with a rim and one tick per column (top and bottom) and per row
+## (left and right) on its margin. Static; no glow.
+func _draw_frame() -> void:
+	if _grid_size.x <= 0 or _grid_size.y <= 0 or _cell_size <= 0.0:
+		return
+	var pixels: Vector2 = Vector2(_grid_size) * _cell_size
+	var margin: float = minf(FRAME_MARGIN, maxf(2.0, minf(_origin.x, _origin.y) - 2.0))
+	var plate: Rect2 = Rect2(_origin, pixels).grow(margin)
+	var hc: bool = UiStyle.high_contrast()
+	var rim: Color = UiStyle.color(&"line.board")
+	var box: ChamferStyleBox = UiStyle.box(UiStyle.color(&"surface.panel"), rim,
+		UiStyle.BORDER_CONTROL if hc else UiStyle.BORDER_SUBTLE, UiStyle.CUT_L, 0.0, 0.0, ChamferStyleBox.CORNERS_DIAGONAL)
+	box.draw(_frame.get_canvas_item(), plate)
+	if margin < 6.0:
+		return
+	var tick: float = minf(4.0, margin * 0.45)
+	var tick_color: Color = Color(rim, 0.9 if hc else 0.8)
+	var points: PackedVector2Array = PackedVector2Array()
+	for column: int in _grid_size.x:
+		var x: float = _origin.x + (float(column) + 0.5) * _cell_size
+		points.append_array([Vector2(x, plate.position.y + 2.0), Vector2(x, plate.position.y + 2.0 + tick)])
+		points.append_array([Vector2(x, plate.end.y - 2.0), Vector2(x, plate.end.y - 2.0 - tick)])
+	for row: int in _grid_size.y:
+		var y: float = _origin.y + (float(row) + 0.5) * _cell_size
+		points.append_array([Vector2(plate.position.x + 2.0, y), Vector2(plate.position.x + 2.0 + tick, y)])
+		points.append_array([Vector2(plate.end.x - 2.0, y), Vector2(plate.end.x - 2.0 - tick, y)])
+	_frame.draw_multiline(points, tick_color, 2.0 if hc else 1.0)
+
+
+## The faint "+" socket marks where four cells meet (PathLayer, under the
+## predicted paths). None on small cells.
+func _draw_sockets(layer: Control) -> void:
+	var cell: float = _cell_size
+	if cell < 28.0:
+		return
+	var arm: float = clampf(cell * 0.06, 2.0, 5.0)
+	var color: Color = Color(UiStyle.color(&"line.board"), 1.0 if UiStyle.high_contrast() else 0.9)
+	var points: PackedVector2Array = PackedVector2Array()
+	for column: int in range(1, _grid_size.x):
+		for row: int in range(1, _grid_size.y):
+			var at: Vector2 = Vector2(float(column), float(row)) * cell
+			points.append_array([at - Vector2(arm, 0.0), at + Vector2(arm, 0.0), at - Vector2(0.0, arm), at + Vector2(0.0, arm)])
+	if not points.is_empty():
+		layer.draw_multiline(points, color, 1.0)
 
 
 # ----------------------------------------------------------------------------
@@ -1292,6 +1814,9 @@ func _stop_everything() -> void:
 	_selected = NO_CELL
 	_hover = NO_CELL
 	_history.clear()
+	_rewind_marks.clear()
+	_stamina_note = ""
+	_rewind_key_down = false
 	_shown_points = 0
 	_shown_multiplier = 1
 	_banner_left = 0.0
@@ -1299,14 +1824,22 @@ func _stop_everything() -> void:
 	_shake_left = 0.0
 	_shake_offset = Vector2.ZERO
 	_preview_dirty = false
+	hide_hint()
+	_hint_turn = -1
+	_hint_max_tier = HintPlanner.TIER_NONE
+	if _pacer != null:
+		_pacer.stop()
 	if _built:
 		_banner_holder.visible = false
 		_flash.visible = false
+		_crystal.stop()
 		_grid.modulate = Color.WHITE
 		_operator_layer.modulate = Color.WHITE
 		_dialog.visible = false
 		_dialog_mode = DIALOG_NONE
 		_tutorial.close()
+		_rewind_fx.stop()
+		_hud.rewind_control.cancel_press()
 
 
 func _delivered_now() -> PackedInt32Array:
@@ -1327,9 +1860,12 @@ func _layout_snapshot() -> Array:
 	return layout
 
 
-func _apply_layout(layout: Array) -> void:
-	for op: OperatorBase in session.operators_placed():
-		session.remove_operator(op.pos)
+## Makes the operators of `to` (the board's session when null) those of
+## `layout` (a _layout_snapshot()).
+func _apply_layout(layout: Array, to: GameSession = null) -> void:
+	var target: GameSession = to if to != null else session
+	for op: OperatorBase in target.operators_placed():
+		target.remove_operator(op.pos)
 	for entry: Variant in layout:
 		if not entry is Dictionary:
 			continue
@@ -1338,7 +1874,133 @@ func _apply_layout(layout: Array) -> void:
 		var pos: Variant = data.get("pos")
 		var dir: Variant = data.get("dir")
 		if type is int and pos is Vector2i and dir is Vector2i:
-			session.place_operator(type, pos, dir)
+			target.place_operator(type, pos, dir)
+
+
+## The hint state of the wave being planned, as plain data: {hints_used,
+## hint_turn, hint_max_tier}. Recorded when the wave is fired (and in the
+## resume state), put back by a rewind to that wave (spec 15.19).
+func _hint_mark() -> Dictionary:
+	return {
+		"hints_used": session.hints_used if session != null else 0,
+		"hint_turn": _hint_turn,
+		"hint_max_tier": _hint_max_tier,
+	}
+
+
+## A safe copy of a _hint_mark() from outside data.
+static func _clean_mark(value: Variant) -> Dictionary:
+	var clean: Dictionary = {"hints_used": 0, "hint_turn": -1, "hint_max_tier": HintPlanner.TIER_NONE}
+	if value is Dictionary:
+		var given: Dictionary = value
+		for key: String in clean.keys():
+			var entry: Variant = given.get(key)
+			if entry is int or entry is float:
+				clean[key] = int(entry)
+		clean["hints_used"] = maxi(0, int(clean["hints_used"]))
+	return clean
+
+
+## A new GameSession of this level in the state of planning wave `target`
+## (0-based) of this playthrough: the first `target` recorded layouts
+## resolved in order, then the layout of wave `target` on the grid. Null when
+## the recorded waves cannot be played again (they never should not: the
+## simulation is deterministic). The board's session is not touched.
+func _rebuild_session(target: int) -> GameSession:
+	if session == null or level == null or target < 0 or target >= _history.size():
+		return null
+	var fresh: GameSession = GameSession.create(level)
+	if fresh == null:
+		return null
+	fresh.god_mode = session.god_mode
+	fresh.ignore_stock = session.ignore_stock
+	for index: int in target:
+		var past: Array = _history[index]
+		fresh.begin_plan()
+		_apply_layout(past, fresh)
+		if fresh.resolve_pulse() == null or fresh.is_finished:
+			return null
+	fresh.begin_plan()
+	var now: Array = _history[target]
+	_apply_layout(now, fresh)
+	return fresh
+
+
+## True while the board can rewind at all: a wave is being planned, nothing
+## covers the board, and the recorded layouts match the session.
+func _rewind_planning() -> bool:
+	return (session != null and _can_edit() and _history.size() == session.turn_index
+		and _rewind_marks.size() == _history.size())
+
+
+## Tells the HUD's rewind buttons the wave and whether a rewind can happen
+## (only when that changed, or with `force`).
+func _refresh_rewind(force: bool = false) -> void:
+	if _hud == null:
+		return
+	var index: int = session.turn_index if session != null else 0
+	var total: int = session.turns_total if session != null else 0
+	var planning: bool = _rewind_planning()
+	var state: Vector3i = Vector3i(index, total, 1 if planning else 0)
+	if state == _rewind_state and not force:
+		return
+	_rewind_state = state
+	_hud.set_rewind_state(index, total, planning)
+
+
+func _find_stamina() -> RewindStamina:
+	var levels: LevelsScript = _levels()
+	if levels != null and levels.rewind_stamina != null:
+		return levels.rewind_stamina
+	return RewindStamina.new()
+
+
+func _say_rewind_refused(reason: StringName, to_first: bool) -> void:
+	var text: String = ""
+	if _stamina != null:
+		text = _stamina.refusal_text(reason, to_first, session.turn_index if session != null else -1)
+	if text.is_empty():
+		return
+	_set_status(text, true)
+	_announce(text)
+
+
+func _on_rewind_requested(to_first: bool) -> void:
+	rewind(to_first)
+
+
+func _on_rewind_refused(to_first: bool) -> void:
+	_say_rewind_refused(rewind_refusal(to_first), to_first)
+
+
+## The soft "tape pulled back" look over the board and its pieces (nothing
+## under reduced motion or in high contrast: RewindEffect.allowed()).
+func _play_rewind_effect() -> void:
+	var rects: Array[Rect2] = []
+	for pos: Vector2i in _piece_cells():
+		rects.append(_cell_rect(pos).grow(-2.0))
+	_rewind_fx.play(Rect2(Vector2.ZERO, Vector2(_grid_size) * _cell_size), rects)
+
+
+## The rewind key (spec 15.19): going down it starts the Rewind button's tap
+## or hold, coming up it ends it. Returns true when the event was used.
+func _rewind_key_input(event: InputEvent) -> bool:
+	if not InputMap.has_action(KeyBindings.REWIND) or _hud == null:
+		return false
+	if _rewind_key_down and event.is_action_released(KeyBindings.REWIND):
+		_rewind_key_down = false
+		_hud.rewind_control.press_end()
+		return true
+	if event.is_echo() or not event.is_action_pressed(KeyBindings.REWIND):
+		return false
+	if session == null or _dialog_mode != DIALOG_NONE:
+		return false
+	var reason: StringName = rewind_refusal(false)
+	if reason != RewindStamina.REASON_NONE:
+		_say_rewind_refused(reason, false)
+	elif _hud.rewind_control.press_begin(true):
+		_rewind_key_down = true
+	return true
 
 
 ## Replays an earlier playthrough from get_resume_state(). Returns true when
@@ -1352,6 +2014,8 @@ func _restore(resume: Dictionary) -> bool:
 	if not (number is int) or int(number) != level_number or not (turns is Array) or not (current is Array):
 		return false
 	var layouts: Array = turns
+	var marks: Variant = resume.get("rewind_marks", [])
+	var mark_list: Array = marks if marks is Array else []
 	for layout: Variant in layouts:
 		if not (layout is Array) or session.is_finished:
 			break
@@ -1359,15 +2023,25 @@ func _restore(resume: Dictionary) -> bool:
 		var past: Array = layout
 		_apply_layout(past)
 		_history.append(_layout_snapshot())
+		var at: int = _rewind_marks.size()
+		_rewind_marks.append(_clean_mark(mark_list[at] if at < mark_list.size() else null))
 		session.resolve_pulse()
 	if session.is_finished:
 		# A finished level cannot be continued: start it again instead.
 		session = GameSession.create(level)
 		_history.clear()
+		_rewind_marks.clear()
 		return false
 	session.begin_plan()
 	var now: Array = current
 	_apply_layout(now)
+	# The hint state of the wave being planned (spec 15.19: a rewind after
+	# Settings puts back what was recorded before it).
+	if resume.has("hint_mark"):
+		var mark: Dictionary = _clean_mark(resume.get("hint_mark"))
+		session.hints_used = int(mark["hints_used"])
+		_hint_turn = int(mark["hint_turn"])
+		_hint_max_tier = int(mark["hint_max_tier"])
 	return true
 
 
@@ -1413,7 +2087,7 @@ func _plan_status() -> String:
 	if session.operators_unused() > 0:
 		var keys: String = "" if _key_select.is_empty() else " (keys %s)" % _key_select
 		return "Pick an operator%s, place it, then press Pulse." % keys
-	return "Press Pulse to run the turn."
+	return "Press Pulse to send this wave."
 
 
 ## " or press R" for a key name, "" for an action without a key.
@@ -1439,6 +2113,7 @@ func _on_key_bindings_changed(_action: StringName) -> void:
 	_refresh_key_texts()
 	if _hud != null:
 		_hud.refresh_key_hints()
+	_refresh_hint_note()
 	if session == null:
 		return
 	accessibility_description = _board_description()
@@ -1461,6 +2136,7 @@ func _on_operators_changed() -> void:
 	_sync_operator_views(true)
 	_refresh_stock()
 	_mark_preview_dirty()
+	_recompute_hint()
 	_update_all_cell_a11y()
 	_refresh_selection()
 
@@ -1530,11 +2206,12 @@ func _refresh_zones(delivered: PackedInt32Array) -> void:
 
 
 func _refresh_turn_info() -> void:
-	var shown_turn: int = session.turn_index + 1
+	# The turn itself is the HUD's WaveIndicator, which the WavePacer drives.
 	if session.is_finished:
-		shown_turn = session.turn_index
-	_hud.set_turn(maxi(1, shown_turn), session.turns_total)
-	_hud.wave_preview.set_wave(session.get_wave_preview())
+		_hud.wave_preview.set_wave([], "Waves", "No more waves.")
+	else:
+		_hud.wave_preview.set_wave(session.get_wave_preview())
+	_hud.set_required_combos(level.required_combos, session.combo_ids_triggered)
 	var wave_turn: int = session.turn_index
 	if session.god_mode and session.turns_total > 0:
 		wave_turn = session.turn_index % session.turns_total
@@ -1559,6 +2236,7 @@ func _refresh_hud() -> void:
 	_hud.set_entropy_visible(session.entropy_enabled)
 	if session.entropy_enabled:
 		_hud.entropy_gauge.configure(session.entropy)
+	_backdrop.configure(session.entropy if session.entropy_enabled else null)
 	_refresh_turn_info()
 	_refresh_zones(_delivered_now())
 	_refresh_stock()
@@ -1588,13 +2266,21 @@ func _update_cell_a11y(pos: Vector2i) -> void:
 	if not particles.is_empty():
 		name_text = "%s, %s" % [particles[0].describe(), cell.where()]
 		if particles.size() > 1:
-			description = "%d particles on this cell. " % particles.size()
+			var others: PackedStringArray = PackedStringArray()
+			for index: int in range(1, particles.size()):
+				others.append(particles[index].describe())
+			description = "%d particles on this cell; also %s. " % [particles.size(), ", ".join(others)]
 		if op != null:
-			description += "%s operator facing %s." % [op.get_display_name(), GameTypes.dir_name(op.dir)]
+			description += "%s, operator facing %s." % [Names.spoken(op.type), GameTypes.dir_name(op.dir)]
 		else:
 			description += "%s." % cell.describe_kind()
+			# A source or collector still says what it does (collector
+			# progress, the next wave) under its particles.
+			var role: String = cell.describe_role()
+			if not role.is_empty():
+				description += " " + role
 	elif op != null:
-		name_text = "%s operator, %s" % [op.get_display_name(), cell.where()]
+		name_text = "%s, operator, %s" % [Names.spoken(op.type), cell.where()]
 		description = "Facing %s. " % GameTypes.dir_name(op.dir)
 		if pos == _selected:
 			description += "Selected. "
@@ -1606,6 +2292,7 @@ func _update_cell_a11y(pos: Vector2i) -> void:
 		description += "."
 	else:
 		name_text = "%s, %s" % [cell.describe_kind(), cell.where()]
+		description = cell.describe_role()
 		if cell.kind == GameTypes.CellKind.EMPTY:
 			if _armed >= 0:
 				description = "Press %s to place the %s facing %s." % [_key_accept, GameTypes.op_name(_armed), GameTypes.dir_name(_place_dir)]
@@ -1616,6 +2303,9 @@ func _update_cell_a11y(pos: Vector2i) -> void:
 	var notes: String = _mistake_notes(pos)
 	if not notes.is_empty():
 		description = (description + " " + notes).strip_edges()
+	var hint_text: String = _hint_note(pos)
+	if not hint_text.is_empty():
+		description = (description + " " + hint_text).strip_edges()
 	cell.set_accessibility(name_text, description)
 
 
@@ -1715,6 +2405,8 @@ func _on_cell_focus_entered(pos: Vector2i) -> void:
 	_cursor = pos
 	_link_tab_order()
 	_overlay.queue_redraw()
+	if _hint != null:
+		_hint.set_cursor(pos)
 	if _hud != null:
 		_hud.set_edit_enabled(_can_edit() and (_edit_target() != NO_CELL or _armed >= 0))
 	if not _silent_focus:
@@ -1728,6 +2420,8 @@ func _on_cell_focus_entered(pos: Vector2i) -> void:
 
 func _on_cell_focus_exited() -> void:
 	_overlay.queue_redraw()
+	if _hint != null:
+		_hint.set_cursor(NO_CELL)
 
 
 func _on_hud_focus_entered() -> void:
@@ -1810,6 +2504,10 @@ func _action(event: InputEvent, action: StringName) -> bool:
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
+	# The rewind key is the one key whose release matters (tap or hold).
+	if _rewind_key_input(event):
+		get_viewport().set_input_as_handled()
+		return
 	if not event.is_pressed() or event.is_echo():
 		return
 	if _action(event, &"ui_cancel"):
@@ -2045,7 +2743,9 @@ func _cancel_pointer() -> void:
 # Dialog (intro, hint, load error) and tutorial
 # ----------------------------------------------------------------------------
 
-func _show_dialog(mode: StringName, title: String, body: String, button_text: String) -> void:
+## `body` is plain text (spoken, and the hidden "Text" label); `body_tokens`,
+## when given, is the same text with key tokens, shown with keycaps.
+func _show_dialog(mode: StringName, title: String, body: String, button_text: String, body_tokens: String = "") -> void:
 	_cancel_pointer()
 	if _dialog_mode == DIALOG_TUTORIAL:
 		_dialog_mode = DIALOG_NONE
@@ -2064,6 +2764,8 @@ func _show_dialog(mode: StringName, title: String, body: String, button_text: St
 	_dialog_tutorial_button.focus_neighbor_top = main
 	_dialog_title.text = title
 	_dialog_text.text = body
+	_dialog_tokens = body_tokens if not body_tokens.is_empty() else body
+	_fill_dialog_caps()
 	_dialog_button.text = button_text
 	_dialog_button.accessibility_name = button_text
 	_dialog_button.accessibility_description = "%s. %s" % [title, body]
@@ -2077,6 +2779,12 @@ func _show_dialog(mode: StringName, title: String, body: String, button_text: St
 		_silent_focus = false
 	if _hud != null:
 		_hud.set_edit_enabled(false)
+
+
+## Draws the dialog text again (font scale, high contrast).
+func _fill_dialog_caps() -> void:
+	if _dialog_caps != null:
+		Keycap.fill_rich_text(_dialog_caps, _dialog_tokens, 18)
 
 
 func _close_dialog() -> void:
@@ -2113,7 +2821,7 @@ func _show_load_error(n: int) -> void:
 	_grid_size = Vector2i.ZERO
 	if _hud != null:
 		_hud.set_level_title(n, "not available")
-		_hud.set_turn(1, 1)
+		_hud.set_required_combos([], [])
 		_hud.score_display.set_thresholds(0, 0)
 		_hud.score_display.set_score(0, false)
 		_hud.score_display.set_multiplier(1)
@@ -2125,6 +2833,7 @@ func _show_load_error(n: int) -> void:
 		_hud.operator_tray.set_armed(-1)
 		_hud.set_mode(Hud.MODE_LOCKED)
 		_hud.set_entropy_visible(false)
+		_backdrop.configure(null)
 		_hud.set_status("Level %d could not be loaded." % n, true)
 	var body: String = "Level %d could not be loaded. Its file is missing or contains errors." % n
 	_show_dialog(DIALOG_ERROR, "Level not available", body, "Back to level select")
@@ -2175,6 +2884,11 @@ func _update_preview() -> void:
 	var result: TurnResult = session.preview_pulse()
 	if result == null:
 		return
+	if session.entropy_enabled:
+		# While planning, the gauge and the background show where this pulse
+		# would leave chaos (spec 15.13).
+		_hud.entropy_gauge.set_predicted(result.chaos_after)
+		_backdrop.set_chaos(result.chaos_after)
 	var types: Dictionary[int, int] = {}
 	var seen: Dictionary[Vector4i, bool] = {}
 	for step: Array in result.steps:
@@ -2216,6 +2930,8 @@ func _update_preview() -> void:
 
 
 func _draw_paths() -> void:
+	if session != null and _grid_size.x > 0:
+		_draw_sockets(_path_layer)
 	if session == null or _replaying or _ending or session.is_finished:
 		return
 	_ensure_preview()
@@ -2287,7 +3003,7 @@ func _draw_overlay() -> void:
 	var focused: Vector2i = _focused_cell()
 
 	if editable and _hover != NO_CELL and not _dragging and not _is_web_mobile():
-		layer.draw_rect(_cell_rect(_hover).grow(-1.0), Color(1.0, 1.0, 1.0, 0.07), true)
+		layer.draw_rect(_cell_rect(_hover).grow(-1.0), Color(UiStyle.color(&"text.primary"), 0.07), true)
 
 	# Placement ghost under the pointer, or under the keyboard cursor.
 	if editable and _armed >= 0 and not _dragging:
@@ -2317,13 +3033,22 @@ func _draw_overlay() -> void:
 	if focused != NO_CELL:
 		var ring: Rect2 = _cell_rect(focused).grow(-2.0)
 		var color: Color = ThemePalette.focus()
-		layer.draw_rect(ring, Color(0.0, 0.0, 0.0, 0.7), false, 6.0)
-		layer.draw_rect(ring, color, false, 3.0)
+		var width: float = cursor_ring_width()
+		layer.draw_rect(ring, Color(UiStyle.color(&"bg.base"), 0.7), false, width * 2.0)
+		layer.draw_rect(ring, color, false, width)
 		var corner: float = _cell_size * 0.2
 		for point: Vector2 in [ring.position, Vector2(ring.end.x, ring.position.y), ring.end, Vector2(ring.position.x, ring.end.y)]:
 			var inward: Vector2 = (ring.get_center() - point).sign()
-			layer.draw_line(point, point + Vector2(inward.x * corner, 0.0), color, 5.0)
-			layer.draw_line(point, point + Vector2(0.0, inward.y * corner), color, 5.0)
+			layer.draw_line(point, point + Vector2(inward.x * corner, 0.0), color, width + 2.0)
+			layer.draw_line(point, point + Vector2(0.0, inward.y * corner), color, width + 2.0)
+
+
+## Width of the keyboard cursor ring in pixels: the focus border of the
+## style spec (5.2), UiStyle.BORDER_FOCUS, or BORDER_FOCUS_HIGH_CONTRAST in
+## high contrast. Its dark backing is twice as wide, its corner ticks 2 px
+## wider.
+func cursor_ring_width() -> float:
+	return float(UiStyle.BORDER_FOCUS_HIGH_CONTRAST if UiStyle.high_contrast() else UiStyle.BORDER_FOCUS)
 
 
 # ----------------------------------------------------------------------------
@@ -2346,15 +3071,19 @@ func _begin_replay(result: TurnResult) -> void:
 	_replaying = true
 	_replay_instant = false
 	_replay_result = result
+	_hud.entropy_gauge.clear_predicted()
+	if session.entropy_enabled:
+		_backdrop.set_chaos(result.chaos_before)  # then follows the replay
 	_replay_step = 0
 	_shown_points = 0
 	_shown_multiplier = 1
+	_turn_collect_cells.clear()
+	_crystal.stop()
 	_armed = -1
 	_selected = NO_CELL
 	_hover = NO_CELL
 	_refresh_selection()
 	_hud.set_mode(Hud.MODE_REPLAY)
-	_hud.set_turn(result.turn + 1, session.turns_total)
 	_hud.score_display.set_multiplier(1)
 	_hud.score_display.set_gain_text("")
 	_hud.wave_preview.set_wave(_spawned_wave(result), "This wave")
@@ -2498,6 +3227,7 @@ func _land_step() -> void:
 			&"entropy":
 				var chaos: float = event["chaos"]
 				_hud.entropy_gauge.set_chaos(chaos, show)
+				_backdrop.set_chaos(chaos, show)
 		_emit_cascade(event)
 	for pos: Vector2i in touched:
 		_restack(pos)
@@ -2541,6 +3271,7 @@ func _show_collect(event: Dictionary, show: bool) -> void:
 	var points: int = event["points"]
 	var density: int = event["density"]
 	_particle_layer.remove(id)
+	_turn_collect_cells[pos] = true
 	if zone_index >= 0 and zone_index < _shown_delivered.size():
 		_shown_delivered[zone_index] += density
 	_shown_points += points
@@ -2554,6 +3285,7 @@ func _show_collect(event: Dictionary, show: bool) -> void:
 		_effect(ParticleSpawner.EFFECT_COLLECT, at, ThemePalette.good())
 	_float_text(at - Vector2(0.0, _cell_size * 0.2), "+%d" % points, ThemePalette.good())
 	_refresh_zones(_shown_delivered)
+	_update_cell_a11y(pos)
 	_hud.score_display.set_gain_text("+%d" % (_shown_points * _shown_multiplier))
 
 
@@ -2624,7 +3356,7 @@ func _show_operate(event: Dictionary, show: bool) -> void:
 			GameTypes.KIND_DUPLICATE:
 				_effect(ParticleSpawner.EFFECT_PING, at, color, 0.5)
 			GameTypes.KIND_FRAGMENT:
-				_effect(ParticleSpawner.EFFECT_SHARDS, at, color, 0.5)
+				_show_fragment(actions, at)
 	if view != null and acted:
 		view.flash(Color.WHITE)
 	if _reduced() and acted:
@@ -2633,23 +3365,63 @@ func _show_operate(event: Dictionary, show: bool) -> void:
 		_float_text(at - Vector2(0.0, _cell_size * 0.3), String(dominant), ThemePalette.text(), 0.7)
 
 
+## A Divider split (spec 8.2 "Fragment"): crystallize THEN shatter. Per split
+## particle, a crystal in the input's colour (the first output keeps the
+## input type) forms on the cell for fragment_form_seconds() while the
+## fragments are hidden; then they appear wearing crystal facets for a
+## moment and the shards fly apart, each in one fragment's own colour.
+## Not called under reduced motion.
+func _show_fragment(actions: Array, at: Vector2) -> void:
+	var facets: float = clampf(_step_seconds * 0.6, 0.08, FRAGMENT_CRYSTAL_SECONDS)
+	var form: float = fragment_form_seconds()
+	var effect_scale: float = maxf(0.05, _particle_layer.time_scale)
+	for action: Dictionary in actions:
+		var action_kind: StringName = action["kind"]
+		if action_kind != GameTypes.KIND_FRAGMENT:
+			continue
+		var outputs: Array = action["outputs"]
+		var shard_colors: Array[Color] = []
+		for out_id: int in outputs:
+			var fragment: Particle = _particle_layer.get_particle(out_id)
+			if fragment == null:
+				continue
+			var shard_color: Color = ThemePalette.particle_color(fragment.type)
+			shard_colors.append(shard_color)
+			fragment.crystallize(facets, shard_color.lightened(0.45), form)
+		if shard_colors.is_empty():
+			continue
+		_particle_layer.add_fragment(
+			at, shard_colors[0], shard_colors, form * effect_scale, FRAGMENT_SHATTER_SECONDS)
+
+
+## Real seconds a Divider's crystal forms before the fragments appear: part
+## of the time the step has left after landing (MOVE_FRACTION), at most
+## FRAGMENT_FORM_SECONDS, so the fragments always show before the next step.
+func fragment_form_seconds() -> float:
+	var left: float = _step_seconds * (1.0 - MOVE_FRACTION)
+	return minf(left * FRAGMENT_FORM_PART, FRAGMENT_FORM_SECONDS)
+
+
 func _show_combo(event: Dictionary, show: bool) -> void:
 	var combo_name: String = event["name"]
 	var multiplier: int = event["multiplier"]
 	var bonus: int = event["bonus"]
 	var pos: Vector2i = event["pos"]
 	_shown_multiplier = maxi(_shown_multiplier, multiplier)
+	var combo_id: Variant = event.get("id")
+	if combo_id != null:
+		_hud.combo_goals.mark_done(StringName(str(combo_id)))
 	if not show:
 		return
 	_hud.score_display.set_multiplier(_shown_multiplier)
 	_hud.score_display.set_gain_text("+%d" % (_shown_points * _shown_multiplier))
 	var text: String = "%s x%d" % [combo_name, multiplier]
 	_float_text(
-		_cell_center(pos) - Vector2(0.0, _cell_size * 0.45), text, Color("#fbbf24"), 1.3,
+		_cell_center(pos) - Vector2(0.0, _cell_size * 0.45), text, UiStyle.color(&"status.warn"), 1.3,
 		ThemePalette.fitted_font_size(_cell_size, 0.34, 0.5))
 	if not _reduced():
-		_effect(ParticleSpawner.EFFECT_RING, _cell_center(pos), Color("#fbbf24"), 0.7)
-	_show_banner("COMBO  %s  x%d  +%d" % [combo_name, multiplier, bonus], Color("#fbbf24"), 1.6)
+		_effect(ParticleSpawner.EFFECT_RING, _cell_center(pos), UiStyle.color(&"status.warn"), 0.7)
+	_show_banner("COMBO  %s  x%d  +%d" % [combo_name, multiplier, bonus], UiStyle.color(&"status.warn"), 1.6)
 	_announce("Combo: %s, multiplier %d, bonus %d." % [combo_name, multiplier, bonus])
 
 
@@ -2667,10 +3439,11 @@ func _process_replay(delta: float) -> void:
 	_replay_t += delta / _step_seconds
 	if not _replay_landed:
 		var travelled: float = clampf(_replay_t / MOVE_FRACTION, 0.0, 1.0)
-		var eased: float = travelled * travelled * (3.0 - 2.0 * travelled)
 		for particle: Particle in _replay_moves:
 			if is_instance_valid(particle):
-				particle.position = particle.move_from.lerp(particle.move_to, eased)
+				# Dense particles move heavier (Particle.travel_ease()).
+				var weighted: float = Particle.travel_ease(travelled, particle.state, particle.density)
+				particle.position = particle.move_from.lerp(particle.move_to, weighted)
 		if travelled >= 1.0:
 			_land_step()
 	if _replay_t >= 1.0 and _replaying:
@@ -2698,36 +3471,72 @@ func _finish_replay() -> void:
 	_hud.score_display.set_gain_text("+%d" % result.score_gained)
 	if session.entropy_enabled:
 		_hud.entropy_gauge.set_chaos(session.chaos, not skipped)
+		_backdrop.set_chaos(session.chaos, not skipped)
 	_refresh_zones(_delivered_now())
 
 	var events: GameEventsScript = _events()
 	if events != null:
 		events.turn_finished.emit(result)
 
-	var short_text: String = "Turn %d: +%d" % [result.turn + 1, result.score_gained]
+	# A turn is a wave (spec 15.14): the banner, the status and the screen
+	# reader all call it "wave", like the HUD's wave readout.
+	var short_text: String = "Wave %d: +%d" % [result.turn + 1, result.score_gained]
 	if result.multiplier > 1:
 		short_text += "   x%d combo" % result.multiplier
 	if result.perfect:
-		short_text += "   PERFECT TURN"
-	var spoken: String = "Turn %d of %d finished. %d collected, %d lost. Plus %d points" % [
+		short_text += "   PERFECT WAVE"
+	var spoken: String = "Wave %d of %d finished. %d collected, %d lost. Plus %d points" % [
 		result.turn + 1, session.turns_total, result.collected_count, result.lost_count, result.score_gained]
 	if result.multiplier > 1:
 		spoken += ", combo multiplier %d" % result.multiplier
 	spoken += "."
 	if result.perfect:
-		spoken += " Perfect turn."
+		spoken += " Perfect wave."
 	if session.entropy_enabled:
 		spoken += " Chaos %d percent." % roundi(session.chaos)
 	spoken += " Score %d." % session.score
+	var timing: Dictionary = _pacer.replay_finished()
+	spoken = ("%s %s" % [spoken, str(timing.get("spoken", ""))]).strip_edges()
+	# The times without their own "Wave N:" (short_text above names the wave).
+	var time_line: String = str(timing.get("times", ""))
+	# After a hint was used: say when the next wave needs a change (15.17).
+	var nudge: String = _hint_nudge()
+	if not nudge.is_empty():
+		spoken = "%s %s" % [spoken, nudge]
+	# Stamina that came back for this wave (spec 15.19).
+	if not _stamina_note.is_empty():
+		spoken = "%s %s" % [spoken, _stamina_note]
+		_stamina_note = ""
 	_announce(spoken)
+	# The flood celebrates, so a perfect last wave of a level that still
+	# fails (not enough density in total) does not get it. On level 25's
+	# win the finale in _begin_ending replaces it.
+	if result.perfect and (not session.is_finished or session.outcome == GameTypes.OUTCOME_WIN):
+		_show_perfect_turn()
 
 	if session.is_finished:
 		_set_status(short_text)
 		_begin_ending()
 		return
-	_show_banner(short_text, ThemePalette.good() if result.perfect else ThemePalette.text(), BANNER_SECONDS)
+	_show_banner(short_text if time_line.is_empty() else "%s\n%s" % [short_text, time_line],
+		ThemePalette.good() if result.perfect else ThemePalette.text(), BANNER_SECONDS)
 	session.begin_plan()
-	_enter_plan(short_text)
+	# The banner shows the wave's result; the status line goes back to what to
+	# do next (or the hint's nudge) instead of repeating it.
+	_enter_plan(nudge)
+
+
+## A perfect turn (spec 8.2 "Equilibrium Wave", 15.18): the grid floods with light
+## and crystallizes, and a crystal grows on every cell where a particle of
+## the turn was collected, in ThemePalette.good(). Reduced motion: only the
+## static facets (CrystalField), no particle crystals.
+func _show_perfect_turn() -> void:
+	var color: Color = ThemePalette.good()
+	_crystal.play(CrystalField.MODE_PERFECT, _grid_size, _cell_size, color)
+	if _reduced():
+		return
+	for pos: Vector2i in _turn_collect_cells:
+		_particle_layer.add_effect(ParticleSpawner.EFFECT_CRYSTAL, _cell_center(pos), color, "", 0.9)
 
 
 func _enter_plan(status: String = "") -> void:
@@ -2742,6 +3551,7 @@ func _enter_plan(status: String = "") -> void:
 		_focus_cursor()
 	if not _mistakes.is_empty():
 		_overlay.queue_redraw()
+	_refresh_rewind()
 
 
 # ----------------------------------------------------------------------------
@@ -2754,17 +3564,27 @@ func _begin_ending() -> void:
 	_ending = true
 	_navigated = false
 	_cancel_pointer()
+	hide_hint()
 	_hud.set_mode(Hud.MODE_LOCKED)
 	_refresh_turn_info()
+	_refresh_rewind()
 	_path_layer.queue_redraw()
 	_overlay.queue_redraw()
 	var won: bool = session.outcome == GameTypes.OUTCOME_WIN
 	_hud.score_display.set_won(won)
-	if won:
-		var saves: SaveScript = _saves()
-		if saves != null:
+	var saves: SaveScript = _saves()
+	var attempt_no: int = 0
+	if saves != null:
+		if won:
 			saves.record_result(level_number, session.score, session.stars)
+		# Every finished attempt counts, won or not (spec 15.21).
+		attempt_no = saves.note_attempt(level_number)
 	var summary: Dictionary = session.get_summary()
+	# The extras the play report needs (spec 15.21; see GameEvents.level_finished).
+	summary["timing"] = _pacer.summary() if _pacer != null else {}
+	summary["rewinds_used"] = get_rewinds_used()
+	summary["attempt_no"] = attempt_no
+	summary["attempt_record"] = session.get_attempt_record()
 	var events: GameEventsScript = _events()
 	if events != null:
 		events.level_finished.emit(summary)
@@ -2774,24 +3594,29 @@ func _begin_ending() -> void:
 	match session.outcome:
 		GameTypes.OUTCOME_WIN:
 			var perfect_end: bool = session.last_result != null and session.last_result.perfect and session.entropy_enabled
-			_show_flash("EQUILIBRIUM" if perfect_end else "LEVEL COMPLETE", ThemePalette.good())
+			_show_flash(Names.EQUILIBRIUM.to_upper() if perfect_end else "LEVEL COMPLETE", ThemePalette.good())
 			spoken = "Level complete. Score %d, %d star%s." % [session.score, session.stars, "" if session.stars == 1 else "s"]
+			if is_finale():
+				_crystal.play(CrystalField.MODE_FINALE, _grid_size, _cell_size, ThemePalette.good())
+				spoken += " The grid crystallizes."
 		GameTypes.OUTCOME_OVERLOAD:
-			_show_flash("SYSTEM BREACH", GameTypes.COLOR_OVERLOAD)
+			_show_flash(Names.ENDING_OVERLORD.to_upper(), GameTypes.COLOR_OVERLOAD)
 			if not reduced:
 				_shake_left = SHAKE_SECONDS
-			spoken = "System breach. Chaos reached %d percent: overload. Level failed." % roundi(session.chaos)
+			spoken = "%s at %d percent: chaos rules. Level failed." % [Names.ENDING_OVERLORD, roundi(session.chaos)]
 		GameTypes.OUTCOME_STASIS:
-			_show_flash("STASIS", GameTypes.COLOR_STASIS)
+			_show_flash(Names.ENDING_BASIS.to_upper(), GameTypes.COLOR_STASIS)
 			# Everything greys out.
 			_grid.modulate = Color(0.55, 0.57, 0.62)
 			_operator_layer.modulate = Color(0.55, 0.57, 0.62)
-			spoken = "Stasis. Chaos fell to %d percent. Level failed." % roundi(session.chaos)
+			spoken = "%s at %d percent chaos: the board is all order. Level failed." % [Names.ENDING_BASIS, roundi(session.chaos)]
 		_:
 			_show_flash("INCOMPLETE", ThemePalette.text_dim())
 			spoken = "Level not completed. %s" % _incomplete_reason(summary)
 	_announce(spoken)
 	_end_left = END_SECONDS_REDUCED if reduced else END_SECONDS
+	if _crystal.mode == CrystalField.MODE_FINALE and not reduced:
+		_end_left = maxf(_end_left, FINALE_END_SECONDS)
 
 
 func _incomplete_reason(summary: Dictionary) -> String:
@@ -2811,10 +3636,13 @@ func _incomplete_reason(summary: Dictionary) -> String:
 		if combo_id is StringName:
 			parts.append("combo %s was not triggered" % GameTypes.combo_name(combo_id))
 	if session.entropy_enabled and not session.entropy.in_equilibrium():
-		parts.append("chaos ended outside the equilibrium zone")
+		parts.append("chaos ended outside the " + Names.EQUILIBRIUM_ZONE)
 	if parts.is_empty():
 		return ""
-	return "%s." % ", ".join(parts).capitalize()
+	# Only the first letter: String.capitalize() would capitalise every word
+	# and take the hyphens out of a combo's name.
+	var sentence: String = ", ".join(parts)
+	return "%s%s." % [sentence.substr(0, 1).to_upper(), sentence.substr(1)]
 
 
 func _go_level_complete() -> void:
@@ -2837,6 +3665,10 @@ func _go_level_complete() -> void:
 			"summary": session.get_summary(),
 			# The mistakes of this attempt for "What went wrong" (spec 15.11).
 			"analysis": AttemptAnalysis.analyse_session(session),
+			# Planning and replay time per wave (spec 15.14, WaveClock.summary()).
+			"timing": _pacer.summary(),
+			# Rewinds of this attempt (spec 15.19); they change no score.
+			"rewinds_used": get_rewinds_used(),
 		})
 
 
@@ -2847,6 +3679,12 @@ func _go_level_complete() -> void:
 func _show_banner(text: String, color: Color, seconds: float) -> void:
 	_banner_label.text = text
 	ThemePalette.style_label(_banner_label, 20, color)
+	_banner_label.add_theme_font_override(&"font", UiStyle.font(UiStyle.WEIGHT_BOLD))
+	# A console panel with a rim in the banner's own colour.
+	var plate: ChamferStyleBox = UiStyle.panel_box(&"note")
+	plate.border_color = color
+	plate.bg_color = UiStyle.color(&"surface.panel")
+	_banner.add_theme_stylebox_override(&"panel", plate)
 	# Wraps instead of growing past the grid at a large font scale.
 	var wanted: float = ThemePalette.font().get_string_size(
 		text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, ThemePalette.font_size(20)).x + 4.0
@@ -2854,18 +3692,113 @@ func _show_banner(text: String, color: Color, seconds: float) -> void:
 	_banner_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_banner_label.custom_minimum_size = Vector2(minf(wanted, room), 0.0)
 	_banner.reset_size()
+	_place_banner()
 	_banner_holder.visible = true
 	_banner_holder.modulate = Color.WHITE
 	_banner_left = seconds
 
 
+## The turn banner sits just below or above the board when there is room
+## there; otherwise on the board's top or bottom edge, whichever covers
+## fewer sources, collectors and operators, so it hides as little of the
+## game as it can.
+func _place_banner() -> void:
+	if _banner_holder == null or session == null:
+		return
+	var pixels: Vector2 = Vector2(_grid_size) * _cell_size
+	var board: Rect2 = Rect2(_origin, pixels)
+	var height: float = _banner.get_combined_minimum_size().y
+	var gap: float = 10.0
+	var y: float = board.position.y + 6.0
+	if size.y - board.end.y >= height + gap + 4.0:
+		y = board.end.y + gap
+	elif board.position.y >= height + gap + 4.0:
+		y = board.position.y - height - gap
+	else:
+		var rows: int = ceili((height + 8.0) / maxf(1.0, _cell_size))
+		if _pieces_in_rows(0, rows) > _pieces_in_rows(_grid_size.y - rows, _grid_size.y):
+			y = board.end.y - height - 6.0
+	_banner_holder.position = Vector2(_origin.x, floorf(y))
+	_banner_holder.size = Vector2(pixels.x, height)
+
+
+## Sources, collectors and operators in grid rows [first, end).
+func _pieces_in_rows(first: int, end: int) -> int:
+	var count: int = 0
+	for pos: Vector2i in _piece_cells():
+		if pos.y >= first and pos.y < end:
+			count += 1
+	return count
+
+
+## The cells that hold a piece: sources, collectors and operators.
+func _piece_cells() -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	if session == null:
+		return cells
+	for source: LevelData.SourceDef in session.grid.sources:
+		cells.append(source.pos)
+	for collector: LevelData.CollectorDef in session.grid.collectors:
+		cells.append(collector.pos)
+	for pos: Vector2i in _op_views:
+		cells.append(pos)
+	return cells
+
+
+## The end-of-level flash text is a console plate centred on the board (not
+## the window), wrapped to the board's width, in the bold face. The text is
+## FLASH_TEXT_PX (with the font scale) and goes down in steps, not below
+## FLASH_TEXT_MIN_PX, until its longest word fits the plate's width and its
+## lines fit the board's height ("CHAOS REACHED OVERLORD" is three words).
+func _place_flash_label() -> void:
+	var pixels: Vector2 = Vector2(_grid_size) * _cell_size
+	var board: Rect2 = Rect2(_origin, pixels)
+	var px: int = ThemePalette.font_size(FLASH_TEXT_PX)
+	var plate: StyleBox = _flash_label.get_theme_stylebox(&"normal")
+	var pad: Vector2 = plate.get_minimum_size() if plate != null else Vector2.ZERO
+	var face: Font = UiStyle.font(UiStyle.WEIGHT_BOLD)
+	var room: Vector2 = Vector2(maxf(160.0, board.size.x - 24.0), maxf(80.0, board.size.y - 24.0))
+	while px > FLASH_TEXT_MIN_PX:
+		var longest: float = 0.0
+		for word: String in _flash_label.text.split(" ", false):
+			longest = maxf(longest, face.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x)
+		var lines_height: float = face.get_multiline_string_size(_flash_label.text, HORIZONTAL_ALIGNMENT_CENTER, room.x - pad.x, px).y
+		if longest + pad.x + 8.0 <= room.x and lines_height + pad.y <= room.y:
+			break
+		px = maxi(FLASH_TEXT_MIN_PX, px - 4)
+	var wanted: float = face.get_string_size(_flash_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x + pad.x + 8.0
+	var width: float = minf(wanted, room.x)
+	# The height is measured here, not left to the Label: an autowrapped
+	# Label reports the minimum height of its previous (narrower) width until
+	# it is shaped again at the new one, and a size set against that stale
+	# minimum sticks (the plate became as tall as the screen). So the size is
+	# set once to reshape at the new width, and again once the minimum is fresh.
+	var text_height: float = face.get_multiline_string_size(_flash_label.text, HORIZONTAL_ALIGNMENT_CENTER, width - pad.x, px).y
+	var plate_size: Vector2 = Vector2(width, ceilf(text_height + pad.y))
+	_flash_label.add_theme_font_size_override(&"font_size", px)
+	_flash_label.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	_flash_label.custom_minimum_size = plate_size
+	_flash_label.size = plate_size
+	_flash_label.update_minimum_size()
+	_flash_label.size = plate_size
+	_flash_label.position = (board.get_center() - _flash_label.size * 0.5).floor()
+
+
 func _show_flash(text: String, color: Color) -> void:
 	_flash_color = color
 	_flash_label.text = text
-	_flash_label.add_theme_font_size_override(&"font_size", ThemePalette.font_size(60))
+	_flash_label.add_theme_font_override(&"font", UiStyle.font(UiStyle.WEIGHT_BOLD))
 	_flash_label.add_theme_color_override(&"font_color", color.lightened(0.55))
+	var plate: ChamferStyleBox = UiStyle.panel_box(&"note")
+	plate.border_color = color.lightened(0.3)
+	plate.content_margin_left = float(UiStyle.SPACE_6)
+	plate.content_margin_right = float(UiStyle.SPACE_6)
+	plate.content_margin_top = float(UiStyle.SPACE_3)
+	plate.content_margin_bottom = float(UiStyle.SPACE_3)
+	_flash_label.add_theme_stylebox_override(&"normal", plate)
 	_flash_label.accessibility_name = text
 	_flash.visible = true
+	_place_flash_label()
 	_flash_total = 0.8
 	_flash_left = 0.0 if _reduced() else _flash_total
 	_flash.color = Color(color.r, color.g, color.b, 0.18 if _reduced() else 0.5)
@@ -2881,6 +3814,11 @@ func _process(delta: float) -> void:
 			_long_press(_press_cell)
 	if _replaying:
 		_process_replay(delta)
+	# Dialogs, the tutorial and debug tools change whether a rewind can happen.
+	_refresh_rewind()
+	# The control drops a key press whose release was lost.
+	if _rewind_key_down and not _hud.rewind_control.is_holding() and not Input.is_action_pressed(KeyBindings.REWIND):
+		_rewind_key_down = false
 	if _preview_dirty and not _replaying:
 		_update_preview()
 	if _banner_left > 0.0:
@@ -2912,12 +3850,22 @@ func _process(delta: float) -> void:
 func _on_setting_changed(_key: StringName, _value: Variant) -> void:
 	if not _built:
 		return
+	theme = UiStyle.theme()
 	_hud.apply_theme()
+	# The HUD panel's width follows the font scale (Hud.panel_width_for()).
+	_layout()
 	ThemePalette.restyle_tree(_dialog)
+	_fill_dialog_caps()
 	ThemePalette.restyle_tree(_banner_holder)
-	_flash_label.add_theme_font_size_override(&"font_size", ThemePalette.font_size(60))
+	_frame.queue_redraw()
+	_path_layer.queue_redraw()
+	if _flash.visible:
+		_place_flash_label()
 	_particle_layer.static_labels = _reduced()
 	_particle_layer.refresh_style()
+	# The crystal effects follow reduced motion, high contrast and the
+	# colour-blind modes at once.
+	_crystal.restyle(ThemePalette.good())
 	if _replaying:
 		_step_seconds = _compute_step_seconds(_replay_result.steps.size())
 	for pos: Vector2i in _cells:
@@ -2970,7 +3918,7 @@ func _draw_mistakes(layer: Control) -> void:
 	if markers.is_empty():
 		return
 	var line_color: Color = ThemePalette.danger()
-	var backing: Color = Color(0.0, 0.0, 0.0, 0.85 if ThemePalette.high_contrast() else 0.6)
+	var backing: Color = Color(UiStyle.color(&"bg.base"), 0.85 if ThemePalette.high_contrast() else 0.6)
 	var badges: Dictionary[Vector2i, Array] = {}
 	for marker: Dictionary in markers:
 		var cells: Array[Vector2i] = marker.get("cells", [] as Array[Vector2i])
@@ -3011,3 +3959,184 @@ func _mistakes_as_data() -> Array:
 			cells.append([pos.x, pos.y])
 		data.append({"turn": marker.get("turn", 0), "cells": cells, "kind": marker.get("kind", ""), "text": marker.get("text", "")})
 	return data
+
+
+# ----------------------------------------------------------------------------
+# Visual hint (spec 15.17)
+# ----------------------------------------------------------------------------
+
+func _build_hint() -> void:
+	_hint = HintOverlay.new()
+	_overlay.add_child(_hint)
+	_hint.hide_pressed.connect(_on_hint_hide_pressed)
+	_hint.tutorial_pressed.connect(_on_hint_tutorial_pressed)
+	_hint.restart_pressed.connect(_on_hint_restart_pressed)
+	_wire_focus_sounds(_hint)
+
+
+## Shows `tier` of _hint_plan (TIER_NONE hides it) and keeps everything that
+## depends on it in step: Tab order, cell descriptions, hint_visible.
+func _set_hint_tier(tier: int) -> void:
+	_hint_tier = tier
+	var showing: bool = tier != HintPlanner.TIER_NONE and _hint != null
+	if _hint != null:
+		if showing:
+			_tell_hint_board()
+			_hint.show_plan(_hint_plan, tier, _grid_size, level != null and level.tutorial.has_steps())
+		else:
+			_hint.clear()
+	_link_hint_tab()
+	if session != null:
+		_update_all_cell_a11y()
+	if hint_visible != showing:
+		hint_visible = showing
+		hint_visibility_changed.emit(showing)
+
+
+## Tells the hint overlay where the pieces are and where its chip may go:
+## the board's part of the screen left of the HUD panel, inside the margin,
+## in the overlay's coordinates (spec 15.17: the chip never covers a piece).
+func _tell_hint_board() -> void:
+	if _hint == null or _overlay == null:
+		return
+	var panel: float = Hud.reserved_width_for(size)
+	var margin: float = board_margin()
+	var visible_area: Rect2 = Rect2(Vector2(margin, margin) * 0.5,
+		Vector2(maxf(40.0, size.x - panel - margin), maxf(40.0, size.y - margin)))
+	visible_area.position -= _origin
+	var pieces: Array[Vector2i] = _piece_cells()
+	if session != null:
+		for wall: Vector2i in session.grid.level.walls:
+			pieces.append(wall)
+	_hint.set_board(pieces, visible_area, _path_cells())
+	_hint.set_cursor(_focused_cell())
+
+
+## The cells inside the grid that the predicted paths cross (shown only
+## while the path lines are on).
+func _path_cells() -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	if session == null or not _show_paths:
+		return cells
+	_ensure_preview()
+	var seen: Dictionary[Vector2i, bool] = {}
+	for segment: Dictionary in _path_segments:
+		for key: String in ["from", "to"]:
+			var pos: Vector2i = segment[key]
+			if session.grid.in_bounds(pos) and not seen.has(pos):
+				seen[pos] = true
+				cells.append(pos)
+	return cells
+
+
+## The arrangement changed while a hint is shown: plan again and keep the
+## tier (a solved arrangement shows SOLVED, a lost level LOST; one that is no
+## longer solved or lost goes back to the first tier). Not counted as a hint
+## use.
+func _recompute_hint() -> void:
+	if _hint_tier == HintPlanner.TIER_NONE or session == null:
+		return
+	if session.is_finished or _replaying or _ending:
+		hide_hint()
+		return
+	_hint_plan = HintPlanner.plan(session)
+	var first: int = HintPlanner.first_tier(_hint_plan)
+	var tier: int = _hint_tier
+	if first == HintPlanner.TIER_NONE or first == HintPlanner.TIER_SOLVED or first == HintPlanner.TIER_LOST:
+		tier = first
+	elif tier == HintPlanner.TIER_SOLVED or tier == HintPlanner.TIER_LOST:
+		tier = maxi(first, mini(_hint_max_tier, HintPlanner.TIER_EXACT))
+	var changed: bool = tier != _hint_tier
+	_set_hint_tier(tier)
+	if changed and tier != HintPlanner.TIER_NONE:
+		_announce(HintPlanner.describe(_hint_plan, tier))
+
+
+## The hint sentence for `pos` when the shown hint points at that cell ("").
+func _hint_note(pos: Vector2i) -> String:
+	if _hint_tier != HintPlanner.TIER_CELL and _hint_tier != HintPlanner.TIER_EXACT:
+		return ""
+	var top: Dictionary = _hint_plan.get("top", {})
+	if top.is_empty() or top["pos"] != pos:
+		return ""
+	return HintPlanner.describe(_hint_plan, _hint_tier)
+
+
+## The level's written hint goes to the screen reader only: the HUD's Hint
+## button and the hint overlay describe it; it is never drawn as text.
+func _refresh_hint_note() -> void:
+	var text: String = ""
+	if level != null:
+		text = KeyBindings.active().expand(level.hint.strip_edges())
+	if _hud != null:
+		_hud.set_hint_note(text)
+	if _hint != null:
+		_hint.accessibility_description = text
+		_hint.refresh_keys()
+
+
+## While the hint chip is shown, Tab goes grid -> chip buttons -> HUD;
+## otherwise grid -> HUD (as _build_grid() links it).
+func _link_hint_tab() -> void:
+	if _hud == null or _cells.is_empty():
+		return
+	var first: Control = _hud.first_focus()
+	if first == null:
+		return
+	var buttons: Array[Button] = [] if _hint == null else _hint.focus_buttons()
+	var after: Control = first if buttons.is_empty() else buttons[0]
+	for pos: Vector2i in _cells:
+		var cell: GridCell = _cells[pos]
+		if cell.is_inside_tree() and after.is_inside_tree():
+			cell.focus_next = cell.get_path_to(after)
+	var cursor_cell: GridCell = _cells.get(_cursor)
+	for index: int in buttons.size():
+		var button: Button = buttons[index]
+		if not button.is_inside_tree():
+			continue
+		if index == 0:
+			if cursor_cell != null:
+				button.focus_previous = button.get_path_to(cursor_cell)
+		else:
+			button.focus_previous = button.get_path_to(buttons[index - 1])
+		if index == buttons.size() - 1:
+			button.focus_next = button.get_path_to(first)
+		else:
+			button.focus_next = button.get_path_to(buttons[index + 1])
+
+
+func _on_hint_hide_pressed() -> void:
+	_ui_pressed()
+	if hide_hint():
+		_announce("Hint hidden.")
+	_focus_cursor()
+
+
+func _on_hint_tutorial_pressed() -> void:
+	_ui_pressed()
+	hide_hint()
+	open_tutorial()
+
+
+## The chip's Restart button (shown when the hint says the level is lost).
+func _on_hint_restart_pressed() -> void:
+	_ui_pressed()
+	restart_level()
+
+
+## One sentence for the status line when a new turn starts, the player has
+## used a hint in this attempt and the board as it stands is not what the
+## hint would pulse with ("" otherwise): the hints of a level are not over
+## after the first wave, and a pulse hides them.
+func _hint_nudge() -> String:
+	if session == null or session.is_finished or session.hints_used <= 0 or session.turn_index <= 0:
+		return ""
+	var plan: Dictionary = HintPlanner.plan(session)
+	var tier: int = HintPlanner.first_tier(plan)
+	var key: String = KeyBindings.label(KeyBindings.HINT)
+	var ask: String = "" if key.is_empty() else " Press %s for the hint." % key
+	if tier == HintPlanner.TIER_LOST:
+		return "The hint knows no way to win from here.%s" % ask
+	if tier == HintPlanner.TIER_BROAD or tier == HintPlanner.TIER_CELL:
+		return "This wave needs a new arrangement.%s" % ask
+	return ""

@@ -8,11 +8,11 @@ extends Control
 ##     caption.reveal_segment(1)     # part 2 (after "|"), when the cue happens
 ##
 ## - A plain word is drawn in the text colour.
-## - An emphasised word ("[adder:Adder]") is drawn in the colour of the thing
+## - An emphasised word ("[adder:Kin]") is drawn in the colour of the thing
 ##   it names, with a small picture of that thing in front of it and a line
 ##   under it, so it never relies on colour alone (spec 14.3).
 ## - A key token ("{key:rotate_operator}") is drawn as a key cap holding the
-##   key as it is bound right now.
+##   key as it is bound right now, in the shared keycap look (Keycap.draw_cap()).
 ## With `instant` (reduced motion) every word is simply there.
 ##
 ## The control wraps its words to its own width and reports the height it
@@ -24,9 +24,11 @@ extends Control
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
 const TutorialData := preload("res://src/levels/tutorial_data.gd")
 const Particle := preload("res://src/particles/particle.gd")
 const OperatorView := preload("res://src/operators/operator_view.gd")
+const Keycap := preload("res://src/ui/keycap.gd")
 
 ## Seconds between two words starting to appear.
 const WORD_SECONDS: float = 0.17
@@ -35,17 +37,16 @@ const APPEAR_SECONDS: float = 0.26
 ## Font size before the font scale (spec 14.4) is applied.
 const BASE_FONT_SIZE: int = 30
 ## The caption shrinks its font, down to this share of the wanted size, to
-## stay within MAX_LINES lines.
+## stay within max_lines lines (MAX_LINES unless the player asks for fewer).
 const MIN_SHRINK: float = 0.6
 const MAX_LINES: int = 3
-const COMBO_COLOR: Color = Color("#fbbf24")
 
 const NEVER: float = 1.0e9
 
 var _words: Array[TutorialData.Word] = []
 ## Per word: {rect: Rect2 (the whole piece), mark: Rect2 (the marked part
 ## without pre / post), pre_width: float, icon: float (icon box side, 0 for
-## none), pad: float (key cap padding)}.
+## none), text_px: int (font size of the word's own text; smaller in a key cap)}.
 var _boxes: Array[Dictionary] = []
 var _reveal_at: PackedFloat32Array = PackedFloat32Array()
 var _time: float = 0.0
@@ -61,6 +62,14 @@ var _content_height: float = 0.0
 var reserve_height: float = 0.0:
 	set(value):
 		reserve_height = value
+		_laid_out_width = -1.0
+		_layout()
+
+## The most lines the caption wraps to before it shrinks its font (the
+## tutorial player lowers it to 2 when a compact window is short of room).
+var max_lines: int = MAX_LINES:
+	set(value):
+		max_lines = maxi(1, value)
 		_laid_out_width = -1.0
 		_layout()
 
@@ -217,7 +226,7 @@ static func kind_color(kind: StringName) -> Color:
 		&"good":
 			return ThemePalette.good()
 		&"combo":
-			return COMBO_COLOR
+			return UiStyle.color(&"status.warn")
 	return ThemePalette.text()
 
 
@@ -251,14 +260,14 @@ static func draw_kind_icon(canvas: CanvasItem, kind: StringName, center: Vector2
 		Particle.draw_icon(canvas, center, half * 0.8, particle_type, GameTypes.ParticleState.DRIFTING, "", alpha)
 		return
 	var stroke: float = maxf(2.0, extent * 0.13)
-	var ink: Color = Color(1.0, 1.0, 1.0, alpha)
+	var ink: Color = Color(UiStyle.color(&"text.primary"), alpha)
 	match kind:
 		&"wall":
 			var wall: Rect2 = Rect2(center - Vector2(half, half) * 0.86, Vector2(extent, extent) * 0.86)
 			var fill: Color = ThemePalette.wall()
 			fill.a = alpha
 			canvas.draw_rect(wall, fill, true)
-			var dark: Color = Color(0.0, 0.0, 0.0, 0.55 * alpha)
+			var dark: Color = Color(UiStyle.color(&"bg.base"), 0.55 * alpha)
 			var row: float = wall.size.y / 3.0
 			for i: int in range(1, 3):
 				canvas.draw_line(Vector2(wall.position.x, wall.position.y + row * float(i)), Vector2(wall.end.x, wall.position.y + row * float(i)), dark, 2.0)
@@ -342,7 +351,7 @@ func _measure(words: Array[TutorialData.Word], width: float) -> Dictionary:
 	var smallest: int = maxi(ThemePalette.font_size(14), roundi(float(wanted) * MIN_SHRINK))
 	var font_px: int = wanted
 	var result: Dictionary = _wrap(words, maxf(60.0, width), font_px)
-	while int(result["lines"]) > MAX_LINES and font_px > smallest:
+	while int(result["lines"]) > max_lines and font_px > smallest:
 		font_px = maxi(smallest, font_px - maxi(1, roundi(float(wanted) * 0.08)))
 		result = _wrap(words, maxf(60.0, width), font_px)
 	return result
@@ -360,15 +369,15 @@ func _wrap(words: Array[TutorialData.Word], width: float, font_px: int) -> Dicti
 	for i: int in words.size():
 		var word: TutorialData.Word = words[i]
 		var icon: float = 0.0
-		var pad: float = 0.0
 		var text_px: int = font_px
 		if word.kind == TutorialData.WORD_KEY:
-			pad = float(font_px) * 0.3
 			text_px = maxi(8, roundi(float(font_px) * 0.82))
 		elif word.kind != &"":
 			icon = float(font_px) * 0.95
 		var pre_width: float = _text_width(face, word.pre, font_px)
-		var mark_width: float = _text_width(face, word.shown_text(), text_px) + pad * 2.0
+		var mark_width: float = _text_width(face, word.shown_text(), text_px)
+		if word.kind == TutorialData.WORD_KEY:
+			mark_width = Keycap.cap_size(word.shown_text(), text_px).x
 		if icon > 0.0:
 			mark_width += icon + float(font_px) * 0.18
 		var total: float = pre_width + mark_width + _text_width(face, word.post, font_px)
@@ -388,7 +397,7 @@ func _wrap(words: Array[TutorialData.Word], width: float, font_px: int) -> Dicti
 		boxes.append({
 			"rect": Rect2(x, top, total, line_height),
 			"mark": Rect2(x + pre_width, top, mark_width, line_height),
-			"icon": icon, "pad": pad, "text_px": text_px,
+			"icon": icon, "text_px": text_px,
 		})
 		x += total
 	_center_line(boxes, line_start, words.size(), width)
@@ -435,7 +444,6 @@ func _draw() -> void:
 		rect.position.y += _offset_y()
 		mark.position.y += _offset_y()
 		var icon: float = box["icon"]
-		var pad: float = box["pad"]
 		var text_px: int = box["text_px"]
 		var eased: float = 1.0 - pow(1.0 - progress, 3.0)
 		var rise: float = (1.0 - eased) * float(_font_px) * 0.4
@@ -448,18 +456,11 @@ func _draw() -> void:
 		var cursor: float = mark.position.x
 		var shown: String = word.shown_text()
 		if word.kind == TutorialData.WORD_KEY:
-			# A key cap: a raised, outlined box around the key name.
-			var cap_height: float = float(_font_px) * 1.2
+			# A key cap in the shared keycap look: its own face in a raised,
+			# outlined box, so a key never looks like an ordinary word.
+			var cap_height: float = Keycap.cap_size(shown, text_px).y
 			var cap: Rect2 = Rect2(mark.position.x, rect.position.y + (rect.size.y - cap_height) * 0.5 + rise, mark.size.x, cap_height)
-			var style: StyleBoxFlat = StyleBoxFlat.new()
-			style.bg_color = Color(plain.r, plain.g, plain.b, 0.14 * alpha)
-			style.border_color = plain
-			style.set_border_width_all(2)
-			style.border_width_bottom = 4
-			style.set_corner_radius_all(maxi(3, roundi(float(_font_px) * 0.2)))
-			style.draw(get_canvas_item(), cap)
-			var cap_baseline: float = cap.position.y + (cap.size.y - 2.0) * 0.5 + (face.get_ascent(text_px) - face.get_descent(text_px)) * 0.5
-			_draw_text(face, Vector2(cursor + pad, cap_baseline), shown, text_px, plain, outline)
+			Keycap.draw_cap(get_canvas_item(), cap, shown, text_px, Color(1.0, 1.0, 1.0, alpha))
 		elif word.kind != &"":
 			var color: Color = kind_text_color(word.kind)
 			color.a = alpha
@@ -483,5 +484,5 @@ func _draw() -> void:
 
 func _draw_text(face: Font, origin: Vector2, text: String, font_px: int, color: Color, outline: int) -> void:
 	if outline > 0:
-		draw_string_outline(face, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_px, outline, Color(0.0, 0.0, 0.0, color.a))
+		draw_string_outline(face, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_px, outline, Color(UiStyle.color(&"bg.base"), color.a))
 	draw_string(face, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_px, color)

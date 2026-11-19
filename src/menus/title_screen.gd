@@ -1,47 +1,129 @@
 extends Control
-## Title screen: the game name, a one-line pitch and the main menu.
+## Title screen: the game name, a one-line pitch and the main menu, in the
+## Synth Console look (visual style spec, section 4.1; spec 15.15).
 ##
 ## Play continues at the highest unlocked level that has a level file (the
 ## level select opens instead when there is none). Quit is shown on desktop
 ## builds only. On Safari (web) a note recommends another browser; it never
 ## blocks the game and can be dismissed.
 ##
-## The background (a faint grid with particles drifting along its lines) is
-## drawn in code. It stands still when reduced motion is on, and the
-## particles are left out in high contrast.
+## PLAY DATA (spec 15.21): on the web version, the first time the title shows
+## while SettingsManager.play_data_asked is false, the question "Help test
+## ...?" (src/ui/play_data_consent.gd) opens over the menu and takes the
+## focus. show_consent() opens it at any time (tests, screenshots);
+## consent_dialog() returns it while it is open. Escape / back answers
+## "Don't share" (handle_back()). While it is open the menu buttons under it
+## are disabled and out of the focus chain (menu_blocked()), and their
+## handlers do nothing: on the web, godot-aria's hidden HTML copy of a
+## button can still emit `pressed`, so the question stays modal for screen
+## reader users too. Answering restores them.
 ##
-## The key hint under the menu names the keys as they are bound right now
-## (key_hint_text(), from KeyBindings).
+## LOOK
+##   Everything comes from the UiStyle Theme that Main sets (type variations,
+##   chamfered boxes, the focus ring) and from UiStyle colour tokens, so high
+##   contrast, the colour-blind modes and the font scale follow live. The menu
+##   panel ("MenuPanel", PANEL_CHAMFER) carries a PanelTrace on top: faint
+##   static scanlines and two lit accent traces along its cut corners, with a
+##   signal LED at the end of the top one. The traces and the LED breathe
+##   with UiStyle.glow_level() (one slow breath per half music phrase, never a
+##   flash). The operator tiles are lit sockets in their operator colour.
+##
+## The background (a faint grid with particles drifting along its lines, and
+## static scanlines) is drawn in code. It stands still when reduced motion is
+## on, and then the glow and the scanlines are left out (design call 2: glow
+## is decoration, so reduced motion drops it); in high contrast the
+## particles, glow and scanlines are left out.
+##
+## The key hint under the menu names the keys as they are bound right now:
+## "KeyHintCaps" draws them as keycaps (key_hint_caps_text()); its
+## accessibility_name is the same sentence as plain text (key_hint_text()).
+## It follows rebinding.
+##
+## FIT (windows below 1280x720 are compact, UiStyle.is_compact(); spec
+## 15.16; visual style spec 4.1 "As built" and 5.4): the title screen never
+## scrolls. _fit_compact() tries these tiers in order and keeps the first one
+## whose panel fits the window's height (fit_tier, FIT_*):
+##   FIT_NORMAL      gaps SPACE_3 (SPACE_2 compact), the panel SPACE_3 (SPACE_1
+##                   compact) from the window edge;
+##   FIT_TIGHT       gaps SPACE_1, the panel SPACE_1 from the edge with
+##                   SPACE_3 / SPACE_2 padding, and the pitch and the key hint
+##                   wrap as wide as PITCH_WIDTH x font scale (or the window)
+##                   allows, so they take fewer lines;
+##   FIT_TITLE_STEP  the game name at the "title" step instead of "display";
+##   FIT_NO_DECOR    the operator tiles, the rule and the subtitle ("Quantum
+##                   Equilibrium State of Notion") are hidden (decoration);
+##   FIT_HEADING     the game name at the "heading" step;
+##   FIT_MENU_ROW    Level select, Settings and Quit side by side in one row
+##                   ("MenuRow") under Play, when they fit the column's width
+##                   (Up/Down still walk the menu in order, Left/Right walk
+##                   the row; a focused button keeps the focus).
+## With these, the menu fits 1280x720 and 960x540 at every font scale (0.8
+## to 2.0). Buttons stay at least 44 px tall and no text goes below
+## MIN_TEXT_PX. The ScrollContainer stays as a safety net only (it scrolls
+## only vertically, and follows the focus). On every window the panel keeps
+## inside the window's width: the title's type shrinks further until it fits
+## on one line, and the pitch wraps narrower than PITCH_WIDTH when it must.
 
 const Shell := preload("res://src/main/main.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
+const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
+const Keycap := preload("res://src/ui/keycap.gd")
 const GameTypes := preload("res://src/systems/game_types.gd")
+const Names := preload("res://src/systems/names.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
+const PlayDataConsent := preload("res://src/ui/play_data_consent.gd")
 
-const GAME_NAME: String = "The Operator Matrix"
-const PITCH: String = "Place operators, send the pulse, and steer chaos into equilibrium."
+const GAME_NAME: String = Names.GAME_TITLE
+const GAME_SUBTITLE: String = Names.GAME_SUBTITLE
+const PITCH: String = "Place operators, send the pulse, and steer chaos into " + Names.EQUILIBRIUM + "."
 const NOTE_SAFARI: String = "Safari has known WebGL 2 problems and supports single-finger touch only. The game still runs, but Chrome, Firefox or Edge will give you a smoother experience."
 const NOTE_IOS: String = "On iPhone and iPad every browser uses Safari's engine, which has known WebGL 2 problems and supports single-finger touch only. The game still runs; a desktop browser gives the smoothest experience."
 const NOTE_SECTION: String = "web"
 const NOTE_KEY: String = "browser_note_dismissed"
 
 const MENU_WIDTH: float = 360.0
-const PITCH_WIDTH: float = 640.0
+const PITCH_WIDTH: float = 600.0
+
+## Fit tiers of _fit_compact() (see FIT in the header), in the order tried.
+const FIT_NORMAL: int = 0
+const FIT_TIGHT: int = 1
+const FIT_TITLE_STEP: int = 2
+const FIT_NO_DECOR: int = 3
+const FIT_HEADING: int = 4
+const FIT_MENU_ROW: int = 5
 
 const GRID_STEP: float = 64.0
 const DRIFT_COUNT: int = 18
 const DRIFT_RADIUS: float = 9.0
 
 var _scroll: ScrollContainer = null
+var _frame: MarginContainer = null
+var _title: Label = null
+var _pitch: Label = null
+var _subtitle: Label = null
+var _column: VBoxContainer = null
+var _menu: VBoxContainer = null
+var _menu_row: HBoxContainer = null
+var _panel: PanelContainer = null
+var _trace: PanelTrace = null
 var _play_button: Button = null
 var _level_select_button: Button = null
 var _settings_button: Button = null
 var _quit_button: Button = null
 var _dismiss_button: Button = null
 var _note_panel: PanelContainer = null
+var _note_label: Label = null
 var _stars_label: Label = null
 var _star_icon: Shell.StarRow = null
+var _key_hint_caps: RichTextLabel = null
+var _tile_row: HBoxContainer = null
+var _rule: HSeparator = null
 var _tiles: Array[PanelContainer] = []
 var _tile_labels: Array[Label] = []
+var _consent: PlayDataConsent = null
+
+## The fit tier _fit_compact() chose last (FIT_*; see the header).
+var fit_tier: int = FIT_NORMAL
 
 ## Level the Play button starts (0: open the level select instead).
 var _continue_level: int = 0
@@ -59,21 +141,73 @@ func _ready() -> void:
 	_refresh_progress()
 	_apply_settings()
 	resized.connect(_seed_drift)
+	resized.connect(_fit_compact)
+	_fit_compact()
 	_seed_drift()
 	var settings_node: Shell.SettingsScript = Shell.settings()
 	if settings_node != null:
 		settings_node.setting_changed.connect(_on_setting_changed)
+		settings_node.key_bindings_changed.connect(_on_bindings_changed)
 	var save_node: Shell.SaveScript = Shell.saves()
 	if save_node != null:
 		save_node.progress_changed.connect(_refresh_progress)
 	Shell.focus_silently(_play_button)
-	Shell.announce("%s. Title screen. %s" % [GAME_NAME, _play_button.accessibility_name])
+	Shell.announce("%s. %s. Title screen. %s" % [GAME_NAME, GAME_SUBTITLE, _play_button.accessibility_name])
+	if PlayDataConsent.should_ask():
+		show_consent()
+
+
+## Opens the play data question over the menu (see PLAY DATA in the header)
+## and returns it; the open one when it is already open.
+func show_consent() -> PlayDataConsent:
+	if consent_dialog() != null:
+		return _consent
+	_consent = PlayDataConsent.new()
+	_consent.answered.connect(_on_consent_answered)
+	add_child(_consent)
+	_block_menu(true)
+	return _consent
+
+
+## True while the menu under the play data question takes no input.
+func menu_blocked() -> bool:
+	return consent_dialog() != null
+
+
+## The buttons of the menu (and the browser note's dismiss button).
+func _menu_buttons() -> Array[Button]:
+	var list: Array[Button] = []
+	for button: Button in [_play_button, _level_select_button, _settings_button, _quit_button, _dismiss_button]:
+		if button != null:
+			list.append(button)
+	return list
+
+
+func _block_menu(blocked: bool) -> void:
+	for button: Button in _menu_buttons():
+		button.disabled = blocked
+		button.focus_mode = Control.FOCUS_NONE if blocked else Control.FOCUS_ALL
+
+
+## The play data question while it is open, else null.
+func consent_dialog() -> PlayDataConsent:
+	if _consent != null and is_instance_valid(_consent) and _consent.is_open():
+		return _consent
+	return null
+
+
+## Escape / back: answers an open play data question with "Don't share".
+## Main calls it before its own back handling.
+func handle_back() -> bool:
+	var dialog: PlayDataConsent = consent_dialog()
+	if dialog == null:
+		return false
+	dialog.cancel()
+	return true
 
 
 func _process(delta: float) -> void:
 	var count: int = _drift_pos.size()
-	if count == 0:
-		return
 	var margin: float = DRIFT_RADIUS * 2.0
 	for i: int in count:
 		var pos: Vector2 = _drift_pos[i] + _drift_dir[i] * _drift_speed[i] * delta
@@ -87,11 +221,16 @@ func _process(delta: float) -> void:
 			pos.y = _drift_area.y + margin
 		_drift_pos[i] = pos
 	queue_redraw()
+	if _trace != null:
+		_trace.queue_redraw()
 
 
 func _draw() -> void:
+	var hc: bool = Shell.is_high_contrast()
 	var grid_color: Color = Shell.color(&"grid")
-	var width: float = 2.0 if Shell.is_high_contrast() else 1.0
+	# One pixel in high contrast too: the grid token is already strong there,
+	# and the backdrop must not compete with the panel.
+	var width: float = 1.0
 	var offset: Vector2 = _grid_offset()
 	var x: float = offset.x
 	while x <= size.x:
@@ -101,15 +240,14 @@ func _draw() -> void:
 	while y <= size.y:
 		draw_line(Vector2(0.0, y), Vector2(size.x, y), grid_color, width)
 		y += GRID_STEP
-	if Shell.is_high_contrast():
+	if hc:
 		return
+	UiStyle.draw_scanlines(self, Rect2(Vector2.ZERO, size))
 	for i: int in _drift_pos.size():
 		var fill: Color = Color(Shell.particle_color(_drift_type[i]), 0.42)
 		Shell.draw_particle(self, _drift_type[i], _drift_pos[i], DRIFT_RADIUS, fill)
 
 
-## True when `user_agent` is Safari itself (not a Chromium or Firefox browser
-## that merely mentions Safari in its user agent).
 ## "Move with the arrow keys, W A S D or Tab. Select with Enter or Space.",
 ## with the keys the player has bound.
 static func key_hint_text() -> String:
@@ -118,6 +256,22 @@ static func key_hint_text() -> String:
 	return "Move with %s. Select with %s." % [move, bindings.describe(KeyBindings.ACCEPT)]
 
 
+## key_hint_text() with every key name as a keycap token (Keycap.cap_token());
+## Keycap.plain_text() of it is key_hint_text().
+static func key_hint_caps_text() -> String:
+	var bindings: KeyBindings = KeyBindings.active()
+	var cluster: PackedStringArray = PackedStringArray()
+	for text: String in bindings.custom_labels(KeyBindings.MOVE_CLUSTER):
+		cluster.append(Keycap.cap_token(text))
+	var accept: PackedStringArray = PackedStringArray()
+	for text: String in bindings.labels_for(KeyBindings.ACCEPT):
+		accept.append(Keycap.cap_token(text))
+	var move: String = KeyBindings.join_labels(PackedStringArray(["the arrow keys", " ".join(cluster), Keycap.cap_token("Tab")]))
+	return "Move with %s. Select with %s." % [move, KeyBindings.join_labels(accept)]
+
+
+## True when `user_agent` is Safari itself (not a Chromium or Firefox browser
+## that merely mentions Safari in its user agent).
 static func is_safari_user_agent(user_agent: String) -> bool:
 	var lower: String = user_agent.to_lower()
 	if not lower.contains("safari"):
@@ -143,10 +297,29 @@ static func browser_note(user_agent: String) -> String:
 ## public so the note can be checked without a browser.
 func show_browser_note(text: String) -> void:
 	_note_panel.visible = not text.is_empty()
-	var label: Label = _note_panel.find_child("NoteLabel", true, false) as Label
-	if label != null:
-		label.text = text
+	_note_label.text = text
 	_link_focus()
+
+
+## A Theme-styled label: `variation` is a UiStyle LABEL_* / HEADER_* name.
+static func _label(text: String, variation: StringName) -> Label:
+	var label: Label = Label.new()
+	label.text = text
+	label.theme_type_variation = variation
+	return label
+
+
+## A Shell button (sounds, accessibility, 44 px target) that takes its look
+## from the Theme variation `variation` ("" = plain Button) instead of the
+## Shell kit's per-node overrides.
+static func _button(text: String, variation: StringName, description: String) -> Button:
+	var button: Button = Shell.make_button(text, &"button", description)
+	button.remove_meta(Shell.META_FONT)
+	button.remove_meta(Shell.META_KIND)
+	button.theme_type_variation = variation
+	var tall: bool = variation == UiStyle.BUTTON_PRIMARY
+	button.custom_minimum_size = Vector2(UiStyle.SIZE_TARGET, UiStyle.SIZE_BUTTON_PRIMARY if tall else UiStyle.SIZE_BUTTON)
+	return button
 
 
 func _build() -> void:
@@ -169,127 +342,309 @@ func _build() -> void:
 	var frame: MarginContainer = MarginContainer.new()
 	frame.name = "Frame"
 	for side: StringName in [&"margin_left", &"margin_right", &"margin_top", &"margin_bottom"]:
-		frame.add_theme_constant_override(side, 12)
+		frame.add_theme_constant_override(side, UiStyle.SPACE_3)
 	center.add_child(frame)
+	_frame = frame
 
-	var panel: PanelContainer = Shell.make_panel(&"panel")
-	panel.name = "MenuPanel"
-	frame.add_child(panel)
+	_panel = PanelContainer.new()
+	_panel.name = "MenuPanel"
+	_panel.theme_type_variation = UiStyle.PANEL_CHAMFER
+	frame.add_child(_panel)
 
 	var column: VBoxContainer = VBoxContainer.new()
 	column.name = "Column"
-	column.add_theme_constant_override(&"separation", 14)
-	panel.add_child(column)
+	column.add_theme_constant_override(&"separation", UiStyle.SPACE_3)
+	_panel.add_child(column)
+	_column = column
 
 	var tile_row: HBoxContainer = HBoxContainer.new()
 	tile_row.name = "OperatorRow"
 	tile_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	tile_row.add_theme_constant_override(&"separation", 10)
+	tile_row.add_theme_constant_override(&"separation", UiStyle.SPACE_3)
 	column.add_child(tile_row)
+	_tile_row = tile_row
 	for op_type: int in GameTypes.OP_SYMBOLS.size():
 		var tile: PanelContainer = PanelContainer.new()
-		tile.custom_minimum_size = Vector2(44.0, 44.0)
-		var symbol: Label = Label.new()
-		symbol.text = GameTypes.op_symbol(op_type)
+		tile.name = "Operator_%d" % op_type
+		tile.custom_minimum_size = Vector2(UiStyle.SIZE_TARGET, UiStyle.SIZE_TARGET)
+		var symbol: Label = _label(GameTypes.op_symbol(op_type), UiStyle.LABEL_NUMERIC_LARGE)
 		symbol.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		symbol.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		symbol.set_meta(Shell.META_FONT, 26)
 		tile.add_child(symbol)
 		tile_row.add_child(tile)
 		_tiles.append(tile)
 		_tile_labels.append(symbol)
 
-	var title: Label = Shell.make_label(GAME_NAME, 56, &"text")
+	var title: Label = _label(GAME_NAME, UiStyle.HEADER_DISPLAY)
 	title.name = "Title"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(title)
+	_title = title
 
-	var pitch: Label = Shell.make_label(PITCH, 20, &"muted")
+	# The subtitle is decoration: it goes with the tiles and the rule when
+	# the window is short (FIT_NO_DECOR), and it wraps like the pitch.
+	var subtitle: Label = _label(GAME_SUBTITLE, UiStyle.LABEL_MUTED)
+	subtitle.name = "Subtitle"
+	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	subtitle.custom_minimum_size = Vector2(PITCH_WIDTH, 0.0)
+	column.add_child(subtitle)
+	_subtitle = subtitle
+
+	var pitch: Label = _label(PITCH, UiStyle.LABEL_MUTED)
 	pitch.name = "Pitch"
 	pitch.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	# Wraps inside the panel instead of widening it past the window.
 	pitch.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	pitch.custom_minimum_size = Vector2(PITCH_WIDTH, 0.0)
 	column.add_child(pitch)
+	_pitch = pitch
 
 	var menu: VBoxContainer = VBoxContainer.new()
 	menu.name = "Menu"
 	menu.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	menu.custom_minimum_size = Vector2(MENU_WIDTH, 0.0)
-	menu.add_theme_constant_override(&"separation", 10)
+	menu.add_theme_constant_override(&"separation", UiStyle.SPACE_2)
 	column.add_child(menu)
+	_menu = menu
 
-	_play_button = Shell.make_button("Play", &"primary")
+	_play_button = _button("Play", UiStyle.BUTTON_PRIMARY, "")
 	_play_button.name = "PlayButton"
 	_play_button.pressed.connect(_on_play)
 	menu.add_child(_play_button)
 
-	_level_select_button = Shell.make_button("Level Select", &"button", "Choose any unlocked level.")
+	_level_select_button = _button("Level select", &"", "Choose any unlocked level.")
 	_level_select_button.name = "LevelSelectButton"
 	_level_select_button.pressed.connect(_on_level_select)
 	menu.add_child(_level_select_button)
 
-	_settings_button = Shell.make_button("Settings", &"button", "Accessibility, audio and progress settings.")
+	_settings_button = _button("Settings", &"", "Accessibility, audio and progress settings.")
 	_settings_button.name = "SettingsButton"
 	_settings_button.pressed.connect(_on_settings)
 	menu.add_child(_settings_button)
 
-	_quit_button = Shell.make_button("Quit", &"button", "Closes the game.")
+	_quit_button = _button("Quit", &"", "Closes the game.")
 	_quit_button.name = "QuitButton"
 	_quit_button.pressed.connect(_on_quit)
 	_quit_button.visible = not OS.has_feature("web") and not OS.has_feature("mobile")
 	menu.add_child(_quit_button)
 
+	# FIT_MENU_ROW puts the three secondary buttons in here (see the header).
+	_menu_row = HBoxContainer.new()
+	_menu_row.name = "MenuRow"
+	_menu_row.add_theme_constant_override(&"separation", UiStyle.SPACE_2)
+	_menu_row.visible = false
+	menu.add_child(_menu_row)
+
+	var rule: HSeparator = HSeparator.new()
+	rule.name = "Rule"
+	column.add_child(rule)
+	_rule = rule
+
 	var stars_row: HBoxContainer = HBoxContainer.new()
 	stars_row.name = "StarsRow"
 	stars_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	stars_row.add_theme_constant_override(&"separation", 8)
+	stars_row.add_theme_constant_override(&"separation", UiStyle.SPACE_2)
 	column.add_child(stars_row)
 	_star_icon = Shell.StarRow.new()
 	_star_icon.total = 1
 	_star_icon.earned = 1
-	_star_icon.base_size = 20.0
+	_star_icon.base_size = float(UiStyle.TYPE_SCALE[&"label"][0])
 	_star_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	stars_row.add_child(_star_icon)
-	_stars_label = Shell.make_label("", 18, &"muted")
+	_stars_label = _label("", UiStyle.LABEL_NUMERIC)
 	_stars_label.name = "StarsLabel"
 	stars_row.add_child(_stars_label)
 
-	var hint: Label = Shell.make_label(key_hint_text(), 14, &"muted")
-	hint.name = "KeyHint"
-	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hint.custom_minimum_size = Vector2(MENU_WIDTH, 0.0)
-	column.add_child(hint)
+	_key_hint_caps = Keycap.make_rich_label(_step_px(&"caption"))
+	_key_hint_caps.name = "KeyHintCaps"
+	_key_hint_caps.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_key_hint_caps.custom_minimum_size = Vector2(MENU_WIDTH, 0.0)
+	column.add_child(_key_hint_caps)
+
+	# Last child of the panel, so it draws over the column (it takes no input).
+	_trace = PanelTrace.new()
+	_trace.name = "PanelTrace"
+	_panel.add_child(_trace)
 
 	_build_note()
+	_fill_key_hint()
 	_link_focus()
 
 
+## Picks the first fit tier (see FIT in the header) whose panel fits the
+## window's height, and keeps the panel inside the window's width.
+func _fit_compact() -> void:
+	var view: Vector2 = get_viewport_rect().size if size.x < 1.0 else size
+	var tier: int = FIT_NORMAL
+	while true:
+		var width: float = _apply_fit(view, tier)
+		var last: bool = tier >= FIT_MENU_ROW or (tier == FIT_HEADING and not _row_fits(width))
+		if last or _needed_height(width, tier >= FIT_MENU_ROW) <= view.y + 0.5:
+			break
+		tier += 1
+	fit_tier = tier
+	_set_menu_row(tier >= FIT_MENU_ROW)
+
+
+## Applies fit tier `tier` for a window of `view`; returns the width the
+## column will get (for _needed_height()).
+func _apply_fit(view: Vector2, tier: int) -> float:
+	var compact: bool = UiStyle.is_compact(view)
+	var tight: bool = tier >= FIT_TIGHT
+	var edge: int = UiStyle.SPACE_1 if compact or tight else UiStyle.SPACE_3
+	for side: StringName in [&"margin_left", &"margin_right", &"margin_top", &"margin_bottom"]:
+		_frame.add_theme_constant_override(side, edge)
+	var gap: int = UiStyle.SPACE_1 if tight else (UiStyle.SPACE_2 if compact else UiStyle.SPACE_3)
+	_column.add_theme_constant_override(&"separation", gap)
+	if tight:
+		var padded: StyleBox = UiStyle.panel_box(&"panel")
+		padded.content_margin_left = float(UiStyle.SPACE_3)
+		padded.content_margin_right = float(UiStyle.SPACE_3)
+		padded.content_margin_top = float(UiStyle.SPACE_2)
+		padded.content_margin_bottom = float(UiStyle.SPACE_2)
+		_panel.add_theme_stylebox_override(&"panel", padded)
+	else:
+		_panel.remove_theme_stylebox_override(&"panel")
+	_tile_row.visible = tier < FIT_NO_DECOR
+	_rule.visible = tier < FIT_NO_DECOR
+	_subtitle.visible = tier < FIT_NO_DECOR
+	# The room inside the panel, less a scroll bar's width.
+	var box: StyleBox = _panel.get_theme_stylebox(&"panel")
+	var room: float = view.x - 2.0 * float(edge) - (box.get_minimum_size().x if box != null else 0.0) - float(UiStyle.SPACE_3)
+	var text_width: float = PITCH_WIDTH * (UiStyle.font_scale() if tight else 1.0)
+	var wrap_width: float = minf(text_width, maxf(120.0, room))
+	_pitch.custom_minimum_size = Vector2(wrap_width, 0.0)
+	_subtitle.custom_minimum_size = Vector2(wrap_width, 0.0)
+	_key_hint_caps.custom_minimum_size = Vector2(wrap_width if tight else minf(MENU_WIDTH, wrap_width), 0.0)
+	_title.remove_theme_font_size_override(&"font_size")
+	if tier >= FIT_HEADING:
+		_title.add_theme_font_size_override(&"font_size", UiStyle.type_px(&"heading"))
+	elif tier >= FIT_TITLE_STEP:
+		_title.add_theme_font_size_override(&"font_size", UiStyle.type_px(&"title"))
+	var font: Font = _title.get_theme_font(&"font")
+	var px: int = _title.get_theme_font_size(&"font_size")
+	var wide: float = font.get_string_size(_title.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x
+	if wide > room and room > 0.0:
+		_title.add_theme_font_size_override(&"font_size", maxi(UiStyle.MIN_TEXT_PX, floori(float(px) * room / wide * 0.98)))
+	var width: float = 0.0
+	for child: Node in _column.get_children():
+		var part: Control = child as Control
+		if part != null and part.visible and part != _pitch and part != _subtitle and part != _key_hint_caps:
+			width = maxf(width, part.get_combined_minimum_size().x)
+	return maxf(width, maxf(_pitch.custom_minimum_size.x, _key_hint_caps.custom_minimum_size.x))
+
+
+## The secondary menu buttons that are shown (Quit is desktop-only).
+func _secondary_buttons() -> Array[Button]:
+	var buttons: Array[Button] = []
+	for button: Button in [_level_select_button, _settings_button, _quit_button]:
+		if button.visible:
+			buttons.append(button)
+	return buttons
+
+
+## True when the secondary buttons fit side by side in a column `width` wide.
+func _row_fits(width: float) -> bool:
+	var total: float = 0.0
+	var buttons: Array[Button] = _secondary_buttons()
+	for button: Button in buttons:
+		total += button.get_combined_minimum_size().x
+	total += float(maxi(0, buttons.size() - 1) * _menu_row.get_theme_constant(&"separation"))
+	return total <= width + 0.5
+
+
+## The menu's height: Play over the secondary buttons, in a column or (with
+## `row`) side by side.
+func _menu_height(row: bool) -> float:
+	var gap: float = float(_menu.get_theme_constant(&"separation"))
+	var height: float = _play_button.get_combined_minimum_size().y
+	var buttons: Array[Button] = _secondary_buttons()
+	if buttons.is_empty():
+		return height
+	var tallest: float = 0.0
+	for button: Button in buttons:
+		var h: float = button.get_combined_minimum_size().y
+		tallest = maxf(tallest, h)
+		if not row:
+			height += h + gap
+	return height + (tallest + gap if row else 0.0)
+
+
+## Moves the secondary buttons into MenuRow (`row`) or back into the menu
+## column, keeping the keyboard focus where it was.
+func _set_menu_row(row: bool) -> void:
+	if _menu_row.visible == row:
+		return
+	var viewport: Viewport = get_viewport()
+	var focused: Control = viewport.gui_get_focus_owner() if viewport != null else null
+	var buttons: Array[Button] = [_level_select_button, _settings_button, _quit_button]
+	for i: int in buttons.size():
+		var button: Button = buttons[i]
+		button.reparent(_menu_row if row else _menu, false)
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL if row else Control.SIZE_FILL
+		if not row:
+			_menu.move_child(button, i + 1)
+	_menu_row.visible = row
+	_link_focus()
+	if focused != null and focused in buttons:
+		Shell.focus_silently(focused)
+
+
+## The height the scroll's content needs when the column is `width` wide
+## (`row`: the secondary buttons side by side): the frame margins, the
+## panel's padding, the visible parts and the gaps.
+func _needed_height(width: float, row: bool) -> float:
+	# The wrapping parts take their height from their width: give them the
+	# width the column will give them (the container lays them out again).
+	for part: Control in [_pitch, _subtitle, _key_hint_caps]:
+		part.size = Vector2(width, part.size.y)
+	var total: float = 0.0
+	var count: int = 0
+	for child: Node in _column.get_children():
+		var part: Control = child as Control
+		if part == null or not part.visible:
+			continue
+		total += _menu_height(row) if part == _menu else part.get_combined_minimum_size().y
+		count += 1
+	total += float(maxi(0, count - 1) * _column.get_theme_constant(&"separation"))
+	var box: StyleBox = _panel.get_theme_stylebox(&"panel")
+	total += box.get_minimum_size().y if box != null else 0.0
+	return total + float(_frame.get_theme_constant(&"margin_top") + _frame.get_theme_constant(&"margin_bottom"))
+
+
+## The size of a TYPE_SCALE step at font scale 1.0 (Keycap scales it).
+static func _step_px(step: StringName) -> int:
+	var spec: Array = UiStyle.TYPE_SCALE[step]
+	var px: int = spec[0]
+	return px
+
+
 func _build_note() -> void:
-	_note_panel = Shell.make_panel(&"note")
+	_note_panel = PanelContainer.new()
 	_note_panel.name = "BrowserNote"
+	_note_panel.theme_type_variation = UiStyle.PANEL_NOTE
 	_note_panel.visible = false
 	add_child(_note_panel)
 	_note_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	_note_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_note_panel.offset_left = 24.0
-	_note_panel.offset_right = -24.0
-	_note_panel.offset_bottom = -16.0
-	_note_panel.offset_top = -16.0
+	_note_panel.offset_left = float(UiStyle.SPACE_6)
+	_note_panel.offset_right = -float(UiStyle.SPACE_6)
+	_note_panel.offset_bottom = -float(UiStyle.SPACE_4)
+	_note_panel.offset_top = -float(UiStyle.SPACE_4)
 
 	var row: HBoxContainer = HBoxContainer.new()
-	row.add_theme_constant_override(&"separation", 16)
+	row.add_theme_constant_override(&"separation", UiStyle.SPACE_4)
 	_note_panel.add_child(row)
 
-	var label: Label = Shell.make_label("", 16, &"text")
-	label.name = "NoteLabel"
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	label.custom_minimum_size = Vector2(320.0, 0.0)
-	row.add_child(label)
+	_note_label = _label("", UiStyle.LABEL_BODY)
+	_note_label.name = "NoteLabel"
+	_note_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_note_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_note_label.custom_minimum_size = Vector2(320.0, 0.0)
+	row.add_child(_note_label)
 
-	_dismiss_button = Shell.make_button("Dismiss", &"button", "Hides the browser recommendation.")
+	_dismiss_button = _button("Dismiss", &"", "Hides the browser recommendation.")
 	_dismiss_button.name = "DismissNoteButton"
 	_dismiss_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_dismiss_button.pressed.connect(_on_dismiss_note)
@@ -314,6 +669,16 @@ func _link_focus() -> void:
 		if button != null and button.is_visible_in_tree():
 			order.append(button)
 	Shell.link_column(order, true)
+	if _menu_row != null and _menu_row.visible:
+		var row: Array[Control] = []
+		for button: Button in _secondary_buttons():
+			row.append(button)
+		Shell.link_row(row, false)
+
+
+## The key hint, plain and with keycaps, for the current bindings and look.
+func _fill_key_hint() -> void:
+	Keycap.fill_rich_text(_key_hint_caps, key_hint_caps_text(), _step_px(&"caption"), UiStyle.color(&"text.secondary"))
 
 
 ## Play label, continue target and the star total.
@@ -347,16 +712,26 @@ func _refresh_progress() -> void:
 	_stars_label.text = "%d of %d stars" % [total_stars, max_stars]
 
 
+## Colours and boxes that are not in the Theme (operator tiles, the key hint
+## caps, the star icon), and whether the background animates.
 func _apply_settings() -> void:
 	Shell.style_tree(self)
 	var hc: bool = Shell.is_high_contrast()
 	for op_type: int in _tiles.size():
 		var tint: Color = GameTypes.op_color(op_type)
-		var fill: Color = Color.BLACK if hc else Shell.color(&"background").lerp(tint, 0.16)
-		_tiles[op_type].add_theme_stylebox_override(&"panel", Shell.make_box(fill, tint, 2, 8, 6.0, 2.0))
-		_tile_labels[op_type].add_theme_color_override(&"font_color", Color.WHITE if hc else tint)
+		var fill: Color = UiStyle.color(&"surface.panel") if hc else UiStyle.color(&"surface.cell").lerp(tint, 0.10)
+		var edge: Color = UiStyle.color(&"line.control") if hc else tint
+		var socket: ChamferStyleBox = UiStyle.box(fill, edge, UiStyle.BORDER_CONTROL, UiStyle.CUT_M, float(UiStyle.SPACE_2), 0.0)
+		if not hc:
+			socket.glow_color = Color(tint, UiStyle.GLOW_ALPHA_MIN)
+			socket.glow_width = UiStyle.GLOW_WIDTH
+		_tiles[op_type].add_theme_stylebox_override(&"panel", socket)
+		_tile_labels[op_type].add_theme_color_override(&"font_color", UiStyle.color(&"text.primary") if hc else tint)
+	_stars_label.add_theme_color_override(&"font_color", UiStyle.color(&"text.secondary"))
+	_fill_key_hint()
 	set_process(not Shell.is_reduced_motion() and not hc)
 	queue_redraw()
+	_trace.queue_redraw()
 
 
 func _grid_offset() -> Vector2:
@@ -396,9 +771,22 @@ func _seed_drift() -> void:
 
 func _on_setting_changed(_key: StringName, _value: Variant) -> void:
 	_apply_settings()
+	_fit_compact.call_deferred()
+
+
+func _on_bindings_changed(_action: StringName) -> void:
+	_fill_key_hint()
+
+
+func _on_consent_answered(_choice: StringName) -> void:
+	_consent = null
+	_block_menu(false)
+	Shell.focus_silently(_play_button)
 
 
 func _on_play() -> void:
+	if menu_blocked():
+		return
 	if _continue_level > 0:
 		Shell.go_to(Shell.SCREEN_GAME, {"level_number": _continue_level})
 	else:
@@ -406,21 +794,94 @@ func _on_play() -> void:
 
 
 func _on_level_select() -> void:
+	if menu_blocked():
+		return
 	Shell.go_to(Shell.SCREEN_LEVEL_SELECT, {"level_number": _continue_level})
 
 
 func _on_settings() -> void:
+	if menu_blocked():
+		return
 	Shell.go_to(Shell.SCREEN_SETTINGS, {"return_to": Shell.SCREEN_TITLE, "return_params": {}})
 
 
 func _on_quit() -> void:
+	if menu_blocked():
+		return
 	Shell.flush_saves()
 	get_tree().quit()
 
 
 func _on_dismiss_note() -> void:
+	if menu_blocked():
+		return
 	var save_node: Shell.SaveScript = Shell.saves()
 	if save_node != null:
 		save_node.set_value(NOTE_SECTION, NOTE_KEY, true)
 	show_browser_note("")
 	Shell.focus_silently(_play_button)
+
+
+## Drawn over the menu panel (its parent, a PanelContainer, lays it over the
+## content area; it draws over the whole panel rect): faint static scanlines,
+## and two lit accent traces that follow the panel's two cut corners, with a
+## signal LED where the top trace ends. The glow around the traces breathes
+## with UiStyle.glow_level(). Reduced motion leaves the glow and the
+## scanlines out (the traces and the LED stay, solid), and high contrast
+## draws the traces solid, with no glow and no scanlines.
+class PanelTrace:
+	extends Control
+
+	## Length of each trace along its edge, as a share of the panel width.
+	const RUN_SHARE: float = 0.22
+	const RUN_MAX: float = 200.0
+	const LED_RADIUS: float = 3.5
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		focus_mode = Control.FOCUS_NONE
+
+	## The whole panel rect in this control's coordinates.
+	func panel_rect() -> Rect2:
+		var panel: Control = get_parent() as Control
+		if panel == null:
+			return Rect2(Vector2.ZERO, size)
+		return Rect2(-position, panel.size)
+
+	## The two trace polylines (top-left and bottom-right), for drawing and tests.
+	func trace_lines() -> Array[PackedVector2Array]:
+		var rect: Rect2 = panel_rect()
+		var cut: float = ChamferStyleBox.clamped_cut(rect, UiStyle.CUT_L)
+		var run: float = minf(rect.size.x * RUN_SHARE, RUN_MAX)
+		var inset: float = 1.0
+		var p: Vector2 = rect.position
+		var e: Vector2 = rect.end
+		var top: PackedVector2Array = PackedVector2Array([
+			Vector2(p.x + inset, p.y + cut + run * 0.35), Vector2(p.x + inset, p.y + cut),
+			Vector2(p.x + cut, p.y + inset), Vector2(p.x + cut + run, p.y + inset),
+		])
+		var bottom: PackedVector2Array = PackedVector2Array([
+			Vector2(e.x - inset, e.y - cut - run * 0.35), Vector2(e.x - inset, e.y - cut),
+			Vector2(e.x - cut, e.y - inset), Vector2(e.x - cut - run, e.y - inset),
+		])
+		var lines: Array[PackedVector2Array] = [top, bottom]
+		return lines
+
+	func _draw() -> void:
+		var rect: Rect2 = panel_rect()
+		if rect.size.x < 8.0 or rect.size.y < 8.0:
+			return
+		var hc: bool = UiStyle.high_contrast()
+		var inner: Rect2 = rect.grow(-float(UiStyle.BORDER_CONTROL))
+		UiStyle.draw_scanlines(self, inner)
+		var t: float = float(Time.get_ticks_msec()) / 1000.0
+		var lit: Color = UiStyle.color(&"accent")
+		var halo: Color = UiStyle.glow_color(lit, t)
+		var lines: Array[PackedVector2Array] = trace_lines()
+		for line: PackedVector2Array in lines:
+			if not hc and halo.a > 0.0:
+				draw_polyline(line, halo, float(UiStyle.BORDER_CONTROL) + UiStyle.GLOW_WIDTH * 2.0, true)
+			draw_polyline(line, lit, float(UiStyle.BORDER_CONTROL), true)
+		var top: PackedVector2Array = lines[0]
+		var led_at: Vector2 = top[top.size() - 1] + Vector2(LED_RADIUS * 3.0, LED_RADIUS * 0.0 + 1.0)
+		UiStyle.draw_led(self, led_at, LED_RADIUS, true, t)

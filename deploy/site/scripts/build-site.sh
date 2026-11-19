@@ -1,0 +1,148 @@
+#!/usr/bin/env bash
+# Builds deploy/site/dist/, the folder the Worker serves (wrangler.jsonc assets):
+#   dist/index.html   the landing page (docs/landing/index.html in a document skeleton)
+#   dist/404.html     the not-found page
+#   dist/favicon.png  the site icon (the export's icon; also as favicon.ico)
+#   dist/play/        the Godot web export ("Web" preset in export_presets.cfg)
+#
+# Usage: bash deploy/site/scripts/build-site.sh   (from anywhere)
+#   GODOT=/path/to/Godot   overrides the Godot binary
+#   SKIP_GAME=1            keeps an existing dist/play/ (page-only rebuild)
+#
+# It deploys nothing. README.md has the deploy steps.
+set -euo pipefail
+
+SITE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO_DIR="$(cd "$SITE_DIR/../.." && pwd)"
+DIST="$SITE_DIR/dist"
+GODOT="${GODOT:-/Applications/Godot.app/Contents/MacOS/Godot}"
+LANDING="$REPO_DIR/docs/landing/index.html"
+
+if [[ ! -f "$LANDING" ]]; then
+  echo "build-site: missing $LANDING" >&2
+  exit 1
+fi
+
+# ---- the game's privacy controls ----------------------------------------------
+# The landing page's privacy section says the game asks before it sends play
+# data, and that Settings > Progress > "Delete my play data" removes it. Do
+# not build a site that says so from a game that cannot do it. The checks
+# read the game source that the export is made from (scripts are exported as
+# compressed tokens, so the .pck cannot be searched).
+require_game() {
+  local file="$REPO_DIR/$1" text="$2"
+  if [[ ! -f "$file" ]] || ! grep -qF -- "$text" "$file"; then
+    echo "build-site: the game has no play-data consent and delete yet ($1 lacks \"$text\")." >&2
+    echo "build-site: build from a game commit that adds them; the landing page promises both." >&2
+    exit 1
+  fi
+}
+require_game "src/systems/play_telemetry.gd" "share_play_data"
+require_game "src/ui/play_data_consent.gd" "share_play_data"
+require_game "src/autoload/settings_manager.gd" "share_play_data"
+require_game "src/ui/accessibility_settings.gd" "Delete my play data"
+
+mkdir -p "$DIST"
+
+# ---- the game -----------------------------------------------------------------
+if [[ "${SKIP_GAME:-0}" == "1" && -f "$DIST/play/index.html" ]]; then
+  echo "build-site: SKIP_GAME=1, keeping dist/play/"
+else
+  if [[ ! -x "$GODOT" ]]; then
+    echo "build-site: Godot not found at $GODOT (set GODOT=...)" >&2
+    exit 1
+  fi
+  rm -rf "$DIST/play"
+  mkdir -p "$DIST/play"
+  echo "build-site: exporting the game (Web preset)..."
+  "$GODOT" --headless --path "$REPO_DIR" --export-release "Web" "$DIST/play/index.html"
+  for f in index.html index.js index.wasm index.pck; do
+    if [[ ! -s "$DIST/play/$f" ]]; then
+      echo "build-site: the export did not write play/$f" >&2
+      exit 1
+    fi
+  done
+  # The engine (~37 MB) is over Cloudflare's 25 MiB limit for one static
+  # file. Keep it gzipped; the Worker serves it as index.wasm with
+  # Content-Encoding: gzip (src/worker.ts).
+  gzip -9 -n -c "$DIST/play/index.wasm" > "$DIST/play/index.wasm.gz"
+  rm "$DIST/play/index.wasm"
+fi
+
+# Cloudflare refuses a static file over 25 MiB: fail here, not at deploy.
+LIMIT=$((25 * 1024 * 1024))
+while IFS= read -r -d '' f; do
+  size=$(wc -c < "$f" | tr -d ' ')
+  if (( size > LIMIT )); then
+    echo "build-site: ${f#$DIST/} is $size bytes, over the 25 MiB asset limit" >&2
+    exit 1
+  fi
+done < <(find "$DIST" -type f -print0)
+
+# ---- the site icon -------------------------------------------------------------
+# The export's icon (html/export_icon) becomes /favicon.png and /favicon.ico
+# (PNG bytes; browsers read either), so a browser's /favicon.ico request is
+# not a 404. The pages below link /favicon.png.
+if [[ -s "$DIST/play/index.icon.png" ]]; then
+  cp "$DIST/play/index.icon.png" "$DIST/favicon.png"
+  cp "$DIST/play/index.icon.png" "$DIST/favicon.ico"
+else
+  echo "build-site: the export has no play/index.icon.png; the site has no icon" >&2
+  exit 1
+fi
+
+# ---- the landing page ---------------------------------------------------------
+# docs/landing/index.html is a page body without <!doctype>/<html>/<head> (it
+# is also published as a claude.ai artifact, which adds its own skeleton).
+# Its <title>, <meta>, <link> and <style> stay in <head>; <main> opens <body>.
+# A <meta> policy allows only the page's one inline script, by its sha256.
+# The browser enforces it together with the Worker's header policy
+# (src/site.ts CSP_PAGE), so the page that holds the sign-up token runs no
+# other script. inline-script-hash.mjs fails on a second script or an inline
+# event handler.
+SCRIPT_HASH="$(node "$SITE_DIR/scripts/inline-script-hash.mjs" "$LANDING")"
+{
+  printf '<!doctype html>\n<html lang="en">\n<head>\n'
+  printf '<meta charset="utf-8">\n'
+  printf '<meta http-equiv="Content-Security-Policy" content="script-src %s">\n' "$SCRIPT_HASH"
+  printf '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">\n'
+  printf '<meta name="description" content="Equilibrium: a turn-based logic puzzle. Play it in your browser and join the test list.">\n'
+  printf '<link rel="icon" type="image/png" href="/favicon.png">\n'
+  cat "$LANDING"
+  printf '</html>\n'
+} > "$DIST/index.html"
+
+# ---- 404 ----------------------------------------------------------------------
+cat > "$DIST/404.html" <<'HTML'
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Not found · Equilibrium</title>
+<link rel="icon" type="image/png" href="/favicon.png">
+<style>
+:root { --bg: #f0f0ee; --ink: #111111; --ink-2: #444444; }
+@media (prefers-color-scheme: dark) { :root { --bg: #121212; --ink: #ecece8; --ink-2: #b4b4ae; color-scheme: dark; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 ui-monospace, "SF Mono", Menlo, monospace; }
+main { max-width: 34rem; margin: 0 auto; padding: 3rem 20px; display: flex; flex-direction: column; gap: 1rem; }
+h1 { margin: 0; font-size: 1.5rem; text-transform: uppercase; letter-spacing: 0.04em; }
+p { margin: 0; color: var(--ink-2); }
+a { color: var(--ink); display: inline-flex; align-items: center; min-height: 48px; padding: 0 1.25rem; border: 1px solid var(--ink); text-decoration: none; }
+a:first-of-type { background: var(--ink); color: var(--bg); }
+a:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+nav { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+</style>
+</head>
+<body>
+<main>
+<h1>Nothing here</h1>
+<p>This page does not exist. The game and the test list are one step away.</p>
+<nav><a href="/play/">Play now</a><a href="/">Home</a></nav>
+</main>
+</body>
+</html>
+HTML
+
+echo "build-site: done -> $DIST"

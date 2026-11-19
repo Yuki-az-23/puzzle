@@ -15,8 +15,37 @@ extends RefCounted
 ##      (unless the level sets "allow_trivial": true);
 ##   5. every demo of the level's "tutorial" plays through the real simulation
 ##      exactly as written: each shown action can be applied and each cue
-##      happens (tutorial_problems()).
+##      happens (tutorial_problems());
+##   6. ESCALATION (spec 15.12): keeping the stored solution's round-1
+##      arrangement unchanged for every round (static play, play_static())
+##      must NOT reach 3 stars, unless the level sets "allow_static": true.
 ## Things that look wrong but do not fail the level are in report["warnings"].
+##
+## ESCALATION MEASUREMENT (all by simulation; report keys in verify_level()):
+##   demand per round   round_demand(): particles and density emitted, sources
+##                      and colours that emit, plus (entropy levels) the chaos
+##                      right after the pulse in the stored solution's run.
+##   strictly more      escalation_verdict(): round r asks strictly more than
+##   demanding          round r-1 when it is
+##                        NEW      a source or a colour emits for the first
+##                                 time in the level, or
+##                        MORE     none of particles, density, sources and
+##                                 colours is lower and at least one is
+##                                 higher, or
+##                        SHIFTED  those four are equal but some source emits
+##                                 more than before (a differently shaped
+##                                 wave), or
+##                        TIGHTER  those four and the shape are equal, and the
+##                                 chaos after the pulse is higher (less
+##                                 headroom before Overload).
+##                      Otherwise it is FLAT, which is a WARNING.
+##   static play        the round-1 arrangement held for all rounds: outcome,
+##                      score, stars. 3 stars = FAILURE (unless allow_static);
+##                      a static win below 3 stars = warning. Every other
+##                      arrangement the solution uses is also held from
+##                      round 1; one that reaches 3 stars = warning.
+##   re-planned rounds  rounds of the stored solution whose arrangement differs
+##                      from the round before (count_replans()).
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
@@ -28,6 +57,18 @@ const OperatorBase := preload("res://src/operators/operator_base.gd")
 
 ## Spec 15.6: levels 1-6 have "entropy": null.
 const LAST_LEVEL_WITHOUT_ENTROPY: int = 6
+## Spec 15.12: "allow_static" is meant for level 1 at most.
+const LAST_LEVEL_ALLOWED_STATIC: int = 1
+
+## escalation_verdict() results.
+const VERDICT_FIRST: StringName = &"first"
+const VERDICT_NEW: StringName = &"new"
+const VERDICT_MORE: StringName = &"more"
+const VERDICT_SHIFTED: StringName = &"shifted"
+const VERDICT_TIGHTER: StringName = &"tighter"
+const VERDICT_FLAT: StringName = &"flat"
+## Chaos differences smaller than this count as equal.
+const CHAOS_EPSILON: float = 0.001
 
 
 ## Loads `path` and runs every check. `expected_number` is the level number the
@@ -41,7 +82,12 @@ static func verify_file(path: String, expected_number: int = 0) -> Dictionary:
 ##  warnings: PackedStringArray, played: bool (the solution was run),
 ##  outcome: StringName, score: int, stars: int, star_2: int, star_3: int,
 ##  turn_scores: Array[int], chaos: String, used: String,
-##  trivial_outcome: StringName, trivial_score: int}.
+##  trivial_outcome: StringName, trivial_score: int,
+##  and the escalation measurement (filled in when played is true):
+##  demand: Array[Dictionary] (demand_profile(), with "verdict" per round),
+##  flat_rounds: int, static_outcome: StringName, static_score: int,
+##  static_stars: int, replans: int (re-planned rounds of the solution),
+##  replan_rounds: int (rounds after the first that the solution played)}.
 static func verify_level(level: LevelData, expected_number: int = 0) -> Dictionary:
 	var problems: PackedStringArray = PackedStringArray()
 	var warnings: PackedStringArray = PackedStringArray()
@@ -49,6 +95,8 @@ static func verify_level(level: LevelData, expected_number: int = 0) -> Dictiona
 		"name": "?", "number": 0, "problems": problems, "warnings": warnings, "played": false,
 		"outcome": &"", "score": 0, "stars": 0, "star_2": 0, "star_3": 0,
 		"turn_scores": [], "chaos": "-", "used": "", "trivial_outcome": &"", "trivial_score": 0,
+		"demand": [], "flat_rounds": 0, "static_outcome": &"", "static_score": 0, "static_stars": 0,
+		"replans": 0, "replan_rounds": 0,
 	}
 	if level == null:
 		problems.append("validation: no level")
@@ -115,15 +163,98 @@ static func verify_level(level: LevelData, expected_number: int = 0) -> Dictiona
 		problems.append("the solution scores %d, below the 3_star threshold %d (per-turn scores %s)" % [
 			run_score, level.star_3, str(run["turn_scores"]),
 		])
+
+	# 6. Escalation (spec 15.12).
+	_check_escalation(level, run, report)
 	return report
+
+
+## The escalation part of verify_level(): fills the escalation keys of
+## `report` and adds its problems and warnings. `run` is play(level, true).
+static func _check_escalation(level: LevelData, run: Dictionary, report: Dictionary) -> void:
+	var problems: PackedStringArray = report["problems"]
+	var warnings: PackedStringArray = report["warnings"]
+
+	# Demand per round, and every round that asks no more than the one before.
+	var run_results: Array = run["results"]
+	var demand: Array[Dictionary] = demand_profile(level, run_results)
+	report["demand"] = demand
+	var flat: int = 0
+	for i: int in range(1, demand.size()):
+		var round_entry: Dictionary = demand[i]
+		if round_entry["verdict"] != VERDICT_FLAT:
+			continue
+		flat += 1
+		warnings.append("round %d asks no more than round %d (%s -> %s); give it a bigger or differently shaped wave, a source that wakes later, a new colour or a tighter chaos budget (spec 15.12)" % [
+			i + 1, i, demand_text(demand[i - 1]), demand_text(round_entry),
+		])
+	report["flat_rounds"] = flat
+
+	# Re-planned rounds of the stored solution.
+	var arrangements: Array = run["arrangements"]
+	report["replans"] = count_replans(arrangements)
+	report["replan_rounds"] = maxi(0, arrangements.size() - 1)
+
+	# Static play: the round-1 arrangement held for every round.
+	var first: Array = arrangements[0] if not arrangements.is_empty() else []
+	var static_run: Dictionary = play_static(level, first)
+	var static_outcome: StringName = static_run["outcome"]
+	var static_score: int = static_run["score"]
+	var static_stars: int = static_run["stars"]
+	report["static_outcome"] = static_outcome
+	report["static_score"] = static_score
+	report["static_stars"] = static_stars
+	if static_stars >= 3:
+		if not level.allow_static:
+			problems.append("the round-1 arrangement left in place for all %d rounds reaches 3 stars (score %d, 3-star %d); later rounds must ask for a re-plan (spec 15.12), or set \"allow_static\": true (level 1 only)" % [
+				level.turns, static_score, level.star_3,
+			])
+	elif level.allow_static:
+		warnings.append("\"allow_static\" is set but the round-1 arrangement left in place does not reach 3 stars (%s, score %d); remove it" % [
+			static_outcome, static_score,
+		])
+	elif static_outcome == GameTypes.OUTCOME_WIN:
+		warnings.append("the round-1 arrangement left in place still wins (%d star%s, score %d); a later round should defeat it (spec 15.12)" % [
+			static_stars, "" if static_stars == 1 else "s", static_score,
+		])
+	if level.allow_static and level.number > LAST_LEVEL_ALLOWED_STATIC:
+		warnings.append("\"allow_static\" is meant for level %d at most (spec 15.12)" % LAST_LEVEL_ALLOWED_STATIC)
+
+	# Every later arrangement of the solution, held from round 1.
+	if level.allow_static:
+		return
+	var tried: Array = [first]
+	for i: int in range(1, arrangements.size()):
+		var arrangement: Array = arrangements[i]
+		if tried.has(arrangement):
+			continue
+		tried.append(arrangement)
+		var held: Dictionary = play_static(level, arrangement)
+		if int(held["stars"]) >= 3:
+			warnings.append("the round-%d arrangement of the solution, held from round 1 for every round, also reaches 3 stars (score %d); later rounds should defeat any single arrangement" % [
+				i + 1, int(held["score"]),
+			])
 
 
 ## Plays the level to the end, with or without its stored solution. Returns
 ## {outcome: StringName, score: int, stars: int, turn_scores: Array[int],
 ##  chaos: String, used: String ("+ 2/3 - 1/1": most on the board / stock),
 ##  why: String (why it was not won, "" on a win), problems: PackedStringArray,
-##  warnings: PackedStringArray, results: Array (the TurnResults)}.
+##  warnings: PackedStringArray, results: Array (the TurnResults),
+##  arrangements: Array (per played round, the operators on the board at its
+##  pulse: GameSession turn_records "arrangement", [[op_type, x, y, dx, dy]...])}.
 static func play(level: LevelData, use_solution: bool) -> Dictionary:
+	return _play(level, use_solution, false, [])
+
+
+## STATIC PLAY: places `arrangement` (turn_records format, [[op_type, x, y,
+## dir_x, dir_y], ...]) before round 1 and changes nothing afterwards. Same
+## result as play(); an operator that cannot be placed is listed in problems.
+static func play_static(level: LevelData, arrangement: Array) -> Dictionary:
+	return _play(level, false, true, arrangement)
+
+
+static func _play(level: LevelData, use_solution: bool, use_fixed: bool, fixed: Array) -> Dictionary:
 	var problems: PackedStringArray = PackedStringArray()
 	var warnings: PackedStringArray = PackedStringArray()
 	var results: Array = []
@@ -135,6 +266,16 @@ static func play(level: LevelData, use_solution: bool) -> Dictionary:
 	for turn: int in level.turns:
 		if session.is_finished:
 			break
+		if use_fixed and turn == 0:
+			for entry: Variant in fixed:
+				var op: Array = entry
+				var op_type: int = op[0]
+				var pos: Vector2i = Vector2i(int(op[1]), int(op[2]))
+				var dir: Vector2i = Vector2i(int(op[3]), int(op[4]))
+				if not session.place_operator(op_type, pos, dir):
+					problems.append("static play: cannot place %s at [%d, %d]: %s" % [
+						GameTypes.op_type_key(op_type), pos.x, pos.y, session.placement_problem(op_type, pos),
+					])
 		if use_solution:
 			var actions: Array = level.solution_actions(turn)
 			if not session.apply_actions(actions):
@@ -166,7 +307,13 @@ static func play(level: LevelData, use_solution: bool) -> Dictionary:
 		if used > 0 or level.stock_of(op_type) > 0:
 			used_parts.append("%s %d/%d" % [GameTypes.op_symbol(op_type), used, level.stock_of(op_type)])
 
+	var arrangements: Array = []
+	for record: Dictionary in session.turn_records:
+		var arrangement: Array = record["arrangement"]
+		arrangements.append(arrangement.duplicate(true))
+
 	return {
+		"arrangements": arrangements,
 		"outcome": session.outcome,
 		"score": session.score,
 		"stars": session.stars,
@@ -180,6 +327,207 @@ static func play(level: LevelData, use_solution: bool) -> Dictionary:
 	}
 
 
+# ----------------------------------------------------------------------------
+# Escalation (spec 15.12)
+# ----------------------------------------------------------------------------
+
+## What round `turn` (0-based) asks of the player, read from the level's waves
+## (exactly what the pulse emits): {round: int (1-based), particles: int,
+## density: int (sum of count x density), sources: int (sources that emit),
+## colours: int (distinct particle types emitted), source_list: Array[int]
+## (indices of the emitting sources), colour_list: Array[int] (types),
+## per_source: Array[int] (particles emitted by each source, by index)}.
+static func round_demand(level: LevelData, turn: int) -> Dictionary:
+	var particles: int = 0
+	var density: int = 0
+	var source_list: Array[int] = []
+	var colour_list: Array[int] = []
+	var per_source: Array[int] = []
+	for source: LevelData.SourceDef in level.sources:
+		var count: int = source.count_for_turn(turn)
+		per_source.append(maxi(0, count))
+		if count <= 0:
+			continue
+		particles += count
+		density += count * source.density
+		source_list.append(source.index)
+		if not colour_list.has(source.type):
+			colour_list.append(source.type)
+	colour_list.sort()
+	return {
+		"round": turn + 1, "particles": particles, "density": density,
+		"sources": source_list.size(), "colours": colour_list.size(),
+		"source_list": source_list, "colour_list": colour_list, "per_source": per_source,
+	}
+
+
+## Chaos right after the pulse of a resolved turn (the entropy reading of
+## step 0, i.e. chaos before the turn plus the emission), or -1.0 when the
+## level has no entropy gauge or `result` is null.
+static func pulse_chaos(result: TurnResult) -> float:
+	if result == null or result.steps.is_empty():
+		return -1.0
+	var pulse_step: Array = result.steps[0]
+	var chaos: float = -1.0
+	for event: Dictionary in pulse_step:
+		if event["t"] == &"entropy":
+			chaos = float(event["chaos"])
+	return chaos
+
+
+## round_demand() of every round of the level, each with
+##   surge: float          pulse_chaos() of that round in `results` (the
+##                         TurnResults of a run, normally the stored
+##                         solution's); -1.0 when unknown or no gauge
+##   new_sources: Array[int], new_colours: Array[int]
+##                         sources / colours emitting for the first time
+##   verdict: StringName   escalation_verdict() against the round before
+##                         (VERDICT_FIRST for round 1).
+static func demand_profile(level: LevelData, results: Array = []) -> Array[Dictionary]:
+	var profile: Array[Dictionary] = []
+	var seen_sources: Array[int] = []
+	var seen_colours: Array[int] = []
+	for turn: int in level.turns:
+		var demand: Dictionary = round_demand(level, turn)
+		var surge: float = -1.0
+		if turn < results.size() and results[turn] is TurnResult:
+			var result: TurnResult = results[turn]
+			surge = pulse_chaos(result)
+		demand["surge"] = surge
+		var new_sources: Array[int] = []
+		var new_colours: Array[int] = []
+		var source_list: Array[int] = demand["source_list"]
+		for index: int in source_list:
+			if not seen_sources.has(index):
+				new_sources.append(index)
+				seen_sources.append(index)
+		var colour_list: Array[int] = demand["colour_list"]
+		for colour: int in colour_list:
+			if not seen_colours.has(colour):
+				new_colours.append(colour)
+				seen_colours.append(colour)
+		# Round 1 is the baseline: nothing in it is "new".
+		if turn == 0:
+			new_sources.clear()
+			new_colours.clear()
+		demand["new_sources"] = new_sources
+		demand["new_colours"] = new_colours
+		demand["verdict"] = VERDICT_FIRST if profile.is_empty() else escalation_verdict(profile[profile.size() - 1], demand)
+		profile.append(demand)
+	return profile
+
+
+## Whether round `current` asks strictly more than round `previous` (both
+## demand_profile() entries). Returns
+##   VERDICT_NEW      `current` has a source or a colour that emits for the
+##                    first time in the level (new_sources / new_colours);
+##   VERDICT_MORE     none of particles, density, sources, colours is lower
+##                    than in `previous` and at least one is higher;
+##   VERDICT_SHIFTED  those four totals are all equal, but the wave has a
+##                    different shape: some source emits more particles than
+##                    in `previous` (and so another one fewer);
+##   VERDICT_TIGHTER  those four totals are all equal, the shape is the same,
+##                    and the chaos after the pulse (surge, both known) is
+##                    higher, so the chaos budget is tighter;
+##   VERDICT_FLAT     anything else: the round asks no more than the one before.
+static func escalation_verdict(previous: Dictionary, current: Dictionary) -> StringName:
+	var new_sources: Array = current.get("new_sources", [])
+	var new_colours: Array = current.get("new_colours", [])
+	if not new_sources.is_empty() or not new_colours.is_empty():
+		return VERDICT_NEW
+	var higher: bool = false
+	for key: String in ["particles", "density", "sources", "colours"]:
+		var before: int = previous[key]
+		var now: int = current[key]
+		if now < before:
+			return VERDICT_FLAT
+		if now > before:
+			higher = true
+	if higher:
+		return VERDICT_MORE
+	var shape_before: Array = previous.get("per_source", [])
+	var shape_now: Array = current.get("per_source", [])
+	for i: int in mini(shape_before.size(), shape_now.size()):
+		if int(shape_now[i]) > int(shape_before[i]):
+			return VERDICT_SHIFTED
+	var surge_before: float = previous.get("surge", -1.0)
+	var surge_now: float = current.get("surge", -1.0)
+	if surge_before >= 0.0 and surge_now >= 0.0 and surge_now > surge_before + CHAOS_EPSILON:
+		return VERDICT_TIGHTER
+	return VERDICT_FLAT
+
+
+## Number of rounds whose arrangement differs from the round before.
+## `arrangements` is play()["arrangements"] (one entry per played round).
+static func count_replans(arrangements: Array) -> int:
+	var count: int = 0
+	for i: int in range(1, arrangements.size()):
+		var before: Array = arrangements[i - 1]
+		var now: Array = arrangements[i]
+		if before != now:
+			count += 1
+	return count
+
+
+## "6/8/2/2" = particles / density / sources / colours, then "/62" (chaos
+## after the pulse) when known.
+static func demand_text(demand: Dictionary) -> String:
+	var text: String = "%d/%d/%d/%d" % [
+		int(demand["particles"]), int(demand["density"]), int(demand["sources"]), int(demand["colours"]),
+	]
+	var surge: float = demand.get("surge", -1.0)
+	if surge >= 0.0:
+		text += "/%s" % number_text(surge)
+	return text
+
+
+## One round in the "demand per round" line: "r2 6/8/2/2 more",
+## "r3 4/4/2/2 new: blue, source 1", "r4 4/4/2/2 FLAT".
+static func round_text(demand: Dictionary) -> String:
+	var text: String = "r%d %s" % [int(demand["round"]), demand_text(demand)]
+	var verdict: StringName = demand.get("verdict", VERDICT_FIRST)
+	match verdict:
+		VERDICT_MORE:
+			text += " more"
+		VERDICT_SHIFTED:
+			text += " shifted"
+		VERDICT_TIGHTER:
+			text += " tighter"
+		VERDICT_FLAT:
+			text += " FLAT"
+		VERDICT_NEW:
+			var parts: PackedStringArray = PackedStringArray()
+			var new_colours: Array = demand.get("new_colours", [])
+			for colour: Variant in new_colours:
+				parts.append(GameTypes.particle_type_key(int(colour)))
+			var new_sources: Array = demand.get("new_sources", [])
+			for index: Variant in new_sources:
+				parts.append("source %d" % int(index))
+			text += " new: %s" % ", ".join(parts)
+	return text
+
+
+## One line per level for the summary table of verify_levels.gd, e.g.
+## "level 07  rounds 3  flat 1  re-planned 1/2  static: win 3 stars (1410)  FAIL".
+static func escalation_summary_line(label: String, report: Dictionary) -> String:
+	if not report["played"]:
+		return "%s  (not played)" % label
+	var demand: Array = report["demand"]
+	var static_stars: int = report["static_stars"]
+	var static_outcome: StringName = report["static_outcome"]
+	var verdict: String = "ok"
+	if static_stars >= 3:
+		verdict = "STATIC 3 STARS"
+	elif static_outcome == GameTypes.OUTCOME_WIN:
+		verdict = "static wins"
+	if int(report["flat_rounds"]) > 0:
+		verdict += ", flat rounds"
+	return "%s  rounds %d  flat %d  re-planned %d/%d  static: %s %d star%s (%d)  %s" % [
+		label, demand.size(), int(report["flat_rounds"]), int(report["replans"]), int(report["replan_rounds"]),
+		str(static_outcome), static_stars, "" if static_stars == 1 else "s", int(report["static_score"]), verdict,
+	]
+
+
 ## The lines verify_levels.gd prints under a level's PASS / FAIL line.
 static func report_lines(report: Dictionary) -> PackedStringArray:
 	var lines: PackedStringArray = PackedStringArray()
@@ -191,6 +539,16 @@ static func report_lines(report: Dictionary) -> PackedStringArray:
 		lines.append("    per-turn score: %s" % str(report["turn_scores"]))
 		lines.append("    final chaos: %s   operators used: %s   no-operator run: %s (score %d)" % [
 			str(report["chaos"]), str(report["used"]), str(report["trivial_outcome"]), int(report["trivial_score"]),
+		])
+		var round_parts: PackedStringArray = PackedStringArray()
+		var demand: Array = report["demand"]
+		for entry: Dictionary in demand:
+			round_parts.append(round_text(entry))
+		lines.append("    demand per round (particles/density/sources/colours[/chaos after pulse]): %s" % " | ".join(round_parts))
+		var static_stars: int = report["static_stars"]
+		lines.append("    static play (round-1 arrangement kept): %s, score %d, %d star%s   re-planned rounds: %d of %d" % [
+			str(report["static_outcome"]), int(report["static_score"]), static_stars, "" if static_stars == 1 else "s",
+			int(report["replans"]), int(report["replan_rounds"]),
 		])
 	var warnings: PackedStringArray = report["warnings"]
 	for warning: String in warnings:

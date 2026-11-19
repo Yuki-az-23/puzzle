@@ -13,9 +13,52 @@ extends RefCounted
 ## (GDScript synthesis is slow and a web export has one thread). The result is
 ## a 16-bit mono AudioStreamWAV, normalised to TARGET_PEAK so it never clips.
 ##
-## build(name) knows every name in SFX_NAMES and MUSIC_LAYERS. Sound effects
+## build(name) knows every name in SFX_NAMES and MUSIC_LAYERS, and the F
+## variants of KEY_F_VARIANTS (see "MUSIC IN TWO KEYS"). Sound effects
 ## are one-shots that start and end at silence. Music layers are loops whose
 ## voices wrap around the loop end, so they repeat without a click.
+##
+## MUSIC IN TWO KEYS (spec 15.13): the music flows between C major and F major
+## (I <-> IV). MUSIC_LAYER_KEYS gives each layer's key: the drone, the pad and
+## the second bell layer exist twice, once in C (root C, B natural) and once
+## in F (root F, B flat), voiced so each note of one moves by a step or less
+## to its partner in the other; the first bell layer uses only notes common
+## to both keys and plays all the time. AudioManager crossfades the C and F
+## layers (music_key_cycle.gd). The sound effects are in C; AudioManager
+## raises the tonal ones a fourth (KEY_F_PITCH) while F is the key, by
+## playing them faster. That would also raise the formants of a sung vowel
+## by a third and blur it into another vowel, so the two sounds that sing
+## (perfect_turn, level_complete_5) have a pre-rendered F variant instead
+## (KEY_F_VARIANTS): every note a fourth higher, the formant centres where
+## they are. build() knows the variants; they are not in SFX_NAMES, because
+## nobody plays them by name: AudioManager swaps one in when it raises the
+## sound to F.
+##
+## LEVEL COMPLETE (spec 9: "a satisfying musical phrase matching the world's
+## theme"). There is one phrase per world, level_complete_1 .. _5, picked with
+## level_complete_sound(world); plain level_complete is the world-neutral
+## phrase, used when the world is not known. All are in C, so AudioManager
+## raises them a fourth in F like the other chords. The themes:
+##   1 Accumulation    notes enter one by one and keep sounding, so the chord
+##                     piles up from the bass to the top
+##   2 Resolution      a dominant seventh (G B D F) that resolves to C major,
+##                     the leading notes stepping into place
+##   3 Multiplication  every note comes doubled (note, then its octave) and
+##                     the pairs come closer; it lands on C over three octaves
+##   4 Division        one high glassy note splits into two, then four, and
+##                     the pieces settle onto C major
+##   5 Equilibrium     two voices in contrary motion meet in the middle, over
+##                     a balanced chord and the sung "ah" of the vowel pad
+##
+## EQUILIBRIUM VOICE (spec 9: "EQUILIBRIUM vocal sample + harmonic resolution
+## chord"). The game has no samples, so perfect_turn sings it: a vowel pad
+## built additively, every harmonic of the sung note weighted by the formant
+## resonances of a vowel (formant_partials(), VOWEL_FORMANTS), with a slightly
+## detuned double of the low harmonics for a choir-like shimmer and a breath
+## of band noise. Over the resolution chord it glides through the vowels of
+## the word, "eh" -> "ee" -> "oo" (e-QUI-li-BRI-um), by crossfading one pad
+## per vowel. It is a vocal colour, not intelligible speech: consonants cannot
+## be made this way, so the word itself is not spoken.
 
 enum Wave { SINE, TRIANGLE, SAW, SQUARE, FM, NOISE_LOW, NOISE_HIGH, NOISE_BAND }
 
@@ -37,7 +80,7 @@ const MAX_NOISE_MAKEUP: float = 12.0
 const SFX_NAMES: Array[StringName] = [
 	&"ui_press", &"ui_focus",
 	&"place", &"rotate", &"remove", &"reject",
-	&"pulse", &"spawn", &"move", &"pass",
+	&"pulse", &"rewind", &"spawn", &"move", &"pass",
 	&"merge", &"shatter", &"refine", &"collapse",
 	&"duplicate", &"duplicate_triple", &"fragment",
 	&"collect", &"collect_refined", &"lost",
@@ -45,23 +88,79 @@ const SFX_NAMES: Array[StringName] = [
 	&"perfect_turn", &"near_miss",
 	&"overload_warning", &"stasis_warning",
 	&"level_complete", &"level_failed",
+	&"level_complete_1", &"level_complete_2", &"level_complete_3",
+	&"level_complete_4", &"level_complete_5",
 ]
+
+## Sound effect -> its F major variant, rendered a fourth higher with the
+## vowel formants held where they are (see "MUSIC IN TWO KEYS" above).
+const KEY_F_VARIANTS: Dictionary = {
+	&"perfect_turn": &"perfect_turn_f",
+	&"level_complete_5": &"level_complete_5_f",
+}
+## Pitch ratio of a fourth (C major -> F major): 2^(5/12).
+const KEY_F_PITCH: float = 1.3348398541700344
+
+## The level-complete phrase of each world, world 1 first (see the header).
+const LEVEL_COMPLETE_SOUNDS: Array[StringName] = [
+	&"level_complete_1", &"level_complete_2", &"level_complete_3",
+	&"level_complete_4", &"level_complete_5",
+]
+
+## Vowel -> its formants as [centre Hz, bandwidth Hz, gain] (a high voice,
+## after Peterson and Barney; bandwidths widened so a sparse harmonic series
+## still lands in each resonance).
+const VOWEL_FORMANTS: Dictionary = {
+	&"ah": [[850.0, 130.0, 1.0], [1220.0, 150.0, 0.55], [2810.0, 220.0, 0.2]],
+	&"eh": [[610.0, 120.0, 1.0], [2330.0, 180.0, 0.45], [2990.0, 240.0, 0.2]],
+	&"ee": [[310.0, 100.0, 1.0], [2790.0, 200.0, 0.4], [3310.0, 260.0, 0.2]],
+	&"oo": [[370.0, 100.0, 1.0], [950.0, 140.0, 0.35], [2670.0, 220.0, 0.1]],
+}
+## Highest harmonic a vowel pad uses, and the weakest one it keeps (relative
+## to its strongest).
+const VOWEL_MAX_HZ: float = 4000.0
+const VOWEL_MIN_PARTIAL: float = 0.08
 
 ## The looping layers of the ambient music bed. Their lengths (8, 11, 13 and
 ## 17 seconds) share no factor, so the combination repeats only after hours.
+## The "_f" layers are the F major partners of the C major layers of the same
+## name and have the same length (see MUSIC_LAYER_KEYS).
 const MUSIC_LAYERS: Array[StringName] = [
 	&"music_drone", &"music_pad", &"music_bells_a", &"music_bells_b",
+	&"music_drone_f", &"music_pad_f", &"music_bells_b_f",
 ]
 
-# Note frequencies (equal temperament, A4 = 440 Hz). Everything is written in
-# C major pentatonic / A minor pentatonic so overlapping sounds stay consonant.
+## Music layer -> its key: &"C", &"F", or &"" for a layer that fits both and
+## always plays.
+const MUSIC_LAYER_KEYS: Dictionary = {
+	&"music_drone": &"C",
+	&"music_pad": &"C",
+	&"music_bells_a": &"",
+	&"music_bells_b": &"C",
+	&"music_drone_f": &"F",
+	&"music_pad_f": &"F",
+	&"music_bells_b_f": &"F",
+}
+
+# Note frequencies (equal temperament, A4 = 440 Hz). The sound effects are
+# written in C major pentatonic so overlapping sounds stay consonant; the
+# music adds B (C major) and B flat (F major).
 const A2: float = 110.0
 const C3: float = 130.81
+const D3: float = 146.83
+const E3: float = 164.81
+const F3: float = 174.61
+const G3: float = 196.0
 const A3: float = 220.0
+const BB3: float = 233.08
+const B3: float = 246.94
 const C4: float = 261.63
+const D4: float = 293.66
 const E4: float = 329.63
+const F4: float = 349.23
 const G4: float = 392.0
 const A4: float = 440.0
+const BB4: float = 466.16
 const B4: float = 493.88
 const C5: float = 523.25
 const D5: float = 587.33
@@ -482,9 +581,52 @@ class Job:
 # Public helpers
 # ----------------------------------------------------------------------------
 
-## True when build() knows `sound` (a sound effect or a music layer).
+## The level-complete phrase of `world` (1-5); the world-neutral
+## level_complete for any other number.
+static func level_complete_sound(world: int) -> StringName:
+	if world < 1 or world > LEVEL_COMPLETE_SOUNDS.size():
+		return &"level_complete"
+	return LEVEL_COMPLETE_SOUNDS[world - 1]
+
+
+## The partials of a voice singing `f0` Hz on `vowel` (a VOWEL_FORMANTS key):
+## [Vector2(frequency Hz, relative amplitude)] for every harmonic up to
+## VOWEL_MAX_HZ that reaches VOWEL_MIN_PARTIAL, the strongest at 1.0. A
+## harmonic's level is the sum of the formant resonances at its frequency
+## over a source that falls with the harmonic number. Empty for an unknown
+## vowel or a frequency that is not positive.
+static func formant_partials(f0: float, vowel: StringName) -> Array[Vector2]:
+	var kept: Array[Vector2] = []
+	if f0 <= 0.0 or not VOWEL_FORMANTS.has(vowel):
+		return kept
+	var formants: Array = VOWEL_FORMANTS[vowel]
+	var partials: Array[Vector2] = []
+	var strongest: float = 0.0
+	var k: int = 1
+	while float(k) * f0 <= VOWEL_MAX_HZ:
+		var freq: float = float(k) * f0
+		var envelope: float = 0.05
+		for formant: Array in formants:
+			var centre: float = formant[0]
+			var width: float = formant[1]
+			var gain: float = formant[2]
+			var off: float = (freq - centre) / width
+			envelope += gain / (1.0 + off * off)
+		var amp: float = envelope / pow(float(k), 0.7)
+		partials.append(Vector2(freq, amp))
+		strongest = maxf(strongest, amp)
+		k += 1
+	for partial: Vector2 in partials:
+		var relative: float = partial.y / strongest
+		if relative >= VOWEL_MIN_PARTIAL:
+			kept.append(Vector2(partial.x, relative))
+	return kept
+
+
+## True when build() knows `sound` (a sound effect, an F variant or a music
+## layer).
 static func has_sound(sound: StringName) -> bool:
-	return SFX_NAMES.has(sound) or MUSIC_LAYERS.has(sound)
+	return SFX_NAMES.has(sound) or MUSIC_LAYERS.has(sound) or KEY_F_VARIANTS.values().has(sound)
 
 
 ## Renders `sound` completely and returns it; null for an unknown name.
@@ -523,6 +665,7 @@ static func build(sound: StringName) -> Job:
 		&"remove": return _remove()
 		&"reject": return _reject()
 		&"pulse": return _pulse()
+		&"rewind": return _rewind()
 		&"spawn": return _spawn()
 		&"move": return _move()
 		&"pass": return _pass()
@@ -539,16 +682,28 @@ static func build(sound: StringName) -> Job:
 		&"combo_2": return _combo(&"combo_2", [C5, G5], 0.75, 0.22)
 		&"combo_3": return _combo(&"combo_3", [C5, E5, G5], 0.9, 0.26)
 		&"combo_5": return _combo(&"combo_5", [C5, E5, G5, B5, D6], 1.4, 0.4)
-		&"perfect_turn": return _perfect_turn()
+		&"perfect_turn": return perfect_turn_job()
+		&"perfect_turn_f": return perfect_turn_job(&"perfect_turn_f", KEY_F_PITCH)
 		&"near_miss": return _near_miss()
 		&"overload_warning": return _overload_warning()
 		&"stasis_warning": return _stasis_warning()
 		&"level_complete": return _level_complete()
 		&"level_failed": return _level_failed()
+		&"level_complete_1": return _complete_accumulation()
+		&"level_complete_2": return _complete_resolution()
+		&"level_complete_3": return _complete_multiplication()
+		&"level_complete_4": return _complete_division()
+		&"level_complete_5": return equilibrium_job()
+		&"level_complete_5_f": return equilibrium_job(&"level_complete_5_f", KEY_F_PITCH)
 		&"music_drone": return _music_drone()
-		&"music_pad": return _music_pad()
+		&"music_drone_f": return _music_drone_f()
+		&"music_pad": return _music_pad(&"music_pad", [E4, G3, C4, B3])
+		&"music_pad_f": return _music_pad(&"music_pad_f", [F4, A3, C4, BB3])
+		# Notes common to C major and F major only.
 		&"music_bells_a": return _music_bells(&"music_bells_a", 13.0, [E5, A4, D5], [0.8, 5.3, 9.1])
-		&"music_bells_b": return _music_bells(&"music_bells_b", 17.0, [G4, C5, A4], [2.0, 8.3, 13.6])
+		# B resolves up to C in C major; B flat falls to A in F major.
+		&"music_bells_b": return _music_bells(&"music_bells_b", 17.0, [G4, B4, C5], [2.0, 8.3, 13.6])
+		&"music_bells_b_f": return _music_bells(&"music_bells_b_f", 17.0, [C5, BB4, A4], [2.0, 8.3, 13.6])
 	return null
 
 
@@ -627,6 +782,18 @@ static func _pulse() -> Job:
 	job.tone(Wave.SINE, 0.05, 0.5, G4 * 0.5, G4, 0.35, 0.15, 0.0, 0.3)
 	job.noise(Wave.NOISE_BAND, 0.0, 0.45, 300.0, 3500.0, 0.3, 0.25, 0.0, 0.2)
 	_bell(job, 0.32, 0.3, G5, 0.14, 0.1)
+	return job
+
+
+# Rewind (spec 15.19): a short soft fall, like tape pulled back: a sine and a
+# faint octave gliding down under a breath of falling band noise. Slow attack
+# and release, no click. It is a glide, not a note, so it has no key and
+# AudioManager never raises it to F.
+static func _rewind() -> Job:
+	var job: Job = Job.new(&"rewind", 0.44)
+	job.tone(Wave.SINE, 0.0, 0.4, 560.0, 190.0, 0.7, 0.06, 0.16, 0.14)
+	job.tone(Wave.SINE, 0.02, 0.32, 1120.0, 380.0, 0.1, 0.05, 0.1, 0.12)
+	job.noise(Wave.NOISE_BAND, 0.0, 0.38, 2600.0, 500.0, 0.2, 0.08, 0.12, 0.14)
 	return job
 
 
@@ -755,16 +922,46 @@ static func _combo(sound: StringName, notes: Array[float], seconds: float, tau: 
 	return job
 
 
-# Harmonic resolution: a suspended chord that settles onto C major.
-static func _perfect_turn() -> Job:
-	var job: Job = Job.new(&"perfect_turn", 1.4)
-	var suspended: Array[float] = [G4, C5, D5]
-	for freq: float in suspended:
-		_soft(job, 0.0, 0.46, freq, 0.6, 0.2)
-	var resolved: Array[float] = [C4, E4, G4, C5, E5]
-	for freq: float in resolved:
-		_soft(job, 0.36, 1.0, freq, 0.55, 0.45)
-	_soft(job, 0.36, 1.0, C3, 0.4, 0.5)
+# A sung vowel: one sine per formant partial of `f0` (formant_partials), the
+# strong ones (half the strongest or more) doubled a little sharp for a
+# choir-like beat, and a breath of band noise at the second formant. Envelope
+# arguments as in tone().
+static func _vowel(job: Job, at: float, dur: float, f0: float, vowel: StringName, amp: float, attack: float, release: float, tau: float = 0.0) -> void:
+	var partials: Array[Vector2] = formant_partials(f0, vowel)
+	for i: int in range(partials.size()):
+		var partial: Vector2 = partials[i]
+		job.tone(Wave.SINE, at, dur, partial.x, partial.x, amp * partial.y, attack, tau, release)
+		if partial.y >= 0.5:
+			var sharp: float = partial.x * 1.0045
+			job.tone(Wave.SINE, at, dur, sharp, sharp, amp * partial.y * 0.45, attack, tau, release)
+	var formants: Array = VOWEL_FORMANTS.get(vowel, [])
+	if formants.size() >= 2:
+		var second: Array = formants[1]
+		var centre: float = second[0]
+		job.noise(Wave.NOISE_BAND, at, dur, centre, centre, amp * 0.025, attack, tau, release)
+
+
+## The perfect-turn Job (build() uses the defaults, and `key` KEY_F_PITCH
+## for perfect_turn_f): a suspended chord that settles onto C major, under the
+## sung "equilibrium" swell (see the header). The notes in `sung` (G4 and C5,
+## notes of both chords) glide eh -> ee -> oo over 0.08-0.63 s, 0.45-0.95 s
+## and 0.78-1.52 s. Every note is multiplied by `key`; the vowel formants are
+## not, so the vowels stay the same in any key. `chord` false leaves out the
+## chord and `sung` empty leaves out the voice (tests hear the parts alone).
+static func perfect_turn_job(sound: StringName = &"perfect_turn", key: float = 1.0, chord: bool = true, sung: Array[float] = [G4, C5]) -> Job:
+	var job: Job = Job.new(sound, 1.55)
+	if chord:
+		var suspended: Array[float] = [G4, C5, D5]
+		for freq: float in suspended:
+			_soft(job, 0.0, 0.46, freq * key, 0.6, 0.2)
+		var resolved: Array[float] = [C4, E4, G4, C5, E5]
+		for freq: float in resolved:
+			_soft(job, 0.36, 1.0, freq * key, 0.55, 0.45)
+		_soft(job, 0.36, 1.0, C3 * key, 0.4, 0.5)
+	for f0: float in sung:
+		_vowel(job, 0.08, 0.55, f0 * key, &"eh", 0.16, 0.2, 0.2)
+		_vowel(job, 0.45, 0.5, f0 * key, &"ee", 0.15, 0.18, 0.2)
+		_vowel(job, 0.78, 0.74, f0 * key, &"oo", 0.17, 0.18, 0.45)
 	return job
 
 
@@ -817,6 +1014,99 @@ static func _level_complete() -> Job:
 	return job
 
 
+# World 1, Accumulation: the notes of C major enter one by one, low to high,
+# and every one keeps sounding, so the chord piles up; a bell marks each
+# arrival and a high C crowns the pile.
+static func _complete_accumulation() -> Job:
+	var job: Job = Job.new(&"level_complete_1", 1.95)
+	var pile: Array[float] = [C4, E4, G4, C5, E5, G5]
+	for i: int in range(pile.size()):
+		var at: float = 0.15 * float(i)
+		_soft(job, at, 1.88 - at, pile[i], 0.42, 0.9, 0.02)
+		_bell(job, at, 0.3, pile[i] * 2.0, 0.3, 0.08)
+	_bell(job, 0.9, 1.0, C6, 0.5, 0.35)
+	_soft(job, 0.0, 1.88, C3, 0.35, 0.9, 0.3)
+	return job
+
+
+# World 2, Resolution: a dominant seventh (G B D F) falls F - D - B, then every
+# leading note steps into place (B -> C, F -> E, D -> C) on C major.
+static func _complete_resolution() -> Job:
+	var job: Job = Job.new(&"level_complete_2", 1.95)
+	var tension: Array[float] = [B4, D5, F5]
+	for freq: float in tension:
+		_soft(job, 0.0, 0.66, freq, 0.35, 0.4, 0.04)
+	_soft(job, 0.0, 0.66, G3, 0.45, 0.4, 0.04)
+	var falling: Array[float] = [F5, D5, B4]
+	for i: int in range(falling.size()):
+		_bell(job, 0.17 * float(i), 0.32, falling[i], 0.7, 0.1)
+	var resolved: Array[float] = [C5, E5, G5, C6]
+	for i: int in range(resolved.size()):
+		_bell(job, 0.62 + 0.03 * float(i), 1.28, resolved[i], 0.6, 0.4)
+	_soft(job, 0.62, 1.3, C4, 0.45, 0.5, 0.01)
+	_soft(job, 0.62, 1.3, C3, 0.4, 0.55, 0.01)
+	return job
+
+
+# World 3, Multiplication: every note comes twice, then its octave, the pairs
+# closer and closer together (the count multiplying); it lands on C major
+# stacked over three octaves.
+static func _complete_multiplication() -> Job:
+	var job: Job = Job.new(&"level_complete_3", 1.95)
+	var notes: Array[float] = [G4, C5, E5, G5]
+	var starts: Array[float] = [0.0, 0.2, 0.34, 0.44]
+	var gaps: Array[float] = [0.09, 0.07, 0.05, 0.04]
+	for i: int in range(notes.size()):
+		job.fm(starts[i], 0.25, notes[i], 2.0, 1.4, 0.05, 0.65, 0.002, 0.08, 0.03)
+		job.fm(starts[i] + gaps[i], 0.25, notes[i] * 2.0, 2.0, 1.0, 0.05, 0.45, 0.002, 0.07, 0.03)
+	var stack: Array[float] = [C4, C5, E5, G5, C6]
+	for freq: float in stack:
+		job.fm(0.56, 1.32, freq, 2.0, 1.2, 0.12, 0.5, 0.003, 0.45, 0.06)
+	_soft(job, 0.56, 1.32, C3, 0.4, 0.55, 0.01)
+	_soft(job, 0.56, 1.32, G4, 0.25, 0.5, 0.01)
+	return job
+
+
+# World 4, Division: one high glassy note splits into two, then into four
+# falling sprinkles, and the pieces settle onto C major.
+static func _complete_division() -> Job:
+	var job: Job = Job.new(&"level_complete_4", 1.95)
+	job.fm(0.0, 0.32, C6, 2.76, 1.1, 0.06, 0.8, 0.002, 0.12, 0.04)
+	job.fm(0.2, 0.3, G5, 2.76, 0.9, 0.05, 0.6, 0.002, 0.1, 0.04)
+	job.fm(0.2, 0.3, E5, 2.76, 0.9, 0.05, 0.6, 0.002, 0.1, 0.04)
+	job.noise(Wave.NOISE_HIGH, 0.2, 0.03, 5000.0, 5000.0, 0.15, 0.001, 0.008, 0.008)
+	var pieces: Array[float] = [C5, A4, G4, E4]
+	for i: int in range(pieces.size()):
+		job.fm(0.38 + 0.05 * float(i), 0.24, pieces[i] * 2.0, 2.76, 0.8, 0.04, 0.45, 0.002, 0.07, 0.03)
+	var settled: Array[float] = [E4, G4, C5, E5]
+	for freq: float in settled:
+		_bell(job, 0.66, 1.22, freq, 0.5, 0.42)
+	_soft(job, 0.66, 1.24, C4, 0.4, 0.5, 0.01)
+	_soft(job, 0.66, 1.24, C3, 0.35, 0.55, 0.01)
+	return job
+
+
+## The World 5 phrase, Equilibrium (build() uses the defaults, and `key`
+## KEY_F_PITCH for level_complete_5_f): a falling top voice (G F E) and a
+## rising bass (C D E) meet on E; then a chord spread evenly around C5, with
+## the sung "ah" of the equilibrium voice under it from 0.5 s. Every note is
+## multiplied by `key`; the vowel formants are not.
+static func equilibrium_job(sound: StringName = &"level_complete_5", key: float = 1.0) -> Job:
+	var job: Job = Job.new(sound, 2.2)
+	var top: Array[float] = [G5, F5, E5]
+	var bass: Array[float] = [C3, D3, E3]
+	for i: int in range(top.size()):
+		var at: float = 0.2 * float(i)
+		_bell(job, at, 0.36, top[i] * key, 0.6, 0.14)
+		_soft(job, at, 0.3, bass[i] * key, 0.5, 0.18, 0.02)
+	var balance: Array[float] = [C4, G4, C5, E5, G5, C6]
+	for freq: float in balance:
+		_bell(job, 0.62, 1.5, freq * key, 0.42, 0.5)
+	_soft(job, 0.62, 1.52, C3 * key, 0.4, 0.6, 0.02)
+	_vowel(job, 0.5, 1.62, C5 * key, &"ah", 0.2, 0.3, 0.5)
+	return job
+
+
 # Three falling notes onto A.
 static func _level_failed() -> Job:
 	var job: Job = Job.new(&"level_failed", 1.25)
@@ -832,25 +1122,39 @@ static func _level_failed() -> Job:
 	return job
 
 
-# Music: a breathing drone on A and E. Every frequency is a multiple of 1/8 Hz,
-# so each sine closes exactly on the 8 second loop; the pairs a fraction of a
-# hertz apart beat slowly against each other, which is the "breathing".
+# Music: a breathing drone on C and G (C major). Every frequency is a multiple
+# of 1/8 Hz, so each sine closes exactly on the 8 second loop; the pairs a
+# fraction of a hertz apart beat slowly against each other, which is the
+# "breathing". (Rounding to 1/8 Hz moves a note by at most one cent.)
 static func _music_drone() -> Job:
 	var job: Job = Job.new(&"music_drone", 8.0, MUSIC_RATE, true)
-	job.sustain(110.0, 0.5)
-	job.sustain(110.125, 0.3)
-	job.sustain(165.0, 0.22)
-	job.sustain(164.75, 0.14)
+	job.sustain(130.75, 0.5)
+	job.sustain(130.875, 0.3)
+	job.sustain(196.0, 0.22)
+	job.sustain(195.75, 0.14)
+	job.sustain(65.375, 0.16)
 	return job
 
 
-# Music: three slow swells (A, E, C) that overlap; the last one wraps around
-# the end of the 11 second loop.
-static func _music_pad() -> Job:
-	var job: Job = Job.new(&"music_pad", 11.0, MUSIC_RATE, true)
-	var notes: Array[float] = [A3, E4, C4]
-	var starts: Array[float] = [0.0, 4.5, 8.0]
-	for i: int in range(notes.size()):
+# Music: the F major drone (F2, F3 and the fifth C3 between them), built the
+# same way as the C drone: whole cycles in 8 seconds and slow beating pairs.
+static func _music_drone_f() -> Job:
+	var job: Job = Job.new(&"music_drone_f", 8.0, MUSIC_RATE, true)
+	job.sustain(174.625, 0.45)
+	job.sustain(174.75, 0.27)
+	job.sustain(130.75, 0.2)
+	job.sustain(130.5, 0.12)
+	job.sustain(87.25, 0.3)
+	return job
+
+
+# Music: four slow swells that overlap; the last one wraps around the end of
+# the 11 second loop. The C and F versions start their swells at the same
+# moments, so a crossfade moves each swell to its partner note.
+static func _music_pad(sound: StringName, notes: Array[float]) -> Job:
+	var job: Job = Job.new(sound, 11.0, MUSIC_RATE, true)
+	var starts: Array[float] = [0.0, 3.0, 5.5, 8.0]
+	for i: int in range(mini(notes.size(), starts.size())):
 		job.tone(Wave.SINE, starts[i], 6.0, notes[i], notes[i], 0.5, 2.5, 0.0, 3.0)
 		job.tone(Wave.SINE, starts[i], 6.0, notes[i] + 0.6, notes[i] + 0.6, 0.35, 2.5, 0.0, 3.0)
 	return job

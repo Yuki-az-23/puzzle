@@ -1,0 +1,108 @@
+extends "res://tests/test_base.gd"
+## Where the hint chip goes (HintOverlay.choose_chip_rect(), spec 15.17): next
+## to the target when that is free, never over a piece when any free spot
+## exists, always inside the area, and the least covering spot when nothing
+## is free; predicted path cells (clues) are avoided too, but weigh less
+## than a piece. Pure geometry: no overlay is made.
+
+const HintOverlay := preload("res://src/ui/hint_overlay.gd")
+
+const CELL: float = 60.0
+const GRID: Rect2 = Rect2(0.0, 0.0, 600.0, 600.0)
+const CHIP: Vector2 = Vector2(300.0, 60.0)
+
+
+func _cell(x: int, y: int) -> Rect2:
+	return Rect2(Vector2(x, y) * CELL, Vector2(CELL, CELL))
+
+
+func _covers_any(rect: Rect2, rects: Array[Rect2]) -> bool:
+	for other: Rect2 in rects:
+		if rect.intersection(other).get_area() > 0.0:
+			return true
+	return false
+
+
+func test_free_spot_above_the_target_wins() -> void:
+	var target: Rect2 = _cell(4, 5)
+	var pieces: Array[Rect2] = []
+	var rect: Rect2 = HintOverlay.choose_chip_rect(CHIP, GRID, GRID, target, pieces, [target] as Array[Rect2], 6.0)
+	assert_near(rect.end.y, target.position.y - 6.0, "it sits just above the hinted cell", 0.5)
+	assert_near(rect.get_center().x, target.get_center().x, "centred on it", 0.5)
+
+
+func test_hint_next_to_a_top_row_source_does_not_cover_it() -> void:
+	# The case that used to happen: a source on the top row, the hint right
+	# under it, the chip at the top edge of the grid.
+	var source: Rect2 = _cell(4, 0)
+	var other_source: Rect2 = _cell(7, 0)
+	var target: Rect2 = _cell(4, 1)
+	var pieces: Array[Rect2] = [source, other_source]
+	var marks: Array[Rect2] = [target, _cell(4, 2)]
+	var rect: Rect2 = HintOverlay.choose_chip_rect(CHIP, GRID, GRID, target, pieces, marks, 6.0)
+	assert_false(_covers_any(rect, pieces), "the chip covers no source (%s)" % str(rect))
+	assert_false(_covers_any(rect, marks), "nor the hinted cell or its arrow")
+	assert_true(GRID.encloses(rect), "and stays inside the area")
+
+
+func test_no_target_uses_the_grid_edges() -> void:
+	var pieces: Array[Rect2] = [_cell(0, 0)]
+	var rect: Rect2 = HintOverlay.choose_chip_rect(CHIP, GRID, GRID, Rect2(), pieces, [] as Array[Rect2], 6.0)
+	assert_near(rect.position.y, 6.0, "top edge first", 0.5)
+	assert_false(_covers_any(rect, pieces))
+
+
+func test_crowded_board_finds_the_one_free_gap() -> void:
+	# Pieces on every cell but row 7.
+	var pieces: Array[Rect2] = []
+	for y: int in 10:
+		if y == 7:
+			continue
+		for x: int in 10:
+			pieces.append(_cell(x, y))
+	var rect: Rect2 = HintOverlay.choose_chip_rect(CHIP, GRID, GRID, _cell(2, 2), pieces, [] as Array[Rect2], 6.0)
+	assert_false(_covers_any(rect, pieces), "the chip lands in the free row (%s)" % str(rect))
+
+
+func test_full_board_falls_back_to_least_cover_and_avoids_the_hint() -> void:
+	var pieces: Array[Rect2] = []
+	for y: int in 10:
+		for x: int in 10:
+			pieces.append(_cell(x, y))
+	var target: Rect2 = _cell(5, 5)
+	var rect: Rect2 = HintOverlay.choose_chip_rect(CHIP, GRID, GRID, target, pieces, [target] as Array[Rect2], 6.0)
+	assert_true(GRID.encloses(rect), "inside the area")
+	assert_false(_covers_any(rect, [target] as Array[Rect2]), "it still keeps off the hinted cell")
+
+
+func test_area_beyond_the_grid_is_used() -> void:
+	# Pieces fill the whole grid; the area has room above it.
+	var pieces: Array[Rect2] = []
+	for y: int in 10:
+		for x: int in 10:
+			pieces.append(_cell(x, y))
+	var area: Rect2 = Rect2(-20.0, -90.0, 640.0, 710.0)
+	var rect: Rect2 = HintOverlay.choose_chip_rect(CHIP, area, GRID, _cell(5, 0), pieces, [] as Array[Rect2], 6.0)
+	assert_false(_covers_any(rect, pieces), "it goes above the grid (%s)" % str(rect))
+	assert_true(area.encloses(rect))
+
+
+func test_path_clues_are_avoided_when_a_free_spot_exists() -> void:
+	# A predicted path runs down column 4; the spot above the target is on it.
+	var target: Rect2 = _cell(4, 5)
+	var clues: Array[Rect2] = []
+	for y: int in 10:
+		clues.append(_cell(4, y))
+	var rect: Rect2 = HintOverlay.choose_chip_rect(Vector2(100.0, 50.0), GRID, GRID, target,
+		[] as Array[Rect2], [target] as Array[Rect2], 6.0, clues)
+	assert_false(_covers_any(rect, clues), "the chip keeps off the path line (%s)" % str(rect))
+
+
+func test_a_piece_still_weighs_more_than_a_path_cell() -> void:
+	# Only two spots: one over a piece, one over a path cell.
+	var area: Rect2 = Rect2(0.0, 0.0, 120.0, 60.0)
+	var piece: Rect2 = Rect2(0.0, 0.0, 60.0, 60.0)
+	var clue: Rect2 = Rect2(60.0, 0.0, 60.0, 60.0)
+	var rect: Rect2 = HintOverlay.choose_chip_rect(Vector2(60.0, 60.0), area, area, Rect2(),
+		[piece] as Array[Rect2], [] as Array[Rect2], 0.0, [clue] as Array[Rect2])
+	assert_false(_covers_any(rect, [piece] as Array[Rect2]), "it covers the path cell, not the piece (%s)" % str(rect))

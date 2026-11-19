@@ -1,47 +1,161 @@
 extends Control
-## Settings screen (spec 14.4, plus audio, controls and progress).
+## Settings screen (spec 14.4, plus audio, controls and progress), laid out as
+## one tab per category (visual style spec 4.6, owner decision 2026-11-17) in
+## the Synth Console look (spec 15.15 / 15.16).
 ##
-## Accessibility: high contrast, font scale (0.8-2.0), reduced motion,
-## colour-blind mode, screen-reader announcements, and a testing aid that
-## shows every announcement as text on screen.
-## Audio: mute (AudioInit.user_muted), SFX volume and music volume
-## (AudioManager). The three values are stored through SaveManager in the
-## section "audio" (keys "muted", "sfx_volume", "music_volume"); Main applies
-## them again at startup.
-## Controls (spec 15.9): one row per action of KeyBindings.ACTIONS showing its
-## keys, with four buttons:
-##   Change  press it, then press a key: that key replaces the action's keys
-##   Add     press it, then press a key: the action gets one more key
-##   Clear   removes the action's own keys (fixed keys stay)
-##   Reset   back to the default keys of that action
-## and "Reset all controls" below them (press twice). While the screen waits
-## for a key ("capture") every key press is taken by it: Escape cancels, any
-## other key is offered to KeyBindings, which refuses reserved keys and keys
-## another action uses; a refusal keeps the capture open. A click or tap
-## anywhere else, losing focus, or Back also cancels. Each step is shown on
-## the status line and announced ("Press a key for Rotate operator.",
-## "Rotate operator is now Q."). The rows only call KeyBindings; saving and
-## the InputMap follow from its `changed` signal (SettingsManager, GameEvents).
-## Progress: reset all stars and best scores, after a confirmation.
+## Layout, top to bottom: the header (Back, the "Settings" title and a mono
+## readout "03 / 06  SOUND"), the tab bar ("Tabs": one Button per tab,
+## "<Name>Tab", with an LED that is lit on the selected tab), the page panel
+## ("PagePanel": a chamfered panel with faint static scanlines and one
+## ScrollContainer "Scroll" with follow_focus, which holds every tab page,
+## "<Name>Section", only the selected one visible), and the footer (the status
+## line and the key hint). At 1280x720 and font scale 1.0 every tab but
+## Controls fits without scrolling; Controls scrolls inside its page. Back and
+## the tab bar never scroll away.
+##
+## Tabs (TABS; ids in this order):
+##   display        High contrast, Font scale, Colour-blind mode (with the four
+##                  particle shapes in the current colours, "ParticlePreview",
+##                  beside the option, or above it at font scales over
+##                  BINDING_WRAP_SCALE so the row fits a 960 px window)
+##   motion         Reduced motion; Auto-pulse timer (spec 15.14, WCAG 2.2.1):
+##                  "AutoPulseTimerOption" chooses how long the countdown of an
+##                  auto-pulse level runs: Standard, Long (x2), Very long (x4)
+##                  or Off (I pulse myself) (SettingsManager.auto_pulse_timer);
+##                  Vibration (spec 15.18): "VibrationOption" chooses Off,
+##                  Soft or Strong (SettingsManager.haptics) for a phone or a
+##                  game controller. Beside it in the same row (below it at
+##                  font scales over BINDING_WRAP_SCALE) the button
+##                  "VibrationTestButton" ("Test") plays the pulse pattern
+##                  once; it is shown only while something can vibrate (the
+##                  Haptics node of Main says so; a controller plugged in or
+##                  out updates it) and vibration is not Off; when it hides
+##                  while it has focus, focus moves to the option. Both controls
+##                  keep their own focus ring, as the row has two. It sits on
+##                  this tab because it is a sensory setting like Reduced
+##                  motion, and this tab has the room.
+##   sound          Mute (AudioInit.user_muted), SFX volume and music volume
+##                  (AudioManager). The three values are stored through
+##                  SaveManager in the section "audio" (keys "muted",
+##                  "sfx_volume", "music_volume"); Main applies them again at
+##                  startup.
+##   screen_reader  Screen-reader announcements, and a testing aid that shows
+##                  every announcement as text on screen (shown only while
+##                  announcements are on)
+##   controls       (spec 15.9) one row per action of KeyBindings.ACTIONS
+##                  showing its keys as keycaps (Keycap; the hidden "KeysLabel"
+##                  keeps the same line as plain text), with four buttons:
+##                    Change  press it, then press a key: that key replaces the
+##                            action's keys
+##                    Add     press it, then press a key: one more key
+##                    Clear   removes the action's own keys (fixed keys stay)
+##                    Reset   back to the default keys of that action
+##                  and "Reset all controls" below them (press twice). While
+##                  the screen waits for a key ("capture") every key press is
+##                  taken by it: Escape cancels, any other key is offered to
+##                  KeyBindings, which refuses reserved keys and keys another
+##                  action uses; a refusal keeps the capture open. A click or
+##                  tap anywhere else, losing focus, a tab switch, or Back also
+##                  cancels. Each step is shown on the status line and
+##                  announced ("Press a key for Rotate operator.", "Rotate
+##                  operator is now Q."). The rows only call KeyBindings;
+##                  saving and the InputMap follow from its `changed` signal
+##                  (SettingsManager, GameEvents).
+##   progress       Reset all stars and best scores, after a confirmation
+##                  ("ResetConfirm"; leaving the tab closes it unanswered).
+##                  Play data (spec 15.21): "Share play data"
+##                  ("SharePlayDataOption": Off / Results only / Detailed,
+##                  SettingsManager.share_play_data; choosing also answers the
+##                  title screen's question) and "Delete my play data"
+##                  ("DeletePlayDataButton", then "DeleteDataConfirm" with
+##                  "CancelDeleteButton" / "ConfirmDeleteButton", the same
+##                  pattern as the reset; at most one question is open).
+##                  Confirming empties the queue and asks the server to delete
+##                  the attempts of every tester id this browser sent
+##                  (PlayTelemetry.delete_my_data(); the status line reports
+##                  the answer and says that sharing goes on as chosen, and
+##                  focus moves to the Share option). Both rows show on every
+##                  platform; off the web they say that only the web version
+##                  collects play data, and the delete button is disabled.
+##                  Lowering the share level while a batch is on its way says
+##                  that batch may still arrive. Reset progress also gives a
+##                  new tester id (PlayTelemetry keeps the old one, so Delete
+##                  still reaches its data).
 ##
 ## Every change applies at once. The accessibility values and the key
-## bindings are stored by SettingsManager.
+## bindings are stored by SettingsManager. The selected tab is remembered for
+## the session (a static variable); the first opening shows Display.
 ##
 ## setup(params): {return_to: StringName, return_params: Dictionary}. Back
 ## (the button, Escape, the system back request) navigates to `return_to`
 ## with `return_params`; without them it returns to the title screen.
 ##
-## Keys: Up/Down move between the settings, Left/Right change a slider or
-## move along the buttons of a controls row, Enter or Space toggles or opens,
+## Public: select_tab(tab, focus_tab, announce) with a tab id or index,
+## current_tab(), current_tab_index(), tab_count(), handle_back(),
+## is_reset_confirmation_open(), is_delete_confirmation_open(),
+## is_capturing_key(), capture_action(),
+## cancel_key_capture(), key_hint_text(), key_hint_caps_text().
+##
+## Keys: Ctrl+Tab / Ctrl+Shift+Tab (and Ctrl+Page Down / Ctrl+Page Up) switch
+## to the next / previous tab from anywhere and put the focus on that tab
+## (matched through the InputMap; not named on screen on the web, where the
+## browser keeps those keys: there the hint names Left/Right on the tab bar).
+## Tab / Shift+Tab: the tab bar is a single stop (the selected tab), then
+## every control of the open page, then Back, so Tab alone reaches every
+## setting of the chosen page.
+## On the tab bar Left/Right move along the tabs (wrapping) and select the
+## focused tab; Down enters the page and Up reaches Back. In a page Up/Down
+## move between the settings (Up from the first one returns to the tab bar,
+## Down from the last one reaches Back), Left/Right change a slider or move
+## along the buttons of a controls row, Enter or Space toggles or opens,
 ## Escape goes back (or cancels a key capture, or closes the reset
-## confirmation when it is open). W A S D, or whatever the player bound,
-## work like the arrows; the hint at the bottom names the current keys.
+## or delete confirmation when it is open). W A S D, or whatever the player bound, work
+## like the arrows; the hint at the bottom names the current keys as keycaps
+## ("KeyHintCaps"; the hidden "KeyHint" keeps it as plain text). Above font
+## scale 1.3 the hint moves from the footer to the end of the scrolled page,
+## so the settings keep the height. Focus that
+## lands in a hidden page by code (a test, a press) selects that page's tab.
+##
+## Screen readers: every tab button is named "Display, tab 1 of 6, selected";
+## a tab switch announces the tab and the rows it holds. Every control keeps
+## an accessibility_name and an accessibility_description.
+##
+## Look: sizes come from UiStyle.TYPE_SCALE steps and colours from UiStyle
+## tokens (through the Shell kit of main.gd, which reads the same tokens).
+## The selected tab's LED breathes slowly with UiStyle.glow_level(); it holds
+## still under reduced motion and has no halo in high contrast.
 
 const Shell := preload("res://src/main/main.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
+const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const GameTypes := preload("res://src/systems/game_types.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
+const Keycap := preload("res://src/ui/keycap.gd")
+const WaveClock := preload("res://src/systems/wave_clock.gd")
+const HapticsPlan := preload("res://src/systems/haptics_plan.gd")
+const Haptics := preload("res://src/systems/haptics.gd")
+const PlayReport := preload("res://src/systems/play_report.gd")
+const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
 
-const COLUMN_WIDTH: float = 780.0
+## The tabs in order: id, the name on the tab, the node name stem
+## ("<node>Tab" button, "<node>Section" page).
+const TABS: Array[Dictionary] = [
+	{"id": &"display", "title": "Display", "node": "Display"},
+	{"id": &"motion", "title": "Motion & time", "node": "Motion"},
+	{"id": &"sound", "title": "Sound", "node": "Sound"},
+	{"id": &"screen_reader", "title": "Screen reader", "node": "ScreenReader"},
+	{"id": &"controls", "title": "Controls", "node": "Controls"},
+	{"id": &"progress", "title": "Progress", "node": "Progress"},
+]
+const TAB_DISPLAY: int = 0
+const TAB_MOTION: int = 1
+const TAB_SOUND: int = 2
+const TAB_SCREEN_READER: int = 3
+const TAB_CONTROLS: int = 4
+const TAB_PROGRESS: int = 5
+## A tab announcement lists its rows up to this many, else counts them.
+const ANNOUNCE_ROWS_MAX: int = 4
+
 const CONTROL_WIDTH: float = 240.0
 const PREVIEW_CELL: float = 34.0
 const SWITCH_SIZE: Vector2 = Vector2(52.0, 28.0)
@@ -60,6 +174,39 @@ const COLOR_BLIND_LABELS: Dictionary = {
 	&"protanopia": "Protanopia",
 	&"tritanopia": "Tritanopia",
 }
+## Row metadata: a controls row (its own active look; its buttons keep their
+## focus rings).
+const META_BINDING_ROW: StringName = &"settings_binding_row"
+## The Share play data choices, in the order of PlayReport.DETAIL_LEVELS.
+const SHARE_LABELS: Array[String] = ["Off", "Results only", "Detailed"]
+const SHARE_HELP: String = "What the web version sends to the test server. Results only: each level's result (win or which loss, stars, score, chaos, particles lost), waves played, tries, hints, rewinds, times, when you finished, the game version and your browser type, under a random tester number, never linked to a sign-up. Detailed: the same, plus which operators you placed, where and facing which way, on each wave, and what each wave collected and lost, linked to your sign-up if you signed up on our site in this browser."
+const SHARE_HELP_DESKTOP: String = "Only the web version sends play data. There it sends nothing, your results, or also which operators you placed each wave."
+## Said after a delete too: a delete stops the link until Detailed is picked again.
+const DELETE_RELINK: String = "Your new play data is not linked to your sign-up until you pick Detailed again."
+const DELETE_HELP: String = "Deletes everything this browser sent to the test server and starts a new tester number. Sharing stays as chosen above. " + DELETE_RELINK
+const DELETE_HELP_DESKTOP: String = "Only the web version collects play data; nothing was collected here."
+const RESET_CANCELLED: String = "Reset cancelled. Your progress is unchanged."
+const DELETE_CANCELLED: String = "Nothing was deleted."
+
+
+## A "really?" question under a button: the panel with its text and the
+## Cancel / Yes buttons. At most one is open at a time.
+class Confirmation:
+	extends RefCounted
+	## The button that opens it (the question sits below its row).
+	var owner: Button = null
+	var panel: PanelContainer = null
+	var label: Label = null
+	var cancel: Button = null
+	var confirm: Button = null
+	## Said when it closes unanswered.
+	var cancelled_text: String = ""
+
+	func is_open() -> bool:
+		return panel != null and panel.visible
+
+## The tab selected last in this session (opening the screen again shows it).
+static var _remembered_tab: int = 0
 
 ## Screen that Back returns to.
 var return_to: StringName = Shell.SCREEN_TITLE
@@ -67,15 +214,44 @@ var return_to: StringName = Shell.SCREEN_TITLE
 var return_params: Dictionary = {}
 
 var _back_button: Button = null
+var _title: Label = null
+var _readout: Label = null
 var _scroll: ScrollContainer = null
+var _page_panel: PanelContainer = null
 var _status_label: Label = null
+
+## Index into TABS of the selected tab.
+var _tab: int = 0
+## One Button per tab, in TABS order.
+var _tab_buttons: Array[Button] = []
+## One page (VBoxContainer "<Name>Section") per tab, in TABS order.
+var _pages: Array[VBoxContainer] = []
+## The focusable setting controls of each page, top to bottom.
+var _page_controls: Array = []
+## The row titles of each page, for the tab announcement.
+var _page_titles: Array = []
+## Index of the page the _build_* functions are filling.
+var _building: int = 0
+## Every setting row (PanelContainer), for styling.
+var _rows: Array[PanelContainer] = []
+## Controls that show focus through their row's ring, not their own.
+var _ring_on_row: Array[Control] = []
 
 var _high_contrast: CheckButton = null
 var _font_slider: HSlider = null
 var _font_value: Label = null
 var _reduced_motion: CheckButton = null
 var _color_blind: OptionButton = null
+## Auto-pulse timer choice, in WaveClock.TIMER_MODES order.
+var _auto_pulse_timer: OptionButton = null
+## Vibration strength, in HapticsPlan.LEVELS order.
+var _vibration: OptionButton = null
+var _vibration_test: Button = null
+var _vibration_box: BoxContainer = null
 var _preview: Control = null
+## The particle preview and the colour-blind option: side by side, or the
+## preview above the option at large text (_apply_settings()).
+var _color_blind_box: BoxContainer = null
 var _sr_toggle: CheckButton = null
 var _toast_toggle: CheckButton = null
 var _toast_row: PanelContainer = null
@@ -89,12 +265,20 @@ var _confirm_panel: PanelContainer = null
 var _confirm_label: Label = null
 var _cancel_button: Button = null
 var _confirm_button: Button = null
+var _reset_confirmation: Confirmation = null
+var _share_option: OptionButton = null
+var _delete_button: Button = null
+var _delete_confirmation: Confirmation = null
 
-## The focusable setting controls, top to bottom (without the Back button).
-var _controls: Array[Control] = []
 ## The controls rows, in the order of KeyBindings.ACTIONS.
 var _binding_rows: Array[BindingRow] = []
 var _key_hint: Label = null
+## _key_hint as the player sees it, with keycaps (key_hint_caps_text()).
+var _key_hint_caps: RichTextLabel = null
+## Where the key hint sits at normal text sizes (the footer), and where it
+## moves at large ones (the end of the scrolled pages).
+var _footer: VBoxContainer = null
+var _pages_stack: VBoxContainer = null
 var _reset_keys_button: Button = null
 ## True after the first press of "Reset all controls" (the second confirms).
 var _reset_keys_armed: bool = false
@@ -123,7 +307,9 @@ func setup(params: Dictionary) -> void:
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_tab = clampi(_remembered_tab, 0, TABS.size() - 1)
 	_build()
+	_show_page(_tab)
 	_sync()
 	_apply_settings()
 	var settings_node: Shell.SettingsScript = Shell.settings()
@@ -133,12 +319,21 @@ func _ready() -> void:
 	if save_node != null:
 		save_node.progress_changed.connect(_update_reset_texts)
 	_bindings().changed.connect(_on_bindings_changed)
-	Shell.focus_silently(_high_contrast)
-	Shell.announce("Settings. %s" % key_hint_text())
+	get_viewport().gui_focus_changed.connect(_on_focus_changed)
+	var first: Control = _first_control(_tab)
+	Shell.focus_silently(first if first != null else _tab_buttons[_tab])
+	Shell.announce("Settings. %s %s" % [_tab_announcement(_tab), key_hint_text()])
+
+
+func _process(_delta: float) -> void:
+	# Only the lit LED of the selected tab breathes (one small redraw).
+	if _tab >= 0 and _tab < _tab_buttons.size():
+		_tab_buttons[_tab].queue_redraw()
 
 
 func _input(event: InputEvent) -> void:
 	if not is_capturing_key():
+		_tab_shortcut(event)
 		return
 	# While a key is being captured nothing else may act on the keyboard.
 	if event is InputEventKey:
@@ -170,6 +365,29 @@ func _input(event: InputEvent) -> void:
 			cancel_key_capture()
 
 
+## Ctrl+Tab / Ctrl+Shift+Tab, Ctrl+Page Down / Ctrl+Page Up: next / previous
+## tab. Taken before the GUI, so Tab does not also move the focus. Matched
+## through the InputMap (ui_focus_next / ui_focus_prev / ui_page_down /
+## ui_page_up with Ctrl held), like the result screen.
+func _tab_shortcut(event: InputEvent) -> void:
+	var with_mods: InputEventWithModifiers = event as InputEventWithModifiers
+	if with_mods == null or not with_mods.ctrl_pressed or with_mods.alt_pressed or with_mods.meta_pressed:
+		return
+	var step: int = 0
+	if event.is_action_pressed(&"ui_focus_prev", true, false):
+		step = -1
+	elif event.is_action_pressed(&"ui_focus_next", true, false):
+		step = -1 if with_mods.shift_pressed else 1
+	elif event.is_action_pressed(&"ui_page_down", true, false):
+		step = 1
+	elif event.is_action_pressed(&"ui_page_up", true, false):
+		step = -1
+	if step == 0:
+		return
+	get_viewport().set_input_as_handled()
+	select_tab(_tab + step, true, true)
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed(&"ui_cancel") and not event.is_echo():
 		get_viewport().set_input_as_handled()
@@ -182,8 +400,9 @@ func handle_back() -> bool:
 	if is_capturing_key():
 		cancel_key_capture()
 		return true
-	if is_reset_confirmation_open():
-		_close_confirmation("Reset cancelled. Your progress is unchanged.")
+	var open: Confirmation = _open_confirmation()
+	if open != null:
+		_close_confirmation(open, open.cancelled_text)
 		return true
 	Shell.flush_saves()
 	Shell.go_to(return_to, return_params)
@@ -192,109 +411,334 @@ func handle_back() -> bool:
 
 ## True while the "really reset?" question is shown.
 func is_reset_confirmation_open() -> bool:
-	return _confirm_panel != null and _confirm_panel.visible
+	return _reset_confirmation != null and _reset_confirmation.is_open()
+
+
+## True while the "really delete my play data?" question is shown.
+func is_delete_confirmation_open() -> bool:
+	return _delete_confirmation != null and _delete_confirmation.is_open()
+
+
+## The open question, or null.
+func _open_confirmation() -> Confirmation:
+	for confirmation: Confirmation in [_reset_confirmation, _delete_confirmation]:
+		if confirmation != null and confirmation.is_open():
+			return confirmation
+	return null
+
+
+# ----------------------------------------------------------------------------
+# Tabs
+# ----------------------------------------------------------------------------
+
+## Number of tabs.
+func tab_count() -> int:
+	return TABS.size()
+
+
+## Index into TABS of the selected tab.
+func current_tab_index() -> int:
+	return _tab
+
+
+## Id of the selected tab (&"display", &"controls", ...).
+func current_tab() -> StringName:
+	return TABS[_tab]["id"]
+
+
+## Selects a tab by id (StringName) or index (int, wrapping). `focus_tab`
+## moves the keyboard focus to its tab button; `announce` says the tab and
+## its rows. Leaving the Progress tab closes an open reset question
+## unanswered; a key capture is cancelled. Returns false for an unknown id.
+func select_tab(tab: Variant, focus_tab: bool = false, announce: bool = false) -> bool:
+	var index: int = -1
+	if tab is int:
+		index = wrapi(tab, 0, TABS.size())
+	elif tab is StringName or tab is String:
+		for i: int in TABS.size():
+			if TABS[i]["id"] == StringName(str(tab)):
+				index = i
+	if index < 0:
+		return false
+	if index != _tab:
+		if is_capturing_key():
+			cancel_key_capture()
+		var open: Confirmation = _open_confirmation()
+		if open != null:
+			open.panel.visible = false
+			_status_label.text = open.cancelled_text
+		_show_page(index)
+		_link_focus()
+		if _scroll != null:
+			_scroll.scroll_vertical = 0
+	if focus_tab and not _tab_buttons[index].has_focus():
+		_tab_buttons[index].grab_focus()
+	if announce:
+		Shell.announce(_tab_announcement(index))
+	return true
+
+
+## Shows page `index`, hides the others, and updates the tab buttons.
+func _show_page(index: int) -> void:
+	_tab = index
+	_remembered_tab = index
+	for i: int in _pages.size():
+		_pages[i].visible = i == index
+	for i: int in _tab_buttons.size():
+		_tab_buttons[i].set_pressed_no_signal(i == index)
+		_tab_buttons[i].queue_redraw()
+	_update_tab_texts()
+	_update_processing()
+
+
+## The breathing LED needs a redraw each frame, unless it holds still.
+func _update_processing() -> void:
+	set_process(not UiStyle.reduced_motion() and not UiStyle.high_contrast())
+
+
+func _update_tab_texts() -> void:
+	var count: int = TABS.size()
+	var sideways: String = _bindings().pair_text(KeyBindings.MOVE_LEFT, KeyBindings.MOVE_RIGHT)
+	var down: String = _bindings().describe(KeyBindings.MOVE_DOWN)
+	for i: int in _tab_buttons.size():
+		var button: Button = _tab_buttons[i]
+		var selected: bool = i == _tab
+		button.accessibility_name = "%s, tab %d of %d%s" % [TABS[i]["title"], i + 1, count, ", selected" if selected else ""]
+		button.accessibility_description = "%s move along the tabs. %s or Tab enters the page.%s" % [sideways, down, "" if not tab_shortcut_shown() else " Ctrl+Tab and Ctrl+Shift+Tab switch tabs from anywhere."]
+		button.tooltip_text = button.accessibility_description
+	if _readout != null:
+		_readout.text = "%02d / %02d  %s" % [_tab + 1, count, str(TABS[_tab]["title"]).to_upper()]
+
+
+## "Sound, tab 3 of 6: Mute, Sound effects volume, Music volume."
+func _tab_announcement(index: int) -> String:
+	var titles: PackedStringArray = PackedStringArray()
+	if index < _page_titles.size():
+		for title: String in _page_titles[index]:
+			titles.append(title)
+	var head: String = "%s, tab %d of %d" % [TABS[index]["title"], index + 1, TABS.size()]
+	if titles.is_empty():
+		return "%s." % head
+	if titles.size() > ANNOUNCE_ROWS_MAX:
+		return "%s: %d settings, first %s." % [head, titles.size(), titles[0]]
+	return "%s: %s." % [head, ", ".join(titles)]
+
+
+## Focus moved somewhere: a tab button selects its tab (and says so), a
+## control in a hidden page selects that page, and a control in the page is
+## scrolled into view together with its focus ring.
+func _on_focus_changed(control: Control) -> void:
+	if control == null or not is_instance_valid(control) or not is_ancestor_of(control):
+		return
+	if _scroll != null and _scroll.is_ancestor_of(control):
+		_reveal_ring.call_deferred(control)
+	var tab_index: int = _tab_buttons.find(control as Button) if control is Button else -1
+	if tab_index >= 0:
+		if tab_index != _tab:
+			select_tab(tab_index, false, true)
+		return
+	for i: int in _pages.size():
+		if i != _tab and _pages[i].is_ancestor_of(control):
+			select_tab(i)
+			return
+
+
+## ScrollContainer.follow_focus shows the control itself; the focus ring is
+## drawn outside it (UiStyle.focus_box expand margin), so scroll a little
+## further when the ring would be cut at the top or bottom edge.
+func _reveal_ring(control: Control) -> void:
+	if not is_instance_valid(control) or not control.has_focus() or _scroll == null:
+		return
+	var ring: float = float(UiStyle.BORDER_FOCUS_HIGH_CONTRAST + UiStyle.FOCUS_GAP + 2)
+	var view: Rect2 = _scroll.get_global_rect()
+	var target: Rect2 = control.get_global_rect().grow(ring)
+	if target.end.y > view.end.y:
+		_scroll.scroll_vertical += ceili(target.end.y - view.end.y)
+	elif target.position.y < view.position.y:
+		_scroll.scroll_vertical -= ceili(view.position.y - target.position.y)
+
+
+func _on_tab_pressed(index: int) -> void:
+	select_tab(index)
+	_tab_buttons[index].set_pressed_no_signal(true)
+
+
+## Faint static scanlines inside the page panel (none in high contrast or
+## under reduced motion).
+func _draw_page_panel() -> void:
+	var inner: Rect2 = Rect2(Vector2.ZERO, _page_panel.size).grow_individual(-2.0, -UiStyle.CUT_L, -2.0, -UiStyle.CUT_L)
+	UiStyle.draw_scanlines(_page_panel, inner)
 
 
 # ----------------------------------------------------------------------------
 # Building
 # ----------------------------------------------------------------------------
 
+## Size in px at font scale 1.0 of a UiStyle.TYPE_SCALE step (the Shell kit
+## scales it).
+static func _type_size(step: StringName) -> int:
+	var spec: Array = UiStyle.TYPE_SCALE.get(step, UiStyle.TYPE_SCALE[&"body"])
+	return int(spec[0])
+
+
 func _build() -> void:
 	var margin: MarginContainer = MarginContainer.new()
 	margin.name = "Margin"
-	margin.add_theme_constant_override(&"margin_left", 40)
-	margin.add_theme_constant_override(&"margin_right", 40)
-	margin.add_theme_constant_override(&"margin_top", 24)
-	margin.add_theme_constant_override(&"margin_bottom", 16)
+	margin.add_theme_constant_override(&"margin_left", UiStyle.SPACE_12)
+	margin.add_theme_constant_override(&"margin_right", UiStyle.SPACE_12)
+	margin.add_theme_constant_override(&"margin_top", UiStyle.SPACE_4)
+	margin.add_theme_constant_override(&"margin_bottom", UiStyle.SPACE_3)
 	add_child(margin)
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	var layout: VBoxContainer = VBoxContainer.new()
 	layout.name = "Layout"
-	layout.add_theme_constant_override(&"separation", 12)
+	layout.add_theme_constant_override(&"separation", UiStyle.SPACE_3)
 	margin.add_child(layout)
 
 	var header: HBoxContainer = HBoxContainer.new()
 	header.name = "Header"
-	header.add_theme_constant_override(&"separation", 16)
+	header.add_theme_constant_override(&"separation", UiStyle.SPACE_4)
 	layout.add_child(header)
 
 	_back_button = Shell.make_button("Back", &"button", _back_description())
 	_back_button.name = "BackButton"
+	_back_button.set_meta(Shell.META_FONT, _type_size(&"label"))
+	_back_button.custom_minimum_size = Vector2(96.0, UiStyle.SIZE_BUTTON)
 	_back_button.pressed.connect(handle_back)
 	header.add_child(_back_button)
 
-	var title: Label = Shell.make_label("Settings", 32, &"text")
-	title.name = "Title"
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(title)
+	_title = Shell.make_label("Settings", _type_size(&"title"), &"text")
+	_title.name = "Title"
+	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	header.add_child(_title)
+
+	_readout = Shell.make_label("", _type_size(&"caption"), &"muted")
+	_readout.name = "TabReadout"
+	_readout.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_readout.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	header.add_child(_readout)
+
+	# The tab bar sits on the page panel: no gap between them.
+	var deck: VBoxContainer = VBoxContainer.new()
+	deck.name = "Deck"
+	deck.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	deck.add_theme_constant_override(&"separation", 0)
+	layout.add_child(deck)
+
+	var tabs: HFlowContainer = HFlowContainer.new()
+	tabs.name = "Tabs"
+	tabs.add_theme_constant_override(&"h_separation", UiStyle.SPACE_1)
+	tabs.add_theme_constant_override(&"v_separation", UiStyle.SPACE_1)
+	deck.add_child(tabs)
+	var group: ButtonGroup = ButtonGroup.new()
+	for i: int in TABS.size():
+		var button: Button = Shell.make_button(str(TABS[i]["title"]), &"tab")
+		button.name = "%sTab" % TABS[i]["node"]
+		button.set_meta(Shell.META_FONT, _type_size(&"label"))
+		button.custom_minimum_size = Vector2(UiStyle.SIZE_TARGET, UiStyle.SIZE_TAB)
+		button.toggle_mode = true
+		button.button_group = group
+		button.pressed.connect(_on_tab_pressed.bind(i))
+		tabs.add_child(button)
+		_tab_buttons.append(button)
+
+	_page_panel = PanelContainer.new()
+	_page_panel.name = "PagePanel"
+	_page_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_page_panel.draw.connect(_draw_page_panel)
+	deck.add_child(_page_panel)
 
 	_scroll = ScrollContainer.new()
 	_scroll.name = "Scroll"
 	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_scroll.follow_focus = true
-	layout.add_child(_scroll)
+	_page_panel.add_child(_scroll)
 
 	var scroll_margin: MarginContainer = MarginContainer.new()
 	scroll_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	# Room for the focus outline, which is drawn outside the controls.
-	scroll_margin.add_theme_constant_override(&"margin_left", 6)
-	scroll_margin.add_theme_constant_override(&"margin_right", 14)
-	scroll_margin.add_theme_constant_override(&"margin_top", 6)
-	scroll_margin.add_theme_constant_override(&"margin_bottom", 6)
+	scroll_margin.add_theme_constant_override(&"margin_left", UiStyle.SPACE_2)
+	scroll_margin.add_theme_constant_override(&"margin_right", UiStyle.SPACE_4)
+	scroll_margin.add_theme_constant_override(&"margin_top", UiStyle.SPACE_2)
+	scroll_margin.add_theme_constant_override(&"margin_bottom", UiStyle.SPACE_3)
 	_scroll.add_child(scroll_margin)
 
-	var column: VBoxContainer = VBoxContainer.new()
-	column.name = "Column"
-	column.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	column.custom_minimum_size = Vector2(COLUMN_WIDTH, 0.0)
-	column.add_theme_constant_override(&"separation", 8)
-	scroll_margin.add_child(column)
+	var stack: VBoxContainer = VBoxContainer.new()
+	stack.name = "Pages"
+	stack.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stack.add_theme_constant_override(&"separation", UiStyle.SPACE_4)
+	scroll_margin.add_child(stack)
+	_pages_stack = stack
+	for i: int in TABS.size():
+		var page: VBoxContainer = VBoxContainer.new()
+		page.name = "%sSection" % TABS[i]["node"]
+		page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		page.add_theme_constant_override(&"separation", UiStyle.SPACE_2)
+		stack.add_child(page)
+		_pages.append(page)
+		_page_controls.append([])
+		_page_titles.append(PackedStringArray())
 
-	_build_accessibility(column)
-	_build_audio(column)
-	_build_controls(column)
-	_build_progress(column)
+	_building = TAB_DISPLAY
+	_build_display(_pages[TAB_DISPLAY])
+	_building = TAB_MOTION
+	_build_motion(_pages[TAB_MOTION])
+	_building = TAB_SOUND
+	_build_audio(_pages[TAB_SOUND])
+	_building = TAB_SCREEN_READER
+	_build_screen_reader(_pages[TAB_SCREEN_READER])
+	_building = TAB_CONTROLS
+	_build_controls(_pages[TAB_CONTROLS])
+	_building = TAB_PROGRESS
+	_build_progress(_pages[TAB_PROGRESS])
 
-	_status_label = Shell.make_label("", 16, &"accent")
+	var footer: VBoxContainer = VBoxContainer.new()
+	footer.name = "Footer"
+	footer.add_theme_constant_override(&"separation", UiStyle.SPACE_1)
+	layout.add_child(footer)
+	_footer = footer
+
+	_status_label = Shell.make_label("", _type_size(&"body"), &"accent")
 	_status_label.name = "StatusLabel"
 	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_status_label.custom_minimum_size = Vector2(320.0, 0.0)
-	layout.add_child(_status_label)
+	footer.add_child(_status_label)
 
-	_key_hint = Shell.make_label(key_hint_text(), 14, &"muted")
+	_key_hint = Shell.make_label(key_hint_text(), _type_size(&"caption"), &"muted")
 	_key_hint.name = "KeyHint"
 	_key_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_key_hint.custom_minimum_size = Vector2(320.0, 0.0)
-	layout.add_child(_key_hint)
+	footer.add_child(_key_hint)
+	# What the player sees: the same hint with the keys drawn as keycaps.
+	# KeyHint stays as its plain-text copy, hidden.
+	_key_hint_caps = Keycap.make_rich_label(_type_size(&"caption"))
+	_key_hint_caps.name = "KeyHintCaps"
+	_key_hint_caps.custom_minimum_size = Vector2(320.0, 0.0)
+	footer.add_child(_key_hint_caps)
+	_key_hint.visible = false
 
 
-func _build_accessibility(column: VBoxContainer) -> void:
-	_add_section(column, "Accessibility")
-
+func _build_display(page: VBoxContainer) -> void:
 	_high_contrast = _make_toggle("HighContrastToggle", "High contrast")
 	_high_contrast.toggled.connect(_on_high_contrast_toggled)
-	_add_row(column, "HighContrastRow", "High contrast",
+	_add_row(page, "HighContrastRow", "High contrast",
 		"Stronger borders, a plain dark background and white text.", _high_contrast, _high_contrast)
 
 	_font_slider = _make_slider("FontScaleSlider", "Font scale",
 		Shell.SettingsScript.FONT_SCALE_MIN, Shell.SettingsScript.FONT_SCALE_MAX, 0.1)
 	_font_slider.value_changed.connect(_on_font_scale_changed)
 	_font_value = _make_value_label("FontScaleValue")
-	_add_row(column, "FontScaleRow", "Font scale",
+	_add_row(page, "FontScaleRow", "Font scale",
 		"Text size, from 80 to 200 percent.", _slider_box(_font_slider, _font_value), _font_slider)
-
-	_reduced_motion = _make_toggle("ReducedMotionToggle", "Reduced motion")
-	_reduced_motion.toggled.connect(_on_reduced_motion_toggled)
-	_add_row(column, "ReducedMotionRow", "Reduced motion",
-		"Turns off animations. Cascades resolve at once and show text labels instead.", _reduced_motion, _reduced_motion)
 
 	_color_blind = OptionButton.new()
 	_color_blind.name = "ColorBlindOption"
 	_color_blind.focus_mode = Control.FOCUS_ALL
-	_color_blind.custom_minimum_size = Vector2(CONTROL_WIDTH - 60.0, 48.0)
-	_color_blind.set_meta(Shell.META_FONT, 18)
+	_color_blind.custom_minimum_size = Vector2(CONTROL_WIDTH - 60.0, UiStyle.SIZE_BUTTON)
+	_color_blind.set_meta(Shell.META_FONT, _type_size(&"label"))
 	_color_blind.set_meta(Shell.META_KIND, &"button")
 	for mode: StringName in Shell.SettingsScript.COLOR_BLIND_MODES:
 		_color_blind.add_item(str(COLOR_BLIND_LABELS.get(mode, String(mode).capitalize())))
@@ -304,76 +748,135 @@ func _build_accessibility(column: VBoxContainer) -> void:
 	_preview.name = "ParticlePreview"
 	_preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_preview.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_preview.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_preview.draw.connect(_draw_preview)
-	var option_box: HBoxContainer = HBoxContainer.new()
-	option_box.add_theme_constant_override(&"separation", 12)
+	var option_box: BoxContainer = BoxContainer.new()
+	option_box.name = "ColorBlindBox"
+	option_box.add_theme_constant_override(&"separation", UiStyle.SPACE_3)
+	_color_blind_box = option_box
 	option_box.add_child(_preview)
 	option_box.add_child(_color_blind)
-	_add_row(column, "ColorBlindRow", "Colour-blind mode",
+	_add_row(page, "ColorBlindRow", "Colour-blind mode",
 		"Changes the particle colours. Particles also always differ by shape.", option_box, _color_blind)
 
+
+func _build_motion(page: VBoxContainer) -> void:
+	_reduced_motion = _make_toggle("ReducedMotionToggle", "Reduced motion")
+	_reduced_motion.toggled.connect(_on_reduced_motion_toggled)
+	_add_row(page, "ReducedMotionRow", "Reduced motion",
+		"Turns off animations. Cascades resolve at once and show text labels instead.", _reduced_motion, _reduced_motion)
+
+	_auto_pulse_timer = OptionButton.new()
+	_auto_pulse_timer.name = "AutoPulseTimerOption"
+	_auto_pulse_timer.focus_mode = Control.FOCUS_ALL
+	_auto_pulse_timer.custom_minimum_size = Vector2(CONTROL_WIDTH, UiStyle.SIZE_BUTTON)
+	_auto_pulse_timer.set_meta(Shell.META_FONT, _type_size(&"label"))
+	_auto_pulse_timer.set_meta(Shell.META_KIND, &"button")
+	for mode: StringName in WaveClock.TIMER_MODES:
+		_auto_pulse_timer.add_item(str(WaveClock.TIMER_LABELS.get(mode, String(mode).capitalize())))
+	_auto_pulse_timer.item_selected.connect(_on_auto_pulse_timer_selected)
+	Shell.wire_feedback(_auto_pulse_timer)
+	_add_row(page, "AutoPulseTimerRow", "Auto-pulse timer",
+		"Some levels pulse by themselves when the planning time runs out. Long and Very long give two and four times the time; Off lets you pulse yourself.",
+		_auto_pulse_timer, _auto_pulse_timer)
+
+	_vibration = OptionButton.new()
+	_vibration.name = "VibrationOption"
+	_vibration.focus_mode = Control.FOCUS_ALL
+	_vibration.custom_minimum_size = Vector2(CONTROL_WIDTH - 100.0, UiStyle.SIZE_BUTTON)
+	_vibration.set_meta(Shell.META_FONT, _type_size(&"label"))
+	_vibration.set_meta(Shell.META_KIND, &"button")
+	for level: StringName in HapticsPlan.LEVELS:
+		_vibration.add_item(HapticsPlan.level_label(level))
+	_vibration.item_selected.connect(_on_vibration_selected)
+	Shell.wire_feedback(_vibration)
+	_vibration_test = Shell.make_button("Test", &"button", "Plays one pulse at the chosen strength.")
+	_vibration_test.name = "VibrationTestButton"
+	_vibration_test.set_meta(Shell.META_FONT, _type_size(&"label"))
+	_vibration_test.custom_minimum_size = Vector2(88.0, UiStyle.SIZE_BUTTON)
+	_vibration_test.accessibility_name = "Test vibration"
+	_vibration_test.pressed.connect(_on_vibration_test_pressed)
+	_vibration_box = BoxContainer.new()
+	_vibration_box.name = "VibrationBox"
+	_vibration_box.add_theme_constant_override(&"separation", UiStyle.SPACE_3)
+	_vibration_box.add_child(_vibration)
+	_vibration_box.add_child(_vibration_test)
+	var row: PanelContainer = _add_row(page, "VibrationRow", "Vibration",
+		"Short, soft pulses on a phone or a game controller. Nothing on a loss.",
+		_vibration_box, _vibration)
+	# The row's second control: next after the option in the focus order.
+	# With two controls the row's ring would not say which has the focus, so
+	# both keep their own.
+	_ring_on_row.erase(_vibration)
+	_vibration_test.focus_entered.connect(_set_row_active.bind(row, true))
+	_vibration_test.focus_exited.connect(_set_row_active.bind(row, false))
+	(_page_controls[_building] as Array).append(_vibration_test)
+	var driver: Haptics = _haptics()
+	if driver != null:
+		driver.availability_changed.connect(_on_vibration_availability_changed)
+
+
+func _build_screen_reader(page: VBoxContainer) -> void:
 	_sr_toggle = _make_toggle("ScreenReaderToggle", "Screen-reader announcements")
 	_sr_toggle.toggled.connect(_on_sr_toggled)
-	_add_row(column, "ScreenReaderRow", "Screen-reader announcements",
+	_add_row(page, "ScreenReaderRow", "Screen-reader announcements",
 		"Describes what happens in the game to screen readers.", _sr_toggle, _sr_toggle)
 
 	_toast_toggle = _make_toggle("AnnouncementTextToggle", "Show announcements as text")
 	_toast_toggle.toggled.connect(_on_toast_toggled)
-	_toast_row = _add_row(column, "AnnouncementTextRow", "Show announcements as text",
+	_toast_row = _add_row(page, "AnnouncementTextRow", "Show announcements as text",
 		"Shows every announcement at the bottom of the screen for a few seconds.", _toast_toggle, _toast_toggle)
 
 
-func _build_audio(column: VBoxContainer) -> void:
-	_add_section(column, "Audio")
-
+func _build_audio(page: VBoxContainer) -> void:
 	_mute_toggle = _make_toggle("MuteToggle", "Mute")
 	_mute_toggle.toggled.connect(_on_mute_toggled)
-	_add_row(column, "MuteRow", "Mute", "Silences all sound and music.", _mute_toggle, _mute_toggle)
+	_add_row(page, "MuteRow", "Mute", "Silences all sound and music.", _mute_toggle, _mute_toggle)
 
 	_sfx_slider = _make_slider("SfxVolumeSlider", "Sound effects volume", 0.0, 100.0, 5.0)
 	_sfx_slider.value_changed.connect(_on_sfx_changed)
 	_sfx_value = _make_value_label("SfxVolumeValue")
-	_add_row(column, "SfxVolumeRow", "Sound effects volume",
+	_add_row(page, "SfxVolumeRow", "Sound effects volume",
 		"Operators, particles, combos and menu sounds.", _slider_box(_sfx_slider, _sfx_value), _sfx_slider)
 
 	_music_slider = _make_slider("MusicVolumeSlider", "Music volume", 0.0, 100.0, 5.0)
 	_music_slider.value_changed.connect(_on_music_changed)
 	_music_value = _make_value_label("MusicVolumeValue")
-	_add_row(column, "MusicVolumeRow", "Music volume",
+	_add_row(page, "MusicVolumeRow", "Music volume",
 		"The ambient background music.", _slider_box(_music_slider, _music_value), _music_slider)
 
 
-func _build_controls(column: VBoxContainer) -> void:
-	_add_section(column, "Controls")
-	var help: Label = Shell.make_label(CONTROLS_HELP, 14, &"muted")
+func _build_controls(page: VBoxContainer) -> void:
+	var help: Label = Shell.make_label(CONTROLS_HELP, _type_size(&"caption"), &"muted")
 	help.name = "ControlsHelp"
 	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	help.custom_minimum_size = Vector2(320.0, 0.0)
-	column.add_child(help)
+	page.add_child(help)
 
 	for action: StringName in KeyBindings.action_ids():
-		_binding_rows.append(_build_binding_row(column, action))
+		_binding_rows.append(_build_binding_row(page, action))
 
 	_reset_keys_button = Shell.make_button("Reset all controls", &"button")
 	_reset_keys_button.name = "ResetControlsButton"
-	_reset_keys_button.custom_minimum_size = Vector2(CONTROL_WIDTH - 40.0, 48.0)
+	_reset_keys_button.set_meta(Shell.META_FONT, _type_size(&"body"))
+	_reset_keys_button.custom_minimum_size = Vector2(CONTROL_WIDTH - 40.0, UiStyle.SIZE_BUTTON)
 	_reset_keys_button.pressed.connect(_on_reset_keys_pressed)
 	_reset_keys_button.focus_exited.connect(_disarm_reset_keys)
-	_add_row(column, "ResetControlsRow", "Reset all controls",
+	_add_row(page, "ResetControlsRow", "Reset all controls",
 		"Puts every key back to its default. Press twice to confirm.", _reset_keys_button, _reset_keys_button)
 
 
 ## One action: its name and keys on the left, Change / Add / Clear / Reset on
 ## the right. Change is the row's stop in the Up/Down order; Left/Right walk
 ## along the four buttons.
-func _build_binding_row(column: VBoxContainer, action: StringName) -> BindingRow:
+func _build_binding_row(page: VBoxContainer, action: StringName) -> BindingRow:
 	var entry: BindingRow = BindingRow.new()
 	entry.action = action
 	entry.grid = GridContainer.new()
 	entry.grid.name = "Buttons"
 	entry.grid.columns = 4
-	entry.grid.add_theme_constant_override(&"h_separation", 8)
-	entry.grid.add_theme_constant_override(&"v_separation", 8)
+	entry.grid.add_theme_constant_override(&"h_separation", UiStyle.SPACE_2)
+	entry.grid.add_theme_constant_override(&"v_separation", UiStyle.SPACE_2)
 	entry.change = _make_binding_button(entry, "Change", "Change_%s" % action)
 	entry.change.pressed.connect(_on_capture_pressed.bind(entry, false))
 	entry.add = _make_binding_button(entry, "Add", "Add_%s" % action)
@@ -384,9 +887,18 @@ func _build_binding_row(column: VBoxContainer, action: StringName) -> BindingRow
 	entry.reset.pressed.connect(_on_reset_action_pressed.bind(entry))
 	# Filled in by _refresh_binding_row(); set here so _add_row() keeps it.
 	entry.change.accessibility_description = "Press Enter, then press the new key."
-	entry.row = _add_row(column, "KeyRow_%s" % action, KeyBindings.action_name(action), "", entry.grid, entry.change)
+	entry.row = _add_row(page, "KeyRow_%s" % action, KeyBindings.action_name(action), "", entry.grid, entry.change)
+	entry.row.set_meta(META_BINDING_ROW, true)
+	_ring_on_row.erase(entry.change)
 	entry.keys_label = entry.row.find_child("RowHelp", true, false) as Label
 	entry.keys_label.name = "KeysLabel"
+	# What the player sees: the same line with the keys drawn as keycaps.
+	# KeysLabel stays as its plain-text copy, hidden.
+	entry.caps = Keycap.make_rich_label(_type_size(&"body"))
+	entry.caps.name = "KeyCaps"
+	entry.caps.custom_minimum_size = entry.keys_label.custom_minimum_size
+	entry.keys_label.add_sibling(entry.caps)
+	entry.keys_label.visible = false
 	for button: Button in [entry.add, entry.clear, entry.reset]:
 		button.focus_entered.connect(_set_row_active.bind(entry.row, true))
 		button.focus_exited.connect(_set_row_active.bind(entry.row, false))
@@ -398,75 +910,118 @@ func _build_binding_row(column: VBoxContainer, action: StringName) -> BindingRow
 func _make_binding_button(entry: BindingRow, text: String, node_name: String) -> Button:
 	var button: Button = Shell.make_button(text, &"button")
 	button.name = node_name
-	button.set_meta(Shell.META_FONT, 16)
+	button.set_meta(Shell.META_FONT, _type_size(&"body"))
+	button.custom_minimum_size = Vector2(UiStyle.SIZE_TARGET, UiStyle.SIZE_BUTTON)
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	entry.grid.add_child(button)
 	return button
 
 
-func _build_progress(column: VBoxContainer) -> void:
-	_add_section(column, "Progress")
-
+func _build_progress(page: VBoxContainer) -> void:
 	_reset_button = Shell.make_button("Reset progress", &"danger")
 	_reset_button.name = "ResetButton"
-	_reset_button.custom_minimum_size = Vector2(CONTROL_WIDTH - 40.0, 48.0)
+	_reset_button.set_meta(Shell.META_FONT, _type_size(&"label"))
+	_reset_button.custom_minimum_size = Vector2(CONTROL_WIDTH - 40.0, UiStyle.SIZE_BUTTON)
 	_reset_button.pressed.connect(_on_reset_pressed)
-	_add_row(column, "ResetRow", "Reset progress",
+	_add_row(page, "ResetRow", "Reset progress",
 		"Erases all stars and best scores. Settings are kept.", _reset_button, _reset_button)
+	_reset_confirmation = _build_confirmation(page, _reset_button, "ResetConfirm",
+		["CancelResetButton", "Keeps your progress."],
+		["ConfirmResetButton", "Yes, reset progress", "Erases all stars and best scores. This cannot be undone."],
+		RESET_CANCELLED)
+	_reset_confirmation.label.name = "ConfirmLabel"
+	_reset_confirmation.confirm.pressed.connect(_on_reset_confirmed)
+	_confirm_panel = _reset_confirmation.panel
+	_confirm_label = _reset_confirmation.label
+	_cancel_button = _reset_confirmation.cancel
+	_confirm_button = _reset_confirmation.confirm
 
-	_confirm_panel = Shell.make_panel(&"note")
-	_confirm_panel.name = "ResetConfirm"
-	_confirm_panel.visible = false
-	column.add_child(_confirm_panel)
+	# Play data (spec 15.21).
+	_share_option = OptionButton.new()
+	_share_option.name = "SharePlayDataOption"
+	_share_option.focus_mode = Control.FOCUS_ALL
+	_share_option.custom_minimum_size = Vector2(CONTROL_WIDTH, UiStyle.SIZE_BUTTON)
+	_share_option.set_meta(Shell.META_FONT, _type_size(&"label"))
+	_share_option.set_meta(Shell.META_KIND, &"button")
+	for label: String in SHARE_LABELS:
+		_share_option.add_item(label)
+	_share_option.item_selected.connect(_on_share_selected)
+	Shell.wire_feedback(_share_option)
+	_add_row(page, "SharePlayDataRow", "Share play data",
+		SHARE_HELP if PlayTelemetry.is_web() else SHARE_HELP_DESKTOP, _share_option, _share_option)
+
+	_delete_button = Shell.make_button("Delete my play data", &"danger")
+	_delete_button.name = "DeletePlayDataButton"
+	_delete_button.set_meta(Shell.META_FONT, _type_size(&"label"))
+	_delete_button.custom_minimum_size = Vector2(CONTROL_WIDTH - 40.0, UiStyle.SIZE_BUTTON)
+	_delete_button.pressed.connect(_on_delete_pressed)
+	# Off the web nothing was collected: nothing to delete.
+	_delete_button.disabled = not PlayTelemetry.is_web()
+	_add_row(page, "DeletePlayDataRow", "Delete my play data",
+		DELETE_HELP if PlayTelemetry.is_web() else DELETE_HELP_DESKTOP, _delete_button, _delete_button)
+	_delete_confirmation = _build_confirmation(page, _delete_button, "DeleteDataConfirm",
+		["CancelDeleteButton", "Keeps your play data."],
+		["ConfirmDeleteButton", "Yes, delete it", "Deletes your play data on the test server. This cannot be undone."],
+		DELETE_CANCELLED)
+	_delete_confirmation.label.name = "DeleteConfirmLabel"
+	_delete_confirmation.confirm.pressed.connect(_on_delete_confirmed)
+
+
+## A hidden question below `owner`'s row (see Confirmation). `cancel` is
+## [node name, description], `confirm` [node name, text, description].
+func _build_confirmation(page: VBoxContainer, owner: Button, panel_name: String, cancel: Array, confirm: Array, cancelled_text: String) -> Confirmation:
+	var confirmation := Confirmation.new()
+	confirmation.owner = owner
+	confirmation.cancelled_text = cancelled_text
+	confirmation.panel = Shell.make_panel(&"note")
+	confirmation.panel.name = panel_name
+	confirmation.panel.visible = false
+	page.add_child(confirmation.panel)
 	var box: VBoxContainer = VBoxContainer.new()
-	box.add_theme_constant_override(&"separation", 10)
-	_confirm_panel.add_child(box)
-	_confirm_label = Shell.make_label("", 18, &"text")
-	_confirm_label.name = "ConfirmLabel"
-	_confirm_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_confirm_label.custom_minimum_size = Vector2(320.0, 0.0)
-	box.add_child(_confirm_label)
+	box.add_theme_constant_override(&"separation", UiStyle.SPACE_3)
+	confirmation.panel.add_child(box)
+	confirmation.label = Shell.make_label("", _type_size(&"label"), &"text")
+	confirmation.label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	confirmation.label.custom_minimum_size = Vector2(320.0, 0.0)
+	box.add_child(confirmation.label)
 	var buttons: HBoxContainer = HBoxContainer.new()
 	buttons.alignment = BoxContainer.ALIGNMENT_END
-	buttons.add_theme_constant_override(&"separation", 16)
+	buttons.add_theme_constant_override(&"separation", UiStyle.SPACE_4)
 	box.add_child(buttons)
-	_cancel_button = Shell.make_button("Cancel", &"primary", "Keeps your progress.")
-	_cancel_button.name = "CancelResetButton"
-	_cancel_button.custom_minimum_size = Vector2(140.0, 48.0)
-	_cancel_button.pressed.connect(_on_reset_cancelled)
-	buttons.add_child(_cancel_button)
-	_confirm_button = Shell.make_button("Yes, reset progress", &"danger", "Erases all stars and best scores. This cannot be undone.")
-	_confirm_button.name = "ConfirmResetButton"
-	_confirm_button.custom_minimum_size = Vector2(220.0, 48.0)
-	_confirm_button.pressed.connect(_on_reset_confirmed)
-	buttons.add_child(_confirm_button)
-
-
-func _add_section(column: VBoxContainer, title: String) -> void:
-	var label: Label = Shell.make_label(title, 22, &"accent")
-	label.name = "%sSection" % title
-	column.add_child(label)
+	confirmation.cancel = Shell.make_button("Cancel", &"primary", str(cancel[1]))
+	confirmation.cancel.name = str(cancel[0])
+	confirmation.cancel.custom_minimum_size = Vector2(140.0, UiStyle.SIZE_BUTTON_PRIMARY)
+	confirmation.cancel.pressed.connect(_close_confirmation.bind(confirmation, cancelled_text))
+	buttons.add_child(confirmation.cancel)
+	confirmation.confirm = Shell.make_button(str(confirm[1]), &"danger", str(confirm[2]))
+	confirmation.confirm.name = str(confirm[0])
+	confirmation.confirm.custom_minimum_size = Vector2(220.0, UiStyle.SIZE_BUTTON_PRIMARY)
+	buttons.add_child(confirmation.confirm)
+	return confirmation
 
 
 ## One setting: title and explanation on the left, `widget` on the right.
 ## `focus_control` is the control inside `widget` that takes keyboard focus.
-func _add_row(column: VBoxContainer, row_name: String, title: String, help: String, widget: Control, focus_control: Control) -> PanelContainer:
-	var row: PanelContainer = Shell.make_panel(&"row")
+## The row belongs to the page being built (_building).
+func _add_row(page: VBoxContainer, row_name: String, title: String, help: String, widget: Control, focus_control: Control) -> PanelContainer:
+	var row: PanelContainer = PanelContainer.new()
 	row.name = row_name
-	column.add_child(row)
+	page.add_child(row)
+	_rows.append(row)
 
 	var box: HBoxContainer = HBoxContainer.new()
-	box.add_theme_constant_override(&"separation", 16)
+	box.add_theme_constant_override(&"separation", UiStyle.SPACE_4)
 	row.add_child(box)
 
 	var texts: VBoxContainer = VBoxContainer.new()
 	texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	texts.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	texts.add_theme_constant_override(&"separation", 2)
 	box.add_child(texts)
-	var title_label: Label = Shell.make_label(title, 18, &"text")
+	var title_label: Label = Shell.make_label(title, _type_size(&"label"), &"text")
 	title_label.name = "RowTitle"
 	texts.add_child(title_label)
-	var help_label: Label = Shell.make_label(help, 14, &"muted")
+	var help_label: Label = Shell.make_label(help, _type_size(&"caption"), &"muted")
 	help_label.name = "RowHelp"
 	help_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	help_label.custom_minimum_size = Vector2(280.0, 0.0)
@@ -480,7 +1035,10 @@ func _add_row(column: VBoxContainer, row_name: String, title: String, help: Stri
 	focus_control.tooltip_text = help
 	focus_control.focus_entered.connect(_set_row_active.bind(row, true))
 	focus_control.focus_exited.connect(_set_row_active.bind(row, false))
-	_controls.append(focus_control)
+	(_page_controls[_building] as Array).append(focus_control)
+	(_page_titles[_building] as PackedStringArray).append(title)
+	_page_titles[_building] = _page_titles[_building]
+	_ring_on_row.append(focus_control)
 	return row
 
 
@@ -489,7 +1047,7 @@ func _make_toggle(node_name: String, spoken_name: String) -> CheckButton:
 	toggle.name = node_name
 	toggle.focus_mode = Control.FOCUS_ALL
 	toggle.custom_minimum_size = Vector2(120.0, Shell.MIN_TARGET)
-	toggle.set_meta(Shell.META_FONT, 16)
+	toggle.set_meta(Shell.META_FONT, _type_size(&"body"))
 	toggle.set_meta(Shell.META_KIND, &"toggle")
 	toggle.accessibility_name = spoken_name
 	# The default switch icons are too dim on the dark panels: reserve their
@@ -508,23 +1066,26 @@ func _switch_placeholder() -> Texture2D:
 	return _switch_icon
 
 
-## Draws the on/off switch of `toggle` where its icon would be. On and off
-## differ by knob position and fill, and by the "On" / "Off" text beside it.
+## Draws the on/off switch of `toggle` where its icon would be: a chamfered
+## socket with a square knob and an LED. On: knob right in the accent colour,
+## LED lit at the left. Off: knob left, LED dark at the right. Position,
+## fill and the "On" / "Off" text beside it all differ, not colour alone.
 func _draw_switch(toggle: CheckButton) -> void:
 	var on: bool = toggle.button_pressed
 	var box: StyleBox = toggle.get_theme_stylebox(&"normal")
 	var right: float = box.get_margin(SIDE_RIGHT) if box != null else 0.0
 	var origin: Vector2 = Vector2(toggle.size.x - SWITCH_SIZE.x - right, (toggle.size.y - SWITCH_SIZE.y) * 0.5)
-	var half: float = SWITCH_SIZE.y * 0.5
-	var track: StyleBoxFlat = StyleBoxFlat.new()
-	track.set_corner_radius_all(int(half))
-	track.set_border_width_all(2)
-	track.anti_aliasing = true
-	track.bg_color = Shell.color(&"accent") if on else Shell.color(&"panel_hover")
-	track.border_color = Shell.color(&"accent") if on else Shell.color(&"muted")
+	var accent: Color = UiStyle.color(&"accent")
+	var track: ChamferStyleBox = UiStyle.box(UiStyle.color(&"surface.cell"), accent if on else UiStyle.color(&"line.control"),
+		UiStyle.BORDER_CONTROL, UiStyle.CUT_S, 0.0, 0.0)
 	toggle.draw_style_box(track, Rect2(origin, SWITCH_SIZE))
-	var knob: Vector2 = origin + Vector2(SWITCH_SIZE.x - half if on else half, half)
-	toggle.draw_circle(knob, half - 5.0, Shell.color(&"on_accent") if on else Shell.color(&"muted"), true, -1.0, true)
+	var inset: float = 5.0
+	var knob_side: float = SWITCH_SIZE.y - inset * 2.0
+	var knob_x: float = origin.x + (SWITCH_SIZE.x - inset - knob_side if on else inset)
+	var knob: ChamferStyleBox = UiStyle.box(accent if on else UiStyle.color(&"text.secondary"), Color(0, 0, 0, 0), 0, 3.0, 0.0, 0.0)
+	toggle.draw_style_box(knob, Rect2(Vector2(knob_x, origin.y + inset), Vector2(knob_side, knob_side)))
+	var led_x: float = origin.x + (inset + 6.0 if on else SWITCH_SIZE.x - inset - 6.0)
+	UiStyle.draw_led(toggle, Vector2(led_x, origin.y + SWITCH_SIZE.y * 0.5), 3.5, on, 0.0)
 
 
 func _make_slider(node_name: String, spoken_name: String, low: float, high: float, step: float) -> HSlider:
@@ -546,8 +1107,9 @@ func _make_slider(node_name: String, spoken_name: String, low: float, high: floa
 	return slider
 
 
+## A value readout ("100%"): mono digits (set in _apply_settings()).
 func _make_value_label(node_name: String) -> Label:
-	var label: Label = Shell.make_label("", 16, &"text")
+	var label: Label = Shell.make_label("", _type_size(&"numeric"), &"text")
 	label.name = node_name
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	return label
@@ -555,7 +1117,7 @@ func _make_value_label(node_name: String) -> Label:
 
 func _slider_box(slider: HSlider, value_label: Label) -> HBoxContainer:
 	var box: HBoxContainer = HBoxContainer.new()
-	box.add_theme_constant_override(&"separation", 10)
+	box.add_theme_constant_override(&"separation", UiStyle.SPACE_3)
 	box.add_child(slider)
 	box.add_child(value_label)
 	return box
@@ -575,10 +1137,20 @@ func _sync() -> void:
 		_reduced_motion.set_pressed_no_signal(settings_node.reduced_motion)
 		var index: int = Shell.SettingsScript.COLOR_BLIND_MODES.find(settings_node.color_blind_mode)
 		_color_blind.select(maxi(index, 0))
+		_auto_pulse_timer.select(maxi(WaveClock.TIMER_MODES.find(settings_node.auto_pulse_timer), 0))
+		_vibration.select(maxi(HapticsPlan.LEVELS.find(settings_node.haptics), 0))
 		_sr_toggle.set_pressed_no_signal(settings_node.sr_announcements)
+		_share_option.select(maxi(PlayReport.DETAIL_LEVELS.find(settings_node.share_play_data), 0))
 	var announcer: Shell.SrAnnouncer = _announcer()
 	_toast_toggle.set_pressed_no_signal(announcer != null and announcer.toast_enabled)
 	_toast_row.visible = announcer != null and _sr_toggle.button_pressed
+	var driver: Haptics = _haptics()
+	var can_test: bool = driver != null and driver.can_vibrate() \
+		and _vibration_level() != HapticsPlan.LEVEL_OFF
+	# Hiding the focused button would leave the keyboard with no focus at all.
+	if not can_test and _vibration_test.has_focus():
+		_vibration.grab_focus()
+	_vibration_test.visible = can_test
 	_mute_toggle.set_pressed_no_signal(Shell.is_muted())
 	_sfx_slider.set_value_no_signal(roundf(Shell.get_volume(&"sfx") * 100.0))
 	_music_slider.set_value_no_signal(roundf(Shell.get_volume(&"music") * 100.0))
@@ -589,6 +1161,7 @@ func _sync() -> void:
 func _update_texts() -> void:
 	for toggle: CheckButton in [_high_contrast, _reduced_motion, _sr_toggle, _toast_toggle, _mute_toggle]:
 		toggle.text = "On" if toggle.button_pressed else "Off"
+		toggle.queue_redraw()
 	_font_value.text = _percent(_font_slider.value * 100.0)
 	_sfx_value.text = _percent(_sfx_slider.value)
 	_music_value.text = _percent(_music_slider.value)
@@ -597,8 +1170,15 @@ func _update_texts() -> void:
 	_sfx_slider.accessibility_description = "Currently %s. %s change it." % [_spoken_percent(_sfx_slider.value), sideways]
 	_music_slider.accessibility_description = "Currently %s. %s change it." % [_spoken_percent(_music_slider.value), sideways]
 	_color_blind.accessibility_name = "Colour-blind mode, %s" % _color_blind_label()
+	_auto_pulse_timer.accessibility_name = "Auto-pulse timer, %s" % _auto_pulse_timer_label()
+	_vibration.accessibility_name = "Vibration, %s" % HapticsPlan.level_label(_vibration_level())
+	_share_option.accessibility_name = "Share play data, %s" % _share_label()
+	_delete_button.accessibility_name = "Delete my play data"
+	_delete_button.accessibility_description = "%s Asks for confirmation first." % (DELETE_HELP if PlayTelemetry.is_web() else DELETE_HELP_DESKTOP)
+	_delete_confirmation.label.text = _delete_question()
 	_update_binding_texts()
 	_update_reset_texts()
+	_update_tab_texts()
 	if _preview != null:
 		_preview.queue_redraw()
 
@@ -614,18 +1194,89 @@ func _update_reset_texts() -> void:
 ## Fonts, colours and sizes for the current settings.
 func _apply_settings() -> void:
 	Shell.style_tree(self)
+	_page_panel.add_theme_stylebox_override(&"panel", _page_box())
+	for row: PanelContainer in _rows:
+		_style_row(row)
+	_style_tabs()
+	# The row's ring shows the focus of its one control; a second ring inside
+	# it would be noise. Controls rows keep the rings of their four buttons.
+	var none: StyleBoxEmpty = StyleBoxEmpty.new()
+	for control: Control in _ring_on_row:
+		control.add_theme_stylebox_override(&"focus", none)
+	# Numbers in the mono face.
+	var mono: Font = UiStyle.mono_font(UiStyle.WEIGHT_MEDIUM)
+	for label: Label in [_font_value, _sfx_value, _music_value, _readout]:
+		label.add_theme_font_override(&"font", mono)
+	_title.add_theme_font_override(&"font", UiStyle.font(UiStyle.WEIGHT_BOLD))
 	var value_width: float = 58.0 * Shell.font_scale()
 	for label: Label in [_font_value, _sfx_value, _music_value]:
 		label.custom_minimum_size = Vector2(value_width, 0.0)
 	var wrap: bool = Shell.font_scale() > BINDING_WRAP_SCALE
 	for entry: BindingRow in _binding_rows:
 		entry.grid.columns = 2 if wrap else 4
-	var popup: PopupMenu = _color_blind.get_popup()
-	popup.add_theme_font_size_override(&"font_size", Shell.font_px(18))
-	popup.add_theme_constant_override(&"v_separation", 14)
+	# Side by side, the preview and the option outgrow a 960 px window at
+	# font scale 2.0: above BINDING_WRAP_SCALE the preview sits on top.
+	_color_blind_box.vertical = wrap
+	_vibration_box.vertical = wrap
+	for option: OptionButton in [_color_blind, _auto_pulse_timer, _vibration]:
+		var popup: PopupMenu = option.get_popup()
+		popup.add_theme_font_size_override(&"font_size", Shell.font_px(_type_size(&"label")))
+		popup.add_theme_constant_override(&"v_separation", UiStyle.SPACE_3)
 	var count: int = GameTypes.PARTICLE_COLORS.size()
 	_preview.custom_minimum_size = Vector2(PREVIEW_CELL * float(count), PREVIEW_CELL)
 	_preview.queue_redraw()
+	_update_processing()
+	_page_panel.queue_redraw()
+	_place_key_hint()
+	_update_binding_texts()
+
+
+## At large text the key hint would take most of the 720 px: there it moves
+## from the footer to the end of the pages, below the settings, so it scrolls
+## with them (and is still announced when the screen opens).
+func _place_key_hint() -> void:
+	var target: VBoxContainer = _pages_stack if Shell.font_scale() > BINDING_WRAP_SCALE else _footer
+	for node: Control in [_key_hint, _key_hint_caps]:
+		if node.get_parent() != target:
+			node.get_parent().remove_child(node)
+			target.add_child(node)
+
+
+## The page panel: a chamfered panel whose top-left corner stays square, so
+## the first tab sits on it.
+func _page_box() -> ChamferStyleBox:
+	var box: ChamferStyleBox = UiStyle.panel_box(&"panel")
+	box.corners = ChamferStyleBox.CORNER_TOP_RIGHT | ChamferStyleBox.CORNER_BOTTOM_RIGHT | ChamferStyleBox.CORNER_BOTTOM_LEFT
+	box.content_margin_left = UiStyle.SPACE_4
+	box.content_margin_right = UiStyle.SPACE_2
+	box.content_margin_top = UiStyle.SPACE_4
+	box.content_margin_bottom = UiStyle.SPACE_3
+	return box
+
+
+## Tab buttons: the ButtonTab look with an LED at the left (UiStyle).
+func _style_tabs() -> void:
+	for i: int in _tab_buttons.size():
+		UiStyle.style_led_tab(_tab_buttons[i], func() -> bool: return i == _tab)
+
+
+## A setting row, plain or active. A focused plain row carries the focus
+## ring; a controls row whose buttons have focus is raised with an accent
+## edge (its focused button draws the ring).
+func _style_row(row: PanelContainer) -> void:
+	var active: bool = row.get_meta(Shell.META_ACTIVE, false)
+	var box: ChamferStyleBox = null
+	if row.has_meta(META_BINDING_ROW):
+		box = UiStyle.panel_box(&"row")
+		box.content_margin_top = UiStyle.SPACE_2
+		box.content_margin_bottom = UiStyle.SPACE_2
+		if active:
+			box.bg_color = UiStyle.color(&"surface.raised")
+			box.border_color = UiStyle.color(&"accent")
+			box.border_width = UiStyle.BORDER_CONTROL
+	else:
+		box = UiStyle.panel_box(&"row_active" if active else &"row")
+	row.add_theme_stylebox_override(&"panel", box)
 
 
 ## The four particle types in the current colours, so a colour-blind mode can
@@ -642,14 +1293,63 @@ func _draw_preview() -> void:
 		Shell.draw_particle(_preview, type, center, radius, fill, outline, 2.0 if hc else 1.5)
 
 
-## Up/Down walk through Back and the visible settings. The two confirmation
-## buttons sit side by side below the Reset button.
+## The focusable controls of page `index` that are shown, top to bottom.
+func _shown_controls(index: int) -> Array[Control]:
+	var out: Array[Control] = []
+	for control: Control in _page_controls[index]:
+		if control.visible and _visible_below_page(control, _pages[index]):
+			out.append(control)
+	return out
+
+
+## True when every node between `control` and `page` is visible (the page
+## itself may be hidden).
+static func _visible_below_page(control: Control, page: Control) -> bool:
+	var node: Node = control.get_parent()
+	while node != null and node != page:
+		if node is CanvasItem and not (node as CanvasItem).visible:
+			return false
+		node = node.get_parent()
+	return node == page
+
+
+## The first focusable setting of page `index`, or null.
+func _first_control(index: int) -> Control:
+	var shown: Array[Control] = _shown_controls(index)
+	return shown[0] if not shown.is_empty() else null
+
+
+## Focus order. The tab bar: Left/Right along the tabs (wrapping), Up to
+## Back, Down into the page. The page: Up/Down through its settings, Up from
+## the first to the tab bar, Down from the last to Back. Back: Down to the tab
+## bar, Up to the last setting. The two buttons of an open confirmation sit
+## side by side below the button that opened it. Tab / Shift+Tab (_link_tab_order): Back, the
+## selected tab only (one stop for the tab bar), every control of the open
+## page, Back again.
 func _link_focus() -> void:
-	var order: Array[Control] = [_back_button]
-	for control: Control in _controls:
-		if control.is_visible_in_tree():
-			order.append(control)
-	Shell.link_column(order, true)
+	if _tab_buttons.is_empty():
+		return
+	_link_tab_order()
+	var tab_button: Button = _tab_buttons[_tab]
+	var order: Array[Control] = _shown_controls(_tab)
+	var tab_controls: Array[Control] = []
+	for button: Button in _tab_buttons:
+		tab_controls.append(button)
+	Shell.link_row(tab_controls, true)
+	_back_button.focus_neighbor_left = _back_button.get_path_to(_back_button)
+	_back_button.focus_neighbor_right = _back_button.get_path_to(tab_button)
+	_back_button.focus_neighbor_bottom = _back_button.get_path_to(tab_button)
+	var first: Control = order[0] if not order.is_empty() else _back_button
+	var last: Control = order[order.size() - 1] if not order.is_empty() else tab_button
+	_back_button.focus_neighbor_top = _back_button.get_path_to(last)
+	for button: Button in _tab_buttons:
+		button.focus_neighbor_top = button.get_path_to(_back_button)
+		button.focus_neighbor_bottom = button.get_path_to(first)
+	if order.is_empty():
+		return
+	Shell.link_column(order, false)
+	first.focus_neighbor_top = first.get_path_to(tab_button)
+	last.focus_neighbor_bottom = last.get_path_to(_back_button)
 	# A controls row: Left/Right along its buttons; Up/Down leave the row the
 	# way its Change button does.
 	for entry: BindingRow in _binding_rows:
@@ -662,25 +1362,69 @@ func _link_focus() -> void:
 				button.focus_neighbor_top = button.get_path_to(above)
 			if below != null:
 				button.focus_neighbor_bottom = button.get_path_to(below)
-	if not is_reset_confirmation_open():
+	var open: Confirmation = _open_confirmation()
+	if open == null or _tab != TAB_PROGRESS:
 		return
-	_reset_button.focus_neighbor_bottom = _reset_button.get_path_to(_cancel_button)
-	_back_button.focus_neighbor_top = _back_button.get_path_to(_cancel_button)
-	for button: Button in [_cancel_button, _confirm_button]:
-		button.focus_neighbor_top = button.get_path_to(_reset_button)
-		button.focus_neighbor_bottom = button.get_path_to(_back_button)
-	_cancel_button.focus_neighbor_left = _cancel_button.get_path_to(_confirm_button)
-	_cancel_button.focus_neighbor_right = _cancel_button.get_path_to(_confirm_button)
-	_confirm_button.focus_neighbor_left = _confirm_button.get_path_to(_cancel_button)
-	_confirm_button.focus_neighbor_right = _confirm_button.get_path_to(_cancel_button)
+	# The question sits between its button and the next setting (or Back).
+	var at: int = order.find(open.owner)
+	var next: Control = order[at + 1] if at >= 0 and at + 1 < order.size() else _back_button
+	open.owner.focus_neighbor_bottom = open.owner.get_path_to(open.cancel)
+	next.focus_neighbor_top = next.get_path_to(open.cancel)
+	for button: Button in [open.cancel, open.confirm]:
+		button.focus_neighbor_top = button.get_path_to(open.owner)
+		button.focus_neighbor_bottom = button.get_path_to(next)
+	open.cancel.focus_neighbor_left = open.cancel.get_path_to(open.confirm)
+	open.cancel.focus_neighbor_right = open.cancel.get_path_to(open.confirm)
+	open.confirm.focus_neighbor_left = open.confirm.get_path_to(open.cancel)
+	open.confirm.focus_neighbor_right = open.confirm.get_path_to(open.cancel)
+
+
+## Tab / Shift+Tab order (focus_next / focus_previous). The tab bar is one
+## stop, the selected tab: Tab from it enters the open page, so a player who
+## uses only Tab reaches every setting of the page they chose (Left/Right
+## choose the page). From any other tab button (clicked), Tab also enters
+## the open page and Shift+Tab returns to Back.
+func _link_tab_order() -> void:
+	var tab_button: Button = _tab_buttons[_tab]
+	var chain: Array[Control] = [_back_button, tab_button]
+	for control: Control in _shown_controls(_tab):
+		var entry: BindingRow = _binding_row_of(control)
+		if entry != null:
+			chain.append_array([entry.change, entry.add, entry.clear, entry.reset] as Array[Control])
+		else:
+			chain.append(control)
+		var open: Confirmation = _open_confirmation()
+		if open != null and control == open.owner and _tab == TAB_PROGRESS:
+			chain.append_array([open.cancel, open.confirm] as Array[Control])
+	for i: int in chain.size():
+		var here: Control = chain[i]
+		var after: Control = chain[(i + 1) % chain.size()]
+		var before: Control = chain[(i - 1 + chain.size()) % chain.size()]
+		here.focus_next = here.get_path_to(after)
+		here.focus_previous = here.get_path_to(before)
+	var page_first: Control = chain[2] if chain.size() > 2 else _back_button
+	for button: Button in _tab_buttons:
+		if button != tab_button:
+			button.focus_next = button.get_path_to(page_first)
+			button.focus_previous = button.get_path_to(_back_button)
+
+
+## The controls row whose Change button is `control`, or null.
+func _binding_row_of(control: Control) -> BindingRow:
+	for entry: BindingRow in _binding_rows:
+		if entry.change == control:
+			return entry
+	return null
 
 
 func _set_row_active(row: PanelContainer, active: bool) -> void:
 	row.set_meta(Shell.META_ACTIVE, active)
-	Shell.restyle(row)
+	_style_row(row)
 
 
 ## Shows `text` on the status line and announces it.
+## Shows `text` on the status line and announces it. The announcer speaks an
+## operator's sign in words ("Select Kin [+]" is heard as "Select Kin, plus").
 func _report(text: String) -> void:
 	_status_label.text = text
 	Shell.announce(text)
@@ -703,6 +1447,28 @@ func _back_description() -> String:
 	return "Returns to the previous screen."
 
 
+func _auto_pulse_timer_label() -> String:
+	var index: int = _auto_pulse_timer.selected
+	if index < 0 or index >= WaveClock.TIMER_MODES.size():
+		return str(WaveClock.TIMER_LABELS[WaveClock.TIMER_STANDARD])
+	return str(WaveClock.TIMER_LABELS.get(WaveClock.TIMER_MODES[index], "Standard"))
+
+
+## The level the Vibration option shows.
+func _vibration_level() -> StringName:
+	var index: int = _vibration.selected
+	if index < 0 or index >= HapticsPlan.LEVELS.size():
+		return HapticsPlan.LEVEL_DEFAULT
+	return HapticsPlan.LEVELS[index]
+
+
+## Main's vibration driver, or null (the screen run on its own).
+func _haptics() -> Haptics:
+	if not is_inside_tree():
+		return null
+	return get_tree().get_first_node_in_group(Haptics.GROUP) as Haptics
+
+
 func _color_blind_label() -> String:
 	var index: int = _color_blind.selected
 	if index < 0 or index >= Shell.SettingsScript.COLOR_BLIND_MODES.size():
@@ -715,12 +1481,13 @@ func _color_blind_label() -> String:
 # Controls (key bindings)
 # ----------------------------------------------------------------------------
 
-## One row of the Controls section.
+## One row of the Controls tab.
 class BindingRow:
 	extends RefCounted
 	var action: StringName = &""
 	var row: PanelContainer = null
 	var keys_label: Label = null
+	var caps: RichTextLabel = null
 	var grid: GridContainer = null
 	var change: Button = null
 	var add: Button = null
@@ -736,12 +1503,70 @@ func _bindings() -> KeyBindings:
 ## The hint at the bottom of the screen, with the keys as they are bound now.
 func key_hint_text() -> String:
 	var bindings: KeyBindings = _bindings()
-	return "%s move between settings. %s change a slider or move along a row. %s toggles or opens. %s goes back." % [
+	return "%s move between settings. %s change a slider or move along a row. %s toggles or opens. %s. %s goes back." % [
 		bindings.pair_text(KeyBindings.MOVE_UP, KeyBindings.MOVE_DOWN),
 		bindings.pair_text(KeyBindings.MOVE_LEFT, KeyBindings.MOVE_RIGHT),
 		bindings.describe(KeyBindings.ACCEPT),
+		_tab_keys_text(false),
 		bindings.describe(KeyBindings.BACK),
 	]
+
+
+## key_hint_text() with every key as a keycap token (Keycap.cap_token());
+## Keycap.plain_text() of it is key_hint_text().
+func key_hint_caps_text() -> String:
+	var bindings: KeyBindings = _bindings()
+	return "%s move between settings. %s change a slider or move along a row. %s toggles or opens. %s. %s goes back." % [
+		_pair_caps(KeyBindings.MOVE_UP, KeyBindings.MOVE_DOWN),
+		_pair_caps(KeyBindings.MOVE_LEFT, KeyBindings.MOVE_RIGHT),
+		KeyBindings.join_labels(_capped(bindings.labels_for(KeyBindings.ACCEPT))),
+		_tab_keys_text(true),
+		KeyBindings.join_labels(_capped(bindings.labels_for(KeyBindings.BACK))),
+	]
+
+
+## True when the Ctrl+Tab shortcut is named on screen: not on the web, where
+## the browser keeps Ctrl+Tab and Ctrl+Page Up / Down for its own tabs (the
+## shortcut still works where the browser lets it through).
+static func tab_shortcut_shown() -> bool:
+	return not OS.has_feature("web")
+
+
+## "Ctrl+Tab and Ctrl+Shift+Tab switch tabs" (fixed keys, not actions, so not
+## rebindable), or on the web "Left and Right on the tab bar switch tabs", as
+## keycap tokens when `caps`.
+func _tab_keys_text(caps: bool) -> String:
+	if not tab_shortcut_shown():
+		var sideways: String = _pair_caps(KeyBindings.MOVE_LEFT, KeyBindings.MOVE_RIGHT) if caps else _bindings().pair_text(KeyBindings.MOVE_LEFT, KeyBindings.MOVE_RIGHT)
+		return "%s on the tab bar switch tabs" % sideways
+	var names: PackedStringArray = PackedStringArray(["Ctrl+Tab", "Ctrl+Shift+Tab"])
+	if caps:
+		names = _capped(names)
+	return "%s switch tabs" % KeyBindings.join_labels(names, "and")
+
+
+## KeyBindings.pair_text() with every key as a keycap token.
+func _pair_caps(first: StringName, second: StringName) -> String:
+	var fixed: PackedStringArray = PackedStringArray()
+	for action: StringName in [first, second]:
+		for key: Key in KeyBindings.fixed_keys(action):
+			if not KeyBindings.UNLISTED_KEYS.has(key):
+				fixed.append(Keycap.cap_token(KeyBindings.display_label(key)))
+				break
+	var custom: PackedStringArray = _capped(_bindings().custom_labels([first, second]))
+	var text: String = KeyBindings.join_labels(fixed, "and")
+	if custom.is_empty():
+		return text
+	if text.is_empty():
+		return KeyBindings.join_labels(custom, "and")
+	return "%s (or %s)" % [text, KeyBindings.join_labels(custom, "and")]
+
+
+static func _capped(labels: PackedStringArray) -> PackedStringArray:
+	var out: PackedStringArray = PackedStringArray()
+	for text: String in labels:
+		out.append(Keycap.cap_token(text))
+	return out
 
 
 ## True while the screen waits for the key of a Change or Add.
@@ -791,18 +1616,38 @@ func _keys_summary(action: StringName) -> String:
 	return KeyBindings.join_labels(parts)
 
 
+## _keys_summary() with every key as a keycap token (Keycap.cap_token()).
+func _keys_caps(action: StringName) -> String:
+	var bindings: KeyBindings = _bindings()
+	var parts: PackedStringArray = PackedStringArray()
+	var fixed: PackedStringArray = PackedStringArray()
+	for key: Key in KeyBindings.fixed_keys(action):
+		if not KeyBindings.UNLISTED_KEYS.has(key):
+			fixed.append(Keycap.cap_token(KeyBindings.display_label(key)))
+	if not fixed.is_empty():
+		parts.append("%s (always)" % KeyBindings.join_labels(fixed))
+	for key: Key in bindings.custom_keys(action):
+		parts.append(Keycap.cap_token(KeyBindings.display_label(key)))
+	if parts.is_empty():
+		return "No key"
+	return KeyBindings.join_labels(parts)
+
+
 ## Key names, spoken names and descriptions of every controls row, and the
 ## key hint at the bottom.
 func _update_binding_texts() -> void:
 	var bindings: KeyBindings = _bindings()
+	var body: int = _type_size(&"body")
 	for entry: BindingRow in _binding_rows:
 		var action: StringName = entry.action
-		var action_name: String = KeyBindings.action_name(action)
+		var action_name: String = KeyBindings.action_spoken_name(action)
 		var summary: String = _keys_summary(action)
 		var capturing: bool = _capture_action == action
 		entry.keys_label.text = "Press a key now. Escape cancels." if capturing else summary
 		entry.keys_label.set_meta(Shell.META_COLOR, &"accent" if capturing else &"muted")
 		Shell.restyle(entry.keys_label)
+		var caps_text: String = "Press a key now. %s cancels." % Keycap.cap_token(KeyBindings.display_label(KEY_ESCAPE)) if capturing else _keys_caps(action)
+		Keycap.fill_rich_text(entry.caps, caps_text, body, Shell.color(&"accent" if capturing else &"muted"))
 
 		var fixed: String = bindings.describe_fixed(action)
 		var keeps: String = (" %s always works." % fixed) if not fixed.is_empty() else ""
@@ -824,6 +1669,8 @@ func _update_binding_texts() -> void:
 			button.tooltip_text = button.accessibility_description
 	if _key_hint != null:
 		_key_hint.text = key_hint_text()
+	if _key_hint_caps != null:
+		Keycap.fill_rich_text(_key_hint_caps, key_hint_caps_text(), _type_size(&"caption"), Shell.color(&"muted"))
 	if _reset_keys_button != null:
 		_reset_keys_button.text = "Press again to reset" if _reset_keys_armed else "Reset all controls"
 		_reset_keys_button.accessibility_name = "Reset all controls"
@@ -849,6 +1696,7 @@ func _on_capture_pressed(entry: BindingRow, adding: bool) -> void:
 		return
 	# The capture belongs to its button: it ends when the button loses focus,
 	# so the button has to have it (a press from code does not move focus).
+	# Focusing it also shows the Controls tab, before the capture starts.
 	if not button.has_focus():
 		Shell.focus_silently(button)
 	_capture_action = entry.action
@@ -971,6 +1819,75 @@ func _on_color_blind_selected(index: int) -> void:
 	_report("Colour-blind mode: %s." % _color_blind_label())
 
 
+func _on_auto_pulse_timer_selected(index: int) -> void:
+	if index < 0 or index >= WaveClock.TIMER_MODES.size():
+		return
+	var settings_node: Shell.SettingsScript = Shell.settings()
+	if settings_node != null:
+		settings_node.set_auto_pulse_timer(WaveClock.TIMER_MODES[index])
+	_sync()
+	_report("Auto-pulse timer: %s." % _auto_pulse_timer_label())
+
+
+func _on_vibration_selected(index: int) -> void:
+	if index < 0 or index >= HapticsPlan.LEVELS.size():
+		return
+	var settings_node: Shell.SettingsScript = Shell.settings()
+	if settings_node != null:
+		settings_node.set_haptics(HapticsPlan.LEVELS[index])
+	_sync()
+	_report("Vibration: %s." % HapticsPlan.level_label(_vibration_level()))
+
+
+func _on_share_selected(index: int) -> void:
+	if index < 0 or index >= PlayReport.DETAIL_LEVELS.size():
+		return
+	var settings_node: Shell.SettingsScript = Shell.settings()
+	if settings_node != null:
+		settings_node.set_share_play_data(PlayReport.DETAIL_LEVELS[index])
+		# Choosing here answers the title screen's question too.
+		settings_node.set_play_data_asked(true)
+	_sync()
+	var note: String = "" if PlayTelemetry.is_web() else " Only the web version sends play data."
+	var driver: PlayTelemetry = _telemetry()
+	if PlayTelemetry.is_web() and driver != null and driver.is_busy() \
+			and PlayReport.DETAIL_LEVELS[index] != PlayReport.DETAIL_DETAILED:
+		note = " One batch already on its way may still arrive; Delete my play data removes it."
+	_report("Share play data: %s.%s" % [_share_label(), note])
+
+
+## The choice the Share play data option shows.
+func _share_label() -> String:
+	var index: int = _share_option.selected
+	return SHARE_LABELS[index] if index >= 0 and index < SHARE_LABELS.size() else SHARE_LABELS[0]
+
+
+func _delete_question() -> String:
+	if not PlayTelemetry.is_web():
+		return "Delete your play data? %s" % DELETE_HELP_DESKTOP
+	return "Delete your play data? The test server deletes every attempt this browser sent, and you get a new tester number. Sharing stays as it is. This cannot be undone."
+
+
+## Main's play data sender, or null (the screen run on its own).
+func _telemetry() -> PlayTelemetry:
+	if not is_inside_tree():
+		return null
+	return get_tree().get_first_node_in_group(PlayTelemetry.GROUP) as PlayTelemetry
+
+
+func _on_vibration_test_pressed() -> void:
+	var driver: Haptics = _haptics()
+	if driver != null and driver.play_test():
+		_report("Vibration test played.")
+	else:
+		_report("Nothing here can vibrate right now.")
+
+
+## A controller was plugged in or out: show or hide the Test button.
+func _on_vibration_availability_changed() -> void:
+	_sync()
+
+
 func _on_sr_toggled(on: bool) -> void:
 	# Say "off" while announcements still work, and "on" once they do.
 	if not on:
@@ -1051,26 +1968,40 @@ func _on_drag_ended(changed: bool, _slider: HSlider) -> void:
 
 
 func _on_reset_pressed() -> void:
-	if is_reset_confirmation_open():
-		Shell.focus_silently(_cancel_button)
-		return
 	_update_reset_texts()
-	_confirm_panel.visible = true
+	_open_question(_reset_confirmation, "Yes, reset progress")
+
+
+func _on_delete_pressed() -> void:
+	if not PlayTelemetry.is_web():
+		return
+	_delete_confirmation.label.text = _delete_question()
+	_open_question(_delete_confirmation, "Yes, delete it")
+
+
+## Shows `confirmation` (closing any other), focuses its Cancel and reads it.
+func _open_question(confirmation: Confirmation, yes_text: String) -> void:
+	if confirmation.is_open():
+		Shell.focus_silently(confirmation.cancel)
+		return
+	if _tab != TAB_PROGRESS:
+		select_tab(TAB_PROGRESS)
+	for other: Confirmation in [_reset_confirmation, _delete_confirmation]:
+		if other != confirmation:
+			other.panel.visible = false
+	confirmation.panel.visible = true
 	_link_focus()
-	Shell.focus_silently(_cancel_button)
+	Shell.focus_silently(confirmation.cancel)
 	_status_label.text = ""
-	Shell.announce("%s Cancel is selected. Press %s for Yes, reset progress." % [_confirm_label.text, _bindings().describe(KeyBindings.MOVE_RIGHT)])
+	Shell.announce("%s Cancel is selected. Press %s for %s." % [confirmation.label.text, _bindings().describe(KeyBindings.MOVE_RIGHT), yes_text])
 	# The question appears below the button: bring it into view.
 	get_tree().create_timer(0.05).timeout.connect(_reveal_confirmation)
 
 
 func _reveal_confirmation() -> void:
-	if is_reset_confirmation_open() and _scroll != null:
-		_scroll.ensure_control_visible(_confirm_panel)
-
-
-func _on_reset_cancelled() -> void:
-	_close_confirmation("Reset cancelled. Your progress is unchanged.")
+	var open: Confirmation = _open_confirmation()
+	if open != null and _scroll != null:
+		_scroll.ensure_control_visible(open.panel)
 
 
 func _on_reset_confirmed() -> void:
@@ -1078,11 +2009,38 @@ func _on_reset_confirmed() -> void:
 	if save_node != null:
 		save_node.reset_progress()
 		save_node.flush()
-	_close_confirmation("Progress reset. All stars and best scores were erased.")
+	# A fresh start is a new tester too (spec 15.21). PlayTelemetry remembers
+	# every id it sent, so Delete my play data still reaches the old one.
+	var settings_node: Shell.SettingsScript = Shell.settings()
+	if settings_node != null and not settings_node.tester_id.is_empty():
+		settings_node.renew_tester_id()
+	_close_confirmation(_reset_confirmation, "Progress reset. All stars and best scores were erased.")
 
 
-func _close_confirmation(message: String) -> void:
-	_confirm_panel.visible = false
+func _on_delete_confirmed() -> void:
+	var driver: PlayTelemetry = _telemetry()
+	if not PlayTelemetry.is_web() or driver == null:
+		if driver != null:
+			driver.delete_my_data()
+		_close_confirmation(_delete_confirmation, "Nothing to delete. %s" % DELETE_HELP_DESKTOP)
+		return
+	if not driver.delete_finished.is_connected(_on_delete_finished):
+		driver.delete_finished.connect(_on_delete_finished, CONNECT_ONE_SHOT)
+	_close_confirmation(_delete_confirmation, "Deleting your play data...")
+	driver.delete_my_data()
+
+
+func _on_delete_finished(ok: bool) -> void:
+	if ok:
+		_report("Your play data was deleted. You have a new tester number. Sharing is still: %s. %s" % [_share_label(), DELETE_RELINK])
+		if _tab == TAB_PROGRESS:
+			Shell.focus_silently(_share_option)
+	else:
+		_report("Could not reach the test server. Nothing new was sent; please try again later.")
+
+
+func _close_confirmation(confirmation: Confirmation, message: String) -> void:
+	confirmation.panel.visible = false
 	_link_focus()
-	Shell.focus_silently(_reset_button)
+	Shell.focus_silently(confirmation.owner)
 	_report(message)

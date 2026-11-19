@@ -22,6 +22,9 @@ extends RefCounted
 ##   trace on|off                              particle path tracing
 ##   entropy                                   print the entropy values
 ##   combos                                    list the combos of this turn / level
+##   ranges [on|off]                           operator range circles (spec 10.3)
+##   track <id> | track [at] <x>,<y> | off     particle tracker (spec 10.1)
+##   stamina [n]                               show or set the rewind stamina (0-3)
 ##   help [command]   clear   unlock [off]   stars [<level> <0-3> | reset]
 ##   win [stars]   restart   status   grid   cell <x>,<y>
 ##
@@ -33,7 +36,23 @@ extends RefCounted
 ## commands work without it (unit tests) and with a board that lacks a method.
 ## Methods used when present: is_replaying(), skip_replay(), start_pulse(),
 ## refresh_from_session(), set_cascade_speed(mult), set_show_paths(on),
-## restart_level(), load_level(n), get_cell_info(pos).
+## restart_level(), load_level(n), get_cell_info(pos), get_stamina().
+##
+## STAMINA (spec 15.19). "stamina" prints and "stamina 2" sets the rewind
+## stamina of this run: the RewindStamina of the Context's `levels`
+## (LevelManager.rewind_stamina), or of the board (get_stamina()) when there
+## is no LevelManager. The HUD follows the change by itself.
+##
+## RANGES AND TRACKER. "ranges on" and "track ..." only set state in the
+## Context (show_ranges, track); the overlay draws it on the board. What is
+## drawn comes from pure functions here, so it is unit-tested without a board:
+##   operator_range(grid, op)        cells one operator affects
+##   operator_ranges(session)        the same for every operator on the grid
+##   particle_track(result, id)      one particle's whole path through a turn
+##   pick_particle_at(result, pos, live_ids, current)   which id a click means
+## The tracker reads only the session's last TurnResult (the turn on screen or
+## just replayed); a track belongs to that result and the overlay stops
+## drawing it once a newer turn has been resolved.
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
@@ -42,6 +61,7 @@ const TurnResult := preload("res://src/systems/turn_result.gd")
 const OperatorBase := preload("res://src/operators/operator_base.gd")
 const GridManager := preload("res://src/grid/grid_manager.gd")
 const EntropyManager := preload("res://src/systems/entropy_manager.gd")
+const RewindStamina := preload("res://src/systems/rewind_stamina.gd")
 
 ## Answer of every session command when no level is being played (menus).
 const NO_LEVEL: String = "no level running"
@@ -57,6 +77,8 @@ const MAX_SKIP: int = 99
 const MAX_LINE_LENGTH: int = 400
 ## Most particles listed by trace_text().
 const TRACE_LIMIT: int = 24
+## Most lineage steps particle_track() follows (guards against bad logs).
+const TRACK_CHAIN_LIMIT: int = 64
 
 ## name, usage and one-line description of every command, in help order.
 const COMMANDS: Array[Dictionary] = [
@@ -89,8 +111,20 @@ const COMMANDS: Array[Dictionary] = [
 		"help": "cascade playback speed, e.g. 0.25, 0.5, 1, 2, 4 (allowed: 0.05-64)",
 	},
 	{
+		"name": "stamina", "usage": "stamina [0-3]",
+		"help": "the rewind stamina of this run: without an argument it is printed, with a number it is set (it is never saved)",
+	},
+	{
 		"name": "trace", "usage": "trace on|off",
 		"help": "particle path tracing: path lines on the board and a path list after every skipped turn. Without an argument: the paths of the last turn",
+	},
+	{
+		"name": "ranges", "usage": "ranges [on|off]",
+		"help": "operator range circles: 'on' draws, for every operator, its cell and the cells its output passes until a wall, the grid edge, a collector or the next operator. Without an argument: the ranges as text",
+	},
+	{
+		"name": "track", "usage": "track <id> | track [at] <x>,<y> | track off",
+		"help": "particle tracker: follow one particle of the last turn (by id, or the particle on / through a cell; the same cell again picks the next one) through every operator, merge and split, and draw its path on the board. Without an argument: the tracked path again",
 	},
 	{
 		"name": "entropy", "usage": "entropy",
@@ -146,6 +180,8 @@ const ALIASES: Dictionary = {
 	"godmode": "god",
 	"reset": "restart",
 	"inspect": "cell",
+	"range": "ranges",
+	"tracker": "track",
 }
 
 const DIR_ALIASES: Dictionary = {
@@ -177,6 +213,16 @@ class Context:
 	var show_paths: bool = true
 	var show_heatmap: bool = false
 	var wireframe: bool = false
+	## "ranges on": operator range circles on the board (spec 10.3).
+	var show_ranges: bool = false
+	## The particle tracker's current track: a particle_track() Dictionary
+	## (ok = true), or {} when nothing is tracked.
+	var track: Dictionary = {}
+	## The TurnResult `track` was made from (the overlay stops drawing the
+	## track once the session has a newer result).
+	var track_result: TurnResult = null
+	## Panel "click to track": a click on a board cell runs "track at x,y".
+	var track_click: bool = false
 	## Set by "clear": the console should empty its scrollback.
 	var clear_requested: bool = false
 
@@ -231,8 +277,14 @@ static func run(line: String, ctx: Context) -> String:
 			return _do_level(command, context)
 		"speed":
 			return _do_speed(command, context)
+		"stamina":
+			return _do_stamina(command, context)
 		"trace":
 			return _do_trace(command, context)
+		"ranges":
+			return _do_ranges(command, context)
+		"track":
+			return _do_track(command, context)
 		"entropy":
 			return entropy_text(context.session)
 		"combos":
@@ -294,7 +346,10 @@ static func tokenize(line: String) -> PackedStringArray:
 ##   god      mode: "toggle" | "on" | "off"
 ##   level    number: int
 ##   speed    value: float
+##   stamina  mode: "show" | "set", value: int (0-3)
 ##   trace    mode: "on" | "off" | "show"
+##   ranges   mode: "on" | "off" | "show"
+##   track    mode: "id" (id: int) | "cell" (pos: Vector2i) | "off" | "show"
 ##   cell     pos: Vector2i
 ##   win      stars: int
 ##   unlock   on: bool
@@ -327,8 +382,14 @@ static func parse(line: String) -> Dictionary:
 			return _parse_level(args)
 		"speed":
 			return _parse_speed(args)
+		"stamina":
+			return _parse_stamina(args)
 		"trace":
 			return _parse_trace(args)
+		"ranges":
+			return _parse_ranges(args)
+		"track":
+			return _parse_track(args)
 		"cell":
 			return _parse_cell_command(args)
 		"win":
@@ -595,12 +656,58 @@ static func _parse_speed(args: PackedStringArray) -> Dictionary:
 	return {"ok": true, "cmd": "speed", "value": value}
 
 
+static func _parse_stamina(args: PackedStringArray) -> Dictionary:
+	if args.is_empty():
+		return {"ok": true, "cmd": "stamina", "mode": "show", "value": 0}
+	if args.size() != 1:
+		return _fail("stamina", "stamina takes nothing or one number")
+	var parsed: Variant = _to_int(args[0])
+	if parsed == null:
+		return _fail("stamina", "'%s' is not a whole number" % args[0])
+	var value: int = parsed
+	if value < 0 or value > RewindStamina.MAX_STAMINA:
+		return _fail("stamina", "stamina must be 0-%d, not %d" % [RewindStamina.MAX_STAMINA, value])
+	return {"ok": true, "cmd": "stamina", "mode": "set", "value": value}
+
+
 static func _parse_trace(args: PackedStringArray) -> Dictionary:
 	if args.is_empty():
 		return {"ok": true, "cmd": "trace", "mode": "show"}
 	if args.size() == 1 and (args[0] == "on" or args[0] == "off"):
 		return {"ok": true, "cmd": "trace", "mode": args[0]}
 	return _fail("trace", "trace takes 'on' or 'off'")
+
+
+static func _parse_ranges(args: PackedStringArray) -> Dictionary:
+	if args.is_empty():
+		return {"ok": true, "cmd": "ranges", "mode": "show"}
+	if args.size() == 1 and (args[0] == "on" or args[0] == "off"):
+		return {"ok": true, "cmd": "ranges", "mode": args[0]}
+	return _fail("ranges", "ranges takes 'on' or 'off'")
+
+
+static func _parse_track(args: PackedStringArray) -> Dictionary:
+	if args.is_empty():
+		return {"ok": true, "cmd": "track", "mode": "show"}
+	if args.size() == 1 and args[0] == "off":
+		return {"ok": true, "cmd": "track", "mode": "off"}
+	if args.size() == 1:
+		var id_value: Variant = _to_int(args[0].trim_prefix("#"))
+		if id_value == null:
+			return _fail("track", "'%s' is not a particle id" % args[0])
+		var id: int = id_value
+		if id < 0:
+			return _fail("track", "'%s' is not a particle id" % args[0])
+		return {"ok": true, "cmd": "track", "mode": "id", "id": id}
+	var cell: Dictionary = _take_cell(args, 0)
+	var cell_ok: bool = cell["ok"]
+	if not cell_ok:
+		return _fail("track", "track needs a particle id or a cell, like '3,4'")
+	var next: int = cell["next"]
+	if next < args.size():
+		return _fail("track", "unexpected '%s'" % args[next])
+	var pos: Vector2i = cell["pos"]
+	return {"ok": true, "cmd": "track", "mode": "cell", "pos": pos}
 
 
 static func _parse_cell_command(args: PackedStringArray) -> Dictionary:
@@ -721,7 +828,7 @@ static func _do_place(command: Dictionary, ctx: Context) -> String:
 	if old != null:
 		old_type = old.type
 		old_dir = old.dir
-		replaced = old.get_display_name()
+		replaced = old.get_id_name()
 		session.remove_operator(pos)
 	var placed: bool = session.place_operator(op_type, pos, dir)
 	var problem: String = ""
@@ -732,8 +839,8 @@ static func _do_place(command: Dictionary, ctx: Context) -> String:
 	session.ignore_stock = keep_ignore
 	_refresh_board(ctx)
 	if not placed:
-		return "place: could not place %s at %s: %s" % [GameTypes.op_name(op_type), pos_text(pos), problem]
-	var text: String = "placed %s at %s facing %s (stock ignored" % [GameTypes.op_name(op_type), pos_text(pos), GameTypes.dir_name(dir)]
+		return "place: could not place %s at %s: %s" % [GameTypes.op_id_name(op_type), pos_text(pos), problem]
+	var text: String = "placed %s at %s facing %s (stock ignored" % [GameTypes.op_id_name(op_type), pos_text(pos), GameTypes.dir_name(dir)]
 	if not replaced.is_empty():
 		text += ", replaced the %s there" % replaced
 	return text + ")"
@@ -860,6 +967,31 @@ static func _do_speed(command: Dictionary, ctx: Context) -> String:
 	return "cascade speed %sx (applies when a level is on screen)" % fmt(value)
 
 
+## The rewind stamina the commands act on: LevelManager's, else the board's,
+## else null (spec 15.19).
+static func rewind_stamina(ctx: Context) -> RewindStamina:
+	if ctx.levels != null and is_instance_valid(ctx.levels):
+		var held: Variant = ctx.levels.get(&"rewind_stamina")
+		if held is RewindStamina:
+			return held
+	var from_board: Variant = _board_call(ctx, &"get_stamina")
+	if from_board is RewindStamina:
+		return from_board
+	return null
+
+
+static func _do_stamina(command: Dictionary, ctx: Context) -> String:
+	var stamina: RewindStamina = rewind_stamina(ctx)
+	if stamina == null:
+		return "no rewind stamina here (it lives on LevelManager)"
+	var mode: String = command["mode"]
+	if mode == "set":
+		var value: int = command["value"]
+		stamina.set_stamina(value)
+	return "rewind stamina %s (one wave back costs %d, back to wave 1 costs %d; rewinds used in this attempt: %d)" % [
+		stamina.count_text(), RewindStamina.COST_ONE, RewindStamina.COST_FIRST, stamina.rewinds_used]
+
+
 static func _do_trace(command: Dictionary, ctx: Context) -> String:
 	var mode: String = command["mode"]
 	if mode == "show":
@@ -875,6 +1007,82 @@ static func _do_trace(command: Dictionary, ctx: Context) -> String:
 	if on:
 		return "particle path tracing ON: path lines on the board, and 'skip' lists every particle's path ('trace' shows the last turn)"
 	return "particle path tracing OFF"
+
+
+static func _do_ranges(command: Dictionary, ctx: Context) -> String:
+	var mode: String = command["mode"]
+	if mode == "show":
+		var state: String = "operator range circles are %s" % ("ON" if ctx.show_ranges else "OFF")
+		if ctx.session == null:
+			return "%s; %s" % [state, NO_LEVEL]
+		return "%s\n%s" % [state, ranges_text(ctx.session)]
+	ctx.show_ranges = mode == "on"
+	if ctx.show_ranges:
+		return "operator range circles ON: every operator's cell and the cells its output reaches"
+	return "operator range circles OFF"
+
+
+static func _do_track(command: Dictionary, ctx: Context) -> String:
+	var mode: String = command["mode"]
+	if mode == "off":
+		var had: bool = not ctx.track.is_empty()
+		ctx.track = {}
+		ctx.track_result = null
+		return "particle tracker cleared" if had else "no particle was tracked"
+	if mode == "show":
+		if ctx.track.is_empty():
+			return "no particle tracked; 'track <id>' or 'track <x>,<y>' after a turn"
+		return track_text(ctx.track)
+	if ctx.session == null:
+		return NO_LEVEL
+	var result: TurnResult = ctx.session.last_result
+	if result == null:
+		return "no turn has been resolved yet - pulse first, then track a particle"
+	var id: int = -1
+	if mode == "id":
+		id = command["id"]
+	else:
+		var pos: Vector2i = command["pos"]
+		if not ctx.session.grid.in_bounds(pos):
+			return "track: %s" % _outside_text(ctx.session, pos)
+		var current: int = -1
+		if not ctx.track.is_empty() and ctx.track_result == result:
+			current = ctx.track.get("id", -1)
+		id = pick_particle_at(result, pos, _live_ids_at(ctx, pos), current)
+		if id < 0:
+			return "no particle was on %s in turn %d" % [pos_text(pos), result.turn + 1]
+	var track: Dictionary = particle_track(result, id)
+	var ok: bool = track.get("ok", false)
+	if not ok:
+		return str(track.get("error", "no particle #%d" % id))
+	ctx.track = track
+	ctx.track_result = result
+	return track_text(track)
+
+
+## Ids of the particles the board shows on `pos` right now (during a replay).
+static func _live_ids_at(ctx: Context, pos: Vector2i) -> Array[int]:
+	var ids: Array[int] = []
+	if not _is_replaying(ctx) or not _board_has(ctx, &"get_cell_info"):
+		return ids
+	var info_value: Variant = _board_call(ctx, &"get_cell_info", [pos])
+	if not (info_value is Dictionary):
+		return ids
+	var info: Dictionary = info_value
+	var particles_value: Variant = info.get("particles", [])
+	if not (particles_value is Array):
+		return ids
+	var particles: Array = particles_value
+	for entry: Variant in particles:
+		if entry is Dictionary:
+			var data: Dictionary = entry
+			var id_value: Variant = data.get("id", -1)
+			if id_value is int:
+				var id: int = id_value
+				if id >= 0:
+					ids.append(id)
+	ids.sort()
+	return ids
 
 
 static func _do_restart(ctx: Context) -> String:
@@ -1155,7 +1363,7 @@ static func grid_text(session: GameSession) -> String:
 		lines.append("%2d %s" % [y, rows[y]])
 	lines.append(". empty  # wall  S source  C collector  + - * / operators")
 	for op: OperatorBase in session.operators_placed():
-		lines.append("  %s at %s facing %s" % [op.get_display_name(), pos_text(op.pos), GameTypes.dir_name(op.dir)])
+		lines.append("  %s at %s facing %s" % [op.get_id_name(), pos_text(op.pos), GameTypes.dir_name(op.dir)])
 	return "\n".join(lines)
 
 
@@ -1173,7 +1381,7 @@ static func describe_cell(session: GameSession, board: Node, pos: Vector2i) -> S
 
 	var op: OperatorBase = session.get_operator(pos)
 	if op != null:
-		lines.append("operator: %s [%s] facing %s" % [op.get_display_name(), op.get_symbol(), GameTypes.dir_name(op.dir)])
+		lines.append("operator: %s [%s] facing %s" % [op.get_id_name(), op.get_symbol(), GameTypes.dir_name(op.dir)])
 	var source: LevelData.SourceDef = grid.source_at(pos)
 	if source != null:
 		var next_count: int = 0
@@ -1280,6 +1488,332 @@ static func trace_text(result: TurnResult) -> String:
 		var trail: Array = paths[id]
 		lines.append("  #%s %s: %s - %s" % [str(id), str(born.get(id, "?")), _path_text(trail), str(fates.get(id, "still moving"))])
 	return "\n".join(lines)
+
+
+# ----------------------------------------------------------------------------
+# Operator ranges (spec 10.3)
+# ----------------------------------------------------------------------------
+
+## The cells one operator affects: its own cell first (where it catches and
+## transforms particles), then every cell its output passes in its facing
+## direction. The ray stops before a wall and at the grid edge, and ends ON a
+## collector (which takes the particle) or ON the next operator (which takes
+## it over). Sources do not stop it. Same rules as CascadeResolver's moves.
+static func operator_range(grid: GridManager, op: OperatorBase) -> Array[Vector2i]:
+	var cells: Array[Vector2i] = []
+	if grid == null or op == null:
+		return cells
+	cells.append(op.pos)
+	if op.dir == Vector2i.ZERO:
+		return cells
+	var here: Vector2i = op.pos
+	for i: int in grid.size.x + grid.size.y:
+		here += op.dir
+		if not grid.in_bounds(here) or grid.is_wall(here):
+			break
+		cells.append(here)
+		if grid.has_operator(here) or grid.cell_kind(here) == GameTypes.CellKind.COLLECTOR:
+			break
+	return cells
+
+
+## operator_range() of every operator on the grid, {pos: Array[Vector2i]},
+## in row-major operator order.
+static func operator_ranges(session: GameSession) -> Dictionary:
+	var ranges: Dictionary = {}
+	if session == null:
+		return ranges
+	for op: OperatorBase in session.grid.operators_row_major():
+		ranges[op.pos] = operator_range(session.grid, op)
+	return ranges
+
+
+## The ranges as text, one operator per line.
+static func ranges_text(session: GameSession) -> String:
+	if session == null:
+		return NO_LEVEL
+	var ops: Array[OperatorBase] = session.grid.operators_row_major()
+	if ops.is_empty():
+		return "no operators on the grid"
+	var lines: PackedStringArray = PackedStringArray()
+	for op: OperatorBase in ops:
+		var cells: Array[Vector2i] = operator_range(session.grid, op)
+		var line: String = "%s [%s] at %s facing %s: " % [op.get_id_name(), op.get_symbol(), pos_text(op.pos), GameTypes.dir_name(op.dir)]
+		if cells.size() <= 1:
+			line += "output blocked at once"
+		else:
+			var reach: PackedStringArray = PackedStringArray()
+			for i: int in range(1, cells.size()):
+				reach.append(pos_text(cells[i]))
+			line += "%s - %s" % [" ".join(reach), _range_end_text(session.grid, op, cells)]
+		lines.append(line)
+	return "\n".join(lines)
+
+
+static func _range_end_text(grid: GridManager, op: OperatorBase, cells: Array[Vector2i]) -> String:
+	var last: Vector2i = cells[cells.size() - 1]
+	if last != op.pos and grid.has_operator(last):
+		return "into the %s" % grid.get_operator(last).get_id_name()
+	if grid.cell_kind(last) == GameTypes.CellKind.COLLECTOR:
+		return "into collector %d" % grid.collector_index_at(last)
+	var beyond: Vector2i = last + op.dir
+	if not grid.in_bounds(beyond):
+		return "off the grid"
+	return "stops at the wall %s" % pos_text(beyond)
+
+
+# ----------------------------------------------------------------------------
+# Particle tracker (spec 10.1)
+# ----------------------------------------------------------------------------
+
+## Follows particle `id` through `result`, across merges and splits:
+## backwards to the particle it was made from (the lowest input id of the
+## operator action that created it) and forwards into what it became (the
+## lowest output id of the action that removed it). Returns
+##   {ok: true, id: int, turn: int, chain: Array[int] (oldest first),
+##    cells: Array[Vector2i] (every cell in order, no repeats in a row; an
+##           exit ends on the first cell outside the grid),
+##    stops: Array[Dictionary] {pos: Vector2i, op: int, kind: StringName,
+##           from_id: int, to_id: int (-1 when the particle ended there)},
+##           one per operator met,
+##    end: Vector2i, fate: String (collected / lost / removed / still moving),
+##    log: PackedStringArray (one line per event)}
+## or {ok: false, error: String}.
+static func particle_track(result: TurnResult, id: int) -> Dictionary:
+	if result == null:
+		return {"ok": false, "error": "no turn has been resolved yet"}
+	var events: Array[Dictionary] = result.all_events()
+	if _creation_index(events, id) < 0:
+		return {"ok": false, "error": "no particle #%d in turn %d" % [id, result.turn + 1]}
+	var chain: Array[int] = [id]
+	for i: int in TRACK_CHAIN_LIMIT:
+		var parent: int = _parent_of(events, chain[0])
+		if parent < 0 or chain.has(parent):
+			break
+		chain.push_front(parent)
+	for i: int in TRACK_CHAIN_LIMIT:
+		var child: int = _child_of(events, chain[chain.size() - 1])
+		if child < 0 or chain.has(child):
+			break
+		chain.append(child)
+	# handover[k]: index of the operate event where chain[k] became chain[k + 1].
+	var handover: Array[int] = []
+	for k: int in chain.size() - 1:
+		handover.append(_creation_index(events, chain[k + 1]))
+
+	var cells: Array[Vector2i] = []
+	var stops: Array[Dictionary] = []
+	var lines: PackedStringArray = PackedStringArray()
+	var fate: String = "still moving"
+	var link: int = 0
+	for index: int in events.size():
+		while link < handover.size() and index > handover[link]:
+			link += 1
+		var current: int = chain[link]
+		var event: Dictionary = events[index]
+		var kind: StringName = event["t"]
+		match kind:
+			&"spawn":
+				if event["id"] != current:
+					continue
+				var spawn_pos: Vector2i = event["pos"]
+				_add_cell(cells, spawn_pos)
+				var source_index: int = event.get("source_index", -1)
+				var origin: String = "debug spawn" if source_index < 0 else "source %d" % source_index
+				var spawn_type: int = event["type"]
+				var spawn_dir: Vector2i = event["dir"]
+				lines.append("#%d spawned at %s (%s): %s d%d moving %s" % [current, pos_text(spawn_pos), origin,
+					GameTypes.particle_type_key(spawn_type), event["density"], GameTypes.dir_name(spawn_dir)])
+			&"move":
+				if event["id"] != current:
+					continue
+				var from: Vector2i = event["from"]
+				_add_cell(cells, from)
+				var path: Array = event["path"]
+				for cell: Vector2i in path:
+					_add_cell(cells, cell)
+			&"operate":
+				var inputs: Array = event["inputs"]
+				if not inputs.has(current):
+					continue
+				var op_pos: Vector2i = event["pos"]
+				var op_type: int = event["op"]
+				var removed: Array = event["removed"]
+				var action: StringName = _action_kind_for(event, current)
+				_add_cell(cells, op_pos)
+				var next_id: int = current
+				if link < handover.size() and handover[link] == index:
+					next_id = chain[link + 1]
+				var ended: bool = next_id == current and removed.has(current)
+				stops.append({"pos": op_pos, "op": op_type, "kind": action, "from_id": current, "to_id": -1 if ended else next_id})
+				var line: String = "%s [%s] at %s: %s" % [GameTypes.op_id_name(op_type), GameTypes.op_symbol(op_type), pos_text(op_pos), action]
+				if next_id != current:
+					line += ", #%d became #%d" % [current, next_id]
+				elif ended:
+					line += ", #%d is gone" % current
+					fate = "removed (%s) by the %s at %s" % [action, GameTypes.op_id_name(op_type), pos_text(op_pos)]
+				var snapshot: Dictionary = _output_snapshot(event, next_id)
+				if not snapshot.is_empty():
+					var out_type: int = snapshot["type"]
+					var out_state: int = snapshot["state"]
+					var out_dir: Vector2i = snapshot["dir"]
+					line += " -> %s d%d %s moving %s" % [GameTypes.particle_type_key(out_type), snapshot["density"],
+						GameTypes.state_abbreviation(out_state), GameTypes.dir_name(out_dir)]
+				lines.append(line)
+			&"collect":
+				if event["id"] != current:
+					continue
+				var collect_pos: Vector2i = event["pos"]
+				_add_cell(cells, collect_pos)
+				fate = "collected by collector %d at %s, %d points" % [event["zone_index"], pos_text(collect_pos), event["points"]]
+				lines.append("#%d %s" % [current, fate])
+			&"lost":
+				if event["id"] != current:
+					continue
+				var lost_pos: Vector2i = event["pos"]
+				_add_cell(cells, lost_pos)
+				fate = "lost at %s (%s)" % [pos_text(lost_pos), str(event["reason"])]
+				lines.append("#%d %s" % [current, fate])
+	var end: Vector2i = cells[cells.size() - 1] if not cells.is_empty() else Vector2i.ZERO
+	return {
+		"ok": true, "id": id, "turn": result.turn, "chain": chain, "cells": cells, "stops": stops,
+		"end": end, "fate": fate, "log": lines,
+	}
+
+
+## A particle_track() Dictionary as text for the console.
+static func track_text(track: Dictionary) -> String:
+	var ok: bool = track.get("ok", false)
+	if not ok:
+		return str(track.get("error", "nothing tracked"))
+	var chain: Array = track["chain"]
+	var names: PackedStringArray = PackedStringArray()
+	for member: Variant in chain:
+		names.append("#%s" % str(member))
+	var turn: int = track["turn"]
+	var id: int = track["id"]
+	var head: String = "tracking #%d in turn %d" % [id, turn + 1]
+	if chain.size() > 1:
+		head += " (lineage %s)" % " > ".join(names)
+	var lines: PackedStringArray = PackedStringArray([head])
+	var cells: Array = track["cells"]
+	lines.append("  path: %s" % _path_text(cells))
+	var events_text: PackedStringArray = track["log"]
+	for line: String in events_text:
+		lines.append("  %s" % line)
+	lines.append("  end: %s" % str(track["fate"]))
+	return "\n".join(lines)
+
+
+## The particle a click on `pos` means. `live_ids` are the particles the
+## board shows on the cell right now (during a replay); without them, the
+## particles of `result` that passed the cell count. Clicking again while
+## `current` is one of them moves on to the next, so repeated clicks cycle
+## through everything on the cell. -1 when nothing was there.
+static func pick_particle_at(result: TurnResult, pos: Vector2i, live_ids: Array[int] = [], current: int = -1) -> int:
+	var candidates: Array[int] = live_ids.duplicate()
+	if candidates.is_empty():
+		candidates = _visits(result, pos)
+	if candidates.is_empty():
+		return -1
+	candidates.sort()
+	var at: int = candidates.find(current)
+	if at < 0:
+		return candidates[0]
+	return candidates[(at + 1) % candidates.size()]
+
+
+static func _add_cell(cells: Array[Vector2i], cell: Vector2i) -> void:
+	if cells.is_empty() or cells[cells.size() - 1] != cell:
+		cells.append(cell)
+
+
+## Index of the event that created `id` (its spawn, or the operate event
+## whose outputs list it as a new particle), or -1.
+static func _creation_index(events: Array[Dictionary], id: int) -> int:
+	for index: int in events.size():
+		var event: Dictionary = events[index]
+		var kind: StringName = event["t"]
+		if kind == &"spawn" and event["id"] == id:
+			return index
+		if kind == &"operate":
+			var inputs: Array = event["inputs"]
+			if inputs.has(id):
+				continue
+			if not _output_snapshot(event, id).is_empty():
+				return index
+	return -1
+
+
+## The particle `id` was made from, or -1 (spawned, or not found).
+static func _parent_of(events: Array[Dictionary], id: int) -> int:
+	var index: int = _creation_index(events, id)
+	if index < 0:
+		return -1
+	var event: Dictionary = events[index]
+	var kind: StringName = event["t"]
+	if kind != &"operate":
+		return -1
+	var best: int = -1
+	var actions: Array = event.get("actions", [])
+	for action: Dictionary in actions:
+		var outputs: Array = action.get("outputs", [])
+		if not outputs.has(id):
+			continue
+		var inputs: Array = action.get("inputs", [])
+		for input_id: int in inputs:
+			if best < 0 or input_id < best:
+				best = input_id
+	if best < 0:
+		var all_inputs: Array = event["inputs"]
+		for input_id: int in all_inputs:
+			if best < 0 or input_id < best:
+				best = input_id
+	return best
+
+
+## What `id` became when an operator removed it (the lowest new output id of
+## that action), or -1 when it was never removed or nothing came out.
+static func _child_of(events: Array[Dictionary], id: int) -> int:
+	for event: Dictionary in events:
+		var kind: StringName = event["t"]
+		if kind != &"operate":
+			continue
+		var removed: Array = event["removed"]
+		if not removed.has(id):
+			continue
+		var best: int = -1
+		var actions: Array = event.get("actions", [])
+		for action: Dictionary in actions:
+			var inputs: Array = action.get("inputs", [])
+			if not inputs.has(id):
+				continue
+			var outputs: Array = action.get("outputs", [])
+			for output_id: int in outputs:
+				if output_id != id and (best < 0 or output_id < best):
+					best = output_id
+		return best
+	return -1
+
+
+## The action kind an operate event applied to particle `id`.
+static func _action_kind_for(event: Dictionary, id: int) -> StringName:
+	var fallback: StringName = event["kind"]
+	var actions: Array = event.get("actions", [])
+	for action: Dictionary in actions:
+		var inputs: Array = action.get("inputs", [])
+		if inputs.has(id):
+			return StringName(str(action.get("kind", fallback)))
+	return fallback
+
+
+## The output snapshot of particle `id` in an operate event, or {}.
+static func _output_snapshot(event: Dictionary, id: int) -> Dictionary:
+	var outputs: Array = event["outputs"]
+	for snapshot: Dictionary in outputs:
+		if snapshot["id"] == id:
+			return snapshot
+	return {}
 
 
 ## Saved stars and best scores.

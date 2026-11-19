@@ -20,6 +20,28 @@ extends SceneTree
 ## Skip, reopening from the Hint panel, no tutorial on restart or resume,
 ## screen-reader announcements, and font scale 2.0 + high contrast.
 ## Part 4: the board inside Main (navigation, Escape).
+## Mistake markers (spec 15.11): the board started with the "mistakes" of a
+## failed attempt marks the cells of the turn being planned, the HUD toggle
+## hides them, a marked cell's description and the cursor announcement carry
+## the note, they survive Restart and Settings, and vanish with another
+## level; the result navigation carries the attempt's analysis.
+## Synth Console look (level 1): the BoardFrame plate under the grid, the
+## chamfered Pulse button that keeps its box after a restyle, the collector
+## meter's segment count.
+## Board visuals and accessibility: on every level, every focusable grid cell
+## has a name and a non-empty description at the start and after every turn
+## (spec 14.1); a perfect turn starts the crystal flood (spec 4); winning
+## level 25 crystallizes the grid before the result (spec 6). Then the
+## keyboard cursor ring is 3 px, 4 px in high contrast (style spec 5.2), and
+## the finale and the perfect flood are static and lightless under reduced
+## motion and without glow in high contrast, and restyle when those settings
+## (or a colour-blind mode) change mid-flood. A Divider split (spec 4
+## "Fragment") plays EFFECT_FRAGMENT on the real board: shards in each
+## fragment's colour, the fragments crystallized and hidden while the crystal
+## forms (checked while the crystal is still forming), the crystal in the
+## split particle's own colour, then shown within the step; nothing of it
+## under reduced motion. A source cell and a collector cell with particles on
+## them keep their role in their description.
 ##
 ## Nothing here depends on the layout of a particular level: cells are picked
 ## from the session (free cells, the first source, the first collector).
@@ -38,6 +60,13 @@ const OperatorBase := preload("res://src/operators/operator_base.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
 const TutorialData := preload("res://src/levels/tutorial_data.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
+const AttemptAnalysis := preload("res://src/systems/attempt_analysis.gd")
+const Keycap := preload("res://src/ui/keycap.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
+const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
+const Hud := preload("res://src/ui/hud.gd")
+const ParticleSpawner := preload("res://src/particles/particle_spawner.gd")
+const ThemePalette := preload("res://src/ui/theme_palette.gd")
 
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
 const SCRATCH_SAVE: String = "user://test_board_smoke_save.cfg"
@@ -90,6 +119,10 @@ var _rotated: int = 0
 var _removed: int = 0
 var _announcements: int = 0
 var _navigations: Array[Dictionary] = []
+var _last_announcement: String = ""
+## Perfect turns seen while playing every level (each must start the flood).
+var _perfect_turns: int = 0
+var _perfect_flooded: int = 0
 
 
 func _initialize() -> void:
@@ -158,7 +191,9 @@ func _run() -> void:
 	_events.connect("operator_placed", func(_type: int, _pos: Vector2i) -> void: _placed += 1)
 	_events.connect("operator_rotated", func(_pos: Vector2i) -> void: _rotated += 1)
 	_events.connect("operator_removed", func(_pos: Vector2i) -> void: _removed += 1)
-	_events.connect("announce", func(_text: String) -> void: _announcements += 1)
+	_events.connect("announce", func(text: String) -> void:
+		_announcements += 1
+		_last_announcement = text)
 	_events.connect("navigate", func(screen: StringName, params: Dictionary) -> void:
 		_navigations.append({"screen": screen, "params": params}))
 
@@ -171,6 +206,8 @@ func _run() -> void:
 			await _play_level(n)
 			played += 1
 	_check(played >= 1, "at least one level file exists (%d played)" % played)
+	_check(_perfect_turns > 0 and _perfect_flooded == _perfect_turns, "every perfect turn floods the grid (%d of %d)" % [_perfect_flooded, _perfect_turns])
+	await _test_visual_hints(count)
 
 	if _detail > 0:
 		await _test_animated_replay()
@@ -180,6 +217,12 @@ func _run() -> void:
 		await _test_rebound_keys()
 		await _test_debug_api()
 		await _test_resume()
+		await _test_mistake_markers()
+		await _test_cursor_ring()
+	await _test_crystal_accessibility()
+	await _test_divider_split()
+	if _detail > 0:
+		await _test_particle_cell_descriptions()
 	await _test_missing_level()
 	await _test_failed_outcomes()
 	await _test_tutorials()
@@ -353,8 +396,168 @@ func _set_setting(property: String, key: StringName, value: Variant) -> void:
 
 
 # ----------------------------------------------------------------------------
+# Visual hints (spec 15.17)
+# ----------------------------------------------------------------------------
+
+## On every level, turn 1, empty board: Hint draws a ghost (no text panel),
+## each press is one tier more specific up to EXACT, the hinted cell's
+## description carries the hint, one more press takes the cursor there,
+## the countdown is held while it shows, it costs nothing, and Escape hides
+## it. Then, on the first level: an edit recomputes it, and reduced motion
+## stops its animation.
+func _test_visual_hints(count: int) -> void:
+	print("")
+	print("--- visual hints on every level (turn 1, empty board) ---")
+	var shown: int = 0
+	var problems: PackedStringArray = PackedStringArray()
+	for n: int in range(1, count + 1):
+		if not _levels.call("has_level", n):
+			continue
+		var board: Control = _make_board({"level_number": n})
+		await _frames(2)
+		board.call("close_dialog")
+		await _frames(1)
+		var session: GameSession = _session_of(board)
+		var overlay: Control = board.call("get_hint_overlay") as Control
+		var pacer: Node = board.get_node("WavePacer")
+		var tiers: Array[int] = []
+		_key(KEY_H)
+		await _frames(1)
+		tiers.append(int(board.call("get_hint")["tier"]))
+		var first_ok: bool = (tiers[0] == 1 or tiers[0] == 2) and bool(overlay.call("is_showing")) and bool(board.call("is_hint_visible")) and not bool(board.call("is_dialog_open"))
+		if not first_ok:
+			problems.append("level %d: first press shows tier %d, overlay %s, dialog %s" % [n, tiers[0], overlay.call("is_showing"), board.call("is_dialog_open")])
+		if pacer.call("hold_reason") != &"hint":
+			problems.append("level %d: the countdown is not held by the hint (%s)" % [n, pacer.call("hold_reason")])
+		var guard: int = 0
+		while tiers[tiers.size() - 1] < 3 and guard < 4:
+			guard += 1
+			_key(KEY_H)
+			await _frames(1)
+			tiers.append(int(board.call("get_hint")["tier"]))
+		for i: int in range(1, tiers.size()):
+			if tiers[i] != tiers[i - 1] + 1:
+				problems.append("level %d: presses go %s, not one tier at a time" % [n, str(tiers)])
+				break
+		if tiers[tiers.size() - 1] != 3:
+			problems.append("level %d: never reaches EXACT (%s)" % [n, str(tiers)])
+		var cell: Vector2i = overlay.call("hinted_cell")
+		var grid_cell: Control = _grid_cell(board, cell) if session.grid.in_bounds(cell) else null
+		if grid_cell == null or not grid_cell.accessibility_description.contains("Hint: row %d, column %d" % [cell.y + 1, cell.x + 1]):
+			problems.append("level %d: the hinted cell %s does not describe the hint ('%s')" % [n, cell, grid_cell.accessibility_description if grid_cell != null else ""])
+		if not _last_announcement.begins_with("Hint: row"):
+			problems.append("level %d: the exact hint is not announced ('%s')" % [n, _last_announcement])
+		_key(KEY_H)
+		await _frames(1)
+		if root.gui_get_focus_owner() != grid_cell:
+			problems.append("level %d: Hint after EXACT does not move the cursor to the hinted cell" % n)
+		if session.hints_used != tiers.size() or session.score != 0 or session.get_summary()["hints_used"] != tiers.size():
+			problems.append("level %d: hints_used %d for %d presses, score %d" % [n, session.hints_used, tiers.size(), session.score])
+		_key(KEY_ESCAPE)
+		await _frames(1)
+		if bool(board.call("is_hint_visible")) or bool(overlay.call("is_showing")) or not board.is_inside_tree():
+			problems.append("level %d: Escape does not hide the hint (or leaves the board)" % n)
+		if pacer.call("hold_reason") == &"hint":
+			problems.append("level %d: the countdown stays held after hiding" % n)
+		if first_ok:
+			shown += 1
+		await _free_board(board)
+	for problem: String in problems:
+		print("          %s" % problem)
+	_check(shown >= 1 and problems.is_empty(), "every level shows a ghost on turn 1, escalates one tier per press, jumps the cursor and hides on Escape (%d levels)" % shown)
+	_check_no_errors("while showing the hints of every level")
+
+	# Edits recompute it; a pulse hides it; reduced motion keeps it still.
+	var first: int = _detail
+	if first <= 0:
+		return
+	var board: Control = _make_board({"level_number": first})
+	await _frames(2)
+	board.call("close_dialog")
+	await _frames(1)
+	var session: GameSession = _session_of(board)
+	var overlay: Control = board.call("get_hint_overlay") as Control
+	var visibility: Array[bool] = []
+	board.connect("hint_visibility_changed", func(visible: bool) -> void: visibility.append(visible))
+	board.call("show_hint")
+	board.call("show_hint")
+	var before: Dictionary = board.call("get_hint")["plan"]
+	var top: Dictionary = before["top"]
+	_check(visibility == [true], "hint_visibility_changed(true) once (%s)" % str(visibility))
+	_check(overlay.is_processing(), "without reduced motion the hint glow breathes")
+	_set_setting("reduced_motion", &"reduced_motion", true)
+	await _frames(1)
+	_check(not overlay.is_processing() and bool(overlay.call("is_showing")), "reduced motion: the hint stays, nothing animates")
+	# Follow the hint exactly: the plan is made again, for the next change.
+	if not top.is_empty() and StringName(top["kind"]) == &"place":
+		board.call("place_operator_at", top["pos"], int(top["type"]), top["dir"])
+		await _frames(1)
+		var after: Dictionary = board.call("get_hint")
+		var after_plan: Dictionary = after["plan"]
+		var after_top: Dictionary = after_plan.get("top", {})
+		_check(bool(board.call("is_hint_visible")) and (after_top.is_empty() or after_top["pos"] != top["pos"] or int(after["tier"]) == 4), "an edit recomputes the hint (tier %d)" % int(after["tier"]))
+	_check(session.hints_used == 2, "edits do not count as hints (%d)" % session.hints_used)
+	_set_setting("high_contrast_mode", &"high_contrast", true)
+	_set_setting("font_scale", &"font_scale", 2.0)
+	_set_setting("color_blind_mode", &"color_blind_mode", &"deuteranopia")
+	await _frames(2)
+	var chip: Control = overlay.get_node("HintChip") as Control
+	_check(chip.is_visible_in_tree() and board.get_global_rect().grow(1.0).encloses(chip.get_global_rect()),
+		"the hint chip stays on screen at font scale 2.0 (%s in %s)" % [chip.get_global_rect(), board.get_global_rect()])
+	board.call("start_pulse")
+	_check(not bool(board.call("is_hint_visible")) and visibility == [true, false], "a pulse hides the hint (%s)" % str(visibility))
+	board.call("skip_replay")
+	await _frames(2)
+	_set_setting("reduced_motion", &"reduced_motion", false)
+	_set_setting("high_contrast_mode", &"high_contrast", false)
+	_set_setting("font_scale", &"font_scale", 1.0)
+	_set_setting("color_blind_mode", &"color_blind_mode", &"off")
+	await _frames(1)
+	_check_no_errors("with hints under reduced motion, high contrast and large text")
+	await _free_board(board)
+
+
+# ----------------------------------------------------------------------------
 # Part 1: every level, solution + skipped replay
 # ----------------------------------------------------------------------------
+
+## Synth Console framing (visual style spec): the BoardFrame plate sits right
+## after the backdrop and before the grid, the HUD rail and the Pulse button
+## are chamfered boxes, and the Pulse button keeps its &"pulse" box after a
+## settings change restyles the HUD.
+func _check_synth_look(board: Control) -> void:
+	var frame: Node = board.get_node_or_null("BoardFrame")
+	var grid: Node = board.get_node_or_null("GridContainer")
+	_check(frame != null and grid != null and frame.get_index() < grid.get_index() and frame.get_index() == 1,
+		"BoardFrame is the board's second child, under the grid")
+	var hud: Node = board.get_node("HUD")
+	var pulse: Button = hud.get("pulse_button") as Button
+	_check(pulse != null and pulse.get_theme_stylebox(&"normal") is ChamferStyleBox, "the Pulse button is a chamfered box")
+	var expected_border: Color = UiStyle.button_box(&"pulse", &"normal").border_color
+	_set_setting("high_contrast_mode", &"high_contrast", true)
+	_set_setting("high_contrast_mode", &"high_contrast", false)
+	var box: StyleBox = pulse.get_theme_stylebox(&"normal") if pulse != null else null
+	_check(box is ChamferStyleBox and (box as ChamferStyleBox).border_color.is_equal_approx(expected_border),
+		"the Pulse button keeps its pulse box after a restyle")
+	var segments: Vector2i = Hud.meter_segments(3, 4)
+	_check(segments == Vector2i(4, 3), "collector meter: 3 of 4 lights 3 of 4 segments (%s)" % str(segments))
+
+
+## Grid cells that take focus but have an empty accessibility name or
+## description (spec 14.1).
+func _cells_without_description(board: Control) -> Array[Vector2i]:
+	var missing: Array[Vector2i] = []
+	var grid: Node = board.get_node_or_null("GridContainer")
+	if grid == null:
+		return missing
+	for child: Node in grid.get_children():
+		var cell: Control = child as Control
+		if cell == null or cell.focus_mode == Control.FOCUS_NONE:
+			continue
+		if cell.accessibility_name.strip_edges().is_empty() or cell.accessibility_description.strip_edges().is_empty():
+			missing.append(cell.get("grid_pos"))
+	return missing
+
 
 func _play_level(n: int) -> void:
 	print("")
@@ -376,13 +579,18 @@ func _play_level(n: int) -> void:
 	var grid: Node = board.get_node_or_null("GridContainer")
 	_check(grid != null and grid.get_child_count() == session.grid.size.x * session.grid.size.y, "level %d: one GridCell per cell (%d x %d)" % [n, session.grid.size.x, session.grid.size.y])
 	_check(board.get_node_or_null("HUD") != null and board.get_node_or_null("ParticleLayer") != null and board.get_node_or_null("OperatorLayer") != null, "level %d: HUD, ParticleLayer and OperatorLayer exist" % n)
+	if n == 1:
+		_check_synth_look(board)
 	var has_intro: bool = not session.level.intro.strip_edges().is_empty()
 	_check(board.call("is_dialog_open") == has_intro, "level %d: intro panel shown when the level has an intro" % n)
 	var gauge: Control = board.get_node("HUD").get("entropy_gauge")
 	_check(gauge.visible == session.entropy_enabled, "level %d: entropy gauge %s" % [n, "shown" if session.entropy_enabled else "hidden"])
+	var unnamed: Array[Vector2i] = _cells_without_description(board)
+	_check(unnamed.is_empty(), "level %d: every focusable cell has a name and a description at the start %s" % [n, str(unnamed.slice(0, 4))])
 
 	var guard: int = 0
 	var advanced: bool = true
+	var described: bool = true
 	while not session.is_finished and guard < 120:
 		guard += 1
 		var turn: int = session.turn_index
@@ -398,8 +606,28 @@ func _play_level(n: int) -> void:
 		if board.call("is_replaying") or session.turn_index != turn + 1:
 			advanced = false
 			break
+		if session.last_result.perfect:
+			_perfect_turns += 1
+			var crystal: Dictionary = board.call("get_crystal_state")
+			if crystal.get("mode") in [&"perfect", &"finale"]:
+				_perfect_flooded += 1
+		if not _cells_without_description(board).is_empty():
+			described = false
 		await process_frame
 	_check(advanced and session.is_finished, "level %d: the session advanced every turn and finished (%d turns)" % [n, session.turn_index])
+	_check(described, "level %d: every focusable cell keeps a non-empty description after each turn" % n)
+	if board.call("is_finale") and session.outcome == GameTypes.OUTCOME_WIN:
+		var finale: Dictionary = board.call("get_crystal_state")
+		_check(finale.get("mode") == &"finale", "level %d: winning the last level crystallizes the grid" % n)
+		var start_progress: float = float(finale.get("progress", 1.0))
+		_check(start_progress < 1.0, "level %d: the finale starts as a wave (progress %.2f)" % [n, start_progress])
+		await _frames(4)
+		finale = board.call("get_crystal_state")
+		var later_progress: float = float(finale.get("progress", 0.0))
+		_check(
+			later_progress > start_progress and float(finale.get("flood_alpha", 0.0)) > 0.0 and float(finale.get("facet_alpha", 0.0)) > 0.0,
+			"level %d: the finale animates and lights the grid (progress %.2f -> %.2f, %s)" % [n, start_progress, later_progress, str(finale)])
+		_check(_navigations_to(&"level_complete") == 0, "level %d: the finale shows before the result screen" % n)
 	_check(session.outcome == GameTypes.OUTCOME_WIN, "level %d: the stored solution wins (outcome '%s', score %d, %d stars)" % [n, session.outcome, session.score, session.stars])
 	_check(_levels_finished == finished_before + 1, "level %d: level_finished emitted once" % n)
 	_check(board.call("is_ending"), "level %d: the result banner is showing" % n)
@@ -414,6 +642,13 @@ func _play_level(n: int) -> void:
 				and params.get("score") == session.score and params.get("stars") == session.stars
 				and params.has("best_score") and params.get("summary") is Dictionary)
 	_check(went, "level %d: navigates to level_complete with the full params" % n)
+	var analysed: bool = false
+	for entry: Dictionary in _navigations:
+		var nav_params: Dictionary = entry["params"]
+		if entry["screen"] == &"level_complete" and nav_params.get("analysis") is Dictionary:
+			var analysis: Dictionary = nav_params["analysis"]
+			analysed = bool(analysis.get("full_score", false)) == (session.stars >= 3 and session.outcome == GameTypes.OUTCOME_WIN)
+	_check(analysed, "level %d: the navigation carries the attempt's analysis" % n)
 	if session.outcome == GameTypes.OUTCOME_WIN:
 		_check(_saves.call("get_stars", n) == session.stars and _saves.call("get_best_score", n) == session.score, "level %d: the win was recorded in SaveManager" % n)
 	await _frames(2)
@@ -635,7 +870,10 @@ func _test_keyboard_input() -> void:
 	var hud: Node = board.get_node("HUD")
 	var rotate_button: Button = hud.get("rotate_button")
 	var pulse_button: Button = hud.get("pulse_button")
-	_check(rotate_button.text == "Rotate (R)" and pulse_button.text == "Pulse (P)", "the HUD names the default keys ('%s', '%s')" % [rotate_button.text, pulse_button.text])
+	# The label is plain text and the key is a keycap after it.
+	_check(rotate_button.text == "Rotate" and Keycap.key_of(rotate_button) == "R" and pulse_button.text == "Pulse" and Keycap.key_of(pulse_button) == "P",
+		"the HUD shows the default keys as keycaps ('%s' [%s], '%s' [%s])" % [rotate_button.text, Keycap.key_of(rotate_button), pulse_button.text, Keycap.key_of(pulse_button)])
+	_check(rotate_button.icon is Keycap and rotate_button.icon.get_width() > 0, "the keycap is drawn on the button")
 
 	var op_type: int = _stocked_type(session)
 	var free: Array[Vector2i] = _free_cells(session, 1)
@@ -654,7 +892,7 @@ func _test_keyboard_input() -> void:
 		var op: OperatorBase = session.get_operator(cell)
 		_check(op != null and op.type == op_type, "Enter places the armed operator on the cursor cell")
 		var cell_name: String = _grid_cell(board, cell).accessibility_name
-		_check(cell_name == "%s operator, row %d, column %d" % [op_name, cell.y + 1, cell.x + 1], "the cell now reads '%s'" % cell_name)
+		_check(cell_name == "%s, operator, row %d, column %d" % [GameTypes.Names.spoken(op_type), cell.y + 1, cell.x + 1], "the cell now reads '%s'" % cell_name)
 		_key(KEY_R)
 		op = session.get_operator(cell)
 		_check(op != null and op.dir == GameTypes.DIR_DOWN, "R rotates it")
@@ -690,10 +928,11 @@ func _test_keyboard_input() -> void:
 	else:
 		print("  skip  level %d has no operator stock or no free cell" % _detail)
 
+	# The hint is drawn on the board now, not opened as a text panel (spec 15.17).
 	_key(KEY_H)
-	_check(board.call("is_dialog_open"), "H opens the hint")
-	_key(KEY_ENTER)
-	_check(not board.call("is_dialog_open"), "Enter closes the hint")
+	_check(board.call("is_hint_visible") and not board.call("is_dialog_open"), "H shows the hint on the board, no panel")
+	_key(KEY_ESCAPE)
+	_check(not board.call("is_hint_visible") and board.is_inside_tree(), "Escape hides the hint")
 	await _frames(1)
 
 	var pulses_before: int = _pulses
@@ -730,8 +969,8 @@ func _test_rebound_keys() -> void:
 	var rotate_button: Button = hud.get("rotate_button")
 	var remove_button: Button = hud.get("remove_button")
 	var pulse_button: Button = hud.get("pulse_button")
-	_check(rotate_button.text == "Rotate (Q)" and remove_button.text == "Remove (Z)", "the HUD names the new keys ('%s', '%s')" % [rotate_button.text, remove_button.text])
-	_check(pulse_button.text == "Pulse" and not pulse_button.accessibility_description.contains("Shortcut"), "an action without a key shows none ('%s')" % pulse_button.text)
+	_check(Keycap.key_of(rotate_button) == "Q" and Keycap.key_of(remove_button) == "Z", "the HUD keycaps show the new keys ('%s', '%s')" % [Keycap.key_of(rotate_button), Keycap.key_of(remove_button)])
+	_check(pulse_button.text == "Pulse" and pulse_button.icon == null and not pulse_button.accessibility_description.contains("Shortcut"), "an action without a key shows no keycap ('%s')" % pulse_button.text)
 
 	var op_type: int = _stocked_type(session)
 	var free: Array[Vector2i] = _free_cells(session, 1)
@@ -783,7 +1022,7 @@ func _test_rebound_keys() -> void:
 
 	# Back to the defaults while the board is open: keys and hints follow.
 	_bindings.reset_all()
-	_check(rotate_button.text == "Rotate (R)" and remove_button.text == "Remove (X)", "after a reset the HUD names the defaults again ('%s')" % rotate_button.text)
+	_check(Keycap.key_of(rotate_button) == "R" and Keycap.key_of(remove_button) == "X", "after a reset the HUD keycaps show the defaults again ('%s')" % Keycap.key_of(rotate_button))
 	if not session.is_finished:
 		pulses_before = _pulses
 		_key(KEY_P)
@@ -899,6 +1138,475 @@ func _test_resume() -> void:
 	await _free_board(again)
 
 
+func _test_mistake_markers() -> void:
+	print("")
+	print("--- level %d: mistake markers ---" % _detail)
+	# A failed attempt: the level played without any operator.
+	var level: LevelData = _levels.call("load_level", _detail)
+	var failed: GameSession = GameSession.create(level)
+	while not failed.is_finished:
+		failed.resolve_pulse()
+	var markers: Array = AttemptAnalysis.analyse_session(failed)["markers"]
+	_check(not markers.is_empty(), "the failed attempt has mistakes with cells (%d)" % markers.size())
+	if markers.is_empty():
+		return
+	var board: Control = _make_board({"level_number": _detail, "mistakes": markers})
+	await _frames(3)
+	if board.call("is_dialog_open"):
+		board.call("close_dialog")
+	await _frames(1)
+	var hud: Node = board.get_node("HUD")
+	var toggle: Button = hud.get("mistakes_button")
+	var shown: Array = board.call("get_mistake_markers")
+	_check(board.call("mistakes_shown") and not shown.is_empty(), "the board marks the cells of turn 1 (%d markers)" % shown.size())
+	_check(toggle != null and toggle.visible and toggle.button_pressed and toggle.text == "Hide mistakes", "the HUD offers 'Hide mistakes'")
+	var marker: Dictionary = shown[0]
+	var cells: Array = marker["cells"]
+	var pos: Vector2i = cells[0]
+	var note: String = marker["text"]
+	var cell: Control = _grid_cell(board, pos)
+	_check(cell != null and str(cell.accessibility_description).contains(note), "the marked cell's description has the note (%s)" % note.left(50))
+	# The keyboard cursor on the marked cell says what went wrong there.
+	var other: Vector2i = Vector2i(0, 0) if pos != Vector2i(0, 0) else Vector2i(1, 0)
+	_grid_cell(board, other).grab_focus()
+	await _frames(1)
+	_grid_cell(board, pos).grab_focus()
+	await _frames(1)
+	_check(_last_announcement.contains(note), "the cursor announces the mistake (%s)" % _last_announcement.left(60))
+
+	# The toggle hides them, everywhere.
+	toggle.button_pressed = false
+	await _frames(1)
+	_check(not board.call("mistakes_shown") and (board.call("get_mistake_markers") as Array).is_empty(), "the toggle hides the markers")
+	_check(toggle.text == "Show mistakes" and _last_announcement == "Mistake markers hidden.", "and says so")
+	_check(not str(cell.accessibility_description).contains(note), "the description drops the note while hidden")
+	toggle.button_pressed = true
+	await _frames(1)
+	_check(board.call("mistakes_shown"), "the toggle shows them again")
+
+	# The look follows the settings without errors (and nothing animates).
+	_set_setting("high_contrast_mode", &"high_contrast", true)
+	_set_setting("color_blind_mode", &"color_blind_mode", &"deuteranopia")
+	_set_setting("reduced_motion", &"reduced_motion", true)
+	await _frames(2)
+	_set_setting("high_contrast_mode", &"high_contrast", false)
+	_set_setting("color_blind_mode", &"color_blind_mode", &"off")
+	_set_setting("reduced_motion", &"reduced_motion", false)
+	_check_no_errors("while drawing the markers under every look")
+
+	# Restart keeps them; Settings carries them; another level drops them.
+	board.call("restart_level")
+	await _frames(1)
+	_check(board.call("mistakes_shown"), "Restart keeps the markers")
+	var resume: Dictionary = board.call("get_resume_state")
+	_check(resume.get("mistakes") is Array and not (resume["mistakes"] as Array).is_empty(), "the Settings round trip carries them")
+	var again: Control = _make_board({"level_number": _detail, "resume": resume})
+	await _frames(3)
+	_check(again.call("mistakes_shown"), "a resumed board marks them again")
+	await _free_board(again)
+	var next: int = _detail + 1 if _levels.call("has_level", _detail + 1) else -1
+	if next > 0:
+		board.call("load_level", next, false)
+		await _frames(1)
+		_check(not board.call("mistakes_shown") and not toggle.visible, "loading another level drops them and hides the toggle")
+	await _free_board(board)
+
+	# Markers of a later turn wait for that turn; junk is ignored.
+	var later: Control = _make_board({"level_number": _detail, "mistakes": [
+		{"turn": 2, "cells": [[0, 0]], "kind": "wall", "text": "Last attempt: test."},
+		"junk", {"cells": "x"}, {"turn": 1, "cells": [["a", 1]]}]})
+	await _frames(3)
+	_check((later.call("get_mistake_markers") as Array).is_empty(), "a turn-2 marker is not shown on turn 1")
+	_check((later.call("get_mistake_markers", 2) as Array).size() == 1, "it is there for turn 2; junk entries are dropped")
+	await _free_board(later)
+	var plain: Control = _make_board({"level_number": _detail})
+	await _frames(3)
+	var plain_toggle: Button = plain.get_node("HUD").get("mistakes_button")
+	_check(not plain.call("mistakes_shown") and not plain_toggle.visible, "a plain start has no markers and no toggle")
+	await _free_board(plain)
+	_check_no_errors("with mistake markers")
+
+
+# ----------------------------------------------------------------------------
+# Cursor ring and crystal effects (style spec 5.2, spec 4 and 6)
+# ----------------------------------------------------------------------------
+
+func _test_cursor_ring() -> void:
+	print("")
+	print("--- level %d: keyboard cursor ring width ---" % _detail)
+	var board: Control = _make_board({"level_number": _detail})
+	await _frames(3)
+	board.call("close_dialog")
+	_check(is_equal_approx(board.call("cursor_ring_width"), float(UiStyle.BORDER_FOCUS)), "the cursor ring is UiStyle.BORDER_FOCUS (%d px)" % UiStyle.BORDER_FOCUS)
+	_set_setting("high_contrast_mode", &"high_contrast", true)
+	await _frames(2)
+	_check(is_equal_approx(board.call("cursor_ring_width"), float(UiStyle.BORDER_FOCUS_HIGH_CONTRAST)), "high contrast: the cursor ring is %d px" % UiStyle.BORDER_FOCUS_HIGH_CONTRAST)
+	_check(UiStyle.BORDER_FOCUS_HIGH_CONTRAST == 4 and UiStyle.BORDER_FOCUS == 3, "the focus widths are 3 and 4 px")
+	_set_setting("high_contrast_mode", &"high_contrast", false)
+	await _frames(2)
+	_check(is_equal_approx(board.call("cursor_ring_width"), 3.0), "back to 3 px")
+	_check_no_errors("with the cursor ring")
+	await _free_board(board)
+
+
+## Plays level `n`'s stored solution with skipped replays until the session
+## ends or a turn is perfect (when `stop_at_perfect`). Returns the board.
+func _play_solution(n: int, stop_at_perfect: bool) -> Control:
+	var board: Control = _make_board({"level_number": n})
+	await _frames(3)
+	var session: GameSession = _session_of(board)
+	var guard: int = 0
+	while session != null and not session.is_finished and guard < 120:
+		guard += 1
+		if not board.call("play_solution_step") or not board.call("start_pulse"):
+			break
+		board.call("skip_replay")
+		if stop_at_perfect and session.last_result != null and session.last_result.perfect:
+			break
+	return board
+
+
+func _first_level_with_perfect_turn() -> int:
+	var count: int = _levels.call("get_level_count")
+	for n: int in range(1, count + 1):
+		if not _levels.call("has_level", n):
+			continue
+		var level: LevelData = _levels.call("load_level", n)
+		var session: GameSession = GameSession.create(level)
+		while not session.is_finished:
+			if not session.apply_actions(session.solution_actions_for_current_turn()):
+				break
+			var result: TurnResult = session.resolve_pulse()
+			if result == null:
+				break
+			if result.perfect and not session.is_finished:
+				return n
+	return 0
+
+
+func _test_crystal_accessibility() -> void:
+	print("")
+	print("--- crystal effects: reduced motion and high contrast ---")
+	var perfect_level: int = _first_level_with_perfect_turn()
+	_check(perfect_level > 0, "a level has a perfect turn before its end (level %d)" % perfect_level)
+	if perfect_level > 0:
+		var board: Control = await _play_solution(perfect_level, true)
+		var state: Dictionary = board.call("get_crystal_state")
+		_check(state.get("mode") == &"perfect", "level %d: a perfect turn starts the crystal flood" % perfect_level)
+		await _frames(5)
+		state = board.call("get_crystal_state")
+		_check(state.get("mode") == &"perfect" and float(state.get("flood_alpha", 0.0)) > 0.0, "the grid floods with light (%s)" % str(state))
+		_check(not bool(state.get("reduced", true)) and not bool(state.get("high_contrast", true)), "the flood was started with normal settings")
+		var particles: Node = board.get_node("ParticleLayer")
+		_check(int(particles.call("effect_count")) > 0, "particles crystallize where they were collected")
+		# Settings changed while the flood shows restyle it at once.
+		_set_setting("reduced_motion", &"reduced_motion", true)
+		state = board.call("get_crystal_state")
+		_check(bool(state.get("reduced", false)) and is_zero_approx(float(state.get("flood_alpha", 1.0))) and float(state.get("facet_alpha", 0.0)) > 0.0,
+			"reduced motion switched on mid-flood: static facets, no light (%s)" % str(state))
+		_set_setting("reduced_motion", &"reduced_motion", false)
+		_set_setting("high_contrast_mode", &"high_contrast", true)
+		state = board.call("get_crystal_state")
+		_check(bool(state.get("high_contrast", false)) and is_zero_approx(float(state.get("flood_alpha", 1.0))) and state.get("color") == UiStyle.color(&"status.good"),
+			"high contrast switched on mid-flood: no glow, the high-contrast colour (%s)" % str(state))
+		_set_setting("high_contrast_mode", &"high_contrast", false)
+		# Deuteranopia overrides status.good (UiStyle.COLOR_BLIND_OVERRIDES);
+		# tritanopia does not, so it could not show a restyle.
+		var normal_good: Color = UiStyle.color(&"status.good")
+		state = board.call("get_crystal_state")
+		_check(state.get("color") == normal_good, "the flood starts in the normal status.good (%s)" % str(state.get("color")))
+		_set_setting("color_blind_mode", &"color_blind_mode", &"deuteranopia")
+		state = board.call("get_crystal_state")
+		var cb_good: Color = UiStyle.color(&"status.good")
+		_check(cb_good != normal_good and state.get("color") == cb_good and not bool(state.get("high_contrast", true)),
+			"deuteranopia switched on mid-flood: the flood takes its colour (%s, normal %s)" % [str(state.get("color")), str(normal_good)])
+		_set_setting("color_blind_mode", &"color_blind_mode", &"off")
+		await _free_board(board)
+
+		_set_setting("reduced_motion", &"reduced_motion", true)
+		board = await _play_solution(perfect_level, true)
+		state = board.call("get_crystal_state")
+		_check(state.get("mode") == &"perfect" and bool(state.get("reduced", false)), "reduced motion: the perfect turn still crystallizes")
+		_check(is_equal_approx(float(state.get("progress", 0.0)), 1.0) and is_zero_approx(float(state.get("flood_alpha", 1.0))), "reduced motion: no wave and no flash of light (%s)" % str(state))
+		await _free_board(board)
+		_set_setting("reduced_motion", &"reduced_motion", false)
+
+		_set_setting("high_contrast_mode", &"high_contrast", true)
+		board = await _play_solution(perfect_level, true)
+		state = board.call("get_crystal_state")
+		_check(state.get("mode") == &"perfect" and is_zero_approx(float(state.get("flood_alpha", 1.0))) and float(state.get("facet_alpha", 0.0)) > 0.0, "high contrast: facets without glow (%s)" % str(state))
+		await _free_board(board)
+		_set_setting("high_contrast_mode", &"high_contrast", false)
+
+	var finale: int = 25
+	if _levels.call("has_level", finale):
+		_set_setting("reduced_motion", &"reduced_motion", true)
+		var board: Control = await _play_solution(finale, false)
+		var session: GameSession = _session_of(board)
+		if session.outcome == GameTypes.OUTCOME_WIN:
+			var state: Dictionary = board.call("get_crystal_state")
+			_check(state.get("mode") == &"finale" and is_equal_approx(float(state.get("progress", 0.0)), 1.0), "reduced motion: the finale is crystallized at once (%s)" % str(state))
+			_check(is_zero_approx(float(state.get("flood_alpha", 1.0))), "reduced motion: the finale has no light")
+			await _frames(10)
+			state = board.call("get_crystal_state")
+			_check(state.get("mode") == &"finale", "reduced motion: the finale holds")
+		else:
+			_check(false, "level %d: the stored solution wins" % finale)
+		await _free_board(board)
+		_set_setting("reduced_motion", &"reduced_motion", false)
+		_set_setting("high_contrast_mode", &"high_contrast", true)
+		board = await _play_solution(finale, false)
+		var hc_state: Dictionary = board.call("get_crystal_state")
+		_check(hc_state.get("mode") == &"finale" and bool(hc_state.get("high_contrast", false)), "high contrast: the finale crystallizes")
+		await _frames(30)
+		hc_state = board.call("get_crystal_state")
+		_check(is_zero_approx(float(hc_state.get("flood_alpha", 1.0))) and float(hc_state.get("facet_alpha", 0.0)) > 0.0, "high contrast: the finale has no glow (%s)" % str(hc_state))
+		await _free_board(board)
+		_set_setting("high_contrast_mode", &"high_contrast", false)
+	await _frames(2)
+	_check_no_errors("with the crystal effects")
+
+
+## The first level whose stored solution has a Divider split into two or
+## more fragments: [level, turn], or [0, 0].
+func _first_divider_split() -> Array[int]:
+	var count: int = _levels.call("get_level_count")
+	for n: int in range(1, count + 1):
+		if not _levels.call("has_level", n):
+			continue
+		var level: LevelData = _levels.call("load_level", n)
+		var session: GameSession = GameSession.create(level)
+		while not session.is_finished:
+			var turn: int = session.turn_index
+			if not session.apply_actions(session.solution_actions_for_current_turn()):
+				break
+			var result: TurnResult = session.resolve_pulse()
+			if result == null:
+				break
+			if not _split_events(result).is_empty():
+				return [n, turn]
+	return [0, 0]
+
+
+## The fragment actions with two or more outputs in `result`, each as
+## {outputs: [snapshots], ids: [int], input_type: int}. input_type is the
+## type of the particle that was split, followed through the turn's events
+## (its spawn, then every operator output that carried its id); -1 when it
+## cannot be found.
+func _split_events(result: TurnResult) -> Array[Dictionary]:
+	var found: Array[Dictionary] = []
+	var types: Dictionary = {}
+	for step: Array in result.steps:
+		for event: Dictionary in step:
+			if event["t"] == &"spawn":
+				types[int(event["id"])] = int(event["type"])
+				continue
+			if event["t"] != &"operate":
+				continue
+			var actions: Array = event["actions"]
+			var snapshots: Array = event["outputs"]
+			for action: Dictionary in actions:
+				var ids: Array = action["outputs"]
+				var inputs: Array = action["inputs"]
+				if action["kind"] != GameTypes.KIND_FRAGMENT or ids.size() < 2:
+					continue
+				var outputs: Array = []
+				for snapshot: Dictionary in snapshots:
+					if ids.has(snapshot["id"]):
+						outputs.append(snapshot)
+				var input_type: int = int(types.get(int(inputs[0]), -1)) if inputs.size() == 1 else -1
+				found.append({"outputs": outputs, "ids": ids, "input_type": input_type})
+			for snapshot: Dictionary in snapshots:
+				types[int(snapshot["id"])] = int(snapshot["type"])
+	return found
+
+
+## Plays level `n` with skipped replays up to the start of `turn`, then
+## applies its solution step. Returns the board.
+func _board_at_turn(n: int, turn: int) -> Control:
+	var board: Control = _make_board({"level_number": n})
+	await _frames(3)
+	var session: GameSession = _session_of(board)
+	while session != null and not session.is_finished and session.turn_index < turn:
+		if not board.call("play_solution_step") or not board.call("start_pulse"):
+			break
+		board.call("skip_replay")
+	board.call("play_solution_step")
+	return board
+
+
+## Divider split on the real board (spec 4 "Fragment"): EFFECT_FRAGMENT
+## plays with a crystal in the input's colour and one shard colour per
+## fragment, the fragments are crystallized and hidden while the crystal
+## forms, and they show before the next step. Nothing of it under reduced
+## motion.
+func _test_divider_split() -> void:
+	print("")
+	print("--- Divider split: crystallize, then shatter ---")
+	var found: Array[int] = _first_divider_split()
+	var n: int = found[0]
+	var turn: int = found[1]
+	_check(n > 0, "a level's stored solution splits a particle with the Divider (level %d, turn %d)" % [n, turn + 1])
+	if n == 0:
+		return
+	var board: Control = await _board_at_turn(n, turn)
+	var session: GameSession = _session_of(board)
+	board.call("set_cascade_speed", 1.0)
+	_check(board.call("start_pulse"), "level %d turn %d: start_pulse()" % [n, turn + 1])
+	var splits: Array[Dictionary] = _split_events(session.last_result)
+	var layer: Node = board.get_node("ParticleLayer")
+	var effect: Dictionary = {}
+	var deadline: int = Time.get_ticks_msec() + 20000
+	while board.call("is_replaying") and Time.get_ticks_msec() < deadline:
+		await process_frame
+		var playing: Array[Dictionary] = layer.call("effects_of", ParticleSpawner.EFFECT_FRAGMENT)
+		if not playing.is_empty():
+			effect = playing[0]
+			break
+	_check(not effect.is_empty(), "EFFECT_FRAGMENT plays on the Divider split")
+	if not effect.is_empty() and not splits.is_empty():
+		var split: Dictionary = splits[0]
+		var outputs: Array = split["outputs"]
+		var ids: Array = split["ids"]
+		var wanted: Array[Color] = []
+		var distinct: Dictionary = {}
+		for snapshot: Dictionary in outputs:
+			var color: Color = ThemePalette.particle_color(int(snapshot["type"]))
+			wanted.append(color)
+			distinct[color] = true
+		var colors: Array = effect.get("colors", [])
+		_check(colors == wanted, "each shard takes its fragment's own colour (%s, wanted %s)" % [str(colors), str(wanted)])
+		_check(distinct.size() >= 2, "the odd output changed type, so the shards differ in colour")
+		var input_type: int = int(split["input_type"])
+		var input_color: Color = ThemePalette.particle_color(input_type) if input_type >= 0 else Color(0, 0, 0, 0)
+		_check(input_type >= 0 and effect.get("color") == input_color,
+			"the crystal is in the input particle's colour (type %d: %s, drawn %s)" % [input_type, str(input_color), str(effect.get("color"))])
+		var crystal_part: float = float(effect.get("split", 0.0))
+		_check(crystal_part > 0.0 and crystal_part < 1.0, "the crystal forms before it shatters (split %.2f)" % crystal_part)
+		var form_seconds: float = board.call("fragment_form_seconds")
+		var step_left: float = float(board.get("_step_seconds")) * (1.0 - float(board.get("MOVE_FRACTION")))
+		_check(form_seconds > 0.0 and form_seconds < step_left, "the crystal phase fits in the step (%.3f s of %.3f s)" % [form_seconds, step_left])
+		var crystallized: bool = true
+		var hidden: bool = true
+		for id: Variant in ids:
+			var fragment: Node2D = layer.call("get_particle", int(id))
+			if fragment == null:
+				crystallized = false
+				continue
+			crystallized = crystallized and bool(fragment.call("is_crystallized"))
+			hidden = hidden and not fragment.visible
+		_check(crystallized, "the fragments are crystallized")
+		# Sampled on the first frame the effect plays, so the crystal must
+		# still be forming; otherwise the hidden check below would prove nothing.
+		var still_forming: bool = float(effect.get("age", 1.0)) < crystal_part * float(effect.get("dur", 0.0))
+		_check(still_forming, "the crystal is still forming when the fragments are sampled (age %.3f of %.3f s)" % [float(effect.get("age", -1.0)), crystal_part * float(effect.get("dur", 0.0))])
+		_check(still_forming and hidden, "the fragments are hidden while the crystal forms (hidden %s)" % hidden)
+		var step_now: int = board.get("_replay_step")
+		var shown: bool = false
+		deadline = Time.get_ticks_msec() + 5000
+		while board.call("is_replaying") and int(board.get("_replay_step")) == step_now and Time.get_ticks_msec() < deadline:
+			var all_visible: bool = true
+			for id: Variant in ids:
+				var fragment: Node2D = layer.call("get_particle", int(id))
+				if fragment != null and not fragment.visible:
+					all_visible = false
+			if all_visible:
+				shown = true
+				break
+			await process_frame
+		_check(shown, "the fragments appear within the split's step")
+	board.call("skip_replay")
+	await _free_board(board)
+
+	_set_setting("reduced_motion", &"reduced_motion", true)
+	board = await _board_at_turn(n, turn)
+	board.call("set_cascade_speed", 1.0)
+	board.call("start_pulse")
+	layer = board.get_node("ParticleLayer")
+	var any_effect: bool = false
+	var any_crystal: bool = false
+	var any_hidden: bool = false
+	deadline = Time.get_ticks_msec() + 20000
+	while board.call("is_replaying") and Time.get_ticks_msec() < deadline:
+		var playing: Array[Dictionary] = layer.call("effects_of", ParticleSpawner.EFFECT_FRAGMENT)
+		any_effect = any_effect or not playing.is_empty()
+		for particle: Node2D in layer.call("all_particles"):
+			any_crystal = any_crystal or bool(particle.call("is_crystallized"))
+			any_hidden = any_hidden or not particle.visible
+		await process_frame
+	_check(not any_effect and not any_crystal and not any_hidden, "reduced motion: no split effect, no crystals, no hidden fragments")
+	board.call("skip_replay")
+	await _free_board(board)
+	_set_setting("reduced_motion", &"reduced_motion", false)
+	await _frames(2)
+	_check_no_errors("with the Divider split")
+
+
+## A source cell, and then a collector cell, with particles on it still
+## describes what the cell does (GridCell.describe_role()) next to the
+## particle info (spec 14.1).
+func _test_particle_cell_descriptions() -> void:
+	print("")
+	print("--- level %d: a cell with particles keeps its role ---" % _detail)
+	var board: Control = _make_board({"level_number": _detail})
+	await _frames(3)
+	var session: GameSession = _session_of(board)
+	board.call("set_cascade_speed", 1.0)
+	board.call("play_solution_step")
+	board.call("start_pulse")
+	var layer: Node = board.get_node("ParticleLayer")
+	var seen: bool = false
+	var good: bool = true
+	var example: String = ""
+	var deadline: int = Time.get_ticks_msec() + 5000
+	while board.call("is_replaying") and Time.get_ticks_msec() < deadline and not seen:
+		for source: LevelData.SourceDef in session.grid.sources:
+			var here: Array = layer.call("particles_in_cell", source.pos)
+			if here.is_empty():
+				continue
+			seen = true
+			var cell: Control = _grid_cell(board, source.pos)
+			var role: String = cell.call("describe_role")
+			var text: String = cell.accessibility_description
+			example = text
+			var first: Node2D = here[0]
+			good = good and not role.is_empty() and text.contains(role) and String(cell.accessibility_name).contains(String(first.call("describe")))
+			if here.size() > 1:
+				var last: Node2D = here[here.size() - 1]
+				good = good and text.contains(String(last.call("describe")))
+		await process_frame
+	_check(seen, "a particle sits on a source cell during the replay")
+	_check(seen and good, "the source cell's description keeps its role and names the particles ('%s')" % example)
+	# A collector with a particle on it: its role (what it collects and the
+	# delivered count) stays next to the particle info. A particle is usually
+	# collected in the step it lands, before the per-step refresh of the cell
+	# texts, so the cell's texts are rebuilt (_update_cell_a11y) on the frame
+	# a particle is seen on it.
+	var seen_collector: bool = false
+	var collector_good: bool = false
+	var collector_text: String = ""
+	deadline = Time.get_ticks_msec() + 10000
+	while board.call("is_replaying") and Time.get_ticks_msec() < deadline and not collector_good:
+		for collector: LevelData.CollectorDef in session.grid.collectors:
+			var here: Array = layer.call("particles_in_cell", collector.pos)
+			if here.is_empty():
+				continue
+			seen_collector = true
+			var cell: Control = _grid_cell(board, collector.pos)
+			var first: Node2D = here[0]
+			board.call("_update_cell_a11y", collector.pos)
+			var role: String = cell.call("describe_role")
+			collector_text = cell.accessibility_description
+			collector_good = (String(cell.accessibility_name).contains(String(first.call("describe")))
+				and role.begins_with("Collects ") and collector_text.contains(role))
+			break
+		await process_frame
+	_check(seen_collector, "a particle sits on a collector cell during the replay")
+	_check(collector_good, "the collector cell names its particle and its description keeps its role ('%s')" % collector_text)
+	board.call("skip_replay")
+	await _free_board(board)
+
+
 func _test_missing_level() -> void:
 	print("")
 	print("--- a level that does not exist ---")
@@ -966,8 +1674,18 @@ func _test_failed_outcomes() -> void:
 		board.call("skip_replay")
 		_check(session.outcome == wanted and board.call("is_ending"), "level %d: forced %s ends the level" % [n, wanted])
 		var label: Label = board.get_node("Flash/FlashLabel") as Label
-		var banner: String = "SYSTEM BREACH" if wanted == GameTypes.OUTCOME_OVERLOAD else "STASIS"
+		var banner: String = "CHAOS REACHED OVERLORD" if wanted == GameTypes.OUTCOME_OVERLOAD else "ORDER FELL INTO BASIS"
 		_check(board.get_node("Flash").visible and label.text == banner, "level %d: the '%s' flash is shown" % [n, banner])
+		# The banner is a clause, never the bare name, and it fits the window.
+		var plate_rect: Rect2 = label.get_global_rect()
+		_check(Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(plate_rect), "level %d: the flash plate is on screen (%s)" % [n, plate_rect])
+		# The spoken reason of an unfinished level is one sentence: only its
+		# first letter is made a capital, names and hyphens stay as written.
+		var reason: String = board.call("_incomplete_reason", {
+			"zones": [{"met": false, "zone_index": 0, "delivered": 0, "required": 3}],
+			"missing_required_combos": [&"fragment_gather_resolve"],
+		})
+		_check(reason == "Collector 1 got 0 of 3, combo Fragment-Gather-Resolve was not triggered, chaos ended outside the Equilibrium zone.", "level %d: the reason is a plain sentence ('%s')" % [n, reason])
 		_check(_saves.call("get_stars", n) == stars_before and _saves.call("get_best_score", n) == best_before, "level %d: a failure is not recorded" % n)
 		# The banner ends on its own and the board moves on.
 		var deadline: int = Time.get_ticks_msec() + 5000
@@ -1061,6 +1779,15 @@ func _walk_tutorial(n: int, reduced: bool) -> void:
 			problems.append("step %d has no caption" % (i + 1))
 		if not state["demo_ok"]:
 			problems.append("step %d: the demo did not play as written" % (i + 1))
+		# The step progress: "Step i of n" and one pip per step, by state.
+		if state["progress_text"] != "Step %d of %d" % [i + 1, steps]:
+			problems.append("step %d: the progress reads '%s'" % [i + 1, state["progress_text"]])
+		var pip_states: Array = state["pips"]
+		var wanted_pips: Array = []
+		for p: int in steps:
+			wanted_pips.append(&"current" if p == i else (&"done" if p < i else &"upcoming"))
+		if pip_states != wanted_pips:
+			problems.append("step %d: the pips are %s" % [i + 1, pip_states])
 		if kind == &"point" and not state["highlighted"]:
 			problems.append("step %d: '%s' is not highlighted" % [i + 1, state["point"]])
 		if reduced:
@@ -1118,6 +1845,7 @@ func _test_tutorial_controls(n: int) -> void:
 	_check(not state["animating"] and state["cue_shown"], "step 1 finishes animating on its own, with both caption parts")
 	await _frames(20)
 	_check(player.call("is_open") and player.call("step_index") == 0, "it never moves on by itself")
+	await _test_step_progress(player, steps)
 
 	# Arrows and W A S D.
 	_key(KEY_RIGHT)
@@ -1149,8 +1877,8 @@ func _test_tutorial_controls(n: int) -> void:
 	_bindings.rebind(KeyBindings.MOVE_LEFT, KEY_J)
 	_bindings.rebind(KeyBindings.ACCEPT, KEY_E)
 	await _frames(1)
-	_check(back_button.text == "Back (%s)" % KeyBindings.display_label(KEY_J), "the Back button names the new key ('%s')" % back_button.text)
-	_check(next_button.text.ends_with("(%s)" % KeyBindings.display_label(KEY_E)), "the Next button names the new Confirm key ('%s')" % next_button.text)
+	_check(back_button.text == "Back" and Keycap.key_of(back_button) == KeyBindings.display_label(KEY_J), "the Back button keycap shows the new key ('%s')" % Keycap.key_of(back_button))
+	_check(Keycap.key_of(next_button) == KeyBindings.display_label(KEY_E), "the Next button keycap shows the new Confirm key ('%s')" % Keycap.key_of(next_button))
 	_key(KEY_D)
 	_check(player.call("step_index") == 0, "D no longer moves on")
 	_key(KEY_L)
@@ -1162,7 +1890,7 @@ func _test_tutorial_controls(n: int) -> void:
 	_check(player.call("step_index") == 0, "the arrow keys always work")
 	_bindings.reset_all()
 	await _frames(1)
-	_check(back_button.text == "Back (%s)" % KeyBindings.label(KeyBindings.MOVE_LEFT), "after a reset the Back button names the default key again ('%s')" % back_button.text)
+	_check(back_button.text == "Back" and Keycap.key_of(back_button) == KeyBindings.label(KeyBindings.MOVE_LEFT), "after a reset the Back button keycap shows the default key again ('%s')" % Keycap.key_of(back_button))
 
 	# Pointer and touch.
 	player.call("finish_animation")
@@ -1207,6 +1935,69 @@ func _test_tutorial_controls(n: int) -> void:
 	await _free_board(board)
 
 
+## The step progress: centred in the panel under the picture and above the
+## buttons, pips that can be clicked, tabbed to and are announced.
+func _test_step_progress(player: Control, steps: int) -> void:
+	var progress: Control = player.call("get_progress") as Control
+	var panel: Control = player.get_node("Panel") as Control
+	var stage: Control = player.call("get_stage") as Control
+	var next_button: Button = _tutorial_button(player, "NextButton")
+	_check(progress != null and progress.is_visible_in_tree(), "the step progress is shown")
+	if progress == null:
+		return
+	var pips: Array[Button] = progress.call("pips")
+	_check(pips.size() == steps, "one pip per step (%d of %d)" % [pips.size(), steps])
+	var box: Rect2 = progress.get_global_rect()
+	var panel_box: Rect2 = panel.get_global_rect()
+	var stage_box: Rect2 = stage.get_global_rect()
+	var label_box: Rect2 = (progress.call("label") as Control).get_global_rect()
+	# Everything it shows, pips and text, as one rectangle.
+	var shown: Rect2 = label_box
+	for pip: Button in pips:
+		shown = shown.merge(pip.get_global_rect())
+	_check(absf(shown.get_center().x - panel_box.get_center().x) <= 3.0,
+		"the pips and 'Step 1 of %d' are centred in the panel (%.1f, panel %.1f)" % [steps, shown.get_center().x, panel_box.get_center().x])
+	_check(box.position.y >= stage_box.end.y - 0.5 and box.end.y <= next_button.get_global_rect().position.y + 0.5,
+		"it sits under the picture and above the buttons")
+	_check(progress.call("text") == "Step 1 of %d" % steps, "it reads 'Step 1 of %d' (%s)" % [steps, progress.call("text")])
+	if pips.is_empty():
+		return
+	_check(pips[0].size.x >= 43.5 and pips[0].size.y >= 43.5,
+		"every pip is a touch target (%s)" % pips[0].size)
+	_check(pips[0].accessibility_name == "Step 1 of %d" % steps and not pips[0].accessibility_description.is_empty(),
+		"a pip reads as its step for screen readers (%s / %s)" % [pips[0].accessibility_name, pips[0].accessibility_description])
+	if steps < 2:
+		return
+	var spoken: PackedStringArray = PackedStringArray()
+	var listener: Callable = func(text: String) -> void: spoken.append(text)
+	_events.connect("announce", listener)
+	# A click on the last pip shows the last step.
+	_click(pips[steps - 1].get_global_rect().get_center())
+	await _frames(1)
+	_check(player.call("step_index") == steps - 1, "a click on the last pip shows the last step")
+	_check(player.call("state")["pips"][steps - 1] == &"current" and player.call("state")["pips"][0] == &"done",
+		"the pips follow (%s)" % [player.call("state")["pips"]])
+	# Tab from the Next button reaches the first pip, which is announced;
+	# Confirm on it shows step 1.
+	next_button.grab_focus()
+	spoken.clear()
+	_key(KEY_TAB)
+	await _frames(1)
+	_check(root.gui_get_focus_owner() == pips[0], "Tab from Next goes to the first pip (%s)" % root.gui_get_focus_owner())
+	var heard: String = spoken[spoken.size() - 1] if not spoken.is_empty() else ""
+	_check(heard.begins_with("Step 1 of %d, done." % steps) and heard.contains(KeyBindings.keys_text(KeyBindings.ACCEPT)),
+		"a focused pip is announced with the Confirm key ('%s')" % heard)
+	_key(KEY_ENTER)
+	await _frames(1)
+	_check(player.call("step_index") == 0 and root.gui_get_focus_owner() == pips[0], "Confirm on the pip shows step 1 and the focus stays on it")
+	_key(KEY_TAB, true)
+	await _frames(1)
+	_check(root.gui_get_focus_owner() == next_button, "Shift+Tab from the first pip goes back to Next")
+	_events.disconnect("announce", listener)
+	player.call("finish_animation")
+	await _frames(1)
+
+
 func _test_tutorial_reopen(n: int) -> void:
 	print("")
 	print("--- level %d: tutorial reopened, not shown on restart or resume ---" % n)
@@ -1217,11 +2008,12 @@ func _test_tutorial_reopen(n: int) -> void:
 	player.call("skip")
 	_check(not board.call("is_dialog_open"), "skipped")
 	_key(KEY_H)
-	var reopen: Button = board.find_child("TutorialButton", true, false) as Button
-	_check(board.call("is_dialog_open") and reopen != null and reopen.is_visible_in_tree(), "the Hint panel offers the tutorial again")
+	await _frames(1)
+	var reopen: Button = board.find_child("HintTutorialButton", true, false) as Button
+	_check(board.call("is_hint_visible") and reopen != null and reopen.is_visible_in_tree(), "the hint chip offers the tutorial again")
 	if reopen != null:
 		_click(reopen.get_global_rect().get_center())
-	_check(board.call("is_tutorial_open") and player.call("step_index") == 0, "Show tutorial opens it at step 1")
+	_check(board.call("is_tutorial_open") and player.call("step_index") == 0 and not board.call("is_hint_visible"), "Tutorial opens it at step 1 and hides the hint")
 	player.call("skip")
 	_check(board.call("open_tutorial", steps - 1) and player.call("step_index") == steps - 1, "open_tutorial(step) opens it on that step")
 	player.call("next")
@@ -1276,7 +2068,7 @@ func _test_tutorial_large_text(n: int) -> void:
 			problems.append("step %d: the panel %s leaves the screen %s" % [i + 1, box, screen])
 		if box.end.x > hud_panel.get_global_rect().position.x + 0.5:
 			problems.append("step %d: the panel covers the HUD" % (i + 1))
-		for node_name: String in ["SkipButton", "BackButton", "ReplayButton", "NextButton", "Caption", "Stage"]:
+		for node_name: String in ["SkipButton", "BackButton", "ReplayButton", "NextButton", "Caption", "Stage", "StepProgress", "StepLabel", "Pip1"]:
 			var part: Control = player.find_child(node_name, true, false) as Control
 			if part == null or not _inside(part.get_global_rect(), box):
 				problems.append("step %d: %s is outside the panel" % [i + 1, node_name])

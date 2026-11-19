@@ -134,7 +134,7 @@ func test_sound_table_matches_the_synth() -> void:
 
 
 func test_buses_are_created_and_master_is_left_alone() -> void:
-	for bus: StringName in [&"SFX", &"Music"]:
+	for bus: StringName in [&"SFX", &"Music", &"Reverb", &"MusicC", &"MusicF"]:
 		var existing: int = AudioServer.get_bus_index(bus)
 		if existing > 0:
 			AudioServer.remove_bus(existing)
@@ -142,10 +142,17 @@ func test_buses_are_created_and_master_is_left_alone() -> void:
 	var master_db: float = AudioServer.get_bus_volume_db(0)
 
 	var audio: AudioManagerScript = _make()
-	for bus: StringName in [&"SFX", &"Music"]:
+	# Spec 15.13: SFX and Music go through the Reverb bus to Master, and the
+	# two music keys through Music. Every send goes to a bus on the left.
+	var sends: Dictionary[StringName, StringName] = {
+		&"Reverb": &"Master", &"SFX": &"Reverb", &"Music": &"Reverb",
+		&"MusicC": &"Music", &"MusicF": &"Music",
+	}
+	for bus: StringName in sends:
 		var index: int = AudioServer.get_bus_index(bus)
 		assert_true(index > 0, "%s bus exists" % bus)
-		assert_eq(AudioServer.get_bus_send(index), &"Master", "%s sends to Master" % bus)
+		assert_eq(AudioServer.get_bus_send(index), sends[bus], "%s sends to %s" % [bus, sends[bus]])
+		assert_true(AudioServer.get_bus_index(sends[bus]) < index, "%s sends to a bus on its left" % bus)
 		assert_false(AudioServer.is_bus_mute(index), "%s is not muted" % bus)
 	var bus_count: int = AudioServer.bus_count
 
@@ -172,7 +179,7 @@ func test_buses_are_created_and_master_is_left_alone() -> void:
 			continue
 		if player.bus == &"SFX":
 			sfx_players += 1
-		elif player.bus == &"Music":
+		elif player.bus in [&"Music", &"MusicC", &"MusicF"]:
 			music_players += 1
 	assert_eq(sfx_players, AudioManagerScript.POOL_SIZE)
 	assert_eq(music_players, AudioSynth.MUSIC_LAYERS.size())
@@ -609,9 +616,10 @@ func test_replaying_a_real_turn() -> void:
 	assert_eq(_plays(audio, &"perfect_turn"), 1)
 	assert_eq(session.outcome, GameTypes.OUTCOME_WIN)
 	_events.emit_signal(&"level_finished", session.get_summary())
-	assert_eq(_plays(audio, &"level_complete"), 0, "waits for the perfect-turn chord")
+	assert_eq(_plays(audio, &"level_complete_1"), 0, "waits for the perfect-turn chord")
 	_advance(audio, 800)
-	assert_eq(_plays(audio, &"level_complete"), 1)
+	assert_eq(_plays(audio, &"level_complete_1"), 1, "level 1: the World 1 phrase")
+	assert_eq(_plays(audio, &"level_complete"), 0)
 	assert_eq(_plays(audio, &"level_failed"), 0)
 
 
@@ -803,18 +811,18 @@ func test_level_finished_outcomes() -> void:
 	summary["outcome"] = GameTypes.OUTCOME_WIN
 	summary["near_miss_bonus"] = 0
 	_events.emit_signal(&"level_finished", summary)
-	assert_eq(_plays(audio, &"level_complete"), 1, "at once when no chord is in the way")
+	assert_eq(_plays(audio, &"level_complete_1"), 1, "at once when no chord is in the way")
 	assert_eq(_plays(audio, &"near_miss"), 0)
 	_advance(audio, 5000)
 
 	summary["near_miss_bonus"] = GameTypes.NEAR_MISS_BONUS
 	_events.emit_signal(&"level_finished", summary)
 	assert_eq(_plays(audio, &"near_miss"), 1, "the sting comes first")
-	assert_eq(_plays(audio, &"level_complete"), 1)
+	assert_eq(_plays(audio, &"level_complete_1"), 1)
 	_advance(audio, 400)
-	assert_eq(_plays(audio, &"level_complete"), 1)
+	assert_eq(_plays(audio, &"level_complete_1"), 1)
 	_advance(audio, 500)
-	assert_eq(_plays(audio, &"level_complete"), 2, "the phrase follows the sting")
+	assert_eq(_plays(audio, &"level_complete_1"), 2, "the phrase follows the sting")
 	_advance(audio, 5000)
 
 	summary["outcome"] = GameTypes.OUTCOME_OVERLOAD
@@ -843,6 +851,32 @@ func test_level_finished_outcomes() -> void:
 	_events.emit_signal(&"level_finished", summary)
 	_advance(audio, 5000)
 	assert_eq(_total_plays(audio), plays)
+
+
+func test_level_complete_phrase_matches_the_world() -> void:
+	var audio: AudioManagerScript = _make()
+	# From the summary: "world" first, then "level_number".
+	for n: int in range(1, 26):
+		var world: int = GameTypes.world_of(n)
+		var expected: StringName = StringName("level_complete_%d" % world)
+		assert_eq(audio.level_complete_sound({"level_number": n}), expected, "level %d" % n)
+		assert_eq(audio.level_complete_sound({"world": world, "level_number": 99}), expected, "world %d wins" % world)
+	assert_eq(audio.level_complete_sound({}), &"level_complete", "unknown world: the neutral phrase")
+	assert_eq(audio.level_complete_sound({"level_number": "x", "world": 9}), &"level_complete")
+	# Without either, the level level_started reported.
+	var session: GameSession = make_session({"number": 17})
+	_events.emit_signal(&"level_started", session)
+	assert_eq(audio.level_complete_sound({}), &"level_complete_4", "level 17 is in World 4")
+	_events.emit_signal(&"level_started", null)
+	assert_eq(audio.level_complete_sound({}), &"level_complete")
+	# Through the event: each world's win plays its own phrase, once.
+	for world: int in range(1, 6):
+		_advance(audio, 5000)
+		_events.emit_signal(&"level_finished", {"outcome": &"win", "near_miss_bonus": 0, "level_number": world * 5})
+		for other: int in range(1, 6):
+			assert_eq(_plays(audio, StringName("level_complete_%d" % other)), 1 if other <= world else 0,
+					"after the World %d win: phrase %d" % [world, other])
+	assert_eq(_plays(audio, &"level_complete"), 0)
 
 
 func test_a_new_level_drops_delayed_sounds() -> void:
@@ -939,7 +973,7 @@ func test_nothing_plays_and_music_waits_while_audio_is_locked() -> void:
 	var layers: int = 0
 	for child: Node in audio.get_children():
 		var player: AudioStreamPlayer = child as AudioStreamPlayer
-		if player == null or player.bus != &"Music":
+		if player == null or not player.bus in [&"Music", &"MusicC", &"MusicF"]:
 			continue
 		var stream: AudioStreamWAV = player.stream as AudioStreamWAV
 		assert_not_null(stream)
@@ -1011,3 +1045,21 @@ func test_synthesis_is_spread_over_frames() -> void:
 	assert_true(eager.play_pitched(&"level_complete"))
 	assert_true(eager.synthesis_usec > 0)
 	assert_false(eager.is_synthesis_finished())
+
+
+func test_a_music_hold_stops_the_music_from_starting_only() -> void:
+	# The creator splash holds the music back until the player continues.
+	var audio: AudioManagerScript = _make()
+	assert_false(audio.is_music_held(), "no hold to begin with")
+	audio.set_music_hold(true)
+	audio.synthesize_all()
+	for i: int in 30:
+		audio._process(0.016)
+	assert_true(audio.is_synthesis_finished() and audio.is_music_enabled())
+	assert_false(audio.is_music_playing(), "held: ready, but it does not start")
+	audio.set_music_hold(false)
+	audio._process(0.016)
+	assert_true(audio.is_music_playing(), "released: the normal start happens")
+	audio.set_music_hold(true)
+	audio._process(0.016)
+	assert_true(audio.is_music_held() and audio.is_music_playing(), "a hold does not stop music that already plays")

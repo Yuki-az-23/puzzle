@@ -3,8 +3,8 @@
   "number": 12,
   "name": "Double Time",
   "world": 3,
-  "intro": "Copies leave a Multiplier excited: they move two cells per step. An Adder only merges particles that reach it in the same step, so count the steps of the fast copies and of the slow particle.",
-  "hint": "Two copies and one slow particle make density 3, just enough to survive the Subtractor: find the column where both need the same number of steps.",
+  "intro": "Copies leave an Echo excited: they move two cells per step. A Kin only merges particles that reach it in the same step, so count the steps of the fast copies and of the slow particle. On wave 2 the slow particle comes from a new row: move the Kin to where it now crosses.",
+  "hint": "Two copies and one slow particle make density 3, just enough to survive the Tide: find the column where both need the same number of steps. On wave 2 move only the Kin, to the new slow particle's row.",
   "tutorial": [
     {
       "caption": "[multiplier:Copies] are fast: | two cells per step",
@@ -16,7 +16,7 @@
       }
     },
     {
-      "caption": "Same step: | the [adder:Adder] merges all",
+      "caption": "Same step: | the [adder:Kin] merges all",
       "cue": "collect",
       "demo": {
         "grid_size": [7, 5],
@@ -39,7 +39,7 @@
   "sources": [
     {"position": [0, 0], "type": "red", "direction": "right", "density": 1, "wave": [1, 1]},
     {"position": [7, 5], "type": "red", "direction": "left", "density": 1, "wave": [1, 0]},
-    {"position": [7, 2], "type": "red", "direction": "left", "density": 1, "wave": [0, 1]}
+    {"position": [6, 3], "type": "red", "direction": "left", "density": 1, "wave": [0, 1]}
   ],
   "collection_zones": [
     {"position": [7, 7], "accepts": ["red"], "required": 5}
@@ -56,11 +56,11 @@
   },
   "turns": 2,
   "stars": {
-    "1_star": 200,
-    "2_star": 400,
-    "3_star": 590
+    "1_star": 260,
+    "2_star": 440,
+    "3_star": 595
   },
-  "_design": "The collector is walled off from above, so it is entered along row 7 and every stream needs two turns. Three operators, three cells in one column: Multiplier on row 0 (down), Adder where the slow particle crosses (down), Subtractor on row 7 (right). Two copies alone merge to density 2 and shatter; they must meet the slow particle on the Adder in the same step. Turn 0: copies need 3 steps for the 5 cells to row 5, the slow particle starts at column 7, so the column is 2 (2 + 3 = 7 - 2). Turn 1: 2 cells to row 2 take 1 step, column 3 (3 + 1 = 7 - 3). Each synced turn: density 3 Refined, 90 x 2 (Perfect Loop) + 50 + 100 perfect = 330. Chaos 50 -> 52 -> 54. Exhaustive search (every arrangement, re-arranging freely): the column is the only arrangement that delivers 3 in a turn; a turn can also deliver 2 without syncing (an Adder turns the row 0 particle down a column, a Multiplier on row 7 sends two copies in, the slow particle is lost), so required is 5: at least one turn must be synced (400 or 450 points, 2 stars), both for 3 stars (660).",
+  "_design": "The collector is walled off from above, so it is entered along row 7. Three operators, three cells in one column: Multiplier on row 0 (down), Adder where the slow particle crosses (down), Subtractor on row 7 (right). Two copies alone merge to density 2 and shatter; they must meet the slow particle on the Adder in the same step. Turn 1: the copies need 3 steps for the 5 cells to row 5 and the slow particle starts at column 7, so the column is 2 (2 + 3 = 7 - 2). Turn 2: the slow particle comes from [6,3]; the copies reach row 3 in 2 steps, so the same column works (2 + 2 = 6 - 2) and one move of the Adder from [2,5] to [2,3] re-syncs it (the intro says so). Each synced turn: density 3 Refined, 90 x 2 (Perfect Loop) + 50 + 100 perfect = 330. Chaos 50 -> 52 -> 54. Re-arranging is the lesson (one move): no board kept for both turns delivers 5. Required 5 = one synced turn (3) plus 2 from an unsynced turn (an Adder turns the row 0 particle down a column, a Multiplier on row 7 sends two copies in): 400 points, 1 star; boards that never sync deliver at most 4. Stars 260/440/595 (39/67/90% of 660).",
   "solution": [
     {
       "turn": 0,
@@ -73,9 +73,7 @@
     {
       "turn": 1,
       "actions": [
-        {"op": "move", "from": [2, 0], "to": [3, 0]},
-        {"op": "move", "from": [2, 5], "to": [3, 2]},
-        {"op": "move", "from": [2, 7], "to": [3, 7]}
+        {"op": "move", "from": [2, 5], "to": [2, 3]}
       ]
     }
   ]

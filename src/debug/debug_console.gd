@@ -19,6 +19,10 @@ extends PanelContainer
 ##
 ## Everything is built in _init(), so the console also works outside the
 ## scene tree (unit tests call submit() and read get_output_text()).
+##
+## LOOK: a UiStyle chamfered panel (bg.base at 93%, signal outline), all text in
+## JetBrains Mono at the fixed debug size FONT_SIZE; output lines in
+## text.primary, echoed commands in signal, notes in text.secondary.
 
 ## A line was run. `result` is what the executor returned.
 signal line_submitted(line: String, result: String)
@@ -38,9 +42,7 @@ const KIND_OUT: StringName = &"out"
 const KIND_ECHO: StringName = &"echo"
 const KIND_INFO: StringName = &"info"
 
-const COLOR_OUT: Color = Color("d7dbea")
-const COLOR_ECHO: Color = Color("34d399")
-const COLOR_INFO: Color = Color("8a90ad")
+const UiStyle := preload("res://src/ui/ui_style.gd")
 
 ## func(line: String) -> String. Runs a command and returns its output.
 var executor: Callable = Callable()
@@ -61,13 +63,11 @@ var _previous_focus: Control = null
 func _init() -> void:
 	name = "Console"
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	var box: StyleBoxFlat = StyleBoxFlat.new()
-	box.bg_color = Color(0.03, 0.03, 0.08, 0.93)
-	box.border_color = COLOR_ECHO
-	box.set_border_width_all(1)
-	box.set_corner_radius_all(6)
-	box.set_content_margin_all(8.0)
-	add_theme_stylebox_override(&"panel", box)
+	add_theme_stylebox_override(&"panel", UiStyle.box(Color(UiStyle.color(&"bg.base"), 0.93), UiStyle.color(&"signal"), 1, UiStyle.CUT_M, 8.0, 8.0))
+	# The whole console is in the mono face (Synth Console look); children
+	# inherit it through the theme.
+	theme = Theme.new()
+	theme.default_font = UiStyle.mono_font(UiStyle.WEIGHT_MEDIUM)
 
 	var column: VBoxContainer = VBoxContainer.new()
 	column.name = "Column"
@@ -78,7 +78,7 @@ func _init() -> void:
 	title.name = "Title"
 	title.text = "DEBUG CONSOLE   F2 closes   'help' lists the commands"
 	title.add_theme_font_size_override(&"font_size", FONT_SIZE - 1)
-	title.add_theme_color_override(&"font_color", COLOR_INFO)
+	title.add_theme_color_override(&"font_color", UiStyle.color(&"text.secondary"))
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_child(title)
 
@@ -103,7 +103,7 @@ func _init() -> void:
 	prompt.name = "Prompt"
 	prompt.text = "]"
 	prompt.add_theme_font_size_override(&"font_size", FONT_SIZE)
-	prompt.add_theme_color_override(&"font_color", COLOR_ECHO)
+	prompt.add_theme_color_override(&"font_color", UiStyle.color(&"signal"))
 	row.add_child(prompt)
 
 	_line = LineEdit.new()
@@ -205,11 +205,11 @@ func get_output_lines() -> PackedStringArray:
 
 
 func _write(text: String, kind: StringName) -> void:
-	var color: Color = COLOR_OUT
+	var color: Color = UiStyle.color(&"text.primary")
 	if kind == KIND_ECHO:
-		color = COLOR_ECHO
+		color = UiStyle.color(&"signal")
 	elif kind == KIND_INFO:
-		color = COLOR_INFO
+		color = UiStyle.color(&"text.secondary")
 	_output.push_color(color)
 	_output.add_text(text)
 	_output.pop()

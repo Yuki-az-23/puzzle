@@ -4,17 +4,21 @@ extends Node
 ## File: user://save.cfg (ConfigFile). Saves are debounced like
 ## SettingsManager: changes are written half a second after the last change,
 ## and immediately when the window closes or loses focus. Call flush() to
-## write right away.
+## write right away. At startup a save made under the game's working name is
+## copied in first, once (src/systems/legacy_user_data.gd, spec 15.20).
 ##
 ## Unlock rule: level 1 is always unlocked; level n is unlocked when level
 ## n - 1 has at least 1 star.
 ##
-## The "progress" section belongs to this class (keys "stars_<n>" and
-## "best_<n>"). Other code may keep its own values in other sections through
+## The "progress" section belongs to this class (keys "stars_<n>",
+## "best_<n>" and "attempts_<n>", the count of finished attempts that the play
+## report sends, spec 15.21). Other code may keep its own values in other sections through
 ## get_value() / set_value(), e.g. set_value("audio", "sfx_volume", 0.8).
 
 ## Stars or best score of a level changed, or progress was reset.
 signal progress_changed()
+
+const LegacyUserData := preload("res://src/systems/legacy_user_data.gd")
 
 const SAVE_PATH: String = "user://save.cfg"
 const SECTION_PROGRESS: String = "progress"
@@ -39,6 +43,8 @@ func _ready() -> void:
 	_save_timer.process_mode = Node.PROCESS_MODE_ALWAYS
 	_save_timer.timeout.connect(_write_to_disk)
 	add_child(_save_timer)
+	# A save made before the game was renamed lives in the old user folder.
+	LegacyUserData.adopt_at_startup(SAVE_PATH.get_file())
 	load_from_disk()
 
 
@@ -86,6 +92,23 @@ func record_result(n: int, score: int, stars: int) -> void:
 		progress_changed.emit()
 
 
+## Counts one more finished attempt at level `n` (won or not) and returns
+## the new count (1 on the first). Does not emit progress_changed: the count
+## changes no star or unlock. 0 for level numbers outside 1-25.
+func note_attempt(n: int) -> int:
+	if n < 1 or n > LEVEL_COUNT:
+		return 0
+	var count: int = get_attempts(n) + 1
+	_config.set_value(SECTION_PROGRESS, "attempts_%d" % n, count)
+	_request_save()
+	return count
+
+
+## Finished attempts at level `n` so far (0 when never finished).
+func get_attempts(n: int) -> int:
+	return maxi(0, _read_int(SECTION_PROGRESS, "attempts_%d" % n))
+
+
 ## Sum of the best stars of all levels (0-75).
 func total_stars() -> int:
 	var total: int = 0
@@ -103,7 +126,7 @@ func highest_unlocked() -> int:
 	return highest
 
 
-## Forgets all stars and best scores. Values in other sections are kept.
+## Forgets all stars, best scores and attempt counts. Values in other sections are kept.
 func reset_progress() -> void:
 	if _config.has_section(SECTION_PROGRESS):
 		_config.erase_section(SECTION_PROGRESS)

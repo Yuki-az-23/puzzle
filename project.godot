@@ -10,7 +10,8 @@ config_version=5
 
 [application]
 
-config/name="The Operator Matrix"
+config/name="Equilibrium"
+config/version="0.21.1"
 run/main_scene="res://src/main/main.tscn"
 config/features=PackedStringArray("4.6", "GL Compatibility")
 config/icon="res://icon.svg"

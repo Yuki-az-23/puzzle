@@ -3,8 +3,8 @@
   "number": 1,
   "name": "First Pulse",
   "world": 1,
-  "intro": "Particles fly straight out of the source. An Adder [+] sends everything that reaches it the way it points, and adds particles that arrive together into one denser particle.",
-  "hint": "The Adder belongs somewhere in the particles' row: which cell lines up with the collector?",
+  "intro": "Particles fly straight out of the source. A Kin [+] sends everything that reaches it the way it points, and adds particles that arrive together into one denser particle.",
+  "hint": "The Kin belongs somewhere in the particles' row: which cell lines up with the collector? Then read the wave preview: a second, heavier source joins on the last pulse.",
   "tutorial": [
     {
       "caption": "[red:Particles] fly straight | and [bad:miss]",
@@ -15,7 +15,7 @@
       }
     },
     {
-      "caption": "An [adder:Adder] | turns them its way",
+      "caption": "A [adder:Kin] | turns them its way",
       "demo": {
         "grid_size": [5, 3],
         "sources": [{"position": [0, 0], "type": "red", "direction": "right"}],
@@ -32,10 +32,7 @@
         "operators": [{"type": "adder", "pos": [3, 0], "dir": "down"}]
       }
     },
-    {
-      "caption": "Pick one: tap, or {key:select_op_1}",
-      "point": "tray"
-    },
+    {"caption": "Pick one: tap, or {key:select_op_1}", "point": "tray"},
     {
       "caption": "Tap a cell, or {key:ui_accept}",
       "demo": {
@@ -58,10 +55,7 @@
         "pulse": false
       }
     },
-    {
-      "caption": "Then [good:Pulse]: tap, or {key:start_pulse}",
-      "point": "pulse"
-    }
+    {"caption": "Then [good:Pulse]: tap, or {key:start_pulse}", "point": "pulse"}
   ],
   "grid_size": [6, 6],
   "operators_available": {
@@ -71,21 +65,27 @@
     "divider": 0
   },
   "sources": [
-    {"position": [0, 2], "type": "red", "direction": "right", "density": 1, "wave": [1, 2, 3]}
+    {"position": [0, 2], "type": "red", "direction": "right", "density": 1, "wave": [1, 2, 2]},
+    {"position": [5, 0], "type": "red", "direction": "left", "density": 2, "wave": [0, 0, 1]}
   ],
-  "collection_zones": [
-    {"position": [4, 5], "accepts": ["red"], "required": 3}
-  ],
+  "collection_zones": [{"position": [4, 5], "accepts": ["red"], "required": 4}],
   "obstacles": [],
   "entropy": null,
   "turns": 3,
   "stars": {
-    "1_star": 120,
+    "1_star": 150,
     "2_star": 250,
-    "3_star": 360
+    "3_star": 330
   },
-  "_design": "One bend: a single Adder at [4,2] facing down. Best 410 = 60 density points + 3 perfect turns + 50 for the spare Adder. A two-Adder detour scores 360 and still earns 3 stars; required 3 of 6 lets the player get the first two pulses wrong.",
+  "allow_static": true,
+  "_design": "Gentle first contact (allow_static: the round-1 arrangement may win). Rounds 1/1/1/1, 2/2/1/1 (more), 3/4/2/1 (new: a density-2 source on the top row wakes in round 3). One Adder at [4,2] facing down serves the left source every round; the top source flies left along row 0 and is lost unless the second Adder at [4,0] turns it down column 4, through the first Adder, into the collector, so the second Adder pays off only in round 3. Best 370 = 70 density points + 3 perfect turns, both Adders on the board (the stored solution places both in round 1, the same score as placing the second in round 3). One Adder only: 300 (2 stars; required 4 of 7 forgives the lost heavy particle and a missed first pulse). Fairness check (all 8580 layouts played): 118 win (1.4%), so random boards still fail; a bend in any of columns 1-4 ([x,2] down, [x,5] right) wins with 250, 2 stars; [4,0]v + [4,2]v is the only 3-star arrangement. Stars 150/250/330 = 41/68/89% of 370.",
   "solution": [
-    {"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [4, 2], "dir": "down"}]}
+    {
+      "turn": 0,
+      "actions": [
+        {"op": "place", "type": "adder", "pos": [4, 2], "dir": "down"},
+        {"op": "place", "type": "adder", "pos": [4, 0], "dir": "down"}
+      ]
+    }
   ]
 }

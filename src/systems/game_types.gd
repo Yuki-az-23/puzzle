@@ -1,5 +1,6 @@
 extends RefCounted
-## Shared enums, constants and lookup tables for The Operator Matrix.
+## Shared enums, constants and lookup tables for Equilibrium (working title:
+## The Operator Matrix; the names the player reads live in names.gd, spec 15.20).
 ##
 ## Pure data and static helpers: no state, no scene tree. Use it from other
 ## scripts with:
@@ -7,6 +8,8 @@ extends RefCounted
 ##     var t: int = GameTypes.ParticleType.RED
 ## Enum values are plain ints, so they can be stored in typed `int` variables,
 ## used as array indices into the tables below, and written to event logs.
+
+const Names := preload("res://src/systems/names.gd")
 
 # ----------------------------------------------------------------------------
 # Enums
@@ -163,9 +166,10 @@ const PARTICLE_STATE_NAMES: Array[String] = ["Drifting", "Excited", "Dense", "Re
 ## Two-letter labels for reduced-motion mode (14.5).
 const PARTICLE_STATE_ABBREVIATIONS: Array[String] = ["Dr", "Ex", "De", "Re", "Fr"]
 
-## Level-file keys for operator types.
+## Level-file keys for operator types. These working names are the internal
+## ids; what the player reads ("Kin", "Tide", "Echo", "Prism") is op_name(),
+## which asks Names (spec 15.20).
 const OP_TYPE_KEYS: Array[String] = ["adder", "subtractor", "multiplier", "divider"]
-const OP_NAMES: Array[String] = ["Adder", "Subtractor", "Multiplier", "Divider"]
 ## ASCII symbols, also used in combo sequences and traces.
 const OP_SYMBOLS: Array[String] = ["+", "-", "*", "/"]
 const OP_COLORS: Array[Color] = [
@@ -391,11 +395,18 @@ static func op_type_key(op_type: int) -> String:
 	return OP_TYPE_KEYS[op_type]
 
 
-## OpType -> display name ("Adder"); "?" if out of range.
+## OpType -> the name the player reads ("Kin"); "?" if out of range. The one
+## source is Names; never use it for an id or a node name (op_id_name()).
 static func op_name(op_type: int) -> String:
+	return Names.operator(op_type)
+
+
+## OpType -> the working name with a capital ("Adder"), for node names and
+## the debug console, which speak the internal ids; "?" if out of range.
+static func op_id_name(op_type: int) -> String:
 	if op_type < 0 or op_type >= OP_TYPE_COUNT:
 		return "?"
-	return OP_NAMES[op_type]
+	return OP_TYPE_KEYS[op_type].capitalize()
 
 
 ## OpType -> "+", "-", "*", "/"; "?" if out of range.

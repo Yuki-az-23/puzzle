@@ -40,6 +40,7 @@ func test_action_list() -> void:
 		&"ui_up", &"ui_down", &"ui_left", &"ui_right", &"ui_accept", &"ui_cancel",
 		&"select_op_1", &"select_op_2", &"select_op_3", &"select_op_4",
 		&"rotate_operator", &"remove_operator", &"start_pulse", &"show_hint", &"restart_level",
+		&"rewind_wave",
 	])
 	for action: StringName in ids:
 		assert_true(KeyBindings.has_action(action), str(action))

@@ -3,8 +3,8 @@
   "number": 7,
   "name": "Pressure",
   "world": 2,
-  "intro": "Meet the gauge: every particle that enters the grid pushes chaos up, and every particle you lose pushes it higher still. The Subtractor brings it back down: finish the last turn with chaos inside the green band.",
-  "hint": "An Adder turns everything that reaches it, junk included: use that to steer a blue stream into the Subtractor.",
+  "intro": "Meet the gauge: every particle that enters the grid pushes chaos up, and every particle you lose pushes it higher still. The Tide brings it back down: finish the last turn with chaos inside the green band, Equilibrium. The two ends of the gauge lose the level at once: Overlord at the top, where chaos rules, and Basis at the bottom, where the board is all order.",
+  "hint": "A Kin turns everything that reaches it, junk included: use that to steer a blue stream into the Tide. When the gauge runs hot, catching every blue particle is worth more than refining the reds.",
   "tutorial": [
     {
       "caption": "End the [chaos:gauge] | in the [good:green band]",
@@ -21,7 +21,7 @@
       }
     },
     {
-      "caption": "The [subtractor:Subtractor] | brings it back down",
+      "caption": "The [subtractor:Tide] | brings it back down",
       "demo": {
         "grid_size": [5, 3],
         "sources": [{"position": [0, 1], "type": "blue", "direction": "right", "wave": [3]}],
@@ -31,7 +31,7 @@
       }
     },
     {
-      "caption": "An [adder:Adder] can steer | [blue:junk] into it",
+      "caption": "A [adder:Kin] can steer | [blue:junk] into it",
       "cue": "operate",
       "demo": {
         "grid_size": [5, 3],
@@ -50,12 +50,12 @@
     "divider": 0
   },
   "sources": [
-    {"position": [0, 3], "type": "red", "direction": "right", "density": 1, "wave": [3, 4, 4]},
-    {"position": [2, 0], "type": "blue", "direction": "down", "density": 1, "wave": [2, 2, 1]},
-    {"position": [5, 0], "type": "blue", "direction": "down", "density": 1, "wave": [0, 1, 2]}
+    {"position": [0, 2], "type": "red", "direction": "right", "density": 1, "wave": [3, 4, 4, 4]},
+    {"position": [2, 0], "type": "blue", "direction": "down", "density": 1, "wave": [2, 0, 2, 2]},
+    {"position": [6, 5], "type": "blue", "direction": "left", "density": 1, "wave": [0, 3, 3, 3]}
   ],
   "collection_zones": [
-    {"position": [6, 6], "accepts": ["red"], "required": 11}
+    {"position": [6, 2], "accepts": ["red"], "required": 15}
   ],
   "obstacles": [],
   "entropy": {
@@ -63,28 +63,39 @@
     "equilibrium_max": 70,
     "overload_threshold": 95,
     "stagnation_threshold": 5,
-    "start": 59
+    "start": 38
   },
-  "turns": 3,
+  "turns": 4,
   "stars": {
-    "1_star": 440,
-    "2_star": 880,
-    "3_star": 1300
+    "1_star": 620,
+    "2_star": 1000,
+    "3_star": 1390
   },
-  "_design": "First gauge. Blue is junk again, now on two lanes that never cross (columns 2 and 5; the second lane starts on turn 1), with one Subtractor. A blue particle that leaves the board costs 5 chaos; shattered it costs none. The clean line gains 6 to 8 over the level, so with start 59 it ends at 65-67 and an escaped blue pushes it out of the band (only the calmest clean line survives a single one, at exactly 70): every blue has to reach the Subtractor. The step to find is herding: an Adder on a junk lane turns the junk along with the reds. Answers on turns 1-2 include [2,3] down + [2,6] right + Subtractor [5,6] right, and both Adders on the red row ([2,3] right, [5,3] right) + Subtractor [6,3] down. Because the clean line ends just under the top of the band it also collects the near-miss bonus that level 9 explains; this is deliberate, a start in mid-band would pay that bonus only to players who let junk escape on the last turn. Exhaustive search over all layouts of up to 3 operators, all turn combinations: best 1460 (junk pairs merged before they shatter add a second Perfect Loop), plain clean line 1410, one junk lost on turn 1 still wins at chaos 70 with 1260, no refining at all 610.",
+  "_design": "First gauge, started low (38) so a first try has room. Blue is junk on two lanes: a column from the top ([2,0], waves 2, 0, 2, 2) and a row from the right ([6,5], waking on turn 1 with 3 per pulse). Reds (3, 4, 4, 4) run along row 2 into the collector at [6,2]; required is all 15, which every layout that turns nothing away delivers. A blue particle that leaves the board or reaches the red collector pushes chaos up; one the Subtractor shatters pulls it down. The natural layout from turn 1 on: Adder [1,2] right merges the reds into the Subtractor at [2,2], which also catches the top junk, and Adder [1,5] up herds the right-hand junk into the same lane (+7 a turn). Turn 0 has no right-hand junk yet, so the stored line opens with two Perfect Loops (Adders [2,1] right and [2,2] up, Subtractor [6,1] down: 380), makes that one change on turn 1, and on turn 2 turns the Adder [1,5] right so the right-hand junk escapes on turns 2 and 3 and chaos ends at 65, inside the top edge, for the near-miss bonus: 1500 (380, 340, 290, 490). Without the rotate it is 1400, ending at 61; rotating only on turn 3 ends at 63 for 1350 (2 stars), the case whose missed pattern is \"Near miss\". Holding the turn-1 layout from the start wins 1350 (2 stars, ends 60); holding the rotated layout from the start wins 1400 (3 stars, a verifier warning: static play reaching 3 stars is this level's accepted exception); the turn-0 layout held ends Incomplete. Exhaustive search over all layouts of up to 3 operators: 676 static layouts win (1.2% of those along the particle paths; 11 outcomes, 550 to 1400 points, final chaos 53 to 69), all of them with the Subtractor. Best line found 1550 lets junk escape on the last turn to end near the top edge for the near-miss bonus. Stars from 1550: 620 / 1000 / 1390. Static layouts reach 3 stars here (the lesson is the gauge, not re-arranging).",
   "solution": [
     {
       "turn": 0,
       "actions": [
-        {"op": "place", "type": "adder", "pos": [2, 3], "dir": "down"},
-        {"op": "place", "type": "subtractor", "pos": [2, 6], "dir": "right"}
+        {"op": "place", "type": "adder", "pos": [2, 1], "dir": "right"},
+        {"op": "place", "type": "adder", "pos": [2, 2], "dir": "up"},
+        {"op": "place", "type": "subtractor", "pos": [6, 1], "dir": "down"}
       ]
     },
     {
       "turn": 1,
       "actions": [
-        {"op": "move", "from": [2, 6], "to": [5, 6]},
-        {"op": "place", "type": "adder", "pos": [2, 6], "dir": "right"}
+        {"op": "move", "from": [2, 2], "to": [1, 2]},
+        {"op": "rotate", "pos": [1, 2], "dir": "right"},
+        {"op": "move", "from": [6, 1], "to": [2, 2]},
+        {"op": "rotate", "pos": [2, 2], "dir": "right"},
+        {"op": "move", "from": [2, 1], "to": [1, 5]},
+        {"op": "rotate", "pos": [1, 5], "dir": "up"}
+      ]
+    },
+    {
+      "turn": 2,
+      "actions": [
+        {"op": "rotate", "pos": [1, 5], "dir": "right"}
       ]
     }
   ]

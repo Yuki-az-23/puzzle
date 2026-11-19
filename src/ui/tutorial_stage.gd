@@ -39,6 +39,7 @@ const TurnResult := preload("res://src/systems/turn_result.gd")
 const TutorialData := preload("res://src/levels/tutorial_data.gd")
 const TutorialDemo := preload("res://src/systems/tutorial_demo.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
 const GridCell := preload("res://src/grid/grid_cell.gd")
 const OperatorView := preload("res://src/operators/operator_view.gd")
 const Particle := preload("res://src/particles/particle.gd")
@@ -56,7 +57,6 @@ const BEAT_PAUSE: float = 0.55
 const SETTLE_SECONDS: float = 0.35
 const MIN_CELL: float = 18.0
 const MAX_CELL: float = 116.0
-const COMBO_COLOR: Color = Color("#fbbf24")
 const NO_CELL: Vector2i = Vector2i(-1, -1)
 
 var _run: TutorialDemo = null
@@ -540,7 +540,7 @@ func _show_final() -> void:
 func _show_note() -> void:
 	if not _gauge.visible or _run == null or _run.entropy == null:
 		return
-	# The words say it (inside / outside / overload / frozen); the colour only repeats it.
+	# The words say it (inside / outside / Overlord / Basis); the colour only repeats it.
 	_note.text = _run.gauge_note()
 	ThemePalette.style_label(_note, 15, ThemePalette.good() if _run.in_zone else ThemePalette.danger())
 
@@ -550,14 +550,19 @@ func _draw_top() -> void:
 		return
 	var canvas: Control = _top
 	var pixels: Vector2 = Vector2(_grid_size) * _cell
-	canvas.draw_rect(Rect2(Vector2.ZERO, pixels).grow(1.0), ThemePalette.cell_border(), false, 2.0)
+	# The board's plate rim in miniature: a chamfered outline (no fill, it
+	# lies over the cells) in the board's rim colour, so the demo reads as the board.
+	var hc: bool = UiStyle.high_contrast()
+	var rim: ThemePalette.ChamferStyleBox = UiStyle.box(Color(0.0, 0.0, 0.0, 0.0), UiStyle.color(&"line.board"),
+		UiStyle.BORDER_CONTROL if hc else 2, UiStyle.CUT_M, 0.0, 0.0, ThemePalette.ChamferStyleBox.CORNERS_DIAGONAL)
+	rim.draw(canvas.get_canvas_item(), Rect2(Vector2.ZERO, pixels).grow(3.0))
 	for tap: Dictionary in _taps:
 		var tap_cell: Vector2i = tap["cell"]
 		var age: float = tap["age"]
 		var t: float = clampf(age / TAP_SECONDS, 0.0, 1.0)
 		var ring: Color = ThemePalette.focus()
 		canvas.draw_circle(_center(tap_cell), _cell * 0.12, Color(ring.r, ring.g, ring.b, 0.9 * (1.0 - t)))
-		canvas.draw_arc(_center(tap_cell), _cell * (0.16 + 0.34 * t), 0.0, TAU, 32, Color(0.0, 0.0, 0.0, 0.7 * (1.0 - t)), 6.0, true)
+		canvas.draw_arc(_center(tap_cell), _cell * (0.16 + 0.34 * t), 0.0, TAU, 32, Color(UiStyle.color(&"bg.base"), 0.7 * (1.0 - t)), 6.0, true)
 		canvas.draw_arc(_center(tap_cell), _cell * (0.16 + 0.34 * t), 0.0, TAU, 32, Color(ring.r, ring.g, ring.b, 1.0 - t * t), 3.0, true)
 	if not _action_mark.is_empty():
 		_draw_action(canvas, _action_mark, 1.0)
@@ -576,7 +581,7 @@ func _draw_action(canvas: Control, action: Dictionary, alpha: float) -> void:
 	var from: Vector2i = action["from"]
 	var ink: Color = ThemePalette.focus()
 	ink.a = alpha
-	var shadow: Color = Color(0.0, 0.0, 0.0, 0.75 * alpha)
+	var shadow: Color = Color(UiStyle.color(&"bg.base"), 0.75 * alpha)
 	match op:
 		"move":
 			_draw_move(canvas, from, cell, alpha)
@@ -617,7 +622,7 @@ func _draw_dashed_cell(canvas: Control, cell: Vector2i, ink: Color) -> void:
 func _draw_move(canvas: Control, from: Vector2i, to: Vector2i, alpha: float) -> void:
 	var ink: Color = ThemePalette.focus()
 	ink.a = alpha
-	var shadow: Color = Color(0.0, 0.0, 0.0, 0.75 * alpha)
+	var shadow: Color = Color(UiStyle.color(&"bg.base"), 0.75 * alpha)
 	_draw_dashed_cell(canvas, from, ink)
 	var start: Vector2 = _center(from)
 	var end: Vector2 = _center(to)
@@ -678,7 +683,7 @@ func _draw_frame(canvas: Control, picture: TutorialDemo.Frame, alpha: float) -> 
 		if count > 1:
 			ThemePalette.draw_text_centered(
 				canvas, at + Vector2(radius * 1.05, radius * 1.0), "x%d" % count, text_size,
-				Color(1.0, 1.0, 1.0, alpha), 5, Color(0.0, 0.0, 0.0, alpha))
+				Color(UiStyle.color(&"text.primary"), alpha), 5, Color(UiStyle.color(&"bg.base"), alpha))
 
 	# Where they ended: a tick on a collector, a cross and "lost" elsewhere.
 	for end_mark: Dictionary in picture.ends:
@@ -688,29 +693,29 @@ func _draw_frame(canvas: Control, picture: TutorialDemo.Frame, alpha: float) -> 
 			var good: Color = ThemePalette.good()
 			var badge: Vector2 = (Vector2(pos) + Vector2(0.82, 0.18)) * _cell
 			var badge_radius: float = _cell * 0.16
-			canvas.draw_circle(badge, badge_radius + 2.0, Color(0.0, 0.0, 0.0, 0.85 * alpha))
+			canvas.draw_circle(badge, badge_radius + 2.0, Color(UiStyle.color(&"bg.base"), 0.85 * alpha))
 			canvas.draw_circle(badge, badge_radius, Color(good.r, good.g, good.b, alpha))
 			canvas.draw_polyline(PackedVector2Array([
 				badge + Vector2(-0.5, 0.0) * badge_radius, badge + Vector2(-0.12, 0.4) * badge_radius,
 				badge + Vector2(0.55, -0.42) * badge_radius,
-			]), Color(0.0, 0.0, 0.0, alpha), maxf(2.0, badge_radius * 0.28), true)
+			]), Color(UiStyle.color(&"bg.base"), alpha), maxf(2.0, badge_radius * 0.28), true)
 		elif _cells.has(pos) and _cells[pos].kind == GameTypes.CellKind.COLLECTOR:
 			# Rejected by a collector: a cross badge, opposite the tick.
 			var refused: Color = ThemePalette.danger()
 			var corner: Vector2 = (Vector2(pos) + Vector2(0.18, 0.18)) * _cell
 			var corner_radius: float = _cell * 0.16
-			canvas.draw_circle(corner, corner_radius + 2.0, Color(0.0, 0.0, 0.0, 0.85 * alpha))
+			canvas.draw_circle(corner, corner_radius + 2.0, Color(UiStyle.color(&"bg.base"), 0.85 * alpha))
 			canvas.draw_circle(corner, corner_radius, Color(refused.r, refused.g, refused.b, alpha))
 			var reach: float = corner_radius * 0.48
 			var stroke: float = maxf(2.0, corner_radius * 0.3)
-			canvas.draw_line(corner + Vector2(-reach, -reach), corner + Vector2(reach, reach), Color(1.0, 1.0, 1.0, alpha), stroke, true)
-			canvas.draw_line(corner + Vector2(-reach, reach), corner + Vector2(reach, -reach), Color(1.0, 1.0, 1.0, alpha), stroke, true)
+			canvas.draw_line(corner + Vector2(-reach, -reach), corner + Vector2(reach, reach), Color(UiStyle.color(&"text.primary"), alpha), stroke, true)
+			canvas.draw_line(corner + Vector2(-reach, reach), corner + Vector2(reach, -reach), Color(UiStyle.color(&"text.primary"), alpha), stroke, true)
 		else:
 			var bad: Color = ThemePalette.danger().lightened(0.15)
 			bad.a = alpha
 			var cross: Vector2 = _clamp_to_board(_center(pos), 0.12)
 			var arm: float = _cell * 0.2
-			var shadow: Color = Color(0.0, 0.0, 0.0, 0.85 * alpha)
+			var shadow: Color = Color(UiStyle.color(&"bg.base"), 0.85 * alpha)
 			canvas.draw_line(cross + Vector2(-arm, -arm), cross + Vector2(arm, arm), shadow, 8.0, true)
 			canvas.draw_line(cross + Vector2(-arm, arm), cross + Vector2(arm, -arm), shadow, 8.0, true)
 			canvas.draw_line(cross + Vector2(-arm, -arm), cross + Vector2(arm, arm), bad, 4.0, true)
@@ -728,7 +733,7 @@ func _draw_frame(canvas: Control, picture: TutorialDemo.Frame, alpha: float) -> 
 		stacked[label_pos] = slot + 1
 		var color: Color = ThemePalette.text()
 		if label_kind == &"combo":
-			color = COMBO_COLOR
+			color = UiStyle.color(&"status.warn")
 		elif is_bad:
 			color = ThemePalette.danger().lightened(0.25)
 		color.a = alpha
@@ -754,7 +759,7 @@ func _draw_label(canvas: Control, at: Vector2, text: String, text_size: int, col
 	var right: float = size.x - _origin.x - half
 	var x: float = at.x if left > right else clampf(at.x, left, right)
 	var y: float = maxf(at.y, -_origin.y + float(text_size) * 0.6)
-	ThemePalette.draw_text_centered(canvas, Vector2(x, y), text, text_size, color, 6, Color(0.0, 0.0, 0.0, color.a))
+	ThemePalette.draw_text_centered(canvas, Vector2(x, y), text, text_size, color, 6, Color(UiStyle.color(&"bg.base"), color.a))
 
 
 # ----------------------------------------------------------------------------
@@ -777,7 +782,7 @@ func _draw() -> void:
 		return
 	var chip: Rect2 = _chip_local()
 	var accent: Color = ThemePalette.accent()
-	var box: StyleBoxFlat = ThemePalette.panel_stylebox(Color(accent.r, accent.g, accent.b, 0.14), accent, 10, 0)
+	var box: ThemePalette.ChamferStyleBox = ThemePalette.panel_stylebox(Color(accent.r, accent.g, accent.b, 0.14), accent, 10, 0)
 	box.set_border_width_all(2)
 	box.draw(get_canvas_item(), chip)
 	ThemePalette.draw_text_centered(
@@ -1027,10 +1032,10 @@ func _land_step() -> void:
 				var combo_name: String = event["name"]
 				var multiplier: int = event["multiplier"]
 				var combo_pos: Vector2i = event["pos"]
-				_particles.add_effect(ParticleSpawner.EFFECT_RING, _center(combo_pos), COMBO_COLOR, "", 0.8)
+				_particles.add_effect(ParticleSpawner.EFFECT_RING, _center(combo_pos), UiStyle.color(&"status.warn"), "", 0.8)
 				_particles.add_effect(
 					ParticleSpawner.EFFECT_TEXT, _center(combo_pos) - Vector2(0.0, _cell * 0.75),
-					COMBO_COLOR, "%s x%d" % [combo_name, multiplier], 1.6, text_size)
+					UiStyle.color(&"status.warn"), "%s x%d" % [combo_name, multiplier], 1.6, text_size)
 			&"entropy":
 				var chaos: float = event["chaos"]
 				_show_chaos(chaos, text_size)

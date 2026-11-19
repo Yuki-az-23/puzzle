@@ -1,0 +1,678 @@
+extends SceneTree
+## Headless smoke test of the tabs of the settings screen (visual style spec
+## 4.6): one tab per category, keyboard switching, screen-reader names, the
+## 720 px fit and the session memory.
+##
+##   godot --headless --path . --script res://tests/ui/test_settings_tabs_smoke.gd
+##
+## It instantiates res://src/main/main.tscn with the real autoloads at
+## 1280x720 and opens the settings screen through GameEvents.navigate.
+## Checks:
+##   - six tabs in spec order, each a 44 px button with a name of the form
+##     "Display, tab 1 of 6, selected", and one page per tab, only the
+##     selected one shown
+##   - Ctrl+Tab / Ctrl+Shift+Tab (real key events) move to the next /
+##     previous tab and wrap, and put the focus on the tab; the switch is
+##     announced with the tab name
+##   - Left/Right on the tab bar select the focused tab, Down enters the
+##     page, Up from the first setting returns to the tab, Up from the tab
+##     reaches Back
+##   - at 1280x720 and at 960x540 (the compact layout, spec 15.16): at font
+##     scale 1.0 every page but Controls fits the page without scrolling and
+##     every button is at least 44 px tall; Back and the tab bar are on
+##     screen on every tab, also at font scale 2.0 (where the pages may
+##     scroll); at 960x540 and font scale 2.0 no tab is wider than the
+##     window (the settings layout "Margin", laid out or minimum width)
+##   - Vibration (spec 15.18) on the Motion & time tab: the option with Off /
+##     Soft / Strong (Soft by default) stores SettingsManager.haptics; the
+##     Test button in the same row is hidden while nothing can vibrate,
+##     shown once a controller is there (a recording platform on Main's
+##     Haptics node, so nothing vibrates), plays the pulse pattern, and hides
+##     again with Off; with reduced motion on and Soft a pulse in the game
+##     still vibrates (vibration is its own setting); when the controllers
+##     go while the Test button has focus, focus moves to the option. The
+##     fit checks above then run with the Test button
+##     shown; at 960x540 and font scale 2.0 the row is no wider than the page
+##     and the Test button scrolls into view when focused
+##   - focus moved by code into a hidden page selects its tab
+##   - leaving Progress closes an open reset question unanswered
+##   - play data (spec 15.21) on the Progress tab: "Share play data" (Off /
+##     Results only / Detailed, Off by default) stores
+##     SettingsManager.share_play_data and answers the title's question;
+##     off the web "Delete my play data" is disabled and opens no question;
+##     with web behaviour forced (PlayTelemetry.web_override) and a recording
+##     platform on Main's PlayTelemetry it asks first (focus on Cancel,
+##     Up/Down around the question, Escape closes it, one question open at a
+##     time), sends DELETE /api/testers/<id>, reports the answer, says that
+##     sharing goes on and moves focus to the Share option, and gives a new
+##     tester id; Reset progress gives a new tester id too, and a delete after
+##     it still sends DELETE for the id used before the reset
+##   - opening the screen again shows the tab selected last
+## Any engine or script error logged on the way fails the run.
+##
+## The player's files are not touched: SaveManager and SettingsManager point
+## at scratch files, and the settings changed in memory are put back.
+##
+## Exit code = number of failed checks (99 = the run hung).
+
+const UiStyle := preload("res://src/ui/ui_style.gd")
+const Haptics := preload("res://src/systems/haptics.gd")
+const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
+
+const MAIN_SCENE: String = "res://src/main/main.tscn"
+const SCRATCH_SAVE: String = "user://test_settings_tabs_save.cfg"
+const SCRATCH_SETTINGS: String = "user://test_settings_tabs_settings.cfg"
+const WATCHDOG_SEC: float = 60.0
+const TAB_NAMES: PackedStringArray = ["DisplayTab", "MotionTab", "SoundTab", "ScreenReaderTab", "ControlsTab", "ProgressTab"]
+const TAB_TITLES: PackedStringArray = ["Display", "Motion & time", "Sound", "Screen reader", "Controls", "Progress"]
+const PAGE_NAMES: PackedStringArray = ["DisplaySection", "MotionSection", "SoundSection", "ScreenReaderSection", "ControlsSection", "ProgressSection"]
+
+
+class ErrorCatcher:
+	extends Logger
+	var messages: PackedStringArray = PackedStringArray()
+
+	func _log_error(function: String, file: String, line: int, code: String, rationale: String, _editor_notify: bool, error_type: int, _script_backtraces: Array[ScriptBacktrace]) -> void:
+		if error_type == ERROR_TYPE_WARNING:
+			return
+		var text: String = rationale if not rationale.is_empty() else code
+		messages.append("%s (%s:%d in %s)" % [text, file, line, function])
+
+	func _log_message(_message: String, _error: bool) -> void:
+		pass
+
+
+## Stands in for the phone and the controllers: records, never vibrates.
+class FakePlatform:
+	extends Haptics.Platform
+	var pads: Array[int] = []
+	var calls: Array[Array] = []
+
+	func is_web() -> bool:
+		return false
+
+	func can_handheld() -> bool:
+		return false
+
+	func joypads() -> Array[int]:
+		return pads
+
+	func start_joy(device: int, weak: float, strong: float, seconds: float) -> void:
+		calls.append([device, weak, strong, seconds])
+
+
+## Records the play data requests; nothing is sent.
+class TelemetryRecorder:
+	extends PlayTelemetry.Platform
+	var requests: Array[Array] = []
+
+	func send(id: int, method: String, path: String, body: String) -> bool:
+		requests.append([id, method, path, body])
+		return true
+
+	func read_signup_token() -> String:
+		return ""
+
+
+var _failures: int = 0
+var _checks: int = 0
+var _catcher: ErrorCatcher = null
+var _events: Node = null
+var _settings: Node = null
+var _save: Node = null
+var _main: Control = null
+
+
+func _initialize() -> void:
+	process_frame.connect(_run, CONNECT_ONE_SHOT)
+	create_timer(WATCHDOG_SEC).timeout.connect(_on_watchdog)
+
+
+func _on_watchdog() -> void:
+	print("  FAIL  the run did not finish within %d seconds" % int(WATCHDOG_SEC))
+	quit(99)
+
+
+func _check(condition: bool, what: String) -> bool:
+	_checks += 1
+	if condition:
+		print("  ok    %s" % what)
+	else:
+		_failures += 1
+		print("  FAIL  %s" % what)
+	return condition
+
+
+func _frames(count: int = 2) -> void:
+	for i: int in count:
+		await process_frame
+
+
+func _tap(action: StringName) -> void:
+	for pressed: bool in [true, false]:
+		var event: InputEventAction = InputEventAction.new()
+		event.action = action
+		event.pressed = pressed
+		root.push_input(event)
+	await _frames(2)
+
+
+## A real key press with Ctrl (and Shift when `shift`).
+func _ctrl_key(keycode: Key, shift: bool = false) -> void:
+	for pressed: bool in [true, false]:
+		var event: InputEventKey = InputEventKey.new()
+		event.keycode = keycode
+		event.physical_keycode = keycode
+		event.ctrl_pressed = true
+		event.shift_pressed = shift
+		event.pressed = pressed
+		root.push_input(event)
+	await _frames(2)
+
+
+func _screen() -> Node:
+	var node: Variant = _main.get(&"current_screen")
+	return node if node is Node else null
+
+
+func _find(node_name: String) -> Node:
+	var screen: Node = _screen()
+	return screen.find_child(node_name, true, false) if screen != null else null
+
+
+func _focus_name() -> String:
+	var owner: Control = root.gui_get_focus_owner()
+	return String(owner.name) if owner != null else "(none)"
+
+
+func _tab() -> StringName:
+	var screen: Node = _screen()
+	return screen.call(&"current_tab") if screen != null else &""
+
+
+func _last_announcement() -> String:
+	var announcer: Node = _main.get_node_or_null("SRAnnouncer")
+	if announcer == null:
+		return ""
+	var text: Variant = announcer.get(&"last_announcement")
+	return str(text) if text != null else ""
+
+
+func _open_settings() -> void:
+	_events.emit_signal(&"navigate", &"settings", {})
+	await _frames(4)
+
+
+## True when `control` lies fully inside the window.
+func _on_screen(control: Control) -> bool:
+	if control == null or not control.is_visible_in_tree():
+		return false
+	return root.get_visible_rect().encloses(control.get_global_rect().grow(-0.5))
+
+
+func _scroll_room() -> float:
+	var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
+	if scroll == null:
+		return -1.0
+	var bar: VScrollBar = scroll.get_v_scroll_bar()
+	return maxf(0.0, bar.max_value - bar.page)
+
+
+func _run() -> void:
+	print("")
+	print("=== settings tabs smoke test ===")
+	_catcher = ErrorCatcher.new()
+	OS.add_logger(_catcher)
+	_events = root.get_node_or_null("GameEvents")
+	_settings = root.get_node_or_null("SettingsManager")
+	_save = root.get_node_or_null("SaveManager")
+	if not _check(_events != null and _settings != null and _save != null, "the autoloads are in the tree"):
+		quit(_failures)
+		return
+
+	var real_save_path: String = _save.get(&"save_path")
+	var real_settings_path: String = _settings.get(&"settings_path")
+	var real: Dictionary = {}
+	for property: StringName in [&"high_contrast_mode", &"font_scale", &"reduced_motion", &"color_blind_mode", &"sr_announcements"]:
+		real[property] = _settings.get(property)
+	for path: String in [SCRATCH_SAVE, SCRATCH_SETTINGS]:
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(path)
+	_save.set(&"save_path", SCRATCH_SAVE)
+	_save.call(&"load_from_disk")
+	_settings.set(&"settings_path", SCRATCH_SETTINGS)
+	_settings.call(&"load_from_disk")
+	_settings.set(&"font_scale", 1.0)
+	_settings.set(&"high_contrast_mode", false)
+	_settings.set(&"sr_announcements", true)
+
+	root.size = Vector2i(1280, 720)
+	var packed: PackedScene = load(MAIN_SCENE) as PackedScene
+	_main = packed.instantiate() as Control
+	root.add_child(_main)
+	await _frames(3)
+
+	await _test_structure()
+	await _test_keyboard()
+	await _test_vibration()
+	await _test_fit()
+	await _test_hidden_focus_and_confirm()
+	await _test_play_data()
+	await _test_memory()
+
+	_main.queue_free()
+	await _frames(2)
+	for property: StringName in real:
+		_settings.set(property, real[property])
+	_save.call(&"flush")
+	_save.set(&"save_path", real_save_path)
+	_save.call(&"load_from_disk")
+	_settings.call(&"flush")
+	_settings.set(&"settings_path", real_settings_path)
+	_settings.call(&"load_from_disk")
+	for path: String in [SCRATCH_SAVE, SCRATCH_SETTINGS]:
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(path)
+
+	_check(_catcher.messages.is_empty(), "no engine or script errors were logged (%d)" % _catcher.messages.size())
+	for message: String in _catcher.messages:
+		print("        error: %s" % message)
+	print("=== %d checks, %d failed ===" % [_checks, _failures])
+	quit(mini(_failures, 100))
+
+
+func _test_structure() -> void:
+	print("\n--- tabs and pages ---")
+	await _open_settings()
+	var screen: Node = _screen()
+	_check(screen != null and String(screen.name) == "AccessibilitySettings", "the settings screen is open")
+	_check(int(screen.call(&"tab_count")) == 6, "six tabs")
+	_check(_tab() == &"display", "the first opening shows Display (%s)" % _tab())
+	_check(_focus_name() == "HighContrastToggle", "the focus starts on the first setting of the tab (%s)" % _focus_name())
+	var named: bool = true
+	for i: int in TAB_NAMES.size():
+		var button: Button = _find(TAB_NAMES[i]) as Button
+		if button == null:
+			named = false
+			print("        missing %s" % TAB_NAMES[i])
+			continue
+		var want: String = "%s, tab %d of 6%s" % [TAB_TITLES[i], i + 1, ", selected" if i == 0 else ""]
+		if button.text != TAB_TITLES[i] or button.accessibility_name != want or button.accessibility_description.is_empty() \
+				or button.focus_mode != Control.FOCUS_ALL or button.size.y < UiStyle.SIZE_TAB - 0.5:
+			named = false
+			print("        %s: '%s' / '%s' / %.0f px" % [button.name, button.text, button.accessibility_name, button.size.y])
+	_check(named, "each tab is a focusable 44 px button named 'Title, tab i of 6' (selected on the shown one) and described")
+	var pages_ok: bool = true
+	for i: int in PAGE_NAMES.size():
+		var page: Control = _find(PAGE_NAMES[i]) as Control
+		if page == null or page.visible != (i == 0):
+			pages_ok = false
+	_check(pages_ok, "one page per tab, only the selected one shown")
+	_check(_find("TabReadout") != null and (_find("TabReadout") as Label).text.begins_with("01 / 06"), "the header readout shows the tab number (%s)" % (_find("TabReadout") as Label).text)
+	var hint: Label = _find("KeyHint") as Label
+	_check(hint != null and hint.text.contains("Ctrl+Tab and Ctrl+Shift+Tab switch tabs"), "the key hint names the tab keys")
+
+
+func _test_keyboard() -> void:
+	print("\n--- keyboard ---")
+	await _ctrl_key(KEY_TAB)
+	_check(_tab() == &"motion" and _focus_name() == "MotionTab", "Ctrl+Tab selects the next tab and focuses it (%s, %s)" % [_tab(), _focus_name()])
+	_check(_last_announcement().begins_with("Motion & time, tab 2 of 6"), "the switch is announced (%s)" % _last_announcement())
+	_check((_find("MotionTab") as Button).accessibility_name.ends_with("selected") and not (_find("DisplayTab") as Button).accessibility_name.ends_with("selected"), "only the selected tab is named 'selected'")
+	await _ctrl_key(KEY_TAB, true)
+	_check(_tab() == &"display", "Ctrl+Shift+Tab goes back (%s)" % _tab())
+	await _ctrl_key(KEY_TAB, true)
+	_check(_tab() == &"progress", "Ctrl+Shift+Tab from the first tab wraps to the last (%s)" % _tab())
+	await _ctrl_key(KEY_TAB)
+	_check(_tab() == &"display", "Ctrl+Tab from the last tab wraps to the first (%s)" % _tab())
+	await _ctrl_key(KEY_PAGEDOWN)
+	_check(_tab() == &"motion", "Ctrl+Page Down selects the next tab (%s)" % _tab())
+	await _ctrl_key(KEY_PAGEUP)
+	_check(_tab() == &"display", "Ctrl+Page Up selects the previous tab (%s)" % _tab())
+
+	await _tap(&"ui_right")
+	_check(_focus_name() == "MotionTab" and _tab() == &"motion", "Right on the tab bar selects the next tab (%s, %s)" % [_focus_name(), _tab()])
+	await _tap(&"ui_left")
+	await _tap(&"ui_left")
+	_check(_focus_name() == "ProgressTab" and _tab() == &"progress", "Left on the tab bar wraps (%s, %s)" % [_focus_name(), _tab()])
+	await _tap(&"ui_right")
+	await _tap(&"ui_right")
+	await _tap(&"ui_right")
+	_check(_tab() == &"sound", "back on Sound (%s)" % _tab())
+	await _tap(&"ui_down")
+	_check(_focus_name() == "MuteToggle", "Down from the tab enters the page (%s)" % _focus_name())
+	await _tap(&"ui_up")
+	_check(_focus_name() == "SoundTab", "Up from the first setting returns to the tab (%s)" % _focus_name())
+	await _tap(&"ui_up")
+	_check(_focus_name() == "BackButton", "Up from the tab bar reaches Back (%s)" % _focus_name())
+	await _tap(&"ui_down")
+	_check(_focus_name() == "SoundTab", "Down from Back reaches the selected tab (%s)" % _focus_name())
+	await _tap(&"ui_up")
+	await _tap(&"ui_up")
+	_check(_focus_name() == "MusicVolumeSlider", "Up from Back reaches the last setting of the page (%s)" % _focus_name())
+
+	# A capture holds the keyboard: Ctrl+Tab does not switch tabs then.
+	_screen().call(&"select_tab", &"controls")
+	await _frames(2)
+	var change: Button = _find("Change_rotate_operator") as Button
+	change.grab_focus()
+	change.emit_signal(&"pressed")
+	await _frames(2)
+	_check(bool(_screen().call(&"is_capturing_key")), "Change starts a key capture")
+	await _ctrl_key(KEY_TAB)
+	_check(_tab() == &"controls", "Ctrl+Tab during a capture does not switch tabs (%s)" % _tab())
+	_screen().call(&"cancel_key_capture")
+	await _frames(2)
+
+
+func _test_fit() -> void:
+	for frame: Vector2i in [Vector2i(1280, 720), Vector2i(960, 540)]:
+		print("\n--- fit at %dx%d ---" % [frame.x, frame.y])
+		root.size = frame
+		await _frames(3)
+		var at: String = "%dx%d" % [frame.x, frame.y]
+		_check(root.get_visible_rect().size == Vector2(frame), "the view is %s (%s)" % [at, str(root.get_visible_rect().size)])
+		for scale: float in [1.0, 2.0]:
+			_settings.set(&"font_scale", scale)
+			_settings.emit_signal(&"setting_changed", &"font_scale", scale)
+			await _frames(3)
+			for i: int in TAB_NAMES.size():
+				_screen().call(&"select_tab", i)
+				await _frames(3)
+				var back_ok: bool = _on_screen(_find("BackButton") as Control)
+				var tab_ok: bool = _on_screen(_find(TAB_NAMES[i]) as Control)
+				var room: float = _scroll_room()
+				var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
+				_check(back_ok and tab_ok and scroll.follow_focus, "%s %s at %.1f: Back and its tab on screen, follow_focus on (scroll room %.0f px)" % [at, TAB_TITLES[i], scale, room])
+				if is_equal_approx(scale, 2.0):
+					var wide: float = _page_width()
+					_check(wide <= float(frame.x) + 0.5, "%s %s at font scale 2.0 is no wider than the window (%.0f px)" % [at, TAB_TITLES[i], wide])
+				if is_equal_approx(scale, 2.0) and i == 1 and frame.x == 960:
+					await _check_vibration_rows_fit(at)
+				if is_equal_approx(scale, 1.0) and i != 4:
+					_check(room <= 0.5, "%s %s fits at font scale 1.0 without scrolling (%.0f px over)" % [at, TAB_TITLES[i], room])
+				if is_equal_approx(scale, 1.0):
+					_check(_targets_ok(), "%s %s: every button on the page is at least 44 px tall" % [at, TAB_TITLES[i]])
+			var header_ok: bool = true
+			for name: String in TAB_NAMES:
+				if not _on_screen(_find(name) as Control):
+					header_ok = false
+			_check(header_ok, "%s: every tab button is on screen at font scale %.1f" % [at, scale])
+		_settings.set(&"font_scale", 1.0)
+		_settings.emit_signal(&"setting_changed", &"font_scale", 1.0)
+		await _frames(3)
+	root.size = Vector2i(1280, 720)
+	await _frames(3)
+
+
+## Vibration (spec 15.18): the option, the setting behind it and the Test
+## button. Leaves a fake controller connected and the level at Soft, so the fit
+## checks that follow see the Motion & time tab with every row shown.
+func _test_vibration() -> void:
+	print("\n--- vibration ---")
+	var driver: Haptics = _main.get_node_or_null("Haptics") as Haptics
+	if not _check(driver != null and driver.is_in_group(Haptics.GROUP), "Main has the Haptics node"):
+		return
+	var platform: FakePlatform = FakePlatform.new()
+	driver.platform = platform
+	driver.availability_changed.emit()
+	_screen().call(&"select_tab", &"motion")
+	await _frames(3)
+	var option: OptionButton = _find("VibrationOption") as OptionButton
+	var row: Control = _find("VibrationRow") as Control
+	var test_button: Button = _find("VibrationTestButton") as Button
+	if not _check(option != null and row != null and test_button != null and row.is_ancestor_of(test_button), "the Vibration row, its option and its Test button exist"):
+		return
+	_check(row.get_parent() == _find("MotionSection") and row.is_visible_in_tree(), "the Vibration row is on the Motion & time tab")
+	var items: PackedStringArray = PackedStringArray()
+	for i: int in option.item_count:
+		items.append(option.get_item_text(i))
+	_check(items == PackedStringArray(["Off", "Soft", "Strong"]), "the option offers Off, Soft and Strong (%s)" % ", ".join(items))
+	_check(option.selected == 1 and _settings.get(&"haptics") == &"soft", "Soft is the default (%s)" % str(_settings.get(&"haptics")))
+	_check(option.accessibility_name == "Vibration, Soft" and option.accessibility_description.contains("Nothing on a loss"), "the option is named and described for screen readers (%s)" % option.accessibility_name)
+	var help: Label = row.find_child("RowHelp", true, false) as Label
+	_check(help != null and help.text == "Short, soft pulses on a phone or a game controller. Nothing on a loss.", "the row explains itself in one line")
+	_check(not test_button.visible, "nothing can vibrate: the Test button is hidden")
+	option.grab_focus()
+	await _frames(2)
+	await _tap(&"ui_down")
+	_check(_focus_name() == "BackButton", "Down from the option skips the hidden button (%s)" % _focus_name())
+
+	platform.pads = [0, 1]
+	driver.availability_changed.emit()
+	await _frames(2)
+	_check(test_button.is_visible_in_tree() and test_button.size.y >= UiStyle.SIZE_TARGET - 0.5 and test_button.size.x >= UiStyle.SIZE_TARGET - 0.5, "a controller is connected: the Test button shows, at least 44 px")
+	_check(not test_button.accessibility_description.is_empty(), "the Test button is described for screen readers")
+	option.grab_focus()
+	await _frames(2)
+	await _tap(&"ui_down")
+	_check(_focus_name() == "VibrationTestButton", "Down from the option reaches the Test button (%s)" % _focus_name())
+	test_button.emit_signal(&"pressed")
+	await _frames(2)
+	var played: bool = platform.calls.size() == 2 and is_equal_approx(float(platform.calls[0][1]), 0.25) \
+		and is_zero_approx(float(platform.calls[0][2])) and is_equal_approx(float(platform.calls[0][3]), 0.08)
+	_check(played, "Test plays the pulse pattern on both controllers (%s)" % str(platform.calls))
+	_check((_find("StatusLabel") as Label).text.begins_with("Vibration test played"), "the status line says so")
+
+	option.select(2)
+	option.emit_signal(&"item_selected", 2)
+	await _frames(2)
+	_check(_settings.get(&"haptics") == &"strong" and option.accessibility_name == "Vibration, Strong", "choosing Strong sets the setting (%s)" % str(_settings.get(&"haptics")))
+	option.select(0)
+	option.emit_signal(&"item_selected", 0)
+	await _frames(2)
+	_check(_settings.get(&"haptics") == &"off" and not test_button.visible, "Off sets the setting and hides the Test button")
+	platform.calls.clear()
+	_events.emit_signal(&"pulse_started", 0)
+	_check(platform.calls.is_empty(), "with Off a pulse in the game calls nothing")
+	option.select(1)
+	option.emit_signal(&"item_selected", 1)
+	await _frames(2)
+	_events.emit_signal(&"level_finished", {"outcome": &"incomplete"})
+	_check(platform.calls.is_empty(), "a level that was not won calls nothing")
+	_events.emit_signal(&"pulse_started", 0)
+	_check(platform.calls.size() == 2, "with Soft a pulse in the game reaches the controllers through GameEvents (%d calls)" % platform.calls.size())
+	_check(test_button.is_visible_in_tree(), "back at Soft the Test button is shown again")
+
+	# Vibration is its own setting: reduced motion does not silence it.
+	var motion_before: bool = bool(_settings.get(&"reduced_motion"))
+	_settings.call(&"set_reduced_motion", true)
+	await _frames(2)
+	# The pulse above is still playing (80 ms) and a second one would be dropped.
+	await create_timer(0.25).timeout
+	platform.calls.clear()
+	_events.emit_signal(&"pulse_started", 1)
+	_check(bool(_settings.get(&"reduced_motion")) and _settings.get(&"haptics") == &"soft" and platform.calls.size() == 2,
+		"vibration is its own setting: with reduced motion on and Soft, a pulse in the game still vibrates (%d calls)" % platform.calls.size())
+	_settings.call(&"set_reduced_motion", motion_before)
+	await _frames(2)
+
+	# The only controller disconnects while the Test button has focus.
+	test_button.grab_focus()
+	await _frames(2)
+	_check(_focus_name() == "VibrationTestButton", "the Test button takes focus (%s)" % _focus_name())
+	platform.pads = []
+	driver.availability_changed.emit()
+	await _frames(2)
+	_check(not test_button.visible and _focus_name() == "VibrationOption", "the controller is removed while Test has focus: focus moves to the Vibration option (%s)" % _focus_name())
+	platform.pads = [0, 1]
+	driver.availability_changed.emit()
+	await _frames(2)
+	_check(test_button.is_visible_in_tree(), "the controllers are back: the Test button shows again")
+
+
+## The Vibration row at the size the caller set (960x540, font scale 2.0):
+## no wider than the page, and the Test button comes into view.
+func _check_vibration_rows_fit(at: String) -> void:
+	var page: Control = _find("MotionSection") as Control
+	var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
+	var row: Control = _find("VibrationRow") as Control
+	var button: Button = _find("VibrationTestButton") as Button
+	var fits: bool = row != null and row.is_visible_in_tree() and button.is_visible_in_tree() \
+		and row.get_combined_minimum_size().x <= scroll.size.x + 0.5 and row.size.x <= page.size.x + 0.5 \
+		and page.size.x <= scroll.size.x + 0.5
+	if not fits and row != null:
+		print("        VibrationRow: minimum %.0f px, row %.0f px, page %.0f px, scroll %.0f px" % [row.get_combined_minimum_size().x, row.size.x, page.size.x, scroll.size.x])
+	_check(fits, "%s at font scale 2.0: the Vibration row with its Test button is no wider than the page" % at)
+	button.grab_focus()
+	await _frames(4)
+	_check(_on_screen(button), "%s at font scale 2.0: the focused Test button is on screen" % at)
+
+
+## Width the settings layout ("Margin") takes: its laid-out width or its
+## minimum width, whichever is larger. On a miss it prints the widest shown
+## rows of the open page with their minimum widths.
+func _page_width() -> float:
+	var margin: Control = _find("Margin") as Control
+	if margin == null:
+		return INF
+	var wide: float = maxf(margin.size.x, margin.get_combined_minimum_size().x)
+	if wide > root.get_visible_rect().size.x + 0.5:
+		for node: Node in _screen().find_children("*Row", "PanelContainer", true, false):
+			var row: Control = node as Control
+			if row.is_visible_in_tree():
+				print("        %s: minimum %.0f px" % [row.name, row.get_combined_minimum_size().x])
+	return wide
+
+
+## Every visible Button of the settings screen is at least 44 px tall
+## (UiStyle.SIZE_TARGET; the compact layout keeps touch targets).
+func _targets_ok() -> bool:
+	var ok: bool = true
+	for node: Node in _screen().find_children("*", "Button", true, false):
+		var button: Button = node as Button
+		if button.is_visible_in_tree() and button.size.y < UiStyle.SIZE_TARGET - 0.5:
+			ok = false
+			print("        %s is %.0f px tall" % [button.name, button.size.y])
+	return ok
+
+
+func _test_hidden_focus_and_confirm() -> void:
+	print("\n--- focus into a hidden page, leaving Progress ---")
+	_screen().call(&"select_tab", &"display")
+	await _frames(2)
+	(_find("MuteToggle") as Control).grab_focus()
+	await _frames(2)
+	_check(_tab() == &"sound" and (_find("SoundSection") as Control).visible, "focus moved into the hidden Sound page selects its tab (%s)" % _tab())
+
+	_screen().call(&"select_tab", &"progress")
+	await _frames(2)
+	(_find("ResetButton") as Button).emit_signal(&"pressed")
+	await _frames(2)
+	_check(bool(_screen().call(&"is_reset_confirmation_open")) and _focus_name() == "CancelResetButton", "Reset progress asks first (%s)" % _focus_name())
+	await _ctrl_key(KEY_TAB)
+	_check(_tab() == &"display" and not bool(_screen().call(&"is_reset_confirmation_open")), "leaving Progress closes the question unanswered")
+	_check((_find("StatusLabel") as Label).text.begins_with("Reset cancelled"), "the status says the reset was cancelled")
+
+
+func _test_play_data() -> void:
+	print("\n--- play data (spec 15.21) ---")
+	_screen().call(&"select_tab", &"progress")
+	await _frames(2)
+	var option: OptionButton = _find("SharePlayDataOption") as OptionButton
+	_check(option != null and option.item_count == 3 and option.selected == 0 and option.get_item_text(0) == "Off",
+		"Share play data offers Off / Results only / Detailed, Off chosen")
+	_check(_settings.get(&"share_play_data") == &"off" and not bool(_settings.get(&"play_data_asked")), "sharing is off and unasked by default")
+	option.select(1)
+	option.emit_signal(&"item_selected", 1)
+	await _frames(2)
+	_check(_settings.get(&"share_play_data") == &"anonymous" and bool(_settings.get(&"play_data_asked")),
+		"choosing Results only stores it and answers the title's question")
+	_check((_find("StatusLabel") as Label).text.begins_with("Share play data: Results only."), "the choice is reported (%s)" % (_find("StatusLabel") as Label).text)
+	var help: Label = (_find("DeletePlayDataRow") as Node).find_child("RowHelp", true, false) as Label
+	_check(help != null and help.text.contains("Only the web version"), "off the web the delete row says it applies to the web version")
+
+	var delete: Button = _find("DeletePlayDataButton") as Button
+	_check(delete.disabled, "off the web the delete button is disabled")
+	delete.emit_signal(&"pressed")
+	await _frames(2)
+	_check(not bool(_screen().call(&"is_delete_confirmation_open")), "off the web it opens no question")
+
+	# The web version, with the requests recorded.
+	PlayTelemetry.web_override = 1
+	var telemetry: PlayTelemetry = _main.get_node_or_null("PlayTelemetry") as PlayTelemetry
+	_check(telemetry != null, "Main has its PlayTelemetry child")
+	var recorder := TelemetryRecorder.new()
+	telemetry.use_platform(recorder)
+	telemetry.queue_path = "user://test_settings_tabs_queue.json"
+	if FileAccess.file_exists(telemetry.queue_path):
+		DirAccess.remove_absolute(telemetry.queue_path)
+	var old_id: String = _settings.call(&"get_tester_id")
+	await _open_settings()
+	_screen().call(&"select_tab", &"progress")
+	await _frames(2)
+	help = (_find("DeletePlayDataRow") as Node).find_child("RowHelp", true, false) as Label
+	_check(not help.text.contains("Only the web version"), "on the web the delete row explains what it deletes")
+	delete = _find("DeletePlayDataButton") as Button
+	_check(not delete.disabled, "on the web the delete button works")
+	(_find("ResetButton") as Button).emit_signal(&"pressed")
+	await _frames(2)
+	delete.emit_signal(&"pressed")
+	await _frames(2)
+	_check(bool(_screen().call(&"is_delete_confirmation_open")) and not bool(_screen().call(&"is_reset_confirmation_open")),
+		"Delete my play data asks first, and only one question is open")
+	_check(_focus_name() == "CancelDeleteButton", "the focus is on Cancel (%s)" % _focus_name())
+	await _tap(&"ui_up")
+	_check(_focus_name() == "DeletePlayDataButton", "Up from the question returns to its button (%s)" % _focus_name())
+	await _tap(&"ui_down")
+	_check(_focus_name() == "CancelDeleteButton", "Down from the button enters the question (%s)" % _focus_name())
+	await _tap(&"ui_cancel")
+	_check(not bool(_screen().call(&"is_delete_confirmation_open")) and _tab() == &"progress", "Escape closes the question and stays on Progress")
+	_check(_focus_name() == "DeletePlayDataButton" and (_find("StatusLabel") as Label).text == "Nothing was deleted.", "back on the button, nothing deleted")
+	_check(recorder.requests.is_empty(), "nothing sent while asking")
+	delete.emit_signal(&"pressed")
+	await _frames(2)
+	(_find("ConfirmDeleteButton") as Button).emit_signal(&"pressed")
+	await _frames(2)
+	_check(recorder.requests.size() == 1 and recorder.requests[0][1] == "DELETE" and recorder.requests[0][2] == "/api/testers/" + old_id,
+		"confirming sends DELETE /api/testers/<id> (%s)" % str(recorder.requests))
+	recorder.on_done.call(int(recorder.requests[0][0]), 204)
+	await _frames(2)
+	var status: String = (_find("StatusLabel") as Label).text
+	_check(status.begins_with("Your play data was deleted") and status.contains("Sharing is still: Results only."),
+		"the answer is reported, and that sharing goes on (%s)" % status)
+	_check(_focus_name() == "SharePlayDataOption", "the focus moves to the Share option (%s)" % _focus_name())
+	var new_id: String = _settings.call(&"get_tester_id")
+	_check(new_id != old_id, "a new tester id after the delete")
+	# Something goes out under the new id, then Reset progress renews it.
+	telemetry.record({"level_number": 3, "outcome": &"win", "stars": 2, "score": 300,
+		"turns_played": 1, "turns_total": 1, "entropy_enabled": false,
+		"timing": {"total": 12.0, "plan_total": 10.0, "replay_total": 2.0},
+		"attempt_no": 1, "rewinds_used": 0, "attempt_record": {"turns": []}})
+	_check(recorder.requests.size() == 2 and str(recorder.requests[1][3]).contains(new_id), "an attempt goes under the new id")
+	recorder.on_done.call(int(recorder.requests[1][0]), 200)
+	(_find("ResetButton") as Button).emit_signal(&"pressed")
+	await _frames(2)
+	(_find("ConfirmResetButton") as Button).emit_signal(&"pressed")
+	await _frames(2)
+	_check(String(_settings.call(&"get_tester_id")) != new_id, "Reset progress gives a new tester id too")
+	delete.emit_signal(&"pressed")
+	await _frames(2)
+	(_find("ConfirmDeleteButton") as Button).emit_signal(&"pressed")
+	await _frames(2)
+	var paths: Array[String] = []
+	for request: Array in recorder.requests.slice(2):
+		paths.append(str(request[2]))
+	_check(paths.has("/api/testers/" + new_id), "a delete after the reset still reaches the id used before it (%s)" % str(paths))
+	for request: Array in recorder.requests.slice(2):
+		recorder.on_done.call(int(request[0]), 204)
+	await _frames(2)
+	PlayTelemetry.web_override = -1
+	_settings.call(&"set_share_play_data", &"off")
+	_settings.call(&"set_play_data_asked", false)
+	if FileAccess.file_exists(telemetry.queue_path):
+		DirAccess.remove_absolute(telemetry.queue_path)
+	await _open_settings()
+
+
+func _test_memory() -> void:
+	print("\n--- session memory ---")
+	_screen().call(&"select_tab", &"controls")
+	await _frames(2)
+	_events.emit_signal(&"navigate", &"title", {})
+	await _frames(3)
+	await _open_settings()
+	_check(_tab() == &"controls", "opening the settings again shows the tab selected last (%s)" % _tab())
+	_check(_focus_name() == "Change_ui_up", "the focus starts on that tab's first setting (%s)" % _focus_name())
+	_screen().call(&"select_tab", &"display")
+	await _frames(2)

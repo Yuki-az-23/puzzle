@@ -1,0 +1,23 @@
+// Equilibrium public test site: the landing page at /, the Godot web export
+// at /play/, and /api/* proxied to the Railway service (src/worker.ts).
+// Secrets are never written here: RAILWAY_URL and EDGE_SECRET are set with
+// `wrangler secret put` (README.md).
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "equilibrium-site",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "404-page",
+    // The Worker runs first for every request, so it sets the cache and
+    // security headers on the static files too.
+    "run_worker_first": true
+  },
+  "routes": [
+    { "pattern": "equilibrium.solorpunk.com", "custom_domain": true }
+  ],
+  "workers_dev": false,
+  "observability": { "enabled": true }
+}

@@ -18,6 +18,33 @@ extends Node
 ## unknown action or an unusable key logs a warning and falls back to the
 ## default, never an error. Saves are debounced by half a second and written
 ## at once when the window closes or loses focus; flush() writes right away.
+## At startup a file made under the game's working name is copied in first,
+## once (src/systems/legacy_user_data.gd, spec 15.20).
+##
+## auto_pulse_timer (spec 15.14, WCAG 2.2.1): how long the countdown of an
+## auto-pulse level runs, one of WaveClock.TIMER_MODES: &"standard" (the
+## level's time, the default), &"long" (x2), &"very_long" (x4) or &"off" (no
+## auto-pulse: those levels play like any other). Stored in section
+## "accessibility" like the other settings.
+##
+## haptics (spec 15.18): vibration on a phone or a game controller, one of
+## HapticsPlan.LEVELS: &"off", &"soft" (the default) or &"strong". Stored in
+## section "accessibility" too. It is its own setting: reduced motion does
+## not change it.
+##
+## Play data (spec 15.21), section "play_data", written only once one of its
+## values exists:
+##   share_play_data  what the web version sends to the test server, one of
+##                    PlayReport.DETAIL_LEVELS: &"off" (the default, nothing
+##                    is sent), &"anonymous" (results only) or &"detailed"
+##                    (results and each wave's layout and losses).
+##   play_data_asked  true once the player answered the title screen's
+##                    question (any answer, Escape included).
+##   tester_id        a random UUID v4 that ties a player's attempts together
+##                    and nothing else. Made on first need by get_tester_id(),
+##                    kept in the file, replaced by renew_tester_id() (Delete
+##                    my play data, Reset progress).
+## These are not accessibility settings: no system preference sets them.
 
 signal setting_changed(key: StringName, value: Variant)
 ## The keys of `action` changed (&"" = several actions, e.g. a reset or a
@@ -25,10 +52,15 @@ signal setting_changed(key: StringName, value: Variant)
 signal key_bindings_changed(action: StringName)
 
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
+const WaveClock := preload("res://src/systems/wave_clock.gd")
+const HapticsPlan := preload("res://src/systems/haptics_plan.gd")
+const LegacyUserData := preload("res://src/systems/legacy_user_data.gd")
+const PlayReport := preload("res://src/systems/play_report.gd")
 
 const SETTINGS_PATH: String = "user://settings.cfg"
 const SECTION: String = "accessibility"
 const SECTION_CONTROLS: String = "controls"
+const SECTION_PLAY_DATA: String = "play_data"
 const SAVE_DEBOUNCE_SEC: float = 0.5
 const FONT_SCALE_MIN: float = 0.8
 const FONT_SCALE_MAX: float = 2.0
@@ -41,6 +73,11 @@ const SETTING_FONT_SCALE: StringName = &"font_scale"
 const SETTING_REDUCED_MOTION: StringName = &"reduced_motion"
 const SETTING_COLOR_BLIND_MODE: StringName = &"color_blind_mode"
 const SETTING_SR_ANNOUNCEMENTS: StringName = &"sr_announcements"
+const SETTING_AUTO_PULSE_TIMER: StringName = &"auto_pulse_timer"
+const SETTING_HAPTICS: StringName = &"haptics"
+const SETTING_SHARE_PLAY_DATA: StringName = &"share_play_data"
+const SETTING_PLAY_DATA_ASKED: StringName = &"play_data_asked"
+const SETTING_TESTER_ID: StringName = &"tester_id"
 
 ## Where the settings live. Tests point this at a scratch file before
 ## load_from_disk(), so the player's file is never read or written by them.
@@ -51,9 +88,19 @@ var font_scale: float = 1.0
 var reduced_motion: bool = false
 var color_blind_mode: StringName = &"off"
 var sr_announcements: bool = true
+## Auto-pulse countdown length (see the header); a WaveClock.TIMER_MODES value.
+var auto_pulse_timer: StringName = WaveClock.TIMER_STANDARD
+## Vibration strength (see the header); a HapticsPlan.LEVELS value.
+var haptics: StringName = HapticsPlan.LEVEL_DEFAULT
 
 ## The player's keyboard bindings. Always the same object; see the header.
 var key_bindings: KeyBindings = KeyBindings.new()
+## What the web version shares (spec 15.21): one of PlayReport.DETAIL_LEVELS.
+var share_play_data: StringName = PlayReport.DETAIL_OFF
+## The player answered the play-data question.
+var play_data_asked: bool = false
+## Read it through get_tester_id(): empty until first needed.
+var tester_id: String = ""
 
 ## Settings the player has explicitly chosen; only these are persisted.
 var _overrides: Dictionary[StringName, bool] = {}
@@ -76,6 +123,8 @@ func _ready() -> void:
 	add_child(_save_timer)
 
 	KeyBindings.set_active(key_bindings)
+	# Settings made before the game was renamed live in the old user folder.
+	LegacyUserData.adopt_at_startup(SETTINGS_PATH.get_file())
 	load_from_disk()
 
 
@@ -128,6 +177,64 @@ func set_sr_announcements(enabled: bool) -> void:
 	_commit(SETTING_SR_ANNOUNCEMENTS, enabled, changed)
 
 
+## One of WaveClock.TIMER_MODES; anything else is refused with a warning.
+func set_auto_pulse_timer(mode: StringName) -> void:
+	if mode not in WaveClock.TIMER_MODES:
+		push_warning("SettingsManager: unknown auto-pulse timer '%s'" % mode)
+		return
+	var changed: bool = auto_pulse_timer != mode
+	auto_pulse_timer = mode
+	_commit(SETTING_AUTO_PULSE_TIMER, mode, changed)
+
+
+## One of HapticsPlan.LEVELS; anything else is refused with a warning.
+func set_haptics(level: StringName) -> void:
+	if level not in HapticsPlan.LEVELS:
+		push_warning("SettingsManager: unknown vibration level '%s'" % level)
+		return
+	var changed: bool = haptics != level
+	haptics = level
+	_commit(SETTING_HAPTICS, level, changed)
+
+
+## One of PlayReport.DETAIL_LEVELS; anything else is refused with a warning.
+func set_share_play_data(level: StringName) -> void:
+	if level not in PlayReport.DETAIL_LEVELS:
+		push_warning("SettingsManager: unknown play data level '%s'" % level)
+		return
+	var changed: bool = share_play_data != level
+	share_play_data = level
+	_commit_play_data(SETTING_SHARE_PLAY_DATA, level, changed)
+
+
+func set_play_data_asked(asked: bool) -> void:
+	var changed: bool = play_data_asked != asked
+	play_data_asked = asked
+	_commit_play_data(SETTING_PLAY_DATA_ASKED, asked, changed)
+
+
+## The tester id, made (and saved) on first need.
+func get_tester_id() -> String:
+	if not PlayReport.is_uuid(tester_id):
+		tester_id = PlayReport.new_uuid()
+		_commit_play_data(SETTING_TESTER_ID, tester_id, true)
+	return tester_id
+
+
+## Replaces the tester id with a new random one and returns it.
+func renew_tester_id() -> String:
+	var old: String = tester_id
+	tester_id = PlayReport.new_uuid()
+	_commit_play_data(SETTING_TESTER_ID, tester_id, tester_id != old)
+	return tester_id
+
+
+func _commit_play_data(key: StringName, value: Variant, changed: bool) -> void:
+	if changed:
+		setting_changed.emit(key, value)
+		_request_save()
+
+
 ## Writes any pending save immediately.
 func flush() -> void:
 	if _save_pending:
@@ -149,6 +256,11 @@ func load_from_disk() -> void:
 	reduced_motion = false
 	color_blind_mode = &"off"
 	sr_announcements = true
+	auto_pulse_timer = WaveClock.TIMER_STANDARD
+	haptics = HapticsPlan.LEVEL_DEFAULT
+	share_play_data = PlayReport.DETAIL_OFF
+	play_data_asked = false
+	tester_id = ""
 	_detect_system_preferences()
 	_load_settings()
 
@@ -198,6 +310,8 @@ func _save_settings() -> void:
 		SETTING_REDUCED_MOTION: reduced_motion,
 		SETTING_COLOR_BLIND_MODE: String(color_blind_mode),
 		SETTING_SR_ANNOUNCEMENTS: sr_announcements,
+		SETTING_AUTO_PULSE_TIMER: String(auto_pulse_timer),
+		SETTING_HAPTICS: String(haptics),
 	}
 	var config := ConfigFile.new()
 	for key: StringName in _overrides:
@@ -205,6 +319,12 @@ func _save_settings() -> void:
 	var bindings: Dictionary = key_bindings.to_data()
 	for action: String in bindings:
 		config.set_value(SECTION_CONTROLS, action, bindings[action])
+	if share_play_data != PlayReport.DETAIL_OFF:
+		config.set_value(SECTION_PLAY_DATA, String(SETTING_SHARE_PLAY_DATA), String(share_play_data))
+	if play_data_asked:
+		config.set_value(SECTION_PLAY_DATA, String(SETTING_PLAY_DATA_ASKED), true)
+	if not tester_id.is_empty():
+		config.set_value(SECTION_PLAY_DATA, String(SETTING_TESTER_ID), tester_id)
 
 	var err: Error = config.save(settings_path)
 	if err != OK:
@@ -221,6 +341,7 @@ func _load_settings() -> void:
 			push_warning("SettingsManager: could not read settings (%s), using defaults" % error_string(err))
 		return
 	_load_key_bindings(config)
+	_load_play_data(config)
 
 	var value: Variant = _read(config, SETTING_HIGH_CONTRAST, [TYPE_BOOL])
 	if value != null:
@@ -250,6 +371,52 @@ func _load_settings() -> void:
 	if value != null:
 		sr_announcements = value
 		_overrides[SETTING_SR_ANNOUNCEMENTS] = true
+
+	value = _read(config, SETTING_AUTO_PULSE_TIMER, [TYPE_STRING, TYPE_STRING_NAME])
+	if value != null:
+		var timer := StringName(value)
+		if timer in WaveClock.TIMER_MODES:
+			auto_pulse_timer = timer
+			_overrides[SETTING_AUTO_PULSE_TIMER] = true
+		else:
+			push_warning("SettingsManager: ignoring unknown auto-pulse timer '%s'" % timer)
+
+	value = _read(config, SETTING_HAPTICS, [TYPE_STRING, TYPE_STRING_NAME])
+	if value != null:
+		var level := StringName(value)
+		if level in HapticsPlan.LEVELS:
+			haptics = level
+			_overrides[SETTING_HAPTICS] = true
+		else:
+			push_warning("SettingsManager: ignoring unknown vibration level '%s'" % level)
+
+
+## Reads section "play_data"; a wrong value is ignored with a warning.
+func _load_play_data(config: ConfigFile) -> void:
+	var share: Variant = _play_value(config, SETTING_SHARE_PLAY_DATA)
+	if share != null:
+		if PlayReport.is_detail(share):
+			share_play_data = StringName(share)
+		else:
+			push_warning("SettingsManager: ignoring unknown play data level")
+	var asked: Variant = _play_value(config, SETTING_PLAY_DATA_ASKED)
+	if asked is bool:
+		play_data_asked = asked
+	elif asked != null:
+		push_warning("SettingsManager: ignoring 'play_data_asked' with unexpected type")
+	var id: Variant = _play_value(config, SETTING_TESTER_ID)
+	if PlayReport.is_uuid(id):
+		tester_id = String(id).to_lower()
+	elif id != null:
+		push_warning("SettingsManager: ignoring a tester id that is not a UUID")
+
+
+## A value of section "play_data", or null when it is not there (a null
+## default would make ConfigFile log an error).
+func _play_value(config: ConfigFile, key: StringName) -> Variant:
+	if not config.has_section_key(SECTION_PLAY_DATA, String(key)):
+		return null
+	return config.get_value(SECTION_PLAY_DATA, String(key))
 
 
 ## Fills `key_bindings` from the "controls" section (defaults when `config`

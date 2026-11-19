@@ -1,25 +1,69 @@
 extends Control
-## Level select: five worlds of five levels.
+## Level select: five worlds of five levels, in the Synth Console look
+## (visual style spec, section 4.2; spec 15.15).
 ##
-## Each level is a card showing its number, name, stars earned (0-3) and best
-## score. A level is
+## Each level is a card (a chamfered module, ButtonCard / ButtonCardDim from
+## the UiStyle Theme) showing its channel number in mono, a status pip, its
+## name, its stars as three LED star pips (LedStars) and its best score. A
+## level is
 ##   - open:        its file exists and SaveManager says it is unlocked;
 ##   - locked:      its file exists but the level before it has no star yet;
 ##   - coming soon: its file does not exist (LevelManager.has_level is false).
+## The status pip (StatusPip) is a lit signal LED on an open level with at
+## least one star, a dark socket LED on an open level not cleared yet, and a
+## lock pictogram on a locked level; a coming-soon level says "Soon" in words.
+## Every card shows its three star sockets (empty until earned), and every
+## card takes the height of the tallest card content (_fit_card), so all
+## cards are one size.
+## The words ("locked", "coming soon", the stars) are always in the card's
+## accessibility_name, so nothing rests on the pictures or on colour.
+##
 ## Only open levels start the game (navigate &"game" {level_number}). Locked
 ## and coming-soon cards stay focusable so keyboard and screen-reader players
-## can find out why they cannot be played; pressing one explains it.
+## can find out why they cannot be played; pressing one explains it in the
+## readout at the bottom ("DetailLabel") and through the announcer.
+##
+## Layout: at 1280x720 and font scale 1.0 all five worlds fit without
+## scrolling; at larger font scales the cards stack their lines, grow, and
+## the world list scrolls and follows the focus. A card's bottom row (stars,
+## best score) stacks above STACK_FONT_SCALE, and also at any font scale
+## where that row would not fit across the narrowest card (_needs_stack(),
+## checked again whenever a card changes width); all cards stack together,
+## so they stay one size. A stacked best score wraps ("Best" over the
+## number) when even it is wider than the card, so a card's content never
+## sticks out of its card. Lit LEDs breathe with
+## UiStyle.glow_level() (never a flash); under reduced motion and in high
+## contrast they have no glow (the lit fill stays). Faint static scanlines
+## lie on the background (none under reduced motion or in high contrast).
+##
+## COMPACT (windows below 1280x720, UiStyle.is_compact(); spec 15.16): the
+## screen margins are SPACE_4 at the sides and SPACE_2 at the top and bottom,
+## and the cards are SPACE_2 apart, so five cards still fit a row at 960x540
+## (CARD_MIN_WIDTH each), with SPACE_2 inside a card at the sides instead of
+## SPACE_3 (CARD_PAD_X / CARD_PAD_X_COMPACT); the world list scrolls, as at
+## large font scales. A
+## name too long for its card ends in "..." (the card's accessible name and
+## tooltip have it in full).
 ##
 ## setup(params): optional {level_number: int} puts the initial focus on that
 ## level (used when coming back from a level).
 
 const Shell := preload("res://src/main/main.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
+const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 
 enum CardState { OPEN, LOCKED, COMING_SOON }
 
 const MAX_STARS: int = 3
 ## Above this font scale a card shows its lines one below the other.
 const STACK_FONT_SCALE: float = 1.25
+## Narrowest a card gets (five fit in 1280 with the margins).
+const CARD_MIN_WIDTH: float = 170.0
+## Space inside a card at its left and right, normal and compact layout.
+const CARD_PAD_X: int = UiStyle.SPACE_3
+const CARD_PAD_X_COMPACT: int = UiStyle.SPACE_2
+## Gap between the stars and the best score on a card's bottom row.
+const BOTTOM_GAP: int = UiStyle.SPACE_2
 
 var _focus_level: int = 0
 var _level_count: int = 0
@@ -27,23 +71,34 @@ var _level_count: int = 0
 var _worlds: Dictionary = {}
 
 var _back_button: Button = null
+var _margin: MarginContainer = null
+var _grids: Array[GridContainer] = []
 var _scroll: ScrollContainer = null
 var _detail_label: Label = null
+var _detail_led: StatusPip = null
 var _total_label: Label = null
+var _total_icon: Shell.StarRow = null
 ## Indexed by level number - 1.
 var _cards: Array[Button] = []
 var _contents: Array[MarginContainer] = []
+var _number_labels: Array[Label] = []
 var _name_labels: Array[Label] = []
 var _status_labels: Array[Label] = []
 var _best_labels: Array[Label] = []
-var _star_rows: Array[Shell.StarRow] = []
-## The two rows inside every card that stack vertically at large font scales,
-## and the spacers that only make sense while they are horizontal.
+var _star_rows: Array[LedStars] = []
+var _pips: Array[StatusPip] = []
+## The bottom row of every card, which stacks vertically at large font
+## scales or when it does not fit across the card.
 var _flow_boxes: Array[BoxContainer] = []
-var _spacers: Array[Control] = []
+## Whether the bottom rows are stacked now (all cards alike).
+var _stacked: bool = false
+## Side padding inside a card now (CARD_PAD_X or CARD_PAD_X_COMPACT).
+var _pad_x: int = CARD_PAD_X
+var _restack_queued: bool = false
 var _states: PackedInt32Array = PackedInt32Array()
 ## World number -> the "x of 15 stars" label of that world.
 var _world_star_labels: Dictionary = {}
+var _world_titles: Array[Label] = []
 
 
 func setup(params: Dictionary) -> void:
@@ -57,6 +112,8 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_collect_levels()
 	_build()
+	resized.connect(_fit_compact)
+	_fit_compact()
 	_refresh()
 	var settings_node: Shell.SettingsScript = Shell.settings()
 	if settings_node != null:
@@ -69,6 +126,7 @@ func _ready() -> void:
 	if start == null:
 		start = _back_button
 	Shell.focus_silently(start)
+	_show_detail(_initial_level())
 	# The scroll position can only follow once the layout has settled.
 	get_tree().create_timer(0.05).timeout.connect(_reveal_focus)
 	Shell.announce("Level select. %s." % _total_label.text)
@@ -78,6 +136,18 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed(&"ui_cancel") and not event.is_echo():
 		get_viewport().set_input_as_handled()
 		handle_back()
+
+
+## Lit LEDs breathe (only while neither reduced motion nor high contrast).
+func _process(_delta: float) -> void:
+	for pip: StatusPip in _pips:
+		if pip.lit():
+			pip.queue_redraw()
+	_detail_led.queue_redraw()
+
+
+func _draw() -> void:
+	UiStyle.draw_scanlines(self, Rect2(Vector2.ZERO, size))
 
 
 ## Back / Escape: return to the title screen.
@@ -104,6 +174,20 @@ func state_of(n: int) -> int:
 	return CardState.OPEN
 
 
+## The status pip of level `n` (tests), or null.
+func pip_for(n: int) -> StatusPip:
+	if n < 1 or n > _pips.size():
+		return null
+	return _pips[n - 1]
+
+
+## The LED stars of level `n` (tests), or null.
+func stars_for(n: int) -> LedStars:
+	if n < 1 or n > _star_rows.size():
+		return null
+	return _star_rows[n - 1]
+
+
 func _collect_levels() -> void:
 	var level_node: Shell.LevelsScript = Shell.levels()
 	_level_count = level_node.get_level_count() if level_node != null else 0
@@ -126,45 +210,84 @@ func _initial_level() -> int:
 	return 1 if _level_count > 0 else 0
 
 
+## The compact margins and gaps (see the header) below 1280x720.
+func _fit_compact() -> void:
+	var view: Vector2 = get_viewport_rect().size if size.x < 1.0 else size
+	var compact: bool = UiStyle.is_compact(view)
+	_margin.add_theme_constant_override(&"margin_left", UiStyle.SPACE_4 if compact else UiStyle.SPACE_8)
+	_margin.add_theme_constant_override(&"margin_right", UiStyle.SPACE_4 if compact else UiStyle.SPACE_8)
+	_margin.add_theme_constant_override(&"margin_top", UiStyle.SPACE_2 if compact else UiStyle.SPACE_4)
+	_margin.add_theme_constant_override(&"margin_bottom", UiStyle.SPACE_2 if compact else UiStyle.SPACE_3)
+	for grid: GridContainer in _grids:
+		grid.add_theme_constant_override(&"h_separation", UiStyle.SPACE_2 if compact else UiStyle.SPACE_3)
+		grid.add_theme_constant_override(&"v_separation", UiStyle.SPACE_2 if compact else UiStyle.SPACE_3)
+	_pad_x = CARD_PAD_X_COMPACT if compact else CARD_PAD_X
+	for content: MarginContainer in _contents:
+		if content != null:
+			content.add_theme_constant_override(&"margin_left", _pad_x)
+			content.add_theme_constant_override(&"margin_right", _pad_x)
+	_queue_restack()
+
+
+static func _label(text: String, variation: StringName) -> Label:
+	var label: Label = Label.new()
+	label.text = text
+	label.theme_type_variation = variation
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return label
+
+
 func _build() -> void:
 	var margin: MarginContainer = MarginContainer.new()
 	margin.name = "Margin"
-	margin.add_theme_constant_override(&"margin_left", 40)
-	margin.add_theme_constant_override(&"margin_right", 40)
-	margin.add_theme_constant_override(&"margin_top", 24)
-	margin.add_theme_constant_override(&"margin_bottom", 16)
+	margin.add_theme_constant_override(&"margin_left", UiStyle.SPACE_8)
+	margin.add_theme_constant_override(&"margin_right", UiStyle.SPACE_8)
+	margin.add_theme_constant_override(&"margin_top", UiStyle.SPACE_4)
+	margin.add_theme_constant_override(&"margin_bottom", UiStyle.SPACE_3)
 	add_child(margin)
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_margin = margin
 
 	var layout: VBoxContainer = VBoxContainer.new()
 	layout.name = "Layout"
-	layout.add_theme_constant_override(&"separation", 12)
+	layout.add_theme_constant_override(&"separation", UiStyle.SPACE_2)
 	margin.add_child(layout)
 
 	var header: HBoxContainer = HBoxContainer.new()
 	header.name = "Header"
-	header.add_theme_constant_override(&"separation", 16)
+	header.add_theme_constant_override(&"separation", UiStyle.SPACE_4)
 	layout.add_child(header)
 
 	_back_button = Shell.make_button("Back", &"button", "Returns to the title screen.")
+	_back_button.remove_meta(Shell.META_FONT)
+	_back_button.remove_meta(Shell.META_KIND)
+	_back_button.custom_minimum_size = Vector2(UiStyle.SIZE_TARGET, UiStyle.SIZE_BUTTON)
 	_back_button.name = "BackButton"
 	_back_button.pressed.connect(handle_back)
 	header.add_child(_back_button)
 
-	var title: Label = Shell.make_label("Level Select", 32, &"text")
+	var title: Label = _label("Level select", UiStyle.HEADER_TITLE)
 	title.name = "Title"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
 
-	var total_icon: Shell.StarRow = Shell.StarRow.new()
-	total_icon.total = 1
-	total_icon.earned = 1
-	total_icon.base_size = 22.0
-	total_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	header.add_child(total_icon)
-	_total_label = Shell.make_label("", 20, &"text")
+	var total_chip: PanelContainer = PanelContainer.new()
+	total_chip.name = "TotalChip"
+	total_chip.theme_type_variation = UiStyle.CHIP
+	total_chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	header.add_child(total_chip)
+	var total_row: HBoxContainer = HBoxContainer.new()
+	total_row.add_theme_constant_override(&"separation", UiStyle.SPACE_2)
+	total_chip.add_child(total_row)
+	_total_icon = Shell.StarRow.new()
+	_total_icon.total = 1
+	_total_icon.earned = 1
+	_total_icon.base_size = float(UiStyle.TYPE_SCALE[&"label"][0])
+	_total_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	total_row.add_child(_total_icon)
+	_total_label = _label("", UiStyle.LABEL_NUMERIC)
 	_total_label.name = "TotalStars"
-	header.add_child(_total_label)
+	total_row.add_child(_total_label)
 
 	_scroll = ScrollContainer.new()
 	_scroll.name = "Scroll"
@@ -175,24 +298,28 @@ func _build() -> void:
 
 	var scroll_margin: MarginContainer = MarginContainer.new()
 	scroll_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	# Room for the focus outline, which is drawn outside the card.
-	scroll_margin.add_theme_constant_override(&"margin_left", 6)
-	scroll_margin.add_theme_constant_override(&"margin_right", 14)
-	scroll_margin.add_theme_constant_override(&"margin_top", 6)
-	scroll_margin.add_theme_constant_override(&"margin_bottom", 6)
+	# Room for the focus ring, which is drawn outside the card (border 3-4 px
+	# plus the 2 px gap), and for the scroll bar on the right.
+	var ring: int = UiStyle.BORDER_FOCUS_HIGH_CONTRAST + UiStyle.FOCUS_GAP + 1
+	scroll_margin.add_theme_constant_override(&"margin_left", ring)
+	scroll_margin.add_theme_constant_override(&"margin_right", ring + UiStyle.SPACE_2)
+	scroll_margin.add_theme_constant_override(&"margin_top", ring)
+	scroll_margin.add_theme_constant_override(&"margin_bottom", ring)
 	_scroll.add_child(scroll_margin)
 
 	var worlds_box: VBoxContainer = VBoxContainer.new()
 	worlds_box.name = "Worlds"
-	worlds_box.add_theme_constant_override(&"separation", 18)
+	worlds_box.add_theme_constant_override(&"separation", UiStyle.SPACE_2)
 	scroll_margin.add_child(worlds_box)
 
 	_cards.resize(_level_count)
 	_contents.resize(_level_count)
+	_number_labels.resize(_level_count)
 	_name_labels.resize(_level_count)
 	_status_labels.resize(_level_count)
 	_best_labels.resize(_level_count)
 	_star_rows.resize(_level_count)
+	_pips.resize(_level_count)
 	_states.resize(_level_count)
 
 	var level_node: Shell.LevelsScript = Shell.levels()
@@ -206,17 +333,25 @@ func _build() -> void:
 		var members: Array[int] = _worlds[world]
 		var section: VBoxContainer = VBoxContainer.new()
 		section.name = "World_%d" % world
-		section.add_theme_constant_override(&"separation", 8)
+		section.add_theme_constant_override(&"separation", UiStyle.SPACE_1)
 		worlds_box.add_child(section)
 
+		# "World 1: Accumulation ------------------------ 14 of 15 stars": the
+		# rule between them is a patch trace from the title to the count.
 		var world_header: HBoxContainer = HBoxContainer.new()
-		world_header.add_theme_constant_override(&"separation", 12)
+		world_header.name = "WorldHeader"
+		world_header.add_theme_constant_override(&"separation", UiStyle.SPACE_3)
 		section.add_child(world_header)
-		var world_title: Label = Shell.make_label("World %d: %s" % [world, level_node.world_name(world)], 22, &"accent")
+		var world_title: Label = _label("World %d: %s" % [world, level_node.world_name(world)], UiStyle.HEADER_SMALL)
 		world_title.name = "WorldTitle"
-		world_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		world_header.add_child(world_title)
-		var world_stars: Label = Shell.make_label("", 16, &"muted")
+		_world_titles.append(world_title)
+		var trace: HSeparator = HSeparator.new()
+		trace.name = "Trace"
+		trace.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		trace.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		world_header.add_child(trace)
+		var world_stars: Label = _label("", UiStyle.LABEL_NUMERIC)
 		world_stars.name = "WorldStars"
 		world_header.add_child(world_stars)
 		_world_star_labels[world] = world_stars
@@ -224,26 +359,44 @@ func _build() -> void:
 		var grid: GridContainer = GridContainer.new()
 		grid.name = "Levels"
 		grid.columns = columns
-		grid.add_theme_constant_override(&"h_separation", 12)
-		grid.add_theme_constant_override(&"v_separation", 12)
+		grid.add_theme_constant_override(&"h_separation", UiStyle.SPACE_3)
+		grid.add_theme_constant_override(&"v_separation", UiStyle.SPACE_3)
 		section.add_child(grid)
+		_grids.append(grid)
 		for n: int in members:
 			grid.add_child(_make_card(n))
 
-	_detail_label = Shell.make_label("", 16, &"muted")
+	# The readout: one line saying what the focused card is.
+	var readout: PanelContainer = PanelContainer.new()
+	readout.name = "Readout"
+	readout.theme_type_variation = UiStyle.PANEL_INSET
+	layout.add_child(readout)
+	var readout_row: HBoxContainer = HBoxContainer.new()
+	readout_row.add_theme_constant_override(&"separation", UiStyle.SPACE_2)
+	readout.add_child(readout_row)
+	_detail_led = StatusPip.new()
+	_detail_led.name = "ReadoutLed"
+	_detail_led.mode = StatusPip.Mode.LED_ON
+	_detail_led.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	readout_row.add_child(_detail_led)
+	_detail_label = _label("", UiStyle.LABEL_MUTED)
 	_detail_label.name = "DetailLabel"
 	_detail_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_detail_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_detail_label.custom_minimum_size = Vector2(320.0, 0.0)
-	layout.add_child(_detail_label)
+	readout_row.add_child(_detail_label)
 
 	_link_focus(world_numbers)
 
 
 func _make_card(n: int) -> Button:
 	var card: Button = Shell.make_button("", &"card")
+	card.remove_meta(Shell.META_FONT)
+	card.remove_meta(Shell.META_KIND)
+	card.theme_type_variation = UiStyle.BUTTON_CARD
 	card.name = "Level_%02d" % n
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	card.clip_contents = true
+	# No clip_contents: it would clip the focus ring drawn outside the card.
 	card.pressed.connect(_on_card_pressed.bind(n))
 	card.focus_entered.connect(_show_detail.bind(n))
 	card.mouse_entered.connect(_show_detail.bind(n))
@@ -251,64 +404,73 @@ func _make_card(n: int) -> Button:
 	var content: MarginContainer = MarginContainer.new()
 	content.name = "Content"
 	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	content.add_theme_constant_override(&"margin_left", 12)
-	content.add_theme_constant_override(&"margin_right", 12)
-	content.add_theme_constant_override(&"margin_top", 8)
-	content.add_theme_constant_override(&"margin_bottom", 8)
+	content.add_theme_constant_override(&"margin_left", _pad_x)
+	content.add_theme_constant_override(&"margin_right", _pad_x)
+	content.add_theme_constant_override(&"margin_top", UiStyle.SPACE_2)
+	content.add_theme_constant_override(&"margin_bottom", UiStyle.SPACE_2)
 	card.add_child(content)
 	content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	# A Button does not size itself to child controls: follow the content.
+	content.minimum_size_changed.connect(_fit_card.bind(n))
+	# Whether the bottom row fits across depends on the card's width.
+	card.resized.connect(_queue_restack)
 
 	var box: VBoxContainer = VBoxContainer.new()
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_theme_constant_override(&"separation", 2)
+	box.add_theme_constant_override(&"separation", 0)
 	content.add_child(box)
 
-	# A plain BoxContainer: it turns vertical when the text is large (see
-	# _apply_settings), so nothing has to be squeezed next to the number.
-	var top: BoxContainer = BoxContainer.new()
+	# Top: channel number and status pip (always one row: both are short).
+	var top: HBoxContainer = HBoxContainer.new()
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(top)
-	var number_label: Label = Shell.make_label(str(n), 26, &"accent")
+	var number_label: Label = _label("%02d" % n, UiStyle.LABEL_NUMERIC)
 	number_label.name = "Number"
 	number_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(number_label)
-	var status_label: Label = Shell.make_label("", 14, &"muted")
+	var status_label: Label = _label("", UiStyle.LABEL_CAPTION)
 	status_label.name = "Status"
 	top.add_child(status_label)
+	var pip: StatusPip = StatusPip.new()
+	pip.name = "StatusPip"
+	pip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	top.add_child(pip)
 
-	var name_label: Label = Shell.make_label("", 16, &"text")
+	var name_label: Label = _label("", UiStyle.LABEL_BODY)
 	name_label.name = "LevelName"
 	name_label.clip_text = true
 	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	box.add_child(name_label)
 
+	# Bottom: stars and best score. A plain BoxContainer: it turns vertical
+	# when the text is large or the card narrow (see _apply_settings), so the
+	# score is not squeezed next to the stars. The score fills the rest of
+	# the row and sits at its right end (one gap, no spacer).
 	var bottom: BoxContainer = BoxContainer.new()
 	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bottom.add_theme_constant_override(&"separation", BOTTOM_GAP)
 	box.add_child(bottom)
-	var stars: Shell.StarRow = Shell.StarRow.new()
+	var stars: LedStars = LedStars.new()
 	stars.name = "Stars"
-	stars.total = MAX_STARS
-	stars.base_size = 18.0
 	stars.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	bottom.add_child(stars)
-	var spacer: Control = Control.new()
-	spacer.name = "Spacer"
-	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bottom.add_child(spacer)
-	var best_label: Label = Shell.make_label("", 14, &"muted")
+	var best_label: Label = _label("", UiStyle.LABEL_NUMERIC)
 	best_label.name = "Best"
+	best_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	best_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	best_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	bottom.add_child(best_label)
 
 	_cards[n - 1] = card
-	_flow_boxes.append(top)
+	# The top row (number + pip) stays a row: it is short at any scale.
 	_flow_boxes.append(bottom)
-	_spacers.append(spacer)
 	_contents[n - 1] = content
+	_number_labels[n - 1] = number_label
 	_name_labels[n - 1] = name_label
 	_status_labels[n - 1] = status_label
 	_best_labels[n - 1] = best_label
 	_star_rows[n - 1] = stars
+	_pips[n - 1] = pip
 	return card
 
 
@@ -360,28 +522,33 @@ func _refresh() -> void:
 		var card: Button = _cards[n - 1]
 		_name_labels[n - 1].text = level_name
 		_star_rows[n - 1].earned = stars
-		_star_rows[n - 1].visible = state == CardState.OPEN
 		_best_labels[n - 1].text = ("Best %s" % Shell.format_score(best)) if (state == CardState.OPEN and best > 0) else ""
+		var pip: StatusPip = _pips[n - 1]
 		match state:
 			CardState.OPEN:
 				_status_labels[n - 1].text = ""
-				card.set_meta(Shell.META_KIND, &"card")
+				pip.mode = StatusPip.Mode.LED_ON if stars > 0 else StatusPip.Mode.LED_OFF
+				card.theme_type_variation = UiStyle.BUTTON_CARD
 				card.accessibility_name = "Level %d, %s, %s" % [n, level_name, _stars_text(stars)]
 				card.accessibility_description = ("Best score %s. Press to play." % Shell.format_score(best)) if best > 0 else "Not played yet. Press to play."
 			CardState.LOCKED:
-				_status_labels[n - 1].text = "Locked"
-				card.set_meta(Shell.META_KIND, &"card_dim")
+				# The lock pictogram replaces the word on the card; the
+				# accessible name still says "locked".
+				_status_labels[n - 1].text = ""
+				pip.mode = StatusPip.Mode.LOCK
+				card.theme_type_variation = UiStyle.BUTTON_CARD_DIM
 				card.accessibility_name = "Level %d, %s, locked" % [n, level_name]
 				card.accessibility_description = "Earn at least one star on level %d to unlock it." % (n - 1)
 			_:
-				_status_labels[n - 1].text = "Coming soon"
-				card.set_meta(Shell.META_KIND, &"card_dim")
+				_status_labels[n - 1].text = "Soon"
+				pip.mode = StatusPip.Mode.NONE
+				card.theme_type_variation = UiStyle.BUTTON_CARD_DIM
 				card.accessibility_name = "Level %d, coming soon" % n
 				card.accessibility_description = "This level is not available yet."
 		card.tooltip_text = "%s. %s" % [card.accessibility_name, card.accessibility_description]
 		# An empty label would still take up a line once the card is stacked.
 		_status_labels[n - 1].visible = not _status_labels[n - 1].text.is_empty()
-		_best_labels[n - 1].visible = not _best_labels[n - 1].text.is_empty()
+		pip.visible = pip.mode != StatusPip.Mode.NONE
 
 	for world: int in _world_star_labels:
 		var label: Label = _world_star_labels[world]
@@ -391,21 +558,117 @@ func _refresh() -> void:
 	_apply_settings()
 
 
+## Applies what the Theme does not carry: per-label colours and faces, the
+## dimming of levels that cannot be played, the stacking at large font
+## scales, the card sizes, and whether the LEDs breathe.
 func _apply_settings() -> void:
-	var stacked: bool = Shell.font_scale() > STACK_FONT_SCALE
+	var hc: bool = Shell.is_high_contrast()
+	# StarRow icons follow the font scale and contrast through the Shell kit.
+	# Styled first: _needs_stack() measures the styled text.
+	Shell.style_tree(self)
+	for row: LedStars in _star_rows:
+		row.update_minimum_size()
+	var stacked: bool = _needs_stack()
+	_stacked = stacked
 	for flow: BoxContainer in _flow_boxes:
 		flow.vertical = stacked
-	for spacer: Control in _spacers:
-		spacer.visible = not stacked
-	Shell.style_tree(self)
-	# Levels that cannot be played are dimmed; in high contrast the words
-	# "Locked" / "Coming soon" alone carry that, at full contrast.
-	var dim: float = 1.0 if Shell.is_high_contrast() else 0.6
-	# A Button does not size itself to child controls, so do it by hand.
+	# An empty score keeps its line while the row is a row (so every card is
+	# one size) and gives it up once the row stacks. Stacked, it is under the
+	# stars at the left and may wrap; in a row it sits at the right.
+	for best: Label in _best_labels:
+		best.visible = not stacked or not best.text.is_empty()
+		best.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if stacked else HORIZONTAL_ALIGNMENT_RIGHT
+		best.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if stacked else TextServer.AUTOWRAP_OFF
+	var accent: Color = UiStyle.color(&"accent")
+	var muted: Color = UiStyle.color(&"text.secondary")
+	for title: Label in _world_titles:
+		title.add_theme_color_override(&"font_color", accent)
+	for world: int in _world_star_labels:
+		(_world_star_labels[world] as Label).add_theme_color_override(&"font_color", muted)
+	_total_label.add_theme_color_override(&"font_color", UiStyle.color(&"text.primary"))
+	var number_face: Font = UiStyle.mono_font(UiStyle.WEIGHT_BOLD)
+	var name_face: Font = UiStyle.font(UiStyle.WEIGHT_SEMIBOLD)
+	# Levels that cannot be played show their number and name in
+	# text.secondary (>= 4.5:1) with the lock or "Soon", never faded below
+	# readable contrast. While the cards are stacked the name wraps instead
+	# of being cut off.
 	for i: int in _cards.size():
-		_contents[i].modulate = Color(1, 1, 1, 1.0 if _states[i] == CardState.OPEN else dim)
-		var wanted: Vector2 = _contents[i].get_combined_minimum_size()
-		_cards[i].custom_minimum_size = Vector2(170.0, maxf(96.0, wanted.y))
+		var open: bool = _states[i] == CardState.OPEN
+		_number_labels[i].add_theme_font_override(&"font", number_face)
+		_number_labels[i].add_theme_color_override(&"font_color", accent if open else muted)
+		_name_labels[i].add_theme_font_override(&"font", name_face)
+		_name_labels[i].add_theme_color_override(&"font_color", UiStyle.color(&"text.primary") if open else muted)
+		_best_labels[i].add_theme_color_override(&"font_color", muted)
+		_contents[i].modulate = Color.WHITE
+		_name_labels[i].clip_text = not stacked
+		_name_labels[i].text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING if stacked else TextServer.OVERRUN_TRIM_ELLIPSIS
+		_name_labels[i].autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if stacked else TextServer.AUTOWRAP_OFF
+		_star_rows[i].update_minimum_size()
+		_star_rows[i].queue_redraw()
+		_pips[i].update_minimum_size()
+		_pips[i].queue_redraw()
+	_fit_card(0)
+	_detail_led.update_minimum_size()
+	_detail_led.queue_redraw()
+	set_process(not Shell.is_reduced_motion() and not hc)
+	queue_redraw()
+
+
+## True when the cards' bottom rows must stack: above STACK_FONT_SCALE, or
+## when the widest row (stars, gap, widest best score) does not fit inside
+## the narrowest laid-out card. Before layout (no card width yet) only the
+## font scale counts; the card's resized signal asks again.
+func _needs_stack() -> bool:
+	if Shell.font_scale() > STACK_FONT_SCALE:
+		return true
+	var inner: float = INF
+	var widest: float = 0.0
+	for i: int in _cards.size():
+		if _cards[i] == null:
+			continue
+		if _cards[i].size.x >= 1.0:
+			inner = minf(inner, _cards[i].size.x - 2.0 * _pad_x)
+		var row: float = _star_rows[i].get_combined_minimum_size().x
+		var best: Label = _best_labels[i]
+		if not best.text.is_empty():
+			var font: Font = best.get_theme_font(&"font")
+			var font_size: int = best.get_theme_font_size(&"font_size")
+			var text_w: float = font.get_string_size(best.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x
+			text_w += best.get_theme_stylebox(&"normal").get_minimum_size().x
+			row += BOTTOM_GAP + ceilf(text_w)
+		widest = maxf(widest, row)
+	return widest > inner
+
+
+## Re-checks the stacking once the layout has settled (deferred, at most
+## once per frame), after a card width or the compact layout changed.
+func _queue_restack() -> void:
+	if _restack_queued:
+		return
+	_restack_queued = true
+	_restack.call_deferred()
+
+
+func _restack() -> void:
+	_restack_queued = false
+	if not is_inside_tree() or _cards.is_empty() or _states.is_empty():
+		return
+	if _needs_stack() != _stacked:
+		_apply_settings()
+
+
+## Sizes the cards to their content (a Button does not do that by itself):
+## every card gets the height of the tallest content, so all cards stay one
+## size even when only some show a best score or a wrapped name. `n` is the
+## card whose content changed (unused: they all follow).
+func _fit_card(_n: int) -> void:
+	var tallest: float = UiStyle.SIZE_TARGET
+	for content: MarginContainer in _contents:
+		if content != null:
+			tallest = maxf(tallest, content.get_combined_minimum_size().y)
+	for card: Button in _cards:
+		if card != null and not is_equal_approx(card.custom_minimum_size.y, tallest):
+			card.custom_minimum_size = Vector2(CARD_MIN_WIDTH, tallest)
 
 
 func _level_name(n: int) -> String:
@@ -436,7 +699,10 @@ func _detail_text(n: int) -> String:
 
 
 func _show_detail(n: int) -> void:
+	if n < 1 or n > _level_count:
+		return
 	_detail_label.text = _detail_text(n)
+	_detail_led.mode = StatusPip.Mode.LED_ON if state_of(n) == CardState.OPEN else StatusPip.Mode.LED_OFF
 
 
 func _reveal_focus() -> void:
@@ -450,9 +716,132 @@ func _on_card_pressed(n: int) -> void:
 		Shell.go_to(Shell.SCREEN_GAME, {"level_number": n})
 		return
 	var text: String = _detail_text(n)
-	_detail_label.text = text
+	_show_detail(n)
 	Shell.announce(text)
 
 
 func _on_setting_changed(_key: StringName, _value: Variant) -> void:
 	_apply_settings()
+
+
+## Three star LEDs: each a small chamfered socket (surface.cell, a subtle
+## edge) holding a star. An earned star is lit (star.fill, with a faint
+## static halo outside high contrast); an unearned one is a smaller thin
+## outline (star.empty, >= 3:1), so lit and unlit differ in shape and size,
+## not colour alone.
+## Sizes follow the font scale (UiStyle.px).
+class LedStars:
+	extends Control
+
+	const SOCKET_BASE: int = 18
+	const GAP_BASE: int = 3
+
+	var total: int = MAX_STARS:
+		set(value):
+			total = maxi(1, value)
+			update_minimum_size()
+			queue_redraw()
+	var earned: int = 0:
+		set(value):
+			earned = clampi(value, 0, total)
+			queue_redraw()
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func socket_px() -> float:
+		return float(UiStyle.px(SOCKET_BASE))
+
+	func _get_minimum_size() -> Vector2:
+		var side: float = socket_px()
+		var gap: float = float(UiStyle.px(GAP_BASE))
+		return Vector2(side * total + gap * (total - 1), side)
+
+	func _draw() -> void:
+		var hc: bool = UiStyle.high_contrast()
+		var side: float = socket_px()
+		var gap: float = float(UiStyle.px(GAP_BASE))
+		var top: float = floorf((size.y - side) * 0.5)
+		var edge: Color = UiStyle.color(&"line.control") if hc else UiStyle.color(&"line.subtle")
+		var thin: float = maxf(1.0, side / 18.0)
+		var fill: Color = UiStyle.color(&"star.fill")
+		var empty: Color = UiStyle.color(&"star.empty")
+		for i: int in total:
+			var rect: Rect2 = Rect2(Vector2((side + gap) * i, top), Vector2(side, side))
+			var socket: PackedVector2Array = ChamferStyleBox.outline_points(rect, UiStyle.CUT_S)
+			draw_colored_polygon(socket, UiStyle.color(&"surface.cell"))
+			var ring: PackedVector2Array = socket.duplicate()
+			ring.append(socket[0])
+			draw_polyline(ring, edge, 1.0)
+			var center: Vector2 = rect.get_center()
+			if i < earned:
+				if not hc:
+					draw_circle(center, side * 0.42, Color(fill, UiStyle.GLOW_ALPHA_MIN))
+				draw_colored_polygon(star_points(center, side * 0.38), fill)
+			else:
+				# Unlit: a smaller, thin, open outline (a fatter inner radius
+				# keeps its points from filling in), well inside the socket,
+				# so it never reads as a solid star.
+				var outline: PackedVector2Array = star_points(center, side * 0.28, 0.55)
+				outline.append(outline[0])
+				draw_polyline(outline, empty, thin, true)
+
+	static func star_points(center: Vector2, radius: float, inner: float = 0.45) -> PackedVector2Array:
+		var points: PackedVector2Array = PackedVector2Array()
+		for i: int in 10:
+			var r: float = radius if i % 2 == 0 else radius * inner
+			var angle: float = -PI * 0.5 + PI * 0.2 * float(i)
+			points.append(center + Vector2(cos(angle), sin(angle)) * r)
+		return points
+
+
+## A card's status pip: LED_ON (a lit signal LED: the level has a star),
+## LED_OFF (a dark socket LED: open, not cleared yet), LOCK (a padlock
+## pictogram in text.secondary; text.primary in high contrast) or NONE.
+## The lit LED breathes with UiStyle.glow_level() when its owner redraws it
+## (no glow in high contrast).
+class StatusPip:
+	extends Control
+
+	enum Mode { NONE, LED_ON, LED_OFF, LOCK }
+
+	const SIZE_BASE: int = 16
+
+	var mode: int = Mode.NONE:
+		set(value):
+			mode = value
+			queue_redraw()
+
+	func _init() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func lit() -> bool:
+		return mode == Mode.LED_ON
+
+	func _get_minimum_size() -> Vector2:
+		var side: float = float(UiStyle.px(SIZE_BASE))
+		return Vector2(side, side)
+
+	func _draw() -> void:
+		var side: float = minf(size.x, size.y)
+		var center: Vector2 = size * 0.5
+		match mode:
+			Mode.LED_ON, Mode.LED_OFF:
+				var t: float = float(Time.get_ticks_msec()) / 1000.0
+				UiStyle.draw_led(self, center, side * 0.3, mode == Mode.LED_ON, t)
+			Mode.LOCK:
+				_draw_lock(center, side)
+
+	func _draw_lock(center: Vector2, side: float) -> void:
+		var hc: bool = UiStyle.high_contrast()
+		var ink: Color = UiStyle.color(&"text.primary") if hc else UiStyle.color(&"text.secondary")
+		var width: float = maxf(1.5, side * 0.11)
+		var body: Rect2 = Rect2(center + Vector2(-side * 0.34, -side * 0.04), Vector2(side * 0.68, side * 0.46))
+		draw_colored_polygon(ChamferStyleBox.outline_points(body, side * 0.08), ink)
+		var shackle_center: Vector2 = Vector2(center.x, body.position.y)
+		var r: float = side * 0.22
+		draw_arc(shackle_center, r, PI, TAU, 12, ink, width, true)
+		draw_line(shackle_center + Vector2(-r, 0.0), shackle_center + Vector2(-r, width * 0.5), ink, width)
+		draw_line(shackle_center + Vector2(r, 0.0), shackle_center + Vector2(r, width * 0.5), ink, width)
+		# The keyhole: a dot cut into the body.
+		draw_circle(body.get_center(), maxf(1.0, side * 0.07), UiStyle.color(&"surface.panel"))

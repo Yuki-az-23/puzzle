@@ -10,6 +10,7 @@ extends RefCounted
 ## chaos, there are no entropy fail conditions and in_equilibrium() is true.
 
 const GameTypes := preload("res://src/systems/game_types.gd")
+const Names := preload("res://src/systems/names.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
 const Self := preload("res://src/systems/entropy_manager.gd")
 
@@ -21,9 +22,9 @@ var chaos: float = GameTypes.DEFAULT_CHAOS_START
 var equilibrium_min: float = GameTypes.DEFAULT_EQUILIBRIUM_MIN
 ## Upper edge of the equilibrium zone (inclusive).
 var equilibrium_max: float = GameTypes.DEFAULT_EQUILIBRIUM_MAX
-## End of turn: chaos >= this fails the level with Overload.
+## End of turn: chaos >= this loses the level (outcome "overload", shown as Overlord).
 var overload_threshold: float = GameTypes.DEFAULT_OVERLOAD_THRESHOLD
-## End of turn: chaos <= this fails the level with Stasis.
+## End of turn: chaos <= this loses the level (outcome "stasis", shown as Basis).
 var stagnation_threshold: float = GameTypes.DEFAULT_STAGNATION_THRESHOLD
 ## Weight key (GameTypes.W_*) -> chaos change per event.
 var weights: Dictionary = GameTypes.default_entropy_weights()
@@ -128,6 +129,6 @@ func is_near_miss() -> bool:
 func describe() -> String:
 	if not enabled:
 		return "No entropy gauge on this level."
-	return "Chaos %d percent, Order %d percent. Equilibrium zone %d to %d." % [
+	return ("Chaos %d percent, Order %d percent. " + Names.EQUILIBRIUM_ZONE + " %d to %d.") % [
 		roundi(chaos), roundi(order()), roundi(equilibrium_min), roundi(equilibrium_max),
 	]

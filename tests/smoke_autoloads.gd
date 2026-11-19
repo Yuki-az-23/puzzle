@@ -41,7 +41,7 @@ const METHODS: Dictionary = {
 }
 const ACTIONS: Array[StringName] = [
 	&"rotate_operator", &"start_pulse", &"remove_operator", &"select_op_1", &"select_op_2",
-	&"select_op_3", &"select_op_4", &"show_hint", &"restart_level",
+	&"select_op_3", &"select_op_4", &"show_hint", &"restart_level", &"rewind_wave",
 	&"ui_up", &"ui_down", &"ui_left", &"ui_right", &"ui_accept", &"ui_cancel",
 ]
 ## Default keys per action: fixed keys first, then the rebindable ones.
@@ -61,6 +61,7 @@ const DEFAULT_KEYS: Dictionary = {
 	&"select_op_4": [KEY_4],
 	&"show_hint": [KEY_H],
 	&"restart_level": [KEY_F5],
+	&"rewind_wave": [KEY_B],
 }
 
 var _failures: int = 0
@@ -141,7 +142,7 @@ func _run() -> void:
 	if levels != null:
 		_check(levels.call("get_level_count") == 25, "LevelManager.get_level_count() == 25")
 		_check(levels.call("get_level_path", 7) == "res://src/levels/data/world_2/level_07.json", "LevelManager.get_level_path(7)")
-		_check(levels.call("world_name", 3) == "Multiplication", "LevelManager.world_name(3)")
+		_check(levels.call("world_name", 3) == "Resonance", "LevelManager.world_name(3)")
 		var meta: Dictionary = levels.call("get_level_meta", 1)
 		_check(meta.has("number") and meta.has("name") and meta.has("world") and meta.has("id"), "LevelManager.get_level_meta(1) keys")
 		_check(levels.call("has_level", 1) == true, "LevelManager.has_level(1)")

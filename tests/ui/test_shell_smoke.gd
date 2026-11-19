@@ -18,6 +18,12 @@ extends SceneTree
 ## lockout safety, persistence), the key hints that follow the bindings, and
 ## typing into the debug console while letters are bound to actions.
 ##
+## The play data question (spec 15.21) is shown with web behaviour forced
+## (PlayTelemetry.web_override = 1): it opens over the title with the focus
+## on its first button, keeps the focus among its three buttons, fits
+## 1280x720 and 960x540 at font scales 1.0 and 2.0 in both contrast modes,
+## stores the answer, Escape answers "Don't share", and it is not asked again.
+##
 ## Nothing of the player's is changed: SaveManager and SettingsManager are
 ## pointed at scratch files for the run (so the run starts from the default
 ## keys and whatever it saves lands in the scratch file), the accessibility
@@ -28,6 +34,11 @@ extends SceneTree
 const GameSession := preload("res://src/systems/game_session.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
+const AttemptAnalysis := preload("res://src/systems/attempt_analysis.gd")
+const GameTypes := preload("res://src/systems/game_types.gd")
+const Keycap := preload("res://src/ui/keycap.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
+const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
@@ -153,6 +164,17 @@ func _row_keys(action: StringName) -> String:
 	return label.text if label != null else "(missing row %s)" % action
 
 
+## The keycap line of a controls row: {text: what it reads as, tokens: the
+## text it was filled from, shown: whether it is on screen}.
+func _row_caps(action: StringName) -> Dictionary:
+	var row: Node = _find("KeyRow_%s" % action)
+	var caps: RichTextLabel = row.find_child("KeyCaps", true, false) as RichTextLabel if row != null else null
+	if caps == null:
+		return {"text": "(missing)", "tokens": "", "shown": false}
+	return {"text": caps.accessibility_name, "tokens": str(caps.get_meta(&"keycap_text", "")) if caps.has_meta(&"keycap_text") else "",
+		"shown": caps.is_visible_in_tree() and caps.get_parsed_text().length() > 0}
+
+
 func _last_announcement() -> String:
 	var announcer: Node = _main.get_node_or_null("SRAnnouncer")
 	return str(announcer.get(&"last_announcement")) if announcer != null else ""
@@ -197,6 +219,13 @@ func _find(node_name: String) -> Node:
 func _focus_name() -> String:
 	var owner: Control = root.gui_get_focus_owner()
 	return String(owner.name) if owner != null else "(none)"
+
+
+## The title screen's key hint as screen readers hear it (the plain
+## sentence is the accessibility_name of its keycap label).
+func _caps_hint_text() -> String:
+	var caps: RichTextLabel = _find("KeyHintCaps") as RichTextLabel
+	return caps.accessibility_name if caps != null else "(missing KeyHintCaps)"
 
 
 func _label_text(node_name: String) -> String:
@@ -279,8 +308,10 @@ func _run() -> void:
 	await _test_key_hints()
 	await _test_text_entry()
 	await _test_level_complete()
+	await _test_what_went_wrong()
 	await _test_fallbacks()
 	await _test_announcer()
+	await _test_consent()
 	await _test_game_board()
 
 	# --- tidy up -------------------------------------------------------------
@@ -335,7 +366,7 @@ func _test_startup() -> void:
 
 	_check_screen(&"title", "TitleScreen")
 	var background: ColorRect = _main.get_node_or_null("Background") as ColorRect
-	_check(background != null and background.color.is_equal_approx(Color("0a0a1a")), "the background is #0a0a1a")
+	_check(background != null and background.color.is_equal_approx(UiStyle.color_for(&"bg.base", false)), "the background is the bg.base token (#05060a)")
 	_check(_main.get_node_or_null("SRAnnouncer") != null, "the screen-reader announcer is a child of Main")
 	_check(is_equal_approx(_main.size.x, root.get_visible_rect().size.x), "Main fills the viewport")
 	var has_overlay_scene: bool = ResourceLoader.exists("res://src/debug/debug_overlay.tscn")
@@ -348,7 +379,8 @@ func _test_startup() -> void:
 
 func _test_title() -> void:
 	_section("title screen")
-	_check(_label_text("Title") == "The Operator Matrix", "the game name is shown")
+	_check(_label_text("Title") == "Equilibrium", "the game name is shown")
+	_check(_label_text("Subtitle") == "Quantum Equilibrium State of Notion", "the subtitle is shown under it")
 	_check(not _label_text("Pitch").is_empty(), "a pitch line is shown")
 	_check(_focus_name() == "PlayButton", "initial focus is on Play (got %s)" % _focus_name())
 	for button_name: String in ["PlayButton", "LevelSelectButton", "SettingsButton", "QuitButton"]:
@@ -379,7 +411,7 @@ func _test_title() -> void:
 	_set_setting(&"reduced_motion", &"reduced_motion", false)
 
 	# The hint names the current keys, and W A S D move like the arrows.
-	_check(_label_text("KeyHint") == "Move with the arrow keys, W A S D or Tab. Select with Enter or Space.", "the key hint names the keys (%s)" % _label_text("KeyHint"))
+	_check(_caps_hint_text() == "Move with the arrow keys, W A S D or Tab. Select with Enter or Space.", "the key hint names the keys (%s)" % _caps_hint_text())
 	await _key(KEY_S)
 	_check(_focus_name() == "LevelSelectButton", "S moves focus down (got %s)" % _focus_name())
 	await _key(KEY_W)
@@ -468,7 +500,9 @@ func _test_level_select() -> void:
 	var dimmed: Control = (_find("Level_25") as Button).get_node("Content") as Control
 	_check(is_equal_approx(dimmed.modulate.a, 1.0), "unavailable levels are not dimmed in high contrast")
 	_set_setting(&"high_contrast_mode", &"high_contrast", false)
-	_check(dimmed.modulate.a < 1.0 or bool(_levels.call(&"has_level", 25)) and bool(_save.call(&"is_unlocked", 25)), "and dimmed otherwise")
+	# A locked card says so with its plate, lock and words, never with a
+	# translucent modulate: its text keeps full contrast (WCAG 1.4.3).
+	_check(is_equal_approx(dimmed.modulate.a, 1.0), "nor otherwise: locked text keeps its contrast")
 
 	# W A S D follow the grid like the arrows.
 	await _key(KEY_D)
@@ -537,7 +571,10 @@ func _test_settings() -> void:
 	_check(_focus_name() == "FontScaleSlider", "Down moves to the font scale (got %s)" % _focus_name())
 	await _tap(&"ui_up")
 	await _tap(&"ui_up")
-	_check(_focus_name() == "BackButton", "Up from the first setting reaches Back (got %s)" % _focus_name())
+	_check(_focus_name() == "DisplayTab", "Up from the first setting reaches its tab (got %s)" % _focus_name())
+	await _tap(&"ui_up")
+	_check(_focus_name() == "BackButton", "Up from the tab bar reaches Back (got %s)" % _focus_name())
+	await _tap(&"ui_down")
 	await _tap(&"ui_down")
 
 	# Settings changed elsewhere show up live (and restyle the shell).
@@ -550,7 +587,7 @@ func _test_settings() -> void:
 	_check(background.color.is_equal_approx(Color("1a1a1a")), "high contrast changes the background to #1a1a1a")
 	_check(title.get_theme_color(&"font_color").is_equal_approx(Color.WHITE), "high contrast makes the text white")
 	_set_setting(&"high_contrast_mode", &"high_contrast", false)
-	_check(background.color.is_equal_approx(Color("0a0a1a")), "and back to #0a0a1a")
+	_check(background.color.is_equal_approx(UiStyle.color_for(&"bg.base", false)), "and back to bg.base (#05060a)")
 
 	var size_before: int = title.get_theme_font_size(&"font_size")
 	_set_setting(&"font_scale", &"font_scale", 2.0)
@@ -649,6 +686,9 @@ func _test_controls() -> void:
 	_check_screen(&"settings", "AccessibilitySettings")
 	var screen: Node = _screen()
 	_check(_find("ControlsSection") != null and _find("ControlsHelp") != null, "the Controls section and its explanation exist")
+	# Settings has one tab per category: show the Controls tab.
+	screen.call(&"select_tab", &"controls")
+	await _frames(2)
 
 	var actions: Array[StringName] = KeyBindings.action_ids()
 	var rows_ok: bool = true
@@ -671,14 +711,26 @@ func _test_controls() -> void:
 			if button.focus_mode != Control.FOCUS_ALL or button.get_combined_minimum_size().y < 44.0:
 				rows_ok = false
 				print("        %s is not focusable or lower than 44 px" % button.name)
-			if button.accessibility_name.is_empty() or button.accessibility_description.is_empty() or not button.accessibility_name.contains(KeyBindings.action_name(action)):
+			if button.accessibility_name.is_empty() or button.accessibility_description.is_empty() or not button.accessibility_name.contains(KeyBindings.action_spoken_name(action)) or button.accessibility_name.contains("["):
 				rows_ok = false
 				print("        %s is not described for screen readers" % button.name)
 	_check(rows_ok, "one row per action (%d), each with Change, Add, Clear, Reset: focusable, >= 44 px, named and described" % actions.size())
 	_check(_row_keys(&"ui_up") == "Up arrow (always) or W", "Move up shows its fixed key and W (%s)" % _row_keys(&"ui_up"))
 	_check(_row_keys(&"ui_accept") == "Enter or Space (always)", "Confirm shows its fixed keys (%s)" % _row_keys(&"ui_accept"))
 	_check(_row_keys(&"remove_operator") == "X, Delete or Backspace", "Remove operator shows three keys (%s)" % _row_keys(&"remove_operator"))
+	var up_caps: Dictionary = _row_caps(&"ui_up")
+	var keys_label: Control = _find("KeyRow_ui_up").find_child("KeysLabel", true, false) as Control
+	_check(up_caps["shown"] == true and up_caps["tokens"] == "{cap:Up arrow} (always) or {cap:W}" and up_caps["text"] == _row_keys(&"ui_up") and not keys_label.visible,
+		"a controls row draws its keys as keycaps and reads them as text (%s / %s)" % [up_caps["tokens"], up_caps["text"]])
+	var remove_caps: Dictionary = _row_caps(&"remove_operator")
+	_check(remove_caps["tokens"] == "{cap:X}, {cap:Delete} or {cap:Backspace}" and remove_caps["text"] == _row_keys(&"remove_operator"), "each key of a row is its own keycap (%s)" % remove_caps["tokens"])
 	_check(_label_text("KeyHint").contains("Up arrow and Down arrow (or W and S) move between settings") and _label_text("KeyHint").contains("Escape goes back"), "the key hint names the current keys (%s)" % _label_text("KeyHint"))
+	var hint_caps: RichTextLabel = _find("KeyHintCaps") as RichTextLabel
+	var hint_tokens: String = str(hint_caps.get_meta(&"keycap_text", "")) if hint_caps != null else ""
+	_check(hint_caps != null and hint_caps.is_visible_in_tree() and not (_find("KeyHint") as Control).visible
+		and hint_tokens.begins_with("{cap:Up arrow} and {cap:Down arrow} (or {cap:W} and {cap:S}) move between settings")
+		and hint_caps.accessibility_name == _label_text("KeyHint"),
+		"the key hint draws its keys as keycaps and reads as the same text (%s)" % hint_tokens)
 	var view_width: float = root.get_visible_rect().size.x
 	var widest: Control = _find("KeyRow_remove_operator") as Control
 	_check(widest.get_global_rect().end.x <= view_width and widest.get_global_rect().position.x >= 0.0, "a controls row fits the screen")
@@ -692,11 +744,13 @@ func _test_controls() -> void:
 	_check(screen.call(&"is_capturing_key") == true and screen.call(&"capture_action") == &"rotate_operator", "Enter on Change waits for a key")
 	_check(_last_announcement() == "Press a key for Rotate operator. Escape cancels.", "it is announced (%s)" % _last_announcement())
 	_check(_row_keys(&"rotate_operator") == "Press a key now. Escape cancels.", "the row says it is waiting (%s)" % _row_keys(&"rotate_operator"))
+	_check(_row_caps(&"rotate_operator")["text"] == "Press a key now. Escape cancels.", "the keycap line says it is waiting (%s)" % _row_caps(&"rotate_operator")["tokens"])
 	await _key(KEY_Q)
 	_check(screen.call(&"is_capturing_key") == false and _bindings.custom_keys(KeyBindings.ROTATE) == [KEY_Q], "pressing Q binds it")
 	_check(_map_has(&"rotate_operator", KEY_Q) and not _map_has(&"rotate_operator", KEY_R), "the InputMap follows at once")
 	_check(_last_announcement() == "Rotate operator is now Q." and _label_text("StatusLabel") == "Rotate operator is now Q.", "it is announced and shown (%s)" % _last_announcement())
 	_check(_row_keys(&"rotate_operator") == "Q" and change.accessibility_name == "Rotate operator: Q. Change key", "the row shows the new key")
+	_check(_row_caps(&"rotate_operator")["tokens"] == "{cap:Q}", "the row's keycap shows the new key (%s)" % _row_caps(&"rotate_operator")["tokens"])
 	_check(_focus_name() == "Change_rotate_operator" and _screen_id() == &"settings", "focus stays where it was (%s)" % _focus_name())
 	_settings.call(&"flush")
 	var stored: ConfigFile = ConfigFile.new()
@@ -880,7 +934,7 @@ func _test_key_hints() -> void:
 	_bindings.rebind(KeyBindings.MOVE_RIGHT, KEY_L)
 	_bindings.add_key(KeyBindings.ACCEPT, KEY_E)
 	await _navigate(&"title", {})
-	_check(_label_text("KeyHint") == "Move with the arrow keys, I J K L or Tab. Select with Enter, Space or E.", "the title hint (%s)" % _label_text("KeyHint"))
+	_check(_caps_hint_text() == "Move with the arrow keys, I J K L or Tab. Select with Enter, Space or E.", "the title hint (%s)" % _caps_hint_text())
 	await _key(KEY_K)
 	_check(_focus_name() == "LevelSelectButton", "K moves down on the title screen (got %s)" % _focus_name())
 	await _key(KEY_S)
@@ -899,31 +953,43 @@ func _test_key_hints() -> void:
 		var restart: Button = _find("RestartButton") as Button
 		var menu: Button = _find("MenuButton") as Button
 		var adder: Button = _find("AdderButton") as Button
-		_check(rotate != null and rotate.text == "Rotate (Q)" and rotate.accessibility_description.ends_with("Shortcut: Q."), "the Rotate button names Q (%s)" % (rotate.text if rotate != null else ""))
-		_check(remove != null and remove.text == "Remove (X)" and remove.accessibility_description.ends_with("Shortcut: X, Delete or Backspace."), "the Remove button names its three keys")
-		_check(pulse != null and pulse.text == "Pulse (P)" and pulse.tooltip_text.ends_with("Shortcut: P."), "the Pulse button names P")
+		_check(rotate != null and rotate.text == "Rotate" and Keycap.key_of(rotate) == "Q" and rotate.accessibility_description.ends_with("Shortcut: Q."), "the Rotate button shows Q as a keycap (%s)" % (Keycap.key_of(rotate) if rotate != null else ""))
+		_check(remove != null and Keycap.key_of(remove) == "X" and remove.accessibility_description.ends_with("Shortcut: X, Delete or Backspace."), "the Remove button names its three keys")
+		_check(pulse != null and Keycap.key_of(pulse) == "P" and pulse.tooltip_text.ends_with("Shortcut: P."), "the Pulse button names P")
+		var tip: Control = rotate.call(&"_make_custom_tooltip", rotate.tooltip_text) as Control if rotate != null else null
+		_check(tip is RichTextLabel and str(tip.accessibility_name).ends_with("Shortcut: Q."), "the Rotate tooltip draws its key as a keycap and reads it as text (%s)" % (tip.accessibility_name if tip != null else "none"))
+		if tip != null:
+			tip.free()
+		var adder_tip: Control = adder.call(&"_make_custom_tooltip", adder.tooltip_text) as Control if adder != null else null
+		_check(adder_tip != null and str(adder_tip.accessibility_name).begins_with("Kin [+] U:"), "the tray tooltip draws its key as a keycap (%s)" % (adder_tip.accessibility_name if adder_tip != null else "none"))
+		if adder_tip != null:
+			adder_tip.free()
 		_check(hint != null and hint.text == "Hint" and not hint.accessibility_description.contains("Shortcut"), "an action without a key shows none (%s)" % (hint.text if hint != null else ""))
 		_check(restart != null and restart.accessibility_description.ends_with("Shortcut: F5."), "Restart names F5")
 		_check(menu != null and menu.accessibility_description.ends_with("Shortcut: Escape."), "Menu names Escape")
-		_check(adder != null and adder.tooltip_text.begins_with("Adder (U)") and adder.accessibility_description.ends_with("Shortcut: key U."), "the tray names the key that arms the Adder (%s)" % (adder.tooltip_text if adder != null else ""))
+		_check(adder != null and adder.tooltip_text.begins_with("Kin [+] (U)") and adder.accessibility_description.ends_with("Shortcut: key U."), "the tray names the key that arms the Adder (%s)" % (adder.tooltip_text if adder != null else ""))
 		var board: Control = _screen() as Control
 		_check(board.accessibility_description.ends_with("Arrow keys or I J K L move between cells."), "the board says what moves the cursor (%s)" % board.accessibility_description)
-		# A change while the board is open reaches its texts as well.
-		_bindings.rebind(KeyBindings.ROTATE, KEY_Y)
-		_check(rotate.text == "Rotate (Y)", "a change while the board is open reaches the HUD (%s)" % rotate.text)
 		# A level text names keys with tokens; the board fills them in.
 		var level_data: LevelData = board.get(&"level") as LevelData
 		level_data.hint = "Press {key:rotate_operator}, or {keys:remove_operator}."
+		# A change while the board is open reaches its texts as well.
+		_bindings.rebind(KeyBindings.ROTATE, KEY_Y)
+		_check(Keycap.key_of(rotate) == "Y", "a change while the board is open reaches the HUD keycap (%s)" % Keycap.key_of(rotate))
+		# The hint is drawn on the board (spec 15.17); the level's hint text
+		# only reaches the screen reader, with its {key:...} tokens filled in.
 		board.call(&"close_dialog")
 		board.call(&"show_hint")
-		var dialog_text: Label = board.get_node("Dialog").find_child("Text", true, false) as Label
-		_check(dialog_text != null and dialog_text.text == "Press Y, or X, Delete or Backspace.", "the hint dialog fills in {key:...} tokens (%s)" % (dialog_text.text if dialog_text != null else ""))
-		board.call(&"close_dialog")
+		_check(bool(board.call(&"is_hint_visible")) and not bool(board.call(&"is_dialog_open")), "the hint is drawn on the board, no text panel opens")
+		_check(hint != null and hint.accessibility_description.ends_with("Press Y, or X, Delete or Backspace."), "the Hint button reads the level hint with its keys filled in (%s)" % (hint.accessibility_description if hint != null else ""))
+		var overlay: Control = board.call(&"get_hint_overlay") as Control
+		_check(overlay != null and overlay.accessibility_description == "Press Y, or X, Delete or Backspace.", "the hint overlay describes it the same way (%s)" % (overlay.accessibility_description if overlay != null else "missing"))
+		board.call(&"hide_hint")
 	else:
 		print("  skip  the game board or level 1 is not there")
 	_bindings.reset_all()
 	await _navigate(&"title", {})
-	_check(_label_text("KeyHint") == "Move with the arrow keys, W A S D or Tab. Select with Enter or Space.", "and the defaults again after a reset")
+	_check(_caps_hint_text() == "Move with the arrow keys, W A S D or Tab. Select with Enter or Space.", "and the defaults again after a reset")
 
 
 ## Letters that are bound to actions must still type into a text field: the
@@ -1025,7 +1091,31 @@ func _test_level_complete() -> void:
 	_check(_find("RetryButton") != null and _find("LevelSelectButton") != null, "Retry and Level select exist")
 	var has_next: bool = _levels.call(&"has_level", 2)
 	_check((_find("NextButton") != null) == has_next, "Next level is offered only when level 2 exists (%s)" % str(has_next))
-	_check(_focus_name() == ("NextButton" if has_next else "LevelSelectButton"), "initial focus (got %s)" % _focus_name())
+	# The main action is in the middle (the player asked for Next level there).
+	_check(_focus_name() == ("NextButton" if has_next else "RetryButton"), "initial focus is the main button (got %s)" % _focus_name())
+	_check_main_button("NextButton" if has_next else "RetryButton", "a win")
+	if has_next:
+		var screen_now: Node = _screen()
+		_check(screen_now.call(&"button_layout") == &"row", "at the default size Retry and Level select sit beside Next level (%s)" % str(screen_now.call(&"button_layout")))
+		var next_rect: Rect2 = (_find("NextButton") as Control).get_global_rect()
+		var retry_rect: Rect2 = (_find("RetryButton") as Control).get_global_rect()
+		var levels_rect: Rect2 = (_find("LevelSelectButton") as Control).get_global_rect()
+		_check(retry_rect.end.x <= next_rect.position.x and levels_rect.position.x >= next_rect.end.x, "Retry is left of Next level, Level select right of it")
+		_check(absf((next_rect.position.x - retry_rect.end.x) - (levels_rect.position.x - next_rect.end.x)) <= 2.0, "the two gaps beside Next level are equal")
+		_check(next_rect.size.y > retry_rect.size.y and next_rect.size.x > retry_rect.size.x, "Next level is larger than the other buttons (%s vs %s)" % [str(next_rect.size), str(retry_rect.size)])
+		await _tap(&"ui_left")
+		_check(_focus_name() == "RetryButton", "Left from Next level reaches Retry (got %s)" % _focus_name())
+		await _tap(&"ui_right")
+		await _tap(&"ui_right")
+		_check(_focus_name() == "LevelSelectButton", "Right twice reaches Level select (got %s)" % _focus_name())
+		# Font scale 2.0: still centred, nothing overflows, the focus stays put.
+		_set_setting(&"font_scale", &"font_scale", 2.0)
+		await _frames(3)
+		_check_main_button("NextButton", "a win at font scale 2.0", false)
+		_check(_focus_name() == "LevelSelectButton", "a relayout keeps the focus (got %s)" % _focus_name())
+		_set_setting(&"font_scale", &"font_scale", 1.0)
+		await _frames(2)
+		(_find("NextButton") as Control).grab_focus()
 	var stars: Control = _find("Stars") as Control
 	var reveal_start: float = stars.get(&"reveal")
 	_check(stars != null and int(stars.get(&"earned")) == int(win.get("stars", 0)), "the earned stars are shown")
@@ -1066,6 +1156,8 @@ func _test_level_complete() -> void:
 	_check_screen(&"level_complete", "LevelComplete")
 	_check(_find("Ending") != null, "the ending message is shown after level 25")
 	_check(_find("NextButton") == null, "there is no Next level after level 25")
+	_check(_focus_name() == "RetryButton", "after level 25 Retry has the first focus (got %s)" % _focus_name())
+	_check_main_button("RetryButton", "level 25")
 	_check(_find("Breakdown") == null, "no breakdown without a summary")
 
 	_section("level complete: incomplete")
@@ -1082,16 +1174,30 @@ func _test_level_complete() -> void:
 	_check(_find("Tip1") != null, "it says what to try")
 	_check(_find("NextButton") == null and _find("Stars") == null, "no Next level and no stars on a failure")
 	_check(_focus_name() == "RetryButton", "Retry has the focus (got %s)" % _focus_name())
+	_check_main_button("RetryButton", "a failure")
+	var lone_levels: Control = _find("LevelSelectButton") as Control
+	var lone_retry: Control = _find("RetryButton") as Control
+	_check(lone_levels.get_global_rect().position.y >= lone_retry.get_global_rect().end.y, "a single other button goes below Retry, not to one side")
+	_set_setting(&"font_scale", &"font_scale", 2.0)
+	await _frames(3)
+	_check_main_button("RetryButton", "a failure at font scale 2.0")
+	_set_setting(&"font_scale", &"font_scale", 1.0)
+	await _frames(2)
+	# The arrangement rule itself.
+	var complete_script: Script = load("res://src/menus/level_complete.gd")
+	_check(complete_script.call(&"choose_button_layout", 240.0, PackedFloat32Array([150.0, 180.0]), 800.0, 16.0) == &"row", "two side buttons that fit go beside the main button")
+	_check(complete_script.call(&"choose_button_layout", 240.0, PackedFloat32Array([150.0, 400.0]), 800.0, 16.0) == &"stack", "side buttons that do not fit go below it")
+	_check(complete_script.call(&"choose_button_layout", 240.0, PackedFloat32Array([180.0]), 1200.0, 16.0) == &"stack", "a single side button goes below it")
 
 	_section("level complete: overload")
 	var overload: Dictionary = {
-		"level_number": 9, "level_name": "Test Overload", "outcome": &"overload", "won": false, "score": 120, "stars": 0,
+		"level_number": 9, "level_name": "Test Overlord", "outcome": &"overload", "won": false, "score": 120, "stars": 0,
 		"turns_played": 2, "turns_total": 5, "chaos": 97.0, "entropy_enabled": true, "lost_total": 4,
 		"collected_total": 1, "turn_scores": [120, 0], "zones": [], "combos": [], "missing_required_combos": [],
 	}
 	await _navigate(&"level_complete", _complete_params(9, overload))
 	_check_screen(&"level_complete", "LevelComplete")
-	_check(_label_text("Heading") == "Overload", "the heading reads 'Overload'")
+	_check(_label_text("Heading") == "Overlord", "the heading reads 'Overlord'")
 	_check(_label_text("Reason1").contains("97%") and _label_text("Reason1").contains("turn 2 of 5"), "it gives the chaos value and the turn (%s)" % _label_text("Reason1"))
 	_check(_find("Tip1") != null and _find("RetryButton") != null and _find("NextButton") == null, "tips, Retry, no Next level")
 
@@ -1102,7 +1208,7 @@ func _test_level_complete() -> void:
 	stasis["lost_total"] = 0
 	await _navigate(&"level_complete", _complete_params(9, stasis))
 	_check_screen(&"level_complete", "LevelComplete")
-	_check(_label_text("Heading") == "Stasis", "the heading reads 'Stasis'")
+	_check(_label_text("Heading") == "Basis", "the heading reads 'Basis'")
 	_check(_label_text("Reason1").contains("3%"), "it gives the chaos value (%s)" % _label_text("Reason1"))
 	_check(_find("Tip1") != null and _find("NextButton") == null, "tips, no Next level")
 
@@ -1120,6 +1226,211 @@ func _test_level_complete() -> void:
 	await _frames(3)
 	_check_screen(&"level_select", "LevelSelect")
 	_check(_focus_name() == "Level_01", "the level select focuses the level that was played (got %s)" % _focus_name())
+	await _navigate(&"title", {})
+	_check_screen(&"title", "TitleScreen")
+
+
+## The main result button `node_name` exists, is focused (unless not
+## `focused`), is the screen's
+## primary_button() and is centred in its row and on the panel (2 px).
+func _check_main_button(node_name: String, when: String, focused: bool = true) -> void:
+	var button: Control = _find(node_name) as Control
+	var row: Control = _find("Buttons") as Control
+	var panel: Control = _find("Panel") as Control
+	var screen: Node = _screen()
+	if button == null or row == null or panel == null or screen == null:
+		_check(false, "%s: %s, the button row and the panel exist" % [when, node_name])
+		return
+	_check(screen.call(&"primary_button") == button, "%s: %s is the main button" % [when, node_name])
+	if focused:
+		_check(_focus_name() == node_name, "%s: %s has the focus (got %s)" % [when, node_name, _focus_name()])
+	var centre: float = button.get_global_rect().get_center().x
+	var row_centre: float = row.get_global_rect().get_center().x
+	_check(absf(centre - row_centre) <= 2.0 and absf(centre - panel.get_global_rect().get_center().x) <= 2.0,
+		"%s: %s is centred (%.1f, row %.1f)" % [when, node_name, centre, row_centre])
+	var view: Rect2 = root.get_visible_rect()
+	var fits: bool = true
+	for other: Node in row.find_children("*", "Button", true, false):
+		var rect: Rect2 = (other as Control).get_global_rect()
+		if rect.position.x < -1.0 or rect.end.x > view.size.x + 1.0:
+			fits = false
+	_check(fits, "%s: every button is inside the window" % when)
+
+
+## Plays level `n` with its stored solution, leaving out turn `skip_turn`
+## (-1: none) and, when `drop_last`, the last action of every turn.
+func _play_session(n: int, skip_turn: int, drop_last: bool) -> GameSession:
+	var level: LevelData = _levels.call(&"load_level", n)
+	if level == null:
+		return null
+	var session: GameSession = GameSession.create(level)
+	if session == null:
+		return null
+	var guard: int = 0
+	while not session.is_finished and guard < 100:
+		guard += 1
+		if session.turn_index != skip_turn:
+			var actions: Array = session.solution_actions_for_current_turn()
+			if drop_last and actions.size() > 1:
+				actions = actions.slice(0, actions.size() - 1)
+			session.apply_actions(actions)
+		session.resolve_pulse()
+	return session
+
+
+## Result params with the analysis, as the board sends them.
+func _analysed_params(session: GameSession) -> Dictionary:
+	var params: Dictionary = _complete_params(session.level.number, session.get_summary())
+	params["analysis"] = AttemptAnalysis.analyse_session(session)
+	return params
+
+
+## A shipped level won with 1 or 2 stars by leaving one turn of its solution
+## out (the combo levels first). null when there is none.
+func _two_star_session() -> GameSession:
+	var order: Array[int] = [13, 18, 14]
+	for n: int in range(1, GameTypes.LEVEL_COUNT + 1):
+		if not order.has(n):
+			order.append(n)
+	for n: int in order:
+		if not _levels.call(&"has_level", n):
+			continue
+		for skip: int in range(0, 4):
+			for drop: bool in [false, true]:
+				var session: GameSession = _play_session(n, skip, drop)
+				if session != null and session.outcome == GameTypes.OUTCOME_WIN and session.stars < 3:
+					return session
+	return null
+
+
+func _test_what_went_wrong() -> void:
+	_section("what went wrong: failure")
+	# Level 1 without operators.
+	var failed: GameSession = GameSession.create(_levels.call(&"load_level", 1))
+	while not failed.is_finished:
+		failed.resolve_pulse()
+	var params: Dictionary = _analysed_params(failed)
+	var analysis: Dictionary = params["analysis"]
+	var mistakes: Array = analysis["mistakes"]
+	_check(not mistakes.is_empty(), "the analysis lists mistakes for a failure (%d)" % mistakes.size())
+	await _navigate(&"level_complete", params)
+	_check_screen(&"level_complete", "LevelComplete")
+	_check(_label_text("Heading") == "Level not completed", "the failure heading is kept")
+	_check(_find("Lead") != null, "the lead is kept")
+	_check(_find("MistakesTitle") != null and _label_text("MistakesTitle") == "What went wrong", "a 'What went wrong' section is shown")
+	_check(_find("Reason1") == null and _find("Tip1") == null, "the specific mistakes replace the generic reasons and tips")
+	var first: Control = _find("Mistake1") as Control
+	_check(first != null and first.focus_mode == Control.FOCUS_ALL, "each mistake is an entry that takes keyboard focus")
+	var head: Label = first.find_child("Head", true, false) as Label if first != null else null
+	_check(head != null and head.text.contains("Cost the win"), "the first mistake cost the win (%s)" % (head.text if head != null else "?"))
+	_check(first != null and first.find_child("Pictogram", true, false) != null, "it has a pictogram")
+	_check(first != null and str(first.accessibility_name).begins_with("Mistake 1 of %d." % mistakes.size()), "its accessible name counts it (%s)" % (first.accessibility_name if first != null else ""))
+	_check(_find("Mistake%d" % mistakes.size()) != null and _find("Mistake%d" % (mistakes.size() + 1)) == null, "one entry per listed mistake")
+	_check(_find("RetryButton") != null, "plain Retry stays")
+	var markers: Array = analysis["markers"]
+	_check((_find("RetryMistakesButton") != null) == not markers.is_empty(), "'Retry and show my mistakes' is offered when there are cells to mark (%d)" % markers.size())
+	_check(_focus_name() == "RetryButton", "Retry still has the first focus (got %s)" % _focus_name())
+	var screen: Node = _screen()
+	var spoken: String = str(screen.call(&"_announcement")) if screen != null else ""
+	_check(spoken.contains("What went wrong, most costly first.") and spoken.contains("1: "), "the announcement reads the mistakes most costly first")
+	var first_what: String = str((mistakes[0] as Dictionary)["what"])
+	_check(spoken.find(first_what) >= 0 and (mistakes.size() < 2 or spoken.find(first_what) < spoken.find(str((mistakes[1] as Dictionary)["what"]))),
+		"the most costly mistake is announced first")
+
+	# The pattern the attempt missed (spec 15.17) sits under the mistakes:
+	# pictograms, a name, the points and the kind of change, no cell.
+	var pattern: Dictionary = analysis.get("pattern", {})
+	_check(not pattern.is_empty(), "the analysis of a failure has a missed pattern")
+	var pattern_box: Control = _find("MissedPattern") as Control
+	_check(pattern_box != null and pattern_box.focus_mode == Control.FOCUS_ALL, "a 'Pattern you missed' entry is shown and takes focus")
+	_check(_find("PatternStrip") != null, "it draws the operators in order")
+	_check(_label_text("PatternName") == str(pattern.get("name", "")), "it names the pattern (%s)" % _label_text("PatternName"))
+	_check(not _label_text("PatternChange").is_empty() and not _label_text("PatternChange").to_lower().contains("row "), "it says the kind of change, naming no cell")
+	_check(spoken.contains("Pattern you missed"), "the announcement includes the pattern")
+
+	# Keyboard: Up from the buttons goes to the last entry (the pattern), Up
+	# again climbs to the mistakes, Down from the last entry comes back to Retry.
+	await _tap(&"ui_up")
+	_check(_focus_name() == "MissedPattern", "Up from the buttons focuses the missed pattern (got %s)" % _focus_name())
+	_check(_last_announcement().begins_with("Pattern you missed"), "the focused pattern is announced (%s)" % _last_announcement().left(60))
+	await _tap(&"ui_up")
+	_check(_focus_name() == "Mistake%d" % mistakes.size(), "Up again focuses the last mistake (got %s)" % _focus_name())
+	_check(_last_announcement().begins_with("Mistake %d of %d" % [mistakes.size(), mistakes.size()]), "a focused mistake is announced (%s)" % _last_announcement().left(60))
+	if mistakes.size() > 1:
+		await _tap(&"ui_up")
+		_check(_focus_name() == "Mistake%d" % (mistakes.size() - 1), "Up moves to the mistake above (got %s)" % _focus_name())
+		await _tap(&"ui_down")
+	await _tap(&"ui_down")
+	_check(_focus_name() == "MissedPattern", "Down from the last mistake goes to the pattern (got %s)" % _focus_name())
+	await _tap(&"ui_down")
+	_check(_focus_name() == "RetryButton", "Down from the last entry goes back to Retry (got %s)" % _focus_name())
+	var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
+	_check(scroll != null and scroll.follow_focus, "the text scrolls to the focused mistake")
+
+	# Font scale 2.0: everything still fits the width of the screen.
+	_set_setting(&"font_scale", &"font_scale", 2.0)
+	await _frames(3)
+	var icon: Control = first.find_child("Pictogram", true, false) as Control if first != null else null
+	_check(icon != null and icon.custom_minimum_size.x >= 50.0, "the pictogram grows with the font (%s)" % str(icon.custom_minimum_size if icon != null else Vector2.ZERO))
+	var panel: Control = _find("Panel") as Control
+	var view: Rect2 = root.get_visible_rect()
+	_check(panel != null and panel.get_global_rect().position.x >= -1.0 and panel.get_global_rect().end.x <= view.size.x + 1.0,
+		"the result panel fits the screen at font scale 2.0")
+	var retry_mistakes: Button = _find("RetryMistakesButton") as Button
+	_check(retry_mistakes == null or retry_mistakes.get_global_rect().end.x <= view.size.x + 1.0, "the buttons wrap instead of overflowing")
+	_set_setting(&"high_contrast_mode", &"high_contrast", true)
+	await _frames(2)
+	_check(_find("Mistake1") != null, "high contrast restyles the entries without errors")
+	_set_setting(&"high_contrast_mode", &"high_contrast", false)
+	_set_setting(&"font_scale", &"font_scale", 1.0)
+
+	if retry_mistakes != null:
+		retry_mistakes.emit_signal(&"pressed")
+		await _frames(4)
+		_check_screen(&"game", "GameBoard")
+		var board: Node = _screen()
+		_check(board != null and bool(board.call(&"mistakes_shown")), "the board shows the mistakes of the last attempt")
+		await _navigate(&"title", {})
+
+	_section("what went wrong: 1-2 star win")
+	var partial: GameSession = _two_star_session()
+	_check(partial != null, "a shipped level can be won with fewer than 3 stars")
+	if partial != null:
+		var win_params: Dictionary = _analysed_params(partial)
+		await _navigate(&"level_complete", win_params)
+		_check_screen(&"level_complete", "LevelComplete")
+		_check(_label_text("Heading") == "Level complete", "the win heading (level %d, %d stars)" % [partial.level.number, partial.stars])
+		_check(_find("MistakesTitle") != null, "a 'What went wrong' section is shown")
+		_check(_label_text("StarLine").contains("short of %d stars" % (partial.stars + 1)), "it says how far the next star is (%s)" % _label_text("StarLine"))
+		_check(_find("Mistake1") != null, "at least one mistake is listed")
+		_check(_find("NoMistakes") == null, "no 'No mistakes' line")
+		var win_spoken: String = str(_screen().call(&"_announcement"))
+		_check(win_spoken.contains("What went wrong"), "the announcement includes the mistakes")
+		var win_analysis: Dictionary = win_params["analysis"]
+		var win_pattern: Dictionary = win_analysis.get("pattern", {})
+		_check(not win_pattern.is_empty(), "a win below 3 stars misses a pattern")
+		_check(_find("MissedPattern") != null and _find("PatternStrip") != null, "the 'Pattern you missed' block is shown on a win below 3 stars")
+		_check(_label_text("PatternName") == str(win_pattern.get("name", "")), "with the pattern's name (%s)" % _label_text("PatternName"))
+		_check(_label_text("PatternPoints").to_lower().contains("points"), "and the points it would add (%s)" % _label_text("PatternPoints"))
+		_check(win_spoken.contains("Pattern you missed"), "the announcement includes the pattern")
+		_set_setting(&"font_scale", &"font_scale", 2.0)
+		_set_setting(&"high_contrast_mode", &"high_contrast", true)
+		await _frames(3)
+		var strip: Control = _find("PatternStrip") as Control
+		var win_view: Rect2 = root.get_visible_rect()
+		_check(strip != null and strip.get_global_rect().end.x <= win_view.size.x + 1.0 and strip.custom_minimum_size.y >= 70.0,
+			"the pattern strip grows with the font and stays on screen (%s)" % str(strip.custom_minimum_size if strip != null else Vector2.ZERO))
+		_set_setting(&"high_contrast_mode", &"high_contrast", false)
+		_set_setting(&"font_scale", &"font_scale", 1.0)
+
+	_section("what went wrong: 3-star win")
+	var perfect: GameSession = _play_session(1, -1, false)
+	_check(perfect != null and perfect.outcome == GameTypes.OUTCOME_WIN and perfect.stars == 3, "level 1's solution gets 3 stars")
+	if perfect != null:
+		await _navigate(&"level_complete", _analysed_params(perfect))
+		_check(_label_text("NoMistakes") == "No mistakes.", "a 3-star win says only 'No mistakes.'")
+		_check(_find("MistakesTitle") == null and _find("Mistake1") == null and _find("RetryMistakesButton") == null, "and nothing else")
+		_check(_find("MissedPattern") == null and _find("PatternStrip") == null, "no 'Pattern you missed' block on 3 stars")
 	await _navigate(&"title", {})
 	_check_screen(&"title", "TitleScreen")
 
@@ -1161,6 +1472,149 @@ func _test_announcer() -> void:
 	_check(announcer.call(&"is_toast_visible") == true and toast_label != null and toast_label.text == "Test announcement two.", "the toast shows the last announcement")
 	announcer.set(&"toast_enabled", false)
 	_check(announcer.call(&"is_toast_visible") == false, "turning the toast off hides it")
+
+
+## The consent dialog fits `view`: the panel and every button are on screen,
+## the buttons are 44 px tall and the text is not cut.
+func _consent_fits(dialog: Control, view: Rect2, where: String) -> void:
+	var panel: Control = dialog.find_child("ConsentPanel", true, false) as Control
+	var inside: bool = panel != null and view.grow(0.5).encloses(panel.get_global_rect())
+	var body: Label = dialog.find_child("ConsentBody", true, false) as Label
+	var whole: bool = body != null and body.size.y + 0.5 >= body.get_combined_minimum_size().y
+	var tall: bool = true
+	for button_name: String in CONSENT_BUTTONS:
+		var button: Button = dialog.find_child(button_name, true, false) as Button
+		if button == null or button.size.y < 44.0 or not view.grow(0.5).encloses(button.get_global_rect()) \
+				or not panel.get_global_rect().grow(0.5).encloses(button.get_global_rect()):
+			tall = false
+	_check(inside and whole and tall, "%s: the question fits (panel %s, text whole %s, buttons %s)" % [where, str(panel.get_global_rect() if panel != null else Rect2()), str(whole), str(tall)])
+
+
+## The consent buttons, from least to most data.
+const CONSENT_BUTTONS: Array[String] = ["DontShareButton", "ShareResultsButton", "ShareDetailedButton"]
+
+
+## What a button looks like as drawn: its normal box (class, fill, border)
+## and its font, so two buttons of one look give the same text.
+func _button_look(button: Button) -> String:
+	var box: StyleBox = button.get_theme_stylebox(&"normal")
+	var parts: Array[String] = [box.get_class() if box != null else "none"]
+	if box != null and box.get_script() != null:
+		parts.append(str(box.get_script().resource_path))
+	for property: StringName in [&"bg_color", &"border_color", &"border_width"]:
+		if box != null and property in box:
+			parts.append(str(box.get(property)))
+	var font: Font = button.get_theme_font(&"font")
+	parts.append(str(font.get_instance_id()) if font != null else "nofont")
+	parts.append(str(button.get_theme_font_size(&"font_size")))
+	parts.append(str(button.get_theme_color(&"font_color")))
+	return "|".join(parts)
+
+
+func _test_consent() -> void:
+	_section("play data question (spec 15.21)")
+	await _navigate(&"title")
+	_check(_find("PlayDataConsent") == null, "off the web the title asks nothing")
+	PlayTelemetry.web_override = 1
+	_settings.call(&"set_share_play_data", &"off")
+	_settings.call(&"set_play_data_asked", false)
+	await _navigate(&"title")
+	await _frames(2)
+	var dialog: Control = _find("PlayDataConsent") as Control
+	_check(dialog != null, "the web version asks on the title")
+	if dialog == null:
+		PlayTelemetry.web_override = -1
+		return
+	_check((dialog.find_child("ConsentTitle", true, false) as Label).text == "Help test Equilibrium?", "the question names the game")
+	_check(_focus_name() == "DontShareButton", "the focus starts on Don't share, never on a sharing choice (%s)" % _focus_name())
+	_check(_last_announcement().begins_with("Help test Equilibrium?"), "the question is announced")
+	var body: String = (dialog.find_child("ConsentBody", true, false) as Label).text
+	_check(not body.contains("Nothing names you") and body.contains("sign-up"), "the text says when play is linked to a sign-up")
+	var looks: Array[String] = []
+	for button_name: String in CONSENT_BUTTONS:
+		var button: Button = dialog.find_child(button_name, true, false) as Button
+		_check(button != null and not button.accessibility_name.is_empty() and not button.accessibility_description.is_empty(), "%s has a name and a description" % button_name)
+		if button != null:
+			looks.append(_button_look(button))
+	_check(looks.size() == 3 and looks[0] == looks[1] and looks[1] == looks[2], "the three buttons look alike, none is the main one (%s)" % str(looks))
+	var title_screen: Node = _screen()
+	var play: Button = _find("PlayButton") as Button
+	_check(play != null and play.disabled and play.focus_mode == Control.FOCUS_NONE, "the menu under the question is disabled and out of the focus chain")
+	if play != null:
+		play.emit_signal(&"pressed")
+		await _frames(2)
+	_check(_screen_id() == &"title" and _find("PlayDataConsent") != null, "Play pressed from behind the question (a screen reader's copy) does nothing")
+	_check(title_screen != null and bool(title_screen.call(&"menu_blocked")), "the title says its menu is blocked")
+	await _tap(&"ui_right")
+	_check(_focus_name() == "ShareResultsButton", "Right moves to the next answer (%s)" % _focus_name())
+	await _tap(&"ui_down")
+	await _tap(&"ui_down")
+	_check(_focus_name() == "DontShareButton", "the focus stays among the three (%s)" % _focus_name())
+	await _tap(&"ui_up")
+	_check(_focus_name() == "ShareDetailedButton", "Up from the first goes to the last (%s)" % _focus_name())
+	await _tap(&"ui_focus_next")
+	_check(_focus_name() == "DontShareButton", "Tab from the last wraps to the first (%s)" % _focus_name())
+	await _tap(&"ui_focus_prev")
+	_check(_focus_name() == "ShareDetailedButton", "Shift+Tab from the first wraps to the last (%s)" % _focus_name())
+	await _tap(&"ui_focus_prev")
+	_check(_focus_name() == "ShareResultsButton", "Shift+Tab walks back (%s)" % _focus_name())
+	(dialog.find_child("DontShareButton", true, false) as Button).grab_focus()
+
+	for frame: Vector2i in [Vector2i(1280, 720), Vector2i(960, 540)]:
+		root.size = frame
+		for scale: float in [1.0, 2.0]:
+			for hc: bool in [false, true]:
+				_set_setting(&"font_scale", &"font_scale", scale)
+				_set_setting(&"high_contrast_mode", &"high_contrast", hc)
+				await _frames(4)
+				_consent_fits(dialog, root.get_visible_rect(), "%dx%d font %.1f%s" % [frame.x, frame.y, scale, " high contrast" if hc else ""])
+	_set_setting(&"font_scale", &"font_scale", 1.0)
+	_set_setting(&"high_contrast_mode", &"high_contrast", false)
+	root.size = Vector2i(1280, 720)
+	await _frames(3)
+
+	await _tap(&"ui_cancel")
+	await _frames(2)
+	_check(_find("PlayDataConsent") == null, "Escape closes the question")
+	_check(_settings.get(&"share_play_data") == &"off" and bool(_settings.get(&"play_data_asked")), "Escape is Don't share, and the question was answered")
+	_check(_screen_id() == &"title" and _focus_name() == "PlayButton", "the title is still there with Play focused (%s)" % _focus_name())
+	await _navigate(&"title")
+	await _frames(2)
+	_check(_find("PlayDataConsent") == null, "it is not asked again")
+
+	_settings.call(&"set_play_data_asked", false)
+	await _navigate(&"title")
+	await _frames(2)
+	dialog = _find("PlayDataConsent") as Control
+	(dialog.find_child("ShareResultsButton", true, false) as Button).emit_signal(&"pressed")
+	await _frames(2)
+	_check(_settings.get(&"share_play_data") == &"anonymous" and bool(_settings.get(&"play_data_asked")), "Share results only stores Results only")
+	_check(_find("PlayDataConsent") == null and _focus_name() == "PlayButton", "the answer closes it and Play has the focus")
+	play = _find("PlayButton") as Button
+	_check(play != null and not play.disabled and play.focus_mode == Control.FOCUS_ALL, "the menu works again after the answer")
+
+	# Confirm pressed by habit right after the question opens sends nothing.
+	_settings.call(&"set_share_play_data", &"off")
+	_settings.call(&"set_play_data_asked", false)
+	await _navigate(&"title")
+	await _frames(2)
+	_check(_find("PlayDataConsent") != null, "asked again")
+	await _tap(&"ui_accept")
+	await _frames(2)
+	_check(_find("PlayDataConsent") == null and _settings.get(&"share_play_data") == &"off" and bool(_settings.get(&"play_data_asked")),
+		"Confirm at once answers Don't share (%s)" % str(_settings.get(&"share_play_data")))
+	_settings.call(&"set_play_data_asked", false)
+	await _navigate(&"title")
+	await _frames(2)
+	await _tap(&"ui_right")
+	await _tap(&"ui_right")
+	_check(_focus_name() == "ShareDetailedButton", "Right twice reaches Share detailed play (%s)" % _focus_name())
+	await _tap(&"ui_accept")
+	await _frames(2)
+	_check(_settings.get(&"share_play_data") == &"detailed", "Confirm on the focused answer stores it (%s)" % str(_settings.get(&"share_play_data")))
+	PlayTelemetry.web_override = -1
+	_settings.call(&"set_share_play_data", &"off")
+	_settings.call(&"set_play_data_asked", false)
 
 
 func _test_game_board() -> void:

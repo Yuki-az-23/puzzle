@@ -20,7 +20,7 @@ extends RefCounted
 ##   &"text"   the caption alone
 ##
 ## CAPTION MARKUP (Step.words)
-##   "An [adder:Adder] turns them | [good:collected]"
+##   "A [adder:Kin] turns them | [good:collected]"
 ##   [KIND:words]    emphasised words, drawn in the colour and with the shape
 ##                   of the thing they name; KIND is one of EMPHASIS_KINDS
 ##   {key:ACTION}    the key bound to an action right now, drawn as a key cap
@@ -96,7 +96,7 @@ const ACTION_OPS: Array[String] = ["place", "remove", "rotate", "move"]
 
 
 ## One unbreakable piece of a caption: a plain word, an emphasised run
-## ("[adder:Adder]", which may hold several words) or a key cap.
+## ("[adder:Kin]", which may hold several words) or a key cap.
 class Word:
 	extends RefCounted
 	## Plain text directly before / after the marked part ("(" and "),").
@@ -390,7 +390,7 @@ func _parse_word(chunk: String, label: String) -> Word:
 	var inner: String = chunk.substr(open + 1, close - open - 1)
 	var colon: int = inner.find(":")
 	if colon < 0:
-		errors.append("%s: '%s' needs a kind and a colon, e.g. [adder:Adder]" % [label, chunk.substr(open, close - open + 1)])
+		errors.append("%s: '%s' needs a kind and a colon, e.g. [adder:%s]" % [label, chunk.substr(open, close - open + 1), GameTypes.op_name(GameTypes.OpType.ADDER)])
 		return null
 	var kind_text: String = inner.left(colon).strip_edges().to_lower()
 	var body: String = inner.substr(colon + 1).strip_edges()

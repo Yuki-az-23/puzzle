@@ -11,7 +11,8 @@ extends Control
 ## board) and Confirm (ui_accept: Enter / Space) emits `activated`. Pointer
 ## input is handled by the board, so the cell ignores the mouse. The board
 ## keeps accessibility_name / accessibility_description up to date through
-## set_accessibility().
+## set_accessibility(); describe_kind() names the cell and describe_role()
+## says what a wall, source or collector does (spec 14.1).
 ##
 ##     const GridCell := preload("res://src/grid/grid_cell.gd")
 
@@ -116,7 +117,7 @@ func where() -> String:
 
 
 ## What the cell itself is, without operators or particles:
-## "Empty cell", "Wall", "Red source facing right, emits 2 next turn",
+## "Empty cell", "Wall", "Red source facing right, emits 2 next wave",
 ## "Collector for Red, 3 of 7 delivered".
 func describe_kind() -> String:
 	match kind:
@@ -127,13 +128,45 @@ func describe_kind() -> String:
 			if source_density > 1:
 				text += ", density %d" % source_density
 			if source_next_count > 0:
-				text += ", emits %d next turn" % source_next_count
+				text += ", emits %d next wave" % source_next_count
 			else:
-				text += ", emits nothing next turn"
+				text += ", emits nothing next wave"
 			return text
 		GameTypes.CellKind.COLLECTOR:
 			return "Collector for %s, %d of %d delivered" % [accepts_text(), delivered, required]
 	return "Empty cell"
+
+
+## What the cell does, for its accessibility_description (spec 14.1): a
+## wall stops particles, a source says what it emits and on the next wave,
+## a collector what it needs and what is left. "" for an empty cell (the
+## board writes the placement instructions there). Every cell that is not
+## empty also says that no operator can be placed on it.
+func describe_role() -> String:
+	match kind:
+		GameTypes.CellKind.WALL:
+			return "A wall: a particle that runs into it is lost. No operator can be placed here."
+		GameTypes.CellKind.SOURCE:
+			var shape: String = GameTypes.PARTICLE_SHAPE_NAMES[clampi(source_type, 0, GameTypes.PARTICLE_TYPE_COUNT - 1)]
+			var text: String = "Emits %s %s particles of density %d, travelling %s, when you pulse." % [
+				GameTypes.particle_type_name(source_type), shape, source_density, GameTypes.dir_name(source_dir)]
+			if source_next_count > 0:
+				text += " Next wave: %d particle%s." % [source_next_count, "" if source_next_count == 1 else "s"]
+			else:
+				text += " Emits nothing on the next wave."
+			return text + " Particles pass over it. No operator can be placed here."
+		GameTypes.CellKind.COLLECTOR:
+			var text: String = "Collects %s particles. " % accepts_text()
+			if required <= 0:
+				text += "No density required: %d delivered." % delivered
+			elif delivered >= required:
+				text += "Done: %d of %d density delivered." % [delivered, required]
+			else:
+				text += "Needs %d density in total: %d delivered, %d to go." % [required, delivered, maxi(0, required - delivered)]
+			if not accepts_text().begins_with("any"):
+				text += " A particle of another type is lost here."
+			return text + " No operator can be placed here."
+	return ""
 
 
 ## "Red", "Red and Blue" or "any type".

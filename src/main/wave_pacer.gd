@@ -1,0 +1,424 @@
+extends Node
+## WavePacer: the board's wave clock (spec 15.14). A child node of the game
+## board ("WavePacer") that owns a WaveClock (src/systems/wave_clock.gd), moves
+## it on every frame, and turns it into UI: the HUD's WaveIndicator and
+## PulseTimer, screen-reader announcements, the soft countdown tick and, on an
+## auto-pulse level, the pulse itself. All of this is UI state: the simulation
+## never sees the clock, and the times only travel in the board's resume
+## state and the "timing" navigate param of &"level_complete".
+##
+##     const WavePacer := preload("res://src/main/wave_pacer.gd")
+##     _pacer = WavePacer.new()
+##     add_child(_pacer)
+##     _pacer.attach(self, _hud.wave_indicator, _hud.pulse_timer)
+##     _pacer.level_loaded(session, level, resume.get("timing"))   # load_level()
+##     _pacer.pulse_started()                    # start_pulse(), after resolve_pulse()
+##     var lines: Dictionary = _pacer.replay_finished()   # _finish_replay(): {banner, spoken}
+##     _pacer.summary() / _pacer.resume_data()   # navigate params / resume state
+##     _pacer.stop()                             # _stop_everything()
+##     _pacer.rewound(session)                   # the board rewound (spec 15.19)
+##
+## The host (the board) must have start_pulse() -> bool and is_dialog_open()
+## -> bool; both are called dynamically (game_board.gd preloads this script,
+## so it cannot preload the board back).
+##
+## THE CLOCK IS HELD (nothing counts) while hold_reason() is not &"":
+##   &"hidden"   the board is not visible (another screen covers it)
+##   &"paused"   the scene tree is paused
+##   &"tutorial" the animated tutorial is open (the countdown never runs during it)
+##   &"hint"     the hint panel is open, or a hint is visible (`hint_visible`
+##               on the board or the HUD, a bool or a method, when the hint
+##               UI exposes one)
+##   &"dialog"   the intro or error panel is open
+##   &"console"  the debug console is open (Main's debug_overlay)
+##   &"test"     hold_for_test is true
+## Settings and Menu free the board, which stops everything; Settings carries
+## the clock over in the resume state (WaveClock.restore()).
+##
+## AUTO-PULSE. With LevelData.auto_pulse_seconds > 0 and the player's
+## "Auto-pulse timer" setting not Off, each wave starts with a short visible
+## break (WaveClock.BREAK_SECONDS), then counts down. At 10 and 5 seconds it
+## announces the time left, in the last 3 seconds it plays a soft tick
+## (AudioManager "countdown_tick" when that sound exists, else a quieter,
+## lower "ui_focus"), and at zero it calls host.start_pulse() exactly once.
+## The player may pulse earlier; a pulse marks the clock, so it can never
+## fire a second time in the same wave. A change of the setting applies at
+## once (SettingsManager.setting_changed).
+##
+## TESTS drive time with step(delta) (set_process(false) first if the frame
+## loop must not add real time) and may change the level's Standard time
+## with set_base_seconds(). `fired_count`, `tick_count` and `last_spoken`
+## report what happened.
+
+const WaveClock := preload("res://src/systems/wave_clock.gd")
+const WaveIndicator := preload("res://src/ui/wave_indicator.gd")
+const PulseTimer := preload("res://src/ui/pulse_timer.gd")
+const GameSession := preload("res://src/systems/game_session.gd")
+const LevelData := preload("res://src/levels/level_data.gd")
+
+const SETTING_KEY: StringName = &"auto_pulse_timer"
+const TICK_SFX: StringName = &"countdown_tick"
+const TICK_FALLBACK_SFX: StringName = &"ui_focus"
+
+const HOLD_NONE: StringName = &""
+const HOLD_HIDDEN: StringName = &"hidden"
+const HOLD_PAUSED: StringName = &"paused"
+const HOLD_TUTORIAL: StringName = &"tutorial"
+const HOLD_DIALOG: StringName = &"dialog"
+const HOLD_HINT: StringName = &"hint"
+const HOLD_CONSOLE: StringName = &"console"
+const HOLD_TEST: StringName = &"test"
+
+var clock: WaveClock = WaveClock.new()
+var indicator: WaveIndicator = null
+var timer_view: PulseTimer = null
+## Holds the clock (tests).
+var hold_for_test: bool = false
+## Pulses the countdown fired (tests).
+var fired_count: int = 0
+## Ticks played or attempted in the last seconds (tests).
+var tick_count: int = 0
+## The last text this pacer announced (tests).
+var last_spoken: String = ""
+
+var _host: Node = null
+var _session: GameSession = null
+var _level: LevelData = null
+var _auto_firing: bool = false
+var _stopped: bool = true
+## Per-type totals of the wave being planned, for the spoken "Next: wave
+## ..." line (the HUD's WavePreview shows the wave per source).
+var _types: Array[Dictionary] = []
+var _settings_connected: bool = false
+
+
+## Connects the pacer to its board and the two HUD views.
+func attach(host: Node, p_indicator: WaveIndicator, p_timer: PulseTimer) -> void:
+	_host = host
+	indicator = p_indicator
+	timer_view = p_timer
+	if timer_view != null:
+		timer_view.clock = clock
+
+
+func _ready() -> void:
+	var settings: Node = _settings()
+	if settings != null and settings.has_signal(&"setting_changed"):
+		settings.connect(&"setting_changed", _on_setting_changed)
+		_settings_connected = true
+
+
+func _exit_tree() -> void:
+	var settings: Node = _settings()
+	if _settings_connected and settings != null and settings.is_connected(&"setting_changed", _on_setting_changed):
+		settings.disconnect(&"setting_changed", _on_setting_changed)
+	_settings_connected = false
+	stop()
+
+
+func _process(delta: float) -> void:
+	step(delta)
+
+
+# ----------------------------------------------------------------------------
+# Board hooks
+# ----------------------------------------------------------------------------
+
+## A level was loaded (or restarted, or resumed after Settings with `timing`
+## from resume_data()).
+func level_loaded(session: GameSession, level: LevelData, timing: Variant = null) -> void:
+	_session = session
+	_level = level
+	fired_count = 0
+	tick_count = 0
+	_auto_firing = false
+	_stopped = session == null
+	var base: int = level.auto_pulse_seconds if level != null else 0
+	clock.configure(session.turns_total if session != null else 0, base, timer_mode())
+	if session != null:
+		if timing is Dictionary:
+			clock.restore(timing, session.turn_index)
+		else:
+			clock.begin_wave(session.turn_index)
+	set_process(not _stopped)
+	_refresh_views(true)
+
+
+## The pulse of the current wave started (call after resolve_pulse()).
+func pulse_started() -> void:
+	if _stopped:
+		return
+	clock.mark_pulse(_auto_firing)
+	_refresh_views(false)
+
+
+## The replay of a wave ended. Starts the next wave (or ends the clock) and
+## returns {banner: String, times: String, spoken: String}: the timing line
+## ("Wave 2: 0:12 planning + ..."), the same without "Wave 2: " for the
+## board's banner (which names the wave itself), and the sentence for the
+## screen reader (this wave's time, then the next wave and its countdown).
+func replay_finished() -> Dictionary:
+	if _stopped or _session == null:
+		return {"banner": "", "times": "", "spoken": ""}
+	clock.mark_replay_done()
+	var data: Dictionary = clock.summary()
+	var spoken: String = WaveClock.spoken_wave(data)
+	if _session.is_finished:
+		clock.finish()
+	else:
+		clock.begin_wave(_session.turn_index)
+		_types = _preview_types()
+		var next: String = "Next: wave %d of %d, %s." % [clock.wave + 1, clock.turns_total, WaveIndicator.types_text(_types)]
+		if clock.is_auto():
+			next += " Its countdown of %s starts in %s." % [WaveClock.spoken_time(clock.limit), WaveClock.spoken_time(WaveClock.BREAK_SECONDS)]
+		spoken = (spoken + " " + next).strip_edges()
+	_refresh_views(true)
+	return {"banner": WaveClock.banner_line(data), "times": WaveClock.banner_line(data, false), "spoken": spoken}
+
+
+## The board rewound to the planning of an earlier wave and now plays on
+## `session`, a rebuilt GameSession (spec 15.19). The clock drops the times of
+## the undone waves and starts the wave returned to as new: planning time 0
+## and, on an auto-pulse level, the break and the full countdown again
+## (WaveClock.rewind_to()).
+func rewound(session: GameSession) -> void:
+	_session = session
+	_auto_firing = false
+	_stopped = session == null
+	if session != null:
+		clock.rewind_to(session.turn_index)
+		_types = _preview_types()
+	set_process(not _stopped)
+	_refresh_views(true)
+
+
+## The timing of the level so far (WaveClock.summary()), for the result screen.
+func summary() -> Dictionary:
+	return clock.summary()
+
+
+## The clock for the board's resume state (WaveClock.to_data()).
+func resume_data() -> Dictionary:
+	return clock.to_data()
+
+
+## Stops counting (the board is leaving the level or loading another one).
+func stop() -> void:
+	_stopped = true
+	_auto_firing = false
+	set_process(false)
+
+
+# ----------------------------------------------------------------------------
+# Time
+# ----------------------------------------------------------------------------
+
+## Moves the clock on by `delta` seconds (the frame loop calls it; tests may
+## too) and acts on its events. Returns them.
+func step(delta: float) -> Array[Dictionary]:
+	var events: Array[Dictionary] = []
+	if _stopped or _session == null:
+		return events
+	_resync()
+	events = clock.advance(delta, hold_reason() != HOLD_NONE)
+	for event: Dictionary in events:
+		_handle(event)
+	_refresh_views(false)
+	return events
+
+
+## Why the clock is held right now (HOLD_NONE when it runs).
+func hold_reason() -> StringName:
+	if hold_for_test:
+		return HOLD_TEST
+	if _host != null and _host.is_inside_tree():
+		if _host is CanvasItem and not (_host as CanvasItem).is_visible_in_tree():
+			return HOLD_HIDDEN
+		if _host.get_tree().paused:
+			return HOLD_PAUSED
+	if _host != null:
+		if _host.has_method(&"is_tutorial_open") and bool(_host.call(&"is_tutorial_open")):
+			return HOLD_TUTORIAL
+		if _host.has_method(&"is_dialog_open") and bool(_host.call(&"is_dialog_open")):
+			return HOLD_HINT if _host.get(&"_dialog_mode") == &"hint" else HOLD_DIALOG
+		if _flag(_host, &"hint_visible") or _hud_flag():
+			return HOLD_HINT
+		if _console_open():
+			return HOLD_CONSOLE
+	return HOLD_NONE
+
+
+## The player's timer setting (WaveClock.TIMER_*).
+func timer_mode() -> StringName:
+	var settings: Node = _settings()
+	if settings == null:
+		return WaveClock.TIMER_STANDARD
+	return WaveClock.clean_timer_mode(settings.get(&"auto_pulse_timer"))
+
+
+## Changes the level's Standard planning time (tests, debug); 0 = none.
+func set_base_seconds(seconds: int) -> void:
+	clock.set_base_seconds(seconds)
+	if clock.is_auto() and (clock.phase == WaveClock.PHASE_PLAN or clock.phase == WaveClock.PHASE_BREAK) and clock.countdown_elapsed <= 0.0 and clock.plan_elapsed <= 0.0:
+		clock.begin_wave(clock.wave)
+	_refresh_views(true)
+
+
+## Applies a timer setting now (the settings signal calls it too).
+func apply_timer_mode(mode: StringName) -> void:
+	clock.set_timer_mode(mode)
+	_refresh_views(true)
+
+
+func _handle(event: Dictionary) -> void:
+	var kind: StringName = event.get("kind", &"")
+	var seconds: int = int(event.get("seconds", 0))
+	match kind:
+		WaveClock.EVENT_START:
+			if clock.wave == 0:
+				_speak("Auto-pulse in %s. Pulse earlier when you are ready." % WaveClock.spoken_time(float(seconds)))
+		WaveClock.EVENT_WARN:
+			_speak("%s left before the auto-pulse." % WaveClock.spoken_time(float(seconds)))
+		WaveClock.EVENT_TICK:
+			_tick(seconds)
+		WaveClock.EVENT_FIRE:
+			_fire()
+
+
+func _fire() -> void:
+	if _host == null or _session == null or _session.is_finished:
+		return
+	if not _host.has_method(&"start_pulse"):
+		return
+	_auto_firing = true
+	var started: bool = bool(_host.call(&"start_pulse"))
+	_auto_firing = false
+	if started:
+		fired_count += 1
+
+
+func _tick(seconds: int) -> void:
+	tick_count += 1
+	var audio: Node = _autoload(&"AudioManager")
+	if audio == null or not audio.has_method(&"play_pitched"):
+		return
+	var sfx: StringName = TICK_SFX
+	var volume: float = 1.0
+	var pitch: float = 1.0
+	if not (audio.has_method(&"has_sfx") and bool(audio.call(&"has_sfx", TICK_SFX))):
+		sfx = TICK_FALLBACK_SFX
+		volume = 0.7
+		# Lower for 3, higher for 1: the last second is the clearest.
+		pitch = 0.7 + 0.1 * float(WaveClock.TICK_FROM - seconds)
+	audio.call(&"play_pitched", sfx, pitch, volume)
+
+
+## Follows outside changes of the session (debug turn skips, restarts).
+func _resync() -> void:
+	if _session.is_finished:
+		if clock.phase != WaveClock.PHASE_ENDED and clock.phase != WaveClock.PHASE_REPLAY:
+			clock.finish()
+			_refresh_views(true)
+		return
+	var planning: bool = clock.phase == WaveClock.PHASE_PLAN or clock.phase == WaveClock.PHASE_BREAK or clock.phase == WaveClock.PHASE_IDLE
+	if planning and _session.phase == GameSession.PHASE_PLAN and clock.wave != _session.turn_index:
+		clock.begin_wave(_session.turn_index)
+		_refresh_views(true)
+
+
+func _on_setting_changed(key: StringName, value: Variant) -> void:
+	if key == SETTING_KEY:
+		apply_timer_mode(WaveClock.clean_timer_mode(value))
+
+
+# ----------------------------------------------------------------------------
+# Views
+# ----------------------------------------------------------------------------
+
+func _refresh_views(waves_changed: bool) -> void:
+	if indicator != null and is_instance_valid(indicator):
+		if waves_changed:
+			indicator.set_waves(clock.wave, clock.turns_total, clock.phase == WaveClock.PHASE_REPLAY, clock.phase == WaveClock.PHASE_ENDED)
+		elif indicator.replaying != (clock.phase == WaveClock.PHASE_REPLAY):
+			indicator.set_waves(clock.wave, clock.turns_total, clock.phase == WaveClock.PHASE_REPLAY, clock.phase == WaveClock.PHASE_ENDED)
+		indicator.extra_speech = speech_text()
+	if timer_view != null and is_instance_valid(timer_view):
+		timer_view.clock = clock
+		timer_view.refresh()
+
+
+## The timer as a sentence, whole seconds only (it is part of the wave
+## indicator's accessible text, which changes at most once a second).
+func speech_text() -> String:
+	match clock.phase:
+		WaveClock.PHASE_ENDED:
+			return "Total time %s." % WaveClock.spoken_time(float(clock.totals()["total"]))
+		WaveClock.PHASE_REPLAY:
+			return "Replay running."
+	var text: String = "Planning time %s." % WaveClock.spoken_time(clock.plan_elapsed)
+	if clock.is_auto():
+		if clock.phase == WaveClock.PHASE_BREAK:
+			text += " The countdown starts in %s." % WaveClock.spoken_time(float(maxi(1, clock.break_seconds_left())))
+		else:
+			text += " Auto-pulse in %s." % WaveClock.spoken_time(float(clock.seconds_left()))
+	if clock.held:
+		text += " Paused."
+	return text
+
+
+func _preview_types() -> Array[Dictionary]:
+	if _session == null or _session.is_finished:
+		return []
+	return WaveIndicator.preview_types(_session.get_wave_preview())
+
+
+func _speak(text: String) -> void:
+	last_spoken = text
+	var events: Node = _autoload(&"GameEvents")
+	if events != null and events.has_signal(&"announce"):
+		events.emit_signal(&"announce", text)
+
+
+# ----------------------------------------------------------------------------
+# Lookups (the autoloads are found in the tree, as everywhere in the game)
+# ----------------------------------------------------------------------------
+
+func _autoload(autoload_name: StringName) -> Node:
+	if not is_inside_tree():
+		return null
+	return get_tree().root.get_node_or_null(NodePath(String(autoload_name)))
+
+
+func _settings() -> Node:
+	return _autoload(&"SettingsManager")
+
+
+static func _flag(node: Object, property: StringName) -> bool:
+	if node == null or not is_instance_valid(node):
+		return false
+	var value: Variant = node.get(property)
+	if value is bool:
+		return value
+	if value is Callable:
+		return bool((value as Callable).call())
+	if node.has_method(property):
+		return bool(node.call(property))
+	return false
+
+
+func _hud_flag() -> bool:
+	if indicator == null or not is_instance_valid(indicator):
+		return false
+	var hud: Node = indicator.get_parent()
+	while hud != null and not hud.has_signal(&"pulse_pressed"):
+		hud = hud.get_parent()
+	return _flag(hud, &"hint_visible")
+
+
+func _console_open() -> bool:
+	if _host == null or _host.get_parent() == null:
+		return false
+	var overlay: Variant = _host.get_parent().get(&"debug_overlay")
+	if overlay is Object and is_instance_valid(overlay) and (overlay as Object).has_method(&"is_console_open"):
+		return bool((overlay as Object).call(&"is_console_open"))
+	return false

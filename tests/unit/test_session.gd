@@ -92,7 +92,7 @@ func test_stock_limits() -> void:
 	assert_true(session.place_operator(ADDER, Vector2i(1, 1), UP))
 	assert_false(session.place_operator(ADDER, Vector2i(2, 1), UP), "only one Adder")
 	assert_false(session.can_place(ADDER, Vector2i(2, 1)))
-	assert_eq(session.placement_problem(ADDER, Vector2i(2, 1)), "no Adder left in stock")
+	assert_eq(session.placement_problem(ADDER, Vector2i(2, 1)), "no Kin left in stock")
 	assert_false(session.place_operator(MULTIPLIER, Vector2i(2, 1), UP), "none in stock")
 	assert_true(session.place_operator(SUBTRACTOR, Vector2i(2, 1), UP))
 	assert_true(session.place_operator(SUBTRACTOR, Vector2i(3, 1), UP))
@@ -762,7 +762,7 @@ func test_apply_actions_stops_at_the_first_failure() -> void:
 		{"op": "place", "type": "adder", "pos": [4, 4], "dir": "down"},
 	])
 	assert_false(ok)
-	assert_eq(session.last_action_error, "action 1: place adder at [3, 3]: no Adder left in stock")
+	assert_eq(session.last_action_error, "action 1: place adder at [3, 3]: no Kin left in stock")
 	assert_not_null(session.get_operator(Vector2i(2, 2)), "earlier actions stay applied")
 	assert_null(session.get_operator(Vector2i(4, 4)), "later actions are not attempted")
 

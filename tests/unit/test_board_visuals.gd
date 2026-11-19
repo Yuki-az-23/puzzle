@@ -1,0 +1,322 @@
+extends "res://tests/test_base.gd"
+## Board visuals that are pure: particle glow and weight (Particle), the
+## halo rules (no glow under reduced motion or in high contrast, the Dense
+## ring instead), crystallize() with its reveal delay, the crystal effect
+## timing and restyle (CrystalField), the fragment / crystal effects
+## (ParticleSpawner: shards in each fragment's colour, crystal before
+## shatter) and the cell role descriptions (GridCell, spec 14.1).
+
+const Particle := preload("res://src/particles/particle.gd")
+const ParticleSpawner := preload("res://src/particles/particle_spawner.gd")
+const CrystalField := preload("res://src/ui/crystal_field.gd")
+const GridCell := preload("res://src/grid/grid_cell.gd")
+
+
+# ----------------------------------------------------------------------------
+# Particle: density glow and weight
+# ----------------------------------------------------------------------------
+
+func test_glow_grows_with_density() -> void:
+	assert_near(Particle.glow_alpha(1, DRIFTING), 0.0, "no halo at density 1")
+	var last: float = -1.0
+	for density: int in range(1, GameTypes.MAX_DENSITY + 1):
+		var alpha: float = Particle.glow_alpha(density, DRIFTING)
+		assert_true(alpha > last, "density %d glows more than %d" % [density, density - 1])
+		last = alpha
+	assert_near(Particle.glow_alpha(9, DRIFTING), Particle.DENSITY_GLOW_MAX)
+	assert_near(Particle.glow_alpha(40, DRIFTING), Particle.DENSITY_GLOW_MAX, "clamped to density 9")
+
+
+func test_dense_glows_brighter_than_drifting() -> void:
+	for density: int in [1, 5, 9]:
+		assert_true(Particle.glow_alpha(density, DENSE) > Particle.glow_alpha(density, DRIFTING), "density %d" % density)
+	assert_true(Particle.glow_alpha(1, DENSE) >= Particle.DENSE_GLOW_BASE, "Dense always glows")
+	assert_true(Particle.glow_alpha(9, DENSE) > Particle.glow_alpha(2, DENSE), "a denser Dense particle glows more")
+	assert_true(Particle.glow_alpha(9, DENSE) < 1.0)
+
+
+func test_no_halo_under_reduced_motion_or_high_contrast() -> void:
+	for state: int in [DRIFTING, DENSE]:
+		for density: int in [0, 1, 5, 9]:
+			assert_near(Particle.halo_alpha(density, state, true, false), 0.0, "reduced motion: no glow (state %d, density %d)" % [state, density])
+			assert_near(Particle.halo_alpha(density, state, false, true), 0.0, "high contrast: no glow (state %d, density %d)" % [state, density])
+	assert_near(Particle.halo_alpha(7, DRIFTING, false, false), Particle.glow_alpha(7, DRIFTING), "normal look: the density halo")
+	assert_near(Particle.halo_alpha(0, DRIFTING, false, false), 0.0, "an icon has no density halo")
+	assert_near(Particle.halo_alpha(0, DENSE, false, false), Particle.glow_alpha(5, DENSE), "a Dense icon glows as at density 5")
+
+
+func test_dense_reads_without_glow() -> void:
+	assert_true(Particle.dense_ring(DENSE, true, false), "reduced motion: Dense gets its ring")
+	assert_true(Particle.dense_ring(DENSE, false, true), "high contrast: Dense gets its ring")
+	assert_false(Particle.dense_ring(DENSE, false, false), "normal look: the halo is the cue")
+	assert_false(Particle.dense_ring(DRIFTING, true, true), "only Dense has a ring")
+
+
+func test_travel_ease_endpoints() -> void:
+	for state: int in [DRIFTING, GameTypes.ParticleState.EXCITED, DENSE, GameTypes.ParticleState.REFINED]:
+		for density: int in [1, 5, 9]:
+			assert_near(Particle.travel_ease(0.0, state, density), 0.0, "state %d density %d starts at 0" % [state, density])
+			assert_near(Particle.travel_ease(1.0, state, density), 1.0, "state %d density %d ends at 1" % [state, density])
+			assert_near(Particle.travel_ease(-1.0, state, density), 0.0, "clamped below")
+			assert_near(Particle.travel_ease(2.0, state, density), 1.0, "clamped above")
+
+
+func test_dense_moves_heavier() -> void:
+	var drifting: float = Particle.travel_ease(0.4, DRIFTING, 5)
+	var dense: float = Particle.travel_ease(0.4, DENSE, 5)
+	assert_true(dense < drifting, "a Dense particle lags behind (%.3f < %.3f)" % [dense, drifting])
+	assert_true(Particle.travel_ease(0.4, DENSE, 9) < Particle.travel_ease(0.4, DENSE, 2), "denser is heavier")
+	var previous: float = 0.0
+	for i: int in range(1, 21):
+		var at: float = Particle.travel_ease(float(i) / 20.0, DENSE, 9)
+		assert_true(at >= previous, "never moves backwards")
+		previous = at
+
+
+func test_pulse_scale() -> void:
+	assert_near(Particle.pulse_scale(GameTypes.ParticleState.REFINED, 5, 1.3), 1.0, "Refined holds still")
+	var deepest_dense: float = 0.0
+	var deepest_drift: float = 0.0
+	for i: int in 200:
+		var phase: float = float(i) * 0.05
+		deepest_dense = maxf(deepest_dense, absf(Particle.pulse_scale(DENSE, 5, phase) - 1.0))
+		deepest_drift = maxf(deepest_drift, absf(Particle.pulse_scale(DRIFTING, 5, phase) - 1.0))
+	assert_true(deepest_dense > deepest_drift, "Dense breathes deeper")
+	assert_true(deepest_dense < 0.1, "but stays subtle")
+
+
+func test_crystallize_fades() -> void:
+	var particle: Particle = Particle.new()
+	assert_false(particle.is_crystallized())
+	particle.crystallize(0.2, Color.WHITE)
+	assert_true(particle.is_crystallized())
+	particle._process(0.1)
+	assert_true(particle.is_crystallized(), "still showing halfway")
+	particle._process(0.15)
+	assert_false(particle.is_crystallized(), "gone after its time")
+	particle.free()
+
+
+func test_crystallize_with_delay_hides_first() -> void:
+	var particle: Particle = Particle.new()
+	particle.crystallize(0.2, Color.WHITE, 0.1)
+	assert_false(particle.visible, "hidden while the crystal forms")
+	assert_true(particle.is_crystallized())
+	assert_near(particle.reveal_delay(), 0.1)
+	particle._process(0.05)
+	assert_false(particle.visible, "still hidden halfway through the delay")
+	particle._process(0.06)
+	assert_true(particle.visible, "appears when the delay has passed")
+	assert_near(particle.reveal_delay(), 0.0)
+	assert_true(particle.is_crystallized(), "and shows its facets")
+	particle._process(0.15)
+	assert_true(particle.is_crystallized(), "the facets time starts when it appears")
+	particle._process(0.1)
+	assert_false(particle.is_crystallized(), "gone after its time")
+	particle.free()
+
+
+# ----------------------------------------------------------------------------
+# ParticleSpawner: fragment and crystal effects
+# ----------------------------------------------------------------------------
+
+func test_fragment_and_crystal_effects_play_and_end() -> void:
+	var spawner: ParticleSpawner = ParticleSpawner.new()
+	spawner.add_effect(ParticleSpawner.EFFECT_FRAGMENT, Vector2(32, 32), Color.RED, "", 0.6)
+	spawner.add_effect(ParticleSpawner.EFFECT_CRYSTAL, Vector2(32, 32), Color.GREEN, "", 0.9)
+	assert_eq(spawner.effect_count(), 2)
+	assert_true(ParticleSpawner.FRAGMENT_CRYSTAL_PART > 0.0 and ParticleSpawner.FRAGMENT_CRYSTAL_PART < 1.0, "crystal first, then shatter")
+	spawner.free()
+
+
+func test_fragment_shards_take_each_fragment_colour() -> void:
+	var spawner: ParticleSpawner = ParticleSpawner.new()
+	var colors: Array[Color] = [Color.RED, Color.BLUE, Color.RED]
+	spawner.add_fragment(Vector2(32, 32), Color.RED, colors, 0.1, 0.4)
+	var effects: Array[Dictionary] = spawner.effects_of(ParticleSpawner.EFFECT_FRAGMENT)
+	assert_eq(effects.size(), 1)
+	var effect: Dictionary = effects[0]
+	var shard_colors: Array = effect["colors"]
+	assert_eq(shard_colors.size(), 3, "one colour per fragment")
+	assert_eq(shard_colors[1], Color.BLUE, "the odd output's changed type")
+	assert_eq(effect["color"], Color.RED, "the crystal in the input's colour")
+	assert_near(float(effect["dur"]), 0.5, "crystal + shatter")
+	assert_near(float(effect["split"]), 0.2, "the crystal forms first, then it shatters")
+	spawner.free()
+
+
+# ----------------------------------------------------------------------------
+# CrystalField: timing
+# ----------------------------------------------------------------------------
+
+func test_wave_starts_in_the_middle() -> void:
+	var cells: Vector2i = Vector2i(5, 5)
+	assert_near(CrystalField.cell_delay(Vector2i(2, 2), cells), 0.0, "the middle first")
+	assert_near(CrystalField.cell_delay(Vector2i(0, 0), cells), 1.0, "a corner last")
+	assert_true(CrystalField.cell_delay(Vector2i(1, 2), cells) < CrystalField.cell_delay(Vector2i(0, 2), cells))
+	assert_near(CrystalField.cell_delay(Vector2i.ZERO, Vector2i.ONE), 0.0, "a 1x1 grid")
+
+
+func test_cell_amount() -> void:
+	var cells: Vector2i = Vector2i(6, 4)
+	for y: int in cells.y:
+		for x: int in cells.x:
+			var cell: Vector2i = Vector2i(x, y)
+			assert_near(CrystalField.cell_amount(cell, cells, 0.0, false), 0.0, "nothing lit at the start")
+			assert_near(CrystalField.cell_amount(cell, cells, 1.0, false), 1.0, "every cell lit at the end")
+			assert_near(CrystalField.cell_amount(cell, cells, 0.0, true), 1.0, "reduced motion: all at once")
+
+
+func test_flood_never_flashes() -> void:
+	# One swell up and down: rises, then never rises again.
+	var peak_seen: bool = false
+	var previous: float = 0.0
+	for i: int in range(0, 101):
+		var at: float = float(i) / 100.0
+		var alpha: float = CrystalField.flood_alpha(CrystalField.MODE_PERFECT, at, false, false)
+		assert_true(alpha <= CrystalField.FLOOD_PEAK + 0.0001, "never brighter than the peak")
+		if alpha < previous - 0.0001:
+			peak_seen = true
+		elif peak_seen:
+			assert_true(alpha <= previous + 0.0001, "no second rise at %.2f" % at)
+		previous = alpha
+	assert_near(CrystalField.flood_alpha(CrystalField.MODE_PERFECT, 1.0, false, false), 0.0, "gone at the end")
+
+
+func test_no_light_under_reduced_motion_or_high_contrast() -> void:
+	for at: float in [0.0, 0.25, 0.5, 1.0]:
+		for kind: StringName in [CrystalField.MODE_PERFECT, CrystalField.MODE_FINALE]:
+			assert_near(CrystalField.flood_alpha(kind, at, true, false), 0.0, "reduced motion: no fill")
+			assert_near(CrystalField.flood_alpha(kind, at, false, true), 0.0, "high contrast: no glow")
+			assert_near(CrystalField.facet_alpha(kind, at, true), 0.85, "reduced motion: steady facets")
+	assert_near(CrystalField.flood_alpha(CrystalField.MODE_NONE, 0.5, false, false), 0.0)
+	assert_near(CrystalField.facet_alpha(CrystalField.MODE_NONE, 0.5, false), 0.0)
+
+
+func test_finale_holds() -> void:
+	assert_near(CrystalField.facet_alpha(CrystalField.MODE_FINALE, 1.0, false), 1.0, "the finale stays crystallized")
+	assert_near(CrystalField.flood_alpha(CrystalField.MODE_FINALE, 1.0, false, false), CrystalField.FINALE_FILL)
+	assert_near(CrystalField.facet_alpha(CrystalField.MODE_PERFECT, 1.0, false), 0.0, "a perfect turn fades")
+	assert_true(CrystalField.duration_of(CrystalField.MODE_FINALE) > CrystalField.duration_of(CrystalField.MODE_PERFECT))
+
+
+func test_field_steps() -> void:
+	var field: CrystalField = CrystalField.new()
+	assert_false(field.is_active())
+	field.play(CrystalField.MODE_PERFECT, Vector2i(4, 4), 40.0, Color.GREEN)
+	assert_true(field.is_active())
+	assert_eq(field.get_state().get("mode"), CrystalField.MODE_PERFECT)
+	field.step(CrystalField.PERFECT_SECONDS * 0.5)
+	assert_near(field.progress(), 0.5, "halfway", 0.01)
+	field.step(CrystalField.PERFECT_SECONDS)
+	assert_false(field.is_active(), "a perfect turn ends by itself")
+	field.play(CrystalField.MODE_FINALE, Vector2i(4, 4), 40.0, Color.GREEN)
+	field.step(CrystalField.FINALE_SECONDS * 3.0)
+	assert_true(field.is_active(), "the finale holds")
+	assert_near(field.progress(), 1.0)
+	field.stop()
+	assert_false(field.is_active())
+	field.free()
+
+
+func test_field_fades_out_instead_of_cutting() -> void:
+	var field: CrystalField = CrystalField.new()
+	field.play(CrystalField.MODE_PERFECT, Vector2i(5, 5), 64.0, Color.WHITE)
+	field.set_process(false)
+	field.step(CrystalField.PERFECT_SECONDS * 0.3)
+	var before: float = field.get_state()["flood_alpha"]
+	assert_true(before > 0.2, "the flood is bright (%.2f)" % before)
+	field.fade_out()
+	assert_true(field.is_active() and field.is_fading(), "fade_out() does not cut the flood")
+	assert_near(float(field.get_state()["flood_alpha"]), before, "it starts from what was showing")
+	var last: float = before
+	var last_facets: float = field.get_state()["facet_alpha"]
+	for _index: int in 3:
+		field.step(0.05)
+		var now: float = field.get_state()["flood_alpha"]
+		var facets: float = field.get_state()["facet_alpha"]
+		assert_true(field.is_active() and now < last and now > 0.0, "it only gets weaker (%.3f after %.3f)" % [now, last])
+		assert_true(facets < last_facets, "the facets too")
+		last = now
+		last_facets = facets
+	field.step(0.06)
+	assert_false(field.is_active(), "gone after %.2f s" % CrystalField.FADE_SECONDS)
+	assert_near(CrystalField.FADE_SECONDS, 0.2)
+	field.fade_out()
+	assert_false(field.is_active(), "fading nothing is nothing")
+	# play() during a fade starts a whole new effect.
+	field.play(CrystalField.MODE_PERFECT, Vector2i(5, 5), 64.0, Color.WHITE)
+	field.set_process(false)
+	field.step(0.3)
+	field.fade_out()
+	field.play(CrystalField.MODE_PERFECT, Vector2i(5, 5), 64.0, Color.WHITE)
+	field.set_process(false)
+	assert_false(field.is_fading())
+	# Reduced motion and high contrast have no fill: the stop stays instant.
+	# (No SettingsManager here: the field's captured flags stand in for it.)
+	field.play(CrystalField.MODE_PERFECT, Vector2i(5, 5), 64.0, Color.WHITE)
+	field.set_process(false)
+	field.reduced = true
+	field.fade_out()
+	assert_false(field.is_active(), "reduced motion: at once")
+	field.play(CrystalField.MODE_PERFECT, Vector2i(5, 5), 64.0, Color.WHITE)
+	field.set_process(false)
+	field.high_contrast = true
+	field.fade_out()
+	assert_false(field.is_active(), "high contrast: at once")
+	field.free()
+
+
+func test_field_restyles() -> void:
+	var field: CrystalField = CrystalField.new()
+	field.play(CrystalField.MODE_FINALE, Vector2i(4, 4), 40.0, Color.GREEN)
+	field.step(CrystalField.FINALE_SECONDS * 2.0)
+	assert_false(field.is_processing(), "the held finale stops processing")
+	field.restyle(Color.YELLOW)
+	assert_eq(field.color, Color.YELLOW, "the new colour is used at once")
+	assert_eq(field.get_state().get("mode"), CrystalField.MODE_FINALE, "the effect keeps playing")
+	assert_false(field.is_processing(), "a held finale stays still")
+	field.play(CrystalField.MODE_PERFECT, Vector2i(4, 4), 40.0, Color.GREEN)
+	field.step(0.1)
+	field.restyle(Color.WHITE)
+	assert_true(field.is_processing(), "a running wave keeps going")
+	field.free()
+
+
+# ----------------------------------------------------------------------------
+# GridCell: role descriptions (spec 14.1)
+# ----------------------------------------------------------------------------
+
+func test_cell_roles() -> void:
+	var cell: GridCell = GridCell.new()
+	cell.configure(Vector2i(2, 3))
+	assert_eq(cell.describe_role(), "", "an empty cell: the board writes the instructions")
+
+	cell.set_wall()
+	assert_true(cell.describe_role().contains("lost"), "a wall says what it does")
+
+	cell.configure(Vector2i(0, 0))
+	cell.set_source(0, GameTypes.ParticleType.BLUE, GameTypes.DIR_DOWN, 3)
+	cell.set_next_count(2)
+	var source_text: String = cell.describe_role()
+	assert_true(source_text.contains("Blue square particles"), source_text)
+	assert_true(source_text.contains("density 3"), source_text)
+	assert_true(source_text.contains("travelling down"), source_text)
+	assert_true(source_text.contains("Next wave: 2 particles"), source_text)
+	cell.set_next_count(0)
+	assert_true(cell.describe_role().contains("nothing on the next wave"))
+
+	cell.configure(Vector2i(1, 1))
+	var accepts: Array[int] = [GameTypes.ParticleType.RED]
+	cell.set_collector(0, accepts, 7)
+	cell.set_delivered(3)
+	var collector_text: String = cell.describe_role()
+	assert_true(collector_text.contains("Collects Red particles"), collector_text)
+	assert_true(collector_text.contains("3 delivered, 4 to go"), collector_text)
+	assert_true(collector_text.contains("another type is lost"), collector_text)
+	cell.set_delivered(9)
+	assert_true(cell.describe_role().contains("Done: 9 of 7"), cell.describe_role())
+	var any: Array[int] = [0, 1, 2, 3]
+	cell.set_collector(1, any, 2)
+	assert_false(cell.describe_role().contains("another type"), "any type: nothing is rejected")
+	cell.free()

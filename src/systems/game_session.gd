@@ -100,6 +100,9 @@ var last_result: TurnResult = null
 var last_action_error: String = ""
 ## One digest per committed turn, in order (see _record_turn()). Plain data.
 var turn_records: Array[Dictionary] = []
+## How many times the player asked for a hint (spec 15.17). Hints are free:
+## this is only reported, it never changes score or stars.
+var hints_used: int = 0
 
 ## Debug: no win/loss evaluation. The level never ends; after the last turn
 ## the waves repeat from the start (turn_index modulo turns_total).
@@ -472,7 +475,7 @@ func operators_unused() -> int:
 ##  entropy_enabled: bool, combos: Array[String], combo_ids: Array[StringName],
 ##  zones: zone_progress(), collected_total, lost_total, perfect_turns,
 ##  turn_scores: Array[int], efficiency_bonus, near_miss_bonus,
-##  operators_unused, missing_required_combos: Array[StringName]}
+##  operators_unused, missing_required_combos: Array[StringName], hints_used}
 func get_summary() -> Dictionary:
 	var efficiency: int = 0
 	var near_miss: int = 0
@@ -503,7 +506,14 @@ func get_summary() -> Dictionary:
 		"near_miss_bonus": near_miss,
 		"operators_unused": operators_unused(),
 		"missing_required_combos": missing_required_combos(),
+		"hints_used": hints_used,
 	}
+
+
+## Counts one hint shown or made more specific (spec 15.17). Free: it never
+## touches score, stars or the phase.
+func note_hint_used() -> void:
+	hints_used += 1
 
 
 ## What AttemptAnalysis needs to explain this attempt, as plain data:
@@ -705,6 +715,68 @@ func _simulate(commit: bool) -> TurnResult:
 	return result
 
 
+## The wave (ParticleType) of a particle from source `source_index`: that
+## source's type, or `fallback_type` without a valid source (a debug spawn).
+func _wave_type(source_index: int, fallback_type: int) -> int:
+	if source_index >= 0 and source_index < level.sources.size():
+		return level.sources[source_index].type
+	return fallback_type
+
+
+## The wave of each new particle an "operate" event makes: {output id: wave}
+## for every output id not in `wave_of` yet (an id that survives keeps its
+## wave). `wave_of` {id: wave} and `chain_of` {id: Array of OpType ints} hold
+## the inputs as they were before the event. A new particle carries the wave
+## of the input whose history it continues: in an action with several inputs
+## (an Adder merge) the first input whose history plus this operator is the
+## output's history - the Adder keeps the history of its donor but the
+## source of its first member, and the history is what a pattern names -
+## otherwise, or when none matches, the action's first input. An output no
+## action names takes the wave of the event's first input. Shared with
+## MissedPattern so the attempt record and the reference agree.
+static func operate_output_waves(event: Dictionary, wave_of: Dictionary, chain_of: Dictionary) -> Dictionary:
+	var op_type: int = int(event.get("op", -1))
+	var chain_by_output: Dictionary = {}
+	for snapshot: Dictionary in event.get("outputs", []):
+		chain_by_output[int(snapshot["id"])] = snapshot.get("chain", [])
+	var inputs: Array = event.get("inputs", [])
+	var first_wave: int = int(wave_of.get(int(inputs[0]), -1)) if not inputs.is_empty() else -1
+	var out: Dictionary = {}
+	for action_value: Variant in event.get("actions", []):
+		var action: Dictionary = action_value
+		var action_inputs: Array = action.get("inputs", [])
+		if action_inputs.is_empty():
+			continue
+		for output_value: Variant in action.get("outputs", []):
+			var out_id: int = int(output_value)
+			if wave_of.has(out_id) or out.has(out_id):
+				continue
+			var parent: int = int(action_inputs[0])
+			if action_inputs.size() > 1:
+				var output_chain: Array = chain_by_output.get(out_id, [])
+				for input_value: Variant in action_inputs:
+					var history: Array = (chain_of.get(int(input_value), []) as Array).duplicate()
+					history.append(op_type)
+					if _same_ops(history, output_chain):
+						parent = int(input_value)
+						break
+			out[out_id] = int(wave_of.get(parent, first_wave))
+	for out_id: Variant in chain_by_output:
+		if not wave_of.has(int(out_id)) and not out.has(int(out_id)):
+			out[int(out_id)] = first_wave
+	return out
+
+
+## True when two histories hold the same OpType ints in the same order.
+static func _same_ops(a: Array, b: Array) -> bool:
+	if a.size() != b.size():
+		return false
+	for index: int in a.size():
+		if int(a[index]) != int(b[index]):
+			return false
+	return true
+
+
 ## The digest of one committed turn (plain data; cells are [x, y] arrays):
 ##   turn (0-based), arrangement: [[op_type, x, y, dir_x, dir_y], ...] (row-major),
 ##   emitted, collected, lost, collected_points, multiplier, combo_bonus,
@@ -717,10 +789,16 @@ func _simulate(commit: bool) -> TurnResult:
 ##     particle stood on (the collector itself for &"rejected"); `at` is the
 ##     event's own position (outside the grid for &"exit").
 ##   capped: [{cell, units}] density destroyed by the cap of 9, per Adder.
-##   endings: [{chain: Array[int], cell, end: String, count}] operator
-##     history of particles that were collected ("collect") or lost (the loss
-##     reason), grouped by chain + the cell of the last operator that added
-##     to that history (a lone Adder pass adds nothing).
+##   endings: [{chain: Array[int], cell, end: String, count, waves}]
+##     operator history of particles that were collected ("collect") or lost
+##     (the loss reason), grouped by chain + the cell of the last operator
+##     that added to that history (a lone Adder pass adds nothing).
+##     `waves` {ParticleType: count} splits `count` by the wave that carries
+##     the particles: the type of the source that emitted them (for a spawn
+##     without a source, its type at spawn); a new particle an operator makes
+##     takes the wave of the input whose history it continues
+##     (operate_output_waves()), so MissedPattern can match a pattern to its
+##     wave. The grouping itself does not depend on the wave.
 ##     Particles with an empty history are left out.
 func _record_turn(result: TurnResult, in_band: bool) -> Dictionary:
 	var arrangement: Array = []
@@ -734,6 +812,7 @@ func _record_turn(result: TurnResult, in_band: bool) -> Dictionary:
 	var chain_of: Dictionary[int, Array] = {}
 	var cell_of: Dictionary[int, Vector2i] = {}
 	var op_of: Dictionary[int, Vector2i] = {}
+	var wave_of: Dictionary[int, int] = {}
 	var losses: Dictionary[String, Dictionary] = {}
 	var capped: Dictionary[Vector2i, int] = {}
 	var endings: Dictionary[String, Dictionary] = {}
@@ -745,6 +824,7 @@ func _record_turn(result: TurnResult, in_band: bool) -> Dictionary:
 				var spawn_id: int = event["id"]
 				density_of[spawn_id] = event["density"]
 				type_of[spawn_id] = event["type"]
+				wave_of[spawn_id] = _wave_type(int(event.get("source_index", -1)), int(event["type"]))
 				chain_of[spawn_id] = []
 				cell_of[spawn_id] = event["pos"]
 			&"move":
@@ -756,10 +836,13 @@ func _record_turn(result: TurnResult, in_band: bool) -> Dictionary:
 			&"operate":
 				var op_pos: Vector2i = event["pos"]
 				var outputs: Array = event["outputs"]
+				var new_waves: Dictionary = operate_output_waves(event, wave_of, chain_of)
 				for snapshot: Dictionary in outputs:
 					var out_id: int = snapshot["id"]
 					density_of[out_id] = snapshot["density"]
 					type_of[out_id] = snapshot["type"]
+					if new_waves.has(out_id):
+						wave_of[out_id] = int(new_waves[out_id])
 					var history: Array = snapshot["chain"]
 					var before: Array = chain_of.get(out_id, [])
 					# A lone Adder pass keeps the history: it is not "the last operator".
@@ -800,9 +883,12 @@ func _record_turn(result: TurnResult, in_band: bool) -> Dictionary:
 					var last_op: Vector2i = op_of.get(end_id, end_pos)
 					var chain_key: String = "%s|%s|%d|%d" % [end, str(chain), last_op.x, last_op.y]
 					if not endings.has(chain_key):
-						endings[chain_key] = {"chain": chain.duplicate(), "cell": [last_op.x, last_op.y], "end": end, "count": 0}
+						endings[chain_key] = {"chain": chain.duplicate(), "cell": [last_op.x, last_op.y], "end": end, "count": 0, "waves": {}}
 					var ending: Dictionary = endings[chain_key]
 					ending["count"] = int(ending["count"]) + 1
+					var waves: Dictionary = ending["waves"]
+					var wave: int = wave_of.get(end_id, -1)
+					waves[wave] = int(waves.get(wave, 0)) + 1
 
 	var capped_list: Array = []
 	for cap_cell: Vector2i in capped:

@@ -4,7 +4,7 @@
   "name": "Close Call",
   "world": 2,
   "intro": "Too much order loses as well: chaos has to end inside the green band, not below it. Ending within 5 points of either edge of the band earns a near-miss bonus of 200.",
-  "hint": "The heavy particle collapsing in the Subtractor is what drains the gauge: on one turn, find it a way to the collector that goes round the Subtractor.",
+  "hint": "The heavy particle collapsing in the Tide is what drains the gauge: on one or two turns, send it to the collector on a path that goes round the Tide.",
   "tutorial": [
     {
       "caption": "A heavy particle [subtractor:collapsing] | drains the [chaos:gauge]",
@@ -41,10 +41,10 @@
   },
   "sources": [
     {"position": [3, 0], "type": "red", "direction": "down", "density": 6, "wave": [1, 1, 1, 1]},
-    {"position": [0, 5], "type": "red", "direction": "right", "density": 1, "wave": [3, 3, 3, 3]}
+    {"position": [0, 5], "type": "red", "direction": "right", "density": 1, "wave": [3, 3, 3, 4]}
   ],
   "collection_zones": [
-    {"position": [6, 7], "accepts": ["red"], "required": 24}
+    {"position": [6, 7], "accepts": ["red"], "required": 20}
   ],
   "obstacles": [],
   "entropy": {
@@ -52,33 +52,26 @@
     "equilibrium_max": 70,
     "overload_threshold": 95,
     "stagnation_threshold": 5,
-    "start": 43
+    "start": 44
   },
   "turns": 4,
-  "required_combos": ["perfect_loop"],
   "stars": {
-    "1_star": 670,
-    "2_star": 1340,
+    "1_star": 900,
+    "2_star": 1500,
     "3_star": 2000
   },
-  "_design": "Every turn is the same wave (one density 6 from the top, three density 1 from the left), so the only question is how to spend the gauge. Everything through the Subtractor (Adder [3,5] right, Subtractor [6,5] down) is the best turn, 510, and moves chaos by -4: four of those end at 27, below the band, and the level is lost on its best-looking line. Sending the heavy particle home unrefined on one turn (Adders [2,5] right and [3,7] right) scores 450 and moves chaos by +2: three full turns and one held back end at 33, inside the band and inside the near-miss margin. Any turn can be the held-back one. Two held back end at 39: a win without the bonus (1970, 2 stars). Merging heavy and light at [3,4] (9 collapses to 5, chaos -2) delivers too little to be used twice. Exhaustive search over all layouts of up to 3 operators, all turn combinations: best 2230, next 2170, best without the near-miss 1970.",
+  "_design": "Too much order loses. One density 6 falls from [3,0] every turn and three light reds (four on the last turn) run along row 5; collector [6,7], required 20 of up to 37. Everything through the Subtractor (Adder [3,5] right, Subtractor [6,5] down) is the best-scoring turn but drains the gauge (-4, -3 on the last turn): held all level it ends at 29, below the band, and loses. Sending the heavy home unrefined (Adder [2,5] right merges only the light reds, Adder [3,7] right takes the heavy round the Subtractor) scores less and adds +2. Stored line: that layout on turns 0-1, then one change (remove [3,7], move [2,5] to [3,5]) for turns 2-3: 2030, chaos 46, 48, 44, 41 (11 above the band, 29 below the top). Holding the turn-0 layout all level wins 1860 (2 stars, ends 52); refining on three turns ends 35 with the near-miss bonus, the best line found (2290). Waves only grow (the last turn adds a fourth light red), so no round is flat. Exhaustive search over all layouts of up to 3 operators: 536 static layouts win (8 outcomes, 640 to 1860 points); stars from 2290: 900 / 1500 / 2000.",
   "solution": [
     {
       "turn": 0,
       "actions": [
-        {"op": "place", "type": "adder", "pos": [3, 5], "dir": "right"},
-        {"op": "place", "type": "subtractor", "pos": [6, 5], "dir": "down"}
-      ]
-    },
-    {
-      "turn": 2,
-      "actions": [
-        {"op": "move", "from": [3, 5], "to": [2, 5]},
+        {"op": "place", "type": "adder", "pos": [2, 5], "dir": "right"},
+        {"op": "place", "type": "subtractor", "pos": [6, 5], "dir": "down"},
         {"op": "place", "type": "adder", "pos": [3, 7], "dir": "right"}
       ]
     },
     {
-      "turn": 3,
+      "turn": 2,
       "actions": [
         {"op": "remove", "pos": [3, 7]},
         {"op": "move", "from": [2, 5], "to": [3, 5]}

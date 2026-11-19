@@ -8,10 +8,15 @@ const SAMPLE_PATH: String = "res://src/levels/data/world_1/level_01.json"
 
 ## A level that needs one Adder: red goes right along row 3, the collector is
 ## at the bottom of column 3. The solution scores 10 + 100 (perfect) = 110.
+## It has ONE round, so its round-1 arrangement is the whole solution and
+## static play (spec 15.12) reaches 3 stars by definition: "allow_static" keeps
+## these checks about the other rules (tests/unit/test_level_escalation.gd
+## covers the escalation check).
 func _level(overrides: Dictionary = {}) -> Dictionary:
 	var data: Dictionary = level_dict({
 		"intro": "Intro",
 		"hint": "Hint",
+		"allow_static": true,
 		"operators_available": {"adder": 1},
 		"collection_zones": [collector([3, 6], ["red"], 1)],
 		"stars": {"1_star": 0, "2_star": 50, "3_star": 110},
@@ -49,14 +54,25 @@ func test_good_level_passes() -> void:
 	assert_eq(report["trivial_outcome"], &"incomplete")
 	assert_eq(report["trivial_score"], 0)
 	var lines: PackedStringArray = LevelVerifier.report_lines(report)
-	assert_eq(lines.size(), 3)
+	assert_eq(lines.size(), 5)
 	assert_eq(lines[0], "    outcome: win   score: 110   stars: 3   (2-star 50, 3-star 110)")
 	assert_eq(lines[1], "    per-turn score: [110]")
 	assert_eq(lines[2], "    final chaos: off   operators used: + 1/1   no-operator run: incomplete (score 0)")
+	assert_eq(lines[3], "    demand per round (particles/density/sources/colours[/chaos after pulse]): r1 1/1/1/1")
+	assert_eq(lines[4], "    static play (round-1 arrangement kept): win, score 110, 3 stars   re-planned rounds: 0 of 0")
 
 
 func test_sample_level_passes() -> void:
-	var report: Dictionary = LevelVerifier.verify_file(SAMPLE_PATH, 1)
+	# Level 1 is the one level allowed "allow_static" (spec 15.12); it is set
+	# here so this test keeps checking the other rules while level 1 is being
+	# redesigned. The escalation check itself: tests/unit/test_level_escalation.gd.
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(SAMPLE_PATH))
+	assert_eq(typeof(parsed), TYPE_DICTIONARY, "level 1 is a JSON object")
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return
+	var data: Dictionary = parsed
+	data["allow_static"] = true
+	var report: Dictionary = LevelVerifier.verify_level(LevelData.from_dict(data), 1)
 	assert_eq(report["problems"], PackedStringArray())
 	assert_eq(report["outcome"], &"win")
 	assert_eq(report["stars"], 3)
@@ -120,12 +136,12 @@ func test_solution_uses_more_operators_than_the_stock() -> void:
 		{"op": "place", "type": "adder", "pos": [3, 3], "dir": "down"},
 		{"op": "place", "type": "adder", "pos": [3, 5], "dir": "down"},
 	]}]})
-	assert_eq(problems, PackedStringArray(["solution turn 0: action 1: place adder at [3, 5]: no Adder left in stock"]))
+	assert_eq(problems, PackedStringArray(["solution turn 0: action 1: place adder at [3, 5]: no Kin left in stock"]))
 
 	var none: PackedStringArray = _problems({"solution": [{"turn": 0, "actions": [
 		{"op": "place", "type": "subtractor", "pos": [3, 3], "dir": "down"},
 	]}]})
-	assert_any_contains(none, "solution turn 0: action 0: place subtractor at [3, 3]: no Subtractor left in stock")
+	assert_any_contains(none, "solution turn 0: action 0: place subtractor at [3, 3]: no Tide left in stock")
 	assert_any_contains(none, "the solution does not win")
 
 

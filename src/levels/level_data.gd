@@ -113,6 +113,23 @@ extends RefCounted
 ##   "allow_trivial": false,        optional. true tells the level verifier that
 ##                                  winning with no operators at all is intended.
 ##
+##   "allow_static": false,         optional (spec 15.12). true tells the level
+##                                  verifier that reaching 3 stars while keeping
+##                                  the solution's round-1 arrangement for every
+##                                  round is intended. Meant for level 1 at
+##                                  most; every other level must make the player
+##                                  re-plan between pulses.
+##
+##   "auto_pulse": {                optional (spec 15.12); null or missing = the
+##     "plan_seconds": 40           player fires every pulse. Otherwise the board
+##   },                             fires the pulse by itself when the Plan
+##                                  phase has lasted plan_seconds (an integer
+##                                  10-300, at the Standard timer setting; the
+##                                  player's timer setting scales it or turns it
+##                                  off). The simulation and the level verifier
+##                                  ignore time. Read it with has_auto_pulse()
+##                                  and auto_pulse_seconds.
+##
 ##   "solution": [                  optional for the game, REQUIRED by the level
 ##     {                            verifier (tests/verify_levels.gd)
 ##       "turn": 0,                 turn index from 0; at most one entry per turn
@@ -143,7 +160,7 @@ extends RefCounted
 ##
 ## A TUTORIAL STEP (parsed by src/levels/tutorial_data.gd into `tutorial`)
 ## {
-##   "caption": "An [adder:Adder] turns them | [good:collected]",
+##   "caption": "A [adder:Kin] turns them | [good:collected]",
 ##                                  REQUIRED. A few words (aim for 2 to 7; more
 ##                                  than 9 is a warning). Markup:
 ##                                    [KIND:words]  emphasised words, drawn in
@@ -256,7 +273,11 @@ const KNOWN_KEYS: Array[String] = [
 	"id", "number", "name", "world", "intro", "hint", "grid_size",
 	"operators_available", "sources", "collection_zones", "obstacles", "entropy",
 	"turns", "required_combos", "stars", "allow_trivial", "solution", "tutorial",
+	"allow_static", "auto_pulse",
 ]
+## "auto_pulse".plan_seconds must be within this range (spec 15.12).
+const AUTO_PULSE_MIN_SECONDS: int = 10
+const AUTO_PULSE_MAX_SECONDS: int = 300
 const ACTION_OPS: Array[String] = ["place", "remove", "rotate", "move"]
 
 ## Problems that make the level unusable. Empty for a valid level.
@@ -297,9 +318,9 @@ var entropy_enabled: bool = false
 var equilibrium_min: float = GameTypes.DEFAULT_EQUILIBRIUM_MIN
 ## Upper edge of the equilibrium zone (inclusive). Default 70.
 var equilibrium_max: float = GameTypes.DEFAULT_EQUILIBRIUM_MAX
-## End of turn: chaos >= this fails the level with Overload. Default 95.
+## End of turn: chaos >= this loses the level (outcome "overload", shown as Overlord). Default 95.
 var overload_threshold: float = GameTypes.DEFAULT_OVERLOAD_THRESHOLD
-## End of turn: chaos <= this fails the level with Stasis. Default 5.
+## End of turn: chaos <= this loses the level (outcome "stasis", shown as Basis). Default 5.
 var stagnation_threshold: float = GameTypes.DEFAULT_STAGNATION_THRESHOLD
 ## Chaos at the start of the level.
 var entropy_start: float = GameTypes.DEFAULT_CHAOS_START
@@ -318,6 +339,13 @@ var star_2: int = 0
 var star_3: int = 0
 ## The level may be won without placing any operator (verifier hint).
 var allow_trivial: bool = false
+## Reaching 3 stars with the round-1 arrangement left in place is intended
+## (verifier hint, spec 15.12; level 1 at most).
+var allow_static: bool = false
+## Auto-pulse (spec 15.12): seconds of Plan phase, at the Standard timer
+## setting, after which the board fires the pulse itself. 0 = the player fires
+## every pulse (no "auto_pulse" in the file). See has_auto_pulse().
+var auto_pulse_seconds: int = 0
 ## True when the file has a "solution" array.
 var has_solution: bool = false
 ## The stored solution in file format: Array of {"turn": int, "actions": Array}.
@@ -368,6 +396,12 @@ static func load_from_file(path: String) -> Self:
 ## True when validation found no errors.
 func is_valid() -> bool:
 	return errors.is_empty()
+
+
+## True when the level fires its pulses by itself (spec 15.12); the Plan phase
+## then lasts auto_pulse_seconds at the Standard timer setting.
+func has_auto_pulse() -> bool:
+	return auto_pulse_seconds > 0
 
 
 ## Total stock of an operator type (0 for unknown types).
@@ -470,6 +504,41 @@ func _parse(data: Dictionary) -> void:
 			allow_trivial = data["allow_trivial"]
 		else:
 			errors.append("allow_trivial: must be true or false")
+	if data.has("allow_static"):
+		if typeof(data["allow_static"]) == TYPE_BOOL:
+			allow_static = data["allow_static"]
+		else:
+			errors.append("allow_static: must be true or false")
+	_parse_auto_pulse(data)
+
+
+## "auto_pulse": null / missing (off) or {"plan_seconds": int 10-300}.
+func _parse_auto_pulse(data: Dictionary) -> void:
+	auto_pulse_seconds = 0
+	if not data.has("auto_pulse") or data["auto_pulse"] == null:
+		return
+	if typeof(data["auto_pulse"]) != TYPE_DICTIONARY:
+		errors.append("auto_pulse: must be null or an object like {\"plan_seconds\": 40}")
+		return
+	var config: Dictionary = data["auto_pulse"]
+	for key: Variant in config:
+		var key_text: String = str(key)
+		if not key_text.begins_with("_") and key_text != "plan_seconds":
+			warnings.append("auto_pulse: unknown key '%s'" % key_text)
+	if not config.has("plan_seconds"):
+		errors.append("auto_pulse.plan_seconds: required integer %d-%d" % [AUTO_PULSE_MIN_SECONDS, AUTO_PULSE_MAX_SECONDS])
+		return
+	var seconds_value: Variant = to_int(config["plan_seconds"])
+	if seconds_value == null:
+		errors.append("auto_pulse.plan_seconds: must be a whole number of seconds %d-%d, got %s" % [
+			AUTO_PULSE_MIN_SECONDS, AUTO_PULSE_MAX_SECONDS, str(config["plan_seconds"]),
+		])
+		return
+	var seconds: int = seconds_value
+	if seconds < AUTO_PULSE_MIN_SECONDS or seconds > AUTO_PULSE_MAX_SECONDS:
+		errors.append("auto_pulse.plan_seconds: %d is outside %d-%d" % [seconds, AUTO_PULSE_MIN_SECONDS, AUTO_PULSE_MAX_SECONDS])
+		return
+	auto_pulse_seconds = seconds
 
 
 func _parse_header(data: Dictionary) -> void:

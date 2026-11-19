@@ -3,8 +3,8 @@
   "number": 4,
   "name": "Two Gaps",
   "world": 1,
-  "intro": "Walls destroy every particle that hits them. Turn a blocked stream onto another stream's path and the two can share the same Adders from there on.",
-  "hint": "Red and blue both want the near gap, but an Adder standing in it would turn both colours, so try the far gap for one of them.",
+  "intro": "Walls destroy every particle that hits them. Turn a blocked stream onto another stream's path and the two can share the same Kin from there on.",
+  "hint": "On the shared row, red reaches the left gap first and blue the right one. When both fly at once, a Kin that turns one colour down a gap turns the other colour too.",
   "tutorial": [
     {
       "caption": "[wall:Walls] destroy | every particle",
@@ -20,22 +20,34 @@
       "cue": "turn",
       "demo": {
         "grid_size": [5, 4],
-        "sources": [{"position": [0, 0], "type": "red", "direction": "right"}, {"position": [0, 2], "type": "red", "direction": "right"}],
+        "sources": [
+          {"position": [0, 0], "type": "red", "direction": "right"},
+          {"position": [0, 2], "type": "red", "direction": "right"}
+        ],
         "collection_zones": [{"position": [4, 3], "accepts": ["red"], "required": 2}],
         "obstacles": [{"position": [4, 0], "type": "wall"}],
         "operators": [{"type": "adder", "pos": [4, 2], "dir": "down"}],
-        "turns": [{"actions": [{"op": "place", "type": "adder", "pos": [2, 0], "dir": "down"}, {"op": "place", "type": "adder", "pos": [2, 2], "dir": "right"}]}]
+        "turns": [
+          {"actions": [{"op": "place", "type": "adder", "pos": [2, 0], "dir": "down"}, {"op": "place", "type": "adder", "pos": [2, 2], "dir": "right"}]}
+        ]
       }
     },
     {
-      "caption": "Then both share | the same [adder:Adders]",
+      "caption": "Then both share | the same [adder:Kin]",
       "cue": "collect",
       "demo": {
         "grid_size": [5, 4],
-        "sources": [{"position": [0, 0], "type": "red", "direction": "right"}, {"position": [0, 2], "type": "red", "direction": "right"}],
+        "sources": [
+          {"position": [0, 0], "type": "red", "direction": "right"},
+          {"position": [0, 2], "type": "red", "direction": "right"}
+        ],
         "collection_zones": [{"position": [4, 3], "accepts": ["red"], "required": 2}],
         "obstacles": [{"position": [4, 0], "type": "wall"}],
-        "operators": [{"type": "adder", "pos": [2, 0], "dir": "down"}, {"type": "adder", "pos": [2, 2], "dir": "right"}, {"type": "adder", "pos": [4, 2], "dir": "down"}]
+        "operators": [
+          {"type": "adder", "pos": [2, 0], "dir": "down"},
+          {"type": "adder", "pos": [2, 2], "dir": "right"},
+          {"type": "adder", "pos": [4, 2], "dir": "down"}
+        ]
       }
     }
   ],
@@ -47,38 +59,46 @@
     "divider": 0
   },
   "sources": [
-    {"position": [0, 2], "type": "red", "direction": "right", "density": 1, "wave": [1, 2, 3]},
-    {"position": [2, 0], "type": "red", "direction": "down", "density": 1, "wave": [1, 2, 3]},
-    {"position": [0, 5], "type": "blue", "direction": "right", "density": 1, "wave": [1, 2, 2]}
+    {"position": [0, 1], "type": "red", "direction": "right", "density": 1, "wave": [3, 0, 0, 5]},
+    {"position": [6, 1], "type": "blue", "direction": "left", "density": 1, "wave": [0, 4, 3, 5]},
+    {"position": [3, 0], "type": "blue", "direction": "down", "density": 2, "wave": [0, 0, 1, 0]},
+    {"position": [1, 0], "type": "red", "direction": "down", "density": 1, "wave": [0, 0, 0, 2]}
   ],
   "collection_zones": [
-    {"position": [2, 6], "accepts": ["red"], "required": 8},
-    {"position": [4, 0], "accepts": ["blue"], "required": 3}
+    {"position": [6, 4], "accepts": ["red"], "required": 7},
+    {"position": [0, 5], "accepts": ["blue"], "required": 8}
   ],
   "obstacles": [
-    {"position": [0, 4], "type": "wall"},
-    {"position": [1, 4], "type": "wall"},
-    {"position": [2, 4], "type": "wall"},
-    {"position": [3, 4], "type": "wall"},
-    {"position": [5, 4], "type": "wall"}
+    {"position": [0, 3], "type": "wall"},
+    {"position": [2, 3], "type": "wall"},
+    {"position": [3, 3], "type": "wall"},
+    {"position": [4, 3], "type": "wall"},
+    {"position": [6, 3], "type": "wall"}
   ],
   "entropy": null,
-  "turns": 3,
+  "turns": 4,
   "stars": {
-    "1_star": 160,
-    "2_star": 310,
-    "3_star": 470
+    "1_star": 280,
+    "2_star": 460,
+    "3_star": 650
   },
-  "_design": "The wall blocks the top red source, so it must be turned onto the other red's row (they merge at [2,2] in step 2) and share Adders from there. Reds going down the near gap (column 4) and blue coming up it cannot both have an Adder in that lane. Best 520 with 4 Adders (reds through the far gap); blue through the far gap needs all 5 and scores 470.",
+  "_design": "A wall across row 3 with gaps in columns 1 and 5; red and blue fly at each other along row 1, red's collector is bottom right and blue's bottom left. Five Adders in stock. Round 1 (3/3/1/1): red alone, down the left gap ([1,1] down, [1,4] right). Round 2 (4/4/1/1, new: blue): on row 1 blue reaches column 5 first, so it takes the right gap ([5,1] down, [5,5] left). Round 3 (4/5/2/1, new: a density-2 blue stack falling onto the wall in column 3): turned onto blue's row ([3,1] right) it shares blue's Adders from there. Round 4 (12/12/3/2, new: a red stack above the left gap that falls onto red's Adder and merges with red): both colours at once. The stored solution borrows red's [1,4] for [3,1] in round 3 (red is silent) and puts it back in round 4, so it never needs the fifth Adder: best 690 = 220 density points + 4 perfect turns + 50. One arrangement held all level wins too: the four gap Adders (570, the stack hits the wall), the same plus [3,1] right (640, every pulse perfect), or red round the bottom ([1,6] right, [6,6] up) with blue's gap (520). All of them get 2 stars: 3 stars needs the saved Adder. Few random boards win: every winner sends each colour through its own gap. Required 7 of 10 red, 8 of 14 blue. Stars 280/460/650 = 41/67/94% of 690 (3 stars sits above the 640 static board).",
   "solution": [
     {
       "turn": 0,
       "actions": [
-        {"op": "place", "type": "adder", "pos": [2, 2], "dir": "right"},
-        {"op": "place", "type": "adder", "pos": [6, 2], "dir": "down"},
-        {"op": "place", "type": "adder", "pos": [6, 6], "dir": "left"},
-        {"op": "place", "type": "adder", "pos": [4, 5], "dir": "up"}
+        {"op": "place", "type": "adder", "pos": [1, 1], "dir": "down"},
+        {"op": "place", "type": "adder", "pos": [1, 4], "dir": "right"}
       ]
-    }
+    },
+    {
+      "turn": 1,
+      "actions": [
+        {"op": "place", "type": "adder", "pos": [5, 1], "dir": "down"},
+        {"op": "place", "type": "adder", "pos": [5, 5], "dir": "left"}
+      ]
+    },
+    {"turn": 2, "actions": [{"op": "move", "from": [1, 4], "to": [3, 1]}]},
+    {"turn": 3, "actions": [{"op": "move", "from": [3, 1], "to": [1, 4]}]}
   ]
 }

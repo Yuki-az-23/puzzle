@@ -1,0 +1,516 @@
+extends SceneTree
+## The screenshot script and layout measurer (visual style spec 5.4).
+##
+##   godot --headless --path . --script res://screens/shots.gd        # measure
+##   godot --path . --script res://screens/shots.gd                   # + PNGs
+##   godot --path . --script res://screens/shots.gd -- --out /tmp/shots
+##
+## Runs res://src/main/main.tscn with the real autoloads and visits every
+## screen at font scales 0.8, 1.0, 1.5 and 2.0, in normal and in high
+## contrast (reduced motion on, so every picture is still):
+##   the creator splash, title, the title with the play data question
+##   (title_consent, spec 15.21), level select, settings (each of its six
+##   tabs), a board level (planning, --level, default 25), the result
+##   screen of three attempts
+##   (each with an analysis: a failure, a win below 3 stars and a 3-star win;
+##   both tabs, Summary and What went wrong, where the screen has them: a
+##   3-star win has only Summary), and every step of a tutorial (--tutorial,
+##   default level 1).
+## On each it runs the layout measurer (screens/layout_measurer.gd): one row
+## per fixed region ("page", "squeeze", "parent", every scroll, "text"), each
+## "short by N" px. On the board and the tutorial it also checks the HUD rail
+## width, row "rail" (style spec 4.3 / 5.4, LayoutMeasurer.rail_row(): 392 at
+## font scale 1.0 and below, at most 480).
+## Vertical scrolling is allowed only in the regions spec section 4 / 5.4
+## names (SCROLL_OK; the result's outcome column only above font scale 1.0);
+## every other region must be short by 0.
+##
+## With a rendering display (not --headless) it also saves one PNG per state
+## to --out DIR (default user://shots/), named
+## <contrast>_<scale>_<screen>.png, e.g. normal_1.5_settings_controls.png.
+## The result shots are named result_<attempt>_<tab>, attempt fail, win or
+## win3 and tab summary or mistakes (e.g. normal_1.0_result_win_mistakes);
+## --only result_win3 picks the 3-star win, --only mistakes every "What went
+## wrong" tab, --only result every result shot.
+## The attempts are played by the real GameSession: the failure is level 1
+## with nothing placed, the 3-star win level 1's stored solution, and the win
+## below 3 stars the first level whose first-turn arrangement, left in place,
+## wins short of 3 stars (spec 15.12 escalation; found at run time).
+##
+## Options after `--`:
+##   --out DIR        where the PNGs go (default user://shots/)
+##   --size WxH       window size (default 1280x720; 960x540 = compact layout)
+##   --only a,b       only shots whose name (without the contrast and scale
+##                    prefix, e.g. settings_sound, result_fail_mistakes,
+##                    tutorial_level_01_step_2) contains one of these texts;
+##                    a text that matches no shot fails the run (exit 253)
+##   --scales a,b     font scales (default 0.8,1.0,1.5,2.0)
+##   --level N        the board level (default 25)
+##   --tutorial N     the tutorial level (default 1)
+##   --verbose        print every region, not only the short ones
+##
+## Exit code = number of regions short by more than 0 (max 250; 251 = the
+## run hung, 252 = the autoloads are missing or an option is bad, 253 = an
+## --only text matched no shot). Progress and settings go to
+## scratch files; the player's files are never written.
+
+const LayoutMeasurer := preload("res://screens/layout_measurer.gd")
+const GameSession := preload("res://src/systems/game_session.gd")
+const AttemptAnalysis := preload("res://src/systems/attempt_analysis.gd")
+const GameTypes := preload("res://src/systems/game_types.gd")
+
+const MAIN_SCENE: String = "res://src/main/main.tscn"
+const SCRATCH_SAVE: String = "user://shots_save.cfg"
+const SCRATCH_SETTINGS: String = "user://shots_settings.cfg"
+const DEFAULT_OUT: String = "user://shots/"
+const DEFAULT_SCALES: Array[float] = [0.8, 1.0, 1.5, 2.0]
+const WATCHDOG_SEC: float = 900.0
+## The result attempts and tabs, in shot names result_<tag>_<tab>.
+const RESULT_TAGS: Array[String] = ["fail", "win", "win3"]
+const RESULT_TABS: Array[String] = ["summary", "mistakes"]
+const MAX_TUTORIAL_STEPS: int = 12
+const SETTINGS_TABS: Array[StringName] = [&"display", &"motion", &"sound", &"screen_reader", &"controls", &"progress"]
+## ScrollContainer names that may scroll vertically, per screen kind.
+const SCROLL_OK: Dictionary = {
+	&"splash": [],
+	&"title": [],
+	&"level_select": ["Scroll"],
+	&"settings": ["Scroll"],
+	&"game": ["InfoScroll"],
+	&"tutorial": ["InfoScroll"],
+	&"level_complete": ["SummaryScroll", "Scroll"],
+}
+## Extra scroll regions allowed above font scale 1.0 (spec 4.4: the outcome
+## column scrolls inside itself only at large scales).
+const SCROLL_OK_LARGE: Dictionary = {&"level_complete": ["OutcomeScroll"]}
+
+
+var _events: Node = null
+var _saves: Node = null
+var _levels: Node = null
+var _settings: Node = null
+var _main: Control = null
+var _real_save_path: String = ""
+var _real_settings_path: String = ""
+var _done: bool = false
+
+var _out_dir: String = DEFAULT_OUT
+var _size: Vector2i = Vector2i(1280, 720)
+var _only: PackedStringArray = PackedStringArray()
+var _scales: Array[float] = DEFAULT_SCALES.duplicate()
+var _level: int = 25
+var _tutorial_level: int = 1
+var _verbose: bool = false
+var _render: bool = false
+
+var _states: int = 0
+## The --only texts that matched at least one visited (or missing) shot.
+var _only_matched: Dictionary = {}
+var _short: int = 0
+var _shots: int = 0
+var _scale: float = 1.0
+var _contrast: String = "normal"
+
+
+func _initialize() -> void:
+	process_frame.connect(_run, CONNECT_ONE_SHOT)
+	create_timer(WATCHDOG_SEC).timeout.connect(_on_watchdog)
+
+
+func _on_watchdog() -> void:
+	if _done:
+		return
+	print("FAIL  the run did not finish within %d s" % int(WATCHDOG_SEC))
+	_restore()
+	quit(251)
+
+
+## Reads the options after `--`. Returns false (and prints why) on a bad one.
+func _parse_args(args: PackedStringArray) -> bool:
+	var i: int = 0
+	while i < args.size():
+		var arg: String = args[i]
+		var value: String = args[i + 1] if i + 1 < args.size() else ""
+		match arg:
+			"--out":
+				_out_dir = value if value.ends_with("/") else value + "/"
+				i += 1
+			"--size":
+				var parts: PackedStringArray = value.to_lower().split("x")
+				if parts.size() != 2 or not parts[0].is_valid_int() or not parts[1].is_valid_int():
+					print("bad --size '%s' (use WxH)" % value)
+					return false
+				_size = Vector2i(parts[0].to_int(), parts[1].to_int())
+				i += 1
+			"--only":
+				_only = value.split(",", false)
+				i += 1
+			"--scales":
+				_scales.clear()
+				for part: String in value.split(",", false):
+					_scales.append(part.to_float())
+				i += 1
+			"--level":
+				_level = value.to_int()
+				i += 1
+			"--tutorial":
+				_tutorial_level = value.to_int()
+				i += 1
+			"--verbose":
+				_verbose = true
+			_:
+				print("unknown option '%s'" % arg)
+				return false
+		i += 1
+	return true
+
+
+func _frames(count: int = 2) -> void:
+	for i: int in count:
+		await process_frame
+
+
+func _run() -> void:
+	if not _parse_args(OS.get_cmdline_user_args()):
+		_done = true
+		quit(252)
+		return
+	_render = DisplayServer.get_name() != "headless"
+	_events = root.get_node_or_null("GameEvents")
+	_saves = root.get_node_or_null("SaveManager")
+	_levels = root.get_node_or_null("LevelManager")
+	_settings = root.get_node_or_null("SettingsManager")
+	if _events == null or _saves == null or _levels == null or _settings == null:
+		print("FAIL  the autoloads are missing")
+		_done = true
+		quit(252)
+		return
+	print("=== screenshots and layout measurer (style spec 5.4) at %dx%d ===" % [_size.x, _size.y])
+	if _render:
+		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(_out_dir))
+		print("PNGs go to %s" % ProjectSettings.globalize_path(_out_dir))
+	else:
+		print("headless: measuring only, no PNGs")
+
+	_real_save_path = _saves.get(&"save_path")
+	_saves.set(&"save_path", SCRATCH_SAVE)
+	_saves.call(&"load_from_disk")
+	_saves.call(&"reset_progress")
+	_saves.call(&"record_result", 1, 390, 2)
+	_real_settings_path = _settings.get(&"settings_path")
+	if FileAccess.file_exists(SCRATCH_SETTINGS):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SCRATCH_SETTINGS))
+	_settings.set(&"settings_path", SCRATCH_SETTINGS)
+	_settings.call(&"load_from_disk")
+	_settings.call(&"set_reduced_motion", true)
+	_settings.call(&"set_color_blind_mode", &"off")
+
+	root.size = _size
+	await _frames(2)
+	_main = (load(MAIN_SCENE) as PackedScene).instantiate() as Control
+	root.add_child(_main)
+	await _frames(4)
+
+	for high_contrast: bool in [false, true]:
+		_contrast = "high" if high_contrast else "normal"
+		_settings.call(&"set_high_contrast", high_contrast)
+		for scale: float in _scales:
+			_scale = scale
+			_settings.call(&"set_font_scale", scale)
+			await _frames(2)
+			print("")
+			print("--- %s contrast, font scale %.1f ---" % [_contrast, scale])
+			await _visit_all()
+
+	_main.queue_free()
+	await _frames(2)
+	_restore()
+	_done = true
+	print("")
+	print("=== %d state(s) measured, %d PNG(s) saved, %d region(s) short by more than 0 ===" % [_states, _shots, _short])
+	var unmatched: PackedStringArray = PackedStringArray()
+	for part: String in _only:
+		if not _only_matched.has(part):
+			unmatched.append(part)
+	if not unmatched.is_empty():
+		print("FAIL  --only %s matched no shot (names: splash, title, title_consent, level_select, settings_<tab>, game_level_NN, result_<fail|win|win3>_<summary|mistakes>, tutorial_level_NN_step_N)" % ",".join(unmatched))
+		quit(253)
+		return
+	quit(mini(_short, 250))
+
+
+func _restore() -> void:
+	if _saves != null and not _real_save_path.is_empty():
+		_saves.call(&"reset_progress")
+		_saves.call(&"flush")
+		if FileAccess.file_exists(SCRATCH_SAVE):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(SCRATCH_SAVE))
+		_saves.set(&"save_path", _real_save_path)
+		_saves.call(&"load_from_disk")
+		_real_save_path = ""
+	if _settings != null and not _real_settings_path.is_empty():
+		_settings.call(&"flush")
+		_settings.set(&"settings_path", _real_settings_path)
+		_settings.call(&"load_from_disk")
+		if FileAccess.file_exists(SCRATCH_SETTINGS):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(SCRATCH_SETTINGS))
+		_real_settings_path = ""
+
+
+## True when shot `shot` passes the --only filter.
+func _wanted(shot: String) -> bool:
+	if _only.is_empty():
+		return true
+	for part: String in _only:
+		if shot.contains(part):
+			return true
+	return false
+
+
+## True when any shot in `shots` passes the --only filter. Gates a screen on
+## the names of the shots it would take, so a text that names only one of
+## them (result_win3, mistakes, step_2) still opens the screen.
+func _any_wanted(shots: PackedStringArray) -> bool:
+	for shot: String in shots:
+		if _wanted(shot):
+			return true
+	return false
+
+
+## Records which --only texts `shot` matched (for the exit-253 check).
+func _note_match(shot: String) -> void:
+	for part: String in _only:
+		if shot.contains(part):
+			_only_matched[part] = true
+
+
+func _navigate(screen: StringName, params: Dictionary = {}) -> void:
+	_events.emit_signal(&"navigate", screen, params)
+	await _frames(4)
+
+
+func _screen() -> Control:
+	var node: Variant = _main.get(&"current_screen")
+	return node as Control if node is Control else null
+
+
+func _visit_all() -> void:
+	if _wanted("splash"):
+		await _navigate(&"splash")
+		await _shoot("splash", &"splash")
+	if _wanted("title"):
+		await _navigate(&"title")
+		await _shoot("title", &"title")
+	if _wanted("title_consent"):
+		await _navigate(&"title")
+		var title_screen: Control = _screen()
+		var dialog: Control = title_screen.call(&"show_consent") as Control if title_screen != null and title_screen.has_method(&"show_consent") else null
+		await _frames(3)
+		await _shoot("title_consent", &"title")
+		if dialog != null and is_instance_valid(dialog):
+			dialog.queue_free()
+			await _frames(1)
+	if _wanted("level_select"):
+		await _navigate(&"level_select")
+		await _shoot("level_select", &"level_select")
+	var settings_wanted: bool = false
+	for tab: StringName in SETTINGS_TABS:
+		settings_wanted = settings_wanted or _wanted("settings_%s" % tab)
+	if settings_wanted:
+		await _navigate(&"settings", {"return_to": &"title", "return_params": {}})
+		for tab: StringName in SETTINGS_TABS:
+			var shot: String = "settings_%s" % tab
+			if not _wanted(shot):
+				continue
+			_screen().call(&"select_tab", tab)
+			await _frames(3)
+			await _shoot(shot, &"settings")
+	if _wanted("game_level_%02d" % _level):
+		await _visit_board()
+	var result_shots: PackedStringArray = PackedStringArray()
+	for tag: String in RESULT_TAGS:
+		for tab: String in RESULT_TABS:
+			result_shots.append("result_%s_%s" % [tag, tab])
+	if _any_wanted(result_shots):
+		await _visit_results()
+	if _any_wanted(_tutorial_shots()):
+		await _visit_tutorial()
+
+
+## The names a tutorial visit can take (the step count is known only once the
+## level is loaded; MAX_TUTORIAL_STEPS covers every level).
+func _tutorial_shots() -> PackedStringArray:
+	var shots: PackedStringArray = PackedStringArray()
+	for step: int in MAX_TUTORIAL_STEPS:
+		shots.append("tutorial_level_%02d_step_%d" % [_tutorial_level, step + 1])
+	return shots
+
+
+func _visit_board() -> void:
+	await _navigate(&"game", {"level_number": _level})
+	var board: Control = _screen()
+	if board == null:
+		_report_missing("game_level_%02d" % _level)
+		return
+	_hold_board(board)
+	await _frames(3)
+	await _shoot("game_level_%02d" % _level, &"game")
+
+
+## Plays level `number` headless: `plan` "none" (nothing placed), "solution"
+## (the stored solution, re-planned every turn) or "static" (the first turn's
+## actions only, left in place). Returns the finished session, or null.
+func _play(number: int, plan: String) -> GameSession:
+	var level: Variant = _levels.call(&"load_level", number)
+	if level == null:
+		return null
+	var session: GameSession = GameSession.create(level)
+	var turns: int = 0
+	while not session.is_finished and turns < 200:
+		if plan == "solution" or (plan == "static" and turns == 0):
+			session.apply_actions(session.solution_actions_for_current_turn())
+		session.resolve_pulse()
+		turns += 1
+	return session if session.is_finished else null
+
+
+## The attempts the result screen is measured on, as [tag, session] pairs:
+## "fail", "win" (below 3 stars) and "win3". A missing one counts as short.
+func _result_attempts() -> Array[Array]:
+	var attempts: Array[Array] = []
+	var fail: GameSession = _play(1, "none")
+	if fail != null and fail.outcome != GameTypes.OUTCOME_WIN:
+		attempts.append(["fail", fail])
+	else:
+		_report_missing("result_fail")
+	var partial: GameSession = null
+	for number: int in range(1, 26):
+		var tried: GameSession = _play(number, "static")
+		if tried != null and tried.outcome == GameTypes.OUTCOME_WIN and tried.stars < 3:
+			partial = tried
+			break
+	if partial != null:
+		attempts.append(["win", partial])
+	else:
+		_report_missing("result_win")
+	var full: GameSession = _play(1, "solution")
+	if full != null and full.outcome == GameTypes.OUTCOME_WIN and full.stars == 3:
+		attempts.append(["win3", full])
+	else:
+		_report_missing("result_win3")
+	return attempts
+
+
+func _visit_results() -> void:
+	for attempt: Array in _result_attempts():
+		var tag: String = attempt[0]
+		var session: GameSession = attempt[1]
+		if not _wanted("result_%s_summary" % tag) and not _wanted("result_%s_mistakes" % tag):
+			continue
+		var summary: Dictionary = session.get_summary()
+		await _navigate(&"level_complete", {
+			"level_number": session.level.number,
+			"outcome": summary.get("outcome", &"incomplete"),
+			"score": summary.get("score", 0),
+			"stars": summary.get("stars", 0),
+			"best_score": summary.get("score", 0),
+			"summary": summary,
+			"analysis": AttemptAnalysis.analyse_session(session),
+		})
+		var screen: Control = _screen()
+		if screen == null:
+			_report_missing("result_%s" % tag)
+			continue
+		if _verbose:
+			print("  result_%s: level %d, %s, %d star(s)" % [tag, session.level.number, session.outcome, session.stars])
+		for tab: String in RESULT_TABS:
+			var shot: String = "result_%s_%s" % [tag, tab]
+			if not _wanted(shot):
+				continue
+			if not bool(screen.call(&"open_tab", StringName(tab))):
+				# A 3-star win has no "What went wrong" tab (level_complete.gd).
+				if tag != "win3" or tab != &"mistakes":
+					_report_missing(shot)
+				continue
+			await _frames(3)
+			await _shoot(shot, &"level_complete")
+
+
+func _visit_tutorial() -> void:
+	await _navigate(&"game", {"level_number": _tutorial_level})
+	var board: Control = _screen()
+	if board == null:
+		_report_missing("tutorial")
+		return
+	_hold_board(board)
+	await _frames(2)
+	if not bool(board.call(&"open_tutorial", 0)):
+		_report_missing("tutorial_level_%02d" % _tutorial_level)
+		return
+	var tutorial: Node = board.call(&"get_tutorial")
+	var total: int = int(tutorial.call(&"step_count"))
+	for step: int in total:
+		var shot: String = "tutorial_level_%02d_step_%d" % [_tutorial_level, step + 1]
+		if _wanted(shot):
+			await _frames(3)
+			await _shoot(shot, &"tutorial")
+		if step + 1 < total:
+			tutorial.call(&"next")
+	board.call(&"close_dialog")
+	await _frames(2)
+
+
+## Closes the board's intro panel or tutorial and stops its wave clock, so
+## nothing moves while it is measured.
+func _hold_board(board: Control) -> void:
+	board.call(&"close_dialog")
+	var pacer: Node = board.get_node_or_null("WavePacer")
+	if pacer != null:
+		pacer.set_process(false)
+
+
+func _report_missing(shot: String) -> void:
+	_note_match(shot)
+	_short += 1
+	print("  SHORT %s: the screen could not be opened" % shot)
+
+
+## Measures the current screen as `shot` and, with a display, saves its PNG.
+func _shoot(shot: String, kind: StringName) -> void:
+	var screen: Control = _screen()
+	if screen == null:
+		_report_missing(shot)
+		return
+	_note_match(shot)
+	_states += 1
+	var allowed: PackedStringArray = PackedStringArray(SCROLL_OK.get(kind, []))
+	if _scale > 1.0 + 0.01:
+		allowed.append_array(PackedStringArray(SCROLL_OK_LARGE.get(kind, [])))
+	var view: Rect2 = root.get_visible_rect()
+	var rows: Array[Dictionary] = LayoutMeasurer.measure(screen, view, allowed, _scale)
+	if kind == &"game" or kind == &"tutorial":
+		var rail: Control = screen.get_node_or_null("HUD/Panel") as Control
+		if rail == null:
+			rows.append({"region": "rail", "short_by": 1.0, "detail": "no HUD/Panel on the board"})
+		else:
+			rows.append(LayoutMeasurer.rail_row(rail.size.x, _scale, view.size))
+	var name: String = "%s_%.1f_%s" % [_contrast, _scale, shot]
+	var short_here: int = 0
+	for row: Dictionary in rows:
+		var short_by: float = float(row["short_by"])
+		if short_by > LayoutMeasurer.SLACK:
+			short_here += 1
+			print("  SHORT %s: %s short by %.0f (%s)" % [name, row["region"], short_by, row["detail"]])
+		elif _verbose:
+			print("  ok    %s: %s short by 0" % [name, row["region"]])
+	_short += short_here
+	if short_here == 0:
+		print("  ok    %s: %d region(s), short by 0" % [name, rows.size()])
+	if _render:
+		await RenderingServer.frame_post_draw
+		var image: Image = root.get_texture().get_image()
+		var path: String = _out_dir + name + ".png"
+		if image != null and image.save_png(path) == OK:
+			_shots += 1
+		else:
+			print("  could not save %s" % path)

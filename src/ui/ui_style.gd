@@ -1,0 +1,1168 @@
+extends RefCounted
+## UiStyle: the one source of the Synth Console look (spec 15.15 / 15.16;
+## docs/superpowers/specs/2026-11-17-visual-style-design.md, section 3).
+##
+##     const UiStyle := preload("res://src/ui/ui_style.gd")
+##     var ink: Color = UiStyle.color(&"text.primary")    # current settings
+##     label.theme_type_variation = UiStyle.LABEL_MUTED   # from the Theme
+##     button.theme_type_variation = UiStyle.BUTTON_PRIMARY
+##     var px: int = UiStyle.type_px(&"heading")          # 22 x font scale
+##     var face: Font = UiStyle.mono_font(700)            # JetBrains Mono Bold
+##     box = UiStyle.panel_box(&"chip")                   # a ChamferStyleBox
+##
+## WHAT IS HERE
+##   Colour tokens  color(token) for the current settings, color_for(token,
+##                  high_contrast, color_blind_mode) for any mode (pure).
+##                  TOKENS_NORMAL / TOKENS_HIGH_CONTRAST hold the values;
+##                  COLOR_BLIND_OVERRIDES changes the chrome accents in the
+##                  modes where violet would sit next to the blue particle.
+##                  CONTRAST_PAIRS lists every foreground/background pair with
+##                  its WCAG minimum (tests/unit/test_ui_style.gd computes them).
+##   Fonts          font(weight) Space Grotesk, mono_font(weight) JetBrains
+##                  Mono: variable fonts, one FontVariation per weight, cached,
+##                  keyed by the integer "wght" tag (weight_tag()).
+##   Type scale     TYPE_SCALE steps caption/body/label/heading/title/display;
+##                  type_px(step) and text_px(base) apply
+##                  SettingsManager.font_scale (0.8-2.0); no text is smaller
+##                  than MIN_TEXT_PX. px(base) scales a size or gap (>= 8).
+##   Spacing, size, chamfer, border and motion constants (SPACE_*, SIZE_*,
+##                  CUT_*, BORDER_*, MOTION_*).
+##   StyleBoxes     button_box(kind, state, tint), panel_box(kind),
+##                  focus_box(cut): ChamferStyleBox values from the tokens.
+##                  Theme, ThemePalette and the Shell kit in main.gd all build
+##                  their boxes here, so every screen draws the same shapes.
+##   Theme          theme() is the Theme for the current settings (rebuilt only
+##                  when high contrast, colour-blind mode or font scale change);
+##                  build_theme(hc, mode, scale) builds one for any mode. Main
+##                  assigns it to itself and to the window, so every screen,
+##                  tooltip and popup inherits it. Type variations: the
+##                  BUTTON_*, PANEL_*, LABEL_*, HEADER_* constants, CHIP and
+##                  KEYCAP; TabContainer, TabBar, sliders, scroll bars, check
+##                  buttons, option buttons, popups, line edits, progress bars,
+##                  rich text and tooltips are styled as base types. The HUD
+##                  and board use variations too (BUTTON_RAIL, BUTTON_PULSE /
+##                  BUTTON_PULSE_COMPACT, PANEL_RAIL / PANEL_RAIL_COMPACT,
+##                  LABEL_STATUS(_ERROR), LABEL_READOUT_*, LABEL_STEP)
+##                  instead of per-control overrides. The rail has no
+##                  section titles (style spec 4.3 item 5); the "section"
+##                  type step is the size of the small mono headings that
+##                  widgets draw themselves (the wave readout's "NEXT WAVE").
+##   Compact layout content_base_size(window_px, screen_scale) is the logical
+##                  size Main gives the window (measured in points, so HiDPI
+##                  screens behave like any other); is_compact(view) is true below 1280x720 (down
+##                  to COMPACT_MIN_WIDTH x COMPACT_MIN_HEIGHT, spec 15.16);
+##                  compact_or(view, normal, compact) picks a gap by layout;
+##                  the COMPACT_* constants are the compact rail, gaps, board
+##                  margin and primary button height (never below SIZE_TARGET).
+##   Motion         motion(sec) is 0 under reduced motion; glow_level(t) is the
+##                  slow breathing of lit chrome (one cycle per half music
+##                  phrase, never a flash; constant under reduced motion);
+##                  glow_color(), draw_led(), draw_scanlines() for custom drawing,
+##                  style_led_tab() for the LED tabs of Settings and the result;
+##                  glow and scanlines are off under reduced motion and in
+##                  high contrast (an unlit LED stays a hollow socket).
+##
+## Everything is static and reads the SettingsManager autoload at call time;
+## without it (bare unit tests) the defaults apply. This script preloads no
+## other UI script (ThemePalette, Keycap and main.gd preload it), so there is
+## no preload cycle.
+##
+## RULES (design calls, spec 15.15): chrome accents never share a hue with an
+## operator tile or a particle; text >= 4.5:1, outlines and graphics >= 3:1;
+## glow and scanlines are faint, drawn as plain geometry, never flash, and
+## are off under reduced motion; high contrast has its own values and no glow;
+## board, particle and operator drawing keep their own colours.
+
+const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
+const MusicKeyCycle := preload("res://src/systems/music_key_cycle.gd")
+
+# ----------------------------------------------------------------------------
+# Colour tokens
+# ----------------------------------------------------------------------------
+
+## Normal mode. Ratios are in the visual style spec, section 3.1.
+const TOKENS_NORMAL: Dictionary = {
+	&"bg.base": Color("#05060a"),
+	&"bg.grid": Color("#10131f"),
+	&"surface.panel": Color("#0c0e16"),
+	&"surface.raised": Color("#141826"),
+	&"surface.hover": Color("#1d2236"),
+	&"surface.cell": Color("#08090f"),
+	&"surface.wall": Color("#262b40"),
+	&"line.subtle": Color("#252a40"),
+	&"line.control": Color("#6e76a3"),
+	&"line.grid": Color("#151a2b"),
+	&"line.board": Color("#2c3350"),
+	&"text.primary": Color("#eef0ff"),
+	&"text.secondary": Color("#a3abcf"),
+	&"text.disabled": Color("#8189ad"),
+	&"accent": Color("#b17cff"),
+	&"on.accent": Color("#05060a"),
+	&"signal": Color("#a8f04a"),
+	&"signal.off": Color("#232838"),
+	&"action.primary": Color("#b17cff"),
+	&"on.primary": Color("#05060a"),
+	&"action.pulse": Color("#a8f04a"),
+	&"focus.ring": Color("#ffffff"),
+	&"focus.gap": Color("#05060a"),
+	&"status.good": Color("#a8f04a"),
+	&"status.danger": Color("#ff7a7a"),
+	&"status.danger.fill": Color("#dc2626"),
+	&"status.warn": Color("#f0a6ff"),
+	&"status.stasis": Color("#9ca3af"),
+	&"gauge.chaos": Color("#ef4444"),
+	&"gauge.chaos.text": Color("#ff8a8a"),
+	&"gauge.order": Color("#3b82f6"),
+	&"gauge.order.text": Color("#7aa7ff"),
+	&"star.fill": Color("#fff1c2"),
+	&"star.empty": Color("#7c84ad"),
+}
+
+## High contrast mode (spec 14.6: #1a1a1a screen, black panels, white edges,
+## yellow focus). No glow, no scanlines.
+const TOKENS_HIGH_CONTRAST: Dictionary = {
+	&"bg.base": Color("#1a1a1a"),
+	&"bg.grid": Color("#3a3a6a"),
+	&"surface.panel": Color("#000000"),
+	&"surface.raised": Color("#0d0d0d"),
+	&"surface.hover": Color("#262626"),
+	&"surface.cell": Color("#0b0b0b"),
+	&"surface.wall": Color("#6a6a6a"),
+	&"line.subtle": Color("#8c8c8c"),
+	&"line.control": Color("#ffffff"),
+	&"line.grid": Color("#3a3a6a"),
+	&"line.board": Color("#ffffff"),
+	&"text.primary": Color("#ffffff"),
+	&"text.secondary": Color("#e6e6e6"),
+	&"text.disabled": Color("#a6a6a6"),
+	&"accent": Color("#c0a0f8"),
+	&"on.accent": Color("#000000"),
+	&"signal": Color("#c8ff6e"),
+	&"signal.off": Color("#3a3a3a"),
+	&"action.primary": Color("#ffffff"),
+	&"on.primary": Color("#000000"),
+	&"action.pulse": Color("#c8ff6e"),
+	&"focus.ring": Color("#ffe14d"),
+	&"focus.gap": Color("#000000"),
+	&"status.good": Color("#c8ff6e"),
+	&"status.danger": Color("#ff6b6b"),
+	&"status.danger.fill": Color("#ff5a5a"),
+	&"status.warn": Color("#f5c2ff"),
+	&"status.stasis": Color("#d1d5db"),
+	&"gauge.chaos": Color("#ff5a5a"),
+	&"gauge.chaos.text": Color("#ff6b6b"),
+	&"gauge.order": Color("#5aa0ff"),
+	&"gauge.order.text": Color("#5aa0ff"),
+	&"star.fill": Color("#fff1c2"),
+	&"star.empty": Color("#a6a6a6"),
+}
+
+## Colour-blind modes (spec 14.3) in which a chrome accent would look like a
+## particle or operator colour get their own accents, in both contrast modes.
+## Under protanopia and deuteranopia every violet reads as the blue particle
+## and every lilac stays too close to it, and lime reads as the yellow one, so
+## those modes use a mid leaf green accent (dark enough that the white and the
+## yellow focus rings still stand apart: ACCENT_FOCUS_MIN_RATIO), a pale lime
+## signal (it differs from the accent by lightness) and a dark amber "warn"
+## (the board's yellows and oranges are all light). Under tritanopia the pink
+## "warn" reads as the pink particle, so it becomes magenta there. The values
+## were found by search against the unit test (simulated vision, CIELAB). In
+## normal mode the primary button fill follows the accent.
+const COLOR_BLIND_OVERRIDES: Dictionary = {
+	&"deuteranopia": {
+		&"accent": Color("#88d070"), &"signal": Color("#ddff99"),
+		&"action.pulse": Color("#ddff99"), &"status.good": Color("#ddff99"),
+		&"status.warn": Color("#c86818"),
+	},
+	&"protanopia": {
+		&"accent": Color("#88d070"), &"signal": Color("#ddff99"),
+		&"action.pulse": Color("#ddff99"), &"status.good": Color("#ddff99"),
+		&"status.warn": Color("#c86818"),
+	},
+	&"tritanopia": {
+		&"status.warn": Color("#e818f0"),
+	},
+}
+
+## Chrome colours that must not look like an operator or particle colour
+## (design call 1): every saturated colour the menus, the HUD rail and the
+## board's chrome draw with (accent, LEDs, the Pulse key, "good", combo
+## highlights, stars).
+const CHROME_ACCENTS: Array[StringName] = [
+	&"accent", &"signal", &"action.pulse", &"status.good", &"status.warn", &"star.fill",
+]
+## The accent edge of a selected tab and the focus ring must not look alike
+## (WCAG 2.4.7): their contrast ratio is at least this in every mode.
+const ACCENT_FOCUS_MIN_RATIO: float = 1.4
+
+## Every pair that must meet a WCAG contrast minimum, in every mode:
+## [foreground, background, minimum]. 4.5 for text, 3.0 for outlines, focus
+## rings and graphics (WCAG 1.4.3 / 1.4.11).
+const CONTRAST_PAIRS: Array = [
+	[&"text.primary", &"bg.base", 4.5], [&"text.primary", &"surface.panel", 4.5],
+	[&"text.primary", &"surface.raised", 4.5], [&"text.primary", &"surface.hover", 4.5],
+	[&"text.primary", &"surface.cell", 4.5],
+	[&"text.secondary", &"bg.base", 4.5], [&"text.secondary", &"surface.panel", 4.5],
+	[&"text.secondary", &"surface.raised", 4.5], [&"text.secondary", &"surface.hover", 4.5],
+	[&"text.disabled", &"surface.panel", 4.5], [&"text.disabled", &"surface.raised", 4.5],
+	[&"text.disabled", &"surface.hover", 4.5],
+	[&"accent", &"bg.base", 4.5], [&"accent", &"surface.panel", 4.5],
+	[&"accent", &"surface.raised", 4.5], [&"accent", &"surface.hover", 4.5],
+	[&"signal", &"surface.panel", 4.5], [&"signal", &"surface.raised", 4.5],
+	[&"on.accent", &"accent", 4.5], [&"on.primary", &"action.primary", 4.5],
+	[&"status.good", &"surface.panel", 4.5], [&"status.good", &"surface.raised", 4.5],
+	[&"status.danger", &"surface.panel", 4.5], [&"status.danger", &"surface.raised", 4.5],
+	[&"status.danger", &"surface.hover", 4.5], [&"status.danger", &"bg.base", 4.5],
+	[&"status.warn", &"surface.panel", 4.5], [&"status.warn", &"surface.raised", 4.5],
+	[&"status.stasis", &"surface.panel", 4.5], [&"status.stasis", &"surface.raised", 4.5],
+	[&"gauge.chaos.text", &"surface.panel", 4.5], [&"gauge.order.text", &"surface.panel", 4.5],
+	[&"gauge.chaos.text", &"surface.raised", 4.5], [&"gauge.order.text", &"surface.raised", 4.5],
+	[&"line.control", &"bg.base", 3.0], [&"line.control", &"surface.panel", 3.0],
+	[&"line.control", &"surface.raised", 3.0], [&"line.control", &"surface.hover", 3.0],
+	[&"line.control", &"surface.cell", 3.0],
+	[&"focus.ring", &"bg.base", 3.0], [&"focus.ring", &"surface.panel", 3.0],
+	[&"focus.ring", &"surface.raised", 3.0], [&"focus.ring", &"surface.cell", 3.0],
+	[&"focus.ring", &"focus.gap", 3.0],
+	[&"action.pulse", &"surface.raised", 3.0], [&"action.primary", &"surface.panel", 3.0],
+	[&"gauge.chaos", &"surface.panel", 3.0], [&"gauge.order", &"surface.panel", 3.0],
+	[&"star.fill", &"surface.panel", 3.0], [&"star.empty", &"surface.panel", 3.0],
+	[&"star.fill", &"bg.base", 3.0], [&"star.empty", &"bg.base", 3.0],
+	[&"star.fill", &"surface.raised", 3.0], [&"star.empty", &"surface.raised", 3.0],
+	[&"action.pulse", &"surface.panel", 3.0], [&"signal", &"bg.base", 3.0],
+]
+
+# ----------------------------------------------------------------------------
+# Type
+# ----------------------------------------------------------------------------
+
+const FONT_UI_PATH: String = "res://assets/fonts/SpaceGrotesk-Variable.ttf"
+const FONT_MONO_PATH: String = "res://assets/fonts/JetBrainsMono-Variable.ttf"
+const WEIGHT_REGULAR: int = 400
+const WEIGHT_MEDIUM: int = 500
+const WEIGHT_SEMIBOLD: int = 600
+const WEIGHT_BOLD: int = 700
+
+## step -> [size px at scale 1.0, line height px, weight, mono]
+const TYPE_SCALE: Dictionary = {
+	&"caption": [14, 20, WEIGHT_SEMIBOLD, false],
+	&"body": [16, 24, WEIGHT_REGULAR, false],
+	&"label": [18, 24, WEIGHT_SEMIBOLD, false],
+	&"heading": [22, 28, WEIGHT_BOLD, false],
+	&"title": [32, 40, WEIGHT_BOLD, false],
+	&"display": [52, 60, WEIGHT_BOLD, false],
+	&"numeric": [16, 24, WEIGHT_MEDIUM, true],
+	&"numeric.large": [22, 28, WEIGHT_BOLD, true],
+	&"keycap": [14, 20, WEIGHT_BOLD, true],
+	# Small mono headings drawn by widgets (the wave readout's "NEXT WAVE"; the
+	# rail has no section titles since style spec 4.3 item 5) and the combo line.
+	&"section": [12, 16, WEIGHT_BOLD, true],
+	&"numeric.small": [13, 18, WEIGHT_BOLD, true],
+}
+## Base text size of the HUD rail's small buttons (Rotate, Remove, Hint,
+## Restart, Menu, Settings): between caption and label, so four fit a row.
+const RAIL_BUTTON_PX: int = 15
+## No text is drawn smaller than this, at any font scale.
+const MIN_TEXT_PX: int = 12
+const FONT_SCALE_MIN: float = 0.8
+const FONT_SCALE_MAX: float = 2.0
+
+# ----------------------------------------------------------------------------
+# Spacing, size, shape, motion (logical px at 1280x720, font scale 1.0)
+# ----------------------------------------------------------------------------
+
+const SPACE_1: int = 4
+const SPACE_2: int = 8
+const SPACE_3: int = 12
+const SPACE_4: int = 16
+const SPACE_6: int = 24
+const SPACE_8: int = 32
+const SPACE_12: int = 48
+
+const SIZE_TARGET: float = 44.0
+const SIZE_BUTTON: float = 44.0
+const SIZE_BUTTON_PRIMARY: float = 56.0
+const SIZE_TAB: float = 44.0
+const SIZE_RAIL: float = 392.0
+const SIZE_RAIL_MAX: float = 480.0
+const SIZE_CONTENT_MAX: float = 960.0
+const BASE_WIDTH: float = 1280.0
+const BASE_HEIGHT: float = 720.0
+
+## Compact layout (visual style spec, question 11; spec 15.16): a window
+## smaller than the 1280x720 design size, down to COMPACT_MIN_WIDTH x
+## COMPACT_MIN_HEIGHT, is laid out at its own size at scale 1 (Main sets the
+## window's content_scale_size from content_base_size()), so text keeps its
+## real size; below that the 960x540 layout is scaled down. Screens that are
+## compact (is_compact()) use the COMPACT_* values.
+const COMPACT_MIN_WIDTH: float = 960.0
+const COMPACT_MIN_HEIGHT: float = 540.0
+## The HUD rail's padding (left and right, top and bottom), gap between its
+## parts and distance from the window edge in the compact layout (SPACE_4,
+## SPACE_4, 6 and 8 otherwise).
+const COMPACT_RAIL_PAD: float = 10.0
+const COMPACT_RAIL_PAD_Y: float = 8.0
+const COMPACT_GAP: int = SPACE_1
+const COMPACT_EDGE: float = 4.0
+## Narrowest compact rail: the four rail buttons fit one row, Rotate, Remove
+## and the mistakes toggle fit the edit row, and the compact timer fits
+## beside the Skip key; a 12 x 12 grid keeps 44 px cells beside it at
+## 960 x 540.
+const COMPACT_RAIL_MIN: float = 400.0
+## Board margin in the compact layout (16 otherwise): small enough that the
+## 12-row grid of level 25 keeps 44 px cells in a 540 px tall window.
+const COMPACT_BOARD_MARGIN: float = 6.0
+## Primary buttons (Pulse) in the compact layout: the touch target, not 56.
+const COMPACT_BUTTON_PRIMARY: float = SIZE_TARGET
+
+## 45-degree corner cuts: chips, keycaps, pips / buttons, rows, tabs / panels,
+## cards, dialogs.
+const CUT_S: float = 4.0
+const CUT_M: float = 6.0
+const CUT_L: float = 12.0
+
+const BORDER_SUBTLE: int = 1
+const BORDER_CONTROL: int = 2
+const BORDER_FOCUS: int = 3
+const BORDER_FOCUS_HIGH_CONTRAST: int = 4
+const FOCUS_GAP: int = 2
+## The cut corners of a card's back face (panel_box(&"row_back")): top right
+## and bottom left, where a front face cuts all four.
+const ROW_BACK_CORNERS: int = ChamferStyleBox.CORNER_TOP_RIGHT | ChamferStyleBox.CORNER_BOTTOM_LEFT
+
+const MOTION_FAST: float = 0.12
+const MOTION_BASE: float = 0.18
+const MOTION_SLOW: float = 0.32
+## One glow breath per half music phrase (4 s): far below any flash rate.
+const GLOW_PERIOD: float = MusicKeyCycle.PHRASE_SECONDS * 0.5
+const GLOW_ALPHA_MIN: float = 0.10
+const GLOW_ALPHA_MAX: float = 0.22
+## Width of the glow halo around lit chrome, px.
+const GLOW_WIDTH: float = 4.0
+## Space for the LED at the left of a tab's text, px at font scale 1.0.
+const TAB_LED_SPACE: float = 18.0
+## Static scanlines on panels: one faint line every SCANLINE_STEP px.
+const SCANLINE_STEP: float = 3.0
+const SCANLINE_ALPHA: float = 0.035
+
+# ----------------------------------------------------------------------------
+# Theme type variations
+# ----------------------------------------------------------------------------
+
+const BUTTON_PRIMARY: StringName = &"ButtonPrimary"
+const BUTTON_PULSE: StringName = &"ButtonPulse"
+const BUTTON_DANGER: StringName = &"ButtonDanger"
+const BUTTON_QUIET: StringName = &"ButtonQuiet"
+const BUTTON_CARD: StringName = &"ButtonCard"
+const BUTTON_CARD_DIM: StringName = &"ButtonCardDim"
+const BUTTON_TAB: StringName = &"ButtonTab"
+## The HUD rail's small buttons: the plain console button at RAIL_BUTTON_PX
+## with 6 px vertical padding (still >= SIZE_TARGET tall).
+const BUTTON_RAIL: StringName = &"ButtonRail"
+## The Pulse key of the compact HUD: BUTTON_PULSE with 4 px vertical padding,
+## so its row is SIZE_TARGET (44 px) tall.
+const BUTTON_PULSE_COMPACT: StringName = &"ButtonPulseCompact"
+const PANEL_CHAMFER: StringName = &"PanelChamfer"
+const PANEL_RAIL: StringName = &"PanelRail"
+## The rail with COMPACT_RAIL_PAD / COMPACT_RAIL_PAD_Y padding (compact layout).
+const PANEL_RAIL_COMPACT: StringName = &"PanelRailCompact"
+const PANEL_ROW: StringName = &"PanelRow"
+const PANEL_ROW_ACTIVE: StringName = &"PanelRowActive"
+const PANEL_NOTE: StringName = &"PanelNote"
+const PANEL_INSET: StringName = &"PanelInset"
+const CHIP: StringName = &"Chip"
+const KEYCAP: StringName = &"Keycap"
+const LABEL_BODY: StringName = &"LabelBody"
+const LABEL_CAPTION: StringName = &"LabelCaption"
+const LABEL_MUTED: StringName = &"LabelMuted"
+const LABEL_ACCENT: StringName = &"LabelAccent"
+const LABEL_GOOD: StringName = &"LabelGood"
+const LABEL_DANGER: StringName = &"LabelDanger"
+const LABEL_WARN: StringName = &"LabelWarn"
+const LABEL_NUMERIC: StringName = &"LabelNumeric"
+const LABEL_NUMERIC_LARGE: StringName = &"LabelNumericLarge"
+const HEADER_SMALL: StringName = &"HeaderSmall"
+const HEADER_LARGE: StringName = &"HeaderLarge"
+const HEADER_TITLE: StringName = &"HeaderTitle"
+const HEADER_DISPLAY: StringName = &"HeaderDisplay"
+## HUD rail labels: the status line (caption, secondary / danger), score
+## readouts (mono), the tutorial's step label.
+const LABEL_STATUS: StringName = &"LabelStatus"
+const LABEL_STATUS_ERROR: StringName = &"LabelStatusError"
+const LABEL_READOUT_ACCENT: StringName = &"LabelReadoutAccent"
+const LABEL_READOUT_GOOD: StringName = &"LabelReadoutGood"
+const LABEL_STEP: StringName = &"LabelStep"
+
+## variation -> button kind of button_box().
+const BUTTON_VARIATIONS: Dictionary = {
+	&"ButtonPrimary": &"primary", &"ButtonPulse": &"pulse", &"ButtonDanger": &"danger",
+	&"ButtonQuiet": &"quiet", &"ButtonCard": &"card", &"ButtonCardDim": &"card_dim",
+	&"ButtonTab": &"tab", &"ButtonRail": &"button",
+}
+## variation -> panel kind of panel_box().
+const PANEL_VARIATIONS: Dictionary = {
+	&"PanelChamfer": &"panel", &"PanelRail": &"rail", &"PanelRow": &"row",
+	&"PanelRowActive": &"row_active", &"PanelNote": &"note", &"PanelInset": &"inset",
+	&"Chip": &"chip", &"PanelRailCompact": &"rail_compact",
+}
+## variation -> [type step, colour token].
+const LABEL_VARIATIONS: Dictionary = {
+	&"LabelBody": [&"body", &"text.primary"],
+	&"LabelCaption": [&"caption", &"text.secondary"],
+	&"LabelMuted": [&"body", &"text.secondary"],
+	&"LabelAccent": [&"body", &"accent"],
+	&"LabelGood": [&"body", &"status.good"],
+	&"LabelDanger": [&"body", &"status.danger"],
+	&"LabelWarn": [&"body", &"status.warn"],
+	&"LabelNumeric": [&"numeric", &"text.primary"],
+	&"LabelNumericLarge": [&"numeric.large", &"text.primary"],
+	&"HeaderSmall": [&"label", &"text.primary"],
+	&"HeaderLarge": [&"heading", &"text.primary"],
+	&"HeaderTitle": [&"title", &"text.primary"],
+	&"HeaderDisplay": [&"display", &"text.primary"],
+	&"Keycap": [&"keycap", &"text.primary"],
+	&"LabelStatus": [&"caption", &"text.secondary"],
+	&"LabelStatusError": [&"caption", &"status.danger"],
+	&"LabelReadoutAccent": [&"numeric.small", &"accent"],
+	&"LabelReadoutGood": [&"numeric.small", &"status.good"],
+	&"LabelStep": [&"numeric", &"text.primary"],
+}
+
+static var _fonts: Dictionary = {}
+static var _font_files: Dictionary = {}
+static var _theme: Theme = null
+static var _theme_key: String = ""
+
+
+# ----------------------------------------------------------------------------
+# Settings (safe without the autoload)
+# ----------------------------------------------------------------------------
+
+## The SettingsManager autoload, or null when it is not in the tree.
+static func settings() -> Node:
+	var loop: MainLoop = Engine.get_main_loop()
+	if loop is SceneTree:
+		var tree: SceneTree = loop
+		if tree.root != null:
+			return tree.root.get_node_or_null(^"SettingsManager")
+	return null
+
+
+static func high_contrast() -> bool:
+	var node: Node = settings()
+	if node == null:
+		return false
+	var value: Variant = node.get(&"high_contrast_mode")
+	return value is bool and value
+
+
+static func reduced_motion() -> bool:
+	var node: Node = settings()
+	if node == null:
+		return false
+	var value: Variant = node.get(&"reduced_motion")
+	return value is bool and value
+
+
+static func color_blind_mode() -> StringName:
+	var node: Node = settings()
+	if node == null:
+		return &"off"
+	var value: Variant = node.get(&"color_blind_mode")
+	if value is StringName or value is String:
+		return StringName(value)
+	return &"off"
+
+
+## SettingsManager.font_scale clamped to 0.8-2.0 (1.0 without the autoload).
+static func font_scale() -> float:
+	var node: Node = settings()
+	if node == null:
+		return 1.0
+	var value: Variant = node.get(&"font_scale")
+	if value is float or value is int:
+		return clampf(float(value), FONT_SCALE_MIN, FONT_SCALE_MAX)
+	return 1.0
+
+
+# ----------------------------------------------------------------------------
+# Colours
+# ----------------------------------------------------------------------------
+
+## Every colour token name.
+static func token_names() -> Array[StringName]:
+	var names: Array[StringName] = []
+	for key: StringName in TOKENS_NORMAL.keys():
+		names.append(key)
+	return names
+
+
+static func has_token(token: StringName) -> bool:
+	return TOKENS_NORMAL.has(token)
+
+
+## All tokens for a mode, overrides applied.
+static func tokens(hc: bool, mode: StringName = &"off") -> Dictionary:
+	var out: Dictionary = (TOKENS_HIGH_CONTRAST if hc else TOKENS_NORMAL).duplicate()
+	if COLOR_BLIND_OVERRIDES.has(mode):
+		var overrides: Dictionary = COLOR_BLIND_OVERRIDES[mode]
+		for key: StringName in overrides.keys():
+			out[key] = overrides[key]
+	if not hc:
+		out[&"action.primary"] = out[&"accent"]
+	return out
+
+
+## Token `token` in a given mode (pure). An unknown token is magenta and
+## logs a warning, so a typo shows at once.
+static func color_for(token: StringName, hc: bool, mode: StringName = &"off") -> Color:
+	var table: Dictionary = tokens(hc, mode)
+	if not table.has(token):
+		push_warning("UiStyle: unknown colour token '%s'" % token)
+		return Color.MAGENTA
+	var value: Color = table[token]
+	return value
+
+
+## Token `token` for the current settings.
+static func color(token: StringName) -> Color:
+	return color_for(token, high_contrast(), color_blind_mode())
+
+
+## WCAG relative luminance of `c` (alpha ignored).
+static func relative_luminance(c: Color) -> float:
+	return 0.2126 * _channel(c.r) + 0.7152 * _channel(c.g) + 0.0722 * _channel(c.b)
+
+
+## WCAG contrast ratio of two colours, 1-21.
+static func contrast_ratio(a: Color, b: Color) -> float:
+	var la: float = relative_luminance(a)
+	var lb: float = relative_luminance(b)
+	return (maxf(la, lb) + 0.05) / (minf(la, lb) + 0.05)
+
+
+static func _channel(value: float) -> float:
+	return value / 12.92 if value <= 0.04045 else pow((value + 0.055) / 1.055, 2.4)
+
+
+# ----------------------------------------------------------------------------
+# Fonts and type
+# ----------------------------------------------------------------------------
+
+## The Space Grotesk face at `weight` (300-700), for all UI text.
+static func font(weight: int = WEIGHT_REGULAR) -> Font:
+	return _variation(FONT_UI_PATH, weight, 0)
+
+
+## The JetBrains Mono face at `weight` (100-800): numbers, timers, keycaps.
+static func mono_font(weight: int = WEIGHT_MEDIUM) -> Font:
+	return _variation(FONT_MONO_PATH, weight, 0)
+
+
+## The face of a TYPE_SCALE step.
+static func font_for(step: StringName) -> Font:
+	var spec: Array = TYPE_SCALE.get(step, TYPE_SCALE[&"body"])
+	var weight: int = spec[2]
+	var is_mono: bool = spec[3]
+	return mono_font(weight) if is_mono else font(weight)
+
+
+## True when both bundled font files load (false means the engine default is
+## used instead, and a warning was logged).
+static func fonts_available() -> bool:
+	return _file(FONT_UI_PATH) != null and _file(FONT_MONO_PATH) != null
+
+
+static func _file(path: String) -> FontFile:
+	if _font_files.has(path):
+		return _font_files[path]
+	var file: FontFile = null
+	if ResourceLoader.exists(path):
+		file = load(path) as FontFile
+	if file == null:
+		push_warning("UiStyle: font %s could not be loaded; using the default font" % path)
+	_font_files[path] = file
+	return file
+
+
+static func _variation(path: String, weight: int, spacing: int) -> Font:
+	var key: String = "%s|%d|%d" % [path, weight, spacing]
+	if _fonts.has(key):
+		return _fonts[key]
+	var file: FontFile = _file(path)
+	var face: Font = ThemeDB.fallback_font
+	if file != null:
+		var variation: FontVariation = FontVariation.new()
+		variation.base_font = file
+		# The axis key must be the integer OpenType tag: a String key
+		# ("wght") is ignored and every weight renders at the file default.
+		variation.variation_opentype = {weight_tag(): weight}
+		variation.spacing_glyph = spacing
+		face = variation
+	_fonts[key] = face
+	return face
+
+
+## The integer OpenType tag of the weight axis ("wght"), the key that
+## FontVariation.variation_opentype reads.
+static func weight_tag() -> int:
+	return TextServerManager.get_primary_interface().name_to_tag("wght")
+
+
+## `base` px (a size, a gap, a margin) scaled by the font scale, never
+## below 8. Text sizes use text_px().
+static func px(base: int) -> int:
+	return maxi(8, roundi(float(base) * font_scale()))
+
+
+## A text size: `base` px scaled by the font scale, never below MIN_TEXT_PX
+## (ThemePalette.font_size, so every HUD and board label, uses it).
+static func text_px(base: int) -> int:
+	return maxi(MIN_TEXT_PX, roundi(float(base) * font_scale()))
+
+
+## The logical size (Window.content_scale_size) for a window of
+## `window_px` device pixels on a screen of `screen_scale` device pixels per
+## point (DisplayServer.screen_get_scale(): 2 on a Retina Mac, the
+## devicePixelRatio on the web, 1 elsewhere). The window is measured in
+## points / CSS px: the window itself at scale 1 between 960x540 and 1280x720
+## (keeping the 16:9 base), 1280x720 above that (scaled up), and 960x540
+## below it (scaled down). Pure.
+static func content_base_size(window_px: Vector2, screen_scale: float = 1.0) -> Vector2i:
+	var points: Vector2 = window_px / maxf(1.0, screen_scale)
+	var fit: float = minf(points.x / BASE_WIDTH, points.y / BASE_HEIGHT)
+	var s: float = clampf(fit, COMPACT_MIN_HEIGHT / BASE_HEIGHT, 1.0)
+	return Vector2i(roundi(BASE_WIDTH * s), roundi(BASE_HEIGHT * s))
+
+
+## True when a screen of logical size `view` is smaller than the 1280x720
+## design size in either direction: it then uses the compact layout. Pure.
+static func is_compact(view: Vector2) -> bool:
+	return view.x < BASE_WIDTH - 0.5 or view.y < BASE_HEIGHT - 0.5
+
+
+## A gap or margin: `normal` px, or `compact` px in the compact layout.
+static func compact_or(view: Vector2, normal: float, compact: float) -> float:
+	return compact if is_compact(view) else normal
+
+
+## Size of a TYPE_SCALE step at the current font scale (>= MIN_TEXT_PX).
+static func type_px(step: StringName) -> int:
+	return type_px_at(step, font_scale())
+
+
+## Size of a TYPE_SCALE step at `scale` (pure).
+static func type_px_at(step: StringName, scale: float) -> int:
+	var spec: Array = TYPE_SCALE.get(step, TYPE_SCALE[&"body"])
+	var base: int = spec[0]
+	return maxi(MIN_TEXT_PX, roundi(float(base) * clampf(scale, FONT_SCALE_MIN, FONT_SCALE_MAX)))
+
+
+# ----------------------------------------------------------------------------
+# Motion
+# ----------------------------------------------------------------------------
+
+## `seconds`, or 0 under reduced motion (tween durations).
+static func motion(seconds: float) -> float:
+	return 0.0 if reduced_motion() else seconds
+
+
+## 0-1: the slow breathing of lit chrome at `time_sec` (a cosine with period
+## GLOW_PERIOD). Constant 0.5 under reduced motion.
+static func glow_level(time_sec: float) -> float:
+	if reduced_motion():
+		return 0.5
+	return 0.5 - 0.5 * cos(TAU * time_sec / GLOW_PERIOD)
+
+
+## `base` at the glow alpha for `time_sec` (between GLOW_ALPHA_MIN and _MAX).
+## Transparent in high contrast and under reduced motion: no glow there.
+static func glow_color(base: Color, time_sec: float = 0.0) -> Color:
+	if high_contrast() or reduced_motion():
+		return Color(base, 0.0)
+	return Color(base, lerpf(GLOW_ALPHA_MIN, GLOW_ALPHA_MAX, glow_level(time_sec)))
+
+
+## Draws an LED pip: lit = `signal` fill with a faint halo; off = a dark
+## socket with a line.control rim (>= 3:1, so on/off is not colour alone:
+## filled vs hollow).
+static func draw_led(canvas: CanvasItem, center: Vector2, radius: float, lit: bool, time_sec: float = 0.0, lit_color: Color = Color(0, 0, 0, 0)) -> void:
+	if radius < 1.0:
+		return
+	var tint: Color = color(&"signal") if lit_color.a <= 0.0 else lit_color
+	if lit:
+		var halo: Color = glow_color(tint, time_sec)
+		if halo.a > 0.0:
+			canvas.draw_circle(center, radius + GLOW_WIDTH * 0.5, halo)
+		canvas.draw_circle(center, radius, tint)
+	else:
+		canvas.draw_circle(center, radius, color(&"signal.off"))
+		canvas.draw_arc(center, radius - 0.75, 0.0, TAU, 24, color(&"line.control"), 1.5, true)
+
+
+## Room at the left of a tab's text for its LED, px at the current font scale.
+static func tab_led_space() -> float:
+	return TAB_LED_SPACE * maxf(1.0, font_scale() * 0.8)
+
+
+## A tab button (ButtonTab look) with an LED at the left of its text: the
+## LED is lit on the selected tab, a hollow socket on the others, so the
+## selected tab never differs by colour alone (WCAG 1.4.1). Sets the box
+## overrides and the text colours (selected primary, others secondary) and
+## connects the drawing once; `lit` is called on every draw. Call it again
+## after a settings change.
+static func style_led_tab(button: Button, lit: Callable) -> void:
+	var space: float = tab_led_space()
+	for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled"]:
+		var tab_box: ChamferStyleBox = button_box(&"tab", state)
+		tab_box.content_margin_left += space
+		tab_box.content_margin_right += float(SPACE_1)
+		button.add_theme_stylebox_override(state, tab_box)
+	button.add_theme_stylebox_override(&"focus", button_box(&"tab", &"focus"))
+	button.add_theme_color_override(&"font_color", color(&"text.secondary"))
+	for key: StringName in [&"font_hover_color", &"font_focus_color", &"font_pressed_color", &"font_hover_pressed_color"]:
+		button.add_theme_color_override(key, color(&"text.primary"))
+	if not button.has_meta(&"ui_style_led_tab"):
+		button.set_meta(&"ui_style_led_tab", true)
+		button.draw.connect(func() -> void:
+			var radius: float = 4.0 * maxf(1.0, font_scale() * 0.8)
+			draw_led(button, Vector2(float(SPACE_3) + radius, button.size.y * 0.5), radius, bool(lit.call()), Time.get_ticks_msec() / 1000.0))
+	button.queue_redraw()
+
+
+## Faint static horizontal lines over `rect` (the console's screen texture).
+## Nothing in high contrast or under reduced motion. They never move.
+static func draw_scanlines(canvas: CanvasItem, rect: Rect2) -> void:
+	if high_contrast() or reduced_motion() or rect.size.y < SCANLINE_STEP:
+		return
+	var points: PackedVector2Array = PackedVector2Array()
+	var y: float = rect.position.y + 1.0
+	while y < rect.end.y:
+		points.append(Vector2(rect.position.x, y))
+		points.append(Vector2(rect.end.x, y))
+		y += SCANLINE_STEP
+	canvas.draw_multiline(points, Color(1.0, 1.0, 1.0, SCANLINE_ALPHA), 1.0)
+
+
+# ----------------------------------------------------------------------------
+# StyleBoxes
+# ----------------------------------------------------------------------------
+
+## A ChamferStyleBox.
+static func box(fill: Color, edge: Color, edge_width: int = BORDER_SUBTLE, cut: float = CUT_M, pad_h: float = 12.0, pad_v: float = 8.0, corners: int = ChamferStyleBox.CORNERS_ALL) -> ChamferStyleBox:
+	var out: ChamferStyleBox = ChamferStyleBox.new()
+	out.bg_color = fill
+	out.draw_center = fill.a > 0.0
+	out.border_color = edge
+	out.border_width = edge_width
+	out.cut = cut
+	out.corners = corners
+	out.content_margin_left = pad_h
+	out.content_margin_right = pad_h
+	out.content_margin_top = pad_v
+	out.content_margin_bottom = pad_v
+	return out
+
+
+## The focus ring: drawn outside the control (expand), focus.ring colour,
+## with a focus.gap band inside it so it reads on filled controls too.
+static func focus_box(cut: float = CUT_M, corners: int = ChamferStyleBox.CORNERS_ALL) -> ChamferStyleBox:
+	var hc: bool = high_contrast()
+	var width: int = BORDER_FOCUS_HIGH_CONTRAST if hc else BORDER_FOCUS
+	var out: ChamferStyleBox = box(Color(0, 0, 0, 0), color(&"focus.ring"), width, cut + float(width + FOCUS_GAP) * 0.4142, 0.0, 0.0, corners)
+	out.draw_center = false
+	out.expand_margin = float(width + FOCUS_GAP)
+	out.gap_color = color(&"focus.gap")
+	out.gap_width = FOCUS_GAP
+	return out
+
+
+## Button StyleBox. `kind`: &"button", &"primary", &"pulse", &"danger",
+## &"quiet", &"card", &"card_dim", &"tab". `state`: &"normal", &"hover",
+## &"pressed", &"hover_pressed", &"disabled", &"focus". `tint` (alpha > 0)
+## recolours the edge and the fill tint of a &"button" (operator tray).
+static func button_box(kind: StringName = &"button", state: StringName = &"normal", tint: Color = Color(0, 0, 0, 0)) -> ChamferStyleBox:
+	var hc: bool = high_contrast()
+	var cut: float = CUT_L if kind == &"card" or kind == &"card_dim" else CUT_M
+	var corners: int = ChamferStyleBox.CORNERS_ALL
+	if kind == &"tab":
+		corners = ChamferStyleBox.CORNER_TOP_LEFT | ChamferStyleBox.CORNER_TOP_RIGHT
+	if state == &"focus":
+		return focus_box(cut, corners)
+	var raised: Color = color(&"surface.raised")
+	var hover: Color = color(&"surface.hover")
+	var edge_color: Color = color(&"line.control")
+	var accent: Color = color(&"accent")
+	var fill: Color = raised
+	var edge_width: int = BORDER_CONTROL
+	var glow: bool = false
+	var pressed: bool = state == &"pressed" or state == &"hover_pressed"
+	match kind:
+		&"primary":
+			var main: Color = color(&"action.primary")
+			fill = main
+			edge_color = main
+			if state == &"hover":
+				fill = main.lightened(0.12)
+				glow = true
+			elif pressed:
+				fill = main.darkened(0.12)
+		&"pulse":
+			var go: Color = color(&"action.pulse")
+			edge_color = go
+			fill = raised.lerp(go, 0.12)
+			if state == &"hover":
+				fill = raised.lerp(go, 0.22)
+				glow = true
+			elif pressed:
+				fill = raised.lerp(go, 0.32)
+		&"danger":
+			edge_color = color(&"status.danger")
+			if state == &"hover":
+				fill = hover
+			elif pressed:
+				fill = hover.lerp(edge_color, 0.2)
+		&"quiet":
+			fill = Color(0, 0, 0, 0)
+			edge_color = Color(0, 0, 0, 0)
+			if state == &"hover" or pressed:
+				fill = hover
+				edge_color = color(&"line.control")
+		&"card", &"card_dim":
+			# A card is a control (style spec 3.4 / 4.2): a 2 px line.control
+			# edge (>= 3:1) at rest in every mode, cut CUT_L. Hover and press
+			# change the fill only, so the card keeps its size and edge.
+			edge_color = color(&"line.control")
+			edge_width = BORDER_CONTROL
+			if kind == &"card_dim":
+				fill = color(&"surface.panel")
+			elif state == &"hover" or pressed:
+				fill = hover
+		&"tab":
+			fill = Color(0, 0, 0, 0)
+			edge_color = color(&"line.control")
+			edge_width = BORDER_SUBTLE if not hc else BORDER_CONTROL
+			if state == &"hover":
+				fill = hover
+			elif pressed:
+				fill = raised
+				edge_color = accent
+				edge_width = BORDER_CONTROL
+		_:
+			if tint.a > 0.0:
+				edge_color = tint
+				fill = raised.lerp(tint, 0.08)
+			if state == &"hover":
+				fill = hover if tint.a <= 0.0 else raised.lerp(tint, 0.22)
+				edge_color = accent if tint.a <= 0.0 else tint.lightened(0.2)
+				glow = true
+			elif pressed:
+				fill = hover.lerp(accent if tint.a <= 0.0 else tint, 0.25)
+				edge_color = accent if tint.a <= 0.0 else tint
+	if state == &"disabled":
+		fill = color(&"surface.panel") if kind != &"quiet" and kind != &"tab" else Color(0, 0, 0, 0)
+		edge_color = Color(edge_color, 0.5) if edge_color.a > 0.0 else edge_color
+	var pad_h: float = 16.0 if kind == &"primary" or kind == &"pulse" else 12.0
+	var out: ChamferStyleBox = box(fill, edge_color, edge_width, cut, pad_h, 8.0, corners)
+	if glow and not hc and not reduced_motion():
+		out.glow_color = Color(edge_color, GLOW_ALPHA_MAX)
+		out.glow_width = GLOW_WIDTH
+	return out
+
+
+## Text colours of a button kind: {state: Color} for font_color,
+## font_hover_color, font_pressed_color, font_hover_pressed_color,
+## font_focus_color, font_disabled_color.
+static func button_font_colors(kind: StringName = &"button") -> Dictionary:
+	var ink: Color = color(&"text.primary")
+	match kind:
+		&"primary":
+			ink = color(&"on.primary")
+		&"danger":
+			ink = color(&"status.danger")
+		&"card_dim":
+			ink = color(&"text.secondary")
+	var disabled: Color = color(&"text.disabled")
+	if kind == &"primary":
+		disabled = color(&"text.disabled")
+	return {
+		&"font_color": ink, &"font_hover_color": ink, &"font_pressed_color": ink,
+		&"font_hover_pressed_color": ink, &"font_focus_color": ink,
+		&"font_disabled_color": disabled,
+	}
+
+
+## Panel StyleBox. `kind`: &"panel" (menus, dialogs; padding 24/20),
+## &"rail" (HUD; padding 16), &"rail_compact" (the HUD in the compact
+## layout: COMPACT_RAIL_PAD / COMPACT_RAIL_PAD_Y, CUT_M), &"row", &"row_active" (a focused/selected row:
+## focus.ring edge), &"row_back" / &"row_back_active" (the back face of a
+## card that flips, the result screen's "What went wrong" cards: the same
+## fills, padding and edge colours as the row kinds, so nothing moves and the
+## contrast is the same, but a heavier edge and only ROW_BACK_CORNERS cut,
+## larger: a different shape, not a different colour), &"note" (accent
+## edge), &"inset" (a dark socket),
+## &"chip" (wave chips, tags), &"keycap", &"tooltip", &"clear".
+static func panel_box(kind: StringName = &"panel") -> ChamferStyleBox:
+	var hc: bool = high_contrast()
+	var subtle_width: int = BORDER_CONTROL if hc else BORDER_SUBTLE
+	var subtle: Color = color(&"line.control") if hc else color(&"line.subtle")
+	# Rows and insets hold controls or a page: their edge is a control edge
+	# (line.control, >= 3:1). Only decorative frames (panel, rail) are subtle.
+	var control_edge: Color = color(&"line.control")
+	match kind:
+		&"rail":
+			return box(color(&"surface.panel"), subtle, subtle_width, CUT_L, float(SPACE_4), float(SPACE_4), ChamferStyleBox.CORNERS_DIAGONAL)
+		&"rail_compact":
+			return box(color(&"surface.panel"), subtle, subtle_width, CUT_M, COMPACT_RAIL_PAD, COMPACT_RAIL_PAD_Y, ChamferStyleBox.CORNERS_DIAGONAL)
+		&"row":
+			return box(color(&"surface.panel"), control_edge, subtle_width, CUT_M, float(SPACE_4), 10.0)
+		&"row_active":
+			return box(color(&"surface.raised"), color(&"focus.ring"), BORDER_FOCUS_HIGH_CONTRAST if hc else BORDER_FOCUS, CUT_M, float(SPACE_4), 10.0)
+		&"row_back":
+			return box(color(&"surface.panel"), control_edge, BORDER_FOCUS if hc else BORDER_CONTROL, CUT_L, float(SPACE_4), 10.0, ROW_BACK_CORNERS)
+		&"row_back_active":
+			return box(color(&"surface.raised"), color(&"focus.ring"), BORDER_FOCUS_HIGH_CONTRAST if hc else BORDER_FOCUS, CUT_L, float(SPACE_4), 10.0, ROW_BACK_CORNERS)
+		&"note":
+			return box(color(&"surface.panel"), color(&"accent"), BORDER_CONTROL, CUT_M, 14.0, 10.0)
+		&"inset":
+			return box(color(&"surface.cell"), control_edge, subtle_width, CUT_S, float(SPACE_2), float(SPACE_2))
+		&"chip":
+			return box(color(&"surface.raised"), color(&"line.control"), BORDER_SUBTLE if not hc else BORDER_CONTROL, CUT_S, float(SPACE_2), float(SPACE_1))
+		&"keycap":
+			var cap: ChamferStyleBox = box(color(&"surface.panel") if hc else color(&"surface.hover"), color(&"text.primary"), BORDER_CONTROL if hc else BORDER_SUBTLE, 3.0, 6.0, 1.0)
+			cap.bottom_edge = 2
+			return cap
+		&"tooltip":
+			return box(color(&"surface.raised"), color(&"line.control"), BORDER_SUBTLE if not hc else BORDER_CONTROL, CUT_S, 10.0, 6.0)
+		&"clear":
+			return box(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 0.0, 0.0, 0.0)
+	return box(color(&"surface.panel"), subtle, subtle_width, CUT_L, float(SPACE_6), 20.0, ChamferStyleBox.CORNERS_DIAGONAL)
+
+
+# ----------------------------------------------------------------------------
+# Theme
+# ----------------------------------------------------------------------------
+
+## The Theme for the current settings; rebuilt only when high contrast, the
+## colour-blind mode or the font scale changed since the last call.
+static func theme() -> Theme:
+	var key: String = "%s|%s|%.3f" % [high_contrast(), color_blind_mode(), font_scale()]
+	if _theme == null or key != _theme_key:
+		_theme = build_theme()
+		_theme_key = key
+	return _theme
+
+
+## Builds a new Theme from the current settings.
+static func build_theme() -> Theme:
+	var t: Theme = Theme.new()
+	t.default_font = font(WEIGHT_REGULAR)
+	t.default_font_size = type_px(&"body")
+	_build_labels(t)
+	_build_buttons(t)
+	_build_panels(t)
+	_build_tabs(t)
+	_build_inputs(t)
+	_build_popups(t)
+	return t
+
+
+static func _build_labels(t: Theme) -> void:
+	t.set_color(&"font_color", &"Label", color(&"text.primary"))
+	t.set_font(&"font", &"Label", font(WEIGHT_REGULAR))
+	t.set_font_size(&"font_size", &"Label", type_px(&"body"))
+	if high_contrast():
+		t.set_constant(&"outline_size", &"Label", 4)
+		t.set_color(&"font_outline_color", &"Label", Color.BLACK)
+	for variation: StringName in LABEL_VARIATIONS.keys():
+		var spec: Array = LABEL_VARIATIONS[variation]
+		var step: StringName = spec[0]
+		var token: StringName = spec[1]
+		t.set_type_variation(variation, &"Label")
+		t.set_font(&"font", variation, font_for(step))
+		t.set_font_size(&"font_size", variation, type_px(step))
+		t.set_color(&"font_color", variation, color(token))
+	t.set_stylebox(&"normal", KEYCAP, panel_box(&"keycap"))
+	t.set_constant(&"line_spacing", &"Label", 2)
+	# Rich text: the same faces; [code] is mono.
+	t.set_font(&"normal_font", &"RichTextLabel", font(WEIGHT_REGULAR))
+	t.set_font(&"bold_font", &"RichTextLabel", font(WEIGHT_BOLD))
+	t.set_font(&"italics_font", &"RichTextLabel", font(WEIGHT_REGULAR))
+	t.set_font(&"mono_font", &"RichTextLabel", mono_font(WEIGHT_MEDIUM))
+	for size_name: StringName in [&"normal_font_size", &"bold_font_size", &"italics_font_size", &"mono_font_size"]:
+		t.set_font_size(size_name, &"RichTextLabel", type_px(&"body"))
+	t.set_color(&"default_color", &"RichTextLabel", color(&"text.primary"))
+
+
+static func _apply_button(t: Theme, type_name: StringName, kind: StringName) -> void:
+	for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled", &"focus"]:
+		t.set_stylebox(state, type_name, button_box(kind, state))
+	var colors: Dictionary = button_font_colors(kind)
+	for key: StringName in colors.keys():
+		t.set_color(key, type_name, colors[key])
+	t.set_font(&"font", type_name, font(WEIGHT_SEMIBOLD))
+	t.set_font_size(&"font_size", type_name, type_px(&"label"))
+	t.set_constant(&"h_separation", type_name, SPACE_2)
+
+
+static func _build_buttons(t: Theme) -> void:
+	_apply_button(t, &"Button", &"button")
+	for variation: StringName in BUTTON_VARIATIONS.keys():
+		t.set_type_variation(variation, &"Button")
+		_apply_button(t, variation, BUTTON_VARIATIONS[variation])
+	t.set_font_size(&"font_size", BUTTON_PRIMARY, type_px(&"label"))
+	t.set_font(&"font", BUTTON_PRIMARY, font(WEIGHT_BOLD))
+	t.set_font(&"font", BUTTON_PULSE, font(WEIGHT_BOLD))
+	# The Pulse key is the HUD's one big action: heading size.
+	t.set_font_size(&"font_size", BUTTON_PULSE, type_px(&"heading"))
+	# Rail buttons: smaller text and 6 px vertical padding (44 px tall).
+	t.set_font_size(&"font_size", BUTTON_RAIL, text_px(RAIL_BUTTON_PX))
+	for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled"]:
+		var rail_box: ChamferStyleBox = button_box(&"button", state)
+		rail_box.content_margin_top = 6.0
+		rail_box.content_margin_bottom = 6.0
+		t.set_stylebox(state, BUTTON_RAIL, rail_box)
+	t.set_type_variation(BUTTON_PULSE_COMPACT, BUTTON_PULSE)
+	for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled"]:
+		var pulse_box: ChamferStyleBox = button_box(BUTTON_VARIATIONS[BUTTON_PULSE], state)
+		pulse_box.content_margin_top = 4.0
+		pulse_box.content_margin_bottom = 4.0
+		t.set_stylebox(state, BUTTON_PULSE_COMPACT, pulse_box)
+	# Option buttons and menu buttons look like buttons.
+	for type_name: StringName in [&"OptionButton", &"MenuButton"]:
+		_apply_button(t, type_name, &"button")
+	# The dropdown arrow: a 45-degree chevron in the console's line style,
+	# not the stock icon.
+	t.set_icon(&"arrow", &"OptionButton", chevron_texture(color(&"text.secondary"), type_px(&"body")))
+	t.set_constant(&"arrow_margin", &"OptionButton", SPACE_3)
+	# Check and toggle buttons: no box, text and focus ring only.
+	for type_name: StringName in [&"CheckButton", &"CheckBox"]:
+		for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled"]:
+			t.set_stylebox(state, type_name, panel_box(&"clear"))
+		t.set_stylebox(&"focus", type_name, focus_box(CUT_M))
+		var colors: Dictionary = button_font_colors(&"button")
+		for key: StringName in colors.keys():
+			t.set_color(key, type_name, colors[key])
+		t.set_font(&"font", type_name, font(WEIGHT_SEMIBOLD))
+		t.set_font_size(&"font_size", type_name, type_px(&"label"))
+
+
+## A downward chevron (two 45-degree strokes) `side` px square in `ink`:
+## the dropdown arrow of option buttons. Drawn into an Image (no file).
+static func chevron_texture(ink: Color, side: int) -> ImageTexture:
+	var n: int = maxi(8, side)
+	var image: Image = Image.create(n, n, false, Image.FORMAT_RGBA8)
+	image.fill(Color(0, 0, 0, 0))
+	var stroke: int = maxi(2, roundi(float(n) / 8.0))
+	var top: int = roundi(float(n) * 0.3)
+	for x: int in range(1, n - 1):
+		# Down from both ends to the middle: a V of 45-degree strokes.
+		var y: int = top + mini(x - 1, n - 2 - x)
+		for k: int in stroke:
+			if y + k >= 0 and y + k < n:
+				image.set_pixel(x, y + k, ink)
+	return ImageTexture.create_from_image(image)
+
+
+static func _build_panels(t: Theme) -> void:
+	t.set_stylebox(&"panel", &"PanelContainer", panel_box(&"panel"))
+	t.set_stylebox(&"panel", &"Panel", panel_box(&"panel"))
+	for variation: StringName in PANEL_VARIATIONS.keys():
+		t.set_type_variation(variation, &"PanelContainer")
+		t.set_stylebox(&"panel", variation, panel_box(PANEL_VARIATIONS[variation]))
+	var line: StyleBoxLine = StyleBoxLine.new()
+	line.color = color(&"line.control") if high_contrast() else color(&"line.subtle")
+	line.thickness = BORDER_CONTROL if high_contrast() else BORDER_SUBTLE
+	t.set_stylebox(&"separator", &"HSeparator", line)
+	t.set_constant(&"separation", &"HSeparator", SPACE_4)
+	var vline: StyleBoxLine = line.duplicate() as StyleBoxLine
+	vline.vertical = true
+	t.set_stylebox(&"separator", &"VSeparator", vline)
+	t.set_constant(&"separation", &"BoxContainer", SPACE_2)
+	t.set_constant(&"separation", &"VBoxContainer", SPACE_2)
+	t.set_constant(&"separation", &"HBoxContainer", SPACE_2)
+
+
+static func _build_tabs(t: Theme) -> void:
+	var selected: ChamferStyleBox = button_box(&"tab", &"pressed")
+	var unselected: ChamferStyleBox = button_box(&"tab", &"normal")
+	var hovered: ChamferStyleBox = button_box(&"tab", &"hover")
+	var disabled: ChamferStyleBox = button_box(&"tab", &"disabled")
+	for box_value: ChamferStyleBox in [selected, unselected, hovered, disabled]:
+		box_value.content_margin_left = float(SPACE_4)
+		box_value.content_margin_right = float(SPACE_4)
+		box_value.content_margin_top = 10.0
+		box_value.content_margin_bottom = 10.0
+	var focus: ChamferStyleBox = focus_box(CUT_M, ChamferStyleBox.CORNER_TOP_LEFT | ChamferStyleBox.CORNER_TOP_RIGHT)
+	var tab_panel: ChamferStyleBox = panel_box(&"panel")
+	tab_panel.corners = ChamferStyleBox.CORNER_BOTTOM_RIGHT
+	for type_name: StringName in [&"TabContainer", &"TabBar"]:
+		t.set_stylebox(&"tab_selected", type_name, selected)
+		t.set_stylebox(&"tab_unselected", type_name, unselected)
+		t.set_stylebox(&"tab_hovered", type_name, hovered)
+		t.set_stylebox(&"tab_disabled", type_name, disabled)
+		t.set_stylebox(&"tab_focus", type_name, focus)
+		t.set_color(&"font_selected_color", type_name, color(&"text.primary"))
+		t.set_color(&"font_unselected_color", type_name, color(&"text.secondary"))
+		t.set_color(&"font_hovered_color", type_name, color(&"text.primary"))
+		t.set_color(&"font_disabled_color", type_name, color(&"text.disabled"))
+		t.set_font(&"font", type_name, font(WEIGHT_SEMIBOLD))
+		t.set_font_size(&"font_size", type_name, type_px(&"label"))
+		t.set_constant(&"h_separation", type_name, SPACE_2)
+	t.set_stylebox(&"panel", &"TabContainer", tab_panel)
+	t.set_stylebox(&"tabbar_background", &"TabContainer", panel_box(&"clear"))
+	t.set_constant(&"side_margin", &"TabContainer", 0)
+
+
+static func _build_inputs(t: Theme) -> void:
+	# Sliders: a socket track, an accent fill, a focus fill.
+	var track: ChamferStyleBox = box(color(&"surface.hover"), color(&"line.control"), BORDER_SUBTLE, 2.0, 0.0, 4.0)
+	var filled: ChamferStyleBox = box(color(&"accent"), color(&"accent"), 0, 2.0, 0.0, 4.0)
+	var filled_focus: ChamferStyleBox = box(color(&"focus.ring"), color(&"text.primary"), BORDER_SUBTLE, 2.0, 0.0, 4.0)
+	for type_name: StringName in [&"HSlider", &"VSlider"]:
+		t.set_stylebox(&"slider", type_name, track)
+		t.set_stylebox(&"grabber_area", type_name, filled)
+		t.set_stylebox(&"grabber_area_highlight", type_name, filled_focus)
+		t.set_stylebox(&"focus", type_name, focus_box(CUT_S))
+	# Scroll bars: thin socket, control-coloured grabber (>= 3:1).
+	var scroll: ChamferStyleBox = box(color(&"surface.cell"), Color(0, 0, 0, 0), 0, 2.0, 4.0, 4.0)
+	var grab: ChamferStyleBox = box(color(&"line.control"), Color(0, 0, 0, 0), 0, 2.0, 4.0, 4.0)
+	var grab_hot: ChamferStyleBox = box(color(&"accent"), Color(0, 0, 0, 0), 0, 2.0, 4.0, 4.0)
+	for type_name: StringName in [&"VScrollBar", &"HScrollBar"]:
+		t.set_stylebox(&"scroll", type_name, scroll)
+		t.set_stylebox(&"grabber", type_name, grab)
+		t.set_stylebox(&"grabber_highlight", type_name, grab_hot)
+		t.set_stylebox(&"grabber_pressed", type_name, grab_hot)
+	t.set_stylebox(&"focus", &"ScrollContainer", focus_box(CUT_M))
+	t.set_stylebox(&"panel", &"ScrollContainer", panel_box(&"clear"))
+	# Line edits.
+	t.set_stylebox(&"normal", &"LineEdit", box(color(&"surface.cell"), color(&"line.control"), BORDER_CONTROL, CUT_S, 10.0, 6.0))
+	t.set_stylebox(&"focus", &"LineEdit", focus_box(CUT_S))
+	t.set_stylebox(&"read_only", &"LineEdit", box(color(&"surface.panel"), Color(color(&"line.control"), 0.5), BORDER_CONTROL, CUT_S, 10.0, 6.0))
+	t.set_color(&"font_color", &"LineEdit", color(&"text.primary"))
+	t.set_color(&"caret_color", &"LineEdit", color(&"accent"))
+	t.set_color(&"font_placeholder_color", &"LineEdit", color(&"text.secondary"))
+	t.set_font(&"font", &"LineEdit", mono_font(WEIGHT_MEDIUM))
+	t.set_font_size(&"font_size", &"LineEdit", type_px(&"body"))
+	# Progress bars: socket + signal fill.
+	t.set_stylebox(&"background", &"ProgressBar", box(color(&"surface.cell"), color(&"line.control"), BORDER_SUBTLE, CUT_S, 0.0, 0.0))
+	t.set_stylebox(&"fill", &"ProgressBar", box(color(&"signal"), Color(0, 0, 0, 0), 0, CUT_S, 0.0, 0.0))
+	t.set_color(&"font_color", &"ProgressBar", color(&"text.primary"))
+	t.set_font(&"font", &"ProgressBar", mono_font(WEIGHT_MEDIUM))
+
+
+static func _build_popups(t: Theme) -> void:
+	t.set_stylebox(&"panel", &"TooltipPanel", panel_box(&"tooltip"))
+	t.set_color(&"font_color", &"TooltipLabel", color(&"text.primary"))
+	t.set_font(&"font", &"TooltipLabel", font(WEIGHT_REGULAR))
+	t.set_font_size(&"font_size", &"TooltipLabel", type_px(&"caption"))
+	var menu: ChamferStyleBox = panel_box(&"tooltip")
+	menu.content_margin_top = float(SPACE_1)
+	menu.content_margin_bottom = float(SPACE_1)
+	t.set_stylebox(&"panel", &"PopupMenu", menu)
+	t.set_stylebox(&"hover", &"PopupMenu", box(color(&"surface.hover"), color(&"accent"), BORDER_SUBTLE, CUT_S, 8.0, 4.0))
+	t.set_color(&"font_color", &"PopupMenu", color(&"text.primary"))
+	t.set_color(&"font_hover_color", &"PopupMenu", color(&"text.primary"))
+	t.set_color(&"font_disabled_color", &"PopupMenu", color(&"text.disabled"))
+	t.set_font(&"font", &"PopupMenu", font(WEIGHT_REGULAR))
+	t.set_font_size(&"font_size", &"PopupMenu", type_px(&"body"))
+	t.set_stylebox(&"panel", &"PopupPanel", panel_box(&"tooltip"))

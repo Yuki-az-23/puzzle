@@ -1,5 +1,5 @@
 extends "res://src/operators/operator_base.gd"
-## Multiplier [*] (spec 15.2).
+## Multiplier [*], shown to the player as Echo (spec 15.2; names: spec 15.20).
 ##
 ## Per particle, in id order: N = max(2, ceil(density / 3)) outputs. The
 ## density is shared out as evenly as possible, larger shares first, each at

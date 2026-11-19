@@ -1,0 +1,453 @@
+extends SceneTree
+## Headless smoke test of the Synth Console look of the two menu screens:
+## the title screen and the level select (visual style spec, 4.1 and 4.2).
+##
+##   godot --headless --path . --script res://tests/ui/test_menus_smoke.gd
+##
+## It runs res://src/main/main.tscn with the real autoloads and checks what
+## the shared shell smoke test does not: the UiStyle type variations on the
+## title and the cards, the keycap key hint and the panel trace on the title,
+## the LED star pips and the lock pip on the cards, that no card clips its
+## focus ring (clip_contents), that all five worlds fit 1280x720 without
+## scrolling at font scale 1.0, and how high contrast and reduced motion
+## change the screens (no glow, no breathing, nothing dimmed in high
+## contrast). Then both screens on a 960x540 window (the compact layout,
+## spec 15.16): the title fits without scrolling, every button and card is on
+## screen horizontally and at least 44 px tall, the level select's Back,
+## total and detail line stay on screen, and every level name stays inside
+## its card (long names end in "..." with the full name in the tooltip).
+## Card fit at 960x540: at font scales 0.8, 1.0, 1.25, 1.5 and 2.0 (2.0 also
+## in high contrast), with a long best score on one card, every card's
+## content and every visible part of it lie inside the card, no label is
+## narrower than its text, every card is one size and at least 44 px tall,
+## and no card text is under 12 px.
+## The title never scrolls (style spec 4.1 / 5.4): at 1280x720 and 960x540,
+## at font scales 0.8, 1.0, 1.5 and 2.0 (2.0 also in high contrast), it fits
+## without scrolling, every button is on screen and at least 44 px tall, no
+## text is under 12 px, and the fit tier is the plain one at 1280x720 / 1.0;
+## a font scale change while Settings has the focus keeps the focus there
+## when the buttons move into one row, and Left/Right walk that row.
+## Any engine or script error logged on the way fails the run.
+##
+## SaveManager and SettingsManager are pointed at scratch files, and the
+## settings are changed in memory only; everything is put back at the end.
+##
+## Exit code = number of failed checks (99 = the run hung).
+
+const UiStyle := preload("res://src/ui/ui_style.gd")
+
+const MAIN_SCENE: String = "res://src/main/main.tscn"
+const SCRATCH_SAVE: String = "user://test_menus_smoke_save.cfg"
+const SCRATCH_SETTINGS: String = "user://test_menus_smoke_settings.cfg"
+const WATCHDOG_SEC: float = 60.0
+
+
+class ErrorCatcher:
+	extends Logger
+	var messages: PackedStringArray = PackedStringArray()
+
+	func _log_error(function: String, file: String, line: int, code: String, rationale: String, _editor_notify: bool, error_type: int, _script_backtraces: Array[ScriptBacktrace]) -> void:
+		if error_type == ERROR_TYPE_WARNING:
+			return
+		var text: String = rationale if not rationale.is_empty() else code
+		messages.append("%s (%s:%d in %s)" % [text, file, line, function])
+
+	func _log_message(_message: String, _error: bool) -> void:
+		pass
+
+
+var _failures: int = 0
+var _checks: int = 0
+var _catcher: ErrorCatcher = null
+var _events: Node = null
+var _settings: Node = null
+var _save: Node = null
+var _main: Control = null
+
+
+func _initialize() -> void:
+	process_frame.connect(_run, CONNECT_ONE_SHOT)
+	create_timer(WATCHDOG_SEC).timeout.connect(_on_watchdog)
+
+
+func _on_watchdog() -> void:
+	print("  FAIL  the run did not finish within %d seconds" % int(WATCHDOG_SEC))
+	quit(99)
+
+
+func _check(condition: bool, what: String) -> void:
+	_checks += 1
+	if condition:
+		print("  ok    %s" % what)
+	else:
+		_failures += 1
+		print("  FAIL  %s" % what)
+
+
+func _frames(count: int = 2) -> void:
+	for i: int in count:
+		await process_frame
+
+
+func _section(title: String) -> void:
+	print("")
+	print("--- %s ---" % title)
+
+
+func _screen() -> Node:
+	var node: Variant = _main.get(&"current_screen")
+	return node if node is Node else null
+
+
+func _find(node_name: String) -> Node:
+	var screen: Node = _screen()
+	return screen.find_child(node_name, true, false) if screen != null else null
+
+
+func _navigate(screen: StringName, params: Dictionary = {}) -> void:
+	_events.emit_signal(&"navigate", screen, params)
+	await _frames(4)
+
+
+func _set_setting(property: StringName, key: StringName, value: Variant) -> void:
+	_settings.set(property, value)
+	_settings.emit_signal(&"setting_changed", key, value)
+	await _frames(2)
+
+
+func _variation(node_name: String) -> StringName:
+	var control: Control = _find(node_name) as Control
+	return control.theme_type_variation if control != null else &"(missing)"
+
+
+func _run() -> void:
+	print("")
+	print("=== menus smoke test ===")
+	_catcher = ErrorCatcher.new()
+	OS.add_logger(_catcher)
+	_events = root.get_node_or_null("GameEvents")
+	_settings = root.get_node_or_null("SettingsManager")
+	_save = root.get_node_or_null("SaveManager")
+	if _events == null or _settings == null or _save == null:
+		print("  FAIL  the autoloads are missing")
+		quit(1)
+		return
+
+	var real_save_path: String = _save.get(&"save_path")
+	var real_unlock_all: bool = _save.get(&"unlock_all")
+	var real_settings_path: String = _settings.get(&"settings_path")
+	var real_settings: Dictionary = {}
+	for property: StringName in [&"high_contrast_mode", &"font_scale", &"reduced_motion", &"color_blind_mode"]:
+		real_settings[property] = _settings.get(property)
+	for path: String in [SCRATCH_SAVE, SCRATCH_SETTINGS]:
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(path)
+	_save.set(&"save_path", SCRATCH_SAVE)
+	_save.call(&"load_from_disk")
+	_save.set(&"unlock_all", false)
+	_settings.set(&"settings_path", SCRATCH_SETTINGS)
+	_settings.call(&"load_from_disk")
+	_settings.set(&"high_contrast_mode", false)
+	_settings.set(&"font_scale", 1.0)
+	_settings.set(&"reduced_motion", false)
+	_settings.set(&"color_blind_mode", &"off")
+
+	_main = (load(MAIN_SCENE) as PackedScene).instantiate() as Control
+	root.add_child(_main)
+	await _frames(4)
+
+	await _test_title()
+	await _test_level_select()
+	await _test_high_contrast()
+	await _test_compact()
+	await _test_card_fit()
+	await _test_title_fit()
+
+	_section("teardown")
+	_main.queue_free()
+	await _frames(2)
+	for property: StringName in real_settings:
+		_settings.set(property, real_settings[property])
+	_save.set(&"unlock_all", real_unlock_all)
+	_save.call(&"flush")
+	_save.set(&"save_path", real_save_path)
+	_save.call(&"load_from_disk")
+	_settings.call(&"flush")
+	_settings.set(&"settings_path", real_settings_path)
+	_settings.call(&"load_from_disk")
+	for path: String in [SCRATCH_SAVE, SCRATCH_SETTINGS]:
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(path)
+	_check(_catcher.messages.is_empty(), "no engine or script errors were logged (%d)" % _catcher.messages.size())
+	for message: String in _catcher.messages:
+		print("        error: %s" % message)
+	print("")
+	print("=== %d checks, %d failed ===" % [_checks, _failures])
+	quit(mini(_failures, 98))
+
+
+func _test_title() -> void:
+	_section("title screen")
+	_check(_variation("MenuPanel") == UiStyle.PANEL_CHAMFER, "the menu panel is a chamfered panel (%s)" % _variation("MenuPanel"))
+	_check(_variation("Title") == UiStyle.HEADER_DISPLAY, "the game name uses the display type")
+	_check(_variation("Pitch") == UiStyle.LABEL_MUTED, "the pitch is muted body text")
+	_check(_variation("PlayButton") == UiStyle.BUTTON_PRIMARY, "Play is the primary button")
+	var play: Button = _find("PlayButton") as Button
+	_check(play != null and play.size.y >= UiStyle.SIZE_BUTTON_PRIMARY, "the primary button is at least %d px tall" % UiStyle.SIZE_BUTTON_PRIMARY)
+	var level_select: Button = _find("LevelSelectButton") as Button
+	_check(level_select != null and level_select.text == "Level select", "the level select button is in sentence case")
+	_check(_find("PanelTrace") != null, "the panel has its circuit trace")
+	var caps: RichTextLabel = _find("KeyHintCaps") as RichTextLabel
+	_check(caps != null and caps.is_visible_in_tree() and caps.get_parsed_text().length() > 0, "the key hint is shown as keycaps")
+	_check(caps != null and caps.accessibility_name == _screen().call(&"key_hint_text"), "the keycap hint reads as the plain sentence")
+	_check(_find("KeyHint") == null, "no hidden duplicate of the hint")
+	var tile: Control = _find("Operator_0") as Control
+	var box: StyleBox = tile.get_theme_stylebox(&"panel") if tile is PanelContainer else null
+	_check(tile != null, "the operator sockets are there")
+	_check(box != null, "an operator socket has a socket box")
+	var screen: Node = _screen()
+	_check(screen != null and screen.is_processing(), "the title animates with motion on")
+	await _set_setting(&"reduced_motion", &"reduced_motion", true)
+	_check(screen != null and not screen.is_processing(), "the title holds still under reduced motion")
+	await _set_setting(&"reduced_motion", &"reduced_motion", false)
+
+
+func _test_level_select() -> void:
+	_section("level select")
+	_save.call(&"record_result", 1, 390, 2)
+	await _navigate(&"level_select")
+	var screen: Node = _screen()
+	_check(screen != null and String(screen.name) == "LevelSelect", "the level select is open")
+	if screen == null:
+		return
+	var clipped: PackedStringArray = PackedStringArray()
+	var too_short: PackedStringArray = PackedStringArray()
+	for n: int in range(1, 26):
+		var card: Button = _find("Level_%02d" % n) as Button
+		if card == null:
+			clipped.append("missing %d" % n)
+			continue
+		if card.clip_contents:
+			clipped.append(String(card.name))
+		if card.size.y < UiStyle.SIZE_TARGET:
+			too_short.append(String(card.name))
+	_check(clipped.is_empty(), "no card clips its focus ring %s" % str(clipped))
+	_check(too_short.is_empty(), "every card is at least %d px tall %s" % [UiStyle.SIZE_TARGET, str(too_short)])
+	_check(_variation("Level_01") == UiStyle.BUTTON_CARD, "an open level is a card")
+	_check(_variation("Level_03") == UiStyle.BUTTON_CARD_DIM, "a locked level is a dim card")
+	# Style spec 3.4 / 4.2: open and locked cards draw a 2 px line.control
+	# edge at rest, cut 12.
+	var edges: PackedStringArray = PackedStringArray()
+	for card_name: String in ["Level_01", "Level_03"]:
+		var card_box: StyleBox = (_find(card_name) as Button).get_theme_stylebox(&"normal")
+		var width: int = int(card_box.get(&"border_width"))
+		var cut: float = float(card_box.get(&"cut"))
+		var edge: Color = card_box.get(&"border_color")
+		if width != UiStyle.BORDER_CONTROL or not is_equal_approx(cut, UiStyle.CUT_L) or edge != UiStyle.color(&"line.control"):
+			edges.append("%s %d px cut %.0f" % [card_name, width, cut])
+	_check(edges.is_empty(), "cards have a 2 px line.control edge at rest, cut 12 %s" % str(edges))
+	var pip1: Control = screen.call(&"pip_for", 1)
+	var pip2: Control = screen.call(&"pip_for", 2)
+	var pip3: Control = screen.call(&"pip_for", 3)
+	_check(pip1 != null and pip1.call(&"lit"), "a level with stars has a lit LED")
+	_check(pip2 != null and pip2.visible and not pip2.call(&"lit"), "an open level without stars has a dark LED")
+	_check(pip3 != null and pip3.visible and int(pip3.get(&"mode")) == 3, "a locked level shows the lock")
+	var status3: Label = (_find("Level_03") as Node).find_child("Status", true, false) as Label
+	_check(status3 != null and not status3.visible, "a locked card has no 'Locked' word on it")
+	_check(String((_find("Level_03") as Button).accessibility_name).contains("locked"), "the accessible name still says locked")
+	var stars1: Control = screen.call(&"stars_for", 1)
+	_check(stars1 != null and int(stars1.get(&"earned")) == 2 and int(stars1.get(&"total")) == 3, "level 1 shows 2 of 3 star LEDs")
+	var stars3: Control = screen.call(&"stars_for", 3)
+	_check(stars3 != null and stars3.visible and int(stars3.get(&"earned")) == 0, "a locked level shows three empty star sockets")
+	var card1_h: float = (_find("Level_01") as Control).size.y
+	var card25_h: float = (_find("Level_25") as Control).size.y
+	_check(is_equal_approx(card1_h, card25_h), "every card is one size (%.0f / %.0f)" % [card1_h, card25_h])
+	_check(_variation("TotalChip") == UiStyle.CHIP, "the total stars sit in a chip")
+	_check(_variation("Readout") == UiStyle.PANEL_INSET, "the detail line is an inset readout")
+	var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
+	var bar: VScrollBar = scroll.get_v_scroll_bar() if scroll != null else null
+	var overflow: float = (bar.max_value - bar.page) if bar != null else 999.0
+	_check(scroll != null and overflow <= 0.5, "all five worlds fit 1280x720 at font scale 1.0 (overflow %.0f px)" % overflow)
+	_check(screen.is_processing(), "lit LEDs breathe with motion on")
+	await _set_setting(&"reduced_motion", &"reduced_motion", true)
+	_check(not screen.is_processing(), "the LEDs hold still under reduced motion")
+	await _set_setting(&"reduced_motion", &"reduced_motion", false)
+	var card1: Button = _find("Level_01") as Button
+	var name1: Label = card1.find_child("LevelName", true, false) as Label
+	await _set_setting(&"font_scale", &"font_scale", 2.0)
+	await _frames(2)
+	var name_inside: bool = name1 != null and card1.get_global_rect().grow(1.0).encloses(name1.get_global_rect())
+	_check(name_inside, "at font scale 2.0 the level name stays inside its card")
+	await _set_setting(&"font_scale", &"font_scale", 1.0)
+
+
+func _test_high_contrast() -> void:
+	_section("high contrast")
+	await _set_setting(&"high_contrast_mode", &"high_contrast_mode", true)
+	var screen: Node = _screen()
+	_check(screen != null and not screen.is_processing(), "no breathing glow in high contrast")
+	var content: Control = (_find("Level_03") as Node).find_child("Content", true, false) as Control
+	_check(content != null and is_equal_approx(content.modulate.a, 1.0), "locked cards are not dimmed in high contrast")
+	_check(UiStyle.glow_color(UiStyle.color(&"accent"), 0.0).a == 0.0, "glow is transparent in high contrast")
+	await _navigate(&"title")
+	var title: Node = _screen()
+	_check(title != null and not title.is_processing(), "the title has no drift in high contrast")
+	await _set_setting(&"high_contrast_mode", &"high_contrast_mode", false)
+
+
+func _test_compact() -> void:
+	_section("compact layout at 960x540")
+	root.size = Vector2i(960, 540)
+	await _frames(3)
+	var view: Rect2 = root.get_visible_rect()
+	_check(view.size == Vector2(960, 540), "the view is 960x540 (%s)" % str(view.size))
+	await _navigate(&"title")
+	_check(_buttons_fit(view), "title: every button is on screen and at least 44 px tall")
+	var title_scroll: ScrollContainer = _find("Scroll") as ScrollContainer
+	if title_scroll != null:
+		var bar: VScrollBar = title_scroll.get_v_scroll_bar()
+		_check(bar.max_value - bar.page <= 0.5, "title: fits without scrolling (overflow %.0f px)" % (bar.max_value - bar.page))
+	var caps: Control = _find("KeyHintCaps") as Control
+	_check(caps != null and view.grow(0.5).encloses(caps.get_global_rect()), "title: the key hint is on screen")
+	await _navigate(&"level_select")
+	_check(_buttons_fit(view), "level select: every button and card is on screen across and at least 44 px tall")
+	for node_name: String in ["BackButton", "TotalChip", "Readout"]:
+		var part: Control = _find(node_name) as Control
+		_check(part != null and part.is_visible_in_tree() and view.grow(0.5).encloses(part.get_global_rect()), "level select: %s is on screen" % node_name)
+	var outside: PackedStringArray = PackedStringArray()
+	for n: int in range(1, 26):
+		var card: Button = _find("Level_%02d" % n) as Button
+		var label: Label = card.find_child("LevelName", true, false) as Label if card != null else null
+		if label == null or not card.get_global_rect().grow(1.0).encloses(label.get_global_rect()):
+			outside.append("Level_%02d" % n)
+	_check(outside.is_empty(), "level select: every level name stays inside its card %s" % str(outside))
+	root.size = Vector2i(1280, 720)
+	await _frames(3)
+
+
+## Every level card's content fits its card in the compact layout (the
+## layout measurer of screens/shots.gd found Level_01/Content 187 px wide
+## in a 174 px card at font scale 1.0, 178 in 174 at 2.0).
+func _test_card_fit() -> void:
+	_section("level card fit at 960x540")
+	root.size = Vector2i(960, 540)
+	await _frames(3)
+	# A long best score: the widest bottom row a card can have here.
+	_save.call(&"record_result", 2, 123456, 3)
+	var runs: Array[Array] = [[0.8, false], [1.0, false], [1.25, false], [1.5, false], [2.0, false], [2.0, true]]
+	for run: Array in runs:
+		var scale: float = run[0]
+		var hc: bool = run[1]
+		await _set_setting(&"high_contrast_mode", &"high_contrast_mode", hc)
+		await _set_setting(&"font_scale", &"font_scale", scale)
+		await _navigate(&"level_select")
+		await _frames(3)
+		var where: String = "960x540 font %.2f%s" % [scale, " high contrast" if hc else ""]
+		var outside: PackedStringArray = PackedStringArray()
+		var cut: PackedStringArray = PackedStringArray()
+		var small: PackedStringArray = PackedStringArray()
+		var heights: Dictionary = {}
+		var too_short: PackedStringArray = PackedStringArray()
+		for n: int in range(1, 26):
+			var card: Button = _find("Level_%02d" % n) as Button
+			var content: Control = card.find_child("Content", true, false) as Control if card != null else null
+			if content == null:
+				outside.append("missing %d" % n)
+				continue
+			var card_rect: Rect2 = card.get_global_rect().grow(0.5)
+			if not card_rect.encloses(content.get_global_rect()):
+				outside.append("Level_%02d/Content %.0f in %.0f" % [n, content.size.x, card.size.x])
+			for node: Node in content.find_children("*", "Control", true, false):
+				var part: Control = node as Control
+				if not part.is_visible_in_tree():
+					continue
+				if not card_rect.encloses(part.get_global_rect()):
+					outside.append("Level_%02d/%s" % [n, part.name])
+				if part is Label:
+					var label: Label = part as Label
+					if label.get_combined_minimum_size().x > label.size.x + 0.5:
+						cut.append("Level_%02d/%s" % [n, label.name])
+					if not label.text.is_empty() and label.get_theme_font_size(&"font_size") < UiStyle.MIN_TEXT_PX:
+						small.append("Level_%02d/%s" % [n, label.name])
+			heights[roundi(card.size.y)] = true
+			if card.size.y < UiStyle.SIZE_TARGET - 0.5:
+				too_short.append(String(card.name))
+		_check(outside.is_empty(), "%s: every card's content fits its card %s" % [where, str(outside)])
+		_check(cut.is_empty(), "%s: no card label is narrower than its text %s" % [where, str(cut)])
+		_check(small.is_empty(), "%s: no card text under %d px %s" % [where, UiStyle.MIN_TEXT_PX, str(small)])
+		_check(heights.size() == 1, "%s: every card is one size %s" % [where, str(heights.keys())])
+		_check(too_short.is_empty(), "%s: every card is at least %d px tall %s" % [where, UiStyle.SIZE_TARGET, str(too_short)])
+	await _set_setting(&"high_contrast_mode", &"high_contrast_mode", false)
+	await _set_setting(&"font_scale", &"font_scale", 1.0)
+	root.size = Vector2i(1280, 720)
+	await _frames(3)
+
+
+## The title fits without scrolling at every size and font scale (FIT tiers
+## of src/menus/title_screen.gd).
+func _test_title_fit() -> void:
+	_section("title fit at large font scales")
+	for frame: Vector2i in [Vector2i(1280, 720), Vector2i(960, 540)]:
+		root.size = frame
+		await _frames(3)
+		var view: Rect2 = root.get_visible_rect()
+		var runs: Array[Array] = [[0.8, false], [1.0, false], [1.5, false], [2.0, false], [2.0, true]]
+		for run: Array in runs:
+			var scale: float = run[0]
+			var hc: bool = run[1]
+			_settings.set(&"high_contrast_mode", hc)
+			_settings.set(&"font_scale", scale)
+			_settings.emit_signal(&"setting_changed", &"font_scale", scale)
+			await _frames(2)
+			await _navigate(&"title")
+			var where: String = "%dx%d font %.1f%s" % [frame.x, frame.y, scale, " high contrast" if hc else ""]
+			var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
+			var bar: VScrollBar = scroll.get_v_scroll_bar() if scroll != null else null
+			var overflow: float = (bar.max_value - bar.page) if bar != null else 999.0
+			var tier: int = int(_screen().get(&"fit_tier"))
+			_check(overflow <= 0.5, "%s: the title fits without scrolling (overflow %.0f px, tier %d)" % [where, overflow, tier])
+			_check(_buttons_fit(view), "%s: every title button is on screen and at least 44 px tall" % where)
+			var small: PackedStringArray = PackedStringArray()
+			for node: Node in _screen().find_children("*", "Label", true, false):
+				var label: Label = node as Label
+				if label.is_visible_in_tree() and label.get_theme_font_size(&"font_size") < UiStyle.MIN_TEXT_PX:
+					small.append(String(label.name))
+			_check(small.is_empty(), "%s: no title text under %d px %s" % [where, UiStyle.MIN_TEXT_PX, str(small)])
+			if frame == Vector2i(1280, 720) and scale == 1.0:
+				_check(tier == 0 and (_find("OperatorRow") as Control).visible, "%s: the plain layout, operator tiles shown" % where)
+	# A live font scale change moves the buttons into one row; the focus stays.
+	root.size = Vector2i(960, 540)
+	_settings.set(&"high_contrast_mode", false)
+	await _set_setting(&"font_scale", &"font_scale", 1.0)
+	await _navigate(&"title")
+	var settings_button: Button = _find("SettingsButton") as Button
+	settings_button.grab_focus()
+	await _set_setting(&"font_scale", &"font_scale", 2.0)
+	await _frames(2)
+	var row: Control = _find("MenuRow") as Control
+	_check(row != null and row.visible and settings_button.get_parent() == row, "960x540 font 2.0: the secondary buttons share one row")
+	_check(settings_button.has_focus(), "the Settings button keeps the focus when it moves into the row")
+	var right: Node = settings_button.get_node_or_null(settings_button.focus_neighbor_right)
+	var left: Node = settings_button.get_node_or_null(settings_button.focus_neighbor_left)
+	_check(right != null and right.name == "QuitButton" and left != null and left.name == "LevelSelectButton", "Left/Right walk the row")
+	await _set_setting(&"font_scale", &"font_scale", 1.0)
+	await _frames(2)
+	_check(row != null and not row.visible and settings_button.get_parent() != row and settings_button.has_focus(),
+		"back at font 1.0 the buttons are a column again, the focus kept")
+	root.size = Vector2i(1280, 720)
+	await _frames(3)
+
+
+## True when every visible Button of the screen lies across the view and is
+## at least 44 px tall (cards in a scroll may be below the fold).
+func _buttons_fit(view: Rect2) -> bool:
+	var ok: bool = true
+	for node: Node in _screen().find_children("*", "Button", true, false):
+		var button: Button = node as Button
+		if not button.is_visible_in_tree():
+			continue
+		var rect: Rect2 = button.get_global_rect()
+		if rect.position.x < view.position.x - 0.5 or rect.end.x > view.end.x + 0.5 or rect.size.y < UiStyle.SIZE_TARGET - 0.5:
+			ok = false
+			print("        %s at %s" % [button.name, str(rect)])
+	return ok

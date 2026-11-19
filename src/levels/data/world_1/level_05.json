@@ -3,98 +3,91 @@
   "number": 5,
   "name": "Critical Mass",
   "world": 1,
-  "intro": "A particle holds at most 9 density: merge more than that and the surplus is destroyed. The wave is different every turn, so read the preview and re-arrange your Adders before each pulse.",
-  "hint": "When the two red stacks add up to more than 9, keep them from reaching an Adder at the same moment: give one a longer road, or its own way into the collector.",
+  "intro": "A particle holds at most 9 density: merge more than that and the surplus is destroyed. One arrangement will not last all five pulses: watch the wave preview, and move a Kin or two when it changes.",
+  "hint": "When the two red stacks add up to more than 9, keep them from reaching a Kin at the same moment: give one a longer road, or its own way into the collector.",
   "tutorial": [
     {
       "caption": "At most 9: | the rest is [bad:destroyed]",
       "demo": {
         "grid_size": [5, 3],
-        "sources": [{"position": [0, 0], "type": "red", "direction": "right", "wave": [6]}, {"position": [4, 0], "type": "red", "direction": "left", "wave": [6]}],
+        "sources": [
+          {"position": [0, 0], "type": "red", "direction": "right", "wave": [6]},
+          {"position": [4, 0], "type": "red", "direction": "left", "wave": [6]}
+        ],
         "collection_zones": [{"position": [2, 2], "accepts": ["red"], "required": 9}],
         "operators": [{"type": "adder", "pos": [2, 0], "dir": "down"}]
       }
     },
+    {"caption": "Every wave differs: | read the preview", "point": "wave"},
     {
-      "caption": "Every wave differs: | read the preview",
-      "point": "wave"
-    },
-    {
-      "caption": "Re-arrange before each pulse",
+      "caption": "When the wave changes, move a [adder:Kin]",
       "demo": {
         "grid_size": [4, 3],
-        "sources": [{"position": [0, 0], "type": "red", "direction": "right", "wave": [1, 0]}, {"position": [0, 2], "type": "red", "direction": "right", "wave": [0, 1]}],
+        "sources": [
+          {"position": [0, 0], "type": "red", "direction": "right", "wave": [1, 0]},
+          {"position": [0, 2], "type": "red", "direction": "right", "wave": [0, 1]}
+        ],
         "collection_zones": [{"position": [3, 1], "accepts": ["red"], "required": 2}],
-        "turns": [{"actions": [{"op": "place", "type": "adder", "pos": [3, 0], "dir": "down"}]}, {"actions": [{"op": "move", "from": [3, 0], "to": [3, 2]}, {"op": "rotate", "pos": [3, 2], "dir": "up"}]}]
+        "turns": [
+          {"actions": [{"op": "place", "type": "adder", "pos": [3, 0], "dir": "down"}]},
+          {"actions": [{"op": "move", "from": [3, 0], "to": [3, 2]}, {"op": "rotate", "pos": [3, 2], "dir": "up"}]}
+        ]
       }
     }
   ],
   "grid_size": [8, 8],
   "operators_available": {
-    "adder": 3,
+    "adder": 4,
     "subtractor": 0,
     "multiplier": 0,
     "divider": 0
   },
   "sources": [
-    {"position": [0, 3], "type": "red", "direction": "right", "density": 1, "wave": [2, 6, 4, 6, 5]},
-    {"position": [3, 0], "type": "red", "direction": "down", "density": 1, "wave": [2, 6, 4, 5, 4]},
-    {"position": [7, 5], "type": "blue", "direction": "left", "density": 1, "wave": [3, 0, 0, 0, 5]},
-    {"position": [0, 6], "type": "green", "direction": "right", "density": 1, "wave": [0, 0, 4, 0, 0]}
+    {"position": [0, 3], "type": "red", "direction": "right", "density": 1, "wave": [3, 5, 6, 7, 4]},
+    {"position": [3, 0], "type": "red", "direction": "down", "density": 1, "wave": [0, 4, 8, 7, 5]},
+    {"position": [7, 5], "type": "blue", "direction": "left", "density": 1, "wave": [3, 0, 0, 2, 3]},
+    {"position": [0, 6], "type": "green", "direction": "right", "density": 2, "wave": [0, 0, 1, 0, 4]}
   ],
   "collection_zones": [
     {"position": [6, 6], "accepts": ["red"], "required": 41},
     {"position": [1, 7], "accepts": ["blue"], "required": 5},
-    {"position": [4, 0], "accepts": ["green"], "required": 4}
+    {"position": [4, 0], "accepts": ["green"], "required": 8}
   ],
-  "obstacles": [
-    {"position": [5, 6], "type": "wall"}
-  ],
+  "obstacles": [{"position": [5, 6], "type": "wall"}],
   "entropy": null,
   "turns": 5,
   "stars": {
-    "1_star": 320,
-    "2_star": 640,
+    "1_star": 470,
+    "2_star": 790,
     "3_star": 1050
   },
-  "_design": "Three Adders cannot serve everything at once. Small red turns (4, 8, 9 in total): merge both reds at [3,3], bend at [6,3], third Adder for blue or green. Big red turns (12, 11): the same merge would overflow 9, so the reds need separate entrances ([6,3] down; [3,7] right, [6,7] up) or a detour that staggers them ([3,3] up, [3,1] right, [6,1] down). Red needs 41 of 44, so one overflow is forgiven and two are not. Every flawless play scores exactly 1060; one overflow scores 1030 or 1040 and a missed blue turn 930, so 3_star is 1050 (above the usual 90 percent) to keep an overflow from earning 3 stars.",
+  "_design": "Four Adders cannot keep the two reds apart AND serve blue and green: separate red roads cost 3 Adders, merged reds ([3,3] right, [6,3] down) cost 2, blue ([1,5] down) and green ([4,6] up) 1 each, and the two reds reach [3,3] in the same step, so merging them overflows 9 whenever their stacks add up to more. Round 1 (6/6/2/2): red and blue, [6,3] down + [1,5] down. Round 2 (9/9/2/1, new: the top red): 5 + 4 red, exactly 9, may merge on [3,3] facing right. Round 3 (15/16/3/2, new: green, density 2): 6 + 8 red would overflow, so the top red needs its own road ([3,7] right, [6,7] up; the stored solution staggers it via [3,3] up, [3,1] right, [6,1] down instead) and green is lifted ([4,6] up). Round 4 (16/16/3/2, more): 7 + 7 red still too many, blue instead of green. Round 5 (16/20/4/3, more): everything at once, so the reds merge again, 4 + 5, exactly to the cap. Best 1170 = 670 density points + 5 perfect turns, the stored solution re-planning every round. Required 41 of 49 red (one overflow of 5 is forgiven, a second is not: merging the reds every round ends 39/41 and fails), 5 of 8 blue (any two blue pulses), 8 of 10 green (the last green pulse is needed). Re-arranging is the lesson, and the intro says one or two moves are enough: no arrangement held all level wins (full search of up to 4 Adders), but keeping the reds apart with blue served ([6,3] down, [3,7] right, [6,7] up, [1,5] down) from round 2 or 3 and then moving blue's Adder to [4,6] facing up before the last pulse wins (920, 2 stars); merging in round 2 and overflowing once in round 3 still wins (870); bringing the reds back to [3,3] for the last pulse instead reaches 1050, 3 stars. Stars 470/790/1050 = 40/68/90% of 1170.",
   "solution": [
     {
       "turn": 0,
       "actions": [
-        {"op": "place", "type": "adder", "pos": [3, 3], "dir": "right"},
         {"op": "place", "type": "adder", "pos": [6, 3], "dir": "down"},
         {"op": "place", "type": "adder", "pos": [1, 5], "dir": "down"}
       ]
     },
-    {
-      "turn": 1,
-      "actions": [
-        {"op": "move", "from": [3, 3], "to": [3, 7]},
-        {"op": "move", "from": [1, 5], "to": [6, 7]},
-        {"op": "rotate", "pos": [6, 7], "dir": "up"}
-      ]
-    },
+    {"turn": 1, "actions": [{"op": "move", "from": [1, 5], "to": [3, 3]}, {"op": "rotate", "pos": [3, 3], "dir": "right"}]},
     {
       "turn": 2,
       "actions": [
-        {"op": "move", "from": [3, 7], "to": [3, 3]},
-        {"op": "move", "from": [6, 7], "to": [4, 6]}
+        {"op": "rotate", "pos": [3, 3], "dir": "up"},
+        {"op": "move", "from": [6, 3], "to": [6, 1]},
+        {"op": "place", "type": "adder", "pos": [3, 1], "dir": "right"},
+        {"op": "place", "type": "adder", "pos": [4, 6], "dir": "up"}
       ]
     },
-    {
-      "turn": 3,
-      "actions": [
-        {"op": "move", "from": [3, 3], "to": [3, 7]},
-        {"op": "move", "from": [4, 6], "to": [6, 7]}
-      ]
-    },
+    {"turn": 3, "actions": [{"op": "move", "from": [4, 6], "to": [1, 5]}, {"op": "rotate", "pos": [1, 5], "dir": "down"}]},
     {
       "turn": 4,
       "actions": [
-        {"op": "move", "from": [3, 7], "to": [3, 3]},
-        {"op": "move", "from": [6, 7], "to": [1, 5]},
-        {"op": "rotate", "pos": [1, 5], "dir": "down"}
+        {"op": "rotate", "pos": [3, 3], "dir": "right"},
+        {"op": "move", "from": [6, 1], "to": [6, 3]},
+        {"op": "move", "from": [3, 1], "to": [4, 6]},
+        {"op": "rotate", "pos": [4, 6], "dir": "up"}
       ]
     }
   ]
