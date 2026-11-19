@@ -4,7 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-**The Operator Matrix** — a turn-based 2D puzzle game in Godot 4.6 (GDScript, GL Compatibility renderer), targeting web export with full keyboard and screen-reader accessibility. The player places operators (Adder, Subtractor, Multiplier, Divider) on a grid, then fires a pulse; particles leave sources, are transformed by the operators they hit, and must reach collectors.
+**Equilibrium** (working title: The Operator Matrix; subtitle "Quantum Equilibrium State of Notion") — a turn-based 2D puzzle game in Godot 4.6 (GDScript, GL Compatibility renderer), targeting web export with full keyboard and screen-reader accessibility. The player places operators (Kin [+], Tide [-], Echo [*], Prism [/]) on a grid, then fires a pulse; particles leave sources, are transformed by the operators they hit, and must reach collectors. From level 7 a chaos gauge has two losing ends, Basis (all order) and Overlord (chaos), and the middle band, Equilibrium.
+
+**Display names and internal names** (spec 15.20). The player reads and hears only the display names above. They live in one place, `src/systems/names.gd` (`Names`: `operator()`, `signed()` gives "Kin [+]" for written text, `spoken()` / `spoken_text()` give "Kin, plus" for screen readers, `GAME_TITLE`, `BASIS`, `OVERLORD`, `EQUILIBRIUM`); no other script types one of those names in a string, and level JSON texts write them out. Internal ids keep the working names and never change: file names (`adder.gd`), `GameTypes.OpType.ADDER`, level-file keys and `"type"` values (`"adder"`, `"subtractor"`, `"multiplier"`, `"divider"`), the outcomes `&"overload"` and `&"stasis"`, save and settings keys, debug commands. `tests/unit/test_display_names.gd` fails a player text that uses a working name and a script that retypes a display name. `project.godot`'s name is now "Equilibrium", which moved `user://` on desktop: `src/systems/legacy_user_data.gd` copies an old save and settings from the "The Operator Matrix" folder once.
 
 The design spec is `docs/superpowers/specs/2026-05-14-operator-matrix-design.md`. Code comments cite it by section number ("spec 11.1", "15.3"). **Section 15 "Implementation Rulings" overrides the earlier sections** where they disagree.
 
@@ -15,7 +17,7 @@ There is no `godot` on PATH. Use the app binary:
 ```sh
 GODOT=/Applications/Godot.app/Contents/MacOS/Godot
 
-# Unit tests (837 tests, ~28s). Exit code = number of failures.
+# Unit tests (858 tests, ~28s). Exit code = number of failures.
 $GODOT --headless --path . --script res://tests/run_tests.gd
 # Filter: runs any test whose "file::method" contains one of the given texts
 $GODOT --headless --path . --script res://tests/run_tests.gd -- combos

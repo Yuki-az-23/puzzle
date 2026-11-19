@@ -1093,7 +1093,7 @@ func _mistake_row(index: int, total: int, mistake: Dictionary) -> PanelContainer
 		_add_advice(row, texts, tip)
 	for child: Node in texts.get_children():
 		(child as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.accessibility_name = "Mistake %d of %d. %s" % [index + 1, total, mistake_title(mistake)]
+	row.accessibility_name = "Mistake %d of %d. %s" % [index + 1, total, Names.spoken_text(mistake_title(mistake))]
 	_wire_row(row)
 	return row
 
