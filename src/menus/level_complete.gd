@@ -61,28 +61,80 @@ extends Control
 ##
 ## What went wrong (spec 15.11): the mistakes of THIS attempt, most costly
 ## first, each a focusable card ("Mistake1"...) with a pictogram, the turn and
-## the place in words; the "what happened" sentence shows while the card has
-## focus or the pointer (visual spec 4.5) and is always in its accessible name.
+## the place in words; the "what happened" sentence shows on the card's
+## front face while the card has focus or the pointer (visual spec 4.5) and
+## is always in its accessible name.
 ## The pattern you missed (spec 15.17, "MissedPattern" with "PatternStrip")
 ## comes after them: operators in order, its name, about how many points, the
 ## kind of change, never a cell or a direction; none on 3 stars.
 ##
-## CARDS: the advice of a card (a mistake's "Try: ..." line, node "Try"; the
-## pattern's kind of change, node "PatternChange") is hidden until the player
-## opens that card: a click or tap on it (a press that moved more than
-## TAP_SLOP is a scroll, not a tap), or Confirm (ui_accept) while it has
-## focus. The same again closes it; cards open and close independently
-## (is_card_open(), set_card_open(), toggle_card(), card_rows()). A card with
-## advice ends with a cue line ("Cue"): a chevron drawn in code (pointing
-## right when closed, down when open), CUE_SHOW / CUE_HIDE in the secondary
-## text style and the Confirm keycap, so open / closed is never colour alone.
-## Every card is one focus stop and at least UiStyle.SIZE_TARGET tall. The
-## advice fades in over UiStyle.MOTION_FAST (at once under reduced motion)
-## and the page scrolls to the opened card (_reveal_card()): a card that
+## CARDS: a card has two faces. The advice of a card (a mistake's "Try: ..."
+## line, node "Try"; the pattern's kind of change, node "PatternChange") is
+## its back face, hidden until the player opens that card: a click or tap on
+## it (a press that moved more than TAP_SLOP is a scroll, not a tap), or
+## Confirm (ui_accept) while it has focus. The same again closes it; cards
+## open and close independently (is_card_open(), set_card_open(),
+## toggle_card(), card_rows()).
+##   Front (closed): the pictogram, the title line, the "what happened"
+##     sentence (with focus or the pointer) and the cue CUE_SHOW.
+##   Back (open): the same pictogram and title line, the advice in the place
+##     of "what happened", and the cue CUE_HIDE.
+## The faces differ by more than colour: the back's panel is
+## UiStyle.panel_box(&"row_back") (two large cut corners and a heavier edge
+## where the front has four small ones; the same padding, fill and edge
+## colour), and the cue line ("Cue") has a chevron drawn in code (pointing
+## right on the front, down on the back) and other words. Every card is one
+## focus stop and at least UiStyle.SIZE_TARGET tall. A card without advice
+## has no cue and does not open.
+##
+## THE FLIP: an opened or closed card turns around its horizontal middle
+## axis: its vertical scale goes from 1 to FLIP_EDGE_SCALE (edge-on, never
+## 0), the face changes there, and the scale goes back to exactly 1
+## (flip_scale(): eased at both ends, FLIP_SEC = 2 x UiStyle.MOTION_FAST in
+## all). Only the scale moves: no fade, no brightness change, no flash.
+## Under reduced motion, outside the tree and on a hidden tab page the face
+## changes at once; turning reduced motion on or switching tabs ends every
+## running flip (finish_flips()). is_card_open() is the state that was asked
+## for and is true from the moment of the press; card_face_open() is the face
+## on screen, half a flip later; is_card_flipping() is true in between. A
+## second press during a flip turns the card back from where it is (the
+## scale is the same at t and 1 - t, so nothing jumps) and it always ends on
+## the face asked for at scale 1. While it is edge-on the card takes clicks
+## only where it is drawn (a few pixels around its middle line).
+## The scale is the card's own (the PanelContainer's), with the pivot kept at
+## the middle of its size. Container.fit_child_in_rect() sets a child's
+## scale back to 1 on every sort, and the new face's height causes a sort,
+## so the scale is given again on the holder's sort_children signal and on
+## the card's resized (_apply_flip()). The layout never sees the scale: the
+## rows below do not move while a card turns, only when its face (and so its
+## height) changes at the edge. The page scrolls to an opened card only once
+## it has turned (_reveal_card(); never while it is edge-on): a card that
 ## fits the tab page is brought fully into view; a card taller than the page
 ## (large font scales) gets its top edge at the top of the page, so its
 ## title and the start of the advice are what the player sees, and the rest
-## is one scroll away. A card without advice has no cue and does not open.
+## is one scroll away.
+## step(delta) is one frame of all of this screen's motion (_process() only
+## calls it): a test calls set_process(false) and steps it, with no waits.
+##
+## KEY HINTS (spec 15.11): the decoration that only a keyboard or gamepad
+## player needs dissolves while the pointer is in use. An InputMode
+## (src/ui/input_mode.gd, fed from _input(), which never consumes the event
+## for it) tells the two apart: real mouse movement (more than a few pixels;
+## not zero motion, not jitter, not the page scrolling under a resting
+## pointer), a mouse button or a touch is the pointer; a key, a gamepad
+## button or a pushed stick is the keyboard. In pointer mode the Confirm
+## keycap of every cue, the "Ctrl Tab switch tabs" hint, the focus ring of
+## the tabs and buttons and the focused look of a card fade out over
+## UiStyle.MOTION_FAST (at once under reduced motion); the next key brings
+## them back at once and still does its normal action. Only alpha and
+## colours change (key_hints_alpha(), input_mode()): the faded keycap and
+## hint keep their place, a card's edge is drawn inside its rectangle, and
+## the focus ring outside the control, so nothing changes size or moves.
+## The focus owner is never touched, Tab and the arrows go on from where the
+## focus was, and no accessible name or description changes. The pointer's
+## own feedback (the card under it shows "what happened") stays. It is the
+## same in high contrast, where the ring that comes back is the
+## high-contrast ring. This rule is applied on this screen only.
 ##
 ## A pattern without
 ## operators (a perfect turn, denser particles, an end bonus) shows the
@@ -116,7 +168,9 @@ extends Control
 ##   from the buttons scroll it while it can scroll and Up then reaches the
 ##   tab bar. Page Up/Down always scroll the open page. Escape goes to the
 ##   level select.
-##   Confirm on a focused card opens or closes its advice (see CARDS).
+##   Confirm on a focused card turns it over to its advice and back (see
+##   CARDS). Any key, also one of these, brings back the key hints that the
+##   pointer dissolved, and does its own job as well (see KEY HINTS).
 ## Screen readers: each tab's accessible name is "What went wrong, tab 2 of
 ## 2, selected"; switching tabs is announced; the screen announcement on
 ## arrival is the result (heading, level, score or reasons, the titles of
@@ -126,7 +180,11 @@ extends Control
 ## the pattern's name and points); its accessible description says "Closed"
 ## and how to open it, with the keys in words from KeyBindings, or "Open",
 ## the advice and how to hide it. A focused card is read as name plus
-## description; opening one announces its advice, closing it says so.
+## description; opening one announces its advice, closing it says "What to
+## try hidden."; both are said at the press, not when the flip ends, and the
+## accessible description changes at the press too. The flip and the key
+## hints change nothing a screen reader reads: the cue's accessible name
+## keeps the key's name when the keycap has faded.
 ## A card that takes the focus from a mouse click or tap (the left button is
 ## down, the test Shell.notify_focus() uses) is about to be toggled by that
 ## same click, so only its name is announced then, not the "Closed. Press
@@ -138,7 +196,9 @@ extends Control
 ## announcer's live region), not as attributes of an element.
 ##
 ## LOOK: UiStyle type variations and tokens only (PANEL_CHAMFER, PANEL_INSET,
-## PANEL_ROW / _ACTIVE, BUTTON_PRIMARY, BUTTON_TAB, LABEL_*, HEADER_*); the
+## BUTTON_PRIMARY, BUTTON_TAB, LABEL_*, HEADER_*; the cards draw
+## UiStyle.panel_box "row" / "row_active" / "row_back" / "row_back_active"
+## as a panel override, blended by the key hints, _style_row()); the
 ## outcome colour (accent / danger / stasis / text), the mono score and the
 ## LED are token overrides refreshed in _restyle() on every setting change.
 ## Each tab carries an LED (UiStyle.style_led_tab), lit on the open tab, so
@@ -156,6 +216,8 @@ const MistakePictogram := preload("res://src/ui/mistake_pictogram.gd")
 const WaveClock := preload("res://src/systems/wave_clock.gd")
 const OperatorView := preload("res://src/operators/operator_view.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
+const InputMode := preload("res://src/ui/input_mode.gd")
+const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 
 ## Tab ids, in tab-bar order, and their titles.
 const TAB_SUMMARY: StringName = &"summary"
@@ -203,6 +265,12 @@ const CARDS_HINT: String = "Each card opens for what to try."
 const TAP_SLOP: float = 12.0
 ## Side of the cue's chevron at font scale 1.0, px.
 const CHEVRON_SIDE: float = 12.0
+## One whole card flip, seconds: the card closes to its edge, the face
+## changes, the card opens again (flip_scale()).
+const FLIP_SEC: float = 2.0 * UiStyle.MOTION_FAST
+## The vertical scale of a card that is edge-on. Never 0: a control without
+## height cannot map the pointer and would vanish for a frame.
+const FLIP_EDGE_SCALE: float = 0.04
 
 var level_number: int = 0
 var outcome: StringName = GameTypes.OUTCOME_INCOMPLETE
@@ -270,6 +338,14 @@ var _pattern_strip: Control = null
 var _pattern_line: BoxContainer = null
 ## Seconds since the screen opened (the LED's breathing).
 var _clock: float = 0.0
+## Keyboard or pointer, from the input events this screen sees (KEY HINTS).
+var _input_mode: InputMode = InputMode.new()
+## How strongly the keyboard-only decoration shows: 1 in keyboard mode, 0
+## once it has dissolved in pointer mode.
+var _key_hints: float = 1.0
+## Button -> [its own focus box, the ring colour, the gap colour]: the focus
+## rings of the tabs and buttons, whose alpha follows _key_hints.
+var _focus_boxes: Dictionary = {}
 
 
 func setup(params: Dictionary) -> void:
@@ -307,19 +383,35 @@ func _ready() -> void:
 		settings_node.setting_changed.connect(_on_setting_changed)
 	get_viewport().size_changed.connect(_on_resized)
 	_arrange_buttons()
+	for row: PanelContainer in _mistake_rows:
+		# A container sets its children's scale back to 1 whenever it sorts
+		# them; a card that is turning gets its scale again right after.
+		var holder: Container = row.get_parent() as Container
+		if holder != null and not holder.sort_children.is_connected(_apply_flips):
+			holder.sort_children.connect(_apply_flips)
 	Shell.focus_silently(_primary_button)
 	_play_intro()
 	Shell.announce(_announcement())
 
 
 func _process(delta: float) -> void:
-	# Only the LED breathes; nothing moves under reduced motion or in high
-	# contrast (no glow there), so the redraw is skipped then.
+	step(delta)
+
+
+## One frame of this screen's own motion, `delta` seconds long: the card
+## flips, the key hints' fade, the scroll to an opened card (once it has
+## turned) and the LED's breath. _process() calls it; a test stops
+## processing (set_process(false)) and calls it with its own deltas.
+func step(delta: float) -> void:
 	_clock += delta
-	if _reveal_row != null:
+	_step_flips(delta)
+	_step_key_hints(delta)
+	if _reveal_row != null and not is_card_flipping(_reveal_row):
 		_reveal_frames -= 1
 		if _reveal_frames <= 0:
 			_reveal_card()
+	# Only the LED breathes; nothing moves under reduced motion or in high
+	# contrast (no glow there), so the redraw is skipped then.
 	if _led != null and not UiStyle.reduced_motion() and not UiStyle.high_contrast():
 		_led.queue_redraw()
 		if _current_tab >= 0 and _current_tab < _tabs.size():
@@ -327,6 +419,10 @@ func _process(delta: float) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	# Keyboard or pointer (KEY HINTS). The event is only looked at: a key
+	# that brings the hints back still does what it always does.
+	if _input_mode.feed(event, float(Time.get_ticks_msec()) / 1000.0):
+		_on_input_mode_changed()
 	# Ctrl+Tab / Ctrl+Shift+Tab: the next / previous tab, from anywhere.
 	var with_mods: InputEventWithModifiers = event as InputEventWithModifiers
 	if _tab_ids.size() > 1 and with_mods != null and with_mods.ctrl_pressed and event.is_action_pressed(&"ui_focus_next", true, false):
@@ -423,6 +519,9 @@ func _select_tab(index: int, announce: bool) -> void:
 		return
 	var changed: bool = index != _current_tab
 	_current_tab = index
+	if changed:
+		# A card must not be left half turned on a page that closes.
+		finish_flips()
 	for i: int in _tab_ids.size():
 		var open: bool = i == index
 		_pages[i].visible = open
@@ -896,8 +995,8 @@ func _build_mistakes(body: VBoxContainer) -> void:
 
 
 ## One card: pictogram | "Turn 2 - Hit a wall - About 60 points" / what /
-## Try / cue. "What" shows while the card has focus or the pointer, "Try"
-## only while the card is open (see CARDS in the header).
+## Try / cue. "What" shows on the front face while the card has focus or the
+## pointer, "Try" in its place on the back face (see CARDS in the header).
 func _mistake_row(index: int, total: int, mistake: Dictionary) -> PanelContainer:
 	var row: PanelContainer = PanelContainer.new()
 	row.name = "Mistake%d" % (index + 1)
@@ -948,6 +1047,8 @@ func _wire_row(row: PanelContainer) -> void:
 	row.mouse_entered.connect(_show_what.bind(row))
 	row.mouse_exited.connect(_on_row_pointer_left.bind(row))
 	row.gui_input.connect(_on_row_input.bind(row))
+	# The card turns around its middle, whatever its size becomes.
+	row.resized.connect(_apply_flip.bind(row))
 	_mistake_rows.append(row)
 	_refresh_card(row)
 
@@ -957,7 +1058,9 @@ func _wire_row(row: PanelContainer) -> void:
 # ----------------------------------------------------------------------------
 
 ## Makes `row` a card that opens: `advice` (its text is what is spoken when
-## the card opens) goes into `texts`, hidden, with the cue line after it.
+## the card opens) goes into `texts`, hidden (it is the back face), with the
+## cue line after it: the chevron and "CueText", the words with the Confirm
+## keycap (_fill_cue(): the cap alone fades, see KEY HINTS in the header).
 func _add_advice(row: PanelContainer, texts: VBoxContainer, advice: Label) -> void:
 	advice.visible = false
 	texts.add_child(advice)
@@ -979,6 +1082,7 @@ func _add_advice(row: PanelContainer, texts: VBoxContainer, advice: Label) -> vo
 	row.set_meta(&"advice_chevron", chevron)
 	row.set_meta(&"advice_cue", cue_text)
 	row.set_meta(&"advice_open", false)
+	row.set_meta(&"face_open", false)
 
 
 ## The focusable cards of "What went wrong", in order (the mistakes, then
@@ -992,7 +1096,8 @@ func card_has_advice(row: PanelContainer) -> bool:
 	return row != null and is_instance_valid(row) and row.has_meta(&"advice_label")
 
 
-## True while the advice of `row` is shown.
+## True when the advice of `row` is asked for: from the moment the card is
+## opened, before it has turned (card_face_open() says which face shows).
 func is_card_open(row: PanelContainer) -> bool:
 	return card_has_advice(row) and bool(row.get_meta(&"advice_open", false))
 
@@ -1002,27 +1107,27 @@ func toggle_card(row: PanelContainer) -> void:
 	set_card_open(row, not is_card_open(row))
 
 
-## Shows (`open`) or hides the advice of `row`; the other cards stay as they
-## are. With `announce` the advice (or that it is hidden) is announced. Does
-## nothing for a card without advice or one already in that state.
+## Shows (`open`) or hides the advice of `row` by turning the card over (at
+## once under reduced motion, outside the tree or on a hidden page); the
+## other cards stay as they are. With `announce` the advice (or that it is
+## hidden) is announced, now, not when the turn ends. Does nothing for a card
+## without advice or one already asked to be in that state.
 func set_card_open(row: PanelContainer, open: bool, announce: bool = true) -> void:
 	if not card_has_advice(row) or is_card_open(row) == open:
 		return
 	row.set_meta(&"advice_open", open)
-	_refresh_card(row)
+	row.accessibility_description = _card_description(row)
 	var advice: Label = row.get_meta(&"advice_label")
-	if row.has_meta(&"advice_tween"):
-		var running: Variant = row.get_meta(&"advice_tween")
-		if running is Tween and (running as Tween).is_valid():
-			(running as Tween).kill()
-		row.remove_meta(&"advice_tween")
-	advice.modulate.a = 1.0
-	if open and not Shell.is_reduced_motion() and is_inside_tree():
-		# A short fade, never a flash; the height changes at once.
-		advice.modulate.a = 0.0
-		var fade: Tween = create_tween()
-		fade.tween_property(advice, ^"modulate:a", 1.0, UiStyle.MOTION_FAST)
-		row.set_meta(&"advice_tween", fade)
+	if Shell.is_reduced_motion() or not is_inside_tree() or not row.is_visible_in_tree():
+		# No motion: the face changes at once.
+		_end_flip(row)
+	elif is_card_flipping(row):
+		# Asked again while it turns: it turns back from where it is. The
+		# scale is the same at t and 1 - t (flip_scale()), so nothing jumps,
+		# and the face it must end on is checked again at the edge.
+		row.set_meta(&"flip_t", 1.0 - float(row.get_meta(&"flip_t")))
+	else:
+		row.set_meta(&"flip_t", 0.0)
 	if open:
 		_reveal_row = row
 		_reveal_frames = 2
@@ -1030,24 +1135,130 @@ func set_card_open(row: PanelContainer, open: bool, announce: bool = true) -> vo
 		Shell.announce(advice.text if open else "What to try hidden.")
 
 
-## Brings the look, the cue and the accessible description of `row` in line
-## with its state, the font scale and the contrast mode.
+## True while the back face of `row` (its advice) is the one on screen. It
+## follows is_card_open() half a flip later (at once without motion).
+func card_face_open(row: PanelContainer) -> bool:
+	return card_has_advice(row) and bool(row.get_meta(&"face_open", false))
+
+
+## True while `row` is turning.
+func is_card_flipping(row: PanelContainer) -> bool:
+	return row != null and is_instance_valid(row) and row.has_meta(&"flip_t")
+
+
+## Ends every flip now: each card shows the face that was asked for, at full
+## size (a setting that turns motion off, a tab that closes, a test).
+func finish_flips() -> void:
+	for row: PanelContainer in _mistake_rows:
+		if is_card_flipping(row):
+			_end_flip(row)
+
+
+## The vertical scale of a card `t` (0-1) of the way through a flip: 1, down
+## to FLIP_EDGE_SCALE at the middle, back to exactly 1. Eased at both ends
+## (the turn starts and stops gently) and the same at t and 1 - t.
+static func flip_scale(t: float) -> float:
+	var turn: float = smoothstep(0.0, 1.0, clampf(t, 0.0, 1.0))
+	return maxf(FLIP_EDGE_SCALE, absf(cos(turn * PI)))
+
+
+## Moves every turning card on by `delta` seconds. The face changes while
+## the card is edge-on (the second half of the turn), the flip ends at
+## exactly full size.
+func _step_flips(delta: float) -> void:
+	for row: PanelContainer in _mistake_rows:
+		if not is_card_flipping(row):
+			continue
+		var t: float = float(row.get_meta(&"flip_t")) + maxf(delta, 0.0) / FLIP_SEC
+		if t >= 1.0:
+			_end_flip(row)
+			continue
+		row.set_meta(&"flip_t", t)
+		if t >= 0.5 and card_face_open(row) != is_card_open(row):
+			_show_face(row, is_card_open(row))
+		_apply_flip(row)
+
+
+## Ends the flip of `row` (also when none runs): the face that was asked
+## for, at full size.
+func _end_flip(row: PanelContainer) -> void:
+	if row.has_meta(&"flip_t"):
+		row.remove_meta(&"flip_t")
+	if card_face_open(row) != is_card_open(row):
+		_show_face(row, is_card_open(row))
+	_apply_flip(row)
+
+
+## Puts the front (`open` false) or the back face of `row` on screen.
+func _show_face(row: PanelContainer, open: bool) -> void:
+	row.set_meta(&"face_open", open)
+	_refresh_card(row)
+
+
+## Gives `row` the scale of its flip (1 when it is not turning), around its
+## middle. Called on every step, when the card's size changes and after its
+## container sorted it (Container.fit_child_in_rect() sets the scale to 1).
+func _apply_flip(row: PanelContainer) -> void:
+	if not is_instance_valid(row):
+		return
+	row.pivot_offset = row.size * 0.5
+	var wanted: Vector2 = Vector2.ONE
+	if row.has_meta(&"flip_t"):
+		wanted = Vector2(1.0, flip_scale(float(row.get_meta(&"flip_t"))))
+	if row.scale != wanted:
+		row.scale = wanted
+
+
+## _apply_flip() for every turning card (the containers' sort_children).
+func _apply_flips() -> void:
+	for row: PanelContainer in _mistake_rows:
+		if is_card_flipping(row):
+			_apply_flip(row)
+
+
+## Brings the look, the face, the cue and the accessible description of
+## `row` in line with its state, the font scale and the contrast mode.
 func _refresh_card(row: PanelContainer) -> void:
 	row.custom_minimum_size = Vector2(0.0, UiStyle.SIZE_TARGET)
+	_style_row(row)
+	_apply_what(row)
 	if not card_has_advice(row):
 		row.accessibility_description = ""
 		return
-	var open: bool = is_card_open(row)
+	var back: bool = card_face_open(row)
 	var advice: Label = row.get_meta(&"advice_label")
-	advice.visible = open
+	advice.visible = back
 	var chevron: Control = row.get_meta(&"advice_chevron")
 	var side: float = roundf(CHEVRON_SIDE * Shell.font_scale())
 	chevron.custom_minimum_size = Vector2(side, side)
 	chevron.queue_redraw()
-	var cue_text: RichTextLabel = row.get_meta(&"advice_cue")
-	Keycap.fill_rich_text(cue_text, "%s {key:%s}" % [CUE_HIDE if open else CUE_SHOW, KeyBindings.ACCEPT],
-			_caption_base(), UiStyle.color(&"text.secondary"))
+	_fill_cue(row)
 	row.accessibility_description = _card_description(row)
+
+
+## The cue line of `row`: the words of the face that shows, then the Confirm
+## keycap, drawn as strongly as the key hints show (KEY HINTS). The cap keeps
+## its place when it has faded, so the line never changes size.
+func _fill_cue(row: PanelContainer) -> void:
+	var cue_text: RichTextLabel = row.get_meta(&"advice_cue")
+	Keycap.fill_rich_text(cue_text, "%s {key:%s}" % [CUE_HIDE if card_face_open(row) else CUE_SHOW, KeyBindings.ACCEPT],
+			_caption_base(), UiStyle.color(&"text.secondary"), Color(1.0, 1.0, 1.0, _key_hints))
+
+
+## The panel of `row`: the front or the back face (UiStyle.panel_box "row" /
+## "row_back": another shape, not another colour), blended towards its
+## focused look by as much as the key hints show (KEY HINTS). Every one of
+## these boxes has the same padding, so a card never changes size with it.
+func _style_row(row: PanelContainer) -> void:
+	var back: bool = card_face_open(row)
+	var box: ChamferStyleBox = UiStyle.panel_box(&"row_back" if back else &"row")
+	var ring: float = _key_hints if bool(row.get_meta(&"row_focused", false)) else 0.0
+	if ring > 0.0:
+		var active: ChamferStyleBox = UiStyle.panel_box(&"row_back_active" if back else &"row_active")
+		box.bg_color = box.bg_color.lerp(active.bg_color, ring)
+		box.border_color = box.border_color.lerp(active.border_color, ring)
+		box.border_width = roundi(lerpf(float(box.border_width), float(active.border_width), ring))
+	row.add_theme_stylebox_override(&"panel", box)
 
 
 ## "Closed. Press Enter or Space to show what to try." / "Open. Try: ...
@@ -1115,13 +1326,13 @@ func _reveal_card() -> void:
 		scroll.scroll_vertical += roundi(top)
 
 
-## The cue's chevron: pointing right on a closed card, down on an open one.
+## The cue's chevron: pointing right on the front face, down on the back.
 func _draw_chevron(chevron: Control, row: PanelContainer) -> void:
 	var side: float = minf(chevron.size.x, chevron.size.y)
 	var centre: Vector2 = chevron.size * 0.5
 	var reach: float = side * 0.34
 	var points: PackedVector2Array = PackedVector2Array()
-	if is_card_open(row):
+	if card_face_open(row):
 		points = PackedVector2Array([centre + Vector2(-reach, -reach * 0.5), centre + Vector2(0.0, reach * 0.5), centre + Vector2(reach, -reach * 0.5)])
 	else:
 		points = PackedVector2Array([centre + Vector2(-reach * 0.5, -reach), centre + Vector2(reach * 0.5, 0.0), centre + Vector2(-reach * 0.5, reach)])
@@ -1161,7 +1372,8 @@ func _icon_side() -> float:
 
 
 func _on_row_focus(row: PanelContainer) -> void:
-	row.theme_type_variation = UiStyle.PANEL_ROW_ACTIVE
+	row.set_meta(&"row_focused", true)
+	_style_row(row)
 	_show_what(row, true)
 	Shell.notify_focus()
 	if Shell._silent_focus:
@@ -1175,7 +1387,8 @@ func _on_row_focus(row: PanelContainer) -> void:
 
 
 func _on_row_blur(row: PanelContainer) -> void:
-	row.theme_type_variation = UiStyle.PANEL_ROW
+	row.set_meta(&"row_focused", false)
+	_style_row(row)
 	_show_what(row, false)
 
 
@@ -1183,11 +1396,92 @@ func _on_row_pointer_left(row: PanelContainer) -> void:
 	_show_what(row, row.has_focus())
 
 
-## Shows or hides the "what happened" line of a mistake card.
+## Asks for the "what happened" line of a mistake card (focus, the pointer)
+## or lets it go. It shows on the front face only (_apply_what()).
 func _show_what(row: PanelContainer, shown: bool = true) -> void:
+	row.set_meta(&"what_wanted", shown)
+	_apply_what(row)
+
+
+## The "what happened" line of `row` shows when it is asked for and the
+## front face is up; on the back face the advice has its place.
+func _apply_what(row: PanelContainer) -> void:
 	var what: Variant = row.get_meta(&"what_label") if row.has_meta(&"what_label") else null
 	if what is Label and is_instance_valid(what):
-		(what as Label).visible = shown
+		(what as Label).visible = bool(row.get_meta(&"what_wanted", false)) and not card_face_open(row)
+
+
+# ----------------------------------------------------------------------------
+# Key hints that dissolve while the pointer is used (KEY HINTS in the header)
+# ----------------------------------------------------------------------------
+
+## &"keyboard" or &"pointer" (InputMode.KEYBOARD / POINTER).
+func input_mode() -> StringName:
+	return _input_mode.mode
+
+
+## How strongly the keyboard-only decoration shows, 0-1.
+func key_hints_alpha() -> float:
+	return _key_hints
+
+
+func _on_input_mode_changed() -> void:
+	# The keyboard brings the hints back at once; so does reduced motion in
+	# either direction. Otherwise step() fades them out.
+	if _input_mode.is_keyboard() or Shell.is_reduced_motion():
+		_key_hints = 1.0 if _input_mode.is_keyboard() else 0.0
+		_apply_key_hints()
+
+
+func _step_key_hints(delta: float) -> void:
+	var target: float = 1.0 if _input_mode.is_keyboard() else 0.0
+	if is_equal_approx(_key_hints, target):
+		return
+	if target > 0.0 or Shell.is_reduced_motion():
+		_key_hints = target
+	else:
+		_key_hints = move_toward(_key_hints, target, maxf(delta, 0.0) / UiStyle.MOTION_FAST)
+	_apply_key_hints()
+
+
+## Gives every tab and button of this screen a focus box of its own, so its
+## ring can fade without touching the Theme. After the tabs were styled.
+func _install_focus_boxes() -> void:
+	_focus_boxes.clear()
+	var buttons: Array[Button] = []
+	buttons.append_array(_tabs)
+	buttons.append(_primary_button)
+	buttons.append_array(_side_buttons)
+	for button: Button in buttons:
+		if button == null or not is_instance_valid(button):
+			continue
+		var box: ChamferStyleBox = UiStyle.button_box(&"tab" if _tabs.has(button) else &"button", &"focus")
+		_focus_boxes[button] = [box, box.border_color, box.gap_color]
+		button.add_theme_stylebox_override(&"focus", box)
+
+
+## Shows the keyboard-only decoration at the strength of _key_hints: the
+## Confirm keycap of every cue, the Ctrl+Tab hint, the focus rings of the
+## tabs and buttons, the focused look of a card. Only alpha and colours
+## change (and a card's edge inside its own rectangle): nothing moves, and
+## the focus owner and every accessible text stay as they are.
+func _apply_key_hints() -> void:
+	if _tab_hint != null:
+		_tab_hint.modulate.a = _key_hints
+	for row: PanelContainer in _mistake_rows:
+		if not is_instance_valid(row):
+			continue
+		if card_has_advice(row):
+			_fill_cue(row)
+		if bool(row.get_meta(&"row_focused", false)):
+			_style_row(row)
+	for button: Variant in _focus_boxes:
+		var entry: Array = _focus_boxes[button]
+		var box: ChamferStyleBox = entry[0]
+		var ring: Color = entry[1]
+		var gap: Color = entry[2]
+		box.border_color = Color(ring, ring.a * _key_hints)
+		box.gap_color = Color(gap, gap.a * _key_hints)
 
 
 func _has_mistakes() -> bool:
@@ -1804,6 +2098,8 @@ func _restyle() -> void:
 	for row: PanelContainer in _mistake_rows:
 		if is_instance_valid(row):
 			_refresh_card(row)
+	_install_focus_boxes()
+	_apply_key_hints()
 	_panel.queue_redraw()
 
 
@@ -2130,6 +2426,8 @@ func _on_setting_changed(key: StringName, _value: Variant) -> void:
 	_arrange_buttons()
 	if key == Shell.SettingsScript.SETTING_REDUCED_MOTION and Shell.is_reduced_motion():
 		_finish_intro()
+		finish_flips()
+		_step_key_hints(0.0)
 
 
 func _on_next() -> void:

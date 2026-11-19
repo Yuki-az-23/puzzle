@@ -226,6 +226,19 @@ func test_box_builders_return_chamfer_boxes() -> void:
 			assert_not_null(box, "%s/%s" % [kind, state])
 	for kind: StringName in [&"panel", &"rail", &"row", &"row_active", &"note", &"inset", &"chip", &"keycap", &"tooltip", &"clear"]:
 		assert_not_null(UiStyle.panel_box(kind), String(kind))
+	# The back face of a card: the same padding as the front (nothing moves
+	# when a card turns), told apart by its shape and a heavier edge.
+	for pair: Array in [[&"row", &"row_back"], [&"row_active", &"row_back_active"]]:
+		var front: ChamferStyleBox = UiStyle.panel_box(pair[0])
+		var back: ChamferStyleBox = UiStyle.panel_box(pair[1])
+		assert_eq(back.get_minimum_size().y, front.get_minimum_size().y, "%s height" % pair[1])
+		for side: Side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
+			assert_eq(back.get_margin(side), front.get_margin(side), "%s margin %d" % [pair[1], side])
+		assert_true(back.corners != front.corners, "%s has other corners cut" % pair[1])
+		assert_eq(back.bg_color, front.bg_color, "%s fill" % pair[1])
+		assert_eq(back.border_color, front.border_color, "%s edge colour" % pair[1])
+		assert_true(back.border_width >= front.border_width)
+	assert_true(UiStyle.panel_box(&"row_back").border_width > UiStyle.panel_box(&"row").border_width, "a heavier edge")
 	var focus: ChamferStyleBox = UiStyle.focus_box()
 	assert_false(focus.draw_center, "a focus ring is an outline")
 	assert_true(focus.expand_margin > 0.0, "drawn outside the control")

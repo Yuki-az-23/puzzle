@@ -347,8 +347,10 @@ static func make_rich_label(p_base_size: int = 16, width: float = 0.0) -> RichTe
 ## Writes `text` into `label` with its key tokens drawn as caps, at
 ## `p_base_size` (before the font scale) in `color` (DEFAULT_COLOR = text()).
 ## Sets the label's accessibility_name to plain_text(text). Call it again
-## after a settings or bindings change.
-static func fill_rich_text(label: RichTextLabel, text: String, p_base_size: int = 16, color: Color = ThemePalette.DEFAULT_COLOR) -> void:
+## after a settings or bindings change. `cap_modulate` tints the caps only
+## (the words keep `color`): a screen that fades its key hints out passes a
+## lower alpha, and the text keeps its size and place.
+static func fill_rich_text(label: RichTextLabel, text: String, p_base_size: int = 16, color: Color = ThemePalette.DEFAULT_COLOR, cap_modulate: Color = Color.WHITE) -> void:
 	var px: int = ThemePalette.font_size(p_base_size)
 	var ink: Color = ThemePalette.text() if color == ThemePalette.DEFAULT_COLOR else color
 	label.clear()
@@ -374,7 +376,7 @@ static func fill_rich_text(label: RichTextLabel, text: String, p_base_size: int 
 			if i > 0:
 				label.add_text(" or " if i == keys.size() - 1 else ", ")
 			var cap: Self = for_key(keys[i], cap_base)
-			label.add_image(cap, 0, 0, Color.WHITE, INLINE_ALIGNMENT_CENTER, Rect2(), null, false, "", false, false, keys[i])
+			label.add_image(cap, 0, 0, cap_modulate, INLINE_ALIGNMENT_CENTER, Rect2(), null, false, "", false, false, keys[i])
 	label.accessibility_name = plain_text(text)
 	label.set_meta(&"keycap_text", text)
 

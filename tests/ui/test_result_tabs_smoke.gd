@@ -26,18 +26,36 @@ extends SceneTree
 ## mistake row's advice is repeated in the pattern's accessible name.
 ## The cards (spec 15.11): every mistake card and the pattern block are closed
 ## by default (advice hidden, a cue that says how to open it, at least 44 px
-## tall), a click opens one (taller, the advice shown, announced and in the
+## tall), a click opens one (the back face: the advice in the place of what
+## happened, announced and in the
 ## accessible description), Confirm on the focused card closes and opens it,
 ## the other cards keep their state, the accessible name never holds the
 ## advice and the opening announcement reads no advice; with every card open
 ## the screen still fits, also at font scale 2.0 in both contrast modes; the
-## advice fades in without reduced motion and shows at once with it, and the
+## face changes at once under reduced motion, and the
 ## page scrolls an opened card into view: its top edge is on the page and as
 ## much of it as the page can hold, at font scale 1.0 and at 2.0 (where a
 ## card is taller than the page: the 2-star win of level 1, Mistake1 clicked
 ## and the last card opened). A real mouse click (through Input, so the left
 ## button counts as pressed) on an unfocused card announces its name and then
 ## its advice, never the stale "Closed. Press ...".
+## The flip (the screen's processing stopped, its step() driven by hand, no
+## real waits): flip_scale() itself; is_card_open() true at the press while
+## the front still shows; mid-flip the vertical scale is below 1 around the
+## card's middle; a re-sort of the page and the new face's layout leave the
+## scale alone; the back face has the same pictogram and title, the advice,
+## "Hide what to try" and another panel shape; the flip ends at exactly
+## scale 1 with the card's rectangle and the focus right; a second press
+## before and after the edge, nine quick presses and one very long frame all
+## end on the face asked for; the page does not scroll while a card turns
+## and scrolls to it afterwards; reduced motion and a tab switch end a flip.
+## The key hints: zero motion, jitter and keyboard scrolling under a resting
+## pointer change nothing; real mouse motion (through Input) fades the
+## Confirm keycap, the Ctrl+Tab hint and every focus ring over MOTION_FAST,
+## with the focus owner, the screen-reader texts and every measured
+## rectangle unchanged; the card under the pointer still shows what happened;
+## a key brings them back at once and still moves the focus; a touch and a
+## mouse button switch at once; reduced motion and high contrast.
 ## A check also fails when the engine logs an error. Exit code = number of
 ## failed checks (max 100). Progress and settings go to scratch files; the
 ## player's files are never written.
@@ -47,6 +65,10 @@ const AttemptAnalysis := preload("res://src/systems/attempt_analysis.gd")
 const MissedPattern := preload("res://src/systems/missed_pattern.gd")
 const MistakePictogram := preload("res://src/ui/mistake_pictogram.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
+const LevelComplete := preload("res://src/menus/level_complete.gd")
+const InputMode := preload("res://src/ui/input_mode.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
+const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://test_result_tabs_save.cfg"
@@ -161,6 +183,8 @@ func _run() -> void:
 	await _test_failure_with_analysis()
 	await _test_cards()
 	await _test_card_click_announcement()
+	await _test_card_flip()
+	await _test_pointer_mode()
 	await _test_failure_without_analysis()
 	await _test_three_star_win()
 	await _test_pattern_without_operators()
@@ -175,6 +199,8 @@ func _run() -> void:
 	await _test_failure_with_analysis()
 	await _test_cards()
 	await _test_card_click_announcement()
+	await _test_card_flip()
+	await _test_pointer_mode()
 	await _test_failure_without_analysis()
 	await _test_three_star_win()
 	await _test_pattern_without_operators()
@@ -383,6 +409,437 @@ func _test_card_click_announcement() -> void:
 	await _frames(2)
 	_check(_announcements.size() == 1 and _announcements[0] == str(screen.call(&"card_spoken", first)) and _announcements[0].contains("Open. "),
 			"focus without the mouse reads the name and the state (%s)" % " | ".join(_announcements))
+
+
+## The box a card draws now (its "panel" override).
+func _card_box(card: Control) -> ChamferStyleBox:
+	return card.get_theme_stylebox(&"panel") as ChamferStyleBox
+
+
+## Steps the result screen's own motion (its processing is stopped).
+func _step(seconds: float) -> void:
+	var screen: Control = _screen()
+	if screen != null:
+		screen.call(&"step", seconds)
+
+
+## The card flip (spec 15.11), driven with step(): no real waits.
+func _test_card_flip() -> void:
+	_section("a card turns over")
+	var where: String = " at 960x540" if _compact else ""
+	var flip: float = LevelComplete.FLIP_SEC
+	var edge: float = LevelComplete.FLIP_EDGE_SCALE
+	var symmetric: bool = true
+	var falling: bool = true
+	for i: int in 50:
+		var t: float = float(i) / 100.0
+		if not is_equal_approx(LevelComplete.flip_scale(t), LevelComplete.flip_scale(1.0 - t)):
+			symmetric = false
+		if LevelComplete.flip_scale(t + 0.01) > LevelComplete.flip_scale(t) + 0.000001:
+			falling = false
+	_check(LevelComplete.flip_scale(0.0) == 1.0 and LevelComplete.flip_scale(1.0) == 1.0 and is_equal_approx(LevelComplete.flip_scale(0.5), edge) and edge > 0.0,
+			"the flip's scale goes 1, the edge (%.2f, never 0), 1" % edge)
+	_check(symmetric and falling, "it is the same at t and 1 - t and only shrinks in the first half")
+	_check(is_equal_approx(flip, 2.0 * UiStyle.MOTION_FAST) and LevelComplete.flip_scale(0.05) > 0.95,
+			"a flip takes two fast steps (%.2f s) and starts gently (%.3f after 5%%)" % [flip, LevelComplete.flip_scale(0.05)])
+
+	await _navigate(&"level_complete", _params(_failed_session(1), true))
+	await _frames(3)
+	var screen: Control = _screen()
+	var first: Control = _find("Mistake1") as Control
+	var tip: Label = _advice_label(first) if first != null else null
+	var what: Label = first.find_child("What", true, false) as Label if first != null else null
+	var head: Label = first.find_child("Head", true, false) as Label if first != null else null
+	var icon: Control = first.find_child("Pictogram", true, false) as Control if first != null else null
+	var page: ScrollContainer = _find("Scroll") as ScrollContainer
+	if screen == null or first == null or tip == null or what == null or head == null or icon == null or page == null:
+		_check(false, "the first mistake card is shown")
+		return
+	_settings.call("set_reduced_motion", false)
+	screen.set_process(false)
+	first.grab_focus()
+	await _frames(3)
+
+	# The front face.
+	var front: ChamferStyleBox = _card_box(first)
+	var front_corners: int = front.corners
+	var front_width: int = front.border_width
+	_check(what.is_visible_in_tree() and not tip.is_visible_in_tree() and head.is_visible_in_tree() and icon.is_visible_in_tree() and _cue_text(first).begins_with("Show what to try"),
+			"the front face: pictogram, title, what happened, 'Show what to try'%s" % where)
+	_check(front.border_color.is_equal_approx(UiStyle.color(&"focus.ring")), "the focused card has the focus ring edge")
+	var scroll_before: int = page.scroll_vertical
+	var closed_rect: Rect2 = first.get_global_rect()
+
+	# Asked: open at once for is_card_open(), the face still the front.
+	screen.call(&"set_card_open", first, true, false)
+	_check(bool(screen.call(&"is_card_open", first)) and not bool(screen.call(&"card_face_open", first)) and bool(screen.call(&"is_card_flipping", first)),
+			"is_card_open() is true as soon as the card is asked to open; the front face still shows")
+	_step(flip * 0.25)
+	var quarter: float = first.scale.y
+	_check(quarter < 1.0 and quarter > edge and first.scale.x == 1.0, "a quarter in, the card is flatter (scale y %.3f, x %.1f)" % [quarter, first.scale.x])
+	_check(first.pivot_offset.is_equal_approx(first.size * 0.5), "it turns around its middle (pivot %s of %s)" % [str(first.pivot_offset), str(first.size)])
+	_check(what.visible and not tip.visible, "the front face still shows before the edge")
+	# A re-sort (Container.fit_child_in_rect() sets the scale to 1) must not undo it.
+	(first.get_parent() as Container).queue_sort()
+	await _frames(3)
+	_check(is_equal_approx(first.scale.y, quarter), "a re-sort of the page leaves the turning card as it is (scale y %.3f)" % first.scale.y)
+	_check(page.scroll_vertical == scroll_before, "the page does not move while the card turns (scroll %d, was %d)" % [page.scroll_vertical, scroll_before])
+
+	# Past the edge: the back face.
+	_step(flip * 0.3)
+	_check(bool(screen.call(&"card_face_open", first)) and tip.visible and not what.visible and head.visible and icon.visible and first.scale.y < 1.0,
+			"past the edge the back face shows: the same pictogram and title, the advice in place of what happened (scale y %.3f)" % first.scale.y)
+	var past_edge: float = first.scale.y
+	await _frames(3)
+	_check(is_equal_approx(first.scale.y, past_edge) and first.pivot_offset.is_equal_approx(first.size * 0.5),
+			"the new face's layout leaves the scale alone and the pivot follows the size (scale y %.3f, pivot %s of %s)" % [first.scale.y, str(first.pivot_offset), str(first.size)])
+	_check(_cue_text(first).begins_with("Hide what to try"), "the back face says 'Hide what to try' ('%s')" % _cue_text(first))
+	_check(page.scroll_vertical == scroll_before, "the page has not jumped at the edge (scroll %d, was %d)" % [page.scroll_vertical, scroll_before])
+	_step(flip * 0.5)
+	_check(first.scale == Vector2.ONE and not bool(screen.call(&"is_card_flipping", first)), "the flip ends at exactly scale 1 (%s)" % str(first.scale))
+	await _frames(3)
+	var back: ChamferStyleBox = _card_box(first)
+	_check(back.corners != front_corners and back.border_width >= front_width and back.cut > front.cut,
+			"the back face has another shape, not only another colour (corners %d, front %d; cut %.0f, front %.0f)" % [back.corners, front_corners, back.cut, front.cut])
+	_check(back.border_color.is_equal_approx(UiStyle.color(&"focus.ring")), "the back face keeps the focus ring edge")
+	_check(is_equal_approx(back.get_margin(SIDE_TOP), front.get_margin(SIDE_TOP)) and is_equal_approx(back.get_margin(SIDE_LEFT), front.get_margin(SIDE_LEFT)),
+			"both faces have the same padding")
+	var open_rect: Rect2 = first.get_global_rect()
+	_check(open_rect.size.is_equal_approx(first.size) and is_equal_approx(open_rect.position.x, closed_rect.position.x) and first.size.y >= 43.5,
+			"after the flip the card's rectangle on screen is its own size again (%s)" % str(open_rect))
+	_check(root.gui_get_focus_owner() == first, "the focus is still on the card (got %s)" % _focus_name())
+
+	# A second press before the edge: the card turns back, nothing jumps.
+	screen.call(&"set_card_open", first, false, false)
+	_step(flip * 0.3)
+	var before_press: float = first.scale.y
+	screen.call(&"toggle_card", first)
+	_check(bool(screen.call(&"is_card_open", first)) and is_equal_approx(first.scale.y, before_press) and bool(screen.call(&"card_face_open", first)),
+			"a second press before the edge keeps the scale (%.3f) and the face that shows" % first.scale.y)
+	_step(flip * 0.2)
+	_check(first.scale.y > before_press and bool(screen.call(&"is_card_flipping", first)), "the card opens again from where it was (scale y %.3f)" % first.scale.y)
+	_step(flip * 0.2)
+	_check(first.scale == Vector2.ONE and not bool(screen.call(&"is_card_flipping", first)) and bool(screen.call(&"card_face_open", first)) and tip.visible,
+			"and ends open at scale 1 with the back face")
+	# A second press past the edge: back over the edge to the face asked for.
+	screen.call(&"set_card_open", first, false, false)
+	_step(flip * 0.7)
+	_check(not bool(screen.call(&"card_face_open", first)), "past the edge the front face shows")
+	before_press = first.scale.y
+	screen.call(&"toggle_card", first)
+	_check(is_equal_approx(first.scale.y, before_press) and not bool(screen.call(&"card_face_open", first)), "a second press past the edge keeps the scale (%.3f)" % first.scale.y)
+	_step(flip * 0.1)
+	_check(first.scale.y < before_press, "the card closes to the edge again (scale y %.3f)" % first.scale.y)
+	_step(flip * 0.2)
+	_check(bool(screen.call(&"card_face_open", first)), "and turns to the back face at the edge")
+	_step(flip * 0.6)
+	_check(first.scale == Vector2.ONE and not bool(screen.call(&"is_card_flipping", first)) and bool(screen.call(&"card_face_open", first)) and bool(screen.call(&"is_card_open", first)),
+			"a double press ends consistent: open, back face, scale 1")
+	# Many presses, at any moment: never stuck.
+	var stuck: bool = false
+	for i: int in 9:
+		screen.call(&"toggle_card", first)
+		_step(flip * 0.13 * float(i % 4))
+		if first.scale.y < edge - 0.0001 or first.scale.y > 1.0:
+			stuck = true
+	_step(flip * 1.1)
+	await _frames(2)
+	_check(not stuck and first.scale == Vector2.ONE and not bool(screen.call(&"is_card_flipping", first))
+			and bool(screen.call(&"card_face_open", first)) == bool(screen.call(&"is_card_open", first)) and tip.visible == bool(screen.call(&"is_card_open", first)),
+			"nine quick presses end with the face that was asked for at scale 1 (open %s)" % str(screen.call(&"is_card_open", first)))
+	# One very long frame ends a flip cleanly.
+	screen.call(&"toggle_card", first)
+	_step(5.0)
+	_check(first.scale == Vector2.ONE and bool(screen.call(&"card_face_open", first)) == bool(screen.call(&"is_card_open", first)), "one long frame ends the flip")
+
+	# A real click turns the card too, and the turned card still takes clicks
+	# where it is drawn.
+	screen.call(&"set_card_open", first, false, false)
+	_step(flip * 1.1)
+	await _frames(3)
+	await _click(first)
+	_check(bool(screen.call(&"is_card_open", first)) and bool(screen.call(&"is_card_flipping", first)), "a click starts the flip")
+	_step(flip * 1.1)
+	await _frames(3)
+	await _click_at(first.get_global_rect().position + Vector2(first.size.x * 0.5, 6.0))
+	_check(not bool(screen.call(&"is_card_open", first)), "after the flip a click near the card's top edge still reaches it")
+	_step(flip * 1.1)
+	await _frames(2)
+
+	# The page scrolls to an opened card once it has turned, not while.
+	var cards: Array = _cards()
+	var last: Control = cards[cards.size() - 1]
+	for card: Variant in cards:
+		screen.call(&"set_card_open", card, false, false)
+	_step(flip * 1.1)
+	page.scroll_vertical = 0
+	await _frames(3)
+	screen.call(&"set_card_open", last, true, false)
+	for i: int in 4:
+		_step(flip * 0.2)
+		await _frames(1)
+	_check(page.scroll_vertical == 0 and bool(screen.call(&"is_card_flipping", last)), "the page waits while the card turns (scroll %d)" % page.scroll_vertical)
+	for i: int in 6:
+		_step(flip * 0.2)
+		await _frames(1)
+	_check(last.scale == Vector2.ONE, "the last card has turned")
+	_check_card_top(last, page, "the page scrolls to the turned card%s" % where)
+
+	# Turning motion off, or closing the tab, ends a flip at once.
+	screen.call(&"set_card_open", first, true, false)
+	_step(flip * 0.25)
+	_check(first.scale.y < 1.0, "a flip is running")
+	_settings.call("set_reduced_motion", true)
+	_check(first.scale == Vector2.ONE and not bool(screen.call(&"is_card_flipping", first)) and bool(screen.call(&"card_face_open", first)),
+			"turning reduced motion on ends the flip at once, on the face asked for")
+	screen.call(&"set_card_open", first, false, false)
+	_check(first.scale == Vector2.ONE and not bool(screen.call(&"is_card_flipping", first)) and not bool(screen.call(&"card_face_open", first)) and not tip.visible,
+			"under reduced motion the face changes at once with no motion")
+	_settings.call("set_reduced_motion", false)
+	screen.call(&"set_card_open", first, true, false)
+	_step(flip * 0.25)
+	screen.call(&"open_tab", &"summary")
+	_check(first.scale == Vector2.ONE and not bool(screen.call(&"is_card_flipping", first)) and bool(screen.call(&"card_face_open", first)), "closing the tab ends the flip")
+	screen.call(&"open_tab", &"mistakes")
+	screen.set_process(true)
+	_settings.call("set_reduced_motion", true)
+	await _frames(3)
+	_check_fits("after the flips")
+
+
+func _mouse_motion(relative: Vector2, at: Vector2, through_input: bool = false) -> void:
+	var event: InputEventMouseMotion = InputEventMouseMotion.new()
+	event.relative = relative
+	event.position = at
+	event.global_position = at
+	if through_input:
+		Input.parse_input_event(event)
+		Input.flush_buffered_events()
+	else:
+		root.push_input(event)
+
+
+## A real key event (press, then release) for `keycode`.
+func _key(keycode: Key) -> void:
+	for pressed: bool in [true, false]:
+		var event: InputEventKey = InputEventKey.new()
+		event.keycode = keycode
+		event.physical_keycode = keycode
+		event.pressed = pressed
+		root.push_input(event)
+	await _frames(2)
+
+
+## Sizes and places that must not change with the key hints.
+func _hint_layout() -> Array:
+	var out: Array = []
+	for card: Variant in _cards():
+		out.append((card as Control).get_global_rect())
+		var cue: Control = (card as Control).find_child("Cue", true, false) as Control
+		if cue != null:
+			out.append(cue.get_global_rect())
+			out.append((cue.find_child("CueText", true, false) as Control).get_global_rect())
+	var bar: Control = _find("Tabs") as Control
+	if bar != null:
+		out.append(bar.get_global_rect())
+		for child: Node in bar.get_children():
+			if child is Control and (child as Control).visible:
+				out.append((child as Control).get_global_rect())
+	for button_name: String in BUTTONS:
+		var button: Control = _find(button_name) as Control
+		if button != null and button.is_visible_in_tree():
+			out.append(button.get_global_rect())
+	return out
+
+
+## The alpha of the focus ring that `button` would draw.
+func _ring_alpha(button: Control) -> float:
+	var box: ChamferStyleBox = button.get_theme_stylebox(&"focus") as ChamferStyleBox
+	return box.border_color.a if box != null else -1.0
+
+
+## The lowest and highest focus-ring alpha over the tabs and the buttons.
+func _ring_range() -> Vector2:
+	var low: float = 2.0
+	var high: float = -2.0
+	var names: Array[String] = ["Tab_summary", "Tab_mistakes"]
+	names.append_array(BUTTONS)
+	for node_name: String in names:
+		var button: Control = _find(node_name) as Control
+		if button == null:
+			continue
+		low = minf(low, _ring_alpha(button))
+		high = maxf(high, _ring_alpha(button))
+	return Vector2(low, high)
+
+
+## The keyboard-only decoration dissolves while the pointer is used and
+## comes back with a key (spec 15.11).
+func _test_pointer_mode() -> void:
+	_section("key hints dissolve while the pointer is used")
+	var where: String = " at 960x540" if _compact else ""
+	await _navigate(&"level_complete", _params(_failed_session(1), true))
+	await _frames(3)
+	var screen: Control = _screen()
+	var first: Control = _find("Mistake1") as Control
+	var cards: Array = _cards()
+	if screen == null or first == null or cards.size() < 2:
+		_check(false, "the cards are shown")
+		return
+	_settings.call("set_reduced_motion", false)
+	screen.set_process(false)
+	first.grab_focus()
+	await _frames(3)
+	var hint: Control = _find("TabHint") as Control
+	var hint_shown: bool = hint != null and hint.is_visible_in_tree()
+	_check(hint_shown != _compact, "the Ctrl+Tab hint is %s%s" % ["hidden" if _compact else "shown", where])
+	var fast: float = UiStyle.MOTION_FAST
+	var rest: Vector2 = Vector2(8.0, 8.0)
+	var ring: Color = UiStyle.color(&"focus.ring")
+	_check(screen.call(&"input_mode") == InputMode.KEYBOARD and is_equal_approx(float(screen.call(&"key_hints_alpha")), 1.0), "the screen starts in keyboard mode with its hints shown")
+	_check(_ring_range() == Vector2(1.0, 1.0) and _card_box(first).border_color.is_equal_approx(ring), "the focus rings are fully drawn (%s)" % str(_ring_range()))
+	var layout: Array = _hint_layout()
+	var name_before: String = str(first.accessibility_name)
+	var description_before: String = str(first.accessibility_description)
+	var cue_before: String = _cue_text(first)
+	_check(cue_before.ends_with(KeyBindings.label(&"ui_accept")), "the cue names the Confirm key ('%s')" % cue_before)
+
+	# Nothing, and jitter: no change.
+	for i: int in 12:
+		_mouse_motion(Vector2.ZERO, rest)
+	_mouse_motion(Vector2(2.0, 0.0), rest)
+	_mouse_motion(Vector2(-2.0, 1.0), rest)
+	_mouse_motion(Vector2(1.0, 1.0), rest, true)
+	_step(fast)
+	_check(screen.call(&"input_mode") == InputMode.KEYBOARD and is_equal_approx(float(screen.call(&"key_hints_alpha")), 1.0), "motion without movement and a few pixels of jitter change nothing")
+	# Scrolling the page with the keyboard under the resting pointer.
+	_mouse_motion(Vector2.ZERO, first.get_global_rect().get_center())
+	await _tap(&"ui_page_down")
+	await _frames(3)
+	await _tap(&"ui_page_up")
+	await _frames(3)
+	_step(fast)
+	_check(screen.call(&"input_mode") == InputMode.KEYBOARD and is_equal_approx(float(screen.call(&"key_hints_alpha")), 1.0), "scrolling the page with the keyboard under a resting pointer stays in keyboard mode")
+	_mouse_motion(Vector2.ZERO, rest)
+	await _frames(2)
+
+	# The mouse really moves: the hints fade out over MOTION_FAST.
+	_mouse_motion(Vector2(30.0, 4.0), rest, true)
+	_check(screen.call(&"input_mode") == InputMode.POINTER, "moving the mouse switches to pointer mode")
+	_check(is_equal_approx(float(screen.call(&"key_hints_alpha")), 1.0), "the hints do not vanish in one frame")
+	_step(fast * 0.5)
+	var half: float = float(screen.call(&"key_hints_alpha"))
+	_check(half > 0.2 and half < 0.8 and _ring_range().x > 0.2 and _ring_range().y < 0.8, "half way they are half faded (%.2f, rings %s)" % [half, str(_ring_range())])
+	_step(fast * 0.6)
+	await _frames(3)
+	_check(is_zero_approx(float(screen.call(&"key_hints_alpha"))), "after MOTION_FAST they are gone")
+	_check(_ring_range() == Vector2(0.0, 0.0), "no tab or button would draw a focus ring (%s)" % str(_ring_range()))
+	var plain: ChamferStyleBox = UiStyle.panel_box(&"row")
+	var box: ChamferStyleBox = _card_box(first)
+	_check(box.border_color.is_equal_approx(plain.border_color) and box.border_width == plain.border_width and box.bg_color.is_equal_approx(plain.bg_color),
+			"the focused card has lost its focus ring")
+	if hint_shown:
+		_check(is_zero_approx(hint.modulate.a) and hint.visible, "the Ctrl+Tab hint has faded and keeps its place")
+	_check(root.gui_get_focus_owner() == first, "the focus owner is still the card (got %s)" % _focus_name())
+	_check(str(first.accessibility_name) == name_before and str(first.accessibility_description) == description_before and _cue_text(first) == cue_before,
+			"the card's screen-reader texts are unchanged")
+	_check(_hint_layout() == layout, "nothing changed size or place when the hints dissolved%s" % where)
+	# The pointer's own feedback stays: the card under it shows what happened.
+	var second: Control = cards[1]
+	var second_what: Label = second.find_child("What", true, false) as Label
+	if second_what != null:
+		_mouse_motion(Vector2(5.0, 5.0), second.get_global_rect().get_center())
+		await _frames(2)
+		_check(second_what.is_visible_in_tree(), "the card under the pointer shows what happened")
+		_mouse_motion(Vector2(-5.0, -5.0), rest)
+		await _frames(2)
+		_check(not second_what.is_visible_in_tree(), "and hides it when the pointer leaves")
+	_check(_hint_layout() == layout, "the layout is the same again%s" % where)
+
+	# A key: everything back at once, and the key still does its job.
+	var down: InputEventKey = InputEventKey.new()
+	down.keycode = KEY_DOWN
+	down.physical_keycode = KEY_DOWN
+	down.pressed = true
+	root.push_input(down)
+	_check(screen.call(&"input_mode") == InputMode.KEYBOARD and is_equal_approx(float(screen.call(&"key_hints_alpha")), 1.0), "a key brings the hints back at once")
+	down = down.duplicate() as InputEventKey
+	down.pressed = false
+	root.push_input(down)
+	await _frames(2)
+	_check(root.gui_get_focus_owner() == second, "and Down still moved the focus to the next card (got %s)" % _focus_name())
+	_check(_ring_range() == Vector2(1.0, 1.0) and _card_box(second).border_color.is_equal_approx(ring), "the focus rings are back")
+	if hint_shown:
+		_check(is_equal_approx(hint.modulate.a, 1.0), "the Ctrl+Tab hint is back")
+	await _key(KEY_UP)
+	await _frames(2)
+	_check(root.gui_get_focus_owner() == first and _hint_layout() == layout, "back on the first card the layout is as it was%s" % where)
+
+	# A touch and a mouse button switch at once; Confirm on the focused card
+	# then brings the hints back and still turns the card.
+	var touch: InputEventScreenTouch = InputEventScreenTouch.new()
+	touch.pressed = true
+	touch.position = rest
+	root.push_input(touch)
+	touch = touch.duplicate() as InputEventScreenTouch
+	touch.pressed = false
+	root.push_input(touch)
+	_check(screen.call(&"input_mode") == InputMode.POINTER, "a touch switches to pointer mode")
+	_step(fast * 1.1)
+	_check(is_zero_approx(float(screen.call(&"key_hints_alpha"))) and root.gui_get_focus_owner() == first, "the hints are gone, the focus stays")
+	await _key(KEY_ENTER)
+	_check(screen.call(&"input_mode") == InputMode.KEYBOARD and is_equal_approx(float(screen.call(&"key_hints_alpha")), 1.0) and bool(screen.call(&"is_card_open", first)),
+			"Confirm brings the hints back and opens the card")
+	_step(LevelComplete.FLIP_SEC * 1.1)
+	await _frames(2)
+	await _click_at(rest)
+	_check(screen.call(&"input_mode") == InputMode.POINTER, "a mouse button switches to pointer mode")
+	_step(fast * 1.1)
+	_check(_card_box(first).border_color.is_equal_approx(UiStyle.panel_box(&"row_back").border_color) and _card_box(first).corners == UiStyle.ROW_BACK_CORNERS,
+			"an open card without its focus ring is still a back face")
+	screen.call(&"set_card_open", first, false, false)
+	_step(LevelComplete.FLIP_SEC * 1.1)
+
+	# Reduced motion: at once, both ways.
+	await _key(KEY_SHIFT)
+	_settings.call("set_reduced_motion", true)
+	await _frames(2)
+	_mouse_motion(Vector2(40.0, 0.0), rest)
+	_check(is_zero_approx(float(screen.call(&"key_hints_alpha"))) and _ring_range() == Vector2(0.0, 0.0), "under reduced motion the hints go at once")
+	await _key(KEY_SHIFT)
+	_check(is_equal_approx(float(screen.call(&"key_hints_alpha")), 1.0) and _ring_range() == Vector2(1.0, 1.0), "and come back at once")
+	_settings.call("set_reduced_motion", false)
+
+	# High contrast: the same, and the ring is the high-contrast ring.
+	_settings.call(&"set_high_contrast", true)
+	await _frames(3)
+	first.grab_focus()
+	await _frames(2)
+	var hc_layout: Array = _hint_layout()
+	var hc_ring: Color = UiStyle.color(&"focus.ring")
+	var focused_tab: Control = _find("Tab_mistakes") as Control
+	var tab_box: ChamferStyleBox = focused_tab.get_theme_stylebox(&"focus") as ChamferStyleBox
+	_check(_card_box(first).border_color.is_equal_approx(hc_ring) and _card_box(first).border_width == UiStyle.BORDER_FOCUS_HIGH_CONTRAST
+			and tab_box.border_color.is_equal_approx(hc_ring) and tab_box.border_width == UiStyle.BORDER_FOCUS_HIGH_CONTRAST,
+			"in high contrast the focus ring is the high-contrast ring at full strength")
+	_mouse_motion(Vector2(40.0, 0.0), rest)
+	_step(fast * 1.1)
+	await _frames(3)
+	_check(is_zero_approx(float(screen.call(&"key_hints_alpha"))) and _ring_range() == Vector2(0.0, 0.0) and _hint_layout() == hc_layout,
+			"in high contrast the hints dissolve the same way, with no layout change")
+	# A setting changed in pointer mode must not bring the rings back.
+	_settings.call(&"set_font_scale", 1.25)
+	await _frames(3)
+	_check(_ring_range() == Vector2(0.0, 0.0) and not _card_box(first).border_color.is_equal_approx(hc_ring), "a restyle in pointer mode keeps the rings hidden")
+	_settings.call(&"set_font_scale", 1.0)
+	await _frames(3)
+	await _key(KEY_SHIFT)
+	_check(_ring_range() == Vector2(1.0, 1.0) and _card_box(first).border_color.is_equal_approx(hc_ring) and _hint_layout() == hc_layout,
+			"and a key brings the high-contrast ring back")
+	_settings.call(&"set_high_contrast", false)
+	_settings.call("set_reduced_motion", true)
+	screen.set_process(true)
+	await _frames(3)
 
 
 ## The cards of the open result screen (the mistakes, then the pattern).
@@ -656,7 +1113,10 @@ func _test_cards() -> void:
 	_announced = ""
 	await _click(first)
 	_check(bool(screen.call(&"is_card_open", first)) and tip.is_visible_in_tree() and tip.text.begins_with("Try: "), "a click opens the card and shows the advice%s" % where)
-	_check(first.size.y > closed_height + 1.0, "the open card is taller (%.0f, closed %.0f)%s" % [first.size.y, closed_height, where])
+	var what: Label = first.find_child("What", true, false) as Label
+	_check(what != null and not what.is_visible_in_tree() and bool(screen.call(&"card_face_open", first)),
+			"the back face shows the advice in place of what happened%s" % where)
+	_check(first.size.y >= 43.5 and first.scale == Vector2.ONE, "the turned card is at full size (%.0f px, scale %s)%s" % [first.size.y, str(first.scale), where])
 	_check(_cue_text(first).begins_with("Hide what to try"), "the open card shows the reverse cue ('%s')" % _cue_text(first))
 	_check(_announced.contains(tip.text), "opening announces the advice ('%s')" % _announced)
 	var open_text: String = str(first.accessibility_description)
@@ -702,19 +1162,14 @@ func _test_cards() -> void:
 	else:
 		print("  note  level 1's failure has one card with advice: the second-card checks are skipped")
 
-	# Without reduced motion the advice fades in (it starts transparent: no
-	# flash) and ends fully shown; with it, it is there at once.
+	# Under reduced motion the face changes at once (the flip itself:
+	# _test_card_flip()).
 	screen.call(&"set_card_open", first, false, false)
+	_check(not bool(screen.call(&"card_face_open", first)) and not bool(screen.call(&"is_card_flipping", first)) and not tip.visible,
+			"under reduced motion the front face is back at once")
 	screen.call(&"set_card_open", first, true, false)
-	_check(is_equal_approx(tip.modulate.a, 1.0), "under reduced motion the advice shows at once")
-	_settings.call("set_reduced_motion", false)
-	screen.call(&"set_card_open", first, false, false)
-	screen.call(&"set_card_open", first, true, false)
-	_check(tip.visible and tip.modulate.a < 0.5, "otherwise the advice starts a fade (alpha %.2f)" % tip.modulate.a)
-	await create_timer(0.4).timeout
-	_check(is_equal_approx(tip.modulate.a, 1.0), "and the fade ends fully shown (alpha %.2f)" % tip.modulate.a)
-	_settings.call("set_reduced_motion", true)
-	await _frames(2)
+	_check(bool(screen.call(&"card_face_open", first)) and not bool(screen.call(&"is_card_flipping", first)) and tip.visible and first.scale == Vector2.ONE,
+			"under reduced motion the advice shows at once, with no motion")
 
 	# Every card open: the page scrolls on its own, the screen still fits.
 	await _open_all_cards()

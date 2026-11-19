@@ -325,6 +325,9 @@ const BORDER_CONTROL: int = 2
 const BORDER_FOCUS: int = 3
 const BORDER_FOCUS_HIGH_CONTRAST: int = 4
 const FOCUS_GAP: int = 2
+## The cut corners of a card's back face (panel_box(&"row_back")): top right
+## and bottom left, where a front face cuts all four.
+const ROW_BACK_CORNERS: int = ChamferStyleBox.CORNER_TOP_RIGHT | ChamferStyleBox.CORNER_BOTTOM_LEFT
 
 const MOTION_FAST: float = 0.12
 const MOTION_BASE: float = 0.18
@@ -891,7 +894,12 @@ static func button_font_colors(kind: StringName = &"button") -> Dictionary:
 ## Panel StyleBox. `kind`: &"panel" (menus, dialogs; padding 24/20),
 ## &"rail" (HUD; padding 16), &"rail_compact" (the HUD in the compact
 ## layout: COMPACT_RAIL_PAD / COMPACT_RAIL_PAD_Y, CUT_M), &"row", &"row_active" (a focused/selected row:
-## focus.ring edge), &"note" (accent edge), &"inset" (a dark socket),
+## focus.ring edge), &"row_back" / &"row_back_active" (the back face of a
+## card that flips, the result screen's "What went wrong" cards: the same
+## fills, padding and edge colours as the row kinds, so nothing moves and the
+## contrast is the same, but a heavier edge and only ROW_BACK_CORNERS cut,
+## larger: a different shape, not a different colour), &"note" (accent
+## edge), &"inset" (a dark socket),
 ## &"chip" (wave chips, tags), &"keycap", &"tooltip", &"clear".
 static func panel_box(kind: StringName = &"panel") -> ChamferStyleBox:
 	var hc: bool = high_contrast()
@@ -909,6 +917,10 @@ static func panel_box(kind: StringName = &"panel") -> ChamferStyleBox:
 			return box(color(&"surface.panel"), control_edge, subtle_width, CUT_M, float(SPACE_4), 10.0)
 		&"row_active":
 			return box(color(&"surface.raised"), color(&"focus.ring"), BORDER_FOCUS_HIGH_CONTRAST if hc else BORDER_FOCUS, CUT_M, float(SPACE_4), 10.0)
+		&"row_back":
+			return box(color(&"surface.panel"), control_edge, BORDER_FOCUS if hc else BORDER_CONTROL, CUT_L, float(SPACE_4), 10.0, ROW_BACK_CORNERS)
+		&"row_back_active":
+			return box(color(&"surface.raised"), color(&"focus.ring"), BORDER_FOCUS_HIGH_CONTRAST if hc else BORDER_FOCUS, CUT_L, float(SPACE_4), 10.0, ROW_BACK_CORNERS)
 		&"note":
 			return box(color(&"surface.panel"), color(&"accent"), BORDER_CONTROL, CUT_M, 14.0, 10.0)
 		&"inset":
