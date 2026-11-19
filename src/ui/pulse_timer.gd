@@ -49,11 +49,16 @@ extends Control
 ##
 ## Not focusable (the WaveIndicator above the score carries the same facts in
 ## its accessible text). mouse_filter IGNORE. Sizes follow the font scale;
-## call apply_theme() after a settings change.
+## call apply_theme() after a settings change. Every text is in the active
+## language (I18n, spec 15.22); the compact minimum width is measured on the
+## translated sample lines. Right to left (is_layout_rtl(), Hebrew) the line
+## is mirrored: the ring / stopwatch leads at the right edge, the bar fills
+## from the right.
 
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const WaveClock := preload("res://src/systems/wave_clock.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
 ## Text size of the full form, quiet or counting down.
 const SMALL_FONT: int = 13
@@ -143,26 +148,26 @@ func main_text() -> String:
 	if is_auto():
 		match clock.phase:
 			WaveClock.PHASE_BREAK:
-				text = "Next wave in %d" % maxi(1, clock.break_seconds_left())
+				text = I18n.t("Next wave in %d") % maxi(1, clock.break_seconds_left())
 			WaveClock.PHASE_PLAN:
 				if is_warning():
-					text = "Pulse in %s!" % WaveClock.clock_text(float(clock.seconds_left()))
+					text = I18n.t("Pulse in %s!") % WaveClock.clock_text(float(clock.seconds_left()))
 				else:
-					text = "Auto-pulse in %s" % WaveClock.clock_text(float(clock.seconds_left()))
+					text = I18n.t("Auto-pulse in %s") % WaveClock.clock_text(float(clock.seconds_left()))
 			WaveClock.PHASE_REPLAY:
-				text = "Pulse running"
+				text = I18n.t("Pulse running")
 			_:
-				text = "Auto-pulse %s" % WaveClock.clock_text(clock.limit)
+				text = I18n.t("Auto-pulse %s") % WaveClock.clock_text(clock.limit)
 	else:
 		match clock.phase:
 			WaveClock.PHASE_REPLAY:
-				text = "Replay %s" % WaveClock.clock_text(clock.replay_elapsed)
+				text = I18n.t("Replay %s") % WaveClock.clock_text(clock.replay_elapsed)
 			WaveClock.PHASE_ENDED:
-				text = "Time %s" % WaveClock.clock_text(float(clock.totals()["total"]))
+				text = I18n.t("Time %s") % WaveClock.clock_text(float(clock.totals()["total"]))
 			_:
-				text = "Planning %s" % WaveClock.clock_text(clock.plan_elapsed)
+				text = I18n.t("Planning %s") % WaveClock.clock_text(clock.plan_elapsed)
 	if clock.held and clock.phase != WaveClock.PHASE_ENDED:
-		text += " (paused)"
+		text = I18n.t("%s (paused)") % text
 	return text
 
 
@@ -212,11 +217,22 @@ func _small_px() -> int:
 	return ThemePalette.font_size(SMALL_FONT)
 
 
-## The widest lines of the compact form (its minimum width fits them all).
+## The widest lines of the compact form (its minimum width fits them all),
+## in English; compact_samples() gives them in the active language.
 const COMPACT_SAMPLES: Array[String] = [
 	"Auto-pulse in 0:00 (paused)", "Next wave in 9 (paused)",
 	"Planning 00:00 (paused)", "Replay 00:00 (paused)", "Time 00:00",
 ]
+
+
+## COMPACT_SAMPLES in the active language (the same templates as main_text()).
+static func compact_samples() -> Array[String]:
+	var paused: String = I18n.t("%s (paused)")
+	return [
+		paused % (I18n.t("Auto-pulse in %s") % "0:00"), paused % (I18n.t("Next wave in %d") % 9),
+		paused % (I18n.t("Planning %s") % "00:00"), paused % (I18n.t("Replay %s") % "00:00"),
+		I18n.t("Time %s") % "00:00",
+	]
 
 
 ## The width the compact form needs at the current font scale.
@@ -224,7 +240,7 @@ func compact_width() -> float:
 	var face: Font = ThemePalette.font()
 	var small: int = _compact_px()
 	var widest: float = 0.0
-	for sample: String in COMPACT_SAMPLES:
+	for sample: String in compact_samples():
 		widest = maxf(widest, face.get_string_size(sample, HORIZONTAL_ALIGNMENT_LEFT, -1.0, small).x)
 	return ceilf(_compact_lead() + 8.0 + widest + 2.0)
 
@@ -308,6 +324,13 @@ func _line_layout(px: int, lead: float, sub: String) -> Dictionary:
 	var bar: Rect2 = Rect2()
 	if bar_on:
 		bar = Rect2(x, size.y - BAR_HEIGHT, maxf(10.0, size.x - x - 2.0), BAR_HEIGHT)
+	if is_layout_rtl():
+		# Right to left (Hebrew): the ring leads at the right edge.
+		text_rect.position.x = size.x - text_rect.end.x
+		if sub_rect.has_area():
+			sub_rect.position.x = size.x - sub_rect.end.x
+		if bar.has_area():
+			bar.position.x = size.x - bar.end.x
 	return {"text": text_rect, "sub": shown_sub, "sub_rect": sub_rect, "bar": bar}
 
 
@@ -345,7 +368,7 @@ func text_rect() -> Rect2:
 
 ## "Standard timer", "Long timer", ... for the current timer setting.
 func _setting_label() -> String:
-	return "%s timer" % String(WaveClock.TIMER_LABELS.get(clock.timer_mode, "Standard"))
+	return I18n.t("%s timer") % WaveClock.timer_label(clock.timer_mode)
 
 
 ## Width of the ring slot of the full form (the ring is as tall as the line).
@@ -365,7 +388,7 @@ func _draw_line(px: int, lead: float, ring: float, sub: String) -> void:
 	var warn: bool = is_warning()
 	var auto: bool = is_auto()
 	var color: Color = (ThemePalette.danger() if warn else ThemePalette.accent()) if auto else ThemePalette.text_dim()
-	var center: Vector2 = Vector2(lead * 0.5, size.y * 0.5)
+	var center: Vector2 = Vector2(size.x - lead * 0.5 if is_layout_rtl() else lead * 0.5, size.y * 0.5)
 	if auto and not uses_bar():
 		var radius: float = ring * 0.5 - 2.0
 		var width: float = maxf(2.5, radius * 0.2) * (1.5 if warn else 1.0)
@@ -384,7 +407,7 @@ func _draw_line(px: int, lead: float, ring: float, sub: String) -> void:
 	var rect: Rect2 = layout["text"] as Rect2
 	var ink: Color = ThemePalette.danger() if warn else (ThemePalette.text() if auto else ThemePalette.text_dim())
 	var base: float = rect.position.y + face.get_ascent(px)
-	draw_string(face, Vector2(rect.position.x, base), main_text(), HORIZONTAL_ALIGNMENT_LEFT, size.x - rect.position.x, px, ink)
+	draw_string(face, Vector2(rect.position.x, base), main_text(), HORIZONTAL_ALIGNMENT_LEFT, maxf(1.0, size.x - rect.position.x), px, ink)
 	_log_text(face, main_text(), Vector2(rect.position.x, base), px)
 	var shown_sub: String = String(layout["sub"])
 	if not shown_sub.is_empty():
@@ -419,7 +442,9 @@ func _draw_bar(bar: Rect2, color: Color) -> void:
 		draw_log.append({"kind": "bar_track", "rect": track, "color": UiStyle.color(&"signal.off")})
 	var fraction: float = shown_fraction()
 	if fraction > 0.0:
-		draw_rect(Rect2(track.position, Vector2(track.size.x * fraction, track.size.y)), color, true)
+		var filled: float = track.size.x * fraction
+		var start: float = track.end.x - filled if is_layout_rtl() else track.position.x
+		draw_rect(Rect2(start, track.position.y, filled, track.size.y), color, true)
 
 
 ## Test hook: logs one drawn string (see the header).
@@ -435,9 +460,14 @@ func _draw_quiet() -> void:
 	var px: int = _small_px()
 	var icon: float = float(px) * 1.1
 	var mid: float = size.y * 0.5
-	_draw_stopwatch(Vector2(icon * 0.5 + 1.0, mid + 1.0), icon * 0.42, ThemePalette.text_dim())
+	# Right to left (Hebrew) the stopwatch leads at the right edge and the
+	# text ends left of it.
+	var rtl: bool = is_layout_rtl()
+	var icon_x: float = size.x - icon * 0.5 - 1.0 if rtl else icon * 0.5 + 1.0
+	_draw_stopwatch(Vector2(icon_x, mid + 1.0), icon * 0.42, ThemePalette.text_dim())
 	var base: float = mid + (face.get_ascent(px) - face.get_descent(px)) * 0.5
-	draw_string(face, Vector2(icon + 8.0, base), main_text(), HORIZONTAL_ALIGNMENT_LEFT, size.x - icon - 8.0, px, ThemePalette.text_dim())
+	draw_string(face, Vector2(0.0 if rtl else icon + 8.0, base), main_text(),
+		HORIZONTAL_ALIGNMENT_RIGHT if rtl else HORIZONTAL_ALIGNMENT_LEFT, maxf(1.0, size.x - icon - 8.0), px, ThemePalette.text_dim())
 
 
 ## The pulse pictogram (three rising waves), or a warning triangle with "!".

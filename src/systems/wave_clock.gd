@@ -53,6 +53,7 @@ extends RefCounted
 ## with less than RESUME_GRACE seconds left.
 
 const Self := preload("res://src/systems/wave_clock.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
 const PHASE_IDLE: StringName = &"idle"
 const PHASE_BREAK: StringName = &"break"
@@ -78,7 +79,7 @@ const TIMER_FACTORS: Dictionary = {
 	&"very_long": 4.0,
 	&"off": 0.0,
 }
-## Menu labels per setting.
+## Menu labels per setting (English; show them through timer_label()).
 const TIMER_LABELS: Dictionary = {
 	&"standard": "Standard",
 	&"long": "Long (x2)",
@@ -437,8 +438,16 @@ static func clean_summary(value: Variant) -> Dictionary:
 
 
 # ----------------------------------------------------------------------------
-# Texts
+# Texts (in the active language, I18n, spec 15.22)
 # ----------------------------------------------------------------------------
+
+## The menu label of a timer setting ("Long (x2)"), translated; an unknown
+## mode gives the Standard label.
+static func timer_label(mode: StringName) -> String:
+	if TIMER_LABELS.has(mode):
+		return I18n.t(str(TIMER_LABELS[mode]))
+	return I18n.t(str(TIMER_LABELS[TIMER_STANDARD]))
+
 
 ## "0:07", "1:05", "12:30": whole seconds, rounded down.
 static func clock_text(seconds: float) -> String:
@@ -453,9 +462,9 @@ static func spoken_time(seconds: float) -> String:
 	var rest: int = whole % 60
 	var parts: PackedStringArray = PackedStringArray()
 	if minutes > 0:
-		parts.append("%d minute%s" % [minutes, "" if minutes == 1 else "s"])
+		parts.append(I18n.tn("%d minute", "%d minutes", minutes) % minutes)
 	if rest > 0 or minutes == 0:
-		parts.append("%d second%s" % [rest, "" if rest == 1 else "s"])
+		parts.append(I18n.tn("%d second", "%d seconds", rest) % rest)
 	return " ".join(parts)
 
 
@@ -464,9 +473,9 @@ static func spoken_time(seconds: float) -> String:
 static func wave_text(entry: Dictionary) -> String:
 	var plan: float = _number(entry, "plan", 0.0)
 	var replay: float = _number(entry, "replay", 0.0)
-	var text: String = "%s planning + %s replay = %s" % [clock_text(plan), clock_text(replay), clock_text(plan + replay)]
+	var text: String = I18n.t("%s planning + %s replay = %s") % [clock_text(plan), clock_text(replay), clock_text(plan + replay)]
 	if bool(entry.get("auto", false)):
-		text += " (auto-pulse)"
+		text = I18n.t("%s (auto-pulse)") % text
 	return text
 
 
@@ -478,12 +487,12 @@ static func banner_line(p_summary: Dictionary, with_wave: bool = true) -> String
 	if waves.is_empty() or not (waves[waves.size() - 1] is Dictionary):
 		return ""
 	var last: Dictionary = waves[waves.size() - 1]
-	var text: String = "%s planning + %s replay" % [clock_text(_number(last, "plan", 0.0)), clock_text(_number(last, "replay", 0.0))]
+	var text: String = I18n.t("%s planning + %s replay") % [clock_text(_number(last, "plan", 0.0)), clock_text(_number(last, "replay", 0.0))]
 	if with_wave:
-		text = "Wave %d: %s" % [int(_number(last, "wave", float(waves.size()))), text]
+		text = I18n.t("Wave %d: %s") % [int(_number(last, "wave", float(waves.size()))), text]
 	if bool(last.get("auto", false)):
-		text += " (auto)"
-	return "%s.  Total %s" % [text, clock_text(_number(p_summary, "total", 0.0))]
+		text = I18n.t("%s (auto)") % text
+	return I18n.t("%s.  Total %s") % [text, clock_text(_number(p_summary, "total", 0.0))]
 
 
 ## The same for screen readers: "Wave 2 took 16 seconds: 12 planning,
@@ -495,9 +504,12 @@ static func spoken_wave(p_summary: Dictionary) -> String:
 	var last: Dictionary = waves[waves.size() - 1]
 	var plan: float = _number(last, "plan", 0.0)
 	var replay: float = _number(last, "replay", 0.0)
-	return "Wave %d took %s: %s planning, %s replay%s. Total so far %s." % [
+	var template: String = I18n.t("Wave %d took %s: %s planning, %s replay. Total so far %s.")
+	if bool(last.get("auto", false)):
+		template = I18n.t("Wave %d took %s: %s planning, %s replay, fired by the auto-pulse. Total so far %s.")
+	return template % [
 		int(_number(last, "wave", float(waves.size()))), spoken_time(plan + replay), spoken_time(plan), spoken_time(replay),
-		", fired by the auto-pulse" if bool(last.get("auto", false)) else "", spoken_time(_number(p_summary, "total", 0.0))]
+		spoken_time(_number(p_summary, "total", 0.0))]
 
 
 ## [label, value] rows for the result screen: one per wave, then the total.
@@ -510,8 +522,8 @@ static func result_rows(p_summary: Dictionary) -> Array[PackedStringArray]:
 	for entry: Variant in waves:
 		if entry is Dictionary:
 			var data: Dictionary = entry
-			rows.append(PackedStringArray(["Wave %d" % int(_number(data, "wave", float(rows.size() + 1))), wave_text(data)]))
-	rows.append(PackedStringArray(["Total time", "%s (planning %s, replay %s)" % [
+			rows.append(PackedStringArray([I18n.t("Wave %d") % int(_number(data, "wave", float(rows.size() + 1))), wave_text(data)]))
+	rows.append(PackedStringArray([I18n.t("Total time"), I18n.t("%s (planning %s, replay %s)") % [
 		clock_text(_number(p_summary, "total", 0.0)), clock_text(_number(p_summary, "plan_total", 0.0)),
 		clock_text(_number(p_summary, "replay_total", 0.0))]]))
 	return rows

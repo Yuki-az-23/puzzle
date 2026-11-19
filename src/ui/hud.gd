@@ -96,9 +96,20 @@ extends Control
 ##   - in the compact layout with the timer LEFT of the Pulse button
 ##     (960x540 at font scale 1.0) that row is full, so they move into the
 ##     button row, before Settings (which stays the last control of the Tab
-##     order). The four text buttons of that row then use 6 px side padding
+##     order). They move there too whenever even their narrow form does not
+##     fit beside the Pulse button's planning label (a long translation at a
+##     large font scale, e.g. Polish "Impuls" at 960x540 and font scale 2.0). The four text buttons of that row then use 6 px side padding
 ##     and the row 4 px gaps (_tighten_button_row()), so it stays one row.
 ##   A focused rewind button keeps the focus when it moves between rows.
+##
+## REPLAY LABEL (_place_rewind())
+##   During the replay the Pulse button says "Skip" with the Space keycap.
+##   When that does not fit the button's room in its row (960x540 at font
+##   scale 2.0, in English too), the keycap is left out of the visible label;
+##   the tooltip and the accessible description still name the keys
+##   ("Shortcut: ..."). When even "Skip" alone does not fit beside the rewind
+##   buttons (compact layout), they move into the button row while the
+##   replay runs, as they do for planning, and come back after it.
 ##
 ## SYNTH CONSOLE LOOK (visual style spec, direction C; spec 15.15)
 ##   The panel is the rail: UiStyle.panel_box(&"rail") (near-black, chamfered
@@ -119,6 +130,14 @@ extends Control
 ## Backspace."). refresh_key_hints() reads them from KeyBindings. It runs
 ## when the HUD is built and whenever the mode changes; call it after the
 ## bindings change.
+##
+## Languages (spec 15.22): every text the HUD writes is in the active
+## language (I18n). Texts handed in (the level and world name, the status
+## line, the hint note) are shown as given, so the caller translates them.
+## The rail's column follows the language: right to left (Hebrew) its rows
+## mirror, and the drawn rows mirror with them (the ZoneProgress rows,
+## _row_x(); the wave indicator, combo goals, stars and pulse timer each
+## mirror their own drawing). The operator tray stays left to right.
 
 signal pulse_pressed()
 signal hint_pressed()
@@ -149,6 +168,8 @@ const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const AriaSupport := preload("res://src/ui/aria_support.gd")
 const RewindControl := preload("res://src/ui/rewind_control.gd")
 const RewindStamina := preload("res://src/systems/rewind_stamina.gd")
+const LanguagePicker := preload("res://src/ui/language_picker.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
 ## Plan phase: everything enabled, the main button says "Pulse".
 const MODE_PLAN: StringName = &"plan"
@@ -196,6 +217,8 @@ var hint_button: Button = null
 var restart_button: Button = null
 var menu_button: Button = null
 var settings_button: Button = null
+## The language button right of the level title and the score (spec 15.22).
+var language_picker: LanguagePicker = null
 var rotate_button: Button = null
 var remove_button: Button = null
 ## Shows / hides the mistake markers; hidden when the board has none.
@@ -206,6 +229,8 @@ var rewind_control: RewindControl = null
 var _panel: PanelContainer = null
 var _column: VBoxContainer = null
 var _info: VBoxContainer = null
+## The level title and the score, beside the language button (_build()).
+var _title_column: VBoxContainer = null
 var _info_scroll: ScrollContainer = null
 var _edit_row: HFlowContainer = null
 var _button_row: HFlowContainer = null
@@ -216,6 +241,16 @@ var _pulse_row: BoxContainer = null
 var _pulse_line: HBoxContainer = null
 ## True while the button row's text buttons use TIGHT_PAD.
 var _buttons_tight: bool = false
+## The Pulse button's minimum width with its planning label ("Pulse" and its
+## keycap), measured by _pulse_button_widest().
+var _pulse_planning_width: float = 0.0
+## The Pulse button's minimum width with its replay label: "Skip" and the
+## Space keycap, and "Skip" alone (_pulse_button_widest()).
+var _skip_full_width: float = 0.0
+var _skip_bare_width: float = 0.0
+## True when the replay label leaves out its keycap because "Skip" and the
+## Space keycap do not fit the Pulse button's room (_place_rewind()).
+var _skip_bare: bool = false
 var _compact: bool = false
 ## The breathing halo around the Pulse button (drawn by _draw_pulse_glow()).
 var _pulse_glow: ChamferStyleBox = null
@@ -310,12 +345,12 @@ func is_compact() -> bool:
 ## title and the world name; the tooltip says the line's uncut text and the
 ## world name (level_tooltip()).
 func set_level_title(number: int, level_name: String, world_name: String = "") -> void:
-	var title: String = LEVEL_PREFIX_FULL % [number, level_name]
+	var title: String = I18n.t(LEVEL_PREFIX_FULL) % [number, level_name]
 	_level_number = number
 	_level_name = level_name
 	_world_name = world_name
 	_level_label.text = title
-	_level_label.accessibility_name = title if world_name.is_empty() else "%s. World: %s." % [title, world_name]
+	_level_label.accessibility_name = title if world_name.is_empty() else I18n.t("%s. World: %s.") % [title, world_name]
 	_level_label.tooltip_text = level_tooltip(title, world_name)
 	_fit_level_title()
 
@@ -331,12 +366,12 @@ static func level_tooltip(shown: String, world_name: String) -> String:
 ## `font` at `px`, else "Lv N: name" (the label then cuts it with "..." if it
 ## is still too long). Pure.
 static func short_level_title(number: int, level_name: String, font: Font, px: int, width: float) -> String:
-	var full: String = LEVEL_PREFIX_FULL % [number, level_name]
+	var full: String = I18n.t(LEVEL_PREFIX_FULL) % [number, level_name]
 	if font == null or width <= 0.0:
 		return full
 	if font.get_string_size(full, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x <= width + 0.5:
 		return full
-	return LEVEL_PREFIX_SHORT % [number, level_name]
+	return I18n.t(LEVEL_PREFIX_SHORT) % [number, level_name]
 
 
 ## Picks the level line's full or short form for its current width and font.
@@ -376,8 +411,8 @@ func set_zones(progress: Array[Dictionary]) -> void:
 	var parts: PackedStringArray = PackedStringArray()
 	for zone: Dictionary in _zones:
 		parts.append(_zone_text(zone))
-	_zones_box.accessibility_name = "Collectors: %s." % "; ".join(parts)
-	_zones_box.accessibility_description = "Density that each collector still needs to win the level."
+	_zones_box.accessibility_name = I18n.t("Collectors: %s.") % "; ".join(parts)
+	_zones_box.accessibility_description = I18n.t("Density that each collector still needs to win the level.")
 	for child: Node in _zones_box.get_children():
 		if child is Control:
 			(child as Control).queue_redraw()
@@ -392,6 +427,12 @@ func set_status(text: String, is_error: bool = false) -> void:
 	_status_label.tooltip_text = text
 	_status_label.theme_type_variation = UiStyle.LABEL_STATUS_ERROR if is_error else UiStyle.LABEL_STATUS
 	_fit_status_lines()
+
+
+## True while the language button's popup of flags is open; the WavePacer
+## holds the wave clock meanwhile (spec 15.14, 15.22).
+func language_popup_open() -> bool:
+	return language_picker != null and is_instance_valid(language_picker) and language_picker.popup_open()
 
 
 ## MODE_PLAN, MODE_REPLAY or MODE_LOCKED.
@@ -420,36 +461,43 @@ func refresh_key_hints() -> void:
 	var tooltips: Dictionary[Button, String] = {}
 	if _mode == MODE_REPLAY:
 		# Confirm (Space, Enter) and the pulse key both skip.
-		pulse_button.text = "Skip"
-		Keycap.set_button_key(pulse_button, KeyBindings.display_label(KEY_SPACE), PULSE_CAP)
-		pulse_button.accessibility_name = "Skip the cascade animation"
-		pulse_button.accessibility_description = "Finishes the replay of this turn at once.%s" % shortcut_text(KeyBindings.ACCEPT)
-		tooltips[pulse_button] = "Finishes the replay of this turn at once.%s" % shortcut_tokens(KeyBindings.ACCEPT)
+		pulse_button.text = I18n.t("Skip")
+		Keycap.set_button_key(pulse_button, "" if _skip_bare else KeyBindings.display_label(KEY_SPACE), PULSE_CAP)
+		pulse_button.accessibility_name = I18n.t("Skip the cascade animation")
+		var skip_text: String = I18n.t("Finishes the replay of this turn at once.")
+		pulse_button.accessibility_description = skip_text + shortcut_text(KeyBindings.ACCEPT)
+		tooltips[pulse_button] = skip_text + shortcut_tokens(KeyBindings.ACCEPT)
 	else:
-		pulse_button.text = "Pulse"
+		pulse_button.text = I18n.t("Pulse")
 		Keycap.set_button_key(pulse_button, KeyBindings.label(KeyBindings.PULSE), PULSE_CAP)
-		pulse_button.accessibility_name = "Start pulse"
-		pulse_button.accessibility_description = "Emits the wave and runs the cascade for this turn.%s" % shortcut_text(KeyBindings.PULSE)
-		tooltips[pulse_button] = "Emits the wave and runs the cascade for this turn.%s" % shortcut_tokens(KeyBindings.PULSE)
-	rotate_button.text = "Rotate"
+		pulse_button.accessibility_name = I18n.t("Start pulse")
+		var pulse_text: String = I18n.t("Emits the wave and runs the cascade for this turn.")
+		pulse_button.accessibility_description = pulse_text + shortcut_text(KeyBindings.PULSE)
+		tooltips[pulse_button] = pulse_text + shortcut_tokens(KeyBindings.PULSE)
+	rotate_button.text = I18n.t("Rotate")
 	Keycap.set_button_key(rotate_button, KeyBindings.label(KeyBindings.ROTATE), RAIL_CAP)
-	rotate_button.accessibility_description = "Turns the selected operator clockwise.%s" % shortcut_text(KeyBindings.ROTATE)
-	tooltips[rotate_button] = "Turns the selected operator clockwise.%s" % shortcut_tokens(KeyBindings.ROTATE)
-	remove_button.text = "Remove"
+	var rotate_text: String = I18n.t("Turns the selected operator clockwise.")
+	rotate_button.accessibility_description = rotate_text + shortcut_text(KeyBindings.ROTATE)
+	tooltips[rotate_button] = rotate_text + shortcut_tokens(KeyBindings.ROTATE)
+	remove_button.text = I18n.t("Remove")
 	Keycap.set_button_key(remove_button, KeyBindings.label(KeyBindings.REMOVE), RAIL_CAP)
-	remove_button.accessibility_description = "Returns the selected operator to the tray.%s" % shortcut_text(KeyBindings.REMOVE)
-	tooltips[remove_button] = "Returns the selected operator to the tray.%s" % shortcut_tokens(KeyBindings.REMOVE)
-	hint_button.text = "Hint"
+	var remove_text: String = I18n.t("Returns the selected operator to the tray.")
+	remove_button.accessibility_description = remove_text + shortcut_text(KeyBindings.REMOVE)
+	tooltips[remove_button] = remove_text + shortcut_tokens(KeyBindings.REMOVE)
+	hint_button.text = I18n.t("Hint")
 	Keycap.set_button_key(hint_button, KeyBindings.label(KeyBindings.HINT), RAIL_CAP)
 	# The hint is drawn on the board (spec 15.17); the level's own hint text
 	# only reaches the screen reader, through set_hint_note().
 	var hint_note: String = "" if _hint_note.is_empty() else " %s" % _hint_note
-	hint_button.accessibility_description = "Shows a hint on the board; each press shows more. Hints are free.%s%s" % [shortcut_text(KeyBindings.HINT), hint_note]
-	tooltips[hint_button] = "Shows a hint on the board; each press shows more. Hints are free.%s" % shortcut_tokens(KeyBindings.HINT)
-	restart_button.accessibility_description = "Starts this level again.%s" % shortcut_text(KeyBindings.RESTART)
-	tooltips[restart_button] = "Starts this level again.%s" % shortcut_tokens(KeyBindings.RESTART)
-	menu_button.accessibility_description = "Back to the level select screen.%s" % shortcut_text(KeyBindings.BACK)
-	tooltips[menu_button] = "Back to the level select screen.%s" % shortcut_tokens(KeyBindings.BACK)
+	var hint_text: String = I18n.t("Shows a hint on the board; each press shows more. Hints are free.")
+	hint_button.accessibility_description = hint_text + shortcut_text(KeyBindings.HINT) + hint_note
+	tooltips[hint_button] = hint_text + shortcut_tokens(KeyBindings.HINT)
+	var restart_text: String = I18n.t("Starts this level again.")
+	restart_button.accessibility_description = restart_text + shortcut_text(KeyBindings.RESTART)
+	tooltips[restart_button] = restart_text + shortcut_tokens(KeyBindings.RESTART)
+	var menu_text: String = I18n.t("Back to the level select screen.")
+	menu_button.accessibility_description = menu_text + shortcut_text(KeyBindings.BACK)
+	tooltips[menu_button] = menu_text + shortcut_tokens(KeyBindings.BACK)
 	for button: Button in tooltips:
 		Keycap.set_tooltip(button, button.accessibility_description, tooltips[button])
 	operator_tray.refresh_key_hints()
@@ -489,13 +537,13 @@ static func with_key(text: String, key: String) -> String:
 ## when it has none.
 static func shortcut_text(action: StringName) -> String:
 	var keys: String = KeyBindings.keys_text(action)
-	return "" if keys.is_empty() else " Shortcut: %s." % keys
+	return "" if keys.is_empty() else " " + I18n.t("Shortcut: %s.") % keys
 
 
 ## shortcut_text() with a key token in place of the key names, for a
 ## tooltip that draws them as keycaps (Keycap.set_tooltip).
 static func shortcut_tokens(action: StringName) -> String:
-	return "" if KeyBindings.keys_text(action).is_empty() else " Shortcut: {keys:%s}." % action
+	return "" if KeyBindings.keys_text(action).is_empty() else " " + I18n.t("Shortcut: %s.") % ("{keys:%s}" % action)
 
 
 ## Enables Rotate / Remove (an operator is selected or under the cursor).
@@ -520,9 +568,9 @@ func mistakes_shown() -> bool:
 
 func _refresh_mistakes_button() -> void:
 	var shown: bool = mistakes_button.button_pressed
-	mistakes_button.text = "Hide mistakes" if shown else "Show mistakes"
-	mistakes_button.accessibility_name = "Mistake markers: %s" % ("shown" if shown else "hidden")
-	mistakes_button.accessibility_description = "Shows or hides the marks on the cells where your last attempt went wrong."
+	mistakes_button.text = I18n.t("Hide mistakes") if shown else I18n.t("Show mistakes")
+	mistakes_button.accessibility_name = I18n.t("Mistake markers: shown") if shown else I18n.t("Mistake markers: hidden")
+	mistakes_button.accessibility_description = I18n.t("Shows or hides the marks on the cells where your last attempt went wrong.")
 	mistakes_button.tooltip_text = mistakes_button.accessibility_description
 
 
@@ -595,6 +643,9 @@ func _build() -> void:
 	var column: VBoxContainer = VBoxContainer.new()
 	column.name = "Column"
 	column.add_theme_constant_override(&"separation", SEPARATION)
+	# The board is always left to right (game_board.gd); inside the rail,
+	# rows and text follow the language (Hebrew mirrors them, spec 15.22).
+	column.layout_direction = Control.LAYOUT_DIRECTION_APPLICATION_LOCALE
 	_panel.add_child(column)
 	_column = column
 
@@ -617,7 +668,7 @@ func _build() -> void:
 	scroll.resized.connect(_fit_status_lines)
 
 	_level_label = Label.new()
-	_level_label.text = "Level"
+	_level_label.text = I18n.t("Level")
 	_level_label.theme_type_variation = UiStyle.HEADER_LARGE
 	_level_label.name = "LevelLabel"
 	_level_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -625,11 +676,29 @@ func _build() -> void:
 	_level_label.clip_text = true
 	_level_label.mouse_filter = Control.MOUSE_FILTER_PASS
 	_level_label.resized.connect(_fit_level_title)
-	info.add_child(_level_label)
+	# The title row: the level title with the score under it and, at the
+	# right end, the language button (spec 15.22; it opens the six flags in a
+	# popup). The button sits beside both, so its 44 px target never makes
+	# the info block taller than the title and the score already are.
+	var title_row: HBoxContainer = HBoxContainer.new()
+	title_row.name = "TitleRow"
+	title_row.add_theme_constant_override(&"separation", ROW_GAP)
+	info.add_child(title_row)
+	var title_column: VBoxContainer = VBoxContainer.new()
+	title_column.name = "TitleColumn"
+	title_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_column.add_theme_constant_override(&"separation", SEPARATION)
+	title_row.add_child(title_column)
+	_title_column = title_column
+	title_column.add_child(_level_label)
+	language_picker = LanguagePicker.new()
+	language_picker.compact = true
+	language_picker.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	title_row.add_child(language_picker)
 
 	score_display = ScoreDisplay.new()
 	score_display.name = "ScoreDisplay"
-	info.add_child(score_display)
+	title_column.add_child(score_display)
 
 	combo_goals = ComboGoals.new()
 	combo_goals.name = "ComboGoals"
@@ -671,9 +740,11 @@ func _build() -> void:
 	# name for screen readers.
 	operator_tray = OperatorTray.new()
 	operator_tray.name = "OperatorTray"
-	operator_tray.accessibility_name = "Operators"
+	operator_tray.accessibility_name = I18n.t("Operators")
 	operator_tray.set_meta(AriaSupport.GROUP_META, true)
 	operator_tray.operator_chosen.connect(_on_operator_chosen)
+	# The operators keep their key order (1 to 4) in every language.
+	operator_tray.layout_direction = Control.LAYOUT_DIRECTION_LTR
 	column.add_child(operator_tray)
 
 	# Flow containers: the buttons wrap instead of widening the panel when a
@@ -685,12 +756,12 @@ func _build() -> void:
 	column.add_child(edit_row)
 	_edit_row = edit_row
 	# Key names in the labels and descriptions come from refresh_key_hints().
-	rotate_button = _rail_button("Rotate", "Rotate operator", "")
+	rotate_button = _rail_button(I18n.t("Rotate"), I18n.t("Rotate operator"), "")
 	rotate_button.name = "RotateButton"
 	rotate_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rotate_button.pressed.connect(_emit_pressed.bind(&"rotate_pressed"))
 	edit_row.add_child(rotate_button)
-	remove_button = _rail_button("Remove", "Remove operator", "")
+	remove_button = _rail_button(I18n.t("Remove"), I18n.t("Remove operator"), "")
 	remove_button.name = "RemoveButton"
 	remove_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	remove_button.pressed.connect(_emit_pressed.bind(&"remove_pressed"))
@@ -708,9 +779,9 @@ func _build() -> void:
 	_pulse_row.add_child(pulse_timer)
 
 	pulse_button = Keycap.KeyButton.new()
-	pulse_button.text = "Pulse"
+	pulse_button.text = I18n.t("Pulse")
 	pulse_button.focus_mode = Control.FOCUS_ALL
-	pulse_button.accessibility_name = "Start pulse"
+	pulse_button.accessibility_name = I18n.t("Start pulse")
 	pulse_button.name = "PulseButton"
 	pulse_button.theme_type_variation = UiStyle.BUTTON_PULSE
 	pulse_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -734,19 +805,19 @@ func _build() -> void:
 	button_row.add_theme_constant_override(&"v_separation", SEPARATION)
 	column.add_child(button_row)
 	_button_row = button_row
-	hint_button = _rail_button("Hint", "Hint", "")
+	hint_button = _rail_button(I18n.t("Hint"), I18n.t("Hint"), "")
 	hint_button.name = "HintButton"
 	hint_button.pressed.connect(_emit_pressed.bind(&"hint_pressed"))
-	restart_button = _rail_button("Restart", "Restart level", "")
+	restart_button = _rail_button(I18n.t("Restart"), I18n.t("Restart level"), "")
 	restart_button.name = "RestartButton"
 	restart_button.pressed.connect(_emit_pressed.bind(&"restart_pressed"))
-	menu_button = _rail_button("Menu", "Menu", "")
+	menu_button = _rail_button(I18n.t("Menu"), I18n.t("Menu"), "")
 	menu_button.name = "MenuButton"
 	menu_button.pressed.connect(_emit_pressed.bind(&"menu_pressed"))
-	settings_button = _rail_button("Settings", "Settings", "Opens the accessibility settings.")
+	settings_button = _rail_button(I18n.t("Settings"), I18n.t("Settings"), I18n.t("Opens the accessibility settings."))
 	settings_button.name = "SettingsButton"
 	settings_button.pressed.connect(_emit_pressed.bind(&"settings_pressed"))
-	mistakes_button = _rail_button("Hide mistakes", "Mistake markers", "")
+	mistakes_button = _rail_button(I18n.t("Hide mistakes"), I18n.t("Mistake markers"), "")
 	mistakes_button.name = "MistakesButton"
 	mistakes_button.toggle_mode = true
 	mistakes_button.button_pressed = true
@@ -835,9 +906,31 @@ func _fit_pulse_row(panel_width: float) -> void:
 ## Puts the rewind buttons where they cost no height (see REWIND in the
 ## header): left of the Pulse button, or, while the compact timer shares that
 ## row, in the button row before Settings. `inner` is the rail's inner width,
-## `pulse_width` the Pulse button's widest minimum width.
+## `pulse_width` the Pulse button's widest minimum width. Also picks the
+## replay label's form (REPLAY LABEL in the header): "Skip" with the Space
+## keycap when it fits the Pulse button's room, else "Skip" alone; and when
+## even that does not fit beside the rewind buttons, they move to the button
+## row while the replay runs.
 func _place_rewind(inner: float, pulse_width: float) -> void:
-	var in_buttons: bool = _compact and not _pulse_row.vertical
+	# Compact: the button row also when even the narrow form does not fit
+	# beside the Pulse button's planning label (a long translated "Pulse" and
+	# its keycap at a large font scale, spec 15.22). English always fits.
+	rewind_control.wide = false
+	var line_gap: float = float(_pulse_line.get_theme_constant(&"separation"))
+	var narrow: float = rewind_control.get_combined_minimum_size().x
+	var beside: bool = narrow + line_gap + _pulse_planning_width <= inner + 0.5
+	var in_buttons: bool = _compact and (not _pulse_row.vertical or not beside)
+	# The replay label: the room the Pulse button has in its row.
+	var room: float = inner if in_buttons else inner - narrow - line_gap
+	if not in_buttons and _compact and _mode == MODE_REPLAY and _skip_bare_width > room + 0.5:
+		in_buttons = true
+		room = inner
+	var bare: bool = _skip_full_width > room + 0.5
+	if bare != _skip_bare:
+		_skip_bare = bare
+		if _mode == MODE_REPLAY:
+			Keycap.set_button_key(pulse_button, "" if bare else KeyBindings.display_label(KEY_SPACE), PULSE_CAP)
+	pulse_width = maxf(_pulse_planning_width, _skip_bare_width if bare else _skip_full_width)
 	var home: Container = _button_row if in_buttons else _pulse_line
 	if rewind_control.get_parent() != home:
 		# Leaving the tree drops the focus: give it back after the move.
@@ -893,10 +986,20 @@ func _pulse_button_widest() -> float:
 	var widest: float = pulse_button.get_combined_minimum_size().x
 	var saved_text: String = pulse_button.text
 	var saved_key: String = Keycap.key_of(pulse_button)
-	for pair: Array in [["Pulse", KeyBindings.label(KeyBindings.PULSE)], ["Skip", KeyBindings.display_label(KEY_SPACE)]]:
-		pulse_button.text = pair[0]
-		Keycap.set_button_key(pulse_button, pair[1], PULSE_CAP)
-		widest = maxf(widest, pulse_button.get_combined_minimum_size().x)
+	var forms: Array[Array] = [
+		[I18n.t("Pulse"), KeyBindings.label(KeyBindings.PULSE)],
+		[I18n.t("Skip"), KeyBindings.display_label(KEY_SPACE)],
+		[I18n.t("Skip"), ""],
+	]
+	for index: int in forms.size():
+		pulse_button.text = forms[index][0]
+		Keycap.set_button_key(pulse_button, forms[index][1], PULSE_CAP)
+		var width: float = pulse_button.get_combined_minimum_size().x
+		widest = maxf(widest, width)
+		match index:
+			0: _pulse_planning_width = width
+			1: _skip_full_width = width
+			2: _skip_bare_width = width
 	pulse_button.text = saved_text
 	Keycap.set_button_key(pulse_button, saved_key, PULSE_CAP)
 	return widest
@@ -910,7 +1013,7 @@ func _apply_compact(compact: bool, force: bool = false) -> void:
 	_compact = compact
 	var gap: int = UiStyle.COMPACT_GAP if compact else SEPARATION
 	_panel.theme_type_variation = UiStyle.PANEL_RAIL_COMPACT if compact else UiStyle.PANEL_RAIL
-	for box: BoxContainer in [_column, _info, _pulse_row, _pulse_line]:
+	for box: BoxContainer in [_column, _info, _title_column, _pulse_row, _pulse_line]:
 		box.add_theme_constant_override(&"separation", gap)
 	for flow: HFlowContainer in [_edit_row, _button_row]:
 		flow.add_theme_constant_override(&"v_separation", gap)
@@ -1003,10 +1106,10 @@ func _zone_text(zone: Dictionary) -> String:
 	var names: PackedStringArray = PackedStringArray()
 	for type: int in accepts:
 		names.append(GameTypes.particle_type_name(type))
-	var accepts_text: String = "any type"
+	var accepts_text: String = I18n.t("any type")
 	if not names.is_empty() and names.size() < GameTypes.PARTICLE_TYPE_COUNT:
-		accepts_text = " and ".join(names)
-	return "collector %d for %s, %d of %d delivered" % [index + 1, accepts_text, delivered, required]
+		accepts_text = I18n.join_list(names)
+	return I18n.t("collector %d for %s, %d of %d delivered") % [index + 1, accepts_text, delivered, required]
 
 
 ## Segments of a collector's LED meter for `required` (one per particle up
@@ -1034,34 +1137,47 @@ func _draw_zone_row(row: Control, index: int) -> void:
 	var face: Font = UiStyle.mono_font(UiStyle.WEIGHT_MEDIUM)
 	var baseline: float = area.y * 0.5 + (face.get_ascent(font_size) - face.get_descent(font_size)) * 0.5
 	var x: float = 0.0
+	# Right to left (Hebrew) the row is mirrored (_row_x()).
+	var rtl: bool = row.is_layout_rtl()
 	# Collector number, then the accepted types as shapes.
-	var tag: String = "C%d" % (index + 1)
-	row.draw_string(face, Vector2(x, baseline), tag, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, ThemePalette.text_dim())
-	x += face.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x + 8.0
+	var tag: String = I18n.t("C%d") % (index + 1)
+	var tag_width: float = face.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x
+	row.draw_string(face, Vector2(_row_x(rtl, area.x, x, tag_width), baseline), tag, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, ThemePalette.text_dim())
+	x += tag_width + 8.0
 	var icon_radius: float = area.y * 0.3
 	if any_type:
-		row.draw_string(face, Vector2(x, baseline), "any", HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, ThemePalette.text())
-		x += face.get_string_size("any", HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x + 8.0
+		var any_text: String = I18n.t("any")
+		var any_width: float = face.get_string_size(any_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x
+		row.draw_string(face, Vector2(_row_x(rtl, area.x, x, any_width), baseline), any_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, ThemePalette.text())
+		x += any_width + 8.0
 	else:
 		for type: int in accepts:
-			Particle.draw_icon(row, Vector2(x + icon_radius, area.y * 0.5), icon_radius, type)
+			Particle.draw_icon(row, Vector2(_row_x(rtl, area.x, x, icon_radius * 2.0) + icon_radius, area.y * 0.5), icon_radius, type)
 			x += icon_radius * 2.0 + 6.0
 		x += 2.0
-	# Count on the right (mono), the LED meter in between.
+	# Count at the far end (mono), the LED meter in between.
 	var progress: String = "%d/%d" % [delivered, required]
 	var progress_width: float = face.get_string_size(progress, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x
 	var color: Color = ThemePalette.good() if met else ThemePalette.text()
-	row.draw_string(face, Vector2(area.x - progress_width, baseline), progress, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, color)
-	var meter: Rect2 = Rect2(x, area.y * 0.5 - 5.0, area.x - progress_width - 10.0 - x, 10.0)
+	row.draw_string(face, Vector2(_row_x(rtl, area.x, area.x - progress_width, progress_width), baseline), progress, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, color)
+	var meter_width: float = area.x - progress_width - 10.0 - x
+	var meter: Rect2 = Rect2(_row_x(rtl, area.x, x, meter_width), area.y * 0.5 - 5.0, meter_width, 10.0)
 	if meter.size.x > 8.0:
-		_draw_meter(row, meter, delivered, required, met)
+		_draw_meter(row, meter, delivered, required, met, rtl)
+
+
+## Where something `w` wide whose left edge is `left` in a left-to-right row
+## `row_width` wide is drawn: there, or mirrored right to left.
+static func _row_x(rtl: bool, row_width: float, left: float, w: float) -> float:
+	return row_width - left - w if rtl else left
 
 
 ## An LED segment meter in `rect`: a dark socket strip with one segment per
 ## particle (at most METER_MAX_SEGMENTS); lit segments use the signal colour
 ## (status.good once the collector is satisfied). Unlit segments keep a rim,
-## so the count of lit ones reads without colour.
-func _draw_meter(row: Control, rect: Rect2, delivered: int, required: int, met: bool) -> void:
+## so the count of lit ones reads without colour. `from_right` (right to
+## left) lights the segments from the right end.
+func _draw_meter(row: Control, rect: Rect2, delivered: int, required: int, met: bool, from_right: bool = false) -> void:
 	var segments: Vector2i = meter_segments(delivered, required)
 	UiStyle.panel_box(&"inset").draw(row.get_canvas_item(), rect)
 	var gap: float = 2.0
@@ -1070,12 +1186,16 @@ func _draw_meter(row: Control, rect: Rect2, delivered: int, required: int, met: 
 	if width < 1.5:
 		# Too narrow for segments: one bar.
 		var fraction: float = clampf(float(delivered) / float(maxi(1, required)), 0.0, 1.0)
-		row.draw_rect(Rect2(inner.position, Vector2(inner.size.x * fraction, inner.size.y)), UiStyle.color(&"status.good" if met else &"signal"), true)
+		var lit_width: float = inner.size.x * fraction
+		var start: float = inner.end.x - lit_width if from_right else inner.position.x
+		row.draw_rect(Rect2(start, inner.position.y, lit_width, inner.size.y), UiStyle.color(&"status.good" if met else &"signal"), true)
 		return
 	var lit_color: Color = UiStyle.color(&"status.good" if met else &"signal")
 	var off_color: Color = UiStyle.color(&"signal.off")
 	for k: int in segments.x:
-		var cell: Rect2 = Rect2(inner.position.x + float(k) * (width + gap), inner.position.y, width, inner.size.y)
+		var offset: float = float(k) * (width + gap)
+		var cell_x: float = inner.end.x - offset - width if from_right else inner.position.x + offset
+		var cell: Rect2 = Rect2(cell_x, inner.position.y, width, inner.size.y)
 		row.draw_rect(cell, lit_color if k < segments.y else off_color, true)
 
 

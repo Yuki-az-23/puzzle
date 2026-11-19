@@ -122,6 +122,33 @@ func test_key_label_is_never_empty() -> void:
 	assert_eq(KeyBindings.key_label(999999999 as Key), "Key 999999999")
 
 
+## Every key a player can bind or a layout can bring in has a name of the
+## game (KEY_NAMES / KEY_WORDS / the patterns), never the engine's English
+## one ("Exclam", "QuoteDbl", "VolumeUp", "Launch0") or a broken character.
+func test_key_label_never_uses_engine_names() -> void:
+	assert_eq(KeyBindings.key_label(KEY_AMPERSAND), "Ampersand")
+	assert_eq(KeyBindings.key_label(KEY_QUOTEDBL), "Quotation mark")
+	assert_eq(KeyBindings.key_label(KEY_SECTION), "Section sign")
+	assert_eq(KeyBindings.key_label(KEY_VOLUMEUP), "Volume up")
+	assert_eq(KeyBindings.key_label(KEY_LAUNCHB), "Launch key B")
+	assert_eq(KeyBindings.key_label(0x439 as Key), "й", "a letter of another alphabet is itself")
+	var codes: Array[int] = [KEY_YEN, KEY_SECTION]
+	for code: int in range(KEY_SPACE, KEY_ASCIITILDE + 1):
+		codes.append(code)
+	for code: int in range(KEY_SPECIAL, KEY_SPECIAL + 512):
+		codes.append(code)
+	for code: int in codes:
+		if not KeyBindings.is_key_code(code):
+			continue
+		var label: String = KeyBindings.key_label(code as Key)
+		var engine: String = OS.get_keycode_string(code)
+		var own: bool = KeyBindings.KEY_NAMES.has(code) or KeyBindings.KEY_WORDS.has(code)
+		if engine.length() > 1 and not own and not label.begins_with("Keypad ") \
+				and not label.begins_with("Launch key ") and not (label.length() <= 3 and label == engine):
+			fail("%d is shown with the engine's name %s" % [code, label])
+		assert_false(label.contains("\ufffd"), "label of %d" % code)
+
+
 func test_key_codes() -> void:
 	for code: int in [KEY_W, KEY_1, KEY_SPACE, KEY_COMMA, KEY_F5, KEY_DELETE, KEY_KP_9, KEY_UP]:
 		assert_true(KeyBindings.is_key_code(code), KeyBindings.key_label(code as Key))

@@ -3,7 +3,7 @@ extends Control
 ## that appear one after another, in step with the demonstration next to them.
 ##
 ##     const TutorialCaption := preload("res://src/ui/tutorial_caption.gd")
-##     caption.set_words(step.words)
+##     caption.set_words(step.shown_words())   # in the active language
 ##     caption.start(false)          # part 1 appears word by word
 ##     caption.reveal_segment(1)     # part 2 (after "|"), when the cue happens
 ##
@@ -14,6 +14,13 @@ extends Control
 ## - A key token ("{key:rotate_operator}") is drawn as a key cap holding the
 ##   key as it is bound right now, in the shared keycap look (Keycap.draw_cap()).
 ## With `instant` (reduced motion) every word is simply there.
+##
+## Parts: the part after "|" follows the first after one space when the
+## whole caption fits on one line; when it has to wrap anyway, it starts on
+## a line of its own.
+## Right to left (is_layout_rtl(), Hebrew): the words run from the right,
+## the picture of an emphasised word sits on its right (in front of it) and
+## its line grows from the right; the texts are shaped right to left.
 ##
 ## The control wraps its words to its own width and reports the height it
 ## needs through custom_minimum_size. It never takes input or focus; the
@@ -62,16 +69,14 @@ var _content_height: float = 0.0
 var reserve_height: float = 0.0:
 	set(value):
 		reserve_height = value
-		_laid_out_width = -1.0
-		_layout()
+		_layout(_laid_out_width if _laid_out_width >= 0.0 else size.x)
 
 ## The most lines the caption wraps to before it shrinks its font (the
 ## tutorial player lowers it to 2 when a compact window is short of room).
 var max_lines: int = MAX_LINES:
 	set(value):
 		max_lines = maxi(1, value)
-		_laid_out_width = -1.0
-		_layout()
+		_layout(_laid_out_width if _laid_out_width >= 0.0 else size.x)
 
 
 func _init() -> void:
@@ -88,6 +93,15 @@ func _notification(what: int) -> void:
 		queue_redraw()
 
 
+## Wraps the words to `width` now, before a container gives the caption
+## that width, so the height it asks for is already the right one (the
+## tutorial player calls it with the width the panel is about to give).
+## A different width arriving later wraps again.
+func fit_width(width: float) -> void:
+	if not is_equal_approx(width, _laid_out_width):
+		_layout(width)
+
+
 ## Shows a new caption, fully visible. Call start() to animate it.
 func set_words(words: Array[TutorialData.Word]) -> void:
 	_words = words
@@ -96,7 +110,7 @@ func set_words(words: Array[TutorialData.Word]) -> void:
 	_time = NEVER
 	_instant = true
 	set_process(false)
-	_layout()
+	_layout(_laid_out_width if _laid_out_width >= 0.0 else size.x)
 
 
 ## Restarts the reveal. `instant` shows every word of every part at once;
@@ -326,9 +340,11 @@ func _progress(index: int) -> float:
 	return clampf((_time - _reveal_at[index]) / APPEAR_SECONDS, 0.0, 1.0)
 
 
-func _layout() -> void:
-	_laid_out_width = size.x
-	var measured: Dictionary = _measure(_words, size.x)
+func _layout(width: float = -1.0) -> void:
+	if width < 0.0:
+		width = size.x
+	_laid_out_width = width
+	var measured: Dictionary = _measure(_words, width)
 	_boxes = measured["boxes"]
 	_font_px = measured["font"]
 	_lines = measured["lines"]
@@ -366,6 +382,8 @@ func _wrap(words: Array[TutorialData.Word], width: float, font_px: int) -> Dicti
 	var x: float = 0.0
 	var line: int = 0
 	var segment: int = 0
+	var sizes: Array[Dictionary] = []
+	var one_line: float = 0.0
 	for i: int in words.size():
 		var word: TutorialData.Word = words[i]
 		var icon: float = 0.0
@@ -381,11 +399,21 @@ func _wrap(words: Array[TutorialData.Word], width: float, font_px: int) -> Dicti
 		if icon > 0.0:
 			mark_width += icon + float(font_px) * 0.18
 		var total: float = pre_width + mark_width + _text_width(face, word.post, font_px)
-		# The part after "|" starts on a line of its own when it has to wrap anyway.
+		sizes.append({"icon": icon, "text_px": text_px, "pre": pre_width, "mark": mark_width, "total": total})
+		one_line += total + (space if i > 0 else 0.0)
+	# The part after "|" starts on a line of its own when the caption has to
+	# wrap anyway; on one line it follows after one ordinary space.
+	var wraps: bool = one_line > width
+	for i: int in words.size():
+		var word: TutorialData.Word = words[i]
+		var icon: float = sizes[i]["icon"]
+		var text_px: int = sizes[i]["text_px"]
+		var pre_width: float = sizes[i]["pre"]
+		var mark_width: float = sizes[i]["mark"]
+		var total: float = sizes[i]["total"]
 		var gap: float = space if i > line_start else 0.0
-		if word.segment != segment and i > line_start:
-			gap = space * 2.2
-		if i > line_start and x + gap + total > width:
+		var new_part: bool = word.segment != segment and i > line_start
+		if i > line_start and (x + gap + total > width or (new_part and wraps)):
 			_center_line(boxes, line_start, i, width)
 			line += 1
 			line_start = i
@@ -401,6 +429,15 @@ func _wrap(words: Array[TutorialData.Word], width: float, font_px: int) -> Dicti
 		})
 		x += total
 	_center_line(boxes, line_start, words.size(), width)
+	if is_layout_rtl():
+		# Right to left: every line mirrored, so the first word is on the right.
+		for box: Dictionary in boxes:
+			var rect: Rect2 = box["rect"]
+			var mark: Rect2 = box["mark"]
+			rect.position.x = width - rect.end.x
+			mark.position.x = width - mark.end.x
+			box["rect"] = rect
+			box["mark"] = mark
 	var lines: int = line + 1 if not words.is_empty() else 0
 	return {"boxes": boxes, "font": font_px, "lines": lines, "height": maxf(line_height, float(lines) * line_height)}
 
@@ -433,6 +470,8 @@ func _draw() -> void:
 	var face: Font = ThemePalette.font()
 	var high_contrast: bool = ThemePalette.high_contrast()
 	var outline: int = 4 if high_contrast else 0
+	var rtl: bool = is_layout_rtl()
+	var direction: TextServer.Direction = TextServer.DIRECTION_RTL if rtl else TextServer.DIRECTION_AUTO
 	for i: int in mini(_words.size(), _boxes.size()):
 		var progress: float = _progress(i)
 		if progress <= 0.0:
@@ -451,9 +490,10 @@ func _draw() -> void:
 		var plain: Color = ThemePalette.text()
 		plain.a = alpha
 		var baseline: float = rect.position.y + rect.size.y * 0.5 + (face.get_ascent(_font_px) - face.get_descent(_font_px)) * 0.5 + rise
+		# Left to right: pre | mark | post. Right to left: post | mark | pre.
 		if not word.pre.is_empty():
-			_draw_text(face, Vector2(rect.position.x, baseline), word.pre, _font_px, plain, outline)
-		var cursor: float = mark.position.x
+			var pre_x: float = mark.end.x if rtl else rect.position.x
+			_draw_text(face, Vector2(pre_x, baseline), word.pre, _font_px, plain, outline, direction)
 		var shown: String = word.shown_text()
 		if word.kind == TutorialData.WORD_KEY:
 			# A key cap in the shared keycap look: its own face in a raised,
@@ -464,25 +504,38 @@ func _draw() -> void:
 		elif word.kind != &"":
 			var color: Color = kind_text_color(word.kind)
 			color.a = alpha
+			# The text's span inside the mark: after the picture, which leads.
+			var text_from: float = mark.position.x
+			var text_to: float = mark.end.x
 			if icon > 0.0:
 				# The picture pops in a little larger, then settles.
 				var pop: float = 1.0 + 0.35 * sin(progress * PI)
-				draw_kind_icon(self, word.kind, Vector2(cursor + icon * 0.5, rect.position.y + rect.size.y * 0.5 + rise), icon * pop, alpha)
-				cursor += icon + float(_font_px) * 0.18
-			_draw_text(face, Vector2(cursor, baseline), shown, _font_px, color, outline)
-			# The line under the word grows from the left.
+				var icon_x: float = mark.end.x - icon * 0.5 if rtl else mark.position.x + icon * 0.5
+				draw_kind_icon(self, word.kind, Vector2(icon_x, rect.position.y + rect.size.y * 0.5 + rise), icon * pop, alpha)
+				var used: float = icon + float(_font_px) * 0.18
+				if rtl:
+					text_to -= used
+				else:
+					text_from += used
+			_draw_text(face, Vector2(text_from, baseline), shown, _font_px, color, outline, direction)
+			# The line under the word grows from where the reading starts.
 			var line_color: Color = kind_color(word.kind)
 			line_color.a = alpha
 			var under_y: float = rect.position.y + rect.size.y * 0.5 + float(_font_px) * 0.62 + rise
-			var under_width: float = (mark.end.x - cursor) * eased
-			draw_line(Vector2(cursor, under_y), Vector2(cursor + under_width, under_y), line_color, maxf(3.0, float(_font_px) * 0.1))
+			var under_width: float = (text_to - text_from) * eased
+			var under_start: float = text_to if rtl else text_from
+			var under_end: float = text_to - under_width if rtl else text_from + under_width
+			draw_line(Vector2(under_start, under_y), Vector2(under_end, under_y), line_color, maxf(3.0, float(_font_px) * 0.1))
 		else:
-			_draw_text(face, Vector2(cursor, baseline), shown, _font_px, plain, outline)
+			_draw_text(face, Vector2(mark.position.x, baseline), shown, _font_px, plain, outline, direction)
 		if not word.post.is_empty():
-			_draw_text(face, Vector2(mark.end.x, baseline), word.post, _font_px, plain, outline)
+			var post_x: float = rect.position.x if rtl else mark.end.x
+			_draw_text(face, Vector2(post_x, baseline), word.post, _font_px, plain, outline, direction)
 
 
-func _draw_text(face: Font, origin: Vector2, text: String, font_px: int, color: Color, outline: int) -> void:
+func _draw_text(face: Font, origin: Vector2, text: String, font_px: int, color: Color, outline: int,
+		direction: TextServer.Direction = TextServer.DIRECTION_AUTO) -> void:
 	if outline > 0:
-		draw_string_outline(face, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_px, outline, Color(UiStyle.color(&"bg.base"), color.a))
-	draw_string(face, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_px, color)
+		draw_string_outline(face, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_px, outline,
+			Color(UiStyle.color(&"bg.base"), color.a), 3, direction)
+	draw_string(face, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_px, color, 3, direction)

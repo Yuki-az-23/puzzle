@@ -9,15 +9,23 @@ extends Control
 ## ("PagePanel": a chamfered panel with faint static scanlines and one
 ## ScrollContainer "Scroll" with follow_focus, which holds every tab page,
 ## "<Name>Section", only the selected one visible), and the footer (the status
-## line and the key hint). At 1280x720 and font scale 1.0 every tab but
-## Controls fits without scrolling; Controls scrolls inside its page. Back and
+## line and the key hint). At 1280x720 and 960x540, font scale 1.0, every
+## tab but Controls fits without scrolling; Controls scrolls inside its page. Back and
 ## the tab bar never scroll away.
 ##
 ## Tabs (TABS; ids in this order):
 ##   display        High contrast, Font scale, Colour-blind mode (with the four
 ##                  particle shapes in the current colours, "ParticlePreview",
 ##                  beside the option, or above it at font scales over
-##                  BINDING_WRAP_SCALE so the row fits a 960 px window)
+##                  BINDING_WRAP_SCALE so the row fits a 960 px window),
+##                  Language (spec 15.22): "LanguageRow" holds the six flags of
+##                  LanguagePicker in its row form. Each flag is a focus stop
+##                  with its own ring and its own accessible name (the
+##                  language's own name); Left/Right walk the flags (wrapping),
+##                  Up/Down leave the row from any flag, Tab passes all six;
+##                  the active flag is the row's stop. Choosing a flag sets
+##                  SettingsManager.language; Main reopens this screen in the
+##                  new language and calls focus_language_picker().
 ##   motion         Reduced motion; Auto-pulse timer (spec 15.14, WCAG 2.2.1):
 ##                  "AutoPulseTimerOption" chooses how long the countdown of an
 ##                  auto-pulse level runs: Standard, Long (x2), Very long (x4)
@@ -94,7 +102,22 @@ extends Control
 ## current_tab(), current_tab_index(), tab_count(), handle_back(),
 ## is_reset_confirmation_open(), is_delete_confirmation_open(),
 ## is_capturing_key(), capture_action(),
-## cancel_key_capture(), key_hint_text(), key_hint_caps_text().
+## cancel_key_capture(), key_hint_text(), key_hint_caps_text(),
+## focus_language_picker().
+##
+## Language (spec 15.22): every text on this screen goes through I18n; key
+## names (KeyBindings), the readout's numbers and the node names stay as they
+## are. Tab names are TAB_TITLES (English keys). The screen is built once in
+## the active language; a language change rebuilds it (Main).
+##
+## The header's title and readout never push the page wider: past their
+## room (a long translation) they are cut with "..." and keep the whole text
+## in their tooltips (_fit_header()).
+##
+## Compact layout (spec 15.16, a window below 1280x720): rows have SPACE_1
+## padding top and bottom, the gap between rows is COMPACT_GAP and the page
+## panel is slimmer (_apply_compact()), so Display fits 960x540 at font
+## scale 1.0 without scrolling.
 ##
 ## Keys: Ctrl+Tab / Ctrl+Shift+Tab (and Ctrl+Page Down / Ctrl+Page Up) switch
 ## to the next / previous tab from anywhere and put the focus on that tab
@@ -126,6 +149,9 @@ extends Control
 ## still under reduced motion and has no halo in high contrast.
 
 const Shell := preload("res://src/main/main.gd")
+## The most of the header's width the tab readout ("03 / 06  SOUND") takes
+## before it is cut with "..." (_fit_header()).
+const HEADER_READOUT_SHARE: float = 0.45
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const GameTypes := preload("res://src/systems/game_types.gd")
@@ -136,16 +162,20 @@ const HapticsPlan := preload("res://src/systems/haptics_plan.gd")
 const Haptics := preload("res://src/systems/haptics.gd")
 const PlayReport := preload("res://src/systems/play_report.gd")
 const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
+const I18n := preload("res://src/systems/i18n.gd")
+const LanguagePicker := preload("res://src/ui/language_picker.gd")
 
+## The names on the tabs, in TABS order (English; shown through I18n).
+const TAB_TITLES: Array[String] = ["Display", "Motion & time", "Sound", "Screen reader", "Controls", "Progress"]
 ## The tabs in order: id, the name on the tab, the node name stem
 ## ("<node>Tab" button, "<node>Section" page).
 const TABS: Array[Dictionary] = [
-	{"id": &"display", "title": "Display", "node": "Display"},
-	{"id": &"motion", "title": "Motion & time", "node": "Motion"},
-	{"id": &"sound", "title": "Sound", "node": "Sound"},
-	{"id": &"screen_reader", "title": "Screen reader", "node": "ScreenReader"},
-	{"id": &"controls", "title": "Controls", "node": "Controls"},
-	{"id": &"progress", "title": "Progress", "node": "Progress"},
+	{"id": &"display", "title": TAB_TITLES[0], "node": "Display"},
+	{"id": &"motion", "title": TAB_TITLES[1], "node": "Motion"},
+	{"id": &"sound", "title": TAB_TITLES[2], "node": "Sound"},
+	{"id": &"screen_reader", "title": TAB_TITLES[3], "node": "ScreenReader"},
+	{"id": &"controls", "title": TAB_TITLES[4], "node": "Controls"},
+	{"id": &"progress", "title": TAB_TITLES[5], "node": "Progress"},
 ]
 const TAB_DISPLAY: int = 0
 const TAB_MOTION: int = 1
@@ -167,7 +197,8 @@ const ANNOUNCER_GROUP: StringName = &"sr_announcer"
 ## The buttons of a controls row stand in one line up to this font scale and
 ## in two lines above it.
 const BINDING_WRAP_SCALE: float = 1.3
-const CONTROLS_HELP: String = "Choose Change, then press the new key. Escape cancels. The arrow keys, Enter, Space and Escape always work and cannot be given to another action. Tab, F1 and F2 are reserved."
+## %s is the space bar's name in the active language (KeyBindings.key_label()).
+const CONTROLS_HELP: String = "Choose Change, then press the new key. Escape cancels. The arrow keys, Enter, %s and Escape always work and cannot be given to another action. Tab, F1 and F2 are reserved."
 const COLOR_BLIND_LABELS: Dictionary = {
 	&"off": "Off",
 	&"deuteranopia": "Deuteranopia",
@@ -183,7 +214,8 @@ const SHARE_HELP: String = "What the web version sends to the test server. Level
 const SHARE_HELP_DESKTOP: String = "Only the web version sends play data. There it sends nothing, level counts only, your results, or also which operators you placed each wave."
 ## Said after a delete too: a delete stops the link until Detailed is picked again.
 const DELETE_RELINK: String = "Your new play data is not linked to your sign-up until you pick Detailed again."
-const DELETE_HELP: String = "Deletes everything this browser sent to the test server and starts a new tester number. Sharing stays as chosen above. Level counts carry no number, so they cannot be found or deleted. " + DELETE_RELINK
+## Ends with DELETE_RELINK (one literal, so it is one catalog key).
+const DELETE_HELP: String = "Deletes everything this browser sent to the test server and starts a new tester number. Sharing stays as chosen above. Level counts carry no number, so they cannot be found or deleted. Your new play data is not linked to your sign-up until you pick Detailed again."
 const DELETE_HELP_DESKTOP: String = "Only the web version collects play data; nothing was collected here."
 const RESET_CANCELLED: String = "Reset cancelled. Your progress is unchanged."
 const DELETE_CANCELLED: String = "Nothing was deleted."
@@ -269,6 +301,8 @@ var _reset_confirmation: Confirmation = null
 var _share_option: OptionButton = null
 var _delete_button: Button = null
 var _delete_confirmation: Confirmation = null
+## The Language row (Display tab): six flags (LanguagePicker, row form).
+var _language_picker: LanguagePicker = null
 
 ## The controls rows, in the order of KeyBindings.ACTIONS.
 var _binding_rows: Array[BindingRow] = []
@@ -292,6 +326,8 @@ var _capture_button: Button = null
 var _dragging: bool = false
 ## Transparent icon that reserves the space of the hand-drawn switch.
 var _switch_icon: ImageTexture = null
+## The compact layout (spec 15.16): the window is smaller than 1280x720.
+var _compact: bool = false
 
 
 func setup(params: Dictionary) -> void:
@@ -312,6 +348,7 @@ func _ready() -> void:
 	_show_page(_tab)
 	_sync()
 	_apply_settings()
+	resized.connect(_on_resized)
 	var settings_node: Shell.SettingsScript = Shell.settings()
 	if settings_node != null:
 		settings_node.setting_changed.connect(_on_setting_changed)
@@ -322,7 +359,7 @@ func _ready() -> void:
 	get_viewport().gui_focus_changed.connect(_on_focus_changed)
 	var first: Control = _first_control(_tab)
 	Shell.focus_silently(first if first != null else _tab_buttons[_tab])
-	Shell.announce("Settings. %s %s" % [_tab_announcement(_tab), key_hint_text()])
+	Shell.announce(I18n.t("Settings. %s %s") % [_tab_announcement(_tab), key_hint_text()])
 
 
 func _process(_delta: float) -> void:
@@ -503,11 +540,58 @@ func _update_tab_texts() -> void:
 	for i: int in _tab_buttons.size():
 		var button: Button = _tab_buttons[i]
 		var selected: bool = i == _tab
-		button.accessibility_name = "%s, tab %d of %d%s" % [TABS[i]["title"], i + 1, count, ", selected" if selected else ""]
-		button.accessibility_description = "%s move along the tabs. %s or Tab enters the page.%s" % [sideways, down, "" if not tab_shortcut_shown() else " Ctrl+Tab and Ctrl+Shift+Tab switch tabs from anywhere."]
+		if selected:
+			button.accessibility_name = I18n.t("%s, tab %d of %d, selected") % [_tab_title(i), i + 1, count]
+		else:
+			button.accessibility_name = I18n.t("%s, tab %d of %d") % [_tab_title(i), i + 1, count]
+		button.accessibility_description = I18n.t("%s move along the tabs. %s or Tab enters the page.") % [sideways, down]
+		if tab_shortcut_shown():
+			button.accessibility_description += " " + I18n.t("Ctrl+Tab and Ctrl+Shift+Tab switch tabs from anywhere.")
 		button.tooltip_text = button.accessibility_description
 	if _readout != null:
-		_readout.text = "%02d / %02d  %s" % [_tab + 1, count, str(TABS[_tab]["title"]).to_upper()]
+		_readout.text = "%02d / %02d  %s" % [_tab + 1, count, _tab_title(_tab).to_upper()]
+		_readout.tooltip_text = _readout.text
+		_fit_header()
+
+
+## The width `label` needs for its whole text on one line.
+static func _label_natural_width(label: Label) -> float:
+	var face: Font = label.get_theme_font(&"font")
+	var px: int = label.get_theme_font_size(&"font_size")
+	var width: float = 0.0
+	if face != null:
+		width = ceilf(face.get_string_size(TranslationServer.translate(label.text), HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x) + 1.0
+	var style: StyleBox = label.get_theme_stylebox(&"normal")
+	if style != null:
+		width += style.get_minimum_size().x
+	return width
+
+
+## The header's readout keeps its natural width while the title leaves room
+## for it, and at least HEADER_READOUT_SHARE of the header; past that (a long translated tab name at a large font
+## scale) it is cut with "...", and the title takes the rest, cut the same
+## way. So no translation can make the page wider than the window; English
+## never reaches either limit. The whole texts are in the tooltips.
+func _fit_header() -> void:
+	if _readout == null or _readout.get_parent() == null:
+		return
+	var header: Control = _readout.get_parent() as Control
+	var natural: float = _label_natural_width(_readout)
+	var cap: float = natural
+	if header.size.x >= 1.0:
+		# The room the title leaves free, and at least HEADER_READOUT_SHARE
+		# of the header when the title is long too.
+		var title_width: float = _label_natural_width(_title)
+		var gaps: float = float(header.get_theme_constant(&"separation")) * 2.0
+		var room: float = header.size.x - _back_button.size.x - title_width - gaps
+		cap = minf(natural, floorf(maxf(room, header.size.x * HEADER_READOUT_SHARE)))
+	if not is_equal_approx(_readout.custom_minimum_size.x, cap):
+		_readout.custom_minimum_size = Vector2(cap, 0.0)
+
+
+## The name of tab `index` in the active language.
+static func _tab_title(index: int) -> String:
+	return I18n.t(TAB_TITLES[index])
 
 
 ## "Sound, tab 3 of 6: Mute, Sound effects volume, Music volume."
@@ -516,12 +600,13 @@ func _tab_announcement(index: int) -> String:
 	if index < _page_titles.size():
 		for title: String in _page_titles[index]:
 			titles.append(title)
-	var head: String = "%s, tab %d of %d" % [TABS[index]["title"], index + 1, TABS.size()]
+	var title: String = _tab_title(index)
 	if titles.is_empty():
-		return "%s." % head
+		return I18n.t("%s, tab %d of %d.") % [title, index + 1, TABS.size()]
 	if titles.size() > ANNOUNCE_ROWS_MAX:
-		return "%s: %d settings, first %s." % [head, titles.size(), titles[0]]
-	return "%s: %s." % [head, ", ".join(titles)]
+		return I18n.tn("%s, tab %d of %d: %d setting, first %s.", "%s, tab %d of %d: %d settings, first %s.", titles.size()) % [
+			title, index + 1, TABS.size(), titles.size(), titles[0]]
+	return I18n.t("%s, tab %d of %d: %s.") % [title, index + 1, TABS.size(), ", ".join(titles)]
 
 
 ## Focus moved somewhere: a tab button selects its tab (and says so), a
@@ -601,24 +686,31 @@ func _build() -> void:
 	header.add_theme_constant_override(&"separation", UiStyle.SPACE_4)
 	layout.add_child(header)
 
-	_back_button = Shell.make_button("Back", &"button", _back_description())
+	_back_button = Shell.make_button(I18n.t("Back"), &"button", _back_description())
 	_back_button.name = "BackButton"
 	_back_button.set_meta(Shell.META_FONT, _type_size(&"label"))
 	_back_button.custom_minimum_size = Vector2(96.0, UiStyle.SIZE_BUTTON)
 	_back_button.pressed.connect(handle_back)
 	header.add_child(_back_button)
 
-	_title = Shell.make_label("Settings", _type_size(&"title"), &"text")
+	_title = Shell.make_label(I18n.t("Settings"), _type_size(&"title"), &"text")
 	_title.name = "Title"
 	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	# A long translation is cut with "..." instead of pushing the page wider
+	# (_fit_header()); the whole text stays in the tooltip and the name.
+	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_title.tooltip_text = _title.text
+	_title.accessibility_name = _title.text
 	header.add_child(_title)
 
 	_readout = Shell.make_label("", _type_size(&"caption"), &"muted")
 	_readout.name = "TabReadout"
 	_readout.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_readout.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_readout.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	header.add_child(_readout)
+	header.resized.connect(_fit_header)
 
 	# The tab bar sits on the page panel: no gap between them.
 	var deck: VBoxContainer = VBoxContainer.new()
@@ -634,7 +726,7 @@ func _build() -> void:
 	deck.add_child(tabs)
 	var group: ButtonGroup = ButtonGroup.new()
 	for i: int in TABS.size():
-		var button: Button = Shell.make_button(str(TABS[i]["title"]), &"tab")
+		var button: Button = Shell.make_button(_tab_title(i), &"tab")
 		button.name = "%sTab" % TABS[i]["node"]
 		button.set_meta(Shell.META_FONT, _type_size(&"label"))
 		button.custom_minimum_size = Vector2(UiStyle.SIZE_TARGET, UiStyle.SIZE_TAB)
@@ -722,17 +814,17 @@ func _build() -> void:
 
 
 func _build_display(page: VBoxContainer) -> void:
-	_high_contrast = _make_toggle("HighContrastToggle", "High contrast")
+	_high_contrast = _make_toggle("HighContrastToggle", I18n.t("High contrast"))
 	_high_contrast.toggled.connect(_on_high_contrast_toggled)
-	_add_row(page, "HighContrastRow", "High contrast",
-		"Stronger borders, a plain dark background and white text.", _high_contrast, _high_contrast)
+	_add_row(page, "HighContrastRow", I18n.t("High contrast"),
+		I18n.t("Stronger borders, a plain dark background and white text."), _high_contrast, _high_contrast)
 
-	_font_slider = _make_slider("FontScaleSlider", "Font scale",
+	_font_slider = _make_slider("FontScaleSlider", I18n.t("Font scale"),
 		Shell.SettingsScript.FONT_SCALE_MIN, Shell.SettingsScript.FONT_SCALE_MAX, 0.1)
 	_font_slider.value_changed.connect(_on_font_scale_changed)
 	_font_value = _make_value_label("FontScaleValue")
-	_add_row(page, "FontScaleRow", "Font scale",
-		"Text size, from 80 to 200 percent.", _slider_box(_font_slider, _font_value), _font_slider)
+	_add_row(page, "FontScaleRow", I18n.t("Font scale"),
+		I18n.t("Text size, from 80 to 200 percent."), _slider_box(_font_slider, _font_value), _font_slider)
 
 	_color_blind = OptionButton.new()
 	_color_blind.name = "ColorBlindOption"
@@ -741,7 +833,7 @@ func _build_display(page: VBoxContainer) -> void:
 	_color_blind.set_meta(Shell.META_FONT, _type_size(&"label"))
 	_color_blind.set_meta(Shell.META_KIND, &"button")
 	for mode: StringName in Shell.SettingsScript.COLOR_BLIND_MODES:
-		_color_blind.add_item(str(COLOR_BLIND_LABELS.get(mode, String(mode).capitalize())))
+		_color_blind.add_item(_color_blind_name(mode))
 	_color_blind.item_selected.connect(_on_color_blind_selected)
 	Shell.wire_feedback(_color_blind)
 	_preview = Control.new()
@@ -756,15 +848,55 @@ func _build_display(page: VBoxContainer) -> void:
 	_color_blind_box = option_box
 	option_box.add_child(_preview)
 	option_box.add_child(_color_blind)
-	_add_row(page, "ColorBlindRow", "Colour-blind mode",
-		"Changes the particle colours. Particles also always differ by shape.", option_box, _color_blind)
+	_add_row(page, "ColorBlindRow", I18n.t("Colour-blind mode"),
+		I18n.t("Changes the particle colours. Particles also always differ by shape."), option_box, _color_blind)
+
+	_build_language_row(page)
+
+
+## The Language row (spec 15.22): the six flags of LanguagePicker in its row
+## form. Each flag is a stop of its own: Left/Right walk the flags (the
+## picker links them, wrapping), Up/Down leave the row from any of them, Tab
+## goes through all six; the active flag is the row's stop in the Up/Down
+## order. Each flag draws its own focus ring and is named in its own language
+## (the picker), so the row's ring only shows that a flag has focus.
+## Choosing a flag changes the setting; Main then opens this screen again in
+## the new language and calls focus_language_picker().
+func _build_language_row(page: VBoxContainer) -> void:
+	_language_picker = LanguagePicker.new()
+	_language_picker.alignment = BoxContainer.ALIGNMENT_BEGIN
+	var row: PanelContainer = _add_row(page, "LanguageRow", I18n.t("Language"),
+		I18n.t("The language of every text and announcement."),
+		_language_picker, _language_picker)
+	# _add_row() took the picker itself as the row's control; the stop is the
+	# active flag, which keeps its own ring like every other flag.
+	var stop: Control = _language_picker.focus_target()
+	_language_picker.tooltip_text = ""
+	_language_picker.accessibility_description = ""
+	_ring_on_row.erase(_language_picker)
+	var controls: Array = _page_controls[_building]
+	controls[controls.size() - 1] = stop
+	for button: Button in _language_picker.flag_buttons():
+		button.focus_entered.connect(_set_row_active.bind(row, true))
+		button.focus_exited.connect(_set_row_active.bind(row, false))
+
+
+## Main calls this after a language change reopened the screen: the Display
+## tab, focus on the (new) active flag.
+func focus_language_picker() -> void:
+	if _language_picker == null:
+		return
+	select_tab(TAB_DISPLAY)
+	var target: Control = _language_picker.focus_target()
+	if target != null:
+		Shell.focus_silently(target)
 
 
 func _build_motion(page: VBoxContainer) -> void:
-	_reduced_motion = _make_toggle("ReducedMotionToggle", "Reduced motion")
+	_reduced_motion = _make_toggle("ReducedMotionToggle", I18n.t("Reduced motion"))
 	_reduced_motion.toggled.connect(_on_reduced_motion_toggled)
-	_add_row(page, "ReducedMotionRow", "Reduced motion",
-		"Turns off animations. Cascades resolve at once and show text labels instead.", _reduced_motion, _reduced_motion)
+	_add_row(page, "ReducedMotionRow", I18n.t("Reduced motion"),
+		I18n.t("Turns off animations. Cascades resolve at once and show text labels instead."), _reduced_motion, _reduced_motion)
 
 	_auto_pulse_timer = OptionButton.new()
 	_auto_pulse_timer.name = "AutoPulseTimerOption"
@@ -773,11 +905,11 @@ func _build_motion(page: VBoxContainer) -> void:
 	_auto_pulse_timer.set_meta(Shell.META_FONT, _type_size(&"label"))
 	_auto_pulse_timer.set_meta(Shell.META_KIND, &"button")
 	for mode: StringName in WaveClock.TIMER_MODES:
-		_auto_pulse_timer.add_item(str(WaveClock.TIMER_LABELS.get(mode, String(mode).capitalize())))
+		_auto_pulse_timer.add_item(WaveClock.timer_label(mode))
 	_auto_pulse_timer.item_selected.connect(_on_auto_pulse_timer_selected)
 	Shell.wire_feedback(_auto_pulse_timer)
-	_add_row(page, "AutoPulseTimerRow", "Auto-pulse timer",
-		"Some levels pulse by themselves when the planning time runs out. Long and Very long give two and four times the time; Off lets you pulse yourself.",
+	_add_row(page, "AutoPulseTimerRow", I18n.t("Auto-pulse timer"),
+		I18n.t("Some levels pulse by themselves when the planning time runs out. Long and Very long give two and four times the time; Off lets you pulse yourself."),
 		_auto_pulse_timer, _auto_pulse_timer)
 
 	_vibration = OptionButton.new()
@@ -790,19 +922,19 @@ func _build_motion(page: VBoxContainer) -> void:
 		_vibration.add_item(HapticsPlan.level_label(level))
 	_vibration.item_selected.connect(_on_vibration_selected)
 	Shell.wire_feedback(_vibration)
-	_vibration_test = Shell.make_button("Test", &"button", "Plays one pulse at the chosen strength.")
+	_vibration_test = Shell.make_button(I18n.t("Test"), &"button", I18n.t("Plays one pulse at the chosen strength."))
 	_vibration_test.name = "VibrationTestButton"
 	_vibration_test.set_meta(Shell.META_FONT, _type_size(&"label"))
 	_vibration_test.custom_minimum_size = Vector2(88.0, UiStyle.SIZE_BUTTON)
-	_vibration_test.accessibility_name = "Test vibration"
+	_vibration_test.accessibility_name = I18n.t("Test vibration")
 	_vibration_test.pressed.connect(_on_vibration_test_pressed)
 	_vibration_box = BoxContainer.new()
 	_vibration_box.name = "VibrationBox"
 	_vibration_box.add_theme_constant_override(&"separation", UiStyle.SPACE_3)
 	_vibration_box.add_child(_vibration)
 	_vibration_box.add_child(_vibration_test)
-	var row: PanelContainer = _add_row(page, "VibrationRow", "Vibration",
-		"Short, soft pulses on a phone or a game controller. Nothing on a loss.",
+	var row: PanelContainer = _add_row(page, "VibrationRow", I18n.t("Vibration"),
+		I18n.t("Short, soft pulses on a phone or a game controller. Nothing on a loss."),
 		_vibration_box, _vibration)
 	# The row's second control: next after the option in the focus order.
 	# With two controls the row's ring would not say which has the focus, so
@@ -817,37 +949,37 @@ func _build_motion(page: VBoxContainer) -> void:
 
 
 func _build_screen_reader(page: VBoxContainer) -> void:
-	_sr_toggle = _make_toggle("ScreenReaderToggle", "Screen-reader announcements")
+	_sr_toggle = _make_toggle("ScreenReaderToggle", I18n.t("Screen-reader announcements"))
 	_sr_toggle.toggled.connect(_on_sr_toggled)
-	_add_row(page, "ScreenReaderRow", "Screen-reader announcements",
-		"Describes what happens in the game to screen readers.", _sr_toggle, _sr_toggle)
+	_add_row(page, "ScreenReaderRow", I18n.t("Screen-reader announcements"),
+		I18n.t("Describes what happens in the game to screen readers."), _sr_toggle, _sr_toggle)
 
-	_toast_toggle = _make_toggle("AnnouncementTextToggle", "Show announcements as text")
+	_toast_toggle = _make_toggle("AnnouncementTextToggle", I18n.t("Show announcements as text"))
 	_toast_toggle.toggled.connect(_on_toast_toggled)
-	_toast_row = _add_row(page, "AnnouncementTextRow", "Show announcements as text",
-		"Shows every announcement at the bottom of the screen for a few seconds.", _toast_toggle, _toast_toggle)
+	_toast_row = _add_row(page, "AnnouncementTextRow", I18n.t("Show announcements as text"),
+		I18n.t("Shows every announcement at the bottom of the screen for a few seconds."), _toast_toggle, _toast_toggle)
 
 
 func _build_audio(page: VBoxContainer) -> void:
-	_mute_toggle = _make_toggle("MuteToggle", "Mute")
+	_mute_toggle = _make_toggle("MuteToggle", I18n.t("Mute"))
 	_mute_toggle.toggled.connect(_on_mute_toggled)
-	_add_row(page, "MuteRow", "Mute", "Silences all sound and music.", _mute_toggle, _mute_toggle)
+	_add_row(page, "MuteRow", I18n.t("Mute"), I18n.t("Silences all sound and music."), _mute_toggle, _mute_toggle)
 
-	_sfx_slider = _make_slider("SfxVolumeSlider", "Sound effects volume", 0.0, 100.0, 5.0)
+	_sfx_slider = _make_slider("SfxVolumeSlider", I18n.t("Sound effects volume"), 0.0, 100.0, 5.0)
 	_sfx_slider.value_changed.connect(_on_sfx_changed)
 	_sfx_value = _make_value_label("SfxVolumeValue")
-	_add_row(page, "SfxVolumeRow", "Sound effects volume",
-		"Operators, particles, combos and menu sounds.", _slider_box(_sfx_slider, _sfx_value), _sfx_slider)
+	_add_row(page, "SfxVolumeRow", I18n.t("Sound effects volume"),
+		I18n.t("Operators, particles, combos and menu sounds."), _slider_box(_sfx_slider, _sfx_value), _sfx_slider)
 
-	_music_slider = _make_slider("MusicVolumeSlider", "Music volume", 0.0, 100.0, 5.0)
+	_music_slider = _make_slider("MusicVolumeSlider", I18n.t("Music volume"), 0.0, 100.0, 5.0)
 	_music_slider.value_changed.connect(_on_music_changed)
 	_music_value = _make_value_label("MusicVolumeValue")
-	_add_row(page, "MusicVolumeRow", "Music volume",
-		"The ambient background music.", _slider_box(_music_slider, _music_value), _music_slider)
+	_add_row(page, "MusicVolumeRow", I18n.t("Music volume"),
+		I18n.t("The ambient background music."), _slider_box(_music_slider, _music_value), _music_slider)
 
 
 func _build_controls(page: VBoxContainer) -> void:
-	var help: Label = Shell.make_label(CONTROLS_HELP, _type_size(&"caption"), &"muted")
+	var help: Label = Shell.make_label(I18n.t(CONTROLS_HELP) % KeyBindings.key_label(KEY_SPACE), _type_size(&"caption"), &"muted")
 	help.name = "ControlsHelp"
 	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	help.custom_minimum_size = Vector2(320.0, 0.0)
@@ -856,14 +988,14 @@ func _build_controls(page: VBoxContainer) -> void:
 	for action: StringName in KeyBindings.action_ids():
 		_binding_rows.append(_build_binding_row(page, action))
 
-	_reset_keys_button = Shell.make_button("Reset all controls", &"button")
+	_reset_keys_button = Shell.make_button(I18n.t("Reset all controls"), &"button")
 	_reset_keys_button.name = "ResetControlsButton"
 	_reset_keys_button.set_meta(Shell.META_FONT, _type_size(&"body"))
 	_reset_keys_button.custom_minimum_size = Vector2(CONTROL_WIDTH - 40.0, UiStyle.SIZE_BUTTON)
 	_reset_keys_button.pressed.connect(_on_reset_keys_pressed)
 	_reset_keys_button.focus_exited.connect(_disarm_reset_keys)
-	_add_row(page, "ResetControlsRow", "Reset all controls",
-		"Puts every key back to its default. Press twice to confirm.", _reset_keys_button, _reset_keys_button)
+	_add_row(page, "ResetControlsRow", I18n.t("Reset all controls"),
+		I18n.t("Puts every key back to its default. Press twice to confirm."), _reset_keys_button, _reset_keys_button)
 
 
 ## One action: its name and keys on the left, Change / Add / Clear / Reset on
@@ -877,16 +1009,16 @@ func _build_binding_row(page: VBoxContainer, action: StringName) -> BindingRow:
 	entry.grid.columns = 4
 	entry.grid.add_theme_constant_override(&"h_separation", UiStyle.SPACE_2)
 	entry.grid.add_theme_constant_override(&"v_separation", UiStyle.SPACE_2)
-	entry.change = _make_binding_button(entry, "Change", "Change_%s" % action)
+	entry.change = _make_binding_button(entry, I18n.t("Change"), "Change_%s" % action)
 	entry.change.pressed.connect(_on_capture_pressed.bind(entry, false))
-	entry.add = _make_binding_button(entry, "Add", "Add_%s" % action)
+	entry.add = _make_binding_button(entry, I18n.t("Add"), "Add_%s" % action)
 	entry.add.pressed.connect(_on_capture_pressed.bind(entry, true))
-	entry.clear = _make_binding_button(entry, "Clear", "Clear_%s" % action)
+	entry.clear = _make_binding_button(entry, I18n.t("Clear"), "Clear_%s" % action)
 	entry.clear.pressed.connect(_on_clear_pressed.bind(entry))
-	entry.reset = _make_binding_button(entry, "Reset", "Reset_%s" % action)
+	entry.reset = _make_binding_button(entry, I18n.t("Reset"), "Reset_%s" % action)
 	entry.reset.pressed.connect(_on_reset_action_pressed.bind(entry))
 	# Filled in by _refresh_binding_row(); set here so _add_row() keeps it.
-	entry.change.accessibility_description = "Press Enter, then press the new key."
+	entry.change.accessibility_description = I18n.t("Press Enter, then press the new key.")
 	entry.row = _add_row(page, "KeyRow_%s" % action, KeyBindings.action_name(action), "", entry.grid, entry.change)
 	entry.row.set_meta(META_BINDING_ROW, true)
 	_ring_on_row.erase(entry.change)
@@ -918,17 +1050,17 @@ func _make_binding_button(entry: BindingRow, text: String, node_name: String) ->
 
 
 func _build_progress(page: VBoxContainer) -> void:
-	_reset_button = Shell.make_button("Reset progress", &"danger")
+	_reset_button = Shell.make_button(I18n.t("Reset progress"), &"danger")
 	_reset_button.name = "ResetButton"
 	_reset_button.set_meta(Shell.META_FONT, _type_size(&"label"))
 	_reset_button.custom_minimum_size = Vector2(CONTROL_WIDTH - 40.0, UiStyle.SIZE_BUTTON)
 	_reset_button.pressed.connect(_on_reset_pressed)
-	_add_row(page, "ResetRow", "Reset progress",
-		"Erases all stars and best scores. Settings are kept.", _reset_button, _reset_button)
+	_add_row(page, "ResetRow", I18n.t("Reset progress"),
+		I18n.t("Erases all stars and best scores. Settings are kept."), _reset_button, _reset_button)
 	_reset_confirmation = _build_confirmation(page, _reset_button, "ResetConfirm",
-		["CancelResetButton", "Keeps your progress."],
-		["ConfirmResetButton", "Yes, reset progress", "Erases all stars and best scores. This cannot be undone."],
-		RESET_CANCELLED)
+		["CancelResetButton", I18n.t("Keeps your progress.")],
+		["ConfirmResetButton", I18n.t("Yes, reset progress"), I18n.t("Erases all stars and best scores. This cannot be undone.")],
+		I18n.t(RESET_CANCELLED))
 	_reset_confirmation.label.name = "ConfirmLabel"
 	_reset_confirmation.confirm.pressed.connect(_on_reset_confirmed)
 	_confirm_panel = _reset_confirmation.panel
@@ -943,32 +1075,33 @@ func _build_progress(page: VBoxContainer) -> void:
 	_share_option.custom_minimum_size = Vector2(CONTROL_WIDTH, UiStyle.SIZE_BUTTON)
 	_share_option.set_meta(Shell.META_FONT, _type_size(&"label"))
 	_share_option.set_meta(Shell.META_KIND, &"button")
-	for label: String in SHARE_LABELS:
-		_share_option.add_item(label)
+	for i: int in SHARE_LABELS.size():
+		_share_option.add_item(I18n.t(SHARE_LABELS[i]))
 	_share_option.item_selected.connect(_on_share_selected)
 	Shell.wire_feedback(_share_option)
-	_add_row(page, "SharePlayDataRow", "Share play data",
-		SHARE_HELP if PlayTelemetry.is_web() else SHARE_HELP_DESKTOP, _share_option, _share_option)
+	_add_row(page, "SharePlayDataRow", I18n.t("Share play data"),
+		I18n.t(SHARE_HELP) if PlayTelemetry.is_web() else I18n.t(SHARE_HELP_DESKTOP), _share_option, _share_option)
 
-	_delete_button = Shell.make_button("Delete my play data", &"danger")
+	_delete_button = Shell.make_button(I18n.t("Delete my play data"), &"danger")
 	_delete_button.name = "DeletePlayDataButton"
 	_delete_button.set_meta(Shell.META_FONT, _type_size(&"label"))
 	_delete_button.custom_minimum_size = Vector2(CONTROL_WIDTH - 40.0, UiStyle.SIZE_BUTTON)
 	_delete_button.pressed.connect(_on_delete_pressed)
 	# Off the web nothing was collected: nothing to delete.
 	_delete_button.disabled = not PlayTelemetry.is_web()
-	_add_row(page, "DeletePlayDataRow", "Delete my play data",
-		DELETE_HELP if PlayTelemetry.is_web() else DELETE_HELP_DESKTOP, _delete_button, _delete_button)
+	_add_row(page, "DeletePlayDataRow", I18n.t("Delete my play data"),
+		_delete_help(), _delete_button, _delete_button)
 	_delete_confirmation = _build_confirmation(page, _delete_button, "DeleteDataConfirm",
-		["CancelDeleteButton", "Keeps your play data."],
-		["ConfirmDeleteButton", "Yes, delete it", "Deletes your play data on the test server. This cannot be undone."],
-		DELETE_CANCELLED)
+		["CancelDeleteButton", I18n.t("Keeps your play data.")],
+		["ConfirmDeleteButton", I18n.t("Yes, delete it"), I18n.t("Deletes your play data on the test server. This cannot be undone.")],
+		I18n.t(DELETE_CANCELLED))
 	_delete_confirmation.label.name = "DeleteConfirmLabel"
 	_delete_confirmation.confirm.pressed.connect(_on_delete_confirmed)
 
 
 ## A hidden question below `owner`'s row (see Confirmation). `cancel` is
-## [node name, description], `confirm` [node name, text, description].
+## [node name, description], `confirm` [node name, text, description]; the
+## texts are already translated.
 func _build_confirmation(page: VBoxContainer, owner: Button, panel_name: String, cancel: Array, confirm: Array, cancelled_text: String) -> Confirmation:
 	var confirmation := Confirmation.new()
 	confirmation.owner = owner
@@ -988,7 +1121,7 @@ func _build_confirmation(page: VBoxContainer, owner: Button, panel_name: String,
 	buttons.alignment = BoxContainer.ALIGNMENT_END
 	buttons.add_theme_constant_override(&"separation", UiStyle.SPACE_4)
 	box.add_child(buttons)
-	confirmation.cancel = Shell.make_button("Cancel", &"primary", str(cancel[1]))
+	confirmation.cancel = Shell.make_button(I18n.t("Cancel"), &"primary", str(cancel[1]))
 	confirmation.cancel.name = str(cancel[0])
 	confirmation.cancel.custom_minimum_size = Vector2(140.0, UiStyle.SIZE_BUTTON_PRIMARY)
 	confirmation.cancel.pressed.connect(_close_confirmation.bind(confirmation, cancelled_text))
@@ -1070,21 +1203,29 @@ func _switch_placeholder() -> Texture2D:
 ## socket with a square knob and an LED. On: knob right in the accent colour,
 ## LED lit at the left. Off: knob left, LED dark at the right. Position,
 ## fill and the "On" / "Off" text beside it all differ, not colour alone.
+## Right to left (is_layout_rtl(), Hebrew) the whole switch is mirrored, as
+## the CheckButton mirrors its icon space: it sits at the left edge, on puts
+## the knob at the left and the LED at the right.
 func _draw_switch(toggle: CheckButton) -> void:
 	var on: bool = toggle.button_pressed
+	var rtl: bool = toggle.is_layout_rtl()
 	var box: StyleBox = toggle.get_theme_stylebox(&"normal")
 	var right: float = box.get_margin(SIDE_RIGHT) if box != null else 0.0
 	var origin: Vector2 = Vector2(toggle.size.x - SWITCH_SIZE.x - right, (toggle.size.y - SWITCH_SIZE.y) * 0.5)
+	if rtl:
+		origin.x = box.get_margin(SIDE_LEFT) if box != null else 0.0
+	var mirror: Callable = func(x: float, width: float) -> float:
+		return origin.x + SWITCH_SIZE.x - (x - origin.x) - width if rtl else x
 	var accent: Color = UiStyle.color(&"accent")
 	var track: ChamferStyleBox = UiStyle.box(UiStyle.color(&"surface.cell"), accent if on else UiStyle.color(&"line.control"),
 		UiStyle.BORDER_CONTROL, UiStyle.CUT_S, 0.0, 0.0)
 	toggle.draw_style_box(track, Rect2(origin, SWITCH_SIZE))
 	var inset: float = 5.0
 	var knob_side: float = SWITCH_SIZE.y - inset * 2.0
-	var knob_x: float = origin.x + (SWITCH_SIZE.x - inset - knob_side if on else inset)
+	var knob_x: float = mirror.call(origin.x + (SWITCH_SIZE.x - inset - knob_side if on else inset), knob_side)
 	var knob: ChamferStyleBox = UiStyle.box(accent if on else UiStyle.color(&"text.secondary"), Color(0, 0, 0, 0), 0, 3.0, 0.0, 0.0)
 	toggle.draw_style_box(knob, Rect2(Vector2(knob_x, origin.y + inset), Vector2(knob_side, knob_side)))
-	var led_x: float = origin.x + (inset + 6.0 if on else SWITCH_SIZE.x - inset - 6.0)
+	var led_x: float = mirror.call(origin.x + (inset + 6.0 if on else SWITCH_SIZE.x - inset - 6.0), 0.0)
 	UiStyle.draw_led(toggle, Vector2(led_x, origin.y + SWITCH_SIZE.y * 0.5), 3.5, on, 0.0)
 
 
@@ -1160,21 +1301,21 @@ func _sync() -> void:
 
 func _update_texts() -> void:
 	for toggle: CheckButton in [_high_contrast, _reduced_motion, _sr_toggle, _toast_toggle, _mute_toggle]:
-		toggle.text = "On" if toggle.button_pressed else "Off"
+		toggle.text = I18n.t("On") if toggle.button_pressed else I18n.t("Off")
 		toggle.queue_redraw()
 	_font_value.text = _percent(_font_slider.value * 100.0)
 	_sfx_value.text = _percent(_sfx_slider.value)
 	_music_value.text = _percent(_music_slider.value)
 	var sideways: String = _bindings().pair_text(KeyBindings.MOVE_LEFT, KeyBindings.MOVE_RIGHT)
-	_font_slider.accessibility_description = "Text size, currently %s. %s change it." % [_spoken_percent(_font_slider.value * 100.0), sideways]
-	_sfx_slider.accessibility_description = "Currently %s. %s change it." % [_spoken_percent(_sfx_slider.value), sideways]
-	_music_slider.accessibility_description = "Currently %s. %s change it." % [_spoken_percent(_music_slider.value), sideways]
-	_color_blind.accessibility_name = "Colour-blind mode, %s" % _color_blind_label()
-	_auto_pulse_timer.accessibility_name = "Auto-pulse timer, %s" % _auto_pulse_timer_label()
-	_vibration.accessibility_name = "Vibration, %s" % HapticsPlan.level_label(_vibration_level())
-	_share_option.accessibility_name = "Share play data, %s" % _share_label()
-	_delete_button.accessibility_name = "Delete my play data"
-	_delete_button.accessibility_description = "%s Asks for confirmation first." % (DELETE_HELP if PlayTelemetry.is_web() else DELETE_HELP_DESKTOP)
+	_font_slider.accessibility_description = I18n.t("Text size, currently %s. %s change it.") % [_spoken_percent(_font_slider.value * 100.0), sideways]
+	_sfx_slider.accessibility_description = I18n.t("Currently %s. %s change it.") % [_spoken_percent(_sfx_slider.value), sideways]
+	_music_slider.accessibility_description = I18n.t("Currently %s. %s change it.") % [_spoken_percent(_music_slider.value), sideways]
+	_color_blind.accessibility_name = I18n.t("Colour-blind mode, %s") % _color_blind_label()
+	_auto_pulse_timer.accessibility_name = I18n.t("Auto-pulse timer, %s") % _auto_pulse_timer_label()
+	_vibration.accessibility_name = I18n.t("Vibration, %s") % HapticsPlan.level_label(_vibration_level())
+	_share_option.accessibility_name = I18n.t("Share play data, %s") % _share_label()
+	_delete_button.accessibility_name = I18n.t("Delete my play data")
+	_delete_button.accessibility_description = "%s %s" % [_delete_help(), I18n.t("Asks for confirmation first.")]
 	_delete_confirmation.label.text = _delete_question()
 	_update_binding_texts()
 	_update_reset_texts()
@@ -1186,13 +1327,34 @@ func _update_texts() -> void:
 func _update_reset_texts() -> void:
 	var save_node: Shell.SaveScript = Shell.saves()
 	var total: int = save_node.total_stars() if save_node != null else 0
-	_confirm_label.text = "Reset all progress? This erases every star and best score (%s so far) and locks all levels after level 1 again. Your settings are kept. This cannot be undone." % _stars_text(total)
-	_reset_button.accessibility_name = "Reset progress"
-	_reset_button.accessibility_description = "Erases all stars and best scores, %s so far. Asks for confirmation first." % _stars_text(total)
+	_confirm_label.text = I18n.t("Reset all progress? This erases every star and best score (%s so far) and locks all levels after level 1 again. Your settings are kept. This cannot be undone.") % _stars_text(total)
+	_reset_button.accessibility_name = I18n.t("Reset progress")
+	_reset_button.accessibility_description = I18n.t("Erases all stars and best scores, %s so far. Asks for confirmation first.") % _stars_text(total)
+
+
+## A new window size: the compact layout follows it (see _apply_compact()).
+func _on_resized() -> void:
+	if _compact != _is_compact_view():
+		_apply_settings()
+
+
+func _is_compact_view() -> bool:
+	return is_inside_tree() and UiStyle.is_compact(get_viewport_rect().size)
+
+
+## The compact layout (spec 15.16, below 1280x720): rows with less padding,
+## smaller gaps between them and a slimmer page panel, so the Display tab
+## with its four rows fits 960x540 at font scale 1.0 without scrolling.
+## Targets stay 44 px and text 12 px or more.
+func _apply_compact() -> void:
+	_compact = _is_compact_view()
+	for page: VBoxContainer in _pages:
+		page.add_theme_constant_override(&"separation", UiStyle.COMPACT_GAP if _compact else UiStyle.SPACE_2)
 
 
 ## Fonts, colours and sizes for the current settings.
 func _apply_settings() -> void:
+	_apply_compact()
 	Shell.style_tree(self)
 	_page_panel.add_theme_stylebox_override(&"panel", _page_box())
 	for row: PanelContainer in _rows:
@@ -1249,8 +1411,8 @@ func _page_box() -> ChamferStyleBox:
 	box.corners = ChamferStyleBox.CORNER_TOP_RIGHT | ChamferStyleBox.CORNER_BOTTOM_RIGHT | ChamferStyleBox.CORNER_BOTTOM_LEFT
 	box.content_margin_left = UiStyle.SPACE_4
 	box.content_margin_right = UiStyle.SPACE_2
-	box.content_margin_top = UiStyle.SPACE_4
-	box.content_margin_bottom = UiStyle.SPACE_3
+	box.content_margin_top = UiStyle.SPACE_2 if _compact else UiStyle.SPACE_4
+	box.content_margin_bottom = UiStyle.SPACE_2 if _compact else UiStyle.SPACE_3
 	return box
 
 
@@ -1276,6 +1438,9 @@ func _style_row(row: PanelContainer) -> void:
 			box.border_width = UiStyle.BORDER_CONTROL
 	else:
 		box = UiStyle.panel_box(&"row_active" if active else &"row")
+		if _compact:
+			box.content_margin_top = UiStyle.SPACE_1
+			box.content_margin_bottom = UiStyle.SPACE_1
 	row.add_theme_stylebox_override(&"panel", box)
 
 
@@ -1336,8 +1501,10 @@ func _link_focus() -> void:
 	for button: Button in _tab_buttons:
 		tab_controls.append(button)
 	Shell.link_row(tab_controls, true)
-	_back_button.focus_neighbor_left = _back_button.get_path_to(_back_button)
-	_back_button.focus_neighbor_right = _back_button.get_path_to(tab_button)
+	# The tab bar follows Back: to its right, or to its left right to left.
+	var tabs_side_right: bool = not _back_button.is_layout_rtl()
+	_back_button.focus_neighbor_left = _back_button.get_path_to(_back_button if tabs_side_right else tab_button)
+	_back_button.focus_neighbor_right = _back_button.get_path_to(tab_button if tabs_side_right else _back_button)
 	_back_button.focus_neighbor_bottom = _back_button.get_path_to(tab_button)
 	var first: Control = order[0] if not order.is_empty() else _back_button
 	var last: Control = order[order.size() - 1] if not order.is_empty() else tab_button
@@ -1350,6 +1517,7 @@ func _link_focus() -> void:
 	Shell.link_column(order, false)
 	first.focus_neighbor_top = first.get_path_to(tab_button)
 	last.focus_neighbor_bottom = last.get_path_to(_back_button)
+	_link_language_flags()
 	# A controls row: Left/Right along its buttons; Up/Down leave the row the
 	# way its Change button does.
 	for entry: BindingRow in _binding_rows:
@@ -1391,6 +1559,8 @@ func _link_tab_order() -> void:
 		var entry: BindingRow = _binding_row_of(control)
 		if entry != null:
 			chain.append_array([entry.change, entry.add, entry.clear, entry.reset] as Array[Control])
+		elif _language_picker != null and control == _language_picker.focus_target():
+			chain.append_array(_language_flags())
 		else:
 			chain.append(control)
 		var open: Confirmation = _open_confirmation()
@@ -1407,6 +1577,32 @@ func _link_tab_order() -> void:
 		if button != tab_button:
 			button.focus_next = button.get_path_to(page_first)
 			button.focus_previous = button.get_path_to(_back_button)
+
+
+## The six flags of the Language row (empty before it is built).
+func _language_flags() -> Array[Control]:
+	var out: Array[Control] = []
+	if _language_picker != null:
+		for button: Button in _language_picker.flag_buttons():
+			out.append(button)
+	return out
+
+
+## The Language row: Left/Right along the flags (wrapping); Up/Down leave the
+## row from any flag the way the active flag (the row's stop) does.
+func _link_language_flags() -> void:
+	var flags: Array[Control] = _language_flags()
+	if flags.is_empty():
+		return
+	var stop: Control = _language_picker.focus_target()
+	var above: Node = stop.get_node_or_null(stop.focus_neighbor_top)
+	var below: Node = stop.get_node_or_null(stop.focus_neighbor_bottom)
+	Shell.link_row(flags, true)
+	for flag: Control in flags:
+		if above != null:
+			flag.focus_neighbor_top = flag.get_path_to(above)
+		if below != null:
+			flag.focus_neighbor_bottom = flag.get_path_to(below)
 
 
 ## The controls row whose Change button is `control`, or null.
@@ -1439,19 +1635,31 @@ func _announcer() -> Shell.SrAnnouncer:
 func _back_description() -> String:
 	match return_to:
 		Shell.SCREEN_TITLE:
-			return "Returns to the title screen."
+			return I18n.t("Returns to the title screen.")
 		Shell.SCREEN_LEVEL_SELECT:
-			return "Returns to the level select."
+			return I18n.t("Returns to the level select.")
 		Shell.SCREEN_GAME:
-			return "Returns to the level."
-	return "Returns to the previous screen."
+			return I18n.t("Returns to the level.")
+	return I18n.t("Returns to the previous screen.")
 
 
 func _auto_pulse_timer_label() -> String:
 	var index: int = _auto_pulse_timer.selected
 	if index < 0 or index >= WaveClock.TIMER_MODES.size():
-		return str(WaveClock.TIMER_LABELS[WaveClock.TIMER_STANDARD])
-	return str(WaveClock.TIMER_LABELS.get(WaveClock.TIMER_MODES[index], "Standard"))
+		return WaveClock.timer_label(WaveClock.TIMER_STANDARD)
+	return WaveClock.timer_label(WaveClock.TIMER_MODES[index])
+
+
+## The name of a colour-blind mode in the active language.
+static func _color_blind_name(mode: StringName) -> String:
+	if COLOR_BLIND_LABELS.has(mode):
+		return I18n.t(str(COLOR_BLIND_LABELS[mode]))
+	return String(mode).capitalize()
+
+
+## The Delete my play data row's text: the web one, or the desktop one.
+static func _delete_help() -> String:
+	return I18n.t(DELETE_HELP) if PlayTelemetry.is_web() else I18n.t(DELETE_HELP_DESKTOP)
 
 
 ## The level the Vibration option shows.
@@ -1472,9 +1680,8 @@ func _haptics() -> Haptics:
 func _color_blind_label() -> String:
 	var index: int = _color_blind.selected
 	if index < 0 or index >= Shell.SettingsScript.COLOR_BLIND_MODES.size():
-		return "Off"
-	var mode: StringName = Shell.SettingsScript.COLOR_BLIND_MODES[index]
-	return str(COLOR_BLIND_LABELS.get(mode, String(mode).capitalize()))
+		return I18n.t("Off")
+	return _color_blind_name(Shell.SettingsScript.COLOR_BLIND_MODES[index])
 
 
 # ----------------------------------------------------------------------------
@@ -1503,7 +1710,7 @@ func _bindings() -> KeyBindings:
 ## The hint at the bottom of the screen, with the keys as they are bound now.
 func key_hint_text() -> String:
 	var bindings: KeyBindings = _bindings()
-	return "%s move between settings. %s change a slider or move along a row. %s toggles or opens. %s. %s goes back." % [
+	return I18n.t("%s move between settings. %s change a slider or move along a row. %s toggles or opens. %s. %s goes back.") % [
 		bindings.pair_text(KeyBindings.MOVE_UP, KeyBindings.MOVE_DOWN),
 		bindings.pair_text(KeyBindings.MOVE_LEFT, KeyBindings.MOVE_RIGHT),
 		bindings.describe(KeyBindings.ACCEPT),
@@ -1516,7 +1723,7 @@ func key_hint_text() -> String:
 ## Keycap.plain_text() of it is key_hint_text().
 func key_hint_caps_text() -> String:
 	var bindings: KeyBindings = _bindings()
-	return "%s move between settings. %s change a slider or move along a row. %s toggles or opens. %s. %s goes back." % [
+	return I18n.t("%s move between settings. %s change a slider or move along a row. %s toggles or opens. %s. %s goes back.") % [
 		_pair_caps(KeyBindings.MOVE_UP, KeyBindings.MOVE_DOWN),
 		_pair_caps(KeyBindings.MOVE_LEFT, KeyBindings.MOVE_RIGHT),
 		KeyBindings.join_labels(_capped(bindings.labels_for(KeyBindings.ACCEPT))),
@@ -1538,11 +1745,11 @@ static func tab_shortcut_shown() -> bool:
 func _tab_keys_text(caps: bool) -> String:
 	if not tab_shortcut_shown():
 		var sideways: String = _pair_caps(KeyBindings.MOVE_LEFT, KeyBindings.MOVE_RIGHT) if caps else _bindings().pair_text(KeyBindings.MOVE_LEFT, KeyBindings.MOVE_RIGHT)
-		return "%s on the tab bar switch tabs" % sideways
+		return I18n.t("%s on the tab bar switch tabs") % sideways
 	var names: PackedStringArray = PackedStringArray(["Ctrl+Tab", "Ctrl+Shift+Tab"])
 	if caps:
 		names = _capped(names)
-	return "%s switch tabs" % KeyBindings.join_labels(names, "and")
+	return I18n.t("%s switch tabs") % KeyBindings.join_labels(names, "and")
 
 
 ## KeyBindings.pair_text() with every key as a keycap token.
@@ -1559,7 +1766,7 @@ func _pair_caps(first: StringName, second: StringName) -> String:
 		return text
 	if text.is_empty():
 		return KeyBindings.join_labels(custom, "and")
-	return "%s (or %s)" % [text, KeyBindings.join_labels(custom, "and")]
+	return I18n.t("%s (or %s)") % [text, KeyBindings.join_labels(custom, "and")]
 
 
 static func _capped(labels: PackedStringArray) -> PackedStringArray:
@@ -1589,9 +1796,9 @@ func cancel_key_capture(announce_it: bool = true) -> void:
 	if announce_it:
 		var keys: String = _bindings().describe(action)
 		if keys.is_empty():
-			_report("Cancelled. %s still has no key." % KeyBindings.action_name(action))
+			_report(I18n.t("Cancelled. %s still has no key.") % KeyBindings.action_name(action))
 		else:
-			_report("Cancelled. %s is still %s." % [KeyBindings.action_name(action), keys])
+			_report(I18n.t("Cancelled. %s is still %s.") % [KeyBindings.action_name(action), keys])
 
 
 func _end_capture() -> void:
@@ -1608,11 +1815,11 @@ func _keys_summary(action: StringName) -> String:
 	var parts: PackedStringArray = PackedStringArray()
 	var fixed: String = bindings.describe_fixed(action)
 	if not fixed.is_empty():
-		parts.append("%s (always)" % fixed)
+		parts.append(I18n.t("%s (always)") % fixed)
 	for key: Key in bindings.custom_keys(action):
 		parts.append(KeyBindings.display_label(key))
 	if parts.is_empty():
-		return "No key"
+		return I18n.t("No key")
 	return KeyBindings.join_labels(parts)
 
 
@@ -1625,11 +1832,11 @@ func _keys_caps(action: StringName) -> String:
 		if not KeyBindings.UNLISTED_KEYS.has(key):
 			fixed.append(Keycap.cap_token(KeyBindings.display_label(key)))
 	if not fixed.is_empty():
-		parts.append("%s (always)" % KeyBindings.join_labels(fixed))
+		parts.append(I18n.t("%s (always)") % KeyBindings.join_labels(fixed))
 	for key: Key in bindings.custom_keys(action):
 		parts.append(Keycap.cap_token(KeyBindings.display_label(key)))
 	if parts.is_empty():
-		return "No key"
+		return I18n.t("No key")
 	return KeyBindings.join_labels(parts)
 
 
@@ -1643,28 +1850,28 @@ func _update_binding_texts() -> void:
 		var action_name: String = KeyBindings.action_spoken_name(action)
 		var summary: String = _keys_summary(action)
 		var capturing: bool = _capture_action == action
-		entry.keys_label.text = "Press a key now. Escape cancels." if capturing else summary
+		entry.keys_label.text = I18n.t("Press a key now. %s cancels.") % KeyBindings.display_label(KEY_ESCAPE) if capturing else summary
 		entry.keys_label.set_meta(Shell.META_COLOR, &"accent" if capturing else &"muted")
 		Shell.restyle(entry.keys_label)
-		var caps_text: String = "Press a key now. %s cancels." % Keycap.cap_token(KeyBindings.display_label(KEY_ESCAPE)) if capturing else _keys_caps(action)
+		var caps_text: String = I18n.t("Press a key now. %s cancels.") % Keycap.cap_token(KeyBindings.display_label(KEY_ESCAPE)) if capturing else _keys_caps(action)
 		Keycap.fill_rich_text(entry.caps, caps_text, body, Shell.color(&"accent" if capturing else &"muted"))
 
 		var fixed: String = bindings.describe_fixed(action)
-		var keeps: String = (" %s always works." % fixed) if not fixed.is_empty() else ""
+		var keeps: String = (" " + I18n.t("%s always works.") % fixed) if not fixed.is_empty() else ""
 		var defaults: PackedStringArray = PackedStringArray()
 		for key: Key in KeyBindings.default_keys(action):
 			defaults.append(KeyBindings.display_label(key))
 		var default_text: String = KeyBindings.join_labels(defaults)
 
-		entry.change.accessibility_name = "%s: %s. Change key" % [action_name, summary]
-		entry.change.accessibility_description = "Press %s, then press the new key. It replaces the keys you set.%s Escape cancels. %s reaches Add, Clear and Reset." % [
+		entry.change.accessibility_name = I18n.t("%s: %s. Change key") % [action_name, summary]
+		entry.change.accessibility_description = I18n.t("Press %s, then press the new key. It replaces the keys you set.%s Escape cancels. %s reaches Add, Clear and Reset.") % [
 			bindings.describe(KeyBindings.ACCEPT), keeps, bindings.describe(KeyBindings.MOVE_RIGHT)]
-		entry.add.accessibility_name = "Add a key for %s" % action_name
-		entry.add.accessibility_description = "Press it, then press the extra key. Up to %d keys of your own. Escape cancels." % KeyBindings.MAX_KEYS
-		entry.clear.accessibility_name = "Clear the keys of %s" % action_name
-		entry.clear.accessibility_description = "Removes the keys you set.%s" % keeps
-		entry.reset.accessibility_name = "Reset %s" % action_name
-		entry.reset.accessibility_description = ("Back to the default: %s." % default_text) if not default_text.is_empty() else "Back to the default: no key of your own."
+		entry.add.accessibility_name = I18n.t("Add a key for %s") % action_name
+		entry.add.accessibility_description = I18n.tn("Press it, then press the extra key. Up to %d key of your own. Escape cancels.", "Press it, then press the extra key. Up to %d keys of your own. Escape cancels.", KeyBindings.MAX_KEYS) % KeyBindings.MAX_KEYS
+		entry.clear.accessibility_name = I18n.t("Clear the keys of %s") % action_name
+		entry.clear.accessibility_description = I18n.t("Removes the keys you set.") + keeps
+		entry.reset.accessibility_name = I18n.t("Reset %s") % action_name
+		entry.reset.accessibility_description = (I18n.t("Back to the default: %s.") % default_text) if not default_text.is_empty() else I18n.t("Back to the default: no key of your own.")
 		for button: Button in [entry.change, entry.add, entry.clear, entry.reset]:
 			button.tooltip_text = button.accessibility_description
 	if _key_hint != null:
@@ -1672,9 +1879,9 @@ func _update_binding_texts() -> void:
 	if _key_hint_caps != null:
 		Keycap.fill_rich_text(_key_hint_caps, key_hint_caps_text(), _type_size(&"caption"), Shell.color(&"muted"))
 	if _reset_keys_button != null:
-		_reset_keys_button.text = "Press again to reset" if _reset_keys_armed else "Reset all controls"
-		_reset_keys_button.accessibility_name = "Reset all controls"
-		_reset_keys_button.accessibility_description = "Press again to put every key back to its default." if _reset_keys_armed else "Puts every key back to its default. Press twice to confirm."
+		_reset_keys_button.text = I18n.t("Press again to reset") if _reset_keys_armed else I18n.t("Reset all controls")
+		_reset_keys_button.accessibility_name = I18n.t("Reset all controls")
+		_reset_keys_button.accessibility_description = I18n.t("Press again to put every key back to its default.") if _reset_keys_armed else I18n.t("Puts every key back to its default. Press twice to confirm.")
 
 
 func _on_bindings_changed(_action: StringName) -> void:
@@ -1692,7 +1899,7 @@ func _on_capture_pressed(entry: BindingRow, adding: bool) -> void:
 			return
 	var action_name: String = KeyBindings.action_name(entry.action)
 	if adding and _bindings().custom_keys(entry.action).size() >= KeyBindings.MAX_KEYS:
-		_report("%s already has %d keys. Change or clear them first." % [action_name, KeyBindings.MAX_KEYS])
+		_report(I18n.t("%s already has %d keys. Change or clear them first.") % [action_name, KeyBindings.MAX_KEYS])
 		return
 	# The capture belongs to its button: it ends when the button loses focus,
 	# so the button has to have it (a press from code does not move focus).
@@ -1704,9 +1911,9 @@ func _on_capture_pressed(entry: BindingRow, adding: bool) -> void:
 	_capture_button = button
 	_update_binding_texts()
 	if adding:
-		_report("Press a key to add for %s. Escape cancels." % action_name)
+		_report(I18n.t("Press a key to add for %s. Escape cancels.") % action_name)
 	else:
-		_report("Press a key for %s. Escape cancels." % action_name)
+		_report(I18n.t("Press a key for %s. Escape cancels.") % action_name)
 
 
 ## A key arrived during a capture. An accepted key ends the capture; a
@@ -1717,7 +1924,7 @@ func _capture_key(code: Key) -> void:
 	var adding: bool = _capture_adding
 	var verdict: KeyBindings.Result = bindings.check(action, code, adding)
 	if not verdict.ok:
-		_report("%s Press another key, or Escape to cancel." % verdict.message)
+		_report(I18n.t("%s Press another key, or Escape to cancel.") % verdict.message)
 		return
 	# End the capture first: the change refreshes the rows through `changed`.
 	_end_capture()
@@ -1748,17 +1955,17 @@ func _on_reset_keys_pressed() -> void:
 	if bindings.is_all_default():
 		_reset_keys_armed = false
 		_update_binding_texts()
-		_report("All controls already use their default keys.")
+		_report(I18n.t("All controls already use their default keys."))
 		return
 	if not _reset_keys_armed:
 		_reset_keys_armed = true
 		_update_binding_texts()
-		_report("Reset every key to its default? Press again to confirm, or move away to keep your keys.")
+		_report(I18n.t("Reset every key to its default? Press again to confirm, or move away to keep your keys."))
 		return
 	_reset_keys_armed = false
 	bindings.reset_all()
 	_update_binding_texts()
-	_report("All controls are back to their default keys.")
+	_report(I18n.t("All controls are back to their default keys."))
 
 
 func _disarm_reset_keys() -> void:
@@ -1768,19 +1975,15 @@ func _disarm_reset_keys() -> void:
 
 
 static func _percent(value: float) -> String:
-	return "%d%%" % roundi(value)
+	return I18n.t_noted("%d%% (a percentage)") % roundi(value)
 
 
 static func _spoken_percent(value: float) -> String:
-	return "%d percent" % roundi(value)
-
-
-static func _on_off(on: bool) -> String:
-	return "on" if on else "off"
+	return I18n.tn("%d percent", "%d percent", roundi(value)) % roundi(value)
 
 
 static func _stars_text(stars: int) -> String:
-	return "1 star" if stars == 1 else "%d stars" % stars
+	return I18n.tn("%d star", "%d stars", stars) % stars
 
 
 # ----------------------------------------------------------------------------
@@ -1797,7 +2000,7 @@ func _on_high_contrast_toggled(on: bool) -> void:
 	if settings_node != null:
 		settings_node.set_high_contrast(on)
 	_sync()
-	_report("High contrast %s." % _on_off(on))
+	_report(I18n.t("High contrast on.") if on else I18n.t("High contrast off."))
 
 
 func _on_reduced_motion_toggled(on: bool) -> void:
@@ -1805,7 +2008,7 @@ func _on_reduced_motion_toggled(on: bool) -> void:
 	if settings_node != null:
 		settings_node.set_reduced_motion(on)
 	_sync()
-	_report("Reduced motion %s." % _on_off(on))
+	_report(I18n.t("Reduced motion on.") if on else I18n.t("Reduced motion off."))
 
 
 func _on_color_blind_selected(index: int) -> void:
@@ -1816,7 +2019,7 @@ func _on_color_blind_selected(index: int) -> void:
 	if settings_node != null:
 		settings_node.set_color_blind_mode(modes[index])
 	_sync()
-	_report("Colour-blind mode: %s." % _color_blind_label())
+	_report(I18n.t("Colour-blind mode: %s.") % _color_blind_label())
 
 
 func _on_auto_pulse_timer_selected(index: int) -> void:
@@ -1826,7 +2029,7 @@ func _on_auto_pulse_timer_selected(index: int) -> void:
 	if settings_node != null:
 		settings_node.set_auto_pulse_timer(WaveClock.TIMER_MODES[index])
 	_sync()
-	_report("Auto-pulse timer: %s." % _auto_pulse_timer_label())
+	_report(I18n.t("Auto-pulse timer: %s.") % _auto_pulse_timer_label())
 
 
 func _on_vibration_selected(index: int) -> void:
@@ -1836,7 +2039,7 @@ func _on_vibration_selected(index: int) -> void:
 	if settings_node != null:
 		settings_node.set_haptics(HapticsPlan.LEVELS[index])
 	_sync()
-	_report("Vibration: %s." % HapticsPlan.level_label(_vibration_level()))
+	_report(I18n.t("Vibration: %s.") % HapticsPlan.level_label(_vibration_level()))
 
 
 func _on_share_selected(index: int) -> void:
@@ -1848,24 +2051,26 @@ func _on_share_selected(index: int) -> void:
 		# Choosing here answers the title screen's question too.
 		settings_node.set_play_data_asked(true)
 	_sync()
-	var note: String = "" if PlayTelemetry.is_web() else " Only the web version sends play data."
+	var note: String = "" if PlayTelemetry.is_web() else " " + I18n.t("Only the web version sends play data.")
 	var driver: PlayTelemetry = _telemetry()
 	if PlayTelemetry.is_web() and driver != null and driver.is_busy() \
 			and PlayReport.DETAIL_LEVELS[index] != PlayReport.DETAIL_DETAILED:
-		note = " One batch already on its way may still arrive; Delete my play data removes it."
-	_report("Share play data: %s.%s" % [_share_label(), note])
+		note = " " + I18n.t("One batch already on its way may still arrive; Delete my play data removes it.")
+	_report(I18n.t("Share play data: %s.") % _share_label() + note)
 
 
 ## The choice the Share play data option shows.
 func _share_label() -> String:
 	var index: int = _share_option.selected
-	return SHARE_LABELS[index] if index >= 0 and index < SHARE_LABELS.size() else SHARE_LABELS[0]
+	if index < 0 or index >= SHARE_LABELS.size():
+		index = 0
+	return I18n.t(SHARE_LABELS[index])
 
 
 func _delete_question() -> String:
 	if not PlayTelemetry.is_web():
-		return "Delete your play data? %s" % DELETE_HELP_DESKTOP
-	return "Delete your play data? The test server deletes every attempt this browser sent, and you get a new tester number. Sharing stays as it is. This cannot be undone."
+		return "%s %s" % [I18n.t("Delete your play data?"), I18n.t(DELETE_HELP_DESKTOP)]
+	return I18n.t("Delete your play data? The test server deletes every attempt this browser sent, and you get a new tester number. Sharing stays as it is. This cannot be undone.")
 
 
 ## Main's play data sender, or null (the screen run on its own).
@@ -1878,9 +2083,9 @@ func _telemetry() -> PlayTelemetry:
 func _on_vibration_test_pressed() -> void:
 	var driver: Haptics = _haptics()
 	if driver != null and driver.play_test():
-		_report("Vibration test played.")
+		_report(I18n.t("Vibration test played."))
 	else:
-		_report("Nothing here can vibrate right now.")
+		_report(I18n.t("Nothing here can vibrate right now."))
 
 
 ## A controller was plugged in or out: show or hide the Test button.
@@ -1891,12 +2096,12 @@ func _on_vibration_availability_changed() -> void:
 func _on_sr_toggled(on: bool) -> void:
 	# Say "off" while announcements still work, and "on" once they do.
 	if not on:
-		Shell.announce("Screen-reader announcements off.")
+		Shell.announce(I18n.t("Screen-reader announcements off."))
 	var settings_node: Shell.SettingsScript = Shell.settings()
 	if settings_node != null:
 		settings_node.set_sr_announcements(on)
 	_sync()
-	_status_label.text = "Screen-reader announcements %s." % _on_off(on)
+	_status_label.text = I18n.t("Screen-reader announcements on.") if on else I18n.t("Screen-reader announcements off.")
 	if on:
 		Shell.announce(_status_label.text)
 
@@ -1906,7 +2111,7 @@ func _on_toast_toggled(on: bool) -> void:
 	if announcer != null:
 		announcer.set_toast_enabled(on)
 	_sync()
-	_report("Announcements are shown as text on screen." if on else "Announcements are no longer shown as text.")
+	_report(I18n.t("Announcements are shown as text on screen.") if on else I18n.t("Announcements are no longer shown as text."))
 
 
 func _on_font_scale_changed(value: float) -> void:
@@ -1914,14 +2119,14 @@ func _on_font_scale_changed(value: float) -> void:
 	if settings_node != null:
 		settings_node.set_font_scale(value)
 	_sync()
-	_slider_feedback("Font scale %s." % _spoken_percent(_font_slider.value * 100.0))
+	_slider_feedback(I18n.t("Font scale %s.") % _spoken_percent(_font_slider.value * 100.0))
 
 
 func _on_mute_toggled(on: bool) -> void:
 	Shell.set_muted(on)
 	_store_audio(Shell.AUDIO_KEY_MUTED, on)
 	_sync()
-	_report("Sound muted." if on else "Sound on.")
+	_report(I18n.t("Sound muted.") if on else I18n.t("Sound on."))
 
 
 func _on_sfx_changed(value: float) -> void:
@@ -1929,7 +2134,7 @@ func _on_sfx_changed(value: float) -> void:
 	Shell.set_volume(&"sfx", linear)
 	_store_audio(Shell.AUDIO_KEY_SFX, linear)
 	_update_texts()
-	_slider_feedback("Sound effects volume %s." % _spoken_percent(value))
+	_slider_feedback(I18n.t("Sound effects volume %s.") % _spoken_percent(value))
 
 
 func _on_music_changed(value: float) -> void:
@@ -1937,7 +2142,7 @@ func _on_music_changed(value: float) -> void:
 	Shell.set_volume(&"music", linear)
 	_store_audio(Shell.AUDIO_KEY_MUSIC, linear)
 	_update_texts()
-	_slider_feedback("Music volume %s." % _spoken_percent(value))
+	_slider_feedback(I18n.t("Music volume %s.") % _spoken_percent(value))
 
 
 func _store_audio(key: String, value: Variant) -> void:
@@ -1969,14 +2174,14 @@ func _on_drag_ended(changed: bool, _slider: HSlider) -> void:
 
 func _on_reset_pressed() -> void:
 	_update_reset_texts()
-	_open_question(_reset_confirmation, "Yes, reset progress")
+	_open_question(_reset_confirmation, I18n.t("Yes, reset progress"))
 
 
 func _on_delete_pressed() -> void:
 	if not PlayTelemetry.is_web():
 		return
 	_delete_confirmation.label.text = _delete_question()
-	_open_question(_delete_confirmation, "Yes, delete it")
+	_open_question(_delete_confirmation, I18n.t("Yes, delete it"))
 
 
 ## Shows `confirmation` (closing any other), focuses its Cancel and reads it.
@@ -1993,7 +2198,9 @@ func _open_question(confirmation: Confirmation, yes_text: String) -> void:
 	_link_focus()
 	Shell.focus_silently(confirmation.cancel)
 	_status_label.text = ""
-	Shell.announce("%s Cancel is selected. Press %s for %s." % [confirmation.label.text, _bindings().describe(KeyBindings.MOVE_RIGHT), yes_text])
+	# Yes is drawn after Cancel: on its right, or on its left right to left.
+	var toward_yes: StringName = KeyBindings.MOVE_LEFT if confirmation.cancel.is_layout_rtl() else KeyBindings.MOVE_RIGHT
+	Shell.announce(I18n.t("%s Cancel is selected. Press %s for %s.") % [confirmation.label.text, _bindings().describe(toward_yes), yes_text])
 	# The question appears below the button: bring it into view.
 	get_tree().create_timer(0.05).timeout.connect(_reveal_confirmation)
 
@@ -2014,7 +2221,7 @@ func _on_reset_confirmed() -> void:
 	var settings_node: Shell.SettingsScript = Shell.settings()
 	if settings_node != null and not settings_node.tester_id.is_empty():
 		settings_node.renew_tester_id()
-	_close_confirmation(_reset_confirmation, "Progress reset. All stars and best scores were erased.")
+	_close_confirmation(_reset_confirmation, I18n.t("Progress reset. All stars and best scores were erased."))
 
 
 func _on_delete_confirmed() -> void:
@@ -2022,21 +2229,22 @@ func _on_delete_confirmed() -> void:
 	if not PlayTelemetry.is_web() or driver == null:
 		if driver != null:
 			driver.delete_my_data()
-		_close_confirmation(_delete_confirmation, "Nothing to delete. %s" % DELETE_HELP_DESKTOP)
+		_close_confirmation(_delete_confirmation, "%s %s" % [I18n.t("Nothing to delete."), I18n.t(DELETE_HELP_DESKTOP)])
 		return
 	if not driver.delete_finished.is_connected(_on_delete_finished):
 		driver.delete_finished.connect(_on_delete_finished, CONNECT_ONE_SHOT)
-	_close_confirmation(_delete_confirmation, "Deleting your play data...")
+	_close_confirmation(_delete_confirmation, I18n.t("Deleting your play data..."))
 	driver.delete_my_data()
 
 
 func _on_delete_finished(ok: bool) -> void:
 	if ok:
-		_report("Your play data was deleted. You have a new tester number. Sharing is still: %s. Level counts stay, because they carry no number. %s" % [_share_label(), DELETE_RELINK])
+		_report("%s %s %s" % [I18n.t("Your play data was deleted. You have a new tester number. Sharing is still: %s.") % _share_label(),
+			I18n.t("Level counts stay, because they carry no number."), I18n.t(DELETE_RELINK)])
 		if _tab == TAB_PROGRESS:
 			Shell.focus_silently(_share_option)
 	else:
-		_report("Could not reach the test server. Nothing new was sent; please try again later.")
+		_report(I18n.t("Could not reach the test server. Nothing new was sent; please try again later."))
 
 
 func _close_confirmation(confirmation: Confirmation, message: String) -> void:

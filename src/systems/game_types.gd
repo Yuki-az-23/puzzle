@@ -8,8 +8,21 @@ extends RefCounted
 ##     var t: int = GameTypes.ParticleType.RED
 ## Enum values are plain ints, so they can be stored in typed `int` variables,
 ## used as array indices into the tables below, and written to event logs.
+##
+## Languages (spec 15.22): the *_NAMES tables and the combo "name" hold the
+## English text (the catalog key). The display helpers (particle_type_name(),
+## particle_shape_name(), particle_phrase(), state_name(),
+## state_abbreviation(), combo_name(), dir_word(), describe_particle())
+## return it in the active language; particle_type_word() and state_word()
+## give the lower-case forms for the middle of a sentence ("accepts red"),
+## from the *_KEYS tables, as keys of their own (never a translated name
+## lower-cased, which cannot agree in an inflected language); code that reads a table directly must
+## wrap it: I18n.t(GameTypes.PARTICLE_SHAPE_NAMES[i]). Colour + shape in a
+## text ("Red circle") always comes from particle_phrase(), and a direction
+## in a text from dir_word() (dir_name() is the id).
 
 const Names := preload("res://src/systems/names.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
 # ----------------------------------------------------------------------------
 # Enums
@@ -140,9 +153,20 @@ const OUTCOME_INCOMPLETE: StringName = &"incomplete"
 ## Level-file keys for particle types.
 const PARTICLE_TYPE_KEYS: Array[String] = ["red", "blue", "green", "yellow"]
 const PARTICLE_TYPE_NAMES: Array[String] = ["Red", "Blue", "Green", "Yellow"]
+## The short label of each colour (wireframe cells and particles, spec 15.22):
+## English "R", "B", "G", "Y". The catalog keys are PARTICLE_LETTER_KEYS (a
+## bare "R" or "B" would be the same key as a key name), and each language
+## gives labels that differ from each other (Dutch "Gr" / "Ge" for groen and
+## geel); see particle_type_letter().
+const PARTICLE_LETTERS: Array[String] = ["R", "B", "G", "Y"]
+const PARTICLE_LETTER_KEYS: Array[String] = ["red (letter)", "blue (letter)", "green (letter)", "yellow (letter)"]
 ## Shape used to tell types apart without colour (14.3).
 const PARTICLE_SHAPES: Array[StringName] = [&"circle", &"square", &"triangle", &"diamond"]
 const PARTICLE_SHAPE_NAMES: Array[String] = ["circle", "square", "triangle", "diamond"]
+## Colour + shape ("Red circle"), one whole catalog key per type, so a
+## language can put the shape first or inflect the colour (a template could
+## not: String % fills its placeholders in order). See particle_phrase().
+const PARTICLE_PHRASES: Array[String] = ["Red circle", "Blue square", "Green triangle", "Yellow diamond"]
 ## Fill pattern used to tell types apart without colour (14.3).
 const PARTICLE_PATTERNS: Array[StringName] = [&"solid", &"hatch", &"dots", &"stripes"]
 
@@ -200,6 +224,8 @@ const DIRECTIONS: Array[Vector2i] = [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0
 ## Level-file keys, same order as DIRECTIONS.
 const DIRECTION_KEYS: Array[String] = ["up", "right", "down", "left"]
 const DIRECTION_ARROWS: Array[String] = ["^", ">", "v", "<"]
+## The directions as words for text (English; dir_word() translates).
+const DIRECTION_WORDS: Array[String] = ["up", "right", "down", "left"]
 
 # ----------------------------------------------------------------------------
 # Combos (15.4)
@@ -210,27 +236,36 @@ const COMBO_QUANTUM_COLLAPSE: StringName = &"quantum_collapse"
 const COMBO_FRAGMENT_GATHER_RESOLVE: StringName = &"fragment_gather_resolve"
 const COMBO_FULL_SPECTRUM: StringName = &"full_spectrum"
 
+## Display name per combo id (English, the catalog key; combo_name() gives
+## it in the active language).
+const COMBO_NAMES: Dictionary = {
+	&"perfect_loop": "Perfect Loop",
+	&"quantum_collapse": "Quantum Collapse",
+	&"fragment_gather_resolve": "Fragment-Gather-Resolve",
+	&"full_spectrum": "Full Spectrum",
+}
+
 ## Combo table. `sequence` lists OpType values in the order they must have acted
 ## on a particle. `id` is what level files use in "required_combos"; `name` is
-## the display name.
+## the English display name (from COMBO_NAMES; event logs carry it).
 const COMBOS: Array[Dictionary] = [
 	{
-		"id": &"perfect_loop", "name": "Perfect Loop",
+		"id": &"perfect_loop", "name": COMBO_NAMES[&"perfect_loop"],
 		"sequence": [OpType.ADDER, OpType.SUBTRACTOR],
 		"multiplier": 2, "bonus": 50,
 	},
 	{
-		"id": &"quantum_collapse", "name": "Quantum Collapse",
+		"id": &"quantum_collapse", "name": COMBO_NAMES[&"quantum_collapse"],
 		"sequence": [OpType.MULTIPLIER, OpType.SUBTRACTOR],
 		"multiplier": 2, "bonus": 75,
 	},
 	{
-		"id": &"fragment_gather_resolve", "name": "Fragment-Gather-Resolve",
+		"id": &"fragment_gather_resolve", "name": COMBO_NAMES[&"fragment_gather_resolve"],
 		"sequence": [OpType.DIVIDER, OpType.ADDER, OpType.SUBTRACTOR],
 		"multiplier": 3, "bonus": 150,
 	},
 	{
-		"id": &"full_spectrum", "name": "Full Spectrum",
+		"id": &"full_spectrum", "name": COMBO_NAMES[&"full_spectrum"],
 		"sequence": [OpType.DIVIDER, OpType.ADDER, OpType.MULTIPLIER, OpType.SUBTRACTOR],
 		"multiplier": 5, "bonus": 400,
 	},
@@ -256,6 +291,16 @@ static func dir_name(dir: Vector2i) -> String:
 	if index < 0:
 		return ""
 	return DIRECTION_KEYS[index]
+
+
+## Unit vector -> "up" / "right" / "down" / "left" as a word for text, in
+## the active language; "" for an invalid vector. Never use it as a key
+## (dir_name() is the key).
+static func dir_word(dir: Vector2i) -> String:
+	var index: int = DIRECTIONS.find(dir)
+	if index < 0:
+		return ""
+	return I18n.t(DIRECTION_WORDS[index])
 
 
 ## Unit vector -> "^" / ">" / "v" / "<"; "?" for an invalid vector.
@@ -313,7 +358,42 @@ static func particle_type_key(type: int) -> String:
 static func particle_type_name(type: int) -> String:
 	if type < 0 or type >= PARTICLE_TYPE_COUNT:
 		return "?"
-	return PARTICLE_TYPE_NAMES[type]
+	return I18n.t(PARTICLE_TYPE_NAMES[type])
+
+
+## ParticleType -> its short label in the active language ("R" for Red in
+## English; never the first letter of the name, which can collide: Dutch
+## Groen and Geel); "?" if out of range.
+static func particle_type_letter(type: int) -> String:
+	if type < 0 or type >= PARTICLE_TYPE_COUNT:
+		return "?"
+	var shown: String = I18n.t(PARTICLE_LETTER_KEYS[type])
+	return PARTICLE_LETTERS[type] if shown == PARTICLE_LETTER_KEYS[type] else shown
+
+
+## ParticleType -> the colour word for the middle of a sentence ("red"), in
+## the active language; "?" if out of range.
+static func particle_type_word(type: int) -> String:
+	if type < 0 or type >= PARTICLE_TYPE_COUNT:
+		return "?"
+	return I18n.t(PARTICLE_TYPE_KEYS[type])
+
+
+## ParticleType -> shape name for text ("circle"); "?" if out of range.
+static func particle_shape_name(type: int) -> String:
+	if type < 0 or type >= PARTICLE_TYPE_COUNT:
+		return "?"
+	return I18n.t(PARTICLE_SHAPE_NAMES[type])
+
+
+## The particle's colour and shape as one phrase for text ("Red circle"),
+## in the active language: one whole catalog key per type (PARTICLE_PHRASES),
+## so a language chooses its own word order. An out-of-range type gives "?"
+## and the nearest shape ("? circle").
+static func particle_phrase(type: int) -> String:
+	if type < 0 or type >= PARTICLE_TYPE_COUNT:
+		return "%s %s" % [particle_type_name(type), particle_shape_name(clampi(type, 0, PARTICLE_TYPE_COUNT - 1))]
+	return I18n.t(PARTICLE_PHRASES[type])
 
 
 ## Next type in the Divider cycle red -> blue -> green -> yellow -> red.
@@ -345,18 +425,26 @@ static func particle_pattern(type: int) -> StringName:
 	return PARTICLE_PATTERNS[clampi(type, 0, PARTICLE_TYPE_COUNT - 1)]
 
 
+## ParticleState -> the state word for the middle of a sentence
+## ("refined"), in the active language; "?" if out of range.
+static func state_word(state: int) -> String:
+	if state < 0 or state >= PARTICLE_STATE_KEYS.size():
+		return "?"
+	return I18n.t(PARTICLE_STATE_KEYS[state])
+
+
 ## ParticleState -> display name ("Refined"); "?" if out of range.
 static func state_name(state: int) -> String:
 	if state < 0 or state >= PARTICLE_STATE_NAMES.size():
 		return "?"
-	return PARTICLE_STATE_NAMES[state]
+	return I18n.t(PARTICLE_STATE_NAMES[state])
 
 
 ## ParticleState -> two-letter abbreviation ("Re"); "?" if out of range.
 static func state_abbreviation(state: int) -> String:
 	if state < 0 or state >= PARTICLE_STATE_ABBREVIATIONS.size():
 		return "?"
-	return PARTICLE_STATE_ABBREVIATIONS[state]
+	return I18n.t(PARTICLE_STATE_ABBREVIATIONS[state])
 
 
 ## Cells moved per cascade step for a particle in the given state.
@@ -366,12 +454,7 @@ static func speed_for_state(state: int) -> int:
 
 ## Screen-reader description, e.g. "Red circle particle, density 5, drifting".
 static func describe_particle(type: int, density: int, state: int) -> String:
-	return "%s %s particle, density %d, %s" % [
-		particle_type_name(type),
-		PARTICLE_SHAPE_NAMES[clampi(type, 0, PARTICLE_TYPE_COUNT - 1)],
-		density,
-		state_name(state).to_lower(),
-	]
+	return I18n.t("%s particle, density %d, %s") % [particle_phrase(type), density, state_word(state)]
 
 
 # ----------------------------------------------------------------------------
@@ -451,13 +534,32 @@ static func combo_by_id(id: StringName) -> Dictionary:
 	return {}
 
 
-## Display name for a combo id ("Perfect Loop"); the id itself if unknown.
+## Display name for a combo id ("Perfect Loop") in the active language; the
+## id itself if unknown.
 static func combo_name(id: StringName) -> String:
-	var combo: Dictionary = combo_by_id(id)
-	if combo.is_empty():
+	if not COMBO_NAMES.has(id):
 		return String(id)
-	var display: String = combo["name"]
-	return display
+	return I18n.t(str(COMBO_NAMES[id]))
+
+
+## A combo's display name in the active language from what code holds: a
+## combo event or COMBOS entry ({"id", "name"}: the id wins), an id, or the
+## English name that event logs and the session's "combos" list carry.
+## Anything unknown is returned as it is.
+static func combo_title(value: Variant) -> String:
+	if value is Dictionary:
+		var entry: Dictionary = value
+		var entry_id: StringName = StringName(str(entry.get("id", "")))
+		if COMBO_NAMES.has(entry_id):
+			return combo_name(entry_id)
+		return str(entry.get("name", entry.get("id", "")))
+	var text: String = str(value)
+	if COMBO_NAMES.has(StringName(text)):
+		return combo_name(StringName(text))
+	for id: StringName in COMBO_NAMES:
+		if str(COMBO_NAMES[id]) == text:
+			return combo_name(id)
+	return text
 
 
 ## The combo whose sequence is the LONGEST suffix of `sequence` (a list of

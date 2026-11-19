@@ -115,6 +115,7 @@ const LevelData := preload("res://src/levels/level_data.gd")
 const GameSession := preload("res://src/systems/game_session.gd")
 const TurnResult := preload("res://src/systems/turn_result.gd")
 const OperatorBase := preload("res://src/operators/operator_base.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
 const TIER_NONE: int = 0
 const TIER_BROAD: int = 1
@@ -307,52 +308,59 @@ static func describe(p_plan: Dictionary, tier: int) -> String:
 	match tier:
 		TIER_SOLVED:
 			if bool(p_plan.get("next_changes", false)):
-				return "Hint: nothing to change for this wave. Send the pulse, then ask for the hint again: the next wave needs a change."
-			return "Hint: nothing to change for this wave. Send the pulse."
+				return I18n.t("Hint: nothing to change for this wave. Send the pulse, then ask for the hint again: the next wave needs a change.")
+			return I18n.t("Hint: nothing to change for this wave. Send the pulse.")
 		TIER_LOST:
-			return "Hint: no known way to win from here. Restart the level and follow the hints from the first wave."
+			return I18n.t("Hint: no known way to win from here. Restart the level and follow the hints from the first wave.")
 		TIER_NONE:
-			return "No hint for this turn."
+			return I18n.t("No hint for this turn.")
 	var top: Dictionary = p_plan.get("top", {})
 	if top.is_empty():
-		return "No hint for this turn."
+		return I18n.t("No hint for this turn.")
 	if tier == TIER_BROAD:
 		var region: Dictionary = p_plan.get("region", {})
 		var rect: Rect2i = region.get("rect", Rect2i())
 		var where: String = ""
 		match StringName(region.get("kind", REGION_AREA)):
 			REGION_ROW:
-				where = "look along row %d" % (rect.position.y + 1)
+				where = I18n.t("look along row %d") % (rect.position.y + 1)
 			REGION_COLUMN:
-				where = "look along column %d" % (rect.position.x + 1)
+				where = I18n.t("look along column %d") % (rect.position.x + 1)
 			_:
-				where = "look at rows %d to %d, columns %d to %d" % [
+				where = I18n.t("look at rows %d to %d, columns %d to %d") % [
 					rect.position.y + 1, rect.end.y, rect.position.x + 1, rect.end.x]
 		var path: Dictionary = p_plan.get("path", {})
-		var path_text: String = _path_text(path)
-		return "Hint: %s%s." % [where, path_text]
+		return _broad_text(where, path)
 	var pos: Vector2i = top["pos"]
-	var cell: String = "row %d, column %d" % [pos.y + 1, pos.x + 1]
+	var row: int = pos.y + 1
+	var column: int = pos.x + 1
 	var op_type: int = int(top["type"])
-	var facing: String = ""
 	var dir: Vector2i = top["dir"]
-	if tier == TIER_EXACT and dir != Vector2i.ZERO:
-		facing = " facing %s" % GameTypes.dir_name(dir)
+	var faces: bool = tier == TIER_EXACT and dir != Vector2i.ZERO
 	match StringName(top["kind"]):
 		KIND_REMOVE:
-			return "Hint: %s, take away the %s." % [cell, GameTypes.op_name(op_type)]
+			return I18n.t("Hint: row %d, column %d, take away the %s.") % [row, column, GameTypes.op_name(op_type)]
 		KIND_ROTATE:
 			if tier == TIER_EXACT:
-				return "Hint: %s, turn the %s to face %s." % [cell, GameTypes.op_name(op_type), GameTypes.dir_name(dir)]
-			return "Hint: %s, turn the %s." % [cell, GameTypes.op_name(op_type)]
+				return I18n.t("Hint: row %d, column %d, turn the %s to face %s.") % [row, column, GameTypes.op_name(op_type), GameTypes.dir_word(dir)]
+			return I18n.t("Hint: row %d, column %d, turn the %s.") % [row, column, GameTypes.op_name(op_type)]
 		KIND_MOVE:
 			var from: Vector2i = top["from"]
-			return "Hint: %s, the %s from row %d, column %d%s." % [
-				cell, GameTypes.op_name(op_type), from.y + 1, from.x + 1, facing]
+			if faces:
+				return I18n.t("Hint: row %d, column %d, the %s from row %d, column %d facing %s.") % [
+					row, column, GameTypes.op_name(op_type), from.y + 1, from.x + 1, GameTypes.dir_word(dir)]
+			return I18n.t("Hint: row %d, column %d, the %s from row %d, column %d.") % [
+				row, column, GameTypes.op_name(op_type), from.y + 1, from.x + 1]
 		KIND_REPLACE:
-			return "Hint: %s, %s%s instead of the %s." % [
-				cell, _with_article(op_type), facing, GameTypes.op_name(int(top["current_type"]))]
-	return "Hint: %s, %s%s." % [cell, _with_article(op_type), facing]
+			var current: String = GameTypes.op_name(int(top["current_type"]))
+			if faces:
+				return I18n.t("Hint: row %d, column %d, %s facing %s instead of the %s.") % [
+					row, column, _with_article(op_type), GameTypes.dir_word(dir), current]
+			return I18n.t("Hint: row %d, column %d, %s instead of the %s.") % [
+				row, column, _with_article(op_type), current]
+	if faces:
+		return I18n.t("Hint: row %d, column %d, %s facing %s.") % [row, column, _with_article(op_type), GameTypes.dir_word(dir)]
+	return I18n.t("Hint: row %d, column %d, %s.") % [row, column, _with_article(op_type)]
 
 
 ## The stored solution's arrangement before the pulse of `turn` (see the class
@@ -836,24 +844,26 @@ static func _region(cell: Vector2i, path: Dictionary, grid_size: Vector2i) -> Di
 	return {"kind": kind, "rect": rect, "cell": cell}
 
 
-static func _path_text(path: Dictionary) -> String:
+## The broad hint: "Hint: <where>." and, when the plan has a wrong path,
+## where it goes wrong, as one sentence (one catalog key per ending).
+static func _broad_text(where: String, path: Dictionary) -> String:
 	var cells: Array = path.get("cells", [])
 	if cells.is_empty():
-		return ""
+		return I18n.t("Hint: %s.") % where
 	var particle_type: int = int(path.get("type", 0))
-	var particle: String = "%s %s" % [GameTypes.particle_type_name(particle_type), GameTypes.PARTICLE_SHAPE_NAMES[clampi(particle_type, 0, GameTypes.PARTICLE_SHAPE_NAMES.size() - 1)]]
+	var particle: String = GameTypes.particle_phrase(particle_type)
 	match StringName(path.get("end", &"")):
 		&"collect":
-			return ", where a %s particle could score more" % particle
+			return I18n.t("Hint: %s, where a %s particle could score more.") % [where, particle]
 		&"exit":
-			return ", where a %s particle leaves the grid" % particle
+			return I18n.t("Hint: %s, where a %s particle leaves the grid.") % [where, particle]
 		&"wall":
-			return ", where a %s particle hits a wall" % particle
+			return I18n.t("Hint: %s, where a %s particle hits a wall.") % [where, particle]
 		&"rejected":
-			return ", where a %s particle reaches the wrong collector" % particle
+			return I18n.t("Hint: %s, where a %s particle reaches the wrong collector.") % [where, particle]
 		&"timeout":
-			return ", where a %s particle never arrives" % particle
-	return ""
+			return I18n.t("Hint: %s, where a %s particle never arrives.") % [where, particle]
+	return I18n.t("Hint: %s.") % where
 
 
 static func _with_article(op_type: int) -> String:

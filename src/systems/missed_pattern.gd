@@ -120,12 +120,17 @@ extends RefCounted
 ##
 ## NO SPOILERS: it names operator types, combo names and wave colours (with
 ## their shapes) only, never a cell, a row, a column or a direction.
+##
+## LANGUAGE (spec 15.22): every text (the fallback names, points_text, change,
+## text) is written in the active language (I18n) when it is made; templates
+## are translated before they are filled, so English output is unchanged.
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const Names := preload("res://src/systems/names.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
 const GameSession := preload("res://src/systems/game_session.gd")
 const TurnResult := preload("res://src/systems/turn_result.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
 const KIND_COMBO: String = "combo"
 const KIND_SEQUENCE: String = "sequence"
@@ -143,7 +148,8 @@ const NAME_EFFICIENCY: String = "Fewer operators"
 const NAME_NEAR_MISS: String = "Near miss"
 const NAME_BALANCE: String = "Chaos in balance"
 
-const _NUMBER_WORDS: Array[String] = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
+## Small numbers in words (_number()); translated where they are used.
+const NUMBER_WORDS: Array[String] = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
 
 
 ## The missed pattern of `attempt` (GameSession.get_attempt_record()) on
@@ -195,7 +201,8 @@ static func find(level: LevelData, attempt: Dictionary) -> Dictionary:
 static func _finish(pattern: Dictionary, cap: int) -> Dictionary:
 	if cap > 0:
 		pattern["points"] = mini(int(pattern["points"]), cap)
-	pattern["points_text"] = "about %d more points" % int(pattern["points"]) if int(pattern["points"]) > 0 else ""
+	var points: int = int(pattern["points"])
+	pattern["points_text"] = I18n.tn("about %d more point", "about %d more points", points) % points if points > 0 else ""
 	pattern["text"] = spoken(pattern)
 	return pattern
 
@@ -254,7 +261,7 @@ static func refer_to_mistake(pattern: Dictionary, number: int) -> Dictionary:
 	if pattern.is_empty() or number < 1:
 		return pattern
 	pattern["mistake"] = number
-	pattern["change"] = "Mistake %d above is this pattern: fix that one first." % number
+	pattern["change"] = I18n.t("Mistake %d above is this pattern: fix that one first.") % number
 	pattern["text"] = spoken(pattern)
 	return pattern
 
@@ -277,7 +284,7 @@ static func balance_pattern(level: LevelData, reference: Dictionary, attempt: Di
 	if reference_last.is_empty() or not bool(reference_last.get("in_equilibrium", false)):
 		return {}
 	var chaos: float = float(last.get("chaos_after", attempt.get("chaos", GameTypes.DEFAULT_CHAOS_START)))
-	var pattern: Dictionary = _fallback(KIND_BALANCE, NAME_BALANCE, 0, [turn + 1] as Array[int], 1, 0)
+	var pattern: Dictionary = _fallback(KIND_BALANCE, I18n.t(NAME_BALANCE), 0, [turn + 1] as Array[int], 1, 0)
 	pattern["change"] = balance_text(turn + 1, chaos > level.equilibrium_max, level.equilibrium_min, level.equilibrium_max)
 	return pattern
 
@@ -285,13 +292,16 @@ static func balance_pattern(level: LevelData, reference: Dictionary, attempt: Di
 ## "Finish turn 4 with chaos inside the Equilibrium zone of 30% to 70%: the
 ## best known play does, this attempt ended it above the zone."
 static func balance_text(turn_number: int, above: bool, zone_min: float, zone_max: float) -> String:
-	return ("Finish turn %d with chaos inside the " + Names.EQUILIBRIUM_ZONE + " of %d%% to %d%%: the best known play does, this attempt ended it %s the zone.") % [
-		turn_number, roundi(zone_min), roundi(zone_max), "above" if above else "below"]
+	if above:
+		return I18n.t("Finish turn %d with chaos inside the %s zone of %d%% to %d%%: the best known play does, this attempt ended it above the zone.") % [
+			turn_number, Names.EQUILIBRIUM, roundi(zone_min), roundi(zone_max)]
+	return I18n.t("Finish turn %d with chaos inside the %s zone of %d%% to %d%%: the best known play does, this attempt ended it below the zone.") % [
+		turn_number, Names.EQUILIBRIUM, roundi(zone_min), roundi(zone_max)]
 
 
 ## The change of a pattern from the turns a failure never reached.
 static func unplayed_text(pattern: Dictionary) -> String:
-	return "The level ended too early: on the turns after it, the best known play sends %s through %s. Keep the level going to reach them." % [
+	return I18n.t("The level ended too early: on the turns after it, the best known play sends %s through %s. Keep the level going to reach them.") % [
 		wave_text(int(pattern.get("wave", -1))), sequence_words(pattern.get("sequence", []))]
 
 
@@ -324,11 +334,11 @@ static func fallback_pattern(reference: Dictionary, attempt: Dictionary) -> Dict
 			perfect_turns.append(turn + 1)
 			perfect_points += maxi(play_score(reference_record) - play_score(record), GameTypes.PERFECT_TURN_BONUS)
 			if int(record.get("collected", 0)) == 0:
-				_add_once(reasons, "collected nothing")
+				_add_once(reasons, I18n.t("collected nothing"))
 			if int(record.get("lost", 0)) > 0:
-				_add_once(reasons, "lost particles")
+				_add_once(reasons, I18n.t("lost particles"))
 			if not bool(record.get("in_equilibrium", true)):
-				_add_once(reasons, "ended with chaos outside the " + Names.EQUILIBRIUM_ZONE)
+				_add_once(reasons, I18n.t("ended with chaos outside the %s zone") % Names.EQUILIBRIUM)
 		var gap: int = _value(reference_record) - _value(record)
 		if gap > 0:
 			value_turns.append(turn + 1)
@@ -336,11 +346,11 @@ static func fallback_pattern(reference: Dictionary, attempt: Dictionary) -> Dict
 			reference_density += int(reference_record.get("collected_points", 0)) / GameTypes.POINTS_PER_DENSITY
 			attempt_density += int(record.get("collected_points", 0)) / GameTypes.POINTS_PER_DENSITY
 	if not perfect_turns.is_empty():
-		var pattern: Dictionary = _fallback(KIND_PERFECT, NAME_PERFECT, perfect_points, perfect_turns, reference_perfect, attempt_perfect)
+		var pattern: Dictionary = _fallback(KIND_PERFECT, I18n.t(NAME_PERFECT), perfect_points, perfect_turns, reference_perfect, attempt_perfect)
 		pattern["change"] = perfect_text(perfect_turns, reasons, bool(attempt.get("entropy_enabled", true)))
 		return pattern
 	if not value_turns.is_empty():
-		var pattern: Dictionary = _fallback(KIND_VALUE, NAME_VALUE, value_points, value_turns, reference_density, attempt_density)
+		var pattern: Dictionary = _fallback(KIND_VALUE, I18n.t(NAME_VALUE), value_points, value_turns, reference_density, attempt_density)
 		pattern["change"] = value_text(value_turns, reference_density, attempt_density, _value_advice(reference_turns, attempt_turns, value_turns))
 		return pattern
 	if not bool(attempt.get("won", false)):
@@ -348,13 +358,13 @@ static func fallback_pattern(reference: Dictionary, attempt: Dictionary) -> Dict
 	var end_bonuses: Array[Dictionary] = []
 	var extra: int = int(reference.get("operators_unused", 0)) - int(attempt.get("operators_unused", 0))
 	if extra > 0:
-		var efficiency: Dictionary = _fallback(KIND_EFFICIENCY, NAME_EFFICIENCY, extra * GameTypes.UNUSED_OPERATOR_BONUS, [],
+		var efficiency: Dictionary = _fallback(KIND_EFFICIENCY, I18n.t(NAME_EFFICIENCY), extra * GameTypes.UNUSED_OPERATOR_BONUS, [],
 				int(reference.get("operators_unused", 0)), int(attempt.get("operators_unused", 0)))
 		efficiency["change"] = efficiency_text(extra)
 		end_bonuses.append(efficiency)
 	var near_miss_gap: int = int(reference.get("near_miss_bonus", 0)) - int(attempt.get("near_miss_bonus", 0))
 	if near_miss_gap > 0:
-		var near_miss: Dictionary = _fallback(KIND_NEAR_MISS, NAME_NEAR_MISS, near_miss_gap, [], 1, 0)
+		var near_miss: Dictionary = _fallback(KIND_NEAR_MISS, I18n.t(NAME_NEAR_MISS), near_miss_gap, [], 1, 0)
 		near_miss["change"] = near_miss_text()
 		end_bonuses.append(near_miss)
 	if end_bonuses.is_empty():
@@ -368,20 +378,20 @@ static func fallback_pattern(reference: Dictionary, attempt: Dictionary) -> Dict
 ## chaos in the Equilibrium zone, for +100 each. The best known play does;
 ## this attempt lost particles." (the chaos clause only with entropy on).
 static func perfect_text(turns: Array, reasons: Array[String], entropy_on: bool) -> String:
-	var rule: String = "collect at least one particle, lose none and keep chaos in the " + Names.EQUILIBRIUM_ZONE if entropy_on \
-			else "collect at least one particle and lose none"
-	var why: String = _join_and(PackedStringArray(reasons))
-	var text: String = "Make %s perfect: %s, for +%d each. The best known play does" % [
-		turns_text(turns), rule, GameTypes.PERFECT_TURN_BONUS]
+	var rule: String = I18n.t("collect at least one particle, lose none and keep chaos in the %s zone") % Names.EQUILIBRIUM if entropy_on \
+			else I18n.t("collect at least one particle and lose none")
+	var why: String = I18n.join_list(PackedStringArray(reasons))
 	if why.is_empty():
-		return text + "."
-	return "%s; this attempt %s." % [text, why]
+		return I18n.t("Make %s perfect: %s, for +%d each. The best known play does.") % [
+			turns_text(turns), rule, GameTypes.PERFECT_TURN_BONUS]
+	return I18n.t("Make %s perfect: %s, for +%d each. The best known play does; this attempt %s.") % [
+		turns_text(turns), rule, GameTypes.PERFECT_TURN_BONUS, why]
 
 
 ## "Same patterns, less density: on turn 3 the best known play brings 18
 ## density into the collectors, this attempt 15. <advice>"
 static func value_text(turns: Array, reference_density: int, attempt_density: int, advice: String) -> String:
-	var text: String = "Same patterns, less density: on %s the best known play brings %d density into the collectors, this attempt %d." % [
+	var text: String = I18n.t("Same patterns, less density: on %s the best known play brings %d density into the collectors, this attempt %d.") % [
 		turns_text(turns), reference_density, attempt_density]
 	return text if advice.is_empty() else "%s %s" % [text, advice]
 
@@ -389,13 +399,13 @@ static func value_text(turns: Array, reference_density: int, attempt_density: in
 ## "Finish with fewer operators placed: the best known play ends with one
 ## more still in stock, worth +50 each. Look for ..."
 static func efficiency_text(extra: int) -> String:
-	return "Finish with fewer operators placed: the best known play ends with %s more still in stock, worth +%d each. Look for an operator that does not change where the particles go." % [
+	return I18n.tn("Finish with fewer operators placed: the best known play ends with %s more still in stock, worth +%d each. Look for an operator that does not change where the particles go.", "Finish with fewer operators placed: the best known play ends with %s more still in stock, worth +%d each. Look for an operator that does not change where the particles go.", extra) % [
 		_number(extra), GameTypes.UNUSED_OPERATOR_BONUS]
 
 
 static func near_miss_text() -> String:
-	return ("On the last turn, finish with chaos just inside the " + Names.EQUILIBRIUM_ZONE + ", within %d of either edge, for +%d. The best known play does.") % [
-		roundi(GameTypes.NEAR_MISS_MARGIN), GameTypes.NEAR_MISS_BONUS]
+	return I18n.t("On the last turn, finish with chaos just inside the %s zone, within %d of either edge, for +%d. The best known play does.") % [
+		Names.EQUILIBRIUM, roundi(GameTypes.NEAR_MISS_MARGIN), GameTypes.NEAR_MISS_BONUS]
 
 
 ## A turn's score without the end-of-level bonuses (efficiency, near miss).
@@ -493,32 +503,37 @@ static func reference_patterns(level: LevelData) -> Dictionary:
 ## particles afterwards (level 23's Full Spectrum ends in a shatter).
 static func change_text(pattern: Dictionary, attempt_chains: Array) -> String:
 	var sequence: Array = pattern.get("sequence", [])
-	var collected: String = "" if String(pattern.get("kind", KIND_SEQUENCE)) == KIND_COMBO else " before it is collected"
+	var is_combo: bool = String(pattern.get("kind", KIND_SEQUENCE)) == KIND_COMBO
 	var wave: String = wave_text(int(pattern.get("wave", -1)))
 	var steps: String = sequence_words(sequence)
 	if not bool(pattern.get("never", true)) and not bool(pattern.get("short", true)):
-		return "Keep it going on %s: the best known play sends %s through %s there too, this attempt did not." % [
+		return I18n.t("Keep it going on %s: the best known play sends %s through %s there too, this attempt did not.") % [
 			turns_text(pattern.get("turns", [])), wave, steps]
 	if not bool(pattern.get("never", true)):
-		return "Do it more often: the best known play sends %s through %s %s, this attempt %s." % [
+		return I18n.t("Do it more often: the best known play sends %s through %s %s, this attempt %s.") % [
 			wave, steps, _times(int(pattern.get("reference_count", 0))), _times(int(pattern.get("attempt_count", 0)))]
 	var longest: int = 0
 	for chain_value: Variant in attempt_chains:
 		var chain: Array = chain_value
 		longest = maxi(longest, chain.size())
 		if chain.size() == sequence.size() and str(chain) != str(sequence) and _same_types(chain, sequence):
-			return "Same operators, new order: let %s meet %s, in that order." % [wave, steps]
+			return I18n.t("Same operators, new order: let %s meet %s, in that order.") % [wave, steps]
 	for chain_value: Variant in attempt_chains:
 		var chain: Array = chain_value
 		var done: int = _done_prefix(chain, sequence)
 		if done > 0 and done < sequence.size():
-			return "After the %s, send %s on through %s." % [
+			return I18n.t("After the %s, send %s on through %s.") % [
 				GameTypes.op_name(int(sequence[done - 1])), wave, sequence_words(sequence.slice(done))]
 	if sequence.size() > 1 and longest < sequence.size():
+		var size: int = sequence.size()
+		if longest == 0 and is_combo:
+			return I18n.tn("Send %s through %s operator: %s.", "Send %s through %s operators: %s.", size) % [wave, _number(size), steps]
 		if longest == 0:
-			return "Send %s through %s operators%s: %s." % [wave, _number(sequence.size()), collected, steps]
-		return "Send %s through %s operators, not %s: %s." % [wave, _number(sequence.size()), _number(longest), steps]
-	return "Send %s through %s%s." % [wave, steps, collected]
+			return I18n.tn("Send %s through %s operator before it is collected: %s.", "Send %s through %s operators before it is collected: %s.", size) % [wave, _number(size), steps]
+		return I18n.tn("Send %s through %s operator, not %s: %s.", "Send %s through %s operators, not %s: %s.", size) % [wave, _number(size), _number(longest), steps]
+	if is_combo:
+		return I18n.t("Send %s through %s.") % [wave, steps]
+	return I18n.t("Send %s through %s before it is collected.") % [wave, steps]
 
 
 ## The block as one sentence: "Pattern you missed: Quantum Collapse,
@@ -533,7 +548,7 @@ static func spoken(pattern: Dictionary) -> String:
 		parts.append(sequence_name(pattern.get("sequence", [])))
 	if not String(pattern.get("points_text", "")).is_empty():
 		parts.append(String(pattern["points_text"]))
-	return "Pattern you missed: %s. %s" % [", ".join(parts), String(pattern.get("change", ""))]
+	return I18n.t("Pattern you missed: %s. %s") % [", ".join(parts), String(pattern.get("change", ""))]
 
 
 ## "turn 3", "turns 2 and 3", "turns 1, 2 and 4" (1-based turn numbers).
@@ -544,18 +559,19 @@ static func turns_text(turns: Array) -> String:
 	if parts.size() == 0:
 		return ""
 	if parts.size() == 1:
-		return "turn %s" % parts[0]
-	return "turns %s and %s" % [", ".join(parts.slice(0, parts.size() - 1)), parts[parts.size() - 1]]
+		return I18n.t("turn %s") % parts[0]
+	return I18n.t("turns %s and %s") % [", ".join(parts.slice(0, parts.size() - 1)), parts[parts.size() - 1]]
 
 
 ## "Kin then Echo"; one operator: "Through a Kin".
 static func sequence_name(sequence: Array) -> String:
 	if sequence.size() == 1:
-		return "Through %s" % _with_article(int(sequence[0]))
-	var names: PackedStringArray = PackedStringArray()
+		return I18n.t("Through %s") % _with_article(int(sequence[0]))
+	var text: String = ""
 	for op_type: Variant in sequence:
-		names.append(GameTypes.op_name(int(op_type)))
-	return " then ".join(names)
+		var name: String = GameTypes.op_name(int(op_type))
+		text = name if text.is_empty() else I18n.t("%s then %s") % [text, name]
+	return text
 
 
 ## "a Kin", "an Echo and then a Tide", "a Prism, a Kin and then a Tide".
@@ -565,15 +581,14 @@ static func sequence_words(sequence: Array) -> String:
 		parts.append(_with_article(int(op_type)))
 	if parts.size() <= 1:
 		return "".join(parts)
-	return "%s and then %s" % [", ".join(parts.slice(0, parts.size() - 1)), parts[parts.size() - 1]]
+	return I18n.t("%s and then %s") % [", ".join(parts.slice(0, parts.size() - 1)), parts[parts.size() - 1]]
 
 
 ## "the Blue square wave" (colour AND shape), "the wave" when unknown.
 static func wave_text(particle_type: int) -> String:
 	if not GameTypes.is_valid_particle_type(particle_type):
-		return "the wave"
-	return "the %s %s wave" % [GameTypes.particle_type_name(particle_type),
-		GameTypes.PARTICLE_SHAPE_NAMES[clampi(particle_type, 0, GameTypes.PARTICLE_SHAPE_NAMES.size() - 1)]]
+		return I18n.t("the wave")
+	return I18n.t("the %s wave") % GameTypes.particle_phrase(particle_type)
 
 
 # ----------------------------------------------------------------------------
@@ -792,13 +807,13 @@ static func _value_advice(reference_turns: Array, attempt_turns: Array, value_tu
 			if not entry.is_empty() and int(entry[0]) == GameTypes.OpType.ADDER:
 				reference_adder = true
 	if skipped_replan > 0:
-		return "The best known play changes its arrangement before turn %d; this attempt kept the one it had." % skipped_replan
+		return I18n.t("The best known play changes its arrangement before turn %d; this attempt kept the one it had.") % skipped_replan
 	if more_capped:
-		return "Some density was cut off at the cap of 9: merge less into one particle."
+		return I18n.t("Some density was cut off at the cap of 9: merge less into one particle.")
 	if more_lost:
-		return "Particles were lost on the way: bring every one of them home."
+		return I18n.t("Particles were lost on the way: bring every one of them home.")
 	if reference_adder:
-		return "Let more particles of one type meet at %s before they are collected." % _with_article(GameTypes.OpType.ADDER)
+		return I18n.t("Let more particles of one type meet at %s before they are collected.") % _with_article(GameTypes.OpType.ADDER)
 	return ""
 
 
@@ -815,12 +830,6 @@ static func _add_once(list: Array[String], text: String) -> void:
 
 
 ## "a", "a and b", "a, b and c".
-static func _join_and(parts: PackedStringArray) -> String:
-	if parts.size() <= 1:
-		return "".join(parts)
-	return "%s and %s" % [", ".join(parts.slice(0, parts.size() - 1)), parts[parts.size() - 1]]
-
-
 ## Every distinct chain the attempt collected, as Arrays of ints; only those
 ## of wave `wave` when it is known (>= 0), so the advice compares the
 ## pattern with what this attempt did on the same wave.
@@ -906,12 +915,12 @@ static func _with_article(op_type: int) -> String:
 
 
 static func _number(value: int) -> String:
-	return _NUMBER_WORDS[value] if value >= 0 and value < _NUMBER_WORDS.size() else str(value)
+	return I18n.t(NUMBER_WORDS[value]) if value >= 0 and value < NUMBER_WORDS.size() else str(value)
 
 
 static func _times(value: int) -> String:
 	if value == 1:
-		return "once"
+		return I18n.t("once")
 	if value == 2:
-		return "twice"
-	return "%s times" % _number(value)
+		return I18n.t("twice")
+	return I18n.tn("%s time", "%s times", value) % _number(value)

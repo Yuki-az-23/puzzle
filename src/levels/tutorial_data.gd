@@ -27,10 +27,18 @@ extends RefCounted
 ##   {keys:ACTION}   all keys of that action
 ##   |               splits the caption in two parts; the second part appears
 ##                   when the step's cue happens (see CUES)
+##
+## LANGUAGES (spec 15.22): `caption` and `words` are the English source, which
+## is what validation checks (word count, markup). What the player reads and
+## hears is Step.shown_words() / plain_caption(): the caption translated with
+## I18n.t_data() and THEN parsed, so a translation keeps the same tokens. A
+## translation whose markup is broken or has another number of "|" parts is
+## not shown; the English words are.
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const Self := preload("res://src/levels/tutorial_data.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
 ## More steps than this is a warning.
 const MAX_STEPS: int = 8
@@ -113,13 +121,14 @@ class Word:
 	var segment: int = 0
 
 	## What is drawn for the marked part: `text`, or the key name as it is
-	## bound right now (KeyBindings.NO_KEY_TEXT when the action has no key).
+	## bound right now (KeyBindings.NO_KEY_TEXT, translated, when the action
+	## has no key).
 	func shown_text() -> String:
 		if kind != WORD_KEY:
 			return text
 		var bindings: KeyBindings = KeyBindings.active()
 		var label: String = bindings.describe(action) if all_keys else bindings.label_for(action)
-		return KeyBindings.NO_KEY_TEXT if label.is_empty() else label
+		return I18n.t(KeyBindings.NO_KEY_TEXT) if label.is_empty() else label
 
 	## The whole piece as plain text.
 	func plain() -> String:
@@ -167,6 +176,10 @@ class Step:
 	var cue: StringName = &"auto"
 	## Optional full sentence for screen readers describing the picture.
 	var alt: String = ""
+	## shown_words() of the last translated caption, and the text it was
+	## parsed from.
+	var _shown_source: String = ""
+	var _shown_words: Array[Word] = []
 
 	## KIND_DEMO, KIND_POINT or KIND_TEXT.
 	func kind() -> StringName:
@@ -176,11 +189,31 @@ class Step:
 			return KIND_POINT
 		return KIND_TEXT
 
+	## The words the player is shown: the caption in the active language
+	## (I18n.t_data(caption)), parsed like `words`. `words` itself in English,
+	## and whenever the translation's markup is broken or its number of parts
+	## ("|") differs from the English one.
+	func shown_words() -> Array[Word]:
+		var text: String = I18n.t_data(caption)
+		if text == caption:
+			return words
+		if text != _shown_source:
+			_shown_source = text
+			_shown_words = words
+			var scratch: Self = Self.new()
+			var probe: Step = Step.new()
+			probe.caption = text
+			scratch._parse_caption(probe, "")
+			if scratch.errors.is_empty() and probe.segments == segments and not probe.words.is_empty():
+				_shown_words = probe.words
+		return _shown_words
+
 	## The caption as one plain sentence (markup removed, key names filled
-	## in), ending with a full stop: what a screen reader is given.
+	## in), ending with a full stop: what a screen reader is given. In the
+	## active language (shown_words()).
 	func plain_caption() -> String:
 		var parts: PackedStringArray = PackedStringArray()
-		for word: Word in words:
+		for word: Word in shown_words():
 			parts.append(word.plain())
 		var sentence: String = " ".join(parts).strip_edges()
 		if sentence.is_empty():

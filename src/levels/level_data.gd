@@ -39,6 +39,13 @@ extends RefCounted
 ##                                  board fills the tokens in when it shows the
 ##                                  text; a token that names no action is a
 ##                                  warning.
+##                                  "name", "intro", "hint" and the tutorial
+##                                  captions are the ENGLISH source texts: this
+##                                  script keeps them as written, and every
+##                                  place that shows one translates it with
+##                                  I18n.t_data() (spec 15.22) before filling
+##                                  its tokens. The validation errors and
+##                                  warnings are developer text (English).
 ##
 ##   "grid_size": [7, 7],           REQUIRED [width, height], each 3-16
 ##

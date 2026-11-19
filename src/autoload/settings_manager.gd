@@ -46,6 +46,14 @@ extends Node
 ##                    kept in the file, replaced by renew_tester_id() (Delete
 ##                    my play data, Reset progress).
 ## These are not accessibility settings: no system preference sets them.
+##
+## language (spec 15.22): the game's language, one of I18n.LANGUAGES, stored
+## in section "accessibility" like the others once the player picked one.
+## Until then it follows the system: the browser's language on the web, the
+## OS locale in an exported build (I18n.language_for_locale()); in the editor
+## binary (the --script test runs) it stays English, so tests never depend on
+## the machine. Every change (and every load) is applied at once with
+## I18n.apply(), before setting_changed is emitted.
 
 signal setting_changed(key: StringName, value: Variant)
 ## The keys of `action` changed (&"" = several actions, e.g. a reset or a
@@ -57,6 +65,7 @@ const WaveClock := preload("res://src/systems/wave_clock.gd")
 const HapticsPlan := preload("res://src/systems/haptics_plan.gd")
 const LegacyUserData := preload("res://src/systems/legacy_user_data.gd")
 const PlayReport := preload("res://src/systems/play_report.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
 const SETTINGS_PATH: String = "user://settings.cfg"
 const SECTION: String = "accessibility"
@@ -76,6 +85,7 @@ const SETTING_COLOR_BLIND_MODE: StringName = &"color_blind_mode"
 const SETTING_SR_ANNOUNCEMENTS: StringName = &"sr_announcements"
 const SETTING_AUTO_PULSE_TIMER: StringName = &"auto_pulse_timer"
 const SETTING_HAPTICS: StringName = &"haptics"
+const SETTING_LANGUAGE: StringName = &"language"
 const SETTING_SHARE_PLAY_DATA: StringName = &"share_play_data"
 const SETTING_PLAY_DATA_ASKED: StringName = &"play_data_asked"
 const SETTING_TESTER_ID: StringName = &"tester_id"
@@ -93,6 +103,8 @@ var sr_announcements: bool = true
 var auto_pulse_timer: StringName = WaveClock.TIMER_STANDARD
 ## Vibration strength (see the header); a HapticsPlan.LEVELS value.
 var haptics: StringName = HapticsPlan.LEVEL_DEFAULT
+## The game's language (see the header); an I18n.LANGUAGES value.
+var language: StringName = I18n.ENGLISH
 
 ## The player's keyboard bindings. Always the same object; see the header.
 var key_bindings: KeyBindings = KeyBindings.new()
@@ -198,6 +210,18 @@ func set_haptics(level: StringName) -> void:
 	_commit(SETTING_HAPTICS, level, changed)
 
 
+## One of I18n.LANGUAGES; anything else is refused with a warning. Applies
+## the language (I18n.apply()) before listeners hear of it.
+func set_language(code: StringName) -> void:
+	if not I18n.is_language(code):
+		push_warning("SettingsManager: unknown language '%s'" % code)
+		return
+	var changed: bool = language != code
+	language = code
+	I18n.apply(code)
+	_commit(SETTING_LANGUAGE, code, changed)
+
+
 ## One of PlayReport.DETAIL_LEVELS; anything else is refused with a warning.
 func set_share_play_data(level: StringName) -> void:
 	if level not in PlayReport.DETAIL_LEVELS:
@@ -259,11 +283,13 @@ func load_from_disk() -> void:
 	sr_announcements = true
 	auto_pulse_timer = WaveClock.TIMER_STANDARD
 	haptics = HapticsPlan.LEVEL_DEFAULT
+	language = I18n.ENGLISH
 	share_play_data = PlayReport.DETAIL_OFF
 	play_data_asked = false
 	tester_id = ""
 	_detect_system_preferences()
 	_load_settings()
+	I18n.apply(language)
 
 
 func _commit(key: StringName, value: Variant, changed: bool) -> void:
@@ -289,6 +315,14 @@ func _on_key_bindings_changed(action: StringName) -> void:
 
 
 func _detect_system_preferences() -> void:
+	# The language follows the system only outside the editor binary: the
+	# --script test runs use the editor binary and must not depend on the
+	# machine's language.
+	if OS.has_feature("web"):
+		var browser: Variant = JavaScriptBridge.eval("navigator.language || ''")
+		language = I18n.language_for_locale(str(browser) if browser != null else "")
+	elif not OS.has_feature("editor"):
+		language = I18n.language_for_locale(OS.get_locale())
 	if not OS.has_feature("web"):
 		return
 	reduced_motion = _media_query_matches("(prefers-reduced-motion: reduce)")
@@ -313,6 +347,7 @@ func _save_settings() -> void:
 		SETTING_SR_ANNOUNCEMENTS: sr_announcements,
 		SETTING_AUTO_PULSE_TIMER: String(auto_pulse_timer),
 		SETTING_HAPTICS: String(haptics),
+		SETTING_LANGUAGE: String(language),
 	}
 	var config := ConfigFile.new()
 	for key: StringName in _overrides:
@@ -390,6 +425,14 @@ func _load_settings() -> void:
 			_overrides[SETTING_HAPTICS] = true
 		else:
 			push_warning("SettingsManager: ignoring unknown vibration level '%s'" % level)
+
+	value = _read(config, SETTING_LANGUAGE, [TYPE_STRING, TYPE_STRING_NAME])
+	if value != null:
+		if I18n.is_language(value):
+			language = StringName(value)
+			_overrides[SETTING_LANGUAGE] = true
+		else:
+			push_warning("SettingsManager: ignoring unknown language '%s'" % value)
 
 
 ## Reads section "play_data"; a wrong value is ignored with a warning.

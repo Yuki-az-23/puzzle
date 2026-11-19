@@ -78,6 +78,7 @@ const AriaSupport := preload("res://src/ui/aria_support.gd")
 const Haptics := preload("res://src/systems/haptics.gd")
 const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
 const InputMode := preload("res://src/ui/input_mode.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 # The autoload scripts, used as types. The singletons themselves are looked
 # up in the tree (see "Autoload access" below) instead of by their global
 # names, so this file also compiles where autoloads are not registered
@@ -386,6 +387,40 @@ func _on_setting_changed(key: StringName, _value: Variant) -> void:
 		if _fade_tween != null and _fade_tween.is_valid():
 			_fade_tween.kill()
 		_fade.color = Color(_fade.color, 0.0)
+	if key == SettingsScript.SETTING_LANGUAGE:
+		_reload_for_language.call_deferred()
+
+
+## Language (spec 15.22): the language is already applied (I18n.apply(), by
+## SettingsManager.set_language()). Static texts follow by themselves, but
+## composed ones were made in the old language, so the current screen is
+## opened again with the same params; a screen that holds state it would
+## lose gives its params from `reload_params() -> Dictionary` (the board:
+## its resume state, as for Settings). When that screen should not come back
+## (the board after its level ended), reload_params() returns
+## {"screen": id, "params": {...}} and that screen opens instead (the
+## board's result screen). Afterwards the screen's optional
+## `focus_language_picker()` puts the focus back on the picker, and the new
+## language is announced in that language.
+func _reload_for_language() -> void:
+	if current_screen == null or not is_instance_valid(current_screen):
+		return
+	var screen_id: StringName = current_screen_id
+	var params: Dictionary = current_params
+	if current_screen.has_method(&"reload_params"):
+		var given: Variant = current_screen.call(&"reload_params")
+		if given is Dictionary:
+			params = given
+			var other: Variant = params.get("screen", null)
+			var other_params: Variant = params.get("params", null)
+			if (other is StringName or other is String) and other_params is Dictionary:
+				screen_id = StringName(str(other))
+				params = other_params
+	show_screen(screen_id, params)
+	if current_screen.has_method(&"focus_language_picker"):
+		current_screen.call_deferred(&"focus_language_picker")
+	var code: StringName = I18n.language()
+	events().announce.emit(I18n.t("Language: %s") % I18n.native_name(code))
 
 
 ## Applies the audio preferences the settings screen stored. Values that were
@@ -602,17 +637,9 @@ static func color(role: StringName) -> Color:
 	return Color.WHITE
 
 
-## "1240" -> "1,240".
+## "1240" -> "1,240" (the active language's separator, I18n.group_digits()).
 static func format_score(value: int) -> String:
-	var digits: String = str(absi(value))
-	var out: String = ""
-	var count: int = 0
-	for i: int in range(digits.length() - 1, -1, -1):
-		out = digits[i] + out
-		count += 1
-		if count % 3 == 0 and i > 0:
-			out = "," + out
-	return ("-" + out) if value < 0 else out
+	return I18n.group_digits(value)
 
 
 ## The outline drawn around the control that has keyboard focus: the
@@ -789,15 +816,21 @@ static func link_column(controls: Array[Control], wrap: bool = true) -> void:
 		control.focus_neighbor_right = control.get_path_to(control)
 
 
-## Left/Right focus order for a horizontal row. Up/Down are left to Godot.
+## Left/Right focus order for a horizontal row, `controls` in their order in
+## the row's container. Up/Down are left to Godot. A mirrored row (right to
+## left, Hebrew: the first control is drawn on the right) swaps them, so
+## Right always moves to the control drawn on the right (spec 15.22).
 static func link_row(controls: Array[Control], wrap: bool = true) -> void:
 	var count: int = controls.size()
+	if count == 0:
+		return
+	var mirrored: bool = controls[0].is_layout_rtl()
 	for i: int in count:
 		var control: Control = controls[i]
 		var before: Control = controls[(i - 1 + count) % count] if (wrap or i > 0) else control
 		var after: Control = controls[(i + 1) % count] if (wrap or i < count - 1) else control
-		control.focus_neighbor_left = control.get_path_to(before)
-		control.focus_neighbor_right = control.get_path_to(after)
+		control.focus_neighbor_left = control.get_path_to(after if mirrored else before)
+		control.focus_neighbor_right = control.get_path_to(before if mirrored else after)
 
 
 ## Fill colour of a particle type for the current colour-blind mode.

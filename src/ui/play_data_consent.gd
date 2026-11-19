@@ -29,7 +29,8 @@ extends Control
 ## question never comes back; the setting stays in Settings, Progress.
 ## The dialog announces itself (Shell.announce) and each button has an
 ## accessibility name and description. It emits `answered(choice)` and
-## frees itself.
+## frees itself. Every text goes through I18n (spec 15.22); the game's title
+## inside the question (title_text()) stays as it is.
 ##
 ## should_ask(): PlayTelemetry.is_web() (the web version, or
 ## PlayTelemetry.web_override = 1 in a test) and play_data_asked is false.
@@ -47,20 +48,27 @@ const UiStyle := preload("res://src/ui/ui_style.gd")
 const Names := preload("res://src/systems/names.gd")
 const PlayReport := preload("res://src/systems/play_report.gd")
 const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
-const TITLE: String = "Help test " + Names.GAME_TITLE + "?"
+## The question; %s is the game's title (Names.GAME_TITLE, never translated).
+const TITLE: String = "Help test %s?"
 const BODY: String = "Level counts only: each finished level adds one to a shared tally (level, win or which loss, stars, first win, game version, day), with no number, so it cannot be traced to you. Results only adds scores, times and more, under a random number. Detailed adds each wave's operators, linked to a sign-up. Turn it off in Settings, Progress."
 const PANEL_WIDTH: float = 560.0
 const SCRIM_ALPHA: float = 0.86
 
+## The three buttons' texts and descriptions, in CHOICES order (translated
+## where they are shown).
+const CHOICE_LABELS: Array[String] = ["Level counts only", "Share results only", "Share detailed play"]
+const CHOICE_DESCRIPTIONS: Array[String] = [
+	"Adds one to a shared tally for each level you finish: the level, win or which loss, stars, whether it is your first win there, the game version and the day. No number, nothing to trace back to you. Turn it off in Settings, Progress.",
+	"Sends the level counts, plus each level's result (win or which loss, stars, score, chaos, particles lost), waves played, tries, hints, rewinds, times, when you finished, the game version and your browser type, under a random tester number. The server also keeps when that number first and last sent data. Never linked to a sign-up, not even if you pick Detailed later.",
+	"Sends the level counts and the same as results only, plus which operators you placed, where and facing which way, on each wave, and what each wave collected and lost. Linked to your sign-up if you signed up on our site in this browser.",
+]
 ## [node name, button text, choice, description]
 const CHOICES: Array[Array] = [
-	["CountsOnlyButton", "Level counts only", PlayReport.DETAIL_COUNTS,
-		"Adds one to a shared tally for each level you finish: the level, win or which loss, stars, whether it is your first win there, the game version and the day. No number, nothing to trace back to you. Turn it off in Settings, Progress."],
-	["ShareResultsButton", "Share results only", PlayReport.DETAIL_ANONYMOUS,
-		"Sends the level counts, plus each level's result (win or which loss, stars, score, chaos, particles lost), waves played, tries, hints, rewinds, times, when you finished, the game version and your browser type, under a random tester number. The server also keeps when that number first and last sent data. Never linked to a sign-up, not even if you pick Detailed later."],
-	["ShareDetailedButton", "Share detailed play", PlayReport.DETAIL_DETAILED,
-		"Sends the level counts and the same as results only, plus which operators you placed, where and facing which way, on each wave, and what each wave collected and lost. Linked to your sign-up if you signed up on our site in this browser."],
+	["CountsOnlyButton", CHOICE_LABELS[0], PlayReport.DETAIL_COUNTS, CHOICE_DESCRIPTIONS[0]],
+	["ShareResultsButton", CHOICE_LABELS[1], PlayReport.DETAIL_ANONYMOUS, CHOICE_DESCRIPTIONS[1]],
+	["ShareDetailedButton", CHOICE_LABELS[2], PlayReport.DETAIL_DETAILED, CHOICE_DESCRIPTIONS[2]],
 ]
 
 var buttons: Array[Button] = []
@@ -96,7 +104,8 @@ func _ready() -> void:
 	if settings != null:
 		settings.setting_changed.connect(_on_setting_changed)
 	Shell.focus_silently(buttons[0])
-	Shell.announce("%s %s Three choices: %s, %s, %s." % [TITLE, BODY, CHOICES[0][1], CHOICES[1][1], CHOICES[2][1]])
+	Shell.announce(I18n.t("%s %s Three choices: %s, %s, %s.") % [title_text(), I18n.t(BODY),
+		I18n.t(CHOICE_LABELS[0]), I18n.t(CHOICE_LABELS[1]), I18n.t(CHOICE_LABELS[2])])
 
 
 func _draw() -> void:
@@ -112,7 +121,7 @@ func answer(choice: StringName) -> void:
 	if settings != null:
 		settings.set_share_play_data(choice)
 		settings.set_play_data_asked(true)
-	Shell.announce("Play data: %s." % _choice_text(choice))
+	Shell.announce(I18n.t("Play data: %s.") % _choice_text(choice))
 	answered.emit(choice)
 	queue_free()
 
@@ -127,10 +136,15 @@ func is_open() -> bool:
 
 
 func _choice_text(choice: StringName) -> String:
-	for entry: Array in CHOICES:
-		if entry[2] == choice:
-			return entry[1]
+	for i: int in CHOICES.size():
+		if CHOICES[i][2] == choice:
+			return I18n.t(CHOICE_LABELS[i])
 	return str(choice)
+
+
+## "Help test Equilibrium?" in the active language.
+static func title_text() -> String:
+	return I18n.t(TITLE) % Names.GAME_TITLE
 
 
 func _build() -> void:
@@ -151,14 +165,14 @@ func _build() -> void:
 
 	_title = Label.new()
 	_title.name = "ConsentTitle"
-	_title.text = TITLE
+	_title.text = title_text()
 	_title.theme_type_variation = UiStyle.HEADER_LARGE
 	_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_column.add_child(_title)
 
 	_body = Label.new()
 	_body.name = "ConsentBody"
-	_body.text = BODY
+	_body.text = I18n.t(BODY)
 	_body.theme_type_variation = UiStyle.LABEL_BODY
 	_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_column.add_child(_body)
@@ -166,8 +180,9 @@ func _build() -> void:
 	_row = HFlowContainer.new()
 	_row.name = "Choices"
 	_column.add_child(_row)
-	for entry: Array in CHOICES:
-		var button: Button = Shell.make_button(str(entry[1]), &"button", str(entry[3]))
+	for i: int in CHOICES.size():
+		var entry: Array = CHOICES[i]
+		var button: Button = Shell.make_button(I18n.t(CHOICE_LABELS[i]), &"button", I18n.t(CHOICE_DESCRIPTIONS[i]))
 		button.remove_meta(Shell.META_FONT)
 		button.remove_meta(Shell.META_KIND)
 		button.theme_type_variation = &""

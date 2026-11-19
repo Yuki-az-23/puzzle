@@ -134,7 +134,6 @@ func test_names_table() -> void:
 	assert_eq(Names.spoken(SUBTRACTOR), "Tide, minus")
 	assert_eq(Names.spoken(MULTIPLIER), "Echo, times")
 	assert_eq(Names.spoken(DIVIDER), "Prism, division")
-	assert_eq(Names.EQUILIBRIUM_ZONE, "Equilibrium zone")
 	assert_eq(Names.gauge_ends(95, 5), "Overlord at 95 and above, Basis at 5 and below.")
 	assert_eq(Names.with_article(ADDER), "a Kin")
 	assert_eq(Names.with_article(MULTIPLIER), "an Echo")

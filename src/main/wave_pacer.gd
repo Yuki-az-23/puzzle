@@ -31,6 +31,8 @@ extends Node
 ##               UI exposes one)
 ##   &"dialog"   the intro or error panel is open
 ##   &"console"  the debug console is open (Main's debug_overlay)
+##   &"language" the HUD's language popup is open (spec 15.22; the HUD's
+##               `language_popup_open()`)
 ##   &"test"     hold_for_test is true
 ## Settings and Menu free the board, which stops everything; Settings carries
 ## the clock over in the resume state (WaveClock.restore()).
@@ -55,6 +57,7 @@ const WaveIndicator := preload("res://src/ui/wave_indicator.gd")
 const PulseTimer := preload("res://src/ui/pulse_timer.gd")
 const GameSession := preload("res://src/systems/game_session.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
 const SETTING_KEY: StringName = &"auto_pulse_timer"
 const TICK_SFX: StringName = &"countdown_tick"
@@ -68,6 +71,7 @@ const HOLD_DIALOG: StringName = &"dialog"
 const HOLD_HINT: StringName = &"hint"
 const HOLD_CONSOLE: StringName = &"console"
 const HOLD_TEST: StringName = &"test"
+const HOLD_LANGUAGE: StringName = &"language"
 
 var clock: WaveClock = WaveClock.new()
 var indicator: WaveIndicator = null
@@ -168,9 +172,9 @@ func replay_finished() -> Dictionary:
 	else:
 		clock.begin_wave(_session.turn_index)
 		_types = _preview_types()
-		var next: String = "Next: wave %d of %d, %s." % [clock.wave + 1, clock.turns_total, WaveIndicator.types_text(_types)]
+		var next: String = I18n.t("Next: wave %d of %d, %s.") % [clock.wave + 1, clock.turns_total, WaveIndicator.types_text(_types)]
 		if clock.is_auto():
-			next += " Its countdown of %s starts in %s." % [WaveClock.spoken_time(clock.limit), WaveClock.spoken_time(WaveClock.BREAK_SECONDS)]
+			next += " " + I18n.t("Its countdown of %s starts in %s.") % [WaveClock.spoken_time(clock.limit), WaveClock.spoken_time(WaveClock.BREAK_SECONDS)]
 		spoken = (spoken + " " + next).strip_edges()
 	_refresh_views(true)
 	return {"banner": WaveClock.banner_line(data), "times": WaveClock.banner_line(data, false), "spoken": spoken}
@@ -245,6 +249,8 @@ func hold_reason() -> StringName:
 			return HOLD_HINT
 		if _console_open():
 			return HOLD_CONSOLE
+		if _flag(_hud(), &"language_popup_open"):
+			return HOLD_LANGUAGE
 	return HOLD_NONE
 
 
@@ -276,9 +282,9 @@ func _handle(event: Dictionary) -> void:
 	match kind:
 		WaveClock.EVENT_START:
 			if clock.wave == 0:
-				_speak("Auto-pulse in %s. Pulse earlier when you are ready." % WaveClock.spoken_time(float(seconds)))
+				_speak(I18n.t("Auto-pulse in %s. Pulse earlier when you are ready.") % WaveClock.spoken_time(float(seconds)))
 		WaveClock.EVENT_WARN:
-			_speak("%s left before the auto-pulse." % WaveClock.spoken_time(float(seconds)))
+			_speak(I18n.t("%s left before the auto-pulse.") % WaveClock.spoken_time(float(seconds)))
 		WaveClock.EVENT_TICK:
 			_tick(seconds)
 		WaveClock.EVENT_FIRE:
@@ -352,17 +358,17 @@ func _refresh_views(waves_changed: bool) -> void:
 func speech_text() -> String:
 	match clock.phase:
 		WaveClock.PHASE_ENDED:
-			return "Total time %s." % WaveClock.spoken_time(float(clock.totals()["total"]))
+			return I18n.t("Total time %s.") % WaveClock.spoken_time(float(clock.totals()["total"]))
 		WaveClock.PHASE_REPLAY:
-			return "Replay running."
-	var text: String = "Planning time %s." % WaveClock.spoken_time(clock.plan_elapsed)
+			return I18n.t("Replay running.")
+	var text: String = I18n.t("Planning time %s.") % WaveClock.spoken_time(clock.plan_elapsed)
 	if clock.is_auto():
 		if clock.phase == WaveClock.PHASE_BREAK:
-			text += " The countdown starts in %s." % WaveClock.spoken_time(float(maxi(1, clock.break_seconds_left())))
+			text += " " + I18n.t("The countdown starts in %s.") % WaveClock.spoken_time(float(maxi(1, clock.break_seconds_left())))
 		else:
-			text += " Auto-pulse in %s." % WaveClock.spoken_time(float(clock.seconds_left()))
+			text += " " + I18n.t("Auto-pulse in %s.") % WaveClock.spoken_time(float(clock.seconds_left()))
 	if clock.held:
-		text += " Paused."
+		text += " " + I18n.t("Paused.")
 	return text
 
 
@@ -407,12 +413,17 @@ static func _flag(node: Object, property: StringName) -> bool:
 
 
 func _hud_flag() -> bool:
+	return _flag(_hud(), &"hint_visible")
+
+
+## The HUD that holds the wave indicator (null without one).
+func _hud() -> Node:
 	if indicator == null or not is_instance_valid(indicator):
-		return false
+		return null
 	var hud: Node = indicator.get_parent()
 	while hud != null and not hud.has_signal(&"pulse_pressed"):
 		hud = hud.get_parent()
-	return _flag(hud, &"hint_visible")
+	return hud
 
 
 func _console_open() -> bool:

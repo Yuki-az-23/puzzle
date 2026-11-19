@@ -44,6 +44,8 @@ extends RefCounted
 ## so a wave of collected particles gives at most one tick per 120 ms and
 ## never a buzz. Events without an entry are not limited.
 
+const I18n := preload("res://src/systems/i18n.gd")
+
 const LEVEL_OFF: StringName = &"off"
 const LEVEL_SOFT: StringName = &"soft"
 const LEVEL_STRONG: StringName = &"strong"
@@ -155,6 +157,9 @@ static func valid_level(value: Variant) -> StringName:
 	return LEVEL_DEFAULT
 
 
-## "Soft" for &"soft"; the id capitalised for anything unknown.
+## "Soft" for &"soft", in the active language (I18n); the id capitalised for
+## anything unknown.
 static func level_label(level: StringName) -> String:
-	return str(LEVEL_LABELS.get(level, String(level).capitalize()))
+	if LEVEL_LABELS.has(level):
+		return I18n.t(str(LEVEL_LABELS[level]))
+	return String(level).capitalize()

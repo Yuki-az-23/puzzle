@@ -60,6 +60,7 @@ extends Control
 ##   DESCRIPTION. It takes no focus and no mouse input.
 
 const UiStyle := preload("res://src/ui/ui_style.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
 const NAME: String = "Drawing"
 const DESCRIPTION: String = "A small figure sits under a blanket, wearing large headphones, eyes closed, lit by a small screen. The picture is made of thin horizontal lines, like an old television."
@@ -125,8 +126,8 @@ var breath_time: float = 0.0
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	focus_mode = Control.FOCUS_NONE
-	accessibility_name = NAME
-	accessibility_description = DESCRIPTION
+	accessibility_name = I18n.t(NAME)
+	accessibility_description = I18n.t(DESCRIPTION)
 
 
 func _ready() -> void:

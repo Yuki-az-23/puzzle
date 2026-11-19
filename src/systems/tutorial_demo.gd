@@ -29,6 +29,10 @@ extends RefCounted
 ##   problems    why the demo could not be played as written (an action that
 ##               cannot be applied, a cue that never happens). Empty when fine;
 ##               checked for every level by the unit tests and the verifier.
+##
+## LANGUAGES (spec 15.22): describe(), gauge_note() and operate_word() are
+## player text and come in the active language (I18n; whole sentences are
+## templates, counts use I18n.tn()). `problems` is developer text (English).
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const Names := preload("res://src/systems/names.gd")
@@ -39,6 +43,7 @@ const TurnResult := preload("res://src/systems/turn_result.gd")
 const OperatorBase := preload("res://src/operators/operator_base.gd")
 const EntropyManager := preload("res://src/systems/entropy_manager.gd")
 const Self := preload("res://src/systems/tutorial_demo.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
 const END_COLLECT: StringName = &"collect"
 const END_LOST: StringName = &"lost"
@@ -239,23 +244,25 @@ func describe() -> String:
 		return ""
 	var sentences: PackedStringArray = PackedStringArray()
 	for beat: Beat in beats:
-		var prefix: String = "" if beats.size() == 1 else "Pulse %d: " % (beat.index + 1)
 		var parts: PackedStringArray = PackedStringArray()
 		for action: Dictionary in beat.actions:
 			parts.append(_action_sentence(action))
 		if beat.result != null:
 			parts.append_array(_result_sentences(beat))
 		if not parts.is_empty():
-			sentences.append(prefix + " ".join(parts))
+			var told: String = " ".join(parts)
+			sentences.append(told if beats.size() == 1 else I18n.t("Pulse %d: %s") % [beat.index + 1, told])
 	if entropy_enabled and demo.pulse and entropy != null:
-		sentences.append(("Chaos goes from %d to %d percent, %s the " + Names.EQUILIBRIUM_ZONE + " of %d to %d.") % [
-			roundi(entropy.chaos), roundi(chaos_end), "inside" if in_zone else "outside",
+		var chaos_template: String = I18n.t("Chaos goes from %d to %d percent, inside the %s zone of %d to %d.") if in_zone \
+			else I18n.t("Chaos goes from %d to %d percent, outside the %s zone of %d to %d.")
+		sentences.append(chaos_template % [
+			roundi(entropy.chaos), roundi(chaos_end), Names.EQUILIBRIUM,
 			roundi(entropy.equilibrium_min), roundi(entropy.equilibrium_max)])
 		match outcome:
 			GameTypes.OUTCOME_OVERLOAD:
-				sentences.append("%s: chaos rules, and the level is lost." % Names.ENDING_OVERLORD)
+				sentences.append(I18n.t("%s: chaos rules, and the level is lost.") % I18n.t(Names.ENDING_OVERLORD))
 			GameTypes.OUTCOME_STASIS:
-				sentences.append("%s: the board is all order, and the level is lost." % Names.ENDING_BASIS)
+				sentences.append(I18n.t("%s: the board is all order, and the level is lost.") % I18n.t(Names.ENDING_BASIS))
 	return " ".join(sentences)
 
 
@@ -265,30 +272,33 @@ func describe() -> String:
 func gauge_note() -> String:
 	if not entropy_enabled or entropy == null or demo == null or not demo.pulse:
 		return ""
-	var verdict: String = "inside the zone" if in_zone else "outside the zone"
+	var verdict: String = I18n.t("inside the zone") if in_zone else I18n.t("outside the zone")
 	match outcome:
 		GameTypes.OUTCOME_OVERLOAD:
 			verdict = Names.OVERLORD
 		GameTypes.OUTCOME_STASIS:
 			verdict = Names.BASIS
-	return "Chaos %d to %d: %s" % [roundi(entropy.chaos), roundi(chaos_end), verdict]
+	return I18n.t("Chaos %d to %d: %s") % [roundi(entropy.chaos), roundi(chaos_end), verdict]
 
 
 ## The word shown next to an operator for one "operate" event, the same in
 ## the animation and in the still picture: "" for a pass, "max 9: -3" when an
 ## Adder threw density away, UNBROKEN_WORD for a Divider that broke nothing,
-## else KIND_WORDS ("merge", "split", ...).
+## else KIND_WORDS ("merge", "split", ...). In the active language: compare
+## with I18n.t(UNBROKEN_WORD), not UNBROKEN_WORD.
 static func operate_word(event: Dictionary) -> String:
 	var kind: StringName = event["kind"]
 	if kind == GameTypes.KIND_PASS:
 		return ""
 	var discarded: int = discarded_density(event)
 	if discarded > 0:
-		return "max %d: -%d" % [GameTypes.MAX_DENSITY, discarded]
+		return I18n.t("max %d: -%d") % [GameTypes.MAX_DENSITY, discarded]
 	var removed: Array = event.get("removed", [])
 	if kind == GameTypes.KIND_FRAGMENT and removed.is_empty():
-		return UNBROKEN_WORD
-	return KIND_WORDS.get(kind, String(kind))
+		return I18n.t(UNBROKEN_WORD)
+	if not KIND_WORDS.has(kind):
+		return String(kind)
+	return I18n.t(str(KIND_WORDS[kind]))
 
 
 # ----------------------------------------------------------------------------
@@ -447,7 +457,7 @@ static func _trace(result: TurnResult, picture: Frame, grid_size: Vector2i) -> v
 						picture.labels.append(label)
 				&"combo":
 					var combo_pos: Vector2i = event["pos"]
-					var combo_name: String = event["name"]
+					var combo_name: String = GameTypes.combo_title(event)
 					var multiplier: int = event["multiplier"]
 					picture.labels.append({
 						"pos": combo_pos, "text": "%s x%d" % [combo_name, multiplier], "kind": &"combo", "bad": false})
@@ -545,11 +555,12 @@ static func discarded_density(event: Dictionary) -> int:
 
 
 static func _where(pos: Vector2i) -> String:
-	return "row %d, column %d" % [pos.y + 1, pos.x + 1]
+	return I18n.t("row %d, column %d") % [pos.y + 1, pos.x + 1]
 
 
-static func _plural(count: int, word: String) -> String:
-	return "%d %s%s" % [count, word, "" if count == 1 else "s"]
+## "1 particle" / "3 particles".
+static func _particles(count: int) -> String:
+	return I18n.tn("%d particle", "%d particles", count) % count
 
 
 static func _action_sentence(action: Dictionary) -> String:
@@ -560,13 +571,15 @@ static func _action_sentence(action: Dictionary) -> String:
 	var op_name: String = GameTypes.op_name(op_type)
 	match op:
 		"place":
-			return "%s is placed on %s, facing %s." % [
-				Names.with_article(op_type).capitalize(), _where(cell), GameTypes.dir_name(dir)]
+			# One whole sentence per English article, so a language can write
+			# the start of the sentence its own way.
+			var placed: String = I18n.t("An %s is placed on %s, facing %s.") if Names.article(op_type) == "an" else I18n.t("A %s is placed on %s, facing %s.")
+			return placed % [Names.operator(op_type), _where(cell), GameTypes.dir_word(dir)]
 		"rotate":
-			return "The %s on %s is turned to face %s." % [op_name, _where(cell), GameTypes.dir_name(dir)]
+			return I18n.t("The %s on %s is turned to face %s.") % [op_name, _where(cell), GameTypes.dir_word(dir)]
 		"move":
-			return "The %s is moved to %s." % [op_name, _where(cell)]
-	return "The %s on %s is removed." % [op_name, _where(cell)]
+			return I18n.t("The %s is moved to %s.") % [op_name, _where(cell)]
+	return I18n.t("The %s on %s is removed.") % [op_name, _where(cell)]
 
 
 func _result_sentences(beat: Beat) -> PackedStringArray:
@@ -583,9 +596,9 @@ func _result_sentences(beat: Beat) -> PackedStringArray:
 		by_type[spawn_type] = by_type.get(spawn_type, 0) + 1
 	var entering: PackedStringArray = PackedStringArray()
 	for type: int in by_type:
-		entering.append(_plural(by_type[type], "%s particle" % GameTypes.particle_type_name(type)))
+		entering.append(I18n.tn("%d %s particle", "%d %s particles", by_type[type]) % [by_type[type], GameTypes.particle_type_name(type)])
 	if not entering.is_empty():
-		parts.append("%s %s the grid." % [_join(entering), "enters" if result.emitted_count == 1 else "enter"])
+		parts.append(I18n.tn("%s enters the grid.", "%s enter the grid.", result.emitted_count) % I18n.join_list(entering))
 
 	for event: Dictionary in result.all_events():
 		var kind: StringName = event["t"]
@@ -599,33 +612,33 @@ func _result_sentences(beat: Beat) -> PackedStringArray:
 			if not sentence.is_empty():
 				parts.append(sentence)
 		elif kind == &"combo":
-			var combo_name: String = event["name"]
+			var combo_name: String = GameTypes.combo_title(event)
 			var multiplier: int = event["multiplier"]
-			parts.append("Combo %s: the turn scores times %d." % [combo_name, multiplier])
+			parts.append(I18n.t("Combo %s: the turn scores times %d.") % [combo_name, multiplier])
 
 	if result.collected_count > 0:
 		var density_total: int = 0
 		for event: Dictionary in result.events_of(&"collect"):
 			var density: int = event["density"]
 			density_total += density
-		parts.append("%s collected, %d density in all." % [_plural(result.collected_count, "particle"), density_total])
+		parts.append(I18n.tn("%d particle collected, %d density in all.", "%d particles collected, %d density in all.", result.collected_count) % [result.collected_count, density_total])
 	var reasons: Dictionary[StringName, int] = {}
 	for event: Dictionary in result.events_of(&"lost"):
 		var reason: StringName = event["reason"]
 		reasons[reason] = reasons.get(reason, 0) + 1
 	for reason: StringName in reasons:
-		var how: String = "ran out of time"
+		var how: String = I18n.t("ran out of time")
 		match reason:
 			GameTypes.LOST_EXIT:
-				how = "left the grid"
+				how = I18n.t("left the grid")
 			GameTypes.LOST_WALL:
-				how = "hit a wall"
+				how = I18n.t("hit a wall")
 			GameTypes.LOST_REJECTED:
-				how = "entered a collector that does not accept that colour"
+				how = I18n.t("entered a collector that does not accept that colour")
 		var lost_count: int = reasons[reason]
-		parts.append("%s lost: %s." % [_plural(lost_count, "particle"), how])
+		parts.append(I18n.tn("%d particle lost: %s.", "%d particles lost: %s.", lost_count) % [lost_count, how])
 	if result.collected_count == 0 and result.lost_count == 0 and result.emitted_count > 0:
-		parts.append("Nothing reaches a collector.")
+		parts.append(I18n.t("Nothing reaches a collector."))
 	return parts
 
 
@@ -641,7 +654,7 @@ static func _operate_sentence(event: Dictionary, layout: Array[Dictionary]) -> S
 			same_type += 1
 	if same_type > 1:
 		var op_pos: Vector2i = event["pos"]
-		op_name = "%s on %s" % [op_name, _where(op_pos)]
+		op_name = I18n.t("%s on %s") % [op_name, _where(op_pos)]
 	var facing: Vector2i = event["dir"]
 	var inputs: Array = event["inputs"]
 	var outputs: Array = event["outputs"]
@@ -653,27 +666,30 @@ static func _operate_sentence(event: Dictionary, layout: Array[Dictionary]) -> S
 		out_parts.append("%s %d" % [GameTypes.particle_type_name(out_type), out_density])
 	match kind:
 		GameTypes.KIND_PASS:
-			return "The %s turns %s %s." % [op_name, _plural(inputs.size(), "particle"), GameTypes.dir_name(facing)]
+			return I18n.tn("The %s turns %d particle %s.", "The %s turns %d particles %s.", inputs.size()) % [
+				op_name, inputs.size(), GameTypes.dir_word(facing)]
 		GameTypes.KIND_MERGE:
-			var text: String = "The %s merges %s into %s and sends %s %s." % [
-				op_name, _plural(inputs.size(), "particle"), _join(out_parts),
-				"it" if outputs.size() == 1 else "them", GameTypes.dir_name(facing)]
+			# "it" / "them" follows the number of particles sent on.
+			var text: String = I18n.tn("The %s merges %s into %s and sends it %s.", "The %s merges %s into %s and sends them %s.", outputs.size()) % [
+				op_name, _particles(inputs.size()), I18n.join_list(out_parts), GameTypes.dir_word(facing)]
 			var discarded: int = discarded_density(event)
 			if discarded > 0:
-				text += " A particle holds at most %d density, so %d density is destroyed." % [GameTypes.MAX_DENSITY, discarded]
+				text += " " + I18n.t("A particle holds at most %d density, so %d density is destroyed.") % [GameTypes.MAX_DENSITY, discarded]
 			return text
 		GameTypes.KIND_SHATTER, GameTypes.KIND_REFINE, GameTypes.KIND_COLLAPSE:
 			var removed: Array = event["removed"]
-			var bits: PackedStringArray = PackedStringArray()
+			if not removed.is_empty() and not outputs.is_empty():
+				return I18n.tn("The %s shatters %d small particle and leaves %s refined.", "The %s shatters %d small particles and leaves %s refined.", removed.size()) % [
+					op_name, removed.size(), I18n.join_list(out_parts)]
 			if not removed.is_empty():
-				bits.append("shatters %s" % _plural(removed.size(), "small particle"))
+				return I18n.tn("The %s shatters %d small particle.", "The %s shatters %d small particles.", removed.size()) % [op_name, removed.size()]
 			if not outputs.is_empty():
-				bits.append("leaves %s refined" % _join(out_parts))
-			return "The %s %s." % [op_name, _join(bits)]
+				return I18n.t("The %s leaves %s refined.") % [op_name, I18n.join_list(out_parts)]
+			# Nothing shattered and nothing left: not a real case.
+			return I18n.t("The %s.") % op_name
 		GameTypes.KIND_DUPLICATE:
-			return "The %s turns %s into %d fast %s: %s." % [
-				op_name, _plural(inputs.size(), "particle"), outputs.size(),
-				"copy" if outputs.size() == 1 else "copies", _join(out_parts)]
+			return I18n.tn("The %s turns %s into %d fast copy: %s.", "The %s turns %s into %d fast copies: %s.", outputs.size()) % [
+				op_name, _particles(inputs.size()), outputs.size(), I18n.join_list(out_parts)]
 		GameTypes.KIND_FRAGMENT:
 			# Density 1 or 2 keeps its id: nothing breaks, the particle is turned.
 			var removed_ids: Array = event["removed"]
@@ -683,21 +699,16 @@ static func _operate_sentence(event: Dictionary, layout: Array[Dictionary]) -> S
 				if not inputs.has(piece_id):
 					pieces.append("%s %d" % [GameTypes.particle_type_name(snapshot["type"]), snapshot["density"]])
 			var whole: int = inputs.size() - removed_ids.size()
-			var deeds: PackedStringArray = PackedStringArray()
 			if not removed_ids.is_empty():
-				deeds.append("breaks %s into %s: %s" % [
-					_plural(removed_ids.size(), "particle"), _plural(pieces.size(), "piece"), _join(pieces)])
+				var into: String = I18n.tn("%d piece", "%d pieces", pieces.size()) % pieces.size()
+				if whole <= 0:
+					return I18n.t("The %s breaks %s into %s: %s.") % [op_name, _particles(removed_ids.size()), into, I18n.join_list(pieces)]
+				# "it" / "them" follows the number of particles left whole.
+				return I18n.tn("The %s breaks %s into %s: %s, and cannot break %d particle that small and only turns it %s.", "The %s breaks %s into %s: %s, and cannot break %d particles that small and only turns them %s.", whole) % [
+					op_name, _particles(removed_ids.size()), into, I18n.join_list(pieces), whole, GameTypes.dir_word(facing)]
 			if whole > 0:
-				deeds.append("cannot break %s that small and only turns %s %s" % [
-					_plural(whole, "particle"), "it" if whole == 1 else "them", GameTypes.dir_name(facing)])
-			return "The %s %s." % [op_name, ", and ".join(deeds)]
+				return I18n.tn("The %s cannot break %d particle that small and only turns it %s.", "The %s cannot break %d particles that small and only turns them %s.", whole) % [
+					op_name, whole, GameTypes.dir_word(facing)]
+			# Nothing broken and nothing whole: not a real case.
+			return I18n.t("The %s.") % op_name
 	return ""
-
-
-static func _join(parts: PackedStringArray) -> String:
-	if parts.is_empty():
-		return ""
-	if parts.size() == 1:
-		return parts[0]
-	var head: PackedStringArray = parts.slice(0, parts.size() - 1)
-	return "%s and %s" % [", ".join(head), parts[parts.size() - 1]]

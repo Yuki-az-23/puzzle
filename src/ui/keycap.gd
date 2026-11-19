@@ -39,6 +39,11 @@ extends Texture2D
 ##   "{key:ACTION}" / "{keys:ACTION}" token (the level-text tokens, see
 ##   KeyBindings.expand) and every "{cap:Key name}" drawn as key caps.
 ##   plain_text(text) is the same text for screen readers and plain labels.
+##   `text` is already in the player's language (the caller translates the
+##   template with its tokens, I18n.t, before handing it over); the words
+##   this script adds ("or", "key", NO_KEY_TEXT) are translated here.
+##   It sets the label's text_direction to the language's (I18n.is_rtl()),
+##   so a Hebrew line that starts with a cap still runs right to left.
 ##   make_rich_label() makes a RichTextLabel set up for it.
 ##
 ## FOR CUSTOM DRAWING
@@ -51,6 +56,7 @@ const UiStyle := preload("res://src/ui/ui_style.gd")
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const Self := preload("res://src/ui/keycap.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
 ## Key size before the font scale, when nothing else is asked for.
 const DEFAULT_BASE_SIZE: int = 14
@@ -292,7 +298,7 @@ static func key_of(button: Control) -> String:
 ## "Rotate, key R" (just `text` when `key_text` is empty): the spoken form of
 ## a label with a keycap.
 static func spoken(text: String, key_text: String) -> String:
-	return text if key_text.is_empty() else "%s, key %s" % [text, key_text]
+	return text if key_text.is_empty() else I18n.t("%s, key %s") % [text, key_text]
 
 
 # ----------------------------------------------------------------------------
@@ -362,6 +368,13 @@ static func fill_rich_text(label: RichTextLabel, text: String, p_base_size: int 
 	else:
 		label.remove_theme_constant_override(&"outline_size")
 		label.remove_theme_color_override(&"font_outline_color")
+	# The paragraph takes the direction of the language (right to left in
+	# Hebrew), also inside a container that is forced left to right (the
+	# board). On AUTO it would take the direction of its first strong
+	# letter, and a cap is an image (a neutral): a Hebrew line that opens
+	# with a key, or with a Latin key name, came out left to right, its caps
+	# and brackets on the wrong side and the lines aligned left.
+	label.text_direction = Control.TEXT_DIRECTION_RTL if I18n.is_rtl() else Control.TEXT_DIRECTION_LTR
 	var cap_base: int = maxi(8, p_base_size - 1)
 	for part: Dictionary in split(text):
 		var kind: StringName = part["kind"]
@@ -370,11 +383,13 @@ static func fill_rich_text(label: RichTextLabel, text: String, p_base_size: int 
 			continue
 		var keys: PackedStringArray = part["keys"]
 		if keys.is_empty():
-			label.add_text(KeyBindings.NO_KEY_TEXT)
+			label.add_text(I18n.t(KeyBindings.NO_KEY_TEXT))
 			continue
+		# The same joints as the text form (KeyBindings.keys_text()).
+		var joints: PackedStringArray = I18n.list_joints(keys.size(), "or")
 		for i: int in keys.size():
 			if i > 0:
-				label.add_text(" or " if i == keys.size() - 1 else ", ")
+				label.add_text(joints[i - 1])
 			var cap: Self = for_key(keys[i], cap_base)
 			label.add_image(cap, 0, 0, cap_modulate, INLINE_ALIGNMENT_CENTER, Rect2(), null, false, "", false, false, keys[i])
 	label.accessibility_name = plain_text(text)
@@ -399,7 +414,7 @@ static func plain_text(text: String) -> String:
 			out += str(part["text"])
 		else:
 			var keys: PackedStringArray = part["keys"]
-			out += KeyBindings.join_labels(keys) if not keys.is_empty() else KeyBindings.NO_KEY_TEXT
+			out += KeyBindings.join_labels(keys) if not keys.is_empty() else I18n.t(KeyBindings.NO_KEY_TEXT)
 	return out
 
 

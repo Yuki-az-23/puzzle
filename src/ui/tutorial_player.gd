@@ -41,6 +41,14 @@ extends Control
 ##   - Font scale, high contrast and the colour-blind palettes are followed;
 ##     emphasised words carry a picture and an underline, never colour alone.
 ##
+## LANGUAGES (spec 15.22): every text is in the active language. The level's
+## name, intro, captions and alt come from the level file and go through
+## I18n.t_data() (captions via Step.shown_words()) before their tokens are
+## filled; the player's own texts through I18n.t() / I18n.tn(). The board
+## is pinned left to right, but the panel's content follows the language:
+## right to left (Hebrew) the caption, title, pips and buttons are mirrored;
+## the miniature grid (Stage) stays left to right.
+##
 ## Tests drive it with next() / back() / replay() / skip() and read state().
 
 ## The tutorial was closed (skipped, finished, or close() was called).
@@ -60,11 +68,20 @@ const TutorialStage := preload("res://src/ui/tutorial_stage.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
 const StepProgress := preload("res://src/ui/step_progress.gd")
 const GameEventsScript := preload("res://src/autoload/game_events.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
 ## What a "point" target is called.
 const POINT_NAMES: Dictionary = {
 	&"tray": "Operator tray", &"wave": "Next wave", &"pulse": "Pulse button", &"gauge": "Chaos gauge",
 	&"score": "Score", &"collectors": "Collectors", &"hint": "Hint button",
+}
+## What a screen reader hears for a "point" step with no `alt`: one whole
+## sentence per target, so a language can make the verb agree with the noun.
+const POINT_SENTENCES: Dictionary = {
+	&"tray": "The operator tray is highlighted.", &"wave": "The next wave is highlighted.",
+	&"pulse": "The pulse button is highlighted.", &"gauge": "The chaos gauge is highlighted.",
+	&"score": "The score is highlighted.", &"collectors": "The collectors are highlighted.",
+	&"hint": "The hint button is highlighted.",
 }
 const PANEL_MAX: Vector2 = Vector2(880.0, 680.0)
 const PANEL_MIN: Vector2 = Vector2(280.0, 260.0)
@@ -72,6 +89,8 @@ const PANEL_MIN: Vector2 = Vector2(280.0, 260.0)
 const STAGE_MIN_COMPACT: float = 72.0
 ## A step ties at most this many emphasised words to things in the picture.
 const MAX_LEADERS: int = 3
+## Re-layouts _relayout() may start in a row on its own (see _relayout_streak).
+const MAX_RELAYOUT_STREAK: int = 3
 
 ## Pixels at the right edge of the screen the panel keeps clear, so the HUD
 ## stays visible for the steps that point at it.
@@ -98,6 +117,12 @@ var _bindings: KeyBindings = null
 ## already queued (see _queue_relayout()).
 var _laid_out_min: Vector2 = Vector2.ZERO
 var _relayout_queued: bool = false
+## Re-layouts in a row that _relayout() started on its own (no step change,
+## resize or setting change between them). A layout can change the minimum
+## size it is compared with (the density steps change the caption's lines),
+## so without this cap two layouts could queue each other forever.
+var _relayout_streak: int = 0
+var _in_relayout: bool = false
 ## How tight the panel is laid out (_apply_density()): 0 normal, 1 compact
 ## spacing, 2 compact spacing without the title line, with room for only
 ## the words of the step shown, wrapped to at most 2 lines.
@@ -168,7 +193,7 @@ func open(level: LevelData, targets: Dictionary[StringName, Control] = {}, start
 	visible = true
 	set_process(true)
 	set_process_input(true)
-	_title.text = "Level %d: %s" % [level.number, level.name]
+	_title.text = I18n.t("Level %d: %s") % [level.number, I18n.t_data(level.name)]
 	_refresh_key_hints()
 	_layout_panel()
 	_show_step(clampi(start_step, 0, _tutorial.steps.size() - 1), true)
@@ -335,6 +360,10 @@ func _build() -> void:
 	var margin: MarginContainer = MarginContainer.new()
 	margin.name = "Margin"
 	margin.mouse_filter = Control.MOUSE_FILTER_PASS
+	# The board above is pinned left to right (game_board.gd); the panel's
+	# words, pips and buttons follow the language (Hebrew mirrors them,
+	# spec 15.22). Only the miniature grid stays left to right.
+	margin.layout_direction = Control.LAYOUT_DIRECTION_APPLICATION_LOCALE
 	_panel.add_child(margin)
 	_margin = margin
 	var column: VBoxContainer = VBoxContainer.new()
@@ -363,6 +392,7 @@ func _build() -> void:
 
 	_stage = TutorialStage.new()
 	_stage.name = "Stage"
+	_stage.layout_direction = Control.LAYOUT_DIRECTION_LTR
 	_stage.resized.connect(_redraw_leaders)
 	_stage.cue_reached.connect(_on_cue_reached)
 	_stage.finished.connect(_redraw_leaders)
@@ -382,16 +412,16 @@ func _build() -> void:
 	buttons.add_theme_constant_override(&"v_separation", 8)
 	column.add_child(buttons)
 	_buttons = buttons
-	_skip_button = Keycap.make_button("Skip", "Skip the tutorial", "", 16)
+	_skip_button = Keycap.make_button(I18n.t("Skip"), I18n.t("Skip the tutorial"), "", 16)
 	_skip_button.name = "SkipButton"
 	_skip_button.pressed.connect(_on_button.bind(&"skip"))
-	_back_button = Keycap.make_button("Back", "Previous step", "", 16)
+	_back_button = Keycap.make_button(I18n.t("Back"), I18n.t("Previous step"), "", 16)
 	_back_button.name = "BackButton"
 	_back_button.pressed.connect(_on_button.bind(&"back"))
-	_replay_button = Keycap.make_button("Replay", "Replay this step", "", 16)
+	_replay_button = Keycap.make_button(I18n.t("Replay"), I18n.t("Replay this step"), "", 16)
 	_replay_button.name = "ReplayButton"
 	_replay_button.pressed.connect(_on_button.bind(&"replay"))
-	_next_button = Keycap.make_button("Next", "Next step", "", 19, ThemePalette.good())
+	_next_button = Keycap.make_button(I18n.t("Next"), I18n.t("Next step"), "", 19, ThemePalette.good())
 	_next_button.name = "NextButton"
 	_next_button.pressed.connect(_on_button.bind(&"next"))
 	for button: Button in [_skip_button, _back_button, _replay_button, _next_button]:
@@ -429,6 +459,8 @@ func _apply_density(level: int) -> void:
 ## width that saves rows of words and buttons; and last (large font scales)
 ## it drops the title line and keeps this step's words to 2 lines.
 func _layout_panel() -> void:
+	if not _in_relayout:
+		_relayout_streak = 0
 	if _density != 0:
 		_apply_density(0)
 	_layout_panel_in(size.x - right_margin)
@@ -453,12 +485,16 @@ func _layout_panel_in(width: float) -> void:
 		clampf(area.x - 32.0, PANEL_MIN.x, limit.x), clampf(area.y - 24.0, PANEL_MIN.y, limit.y))
 	# Room for the longest caption, so the picture does not jump between steps.
 	if _tutorial != null:
-		var inner: float = wanted.x - 44.0
+		var inner: float = _caption_width(wanted.x)
 		var tallest: float = 0.0
 		for step: TutorialData.Step in _tutorial.steps:
 			if _density < 2 or step == current_step():
-				tallest = maxf(tallest, _caption.height_for(step.words, inner))
+				tallest = maxf(tallest, _caption.height_for(step.shown_words(), inner))
 		_caption.reserve_height = tallest
+		# The caption wraps to the width it is about to get, so the height
+		# measured below is final (a later sort does not change it and start
+		# another layout).
+		_caption.fit_width(inner)
 	# A step with a demo gets the tall panel. A step that points at the HUD
 	# needs only its words: the panel shrinks, but its bottom edge - and so
 	# the buttons - stays where it was, and the board shows above it.
@@ -466,8 +502,17 @@ func _layout_panel_in(width: float) -> void:
 	var compact: bool = step != null and step.demo == null
 	_stage.custom_minimum_size = Vector2(0.0, float(ThemePalette.font_size(20)) * 2.1 + 8.0 if compact else (STAGE_MIN_COMPACT if _density > 0 else 110.0))
 	_panel.custom_minimum_size = Vector2.ZERO
-	_panel.size = wanted
+	# The flows (pips, buttons) and the caption are as tall as the width
+	# they were last sorted at, so sort now, at this width, before measuring
+	# (twice: a child's new height can change its parent's sort).
+	for _pass: int in 2:
+		_panel.size = wanted
+		_sort_now(_panel)
 	var needed: Vector2 = _panel.get_combined_minimum_size()
+	if needed.x > wanted.x:
+		# Something (a button row) is wider: the caption gets that width.
+		_caption.fit_width(_caption_width(needed.x))
+		needed = _panel.get_combined_minimum_size()
 	var tall: Vector2 = Vector2(maxf(wanted.x, needed.x), maxf(wanted.y, needed.y))
 	var top_left: Vector2 = Vector2(maxf(4.0, (area.x - tall.x) * 0.5), maxf(4.0, (area.y - tall.y) * 0.5)).floor()
 	var actual: Vector2 = Vector2(tall.x, needed.y) if compact else tall
@@ -475,49 +520,83 @@ func _layout_panel_in(width: float) -> void:
 	# Never below the window: on a short (compact) window the bottom stays 4 px
 	# above the edge even when the panel is as tall as the area.
 	_panel.position = Vector2(top_left.x, maxf(0.0, minf(top_left.y + tall.y - actual.y, area.y - 4.0 - actual.y)))
-	_laid_out_min = needed
+	_sort_now(_panel)
+	_laid_out_min = _panel.get_combined_minimum_size()
 	_settle_frames = 3
 	_dim.queue_redraw()
 	_redraw_leaders()
+
+
+## Sorts `control` and every container below it now, top down, instead of
+## in the deferred flush (whose order between nested containers is not
+## fixed), so their minimum sizes are those of the size just given.
+static func _sort_now(control: Control) -> void:
+	if control is Container:
+		control.notification(Container.NOTIFICATION_SORT_CHILDREN)
+	for child: Node in control.get_children():
+		var inner: Control = child as Control
+		if inner != null and inner.visible:
+			_sort_now(inner)
+
+
+## The caption's width in a panel `panel_width` pixels wide: the panel's
+## box and the margins taken off.
+func _caption_width(panel_width: float) -> float:
+	var box: StyleBox = _panel.get_theme_stylebox(&"panel")
+	var sides: float = box.get_minimum_size().x if box != null else 0.0
+	sides += float(_margin.get_theme_constant(&"margin_left") + _margin.get_theme_constant(&"margin_right"))
+	return maxf(60.0, panel_width - sides)
 
 
 func _queue_relayout() -> void:
 	if _relayout_queued or not _open:
 		return
 	_relayout_queued = true
-	_relayout.call_deferred()
+	# On the next frame, not deferred: the containers sort in the deferred
+	# flush, in no fixed order, and a check between two of their sorts
+	# would see a half-sorted panel.
+	if is_inside_tree():
+		get_tree().process_frame.connect(_relayout, CONNECT_ONE_SHOT)
+	else:
+		_relayout_queued = false
 
 
 func _relayout() -> void:
 	_relayout_queued = false
+	if _relayout_streak >= MAX_RELAYOUT_STREAK:
+		return
 	if _open and _panel != null and not _panel.get_combined_minimum_size().is_equal_approx(_laid_out_min):
+		_relayout_streak += 1
+		_in_relayout = true
 		_layout_panel()
+		_in_relayout = false
 
 
 ## Key caps and descriptions that name a key, as the keys are bound right
 ## now. Button labels stay plain words; the key is a keycap (Keycap) after
 ## the word, and screen readers get it as text in the description.
 func _refresh_key_hints() -> void:
-	_next_button.accessibility_name = "Next step"
+	_next_button.accessibility_name = I18n.t("Next step")
 	Keycap.set_button_key(_back_button, KeyBindings.label(KeyBindings.MOVE_LEFT))
-	_back_button.accessibility_description = "Shows the step before this one.%s" % _shortcut(KeyBindings.MOVE_LEFT)
+	_back_button.accessibility_description = I18n.t("Shows the step before this one.") + _shortcut(KeyBindings.MOVE_LEFT)
 	Keycap.set_button_key(_replay_button, KeyBindings.label(KeyBindings.MOVE_UP))
 	Keycap.set_button_key(_skip_button, KeyBindings.label(KeyBindings.BACK))
-	_skip_button.accessibility_description = "Closes the tutorial and starts the level.%s" % _shortcut(KeyBindings.BACK)
+	_skip_button.accessibility_description = I18n.t("Closes the tutorial and starts the level.") + _shortcut(KeyBindings.BACK)
 	Keycap.set_tooltip(_back_button, _back_button.accessibility_description,
-		"Shows the step before this one.%s" % _shortcut_tokens(KeyBindings.MOVE_LEFT))
+		I18n.t("Shows the step before this one.") + _shortcut_tokens(KeyBindings.MOVE_LEFT))
 	Keycap.set_tooltip(_skip_button, _skip_button.accessibility_description,
-		"Closes the tutorial and starts the level.%s" % _shortcut_tokens(KeyBindings.BACK))
+		I18n.t("Closes the tutorial and starts the level.") + _shortcut_tokens(KeyBindings.BACK))
 
 
+## " Shortcut: X." (with its leading space), "" when the action has no key.
 static func _shortcut(action: StringName) -> String:
 	var keys: String = KeyBindings.keys_text(action)
-	return "" if keys.is_empty() else " Shortcut: %s." % keys
+	return "" if keys.is_empty() else " " + I18n.t("Shortcut: %s.") % keys
 
 
 ## _shortcut() with the keys as tokens, for a keycap tooltip.
 static func _shortcut_tokens(action: StringName) -> String:
-	return "" if KeyBindings.keys_text(action).is_empty() else " Shortcut: {keys:%s}." % action
+	return "" if KeyBindings.keys_text(action).is_empty() else " " + I18n.t("Shortcut: {keys:%s}.") % action
 
 
 # ----------------------------------------------------------------------------
@@ -539,7 +618,7 @@ func _show_step(index: int, announce_it: bool) -> void:
 	var animate: bool = not ThemePalette.reduced_motion()
 	_progress.show_step(index, total)
 
-	_caption.set_words(step.words)
+	_caption.set_words(step.shown_words())
 	_layout_panel()
 	_reveal_in = -1.0
 	_cue_shown = step.segments < 2 or not animate
@@ -556,8 +635,7 @@ func _show_step(index: int, announce_it: bool) -> void:
 		TutorialData.KIND_POINT:
 			_scroll_to(step.point)
 			var pointed: Rect2 = _target_rect(step.point)
-			_stage.show_pointer(
-				POINT_NAMES.get(step.point, String(step.point)), pointed.get_center().y if pointed.has_area() else -1.0)
+			_stage.show_pointer(_point_name(step.point), pointed.get_center().y if pointed.has_area() else -1.0)
 		_:
 			_stage.clear()
 	if not waits_for_stage:
@@ -568,19 +646,19 @@ func _show_step(index: int, announce_it: bool) -> void:
 	_back_button.disabled = index == 0
 	_replay_button.disabled = not animate
 	_replay_button.accessibility_description = (
-		"Plays this step again.%s" % _shortcut(KeyBindings.MOVE_UP) if animate
-		else "Nothing to replay: reduced motion shows every step as a still picture.")
+		I18n.t("Plays this step again.") + _shortcut(KeyBindings.MOVE_UP) if animate
+		else I18n.t("Nothing to replay: reduced motion shows every step as a still picture."))
 	Keycap.set_tooltip(_replay_button, _replay_button.accessibility_description,
-		"Plays this step again.%s" % _shortcut_tokens(KeyBindings.MOVE_UP) if animate
+		I18n.t("Plays this step again.") + _shortcut_tokens(KeyBindings.MOVE_UP) if animate
 		else _replay_button.accessibility_description)
-	_next_button.text = "Got it" if last else "Next"
+	_next_button.text = I18n.t("Got it") if last else I18n.t("Next")
 	Keycap.set_button_key(_next_button, KeyBindings.label(KeyBindings.ACCEPT))
-	_next_button.accessibility_name = "Close the tutorial" if last else "Next step"
+	_next_button.accessibility_name = I18n.t("Close the tutorial") if last else I18n.t("Next step")
 	_link_focus()
 
 	var spoken: String = _step_speech(step)
 	_next_button.accessibility_description = spoken
-	_panel.accessibility_name = "Tutorial, step %d of %d" % [index + 1, total]
+	_panel.accessibility_name = I18n.t("Tutorial, step %d of %d") % [index + 1, total]
 	_panel.accessibility_description = spoken
 	if announce_it:
 		_announce(spoken)
@@ -599,28 +677,33 @@ func _step_speech(step: TutorialData.Step) -> String:
 	var first_time: bool = not _intro_said
 	if first_time:
 		_intro_said = true
-		parts.append("Tutorial for level %d, %s: %d step%s." % [_level.number, _level.name, total, "" if total == 1 else "s"])
-		var intro: String = KeyBindings.active().expand(_level.intro.strip_edges())
+		parts.append(I18n.tn("Tutorial for level %d, %s: %d step.", "Tutorial for level %d, %s: %d steps.", total) % [
+			_level.number, I18n.t_data(_level.name), total])
+		var intro: String = KeyBindings.active().expand(I18n.t_data(_level.intro).strip_edges())
 		if not intro.is_empty():
 			parts.append(intro)
-	parts.append("Step %d of %d: %s" % [step.index + 1, total, step.plain_caption()])
-	var picture: String = KeyBindings.active().expand(step.alt.strip_edges())
+	parts.append(I18n.t("Step %d of %d: %s") % [step.index + 1, total, step.plain_caption()])
+	var picture: String = KeyBindings.active().expand(I18n.t_data(step.alt).strip_edges())
 	if picture.is_empty():
 		match step.kind():
 			TutorialData.KIND_DEMO:
 				picture = _run_for(step.index).describe()
 			TutorialData.KIND_POINT:
-				var target: String = POINT_NAMES.get(step.point, String(step.point))
-				picture = "The %s is highlighted." % target.to_lower()
+				picture = I18n.t(str(POINT_SENTENCES[step.point])) if POINT_SENTENCES.has(step.point) else ""
 	if not picture.is_empty():
 		parts.append(picture)
 	if first_time:
-		var keys: PackedStringArray = PackedStringArray()
-		keys.append("%s for the next step" % KeyBindings.keys_text(KeyBindings.MOVE_RIGHT))
-		keys.append("%s to go back" % KeyBindings.keys_text(KeyBindings.MOVE_LEFT))
-		keys.append("%s to skip the tutorial" % KeyBindings.keys_text(KeyBindings.BACK))
-		parts.append("Press %s." % ", ".join(keys))
+		parts.append(I18n.t("Press %s for the next step, %s to go back, %s to skip the tutorial.") % [
+			KeyBindings.keys_text(KeyBindings.MOVE_RIGHT), KeyBindings.keys_text(KeyBindings.MOVE_LEFT),
+			KeyBindings.keys_text(KeyBindings.BACK)])
 	return " ".join(parts)
+
+
+## What a "point" target is called, in the active language (POINT_NAMES).
+static func _point_name(point: StringName) -> String:
+	if not POINT_NAMES.has(point):
+		return String(point)
+	return I18n.t(str(POINT_NAMES[point]))
 
 
 func _announce(text: String) -> void:
@@ -651,8 +734,10 @@ func _link_focus() -> void:
 		var before: Button = usable[(i + usable.size() - 1) % usable.size()]
 		button.focus_next = button.get_path_to(after)
 		button.focus_previous = button.get_path_to(before)
-		button.focus_neighbor_right = button.get_path_to(after)
-		button.focus_neighbor_left = button.get_path_to(before)
+		# Right to left the row is mirrored: the next button is on the left.
+		var rtl: bool = button.is_layout_rtl()
+		button.focus_neighbor_right = button.get_path_to(before if rtl else after)
+		button.focus_neighbor_left = button.get_path_to(after if rtl else before)
 		button.focus_neighbor_top = NodePath(".")
 		button.focus_neighbor_bottom = NodePath(".")
 	if is_inside_tree():
@@ -767,8 +852,8 @@ func _on_pip_focused(index: int) -> void:
 	if speech.is_empty():
 		return
 	var keys: String = KeyBindings.keys_text(KeyBindings.ACCEPT)
-	var what: String = "play it again" if index == _index else "show it"
-	_announce("%s. Press %s to %s." % [speech, keys, what] if not keys.is_empty() else "%s." % speech)
+	var template: String = I18n.t("%s. Press %s to play it again.") if index == _index else I18n.t("%s. Press %s to show it.")
+	_announce(template % [speech, keys] if not keys.is_empty() else "%s." % speech)
 
 
 func _on_cue_reached() -> void:
