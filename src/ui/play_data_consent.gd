@@ -9,20 +9,23 @@ extends Control
 ## that takes every pointer event, and a centred PANEL_CHAMFER panel with the
 ## question, a short plain text on what each answer sends, and three buttons
 ## of the same kind and weight in one wrapping row, from least to most data:
-##   "DontShareButton"      "Don't share"          -> share_play_data off
+##   "CountsOnlyButton"     "Level counts only"    -> share_play_data counts
 ##   "ShareResultsButton"   "Share results only"   -> anonymous
 ##   "ShareDetailedButton"  "Share detailed play"  -> detailed
-## None is styled as the main one. Focus starts on "Don't share", so a key
-## pressed by habit right after the dialog opens never opts in to sending.
+## None is styled as the main one. Focus starts on "Level counts only", the
+## least data, so a key pressed by habit right after the dialog opens never
+## opts in to more. "Off" is not on the card; it is a choice in Settings.
 ## Tab, Shift+Tab and the arrows stay among the three (the screen under it is
 ## out of reach; the title screen also disables its menu meanwhile).
 ## The texts say what each level sends, field by field as play_report.gd
-## sends them and the server stores them: results only carries no name (a
+## sends them and the server stores them: level counts carry no number at
+## all (level, outcome, stars, first win, game version, day; one added to a
+## shared tally); results only carries no name (a
 ## random tester number) and is never linked; only detailed play is linked
 ## to a landing page sign-up made in this browser, when there is one
 ## (PlayTelemetry.try_link(); results sent earlier stay under an unlinked
 ## id). answer(choice) is what a button does; Escape / back
-## (cancel()) is "Don't share". Every answer sets play_data_asked, so the
+## (cancel()) is "Level counts only". Every answer sets play_data_asked, so the
 ## question never comes back; the setting stays in Settings, Progress.
 ## The dialog announces itself (Shell.announce) and each button has an
 ## accessibility name and description. It emits `answered(choice)` and
@@ -46,14 +49,14 @@ const PlayReport := preload("res://src/systems/play_report.gd")
 const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
 
 const TITLE: String = "Help test " + Names.GAME_TITLE + "?"
-const BODY: String = "Results only: each level's result, stars, score, chaos, losses, waves, tries, hints, rewinds, times and date, game version and browser type, under a random number, never linked. Detailed adds each wave's operators (where, which way) and what it collected and lost, linked to a sign-up made in this browser. Change or delete it in Settings."
+const BODY: String = "Level counts only: each finished level adds one to a shared tally (level, win or which loss, stars, first win, game version, day), with no number, so it cannot be traced to you. Results only adds scores, times and more, under a random number. Detailed adds each wave's operators, linked to a sign-up. Change it in Settings."
 const PANEL_WIDTH: float = 560.0
 const SCRIM_ALPHA: float = 0.86
 
 ## [node name, button text, choice, description]
 const CHOICES: Array[Array] = [
-	["DontShareButton", "Don't share", PlayReport.DETAIL_OFF,
-		"Sends nothing."],
+	["CountsOnlyButton", "Level counts only", PlayReport.DETAIL_COUNTS,
+		"Adds one to a shared tally for each level you finish: the level, win or which loss, stars, whether it is your first win there, the game version and the day. No number, nothing to trace back to you. Turn it off in Settings, Progress."],
 	["ShareResultsButton", "Share results only", PlayReport.DETAIL_ANONYMOUS,
 		"Sends each level's result (win or which loss, stars, score, chaos, particles lost), waves played, tries, hints, rewinds, times, when you finished, the game version and your browser type, under a random tester number. The server also keeps when that number first and last sent data. Never linked to a sign-up, not even if you pick Detailed later."],
 	["ShareDetailedButton", "Share detailed play", PlayReport.DETAIL_DETAILED,
@@ -114,9 +117,9 @@ func answer(choice: StringName) -> void:
 	queue_free()
 
 
-## Escape / back: the same as "Don't share".
+## Escape / back: the same as "Level counts only".
 func cancel() -> void:
-	answer(PlayReport.DETAIL_OFF)
+	answer(PlayReport.DETAIL_COUNTS)
 
 
 func is_open() -> bool:

@@ -1491,7 +1491,7 @@ func _consent_fits(dialog: Control, view: Rect2, where: String) -> void:
 
 
 ## The consent buttons, from least to most data.
-const CONSENT_BUTTONS: Array[String] = ["DontShareButton", "ShareResultsButton", "ShareDetailedButton"]
+const CONSENT_BUTTONS: Array[String] = ["CountsOnlyButton", "ShareResultsButton", "ShareDetailedButton"]
 
 
 ## What a button looks like as drawn: its normal box (class, fill, border)
@@ -1526,10 +1526,19 @@ func _test_consent() -> void:
 		PlayTelemetry.web_override = -1
 		return
 	_check((dialog.find_child("ConsentTitle", true, false) as Label).text == "Help test Equilibrium?", "the question names the game")
-	_check(_focus_name() == "DontShareButton", "the focus starts on Don't share, never on a sharing choice (%s)" % _focus_name())
+	_check(_focus_name() == "CountsOnlyButton", "the focus starts on Level counts only, the least data (%s)" % _focus_name())
 	_check(_last_announcement().begins_with("Help test Equilibrium?"), "the question is announced")
 	var body: String = (dialog.find_child("ConsentBody", true, false) as Label).text
 	_check(not body.contains("Nothing names you") and body.contains("sign-up"), "the text says when play is linked to a sign-up")
+	var counts_button: Button = dialog.find_child("CountsOnlyButton", true, false) as Button
+	_check(body.contains("Settings") and counts_button != null and counts_button.accessibility_description.contains("Settings"),
+		"the Level counts description points to Settings")
+	var described: bool = true
+	for button_name: String in CONSENT_BUTTONS:
+		var described_button: Button = dialog.find_child(button_name, true, false) as Button
+		if described_button == null or described_button.text.contains("Sends nothing") or described_button.accessibility_description.contains("Sends nothing"):
+			described = false
+	_check(described and not body.contains("Sends nothing"), "no button says it sends nothing")
 	var looks: Array[String] = []
 	for button_name: String in CONSENT_BUTTONS:
 		var button: Button = dialog.find_child(button_name, true, false) as Button
@@ -1549,16 +1558,16 @@ func _test_consent() -> void:
 	_check(_focus_name() == "ShareResultsButton", "Right moves to the next answer (%s)" % _focus_name())
 	await _tap(&"ui_down")
 	await _tap(&"ui_down")
-	_check(_focus_name() == "DontShareButton", "the focus stays among the three (%s)" % _focus_name())
+	_check(_focus_name() == "CountsOnlyButton", "the focus stays among the three (%s)" % _focus_name())
 	await _tap(&"ui_up")
 	_check(_focus_name() == "ShareDetailedButton", "Up from the first goes to the last (%s)" % _focus_name())
 	await _tap(&"ui_focus_next")
-	_check(_focus_name() == "DontShareButton", "Tab from the last wraps to the first (%s)" % _focus_name())
+	_check(_focus_name() == "CountsOnlyButton", "Tab from the last wraps to the first (%s)" % _focus_name())
 	await _tap(&"ui_focus_prev")
 	_check(_focus_name() == "ShareDetailedButton", "Shift+Tab from the first wraps to the last (%s)" % _focus_name())
 	await _tap(&"ui_focus_prev")
 	_check(_focus_name() == "ShareResultsButton", "Shift+Tab walks back (%s)" % _focus_name())
-	(dialog.find_child("DontShareButton", true, false) as Button).grab_focus()
+	(dialog.find_child("CountsOnlyButton", true, false) as Button).grab_focus()
 
 	for frame: Vector2i in [Vector2i(1280, 720), Vector2i(960, 540)]:
 		root.size = frame
@@ -1576,7 +1585,7 @@ func _test_consent() -> void:
 	await _tap(&"ui_cancel")
 	await _frames(2)
 	_check(_find("PlayDataConsent") == null, "Escape closes the question")
-	_check(_settings.get(&"share_play_data") == &"off" and bool(_settings.get(&"play_data_asked")), "Escape is Don't share, and the question was answered")
+	_check(_settings.get(&"share_play_data") == &"counts" and bool(_settings.get(&"play_data_asked")), "Escape is Level counts only, and the question was answered")
 	_check(_screen_id() == &"title" and _focus_name() == "PlayButton", "the title is still there with Play focused (%s)" % _focus_name())
 	await _navigate(&"title")
 	await _frames(2)
@@ -1601,8 +1610,8 @@ func _test_consent() -> void:
 	_check(_find("PlayDataConsent") != null, "asked again")
 	await _tap(&"ui_accept")
 	await _frames(2)
-	_check(_find("PlayDataConsent") == null and _settings.get(&"share_play_data") == &"off" and bool(_settings.get(&"play_data_asked")),
-		"Confirm at once answers Don't share (%s)" % str(_settings.get(&"share_play_data")))
+	_check(_find("PlayDataConsent") == null and _settings.get(&"share_play_data") == &"counts" and bool(_settings.get(&"play_data_asked")),
+		"Confirm at once answers Level counts only (%s)" % str(_settings.get(&"share_play_data")))
 	_settings.call(&"set_play_data_asked", false)
 	await _navigate(&"title")
 	await _frames(2)
