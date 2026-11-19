@@ -79,6 +79,12 @@ $GODOT --headless --path . --script res://tests/ui/test_hint_smoke.gd
 $GODOT --headless --path . --script res://tests/ui/test_menus_smoke.gd
 $GODOT --headless --path . --script res://tests/ui/test_result_tabs_smoke.gd
 $GODOT --headless --path . --script res://tests/ui/test_settings_tabs_smoke.gd
+# Language picker (spec 15.22) by keyboard: the title's flag column (Right /
+# Left, Down + Confirm switches, Main reopens with the focus on the flag), the
+# HUD popup on level 10 (the board keeps its wave and placed operators),
+# Hebrew right to left with the board left to right, the Settings Language
+# row, the settings.cfg round trip, back to English
+$GODOT --headless --path . --script res://tests/ui/test_language_smoke.gd
 
 # Creator splash (src/menus/creator_splash.gd): a normal start shows it first,
 # a Main added by a harness starts on the title; Continue / Confirm / Escape /

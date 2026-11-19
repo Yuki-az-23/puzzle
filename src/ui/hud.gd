@@ -96,7 +96,9 @@ extends Control
 ##   - in the compact layout with the timer LEFT of the Pulse button
 ##     (960x540 at font scale 1.0) that row is full, so they move into the
 ##     button row, before Settings (which stays the last control of the Tab
-##     order). The four text buttons of that row then use 6 px side padding
+##     order). They move there too whenever even their narrow form does not
+##     fit beside the Pulse button's planning label (a long translation at a
+##     large font scale, e.g. Polish "Impuls" at 960x540 and font scale 2.0). The four text buttons of that row then use 6 px side padding
 ##     and the row 4 px gaps (_tighten_button_row()), so it stays one row.
 ##   A focused rewind button keeps the focus when it moves between rows.
 ##
@@ -123,6 +125,10 @@ extends Control
 ## Languages (spec 15.22): every text the HUD writes is in the active
 ## language (I18n). Texts handed in (the level and world name, the status
 ## line, the hint note) are shown as given, so the caller translates them.
+## The rail's column follows the language: right to left (Hebrew) its rows
+## mirror, and the drawn rows mirror with them (the ZoneProgress rows,
+## _row_x(); the wave indicator, combo goals, stars and pulse timer each
+## mirror their own drawing). The operator tray stays left to right.
 
 signal pulse_pressed()
 signal hint_pressed()
@@ -202,7 +208,7 @@ var hint_button: Button = null
 var restart_button: Button = null
 var menu_button: Button = null
 var settings_button: Button = null
-## The language button at the right of the level title (spec 15.22).
+## The language button right of the level title and the score (spec 15.22).
 var language_picker: LanguagePicker = null
 var rotate_button: Button = null
 var remove_button: Button = null
@@ -214,6 +220,8 @@ var rewind_control: RewindControl = null
 var _panel: PanelContainer = null
 var _column: VBoxContainer = null
 var _info: VBoxContainer = null
+## The level title and the score, beside the language button (_build()).
+var _title_column: VBoxContainer = null
 var _info_scroll: ScrollContainer = null
 var _edit_row: HFlowContainer = null
 var _button_row: HFlowContainer = null
@@ -224,6 +232,9 @@ var _pulse_row: BoxContainer = null
 var _pulse_line: HBoxContainer = null
 ## True while the button row's text buttons use TIGHT_PAD.
 var _buttons_tight: bool = false
+## The Pulse button's minimum width with its planning label ("Pulse" and its
+## keycap), measured by _pulse_button_widest().
+var _pulse_planning_width: float = 0.0
 var _compact: bool = false
 ## The breathing halo around the Pulse button (drawn by _draw_pulse_glow()).
 var _pulse_glow: ChamferStyleBox = null
@@ -643,21 +654,29 @@ func _build() -> void:
 	_level_label.clip_text = true
 	_level_label.mouse_filter = Control.MOUSE_FILTER_PASS
 	_level_label.resized.connect(_fit_level_title)
-	# The title row: the level title and, at its right end, the language
-	# button (spec 15.22; it opens the six flags in a popup).
+	# The title row: the level title with the score under it and, at the
+	# right end, the language button (spec 15.22; it opens the six flags in a
+	# popup). The button sits beside both, so its 44 px target never makes
+	# the info block taller than the title and the score already are.
 	var title_row: HBoxContainer = HBoxContainer.new()
 	title_row.name = "TitleRow"
 	title_row.add_theme_constant_override(&"separation", ROW_GAP)
 	info.add_child(title_row)
-	title_row.add_child(_level_label)
+	var title_column: VBoxContainer = VBoxContainer.new()
+	title_column.name = "TitleColumn"
+	title_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_column.add_theme_constant_override(&"separation", SEPARATION)
+	title_row.add_child(title_column)
+	_title_column = title_column
+	title_column.add_child(_level_label)
 	language_picker = LanguagePicker.new()
 	language_picker.compact = true
-	language_picker.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	language_picker.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 	title_row.add_child(language_picker)
 
 	score_display = ScoreDisplay.new()
 	score_display.name = "ScoreDisplay"
-	info.add_child(score_display)
+	title_column.add_child(score_display)
 
 	combo_goals = ComboGoals.new()
 	combo_goals.name = "ComboGoals"
@@ -867,7 +886,14 @@ func _fit_pulse_row(panel_width: float) -> void:
 ## row, in the button row before Settings. `inner` is the rail's inner width,
 ## `pulse_width` the Pulse button's widest minimum width.
 func _place_rewind(inner: float, pulse_width: float) -> void:
-	var in_buttons: bool = _compact and not _pulse_row.vertical
+	# Compact: the button row also when even the narrow form does not fit
+	# beside the Pulse button's planning label (a long translated "Pulse" and
+	# its keycap at a large font scale, spec 15.22). English always fits.
+	rewind_control.wide = false
+	var line_gap: float = float(_pulse_line.get_theme_constant(&"separation"))
+	var narrow: float = rewind_control.get_combined_minimum_size().x
+	var beside: bool = narrow + line_gap + _pulse_planning_width <= inner + 0.5
+	var in_buttons: bool = _compact and (not _pulse_row.vertical or not beside)
 	var home: Container = _button_row if in_buttons else _pulse_line
 	if rewind_control.get_parent() != home:
 		# Leaving the tree drops the focus: give it back after the move.
@@ -927,6 +953,8 @@ func _pulse_button_widest() -> float:
 		pulse_button.text = pair[0]
 		Keycap.set_button_key(pulse_button, pair[1], PULSE_CAP)
 		widest = maxf(widest, pulse_button.get_combined_minimum_size().x)
+		if pair[0] == I18n.t("Pulse"):
+			_pulse_planning_width = pulse_button.get_combined_minimum_size().x
 	pulse_button.text = saved_text
 	Keycap.set_button_key(pulse_button, saved_key, PULSE_CAP)
 	return widest
@@ -940,7 +968,7 @@ func _apply_compact(compact: bool, force: bool = false) -> void:
 	_compact = compact
 	var gap: int = UiStyle.COMPACT_GAP if compact else SEPARATION
 	_panel.theme_type_variation = UiStyle.PANEL_RAIL_COMPACT if compact else UiStyle.PANEL_RAIL
-	for box: BoxContainer in [_column, _info, _pulse_row, _pulse_line]:
+	for box: BoxContainer in [_column, _info, _title_column, _pulse_row, _pulse_line]:
 		box.add_theme_constant_override(&"separation", gap)
 	for flow: HFlowContainer in [_edit_row, _button_row]:
 		flow.add_theme_constant_override(&"v_separation", gap)
@@ -1066,35 +1094,47 @@ func _draw_zone_row(row: Control, index: int) -> void:
 	var face: Font = UiStyle.mono_font(UiStyle.WEIGHT_MEDIUM)
 	var baseline: float = area.y * 0.5 + (face.get_ascent(font_size) - face.get_descent(font_size)) * 0.5
 	var x: float = 0.0
+	# Right to left (Hebrew) the row is mirrored (_row_x()).
+	var rtl: bool = row.is_layout_rtl()
 	# Collector number, then the accepted types as shapes.
 	var tag: String = I18n.t("C%d") % (index + 1)
-	row.draw_string(face, Vector2(x, baseline), tag, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, ThemePalette.text_dim())
-	x += face.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x + 8.0
+	var tag_width: float = face.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x
+	row.draw_string(face, Vector2(_row_x(rtl, area.x, x, tag_width), baseline), tag, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, ThemePalette.text_dim())
+	x += tag_width + 8.0
 	var icon_radius: float = area.y * 0.3
 	if any_type:
 		var any_text: String = I18n.t("any")
-		row.draw_string(face, Vector2(x, baseline), any_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, ThemePalette.text())
-		x += face.get_string_size(any_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x + 8.0
+		var any_width: float = face.get_string_size(any_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x
+		row.draw_string(face, Vector2(_row_x(rtl, area.x, x, any_width), baseline), any_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, ThemePalette.text())
+		x += any_width + 8.0
 	else:
 		for type: int in accepts:
-			Particle.draw_icon(row, Vector2(x + icon_radius, area.y * 0.5), icon_radius, type)
+			Particle.draw_icon(row, Vector2(_row_x(rtl, area.x, x, icon_radius * 2.0) + icon_radius, area.y * 0.5), icon_radius, type)
 			x += icon_radius * 2.0 + 6.0
 		x += 2.0
-	# Count on the right (mono), the LED meter in between.
+	# Count at the far end (mono), the LED meter in between.
 	var progress: String = "%d/%d" % [delivered, required]
 	var progress_width: float = face.get_string_size(progress, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x
 	var color: Color = ThemePalette.good() if met else ThemePalette.text()
-	row.draw_string(face, Vector2(area.x - progress_width, baseline), progress, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, color)
-	var meter: Rect2 = Rect2(x, area.y * 0.5 - 5.0, area.x - progress_width - 10.0 - x, 10.0)
+	row.draw_string(face, Vector2(_row_x(rtl, area.x, area.x - progress_width, progress_width), baseline), progress, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, color)
+	var meter_width: float = area.x - progress_width - 10.0 - x
+	var meter: Rect2 = Rect2(_row_x(rtl, area.x, x, meter_width), area.y * 0.5 - 5.0, meter_width, 10.0)
 	if meter.size.x > 8.0:
-		_draw_meter(row, meter, delivered, required, met)
+		_draw_meter(row, meter, delivered, required, met, rtl)
 
 
 ## An LED segment meter in `rect`: a dark socket strip with one segment per
 ## particle (at most METER_MAX_SEGMENTS); lit segments use the signal colour
 ## (status.good once the collector is satisfied). Unlit segments keep a rim,
 ## so the count of lit ones reads without colour.
-func _draw_meter(row: Control, rect: Rect2, delivered: int, required: int, met: bool) -> void:
+## Where something `w` wide whose left edge is `left` in a left-to-right row
+## `row_width` wide is drawn: there, or mirrored right to left.
+static func _row_x(rtl: bool, row_width: float, left: float, w: float) -> float:
+	return row_width - left - w if rtl else left
+
+
+## `from_right` (right to left) lights the segments from the right end.
+func _draw_meter(row: Control, rect: Rect2, delivered: int, required: int, met: bool, from_right: bool = false) -> void:
 	var segments: Vector2i = meter_segments(delivered, required)
 	UiStyle.panel_box(&"inset").draw(row.get_canvas_item(), rect)
 	var gap: float = 2.0
@@ -1103,12 +1143,16 @@ func _draw_meter(row: Control, rect: Rect2, delivered: int, required: int, met: 
 	if width < 1.5:
 		# Too narrow for segments: one bar.
 		var fraction: float = clampf(float(delivered) / float(maxi(1, required)), 0.0, 1.0)
-		row.draw_rect(Rect2(inner.position, Vector2(inner.size.x * fraction, inner.size.y)), UiStyle.color(&"status.good" if met else &"signal"), true)
+		var lit_width: float = inner.size.x * fraction
+		var start: float = inner.end.x - lit_width if from_right else inner.position.x
+		row.draw_rect(Rect2(start, inner.position.y, lit_width, inner.size.y), UiStyle.color(&"status.good" if met else &"signal"), true)
 		return
 	var lit_color: Color = UiStyle.color(&"status.good" if met else &"signal")
 	var off_color: Color = UiStyle.color(&"signal.off")
 	for k: int in segments.x:
-		var cell: Rect2 = Rect2(inner.position.x + float(k) * (width + gap), inner.position.y, width, inner.size.y)
+		var offset: float = float(k) * (width + gap)
+		var cell_x: float = inner.end.x - offset - width if from_right else inner.position.x + offset
+		var cell: Rect2 = Rect2(cell_x, inner.position.y, width, inner.size.y)
 		row.draw_rect(cell, lit_color if k < segments.y else off_color, true)
 
 

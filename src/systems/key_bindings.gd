@@ -55,8 +55,10 @@ extends RefCounted
 ##
 ## LANGUAGE (spec 15.22)
 ##   Action names, messages, "or" / "and" in lists and the other words are
-##   translated through I18n (the English text is the key); key names
-##   (KEY_NAMES, "F5", "Keypad 3") stay as they are, like the keycaps.
+##   translated through I18n (the English text is the key). Key names split
+##   in two: legends printed on the key (KEY_NAMES: "Enter", "Tab", "F5")
+##   stay as they are; described keys (KEY_WORDS: "Up arrow", "Space",
+##   "Comma", "Keypad 3") are words of the active language.
 ##
 ## PLAIN DATA
 ##   to_data() returns {action id (String): [physical keycode (int), ...]} for
@@ -167,16 +169,23 @@ const CODE_DUPLICATE: StringName = &"duplicate"
 ## The action already has MAX_KEYS custom keys.
 const CODE_FULL: StringName = &"full"
 
-## Names that differ from the bare character or need spelling out. Letters,
-## digits, F-keys and keypad digits are handled in key_label().
+## Names of keys whose legend is printed on the key itself (in English on
+## nearly every keyboard), so they stay as they are in every language.
+## Letters, digits and F-keys are handled in key_label().
 const KEY_NAMES: Dictionary = {
-	KEY_UP: "Up arrow", KEY_DOWN: "Down arrow", KEY_LEFT: "Left arrow", KEY_RIGHT: "Right arrow",
-	KEY_SPACE: "Space", KEY_ENTER: "Enter", KEY_KP_ENTER: "Keypad Enter", KEY_ESCAPE: "Escape",
+	KEY_ENTER: "Enter", KEY_ESCAPE: "Escape",
 	KEY_TAB: "Tab", KEY_BACKTAB: "Tab", KEY_BACKSPACE: "Backspace", KEY_DELETE: "Delete",
 	KEY_INSERT: "Insert", KEY_HOME: "Home", KEY_END: "End", KEY_PAGEUP: "Page Up", KEY_PAGEDOWN: "Page Down",
 	KEY_SHIFT: "Shift", KEY_CTRL: "Ctrl", KEY_ALT: "Alt", KEY_META: "Meta",
 	KEY_CAPSLOCK: "Caps Lock", KEY_NUMLOCK: "Num Lock", KEY_SCROLLLOCK: "Scroll Lock",
 	KEY_PRINT: "Print Screen", KEY_PAUSE: "Pause", KEY_MENU: "Menu", KEY_CLEAR: "Clear",
+}
+## Names of keys that are described, not printed (the arrows, the space bar,
+## punctuation, the keypad): words of the active language, through I18n.t().
+## Keypad digits are "Keypad %d" in key_label().
+const KEY_WORDS: Dictionary = {
+	KEY_UP: "Up arrow", KEY_DOWN: "Down arrow", KEY_LEFT: "Left arrow", KEY_RIGHT: "Right arrow",
+	KEY_SPACE: "Space", KEY_KP_ENTER: "Keypad Enter",
 	KEY_KP_MULTIPLY: "Keypad Multiply", KEY_KP_DIVIDE: "Keypad Divide", KEY_KP_SUBTRACT: "Keypad Minus",
 	KEY_KP_ADD: "Keypad Plus", KEY_KP_PERIOD: "Keypad Period",
 	KEY_COMMA: "Comma", KEY_PERIOD: "Period", KEY_SLASH: "Slash", KEY_BACKSLASH: "Backslash",
@@ -345,17 +354,20 @@ static func is_reserved(keycode: Key) -> bool:
 # ----------------------------------------------------------------------------
 
 ## The name of a key for hints and screen readers: "W", "5", "Up arrow",
-## "Space", "F5", "Keypad 3", "Comma". Never empty.
+## "Space", "F5", "Keypad 3", "Comma" (KEY_WORDS and "Keypad %d" in the
+## active language). Never empty.
 static func key_label(keycode: Key) -> String:
 	if KEY_NAMES.has(keycode):
 		var known: String = KEY_NAMES[keycode]
 		return known
+	if KEY_WORDS.has(keycode):
+		return I18n.t(str(KEY_WORDS[keycode]))
 	if (keycode >= KEY_A and keycode <= KEY_Z) or (keycode >= KEY_0 and keycode <= KEY_9):
 		return String.chr(keycode)
 	if keycode >= KEY_F1 and keycode <= KEY_F35:
 		return "F%d" % (keycode - KEY_F1 + 1)
 	if keycode >= KEY_KP_0 and keycode <= KEY_KP_9:
-		return "Keypad %d" % (keycode - KEY_KP_0)
+		return I18n.t("Keypad %d") % (keycode - KEY_KP_0)
 	# The engine's own name for the remaining real keys, and for the letters of
 	# other alphabets a layout translator can return. Never for a number that
 	# is not a key or a character.

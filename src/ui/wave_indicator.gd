@@ -40,6 +40,8 @@ extends Control
 ## height follows the width it is given (the pips wrap).
 ## Every text (heading, readout, speech) is in the active language (I18n,
 ## spec 15.22); `extra_speech` is read as given, so pass it translated.
+## Right to left (is_layout_rtl(), Hebrew) the line is mirrored: heading at
+## the right edge, the readout left of it, the pips running leftwards.
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
@@ -272,7 +274,13 @@ func _layout(width: float) -> Dictionary:
 		pips.append(Rect2(x, y, w, side))
 		bottom = maxf(bottom, y + side)
 		x += w + GAP
-	return {"line_h": line_h, "heading_w": heading_w, "pips": pips, "height": bottom + 2.0}
+	if is_layout_rtl():
+		# Right to left (Hebrew): heading at the right, the pips run leftwards.
+		for index: int in pips.size():
+			var rect: Rect2 = pips[index]
+			rect.position.x = width - rect.end.x
+			pips[index] = rect
+	return {"line_h": line_h, "heading_w": heading_w, "text_w": text_w, "pips": pips, "height": bottom + 2.0}
 
 
 func _update_min_size() -> void:
@@ -300,8 +308,13 @@ func _draw() -> void:
 	var line_h: float = float(layout["line_h"])
 	var baseline: float = line_h * 0.5 + (face.get_ascent(font_px) - face.get_descent(font_px)) * 0.5
 	# Heading (mono capitals, "section" step, text.secondary), then the readout.
-	draw_string(_heading_face(), Vector2(0.0, baseline), caption_text().to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, _heading_px(), ThemePalette.text_dim())
-	var text_x: float = float(layout["heading_w"]) + 8.0
+	var heading_w: float = float(layout["heading_w"])
+	var heading_x: float = 0.0
+	var text_x: float = heading_w + 8.0
+	if is_layout_rtl():
+		heading_x = size.x - heading_w
+		text_x = maxf(0.0, heading_x - 8.0 - float(layout["text_w"]))
+	draw_string(_heading_face(), Vector2(heading_x, baseline), caption_text().to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, _heading_px(), ThemePalette.text_dim())
 	draw_string(face, Vector2(text_x, baseline), short_title_text(), HORIZONTAL_ALIGNMENT_LEFT, maxf(1.0, size.x - text_x), font_px, ThemePalette.text())
 	var pips: Array[Rect2] = []
 	pips.assign(layout["pips"])

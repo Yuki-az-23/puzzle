@@ -92,6 +92,8 @@ var _saves: Node = null
 var _levels: Node = null
 var _settings: Node = null
 var _main: Control = null
+var _scratch_save: String = SCRATCH_SAVE
+var _scratch_settings: String = SCRATCH_SETTINGS
 var _real_save_path: String = ""
 var _real_settings_path: String = ""
 var _done: bool = false
@@ -198,15 +200,19 @@ func _run() -> void:
 	else:
 		print("headless: measuring only, no PNGs")
 
+	# Scratch files per process, so several runs (one per language or size)
+	# can measure at the same time.
+	_scratch_save = SCRATCH_SAVE.replace(".cfg", "_%d.cfg" % OS.get_process_id())
+	_scratch_settings = SCRATCH_SETTINGS.replace(".cfg", "_%d.cfg" % OS.get_process_id())
 	_real_save_path = _saves.get(&"save_path")
-	_saves.set(&"save_path", SCRATCH_SAVE)
+	_saves.set(&"save_path", _scratch_save)
 	_saves.call(&"load_from_disk")
 	_saves.call(&"reset_progress")
 	_saves.call(&"record_result", 1, 390, 2)
 	_real_settings_path = _settings.get(&"settings_path")
-	if FileAccess.file_exists(SCRATCH_SETTINGS):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(SCRATCH_SETTINGS))
-	_settings.set(&"settings_path", SCRATCH_SETTINGS)
+	if FileAccess.file_exists(_scratch_settings):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(_scratch_settings))
+	_settings.set(&"settings_path", _scratch_settings)
 	_settings.call(&"load_from_disk")
 	_settings.call(&"set_reduced_motion", true)
 	_settings.call(&"set_color_blind_mode", &"off")
@@ -258,8 +264,8 @@ func _restore() -> void:
 	if _saves != null and not _real_save_path.is_empty():
 		_saves.call(&"reset_progress")
 		_saves.call(&"flush")
-		if FileAccess.file_exists(SCRATCH_SAVE):
-			DirAccess.remove_absolute(ProjectSettings.globalize_path(SCRATCH_SAVE))
+		if FileAccess.file_exists(_scratch_save):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(_scratch_save))
 		_saves.set(&"save_path", _real_save_path)
 		_saves.call(&"load_from_disk")
 		_real_save_path = ""
@@ -267,8 +273,8 @@ func _restore() -> void:
 		_settings.call(&"flush")
 		_settings.set(&"settings_path", _real_settings_path)
 		_settings.call(&"load_from_disk")
-		if FileAccess.file_exists(SCRATCH_SETTINGS):
-			DirAccess.remove_absolute(ProjectSettings.globalize_path(SCRATCH_SETTINGS))
+		if FileAccess.file_exists(_scratch_settings):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(_scratch_settings))
 		_real_settings_path = ""
 
 

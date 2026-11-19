@@ -51,7 +51,9 @@ extends Control
 ## its accessible text). mouse_filter IGNORE. Sizes follow the font scale;
 ## call apply_theme() after a settings change. Every text is in the active
 ## language (I18n, spec 15.22); the compact minimum width is measured on the
-## translated sample lines.
+## translated sample lines. Right to left (is_layout_rtl(), Hebrew) the line
+## is mirrored: the ring / stopwatch leads at the right edge, the bar fills
+## from the right.
 
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
@@ -322,6 +324,13 @@ func _line_layout(px: int, lead: float, sub: String) -> Dictionary:
 	var bar: Rect2 = Rect2()
 	if bar_on:
 		bar = Rect2(x, size.y - BAR_HEIGHT, maxf(10.0, size.x - x - 2.0), BAR_HEIGHT)
+	if is_layout_rtl():
+		# Right to left (Hebrew): the ring leads at the right edge.
+		text_rect.position.x = size.x - text_rect.end.x
+		if sub_rect.has_area():
+			sub_rect.position.x = size.x - sub_rect.end.x
+		if bar.has_area():
+			bar.position.x = size.x - bar.end.x
 	return {"text": text_rect, "sub": shown_sub, "sub_rect": sub_rect, "bar": bar}
 
 
@@ -379,7 +388,7 @@ func _draw_line(px: int, lead: float, ring: float, sub: String) -> void:
 	var warn: bool = is_warning()
 	var auto: bool = is_auto()
 	var color: Color = (ThemePalette.danger() if warn else ThemePalette.accent()) if auto else ThemePalette.text_dim()
-	var center: Vector2 = Vector2(lead * 0.5, size.y * 0.5)
+	var center: Vector2 = Vector2(size.x - lead * 0.5 if is_layout_rtl() else lead * 0.5, size.y * 0.5)
 	if auto and not uses_bar():
 		var radius: float = ring * 0.5 - 2.0
 		var width: float = maxf(2.5, radius * 0.2) * (1.5 if warn else 1.0)
@@ -398,7 +407,7 @@ func _draw_line(px: int, lead: float, ring: float, sub: String) -> void:
 	var rect: Rect2 = layout["text"] as Rect2
 	var ink: Color = ThemePalette.danger() if warn else (ThemePalette.text() if auto else ThemePalette.text_dim())
 	var base: float = rect.position.y + face.get_ascent(px)
-	draw_string(face, Vector2(rect.position.x, base), main_text(), HORIZONTAL_ALIGNMENT_LEFT, size.x - rect.position.x, px, ink)
+	draw_string(face, Vector2(rect.position.x, base), main_text(), HORIZONTAL_ALIGNMENT_LEFT, maxf(1.0, size.x - rect.position.x), px, ink)
 	_log_text(face, main_text(), Vector2(rect.position.x, base), px)
 	var shown_sub: String = String(layout["sub"])
 	if not shown_sub.is_empty():
@@ -433,7 +442,9 @@ func _draw_bar(bar: Rect2, color: Color) -> void:
 		draw_log.append({"kind": "bar_track", "rect": track, "color": UiStyle.color(&"signal.off")})
 	var fraction: float = shown_fraction()
 	if fraction > 0.0:
-		draw_rect(Rect2(track.position, Vector2(track.size.x * fraction, track.size.y)), color, true)
+		var filled: float = track.size.x * fraction
+		var start: float = track.end.x - filled if is_layout_rtl() else track.position.x
+		draw_rect(Rect2(start, track.position.y, filled, track.size.y), color, true)
 
 
 ## Test hook: logs one drawn string (see the header).
@@ -449,9 +460,14 @@ func _draw_quiet() -> void:
 	var px: int = _small_px()
 	var icon: float = float(px) * 1.1
 	var mid: float = size.y * 0.5
-	_draw_stopwatch(Vector2(icon * 0.5 + 1.0, mid + 1.0), icon * 0.42, ThemePalette.text_dim())
+	# Right to left (Hebrew) the stopwatch leads at the right edge and the
+	# text ends left of it.
+	var rtl: bool = is_layout_rtl()
+	var icon_x: float = size.x - icon * 0.5 - 1.0 if rtl else icon * 0.5 + 1.0
+	_draw_stopwatch(Vector2(icon_x, mid + 1.0), icon * 0.42, ThemePalette.text_dim())
 	var base: float = mid + (face.get_ascent(px) - face.get_descent(px)) * 0.5
-	draw_string(face, Vector2(icon + 8.0, base), main_text(), HORIZONTAL_ALIGNMENT_LEFT, size.x - icon - 8.0, px, ThemePalette.text_dim())
+	draw_string(face, Vector2(0.0 if rtl else icon + 8.0, base), main_text(),
+		HORIZONTAL_ALIGNMENT_RIGHT if rtl else HORIZONTAL_ALIGNMENT_LEFT, maxf(1.0, size.x - icon - 8.0), px, ThemePalette.text_dim())
 
 
 ## The pulse pictogram (three rising waves), or a warning triangle with "!".

@@ -490,8 +490,9 @@ func setup(params: Dictionary) -> void:
 
 func _ready() -> void:
 	# Right-to-left languages (spec 15.22) do not mirror the board: the grid
-	# stays left and the HUD rail right. The HUD's own content follows the
-	# language (hud.gd).
+	# stays left and the HUD rail right. The HUD's own content, the banner,
+	# the flash, the Dialog panel and the tutorial's panel follow the
+	# language (hud.gd, tutorial_player.gd).
 	layout_direction = Control.LAYOUT_DIRECTION_LTR
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	focus_mode = Control.FOCUS_NONE
@@ -1416,6 +1417,7 @@ func _build_ui() -> void:
 	add_child(_banner_holder)
 	_banner = PanelContainer.new()
 	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_banner.layout_direction = Control.LAYOUT_DIRECTION_APPLICATION_LOCALE
 	_banner.add_theme_stylebox_override(&"panel", UiStyle.panel_box(&"note"))
 	_banner_holder.add_child(_banner)
 	_banner_label = ThemePalette.make_label("", 20)
@@ -1431,6 +1433,7 @@ func _build_ui() -> void:
 	_flash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_flash_label = ThemePalette.make_label("", 60)
 	_flash_label.name = "FlashLabel"
+	_flash_label.layout_direction = Control.LAYOUT_DIRECTION_APPLICATION_LOCALE
 	_flash_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_flash_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_flash_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -1457,6 +1460,8 @@ func _build_ui() -> void:
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_dialog_panel = PanelContainer.new()
 	_dialog_panel.name = "Panel"
+	# Text panels follow the language (the board itself is pinned LTR).
+	_dialog_panel.layout_direction = Control.LAYOUT_DIRECTION_APPLICATION_LOCALE
 	ThemePalette.style_panel(_dialog_panel)
 	center.add_child(_dialog_panel)
 	var column: VBoxContainer = VBoxContainer.new()

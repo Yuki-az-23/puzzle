@@ -25,7 +25,9 @@ extends Control
 ## (UiStyle.MIN_TEXT_PX) and a COMPACT_GAP between entries, so the rows are
 ## shorter.
 ## Every text is in the active language (I18n, spec 15.22); the combo and
-## operator names come from GameTypes.combo_name() and Names.
+## operator names come from GameTypes.combo_name() and Names. Right to left
+## (is_layout_rtl(), Hebrew) the line is mirrored: heading at the right, each
+## mark right of its name.
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const Names := preload("res://src/systems/names.gd")
@@ -172,6 +174,12 @@ func _layout(width: float) -> Dictionary:
 			y += line_h
 		entries.append(Rect2(x, y, w, line_h))
 		x += w + (COMPACT_GAP if compact else GAP)
+	if is_layout_rtl():
+		# Right to left (Hebrew): the heading at the right, entries leftwards.
+		for index: int in entries.size():
+			var rect: Rect2 = entries[index]
+			rect.position.x = width - rect.end.x
+			entries[index] = rect
 	return {"line_h": line_h, "heading_w": heading_w, "entries": entries, "height": y + line_h}
 
 
@@ -196,7 +204,11 @@ func _draw() -> void:
 	var line_h: float = float(layout["line_h"])
 	var heading_px: int = ThemePalette.font_size(HEADING_FONT)
 	var baseline: float = line_h * 0.5 + (face.get_ascent(font_px) - face.get_descent(font_px)) * 0.5
-	draw_string(face, Vector2(0.0, baseline), _heading(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, heading_px, ThemePalette.text_dim())
+	var rtl: bool = is_layout_rtl()
+	var heading_x: float = 0.0
+	if rtl:
+		heading_x = size.x - face.get_string_size(_heading(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, heading_px).x
+	draw_string(face, Vector2(heading_x, baseline), _heading(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, heading_px, ThemePalette.text_dim())
 	var entries: Array[Rect2] = []
 	entries.assign(layout["entries"])
 	var mark: float = _mark_size()
@@ -204,9 +216,12 @@ func _draw() -> void:
 		var rect: Rect2 = entries[index]
 		var combo_id: StringName = goals[index]
 		var finished: bool = is_done(combo_id)
-		var center: Vector2 = Vector2(rect.position.x + mark * 0.5, rect.position.y + line_h * 0.5)
+		# The mark leads: left of the name, or right of it right to left.
+		var mark_x: float = rect.end.x - mark * 0.5 if rtl else rect.position.x + mark * 0.5
+		var text_x: float = rect.position.x if rtl else rect.position.x + mark + 6.0
+		var center: Vector2 = Vector2(mark_x, rect.position.y + line_h * 0.5)
 		_draw_mark(center, mark * 0.5, finished)
-		draw_string(face, Vector2(rect.position.x + mark + 6.0, rect.position.y + baseline), GameTypes.combo_name(combo_id),
+		draw_string(face, Vector2(text_x, rect.position.y + baseline), GameTypes.combo_name(combo_id),
 			HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_px, ThemePalette.good() if finished else ThemePalette.text())
 	if has_focus():
 		UiStyle.focus_box(UiStyle.CUT_S).draw(get_canvas_item(), Rect2(Vector2.ZERO, size))

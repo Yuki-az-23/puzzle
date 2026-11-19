@@ -243,6 +243,10 @@ const FONT_MONO_PATH: String = "res://assets/fonts/JetBrainsMono-Variable.ttf"
 ## not cover: Cyrillic (Russian; Space Grotesk has none) and Hebrew (neither
 ## has it). Both are Noto Sans (OFL), cut down to those scripts, variable on
 ## the weight axis, so a fallback glyph has the weight of the text around it.
+## Their vertical metrics (hhea, OS/2 typo and win) are set to Space
+## Grotesk's (ascent 984, descent 292 per 1000): a Font's height is the
+## largest of its fallbacks', so Noto's taller ascent (1069) would otherwise
+## make every line of every language 1-2 px taller.
 const FONT_FALLBACK_PATHS: Array[String] = [
 	"res://assets/fonts/NotoSans-Cyrillic-Variable.ttf",
 	"res://assets/fonts/NotoSansHebrew-Variable.ttf",

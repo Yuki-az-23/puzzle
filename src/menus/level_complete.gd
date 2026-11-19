@@ -1451,7 +1451,8 @@ func _reveal_card() -> void:
 		scroll.scroll_vertical += roundi(top)
 
 
-## The cue's chevron: pointing right on the front face, down on the back.
+## The cue's chevron: pointing right on the front face (left, right to
+## left), down on the back.
 func _draw_chevron(chevron: Control, row: PanelContainer) -> void:
 	var side: float = minf(chevron.size.x, chevron.size.y)
 	var centre: Vector2 = chevron.size * 0.5
@@ -1460,7 +1461,8 @@ func _draw_chevron(chevron: Control, row: PanelContainer) -> void:
 	if card_face_open(row):
 		points = PackedVector2Array([centre + Vector2(-reach, -reach * 0.5), centre + Vector2(0.0, reach * 0.5), centre + Vector2(reach, -reach * 0.5)])
 	else:
-		points = PackedVector2Array([centre + Vector2(-reach * 0.5, -reach), centre + Vector2(reach * 0.5, 0.0), centre + Vector2(-reach * 0.5, reach)])
+		var way: float = -1.0 if chevron.is_layout_rtl() else 1.0
+		points = PackedVector2Array([centre + Vector2(-reach * 0.5 * way, -reach), centre + Vector2(reach * 0.5 * way, 0.0), centre + Vector2(-reach * 0.5 * way, reach)])
 	chevron.draw_polyline(points, UiStyle.color(&"text.secondary"), maxf(2.0, side / 6.0), true)
 
 
@@ -1479,7 +1481,11 @@ static func _mistake_head(mistake: Dictionary) -> String:
 	var cost: String = str(mistake.get("cost_text", ""))
 	if not cost.is_empty():
 		parts.append(cost)
-	return " - ".join(parts)
+	# The separator is a template, so a language can use its own dash.
+	var head: String = parts[0]
+	for i: int in range(1, parts.size()):
+		head = I18n.t("%s - %s") % [head, parts[i]]
+	return head
 
 
 ## The title of one mistake as spoken (head, what), without its advice.

@@ -17,7 +17,8 @@ extends HFlowContainer
 ## thresholds (the first star is earned by completing the level, so it shows
 ## as an outline until then). Under each star its mark is written small:
 ## "win" for the first, then the 2-star and 3-star scores ("1,900"), so the
-## player sees during play what each star needs. A star that is earned has
+## player sees during play what each star needs (right to left, Hebrew, the
+## stars run from the right and sit at the left edge). A star that is earned has
 ## its mark in the "good" colour; the filled star shape tells it apart without
 ## colour. Synth Console look: the score, the combo line and the marks are
 ## JetBrains Mono readouts; the stars use the star.fill / star.empty tokens.
@@ -241,10 +242,17 @@ func _draw_stars() -> void:
 	var total_width: float = 0.0
 	for slot: float in widths:
 		total_width += slot
-	# Right-aligned in the space the flow container gives.
+	# Right-aligned in the space the flow container gives. Right to left
+	# (Hebrew) they are left-aligned and run leftwards: the first star,
+	# "win", is on the right.
+	var rtl: bool = _stars.is_layout_rtl()
 	var x: float = maxf(0.0, area.x - total_width)
 	var mark_baseline: float = star * 1.1 + face.get_ascent(mark_px)
 	for i: int in 3:
+		if rtl:
+			x = minf(total_width, area.x)
+			for k: int in i + 1:
+				x -= widths[k]
 		var center: Vector2 = Vector2(x + widths[i] * 0.5, star * 0.55)
 		var points: PackedVector2Array = PackedVector2Array()
 		for k: int in 10:

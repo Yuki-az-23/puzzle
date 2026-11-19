@@ -838,7 +838,9 @@ func _self_test() -> bool:
 		"Hello ‹World›": ["Hello"],
 		"‹Level %d: ‹First Light›› done": ["done"],
 		"‹a› Kin [+], Tides, Echoes, EQUILIBRIUM, Overlord, Basis": [],
-		"Up arrow, Page Down, Ctrl+Tab, F5, C1, x2, 12 px, III": [],
+		"Page Down, Ctrl+Tab, F5, C1, x2, 12 px, III": [],
+		# Described keys (KeyBindings.KEY_WORDS) are words of the language.
+		"Up arrow": ["Up", "arrow"],
 		"Quantum Equilibrium State of Notion": [],
 		"Nederlands עברית Русский": [],
 		"Solution step failed: Kin": ["Solution", "step", "failed"],
