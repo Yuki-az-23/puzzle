@@ -84,10 +84,10 @@ curl -s localhost:8080/health
 
 ## Deploy on Railway (manual steps)
 
-These steps are for a person with access to the Railway account. Nothing here has been run.
+These steps are for a person with access to the Railway account. The live service (project "equilibrium") was set up this way.
 
 1. In Railway, create a new project. Add a **PostgreSQL** database to it.
-2. Add a service from this Git repository. In the service's settings set **Root Directory** to `services/equilibrium-api`. Railway then reads `railway.json`: Nixpacks build, `npm start`, health check on `/health`.
+2. Add a service from this Git repository. In the service's settings set **Root Directory** to `services/equilibrium-api`, and under **Deploy** set: start command `npm start`, health check path `/health` with a 60 s timeout, restart policy "On failure" with 5 retries. The default builder (Railpack) finds Node from `package.json`. These settings live on the service, not in a file: Railway's `railway.json` (Config as Code) stops working on 2026-12-01, and this repo does not use one.
 3. In the service's **Variables**, add:
    - `DATABASE_URL` = `${{Postgres.DATABASE_URL}}`
    - `EDGE_SECRET` = a new random secret
