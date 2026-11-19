@@ -7,7 +7,10 @@ extends Node
 ##     add_child(PlayTelemetry.new())      # Main does this once; not an autoload
 ##
 ## WHAT IT DOES
-##   - GameEvents.level_finished(summary): when SettingsManager.share_play_data
+##   - GameEvents.level_finished(summary): at every level but off, send_count()
+##     sends one anonymous count (level, outcome, stars, first_win, build; no
+##     tester id) with one fetch: never queued, never retried, never saved.
+##     Then, when SettingsManager.share_play_data
 ##     is not &"off", PlayReport.attempt() turns the summary into one attempt
 ##     (with a new client_id and the time now) and it joins the queue with the
 ##     tester id and the detail level of that moment. Then the queue is sent.
@@ -87,11 +90,13 @@ const KEEPALIVE_MAX_BYTES: int = 60_000
 const REQUEST_TIMEOUT_MSEC: int = 30_000
 const SIGNUP_TOKEN_KEY: String = "equilibrium.signup_token"
 const PATH_ATTEMPTS: String = "/api/events/attempt"
+const COUNT_PATH: String = "/api/events/count"
 const PATH_LINK: String = "/api/testers/link"
 const PATH_TESTER: String = "/api/testers/%s"
 
 const KIND_ATTEMPTS: StringName = &"attempts"
 const KIND_LINK: StringName = &"link"
+const KIND_COUNT: StringName = &"count"
 const KIND_DELETE: StringName = &"delete"
 
 ## 1 forces web behaviour, 0 forces desktop, -1 asks the OS (see the header).
@@ -223,7 +228,7 @@ func detail() -> StringName:
 ## the web, sharing off, or a summary without a level).
 func record(summary: Dictionary) -> bool:
 	var level_detail: StringName = detail()
-	if not is_web() or level_detail == PlayReport.DETAIL_OFF:
+	if not is_web() or not PlayReport.sends_attempts(level_detail):
 		return false
 	var item: Dictionary = PlayReport.attempt(summary, level_detail, PlayReport.new_uuid(), PlayReport.iso_now())
 	if item.is_empty():
@@ -238,9 +243,21 @@ func record(summary: Dictionary) -> bool:
 	return true
 
 
+## Sends one anonymous count for a finished level (every level but off): one
+## fetch, never queued, never retried, never written to disk. False off the
+## web, at off, or when the summary gives no count.
+func send_count(summary: Dictionary) -> bool:
+	if not is_web() or platform == null or detail() == PlayReport.DETAIL_OFF:
+		return false
+	var payload: Dictionary = PlayReport.count(summary, PlayReport.build_id())
+	if payload.is_empty():
+		return false
+	return _start(KIND_COUNT, "POST", COUNT_PATH, JSON.stringify(payload), {})
+
+
 ## Sends the next batch unless one is on its way. False when nothing went.
 func send_queued() -> bool:
-	if not is_web() or platform == null or detail() == PlayReport.DETAIL_OFF:
+	if not is_web() or platform == null or not PlayReport.sends_attempts(detail()):
 		return false
 	_ensure_loaded()
 	_expire_requests()
@@ -407,6 +424,8 @@ func _on_done(id: int, status: int) -> void:
 			elif status == 200 or status == 400 or status == 413:
 				_remove(ids)
 				send_queued()
+		KIND_COUNT:
+			pass  # Fire and forget: a lost count is not sent again.
 		KIND_LINK:
 			if _deleted.has(tester):
 				_delete_again(tester)
@@ -466,6 +485,7 @@ func _expire_requests() -> void:
 
 
 func _on_level_finished(summary: Dictionary) -> void:
+	send_count(summary)
 	record(summary)
 
 
@@ -487,7 +507,7 @@ func _on_setting_changed(key: StringName, value: Variant) -> void:
 			_separate_from_results()
 		else:
 			_unlink()
-	if StringName(value) == PlayReport.DETAIL_OFF:
+	if not PlayReport.sends_attempts(StringName(value)):
 		if not _queue.is_empty():
 			_queue.clear()
 			_save_queue()
@@ -500,7 +520,7 @@ func _on_setting_changed(key: StringName, value: Variant) -> void:
 				changed = true
 		if changed:
 			_save_queue()
-	if StringName(value) != PlayReport.DETAIL_OFF:
+	if PlayReport.sends_attempts(StringName(value)):
 		send_queued()
 		try_link()
 

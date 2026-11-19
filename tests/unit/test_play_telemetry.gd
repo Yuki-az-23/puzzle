@@ -225,6 +225,90 @@ func test_turning_off_empties_the_queue_and_down_drops_turns() -> void:
 	assert_eq(telemetry.queued_count(), 0)
 
 
+func test_count_sent_at_every_level_but_off() -> void:
+	for level: StringName in [PlayReport.DETAIL_COUNTS, PlayReport.DETAIL_ANONYMOUS, PlayReport.DETAIL_DETAILED]:
+		var telemetry: PlayTelemetry = _telemetry(_settings(), level)
+		var recorder: Recorder = telemetry.platform
+		assert_true(telemetry.send_count(_summary()), String(level))
+		assert_eq(recorder.count(PlayTelemetry.COUNT_PATH), 1, String(level))
+		assert_eq(recorder.last()[1], "POST")
+		var body: Dictionary = recorder.last_body()
+		var keys: Array = body.keys()
+		keys.sort()
+		assert_eq(keys, ["build", "first_win", "level", "outcome", "stars"], String(level))
+		assert_eq(body["level"], 3)
+		assert_eq(body["outcome"], "win")
+		assert_eq(body["stars"], 2)
+		assert_true(str(body["build"]).length() > 0)
+	var off: PlayTelemetry = _telemetry(_settings(), PlayReport.DETAIL_OFF)
+	assert_false(off.send_count(_summary()))
+	assert_eq((off.platform as Recorder).requests.size(), 0)
+
+
+func test_counts_level_queues_no_attempt() -> void:
+	var settings: SettingsScript = _settings()
+	var telemetry: PlayTelemetry = _telemetry(settings, PlayReport.DETAIL_COUNTS)
+	var recorder: Recorder = telemetry.platform
+	recorder.token = "t".repeat(32)
+	telemetry._on_level_finished(_summary())
+	assert_eq(telemetry.queued_count(), 0)
+	assert_eq(recorder.count(PlayTelemetry.COUNT_PATH), 1)
+	assert_eq(recorder.count(PlayTelemetry.PATH_ATTEMPTS), 0)
+	assert_eq(recorder.count(PlayTelemetry.PATH_LINK), 0)
+	assert_false(telemetry.record(_summary()))
+	assert_false(telemetry.send_queued())
+	assert_false(telemetry.try_link())
+	assert_false(FileAccess.file_exists(QUEUE_PATH), "no queue file")
+
+
+func test_count_not_retried() -> void:
+	var telemetry: PlayTelemetry = _telemetry(_settings(), PlayReport.DETAIL_COUNTS)
+	var recorder: Recorder = telemetry.platform
+	telemetry._on_level_finished(_summary())
+	recorder.answer(0)
+	telemetry.send_queued()
+	telemetry._on_level_started(null)
+	assert_eq(recorder.count(PlayTelemetry.COUNT_PATH), 1)
+	assert_eq(telemetry.queued_count(), 0)
+	assert_false(FileAccess.file_exists(QUEUE_PATH))
+
+
+func test_down_to_counts_empties_queue_and_unlinks() -> void:
+	var settings: SettingsScript = _settings()
+	var telemetry: PlayTelemetry = _telemetry(settings)
+	var recorder: Recorder = telemetry.platform
+	recorder.token = "t".repeat(32)
+	assert_true(telemetry.try_link())
+	recorder.answer(204)
+	var linked: String = settings.get_tester_id()
+	recorder.refuse = true
+	telemetry.record(_summary())
+	assert_eq(telemetry.queued_count(), 1)
+	settings.set_share_play_data(PlayReport.DETAIL_COUNTS)
+	assert_eq(telemetry.queued_count(), 0)
+	assert_ne(settings.get_tester_id(), linked, "a new, unlinked id")
+	assert_true(linked in telemetry.sent_testers(), "the linked id stays deletable")
+	recorder.refuse = false
+	var before: int = recorder.count(PlayTelemetry.PATH_LINK)
+	telemetry._on_level_started(null)
+	assert_eq(recorder.count(PlayTelemetry.PATH_LINK), before)
+	assert_eq(recorder.count(PlayTelemetry.PATH_ATTEMPTS), 0)
+
+
+func test_counts_level_is_saved_and_loaded() -> void:
+	var settings: SettingsScript = _settings()
+	settings.set_share_play_data(PlayReport.DETAIL_COUNTS)
+	settings.flush()
+	assert_eq(_settings().share_play_data, PlayReport.DETAIL_COUNTS)
+
+
+func test_desktop_sends_no_count() -> void:
+	var telemetry: PlayTelemetry = _telemetry(_settings(), PlayReport.DETAIL_COUNTS)
+	PlayTelemetry.web_override = 0
+	assert_false(telemetry.send_count(_summary()))
+	assert_eq((telemetry.platform as Recorder).requests.size(), 0)
+
+
 func test_link_once_when_the_landing_page_left_a_token() -> void:
 	var settings: SettingsScript = _settings()
 	var telemetry: PlayTelemetry = _telemetry(settings)
