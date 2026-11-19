@@ -375,6 +375,9 @@ var _origin: Vector2 = Vector2.ZERO
 var _armed: int = -1
 var _place_dir: Vector2i = GameTypes.DIR_RIGHT
 var _selected: Vector2i = NO_CELL
+## Whether the Overlay's last draw showed the hold ring (_draw_hold_ring), so
+## _process redraws once more when the ring goes away.
+var _ring_drawn: bool = false
 var _cursor: Vector2i = Vector2i.ZERO
 var _hover: Vector2i = NO_CELL
 var _silent_focus: bool = false
@@ -3170,6 +3173,7 @@ func hold_ring_progress() -> float:
 ## clockwise from the top. Existing tokens, no glow.
 func _draw_hold_ring(layer: Control) -> void:
 	var progress: float = hold_ring_progress()
+	_ring_drawn = progress >= 0.0
 	if progress < 0.0:
 		return
 	var center: Vector2 = _cell_rect(_press_cell).get_center()
@@ -4022,13 +4026,14 @@ func _show_flash(text: String, color: Color) -> void:
 
 func _process(delta: float) -> void:
 	if _pointer_down and not _dragging and not _long_press_done:
-		var was_ringed: bool = hold_ring_progress() >= 0.0
 		_press_time += delta
 		if _press_time >= LONG_PRESS_SECONDS and _pointer_pos.distance_to(_press_pos) <= TAP_SLOP:
 			_long_press_done = true
 			_long_press(_press_cell)
-		if was_ringed or hold_ring_progress() >= 0.0:
-			_overlay.queue_redraw()
+	# Redraw while a ring shows or the last drawn frame still had one (a drift
+	# past TAP_SLOP, a release or a remove hides it with no other redraw).
+	if _ring_drawn or hold_ring_progress() >= 0.0:
+		_overlay.queue_redraw()
 	if _replaying:
 		_process_replay(delta)
 	# Dialogs, the tutorial and debug tools change whether a rewind can happen.

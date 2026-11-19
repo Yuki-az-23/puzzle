@@ -400,11 +400,17 @@ func _test_touch_help(board: Control, hud: Control, where: String) -> void:
 	_check(float(board.call("hold_ring_progress")) < 0.0, "%s: the ring is gone on release" % where)
 	_check(session.call("get_operator", cell) != null, "%s: a short hold removes nothing" % where)
 
-	# A finger that drifts past TAP_SLOP shows no ring.
+	# A finger that drifts past TAP_SLOP (within its cell, short of a drag)
+	# hides a ring already drawn: the Overlay draws once more without it.
 	board.call("_pointer_press", center)
-	board.call("_pointer_move", center + Vector2(slop + 3.0, 0.0))
 	board.call("_process", delay * 2.0)
+	await _frames(2)
+	_check(bool(board.get("_ring_drawn")), "%s: the Overlay draws the ring" % where)
+	board.call("_pointer_move", center + Vector2(slop + 3.0, 0.0))
+	board.call("_process", 0.01)
 	_check(float(board.call("hold_ring_progress")) < 0.0, "%s: no ring when the finger drifts" % where)
+	await _frames(2)
+	_check(not bool(board.get("_ring_drawn")), "%s: and the Overlay no longer draws it" % where)
 	board.call("_cancel_pointer")
 
 	# No ring on an empty cell.

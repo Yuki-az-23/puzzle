@@ -268,9 +268,10 @@ func first_show_left() -> float:
 
 
 ## Advances the first show's countdown; waits while one of the buttons has
-## the focus or the pointer.
+## the focus or the pointer, and while the picker is blocked (the title's
+## play data question covers it: the 4 s start once it is answered).
 func step(delta: float) -> void:
-	if _countdown < 0.0:
+	if _countdown < 0.0 or _blocked:
 		return
 	for button: FlagButton in all_buttons():
 		if button.is_visible_in_tree() and (button.has_focus() or button.is_hovered()):

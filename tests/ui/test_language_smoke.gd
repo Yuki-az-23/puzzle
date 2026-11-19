@@ -359,6 +359,27 @@ func _test_title_bar() -> void:
 	await _frames(2)
 	_check(not toggle2.disabled and toggle2.focus_mode != Control.FOCUS_NONE, "and works again after the answer")
 
+	# A first launch on the web asks the question over the open bar: the 4 s
+	# wait for the answer, so the player still sees the six flags.
+	_section("title: the first show waits for the play data question")
+	LanguagePicker.reset_first_show()
+	await _navigate(&"title")
+	var picker3: Node = _screen().get(&"language_picker")
+	picker3.set_process(false)
+	var left3: float = picker3.call(&"first_show_left")
+	var question: Node = _screen().call(&"show_consent")
+	await _frames(2)
+	picker3.call(&"step", LanguagePicker.FIRST_SHOW_SECONDS + 1.0)
+	_check(bool(picker3.call(&"is_open")) and is_equal_approx(float(picker3.call(&"first_show_left")), left3),
+		"the bar stays open and its countdown waits while the question is open")
+	question.call(&"cancel")
+	await _frames(2)
+	if _focus() != null:
+		_focus().release_focus()  # a focused flag would hold the countdown
+	picker3.call(&"step", left3 + 0.1)
+	_check(not bool(picker3.call(&"is_open")), "and folds once its time has run after the answer")
+	picker3.set_process(true)
+
 	await _test_title_fit()
 
 
