@@ -175,7 +175,7 @@
 	"cell is not free": "התא לא פנוי",
 	"%s armed, facing %s. Tap an empty cell to place it.": "%s מוכן להצבה, פונה %s. להקיש על תא ריק כדי להציב.",
 	"%s armed, facing %s. Tap an empty cell to place it (%s turns it).": "%s מוכן להצבה, פונה %s. להקיש על תא ריק כדי להציב (%s מסובב).",
-	"%s selected. Tap it again to rotate, drag to move.": "%s נבחר. להקיש שוב כדי לסובב, לגרור כדי להזיז.",
+	"%s selected. Tap again to turn, hold to remove, drag to move.": "%s נבחר. להקיש שוב כדי לסובב, להחזיק כדי להסיר, לגרור כדי להזיז.",
 	"%s selected. Tap it again or press %s to rotate, drag to move.": "%s נבחר. להקיש שוב או ללחוץ %s כדי לסובב, לגרור כדי להזיז.",
 	"%s selected. Tap it again to rotate, drag to move, %s to remove.": "%s נבחר. להקיש שוב כדי לסובב, לגרור כדי להזיז, %s כדי להסיר.",
 	"%s selected. Tap it again or press %s to rotate, drag to move, %s to remove.": "%s נבחר. להקיש שוב או ללחוץ %s כדי לסובב, לגרור כדי להזיז, %s כדי להסיר.",

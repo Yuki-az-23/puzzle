@@ -30,6 +30,13 @@ extends SceneTree
 ##   - the result screen opens with no key hints (alpha 0, the Ctrl+Tab hint
 ##     hidden) even for a keyboard player (InputMode keyboard)
 ##   - the splash's Continue button shows no cap
+##   - touch help on level 1 (spec 15.23): a selected operator's status
+##     reads "Tap again to turn, hold to remove, drag to move." with no key,
+##     spoken with the keys; the hold ring (GameBoard.hold_ring_progress(),
+##     the board's _process driven by hand) is hidden for the first
+##     HOLD_RING_DELAY, fills linearly under reduced motion, is gone on
+##     release, after the hold removes the operator, when the finger drifts
+##     past TAP_SLOP, on an empty cell and outside planning
 ##   - a key press (a real InputEventKey through the root viewport) shows
 ##     the hints again, without reopening the screen, on: the HUD (caps,
 ##     tooltips, tray numbers, rewind key), the title, settings (the
@@ -54,6 +61,7 @@ const AttemptAnalysis := preload("res://src/systems/attempt_analysis.gd")
 const TutorialData := preload("res://src/levels/tutorial_data.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://test_touch_hints_save.cfg"
@@ -339,6 +347,88 @@ func _test_hud(n: int, where: String) -> void:
 		_check_capless(overlay, ["HideButton", "HintRestartButton"], "%s level %d hint" % [where, n])
 		board.call("close_dialog")
 		await _frames(2)
+		await _test_touch_help(board, hud, where)
+
+
+## The touch status line and the hold ring on level 1 (see the header).
+func _test_touch_help(board: Control, hud: Control, where: String) -> void:
+	_section("touch help %s" % where)
+	board.set_process(false)
+	var session: RefCounted = board.get("session")
+	var grid_size: Vector2i = board.get("_grid_size")
+	var cell: Vector2i = Vector2i(-1, -1)
+	var empty: Vector2i = Vector2i(-1, -1)
+	for y: int in grid_size.y:
+		for x: int in grid_size.x:
+			var pos: Vector2i = Vector2i(x, y)
+			if session.call("get_operator", pos) != null:
+				continue
+			if cell.x < 0 and bool(board.call("place_operator_at", pos, GameTypes.OpType.ADDER)):
+				cell = pos
+			elif cell.x >= 0 and empty.x < 0 and session.call("get_operator", pos) == null:
+				empty = pos
+	if not _check(cell.x >= 0 and empty.x >= 0, "%s: an operator is placed (%s), an empty cell left (%s)" % [where, cell, empty]):
+		board.set_process(true)
+		return
+	var center: Vector2 = (board.call("_cell_rect", cell) as Rect2).get_center()
+	var status: Label = hud.find_child("Status", true, false) as Label
+	var hold: float = board.get("LONG_PRESS_SECONDS")
+	var delay: float = board.get("HOLD_RING_DELAY")
+	var slop: float = board.get("TAP_SLOP")
+
+	# Placing selects it (the placement message shows first; the plan
+	# status follows): the touch line, no key; spoken with the keys.
+	_check(board.get("_selected") == cell, "%s: placing selects the operator" % where)
+	board.call("_set_plan_status")
+	await _frames(2)
+	var display: String = (session.call("get_operator", cell) as RefCounted).call("get_display_name")
+	var want: String = I18n.t("%s selected. Tap again to turn, hold to remove, drag to move.") % display
+	_check(status != null and status.text == want, "%s: the selected status is the touch line ('%s')" % [where, status.text if status != null else ""])
+	var remove_key: String = KeyBindings.label(&"remove_operator")
+	_check(status != null and status.accessibility_name != status.text and status.accessibility_name.find(remove_key) >= 0,
+		"%s: spoken with the keys ('%s')" % [where, status.accessibility_name if status != null else ""])
+
+	# A quick tap shows no ring; a hold shows it after the delay and fills.
+	board.call("_pointer_press", center)
+	board.call("_process", delay * 0.5)
+	_check(float(board.call("hold_ring_progress")) < 0.0, "%s: no ring for the first %.2f s" % [where, delay])
+	board.call("_process", delay)
+	var p: float = board.call("hold_ring_progress")
+	var linear: float = delay * 1.5 / hold
+	_check(p > 0.0 and absf(p - linear) < 0.01, "%s: the ring shows and fills linearly under reduced motion (%.3f, want %.3f)" % [where, p, linear])
+	board.call("_pointer_release", center, false)
+	_check(float(board.call("hold_ring_progress")) < 0.0, "%s: the ring is gone on release" % where)
+	_check(session.call("get_operator", cell) != null, "%s: a short hold removes nothing" % where)
+
+	# A finger that drifts past TAP_SLOP (within its cell, short of a drag)
+	# hides a ring already drawn: the Overlay draws once more without it.
+	board.call("_pointer_press", center)
+	board.call("_process", delay * 2.0)
+	await _frames(2)
+	_check(bool(board.get("_ring_drawn")), "%s: the Overlay draws the ring" % where)
+	board.call("_pointer_move", center + Vector2(slop + 3.0, 0.0))
+	board.call("_process", 0.01)
+	_check(float(board.call("hold_ring_progress")) < 0.0, "%s: no ring when the finger drifts" % where)
+	await _frames(2)
+	_check(not bool(board.get("_ring_drawn")), "%s: and the Overlay no longer draws it" % where)
+	board.call("_cancel_pointer")
+
+	# No ring on an empty cell.
+	var empty_center: Vector2 = (board.call("_cell_rect", empty) as Rect2).get_center()
+	board.call("_pointer_press", empty_center)
+	board.call("_process", delay * 2.0)
+	_check(float(board.call("hold_ring_progress")) < 0.0, "%s: no ring on an empty cell" % where)
+	board.call("_cancel_pointer")
+
+	# The full hold removes the operator and the ring goes with it.
+	board.call("_pointer_press", center)
+	board.call("_process", delay * 2.0)
+	board.call("_process", hold)
+	_check(session.call("get_operator", cell) == null, "%s: holding %.1f s removes the operator" % [where, hold])
+	_check(float(board.call("hold_ring_progress")) < 0.0, "%s: and the ring is gone" % where)
+	board.call("_pointer_release", center, false)
+	board.set_process(true)
+	await _frames(2)
 
 
 func _test_title(where: String) -> void:
