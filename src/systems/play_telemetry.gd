@@ -81,6 +81,7 @@ extends Node
 signal delete_finished(ok: bool)
 
 const PlayReport := preload("res://src/systems/play_report.gd")
+const WebValue := preload("res://src/systems/web_value.gd")
 
 const GROUP: StringName = &"telemetry"
 const QUEUE_PATH: String = "user://telemetry_queue.json"
@@ -129,7 +130,7 @@ class Platform:
 		var code: String = JS_SEND % [id, JSON.stringify(method), "true" if keepalive else "false",
 			"null" if body.is_empty() else JSON.stringify(body), JSON.stringify(path)]
 		var started: Variant = JavaScriptBridge.eval(code, true)
-		return started is bool and started
+		return WebValue.truthy(started)
 
 	func read_signup_token() -> String:
 		if not available():

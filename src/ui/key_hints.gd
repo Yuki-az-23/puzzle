@@ -42,6 +42,7 @@ extends RefCounted
 signal changed
 
 const Self := preload("res://src/ui/key_hints.gd")
+const WebValue := preload("res://src/systems/web_value.gd")
 
 ## -1 = use the detection, 0 = never touch only, 1 = always touch only.
 static var touch_override: int = -1
@@ -74,7 +75,7 @@ static func detect_touch_only() -> bool:
 
 static func _media_query_matches(query: String) -> bool:
 	var result: Variant = JavaScriptBridge.eval("window.matchMedia('%s').matches" % query)
-	return result is bool and result
+	return WebValue.truthy(result)
 
 
 ## Whether key hints show (see RULES).

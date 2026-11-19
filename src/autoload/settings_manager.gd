@@ -66,6 +66,7 @@ const HapticsPlan := preload("res://src/systems/haptics_plan.gd")
 const LegacyUserData := preload("res://src/systems/legacy_user_data.gd")
 const PlayReport := preload("res://src/systems/play_report.gd")
 const I18n := preload("res://src/systems/i18n.gd")
+const WebValue := preload("res://src/systems/web_value.gd")
 
 const SETTINGS_PATH: String = "user://settings.cfg"
 const SECTION: String = "accessibility"
@@ -331,7 +332,7 @@ func _detect_system_preferences() -> void:
 
 func _media_query_matches(query: String) -> bool:
 	var result: Variant = JavaScriptBridge.eval("window.matchMedia('%s').matches" % query)
-	return result is bool and result
+	return WebValue.truthy(result)
 
 
 func _save_settings() -> void:

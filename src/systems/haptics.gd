@@ -63,6 +63,7 @@ extends Node
 signal availability_changed()
 
 const HapticsPlan := preload("res://src/systems/haptics_plan.gd")
+const WebValue := preload("res://src/systems/web_value.gd")
 
 const GROUP: StringName = &"haptics"
 ## Events that wait for a playing pattern to end instead of being dropped.
@@ -108,7 +109,7 @@ class Platform:
 				return false
 			if _web_handheld < 0:
 				var answer: Variant = web_eval(WEB_CAN_VIBRATE)
-				_web_handheld = 1 if (answer is bool and answer) else 0
+				_web_handheld = 1 if WebValue.truthy(answer) else 0
 			return _web_handheld == 1
 		return OS.has_feature("mobile")
 
