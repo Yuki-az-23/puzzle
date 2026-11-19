@@ -372,6 +372,14 @@ var _press_time: float = 0.0
 var _dragging: bool = false
 var _long_press_done: bool = false
 var _pointer_is_touch: bool = false
+## The index of the finger that owns the current touch gesture, -1 for none.
+## On the web the index is the browser's Touch.identifier, which is not 0 for
+## the first finger on iOS Safari (and often not on Chrome), so the first
+## finger is the one that touches while no finger is held, not index 0. It
+## stays set while that finger is held even when the press did nothing (a
+## press that skipped the replay), so a second finger cannot act as a second
+## tap. Cleared by its release, a mouse press, focus loss and _stop_everything().
+var _touch_index: int = -1
 
 # Prediction and debug views.
 var _show_paths: bool = true
@@ -525,6 +533,11 @@ func _notification(what: int) -> void:
 		_rewind_key_down = false
 		if _hud != null and _hud.rewind_control != null:
 			_hud.rewind_control.cancel_press()
+		# So would a finger's release: drop the gesture, or a lost release
+		# would keep every new finger out.
+		if _built:
+			_cancel_pointer()
+		_touch_index = -1
 
 
 ## Main's "back" protocol (Escape, Android back, browser back). Returns true
@@ -1808,6 +1821,7 @@ func _stop_everything() -> void:
 	_navigated = false
 	_end_left = 0.0
 	_pointer_down = false
+	_touch_index = -1
 	_dragging = false
 	_long_press_done = false
 	_armed = -1
@@ -2574,8 +2588,29 @@ func _is_web_mobile() -> bool:
 	return OS.has_feature("web_android") or OS.has_feature("web_ios")
 
 
+## Spec 13.2: only the first finger counts. Returns true when this touch is the
+## first finger's (and keeps _touch_index up to date): a press is taken when no
+## finger is held or it is the held finger, a release only for the held finger.
+func _take_touch(touch: InputEventScreenTouch) -> bool:
+	if touch.device == InputEvent.DEVICE_ID_EMULATION:
+		return false
+	if touch.pressed:
+		if _touch_index != -1 and touch.index != _touch_index:
+			return false
+		_touch_index = touch.index
+		return true
+	if touch.index != _touch_index:
+		return false
+	_touch_index = -1
+	return true
+
+
 func _gui_input(event: InputEvent) -> void:
-	# A tap on the empty part of the screen skips the replay too.
+	# A tap on the empty part of the screen skips the replay too. Fingers are
+	# tracked even when nothing is replaying, so a held one keeps others out.
+	var first_finger: bool = false
+	if event is InputEventScreenTouch:
+		first_finger = _take_touch(event as InputEventScreenTouch)
 	if not (_replaying or _ending):
 		return
 	if event is InputEventMouseButton:
@@ -2585,7 +2620,7 @@ func _gui_input(event: InputEvent) -> void:
 			accept_event()
 	elif event is InputEventScreenTouch:
 		var touch: InputEventScreenTouch = event
-		if touch.pressed and touch.index == 0 and touch.device != InputEvent.DEVICE_ID_EMULATION:
+		if touch.pressed and first_finger:
 			skip_replay()
 			accept_event()
 
@@ -2593,10 +2628,12 @@ func _gui_input(event: InputEvent) -> void:
 func _on_grid_gui_input(event: InputEvent) -> void:
 	# Spec 13.2: only the first finger counts, drag distances are computed from
 	# positions, and mouse events emulated from touches are ignored (the touch
-	# itself is handled), as is mouse motion on mobile browsers.
+	# itself is handled), as is mouse motion on mobile browsers. The first
+	# finger is tracked by _take_touch(), whatever its index: browsers number
+	# fingers their own way.
 	if event is InputEventScreenTouch:
 		var touch: InputEventScreenTouch = event
-		if touch.index != 0 or touch.device == InputEvent.DEVICE_ID_EMULATION:
+		if not _take_touch(touch):
 			return
 		if touch.pressed:
 			_pointer_is_touch = true
@@ -2609,7 +2646,7 @@ func _on_grid_gui_input(event: InputEvent) -> void:
 		_grid.accept_event()
 	elif event is InputEventScreenDrag:
 		var drag: InputEventScreenDrag = event
-		if drag.index != 0 or drag.device == InputEvent.DEVICE_ID_EMULATION:
+		if drag.index != _touch_index or drag.device == InputEvent.DEVICE_ID_EMULATION:
 			return
 		_pointer_move(drag.position)
 		_grid.accept_event()
@@ -2619,6 +2656,9 @@ func _on_grid_gui_input(event: InputEvent) -> void:
 			return
 		if button.button_index == MOUSE_BUTTON_LEFT:
 			if button.pressed:
+				# The mouse takes the gesture over: a held finger no longer
+				# drives or ends it.
+				_touch_index = -1
 				_pointer_is_touch = false
 				_pointer_press(button.position)
 			else:
@@ -3574,6 +3614,8 @@ func _begin_ending() -> void:
 	_hud.score_display.set_won(won)
 	var saves: SaveScript = _saves()
 	var attempt_no: int = 0
+	# Read before record_result() changes the stars (the play count's first_win).
+	var first_win: bool = won and saves != null and saves.get_stars(level_number) == 0
 	if saves != null:
 		if won:
 			saves.record_result(level_number, session.score, session.stars)
@@ -3584,6 +3626,7 @@ func _begin_ending() -> void:
 	summary["timing"] = _pacer.summary() if _pacer != null else {}
 	summary["rewinds_used"] = get_rewinds_used()
 	summary["attempt_no"] = attempt_no
+	summary["first_win"] = first_win
 	summary["attempt_record"] = session.get_attempt_record()
 	var events: GameEventsScript = _events()
 	if events != null:

@@ -1,7 +1,8 @@
 extends RefCounted
 ## Play report (spec 15.21): turns one finished attempt into the plain data
 ## the test server takes at POST /api/events/attempt, and wraps attempts
-## into the batch envelope. Pure: no scene tree, no autoloads, no clock, no
+## into the batch envelope. count() makes the anonymous body of
+## POST /api/events/count. Pure: no scene tree, no autoloads, no clock, no
 ## randomness except new_uuid().
 ##
 ##     const PlayReport := preload("res://src/systems/play_report.gd")
@@ -13,6 +14,8 @@ extends RefCounted
 ## _begin_ending()):
 ##   timing          WaveClock.summary() (plan_total, replay_total, total)
 ##   rewinds_used    int, rewinds of this attempt (spec 15.19)
+##   first_win       bool, true when this attempt is the level's first win
+##                   (only count() reads it)
 ##   attempt_no      int, SaveManager's count of finished attempts at the level
 ##                   including this one
 ##   attempt_record  GameSession.get_attempt_record(): its "turns" are the
@@ -37,16 +40,26 @@ extends RefCounted
 ## envelope carries, and no text the player typed is ever in it.
 ## attempt() returns {} when the summary has no valid level number.
 ##
+## OUTPUT (count): for players who share only level counts (DETAIL_COUNTS),
+## count() gives {level (1-25), outcome, stars (0-3), first_win (bool), build
+## (at most MAX_BUILD chars)} for POST /api/events/count, and nothing else:
+## no id, no time, no turns. `summary["first_win"]` is set by the board
+## (true when this attempt is the level's first win, read before the save
+## changes); a missing one counts as false, and so does any outcome but win
+## (the server refuses first_win on a loss). count() returns {} for a level
+## outside 1-25 or an outcome that is not one of OUTCOMES.
+##
 ## OUTPUT (envelope): {tester_id, build (at most MAX_BUILD chars), platform:
 ## "web", detail ("anonymous" / "detailed"), attempts (at most BATCH_MAX)}.
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 
 const DETAIL_OFF: StringName = &"off"
+const DETAIL_COUNTS: StringName = &"counts"
 const DETAIL_ANONYMOUS: StringName = &"anonymous"
 const DETAIL_DETAILED: StringName = &"detailed"
 ## The player's choices, in the order the settings show them.
-const DETAIL_LEVELS: Array[StringName] = [DETAIL_OFF, DETAIL_ANONYMOUS, DETAIL_DETAILED]
+const DETAIL_LEVELS: Array[StringName] = [DETAIL_OFF, DETAIL_COUNTS, DETAIL_ANONYMOUS, DETAIL_DETAILED]
 
 const PLATFORM_WEB: String = "web"
 const MAX_TURNS: int = 40
@@ -60,9 +73,33 @@ const OUTCOMES: Array[StringName] = [
 ]
 
 
-## True for "off", "anonymous" and "detailed".
+## True for "off", "counts", "anonymous" and "detailed".
 static func is_detail(value: Variant) -> bool:
 	return (value is String or value is StringName) and StringName(value) in DETAIL_LEVELS
+
+
+## True when the level sends attempts (and so queues them and may link a
+## sign-up): only "anonymous" and "detailed". "counts" sends a count instead.
+static func sends_attempts(level: StringName) -> bool:
+	return level == DETAIL_ANONYMOUS or level == DETAIL_DETAILED
+
+
+## One level count for the server (see the header), or {} for a summary
+## without a valid level or a known outcome.
+static func count(summary: Dictionary, build: String) -> Dictionary:
+	var level: int = _int(summary, "level_number", 0)
+	if level < 1 or level > GameTypes.LEVEL_COUNT:
+		return {}
+	var outcome: StringName = StringName(str(summary.get("outcome", "")))
+	if outcome not in OUTCOMES:
+		return {}
+	return {
+		"level": level,
+		"outcome": String(outcome),
+		"stars": clampi(_int(summary, "stars", 0), 0, 3),
+		"first_win": outcome == &"win" and summary.get("first_win", false) == true,
+		"build": build.substr(0, MAX_BUILD),
+	}
 
 
 ## One attempt for the server (see the header). `detail` decides whether the

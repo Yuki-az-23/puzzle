@@ -37,7 +37,7 @@ extends SceneTree
 ##   - focus moved by code into a hidden page selects its tab
 ##   - leaving Progress closes an open reset question unanswered
 ##   - play data (spec 15.21) on the Progress tab: "Share play data" (Off /
-##     Results only / Detailed, Off by default) stores
+##     Level counts only / Results only / Detailed, Off by default) stores
 ##     SettingsManager.share_play_data and answers the title's question;
 ##     off the web "Delete my play data" is disabled and opens no question;
 ##     with web behaviour forced (PlayTelemetry.web_override) and a recording
@@ -570,11 +570,33 @@ func _test_play_data() -> void:
 	_screen().call(&"select_tab", &"progress")
 	await _frames(2)
 	var option: OptionButton = _find("SharePlayDataOption") as OptionButton
-	_check(option != null and option.item_count == 3 and option.selected == 0 and option.get_item_text(0) == "Off",
-		"Share play data offers Off / Results only / Detailed, Off chosen")
+	_check(option != null and option.item_count == 4 and option.selected == 0 and option.get_item_text(0) == "Off",
+		"Share play data offers Off / Level counts only / Results only / Detailed, Off chosen")
 	_check(_settings.get(&"share_play_data") == &"off" and not bool(_settings.get(&"play_data_asked")), "sharing is off and unasked by default")
-	option.select(1)
-	option.emit_signal(&"item_selected", 1)
+	var labels: Array[String] = []
+	for item: int in option.item_count:
+		labels.append(option.get_item_text(item))
+	_check(labels == ["Off", "Level counts only", "Results only", "Detailed"], "the Share labels are in order (%s)" % str(labels))
+	var levels: Array[StringName] = [&"off", &"counts", &"anonymous", &"detailed"]
+	for item: int in 4:
+		option.select(item)
+		option.emit_signal(&"item_selected", item)
+		await _frames(2)
+		_check(_settings.get(&"share_play_data") == levels[item], "item %d stores %s" % [item, str(levels[item])])
+	for item: int in [3, 1, 2, 0]:
+		_settings.call(&"set_share_play_data", levels[item])
+		await _open_settings()
+		_screen().call(&"select_tab", &"progress")
+		await _frames(2)
+		option = _find("SharePlayDataOption") as OptionButton
+		_check(option.selected == item, "stored %s shows item %d (%d)" % [str(levels[item]), item, option.selected])
+	_settings.call(&"set_share_play_data", &"off")
+	await _open_settings()
+	_screen().call(&"select_tab", &"progress")
+	await _frames(2)
+	option = _find("SharePlayDataOption") as OptionButton
+	option.select(2)
+	option.emit_signal(&"item_selected", 2)
 	await _frames(2)
 	_check(_settings.get(&"share_play_data") == &"anonymous" and bool(_settings.get(&"play_data_asked")),
 		"choosing Results only stores it and answers the title's question")

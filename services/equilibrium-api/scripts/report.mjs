@@ -3,6 +3,8 @@
 //
 //   API_URL=https://<service>.up.railway.app ADMIN_TOKEN=... node scripts/report.mjs
 //   node scripts/report.mjs levels          only the per-level funnel
+//   node scripts/report.mjs counts [build] [from] [to]   anonymous level counts
+//                                 (dates YYYY-MM-DD; a first argument that is a date is `from`)
 //   node scripts/report.mjs testers         only the per-tester progress
 //   node scripts/report.mjs attempts <tester id>   one tester's attempts and their ids
 //   node scripts/report.mjs attempt <id>    one attempt with its turns (attempt id or client_id)
@@ -61,6 +63,33 @@ async function levels() {
       ["stasis", "Stasis"],
       ["incomplete", "Incomplete"],
       ["median_time_total", "Median s"],
+    ]),
+  );
+}
+
+async function counts(build, from, to) {
+  const query = new URLSearchParams(Object.entries({ build, from, to }).filter(([, v]) => v));
+  const { levels } = await get(`/admin/counts${query.size ? `?${query}` : ""}`);
+  const rows = levels.map((l) => ({
+    ...l,
+    win_rate: l.tries ? `${Math.round((l.wins / l.tries) * 100)}%` : null,
+    overload: l.outcomes.overload,
+    stasis: l.outcomes.stasis,
+    incomplete: l.outcomes.incomplete,
+    star_counts: l.stars.join("/"),
+  }));
+  console.log("\nCOUNTS (anonymous, every player)");
+  console.log(
+    table(rows, [
+      ["level", "Level"],
+      ["tries", "Tries"],
+      ["wins", "Wins"],
+      ["first_wins", "First wins"],
+      ["win_rate", "Win rate"],
+      ["overload", "Overload"],
+      ["stasis", "Stasis"],
+      ["incomplete", "Incomplete"],
+      ["star_counts", "Stars 0/1/2/3"],
     ]),
   );
 }
@@ -137,8 +166,13 @@ async function attempt(id) {
   );
 }
 
-const [what, arg] = process.argv.slice(2);
+const [what, arg, from, to] = process.argv.slice(2);
 if (what === "levels") await levels();
+else if (what === "counts") {
+  // A first argument that looks like a date is `from`, not a build.
+  if (arg && /^\d{4}-\d{2}-\d{2}$/.test(arg)) await counts(undefined, arg, from);
+  else await counts(arg, from, to);
+}
 else if (what === "testers") await testers();
 else if (what === "attempts" && arg) await attempts(arg);
 else if (what === "attempt" && arg) await attempt(arg);
@@ -146,6 +180,6 @@ else if (!what) {
   await levels();
   await testers();
 } else {
-  console.error("usage: node scripts/report.mjs [levels | testers | attempts <tester id> | attempt <id>]");
+  console.error("usage: node scripts/report.mjs [levels | counts [build|from] [from] [to] | testers | attempts <tester id> | attempt <id>]");
   process.exit(2);
 }

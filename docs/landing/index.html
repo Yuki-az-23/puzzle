@@ -303,11 +303,13 @@ footer p { border-top: 1px solid var(--ink); padding-top: 1.25rem; }
     </div>
     <div>
       <dt>Play data</dt>
-      <dd>The game asks before it sends anything, and sends nothing until you choose. You can change your answer at any time in Settings.</dd>
+      <dd>The game asks before it sends anything, and sends nothing until you choose. You can change your answer at any time in Settings, including Off.</dd>
     </div>
     <div>
-      <dt>Two levels</dt>
-      <dd>Results only: each level's result (win or which loss, stars, score, chaos at the end, particles lost), waves played, hints, rewinds, times, when you finished it, the game build, your browser type (for example "Chrome mobile"), and when that browser first and last sent data. Detailed: the same, plus what you placed on each wave, how many particles were collected, the chaos after each wave, and where particles were lost.</dd>
+      <dt>Three levels</dt>
+      <dd>Level counts only: when a level ends, the game adds one to a tally. The tally holds the level number (1 to 25), how it ended, the stars (0 to 3), whether it was your first win of that level, the game build, and the day (UTC). "How it ended" is win, overload (too much chaos), stasis (too much order) or incomplete (the last wave ended and the goal was not met). Nothing else goes with it: no id, no time, no browser type. There is no number that ties a count to you or to this browser, so it cannot be traced back or deleted. Settings &gt; Progress &gt; Off stops it.</dd>
+      <dd>Results only: the level counts above, plus each level's result (win or which loss, stars, score, chaos at the end, particles lost), waves played, hints, rewinds, times, when you finished it, the game build, your browser type (for example "Chrome mobile"), and when that browser first and last sent data, all under a random id.</dd>
+      <dd>Detailed: the level counts and the same as Results only, plus what you placed on each wave, how many particles were collected, the chaos after each wave, and where particles were lost.</dd>
     </div>
     <div>
       <dt>Who it belongs to</dt>
@@ -315,14 +317,14 @@ footer p { border-top: 1px solid var(--ink); padding-top: 1.25rem; }
     </div>
     <div>
       <dt>Removing it</dt>
-      <dd>In the game, Settings &gt; Progress &gt; "Delete my play data" removes everything that browser sent. "Take me off the list" above removes your sign-up.</dd>
+      <dd>In the game, Settings &gt; Progress &gt; "Delete my play data" removes everything that browser sent under its random id. Level counts carry no id, so it cannot remove them. "Take me off the list" above removes your sign-up.</dd>
     </div>
     <div>
       <dt>Questions</dt>
       <dd>Once you are on the list, answer any message I send you. I will reply, or remove what you ask.</dd>
     </div>
   </dl>
-  <p class="muted small">No ads and no tracking scripts. The server sees your IP address, as every website does, and uses it only to limit how often one address can send. This page loads its fonts from Google Fonts.</p>
+  <p class="muted small">No ads and no tracking scripts. The server sees your IP address, as every website does, and uses it only to limit how often one address can send. The hosting services (Cloudflare, Railway) keep their usual short-lived request logs. This page loads its fonts from Google Fonts.</p>
 </section>
 
 <section class="band">

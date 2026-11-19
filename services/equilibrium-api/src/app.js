@@ -10,8 +10,10 @@
 //   POST   /testers/link            edge secret; {tester_id, token} -> 204 | 404 | 410 (tester deleted)
 //   DELETE /testers/:tester_id      edge secret; -> 204 (tester, attempts, turns gone; id remembered as deleted)
 //   POST   /events/attempt          edge secret; batch of 1-20 attempts -> 200 {accepted}
+//   POST   /events/count            edge secret; one anonymous finished level -> 204 (adds 1 to level_counts)
 //   GET    /admin/testers           Authorization: Bearer ADMIN_TOKEN; never through the Worker
 //   GET    /admin/levels            Authorization: Bearer ADMIN_TOKEN; never through the Worker
+//   GET    /admin/counts            Authorization: Bearer ADMIN_TOKEN; ?build= &from=YYYY-MM-DD &to=YYYY-MM-DD
 //   GET    /admin/testers/:id/attempts  Authorization: Bearer ADMIN_TOKEN; never through the Worker
 //   GET    /admin/attempts/:id      Authorization: Bearer ADMIN_TOKEN; never through the Worker
 //                                   (:id is the attempt's id or the game's client_id)
@@ -27,6 +29,10 @@
 //   - admin routes: `adminLimiter`, 10 a minute per socket address, counted
 //     before the token is checked, so a token cannot be guessed quickly.
 //
+// POST /events/count stores no tester id, no address and no time of day: the
+// address is only the rate-limit key. A row of level_counts is a day, a build,
+// a kind of result and a running total, so there is nothing to delete per player.
+//
 // "Delete my play data" is final: DELETE /testers/:id stores the SHA-256 of the
 // id in deleted_testers, and a later batch or link for that id is dropped
 // (POST /events/attempt answers 200 {accepted: 0}, so a queued retry stops;
@@ -38,6 +44,7 @@ import { randomUUID } from "node:crypto";
 import { transaction } from "./db.js";
 import {
   attemptBatchBody,
+  countBody,
   describeError,
   linkBody,
   signupBody,
@@ -46,6 +53,13 @@ import {
   withZone,
 } from "./schemas.js";
 import { clientKey, createRateLimiter, hashToken, newToken, safeEqual } from "./security.js";
+
+/** True for a real calendar day written YYYY-MM-DD (2026-02-31 and 0000-01-01 are not). */
+function isRealDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const d = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value && value >= "0001-01-01";
+}
 
 export const MAX_BODY_BYTES = 256 * 1024;
 export const LEVEL_COUNT = 25;
@@ -335,6 +349,22 @@ export function createApp({
     return c.json({ accepted }, 200);
   });
 
+  // One finished level, anonymous. The day is the server's UTC day, taken in
+  // Node (pg-mem has no AT TIME ZONE), so the game sends no clock. The upsert
+  // keeps the running total in one row per key.
+  app.post("/events/count", edge, async (c) => {
+    const [body, bad] = await readBody(c, countBody);
+    if (bad) return bad;
+    await pool.query(
+      `INSERT INTO level_counts (day, build, level, outcome, stars, first_win)
+       VALUES ($1::date, $2, $3, $4, $5, $6)
+       ON CONFLICT (day, build, level, outcome, stars, first_win)
+       DO UPDATE SET n = level_counts.n + 1`,
+      [new Date().toISOString().slice(0, 10), body.build, body.level, body.outcome, body.stars, body.first_win],
+    );
+    return c.body(null, 204);
+  });
+
   // --- admin ----------------------------------------------------------------
   // Aggregated in SQL: Node receives one row per tester or per level, never
   // the attempts themselves.
@@ -399,6 +429,55 @@ export function createApp({
       });
     }
     return c.json({ levels });
+  });
+
+  // Anonymous counts per level, summed over the days (and builds) asked for.
+  app.get("/admin/counts", admin, async (c) => {
+    const where = [];
+    const params = [];
+    const build = c.req.query("build");
+    if (build !== undefined) {
+      params.push(build);
+      where.push(`build = $${params.length}`);
+    }
+    for (const [name, op] of [["from", ">="], ["to", "<="]]) {
+      const value = c.req.query(name);
+      if (value === undefined) continue;
+      if (!isRealDate(value)) {
+        return c.json({ error: `invalid request: ${name} must be YYYY-MM-DD` }, 400);
+      }
+      params.push(value);
+      where.push(`day ${op} $${params.length}`);
+    }
+    const found = await pool.query(
+      `SELECT level, outcome, stars, first_win, sum(n) AS n FROM level_counts
+       ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
+       GROUP BY level, outcome, stars, first_win`,
+      params,
+    );
+    const byLevel = new Map();
+    for (let level = 1; level <= LEVEL_COUNT; level++) {
+      byLevel.set(level, {
+        level,
+        tries: 0,
+        wins: 0,
+        first_wins: 0,
+        outcomes: Object.fromEntries(OUTCOMES.map((o) => [o, 0])),
+        stars: [0, 0, 0, 0],
+      });
+    }
+    for (const r of found.rows) {
+      const row = byLevel.get(Number(r.level));
+      if (!row) continue;
+      const n = Number(r.n);
+      row.tries += n;
+      // An outcome this code does not know counts as a try only.
+      if (Object.hasOwn(row.outcomes, r.outcome)) row.outcomes[r.outcome] += n;
+      row.stars[Number(r.stars)] += n;
+      if (r.outcome === "win") row.wins += n;
+      if (r.first_win) row.first_wins += n;
+    }
+    return c.json({ levels: [...byLevel.values()] });
   });
 
   // One tester's attempts, newest first, without their turns: the ids that

@@ -62,8 +62,9 @@ signal turn_finished(result: RefCounted)
 ## The level is over and the replay has finished. `summary` is
 ## GameSession.get_summary() plus "timing" (WaveClock.summary()),
 ## "rewinds_used", "attempt_no" (SaveManager's count of finished attempts at
-## the level, this one included) and "attempt_record"
-## (GameSession.get_attempt_record()), for the play report (spec 15.21).
+## the level, this one included), "first_win" (true when this attempt is the
+## level's first win) and "attempt_record" (GameSession.get_attempt_record()),
+## for the play report (spec 15.21).
 signal level_finished(summary: Dictionary)
 
 ## A UI control was activated (button click sound).

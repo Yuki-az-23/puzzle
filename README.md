@@ -76,7 +76,7 @@ The page, the game and the API share one origin. Only the Worker can write to th
 
 ## Privacy
 
-Play data is **off unless the player turns it on**, and only on the web. The game asks once, with "Don't share" first. "Results only" sends each level's result and stats (stars, score, hints, rewinds, times) under a random tester id, never linked to a contact. "Detailed" adds, for each wave, what you placed, how many particles were collected or lost and where, and the chaos after it; it links this Detailed data (not earlier Results-only data) to your sign-up, if you signed up in the same browser. Settings › Progress has "Delete my play data". The landing page's [privacy section](https://equilibrium.solorpunk.com/#privacy) gives the details.
+Play data is collected only on the web, and nothing is sent before the player answers. The game asks once, and Focus and Escape pick "Level counts only", the least data. There are four levels ("Off" is chosen only in Settings › Progress). "Level counts only" adds one to a shared tally per finished level (level, outcome, stars, first win, game version, day), with no id and no number, so it cannot be traced or deleted. "Results only" also sends each level's result and stats (stars, score, hints, rewinds, times) under a random tester id, never linked to a contact. "Detailed" adds, for each wave, what you placed, how many particles were collected or lost and where, and the chaos after it; it links this Detailed data (not earlier Results-only data) to your sign-up, if you signed up in the same browser. Settings › Progress has "Delete my play data". The landing page's [privacy section](https://equilibrium.solorpunk.com/#privacy) gives the details.
 
 ## Credits
 

@@ -12,7 +12,7 @@ extends Control
 ## ...?" (src/ui/play_data_consent.gd) opens over the menu and takes the
 ## focus. show_consent() opens it at any time (tests, screenshots);
 ## consent_dialog() returns it while it is open. Escape / back answers
-## "Don't share" (handle_back()). While it is open the menu buttons under it
+## "Level counts only" (handle_back()). While it is open the menu buttons under it
 ## are disabled and out of the focus chain (menu_blocked()), and their
 ## handlers do nothing: on the web, godot-aria's hidden HTML copy of a
 ## button can still emit `pressed`, so the question stays modal for screen
@@ -196,7 +196,7 @@ func consent_dialog() -> PlayDataConsent:
 	return null
 
 
-## Escape / back: answers an open play data question with "Don't share".
+## Escape / back: answers an open play data question with "Level counts only".
 ## Main calls it before its own back handling.
 func handle_back() -> bool:
 	var dialog: PlayDataConsent = consent_dialog()

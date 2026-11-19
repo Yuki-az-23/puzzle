@@ -36,8 +36,9 @@ extends Node
 ## values exists:
 ##   share_play_data  what the web version sends to the test server, one of
 ##                    PlayReport.DETAIL_LEVELS: &"off" (the default, nothing
-##                    is sent), &"anonymous" (results only) or &"detailed"
-##                    (results and each wave's layout and losses).
+##                    is sent), &"counts" (one anonymous count per level),
+##                    &"anonymous" (results only) or &"detailed" (results
+##                    and each wave's layout and losses).
 ##   play_data_asked  true once the player answered the title screen's
 ##                    question (any answer, Escape included).
 ##   tester_id        a random UUID v4 that ties a player's attempts together
