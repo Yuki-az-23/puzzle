@@ -983,3 +983,7 @@ An addition (2026-11-19, from testing on an iPhone). iOS Safari plays Web Audio 
 - **Cost.** Playback audio pauses other audio the player has playing (a music app) once the game's sound starts.
 - **Left out.** A silent looping `<audio>` element started on the first touch also works on iOS older than 16.4, but it puts media controls on the lock screen and adds a media element to a page that has none. Revisit only if a tester on old iOS reports silence. Setting the session from GDScript through `JavaScriptBridge` was left out too: it runs after the AudioContext exists and outside the touch.
 - **Tests.** `tests/unit/test_web_preset.gd` reads the preset and fails when the guarded line is missing. The effect itself needs a real iPhone; a tester checks it after each change here.
+
+### 15.25 Story
+
+An addition (2026-11-20). The game gets a story: a mostly wordless mirror of guilt and grief, told through the board, the music, rest stops between worlds and a final waking. The whole ruling, with its build phases, is `2026-11-20-narrative-design.md`. It overrides 15.20 for world names (Hum, Surge, Feedback, Undertow, Stillness), particle names (Amplitude, Frequency, Resonance, Decay) and board-piece names (Emitter, Observer, Barrier), the loss flash, 15.12 / 15.14 auto-pulse on new days and 15.21 for the optional email at the end; its section A.13 lists every override. Its safety rules (A.11) outrank the rest of this spec where a story text or effect is concerned.
