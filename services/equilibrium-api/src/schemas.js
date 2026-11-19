@@ -139,6 +139,18 @@ export const attemptBatchBody = z.object({
     ),
 });
 
+// One finished level, counted without an identity: nothing here can say who
+// played, and unknown keys (a tester_id, say) are refused, not dropped.
+export const countBody = z
+  .object({
+    level: int(1, 25),
+    outcome: z.enum(["win", "overload", "stasis", "incomplete"]),
+    stars: int(0, 3),
+    first_win: z.boolean(),
+    build: text(1, 40),
+  })
+  .strict();
+
 /** A short, human-readable summary of a zod error for the {error} body. */
 export function describeError(error) {
   const first = error.issues.slice(0, 3).map((i) => `${i.path.join(".") || "body"}: ${i.message}`);

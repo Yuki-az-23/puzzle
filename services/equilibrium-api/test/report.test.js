@@ -45,6 +45,11 @@ beforeAll(async () => {
       ],
     }),
   });
+  await app.request("/events/count", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-edge-secret": EDGE },
+    body: JSON.stringify({ level: 1, outcome: "win", stars: 3, first_win: true, build: "t" }),
+  });
   attemptId = (await pool.query("SELECT id FROM attempts")).rows[0].id;
   await new Promise((resolve) => {
     server = serve({ fetch: app.fetch, port: 0, hostname: "127.0.0.1" }, (info) => {
@@ -65,6 +70,12 @@ describe("scripts/report.mjs", () => {
     expect(stdout).toContain("LEVELS");
     expect(stdout).toMatch(/^2\s+1\s+1\s+1\s+100%/m);
     expect(stdout).toContain("TESTERS (1)");
+  });
+
+  it("prints the anonymous level counts", async () => {
+    const { stdout } = await report(["counts"]);
+    expect(stdout).toContain("COUNTS");
+    expect(stdout).toMatch(/^1\s+1\s+1\s+1\s+100%/m);
   });
 
   it("lists one tester's attempts with their ids", async () => {

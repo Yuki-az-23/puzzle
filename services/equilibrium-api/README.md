@@ -19,8 +19,10 @@ Paths are as the service sees them. The public URL adds `/api` in front, except 
 | `POST /testers/link` | edge secret | body `{tester_id, token}`; 204. Attaches that sign-up to the tester. 410 for a deleted tester |
 | `DELETE /testers/:tester_id` | edge secret | 204. Deletes the tester, its attempts and their turns ("Delete my play data"), and remembers the id as deleted |
 | `POST /events/attempt` | edge secret | a batch of 1 to 20 attempts; 200 `{accepted: n}` (n = new attempts stored) |
+| `POST /events/count` | edge secret | one anonymous finished level `{level, outcome, stars, first_win, build}` (no other keys); 204. Adds 1 to the day's row in `level_counts`; stores no tester id and no address |
 | `GET /admin/testers` | admin bearer, Railway domain only | progress per tester |
 | `GET /admin/levels` | admin bearer, Railway domain only | funnel per level (always 25 rows) |
+| `GET /admin/counts` | admin bearer, Railway domain only | anonymous counts per level (always 25 rows); optional `?build=`, `?from=YYYY-MM-DD`, `?to=YYYY-MM-DD` (UTC days) |
 | `GET /admin/testers/:id/attempts` | admin bearer, Railway domain only | one tester's attempts (ids, level, outcome, stars, ...), newest first, at most 1000 |
 | `GET /admin/attempts/:id` | admin bearer, Railway domain only | one attempt and its turns; `:id` is the attempt id or the game's `client_id` |
 
@@ -109,6 +111,7 @@ export API_URL=https://<railway domain>   # the service's own domain; the public
 export ADMIN_TOKEN=...                    # the service's ADMIN_TOKEN
 npm run report                     # levels and testers
 node scripts/report.mjs levels     # per-level funnel
+node scripts/report.mjs counts [build] [from] [to]   # anonymous level counts, all players
 node scripts/report.mjs testers    # per-tester progress
 node scripts/report.mjs attempts <tester id>   # one tester's attempts and their ids
 node scripts/report.mjs attempt <attempt id>   # one attempt, wave by wave (or its client_id)
@@ -127,6 +130,7 @@ The admin limit is 10 calls a minute; list a tester's attempts with one call (`/
 
 - `/admin/testers`: for each tester, `furthest_level_won`, `total_stars` (the best stars of each level, added up), `attempts`, `time_total` (seconds), the linked `contact` (or null), browser family, first and last seen.
 - `/admin/levels`: for each level 1 to 25, `attempts`, `testers`, `wins`, `win_rate` (null with no attempts), `outcomes` (`win`, `overload`, `stasis`, `incomplete`), `median_time_total`.
+- `/admin/counts`: for each level 1 to 25, `tries`, `wins`, `first_wins`, `outcomes` (`win`, `overload`, `stasis`, `incomplete`) and `stars` (`[n0, n1, n2, n3]`), summed over the days asked for. The counts come from every player, including those who share no results, so they are larger than `/admin/levels`.
 - `/admin/testers/:id/attempts`: `{tester_id, attempts}`, each with `id`, `client_id`, `level`, `attempt_no`, `outcome`, `stars`, `score`, turns played and total, `time_total`, `detail`, `finished_at`; newest first, at most 1000.
 - `/admin/attempts/:id`: the attempt row and its `turns`, ordered by wave. `:id` is the attempt's `id` or its `client_id`.
 

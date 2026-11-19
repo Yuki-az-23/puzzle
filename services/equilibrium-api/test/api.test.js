@@ -162,7 +162,7 @@ describe("security helpers", () => {
 describe("migrations", () => {
   it("run once and are skipped on the next boot", async () => {
     expect(await migrate(pool)).toEqual([]);
-    expect(await count("SELECT count(*) AS n FROM schema_migrations")).toBe(2);
+    expect(await count("SELECT count(*) AS n FROM schema_migrations")).toBe(3);
   });
 });
 
@@ -707,5 +707,112 @@ describe("unknown routes", () => {
     const res = await app.request("/nope");
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ error: "not found" });
+  });
+});
+
+describe("POST /events/count", () => {
+  const count = (over = {}) => ({ level: 3, outcome: "win", stars: 2, first_win: false, build: "t1", ...over });
+  const rows = async () => (await pool.query("SELECT * FROM level_counts")).rows;
+
+  it("adds one to the day's total", async () => {
+    expect((await call("POST", "/events/count", { body: count() })).status).toBe(204);
+    expect((await call("POST", "/events/count", { body: count() })).status).toBe(204);
+    const found = await rows();
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ level: 3, outcome: "win", stars: 2, first_win: false, build: "t1", n: 2 });
+    expect(new Date(found[0].day).toISOString().slice(0, 10)).toBe(new Date().toISOString().slice(0, 10));
+  });
+
+  it("keeps different fields apart", async () => {
+    await call("POST", "/events/count", { body: count({ stars: 2 }) });
+    await call("POST", "/events/count", { body: count({ stars: 3 }) });
+    expect(await rows()).toHaveLength(2);
+  });
+
+  it("stores no address and no tester id", async () => {
+    await call("POST", "/events/count", { body: count() });
+    expect(Object.keys((await rows())[0]).sort()).toEqual(["build", "day", "first_win", "level", "n", "outcome", "stars"]);
+  });
+
+  it("refuses extra keys and out-of-range values", async () => {
+    const bad = [
+      { tester_id: randomUUID() },
+      { level: 0 },
+      { level: 26 },
+      { stars: 4 },
+      { outcome: "lost" },
+      { first_win: "yes" },
+      { build: "" },
+    ];
+    for (const over of bad) {
+      const res = await call("POST", "/events/count", { body: count(over) });
+      expect(res.status, JSON.stringify(over)).toBe(400);
+    }
+    expect((await pool.query("SELECT count(*) AS n FROM level_counts")).rows[0].n).toEqual(0);
+  });
+
+  it("needs the edge secret", async () => {
+    expect((await call("POST", "/events/count", { body: count(), edge: null })).status).toBe(403);
+    expect((await call("POST", "/events/count", { body: count(), edge: "wrong" })).status).toBe(403);
+  });
+
+  it("is rate limited", async () => {
+    app = createApp({
+      pool, edgeSecret: EDGE, adminToken: ADMIN, ...generous(),
+      rateLimiter: createRateLimiter({ limit: 1, windowMs: 60_000 }), log: () => {},
+    });
+    expect((await call("POST", "/events/count", { body: count() })).status).toBe(204);
+    expect((await call("POST", "/events/count", { body: count() })).status).toBe(429);
+  });
+});
+
+describe("GET /admin/counts", () => {
+  const seed = (day, build, level, outcome, stars, first_win, n) =>
+    pool.query("INSERT INTO level_counts (day, build, level, outcome, stars, first_win, n) VALUES ($1, $2, $3, $4, $5, $6, $7)", [
+      day, build, level, outcome, stars, first_win, n,
+    ]);
+
+  beforeEach(async () => {
+    await seed("2026-11-18", "a", 1, "win", 3, true, 2);
+    await seed("2026-11-19", "a", 1, "win", 3, false, 1);
+    await seed("2026-11-19", "a", 1, "overload", 0, false, 4);
+    await seed("2026-11-19", "b", 1, "win", 1, false, 5);
+    await seed("2026-11-19", "a", 2, "stasis", 0, false, 1);
+  });
+
+  it("sums across days and returns 25 levels", async () => {
+    const res = await adminGet("/admin/counts");
+    expect(res.status).toBe(200);
+    const { levels } = await res.json();
+    expect(levels).toHaveLength(25);
+    expect(levels[0]).toEqual({
+      level: 1, tries: 12, wins: 8, first_wins: 2,
+      outcomes: { win: 8, overload: 4, stasis: 0, incomplete: 0 },
+      stars: [4, 5, 0, 3],
+    });
+    expect(levels[1]).toMatchObject({ level: 2, tries: 1, wins: 0, outcomes: { stasis: 1 } });
+    expect(levels[2]).toEqual({
+      level: 3, tries: 0, wins: 0, first_wins: 0,
+      outcomes: { win: 0, overload: 0, stasis: 0, incomplete: 0 }, stars: [0, 0, 0, 0],
+    });
+  });
+
+  it("filters by build and by day", async () => {
+    const byBuild = (await (await adminGet("/admin/counts?build=b")).json()).levels;
+    expect(byBuild[0]).toMatchObject({ tries: 5, wins: 5, stars: [0, 5, 0, 0] });
+    const byDay = (await (await adminGet("/admin/counts?from=2026-11-19&to=2026-11-19")).json()).levels;
+    expect(byDay[0]).toMatchObject({ tries: 10, first_wins: 0 });
+    const early = (await (await adminGet("/admin/counts?to=2026-11-18")).json()).levels;
+    expect(early[0]).toMatchObject({ tries: 2, first_wins: 2 });
+  });
+
+  it("refuses a bad date", async () => {
+    expect((await adminGet("/admin/counts?from=yesterday")).status).toBe(400);
+  });
+
+  it("needs the admin token and does not exist through the Worker", async () => {
+    expect((await adminGet("/admin/counts", null)).status).toBe(401);
+    const res = await app.request("/admin/counts", { headers: { authorization: `Bearer ${ADMIN}`, "x-edge-secret": EDGE } });
+    expect(res.status).toBe(404);
   });
 });
