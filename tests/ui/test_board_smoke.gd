@@ -798,11 +798,52 @@ func _test_pointer_input() -> void:
 	_check(session.stock_remaining(op_type) == stock, "the operator went back to stock")
 
 	# Touch: tap places, a second finger is ignored, long-press removes.
+	# On the web a finger's index is the browser's Touch.identifier, which is
+	# not 0 for the first finger on iOS Safari (and often not on Chrome), so
+	# the first finger is whichever touches first, whatever its index.
 	_arm(board, op_type)
 	var touch_px: Vector2 = _cell_center(board, touch_cell)
-	_touch(true, touch_px, 1)
-	_touch(false, touch_px, 1)
-	_check(session.get_operator(touch_cell) == null, "a touch with index 1 is ignored")
+	_touch(true, touch_px, 7)
+	_touch(false, touch_px, 7)
+	_check(session.get_operator(touch_cell) != null, "a lone finger with index 7 (a browser's identifier) places the armed operator")
+	_click(touch_px, MOUSE_BUTTON_RIGHT)
+	_check(session.get_operator(touch_cell) == null, "right-click removed it again")
+	_arm(board, op_type)
+	_touch(true, touch_px, 5)
+	_touch(true, touch_px, 6)
+	_touch(false, touch_px, 6)
+	_check(session.get_operator(touch_cell) == null, "a second finger (index 6) that taps while finger 5 is down is ignored")
+	_touch(false, touch_px, 5)
+	_check(session.get_operator(touch_cell) != null, "the first finger's release still places the operator")
+	_click(touch_px, MOUSE_BUTTON_RIGHT)
+	# A finger that skipped the replay is still held: a second finger landing
+	# then is not a second tap (on the last wave it would skip the result).
+	var turn_before: int = session.turn_index
+	board.call("start_pulse")
+	_check(board.call("is_replaying"), "the pulse replays")
+	_touch(true, touch_px, 2)
+	_check(not board.call("is_replaying") and session.turn_index == turn_before + 1, "finger 2 skipped the replay")
+	_arm(board, op_type)
+	_touch(true, touch_px, 3)
+	_touch(false, touch_px, 3)
+	_check(session.get_operator(touch_cell) == null, "while the replay-skipping finger 2 is held, a tap of finger 3 does nothing")
+	_touch(false, touch_px, 2)
+	_check(session.get_operator(touch_cell) == null, "finger 2's release does not place (its press skipped the replay)")
+	_touch(true, touch_px, 4)
+	_touch(false, touch_px, 4)
+	_check(session.get_operator(touch_cell) != null, "the next finger places again")
+	_click(touch_px, MOUSE_BUTTON_RIGHT)
+	# A mouse press takes over from a held finger: the finger's release no
+	# longer ends the gesture.
+	_arm(board, op_type)
+	_touch(true, touch_px, 4)
+	_mouse(MOUSE_BUTTON_LEFT, true, touch_px)
+	_touch(false, touch_px, 4)
+	_check(session.get_operator(touch_cell) == null, "after a mouse press, the held finger's release does not act")
+	_mouse(MOUSE_BUTTON_LEFT, false, touch_px)
+	_check(session.get_operator(touch_cell) != null, "the mouse release places the operator")
+	_click(touch_px, MOUSE_BUTTON_RIGHT)
+	_arm(board, op_type)
 	_touch(true, touch_px)
 	_touch(false, touch_px)
 	_check(session.get_operator(touch_cell) != null, "a touch tap places the armed operator")
