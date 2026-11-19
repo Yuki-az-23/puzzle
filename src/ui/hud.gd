@@ -95,8 +95,9 @@ extends Control
 ##     beside the timer, or above it when the timer would leave it less than
 ##     STATUS_MIN_SHARE of the width; the timer's compact text shrinks to fit
 ##     the width, PulseTimer.width_limit), the tray, the edit row (Rotate,
-##     Remove, the mistakes toggle, the rewind buttons, and any button of the
-##     last row that fits there without a new line) and the last row: Hint,
+##     Remove, the mistakes toggle (see MISTAKES TOGGLE), the rewind buttons,
+##     and any button of the last row that fits there without a new line)
+##     and the last row: Hint,
 ##     Restart, Menu, Settings and Pulse, the largest button, at the bottom
 ##     right (bottom left right to left). Pulse is first in that row's tree,
 ##     so Settings stays last in the Tab order; the row is laid out in the
@@ -106,7 +107,9 @@ extends Control
 ##   shows more of the info block only where that costs the board no cell
 ##   px; the status line takes a second line on the same terms; (2) the
 ##   cell is floor(min(w / cols, h / rows)) (the board, at least
-##   UiStyle.PORTRAIT_MIN_CELL); (3) above font scale 1.0 the board screen
+##   UiStyle.PORTRAIT_MIN_CELL; under that floor the board's top and bottom
+##   margins give way to 0 first, so the grid stays between the strip and
+##   the panel); (3) above font scale 1.0 the board screen
 ##   may scroll as one page (GameBoard's PageScroll, from
 ##   portrait_min_height()). board_area() is the rect between the strip and
 ##   the panel minus the board margin; set_grid_size() tells the HUD the
@@ -117,6 +120,14 @@ extends Control
 ##   shown), and Pulse's planning keycap goes when Pulse does not fit beside
 ##   the last row with it (font scale 2.0 at 360 wide). The tooltips and
 ##   accessible descriptions keep the keys, as for the replay's bare "Skip".
+##   MISTAKES TOGGLE (shown after "Retry and show my mistakes"): it joins the
+##   edit row when that adds no line to the panel; otherwise it sits in the
+##   strip's top line between the level lines and the language button (only
+##   while that leaves the level lines STATUS_MIN_SHARE of the width; above
+##   font scale 1.0 it may stay in the panel, where the page scroll takes
+##   over). In portrait it keeps the width of its wider label, so a press
+##   never wraps a row anew. Without it, level 25 at 360x560 would need a
+##   third button line and lose the 24 px floor.
 ##   The landscape rail and its rules below are untouched in this form.
 ##
 ## REWIND (spec 15.19; src/ui/rewind_control.gd, `rewind_control`)
@@ -1126,19 +1137,20 @@ func _place(control: Control, home: Container, index: int) -> void:
 ## The control panel's button rows for `inner` px with `gap` gaps, with the
 ## keycaps of Rotate, Remove and Hint (`caps`) or without them (measured with
 ## the icons taken off for a moment). The edit row holds Rotate, Remove, the
-## mistakes toggle and the rewind buttons; the last row the other buttons
-## beside Pulse (`pulse_w` wide). While that row does not fit on one line, a
+## mistakes toggle (while it is visible and `with_mistakes`; else it is in
+## the strip, MISTAKES TOGGLE in PORTRAIT) and the rewind buttons; the last
+## row the other buttons beside Pulse (`pulse_w` wide). While that row does not fit on one line, a
 ## button of it (never Settings) that fits on the edit row's last line
 ## without a new line moves there. Returns edit, last (Array[Control]),
 ## buttons_w (the last row's width), edit_h and last_h.
-func _portrait_rows(inner: float, gap: float, pulse_w: float, caps: bool) -> Dictionary:
+func _portrait_rows(inner: float, gap: float, pulse_w: float, caps: bool, with_mistakes: bool = true) -> Dictionary:
 	var saved: Dictionary[Button, Texture2D] = {}
 	if not caps:
 		for button: Button in _cap_buttons():
 			saved[button] = button.icon
 			button.icon = null
 	var edit: Array[Control] = [rotate_button, remove_button]
-	if mistakes_button.visible:
+	if mistakes_button.visible and with_mistakes:
 		edit.append(mistakes_button)
 	edit.append(rewind_control)
 	var last: Array[Control] = [hint_button, restart_button, menu_button, settings_button]
@@ -1170,6 +1182,25 @@ func _portrait_rows(inner: float, gap: float, pulse_w: float, caps: bool) -> Dic
 	for button: Button in saved:
 		button.icon = saved[button]
 	return result
+
+
+## The edit and last rows' height of the better of two _portrait_rows()
+## results (with and without the keycaps).
+static func _rows_height(caps: Dictionary, bare: Dictionary) -> float:
+	return minf(float(caps[&"edit_h"]) + float(caps[&"last_h"]), float(bare[&"edit_h"]) + float(bare[&"last_h"]))
+
+
+## Portrait: the mistakes toggle keeps the width of its wider label ("Show
+## mistakes" / "Hide mistakes"), so a press never makes its row wrap anew.
+func _fit_mistakes_width() -> void:
+	var face: Font = mistakes_button.get_theme_font(&"font")
+	var px: int = mistakes_button.get_theme_font_size(&"font_size")
+	var text_w: Callable = func(text: String) -> float:
+		return face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+	var widest: float = maxf(text_w.call(I18n.t("Show mistakes")), text_w.call(I18n.t("Hide mistakes")))
+	var width: float = ceilf(mistakes_button.get_minimum_size().x - float(text_w.call(mistakes_button.text)) + widest)
+	if not is_equal_approx(mistakes_button.custom_minimum_size.x, width):
+		mistakes_button.custom_minimum_size.x = width
 
 
 ## The rail buttons whose keycap goes first in portrait (BARE CAPS).
@@ -1238,6 +1269,32 @@ func _layout_portrait(notify: bool = true) -> void:
 			break
 	if _mode != MODE_REPLAY:
 		Keycap.set_button_key(pulse_button, "" if _pulse_bare else KeyBindings.label(KeyBindings.PULSE), PULSE_CAP)
+	# The mistakes toggle (MISTAKES TOGGLE in PORTRAIT): in the edit row when
+	# it adds no line to the panel there, else in the strip's top line.
+	var title_row: Container = _title_column.get_parent() as Container
+	var strip_box: StyleBox = _info_scroll.get_theme_stylebox(&"panel")
+	var in_strip: bool = false
+	if mistakes_button.visible:
+		_fit_mistakes_width()
+		var out_caps: Dictionary = _portrait_rows(inner, gap, pulse_w, true, false)
+		var out_bare: Dictionary = out_caps
+		if _caps_shown_now():
+			out_bare = _portrait_rows(inner, gap, pulse_w, false, false)
+		var strip_inner: float = view.x - edge * 2.0 - strip_box.get_minimum_size().x
+		var title_room: float = strip_inner - language_picker.get_combined_minimum_size().x \
+			- mistakes_button.get_combined_minimum_size().x - float(ROW_GAP) * 2.0
+		in_strip = _rows_height(out_caps, out_bare) < _rows_height(with_caps, no_caps) - 0.5 \
+			and title_room >= strip_inner * STATUS_MIN_SHARE
+		if in_strip:
+			with_caps = out_caps
+			no_caps = out_bare
+	if in_strip:
+		mistakes_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		mistakes_button.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		_place(mistakes_button, title_row, 1)
+	else:
+		mistakes_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		mistakes_button.size_flags_vertical = Control.SIZE_FILL
 	var line: float = ceilf(UiStyle.font_for(&"caption").get_height(UiStyle.type_px(&"caption")))
 	pulse_timer.width_limit = inner
 	var timer: Vector2 = pulse_timer.get_combined_minimum_size()
@@ -1245,8 +1302,6 @@ func _layout_portrait(notify: bool = true) -> void:
 	var status_one: float = line + gap + timer.y if stacked else maxf(line, timer.y)
 	var status_two: float = line * 2.0 + gap + timer.y if stacked else maxf(line * 2.0, timer.y)
 	var box_h: float = panel_box.get_minimum_size().y + tray_h + gap * 3.0
-	var strip_box: StyleBox = _info_scroll.get_theme_stylebox(&"panel")
-	var title_row: Control = _title_column.get_parent() as Control
 	var strip_two: float = strip_box.get_minimum_size().y + title_row.get_combined_minimum_size().y
 	var strip_full: float = strip_box.get_minimum_size().y + _info.get_combined_minimum_size().y
 	var cols: float = float(_grid_cells.x)
@@ -1266,6 +1321,7 @@ func _layout_portrait(notify: bool = true) -> void:
 	all_edit.assign(edit)
 	if not mistakes_button.visible:
 		all_edit.append(mistakes_button)
+		mistakes_button.custom_minimum_size.x = UiStyle.SIZE_TARGET
 	for index: int in all_edit.size():
 		_place(all_edit[index], _edit_row, index)
 	for index: int in last.size():
@@ -1294,7 +1350,13 @@ func _layout_portrait(notify: bool = true) -> void:
 	var two: bool = cell_two_lines >= cell_one_line
 	var panel_h: float = panel_two if two else panel_one
 	var cell: float = maxf(0.0, cell_two_lines if two else cell_one_line)
-	var strip_h: float = clampf(view.y - fixed - panel_h - rows * cell, strip_two, maxf(strip_two, strip_full))
+	# Under the 24 px floor the board's top and bottom margins give way
+	# first (to 0), so the grid stays between the strip and the panel.
+	var margin_v: float = margin
+	if cell < UiStyle.PORTRAIT_MIN_CELL:
+		cell = UiStyle.PORTRAIT_MIN_CELL
+		margin_v = clampf(floorf((view.y - edge * 2.0 - strip_two - panel_h - rows * cell) * 0.5), 0.0, margin)
+	var strip_h: float = clampf(view.y - edge * 2.0 - margin_v * 2.0 - panel_h - rows * cell, strip_two, maxf(strip_two, strip_full))
 	_portrait_need = fixed + strip_two + panel_one + rows * UiStyle.PORTRAIT_MIN_CELL
 	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_status_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -1314,8 +1376,8 @@ func _layout_portrait(notify: bool = true) -> void:
 	# sort in between: sort them again with the sizes kept.
 	for row: Container in [_edit_row, _button_row, _pulse_line, _pulse_row, _status_row, _column]:
 		row.queue_sort()
-	var area: Rect2 = Rect2(margin, edge + strip_h + margin,
-		maxf(1.0, view.x - margin * 2.0), maxf(1.0, view.y - fixed - strip_h - panel_h))
+	var area: Rect2 = Rect2(margin, edge + strip_h + margin_v,
+		maxf(1.0, view.x - margin * 2.0), maxf(1.0, view.y - edge * 2.0 - margin_v * 2.0 - strip_h - panel_h))
 	_area_for = view
 	_laying_out = false
 	if not area.is_equal_approx(_board_area):

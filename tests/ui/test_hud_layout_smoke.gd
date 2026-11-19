@@ -75,7 +75,11 @@ extends SceneTree
 ## on all at 390x664, 24 px at 360x560, every HUD button is at least 44 x 44,
 ## the strip shows the level line and the wave readout, the cells keep their
 ## size between planning and replay, and Tab runs strip -> grid -> control
-## panel with Settings last. Then level 25 at 360x560 and font scale 2.0
+## panel with Settings last. Levels 1, 13, 23 and 25 again with the
+## mistakes toggle shown (_check_portrait_mistakes()): the same rules (on
+## level 25 at 360x560 the grid still ends above the panel with 24 px
+## cells), the toggle at least 44 x 44 in the strip or the panel, and a
+## press of it moves nothing. Then level 25 at 360x560 and font scale 2.0
 ## (_test_portrait_large_font()): cells of at least 24 px, Pulse and the tray
 ## reachable (on screen or in the board's PageScroll) and not inside a
 ## scroll region of their own.
@@ -105,6 +109,8 @@ const SCRATCH_SETTINGS: String = "user://test_hud_layout_settings.cfg"
 const REPLAY_LANGUAGES: Array[StringName] = [&"en", &"ru", &"nl", &"pl", &"rm", &"he"]
 ## Portrait frames (spec 15.25): an iPhone's page area in Safari and the floor.
 const PORTRAIT_FRAMES: Array[Vector2] = [Vector2(390.0, 664.0), Vector2(360.0, 560.0)]
+## Portrait levels measured again with the mistakes toggle shown.
+const PORTRAIT_MISTAKE_LEVELS: Array[int] = [1, 13, 23, 25]
 ## Controls that must always be on screen without scrolling at 1280x720.
 const ESSENTIAL: Array[String] = [
 	"LevelLabel", "ScoreDisplay", "WaveIndicator", "WavePreview", "ZoneProgress", "Status",
@@ -234,6 +240,11 @@ func _run() -> void:
 		for n: int in range(1, count + 1):
 			await _test_portrait_level(n, frame)
 	await _test_portrait_level(10, PORTRAIT_FRAMES[0], &"he")
+	# The mistakes toggle shown ("Retry and show my mistakes"): the widest
+	# boards and a small one at both sizes.
+	for frame: Vector2 in PORTRAIT_FRAMES:
+		for n: int in PORTRAIT_MISTAKE_LEVELS:
+			await _test_portrait_level(n, frame, &"en", true)
 	await _test_portrait_large_font(25)
 	_finish()
 
@@ -950,24 +961,29 @@ func _check_portrait(board: Control, label: String, n: int, frame: Vector2, rtl:
 	_check(picker != null and strip.is_ancestor_of(picker), "%s: the language button is in the strip" % label)
 
 
-func _test_portrait_level(n: int, frame: Vector2, language: StringName = &"en") -> void:
+func _test_portrait_level(n: int, frame: Vector2, language: StringName = &"en", mistakes: bool = false) -> void:
 	var at: String = "%dx%d" % [roundi(frame.x), roundi(frame.y)]
 	var rtl: bool = language == &"he"
 	if language != &"en":
 		_settings.call("set_language", language)
-	_section("level %d portrait %s %s" % [n, at, language])
+	_section("level %d portrait %s %s%s" % [n, at, language, " mistakes" if mistakes else ""])
 	var board: Control = await _make_portrait_board(n, frame)
 	var level: LevelData = board.get("level") as LevelData
 	if level == null or _any_hud(board) == null:
 		_check(false, "level %d portrait: board and HUD exist" % n)
 		await _free_portrait_board(board)
 		return
-	var label: String = "level %d portrait %s%s" % [n, at, " he" if rtl else ""]
+	var label: String = "level %d portrait %s%s%s" % [n, at, " he" if rtl else "", " mistakes" if mistakes else ""]
+	if mistakes:
+		_any_hud(board).call("set_mistakes_available", true, true)
+		await _frames(4)
 	_check(_any_hud(board).has_method("is_portrait") and bool(_any_hud(board).call("is_portrait")), "%s: the HUD uses its portrait form" % label)
 	_check_portrait(board, label + " plan", n, frame, rtl)
 	if not rtl:
 		_check_portrait_tab_order(board, label)
 	var cell: float = (board.call("get_cell_rect", Vector2i.ZERO) as Rect2).size.x
+	if mistakes:
+		await _check_portrait_mistakes(board, label, cell)
 	board.call("play_solution_step")
 	await _frames(1)
 	board.call("start_pulse")
@@ -982,6 +998,34 @@ func _test_portrait_level(n: int, frame: Vector2, language: StringName = &"en") 
 	await _free_portrait_board(board)
 	if language != &"en":
 		_settings.call("set_language", I18n.ENGLISH)
+
+
+## The mistakes toggle in portrait: shown, at least 44 x 44, inside the
+## window, in the strip or the panel; pressing it (its label changes) moves
+## nothing: the grid, the strip, the panel and the toggle keep their place.
+func _check_portrait_mistakes(board: Control, label: String, cell: float) -> void:
+	var hud: Control = _any_hud(board)
+	var toggle: Button = hud.get("mistakes_button") as Button
+	var strip: Control = hud.get_node("InfoStrip") as Control
+	var panel: Control = hud.get_node("ControlPanel") as Control
+	var window: Rect2 = board.get_global_rect()
+	var rect: Rect2 = toggle.get_global_rect()
+	var where: String = "strip" if strip.is_ancestor_of(toggle) else ("panel" if panel.is_ancestor_of(toggle) else "elsewhere")
+	_check(toggle.is_visible_in_tree() and rect.size.x >= 43.5 and rect.size.y >= 43.5 and window.grow(0.5).encloses(rect) and where != "elsewhere",
+		"%s: the mistakes toggle %s is shown in the %s" % [label, str(rect), where])
+	var panel_before: Rect2 = panel.get_global_rect()
+	var strip_before: Rect2 = strip.get_global_rect()
+	var first_before: Rect2 = board.call("get_cell_rect", Vector2i.ZERO)
+	toggle.button_pressed = false
+	await _frames(3)
+	var after: Rect2 = board.call("get_cell_rect", Vector2i.ZERO)
+	_check(toggle.text == "Show mistakes" and after.is_equal_approx(first_before)
+		and panel.get_global_rect().is_equal_approx(panel_before)
+		and strip.get_global_rect().is_equal_approx(strip_before)
+		and toggle.get_global_rect().is_equal_approx(rect),
+		"%s: pressing the toggle moves nothing (cell %.0f -> %.0f, toggle %s -> %s)" % [label, cell, after.size.x, str(rect), str(toggle.get_global_rect())])
+	toggle.button_pressed = true
+	await _frames(3)
 
 
 ## Level `n` upright at 360x560 and font scale 2.0: the one place where the
