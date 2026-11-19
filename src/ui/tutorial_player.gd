@@ -316,9 +316,10 @@ func state() -> Dictionary:
 	var step: TutorialData.Step = current_step()
 	info["kind"] = step.kind()
 	info["caption"] = step.plain_caption()
-	# The words on screen: the touch caption while key hints are hidden.
+	# The words on screen, read back from the caption control (the touch
+	# caption while key hints are hidden).
 	var shown: PackedStringArray = PackedStringArray()
-	for word: TutorialData.Word in step.shown_words(_touch_caption()):
+	for word: TutorialData.Word in _caption.words():
 		shown.append(word.plain())
 	info["shown_caption"] = " ".join(shown)
 	info["point"] = step.point

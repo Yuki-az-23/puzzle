@@ -98,8 +98,10 @@ extends Control
 ## phone with no key pressed yet) the Controls tab is hidden (its button,
 ## and select_tab() / Ctrl+Tab / the arrows skip it; a remembered Controls
 ## tab opens Display) and so is the key hint line (KeyHintCaps). Both come
-## back with the first key press (KeyHints.changed). Spoken texts, the tab
-## numbers in them included, do not change.
+## back with the first key press (KeyHints.changed). The tab numbers count
+## the shown tabs (tab_position(): "Progress, tab 5 of 5"), and a tab
+## button's tooltip is its name alone (its accessible description keeps the
+## key instructions); other spoken texts do not change.
 ##
 ## setup(params): {return_to: StringName, return_params: Dictionary}. Back
 ## (the button, Escape, the system back request) navigates to `return_to`
@@ -532,6 +534,22 @@ func tab_shown(index: int) -> bool:
 	return index != TAB_CONTROLS or Keycap.hints_shown()
 
 
+## Where tab `index` stands in the tab bar as the player sees it:
+## Vector2i(position from 1, number of tabs), counting only shown tabs
+## (tab_shown()), so the names, the announcements and the readout say
+## "tab 5 of 5" for Progress while Controls is hidden (TOUCH PHONES).
+func tab_position(index: int) -> Vector2i:
+	var place: int = 0
+	var count: int = 0
+	for i: int in TABS.size():
+		if not tab_shown(i):
+			continue
+		count += 1
+		if i <= index:
+			place = count
+	return Vector2i(maxi(1, place), maxi(1, count))
+
+
 ## The tab `step` (+1 / -1) from `from`, wrapping, skipping hidden tabs.
 func _next_shown_tab(from: int, step: int) -> int:
 	var index: int = from
@@ -584,22 +602,26 @@ func _update_processing() -> void:
 
 
 func _update_tab_texts() -> void:
-	var count: int = TABS.size()
 	var sideways: String = _bindings().pair_text(KeyBindings.MOVE_LEFT, KeyBindings.MOVE_RIGHT)
 	var down: String = _bindings().describe(KeyBindings.MOVE_DOWN)
 	for i: int in _tab_buttons.size():
 		var button: Button = _tab_buttons[i]
 		var selected: bool = i == _tab
+		var at: Vector2i = tab_position(i)
 		if selected:
-			button.accessibility_name = I18n.t("%s, tab %d of %d, selected") % [_tab_title(i), i + 1, count]
+			button.accessibility_name = I18n.t("%s, tab %d of %d, selected") % [_tab_title(i), at.x, at.y]
 		else:
-			button.accessibility_name = I18n.t("%s, tab %d of %d") % [_tab_title(i), i + 1, count]
+			button.accessibility_name = I18n.t("%s, tab %d of %d") % [_tab_title(i), at.x, at.y]
 		button.accessibility_description = I18n.t("%s move along the tabs. %s or Tab enters the page.") % [sideways, down]
 		if tab_shortcut_shown():
 			button.accessibility_description += " " + I18n.t("Ctrl+Tab and Ctrl+Shift+Tab switch tabs from anywhere.")
-		button.tooltip_text = button.accessibility_description
+		# The hover tooltip is the key instructions; while key hints are
+		# hidden (a touch phone, spec 15.23) it is the tab's name only. The
+		# description keeps the keys for screen readers.
+		button.tooltip_text = button.accessibility_description if Keycap.hints_shown() else _tab_title(i)
 	if _readout != null:
-		_readout.text = "%02d / %02d  %s" % [_tab + 1, count, _tab_title(_tab).to_upper()]
+		var shown_at: Vector2i = tab_position(_tab)
+		_readout.text = "%02d / %02d  %s" % [shown_at.x, shown_at.y, _tab_title(_tab).to_upper()]
 		_readout.tooltip_text = _readout.text
 		_fit_header()
 
@@ -651,12 +673,13 @@ func _tab_announcement(index: int) -> String:
 		for title: String in _page_titles[index]:
 			titles.append(title)
 	var title: String = _tab_title(index)
+	var at: Vector2i = tab_position(index)
 	if titles.is_empty():
-		return I18n.t("%s, tab %d of %d.") % [title, index + 1, TABS.size()]
+		return I18n.t("%s, tab %d of %d.") % [title, at.x, at.y]
 	if titles.size() > ANNOUNCE_ROWS_MAX:
 		return I18n.tn("%s, tab %d of %d: %d setting, first %s.", "%s, tab %d of %d: %d settings, first %s.", titles.size()) % [
-			title, index + 1, TABS.size(), titles.size(), titles[0]]
-	return I18n.t("%s, tab %d of %d: %s.") % [title, index + 1, TABS.size(), ", ".join(titles)]
+			title, at.x, at.y, titles.size(), titles[0]]
+	return I18n.t("%s, tab %d of %d: %s.") % [title, at.x, at.y, ", ".join(titles)]
 
 
 ## Focus moved somewhere: a tab button selects its tab (and says so), a

@@ -6,6 +6,7 @@ extends Control
 ##     caption.set_words(step.shown_words())   # in the active language
 ##     caption.start(false)          # part 1 appears word by word
 ##     caption.reveal_segment(1)     # part 2 (after "|"), when the cue happens
+##     caption.words()               # the words it draws (set_words())
 ##
 ## - A plain word is drawn in the text colour.
 ## - An emphasised word ("[adder:Kin]") is drawn in the colour of the thing
@@ -100,6 +101,11 @@ func _notification(what: int) -> void:
 func fit_width(width: float) -> void:
 	if not is_equal_approx(width, _laid_out_width):
 		_layout(width)
+
+
+## The words set_words() was last given: what the caption draws.
+func words() -> Array[TutorialData.Word]:
+	return _words
 
 
 ## Shows a new caption, fully visible. Call start() to animate it.

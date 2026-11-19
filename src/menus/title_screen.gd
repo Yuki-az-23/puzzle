@@ -46,7 +46,8 @@ extends Control
 ## accessibility_name is the same sentence as plain text (key_hint_text()).
 ## It follows rebinding. While key hints are hidden (a touch phone with no
 ## key pressed yet; KeyHints, spec 15.23) the whole line is hidden, and it
-## comes back with the first key press (KeyHints.changed).
+## comes back with the first key press (KeyHints.changed); meanwhile the
+## entry announcement (entry_announcement()) ends with key_hint_text().
 ##
 ## FIT (windows below 1280x720 are compact, UiStyle.is_compact(); spec
 ## 15.16; visual style spec 4.1 "As built" and 5.4): the title screen never
@@ -168,9 +169,20 @@ func _ready() -> void:
 	if save_node != null:
 		save_node.progress_changed.connect(_refresh_progress)
 	Shell.focus_silently(_play_button)
-	Shell.announce(I18n.t("%s. %s. Title screen. %s") % [GAME_NAME, GAME_SUBTITLE, _play_button.accessibility_name])
+	Shell.announce(entry_announcement())
 	if PlayDataConsent.should_ask():
 		show_consent()
+
+
+## What the title says when it opens. While key hints are hidden (a touch
+## phone, spec 15.23) the KeyHintCaps line is hidden, and with it the only
+## node that carries key_hint_text(); the announcement then ends with that
+## sentence, so a screen reader still hears it.
+func entry_announcement() -> String:
+	var text: String = I18n.t("%s. %s. Title screen. %s") % [GAME_NAME, GAME_SUBTITLE, _play_button.accessibility_name]
+	if not Keycap.hints_shown():
+		text = "%s %s" % [text, key_hint_text()]
+	return text
 
 
 ## Opens the play data question over the menu (see PLAY DATA in the header)

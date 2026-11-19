@@ -63,7 +63,15 @@ extends Control
 ## The same way it feeds KeyHints (src/ui/key_hints.gd, shared(), spec
 ## 15.23), after telling it once in _ready() whether the device is touch
 ## only (KeyHints.detect_touch_only()): on a touch phone the screens hide
-## their key hints until the first real key press.
+## their key hints until the first real key press. A screen can consume a
+## key in its own _input() (the tutorial's arrows, Ctrl+Tab in settings and
+## on the result screen), and Godot calls _input() on children before Main,
+## so Main does not rely on its own _input() for that: while it is in the
+## tree it keeps a small node, "KeyHintsFeed" (KeyFeed), as the LAST child
+## of the root. Godot calls _input() in reverse tree order, so that node sees
+## every event before any screen can consume it. It feeds KeyHints only and
+## never consumes anything; Main's own _input() feeds it too (harmless: a
+## second key changes nothing), which covers the frame before it is added.
 ##
 ## The second half of this file is the shared look of the shell screens
 ## (colours, styled buttons, the star row), built from UiStyle tokens. The menus use it through
@@ -158,6 +166,8 @@ var _fade: ColorRect = null
 var _fade_tween: Tween = null
 var _outgoing_serial: int = 0
 var _web_back_callback: JavaScriptObject = null
+## The node that feeds KeyHints before any screen's _input() (see the header).
+var _key_feed: Node = null
 var _web_history_armed: bool = false
 
 
@@ -194,6 +204,39 @@ func start_screen() -> StringName:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST and is_node_ready():
 		handle_back(true)
+
+
+func _enter_tree() -> void:
+	# The root may be busy adding Main itself; add the feed afterwards.
+	_attach_key_feed.call_deferred()
+
+
+func _exit_tree() -> void:
+	if _key_feed != null and is_instance_valid(_key_feed):
+		_key_feed.queue_free()
+	_key_feed = null
+
+
+## Puts KeyFeed at the end of the root (see the header), once.
+func _attach_key_feed() -> void:
+	if not is_inside_tree() or (_key_feed != null and is_instance_valid(_key_feed)):
+		return
+	_key_feed = KeyFeed.new()
+	_key_feed.name = "KeyHintsFeed"
+	get_tree().root.add_child(_key_feed)
+
+
+## The node that tells KeyHints about every input event first (see the
+## header). It consumes nothing.
+func key_feed() -> Node:
+	return _key_feed
+
+
+class KeyFeed:
+	extends Node
+
+	func _input(event: InputEvent) -> void:
+		(KeyHints.shared() as KeyHints).feed(event)
 
 
 func _input(event: InputEvent) -> void:

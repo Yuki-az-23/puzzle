@@ -424,11 +424,13 @@ func set_zones(progress: Array[Dictionary]) -> void:
 
 
 ## One line of feedback under the info block ("Kin armed...", "Cannot place
-## here: cell is a wall").
-func set_status(text: String, is_error: bool = false) -> void:
+## here: cell is a wall"). `spoken`: the line's screen-reader name when it
+## differs from `text` (the board leaves key names out of the written line on
+## a touch phone and keeps them in the spoken one, spec 15.23); "" = `text`.
+func set_status(text: String, is_error: bool = false, spoken: String = "") -> void:
 	_status_is_error = is_error
 	_status_label.text = text
-	_status_label.accessibility_name = text
+	_status_label.accessibility_name = text if spoken.is_empty() else spoken
 	_status_label.tooltip_text = text
 	_status_label.theme_type_variation = UiStyle.LABEL_STATUS_ERROR if is_error else UiStyle.LABEL_STATUS
 	_fit_status_lines()
@@ -631,7 +633,7 @@ func apply_theme() -> void:
 	ThemePalette.restyle_tree(self)
 	_style_rail()
 	set_process(_mode == MODE_PLAN and not UiStyle.reduced_motion() and not UiStyle.high_contrast())
-	set_status(_status_label.text, _status_is_error)
+	set_status(_status_label.text, _status_is_error, _status_label.accessibility_name)
 	entropy_gauge.apply_theme()
 	wave_preview.apply_theme()
 	operator_tray.apply_theme()

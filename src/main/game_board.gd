@@ -598,7 +598,7 @@ func handle_back() -> bool:
 		_armed = -1
 		_selected = NO_CELL
 		_refresh_selection()
-		_set_status(_plan_status())
+		_set_plan_status()
 		_announce(I18n.t("Selection cleared."))
 		return true
 	return false
@@ -678,7 +678,7 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 	var level_name: String = I18n.t_data(level.name)
 	accessibility_name = I18n.t("Game board, level %d: %s") % [level.number, level_name]
 	accessibility_description = _board_description()
-	_set_status(_plan_status())
+	_set_plan_status()
 	_announce(I18n.t("Level %d: %s. Wave %d of %d.") % [level.number, level_name, session.turn_index + 1, session.turns_total])
 	if show_intro and not resumed and open_tutorial():
 		pass
@@ -853,7 +853,7 @@ func play_solution_step() -> bool:
 	var ok: bool = session.apply_actions(session.solution_actions_for_current_turn())
 	refresh_from_session()
 	if ok:
-		_set_status(_plan_status())
+		_set_plan_status()
 	else:
 		_set_status(I18n.t("Solution step failed: %s") % session.last_action_error, true)
 	return ok
@@ -980,7 +980,7 @@ func arm_operator(op_type: int) -> void:
 	if op_type < 0 or op_type >= GameTypes.OP_TYPE_COUNT or op_type == _armed:
 		_armed = -1
 		_refresh_selection()
-		_set_status(_plan_status())
+		_set_plan_status()
 		if op_type >= 0:
 			_announce(I18n.t("Nothing armed."))
 		return
@@ -995,7 +995,7 @@ func arm_operator(op_type: int) -> void:
 	_armed = op_type
 	_selected = NO_CELL
 	_refresh_selection()
-	_set_status(_plan_status())
+	_set_plan_status()
 	_announce(I18n.t("%s armed, facing %s. %d left.") % [
 		GameTypes.op_name(op_type), GameTypes.dir_word(_place_dir), session.stock_remaining(op_type)])
 
@@ -1039,7 +1039,8 @@ func place_operator_at(pos: Vector2i, op_type: int = -1, dir: Vector2i = Vector2
 		GameTypes.op_name(type), _where(pos), GameTypes.dir_word(facing), maxi(0, left)]
 	var rotate_key: String = _shown_key(_key_rotate)
 	var tap: String = I18n.t("Tap it to rotate.") if rotate_key.is_empty() else I18n.t("Tap it or press %s to rotate.") % rotate_key
-	_set_status(text + " " + tap)
+	var tap_spoken: String = I18n.t("Tap it to rotate.") if _key_rotate.is_empty() else I18n.t("Tap it or press %s to rotate.") % _key_rotate
+	_set_status(text + " " + tap, false, text + " " + tap_spoken)
 	_announce(text)
 	return true
 
@@ -1825,9 +1826,18 @@ func _announce(text: String) -> void:
 		events.announce.emit(text)
 
 
-func _set_status(text: String, is_error: bool = false) -> void:
+## `spoken`: what screen readers hear for the line when it differs from
+## `text` (the written form leaves key names out while key hints are hidden,
+## spec 15.23; the spoken form keeps them). "" = the same as `text`.
+func _set_status(text: String, is_error: bool = false, spoken: String = "") -> void:
 	if _hud != null:
-		_hud.set_status(text, is_error)
+		_hud.set_status(text, is_error, spoken)
+
+
+## The status line says what to do next (_plan_status): written without key
+## names while key hints are hidden, spoken with them.
+func _set_plan_status() -> void:
+	_set_status(_plan_status(), false, _plan_status(false))
 
 
 func _can_edit() -> bool:
@@ -2199,7 +2209,7 @@ func _on_key_bindings_changed(_action: StringName) -> void:
 	accessibility_description = _board_description()
 	_update_all_cell_a11y()
 	if _can_edit():
-		_set_status(_plan_status())
+		_set_plan_status()
 
 
 # ----------------------------------------------------------------------------
@@ -2418,7 +2428,7 @@ func _activate_cell(pos: Vector2i) -> void:
 		else:
 			_selected = pos
 			_refresh_selection()
-			_set_status(_plan_status())
+			_set_plan_status()
 			_announce(I18n.t("%s selected, facing %s.") % [op.get_display_name(), GameTypes.dir_word(op.dir)])
 		return
 	if _armed >= 0:
@@ -2442,7 +2452,7 @@ func _rotate_target() -> void:
 		_place_dir = GameTypes.rotate_cw(_place_dir)
 		_overlay.queue_redraw()
 		_update_cell_a11y(_cursor)
-		_set_status(_plan_status())
+		_set_plan_status()
 		_announce(I18n.t("%s will face %s.") % [GameTypes.op_name(_armed), GameTypes.dir_word(_place_dir)])
 	else:
 		_set_status(I18n.t("Select an operator to rotate it."), true)
@@ -2852,7 +2862,7 @@ func _pointer_secondary(local: Vector2) -> void:
 		_armed = -1
 		_selected = NO_CELL
 		_refresh_selection()
-		_set_status(_plan_status())
+		_set_plan_status()
 
 
 func _long_press(cell: Vector2i) -> void:
@@ -2947,7 +2957,7 @@ func _on_tutorial_closed() -> void:
 	_refresh_selection()
 	_focus_cursor()
 	if session != null and not session.is_finished:
-		_set_status(_plan_status())
+		_set_plan_status()
 		_announce(I18n.t("Tutorial closed. %s") % _plan_status(false))
 
 
@@ -3667,7 +3677,7 @@ func _finish_replay() -> void:
 	session.begin_plan()
 	# The banner shows the wave's result; the status line goes back to what to
 	# do next (or the hint's nudge) instead of repeating it.
-	_enter_plan(nudge)
+	_enter_plan(nudge, nudge_spoken)
 
 
 ## A perfect turn (spec 8.2 "Equilibrium Wave", 15.18): the grid floods with light
@@ -3683,14 +3693,19 @@ func _show_perfect_turn() -> void:
 		_particle_layer.add_effect(ParticleSpawner.EFFECT_CRYSTAL, _cell_center(pos), color, "", 0.9)
 
 
-func _enter_plan(status: String = "") -> void:
+## `status`: the status line instead of _plan_status(); `spoken` its
+## screen-reader form (key names kept, spec 15.23), "" = the same.
+func _enter_plan(status: String = "", spoken: String = "") -> void:
 	_hud.set_mode(Hud.MODE_PLAN)
 	_refresh_turn_info()
 	_refresh_stock()
 	_refresh_selection()
 	_mark_preview_dirty()
 	_update_all_cell_a11y()
-	_set_status(status if not status.is_empty() else _plan_status())
+	if status.is_empty():
+		_set_plan_status()
+	else:
+		_set_status(status, false, spoken)
 	if is_inside_tree() and get_viewport().gui_get_focus_owner() == null:
 		_focus_cursor()
 	if not _mistakes.is_empty():

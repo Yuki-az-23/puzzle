@@ -60,10 +60,12 @@ extends Texture2D
 ##     come back (KeyHints.changed), and takes itself off again on reset.
 ##   - fill_rich_text() leaves the caps (and their "or" joints) out and keeps
 ##     the words; a screen hides whole hint sentences itself.
-##   - draw_cap() draws nothing; a caller that makes room for a cap asks
-##     hints_shown() and makes none.
-##   - make_tooltip() draws no caps (the plain tooltip shows); the caller
-##     leaves the "Shortcut: ..." sentence out of the plain tooltip.
+##   - draw_cap() draws nothing (and returns false); a caller that makes
+##     room for a cap asks hints_shown() and makes none.
+##   - make_tooltip() draws no caps: the plain tooltip shows, exactly as the
+##     caller passed it. Keycap does not edit it, so a caller whose plain
+##     tooltip has a "Shortcut: ..." sentence leaves that sentence out while
+##     hints_shown() is false (see the HUD, the tray, the rewind control).
 ##   plain_text() and spoken() never change: screen readers keep the keys.
 
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
@@ -241,10 +243,12 @@ static func cap_size(text: String, font_px: int) -> Vector2:
 
 
 ## Draws a cap with `text` into `rect` of the canvas item `canvas` (a RID,
-## e.g. control.get_canvas_item()). `modulate` tints and fades it.
-static func draw_cap(canvas: RID, rect: Rect2, text: String, font_px: int, modulate: Color = Color.WHITE) -> void:
+## e.g. control.get_canvas_item()). `modulate` tints and fades it. Returns
+## whether it drew: false for an empty text, a rect too small, and while key
+## hints are hidden (TOUCH PHONES).
+static func draw_cap(canvas: RID, rect: Rect2, text: String, font_px: int, modulate: Color = Color.WHITE) -> bool:
 	if text.is_empty() or rect.size.x < 4.0 or rect.size.y < 4.0 or not hints_shown():
-		return
+		return false
 	var hc: bool = ThemePalette.high_contrast()
 	var ink: Color = ThemePalette.text() * modulate
 	var fill: Color = UiStyle.color(&"surface.panel" if hc else &"surface.hover") * modulate
@@ -260,6 +264,7 @@ static func draw_cap(canvas: RID, rect: Rect2, text: String, font_px: int, modul
 	var baseline: float = rect.position.y + inner_height * 0.5 + (face.get_ascent(font_px) - face.get_descent(font_px)) * 0.5
 	var origin: Vector2 = Vector2(rect.position.x + (rect.size.x - width) * 0.5, baseline).round()
 	face.draw_string(canvas, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_px, ink)
+	return true
 
 
 # ----------------------------------------------------------------------------

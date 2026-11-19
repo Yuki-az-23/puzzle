@@ -180,3 +180,17 @@ func test_touch_only_tooltip_is_the_plain_one() -> void:
 	Keycap.set_tooltip(button, "Turns it.", "Turns it. Shortcut: {keys:rotate_operator}.")
 	assert_null(Keycap.make_tooltip(button, button.tooltip_text), "no keycap tooltip")
 	button.free()
+
+
+func test_touch_only_draw_cap_draws_nothing_and_comes_back_on_a_key() -> void:
+	var canvas: RID = RenderingServer.canvas_item_create()
+	var rect: Rect2 = Rect2(Vector2.ZERO, Keycap.cap_size("R", 14))
+	assert_true(Keycap.draw_cap(canvas, rect, "R", 14), "draws on a desktop")
+	_hide_hints()
+	assert_false(Keycap.draw_cap(canvas, rect, "R", 14), "draws nothing while the hints are hidden")
+	var key: InputEventKey = InputEventKey.new()
+	key.keycode = KEY_R
+	key.pressed = true
+	(KeyHints.shared() as KeyHints).feed(key)
+	assert_true(Keycap.draw_cap(canvas, rect, "R", 14), "draws again after a key press")
+	RenderingServer.free_rid(canvas)

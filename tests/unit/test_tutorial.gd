@@ -558,6 +558,11 @@ func test_every_level_tutorial_loads_plays_and_matches_its_captions() -> void:
 			var words: int = step.word_count()
 			if n <= SHORT_CAPTION_LEVELS:
 				assert_true(words >= 2 and words <= 7, "%s: %d words, captions are 2 to 7" % [where, words])
+			# The touch caption (spec 15.23) has the same length rule, on
+			# point steps too.
+			if step.has_touch_caption() and n <= SHORT_CAPTION_LEVELS:
+				var touch_words: int = step.word_count(true)
+				assert_true(touch_words >= 2 and touch_words <= 7, "%s touch caption: %d words, captions are 2 to 7" % [where, touch_words])
 			if step.demo == null:
 				continue
 			var run: TutorialDemo = TutorialDemo.run(step.demo, step.cue)
@@ -565,11 +570,8 @@ func test_every_level_tutorial_loads_plays_and_matches_its_captions() -> void:
 			assert_false(run.describe().is_empty(), "%s is described for screen readers" % where)
 			for problem: String in _caption_mismatches(step, run):
 				fail("%s %s" % [where, problem])
-			# The touch caption (spec 15.23) is held to the same rules.
+			# The touch caption names only what the demo shows, too.
 			if step.has_touch_caption():
-				var touch_words: int = step.word_count(true)
-				if n <= SHORT_CAPTION_LEVELS:
-					assert_true(touch_words >= 2 and touch_words <= 7, "%s touch caption: %d words, captions are 2 to 7" % [where, touch_words])
 				for problem: String in _caption_mismatches(step, run, true):
 					fail("%s touch caption %s" % [where, problem])
 	assert_true(levels_with_tutorial >= SHORT_CAPTION_LEVELS, "levels 1-%d have a tutorial (%d found)" % [SHORT_CAPTION_LEVELS, levels_with_tutorial])
