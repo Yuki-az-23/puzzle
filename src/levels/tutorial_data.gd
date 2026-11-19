@@ -121,13 +121,14 @@ class Word:
 	var segment: int = 0
 
 	## What is drawn for the marked part: `text`, or the key name as it is
-	## bound right now (KeyBindings.NO_KEY_TEXT when the action has no key).
+	## bound right now (KeyBindings.NO_KEY_TEXT, translated, when the action
+	## has no key).
 	func shown_text() -> String:
 		if kind != WORD_KEY:
 			return text
 		var bindings: KeyBindings = KeyBindings.active()
 		var label: String = bindings.describe(action) if all_keys else bindings.label_for(action)
-		return KeyBindings.NO_KEY_TEXT if label.is_empty() else label
+		return I18n.t(KeyBindings.NO_KEY_TEXT) if label.is_empty() else label
 
 	## The whole piece as plain text.
 	func plain() -> String:

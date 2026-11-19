@@ -179,10 +179,15 @@ const KEY_NAMES: Dictionary = {
 	KEY_SHIFT: "Shift", KEY_CTRL: "Ctrl", KEY_ALT: "Alt", KEY_META: "Meta",
 	KEY_CAPSLOCK: "Caps Lock", KEY_NUMLOCK: "Num Lock", KEY_SCROLLLOCK: "Scroll Lock",
 	KEY_PRINT: "Print Screen", KEY_PAUSE: "Pause", KEY_MENU: "Menu", KEY_CLEAR: "Clear",
+	KEY_SYSREQ: "SysRq", KEY_HYPER: "Hyper", KEY_JIS_EISU: "Eisu", KEY_JIS_KANA: "Kana",
 }
 ## Names of keys that are described, not printed (the arrows, the space bar,
-## punctuation, the keypad): words of the active language, through I18n.t().
-## Keypad digits are "Keypad %d" in key_label().
+## punctuation, the keypad, the media and browser keys): words of the active
+## language, through I18n.t(). Every printable US key and every named special
+## key is here or in KEY_NAMES, so no engine name ("Exclam", "QuoteDbl",
+## "VolumeUp") reaches the player, also when a keyboard layout (AZERTY: "&"
+## on the 1 key) or a rebinding brings one in. Keypad digits are "Keypad %d"
+## and the launch keys "Launch key %s" in key_label().
 const KEY_WORDS: Dictionary = {
 	KEY_UP: "Up arrow", KEY_DOWN: "Down arrow", KEY_LEFT: "Left arrow", KEY_RIGHT: "Right arrow",
 	KEY_SPACE: "Space", KEY_KP_ENTER: "Keypad Enter",
@@ -191,7 +196,24 @@ const KEY_WORDS: Dictionary = {
 	KEY_COMMA: "Comma", KEY_PERIOD: "Period", KEY_SLASH: "Slash", KEY_BACKSLASH: "Backslash",
 	KEY_SEMICOLON: "Semicolon", KEY_APOSTROPHE: "Apostrophe", KEY_BRACKETLEFT: "Left bracket",
 	KEY_BRACKETRIGHT: "Right bracket", KEY_MINUS: "Minus", KEY_EQUAL: "Equals", KEY_QUOTELEFT: "Backtick",
+	KEY_EXCLAM: "Exclamation mark", KEY_QUOTEDBL: "Quotation mark", KEY_NUMBERSIGN: "Number sign",
+	KEY_DOLLAR: "Dollar sign", KEY_PERCENT: "Percent sign", KEY_AMPERSAND: "Ampersand",
+	KEY_PARENLEFT: "Left parenthesis", KEY_PARENRIGHT: "Right parenthesis", KEY_ASTERISK: "Asterisk",
+	KEY_PLUS: "Plus", KEY_COLON: "Colon", KEY_LESS: "Less-than sign", KEY_GREATER: "Greater-than sign",
+	KEY_QUESTION: "Question mark", KEY_AT: "At sign", KEY_ASCIICIRCUM: "Caret", KEY_UNDERSCORE: "Underscore",
+	KEY_BRACELEFT: "Left brace", KEY_BAR: "Vertical bar", KEY_BRACERIGHT: "Right brace", KEY_ASCIITILDE: "Tilde",
+	KEY_YEN: "Yen sign", KEY_SECTION: "Section sign",
+	KEY_HELP: "Help key", KEY_BACK: "Browser back", KEY_FORWARD: "Browser forward", KEY_STOP: "Browser stop",
+	KEY_REFRESH: "Browser refresh", KEY_HOMEPAGE: "Browser home", KEY_FAVORITES: "Browser favorites",
+	KEY_SEARCH: "Browser search", KEY_OPENURL: "Open link key",
+	KEY_VOLUMEDOWN: "Volume down", KEY_VOLUMEMUTE: "Volume mute", KEY_VOLUMEUP: "Volume up",
+	KEY_MEDIAPLAY: "Media play", KEY_MEDIASTOP: "Media stop", KEY_MEDIAPREVIOUS: "Previous track",
+	KEY_MEDIANEXT: "Next track", KEY_MEDIARECORD: "Media record", KEY_STANDBY: "Standby key",
+	KEY_LAUNCHMAIL: "Mail key", KEY_LAUNCHMEDIA: "Media player key", KEY_GLOBE: "Globe key",
+	KEY_KEYBOARD: "On-screen keyboard key",
 }
+## The launch keys KEY_LAUNCH0 .. KEY_LAUNCHF, in order ("Launch key %s").
+const LAUNCH_KEY_MARKS: String = "0123456789ABCDEF"
 
 
 ## What a change returned. `ok` is true when the request was accepted
@@ -354,8 +376,10 @@ static func is_reserved(keycode: Key) -> bool:
 # ----------------------------------------------------------------------------
 
 ## The name of a key for hints and screen readers: "W", "5", "Up arrow",
-## "Space", "F5", "Keypad 3", "Comma" (KEY_WORDS and "Keypad %d" in the
-## active language). Never empty.
+## "Space", "F5", "Keypad 3", "Comma", "Ampersand", "Volume up" (KEY_WORDS,
+## "Keypad %d", "Launch key %s" and "Key %d" in the active language; a letter
+## of another alphabet as itself). "Key %d" names a code that has no name.
+## Never empty.
 static func key_label(keycode: Key) -> String:
 	if KEY_NAMES.has(keycode):
 		var known: String = KEY_NAMES[keycode]
@@ -368,13 +392,16 @@ static func key_label(keycode: Key) -> String:
 		return "F%d" % (keycode - KEY_F1 + 1)
 	if keycode >= KEY_KP_0 and keycode <= KEY_KP_9:
 		return I18n.t("Keypad %d") % (keycode - KEY_KP_0)
-	# The engine's own name for the remaining real keys, and for the letters of
-	# other alphabets a layout translator can return. Never for a number that
-	# is not a key or a character.
-	var fallback: String = ""
-	if is_key_code(keycode) or (keycode >= 0x80 and keycode < 0xD800):
-		fallback = OS.get_keycode_string(keycode)
-	return fallback if not fallback.is_empty() else "Key %d" % keycode
+	if keycode >= KEY_LAUNCH0 and keycode <= KEY_LAUNCHF:
+		return I18n.t("Launch key %s") % LAUNCH_KEY_MARKS[keycode - KEY_LAUNCH0]
+	# The letters of other alphabets a layout translator can return ("Й",
+	# "Ä"): the engine gives the character itself. Never the engine's English
+	# name of a special key, and never for a number that is not a character.
+	if keycode >= 0x80 and keycode < 0xD800:
+		var character: String = OS.get_keycode_string(keycode)
+		if not character.is_empty():
+			return character
+	return I18n.t("Key %d") % keycode
 
 
 ## key_label() of the key printed at the physical position `keycode` on the

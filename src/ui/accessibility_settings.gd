@@ -197,7 +197,8 @@ const ANNOUNCER_GROUP: StringName = &"sr_announcer"
 ## The buttons of a controls row stand in one line up to this font scale and
 ## in two lines above it.
 const BINDING_WRAP_SCALE: float = 1.3
-const CONTROLS_HELP: String = "Choose Change, then press the new key. Escape cancels. The arrow keys, Enter, Space and Escape always work and cannot be given to another action. Tab, F1 and F2 are reserved."
+## %s is the space bar's name in the active language (KeyBindings.key_label()).
+const CONTROLS_HELP: String = "Choose Change, then press the new key. Escape cancels. The arrow keys, Enter, %s and Escape always work and cannot be given to another action. Tab, F1 and F2 are reserved."
 const COLOR_BLIND_LABELS: Dictionary = {
 	&"off": "Off",
 	&"deuteranopia": "Deuteranopia",
@@ -978,7 +979,7 @@ func _build_audio(page: VBoxContainer) -> void:
 
 
 func _build_controls(page: VBoxContainer) -> void:
-	var help: Label = Shell.make_label(I18n.t(CONTROLS_HELP), _type_size(&"caption"), &"muted")
+	var help: Label = Shell.make_label(I18n.t(CONTROLS_HELP) % KeyBindings.key_label(KEY_SPACE), _type_size(&"caption"), &"muted")
 	help.name = "ControlsHelp"
 	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	help.custom_minimum_size = Vector2(320.0, 0.0)
