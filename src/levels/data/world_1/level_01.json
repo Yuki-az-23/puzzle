@@ -32,9 +32,10 @@
         "operators": [{"type": "adder", "pos": [3, 0], "dir": "down"}]
       }
     },
-    {"caption": "Pick one: tap, or {key:select_op_1}", "point": "tray"},
+    {"caption": "Pick one: tap, or {key:select_op_1}", "caption_touch": "Pick one: tap", "point": "tray"},
     {
       "caption": "Tap a cell, or {key:ui_accept}",
+      "caption_touch": "Tap a cell",
       "demo": {
         "grid_size": [5, 3],
         "sources": [{"position": [0, 0], "type": "red", "direction": "right"}],
@@ -45,6 +46,7 @@
     },
     {
       "caption": "Tap again, or {key:rotate_operator}: | it turns",
+      "caption_touch": "Tap again: | it turns",
       "cue": "end",
       "demo": {
         "grid_size": [5, 3],
@@ -55,7 +57,7 @@
         "pulse": false
       }
     },
-    {"caption": "Then [good:Pulse]: tap, or {key:start_pulse}", "point": "pulse"}
+    {"caption": "Then [good:Pulse]: tap, or {key:start_pulse}", "caption_touch": "Then [good:Pulse]: tap", "point": "pulse"}
   ],
   "grid_size": [6, 6],
   "operators_available": {

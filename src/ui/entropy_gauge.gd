@@ -34,6 +34,8 @@ extends Control
 ##   with the way to push. Each is said once the value has settled for
 ##   ANNOUNCE_SETTLE_SEC, so a replay sweeping through the zone or a run of
 ##   edits is not read out step by step. configure() starts silently.
+## Every text is in the active language (I18n, spec 15.22); the names
+## (Equilibrium, Basis, Overlord) come from Names and stay as they are.
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const Names := preload("res://src/systems/names.gd")
@@ -41,6 +43,7 @@ const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const EntropyManager := preload("res://src/systems/entropy_manager.gd")
 const EntropyMood := preload("res://src/systems/entropy_mood.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
 ## Gauge speed in chaos points per second while animating.
 const ANIMATION_SPEED: float = 45.0
@@ -176,8 +179,8 @@ func advice() -> int:
 
 ## "Chaos 45 percent, Order 55 percent. Equilibrium zone 30 to 70."
 func describe() -> String:
-	return ("Chaos %d percent, Order %d percent. " + Names.EQUILIBRIUM_ZONE + " %d to %d.") % [
-		roundi(_target), roundi(GameTypes.CHAOS_MAX - _target), roundi(equilibrium_min), roundi(equilibrium_max),
+	return I18n.t("Chaos %d percent, Order %d percent. %s zone %d to %d.") % [
+		roundi(_target), roundi(GameTypes.CHAOS_MAX - _target), Names.EQUILIBRIUM, roundi(equilibrium_min), roundi(equilibrium_max),
 	]
 
 
@@ -186,10 +189,10 @@ func describe() -> String:
 static func advice_text(direction: int) -> String:
 	match direction:
 		EntropyMood.PUSH_ORDER:
-			return "More order needed."
+			return I18n.t("More order needed.")
 		EntropyMood.PUSH_CHAOS:
-			return "More chaos needed."
-	return "In balance."
+			return I18n.t("More chaos needed.")
+	return I18n.t("In balance.")
 
 
 ## Re-reads font scale and colours.
@@ -218,11 +221,25 @@ func advice_inline() -> bool:
 		return false
 	var face: Font = ThemePalette.font()
 	var small: int = ThemePalette.font_size(12)
-	var legend_w: float = face.get_string_size("zone %d-%d" % [roundi(equilibrium_min), roundi(equilibrium_max)], HORIZONTAL_ALIGNMENT_LEFT, -1.0, small).x
-	var next_w: float = face.get_string_size("next 100%", HORIZONTAL_ALIGNMENT_LEFT, -1.0, small).x
-	var advice_w: float = _advice_width("more order", small)
+	var legend_w: float = face.get_string_size(_legend_text(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, small).x
+	var next_w: float = face.get_string_size(I18n.t("next %d%%") % 100, HORIZONTAL_ALIGNMENT_LEFT, -1.0, small).x
+	var advice_w: float = _advice_width(_advice_words(EntropyMood.PUSH_ORDER), small)
 	# The advice is centred: each side needs room for the wider neighbour.
 	return advice_w + 2.0 * (maxf(legend_w, next_w) + 10.0) <= size.x
+
+
+## The zone legend under the bars: "zone 30-70".
+func _legend_text() -> String:
+	return I18n.t("zone %d-%d") % [roundi(equilibrium_min), roundi(equilibrium_max)]
+
+
+## The words of the advice row: "more order", "more chaos", "in balance".
+static func _advice_words(direction: int) -> String:
+	if direction == EntropyMood.PUSH_ORDER:
+		return I18n.t("more order")
+	if direction == EntropyMood.PUSH_CHAOS:
+		return I18n.t("more chaos")
+	return I18n.t("in balance")
 
 
 func _advice_width(words: String, font_size: int) -> float:
@@ -272,14 +289,14 @@ func _announce_current() -> void:
 	if direction == _spoken_current:
 		return
 	_spoken_current = direction
-	var text: String = "Chaos %d percent, " % roundi(_target)
+	var text: String = ""
 	match direction:
 		EntropyMood.PUSH_ORDER:
-			text += "above the " + Names.EQUILIBRIUM_ZONE + ". More order needed."
+			text = I18n.t("Chaos %d percent, above the %s zone. More order needed.") % [roundi(_target), Names.EQUILIBRIUM]
 		EntropyMood.PUSH_CHAOS:
-			text += "below the " + Names.EQUILIBRIUM_ZONE + ". More chaos needed."
+			text = I18n.t("Chaos %d percent, below the %s zone. More chaos needed.") % [roundi(_target), Names.EQUILIBRIUM]
 		_:
-			text += "back inside the " + Names.EQUILIBRIUM_ZONE + "."
+			text = I18n.t("Chaos %d percent, back inside the %s zone.") % [roundi(_target), Names.EQUILIBRIUM]
 	_say(text)
 
 
@@ -290,14 +307,14 @@ func _announce_predicted() -> void:
 	if direction == _spoken_predicted:
 		return
 	_spoken_predicted = direction
-	var text: String = "After this pulse chaos would be %d percent, " % roundi(_predicted)
+	var text: String = ""
 	match direction:
 		EntropyMood.PUSH_ORDER:
-			text += "above the " + Names.EQUILIBRIUM_ZONE + ". More order needed."
+			text = I18n.t("After this pulse chaos would be %d percent, above the %s zone. More order needed.") % [roundi(_predicted), Names.EQUILIBRIUM]
 		EntropyMood.PUSH_CHAOS:
-			text += "below the " + Names.EQUILIBRIUM_ZONE + ". More chaos needed."
+			text = I18n.t("After this pulse chaos would be %d percent, below the %s zone. More chaos needed.") % [roundi(_predicted), Names.EQUILIBRIUM]
 		_:
-			text += "inside the " + Names.EQUILIBRIUM_ZONE + "."
+			text = I18n.t("After this pulse chaos would be %d percent, inside the %s zone.") % [roundi(_predicted), Names.EQUILIBRIUM]
 	_say(text)
 
 
@@ -311,17 +328,17 @@ func _say(text: String) -> void:
 
 
 func _update_accessibility() -> void:
-	var state: String = "Inside the " + Names.EQUILIBRIUM_ZONE + "." if in_equilibrium() else "Outside the " + Names.EQUILIBRIUM_ZONE + "."
+	var state: String = I18n.t("Inside the %s zone.") % Names.EQUILIBRIUM if in_equilibrium() else I18n.t("Outside the %s zone.") % Names.EQUILIBRIUM
 	accessibility_name = describe()
 	var description: String = state
 	if balance_hints:
 		if not is_nan(_predicted):
-			description += " After this pulse: chaos %d percent." % roundi(_predicted)
+			description += " " + I18n.t("After this pulse: chaos %d percent.") % roundi(_predicted)
 		description += " " + advice_text(advice())
 	var ends: String = Names.gauge_ends(roundi(overload_threshold), roundi(stagnation_threshold))
 	accessibility_description = "%s %s" % [description, ends]
 	# The pointer reads the three names here: the bars have no room for them.
-	tooltip_text = "%s %d to %d. %s" % [Names.EQUILIBRIUM_ZONE, roundi(equilibrium_min), roundi(equilibrium_max), ends]
+	tooltip_text = I18n.t("%s zone %d to %d. %s") % [Names.EQUILIBRIUM, roundi(equilibrium_min), roundi(equilibrium_max), ends]
 
 
 func _draw() -> void:
@@ -337,8 +354,8 @@ func _draw() -> void:
 
 	# Labels with numeric values.
 	var baseline: float = face.get_ascent(label_size)
-	var chaos_text: String = "CHAOS %d%%" % roundi(_shown)
-	var order_text: String = "ORDER %d%%" % roundi(GameTypes.CHAOS_MAX - _shown)
+	var chaos_text: String = (I18n.t("Chaos %d%%") % roundi(_shown)).to_upper()
+	var order_text: String = (I18n.t("Order %d%%") % roundi(GameTypes.CHAOS_MAX - _shown)).to_upper()
 	draw_string(face, Vector2(0.0, baseline), chaos_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, label_size, chaos_color.lightened(0.25))
 	draw_string(face, Vector2(0.0, baseline), order_text, HORIZONTAL_ALIGNMENT_RIGHT, width, label_size, order_color.lightened(0.3))
 
@@ -396,11 +413,11 @@ func _draw() -> void:
 	# Zone legend (and, with hints, the predicted value beside it).
 	var small: int = ThemePalette.font_size(12)
 	var legend_y: float = tick_bottom + 9.0 + face.get_ascent(small)
-	var legend: String = "zone %d-%d" % [roundi(equilibrium_min), roundi(equilibrium_max)]
+	var legend: String = _legend_text()
 	if not balance_hints:
 		draw_string(face, Vector2(0.0, legend_y), legend, HORIZONTAL_ALIGNMENT_CENTER, width, small, good)
 	else:
-		var next_text: String = "next %d%%" % roundi(_predicted) if has_prediction else ""
+		var next_text: String = I18n.t("next %d%%") % roundi(_predicted) if has_prediction else ""
 		var fitted: int = small
 		while fitted > 8 and face.get_string_size(legend + "    " + next_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fitted).x > width:
 			fitted -= 1
@@ -421,13 +438,11 @@ func _draw() -> void:
 func _draw_advice(row_top: float, font_size: int) -> void:
 	var face: Font = ThemePalette.font()
 	var direction: int = advice()
-	var words: String = "in balance"
+	var words: String = _advice_words(direction)
 	var tint: Color = ThemePalette.good()
 	if direction == EntropyMood.PUSH_ORDER:
-		words = "more order"
 		tint = ThemePalette.order_color().lightened(0.35)
 	elif direction == EntropyMood.PUSH_CHAOS:
-		words = "more chaos"
 		tint = ThemePalette.chaos_color().lightened(0.3)
 	var icon: float = float(font_size)
 	var text_width: float = face.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x

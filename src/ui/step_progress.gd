@@ -38,13 +38,19 @@ const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const StepProgressScript := preload("res://src/ui/step_progress.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
 const STATE_DONE: StringName = &"done"
 const STATE_CURRENT: StringName = &"current"
 const STATE_UPCOMING: StringName = &"upcoming"
-## What a screen reader is told about a pip in each state.
+## What a screen reader is told about a pip in each state (English, the
+## catalog key; every text here is shown through I18n.t(), spec 15.22).
 const STATE_WORDS: Dictionary = {
 	&"done": "done", &"current": "showing now", &"upcoming": "not seen yet",
+}
+## The same as the first sentence of a pip's description.
+const STATE_SENTENCES: Dictionary = {
+	&"done": "Done.", &"current": "Showing now.", &"upcoming": "Not seen yet.",
 }
 ## Size unit of a pip's shape before the font scale (a done dot is 1.2
 ## units wide, the current pill 2.6 x 1.3).
@@ -168,7 +174,7 @@ func show_step(index: int, total: int) -> void:
 		add_child(pip)
 		move_child(pip, at)
 		_pips.append(pip)
-	_label.text = "Step %d of %d" % [_index + 1, _total] if _total > 0 else ""
+	_label.text = I18n.t("Step %d of %d") % [_index + 1, _total] if _total > 0 else ""
 	_label.accessibility_name = _label.text
 	_label_box.add_theme_constant_override(&"margin_left", UiStyle.px(8))
 	var unit: float = float(UiStyle.px(PIP_UNIT))
@@ -178,10 +184,11 @@ func show_step(index: int, total: int) -> void:
 		pip.state = state_of(i)
 		pip.unit = unit
 		pip.custom_minimum_size = Vector2(maxf(side.x, unit * 3.0), side.y) if pip.state == STATE_CURRENT else side
-		pip.accessibility_name = "Step %d of %d" % [i + 1, _total]
-		var words: String = str(STATE_WORDS[pip.state])
-		pip.accessibility_description = "%s%s. %s" % [words.left(1).to_upper(), words.substr(1), "Plays this step again." if pip.state == STATE_CURRENT else "Shows this step."]
-		pip.tooltip_text = "Step %d of %d, %s" % [i + 1, _total, words]
+		pip.accessibility_name = I18n.t("Step %d of %d") % [i + 1, _total]
+		var words: String = I18n.t(str(STATE_WORDS[pip.state]))
+		var action: String = I18n.t("Plays this step again.") if pip.state == STATE_CURRENT else I18n.t("Shows this step.")
+		pip.accessibility_description = "%s %s" % [I18n.t(str(STATE_SENTENCES[pip.state])), action]
+		pip.tooltip_text = I18n.t("Step %d of %d, %s") % [i + 1, _total, words]
 		pip.queue_redraw()
 
 
@@ -216,7 +223,7 @@ func label() -> Label:
 func pip_speech(index: int) -> String:
 	if index < 0 or index >= _total:
 		return ""
-	return "Step %d of %d, %s" % [index + 1, _total, STATE_WORDS[state_of(index)]]
+	return I18n.t("Step %d of %d, %s") % [index + 1, _total, I18n.t(str(STATE_WORDS[state_of(index)]))]
 
 
 func _on_pip_pressed(index: int) -> void:

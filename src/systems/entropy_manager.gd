@@ -12,6 +12,7 @@ extends RefCounted
 const GameTypes := preload("res://src/systems/game_types.gd")
 const Names := preload("res://src/systems/names.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 const Self := preload("res://src/systems/entropy_manager.gd")
 
 ## False for levels without an entropy gauge.
@@ -128,7 +129,7 @@ func is_near_miss() -> bool:
 ## "Chaos 45 percent, Order 55 percent. Equilibrium zone 30 to 70."
 func describe() -> String:
 	if not enabled:
-		return "No entropy gauge on this level."
-	return ("Chaos %d percent, Order %d percent. " + Names.EQUILIBRIUM_ZONE + " %d to %d.") % [
-		roundi(chaos), roundi(order()), roundi(equilibrium_min), roundi(equilibrium_max),
+		return I18n.t("No entropy gauge on this level.")
+	return I18n.t("Chaos %d percent, Order %d percent. %s zone %d to %d.") % [
+		roundi(chaos), roundi(order()), Names.EQUILIBRIUM, roundi(equilibrium_min), roundi(equilibrium_max),
 	]

@@ -8,7 +8,8 @@ extends CanvasLayer
 ##     otherwise through an aria-live element this script creates in the page;
 ##   - elsewhere: spoken with DisplayServer.tts_speak(), but only when the
 ##     project enables text-to-speech, the platform supports it and a voice is
-##     installed. Otherwise nothing happens.
+##     installed, in a voice of the game's language (I18n.language(), English
+##     when it has none). Otherwise nothing happens.
 ## Announcements made while the setting is off are dropped.
 ##
 ## Every announcement goes through Names.spoken_text() first, so an operator
@@ -32,6 +33,7 @@ const GameEventsScript := preload("res://src/autoload/game_events.gd")
 const SaveScript := preload("res://src/levels/save_manager.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const Names := preload("res://src/systems/names.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
 const GROUP: StringName = &"sr_announcer"
 const SAVE_SECTION: String = "accessibility"
@@ -40,8 +42,11 @@ const TOAST_SEC: float = 4.0
 
 ## Creates the hidden live region once, then swaps its text. Clearing first
 ## makes screen readers repeat a message that is identical to the last one.
-## The placeholder is replaced by a JSON string literal.
-const LIVE_REGION_JS: String = """(function (text) {
+## The placeholders are replaced by JSON string literals: the text and the
+## game's language (I18n.language()), which the region carries as its lang
+## so the screen reader picks the right voice (the page's own lang follows
+## too, I18n.apply()).
+const LIVE_REGION_JS: String = """(function (text, lang) {
 	var id = 'operator-matrix-sr-live';
 	var region = document.getElementById(id);
 	if (!region) {
@@ -53,9 +58,10 @@ const LIVE_REGION_JS: String = """(function (text) {
 		region.style.cssText = 'position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;';
 		document.body.appendChild(region);
 	}
+	region.lang = lang;
 	region.textContent = '';
 	window.setTimeout(function () { region.textContent = text; }, 60);
-})(__TEXT__);"""
+})(__TEXT__, __LANG__);"""
 
 ## Show announcements on screen (testing aid, also usable as captions).
 var toast_enabled: bool = false:
@@ -75,6 +81,8 @@ var _settings: SettingsScript = null
 var _saves: SaveScript = null
 var _tts_checked: bool = false
 var _tts_voice: String = ""
+## The game language _tts_voice was picked for (picked again on a change).
+var _tts_language: StringName = &""
 
 
 func _ready() -> void:
@@ -139,9 +147,14 @@ func _speak_web(text: String) -> void:
 	# Prefer godot-aria's own live region when its HTML shell is in use.
 	var aria: Node = get_node_or_null(^"/root/GodotARIA")
 	if aria != null and aria.has_method(&"notify_screen_reader") and aria.get(&"aria_proxy") != null:
-		aria.call(&"notify_screen_reader", text, true)
+		aria.call(&"notify_screen_reader", text, true, String(I18n.language()))
 		return
-	JavaScriptBridge.eval(LIVE_REGION_JS.replace("__TEXT__", JSON.stringify(text)), true)
+	JavaScriptBridge.eval(live_region_js(text), true)
+
+
+## LIVE_REGION_JS filled for `text` in the active language.
+static func live_region_js(text: String) -> String:
+	return LIVE_REGION_JS.replace("__TEXT__", JSON.stringify(text)).replace("__LANG__", JSON.stringify(String(I18n.language())))
 
 
 func _speak_tts(text: String) -> void:
@@ -152,16 +165,19 @@ func _speak_tts(text: String) -> void:
 
 ## Checks once whether speech can work at all, and picks a voice.
 func _tts_available() -> bool:
-	if _tts_checked:
+	if _tts_checked and _tts_language == I18n.language():
 		return not _tts_voice.is_empty()
 	_tts_checked = true
+	_tts_language = I18n.language()
+	_tts_voice = ""
 	# The DisplayServer logs an error for every TTS call when the project
 	# setting is off, so ask the setting first.
 	if not bool(ProjectSettings.get_setting("audio/general/text_to_speech", false)):
 		return false
 	if not DisplayServer.has_feature(DisplayServer.FEATURE_TEXT_TO_SPEECH):
 		return false
-	var language: String = OS.get_locale_language()
+	# The game's language (spec 15.22), not the system's: the texts are in it.
+	var language: String = String(_tts_language)
 	var preferred: PackedStringArray = DisplayServer.tts_get_voices_for_language(language)
 	if preferred.is_empty() and language != "en":
 		preferred = DisplayServer.tts_get_voices_for_language("en")

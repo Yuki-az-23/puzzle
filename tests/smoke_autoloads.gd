@@ -10,9 +10,10 @@ extends SceneTree
 ##   godot --headless --path . --script res://tests/smoke_autoloads.gd
 ##
 ## Exit code = number of failed checks. Nothing is written to user://. For
-## the default-key checks SettingsManager is pointed at a settings file that
-## does not exist (so the player's own bindings do not decide the result) and
-## reads the player's file again at the end; neither step writes anything.
+## the default-key checks and the LevelManager checks SettingsManager is
+## pointed at a settings file that does not exist (so the player's own
+## bindings and language do not decide the result: world names are English)
+## and reads the player's file again at the end; neither step writes anything.
 
 const GameSession := preload("res://src/systems/game_session.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
@@ -113,6 +114,7 @@ func _run() -> void:
 	# Key bindings: one object shared by SettingsManager, GameEvents and the
 	# static shortcuts, and the default keys in the InputMap.
 	var settings: Node = root.get_node_or_null("SettingsManager")
+	var real_path: String = ""
 	if settings != null and events != null:
 		_check(settings.has_signal("key_bindings_changed"), "SettingsManager.key_bindings_changed")
 		var bindings: KeyBindings = settings.get("key_bindings") as KeyBindings
@@ -120,7 +122,7 @@ func _run() -> void:
 		_check(bindings != null and events.get("key_bindings") == bindings, "GameEvents follows the same bindings object")
 		_check(bindings != null and KeyBindings.active() == bindings, "KeyBindings.active() is that object too")
 		_check(ACTIONS.size() == KeyBindings.action_ids().size(), "every rebindable action is checked here (%d)" % KeyBindings.action_ids().size())
-		var real_path: String = settings.get("settings_path")
+		real_path = settings.get("settings_path")
 		settings.set("settings_path", NO_SETTINGS_FILE)
 		settings.call("load_from_disk")
 		for action: StringName in DEFAULT_KEYS:
@@ -129,9 +131,6 @@ func _run() -> void:
 		_check(events.call("key_text", &"remove_operator") == "X, Delete or Backspace", "GameEvents.key_text(remove_operator)")
 		_check(KeyBindings.label(&"ui_up") == "W" and KeyBindings.keys_text(&"ui_up") == "Up arrow or W", "KeyBindings.label / keys_text for Move up")
 		_check(events.call("is_typing") == false, "no text field has the focus")
-		settings.set("settings_path", real_path)
-		settings.call("load_from_disk")
-		_check(not FileAccess.file_exists(NO_SETTINGS_FILE), "nothing was written to user://")
 
 	var save: Node = root.get_node_or_null("SaveManager")
 	if save != null:
@@ -155,6 +154,12 @@ func _run() -> void:
 				session.apply_actions(session.solution_actions_for_current_turn())
 				session.resolve_pulse()
 			_check(session != null and session.outcome == &"win", "level 1 solution wins through the autoloads")
+
+	# The player's own settings (and language) again; nothing was written.
+	if settings != null and not real_path.is_empty():
+		settings.set("settings_path", real_path)
+		settings.call("load_from_disk")
+		_check(not FileAccess.file_exists(NO_SETTINGS_FILE), "nothing was written to user://")
 
 	print("")
 	print("=== %d check(s) failed ===" % _failures)

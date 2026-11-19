@@ -60,6 +60,18 @@ extends Control
 ## about every input event, without consuming any, so a screen that hides
 ## its keyboard-only decoration for the pointer can open in the mode the
 ## player is already in. Main itself shows and hides nothing with it.
+## The same way it feeds KeyHints (src/ui/key_hints.gd, shared(), spec
+## 15.23), after telling it once in _ready() whether the device is touch
+## only (KeyHints.detect_touch_only()): on a touch phone the screens hide
+## their key hints until the first real key press. A screen can consume a
+## key in its own _input() (the tutorial's arrows, Ctrl+Tab in settings and
+## on the result screen), and Godot calls _input() on children before Main,
+## so Main does not rely on its own _input() for that: while it is in the
+## tree it keeps a small node, "KeyHintsFeed" (KeyFeed), as the LAST child
+## of the root. Godot calls _input() in reverse tree order, so that node sees
+## every event before any screen can consume it. It feeds KeyHints only and
+## never consumes anything; Main's own _input() feeds it too (harmless: a
+## second key changes nothing), which covers the frame before it is added.
 ##
 ## The second half of this file is the shared look of the shell screens
 ## (colours, styled buttons, the star row), built from UiStyle tokens. The menus use it through
@@ -78,6 +90,8 @@ const AriaSupport := preload("res://src/ui/aria_support.gd")
 const Haptics := preload("res://src/systems/haptics.gd")
 const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
 const InputMode := preload("res://src/ui/input_mode.gd")
+const KeyHints := preload("res://src/ui/key_hints.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 # The autoload scripts, used as types. The singletons themselves are looked
 # up in the tree (see "Autoload access" below) instead of by their global
 # names, so this file also compiles where autoloads are not registered
@@ -152,6 +166,8 @@ var _fade: ColorRect = null
 var _fade_tween: Tween = null
 var _outgoing_serial: int = 0
 var _web_back_callback: JavaScriptObject = null
+## The node that feeds KeyHints before any screen's _input() (see the header).
+var _key_feed: Node = null
 var _web_history_armed: bool = false
 
 
@@ -159,6 +175,8 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_restore_audio_settings()
+	# Before the first screen is built: a touch phone hides its key hints.
+	(KeyHints.shared() as KeyHints).set_touch_only(KeyHints.detect_touch_only())
 	_build()
 	_fit_window()
 	var window: Window = get_window()
@@ -188,10 +206,45 @@ func _notification(what: int) -> void:
 		handle_back(true)
 
 
+func _enter_tree() -> void:
+	# The root may be busy adding Main itself; add the feed afterwards.
+	_attach_key_feed.call_deferred()
+
+
+func _exit_tree() -> void:
+	if _key_feed != null and is_instance_valid(_key_feed):
+		_key_feed.queue_free()
+	_key_feed = null
+
+
+## Puts KeyFeed at the end of the root (see the header), once.
+func _attach_key_feed() -> void:
+	if not is_inside_tree() or (_key_feed != null and is_instance_valid(_key_feed)):
+		return
+	_key_feed = KeyFeed.new()
+	_key_feed.name = "KeyHintsFeed"
+	get_tree().root.add_child(_key_feed)
+
+
+## The node that tells KeyHints about every input event first (see the
+## header). It consumes nothing.
+func key_feed() -> Node:
+	return _key_feed
+
+
+class KeyFeed:
+	extends Node
+
+	func _input(event: InputEvent) -> void:
+		(KeyHints.shared() as KeyHints).feed(event)
+
+
 func _input(event: InputEvent) -> void:
 	# Keyboard or pointer, for the screens that ask (InputMode.shared()).
 	# The event is only looked at.
 	(InputMode.shared() as InputMode).feed(event, float(Time.get_ticks_msec()) / 1000.0)
+	# A real key on a touch phone brings the key hints back (spec 15.23).
+	(KeyHints.shared() as KeyHints).feed(event)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -386,6 +439,40 @@ func _on_setting_changed(key: StringName, _value: Variant) -> void:
 		if _fade_tween != null and _fade_tween.is_valid():
 			_fade_tween.kill()
 		_fade.color = Color(_fade.color, 0.0)
+	if key == SettingsScript.SETTING_LANGUAGE:
+		_reload_for_language.call_deferred()
+
+
+## Language (spec 15.22): the language is already applied (I18n.apply(), by
+## SettingsManager.set_language()). Static texts follow by themselves, but
+## composed ones were made in the old language, so the current screen is
+## opened again with the same params; a screen that holds state it would
+## lose gives its params from `reload_params() -> Dictionary` (the board:
+## its resume state, as for Settings). When that screen should not come back
+## (the board after its level ended), reload_params() returns
+## {"screen": id, "params": {...}} and that screen opens instead (the
+## board's result screen). Afterwards the screen's optional
+## `focus_language_picker()` puts the focus back on the picker, and the new
+## language is announced in that language.
+func _reload_for_language() -> void:
+	if current_screen == null or not is_instance_valid(current_screen):
+		return
+	var screen_id: StringName = current_screen_id
+	var params: Dictionary = current_params
+	if current_screen.has_method(&"reload_params"):
+		var given: Variant = current_screen.call(&"reload_params")
+		if given is Dictionary:
+			params = given
+			var other: Variant = params.get("screen", null)
+			var other_params: Variant = params.get("params", null)
+			if (other is StringName or other is String) and other_params is Dictionary:
+				screen_id = StringName(str(other))
+				params = other_params
+	show_screen(screen_id, params)
+	if current_screen.has_method(&"focus_language_picker"):
+		current_screen.call_deferred(&"focus_language_picker")
+	var code: StringName = I18n.language()
+	events().announce.emit(I18n.t("Language: %s") % I18n.native_name(code))
 
 
 ## Applies the audio preferences the settings screen stored. Values that were
@@ -602,17 +689,9 @@ static func color(role: StringName) -> Color:
 	return Color.WHITE
 
 
-## "1240" -> "1,240".
+## "1240" -> "1,240" (the active language's separator, I18n.group_digits()).
 static func format_score(value: int) -> String:
-	var digits: String = str(absi(value))
-	var out: String = ""
-	var count: int = 0
-	for i: int in range(digits.length() - 1, -1, -1):
-		out = digits[i] + out
-		count += 1
-		if count % 3 == 0 and i > 0:
-			out = "," + out
-	return ("-" + out) if value < 0 else out
+	return I18n.group_digits(value)
 
 
 ## The outline drawn around the control that has keyboard focus: the
@@ -789,15 +868,21 @@ static func link_column(controls: Array[Control], wrap: bool = true) -> void:
 		control.focus_neighbor_right = control.get_path_to(control)
 
 
-## Left/Right focus order for a horizontal row. Up/Down are left to Godot.
+## Left/Right focus order for a horizontal row, `controls` in their order in
+## the row's container. Up/Down are left to Godot. A mirrored row (right to
+## left, Hebrew: the first control is drawn on the right) swaps them, so
+## Right always moves to the control drawn on the right (spec 15.22).
 static func link_row(controls: Array[Control], wrap: bool = true) -> void:
 	var count: int = controls.size()
+	if count == 0:
+		return
+	var mirrored: bool = controls[0].is_layout_rtl()
 	for i: int in count:
 		var control: Control = controls[i]
 		var before: Control = controls[(i - 1 + count) % count] if (wrap or i > 0) else control
 		var after: Control = controls[(i + 1) % count] if (wrap or i < count - 1) else control
-		control.focus_neighbor_left = control.get_path_to(before)
-		control.focus_neighbor_right = control.get_path_to(after)
+		control.focus_neighbor_left = control.get_path_to(after if mirrored else before)
+		control.focus_neighbor_right = control.get_path_to(before if mirrored else after)
 
 
 ## Fill colour of a particle type for the current colour-blind mode.

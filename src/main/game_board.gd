@@ -239,6 +239,7 @@ const TutorialPlayer := preload("res://src/ui/tutorial_player.gd")
 const AttemptAnalysis := preload("res://src/systems/attempt_analysis.gd")
 const MistakePictogram := preload("res://src/ui/mistake_pictogram.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
+const KeyHints := preload("res://src/ui/key_hints.gd")
 const EntropyBackdrop := preload("res://src/ui/entropy_backdrop.gd")
 const WavePacer := preload("res://src/main/wave_pacer.gd")
 const HintPlanner := preload("res://src/systems/hint_planner.gd")
@@ -248,6 +249,7 @@ const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const CrystalField := preload("res://src/ui/crystal_field.gd")
 const RewindStamina := preload("res://src/systems/rewind_stamina.gd")
 const RewindEffect := preload("res://src/ui/rewind_effect.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 const GRID_CELL_SCENE: PackedScene = preload("res://src/grid/grid_cell.tscn")
 const HUD_SCENE: PackedScene = preload("res://src/ui/hud.tscn")
 
@@ -304,6 +306,12 @@ const DIALOG_ERROR: StringName = &"error"
 const DIALOG_TUTORIAL: StringName = &"tutorial"
 
 const KIND_NAMES: Array[String] = ["empty", "wall", "source", "collector"]
+## The word that floats over an operator under reduced motion (spec 14.5),
+## by its event's kind (GameTypes.KIND_*); translated where it is shown.
+const ACTION_WORDS: Dictionary = {
+	&"pass": "pass", &"merge": "merge", &"shatter": "shatter", &"refine": "refine",
+	&"collapse": "collapse", &"duplicate": "duplicate", &"fragment": "fragment",
+}
 
 ## The session being played (null when the level failed to load).
 var session: GameSession = null
@@ -420,6 +428,11 @@ var _dialog_mode: StringName = DIALOG_NONE
 # every turn), cells: Array[Vector2i], kind: String, text: String}.
 var _mistakes: Array[Dictionary] = []
 var _mistakes_level: int = 0
+# The attempt record the markers came from and the language their notes are
+# written in (spec 15.22): a board opened in another language analyses the
+# record again, so the notes follow the language.
+var _mistakes_record: Dictionary = {}
+var _mistakes_language: String = ""
 var _show_mistakes: bool = true
 
 ## True while a visual hint is drawn (spec 15.17). The WavePacer holds the
@@ -476,6 +489,11 @@ var _key_select: String = "1 to 4"
 ##   mistakes: Array       optional, AttemptAnalysis markers of the last
 ##                         attempt ({turn, cells: [[x, y]...], kind, text});
 ##                         the board marks those cells (spec 15.11)
+##   mistakes_record: Dictionary   optional, the attempt record the markers
+##                         came from (GameSession.get_attempt_record()), and
+##   mistakes_language: String     the language their texts are written in;
+##                         when it is not the active language, the board
+##                         analyses the record again for new notes (15.22)
 func setup(params: Dictionary) -> void:
 	var number: Variant = params.get("level_number", 1)
 	if number is int or number is float:
@@ -486,10 +504,18 @@ func setup(params: Dictionary) -> void:
 	var marks: Variant = params.get("mistakes", _resume.get("mistakes", []))
 	_mistakes = clean_mistakes(marks)
 	_mistakes_level = level_number
+	var record: Variant = params.get("mistakes_record", _resume.get("mistakes_record", {}))
+	_mistakes_record = (record as Dictionary).duplicate(true) if record is Dictionary else {}
+	_mistakes_language = str(params.get("mistakes_language", _resume.get("mistakes_language", "")))
 	_show_mistakes = bool(_resume.get("mistakes_shown", true))
 
 
 func _ready() -> void:
+	# Right-to-left languages (spec 15.22) do not mirror the board: the grid
+	# stays left and the HUD rail right. The HUD's own content, the banner,
+	# the flash, the Dialog panel and the tutorial's panel follow the
+	# language (hud.gd, tutorial_player.gd).
+	layout_direction = Control.LAYOUT_DIRECTION_LTR
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	focus_mode = Control.FOCUS_NONE
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -503,6 +529,7 @@ func _ready() -> void:
 	ThemePalette.connect_changed(_on_setting_changed)
 	_bindings = KeyBindings.active()
 	_bindings.changed.connect(_on_key_bindings_changed)
+	(KeyHints.shared() as KeyHints).changed.connect(_on_key_hints_changed)
 	_refresh_key_texts()
 	var events: GameEventsScript = _events()
 	if events != null:
@@ -516,6 +543,9 @@ func _exit_tree() -> void:
 	ThemePalette.disconnect_changed(_on_setting_changed)
 	if _bindings != null and _bindings.changed.is_connected(_on_key_bindings_changed):
 		_bindings.changed.disconnect(_on_key_bindings_changed)
+	var hints: KeyHints = KeyHints.shared() as KeyHints
+	if hints.changed.is_connected(_on_key_hints_changed):
+		hints.changed.disconnect(_on_key_hints_changed)
 	var events: GameEventsScript = _events()
 	if events != null:
 		if events.current_board == self:
@@ -551,7 +581,7 @@ func handle_back() -> bool:
 		_close_dialog()
 		return true
 	if hide_hint():
-		_announce("Hint hidden.")
+		_announce(I18n.t("Hint hidden."))
 		_focus_cursor()
 		return true
 	if _replaying:
@@ -568,8 +598,8 @@ func handle_back() -> bool:
 		_armed = -1
 		_selected = NO_CELL
 		_refresh_selection()
-		_set_status(_plan_status())
-		_announce("Selection cleared.")
+		_set_plan_status()
+		_announce(I18n.t("Selection cleared."))
 		return true
 	return false
 
@@ -591,6 +621,7 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 	if n != _mistakes_level:
 		# The markers belong to one level.
 		_mistakes.clear()
+		_mistakes_record = {}
 	level_number = n
 	level = null
 
@@ -613,6 +644,7 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 	level = loaded
 	session = new_session
 	_grid_size = level.grid_size
+	_retranslate_mistakes()
 	_build_grid()
 	var resumed: bool = _restore(resume)
 	if _stamina == null:
@@ -643,14 +675,16 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 	_link_tab_order()
 	_mark_preview_dirty()
 	_update_all_cell_a11y()
-	accessibility_name = "Game board, level %d: %s" % [level.number, level.name]
+	var level_name: String = I18n.t_data(level.name)
+	accessibility_name = I18n.t("Game board, level %d: %s") % [level.number, level_name]
 	accessibility_description = _board_description()
-	_set_status(_plan_status())
-	_announce("Level %d: %s. Wave %d of %d." % [level.number, level.name, session.turn_index + 1, session.turns_total])
+	_set_plan_status()
+	_announce(I18n.t("Level %d: %s. Wave %d of %d.") % [level.number, level_name, session.turn_index + 1, session.turns_total])
 	if show_intro and not resumed and open_tutorial():
 		pass
 	elif show_intro and not resumed and not level.intro.strip_edges().is_empty():
-		_show_dialog(DIALOG_INTRO, "Level %d: %s" % [level.number, level.name], KeyBindings.active().expand(level.intro), "Start", level.intro.strip_edges())
+		var intro: String = I18n.t_data(level.intro)
+		_show_dialog(DIALOG_INTRO, I18n.t("Level %d: %s") % [level.number, level_name], KeyBindings.active().expand(intro), I18n.t("Start"), intro.strip_edges())
 	else:
 		_focus_cursor()
 	return true
@@ -723,13 +757,13 @@ func start_pulse() -> bool:
 	# Stamina comes back for a wave further than any of this level before in
 	# this launch (spec 15.19); it is said with the wave's result.
 	if _stamina.note_wave_resolved(session.turn_index):
-		_stamina_note = "Stamina back: %s." % _stamina.count_text()
+		_stamina_note = I18n.t("Stamina back: %s.") % _stamina.count_text()
 	var events: GameEventsScript = _events()
 	if events != null:
 		events.pulse_started.emit(turn)
 	_pacer.pulse_started()
-	_announce("Pulse started. Wave %d of %d. %d particle%s enter the grid." % [
-		turn + 1, session.turns_total, emitted, "" if emitted == 1 else "s"])
+	_announce(I18n.tn("Pulse started. Wave %d of %d. %d particle enter the grid.", "Pulse started. Wave %d of %d. %d particles enter the grid.", emitted) % [
+		turn + 1, session.turns_total, emitted])
 	_begin_replay(result)
 	_refresh_rewind()
 	return true
@@ -819,9 +853,9 @@ func play_solution_step() -> bool:
 	var ok: bool = session.apply_actions(session.solution_actions_for_current_turn())
 	refresh_from_session()
 	if ok:
-		_set_status(_plan_status())
+		_set_plan_status()
 	else:
-		_set_status("Solution step failed: %s" % session.last_action_error, true)
+		_set_status(I18n.t("Solution step failed: %s") % session.last_action_error, true)
 	return ok
 
 
@@ -946,14 +980,14 @@ func arm_operator(op_type: int) -> void:
 	if op_type < 0 or op_type >= GameTypes.OP_TYPE_COUNT or op_type == _armed:
 		_armed = -1
 		_refresh_selection()
-		_set_status(_plan_status())
+		_set_plan_status()
 		if op_type >= 0:
-			_announce("Nothing armed.")
+			_announce(I18n.t("Nothing armed."))
 		return
 	if not session.ignore_stock and session.stock_remaining(op_type) <= 0:
-		var problem: String = "No %s left in stock." % GameTypes.op_name(op_type)
+		var problem: String = I18n.t("No %s left in stock.") % GameTypes.op_name(op_type)
 		if session.grid.stock_total(op_type) <= 0:
-			problem = "%s is not available on this level." % GameTypes.op_name(op_type)
+			problem = I18n.t("%s is not available on this level.") % GameTypes.op_name(op_type)
 		_set_status(problem, true)
 		_announce(problem)
 		_hud.operator_tray.set_armed(_armed)
@@ -961,9 +995,9 @@ func arm_operator(op_type: int) -> void:
 	_armed = op_type
 	_selected = NO_CELL
 	_refresh_selection()
-	_set_status(_plan_status())
-	_announce("%s armed, facing %s. %d left." % [
-		GameTypes.op_name(op_type), GameTypes.dir_name(_place_dir), session.stock_remaining(op_type)])
+	_set_plan_status()
+	_announce(I18n.t("%s armed, facing %s. %d left.") % [
+		GameTypes.op_name(op_type), GameTypes.dir_word(_place_dir), session.stock_remaining(op_type)])
 
 
 ## The armed operator type, or -1.
@@ -988,7 +1022,7 @@ func place_operator_at(pos: Vector2i, op_type: int = -1, dir: Vector2i = Vector2
 	if type < 0:
 		return false
 	if not session.place_operator(type, pos, facing):
-		_reject(pos, "Cannot place %s: %s." % [GameTypes.op_name(type), session.placement_problem(type, pos)])
+		_reject(pos, I18n.t("Cannot place %s: %s.") % [GameTypes.op_name(type), session.placement_problem(type, pos)])
 		return false
 	_selected = pos
 	var left: int = session.stock_remaining(type)
@@ -1001,9 +1035,12 @@ func place_operator_at(pos: Vector2i, op_type: int = -1, dir: Vector2i = Vector2
 	var events: GameEventsScript = _events()
 	if events != null:
 		events.operator_placed.emit(type, pos)
-	var text: String = "%s placed on %s, facing %s. %d left." % [
-		GameTypes.op_name(type), _where(pos), GameTypes.dir_name(facing), maxi(0, left)]
-	_set_status(text + " Tap it%s to rotate." % _or_press(_key_rotate))
+	var text: String = I18n.t("%s placed on %s, facing %s. %d left.") % [
+		GameTypes.op_name(type), _where(pos), GameTypes.dir_word(facing), maxi(0, left)]
+	var rotate_key: String = _shown_key(_key_rotate)
+	var tap: String = I18n.t("Tap it to rotate.") if rotate_key.is_empty() else I18n.t("Tap it or press %s to rotate.") % rotate_key
+	var tap_spoken: String = I18n.t("Tap it to rotate.") if _key_rotate.is_empty() else I18n.t("Tap it or press %s to rotate.") % _key_rotate
+	_set_status(text + " " + tap, false, text + " " + tap_spoken)
 	_announce(text)
 	return true
 
@@ -1019,7 +1056,7 @@ func rotate_operator_at(pos: Vector2i) -> bool:
 	var events: GameEventsScript = _events()
 	if events != null:
 		events.operator_rotated.emit(pos)
-	var text: String = "%s on %s now faces %s." % [op.get_display_name(), _where(pos), GameTypes.dir_name(op.dir)]
+	var text: String = I18n.t("%s on %s now faces %s.") % [op.get_display_name(), _where(pos), GameTypes.dir_word(op.dir)]
 	_set_status(text)
 	_announce(text)
 	return true
@@ -1041,7 +1078,7 @@ func remove_operator_at(pos: Vector2i) -> bool:
 	var events: GameEventsScript = _events()
 	if events != null:
 		events.operator_removed.emit(pos)
-	var text: String = "%s removed from %s. %d in stock." % [
+	var text: String = I18n.t("%s removed from %s. %d in stock.") % [
 		GameTypes.op_name(type), _where(pos), maxi(0, session.stock_remaining(type))]
 	_set_status(text)
 	_announce(text)
@@ -1060,14 +1097,14 @@ func move_operator_to(from: Vector2i, to: Vector2i) -> bool:
 	if from == to:
 		return true
 	if not session.move_operator(from, to):
-		_reject(to, "Cannot move %s there: %s." % [GameTypes.op_name(type), _block_reason(to)])
+		_reject(to, I18n.t("Cannot move %s there: %s.") % [GameTypes.op_name(type), _block_reason(to)])
 		return false
 	_selected = to
 	_refresh_selection()
 	var events: GameEventsScript = _events()
 	if events != null:
 		events.operator_placed.emit(type, to)
-	var text: String = "%s moved to %s." % [GameTypes.op_name(type), _where(to)]
+	var text: String = I18n.t("%s moved to %s.") % [GameTypes.op_name(type), _where(to)]
 	_set_status(text)
 	_announce(text)
 	return true
@@ -1107,7 +1144,7 @@ func show_hint() -> int:
 	if tier == HintPlanner.TIER_NONE:
 		_hint_plan = {}
 		_set_hint_tier(HintPlanner.TIER_NONE)
-		_announce("No hint for this turn.")
+		_announce(I18n.t("No hint for this turn."))
 		return tier
 	session.note_hint_used()
 	if tier != HintPlanner.TIER_SOLVED and tier != HintPlanner.TIER_LOST:
@@ -1162,7 +1199,7 @@ func get_resume_state() -> Dictionary:
 		return {}
 	var state: Dictionary = {"level_number": level_number, "turns": _history.duplicate(true), "current": _layout_snapshot()}
 	if not _mistakes.is_empty():
-		state["mistakes"] = _mistakes_as_data()
+		_add_mistakes_data(state)
 		state["mistakes_shown"] = _show_mistakes
 	state["timing"] = _pacer.resume_data()
 	# The hint state of every fired wave and of the wave being planned, so a
@@ -1220,8 +1257,8 @@ func rewind(to_first: bool = false) -> bool:
 	var target: int = 0 if to_first else session.turn_index - 1
 	var fresh: GameSession = _rebuild_session(target)
 	if fresh == null:
-		_set_status("Rewind failed: the earlier waves could not be played again.", true)
-		_announce("Rewind failed. Nothing was changed.")
+		_set_status(I18n.t("Rewind failed: the earlier waves could not be played again."), true)
+		_announce(I18n.t("Rewind failed. Nothing was changed."))
 		return false
 	if not _stamina.spend(to_first, session.turn_index):
 		return false
@@ -1266,7 +1303,7 @@ func rewind(to_first: bool = false) -> bool:
 	_path_layer.queue_redraw()
 	_overlay.queue_redraw()
 	_refresh_rewind(true)
-	var text: String = "Rewound to wave %d of %d. %s" % [session.turn_index + 1, session.turns_total, _stamina.spoken()]
+	var text: String = I18n.t("Rewound to wave %d of %d. %s") % [session.turn_index + 1, session.turns_total, _stamina.spoken()]
 	_set_status(text)
 	_announce(text)
 	if events != null:
@@ -1415,6 +1452,7 @@ func _build_ui() -> void:
 	add_child(_banner_holder)
 	_banner = PanelContainer.new()
 	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_banner.layout_direction = Control.LAYOUT_DIRECTION_APPLICATION_LOCALE
 	_banner.add_theme_stylebox_override(&"panel", UiStyle.panel_box(&"note"))
 	_banner_holder.add_child(_banner)
 	_banner_label = ThemePalette.make_label("", 20)
@@ -1430,6 +1468,7 @@ func _build_ui() -> void:
 	_flash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_flash_label = ThemePalette.make_label("", 60)
 	_flash_label.name = "FlashLabel"
+	_flash_label.layout_direction = Control.LAYOUT_DIRECTION_APPLICATION_LOCALE
 	_flash_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_flash_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_flash_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -1456,6 +1495,8 @@ func _build_ui() -> void:
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_dialog_panel = PanelContainer.new()
 	_dialog_panel.name = "Panel"
+	# Text panels follow the language (the board itself is pinned LTR).
+	_dialog_panel.layout_direction = Control.LAYOUT_DIRECTION_APPLICATION_LOCALE
 	ThemePalette.style_panel(_dialog_panel)
 	center.add_child(_dialog_panel)
 	var column: VBoxContainer = VBoxContainer.new()
@@ -1473,7 +1514,7 @@ func _build_ui() -> void:
 	_dialog_caps = Keycap.make_rich_label(18)
 	_dialog_caps.name = "TextCaps"
 	column.add_child(_dialog_caps)
-	_dialog_button = ThemePalette.make_button("OK", "", "", 20, ThemePalette.good())
+	_dialog_button = ThemePalette.make_button(I18n.t("OK"), "", "", 20, ThemePalette.good())
 	_dialog_button.name = "Button"
 	_dialog_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_dialog_button.custom_minimum_size = Vector2(180.0, 52.0)
@@ -1489,7 +1530,7 @@ func _build_ui() -> void:
 	column.add_child(_dialog_button)
 	# Only on the Hint panel of a level that has a tutorial (_show_dialog()).
 	_dialog_tutorial_button = ThemePalette.make_button(
-		"Show tutorial", "Show the tutorial again", "Opens the animated tutorial of this level.", 16)
+		I18n.t("Show tutorial"), I18n.t("Show the tutorial again"), I18n.t("Opens the animated tutorial of this level."), 16)
 	_dialog_tutorial_button.name = "TutorialButton"
 	_dialog_tutorial_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_dialog_tutorial_button.visible = false
@@ -1785,9 +1826,18 @@ func _announce(text: String) -> void:
 		events.announce.emit(text)
 
 
-func _set_status(text: String, is_error: bool = false) -> void:
+## `spoken`: what screen readers hear for the line when it differs from
+## `text` (the written form leaves key names out while key hints are hidden,
+## spec 15.23; the spoken form keeps them). "" = the same as `text`.
+func _set_status(text: String, is_error: bool = false, spoken: String = "") -> void:
 	if _hud != null:
-		_hud.set_status(text, is_error)
+		_hud.set_status(text, is_error, spoken)
+
+
+## The status line says what to do next (_plan_status): written without key
+## names while key hints are hidden, spoken with them.
+func _set_plan_status() -> void:
+	_set_status(_plan_status(), false, _plan_status(false))
 
 
 func _can_edit() -> bool:
@@ -1797,7 +1847,7 @@ func _can_edit() -> bool:
 
 
 func _where(pos: Vector2i) -> String:
-	return "row %d, column %d" % [pos.y + 1, pos.x + 1]
+	return I18n.t("row %d, column %d") % [pos.y + 1, pos.x + 1]
 
 
 func _release_session() -> void:
@@ -2061,17 +2111,17 @@ func _restore(resume: Dictionary) -> bool:
 
 func _block_reason(pos: Vector2i) -> String:
 	if not session.grid.in_bounds(pos):
-		return "outside the grid"
+		return I18n.t("outside the grid")
 	if session.grid.has_operator(pos):
-		return "cell already holds an operator"
+		return I18n.t("cell already holds an operator")
 	match session.grid.cell_kind(pos):
 		GameTypes.CellKind.WALL:
-			return "cell is a wall"
+			return I18n.t("cell is a wall")
 		GameTypes.CellKind.SOURCE:
-			return "cell is a source"
+			return I18n.t("cell is a source")
 		GameTypes.CellKind.COLLECTOR:
-			return "cell is a collector"
-	return "cell is not free"
+			return I18n.t("cell is a collector")
+	return I18n.t("cell is not free")
 
 
 func _reject(pos: Vector2i, message: String) -> void:
@@ -2085,32 +2135,58 @@ func _reject(pos: Vector2i, message: String) -> void:
 	_announce(message)
 
 
-func _plan_status() -> String:
+## What to do next, for the status line. `written`: the status line names
+## keys only while key hints show (spec 15.23; on a touch phone it reads as
+## if the keys were unbound); false for the spoken form, which keeps them.
+func _plan_status(written: bool = true) -> String:
 	if session == null:
 		return ""
+	var rotate_key: String = _shown_key(_key_rotate) if written else _key_rotate
+	var remove_key: String = _shown_key(_key_remove) if written else _key_remove
+	var select_key: String = _shown_key(_key_select) if written else _key_select
 	if _armed >= 0:
-		var turns: String = "" if _key_rotate.is_empty() else " (%s turns it)" % _key_rotate
-		return "%s armed, facing %s. Tap an empty cell to place it%s." % [
-			GameTypes.op_name(_armed), GameTypes.dir_name(_place_dir), turns]
+		var op_name: String = GameTypes.op_name(_armed)
+		var facing: String = GameTypes.dir_word(_place_dir)
+		if rotate_key.is_empty():
+			return I18n.t("%s armed, facing %s. Tap an empty cell to place it.") % [op_name, facing]
+		return I18n.t("%s armed, facing %s. Tap an empty cell to place it (%s turns it).") % [op_name, facing, rotate_key]
 	if _selected != NO_CELL:
 		var op: OperatorBase = session.get_operator(_selected)
 		if op != null:
-			var removes: String = "" if _key_remove.is_empty() else ", %s to remove" % _key_remove
-			return "%s selected. Tap it again%s to rotate, drag to move%s." % [
-				op.get_display_name(), _or_press(_key_rotate), removes]
+			var display: String = op.get_display_name()
+			if rotate_key.is_empty() and remove_key.is_empty():
+				return I18n.t("%s selected. Tap it again to rotate, drag to move.") % display
+			if remove_key.is_empty():
+				return I18n.t("%s selected. Tap it again or press %s to rotate, drag to move.") % [display, rotate_key]
+			if rotate_key.is_empty():
+				return I18n.t("%s selected. Tap it again to rotate, drag to move, %s to remove.") % [display, remove_key]
+			return I18n.t("%s selected. Tap it again or press %s to rotate, drag to move, %s to remove.") % [
+				display, rotate_key, remove_key]
 	if session.operators_unused() > 0:
-		var keys: String = "" if _key_select.is_empty() else " (keys %s)" % _key_select
-		return "Pick an operator%s, place it, then press Pulse." % keys
-	return "Press Pulse to send this wave."
-
-
-## " or press R" for a key name, "" for an action without a key.
-static func _or_press(key: String) -> String:
-	return "" if key.is_empty() else " or press %s" % key
+		if select_key.is_empty():
+			return I18n.t("Pick an operator, place it, then press Pulse.")
+		return I18n.t("Pick an operator (keys %s), place it, then press Pulse.") % select_key
+	return I18n.t("Press Pulse to send this wave.")
 
 
 func _board_description() -> String:
-	return "%d columns by %d rows. %s move between cells." % [_grid_size.x, _grid_size.y, KeyBindings.active().move_keys_text()]
+	return I18n.t("%s by %s. %s move between cells.") % [
+		I18n.tn("%d column", "%d columns", _grid_size.x) % _grid_size.x,
+		I18n.tn("%d row", "%d rows", _grid_size.y) % _grid_size.y,
+		KeyBindings.active().move_keys_text()]
+
+
+## `key` while key hints show, "" while they are hidden (a touch phone with
+## no key pressed yet, KeyHints, spec 15.23): for the written status texts,
+## which then use their no-key form. Spoken texts keep the key.
+func _shown_key(key: String) -> String:
+	return key if Keycap.hints_shown() else ""
+
+
+## Key hints came back (a key pressed on a touch phone): rewrite them.
+func _on_key_hints_changed() -> void:
+	_on_key_bindings_changed(&"")
+	_fill_dialog_caps()
 
 
 ## Reads the key names the hints use from the current bindings.
@@ -2133,7 +2209,7 @@ func _on_key_bindings_changed(_action: StringName) -> void:
 	accessibility_description = _board_description()
 	_update_all_cell_a11y()
 	if _can_edit():
-		_set_status(_plan_status())
+		_set_plan_status()
 
 
 # ----------------------------------------------------------------------------
@@ -2222,7 +2298,7 @@ func _refresh_zones(delivered: PackedInt32Array) -> void:
 func _refresh_turn_info() -> void:
 	# The turn itself is the HUD's WaveIndicator, which the WavePacer drives.
 	if session.is_finished:
-		_hud.wave_preview.set_wave([], "Waves", "No more waves.")
+		_hud.wave_preview.set_wave([], I18n.t("Waves"), I18n.t("No more waves."))
 	else:
 		_hud.wave_preview.set_wave(session.get_wave_preview())
 	_hud.set_required_combos(level.required_combos, session.combo_ids_triggered)
@@ -2241,7 +2317,7 @@ func _refresh_hud() -> void:
 	var levels: LevelsScript = _levels()
 	if levels != null:
 		world_name = levels.world_name(level.world)
-	_hud.set_level_title(level.number, level.name, world_name)
+	_hud.set_level_title(level.number, I18n.t_data(level.name), world_name)
 	_hud.score_display.set_thresholds(level.star_2, level.star_3)
 	_hud.score_display.set_score(session.score, false)
 	_hud.score_display.set_multiplier(1)
@@ -2283,9 +2359,10 @@ func _update_cell_a11y(pos: Vector2i) -> void:
 			var others: PackedStringArray = PackedStringArray()
 			for index: int in range(1, particles.size()):
 				others.append(particles[index].describe())
-			description = "%d particles on this cell; also %s. " % [particles.size(), ", ".join(others)]
+			description = I18n.tn("%d particle on this cell; also %s.", "%d particles on this cell; also %s.", particles.size()) % [
+				particles.size(), ", ".join(others)] + " "
 		if op != null:
-			description += "%s, operator facing %s." % [Names.spoken(op.type), GameTypes.dir_name(op.dir)]
+			description += I18n.t("%s, operator facing %s.") % [Names.spoken(op.type), GameTypes.dir_word(op.dir)]
 		else:
 			description += "%s." % cell.describe_kind()
 			# A source or collector still says what it does (collector
@@ -2294,26 +2371,28 @@ func _update_cell_a11y(pos: Vector2i) -> void:
 			if not role.is_empty():
 				description += " " + role
 	elif op != null:
-		name_text = "%s, operator, %s" % [Names.spoken(op.type), cell.where()]
-		description = "Facing %s. " % GameTypes.dir_name(op.dir)
+		name_text = I18n.t("%s, operator, %s") % [Names.spoken(op.type), cell.where()]
+		description = I18n.t("Facing %s.") % GameTypes.dir_word(op.dir) + " "
 		if pos == _selected:
-			description += "Selected. "
-		description += "%s selects it" % _key_accept
-		if not _key_rotate.is_empty():
-			description += ", %s rotates it" % _key_rotate
-		if not _key_remove.is_empty():
-			description += ", %s removes it" % _key_remove
-		description += "."
+			description += I18n.t("Selected.") + " "
+		if _key_rotate.is_empty() and _key_remove.is_empty():
+			description += I18n.t("%s selects it.") % _key_accept
+		elif _key_remove.is_empty():
+			description += I18n.t("%s selects it, %s rotates it.") % [_key_accept, _key_rotate]
+		elif _key_rotate.is_empty():
+			description += I18n.t("%s selects it, %s removes it.") % [_key_accept, _key_remove]
+		else:
+			description += I18n.t("%s selects it, %s rotates it, %s removes it.") % [_key_accept, _key_rotate, _key_remove]
 	else:
 		name_text = "%s, %s" % [cell.describe_kind(), cell.where()]
 		description = cell.describe_role()
 		if cell.kind == GameTypes.CellKind.EMPTY:
 			if _armed >= 0:
-				description = "Press %s to place the %s facing %s." % [_key_accept, GameTypes.op_name(_armed), GameTypes.dir_name(_place_dir)]
+				description = I18n.t("Press %s to place the %s facing %s.") % [_key_accept, GameTypes.op_name(_armed), GameTypes.dir_word(_place_dir)]
 			elif _key_select.is_empty():
-				description = "Choose an operator in the tray, then press %s to place it here." % _key_accept
+				description = I18n.t("Choose an operator in the tray, then press %s to place it here.") % _key_accept
 			else:
-				description = "Press %s to arm an operator, then %s to place it here." % [_key_select, _key_accept]
+				description = I18n.t("Press %s to arm an operator, then %s to place it here.") % [_key_select, _key_accept]
 	var notes: String = _mistake_notes(pos)
 	if not notes.is_empty():
 		description = (description + " " + notes).strip_edges()
@@ -2349,8 +2428,8 @@ func _activate_cell(pos: Vector2i) -> void:
 		else:
 			_selected = pos
 			_refresh_selection()
-			_set_status(_plan_status())
-			_announce("%s selected, facing %s." % [op.get_display_name(), GameTypes.dir_name(op.dir)])
+			_set_plan_status()
+			_announce(I18n.t("%s selected, facing %s.") % [op.get_display_name(), GameTypes.dir_word(op.dir)])
 		return
 	if _armed >= 0:
 		place_operator_at(pos)
@@ -2373,10 +2452,10 @@ func _rotate_target() -> void:
 		_place_dir = GameTypes.rotate_cw(_place_dir)
 		_overlay.queue_redraw()
 		_update_cell_a11y(_cursor)
-		_set_status(_plan_status())
-		_announce("%s will face %s." % [GameTypes.op_name(_armed), GameTypes.dir_name(_place_dir)])
+		_set_plan_status()
+		_announce(I18n.t("%s will face %s.") % [GameTypes.op_name(_armed), GameTypes.dir_word(_place_dir)])
 	else:
-		_set_status("Select an operator to rotate it.", true)
+		_set_status(I18n.t("Select an operator to rotate it."), true)
 
 
 func _remove_target() -> void:
@@ -2386,7 +2465,7 @@ func _remove_target() -> void:
 	if target != NO_CELL:
 		remove_operator_at(target)
 	else:
-		_set_status("Select an operator to remove it.", true)
+		_set_status(I18n.t("Select an operator to remove it."), true)
 
 
 func _focus_cursor() -> void:
@@ -2496,6 +2575,37 @@ func _go_menu() -> void:
 	var events: GameEventsScript = _events()
 	if events != null:
 		events.navigate.emit(&"level_select", {"level_number": level_number})
+
+
+## Main reopens the board with these params when the language changes
+## (spec 15.22): the level and, mid-level, the resume state, as for Settings
+## (the mistake markers of "Retry and show my mistakes" stay too, and their
+## notes are written again in the new language). Once the level has ended
+## (a change during the last replay, which is finished first, or during the
+## end banner) the attempt is already recorded, so the params lead on to
+## the result screen instead: {"screen": &"level_complete", "params": ...}.
+func reload_params() -> Dictionary:
+	if _replaying:
+		skip_replay()
+	if session != null and (session.is_finished or _ending):
+		_begin_ending()
+		_navigated = true
+		_end_left = 0.0
+		return {"screen": &"level_complete", "params": _level_complete_params()}
+	var params: Dictionary = {"level_number": level_number}
+	if not _mistakes.is_empty():
+		_add_mistakes_data(params)
+	if session != null:
+		params["resume"] = get_resume_state()
+	return params
+
+
+## Puts the focus on the HUD's language button (after a language change).
+func focus_language_picker() -> void:
+	if _hud != null and _hud.language_picker != null:
+		var target: Control = _hud.language_picker.focus_target()
+		if target != null and target.is_inside_tree():
+			target.grab_focus()
 
 
 func _go_settings() -> void:
@@ -2735,7 +2845,7 @@ func _pointer_release(local: Vector2, canceled: bool) -> void:
 		if not canceled and target != NO_CELL and target != from:
 			move_operator_to(from, target)
 		elif not canceled and target == NO_CELL:
-			_set_status("Drop the operator on an empty cell to move it.", true)
+			_set_status(I18n.t("Drop the operator on an empty cell to move it."), true)
 	elif not canceled and not _long_press_done and from != NO_CELL:
 		if _cell_at_local(local) == from:
 			_activate_cell(from)
@@ -2752,7 +2862,7 @@ func _pointer_secondary(local: Vector2) -> void:
 		_armed = -1
 		_selected = NO_CELL
 		_refresh_selection()
-		_set_status(_plan_status())
+		_set_plan_status()
 
 
 func _long_press(cell: Vector2i) -> void:
@@ -2847,8 +2957,8 @@ func _on_tutorial_closed() -> void:
 	_refresh_selection()
 	_focus_cursor()
 	if session != null and not session.is_finished:
-		_set_status(_plan_status())
-		_announce("Tutorial closed. %s" % _plan_status())
+		_set_plan_status()
+		_announce(I18n.t("Tutorial closed. %s") % _plan_status(false))
 
 
 func _on_dialog_tutorial_pressed() -> void:
@@ -2860,7 +2970,7 @@ func _on_dialog_tutorial_pressed() -> void:
 func _show_load_error(n: int) -> void:
 	_grid_size = Vector2i.ZERO
 	if _hud != null:
-		_hud.set_level_title(n, "not available")
+		_hud.set_level_title(n, I18n.t("not available"))
 		_hud.set_required_combos([], [])
 		_hud.score_display.set_thresholds(0, 0)
 		_hud.score_display.set_score(0, false)
@@ -2874,9 +2984,9 @@ func _show_load_error(n: int) -> void:
 		_hud.set_mode(Hud.MODE_LOCKED)
 		_hud.set_entropy_visible(false)
 		_backdrop.configure(null)
-		_hud.set_status("Level %d could not be loaded." % n, true)
-	var body: String = "Level %d could not be loaded. Its file is missing or contains errors." % n
-	_show_dialog(DIALOG_ERROR, "Level not available", body, "Back to level select")
+		_hud.set_status(I18n.t("Level %d could not be loaded.") % n, true)
+	var body: String = I18n.t("Level %d could not be loaded. Its file is missing or contains errors.") % n
+	_show_dialog(DIALOG_ERROR, I18n.t("Level not available"), body, I18n.t("Back to level select"))
 	_announce(body)
 
 
@@ -3126,7 +3236,7 @@ func _begin_replay(result: TurnResult) -> void:
 	_hud.set_mode(Hud.MODE_REPLAY)
 	_hud.score_display.set_multiplier(1)
 	_hud.score_display.set_gain_text("")
-	_hud.wave_preview.set_wave(_spawned_wave(result), "This wave")
+	_hud.wave_preview.set_wave(_spawned_wave(result), I18n.t("This wave"))
 	_banner_left = 0.0
 	_banner_holder.visible = false
 	_particle_layer.clear(true)
@@ -3201,7 +3311,7 @@ func _start_step(index: int) -> void:
 	_replay_moves.clear()
 	var step: Array = _replay_result.steps[index]
 	if not _replay_instant:
-		_set_status("Cascade step %d of %d." % [index, maxi(1, _replay_result.step_count)] if index > 0 else "Particles enter the grid.")
+		_set_status(I18n.t("Cascade step %d of %d.") % [index, maxi(1, _replay_result.step_count)] if index > 0 else I18n.t("Particles enter the grid."))
 
 	# Everything moves first. Particles heading for the same cell fan out.
 	var heading: Dictionary[Vector2i, int] = {}
@@ -3342,7 +3452,7 @@ func _show_lost(event: Dictionary, show: bool) -> void:
 	if not show:
 		return
 	if _reduced():
-		_float_text(at, "lost", ThemePalette.danger(), 0.6)
+		_float_text(at, I18n.t("lost"), ThemePalette.danger(), 0.6)
 	else:
 		_effect(ParticleSpawner.EFFECT_LOST, at, ThemePalette.danger(), 0.6)
 	if reason == &"rejected" or reason == &"wall":
@@ -3402,7 +3512,8 @@ func _show_operate(event: Dictionary, show: bool) -> void:
 	if _reduced() and acted:
 		# Text labels instead of effects (spec 14.5).
 		var dominant: StringName = event["kind"]
-		_float_text(at - Vector2(0.0, _cell_size * 0.3), String(dominant), ThemePalette.text(), 0.7)
+		var word: String = I18n.t(ACTION_WORDS[dominant]) if ACTION_WORDS.has(dominant) else String(dominant)
+		_float_text(at - Vector2(0.0, _cell_size * 0.3), word, ThemePalette.text(), 0.7)
 
 
 ## A Divider split (spec 8.2 "Fragment"): crystallize THEN shatter. Per split
@@ -3443,7 +3554,7 @@ func fragment_form_seconds() -> float:
 
 
 func _show_combo(event: Dictionary, show: bool) -> void:
-	var combo_name: String = event["name"]
+	var combo_name: String = GameTypes.combo_title(event)
 	var multiplier: int = event["multiplier"]
 	var bonus: int = event["bonus"]
 	var pos: Vector2i = event["pos"]
@@ -3461,8 +3572,8 @@ func _show_combo(event: Dictionary, show: bool) -> void:
 		ThemePalette.fitted_font_size(_cell_size, 0.34, 0.5))
 	if not _reduced():
 		_effect(ParticleSpawner.EFFECT_RING, _cell_center(pos), UiStyle.color(&"status.warn"), 0.7)
-	_show_banner("COMBO  %s  x%d  +%d" % [combo_name, multiplier, bonus], UiStyle.color(&"status.warn"), 1.6)
-	_announce("Combo: %s, multiplier %d, bonus %d." % [combo_name, multiplier, bonus])
+	_show_banner(I18n.t("COMBO  %s  x%d  +%d") % [combo_name, multiplier, bonus], UiStyle.color(&"status.warn"), 1.6)
+	_announce(I18n.t("Combo: %s, multiplier %d, bonus %d.") % [combo_name, multiplier, bonus])
 
 
 func _update_particle_a11y() -> void:
@@ -3520,29 +3631,32 @@ func _finish_replay() -> void:
 
 	# A turn is a wave (spec 15.14): the banner, the status and the screen
 	# reader all call it "wave", like the HUD's wave readout.
-	var short_text: String = "Wave %d: +%d" % [result.turn + 1, result.score_gained]
+	var short_text: String = I18n.t("Wave %d: +%d") % [result.turn + 1, result.score_gained]
 	if result.multiplier > 1:
-		short_text += "   x%d combo" % result.multiplier
+		short_text += "   " + I18n.t("x%d combo") % result.multiplier
 	if result.perfect:
-		short_text += "   PERFECT WAVE"
-	var spoken: String = "Wave %d of %d finished. %d collected, %d lost. Plus %d points" % [
-		result.turn + 1, session.turns_total, result.collected_count, result.lost_count, result.score_gained]
+		short_text += "   " + I18n.t("PERFECT WAVE")
+	var spoken: String = ""
 	if result.multiplier > 1:
-		spoken += ", combo multiplier %d" % result.multiplier
-	spoken += "."
+		spoken = I18n.tn("Wave %d of %d finished. %d collected, %d lost. Plus %d point, combo multiplier %d.", "Wave %d of %d finished. %d collected, %d lost. Plus %d points, combo multiplier %d.", result.score_gained) % [
+			result.turn + 1, session.turns_total, result.collected_count, result.lost_count, result.score_gained, result.multiplier]
+	else:
+		spoken = I18n.tn("Wave %d of %d finished. %d collected, %d lost. Plus %d point.", "Wave %d of %d finished. %d collected, %d lost. Plus %d points.", result.score_gained) % [
+			result.turn + 1, session.turns_total, result.collected_count, result.lost_count, result.score_gained]
 	if result.perfect:
-		spoken += " Perfect wave."
+		spoken += " " + I18n.t("Perfect wave.")
 	if session.entropy_enabled:
-		spoken += " Chaos %d percent." % roundi(session.chaos)
-	spoken += " Score %d." % session.score
+		spoken += " " + I18n.t("Chaos %d percent.") % roundi(session.chaos)
+	spoken += " " + I18n.t("Score %d.") % session.score
 	var timing: Dictionary = _pacer.replay_finished()
 	spoken = ("%s %s" % [spoken, str(timing.get("spoken", ""))]).strip_edges()
 	# The times without their own "Wave N:" (short_text above names the wave).
 	var time_line: String = str(timing.get("times", ""))
 	# After a hint was used: say when the next wave needs a change (15.17).
-	var nudge: String = _hint_nudge()
-	if not nudge.is_empty():
-		spoken = "%s %s" % [spoken, nudge]
+	var nudge: String = _hint_nudge(true)
+	var nudge_spoken: String = _hint_nudge(false)
+	if not nudge_spoken.is_empty():
+		spoken = "%s %s" % [spoken, nudge_spoken]
 	# Stamina that came back for this wave (spec 15.19).
 	if not _stamina_note.is_empty():
 		spoken = "%s %s" % [spoken, _stamina_note]
@@ -3563,7 +3677,7 @@ func _finish_replay() -> void:
 	session.begin_plan()
 	# The banner shows the wave's result; the status line goes back to what to
 	# do next (or the hint's nudge) instead of repeating it.
-	_enter_plan(nudge)
+	_enter_plan(nudge, nudge_spoken)
 
 
 ## A perfect turn (spec 8.2 "Equilibrium Wave", 15.18): the grid floods with light
@@ -3579,14 +3693,19 @@ func _show_perfect_turn() -> void:
 		_particle_layer.add_effect(ParticleSpawner.EFFECT_CRYSTAL, _cell_center(pos), color, "", 0.9)
 
 
-func _enter_plan(status: String = "") -> void:
+## `status`: the status line instead of _plan_status(); `spoken` its
+## screen-reader form (key names kept, spec 15.23), "" = the same.
+func _enter_plan(status: String = "", spoken: String = "") -> void:
 	_hud.set_mode(Hud.MODE_PLAN)
 	_refresh_turn_info()
 	_refresh_stock()
 	_refresh_selection()
 	_mark_preview_dirty()
 	_update_all_cell_a11y()
-	_set_status(status if not status.is_empty() else _plan_status())
+	if status.is_empty():
+		_set_plan_status()
+	else:
+		_set_status(status, false, spoken)
 	if is_inside_tree() and get_viewport().gui_get_focus_owner() == null:
 		_focus_cursor()
 	if not _mistakes.is_empty():
@@ -3637,25 +3756,25 @@ func _begin_ending() -> void:
 	match session.outcome:
 		GameTypes.OUTCOME_WIN:
 			var perfect_end: bool = session.last_result != null and session.last_result.perfect and session.entropy_enabled
-			_show_flash(Names.EQUILIBRIUM.to_upper() if perfect_end else "LEVEL COMPLETE", ThemePalette.good())
-			spoken = "Level complete. Score %d, %d star%s." % [session.score, session.stars, "" if session.stars == 1 else "s"]
+			_show_flash(Names.EQUILIBRIUM.to_upper() if perfect_end else I18n.t("LEVEL COMPLETE"), ThemePalette.good())
+			spoken = I18n.tn("Level complete. Score %d, %d star.", "Level complete. Score %d, %d stars.", session.stars) % [session.score, session.stars]
 			if is_finale():
 				_crystal.play(CrystalField.MODE_FINALE, _grid_size, _cell_size, ThemePalette.good())
-				spoken += " The grid crystallizes."
+				spoken += " " + I18n.t("The grid crystallizes.")
 		GameTypes.OUTCOME_OVERLOAD:
-			_show_flash(Names.ENDING_OVERLORD.to_upper(), GameTypes.COLOR_OVERLOAD)
+			_show_flash(I18n.t(Names.ENDING_OVERLORD).to_upper(), GameTypes.COLOR_OVERLOAD)
 			if not reduced:
 				_shake_left = SHAKE_SECONDS
-			spoken = "%s at %d percent: chaos rules. Level failed." % [Names.ENDING_OVERLORD, roundi(session.chaos)]
+			spoken = I18n.t("%s at %d percent: chaos rules. Level failed.") % [I18n.t(Names.ENDING_OVERLORD), roundi(session.chaos)]
 		GameTypes.OUTCOME_STASIS:
-			_show_flash(Names.ENDING_BASIS.to_upper(), GameTypes.COLOR_STASIS)
+			_show_flash(I18n.t(Names.ENDING_BASIS).to_upper(), GameTypes.COLOR_STASIS)
 			# Everything greys out.
 			_grid.modulate = Color(0.55, 0.57, 0.62)
 			_operator_layer.modulate = Color(0.55, 0.57, 0.62)
-			spoken = "%s at %d percent chaos: the board is all order. Level failed." % [Names.ENDING_BASIS, roundi(session.chaos)]
+			spoken = I18n.t("%s at %d percent chaos: the board is all order. Level failed.") % [I18n.t(Names.ENDING_BASIS), roundi(session.chaos)]
 		_:
-			_show_flash("INCOMPLETE", ThemePalette.text_dim())
-			spoken = "Level not completed. %s" % _incomplete_reason(summary)
+			_show_flash(I18n.t("INCOMPLETE"), ThemePalette.text_dim())
+			spoken = I18n.t("Level not completed. %s") % _incomplete_reason(summary)
 	_announce(spoken)
 	_end_left = END_SECONDS_REDUCED if reduced else END_SECONDS
 	if _crystal.mode == CrystalField.MODE_FINALE and not reduced:
@@ -3673,18 +3792,22 @@ func _incomplete_reason(summary: Dictionary) -> String:
 				var index: int = data.get("zone_index", 0)
 				var delivered: int = data.get("delivered", 0)
 				var required: int = data.get("required", 0)
-				parts.append("collector %d got %d of %d" % [index + 1, delivered, required])
+				parts.append(I18n.t("collector %d got %d of %d") % [index + 1, delivered, required])
 	var missing: Array = summary.get("missing_required_combos", [])
 	for combo_id: Variant in missing:
 		if combo_id is StringName:
-			parts.append("combo %s was not triggered" % GameTypes.combo_name(combo_id))
+			parts.append(I18n.t("combo %s was not triggered") % GameTypes.combo_name(combo_id))
 	if session.entropy_enabled and not session.entropy.in_equilibrium():
-		parts.append("chaos ended outside the " + Names.EQUILIBRIUM_ZONE)
+		parts.append(I18n.t("chaos ended outside the %s zone") % Names.EQUILIBRIUM)
 	if parts.is_empty():
 		return ""
 	# Only the first letter: String.capitalize() would capitalise every word
-	# and take the hyphens out of a combo's name.
-	var sentence: String = ", ".join(parts)
+	# and take the hyphens out of a combo's name. The clauses are joined by a
+	# template of their own (a noted key, not the one that joins an
+	# operator's spoken name), so a language can choose its own separator.
+	var sentence: String = parts[0]
+	for i: int in range(1, parts.size()):
+		sentence = I18n.t_noted("%s, %s (list of reasons)") % [sentence, parts[i]]
 	return "%s%s." % [sentence.substr(0, 1).to_upper(), sentence.substr(1)]
 
 
@@ -3693,26 +3816,34 @@ func _go_level_complete() -> void:
 		return
 	_navigated = true
 	_end_left = 0.0
+	var events: GameEventsScript = _events()
+	if events != null:
+		events.navigate.emit(&"level_complete", _level_complete_params())
+
+
+## The params of the result screen for the ended session.
+func _level_complete_params() -> Dictionary:
 	var best: int = session.score
 	var saves: SaveScript = _saves()
 	if saves != null:
 		best = saves.get_best_score(level_number)
-	var events: GameEventsScript = _events()
-	if events != null:
-		events.navigate.emit(&"level_complete", {
-			"level_number": level_number,
-			"outcome": session.outcome,
-			"score": session.score,
-			"stars": session.stars,
-			"best_score": best,
-			"summary": session.get_summary(),
-			# The mistakes of this attempt for "What went wrong" (spec 15.11).
-			"analysis": AttemptAnalysis.analyse_session(session),
-			# Planning and replay time per wave (spec 15.14, WaveClock.summary()).
-			"timing": _pacer.summary(),
-			# Rewinds of this attempt (spec 15.19); they change no score.
-			"rewinds_used": get_rewinds_used(),
-		})
+	return {
+		"level_number": level_number,
+		"outcome": session.outcome,
+		"score": session.score,
+		"stars": session.stars,
+		"best_score": best,
+		"summary": session.get_summary(),
+		# The mistakes of this attempt for "What went wrong" (spec 15.11).
+		"analysis": AttemptAnalysis.analyse_session(session),
+		# Planning and replay time per wave (spec 15.14, WaveClock.summary()).
+		"timing": _pacer.summary(),
+		# Rewinds of this attempt (spec 15.19); they change no score.
+		"rewinds_used": get_rewinds_used(),
+		# For "Retry and show my mistakes": the board analyses it again
+		# when the language changes (spec 15.22).
+		"attempt_record": session.get_attempt_record(),
+	}
 
 
 # ----------------------------------------------------------------------------
@@ -3930,7 +4061,7 @@ func _on_mistakes_toggled(shown: bool) -> void:
 	_ui_pressed()
 	_show_mistakes = shown
 	_after_mistakes_changed()
-	_announce("Mistake markers shown." if shown else "Mistake markers hidden.")
+	_announce(I18n.t("Mistake markers shown.") if shown else I18n.t("Mistake markers hidden."))
 
 
 func _after_mistakes_changed() -> void:
@@ -3991,6 +4122,32 @@ func _draw_mistakes(layer: Control) -> void:
 			layer.draw_circle(center, side * 0.5, ThemePalette.panel())
 			var inner: float = side * 0.72
 			MistakePictogram.draw_pictogram(layer, kind, Rect2(center - Vector2(inner, inner) * 0.5, Vector2(inner, inner)), ThemePalette.text())
+
+
+## Puts the markers into navigate params or a resume state, with the attempt
+## record they came from and the language of their notes (spec 15.22).
+func _add_mistakes_data(into: Dictionary) -> void:
+	into["mistakes"] = _mistakes_as_data()
+	if not _mistakes_record.is_empty():
+		into["mistakes_record"] = _mistakes_record.duplicate(true)
+		into["mistakes_language"] = _mistakes_language
+
+
+## Language (spec 15.22): the markers' notes were written when the result
+## screen analysed the attempt. When the board opens in another language and
+## has that attempt's record, it analyses the record again, so the notes
+## follow the language (the cells and kinds come out the same).
+func _retranslate_mistakes() -> void:
+	if _mistakes.is_empty() or _mistakes_record.is_empty() or level == null:
+		return
+	var now: String = String(I18n.language())
+	if _mistakes_language == now:
+		return
+	var markers: Variant = AttemptAnalysis.analyse(level, _mistakes_record).get("markers", [])
+	var fresh: Array[Dictionary] = clean_mistakes(markers)
+	if not fresh.is_empty():
+		_mistakes = fresh
+	_mistakes_language = now
 
 
 func _mistakes_as_data() -> Array:
@@ -4110,7 +4267,7 @@ func _hint_note(pos: Vector2i) -> String:
 func _refresh_hint_note() -> void:
 	var text: String = ""
 	if level != null:
-		text = KeyBindings.active().expand(level.hint.strip_edges())
+		text = KeyBindings.active().expand(I18n.t_data(level.hint).strip_edges())
 	if _hud != null:
 		_hud.set_hint_note(text)
 	if _hint != null:
@@ -4151,7 +4308,7 @@ func _link_hint_tab() -> void:
 func _on_hint_hide_pressed() -> void:
 	_ui_pressed()
 	if hide_hint():
-		_announce("Hint hidden.")
+		_announce(I18n.t("Hint hidden."))
 	_focus_cursor()
 
 
@@ -4170,16 +4327,19 @@ func _on_hint_restart_pressed() -> void:
 ## One sentence for the status line when a new turn starts, the player has
 ## used a hint in this attempt and the board as it stands is not what the
 ## hint would pulse with ("" otherwise): the hints of a level are not over
-## after the first wave, and a pulse hides them.
-func _hint_nudge() -> String:
+## after the first wave, and a pulse hides them. `written`: no key name while
+## key hints are hidden (spec 15.23); false for the spoken form.
+func _hint_nudge(written: bool = true) -> String:
 	if session == null or session.is_finished or session.hints_used <= 0 or session.turn_index <= 0:
 		return ""
 	var plan: Dictionary = HintPlanner.plan(session)
 	var tier: int = HintPlanner.first_tier(plan)
 	var key: String = KeyBindings.label(KeyBindings.HINT)
-	var ask: String = "" if key.is_empty() else " Press %s for the hint." % key
+	if written:
+		key = _shown_key(key)
+	var ask: String = "" if key.is_empty() else " " + I18n.t("Press %s for the hint.") % key
 	if tier == HintPlanner.TIER_LOST:
-		return "The hint knows no way to win from here.%s" % ask
+		return I18n.t("The hint knows no way to win from here.") + ask
 	if tier == HintPlanner.TIER_BROAD or tier == HintPlanner.TIER_CELL:
-		return "This wave needs a new arrangement.%s" % ask
+		return I18n.t("This wave needs a new arrangement.") + ask
 	return ""

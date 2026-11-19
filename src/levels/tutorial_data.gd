@@ -27,10 +27,28 @@ extends RefCounted
 ##   {keys:ACTION}   all keys of that action
 ##   |               splits the caption in two parts; the second part appears
 ##                   when the step's cue happens (see CUES)
+##
+## TOUCH CAPTION (spec 15.23): a step whose caption names a key ("Tap a
+## cell, or {key:ui_accept}") also has "caption_touch", the same sentence
+## without the key ("Tap a cell"). It is shown instead while key hints are
+## hidden (a touch phone with no key pressed yet; KeyHints, src/ui): the
+## player asks for it with shown_words(true). Same markup as the caption,
+## the same number of "|" parts, and no {key:} / {keys:} token (each is an
+## error). A caption with a key token and no caption_touch is a warning.
+## Screen readers keep the caption with its key (plain_caption()). The
+## tutorial tests check what caption_touch names against the demo too.
+##
+## LANGUAGES (spec 15.22): `caption` and `words` are the English source, which
+## is what validation checks (word count, markup). What the player reads and
+## hears is Step.shown_words() / plain_caption(): the caption translated with
+## I18n.t_data() and THEN parsed, so a translation keeps the same tokens. A
+## translation whose markup is broken or has another number of "|" parts is
+## not shown; the English words are.
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const Self := preload("res://src/levels/tutorial_data.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
 ## More steps than this is a warning.
 const MAX_STEPS: int = 8
@@ -88,7 +106,7 @@ const CUES: Array[StringName] = [
 	&"auto", &"start", &"place", &"spawn", &"turn", &"operate", &"collect", &"lost", &"combo", &"end",
 ]
 
-const STEP_KEYS: Array[String] = ["caption", "demo", "point", "cue", "alt"]
+const STEP_KEYS: Array[String] = ["caption", "caption_touch", "demo", "point", "cue", "alt"]
 const DEMO_KEYS: Array[String] = [
 	"grid_size", "sources", "collection_zones", "obstacles", "entropy", "operators", "turns", "pulse",
 ]
@@ -113,13 +131,14 @@ class Word:
 	var segment: int = 0
 
 	## What is drawn for the marked part: `text`, or the key name as it is
-	## bound right now (KeyBindings.NO_KEY_TEXT when the action has no key).
+	## bound right now (KeyBindings.NO_KEY_TEXT, translated, when the action
+	## has no key).
 	func shown_text() -> String:
 		if kind != WORD_KEY:
 			return text
 		var bindings: KeyBindings = KeyBindings.active()
 		var label: String = bindings.describe(action) if all_keys else bindings.label_for(action)
-		return KeyBindings.NO_KEY_TEXT if label.is_empty() else label
+		return I18n.t(KeyBindings.NO_KEY_TEXT) if label.is_empty() else label
 
 	## The whole piece as plain text.
 	func plain() -> String:
@@ -167,6 +186,16 @@ class Step:
 	var cue: StringName = &"auto"
 	## Optional full sentence for screen readers describing the picture.
 	var alt: String = ""
+	## The key-free caption for touch phones ("" = none) and its words, the
+	## English source (TOUCH CAPTION in the header).
+	var caption_touch: String = ""
+	var touch_words: Array[Word] = []
+	## shown_words() of the last translated caption, and the text it was
+	## parsed from; the same for the touch caption.
+	var _shown_source: String = ""
+	var _shown_words: Array[Word] = []
+	var _touch_source: String = ""
+	var _touch_shown: Array[Word] = []
 
 	## KIND_DEMO, KIND_POINT or KIND_TEXT.
 	func kind() -> StringName:
@@ -176,11 +205,57 @@ class Step:
 			return KIND_POINT
 		return KIND_TEXT
 
+	## The words the player is shown: the caption in the active language
+	## (I18n.t_data(caption)), parsed like `words`. `words` itself in English,
+	## and whenever the translation's markup is broken or its number of parts
+	## ("|") differs from the English one. `touch`: the touch caption instead,
+	## when the step has one (key hints hidden, TOUCH CAPTION); a translation
+	## of it that names a key is not shown either.
+	func shown_words(touch: bool = false) -> Array[Word]:
+		if touch and has_touch_caption():
+			var touch_text: String = I18n.t_data(caption_touch)
+			if touch_text == caption_touch:
+				return touch_words
+			if touch_text != _touch_source:
+				_touch_source = touch_text
+				_touch_shown = _translated_words(touch_text, touch_words, true)
+			return _touch_shown
+		var text: String = I18n.t_data(caption)
+		if text == caption:
+			return words
+		if text != _shown_source:
+			_shown_source = text
+			_shown_words = _translated_words(text, words, false)
+		return _shown_words
+
+	## True when the step has a caption for touch phones.
+	func has_touch_caption() -> bool:
+		return not caption_touch.is_empty()
+
+	## True when the caption names a key ({key:} or {keys:}).
+	func names_a_key() -> bool:
+		for word: Word in words:
+			if word.kind == WORD_KEY:
+				return true
+		return false
+
+	func _translated_words(text: String, fallback: Array[Word], key_free: bool) -> Array[Word]:
+		var scratch: Self = Self.new()
+		var probe: Step = Step.new()
+		probe.caption = text
+		scratch._parse_caption(probe, "")
+		if not scratch.errors.is_empty() or probe.segments != segments or probe.words.is_empty():
+			return fallback
+		if key_free and probe.names_a_key():
+			return fallback
+		return probe.words
+
 	## The caption as one plain sentence (markup removed, key names filled
-	## in), ending with a full stop: what a screen reader is given.
+	## in), ending with a full stop: what a screen reader is given. In the
+	## active language (shown_words()).
 	func plain_caption() -> String:
 		var parts: PackedStringArray = PackedStringArray()
-		for word: Word in words:
+		for word: Word in shown_words():
 			parts.append(word.plain())
 		var sentence: String = " ".join(parts).strip_edges()
 		if sentence.is_empty():
@@ -193,10 +268,10 @@ class Step:
 		return sentence
 
 	## Number of words a reader has to read (an emphasised run counts each of
-	## its words, a key cap counts as one).
-	func word_count() -> int:
+	## its words, a key cap counts as one). `touch`: of the touch caption.
+	func word_count(touch: bool = false) -> int:
 		var count: int = 0
-		for word: Word in words:
+		for word: Word in (touch_words if touch else words):
 			if word.kind == WORD_KEY:
 				count += 1
 			else:
@@ -204,9 +279,10 @@ class Step:
 		return count
 
 	## The emphasis kinds used in the caption, each once, in reading order.
-	func emphasis_kinds() -> Array[StringName]:
+	## `touch`: of the touch caption.
+	func emphasis_kinds(touch: bool = false) -> Array[StringName]:
 		var kinds: Array[StringName] = []
-		for word: Word in words:
+		for word: Word in (touch_words if touch else words):
 			if word.kind != &"" and word.kind != WORD_KEY and not kinds.has(word.kind):
 				kinds.append(word.kind)
 		return kinds
@@ -275,6 +351,7 @@ func _parse_step(entry: Dictionary, label: String, level_number: int, entropy_en
 	else:
 		step.caption = caption_value
 		_parse_caption(step, "%s.caption" % label)
+	_parse_touch_caption(step, entry, label)
 
 	if entry.has("alt"):
 		if typeof(entry["alt"]) == TYPE_STRING:
@@ -314,6 +391,34 @@ func _parse_step(entry: Dictionary, label: String, level_number: int, entropy_en
 			elif not has_demo and step.cue != CUE_START and step.cue != CUE_AUTO:
 				warnings.append("%s.cue: has no effect without a \"demo\"" % label)
 	return step
+
+
+## "caption_touch" (TOUCH CAPTION in the header): parsed like the caption,
+## with no key token and the caption's number of parts.
+func _parse_touch_caption(step: Step, entry: Dictionary, label: String) -> void:
+	if not entry.has("caption_touch"):
+		if step.names_a_key():
+			warnings.append("%s.caption: names a key but has no \"caption_touch\" for touch phones" % label)
+		return
+	var value: Variant = entry["caption_touch"]
+	var where: String = "%s.caption_touch" % label
+	if typeof(value) != TYPE_STRING or String(value).strip_edges().is_empty():
+		errors.append("%s: must be a non-empty string" % where)
+		return
+	var probe: Step = Step.new()
+	probe.caption = value
+	var before: int = errors.size()
+	_parse_caption(probe, where)
+	if errors.size() != before:
+		return
+	if probe.names_a_key():
+		errors.append("%s: names a key; it is shown where there are no keys" % where)
+		return
+	if probe.segments != step.segments:
+		errors.append("%s: has %d part(s), the caption %d; give it the same \"|\"" % [where, probe.segments, step.segments])
+		return
+	step.caption_touch = value
+	step.touch_words = probe.words
 
 
 ## Splits the caption into Words and checks the markup.

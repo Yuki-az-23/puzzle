@@ -40,7 +40,8 @@ extends Control
 ## above instead, without pips), a Restart button on LOST only, a Hide button
 ## whose keycap is the Back key, and a Tutorial button (node
 ## "HintTutorialButton") on levels with a tutorial. focus_buttons() lists
-## its visible buttons in Tab order. Nodes: HintChip/Row/Head/{Title, Pips}
+## its visible buttons in Tab order. Every text is in the active language
+## (I18n, spec 15.22). Nodes: HintChip/Row/Head/{Title, Pips}
 ## and HintChip/Row/Buttons/{HintRestartButton, HideButton,
 ## HintTutorialButton}. The chip is one row, or the buttons go on a second
 ## row, or they stack one per row (chip_layout(): CHIP_ONE_ROW,
@@ -83,6 +84,7 @@ const OperatorView := preload("res://src/operators/operator_view.gd")
 const HintPlanner := preload("res://src/systems/hint_planner.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
 ## Seconds for one slow breath of the glow (without reduced motion).
 const BREATH_SECONDS: float = 2.4
@@ -133,7 +135,7 @@ func _init() -> void:
 	focus_mode = Control.FOCUS_NONE
 	show_behind_parent = true
 	visible = false
-	accessibility_name = "Hint"
+	accessibility_name = I18n.t("Hint")
 	_build_chip()
 
 
@@ -213,10 +215,12 @@ func clear() -> void:
 static func chip_text(p_plan: Dictionary, p_tier: int) -> String:
 	match p_tier:
 		HintPlanner.TIER_SOLVED:
-			return "Pulse, then ask again" if bool(p_plan.get("next_changes", false)) else "Ready to pulse"
+			if bool(p_plan.get("next_changes", false)):
+				return I18n.t("Pulse, then ask again")
+			return I18n.t("Ready to pulse")
 		HintPlanner.TIER_LOST:
-			return "No way to win now"
-	return "Hint"
+			return I18n.t("No way to win now")
+	return I18n.t("Hint")
 
 
 ## True while a hint is drawn.
@@ -275,7 +279,7 @@ func _build_chip() -> void:
 	head.add_theme_constant_override(&"separation", 10)
 	head.alignment = BoxContainer.ALIGNMENT_CENTER
 	_row.add_child(head)
-	_chip_label = ThemePalette.make_label("Hint", 15, ThemePalette.accent())
+	_chip_label = ThemePalette.make_label(I18n.t("Hint"), 15, ThemePalette.accent())
 	_chip_label.name = "Title"
 	_chip_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	head.add_child(_chip_label)
@@ -291,16 +295,16 @@ func _build_chip() -> void:
 	_buttons.alignment = BoxContainer.ALIGNMENT_CENTER
 	_row.add_child(_buttons)
 	var row: BoxContainer = _buttons
-	restart_button = Keycap.make_button("Restart", "Restart the level", "Starts this level again from the first wave.", 14)
+	restart_button = Keycap.make_button(I18n.t("Restart"), I18n.t("Restart the level"), I18n.t("Starts this level again from the first wave."), 14)
 	restart_button.name = "HintRestartButton"
 	restart_button.visible = false
 	restart_button.pressed.connect(func() -> void: restart_pressed.emit())
 	row.add_child(restart_button)
-	hide_button = Keycap.make_button("Hide", "Hide the hint", "Hides the hint. It does not cost anything.", 14)
+	hide_button = Keycap.make_button(I18n.t("Hide"), I18n.t("Hide the hint"), I18n.t("Hides the hint. It does not cost anything."), 14)
 	hide_button.name = "HideButton"
 	hide_button.pressed.connect(func() -> void: hide_pressed.emit())
 	row.add_child(hide_button)
-	tutorial_button = ThemePalette.make_button("Tutorial", "Show the tutorial again", "Opens the animated tutorial of this level.", 14)
+	tutorial_button = ThemePalette.make_button(I18n.t("Tutorial"), I18n.t("Show the tutorial again"), I18n.t("Opens the animated tutorial of this level."), 14)
 	tutorial_button.name = "HintTutorialButton"
 	tutorial_button.visible = false
 	tutorial_button.pressed.connect(func() -> void: tutorial_pressed.emit())
@@ -311,15 +315,19 @@ func _refresh_keys() -> void:
 	if hide_button == null:
 		return
 	var key: String = KeyBindings.label(KeyBindings.BACK)
-	hide_button.text = "Hide"
+	hide_button.text = I18n.t("Hide")
 	Keycap.set_button_key(hide_button, key)
-	var shortcut: String = "" if key.is_empty() else " Shortcut: %s." % KeyBindings.keys_text(KeyBindings.BACK)
-	hide_button.accessibility_description = "Hides the hint. It does not cost anything.%s" % shortcut
+	if key.is_empty():
+		hide_button.accessibility_description = I18n.t("Hides the hint. It does not cost anything.")
+	else:
+		hide_button.accessibility_description = I18n.t("Hides the hint. It does not cost anything. Shortcut: %s.") % KeyBindings.keys_text(KeyBindings.BACK)
 	var restart_key: String = KeyBindings.label(KeyBindings.RESTART)
-	restart_button.text = "Restart"
+	restart_button.text = I18n.t("Restart")
 	Keycap.set_button_key(restart_button, restart_key)
-	var restart_shortcut: String = "" if restart_key.is_empty() else " Shortcut: %s." % KeyBindings.keys_text(KeyBindings.RESTART)
-	restart_button.accessibility_description = "Starts this level again from the first wave.%s" % restart_shortcut
+	if restart_key.is_empty():
+		restart_button.accessibility_description = I18n.t("Starts this level again from the first wave.")
+	else:
+		restart_button.accessibility_description = I18n.t("Starts this level again from the first wave. Shortcut: %s.") % KeyBindings.keys_text(KeyBindings.RESTART)
 
 
 ## Lays the chip out and puts it where choose_chip_rect() says (see the

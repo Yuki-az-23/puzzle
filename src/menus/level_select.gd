@@ -43,7 +43,9 @@ extends Control
 ## SPACE_3 (CARD_PAD_X / CARD_PAD_X_COMPACT); the world list scrolls, as at
 ## large font scales. A
 ## name too long for its card ends in "..." (the card's accessible name and
-## tooltip have it in full).
+## tooltip have it in full). Stacked, a name wraps onto at most NAME_LINES
+## lines and always keeps that room, so the stars sit at one height on every
+## card (_fit_name()).
 ##
 ## setup(params): optional {level_number: int} puts the initial focus on that
 ## level (used when coming back from a level).
@@ -51,11 +53,14 @@ extends Control
 const Shell := preload("res://src/main/main.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
 enum CardState { OPEN, LOCKED, COMING_SOON }
 
 const MAX_STARS: int = 3
 ## Above this font scale a card shows its lines one below the other.
+## Lines a stacked card's name takes at most, and always keeps (_fit_name()).
+const NAME_LINES: int = 2
 const STACK_FONT_SCALE: float = 1.25
 ## Narrowest a card gets (five fit in 1280 with the margins).
 const CARD_MIN_WIDTH: float = 170.0
@@ -129,7 +134,7 @@ func _ready() -> void:
 	_show_detail(_initial_level())
 	# The scroll position can only follow once the layout has settled.
 	get_tree().create_timer(0.05).timeout.connect(_reveal_focus)
-	Shell.announce("Level select. %s." % _total_label.text)
+	Shell.announce(I18n.t("Level select. %s.") % _total_label.text)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -258,7 +263,7 @@ func _build() -> void:
 	header.add_theme_constant_override(&"separation", UiStyle.SPACE_4)
 	layout.add_child(header)
 
-	_back_button = Shell.make_button("Back", &"button", "Returns to the title screen.")
+	_back_button = Shell.make_button(I18n.t("Back"), &"button", I18n.t("Returns to the title screen."))
 	_back_button.remove_meta(Shell.META_FONT)
 	_back_button.remove_meta(Shell.META_KIND)
 	_back_button.custom_minimum_size = Vector2(UiStyle.SIZE_TARGET, UiStyle.SIZE_BUTTON)
@@ -266,7 +271,7 @@ func _build() -> void:
 	_back_button.pressed.connect(handle_back)
 	header.add_child(_back_button)
 
-	var title: Label = _label("Level select", UiStyle.HEADER_TITLE)
+	var title: Label = _label(I18n.t("Level select"), UiStyle.HEADER_TITLE)
 	title.name = "Title"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
@@ -342,7 +347,7 @@ func _build() -> void:
 		world_header.name = "WorldHeader"
 		world_header.add_theme_constant_override(&"separation", UiStyle.SPACE_3)
 		section.add_child(world_header)
-		var world_title: Label = _label("World %d: %s" % [world, level_node.world_name(world)], UiStyle.HEADER_SMALL)
+		var world_title: Label = _label(I18n.t("World %d: %s") % [world, level_node.world_name(world)], UiStyle.HEADER_SMALL)
 		world_title.name = "WorldTitle"
 		world_header.add_child(world_title)
 		_world_titles.append(world_title)
@@ -491,8 +496,11 @@ func _link_focus(world_numbers: Array) -> void:
 			if w < world_numbers.size() - 1:
 				var next: Array[int] = _worlds[world_numbers[w + 1]]
 				below = card_for(next[mini(c, next.size() - 1)])
-			card.focus_neighbor_left = card.get_path_to(left)
-			card.focus_neighbor_right = card.get_path_to(right)
+			# Right to left (Hebrew) a world's row is mirrored: the next card is
+			# drawn on the left, so Left and Right swap (spec 15.22).
+			var mirrored: bool = card.is_layout_rtl()
+			card.focus_neighbor_left = card.get_path_to(right if mirrored else left)
+			card.focus_neighbor_right = card.get_path_to(left if mirrored else right)
 			card.focus_neighbor_top = card.get_path_to(above)
 			card.focus_neighbor_bottom = card.get_path_to(below)
 	_back_button.focus_neighbor_left = _back_button.get_path_to(_back_button)
@@ -522,30 +530,30 @@ func _refresh() -> void:
 		var card: Button = _cards[n - 1]
 		_name_labels[n - 1].text = level_name
 		_star_rows[n - 1].earned = stars
-		_best_labels[n - 1].text = ("Best %s" % Shell.format_score(best)) if (state == CardState.OPEN and best > 0) else ""
+		_best_labels[n - 1].text = (I18n.t("Best %s") % Shell.format_score(best)) if (state == CardState.OPEN and best > 0) else ""
 		var pip: StatusPip = _pips[n - 1]
 		match state:
 			CardState.OPEN:
 				_status_labels[n - 1].text = ""
 				pip.mode = StatusPip.Mode.LED_ON if stars > 0 else StatusPip.Mode.LED_OFF
 				card.theme_type_variation = UiStyle.BUTTON_CARD
-				card.accessibility_name = "Level %d, %s, %s" % [n, level_name, _stars_text(stars)]
-				card.accessibility_description = ("Best score %s. Press to play." % Shell.format_score(best)) if best > 0 else "Not played yet. Press to play."
+				card.accessibility_name = I18n.t("Level %d, %s, %s") % [n, level_name, _stars_text(stars)]
+				card.accessibility_description = (I18n.t("Best score %s. Press to play.") % Shell.format_score(best)) if best > 0 else I18n.t("Not played yet. Press to play.")
 			CardState.LOCKED:
 				# The lock pictogram replaces the word on the card; the
 				# accessible name still says "locked".
 				_status_labels[n - 1].text = ""
 				pip.mode = StatusPip.Mode.LOCK
 				card.theme_type_variation = UiStyle.BUTTON_CARD_DIM
-				card.accessibility_name = "Level %d, %s, locked" % [n, level_name]
-				card.accessibility_description = "Earn at least one star on level %d to unlock it." % (n - 1)
+				card.accessibility_name = I18n.t("Level %d, %s, locked") % [n, level_name]
+				card.accessibility_description = I18n.t("Earn at least one star on level %d to unlock it.") % (n - 1)
 			_:
-				_status_labels[n - 1].text = "Soon"
+				_status_labels[n - 1].text = I18n.t("Soon")
 				pip.mode = StatusPip.Mode.NONE
 				card.theme_type_variation = UiStyle.BUTTON_CARD_DIM
-				card.accessibility_name = "Level %d, coming soon" % n
-				card.accessibility_description = "This level is not available yet."
-		card.tooltip_text = "%s. %s" % [card.accessibility_name, card.accessibility_description]
+				card.accessibility_name = I18n.t("Level %d, coming soon") % n
+				card.accessibility_description = I18n.t("This level is not available yet.")
+		card.tooltip_text = I18n.t_noted("%s. %s (level card tooltip: name, description)") % [card.accessibility_name, card.accessibility_description]
 		# An empty label would still take up a line once the card is stacked.
 		_status_labels[n - 1].visible = not _status_labels[n - 1].text.is_empty()
 		pip.visible = pip.mode != StatusPip.Mode.NONE
@@ -553,8 +561,8 @@ func _refresh() -> void:
 	for world: int in _world_star_labels:
 		var label: Label = _world_star_labels[world]
 		var members: Array[int] = _worlds[world]
-		label.text = "%d of %d stars" % [int(world_totals.get(world, 0)), members.size() * MAX_STARS]
-	_total_label.text = "%d of %d stars" % [total, _level_count * MAX_STARS]
+		label.text = I18n.tn("%d of %d star", "%d of %d stars", members.size() * MAX_STARS) % [int(world_totals.get(world, 0)), members.size() * MAX_STARS]
+	_total_label.text = I18n.tn("%d of %d star", "%d of %d stars", _level_count * MAX_STARS) % [total, _level_count * MAX_STARS]
 	_apply_settings()
 
 
@@ -600,9 +608,7 @@ func _apply_settings() -> void:
 		_name_labels[i].add_theme_color_override(&"font_color", UiStyle.color(&"text.primary") if open else muted)
 		_best_labels[i].add_theme_color_override(&"font_color", muted)
 		_contents[i].modulate = Color.WHITE
-		_name_labels[i].clip_text = not stacked
-		_name_labels[i].text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING if stacked else TextServer.OVERRUN_TRIM_ELLIPSIS
-		_name_labels[i].autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if stacked else TextServer.AUTOWRAP_OFF
+		_fit_name(_name_labels[i], stacked)
 		_star_rows[i].update_minimum_size()
 		_star_rows[i].queue_redraw()
 		_pips[i].update_minimum_size()
@@ -612,6 +618,28 @@ func _apply_settings() -> void:
 	_detail_led.queue_redraw()
 	set_process(not Shell.is_reduced_motion() and not hc)
 	queue_redraw()
+
+
+## A card's name: one line cut with "..." while the card is a row; stacked,
+## it wraps onto at most NAME_LINES lines (the last cut with "..." when the
+## name needs more), and every name keeps NAME_LINES lines of room, so the
+## stars below sit at the same height on every card, whatever the name's
+## length (spec 15.22: a long translated name never pushes them down). The
+## whole name is the label's tooltip and in the card's accessible name.
+static func _fit_name(label: Label, stacked: bool) -> void:
+	label.tooltip_text = label.text
+	label.clip_text = true
+	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if stacked else TextServer.AUTOWRAP_OFF
+	label.max_lines_visible = NAME_LINES if stacked else -1
+	var height: float = 0.0
+	if stacked:
+		var face: Font = label.get_theme_font(&"font")
+		var px: int = label.get_theme_font_size(&"font_size")
+		var spacing: float = float(label.get_theme_constant(&"line_spacing"))
+		if face != null:
+			height = ceilf(face.get_height(px) * NAME_LINES + spacing * (NAME_LINES - 1))
+	label.custom_minimum_size = Vector2(0.0, height)
 
 
 ## True when the cards' bottom rows must stack: above STACK_FONT_SCALE, or
@@ -674,11 +702,16 @@ func _fit_card(_n: int) -> void:
 func _level_name(n: int) -> String:
 	var level_node: Shell.LevelsScript = Shell.levels()
 	var meta: Dictionary = level_node.get_level_meta(n) if level_node != null else {}
-	return str(meta.get("name", "Level %d" % n))
+	var level_name: String = str(meta.get("name", "Level %d" % n))
+	# The fallback name of a level without a file is a template of its own;
+	# a name from a level file is translated as level data.
+	if level_name == "Level %d" % n:
+		return I18n.t("Level %d") % n
+	return I18n.t_data(level_name)
 
 
 static func _stars_text(stars: int) -> String:
-	return "1 star" if stars == 1 else "%d stars" % stars
+	return I18n.tn("%d star", "%d stars", stars) % stars
 
 
 func _detail_text(n: int) -> String:
@@ -687,15 +720,15 @@ func _detail_text(n: int) -> String:
 		CardState.OPEN:
 			var stars: int = save_node.get_stars(n)
 			var best: int = save_node.get_best_score(n)
-			var text: String = "Level %d: %s. %d of %d stars." % [n, _level_name(n), stars, MAX_STARS]
+			var text: String = I18n.t("Level %d: %s. %d of %d stars.") % [n, _level_name(n), stars, MAX_STARS]
 			if best > 0:
-				text += " Best score %s." % Shell.format_score(best)
+				text += " " + I18n.t("Best score %s.") % Shell.format_score(best)
 			else:
-				text += " Not played yet."
+				text += " " + I18n.t("Not played yet.")
 			return text
 		CardState.LOCKED:
-			return "Level %d: %s is locked. Earn at least one star on level %d to unlock it." % [n, _level_name(n), n - 1]
-	return "Level %d is coming soon." % n
+			return I18n.t("Level %d: %s is locked. Earn at least one star on level %d to unlock it.") % [n, _level_name(n), n - 1]
+	return I18n.t("Level %d is coming soon.") % n
 
 
 func _show_detail(n: int) -> void:

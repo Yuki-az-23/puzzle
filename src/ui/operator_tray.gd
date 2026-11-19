@@ -5,6 +5,11 @@ extends HBoxContainer
 ## left in stock. The tooltips draw the key as a keycap too. Pressing a button emits
 ## operator_chosen; the board arms that type and tells the tray with
 ## set_armed(). Call refresh_key_hints() after the bindings change.
+## While key hints are hidden (a touch phone, KeyHints, spec 15.23) the
+## buttons draw no keycap (drawn_key() is "", and last_drawn_key() reports
+## what the last draw of a button really put on it) and the tooltips name no key;
+## the accessible descriptions keep "Shortcut: key 1.". The HUD calls
+## refresh_key_hints() when the hints come back.
 ##
 ##     const OperatorTray := preload("res://src/ui/operator_tray.gd")
 ##
@@ -18,6 +23,8 @@ extends HBoxContainer
 ## select." (spec 14.2) and is updated by set_stock(). When the tray has an
 ## accessibility_name (the HUD names it "Operators"), the first button's
 ## accessibility_description starts with it: "Operators: Merges ...".
+## Every text is in the active language (I18n, spec 15.22); the HUD passes
+## the tray's name translated.
 
 ## A tray button was pressed. `op_type` is GameTypes.OpType.
 signal operator_chosen(op_type: int)
@@ -28,7 +35,9 @@ const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const OperatorView := preload("res://src/operators/operator_view.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
+## What each operator does (English, the catalog key; shown through I18n.t()).
 const OPERATOR_HELP: Array[String] = [
 	"Merges particles of the same type that arrive together.",
 	"Shatters density 1 to 2, refines 3 to 4, collapses 5 and above into a refined particle.",
@@ -36,6 +45,9 @@ const OPERATOR_HELP: Array[String] = [
 	"Splits a particle into fragments of density 1 to 2, alternating types.",
 ]
 
+## op_type -> the key the last _draw_button() of that button drew ("" for
+## none), for tests (last_drawn_key()).
+var _drawn: Dictionary = {}
 var _buttons: Array[Button] = []
 var _remaining: Array[int] = [0, 0, 0, 0]
 var _totals: Array[int] = [0, 0, 0, 0]
@@ -116,6 +128,23 @@ static func shortcut_key(op_type: int) -> String:
 	return KeyBindings.label(KeyBindings.SELECT_OPS[op_type])
 
 
+## The key drawn on the button of `op_type`: shortcut_key(), or "" while key
+## hints are hidden (a touch phone, KeyHints, spec 15.23).
+static func drawn_key(op_type: int) -> String:
+	return shortcut_key(op_type) if Keycap.hints_shown() else ""
+
+
+## The key the last draw of `op_type`'s button put on it ("" for none;
+## null-safe: "" before the first draw). Tests read it after a frame.
+func last_drawn_key(op_type: int) -> String:
+	return str(_drawn.get(op_type, ""))
+
+
+## Whether the button of `op_type` has been drawn at least once.
+func was_drawn(op_type: int) -> bool:
+	return _drawn.has(op_type)
+
+
 ## The size of one compact button at the current font scale.
 func compact_button_size() -> Vector2:
 	var tall: float = maxf(ThemePalette.MIN_TOUCH_TARGET, 30.0 * ThemePalette.font_scale() + 14.0)
@@ -147,15 +176,16 @@ func _refresh() -> void:
 		button.disabled = _locked
 		# The tooltip keeps the sign: "Kin [+]: Merges ...".
 		var name_text: String = Names.signed(op_type)
-		button.accessibility_name = "%s, operator, %d remaining. Press to select." % [Names.spoken(op_type), _remaining[op_type]]
+		button.accessibility_name = I18n.t("%s, operator, %d remaining. Press to select.") % [Names.spoken(op_type), _remaining[op_type]]
 		var key: String = shortcut_key(op_type)
-		var description: String = OPERATOR_HELP[op_type]
+		var help: String = I18n.t(OPERATOR_HELP[op_type])
+		var description: String = help
 		if not key.is_empty():
-			description += " Shortcut: key %s." % key
+			description = I18n.t("%s Shortcut: key %s.") % [description, key]
 		if op_type == _armed:
-			description = "Selected. " + description
+			description = I18n.t("Selected. %s") % description
 		if _totals[op_type] <= 0:
-			description = "Not available on this level. " + description
+			description = I18n.t("Not available on this level. %s") % description
 		# The tray has no visible title; its first button carries the group
 		# name ("Operators: ...") on every platform, so a desktop screen
 		# reader that does not announce the container still hears it.
@@ -163,11 +193,13 @@ func _refresh() -> void:
 		if op_type == 0 and not accessibility_name.strip_edges().is_empty():
 			description = "%s: %s" % [accessibility_name.strip_edges(), description]
 		button.accessibility_description = description
-		if key.is_empty():
-			Keycap.set_tooltip(button, "%s: %s" % [name_text, OPERATOR_HELP[op_type]], "")
+		# The tooltip names the key only while key hints show (spec 15.23).
+		if drawn_key(op_type).is_empty():
+			Keycap.set_tooltip(button, I18n.t_noted("%s: %s (operator name, what it does)") % [name_text, help], "")
 		else:
-			Keycap.set_tooltip(button, "%s (%s): %s" % [name_text, key, OPERATOR_HELP[op_type]],
-				"%s {key:%s}: %s" % [name_text, KeyBindings.SELECT_OPS[op_type], OPERATOR_HELP[op_type]])
+			# The layouts are templates, so a language can place the key.
+			Keycap.set_tooltip(button, I18n.t_noted("%s (%s): %s (operator name, key, what it does)") % [name_text, key, help],
+				I18n.t("%s {key:%s}: %s") % [name_text, KeyBindings.SELECT_OPS[op_type], help])
 		button.queue_redraw()
 
 
@@ -186,7 +218,8 @@ func _draw_button(button: Button, op_type: int) -> void:
 	var face: Font = ThemePalette.font()
 	var count_color: Color = ThemePalette.text() if left > 0 else ThemePalette.danger()
 	var key_size: int = ThemePalette.font_size(10)
-	var key: String = shortcut_key(op_type)
+	var key: String = drawn_key(op_type)
+	_drawn[op_type] = key
 	var key_color: Color = Color(1.0, 1.0, 1.0, 1.0 if not _locked else 0.5)
 	if compact:
 		# The tile at the left; the count and, under it, the keycap beside

@@ -20,6 +20,7 @@ const GameTypes := preload("res://src/systems/game_types.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
 const RewindStamina := preload("res://src/systems/rewind_stamina.gd")
 const Names := preload("res://src/systems/names.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
 const LEVEL_COUNT: int = 25
 const DATA_DIR: String = "res://src/levels/data"
@@ -53,10 +54,12 @@ func world_of(n: int) -> int:
 ## Name of world `w` (1-5): "Accumulation", "Resolution", "Resonance",
 ## "Refraction", "Equilibrium" (spec 15.20: worlds 3 and 4 are named after
 ## what an Echo and a Prism do, not after the working names). "" for other numbers.
+## In the active language (spec 15.22): the name is what the player reads.
+## "Equilibrium" is a display name (Names) and stays as it is.
 func world_name(w: int) -> String:
 	if w < 1 or w > WORLD_NAMES.size():
 		return ""
-	return WORLD_NAMES[w - 1]
+	return I18n.t(WORLD_NAMES[w - 1])
 
 
 ## Level numbers that belong to world `w`, in order (e.g. world 2 -> 6..10).

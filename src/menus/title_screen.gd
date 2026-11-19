@@ -18,6 +18,13 @@ extends Control
 ## button can still emit `pressed`, so the question stays modal for screen
 ## reader users too. Answering restores them.
 ##
+## LANGUAGE (spec 15.22): a column of six flags (LanguagePicker) sits at the
+## right edge of the screen, vertically centred, outside the menu panel, so
+## the panel's fit tiers do not change. Tab reaches it after the menu; Right
+## on a menu button goes to the active flag and Left on a flag back to Play.
+## The play data question blocks it with the menu. After a language change
+## Main reopens this screen and calls focus_language_picker().
+##
 ## LOOK
 ##   Everything comes from the UiStyle Theme that Main sets (type variations,
 ##   chamfered boxes, the focus ring) and from UiStyle colour tokens, so high
@@ -37,7 +44,10 @@ extends Control
 ## The key hint under the menu names the keys as they are bound right now:
 ## "KeyHintCaps" draws them as keycaps (key_hint_caps_text()); its
 ## accessibility_name is the same sentence as plain text (key_hint_text()).
-## It follows rebinding.
+## It follows rebinding. While key hints are hidden (a touch phone with no
+## key pressed yet; KeyHints, spec 15.23) the whole line is hidden, and it
+## comes back with the first key press (KeyHints.changed); meanwhile the
+## entry announcement (entry_announcement()) ends with key_hint_text().
 ##
 ## FIT (windows below 1280x720 are compact, UiStyle.is_compact(); spec
 ## 15.16; visual style spec 4.1 "As built" and 5.4): the title screen never
@@ -68,14 +78,18 @@ const Shell := preload("res://src/main/main.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
+const KeyHints := preload("res://src/ui/key_hints.gd")
 const GameTypes := preload("res://src/systems/game_types.gd")
 const Names := preload("res://src/systems/names.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const PlayDataConsent := preload("res://src/ui/play_data_consent.gd")
+const LanguagePicker := preload("res://src/ui/language_picker.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
 const GAME_NAME: String = Names.GAME_TITLE
 const GAME_SUBTITLE: String = Names.GAME_SUBTITLE
-const PITCH: String = "Place operators, send the pulse, and steer chaos into " + Names.EQUILIBRIUM + "."
+## The pitch line; %s is Names.EQUILIBRIUM (filled after translation).
+const PITCH: String = "Place operators, send the pulse, and steer chaos into %s."
 const NOTE_SAFARI: String = "Safari has known WebGL 2 problems and supports single-finger touch only. The game still runs, but Chrome, Firefox or Edge will give you a smoother experience."
 const NOTE_IOS: String = "On iPhone and iPad every browser uses Safari's engine, which has known WebGL 2 problems and supports single-finger touch only. The game still runs; a desktop browser gives the smoothest experience."
 const NOTE_SECTION: String = "web"
@@ -121,6 +135,8 @@ var _rule: HSeparator = null
 var _tiles: Array[PanelContainer] = []
 var _tile_labels: Array[Label] = []
 var _consent: PlayDataConsent = null
+## The six flags in a column at the right edge (spec 15.22).
+var language_picker: LanguagePicker = null
 
 ## The fit tier _fit_compact() chose last (FIT_*; see the header).
 var fit_tier: int = FIT_NORMAL
@@ -148,13 +164,25 @@ func _ready() -> void:
 	if settings_node != null:
 		settings_node.setting_changed.connect(_on_setting_changed)
 		settings_node.key_bindings_changed.connect(_on_bindings_changed)
+	(KeyHints.shared() as KeyHints).changed.connect(_on_key_hints_changed)
 	var save_node: Shell.SaveScript = Shell.saves()
 	if save_node != null:
 		save_node.progress_changed.connect(_refresh_progress)
 	Shell.focus_silently(_play_button)
-	Shell.announce("%s. %s. Title screen. %s" % [GAME_NAME, GAME_SUBTITLE, _play_button.accessibility_name])
+	Shell.announce(entry_announcement())
 	if PlayDataConsent.should_ask():
 		show_consent()
+
+
+## What the title says when it opens. While key hints are hidden (a touch
+## phone, spec 15.23) the KeyHintCaps line is hidden, and with it the only
+## node that carries key_hint_text(); the announcement then ends with that
+## sentence, so a screen reader still hears it.
+func entry_announcement() -> String:
+	var text: String = I18n.t("%s. %s. Title screen. %s") % [GAME_NAME, GAME_SUBTITLE, _play_button.accessibility_name]
+	if not Keycap.hints_shown():
+		text = "%s %s" % [text, key_hint_text()]
+	return text
 
 
 ## Opens the play data question over the menu (see PLAY DATA in the header)
@@ -180,6 +208,9 @@ func _menu_buttons() -> Array[Button]:
 	for button: Button in [_play_button, _level_select_button, _settings_button, _quit_button, _dismiss_button]:
 		if button != null:
 			list.append(button)
+	if language_picker != null:
+		for flag: Button in language_picker.flag_buttons():
+			list.append(flag)
 	return list
 
 
@@ -252,8 +283,8 @@ func _draw() -> void:
 ## with the keys the player has bound.
 static func key_hint_text() -> String:
 	var bindings: KeyBindings = KeyBindings.active()
-	var move: String = KeyBindings.join_labels(PackedStringArray(["the arrow keys", bindings.move_cluster_text(), "Tab"]))
-	return "Move with %s. Select with %s." % [move, bindings.describe(KeyBindings.ACCEPT)]
+	var move: String = KeyBindings.join_labels(PackedStringArray([I18n.t("the arrow keys"), bindings.move_cluster_text(), "Tab"]))
+	return I18n.t("Move with %s. Select with %s.") % [move, bindings.describe(KeyBindings.ACCEPT)]
 
 
 ## key_hint_text() with every key name as a keycap token (Keycap.cap_token());
@@ -266,8 +297,8 @@ static func key_hint_caps_text() -> String:
 	var accept: PackedStringArray = PackedStringArray()
 	for text: String in bindings.labels_for(KeyBindings.ACCEPT):
 		accept.append(Keycap.cap_token(text))
-	var move: String = KeyBindings.join_labels(PackedStringArray(["the arrow keys", " ".join(cluster), Keycap.cap_token("Tab")]))
-	return "Move with %s. Select with %s." % [move, KeyBindings.join_labels(accept)]
+	var move: String = KeyBindings.join_labels(PackedStringArray([I18n.t("the arrow keys"), " ".join(cluster), Keycap.cap_token("Tab")]))
+	return I18n.t("Move with %s. Select with %s.") % [move, KeyBindings.join_labels(accept)]
 
 
 ## True when `user_agent` is Safari itself (not a Chromium or Firefox browser
@@ -287,9 +318,9 @@ static func is_safari_user_agent(user_agent: String) -> bool:
 static func browser_note(user_agent: String) -> String:
 	var lower: String = user_agent.to_lower()
 	if lower.contains("iphone") or lower.contains("ipad") or lower.contains("ipod"):
-		return NOTE_IOS
+		return I18n.t(NOTE_IOS)
 	if is_safari_user_agent(user_agent):
-		return NOTE_SAFARI
+		return I18n.t(NOTE_SAFARI)
 	return ""
 
 
@@ -363,6 +394,8 @@ func _build() -> void:
 	tile_row.add_theme_constant_override(&"separation", UiStyle.SPACE_3)
 	column.add_child(tile_row)
 	_tile_row = tile_row
+	# The operators keep their key order (1 to 4) in every language.
+	tile_row.layout_direction = Control.LAYOUT_DIRECTION_LTR
 	for op_type: int in GameTypes.OP_SYMBOLS.size():
 		var tile: PanelContainer = PanelContainer.new()
 		tile.name = "Operator_%d" % op_type
@@ -391,7 +424,7 @@ func _build() -> void:
 	column.add_child(subtitle)
 	_subtitle = subtitle
 
-	var pitch: Label = _label(PITCH, UiStyle.LABEL_MUTED)
+	var pitch: Label = _label(I18n.t(PITCH) % Names.EQUILIBRIUM, UiStyle.LABEL_MUTED)
 	pitch.name = "Pitch"
 	pitch.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	# Wraps inside the panel instead of widening it past the window.
@@ -408,22 +441,22 @@ func _build() -> void:
 	column.add_child(menu)
 	_menu = menu
 
-	_play_button = _button("Play", UiStyle.BUTTON_PRIMARY, "")
+	_play_button = _button(I18n.t("Play"), UiStyle.BUTTON_PRIMARY, "")
 	_play_button.name = "PlayButton"
 	_play_button.pressed.connect(_on_play)
 	menu.add_child(_play_button)
 
-	_level_select_button = _button("Level select", &"", "Choose any unlocked level.")
+	_level_select_button = _button(I18n.t("Level select"), &"", I18n.t("Choose any unlocked level."))
 	_level_select_button.name = "LevelSelectButton"
 	_level_select_button.pressed.connect(_on_level_select)
 	menu.add_child(_level_select_button)
 
-	_settings_button = _button("Settings", &"", "Accessibility, audio and progress settings.")
+	_settings_button = _button(I18n.t("Settings"), &"", I18n.t("Accessibility, audio and progress settings."))
 	_settings_button.name = "SettingsButton"
 	_settings_button.pressed.connect(_on_settings)
 	menu.add_child(_settings_button)
 
-	_quit_button = _button("Quit", &"", "Closes the game.")
+	_quit_button = _button(I18n.t("Quit"), &"", I18n.t("Closes the game."))
 	_quit_button.name = "QuitButton"
 	_quit_button.pressed.connect(_on_quit)
 	_quit_button.visible = not OS.has_feature("web") and not OS.has_feature("mobile")
@@ -466,6 +499,13 @@ func _build() -> void:
 	_trace = PanelTrace.new()
 	_trace.name = "PanelTrace"
 	_panel.add_child(_trace)
+
+	language_picker = LanguagePicker.new()
+	language_picker.vertical = true
+	# The flags stay at the right edge in a right-to-left language too.
+	language_picker.layout_direction = Control.LAYOUT_DIRECTION_LTR
+	add_child(language_picker)
+	language_picker.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT, Control.PRESET_MODE_MINSIZE, UiStyle.SPACE_2)
 
 	_build_note()
 	_fill_key_hint()
@@ -644,7 +684,7 @@ func _build_note() -> void:
 	_note_label.custom_minimum_size = Vector2(320.0, 0.0)
 	row.add_child(_note_label)
 
-	_dismiss_button = _button("Dismiss", &"", "Hides the browser recommendation.")
+	_dismiss_button = _button(I18n.t("Dismiss"), &"", I18n.t("Hides the browser recommendation."))
 	_dismiss_button.name = "DismissNoteButton"
 	_dismiss_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_dismiss_button.pressed.connect(_on_dismiss_note)
@@ -674,10 +714,24 @@ func _link_focus() -> void:
 		for button: Button in _secondary_buttons():
 			row.append(button)
 		Shell.link_row(row, false)
+	if language_picker != null and language_picker.focus_target() != null:
+		var flag: Control = language_picker.focus_target()
+		for control: Control in order:
+			if control.focus_neighbor_right == control.get_path_to(control):
+				control.focus_neighbor_right = control.get_path_to(flag)
+		for each: Button in language_picker.flag_buttons():
+			each.focus_neighbor_left = each.get_path_to(_play_button)
+
+
+## Puts the focus on the active flag (Main calls it after a language change).
+func focus_language_picker() -> void:
+	if language_picker != null and language_picker.focus_target() != null:
+		Shell.focus_silently(language_picker.focus_target())
 
 
 ## The key hint, plain and with keycaps, for the current bindings and look.
 func _fill_key_hint() -> void:
+	_key_hint_caps.visible = Keycap.hints_shown()
 	Keycap.fill_rich_text(_key_hint_caps, key_hint_caps_text(), _step_px(&"caption"), UiStyle.color(&"text.secondary"))
 
 
@@ -699,17 +753,20 @@ func _refresh_progress() -> void:
 				break
 
 	if _continue_level == 0:
-		_play_button.text = "Play"
-		_play_button.accessibility_name = "Play"
-		_play_button.accessibility_description = "Opens the level select."
+		_play_button.text = I18n.t("Play")
+		_play_button.accessibility_name = I18n.t("Play")
+		_play_button.accessibility_description = I18n.t("Opens the level select.")
 	else:
 		var meta: Dictionary = level_node.get_level_meta(_continue_level)
 		var level_name: String = str(meta.get("name", "Level %d" % _continue_level))
-		_play_button.text = ("Continue: Level %d" % _continue_level) if has_progress else "Play"
+		# The fallback name of a level without a file is a template of its own
+		# (as in level_select.gd); a name from a level file is level data.
+		level_name = (I18n.t("Level %d") % _continue_level) if level_name == "Level %d" % _continue_level else I18n.t_data(level_name)
+		_play_button.text = (I18n.t("Continue: Level %d") % _continue_level) if has_progress else I18n.t("Play")
 		_play_button.accessibility_name = _play_button.text
-		_play_button.accessibility_description = "Starts level %d, %s." % [_continue_level, level_name]
+		_play_button.accessibility_description = I18n.t("Starts level %d, %s.") % [_continue_level, level_name]
 	_play_button.tooltip_text = _play_button.accessibility_description
-	_stars_label.text = "%d of %d stars" % [total_stars, max_stars]
+	_stars_label.text = I18n.tn("%d of %d star", "%d of %d stars", max_stars) % [total_stars, max_stars]
 
 
 ## Colours and boxes that are not in the Theme (operator tiles, the key hint
@@ -776,6 +833,12 @@ func _on_setting_changed(_key: StringName, _value: Variant) -> void:
 
 func _on_bindings_changed(_action: StringName) -> void:
 	_fill_key_hint()
+
+
+## Key hints came back (a key pressed on a touch phone): the key line shows.
+func _on_key_hints_changed() -> void:
+	_fill_key_hint()
+	_fit_compact.call_deferred()
 
 
 func _on_consent_answered(_choice: StringName) -> void:

@@ -22,6 +22,7 @@ signal activated(pos: Vector2i)
 const GameTypes := preload("res://src/systems/game_types.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const Particle := preload("res://src/particles/particle.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
 const FLASH_SECONDS: float = 0.35
 
@@ -113,7 +114,7 @@ func set_accessibility(a11y_name: String, a11y_description: String) -> void:
 
 ## "row 3, column 4" (1-based).
 func where() -> String:
-	return "row %d, column %d" % [grid_pos.y + 1, grid_pos.x + 1]
+	return I18n.t("row %d, column %d") % [grid_pos.y + 1, grid_pos.x + 1]
 
 
 ## What the cell itself is, without operators or particles:
@@ -122,19 +123,22 @@ func where() -> String:
 func describe_kind() -> String:
 	match kind:
 		GameTypes.CellKind.WALL:
-			return "Wall"
+			return I18n.t("Wall")
 		GameTypes.CellKind.SOURCE:
-			var text: String = "%s source facing %s" % [GameTypes.particle_type_name(source_type), GameTypes.dir_name(source_dir)]
+			var type_name: String = GameTypes.particle_type_name(source_type)
+			var facing: String = GameTypes.dir_word(source_dir)
 			if source_density > 1:
-				text += ", density %d" % source_density
+				if source_next_count > 0:
+					return I18n.tn("%s source facing %s, density %d, emits %d next wave", "%s source facing %s, density %d, emits %d next wave", source_next_count) % [
+						type_name, facing, source_density, source_next_count]
+				return I18n.t("%s source facing %s, density %d, emits nothing next wave") % [type_name, facing, source_density]
 			if source_next_count > 0:
-				text += ", emits %d next wave" % source_next_count
-			else:
-				text += ", emits nothing next wave"
-			return text
+				return I18n.tn("%s source facing %s, emits %d next wave", "%s source facing %s, emits %d next wave", source_next_count) % [
+					type_name, facing, source_next_count]
+			return I18n.t("%s source facing %s, emits nothing next wave") % [type_name, facing]
 		GameTypes.CellKind.COLLECTOR:
-			return "Collector for %s, %d of %d delivered" % [accepts_text(), delivered, required]
-	return "Empty cell"
+			return I18n.t("Collector for %s, %d of %d delivered") % [accepts_text(), delivered, required]
+	return I18n.t("Empty cell")
 
 
 ## What the cell does, for its accessibility_description (spec 14.1): a
@@ -145,38 +149,46 @@ func describe_kind() -> String:
 func describe_role() -> String:
 	match kind:
 		GameTypes.CellKind.WALL:
-			return "A wall: a particle that runs into it is lost. No operator can be placed here."
+			return I18n.t("A wall: a particle that runs into it is lost. No operator can be placed here.")
 		GameTypes.CellKind.SOURCE:
-			var shape: String = GameTypes.PARTICLE_SHAPE_NAMES[clampi(source_type, 0, GameTypes.PARTICLE_TYPE_COUNT - 1)]
-			var text: String = "Emits %s %s particles of density %d, travelling %s, when you pulse." % [
-				GameTypes.particle_type_name(source_type), shape, source_density, GameTypes.dir_name(source_dir)]
+			var sentences: PackedStringArray = PackedStringArray()
+			sentences.append(I18n.t("Emits %s particles of density %d, travelling %s, when you pulse.") % [
+				GameTypes.particle_phrase(source_type), source_density, GameTypes.dir_word(source_dir)])
 			if source_next_count > 0:
-				text += " Next wave: %d particle%s." % [source_next_count, "" if source_next_count == 1 else "s"]
+				sentences.append(I18n.tn("Next wave: %d particle.", "Next wave: %d particles.", source_next_count) % source_next_count)
 			else:
-				text += " Emits nothing on the next wave."
-			return text + " Particles pass over it. No operator can be placed here."
+				sentences.append(I18n.t("Emits nothing on the next wave."))
+			sentences.append(I18n.t("Particles pass over it. No operator can be placed here."))
+			return " ".join(sentences)
 		GameTypes.CellKind.COLLECTOR:
-			var text: String = "Collects %s particles. " % accepts_text()
+			var sentences: PackedStringArray = PackedStringArray()
+			sentences.append(I18n.t("Collects %s particles.") % accepts_text())
 			if required <= 0:
-				text += "No density required: %d delivered." % delivered
+				sentences.append(I18n.t("No density required: %d delivered.") % delivered)
 			elif delivered >= required:
-				text += "Done: %d of %d density delivered." % [delivered, required]
+				sentences.append(I18n.t("Done: %d of %d density delivered.") % [delivered, required])
 			else:
-				text += "Needs %d density in total: %d delivered, %d to go." % [required, delivered, maxi(0, required - delivered)]
-			if not accepts_text().begins_with("any"):
-				text += " A particle of another type is lost here."
-			return text + " No operator can be placed here."
+				sentences.append(I18n.t("Needs %d density in total: %d delivered, %d to go.") % [required, delivered, maxi(0, required - delivered)])
+			if not _accepts_any():
+				sentences.append(I18n.t("A particle of another type is lost here."))
+			sentences.append(I18n.t("No operator can be placed here."))
+			return " ".join(sentences)
 	return ""
 
 
-## "Red", "Red and Blue" or "any type".
+## "Red", "Red and Blue", "Red, Blue and Green" or "any type".
 func accepts_text() -> String:
-	if collector_accepts.is_empty() or collector_accepts.size() >= GameTypes.PARTICLE_TYPE_COUNT:
-		return "any type"
+	if _accepts_any():
+		return I18n.t("any type")
 	var names: PackedStringArray = PackedStringArray()
 	for type: int in collector_accepts:
 		names.append(GameTypes.particle_type_name(type))
-	return " and ".join(names)
+	return I18n.join_list(names)
+
+
+## True when the collector takes every particle type.
+func _accepts_any() -> bool:
+	return collector_accepts.is_empty() or collector_accepts.size() >= GameTypes.PARTICLE_TYPE_COUNT
 
 
 ## Brief coloured highlight (rejected placement, collection, reduced-motion
@@ -234,7 +246,7 @@ func _draw_wireframe(center: Vector2, extent: float) -> void:
 		GameTypes.CellKind.WALL:
 			text = "#"
 		GameTypes.CellKind.SOURCE:
-			text = "S%s%s" % [GameTypes.particle_type_name(source_type).left(1), GameTypes.dir_arrow(source_dir)]
+			text = "S%s%s" % [GameTypes.particle_type_letter(source_type), GameTypes.dir_arrow(source_dir)]
 		GameTypes.CellKind.COLLECTOR:
 			text = "C %d/%d" % [delivered, required]
 	if not text.is_empty():
@@ -276,11 +288,33 @@ func _draw_source(center: Vector2, extent: float) -> void:
 	var corner_size: int = ThemePalette.fitted_font_size(extent, 0.2, 0.26)
 	var side: Vector2 = Vector2(absf(facing.y), absf(facing.x))
 	var count_pos: Vector2 = center - facing * extent * 0.27 + side * extent * 0.27
+	var inside: Rect2 = frame.grow(-maxf(2.0, extent * 0.04))
 	if source_next_count > 0:
-		ThemePalette.draw_text_centered(self, count_pos, "x%d" % source_next_count, corner_size, ThemePalette.text(), 3)
+		var count_text: String = "x%d" % source_next_count
+		ThemePalette.draw_text_centered(self, corner_center(count_pos, count_text, corner_size, inside), count_text, corner_size, ThemePalette.text(), 3)
 	if show_index:
 		var index_pos: Vector2 = center - facing * extent * 0.27 - side * extent * 0.27
-		ThemePalette.draw_text_centered(self, index_pos, "S%d" % (source_index + 1), corner_size, ThemePalette.text_dim(), 3)
+		var index_text: String = I18n.t("S%d") % (source_index + 1)
+		ThemePalette.draw_text_centered(self, corner_center(index_pos, index_text, corner_size, inside), index_text, corner_size, ThemePalette.text_dim(), 3)
+
+
+## Where to centre a corner label (`text` at `px`, drawn with
+## ThemePalette.draw_text_centered) wanted at `wanted`, so its whole line box
+## stays inside `room`: the box spans the font's full ascent and descent, so
+## an accent above a capital ("Ź2" in Polish, spec 15.22) or a descender is
+## never cut by the frame or the cell's edge. A label wider or taller than
+## `room` is centred in it. Pure.
+static func corner_center(wanted: Vector2, text: String, px: int, room: Rect2) -> Vector2:
+	var face: Font = ThemePalette.font()
+	var half: Vector2 = Vector2(
+		face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x,
+		face.get_ascent(px) + face.get_descent(px)) * 0.5
+	var at: Vector2 = wanted
+	for axis: int in 2:
+		var low: float = room.position[axis] + half[axis]
+		var high: float = room.end[axis] - half[axis]
+		at[axis] = room.get_center()[axis] if low > high else clampf(wanted[axis], low, high)
+	return at
 
 
 func _draw_collector(center: Vector2, extent: float) -> void:
@@ -299,7 +333,7 @@ func _draw_collector(center: Vector2, extent: float) -> void:
 	# Accepted types as small shapes along the top ("*" = any type).
 	var icon_radius: float = extent * 0.085
 	if any_type:
-		ThemePalette.draw_text_centered(self, center - Vector2(0.0, extent * 0.2), "ANY", ThemePalette.fitted_font_size(extent, 0.16, 0.2), ThemePalette.text(), 3)
+		ThemePalette.draw_text_centered(self, center - Vector2(0.0, extent * 0.2), I18n.t("any").to_upper(), ThemePalette.fitted_font_size(extent, 0.16, 0.2), ThemePalette.text(), 3)
 	else:
 		var total: int = collector_accepts.size()
 		for i: int in total:

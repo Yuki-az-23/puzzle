@@ -58,6 +58,7 @@ const ScoreManager := preload("res://src/systems/score_manager.gd")
 const CascadeResolver := preload("res://src/systems/cascade_resolver.gd")
 const TurnResult := preload("res://src/systems/turn_result.gd")
 const Self := preload("res://src/systems/game_session.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
 const PHASE_PLAN: StringName = &"plan"
 const PHASE_RESOLVED: StringName = &"resolved"
@@ -163,7 +164,7 @@ func can_place(op_type: int, pos: Vector2i) -> bool:
 ## Why can_place() is false, as a short sentence ("" when it is allowed).
 func placement_problem(op_type: int, pos: Vector2i) -> String:
 	if phase != PHASE_PLAN:
-		return "operators are locked outside the plan phase"
+		return I18n.t("operators are locked outside the plan phase")
 	return grid.placement_problem(op_type, pos)
 
 

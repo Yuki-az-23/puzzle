@@ -1,0 +1,892 @@
+extends SceneTree
+## The pseudo-locale sweep (spec 15.22): finds text the player sees or hears
+## that does not go through the translation catalog.
+##
+##   $GODOT --headless --path . --script res://tests/i18n_pseudo.gd
+##   $GODOT --headless --path . --script res://tests/i18n_pseudo.gd -- --rtl
+##   $GODOT --headless --path . --script res://tests/i18n_pseudo.gd -- --only title,settings --verbose
+##
+## How: builds a pseudo catalog from I18nCatalog.collect(), every key K ->
+## "‹K›" (the key stays whole, so its tokens and placeholders survive) and
+## every plural key -> ["‹singular›", "‹plural›"], installs it with
+## I18n.override_catalog() as Dutch ("nl"; --rtl: Hebrew, "he", so the same
+## text is laid out right to left) and switches language the way the player
+## does: the title screen's language picker (choose()), which calls
+## SettingsManager.set_language() so Main reopens the screen. Every text that
+## went through the catalog then sits inside ‹ ›; anything else is English
+## that a translation would never reach.
+##
+## States (names for --only; a state runs when its name contains one of the
+## --only texts): splash, title, title_consent, level_select,
+## settings_<display|motion|sound|screen_reader|controls|progress>,
+## settings_progress_reset_confirm, settings_progress_delete_confirm (only
+## where the button is shown), game_missing_level (the "Level not available"
+## panel), and for each of BOARD_LEVELS (1, 7, 8, 13, 21):
+## game_level_NN_tutorial_step_K (every step, for TUTORIAL_LEVELS 1, 7, 21),
+## game_level_NN_plan, game_level_NN_hint_K (the hint panel, each press),
+## game_level_NN_replaying (level 8: sampled while the replay runs),
+## game_level_NN_after_pulse (the first wave's replay finished),
+## game_level_21_rewound; hud_language_popup (the HUD picker opened);
+## for the attempts fail (level 1, nothing placed), win (the first level whose
+## first-turn layout left in place wins below 3 stars) and win3 (level 1's
+## solution), each played on the real board: board_ending_<tag>,
+## result_<tag>_summary, result_<tag>_mistakes, result_<tag>_card_open (the
+## first card turned to its advice), and game_retry_mistakes (Retry and show
+## my mistakes from the failure).
+##
+## On every state it walks the whole tree under the window (Windows such as
+## popups included; skipped: hidden CanvasItems and Windows, nodes whose
+## script is under res://src/debug/ or res://addons/, with their subtrees)
+## and reads, for each Control visible in the tree:
+##   text         Label / Button (CheckBox, LinkButton, OptionButton ...):
+##                atr(text), what the engine draws
+##   parsed       RichTextLabel.get_parsed_text()
+##   placeholder  LineEdit / TextEdit placeholder (atr)
+##   tooltip      atr(tooltip_text)
+##   item[i]      OptionButton items (atr)
+##   tab[i]       TabBar / TabContainer titles (atr)
+##   a11y_name, a11y_desc
+##                accessibility_name / accessibility_description, raw (the
+##                engine does not translate them)
+##   drawn:<m>    texts that a widget draws itself (draw_string), read from
+##                its public accessors in DRAWN_PROBES, the tutorial
+##                caption's words (drawn:caption), or from a
+##                `drawn_texts() -> PackedStringArray` method on any node
+## plus every GameEvents.announce text of the state (property "announce",
+## path "GameEvents").
+##
+## A text offends when it has a letter outside ‹ › (nested spans count)
+## after these are taken out: the display names (Names: Kin, Tide, Echo,
+## Prism and plurals, Basis, Overlord, Equilibrium, the game title and
+## subtitle), key names (KeyBindings.KEY_NAMES, Ctrl, Shift, Tab, Enter,
+## Space, Esc, F-keys ...), the languages' native names (I18n.NATIVE_NAMES),
+## single letters (key caps, "C1", "x2"), roman numerals and the units px /
+## ms. One line per offender, "state | node path | property | text", the
+## same (path, property, text) reported once, at the first state that shows
+## it ("@Label@123" names are folded to "@Label@", so a rebuilt node is the
+## same node).
+##
+## Options after `--`:
+##   --only a,b   only the states whose name contains one of these texts
+##   --rtl        Hebrew (right to left) instead of Dutch
+##   --size WxH   window size (default 1280x720; 960x540 = compact layout)
+##   --verbose    print every state and how many texts it read
+##   --dump       also print every text read (path | property | text)
+##
+## Exit code = number of distinct offenders (0 = clean; max 250; 251 = the
+## run hung, 252 = the autoloads are missing or an option is bad). Settings
+## and progress go to scratch files (the player's are never written), reduced
+## motion is on, the wave clock is held, and I18n is put back to English and
+## its catalog cache cleared at the end. Takes about 6 s. The judge checks
+## itself on known texts first (_self_test(); exit 252 when it is wrong).
+
+const I18n := preload("res://src/systems/i18n.gd")
+const I18nCatalog := preload("res://tests/i18n_catalog.gd")
+const Names := preload("res://src/systems/names.gd")
+const KeyBindings := preload("res://src/systems/key_bindings.gd")
+const GameSession := preload("res://src/systems/game_session.gd")
+const GameTypes := preload("res://src/systems/game_types.gd")
+
+const MAIN_SCENE: String = "res://src/main/main.tscn"
+const SCRATCH_SAVE: String = "user://i18n_pseudo_save.cfg"
+const SCRATCH_SETTINGS: String = "user://i18n_pseudo_settings.cfg"
+const WATCHDOG_SEC: float = 240.0
+const OPEN: String = "‹"
+const CLOSE: String = "›"
+const SETTINGS_TABS: Array[StringName] = [&"display", &"motion", &"sound", &"screen_reader", &"controls", &"progress"]
+## Levels opened on the board: plain (1), chaos (7), required combos (8),
+## a later world (13), timed World 5 (21).
+const BOARD_LEVELS: Array[int] = [1, 7, 8, 13, 21]
+## Levels whose tutorial is stepped through.
+const TUTORIAL_LEVELS: Array[int] = [1, 7, 21]
+## The level whose replay is sampled while it runs.
+const REPLAY_LEVEL: int = 8
+const REPLAY_SAMPLE_SEC: float = 0.15
+const REPLAY_MAX_SEC: float = 8.0
+const HINT_PRESSES: int = 3
+## Script file name -> zero-argument methods that return a text the widget
+## draws itself (draw_string), so the sweep can read it.
+const DRAWN_PROBES: Dictionary = {
+	"wave_indicator.gd": ["title_text", "caption_text", "short_title_text", "describe"],
+	"pulse_timer.gd": ["main_text", "number_text"],
+	"combo_goals.gd": ["describe", "recipe_text", "recipe_spoken"],
+	"entropy_gauge.gd": ["describe"],
+	"wave_preview.gd": ["describe"],
+	"score_display.gd": ["star_marks_text"],
+	"rewind_control.gd": ["first_cost_text"],
+}
+## Script paths whose nodes (and subtrees) are never read.
+const SKIPPED_SCRIPT_DIRS: Array[String] = ["res://src/debug/", "res://addons/"]
+## Key words that are not in KeyBindings.KEY_NAMES.
+const EXTRA_KEY_WORDS: Array[String] = ["Ctrl", "Shift", "Alt", "Tab", "Esc", "Escape", "Enter", "Space", "Cmd", "Meta", "Option", "Return", "Keypad", "Key"]
+const UNIT_WORDS: Array[String] = ["px", "ms"]
+
+
+var _events: Node = null
+var _saves: Node = null
+var _levels: Node = null
+var _settings: Node = null
+var _main: Control = null
+var _real_save_path: String = ""
+var _real_settings_path: String = ""
+var _done: bool = false
+
+var _only: PackedStringArray = PackedStringArray()
+var _rtl: bool = false
+var _verbose: bool = false
+var _dump: bool = false
+var _size: Vector2i = Vector2i(1280, 720)
+var _code: StringName = &"nl"
+
+var _state: String = ""
+var _announcements: PackedStringArray = PackedStringArray()
+## (path, property, text) -> the first line that reported it.
+var _offenders: Dictionary = {}
+var _lines: PackedStringArray = PackedStringArray()
+var _states_run: int = 0
+var _texts_read: int = 0
+
+var _word_re: RegEx = null
+var _phrase_re: RegEx = null
+var _roman_re: RegEx = null
+var _auto_name_re: RegEx = null
+var _allowed_words: Dictionary = {}
+
+
+func _initialize() -> void:
+	process_frame.connect(_run, CONNECT_ONE_SHOT)
+	create_timer(WATCHDOG_SEC).timeout.connect(_on_watchdog)
+
+
+func _on_watchdog() -> void:
+	if _done:
+		return
+	print("FAIL  the sweep did not finish within %d s (last state: %s)" % [int(WATCHDOG_SEC), _state])
+	_report()
+	_restore()
+	quit(251)
+
+
+func _parse_args(args: PackedStringArray) -> bool:
+	var i: int = 0
+	while i < args.size():
+		var arg: String = args[i]
+		var value: String = args[i + 1] if i + 1 < args.size() else ""
+		match arg:
+			"--only":
+				_only = value.split(",", false)
+				i += 1
+			"--rtl":
+				_rtl = true
+			"--verbose":
+				_verbose = true
+			"--dump":
+				_dump = true
+			"--size":
+				var parts: PackedStringArray = value.to_lower().split("x")
+				if parts.size() != 2 or not parts[0].is_valid_int() or not parts[1].is_valid_int():
+					print("bad --size '%s' (use WxH)" % value)
+					return false
+				_size = Vector2i(parts[0].to_int(), parts[1].to_int())
+				i += 1
+			_:
+				print("unknown option '%s'" % arg)
+				return false
+		i += 1
+	return true
+
+
+func _frames(count: int = 2) -> void:
+	for i: int in count:
+		await process_frame
+
+
+func _wait_until(condition: Callable, seconds: float) -> bool:
+	var deadline: int = Time.get_ticks_msec() + int(seconds * 1000.0)
+	while not condition.call() and Time.get_ticks_msec() < deadline:
+		await process_frame
+	return condition.call()
+
+
+# ----------------------------------------------------------------------------
+# Setup and teardown
+# ----------------------------------------------------------------------------
+
+func _run() -> void:
+	if not _parse_args(OS.get_cmdline_user_args()):
+		_done = true
+		quit(252)
+		return
+	_code = &"he" if _rtl else &"nl"
+	_events = root.get_node_or_null("GameEvents")
+	_saves = root.get_node_or_null("SaveManager")
+	_levels = root.get_node_or_null("LevelManager")
+	_settings = root.get_node_or_null("SettingsManager")
+	if _events == null or _saves == null or _levels == null or _settings == null:
+		print("FAIL  the autoloads are missing")
+		_done = true
+		quit(252)
+		return
+	_build_matchers()
+	if not _self_test():
+		_done = true
+		quit(252)
+		return
+	var started: int = Time.get_ticks_msec()
+	print("=== pseudo-locale sweep (spec 15.22): %s, %dx%d ===" % [_code, _size.x, _size.y])
+
+	_real_save_path = _saves.get(&"save_path")
+	_saves.set(&"save_path", SCRATCH_SAVE)
+	_saves.call(&"load_from_disk")
+	_saves.call(&"reset_progress")
+	_saves.call(&"record_result", 1, 390, 2)
+	_real_settings_path = _settings.get(&"settings_path")
+	if FileAccess.file_exists(SCRATCH_SETTINGS):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(SCRATCH_SETTINGS))
+	_settings.set(&"settings_path", SCRATCH_SETTINGS)
+	_settings.call(&"load_from_disk")
+	_settings.call(&"set_language", I18n.ENGLISH)
+	_settings.call(&"set_reduced_motion", true)
+	_events.connect(&"announce", _on_announce)
+
+	var pseudo: Dictionary = _pseudo_catalog()
+	print("pseudo catalog: %d key(s)" % pseudo.size())
+	I18n.override_catalog(_code, pseudo)
+
+	root.size = _size
+	await _frames(2)
+	_main = (load(MAIN_SCENE) as PackedScene).instantiate() as Control
+	root.add_child(_main)
+	await _frames(4)
+	# Switch the way the player does: the title screen's picker.
+	await _navigate(&"title")
+	var picker: Object = _screen().get(&"language_picker") if _screen() != null else null
+	if picker != null and picker.has_method(&"choose"):
+		picker.call(&"choose", _code)
+	else:
+		_settings.call(&"set_language", _code)
+	await _frames(4)
+	if I18n.language() != _code:
+		print("FAIL  the language did not switch to %s" % _code)
+
+	await _visit_menus()
+	await _visit_boards()
+	await _visit_results()
+
+	_main.queue_free()
+	await _frames(2)
+	_restore()
+	_done = true
+	_report()
+	print("%d state(s), %d text(s) read, %.1f s" % [_states_run, _texts_read, (Time.get_ticks_msec() - started) / 1000.0])
+	quit(mini(_offenders.size(), 250))
+
+
+func _restore() -> void:
+	if _events != null and _events.is_connected(&"announce", _on_announce):
+		_events.disconnect(&"announce", _on_announce)
+	if _saves != null and not _real_save_path.is_empty():
+		_saves.call(&"reset_progress")
+		_saves.call(&"flush")
+		if FileAccess.file_exists(SCRATCH_SAVE):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(SCRATCH_SAVE))
+		_saves.set(&"save_path", _real_save_path)
+		_saves.call(&"load_from_disk")
+		_real_save_path = ""
+	if _settings != null and not _real_settings_path.is_empty():
+		_settings.call(&"flush")
+		_settings.set(&"settings_path", _real_settings_path)
+		if FileAccess.file_exists(SCRATCH_SETTINGS):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(SCRATCH_SETTINGS))
+		_real_settings_path = ""
+	I18n.clear_cache()
+	I18n.apply(I18n.ENGLISH)
+
+
+func _report() -> void:
+	print("")
+	for line: String in _lines:
+		print(line)
+	print("")
+	print("=== %d offender(s) (text outside the catalog) ===" % _offenders.size())
+
+
+## Every catalog key wrapped in ‹ ›; plural keys get two forms.
+func _pseudo_catalog() -> Dictionary:
+	var found: Dictionary = I18nCatalog.collect()
+	var texts: Dictionary = found["texts"]
+	var plurals: Dictionary = found["plurals"]
+	var pseudo: Dictionary = {}
+	for key: String in texts:
+		# A noted key shows its text, not the note (I18n.t_noted()).
+		pseudo[key] = OPEN + I18n.without_note(key) + CLOSE
+	for plural: String in plurals:
+		var singular: String = plurals[plural]
+		pseudo[plural] = [OPEN + singular + CLOSE, OPEN + plural + CLOSE]
+	return pseudo
+
+
+func _on_announce(text: String) -> void:
+	_announcements.append(text)
+
+
+# ----------------------------------------------------------------------------
+# Navigation helpers
+# ----------------------------------------------------------------------------
+
+func _wanted(state: String) -> bool:
+	if _only.is_empty():
+		return true
+	for part: String in _only:
+		if state.contains(part):
+			return true
+	return false
+
+
+## True when any of `states` passes the --only filter (gates a screen on the
+## names of the states it would visit).
+func _any_wanted(states: PackedStringArray) -> bool:
+	for state: String in states:
+		if _wanted(state):
+			return true
+	return false
+
+
+## The states a board visit of level `n` can produce.
+func _board_states(n: int) -> PackedStringArray:
+	var prefix: String = "game_level_%02d" % n
+	var states: PackedStringArray = PackedStringArray([prefix + "_plan", prefix + "_replaying", prefix + "_after_pulse", prefix + "_rewound"])
+	for i: int in 12:
+		states.append("%s_tutorial_step_%d" % [prefix, i + 1])
+	for i: int in HINT_PRESSES:
+		states.append("%s_hint_%d" % [prefix, i + 1])
+	return states
+
+
+## The states the visit of attempt `tag` can produce.
+func _attempt_states(tag: String) -> PackedStringArray:
+	var states: PackedStringArray = PackedStringArray()
+	for suffix: String in ["summary", "mistakes", "card_open"]:
+		states.append("result_%s_%s" % [tag, suffix])
+	states.append("board_ending_" + tag)
+	if tag == "fail":
+		states.append("game_retry_mistakes")
+	return states
+
+
+func _navigate(screen: StringName, params: Dictionary = {}) -> void:
+	_events.emit_signal(&"navigate", screen, params)
+	await _frames(4)
+
+
+func _screen() -> Control:
+	var node: Variant = _main.get(&"current_screen") if _main != null else null
+	return node as Control if node is Control else null
+
+
+func _screen_id() -> StringName:
+	var id: Variant = _main.get(&"current_screen_id")
+	return id if id is StringName else &""
+
+
+## Starts a state: forgets the announcements made before it.
+func _begin(state: String) -> void:
+	_state = state
+	_announcements.clear()
+
+
+## Opens level `n` on the board, its wave clock held. Leaves the tutorial or
+## intro open. Returns the board or null.
+func _open_board(n: int, params: Dictionary = {}) -> Control:
+	var given: Dictionary = params.duplicate()
+	given["level_number"] = n
+	await _navigate(&"game", given)
+	var board: Control = _screen()
+	if board == null or _screen_id() != &"game":
+		return null
+	var pacer: Node = board.get_node_or_null("WavePacer")
+	if pacer != null:
+		pacer.set_process(false)
+	return board
+
+
+# ----------------------------------------------------------------------------
+# Visits
+# ----------------------------------------------------------------------------
+
+func _visit_menus() -> void:
+	if _wanted("splash"):
+		_begin("splash")
+		await _navigate(&"splash")
+		_scan()
+	if _wanted("title"):
+		_begin("title")
+		await _navigate(&"title")
+		_scan()
+	if _wanted("title_consent"):
+		await _navigate(&"title")
+		_begin("title_consent")
+		var title: Control = _screen()
+		var dialog: Variant = title.call(&"show_consent") if title != null and title.has_method(&"show_consent") else null
+		await _frames(3)
+		_scan()
+		if dialog is Node and is_instance_valid(dialog):
+			(dialog as Node).queue_free()
+			await _frames(1)
+	if _wanted("level_select"):
+		_begin("level_select")
+		await _navigate(&"level_select")
+		_scan()
+	var settings_states: PackedStringArray = PackedStringArray(["settings_progress_reset_confirm", "settings_progress_delete_confirm"])
+	for tab: StringName in SETTINGS_TABS:
+		settings_states.append("settings_%s" % tab)
+	if _any_wanted(settings_states):
+		await _navigate(&"settings", {"return_to": &"title", "return_params": {}})
+		for tab: StringName in SETTINGS_TABS:
+			var state: String = "settings_%s" % tab
+			if not _wanted(state):
+				continue
+			_begin(state)
+			_screen().call(&"select_tab", tab, false, true)
+			await _frames(3)
+			_scan()
+		for pair: Array in [["settings_progress_reset_confirm", "ResetButton"], ["settings_progress_delete_confirm", "DeletePlayDataButton"]]:
+			var state: String = pair[0]
+			if not _wanted(state):
+				continue
+			await _navigate(&"settings", {"return_to": &"title", "return_params": {}})
+			_screen().call(&"select_tab", &"progress")
+			await _frames(2)
+			var button: Button = _screen().find_child(pair[1], true, false) as Button
+			if button == null or not button.is_visible_in_tree() or button.disabled:
+				if _verbose:
+					print("  (%s: %s not shown, skipped)" % [state, pair[1]])
+				continue
+			_begin(state)
+			button.pressed.emit()
+			await _frames(3)
+			_scan()
+		# Leave without answering the question.
+		await _navigate(&"title")
+	if _wanted("game_missing_level"):
+		_begin("game_missing_level")
+		await _navigate(&"game", {"level_number": 99})
+		_scan()
+
+
+func _visit_boards() -> void:
+	for n: int in BOARD_LEVELS:
+		var prefix: String = "game_level_%02d" % n
+		if not _any_wanted(_board_states(n)) and not (n == 1 and _wanted("hud_language_popup")):
+			continue
+		_begin(prefix + "_open")
+		var board: Control = await _open_board(n)
+		if board == null:
+			print("  could not open level %d" % n)
+			continue
+		if n in TUTORIAL_LEVELS and _any_wanted(_board_states(n).slice(4, 16)):
+			await _visit_tutorial(board, prefix)
+		board.call(&"close_dialog")
+		await _frames(2)
+		if _wanted(prefix + "_plan"):
+			_begin(prefix + "_plan")
+			board.call(&"refresh_from_session")
+			await _frames(2)
+			_scan()
+		if n == 1 and _wanted("hud_language_popup"):
+			_begin("hud_language_popup")
+			var hud: Node = board.get_node_or_null("HUD")
+			var picker: Object = hud.get(&"language_picker") if hud != null else null
+			if picker != null and picker.has_method(&"open_popup"):
+				picker.call(&"open_popup")
+				await _frames(3)
+				_scan()
+				var popup: Window = (picker as Node).get_node_or_null("LanguagePopup") as Window
+				if popup != null:
+					popup.hide()
+				await _frames(2)
+			else:
+				print("  the HUD has no language picker")
+		for press: int in HINT_PRESSES:
+			var state: String = "%s_hint_%d" % [prefix, press + 1]
+			if not _wanted(state):
+				break
+			_begin(state)
+			board.call(&"show_hint")
+			await _frames(3)
+			_scan()
+		board.call(&"hide_hint")
+		board.call(&"close_dialog")
+		await _frames(1)
+		var pulse_wanted: bool = _wanted(prefix + "_after_pulse") or (n == REPLAY_LEVEL and _wanted(prefix + "_replaying")) or (n == 21 and _wanted(prefix + "_rewound"))
+		if not pulse_wanted:
+			continue
+		board.call(&"play_solution_step")
+		await _frames(1)
+		if n == REPLAY_LEVEL and _wanted(prefix + "_replaying"):
+			_begin(prefix + "_replaying")
+			board.call(&"start_pulse")
+			var deadline: int = Time.get_ticks_msec() + int(REPLAY_MAX_SEC * 1000.0)
+			var next_sample: int = 0
+			while board.call(&"is_replaying") and Time.get_ticks_msec() < deadline:
+				if Time.get_ticks_msec() >= next_sample:
+					_scan()
+					next_sample = Time.get_ticks_msec() + int(REPLAY_SAMPLE_SEC * 1000.0)
+				await process_frame
+			board.call(&"skip_replay")
+		else:
+			_begin(prefix + "_after_pulse")
+			board.call(&"start_pulse")
+			board.call(&"skip_replay")
+		await _frames(3)
+		if _wanted(prefix + "_after_pulse"):
+			if _state != prefix + "_after_pulse":
+				_begin(prefix + "_after_pulse")
+			_scan()
+		if n == 21 and _wanted(prefix + "_rewound"):
+			_begin(prefix + "_rewound")
+			board.call(&"rewind")
+			await _frames(3)
+			_scan()
+
+
+func _visit_tutorial(board: Control, prefix: String) -> void:
+	if not board.call(&"is_tutorial_open"):
+		if not bool(board.call(&"open_tutorial", 0)):
+			print("  %s: no tutorial" % prefix)
+			return
+	var tutorial: Node = board.call(&"get_tutorial")
+	var total: int = int(tutorial.call(&"step_count"))
+	for step: int in total:
+		var state: String = "%s_tutorial_step_%d" % [prefix, step + 1]
+		if step > 0:
+			_announcements.clear()
+		_state = state
+		await _frames(2)
+		if tutorial.has_method(&"finish_animation"):
+			tutorial.call(&"finish_animation")
+			await _frames(1)
+		if _wanted(state):
+			_scan()
+		if step + 1 < total:
+			tutorial.call(&"next")
+	board.call(&"close_dialog")
+	await _frames(1)
+
+
+## The attempts, played on the real board: [tag, level, plan] with plan
+## "none", "static" (the first turn's solution actions, left in place) or
+## "solution".
+func _attempts() -> Array[Array]:
+	var attempts: Array[Array] = [["fail", 1, "none"]]
+	for number: int in range(1, 26):
+		var tried: GameSession = _play_headless(number)
+		if tried != null and tried.outcome == GameTypes.OUTCOME_WIN and tried.stars < 3:
+			attempts.append(["win", number, "static"])
+			break
+	attempts.append(["win3", 1, "solution"])
+	return attempts
+
+
+## Level `number` with its first turn's solution left in place, headless.
+func _play_headless(number: int) -> GameSession:
+	var level: Variant = _levels.call(&"load_level", number)
+	if level == null:
+		return null
+	var session: GameSession = GameSession.create(level)
+	var turns: int = 0
+	while not session.is_finished and turns < 200:
+		if turns == 0:
+			session.apply_actions(session.solution_actions_for_current_turn())
+		session.resolve_pulse()
+		turns += 1
+	return session if session.is_finished else null
+
+
+func _visit_results() -> void:
+	if not _any_wanted(_attempt_states("fail") + _attempt_states("win") + _attempt_states("win3")):
+		return
+	for attempt: Array in _attempts():
+		var tag: String = attempt[0]
+		var n: int = attempt[1]
+		var plan: String = attempt[2]
+		if not _any_wanted(_attempt_states(tag)):
+			continue
+		_begin("board_ending_%s" % tag)
+		var board: Control = await _open_board(n)
+		if board == null:
+			print("  could not open level %d" % n)
+			continue
+		board.call(&"close_dialog")
+		await _frames(1)
+		var session: GameSession = board.get(&"session") as GameSession
+		var guard: int = 0
+		while session != null and not session.is_finished and guard < 64:
+			if plan == "solution" or (plan == "static" and guard == 0):
+				board.call(&"play_solution_step")
+			guard += 1
+			board.call(&"start_pulse")
+			board.call(&"skip_replay")
+			await process_frame
+		await _frames(2)
+		if _wanted("board_ending_%s" % tag):
+			_scan()
+		if not await _wait_until(func() -> bool: return _screen_id() == &"level_complete", 8.0):
+			print("  %s: the result screen did not open" % tag)
+			continue
+		await _frames(3)
+		var screen: Control = _screen()
+		if _verbose:
+			print("  attempt %s: level %d, outcome %s, %d star(s)" % [tag, n, session.outcome, session.stars])
+		for tab: StringName in [&"summary", &"mistakes"]:
+			var state: String = "result_%s_%s" % [tag, tab]
+			if not _wanted(state):
+				continue
+			_begin(state)
+			if not bool(screen.call(&"open_tab", tab)):
+				continue
+			await _frames(3)
+			_scan()
+		var card_state: String = "result_%s_card_open" % tag
+		if _wanted(card_state) and bool(screen.call(&"open_tab", &"mistakes")):
+			var rows: Array = screen.call(&"card_rows")
+			if not rows.is_empty():
+				_begin(card_state)
+				for row: Variant in rows:
+					if bool(screen.call(&"card_has_advice", row)):
+						screen.call(&"set_card_open", row, true)
+				screen.call(&"finish_flips")
+				await _frames(3)
+				_scan()
+		if tag == "fail" and _wanted("game_retry_mistakes"):
+			var retry: Button = screen.find_child("RetryMistakesButton", true, false) as Button
+			if retry != null and retry.is_visible_in_tree():
+				_begin("game_retry_mistakes")
+				retry.pressed.emit()
+				await _frames(4)
+				var again: Control = _screen()
+				if again != null and _screen_id() == &"game":
+					var pacer: Node = again.get_node_or_null("WavePacer")
+					if pacer != null:
+						pacer.set_process(false)
+					again.call(&"close_dialog")
+					await _frames(2)
+					_scan()
+
+
+# ----------------------------------------------------------------------------
+# Reading and judging texts
+# ----------------------------------------------------------------------------
+
+## Reads every text of the current state and records the offenders.
+func _scan() -> void:
+	_states_run += 1
+	var before: int = _offenders.size()
+	var read: int = 0
+	for child: Node in root.get_children():
+		read += _walk(child)
+	for text: String in _announcements:
+		read += 1
+		_judge(NodePath("GameEvents"), "announce", text)
+	_announcements.clear()
+	_texts_read += read
+	if _verbose:
+		print("  %-40s %4d text(s), %d new offender(s)" % [_state, read, _offenders.size() - before])
+
+
+func _skipped_script(node: Node) -> bool:
+	var script: Script = node.get_script() as Script
+	if script == null:
+		return false
+	var path: String = script.resource_path
+	for dir: String in SKIPPED_SCRIPT_DIRS:
+		if path.begins_with(dir):
+			return true
+	return false
+
+
+func _walk(node: Node) -> int:
+	if _skipped_script(node):
+		return 0
+	if node is Window and not (node as Window).visible:
+		return 0
+	if node is CanvasItem and not (node as CanvasItem).visible:
+		return 0
+	var read: int = 0
+	if node is Control and (node as Control).is_visible_in_tree():
+		read += _read_control(node as Control)
+	if node.has_method(&"drawn_texts"):
+		var drawn: Variant = node.call(&"drawn_texts")
+		if drawn is PackedStringArray or drawn is Array:
+			for text: Variant in drawn:
+				read += 1
+				_judge(root.get_path_to(node), "drawn:drawn_texts", str(text))
+	for child: Node in node.get_children():
+		read += _walk(child)
+	return read
+
+
+func _read_control(control: Control) -> int:
+	var path: NodePath = root.get_path_to(control)
+	var found: Array[Array] = []
+	if control is Label:
+		found.append(["text", control.atr((control as Label).text)])
+	elif control is Button:
+		found.append(["text", control.atr((control as Button).text)])
+	elif control is RichTextLabel:
+		found.append(["parsed", (control as RichTextLabel).get_parsed_text()])
+	elif control is LineEdit:
+		found.append(["text", (control as LineEdit).text])
+		found.append(["placeholder", control.atr((control as LineEdit).placeholder_text)])
+	elif control is TextEdit:
+		found.append(["placeholder", control.atr((control as TextEdit).placeholder_text)])
+	if control is OptionButton:
+		var option: OptionButton = control
+		for i: int in option.item_count:
+			found.append(["item[%d]" % i, control.atr(option.get_item_text(i))])
+	if control is TabBar:
+		var bar: TabBar = control
+		for i: int in bar.tab_count:
+			found.append(["tab[%d]" % i, control.atr(bar.get_tab_title(i))])
+	if control is TabContainer:
+		var tabs: TabContainer = control
+		for i: int in tabs.get_tab_count():
+			found.append(["tab[%d]" % i, control.atr(tabs.get_tab_title(i))])
+	found.append(["tooltip", control.atr(control.tooltip_text)])
+	found.append(["a11y_name", str(control.get(&"accessibility_name"))])
+	found.append(["a11y_desc", str(control.get(&"accessibility_description"))])
+	var script: Script = control.get_script() as Script
+	if script != null:
+		var probes: Variant = DRAWN_PROBES.get(script.resource_path.get_file())
+		if probes is Array:
+			for method: String in probes:
+				if control.has_method(method):
+					found.append(["drawn:" + method, str(control.call(method))])
+		if script.resource_path.get_file() == "tutorial_caption.gd":
+			found.append(["drawn:caption", _caption_text(control)])
+	var read: int = 0
+	for pair: Array in found:
+		var text: String = pair[1]
+		if text.strip_edges().is_empty() or text == "<null>":
+			continue
+		read += 1
+		_judge(path, pair[0], text)
+	return read
+
+
+## The words a TutorialCaption draws (its private `_words`, each Word's
+## pre + shown_text() + post, joined with spaces).
+func _caption_text(caption: Control) -> String:
+	var words: Variant = caption.get(&"_words")
+	if not words is Array:
+		return ""
+	var parts: PackedStringArray = PackedStringArray()
+	for word: Variant in words:
+		if word is Object:
+			var item: Object = word
+			parts.append(str(item.get(&"pre")) + str(item.call(&"shown_text")) + str(item.get(&"post")))
+	return " ".join(parts)
+
+
+func _judge(path: NodePath, property: String, text: String) -> void:
+	if _dump:
+		print("    %s | %s | %s" % [path, property, text.replace("\n", "\\n")])
+	var bad: PackedStringArray = _leftover(text)
+	if bad.is_empty():
+		return
+	var shown_path: String = _auto_name_re.sub(str(path), "@$1@", true)
+	var key: String = "%s|%s|%s" % [shown_path, property, text]
+	if _offenders.has(key):
+		return
+	var line: String = "%s | %s | %s | %s" % [_state, shown_path, property, text.replace("\n", "\\n")]
+	_offenders[key] = line
+	_lines.append(line)
+
+
+## The words of `text` that are outside every ‹ › span and not allowed to
+## stay untranslated ([] = clean).
+func _leftover(text: String) -> PackedStringArray:
+	var outside: String = ""
+	var depth: int = 0
+	for i: int in text.length():
+		var ch: String = text[i]
+		if ch == OPEN:
+			depth += 1
+			outside += " "
+		elif ch == CLOSE:
+			depth = maxi(0, depth - 1)
+			outside += " "
+		elif depth == 0:
+			outside += ch
+	outside = _phrase_re.sub(outside, " ", true)
+	var bad: PackedStringArray = PackedStringArray()
+	for found: RegExMatch in _word_re.search_all(outside):
+		var word: String = found.get_string()
+		if word.length() <= 1:
+			continue
+		if _allowed_words.has(word.to_lower()):
+			continue
+		if _roman_re.search(word) != null:
+			continue
+		bad.append(word)
+	return bad
+
+
+## Checks the judge itself on known texts. False (and prints why) when it
+## would miss English or flag an allowed word.
+func _self_test() -> bool:
+	var cases: Dictionary = {
+		"Hello ‹World›": ["Hello"],
+		"‹Level %d: ‹First Light›› done": ["done"],
+		"‹a› Kin [+], Tides, Echoes, EQUILIBRIUM, Overlord, Basis": [],
+		"Page Down, Ctrl+Tab, F5, C1, x2, 12 px, III": [],
+		# Described keys (KeyBindings.KEY_WORDS) are words of the language.
+		"Up arrow": ["Up", "arrow"],
+		"Quantum Equilibrium State of Notion": [],
+		"Nederlands עברית Русский": [],
+		"Solution step failed: Kin": ["Solution", "step", "failed"],
+		"Table": ["Table"],
+	}
+	var ok: bool = true
+	for text: String in cases:
+		var expected: PackedStringArray = PackedStringArray(cases[text])
+		var got: PackedStringArray = _leftover(text)
+		if got != expected:
+			print("FAIL  self test: '%s' -> %s, expected %s" % [text, got, expected])
+			ok = false
+	return ok
+
+
+func _build_matchers() -> void:
+	_word_re = RegEx.create_from_string("\\p{L}+")
+	_roman_re = RegEx.create_from_string("^[IVXLC]+$")
+	_auto_name_re = RegEx.create_from_string("@([A-Za-z_]+)@\\d+")
+	var phrases: Array[String] = [Names.GAME_TITLE, Names.GAME_SUBTITLE]
+	for value: Variant in KeyBindings.KEY_NAMES.values():
+		phrases.append(str(value))
+	for code: StringName in I18n.NATIVE_NAMES:
+		phrases.append(I18n.NATIVE_NAMES[code])
+	var single: Array[String] = []
+	single.append_array(Names.OPERATORS)
+	single.append_array(Names.OPERATOR_PLURALS)
+	single.append_array([Names.EQUILIBRIUM, Names.BASIS, Names.OVERLORD])
+	single.append_array(EXTRA_KEY_WORDS)
+	single.append_array(UNIT_WORDS)
+	for word: String in single:
+		_allowed_words[word.to_lower()] = true
+	# Longest first, so "Up arrow" goes before "Up".
+	phrases.sort_custom(func(a: String, b: String) -> bool: return a.length() > b.length())
+	var escaped: PackedStringArray = PackedStringArray()
+	for phrase: String in phrases:
+		escaped.append(_escape(phrase))
+	_phrase_re = RegEx.create_from_string("(?i)(?<!\\p{L})(?:%s)(?!\\p{L})" % "|".join(escaped))
+
+
+func _escape(text: String) -> String:
+	var out: String = ""
+	for i: int in text.length():
+		var ch: String = text[i]
+		if "\\^$.|?*+()[]{}".contains(ch):
+			out += "\\"
+		out += ch
+	return out

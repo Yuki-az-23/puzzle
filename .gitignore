@@ -9,3 +9,6 @@ build/
 deploy/site/dist/
 deploy/site/.wrangler/
 node_modules/
+
+# Translation tool output (tests/i18n_extract.gd --write / --todo)
+locale/_*.json

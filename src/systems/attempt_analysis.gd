@@ -44,6 +44,7 @@ extends RefCounted
 ##
 ## MISTAKE: {kind: String (KIND_*), turn: int (first turn, 1-based; 0 = the
 ## whole level), turns: Array[int], turn_text: String ("on turns 1-3"),
+## turn_head: String ("Turns 1-3", the card's title; "" for the whole level),
 ## cells: Array (of [x, y]), place: String ("row 2, column 5" or ""),
 ## count: int, cost: int (estimated points), stars: int (1 when it cost the
 ## win), cost_text: String, label: String (a few words), what: String (what
@@ -57,12 +58,17 @@ extends RefCounted
 ## stock left) and for WHICH combos and operator types are reachable. Its
 ## placements, directions and cells never appear in the result: every cell in
 ## the result comes from the attempt itself or from the level's collectors.
+##
+## LANGUAGE (spec 15.22): every text of the result is written in the active
+## language (I18n) when analyse() runs; the templates are translated before
+## they are filled, so English output is unchanged.
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const Names := preload("res://src/systems/names.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
 const GameSession := preload("res://src/systems/game_session.gd")
 const MissedPattern := preload("res://src/systems/missed_pattern.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
 ## At most this many mistakes are listed; the rest are counted in `more`.
 const MAX_SHOWN: int = 6
@@ -143,7 +149,7 @@ static func analyse(level: LevelData, attempt: Dictionary) -> Dictionary:
 	result["star_line"] = star_line(won, stars, score, level.star_2, level.star_3)
 	if won and stars >= 3:
 		result["full_score"] = true
-		result["star_line"] = "No mistakes."
+		result["star_line"] = I18n.t("No mistakes.")
 		return result
 
 	var reference: Dictionary = play_reference(level)
@@ -184,7 +190,8 @@ static func analyse(level: LevelData, attempt: Dictionary) -> Dictionary:
 	result["total"] = merged.size()
 	result["more"] = maxi(0, merged.size() - shown.size())
 	if int(result["more"]) > 0:
-		result["more_text"] = "And %s." % _plural(int(result["more"]), "more smaller mistake", "more smaller mistakes")
+		var more: int = int(result["more"])
+		result["more_text"] = I18n.tn("And %s more smaller mistake.", "And %s more smaller mistakes.", more) % I18n.group_digits(more)
 	result["markers"] = markers
 	var gaps: Array[Dictionary] = _turn_gaps(attempt, reference)
 	result["turn_gaps"] = gaps
@@ -225,12 +232,13 @@ static func empty_result() -> Dictionary:
 ## One sentence about the next star.
 static func star_line(won: bool, stars: int, score: int, star_2: int, star_3: int) -> String:
 	if not won:
-		return "No stars this time: the first star comes with the win, so the mistakes that cost the win come first."
+		return I18n.t("No stars this time: the first star comes with the win, so the mistakes that cost the win come first.")
 	if stars >= 3:
-		return "No mistakes."
+		return I18n.t("No mistakes.")
 	var target: int = star_2 if stars < 2 else star_3
 	var next_star: int = 2 if stars < 2 else 3
-	return "%s short of %d stars (%s needed)." % [_plural(maxi(0, target - score), "point", "points"), next_star, _thousands(target)]
+	var gap: int = maxi(0, target - score)
+	return I18n.tn("%s point short of %d stars (%s needed).", "%s points short of %d stars (%s needed).", gap) % [I18n.group_digits(gap), next_star, I18n.group_digits(target)]
 
 
 ## Plays the level's stored solution in a fresh session. Returns {ok: bool,
@@ -275,10 +283,33 @@ static func play_reference(level: LevelData) -> Dictionary:
 static func turns_text(turns: Array) -> String:
 	if turns.is_empty():
 		return ""
+	if turns.size() == 1:
+		return I18n.t("turn %d") % int(turns[0])
+	return I18n.t("turns %s") % _ranges_text(turns)
+
+
+## "on turn 2", "on turns 1-3" (turn_text of a mistake).
+static func on_turns_text(turns: Array) -> String:
+	if turns.is_empty():
+		return ""
+	if turns.size() == 1:
+		return I18n.t("on turn %d") % int(turns[0])
+	return I18n.t("on turns %s") % _ranges_text(turns)
+
+
+## "Turn 2", "Turns 1-3" (the turn part of a mistake card's title).
+static func turns_heading(turns: Array) -> String:
+	if turns.is_empty():
+		return ""
+	if turns.size() == 1:
+		return I18n.t("Turn %d") % int(turns[0])
+	return I18n.t("Turns %s") % _ranges_text(turns)
+
+
+## "1-3", "1, 3 and 5", "1-2 and 4" for turn numbers in any order.
+static func _ranges_text(turns: Array) -> String:
 	var sorted: Array = turns.duplicate()
 	sorted.sort()
-	if sorted.size() == 1:
-		return "turn %d" % int(sorted[0])
 	var parts: PackedStringArray = PackedStringArray()
 	var start: int = int(sorted[0])
 	var last: int = start
@@ -290,16 +321,14 @@ static func turns_text(turns: Array) -> String:
 		parts.append(str(start) if start == last else "%d-%d" % [start, last])
 		start = value
 		last = value
-	if parts.size() == 1:
-		return "turns %s" % parts[0]
-	return "turns %s and %s" % [", ".join(parts.slice(0, parts.size() - 1)), parts[parts.size() - 1]]
+	return I18n.join_list(parts)
 
 
 ## "row 2, column 5" for an [x, y] cell (rows and columns count from 1).
 static func cell_text(cell: Array) -> String:
 	if cell.size() < 2:
 		return ""
-	return "row %d, column %d" % [int(cell[1]) + 1, int(cell[0]) + 1]
+	return I18n.t("row %d, column %d") % [int(cell[1]) + 1, int(cell[0]) + 1]
 
 
 # ----------------------------------------------------------------------------
@@ -612,21 +641,21 @@ static func _first_turn(item: Dictionary) -> int:
 static func _public(item: Dictionary) -> Dictionary:
 	return {
 		"kind": item["kind"], "turn": _first_turn(item), "turns": (item["turns"] as Array).duplicate(),
-		"turn_text": item["turn_text"], "cells": (item["cells"] as Array).duplicate(true),
+		"turn_text": item["turn_text"], "turn_head": item["turn_head"], "cells": (item["cells"] as Array).duplicate(true),
 		"place": item["place"], "count": item["count"], "cost": item["cost"],
 		"stars": item["stars"], "cost_text": item["cost_text"], "label": item["label"],
 		"what": item["what"], "try": item["try"], "note": item["note"],
 	}
 
 
-## Fills label, turn_text, place, cost_text, what, try and note.
+## Fills label, turn_text, turn_head, place, cost_text, what, try and note.
 static func _finish_text(level: LevelData, item: Dictionary, points_to_next: int) -> void:
 	var kind: String = item["kind"]
 	var data: Dictionary = item["data"]
 	var count: int = item["count"]
 	var turns: Array = item["turns"]
 	var cells: Array = item["cells"]
-	var on_turns: String = ("on " + turns_text(turns)) if not turns.is_empty() else ""
+	var on_turns: String = on_turns_text(turns)
 	var place: String = cell_text(cells[0]) if not cells.is_empty() else ""
 	var what: String = ""
 	var try_text: String = ""
@@ -634,123 +663,147 @@ static func _finish_text(level: LevelData, item: Dictionary, points_to_next: int
 	match kind:
 		KIND_COLLECTOR:
 			var zone_text: String = _zone_text(level, int(data["zone_index"]))
-			what = "The collector at %s%s received %d of %d density." % [place, zone_text, int(data["delivered"]), int(data["required"])]
+			what = I18n.t("The collector at %s%s received %d of %d density.") % [place, zone_text, int(data["delivered"]), int(data["required"])]
 			var lost_on_way: int = int(data.get("lost_accepted", 0))
 			if lost_on_way > 0:
-				try_text = "It needs %d more density, and %d density of a type it accepts was lost on the way: fix the losses listed here first." % [count, lost_on_way]
+				try_text = I18n.t("It needs %d more density, and %d density of a type it accepts was lost on the way: fix the losses listed here first.") % [count, lost_on_way]
 			else:
-				try_text = "It needs %d more density: route more particles of a type it accepts there, or merge them with %s on the way." % [count, _with_article(GameTypes.OpType.ADDER)]
-			note = "This collector received %d of %d density." % [int(data["delivered"]), int(data["required"])]
+				try_text = I18n.t("It needs %d more density: route more particles of a type it accepts there, or merge them with %s on the way.") % [count, _with_article(GameTypes.OpType.ADDER)]
+			note = I18n.t("This collector received %d of %d density.") % [int(data["delivered"]), int(data["required"])]
 		KIND_REQUIRED:
 			var combo: Dictionary = GameTypes.combo_by_id(StringName(str(data["combo"])))
-			what = "This level needs %s, and it was never triggered." % str(combo.get("name", data["combo"]))
-			try_text = "One particle has to pass %s, in that order." % _sequence_text(combo.get("sequence", []))
+			what = I18n.t("This level needs %s, and it was never triggered.") % GameTypes.combo_name(StringName(str(data["combo"])))
+			try_text = I18n.t("One particle has to pass %s, in that order.") % _sequence_text(combo.get("sequence", []))
 		KIND_OVERLOAD:
-			what = "%s: chaos was at %s at the end of turn %d, and %s begins at %s, so the level stopped." % [
-				Names.ENDING_OVERLORD, _percent(float(data["chaos"])), _first_turn(item), Names.OVERLORD, _percent(float(data["limit"]))]
-			try_text = "Lose fewer particles and use fewer %s and %s before then; collecting, merging and resolving lower chaos." % [
+			what = I18n.t("%s: chaos was at %s at the end of turn %d, and %s begins at %s, so the level stopped.") % [
+				I18n.t(Names.ENDING_OVERLORD), _percent(float(data["chaos"])), _first_turn(item), Names.OVERLORD, _percent(float(data["limit"]))]
+			try_text = I18n.t("Lose fewer particles and use fewer %s and %s before then; collecting, merging and resolving lower chaos.") % [
 				Names.signed_plural(GameTypes.OpType.MULTIPLIER), Names.signed_plural(GameTypes.OpType.DIVIDER)]
 		KIND_STASIS:
-			what = "%s: chaos was down to %s at the end of turn %d, and %s begins at %s, so the level stopped." % [
-				Names.ENDING_BASIS, _percent(float(data["chaos"])), _first_turn(item), Names.BASIS, _percent(float(data["limit"]))]
-			try_text = "Keep some energy in the grid: fewer %s and %s, or %s or %s somewhere." % [
+			what = I18n.t("%s: chaos was down to %s at the end of turn %d, and %s begins at %s, so the level stopped.") % [
+				I18n.t(Names.ENDING_BASIS), _percent(float(data["chaos"])), _first_turn(item), Names.BASIS, _percent(float(data["limit"]))]
+			try_text = I18n.t("Keep some energy in the grid: fewer %s and %s, or %s or %s somewhere.") % [
 				Names.signed_plural(GameTypes.OpType.ADDER), Names.signed_plural(GameTypes.OpType.SUBTRACTOR),
 				_with_article(GameTypes.OpType.MULTIPLIER), _with_article(GameTypes.OpType.DIVIDER)]
 		KIND_BALANCE:
 			var side: String = data["side"]
+			var above: bool = side == "above"
+			var zone_min: String = _percent(level.equilibrium_min)
+			var zone_max: String = _percent(level.equilibrium_max)
+			var chaos_text: String = _percent(float(data["chaos"]))
 			if bool(data.get("final", false)):
-				what = ("The last turn ended with chaos at %s, %s the " + Names.EQUILIBRIUM_ZONE + " of %s to %s, so the level could not be won.") % [
-					_percent(float(data["chaos"])), side, _percent(level.equilibrium_min), _percent(level.equilibrium_max)]
+				if above:
+					what = I18n.t("The last turn ended with chaos at %s, above the %s zone of %s to %s, so the level could not be won.") % [
+						chaos_text, Names.EQUILIBRIUM, zone_min, zone_max]
+				else:
+					what = I18n.t("The last turn ended with chaos at %s, below the %s zone of %s to %s, so the level could not be won.") % [
+						chaos_text, Names.EQUILIBRIUM, zone_min, zone_max]
+			elif above:
+				what = I18n.t("Chaos ended above the %s zone (%s to %s) %s, reaching %s.") % [Names.EQUILIBRIUM, zone_min, zone_max, on_turns, chaos_text]
 			else:
-				what = ("Chaos ended %s the " + Names.EQUILIBRIUM_ZONE + " (%s to %s) %s, reaching %s.") % [
-					side, _percent(level.equilibrium_min), _percent(level.equilibrium_max), on_turns, _percent(float(data["chaos"]))]
-			if side == "above":
-				try_text = "Lower chaos: collect more, lose fewer, and merge with %s or resolve with %s." % [
+				what = I18n.t("Chaos ended below the %s zone (%s to %s) %s, reaching %s.") % [Names.EQUILIBRIUM, zone_min, zone_max, on_turns, chaos_text]
+			if above:
+				try_text = I18n.t("Lower chaos: collect more, lose fewer, and merge with %s or resolve with %s.") % [
 					_with_article(GameTypes.OpType.ADDER), _with_article(GameTypes.OpType.SUBTRACTOR)]
 			else:
-				try_text = "Raise chaos: fewer %s and %s, or add %s or %s." % [
+				try_text = I18n.t("Raise chaos: fewer %s and %s, or add %s or %s.") % [
 					Names.signed_plural(GameTypes.OpType.ADDER), Names.signed_plural(GameTypes.OpType.SUBTRACTOR),
 					_with_article(GameTypes.OpType.MULTIPLIER), _with_article(GameTypes.OpType.DIVIDER)]
 		KIND_WALL:
-			what = "%s ran into a wall after %s %s." % [_particles(count, int(data["density"])), place, on_turns]
-			try_text = "Place or turn an operator on that path so they bend before the wall."
-			note = "%s ran into a wall after this cell %s." % [_particles(count, int(data["density"])), on_turns]
+			var particles: String = _particles(count, int(data["density"]))
+			what = I18n.t("%s ran into a wall after %s %s.") % [particles, place, on_turns]
+			try_text = I18n.t("Place or turn an operator on that path so they bend before the wall.")
+			note = I18n.t("%s ran into a wall after this cell %s.") % [particles, on_turns]
 		KIND_EXIT:
-			what = "%s left the grid from %s %s." % [_particles(count, int(data["density"])), place, on_turns]
-			try_text = "Place or turn an operator on that path so they bend before the edge."
-			note = "%s left the grid from this cell %s." % [_particles(count, int(data["density"])), on_turns]
+			var particles: String = _particles(count, int(data["density"]))
+			what = I18n.t("%s left the grid from %s %s.") % [particles, place, on_turns]
+			try_text = I18n.t("Place or turn an operator on that path so they bend before the edge.")
+			note = I18n.t("%s left the grid from this cell %s.") % [particles, on_turns]
 		KIND_REJECTED:
 			var names: String = _type_names(data["types"])
 			var zone_index: int = _zone_at(level, cells[0])
 			var turned: String = _particles(count, int(data["density"]), names)
-			what = "The collector at %s%s turned away %s %s." % [place, _zone_text(level, zone_index), turned, on_turns]
-			try_text = "Send %s particles to a collector that accepts them, or turn them away from this one." % names
-			note = "This collector turned away %s %s." % [turned, on_turns]
+			what = I18n.t("The collector at %s%s turned away %s %s.") % [place, _zone_text(level, zone_index), turned, on_turns]
+			try_text = I18n.t("Send %s particles to a collector that accepts them, or turn them away from this one.") % names
+			note = I18n.t("This collector turned away %s %s.") % [turned, on_turns]
 		KIND_TIMEOUT:
-			what = "%s were still moving near %s when the cascade hit its step limit %s: they were caught in a loop." % [
-				_particles(count, int(data["density"])), place, on_turns]
-			try_text = "Give the loop a way out: turn one of its operators towards a collector."
-			note = "%s were caught in a loop here %s." % [_particles(count, int(data["density"])), on_turns]
+			var particles: String = _particles(count, int(data["density"]))
+			what = I18n.t("%s were still moving near %s when the cascade hit its step limit %s: they were caught in a loop.") % [
+				particles, place, on_turns]
+			try_text = I18n.t("Give the loop a way out: turn one of its operators towards a collector.")
+			note = I18n.t("%s were caught in a loop here %s.") % [particles, on_turns]
 		KIND_CAP:
-			what = "Merging at the operator on %s went over the density cap of 9, and %d density was lost %s." % [place, count, on_turns]
-			try_text = "Merge fewer or smaller particles there, or send part of the flow another way."
-			note = "Merging here went over 9, and %d density was lost %s." % [count, on_turns]
+			what = I18n.t("Merging at the operator on %s went over the density cap of 9, and %d density was lost %s.") % [place, count, on_turns]
+			try_text = I18n.t("Merge fewer or smaller particles there, or send part of the flow another way.")
+			note = I18n.t("Merging here went over 9, and %d density was lost %s.") % [count, on_turns]
 		KIND_HALF_COMBO:
 			var combo_name: String = GameTypes.combo_name(StringName(str(data["combo"])))
 			var combo_info: Dictionary = GameTypes.combo_by_id(StringName(str(data["combo"])))
 			var missing: int = data["missing"]
-			var short: String = "one operator" if missing == 1 else "two operators"
 			var history: String = _sequence_text(data["chain"])
-			what = "%s passed %s and stopped %s short of %s %s (last operator at %s)." % [
-				_plural(count, "particle", "particles"), history, short, combo_name, on_turns, place]
-			try_text = "Put %s on their path after that operator to finish %s (x%d, +%d)." % [
-				_with_article(int(data["next_op"])) if missing == 1 else "the rest of the sequence, starting with %s," % _with_article(int(data["next_op"])),
-				combo_name, int(combo_info.get("multiplier", 1)), int(combo_info.get("bonus", 0))]
+			var shown: String = I18n.group_digits(count)
+			var next_op: String = _with_article(int(data["next_op"]))
+			var multiplier: int = int(combo_info.get("multiplier", 1))
+			var bonus: int = int(combo_info.get("bonus", 0))
+			if missing == 1:
+				what = I18n.tn("%s particle passed %s and stopped one operator short of %s %s (last operator at %s).", "%s particles passed %s and stopped one operator short of %s %s (last operator at %s).", count) % [
+					shown, history, combo_name, on_turns, place]
+				try_text = I18n.t("Put %s on their path after that operator to finish %s (x%d, +%d).") % [next_op, combo_name, multiplier, bonus]
+				note = I18n.tn("After this operator %s particle stopped one operator short of %s %s.", "After this operator %s particles stopped one operator short of %s %s.", count) % [
+					shown, combo_name, on_turns]
+			else:
+				what = I18n.tn("%s particle passed %s and stopped two operators short of %s %s (last operator at %s).", "%s particles passed %s and stopped two operators short of %s %s (last operator at %s).", count) % [
+					shown, history, combo_name, on_turns, place]
+				try_text = I18n.t("Put the rest of the sequence, starting with %s, on their path after that operator to finish %s (x%d, +%d).") % [next_op, combo_name, multiplier, bonus]
+				note = I18n.tn("After this operator %s particle stopped two operators short of %s %s.", "After this operator %s particles stopped two operators short of %s %s.", count) % [
+					shown, combo_name, on_turns]
 			if int(data["next_op"]) == GameTypes.OpType.ADDER:
-				try_text += " %s only counts when two or more particles of one type reach it together." % Names.with_article(GameTypes.OpType.ADDER).capitalize()
-			note = "After this operator %s stopped %s short of %s %s." % [_plural(count, "particle", "particles"), short, combo_name, on_turns]
+				# The article is in the template (the operator is always the same one).
+				try_text += " " + I18n.t("A %s only counts when two or more particles of one type reach it together.") % Names.operator(GameTypes.OpType.ADDER)
 		KIND_COMBO:
 			var missed: Dictionary = GameTypes.combo_by_id(StringName(str(data["combo"])))
-			what = "%s (x%d, +%d) was never triggered; the best known play reaches it." % [
-				str(missed.get("name", data["combo"])), int(missed.get("multiplier", 1)), int(missed.get("bonus", 0))]
-			try_text = "One particle has to pass %s, in that order." % _sequence_text(missed.get("sequence", []))
+			what = I18n.t("%s (x%d, +%d) was never triggered; the best known play reaches it.") % [
+				GameTypes.combo_name(StringName(str(data["combo"]))), int(missed.get("multiplier", 1)), int(missed.get("bonus", 0))]
+			try_text = I18n.t("One particle has to pass %s, in that order.") % _sequence_text(missed.get("sequence", []))
 		KIND_PERFECT:
-			var why: String = "particles were lost" if str(data["why"]) == "lost" else "nothing was collected"
-			what = "No perfect-turn bonus %s (+%d each): %s." % [on_turns, GameTypes.PERFECT_TURN_BONUS, why]
-			try_text = ("A turn with at least one collection, no losses and chaos in the " + Names.EQUILIBRIUM_ZONE + " earns +%d.") % GameTypes.PERFECT_TURN_BONUS
+			if str(data["why"]) == "lost":
+				what = I18n.t("No perfect-turn bonus %s (+%d each): particles were lost.") % [on_turns, GameTypes.PERFECT_TURN_BONUS]
+			else:
+				what = I18n.t("No perfect-turn bonus %s (+%d each): nothing was collected.") % [on_turns, GameTypes.PERFECT_TURN_BONUS]
+			try_text = I18n.t("A turn with at least one collection, no losses and chaos in the %s zone earns +%d.") % [Names.EQUILIBRIUM, GameTypes.PERFECT_TURN_BONUS]
 		KIND_NEAR_MISS:
-			what = ("Chaos ended at %s, not within %d of an edge of the " + Names.EQUILIBRIUM_ZONE + " (%s to %s), so the near-miss bonus (+%d) was missed.") % [
-				_percent(float(data["chaos"])), roundi(GameTypes.NEAR_MISS_MARGIN), _percent(level.equilibrium_min),
+			what = I18n.t("Chaos ended at %s, not within %d of an edge of the %s zone (%s to %s), so the near-miss bonus (+%d) was missed.") % [
+				_percent(float(data["chaos"])), roundi(GameTypes.NEAR_MISS_MARGIN), Names.EQUILIBRIUM, _percent(level.equilibrium_min),
 				_percent(level.equilibrium_max), GameTypes.NEAR_MISS_BONUS]
-			try_text = "On the last turn, finish with chaos just inside the zone: within %d of either edge." % roundi(GameTypes.NEAR_MISS_MARGIN)
+			try_text = I18n.t("On the last turn, finish with chaos just inside the zone: within %d of either edge.") % roundi(GameTypes.NEAR_MISS_MARGIN)
 		KIND_EFFICIENCY:
-			what = "You placed %s than the best known play needs; each operator left in stock is worth +%d." % [
-				_plural(count, "operator more", "operators more"), GameTypes.UNUSED_OPERATOR_BONUS]
-			try_text = "Look for an operator that does not change where particles end up, and take it off."
+			what = I18n.tn("You placed %s operator more than the best known play needs; each operator left in stock is worth +%d.", "You placed %s operators more than the best known play needs; each operator left in stock is worth +%d.", count) % [
+				I18n.group_digits(count), GameTypes.UNUSED_OPERATOR_BONUS]
+			try_text = I18n.t("Look for an operator that does not change where particles end up, and take it off.")
 		KIND_UNUSED:
 			var op_type: int = data["op"]
-			what = "You never placed %s (%d in stock); the best known play uses one." % [_op_text(op_type), count]
-			try_text = "Think about what %s does to the flow and where that would help." % _op_text(op_type)
+			what = I18n.t("You never placed %s (%d in stock); the best known play uses one.") % [_op_text(op_type), count]
+			try_text = I18n.t("Think about what %s does to the flow and where that would help.") % _op_text(op_type)
 	if note.is_empty():
 		note = what
-	item["label"] = str(KIND_LABELS.get(kind, kind))
+	item["label"] = I18n.t(str(KIND_LABELS[kind])) if KIND_LABELS.has(kind) else kind
 	item["turn_text"] = on_turns
+	item["turn_head"] = turns_heading(turns)
 	item["place"] = place
 	item["what"] = what
 	item["try"] = try_text
-	item["note"] = "Last attempt: " + note
+	item["note"] = I18n.t("Last attempt: %s") % note
 	item["cost_text"] = _cost_text(int(item["cost"]), int(item["stars"]), points_to_next)
 
 
 static func _cost_text(cost: int, stars: int, points_to_next: int) -> String:
 	if stars > 0:
-		return "Cost the win"
+		return I18n.t("Cost the win")
 	if cost <= 0:
 		return ""
-	var text: String = "About %s" % _plural(cost, "point", "points")
 	if points_to_next > 0 and cost >= points_to_next:
-		text += ", enough for the next star"
-	return text
+		return I18n.tn("About %s point, enough for the next star", "About %s points, enough for the next star", cost) % I18n.group_digits(cost)
+	return I18n.tn("About %s point", "About %s points", cost) % I18n.group_digits(cost)
 
 
 static func _points_to_next_star(won: bool, stars: int, score: int, star_2: int, star_3: int) -> int:
@@ -781,19 +834,15 @@ static func _turn_gap_text(gaps: Array[Dictionary]) -> String:
 	var not_played: Array = []
 	for gap: Dictionary in gaps:
 		if bool(gap.get("played", true)):
-			parts.append("%s on turn %d" % [_thousands(int(gap["gap"])), int(gap["turn"])])
+			parts.append(I18n.t("%s on turn %d") % [I18n.group_digits(int(gap["gap"])), int(gap["turn"])])
 		else:
 			not_played.append(int(gap["turn"]))
 	var text: String = ""
 	if not parts.is_empty():
-		var joined: String = parts[0]
-		if parts.size() > 1:
-			joined = "%s and %s" % [", ".join(parts.slice(0, parts.size() - 1)), parts[parts.size() - 1]]
-		text = "Points behind the best known play: %s." % joined
+		text = I18n.t("Points behind the best known play: %s.") % I18n.join_list(parts)
 	if not not_played.is_empty():
-		var rest: String = turns_text(not_played)
-		var sentence: String = "%s%s %s never played." % [
-			rest.substr(0, 1).to_upper(), rest.substr(1), "were" if not_played.size() > 1 else "was"]
+		var sentence: String = I18n.t("Turn %d was never played.") % int(not_played[0]) if not_played.size() == 1 \
+				else I18n.t("Turns %s were never played.") % _ranges_text(not_played)
 		text = sentence if text.is_empty() else "%s %s" % [text, sentence]
 	return text
 
@@ -804,28 +853,17 @@ static func _turn_gap_text(gaps: Array[Dictionary]) -> String:
 
 ## "3 particles", "2 Blue square particles (5 density)".
 static func _particles(count: int, density: int, adjective: String = "") -> String:
-	var noun: String = "particle" if count == 1 else "particles"
-	if not adjective.is_empty():
-		noun = "%s %s" % [adjective, noun]
-	var text: String = "%s %s" % [_thousands(count), noun]
+	var shown: String = I18n.group_digits(count)
+	if adjective.is_empty():
+		if density != count:
+			return I18n.tn("%s particle (%d density)", "%s particles (%d density)", count) % [shown, density]
+		return I18n.tn("%s particle", "%s particles", count) % shown
 	if density != count:
-		text += " (%d density)" % density
-	return text
+		return I18n.tn("%s %s particle (%d density)", "%s %s particles (%d density)", count) % [shown, adjective, density]
+	return I18n.tn("%s %s particle", "%s %s particles", count) % [shown, adjective]
 
 
-static func _plural(count: int, one: String, many: String) -> String:
-	return "%s %s" % [_thousands(count), one if count == 1 else many]
-
-
-static func _thousands(value: int) -> String:
-	var digits: String = str(absi(value))
-	var out: String = ""
-	while digits.length() > 3:
-		out = "," + digits.substr(digits.length() - 3) + out
-		digits = digits.substr(0, digits.length() - 3)
-	return ("-" if value < 0 else "") + digits + out
-
-
+## "a", "a and b", "a, b and c" (the last joint translated).
 static func _percent(value: float) -> String:
 	return "%d%%" % roundi(value)
 
@@ -844,7 +882,7 @@ static func _sequence_text(sequence: Array) -> String:
 		parts.append(_op_text(int(op_type)))
 	if parts.size() <= 1:
 		return "".join(parts)
-	return "%s then %s" % [", ".join(parts.slice(0, parts.size() - 1)), parts[parts.size() - 1]]
+	return I18n.t("%s then %s") % [", ".join(parts.slice(0, parts.size() - 1)), parts[parts.size() - 1]]
 
 
 ## "Red (circle) and Blue (square)": colour AND shape, never colour alone.
@@ -854,10 +892,8 @@ static func _type_names(types: Array) -> String:
 	sorted.sort()
 	for particle_type: Variant in sorted:
 		var type_index: int = int(particle_type)
-		parts.append("%s %s" % [GameTypes.particle_type_name(type_index), GameTypes.PARTICLE_SHAPE_NAMES[clampi(type_index, 0, GameTypes.PARTICLE_SHAPE_NAMES.size() - 1)]])
-	if parts.size() <= 1:
-		return "".join(parts)
-	return "%s and %s" % [", ".join(parts.slice(0, parts.size() - 1)), parts[parts.size() - 1]]
+		parts.append(GameTypes.particle_phrase(type_index))
+	return I18n.join_list(parts)
 
 
 static func _zone_at(level: LevelData, cell: Array) -> int:
@@ -876,4 +912,4 @@ static func _zone_text(level: LevelData, zone_index: int) -> String:
 	var accepts: Array[int] = level.collectors[zone_index].accepts
 	if accepts.size() >= GameTypes.PARTICLE_TYPE_COUNT:
 		return ""
-	return " (accepts %s)" % _type_names(accepts)
+	return I18n.t(" (accepts %s)") % _type_names(accepts)

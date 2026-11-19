@@ -18,6 +18,7 @@ const LevelData := preload("res://src/levels/level_data.gd")
 const OperatorBase := preload("res://src/operators/operator_base.gd")
 const OperatorFactory := preload("res://src/operators/operator_factory.gd")
 const Self := preload("res://src/grid/grid_manager.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
 ## The level this grid was built from.
 var level: LevelData
@@ -190,16 +191,20 @@ func can_place(op_type: int, pos: Vector2i) -> bool:
 ## readers and verifier messages. "" when placement is allowed.
 func placement_problem(op_type: int, pos: Vector2i) -> String:
 	if not GameTypes.is_valid_op_type(op_type):
-		return "unknown operator type"
+		return I18n.t("unknown operator type")
 	if not in_bounds(pos):
-		return "outside the grid"
+		return I18n.t("outside the grid")
 	if _operators.has(pos):
-		return "cell already holds an operator"
-	var kind: int = cell_kind(pos)
-	if kind != GameTypes.CellKind.EMPTY:
-		return "cell is a %s" % GameTypes.CELL_KIND_NAMES[kind]
+		return I18n.t("cell already holds an operator")
+	match cell_kind(pos):
+		GameTypes.CellKind.WALL:
+			return I18n.t("cell is a wall")
+		GameTypes.CellKind.SOURCE:
+			return I18n.t("cell is a source")
+		GameTypes.CellKind.COLLECTOR:
+			return I18n.t("cell is a collector")
 	if not ignore_stock and stock_remaining(op_type) <= 0:
-		return "no %s left in stock" % GameTypes.op_name(op_type)
+		return I18n.t("no %s left in stock") % GameTypes.op_name(op_type)
 	return ""
 
 

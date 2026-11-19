@@ -39,6 +39,13 @@ extends RefCounted
 ##                                  board fills the tokens in when it shows the
 ##                                  text; a token that names no action is a
 ##                                  warning.
+##                                  "name", "intro", "hint" and the tutorial
+##                                  captions are the ENGLISH source texts: this
+##                                  script keeps them as written, and every
+##                                  place that shows one translates it with
+##                                  I18n.t_data() (spec 15.22) before filling
+##                                  its tokens. The validation errors and
+##                                  warnings are developer text (English).
 ##
 ##   "grid_size": [7, 7],           REQUIRED [width, height], each 3-16
 ##
@@ -175,6 +182,12 @@ extends RefCounted
 ##                                      pointer way too: "Tap, or {key:...}".
 ##                                    |  splits the caption in two parts; the
 ##                                      second appears when "cue" happens.
+##   "caption_touch": "Tap a cell", optional; REQUIRED in spirit when the
+##                                  caption names a key (else a warning): the
+##                                  same caption without its key token, shown
+##                                  on a touch phone while key hints are
+##                                  hidden (spec 15.23). Same markup, the same
+##                                  number of "|" parts, no {key:}/{keys:}.
 ##   "alt": "A red particle ...",   optional sentence for screen readers that
 ##                                  describes the picture. Without it a demo is
 ##                                  described from what its simulation did.

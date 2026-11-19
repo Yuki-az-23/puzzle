@@ -14,7 +14,7 @@ extends RefCounted
 ##     Names.signed_with_article(op_type)  -> "a Kin [+]"
 ##     Names.plural(op_type)               -> "Kin", "Tides", "Echoes", "Prisms"
 ##     Names.OVERLORD / Names.BASIS        -> the two ends of the chaos gauge
-##     Names.EQUILIBRIUM / EQUILIBRIUM_ZONE -> its middle band ("the Equilibrium zone")
+##     Names.EQUILIBRIUM                   -> its middle band ("the %s zone")
 ##     Names.gauge_ends(95, 5)             -> "Overlord at 95 and above, Basis at 5 and below."
 ##
 ## Contract:
@@ -24,13 +24,24 @@ extends RefCounted
 ##   &"stasis", signal, save and settings keys, debug commands, file names.
 ##   Never build an id, a node name or a file key from a function here.
 ## - `op_type` is the integer of GameTypes.OpType (ADDER 0, SUBTRACTOR 1,
-##   MULTIPLIER 2, DIVIDER 3). This script preloads nothing, so GameTypes can
-##   preload it; out of range gives "?".
+##   MULTIPLIER 2, DIVIDER 3). This script preloads only I18n (which preloads
+##   only itself), so GameTypes can preload it; out of range gives "?".
 ## - Kin, Tide, Echo, Prism, Basis, Overlord and Equilibrium are names: always
 ##   capitalised. Basis and Overlord name the two ends of the gauge (a state
 ##   of the board), never a verb and never a character.
 ## - Level JSON texts cannot call this script; tests/unit/test_display_names.gd
 ##   fails any of them that still uses a working name.
+## - Languages (spec 15.22): the names themselves are never translated. The
+##   words around them are: the sign words of spoken()/spoken_text() and
+##   the way name and sign are joined (its own key, "%s, %s (operator name,
+##   sign word)", I18n.t_noted()), the articles of with_article(),
+##   gauge_ends() and the two endings (show them as
+##   I18n.t(Names.ENDING_OVERLORD)). The consts keep the English text, which
+##   is the catalog key. A sentence that names the band writes the word
+##   "zone" into its own template ("... above the %s zone of %s to %s.",
+##   filled with EQUILIBRIUM): "zone" must be translatable with its sentence.
+
+const I18n := preload("res://src/systems/i18n.gd")
 
 ## The game.
 const GAME_TITLE: String = "Equilibrium"
@@ -45,11 +56,13 @@ const OPERATOR_PLURALS: Array[String] = ["Kin", "Tides", "Echoes", "Prisms"]
 ## The sign each operator is drawn with, and that sign in words.
 const OPERATOR_SIGNS: Array[String] = ["+", "-", "*", "/"]
 const OPERATOR_SIGN_WORDS: Array[String] = ["plus", "minus", "times", "division"]
+## How spoken() joins a name and its sign word ("Kin, plus"): a key of its
+## own, with a note, so it never shares a translation with another "%s, %s".
+const SPOKEN_JOIN: String = "%s, %s (operator name, sign word)"
 
-## The middle band of the gauge: hold it to win.
+## The middle band of the gauge: hold it to win. Player text writes
+## "the %s zone" into its own template.
 const EQUILIBRIUM: String = "Equilibrium"
-## That band in a sentence ("chaos ended above the Equilibrium zone").
-const EQUILIBRIUM_ZONE: String = EQUILIBRIUM + " zone"
 ## The low end of the gauge: the board is all order, the level is lost.
 const BASIS: String = "Basis"
 ## The high end of the gauge: chaos rules, the level is lost.
@@ -93,7 +106,7 @@ static func signed_plural(op_type: int) -> String:
 ## Where both ends of the gauge lie, for a tooltip or a description:
 ## "Overlord at 95 and above, Basis at 5 and below."
 static func gauge_ends(overlord_at: int, basis_at: int) -> String:
-	return "%s at %d and above, %s at %d and below." % [OVERLORD, overlord_at, BASIS, basis_at]
+	return I18n.t("%s at %d and above, %s at %d and below.") % [OVERLORD, overlord_at, BASIS, basis_at]
 
 
 ## For screen readers, where a picture shows the sign or the written text
@@ -102,7 +115,7 @@ static func gauge_ends(overlord_at: int, basis_at: int) -> String:
 static func spoken(op_type: int) -> String:
 	if op_type < 0 or op_type >= OPERATOR_SIGN_WORDS.size():
 		return "?"
-	return "%s, %s" % [OPERATORS[op_type], OPERATOR_SIGN_WORDS[op_type]]
+	return I18n.t_noted(SPOKEN_JOIN) % [OPERATORS[op_type], I18n.t(OPERATOR_SIGN_WORDS[op_type])]
 
 
 ## A written text as a screen reader should hear it: every "Kin [+]" (and
@@ -115,18 +128,25 @@ static func spoken_text(text: String) -> String:
 	for op_type: int in OPERATORS.size():
 		for form: String in [OPERATORS[op_type], OPERATOR_PLURALS[op_type]]:
 			var token: String = "%s [%s]" % [form, OPERATOR_SIGNS[op_type]]
-			var said: String = "%s, %s" % [form, OPERATOR_SIGN_WORDS[op_type]]
+			var said: String = I18n.t_noted(SPOKEN_JOIN) % [form, I18n.t(OPERATOR_SIGN_WORDS[op_type])]
 			var from: int = 0
 			while true:
 				var at: int = out.find(token, from)
 				if at < 0:
 					break
 				var rest: String = out.substr(at + token.length(), 2)
-				var goes_on: bool = rest.length() == 2 and rest[0] == " " and rest[1].to_lower() != rest[1].to_upper()
+				var goes_on: bool = rest.length() == 2 and rest[0] == " " and _is_letter(rest.unicode_at(1))
 				var put: String = said + "," if goes_on else said
 				out = out.substr(0, at) + put + out.substr(at + token.length())
 				from = at + put.length()
 	return out
+
+
+## Whether `code` is a letter: one with case (Latin, Cyrillic) or a Hebrew
+## one, which has no case.
+static func _is_letter(code: int) -> bool:
+	var ch: String = String.chr(code)
+	return ch.to_lower() != ch.to_upper() or (code >= 0x05D0 and code <= 0x05EA)
 
 
 ## "a" or "an" for the operator's name.
@@ -134,11 +154,17 @@ static func article(op_type: int) -> String:
 	return "an" if "AEIOU".contains(operator(op_type).substr(0, 1)) else "a"
 
 
-## "a Kin", "an Echo".
+## "a Kin", "an Echo" (the article in the active language).
 static func with_article(op_type: int) -> String:
-	return "%s %s" % [article(op_type), operator(op_type)]
+	return _with_article(op_type, operator(op_type))
 
 
 ## "a Kin [+]", "an Echo [*]".
 static func signed_with_article(op_type: int) -> String:
-	return "%s %s" % [article(op_type), signed(op_type)]
+	return _with_article(op_type, signed(op_type))
+
+
+static func _with_article(op_type: int, text: String) -> String:
+	if article(op_type) == "an":
+		return I18n.t("an %s") % text
+	return I18n.t("a %s") % text
