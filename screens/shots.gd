@@ -25,7 +25,9 @@ extends SceneTree
 ## "portrait: no rail"). The layout form follows --size
 ## (UiStyle.set_portrait_form).
 ## Vertical scrolling is allowed only in the regions spec section 4 / 5.4
-## names (SCROLL_OK; the result's outcome column only above font scale 1.0);
+## names (SCROLL_OK; the result's outcome column only above font scale 1.0;
+## upright, above font scale 1.0, also the splash and title pages and the
+## play data question's text, SCROLL_OK_PORTRAIT_LARGE);
 ## every other region must be short by 0.
 ##
 ## With a rendering display (not --headless) it also saves one PNG per state
@@ -98,6 +100,14 @@ const SCROLL_OK_LARGE: Dictionary = {
 	&"level_complete": ["OutcomeScroll"],
 	&"game": ["PageScroll"],
 	&"tutorial": ["PageScroll"],
+}
+## Extra scroll regions allowed above font scale 1.0 in the portrait form
+## only (spec 15.25): the splash and the title scroll as one page, and the
+## play data question's text scrolls inside "Body" (its buttons stay on
+## screen). At font scale 1.0 and below none of them may scroll.
+const SCROLL_OK_PORTRAIT_LARGE: Dictionary = {
+	&"splash": ["Scroll"],
+	&"title": ["Scroll", "Body"],
 }
 
 
@@ -536,6 +546,8 @@ func _shoot(shot: String, kind: StringName) -> void:
 	var allowed: PackedStringArray = PackedStringArray(SCROLL_OK.get(kind, []))
 	if _scale > 1.0 + 0.01:
 		allowed.append_array(PackedStringArray(SCROLL_OK_LARGE.get(kind, [])))
+		if UiStyle.portrait_form():
+			allowed.append_array(PackedStringArray(SCROLL_OK_PORTRAIT_LARGE.get(kind, [])))
 	var view: Rect2 = root.get_visible_rect()
 	var rows: Array[Dictionary] = LayoutMeasurer.measure(screen, view, allowed, _scale)
 	if (kind == &"game" or kind == &"tutorial") and UiStyle.portrait_form():

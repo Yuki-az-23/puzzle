@@ -79,6 +79,22 @@ extends Control
 ## only vertically, and follows the focus). On every window the panel keeps
 ## inside the window's width: the title's type shrinks further until it fits
 ## on one line, and the pitch wraps narrower than PITCH_WIDTH when it must.
+##
+## PORTRAIT (spec 15.25, UiStyle.portrait_form(); Main reopens the screen
+## when the form flips): the same tiers, with the menu min(MENU_WIDTH, the
+## room inside the panel) wide (portrait_menu_width()), so it fits a 360 px
+## wide window; at font scale 1.0 it fits 360x560 and up without
+## scrolling; above 1.0 the ScrollContainer may scroll (spec 15.25 allows a
+## page scroll there). The language bar's flags grow less with the font
+## scale so the open row fits the window (LanguagePicker.max_row_width).
+## The browser note stacks its Dismiss button under its text, is
+## NOTE_PORTRAIT_SHARE of the window high at most (its text scrolls inside
+## "NoteScroll" beyond that) and, while shown, its height is kept free under
+## the panel (the frame's bottom margin), so the menu never sits under it.
+## The play data question survives a flip: reload_params() carries it
+## ({"consent": true}) and setup() opens it again. focus_default() (Main,
+## after a flip) puts the focus on the question's first button while it is
+## open, else on Play.
 
 const Shell := preload("res://src/main/main.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
@@ -103,6 +119,8 @@ const NOTE_KEY: String = "browser_note_dismissed"
 
 const MENU_WIDTH: float = 360.0
 const PITCH_WIDTH: float = 600.0
+## Upright, the browser note is at most this share of the window's height.
+const NOTE_PORTRAIT_SHARE: float = 0.45
 
 ## Fit tiers of _fit_compact() (see FIT in the header), in the order tried.
 const FIT_NORMAL: int = 0
@@ -133,6 +151,8 @@ var _quit_button: Button = null
 var _dismiss_button: Button = null
 var _note_panel: PanelContainer = null
 var _note_label: Label = null
+## Upright only: the note's text scrolls in here when it is too tall.
+var _note_scroll: ScrollContainer = null
 var _stars_label: Label = null
 var _star_icon: Shell.StarRow = null
 var _key_hint_caps: RichTextLabel = null
@@ -149,6 +169,8 @@ var fit_tier: int = FIT_NORMAL
 
 ## Level the Play button starts (0: open the level select instead).
 var _continue_level: int = 0
+## The play data question was open when the screen was reopened (setup()).
+var _reopen_consent: bool = false
 
 var _drift_pos: PackedVector2Array = PackedVector2Array()
 var _drift_dir: PackedVector2Array = PackedVector2Array()
@@ -177,8 +199,30 @@ func _ready() -> void:
 	Shell.focus_silently(_play_button)
 	Shell.announce(entry_announcement())
 	language_picker.start_first_show()
-	if PlayDataConsent.should_ask():
+	if PlayDataConsent.should_ask() or _reopen_consent:
 		show_consent()
+
+
+## Main calls it before the screen enters the tree: {"consent": true}
+## reopens the play data question (a layout flip while it was open).
+func setup(params: Dictionary) -> void:
+	_reopen_consent = bool(params.get("consent", false))
+
+
+## What Main reopens this screen with (a layout flip, a language change):
+## the open play data question stays open until it is answered.
+func reload_params() -> Dictionary:
+	return {"consent": true} if consent_dialog() != null else {}
+
+
+## The default focus (Main, after a layout flip): the play data question's
+## first button while it is open, else Play.
+func focus_default() -> void:
+	var dialog: PlayDataConsent = consent_dialog()
+	if dialog != null and not dialog.buttons.is_empty():
+		Shell.focus_silently(dialog.buttons[0])
+	elif _play_button != null:
+		Shell.focus_silently(_play_button)
 
 
 ## What the title says when it opens. While key hints are hidden (a touch
@@ -341,6 +385,8 @@ func show_browser_note(text: String) -> void:
 	_note_panel.visible = not text.is_empty()
 	_note_label.text = text
 	_link_focus()
+	if UiStyle.portrait_form():
+		_fit_compact.call_deferred()
 
 
 ## A Theme-styled label: `variation` is a UiStyle LABEL_* / HEADER_* name.
@@ -361,6 +407,10 @@ static func _button(text: String, variation: StringName, description: String) ->
 	button.theme_type_variation = variation
 	var tall: bool = variation == UiStyle.BUTTON_PRIMARY
 	button.custom_minimum_size = Vector2(UiStyle.SIZE_TARGET, UiStyle.SIZE_BUTTON_PRIMARY if tall else UiStyle.SIZE_BUTTON)
+	# Upright a label that is wider than the menu wraps instead of widening
+	# the panel past the window (spec 15.25).
+	if UiStyle.portrait_form():
+		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	return button
 
 
@@ -530,6 +580,9 @@ func _build() -> void:
 ## window's height, and keeps the panel inside the window's width.
 func _fit_compact() -> void:
 	var view: Vector2 = get_viewport_rect().size if size.x < 1.0 else size
+	if UiStyle.portrait_form():
+		language_picker.max_row_width = view.x - float(UiStyle.SPACE_2 * 2)
+		_fit_note(view)
 	var tier: int = FIT_NORMAL
 	while true:
 		var width: float = _apply_fit(view, tier)
@@ -549,8 +602,9 @@ func _apply_fit(view: Vector2, tier: int) -> float:
 	var edge: int = UiStyle.SPACE_1 if compact or tight else UiStyle.SPACE_3
 	for side: StringName in [&"margin_left", &"margin_right", &"margin_top"]:
 		_frame.add_theme_constant_override(side, edge)
-	# The language bar at the bottom edge: the panel stays above it.
-	_frame.add_theme_constant_override(&"margin_bottom", edge + bar_room())
+	# The language bar at the bottom edge: the panel stays above it (and,
+	# upright, above the browser note).
+	_frame.add_theme_constant_override(&"margin_bottom", edge + bar_room() + note_room())
 	var gap: int = UiStyle.SPACE_1 if tight else (UiStyle.SPACE_2 if compact else UiStyle.SPACE_3)
 	_column.add_theme_constant_override(&"separation", gap)
 	if tight:
@@ -573,6 +627,8 @@ func _apply_fit(view: Vector2, tier: int) -> float:
 	_pitch.custom_minimum_size = Vector2(wrap_width, 0.0)
 	_subtitle.custom_minimum_size = Vector2(wrap_width, 0.0)
 	_key_hint_caps.custom_minimum_size = Vector2(wrap_width if tight else minf(MENU_WIDTH, wrap_width), 0.0)
+	if UiStyle.portrait_form():
+		_menu.custom_minimum_size = Vector2(portrait_menu_width(room), 0.0)
 	_title.remove_theme_font_size_override(&"font_size")
 	if tier >= FIT_HEADING:
 		_title.add_theme_font_size_override(&"font_size", UiStyle.type_px(&"heading"))
@@ -591,6 +647,12 @@ func _apply_fit(view: Vector2, tier: int) -> float:
 	return maxf(width, maxf(_pitch.custom_minimum_size.x, _key_hint_caps.custom_minimum_size.x))
 
 
+## The menu's width upright: MENU_WIDTH, or the room inside the panel
+## (`room`, as _apply_fit() measures it) when that is narrower.
+static func portrait_menu_width(room: float) -> float:
+	return floorf(minf(MENU_WIDTH, maxf(UiStyle.SIZE_TARGET, room)))
+
+
 ## The secondary menu buttons that are shown (Quit is desktop-only).
 func _secondary_buttons() -> Array[Button]:
 	var buttons: Array[Button] = []
@@ -605,9 +667,21 @@ func _row_fits(width: float) -> bool:
 	var total: float = 0.0
 	var buttons: Array[Button] = _secondary_buttons()
 	for button: Button in buttons:
-		total += button.get_combined_minimum_size().x
+		total += _one_line_width(button)
 	total += float(maxi(0, buttons.size() - 1) * _menu_row.get_theme_constant(&"separation"))
 	return total <= width + 0.5
+
+
+## The width `button` needs to show its text on one line (its minimum width;
+## a wrapping button upright measures its text, since its minimum ignores it).
+static func _one_line_width(button: Button) -> float:
+	var least: float = button.get_combined_minimum_size().x
+	if button.autowrap_mode == TextServer.AUTOWRAP_OFF:
+		return least
+	var font: Font = button.get_theme_font(&"font")
+	var box: StyleBox = button.get_theme_stylebox(&"normal")
+	var text_width: float = font.get_string_size(button.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, button.get_theme_font_size(&"font_size")).x
+	return maxf(least, ceilf(text_width) + (box.get_minimum_size().x if box != null else 0.0))
 
 
 ## The menu's height: Play over the secondary buttons, in a column or (with
@@ -684,25 +758,39 @@ func _build_note() -> void:
 	add_child(_note_panel)
 	_note_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 	_note_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_note_panel.offset_left = float(UiStyle.SPACE_6)
-	_note_panel.offset_right = -float(UiStyle.SPACE_6)
+	# Upright the note keeps the 16 px gutter and stacks Dismiss under its
+	# text (see PORTRAIT in the header).
+	var portrait: bool = UiStyle.portrait_form()
+	var side: float = float(UiStyle.SPACE_4 if portrait else UiStyle.SPACE_6)
+	_note_panel.offset_left = side
+	_note_panel.offset_right = -side
 	_note_panel.offset_bottom = -float(UiStyle.SPACE_4 + bar_room())
 	_note_panel.offset_top = _note_panel.offset_bottom
 
-	var row: HBoxContainer = HBoxContainer.new()
-	row.add_theme_constant_override(&"separation", UiStyle.SPACE_4)
+	var row: BoxContainer = VBoxContainer.new() if portrait else HBoxContainer.new()
+	row.add_theme_constant_override(&"separation", UiStyle.SPACE_2 if portrait else UiStyle.SPACE_4)
 	_note_panel.add_child(row)
 
 	_note_label = _label("", UiStyle.LABEL_BODY)
 	_note_label.name = "NoteLabel"
 	_note_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_note_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_note_label.custom_minimum_size = Vector2(320.0, 0.0)
-	row.add_child(_note_label)
+	if portrait:
+		_note_scroll = ScrollContainer.new()
+		_note_scroll.name = "NoteScroll"
+		_note_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		_note_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(_note_scroll)
+		_note_scroll.add_child(_note_label)
+	else:
+		_note_label.custom_minimum_size = Vector2(320.0, 0.0)
+		row.add_child(_note_label)
 
 	_dismiss_button = _button(I18n.t("Dismiss"), &"", I18n.t("Hides the browser recommendation."))
 	_dismiss_button.name = "DismissNoteButton"
 	_dismiss_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	if portrait:
+		_dismiss_button.size_flags_horizontal = Control.SIZE_SHRINK_END
 	_dismiss_button.pressed.connect(_on_dismiss_note)
 	row.add_child(_dismiss_button)
 
@@ -753,6 +841,38 @@ func _link_focus() -> void:
 		control.focus_neighbor_bottom = control.get_path_to(bar)
 	for each: Button in language_picker.all_buttons():
 		each.focus_neighbor_top = each.get_path_to(menu_last[0])
+
+
+## Upright: gives the note's text scroll the height of the text at the
+## note's width, at most what keeps the note NOTE_PORTRAIT_SHARE of `view`
+## high, and places the note above the bar.
+func _fit_note(view: Vector2) -> void:
+	if _note_scroll == null:
+		return
+	_note_panel.offset_bottom = -float(UiStyle.SPACE_4 + bar_room())
+	var box: StyleBox = _note_panel.get_theme_stylebox(&"panel")
+	var pad: Vector2 = box.get_minimum_size() if box != null else Vector2.ZERO
+	var inner: float = maxf(120.0, view.x - 2.0 * float(UiStyle.SPACE_4) - pad.x)
+	var gap: float = float(UiStyle.SPACE_2)
+	var cap: float = maxf(UiStyle.SIZE_TARGET, view.y * NOTE_PORTRAIT_SHARE - pad.y - gap - _dismiss_button.get_combined_minimum_size().y)
+	_note_label.size = Vector2(inner, _note_label.size.y)
+	var need: float = maxf(_note_label.get_minimum_size().y, _note_label.custom_minimum_size.y)
+	if need > cap:
+		# The scroll bar takes some width: measure the text again without it.
+		var bar_width: float = _note_scroll.get_v_scroll_bar().get_combined_minimum_size().x
+		_note_label.size = Vector2(inner - bar_width, _note_label.size.y)
+		need = maxf(_note_label.get_minimum_size().y, _note_label.custom_minimum_size.y)
+	_note_scroll.custom_minimum_size = Vector2(0.0, minf(need, cap))
+	_note_panel.offset_top = _note_panel.offset_bottom - _note_panel.get_combined_minimum_size().y
+
+
+## The height the browser note keeps free under the menu panel: upright,
+## while it is shown, its height and a gap; 0 otherwise (in landscape it
+## sits over the window's lower edge as before).
+func note_room() -> int:
+	if not UiStyle.portrait_form() or _note_panel == null or not _note_panel.visible:
+		return 0
+	return int(ceilf(_note_panel.get_combined_minimum_size().y)) + UiStyle.SPACE_4 + UiStyle.SPACE_2
 
 
 ## The height the language bar takes at the bottom edge, with its gap.

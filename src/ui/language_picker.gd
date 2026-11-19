@@ -31,6 +31,9 @@ extends BoxContainer
 ##               flag_buttons() is empty while it is folded. Opening fades
 ##               the flags in over UiStyle.MOTION_FAST (not under reduced
 ##               motion or high contrast); folding is immediate.
+##               UPRIGHT (spec 15.25): the title sets max_row_width to the
+##               window's width, and the flags grow less with the font scale
+##               so the six fit in one row (never below 44 px).
 ##               FIRST SHOW: start_first_show() opens it once per launch (a
 ##               static flag) for FIRST_SHOW_SECONDS and folds it after
 ##               that; the countdown waits while any of its buttons has the
@@ -148,6 +151,17 @@ var collapsible: bool = false:
 		collapsible = value
 		if is_node_ready():
 			_rebuild()
+
+## The widest the six flags in a row may be, 0 for no limit (the title's
+## bar upright, spec 15.25): above font scale 1.0 the flags grow less, so
+## the row fits; never below their size at font scale 1.0 (44 px targets).
+var max_row_width: float = 0.0:
+	set(value):
+		if is_equal_approx(value, max_row_width):
+			return
+		max_row_width = value
+		if is_node_ready():
+			_size_buttons()
 
 var _buttons: Array[FlagButton] = []
 var _opener: FlagButton = null
@@ -490,8 +504,13 @@ func _make_button(code: StringName, as_opener: bool) -> FlagButton:
 
 func _size_buttons() -> void:
 	var scale: float = clampf(UiStyle.font_scale(), 1.0, 1.5)
-	var flag: Vector2 = (FLAG_BASE * scale).round()
 	var target: float = ThemePalette.MIN_TOUCH_TARGET
+	if max_row_width > 0.0:
+		var count: int = I18n.LANGUAGES.size()
+		var gap: float = float(get_theme_constant(&"separation"))
+		var each: float = (max_row_width - gap * float(count - 1)) / float(count)
+		scale = clampf(minf(scale, floorf((each - 14.0) / FLAG_BASE.x * 100.0) / 100.0), 1.0, 1.5)
+	var flag: Vector2 = (FLAG_BASE * scale).round()
 	for button: FlagButton in all_buttons():
 		button.flag_size = flag
 		var width: float = flag.x + 14.0 + (flag.y * 0.7 if button.chevron else 0.0)

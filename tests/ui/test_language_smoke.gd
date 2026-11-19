@@ -17,6 +17,12 @@ extends SceneTree
 ##     its translation through atr()); Main reopens the title with the bar
 ##     folded and the focus on it; the play data question disables the
 ##     folded bar; the bar and the panel fit 960x540 at font scale 2.0;
+##     upright (spec 15.25, 390x664 and 360x560 at font scales 1.0 and 2.0)
+##     the bar, open and folded, is inside the window with six flags of at
+##     least 44 x 44, the menu ends above it (where the title does not
+##     scroll), Down from the last menu button reaches it and Up returns;
+##     a language picked upright reopens the title upright, the bar folded
+##     and focused (the language it found is put back after);
 ##   - the HUD picker on a board level (level 10, one wave played, the next
 ##     wave's operators placed): Confirm on the HUD's language button opens
 ##     the popup with the focus on the active flag, Right + Confirm chooses
@@ -54,6 +60,7 @@ const GameSession := preload("res://src/systems/game_session.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
 const AttemptAnalysis := preload("res://src/systems/attempt_analysis.gd")
 const LanguagePicker := preload("res://src/ui/language_picker.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://test_language_smoke_save.cfg"
@@ -381,6 +388,90 @@ func _test_title_bar() -> void:
 	picker3.set_process(true)
 
 	await _test_title_fit()
+	await _test_title_portrait()
+
+
+## The title's bar upright (see the header).
+func _test_title_portrait() -> void:
+	_section("title: the language bar upright")
+	var old_size: Vector2i = root.size
+	var old_scale: float = float(_settings.get(&"font_scale"))
+	var old_language: StringName = I18n.language()
+	for frame: Vector2i in [Vector2i(390, 664), Vector2i(360, 560)]:
+		root.size = frame
+		await _frames(4)
+		_check(bool(UiStyle.portrait_form()), "%dx%d is the portrait form" % [frame.x, frame.y])
+		for scale: float in [1.0, 2.0]:
+			_settings.call(&"set_font_scale", scale)
+			await _navigate(&"title")
+			await _frames(3)
+			var screen: Control = _screen() as Control
+			var picker: Control = screen.get(&"language_picker")
+			var view: Rect2 = root.get_visible_rect()
+			var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
+			var bar_v: VScrollBar = scroll.get_v_scroll_bar() if scroll != null else null
+			var scrolls: bool = bar_v != null and bar_v.max_value - bar_v.page > 0.5
+			for open: bool in [true, false]:
+				if open:
+					picker.call(&"open_row", false)
+				else:
+					picker.call(&"collapse", false)
+				await _frames(3)
+				var where: String = "%dx%d font %.1f, %s" % [frame.x, frame.y, scale, "open" if open else "folded"]
+				var bar: Rect2 = picker.get_global_rect()
+				_check(view.grow(0.5).encloses(bar), "%s: the bar is inside the window (%s in %s)" % [where, bar, view.size])
+				var shown: int = 0
+				var small: PackedStringArray = PackedStringArray()
+				for button: Button in picker.call(&"all_buttons"):
+					if not button.is_visible_in_tree():
+						continue
+					shown += 1
+					if button.size.x < 43.5 or button.size.y < 43.5:
+						small.append("%s %s" % [_code_of(button), button.size])
+				_check(shown == (6 if open else 1), "%s: %d flag button(s) shown (%d)" % [where, 6 if open else 1, shown])
+				_check(small.is_empty(), "%s: every flag is at least 44 x 44 %s" % [where, str(small)])
+				if not scrolls:
+					var lowest: float = -INF
+					for button: Button in [_find("PlayButton"), _find("LevelSelectButton"), _find("SettingsButton"), _find("QuitButton")]:
+						if button != null and button.is_visible_in_tree():
+							lowest = maxf(lowest, button.get_global_rect().end.y)
+					_check(lowest <= bar.position.y + 0.5, "%s: the menu ends above the bar (%.0f <= %.0f)" % [where, lowest, bar.position.y])
+			if scale == 1.0:
+				_check(not scrolls, "%dx%d font 1.0: the title does not scroll" % [frame.x, frame.y])
+				var last_menu: Button = _find("QuitButton") as Button
+				if last_menu == null or not last_menu.is_visible_in_tree():
+					last_menu = _find("SettingsButton") as Button
+				last_menu.grab_focus()
+				await _frames(1)
+				await _tap(&"ui_down")
+				_check(_focus() == picker.call(&"focus_target"), "%dx%d: Down from the last menu button reaches the bar (%s)" % [frame.x, frame.y, _focus()])
+				await _tap(&"ui_up")
+				_check(_focus() == last_menu, "%dx%d: Up from the bar returns to the menu (%s)" % [frame.x, frame.y, _focus()])
+	# A language picked upright: the title comes back upright, the bar
+	# folded and focused.
+	_settings.call(&"set_font_scale", 1.0)
+	root.size = Vector2i(390, 664)
+	await _navigate(&"title")
+	var title_picker: Control = (_screen() as Control).get(&"language_picker")
+	title_picker.call(&"open_row", false)
+	await _frames(2)
+	var pick: StringName = &"ru" if old_language != &"ru" else &"pl"
+	title_picker.call(&"choose", pick)
+	await _await_reload()
+	_check(I18n.language() == pick and _screen_id() == &"title", "a flag picked upright reopens the title in %s" % pick)
+	_check(bool(UiStyle.portrait_form()), "still the portrait form")
+	var again: Control = (_screen() as Control).get(&"language_picker")
+	_check(not bool(again.call(&"is_open")) and _focus() == again.call(&"focus_target"), "the bar is folded with the focus on it")
+	_settings.call(&"set_language", old_language)
+	await _await_reload()
+	_check(I18n.language() == old_language, "back to %s" % old_language)
+	_settings.call(&"set_font_scale", old_scale)
+	root.size = old_size
+	await _frames(4)
+	_check(not bool(UiStyle.portrait_form()), "the landscape form again at %dx%d" % [old_size.x, old_size.y])
+	UiStyle.set_portrait_form(false)
+	await _navigate(&"title")
+	await _frames(2)
 
 
 ## The bar and the menu panel at 960x540, font scale 2.0, open and folded.

@@ -26,7 +26,23 @@ extends SceneTree
 ## without scrolling, every button is on screen and at least 44 px tall, no
 ## text is under 12 px, and the fit tier is the plain one at 1280x720 / 1.0;
 ## a font scale change while Settings has the focus keeps the focus there
-## when the buttons move into one row, and Left/Right walk that row.
+## when the buttons move into one row, and Left/Right walk that row (that
+## side-by-side check is landscape only).
+## Portrait (spec 15.25; Main flips the form when the window is resized, and
+## flips it back at the end): at 390x664, 360x560, 430x740 and 768x1024
+## (laid out at 600x800), at font scales 0.8, 1.0 and 2.0 in both contrast
+## modes, the title's menu is min(360, the column's width) wide, every
+## button (the language bar's flags too) is on screen across and at least
+## 44 px tall, no control sticks out of the window at the side, no text is
+## under 12 px, and at font scale 1.0 the title fits without scrolling and
+## every control is inside the window; the language bar fits open and
+## folded; the iPhone browser note puts its Dismiss button under its text,
+## inside the window and clear of the menu panel; the play data question
+## is at most the window less 32 px wide, its body ("Body") is a
+## ScrollContainer that scrolls when it must (it does at 360x560, font
+## 2.0) and its title and three buttons stay on screen. A flip from
+## landscape reopens the title with the focus on Play (focus_default()),
+## and on the question's first button while the question is open.
 ## Any engine or script error logged on the way fails the run.
 ##
 ## SaveManager and SettingsManager are pointed at scratch files, and the
@@ -39,7 +55,7 @@ const UiStyle := preload("res://src/ui/ui_style.gd")
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://test_menus_smoke_save.cfg"
 const SCRATCH_SETTINGS: String = "user://test_menus_smoke_settings.cfg"
-const WATCHDOG_SEC: float = 60.0
+const WATCHDOG_SEC: float = 240.0
 
 
 class ErrorCatcher:
@@ -162,6 +178,7 @@ func _run() -> void:
 	await _test_compact()
 	await _test_card_fit()
 	await _test_title_fit()
+	await _test_title_portrait()
 
 	_section("teardown")
 	_main.queue_free()
@@ -436,6 +453,200 @@ func _test_title_fit() -> void:
 		"back at font 1.0 the buttons are a column again, the focus kept")
 	root.size = Vector2i(1280, 720)
 	await _frames(3)
+
+
+## The portrait sizes (spec 15.25); 768x1024 is laid out at 600x800.
+const PORTRAIT_FRAMES: Array[Vector2i] = [Vector2i(390, 664), Vector2i(360, 560), Vector2i(430, 740), Vector2i(768, 1024)]
+
+
+## Resizes the window; Main keeps the layout form (and reopens the screen
+## when it flips).
+func _resize(frame: Vector2i) -> void:
+	root.size = frame
+	await _frames(4)
+
+
+## The title upright (see the header).
+func _test_title_portrait() -> void:
+	_section("title portrait")
+	_settings.set(&"high_contrast_mode", false)
+	await _set_setting(&"font_scale", &"font_scale", 1.0)
+	await _navigate(&"title")
+	await _resize(PORTRAIT_FRAMES[0])
+	_check(UiStyle.portrait_form(), "a 390x664 window is the portrait form")
+	await _frames(2)
+	var play: Control = _find("PlayButton") as Control
+	_check(play != null and play.has_focus(), "after the flip the title has the focus on Play")
+	for frame: Vector2i in PORTRAIT_FRAMES:
+		await _resize(frame)
+		var view: Rect2 = root.get_visible_rect()
+		for hc: bool in [false, true]:
+			for scale: float in [0.8, 1.0, 2.0]:
+				_settings.set(&"high_contrast_mode", hc)
+				_settings.set(&"font_scale", scale)
+				_settings.emit_signal(&"setting_changed", &"high_contrast_mode", hc)
+				_settings.emit_signal(&"setting_changed", &"font_scale", scale)
+				await _frames(2)
+				await _navigate(&"title")
+				await _frames(2)
+				var where: String = "portrait %dx%d (view %dx%d) font %.1f%s" % [frame.x, frame.y, int(view.size.x), int(view.size.y), scale, " high contrast" if hc else ""]
+				_check(UiStyle.portrait_form(), "%s: the portrait form" % where)
+				_check_title_portrait(where, view, scale)
+				await _check_bar_portrait(where, view, scale)
+				if not hc and scale != 0.8:
+					await _check_note_portrait(where, view, scale)
+				await _check_consent_portrait(where, view, scale, frame == Vector2i(360, 560) and scale == 2.0)
+	# Focus after a flip while the play data question is open.
+	_settings.set(&"high_contrast_mode", false)
+	await _set_setting(&"font_scale", &"font_scale", 1.0)
+	await _resize(Vector2i(1280, 720))
+	_check(not UiStyle.portrait_form(), "a 1280x720 window is the landscape form again")
+	await _navigate(&"title")
+	var title: Node = _screen()
+	title.call(&"show_consent")
+	await _frames(2)
+	await _resize(PORTRAIT_FRAMES[0])
+	await _frames(2)
+	var first: Control = _find("CountsOnlyButton") as Control
+	_check(first != null and first.has_focus(), "a flip with the play data question open keeps it, focus on its first button")
+	var dialog: Node = _screen().call(&"consent_dialog") if _screen() != null else null
+	if dialog != null:
+		dialog.call(&"cancel")
+	await _resize(Vector2i(1280, 720))
+	_check(not UiStyle.portrait_form(), "back to landscape at 1280x720")
+	UiStyle.set_portrait_form(false)
+	await _navigate(&"title")
+
+
+## The title's own portrait rules at one size and font scale.
+func _check_title_portrait(where: String, view: Rect2, scale: float) -> void:
+	var screen: Control = _screen() as Control
+	var menu: Control = _find("Menu") as Control
+	var column: Control = _find("Column") as Control
+	if screen == null or menu == null or column == null:
+		_check(false, "%s: the title is open" % where)
+		return
+	var wanted: float = minf(360.0, column.size.x)
+	_check(absf(menu.size.x - wanted) <= 0.5, "%s: the menu is min(360, column) wide (%.0f, column %.0f)" % [where, menu.size.x, column.size.x])
+	_check(_buttons_fit(view), "%s: every button is on screen across and at least 44 px tall" % where)
+	var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
+	var bar: VScrollBar = scroll.get_v_scroll_bar() if scroll != null else null
+	var overflow: float = (bar.max_value - bar.page) if bar != null else 999.0
+	var wide: PackedStringArray = PackedStringArray()
+	var outside: PackedStringArray = PackedStringArray()
+	var small: PackedStringArray = PackedStringArray()
+	for node: Node in screen.find_children("*", "Control", true, false):
+		var control: Control = node as Control
+		if not control.is_visible_in_tree() or control is ScrollBar:
+			continue
+		var rect: Rect2 = control.get_global_rect()
+		if rect.position.x < view.position.x - 0.5 or rect.end.x > view.end.x + 0.5:
+			wide.append(String(control.name))
+		elif scale <= 1.0 and not view.grow(0.5).encloses(rect):
+			outside.append(String(control.name))
+		if control is Label and not (control as Label).text.is_empty() and control.get_theme_font_size(&"font_size") < UiStyle.MIN_TEXT_PX:
+			small.append(String(control.name))
+	_check(wide.is_empty(), "%s: nothing sticks out at the side %s" % [where, str(wide)])
+	_check(small.is_empty(), "%s: no text under %d px %s" % [where, UiStyle.MIN_TEXT_PX, str(small)])
+	if scale <= 1.0:
+		_check(overflow <= 0.5, "%s: the title fits without scrolling (overflow %.0f px, tier %d)" % [where, overflow, int(screen.get(&"fit_tier"))])
+		_check(outside.is_empty(), "%s: every control is inside the window %s" % [where, str(outside)])
+
+
+## The language bar upright: open and folded inside the window, its flags
+## at least 44 px, the menu above it while the title does not scroll.
+func _check_bar_portrait(where: String, view: Rect2, scale: float) -> void:
+	var screen: Control = _screen() as Control
+	var picker: Control = screen.get(&"language_picker") as Control
+	for open: bool in [true, false]:
+		if open:
+			picker.call(&"open_row", false)
+		else:
+			picker.call(&"collapse", false)
+		await _frames(2)
+		var state: String = "%s, bar %s" % [where, "open" if open else "folded"]
+		var rect: Rect2 = picker.get_global_rect()
+		_check(view.grow(0.5).encloses(rect), "%s: the bar is inside the window (%s)" % [state, str(rect)])
+		var small: PackedStringArray = PackedStringArray()
+		for node: Node in picker.find_children("*", "Button", true, false):
+			var button: Button = node as Button
+			if button.is_visible_in_tree() and (button.size.x < UiStyle.SIZE_TARGET - 0.5 or button.size.y < UiStyle.SIZE_TARGET - 0.5):
+				small.append("%s %s" % [button.name, str(button.size)])
+		_check(small.is_empty(), "%s: every flag is at least 44 x 44 %s" % [state, str(small)])
+		if scale <= 1.0:
+			var lowest: float = -INF
+			for name: String in ["PlayButton", "LevelSelectButton", "SettingsButton", "QuitButton"]:
+				var button: Control = _find(name) as Control
+				if button != null and button.is_visible_in_tree():
+					lowest = maxf(lowest, button.get_global_rect().end.y)
+			_check(lowest <= rect.position.y + 0.5, "%s: the menu ends above the bar (%.0f <= %.0f)" % [state, lowest, rect.position.y])
+
+
+## The iPhone browser note upright: Dismiss under its text, inside the
+## window, above the bar and clear of the menu panel.
+func _check_note_portrait(where: String, view: Rect2, scale: float) -> void:
+	var screen: Control = _screen() as Control
+	screen.call(&"show_browser_note", screen.call(&"browser_note", "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"))
+	await _frames(3)
+	var note: Control = _find("BrowserNote") as Control
+	# The text, or upright the scroll it sits in when it is too tall.
+	var text: Control = _find("NoteScroll") as Control
+	if text == null:
+		text = _find("NoteLabel") as Control
+	var dismiss: Control = _find("DismissNoteButton") as Control
+	var picker: Control = screen.get(&"language_picker") as Control
+	var panel: Control = _find("MenuPanel") as Control
+	if note == null or text == null or dismiss == null:
+		_check(false, "%s: the browser note is there" % where)
+		return
+	var note_rect: Rect2 = note.get_global_rect()
+	_check(dismiss.get_global_rect().position.y >= text.get_global_rect().end.y - 0.5, "%s: the note's Dismiss button is under its text" % where)
+	_check(view.grow(0.5).encloses(note_rect), "%s: the note is inside the window (%s)" % [where, str(note_rect)])
+	_check(dismiss.size.y >= UiStyle.SIZE_TARGET - 0.5 and dismiss.size.x >= UiStyle.SIZE_TARGET - 0.5, "%s: Dismiss is at least 44 px" % where)
+	_check(note_rect.end.y <= picker.get_global_rect().position.y + 0.5, "%s: the note is above the language bar" % where)
+	var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
+	var bar: VScrollBar = scroll.get_v_scroll_bar() if scroll != null else null
+	var scrolls: bool = bar != null and bar.max_value - bar.page > 0.5
+	if not scrolls:
+		_check(panel.get_global_rect().end.y <= note_rect.position.y + 0.5, "%s: the menu panel ends above the note (%.0f <= %.0f)" % [where, panel.get_global_rect().end.y, note_rect.position.y])
+	else:
+		var margin: int = (_find("Frame") as Control).get_theme_constant(&"margin_bottom")
+		_check(float(margin) >= view.end.y - note_rect.position.y - 0.5, "%s: scrolled to its end, the menu clears the note (margin %d)" % [where, margin])
+	screen.call(&"show_browser_note", "")
+	await _frames(2)
+
+
+## The play data question upright (see the header).
+func _check_consent_portrait(where: String, view: Rect2, _scale: float, must_scroll: bool) -> void:
+	var screen: Control = _screen() as Control
+	var dialog: Control = screen.call(&"show_consent") as Control
+	await _frames(3)
+	var panel: Control = dialog.find_child("ConsentPanel", true, false) as Control
+	var body: ScrollContainer = dialog.find_child("Body", true, false) as ScrollContainer
+	_check(body != null, "%s: the question's body is a ScrollContainer named Body" % where)
+	if panel == null or body == null:
+		dialog.call(&"cancel")
+		await _frames(2)
+		return
+	var rect: Rect2 = panel.get_global_rect()
+	_check(rect.size.x <= view.size.x - 32.0 + 0.5, "%s: the question is at most the window - 32 wide (%.0f)" % [where, rect.size.x])
+	_check(view.grow(0.5).encloses(rect), "%s: the question is inside the window (%s)" % [where, str(rect)])
+	var off: PackedStringArray = PackedStringArray()
+	for name: String in ["ConsentTitle", "CountsOnlyButton", "ShareResultsButton", "ShareDetailedButton"]:
+		var part: Control = dialog.find_child(name, true, false) as Control
+		if part == null or not view.grow(0.5).encloses(part.get_global_rect()) or not rect.grow(0.5).encloses(part.get_global_rect()):
+			off.append(name)
+		elif part is Button and part.size.y < UiStyle.SIZE_TARGET - 0.5:
+			off.append("%s %.0f tall" % [name, part.size.y])
+	_check(off.is_empty(), "%s: the title and the three buttons are on screen %s" % [where, str(off)])
+	var text: Control = body.get_child(0) as Control
+	var need: float = text.get_combined_minimum_size().y if text != null else 0.0
+	var wide: bool = text != null and text.get_combined_minimum_size().x > body.size.x + 0.5
+	_check(not wide, "%s: the body never scrolls sideways" % where)
+	if must_scroll:
+		_check(need > body.size.y + 0.5, "%s: the body scrolls (%.0f in %.0f)" % [where, need, body.size.y])
+	dialog.call(&"cancel")
+	await _frames(2)
 
 
 ## True when every visible Button of the screen lies across the view and is

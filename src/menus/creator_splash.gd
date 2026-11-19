@@ -44,6 +44,18 @@ extends Control
 ##   note fits 1280x720 and 960x540 (compact, UiStyle.is_compact(): smaller
 ##   gaps and a 44 px button) at every font scale from 0.8 to 2.0; Continue
 ##   stays at least 44 px tall and no text goes below UiStyle.MIN_TEXT_PX.
+##   Upright (spec 15.25, UiStyle.portrait_form()) the window is taller
+##   than wide, so the stacked arrangements come first; the note fits
+##   390x664, 360x560, 430x740 and 768x1024 at font scale 1.0 and below.
+##   Upright the screen is built inside a ScrollContainer ("Scroll", no
+##   sideways scroll, starting at the top, not following the focus): when no
+##   arrangement fits the height (a small phone at a large font scale, where
+##   spec 15.25 allows a page scroll), the most compact stacked one is used
+##   and the note scrolls. Confirm continues from anywhere, as always. When
+##   Continue with its keycap is wider than the text column, the keycap
+##   moves above the word (_place_key_icon()). After
+##   a layout flip Main reopens the screen and calls focus_default()
+##   (Continue).
 
 const Shell := preload("res://src/main/main.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
@@ -125,6 +137,12 @@ func handle_back() -> bool:
 	return true
 
 
+## The default focus (Main, after a layout flip, spec 15.25): Continue.
+func focus_default() -> void:
+	if _continue_button != null:
+		Shell.focus_silently(_continue_button)
+
+
 ## Leaves for the title screen (once; later calls do nothing).
 func continue_to_title() -> void:
 	if _leaving:
@@ -170,8 +188,20 @@ func _build() -> void:
 	var center: CenterContainer = CenterContainer.new()
 	center.name = "Center"
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if UiStyle.portrait_form():
+		# Upright the note may scroll (see LOOK AND FIT).
+		var scroll: ScrollContainer = ScrollContainer.new()
+		scroll.name = "Scroll"
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		scroll.follow_focus = false
+		add_child(scroll)
+		scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		center.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		scroll.add_child(center)
+	else:
+		add_child(center)
+		center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	_frame = MarginContainer.new()
 	_frame.name = "Frame"
@@ -268,6 +298,15 @@ func _fit() -> void:
 			chosen = i
 			fits = true
 			break
+	var scroll: ScrollContainer = get_node_or_null("Scroll") as ScrollContainer
+	if not fits and scroll != null:
+		# Upright the note scrolls: the most compact stacked arrangement, in
+		# the width the scroll bar leaves.
+		for i: int in range(candidates.size() - 1, -1, -1):
+			if bool(candidates[i][0]):
+				chosen = i
+				break
+		view.x -= scroll.get_v_scroll_bar().get_combined_minimum_size().x
 	if not fits:
 		_apply(view, candidates[chosen])
 	fit_index = chosen
@@ -324,6 +363,8 @@ func _apply(view: Vector2, candidate: Array) -> bool:
 		text_height += part.get_combined_minimum_size().y
 		parts += 1
 	text_height += float(maxi(0, parts - 1) * text_gap)
+	if UiStyle.portrait_form():
+		_place_key_icon(text_room)
 	var button_width: float = _continue_button.get_combined_minimum_size().x
 	var needed: Vector2 = Vector2.ZERO
 	if stacked:
@@ -333,6 +374,18 @@ func _apply(view: Vector2, candidate: Array) -> bool:
 	return wide_enough and needed.x <= room.x + 0.5 and needed.y <= room.y + 0.5
 
 
+## Upright: the Continue button's keycap sits beside its word (as Keycap
+## places it) while that fits `room`, else above the word, so the button
+## never widens the note past a narrow window at a large font scale.
+func _place_key_icon(room: float) -> void:
+	_continue_button.icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_continue_button.vertical_icon_alignment = VERTICAL_ALIGNMENT_CENTER
+	if _continue_button.get_combined_minimum_size().x <= room + 0.5:
+		return
+	_continue_button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_continue_button.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+
+
 func _on_setting_changed(_key: StringName, _value: Variant) -> void:
 	_refresh_key()
 	_fit.call_deferred()
@@ -340,3 +393,6 @@ func _on_setting_changed(_key: StringName, _value: Variant) -> void:
 
 func _on_bindings_changed(_action: StringName) -> void:
 	_refresh_key()
+	if UiStyle.portrait_form():
+		# Keycap placed the cap beside the word again: fit it anew.
+		_fit.call_deferred()
