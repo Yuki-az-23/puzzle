@@ -4,7 +4,8 @@
 //   API_URL=https://<service>.up.railway.app ADMIN_TOKEN=... node scripts/report.mjs
 //   node scripts/report.mjs levels          only the per-level funnel
 //   node scripts/report.mjs testers         only the per-tester progress
-//   node scripts/report.mjs attempt <id>    one attempt with its turns
+//   node scripts/report.mjs attempts <tester id>   one tester's attempts and their ids
+//   node scripts/report.mjs attempt <id>    one attempt with its turns (attempt id or client_id)
 //
 // API_URL is the Railway service's own public domain. The admin routes do not
 // exist through the public site: a request that arrives through the Worker gets
@@ -84,6 +85,26 @@ async function testers() {
   );
 }
 
+async function attempts(tester) {
+  const { attempts: rows } = await get(`/admin/testers/${encodeURIComponent(tester)}/attempts`);
+  console.log(`\nATTEMPTS OF ${tester} (${rows.length}, newest first)`);
+  console.log(
+    table(
+      rows.map((a) => ({ ...a, finished_at: String(a.finished_at).slice(0, 16).replace("T", " ") })),
+      [
+        ["id", "Attempt id"],
+        ["level", "Level"],
+        ["attempt_no", "Try"],
+        ["outcome", "Outcome"],
+        ["stars", "Stars"],
+        ["score", "Score"],
+        ["detail", "Detail"],
+        ["finished_at", "Finished (UTC)"],
+      ],
+    ),
+  );
+}
+
 async function attempt(id) {
   const { attempt: a, turns } = await get(`/admin/attempts/${encodeURIComponent(id)}`);
   console.log(`\nATTEMPT ${a.id}`);
@@ -119,11 +140,12 @@ async function attempt(id) {
 const [what, arg] = process.argv.slice(2);
 if (what === "levels") await levels();
 else if (what === "testers") await testers();
+else if (what === "attempts" && arg) await attempts(arg);
 else if (what === "attempt" && arg) await attempt(arg);
 else if (!what) {
   await levels();
   await testers();
 } else {
-  console.error("usage: node scripts/report.mjs [levels | testers | attempt <id>]");
+  console.error("usage: node scripts/report.mjs [levels | testers | attempts <tester id> | attempt <id>]");
   process.exit(2);
 }

@@ -2,6 +2,7 @@
 # Builds deploy/site/dist/, the folder the Worker serves (wrangler.jsonc assets):
 #   dist/index.html   the landing page (docs/landing/index.html in a document skeleton)
 #   dist/404.html     the not-found page
+#   dist/favicon.png  the site icon (the export's icon; also as favicon.ico)
 #   dist/play/        the Godot web export ("Web" preset in export_presets.cfg)
 #
 # Usage: bash deploy/site/scripts/build-site.sh   (from anywhere)
@@ -78,6 +79,18 @@ while IFS= read -r -d '' f; do
   fi
 done < <(find "$DIST" -type f -print0)
 
+# ---- the site icon -------------------------------------------------------------
+# The export's icon (html/export_icon) becomes /favicon.png and /favicon.ico
+# (PNG bytes; browsers read either), so a browser's /favicon.ico request is
+# not a 404. The pages below link /favicon.png.
+if [[ -s "$DIST/play/index.icon.png" ]]; then
+  cp "$DIST/play/index.icon.png" "$DIST/favicon.png"
+  cp "$DIST/play/index.icon.png" "$DIST/favicon.ico"
+else
+  echo "build-site: the export has no play/index.icon.png; the site has no icon" >&2
+  exit 1
+fi
+
 # ---- the landing page ---------------------------------------------------------
 # docs/landing/index.html is a page body without <!doctype>/<html>/<head> (it
 # is also published as a claude.ai artifact, which adds its own skeleton).
@@ -94,6 +107,7 @@ SCRIPT_HASH="$(node "$SITE_DIR/scripts/inline-script-hash.mjs" "$LANDING")"
   printf '<meta http-equiv="Content-Security-Policy" content="script-src %s">\n' "$SCRIPT_HASH"
   printf '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">\n'
   printf '<meta name="description" content="Equilibrium: a turn-based logic puzzle. Play it in your browser and join the test list.">\n'
+  printf '<link rel="icon" type="image/png" href="/favicon.png">\n'
   cat "$LANDING"
   printf '</html>\n'
 } > "$DIST/index.html"
@@ -106,6 +120,7 @@ cat > "$DIST/404.html" <<'HTML'
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Not found · Equilibrium</title>
+<link rel="icon" type="image/png" href="/favicon.png">
 <style>
 :root { --bg: #f0f0ee; --ink: #111111; --ink-2: #444444; }
 @media (prefers-color-scheme: dark) { :root { --bg: #121212; --ink: #ecece8; --ink-2: #b4b4ae; color-scheme: dark; } }

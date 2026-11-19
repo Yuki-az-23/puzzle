@@ -18,6 +18,7 @@ const EDGE = "report-edge";
 let server;
 let apiUrl;
 let attemptId;
+let testerId;
 
 afterAll(closeAll);
 
@@ -25,6 +26,7 @@ beforeAll(async () => {
   const pool = await freshPool();
   const app = createApp({ pool, edgeSecret: EDGE, adminToken: ADMIN, log: () => {} });
   const tester = randomUUID();
+  testerId = tester;
   await app.request("/events/attempt", {
     method: "POST",
     headers: { "content-type": "application/json", "x-edge-secret": EDGE },
@@ -63,6 +65,12 @@ describe("scripts/report.mjs", () => {
     expect(stdout).toContain("LEVELS");
     expect(stdout).toMatch(/^2\s+1\s+1\s+1\s+100%/m);
     expect(stdout).toContain("TESTERS (1)");
+  });
+
+  it("lists one tester's attempts with their ids", async () => {
+    const { stdout } = await report(["attempts", testerId]);
+    expect(stdout).toContain(`ATTEMPTS OF ${testerId} (1, newest first)`);
+    expect(stdout).toContain(attemptId);
   });
 
   it("prints one attempt with its turns", async () => {

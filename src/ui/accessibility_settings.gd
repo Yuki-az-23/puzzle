@@ -179,9 +179,11 @@ const COLOR_BLIND_LABELS: Dictionary = {
 const META_BINDING_ROW: StringName = &"settings_binding_row"
 ## The Share play data choices, in the order of PlayReport.DETAIL_LEVELS.
 const SHARE_LABELS: Array[String] = ["Off", "Results only", "Detailed"]
-const SHARE_HELP: String = "What the web version sends to the test server: nothing, your results under a random tester number, or also where you placed operators each wave, linked to your sign-up if you signed up on our site."
-const SHARE_HELP_DESKTOP: String = "Only the web version sends play data. There it sends nothing, your results, or also where you placed operators each wave."
-const DELETE_HELP: String = "Deletes everything this browser sent to the test server and starts a new tester number. Sharing stays as chosen above."
+const SHARE_HELP: String = "What the web version sends to the test server. Results only: each level's result (win or which loss, stars, score, chaos, particles lost), waves played, tries, hints, rewinds, times, when you finished, the game version and your browser type, under a random tester number, never linked to a sign-up. Detailed: the same, plus which operators you placed, where and facing which way, on each wave, and what each wave collected and lost, linked to your sign-up if you signed up on our site in this browser."
+const SHARE_HELP_DESKTOP: String = "Only the web version sends play data. There it sends nothing, your results, or also which operators you placed each wave."
+## Said after a delete too: a delete stops the link until Detailed is picked again.
+const DELETE_RELINK: String = "Your new play data is not linked to your sign-up until you pick Detailed again."
+const DELETE_HELP: String = "Deletes everything this browser sent to the test server and starts a new tester number. Sharing stays as chosen above. " + DELETE_RELINK
 const DELETE_HELP_DESKTOP: String = "Only the web version collects play data; nothing was collected here."
 const RESET_CANCELLED: String = "Reset cancelled. Your progress is unchanged."
 const DELETE_CANCELLED: String = "Nothing was deleted."
@@ -2030,7 +2032,7 @@ func _on_delete_confirmed() -> void:
 
 func _on_delete_finished(ok: bool) -> void:
 	if ok:
-		_report("Your play data was deleted. You have a new tester number. Sharing is still: %s." % _share_label())
+		_report("Your play data was deleted. You have a new tester number. Sharing is still: %s. %s" % [_share_label(), DELETE_RELINK])
 		if _tab == TAB_PROGRESS:
 			Shell.focus_silently(_share_option)
 	else:

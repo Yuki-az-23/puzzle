@@ -21,7 +21,8 @@ Paths are as the service sees them. The public URL adds `/api` in front, except 
 | `POST /events/attempt` | edge secret | a batch of 1 to 20 attempts; 200 `{accepted: n}` (n = new attempts stored) |
 | `GET /admin/testers` | admin bearer, Railway domain only | progress per tester |
 | `GET /admin/levels` | admin bearer, Railway domain only | funnel per level (always 25 rows) |
-| `GET /admin/attempts/:id` | admin bearer, Railway domain only | one attempt and its turns |
+| `GET /admin/testers/:id/attempts` | admin bearer, Railway domain only | one tester's attempts (ids, level, outcome, stars, ...), newest first, at most 1000 |
+| `GET /admin/attempts/:id` | admin bearer, Railway domain only | one attempt and its turns; `:id` is the attempt id or the game's `client_id` |
 
 Errors are always JSON `{error: "..."}`: 400 for a body that fails the schema (or a value Postgres refuses), 401 for a wrong admin token, 403 for a wrong edge secret, 404, 410 for a deleted tester, 413 for a body over 256 KB, 429 when a rate limit is reached.
 
@@ -31,7 +32,7 @@ Rate limits, all in memory. A client is its IPv4 address, or the /64 prefix of i
 - `POST /signup` as well: 5 per client per 10 minutes. Its two answers (201 or 200 `{already: true}`) tell whether a contact signed up, so they are rationed.
 - Admin routes: 10 a minute, counted before the token is checked, keyed by the connection's address. Behind Railway's proxy that is one budget for everyone, which is enough for the report script.
 
-The admin routes answer 404 to a request that carries the edge secret, that is, one that came through the Worker. The Worker should also answer 404 for `/api/admin/*` itself.
+The admin routes answer 404 to a request that carries the edge secret, that is, one that came through the Worker. The Worker also answers 404 for `/api/admin/*` itself and never forwards it.
 
 The request shapes are in `src/schemas.js`; they follow the shared contract between the landing page, the game and this service. Points worth knowing:
 
@@ -109,7 +110,8 @@ export ADMIN_TOKEN=...                    # the service's ADMIN_TOKEN
 npm run report                     # levels and testers
 node scripts/report.mjs levels     # per-level funnel
 node scripts/report.mjs testers    # per-tester progress
-node scripts/report.mjs attempt <attempt id>   # one attempt, wave by wave
+node scripts/report.mjs attempts <tester id>   # one tester's attempts and their ids
+node scripts/report.mjs attempt <attempt id>   # one attempt, wave by wave (or its client_id)
 ```
 
 ### With the admin endpoints
@@ -117,12 +119,16 @@ node scripts/report.mjs attempt <attempt id>   # one attempt, wave by wave
 ```sh
 curl -s -H "Authorization: Bearer $ADMIN_TOKEN" $API_URL/admin/levels
 curl -s -H "Authorization: Bearer $ADMIN_TOKEN" $API_URL/admin/testers
+curl -s -H "Authorization: Bearer $ADMIN_TOKEN" $API_URL/admin/testers/<tester id>/attempts
 curl -s -H "Authorization: Bearer $ADMIN_TOKEN" $API_URL/admin/attempts/<id>
 ```
 
+The admin limit is 10 calls a minute; list a tester's attempts with one call (`/admin/testers/<tester id>/attempts`, the tester ids come from `/admin/testers`) rather than opening attempts one by one.
+
 - `/admin/testers`: for each tester, `furthest_level_won`, `total_stars` (the best stars of each level, added up), `attempts`, `time_total` (seconds), the linked `contact` (or null), browser family, first and last seen.
 - `/admin/levels`: for each level 1 to 25, `attempts`, `testers`, `wins`, `win_rate` (null with no attempts), `outcomes` (`win`, `overload`, `stasis`, `incomplete`), `median_time_total`.
-- `/admin/attempts/:id`: the attempt row and its `turns`, ordered by wave.
+- `/admin/testers/:id/attempts`: `{tester_id, attempts}`, each with `id`, `client_id`, `level`, `attempt_no`, `outcome`, `stars`, `score`, turns played and total, `time_total`, `detail`, `finished_at`; newest first, at most 1000.
+- `/admin/attempts/:id`: the attempt row and its `turns`, ordered by wave. `:id` is the attempt's `id` or its `client_id`.
 
 The testers and levels answers are aggregated in SQL (`GROUP BY`, and `percentile_cont` for the median), so their cost does not grow with the attempts sent to Node.
 
@@ -177,7 +183,7 @@ The `type` values are the game's internal operator ids: `adder` is Kin [+], `sub
 
 ## Privacy
 
-- Play data is tied to a random tester id, not to a person, unless the player links their sign-up from the game.
+- Play data is tied to a random tester id, not to a person. When the player picks "Detailed" in the game and signed up in the same browser, the game links that tester id to the sign-up (`POST /testers/link` also writes it into `signups.tester_id`), and `/admin/testers` shows the contact next to that id's play data. The game gives a new tester id before it links, so results sent earlier under "Results only" are not linked.
 - The full user agent and the IP address are never stored.
 - `DELETE /signup` (with the token) removes a sign-up. `DELETE /testers/:id` removes a tester's play data. The game's "Delete my play data" button calls the second one. A deleted tester id is kept only as a SHA-256 hash, so a late upload cannot bring the data back.
 - Operator `extra` fields hold only numbers and booleans, so no free text reaches the analytics tables.

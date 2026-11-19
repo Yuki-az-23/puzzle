@@ -38,6 +38,11 @@ extends Node
 ##     again. Turning sharing down from Detailed while this tester id is
 ##     linked (or being linked) gives a new tester id, so later results are
 ##     not tied to the sign-up; queued attempts move to the new id.
+##     Turning sharing up to Detailed while this tester id is not linked but
+##     already sent attempts (or has some queued) gives a new tester id
+##     BEFORE any link, so what went out under "Results only" is never tied
+##     to the sign-up; the queued results-only attempts stay under the old,
+##     unlinked id (_separate_from_results()).
 ##   - delete_my_data(): empties the queue and gives the player a new tester
 ##     id at once (so a level finished meanwhile goes under the new id), then
 ##     sends DELETE /api/testers/<id> for every remembered id. An id leaves
@@ -479,6 +484,7 @@ func _on_setting_changed(key: StringName, value: Variant) -> void:
 			if _link_declined:
 				_link_declined = false
 				_save_queue()
+			_separate_from_results()
 		else:
 			_unlink()
 	if StringName(value) == PlayReport.DETAIL_OFF:
@@ -520,6 +526,27 @@ func _unlink() -> void:
 		if str(entry.get("tester_id", "")) == current:
 			entry["tester_id"] = renewed
 	_linked_tester = ""
+	_save_queue()
+
+
+## Sharing went up to Detailed: when this tester id is not linked and has
+## sent attempts (or holds queued ones), later attempts and the link go under
+## a new tester id, so the results sent under "Results only" are never tied to
+## the sign-up. Queued attempts keep the old id (they are results only).
+func _separate_from_results() -> void:
+	var current: String = _current_tester()
+	if not PlayReport.is_uuid(current) or current == _linked_tester:
+		return
+	var used: bool = current in _sent_testers
+	for entry: Dictionary in _queue:
+		if str(entry.get("tester_id", "")) == current:
+			used = true
+	if not used:
+		return
+	var manager: Node = _settings()
+	if manager == null:
+		return
+	manager.call(&"renew_tester_id")
 	_save_queue()
 
 

@@ -15,8 +15,10 @@
  * - Only an allowlist of request headers is sent (no cookies). The Worker
  *   adds X-Edge-Secret (EDGE_SECRET) and X-Client-IP (from CF-Connecting-IP),
  *   overwriting anything the browser sent under those names.
- * - /api/admin/* is never forwarded without an Authorization header; the
- *   service checks the bearer token itself.
+ * - /api/admin/* answers 404 here and is never forwarded, whatever its
+ *   headers; admin is only on the Railway domain (the service also answers
+ *   404 to an admin call that carries the edge secret). The Authorization
+ *   header is never forwarded, so an admin token cannot pass through.
  * - Bodies over 256 KiB are refused here (413). The body is read as a stream
  *   and counted, so a chunked body or a false Content-Length can never make
  *   the Worker hold more than that. The upstream gets 10 s; on a timeout, a
@@ -24,7 +26,15 @@
  * - Set-Cookie is removed from upstream answers, which are never cached.
  *
  * Static files: the Worker runs first (wrangler.jsonc run_worker_first), asks
- * the ASSETS binding, then sets the cache and security headers. Every file
+ * the ASSETS binding, then sets the cache and security headers.
+ *
+ * The game's HTML files by their file names (/play/index.html, the PWA
+ * manifest's start_url, and /play/index.offline.html) are fetched from the
+ * assets layer under their canonical paths (canonicalHtmlPath), so they
+ * answer 200 instead of the 307 that html_handling "auto-trailing-slash"
+ * gives. Godot's service worker caches both by those names; a cached
+ * redirect is refused for a navigation, which broke the installed PWA's
+ * start and the offline page. Every file
  * under /play/ gets no-cache. The Godot export's file names are not hashed,
  * so any freshness lifetime would let a browser pair a new index.html with
  * an old index.js, .wasm or .pck, and Godot's PWA service worker would copy
@@ -56,7 +66,7 @@ export const MAX_BODY_BYTES = 256 * 1024;
 export const UPSTREAM_TIMEOUT_MS = 10_000;
 
 /** Request headers the browser may pass to the API. Everything else stays here. */
-const FORWARD_HEADERS = ["accept", "accept-language", "authorization", "content-type", "user-agent"];
+const FORWARD_HEADERS = ["accept", "accept-language", "content-type", "user-agent"];
 
 /** Upstream answer headers that never reach the browser. */
 const DROP_RESPONSE_HEADERS = ["set-cookie", "set-cookie2", "server", "x-powered-by"];
@@ -199,9 +209,8 @@ export async function readCapped(
 async function proxyApi(request: Request, env: Env, url: URL): Promise<Response> {
   const path = upstreamPath(url.pathname);
   if (path === null) return json(400, { error: "bad path" });
-  if (isAdminPath(path) && !request.headers.get("authorization")) {
-    return json(401, { error: "unauthorized" });
-  }
+  // Admin is only on the Railway domain: the same answer as an unknown path.
+  if (isAdminPath(path)) return json(404, { error: "not found" });
   if (!env.RAILWAY_URL || !env.EDGE_SECRET) {
     console.error("api proxy: RAILWAY_URL or EDGE_SECRET is not set");
     return json(502, { error: "service unavailable" });
@@ -294,12 +303,26 @@ async function serveGzippedWasm(request: Request, env: Env, url: URL): Promise<R
   );
 }
 
+/**
+ * The path under which the assets layer serves a game HTML file without a
+ * redirect: /play/index.html -> /play/, /play/<name>.html -> /play/<name>.
+ * Null for every other path (those are fetched as asked).
+ */
+export function canonicalHtmlPath(pathname: string): string | null {
+  if (!pathname.startsWith("/play/") || !pathname.endsWith(".html")) return null;
+  const stem = pathname.slice(0, -".html".length);
+  return stem.endsWith("/index") ? stem.slice(0, -"index".length) : stem;
+}
+
 async function serveAsset(request: Request, env: Env, url: URL): Promise<Response> {
   if (url.pathname.startsWith("/play/") && url.pathname.toLowerCase().endsWith(".wasm")) {
     const gz = await serveGzippedWasm(request, env, url);
     if (gz) return gz;
   }
-  const asset = await env.ASSETS.fetch(request);
+  const canonical = canonicalHtmlPath(url.pathname);
+  const asset = await env.ASSETS.fetch(
+    canonical === null ? request : new Request(new URL(canonical + url.search, url.origin).toString(), request),
+  );
   const res = new Response(asset.body, asset);
   if (asset.status === 200 || asset.status === 304) {
     res.headers.set("Cache-Control", cacheControlFor(url.pathname));

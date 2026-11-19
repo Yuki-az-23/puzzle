@@ -568,7 +568,7 @@ describe("database data errors", () => {
 
 describe("admin", () => {
   it("requires the bearer token on every route", async () => {
-    for (const path of ["/admin/testers", "/admin/levels", `/admin/attempts/${randomUUID()}`]) {
+    for (const path of ["/admin/testers", "/admin/levels", `/admin/attempts/${randomUUID()}`, `/admin/testers/${randomUUID()}/attempts`]) {
       expect((await adminGet(path, null)).status).toBe(401);
       expect((await adminGet(path, "wrong")).status).toBe(401);
       expect((await app.request(path, { headers: { authorization: ADMIN } })).status).toBe(401);
@@ -586,7 +586,7 @@ describe("admin", () => {
   });
 
   it("does not exist through the Worker (a request with the edge secret gets 404)", async () => {
-    for (const path of ["/admin/testers", "/admin/levels", `/admin/attempts/${randomUUID()}`]) {
+    for (const path of ["/admin/testers", "/admin/levels", `/admin/attempts/${randomUUID()}`, `/admin/testers/${randomUUID()}/attempts`]) {
       const res = await app.request(path, { headers: { authorization: `Bearer ${ADMIN}`, "x-edge-secret": EDGE } });
       expect(res.status).toBe(404);
       expect(await res.json()).toEqual({ error: "not found" });
@@ -665,6 +665,35 @@ describe("admin", () => {
     expect(body.attempt).toMatchObject({ id, client_id: a.client_id, level: 3, outcome: "win", detail: "detailed" });
     expect(body.turns.map((t) => t.wave)).toEqual([1, 2]);
     expect(body.turns[0]).toMatchObject({ collected: 4, lost: 1, chaos_after: 42.5 });
+  });
+
+  it("GET /admin/attempts/:id also takes the game's client_id", async () => {
+    const a = attempt({ turns: [turn(1)] });
+    await call("POST", "/events/attempt", { body: batch(randomUUID(), [a]) });
+    const res = await adminGet(`/admin/attempts/${a.client_id}`);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.attempt).toMatchObject({ client_id: a.client_id });
+    expect(body.turns.map((t) => t.wave)).toEqual([1]);
+  });
+
+  it("GET /admin/testers/:id/attempts lists one tester's attempts, newest first, with their ids", async () => {
+    const tester = randomUUID();
+    const older = attempt({ level: 1, finished_at: "2026-11-01T10:00:00Z" });
+    const newer = attempt({ level: 2, stars: 1, finished_at: "2026-11-02T10:00:00Z" });
+    await call("POST", "/events/attempt", { body: batch(tester, [older, newer]) });
+    await call("POST", "/events/attempt", { body: batch(randomUUID(), [attempt()]) });
+    const res = await adminGet(`/admin/testers/${tester}/attempts`);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.tester_id).toBe(tester);
+    expect(body.attempts.map((a) => a.client_id)).toEqual([newer.client_id, older.client_id]);
+    expect(body.attempts[0]).toMatchObject({ level: 2, stars: 1, outcome: "win" });
+    expect(body.attempts[0]).not.toHaveProperty("turns");
+    // Each listed id opens the attempt.
+    expect((await adminGet(`/admin/attempts/${body.attempts[1].id}`)).status).toBe(200);
+    expect((await (await adminGet(`/admin/testers/${randomUUID()}/attempts`)).json()).attempts).toEqual([]);
+    expect((await adminGet("/admin/testers/abc/attempts")).status).toBe(400);
   });
 
   it("GET /admin/attempts/:id answers 404 and 400", async () => {

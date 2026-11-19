@@ -16,9 +16,12 @@ extends Control
 ## pressed by habit right after the dialog opens never opts in to sending.
 ## Tab, Shift+Tab and the arrows stay among the three (the screen under it is
 ## out of reach; the title screen also disables its menu meanwhile).
-## The texts say what each level sends: results only carries no name (a
-## random tester number); only detailed play is linked to a landing page
-## sign-up, when there is one (PlayTelemetry.try_link()). answer(choice) is what a button does; Escape / back
+## The texts say what each level sends, field by field as play_report.gd
+## sends them and the server stores them: results only carries no name (a
+## random tester number) and is never linked; only detailed play is linked
+## to a landing page sign-up made in this browser, when there is one
+## (PlayTelemetry.try_link(); results sent earlier stay under an unlinked
+## id). answer(choice) is what a button does; Escape / back
 ## (cancel()) is "Don't share". Every answer sets play_data_asked, so the
 ## question never comes back; the setting stays in Settings, Progress.
 ## The dialog announces itself (Shell.announce) and each button has an
@@ -43,7 +46,7 @@ const PlayReport := preload("res://src/systems/play_report.gd")
 const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
 
 const TITLE: String = "Help test " + Names.GAME_TITLE + "?"
-const BODY: String = "Send how your levels go to our test server? Results only: outcome, stars, score, times, tries, hints and rewinds per level, under a random tester number. Detailed also sends where you placed operators each wave, and links it to your sign-up if you signed up on our site. Change or delete it any time in Settings, Progress."
+const BODY: String = "Results only: each level's result, stars, score, chaos, losses, waves, tries, hints, rewinds, times and date, game version and browser type, under a random number, never linked. Detailed adds each wave's operators (where, which way) and what it collected and lost, linked to a sign-up made in this browser. Change or delete it in Settings."
 const PANEL_WIDTH: float = 560.0
 const SCRIM_ALPHA: float = 0.86
 
@@ -52,9 +55,9 @@ const CHOICES: Array[Array] = [
 	["DontShareButton", "Don't share", PlayReport.DETAIL_OFF,
 		"Sends nothing."],
 	["ShareResultsButton", "Share results only", PlayReport.DETAIL_ANONYMOUS,
-		"Sends per-level results: outcome, stars, score, times, tries, hints and rewinds used, under a random tester number. Not linked to a sign-up."],
+		"Sends each level's result (win or which loss, stars, score, chaos, particles lost), waves played, tries, hints, rewinds, times, when you finished, the game version and your browser type, under a random tester number. The server also keeps when that number first and last sent data. Never linked to a sign-up, not even if you pick Detailed later."],
 	["ShareDetailedButton", "Share detailed play", PlayReport.DETAIL_DETAILED,
-		"Sends your results and where you placed operators each wave, linked to your sign-up if you signed up on our site."],
+		"Sends the same as results only, plus which operators you placed, where and facing which way, on each wave, and what each wave collected and lost. Linked to your sign-up if you signed up on our site in this browser."],
 ]
 
 var buttons: Array[Button] = []
@@ -200,7 +203,9 @@ func _fit() -> void:
 	var compact: bool = UiStyle.is_compact(view)
 	var gutter: float = float(UiStyle.SPACE_4)
 	var width: float = minf(float(UiStyle.px(int(PANEL_WIDTH))), view.x - gutter * 2.0)
-	var pad: int = UiStyle.SPACE_4 if compact else UiStyle.SPACE_6
+	# Compact: a slimmer edge, so the full list of what is sent fits 960x540
+	# at font scale 2.0 (spec 15.21).
+	var pad: int = UiStyle.SPACE_3 if compact else UiStyle.SPACE_6
 	_column.add_theme_constant_override(&"separation", UiStyle.SPACE_2 if compact else UiStyle.SPACE_3)
 	_row.add_theme_constant_override(&"h_separation", UiStyle.SPACE_2)
 	_row.add_theme_constant_override(&"v_separation", UiStyle.SPACE_2)

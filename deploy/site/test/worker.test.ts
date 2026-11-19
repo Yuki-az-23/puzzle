@@ -9,6 +9,7 @@ import {
   MAX_BODY_BYTES,
   UPSTREAM_TIMEOUT_MS,
   cacheControlFor,
+  canonicalHtmlPath,
   contentSecurityPolicyFor,
   readCapped,
   type Env,
@@ -118,20 +119,20 @@ describe("/api proxy", () => {
     expect(calls[0].init.body).toBeUndefined();
   });
 
-  it("refuses /api/admin without an Authorization header", async () => {
-    for (const path of ["/api/admin/testers", "/api/admin", "/api//admin/levels", "/api/ADMIN/levels", "/api/%61dmin/levels"]) {
-      const res = await call(path);
-      expect(res.status, path).toBe(401);
-      expect(await res.json()).toEqual({ error: "unauthorized" });
+  it("answers 404 for /api/admin and never forwards it, with or without Authorization", async () => {
+    for (const path of ["/api/admin/testers", "/api/admin", "/api//admin/levels", "/api/ADMIN/levels", "/api/%61dmin/levels", "/api/admin/attempts/42"]) {
+      for (const headers of [{}, { Authorization: "Bearer tok" }]) {
+        const res = await call(path, { headers });
+        expect(res.status, path).toBe(404);
+        expect(await res.json()).toEqual({ error: "not found" });
+      }
     }
     expect(calls).toHaveLength(0);
   });
 
-  it("forwards /api/admin with an Authorization header", async () => {
-    const res = await call("/api/admin/attempts/42", { headers: { Authorization: "Bearer tok" } });
-    expect(res.status).toBe(200);
-    expect(calls[0].url).toBe("https://api.internal.example/admin/attempts/42");
-    expect(new Headers(calls[0].init.headers).get("authorization")).toBe("Bearer tok");
+  it("never forwards an Authorization header", async () => {
+    await call("/api/signup", { method: "POST", body: "{}", headers: { Authorization: "Bearer tok" } });
+    expect(new Headers(calls[0].init.headers).get("authorization")).toBeNull();
   });
 
   it("answers 502 JSON when the upstream fails", async () => {
@@ -330,6 +331,44 @@ describe("static files", () => {
     expect(assetCalls.map((r) => new URL(r.url).pathname)).toEqual(["/play/index.wasm.gz", "/play/index.wasm"]);
     expect(res.headers.get("content-encoding")).toBeNull();
     expect(await res.text()).toBe("file:/play/index.wasm");
+  });
+
+  it("serves the game's HTML files by name with 200, not the assets layer's redirect", async () => {
+    // The assets layer (html_handling auto-trailing-slash) redirects *.html.
+    const assetCalls: string[] = [];
+    const assets = {
+      fetch: vi.fn(async (req: Request) => {
+        const path = new URL(req.url).pathname;
+        assetCalls.push(path);
+        if (path.endsWith(".html")) {
+          const to = path.endsWith("/index.html") ? path.slice(0, -"index.html".length) : path.slice(0, -".html".length);
+          return new Response(null, { status: 307, headers: { Location: to } });
+        }
+        return new Response("page:" + path, { status: 200, headers: { "Content-Type": "text/html" } });
+      }),
+    };
+    const env = { ...makeEnv().env, ASSETS: assets as unknown as Fetcher };
+    for (const [path, canonical] of [
+      ["/play/index.html", "/play/"],
+      ["/play/index.offline.html", "/play/index.offline"],
+    ]) {
+      const res = await call(path, {}, env);
+      expect(res.status, path).toBe(200);
+      expect(res.headers.get("location")).toBeNull();
+      expect(await res.text()).toBe("page:" + canonical);
+      expect(res.headers.get("cache-control")).toBe(CACHE_NO_CACHE);
+      expect(res.headers.get("content-security-policy")).toBe(CSP_GAME);
+    }
+    expect(assetCalls).toEqual(["/play/", "/play/index.offline"]);
+    expect((await call("/play/", {}, env)).status).toBe(200);
+  });
+
+  it("maps game HTML names to their canonical asset paths", () => {
+    expect(canonicalHtmlPath("/play/index.html")).toBe("/play/");
+    expect(canonicalHtmlPath("/play/index.offline.html")).toBe("/play/index.offline");
+    expect(canonicalHtmlPath("/play/")).toBeNull();
+    expect(canonicalHtmlPath("/play/index.js")).toBeNull();
+    expect(canonicalHtmlPath("/index.html")).toBeNull();
   });
 
   it("does not cache a 404", async () => {

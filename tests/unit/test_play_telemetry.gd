@@ -266,6 +266,51 @@ func test_results_only_is_never_linked() -> void:
 	assert_eq(recorder.count(PlayTelemetry.PATH_ATTEMPTS), 1)
 
 
+func test_results_sent_before_detailed_are_never_linked() -> void:
+	var settings: SettingsScript = _settings()
+	var telemetry: PlayTelemetry = _telemetry(settings, PlayReport.DETAIL_ANONYMOUS)
+	var recorder: Recorder = telemetry.platform
+	recorder.token = "t".repeat(32)
+	telemetry.record(_summary())
+	var anonymous: String = str(recorder.last_body()["tester_id"])
+	assert_eq(recorder.last_body()["detail"], "anonymous")
+	recorder.answer(200)
+	settings.set_share_play_data(PlayReport.DETAIL_DETAILED)
+	assert_eq(recorder.count(PlayTelemetry.PATH_LINK), 1, "Detailed links")
+	assert_eq(recorder.last()[2], PlayTelemetry.PATH_LINK)
+	var linked: String = str(recorder.last_body()["tester_id"])
+	assert_ne(linked, anonymous, "the link names a new id, not the one the results went under")
+	assert_eq(settings.get_tester_id(), linked)
+	assert_true(anonymous in telemetry.sent_testers(), "the results-only id stays deletable")
+
+
+func test_queued_results_stay_unlinked_when_detailed_is_picked() -> void:
+	var settings: SettingsScript = _settings()
+	var telemetry: PlayTelemetry = _telemetry(settings, PlayReport.DETAIL_ANONYMOUS)
+	var recorder: Recorder = telemetry.platform
+	recorder.refuse = true
+	telemetry.record(_summary())
+	var anonymous: String = settings.get_tester_id()
+	recorder.refuse = false
+	recorder.token = "t".repeat(32)
+	settings.set_share_play_data(PlayReport.DETAIL_DETAILED)
+	assert_ne(settings.get_tester_id(), anonymous, "a new id before the link")
+	assert_eq(telemetry.queued()[0]["tester_id"], anonymous, "the queued result keeps its unlinked id")
+	assert_eq(telemetry.queued()[0]["detail"], "anonymous")
+	for request: Array in recorder.requests:
+		if request[2] == PlayTelemetry.PATH_LINK:
+			assert_ne(str((JSON.parse_string(str(request[3])) as Dictionary)["tester_id"]), anonymous)
+
+
+func test_a_fresh_id_is_kept_when_detailed_is_picked() -> void:
+	var settings: SettingsScript = _settings()
+	var telemetry: PlayTelemetry = _telemetry(settings, PlayReport.DETAIL_OFF)
+	var id: String = settings.get_tester_id()
+	settings.set_share_play_data(PlayReport.DETAIL_DETAILED)
+	assert_eq(settings.get_tester_id(), id, "nothing was sent under it: no new id")
+	assert_eq(telemetry.queued_count(), 0)
+
+
 func test_going_below_detailed_unlinks_with_a_new_tester_id() -> void:
 	var settings: SettingsScript = _settings()
 	var telemetry: PlayTelemetry = _telemetry(settings)

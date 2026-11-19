@@ -12,7 +12,9 @@
 //   POST   /events/attempt          edge secret; batch of 1-20 attempts -> 200 {accepted}
 //   GET    /admin/testers           Authorization: Bearer ADMIN_TOKEN; never through the Worker
 //   GET    /admin/levels            Authorization: Bearer ADMIN_TOKEN; never through the Worker
+//   GET    /admin/testers/:id/attempts  Authorization: Bearer ADMIN_TOKEN; never through the Worker
 //   GET    /admin/attempts/:id      Authorization: Bearer ADMIN_TOKEN; never through the Worker
+//                                   (:id is the attempt's id or the game's client_id)
 //
 // Errors are always JSON {error: "..."}: 400 bad body, 401 bad admin token,
 // 403 bad edge secret, 404 unknown, 410 deleted tester, 413 body over 256 KB,
@@ -47,6 +49,8 @@ import { clientKey, createRateLimiter, hashToken, newToken, safeEqual } from "./
 
 export const MAX_BODY_BYTES = 256 * 1024;
 export const LEVEL_COUNT = 25;
+/** The most attempts GET /admin/testers/:id/attempts returns (newest first). */
+export const ADMIN_ATTEMPTS_MAX = 1000;
 const OUTCOMES = ["win", "overload", "stasis", "incomplete"];
 
 // Postgres data errors that a body can still cause after validation (a value
@@ -397,11 +401,27 @@ export function createApp({
     return c.json({ levels });
   });
 
-  app.get("/admin/attempts/:id", admin, async (c) => {
+  // One tester's attempts, newest first, without their turns: the ids that
+  // GET /admin/attempts/:id takes, so one call replaces many single lookups.
+  app.get("/admin/testers/:id/attempts", admin, async (c) => {
     const id = c.req.param("id");
     if (!uuid.safeParse(id).success) return c.json({ error: "invalid request: id must be a uuid" }, 400);
-    const found = await pool.query("SELECT * FROM attempts WHERE id = $1", [id]);
+    const { rows } = await pool.query(
+      `SELECT id, client_id, level, attempt_no, outcome, stars, score, turns_played, turns_total,
+              time_total, detail, finished_at
+       FROM attempts WHERE tester_id = $1 ORDER BY finished_at DESC LIMIT ${ADMIN_ATTEMPTS_MAX}`,
+      [id],
+    );
+    return c.json({ tester_id: id, attempts: rows });
+  });
+
+  // :id is the server's attempt id or the game's client_id (both uuids).
+  app.get("/admin/attempts/:id", admin, async (c) => {
+    const key = c.req.param("id");
+    if (!uuid.safeParse(key).success) return c.json({ error: "invalid request: id must be a uuid" }, 400);
+    const found = await pool.query("SELECT * FROM attempts WHERE id = $1 OR client_id = $1", [key]);
     if (found.rows.length === 0) return c.json({ error: "unknown attempt" }, 404);
+    const id = found.rows[0].id;
     const turns = (
       await pool.query(
         "SELECT wave, layout, losses, collected, lost, chaos_after FROM attempt_turns WHERE attempt_id = $1 ORDER BY wave",

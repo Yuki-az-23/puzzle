@@ -17,7 +17,14 @@ The Worker (`src/worker.ts` is the entry, the rules are in `src/site.ts`):
   It refuses bodies over 256 KiB (413). It counts the bytes as it reads, so a
   body without a `Content-Length` (or with a false one) is cut off at the
   limit, not read whole.
-- Never forwards `/api/admin/*` without an `Authorization` header (401).
+- Answers 404 for `/api/admin/*` and never forwards it, whatever the
+  headers; admin is only on the Railway domain. It never forwards an
+  `Authorization` header.
+- Answers `/play/index.html` (the PWA's start page) and
+  `/play/index.offline.html` with 200 from their canonical asset paths
+  (`/play/`, `/play/index.offline`) instead of the assets layer's 307, because
+  Godot's service worker caches them by those names and a cached redirect
+  cannot answer a navigation.
 - Serves everything else from `dist/`. It sets the cache and security headers
   (Content-Security-Policy, nosniff, Referrer-Policy).
 - Every file under `/play/` gets `no-cache`. The export's file names are not
