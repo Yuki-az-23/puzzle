@@ -1,14 +1,14 @@
-// scripts/report.mjs against the real app on a local port (pg-mem database).
+// scripts/report.mjs against the real app on a local port (pg-mem database, or
+// a real Postgres with TEST_DATABASE_URL; see test/db.js).
 
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { serve } from "@hono/node-server";
-import { newDb } from "pg-mem";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
-import { migrate } from "../src/db.js";
+import { closeAll, freshPool } from "./db.js";
 
 const run = promisify(execFile);
 const SCRIPT = fileURLToPath(new URL("../scripts/report.mjs", import.meta.url));
@@ -19,10 +19,10 @@ let server;
 let apiUrl;
 let attemptId;
 
+afterAll(closeAll);
+
 beforeAll(async () => {
-  const { Pool } = newDb().adapters.createPg();
-  const pool = new Pool();
-  await migrate(pool);
+  const pool = await freshPool();
   const app = createApp({ pool, edgeSecret: EDGE, adminToken: ADMIN, log: () => {} });
   const tester = randomUUID();
   await app.request("/events/attempt", {

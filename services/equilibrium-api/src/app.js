@@ -7,15 +7,28 @@
 //   GET    /health                  liveness + database check (no secret)
 //   POST   /signup                  edge secret; 201 {token, already:false} | 200 {already:true}
 //   DELETE /signup                  edge secret; {token} -> 204 | 404
-//   POST   /testers/link            edge secret; {tester_id, token} -> 204 | 404
-//   DELETE /testers/:tester_id      edge secret; -> 204 (tester, attempts, turns gone)
+//   POST   /testers/link            edge secret; {tester_id, token} -> 204 | 404 | 410 (tester deleted)
+//   DELETE /testers/:tester_id      edge secret; -> 204 (tester, attempts, turns gone; id remembered as deleted)
 //   POST   /events/attempt          edge secret; batch of 1-20 attempts -> 200 {accepted}
-//   GET    /admin/testers           Authorization: Bearer ADMIN_TOKEN
-//   GET    /admin/levels            Authorization: Bearer ADMIN_TOKEN
-//   GET    /admin/attempts/:id      Authorization: Bearer ADMIN_TOKEN
+//   GET    /admin/testers           Authorization: Bearer ADMIN_TOKEN; never through the Worker
+//   GET    /admin/levels            Authorization: Bearer ADMIN_TOKEN; never through the Worker
+//   GET    /admin/attempts/:id      Authorization: Bearer ADMIN_TOKEN; never through the Worker
 //
 // Errors are always JSON {error: "..."}: 400 bad body, 401 bad admin token,
-// 403 bad edge secret, 404 unknown, 413 body over 256 KB, 429 rate limited.
+// 403 bad edge secret, 404 unknown, 410 deleted tester, 413 body over 256 KB,
+// 429 rate limited.
+//
+// Rate limits (all in memory, keyed by clientKey(): an IPv4 address or an IPv6 /64):
+//   - every edge route: `rateLimiter`, 60 a minute per client, 3000 a minute in all;
+//   - POST /signup also: `signupLimiter`, 5 per 10 minutes per client (the
+//     201 / 200 answers tell whether a contact signed up, so they are rationed);
+//   - admin routes: `adminLimiter`, 10 a minute per socket address, counted
+//     before the token is checked, so a token cannot be guessed quickly.
+//
+// "Delete my play data" is final: DELETE /testers/:id stores the SHA-256 of the
+// id in deleted_testers, and a later batch or link for that id is dropped
+// (POST /events/attempt answers 200 {accepted: 0}, so a queued retry stops;
+// POST /testers/link answers 410; POST /signup stores the sign-up unlinked).
 
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -30,24 +43,50 @@ import {
   uuid,
   withZone,
 } from "./schemas.js";
-import { createRateLimiter, hashToken, newToken, safeEqual } from "./security.js";
+import { clientKey, createRateLimiter, hashToken, newToken, safeEqual } from "./security.js";
 
 export const MAX_BODY_BYTES = 256 * 1024;
 export const LEVEL_COUNT = 25;
 const OUTCOMES = ["win", "overload", "stasis", "incomplete"];
+
+// Postgres data errors that a body can still cause after validation (a value
+// out of range, a bad date or number, a byte Postgres does not store). They are
+// the client's fault: 400, so a game that resends on 5xx stops resending.
+const CLIENT_DATA_ERRORS = new Set(["22003", "22007", "22008", "22021", "22P02", "22P05"]);
+
+// The median per level. Its own query, because pg-mem (the test database) has
+// no ordered-set aggregates; the tests answer it through interceptQueries.
+export const LEVEL_MEDIAN_SQL =
+  "SELECT level, percentile_cont(0.5) WITHIN GROUP (ORDER BY time_total) AS median FROM attempts GROUP BY level";
+
+/** Thrown inside a transaction when a tester id was deleted; rolls it back. */
+class TesterDeleted extends Error {}
 
 /**
  * @param {object} deps
  * @param {import("pg").Pool} deps.pool
  * @param {string} deps.edgeSecret   EDGE_SECRET; empty means every write is refused
  * @param {string} deps.adminToken   ADMIN_TOKEN; empty means every admin call is refused
- * @param {ReturnType<typeof createRateLimiter>} [deps.rateLimiter]
+ * @param {ReturnType<typeof createRateLimiter>} [deps.rateLimiter]    every edge route
+ * @param {ReturnType<typeof createRateLimiter>} [deps.signupLimiter]  POST /signup, in addition
+ * @param {ReturnType<typeof createRateLimiter>} [deps.adminLimiter]   admin routes
  * @param {(err: unknown) => void} [deps.log]
  */
-export function createApp({ pool, edgeSecret, adminToken, rateLimiter = createRateLimiter(), log = console.error }) {
+export function createApp({
+  pool,
+  edgeSecret,
+  adminToken,
+  rateLimiter = createRateLimiter({ limit: 60, windowMs: 60_000, globalLimit: 3000 }),
+  signupLimiter = createRateLimiter({ limit: 5, windowMs: 10 * 60_000 }),
+  adminLimiter = createRateLimiter({ limit: 10, windowMs: 60_000 }),
+  log = console.error,
+}) {
   const app = new Hono();
 
   app.onError((err, c) => {
+    if (CLIENT_DATA_ERRORS.has(err?.code)) {
+      return c.json({ error: "invalid request: a value is out of range" }, 400);
+    }
     log(err);
     return c.json({ error: "internal error" }, 500);
   });
@@ -63,18 +102,30 @@ export function createApp({ pool, edgeSecret, adminToken, rateLimiter = createRa
 
   // --- guards -------------------------------------------------------------
 
+  const fromEdge = (c) => safeEqual(c.req.header("x-edge-secret") ?? "", edgeSecret);
+  const edgeClient = (c) => clientKey(c.req.header("x-client-ip"));
+
   const edge = async (c, next) => {
-    if (!safeEqual(c.req.header("x-edge-secret") ?? "", edgeSecret)) {
-      return c.json({ error: "forbidden" }, 403);
-    }
-    const ip = c.req.header("x-client-ip") || "unknown";
-    if (!rateLimiter.take(ip)) {
-      return c.json({ error: "too many requests" }, 429);
-    }
+    if (!fromEdge(c)) return c.json({ error: "forbidden" }, 403);
+    if (!rateLimiter.take(edgeClient(c))) return c.json({ error: "too many requests" }, 429);
     await next();
   };
 
+  const signupBudget = async (c, next) => {
+    if (!signupLimiter.take(edgeClient(c))) return c.json({ error: "too many requests" }, 429);
+    await next();
+  };
+
+  // The admin surface exists only on the service's own domain. A request that
+  // carries the edge secret came through the public Worker: it gets the same
+  // 404 as an unknown path. The budget is taken before the token is compared,
+  // keyed by the socket address (behind Railway's proxy that is one budget for
+  // everyone, which is the strictest reading and fine for a report script).
   const admin = async (c, next) => {
+    if (fromEdge(c)) return c.json({ error: "not found" }, 404);
+    if (!adminLimiter.take(clientKey(c.env?.incoming?.socket?.remoteAddress))) {
+      return c.json({ error: "too many requests" }, 429);
+    }
     const header = c.req.header("authorization") ?? "";
     const token = header.startsWith("Bearer ") ? header.slice(7) : "";
     if (!safeEqual(token, adminToken)) {
@@ -110,7 +161,7 @@ export function createApp({ pool, edgeSecret, adminToken, rateLimiter = createRa
 
   // --- sign-ups -------------------------------------------------------------
 
-  app.post("/signup", edge, async (c) => {
+  app.post("/signup", edge, signupBudget, async (c) => {
     const [body, bad] = await readBody(c, signupBody);
     if (bad) return bad;
     const contactKey = body.contact.toLowerCase();
@@ -120,17 +171,23 @@ export function createApp({ pool, edgeSecret, adminToken, rateLimiter = createRa
 
     const token = newToken();
     const id = randomUUID();
-    try {
-      await transaction(pool, async (client) => {
+    const store = (linkTester) =>
+      transaction(pool, async (client) => {
+        if (linkTester) await upsertTester(client, body.tester_id, c); // may throw TesterDeleted
         await client.query(
           `INSERT INTO signups (id, contact, contact_key, device, reader, motion, colour, token_hash, tester_id)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-          [id, body.contact, contactKey, body.device, body.reader, body.motion, body.colour, hashToken(token), body.tester_id ?? null],
+          [id, body.contact, contactKey, body.device, body.reader, body.motion, body.colour, hashToken(token), linkTester ? body.tester_id : null],
         );
-        if (body.tester_id) {
-          await upsertTester(client, body.tester_id, c);
+        if (linkTester) {
           await client.query("UPDATE testers SET signup_id = $1 WHERE id = $2", [id, body.tester_id]);
         }
+      });
+    try {
+      await store(Boolean(body.tester_id)).catch((err) => {
+        // A deleted tester id: keep the sign-up, but do not bring the tester back.
+        if (err instanceof TesterDeleted) return store(false);
+        throw err;
       });
     } catch (err) {
       if (isUniqueViolation(err)) return c.json({ already: true }, 200);
@@ -158,20 +215,34 @@ export function createApp({ pool, edgeSecret, adminToken, rateLimiter = createRa
     if (bad) return bad;
     const found = await findSignup(body.token);
     if (!found) return c.json({ error: "unknown sign-up" }, 404);
-    await transaction(pool, async (client) => {
-      await upsertTester(client, body.tester_id, c);
-      await client.query("UPDATE testers SET signup_id = $1 WHERE id = $2", [found.id, body.tester_id]);
-      await client.query("UPDATE signups SET tester_id = $1 WHERE id = $2", [body.tester_id, found.id]);
-    });
+    try {
+      await transaction(pool, async (client) => {
+        await upsertTester(client, body.tester_id, c);
+        await client.query("UPDATE testers SET signup_id = $1 WHERE id = $2", [found.id, body.tester_id]);
+        await client.query("UPDATE signups SET tester_id = $1 WHERE id = $2", [body.tester_id, found.id]);
+      });
+    } catch (err) {
+      if (err instanceof TesterDeleted) return c.json({ error: "tester deleted" }, 410);
+      throw err;
+    }
     return c.body(null, 204);
   });
 
   app.delete("/testers/:tester_id", edge, async (c) => {
     const id = c.req.param("tester_id");
     if (!uuid.safeParse(id).success) return c.json({ error: "invalid request: tester_id must be a uuid" }, 400);
-    // Deleted explicitly (not only by ON DELETE CASCADE) so the order is clear
-    // and nothing depends on the foreign keys being present.
     await transaction(pool, async (client) => {
+      // Claim and lock the tester row first. A batch for this id that is still
+      // in flight then either finishes before this delete (and its rows are
+      // deleted below) or waits for it and finds the id in deleted_testers.
+      await client.query("INSERT INTO testers (id) VALUES ($1) ON CONFLICT (id) DO NOTHING", [id]);
+      await client.query("UPDATE testers SET last_seen = now() WHERE id = $1", [id]);
+      await client.query(
+        "INSERT INTO deleted_testers (tester_hash) VALUES ($1) ON CONFLICT (tester_hash) DO NOTHING",
+        [testerHash(id)],
+      );
+      // Deleted explicitly (not only by ON DELETE CASCADE) so the order is clear
+      // and nothing depends on the foreign keys being present.
       await client.query(
         "DELETE FROM attempt_turns WHERE attempt_id IN (SELECT id FROM attempts WHERE tester_id = $1)",
         [id],
@@ -189,109 +260,138 @@ export function createApp({ pool, edgeSecret, adminToken, rateLimiter = createRa
     const [body, bad] = await readBody(c, attemptBatchBody);
     if (bad) return bad;
     const detailed = body.detail === "detailed";
-    const store = () => transaction(pool, async (client) => {
-      await upsertTester(client, body.tester_id, c, body.platform);
-      let count = 0;
-      for (const a of body.attempts) {
-        const seen = await client.query("SELECT 1 FROM attempts WHERE client_id = $1", [a.client_id]);
-        if (seen.rows.length > 0) continue; // a resent attempt: already stored
-        const id = randomUUID();
-        await client.query(
-          `INSERT INTO attempts (id, client_id, tester_id, level, attempt_no, outcome, stars, score,
-             turns_played, turns_total, chaos, hints_used, rewinds_used, lost_total,
-             time_total, time_plan, time_replay, finished_at, build, platform, detail)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)`,
-          [
+    // One copy of each client_id per batch (the first wins).
+    const unique = new Map();
+    for (const a of body.attempts) {
+      const key = a.client_id.toLowerCase();
+      if (!unique.has(key)) unique.set(key, a);
+    }
+
+    // Seven statements per batch, whatever its size: upsertTester (4), the seen
+    // check, one INSERT for the attempts and one for all their turns. The
+    // schema caps the turns at 200 per batch.
+    const store = () =>
+      transaction(pool, async (client) => {
+        await upsertTester(client, body.tester_id, c, body.platform);
+        // An IN list rather than = ANY($1): pg-mem misses rows with ANY on a
+        // unique index. At most 20 parameters either way.
+        const ids = [...unique.keys()];
+        const seen = await client.query(
+          `SELECT client_id FROM attempts WHERE client_id IN (${ids.map((_, i) => `$${i + 1}`).join(", ")})`,
+          ids,
+        );
+        const known = new Set(seen.rows.map((r) => String(r.client_id).toLowerCase()));
+        const fresh = [...unique.entries()].filter(([key]) => !known.has(key)).map(([, a]) => a);
+        if (fresh.length === 0) return 0;
+
+        const attemptRows = [];
+        const turnRows = [];
+        for (const a of fresh) {
+          const id = randomUUID();
+          attemptRows.push([
             id, a.client_id, body.tester_id, a.level, a.attempt_no, a.outcome, a.stars, a.score,
             a.turns_played, a.turns_total, a.chaos, a.hints_used, a.rewinds_used, a.lost_total,
             a.time_total, a.time_plan, a.time_replay, new Date(withZone(a.finished_at)).toISOString(),
             body.build, body.platform, body.detail,
-          ],
-        );
-        // Anonymous reports keep only the summary row: the turns are dropped.
-        if (detailed && a.turns) {
-          const waves = new Set();
-          for (const t of a.turns) {
-            if (waves.has(t.wave)) continue;
-            waves.add(t.wave);
-            await client.query(
-              `INSERT INTO attempt_turns (attempt_id, wave, layout, losses, collected, lost, chaos_after)
-               VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-              [id, t.wave, JSON.stringify(t.layout), JSON.stringify(t.losses), t.collected, t.lost, t.chaos_after],
-            );
+          ]);
+          // Anonymous reports keep only the summary row: the turns are dropped.
+          if (detailed && a.turns) {
+            const waves = new Set();
+            for (const t of a.turns) {
+              if (waves.has(t.wave)) continue;
+              waves.add(t.wave);
+              turnRows.push([id, t.wave, JSON.stringify(t.layout), JSON.stringify(t.losses), t.collected, t.lost, t.chaos_after]);
+            }
           }
         }
-        count += 1;
-      }
-      return count;
-    });
+        await insertRows(
+          client,
+          `attempts (id, client_id, tester_id, level, attempt_no, outcome, stars, score,
+             turns_played, turns_total, chaos, hints_used, rewinds_used, lost_total,
+             time_total, time_plan, time_replay, finished_at, build, platform, detail)`,
+          attemptRows,
+        );
+        await insertRows(client, "attempt_turns (attempt_id, wave, layout, losses, collected, lost, chaos_after)", turnRows);
+        return fresh.length;
+      });
     // Two copies of one batch racing: the loser hits a unique key and rolls
     // back. Run it once more; it then skips what the winner stored.
-    const accepted = await store().catch((err) => {
-      if (isUniqueViolation(err)) return store();
+    let accepted;
+    try {
+      accepted = await store().catch((err) => {
+        if (isUniqueViolation(err)) return store();
+        throw err;
+      });
+    } catch (err) {
+      // The tester asked for its data to be deleted: drop the batch quietly,
+      // so a retry queued before the delete stops for good.
+      if (err instanceof TesterDeleted) return c.json({ accepted: 0 }, 200);
       throw err;
-    });
+    }
     return c.json({ accepted }, 200);
   });
 
   // --- admin ----------------------------------------------------------------
+  // Aggregated in SQL: Node receives one row per tester or per level, never
+  // the attempts themselves.
 
   app.get("/admin/testers", admin, async (c) => {
-    const testers = (
-      await pool.query(
-        `SELECT t.id, t.first_seen, t.last_seen, t.platform, t.user_agent_family, s.contact
-         FROM testers t LEFT JOIN signups s ON s.id = t.signup_id`,
-      )
-    ).rows;
-    const attempts = (await pool.query("SELECT tester_id, level, outcome, stars, time_total FROM attempts")).rows;
-    const byTester = new Map();
-    for (const a of attempts) {
-      if (!byTester.has(a.tester_id)) byTester.set(a.tester_id, []);
-      byTester.get(a.tester_id).push(a);
-    }
-    const rows = testers.map((t) => {
-      const list = byTester.get(t.id) ?? [];
-      const best = new Map();
-      let furthest = 0;
-      let time = 0;
-      for (const a of list) {
-        best.set(a.level, Math.max(best.get(a.level) ?? 0, a.stars));
-        if (a.outcome === "win") furthest = Math.max(furthest, a.level);
-        time += Number(a.time_total);
-      }
-      return {
-        tester_id: t.id,
-        contact: t.contact ?? null,
-        platform: t.platform,
-        user_agent_family: t.user_agent_family,
-        first_seen: t.first_seen,
-        last_seen: t.last_seen,
-        furthest_level_won: furthest,
-        total_stars: [...best.values()].reduce((s, v) => s + v, 0),
-        attempts: list.length,
-        time_total: round(time, 1),
-      };
-    });
-    rows.sort((a, b) => new Date(b.last_seen) - new Date(a.last_seen));
-    return c.json({ testers: rows });
+    const { rows } = await pool.query(
+      `SELECT t.id, t.first_seen, t.last_seen, t.platform, t.user_agent_family, s.contact,
+              a.attempts, a.furthest, a.time_total, b.stars
+       FROM testers t
+       LEFT JOIN signups s ON s.id = t.signup_id
+       LEFT JOIN (
+         SELECT tester_id, count(*) AS attempts,
+                max(CASE WHEN outcome = 'win' THEN level ELSE 0 END) AS furthest,
+                sum(time_total) AS time_total
+         FROM attempts GROUP BY tester_id
+       ) a ON a.tester_id = t.id
+       LEFT JOIN (
+         SELECT tester_id, sum(best) AS stars
+         FROM (SELECT tester_id, level, max(stars) AS best FROM attempts GROUP BY tester_id, level) per_level
+         GROUP BY tester_id
+       ) b ON b.tester_id = t.id
+       ORDER BY t.last_seen DESC`,
+    );
+    const testers = rows.map((t) => ({
+      tester_id: t.id,
+      contact: t.contact ?? null,
+      platform: t.platform,
+      user_agent_family: t.user_agent_family,
+      first_seen: t.first_seen,
+      last_seen: t.last_seen,
+      furthest_level_won: Number(t.furthest ?? 0),
+      total_stars: Number(t.stars ?? 0),
+      attempts: Number(t.attempts ?? 0),
+      time_total: round(Number(t.time_total ?? 0), 1),
+    }));
+    return c.json({ testers });
   });
 
   app.get("/admin/levels", admin, async (c) => {
-    const attempts = (await pool.query("SELECT tester_id, level, outcome, time_total FROM attempts")).rows;
+    const sums = OUTCOMES.map((o) => `sum(CASE WHEN outcome = '${o}' THEN 1 ELSE 0 END) AS ${o}`).join(", ");
+    const counted = await pool.query(
+      `SELECT level, count(*) AS attempts, count(DISTINCT tester_id) AS testers, ${sums}
+       FROM attempts GROUP BY level`,
+    );
+    const medians = await pool.query(LEVEL_MEDIAN_SQL);
+    const byLevel = new Map(counted.rows.map((r) => [Number(r.level), r]));
+    const medianOf = new Map(medians.rows.map((r) => [Number(r.level), r.median]));
     const levels = [];
     for (let level = 1; level <= LEVEL_COUNT; level++) {
-      const list = attempts.filter((a) => a.level === level);
-      const outcomes = Object.fromEntries(OUTCOMES.map((o) => [o, 0]));
-      for (const a of list) outcomes[a.outcome] = (outcomes[a.outcome] ?? 0) + 1;
-      const wins = outcomes.win;
+      const r = byLevel.get(level);
+      const attempts = Number(r?.attempts ?? 0);
+      const outcomes = Object.fromEntries(OUTCOMES.map((o) => [o, Number(r?.[o] ?? 0)]));
+      const median = medianOf.get(level);
       levels.push({
         level,
-        attempts: list.length,
-        testers: new Set(list.map((a) => a.tester_id)).size,
-        wins,
-        win_rate: list.length ? round(wins / list.length, 3) : null,
+        attempts,
+        testers: Number(r?.testers ?? 0),
+        wins: outcomes.win,
+        win_rate: attempts ? round(outcomes.win / attempts, 3) : null,
         outcomes,
-        median_time_total: median(list.map((a) => Number(a.time_total))),
+        median_time_total: median === undefined || median === null ? null : round(Number(median), 1),
       });
     }
     return c.json({ levels });
@@ -321,8 +421,21 @@ export function createApp({ pool, edgeSecret, adminToken, rateLimiter = createRa
   return app;
 }
 
-/** Creates the tester row on first sight, or touches last_seen. */
+/** SHA-256 of a tester id in its canonical (lower-case) form; what deleted_testers stores. */
+export function testerHash(id) {
+  return hashToken(String(id).toLowerCase());
+}
+
+/**
+ * Creates the tester row on first sight, or touches last_seen (which also locks
+ * the row until the transaction ends). Throws TesterDeleted when the id is in
+ * deleted_testers, which rolls the whole transaction back. It looks twice:
+ * before writing anything (the usual case: nothing to undo), and again after
+ * the lock, for a delete that committed while this transaction waited on it;
+ * see DELETE /testers/:tester_id.
+ */
 async function upsertTester(client, id, c, platform = null) {
+  await refuseDeleted(client, id);
   const family = userAgentFamily(c.req.header("user-agent") ?? "");
   await client.query(
     "INSERT INTO testers (id, platform, user_agent_family) VALUES ($1, $2, $3) ON CONFLICT (id) DO NOTHING",
@@ -332,6 +445,26 @@ async function upsertTester(client, id, c, platform = null) {
     "UPDATE testers SET last_seen = now(), platform = COALESCE($2, platform), user_agent_family = COALESCE($3, user_agent_family) WHERE id = $1",
     [id, platform, family],
   );
+  await refuseDeleted(client, id);
+}
+
+async function refuseDeleted(client, id) {
+  const gone = await client.query("SELECT 1 FROM deleted_testers WHERE tester_hash = $1", [testerHash(id)]);
+  if (gone.rows.length > 0) throw new TesterDeleted();
+}
+
+/** One multi-row INSERT: `target` is "table (columns)", rows an array of equal-length arrays. */
+async function insertRows(client, target, rows) {
+  if (rows.length === 0) return;
+  const params = [];
+  const tuples = rows.map((row) => {
+    const marks = row.map((value) => {
+      params.push(value);
+      return `$${params.length}`;
+    });
+    return `(${marks.join(", ")})`;
+  });
+  await client.query(`INSERT INTO ${target} VALUES ${tuples.join(", ")}`, params);
 }
 
 /** A coarse browser family; the full User-Agent string is never stored. */
@@ -348,13 +481,6 @@ export function userAgentFamily(ua) {
 
 function isUniqueViolation(err) {
   return err?.code === "23505" || /duplicate key|unique constraint/i.test(String(err?.message ?? ""));
-}
-
-function median(values) {
-  if (values.length === 0) return null;
-  const s = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(s.length / 2);
-  return round(s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2, 1);
 }
 
 function round(n, digits) {

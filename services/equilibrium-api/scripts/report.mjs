@@ -1,20 +1,22 @@
 #!/usr/bin/env node
 // Prints the admin analytics as plain-text tables.
 //
-//   API_URL=https://equilibrium.solorpunk.com/api ADMIN_TOKEN=... node scripts/report.mjs
+//   API_URL=https://<service>.up.railway.app ADMIN_TOKEN=... node scripts/report.mjs
 //   node scripts/report.mjs levels          only the per-level funnel
 //   node scripts/report.mjs testers         only the per-tester progress
 //   node scripts/report.mjs attempt <id>    one attempt with its turns
 //
-// API_URL is the service root: the public site plus "/api", or the Railway
-// service's own URL. ADMIN_TOKEN is the service's ADMIN_TOKEN variable.
+// API_URL is the Railway service's own public domain. The admin routes do not
+// exist through the public site: a request that arrives through the Worker gets
+// 404. ADMIN_TOKEN is the service's ADMIN_TOKEN variable. The service allows
+// 10 admin calls a minute; one run of this script makes at most 2.
 
 const API_URL = (process.env.API_URL ?? "").replace(/\/+$/, "");
 const ADMIN_TOKEN = process.env.ADMIN_TOKEN ?? "";
 
 if (!API_URL || !ADMIN_TOKEN) {
-  console.error("Set API_URL and ADMIN_TOKEN, for example:");
-  console.error("  API_URL=https://equilibrium.solorpunk.com/api ADMIN_TOKEN=... node scripts/report.mjs");
+  console.error("Set API_URL (the Railway service domain) and ADMIN_TOKEN, for example:");
+  console.error("  API_URL=https://equilibrium-api-production.up.railway.app ADMIN_TOKEN=... node scripts/report.mjs");
   process.exit(2);
 }
 

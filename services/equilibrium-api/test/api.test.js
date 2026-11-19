@@ -1,27 +1,33 @@
-// Route tests against an in-memory Postgres (pg-mem) through node-postgres.
+// Route tests against an in-memory Postgres (pg-mem) through node-postgres, or
+// against a real Postgres when TEST_DATABASE_URL is set (see test/db.js).
 
 import { randomUUID } from "node:crypto";
-import { newDb } from "pg-mem";
-import { beforeEach, describe, expect, it } from "vitest";
-import { createApp, MAX_BODY_BYTES, userAgentFamily } from "../src/app.js";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { createApp, MAX_BODY_BYTES, testerHash, userAgentFamily } from "../src/app.js";
 import { migrate } from "../src/db.js";
-import { createRateLimiter, hashToken, safeEqual } from "../src/security.js";
+import { MAX_TURNS_PER_ATTEMPT, MAX_TURNS_PER_BATCH } from "../src/schemas.js";
+import { clientKey, createRateLimiter, hashToken, safeEqual, usableSecret } from "../src/security.js";
+import { closeAll, freshPool } from "./db.js";
 
 const EDGE = "edge-secret-for-tests";
 const ADMIN = "admin-token-for-tests";
 
 let pool;
 let app;
-let limiter;
+
+/** Limiters that never refuse, so only the tests about limits see a 429. */
+const generous = () => ({
+  rateLimiter: createRateLimiter({ limit: 1e6 }),
+  signupLimiter: createRateLimiter({ limit: 1e6 }),
+  adminLimiter: createRateLimiter({ limit: 1e6 }),
+});
 
 beforeEach(async () => {
-  const db = newDb();
-  const { Pool } = db.adapters.createPg();
-  pool = new Pool();
-  await migrate(pool);
-  limiter = createRateLimiter({ limit: 1000 });
-  app = createApp({ pool, edgeSecret: EDGE, adminToken: ADMIN, rateLimiter: limiter, log: () => {} });
+  pool = await freshPool();
+  app = createApp({ pool, edgeSecret: EDGE, adminToken: ADMIN, ...generous(), log: () => {} });
 });
+
+afterAll(closeAll);
 
 function call(method, path, { body, headers = {}, edge = EDGE, raw } = {}) {
   const h = { "content-type": "application/json", "x-client-ip": "203.0.113.7", ...headers };
@@ -51,7 +57,7 @@ function turn(wave, over = {}) {
     wave,
     layout: [
       { type: "adder", cell: [1, 2], dir: 0 },
-      { type: "divider", cell: [3, 0], extra: { note: "x" } },
+      { type: "divider", cell: [3, 0], extra: { charge: 2, locked: true } },
     ],
     collected: 4,
     lost: 1,
@@ -109,6 +115,43 @@ describe("security helpers", () => {
     expect(rl.take("a")).toBe(true);
   });
 
+  it("accepts only secrets of 32 characters or more", () => {
+    expect(usableSecret("x".repeat(32))).toBe("x".repeat(32));
+    expect(usableSecret("x".repeat(31))).toBe("");
+    expect(usableSecret("dev")).toBe("");
+    expect(usableSecret(undefined)).toBe("");
+  });
+
+  it("keys IPv4 whole and IPv6 by its /64", () => {
+    expect(clientKey("203.0.113.7")).toBe("203.0.113.7");
+    expect(clientKey("::ffff:203.0.113.7")).toBe("203.0.113.7");
+    expect(clientKey("2001:db8:1:2:aaaa::1")).toBe("2001:db8:1:2::/64");
+    expect(clientKey("2001:0DB8:0001:0002:ffff:ffff:ffff:ffff")).toBe("2001:db8:1:2::/64");
+    expect(clientKey("[2001:db8:1:2::9]")).toBe("2001:db8:1:2::/64");
+    expect(clientKey("fe80::1%en0")).toBe("fe80:0:0:0::/64");
+    expect(clientKey("2001:db8:1:3::1")).not.toBe(clientKey("2001:db8:1:2::1"));
+    expect(clientKey("not an ip")).toBe("unknown");
+    expect(clientKey(undefined)).toBe("unknown");
+  });
+
+  it("rate limiter holds a bounded number of keys", () => {
+    let t = 0;
+    const rl = createRateLimiter({ limit: 5, windowMs: 1000, maxKeys: 100, now: () => t });
+    for (let i = 0; i < 1000; i++) rl.take(`k${i}`);
+    expect(rl.size).toBe(100);
+    t = 1000; // all expired: the next take sweeps them
+    rl.take("fresh");
+    expect(rl.size).toBe(1);
+  });
+
+  it("rate limiter enforces a global ceiling", () => {
+    let t = 0;
+    const rl = createRateLimiter({ limit: 10, windowMs: 1000, globalLimit: 3, now: () => t });
+    expect([rl.take("a"), rl.take("b"), rl.take("c"), rl.take("d")]).toEqual([true, true, true, false]);
+    t = 1000;
+    expect(rl.take("d")).toBe(true);
+  });
+
   it("reduces a user agent to a family", () => {
     expect(userAgentFamily("Mozilla/5.0 (Macintosh) AppleWebKit Chrome/130 Safari/537")).toBe("chrome");
     expect(userAgentFamily("Mozilla/5.0 (iPhone) AppleWebKit Version/18 Mobile Safari/604")).toBe("safari mobile");
@@ -119,7 +162,7 @@ describe("security helpers", () => {
 describe("migrations", () => {
   it("run once and are skipped on the next boot", async () => {
     expect(await migrate(pool)).toEqual([]);
-    expect(await count("SELECT count(*) AS n FROM schema_migrations")).toBe(1);
+    expect(await count("SELECT count(*) AS n FROM schema_migrations")).toBe(2);
   });
 });
 
@@ -169,6 +212,25 @@ describe("rate limit", () => {
     expect(await third.json()).toEqual({ error: "too many requests" });
     const other = await call("POST", "/signup", { body: signup({ contact: "d" }), headers: { "x-client-ip": "198.51.100.2" } });
     expect(other.status).toBe(201);
+  });
+
+  it("counts every address of one IPv6 /64 as one client", async () => {
+    app = createApp({ pool, edgeSecret: EDGE, adminToken: ADMIN, ...generous(), rateLimiter: createRateLimiter({ limit: 2 }), log: () => {} });
+    const codes = [];
+    for (const host of ["1", "2", "3"]) {
+      const res = await call("DELETE", `/testers/${randomUUID()}`, { headers: { "x-client-ip": `2001:db8:5:6::${host}` } });
+      codes.push(res.status);
+    }
+    expect(codes).toEqual([204, 204, 429]);
+  });
+
+  it("gives POST /signup its own budget of 5 per 10 minutes", async () => {
+    app = createApp({ pool, edgeSecret: EDGE, adminToken: ADMIN, rateLimiter: createRateLimiter({ limit: 1000 }), log: () => {} });
+    const codes = [];
+    for (let i = 0; i < 6; i++) codes.push((await call("POST", "/signup", { body: signup({ contact: `c${i}` }) })).status);
+    expect(codes).toEqual([201, 201, 201, 201, 201, 429]);
+    // Other routes keep the general budget.
+    expect((await call("DELETE", `/testers/${randomUUID()}`)).status).toBe(204);
   });
 });
 
@@ -323,6 +385,41 @@ describe("POST /events/attempt", () => {
     "unknown detail": batch(randomUUID(), [attempt()], { detail: "full" }),
     "long build": batch(randomUUID(), [attempt()], { build: "b".repeat(41) }),
     "bad tester id": batch("nope", [attempt()]),
+    "year 0000": batch(randomUUID(), [attempt({ finished_at: "0000-01-01T00:00:00Z" })]),
+    "year 1999": batch(randomUUID(), [attempt({ finished_at: "1999-12-31T23:59:59Z" })]),
+    "offset into 1999": batch(randomUUID(), [attempt({ finished_at: "2000-01-01T00:30:00+01:00" })]),
+    "February 30": batch(randomUUID(), [attempt({ finished_at: "2026-02-30T00:00:00Z" })]),
+    "month 13": batch(randomUUID(), [attempt({ finished_at: "2026-13-01T00:00:00Z" })]),
+    "hour 24": batch(randomUUID(), [attempt({ finished_at: "2026-11-19T24:00:00Z" })]),
+    "too many turns in one attempt": batch(randomUUID(), [
+      attempt({ turns: Array.from({ length: MAX_TURNS_PER_ATTEMPT + 1 }, (_, i) => turn(i)) }),
+    ]),
+    "too many turns in the batch": batch(
+      randomUUID(),
+      Array.from({ length: 11 }, () => attempt({ turns: Array.from({ length: 19 }, (_, i) => turn(i)) })),
+    ),
+    "a string in extra": batch(randomUUID(), [
+      attempt({ turns: [turn(1, { layout: [{ type: "adder", cell: [0, 0], extra: { note: "x" } }] })] }),
+    ]),
+    "nesting in extra": batch(randomUUID(), [
+      attempt({ turns: [turn(1, { layout: [{ type: "adder", cell: [0, 0], extra: { deep: { a: 1 } } }] })] }),
+    ]),
+    "9 keys in extra": batch(randomUUID(), [
+      attempt({
+        turns: [
+          turn(1, {
+            layout: [{ type: "adder", cell: [0, 0], extra: Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`k${i}`, i])) }],
+          }),
+        ],
+      }),
+    ]),
+    "a bad key in extra": batch(randomUUID(), [
+      attempt({ turns: [turn(1, { layout: [{ type: "adder", cell: [0, 0], extra: { "Your Email": 1 } }] })] }),
+    ]),
+    "a NUL in a loss reason": batch(randomUUID(), [
+      attempt({ turns: [turn(1, { losses: [{ reason: "a\u0000b", cell: null, count: 1 }] })] }),
+    ]),
+    "a NUL in the build": batch(randomUUID(), [attempt()], { build: "1.0\u0000" }),
   };
   for (const [name, body] of Object.entries(invalid)) {
     it(`rejects ${name} with 400 {error} and stores nothing`, async () => {
@@ -332,6 +429,53 @@ describe("POST /events/attempt", () => {
       expect(await count("SELECT count(*) AS n FROM attempts")).toBe(0);
     });
   }
+
+  it("accepts a date-time with an offset and stores the moment in UTC", async () => {
+    const res = await call("POST", "/events/attempt", {
+      body: batch(randomUUID(), [attempt({ finished_at: "2026-11-19T12:00:00+02:00", turns: undefined })]),
+    });
+    expect(res.status).toBe(200);
+    const row = (await pool.query("SELECT finished_at FROM attempts")).rows[0];
+    expect(new Date(row.finished_at).toISOString()).toBe("2026-11-19T10:00:00.000Z");
+  });
+
+  it("stores a full batch (20 attempts, 200 turns) with a few statements", async () => {
+    const statements = [];
+    const connect = pool.connect.bind(pool);
+    // Only transaction() calls connect() without a callback; pg's own
+    // pool.query passes one and is left alone.
+    pool.connect = async (...args) => {
+      if (args.length) return connect(...args);
+      const client = await connect();
+      const query = client.query.bind(client);
+      client.query = (...args) => {
+        statements.push(String(args[0]).trim().split(/\s+/)[0]);
+        return query(...args);
+      };
+      return client;
+    };
+    const attempts = Array.from({ length: 20 }, () => attempt({ turns: Array.from({ length: 10 }, (_, i) => turn(i)) }));
+    const res = await call("POST", "/events/attempt", { body: batch(randomUUID(), attempts) });
+    const during = [...statements];
+    expect(await res.json()).toEqual({ accepted: 20 });
+    expect(await count("SELECT count(*) AS n FROM attempt_turns")).toBe(MAX_TURNS_PER_BATCH);
+    // BEGIN, deleted check, tester insert + update, deleted check, seen check,
+    // 2 inserts, COMMIT: the same 9 for any batch size.
+    expect(during).toEqual(["BEGIN", "SELECT", "INSERT", "UPDATE", "SELECT", "SELECT", "INSERT", "INSERT", "COMMIT"]);
+  });
+
+  it("stores one copy of a client_id sent twice in one batch", async () => {
+    const a = attempt();
+    const res = await call("POST", "/events/attempt", { body: batch(randomUUID(), [a, { ...a, level: 9 }]) });
+    expect(await res.json()).toEqual({ accepted: 1 });
+    expect((await pool.query("SELECT level FROM attempts")).rows).toEqual([{ level: 3 }]);
+  });
+
+  it("stores a flat extra of numbers and booleans", async () => {
+    await call("POST", "/events/attempt", { body: batch(randomUUID(), [attempt({ turns: [turn(1)] })]) });
+    const row = (await pool.query("SELECT layout FROM attempt_turns")).rows[0];
+    expect(row.layout[1].extra).toEqual({ charge: 2, locked: true });
+  });
 
   it("rejects a body over 256 KB with 413", async () => {
     const big = batch(randomUUID(), [attempt({ turns: [turn(1, { losses: [] })] })]);
@@ -364,6 +508,62 @@ describe("DELETE /testers/:tester_id", () => {
     expect((await call("DELETE", `/testers/${randomUUID()}`)).status).toBe(204);
     expect((await call("DELETE", "/testers/123")).status).toBe(400);
   });
+
+  it("remembers only the hash of a deleted id, and a second delete is fine", async () => {
+    const tester = randomUUID();
+    expect((await call("DELETE", `/testers/${tester}`)).status).toBe(204);
+    expect((await call("DELETE", `/testers/${tester.toUpperCase()}`)).status).toBe(204);
+    const rows = (await pool.query("SELECT tester_hash FROM deleted_testers")).rows;
+    expect(rows).toEqual([{ tester_hash: testerHash(tester) }]);
+    expect(JSON.stringify(rows)).not.toContain(tester);
+  });
+
+  it("drops a batch that arrives after the delete, and does not bring the tester back", async () => {
+    const tester = randomUUID();
+    await call("POST", "/events/attempt", { body: batch(tester, [attempt()]) });
+    await call("DELETE", `/testers/${tester}`);
+    const late = await call("POST", "/events/attempt", { body: batch(tester.toUpperCase(), [attempt()]) });
+    expect(late.status).toBe(200);
+    expect(await late.json()).toEqual({ accepted: 0 });
+    expect(await count("SELECT count(*) AS n FROM testers")).toBe(0);
+    expect(await count("SELECT count(*) AS n FROM attempts")).toBe(0);
+    expect(await count("SELECT count(*) AS n FROM attempt_turns")).toBe(0);
+  });
+
+  it("refuses to link a deleted tester (410) and keeps a new sign-up unlinked", async () => {
+    const tester = randomUUID();
+    await call("DELETE", `/testers/${tester}`);
+    const res = await call("POST", "/signup", { body: signup({ tester_id: tester }) });
+    expect(res.status).toBe(201);
+    const { token } = await res.json();
+    expect((await pool.query("SELECT tester_id FROM signups")).rows[0].tester_id).toBe(null);
+    const link = await call("POST", "/testers/link", { body: { tester_id: tester, token } });
+    expect(link.status).toBe(410);
+    expect(await link.json()).toEqual({ error: "tester deleted" });
+    expect(await count("SELECT count(*) AS n FROM testers")).toBe(0);
+  });
+});
+
+describe("database data errors", () => {
+  for (const code of ["22008", "22007", "22003", "22P05", "22021"]) {
+    it(`answers Postgres error ${code} with 400, not 500`, async () => {
+      const failing = {
+        query: async () => {
+          throw Object.assign(new Error("date/time field value out of range"), { code });
+        },
+      };
+      app = createApp({ pool: failing, edgeSecret: EDGE, adminToken: ADMIN, ...generous(), log: () => {} });
+      const res = await call("POST", "/signup", { body: signup() });
+      expect(res.status).toBe(400);
+      expect(typeof (await res.json()).error).toBe("string");
+    });
+  }
+
+  it("still answers other database errors with 500", async () => {
+    const failing = { query: async () => Promise.reject(Object.assign(new Error("boom"), { code: "57P01" })) };
+    app = createApp({ pool: failing, edgeSecret: EDGE, adminToken: ADMIN, ...generous(), log: () => {} });
+    expect((await call("POST", "/signup", { body: signup() })).status).toBe(500);
+  });
 });
 
 describe("admin", () => {
@@ -372,6 +572,24 @@ describe("admin", () => {
       expect((await adminGet(path, null)).status).toBe(401);
       expect((await adminGet(path, "wrong")).status).toBe(401);
       expect((await app.request(path, { headers: { authorization: ADMIN } })).status).toBe(401);
+    }
+  });
+
+  it("rations attempts before checking the token (10 a minute by default)", async () => {
+    app = createApp({ pool, edgeSecret: EDGE, adminToken: ADMIN, log: () => {} });
+    const codes = [];
+    for (let i = 0; i < 11; i++) codes.push((await adminGet("/admin/levels", `guess-${i}`)).status);
+    expect(codes.slice(0, 10)).toEqual(Array(10).fill(401));
+    expect(codes[10]).toBe(429);
+    // The right token is rationed too once the budget is spent.
+    expect((await adminGet("/admin/levels")).status).toBe(429);
+  });
+
+  it("does not exist through the Worker (a request with the edge secret gets 404)", async () => {
+    for (const path of ["/admin/testers", "/admin/levels", `/admin/attempts/${randomUUID()}`]) {
+      const res = await app.request(path, { headers: { authorization: `Bearer ${ADMIN}`, "x-edge-secret": EDGE } });
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ error: "not found" });
     }
   });
 
