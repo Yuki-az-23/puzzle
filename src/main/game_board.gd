@@ -3614,6 +3614,8 @@ func _begin_ending() -> void:
 	_hud.score_display.set_won(won)
 	var saves: SaveScript = _saves()
 	var attempt_no: int = 0
+	# Read before record_result() changes the stars (the play count's first_win).
+	var first_win: bool = won and saves != null and saves.get_stars(level_number) == 0
 	if saves != null:
 		if won:
 			saves.record_result(level_number, session.score, session.stars)
@@ -3624,6 +3626,7 @@ func _begin_ending() -> void:
 	summary["timing"] = _pacer.summary() if _pacer != null else {}
 	summary["rewinds_used"] = get_rewinds_used()
 	summary["attempt_no"] = attempt_no
+	summary["first_win"] = first_win
 	summary["attempt_record"] = session.get_attempt_record()
 	var events: GameEventsScript = _events()
 	if events != null:

@@ -112,6 +112,7 @@ var _detail: int = 0
 var _cascade_events: int = 0
 var _turns_finished: int = 0
 var _levels_finished: int = 0
+var _last_summary: Dictionary = {}
 var _pulses: int = 0
 var _rejected: int = 0
 var _placed: int = 0
@@ -185,7 +186,9 @@ func _run() -> void:
 
 	_events.connect("cascade_event", func(_event: Dictionary) -> void: _cascade_events += 1)
 	_events.connect("turn_finished", func(_result: RefCounted) -> void: _turns_finished += 1)
-	_events.connect("level_finished", func(_summary: Dictionary) -> void: _levels_finished += 1)
+	_events.connect("level_finished", func(summary: Dictionary) -> void:
+		_levels_finished += 1
+		_last_summary = summary)
 	_events.connect("pulse_started", func(_turn: int) -> void: _pulses += 1)
 	_events.connect("placement_rejected", func(_pos: Vector2i) -> void: _rejected += 1)
 	_events.connect("operator_placed", func(_type: int, _pos: Vector2i) -> void: _placed += 1)
@@ -219,6 +222,7 @@ func _run() -> void:
 		await _test_resume()
 		await _test_mistake_markers()
 		await _test_cursor_ring()
+		await _test_first_win_repeat()
 	await _test_crystal_accessibility()
 	await _test_divider_split()
 	if _detail > 0:
@@ -630,6 +634,7 @@ func _play_level(n: int) -> void:
 		_check(_navigations_to(&"level_complete") == 0, "level %d: the finale shows before the result screen" % n)
 	_check(session.outcome == GameTypes.OUTCOME_WIN, "level %d: the stored solution wins (outcome '%s', score %d, %d stars)" % [n, session.outcome, session.score, session.stars])
 	_check(_levels_finished == finished_before + 1, "level %d: level_finished emitted once" % n)
+	_check(_last_summary.get("first_win") == (session.outcome == GameTypes.OUTCOME_WIN), "level %d: a first win says first_win (%s)" % [n, str(_last_summary.get("first_win"))])
 	_check(board.call("is_ending"), "level %d: the result banner is showing" % n)
 	board.call("skip_replay")
 	var went: bool = false
@@ -653,6 +658,27 @@ func _play_level(n: int) -> void:
 		_check(_saves.call("get_stars", n) == session.stars and _saves.call("get_best_score", n) == session.score, "level %d: the win was recorded in SaveManager" % n)
 	await _frames(2)
 	_check_no_errors("while playing level %d" % n)
+	await _free_board(board)
+
+
+## Winning a level that was already won again is not a first win.
+func _test_first_win_repeat() -> void:
+	print("")
+	print("--- level %d: a repeat win is not a first win ---" % _detail)
+	_check(_saves.call("get_stars", _detail) > 0, "level %d was won earlier in this run" % _detail)
+	var board: Control = _make_board({"level_number": _detail})
+	await _frames(3)
+	var session: GameSession = _session_of(board)
+	board.call("close_dialog")
+	var guard: int = 0
+	while not session.is_finished and guard < 120:
+		guard += 1
+		if not board.call("play_solution_step") or not board.call("start_pulse"):
+			break
+		board.call("skip_replay")
+		await process_frame
+	_check(session.outcome == GameTypes.OUTCOME_WIN, "level %d: the solution wins again" % _detail)
+	_check(_last_summary.get("first_win") == false, "level %d: the second win has first_win false (%s)" % [_detail, str(_last_summary.get("first_win"))])
 	await _free_board(board)
 
 
@@ -1714,6 +1740,7 @@ func _test_failed_outcomes() -> void:
 		board.call("start_pulse")
 		board.call("skip_replay")
 		_check(session.outcome == wanted and board.call("is_ending"), "level %d: forced %s ends the level" % [n, wanted])
+		_check(_last_summary.get("first_win") == false, "level %d: a loss has first_win false" % n)
 		var label: Label = board.get_node("Flash/FlashLabel") as Label
 		var banner: String = "CHAOS REACHED OVERLORD" if wanted == GameTypes.OUTCOME_OVERLOAD else "ORDER FELL INTO BASIS"
 		_check(board.get_node("Flash").visible and label.text == banner, "level %d: the '%s' flash is shown" % [n, banner])

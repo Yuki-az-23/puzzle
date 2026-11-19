@@ -192,3 +192,50 @@ func test_from_a_real_session() -> void:
 	assert_eq(item["level"], summary["level_number"])
 	assert_eq((item["turns"] as Array).size(), int(summary["turns_played"]))
 	assert_true(JSON.parse_string(JSON.stringify(item)) is Dictionary)
+
+
+func test_count_has_exactly_five_fields() -> void:
+	var item: Dictionary = PlayReport.count(_summary({"first_win": true}), "b1")
+	var keys: Array = item.keys()
+	keys.sort()
+	assert_eq(keys, ["build", "first_win", "level", "outcome", "stars"])
+	assert_eq(item["level"], 7)
+	assert_eq(item["outcome"], "win")
+	assert_eq(item["stars"], 2)
+	assert_eq(item["first_win"], true)
+	assert_eq(item["build"], "b1")
+
+
+func test_count_rejects_bad_level() -> void:
+	assert_eq(PlayReport.count(_summary({"level_number": 0}), "b"), {})
+	assert_eq(PlayReport.count(_summary({"level_number": 26}), "b"), {})
+
+
+func test_count_rejects_unknown_outcome() -> void:
+	assert_eq(PlayReport.count(_summary({"outcome": "weird"}), "b"), {})
+
+
+func test_count_missing_first_win_is_false() -> void:
+	assert_eq(PlayReport.count(_summary(), "b")["first_win"], false)
+
+
+func test_count_clamps_stars_0_to_3() -> void:
+	assert_eq(PlayReport.count(_summary({"stars": 9}), "b")["stars"], 3)
+	assert_eq(PlayReport.count(_summary({"stars": -2}), "b")["stars"], 0)
+
+
+func test_count_truncates_build_to_MAX_BUILD() -> void:
+	var item: Dictionary = PlayReport.count(_summary(), "x".repeat(60))
+	assert_eq((item["build"] as String).length(), PlayReport.MAX_BUILD)
+
+
+func test_sends_attempts() -> void:
+	assert_false(PlayReport.sends_attempts(PlayReport.DETAIL_OFF))
+	assert_false(PlayReport.sends_attempts(PlayReport.DETAIL_COUNTS))
+	assert_true(PlayReport.sends_attempts(PlayReport.DETAIL_ANONYMOUS))
+	assert_true(PlayReport.sends_attempts(PlayReport.DETAIL_DETAILED))
+
+
+func test_detail_levels_order() -> void:
+	assert_eq(PlayReport.DETAIL_LEVELS, [&"off", &"counts", &"anonymous", &"detailed"])
+	assert_true(PlayReport.is_detail("counts"))
