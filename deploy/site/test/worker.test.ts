@@ -1,12 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/worker";
 import {
-  CACHE_GAME_FILES,
   CACHE_NO_CACHE,
   CACHE_OTHER,
+  CSP_API,
+  CSP_GAME,
+  CSP_PAGE,
   MAX_BODY_BYTES,
   UPSTREAM_TIMEOUT_MS,
   cacheControlFor,
+  contentSecurityPolicyFor,
+  readCapped,
   type Env,
 } from "../src/site";
 
@@ -170,6 +174,65 @@ describe("/api proxy", () => {
     expect(res.status).toBe(413);
     expect(calls).toHaveLength(0);
   });
+
+  /** A body stream of endless 64 KiB chunks; `pulls` counts what was read. */
+  function endless() {
+    const state = { pulls: 0, cancelled: false };
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        state.pulls += 1;
+        controller.enqueue(new Uint8Array(64 * 1024));
+      },
+      cancel() {
+        state.cancelled = true;
+      },
+    });
+    return { stream, state };
+  }
+
+  it("stops reading a chunked body without Content-Length once it passes 256 KiB", async () => {
+    const { stream, state } = endless();
+    const req = new Request(ORIGIN + "/api/events/attempt", {
+      method: "POST",
+      body: stream,
+      duplex: "half",
+    } as RequestInit);
+    expect(req.headers.get("content-length")).toBeNull();
+    const res = await worker.fetch(req, makeEnv().env, {} as ExecutionContext);
+    expect(res.status).toBe(413);
+    expect(calls).toHaveLength(0);
+    expect(state.cancelled).toBe(true);
+    expect(state.pulls).toBeLessThanOrEqual(MAX_BODY_BYTES / (64 * 1024) + 2);
+  });
+
+  it("treats a non-numeric Content-Length as unknown and still counts", async () => {
+    const { stream, state } = endless();
+    const fake = {
+      url: ORIGIN + "/api/events/attempt",
+      method: "POST",
+      headers: new Headers({ "content-length": "abc" }),
+      body: stream,
+    } as unknown as Request;
+    const res = await worker.fetch(fake, makeEnv().env, {} as ExecutionContext);
+    expect(res.status).toBe(413);
+    expect(state.cancelled).toBe(true);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("readCapped keeps a body at the limit and refuses one byte more", async () => {
+    const exact = new Blob([new Uint8Array(MAX_BODY_BYTES)]).stream();
+    expect((await readCapped(exact, MAX_BODY_BYTES))?.byteLength).toBe(MAX_BODY_BYTES);
+    const over = new Blob([new Uint8Array(MAX_BODY_BYTES + 1)]).stream();
+    expect(await readCapped(over, MAX_BODY_BYTES)).toBeNull();
+    expect((await readCapped(null, MAX_BODY_BYTES))?.byteLength).toBe(0);
+  });
+
+  it("gives API answers a policy that loads nothing", async () => {
+    const res = await call("/api/signup", { method: "POST", body: "{}" });
+    expect(res.headers.get("content-security-policy")).toBe(CSP_API);
+    const refused = await call("/api/admin/testers");
+    expect(refused.headers.get("content-security-policy")).toBe(CSP_API);
+  });
 });
 
 describe("static files", () => {
@@ -183,18 +246,40 @@ describe("static files", () => {
     expect(res.headers.get("referrer-policy")).toBe("strict-origin-when-cross-origin");
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
     const csp = res.headers.get("content-security-policy") ?? "";
+    expect(csp).toBe(CSP_PAGE);
     expect(csp).toContain("https://fonts.googleapis.com");
     expect(csp).toContain("https://fonts.gstatic.com");
-    expect(csp).toContain("'wasm-unsafe-eval'");
-    expect(csp).toContain("'unsafe-eval'");
     expect(res.headers.get("etag")).toBe('"abc"');
   });
 
-  it("caches game files for an hour with revalidation, never immutable", async () => {
-    for (const path of ["/play/index.wasm", "/play/index.pck", "/play/index.js"]) {
+  it("allows eval and WebAssembly only under /play/", async () => {
+    for (const path of ["/", "/index.html", "/missing", "/play-not-really/x.js"]) {
+      const csp = (await call(path)).headers.get("content-security-policy") ?? "";
+      expect(csp, path).toBe(CSP_PAGE);
+      expect(csp, path).not.toContain("unsafe-eval");
+    }
+    for (const path of ["/play/", "/play/index.html", "/play/index.js", "/play/index.wasm"]) {
+      const csp = (await call(path)).headers.get("content-security-policy") ?? "";
+      expect(csp, path).toBe(CSP_GAME);
+      expect(csp, path).toContain("'unsafe-eval'");
+      expect(csp, path).toContain("'wasm-unsafe-eval'");
+    }
+    expect(contentSecurityPolicyFor("/PLAY/index.js")).toBe(CSP_GAME);
+    expect(contentSecurityPolicyFor("/api/signup")).toBe(CSP_API);
+    expect(CSP_PAGE).not.toContain("wasm-unsafe-eval");
+  });
+
+  it("makes every game file revalidate, because their names are not hashed", async () => {
+    for (const path of [
+      "/play/index.wasm",
+      "/play/index.pck",
+      "/play/index.js",
+      "/play/index.audio.worklet.js",
+      "/play/index.audio.position.worklet.js",
+      "/play/index.icon.png",
+    ]) {
       const res = await call(path);
-      expect(res.headers.get("cache-control"), path).toBe(CACHE_GAME_FILES);
-      expect(res.headers.get("cache-control")).not.toContain("immutable");
+      expect(res.headers.get("cache-control"), path).toBe(CACHE_NO_CACHE);
     }
     expect((await call("/play/index.wasm")).headers.get("content-type")).toBe("application/wasm");
   });
@@ -215,7 +300,7 @@ describe("static files", () => {
     expect(new URL(assetCalls[0].url).pathname).toBe("/play/index.wasm.gz");
     expect(res.headers.get("content-encoding")).toBe("gzip");
     expect(res.headers.get("content-type")).toBe("application/wasm");
-    expect(res.headers.get("cache-control")).toBe(CACHE_GAME_FILES);
+    expect(res.headers.get("cache-control")).toBe(CACHE_NO_CACHE);
     expect(res.headers.get("vary")).toContain("Accept-Encoding");
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(packed);
@@ -235,7 +320,7 @@ describe("static files", () => {
     const { env } = makeEnv({}, new Uint8Array([1]));
     const res = await call("/play/index.wasm", { headers: { "If-None-Match": '"gz"', "Accept-Encoding": "gzip" } }, env);
     expect(res.status).toBe(304);
-    expect(res.headers.get("cache-control")).toBe(CACHE_GAME_FILES);
+    expect(res.headers.get("cache-control")).toBe(CACHE_NO_CACHE);
   });
 
   it("falls back to a plain .wasm when there is no .gz", async () => {
@@ -254,8 +339,9 @@ describe("static files", () => {
   });
 
   it("maps paths to cache rules", () => {
-    expect(cacheControlFor("/play/index.icon.png")).toBe(CACHE_OTHER);
-    expect(cacheControlFor("/play/INDEX.WASM")).toBe(CACHE_GAME_FILES);
+    expect(cacheControlFor("/play/index.icon.png")).toBe(CACHE_NO_CACHE);
+    expect(cacheControlFor("/play/INDEX.WASM")).toBe(CACHE_NO_CACHE);
+    expect(cacheControlFor("/favicon.png")).toBe(CACHE_OTHER);
     expect(cacheControlFor("/404.html")).toBe(CACHE_NO_CACHE);
   });
 });

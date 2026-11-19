@@ -77,8 +77,7 @@ a.btn {
   touch-action: manipulation;
 }
 a.btn:hover { text-decoration: underline; text-underline-offset: 0.2em; }
-.play { display: flex; flex-direction: column; gap: 0.5rem; }
-button:disabled { background: transparent; color: var(--ink-2); border-color: var(--line-soft); cursor: default; }
+.play { display: flex; flex-direction: column; gap: 0.5rem; }button:disabled { background: transparent; color: var(--ink-2); border-color: var(--line-soft); cursor: default; }
 button.quiet { background: transparent; color: var(--ink); }
 :focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
 .stack { display: flex; flex-direction: column; gap: 0.75rem; }
@@ -206,7 +205,7 @@ footer p { border-top: 1px solid var(--ink); padding-top: 1.25rem; }
   <p class="sub">Quantum Equilibrium State of Notion</p>
   <p>A turn-based logic puzzle. Place four kinds of operators on a grid, fire a pulse, and keep the board in balance. Be one of the first to play it and tell me what breaks.</p>
   <div class="play" id="play">
-    <a class="btn play-link" href="/play/" id="play-hero" aria-describedby="play-note">Play now in your browser</a>
+    <a class="btn play-link" href="https://equilibrium.solorpunk.com/play/" id="play-hero" aria-describedby="play-note">Play now in your browser</a>
     <p class="small muted" id="play-note">Works best on a computer with a keyboard; phones work too. No sign-up needed to play.</p>
   </div>
   <div class="rings" id="rings">
@@ -251,7 +250,7 @@ footer p { border-top: 1px solid var(--ink); padding-top: 1.25rem; }
         <button type="submit" id="signup-button">Put me on the list</button>
         <button type="button" id="signup-leave" class="quiet" hidden>Take me off the list</button>
       </div>
-      <p id="signup-status" role="status" class="muted">Checking the list…</p>
+      <p id="signup-status" role="status" class="muted" tabindex="-1">Checking the list…</p>
     </form>
     <p class="muted small">What this stores and how to remove it: <a href="#privacy">Privacy</a>.</p>
     <p class="muted small" id="owner-count" hidden></p>
@@ -308,7 +307,7 @@ footer p { border-top: 1px solid var(--ink); padding-top: 1.25rem; }
     </div>
     <div>
       <dt>Two levels</dt>
-      <dd>Anonymous: each level's result and times (stars, score, waves played, hints, rewinds, time spent planning and watching). Detailed: the same, plus what you placed on each wave and where particles were lost.</dd>
+      <dd>Anonymous: each level's result (win or which loss, stars, score, chaos at the end, particles lost), waves played, hints, rewinds, times, when you finished it, the game build, your browser type (for example "Chrome mobile"), and when that browser first and last sent data. Detailed: the same, plus what you placed on each wave, how many particles were collected, the chaos after each wave, and where particles were lost.</dd>
     </div>
     <div>
       <dt>Who it belongs to</dt>
@@ -358,7 +357,7 @@ footer p { border-top: 1px solid var(--ink); padding-top: 1.25rem; }
 
 <div class="joinbar" id="joinbar">
   <div class="pair">
-    <a class="btn play-link" href="/play/">Play now</a>
+    <a class="btn play-link" href="https://equilibrium.solorpunk.com/play/">Play now</a>
     <button type="button" class="quiet" id="joinbar-button">Sign up</button>
   </div>
 </div>
@@ -379,14 +378,21 @@ footer p { border-top: 1px solid var(--ink); padding-top: 1.25rem; }
   window.addEventListener("resize", fitTitle);
   if (document.fonts && document.fonts.ready) { document.fonts.ready.then(fitTitle); }
 
-  // ---- Where the game lives. Inside claude.ai this page is a copy, so its
-  // Play links go to the real site. ----
-  var inClaude = !!(window.claude && window.claude.use);
-  if (inClaude) {
-    Array.prototype.forEach.call(document.querySelectorAll("a.play-link"), function (a) {
-      a.href = "https://equilibrium.solorpunk.com/play/";
-    });
-  }
+  // ---- Where the game lives. Decided by the origin, not by window.claude:
+  // on the site (or a local `wrangler dev`) the game and the API are this
+  // origin. Anywhere else (the claude.ai copy, a saved file) the Play links
+  // keep their absolute href to the site and open in a new tab, because a
+  // sandboxed frame cannot navigate away and the game refuses to be framed. ----
+  var host = location.hostname;
+  var onSite = host === "equilibrium.solorpunk.com" || host === "localhost" || host === "127.0.0.1";
+  var inClaude = !onSite && !!(window.claude && window.claude.use);
+  Array.prototype.forEach.call(document.querySelectorAll("a.play-link"), function (a) {
+    if (onSite) { a.setAttribute("href", "/play/"); return; }
+    a.target = "_blank";
+    a.rel = "noopener";
+    // Spoken, not shown; the label starts with the visible words (voice control).
+    a.setAttribute("aria-label", a.textContent + " (opens in a new tab)");
+  });
 
   // ---- Bar: Play and the sign-up, hidden while the hero's Play button or
   // the form is on screen. ----
@@ -449,8 +455,8 @@ footer p { border-top: 1px solid var(--ink); padding-top: 1.25rem; }
     ringsToggle.textContent = still ? "Turn the rings" : "Pause the rings";
   });
 
-  // ---- Sign-up. Two paths:
-  // - On the site (no window.claude): POST /api/signup, which answers 201
+  // ---- Sign-up. Two paths, and a closed form anywhere else:
+  // - On the site (onSite): POST /api/signup, which answers 201
   //   {token} for a new contact or 200 {already: true}. The token is kept in
   //   localStorage "equilibrium.signup_token" (the game reads the same key to
   //   link play data); DELETE /api/signup {token} takes the person off.
@@ -513,13 +519,20 @@ footer p { border-top: 1px solid var(--ink); padding-top: 1.25rem; }
       if (!onSaved) { showOpen(); }
       say("Removed. You are off the list.");
     })
-      .catch(function () { say("Could not remove your entry. Try again.", "bad"); })
+      .catch(function (err) {
+        // The site path's errors are written for people; the artifact
+        // database's are not.
+        say(onSaveFailed && err && err.message ? err.message : "Could not remove your entry. Try again.", "bad");
+      })
       .then(function () { busy = false; });
   });
   var api = inClaude ? window.claude : null;
-  if (!api) {
+  if (onSite) {
     clearTimeout(giveUp);
     siteSignup();
+  } else if (!api) {
+    clearTimeout(giveUp);
+    closed("Sign-up works on the published page: equilibrium.solorpunk.com");
   } else {
     document.getElementById("privacy-signup").textContent =
       "The contact you write, where you will play, the three test boxes and the date. In this copy of the page the list is stored with the page, and only its owner and editors can read it.";
@@ -568,23 +581,58 @@ footer p { border-top: 1px solid var(--ink); padding-top: 1.25rem; }
         });
       });
     }
-    function failText(status) {
-      if (status === 400) { return "Check what you wrote: the contact needs 1 to 120 characters."; }
-      if (status === 413 || status === 429) { return "Too many tries from here. Wait a minute and try again."; }
-      return "Could not save. Check your connection and try again.";
+    // status 0 means the request never got an answer (no network).
+    function failText(status, leaving) {
+      if (status === 0) {
+        return "Could not reach the list. Check your connection and try again.";
+      }
+      if (status >= 500) {
+        return leaving
+          ? "The list is not reachable right now. You are still on it; try again later."
+          : "The list is not reachable right now. Your details were not saved; try again later.";
+      }
+      if (status === 429) { return "Too many tries from here. Wait a minute and try again."; }
+      if (status === 400 || status === 413) {
+        return leaving
+          ? "This browser's key was not accepted. To leave, answer any message I send you."
+          : "Check what you wrote: the contact needs 1 to 120 characters.";
+      }
+      return leaving ? "Could not remove your entry. Try again." : "Could not save. Try again.";
     }
-    function listedHere() {
+    // Focus follows the button that replaces the one the person used, so a
+    // keyboard or screen-reader user is not sent back to the top of the page.
+    // Not on page load (moveFocus false): the page never takes focus by itself.
+    function focusWasHere() {
+      var active = document.activeElement;
+      return !active || active === document.body || form.contains(active);
+    }
+    function setFieldsDisabled(off) {
+      Object.keys(fields).forEach(function (name) { fields[name].disabled = off; });
+    }
+    function listedHere(moveFocus) {
+      var refocus = moveFocus && focusWasHere();
       submit.hidden = true;
+      setFieldsDisabled(true);
       leave.hidden = false;
       say("You're on the list.", "ok");
+      if (refocus) { leave.focus(); }
     }
-    function openHere() {
+    function openHere(moveFocus) {
+      var refocus = moveFocus && focusWasHere();
+      setFieldsDisabled(false);
       submit.hidden = false;
       submit.textContent = "Put me on the list";
       leave.hidden = true;
+      if (refocus) { submit.focus(); }
     }
     mine = {
       set: function (entry) {
+        // One sign-up per browser: a second one would replace the kept key,
+        // and the first could never be removed from here.
+        if (readToken()) {
+          listedHere(true);
+          return Promise.reject(new Error("You are already on the list from this browser."));
+        }
         if (!entry.contact) {
           fields.contact.focus();
           return Promise.reject(new Error("Write an email or a handle first."));
@@ -594,8 +642,15 @@ footer p { border-top: 1px solid var(--ink); padding-top: 1.25rem; }
           reader: entry.reader, motion: entry.motion, colour: entry.colour
         }).then(function (got) {
           if (got.status === 201 && got.data && typeof got.data.token === "string") {
-            keepToken(got.data.token);
-            listedHere();
+            var kept = keepToken(got.data.token);
+            listedHere(true);
+            if (!kept) {
+              // No key, so no way to leave from here: do not offer it.
+              var hadFocus = document.activeElement === leave;
+              leave.hidden = true;
+              say("You're on the list, but this browser could not keep the key to remove you later. To leave, answer any message I send you.", "ok");
+              if (hadFocus) { note.focus(); }
+            }
             return;
           }
           if (got.status === 200 && got.data && got.data.already) {
@@ -606,17 +661,20 @@ footer p { border-top: 1px solid var(--ink); padding-top: 1.25rem; }
       },
       delete: function () {
         var token = readToken();
-        if (!token) { openHere(); return Promise.resolve(); }
+        if (!token) {
+          openHere(true);
+          return Promise.reject(new Error("This browser has no key to remove you. To leave, answer any message I send you."));
+        }
         return send("DELETE", { token: token }).then(function (got) {
-          if ((got.status >= 200 && got.status < 300) || got.status === 404) { dropToken(); openHere(); return; }
-          throw new Error(failText(got.status));
-        }, function () { throw new Error(failText(0)); });
+          if ((got.status >= 200 && got.status < 300) || got.status === 404) { dropToken(); openHere(true); return; }
+          throw new Error(failText(got.status, true));
+        }, function () { throw new Error(failText(0, true)); });
       }
     };
     // Submit and leave call these through `mine` and say the outcome.
     onSaved = function () { /* listedHere() already said it */ };
     onSaveFailed = function (err) { say(err && err.message ? err.message : failText(0), "bad"); };
-    if (readToken()) { listedHere(); } else { openHere(); say("The list is open."); }
+    if (readToken()) { listedHere(false); } else { openHere(false); say("The list is open."); }
   }
 
   // ---- The sound: starts only on a click. ----

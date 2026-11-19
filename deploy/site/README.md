@@ -14,13 +14,23 @@ The Worker (`src/worker.ts` is the entry, the rules are in `src/site.ts`):
   body and query. It adds `X-Edge-Secret` and `X-Client-IP` (from
   `CF-Connecting-IP`). It sends no cookies and only a short list of headers.
 - Gives the upstream 10 seconds. On a timeout or an error it answers 502 JSON.
-  It refuses bodies over 256 KiB (413).
+  It refuses bodies over 256 KiB (413). It counts the bytes as it reads, so a
+  body without a `Content-Length` (or with a false one) is cut off at the
+  limit, not read whole.
 - Never forwards `/api/admin/*` without an `Authorization` header (401).
 - Serves everything else from `dist/`. It sets the cache and security headers
-  (Content-Security-Policy, nosniff, Referrer-Policy). The game files are not
-  hashed, so `.wasm`, `.pck` and the engine `.js` files get
-  `max-age=3600, must-revalidate`. HTML pages, the service worker and the
-  manifest get `no-cache`.
+  (Content-Security-Policy, nosniff, Referrer-Policy).
+- Every file under `/play/` gets `no-cache`. The export's file names are not
+  hashed, so a browser must never pair a new `index.html` with an old
+  `index.js`, `.wasm` or `.pck` (Godot's PWA service worker would also copy
+  such a mix into its cache). Each load revalidates against the ETag, which
+  is a small 304 when nothing changed. HTML pages, the service worker and the
+  manifest get `no-cache` everywhere; other files get an hour.
+- Picks the Content-Security-Policy by path. Only `/play/` allows
+  `'unsafe-eval'` and `'wasm-unsafe-eval'` (the engine needs them). The landing
+  page gets a policy without them, and `build-site.sh` adds a `<meta>` policy
+  that allows only its one inline script, by sha256. `/api/*` answers get
+  `default-src 'none'`.
 - Serves `/play/index.wasm` from `index.wasm.gz` with `Content-Encoding: gzip`.
   The engine is about 37 MB, which is over Cloudflare's 25 MiB limit for one
   static file. Gzipped it is about 9 MB.
@@ -36,7 +46,11 @@ npm run build       # Godot export + landing page + 404 -> dist/
 ```
 
 `npm run build` runs `scripts/build-site.sh`. It needs Godot 4.6.2 and its web
-export templates. Set `GODOT=/path/to/Godot` if Godot is not in
+export templates. It refuses to build until the game has its play-data
+controls (the consent question, the `share_play_data` setting and
+"Delete my play data"), because the landing page's privacy section promises
+them. It also refuses a landing page with more than one script or with an
+inline event handler (`scripts/inline-script-hash.mjs`). Set `GODOT=/path/to/Godot` if Godot is not in
 `/Applications`. Use `SKIP_GAME=1 npm run build` to rebuild only the pages.
 `dist/` is git-ignored.
 
@@ -102,11 +116,14 @@ To update the game or the page later, repeat steps 3 and 5.
 
 ## Known limits
 
-- The CSP allows `'unsafe-inline'` scripts. The landing page has one inline
-  script. The godot-aria shell (`addons/godot-aria/godot_aria_shell.html`) has
-  inline scripts whose text changes with every export, so a hash would not
-  survive a rebuild. It also allows `'unsafe-eval'`, because
-  `JavaScriptBridge.eval()` needs it.
-- After a deploy, a browser can keep an old `.wasm`, `.pck` or engine `.js`
-  for up to an hour. Godot's PWA service worker also keeps its own cache.
-  A player who gets a mixed set should reload once.
+- The game's CSP (`/play/` only) allows `'unsafe-inline'` scripts: the
+  godot-aria shell (`addons/godot-aria/godot_aria_shell.html`) has inline
+  scripts whose text changes with every export, so a hash would not survive a
+  rebuild. It also allows `'unsafe-eval'`, because `JavaScriptBridge.eval()`
+  needs it.
+- Every game load sends a revalidation request for each game file (a 304 when
+  nothing changed). That is the price of unhashed file names; hashing them
+  would mean rewriting `GODOT_CONFIG` and the service worker's file list.
+- Godot's PWA service worker serves its cached copy first. After a deploy, a
+  player who already has it gets the new build once the new service worker
+  has installed, usually on the next visit.

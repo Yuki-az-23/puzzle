@@ -22,6 +22,25 @@ if [[ ! -f "$LANDING" ]]; then
   exit 1
 fi
 
+# ---- the game's privacy controls ----------------------------------------------
+# The landing page's privacy section says the game asks before it sends play
+# data, and that Settings > Progress > "Delete my play data" removes it. Do
+# not build a site that says so from a game that cannot do it. The checks
+# read the game source that the export is made from (scripts are exported as
+# compressed tokens, so the .pck cannot be searched).
+require_game() {
+  local file="$REPO_DIR/$1" text="$2"
+  if [[ ! -f "$file" ]] || ! grep -qF -- "$text" "$file"; then
+    echo "build-site: the game has no play-data consent and delete yet ($1 lacks \"$text\")." >&2
+    echo "build-site: build from a game commit that adds them; the landing page promises both." >&2
+    exit 1
+  fi
+}
+require_game "src/systems/play_telemetry.gd" "share_play_data"
+require_game "src/ui/play_data_consent.gd" "share_play_data"
+require_game "src/autoload/settings_manager.gd" "share_play_data"
+require_game "src/ui/accessibility_settings.gd" "Delete my play data"
+
 mkdir -p "$DIST"
 
 # ---- the game -----------------------------------------------------------------
@@ -63,9 +82,16 @@ done < <(find "$DIST" -type f -print0)
 # docs/landing/index.html is a page body without <!doctype>/<html>/<head> (it
 # is also published as a claude.ai artifact, which adds its own skeleton).
 # Its <title>, <meta>, <link> and <style> stay in <head>; <main> opens <body>.
+# A <meta> policy allows only the page's one inline script, by its sha256.
+# The browser enforces it together with the Worker's header policy
+# (src/site.ts CSP_PAGE), so the page that holds the sign-up token runs no
+# other script. inline-script-hash.mjs fails on a second script or an inline
+# event handler.
+SCRIPT_HASH="$(node "$SITE_DIR/scripts/inline-script-hash.mjs" "$LANDING")"
 {
   printf '<!doctype html>\n<html lang="en">\n<head>\n'
   printf '<meta charset="utf-8">\n'
+  printf '<meta http-equiv="Content-Security-Policy" content="script-src %s">\n' "$SCRIPT_HASH"
   printf '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">\n'
   printf '<meta name="description" content="Equilibrium: a turn-based logic puzzle. Play it in your browser and join the test list.">\n'
   cat "$LANDING"

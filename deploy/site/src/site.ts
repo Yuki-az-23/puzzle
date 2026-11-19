@@ -17,15 +17,26 @@
  *   overwriting anything the browser sent under those names.
  * - /api/admin/* is never forwarded without an Authorization header; the
  *   service checks the bearer token itself.
- * - Bodies over 256 KiB are refused here (413). The upstream gets 10 s; on a
- *   timeout, a network error or a missing RAILWAY_URL the answer is 502 JSON.
+ * - Bodies over 256 KiB are refused here (413). The body is read as a stream
+ *   and counted, so a chunked body or a false Content-Length can never make
+ *   the Worker hold more than that. The upstream gets 10 s; on a timeout, a
+ *   network error or a missing RAILWAY_URL the answer is 502 JSON.
  * - Set-Cookie is removed from upstream answers, which are never cached.
  *
  * Static files: the Worker runs first (wrangler.jsonc run_worker_first), asks
- * the ASSETS binding, then sets the cache and security headers. The Godot
- * export's file names are not hashed, so nothing is immutable: .wasm, .pck
- * and the engine's .js files get max-age=3600 with must-revalidate, and every
- * HTML page, the service worker and the manifest get no-cache.
+ * the ASSETS binding, then sets the cache and security headers. Every file
+ * under /play/ gets no-cache. The Godot export's file names are not hashed,
+ * so any freshness lifetime would let a browser pair a new index.html with
+ * an old index.js, .wasm or .pck, and Godot's PWA service worker would copy
+ * that stale set into its new versioned cache on install and serve it from
+ * there. With no-cache every load revalidates, which is a cheap 304 against
+ * the ETag. HTML pages anywhere get no-cache too; other files get an hour.
+ *
+ * Content-Security-Policy is chosen by path (contentSecurityPolicyFor):
+ * only /play/ gets 'unsafe-eval' and 'wasm-unsafe-eval', which the engine
+ * needs. The landing page, which keeps the sign-up token in localStorage,
+ * gets a policy without them, and build-site.sh adds a <meta> policy with
+ * the sha256 of its one inline script. /api/* answers get default-src 'none'.
  *
  * The engine's .wasm (about 37 MB) is over the 25 MiB limit for one static
  * asset, so the build stores it gzipped (play/index.wasm.gz, about 9 MB) and
@@ -51,38 +62,64 @@ const FORWARD_HEADERS = ["accept", "accept-language", "authorization", "content-
 const DROP_RESPONSE_HEADERS = ["set-cookie", "set-cookie2", "server", "x-powered-by"];
 
 export const CACHE_NO_CACHE = "no-cache";
-export const CACHE_GAME_FILES = "public, max-age=3600, must-revalidate";
 export const CACHE_OTHER = "public, max-age=3600";
 
-/**
- * One policy for the landing page and the Godot export.
- * - 'unsafe-inline' scripts: the landing page has one inline script, and the
- *   godot-aria shell has two inline scripts whose text changes with every
- *   export ($GODOT_CONFIG), so a hash would not survive a rebuild.
- * - 'unsafe-eval' + 'wasm-unsafe-eval': the engine compiles WebAssembly, and
- *   JavaScriptBridge.eval() (haptics, the screen-reader layer, telemetry)
- *   uses eval.
- * - Google Fonts: the landing page's stylesheet and font files.
- * - blob:/data: for the engine's audio worklets, images and media.
- */
-export const CONTENT_SECURITY_POLICY = [
+/** Directives both page policies share. */
+const PAGE_POLICY_BASE = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' data: https://fonts.gstatic.com",
   "img-src 'self' data: blob:",
   "media-src 'self' data: blob:",
   "connect-src 'self'",
-  "worker-src 'self' blob:",
-  "manifest-src 'self'",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
   "frame-ancestors 'self'",
+];
+
+/**
+ * The Godot export at /play/.
+ * - 'unsafe-inline' scripts: the godot-aria shell has two inline scripts
+ *   whose text changes with every export ($GODOT_CONFIG), so a hash would not
+ *   survive a rebuild.
+ * - 'unsafe-eval' + 'wasm-unsafe-eval': the engine compiles WebAssembly, and
+ *   JavaScriptBridge.eval() (haptics, the screen-reader layer, telemetry)
+ *   uses eval.
+ * - blob: workers for the engine's audio worklets; the PWA manifest.
+ */
+export const CSP_GAME = [
+  ...PAGE_POLICY_BASE,
+  "script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'",
+  "worker-src 'self' blob:",
+  "manifest-src 'self'",
 ].join("; ");
 
+/**
+ * Everything else outside /api/: the landing page and the 404 page. No eval
+ * and no WebAssembly. 'unsafe-inline' is here for the landing page's one
+ * inline script; build-site.sh also writes a <meta> policy with that script's
+ * sha256 into dist/index.html. A browser enforces both policies, so on the
+ * landing page only that one script runs.
+ */
+export const CSP_PAGE = [
+  ...PAGE_POLICY_BASE,
+  "script-src 'self' 'unsafe-inline'",
+  "worker-src 'none'",
+].join("; ");
+
+/** JSON answers from /api/*: nothing to load, never framed. */
+export const CSP_API = "default-src 'none'; frame-ancestors 'none'";
+
+/** The Content-Security-Policy for a request path. */
+export function contentSecurityPolicyFor(pathname: string): string {
+  if (pathname === "/api" || pathname.startsWith("/api/")) return CSP_API;
+  const path = pathname.toLowerCase();
+  if (path === "/play" || path.startsWith("/play/")) return CSP_GAME;
+  return CSP_PAGE;
+}
+
 const SECURITY_HEADERS: Record<string, string> = {
-  "Content-Security-Policy": CONTENT_SECURITY_POLICY,
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "strict-origin-when-cross-origin",
   "Strict-Transport-Security": "max-age=31536000",
@@ -92,7 +129,7 @@ const SECURITY_HEADERS: Record<string, string> = {
 export async function handle(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   if (url.pathname === "/api" || url.pathname.startsWith("/api/")) {
-    return withSecurityHeaders(await proxyApi(request, env, url));
+    return withSecurityHeaders(await proxyApi(request, env, url), url.pathname);
   }
   return serveAsset(request, env, url);
 }
@@ -127,6 +164,38 @@ export function isAdminPath(path: string): boolean {
   return plain === "/admin" || plain.startsWith("/admin/");
 }
 
+/**
+ * Reads a body stream and counts its bytes. Returns null, and cancels the
+ * stream, as soon as the count passes `limit`, so an oversized body is never
+ * held whole. A missing stream is an empty body.
+ */
+export async function readCapped(
+  stream: ReadableStream<Uint8Array> | null,
+  limit: number,
+): Promise<ArrayBuffer | null> {
+  if (!stream) return new ArrayBuffer(0);
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > limit) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return out.buffer;
+}
+
 async function proxyApi(request: Request, env: Env, url: URL): Promise<Response> {
   const path = upstreamPath(url.pathname);
   if (path === null) return json(400, { error: "bad path" });
@@ -149,10 +218,14 @@ async function proxyApi(request: Request, env: Env, url: URL): Promise<Response>
 
   let body: ArrayBuffer | undefined;
   if (request.method !== "GET" && request.method !== "HEAD") {
-    const declared = Number(request.headers.get("content-length") ?? "0");
-    if (declared > MAX_BODY_BYTES) return json(413, { error: "body too large" });
-    const bytes = await request.arrayBuffer();
-    if (bytes.byteLength > MAX_BODY_BYTES) return json(413, { error: "body too large" });
+    // A declared length is only a quick early refusal. A missing or
+    // non-numeric one is "unknown", never 0: readCapped counts either way.
+    const declared = (request.headers.get("content-length") ?? "").trim();
+    if (/^\d+$/.test(declared) && Number(declared) > MAX_BODY_BYTES) {
+      return json(413, { error: "body too large" });
+    }
+    const bytes = await readCapped(request.body, MAX_BODY_BYTES);
+    if (bytes === null) return json(413, { error: "body too large" });
     if (bytes.byteLength > 0) body = bytes;
   }
 
@@ -183,14 +256,12 @@ async function proxyApi(request: Request, env: Env, url: URL): Promise<Response>
 /** The Cache-Control a static file gets, by its path. */
 export function cacheControlFor(pathname: string): string {
   const path = pathname.toLowerCase();
+  // Every game file: the names are not hashed, so always revalidate.
+  if (path === "/play" || path.startsWith("/play/")) return CACHE_NO_CACHE;
   if (path === "/" || path.endsWith("/") || path.endsWith(".html")) return CACHE_NO_CACHE;
   if (path.endsWith(".service.worker.js") || path.endsWith(".webmanifest") || path.endsWith("manifest.json")) {
     return CACHE_NO_CACHE;
   }
-  if (path.startsWith("/play/") && (path.endsWith(".wasm") || path.endsWith(".pck") || path.endsWith(".js"))) {
-    return CACHE_GAME_FILES;
-  }
-  if (path === "/play") return CACHE_NO_CACHE;
   return CACHE_OTHER;
 }
 
@@ -201,22 +272,26 @@ async function serveGzippedWasm(request: Request, env: Env, url: URL): Promise<R
   if (packed.status !== 200 && packed.status !== 304) return null;
   const headers = new Headers(packed.headers);
   headers.set("Content-Type", "application/wasm");
-  headers.set("Cache-Control", CACHE_GAME_FILES);
+  headers.set("Cache-Control", CACHE_NO_CACHE);
   headers.append("Vary", "Accept-Encoding");
   if (packed.status === 304) {
-    return withSecurityHeaders(new Response(null, { status: 304, headers }));
+    return withSecurityHeaders(new Response(null, { status: 304, headers }), url.pathname);
   }
   const acceptsGzip = /\bgzip\b/i.test(request.headers.get("accept-encoding") ?? "");
   if (acceptsGzip) {
     headers.set("Content-Encoding", "gzip");
     return withSecurityHeaders(
       new Response(request.method === "HEAD" ? null : packed.body, { status: 200, headers, encodeBody: "manual" }),
+      url.pathname,
     );
   }
   headers.delete("Content-Length");
   headers.delete("Content-Encoding");
   const plain = packed.body ? packed.body.pipeThrough(new DecompressionStream("gzip")) : null;
-  return withSecurityHeaders(new Response(request.method === "HEAD" ? null : plain, { status: 200, headers }));
+  return withSecurityHeaders(
+    new Response(request.method === "HEAD" ? null : plain, { status: 200, headers }),
+    url.pathname,
+  );
 }
 
 async function serveAsset(request: Request, env: Env, url: URL): Promise<Response> {
@@ -234,10 +309,11 @@ async function serveAsset(request: Request, env: Env, url: URL): Promise<Respons
   const lower = url.pathname.toLowerCase();
   if (lower.endsWith(".wasm")) res.headers.set("Content-Type", "application/wasm");
   if (lower.endsWith(".pck") && !res.headers.get("Content-Type")) res.headers.set("Content-Type", "application/octet-stream");
-  return withSecurityHeaders(res);
+  return withSecurityHeaders(res, url.pathname);
 }
 
-function withSecurityHeaders(res: Response): Response {
+function withSecurityHeaders(res: Response, pathname: string): Response {
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) res.headers.set(name, value);
+  res.headers.set("Content-Security-Policy", contentSecurityPolicyFor(pathname));
   return res;
 }
