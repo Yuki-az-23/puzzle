@@ -4,3 +4,8 @@
 
 # Web export output (export_presets.cfg -> build/web/index.html)
 build/
+
+# Cloudflare site build output and its packages (deploy/site/scripts/build-site.sh)
+deploy/site/dist/
+deploy/site/.wrangler/
+node_modules/

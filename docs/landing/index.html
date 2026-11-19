@@ -4,7 +4,8 @@
 <style>
 /* Layout: one phone-width column of ink on pale grey. Pixel type for the
    name, monospace for everything else, hairline boxes, one inverted band
-   (the sound), and a join bar that stays at the thumb until the form shows. */
+   (the sound), and a bar at the thumb that offers Play and the sign-up
+   while neither is on screen. */
 :root {
   --bg: #f0f0ee;
   --panel: #ffffff;
@@ -68,6 +69,15 @@ button {
   border: 1px solid var(--ink); border-radius: 0; min-height: var(--tap); padding: 0 1.25rem; cursor: pointer;
   touch-action: manipulation;
 }
+/* a link that looks like the primary button (Play) */
+a.btn {
+  font: 700 1rem var(--font-text); color: var(--bg); background: var(--ink);
+  border: 1px solid var(--ink); min-height: var(--tap); padding: 0 1.25rem;
+  display: flex; align-items: center; justify-content: center; text-align: center; text-decoration: none;
+  touch-action: manipulation;
+}
+a.btn:hover { text-decoration: underline; text-underline-offset: 0.2em; }
+.play { display: flex; flex-direction: column; gap: 0.5rem; }
 button:disabled { background: transparent; color: var(--ink-2); border-color: var(--line-soft); cursor: default; }
 button.quiet { background: transparent; color: var(--ink); }
 :focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
@@ -136,6 +146,10 @@ ul.ops li { display: grid; grid-template-columns: 3rem minmax(0, 1fr); gap: 0.87
 .gauge .mid { background: var(--ink); color: var(--bg); font-weight: 700; }
 ul.plain { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--ink); }
 ul.plain li { padding: 0.85rem 0 0.85rem 1.5rem; border-bottom: 1px solid var(--ink); position: relative; }
+dl.facts { margin: 0; border-top: 1px solid var(--ink); }
+dl.facts div { padding: 0.85rem 0; border-bottom: 1px solid var(--ink); display: flex; flex-direction: column; gap: 0.25rem; }
+dl.facts dt { font-weight: 700; }
+dl.facts dd { margin: 0; }
 ul.plain li::before { content: ""; position: absolute; left: 0.2rem; top: 1.4rem; width: 0.5rem; height: 0.5rem; background: var(--ink); }
 
 /* the band: the one inverted block, edge to edge */
@@ -165,7 +179,8 @@ footer p { border-top: 1px solid var(--ink); padding-top: 1.25rem; }
   padding: 0.75rem var(--gutter-r) calc(0.75rem + env(safe-area-inset-bottom, 0px)) var(--gutter-l);
   transition: transform 0.2s ease, visibility 0.2s;
 }
-.joinbar button { display: block; width: 100%; max-width: calc(34rem - 40px); margin-inline: auto; }
+.joinbar .pair { width: 100%; max-width: calc(34rem - 40px); margin-inline: auto; grid-template-columns: 3fr 2fr; }
+.joinbar button { width: 100%; padding: 0 0.5rem; }
 .joinbar.away { transform: translateY(110%); visibility: hidden; }
 .barspace { height: calc(var(--tap) + 1.5rem); }
 
@@ -190,6 +205,10 @@ footer p { border-top: 1px solid var(--ink); padding-top: 1.25rem; }
   <h1><span id="title-fit">Equilibrium</span></h1>
   <p class="sub">Quantum Equilibrium State of Notion</p>
   <p>A turn-based logic puzzle. Place four kinds of operators on a grid, fire a pulse, and keep the board in balance. Be one of the first to play it and tell me what breaks.</p>
+  <div class="play" id="play">
+    <a class="btn play-link" href="/play/" id="play-hero" aria-describedby="play-note">Play now in your browser</a>
+    <p class="small muted" id="play-note">Works best on a computer with a keyboard; phones work too. No sign-up needed to play.</p>
+  </div>
   <div class="rings" id="rings">
     <svg viewBox="0 0 600 600" role="img" aria-label="Rings of words turning slowly: Equilibrium, Basis, Overlord, Kin, Tide, Echo, Prism"></svg>
     <button type="button" class="quiet" id="rings-toggle">Pause the rings</button>
@@ -234,6 +253,7 @@ footer p { border-top: 1px solid var(--ink); padding-top: 1.25rem; }
       </div>
       <p id="signup-status" role="status" class="muted">Checking the list…</p>
     </form>
+    <p class="muted small">What this stores and how to remove it: <a href="#privacy">Privacy</a>.</p>
     <p class="muted small" id="owner-count" hidden></p>
   </div>
 </section>
@@ -274,6 +294,38 @@ footer p { border-top: 1px solid var(--ink); padding-top: 1.25rem; }
   </ul>
 </section>
 
+<section class="col" id="privacy">
+  <span class="eyebrow">Privacy</span>
+  <h2>What is kept, in plain words</h2>
+  <dl class="facts">
+    <div>
+      <dt>The sign-up</dt>
+      <dd id="privacy-signup">The contact you write, where you will play, the three test boxes and the date. Nothing else. Only I read the list, and I use it only to tell you about test builds. This browser keeps one small key so it can take you off the list later.</dd>
+    </div>
+    <div>
+      <dt>Play data</dt>
+      <dd>The game asks before it sends anything, and sends nothing until you choose. You can change your answer at any time in Settings.</dd>
+    </div>
+    <div>
+      <dt>Two levels</dt>
+      <dd>Anonymous: each level's result and times (stars, score, waves played, hints, rewinds, time spent planning and watching). Detailed: the same, plus what you placed on each wave and where particles were lost.</dd>
+    </div>
+    <div>
+      <dt>Who it belongs to</dt>
+      <dd>Play data is tied to a random id that the game makes, not to your name or contact, unless you choose in the game to link it to your sign-up.</dd>
+    </div>
+    <div>
+      <dt>Removing it</dt>
+      <dd>In the game, Settings &gt; Progress &gt; "Delete my play data" removes everything that browser sent. "Take me off the list" above removes your sign-up.</dd>
+    </div>
+    <div>
+      <dt>Questions</dt>
+      <dd>Once you are on the list, answer any message I send you. I will reply, or remove what you ask.</dd>
+    </div>
+  </dl>
+  <p class="muted small">No ads and no tracking scripts. The server sees your IP address, as every website does, and uses it only to limit how often one address can send. This page loads its fonts from Google Fonts.</p>
+</section>
+
 <section class="band">
   <div class="col">
     <span class="eyebrow">The sound</span>
@@ -298,14 +350,17 @@ footer p { border-top: 1px solid var(--ink); padding-top: 1.25rem; }
 </div>
 
 <footer class="col">
-  <p>Made in Godot 4. The current build uses these names: the title Equilibrium, the operators Kin, Tide, Echo and Prism, and the endings Basis and Overlord. Your sign-up is stored with this page and only its owner and editors can read the list.</p>
+  <p>Made in Godot 4. The current build uses these names: the title Equilibrium, the operators Kin, Tide, Echo and Prism, and the endings Basis and Overlord.</p>
   <div class="barspace" id="barspace" aria-hidden="true"></div>
 </footer>
 
 </main>
 
 <div class="joinbar" id="joinbar">
-  <button type="button" id="joinbar-button">Join the test list</button>
+  <div class="pair">
+    <a class="btn play-link" href="/play/">Play now</a>
+    <button type="button" class="quiet" id="joinbar-button">Sign up</button>
+  </div>
 </div>
 
 <script>
@@ -324,19 +379,34 @@ footer p { border-top: 1px solid var(--ink); padding-top: 1.25rem; }
   window.addEventListener("resize", fitTitle);
   if (document.fonts && document.fonts.ready) { document.fonts.ready.then(fitTitle); }
 
-  // ---- Join bar: hidden while the form is on screen. ----
+  // ---- Where the game lives. Inside claude.ai this page is a copy, so its
+  // Play links go to the real site. ----
+  var inClaude = !!(window.claude && window.claude.use);
+  if (inClaude) {
+    Array.prototype.forEach.call(document.querySelectorAll("a.play-link"), function (a) {
+      a.href = "https://equilibrium.solorpunk.com/play/";
+    });
+  }
+
+  // ---- Bar: Play and the sign-up, hidden while the hero's Play button or
+  // the form is on screen. ----
   var bar = document.getElementById("joinbar"), barSpace = document.getElementById("barspace");
   var joinSection = document.getElementById("join"), joinTitle = document.getElementById("join-title");
+  var heroPlay = document.getElementById("play");
   var calm = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  function barAway(away) { bar.classList.toggle("away", away); }
+  var seen = { play: false, join: false };
+  function barAway() { bar.classList.toggle("away", seen.play || seen.join); }
   document.getElementById("joinbar-button").addEventListener("click", function () {
     joinSection.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
     try { joinTitle.focus({ preventScroll: true }); } catch (e) { joinTitle.focus(); }
   });
   if ("IntersectionObserver" in window) {
-    new IntersectionObserver(function (entries) {
-      entries.forEach(function (entry) { barAway(entry.isIntersecting); });
-    }, { threshold: 0.15 }).observe(joinSection);
+    var watch = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) { seen[entry.target === heroPlay ? "play" : "join"] = entry.isIntersecting; });
+      barAway();
+    }, { threshold: 0.15 });
+    watch.observe(heroPlay);
+    watch.observe(joinSection);
   }
 
   // ---- Section order: top to bottom, or the same sections bottom to top. ----
@@ -379,7 +449,13 @@ footer p { border-top: 1px solid var(--ink); padding-top: 1.25rem; }
     ringsToggle.textContent = still ? "Turn the rings" : "Pause the rings";
   });
 
-  // ---- Sign-up: one document per person, signups/<their id>. ----
+  // ---- Sign-up. Two paths:
+  // - On the site (no window.claude): POST /api/signup, which answers 201
+  //   {token} for a new contact or 200 {already: true}. The token is kept in
+  //   localStorage "equilibrium.signup_token" (the game reads the same key to
+  //   link play data); DELETE /api/signup {token} takes the person off.
+  // - Inside claude.ai: the artifact database, one document per person,
+  //   signups/<their id>. ----
   var form = document.getElementById("signup");
   var submit = document.getElementById("signup-button");
   var leave = document.getElementById("signup-leave");
@@ -393,6 +469,7 @@ footer p { border-top: 1px solid var(--ink); padding-top: 1.25rem; }
     colour: document.getElementById("t-colour")
   };
   var mine = null, busy = false;
+  var onSaved = null, onSaveFailed = null;
   function say(text, kind) { note.textContent = text; note.className = kind || "muted"; }
   function closed(text) { submit.disabled = true; say(text, "bad"); }
   function showListed(data) {
@@ -421,24 +498,31 @@ footer p { border-top: 1px solid var(--ink); padding-top: 1.25rem; }
       reader: fields.reader.checked, motion: fields.motion.checked, colour: fields.colour.checked,
       at: new Date().toISOString()
     }).then(function () {
+      if (onSaved) { onSaved(); return; }
       submit.textContent = "Update my entry"; leave.hidden = false;
       say("Saved. You are on the list.", "ok");
-    }).catch(function () {
+    }).catch(function (err) {
+      if (onSaveFailed) { onSaveFailed(err); return; }
       say("Could not save. You may have view-only access: ask the owner to let you contribute.", "bad");
     }).then(function () { busy = false; submit.disabled = false; });
   });
   leave.addEventListener("click", function () {
     if (!mine || busy) { return; }
     busy = true; say("Removing…");
-    mine.delete().then(function () { showOpen(); say("Removed. You are off the list."); })
+    mine.delete().then(function () {
+      if (!onSaved) { showOpen(); }
+      say("Removed. You are off the list.");
+    })
       .catch(function () { say("Could not remove your entry. Try again.", "bad"); })
       .then(function () { busy = false; });
   });
-  var api = window.claude && window.claude.use ? window.claude : null;
+  var api = inClaude ? window.claude : null;
   if (!api) {
     clearTimeout(giveUp);
-    closed("Sign-up works on the published page. This copy cannot save entries.");
+    siteSignup();
   } else {
+    document.getElementById("privacy-signup").textContent =
+      "The contact you write, where you will play, the three test boxes and the date. In this copy of the page the list is stored with the page, and only its owner and editors can read it.";
     Promise.all([api.use("db"), api.use("user")]).then(function (got) {
       var db = got[0], user = got[1];
       if (!db || !user) { throw new Error("absent"); }
@@ -461,6 +545,78 @@ footer p { border-top: 1px solid var(--ink); padding-top: 1.25rem; }
       clearTimeout(giveUp);
       if (!mine) { closed("Sign-up is not available in this view. Open the page signed in to claude.ai, or ask the owner for access."); }
     });
+  }
+
+  // The site path. It shares submit and leave with the artifact path through
+  // `mine`, an object with the same set() and delete() calls.
+  function siteSignup() {
+    var TOKEN_KEY = "equilibrium.signup_token";
+    function readToken() { try { return localStorage.getItem(TOKEN_KEY) || ""; } catch (e) { return ""; } }
+    function keepToken(token) { try { localStorage.setItem(TOKEN_KEY, token); return true; } catch (e) { return false; } }
+    function dropToken() { try { localStorage.removeItem(TOKEN_KEY); } catch (e) { /* nothing kept */ } }
+    function send(method, body) {
+      return fetch("/api/signup", {
+        method: method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        credentials: "same-origin"
+      }).then(function (res) {
+        return res.text().then(function (text) {
+          var data = {};
+          try { data = text ? JSON.parse(text) : {}; } catch (e) { data = {}; }
+          return { status: res.status, data: data };
+        });
+      });
+    }
+    function failText(status) {
+      if (status === 400) { return "Check what you wrote: the contact needs 1 to 120 characters."; }
+      if (status === 413 || status === 429) { return "Too many tries from here. Wait a minute and try again."; }
+      return "Could not save. Check your connection and try again.";
+    }
+    function listedHere() {
+      submit.hidden = true;
+      leave.hidden = false;
+      say("You're on the list.", "ok");
+    }
+    function openHere() {
+      submit.hidden = false;
+      submit.textContent = "Put me on the list";
+      leave.hidden = true;
+    }
+    mine = {
+      set: function (entry) {
+        if (!entry.contact) {
+          fields.contact.focus();
+          return Promise.reject(new Error("Write an email or a handle first."));
+        }
+        return send("POST", {
+          contact: entry.contact, device: entry.device,
+          reader: entry.reader, motion: entry.motion, colour: entry.colour
+        }).then(function (got) {
+          if (got.status === 201 && got.data && typeof got.data.token === "string") {
+            keepToken(got.data.token);
+            listedHere();
+            return;
+          }
+          if (got.status === 200 && got.data && got.data.already) {
+            throw new Error("That contact is already on the list. To leave it, use the browser you signed up with, or answer any message I send you.");
+          }
+          throw new Error(failText(got.status));
+        }, function () { throw new Error(failText(0)); });
+      },
+      delete: function () {
+        var token = readToken();
+        if (!token) { openHere(); return Promise.resolve(); }
+        return send("DELETE", { token: token }).then(function (got) {
+          if ((got.status >= 200 && got.status < 300) || got.status === 404) { dropToken(); openHere(); return; }
+          throw new Error(failText(got.status));
+        }, function () { throw new Error(failText(0)); });
+      }
+    };
+    // Submit and leave call these through `mine` and say the outcome.
+    onSaved = function () { /* listedHere() already said it */ };
+    onSaveFailed = function (err) { say(err && err.message ? err.message : failText(0), "bad"); };
+    if (readToken()) { listedHere(); } else { openHere(); say("The list is open."); }
   }
 
   // ---- The sound: starts only on a click. ----

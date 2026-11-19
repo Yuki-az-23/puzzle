@@ -1,0 +1,17 @@
+{
+  "name": "equilibrium-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bash scripts/build-site.sh",
+    "dev": "wrangler dev",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261118.1",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.1",
+    "wrangler": "^4.165.0"
+  }
+}
