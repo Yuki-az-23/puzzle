@@ -56,6 +56,11 @@ extends Control
 ## points, so windows between 960x540 and 1280x720 points get the compact
 ## layout at scale 1 (spec 15.16).
 ##
+## Main also tells the shared InputMode (src/ui/input_mode.gd, shared())
+## about every input event, without consuming any, so a screen that hides
+## its keyboard-only decoration for the pointer can open in the mode the
+## player is already in. Main itself shows and hides nothing with it.
+##
 ## The second half of this file is the shared look of the shell screens
 ## (colours, styled buttons, the star row), built from UiStyle tokens. The menus use it through
 ##     const Shell := preload("res://src/main/main.gd")
@@ -71,6 +76,7 @@ const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const SrAnnouncer := preload("res://src/ui/sr_announcer.gd")
 const AriaSupport := preload("res://src/ui/aria_support.gd")
 const Haptics := preload("res://src/systems/haptics.gd")
+const InputMode := preload("res://src/ui/input_mode.gd")
 # The autoload scripts, used as types. The singletons themselves are looked
 # up in the tree (see "Autoload access" below) instead of by their global
 # names, so this file also compiles where autoloads are not registered
@@ -179,6 +185,12 @@ func start_screen() -> StringName:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST and is_node_ready():
 		handle_back(true)
+
+
+func _input(event: InputEvent) -> void:
+	# Keyboard or pointer, for the screens that ask (InputMode.shared()).
+	# The event is only looked at.
+	(InputMode.shared() as InputMode).feed(event, float(Time.get_ticks_msec()) / 1000.0)
 
 
 func _unhandled_input(event: InputEvent) -> void:

@@ -91,7 +91,11 @@ extends Control
 ## axis: its vertical scale goes from 1 to FLIP_EDGE_SCALE (edge-on, never
 ## 0), the face changes there, and the scale goes back to exactly 1
 ## (flip_scale(): eased at both ends, FLIP_SEC = 2 x UiStyle.MOTION_FAST in
-## all). Only the scale moves: no fade, no brightness change, no flash.
+## all). The face changes exactly edge-on at every frame rate: the frame
+## that would pass the middle of the turn is drawn at the middle, with the
+## new face, and its left-over time goes into the next frame
+## (_step_flips()). Only the scale moves: no fade, no brightness change, no
+## flash.
 ## Under reduced motion, outside the tree and on a hidden tab page the face
 ## changes at once; turning reduced motion on or switching tabs ends every
 ## running flip (finish_flips()). is_card_open() is the state that was asked
@@ -99,15 +103,26 @@ extends Control
 ## on screen, half a flip later; is_card_flipping() is true in between. A
 ## second press during a flip turns the card back from where it is (the
 ## scale is the same at t and 1 - t, so nothing jumps) and it always ends on
-## the face asked for at scale 1. While it is edge-on the card takes clicks
-## only where it is drawn (a few pixels around its middle line).
-## The scale is the card's own (the PanelContainer's), with the pivot kept at
-## the middle of its size. Container.fit_child_in_rect() sets a child's
-## scale back to 1 on every sort, and the new face's height causes a sort,
-## so the scale is given again on the holder's sort_children signal and on
-## the card's resized (_apply_flip()). The layout never sees the scale: the
-## rows below do not move while a card turns, only when its face (and so its
-## height) changes at the edge. The page scrolls to an opened card only once
+## the face asked for at scale 1. A turning card keeps its whole place for
+## the pointer (CardPanel._has_point() tests the rectangle the layout gave
+## it, not the flatter one that is drawn), so a second click or tap during a
+## flip reaches it wherever on the card it lands.
+## The scale is the card's own (the CardPanel's, a PanelContainer), with the
+## pivot kept at the middle of its size. Container.fit_child_in_rect() sets
+## a child's scale back to 1 on every sort, and the new face's height causes
+## a sort, so the scale is given again on the holder's sort_children signal
+## and on the card's resized (_apply_flip()). The layout never sees the
+## scale, and a turning card changes its height only edge-on, with its face,
+## and when the turn has ended: the "what happened" line that the focus or
+## the pointer asks for or lets go is not shown or hidden in between
+## (_apply_what()), so the rows below move at those two moments only.
+## A face that is shorter than the one before makes the page shorter; a
+## page scrolled to its end would then jump by that much in the one frame
+## the card is edge-on. So the page body keeps its height at the edge and
+## lets it go, eased, over the second half of the turn (_turn_face_at_edge(),
+## _step_settle()): the page glides to its new end. Without motion (reduced
+## motion, finish_flips()) nothing is held.
+## The page scrolls to an opened card only once
 ## it has turned (_reveal_card(); never while it is edge-on): a card that
 ## fits the tab page is brought fully into view; a card taller than the page
 ## (large font scales) gets its top edge at the top of the page, so its
@@ -119,10 +134,20 @@ extends Control
 ## KEY HINTS (spec 15.11): the decoration that only a keyboard or gamepad
 ## player needs dissolves while the pointer is in use. An InputMode
 ## (src/ui/input_mode.gd, fed from _input(), which never consumes the event
-## for it) tells the two apart: real mouse movement (more than a few pixels;
-## not zero motion, not jitter, not the page scrolling under a resting
-## pointer), a mouse button or a touch is the pointer; a key, a gamepad
-## button or a pushed stick is the keyboard. In pointer mode the Confirm
+## for it, with this screen's own clock, the time step() has counted) tells
+## the two apart: real mouse movement (more than a few pixels within half a
+## second; not zero motion, not jitter or slow drift, not the page scrolling
+## under a resting pointer), a mouse button or a touch is the pointer; a
+## key, a gamepad button or a stick at the moment it is pushed is the
+## keyboard. After a key, and while one is held, the keyboard keeps the mode
+## for a moment (InputMode.KEY_HOLD_SEC), so a held key with a moving mouse,
+## or a gamepad axis that rests off-centre, can never make the hints go on
+## and off quickly: nothing here flashes, with or without reduced motion.
+## The screen opens in the mode the player is already in
+## (InputMode.shared(), which Main keeps up to date): someone who came here
+## with the mouse or by touch sees no key hints and no focus ring until a
+## key is used; without Main (a test that adds the screen itself) it opens
+## in keyboard mode. In pointer mode the Confirm
 ## keycap of every cue, the "Ctrl Tab switch tabs" hint, the focus ring of
 ## the tabs and buttons and the focused look of a card fade out over
 ## UiStyle.MOTION_FAST (at once under reduced motion); the next key brings
@@ -346,6 +371,24 @@ var _key_hints: float = 1.0
 ## Button -> [its own focus box, the ring colour, the gap colour]: the focus
 ## rings of the tabs and buttons, whose alpha follows _key_hints.
 var _focus_boxes: Dictionary = {}
+## The page body whose height is let go slowly after a card on it got
+## shorter (_hold_height()): null when none, else its height at the start,
+## the height it goes to and how far it is (0-1).
+var _settle_body: Control = null
+var _settle_from: float = 0.0
+var _settle_to: float = 0.0
+var _settle_t: float = 0.0
+
+
+## A card: a PanelContainer that keeps its whole place for the pointer while
+## it is drawn flatter (THE FLIP in the header). `point` is in the card's own
+## scaled coordinates; the test is made against the rectangle the layout
+## gave the card, so a click on any part of the card's place reaches it at
+## every moment of a flip.
+class CardPanel extends PanelContainer:
+	func _has_point(point: Vector2) -> bool:
+		var on_screen: Vector2 = Vector2(point.x, pivot_offset.y + (point.y - pivot_offset.y) * scale.y)
+		return Rect2(Vector2.ZERO, size).has_point(on_screen)
 
 
 func setup(params: Dictionary) -> void:
@@ -376,6 +419,10 @@ func setup(params: Dictionary) -> void:
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_next_level = _find_next_level()
+	# Open in the mode the player is in (KEY HINTS): no key hints and no
+	# focus ring for someone who came here with the mouse or by touch.
+	_input_mode.start_as((InputMode.shared() as InputMode).mode)
+	_key_hints = 1.0 if _input_mode.is_keyboard() else 0.0
 	_build()
 	_restyle()
 	var settings_node: Shell.SettingsScript = Shell.settings()
@@ -405,6 +452,7 @@ func _process(delta: float) -> void:
 func step(delta: float) -> void:
 	_clock += delta
 	_step_flips(delta)
+	_step_settle(delta)
 	_step_key_hints(delta)
 	if _reveal_row != null and not is_card_flipping(_reveal_row):
 		_reveal_frames -= 1
@@ -421,7 +469,8 @@ func step(delta: float) -> void:
 func _input(event: InputEvent) -> void:
 	# Keyboard or pointer (KEY HINTS). The event is only looked at: a key
 	# that brings the hints back still does what it always does.
-	if _input_mode.feed(event, float(Time.get_ticks_msec()) / 1000.0):
+	# The clock is this screen's own (step()), so a test can drive it.
+	if _input_mode.feed(event, _clock):
 		_on_input_mode_changed()
 	# Ctrl+Tab / Ctrl+Shift+Tab: the next / previous tab, from anywhere.
 	var with_mods: InputEventWithModifiers = event as InputEventWithModifiers
@@ -998,7 +1047,7 @@ func _build_mistakes(body: VBoxContainer) -> void:
 ## Try / cue. "What" shows on the front face while the card has focus or the
 ## pointer, "Try" in its place on the back face (see CARDS in the header).
 func _mistake_row(index: int, total: int, mistake: Dictionary) -> PanelContainer:
-	var row: PanelContainer = PanelContainer.new()
+	var row: PanelContainer = CardPanel.new()
 	row.name = "Mistake%d" % (index + 1)
 	row.theme_type_variation = UiStyle.PANEL_ROW
 	row.focus_mode = Control.FOCUS_ALL
@@ -1126,8 +1175,10 @@ func set_card_open(row: PanelContainer, open: bool, announce: bool = true) -> vo
 		# scale is the same at t and 1 - t (flip_scale()), so nothing jumps,
 		# and the face it must end on is checked again at the edge.
 		row.set_meta(&"flip_t", 1.0 - float(row.get_meta(&"flip_t")))
+		row.set_meta(&"flip_carry", 0.0)
 	else:
 		row.set_meta(&"flip_t", 0.0)
+		row.set_meta(&"flip_carry", 0.0)
 	if open:
 		_reveal_row = row
 		_reveal_frames = 2
@@ -1152,6 +1203,7 @@ func finish_flips() -> void:
 	for row: PanelContainer in _mistake_rows:
 		if is_card_flipping(row):
 			_end_flip(row)
+	_end_settle()
 
 
 ## The vertical scale of a card `t` (0-1) of the way through a flip: 1, down
@@ -1162,31 +1214,84 @@ static func flip_scale(t: float) -> float:
 	return maxf(FLIP_EDGE_SCALE, absf(cos(turn * PI)))
 
 
-## Moves every turning card on by `delta` seconds. The face changes while
-## the card is edge-on (the second half of the turn), the flip ends at
-## exactly full size.
+## Moves every turning card on by `delta` seconds. The face changes
+## exactly edge-on, whatever the frame rate: the frame that would pass the
+## middle of the turn is drawn at the middle (FLIP_EDGE_SCALE) with the new
+## face, and the time it had left over goes into the next frame. A frame
+## long enough to pass the whole turn ends it. The flip ends at exactly full
+## size.
 func _step_flips(delta: float) -> void:
 	for row: PanelContainer in _mistake_rows:
 		if not is_card_flipping(row):
 			continue
-		var t: float = float(row.get_meta(&"flip_t")) + maxf(delta, 0.0) / FLIP_SEC
+		var t: float = float(row.get_meta(&"flip_t")) + float(row.get_meta(&"flip_carry", 0.0)) + maxf(delta, 0.0) / FLIP_SEC
+		row.set_meta(&"flip_carry", 0.0)
 		if t >= 1.0:
 			_end_flip(row)
 			continue
-		row.set_meta(&"flip_t", t)
 		if t >= 0.5 and card_face_open(row) != is_card_open(row):
-			_show_face(row, is_card_open(row))
+			row.set_meta(&"flip_carry", t - 0.5)
+			t = 0.5
+			row.set_meta(&"flip_t", t)
+			_turn_face_at_edge(row)
+		row.set_meta(&"flip_t", t)
 		_apply_flip(row)
 
 
 ## Ends the flip of `row` (also when none runs): the face that was asked
-## for, at full size.
+## for, at full size, and the "what happened" line as it is asked for now.
 func _end_flip(row: PanelContainer) -> void:
 	if row.has_meta(&"flip_t"):
 		row.remove_meta(&"flip_t")
+	if row.has_meta(&"flip_carry"):
+		row.remove_meta(&"flip_carry")
 	if card_face_open(row) != is_card_open(row):
 		_show_face(row, is_card_open(row))
+	_apply_what(row)
 	_apply_flip(row)
+
+
+## Changes the face of the edge-on `row`. A face that is shorter than the
+## one before makes the page shorter; a page that is scrolled to its end
+## would then jump by that much in one frame. So the page body keeps its
+## height for now and lets it go over the second half of the turn
+## (_step_settle()): the page glides, it never jumps.
+func _turn_face_at_edge(row: PanelContainer) -> void:
+	var body: Control = row.get_parent() as Control
+	var before: float = body.size.y if body != null else 0.0
+	_show_face(row, is_card_open(row))
+	if body == null:
+		return
+	_end_settle()
+	var after: float = body.get_combined_minimum_size().y
+	if after < before - 0.5:
+		_settle_body = body
+		_settle_from = before
+		_settle_to = after
+		_settle_t = 0.0
+		body.custom_minimum_size.y = before
+
+
+## Lets the held page body (_turn_face_at_edge()) come down to its own
+## height, eased, over UiStyle.MOTION_FAST.
+func _step_settle(delta: float) -> void:
+	if _settle_body == null:
+		return
+	if not is_instance_valid(_settle_body):
+		_settle_body = null
+		return
+	_settle_t += maxf(delta, 0.0) / UiStyle.MOTION_FAST
+	if _settle_t >= 1.0:
+		_end_settle()
+		return
+	_settle_body.custom_minimum_size.y = roundf(lerpf(_settle_from, _settle_to, smoothstep(0.0, 1.0, _settle_t)))
+
+
+## Gives the held page body its own height back now.
+func _end_settle() -> void:
+	if _settle_body != null and is_instance_valid(_settle_body):
+		_settle_body.custom_minimum_size.y = 0.0
+	_settle_body = null
 
 
 ## Puts the front (`open` false) or the back face of `row` on screen.
@@ -1221,7 +1326,7 @@ func _apply_flips() -> void:
 func _refresh_card(row: PanelContainer) -> void:
 	row.custom_minimum_size = Vector2(0.0, UiStyle.SIZE_TARGET)
 	_style_row(row)
-	_apply_what(row)
+	_apply_what(row, true)
 	if not card_has_advice(row):
 		row.accessibility_description = ""
 		return
@@ -1404,8 +1509,12 @@ func _show_what(row: PanelContainer, shown: bool = true) -> void:
 
 
 ## The "what happened" line of `row` shows when it is asked for and the
-## front face is up; on the back face the advice has its place.
-func _apply_what(row: PanelContainer) -> void:
+## front face is up; on the back face the advice has its place. While the
+## card turns the line stays as it is, so the card's height changes only
+## edge-on (`now`: the face is changing, apply it) and when the turn ends.
+func _apply_what(row: PanelContainer, now: bool = false) -> void:
+	if is_card_flipping(row) and not now:
+		return
 	var what: Variant = row.get_meta(&"what_label") if row.has_meta(&"what_label") else null
 	if what is Label and is_instance_valid(what):
 		(what as Label).visible = bool(row.get_meta(&"what_wanted", false)) and not card_face_open(row)
@@ -1521,7 +1630,7 @@ func _pattern_sequence() -> Array[int]:
 ## (see CARDS in the header). Joins the mistake cards for Up/Down.
 func _build_pattern(body: VBoxContainer) -> void:
 	var pattern: Dictionary = analysis.get("pattern", {})
-	var row: PanelContainer = PanelContainer.new()
+	var row: PanelContainer = CardPanel.new()
 	row.name = "MissedPattern"
 	row.theme_type_variation = UiStyle.PANEL_ROW
 	row.focus_mode = Control.FOCUS_ALL

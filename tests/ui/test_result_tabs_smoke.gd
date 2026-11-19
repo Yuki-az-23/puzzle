@@ -56,6 +56,15 @@ extends SceneTree
 ## rectangle unchanged; the card under the pointer still shows what happened;
 ## a key brings them back at once and still moves the focus; a touch and a
 ## mouse button switch at once; reduced motion and high contrast.
+## Flip details: at 144, 60, 30 and 20 frames a second the new face first
+## shows exactly edge-on; a click on any part of a half-turned card's place
+## reaches it; the focus leaving a turning card does not change its height
+## before the edge or the end; closing the last card of a page scrolled to
+## its end makes the page glide, not jump (font scale 2.0). A key held
+## while the mouse moves, and a gamepad axis that rests past its deadzone
+## and sends noise, never make the hints go back and forth (reduced motion
+## on and off). A result screen opened after the mouse was used starts with
+## the hints dissolved and the same layout (Main feeds InputMode.shared()).
 ## A check also fails when the engine logs an error. Exit code = number of
 ## failed checks (max 100). Progress and settings go to scratch files; the
 ## player's files are never written.
@@ -185,6 +194,9 @@ func _run() -> void:
 	await _test_card_click_announcement()
 	await _test_card_flip()
 	await _test_pointer_mode()
+	await _test_flip_details()
+	await _test_steady_hints()
+	await _test_entry_mode()
 	await _test_failure_without_analysis()
 	await _test_three_star_win()
 	await _test_pattern_without_operators()
@@ -201,6 +213,9 @@ func _run() -> void:
 	await _test_card_click_announcement()
 	await _test_card_flip()
 	await _test_pointer_mode()
+	await _test_flip_details()
+	await _test_steady_hints()
+	await _test_entry_mode()
 	await _test_failure_without_analysis()
 	await _test_three_star_win()
 	await _test_pattern_without_operators()
@@ -247,7 +262,11 @@ func _finish() -> void:
 # Helpers
 # ----------------------------------------------------------------------------
 
-func _navigate(screen: StringName, params: Dictionary = {}) -> void:
+## `keep_mode` false: the screen opens as for a keyboard player, whatever
+## input the test before it used (InputMode.shared(), fed by Main).
+func _navigate(screen: StringName, params: Dictionary = {}, keep_mode: bool = false) -> void:
+	if not keep_mode:
+		(InputMode.shared() as InputMode).reset()
 	_events.emit_signal(&"navigate", screen, params)
 	await _frames(4)
 
@@ -524,14 +543,17 @@ func _test_card_flip() -> void:
 	# A second press past the edge: back over the edge to the face asked for.
 	screen.call(&"set_card_open", first, false, false)
 	_step(flip * 0.7)
-	_check(not bool(screen.call(&"card_face_open", first)), "past the edge the front face shows")
+	_check(not bool(screen.call(&"card_face_open", first)) and is_equal_approx(first.scale.y, edge),
+			"the frame that passes the middle shows the front face edge-on (scale y %.3f)" % first.scale.y)
+	_step(flip * 0.1)
+	_check(not bool(screen.call(&"card_face_open", first)) and first.scale.y > edge, "past the edge the front face shows (scale y %.3f)" % first.scale.y)
 	before_press = first.scale.y
 	screen.call(&"toggle_card", first)
 	_check(is_equal_approx(first.scale.y, before_press) and not bool(screen.call(&"card_face_open", first)), "a second press past the edge keeps the scale (%.3f)" % first.scale.y)
 	_step(flip * 0.1)
 	_check(first.scale.y < before_press, "the card closes to the edge again (scale y %.3f)" % first.scale.y)
-	_step(flip * 0.2)
-	_check(bool(screen.call(&"card_face_open", first)), "and turns to the back face at the edge")
+	_step(flip * 0.3)
+	_check(bool(screen.call(&"card_face_open", first)) and is_equal_approx(first.scale.y, edge), "and turns to the back face at the edge (scale y %.3f)" % first.scale.y)
 	_step(flip * 0.6)
 	_check(first.scale == Vector2.ONE and not bool(screen.call(&"is_card_flipping", first)) and bool(screen.call(&"card_face_open", first)) and bool(screen.call(&"is_card_open", first)),
 			"a double press ends consistent: open, back face, scale 1")
@@ -694,6 +716,7 @@ func _test_pointer_mode() -> void:
 	var hint_shown: bool = hint != null and hint.is_visible_in_tree()
 	_check(hint_shown != _compact, "the Ctrl+Tab hint is %s%s" % ["hidden" if _compact else "shown", where])
 	var fast: float = UiStyle.MOTION_FAST
+	var hold: float = InputMode.KEY_HOLD_SEC + 0.01
 	var rest: Vector2 = Vector2(8.0, 8.0)
 	var ring: Color = UiStyle.color(&"focus.ring")
 	_check(screen.call(&"input_mode") == InputMode.KEYBOARD and is_equal_approx(float(screen.call(&"key_hints_alpha")), 1.0), "the screen starts in keyboard mode with its hints shown")
@@ -723,7 +746,12 @@ func _test_pointer_mode() -> void:
 	_mouse_motion(Vector2.ZERO, rest)
 	await _frames(2)
 
-	# The mouse really moves: the hints fade out over MOTION_FAST.
+	# Right after a key the keyboard holds the mode; then the mouse really
+	# moves: the hints fade out over MOTION_FAST.
+	_mouse_motion(Vector2(30.0, 4.0), rest, true)
+	_step(fast)
+	_check(screen.call(&"input_mode") == InputMode.KEYBOARD and is_equal_approx(float(screen.call(&"key_hints_alpha")), 1.0), "mouse motion right after a key does not take the hints away")
+	_step(hold)
 	_mouse_motion(Vector2(30.0, 4.0), rest, true)
 	_check(screen.call(&"input_mode") == InputMode.POINTER, "moving the mouse switches to pointer mode")
 	_check(is_equal_approx(float(screen.call(&"key_hints_alpha")), 1.0), "the hints do not vanish in one frame")
@@ -777,6 +805,7 @@ func _test_pointer_mode() -> void:
 
 	# A touch and a mouse button switch at once; Confirm on the focused card
 	# then brings the hints back and still turns the card.
+	_step(hold)
 	var touch: InputEventScreenTouch = InputEventScreenTouch.new()
 	touch.pressed = true
 	touch.position = rest
@@ -793,6 +822,9 @@ func _test_pointer_mode() -> void:
 	_step(LevelComplete.FLIP_SEC * 1.1)
 	await _frames(2)
 	await _click_at(rest)
+	_check(screen.call(&"input_mode") == InputMode.KEYBOARD, "a click right after a key leaves the hints")
+	_step(hold)
+	await _click_at(rest)
 	_check(screen.call(&"input_mode") == InputMode.POINTER, "a mouse button switches to pointer mode")
 	_step(fast * 1.1)
 	_check(_card_box(first).border_color.is_equal_approx(UiStyle.panel_box(&"row_back").border_color) and _card_box(first).corners == UiStyle.ROW_BACK_CORNERS,
@@ -804,6 +836,7 @@ func _test_pointer_mode() -> void:
 	await _key(KEY_SHIFT)
 	_settings.call("set_reduced_motion", true)
 	await _frames(2)
+	_step(hold)
 	_mouse_motion(Vector2(40.0, 0.0), rest)
 	_check(is_zero_approx(float(screen.call(&"key_hints_alpha"))) and _ring_range() == Vector2(0.0, 0.0), "under reduced motion the hints go at once")
 	await _key(KEY_SHIFT)
@@ -822,6 +855,7 @@ func _test_pointer_mode() -> void:
 	_check(_card_box(first).border_color.is_equal_approx(hc_ring) and _card_box(first).border_width == UiStyle.BORDER_FOCUS_HIGH_CONTRAST
 			and tab_box.border_color.is_equal_approx(hc_ring) and tab_box.border_width == UiStyle.BORDER_FOCUS_HIGH_CONTRAST,
 			"in high contrast the focus ring is the high-contrast ring at full strength")
+	_step(hold)
 	_mouse_motion(Vector2(40.0, 0.0), rest)
 	_step(fast * 1.1)
 	await _frames(3)
@@ -840,6 +874,277 @@ func _test_pointer_mode() -> void:
 	_settings.call("set_reduced_motion", true)
 	screen.set_process(true)
 	await _frames(3)
+
+
+## Details of the flip that a coarse step misses (spec 15.11): the face
+## changes exactly edge-on at any frame rate, the whole place of a turning
+## card takes clicks, the focus leaving a turning card does not change its
+## height mid-turn, and a page scrolled to its end glides when a card on it
+## gets shorter.
+func _test_flip_details() -> void:
+	_section("flip details")
+	var where: String = " at 960x540" if _compact else ""
+	var flip: float = LevelComplete.FLIP_SEC
+	var edge: float = LevelComplete.FLIP_EDGE_SCALE
+	await _navigate(&"level_complete", _params(_failed_session(1), true))
+	await _frames(3)
+	var screen: Control = _screen()
+	var first: Control = _find("Mistake1") as Control
+	var cards: Array = _cards()
+	var page: ScrollContainer = _find("Scroll") as ScrollContainer
+	if screen == null or first == null or cards.size() < 2 or page == null:
+		_check(false, "the cards are shown")
+		return
+	var second: Control = cards[1]
+	var what: Label = first.find_child("What", true, false) as Label
+	var tip: Label = _advice_label(first)
+	_settings.call("set_reduced_motion", false)
+	screen.set_process(false)
+	first.grab_focus()
+	await _frames(3)
+
+	# Any frame rate: the new face is first drawn edge-on.
+	for fps: float in [144.0, 60.0, 30.0, 20.0]:
+		var want_open: bool = not bool(screen.call(&"is_card_open", first))
+		screen.call(&"set_card_open", first, want_open, false)
+		var first_new: float = -1.0
+		var last_old: float = -1.0
+		var lowest: float = 2.0
+		var frames: int = 0
+		while bool(screen.call(&"is_card_flipping", first)) and frames < 400:
+			_step(1.0 / fps)
+			frames += 1
+			await _frames(1)
+			if not bool(screen.call(&"is_card_flipping", first)):
+				break
+			lowest = minf(lowest, first.scale.y)
+			if bool(screen.call(&"card_face_open", first)) == want_open:
+				if first_new < 0.0:
+					first_new = first.scale.y
+			else:
+				last_old = first.scale.y
+		_check(is_equal_approx(first_new, edge) and is_equal_approx(lowest, edge) and last_old > edge - 0.001,
+				"at %d fps the new face first shows edge-on (scale y %.3f; the old face was last at %.3f)%s" % [int(fps), first_new, last_old, where])
+		_check(first.scale == Vector2.ONE and bool(screen.call(&"card_face_open", first)) == want_open and float(frames) / fps <= flip + 2.0 / fps + 0.001,
+				"at %d fps the flip ends at scale 1 on the face asked for after %d frames" % [int(fps), frames])
+	screen.call(&"set_card_open", first, false, false)
+	_step(flip * 1.1)
+	await _frames(3)
+
+	# A click during the flip, anywhere on the card's place.
+	var place: Rect2 = first.get_global_rect()
+	screen.call(&"set_card_open", first, true, false)
+	_step(flip * 0.42)
+	await _frames(1)
+	var drawn: Rect2 = first.get_global_rect()
+	_check(first.scale.y < 0.7 and drawn.size.y < place.size.y * 0.7, "the card is drawn flatter (scale y %.3f, %.0f of %.0f px)" % [first.scale.y, drawn.size.y, place.size.y])
+	await _click_at(place.position + Vector2(place.size.x * 0.5, 6.0))
+	_check(not bool(screen.call(&"is_card_open", first)) and bool(screen.call(&"is_card_flipping", first)),
+			"a click near the top edge of the half-turned card's place reaches it%s" % where)
+	await _click_at(place.end - Vector2(place.size.x * 0.5, 6.0))
+	_check(bool(screen.call(&"is_card_open", first)), "and one near its bottom edge too")
+	await _click_at(place.position + Vector2(place.size.x * 0.5, -5.0))
+	_check(bool(screen.call(&"is_card_open", first)), "a click just outside the card's place does not")
+	_step(flip * 1.1)
+	await _frames(3)
+	_check(first.scale == Vector2.ONE and bool(screen.call(&"card_face_open", first)), "the card ends open at scale 1")
+	screen.call(&"set_card_open", first, false, false)
+	_step(flip * 1.1)
+	await _frames(3)
+
+	# The focus leaves a card in the first half of its turn.
+	first.grab_focus()
+	await _frames(3)
+	var tall: float = first.size.y
+	var second_top: float = second.get_global_rect().position.y
+	screen.call(&"set_card_open", first, true, false)
+	_step(flip * 0.2)
+	second.grab_focus()
+	await _frames(3)
+	_check(bool(screen.call(&"is_card_flipping", first)) and what.visible and is_equal_approx(first.size.y, tall) and is_equal_approx(second.get_global_rect().position.y, second_top),
+			"the focus leaving a turning card leaves its height alone (%.0f px, was %.0f; next card at %.0f, was %.0f)%s" % [first.size.y, tall, second.get_global_rect().position.y, second_top, where])
+	_step(flip * 0.4)
+	_check(bool(screen.call(&"card_face_open", first)) and is_equal_approx(first.scale.y, edge), "the height changes with the face, edge-on")
+	_step(flip)
+	await _frames(3)
+	_check(first.scale == Vector2.ONE and tip.visible and not what.visible, "the card ends on its back face")
+	# The same while it closes: the front face comes up with "what happened"
+	# (the card had the focus), the focus leaves, the line goes when the turn ends.
+	first.grab_focus()
+	await _frames(3)
+	screen.call(&"set_card_open", first, false, false)
+	_step(flip * 0.6)
+	await _frames(3)
+	var front_tall: float = first.size.y
+	_check(what.visible and not bool(screen.call(&"card_face_open", first)), "closing: the front face shows what happened")
+	second.grab_focus()
+	await _frames(3)
+	_check(what.visible and is_equal_approx(first.size.y, front_tall) and bool(screen.call(&"is_card_flipping", first)), "the focus leaving in the second half changes nothing yet")
+	_step(flip)
+	await _frames(3)
+	_check(not what.visible and first.size.y < front_tall and first.scale == Vector2.ONE, "the line goes when the turn has ended (%.0f px, was %.0f)" % [first.size.y, front_tall])
+
+	# A page scrolled to its end: closing its last card must not make the
+	# page jump while the card is edge-on.
+	_settings.call(&"set_font_scale", 2.0)
+	await _frames(4)
+	for card: Variant in cards:
+		screen.call(&"set_card_open", card, true, false)
+	_step(flip * 1.1)
+	await _frames(4)
+	_step(0.1)
+	await _frames(3)
+	var last: Control = cards[cards.size() - 1]
+	page.scroll_vertical = 100000
+	await _frames(3)
+	var start: int = page.scroll_vertical
+	screen.call(&"set_card_open", last, false, false)
+	var previous: int = start
+	var biggest: int = 0
+	var moved_frames: int = 0
+	for i: int in 40:
+		_step(1.0 / 60.0)
+		await _frames(1)
+		var moved: int = absi(page.scroll_vertical - previous)
+		biggest = maxi(biggest, moved)
+		if moved > 0:
+			moved_frames += 1
+		previous = page.scroll_vertical
+	await _frames(3)
+	var total: int = start - page.scroll_vertical
+	var bar: VScrollBar = page.get_v_scroll_bar()
+	_check(total > 20 and is_equal_approx(float(page.scroll_vertical), bar.max_value - bar.page), "closing the last card made the page %d px shorter under the view" % total)
+	_check(total > 20 and biggest <= int(float(total) * 0.4) + 1 and moved_frames >= 4,
+			"the page glides there (largest step %d px of %d, over %d frames), it does not jump%s" % [biggest, total, moved_frames, where])
+	var body: Control = last.get_parent() as Control
+	_check(is_zero_approx(body.custom_minimum_size.y) and last.scale == Vector2.ONE, "the page body has its own height again")
+	# Under reduced motion nothing is held.
+	_settings.call("set_reduced_motion", true)
+	screen.call(&"set_card_open", last, true, false)
+	screen.call(&"set_card_open", last, false, false)
+	_check(is_zero_approx(body.custom_minimum_size.y), "under reduced motion the page body is never held")
+	_settings.call(&"set_font_scale", 1.0)
+	screen.set_process(true)
+	await _frames(4)
+	_check_fits("after the flip details")
+
+
+## A key held while the mouse moves, and a gamepad axis resting past its
+## deadzone, must not make the key hints go back and forth (no flashing).
+func _test_steady_hints() -> void:
+	_section("the key hints never flicker")
+	await _navigate(&"level_complete", _params(_failed_session(1), true))
+	await _frames(3)
+	var screen: Control = _screen()
+	var first: Control = _find("Mistake1") as Control
+	if screen == null or first == null:
+		_check(false, "the cards are shown")
+		return
+	screen.set_process(false)
+	first.grab_focus()
+	await _frames(2)
+	var rest: Vector2 = Vector2(8.0, 8.0)
+	var hold: float = InputMode.KEY_HOLD_SEC + 0.01
+	for reduced: bool in [true, false]:
+		_settings.call("set_reduced_motion", reduced)
+		await _key(KEY_SHIFT)
+		var label: String = "under reduced motion" if reduced else "with motion"
+		# Page Down held (it repeats every 32 ms) while the mouse moves.
+		var held: InputEventKey = InputEventKey.new()
+		held.keycode = KEY_PAGEDOWN
+		held.physical_keycode = KEY_PAGEDOWN
+		held.pressed = true
+		root.push_input(held)
+		var lowest: float = 1.0
+		var changes: int = 0
+		var mode_before: StringName = screen.call(&"input_mode")
+		for i: int in 375:
+			_step(0.004)
+			_mouse_motion(Vector2(3.0, 0.0), rest)
+			if i % 8 == 7 and i > 60:
+				var echo: InputEventKey = held.duplicate() as InputEventKey
+				echo.echo = true
+				root.push_input(echo)
+			lowest = minf(lowest, float(screen.call(&"key_hints_alpha")))
+			if screen.call(&"input_mode") != mode_before:
+				changes += 1
+				mode_before = screen.call(&"input_mode")
+		_check(changes == 0 and is_equal_approx(lowest, 1.0), "%s a held key keeps the hints steady while the mouse moves (%d mode changes, lowest alpha %.2f)" % [label, changes, lowest])
+		var up: InputEventKey = held.duplicate() as InputEventKey
+		up.pressed = false
+		root.push_input(up)
+		_step(hold)
+		_mouse_motion(Vector2(30.0, 0.0), rest)
+		_step(UiStyle.MOTION_FAST * 1.1)
+		_check(screen.call(&"input_mode") == InputMode.POINTER and is_zero_approx(float(screen.call(&"key_hints_alpha"))), "%s the mouse takes over once the key is let go" % label)
+
+		# A trigger that rests at 0.9 and sends noise, with the mouse moving.
+		await _key(KEY_SHIFT)
+		var rises: int = 0
+		var before: float = float(screen.call(&"key_hints_alpha"))
+		for frame: int in 90:
+			if frame % 6 == 0:
+				var axis: InputEventJoypadMotion = InputEventJoypadMotion.new()
+				axis.axis = JOY_AXIS_TRIGGER_LEFT
+				axis.axis_value = 0.9 + 0.04 * sin(float(frame))
+				root.push_input(axis)
+			else:
+				_mouse_motion(Vector2(8.0, 0.0), rest)
+			_step(1.0 / 60.0)
+			var now: float = float(screen.call(&"key_hints_alpha"))
+			if now > before + 0.0001:
+				rises += 1
+			before = now
+		_check(rises == 0 and is_zero_approx(before) and screen.call(&"input_mode") == InputMode.POINTER,
+				"%s a resting gamepad axis does not bring the hints back again and again (%d times)" % [label, rises])
+		# Let go and pushed again, it is input.
+		var released: InputEventJoypadMotion = InputEventJoypadMotion.new()
+		released.axis = JOY_AXIS_TRIGGER_LEFT
+		released.axis_value = 0.0
+		root.push_input(released)
+		var pushed: InputEventJoypadMotion = released.duplicate() as InputEventJoypadMotion
+		pushed.axis_value = 1.0
+		root.push_input(pushed)
+		_check(screen.call(&"input_mode") == InputMode.KEYBOARD and is_equal_approx(float(screen.call(&"key_hints_alpha")), 1.0), "%s a pushed axis brings the hints back" % label)
+		root.push_input(released)
+	_settings.call("set_reduced_motion", true)
+	screen.set_process(true)
+	await _frames(3)
+
+
+## A result screen opens in the mode the player is in: after the mouse was
+## used (Main feeds InputMode.shared()) the hints start dissolved.
+func _test_entry_mode() -> void:
+	_section("the screen opens in the player's input mode")
+	var where: String = " at 960x540" if _compact else ""
+	var shared: InputMode = InputMode.shared() as InputMode
+	await _navigate(&"level_complete", _params(_failed_session(1), true))
+	await _frames(3)
+	var screen: Control = _screen()
+	if screen == null:
+		_check(false, "the result screen is shown")
+		return
+	_check(screen.call(&"input_mode") == InputMode.KEYBOARD and is_equal_approx(float(screen.call(&"key_hints_alpha")), 1.0) and _ring_range() == Vector2(1.0, 1.0),
+			"after keyboard input the screen opens with its hints")
+	var keyboard_layout: Array = _hint_layout()
+	var focus_before: String = _focus_name()
+	shared.reset()
+	await _click_at(Vector2(8.0, 8.0))
+	_check(shared.mode == InputMode.POINTER, "Main tells the shared input mode about a mouse click")
+	await _navigate(&"level_complete", _params(_failed_session(1), true), true)
+	await _frames(3)
+	screen = _screen()
+	var hint: Control = _find("TabHint") as Control
+	_check(screen.call(&"input_mode") == InputMode.POINTER and is_zero_approx(float(screen.call(&"key_hints_alpha"))) and _ring_range() == Vector2(0.0, 0.0),
+			"after the mouse was used the next result opens without key hints or focus rings%s" % where)
+	if hint != null and hint.is_visible_in_tree():
+		_check(is_zero_approx(hint.modulate.a), "the Ctrl+Tab hint starts dissolved")
+	_check(_focus_name() == focus_before and BUTTONS.has(focus_before), "the focus is where it always starts (%s)" % _focus_name())
+	_check(_hint_layout() == keyboard_layout, "and the layout is the same as with the hints%s" % where)
+	await _key(KEY_SHIFT)
+	_check(shared.mode == InputMode.KEYBOARD and screen.call(&"input_mode") == InputMode.KEYBOARD and is_equal_approx(float(screen.call(&"key_hints_alpha")), 1.0) and _ring_range() == Vector2(1.0, 1.0),
+			"a key brings them back, for this screen and the next")
+	shared.reset()
 
 
 ## The cards of the open result screen (the mistakes, then the pattern).
