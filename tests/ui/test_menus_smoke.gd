@@ -40,7 +40,11 @@ extends SceneTree
 ## inside the window and clear of the menu panel; the play data question
 ## is at most the window less 32 px wide, its body ("Body") is a
 ## ScrollContainer that scrolls when it must (it does at 360x560, font
-## 2.0) and its title and three buttons stay on screen. A flip from
+## 2.0) and its title and three buttons stay on screen. While Body
+## scrolls it takes the focus with a focus ring, before the buttons (Up and
+## Shift+Tab from the first button, Tab and Down at its end back to it),
+## and Down, Page Down, End, Home and Up scroll it (real key events at
+## 360x560 font 2.0); a body that fits takes no focus. A flip from
 ## landscape reopens the title with the focus on Play (focus_default()),
 ## and on the question's first button while the question is open.
 ## Any engine or script error logged on the way fails the run.
@@ -643,10 +647,74 @@ func _check_consent_portrait(where: String, view: Rect2, _scale: float, must_scr
 	var need: float = text.get_combined_minimum_size().y if text != null else 0.0
 	var wide: bool = text != null and text.get_combined_minimum_size().x > body.size.x + 0.5
 	_check(not wide, "%s: the body never scrolls sideways" % where)
+	var overflows: bool = need > body.size.y + 0.5
 	if must_scroll:
-		_check(need > body.size.y + 0.5, "%s: the body scrolls (%.0f in %.0f)" % [where, need, body.size.y])
+		_check(overflows, "%s: the body scrolls (%.0f in %.0f)" % [where, need, body.size.y])
+	var takes_focus: bool = body.focus_mode != Control.FOCUS_NONE
+	_check(takes_focus == overflows, "%s: Body takes the focus exactly when it scrolls (%s, %s)" % [where, str(takes_focus), str(overflows)])
+	if overflows:
+		_check(body.draw_focus_border, "%s: a focused Body draws a focus ring" % where)
+		await _check_body_keys(where, dialog, body)
 	dialog.call(&"cancel")
 	await _frames(2)
+
+
+## A Body that scrolls, by keyboard: reached before the first button,
+## scrolled by keys, left at its ends.
+func _check_body_keys(where: String, dialog: Control, body: ScrollContainer) -> void:
+	var first: Button = dialog.find_child("CountsOnlyButton", true, false) as Button
+	var last: Button = dialog.find_child("ShareDetailedButton", true, false) as Button
+	var bar: VScrollBar = body.get_v_scroll_bar()
+	var end: int = int(bar.max_value - bar.page)
+	_check(first.has_focus(), "%s: the focus starts on Level counts only" % where)
+	_key(KEY_TAB, true)
+	await _frames(1)
+	_check(body.has_focus(), "%s: Shift+Tab from the first button reaches Body" % where)
+	_key(KEY_TAB)
+	await _frames(1)
+	_check(first.has_focus(), "%s: Tab from Body reaches Level counts only" % where)
+	_key(KEY_UP)
+	await _frames(1)
+	_check(body.has_focus() and body.scroll_vertical == 0, "%s: Up from the first button reaches Body at its top" % where)
+	_key(KEY_DOWN)
+	await _frames(1)
+	var after_down: int = body.scroll_vertical
+	_check(body.has_focus() and after_down > 0, "%s: Down scrolls a focused Body (%d)" % [where, after_down])
+	_key(KEY_PAGEDOWN)
+	await _frames(1)
+	_check(body.has_focus() and body.scroll_vertical > after_down, "%s: Page Down scrolls further (%d)" % [where, body.scroll_vertical])
+	_key(KEY_UP)
+	await _frames(1)
+	_check(body.has_focus() and body.scroll_vertical < end, "%s: Up scrolls back" % where)
+	_key(KEY_END)
+	await _frames(1)
+	_check(body.has_focus() and body.scroll_vertical == end, "%s: End scrolls to the end (%d of %d)" % [where, body.scroll_vertical, end])
+	_key(KEY_DOWN)
+	await _frames(1)
+	_check(first.has_focus(), "%s: Down at Body's end moves to Level counts only" % where)
+	_key(KEY_UP)
+	await _frames(1)
+	_key(KEY_HOME)
+	await _frames(1)
+	_check(body.has_focus() and body.scroll_vertical == 0, "%s: Home scrolls to the top" % where)
+	_key(KEY_TAB, true)
+	await _frames(1)
+	_check(last.has_focus(), "%s: Shift+Tab from Body closes the ring at the last button" % where)
+	_key(KEY_TAB)
+	await _frames(1)
+	_check(body.has_focus(), "%s: Tab from the last button reaches Body" % where)
+	first.grab_focus()
+	await _frames(1)
+
+
+func _key(keycode: Key, shift: bool = false) -> void:
+	for pressed: bool in [true, false]:
+		var event: InputEventKey = InputEventKey.new()
+		event.keycode = keycode
+		event.physical_keycode = keycode
+		event.shift_pressed = shift
+		event.pressed = pressed
+		root.push_input(event, true)
 
 
 ## True when every visible Button of the screen lies across the view and is

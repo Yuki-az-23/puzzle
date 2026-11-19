@@ -49,7 +49,19 @@ extends Control
 ## (UiStyle.portrait_form()) the three buttons stack, each the panel's full
 ## width, and their text wraps instead of widening the panel. A wrapped
 ## button learns its height only after a sort, so a change of a button's
-## minimum size fits the panel again (deferred, once per frame).
+## minimum size fits the panel again (deferred, once per frame). Upright,
+## when even that leaves the body short, the title takes the smaller
+## HEADER_SMALL style so the body gets more lines.
+##
+## KEYBOARD: while Body is shorter than its text (body_scrolls()) it is a
+## focus stop with the theme's ScrollContainer focus ring
+## (draw_focus_border), before the three buttons: Up and Shift+Tab from
+## "Level counts only" reach it, Down and Tab from it reach "Level counts
+## only", and the ring closes from the last button to it. A focused Body
+## scrolls one line with Up / Down, a page with Page Up / Page Down and to
+## its ends with Home / End; Up at its top and Down at its end move the
+## focus on instead. The focus still starts on "Level counts only". Where
+## the text fits, Body takes no focus and the ring is the three buttons.
 
 ## The player answered (one of PlayReport.DETAIL_LEVELS).
 signal answered(choice: StringName)
@@ -194,6 +206,10 @@ func _build() -> void:
 	_body_scroll = ScrollContainer.new()
 	_body_scroll.name = "Body"
 	_body_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_body_scroll.focus_mode = Control.FOCUS_NONE
+	_body_scroll.follow_focus = false
+	_body_scroll.accessibility_name = I18n.t(BODY)
+	_body_scroll.gui_input.connect(_on_body_input)
 	_column.add_child(_body_scroll)
 	_body_scroll.add_child(_body)
 
@@ -228,12 +244,29 @@ func _link_focus() -> void:
 		var before: Button = buttons[(i - 1 + count) % count]
 		var after: Button = buttons[(i + 1) % count]
 		var rtl: bool = button.is_layout_rtl()
+		# Up / Shift+Tab and Down / Tab: the ring, with Body before the first.
+		var up: Control = before
+		var down: Control = after
+		if body_scrolls() and i == 0:
+			up = _body_scroll
+		if body_scrolls() and i == count - 1:
+			down = _body_scroll
 		for side: StringName in [&"focus_neighbor_top", &"focus_previous"]:
-			button.set(side, button.get_path_to(before))
+			button.set(side, button.get_path_to(up))
 		for side: StringName in [&"focus_neighbor_bottom", &"focus_next"]:
-			button.set(side, button.get_path_to(after))
+			button.set(side, button.get_path_to(down))
 		button.focus_neighbor_left = button.get_path_to(after if rtl else before)
 		button.focus_neighbor_right = button.get_path_to(before if rtl else after)
+	if _body_scroll != null:
+		var first: NodePath = _body_scroll.get_path_to(buttons[0])
+		var last: NodePath = _body_scroll.get_path_to(buttons[count - 1])
+		for side: StringName in [&"focus_neighbor_top", &"focus_previous"]:
+			_body_scroll.set(side, last)
+		for side: StringName in [&"focus_neighbor_bottom", &"focus_next"]:
+			_body_scroll.set(side, first)
+		var here: NodePath = NodePath(".")
+		_body_scroll.focus_neighbor_left = here
+		_body_scroll.focus_neighbor_right = here
 
 
 func _apply_look() -> void:
@@ -296,15 +329,78 @@ func _run_queued_fit() -> void:
 func _fit_body(view: Vector2, inner: float, pad: float, gap: float, gutter: float) -> void:
 	_title.size = Vector2(inner, _title.size.y)
 	_body.size = Vector2(inner, _body.size.y)
-	var title_h: float = _wrapped_height(_title)
-	var room: float = view.y - gutter * 2.0 - pad * 2.0 - title_h - _choices_height(inner) - gap * 2.0
+	_body.custom_minimum_size = Vector2(inner, 0.0)
 	var need: float = _wrapped_height(_body)
-	if need > room:
+	_title.theme_type_variation = UiStyle.HEADER_LARGE
+	var room: float = _body_room(view, inner, pad, gap, gutter)
+	if need > room and UiStyle.portrait_form():
+		# Upright and short of room: a smaller title gives the body lines.
+		_title.theme_type_variation = UiStyle.HEADER_SMALL
+		room = _body_room(view, inner, pad, gap, gutter)
+	var scrolls: bool = need > room
+	if scrolls:
 		var bar_width: float = _body_scroll.get_v_scroll_bar().get_combined_minimum_size().x
 		_body.custom_minimum_size = Vector2(maxf(inner - bar_width, 60.0), 0.0)
 		_body.size = Vector2(_body.custom_minimum_size.x, _body.size.y)
 		need = _wrapped_height(_body)
 	_body_scroll.custom_minimum_size = Vector2(0.0, maxf(minf(need, room), UiStyle.SIZE_TARGET))
+	_set_body_scrolls(scrolls)
+
+
+## The height left for Body once the title, the buttons, the gaps, the
+## panel's padding and the gutters have theirs.
+func _body_room(view: Vector2, inner: float, pad: float, gap: float, gutter: float) -> float:
+	var title_h: float = _wrapped_height(_title)
+	return view.y - gutter * 2.0 - pad * 2.0 - title_h - _choices_height(inner) - gap * 2.0
+
+
+## True while Body is shorter than its text: it then takes the focus (see
+## KEYBOARD in the header).
+func body_scrolls() -> bool:
+	return _body_scroll != null and _body_scroll.focus_mode != Control.FOCUS_NONE
+
+
+## Makes Body a focus stop with a focus ring while it scrolls, before the
+## three buttons in the Tab and Up/Down order, or takes it out of the order.
+func _set_body_scrolls(scrolls: bool) -> void:
+	if scrolls == body_scrolls():
+		return
+	var focused: bool = _body_scroll.has_focus()
+	_body_scroll.focus_mode = Control.FOCUS_ALL if scrolls else Control.FOCUS_NONE
+	_body_scroll.draw_focus_border = scrolls
+	_link_focus()
+	if focused and not scrolls:
+		Shell.focus_silently(buttons[0])
+
+
+## Up / Down (and Page Up / Page Down, Home / End) scroll a focused Body;
+## Up at the top and Down at the end leave it as focus moves do (the last
+## and the first button).
+func _on_body_input(event: InputEvent) -> void:
+	if not body_scrolls() or not event.is_pressed():
+		return
+	var bar: VScrollBar = _body_scroll.get_v_scroll_bar()
+	var end: int = int(maxf(bar.max_value - bar.page, 0.0))
+	var at: int = _body_scroll.scroll_vertical
+	var line: int = maxi(_body.get_line_height(), 1)
+	var page: int = maxi(int(_body_scroll.size.y) - line, line)
+	var to: int = at
+	if event.is_action(&"ui_down", true) and at < end:
+		to = at + line
+	elif event.is_action(&"ui_up", true) and at > 0:
+		to = at - line
+	elif event.is_action(&"ui_page_down", true):
+		to = at + page
+	elif event.is_action(&"ui_page_up", true):
+		to = at - page
+	elif event.is_action(&"ui_end", true):
+		to = end
+	elif event.is_action(&"ui_home", true):
+		to = 0
+	else:
+		return
+	_body_scroll.scroll_vertical = clampi(to, 0, end)
+	_body_scroll.accept_event()
 
 
 ## The height `label` needs at its current width. Not

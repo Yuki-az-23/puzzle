@@ -30,6 +30,8 @@ extends SceneTree
 ##     resized): at 390x664, 360x560, 430x740 and 768x1024 (laid out at
 ##     600x800), at font scales 0.8, 1.0 and 2.0 in both contrast modes, the
 ##     same fit checks, with the drawing stacked above the text; a flip
+##     where the note scrolls (above font scale 1.0), Down, Page Down, End,
+##     Up and Home on Continue scroll it and leave the focus there; a flip
 ##     from landscape reopens the splash with the focus on Continue
 ##     (focus_default()), and a flip back to landscape does too;
 ##   - the drawing uses only its two UiStyle tokens (text.primary,
@@ -462,6 +464,8 @@ func _test_portrait() -> void:
 				var overflow: float = (bar.max_value - bar.page) if bar != null else 0.0
 				if scale <= 1.0:
 					_check(overflow <= 0.5, "%s: no scrolling at font scale %.1f (overflow %.0f px)" % [where, scale, overflow])
+				elif overflow > 0.5:
+					await _check_scroll_keys(where, scroll, int(overflow))
 	_settings.set(&"high_contrast_mode", false)
 	await _set_setting(&"font_scale", 1.0)
 	await _navigate(&"splash")
@@ -470,6 +474,26 @@ func _test_portrait() -> void:
 	_check(not UiStyle.portrait_form(), "a 1280x720 window is the landscape form again")
 	_check(_screen_id() == &"splash" and root.gui_get_focus_owner() == _find("ContinueButton"), "after the flip back the focus is on Continue")
 	UiStyle.set_portrait_form(false)
+
+
+## A note that scrolls, by keyboard, with the focus on Continue.
+func _check_scroll_keys(where: String, scroll: ScrollContainer, end: int) -> void:
+	var button: Control = _find("ContinueButton") as Control
+	button.grab_focus()
+	scroll.scroll_vertical = 0
+	await _frames(1)
+	await _tap(&"ui_down")
+	var after_down: int = scroll.scroll_vertical
+	_check(after_down > 0, "%s: Down on Continue scrolls the note (%d)" % [where, after_down])
+	await _tap(&"ui_page_down")
+	_check(scroll.scroll_vertical > after_down or scroll.scroll_vertical == end, "%s: Page Down scrolls further (%d)" % [where, scroll.scroll_vertical])
+	await _tap(&"ui_end")
+	_check(scroll.scroll_vertical == end, "%s: End scrolls to the end (%d of %d)" % [where, scroll.scroll_vertical, end])
+	await _tap(&"ui_up")
+	_check(scroll.scroll_vertical < end, "%s: Up scrolls back" % where)
+	await _tap(&"ui_home")
+	_check(scroll.scroll_vertical == 0, "%s: Home scrolls to the top" % where)
+	_check(button.has_focus() and _screen_id() == &"splash", "%s: the keys leave the focus on Continue" % where)
 
 
 ## The fit checks of one state of the open splash. With `may_scroll`

@@ -51,7 +51,11 @@ extends Control
 ##   sideways scroll, starting at the top, not following the focus): when no
 ##   arrangement fits the height (a small phone at a large font scale, where
 ##   spec 15.25 allows a page scroll), the most compact stacked one is used
-##   and the note scrolls. Confirm continues from anywhere, as always. When
+##   and the note scrolls. Confirm continues from anywhere, as always.
+##   Continue, the only focus stop, scrolls a note that scrolls with the
+##   keys (_on_continue_input()): Up / Down a line, Page Up / Page Down a
+##   page, Home / End to the ends, so a keyboard player can read all of it
+##   before going on. When
 ##   Continue with its keycap is wider than the text column, the keycap
 ##   moves above the word (_place_key_icon()). After
 ##   a layout flip Main reopens the screen and calls focus_default()
@@ -65,6 +69,8 @@ const BlanketIllustration := preload("res://src/ui/blanket_illustration.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 
 const HEADING: String = "Best with headphones"
+## One keyboard scroll step (a line of body text at font scale 1.0).
+const BODY_LINE_PX: int = 24
 const LINES: PackedStringArray = [
 	"This game is made of sound as much as light.",
 	"Find a quiet spot. A blanket helps.",
@@ -141,6 +147,39 @@ func handle_back() -> bool:
 func focus_default() -> void:
 	if _continue_button != null:
 		Shell.focus_silently(_continue_button)
+
+
+## Up / Down, Page Up / Page Down and Home / End on Continue scroll an
+## upright note that scrolls (see LOOK AND FIT); otherwise they do nothing
+## here.
+func _on_continue_input(event: InputEvent) -> void:
+	var scroll: ScrollContainer = get_node_or_null("Scroll") as ScrollContainer
+	if scroll == null or not event.is_pressed():
+		return
+	var bar: VScrollBar = scroll.get_v_scroll_bar()
+	var end: int = int(maxf(bar.max_value - bar.page, 0.0))
+	if end <= 0:
+		return
+	var at: int = scroll.scroll_vertical
+	var line: int = maxi(UiStyle.text_px(BODY_LINE_PX), 1)
+	var page: int = maxi(int(scroll.size.y) - line, line)
+	var to: int = at
+	if event.is_action(&"ui_down", true):
+		to = at + line
+	elif event.is_action(&"ui_up", true):
+		to = at - line
+	elif event.is_action(&"ui_page_down", true):
+		to = at + page
+	elif event.is_action(&"ui_page_up", true):
+		to = at - page
+	elif event.is_action(&"ui_end", true):
+		to = end
+	elif event.is_action(&"ui_home", true):
+		to = 0
+	else:
+		return
+	scroll.scroll_vertical = clampi(to, 0, end)
+	_continue_button.accept_event()
 
 
 ## Leaves for the title screen (once; later calls do nothing).
@@ -250,6 +289,7 @@ func _build() -> void:
 	_continue_button.remove_meta(Shell.META_KIND)
 	_continue_button.theme_type_variation = UiStyle.BUTTON_PRIMARY
 	_continue_button.pressed.connect(continue_to_title)
+	_continue_button.gui_input.connect(_on_continue_input)
 	_text_column.add_child(_continue_button)
 
 
