@@ -698,6 +698,18 @@ func _test_play_data() -> void:
 	var share_help: Label = (_find("SharePlayDataRow") as Node).find_child("RowHelp", true, false) as Label
 	_check(share_help.text.contains("You kept the earlier Detailed. Pick Detailed again to add the new data.")
 		and share_help.text.ends_with("Full details: equilibrium.solorpunk.com/#privacy"), "a Detailed under terms 1 is told how to add the new data")
+	# ... and doing so works: Detailed picked again through the list itself
+	# (the popup's index_pressed, as a click or Enter does; an OptionButton
+	# without allow_reselect emits nothing for the item already chosen).
+	option = _find("SharePlayDataOption") as OptionButton
+	_check(option.selected == 3, "Detailed is the item shown (%d)" % option.selected)
+	option.get_popup().emit_signal(&"index_pressed", 3)
+	await _frames(2)
+	share_help = (_find("SharePlayDataRow") as Node).find_child("RowHelp", true, false) as Label
+	_check(_settings.get(&"share_play_data") == &"detailed" and int(_settings.get(&"play_data_terms")) == 2
+		and int(_settings.get(&"play_data_terms_seen")) == 2, "picking Detailed again stores the terms 2 (%d)" % int(_settings.get(&"play_data_terms")))
+	_check(not share_help.text.contains("You kept the earlier Detailed"), "and the help no longer says the earlier Detailed is kept")
+	_check((_find("StatusLabel") as Label).text.begins_with("Share play data: Detailed."), "the choice is reported (%s)" % (_find("StatusLabel") as Label).text)
 	_settings.set(&"share_play_data", &"anonymous")
 	_settings.set(&"play_data_terms", 2)
 	await _open_settings()

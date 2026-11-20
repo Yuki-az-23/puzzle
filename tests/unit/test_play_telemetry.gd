@@ -597,6 +597,28 @@ func test_no_link_again_after_a_delete_until_detailed_is_picked() -> void:
 	assert_eq(recorder.count(PlayTelemetry.PATH_LINK), links + 1, "picking Detailed again links")
 
 
+func test_detailed_picked_again_links_after_a_delete() -> void:
+	# Settings' Share row: Detailed picked while it is already chosen emits no
+	# setting_changed, so the row calls detailed_picked_again().
+	var settings: SettingsScript = _settings()
+	var telemetry: PlayTelemetry = _telemetry(settings)
+	var recorder: Recorder = telemetry.platform
+	recorder.token = "t".repeat(32)
+	telemetry.try_link()
+	recorder.answer(204)
+	telemetry.delete_my_data()
+	recorder.answer(204)
+	var links: int = recorder.count(PlayTelemetry.PATH_LINK)
+	assert_false(telemetry.try_link(), "declined after the delete")
+	telemetry.detailed_picked_again()
+	assert_eq(recorder.count(PlayTelemetry.PATH_LINK), links + 1, "Detailed picked again links the new id")
+	recorder.answer(204)
+	settings.set_share_play_data(PlayReport.DETAIL_ANONYMOUS)
+	var count: int = recorder.count(PlayTelemetry.PATH_LINK)
+	telemetry.detailed_picked_again()
+	assert_eq(recorder.count(PlayTelemetry.PATH_LINK), count, "below Detailed it does nothing")
+
+
 func test_delete_without_a_tester_id_or_off_the_web() -> void:
 	var settings: SettingsScript = _settings()
 	var telemetry: PlayTelemetry = _telemetry(settings)

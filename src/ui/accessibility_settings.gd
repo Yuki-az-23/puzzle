@@ -107,7 +107,10 @@ extends Control
 ##                  stored choice stores play_data_terms and
 ##                  play_data_terms_seen = PlayReport.TERMS_VERSION first
 ##                  (this row and the title's card are the only places that
-##                  store terms 2). The row's help ends with
+##                  store terms 2; the option allows picking the item already
+##                  shown, so "Pick Detailed again" works, and a Detailed
+##                  picked again tells PlayTelemetry.detailed_picked_again()).
+##                  The row's help ends with
 ##                  PlayDataConsent.LINK_TEXT; at Detailed under older terms
 ##                  it says KEPT_EARLIER_DETAILED before it.
 ##
@@ -1308,6 +1311,11 @@ func _build_progress(page: VBoxContainer) -> void:
 	for i: int in SHARE_LABELS.size():
 		_share_option.add_item(I18n.t(SHARE_LABELS[i]))
 	_portrait_option(_share_option)
+	# Picking the item already shown must reach _on_share_selected too: it is
+	# how a Detailed under older terms agrees to the new ones, and how a
+	# player relinks after Delete my play data (KEPT_EARLIER_DETAILED,
+	# DELETE_RELINK). Without it OptionButton emits nothing for that pick.
+	_share_option.allow_reselect = true
 	_share_option.item_selected.connect(_on_share_selected)
 	Shell.wire_feedback(_share_option)
 	var share_row: PanelContainer = _add_row(page, "SharePlayDataRow", I18n.t("Share play data"),
@@ -2629,15 +2637,20 @@ func _on_share_selected(index: int) -> void:
 ## title screen's question too) and reports it.
 func _store_share(index: int) -> void:
 	var settings_node: Shell.SettingsScript = Shell.settings()
+	var detailed_again: bool = settings_node != null and PlayReport.DETAIL_LEVELS[index] == PlayReport.DETAIL_DETAILED \
+			and settings_node.share_play_data == PlayReport.DETAIL_DETAILED
 	if settings_node != null:
 		settings_node.set_play_data_terms(PlayReport.TERMS_VERSION)
 		settings_node.set_play_data_terms_seen(PlayReport.TERMS_VERSION)
 		settings_node.set_share_play_data(PlayReport.DETAIL_LEVELS[index])
 		# Choosing here answers the title screen's question too.
 		settings_node.set_play_data_asked(true)
+	var driver: PlayTelemetry = _telemetry()
+	if detailed_again and driver != null:
+		# The level did not change, so no setting_changed tells the sender.
+		driver.detailed_picked_again()
 	_sync()
 	var note: String = "" if PlayTelemetry.is_web() else " " + I18n.t("Only the web version sends play data.")
-	var driver: PlayTelemetry = _telemetry()
 	if PlayTelemetry.is_web() and driver != null and driver.is_busy() \
 			and PlayReport.DETAIL_LEVELS[index] != PlayReport.DETAIL_DETAILED:
 		note = " " + I18n.t("One batch already on its way may still arrive; Delete my play data removes it.")

@@ -69,7 +69,8 @@ extends Node
 ##     answer of 2xx or 4xx counts as done; offline tries again later). After
 ##     "Delete my play data" it does not link again by itself
 ##     ("link_declined" in the queue file) until the player picks Detailed
-##     again. Turning sharing down from Detailed while this tester id is
+##     again (a change to Detailed, or Settings' Detailed picked while it is
+##     already chosen: detailed_picked_again()). Turning sharing down from Detailed while this tester id is
 ##     linked (or being linked) gives a new tester id, so later results are
 ##     not tied to the sign-up; queued attempts move to the new id.
 ##     Turning sharing up to Detailed while this tester id is not linked but
@@ -421,6 +422,20 @@ func try_link() -> bool:
 		return false
 	var body: String = JSON.stringify({"tester_id": tester, "token": token})
 	return _start(KIND_LINK, "POST", PATH_LINK, body, {"tester_id": tester})
+
+
+## Settings' Share row calls this when the player picks Detailed while it is
+## already chosen (no setting_changed comes then): the same yes to linking
+## as a change to Detailed, so a link declined by "Delete my play data" may
+## happen again. Does nothing off the web or below Detailed.
+func detailed_picked_again() -> void:
+	if not is_web() or detail() != PlayReport.DETAIL_DETAILED:
+		return
+	_ensure_loaded()
+	if _link_declined:
+		_link_declined = false
+		_save_queue()
+	try_link()
 
 
 ## "Delete my play data": empties the queue, gives a new tester id now and
