@@ -568,7 +568,9 @@ const PRIVACY_SENTENCES = [
   // Detailed, with everything the action log and the context send
   "Detailed: the level counts and the same as Results only, plus what you placed on each wave, how many particles were collected, " +
     "the chaos after each wave, and where particles were lost. It also sends everything you do on the board in each try: every operator " +
-    "you pick, place, move, turn or remove, every press the game does not accept, every pulse, hint, rewind, restart and tutorial step, " +
+    "you pick, let go of, place, move, turn or remove, every press on the board that does nothing, every press the game does not " +
+    "accept, every pulse, hint, rewind, restart and tutorial step, each hint you close, each replay you skip, each time you show " +
+    "or hide your mistakes, each time you open Settings, and each change of language or of upright or landscape, " +
     "in order, with the time of each to the half second and whether you used touch, a mouse or keys. And the game's language, upright " +
     "or landscape, whether the small layout is used, text size, whether the device is touch only, reduced motion, the timer setting, " +
     "whether the tutorial was opened, and how long you planned each wave and watched its replay. If you leave a level for the menu " +
@@ -603,6 +605,50 @@ test("privacy: 16 and over, 3 months, public totals, who holds it, the right to 
   expect(text).not.toContain("No ads and no tracking scripts.");
   // the earlier Detailed paragraph ended after "where particles were lost."; it is not kept as a second paragraph
   expect(text.match(/Detailed: the level counts/g)).toHaveLength(1);
+});
+
+// Each kind of the game's action log (src/systems/action_log.gd, KINDS), and
+// the words of the Privacy page's Detailed paragraph that name it. A new kind
+// in the game fails this test until the page names it too.
+const ACTION_KIND_WORDS: Record<string, string> = {
+  plan: "every pulse", // a wave's planning starts: the waves are already named by the pulses
+  select: "every operator you pick",
+  pick: "every operator you pick",
+  clear: "let go of",
+  place: "place,",
+  move: "move,",
+  rotate: "turn or remove",
+  remove: "turn or remove",
+  refuse: "every press the game does not accept",
+  press: "every press on the board that does nothing",
+  pulse: "every pulse",
+  skip: "each replay you skip",
+  hint: "hint, rewind",
+  hint_close: "each hint you close",
+  rewind: "rewind, restart",
+  rewind_refuse: "every press the game does not accept",
+  restart: "restart and tutorial step",
+  tut_open: "tutorial step",
+  tut_step: "tutorial step",
+  tut_close: "tutorial step",
+  marks: "each time you show or hide your mistakes",
+  lang: "each change of language",
+  flip: "of upright or landscape",
+  leave: "each time you open Settings",
+};
+
+test("privacy: the Detailed paragraph names every kind of the game's action log", () => {
+  const gd = readFileSync(fileURLToPath(new URL("../../../src/systems/action_log.gd", import.meta.url)), "utf8");
+  const m = /const KINDS: Array\[String\] = \[([\s\S]*?)\]/.exec(gd);
+  expect(m, "KINDS in action_log.gd").not.toBeNull();
+  const kinds = [...m![1].matchAll(/"([a-z_]+)"/g)].map((k) => k[1]);
+  expect(kinds.length).toBeGreaterThan(20);
+  expect(Object.keys(ACTION_KIND_WORDS).sort()).toEqual([...kinds].sort());
+  const detailed = sectionText("privacy").match(/Detailed: the level counts[^]*?Closing the tab sends nothing\./);
+  expect(detailed).not.toBeNull();
+  for (const kind of kinds) expect(detailed![0], kind).toContain(ACTION_KIND_WORDS[kind]);
+  // leaving for the menu has its own sentence
+  expect(detailed![0]).toContain("If you leave a level for the menu before it ends, that try is sent too");
 });
 
 test("privacy: the totals links point at /api/public/totals.csv and .json", () => {
