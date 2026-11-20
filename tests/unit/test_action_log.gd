@@ -4,10 +4,13 @@ extends "res://tests/test_base.gd"
 ## each event, the 2,000 limit, what a rewind and a restart keep, the
 ## questions about the tutorial and the player's own actions, to_data() and a
 ## restore() that reads anything, the tables against the server's schema
-## (services/equilibrium-api/src/schemas.js), and the input kind of an event.
+## (services/equilibrium-api/src/schemas.js: every kind's keys, words and
+## ranges, and the context's), the Detailed texts against KINDS, and the
+## input kind of an event.
 
 const ActionLog := preload("res://src/systems/action_log.gd")
 const I18n := preload("res://src/systems/i18n.gd")
+const PlayReport := preload("res://src/systems/play_report.gd")
 const PlayDataConsent := preload("res://src/ui/play_data_consent.gd")
 const GridManager := preload("res://src/grid/grid_manager.gd")
 
@@ -405,35 +408,193 @@ func test_every_kind_has_a_shape_and_tables_match_the_spec() -> void:
 ## The server's schema is the other half of the contract: its lists must be
 ## the game's lists, word for word.
 func test_tables_match_the_servers_schema() -> void:
-	var path: String = "res://services/equilibrium-api/src/schemas.js"
-	var text: String = FileAccess.get_file_as_string(path)
+	var text: String = _schema_text()
 	assert_false(text.is_empty(), "the schema can be read")
 	var lists: Dictionary = {
 		"VIAS": ActionLog.VIAS, "WHYS": ActionLog.WHYS, "REWIND_WHYS": ActionLog.REWIND_WHYS,
 		"ONS": ActionLog.ONS, "LANGS": ActionLog.LANGS, "FORMS": ActionLog.FORMS,
 	}
 	for name: String in lists:
-		var found: RegExMatch = RegEx.create_from_string("export const %s = \\[([^\\]]*)\\]" % name).search(text)
-		assert_not_null(found, name)
-		if found == null:
-			continue
-		var words: Array = []
-		for word: RegExMatch in RegEx.create_from_string("\"([a-z_]+)\"").search_all(found.get_string(1)):
-			words.append(word.get_string(1))
-		assert_eq(words, lists[name], name)
+		assert_eq(_schema_list(text, name), lists[name], name)
 	# The kinds, in the order of the schema's EVENT_KEYS block.
-	var block: RegExMatch = RegEx.create_from_string("(?s)const EVENT_KEYS = \\{(.*?)\\n\\};").search(text)
-	assert_not_null(block, "EVENT_KEYS")
-	if block == null:
-		return
-	var kinds: Array = []
-	for line: RegExMatch in RegEx.create_from_string("(?m)^  ([a-z_]+): \\{").search_all(block.get_string(1)):
-		kinds.append(line.get_string(1))
-	var sorted_kinds: Array = kinds.duplicate()
+	var sorted_kinds: Array = _schema_shapes(text).keys()
 	sorted_kinds.sort()
 	var own: Array = ActionLog.KINDS.duplicate()
 	own.sort()
 	assert_eq(sorted_kinds, own)
+
+
+## Each server event is strict: a key, a word or a range that only one side
+## has makes the server answer 400, and the game then drops the attempt. So
+## every kind's keys (in order), each key's check, its words, its range and
+## whether it may be left out are compared with ActionLog.SHAPES.
+func test_every_kind_has_the_servers_keys_words_and_ranges() -> void:
+	var text: String = _schema_text()
+	var theirs: Dictionary = _schema_shapes(text)
+	assert_eq(theirs.size(), ActionLog.SHAPES.size(), "as many kinds")
+	for kind: String in ActionLog.SHAPES:
+		assert_true(theirs.has(kind), "the schema has \"%s\"" % kind)
+		if not theirs.has(kind):
+			continue
+		var ours: Dictionary = {}
+		var shape: Dictionary = ActionLog.SHAPES[kind]
+		for key: String in shape:
+			ours[key] = _own_check(shape[key])
+		assert_eq((theirs[kind] as Dictionary).keys(), ours.keys(), "%s: the same keys, in the same order" % kind)
+		for key: String in ours:
+			assert_eq((theirs[kind] as Dictionary).get(key), ours[key], "%s.%s" % [kind, key])
+	# What every event carries: t, w and via.
+	var own_keys: RegExMatch = RegEx.create_from_string("t: z\\.number\\(\\)\\.min\\(0\\)\\.max\\((\\d+)\\)").search(text)
+	assert_not_null(own_keys, "t")
+	if own_keys != null:
+		assert_eq(float(own_keys.get_string(1)), ActionLog.MAX_SECONDS, "t ends at the same second")
+	assert_true(text.contains("Number.isInteger(t * 2)"), "t is in half seconds")
+	assert_eq(ActionLog.TIME_STEP, 0.5)
+	assert_true(text.contains("w: int(0, %d)," % ActionLog.MAX_WAVE), "w has the same range")
+	assert_true(text.contains("via: z.enum(VIAS).optional(),"), "via is one of VIAS, or left out")
+	assert_true(text.contains("export const MAX_EVENTS = %d;" % ActionLog.MAX_EVENTS), "the same most events")
+	assert_true(text.contains("export const MAX_EVENTS_BYTES = %d;" % PlayReport.EVENTS_MAX_BYTES), "the same most bytes")
+
+
+## The context of an attempt (PlayReport.context()) against the server's.
+func test_the_context_has_the_servers_keys_and_words() -> void:
+	var text: String = _schema_text()
+	var block: RegExMatch = RegEx.create_from_string("(?s)const context = z\\s*\\.object\\(\\{(.*?)\\}\\)\\s*\\.strict\\(\\)").search(text)
+	assert_not_null(block, "context")
+	if block == null:
+		return
+	var theirs: Dictionary = _parse_keys(text, block.get_string(1))
+	var sample: Dictionary = PlayReport.context({"lang": "en", "form": "landscape", "compact": false, "font_scale": 1.0,
+		"touch_only": false, "reduced_motion": false, "timer": "standard", "tutorial": "none"})
+	assert_eq(theirs.keys(), sample.keys(), "the same keys, in the same order")
+	assert_eq(theirs.get("lang"), {"is": "word", "of": ActionLog.LANGS})
+	assert_eq(theirs.get("form"), {"is": "word", "of": ActionLog.FORMS})
+	assert_eq(theirs.get("timer"), {"is": "word", "of": PlayReport.CONTEXT_TIMERS})
+	assert_eq(theirs.get("tutorial"), {"is": "word", "of": PlayReport.CONTEXT_TUTORIALS})
+	for key: String in ["compact", "touch_only", "reduced_motion"]:
+		assert_eq(theirs.get(key), {"is": "bool"}, key)
+	assert_eq(theirs.get("font_scale"), {"is": "number", "min": PlayReport.FONT_SCALE_LOW, "max": PlayReport.FONT_SCALE_HIGH})
+
+
+func _schema_text() -> String:
+	return FileAccess.get_file_as_string("res://services/equilibrium-api/src/schemas.js")
+
+
+## The words of the schema's exported list `name`.
+func _schema_list(text: String, name: String) -> Array:
+	var found: RegExMatch = RegEx.create_from_string("export const %s = \\[([^\\]]*)\\]" % name).search(text)
+	assert_not_null(found, name)
+	return _words(found.get_string(1)) if found != null else []
+
+
+func _words(inside: String) -> Array:
+	var words: Array = []
+	for word: RegExMatch in RegEx.create_from_string("\"([a-z_]+)\"").search_all(inside):
+		words.append(word.get_string(1))
+	return words
+
+
+## The schema's EVENT_KEYS as {kind: {key: check}}, each check in the form of
+## _own_check().
+func _schema_shapes(text: String) -> Dictionary:
+	var block: RegExMatch = RegEx.create_from_string("(?s)const EVENT_KEYS = \\{(.*?)\\n\\};").search(text)
+	assert_not_null(block, "EVENT_KEYS")
+	var shapes: Dictionary = {}
+	if block == null:
+		return shapes
+	for kind: RegExMatch in RegEx.create_from_string("(?s)\\n  ([a-z_]+): \\{(.*?)\\},(?=\\n  [a-z_]+: \\{|$)").search_all(block.get_string(1) + "\n"):
+		shapes[kind.get_string(1)] = _parse_keys(text, kind.get_string(2))
+	return shapes
+
+
+## The `key: check, ...` entries of one object literal of the schema.
+func _parse_keys(text: String, inside: String) -> Dictionary:
+	var keys: Dictionary = {}
+	var depth: int = 0
+	var part: String = ""
+	var parts: PackedStringArray = PackedStringArray()
+	for i: int in inside.length():
+		var c: String = inside[i]
+		if c in "([{":
+			depth += 1
+		elif c in ")]}":
+			depth -= 1
+		if c == "," and depth == 0:
+			parts.append(part)
+			part = ""
+		else:
+			part += c
+	parts.append(part)
+	for entry: String in parts:
+		var item: String = entry.strip_edges()
+		if item.is_empty():
+			continue
+		var colon: int = item.find(":")
+		# `op` alone is `op: op`.
+		var key: String = item if colon < 0 else item.substr(0, colon).strip_edges()
+		var check: String = item if colon < 0 else item.substr(colon + 1).strip_edges()
+		keys[key] = _their_check(text, check)
+	return keys
+
+
+## One check of the schema (`z.enum([...])`, `int(0, 5)`, `cell.optional()`,
+## ...) in the form of _own_check(); {"is": "?"} for one this test cannot read.
+func _their_check(text: String, check: String) -> Dictionary:
+	var out: Dictionary = {}
+	var core: String = check
+	if core.ends_with(".optional()"):
+		core = core.trim_suffix(".optional()")
+		out["optional"] = true
+	var whole: RegExMatch = RegEx.create_from_string("^int\\((-?\\d+), (-?\\d+)\\)$").search(core)
+	var words: RegExMatch = RegEx.create_from_string("^z\\.enum\\(\\[(.*)\\]\\)$").search(core)
+	var named: RegExMatch = RegEx.create_from_string("^z\\.enum\\(([A-Z_]+)\\)$").search(core)
+	var number: RegExMatch = RegEx.create_from_string("^z\\.number\\(\\)\\.min\\(([0-9.]+)\\)\\.max\\(([0-9.]+)\\)$").search(core)
+	if core == "op" or core == "dir":
+		var alias: RegExMatch = RegEx.create_from_string("(?m)^const %s = (.*);$" % core).search(text)
+		assert_not_null(alias, core)
+		out.merge(_their_check(text, alias.get_string(1)) if alias != null else {"is": "?"})
+	elif core == "cell":
+		var tuple: RegExMatch = RegEx.create_from_string("(?m)^const cell = z\\.tuple\\(\\[int\\(-(\\d+), (\\d+)\\), int\\(-(\\d+), (\\d+)\\)\\]\\);$").search(text)
+		assert_not_null(tuple, "cell")
+		out["is"] = "cell"
+		if tuple != null:
+			for group: int in [1, 2, 3, 4]:
+				assert_eq(int(tuple.get_string(group)), ActionLog.CELL_LIMIT, "a cell coordinate's range")
+	elif core == "z.boolean()":
+		out["is"] = "bool"
+	elif whole != null:
+		out["is"] = "int"
+		out["min"] = int(whole.get_string(1))
+		out["max"] = int(whole.get_string(2))
+	elif words != null:
+		out["is"] = "word"
+		out["of"] = _words(words.get_string(1))
+	elif named != null:
+		out["is"] = "word"
+		out["of"] = _schema_list(text, named.get_string(1))
+	elif number != null:
+		out["is"] = "number"
+		out["min"] = float(number.get_string(1))
+		out["max"] = float(number.get_string(2))
+	else:
+		out["is"] = "?"
+		out["text"] = check
+	return out
+
+
+## One check of ActionLog.SHAPES as plain data: {"is", then "of" (the words,
+## an untyped Array), or "min" and "max"; "optional": true when it is}.
+func _own_check(check: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	if bool(check.get("optional", false)):
+		out["optional"] = true
+	out["is"] = check["is"]
+	if check.has("of"):
+		out["of"] = Array(check["of"])
+	if check.has("min"):
+		out["min"] = int(check["min"])
+		out["max"] = int(check["max"])
+	return out
 
 
 func test_every_refusal_code_is_in_the_log_table() -> void:

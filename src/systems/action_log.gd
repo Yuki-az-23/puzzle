@@ -59,8 +59,12 @@ extends RefCounted
 ## A cell is [x, y] (cell()); an operator is its internal id ("adder", ...).
 ## There is no free text anywhere: every word is one of a fixed list, every
 ## number is bounded. The lists are the server's, word for word
-## (services/equilibrium-api/src/schemas.js; tests/unit/test_action_log.gd
-## compares them), so a new kind, word or key goes into both together.
+## (services/equilibrium-api/src/schemas.js). tests/unit/test_action_log.gd
+## reads that file and compares every kind's keys and their order, each
+## key's words, range and whether it may be left out, and the limits of t,
+## w, a cell and the number of events; so a new kind, word or key goes into
+## both together, or that test fails. (The server refuses an event it does
+## not know, and the game then drops the whole attempt.)
 ##
 ## STRICT. add() and clean_event() refuse an unknown kind, a missing key, a
 ## key the kind does not have, a word outside its list and a number outside
