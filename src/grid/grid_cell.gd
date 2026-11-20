@@ -163,7 +163,10 @@ func describe_role() -> String:
 			return " ".join(sentences)
 		GameTypes.CellKind.COLLECTOR:
 			var sentences: PackedStringArray = PackedStringArray()
-			sentences.append(I18n.t("Collects %s particles.") % accepts_text())
+			if _accepts_any():
+				sentences.append(I18n.t("Collects particles of any type."))
+			else:
+				sentences.append(I18n.t("Collects %s particles.") % accepts_text())
 			if required <= 0:
 				sentences.append(I18n.t("No density required: %d delivered.") % delivered)
 			elif delivered >= required:

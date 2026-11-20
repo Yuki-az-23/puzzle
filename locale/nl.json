@@ -1,7 +1,7 @@
 {
 	"_status": "draft: machine translation, not yet checked by a native speaker",
 	"_language": "Dutch",
-	"_notes": "Informal 'je'. The story names are proper names and are never translated, in any language: Amplitude, Frequency, Resonance, Decay (the four particles) and Emitter(s), Observer(s), Barrier(s) (the board pieces), like Kin, Tide, Echo, Prism, Basis, Overlord and Equilibrium. A particle phrase (e.g. 'Amplitude circle', one key per type) keeps the name and translates only the shape word. World headings (Hum, Surge, Feedback, Undertow, Stillness) are translated. The colour names red, blue, green, yellow and the words source, collector and wall are no longer in player text. Each particle phrase is written as 'Amplitude (cirkel)': the name, then the shape in brackets.",
+	"_notes": "Informal 'je'. The story names are proper names and are never translated, in any language: Amplitude, Frequency, Resonance, Decay (the four particles) and Emitter(s), Observer(s), Barrier(s) (the board pieces), like Kin, Tide, Echo, Prism, Basis, Overlord and Equilibrium. A particle phrase (e.g. 'Amplitude circle', one key per type) keeps the name and translates only the shape word. World headings (Hum, Surge, Feedback, Undertow, Stillness) are translated. The colour names red, blue, green, yellow and the words source, collector and wall are no longer in player text. Each particle phrase is written as 'Amplitude (cirkel)': the name, then the shape in brackets. The content note renders \"grief\" as everyday sorrow, never as mourning a death (spec A.11 rule 1), and \"guilt\" as the feeling of guilt, never as debt or blame.",
 	"_glossary": {
 		"pulse (noun / verb)": "puls / pulsen",
 		"wave": "golf",
@@ -97,7 +97,8 @@
 		"Boss": "Eindbaas",
 		"score / points": "score / punten",
 		"never translated": "Kin, Tide, Echo, Prism, Basis, Overlord, Equilibrium, Amplitude, Frequency, Resonance, Decay, Emitter(s), Observer(s), Barrier(s)",
-		"type (of particle)": "type (het type, elk type, een ander type; plural types), never 'soort': one word for a particle type in level and script texts"
+		"type (of particle)": "type (het type, elk type, een ander type; plural types), never 'soort': one word for a particle type in level and script texts",
+		"Surge (world 2)": "Opwelling (a surge of feeling); never 'golf', the wave term"
 	},
 	"row %d, column %d": "rij %d, kolom %d",
 	"Empty cell": "Leeg vak",
@@ -109,6 +110,7 @@
 	"Emits nothing on the next wave.": "Zendt niets uit in de volgende golf.",
 	"Particles pass over it. No operator can be placed here.": "Deeltjes gaan eroverheen. Hier kun je geen operator plaatsen.",
 	"Collects %s particles.": "Verzamelt deeltjes: %s.",
+	"Collects particles of any type.": "Verzamelt deeltjes van elk type.",
 	"No density required: %d delivered.": "Geen dichtheid nodig: %d geleverd.",
 	"Done: %d of %d density delivered.": "Klaar: %d van %d dichtheid geleverd.",
 	"Needs %d density in total: %d delivered, %d to go.": "Heeft in totaal %d dichtheid nodig: %d geleverd, nog %d te gaan.",
@@ -265,7 +267,7 @@
 	"This game is made of sound as much as light.": "Dit spel bestaat net zo goed uit geluid als uit licht.",
 	"Find a quiet spot. A blanket helps.": "Zoek een rustig plekje. Een dekentje helpt.",
 	"Take your time. You can rest whenever you like.": "Neem je tijd. Je kunt rusten wanneer je maar wilt.",
-	"This game gently touches on grief and guilt.": "Dit spel raakt zachtjes aan verdriet en schuld.",
+	"This game gently touches on grief and guilt.": "Dit spel raakt zachtjes aan verdriet en schuldgevoel.",
 	"%s. %s. %s %s: %s %s (splash: signature, heading, lines, picture, its description, how to go on)": "%s. %s. %s %s: %s %s",
 	"Best with headphones": "Het best met koptelefoon",
 	"Drawing": "Tekening",
@@ -1184,7 +1186,7 @@
 	"Pressure": "Druk",
 	"Meet the gauge: every particle that enters the grid pushes chaos up, and every particle you lose pushes it higher still. The Tide brings it back down: finish the last turn with chaos inside the Equilibrium zone. The two ends of the gauge lose the level at once: Overlord at the top, where chaos rules, and Basis at the bottom, where the board is all order.": "Maak kennis met de meter: elk deeltje dat het rooster in komt, duwt de chaos omhoog, en elk deeltje dat je verliest, duwt hem nog hoger. De Tide brengt hem weer omlaag: eindig de laatste beurt met de chaos binnen de Equilibrium-zone. De twee uiteinden van de meter kosten je meteen het level: Overlord bovenaan, waar de chaos heerst, en Basis onderaan, waar het bord één en al orde is.",
 	"A Kin turns everything that reaches it, junk included: use that to steer Frequency particles into the Tide. When the gauge runs hot, catching every Frequency particle is worth more than refining the Amplitude particles.": "Een Kin draait alles wat hem bereikt, ook rommel: gebruik dat om Frequency-deeltjes naar de Tide te sturen. Loopt de meter warm, dan is elk Frequency-deeltje vangen meer waard dan de Amplitude-deeltjes verfijnen.",
-	"End the [chaos:gauge] | in the [good:Equilibrium zone]": "Eindig de [chaos:meter] | in de [good:Equilibrium-zone]",
+	"End the [chaos:gauge] | in the [good:Equilibrium zone]": "Eindig met de [chaos:meter] | in de [good:Equilibrium-zone]",
 	"Lost particles | push [chaos:chaos] up": "Verloren deeltjes | duwen de [chaos:chaos] omhoog",
 	"The [subtractor:Tide] | brings it back down": "De [subtractor:Tide] | brengt hem weer omlaag",
 	"A [adder:Kin] can steer | [blue:junk] into it": "Een [adder:Kin] kan | [blue:rommel] erheen sturen",
@@ -1384,7 +1386,7 @@
 	"Sends the level counts, plus each level's result (win or which loss, stars, score, chaos, particles lost), waves played, tries, hints, rewinds, times, when you finished, the game version and your browser type, under a random tester number. The server also keeps when that number first and last sent data. Never linked to a sign-up, not even if you pick Detailed later.": "Verstuurt de levelaantallen, plus de uitkomst van elk level (gewonnen of welk verlies, sterren, score, chaos, verloren deeltjes), gespeelde golven, pogingen, hints, terugspoelingen, tijden, wanneer je klaar was, de spelversie en je type browser, onder een willekeurig testernummer. De server bewaart ook wanneer dat nummer voor het eerst en het laatst data stuurde. Nooit gekoppeld aan een aanmelding, ook niet als je later Uitgebreid kiest.",
 	"Sends the level counts and the same as results only, plus which operators you placed, where and facing which way, on each wave, and what each wave collected and lost. Linked to your sign-up if you signed up on our site in this browser.": "Verstuurt de levelaantallen en hetzelfde als Alleen resultaten, plus welke operators je in elke golf plaatste, waar en in welke richting, en wat elke golf verzamelde en verloor. Gekoppeld aan je aanmelding als je je in deze browser op onze site hebt aangemeld.",
 	"Hum": "Gezoem",
-	"Surge": "Golf",
+	"Surge": "Opwelling",
 	"Feedback": "Terugkoppeling",
 	"Undertow": "Onderstroom",
 	"Stillness": "Stilte",

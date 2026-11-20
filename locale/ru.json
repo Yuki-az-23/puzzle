@@ -1,7 +1,7 @@
 {
 	"_status": "draft: machine translation, not yet checked by a native speaker",
 	"_language": "Russian",
-	"_notes": "The story names are proper names and are never translated, in any language: Amplitude, Frequency, Resonance, Decay (the four particles) and Emitter(s), Observer(s), Barrier(s) (the board pieces), like Kin, Tide, Echo, Prism, Basis, Overlord and Equilibrium. A particle phrase (e.g. 'Amplitude circle', one key per type) keeps the name and translates only the shape word. World headings (Hum, Surge, Feedback, Undertow, Stillness) are translated. The colour names red, blue, green, yellow and the words source, collector and wall are no longer in player text. Each particle phrase puts the shape noun first, lower case: 'круг Amplitude'.",
+	"_notes": "The story names are proper names and are never translated, in any language: Amplitude, Frequency, Resonance, Decay (the four particles) and Emitter(s), Observer(s), Barrier(s) (the board pieces), like Kin, Tide, Echo, Prism, Basis, Overlord and Equilibrium. A particle phrase (e.g. 'Amplitude circle', one key per type) keeps the name and translates only the shape word. World headings (Hum, Surge, Feedback, Undertow, Stillness) are translated. The colour names red, blue, green, yellow and the words source, collector and wall are no longer in player text. Each particle phrase puts the shape noun first, lower case: 'круг Amplitude'. The content note renders \"grief\" as everyday sorrow, never as mourning a death (spec A.11 rule 1), and \"guilt\" as the feeling of guilt, never as debt or blame.",
 	"_glossary": {
 		"pulse": "импульс",
 		"wave": "волна",
@@ -87,6 +87,7 @@
 	"Emits nothing on the next wave.": "В следующей волне ничего не выпускает.",
 	"Particles pass over it. No operator can be placed here.": "Частицы проходят над ним. Оператор сюда поставить нельзя.",
 	"Collects %s particles.": "Принимает частицы: %s.",
+	"Collects particles of any type.": "Принимает частицы любого типа.",
 	"No density required: %d delivered.": "Плотность не требуется: доставлено %d.",
 	"Done: %d of %d density delivered.": "Готово: доставлено %d из %d плотности.",
 	"Needs %d density in total: %d delivered, %d to go.": "Нужна плотность %d: доставлено %d, осталось %d.",
@@ -250,7 +251,7 @@
 	"This game is made of sound as much as light.": "Эта игра сделана из звука не меньше, чем из света.",
 	"Find a quiet spot. A blanket helps.": "Найдите тихое место. С пледом уютнее.",
 	"Take your time. You can rest whenever you like.": "Не торопитесь. Отдохнуть можно в любой момент.",
-	"This game gently touches on grief and guilt.": "Эта игра мягко касается горя и вины.",
+	"This game gently touches on grief and guilt.": "Эта игра бережно касается горя и чувства вины.",
 	"%s. %s. %s %s: %s %s (splash: signature, heading, lines, picture, its description, how to go on)": "%s. %s. %s %s: %s %s",
 	"Best with headphones": "Лучше в наушниках",
 	"Drawing": "Рисунок",

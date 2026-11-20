@@ -1,7 +1,7 @@
 {
 	"_status": "draft: machine translation, not yet checked by a native speaker",
 	"_language": "Romansh",
-	"_notes": "Rumantsch Grischun, informal 'ti'. The story names are proper names and are never translated, in any language: Amplitude, Frequency, Resonance, Decay (the four particles) and Emitter(s), Observer(s), Barrier(s) (the board pieces), like Kin, Tide, Echo, Prism, Basis, Overlord and Equilibrium. A particle phrase (e.g. 'Amplitude circle', one key per type) keeps the name and translates only the shape word. World headings (Hum, Surge, Feedback, Undertow, Stillness) are translated. The colour names red, blue, green, yellow and the words source, collector and wall are no longer in player text. Each particle phrase puts the shape first, as Romansh does: 'Circul Amplitude'.",
+	"_notes": "Rumantsch Grischun, informal 'ti'. The story names are proper names and are never translated, in any language: Amplitude, Frequency, Resonance, Decay (the four particles) and Emitter(s), Observer(s), Barrier(s) (the board pieces), like Kin, Tide, Echo, Prism, Basis, Overlord and Equilibrium. A particle phrase (e.g. 'Amplitude circle', one key per type) keeps the name and translates only the shape word. World headings (Hum, Surge, Feedback, Undertow, Stillness) are translated. The colour names red, blue, green, yellow and the words source, collector and wall are no longer in player text. Each particle phrase puts the shape first, as Romansh does: 'Circul Amplitude'. The content note renders \"grief\" as everyday sorrow, never as mourning a death (spec A.11 rule 1), and \"guilt\" as the feeling of guilt, never as debt or blame. Native check needed: 'led' for grief in the content note (the alternative is 'cordoli'), 'sentiment da culpa' for the feeling of guilt, and the world heading 'Auzada' for Surge.",
 	"_glossary": {
 		"pulse": "puls (m)",
 		"auto-pulse": "auto-puls",
@@ -112,7 +112,8 @@
 		"halve": "dimezzar",
 		"any type": "tut ils tips",
 		"never translated": "Kin, Tide, Echo, Prism, Basis, Overlord, Equilibrium, Amplitude, Frequency, Resonance, Decay, Emitter(s), Observer(s), Barrier(s)",
-		"zone (Equilibrium zone)": "zona (f)"
+		"zone (Equilibrium zone)": "zona (f)",
+		"Surge (world 2)": "Auzada (a rise, from 'auzar'); not 'onda' (Italian; 'aunt' in Romansh), not 'unda' (the wave term). Needs a native / Pledari Grond check"
 	},
 	"row %d, column %d": "lingia %d, colonna %d",
 	"Empty cell": "Cella vida",
@@ -124,6 +125,7 @@
 	"Emits nothing on the next wave.": "N'emetta nagut en la proxima unda.",
 	"Particles pass over it. No operator can be placed here.": "Las particlas passan sur ella. Qua na po nagin operatur vegnir plazzà.",
 	"Collects %s particles.": "Rimna particlas: %s.",
+	"Collects particles of any type.": "Rimna particlas da mintga tip.",
 	"No density required: %d delivered.": "Nagina densitad necessaria: %d furnì.",
 	"Done: %d of %d density delivered.": "Fatg: %d da %d densitad furnì.",
 	"Needs %d density in total: %d delivered, %d to go.": "Basegna %d densitad en total: %d furnì, anc %d.",
@@ -280,7 +282,7 @@
 	"This game is made of sound as much as light.": "Quest gieu è fatg da tun tant sco da glisch.",
 	"Find a quiet spot. A blanket helps.": "Tschertga in lieu quiet. Ina cuverta gida.",
 	"Take your time. You can rest whenever you like.": "Prenda temp. Ti pos pausar cura che ti vuls.",
-	"This game gently touches on grief and guilt.": "Quest gieu tutga cun delicatezza il led e la culpa.",
+	"This game gently touches on grief and guilt.": "Quest gieu tutga cun delicatezza il led ed il sentiment da culpa.",
 	"%s. %s. %s %s: %s %s (splash: signature, heading, lines, picture, its description, how to go on)": "%s. %s. %s %s: %s %s",
 	"Best with headphones": "Il meglier cun auditivs",
 	"Drawing": "Dissegn",
@@ -1399,7 +1401,7 @@
 	"Sends the level counts, plus each level's result (win or which loss, stars, score, chaos, particles lost), waves played, tries, hints, rewinds, times, when you finished, the game version and your browser type, under a random tester number. The server also keeps when that number first and last sent data. Never linked to a sign-up, not even if you pick Detailed later.": "Trametta las dumbraziuns da nivels, plus il resultat da mintga nivel (victoria u tge sconfitta, stailas, puncts, caos, particlas persas), undas giugadas, emprovs, cussegls, turnadas enavos, temps, cura che ti has terminà, la versiun dal gieu ed il tip da tes navigatur, sut in numer da tester casual. Il server tegna er endament cura che quel numer ha tramess datas l'emprima e l'ultima giada. Mai collià cun ina inscripziun, gnanc sche ti tschernas pli tard Detaglià.",
 	"Sends the level counts and the same as results only, plus which operators you placed, where and facing which way, on each wave, and what each wave collected and lost. Linked to your sign-up if you signed up on our site in this browser.": "Trametta las dumbraziuns da nivels ed il medem sco Mo resultats, plus tge operaturs che ti has plazzà, nua ed en tge direcziun, en mintga unda, e tge che mintga unda ha rimnà e pers. Collià cun tia inscripziun, sche ti t'has inscrit sin nossa pagina en quest navigatur.",
 	"Hum": "Murmur",
-	"Surge": "Onda",
+	"Surge": "Auzada",
 	"Feedback": "Feedback",
 	"Undertow": "Sutcurrent",
 	"Stillness": "Quietezza",

@@ -359,4 +359,5 @@ func test_cell_roles() -> void:
 	var any: Array[int] = [0, 1, 2, 3]
 	cell.set_collector(1, any, 2)
 	assert_false(cell.describe_role().contains("another type"), "any type: nothing is rejected")
+	assert_true(cell.describe_role().begins_with("Collects particles of any type."), cell.describe_role())
 	cell.free()
