@@ -20,6 +20,8 @@ Paths are as the service sees them. The public URL adds `/api` in front, except 
 | `DELETE /testers/:tester_id` | edge secret | 204. Deletes the tester, its attempts, their turns and their action rows ("Delete my play data"), and remembers the id as deleted |
 | `POST /events/attempt` | edge secret | a batch of 1 to 20 attempts; 200 `{accepted: n}` (n = new attempts stored) |
 | `POST /events/count` | edge secret | one anonymous finished level `{level, outcome, stars, first_win, build}` (no other keys); 204. Adds 1 to the day's row in `level_counts`; stores no tester id and no address |
+| `GET /public/totals.json` | edge secret | `{license: "CC0-1.0", columns: {name: description}, rows: [...]}`: the public totals (see "Retention and the public totals"). `Cache-Control: public, max-age=86400` |
+| `GET /public/totals.csv` | edge secret | the same rows as CSV, with the same cache header |
 | `GET /admin/testers` | admin bearer, Railway domain only | progress per tester |
 | `GET /admin/levels` | admin bearer, Railway domain only | funnel per level (always 25 rows) |
 | `GET /admin/counts` | admin bearer, Railway domain only | anonymous counts per level (always 25 rows); optional `?build=`, `?from=YYYY-MM-DD`, `?to=YYYY-MM-DD` (UTC days) |
@@ -56,7 +58,7 @@ The request shapes are in `src/schemas.js`; they follow the shared contract betw
 
 ## Tables
 
-The schema is in `migrations/` (`001_init.sql` to `004_attempt_actions.sql`). Migrations run on every start: each file that is not yet listed in `schema_migrations` runs inside a transaction. The files also use `IF NOT EXISTS`, so running one twice is harmless.
+The schema is in `migrations/` (`001_init.sql` to `005_public_totals.sql`). Migrations run on every start: each file that is not yet listed in `schema_migrations` runs inside a transaction. The files also use `IF NOT EXISTS`, so running one twice is harmless.
 
 - `signups`: contact, device, reader / motion / colour answers, `token_hash`, the linked `tester_id`.
 - `testers`: one row per game install (a random id the game keeps), first and last seen, platform, browser family (never the full user agent), the linked `signup_id`.
@@ -64,6 +66,34 @@ The schema is in `migrations/` (`001_init.sql` to `004_attempt_actions.sql`). Mi
 - `attempt_turns`: one row per wave of a detailed attempt: `layout` and `losses` as JSON, collected, lost, `chaos_after`.
 - `attempt_actions`: one row per detailed attempt that sent any of `events`, `context`, `waves` or `dropped`, each as JSON; a key that was not sent is null.
 - `deleted_testers`: the SHA-256 of each deleted tester id (never the id) and when it was deleted.
+- `public_totals`: one row per month, level, build, language, input kind and screen form: counts and sums as JSON (`n`). No tester id, no attempt id, no time finer than the month. Published as it is, never deleted.
+- `totals_months`: the months that were summed, and when.
+
+## Retention and the public totals
+
+Play data under a tester id lives 3 months (spec 15.28, sections 4.3 and 4.6). Before it is deleted, the part that players agreed to publish is added to anonymous totals. The code is `src/retention.js`; it runs inside this service (once at start, then every 24 hours), so there is no extra service and no extra database.
+
+**The switch.** The job does nothing until `RETENTION_START` is set to a day (`YYYY-MM-DD`, read as UTC midnight). Without it no row is summed and no row is deleted; the start log says `retention is off: RETENTION_START is not set`. Set it on the day the game's new consent text and the site's Privacy text go live, not before, then restart the service. A value that is not a real day written that way also leaves the job off, and the log says so.
+
+With the switch set, each run does two steps, each in its own transaction:
+
+1. **Totals first.** Every UTC calendar month of `attempts.created_at` that has attempts, was not summed yet, and whose first day is at least 3 calendar months old is summed, once, and recorded in `totals_months`.
+   - Only attempts that have an `attempt_actions` row **and** were created on or after `RETENTION_START` are summed. That row exists only for an attempt sent at "Detailed" under the new text, the one text that names the publication. "Results only" attempts, Detailed attempts under the earlier text and every row from before `RETENTION_START` are in no total: they are only deleted.
+   - A row is keyed by month, level, build, language, input kind and screen form (`lang` and `form` from the attempt's `context`, `via` as in the measures; `unknown` where the attempt does not say).
+   - **Groups of five.** While a key has fewer than 5 distinct testers among the month's summed attempts, its attempts move to a wider key: first `lang` becomes `other`, then `via`, then `form`, recounting after each step. Attempts whose key still has fewer than 5 testers after all three are added to no row (the job's log line counts them). The tester ids are used for this count only and are in no stored row.
+2. **Then deletion.** The `attempt_actions`, `attempt_turns` and `attempts` rows of every attempt created more than 3 calendar months ago whose month was summed, whether it was in a total or not. Then every `testers` row with no attempts left and not seen for 3 months (a sign-up that named it stays, without the link). An attempt whose month was not summed is never deleted.
+
+"3 months" is measured on the server's `created_at`, in calendar months, UTC (2027-06-10 deletes what was stored before 2027-03-10).
+
+A month is summed on the day its first day turns 3 months old, while all of its rows still exist; its attempts are then deleted day by day as each turns 3 months old. So an attempt from the end of a month enters the totals when it is about 2 months old, up to a month before it is deleted. Nothing is stored for longer than 3 months.
+
+**The two files.** `GET /public/totals.json` and `GET /public/totals.csv` (publicly `/api/public/...`) give every `public_totals` row, sorted by month, level, build, language, input kind and form. They are dedicated to the public domain (CC0 1.0): the JSON carries `license: "CC0-1.0"` and a description of each column (`TOTALS_COLUMNS` in `src/retention.js`). Both answer with `Cache-Control: public, max-age=86400`, and the Worker keeps them in Cloudflare's cache, so this service is asked about once a day. Before the first month is summed they answer with no rows.
+
+The columns: the key (`month`, `level`, `build`, `lang`, `via`, `form`), then the counters of the measures added up over the row's attempts: `attempts`, `wins`, `first_wins`, `waves_played`, `pulses`, `skips`, `ev_<k>` for each of the 24 event codes, `refuse_<why>`, `on_<on>`, `first_place_sum` and `first_place_n` (measure 1 is the first divided by the second), `hints_idle`, `hints_idle_closed`, `place_remove`, and `pulses_to_first_win`.
+
+`pulses_to_first_win` is a **within-month** sum: for each first win in the row, the pulses by the same tester on that level in the same month, up to and including the first win. Pulses of an earlier month, already summed and deleted, are not in it, so `pulses_to_first_win / first_wins` can be lower than `pulses_to_first_win_avg` of the measures export, which sees up to 3 months.
+
+**Deleting.** "Delete my play data" (`DELETE /testers/:id`) and leaving the test list (`DELETE /signup`) remove what is still stored under the tester id. They cannot take out what a summed month already holds, because nothing in a total says whose it was. An attempt deleted before its month is summed is in no total.
 
 ## Environment variables
 
@@ -73,6 +103,7 @@ The schema is in `migrations/` (`001_init.sql` to `004_attempt_actions.sql`). Mi
 | `EDGE_SECRET` | yes | Shared with the Worker, at least 32 characters. Missing or shorter: every write is refused. |
 | `ADMIN_TOKEN` | yes | Bearer token for `/admin/*`, at least 32 characters. Missing or shorter: the admin routes are off. |
 | `PORT` | no | Railway sets it. Default 8080. |
+| `RETENTION_START` | no | A day, `YYYY-MM-DD` (UTC). Turns on the daily job that sums the public totals and deletes play data older than 3 months. Missing or unreadable: the job is off and nothing is deleted. Set it on the day the new consent and Privacy texts go live, never earlier. |
 
 Make both secrets long and random, for example `openssl rand -base64 48`. The service logs an error at start when one is missing or too short.
 
@@ -102,6 +133,7 @@ These steps are for a person with access to the Railway account. The live servic
    - `DATABASE_URL` = `${{Postgres.DATABASE_URL}}`
    - `EDGE_SECRET` = a new random secret
    - `ADMIN_TOKEN` = another new random secret
+   Leave `RETENTION_START` out until the game's new consent text is live (see "Retention and the public totals").
 4. Deploy. The log shows `migrations applied: 001_init.sql, 002_deleted_testers.sql, ...` (every file in `migrations/`) on the first start and `database schema up to date` after that.
 5. Under **Networking**, generate a public domain (for example `equilibrium-api-production.up.railway.app`). The Worker needs it.
 6. Give the Worker the same values: `RAILWAY_URL` = that `https://...` domain, `EDGE_SECRET` = the same secret (with `wrangler secret put`, in `deploy/site/`).
@@ -229,4 +261,5 @@ The `type` values are the game's internal operator ids: `adder` is Kin [+], `sub
 - The full user agent and the IP address are never stored.
 - `DELETE /signup` (with the token) removes a sign-up and the play data linked to it: the attempts, turns, action rows and tester row of every tester that points at the sign-up, and of the tester the sign-up names. Those tester ids are not marked as deleted: the browser keeps its id, and later play under it is stored again, without a link to a sign-up.
 - `DELETE /testers/:id` removes a tester's play data, the action rows included. The game's "Delete my play data" button calls it. A deleted tester id is kept only as a SHA-256 hash, so a late upload cannot bring the data back.
+- Play data under a tester id is kept 3 months, then deleted by the daily job (once `RETENTION_START` is set; see "Retention and the public totals"). Before that, attempts sent at "Detailed" under the new text are added to public totals that hold no tester id, in groups of at least 5 testers. Other attempts are deleted without being published. A delete request cannot remove what was already added to a total.
 - Operator `extra` fields hold only numbers and booleans, and events, context and waves hold only fixed codes, bounded numbers and booleans, so no free text reaches the analytics tables.

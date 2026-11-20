@@ -13,6 +13,8 @@
 //   POST   /events/attempt          edge secret; batch of 1-20 attempts -> 200 {accepted}
 //                                   (detailed: also turns, and events / context / waves / dropped in attempt_actions)
 //   POST   /events/count            edge secret; one anonymous finished level -> 204 (adds 1 to level_counts)
+//   GET    /public/totals.json      edge secret; the public totals {license, columns, rows}; a day of cache
+//   GET    /public/totals.csv       edge secret; the same rows as CSV; a day of cache
 //   GET    /admin/testers           Authorization: Bearer ADMIN_TOKEN; never through the Worker
 //   GET    /admin/levels            Authorization: Bearer ADMIN_TOKEN; never through the Worker
 //   GET    /admin/counts            Authorization: Bearer ADMIN_TOKEN; ?build= &from=YYYY-MM-DD &to=YYYY-MM-DD
@@ -44,6 +46,8 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { randomUUID } from "node:crypto";
 import { transaction } from "./db.js";
+import { toCsv } from "./measures.js";
+import { TOTALS_COLUMNS, totalsRows } from "./retention.js";
 import {
   attemptBatchBody,
   countBody,
@@ -68,6 +72,8 @@ export const LEVEL_COUNT = 25;
 /** The most attempts GET /admin/testers/:id/attempts returns (newest first). */
 export const ADMIN_ATTEMPTS_MAX = 1000;
 const OUTCOMES = ["win", "overload", "stasis", "incomplete"];
+/** The public totals change once a month at most: the Worker and browsers may keep them a day. */
+export const PUBLIC_CACHE = "public, max-age=86400";
 
 // Postgres data errors that a body can still cause after validation (a value
 // out of range, a bad date or number, a byte Postgres does not store). They are
@@ -387,6 +393,26 @@ export function createApp({
       [new Date().toISOString().slice(0, 10), body.build, body.level, body.outcome, body.stars, body.first_win],
     );
     return c.body(null, 204);
+  });
+
+  // --- the public totals ----------------------------------------------------
+  // What src/retention.js summed (spec 15.28, 4.6): counts with no tester id,
+  // dedicated to the public domain. Edge routes like the rest; the Worker
+  // answers repeats from its cache, so they cost this service about one read
+  // a day. Before the first month is summed they answer with no rows.
+
+  app.get("/public/totals.json", edge, async (c) => {
+    const rows = await totalsRows(pool);
+    c.header("Cache-Control", PUBLIC_CACHE);
+    return c.json({ license: "CC0-1.0", columns: Object.fromEntries(TOTALS_COLUMNS), rows });
+  });
+
+  app.get("/public/totals.csv", edge, async (c) => {
+    const rows = await totalsRows(pool);
+    return c.body(toCsv(rows, TOTALS_COLUMNS.map(([name]) => name)), 200, {
+      "Content-Type": "text/csv; charset=utf-8",
+      "Cache-Control": PUBLIC_CACHE,
+    });
   });
 
   // --- admin ----------------------------------------------------------------

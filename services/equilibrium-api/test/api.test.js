@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp, MAX_BODY_BYTES, testerHash, userAgentFamily } from "../src/app.js";
 import { migrate } from "../src/db.js";
+import { TOTALS_COLUMNS } from "../src/retention.js";
 import { EVENT_KINDS, MAX_EVENTS, MAX_EVENTS_BYTES, MAX_TURNS_PER_ATTEMPT, MAX_TURNS_PER_BATCH } from "../src/schemas.js";
 import { clientKey, createRateLimiter, hashToken, safeEqual, usableSecret } from "../src/security.js";
 import { closeAll, freshPool } from "./db.js";
@@ -218,7 +219,7 @@ describe("security helpers", () => {
 describe("migrations", () => {
   it("run once and are skipped on the next boot", async () => {
     expect(await migrate(pool)).toEqual([]);
-    expect(await count("SELECT count(*) AS n FROM schema_migrations")).toBe(4);
+    expect(await count("SELECT count(*) AS n FROM schema_migrations")).toBe(5);
   });
 });
 
@@ -949,6 +950,62 @@ describe("admin", () => {
   it("GET /admin/attempts/:id answers 404 and 400", async () => {
     expect((await adminGet(`/admin/attempts/${randomUUID()}`)).status).toBe(404);
     expect((await adminGet("/admin/attempts/abc")).status).toBe(400);
+  });
+});
+
+describe("GET /public/totals", () => {
+  const names = TOTALS_COLUMNS.map(([name]) => name);
+  const DAY = "public, max-age=86400";
+
+  it("answers with no rows before anything is summed", async () => {
+    const res = await call("GET", "/public/totals.json");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe(DAY);
+    expect(await res.json()).toEqual({ license: "CC0-1.0", columns: Object.fromEntries(TOTALS_COLUMNS), rows: [] });
+    const csv = await call("GET", "/public/totals.csv");
+    expect(csv.status).toBe(200);
+    expect(await csv.text()).toBe(`${names.join(",")}\r\n`);
+  });
+
+  it("GET /public/totals.json and .csv give the rows, CC0, with a day of cache", async () => {
+    const n = { attempts: 6, wins: 2, first_wins: 1, pulses: 14, ev: { plan: 9, pulse: 14 }, refuse_why: { occupied: 3 }, on: { emitter: 2 }, pulses_to_first_win: 7 };
+    for (const [month, lang] of [["2027-02", "nl"], ["2027-01", "other"]]) {
+      await pool.query(
+        "INSERT INTO public_totals (month, level, build, lang, via, form, n) VALUES ($1, 3, '0.26.0', $2, 'touch', 'portrait', $3)",
+        [month, lang, JSON.stringify(n)],
+      );
+    }
+    const res = await call("GET", "/public/totals.json");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toMatch(/^application\/json/);
+    expect(res.headers.get("cache-control")).toBe(DAY);
+    const body = await res.json();
+    expect(body.license).toBe("CC0-1.0");
+    expect(Object.keys(body.columns)).toEqual(names);
+    expect(body.rows).toHaveLength(2);
+    expect(Object.keys(body.rows[0])).toEqual(names);
+    expect(body.rows[0]).toMatchObject({ month: "2027-01", level: 3, build: "0.26.0", lang: "other", via: "touch", form: "portrait" });
+    expect(body.rows[1]).toMatchObject({
+      month: "2027-02", lang: "nl", attempts: 6, wins: 2, first_wins: 1, pulses: 14,
+      ev_plan: 9, ev_pulse: 14, ev_skip: 0, refuse_occupied: 3, refuse_locked: 0, on_emitter: 2, pulses_to_first_win: 7,
+    });
+
+    const csv = await call("GET", "/public/totals.csv");
+    expect(csv.status).toBe(200);
+    expect(csv.headers.get("content-type")).toBe("text/csv; charset=utf-8");
+    expect(csv.headers.get("cache-control")).toBe(DAY);
+    const lines = (await csv.text()).split("\r\n");
+    expect(lines[0]).toBe(names.join(","));
+    expect(lines[1].startsWith("2027-01,3,0.26.0,other,touch,portrait,6,2,1,")).toBe(true);
+    expect(lines).toHaveLength(4); // header, two rows, the end of the last line
+  });
+
+  it("is an edge route: the secret and the rate limit, and no cache on a refusal", async () => {
+    const res = await call("GET", "/public/totals.json", { edge: null });
+    expect(res.status).toBe(403);
+    expect(res.headers.get("cache-control")).toBe(null);
+    expect((await call("GET", "/public/totals.csv", { edge: "wrong" })).status).toBe(403);
+    expect((await call("GET", "/public/other")).status).toBe(404);
   });
 });
 

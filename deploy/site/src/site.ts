@@ -23,7 +23,18 @@
  *   and counted, so a chunked body or a false Content-Length can never make
  *   the Worker hold more than that. The upstream gets 10 s; on a timeout, a
  *   network error or a missing RAILWAY_URL the answer is 502 JSON.
- * - Set-Cookie is removed from upstream answers, which are never cached.
+ * - Set-Cookie is removed from upstream answers, which are never cached
+ *   (Cache-Control: no-store), with one exception:
+ * - GET /api/public/* (the public totals, spec 15.28) is answered from the
+ *   edge cache (caches.default) when it is there. On a miss the upstream's
+ *   200 is stored in it and returned with the upstream's Cache-Control kept,
+ *   so the service is asked about once a day however often the files are
+ *   fetched. The copy is stored under the path alone: the query is not sent
+ *   on and cannot make a second copy. Any other status, or a 200 that does
+ *   not say it may be cached, is no-store and is not stored. Where there is
+ *   no `caches` (a test runtime) it is a plain proxy that still keeps the
+ *   Cache-Control; where the context has no waitUntil the store is awaited.
+ *   A cache that fails never fails the answer.
  *
  * Static files: the Worker runs first (wrangler.jsonc run_worker_first), asks
  * the ASSETS binding, then sets the cache and security headers.
@@ -138,10 +149,10 @@ const SECURITY_HEADERS: Record<string, string> = {
   "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
 };
 
-export async function handle(request: Request, env: Env): Promise<Response> {
+export async function handle(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
   const url = new URL(request.url);
   if (url.pathname === "/api" || url.pathname.startsWith("/api/")) {
-    return withSecurityHeaders(await proxyApi(request, env, url), url.pathname);
+    return withSecurityHeaders(await proxyApi(request, env, url, ctx), url.pathname);
   }
   return serveAsset(request, env, url);
 }
@@ -208,7 +219,17 @@ export async function readCapped(
   return out.buffer;
 }
 
-async function proxyApi(request: Request, env: Env, url: URL): Promise<Response> {
+/** True for an upstream path whose GET answers may be kept at the edge. */
+export function isPublicPath(path: string): boolean {
+  return path.startsWith("/public/");
+}
+
+/** The edge cache, or null where the runtime has none (vitest's node environment). */
+function edgeCache(): Cache | null {
+  return typeof caches === "undefined" ? null : caches.default;
+}
+
+async function proxyApi(request: Request, env: Env, url: URL, ctx?: ExecutionContext): Promise<Response> {
   const path = upstreamPath(url.pathname);
   if (path === null) return json(400, { error: "bad path" });
   // Admin is only on the Railway domain: the same answer as an unknown path.
@@ -216,6 +237,16 @@ async function proxyApi(request: Request, env: Env, url: URL): Promise<Response>
   if (!env.RAILWAY_URL || !env.EDGE_SECRET) {
     console.error("api proxy: RAILWAY_URL or EDGE_SECRET is not set");
     return json(502, { error: "service unavailable" });
+  }
+
+  // The public files: one stored copy per path, whatever the query says.
+  const shared = request.method === "GET" && isPublicPath(path);
+  const cache = shared ? edgeCache() : null;
+  const cacheKey = new Request(url.origin + "/api" + path, { method: "GET" });
+  if (cache) {
+    const hit = await cache.match(cacheKey).catch(() => undefined);
+    // A new Response: the stored one's headers cannot be changed.
+    if (hit) return new Response(hit.body, hit);
   }
 
   const headers = new Headers();
@@ -240,7 +271,7 @@ async function proxyApi(request: Request, env: Env, url: URL): Promise<Response>
     if (bytes.byteLength > 0) body = bytes;
   }
 
-  const target = env.RAILWAY_URL.replace(/\/+$/, "") + path + url.search;
+  const target = env.RAILWAY_URL.replace(/\/+$/, "") + path + (shared ? "" : url.search);
   let upstream: Response;
   try {
     upstream = await fetch(target, {
@@ -258,8 +289,20 @@ async function proxyApi(request: Request, env: Env, url: URL): Promise<Response>
 
   const out = new Headers(upstream.headers);
   for (const name of DROP_RESPONSE_HEADERS) out.delete(name);
-  out.set("Cache-Control", "no-store");
-  return new Response(upstream.body, { status: upstream.status, statusText: upstream.statusText, headers: out });
+  // Only a public file that the service itself marks as cacheable keeps its
+  // Cache-Control; a refusal or an error from the same path does not.
+  const keep = shared && upstream.status === 200 && /\bpublic\b/i.test(upstream.headers.get("cache-control") ?? "");
+  if (!keep) out.set("Cache-Control", "no-store");
+  const res = new Response(upstream.body, { status: upstream.status, statusText: upstream.statusText, headers: out });
+  if (keep && cache) {
+    const copy = res.clone();
+    const stored = (async () => cache.put(cacheKey, copy))().catch((err) => {
+      console.error("api proxy: cache put failed", err instanceof Error ? err.name : "error");
+    });
+    if (typeof ctx?.waitUntil === "function") ctx.waitUntil(stored);
+    else await stored;
+  }
+  return res;
 }
 
 // ---- static files ------------------------------------------------------------

@@ -17,6 +17,14 @@ The Worker (`src/worker.ts` is the entry, the rules are in `src/site.ts`):
   It refuses bodies over 256 KiB (413). It counts the bytes as it reads, so a
   body without a `Content-Length` (or with a false one) is cut off at the
   limit, not read whole.
+- Never caches an API answer (`no-store`), except `GET /api/public/*`, the
+  public totals (`/api/public/totals.json` and `.csv`). Those are answered from
+  the edge cache (`caches.default`); on a miss the service's 200 is stored
+  there and returned with the service's own `Cache-Control`
+  (`public, max-age=86400`), so the service is asked about once a day however
+  often the files are fetched. One copy is stored per path: the query is not
+  sent on. A refusal or an error is never stored. Without a cache (the tests'
+  runtime) it is a plain proxy.
 - Answers 404 for `/api/admin/*` and never forwards it, whatever the
   headers; admin is only on the Railway domain. It never forwards an
   `Authorization` header.
