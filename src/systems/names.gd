@@ -20,6 +20,7 @@ extends RefCounted
 ##     Names.particle_letter(type)         -> "A"
 ##     Names.particle_phrase(type)         -> "Amplitude circle"
 ##     Names.EMITTER(S) / OBSERVER(S) / BARRIER(S) -> the board pieces
+##     Names.emitter_tag(0) / observer_tag(1) -> "E1" / "O2" (drawn index tags)
 ##     Names.WORLDS[i]                     -> "Hum" ... "Stillness" (show with I18n.t())
 ##
 ## Contract:
@@ -76,6 +77,17 @@ const OBSERVER: String = "Observer"
 const OBSERVERS: String = "Observers"
 const BARRIER: String = "Barrier"
 const BARRIERS: String = "Barriers"
+
+## The drawn index tag of the Emitter or Observer at 0-based `index`: the
+## piece's initial and index + 1 ("E1", "O2"). Never translated, like the
+## names (the board cells, the wave preview chips, the HUD delivery rows).
+static func emitter_tag(index: int) -> String:
+	return "%s%d" % [EMITTER.substr(0, 1), index + 1]
+
+
+static func observer_tag(index: int) -> String:
+	return "%s%d" % [OBSERVER.substr(0, 1), index + 1]
+
 
 ## The five world headings, in order. Translated with I18n.t().
 const WORLDS: Array[String] = ["Hum", "Surge", "Feedback", "Undertow", "Stillness"]

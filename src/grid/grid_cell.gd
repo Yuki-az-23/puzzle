@@ -242,6 +242,17 @@ func _draw() -> void:
 		draw_rect(rect.grow(-2.0), Color(_flash_color.r, _flash_color.g, _flash_color.b, strength), false, 3.0)
 
 
+## The drawn number of an Emitter ("E1") or Observer ("O2") cell, from
+## Names; "" for any other cell. Drawn only when the level has several.
+func index_tag() -> String:
+	match kind:
+		GameTypes.CellKind.SOURCE:
+			return Names.emitter_tag(source_index)
+		GameTypes.CellKind.COLLECTOR:
+			return Names.observer_tag(collector_index)
+	return ""
+
+
 ## The debug wireframe's label: "#" for a Barrier, "ER→" for an Emitter of
 ## Resonance facing right (E, the particle letter, the arrow), "O 1/4" for an
 ## Observer with 1 of 4 delivered, "" for an empty cell.
@@ -303,7 +314,7 @@ func _draw_source(center: Vector2, extent: float) -> void:
 		ThemePalette.draw_text_centered(self, corner_center(count_pos, count_text, corner_size, inside), count_text, corner_size, ThemePalette.text(), 3)
 	if show_index:
 		var index_pos: Vector2 = center - facing * extent * 0.27 - side * extent * 0.27
-		var index_text: String = I18n.t("S%d") % (source_index + 1)
+		var index_text: String = index_tag()
 		ThemePalette.draw_text_centered(self, corner_center(index_pos, index_text, corner_size, inside), index_text, corner_size, ThemePalette.text_dim(), 3)
 
 
@@ -354,5 +365,5 @@ func _draw_collector(center: Vector2, extent: float) -> void:
 	ThemePalette.draw_text_centered(self, center + Vector2(0.0, extent * 0.14), "%d/%d" % [delivered, required], progress_size, progress_color, 3)
 	if show_index:
 		ThemePalette.draw_text_centered(
-			self, Vector2(extent * 0.15, extent * 0.13), "C%d" % (collector_index + 1),
+			self, Vector2(extent * 0.15, extent * 0.13), index_tag(),
 			ThemePalette.fitted_font_size(extent, 0.16, 0.2), ThemePalette.text_dim(), 3)

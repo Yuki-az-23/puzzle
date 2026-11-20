@@ -148,7 +148,7 @@ func _chip_text(entry: Dictionary) -> String:
 	if density > 1:
 		text = I18n.t("%s d%d") % [text, density]
 	if source_index >= 0:
-		text = "%s %s" % [text, I18n.t("S%d") % (source_index + 1)]
+		text = "%s %s" % [text, Names.emitter_tag(source_index)]
 	return text
 
 

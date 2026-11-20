@@ -1162,8 +1162,8 @@ func _draw_zone_row(row: Control, index: int) -> void:
 	var x: float = 0.0
 	# Right to left (Hebrew) the row is mirrored (_row_x()).
 	var rtl: bool = row.is_layout_rtl()
-	# Collector number, then the accepted types as shapes.
-	var tag: String = I18n.t("C%d") % (index + 1)
+	# Observer number ("O1"), then the accepted types as shapes.
+	var tag: String = Names.observer_tag(index)
 	var tag_width: float = face.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x
 	row.draw_string(face, Vector2(_row_x(rtl, area.x, x, tag_width), baseline), tag, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, ThemePalette.text_dim())
 	x += tag_width + 8.0

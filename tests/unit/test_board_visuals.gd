@@ -10,6 +10,8 @@ const Particle := preload("res://src/particles/particle.gd")
 const ParticleSpawner := preload("res://src/particles/particle_spawner.gd")
 const CrystalField := preload("res://src/ui/crystal_field.gd")
 const GridCell := preload("res://src/grid/grid_cell.gd")
+const Names := preload("res://src/systems/names.gd")
+const WavePreview := preload("res://src/ui/wave_preview.gd")
 
 
 # ----------------------------------------------------------------------------
@@ -298,6 +300,27 @@ func test_wireframe_labels_use_the_new_letters() -> void:
 	cell.set_delivered(1)
 	assert_eq(cell.wireframe_text(), "O 1/4", "an Observer with 1 of 4")
 	cell.free()
+
+
+func test_index_tags_name_the_pieces() -> void:
+	# Spec 15.25: the drawn tags are the pieces' English initials in every
+	# language, from Names, never a catalog key.
+	assert_eq(Names.emitter_tag(0), "E1")
+	assert_eq(Names.observer_tag(1), "O2")
+	var cell: GridCell = GridCell.new()
+	cell.configure(Vector2i(0, 0))
+	cell.set_source(0, GameTypes.ParticleType.RED, GameTypes.DIR_RIGHT, 1)
+	assert_eq(cell.index_tag(), Names.emitter_tag(0), "an Emitter cell draws E1")
+	cell.configure(Vector2i(1, 0))
+	var accepts: Array[int] = [GameTypes.ParticleType.RED]
+	cell.set_collector(1, accepts, 4)
+	assert_eq(cell.index_tag(), "O2", "an Observer cell draws O2")
+	cell.configure(Vector2i(2, 0))
+	assert_eq(cell.index_tag(), "", "an empty cell has no tag")
+	cell.free()
+	var preview: WavePreview = WavePreview.new()
+	assert_eq(preview._chip_text({"count": 3, "density": 1, "source_index": 1}), "x3 E2", "a wave chip names its Emitter")
+	preview.free()
 
 
 # ----------------------------------------------------------------------------
