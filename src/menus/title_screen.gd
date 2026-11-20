@@ -92,6 +92,9 @@ extends Control
 ## NOTE_PORTRAIT_SHARE of the window high at most (its text scrolls inside
 ## "NoteScroll" beyond that) and, while shown, its height is kept free under
 ## the panel (the frame's bottom margin), so the menu never sits under it.
+## The stars line wraps when it is wider than the panel's room
+## (_fit_stars_label()), and the fit measures the wrapping texts at their
+## new width (_needed_height() clears the cached minimum sizes upright).
 ## The play data question survives a flip: reload_params() carries it
 ## ({"consent": true}) and setup() opens it again. focus_default() (Main,
 ## after a flip) puts the focus on the question's first button while it is
@@ -630,6 +633,7 @@ func _apply_fit(view: Vector2, tier: int) -> float:
 	_key_hint_caps.custom_minimum_size = Vector2(wrap_width if tight else minf(MENU_WIDTH, wrap_width), 0.0)
 	if UiStyle.portrait_form():
 		_menu.custom_minimum_size = Vector2(portrait_menu_width(room), 0.0)
+		_fit_stars_label(room)
 	_title.remove_theme_font_size_override(&"font_size")
 	if tier >= FIT_HEADING:
 		_title.add_theme_font_size_override(&"font_size", UiStyle.type_px(&"heading"))
@@ -646,6 +650,21 @@ func _apply_fit(view: Vector2, tier: int) -> float:
 		if part != null and part.visible and part != _pitch and part != _subtitle and part != _key_hint_caps:
 			width = maxf(width, part.get_combined_minimum_size().x)
 	return maxf(width, maxf(_pitch.custom_minimum_size.x, _key_hint_caps.custom_minimum_size.x))
+
+
+## Upright: the stars line wraps when it is wider than `room` beside its
+## star (a long translation at a large font scale, e.g. Hebrew at 360 wide
+## and font scale 2.0), so the panel never gets wider than the window.
+func _fit_stars_label(room: float) -> void:
+	var font: Font = _stars_label.get_theme_font(&"font")
+	var px: int = _stars_label.get_theme_font_size(&"font_size")
+	var natural: float = font.get_string_size(_stars_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x
+	var row: HBoxContainer = _stars_label.get_parent() as HBoxContainer
+	var beside: float = _star_icon.get_combined_minimum_size().x + float(row.get_theme_constant(&"separation") if row != null else 0)
+	var avail: float = floorf(room - beside)
+	var wrap: bool = natural > avail + 0.5 and avail > 0.0
+	_stars_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if wrap else TextServer.AUTOWRAP_OFF
+	_stars_label.custom_minimum_size = Vector2(avail if wrap else 0.0, 0.0)
 
 
 ## The menu's width upright: MENU_WIDTH, or the room inside the panel
@@ -728,8 +747,17 @@ func _set_menu_row(row: bool) -> void:
 func _needed_height(width: float, row: bool) -> float:
 	# The wrapping parts take their height from their width: give them the
 	# width the column will give them (the container lays them out again).
+	# A Control caches its combined minimum size, and a resize alone does
+	# not clear that cache, so a label that was wider before reports the
+	# line count of its old width. Upright that undercounts the pitch (360x560
+	# with key hints hidden scrolled by 15 px at font scale 1.0), so the
+	# cache is cleared there. Landscape keeps the measurement its fit tiers
+	# were tuned with (spec 15.25: no landscape layout value changes).
+	var fresh: bool = UiStyle.portrait_form()
 	for part: Control in [_pitch, _subtitle, _key_hint_caps]:
 		part.size = Vector2(width, part.size.y)
+		if fresh:
+			part.update_minimum_size()
 	var total: float = 0.0
 	var count: int = 0
 	for child: Node in _column.get_children():

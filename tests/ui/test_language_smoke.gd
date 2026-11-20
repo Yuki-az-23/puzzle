@@ -29,6 +29,13 @@ extends SceneTree
 ##     Hebrew; the board comes back on the same wave with the same placed
 ##     operators (resume state: turns and current layout), the focus is on
 ##     the language button again;
+##   - the HUD popup upright (spec 15.25, 390x664, level 10, one wave
+##     played): the language button and the six flags are at least 44 x 44,
+##     the popup is inside the window and at most the window width less
+##     32 px, the focus starts on the active flag; Right + Confirm picks the
+##     next language and the board comes back upright on the same wave with
+##     the same placed operators and the focus on the language button (the
+##     language it found is put back after);
 ##   - Hebrew: the root and the screen lay out right to left, the board and
 ##     the operator tray stay left to right, the HUD column follows the
 ##     language;
@@ -211,6 +218,7 @@ func _run() -> void:
 	await _frames(4)
 
 	await _test_title_bar()
+	await _test_hud_portrait()
 	await _test_hud_picker()
 	await _test_rtl_arrows()
 	await _test_mistakes_follow_language()
@@ -509,6 +517,90 @@ func _test_title_fit() -> void:
 # ----------------------------------------------------------------------------
 # HUD picker
 # ----------------------------------------------------------------------------
+
+## The HUD's language popup on a phone held upright (spec 15.25).
+func _test_hud_portrait() -> void:
+	_section("HUD: the language popup upright (390x664)")
+	var old_size: Vector2i = root.size
+	var old_language: StringName = I18n.language()
+	root.size = Vector2i(390, 664)
+	await _frames(4)
+	_check(bool(UiStyle.portrait_form()), "390x664 is the portrait form")
+	await _navigate(&"game", {"level_number": LEVEL})
+	var board: Control = _screen() as Control
+	if not _check(_screen_id() == &"game" and board != null, "level %d is open upright" % LEVEL):
+		return
+	board.call(&"close_dialog")
+	var pacer: Node = board.get_node_or_null("WavePacer")
+	if pacer != null:
+		pacer.set_process(false)
+	await _frames(2)
+	board.call(&"play_solution_step")
+	board.call(&"start_pulse")
+	await _frames(3)
+	board.call(&"skip_replay")
+	await _frames(2)
+	board.call(&"play_solution_step")
+	await _frames(2)
+	var before: Dictionary = board.call(&"get_resume_state")
+	var turn_before: int = (board.get(&"session") as RefCounted).get(&"turn_index")
+	var hud: Node = board.get_node_or_null("HUD")
+	var picker: Node = hud.get(&"language_picker") if hud != null else null
+	var opener: Button = picker.call(&"opener") if picker != null else null
+	if not _check(opener != null and opener.is_visible_in_tree(), "upright, the HUD has its language button"):
+		return
+	_check(opener.size.x >= 43.5 and opener.size.y >= 43.5, "upright, the language button is at least 44 x 44 (%s)" % opener.size)
+	opener.grab_focus()
+	await _frames(1)
+	await _tap(&"ui_accept")
+	await _frames(3)
+	_check(bool(picker.call(&"popup_open")), "upright, Confirm on the language button opens the popup")
+	var view: Vector2 = root.get_visible_rect().size
+	var popup: Window = picker.find_child("LanguagePopup", true, false) as Window
+	if popup != null:
+		var box: Rect2 = Rect2(Vector2(popup.position), Vector2(popup.size))
+		_check(Rect2(Vector2.ZERO, view).grow(0.5).encloses(box), "the popup is inside the window (%s in %s)" % [box, view])
+		_check(box.size.x <= view.x - 32.0 + 0.5, "the popup is at most the window width less 32 px (%.0f <= %.0f)" % [box.size.x, view.x - 32.0])
+	else:
+		_check(false, "the popup window is found")
+	var flags: Array = picker.call(&"flag_buttons")
+	_check(flags.size() == I18n.LANGUAGES.size(), "the popup holds six flags (%d)" % flags.size())
+	var small: PackedStringArray = PackedStringArray()
+	for button: Button in flags:
+		if button.size.x < 43.5 or button.size.y < 43.5:
+			small.append("%s %s" % [_code_of(button), button.size])
+	_check(small.is_empty(), "every flag in the popup is at least 44 x 44 %s" % str(small))
+	_check(_focused_flag(flags) == old_language, "the focus is on the active flag (%s)" % _focused_flag(flags))
+	await _tap(&"ui_right")
+	var pick: StringName = _focused_flag(flags)
+	_check(pick != old_language and pick != &"", "Right moves to another flag (%s)" % pick)
+	await _tap(&"ui_accept")
+	await _await_reload()
+	_check(I18n.language() == pick, "the language is %s (%s)" % [pick, I18n.language()])
+	_check(bool(UiStyle.portrait_form()), "still the portrait form")
+	var reloaded: Control = _screen() as Control
+	if _check(_screen_id() == &"game" and reloaded != null and reloaded != board, "Main reopened the board upright (%s)" % _screen_id()):
+		var reloaded_pacer: Node = reloaded.get_node_or_null("WavePacer")
+		if reloaded_pacer != null:
+			reloaded_pacer.set_process(false)
+		var after: Dictionary = reloaded.call(&"get_resume_state")
+		var turn_after: int = (reloaded.get(&"session") as RefCounted).get(&"turn_index")
+		_check(turn_after == turn_before, "upright, the same wave is being planned (%d, was %d)" % [turn_after + 1, turn_before + 1])
+		_check(after.get("current", []) == before.get("current", []), "upright, the placed operators are kept")
+		var new_hud: Node = reloaded.get_node_or_null("HUD")
+		var new_picker: Node = new_hud.get(&"language_picker") if new_hud != null else null
+		var new_opener: Button = new_picker.call(&"opener") if new_picker != null else null
+		_check(new_opener != null and _focus() == new_opener, "upright, the focus is back on the language button (%s)" % _focus())
+	_settings.call(&"set_language", old_language)
+	await _await_reload()
+	_check(I18n.language() == old_language, "back to %s" % old_language)
+	root.size = old_size
+	await _frames(4)
+	_check(not bool(UiStyle.portrait_form()), "the landscape form again at %dx%d" % [old_size.x, old_size.y])
+	UiStyle.set_portrait_form(false)
+	await _navigate(&"title")
+	await _frames(2)
+
 
 func _test_hud_picker() -> void:
 	_section("HUD: the language popup on level %d" % LEVEL)

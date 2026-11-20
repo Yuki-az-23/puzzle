@@ -661,6 +661,34 @@ Main sets `Window.content_scale_size` to `UiStyle.content_base_size(window_px, s
 - **Title:** smaller frame margins and column gap; the title's type shrinks and the pitch wraps narrower so the panel stays inside the window's width at any font scale. At large font scales the fit tiers of 4.1 apply; 960×540 fits without scrolling at every font scale up to 2.0 (the last tier puts Level select, Settings and Quit in one row), so no scroll region is needed. **Level select:** smaller margins, long names end in "…" (full name in tooltip and accessible name); the list scrolls. **Settings:** fits as at 1280×720 (Controls scrolls). **Result:** page margins 16 / 12, columns 16 apart, heading at the title step, no Ctrl+Tab hint; at large font scales the outcome column narrows (down to 220 px), the heading's type shrinks until its longest word fits, and, if still needed, the tabs cut their names with "…". The [label, value] grids wrap their labels before they break a word or number.
 - **Tests:** `test_hud_layout_smoke.gd` (every level, every wave at 960×540, font scale 2.0, every tutorial step at font scale 1.0 and 2.0), `test_menus_smoke.gd`, `test_settings_tabs_smoke.gd` and `test_result_tabs_smoke.gd` (a 960×540 pass each), and unit tests for the helpers in `test_ui_style.gd`.
 
+
+### 7.2 Portrait (a phone or tablet held upright; spec 15.25)
+
+Upright (height at least 1.15 × width, until width ≥ height) the window is laid out at its own width in points: 360 to 600 wide at scale 1, scaled down to at least 360×560, scaled up from a 600-wide base on a tablet. 1 logical px is 1 CSS px, so 44 px targets and 12 px text are real sizes on the phone. `UiStyle.is_compact()` is true, so the compact gaps of 7.1 apply. Test sizes: 390×664 (an iPhone page in Safari), 360×560 (the floor), 430×740, 768×1024 (scaled from 600).
+
+```
+┌────────────────────────────┐
+│ Level 10: …   ★★☆ 120  [flag]│  InfoStrip: level, score, language
+│ WAVE 2 of 5 ●●○○○   0:41    │  wave readout + timer
+│ ▕═══════◆════▏              │  thin gauge (levels 7+)
+├────────────────────────────┤
+│           BOARD            │  full width, square cells (24 px floor)
+├────────────────────────────┤
+│ status line (2 lines max)  │  ControlPanel
+│ tray                       │
+│ Rotate  Remove  rewind     │
+│ Hint Restart Menu Settings  [ PULSE ] │
+└────────────────────────────┘
+```
+
+- **Board and HUD:** the info strip scrolls inside itself; the board narrows before anything scrolls as a page, and only at font scales above 1.0 does the board screen scroll as one page. Pulse is the largest control, bottom right (bottom left in right to left); the board is never mirrored. The gauge is a thin bar with the diamond and the arrow. Dialogs and popups are at most `view.x − 32` wide; the HUD language popup opens above its flag when there is no room below.
+- **Tutorial:** it may cover the strip and the control panel; at the densest step (large text upright) its buttons drop their keycaps, the pips shrink to 44 px and a step without a demo gets a name tag 1.5 text lines tall instead of 2.1.
+- **Title:** the menu is `min(360, room)` wide; the browser note's button goes under its text; the language bar fits with six 44 px flags; the title measures its wrapped texts at their new width, and the stars line wraps when it would be wider than the menu.
+- **Level select:** as many card columns as fit. **Settings:** side margins 16, a row's control under its text, the tab bar in two lines, confirmations stacked. **Result:** the outcome on top, the tabs under it, the main button full width.
+- **Keyboard:** every wrapped row moves by visual line with Up / Down (`Main.link_lines()`), Left / Right along the line, mirrored in right to left.
+- **Turning the device:** the screen reopens in the other form (Main's reload on flip), the game state kept, the focus on the screen's default control; a toolbar slide only re-fits.
+- **Tests:** the portrait passes of the smoke tests, `screens/shots.gd -- --size` at each test size (with `--touch` and `--lang he`), and `tests/ui/test_rotation_smoke.gd`.
+
 ---
 
 ## 8. Open questions for the owner

@@ -507,7 +507,7 @@ func _apply_density(level: int) -> void:
 ## keeps this step's words to 2 lines; and last (a phone held upright at a
 ## large font scale) the buttons lose their keycaps and the pips shrink to
 ## the touch target (density 3, BARE CAPS: tooltips and descriptions keep
-## the keys).
+## the keys; upright, the name tag of a step without a demo is shorter too).
 func _layout_panel() -> void:
 	if not _in_relayout:
 		_relayout_streak = 0
@@ -558,7 +558,10 @@ func _layout_panel_in(width: float, top: float = 0.0, bottom: float = 0.0) -> vo
 	# the buttons - stays where it was, and the board shows above it.
 	var step: TutorialData.Step = current_step()
 	var compact: bool = step != null and step.demo == null
-	_stage.custom_minimum_size = Vector2(0.0, float(ThemePalette.font_size(20)) * 2.1 + 8.0 if compact else (STAGE_MIN_COMPACT if _density > 0 else 110.0))
+	# Upright at density 3 the name tag of a step without a demo is shorter
+	# (TutorialStage.tight_chip, spec 15.25); landscape keeps its size.
+	_stage.tight_chip = _density >= 3 and UiStyle.portrait_form()
+	_stage.custom_minimum_size = Vector2(0.0, float(ThemePalette.font_size(20)) * _stage.chip_lines() + 8.0 if compact else (STAGE_MIN_COMPACT if _density > 0 else 110.0))
 	_panel.custom_minimum_size = Vector2.ZERO
 	# The flows (pips, buttons) and the caption are as tall as the width
 	# they were last sorted at, so sort now, at this width, before measuring

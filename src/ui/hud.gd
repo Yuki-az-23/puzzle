@@ -153,6 +153,11 @@ extends Control
 ##     large font scale, e.g. Polish "Impuls" at 960x540 and font scale 2.0). The four text buttons of that row then use 6 px side padding
 ##     and the row 4 px gaps (_tighten_button_row()), so it stays one row.
 ##   A focused rewind button keeps the focus when it moves between rows.
+##   While a press of it (or of the rewind key) is down
+##   (RewindControl.press_down()) it does not move at all: a layout then
+##   leaves it in its row and places it again once the press is over
+##   (press_released), so a window re-fitted or turned mid-press (spec
+##   15.25) never drops the press half-way.
 ##
 ## REPLAY LABEL (_place_rewind())
 ##   During the replay the Pulse button says "Skip" with the Space keycap.
@@ -326,6 +331,9 @@ var _pulse_tallest: float = 0.0
 ## True when the replay label leaves out its keycap because "Skip" and the
 ## Space keycap do not fit the Pulse button's room (_place_rewind()).
 var _skip_bare: bool = false
+## A layout left the rewind control in its row because a press was down
+## (REWIND in the header); it is placed again when the press is over.
+var _rewind_move_waiting: bool = false
 ## Portrait: the keycaps of Rotate, Remove and Hint are off (BARE CAPS).
 var _bare_caps: bool = false
 ## Portrait: Pulse's planning keycap is off (BARE CAPS).
@@ -962,6 +970,7 @@ func _build() -> void:
 	_pulse_line.add_theme_constant_override(&"separation", SEPARATION)
 	_pulse_row.add_child(_pulse_line)
 	rewind_control = RewindControl.new()
+	rewind_control.press_released.connect(_on_rewind_press_released)
 	_pulse_line.add_child(rewind_control)
 	_pulse_line.add_child(pulse_button)
 
@@ -1129,6 +1138,8 @@ static func line_width(controls: Array[Control], gap: float) -> float:
 
 ## Puts `control` into `home` at `index` (keeping a focused button's focus).
 func _place(control: Control, home: Container, index: int) -> void:
+	if control == rewind_control and _keep_rewind_put():
+		return
 	if control.get_parent() != home:
 		var focused: Control = get_viewport().gui_get_focus_owner() if is_inside_tree() else null
 		var had_focus: bool = focused != null and (focused == control or control.is_ancestor_of(focused))
@@ -1476,6 +1487,25 @@ func _fit_pulse_row(panel_width: float) -> void:
 	_place_rewind(inner, button)
 
 
+## True while the rewind control must stay where it is (a press of it is
+## down, REWIND in the header); notes that it is to be placed again.
+func _keep_rewind_put() -> bool:
+	if rewind_control == null or not rewind_control.press_down() or rewind_control.get_parent() == null:
+		return false
+	_rewind_move_waiting = true
+	return true
+
+
+## The press is over: a layout that left the rewind control in place runs
+## again (deferred, after the board has acted on the release).
+func _on_rewind_press_released() -> void:
+	if not _rewind_move_waiting:
+		return
+	_rewind_move_waiting = false
+	if is_inside_tree() and _panel != null:
+		_layout_panel.call_deferred()
+
+
 ## Puts the rewind buttons where they cost no height (see REWIND in the
 ## header): left of the Pulse button, or, while the compact timer shares that
 ## row, in the button row before Settings. `inner` is the rail's inner width,
@@ -1505,6 +1535,9 @@ func _place_rewind(inner: float, pulse_width: float) -> void:
 			Keycap.set_button_key(pulse_button, "" if bare else KeyBindings.display_label(KEY_SPACE), PULSE_CAP)
 	pulse_width = maxf(_pulse_planning_width, _skip_bare_width if bare else _skip_full_width)
 	var home: Container = _button_row if in_buttons else _pulse_line
+	if _keep_rewind_put():
+		in_buttons = rewind_control.get_parent() == _button_row
+		home = rewind_control.get_parent() as Container
 	if rewind_control.get_parent() != home:
 		# Leaving the tree drops the focus: give it back after the move.
 		var focused: Control = null
