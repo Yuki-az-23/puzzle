@@ -303,6 +303,21 @@ func _fit_titles() -> void:
 	_fit_wrap(_title, _page_room)
 	for title: Label in _world_titles:
 		_fit_wrap(title, _list_room)
+	# The star counts too ("14 van 75 sterren" at font scale 2.0 is wider
+	# than a 360 px page): the world counts in the list, the total in its
+	# chip beside the star icon.
+	for world: int in _world_star_labels:
+		_fit_wrap(_world_star_labels[world] as Label, _list_room)
+	if _total_label != null and _total_icon != null:
+		var chip: Control = _total_label.get_parent().get_parent() as Control
+		var chip_box: StyleBox = chip.get_theme_stylebox(&"panel") if chip != null else null
+		var row: Container = _total_label.get_parent() as Container
+		var used: float = _total_icon.get_combined_minimum_size().x
+		if chip_box != null:
+			used += chip_box.get_minimum_size().x
+		if row != null:
+			used += float(row.get_theme_constant(&"separation"))
+		_fit_wrap(_total_label, _page_room - used)
 
 
 static func _fit_wrap(label: Label, room: float) -> void:

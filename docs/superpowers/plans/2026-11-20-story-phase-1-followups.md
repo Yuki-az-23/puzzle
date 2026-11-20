@@ -94,12 +94,16 @@ All five catalogs are still `draft`. The reviews were least sure of:
 The story section of the design spec is 15.27 (portrait is 15.25, Dark Stage
 15.26). Left open after the merge fixes (e706835, 152c323):
 
-- At 360x560 and font scale 2.0, `screens/shots.gd` is short in three
-  languages: level select 24 px too wide in nl, 4 in pl, 5 in rm; the level 1
-  tutorial step 3 panel 50 px too tall in nl and rm. Spec 15.25 requires no
-  page scroll there only at font scale 1.0, and the documented sweep runs
-  English, Hebrew and touch only. Not checked whether portrait-layout had
-  this before the merge.
+- Fixed (branch `portrait-fit-langs`): at 360x560 and font scale 2.0 level
+  select was too wide in nl, pl and rm (the star counts did not wrap; they
+  now wrap like the titles), and the level 1 tutorial step 3 panel was 50 px
+  too tall in nl and rm (upright, at density 3 the caption may now shrink to
+  `TutorialCaption.MIN_SHRINK_DEEP`, never under the 14 px base text floor).
+  Found on the way, already on master: pl at 390x664 and font scale 2.0, the
+  HUD's last row kept Hint's keycap beside Pulse and was 60 px too wide; the
+  keycaps now go when that row does not fit beside Pulse. Every language at
+  360x560, 390x664, 430x740, 768x1024, 960x540 and 1280x720 now measures
+  short by 0, except ru at 960x540 (the known 4 px title overflow at 0.8).
 - At 360x560 and font scale 2.0 the play data question in nl, pl, uk and ru
   sits 4 px from the top and bottom of the window (16 px elsewhere).
 - The fits for long words (`_fit_binding_font()`, `_fit_last_row_font()`, the
