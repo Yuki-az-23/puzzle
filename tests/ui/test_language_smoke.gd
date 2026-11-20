@@ -6,7 +6,7 @@ extends SceneTree
 ##
 ## Covers, all with the keyboard (InputEventAction / push_input):
 ##   - the title's language bar at the bottom edge: open on the first title
-##     of a launch (six flags in I18n.LANGUAGES order, exactly the active
+##     of a launch (seven flags in I18n.LANGUAGES order, exactly the active
 ##     one marked, a row, left to right, below the menu panel), folded after
 ##     FIRST_SHOW_SECONDS (driven with step()), the countdown waiting while
 ##     a flag has the focus; Escape folds an open bar; the folded bar is one
@@ -16,7 +16,8 @@ extends SceneTree
 ##     (I18n.language(), SettingsManager.language, a known label now reads
 ##     its translation through atr()); Main reopens the title with the bar
 ##     folded and the focus on it; the play data question disables the
-##     folded bar; the bar and the panel fit 960x540 at font scale 2.0;
+##     folded bar; the bar (all seven flags) and the panel fit 960x540 and
+##     390x664 at font scale 2.0;
 ##   - the HUD picker on a board level (level 10, one wave played, the next
 ##     wave's operators placed): Confirm on the HUD's language button opens
 ##     the popup with the focus on the active flag, Right + Confirm chooses
@@ -259,8 +260,8 @@ func _test_title_bar() -> void:
 		codes.append(_code_of(flag))
 		if bool(flag.get(&"active")):
 			marked.append(_code_of(flag))
-	_check(codes == I18n.LANGUAGES, "six flags in I18n.LANGUAGES order (%s)" % str(codes))
-	_check(I18n.LANGUAGES == [&"rm", &"nl", &"pl", &"en", &"he", &"ru"], "the order is Romansh, Dutch, Polish, English, Hebrew, Russian")
+	_check(codes == I18n.LANGUAGES, "seven flags in I18n.LANGUAGES order (%s)" % str(codes))
+	_check(I18n.LANGUAGES == [&"rm", &"nl", &"pl", &"uk", &"en", &"he", &"ru"], "the order is Romansh, Dutch, Polish, Ukrainian, English, Hebrew, Russian")
 	_check(marked == [I18n.ENGLISH], "only the English flag is marked active (%s)" % str(marked))
 	_check(not bool(picker.get(&"vertical")), "the flags are a row")
 	_check(not (picker as Control).is_layout_rtl(), "the row is laid out left to right")
@@ -333,7 +334,8 @@ func _test_title_bar() -> void:
 	await _tap(&"ui_accept")
 	await _tap(&"ui_left")
 	await _tap(&"ui_left")
-	_check(_code_of(_focus()) == &"nl", "Left twice walks the row to Dutch (%s)" % _code_of(_focus()))
+	await _tap(&"ui_left")
+	_check(_code_of(_focus()) == &"nl", "Left three times walks the row to Dutch, past Ukrainian and Polish (%s)" % _code_of(_focus()))
 	await _tap(&"ui_accept")
 	await _await_reload()
 	_check(I18n.language() == &"nl", "the language is Dutch (%s)" % I18n.language())
@@ -360,7 +362,7 @@ func _test_title_bar() -> void:
 	_check(not toggle2.disabled and toggle2.focus_mode != Control.FOCUS_NONE, "and works again after the answer")
 
 	# A first launch on the web asks the question over the open bar: the 4 s
-	# wait for the answer, so the player still sees the six flags.
+	# wait for the answer, so the player still sees the seven flags.
 	_section("title: the first show waits for the play data question")
 	LanguagePicker.reset_first_show()
 	await _navigate(&"title")
@@ -383,32 +385,41 @@ func _test_title_bar() -> void:
 	await _test_title_fit()
 
 
-## The bar and the menu panel at 960x540, font scale 2.0, open and folded.
+## The bar (all seven flags) and the menu panel at font scale 2.0, open and
+## folded: at 960x540 and at an upright phone size (390x664).
 func _test_title_fit() -> void:
-	_section("title: fit at 960x540, font scale 2.0")
 	var window: Window = root
 	var old_size: Vector2i = window.size
 	var old_scale: float = float(_settings.get(&"font_scale"))
-	window.size = Vector2i(960, 540)
 	_settings.call(&"set_font_scale", 2.0)
-	await _navigate(&"title")
-	await _frames(4)
-	var screen: Control = _screen() as Control
-	var picker: Control = screen.get(&"language_picker")
-	for open: bool in [false, true]:
-		if open:
-			picker.call(&"open_row", false)
-		await _frames(3)
-		var view: Vector2 = screen.size
-		var bar: Rect2 = picker.get_global_rect()
-		var lowest: float = -INF
-		for button: Button in [_find("PlayButton"), _find("LevelSelectButton"), _find("SettingsButton"), _find("QuitButton")]:
-			if button != null and button.is_visible_in_tree():
-				lowest = maxf(lowest, button.get_global_rect().end.y)
-		var state: String = "open" if open else "folded"
-		_check(bar.position.x >= -0.5 and bar.end.x <= view.x + 0.5 and bar.end.y <= view.y + 0.5, "%s: the bar is inside the window (%s in %s)" % [state, bar, view])
-		_check(lowest <= bar.position.y + 0.5, "%s: the menu ends above the bar (%.0f <= %.0f)" % [state, lowest, bar.position.y])
-	picker.call(&"collapse", false)
+	for window_size: Vector2i in [Vector2i(960, 540), Vector2i(390, 664)]:
+		_section("title: fit at %dx%d, font scale 2.0" % [window_size.x, window_size.y])
+		window.size = window_size
+		await _navigate(&"title")
+		await _frames(4)
+		var screen: Control = _screen() as Control
+		var picker: Control = screen.get(&"language_picker")
+		for open: bool in [false, true]:
+			if open:
+				picker.call(&"open_row", false)
+			await _frames(3)
+			var view: Vector2 = screen.size
+			var bar: Rect2 = picker.get_global_rect()
+			var lowest: float = -INF
+			for button: Button in [_find("PlayButton"), _find("LevelSelectButton"), _find("SettingsButton"), _find("QuitButton")]:
+				if button != null and button.is_visible_in_tree():
+					lowest = maxf(lowest, button.get_global_rect().end.y)
+			var state: String = "open" if open else "folded"
+			_check(bar.position.x >= -0.5 and bar.end.x <= view.x + 0.5 and bar.end.y <= view.y + 0.5, "%s: the bar is inside the window (%s in %s)" % [state, bar, view])
+			_check(lowest <= bar.position.y + 0.5, "%s: the menu ends above the bar (%.0f <= %.0f)" % [state, lowest, bar.position.y])
+			if open:
+				var flags: Array = picker.call(&"flag_buttons")
+				var inside: bool = flags.size() == I18n.LANGUAGES.size()
+				for flag: Control in flags:
+					var r: Rect2 = flag.get_global_rect()
+					inside = inside and r.position.x >= -0.5 and r.end.x <= view.x + 0.5 and r.size.x >= 43.5
+				_check(inside, "open: all %d flags are on screen and at least 44 px wide" % I18n.LANGUAGES.size())
+		picker.call(&"collapse", false)
 	_settings.call(&"set_font_scale", old_scale)
 	window.size = old_size
 	await _navigate(&"title")
@@ -455,11 +466,11 @@ func _test_hud_picker() -> void:
 	await _frames(2)
 	_check(bool(picker.call(&"popup_open")), "Confirm on the language button opens the popup")
 	var flags: Array = picker.call(&"flag_buttons")
-	_check(flags.size() == I18n.LANGUAGES.size(), "the popup holds six flags (%d)" % flags.size())
+	_check(flags.size() == I18n.LANGUAGES.size(), "the popup holds seven flags (%d)" % flags.size())
 	_check(_focused_flag(flags) == &"nl", "the focus is on the active flag in the popup (%s)" % _focused_flag(flags))
-	for i: int in 3:
+	for i: int in 4:
 		await _tap(&"ui_right")
-	_check(_focused_flag(flags) == &"he", "Right three times walks to Hebrew (%s)" % _focused_flag(flags))
+	_check(_focused_flag(flags) == &"he", "Right four times walks to Hebrew, past Polish, Ukrainian and English (%s)" % _focused_flag(flags))
 	await _tap(&"ui_accept")
 	await _await_reload()
 	_check(I18n.language() == &"he", "the language is Hebrew (%s)" % I18n.language())
@@ -715,7 +726,7 @@ func _test_settings_row() -> void:
 	if not _check(picker != null, "the row holds the picker"):
 		return
 	var flags: Array = picker.call(&"flag_buttons")
-	_check(flags.size() == I18n.LANGUAGES.size(), "the row holds six flags (%d)" % flags.size())
+	_check(flags.size() == I18n.LANGUAGES.size(), "the row holds seven flags (%d)" % flags.size())
 	var target: Control = picker.call(&"focus_target")
 	_check(_code_of(target) == &"he", "the row's focus stop is the active flag (%s)" % _code_of(target))
 	target.grab_focus()

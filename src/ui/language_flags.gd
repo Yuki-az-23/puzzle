@@ -7,8 +7,9 @@ extends RefCounted
 ##
 ## draws the flag of a language (I18n.LANGUAGES) filling `rect` (best at
 ## 3:2). English: the United Kingdom; Dutch: the Netherlands; Hebrew: Israel;
-## Russian: Russia; Polish: Poland; Romansh: Switzerland (Romansh is a
-## national language of Switzerland and has no flag of its own). The Swiss
+## Russian: Russia; Polish: Poland; Ukrainian: Ukraine (blue over yellow);
+## Romansh: Switzerland (Romansh is a national language of Switzerland and
+## has no flag of its own). The Swiss
 ## flag is square; in a 3:2 tile its red field fills the tile and the cross
 ## keeps the official proportions of the square's height.
 ##
@@ -30,6 +31,8 @@ const IL_BLUE := Color("#0038b8")
 const RU_BLUE := Color("#0039a6")
 const RU_RED := Color("#d52b1e")
 const PL_RED := Color("#dc143c")
+const UA_BLUE := Color("#0057b7")
+const UA_YELLOW := Color("#ffd700")
 const CH_RED := Color("#da291c")
 const WHITE := Color("#ffffff")
 
@@ -48,6 +51,8 @@ static func draw_flag(canvas: CanvasItem, code: StringName, rect: Rect2) -> void
 			_draw_stripes(canvas, rect, [WHITE, RU_BLUE, RU_RED])
 		&"pl":
 			_draw_stripes(canvas, rect, [WHITE, PL_RED])
+		&"uk":
+			_draw_stripes(canvas, rect, [UA_BLUE, UA_YELLOW])
 		&"rm":
 			_draw_swiss(canvas, rect)
 
@@ -65,6 +70,8 @@ static func colors(code: StringName) -> Array[Color]:
 			return [WHITE, RU_BLUE, RU_RED]
 		&"pl":
 			return [WHITE, PL_RED]
+		&"uk":
+			return [UA_BLUE, UA_YELLOW]
 		&"rm":
 			return [CH_RED, WHITE]
 	return []

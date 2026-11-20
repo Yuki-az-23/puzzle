@@ -8,19 +8,19 @@ extends BoxContainer
 ##     add_child(picker)
 ##
 ## Three forms:
-##   row         (the default; the Settings Language row) six flag buttons
+##   row         (the default; the Settings Language row) seven flag buttons
 ##               side by side, the active language marked; with
 ##               `vertical = true` (BoxContainer's own property) a column.
 ##   compact     (compact = true; the game HUD) one flag button showing the
 ##               active language with a small chevron; pressing it opens a
-##               popup with the same six flags, focus on the active one.
+##               popup with the same seven flags, focus on the active one.
 ##               Escape or a click outside closes it without a change.
 ##   collapsible (collapsible = true; the title screen's bar at the bottom)
 ##               the row, folded to one "LanguageToggle" button (the active
 ##               flag with an upward open mark) while collapsed. The toggle
 ##               opens the row in place (open_row(), focus on the active
 ##               flag); a pick, the active flag or collapse() folds it back
-##               (focus on the toggle). The six flags and the toggle always
+##               (focus on the toggle). The seven flags and the toggle always
 ##               exist and only change visibility, so nothing is freed in
 ##               its own `pressed` and set_blocked() survives a fold.
 ##               flag_buttons() is empty while it is folded. Opening fades
@@ -130,7 +130,7 @@ class FlagButton:
 			UiStyleRef.focus_box(UiStyleRef.CUT_S).draw(ci, Rect2(Vector2(2.0, 2.0), size - Vector2(4.0, 4.0)))
 
 
-## One button that opens the popup (HUD) instead of the row of six.
+## One button that opens the popup (HUD) instead of the row of seven.
 var compact: bool = false:
 	set(value):
 		compact = value
@@ -147,7 +147,7 @@ var collapsible: bool = false:
 var _buttons: Array[FlagButton] = []
 var _opener: FlagButton = null
 var _toggle: FlagButton = null
-## The collapsible form shows its six flags.
+## The collapsible form shows its seven flags.
 var _open: bool = false
 ## Seconds left of the first show; below 0: no countdown.
 var _countdown: float = -1.0
@@ -204,7 +204,7 @@ func toggle_button() -> FlagButton:
 	return _toggle if collapsible and not _open else null
 
 
-## True in the row form; the collapsible form: its six flags show; the
+## True in the row form; the collapsible form: its seven flags show; the
 ## compact form: its popup is open.
 func is_open() -> bool:
 	if collapsible:
@@ -397,7 +397,7 @@ func _rebuild() -> void:
 	_apply_blocked()
 
 
-## The collapsible form: the toggle or the six flags.
+## The collapsible form: the toggle or the seven flags.
 func _apply_open() -> void:
 	if not collapsible:
 		return

@@ -21,7 +21,7 @@ extends Control
 ## LANGUAGE (spec 15.22): a bar of flags (LanguagePicker, collapsible form)
 ## sits centred at the bottom edge, outside the menu panel, pinned left to
 ## right in Hebrew. Collapsed it is one button, the active flag; pressing it
-## opens the six flags in place, and a pick folds it back. It opens by itself
+## opens the seven flags in place, and a pick folds it back. It opens by itself
 ## on the first title of a launch for LanguagePicker.FIRST_SHOW_SECONDS. The
 ## fit counts it: the frame's bottom margin keeps the panel above the bar,
 ## and the browser note sits above it too. Down from the last menu button
@@ -141,7 +141,7 @@ var _rule: HSeparator = null
 var _tiles: Array[PanelContainer] = []
 var _tile_labels: Array[Label] = []
 var _consent: PlayDataConsent = null
-## The six flags in a column at the right edge (spec 15.22).
+## The seven flags in a bar at the bottom edge (spec 15.22).
 var language_picker: LanguagePicker = null
 
 ## The fit tier _fit_compact() chose last (FIT_*; see the header).

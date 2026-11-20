@@ -14,14 +14,16 @@ func after_each() -> void:
 	I18n.apply(I18n.ENGLISH)
 
 
-func test_six_languages_in_picker_order() -> void:
-	assert_eq(I18n.LANGUAGES, [&"rm", &"nl", &"pl", &"en", &"he", &"ru"] as Array[StringName])
+func test_seven_languages_in_picker_order() -> void:
+	assert_eq(I18n.LANGUAGES, [&"rm", &"nl", &"pl", &"uk", &"en", &"he", &"ru"] as Array[StringName])
 	for code: StringName in I18n.LANGUAGES:
 		assert_true(I18n.NATIVE_NAMES.has(code), "native name of %s" % code)
 		assert_true(I18n.ENGLISH_NAMES.has(code), "English name of %s" % code)
 		assert_false(LanguageFlags.colors(code).is_empty(), "a flag for %s" % code)
 	assert_eq(I18n.native_name(&"he"), "עברית")
 	assert_eq(I18n.native_name(&"rm"), "Rumantsch")
+	assert_eq(I18n.native_name(&"uk"), "Українська")
+	assert_eq(LanguageFlags.colors(&"uk"), [LanguageFlags.UA_BLUE, LanguageFlags.UA_YELLOW] as Array[Color], "blue over yellow")
 
 
 func test_only_hebrew_is_right_to_left() -> void:
@@ -56,18 +58,22 @@ func test_unknown_language_is_refused() -> void:
 	assert_eq(I18n.language(), I18n.ENGLISH)
 
 
-func test_russian_and_polish_plural_forms() -> void:
+func test_russian_polish_and_ukrainian_plural_forms() -> void:
 	var ru: Dictionary = {1: 0, 2: 1, 4: 1, 5: 2, 11: 2, 12: 2, 14: 2, 21: 0, 22: 1, 25: 2, 0: 2, 101: 0, 111: 2}
 	for n: int in ru:
 		assert_eq(I18n.plural_index(&"ru", n), ru[n], "ru %d" % n)
 	var pl: Dictionary = {1: 0, 2: 1, 4: 1, 5: 2, 12: 2, 21: 2, 22: 1, 0: 2}
 	for n: int in pl:
 		assert_eq(I18n.plural_index(&"pl", n), pl[n], "pl %d" % n)
+	# Ukrainian follows the Russian rule: 1 зірка, 2 зірки, 5 зірок, 21 зірка.
+	for n: int in ru:
+		assert_eq(I18n.plural_index(&"uk", n), ru[n], "uk %d" % n)
 	for code: StringName in [&"en", &"nl", &"he", &"rm"]:
 		assert_eq(I18n.plural_index(code, 1), 0)
 		assert_eq(I18n.plural_index(code, 0), 1)
 		assert_eq(I18n.plural_index(code, 3), 1)
 	assert_eq(I18n.plural_count(&"ru"), 3)
+	assert_eq(I18n.plural_count(&"uk"), 3)
 	assert_eq(I18n.plural_count(&"nl"), 2)
 
 
@@ -77,6 +83,9 @@ func test_locale_codes() -> void:
 	assert_eq(I18n.language_for_locale("iw"), &"he", "the old code for Hebrew")
 	assert_eq(I18n.language_for_locale("ru_RU"), &"ru")
 	assert_eq(I18n.language_for_locale("pl"), &"pl")
+	assert_eq(I18n.language_for_locale("uk"), &"uk")
+	assert_eq(I18n.language_for_locale("uk-UA"), &"uk")
+	assert_eq(I18n.language_for_locale("uk_UA"), &"uk")
 	assert_eq(I18n.language_for_locale("rm_CH"), &"rm")
 	assert_eq(I18n.language_for_locale("en_GB"), &"en")
 	assert_eq(I18n.language_for_locale(""), &"en")

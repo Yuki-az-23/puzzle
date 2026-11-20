@@ -700,7 +700,7 @@ func _build() -> void:
 	_level_label.mouse_filter = Control.MOUSE_FILTER_PASS
 	_level_label.resized.connect(_fit_level_title)
 	# The title row: the level title with the score under it and, at the
-	# right end, the language button (spec 15.22; it opens the six flags in a
+	# right end, the language button (spec 15.22; it opens the seven flags in a
 	# popup). The button sits beside both, so its 44 px target never makes
 	# the info block taller than the title and the score already are.
 	var title_row: HBoxContainer = HBoxContainer.new()

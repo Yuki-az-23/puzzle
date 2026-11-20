@@ -7,7 +7,7 @@ extends RefCounted
 ## language with gaps still shows every screen.
 ##
 ## Languages: LANGUAGES, in the order the pickers show them: Romansh
-## (Rumantsch Grischun), Dutch, Polish, English, Hebrew, Russian. The order
+## (Rumantsch Grischun), Dutch, Polish, Ukrainian, English, Hebrew, Russian. The order
 ## decides nothing else: a new player still gets English, or the browser's
 ## language. Hebrew is written right to left (is_rtl()).
 ##
@@ -56,7 +56,7 @@ extends RefCounted
 ## adds a token, a format placeholder (%d, %s, %.1f, %%) or a BBCode tag.
 
 const ENGLISH: StringName = &"en"
-const LANGUAGES: Array[StringName] = [&"rm", &"nl", &"pl", &"en", &"he", &"ru"]
+const LANGUAGES: Array[StringName] = [&"rm", &"nl", &"pl", &"uk", &"en", &"he", &"ru"]
 ## Each language's name in that language: what the picker's flags are called
 ## for screen readers and in tooltips, whatever language is active.
 const NATIVE_NAMES: Dictionary[StringName, String] = {
@@ -65,6 +65,7 @@ const NATIVE_NAMES: Dictionary[StringName, String] = {
 	&"he": "עברית",
 	&"ru": "Русский",
 	&"pl": "Polski",
+	&"uk": "Українська",
 	&"rm": "Rumantsch",
 }
 ## The language's name in English (for logs, tests and the spec).
@@ -74,15 +75,16 @@ const ENGLISH_NAMES: Dictionary[StringName, String] = {
 	&"he": "Hebrew",
 	&"ru": "Russian",
 	&"pl": "Polish",
+	&"uk": "Ukrainian",
 	&"rm": "Romansh",
 }
 const RTL_LANGUAGES: Array[StringName] = [&"he"]
 ## What separates groups of three digits in a large number (group_digits()):
-## "1,240" in English and Hebrew, "1.240" in Dutch, "1 240" in Russian and
-## Polish (a no-break space, so a number never wraps), "1'240" in Romansh
+## "1,240" in English and Hebrew, "1.240" in Dutch, "1 240" in Russian,
+## Polish and Ukrainian (a no-break space, so a number never wraps), "1'240" in Romansh
 ## (Swiss usage). A fixed rule per language, not a catalog text.
 const DIGIT_GROUP_SEPARATORS: Dictionary[StringName, String] = {
-	&"en": ",", &"nl": ".", &"he": ",", &"ru": "\u00a0", &"pl": "\u00a0", &"rm": "'",
+	&"en": ",", &"nl": ".", &"he": ",", &"ru": "\u00a0", &"pl": "\u00a0", &"uk": "\u00a0", &"rm": "'",
 }
 const CATALOG_DIR: String = "res://locale"
 
@@ -214,8 +216,8 @@ static func t_data(text: String) -> String:
 ## ("%d star" / "%d stars"); fill it afterwards:
 ##     I18n.tn("%d star", "%d stars", n) % n
 ## The catalog key is `plural`, and its value is an Array of the language's
-## plural forms in the order of plural_index() (Russian and Polish have
-## three, Hebrew uses two here). A plain String value is used for every count.
+## plural forms in the order of plural_index() (Russian, Polish and Ukrainian
+## have three, Hebrew uses two here). A plain String value is used for every count.
 static func tn(singular: String, plural: String, count: int) -> String:
 	var english: String = singular if count == 1 else plural
 	if _language == ENGLISH:
@@ -232,7 +234,7 @@ static func tn(singular: String, plural: String, count: int) -> String:
 
 ## Which plural form `count` takes in `code` (CLDR cardinal rules, integers):
 ##   en, nl, rm, he   0 = one (1), 1 = other
-##   ru               0 = one (1, 21, 31 ... not 11), 1 = few (2-4, 22-24 ...
+##   ru, uk           0 = one (1, 21, 31 ... not 11), 1 = few (2-4, 22-24 ...
 ##                    not 12-14), 2 = many (everything else)
 ##   pl               0 = one (1 only), 1 = few (2-4, 22-24 ... not 12-14),
 ##                    2 = many (everything else)
@@ -241,7 +243,7 @@ static func plural_index(code: StringName, count: int) -> int:
 	var tens: int = n % 100
 	var ones: int = n % 10
 	match code:
-		&"ru":
+		&"ru", &"uk":
 			if ones == 1 and tens != 11:
 				return 0
 			if ones >= 2 and ones <= 4 and (tens < 12 or tens > 14):
@@ -258,7 +260,7 @@ static func plural_index(code: StringName, count: int) -> int:
 
 ## How many plural forms a catalog of `code` gives (see plural_index()).
 static func plural_count(code: StringName) -> int:
-	return 3 if code == &"ru" or code == &"pl" else 2
+	return 3 if code in [&"ru", &"pl", &"uk"] else 2
 
 
 ## Makes `code` the active language: loads its catalog, hands it to
@@ -343,10 +345,10 @@ static func language_for_locale(locale: String) -> StringName:
 		code = "he"
 	if is_language(code):
 		return StringName(code)
-	# TODO(author): locales that are not one of our six languages. Today they
-	# all fall back to English. Decide whether some of them should map to a
-	# neighbour instead (see the note in the conversation): for example
-	# Flemish is already "nl", but what about "uk" / "be" (Ukrainian,
-	# Belarusian), "de" in Switzerland ("de_CH"), or "yi" (Yiddish, Hebrew
+	# TODO(author): locales that are not one of our seven languages. Today
+	# they all fall back to English. Decide whether some of them should map
+	# to a neighbour instead: for example Flemish is already "nl" and
+	# Ukrainian ("uk", "uk_UA") is its own language now, but what about "be"
+	# (Belarusian), "de" in Switzerland ("de_CH"), or "yi" (Yiddish, Hebrew
 	# script)? Return a code from LANGUAGES here, or leave the fallback.
 	return ENGLISH

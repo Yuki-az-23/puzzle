@@ -87,7 +87,7 @@ const SCRATCH_SAVE: String = "user://test_hud_layout_save.cfg"
 const SCRATCH_SETTINGS: String = "user://test_hud_layout_settings.cfg"
 ## Languages whose replay is measured at 960x540 and font scale 2.0
 ## (_test_replay_fit()): English and the longest "Skip" + Space labels.
-const REPLAY_LANGUAGES: Array[StringName] = [&"en", &"ru", &"nl", &"pl", &"rm", &"he"]
+const REPLAY_LANGUAGES: Array[StringName] = [&"en", &"ru", &"uk", &"nl", &"pl", &"rm", &"he"]
 ## Controls that must always be on screen without scrolling at 1280x720.
 const ESSENTIAL: Array[String] = [
 	"LevelLabel", "ScoreDisplay", "WaveIndicator", "WavePreview", "ZoneProgress", "Status",

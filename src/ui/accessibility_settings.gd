@@ -18,11 +18,11 @@ extends Control
 ##                  particle shapes in the current colours, "ParticlePreview",
 ##                  beside the option, or above it at font scales over
 ##                  BINDING_WRAP_SCALE so the row fits a 960 px window),
-##                  Language (spec 15.22): "LanguageRow" holds the six flags of
+##                  Language (spec 15.22): "LanguageRow" holds the seven flags of
 ##                  LanguagePicker in its row form. Each flag is a focus stop
 ##                  with its own ring and its own accessible name (the
 ##                  language's own name); Left/Right walk the flags (wrapping),
-##                  Up/Down leave the row from any flag, Tab passes all six;
+##                  Up/Down leave the row from any flag, Tab passes all seven;
 ##                  the active flag is the row's stop. Choosing a flag sets
 ##                  SettingsManager.language; Main reopens this screen in the
 ##                  new language and calls focus_language_picker().
@@ -311,7 +311,7 @@ var _reset_confirmation: Confirmation = null
 var _share_option: OptionButton = null
 var _delete_button: Button = null
 var _delete_confirmation: Confirmation = null
-## The Language row (Display tab): six flags (LanguagePicker, row form).
+## The Language row (Display tab): seven flags (LanguagePicker, row form).
 var _language_picker: LanguagePicker = null
 
 ## The controls rows, in the order of KeyBindings.ACTIONS.
@@ -927,10 +927,10 @@ func _build_display(page: VBoxContainer) -> void:
 	_build_language_row(page)
 
 
-## The Language row (spec 15.22): the six flags of LanguagePicker in its row
+## The Language row (spec 15.22): the seven flags of LanguagePicker in its row
 ## form. Each flag is a stop of its own: Left/Right walk the flags (the
 ## picker links them, wrapping), Up/Down leave the row from any of them, Tab
-## goes through all six; the active flag is the row's stop in the Up/Down
+## goes through all seven; the active flag is the row's stop in the Up/Down
 ## order. Each flag draws its own focus ring and is named in its own language
 ## (the picker), so the row's ring only shows that a flag has focus.
 ## Choosing a flag changes the setting; Main then opens this screen again in
@@ -1653,7 +1653,7 @@ func _link_tab_order() -> void:
 			button.focus_previous = button.get_path_to(_back_button)
 
 
-## The six flags of the Language row (empty before it is built).
+## The seven flags of the Language row (empty before it is built).
 func _language_flags() -> Array[Control]:
 	var out: Array[Control] = []
 	if _language_picker != null:
