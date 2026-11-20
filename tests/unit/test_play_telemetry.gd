@@ -755,6 +755,50 @@ func test_an_attempt_with_a_large_log_goes_alone() -> void:
 	assert_eq(telemetry.queued_count(), 0)
 
 
+## Sending must not read back, parse and serialise the events of attempts it
+## then passes over: on a phone that is up to 40 kB each, on the main thread,
+## at every start of a level while the queue cannot be sent.
+func test_a_send_does_not_open_the_logs_it_passes_over() -> void:
+	var telemetry: PlayTelemetry = _detailed_terms_2()
+	var recorder: Recorder = telemetry.platform
+	telemetry.record(_summary_with_events(500, 1))
+	for level: int in [2, 3, 4]:
+		telemetry.record(_summary_with_events(35_000, level))
+	telemetry.record(_summary_with_events(500, 5))
+	var ids: Array = _queued_ids(telemetry)
+	for entry: Dictionary in _raw_queue():
+		assert_true(int(entry.get("events_bytes", 0)) > 0, "the size of the events is kept with the entry")
+	recorder.refuse = false
+	telemetry.events_reads = 0
+	assert_true(telemetry.send_queued())
+	assert_eq(_body_ids(recorder.last()), [ids[0], ids[4]], "the two small ones share a batch")
+	assert_eq(telemetry.events_reads, 2, "only the logs that are sent were read")
+	assert_eq(_body_size(recorder.last()), str(recorder.last()[3]).length(), "plain ASCII: the size is the length")
+	# Each large one then goes alone, read once.
+	for expected: int in [1, 2, 3]:
+		telemetry.events_reads = 0
+		recorder.answer(200)
+		assert_eq(_body_ids(recorder.last()), [ids[expected]])
+		assert_eq(telemetry.events_reads, 1)
+	recorder.answer(200)
+	assert_eq(telemetry.queued_count(), 0)
+
+
+## A batch that would pass the keepalive limit is closed from the sizes kept
+## with the entries, without opening the log that does not fit.
+func test_a_full_batch_is_closed_without_opening_the_next_log() -> void:
+	var telemetry: PlayTelemetry = _detailed_terms_2()
+	var recorder: Recorder = telemetry.platform
+	for level: int in [1, 2, 3, 4]:
+		telemetry.record(_summary_with_events(25_000, level))
+	recorder.refuse = false
+	telemetry.events_reads = 0
+	telemetry.send_queued()
+	assert_eq(_body_ids(recorder.last()).size(), 2, "two of 25,000 bytes fit")
+	assert_eq(telemetry.events_reads, 2, "the third was not opened")
+	assert_true(_body_size(recorder.last()) <= PlayTelemetry.KEEPALIVE_MAX_BYTES)
+
+
 func test_a_large_log_first_in_the_queue_closes_its_batch() -> void:
 	var telemetry: PlayTelemetry = _detailed_terms_2()
 	var recorder: Recorder = telemetry.platform

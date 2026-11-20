@@ -34,8 +34,12 @@ extends Node
 ##     events_path()/<client id>.json (user://telemetry_events/ for the real
 ##     queue; a test's scratch queue_path gets a folder of its own next to it,
 ##     or sets `events_dir`), taken out of the attempt, and the entry carries
-##     "events_file": <client id>. send_queued() and queued() read the file and
-##     put the events back; a file that is missing or unreadable (or an
+##     "events_file": <client id> and "events_bytes": the file's size.
+##     send_queued() and queued() read the file and put the events back;
+##     send_queued() reads only the files of attempts it sends: with
+##     "events_bytes" it passes over a large log, and closes a batch that is
+##     full, without opening the file (`events_reads` counts the reads), and
+##     it adds the body's size up instead of serialising the growing batch; a file that is missing or unreadable (or an
 ##     "events_file" that is not the entry's own client id) gives an attempt
 ##     without events, which is still sent. A file is removed whenever its
 ##     entry leaves the queue (sent, refused for good, the QUEUE_MAX cap, the
@@ -227,7 +231,7 @@ var events_dir: String = ""
 ## Returns the time in milliseconds; Time.get_ticks_msec() when not valid.
 var clock: Callable = Callable()
 
-## Entries {tester_id, detail, attempt, events_file?}, oldest first; an
+## Entries {tester_id, detail, attempt, events_file?, events_bytes?}, oldest first; an
 ## attempt whose events are in a file has no "events" here.
 var _queue: Array[Dictionary] = []
 ## The tester id already linked to a sign-up.
@@ -240,6 +244,9 @@ var _link_declined: bool = false
 var _deleted: Dictionary[String, bool] = {}
 ## Tester ids whose DELETE the server has not confirmed yet (kept on disk).
 var _delete_pending: Array[String] = []
+## How many events files were read back since the start (tests; a send must
+## not open the file of an attempt it then passes over).
+var events_reads: int = 0
 ## Client ids of a refused batch, sent again one at a time.
 var _solo: Dictionary[String, bool] = {}
 ## DELETE answers still awaited by delete_my_data(), and whether all were ok.
@@ -388,6 +395,11 @@ func send_queued() -> bool:
 	var ids: Array[String] = []
 	var body: String = ""
 	var batch_has_events: bool = false
+	var detailed: bool = level_detail == PlayReport.DETAIL_DETAILED
+	# The body's size is added up, never measured by serialising the growing
+	# batch: the empty envelope, each attempt, and a comma between two.
+	var base: int = JSON.stringify(PlayReport.envelope(tester, build, level_detail, [])).to_utf8_buffer().size()
+	var total: int = base
 	for entry: Dictionary in _queue:
 		if attempts.size() >= limit:
 			break
@@ -395,26 +407,37 @@ func send_queued() -> bool:
 			continue
 		if not solo and _solo.has(_client_id(entry)):
 			continue
-		var item: Dictionary = _full_attempt(entry)
-		var has_events: bool = level_detail == PlayReport.DETAIL_DETAILED and item.has("events")
-		if has_events:
-			var own: String = JSON.stringify(PlayReport.envelope(tester, build, level_detail, [item]))
-			if own.to_utf8_buffer().size() > PlayReport.SOLO_BODY_BYTES:
-				# A large log goes alone: first in an empty batch, never added.
-				if ids.is_empty():
-					body = own
-					ids.append(_client_id(entry))
-					break
+		# The size of the events, kept with the entry, decides for a batch
+		# that has something in it without opening the events file: a large
+		# log is passed over (it goes alone), and a log that does not fit
+		# closes the batch. Its body can only be larger than its events.
+		var stored: int = _events_bytes(entry) if detailed else 0
+		if stored > 0 and not ids.is_empty():
+			if stored > PlayReport.SOLO_BODY_BYTES:
 				continue
-		attempts.append(item)
-		var candidate: String = JSON.stringify(PlayReport.envelope(tester, build, level_detail, attempts))
+			if total + stored > KEEPALIVE_MAX_BYTES:
+				break
+		var item: Dictionary = _full_attempt(entry)
+		var has_events: bool = detailed and item.has("events")
+		var own: String = JSON.stringify(PlayReport.envelope(tester, build, level_detail, [item]))
+		var own_bytes: int = own.to_utf8_buffer().size()
+		if has_events and own_bytes > PlayReport.SOLO_BODY_BYTES:
+			# A large log goes alone: first in an empty batch, never added.
+			if ids.is_empty():
+				body = own
+				ids.append(_client_id(entry))
+				break
+			continue
+		var with_it: int = total + (own_bytes - base) + (0 if attempts.is_empty() else 1)
 		var most: int = KEEPALIVE_MAX_BYTES if batch_has_events or has_events else BODY_MAX_BYTES
-		if candidate.to_utf8_buffer().size() > most and not ids.is_empty():
-			attempts.pop_back()
+		if with_it > most and not ids.is_empty():
 			break
-		body = candidate
+		attempts.append(item)
+		total = with_it
 		ids.append(_client_id(entry))
 		batch_has_events = batch_has_events or has_events
+	if not attempts.is_empty():
+		body = JSON.stringify(PlayReport.envelope(tester, build, level_detail, attempts))
 	return _start(KIND_ATTEMPTS, "POST", PATH_ATTEMPTS, body, {"ids": ids, "tester_id": tester})
 
 
@@ -870,10 +893,12 @@ func _store_events(entry: Dictionary) -> void:
 	if file == null:
 		push_warning("PlayTelemetry: could not write the events of %s" % client_id)
 		return
-	file.store_string(JSON.stringify(item["events"]))
+	var text: String = JSON.stringify(item["events"])
+	file.store_string(text)
 	file.close()
 	item.erase("events")
 	entry["events_file"] = client_id
+	entry["events_bytes"] = text.to_utf8_buffer().size()
 
 
 ## The name of `entry`'s events file without ".json", or "" when it has none
@@ -883,6 +908,18 @@ func _events_name(entry: Dictionary) -> String:
 	if not (named is String) or not PlayReport.is_uuid(named) or str(named) != _client_id(entry):
 		return ""
 	return str(named)
+
+
+## The size of `entry`'s events file as it was written (send_queued() decides
+## with it); 0 when the entry has no file or does not know its size (a queue
+## file from before the size was kept: the file is then read to find out).
+func _events_bytes(entry: Dictionary) -> int:
+	if _events_name(entry).is_empty():
+		return 0
+	var size: Variant = entry.get("events_bytes")
+	if not (size is int or size is float) or not is_finite(float(size)) or float(size) < 1.0:
+		return 0
+	return int(size)
 
 
 func _events_file_path(entry: Dictionary) -> String:
@@ -902,6 +939,7 @@ func _full_attempt(entry: Dictionary) -> Dictionary:
 		return item
 	var text: String = file.get_as_text()
 	file.close()
+	events_reads += 1
 	# JSON.new().parse() reports a broken file without logging an error.
 	var json := JSON.new()
 	if json.parse(text) != OK or not (json.data is Array):
@@ -921,6 +959,7 @@ func _forget_files(entries: Array) -> void:
 		if not path.is_empty() and FileAccess.file_exists(path):
 			DirAccess.remove_absolute(path)
 		(entry as Dictionary).erase("events_file")
+		(entry as Dictionary).erase("events_bytes")
 
 
 ## Removes every file in the events folder that no queued entry names.
