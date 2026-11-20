@@ -123,6 +123,11 @@ extends Control
 ##   shown), and Pulse's planning keycap goes when Pulse does not fit beside
 ##   the last row with it (font scale 2.0 at 360 wide). The tooltips and
 ##   accessible descriptions keep the keys, as for the replay's bare "Skip".
+##   LONG WORDS: when a button of the last row is wider than the room
+##   beside the narrowest Pulse even on a line of its own (a long translated
+##   "Settings" at font scale 2.0), the text of that row's four buttons gets
+##   smaller, the same for all four, until it fits (_fit_last_row_font();
+##   never below UiStyle.MIN_TEXT_PX). Their names stay as they are.
 ##   MISTAKES TOGGLE (shown after "Retry and show my mistakes"): it joins the
 ##   edit row when that adds no line to the panel; otherwise it sits in the
 ##   strip's top line between the level lines and the language button (only
@@ -1221,6 +1226,35 @@ func _fit_mistakes_width() -> void:
 		mistakes_button.custom_minimum_size.x = width
 
 
+## Portrait, LONG WORDS in the header: the text of Hint, Restart, Menu and
+## Settings at the size at which the widest of them is at most `room` wide
+## (never below UiStyle.MIN_TEXT_PX; the same size for the four), or, with
+## `room` 0, at the theme's size again. Returns whether the size changed.
+func _fit_last_row_font(room: float) -> bool:
+	var buttons: Array[Button] = [hint_button, restart_button, menu_button, settings_button]
+	if room <= 0.0:
+		for button: Button in buttons:
+			button.remove_theme_font_size_override(&"font_size")
+		return false
+	var px: int = settings_button.get_theme_font_size(&"font_size")
+	var changed: bool = false
+	while px > UiStyle.MIN_TEXT_PX:
+		var widest: float = 0.0
+		for button: Button in buttons:
+			# Without its keycap: the row that is measured is the bare one.
+			var icon: Texture2D = button.icon
+			button.icon = null
+			widest = maxf(widest, button.get_combined_minimum_size().x)
+			button.icon = icon
+		if widest <= room + 0.5:
+			break
+		px -= 1
+		changed = true
+		for button: Button in buttons:
+			button.add_theme_font_size_override(&"font_size", px)
+	return changed
+
+
 ## The rail buttons whose keycap goes first in portrait (BARE CAPS).
 func _cap_buttons() -> Array[Button]:
 	return [rotate_button, remove_button, hint_button]
@@ -1273,6 +1307,7 @@ func _layout_portrait(notify: bool = true) -> void:
 	# larger cell. Pulse's own keycap goes only when Pulse does not fit
 	# beside the narrowest last row with it.
 	_set_bare_caps(false)
+	_fit_last_row_font(0.0)
 	var pulse_w: float = 0.0
 	var with_caps: Dictionary = {}
 	var no_caps: Dictionary = {}
@@ -1285,6 +1320,13 @@ func _layout_portrait(notify: bool = true) -> void:
 			no_caps = _portrait_rows(inner, gap, pulse_w, false)
 		if float(no_caps[&"buttons_w"]) + gap + pulse_w <= inner + 0.5:
 			break
+	# LONG WORDS: a button of the last row that is wider than the room
+	# beside Pulse even on a line of its own.
+	if float(no_caps[&"buttons_w"]) + gap + pulse_w > inner + 0.5 and _fit_last_row_font(inner - pulse_w - gap):
+		with_caps = _portrait_rows(inner, gap, pulse_w, true)
+		no_caps = with_caps
+		if _caps_shown_now():
+			no_caps = _portrait_rows(inner, gap, pulse_w, false)
 	if _mode != MODE_REPLAY:
 		Keycap.set_button_key(pulse_button, "" if _pulse_bare else KeyBindings.label(KeyBindings.PULSE), PULSE_CAP)
 	# The mistakes toggle (MISTAKES TOGGLE in PORTRAIT): in the edit row when

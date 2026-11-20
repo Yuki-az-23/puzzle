@@ -11,6 +11,18 @@ extends BoxContainer
 ##   row         (the default; the Settings Language row) seven flag buttons
 ##               side by side, the active language marked; with
 ##               `vertical = true` (BoxContainer's own property) a column.
+##               WRAPPED (spec 15.25; the Settings row upright): with
+##               max_row_width set and too small for the seven at 44 px,
+##               the flags sit in lines of equal length ("Line_0",
+##               "Line_1": four and three), each as wide as the room
+##               allows; flag_lines() gives them top to bottom and
+##               lines_changed says when they changed (the buttons moved to
+##               other parents, so every focus path to or from them must be
+##               set again). Left / Right move along a line and stop at its
+##               ends, Up / Down between the lines (the flag at the same
+##               place in the line, the last one when that line is
+##               shorter); the owner links the first line's Up and the last
+##               line's Down. Wider, it is one row again.
 ##   compact     (compact = true; the game HUD) one flag button showing the
 ##               active language with a small chevron; pressing it opens a
 ##               popup with the same seven flags, focus on the active one.
@@ -65,6 +77,9 @@ extends BoxContainer
 signal language_chosen(code: StringName)
 ## The collapsible form opened (true) or folded (false).
 signal open_changed(open: bool)
+## The row form wrapped into lines, changed its lines or became one row
+## again: the flag buttons have new parents (see WRAPPED in the header).
+signal lines_changed
 
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
@@ -152,9 +167,12 @@ var collapsible: bool = false:
 		if is_node_ready():
 			_rebuild()
 
-## The widest the six flags in a row may be, 0 for no limit (the title's
-## bar upright, spec 15.25): above font scale 1.0 the flags grow less, so
-## the row fits; never below their size at font scale 1.0 (44 px targets).
+## The widest the flags in a row may be, 0 for no limit (the title's bar
+## and the Settings row upright, spec 15.25): above font scale 1.0 the flags
+## grow less, so the row fits; never below their size at font scale 1.0
+## (44 px targets). The row form wraps into lines when the seven at 44 px
+## are wider than this (WRAPPED in the header); the collapsible form never
+## wraps.
 var max_row_width: float = 0.0:
 	set(value):
 		if is_equal_approx(value, max_row_width):
@@ -174,6 +192,13 @@ var _blocked: bool = false
 var _fade: Tween = null
 var _popup: PopupPanel = null
 var _popup_row: GridContainer = null
+## The row form wrapped: its lines top to bottom (empty: one row), and how
+## many flags a full line holds (0: one row).
+var _lines: Array[HBoxContainer] = []
+var _per_line: int = 0
+## `vertical` is set by the wrapped form (a column of lines), not by the
+## owner (a column of flags).
+var _wrapped: bool = false
 
 
 func _init() -> void:
@@ -205,6 +230,20 @@ func flag_buttons() -> Array[FlagButton]:
 		var none: Array[FlagButton] = []
 		return none
 	return _buttons
+
+
+## The row form's flags as visual lines, top to bottom, each an Array of
+## Controls in I18n.LANGUAGES order: one line unless it is wrapped. Empty
+## where flag_buttons() is.
+func flag_lines() -> Array:
+	var lines: Array = []
+	var shown: Array[FlagButton] = flag_buttons()
+	var per_line: int = _per_line if _per_line > 0 else shown.size()
+	for i: int in shown.size():
+		if i % per_line == 0:
+			lines.append([] as Array[Control])
+		(lines[lines.size() - 1] as Array[Control]).append(shown[i])
+	return lines
 
 
 ## Every button the picker holds, shown or not (the collapsible form's
@@ -395,6 +434,9 @@ func _rebuild() -> void:
 			remove_child(child)
 			child.queue_free()
 	_buttons.clear()
+	_lines.clear()
+	_per_line = 0
+	_wrapped = false
 	_opener = null
 	_toggle = null
 	if compact:
@@ -476,22 +518,80 @@ func _fill(row: Container, own_row: bool) -> void:
 		button.pressed.connect(choose.bind(code))
 		row.add_child(button)
 		_buttons.append(button)
-	# The arrows along the row (Left / Right) or the column (Up / Down) walk
-	# it and wrap; Tab leaves it. A mirrored row (right to left) runs the
-	# other way on screen, so Left and Right swap.
-	var along_column: bool = own_row and vertical
-	var mirrored: bool = not along_column and row.is_layout_rtl()
-	for i: int in _buttons.size():
+	_link_buttons(own_row and vertical and not _wrapped, row.is_layout_rtl())
+	_size_buttons()
+
+
+## The arrows along the row (Left / Right) or the column (Up / Down) walk
+## it and wrap; Tab leaves it. A mirrored row (right to left) runs the
+## other way on screen, so Left and Right swap. Wrapped into lines (see the
+## header): Left / Right stop at a line's ends, Up / Down move between the
+## lines and stay on the flag in the first / last line.
+func _link_buttons(along_column: bool, mirrored: bool) -> void:
+	var count: int = _buttons.size()
+	for i: int in count:
 		var here: FlagButton = _buttons[i]
-		var before: NodePath = here.get_path_to(_buttons[(i - 1 + _buttons.size()) % _buttons.size()])
-		var after: NodePath = here.get_path_to(_buttons[(i + 1) % _buttons.size()])
+		if _per_line > 0:
+			var first: int = i - i % _per_line
+			var last: int = mini(first + _per_line, count) - 1
+			var before_in_line: NodePath = here.get_path_to(_buttons[maxi(i - 1, first)])
+			var after_in_line: NodePath = here.get_path_to(_buttons[mini(i + 1, last)])
+			here.focus_neighbor_left = after_in_line if mirrored else before_in_line
+			here.focus_neighbor_right = before_in_line if mirrored else after_in_line
+			var above: int = i - _per_line
+			var below: int = mini(i + _per_line, count - 1)
+			# A shorter last line: the flag under this one, or its last flag.
+			if below < first + _per_line:
+				below = i
+			here.focus_neighbor_top = here.get_path_to(_buttons[above if above >= 0 else i])
+			here.focus_neighbor_bottom = here.get_path_to(_buttons[below])
+			continue
+		var before: NodePath = here.get_path_to(_buttons[(i - 1 + count) % count])
+		var after: NodePath = here.get_path_to(_buttons[(i + 1) % count])
 		if along_column:
 			here.focus_neighbor_top = before
 			here.focus_neighbor_bottom = after
 		else:
 			here.focus_neighbor_left = after if mirrored else before
 			here.focus_neighbor_right = before if mirrored else after
-	_size_buttons()
+
+
+## The row form: `per_line` flags in each line (0: one row, the flags the
+## picker's own children). The buttons stay the same objects; the one with
+## the focus keeps it.
+func _arrange_lines(per_line: int) -> void:
+	if per_line == _per_line or compact or collapsible or _buttons.is_empty():
+		return
+	if _buttons[0].get_parent() != self and not _lines.has(_buttons[0].get_parent() as HBoxContainer):
+		return  # the popup's flags
+	var focused: FlagButton = null
+	for button: FlagButton in _buttons:
+		if button.has_focus():
+			focused = button
+		button.get_parent().remove_child(button)
+	for line: HBoxContainer in _lines:
+		remove_child(line)
+		line.queue_free()
+	_lines.clear()
+	_per_line = per_line
+	_wrapped = per_line > 0
+	vertical = _wrapped
+	for i: int in _buttons.size():
+		if not _wrapped:
+			add_child(_buttons[i])
+			continue
+		if i % per_line == 0:
+			var line: HBoxContainer = HBoxContainer.new()
+			line.name = "Line_%d" % _lines.size()
+			line.alignment = alignment
+			line.add_theme_constant_override(&"separation", get_theme_constant(&"separation"))
+			add_child(line)
+			_lines.append(line)
+		_lines[_lines.size() - 1].add_child(_buttons[i])
+	_link_buttons(false, is_layout_rtl())
+	if focused != null and focused.focus_mode != Control.FOCUS_NONE:
+		focused.grab_focus()
+	lines_changed.emit()
 
 
 func _make_button(code: StringName, as_opener: bool) -> FlagButton:
@@ -508,8 +608,20 @@ func _size_buttons() -> void:
 	if max_row_width > 0.0:
 		var count: int = I18n.LANGUAGES.size()
 		var gap: float = float(get_theme_constant(&"separation"))
+		if not compact and not collapsible:
+			# The Settings row: lines of equal length when one row of 44 px
+			# flags is wider than the room.
+			var per_line: int = 0
+			if float(count) * target + gap * float(count - 1) > max_row_width:
+				var fit: int = maxi(1, floori((max_row_width + gap) / (target + gap)))
+				per_line = ceili(float(count) / ceilf(float(count) / float(fit)))
+			_arrange_lines(per_line)
+			if per_line > 0:
+				count = per_line
 		var each: float = (max_row_width - gap * float(count - 1)) / float(count)
 		scale = clampf(minf(scale, floorf((each - 14.0) / FLAG_BASE.x * 100.0) / 100.0), 1.0, 1.5)
+	elif not compact and not collapsible:
+		_arrange_lines(0)
 	var flag: Vector2 = (FLAG_BASE * scale).round()
 	for button: FlagButton in all_buttons():
 		button.flag_size = flag

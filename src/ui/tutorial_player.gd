@@ -158,6 +158,9 @@ var _in_relayout: bool = false
 ## spacing, 2 compact spacing without the title line, with room for only
 ## the words of the step shown, wrapped to at most 2 lines.
 var _density: int = 0
+## Upright: the buttons' keycaps are off because the panel was wider than
+## the window with them (_layout_panel()).
+var _wide_bare: bool = false
 ## Density 3: the buttons show no keycap (_key_of()).
 var _bare_caps: bool = false
 var _header: HBoxContainer = null
@@ -494,8 +497,9 @@ func _apply_density(level: int) -> void:
 	_header.visible = level < 2
 	_caption.max_lines = 2 if level >= 2 else TutorialCaption.MAX_LINES
 	_progress.tight = level >= 3
-	if _bare_caps != (level >= 3):
-		_bare_caps = level >= 3
+	var bare: bool = level >= 3 or _wide_bare
+	if _bare_caps != bare:
+		_bare_caps = bare
 		_refresh_key_hints()
 		Keycap.set_button_key(_next_button, _key_of(KeyBindings.ACCEPT))
 	for side: StringName in [&"margin_left", &"margin_right", &"margin_top", &"margin_bottom"]:
@@ -515,10 +519,24 @@ func _apply_density(level: int) -> void:
 ## large font scale) the buttons lose their keycaps and the pips shrink to
 ## the touch target (density 3, BARE CAPS: tooltips and descriptions keep
 ## the keys; upright, the name tag of a step without a demo is shorter too).
+##
+## Upright (spec 15.25), a panel that is still wider than the window (a
+## long translated button word with its keycap at a large font scale) drops
+## the buttons' keycaps too, at whatever density it is (_wide_bare), and is
+## laid out again.
 func _layout_panel() -> void:
 	if not _in_relayout:
 		_relayout_streak = 0
-	if _density != 0:
+	_wide_bare = false
+	_layout_panel_steps()
+	if UiStyle.portrait_form() and not _bare_caps and _panel.position.x + _panel.size.x > size.x - 4.0 + 0.5:
+		_wide_bare = true
+		_layout_panel_steps()
+
+
+## The steps of _layout_panel() from density 0 up.
+func _layout_panel_steps() -> void:
+	if _density != 0 or _bare_caps != _wide_bare:
 		_apply_density(0)
 	var top: float = minf(top_margin, size.y * 0.5)
 	var bottom: float = minf(bottom_margin, maxf(0.0, size.y - top - PANEL_MIN.y))

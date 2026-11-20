@@ -49,9 +49,16 @@ extends Control
 ## (UiStyle.portrait_form()) the three buttons stack, each the panel's full
 ## width, and their text wraps instead of widening the panel. A wrapped
 ## button learns its height only after a sort, so a change of a button's
-## minimum size fits the panel again (deferred, once per frame). Upright,
-## when even that leaves the body short, the title takes the smaller
-## HEADER_SMALL style so the body gets more lines.
+## minimum size fits the panel again (deferred, once per frame). When
+## that leaves the body short of room (upright; or a translation longer
+## than the English at font scale 2.0 on a 960x540 window), the title takes
+## the smaller HEADER_SMALL style so the body gets more lines; on a compact
+## landscape window the gutters and the panel's padding then shrink to
+## TIGHT as well, and only upright may the body scroll after that. Upright
+## they shrink to TIGHT only when the body would get less than its least
+## height (SIZE_TARGET) and the panel would be taller than the window; the
+## title, the body and the buttons are then SPACE_1 apart too (the buttons
+## keep their 44 px).
 ##
 ## KEYBOARD: while Body is shorter than its text (body_scrolls()) it is a
 ## focus stop with the theme's ScrollContainer focus ring
@@ -78,6 +85,9 @@ const TITLE: String = "Help test %s?"
 const BODY: String = "Level counts only: each finished level adds one to a shared tally (level, win or which loss, stars, first win, game version, day), with no number, so it cannot be traced to you. Results only adds scores, times and more, under a random number. Detailed adds each wave's operators, linked to a sign-up. Turn it off in Settings, Progress."
 const PANEL_WIDTH: float = 560.0
 const SCRIM_ALPHA: float = 0.86
+## The gutters and the panel's padding where the normal ones would make the
+## body scroll on a compact landscape window (FIT in the header).
+const TIGHT: int = UiStyle.SPACE_2
 
 ## The three buttons' texts and descriptions, in CHOICES order (translated
 ## where they are shown).
@@ -274,19 +284,37 @@ func _apply_look() -> void:
 	queue_redraw()
 
 
+## The height _fit_body() last found for Body (may be negative).
+var _body_room_left: float = 0.0
+
+
 func _fit() -> void:
 	if _panel == null:
 		return
 	var view: Vector2 = size if size.x > 0.0 else get_viewport_rect().size
 	var compact: bool = UiStyle.is_compact(view)
-	var gutter: float = float(UiStyle.SPACE_4)
-	var width: float = minf(float(UiStyle.px(int(PANEL_WIDTH))), view.x - gutter * 2.0)
 	# Compact: a slimmer edge, so the full list of what is sent fits 960x540
 	# at font scale 2.0 (spec 15.21).
-	var pad: int = UiStyle.SPACE_3 if compact else UiStyle.SPACE_6
-	_column.add_theme_constant_override(&"separation", UiStyle.SPACE_2 if compact else UiStyle.SPACE_3)
+	_fit_with(view, float(UiStyle.SPACE_4), UiStyle.SPACE_3 if compact else UiStyle.SPACE_6)
+	var short: bool = _body_room_left < UiStyle.SIZE_TARGET if UiStyle.portrait_form() else body_scrolls() and compact
+	if short:
+		# A long translation at font scale 2.0: on a 960x540 window the body
+		# is one line short, and upright (360x560) the title and the three
+		# stacked buttons leave it less than its least height. The gutters
+		# and the panel's edge give way (TIGHT).
+		_fit_with(view, float(TIGHT), TIGHT, UiStyle.portrait_form())
+	queue_redraw()
+
+
+## _fit() with `gutter` px between the panel and the window and `pad` px
+## inside the panel's edge; `close` puts the title, the body and the stacked
+## buttons SPACE_1 apart (upright, when nothing else is left to give).
+func _fit_with(view: Vector2, gutter: float, pad: int, close: bool = false) -> void:
+	var compact: bool = UiStyle.is_compact(view)
+	var width: float = minf(float(UiStyle.px(int(PANEL_WIDTH))), view.x - gutter * 2.0)
+	_column.add_theme_constant_override(&"separation", UiStyle.SPACE_1 if close else (UiStyle.SPACE_2 if compact else UiStyle.SPACE_3))
 	_row.add_theme_constant_override(&"h_separation", UiStyle.SPACE_2)
-	_row.add_theme_constant_override(&"v_separation", UiStyle.SPACE_2)
+	_row.add_theme_constant_override(&"v_separation", UiStyle.SPACE_1 if close else UiStyle.SPACE_2)
 	var inner: float = maxf(width - float(pad) * 2.0, 120.0)
 	if UiStyle.portrait_form():
 		# Upright the three buttons stack, full width, and their text wraps.
@@ -305,7 +333,6 @@ func _fit() -> void:
 		padded.content_margin_top = pad
 		padded.content_margin_bottom = pad
 		_panel.add_theme_stylebox_override(&"panel", padded)
-	queue_redraw()
 
 
 ## A wrapped button knows its height only after its first sort at its new
@@ -333,10 +360,12 @@ func _fit_body(view: Vector2, inner: float, pad: float, gap: float, gutter: floa
 	var need: float = _wrapped_height(_body)
 	_title.theme_type_variation = UiStyle.HEADER_LARGE
 	var room: float = _body_room(view, inner, pad, gap, gutter)
-	if need > room and UiStyle.portrait_form():
-		# Upright and short of room: a smaller title gives the body lines.
+	if need > room:
+		# Short of room (upright, or a long translation at font scale 2.0
+		# on a 960x540 window): a smaller title gives the body lines.
 		_title.theme_type_variation = UiStyle.HEADER_SMALL
 		room = _body_room(view, inner, pad, gap, gutter)
+	_body_room_left = room
 	var scrolls: bool = need > room
 	if scrolls:
 		var bar_width: float = _body_scroll.get_v_scroll_bar().get_combined_minimum_size().x

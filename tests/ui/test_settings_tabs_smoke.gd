@@ -55,7 +55,11 @@ extends SceneTree
 ##     does not fit beside its text has it under the text at full width (the
 ##     Auto-pulse timer row always does), the tab bar is two lines of three,
 ##     no page scroll at font scale 1.0 (the layout's minimum height fits;
-##     the tab page scrolls inside), targets 44 px; Up/Down move between the
+##     the tab page scrolls inside), targets 44 px; the Language row's seven
+##     flags are two lines, four and three, each 44 x 44 px or more, and the
+##     arrow keys follow them (along a line, stopping at its ends; Up/Down to
+##     the flag drawn above / below and out of the row; mirrored in Hebrew);
+##     Up/Down move between the
 ##     tab lines (nearest tab), Down from the second line enters the page, Up
 ##     from the first reaches Back, Left/Right along a line (mirrored in
 ##     Hebrew); the Reset progress and Delete my play data questions stack
@@ -761,6 +765,7 @@ func _test_portrait() -> void:
 		await _set_scale_and_contrast(1.0, false)
 		await _resize(PORTRAIT_FRAMES[0])
 		await _check_portrait_walk(String(language))
+		await _check_portrait_flags(String(language))
 		await _check_portrait_confirmations(String(language))
 	_settings.call(&"set_language", &"en")
 	I18n.clear_cache()
@@ -914,6 +919,80 @@ func _check_portrait_walk(where: String) -> void:
 	await _walk("SoundTab", forward, "SoundTab", "%s: the first line ends at Sound" % where)
 	await _walk("ScreenReaderTab", backward, "ScreenReaderTab", "%s: the second line starts at Screen reader" % where)
 	await _walk("ControlsTab", backward, "ScreenReaderTab", "%s: back along the second line" % where)
+
+
+## The Language row upright (390x664, font scale 1.0): seven flags do not
+## fit one row of 44 px targets, so they sit in two lines, four and three,
+## and the arrow keys follow what is drawn.
+func _check_portrait_flags(where: String) -> void:
+	_screen().call(&"select_tab", &"display")
+	await _frames(3)
+	var row: Control = _find("LanguageRow") as Control
+	var flags: Array[Control] = []
+	for code: StringName in I18n.LANGUAGES:
+		var flag: Control = _find("Flag_%s" % code) as Control
+		if flag != null:
+			flags.append(flag)
+	_check(flags.size() == I18n.LANGUAGES.size() and flags.size() == 7, "%s: the Language row has seven flags (%d)" % [where, flags.size()])
+	if row == null or flags.size() != 7:
+		return
+	var inside: bool = true
+	var big: bool = true
+	for flag: Control in flags:
+		var rect: Rect2 = flag.get_global_rect()
+		inside = inside and row.get_global_rect().grow(0.5).encloses(rect)
+		big = big and rect.size.x >= 44.0 and rect.size.y >= 44.0
+	_check(inside, "%s: every flag is inside the Language row" % where)
+	_check(big, "%s: every flag is at least 44 x 44 px" % where)
+	var view: Rect2 = root.get_visible_rect()
+	_check(row.get_global_rect().end.x <= view.end.x + 0.5 and row.get_global_rect().position.x >= -0.5, "%s: the Language row fits across" % where)
+	var first_y: float = flags[0].get_global_rect().position.y
+	var second_y: float = flags[4].get_global_rect().position.y
+	var lines_ok: bool = second_y >= flags[0].get_global_rect().end.y - 0.5
+	for i: int in 7:
+		lines_ok = lines_ok and is_equal_approx(flags[i].get_global_rect().position.y, first_y if i < 4 else second_y)
+	_check(lines_ok, "%s: the flags are two lines, four and three" % where)
+	for i: int in 3:
+		_check(absf(flags[i].get_global_rect().get_center().x - flags[i + 4].get_global_rect().get_center().x) < 0.5,
+			"%s: flag %d of the second line is under flag %d of the first" % [where, i + 1, i + 1])
+	var rtl: bool = row.is_layout_rtl()
+	_check((flags[1].get_global_rect().position.x < flags[0].get_global_rect().position.x) == rtl, "%s: a line runs the way the text does" % where)
+	var forward: Key = KEY_LEFT if rtl else KEY_RIGHT
+	var backward: Key = KEY_RIGHT if rtl else KEY_LEFT
+	var names: Array[String] = []
+	for flag: Control in flags:
+		names.append(String(flag.name))
+	await _walk(names[0], forward, names[1], "%s: along the first line of flags" % where)
+	await _walk(names[3], forward, names[3], "%s: the first line of flags ends at its fourth" % where)
+	await _walk(names[4], backward, names[4], "%s: the second line of flags starts at its first" % where)
+	await _walk(names[6], backward, names[5], "%s: back along the second line of flags" % where)
+	await _walk(names[6], forward, names[6], "%s: the second line of flags ends at its third" % where)
+	await _walk(names[1], KEY_DOWN, names[5], "%s: Down reaches the flag drawn below" % where)
+	await _walk(names[5], KEY_UP, names[1], "%s: Up reaches the flag drawn above" % where)
+	await _walk(names[3], KEY_DOWN, names[6], "%s: Down from the fourth flag reaches the last flag of the second line" % where)
+	(flags[2] as Control).grab_focus()
+	await _frames(2)
+	await _press_key(KEY_UP)
+	_check(not names.has(_focus_name()) and _focus_name() != "(none)", "%s: Up from the first line of flags leaves the row (%s)" % [where, _focus_name()])
+	(flags[5] as Control).grab_focus()
+	await _frames(2)
+	await _press_key(KEY_DOWN)
+	_check(not names.has(_focus_name()) and _focus_name() != "(none)", "%s: Down from the second line of flags leaves the row (%s)" % [where, _focus_name()])
+	# Tab passes all seven in reading order.
+	var order_ok: bool = true
+	for i: int in 6:
+		order_ok = order_ok and flags[i].get_node_or_null(flags[i].focus_next) == flags[i + 1]
+	_check(order_ok, "%s: Tab passes the seven flags in reading order" % where)
+
+
+func _press_key(keycode: Key) -> void:
+	for pressed: bool in [true, false]:
+		var event: InputEventKey = InputEventKey.new()
+		event.keycode = keycode
+		event.physical_keycode = keycode
+		event.pressed = pressed
+		root.push_input(event, true)
+	await _frames(2)
 
 
 ## The two questions on the Progress tab, stacked (390x664, font scale 1.0).

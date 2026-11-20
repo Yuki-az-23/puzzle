@@ -138,8 +138,14 @@ extends Control
 ## (_fit_row(): PORTRAIT_TEXT_MIN for the text plus the control's one-line
 ## width, _wanted_width()) puts the control under the text at the row's full
 ## width; option buttons and row buttons wrap their text, sliders shrink to
-## PORTRAIT_SLIDER_MIN, binding buttons are two lines of two, and the
-## language flags shrink to the row (_portrait_row_room()). The key hint
+## PORTRAIT_SLIDER_MIN, binding buttons are two lines of two (their text
+## gets smaller when a long translation would make the two columns wider
+## than the row, _fit_binding_font()), and the
+## language flags shrink to the row (_portrait_row_room()) and, when the
+## seven at 44 px are wider than it, wrap into two lines (four and three;
+## LanguagePicker, WRAPPED: Left/Right along a line, stopping at its ends,
+## Up/Down between the lines and out of the row, Tab through all seven in
+## reading order). The key hint
 ## sits at the end of the pages. The Reset progress and Delete my play data
 ## questions stack their buttons full width, Confirm above Cancel (the order
 ## of Up/Down and Tab; Left/Right still move between the two, as in
@@ -1061,6 +1067,9 @@ func _build_language_row(page: VBoxContainer) -> void:
 	for button: Button in _language_picker.flag_buttons():
 		button.focus_entered.connect(_set_row_active.bind(row, true))
 		button.focus_exited.connect(_set_row_active.bind(row, false))
+	# Upright the flags wrap into lines (_fit_portrait()): the buttons move,
+	# so every focus path to and from them is set again.
+	_language_picker.lines_changed.connect(_link_focus)
 
 
 ## Main calls this after a language change reopened the screen: the Display
@@ -1646,7 +1655,8 @@ func _on_resized() -> void:
 
 
 ## Portrait (spec 15.25): sizes that follow the view's width, which the
-## containers cannot give: the Language row's flags shrink to fit a row,
+## containers cannot give: the Language row's flags shrink to fit a row or
+## wrap into lines (LanguagePicker.max_row_width),
 ## and the header's caps (_fit_header()).
 func _fit_portrait() -> void:
 	if not _portrait or not is_inside_tree():
@@ -1654,6 +1664,7 @@ func _fit_portrait() -> void:
 	if _language_picker != null:
 		_language_picker.max_row_width = _portrait_row_room()
 	_fit_tab_font()
+	_fit_binding_font()
 	_fit_header()
 
 
@@ -1683,6 +1694,39 @@ func _fit_tab_font() -> void:
 		px -= 1
 	for button: Button in _tab_buttons:
 		button.add_theme_font_size_override(&"font_size", px)
+
+
+## Portrait: a controls row has its four buttons in two lines of two under
+## its text. Their labels are one word each and cannot wrap; when the two
+## columns are wider than the row (a long translation at a large text size)
+## the text of all the binding buttons gets smaller, the same for every row,
+## until they fit (never below UiStyle.MIN_TEXT_PX).
+func _fit_binding_font() -> void:
+	if _binding_rows.is_empty():
+		return
+	var first: BindingRow = _binding_rows[0]
+	var room: float = _portrait_row_room() - float(first.grid.get_theme_constant(&"h_separation"))
+	var face: Font = first.change.get_theme_font(&"font")
+	var style: StyleBox = first.change.get_theme_stylebox(&"normal")
+	var pad: float = style.get_minimum_size().x if style != null else 0.0
+	var base_px: int = Shell.font_px(int(first.change.get_meta(Shell.META_FONT, _type_size(&"body"))))
+	if face == null or room <= 0.0:
+		return
+	var columns: Array[PackedStringArray] = [
+		PackedStringArray([first.change.text, first.clear.text]),
+		PackedStringArray([first.add.text, first.reset.text]),
+	]
+	var px: int = base_px
+	while px > UiStyle.MIN_TEXT_PX:
+		var total: float = 0.0
+		for words: PackedStringArray in columns:
+			total += maxf(UiStyle.SIZE_TARGET, ceilf(_widest_word(face, words, px)) + pad)
+		if total <= room:
+			break
+		px -= 1
+	for entry: BindingRow in _binding_rows:
+		for button: Button in [entry.change, entry.add, entry.clear, entry.reset]:
+			button.add_theme_font_size_override(&"font_size", px)
 
 
 ## The width of the widest of `words` in `face` at `px`.
@@ -2044,6 +2088,28 @@ func _link_language_flags() -> void:
 	var stop: Control = _language_picker.focus_target()
 	var above: Node = stop.get_node_or_null(stop.focus_neighbor_top)
 	var below: Node = stop.get_node_or_null(stop.focus_neighbor_bottom)
+	var lines: Array = _language_picker.flag_lines()
+	if lines.size() > 1:
+		# Wrapped (upright): the lines as drawn. The first line leaves the
+		# row upwards, the last one downwards; between them Up/Down change
+		# line (the flag in the same place: the lines start at one edge and
+		# the flags are equally wide, so that is the nearest one).
+		Shell.link_lines(lines)
+		for i: int in lines.size():
+			var line: Array[Control] = lines[i]
+			for at: int in line.size():
+				var flag: Control = line[at]
+				var up: Node = above
+				var down: Node = below
+				if i > 0:
+					var over: Array[Control] = lines[i - 1]
+					up = over[mini(at, over.size() - 1)]
+				if i < lines.size() - 1:
+					var under: Array[Control] = lines[i + 1]
+					down = under[mini(at, under.size() - 1)]
+				flag.focus_neighbor_top = flag.get_path_to(up) if up != null else NodePath(".")
+				flag.focus_neighbor_bottom = flag.get_path_to(down) if down != null else NodePath(".")
+		return
 	Shell.link_row(flags, true)
 	for flag: Control in flags:
 		if above != null:
