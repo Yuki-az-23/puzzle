@@ -896,3 +896,32 @@ Each has a default that this plan builds; a different answer changes the named t
 23. **`KEEP_KINDS` are dropped last, not never:** a log of only `plan` / `pulse` / `rewind` / `restart` over the byte budget loses its oldest ones, counted in `dropped`, so an attempt always fits and is never refused for size.
 24. **A resume whose log cannot be read** starts a new log with one `plan`; the playthrough itself resumes as before.
 25. **`has_player_action()`** is a fixed list of the player's own events (Task 4); a tutorial that opened by itself, an auto-pulse and a hint closed by the game do not make a left level an attempt.
+
+## Rulings after the owner's answers (2026-11-20)
+
+These override the text above where they differ.
+
+- **The owner's answer on the plan:** the defaults of "To confirm with the
+  owner" items 1 to 3 are built as written (only Detailed play under the new
+  text is published; a month is summed when its first day is 3 months old;
+  "No" to the age question deletes what that browser sent).
+- **The age answer can be given again** (item 6 there; the plan had it final).
+  In Settings, Progress, pressing the disabled "Results only" or "Detailed"
+  option after a "No" opens the question again; "Yes" then stores the answer
+  and the chosen level. Task 8 owns the rule (`set_play_data_age_ok()` may go
+  from false to true), Task 9 the Settings behaviour and its smoke test. Cost
+  if wrong: a child can change the answer, which they could do in any case,
+  since the game cannot check an age.
+- **Where the data sits (spec 7.7), read from Railway on 2026-11-20:** the
+  database and the API both run in `europe-west4` (the Netherlands), inside
+  the EU. `[[DATA LOCATION]]` becomes: "The play data is stored in the
+  European Union (the Netherlands), on servers run for us by Railway. The site
+  is delivered by Cloudflare." Task 10 writes that sentence, not a
+  placeholder.
+- **Who holds the data (spec 7.5):** the owner allows a holder that is not a
+  person's name. `[[DATA HOLDER: name]]` becomes "the Equilibrium playtest
+  (solorpunk.com)". A contact address is still needed, because a player must
+  be able to ask for a copy, a correction or a deletion:
+  `[[DATA HOLDER: contact address]]` stays a placeholder until the owner names
+  a mailbox (a role address such as privacy@solorpunk.com is enough). It is
+  the one remaining release blocker of this kind.
