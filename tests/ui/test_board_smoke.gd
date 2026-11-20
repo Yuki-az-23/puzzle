@@ -31,6 +31,11 @@ extends SceneTree
 ## Dark Stage Observers (level 1): after a delivering turn the Observer's
 ## observer_light() rises over several steps, never faster than
 ## 1 / LIGHT_EASE_MIN per second.
+## Dark Stage floor reflection (level 1): shown exactly when
+## StageLight.reflection_shown() allows it at 1280x720 and 1280x960 (where it
+## must show), wholly below the grid and inside Hud.board_area(), still when
+## nothing changes; never in high contrast, under reduced motion or upright
+## at 390x664.
 ## Board visuals and accessibility: on every level, every focusable grid cell
 ## has a name and a non-empty description at the start and after every turn
 ## (spec 14.1); a perfect turn starts the crystal flood (spec 4); winning
@@ -77,6 +82,7 @@ const Hud := preload("res://src/ui/hud.gd")
 const ParticleSpawner := preload("res://src/particles/particle_spawner.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const OperatorView := preload("res://src/operators/operator_view.gd")
+const StageLight := preload("res://src/ui/stage_light.gd")
 
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
 const SCRATCH_SAVE: String = "user://test_board_smoke_save.cfg"
@@ -233,6 +239,7 @@ func _run() -> void:
 		await _test_mistake_markers()
 		await _test_cursor_ring()
 		await _test_observer_light()
+		await _test_floor_reflection()
 		await _test_first_win_repeat()
 	await _test_operator_pills()
 	await _test_crystal_accessibility()
@@ -1414,6 +1421,94 @@ func _test_cursor_ring() -> void:
 	_check(is_equal_approx(board.call("cursor_ring_width"), 3.0), "back to 3 px")
 	_check_no_errors("with the cursor ring")
 	await _free_board(board)
+
+
+## Dark Stage floor reflection (BoardReflection), level 1. At 1280x720 it
+## shows exactly when StageLight.reflection_shown() says so for the board's
+## real numbers (the room between the grid's bottom edge and the end of
+## Hud.board_area()); every level's grid fills that height, so it does not.
+## At 1280x960 (still landscape) there is room and it must show: it lies
+## wholly below the grid, inside the board area (never over the HUD), and
+## does not redraw while nothing changes. High contrast and reduced motion
+## hide it. Upright at 390x664 it never shows.
+func _test_floor_reflection() -> void:
+	print("")
+	print("--- level 1: the floor reflection ---")
+	for frame_size: Vector2 in [Vector2(1280.0, 720.0), Vector2(1280.0, 960.0)]:
+		var board: Control = await _make_framed_board(1, frame_size, false)
+		var reflection: Node2D = board.get_node_or_null("BoardReflection") as Node2D
+		var frame: Node = board.get_node_or_null("BoardFrame")
+		_check(reflection != null and frame != null and reflection.get_index() == frame.get_index() + 1,
+			"BoardReflection comes right after BoardFrame")
+		if reflection == null:
+			await _free_framed_board(board)
+			return
+		var grid: Control = board.get_node("GridContainer") as Control
+		var hud: Hud = board.get_node("HUD") as Hud
+		var area: Rect2 = hud.board_area()
+		var cell_size: float = float(board.get("_cell_size"))
+		var grid_rect: Rect2 = Rect2(grid.position, grid.size)
+		var room: float = area.end.y - grid_rect.end.y
+		var expected: bool = StageLight.reflection_shown(false, false, false, room, cell_size)
+		var label: String = "%dx%d" % [int(frame_size.x), int(frame_size.y)]
+		_check(bool(reflection.call("shown")) == expected,
+			"%s: shown() is %s for %.0f px of room under %.0f px cells" % [label, str(expected), room, cell_size])
+		if frame_size.y > 720.0:
+			_check(expected, "%s: there is room for the reflection" % label)
+		if bool(reflection.call("shown")):
+			var rect: Rect2 = reflection.call("reflection_rect")
+			_check(rect.size.y > 0.0 and rect.position.y >= grid_rect.end.y - 0.01,
+				"%s: it lies wholly below the grid's bottom edge (%s under %.1f)" % [label, rect, grid_rect.end.y])
+			_check(area.grow(0.01).encloses(rect),
+				"%s: it stays inside the board area, off the HUD (%s in %s)" % [label, rect, area])
+			var draws: Array[int] = [0]
+			reflection.draw.connect(func() -> void: draws[0] += 1)
+			await _frames(5)
+			_check(draws[0] == 0, "%s: it does not redraw while nothing changes (%d)" % [label, draws[0]])
+		_set_setting("high_contrast_mode", &"high_contrast", true)
+		await _frames(2)
+		_check(not bool(reflection.call("shown")), "%s, high contrast: no reflection" % label)
+		_set_setting("high_contrast_mode", &"high_contrast", false)
+		_set_setting("reduced_motion", &"reduced_motion", true)
+		await _frames(2)
+		_check(not bool(reflection.call("shown")), "%s, reduced motion: no reflection" % label)
+		_set_setting("reduced_motion", &"reduced_motion", false)
+		await _frames(2)
+		_check(bool(reflection.call("shown")) == expected, "%s, both settings off: as before" % label)
+		_check_no_errors("with the floor reflection at %s" % label)
+		await _free_framed_board(board)
+
+	var upright: Control = await _make_framed_board(1, Vector2(390.0, 664.0), true)
+	var upright_reflection: Node = upright.find_child("BoardReflection", true, false)
+	_check(upright_reflection != null and not bool(upright_reflection.call("shown")), "390x664 upright: no reflection")
+	_check_no_errors("with the floor reflection upright")
+	await _free_framed_board(upright)
+
+
+## A board of level `n` in a `frame` sized holder, in the portrait form or
+## not; _free_framed_board() puts the form back to landscape.
+func _make_framed_board(n: int, frame: Vector2, portrait: bool) -> Control:
+	UiStyle.set_portrait_form(portrait)
+	var holder: Control = Control.new()
+	holder.size = frame
+	root.add_child(holder)
+	var board: Control = (load(BOARD_SCENE) as PackedScene).instantiate() as Control
+	board.call("setup", {"level_number": n})
+	holder.add_child(board)
+	await _frames(3)
+	board.call("close_dialog")
+	var pacer: Node = board.get_node_or_null("WavePacer")
+	if pacer != null:
+		pacer.set_process(false)
+	await _frames(3)
+	return board
+
+
+func _free_framed_board(board: Control) -> void:
+	var holder: Node = board.get_parent()
+	holder.queue_free()
+	await _frames(3)
+	UiStyle.set_portrait_form(false)
 
 
 ## Dark Stage: an Observer keeps the light it collects. On level 1, after a

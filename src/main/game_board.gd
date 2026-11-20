@@ -10,9 +10,15 @@ extends Control
 ##
 ## NODES (built in code, names from spec 11.1)
 ##   GameBoard (this Control)
-##   |- EntropyBackdrop chaos / order background (hidden without entropy)
+##   |- EntropyBackdrop the Dark Stage behind every level, with the chaos /
+##   |                  order patterns on an entropy level (entropy_backdrop.gd;
+##   |                  its floor band starts at the grid's bottom edge)
 ##   |- BoardFrame      under the grid: empty in the normal look, the board's
 ##   |                  edge in high contrast (see LOOK)
+##   |- BoardReflection board_reflection.gd: the faint floor reflection of
+##   |                  the bottom row's pills, Emitter orbs and Observer
+##   |                  rings under the grid (landscape only, with room;
+##   |                  none in high contrast or under reduced motion)
 ##   |- GridContainer   one GridCell per cell (glass squares, Emitter orbs,
 ##   |                  Observer rings; grid_cell.gd); also catches pointer
 ##   |                  input
@@ -30,7 +36,8 @@ extends Control
 ##   In the portrait form at a font scale above 1.0, when the grid at 24 px
 ##   cells, the HUD's two-line strip and its control panel do not fit the
 ##   height (Hud.portrait_min_height()), a PageScroll (ScrollContainer, its
-##   child Control "Page") holds BoardFrame, GridContainer, the layers up to
+##   child Control "Page") holds BoardFrame, BoardReflection, GridContainer,
+##   the layers up to
 ##   Overlay, the HUD and Banner, and the board screen scrolls as one page
 ##   (spec 15.25). It exists only then (_update_page()).
 ##   |- Tutorial        tutorial_player.gd: the animated tutorial (spec 15.10)
@@ -273,6 +280,7 @@ const MistakePictogram := preload("res://src/ui/mistake_pictogram.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
 const KeyHints := preload("res://src/ui/key_hints.gd")
 const EntropyBackdrop := preload("res://src/ui/entropy_backdrop.gd")
+const BoardReflection := preload("res://src/ui/board_reflection.gd")
 const WavePacer := preload("res://src/main/wave_pacer.gd")
 const HintPlanner := preload("res://src/systems/hint_planner.gd")
 const HintOverlay := preload("res://src/ui/hint_overlay.gd")
@@ -373,6 +381,9 @@ var _hud: Hud = null
 ## Chaos / order background behind everything (spec 15.13); hidden on
 ## levels without entropy.
 var _backdrop: EntropyBackdrop = null
+var _reflection: BoardReflection = null
+## The room under the grid's bottom edge inside the board area (_layout()).
+var _floor_room: float = 0.0
 ## Under the grid (drawn by _draw_frame()): nothing in the normal look, the
 ## board's edge in high contrast.
 var _frame: Control = null
@@ -1475,6 +1486,8 @@ func _build_ui() -> void:
 	_frame.draw.connect(_draw_frame)
 	add_child(_frame)
 	_frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_reflection = BoardReflection.new()  # right after BoardFrame, under the grid
+	add_child(_reflection)
 
 	_grid = GridContainer.new()
 	_grid.name = "GridContainer"
@@ -1672,6 +1685,7 @@ func _clear_grid() -> void:
 	_path_ends.clear()
 	_heat.clear()
 	_grid_size = Vector2i.ZERO
+	_feed_reflection()
 	_path_layer.queue_redraw()
 	_overlay.queue_redraw()
 
@@ -1826,7 +1840,35 @@ func _layout() -> void:
 	if _flash.visible:
 		_place_flash_label()
 	_frame.queue_redraw()
+	var bottom: float = _origin.y + pixels.y
+	_floor_room = maxf(0.0, area.end.y - bottom)
+	# The floor band and the reflection belong to the landscape stage.
+	if portrait:
+		_backdrop.set_floor(EntropyBackdrop.NO_FLOOR, _cell_size)
+	else:
+		_backdrop.set_floor(bottom, _cell_size)
+	_feed_reflection()
 	queue_redraw()
+
+
+## Gives BoardReflection the grid's place, the room under it and the pieces
+## it reflects (operator views, Emitter and Observer cells).
+func _feed_reflection() -> void:
+	if _reflection == null:
+		return
+	_reflection.update_board(_origin, _cell_size, _grid_size, _floor_room)
+	var views: Array[OperatorView] = []
+	for pos: Vector2i in _op_views:
+		views.append(_op_views[pos])
+	var emitters: Array[GridCell] = []
+	var observers: Array[GridCell] = []
+	for pos: Vector2i in _cells:
+		var cell: GridCell = _cells[pos]
+		if cell.kind == GameTypes.CellKind.SOURCE:
+			emitters.append(cell)
+		elif cell.kind == GameTypes.CellKind.COLLECTOR:
+			observers.append(cell)
+	_reflection.set_pieces(views, emitters, observers)
 
 
 ## Portrait form: makes the board screen one page that scrolls (see NODES)
@@ -1867,7 +1909,7 @@ func _update_page() -> void:
 
 ## The nodes the page holds, in their drawing order.
 func _page_nodes() -> Array[Node]:
-	return [_frame, _grid, _path_layer, _operator_layer, _crystal, _particle_layer, _rewind_fx, _overlay, _hud, _banner_holder]
+	return [_frame, _reflection, _grid, _path_layer, _operator_layer, _crystal, _particle_layer, _rewind_fx, _overlay, _hud, _banner_holder]
 
 
 ## Moves the page's nodes under `home`, keeping their order and the focus.
@@ -2412,6 +2454,7 @@ func _sync_operator_views(_animated: bool) -> void:
 		view.selected = pos == _selected
 		view.lifted = _dragging and pos == _press_cell
 		_place_view(view)
+	_feed_reflection()
 
 
 func _refresh_selection() -> void:

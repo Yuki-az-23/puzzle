@@ -1,13 +1,32 @@
 extends ColorRect
-## The board's background on an entropy level (spec 15.13): one shader on a
-## full-rect ColorRect that shows where chaos sits between order and chaos.
+## The board's background on every level: one shader on a full-rect
+## ColorRect. It always draws the Dark Stage (the stage term), and on an
+## entropy level (spec 15.13) the entropy patterns on top, which show where
+## chaos sits between order and chaos.
 ##
 ##     const EntropyBackdrop := preload("res://src/ui/entropy_backdrop.gd")
 ##     var backdrop: EntropyBackdrop = EntropyBackdrop.new()
 ##     board.add_child(backdrop); board.move_child(backdrop, 0)  # behind all
-##     backdrop.configure(session.entropy)   # null / disabled: hidden
+##     backdrop.configure(session.entropy)   # null / disabled: stage only
+##     backdrop.set_floor(grid_bottom_y, cell_px)  # the floor band
 ##     backdrop.set_chaos(chaos)             # replayed or predicted value
 ##
+## The node is always visible. `is_active()` means "the entropy patterns are
+## on" (an enabled entropy level), never visibility; `stage_shown()` means
+## the stage term is drawn (visible, not high contrast).
+##
+## THE STAGE (Dark Stage, docs/superpowers/specs/2026-11-20-game-look-design.md)
+## A cheap term with no loops, every part a closed form of UV: the dark
+## board.bg base (`stage_tint`); a faint violet radial tint (stage.chaos)
+## centred at (0.5, 0.38), radius 0.6, peak alpha STAGE_VIOLET_ALPHA; a
+## vignette; under `floor_y` (set_floor(): the grid's bottom edge) a warm
+## light.solus band (`floor_tint`) at FLOOR_ALPHA that fades out over one
+## cell height; and a grain, a hash of FRAGCOORD.xy that never changes over
+## time, at GRAIN_ALPHA (`grain_on`). High contrast: no stage (`stage_on`
+## off), the backdrop draws flat bg.base, and no grain. Reduced motion: no
+## grain (the stage is still anyway).
+##
+## THE ENTROPY PATTERNS (`entropy_on`, drawn over the stage)
 ## The look follows EntropyMood.position() (p, -1 order .. 0 balance .. 1
 ## chaos), and each state has its own PATTERN, so it never relies on hue:
 ##   order (p < 0)    a still, rigid lattice, cool
@@ -23,10 +42,10 @@ extends ColorRect
 ## contrast mutes it (STRENGTH_HIGH_CONTRAST, desaturated); a colour-blind
 ## mode desaturates the tints and thickens the pattern lines.
 ##
-## A level without entropy hides the node: the board's own neutral
-## background shows. While hidden it does no work (_process is off). The
-## shader is compiled once and shared; per frame only float uniforms change.
-## The node takes no input (MOUSE_FILTER_IGNORE, no focus).
+## A level without entropy shows the stage alone and does no per-frame work
+## (_process is off: the stage never moves). The shader is compiled once and
+## shared; per frame only float uniforms change. The node takes no input
+## (MOUSE_FILTER_IGNORE, no focus).
 
 const EntropyMood := preload("res://src/systems/entropy_mood.gd")
 const EntropyManager := preload("res://src/systems/entropy_manager.gd")
@@ -41,11 +60,22 @@ const FLOW_PER_SEC: float = 0.12
 const BREATH_SECONDS: float = 6.0
 const STRENGTH_NORMAL: float = 1.0
 const STRENGTH_HIGH_CONTRAST: float = 0.45
+## The stage term's values (see THE STAGE; the shader writes the same literals).
+const STAGE_VIOLET_ALPHA: float = 0.18
+const FLOOR_ALPHA: float = 0.035
+const GRAIN_ALPHA: float = 0.03
+## floor_y while no floor is set: far below any screen.
+const NO_FLOOR: float = 1.0e6
 
 const _U_MOOD: StringName = &"mood"
 const _U_FLOW: StringName = &"flow"
 const _U_BREATH: StringName = &"breath"
 const _U_SIZE: StringName = &"rect_size"
+const _U_STAGE_ON: StringName = &"stage_on"
+const _U_ENTROPY_ON: StringName = &"entropy_on"
+const _U_GRAIN_ON: StringName = &"grain_on"
+const _U_FLOOR_Y: StringName = &"floor_y"
+const _U_FLOOR_FADE: StringName = &"floor_fade"
 
 const SHADER_CODE: String = """
 shader_type canvas_item;
@@ -62,6 +92,14 @@ uniform float strength = 1.0;
 uniform float pattern_boost = 0.0;
 uniform float desaturate = 0.0;
 uniform vec2 rect_size = vec2(1280.0, 720.0);
+uniform bool stage_on = true;
+uniform bool entropy_on = false;
+uniform bool grain_on = true;
+uniform vec4 stage_tint : source_color = vec4(0.012, 0.012, 0.016, 1.0);
+uniform vec4 violet_tint : source_color = vec4(0.4, 0.1, 1.0, 1.0);
+uniform vec4 floor_tint : source_color = vec4(1.0, 0.96, 0.88, 1.0);
+uniform float floor_y = 1000000.0;
+uniform float floor_fade = 48.0;
 
 float hash(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
@@ -84,12 +122,26 @@ vec3 tone(vec3 tint) {
 
 void fragment() {
 	vec2 px = UV * rect_size;
-	float order_amt = clamp(-mood, 0.0, 1.0);
-	float chaos_amt = clamp(mood, 0.0, 1.0);
-	float calm_amt = 1.0 - clamp(abs(mood) / 0.25, 0.0, 1.0);
+	// THE STAGE: closed forms of UV only (no loops). Flat bg.base when off.
+	vec3 ground = base_color.rgb;
+	if (stage_on) {
+		ground = stage_tint.rgb;
+		float r = length(UV - vec2(0.5, 0.38)) / 0.6;
+		ground = mix(ground, violet_tint.rgb, 0.18 * (1.0 - smoothstep(0.0, 1.0, r)));
+		float below = px.y - floor_y;
+		if (below >= 0.0) {
+			ground = mix(ground, floor_tint.rgb, 0.035 * (1.0 - clamp(below / max(floor_fade, 1.0), 0.0, 1.0)));
+		}
+		ground *= 1.0 - 0.6 * smoothstep(0.45, 1.0, length(UV - 0.5) * 1.4);
+	}
+	vec3 col = ground;
+	// The entropy patterns only while entropy_on (all amounts 0 otherwise).
+	float on = entropy_on ? 1.0 : 0.0;
+	float order_amt = clamp(-mood, 0.0, 1.0) * on;
+	float chaos_amt = clamp(mood, 0.0, 1.0) * on;
+	float calm_amt = (1.0 - clamp(abs(mood) / 0.25, 0.0, 1.0)) * on;
 	float widen = 1.0 + pattern_boost;
 	float k = 0.13 * strength;
-	vec3 col = base_color.rgb;
 
 	// ORDER: a rigid lattice with a heavier line every fourth cell; still.
 	if (order_amt > 0.001) {
@@ -131,7 +183,10 @@ void fragment() {
 
 	// A soft vignette keeps the edges quiet.
 	float v = length(UV - 0.5) * 1.4;
-	col = mix(col, base_color.rgb, 0.5 * smoothstep(0.55, 1.0, v));
+	col = mix(col, ground, 0.5 * smoothstep(0.55, 1.0, v));
+	if (grain_on) {
+		col += vec3(hash(FRAGCOORD.xy) - 0.5) * 0.03;
+	}
 	COLOR = vec4(col, 1.0);
 }
 """
@@ -145,6 +200,8 @@ var _chaos: float = 50.0
 var _flow: float = 0.0
 var _breath_time: float = 0.0
 var _shader_material: ShaderMaterial = null
+var _floor_y: float = NO_FLOOR
+var _floor_fade: float = 48.0
 
 
 func _init() -> void:
@@ -158,7 +215,7 @@ func _init() -> void:
 	_shader_material = ShaderMaterial.new()
 	_shader_material.shader = _shared_shader
 	material = _shader_material
-	visible = false
+	visible = true
 	set_process(false)
 
 
@@ -176,19 +233,37 @@ func _notification(what: int) -> void:
 		_shader_material.set_shader_parameter(_U_SIZE, size)
 
 
-## Shows the backdrop for `entropy` (hidden for null or a disabled manager)
-## at its current chaos, without animation.
+## Shows the entropy patterns for `entropy` at its current chaos, without
+## animation; for null or a disabled manager the stage alone (no per-frame
+## work). The node stays visible either way.
 func configure(entropy: EntropyManager) -> void:
 	_entropy = entropy
 	var active: bool = entropy != null and entropy.enabled
-	visible = active
+	visible = true
 	set_process(active)
+	if _shader_material != null:
+		_shader_material.set_shader_parameter(_U_ENTROPY_ON, active)
 	if active:
 		set_chaos(entropy.chaos, false)
 	else:
 		_target = 0.0
 		_shown = 0.0
 		_push_uniforms()
+
+
+## The top of the floor band, in the backdrop's own pixels (the grid's
+## bottom edge); the band fades out over `fade_px` (one cell height).
+## NO_FLOOR (or any value below the screen) draws no band.
+func set_floor(y_px: float, fade_px: float = 48.0) -> void:
+	if is_nan(y_px) or is_nan(fade_px):
+		return
+	if is_equal_approx(y_px, _floor_y) and is_equal_approx(fade_px, _floor_fade):
+		return
+	_floor_y = y_px
+	_floor_fade = maxf(1.0, fade_px)
+	if _shader_material != null:
+		_shader_material.set_shader_parameter(_U_FLOOR_Y, _floor_y)
+		_shader_material.set_shader_parameter(_U_FLOOR_FADE, _floor_fade)
 
 
 ## Moves the backdrop to `chaos` (0-100): it glides there, or jumps when
@@ -218,9 +293,15 @@ func get_mood_shown() -> float:
 	return _shown
 
 
-## True while it shows an entropy level.
+## True while the entropy patterns are on (an enabled entropy level). It
+## does not mean visibility: the node is always visible.
 func is_active() -> bool:
-	return visible
+	return _entropy != null and _entropy.enabled
+
+
+## True while the Dark Stage is drawn: visible and not high contrast.
+func stage_shown() -> bool:
+	return visible and not ThemePalette.high_contrast()
 
 
 ## Re-reads the colours and the accessibility settings.
@@ -243,6 +324,14 @@ func apply_theme() -> void:
 		desaturate = 0.4
 	_shader_material.set_shader_parameter(&"desaturate", desaturate)
 	_shader_material.set_shader_parameter(_U_SIZE, size)
+	_shader_material.set_shader_parameter(_U_STAGE_ON, not high_contrast)
+	_shader_material.set_shader_parameter(_U_GRAIN_ON, not high_contrast and not ThemePalette.reduced_motion())
+	_shader_material.set_shader_parameter(_U_ENTROPY_ON, is_active())
+	_shader_material.set_shader_parameter(&"stage_tint", ThemePalette.board_background())
+	_shader_material.set_shader_parameter(&"violet_tint", ThemePalette.stage_chaos())
+	_shader_material.set_shader_parameter(&"floor_tint", ThemePalette.solus())
+	_shader_material.set_shader_parameter(_U_FLOOR_Y, _floor_y)
+	_shader_material.set_shader_parameter(_U_FLOOR_FADE, _floor_fade)
 	if ThemePalette.reduced_motion():
 		_shown = _target
 	_push_uniforms()

@@ -27,7 +27,9 @@ extends Control
 ##   the particle colour; an Observer keeps its accepted types and counts
 ##   inside a ring that fills clockwise from the top in light.solus up to
 ##   observer_light(). Debug wireframe: the flat cell, its border and the
-##   text label only.
+##   text label only. The orb and the rings are the statics
+##   draw_emitter_orb() and draw_observer_rings(), which the board's floor
+##   reflection (src/ui/board_reflection.gd) draws too.
 ##
 ## LIGHT
 ##   `observer_light()` is the Observer's shown fill. It eases towards
@@ -634,16 +636,11 @@ func _draw_wall(extent: float) -> void:
 
 
 func _draw_source(canvas: CanvasItem, center: Vector2, extent: float) -> void:
-	var color: Color = ThemePalette.particle_color(source_type)
 	var facing: Vector2 = Vector2(source_dir)
 	# The labels keep the room they always had.
 	var frame: Rect2 = Rect2(center - Vector2(extent, extent) * 0.42, Vector2(extent, extent) * 0.84)
 	# The orb stands still; only its halo (the Glow child) breathes.
-	var orb: float = extent * 0.3
-	var hc: bool = ThemePalette.high_contrast()
-	canvas.draw_circle(center, orb, Color(color.r, color.g, color.b, 0.3 if hc else 0.22))
-	canvas.draw_arc(center, orb, 0.0, TAU, 32, Color(color.r, color.g, color.b, 1.0 if hc else 0.7),
-		maxf(2.0 if hc else 1.5, extent * 0.03), true)
+	draw_emitter_orb(canvas, center, extent, source_type)
 	# The particle shape it emits, behind an arrow pointing where they go.
 	Particle.draw_icon(
 		canvas, center - facing * extent * 0.14, extent * 0.17, source_type,
@@ -687,22 +684,7 @@ static func corner_center(wanted: Vector2, text: String, px: int, room: Rect2) -
 func _draw_collector(canvas: CanvasItem, center: Vector2, extent: float) -> void:
 	var met: bool = required > 0 and delivered >= required
 	var any_type: bool = collector_accepts.is_empty() or collector_accepts.size() >= GameTypes.PARTICLE_TYPE_COUNT
-	var color: Color = Color.WHITE if any_type else ThemePalette.particle_color(collector_accepts[0])
-	var hc: bool = ThemePalette.high_contrast()
-	var solus: Color = ThemePalette.solus()
-	var light: float = observer_light()
-	var radius: float = extent * 0.42
-	# The light it keeps: a soft wash inside, the ring's track, and the ring
-	# filling clockwise from the top up to observer_light().
-	if light > 0.0 and not hc:
-		canvas.draw_circle(center, radius, Color(solus.r, solus.g, solus.b, 0.1 * light))
-	var track: Color = UiStyle.color(&"line.control") if hc else Color(solus.r, solus.g, solus.b, 0.22)
-	canvas.draw_arc(center, radius, 0.0, TAU, 40, track, maxf(2.0, extent * 0.05), true)
-	# The accepted type's colour on a thin inner ring.
-	canvas.draw_arc(center, extent * 0.3, 0.0, TAU, 32, Color(color.r, color.g, color.b, 0.55), maxf(1.5, extent * 0.025), true)
-	if light > 0.0:
-		var start: float = -PI * 0.5
-		canvas.draw_arc(center, radius, start, start + TAU * light, maxi(4, int(48.0 * light)), solus, maxf(3.0, extent * 0.08), true)
+	draw_observer_rings(canvas, center, extent, observer_light(), collector_accepts)
 	# Accepted types as small shapes along the top ("*" = any type).
 	var icon_radius: float = extent * 0.085
 	if any_type:
@@ -720,3 +702,36 @@ func _draw_collector(canvas: CanvasItem, center: Vector2, extent: float) -> void
 		ThemePalette.draw_text_centered(
 			canvas,Vector2(extent * 0.15, extent * 0.13), index_tag(),
 			ThemePalette.fitted_font_size(extent, 0.16, 0.2), ThemePalette.text_dim(), 3)
+
+
+## The Emitter's still orb in the colour of `type` (particle type), centred
+## on `center` in a cell of `extent` px. The cell's Content draws it, and so
+## does the board's floor reflection (src/ui/board_reflection.gd).
+static func draw_emitter_orb(canvas: CanvasItem, center: Vector2, extent: float, type: int) -> void:
+	var color: Color = ThemePalette.particle_color(type)
+	var orb: float = extent * 0.3
+	var hc: bool = ThemePalette.high_contrast()
+	canvas.draw_circle(center, orb, Color(color.r, color.g, color.b, 0.3 if hc else 0.22))
+	canvas.draw_arc(center, orb, 0.0, TAU, 32, Color(color.r, color.g, color.b, 1.0 if hc else 0.7),
+		maxf(2.0 if hc else 1.5, extent * 0.03), true)
+
+
+## The Observer's rings in a cell of `extent` px: the light it keeps (a soft
+## wash inside, the ring's track, and the ring filling clockwise from the
+## top up to `light`, its observer_light()) and the accepted type's colour
+## on a thin inner ring (white for `accepts` of any type). The cell's
+## Content draws them, and so does the board's floor reflection.
+static func draw_observer_rings(canvas: CanvasItem, center: Vector2, extent: float, light: float, accepts: Array[int]) -> void:
+	var any_type: bool = accepts.is_empty() or accepts.size() >= GameTypes.PARTICLE_TYPE_COUNT
+	var color: Color = Color.WHITE if any_type else ThemePalette.particle_color(accepts[0])
+	var hc: bool = ThemePalette.high_contrast()
+	var solus: Color = ThemePalette.solus()
+	var radius: float = extent * 0.42
+	if light > 0.0 and not hc:
+		canvas.draw_circle(center, radius, Color(solus.r, solus.g, solus.b, 0.1 * light))
+	var track: Color = UiStyle.color(&"line.control") if hc else Color(solus.r, solus.g, solus.b, 0.22)
+	canvas.draw_arc(center, radius, 0.0, TAU, 40, track, maxf(2.0, extent * 0.05), true)
+	canvas.draw_arc(center, extent * 0.3, 0.0, TAU, 32, Color(color.r, color.g, color.b, 0.55), maxf(1.5, extent * 0.025), true)
+	if light > 0.0:
+		var start: float = -PI * 0.5
+		canvas.draw_arc(center, radius, start, start + TAU * light, maxi(4, int(48.0 * light)), solus, maxf(3.0, extent * 0.08), true)

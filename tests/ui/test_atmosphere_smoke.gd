@@ -5,8 +5,10 @@ extends SceneTree
 ##
 ##   godot --headless --path . --script res://tests/ui/test_atmosphere_smoke.gd
 ##
-## 1. A level without entropy: the backdrop is hidden and the audio mood is
-##    neutral.
+## 1. A level without entropy: the backdrop shows the Dark Stage (stage term
+##    on, entropy patterns off, no per-frame work) and the audio mood is
+##    neutral; high contrast draws it flat (no stage, no grain), reduced
+##    motion keeps the stage without grain.
 ## 2. The first level with entropy, normal motion: the backdrop is the board's
 ##    first child, takes no input, and its mood target rises monotonically as
 ##    chaos sweeps 0 -> 100 and falls monotonically on the way back; the shown
@@ -216,6 +218,11 @@ func _uniform(backdrop: EntropyBackdrop, uniform: StringName) -> float:
 	return float(value) if typeof(value) == TYPE_FLOAT or typeof(value) == TYPE_INT else NAN
 
 
+func _flag(backdrop: EntropyBackdrop, uniform: StringName) -> bool:
+	var material: ShaderMaterial = backdrop.material as ShaderMaterial
+	return material.get_shader_parameter(uniform) == true
+
+
 ## Chaos values 0, 5 ... 100 and back to 0.
 func _sweep_values() -> Array[float]:
 	var values: Array[float] = []
@@ -252,8 +259,22 @@ func _test_plain_level(n: int) -> void:
 	var backdrop: EntropyBackdrop = _backdrop_of(board)
 	_check(backdrop != null, "the board has an EntropyBackdrop")
 	if backdrop != null:
-		_check(not backdrop.visible and not backdrop.is_active(), "it is hidden on a level without entropy")
-		_check(not backdrop.is_processing(), "a hidden backdrop does no per-frame work")
+		_check(backdrop.visible and backdrop.stage_shown() and not backdrop.is_active(),
+			"a level without entropy shows the stage, without the entropy patterns")
+		_check(not backdrop.is_processing(), "the stage alone does no per-frame work")
+		_check(_flag(backdrop, &"stage_on") and not _flag(backdrop, &"entropy_on"), "the shader draws the stage term only")
+		_check(_flag(backdrop, &"grain_on"), "with its still grain")
+		_set_setting("high_contrast_mode", &"high_contrast", true)
+		await _frames(2)
+		_check(backdrop.visible and not backdrop.stage_shown(), "high contrast: no stage, the backdrop still draws")
+		_check(not _flag(backdrop, &"stage_on") and not _flag(backdrop, &"grain_on"), "high contrast: flat bg.base, no grain")
+		_set_setting("high_contrast_mode", &"high_contrast", false)
+		_set_setting("reduced_motion", &"reduced_motion", true)
+		await _frames(2)
+		_check(backdrop.stage_shown() and not _flag(backdrop, &"grain_on"), "reduced motion: the stage stays, without grain")
+		_set_setting("reduced_motion", &"reduced_motion", false)
+		await _frames(2)
+		_check(backdrop.stage_shown() and _flag(backdrop, &"grain_on"), "both settings off: the stage and its grain are back")
 	await _frames(5)
 	_check(is_zero_approx(float(_audio.call("get_mood_target"))), "the audio mood is neutral")
 	_check_no_errors("on a level without entropy")
@@ -268,6 +289,7 @@ func _test_sweep(n: int) -> void:
 	var backdrop: EntropyBackdrop = _backdrop_of(board)
 	var gauge: EntropyGauge = _gauge_of(board)
 	_check(backdrop != null and backdrop.visible and backdrop.is_active(), "the backdrop shows on an entropy level")
+	_check(backdrop != null and backdrop.stage_shown() and _flag(backdrop, &"entropy_on"), "the entropy patterns draw over the stage")
 	if backdrop == null:
 		await _free_board(board)
 		return
