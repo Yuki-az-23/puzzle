@@ -284,6 +284,23 @@ func test_field_restyles() -> void:
 
 
 # ----------------------------------------------------------------------------
+# GridCell: the debug wireframe's labels (spec 15.25: Emitter, Observer)
+# ----------------------------------------------------------------------------
+
+func test_wireframe_labels_use_the_new_letters() -> void:
+	var cell: GridCell = GridCell.new()
+	cell.configure(Vector2i(0, 0))
+	cell.set_source(0, GameTypes.ParticleType.GREEN, GameTypes.DIR_RIGHT, 1)
+	assert_eq(cell.wireframe_text(), "ER%s" % GameTypes.dir_arrow(GameTypes.DIR_RIGHT), "an Emitter of Resonance facing right")
+	cell.configure(Vector2i(1, 0))
+	var accepts: Array[int] = [GameTypes.ParticleType.RED]
+	cell.set_collector(0, accepts, 4)
+	cell.set_delivered(1)
+	assert_eq(cell.wireframe_text(), "O 1/4", "an Observer with 1 of 4")
+	cell.free()
+
+
+# ----------------------------------------------------------------------------
 # GridCell: role descriptions (spec 14.1)
 # ----------------------------------------------------------------------------
 

@@ -60,9 +60,9 @@ func test_can_place_only_on_free_empty_cells() -> void:
 func test_placement_problem_messages() -> void:
 	var grid: GridManager = _grid()
 	assert_eq(grid.placement_problem(ADDER, Vector2i(1, 1)), "")
-	assert_eq(grid.placement_problem(ADDER, Vector2i(3, 1)), "cell is a wall")
-	assert_eq(grid.placement_problem(ADDER, Vector2i(0, 3)), "cell is a source")
-	assert_eq(grid.placement_problem(ADDER, Vector2i(6, 3)), "cell is a collector")
+	assert_eq(grid.placement_problem(ADDER, Vector2i(3, 1)), "cell is a Barrier")
+	assert_eq(grid.placement_problem(ADDER, Vector2i(0, 3)), "cell is an Emitter")
+	assert_eq(grid.placement_problem(ADDER, Vector2i(6, 3)), "cell is an Observer")
 	assert_eq(grid.placement_problem(ADDER, Vector2i(9, 9)), "outside the grid")
 	assert_eq(grid.placement_problem(DIVIDER, Vector2i(1, 1)), "no Prism left in stock")
 	grid.place(ADDER, Vector2i(1, 1), UP)

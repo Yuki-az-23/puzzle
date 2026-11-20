@@ -695,8 +695,8 @@ static func explain_failure(p_outcome: StringName, p_summary: Dictionary, limits
 				reasons.append(I18n.tn("%d particle was lost on the way. Every lost particle adds chaos.", "%d particles were lost on the way. Every lost particle adds chaos.", lost) % lost)
 			tips.append(I18n.t("Chaos rises with every particle that is emitted, lost, copied by %s or split by %s.") % [echo, prism])
 			tips.append(I18n.t("Chaos falls when particles are collected, merged by %s or resolved by %s.") % [kin, tide])
-			tips.append(I18n.t("Try guiding more particles into a collector, or place %s after %s so the copies are resolved again.") % [
-				Names.with_article(GameTypes.OpType.SUBTRACTOR), Names.with_article(GameTypes.OpType.MULTIPLIER)])
+			tips.append(I18n.t("Try guiding more particles into an %s, or place %s after %s so the copies are resolved again.") % [
+				Names.OBSERVER, Names.with_article(GameTypes.OpType.SUBTRACTOR), Names.with_article(GameTypes.OpType.MULTIPLIER)])
 		GameTypes.OUTCOME_STASIS:
 			heading = Names.BASIS
 			lead = I18n.t("%s: the board is all order, so the level ended early.") % I18n.t(Names.ENDING_BASIS)
@@ -724,11 +724,11 @@ static func explain_failure(p_outcome: StringName, p_summary: Dictionary, limits
 					if bool(zone.get("met", false)):
 						continue
 					zone_missed = true
-					reasons.append(I18n.t("The collector in %s received %d of %d density.") % [
-						_describe_zone(zone), int(_number(zone, "delivered", 0.0)), int(_number(zone, "required", 0.0)),
+					reasons.append(I18n.t("The %s in %s received %d of %d density.") % [
+						Names.OBSERVER, _describe_zone(zone), int(_number(zone, "delivered", 0.0)), int(_number(zone, "required", 0.0)),
 					])
 			if zone_missed:
-				tips.append(I18n.t("Check that particles reach each collector and that it accepts their type. A collector counts density, so merging particles with %s before they arrive loses nothing.") % kin)
+				tips.append(I18n.t("Check that particles reach each %s and that it accepts their type. An %s counts density, so merging particles with %s before they arrive loses nothing.") % [Names.OBSERVER, Names.OBSERVER, kin])
 			var missing: Variant = p_summary.get("missing_required_combos", [])
 			if missing is Array:
 				var missing_list: Array = missing
@@ -2570,7 +2570,7 @@ static func _percent(value: float) -> String:
 	return "%d%%" % roundi(value)
 
 
-## "row 5, column 1 (accepts red)" for a zone_progress() entry; rows and
+## "row 5, column 1 (accepts Amplitude)" for a zone_progress() entry; rows and
 ## columns count from 1.
 static func _describe_zone(zone: Dictionary) -> String:
 	var where: String = I18n.t("the grid")

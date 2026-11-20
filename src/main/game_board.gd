@@ -2127,11 +2127,11 @@ func _block_reason(pos: Vector2i) -> String:
 		return I18n.t("cell already holds an operator")
 	match session.grid.cell_kind(pos):
 		GameTypes.CellKind.WALL:
-			return I18n.t("cell is a wall")
+			return I18n.t("cell is a %s") % Names.BARRIER
 		GameTypes.CellKind.SOURCE:
-			return I18n.t("cell is a source")
+			return I18n.t("cell is an %s") % Names.EMITTER
 		GameTypes.CellKind.COLLECTOR:
-			return I18n.t("cell is a collector")
+			return I18n.t("cell is an %s") % Names.OBSERVER
 	return I18n.t("cell is not free")
 
 
@@ -3836,7 +3836,7 @@ func _incomplete_reason(summary: Dictionary) -> String:
 				var index: int = data.get("zone_index", 0)
 				var delivered: int = data.get("delivered", 0)
 				var required: int = data.get("required", 0)
-				parts.append(I18n.t("collector %d got %d of %d") % [index + 1, delivered, required])
+				parts.append(I18n.t("%s %d got %d of %d") % [Names.OBSERVER, index + 1, delivered, required])
 	var missing: Array = summary.get("missing_required_combos", [])
 	for combo_id: Variant in missing:
 		if combo_id is StringName:

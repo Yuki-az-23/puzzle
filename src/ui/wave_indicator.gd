@@ -49,6 +49,7 @@ const LevelData := preload("res://src/levels/level_data.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const StepProgress := preload("res://src/ui/step_progress.gd")
 const I18n := preload("res://src/systems/i18n.gd")
+const Names := preload("res://src/systems/names.gd")
 
 const STATE_DONE: StringName = &"done"
 const STATE_CURRENT: StringName = &"current"
@@ -195,7 +196,7 @@ static func preview_types(entries: Array[Dictionary]) -> Array[Dictionary]:
 	return _sorted(counts)
 
 
-## "3 Red circle particles, 2 Blue triangle particles" or "nothing enters
+## "3 Amplitude circle particles, 2 Resonance triangle particles" or "nothing enters
 ## the grid".
 static func types_text(types: Array[Dictionary]) -> String:
 	if types.is_empty():
@@ -230,7 +231,7 @@ func _refresh() -> void:
 
 func _update_speech() -> void:
 	accessibility_name = describe()
-	accessibility_description = I18n.t("Waves of this level: which one comes next and how many are left. The particles it brings are listed below, per source.")
+	accessibility_description = I18n.t("Waves of this level: which one comes next and how many are left. The particles it brings are listed below, per %s.") % Names.EMITTER
 	tooltip_text = accessibility_name
 
 

@@ -147,7 +147,7 @@ func radius() -> float:
 	return radius_for(density, cell_size)
 
 
-## "Red circle particle, density 5, drifting".
+## "Amplitude circle particle, density 5, drifting".
 func describe() -> String:
 	return GameTypes.describe_particle(type, density, state)
 
@@ -354,7 +354,7 @@ static func draw_icon(
 			Color(1.0, 1.0, 1.0, alpha), 3, Color(0.0, 0.0, 0.0, alpha))
 
 
-## The fill pattern of a shape (14.3). Red circles are solid: nothing to add.
+## The fill pattern of a shape (14.3). Amplitude circles are solid: nothing to add.
 static func _draw_pattern(canvas: CanvasItem, shape: StringName, center: Vector2, shape_radius: float, color: Color) -> void:
 	var line_width: float = maxf(1.0, shape_radius * 0.09)
 	match shape:

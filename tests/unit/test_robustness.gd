@@ -253,9 +253,9 @@ func _session() -> GameSession:
 func test_operators_cannot_be_placed_on_blocked_cells() -> void:
 	var session: GameSession = _session()
 	var blocked: Dictionary = {
-		Vector2i(3, 1): "cell is a wall",
-		Vector2i(0, 3): "cell is a source",
-		Vector2i(6, 3): "cell is a collector",
+		Vector2i(3, 1): "cell is a Barrier",
+		Vector2i(0, 3): "cell is an Emitter",
+		Vector2i(6, 3): "cell is an Observer",
 		Vector2i(-1, 3): "outside the grid",
 		Vector2i(7, 3): "outside the grid",
 		Vector2i(3, -1): "outside the grid",

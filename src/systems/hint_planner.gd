@@ -854,15 +854,15 @@ static func _broad_text(where: String, path: Dictionary) -> String:
 	var particle: String = GameTypes.particle_phrase(particle_type)
 	match StringName(path.get("end", &"")):
 		&"collect":
-			return I18n.t("Hint: %s, where a %s particle could score more.") % [where, particle]
+			return I18n.t("Hint: %s, where %s particles could score more.") % [where, particle]
 		&"exit":
-			return I18n.t("Hint: %s, where a %s particle leaves the grid.") % [where, particle]
+			return I18n.t("Hint: %s, where %s particles leave the grid.") % [where, particle]
 		&"wall":
-			return I18n.t("Hint: %s, where a %s particle hits a wall.") % [where, particle]
+			return I18n.t("Hint: %s, where %s particles hit a %s.") % [where, particle, Names.BARRIER]
 		&"rejected":
-			return I18n.t("Hint: %s, where a %s particle reaches the wrong collector.") % [where, particle]
+			return I18n.t("Hint: %s, where %s particles reach the wrong %s.") % [where, particle, Names.OBSERVER]
 		&"timeout":
-			return I18n.t("Hint: %s, where a %s particle never arrives.") % [where, particle]
+			return I18n.t("Hint: %s, where %s particles never arrive.") % [where, particle]
 	return I18n.t("Hint: %s.") % where
 
 

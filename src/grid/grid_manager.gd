@@ -19,6 +19,7 @@ const OperatorBase := preload("res://src/operators/operator_base.gd")
 const OperatorFactory := preload("res://src/operators/operator_factory.gd")
 const Self := preload("res://src/grid/grid_manager.gd")
 const I18n := preload("res://src/systems/i18n.gd")
+const Names := preload("res://src/systems/names.gd")
 
 ## The level this grid was built from.
 var level: LevelData
@@ -198,11 +199,11 @@ func placement_problem(op_type: int, pos: Vector2i) -> String:
 		return I18n.t("cell already holds an operator")
 	match cell_kind(pos):
 		GameTypes.CellKind.WALL:
-			return I18n.t("cell is a wall")
+			return I18n.t("cell is a %s") % Names.BARRIER
 		GameTypes.CellKind.SOURCE:
-			return I18n.t("cell is a source")
+			return I18n.t("cell is an %s") % Names.EMITTER
 		GameTypes.CellKind.COLLECTOR:
-			return I18n.t("cell is a collector")
+			return I18n.t("cell is an %s") % Names.OBSERVER
 	if not ignore_stock and stock_remaining(op_type) <= 0:
 		return I18n.t("no %s left in stock") % GameTypes.op_name(op_type)
 	return ""

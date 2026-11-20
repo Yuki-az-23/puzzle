@@ -770,7 +770,7 @@ func test_apply_actions_stops_at_the_first_failure() -> void:
 func test_apply_action_error_messages() -> void:
 	var session: GameSession = _simple([1], {"operators_available": {"adder": 2}})
 	assert_false(session.apply_action({"op": "place", "type": "adder", "pos": [6, 3], "dir": "up"}))
-	assert_eq(session.last_action_error, "place adder at [6, 3]: cell is a collector")
+	assert_eq(session.last_action_error, "place adder at [6, 3]: cell is an Observer")
 	assert_false(session.apply_action({"op": "place", "type": "mixer", "pos": [1, 1], "dir": "up"}))
 	assert_true(session.last_action_error.contains("unknown operator"))
 	assert_false(session.apply_action({"op": "place", "type": "adder", "pos": [1, 1], "dir": "north"}))
@@ -782,7 +782,7 @@ func test_apply_action_error_messages() -> void:
 	assert_false(session.apply_action({"op": "rotate", "pos": [1, 1], "dir": "down"}))
 	assert_true(session.last_action_error.contains("no operator there"))
 	assert_false(session.apply_action({"op": "move", "from": [1, 1], "to": [2, 2]}))
-	assert_true(session.last_action_error.contains("no operator on the source cell"))
+	assert_true(session.last_action_error.contains("no operator on the cell to move from"))
 	assert_true(session.apply_action({"op": "place", "type": "adder", "pos": [1, 1], "dir": "up"}))
 	assert_false(session.apply_action({"op": "move", "from": [1, 1], "to": [0, 3]}))
 	assert_true(session.last_action_error.contains("target cell is not free"))

@@ -389,10 +389,10 @@ static func perfect_text(turns: Array, reasons: Array[String], entropy_on: bool)
 
 
 ## "Same patterns, less density: on turn 3 the best known play brings 18
-## density into the collectors, this attempt 15. <advice>"
+## density into the Observers, this attempt 15. <advice>"
 static func value_text(turns: Array, reference_density: int, attempt_density: int, advice: String) -> String:
-	var text: String = I18n.t("Same patterns, less density: on %s the best known play brings %d density into the collectors, this attempt %d.") % [
-		turns_text(turns), reference_density, attempt_density]
+	var text: String = I18n.t("Same patterns, less density: on %s the best known play brings %d density into the %s, this attempt %d.") % [
+		turns_text(turns), reference_density, Names.OBSERVERS, attempt_density]
 	return text if advice.is_empty() else "%s %s" % [text, advice]
 
 
@@ -584,7 +584,7 @@ static func sequence_words(sequence: Array) -> String:
 	return I18n.t("%s and then %s") % [", ".join(parts.slice(0, parts.size() - 1)), parts[parts.size() - 1]]
 
 
-## "the Blue square wave" (colour AND shape), "the wave" when unknown.
+## "the Frequency square wave" (name AND shape), "the wave" when unknown.
 static func wave_text(particle_type: int) -> String:
 	if not GameTypes.is_valid_particle_type(particle_type):
 		return I18n.t("the wave")

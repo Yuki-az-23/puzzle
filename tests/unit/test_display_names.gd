@@ -33,6 +33,11 @@ const OLD_WORDS: Array[String] = [
 	"divider", "dividers", "overload", "overloads", "overloaded", "stasis",
 	"operator matrix",
 ]
+## The story's old words (spec 15.25): the particle colours, which are now
+## Amplitude, Frequency, Resonance and Decay, and the board pieces, now
+## Emitter, Observer and Barrier. Whole words, any case. Internal ids keep
+## them (`red`, `source`, `collector`, `wall`); a player text never does.
+const OLD_STORY_WORDS: Array[String] = ["red", "blue", "green", "yellow", "source", "sources", "collector", "collectors", "wall", "walls"]
 ## Level-file keys whose value is a text the player reads.
 const LEVEL_TEXT_KEYS: Array[String] = ["name", "intro", "hint", "caption", "caption_touch"]
 ## Level-file keys whose value is an id, never a text.
@@ -53,6 +58,10 @@ const SOURCE_EXEMPT: Array[String] = [
 const ONE_WORD_INTERNAL: Dictionary = {
 	"res://src/systems/game_types.gd": ["Adder", "Subtractor", "Multiplier", "Divider"],
 }
+## Sentences that hold an old story word but are provably never shown:
+## path -> the literals, each with a comment saying why.
+const INTERNAL_SENTENCES: Dictionary = {
+}
 ## The display names: only names.gd may write them in a string.
 const DISPLAY_NAMES: Array[String] = ["Kin", "Tide", "Echo", "Prism", "Basis", "Overlord", "Equilibrium",
 	"Amplitude", "Frequency", "Resonance", "Decay", "Emitter", "Observer", "Barrier",
@@ -66,14 +75,15 @@ const WORLD_OLD_WORDS: Array[String] = ["addition", "subtraction", "multiplicati
 const SOURCE_CASE_SENSITIVE: Array[String] = ["Multiplier", "Multipliers"]
 
 
-## The working names found in `text` as whole words (any case), "" if none.
-static func old_words_in(text: String) -> String:
+## The words of `words` (by default the working names) found in `text` as
+## whole words (any case), "" if none.
+static func old_words_in(text: String, words: Array[String] = OLD_WORDS) -> String:
 	var found: PackedStringArray = PackedStringArray()
 	# Whatever stands between two words (a hyphen, two spaces, a line break)
 	# counts as one space, so "Operator-Matrix" is still the old title.
 	var separators: RegEx = RegEx.create_from_string("[^a-z0-9_]+")
 	var lower: String = separators.sub(text.to_lower(), " ", true)
-	for word: String in OLD_WORDS:
+	for word: String in words:
 		var from: int = 0
 		while true:
 			var at: int = lower.find(word, from)
@@ -115,6 +125,8 @@ func test_the_scan_finds_whole_words_in_any_case() -> void:
 	assert_eq(old_words_in("fewer Subtractors, more Dividers"), "subtractors, dividers")
 	assert_eq(old_words_in("A ladder, a homeostasis and a subdivider"), "", "only whole words")
 	assert_eq(old_words_in("Kin [+], then Tide [-]: Echo, Prism, Basis, Overlord"), "")
+	assert_eq(old_words_in("Hit a wall", OLD_STORY_WORDS), "wall")
+	assert_eq(old_words_in("a wallet of redness", OLD_STORY_WORDS), "")
 
 
 # ----------------------------------------------------------------------------
@@ -470,6 +482,8 @@ func test_no_sentence_in_the_scripts_uses_a_working_name() -> void:
 						continue
 					one_words += 1
 					assert_true(old_words_in(literal).is_empty(), "%s:%d writes a working name as a text: \"%s\"" % [path, line_index + 1, literal])
+					var story_word: String = old_words_in(literal, OLD_STORY_WORDS)
+					assert_true(story_word.is_empty(), "%s:%d writes an old story word (%s) as a text: \"%s\"" % [path, line_index + 1, story_word, literal])
 					continue
 				sentences += 1
 				var found: PackedStringArray = PackedStringArray()
@@ -482,6 +496,11 @@ func test_no_sentence_in_the_scripts_uses_a_working_name() -> void:
 						found.append(word)
 				assert_true(found.is_empty(), "%s:%d writes a working name (%s) in a text: %s" % [
 					path, line_index + 1, ", ".join(found), literal])
+				var internal_sentences: Array = INTERNAL_SENTENCES.get(path, [])
+				if not internal_sentences.has(literal):
+					var story: String = old_words_in(literal, OLD_STORY_WORDS)
+					assert_true(story.is_empty(), "%s:%d writes an old story word (%s) in a text: %s" % [
+						path, line_index + 1, story, literal])
 	assert_true(sentences > 500, "sentences were scanned (%d)" % sentences)
 	assert_true(one_words > 50, "one-word texts were scanned (%d)" % one_words)
 

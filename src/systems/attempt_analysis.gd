@@ -107,15 +107,17 @@ const PATTERN_MISTAKE_KINDS: Dictionary = {
 }
 
 ## Short spoken / written name of each kind (for legends and announcements).
+## A label with a "%s" is filled with the piece in KIND_LABEL_NAMES after it
+## is translated.
 const KIND_LABELS: Dictionary = {
-	"collector": "Collector short",
+	"collector": "%s short",
 	"required_combo": "Required combo missing",
 	"overload": Names.OVERLORD,
 	"stasis": Names.BASIS,
 	"balance": "Chaos out of balance",
-	"wall": "Hit a wall",
+	"wall": "Hit a %s",
 	"exit": "Left the grid",
-	"rejected": "Wrong collector",
+	"rejected": "Wrong %s",
 	"timeout": "Caught in a loop",
 	"cap": "Density over 9 lost",
 	"half_combo": "Combo left half done",
@@ -124,6 +126,12 @@ const KIND_LABELS: Dictionary = {
 	"near_miss": "Near-miss bonus missed",
 	"efficiency": "Extra operators used",
 	"unused": "Operator never used",
+}
+## The board piece each "%s" label of KIND_LABELS names (spec 15.25).
+const KIND_LABEL_NAMES: Dictionary = {
+	"collector": Names.OBSERVER,
+	"wall": Names.BARRIER,
+	"rejected": Names.OBSERVER,
 }
 
 
@@ -663,13 +671,13 @@ static func _finish_text(level: LevelData, item: Dictionary, points_to_next: int
 	match kind:
 		KIND_COLLECTOR:
 			var zone_text: String = _zone_text(level, int(data["zone_index"]))
-			what = I18n.t("The collector at %s%s received %d of %d density.") % [place, zone_text, int(data["delivered"]), int(data["required"])]
+			what = I18n.t("The %s at %s%s received %d of %d density.") % [Names.OBSERVER, place, zone_text, int(data["delivered"]), int(data["required"])]
 			var lost_on_way: int = int(data.get("lost_accepted", 0))
 			if lost_on_way > 0:
 				try_text = I18n.t("It needs %d more density, and %d density of a type it accepts was lost on the way: fix the losses listed here first.") % [count, lost_on_way]
 			else:
 				try_text = I18n.t("It needs %d more density: route more particles of a type it accepts there, or merge them with %s on the way.") % [count, _with_article(GameTypes.OpType.ADDER)]
-			note = I18n.t("This collector received %d of %d density.") % [int(data["delivered"]), int(data["required"])]
+			note = I18n.t("This %s received %d of %d density.") % [Names.OBSERVER, int(data["delivered"]), int(data["required"])]
 		KIND_REQUIRED:
 			var combo: Dictionary = GameTypes.combo_by_id(StringName(str(data["combo"])))
 			what = I18n.t("This level needs %s, and it was never triggered.") % GameTypes.combo_name(StringName(str(data["combo"])))
@@ -711,9 +719,9 @@ static func _finish_text(level: LevelData, item: Dictionary, points_to_next: int
 					_with_article(GameTypes.OpType.MULTIPLIER), _with_article(GameTypes.OpType.DIVIDER)]
 		KIND_WALL:
 			var particles: String = _particles(count, int(data["density"]))
-			what = I18n.t("%s ran into a wall after %s %s.") % [particles, place, on_turns]
-			try_text = I18n.t("Place or turn an operator on that path so they bend before the wall.")
-			note = I18n.t("%s ran into a wall after this cell %s.") % [particles, on_turns]
+			what = I18n.t("%s ran into a %s after %s %s.") % [particles, Names.BARRIER, place, on_turns]
+			try_text = I18n.t("Place or turn an operator on that path so they bend before the %s.") % Names.BARRIER
+			note = I18n.t("%s ran into a %s after this cell %s.") % [particles, Names.BARRIER, on_turns]
 		KIND_EXIT:
 			var particles: String = _particles(count, int(data["density"]))
 			what = I18n.t("%s left the grid from %s %s.") % [particles, place, on_turns]
@@ -723,14 +731,14 @@ static func _finish_text(level: LevelData, item: Dictionary, points_to_next: int
 			var names: String = _type_names(data["types"])
 			var zone_index: int = _zone_at(level, cells[0])
 			var turned: String = _particles(count, int(data["density"]), names)
-			what = I18n.t("The collector at %s%s turned away %s %s.") % [place, _zone_text(level, zone_index), turned, on_turns]
-			try_text = I18n.t("Send %s particles to a collector that accepts them, or turn them away from this one.") % names
-			note = I18n.t("This collector turned away %s %s.") % [turned, on_turns]
+			what = I18n.t("The %s at %s%s turned away %s %s.") % [Names.OBSERVER, place, _zone_text(level, zone_index), turned, on_turns]
+			try_text = I18n.t("Send %s particles to an %s that accepts them, or turn them away from this one.") % [names, Names.OBSERVER]
+			note = I18n.t("This %s turned away %s %s.") % [Names.OBSERVER, turned, on_turns]
 		KIND_TIMEOUT:
 			var particles: String = _particles(count, int(data["density"]))
 			what = I18n.t("%s were still moving near %s when the cascade hit its step limit %s: they were caught in a loop.") % [
 				particles, place, on_turns]
-			try_text = I18n.t("Give the loop a way out: turn one of its operators towards a collector.")
+			try_text = I18n.t("Give the loop a way out: turn one of its operators towards an %s.") % Names.OBSERVER
 			note = I18n.t("%s were caught in a loop here %s.") % [particles, on_turns]
 		KIND_CAP:
 			what = I18n.t("Merging at the operator on %s went over the density cap of 9, and %d density was lost %s.") % [place, count, on_turns]
@@ -787,6 +795,8 @@ static func _finish_text(level: LevelData, item: Dictionary, points_to_next: int
 	if note.is_empty():
 		note = what
 	item["label"] = I18n.t(str(KIND_LABELS[kind])) if KIND_LABELS.has(kind) else kind
+	if KIND_LABEL_NAMES.has(kind):
+		item["label"] = str(item["label"]) % str(KIND_LABEL_NAMES[kind])
 	item["turn_text"] = on_turns
 	item["turn_head"] = turns_heading(turns)
 	item["place"] = place
@@ -851,7 +861,7 @@ static func _turn_gap_text(gaps: Array[Dictionary]) -> String:
 # Small text helpers
 # ----------------------------------------------------------------------------
 
-## "3 particles", "2 Blue square particles (5 density)".
+## "3 particles", "2 Frequency square particles (5 density)".
 static func _particles(count: int, density: int, adjective: String = "") -> String:
 	var shown: String = I18n.group_digits(count)
 	if adjective.is_empty():
@@ -885,7 +895,8 @@ static func _sequence_text(sequence: Array) -> String:
 	return I18n.t("%s then %s") % [", ".join(parts.slice(0, parts.size() - 1)), parts[parts.size() - 1]]
 
 
-## "Red (circle) and Blue (square)": colour AND shape, never colour alone.
+## "Amplitude circle and Frequency square": name AND shape, never the name
+## alone.
 static func _type_names(types: Array) -> String:
 	var parts: PackedStringArray = PackedStringArray()
 	var sorted: Array = types.duplicate()
@@ -905,7 +916,7 @@ static func _zone_at(level: LevelData, cell: Array) -> int:
 	return -1
 
 
-## " (accepts Red circle)" for a collector index, "" when unknown or any type.
+## " (accepts Amplitude circle)" for a collector index, "" when unknown or any type.
 static func _zone_text(level: LevelData, zone_index: int) -> String:
 	if zone_index < 0 or zone_index >= level.collectors.size():
 		return ""

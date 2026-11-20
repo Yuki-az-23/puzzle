@@ -796,7 +796,7 @@ static func _do_spawn(command: Dictionary, ctx: Context) -> String:
 	if not _is_replaying(ctx):
 		_refresh_board(ctx)
 	return "queued %s density %d at %s moving %s for the next pulse (turn %d)%s" % [
-		GameTypes.particle_type_name(type), density, pos_text(pos), GameTypes.dir_name(dir),
+		GameTypes.particle_type_key(type), density, pos_text(pos), GameTypes.dir_name(dir),
 		session.turn_index + 1, note,
 	]
 
@@ -1390,7 +1390,7 @@ static func describe_cell(session: GameSession, board: Node, pos: Vector2i) -> S
 			if entry_index == source.index:
 				next_count = entry.get("count", 0)
 		lines.append("source %d: %s density %d moving %s; emits %d on the next pulse" % [
-			source.index, GameTypes.particle_type_name(source.type), source.density,
+			source.index, GameTypes.particle_type_key(source.type), source.density,
 			GameTypes.dir_name(source.dir), next_count])
 	var collector: LevelData.CollectorDef = grid.collector_at(pos)
 	if collector != null:

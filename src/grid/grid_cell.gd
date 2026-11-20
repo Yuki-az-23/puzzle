@@ -23,6 +23,7 @@ const GameTypes := preload("res://src/systems/game_types.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const Particle := preload("res://src/particles/particle.gd")
 const I18n := preload("res://src/systems/i18n.gd")
+const Names := preload("res://src/systems/names.gd")
 
 const FLASH_SECONDS: float = 0.35
 
@@ -118,38 +119,38 @@ func where() -> String:
 
 
 ## What the cell itself is, without operators or particles:
-## "Empty cell", "Wall", "Red source facing right, emits 2 next wave",
-## "Collector for Red, 3 of 7 delivered".
+## "Empty cell", "Barrier", "Amplitude Emitter facing right, emits 2 next
+## wave", "Observer for Amplitude, 3 of 7 delivered".
 func describe_kind() -> String:
 	match kind:
 		GameTypes.CellKind.WALL:
-			return I18n.t("Wall")
+			return Names.BARRIER
 		GameTypes.CellKind.SOURCE:
 			var type_name: String = GameTypes.particle_type_name(source_type)
 			var facing: String = GameTypes.dir_word(source_dir)
 			if source_density > 1:
 				if source_next_count > 0:
-					return I18n.tn("%s source facing %s, density %d, emits %d next wave", "%s source facing %s, density %d, emits %d next wave", source_next_count) % [
-						type_name, facing, source_density, source_next_count]
-				return I18n.t("%s source facing %s, density %d, emits nothing next wave") % [type_name, facing, source_density]
+					return I18n.tn("%s %s facing %s, density %d, emits %d next wave", "%s %s facing %s, density %d, emits %d next wave", source_next_count) % [
+						type_name, Names.EMITTER, facing, source_density, source_next_count]
+				return I18n.t("%s %s facing %s, density %d, emits nothing next wave") % [type_name, Names.EMITTER, facing, source_density]
 			if source_next_count > 0:
-				return I18n.tn("%s source facing %s, emits %d next wave", "%s source facing %s, emits %d next wave", source_next_count) % [
-					type_name, facing, source_next_count]
-			return I18n.t("%s source facing %s, emits nothing next wave") % [type_name, facing]
+				return I18n.tn("%s %s facing %s, emits %d next wave", "%s %s facing %s, emits %d next wave", source_next_count) % [
+					type_name, Names.EMITTER, facing, source_next_count]
+			return I18n.t("%s %s facing %s, emits nothing next wave") % [type_name, Names.EMITTER, facing]
 		GameTypes.CellKind.COLLECTOR:
-			return I18n.t("Collector for %s, %d of %d delivered") % [accepts_text(), delivered, required]
+			return I18n.t("%s for %s, %d of %d delivered") % [Names.OBSERVER, accepts_text(), delivered, required]
 	return I18n.t("Empty cell")
 
 
 ## What the cell does, for its accessibility_description (spec 14.1): a
-## wall stops particles, a source says what it emits and on the next wave,
-## a collector what it needs and what is left. "" for an empty cell (the
+## Barrier stops particles, an Emitter says what it emits and on the next
+## wave, an Observer what it needs and what is left. "" for an empty cell (the
 ## board writes the placement instructions there). Every cell that is not
 ## empty also says that no operator can be placed on it.
 func describe_role() -> String:
 	match kind:
 		GameTypes.CellKind.WALL:
-			return I18n.t("A wall: a particle that runs into it is lost. No operator can be placed here.")
+			return I18n.t("A %s: a particle that runs into it is lost. No operator can be placed here.") % Names.BARRIER
 		GameTypes.CellKind.SOURCE:
 			var sentences: PackedStringArray = PackedStringArray()
 			sentences.append(I18n.t("Emits %s particles of density %d, travelling %s, when you pulse.") % [
@@ -176,7 +177,8 @@ func describe_role() -> String:
 	return ""
 
 
-## "Red", "Red and Blue", "Red, Blue and Green" or "any type".
+## "Amplitude", "Amplitude and Frequency", "Amplitude, Frequency and
+## Resonance" or "any type".
 func accepts_text() -> String:
 	if _accepts_any():
 		return I18n.t("any type")
@@ -240,15 +242,22 @@ func _draw() -> void:
 		draw_rect(rect.grow(-2.0), Color(_flash_color.r, _flash_color.g, _flash_color.b, strength), false, 3.0)
 
 
-func _draw_wireframe(center: Vector2, extent: float) -> void:
-	var text: String = ""
+## The debug wireframe's label: "#" for a Barrier, "ER→" for an Emitter of
+## Resonance facing right (E, the particle letter, the arrow), "O 1/4" for an
+## Observer with 1 of 4 delivered, "" for an empty cell.
+func wireframe_text() -> String:
 	match kind:
 		GameTypes.CellKind.WALL:
-			text = "#"
+			return "#"
 		GameTypes.CellKind.SOURCE:
-			text = "S%s%s" % [GameTypes.particle_type_letter(source_type), GameTypes.dir_arrow(source_dir)]
+			return "E%s%s" % [GameTypes.particle_type_letter(source_type), GameTypes.dir_arrow(source_dir)]
 		GameTypes.CellKind.COLLECTOR:
-			text = "C %d/%d" % [delivered, required]
+			return "O %d/%d" % [delivered, required]
+	return ""
+
+
+func _draw_wireframe(center: Vector2, extent: float) -> void:
+	var text: String = wireframe_text()
 	if not text.is_empty():
 		ThemePalette.draw_text_centered(self, center, text, maxi(8, roundi(extent * 0.24)), ThemePalette.text())
 

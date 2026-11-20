@@ -13,13 +13,16 @@ extends RefCounted
 ## English text (the catalog key). The display helpers (particle_type_name(),
 ## particle_shape_name(), particle_phrase(), state_name(),
 ## state_abbreviation(), combo_name(), dir_word(), describe_particle())
-## return it in the active language; particle_type_word() and state_word()
-## give the lower-case forms for the middle of a sentence ("accepts red"),
-## from the *_KEYS tables, as keys of their own (never a translated name
-## lower-cased, which cannot agree in an inflected language); code that reads a table directly must
-## wrap it: I18n.t(GameTypes.PARTICLE_SHAPE_NAMES[i]). Colour + shape in a
-## text ("Red circle") always comes from particle_phrase(), and a direction
-## in a text from dir_word() (dir_name() is the id).
+## return it in the active language; state_word() gives the lower-case
+## form for the middle of a sentence, from the *_KEYS tables, as a key of its
+## own (never a translated name lower-cased, which cannot agree in an
+## inflected language). The particle names are proper names (spec 15.25):
+## particle_type_name() and particle_type_word() both give "Amplitude",
+## never translated, and particle_type_key() gives the id ("red"). Code that
+## reads a table directly must wrap it: I18n.t(GameTypes.PARTICLE_SHAPE_NAMES[i]).
+## Name + shape in a text ("Amplitude circle") always comes from
+## particle_phrase(), and a direction in a text from dir_word() (dir_name()
+## is the id).
 
 const Names := preload("res://src/systems/names.gd")
 const I18n := preload("res://src/systems/i18n.gd")

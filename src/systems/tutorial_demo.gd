@@ -632,13 +632,13 @@ func _result_sentences(beat: Beat) -> PackedStringArray:
 			GameTypes.LOST_EXIT:
 				how = I18n.t("left the grid")
 			GameTypes.LOST_WALL:
-				how = I18n.t("hit a wall")
+				how = I18n.t("hit a %s") % Names.BARRIER
 			GameTypes.LOST_REJECTED:
-				how = I18n.t("entered a collector that does not accept that colour")
+				how = I18n.t("entered an %s that does not accept that type") % Names.OBSERVER
 		var lost_count: int = reasons[reason]
 		parts.append(I18n.tn("%d particle lost: %s.", "%d particles lost: %s.", lost_count) % [lost_count, how])
 	if result.collected_count == 0 and result.lost_count == 0 and result.emitted_count > 0:
-		parts.append(I18n.t("Nothing reaches a collector."))
+		parts.append(I18n.t("Nothing reaches an %s.") % Names.OBSERVER)
 	return parts
 
 

@@ -15,7 +15,7 @@ extends HBoxContainer
 ## of several sources takes less height. Rows are CHIP_GAP apart.
 ##
 ## Focusable; accessibility_name reads the whole wave, e.g.
-## "Next wave: 3 Red circle particles from source 1, moving right."
+## "Next wave: 3 Amplitude circle particles from Emitter 1, moving right."
 ##
 ## Languages (spec 15.22): every text is shown in the active language. A
 ## caption or empty text passed to set_wave() is shown as given, so callers
@@ -27,6 +27,7 @@ const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const Particle := preload("res://src/particles/particle.gd")
 const I18n := preload("res://src/systems/i18n.gd")
+const Names := preload("res://src/systems/names.gd")
 
 ## Shown when no source emits.
 const EMPTY_TEXT: String = "Nothing enters this turn."
@@ -108,7 +109,7 @@ func describe() -> String:
 		if density > 1:
 			text = I18n.t("%s of density %d") % [text, density]
 		if source_index >= 0:
-			text = I18n.t("%s from source %d") % [text, source_index + 1]
+			text = I18n.t("%s from %s %d") % [text, Names.EMITTER, source_index + 1]
 		text = I18n.t("%s, moving %s") % [text, GameTypes.dir_word(dir)]
 		parts.append(text)
 	return I18n.t_noted("%s: %s. (wave preview: its heading, the particles)") % [_shown_caption(), "; ".join(parts)]
@@ -135,7 +136,7 @@ func _rebuild() -> void:
 	for entry: Dictionary in _entries:
 		_flow.add_child(_make_chip(entry))
 	accessibility_name = describe()
-	accessibility_description = I18n.t("Particles that the sources emit when you start the pulse.")
+	accessibility_description = I18n.t("Particles that the %s emit when you start the pulse.") % Names.EMITTERS
 	queue_redraw()
 
 

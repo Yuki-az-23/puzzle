@@ -135,6 +135,7 @@ func test_exit_loss_from_a_real_session() -> void:
 	# The collector that came up short is first: it cost the win.
 	assert_eq(_kinds(analysis)[0], "collector")
 	assert_eq(_find(analysis, "collector")["cost_text"], "Cost the win")
+	assert_eq(_find(analysis, "collector")["label"], "Observer short")
 	assert_true(str(_find(analysis, "collector")["try"]).contains("was lost on the way"), "short collector points at the losses")
 
 
@@ -144,7 +145,8 @@ func test_wall_loss_from_a_real_session() -> void:
 	var wall: Dictionary = _find(AttemptAnalysis.analyse_session(session), "wall")
 	assert_false(wall.is_empty())
 	assert_eq(wall["cells"], [[3, 3]], "the cell before the wall")
-	assert_true(str(wall["what"]).contains("ran into a wall after row 4, column 4"))
+	assert_true(str(wall["what"]).contains("ran into a Barrier after row 4, column 4"))
+	assert_eq(wall["label"], "Hit a Barrier", "the label is filled with the piece's name")
 	assert_true(str(wall["note"]).begins_with("Last attempt: "))
 
 
@@ -156,6 +158,8 @@ func test_rejected_loss_from_a_real_session() -> void:
 	assert_eq(rejected["cells"], [[6, 3]], "the collector cell")
 	assert_true(str(rejected["what"]).contains("turned away 1 Amplitude circle particle"))
 	assert_true(str(rejected["try"]).contains("Amplitude circle"))
+	assert_true(str(rejected["try"]).contains("to an Observer that accepts them"))
+	assert_eq(rejected["label"], "Wrong Observer")
 
 
 # ----------------------------------------------------------------------------

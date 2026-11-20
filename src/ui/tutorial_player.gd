@@ -76,18 +76,25 @@ const KeyHints := preload("res://src/ui/key_hints.gd")
 const StepProgress := preload("res://src/ui/step_progress.gd")
 const GameEventsScript := preload("res://src/autoload/game_events.gd")
 const I18n := preload("res://src/systems/i18n.gd")
+const Names := preload("res://src/systems/names.gd")
 
-## What a "point" target is called.
+## What a "point" target is called. A target that is a board piece is
+## named by POINT_PIECES instead: a proper name, never translated.
 const POINT_NAMES: Dictionary = {
 	&"tray": "Operator tray", &"wave": "Next wave", &"pulse": "Pulse button", &"gauge": "Chaos gauge",
-	&"score": "Score", &"collectors": "Collectors", &"hint": "Hint button",
+	&"score": "Score", &"hint": "Hint button",
+}
+## The "point" targets that are board pieces (spec 15.25): the name, which
+## also fills the "%s" of its POINT_SENTENCES entry.
+const POINT_PIECES: Dictionary = {
+	&"collectors": Names.OBSERVERS,
 }
 ## What a screen reader hears for a "point" step with no `alt`: one whole
 ## sentence per target, so a language can make the verb agree with the noun.
 const POINT_SENTENCES: Dictionary = {
 	&"tray": "The operator tray is highlighted.", &"wave": "The next wave is highlighted.",
 	&"pulse": "The pulse button is highlighted.", &"gauge": "The chaos gauge is highlighted.",
-	&"score": "The score is highlighted.", &"collectors": "The collectors are highlighted.",
+	&"score": "The score is highlighted.", &"collectors": "The %s are highlighted.",
 	&"hint": "The hint button is highlighted.",
 }
 const PANEL_MAX: Vector2 = Vector2(880.0, 680.0)
@@ -726,6 +733,8 @@ func _step_speech(step: TutorialData.Step) -> String:
 				picture = _run_for(step.index).describe()
 			TutorialData.KIND_POINT:
 				picture = I18n.t(str(POINT_SENTENCES[step.point])) if POINT_SENTENCES.has(step.point) else ""
+				if POINT_PIECES.has(step.point) and not picture.is_empty():
+					picture = picture % str(POINT_PIECES[step.point])
 	if not picture.is_empty():
 		parts.append(picture)
 	if first_time:
@@ -737,6 +746,8 @@ func _step_speech(step: TutorialData.Step) -> String:
 
 ## What a "point" target is called, in the active language (POINT_NAMES).
 static func _point_name(point: StringName) -> String:
+	if POINT_PIECES.has(point):
+		return str(POINT_PIECES[point])
 	if not POINT_NAMES.has(point):
 		return String(point)
 	return I18n.t(str(POINT_NAMES[point]))

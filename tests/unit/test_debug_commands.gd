@@ -225,7 +225,7 @@ func test_spawn_queues_a_particle_for_the_next_pulse() -> void:
 	var session: GameSession = _fixture()
 	var ctx: DebugCommands.Context = _ctx(session)
 	var text: String = _run("spawn red 5 at 3,4", ctx)
-	_has(text, "queued Amplitude density 5 at 3,4 moving right")
+	_has(text, "queued red density 5 at 3,4 moving right")
 	var extras: Array[Dictionary] = []
 	for entry: Dictionary in session.get_wave_preview():
 		if entry["source_index"] == -1:
@@ -589,7 +589,7 @@ func test_cell_inspector() -> void:
 	var ctx: DebugCommands.Context = _ctx(session)
 	var source_text: String = _run("cell 0,1", ctx)
 	_has(source_text, "cell 0,1 (row 2, column 1): source")
-	_has(source_text, "source 0: Amplitude density 1 moving right; emits 2 on the next pulse")
+	_has(source_text, "source 0: red density 1 moving right; emits 2 on the next pulse")
 	_has(source_text, "next pulse: 2 particles predicted to pass")
 	var collector_text: String = _run("cell 0,4", ctx)
 	_has(collector_text, "collector 0: accepts red; 0 of 7 density delivered")
@@ -734,7 +734,7 @@ func test_level_1_every_command_runs() -> void:
 	_has(grid, "S")
 	_has(grid, "C")
 	_has(_run("cell %s" % _at(first_source.pos), ctx), "source 0: %s density %d moving %s" % [
-		GameTypes.particle_type_name(first_source.type), first_source.density, GameTypes.dir_name(first_source.dir)])
+		GameTypes.particle_type_key(first_source.type), first_source.density, GameTypes.dir_name(first_source.dir)])
 	_has(_run("cell %s" % _at(first_collector.pos), ctx), "collector 0: accepts")
 	_has(_run("cell %s" % _at(first_collector.pos), ctx), "0 of %d density delivered" % first_collector.required)
 	_has(_run("entropy", ctx), "chaos ")

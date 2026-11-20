@@ -54,6 +54,7 @@ extends SceneTree
 ## accessibility settings are changed in memory only.
 
 const GameTypes := preload("res://src/systems/game_types.gd")
+const Names := preload("res://src/systems/names.gd")
 const GameSession := preload("res://src/systems/game_session.gd")
 const TurnResult := preload("res://src/systems/turn_result.gd")
 const OperatorBase := preload("res://src/operators/operator_base.gd")
@@ -990,7 +991,7 @@ func _test_keyboard_input() -> void:
 		_check(focus == _grid_cell(board, cell), "Shift+Tab returns to the grid cursor")
 		_key(KEY_TAB, true)
 		focus = root.gui_get_focus_owner()
-		_check(focus != null and focus.name == "ZoneProgress" and focus.accessibility_name.begins_with("Collectors:"), "Shift+Tab from the grid reaches the collector progress ('%s')" % (focus.accessibility_name if focus != null else ""))
+		_check(focus != null and focus.name == "ZoneProgress" and focus.accessibility_name.begins_with("Observers:"), "Shift+Tab from the grid reaches the collector progress ('%s')" % (focus.accessibility_name if focus != null else ""))
 		_grid_cell(board, cell).grab_focus()
 	else:
 		print("  skip  level %d has no operator stock or no free cell" % _detail)
@@ -1124,7 +1125,7 @@ func _test_debug_api() -> void:
 		var info: Dictionary = board.call("get_cell_info", source.pos)
 		var source_info: Dictionary = info.get("source", {})
 		_check(info.get("kind_name") == "source" and source_info.get("next_count") == emits and info.get("predicted_visits", 0) >= emits, "get_cell_info() on a source cell (emits %d)" % emits)
-		_check(String(info.get("description", "")).contains("source"), "its description is the screen-reader text ('%s')" % info.get("description", ""))
+		_check(String(info.get("description", "")).contains(Names.EMITTER), "its description is the screen-reader text ('%s')" % info.get("description", ""))
 	var outside: Dictionary = board.call("get_cell_info", Vector2i(99, 99))
 	_check(outside.get("in_bounds") == false, "get_cell_info() outside the grid")
 
@@ -1753,7 +1754,7 @@ func _test_failed_outcomes() -> void:
 			"zones": [{"met": false, "zone_index": 0, "delivered": 0, "required": 3}],
 			"missing_required_combos": [&"fragment_gather_resolve"],
 		})
-		_check(reason == "Collector 1 got 0 of 3, combo Fragment-Gather-Resolve was not triggered, chaos ended outside the Equilibrium zone.", "level %d: the reason is a plain sentence ('%s')" % [n, reason])
+		_check(reason == "Observer 1 got 0 of 3, combo Fragment-Gather-Resolve was not triggered, chaos ended outside the Equilibrium zone.", "level %d: the reason is a plain sentence ('%s')" % [n, reason])
 		_check(_saves.call("get_stars", n) == stars_before and _saves.call("get_best_score", n) == best_before, "level %d: a failure is not recorded" % n)
 		# The banner ends on its own and the board moves on.
 		var deadline: int = Time.get_ticks_msec() + 5000

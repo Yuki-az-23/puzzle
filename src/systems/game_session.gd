@@ -306,7 +306,7 @@ func apply_action(action: Dictionary) -> bool:
 			if not move_operator(from_pos, to_pos):
 				var reason: String = "target cell is not free"
 				if grid.get_operator(from_pos) == null:
-					reason = "no operator on the source cell"
+					reason = "no operator on the cell to move from"
 				last_action_error = "move [%d, %d] -> [%d, %d]: %s" % [from_pos.x, from_pos.y, to_pos.x, to_pos.y, reason]
 				return false
 		_:

@@ -175,6 +175,7 @@ const RewindControl := preload("res://src/ui/rewind_control.gd")
 const RewindStamina := preload("res://src/systems/rewind_stamina.gd")
 const LanguagePicker := preload("res://src/ui/language_picker.gd")
 const I18n := preload("res://src/systems/i18n.gd")
+const Names := preload("res://src/systems/names.gd")
 
 ## Plan phase: everything enabled, the main button says "Pulse".
 const MODE_PLAN: StringName = &"plan"
@@ -416,8 +417,8 @@ func set_zones(progress: Array[Dictionary]) -> void:
 	var parts: PackedStringArray = PackedStringArray()
 	for zone: Dictionary in _zones:
 		parts.append(_zone_text(zone))
-	_zones_box.accessibility_name = I18n.t("Collectors: %s.") % "; ".join(parts)
-	_zones_box.accessibility_description = I18n.t("Density that each collector still needs to win the level.")
+	_zones_box.accessibility_name = I18n.t_noted("%s: %s. (HUD delivery list: its heading, each one's progress)") % [Names.OBSERVERS, "; ".join(parts)]
+	_zones_box.accessibility_description = I18n.t("Density that each %s still needs to win the level.") % Names.OBSERVER
 	for child: Node in _zones_box.get_children():
 		if child is Control:
 			(child as Control).queue_redraw()
@@ -1131,7 +1132,7 @@ func _zone_text(zone: Dictionary) -> String:
 	var accepts_text: String = I18n.t("any type")
 	if not names.is_empty() and names.size() < GameTypes.PARTICLE_TYPE_COUNT:
 		accepts_text = I18n.join_list(names)
-	return I18n.t("collector %d for %s, %d of %d delivered") % [index + 1, accepts_text, delivered, required]
+	return I18n.t("%s %d for %s, %d of %d delivered") % [Names.OBSERVER, index + 1, accepts_text, delivered, required]
 
 
 ## Segments of a collector's LED meter for `required` (one per particle up
