@@ -341,7 +341,7 @@ func _build() -> void:
 		section.add_theme_constant_override(&"separation", UiStyle.SPACE_1)
 		worlds_box.add_child(section)
 
-		# "World 1: Accumulation ------------------------ 14 of 15 stars": the
+		# "World 1: Hum ------------------------------- 14 of 15 stars": the
 		# rule between them is a patch trace from the title to the count.
 		var world_header: HBoxContainer = HBoxContainer.new()
 		world_header.name = "WorldHeader"

@@ -365,8 +365,9 @@ base branch and portrait fit (above).
 - `docs/landing/index.html:264, 267`: Emitter and Observer.
 - CLAUDE.md: the "Proper names stay" bullet and the Overview's names line.
 
-**Tests.** `test_display_names.gd`: new names in `DISPLAY_NAMES`; separate,
-narrow lists `OLD_COLOUR_WORDS` and `OLD_CELL_WORDS` (player text only; ids,
+**Tests.** `test_display_names.gd`: new names, with their plurals, in
+`DISPLAY_NAMES` (the piece words count in any case); one narrow list
+`OLD_STORY_WORDS` for the old colour and cell words (player text only; ids,
 tags and debug exempt). Update `test_autoloads.gd:36-40`,
 `smoke_autoloads.gd:144`, `test_i18n.gd:187-220` (letters A/F/R/D),
 `test_game_types.gd`, `test_attempt_analysis.gd`, `test_board_visuals.gd`,

@@ -39,15 +39,15 @@ extends RefCounted
 ## level_complete_sound(world); plain level_complete is the world-neutral
 ## phrase, used when the world is not known. All are in C, so AudioManager
 ## raises them a fourth in F like the other chords. The themes:
-##   1 Accumulation    notes enter one by one and keep sounding, so the chord
+##   1 Hum             notes enter one by one and keep sounding, so the chord
 ##                     piles up from the bass to the top
-##   2 Resolution      a dominant seventh (G B D F) that resolves to C major,
+##   2 Surge           a dominant seventh (G B D F) that resolves to C major,
 ##                     the leading notes stepping into place
-##   3 Multiplication  every note comes doubled (note, then its octave) and
+##   3 Feedback        every note comes doubled (note, then its octave) and
 ##                     the pairs come closer; it lands on C over three octaves
-##   4 Division        one high glassy note splits into two, then four, and
+##   4 Undertow        one high glassy note splits into two, then four, and
 ##                     the pieces settle onto C major
-##   5 Equilibrium     two voices in contrary motion meet in the middle, over
+##   5 Stillness       two voices in contrary motion meet in the middle, over
 ##                     a balanced chord and the sung "ah" of the vowel pad
 ##
 ## EQUILIBRIUM VOICE (spec 9: "EQUILIBRIUM vocal sample + harmonic resolution
@@ -1014,7 +1014,7 @@ static func _level_complete() -> Job:
 	return job
 
 
-# World 1, Accumulation: the notes of C major enter one by one, low to high,
+# World 1, Hum: the notes of C major enter one by one, low to high,
 # and every one keeps sounding, so the chord piles up; a bell marks each
 # arrival and a high C crowns the pile.
 static func _complete_accumulation() -> Job:
@@ -1029,7 +1029,7 @@ static func _complete_accumulation() -> Job:
 	return job
 
 
-# World 2, Resolution: a dominant seventh (G B D F) falls F - D - B, then every
+# World 2, Surge: a dominant seventh (G B D F) falls F - D - B, then every
 # leading note steps into place (B -> C, F -> E, D -> C) on C major.
 static func _complete_resolution() -> Job:
 	var job: Job = Job.new(&"level_complete_2", 1.95)
@@ -1048,7 +1048,7 @@ static func _complete_resolution() -> Job:
 	return job
 
 
-# World 3, Multiplication: every note comes twice, then its octave, the pairs
+# World 3, Feedback: every note comes twice, then its octave, the pairs
 # closer and closer together (the count multiplying); it lands on C major
 # stacked over three octaves.
 static func _complete_multiplication() -> Job:
@@ -1067,7 +1067,7 @@ static func _complete_multiplication() -> Job:
 	return job
 
 
-# World 4, Division: one high glassy note splits into two, then into four
+# World 4, Undertow: one high glassy note splits into two, then into four
 # falling sprinkles, and the pieces settle onto C major.
 static func _complete_division() -> Job:
 	var job: Job = Job.new(&"level_complete_4", 1.95)
@@ -1086,7 +1086,7 @@ static func _complete_division() -> Job:
 	return job
 
 
-## The World 5 phrase, Equilibrium (build() uses the defaults, and `key`
+## The World 5 phrase, Stillness (build() uses the defaults, and `key`
 ## KEY_F_PITCH for level_complete_5_f): a falling top voice (G F E) and a
 ## rising bass (C D E) meet on E; then a chord spread evenly around C5, with
 ## the sung "ah" of the equilibrium voice under it from 0.5 s. Every note is
