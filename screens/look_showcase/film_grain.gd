@@ -10,12 +10,19 @@ extends RefCounted
 ## the stitching), so the specks have the page's statistics; the exact
 ## pattern may differ from a browser's by its sampling offset.
 ##
-## `tile()` returns the cached texture (made once, about a third of a second):
-## premultiplied RGBA, to be drawn at 0.42 (film_overlay.gdshader does).
-## `stats()` gives what it adds at 0.42: {"lift": mean brightness added to
-## black, "peak": the brightest speck on black, "dark": mean share of light
-## taken from white}. Pure: no scene tree, no autoloads, no random numbers
-## beyond the specification's own generator.
+## A browser draws the SVG at the screen's own resolution: on a 2x display
+## the noise is worked out for every device pixel, not for every CSS pixel
+## and then doubled. So `tile(dpr)` makes the tile at round(220 * dpr) texels
+## (`texels(dpr)`), each texel the noise at its own place in the 220 units,
+## to be drawn one texel per window pixel (film_overlay.gdshader does, with
+## nearest sampling). A speck is then one window pixel on any display.
+##
+## `tile(dpr)` returns the cached texture of that size (made once: about a
+## third of a second at 1x, four times that at 2x): premultiplied RGBA, to be
+## drawn at 0.42. `stats(dpr)` gives what it adds at 0.42: {"lift": mean
+## brightness added to black, "peak": the brightest speck on black, "dark":
+## mean share of light taken from white}. Pure: no scene tree, no autoloads,
+## no random numbers beyond the specification's own generator.
 
 const TILE: int = 220
 const OPACITY: float = 0.42
@@ -28,31 +35,39 @@ const _RAND_A: int = 16807
 const _RAND_Q: int = 127773
 const _RAND_R: int = 2836
 
-static var _texture: ImageTexture = null
+## Texel count -> ImageTexture, and texel count -> stats.
+static var _textures: Dictionary = {}
 static var _stats: Dictionary = {}
 
 
-static func tile() -> Texture2D:
-	if _texture == null:
-		_texture = ImageTexture.create_from_image(_make())
-	return _texture
+## The side of the tile in texels (= window pixels) at `dpr` window pixels
+## per CSS pixel.
+static func texels(dpr: float = 1.0) -> int:
+	return maxi(roundi(float(TILE) * maxf(dpr, 0.25)), 8)
 
 
-static func stats() -> Dictionary:
-	tile()
-	return _stats
+static func tile(dpr: float = 1.0) -> Texture2D:
+	var side: int = texels(dpr)
+	if not _textures.has(side):
+		_textures[side] = ImageTexture.create_from_image(_make(side))
+	return _textures[side]
 
 
-static func _make() -> Image:
-	var light: PackedFloat32Array = _layer(0, 0.85)
-	var dark: PackedFloat32Array = _layer(5, 0.8)
-	var image: Image = Image.create(TILE, TILE, false, Image.FORMAT_RGBA8)
+static func stats(dpr: float = 1.0) -> Dictionary:
+	tile(dpr)
+	return _stats[texels(dpr)]
+
+
+static func _make(side: int) -> Image:
+	var light: PackedFloat32Array = _layer(0, 0.85, side)
+	var dark: PackedFloat32Array = _layer(5, 0.8, side)
+	var image: Image = Image.create(side, side, false, Image.FORMAT_RGBA8)
 	var lift: float = 0.0
 	var peak: float = 0.0
 	var taken: float = 0.0
-	for y: int in TILE:
-		for x: int in TILE:
-			var index: int = y * TILE + x
+	for y: int in side:
+		for x: int in side:
+			var index: int = y * side + x
 			var white: float = clampf(1.7 * light[index] - 0.78, 0.0, 1.0)
 			var black: float = clampf(0.92 - 2.0 * dark[index], 0.0, 1.0)
 			var value: float = white * (1.0 - black)
@@ -61,14 +76,15 @@ static func _make() -> Image:
 			lift += value * OPACITY
 			peak = maxf(peak, value * OPACITY)
 			taken += (alpha - value) * OPACITY
-	var count: float = float(TILE * TILE)
-	_stats = {"lift": lift / count, "peak": peak, "dark": taken / count}
+	var count: float = float(side * side)
+	_stats[side] = {"lift": lift / count, "peak": peak, "dark": taken / count}
 	return image
 
 
 ## One fractal-noise layer of the tile: the red channel of
-## feTurbulence type=fractalNoise numOctaves=2 stitchTiles=stitch, 0..1.
-static func _layer(svg_seed: int, base_frequency: float) -> PackedFloat32Array:
+## feTurbulence type=fractalNoise numOctaves=2 stitchTiles=stitch, 0..1,
+## sampled at `side` x `side` points spread evenly over the 220 units.
+static func _layer(svg_seed: int, base_frequency: float, side: int) -> PackedFloat32Array:
 	var lattice: PackedInt32Array = PackedInt32Array()
 	lattice.resize(_BSIZE + _BSIZE + 2)
 	var grad_x: PackedFloat32Array = PackedFloat32Array()
@@ -110,12 +126,13 @@ static func _layer(svg_seed: int, base_frequency: float) -> PackedFloat32Array:
 	if lo > 0.0:
 		freq = lo if freq / lo < hi / freq else hi
 	var out: PackedFloat32Array = PackedFloat32Array()
-	out.resize(TILE * TILE)
-	for y: int in TILE:
-		for x: int in TILE:
+	out.resize(side * side)
+	var unit: float = float(TILE) / float(side)
+	for y: int in side:
+		for x: int in side:
 			var total: float = 0.0
-			var vx: float = float(x) * freq
-			var vy: float = float(y) * freq
+			var vx: float = float(x) * unit * freq
+			var vy: float = float(y) * unit * freq
 			var ratio: float = 1.0
 			var width: int = int(float(TILE) * freq + 0.5)
 			var wrap: int = _PERLIN_N + width
@@ -126,7 +143,7 @@ static func _layer(svg_seed: int, base_frequency: float) -> PackedFloat32Array:
 				ratio *= 2.0
 				width *= 2
 				wrap = 2 * wrap - _PERLIN_N
-			out[y * TILE + x] = clampf((total + 1.0) * 0.5, 0.0, 1.0)
+			out[y * side + x] = clampf((total + 1.0) * 0.5, 0.0, 1.0)
 	return out
 
 

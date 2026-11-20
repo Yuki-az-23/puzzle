@@ -13,9 +13,12 @@
 //     aura is its own additive quad (aura_quad.gdshaderinc).
 //   - u_wash scales the page's constant ".012" full-screen tint so that
 //     several operators lit at once tint the screen no more than one does.
-//   - u_reflect switches the floor reflection (off in the Light level).
+//   - u_reflect scales the floor reflection: 0 at the Light level, and it
+//     moves between 0 and 1 over the game's light times when a setting
+//     changes, so the reflection is never cut in one frame.
 //   - u_violet: NOT on the page's stage. The game's violet stage glow, in the
-//     form of the page's face glow (index.html 992-999). w = 0 is the page.
+//     form of the page's face glow (index.html 992-999). w = 0 is the page,
+//     and the showcase's default.
 //   - uFace / uBands (the page's face) are kept as u_face / u_bands; z <= 1
 //     switches the term off, as on the page.
 
@@ -71,7 +74,7 @@ void fragment(){
       }
 #endif
     }
-    if(u_reflect > .5 && dep > -1.2 && dep < 3.4){
+    if(u_reflect > 0. && dep > -1.2 && dep < 3.4){
       float w = u_refw[i];
       float below = smoothstep(0., .30, dep);
       float dpos = max(dep, 0.);
@@ -81,7 +84,7 @@ void fragment(){
       vec3 r = tint*(.05 + .62*act)*cover*exp(-dpos*1.15)*below*w;
       r += tint*act*w*.20*exp(-length(vec2(p.x*.5, dep*1.2))*1.5)*below;
       r += tint*act*.09*exp(-dep*dep*9.)*exp(-abs(p.x)*.28)*calm;
-      flo += r;
+      flo += r*u_reflect;
     }
   }
   if(u_face.z > 1.){

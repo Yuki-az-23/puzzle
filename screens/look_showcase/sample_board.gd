@@ -9,15 +9,33 @@ extends Control
 ## Barrier, two resting particles and two that travel a fixed path on
 ## `pulse()`. A travelling particle that reaches an operator lights it.
 ##
-## Timing is the game's: every light is a StageLight (rise 0.5 s, fall 0.8 s),
-## also the refused-move edge and the stress field, so no light goes from 0 to
-## full in under UiStyle.LIGHT_EASE_MIN by construction. The aura shaders get
-## the page's smoothstep of that level (index.html 1318).
+## TIMING is the game's: no light goes from 0 to full, or from full to 0, in
+## under UiStyle.LIGHT_EASE_MIN (0.5 s). Three things keep that true:
+##   - Every light is a StageLight (rise 0.5 s, fall 0.8 s): the operators,
+##     the refused-move edge, the stress field. The Observer's halo has its
+##     own level at the same rates (`_observer_glow`). The aura shaders get
+##     the page's smoothstep of the level (index.html 1318).
+##   - A SETTING never cuts or shows a light in one frame. Each family of
+##     lights has a gate 0..1 that moves at the same rates and multiplies
+##     every light of the family: `_shader_gate` (aura shaders, and through
+##     stage_act() the stage's tint wash and reflection), `_glow_gate` (the
+##     halos and the refused glow) and `_texture_gate` (the Light level's
+##     aura textures). Turning reduced motion or high contrast on or off, or
+##     changing the graphics level, moves the gates; lights already lit fall
+##     over 0.8 s or rise over 0.5 s. A gate snaps only while its family has
+##     nothing lit.
+##   - The stress count changes only in the dark: a new count first lets the
+##     stress light fall to 0 (the old count, strength and places are drawn
+##     meanwhile), then the new one rises (`_stress_shown`).
+## Pieces that are not lights (a particle, the Observer's ring, the still
+## refused edge of reduced motion: a 3 px line on one cell) may appear at once.
 ##
 ## The owner sets the modes, then calls `step(delta)` every frame and
 ## `set_shader_frame()` with the shared shader values:
 ##   full           the aura shaders; false = the Light level: the game's
-##                  cheap aura textures (LightTextures) instead
+##                  cheap aura textures (LightTextures) instead. The aura
+##                  shaders are loaded, and their quads made, the first time
+##                  they are shown: at the Light level they are never loaded
 ##   reduced        no aura, no halo, no breath, particles step cell to cell,
 ##                  the refused edge is a still edge for REFUSED_STILL_SECONDS
 ##   high_contrast  no glow of any kind, opaque cells, white edges
@@ -26,11 +44,13 @@ extends Control
 ##   stress         extra auras lit over the board (0, 4, 12, 24, 48); they
 ##                  are dimmed as they multiply so the board never whites out,
 ##                  which does not change their cost
+## A layer is drawn again only when something it shows changed, and a shader
+## value is sent only when it changed (Widgets.send()).
 ## `pulse()` fires the sample pulse, `refuse()` the refused-move signal on the
 ## Barrier's cell. `hold_ops` / `hold_refused` keep those lights at full (for
 ## a screenshot). `operator_count()`, `stage_pill(kind)`, `stage_act(kind)`,
-## `floor_y()` and `wash()` are what the stage shader needs, in this
-## control's own coordinates.
+## `floor_y()`, `wash()` and `shader_gate()` are what the stage shader needs,
+## in this control's own coordinates.
 ##
 ## Colours are the page's (Widgets.OP_RGB, the CSS fills); particle colours
 ## and shapes are the game's (GameTypes). High contrast and reduced motion
@@ -44,11 +64,12 @@ const Particle := preload("res://src/particles/particle.gd")
 const GridCell := preload("res://src/grid/grid_cell.gd")
 const Widgets := preload("res://screens/look_showcase/look_widgets.gd")
 
-const AURA_SHADERS: Array[Shader] = [
-	preload("res://screens/look_showcase/aura_kin.gdshader"),
-	preload("res://screens/look_showcase/aura_tide.gdshader"),
-	preload("res://screens/look_showcase/aura_echo.gdshader"),
-	preload("res://screens/look_showcase/aura_prism.gdshader"),
+## Loaded on demand (_ensure_auras): the Light level never loads them.
+const AURA_SHADER_PATHS: PackedStringArray = [
+	"res://screens/look_showcase/aura_kin.gdshader",
+	"res://screens/look_showcase/aura_tide.gdshader",
+	"res://screens/look_showcase/aura_echo.gdshader",
+	"res://screens/look_showcase/aura_prism.gdshader",
 ]
 const PILL_SHADER: Shader = preload("res://screens/look_showcase/glass_pill.gdshader")
 
@@ -110,13 +131,26 @@ var _lights: Array[StageLight] = []
 var _refused: StageLight = StageLight.new()
 var _refused_still: float = 0.0
 var _stress_light: StageLight = StageLight.new()
+## The stress count that is drawn; it follows `stress` only in the dark.
+var _stress_shown: int = 0
+## The gates of the three families of lights (see TIMING), 0..1.
+var _shader_gate: float = 0.0
+var _glow_gate: float = 0.0
+var _texture_gate: float = 0.0
+var _gates_set: bool = false
+var _observer_glow: float = 0.0
 var _breath_time: float = 0.0
 var _pulse_time: float = -1.0
 var _progress: Array[float] = [-1.0, -1.0]
 var _delivered: int = 0
 var _observer_fill: float = 0.0
 var _auto_wait: float = 1.0
-var _warm_frames: int = 6
+var _warm_frames: int = 0
+var _sent: Dictionary = {}
+var _sent_lit: PackedFloat32Array = PackedFloat32Array()
+var _pieces_seen: PackedFloat32Array = PackedFloat32Array()
+var _moving_seen: PackedFloat32Array = PackedFloat32Array()
+var _glow_was_live: bool = true
 
 var _aura_materials: Array[ShaderMaterial] = []
 var _pill_materials: Array[ShaderMaterial] = []
@@ -126,6 +160,7 @@ var _pills: Array[ColorRect] = []
 var _aura_layer: Control = null
 var _glow_layer: Layer = null
 var _piece_layer: Layer = null
+var _moving_layer: Layer = null
 
 
 ## A child that draws through a callable of its owner.
@@ -150,11 +185,13 @@ static func make_pill_material(kind: int) -> ShaderMaterial:
 	material.set_shader_parameter(&"u_idle", _v4(IDLE_GLOW[kind]))
 	material.set_shader_parameter(&"u_flat", _v4(Widgets.OP_RGB[kind]))
 	material.set_shader_parameter(&"u_pad", PILL_PAD)
+	material.set_shader_parameter(&"u_hc", 0.0)
 	return material
 
 
-## A pill of `half` size (a ColorRect with `material`), centred on `center`
-## in its parent. `set_instance_shader_parameter(&"lit", level)` lights it.
+## A pill of `half` size in layout points (a ColorRect with `material`),
+## centred on `center` in its parent. The shader gets the size per pill
+## (`half_size`); `set_instance_shader_parameter(&"lit", level)` lights it.
 static func make_pill(material: ShaderMaterial, center: Vector2, half: Vector2) -> ColorRect:
 	var rect: ColorRect = ColorRect.new()
 	rect.color = Color(0, 0, 0, 0)
@@ -207,10 +244,8 @@ func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for kind: int in OP_CELLS.size():
 		_lights.append(StageLight.new())
-		var aura: ShaderMaterial = ShaderMaterial.new()
-		aura.shader = AURA_SHADERS[kind]
-		_aura_materials.append(aura)
 		_pill_materials.append(make_pill_material(kind))
+		_sent_lit.append(-1.0)
 	_aura_layer = Control.new()
 	_aura_layer.name = "Auras"
 	_aura_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -226,7 +261,6 @@ func _init() -> void:
 	pill_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(pill_layer)
 	for kind: int in OP_CELLS.size():
-		_aura_quads.append(_make_aura_quad(kind))
 		var pill: ColorRect = make_pill(_pill_materials[kind], Vector2.ZERO, Vector2.ONE)
 		pill_layer.add_child(pill)
 		_pills.append(pill)
@@ -235,11 +269,36 @@ func _init() -> void:
 	_piece_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_piece_layer.painter = _draw_pieces
 	add_child(_piece_layer)
+	_moving_layer = Layer.new()
+	_moving_layer.name = "Moving"
+	_moving_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_moving_layer.painter = _draw_moving
+	add_child(_moving_layer)
 	# Made now, not in the first lit frame (about 16 000 pixels each).
 	for kind: int in OP_CELLS.size():
 		LightTextures.aura(kind)
 	LightTextures.halo()
 	set_cell(cell)
+
+
+## Loads the four aura shaders and makes their quads, once, the first time
+## an aura shader is to be shown. The warm frames then draw each quad dark so
+## that its program is compiled before its light rises.
+func _ensure_auras() -> void:
+	if not _aura_materials.is_empty():
+		return
+	for kind: int in OP_CELLS.size():
+		var aura: ShaderMaterial = ShaderMaterial.new()
+		aura.shader = load(AURA_SHADER_PATHS[kind]) as Shader
+		_aura_materials.append(aura)
+		_aura_quads.append(_make_aura_quad(kind))
+	_warm_frames = 6
+	_place_auras()
+	_place_stress()
+
+
+func auras_loaded() -> bool:
+	return not _aura_materials.is_empty()
 
 
 func _make_aura_quad(kind: int) -> ColorRect:
@@ -257,17 +316,29 @@ func _make_aura_quad(kind: int) -> ColorRect:
 ## thin lines would then sit beside the pill instead of on it).
 func set_cell(value: float) -> void:
 	cell = maxf(floorf(value * 0.5) * 2.0, 8.0)
-	var ratio: float = pill_half().x / pill_half().y
-	for material: ShaderMaterial in _aura_materials:
-		material.set_shader_parameter(&"u_a", ratio)
-		material.set_shader_parameter(&"u_half", _aura_half_px() / pill_half().y)
 	custom_minimum_size = Vector2(cell * float(COLS), cell * float(ROWS))
 	size = custom_minimum_size
 	for kind: int in OP_CELLS.size():
-		_place_aura(_aura_quads[kind], cell_center(OP_CELLS[kind]))
 		place_pill(_pills[kind], cell_center(OP_CELLS[kind]), pill_half())
+	_place_auras()
 	_place_stress()
+	_redraw_all()
+
+
+func _place_auras() -> void:
+	var ratio: float = pill_half().x / pill_half().y
+	for material: ShaderMaterial in _aura_materials:
+		Widgets.send(_sent, material, &"u_a", ratio)
+		Widgets.send(_sent, material, &"u_half", _aura_half_px() / pill_half().y)
+	for kind: int in _aura_quads.size():
+		_place_aura(_aura_quads[kind], cell_center(OP_CELLS[kind]))
+
+
+func _redraw_all() -> void:
 	queue_redraw()
+	_pieces_seen = PackedFloat32Array()
+	_moving_seen = PackedFloat32Array()
+	_glow_was_live = true
 
 
 func cell_center(at: Vector2i) -> Vector2:
@@ -298,9 +369,15 @@ func stage_pill(kind: int) -> Rect2:
 	return Rect2(cell_center(OP_CELLS[kind]), pill_half())
 
 
-## The eased light of an operator as the stage shader takes it.
+## The eased light of an operator as the stage shader takes it (tint wash,
+## reflection, the single pass's aura), through the shader gate.
 func stage_act(kind: int) -> float:
-	return page_ease(_lights[kind].level) if aura_shown() else 0.0
+	return page_ease(_lights[kind].level) * _shader_gate
+
+
+## The gate of the aura shaders and of the stage's operator lights, 0..1.
+func shader_gate() -> float:
+	return _shader_gate
 
 
 ## The reflection weight (index.html 1322): 1 for the lowest row, else 0.3.
@@ -339,7 +416,25 @@ func sign_color(kind: int) -> Color:
 
 
 func refused_level() -> float:
-	return 1.0 if _refused_still > 0.0 else _refused.level
+	return maxf(_refused.level, 1.0 if _refused_still > 0.0 else 0.0)
+
+
+func _any_light() -> bool:
+	if _stress_light.level > 0.0:
+		return true
+	for light: StageLight in _lights:
+		if light.level > 0.0:
+			return true
+	return false
+
+
+## A gate's next value: towards 1 over the rise time or towards 0 over the
+## fall time; at once only while its family has nothing lit.
+func _ease_gate(value: float, open: bool, delta: float, lit: bool) -> float:
+	var target: float = 1.0 if open else 0.0
+	if not lit or not _gates_set:
+		return target
+	return move_toward(value, target, delta / (StageLight.RISE_SECONDS if open else StageLight.FALL_SECONDS))
 
 
 ## How many aura quads are lit by their shader right now.
@@ -375,27 +470,32 @@ func light_all() -> void:
 		light.hit()
 
 
+## Call after changing a mode. Nothing is cut here: the gates move in step().
 func modes_changed() -> void:
 	if reduced:
-		_refused.reset()
-	else:
+		# a rising edge stops and falls; its glow goes with the glow gate
+		_refused.fade_out()
+	elif _refused_still > 0.0:
+		# the still edge of reduced motion leaves as a light does
+		_refused.level = 1.0
+		_refused.fade_out()
 		_refused_still = 0.0
-	_warm_frames = 6
-	_place_stress()
-	queue_redraw()
+	for material: ShaderMaterial in _pill_materials:
+		Widgets.send(_sent, material, &"u_hc", 1.0 if high_contrast else 0.0)
+	_redraw_all()
 
 
 ## The shared values of this frame's shaders: seconds, the grain step
 ## (floor(t * 14) % 251, 0 when still) and the window's height in pixels.
 func set_shader_frame(time_sec: float, grain: float, window_height: float) -> void:
+	if _shader_gate <= 0.0 and _warm_frames <= 0:
+		return
 	var tint_scale: float = wash()
 	for material: ShaderMaterial in _aura_materials:
-		material.set_shader_parameter(&"u_time", time_sec)
-		material.set_shader_parameter(&"u_grain", grain)
-		material.set_shader_parameter(&"u_res_y", window_height)
-		material.set_shader_parameter(&"u_wash", tint_scale)
-	for material: ShaderMaterial in _pill_materials:
-		material.set_shader_parameter(&"u_hc", 1.0 if high_contrast else 0.0)
+		Widgets.send(_sent, material, &"u_time", time_sec)
+		Widgets.send(_sent, material, &"u_grain", grain)
+		Widgets.send(_sent, material, &"u_res_y", window_height)
+		Widgets.send(_sent, material, &"u_wash", tint_scale)
 
 
 func step(delta: float) -> void:
@@ -407,9 +507,23 @@ func step(delta: float) -> void:
 		light.step(delta)
 	_refused.step(delta)
 	_refused_still = maxf(_refused_still - delta, 0.0)
-	if stress > 0:
+	if stress != _stress_shown:
+		if _stress_light.level <= 0.0:
+			_stress_shown = stress
+			_place_stress()
+		else:
+			_stress_light.fade_out()
+	if _stress_shown > 0 and stress == _stress_shown:
 		_stress_light.hit()
 	_stress_light.step(delta)
+	if aura_shown():
+		_ensure_auras()
+	var lit: bool = _any_light()
+	_shader_gate = _ease_gate(_shader_gate, aura_shown(), delta, lit)
+	# the Emitter's halo is always lit, so the glow gate never snaps
+	_glow_gate = _ease_gate(_glow_gate, glow_shown(), delta, true)
+	_texture_gate = _ease_gate(_texture_gate, glow_shown() and not full, delta, lit)
+	_gates_set = true
 	if not reduced:
 		_breath_time += delta
 	_step_pulse(delta)
@@ -418,11 +532,39 @@ func step(delta: float) -> void:
 		_observer_fill = target
 	else:
 		_observer_fill = move_toward(_observer_fill, target, delta / StageLight.RISE_SECONDS)
+	# the halo of a full Observer: its own level, 0.5 s up and 0.8 s down
+	var glow_on: bool = _delivered >= REQUIRED
+	_observer_glow = move_toward(_observer_glow, 1.0 if glow_on else 0.0,
+		delta / (StageLight.RISE_SECONDS if glow_on else StageLight.FALL_SECONDS))
 	_update_quads()
-	_glow_layer.queue_redraw()
-	_piece_layer.queue_redraw()
+	_queue_changed_layers()
 	if _warm_frames > 0:
 		_warm_frames -= 1
+
+
+## Asks a layer to draw again only when what it shows changed.
+func _queue_changed_layers() -> void:
+	var glow_live: bool = _glow_gate > 0.0 or _texture_gate > 0.0
+	if glow_live or _glow_was_live:
+		_glow_layer.queue_redraw()
+	_glow_was_live = glow_live
+	var pieces: PackedFloat32Array = PackedFloat32Array([_observer_fill])
+	for light: StageLight in _lights:
+		pieces.append(light.level)
+	if pieces != _pieces_seen:
+		_pieces_seen = pieces
+		_piece_layer.queue_redraw()
+	var moving: PackedFloat32Array = PackedFloat32Array([refused_level(), _glow_gate])
+	for i: int in TRAVELLERS.size():
+		var alpha: float = _traveller_alpha(i)
+		moving.append(alpha)
+		if alpha > 0.0:
+			var at: Vector2 = _traveller_point(i)
+			moving.append(at.x)
+			moving.append(at.y)
+	if moving != _moving_seen:
+		_moving_seen = moving
+		_moving_layer.queue_redraw()
 
 
 func _step_pulse(delta: float) -> void:
@@ -460,42 +602,50 @@ func _place_aura(quad: ColorRect, center: Vector2) -> void:
 
 
 func _stress_point(index: int) -> Vector2:
-	var across: int = maxi(1, ceili(sqrt(float(stress) * 1.25)))
-	var down: int = maxi(1, ceili(float(stress) / float(across)))
+	var across: int = maxi(1, ceili(sqrt(float(_stress_shown) * 1.25)))
+	var down: int = maxi(1, ceili(float(_stress_shown) / float(across)))
 	var column: int = index % across
 	var line: int = index / across
 	return Vector2((float(column) + 0.5) / float(across) * size.x, (float(line) + 0.5) / float(down) * size.y).round()
 
 
+## Makes and places the quads of the shown stress count (only once the aura
+## shaders are loaded; the Light level draws textures at the same points).
 func _place_stress() -> void:
-	while _stress_quads.size() < mini(stress, STRESS_MAX):
+	if _aura_materials.is_empty():
+		return
+	while _stress_quads.size() < mini(_stress_shown, STRESS_MAX):
 		var quad: ColorRect = _make_aura_quad(_stress_quads.size() % OP_CELLS.size())
 		quad.visible = false
 		_stress_quads.append(quad)
 	for i: int in _stress_quads.size():
-		if i < stress:
+		if i < _stress_shown:
 			_place_aura(_stress_quads[i], _stress_point(i))
 
 
 ## The stress auras are dimmer the more there are (the same cost per pixel).
 func _stress_gain() -> float:
-	return minf(1.0, 5.0 / float(maxi(stress, 1)))
+	return minf(1.0, 5.0 / float(maxi(_stress_shown, 1)))
 
 
 func _update_quads() -> void:
-	var shader_auras: bool = aura_shown()
-	var warm: bool = shader_auras and _warm_frames > 0
+	var gated: bool = _shader_gate > 0.0
+	var warm: bool = _warm_frames > 0
 	for kind: int in OP_CELLS.size():
 		var level: float = _lights[kind].level
-		var quad: ColorRect = _aura_quads[kind]
-		quad.visible = shader_auras and ((level > 0.0 and not exact) or warm)
-		if quad.visible:
-			quad.set_instance_shader_parameter(&"act", page_ease(level))
-		_pills[kind].set_instance_shader_parameter(&"lit", page_ease(level))
-	var field: float = page_ease(_stress_light.level) * _stress_gain()
+		var eased: float = page_ease(level)
+		if kind < _aura_quads.size():
+			var quad: ColorRect = _aura_quads[kind]
+			quad.visible = (gated and level > 0.0 and not exact) or warm
+			if quad.visible:
+				quad.set_instance_shader_parameter(&"act", eased * _shader_gate)
+		if _sent_lit[kind] != eased:
+			_sent_lit[kind] = eased
+			_pills[kind].set_instance_shader_parameter(&"lit", eased)
+	var field: float = page_ease(_stress_light.level) * _stress_gain() * _shader_gate
 	for i: int in _stress_quads.size():
 		var quad: ColorRect = _stress_quads[i]
-		quad.visible = shader_auras and i < stress and _stress_light.level > 0.0
+		quad.visible = gated and i < _stress_shown and _stress_light.level > 0.0
 		if quad.visible:
 			quad.set_instance_shader_parameter(&"act", field)
 
@@ -540,32 +690,32 @@ func _draw_barrier(points: PackedVector2Array, rect: Rect2) -> void:
 
 ## The cheap lights: additive textures (the game's own), one draw each.
 func _draw_glow(canvas: CanvasItem) -> void:
-	if not glow_shown():
-		return
-	var halo: Texture2D = LightTextures.halo()
-	var emitter_color: Color = GameTypes.particle_color(TRAVELLERS[0])
-	var emitter_alpha: float = 0.25 + 0.15 * StageLight.breath(_breath_time)
-	_glow_quad(canvas, halo, cell_center(EMITTER_CELL), cell, Color(emitter_color, emitter_alpha))
-	_glow_quad(canvas, halo, cell_center(OBSERVER_CELL), cell, Color(Widgets.SOLUS, 0.5 * smoothstep(0.75, 1.0, _observer_fill)))
-	for entry: Array in RESTING:
-		_glow_quad(canvas, halo, cell_center(entry[0] as Vector2i), cell * 0.7, Color(GameTypes.particle_color(entry[1] as int), 0.35))
-	for i: int in TRAVELLERS.size():
-		var alpha: float = _traveller_alpha(i)
-		if alpha > 0.0:
-			_glow_quad(canvas, halo, _traveller_point(i), cell * 0.7, Color(GameTypes.particle_color(TRAVELLERS[i]), 0.35 * alpha))
-	var refused: float = refused_level()
-	if refused > 0.0:
-		_glow_quad(canvas, halo, cell_center(BARRIER_CELL), cell * 1.9, Color(Widgets.REFUSED, 0.4 * refused))
-	if full:
+	if _glow_gate > 0.0:
+		var gate: float = _glow_gate
+		var halo: Texture2D = LightTextures.halo()
+		var emitter_color: Color = GameTypes.particle_color(TRAVELLERS[0])
+		var emitter_alpha: float = 0.25 + 0.15 * StageLight.breath(_breath_time)
+		_glow_quad(canvas, halo, cell_center(EMITTER_CELL), cell, Color(emitter_color, emitter_alpha * gate))
+		_glow_quad(canvas, halo, cell_center(OBSERVER_CELL), cell, Color(Widgets.SOLUS, 0.5 * _observer_glow * gate))
+		for entry: Array in RESTING:
+			_glow_quad(canvas, halo, cell_center(entry[0] as Vector2i), cell * 0.7, Color(GameTypes.particle_color(entry[1] as int), 0.35 * gate))
+		for i: int in TRAVELLERS.size():
+			var alpha: float = _traveller_alpha(i)
+			if alpha > 0.0:
+				_glow_quad(canvas, halo, _traveller_point(i), cell * 0.7, Color(GameTypes.particle_color(TRAVELLERS[i]), 0.35 * alpha * gate))
+		var refused: float = _refused.level
+		if refused > 0.0:
+			_glow_quad(canvas, halo, cell_center(BARRIER_CELL), cell * 1.9, Color(Widgets.REFUSED, 0.4 * refused * gate))
+	if _texture_gate <= 0.0:
 		return
 	# The Light level: the game's aura textures instead of the shaders.
 	for kind: int in OP_CELLS.size():
 		var level: float = _lights[kind].level
 		if level > 0.0:
-			_glow_quad(canvas, LightTextures.aura(kind), cell_center(OP_CELLS[kind]), cell * 2.4, Color(Widgets.OP_RGB[kind], level))
-	var field: float = _stress_light.level * _stress_gain()
+			_glow_quad(canvas, LightTextures.aura(kind), cell_center(OP_CELLS[kind]), cell * 2.4, Color(Widgets.OP_RGB[kind], level * _texture_gate))
+	var field: float = _stress_light.level * _stress_gain() * _texture_gate
 	if field > 0.0:
-		for i: int in mini(stress, STRESS_MAX):
+		for i: int in mini(_stress_shown, STRESS_MAX):
 			var kind: int = i % OP_CELLS.size()
 			_glow_quad(canvas, LightTextures.aura(kind), _stress_point(i), cell * 2.4, Color(Widgets.OP_RGB[kind], field))
 
@@ -620,6 +770,10 @@ func _draw_pieces(canvas: CanvasItem) -> void:
 		draw_symbol(canvas, kind, cell_center(OP_CELLS[kind]), cell * 0.12, maxf(2.0, cell * 0.03), sign_color(kind))
 	for entry: Array in RESTING:
 		_draw_particle(canvas, cell_center(entry[0] as Vector2i), cell * 0.13, entry[1] as int, 1.0)
+
+
+## What moves: the travelling particles and the refused edge, over the pieces.
+func _draw_moving(canvas: CanvasItem) -> void:
 	for i: int in TRAVELLERS.size():
 		var alpha: float = _traveller_alpha(i)
 		if alpha > 0.0:
@@ -640,8 +794,9 @@ func _draw_particle(canvas: CanvasItem, center: Vector2, radius: float, type: in
 ## The refused-move signal: a red edge on the cell's own rounded square. A
 ## shape on the cell, never a dot, so it cannot be read as the red Amplitude
 ## particle. Its level is a StageLight (0.5 s up, 0.8 s down); its soft glow
-## is in _draw_glow(). Reduced motion: a still edge, no glow. High contrast:
-## a wider edge with a white line inside it, no glow.
+## is in _draw_glow() and its soft edge lines go with the glow gate. Reduced
+## motion: a still edge, no glow. High contrast: a wider edge with a white
+## line inside it, no glow.
 func _draw_refused(canvas: CanvasItem) -> void:
 	var level: float = refused_level()
 	if level <= 0.0:
@@ -653,11 +808,11 @@ func _draw_refused(canvas: CanvasItem) -> void:
 		canvas.draw_polyline(Widgets.closed(GridCell.rounded_points(rect, radius)), Color(Widgets.REFUSED, level), width + 2.0, true)
 		canvas.draw_polyline(Widgets.closed(GridCell.rounded_points(rect.grow(-width - 1.0), radius - width)), Color(1, 1, 1, level), 2.0, true)
 		return
-	if not reduced:
+	if _glow_gate > 0.0:
 		# a soft edge: wider, fainter lines inside and outside the main one
 		for i: int in 4:
 			var grow: float = float(i + 1) * width * 0.6
-			var fade: float = 0.22 * (1.0 - float(i) / 4.0) * level
+			var fade: float = 0.22 * (1.0 - float(i) / 4.0) * level * _glow_gate
 			canvas.draw_polyline(Widgets.closed(GridCell.rounded_points(rect.grow(grow), radius + grow)), Color(Widgets.REFUSED, fade), width * 0.7, true)
 			canvas.draw_polyline(Widgets.closed(GridCell.rounded_points(rect.grow(-grow), maxf(radius - grow, 1.0))), Color(Widgets.REFUSED, fade), width * 0.7, true)
 	canvas.draw_polyline(Widgets.closed(GridCell.rounded_points(rect, radius)), Color(Widgets.REFUSED, level), width, true)

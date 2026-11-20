@@ -4,10 +4,22 @@ extends RefCounted
 ##
 ## The values are the page's CSS (docs/landing/index.html): the custom
 ## properties of lines 12-54 as constants, the type of 58-66 and 173-187, the
-## quiet button (304-309), the call-to-action button (370-385), the gauge
+## quiet button (304-309), the call-to-action button (370-379), the gauge
 ## (286-299), the slider thumb (143-162, the model for the switch) and the
 ## focus ring (64). Everything is round (radius 99), lines are 1 px of the
 ## ink at 14 %, mono labels are uppercase with wide letter spacing.
+##
+## What CSS draws with gradients and box-shadows is drawn by three small
+## fragments that follow the CSS maths, each one draw call and still:
+## cta_fill.gdshader (the button's three gradients and four shadows),
+## css_glow.gdshader (the gauge's two glows), chrome_thumb.gdshader (the
+## thumb's radial gradient, ring and glow). Lines, flat fills and text are
+## canvas drawing.
+##
+## The page's layers: its film grain and vignette lie OVER the title, the
+## pills, the slider and the call-to-action button, and UNDER reading text
+## (index.html 78-88). So Cta and Switch keep their look in a `face` node
+## that an owner can put under its grain layer.
 ##
 ## Fonts are the game's bundled ones through UiStyle.font() / mono_font().
 ## No function here reads SettingsManager: high contrast is the `hc` argument
@@ -17,8 +29,13 @@ extends RefCounted
 ## Use: `const Widgets := preload(".../look_widgets.gd")`, then the statics
 ## (`label()`, `quiet_button()`, `segment()`, `row()`, `line()`) and the inner
 ## controls `Widgets.Cta`, `Widgets.Switch`, `Widgets.Gauge`, `Widgets.Pips`.
+## `glow_rect()` / `place_glow()` make one still CSS glow.
 
 const UiStyle := preload("res://src/ui/ui_style.gd")
+
+const CTA_SHADER: Shader = preload("res://screens/look_showcase/cta_fill.gdshader")
+const GLOW_SHADER: Shader = preload("res://screens/look_showcase/css_glow.gdshader")
+const THUMB_SHADER: Shader = preload("res://screens/look_showcase/chrome_thumb.gdshader")
 
 # docs/landing/index.html 14-43
 const BG: Color = Color("#040405")
@@ -262,14 +279,65 @@ static func closed(points: PackedVector2Array) -> PackedVector2Array:
 	return out
 
 
-## The page's call-to-action button (370-385): 56 high, the bright
-## cyan-to-amber fill, dark bold text. Its fill is drawn by a child behind it.
-## The page's static glow round it is kept (it never changes); high contrast
-## has a flat white fill and no glow.
+## Sets a shader parameter only when its value changed since the last call
+## through the same `sent` (the caller's own cache: {material: {name: value}}).
+## A packed array is kept as a copy, so the caller may reuse its array.
+static func send(sent: Dictionary, material: ShaderMaterial, name: StringName, value: Variant) -> void:
+	if not sent.has(material):
+		sent[material] = {}
+	var known: Dictionary = sent[material]
+	if known.has(name) and typeof(known[name]) == typeof(value) and known[name] == value:
+		return
+	known[name] = value.duplicate() if typeof(value) >= TYPE_PACKED_BYTE_ARRAY else value
+	material.set_shader_parameter(name, value)
+
+
+## One still CSS glow (css_glow.gdshader): the outer box-shadow
+## "0 0 `blur` `spread` `color`" of a box with corner `radius` (`turned`: a
+## square turned 45 degrees). place_glow() gives it its place and the box's
+## half size.
+static func glow_rect(radius: float, blur: float, spread: float, color: Color, turned: bool = false) -> ColorRect:
+	var rect: ColorRect = ColorRect.new()
+	rect.color = Color(0, 0, 0, 0)
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var material: ShaderMaterial = ShaderMaterial.new()
+	material.shader = GLOW_SHADER
+	material.set_shader_parameter(&"u_radius", radius)
+	material.set_shader_parameter(&"u_blur", blur)
+	material.set_shader_parameter(&"u_spread", spread)
+	material.set_shader_parameter(&"u_color", color)
+	material.set_shader_parameter(&"u_turned", 1.0 if turned else 0.0)
+	# the shadow is under 1 % of its colour beyond the spread plus the blur
+	material.set_shader_parameter(&"u_pad", ceilf(blur + spread) + 2.0)
+	rect.material = material
+	return rect
+
+
+## Centres a glow_rect() on `center` (in its parent) for a shape of `half` size.
+static func place_glow(rect: ColorRect, center: Vector2, half: Vector2) -> void:
+	var material: ShaderMaterial = rect.material as ShaderMaterial
+	var pad: float = material.get_shader_parameter(&"u_pad") as float
+	material.set_shader_parameter(&"u_half", half)
+	rect.position = center - half - Vector2(pad, pad)
+	rect.size = (half + Vector2(pad, pad)) * 2.0
+
+
+## The page's call-to-action button (370-379): 56 high, the bright fill of
+## three CSS gradients, dark bold text, its still glow (cta_fill.gdshader; high
+## contrast: a flat white fill, no glow).
+##
+## The button itself draws only its focus ring. What it looks like is `face`
+## (the fill and the text), a child that covers it. On the page the button is
+## UNDER the film grain and the vignette, so an owner with such a layer moves
+## `face` there (remove it from the button, add it under the layer) and keeps
+## its position and size equal to the button's.
 class Cta extends Button:
 	const Look := preload("res://screens/look_showcase/look_widgets.gd")
+	const GLOW_PAD: float = 64.0
 
 	var high_contrast: bool = false
+	var face: Control = null
+	var _fill: ColorRect = null
 
 	func _init(label_text: String = "", hc: bool = false, height: float = 56.0) -> void:
 		text = label_text
@@ -281,75 +349,57 @@ class Cta extends Button:
 		for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled"]:
 			add_theme_stylebox_override(state, empty)
 		add_theme_stylebox_override(&"focus", Look.focus_box())
-		add_theme_font_override(&"font", UiStyle.font(700))
+		var font: Font = UiStyle.font(700)
+		add_theme_font_override(&"font", font)
 		add_theme_font_size_override(&"font_size", 17)
+		# the button keeps its text (its size, a screen reader); the face shows it
 		for state: StringName in [&"font_color", &"font_hover_color", &"font_focus_color", &"font_pressed_color", &"font_hover_pressed_color"]:
-			add_theme_color_override(state, Color.BLACK if hc else CTA_INK)
-		var fill: Fill = Fill.new()
-		fill.owner_button = self
-		fill.show_behind_parent = true
-		fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		fill.set_anchors_preset(Control.PRESET_FULL_RECT)
-		add_child(fill)
+			add_theme_color_override(state, Color(0, 0, 0, 0))
+		face = Control.new()
+		face.name = "Face"
+		face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_fill = ColorRect.new()
+		_fill.color = Color(0, 0, 0, 0)
+		_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var material: ShaderMaterial = ShaderMaterial.new()
+		material.shader = CTA_SHADER
+		material.set_shader_parameter(&"u_pad", GLOW_PAD)
+		material.set_shader_parameter(&"u_hc", 1.0 if hc else 0.0)
+		_fill.material = material
+		face.add_child(_fill)
+		var caption: Label = Label.new()
+		caption.text = label_text
+		caption.add_theme_font_override(&"font", font)
+		caption.add_theme_font_size_override(&"font_size", 17)
+		caption.add_theme_color_override(&"font_color", Color.BLACK if hc else CTA_INK)
+		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		caption.set_anchors_preset(Control.PRESET_FULL_RECT)
+		face.add_child(caption)
+		face.resized.connect(_fit_face)
+		face.set_anchors_preset(Control.PRESET_FULL_RECT)
+		add_child(face)
 
-	class Fill extends Control:
-		const Look := preload("res://screens/look_showcase/look_widgets.gd")
-
-		var owner_button: Button = null
-
-		func _draw() -> void:
-			var rect: Rect2 = Rect2(Vector2.ZERO, size)
-			var hc: bool = owner_button != null and (owner_button as Cta).high_contrast
-			var outline: PackedVector2Array = Look.capsule_points(rect, 14)
-			if hc:
-				draw_colored_polygon(outline, Color.WHITE)
-				return
-			# 0 0 22px rgba(guilt,.22), 0 0 60px rgba(grief,.16): a still glow
-			for i: int in 8:
-				var grow: float = 2.0 + float(i) * 2.6
-				var fade: float = 1.0 - float(i) / 8.0
-				var ring: PackedVector2Array = Look.closed(Look.capsule_points(rect.grow(grow), 14))
-				draw_polyline(ring, Color(GUILT.lerp(GRIEF, float(i) / 8.0), 0.05 * fade * fade), 3.0, true)
-			# linear-gradient(100deg, #8fe6f2, #f6e9cc 52%, #f6bd6a), in columns
-			var stops: Array[Color] = [Color("#8fe6f2"), Color("#f6e9cc"), Color("#f6bd6a")]
-			var r: float = size.y * 0.5
-			var columns: int = 28
-			for i: int in columns:
-				var x0: float = size.x * float(i) / float(columns)
-				var x1: float = size.x * float(i + 1) / float(columns)
-				var h0: float = _half_height(x0, r)
-				var h1: float = _half_height(x1, r)
-				var c0: Color = _ramp(stops, x0 / size.x)
-				var c1: Color = _ramp(stops, x1 / size.x)
-				# inset 0 -10px 18px -10px rgba(120,60,0,.35): a warm shade below
-				var shade: Color = Color(0.47, 0.235, 0.0)
-				draw_polygon(
-					PackedVector2Array([Vector2(x0, r - h0), Vector2(x1, r - h1), Vector2(x1, r + h1), Vector2(x0, r + h0)]),
-					PackedColorArray([c0, c1, c1.lerp(shade, 0.2), c0.lerp(shade, 0.2)]))
-			# inset 0 0 0 1px rgba(255,255,255,.45)
-			draw_polyline(Look.closed(Look.capsule_points(rect.grow(-0.5), 14)), Color(1, 1, 1, 0.45), 1.0, true)
-
-		func _half_height(x: float, r: float) -> float:
-			var dx: float = 0.0
-			if x < r:
-				dx = r - x
-			elif x > size.x - r:
-				dx = x - (size.x - r)
-			# never 0: a quad with two points in one place is not drawn
-			return maxf(sqrt(maxf(r * r - dx * dx, 0.0)), 0.75)
-
-		func _ramp(stops: Array[Color], t: float) -> Color:
-			if t < 0.52:
-				return stops[0].lerp(stops[1], t / 0.52)
-			return stops[1].lerp(stops[2], (t - 0.52) / 0.48)
+	func _fit_face() -> void:
+		var half: Vector2 = face.size * 0.5
+		var pad: Vector2 = Vector2(GLOW_PAD, GLOW_PAD)
+		_fill.position = -pad
+		_fill.size = face.size + pad * 2.0
+		(_fill.material as ShaderMaterial).set_shader_parameter(&"u_half", half)
 
 
 ## A switch in the page's slider language (143-162): a thin round track, the
-## filled part cyan to amber, a chrome thumb. On and off differ by the
-## thumb's place and by a drawn mark (a bar when on, a ring when off), never
-## by colour alone. Click, tap, Space or Enter toggles; `toggled(on)`.
+## filled part cyan to amber, the page's chrome thumb with its ring and glow
+## (chrome_thumb.gdshader). On and off differ by the thumb's place and by a
+## drawn mark (a bar when on, a ring when off), never by colour alone. Click,
+## tap, Space or Enter toggles; `toggled(on)`.
+##
+## The control itself draws only its focus ring; the rest is `face`, which an
+## owner may move under a grain layer (see Cta: the page's slider is under it).
 class Switch extends Control:
 	const Look := preload("res://screens/look_showcase/look_widgets.gd")
+	const THUMB_R: float = 9.0
+	const THUMB_PAD: float = 14.0
 
 	signal toggled(on: bool)
 
@@ -357,6 +407,7 @@ class Switch extends Control:
 	var high_contrast: bool = false
 	## Seconds the thumb takes to slide (layout motion, not light); 0 = at once.
 	var slide_seconds: float = 0.18
+	var face: SwitchFace = null
 	var _place: float = 0.0
 
 	func _init(start_on: bool = false, hc: bool = false) -> void:
@@ -369,6 +420,15 @@ class Switch extends Control:
 		focus_entered.connect(queue_redraw)
 		focus_exited.connect(queue_redraw)
 		set_process(false)
+		face = SwitchFace.new()
+		face.name = "Face"
+		face.owner_switch = self
+		face.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		face.set_anchors_preset(Control.PRESET_FULL_RECT)
+		add_child(face)
+
+	func place() -> float:
+		return _place
 
 	func set_on(value: bool, emit: bool = false) -> void:
 		if on == value:
@@ -378,17 +438,20 @@ class Switch extends Control:
 			_place = 1.0 if on else 0.0
 		else:
 			set_process(true)
-		queue_redraw()
+		face.refresh()
 		if emit:
 			toggled.emit(on)
 
 	func _process(delta: float) -> void:
 		var target: float = 1.0 if on else 0.0
-		_place = move_toward(_place, target, delta / maxf(slide_seconds, 0.01))
+		if slide_seconds <= 0.0:
+			_place = target
+		else:
+			_place = move_toward(_place, target, delta / slide_seconds)
 		if is_equal_approx(_place, target):
 			_place = target
 			set_process(false)
-		queue_redraw()
+		face.refresh()
 
 	func _gui_input(event: InputEvent) -> void:
 		var mouse: InputEventMouseButton = event as InputEventMouseButton
@@ -401,70 +464,146 @@ class Switch extends Control:
 			accept_event()
 
 	func _draw() -> void:
-		var track: Rect2 = Rect2(Vector2(4.0, size.y * 0.5 - 12.0), Vector2(size.x - 8.0, 24.0))
-		var r: float = 9.0
-		var x: float = lerpf(track.position.x + 12.0, track.end.x - 12.0, _place)
-		var center: Vector2 = Vector2(x, size.y * 0.5)
-		if high_contrast:
-			draw_colored_polygon(Look.capsule_points(track), Color.WHITE if on else Color.BLACK)
+		if has_focus():
+			var track: Rect2 = Rect2(Vector2(4.0, size.y * 0.5 - 12.0), Vector2(size.x - 8.0, 24.0))
+			draw_polyline(Look.closed(Look.capsule_points(track.grow(5.0))), Color.WHITE, 3.0, true)
+
+
+## The look of a Switch: the track (drawn), the thumb (a shader quad, or a
+## flat disc in high contrast) and the mark over it.
+class SwitchFace extends Control:
+	const Look := preload("res://screens/look_showcase/look_widgets.gd")
+
+	var owner_switch: Switch = null
+	var _thumb: ColorRect = null
+	var _mark: SwitchMark = null
+
+	func _init() -> void:
+		_thumb = ColorRect.new()
+		_thumb.color = Color(0, 0, 0, 0)
+		_thumb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var material: ShaderMaterial = ShaderMaterial.new()
+		material.shader = THUMB_SHADER
+		material.set_shader_parameter(&"u_r", Switch.THUMB_R)
+		material.set_shader_parameter(&"u_pad", Switch.THUMB_PAD)
+		_thumb.material = material
+		var side: float = (Switch.THUMB_R + Switch.THUMB_PAD) * 2.0
+		_thumb.size = Vector2(side, side)
+		add_child(_thumb)
+		_mark = SwitchMark.new()
+		_mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_mark)
+		resized.connect(refresh)
+
+	func _track() -> Rect2:
+		return Rect2(Vector2(4.0, size.y * 0.5 - 12.0), Vector2(size.x - 8.0, 24.0))
+
+	func _center() -> Vector2:
+		var track: Rect2 = _track()
+		return Vector2(lerpf(track.position.x + 12.0, track.end.x - 12.0, owner_switch.place()), size.y * 0.5)
+
+	## Moves the thumb and the mark to the switch's place and redraws the track.
+	func refresh() -> void:
+		if owner_switch == null:
+			return
+		var center: Vector2 = _center()
+		var reach: float = Switch.THUMB_R + Switch.THUMB_PAD
+		_thumb.visible = not owner_switch.high_contrast
+		_thumb.position = center - Vector2(reach, reach)
+		_mark.position = center
+		if _mark.on != owner_switch.on or _mark.high_contrast != owner_switch.high_contrast:
+			_mark.on = owner_switch.on
+			_mark.high_contrast = owner_switch.high_contrast
+			_mark.queue_redraw()
+		queue_redraw()
+
+	func _draw() -> void:
+		if owner_switch == null:
+			return
+		var track: Rect2 = _track()
+		var is_on: bool = owner_switch.on
+		var center: Vector2 = _center()
+		if owner_switch.high_contrast:
+			draw_colored_polygon(Look.capsule_points(track), Color.WHITE if is_on else Color.BLACK)
 			draw_polyline(Look.closed(Look.capsule_points(track)), Color.WHITE, 2.0, true)
-			draw_circle(center, r, Color.BLACK if on else Color.WHITE)
-		else:
-			draw_colored_polygon(Look.capsule_points(track), Color(BG, 0.6))
-			draw_polyline(Look.closed(Look.capsule_points(track)), Color(INK, 0.55 if on else 0.24), 1.0, true)
-			# the filled part: linear-gradient(90deg, guilt, grief), 3 px
-			var y: float = size.y * 0.5
-			draw_line(Vector2(track.position.x + 12.0, y), Vector2(track.end.x - 12.0, y), Color(INK, 0.24), 3.0, true)
-			if _place > 0.0:
-				draw_polyline_colors(
-					PackedVector2Array([Vector2(track.position.x + 12.0, y), center]),
-					PackedColorArray([GUILT, GUILT.lerp(GRIEF, _place)]), 3.0, true)
-			# the chrome thumb: radial-gradient(circle at 35% 30%, #fff, #bcc3cf 45%, #4d5362)
-			draw_circle(center, r, Color("#4d5362"))
-			draw_circle(center + Vector2(-1.0, -1.2), r * 0.78, Color("#bcc3cf"))
-			draw_circle(center + Vector2(-2.6, -3.2), r * 0.34, Color.WHITE)
-			draw_arc(center, r + 0.5, 0.0, TAU, 32, Color(1, 1, 1, 0.55), 1.0, true)
-		# on: a bar; off: a ring (the state without colour)
+			draw_circle(center, Switch.THUMB_R, Color.BLACK if is_on else Color.WHITE)
+			return
+		draw_colored_polygon(Look.capsule_points(track), Color(BG, 0.6))
+		draw_polyline(Look.closed(Look.capsule_points(track)), Color(INK, 0.55 if is_on else 0.24), 1.0, true)
+		# the filled part: linear-gradient(90deg, guilt, grief), 3 px
+		var y: float = size.y * 0.5
+		draw_line(Vector2(track.position.x + 12.0, y), Vector2(track.end.x - 12.0, y), Color(INK, 0.24), 3.0, true)
+		var place: float = owner_switch.place()
+		if place > 0.0:
+			draw_polyline_colors(
+				PackedVector2Array([Vector2(track.position.x + 12.0, y), center]),
+				PackedColorArray([GUILT, GUILT.lerp(GRIEF, place)]), 3.0, true)
+
+
+## The switch's state without colour: a bar when on, a ring when off.
+class SwitchMark extends Control:
+	var on: bool = false
+	var high_contrast: bool = false
+
+	func _draw() -> void:
 		var mark: Color = Color("#1a1d24")
 		if high_contrast:
 			mark = Color.WHITE if on else Color.BLACK
 		if on:
-			draw_line(center + Vector2(0.0, -3.5), center + Vector2(0.0, 3.5), mark, 2.0, true)
+			draw_line(Vector2(0.0, -3.5), Vector2(0.0, 3.5), mark, 2.0, true)
 		else:
-			draw_arc(center, 3.0, 0.0, TAU, 16, mark, 1.5, true)
-		if has_focus():
-			draw_polyline(Look.closed(Look.capsule_points(track.grow(5.0))), Color.WHITE, 3.0, true)
+			draw_arc(Vector2.ZERO, 3.0, 0.0, TAU, 16, mark, 1.5, true)
 
 
 ## The page's gauge (286-299): a 2 px track from order through the middle to
-## chaos, the wide middle band, a diamond mark, the three names under it.
+## chaos, the wide middle band with its still glow, a diamond mark with its
+## glow, the three names under it (the glows: css_glow.gdshader, the page's
+## box-shadows). Setting `value` only moves the mark: nothing is drawn again.
 class Gauge extends Control:
 	const Look := preload("res://screens/look_showcase/look_widgets.gd")
 	const Names := preload("res://src/systems/names.gd")
+	const TRACK_Y: float = 14.0
 
 	## Where the mark is, 0 (order) .. 1 (chaos).
 	var value: float = 0.5:
 		set(v):
 			value = clampf(v, 0.0, 1.0)
-			queue_redraw()
+			_place_mark()
 	var high_contrast: bool = false
+	var _band_glow: ColorRect = null
+	var _mark: GaugeMark = null
 
 	func _init(hc: bool = false) -> void:
 		high_contrast = hc
 		custom_minimum_size = Vector2(160.0, 58.0)
+		if not hc:
+			# box-shadow: 0 0 26px rgba(solus, 0.24)
+			_band_glow = Look.glow_rect(9.0, 26.0, 0.0, Color(SOLUS, 0.24))
+			_band_glow.show_behind_parent = true
+			add_child(_band_glow)
+		_mark = GaugeMark.new(hc)
+		add_child(_mark)
+		resized.connect(_fit)
+
+	func _fit() -> void:
+		if _band_glow != null:
+			Look.place_glow(_band_glow, Vector2(size.x * 0.5, TRACK_Y), Vector2(size.x * 0.2, 9.0))
+		_place_mark()
+		queue_redraw()
+
+	func _place_mark() -> void:
+		if _mark != null:
+			_mark.position = Vector2(size.x * value, TRACK_Y)
 
 	func _draw() -> void:
-		var y: float = 14.0
+		var y: float = TRACK_Y
 		var w: float = size.x
 		if high_contrast:
 			draw_line(Vector2(0.0, y), Vector2(w, y), Color.WHITE, 2.0)
 			draw_rect(Rect2(Vector2(w * 0.3, y - 9.0), Vector2(w * 0.4, 18.0)), Color.WHITE, false, 2.0)
 		else:
-			# the band 30 %..70 %, 18 px, with its soft glow (it never changes)
+			# the band 30 %..70 %, 18 px high
 			var band: Rect2 = Rect2(Vector2(w * 0.3, y - 9.0), Vector2(w * 0.4, 18.0))
-			for i: int in 5:
-				draw_polyline(Look.closed(Look.capsule_points(band.grow(2.0 + float(i) * 3.0))),
-					Color(SOLUS, 0.035 * (1.0 - float(i) / 5.0)), 3.0, true)
 			var half: float = band.size.x * 0.5
 			draw_polygon(_band_part(band, 0.0, 0.5),
 				PackedColorArray([Color(GUILT, 0.22), Color(SOLUS, 0.2), Color(SOLUS, 0.2), Color(GUILT, 0.22)]))
@@ -482,17 +621,6 @@ class Gauge extends Control:
 				points.append(Vector2(w * float(stop[0]), y))
 				colors.append(stop[1] as Color)
 			draw_polyline_colors(points, colors, 2.0)
-		# the mark: a 12 px square turned 45 degrees
-		var c: Vector2 = Vector2(w * value, y)
-		var d: float = 8.5
-		var diamond: PackedVector2Array = PackedVector2Array([c + Vector2(0, -d), c + Vector2(d, 0), c + Vector2(0, d), c + Vector2(-d, 0)])
-		if high_contrast:
-			draw_colored_polygon(diamond, Color.WHITE)
-			draw_polyline(Look.closed(diamond), Color.BLACK, 2.0, true)
-		else:
-			for i: int in 4:
-				draw_circle(c, d + 2.0 + float(i) * 2.5, Color(SOLUS, 0.06 * (1.0 - float(i) / 4.0)))
-			draw_colored_polygon(diamond, SOLUS)
 		# the names: mono 500 12, 0.14em, uppercase
 		var font: Font = Look.spaced_font(true, 500, 12, 0.14)
 		var base: float = 50.0
@@ -509,6 +637,34 @@ class Gauge extends Control:
 		var x0: float = lerpf(band.position.x + 9.0, band.end.x - 9.0, from)
 		var x1: float = lerpf(band.position.x + 9.0, band.end.x - 9.0, to)
 		return PackedVector2Array([Vector2(x0, band.position.y), Vector2(x1, band.position.y), Vector2(x1, band.end.y), Vector2(x0, band.end.y)])
+
+
+## The gauge's mark: the page's 12 px square turned 45 degrees (295), drawn
+## round its own origin, with its glow behind it.
+class GaugeMark extends Control:
+	const Look := preload("res://screens/look_showcase/look_widgets.gd")
+
+	var high_contrast: bool = false
+
+	func _init(hc: bool = false) -> void:
+		high_contrast = hc
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		if not hc:
+			# box-shadow: 0 0 12px 2px rgba(solus, 0.6)
+			var glow: ColorRect = Look.glow_rect(0.0, 12.0, 2.0, Color(SOLUS, 0.6), true)
+			glow.show_behind_parent = true
+			Look.place_glow(glow, Vector2.ZERO, Vector2(6.0, 6.0))
+			add_child(glow)
+
+	func _draw() -> void:
+		# half the diagonal of a 12 px square
+		var d: float = 8.5
+		var diamond: PackedVector2Array = PackedVector2Array([Vector2(0, -d), Vector2(d, 0), Vector2(0, d), Vector2(-d, 0)])
+		if high_contrast:
+			draw_colored_polygon(diamond, Color.WHITE)
+			draw_polyline(Look.closed(diamond), Color.BLACK, 2.0, true)
+		else:
+			draw_colored_polygon(diamond, SOLUS)
 
 
 ## Wave pips: `total` small capsules, the first `done` filled, the next one

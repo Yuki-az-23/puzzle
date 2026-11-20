@@ -6,13 +6,17 @@
 // bottom shade) are close copies scaled to the pill, not exact box-shadows.
 //
 // The quad is the pill's rectangle grown by u_pad on each side. One material
-// per operator (its colours), `lit` per pill.
+// per operator (its colours); `lit` and `half_size` per pill, so a board pill
+// and a small tray pill share the maths. All lengths are layout points (CSS
+// px): the CSS 1 px rings and the 2 px 3 px top light stay that thin on a
+// pill of any size; only the two wide inset shades follow the pill's width,
+// as the page's pill width does.
 shader_type canvas_item;
 render_mode unshaded;
 
-// the pill's half size and the quad's padding, in the quad's own units
-uniform vec2 u_half = vec2(27., 43.);
+// the quad's padding and the pill's half size, in layout points
 uniform float u_pad = 2.;
+instance uniform vec2 half_size = vec2(27., 43.);
 // linear-gradient(180deg, 0%, 20%, 38%, 62%, 100%)
 uniform vec4 u_stops[5];
 // radial-gradient(85% 40% at 20% 7%) and (80% 42% at 94% 20%), to clear at 72%
@@ -25,22 +29,23 @@ uniform float u_hc = 0.;
 uniform vec4 u_flat;
 instance uniform float lit = 0.;
 
-float capsule(vec2 q){
-  return length(vec2(q.x, max(abs(q.y) - (u_half.y - u_half.x), 0.))) - u_half.x;
+float capsule(vec2 q, vec2 h){
+  return length(vec2(q.x, max(abs(q.y) - (h.y - h.x), 0.))) - h.x;
 }
 
 void fragment(){
-  vec2 q = (UV - .5)*2.*(u_half + u_pad);
-  float sd = capsule(q);
-  vec2 u = q/(2.*u_half) + .5;
-  float w = u_half.x;
+  vec2 h = half_size;
+  vec2 q = (UV - .5)*2.*(h + u_pad);
+  float sd = capsule(q, h);
+  vec2 u = q/(2.*h) + .5;
+  float w = h.x;
   // idle: #020203 and the glow from below
   vec3 idle = vec3(.008,.008,.012);
   float ei = length(vec2((u.x - .5)/1.3, (u.y - 1.12)/.58));
   idle = mix(idle, u_idle.rgb, u_idle.a*clamp(1. - ei/.72, 0., 1.));
   // inset 0 0 0 1px rgba(255,255,255,.07), inset 0 1px 0 rgba(255,255,255,.12)
   idle = mix(idle, vec3(1.), .07*smoothstep(-1.5, -.5, sd));
-  idle = mix(idle, vec3(1.), .12*smoothstep(-.5, .5, capsule(q - vec2(0., 1.))));
+  idle = mix(idle, vec3(1.), .12*smoothstep(-.5, .5, capsule(q - vec2(0., 1.), h)));
   // lit: the fill
   float y = u.y;
   vec3 fill = y < .20 ? mix(u_stops[0].rgb, u_stops[1].rgb, y/.20)
@@ -57,12 +62,14 @@ void fragment(){
   // inset 14px 0 26px -18px rgba(255,255,255,.35): the left sheen
   fill = mix(fill, vec3(1.), .35*smoothstep(.1, -.7, q.x/w)*(1. - smoothstep(0., .3*w, inner)));
   // inset 0 2px 3px rgba(255,255,255,.6), inset 0 0 0 1px rgba(255,255,255,.24)
-  fill = mix(fill, vec3(1.), .6*smoothstep(-2.5, .5, capsule(q - vec2(0., 1.5)))*step(q.y, 0.));
+  fill = mix(fill, vec3(1.), .6*smoothstep(-2.5, .5, capsule(q - vec2(0., 1.5), h))*step(q.y, 0.));
   fill = mix(fill, vec3(1.), .24*smoothstep(-1.5, -.5, sd));
   vec3 col = mix(idle, fill, lit);
   if(u_hc > .5){
     col = mix(u_flat.rgb*.55, u_flat.rgb, lit);
     col = mix(col, vec3(1.), smoothstep(-2.5, -1.5, sd));
   }
-  COLOR = vec4(col, 1. - smoothstep(-.6, .6, sd));
+  // the edge: 0.6 of a window pixel each way (1.2 points on a 1x screen)
+  float aw = .6*max(fwidth(sd), .0001);
+  COLOR = vec4(col, 1. - smoothstep(-aw, aw, sd));
 }

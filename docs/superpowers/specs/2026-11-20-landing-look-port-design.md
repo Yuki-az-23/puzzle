@@ -130,7 +130,7 @@ port changes that section and that test.
 | Film grain, vignette | yes | yes | yes | none |
 | Floor reflection | yes (landscape) | no | no | no |
 | Emitter breath, halos | yes | yes | no | no |
-| Stage | page shader | page shader, no operators | page shader, frozen at t = 7.3 | flat `bg.base` |
+| Stage | page shader | page shader, no operators | page shader, time held where it was | flat `bg.base` |
 
 Reduced motion in the showcase is stricter than the page (which keeps a still
 aura). Two things differ from today's look spec and need the owner's yes: the
@@ -144,29 +144,43 @@ operators cannot make a full-screen change.
 
 ## 9. Measured numbers
 
-Machine: Apple M4, Godot 4.6.2, GL Compatibility ("OpenGL API 4.1 Metal"),
-vsync off, 5 s after a 1.5 s warm-up, the editor open beside it. Stress = that
-many extra auras lit over the board.
+Machine: Apple M4 (built-in 120 Hz display), Godot 4.6.2, GL Compatibility
+("OpenGL API 4.1 Metal"), 1280x720 window pixels, vsync off, 8 s after a 1.5 s
+warm-up. Stress = that many extra auras lit over the board.
 
-| Window | Level | Auras lit | Frames / s | Mean frame | Worst frame |
+Run 2 (2026-11-21, editor closed, the final code):
+
+| Level | Auras lit | Frames / s | Mean frame | Worst frame | Draw calls |
 |---|---|---|---|---|---|
-| 1280x720 | Full | 0 | 327 | 3.06 ms | 15.2 ms |
-| 1280x720 | Full | 4 | 362 | 2.77 ms | 17.2 ms |
-| 1280x720 | Full | 12 | 376 | 2.66 ms | 14.2 ms |
-| 1280x720 | Full | 24 | 341 | 2.93 ms | 12.5 ms |
-| 1280x720 | Full | 48 | 290 | 3.45 ms | 10.9 ms |
-| 1280x720 | Light | 48 (textures) | 330 | 3.03 ms | 13.6 ms |
-| 1280x720 | Full, single pass | 4 operators | 325 | 3.08 ms | 17.3 ms |
-| 2560x1440 | Full | 0 | 271 | 3.70 ms | 16.3 ms |
-| 2560x1440 | Full | 48 | 114 | 8.81 ms | 13.2 ms |
+| Full | 0 | 135.0 | 7.41 ms | 10.5 ms | 269 |
+| Full | 4 | 106.8 | 9.36 ms | 14.9 ms | 273 |
+| Full | 12 | 112.1 | 8.92 ms | 12.0 ms | 281 |
+| Full | 24 | 105.6 | 9.47 ms | 13.1 ms | 293 |
+| Full | 48 | 105.4 | 9.48 ms | 13.6 ms | 317 |
+| Light | 48 (textures) | 112.4 | 8.90 ms | 12.2 ms | 317 |
 
-Reading: at 1280x720 this machine is limited by the script, not by the
-shaders (0 to 24 auras are within the noise). At 2560x1440, 48 auras cost
-about 5 ms, about 0.1 ms each. **This says nothing yet about a phone or about
-WebGL**: the web export and a real phone have not been measured. The showcase
-prints the same line anywhere it runs:
+A second series (same settings) gave 110, 154, 110, 127, 108 fps for 0, 4,
+12, 24, 48 auras and 139 fps for Light 48; another project's test run was
+active during two of its runs.
+
+**Reading: these numbers do not measure the shaders.** From 0 to 48 lit auras
+the frame time does not rise; the frame rate sits near the display's 120 Hz.
+This run was paced by the window system (vsync off in Godot does not stop the
+macOS compositor from pacing a window that is not in front), so the shader cost
+is hidden below one 8 ms frame. Run 1 (2026-11-20, with the Godot editor open
+beside it) was not paced and gave 290-376 fps at 1280x720 for 0-48 auras, and
+114 fps at 2560x1440 with 48 auras against 271 with none: about 0.1 ms per lit
+aura at that size. What is safe to say: on this desktop 48 lit aura shaders
+fit in a frame at 1280x720 with room to spare. **The web export and a real
+phone have not been measured**, and they are what decides Light versus Full.
+The showcase prints the same line anywhere it runs:
 
     $GODOT --path . res://screens/look_showcase/look_showcase.tscn -- --stress 24 --seconds 8 --quit
+
+Run notes. A `--shot` waits for a drawn frame; on this Mac a window that the
+system stops drawing (it happened in about one run in four, with no error)
+used to hang until the caller's timeout. It now gives up after 10 s with exit
+code 4 and says so; running it again worked.
 
 ## 10. Open questions for the owner
 
@@ -175,8 +189,9 @@ prints the same line anywhere it runs:
    keeps `#f59e0b / #06b6d4 / #ec4899 / #10b981`: Echo and Prism would swap
    their hue families. Which set wins? The aura colours are constants in the
    page's functions; game colours would mean changing them.
-2. **Violet glow.** The page's stage has none. The showcase adds the game's
-   violet in the form of the page's face glow, with a toggle. Keep it?
+2. **Violet glow.** The page's stage has none. The showcase can add the
+   game's violet in the form of the page's face glow (the "Violet" toggle, V),
+   off by default so the default picture is the page's. Keep it?
 3. **Grain under reduced motion**: still (as the page), or off (as the game
    does today)?
 4. **Reflection**: the page reflects only pills (a soft shape under the floor
