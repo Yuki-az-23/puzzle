@@ -695,3 +695,15 @@ func test_glass_shape() -> void:
 	assert_false(Geometry2D.triangulate_polygon(points).is_empty(), "a fillable rounded square")
 	for point: Vector2 in points:
 		assert_true(rect.grow(0.01).has_point(point), "inside the inset")
+
+
+func test_every_particle_has_a_core() -> void:
+	assert_near(Particle.core_radius(20.0), 4.4, "22 % of the shape radius", 0.01)
+	assert_eq(Particle.core_radius(2.0), 1.5)
+
+
+func test_only_excited_has_a_trail() -> void:
+	assert_eq(Particle.trail_copies(GameTypes.ParticleState.EXCITED, false, false), 5)
+	assert_eq(Particle.trail_copies(GameTypes.ParticleState.DRIFTING, false, false), 0)
+	assert_eq(Particle.trail_copies(GameTypes.ParticleState.EXCITED, true, false), 0)
+	assert_eq(Particle.trail_copies(GameTypes.ParticleState.EXCITED, false, true), 0)

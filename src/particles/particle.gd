@@ -34,11 +34,43 @@ extends Node2D
 ## the input's crystal forms, then the fragments appear and the shards fly).
 ## The board never calls it under reduced motion.
 ##
+## LIGHT (Dark Stage): every particle has a core, a disc of core_radius() in
+## the Solus light colour at its centre, drawn in every mode (it is not glow;
+## in high contrast it is outlined in the board background so it never blends
+## into the pattern). The halo is one LightTextures.halo() quad tinted by the
+## particle colour (same alpha and reach as before), and the Excited trail is
+## trail_copies() fading halo quads behind it. Halo and trail are glow: off in
+## high contrast and under reduced motion, and not drawn in wireframe. The
+## Particle node draws them on a child LightLayer with the additive material;
+## draw_icon() on any other canvas (the HUD wave preview) draws them itself
+## with that canvas's own blending (normal blending where it has no additive
+## material).
+##
 ## The static draw_icon() draws the same picture on any CanvasItem (used by
 ## the wave preview, the collectors and the sources).
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
+const LightTextures := preload("res://src/ui/light_textures.gd")
+
+## Share of the shape radius that the light core takes (at least CORE_MIN px).
+const CORE_SHARE: float = 0.22
+const CORE_MIN: float = 1.5
+## Halo quads of the Excited trail.
+const TRAIL_COPIES: int = 5
+
+
+## The additive light layer of one particle: draws its halo and trail behind
+## the body (show_behind_parent), with the shared additive material.
+class LightLayer extends Node2D:
+	var particle: Node2D = null
+
+	func _draw() -> void:
+		if particle != null:
+			particle.call(&"_draw_light", self)
+
+
+var _light: LightLayer = null
 
 ## Particle id inside the turn (TurnResult event "id").
 var particle_id: int = 0
@@ -78,6 +110,12 @@ var _crystal_color: Color = Color.WHITE
 
 
 func _ready() -> void:
+	_light = LightLayer.new()
+	_light.name = "Light"
+	_light.particle = self
+	_light.show_behind_parent = true
+	_light.material = LightTextures.additive_material()
+	add_child(_light)
 	_phase = float(particle_id) * 0.7
 	set_process(not static_labels or _crystal_left > 0.0 or _hidden_left > 0.0)
 
@@ -152,12 +190,24 @@ func describe() -> String:
 	return GameTypes.describe_particle(type, density, state)
 
 
+## Called by the LightLayer: the halo and trail of this particle.
+func _draw_light(canvas: CanvasItem) -> void:
+	if wireframe:
+		return
+	var body: float = radius()
+	if not static_labels:
+		body *= pulse_scale(state, density, _phase)
+	draw_light(canvas, Vector2.ZERO, body, type, state, 1.0, Vector2(dir), density)
+
+
 func _draw() -> void:
 	var body: float = radius()
 	if not static_labels and not wireframe:
 		body *= pulse_scale(state, density, _phase)
 	var sub_label: String = GameTypes.state_abbreviation(state) if static_labels else ""
-	draw_icon(self, Vector2.ZERO, body, type, state, str(density), 1.0, wireframe, Vector2(dir), sub_label, density)
+	draw_icon(self, Vector2.ZERO, body, type, state, str(density), 1.0, wireframe, Vector2(dir), sub_label, density, false)
+	if _light != null:
+		_light.queue_redraw()
 	if _crystal_left > 0.0 and not wireframe:
 		draw_crystal(self, Vector2.ZERO, body * 1.35, _crystal_color, _crystal_left / _crystal_total)
 
@@ -233,6 +283,47 @@ const DENSITY_GLOW_MAX: float = 0.26
 const DENSE_GLOW_BASE: float = 0.14
 
 
+## Radius of the light core for a shape of `shape_radius`.
+static func core_radius(shape_radius: float) -> float:
+	return maxf(CORE_MIN, shape_radius * CORE_SHARE)
+
+
+## Halo quads of the trail: 5 for Excited when glow is allowed, else 0.
+static func trail_copies(p_state: int, is_reduced: bool, is_high_contrast: bool) -> int:
+	if p_state == GameTypes.ParticleState.EXCITED and not is_reduced and not is_high_contrast:
+		return TRAIL_COPIES
+	return 0
+
+
+## Draws the halo and the Excited trail (glow) on `canvas`, with the
+## canvas's own blending. Nothing when glow is off.
+static func draw_light(
+		canvas: CanvasItem, center: Vector2, icon_radius: float, p_type: int, p_state: int,
+		alpha: float, trail_dir: Vector2, p_density: int) -> void:
+	if icon_radius < 2.0:
+		return
+	var is_reduced: bool = ThemePalette.reduced_motion()
+	var is_high_contrast: bool = ThemePalette.high_contrast()
+	var fill: Color = ThemePalette.particle_color(p_type)
+	var texture: Texture2D = LightTextures.halo()
+	var halo: float = halo_alpha(p_density, p_state, is_reduced, is_high_contrast)
+	if halo > 0.01:
+		var reach: float = 1.5 if p_state == GameTypes.ParticleState.DENSE else 1.4
+		_draw_halo_quad(canvas, texture, center, icon_radius * reach, Color(fill.r, fill.g, fill.b, halo * alpha))
+	var copies: int = trail_copies(p_state, is_reduced, is_high_contrast)
+	if copies > 0 and trail_dir != Vector2.ZERO:
+		var back: Vector2 = -trail_dir.normalized()
+		for i: int in range(copies, 0, -1):
+			var fade: float = 1.0 - float(i) / float(copies + 1)
+			_draw_halo_quad(
+				canvas, texture, center + back * icon_radius * 0.6 * float(i),
+				icon_radius * (1.25 - 0.1 * float(i)), Color(fill.r, fill.g, fill.b, 0.4 * fade * alpha))
+
+
+static func _draw_halo_quad(canvas: CanvasItem, texture: Texture2D, center: Vector2, reach: float, tint: Color) -> void:
+	canvas.draw_texture_rect(texture, Rect2(center - Vector2(reach, reach), Vector2(reach, reach) * 2.0), false, tint)
+
+
 ## Body radius for a density on a cell of `p_cell_size` pixels: density 1 is
 ## about 18% of the cell, density 9 about 36%.
 static func radius_for(p_density: int, p_cell_size: float) -> float:
@@ -271,6 +362,7 @@ static func shape_points(shape: StringName, shape_radius: float, center: Vector2
 ##   label      text in the middle (usually the density), "" for none
 ##   alpha      overall opacity
 ##   trail_dir  travel direction, used for the Excited trail
+##   p_light    draw the halo and trail here (false: the caller's light layer does)
 ##   sub_label  small text under the particle (state abbreviation)
 ##   p_density  > 0: a halo whose strength follows the density (glow_alpha());
 ##              0 (icons): only the Dense state glows, as at density 5
@@ -278,7 +370,7 @@ static func draw_icon(
 		canvas: CanvasItem, center: Vector2, icon_radius: float, p_type: int,
 		p_state: int = GameTypes.ParticleState.DRIFTING, label: String = "", alpha: float = 1.0,
 		p_wireframe: bool = false, trail_dir: Vector2 = Vector2.ZERO, sub_label: String = "",
-		p_density: int = 0) -> void:
+		p_density: int = 0, p_light: bool = true) -> void:
 	if icon_radius < 2.0:
 		return
 	var shape: StringName = GameTypes.particle_shape(p_type)
@@ -302,25 +394,14 @@ static func draw_icon(
 
 	var is_reduced: bool = ThemePalette.reduced_motion()
 	var is_high_contrast: bool = ThemePalette.high_contrast()
-	var halo: float = halo_alpha(p_density, p_state, is_reduced, is_high_contrast)
 	if dense_ring(p_state, is_reduced, is_high_contrast):
 		# Dense without glow: a solid ring in the particle's colour around the
 		# shape (Refined's outer outline is pale and has facet lines).
 		var ring: PackedVector2Array = shape_points(shape, icon_radius * 1.32, center)
 		ring.append(ring[0])
 		canvas.draw_polyline(ring, fill, maxf(2.0, outline_width * 1.3), true)
-	if halo > 0.01:
-		var reach: float = 1.5 if p_state == GameTypes.ParticleState.DENSE else 1.4
-		canvas.draw_circle(center, icon_radius * reach, Color(fill.r, fill.g, fill.b, halo * 0.65 * alpha))
-		canvas.draw_circle(center, icon_radius * 1.22, Color(fill.r, fill.g, fill.b, halo * alpha))
-	match p_state:
-		GameTypes.ParticleState.EXCITED:
-			if trail_dir != Vector2.ZERO:
-				var back: Vector2 = -trail_dir.normalized()
-				for i: int in range(3, 0, -1):
-					var ghost: PackedVector2Array = shape_points(
-						shape, icon_radius * (1.0 - 0.17 * float(i)), center + back * icon_radius * 0.75 * float(i))
-					canvas.draw_colored_polygon(ghost, Color(fill.r, fill.g, fill.b, 0.3 * alpha / float(i)))
+	if p_light:
+		draw_light(canvas, center, icon_radius, p_type, p_state, alpha, trail_dir, p_density)
 
 	var pattern_color: Color = fill.darkened(0.5)
 	pattern_color.a = alpha
@@ -342,6 +423,13 @@ static func draw_icon(
 		var stride: int = maxi(1, points.size() / 4)
 		for i: int in range(0, points.size(), stride):
 			canvas.draw_line(outer[i], points[i].lerp(center, 0.35), crystal, 1.5, true)
+
+	var core: float = core_radius(icon_radius)
+	if is_high_contrast:
+		canvas.draw_circle(center, core + 1.5, Color(ThemePalette.board_background(), alpha))
+	var solus: Color = ThemePalette.solus()
+	solus.a *= alpha
+	canvas.draw_circle(center, core, solus)
 
 	if not label.is_empty():
 		ThemePalette.draw_text_centered(
