@@ -38,11 +38,20 @@ extends Node2D
 ## "dur" is that age plus a whole new life), so it never dips and never
 ## pops. Effects live 1.0 s of real time; at a fast cascade speed one
 ## operator acts many times in that second, and stacking would pile copies
-## up without limit. For the same reason at most MAX_EFFECTS (12, the light
-## budget's dozen) play at once: an effect asked for at a new spot while
-## MAX_EFFECTS play is not shown (none is cut short, which would pop). At
-## the normal speeds a wave's effects spread over seconds and stay under
-## it; at 64x a whole wave's effects fall into one second.
+## up without limit.
+##
+## THE DOZEN (the light budget): while the light is on (not under reduced
+## motion or in high contrast, where there is no glow to bound and nothing
+## is held back) at most MAX_LIT_EFFECTS (12) effects play at once, and no
+## effect that means something is ever left out. One asked for at a new
+## spot while a dozen play waits, dark and still (its age and motion do not
+## run), and starts, in the order asked, as soon as one of the dozen ends
+## (its "waiting" key is true until then; a re-hit of its spot updates it).
+## Only the ambient EFFECT_SPAWN glint, which marks a particle that is drawn
+## anyway, gives way instead of waiting. None is cut short, which would pop.
+## At the normal speeds a wave's effects spread over seconds and the dozen
+## is not reached; at 64x a whole wave's effects fall into one second.
+## dropped_effects() counts what was not shown, by kind.
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
@@ -50,8 +59,8 @@ const Particle := preload("res://src/particles/particle.gd")
 const StageLight := preload("res://src/ui/stage_light.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 
-## Effects that may play at once (the light budget's dozen; ONE PER SPOT).
-const MAX_EFFECTS: int = 12
+## Effects at which an ambient effect gives way (THE DOZEN).
+const MAX_LIT_EFFECTS: int = 12
 
 const EFFECT_MERGE: StringName = &"merge"
 const EFFECT_SHATTER: StringName = &"shatter"
@@ -79,6 +88,7 @@ var static_labels: bool = false
 
 var _particles: Dictionary[int, Particle] = {}
 var _effects: Array[Dictionary] = []
+var _dropped: Dictionary[StringName, int] = {}
 var _effects_node: Node2D = null
 
 
@@ -96,6 +106,9 @@ func _process(delta: float) -> void:
 	var index: int = _effects.size() - 1
 	while index >= 0:
 		var effect: Dictionary = _effects[index]
+		if effect.get("waiting", false):
+			index -= 1
+			continue
 		var age: float = effect["age"]
 		var duration: float = effect["dur"]
 		var motion: float = effect["motion"]
@@ -106,6 +119,7 @@ func _process(delta: float) -> void:
 		if age >= duration:
 			_effects.remove_at(index)
 		index -= 1
+	_start_waiting()
 	if _effects_node != null:
 		_effects_node.queue_redraw()
 	if _effects.is_empty():
@@ -251,7 +265,7 @@ func add_effect(kind: StringName, at: Vector2, color: Color, text: String = "", 
 
 
 ## add_effect(); returns the effect that plays (new, or the one hit again),
-## or {} when MAX_EFFECTS already play and none is on this spot.
+## or {} for an ambient effect that gives way (THE DOZEN).
 func _add_effect(kind: StringName, at: Vector2, color: Color, text: String, duration: float, text_size: int) -> Dictionary:
 	var life: float = StageLight.effect_seconds(maxf(0.05, duration))
 	var effect: Dictionary = {}
@@ -261,11 +275,14 @@ func _add_effect(kind: StringName, at: Vector2, color: Color, text: String, dura
 			effect = playing
 			break
 	if effect.is_empty():
-		if _effects.size() >= MAX_EFFECTS:
+		var held: bool = _held_back()
+		if held and kind == EFFECT_SPAWN:
+			_dropped[kind] = _dropped.get(kind, 0) + 1
 			return {}
 		effect = {"kind": kind, "pos": at, "seed": float(_effects.size()) * 1.37 + at.x * 0.013}
 		_effects.append(effect)
 		effect["age"] = 0.0
+		effect["waiting"] = held
 	else:
 		# Hit again: on the rising side at the light it has now (no dip, no
 		# pop), with a whole new life still ahead of it.
@@ -300,7 +317,48 @@ func add_fragment(at: Vector2, crystal_color: Color, shard_colors: Array[Color],
 	effect["colors"] = shard_colors.duplicate()
 
 
-## Number of effects still playing.
+## True when a new effect at a new spot is held back (THE DOZEN): the light
+## is on and MAX_LIT_EFFECTS play (or wait already, so the order is kept).
+func _held_back() -> bool:
+	if ThemePalette.reduced_motion() or ThemePalette.high_contrast():
+		return false
+	return _playing_count() >= MAX_LIT_EFFECTS or waiting_count() > 0
+
+
+## Starts waiting effects, oldest first, while fewer than a dozen play (all
+## of them when the light is off).
+func _start_waiting() -> void:
+	var light_off: bool = ThemePalette.reduced_motion() or ThemePalette.high_contrast()
+	var playing: int = _playing_count()
+	for effect: Dictionary in _effects:
+		if not effect.get("waiting", false):
+			continue
+		if not light_off and playing >= MAX_LIT_EFFECTS:
+			return
+		effect["waiting"] = false
+		playing += 1
+
+
+func _playing_count() -> int:
+	var count: int = 0
+	for effect: Dictionary in _effects:
+		if not effect.get("waiting", false):
+			count += 1
+	return count
+
+
+## Effects asked for that wait for one of the dozen to end (THE DOZEN).
+func waiting_count() -> int:
+	return _effects.size() - _playing_count()
+
+
+## Effects asked for but not shown since the layer was made, by kind
+## (THE DOZEN; only EFFECT_SPAWN can be there), for tests.
+func dropped_effects() -> Dictionary[StringName, int]:
+	return _dropped.duplicate()
+
+
+## Number of effects still playing or waiting to start.
 func effect_count() -> int:
 	return _effects.size()
 
@@ -328,6 +386,8 @@ func _draw_effects() -> void:
 	var canvas: Node2D = _effects_node
 	var reach: float = cell_size * 0.5
 	for effect: Dictionary in _effects:
+		if effect.get("waiting", false):
+			continue
 		var kind: StringName = effect["kind"]
 		var pos: Vector2 = effect["pos"]
 		var color: Color = effect["color"]

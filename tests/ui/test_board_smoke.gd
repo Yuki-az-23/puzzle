@@ -1937,6 +1937,11 @@ func _test_stage_lights() -> void:
 		if not passing.is_empty():
 			await _test_pass_stays_dark(passing, frame, portrait, label)
 		await _test_light_budget(frame, portrait, label)
+		if not portrait:
+			await _test_no_effect_dropped(5, false, label)
+			await _test_no_effect_dropped(25, false, label)
+			await _test_no_effect_dropped(5, true, label)
+			await _test_no_effect_dropped(25, true, label)
 		if portrait:
 			_check(_upright_reflections == 0, "%s: the reflection never shows in any stepped frame (%d)" % [label, _upright_reflections])
 
@@ -2311,10 +2316,52 @@ func _test_light_budget(frame: Vector2, portrait: bool, label: String) -> void:
 	_check(unlisted == 0, "%s: EFFECT_KINDS covers every effect the layer plays (%d frames short)" % [label, unlisted])
 	_check(over.is_empty(), "%s: visible light quads never exceed operators + 2 x particles + 12 (peak %d %s)%s" % [
 		label, peak, str(peak_parts), "" if over.is_empty() else ": " + "; ".join(over)])
+	var dropped: Dictionary[StringName, int] = layer.dropped_effects()
+	dropped.erase(ParticleSpawner.EFFECT_SPAWN)
+	_check(dropped.is_empty(), "%s: at 64x too, only spawn glints give way; every other effect plays, some after a wait (%s)" % [label, str(layer.dropped_effects())])
 	_check(long_trails == 0 and Particle.TRAIL_COPIES >= 4 and Particle.TRAIL_COPIES <= 6, "%s: every trail draws at most %d copies (%d frames over)" % [label, Particle.TRAIL_COPIES, long_trails])
 	print("  (info) %s: peak with every trail copy counted: %d quads" % [label, copies_peak])
 	_check_no_errors("%s: the light budget on level %d" % [label, n])
 	await _free_framed_board(board)
+
+
+## The light budget never costs meaning (ParticleSpawner THE DOZEN): level
+## `n` played to its end at cascade speed 1, stepped at 1/60 s, normal or
+## under reduced motion (no glow to bound, a flash on every step). No
+## effect is left out and none has to wait for a place among the dozen.
+func _test_no_effect_dropped(n: int, reduced: bool, label: String) -> void:
+	var name: String = "%s, level %d at 1x%s" % [label, n, " under reduced motion" if reduced else ""]
+	if reduced:
+		_set_setting("reduced_motion", &"reduced_motion", true)
+	var board: Control = await _make_framed_board(n, Vector2(1280.0, 1280.0), false)
+	board.set_process(false)
+	board.call("set_cascade_speed", 1.0)
+	var session: GameSession = _session_of(board)
+	var layer: ParticleSpawner = board.get_node("ParticleLayer") as ParticleSpawner
+	var waves: int = 0
+	var frames: int = 0
+	var most: int = 0
+	var waited: int = 0
+	while session != null and not session.is_finished and waves < 10:
+		if not board.call("play_solution_step") or not board.call("start_pulse"):
+			break
+		waves += 1
+		while board.call("is_replaying") and frames < 40000:
+			await _step_lights(board)
+			frames += 1
+			most = maxi(most, layer.effect_count())
+			waited = maxi(waited, layer.waiting_count())
+	var dropped: Dictionary[StringName, int] = layer.dropped_effects()
+	var meaningful: Dictionary[StringName, int] = dropped.duplicate()
+	meaningful.erase(ParticleSpawner.EFFECT_SPAWN)
+	_check(session.is_finished, "%s: played to its end (%d waves, %d frames, at most %d effects at once)" % [name, waves, frames, most])
+	_check(meaningful.is_empty(), "%s: no meaningful effect is left out (%s)" % [name, str(dropped)])
+	_check(dropped.is_empty() and waited == 0, "%s: nothing is left out or held back (%s, at most %d waiting)" % [name, str(dropped), waited])
+	await _free_framed_board(board)
+	if reduced:
+		_set_setting("reduced_motion", &"reduced_motion", false)
+		await _frames(2)
+	_check_no_errors(name)
 
 
 ## A source cell, and then a collector cell, with particles on it still

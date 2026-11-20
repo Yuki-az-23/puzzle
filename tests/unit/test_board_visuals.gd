@@ -805,26 +805,59 @@ func test_effect_on_the_same_spot_is_hit_again_not_stacked() -> void:
 		spawner.free()
 
 
-func test_at_most_a_dozen_effects_play_at_once() -> void:
-	assert_eq(ParticleSpawner.MAX_EFFECTS, 12, "the light budget's dozen")
-	var spawner: ParticleSpawner = ParticleSpawner.new()
-	tree.root.add_child(spawner)
-	for i: int in ParticleSpawner.MAX_EFFECTS + 5:
-		spawner.add_effect(ParticleSpawner.EFFECT_RING, Vector2(32.0 * i, 32.0), Color.WHITE)
-	assert_eq(spawner.effect_count(), ParticleSpawner.MAX_EFFECTS, "a new spot over the cap is not shown")
-	spawner._process(0.2)
-	var alpha: float = _only_effect_alpha(spawner)
-	spawner.add_effect(ParticleSpawner.EFFECT_RING, Vector2(0.0, 32.0), Color.WHITE)
-	assert_eq(spawner.effect_count(), ParticleSpawner.MAX_EFFECTS, "a spot already playing is still hit again")
-	assert_true(_only_effect_alpha(spawner) >= alpha - 0.0001, "and keeps its light")
-	for i: int in 70:
-		spawner._process(1.0 / 60.0)
-	spawner.add_effect(ParticleSpawner.EFFECT_RING, Vector2(900.0, 32.0), Color.WHITE)
-	var found: bool = false
-	for effect: Dictionary in spawner.effects_of(ParticleSpawner.EFFECT_RING):
-		found = found or effect["pos"] == Vector2(900.0, 32.0)
-	assert_true(found, "once the others end, a new spot plays again")
-	spawner.free()
+func test_over_the_dozen_effects_wait_only_a_spawn_gives_way() -> void:
+	assert_eq(ParticleSpawner.MAX_LIT_EFFECTS, 12, "the light budget's dozen")
+	var entry: Array = _theme_settings()
+	var node: Node = entry[0]
+	var was_contrast: bool = node.get(&"high_contrast_mode")
+	var was_reduced: bool = node.get(&"reduced_motion")
+	for mode: Array in [[false, false], [true, false], [false, true]]:
+		node.set(&"high_contrast_mode", mode[0])
+		node.set(&"reduced_motion", mode[1])
+		var glow_on: bool = not mode[0] and not mode[1]
+		var spawner: ParticleSpawner = ParticleSpawner.new()
+		tree.root.add_child(spawner)
+		var asked: int = 0
+		for kind: StringName in EFFECT_KINDS:
+			if kind == ParticleSpawner.EFFECT_SPAWN:
+				continue
+			for i: int in 3:
+				spawner.add_effect(kind, Vector2(32.0 * asked, 32.0), Color.WHITE, "x")
+				asked += 1
+		assert_eq(spawner.effect_count(), asked, "%s: every meaningful effect is kept (%d)" % [str(mode), asked])
+		assert_eq(spawner.waiting_count(), asked - ParticleSpawner.MAX_LIT_EFFECTS if glow_on else 0, "%s: over the dozen they wait only while the light is on" % str(mode))
+		var lit: int = 0
+		for kind: StringName in EFFECT_KINDS:
+			for effect: Dictionary in spawner.effects_of(kind):
+				if ParticleSpawner.effect_alpha(effect) > 0.0 or not effect.get("waiting", false):
+					lit += 1
+		assert_true(not glow_on or lit <= ParticleSpawner.MAX_LIT_EFFECTS, "%s: at most a dozen play (%d)" % [str(mode), lit])
+		spawner.add_effect(ParticleSpawner.EFFECT_SPAWN, Vector2(32.0 * asked, 96.0), Color.WHITE)
+		var spawns: int = spawner.effects_of(ParticleSpawner.EFFECT_SPAWN).size()
+		assert_eq(spawns, 0 if glow_on else 1, "%s: a spawn over the dozen gives way only while the light is on" % str(mode))
+		assert_eq(spawner.dropped_effects().get(ParticleSpawner.EFFECT_SPAWN, 0), 1 if glow_on else 0, "%s: dropped_effects() counts it" % str(mode))
+		assert_eq(spawner.dropped_effects().size(), 1 if glow_on else 0, "%s: nothing else is dropped" % str(mode))
+		var seen: Dictionary[Vector2, bool] = {}
+		for i: int in 600:
+			spawner._process(1.0 / 60.0)
+			assert_true(spawner.effect_count() - spawner.waiting_count() <= (ParticleSpawner.MAX_LIT_EFFECTS if glow_on else asked + 1), "%s: never more than a dozen play" % str(mode))
+			for kind: StringName in EFFECT_KINDS:
+				for effect: Dictionary in spawner.effects_of(kind):
+					if ParticleSpawner.effect_alpha(effect) > 0.0:
+						seen[effect["pos"]] = true
+		assert_eq(seen.size(), asked + (0 if glow_on else 1), "%s: every kept effect lit up in its turn" % str(mode))
+		assert_eq(spawner.effect_count(), 0, "%s: and all have ended" % str(mode))
+		spawner.free()
+	var under: ParticleSpawner = ParticleSpawner.new()
+	tree.root.add_child(under)
+	node.set(&"high_contrast_mode", false)
+	node.set(&"reduced_motion", false)
+	for i: int in ParticleSpawner.MAX_LIT_EFFECTS - 1:
+		under.add_effect(ParticleSpawner.EFFECT_RING, Vector2(32.0 * i, 32.0), Color.WHITE)
+	under.add_effect(ParticleSpawner.EFFECT_SPAWN, Vector2(0.0, 96.0), Color.WHITE)
+	assert_eq(under.effects_of(ParticleSpawner.EFFECT_SPAWN).size(), 1, "under the dozen a spawn plays")
+	under.free()
+	_drop_theme_settings(entry, was_contrast, was_reduced)
 
 
 func test_board_has_no_shake() -> void:
