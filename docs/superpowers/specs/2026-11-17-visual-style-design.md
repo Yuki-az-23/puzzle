@@ -713,3 +713,17 @@ Still open:
 5. **Status strip under the board:** acceptable that the grid shrinks from 57 to 54 px cells on 12×12 levels to make room, or should the status stay in the rail (and the rail scroll on the largest levels)?
 9. **Section titles:** drop the all-caps HUD section titles for sentence case (proposed)?
 10. **Light theme:** is a light mode wanted at all, now or later?
+
+## 9. Amendment 2026-11-20: "Dark Stage" replaces "Synth Console"
+
+Full design: `docs/superpowers/specs/2026-11-20-game-look-design.md`; ruling: design spec 15.26. The owner chose to bring the landing page's dark stage into the game: glass pills that fill with light, auras on the board's actors, a floor reflection, grain, no bordered boxes. It is built in three phases, the board first, then the HUD and backdrop, then the menus. Until a phase lands, the screens it covers keep the Synth Console look described above.
+
+What changes in this document as each phase lands:
+
+- **3.1 Colour**: new tokens `board.bg`, `surface.glass`, `glass.highlight`, `light.solus`; `accent`, `action.primary` and `action.pulse` move from violet and lime to one warm filled-pill colour; `gauge.order` and `gauge.chaos` move from blue and red to warm and violet (no red alarm); `text.primary` and `bg.base` take the landing page's ink and base. Every rule of 5.1 and the ΔE / hue rules of `test_ui_style.gd` still apply; the values that pass are recorded here.
+- **3.3 Motion**: every light rises and falls over at least 0.5 s (`LIGHT_EASE_MIN`). Scanlines are removed; static grain takes their place, under the same rule (off in high contrast and under reduced motion), and so does the floor reflection.
+- **3.4 Widget variations / boxes**: buttons, tabs, cards and panels are drawn by `GlassPillBox` (glass capsule or rounded rectangle, no chamfer); text that needs a backing gets a calm dark shade, not a bordered panel. `ChamferStyleBox` stays for keycaps. Edges that the 3:1 rule needs (tabs, cards, setting rows) keep `line.control`.
+- **4.1-4.6 Screens**: layouts, focus order, tab rules and fit are unchanged; only how they are drawn.
+- **5 Accessibility, 7.1 compact and 7.2 portrait**: unchanged. The reflection is not drawn upright.
+
+Open question 10 (light theme) is answered for now: dark stage now, a warm "paper" look later as a "new day" change (story Phase 5), made by swapping tokens.
