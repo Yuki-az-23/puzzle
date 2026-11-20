@@ -294,6 +294,11 @@ func _test_normal_start() -> void:
 		if text.contains(CreatorSplash.HEADING) and text.contains(CreatorSplash.LINES[0]) and text.contains(CreatorSplash.SIGNATURE) and text.contains(BlanketIllustration.DESCRIPTION):
 			spoken = true
 	_check(spoken, "the note and the drawing's description are announced to screen readers")
+	var content_note: String = "This game gently touches on grief and guilt."
+	_check(CreatorSplash.LINES.size() == 4 and CreatorSplash.LINES[3] == content_note, "the content note is the fourth line, word for word (spec 15.25 A.11)")
+	var note_label: Label = _find("Line_3") as Label
+	_check(note_label != null and note_label.is_visible_in_tree() and note_label.text == content_note, "the content note is shown")
+	_check(CreatorSplash.spoken_text().contains(content_note), "the content note is announced")
 	_check(_ui_sounds == 0, "no UI sound is asked for on entry (%d)" % _ui_sounds)
 	_check(bool(_audio.call(&"is_music_held")) and not bool(_audio.call(&"is_music_playing")), "the splash holds the music back")
 	await _wait(IDLE_SEC)

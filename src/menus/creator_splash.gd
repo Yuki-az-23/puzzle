@@ -25,7 +25,9 @@ extends Control
 ## ACCESSIBILITY
 ##   The focus starts on Continue (set silently, no focus tick). The whole
 ##   note is announced through GameEvents.announce (spoken_text()): the
-##   signature, the heading, the lines, the drawing's description
+##   signature, the heading, the four lines (the last is the content note on
+##   grief and guilt, spec 15.25 A.11: it comes before any story and its words
+##   never change), the drawing's description
 ##   (BlanketIllustration.DESCRIPTION) and how to continue. The drawing
 ##   carries the same description itself (accessibility_name "Drawing"). The
 ##   button's accessibility_description names its key as text.
@@ -57,6 +59,7 @@ const LINES: PackedStringArray = [
 	"This game is made of sound as much as light.",
 	"Find a quiet spot. A blanket helps.",
 	"Take your time. You can rest whenever you like.",
+	"This game gently touches on grief and guilt.",
 ]
 const SIGNATURE: String = "A note from the game's creator"
 const CONTINUE: String = "Continue"
