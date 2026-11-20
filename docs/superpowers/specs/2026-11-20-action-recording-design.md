@@ -1,6 +1,7 @@
 # Action recording: the path of an attempt
 
-Date: 2026-11-20. Status: draft for the owner's approval. Becomes spec section
+Date: 2026-11-20. Status: the owner answered section 7 on 2026-11-20; two
+facts are still to be supplied (7.5, 7.7). Becomes spec section
 **15.28** of `2026-05-14-operator-matrix-design.md` and extends 15.21 (play
 data). Nothing here is legal advice; section 7 lists what the owner must decide
 or supply.
@@ -37,7 +38,8 @@ winning, and the point is to see what each player's thinking does with it.
 - The six measures the Dark Stage session asked for (section 6) can be computed
   from the data, per build, so the old look and the new can be compared.
 - It is opt-in, sent only at the "Detailed" level, named in the consent text,
-  deletable by the player, and deleted by the server after a fixed time.
+  deletable by the player, deleted by the server after 3 months, and open
+  only to players who say they are 16 or older.
 
 **Non-goals**
 
@@ -225,9 +227,15 @@ When the player goes down from Detailed, queued attempts lose `events`,
   `first_win` column on `attempts`.
 - `DELETE /testers/:id` deletes `attempt_actions` explicitly, in the same
   transaction as the rest, and the delete test proves no row is left.
-- **Retention.** A daily job deletes the `attempt_actions` and `attempt_turns`
-  rows of attempts older than 12 months. What the consent text says about this
-  is section 7, question 1.
+- **Retention (owner).** Play data under a tester number lives 3 months. A
+  daily job first adds every attempt older than 3 months to the anonymous
+  totals of 4.6, then deletes its `attempt_actions`, `attempt_turns` and
+  `attempts` rows, and a `testers` row left with no attempts and not seen for
+  3 months.
+- `DELETE /signup` also deletes the play data of the tester linked to that
+  sign-up (owner, 7.4).
+- `incomplete` attempts sent when a level is left for the menu (owner, 7.3)
+  need no schema change: the outcome exists.
 - An export script writes the measures of section 6 per build, language, input
   kind and form as CSV. It leaves out any group with fewer than 5 testers, so a
   rare combination (one Romansh tester on a phone) is not shown alone.
@@ -249,8 +257,26 @@ events are lost without an error.
   2 or more. Until then a Detailed player keeps sending exactly what version 1
   named.
 - `should_ask()` is true when the player was never asked, or when the level is
-  `detailed` with terms below 2. The second case shows the question once more
-  on the title (web only). Its shape is section 7, question 2.
+  `detailed` with terms below 2, or when the level is `anonymous` or `detailed`
+  and the age question (below) was never answered.
+- **The second question (owner, 7.2).** A Detailed player with terms below 2
+  sees one card on the title (web only): "New in Detailed: every action on the
+  board with its time, and your language and display settings." with two
+  buttons, "Share everything, with the new data" (terms 2) and "Keep what I
+  share now" (stays at terms 1; focus is here and Escape chooses it). It is
+  not shown again; Settings still offers the full Detailed.
+- **Age (owner, 7.6): 16 and over.** Anything stored under a number is for
+  players aged 16 or more. Before the card offers "Results only" or
+  "Detailed", and before Settings lets either be chosen, the game asks once:
+  "Are you 16 or older?" with "Yes" and "No" (focus on "No", Escape is "No").
+  The answer is kept in `settings.cfg` (`play_data_age_ok`) on the device and
+  is never sent. With "No", only "Off" and "Level counts only" can be chosen
+  (the counts carry no number and cannot describe a person); the two other
+  options are shown disabled with "For players aged 16 and over", and a player
+  who was at Results only or Detailed is moved to Level counts only, with the
+  usual effect (unsent attempts dropped, the link cut). A player under 16
+  plays the whole game with nothing collected that could profile them. The
+  age is what the player says; the game does not check it.
 - Turning sharing down or off works as today, in one step, in Settings,
   Progress.
 
@@ -264,7 +290,9 @@ exactly what the English says about the data, as 15.21 requires):
   of each and whether you used touch, a mouse or keys. Also the game's
   language, upright or landscape, text size, reduced motion and the timer
   setting. Linked to your sign-up if you signed up on our site in this
-  browser." The sentence on how long it is kept follows question 1.
+  browser. Kept under your number for 3 months, then deleted; before that it
+  is added to totals with no number in them, which we publish for anyone to
+  use."
 - The card body's Detailed sentence: "Detailed adds everything you do on the
   board, with its time, linked to a sign-up."
 - Settings, "Share play data" help and the desktop line: the same change.
@@ -286,12 +314,42 @@ where the full text lives. In the same change as the game's text:
 - "No ads and no tracking scripts" becomes "No ads and no third-party
   tracking. The game records your play only if you choose it, as described
   above.";
+- it says the test is for players aged 16 and over, and that a younger player
+  can play with nothing kept under a number;
 - it gains: who holds the data and how to reach them, the purpose, that the
-  basis is consent and how to withdraw it, how long the data is kept, how to
-  ask for a copy or a correction, and the right to complain to a data
-  protection authority.
+  basis is consent and how to withdraw it, the 3 months, the published totals
+  and where to find them, how to ask for a copy or a correction, and the right
+  to complain to a data protection authority;
+- "Take me off the test list" says it also deletes the play data.
 
-The landing session owns that page and changes it only on the owner's word.
+The owner gave the go-ahead for this change (7.8). The landing session makes
+it, from the final English of this section, in the same release.
+
+### 4.6 The published totals (owner)
+
+After 3 months the data stops being about a tester and becomes a public
+summary.
+
+- Before an attempt is deleted, the daily job adds it to a table of totals
+  keyed by month, level, build, language, input kind and screen form. A row
+  holds counts and sums only: attempts, wins, waves played, the event counts
+  per code, `refuse` and `press` counts per `why` and `on`, and the sums the
+  six measures of section 6 need. No tester number, no attempt id, no time
+  finer than the month.
+- A key that fewer than 5 testers contributed to in that month is folded into
+  a wider one (language, then input kind, then form become `other`) before it
+  is stored, so no published row can be about one person. The tester numbers
+  are used for this count and then gone with the rows.
+- The totals are published as one CSV and one JSON file, dedicated to the
+  public domain (CC0), with a short description of each column, linked from
+  the site's Privacy section. Anyone may use them, with no conditions.
+- **Cost limit (owner).** Producing and serving the totals may cost at most 3%
+  of what running the server costs. So: no new service, no new database; the
+  job that deletes also sums, and the files are served by the existing API
+  with a cache header so that Cloudflare answers repeat requests.
+- "Delete my play data" removes what is still under the tester's number. What
+  was already added to the totals cannot be taken out, because nothing in the
+  totals says whose it was; the texts say so, as they do for level counts.
 
 ## 5. Constraints
 
@@ -331,53 +389,41 @@ And for the owner's three questions: every one of these split by `lang`,
 players tried that the game has no action for; the count of `place` then
 `remove` of the same operator within one wave as a sign of trial and error.
 
-## 7. For the owner
+## 7. The owner's decisions (2026-11-20)
 
-These are not the builder's to decide. Each has a recommendation.
-
-1. **How long, and what the text promises.** Proposed: the per-action and
-   per-wave detail is deleted after 12 months, and the text says exactly that:
-   "The detail is deleted after 12 months; results stay until you delete
-   them." The other way is to delete everything Detailed sent, the results and
-   the sign-up link too, after 12 months. Recommended: the first.
-2. **The second question.** Someone who chose Detailed under the old text must
-   be able to keep exactly that. Recommended: the card says in one sentence
-   what is new ("New: every action on the board with its time, and your
-   language and display settings"), and has "Share everything, with the new
-   data" and "Keep what I share now". Escape keeps what they share now, and
-   they are not asked again; Settings still offers the full Detailed. The
-   other way is the three usual buttons, where a dismissed card moves the
-   player down to "Level counts only", empties their unsent results and cuts
-   their sign-up link.
-3. **Levels a player gives up on.** Today leaving a level for the menu sends
-   nothing. Recommended: at Detailed, leaving for the menu sends the attempt
-   with the outcome `incomplete` and its log, because giving up is the clearest
-   sign of a gap. A closed tab still sends nothing.
-4. **Leaving the test list.** "Take me off the test list" deletes the sign-up
-   but leaves that tester's play data on the server, and a tester who cleared
-   their browser cannot reach it with "Delete my play data". Recommended:
-   leaving the list also deletes the linked play data, and the privacy text
-   gives a contact for anyone who cannot use either button.
-5. **Who holds the data.** The privacy text needs a name and a contact address.
-6. **Age.** The game does not ask a player's age. In the EU a child below 13
-   to 16 (it differs by country) cannot give this consent alone. Either the
-   test is for adults and says so on the site, or Detailed needs an age
-   question. Recommended: adults only, said on the site.
-7. **Where the data sits.** The server is on Railway behind Cloudflare. If the
-   database is outside the EU, the privacy text must say so.
-8. **The landing page change** (section 4.5) needs your go-ahead to the
-   landing session.
+1. **3 months.** Play data under a tester number is kept 3 months, then
+   summarised without numbers and published in the public domain, free for
+   anyone, with no conditions. Publishing may cost at most 3% of the server's
+   running cost (4.3, 4.6). *Reading made here, to confirm:* the 3 months
+   cover everything stored under a tester number (results, per-wave detail and
+   the action log), not only the action log.
+2. **The second question:** as recommended (4.4): what is new in one sentence,
+   "Share everything, with the new data" or "Keep what I share now".
+3. **Levels a player gives up on:** yes, at Detailed leaving for the menu sends
+   the attempt as `incomplete` with its log. A closed tab sends nothing.
+4. **Leaving the test list** also deletes the linked play data.
+5. **Who holds the data:** still to be supplied (a name and a contact address
+   for the privacy text).
+6. **Age: 16 and over.** A player under 16 can play everything; nothing that
+   could profile them is ever collected (4.4). *Reading made here, to
+   confirm:* "Level counts only" stays open to them, because a count has no
+   number and says nothing about a person.
+7. **Where the data sits:** still to be supplied (whether the Railway database
+   is outside the EU).
+8. **The landing page change:** go-ahead given.
 
 ## 8. Left to the builder
 
 - The exact reason-code list, taken from the refusals the code has today,
   including the ones that return silently now.
 - Where the "last input kind" is kept (the board, or `InputMode`).
-- How the retention job runs on Railway (cron service or a check at startup).
+- How the daily job (totals, then deletion) runs on Railway: a cron service or
+  a check at startup.
 - The export script's language and CSV columns.
 - Unit tests for `ActionLog` (the byte budget, rewind and restart keep events, time steps, to_data and
   restore), the log surviving Settings, a language change and a flip, for
   `PlayReport` (new keys only at Detailed with terms 2, strict shapes), the API
-  tests (schema refusals, delete, retention), a board smoke pass that performs
+  tests (schema refusals, delete, the totals and their groups of five, deletion
+  after 3 months, leaving the list), the age question and the second question, a board smoke pass that performs
   each action once and reads the log, and the consent card's fit in seven
   languages.
