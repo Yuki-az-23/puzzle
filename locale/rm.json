@@ -1,7 +1,7 @@
 {
 	"_status": "draft: machine translation, not yet checked by a native speaker",
 	"_language": "Romansh",
-	"_notes": "Rumantsch Grischun, informal 'ti'. The story names are proper names and are never translated, in any language: Amplitude, Frequency, Resonance, Decay (the four particles) and Emitter(s), Observer(s), Barrier(s) (the board pieces), like Kin, Tide, Echo, Prism, Basis, Overlord and Equilibrium. A particle phrase (e.g. 'Amplitude circle', one key per type) keeps the name and translates only the shape word. World headings (Hum, Surge, Feedback, Undertow, Stillness) are translated. The old colour, source, collector and wall words are no longer in player text. Each particle phrase puts the shape first, as Romansh does: 'Circul Amplitude'.",
+	"_notes": "Rumantsch Grischun, informal 'ti'. The story names are proper names and are never translated, in any language: Amplitude, Frequency, Resonance, Decay (the four particles) and Emitter(s), Observer(s), Barrier(s) (the board pieces), like Kin, Tide, Echo, Prism, Basis, Overlord and Equilibrium. A particle phrase (e.g. 'Amplitude circle', one key per type) keeps the name and translates only the shape word. World headings (Hum, Surge, Feedback, Undertow, Stillness) are translated. The colour names red, blue, green, yellow and the words source, collector and wall are no longer in player text. Each particle phrase puts the shape first, as Romansh does: 'Circul Amplitude'.",
 	"_glossary": {
 		"pulse": "puls (m)",
 		"auto-pulse": "auto-puls",
@@ -110,7 +110,9 @@
 		"mistake markers": "marcas dals sbagls",
 		"timer": "temp (Auto-pulse timer: Temp d'auto-puls)",
 		"halve": "dimezzar",
-		"any type": "tut ils tips"
+		"any type": "tut ils tips",
+		"never translated": "Kin, Tide, Echo, Prism, Basis, Overlord, Equilibrium, Amplitude, Frequency, Resonance, Decay, Emitter(s), Observer(s), Barrier(s)",
+		"zone (Equilibrium zone)": "zona (f)"
 	},
 	"row %d, column %d": "lingia %d, colonna %d",
 	"Empty cell": "Cella vida",

@@ -1,7 +1,7 @@
 {
 	"_status": "draft: machine translation, not yet checked by a native speaker",
 	"_language": "Russian",
-	"_notes": "The story names are proper names and are never translated, in any language: Amplitude, Frequency, Resonance, Decay (the four particles) and Emitter(s), Observer(s), Barrier(s) (the board pieces), like Kin, Tide, Echo, Prism, Basis, Overlord and Equilibrium. A particle phrase (e.g. 'Amplitude circle', one key per type) keeps the name and translates only the shape word. World headings (Hum, Surge, Feedback, Undertow, Stillness) are translated. The old colour, source, collector and wall words are no longer in player text. Each particle phrase puts the shape noun first, lower case: 'круг Amplitude'.",
+	"_notes": "The story names are proper names and are never translated, in any language: Amplitude, Frequency, Resonance, Decay (the four particles) and Emitter(s), Observer(s), Barrier(s) (the board pieces), like Kin, Tide, Echo, Prism, Basis, Overlord and Equilibrium. A particle phrase (e.g. 'Amplitude circle', one key per type) keeps the name and translates only the shape word. World headings (Hum, Surge, Feedback, Undertow, Stillness) are translated. The colour names red, blue, green, yellow and the words source, collector and wall are no longer in player text. Each particle phrase puts the shape noun first, lower case: 'круг Amplitude'.",
 	"_glossary": {
 		"pulse": "импульс",
 		"wave": "волна",
@@ -11,7 +11,7 @@
 		"chaos": "хаос",
 		"order": "порядок",
 		"gauge": "шкала",
-		"band (Equilibrium band)": "полоса",
+		"zone (Equilibrium zone)": "зона",
 		"combo": "комбо",
 		"star": "звезда",
 		"score": "счёт",
@@ -71,10 +71,10 @@
 		"Quantum Collapse": "Квантовый коллапс",
 		"Fragment-Gather-Resolve": "Дробление-Сбор-Гашение",
 		"Full Spectrum": "Полный спектр",
-		"Kin, Tide, Echo, Prism, Basis, Overlord, Equilibrium": "не переводятся (латиницей, без склонения)",
 		"split (Echo, big particle)": "делить / деление",
 		"fragment (Prism)": "дробить / дробление",
-		"Pulse (button)": "Пуск"
+		"Pulse (button)": "Пуск",
+		"Kin, Tide, Echo, Prism, Basis, Overlord, Equilibrium, Amplitude, Frequency, Resonance, Decay, Emitter(s), Observer(s), Barrier(s)": "не переводятся (латиницей, без склонения)"
 	},
 	"row %d, column %d": "ряд %d, столбец %d",
 	"Empty cell": "Пустая клетка",
@@ -295,9 +295,9 @@
 	"Chaos ended at %s, below the %s zone of %s to %s.": "Хаос закончился на %s — ниже зоны %s (от %s до %s).",
 	"Raise chaos before the last turn ends: use fewer %s and %s, or add %s or %s.": "Поднимите хаос до конца последнего хода: используйте меньше %s и %s или добавьте %s или %s.",
 	"%d particles were lost instead of collected.": [
-		"%d частица потерялась, а не попала в приёмник.",
-		"%d частицы потерялись, а не попали в приёмник.",
-		"%d частиц потерялось, а не попало в приёмник."
+		"%d частица потерялась, а не попала в Observer.",
+		"%d частицы потерялись, а не попали в Observer.",
+		"%d частиц потерялось, а не попало в Observer."
 	],
 	"At least one goal of the level was still open when the last turn ended.": "Когда закончился последний ход, хотя бы одна цель уровня ещё не была выполнена.",
 	"Open the hint during the level to see how the goals can be reached.": "Откройте подсказку во время уровня, чтобы увидеть, как достичь целей.",
@@ -690,7 +690,7 @@
 	"the %s wave": "частицы «%s»",
 	"The best known play changes its arrangement before turn %d; this attempt kept the one it had.": "Лучшее известное решение меняет расстановку перед ходом %d, а эта попытка оставила прежнюю.",
 	"Some density was cut off at the cap of 9: merge less into one particle.": "Часть плотности срезана пределом 9: сливайте в одну частицу поменьше.",
-	"Particles were lost on the way: bring every one of them home.": "По пути терялись частицы: доведите каждую до приёмника.",
+	"Particles were lost on the way: bring every one of them home.": "По пути терялись частицы: доведите каждую до Observer.",
 	"Let more particles of one type meet at %s before they are collected.": "Пусть у оператора %s встречается больше частиц одного типа, пока их не собрали.",
 	"no": "ноль",
 	"one": "один",

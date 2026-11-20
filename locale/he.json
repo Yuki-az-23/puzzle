@@ -1,7 +1,7 @@
 {
 	"_status": "draft: machine translation, not yet checked by a native speaker",
 	"_language": "Hebrew",
-	"_notes": "Buttons and instructions use the infinitive (לבחור, להציב); descriptions of controls use the present masculine (פותח, מציג). Hebrew prefixes before the Latin names take a maqaf (ב־Kin, ה־Tide). \"%s and %s\" is \"%s וגם %s\" so it also works before numbers and Latin names. Plural one-forms keep the digit first (\"%d חלקיק\"). The number words of missed_pattern are the feminine counting forms (שלוש), which fit \"%s פעמים\" and \"רצף באורך %s\". A few texts carry U+200E/U+200F marks so that \"+%d\" and parentheses after Latin names display correctly right to left. The story names are proper names and are never translated, in any language: Amplitude, Frequency, Resonance, Decay (the four particles) and Emitter(s), Observer(s), Barrier(s) (the board pieces), like Kin, Tide, Echo, Prism, Basis, Overlord and Equilibrium. A particle phrase (e.g. 'Amplitude circle', one key per type) keeps the name and translates only the shape word. World headings (Hum, Surge, Feedback, Undertow, Stillness) are translated. The old colour, source, collector and wall words are no longer in player text. Each particle phrase puts the shape noun first: 'עיגול Amplitude'.",
+	"_notes": "Buttons and instructions use the infinitive (לבחור, להציב); descriptions of controls use the present masculine (פותח, מציג). Hebrew prefixes before the Latin names take a maqaf (ב־Kin, ה־Tide). \"%s and %s\" is \"%s וגם %s\" so it also works before numbers and Latin names. Plural one-forms keep the digit first (\"%d חלקיק\"). The number words of missed_pattern are the feminine counting forms (שלוש), which fit \"%s פעמים\" and \"רצף באורך %s\". A few texts carry U+200E/U+200F marks so that \"+%d\" and parentheses after Latin names display correctly right to left. The story names are proper names and are never translated, in any language: Amplitude, Frequency, Resonance, Decay (the four particles) and Emitter(s), Observer(s), Barrier(s) (the board pieces), like Kin, Tide, Echo, Prism, Basis, Overlord and Equilibrium. A particle phrase (e.g. 'Amplitude circle', one key per type) keeps the name and translates only the shape word. World headings (Hum, Surge, Feedback, Undertow, Stillness) are translated. The colour names red, blue, green, yellow and the words source, collector and wall are no longer in player text. Each particle phrase puts the shape noun first: 'עיגול Amplitude'.",
 	"_glossary": {
 		"pulse": "פולס",
 		"wave": "גל",
@@ -90,7 +90,7 @@
 		"tab": "לשונית",
 		"Level select": "בחירת שלב",
 		"title screen": "מסך הפתיחה",
-		"never translated": "Kin, Tide, Echo, Prism (and the plurals Tides, Echoes, Prisms), Basis, Overlord, Equilibrium, the game title"
+		"never translated": "Kin, Tide, Echo, Prism (and the plurals Tides, Echoes, Prisms), Basis, Overlord, Equilibrium, the game title, Amplitude, Frequency, Resonance, Decay, Emitter(s), Observer(s), Barrier(s)"
 	},
 	"row %d, column %d": "שורה %d, עמודה %d",
 	"Empty cell": "תא ריק",

@@ -1,7 +1,7 @@
 {
 	"_status": "draft: machine translation, not yet checked by a native speaker",
 	"_language": "Polish",
-	"_notes": "Informal 'ty'. Gendered past tense for the player is avoided (impersonal forms). Numbers and names are put after colons or in parentheses to avoid case agreement. Names are not declined (Kin, Echo, Prism, Tide, and the story names stay as written; 'operatora Kin', 'przez Echo'); the direction of an operator is said as 'kierunek w prawo' so no gendered adjective agrees with a name. The story names are proper names and are never translated, in any language: Amplitude, Frequency, Resonance, Decay (the four particles) and Emitter(s), Observer(s), Barrier(s) (the board pieces), like Kin, Tide, Echo, Prism, Basis, Overlord and Equilibrium. A particle phrase (e.g. 'Amplitude circle', one key per type) keeps the name and translates only the shape word. World headings (Hum, Surge, Feedback, Undertow, Stillness) are translated. The old colour, source, collector and wall words are no longer in player text. Each particle phrase puts the shape noun first, lower case: 'okrąg Amplitude'.",
+	"_notes": "Informal 'ty'. Gendered past tense for the player is avoided (impersonal forms). Numbers and names are put after colons or in parentheses to avoid case agreement. Names are not declined (Kin, Echo, Prism, Tide, and the story names stay as written; 'operatora Kin', 'przez Echo'); the direction of an operator is said as 'kierunek w prawo' so no gendered adjective agrees with a name. The story names are proper names and are never translated, in any language: Amplitude, Frequency, Resonance, Decay (the four particles) and Emitter(s), Observer(s), Barrier(s) (the board pieces), like Kin, Tide, Echo, Prism, Basis, Overlord and Equilibrium. A particle phrase (e.g. 'Amplitude circle', one key per type) keeps the name and translates only the shape word. World headings (Hum, Surge, Feedback, Undertow, Stillness) are translated. The colour names red, blue, green, yellow and the words source, collector and wall are no longer in player text. Each particle phrase puts the shape noun first, lower case: 'okrąg Amplitude'.",
 	"_glossary": {
 		"pulse": "impuls (przycisk „Impuls”, „wyślij impuls”)",
 		"auto-pulse": "auto-impuls",
@@ -66,7 +66,8 @@
 		"play data": "dane gry",
 		"Results only / Detailed": "Tylko wyniki / Szczegółowe",
 		"Off / On": "Wył. / Wł.",
-		"Names kept": "Kin [+], Tide [-], Echo [*], Prism [/], Basis, Overlord, Equilibrium"
+		"Names kept": "Kin [+], Tide [-], Echo [*], Prism [/], Basis, Overlord, Equilibrium, Amplitude, Frequency, Resonance, Decay, Emitter(s), Observer(s), Barrier(s)",
+		"zone (Equilibrium zone)": "strefa"
 	},
 	"row %d, column %d": "wiersz %d, kolumna %d",
 	"Empty cell": "Puste pole",
@@ -287,9 +288,9 @@
 	"Chaos ended at %s, below the %s zone of %s to %s.": "Chaos skończył na %s, poniżej strefy %s (od %s do %s).",
 	"Raise chaos before the last turn ends: use fewer %s and %s, or add %s or %s.": "Podnieś chaos przed końcem ostatniej tury: użyj mniej operatorów %s i %s albo dodaj %s lub %s.",
 	"%d particles were lost instead of collected.": [
-		"%d cząstka zgubiła się, zamiast trafić do kolektora.",
-		"%d cząstki zgubiły się, zamiast trafić do kolektora.",
-		"%d cząstek zgubiło się, zamiast trafić do kolektora."
+		"%d cząstka zgubiła się, zamiast trafić do elementu Observer.",
+		"%d cząstki zgubiły się, zamiast trafić do elementu Observer.",
+		"%d cząstek zgubiło się, zamiast trafić do elementu Observer."
 	],
 	"At least one goal of the level was still open when the last turn ended.": "Co najmniej jeden cel poziomu był wciąż otwarty, gdy skończyła się ostatnia tura.",
 	"Open the hint during the level to see how the goals can be reached.": "Otwórz podpowiedź w trakcie poziomu, aby zobaczyć, jak osiągnąć cele.",
@@ -662,9 +663,9 @@
 		"Przepuść %s przez %s operatorów: %s."
 	],
 	"Send %s through %s operators before it is collected: %s.": [
-		"Przepuść %s przez %s operator, zanim trafi do kolektora: %s.",
-		"Przepuść %s przez %s operatory, zanim trafi do kolektora: %s.",
-		"Przepuść %s przez %s operatorów, zanim trafi do kolektora: %s."
+		"Przepuść %s przez %s operator, zanim trafi do elementu Observer: %s.",
+		"Przepuść %s przez %s operatory, zanim trafi do elementu Observer: %s.",
+		"Przepuść %s przez %s operatorów, zanim trafi do elementu Observer: %s."
 	],
 	"Send %s through %s operators, not %s: %s.": [
 		"Przepuść %s przez %s operator, nie %s: %s.",
@@ -672,7 +673,7 @@
 		"Przepuść %s przez %s operatorów, nie %s: %s."
 	],
 	"Send %s through %s.": "Przepuść %s przez %s.",
-	"Send %s through %s before it is collected.": "Przepuść %s przez %s, zanim trafi do kolektora.",
+	"Send %s through %s before it is collected.": "Przepuść %s przez %s, zanim trafi do elementu Observer.",
 	"Pattern you missed: %s. %s": "Przegapiony wzór: %s. %s",
 	"turn %s": "tura %s",
 	"turns %s and %s": "tury %s i %s",
@@ -683,7 +684,7 @@
 	"The best known play changes its arrangement before turn %d; this attempt kept the one it had.": "Najlepsze znane rozwiązanie zmienia ustawienie przed turą %d; ta próba zostawiła dotychczasowe.",
 	"Some density was cut off at the cap of 9: merge less into one particle.": "Część gęstości ucięto na limicie 9: scalaj mniej w jedną cząstkę.",
 	"Particles were lost on the way: bring every one of them home.": "Po drodze zgubiono cząstki: doprowadź do celu każdą z nich.",
-	"Let more particles of one type meet at %s before they are collected.": "Niech więcej cząstek jednego typu spotka się przy %s, zanim trafią do kolektora.",
+	"Let more particles of one type meet at %s before they are collected.": "Niech więcej cząstek jednego typu spotka się przy %s, zanim trafią do elementu Observer.",
 	"no": "zero",
 	"one": "jeden",
 	"two": "dwa",

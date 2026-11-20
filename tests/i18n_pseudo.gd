@@ -58,7 +58,9 @@ extends SceneTree
 ## A text offends when it has a letter outside ‹ › (nested spans count)
 ## after these are taken out: the display names (Names: Kin, Tide, Echo,
 ## Prism and plurals, Basis, Overlord, Equilibrium, the game title and
-## subtitle), key names (KeyBindings.KEY_NAMES, Ctrl, Shift, Tab, Enter,
+## subtitle; and Amplitude, Frequency, Resonance, Decay, Emitter(s),
+## Observer(s), Barrier(s), spec 15.25: world headings are translated and
+## not allowed), key names (KeyBindings.KEY_NAMES, Ctrl, Shift, Tab, Enter,
 ## Space, Esc, F-keys ...), the languages' native names (I18n.NATIVE_NAMES),
 ## single letters (key caps, "C1", "x2"), roman numerals and the units px /
 ## ms. One line per offender, "state | node path | property | text", the

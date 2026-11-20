@@ -28,8 +28,9 @@ extends Control
 ##   The focus starts on Continue (set silently, no focus tick). The whole
 ##   note is announced through GameEvents.announce (spoken_text()): the
 ##   signature, the heading, the four lines (the last is the content note on
-##   grief and guilt, spec 15.25 A.11: it comes before any story and its words
-##   never change), the drawing's description
+##   grief and guilt, spec 15.25 A.11: it comes before any story; its English
+##   wording is fixed by spec A.11 and it is translated in the catalogs like
+##   every other splash line), the drawing's description
 ##   (BlanketIllustration.DESCRIPTION) and how to continue. The drawing
 ##   carries the same description itself (accessibility_name "Drawing"). The
 ##   button's accessibility_description names its key as text.

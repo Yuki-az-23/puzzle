@@ -1,7 +1,7 @@
 {
 	"_status": "draft: machine translation, not yet checked by a native speaker",
 	"_language": "Dutch",
-	"_notes": "Informal 'je'. The story names are proper names and are never translated, in any language: Amplitude, Frequency, Resonance, Decay (the four particles) and Emitter(s), Observer(s), Barrier(s) (the board pieces), like Kin, Tide, Echo, Prism, Basis, Overlord and Equilibrium. A particle phrase (e.g. 'Amplitude circle', one key per type) keeps the name and translates only the shape word. World headings (Hum, Surge, Feedback, Undertow, Stillness) are translated. The old colour, source, collector and wall words are no longer in player text. Each particle phrase is written as 'Amplitude (cirkel)': the name, then the shape in brackets.",
+	"_notes": "Informal 'je'. The story names are proper names and are never translated, in any language: Amplitude, Frequency, Resonance, Decay (the four particles) and Emitter(s), Observer(s), Barrier(s) (the board pieces), like Kin, Tide, Echo, Prism, Basis, Overlord and Equilibrium. A particle phrase (e.g. 'Amplitude circle', one key per type) keeps the name and translates only the shape word. World headings (Hum, Surge, Feedback, Undertow, Stillness) are translated. The colour names red, blue, green, yellow and the words source, collector and wall are no longer in player text. Each particle phrase is written as 'Amplitude (cirkel)': the name, then the shape in brackets.",
 	"_glossary": {
 		"pulse (noun / verb)": "puls / pulsen",
 		"wave": "golf",
@@ -95,7 +95,8 @@
 		"Skip": "Sla over",
 		"Rotate / Remove": "Draai / Weghalen",
 		"Boss": "Eindbaas",
-		"score / points": "score / punten"
+		"score / points": "score / punten",
+		"never translated": "Kin, Tide, Echo, Prism, Basis, Overlord, Equilibrium, Amplitude, Frequency, Resonance, Decay, Emitter(s), Observer(s), Barrier(s)"
 	},
 	"row %d, column %d": "rij %d, kolom %d",
 	"Empty cell": "Leeg vak",
