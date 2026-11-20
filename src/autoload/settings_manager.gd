@@ -52,6 +52,24 @@ extends Node
 ##                    1 (the text before 15.28). set_play_data_terms() stores
 ##                    it; the new keys of an attempt are sent only at
 ##                    "detailed" with terms >= PlayReport.TERMS_VERSION.
+##   play_data_terms_seen  the newest terms version a question was answered
+##                    about (0 = none, the default; written only when above
+##                    0), so "Keep what I share now" is final: the terms
+##                    question is not asked again (PlayDataConsent.mode_to_ask).
+##   play_data_age_ok the answer to "Are you 16 or over?" (spec 15.28, 4.4):
+##                    AGE_UNKNOWN (-1, the default; no key in the file),
+##                    AGE_NO (0) or AGE_YES (1), stored as a bool. Never sent.
+##                    set_play_data_age_ok() stores it (an answer can be
+##                    given again, "No" then "Yes" too) and emits
+##                    setting_changed(&"play_data_age_ok", ok) first; a "No"
+##                    while sharing is "anonymous" or "detailed" then moves
+##                    sharing to "counts" (PlayTelemetry deletes what was sent,
+##                    empties the queue and cuts the link). A stored
+##                    "anonymous" / "detailed" with a stored "No" loads as
+##                    "counts"; with no answer it loads as it is (the title
+##                    asks; PlayTelemetry sends nothing under a number
+##                    meanwhile). set_share_play_data() does not check the
+##                    answer.
 ## These are not accessibility settings: no system preference sets them.
 ##
 ## language (spec 15.22): the game's language, one of I18n.LANGUAGES, stored
@@ -98,6 +116,13 @@ const SETTING_SHARE_PLAY_DATA: StringName = &"share_play_data"
 const SETTING_PLAY_DATA_ASKED: StringName = &"play_data_asked"
 const SETTING_TESTER_ID: StringName = &"tester_id"
 const SETTING_PLAY_DATA_TERMS: StringName = &"play_data_terms"
+const SETTING_PLAY_DATA_TERMS_SEEN: StringName = &"play_data_terms_seen"
+const SETTING_PLAY_DATA_AGE_OK: StringName = &"play_data_age_ok"
+
+## play_data_age_ok values (see the header).
+const AGE_UNKNOWN: int = -1
+const AGE_NO: int = 0
+const AGE_YES: int = 1
 
 ## Where the settings live. Tests point this at a scratch file before
 ## load_from_disk(), so the player's file is never read or written by them.
@@ -125,6 +150,10 @@ var play_data_asked: bool = false
 var tester_id: String = ""
 ## The version of the Detailed text agreed to (0 = none; see the header).
 var play_data_terms: int = 0
+## The newest terms version a question was answered about (see the header).
+var play_data_terms_seen: int = 0
+## AGE_UNKNOWN, AGE_NO or AGE_YES (see the header).
+var play_data_age_ok: int = AGE_UNKNOWN
 
 ## Settings the player has explicitly chosen; only these are persisted.
 var _overrides: Dictionary[StringName, bool] = {}
@@ -258,6 +287,27 @@ func set_play_data_terms(version: int) -> void:
 	_commit_play_data(SETTING_PLAY_DATA_TERMS, value, changed)
 
 
+## Stores the newest terms version a question was answered about (a
+## negative value counts as 0).
+func set_play_data_terms_seen(version: int) -> void:
+	var value: int = maxi(0, version)
+	var changed: bool = play_data_terms_seen != value
+	play_data_terms_seen = value
+	_commit_play_data(SETTING_PLAY_DATA_TERMS_SEEN, value, changed)
+
+
+## Stores the answer to "Are you 16 or over?" (see the header): emits
+## setting_changed(&"play_data_age_ok", ok) first, then a "No" moves
+## "anonymous" or "detailed" sharing to "counts".
+func set_play_data_age_ok(ok: bool) -> void:
+	var value: int = AGE_YES if ok else AGE_NO
+	var changed: bool = play_data_age_ok != value
+	play_data_age_ok = value
+	_commit_play_data(SETTING_PLAY_DATA_AGE_OK, ok, changed)
+	if not ok and PlayReport.sends_attempts(share_play_data):
+		set_share_play_data(PlayReport.DETAIL_COUNTS)
+
+
 ## The tester id, made (and saved) on first need.
 func get_tester_id() -> String:
 	if not PlayReport.is_uuid(tester_id):
@@ -308,6 +358,8 @@ func load_from_disk() -> void:
 	play_data_asked = false
 	tester_id = ""
 	play_data_terms = 0
+	play_data_terms_seen = 0
+	play_data_age_ok = AGE_UNKNOWN
 	_detect_system_preferences()
 	_load_settings()
 	I18n.apply(language)
@@ -384,6 +436,10 @@ func _save_settings() -> void:
 		config.set_value(SECTION_PLAY_DATA, String(SETTING_TESTER_ID), tester_id)
 	if play_data_terms > 0:
 		config.set_value(SECTION_PLAY_DATA, String(SETTING_PLAY_DATA_TERMS), play_data_terms)
+	if play_data_terms_seen > 0:
+		config.set_value(SECTION_PLAY_DATA, String(SETTING_PLAY_DATA_TERMS_SEEN), play_data_terms_seen)
+	if play_data_age_ok != AGE_UNKNOWN:
+		config.set_value(SECTION_PLAY_DATA, String(SETTING_PLAY_DATA_AGE_OK), play_data_age_ok == AGE_YES)
 
 	var err: Error = config.save(settings_path)
 	if err != OK:
@@ -466,6 +522,14 @@ func _load_play_data(config: ConfigFile) -> void:
 			share_play_data = StringName(share)
 		else:
 			push_warning("SettingsManager: ignoring unknown play data level")
+	var age: Variant = _play_value(config, SETTING_PLAY_DATA_AGE_OK)
+	if age is bool:
+		play_data_age_ok = AGE_YES if bool(age) else AGE_NO
+	elif age != null:
+		push_warning("SettingsManager: ignoring 'play_data_age_ok' with unexpected type")
+	# Under 16: never more than level counts (see the header).
+	if play_data_age_ok == AGE_NO and PlayReport.sends_attempts(share_play_data):
+		share_play_data = PlayReport.DETAIL_COUNTS
 	var asked: Variant = _play_value(config, SETTING_PLAY_DATA_ASKED)
 	if asked is bool:
 		play_data_asked = asked
@@ -486,6 +550,12 @@ func _load_play_data(config: ConfigFile) -> void:
 		# A Detailed player from before the terms were kept agreed to text 1.
 		if share_play_data == PlayReport.DETAIL_DETAILED:
 			play_data_terms = 1
+	var seen: Variant = _play_value(config, SETTING_PLAY_DATA_TERMS_SEEN)
+	if (seen is int or seen is float) and is_finite(float(seen)) and float(seen) >= 0.0 \
+			and float(seen) == floorf(float(seen)):
+		play_data_terms_seen = int(seen)
+	elif seen != null:
+		push_warning("SettingsManager: ignoring 'play_data_terms_seen' with unexpected value")
 
 
 ## A value of section "play_data", or null when it is not there (a null

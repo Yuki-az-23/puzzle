@@ -45,8 +45,10 @@ extends SceneTree
 ##     Up/Down around the question, Escape closes it, one question open at a
 ##     time), sends DELETE /api/testers/<id>, reports the answer, says that
 ##     sharing goes on and moves focus to the Share option, and gives a new
-##     tester id; Reset progress gives a new tester id too, and a delete after
-##     it still sends DELETE for the id used before the reset
+##     tester id; an attempt goes under the new id once the age question is
+##     answered "Yes" (spec 15.28, 4.4); Reset progress gives a new tester id
+##     too, and a delete after it still sends DELETE for the id used before
+##     the reset
 ##   - opening the screen again shows the tab selected last
 ##   - portrait (spec 15.25) at 390x664 and 360x560, font scale 1.0 and 2.0,
 ##     both contrast modes, English and Hebrew: a flip keeps the tab and puts
@@ -678,7 +680,10 @@ func _test_play_data() -> void:
 	_check(_focus_name() == "SharePlayDataOption", "the focus moves to the Share option (%s)" % _focus_name())
 	var new_id: String = _settings.call(&"get_tester_id")
 	_check(new_id != old_id, "a new tester id after the delete")
-	# Something goes out under the new id, then Reset progress renews it.
+	# Something goes out under the new id (after a "Yes" to the age question:
+	# nothing goes out under a number before it), then Reset progress renews it.
+	_settings.call(&"set_play_data_age_ok", true)
+	_check(recorder.requests.size() == 1, "the answer alone sends nothing here (%s)" % str(recorder.requests))
 	telemetry.record({"level_number": 3, "outcome": &"win", "stars": 2, "score": 300,
 		"turns_played": 1, "turns_total": 1, "entropy_enabled": false,
 		"timing": {"total": 12.0, "plan_total": 10.0, "replay_total": 2.0},
@@ -704,6 +709,8 @@ func _test_play_data() -> void:
 	PlayTelemetry.web_override = -1
 	_settings.call(&"set_share_play_data", &"off")
 	_settings.call(&"set_play_data_asked", false)
+	# The age answer back to unknown, as on a new file (no setter goes there).
+	_settings.set(&"play_data_age_ok", -1)
 	if FileAccess.file_exists(telemetry.queue_path):
 		DirAccess.remove_absolute(telemetry.queue_path)
 	await _open_settings()

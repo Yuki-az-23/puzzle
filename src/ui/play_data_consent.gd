@@ -35,6 +35,15 @@ extends Control
 ## should_ask(): PlayTelemetry.is_web() (the web version, or
 ## PlayTelemetry.web_override = 1 in a test) and play_data_asked is false.
 ##
+## mode_to_ask(settings = null) (spec 15.28, 4.4): which question the title
+## should ask now, on `settings` (null: the SettingsManager autoload).
+## MODE_NONE off the web; MODE_CHOICES when never asked; MODE_AGE when
+## sharing is "anonymous" or "detailed" and the 16-and-over answer is
+## unknown; MODE_TERMS when sharing is "detailed" under terms below
+## PlayReport.TERMS_VERSION and no terms question of that version was
+## answered (play_data_terms_seen; so "Keep what I share now" is final);
+## else MODE_NONE. should_ask() does not use it yet.
+##
 ## FIT: the panel is at most PANEL_WIDTH x font scale wide (never wider than
 ## the window less the gutters), the text wraps and the buttons wrap onto
 ## more rows, so it fits 960x540 and 1280x720 at every font scale (0.8-2.0)
@@ -111,6 +120,12 @@ const CHOICES: Array[Array] = [
 	["ShareDetailedButton", CHOICE_LABELS[2], PlayReport.DETAIL_DETAILED, CHOICE_DESCRIPTIONS[2]],
 ]
 
+## The questions mode_to_ask() can name (see the header).
+const MODE_NONE: StringName = &""
+const MODE_CHOICES: StringName = &"choices"
+const MODE_AGE: StringName = &"age"
+const MODE_TERMS: StringName = &"terms"
+
 var buttons: Array[Button] = []
 var _panel: PanelContainer = null
 var _column: VBoxContainer = null
@@ -128,6 +143,24 @@ static func should_ask() -> bool:
 		return false
 	var settings: Shell.SettingsScript = Shell.settings()
 	return settings != null and not settings.play_data_asked
+
+
+## The question to ask now, one of the MODE_ constants (see the header).
+static func mode_to_ask(settings: Node = null) -> StringName:
+	if not PlayTelemetry.is_web():
+		return MODE_NONE
+	var manager: Node = settings if settings != null else Shell.settings()
+	if manager == null:
+		return MODE_NONE
+	if not bool(manager.get(&"play_data_asked")):
+		return MODE_CHOICES
+	var share: StringName = StringName(str(manager.get(&"share_play_data")))
+	if PlayReport.sends_attempts(share) and int(manager.get(&"play_data_age_ok")) == Shell.SettingsScript.AGE_UNKNOWN:
+		return MODE_AGE
+	if share == PlayReport.DETAIL_DETAILED and int(manager.get(&"play_data_terms")) < PlayReport.TERMS_VERSION \
+			and int(manager.get(&"play_data_terms_seen")) < PlayReport.TERMS_VERSION:
+		return MODE_TERMS
+	return MODE_NONE
 
 
 func _init() -> void:

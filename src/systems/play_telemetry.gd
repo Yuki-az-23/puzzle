@@ -90,6 +90,18 @@ extends Node
 ##     (PlayReport.strip_detail(): turns, events, dropped, context, waves,
 ##     first_win). A batch already on its way still arrives (is_busy() tells;
 ##     the settings screen says so).
+##   - THE AGE ANSWER (spec 15.28, 4.4; the owner's rule: nothing that could
+##     profile a player under 16 is collected at any time). age_ok() is
+##     SettingsManager.play_data_age_ok == AGE_YES. While sharing is "results
+##     only" or "detailed" and age_ok() is false, record(), record_left(),
+##     send_queued() and try_link() do nothing and return false: no attempt
+##     is queued, sent or linked under a tester number, also not at a launch
+##     (_ready()). send_count() is not held (a count has no number). What was
+##     queued before stays in the queue file, unsent. A "Yes"
+##     (setting_changed(&"play_data_age_ok", true)) sends it and tries the
+##     link; a "No" runs delete_my_data() (the queue emptied, DELETE for every
+##     tester id this browser sent, a new tester id; no request when nothing
+##     was ever sent), and SettingsManager then moves sharing to level counts.
 ##   - time_queue_writes() measures what queuing an attempt writes (spec 15.28,
 ##     4.2; the debug console's "telemetry fill"): each entry's events file
 ##     once and the queue file several times; it removes the files it made,
@@ -119,6 +131,7 @@ signal delete_finished(ok: bool)
 
 const PlayReport := preload("res://src/systems/play_report.gd")
 const WebValue := preload("res://src/systems/web_value.gd")
+const SettingsScript := preload("res://src/autoload/settings_manager.gd")
 
 const GROUP: StringName = &"telemetry"
 const QUEUE_PATH: String = "user://telemetry_queue.json"
@@ -232,7 +245,7 @@ func _init() -> void:
 func _ready() -> void:
 	if platform == null:
 		use_platform(Platform.new())
-	var events: Node = get_node_or_null(^"/root/GameEvents")
+	var events: Node = get_node_or_null(^"/root/GameEvents") if is_inside_tree() else null
 	if events != null:
 		_connect(events, &"level_finished", _on_level_finished)
 		_connect(events, &"level_left", _on_level_left)
@@ -279,20 +292,37 @@ func terms() -> int:
 	return int(value) if value is int else 1
 
 
+## True when the player answered "Yes" to "Are you 16 or over?" (see the
+## header); false without a SettingsManager.
+func age_ok() -> bool:
+	var manager: Node = _settings()
+	if manager == null:
+		return false
+	var value: Variant = manager.get(&"play_data_age_ok")
+	return value is int and int(value) == SettingsScript.AGE_YES
+
+
+## True while nothing may go out under a number: sharing sends attempts and
+## the age answer is not "Yes" (see the header).
+func _held() -> bool:
+	return PlayReport.sends_attempts(detail()) and not age_ok()
+
+
 ## Queues one finished attempt and sends. False when nothing was queued (not
-## the web, sharing off or level counts only, or a summary without a level).
+## the web, sharing off or level counts only, no "Yes" to the age question,
+## or a summary without a level).
 func record(summary: Dictionary) -> bool:
 	var level_detail: StringName = detail()
-	if not is_web() or not PlayReport.sends_attempts(level_detail):
+	if not is_web() or not PlayReport.sends_attempts(level_detail) or _held():
 		return false
 	return _queue_attempt(summary, level_detail)
 
 
 ## Queues a level left for the menu (GameEvents.level_left) and sends: only on
-## the web, at "detailed" under terms() >= PlayReport.TERMS_VERSION. Never a
-## count. False when nothing was queued.
+## the web, at "detailed" under terms() >= PlayReport.TERMS_VERSION, after a
+## "Yes" to the age question. Never a count. False when nothing was queued.
 func record_left(summary: Dictionary) -> bool:
-	if not is_web() or detail() != PlayReport.DETAIL_DETAILED or terms() < PlayReport.TERMS_VERSION:
+	if not is_web() or detail() != PlayReport.DETAIL_DETAILED or terms() < PlayReport.TERMS_VERSION or _held():
 		return false
 	return _queue_attempt(summary, PlayReport.DETAIL_DETAILED)
 
@@ -325,9 +355,10 @@ func send_count(summary: Dictionary) -> bool:
 	return _start(KIND_COUNT, "POST", COUNT_PATH, JSON.stringify(payload), {})
 
 
-## Sends the next batch unless one is on its way. False when nothing went.
+## Sends the next batch unless one is on its way, and only after a "Yes" to
+## the age question. False when nothing went.
 func send_queued() -> bool:
-	if not is_web() or platform == null or not PlayReport.sends_attempts(detail()):
+	if not is_web() or platform == null or not PlayReport.sends_attempts(detail()) or _held():
 		return false
 	_ensure_loaded()
 	_expire_requests()
@@ -373,9 +404,11 @@ func send_queued() -> bool:
 
 
 ## Links this tester id to the landing page's sign-up, once, and only at
-## "Share detailed play" (see the header). False when nothing was sent.
+## "Share detailed play", after a "Yes" to the age question (see the header).
+## False when nothing was sent.
 func try_link() -> bool:
-	if not is_web() or platform == null or detail() != PlayReport.DETAIL_DETAILED or _has_pending(KIND_LINK):
+	if not is_web() or platform == null or detail() != PlayReport.DETAIL_DETAILED or _held() \
+			or _has_pending(KIND_LINK):
 		return false
 	_ensure_loaded()
 	if _link_declined:
@@ -593,6 +626,9 @@ func _on_level_started(_session: RefCounted) -> void:
 
 
 func _on_setting_changed(key: StringName, value: Variant) -> void:
+	if key == &"play_data_age_ok":
+		_on_age_answered(bool(value))
+		return
 	if key != &"share_play_data":
 		return
 	if is_web():
@@ -623,6 +659,16 @@ func _on_setting_changed(key: StringName, value: Variant) -> void:
 	if PlayReport.sends_attempts(StringName(value)):
 		send_queued()
 		try_link()
+
+
+## The age question was answered (see the header): "Yes" sends what waited,
+## "No" deletes everything this browser sent under a number.
+func _on_age_answered(ok: bool) -> void:
+	if ok:
+		send_queued()
+		try_link()
+	else:
+		delete_my_data()
 
 
 ## Sharing went below Detailed: when this tester id is linked to a sign-up

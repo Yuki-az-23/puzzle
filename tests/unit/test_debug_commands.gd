@@ -959,6 +959,7 @@ func _telemetry_with_one_queued() -> PlayTelemetry:
 	settings.settings_path = TELEMETRY_SETTINGS
 	settings.load_from_disk()
 	_nodes.append(settings)
+	settings.set_play_data_age_ok(true)
 	settings.set_share_play_data(PlayReport.DETAIL_ANONYMOUS)
 	var telemetry: PlayTelemetry = PlayTelemetry.new()
 	telemetry.settings = settings
