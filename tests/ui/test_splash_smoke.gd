@@ -289,12 +289,12 @@ func _test_normal_start() -> void:
 		words = words and BlanketIllustration.DESCRIPTION.contains(word)
 	_check(words, "the description says what is in the picture (\"%s\")" % BlanketIllustration.DESCRIPTION)
 	_check(screen != null and not screen.accessibility_name.is_empty(), "the screen has an accessibility name")
+	var content_note: String = "This game gently touches on grief and guilt."
 	var spoken: bool = false
 	for text: String in _announced:
-		if text.contains(CreatorSplash.HEADING) and text.contains(CreatorSplash.LINES[0]) and text.contains(CreatorSplash.SIGNATURE) and text.contains(BlanketIllustration.DESCRIPTION):
+		if text.contains(CreatorSplash.HEADING) and text.contains(CreatorSplash.LINES[0]) and text.contains(CreatorSplash.SIGNATURE) and text.contains(BlanketIllustration.DESCRIPTION) and text.contains(content_note):
 			spoken = true
-	_check(spoken, "the note and the drawing's description are announced to screen readers")
-	var content_note: String = "This game gently touches on grief and guilt."
+	_check(spoken, "the note, the content note and the drawing's description are announced to screen readers")
 	_check(CreatorSplash.LINES.size() == 4 and CreatorSplash.LINES[3] == content_note, "the content note is the fourth line, word for word (spec 15.25 A.11)")
 	var note_label: Label = _find("Line_3") as Label
 	_check(note_label != null and note_label.is_visible_in_tree() and note_label.text == content_note, "the content note is shown")

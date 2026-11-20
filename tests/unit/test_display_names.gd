@@ -12,8 +12,19 @@ extends "res://tests/test_base.gd"
 ##   written as a display form (a capital first letter: a heading, a banner,
 ##   a label), which an id never is;
 ## - the world names.
-## ONE source: no script but names.gd may spell a display name (Kin, Tide,
-## Echo, Prism, Basis, Overlord, Equilibrium) in a string.
+## The story names (spec 15.25) are display names too: the particles
+## Amplitude, Frequency, Resonance, Decay (letters A, F, R, D), the pieces
+## Emitter, Observer, Barrier (and their plurals) and the world headings Hum,
+## Surge, Feedback, Undertow, Stillness. The story's old words
+## (OLD_STORY_WORDS: the colours, source, collector, wall) fail in the same
+## sentences, one-word texts and level texts; the debug tools and the
+## level-file validators are exempt there, as for the working names.
+## ONE source: no script but names.gd may spell a display name
+## (DISPLAY_NAMES: the 15.20 names, the story names and the plurals Tides,
+## Echoes, Prisms, Emitters, Observers, Barriers) in a string, debug tools
+## included. The match is case-sensitive (also in capitals), except for the
+## six piece words, which count in any case ("per emitter"): unlike "decay",
+## "feedback" or "tide" they have no common-noun use in a player text.
 ## It also pins what must NOT change: the level-file keys and the outcome ids.
 
 const Names := preload("res://src/systems/names.gd")
@@ -63,10 +74,17 @@ const ONE_WORD_INTERNAL: Dictionary = {
 ## path -> the literals, each with a comment saying why.
 const INTERNAL_SENTENCES: Dictionary = {
 }
-## The display names: only names.gd may write them in a string.
+## The display names: only names.gd may write them in a string. The plurals
+## are listed because a whole-word match of "Emitter" does not see "Emitters".
 const DISPLAY_NAMES: Array[String] = ["Kin", "Tide", "Echo", "Prism", "Basis", "Overlord", "Equilibrium",
+	"Tides", "Echoes", "Prisms",
 	"Amplitude", "Frequency", "Resonance", "Decay", "Emitter", "Observer", "Barrier",
+	"Emitters", "Observers", "Barriers",
 	"Hum", "Surge", "Feedback", "Undertow", "Stillness"]
+## The display names that also count in lower case: the piece words have no
+## common-noun use in a player text. The particle, world and operator names
+## do ("decay", "feedback", "hum", "echo", "tide" are words and ids).
+const PIECE_NAMES_ANY_CASE: Array[String] = ["Emitter", "Emitters", "Observer", "Observers", "Barrier", "Barriers"]
 ## The one script that spells them.
 const NAMES_SCRIPT: String = "res://src/systems/names.gd"
 ## Words of the working names' arithmetic that a world's name must not carry.
@@ -138,6 +156,18 @@ func test_the_scan_finds_whole_words_in_any_case() -> void:
 	assert_eq(old_words_in("A Kin steers junk as well as REDS", OLD_STORY_WORDS), "reds", "a plural colour noun")
 
 
+func test_the_one_source_check_finds_plurals_and_piece_names_in_any_case() -> void:
+	assert_true(types_a_name("the Emitters emit", "Emitters"), "a typed plural")
+	assert_false(old_words_in_names("the Emitters emit", "Emitter"), "why the plural must be listed")
+	assert_true(types_a_name("one per emitter", "Emitter"), "a piece name in lower case")
+	assert_true(types_a_name("NO OBSERVERS LEFT", "Observers"), "a piece name in capitals")
+	assert_true(types_a_name("two Echoes", "Echoes"))
+	assert_true(types_a_name("FEEDBACK", "Feedback"), "a name in capitals")
+	assert_false(types_a_name("a slow decay of the hum", "Decay"), "a particle name counts only as a name")
+	assert_false(types_a_name("the feedback loop", "Feedback"))
+	assert_false(types_a_name("barrier_cells", "Barrier"), "an id is not a word")
+
+
 # ----------------------------------------------------------------------------
 # The one table
 # ----------------------------------------------------------------------------
@@ -153,8 +183,14 @@ func test_names_table() -> void:
 	assert_eq(Names.PARTICLES.size(), GameTypes.PARTICLE_TYPE_COUNT)
 	assert_eq(Names.particle(GameTypes.ParticleType.GREEN), "Resonance")
 	assert_eq(Names.particle_letter(GameTypes.ParticleType.YELLOW), "D")
+	assert_eq(Names.PARTICLE_LETTERS, ["A", "F", "R", "D"] as Array[String])
+	for type: int in Names.PARTICLES.size():
+		assert_eq(Names.PARTICLE_LETTERS[type], Names.PARTICLES[type].substr(0, 1), "a particle's letter is its name's first letter")
 	assert_eq(Names.particle(9), "?")
 	assert_eq([Names.EMITTER, Names.OBSERVER, Names.BARRIER], ["Emitter", "Observer", "Barrier"])
+	assert_eq([Names.EMITTERS, Names.OBSERVERS, Names.BARRIERS], ["Emitters", "Observers", "Barriers"])
+	assert_eq([Names.emitter_initial(), Names.observer_initial()], ["E", "O"])
+	assert_eq([Names.emitter_tag(0), Names.observer_tag(1)], ["E1", "O2"])
 	assert_eq(Names.WORLDS, ["Hum", "Surge", "Feedback", "Undertow", "Stillness"] as Array[String])
 	assert_eq(GameTypes.describe_particle(GameTypes.ParticleType.RED, 5, GameTypes.ParticleState.DRIFTING), "Amplitude circle particle, density 5, drifting")
 	assert_eq(Names.OPERATORS.size(), GameTypes.OP_TYPE_COUNT)
@@ -399,6 +435,7 @@ func test_note_cycle_is_taught() -> void:
 		assert_true(at >= 0, "level 17's intro names %s after the notes before it: %s" % [name_text, level.intro])
 		if at >= 0:
 			from = at + name_text.length()
+	assert_true(level.intro.find(Names.PARTICLES[0], from) >= 0, "level 17's intro returns to %s after %s: %s" % [Names.PARTICLES[0], Names.PARTICLES[-1], level.intro])
 
 
 func test_every_operator_is_introduced_with_its_sign() -> void:
@@ -418,6 +455,15 @@ func test_every_operator_is_introduced_with_its_sign() -> void:
 				assert_true(level.intro.contains(Names.signed(op_type)),
 					"level %d introduces %s with its sign (%s): %s" % [n, Names.operator(op_type), Names.signed(op_type), level.intro])
 	assert_eq(introduced.size(), GameTypes.OP_TYPE_COUNT, "every operator is named in an intro")
+
+
+## True when a script's string literal `literal` types the display name
+## `name_text`: as written or in capitals, and for the piece words
+## (PIECE_NAMES_ANY_CASE) in any case.
+static func types_a_name(literal: String, name_text: String) -> bool:
+	if old_words_in_names(literal, name_text) or old_words_in_names(literal, name_text.to_upper()):
+		return true
+	return PIECE_NAMES_ANY_CASE.has(name_text) and old_words_in_names(literal.to_lower(), name_text.to_lower())
 
 
 ## True when `text` holds `name_text` as a whole word (case-sensitive).
@@ -571,7 +617,7 @@ func test_only_the_names_table_spells_a_display_name() -> void:
 			for literal: String in string_literals(lines[line_index]):
 				literals += 1
 				for name_text: String in DISPLAY_NAMES:
-					var typed: bool = old_words_in_names(literal, name_text) or old_words_in_names(literal, name_text.to_upper())
-					assert_false(typed, "%s:%d types the name %s in a string instead of asking Names: %s" % [
+					var typed: bool = types_a_name(literal, name_text)
+					assert_false(typed,"%s:%d types the name %s in a string instead of asking Names: %s" % [
 						path, line_index + 1, name_text, literal])
 	assert_true(literals > 2000, "the scripts' strings were scanned (%d)" % literals)

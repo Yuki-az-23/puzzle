@@ -255,15 +255,16 @@ func index_tag() -> String:
 
 ## The debug wireframe's label: "#" for a Barrier, "ER>" for an Emitter of
 ## Resonance facing right (E, the particle letter, the arrow), "O 1/4" for an
-## Observer with 1 of 4 delivered, "" for an empty cell.
+## Observer with 1 of 4 delivered, "" for an empty cell. The initials come
+## from Names, like the index tags.
 func wireframe_text() -> String:
 	match kind:
 		GameTypes.CellKind.WALL:
 			return "#"
 		GameTypes.CellKind.SOURCE:
-			return "E%s%s" % [GameTypes.particle_type_letter(source_type), GameTypes.dir_arrow(source_dir)]
+			return "%s%s%s" % [Names.emitter_initial(), GameTypes.particle_type_letter(source_type), GameTypes.dir_arrow(source_dir)]
 		GameTypes.CellKind.COLLECTOR:
-			return "O %d/%d" % [delivered, required]
+			return "%s %d/%d" % [Names.observer_initial(), delivered, required]
 	return ""
 
 
