@@ -322,16 +322,24 @@ events are lost without an error.
 **The new English texts** (each is one catalog key; the six translations say
 exactly what the English says about the data, as 15.21 requires):
 
-- The Detailed button's description: "Sends the level counts and the same as
-  results only, plus everything you do on the board in each try: every operator
-  you pick, place, move, turn or remove, every press the game does not accept,
-  every pulse, hint, rewind, restart and tutorial step, in order, with the time
-  of each and whether you used touch, a mouse or keys. Also the game's
-  language, upright or landscape, text size, reduced motion and the timer
-  setting. Linked to your sign-up if you signed up on our site in this
-  browser. Kept under your number for 3 months, then deleted; before that it
-  is added to totals with no number in them, which we publish for anyone to
-  use."
+- The Detailed button's description (as built: the first wording here named
+  fewer things than the log records, so it was extended until it names every
+  kind of event, the per-wave results and a try that is left;
+  `tests/unit/test_action_log.gd` ties it to `ActionLog.KINDS`): "Sends the
+  level counts and the same as results only, plus what you placed on each wave
+  and what each wave collected and lost, and everything you do on the board in
+  each try: every operator you pick, let go of, place, move, turn or remove,
+  every press on the board that does nothing, every press the game does not
+  accept, every pulse, hint, rewind, restart and tutorial step, each hint you
+  close, each replay you skip, each time you show or hide your mistakes, each
+  time you open Settings and each change of language or of upright or
+  landscape, in order, with the time of each and whether you used touch, a
+  mouse or keys. Also the game's language, upright or landscape, the small
+  layout, text size, whether the device is touch only, reduced motion and the
+  timer setting. A try you leave for the menu is sent too. Linked to your
+  sign-up if you signed up on our site in this browser. Kept under your number
+  for 3 months, then deleted; before that it is added to totals with no number
+  in them, which we publish for anyone to use."
 - The card body's Detailed sentence: "Detailed adds everything you do on the
   board, with its time, linked to a sign-up."
 - Settings, "Share play data" help and the desktop line: the same change.

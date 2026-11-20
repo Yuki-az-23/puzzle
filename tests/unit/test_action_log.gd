@@ -8,6 +8,7 @@ extends "res://tests/test_base.gd"
 
 const ActionLog := preload("res://src/systems/action_log.gd")
 const I18n := preload("res://src/systems/i18n.gd")
+const PlayDataConsent := preload("res://src/ui/play_data_consent.gd")
 const GridManager := preload("res://src/grid/grid_manager.gd")
 
 ## One valid set of extra keys per kind (the table of spec 4.1).
@@ -493,3 +494,59 @@ func test_via_of() -> void:
 	assert_eq(ActionLog.via_of(InputEventMouseMotion.new()), "")
 	assert_eq(ActionLog.via_of(InputEventJoypadMotion.new()), "")
 	assert_eq(ActionLog.via_of(null), "")
+
+
+## The words of the game's Detailed text that name each kind of event (spec
+## 15.28, 4.4: the text names everything that is recorded). The Privacy page
+## has the same table (deploy/site/test/landing.test.ts, ACTION_KIND_WORDS).
+## A new kind fails this test until the texts name it.
+const KIND_WORDS: Dictionary = {
+	"plan": "every pulse",
+	"select": "every operator you pick",
+	"pick": "every operator you pick",
+	"clear": "let go of",
+	"place": "place,",
+	"move": "move,",
+	"rotate": "turn or remove",
+	"remove": "turn or remove",
+	"refuse": "every press the game does not accept",
+	"press": "every press on the board that does nothing",
+	"pulse": "every pulse",
+	"skip": "each replay you skip",
+	"hint": "hint, rewind",
+	"hint_close": "each hint you close",
+	"rewind": "rewind, restart",
+	"rewind_refuse": "every press the game does not accept",
+	"restart": "restart and tutorial step",
+	"tut_open": "tutorial step",
+	"tut_step": "tutorial step",
+	"tut_close": "tutorial step",
+	"marks": "each time you show or hide your mistakes",
+	"lang": "each change of language",
+	"flip": "of upright or landscape",
+	"leave": "each time you open Settings",
+}
+
+
+func test_the_detailed_texts_name_every_kind_of_event() -> void:
+	var own: Array = ActionLog.KINDS.duplicate()
+	own.sort()
+	var named: Array = KIND_WORDS.keys()
+	named.sort()
+	assert_eq(named, own, "a phrase for every kind")
+	# The Settings help is too heavy to preload here: its text is read.
+	var settings_text: String = FileAccess.get_file_as_string("res://src/ui/accessibility_settings.gd")
+	var help: RegExMatch = RegEx.create_from_string("(?m)^const SHARE_HELP: String = \"(.*)\"$").search(settings_text)
+	assert_not_null(help, "SHARE_HELP")
+	var texts: Dictionary = {
+		"the Detailed button's description": PlayDataConsent.CHOICE_DESCRIPTIONS[2],
+		"the Settings help": help.get_string(1) if help != null else "",
+	}
+	for where: String in texts:
+		var text: String = texts[where]
+		for kind: String in KIND_WORDS:
+			assert_true(text.contains(KIND_WORDS[kind]), "%s names \"%s\" (%s)" % [where, kind, KIND_WORDS[kind]])
+		# The per-wave digests (PlayReport's turns) and a try that was left.
+		assert_true(text.contains("what you placed on each wave and what each wave collected and lost"), "%s names the per-wave results" % where)
+		assert_true(text.contains("A try you leave for the menu is sent too."), "%s names a try that was left" % where)
+		assert_true(text.contains("with the time of each and whether you used touch, a mouse or keys"), "%s names the time and the input kind" % where)
