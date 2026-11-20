@@ -64,8 +64,21 @@ signal turn_finished(result: RefCounted)
 ## "rewinds_used", "attempt_no" (SaveManager's count of finished attempts at
 ## the level, this one included), "first_win" (true when this attempt is the
 ## level's first win) and "attempt_record" (GameSession.get_attempt_record()),
-## for the play report (spec 15.21).
+## for the play report (spec 15.21), and the path of the attempt (spec 15.28):
+## "actions" (ActionLog.events(): every board action as a timed event),
+## "actions_overflow" (ActionLog.overflow(): events not kept, per kind) and
+## "context" ({lang, form, compact, font_scale, touch_only, reduced_motion,
+## timer, tutorial}: the interface when the attempt ended, in fixed words).
 signal level_finished(summary: Dictionary)
+## The player left an unfinished level for the menu (or another level was
+## loaded on the board) after doing something on it (spec 15.28: the action
+## log holds a player action; a level that was only looked at emits nothing).
+## `summary` is GameSession.get_summary() with the same extras as
+## level_finished, "outcome" &"incomplete", "first_win" false and "attempt_no"
+## the number the try would have had (SaveManager.get_attempts() + 1): nothing
+## is saved or counted, and it is not an attempt in the save. Emitted once
+## per visit, never after level_finished.
+signal level_left(summary: Dictionary)
 
 ## A UI control was activated (button click sound).
 signal ui_pressed()

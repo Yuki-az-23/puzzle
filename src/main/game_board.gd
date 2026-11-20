@@ -173,8 +173,8 @@ extends Control
 ##
 ## GameEvents emitted here: level_started, operator_placed, operator_removed,
 ## operator_rotated, placement_rejected, pulse_started, cascade_event (one per
-## replayed event), turn_finished, level_finished, wave_rewound, navigate,
-## announce, ui_pressed, ui_focus_moved.
+## replayed event), turn_finished, level_finished, level_left, wave_rewound,
+## navigate, announce, ui_pressed, ui_focus_moved.
 ##
 ## INPUT
 ##   Pointer   tap a tray operator to arm it, tap an empty cell to place it;
@@ -251,6 +251,38 @@ extends Control
 ##   state only: they go into the turn banner and its announcement, the
 ##   resume state ("timing") and the "timing" param of &"level_complete".
 ##
+## ACTION LOG (spec 15.28)
+##   The board keeps the path of the attempt: an ActionLog
+##   (src/systems/action_log.gd) with one timed event per board action
+##   (arming, placing, moving, turning, removing, every refused edit with the
+##   rule's code, presses that do nothing, pulses, skipped replays, hints,
+##   rewinds, restarts, the tutorial, the mistakes toggle, a language change,
+##   a layout flip, leaving). Everything that knows the log is the helper
+##   block at the END of this file (_log_*; get_action_log() for tests and
+##   the debug console) plus one-line calls where the actions happen: an
+##   action function adds its event directly before its `return true`, a
+##   refusal before its `return false`. It is a record only: no rule of the
+##   game reads it, the simulation never sees it, and nothing here sends it.
+##   The wave of an event (`w`) is counted from 1, as is "rewind" {to}.
+##   ONE LOG PER VISIT. A fresh board starts a log with "plan"; a restart on
+##   the same board keeps the log ("restart", "plan"), a rewind too
+##   ("rewind", "plan"). The log travels in get_resume_state()
+##   ("action_log": ActionLog.to_data()) through Settings ("leave" {to:
+##   settings}), a language change ("lang") and a layout flip ("flip"); the
+##   board that is given up for the new one hands it over
+##   (_log_hand_over(), only in _go_settings() and reload_params()). A
+##   resume whose log cannot be read starts a new log with one "plan"; the
+##   playthrough itself resumes as before.
+##   THE END. level_finished's summary carries "actions", "actions_overflow"
+##   and "context" (_log_fill()). A board that leaves the tree, or loads
+##   another level, while its level is unfinished adds "leave" {to: menu}
+##   and, when the log holds a player action (ActionLog.has_player_action()),
+##   emits GameEvents.level_left once with the same summary and outcome
+##   "incomplete"; nothing is saved or counted. After either, a restart on
+##   the same board starts a new log.
+##   THE INPUT KIND ("via": touch / mouse / key) is the last one seen by the
+##   board's _input() (ActionLog.via_of()).
+##
 ## The "Debug and test API" section below is for the debug overlay, the debug
 ## console and tests.
 
@@ -290,6 +322,7 @@ const CrystalField := preload("res://src/ui/crystal_field.gd")
 const RewindStamina := preload("res://src/systems/rewind_stamina.gd")
 const RewindEffect := preload("res://src/ui/rewind_effect.gd")
 const I18n := preload("res://src/systems/i18n.gd")
+const ActionLog := preload("res://src/systems/action_log.gd")
 const GRID_CELL_SCENE: PackedScene = preload("res://src/grid/grid_cell.tscn")
 const HUD_SCENE: PackedScene = preload("res://src/ui/hud.tscn")
 
@@ -588,6 +621,7 @@ func _ready() -> void:
 	theme = UiStyle.theme()
 	_build_ui()
 	_built = true
+	_log_wire()
 	_stamina = _find_stamina()
 	_hud.bind_rewind(_stamina)
 	ThemePalette.connect_changed(_on_setting_changed)
@@ -604,6 +638,7 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	_log_leave()
 	ThemePalette.disconnect_changed(_on_setting_changed)
 	if _bindings != null and _bindings.changed.is_connected(_on_key_bindings_changed):
 		_bindings.changed.disconnect(_on_key_bindings_changed)
@@ -644,7 +679,7 @@ func handle_back() -> bool:
 	if _dialog_mode != DIALOG_NONE:
 		_close_dialog()
 		return true
-	if hide_hint():
+	if hide_hint("player"):
 		_announce(I18n.t("Hint hidden."))
 		_focus_cursor()
 		return true
@@ -664,6 +699,7 @@ func handle_back() -> bool:
 		_refresh_selection()
 		_set_plan_status()
 		_announce(I18n.t("Selection cleared."))
+		_log_add("clear", {"how": "back"})
 		return true
 	return false
 
@@ -679,6 +715,7 @@ func handle_back() -> bool:
 ## get_resume_state()) replays an earlier playthrough of the same level up to
 ## where it was, and shows neither.
 func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> bool:
+	_log_level_change(n)
 	_stop_everything()
 	_clear_grid()
 	_release_session()
@@ -733,6 +770,7 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 	_sync_operator_views(false)
 	_refresh_hud()
 	_pacer.level_loaded(session, level, resume.get("timing") if resumed else null)
+	_log_begin(resume, resumed)
 	_refresh_rewind(true)
 	_hud.set_mistakes_available(not _mistakes.is_empty(), _show_mistakes)
 	_refresh_hint_note()
@@ -780,6 +818,7 @@ func open_tutorial(step: int = 0) -> bool:
 		_dialog_mode = DIALOG_NONE
 		return false
 	_hud.set_edit_enabled(false)
+	_log_tutorial_opened()
 	return true
 
 
@@ -830,6 +869,7 @@ func start_pulse() -> bool:
 	if events != null:
 		events.pulse_started.emit(turn)
 	_pacer.pulse_started()
+	_log_add("pulse", {"auto": _pacer.is_auto_firing()})
 	_announce(I18n.tn("Pulse started. Wave %d of %d. %d particle enter the grid.", "Pulse started. Wave %d of %d. %d particles enter the grid.", emitted) % [
 		turn + 1, session.turns_total, emitted])
 	_begin_replay(result)
@@ -851,9 +891,13 @@ func is_ending() -> bool:
 ## Finishes the running replay at once: every remaining event is applied (and
 ## emitted as cascade_event) without animation, then the turn ends as usual.
 ## Called while the end-of-level banner is shown, it opens the level-complete
-## screen immediately. Does nothing otherwise.
-func skip_replay() -> void:
+## screen immediately. Does nothing otherwise. `by_player` false is the game
+## finishing the replay itself (before Settings, a reload, a refresh): it is
+## not recorded as the player's skip (spec 15.28).
+func skip_replay(by_player: bool = true) -> void:
 	if _replaying:
+		if by_player:
+			_log_add("skip", {"step": _replay_step + 1, "steps": _replay_result.steps.size()})
 		_replay_instant = true
 		if not _replay_landed:
 			_land_step()
@@ -892,7 +936,7 @@ func refresh_from_session() -> void:
 	if session == null:
 		return
 	if _replaying:
-		skip_replay()
+		skip_replay(false)
 	if _ending:
 		return
 	if session.phase == GameSession.PHASE_RESOLVED:
@@ -1044,8 +1088,11 @@ func get_cell_rect(pos: Vector2i) -> Rect2:
 ## anything outside 0-3, disarms. Same as pressing a tray button or 1-4.
 func arm_operator(op_type: int) -> void:
 	if not _can_edit():
+		_log_refuse("select", _log_edit_block())
 		return
 	if op_type < 0 or op_type >= GameTypes.OP_TYPE_COUNT or op_type == _armed:
+		if _armed >= 0:
+			_log_add("clear", {"how": "tray"})
 		_armed = -1
 		_refresh_selection()
 		_set_plan_status()
@@ -1059,6 +1106,7 @@ func arm_operator(op_type: int) -> void:
 		_set_status(problem, true)
 		_announce(problem)
 		_hud.operator_tray.set_armed(_armed)
+		_log_refuse("select", &"unavailable" if session.grid.stock_total(op_type) <= 0 else &"no_stock")
 		return
 	_armed = op_type
 	_selected = NO_CELL
@@ -1066,6 +1114,7 @@ func arm_operator(op_type: int) -> void:
 	_set_plan_status()
 	_announce(I18n.t("%s armed, facing %s. %d left.") % [
 		GameTypes.op_name(op_type), GameTypes.dir_word(_place_dir), session.stock_remaining(op_type)])
+	_log_add("select", {"op": GameTypes.op_type_key(op_type)})
 
 
 ## The armed operator type, or -1.
@@ -1084,12 +1133,15 @@ func get_selected_cell() -> Vector2i:
 ## GameEvents.placement_rejected.
 func place_operator_at(pos: Vector2i, op_type: int = -1, dir: Vector2i = Vector2i.ZERO) -> bool:
 	if not _can_edit():
+		_log_refuse("place", _log_edit_block(), pos)
 		return false
 	var type: int = op_type if op_type >= 0 else _armed
 	var facing: Vector2i = dir if dir != Vector2i.ZERO else _place_dir
 	if type < 0:
+		_log_refuse("place", &"nothing_selected", pos)
 		return false
 	if not session.place_operator(type, pos, facing):
+		_log_refuse("place", session.placement_code(type, pos), pos)
 		_reject(pos, I18n.t("Cannot place %s: %s.") % [GameTypes.op_name(type), session.placement_problem(type, pos)])
 		return false
 	_selected = pos
@@ -1110,12 +1162,17 @@ func place_operator_at(pos: Vector2i, op_type: int = -1, dir: Vector2i = Vector2
 	var tap_spoken: String = I18n.t("Tap it to rotate.") if _key_rotate.is_empty() else I18n.t("Tap it or press %s to rotate.") % _key_rotate
 	_set_status(text + " " + tap, false, text + " " + tap_spoken)
 	_announce(text)
+	_log_add("place", {"op": GameTypes.op_type_key(type), "cell": ActionLog.cell(pos), "dir": GameTypes.DIRECTIONS.find(facing)})
 	return true
 
 
 ## Rotates the operator on `pos` clockwise, like a player would.
 func rotate_operator_at(pos: Vector2i) -> bool:
-	if not _can_edit() or not session.rotate_operator(pos):
+	if not _can_edit():
+		_log_refuse("rotate", _log_edit_block(), pos)
+		return false
+	if not session.rotate_operator(pos):
+		_log_refuse("rotate", &"no_operator", pos)
 		return false
 	var op: OperatorBase = session.get_operator(pos)
 	_place_dir = op.dir
@@ -1127,18 +1184,24 @@ func rotate_operator_at(pos: Vector2i) -> bool:
 	var text: String = I18n.t("%s on %s now faces %s.") % [op.get_display_name(), _where(pos), GameTypes.dir_word(op.dir)]
 	_set_status(text)
 	_announce(text)
+	_log_add("rotate", {"cell": ActionLog.cell(pos), "dir": GameTypes.DIRECTIONS.find(op.dir)})
 	return true
 
 
-## Removes the operator on `pos` (back to stock), like a player would.
-func remove_operator_at(pos: Vector2i) -> bool:
+## Removes the operator on `pos` (back to stock), like a player would. `how`
+## is the input path for the action log (ActionLog.REMOVE_HOWS; "" = a direct
+## call, as from the debug console, which has none).
+func remove_operator_at(pos: Vector2i, how: String = "") -> bool:
 	if not _can_edit():
+		_log_refuse("remove", _log_edit_block(), pos)
 		return false
 	var op: OperatorBase = session.get_operator(pos)
 	if op == null:
+		_log_refuse("remove", &"no_operator", pos)
 		return false
 	var type: int = op.type
 	if not session.remove_operator(pos):
+		_log_refuse("remove", &"other", pos)
 		return false
 	if _selected == pos:
 		_selected = NO_CELL
@@ -1150,6 +1213,7 @@ func remove_operator_at(pos: Vector2i) -> bool:
 		GameTypes.op_name(type), _where(pos), maxi(0, session.stock_remaining(type))]
 	_set_status(text)
 	_announce(text)
+	_log_add("remove", {"cell": ActionLog.cell(pos)} if how.is_empty() else {"cell": ActionLog.cell(pos), "how": how})
 	return true
 
 
@@ -1157,14 +1221,17 @@ func remove_operator_at(pos: Vector2i) -> bool:
 ## move flashes the target and emits GameEvents.placement_rejected.
 func move_operator_to(from: Vector2i, to: Vector2i) -> bool:
 	if not _can_edit():
+		_log_refuse("move", _log_edit_block(), to)
 		return false
 	var op: OperatorBase = session.get_operator(from)
 	if op == null:
+		_log_refuse("move", &"no_operator", to)
 		return false
 	var type: int = op.type
 	if from == to:
 		return true
 	if not session.move_operator(from, to):
+		_log_refuse("move", session.move_code(from, to), to)
 		_reject(to, I18n.t("Cannot move %s there: %s.") % [GameTypes.op_name(type), _block_reason(to)])
 		return false
 	_selected = to
@@ -1175,6 +1242,7 @@ func move_operator_to(from: Vector2i, to: Vector2i) -> bool:
 	var text: String = I18n.t("%s moved to %s.") % [GameTypes.op_name(type), _where(to)]
 	_set_status(text)
 	_announce(text)
+	_log_add("move", {"op": GameTypes.op_type_key(type), "from": ActionLog.cell(from), "cell": ActionLog.cell(to)})
 	return true
 
 
@@ -1200,6 +1268,7 @@ func show_hint() -> int:
 			_focus_cursor()
 			_overlay.queue_redraw()
 		_announce(HintPlanner.describe(_hint_plan, _hint_tier))
+		_log_add("hint", {"tier": _hint_tier})
 		return _hint_tier
 	if _hint_tier == HintPlanner.TIER_NONE or _hint_plan.is_empty():
 		_hint_plan = HintPlanner.plan(session)
@@ -1219,15 +1288,19 @@ func show_hint() -> int:
 		_hint_max_tier = maxi(_hint_max_tier, tier)
 	_set_hint_tier(tier)
 	_announce(HintPlanner.describe(_hint_plan, tier))
+	_log_add("hint", {"tier": tier})
 	return tier
 
 
-## Hides the visual hint. Returns true when one was shown.
-func hide_hint() -> bool:
+## Hides the visual hint. Returns true when one was shown. `by` says who hid
+## it, for the action log: "player" (Hide, Escape) or "auto" (the game: a
+## pulse, a rewind, the tutorial, the end of the level).
+func hide_hint(by: String = "auto") -> bool:
 	if _hint_tier == HintPlanner.TIER_NONE:
 		return false
 	_hint_plan = {}
 	_set_hint_tier(HintPlanner.TIER_NONE)
+	_log_add("hint_close", {"by": by})
 	return true
 
 
@@ -1277,6 +1350,7 @@ func get_resume_state() -> Dictionary:
 	state["rewind_marks"] = _rewind_marks.duplicate(true)
 	state["hint_mark"] = _hint_mark()
 	state["tutorial_step"] = _tutorial.step_index() if is_tutorial_open() and _tutorial != null else -1
+	_log_save(state)
 	return state
 
 
@@ -1338,14 +1412,17 @@ func rewind(to_first: bool = false) -> bool:
 	var reason: StringName = rewind_refusal(to_first)
 	if reason != RewindStamina.REASON_NONE:
 		_say_rewind_refused(reason, to_first)
+		_log_rewind_refused(reason)
 		return false
 	var target: int = 0 if to_first else session.turn_index - 1
 	var fresh: GameSession = _rebuild_session(target)
 	if fresh == null:
 		_set_status(I18n.t("Rewind failed: the earlier waves could not be played again."), true)
 		_announce(I18n.t("Rewind failed. Nothing was changed."))
+		_log_rewind_refused(&"other")
 		return false
 	if not _stamina.spend(to_first, session.turn_index):
+		_log_rewind_refused(&"other")
 		return false
 	var mark: Dictionary = _rewind_marks[target]
 	fresh.hints_used = int(mark.get("hints_used", 0))
@@ -1385,6 +1462,7 @@ func rewind(to_first: bool = false) -> bool:
 	_sync_operator_views(false)
 	_refresh_hud()
 	_pacer.rewound(session)
+	_log_rewound(target)
 	_refresh_selection()
 	_mark_preview_dirty()
 	_update_all_cell_a11y()
@@ -2236,6 +2314,7 @@ func _on_rewind_requested(to_first: bool) -> void:
 
 func _on_rewind_refused(to_first: bool) -> void:
 	_say_rewind_refused(rewind_refusal(to_first), to_first)
+	_log_rewind_refused(rewind_refusal(to_first))
 
 
 ## The soft "tape pulled back" look over the board and its pieces (nothing
@@ -2263,6 +2342,7 @@ func _rewind_key_input(event: InputEvent) -> bool:
 	var reason: StringName = rewind_refusal(false)
 	if reason != RewindStamina.REASON_NONE:
 		_say_rewind_refused(reason, false)
+		_log_rewind_refused(reason)
 	elif _hud.rewind_control.press_begin(true):
 		_rewind_key_down = true
 	return true
@@ -2632,6 +2712,7 @@ func _activate_cell(pos: Vector2i) -> void:
 			_refresh_selection()
 			_set_plan_status()
 			_announce(I18n.t("%s selected, facing %s.") % [op.get_display_name(), GameTypes.dir_word(op.dir)])
+			_log_add("pick", {"cell": ActionLog.cell(pos)})
 		return
 	if _armed >= 0:
 		place_operator_at(pos)
@@ -2642,6 +2723,7 @@ func _activate_cell(pos: Vector2i) -> void:
 	var cell: GridCell = _cells.get(pos)
 	if cell != null:
 		_set_status("%s, %s." % [cell.describe_kind(), cell.where()])
+	_log_add("press", {"on": _log_on(pos), "cell": ActionLog.cell(pos), "how": "tap"})
 
 
 func _rotate_target() -> void:
@@ -2658,16 +2740,19 @@ func _rotate_target() -> void:
 		_announce(I18n.t("%s will face %s.") % [GameTypes.op_name(_armed), GameTypes.dir_word(_place_dir)])
 	else:
 		_set_status(I18n.t("Select an operator to rotate it."), true)
+		_log_refuse("rotate", &"nothing_selected")
 
 
-func _remove_target() -> void:
+## `how`: the input path for the action log ("key" or "button").
+func _remove_target(how: String = "key") -> void:
 	if not _can_edit():
 		return
 	var target: Vector2i = _edit_target()
 	if target != NO_CELL:
-		remove_operator_at(target)
+		remove_operator_at(target, how)
 	else:
 		_set_status(I18n.t("Select an operator to remove it."), true)
+		_log_refuse("remove", &"nothing_selected")
 
 
 func _focus_cursor() -> void:
@@ -2770,7 +2855,7 @@ func _on_rotate_pressed() -> void:
 
 
 func _on_remove_pressed() -> void:
-	_remove_target()
+	_remove_target("button")
 
 
 func _go_menu() -> void:
@@ -2788,7 +2873,7 @@ func _go_menu() -> void:
 ## the result screen instead: {"screen": &"level_complete", "params": ...}.
 func reload_params() -> Dictionary:
 	if _replaying:
-		skip_replay()
+		skip_replay(false)
 	if session != null and (session.is_finished or _ending):
 		_begin_ending()
 		_navigated = true
@@ -2798,6 +2883,7 @@ func reload_params() -> Dictionary:
 	if not _mistakes.is_empty():
 		_add_mistakes_data(params)
 	if session != null:
+		_log_hand_over()
 		params["resume"] = get_resume_state()
 	return params
 
@@ -2812,9 +2898,11 @@ func focus_language_picker() -> void:
 
 func _go_settings() -> void:
 	if _replaying:
-		skip_replay()
+		skip_replay(false)
 	var params: Dictionary = {"level_number": level_number}
 	if session != null and not session.is_finished and not _ending:
+		_log_add("leave", {"to": "settings"})
+		_log_hand_over()
 		params["resume"] = get_resume_state()
 	var events: GameEventsScript = _events()
 	if events != null:
@@ -3048,6 +3136,7 @@ func _pointer_release(local: Vector2, canceled: bool) -> void:
 			move_operator_to(from, target)
 		elif not canceled and target == NO_CELL:
 			_set_status(I18n.t("Drop the operator on an empty cell to move it."), true)
+			_log_refuse("move", &"outside")
 	elif not canceled and not _long_press_done and from != NO_CELL:
 		if _cell_at_local(local) == from:
 			_activate_cell(from)
@@ -3059,20 +3148,22 @@ func _pointer_secondary(local: Vector2) -> void:
 		return
 	var cell: Vector2i = _cell_at_local(local)
 	if cell != NO_CELL and session.get_operator(cell) != null:
-		remove_operator_at(cell)
+		remove_operator_at(cell, "secondary")
 	elif _armed >= 0 or _selected != NO_CELL:
 		_armed = -1
 		_selected = NO_CELL
 		_refresh_selection()
 		_set_plan_status()
+		_log_add("clear", {"how": "secondary"})
 
 
 func _long_press(cell: Vector2i) -> void:
 	if not _can_edit() or cell == NO_CELL:
 		return
 	if session.get_operator(cell) != null:
-		remove_operator_at(cell)
+		remove_operator_at(cell, "hold")
 		return
+	_log_add("press", {"on": _log_on(cell), "cell": ActionLog.cell(cell), "how": "hold"})
 	var view: GridCell = _cells.get(cell)
 	if view != null:
 		var text: String = "%s, %s." % [view.describe_kind(), view.where()]
@@ -4043,6 +4134,7 @@ func _enter_plan(status: String = "", spoken: String = "") -> void:
 	if not _mistakes.is_empty():
 		_overlay.queue_redraw()
 	_refresh_rewind()
+	_log_add("plan")
 
 
 # ----------------------------------------------------------------------------
@@ -4079,6 +4171,7 @@ func _begin_ending() -> void:
 	summary["attempt_no"] = attempt_no
 	summary["first_win"] = first_win
 	summary["attempt_record"] = session.get_attempt_record()
+	_log_fill(summary)
 	var events: GameEventsScript = _events()
 	if events != null:
 		events.level_finished.emit(summary)
@@ -4320,6 +4413,7 @@ func _show_flash(text: String, color: Color) -> void:
 
 
 func _process(delta: float) -> void:
+	_log_tick(delta)
 	if _pointer_down and not _dragging and not _long_press_done:
 		_press_time += delta
 		if _press_time >= LONG_PRESS_SECONDS and _pointer_pos.distance_to(_press_pos) <= TAP_SLOP:
@@ -4401,6 +4495,7 @@ func _on_mistakes_toggled(shown: bool) -> void:
 	_show_mistakes = shown
 	_after_mistakes_changed()
 	_announce(I18n.t("Mistake markers shown.") if shown else I18n.t("Mistake markers hidden."))
+	_log_add("marks", {"on": shown})
 
 
 func _after_mistakes_changed() -> void:
@@ -4652,7 +4747,7 @@ func _link_hint_tab() -> void:
 
 func _on_hint_hide_pressed() -> void:
 	_ui_pressed()
-	if hide_hint():
+	if hide_hint("player"):
 		_announce(I18n.t("Hint hidden."))
 	_focus_cursor()
 
@@ -4688,3 +4783,227 @@ func _hint_nudge(written: bool = true) -> String:
 	if tier == HintPlanner.TIER_BROAD or tier == HintPlanner.TIER_CELL:
 		return I18n.t("This wave needs a new arrangement.") + ask
 	return ""
+
+
+# ----------------------------------------------------------------------------
+# Action log (spec 15.28): the helper block. Nothing above knows `_log`; it
+# only calls these.
+# ----------------------------------------------------------------------------
+
+var _log: ActionLog = null
+## The level `_log` belongs to.
+var _log_level: int = 0
+## This board handed its log on (Settings, language, flip) or sent it (the
+## level ended, or it was left): it adds no "leave" and emits no level_left.
+var _log_left: bool = false
+
+
+## The action log of this visit to the level (tests, the debug console). Null
+## before the first level is loaded.
+func get_action_log() -> ActionLog:
+	return _log
+
+
+# The last input kind seen (touch / mouse / key) is stamped on every event.
+func _input(event: InputEvent) -> void:
+	if _log == null:
+		return
+	var kind: String = ActionLog.via_of(event)
+	if not kind.is_empty():
+		_log.via = kind
+
+
+# The wave an event belongs to, from 1: the one planned, or during a replay
+# the one that was fired.
+func _log_wave() -> int:
+	return _pacer.clock.wave + 1 if _pacer != null else 0
+
+
+func _log_add(kind: String, extra: Dictionary = {}) -> void:
+	if _log != null:
+		_log.add(kind, _log_wave(), extra)
+
+
+# What the cell holds, as one of ActionLog.ONS.
+func _log_on(pos: Vector2i) -> String:
+	if session == null or not session.grid.in_bounds(pos):
+		return ActionLog.ON_OUTSIDE
+	if session.grid.has_operator(pos):
+		return ActionLog.ON_OPERATOR
+	match session.grid.cell_kind(pos):
+		GameTypes.CellKind.WALL:
+			return ActionLog.ON_BARRIER
+		GameTypes.CellKind.SOURCE:
+			return ActionLog.ON_EMITTER
+		GameTypes.CellKind.COLLECTOR:
+			return ActionLog.ON_OBSERVER
+	return ActionLog.ON_EMPTY
+
+
+# A refused edit: `what` (ActionLog.WHATS) and the rule's code `why` (a code
+# that is no ActionLog.WHYS word, &"" too, becomes "other"). With a cell, what
+# it holds and where; "outside" without a cell is a drop off the grid.
+func _log_refuse(what: String, why: StringName, pos: Vector2i = NO_CELL) -> void:
+	var reason: String = String(why)
+	if not ActionLog.WHYS.has(reason):
+		reason = "other"
+	var extra: Dictionary = {"what": what, "why": reason}
+	if pos != NO_CELL:
+		extra["on"] = _log_on(pos)
+		extra["cell"] = ActionLog.cell(pos)
+	elif reason == "outside":
+		extra["on"] = ActionLog.ON_OUTSIDE
+	_log_add("refuse", extra)
+
+
+# Why _can_edit() is false, as a code.
+func _log_edit_block() -> StringName:
+	return &"dialog" if _dialog_mode != DIALOG_NONE else &"locked"
+
+
+# First line of load_level(), while session, level_number and _ending still
+# belong to the level shown: another level on this board (the debug console)
+# leaves that one.
+func _log_level_change(n: int) -> void:
+	if _log != null and n != _log_level:
+		_log_leave()
+
+
+# After a level was loaded: finds the log of this visit (see ACTION LOG in the
+# header). _stop_everything() has already hidden a hint and closed a tutorial
+# through their own hooks.
+func _log_begin(resume: Dictionary, resumed: bool) -> void:
+	var language: String = String(I18n.language())
+	var form: String = "portrait" if UiStyle.portrait_form() else "landscape"
+	if not resume.is_empty():
+		# A new board that continues a playthrough, also when _restore()
+		# could not continue it. A log of another level is not this visit's.
+		var number: Variant = resume.get("level_number", level_number)
+		var mine: bool = (number is int or number is float) and int(number) == level_number
+		_log = ActionLog.restore(resume.get("action_log") if mine else null) as ActionLog
+		if _log.size() == 0:
+			_log = ActionLog.new()
+			_log_add("plan")
+		else:
+			if not _log.language.is_empty() and _log.language != language:
+				_log_add("lang", {"code": language})
+			if not _log.form.is_empty() and _log.form != form:
+				_log_add("flip", {"form": form})
+			if not resumed:
+				_log_add("plan")
+	elif _log != null and _log_level == level_number and not _log_left:
+		# The same board, the same level, the visit goes on: a restart.
+		_log_add("restart")
+		_log_add("plan")
+	else:
+		_log = ActionLog.new()
+		_log_add("plan")
+	_log.language = language
+	_log.form = form
+	_log_level = level_number
+	_log_left = false
+
+
+func _log_rewound(target: int) -> void:
+	_log_add("rewind", {"to": target + 1})
+	_log_add("plan")
+
+
+func _log_rewind_refused(reason: StringName) -> void:
+	var why: String = String(reason)
+	_log_add("rewind_refuse", {"why": why if ActionLog.REWIND_WHYS.has(why) else "other"})
+
+
+func _log_tick(delta: float) -> void:
+	if _log != null:
+		_log.advance(delta)
+
+
+# The interface as it is now, in fixed words (spec 15.28, section 4.2).
+func _log_context() -> Dictionary:
+	return {
+		"lang": String(I18n.language()),
+		"form": "portrait" if UiStyle.portrait_form() else "landscape",
+		"compact": UiStyle.is_compact(size),
+		"font_scale": ThemePalette.font_scale(),
+		"touch_only": (KeyHints.shared() as KeyHints).is_touch_only(),
+		"reduced_motion": _reduced(),
+		"timer": String(_pacer.timer_mode()) if _pacer != null else "standard",
+		"tutorial": "opened" if _log != null and _log.tutorial_opened() else "none",
+	}
+
+
+# The log's part of a level_finished / level_left summary. The log is sent
+# with it: this visit is over.
+func _log_fill(summary: Dictionary) -> void:
+	var none: Array[Dictionary] = []
+	summary["actions"] = _log.events() if _log != null else none
+	summary["actions_overflow"] = _log.overflow() if _log != null else {}
+	summary["context"] = _log_context()
+	_log_left = true
+
+
+# No side effect: a board whose resume state was read may stay in use.
+func _log_save(state: Dictionary) -> void:
+	if _log != null:
+		state["action_log"] = _log.to_data()
+
+
+# This board is given up for a new one, which continues the log.
+func _log_hand_over() -> void:
+	_log_left = true
+
+
+# The player leaves an unfinished level for the menu. Emits level_left once,
+# and only when the player did something on the level.
+func _log_leave() -> void:
+	if _log == null or _log_left or session == null or session.is_finished or _ending:
+		return
+	_log_add("leave", {"to": "menu"})
+	var acted: bool = _log.has_player_action()
+	var events: GameEventsScript = _events()
+	if not acted or events == null:
+		_log_left = true
+		return
+	var summary: Dictionary = session.get_summary()
+	summary["outcome"] = GameTypes.OUTCOME_INCOMPLETE
+	summary["won"] = false
+	summary["timing"] = _pacer.summary() if _pacer != null else {}
+	summary["rewinds_used"] = get_rewinds_used()
+	# The number the try would have had: nothing is saved or counted.
+	var saves: SaveScript = _saves()
+	summary["attempt_no"] = saves.get_attempts(level_number) + 1 if saves != null else 0
+	summary["first_win"] = false
+	summary["attempt_record"] = session.get_attempt_record()
+	_log_fill(summary)
+	events.level_left.emit(summary)
+
+
+func _log_wire() -> void:
+	_tutorial.step_changed.connect(_on_log_tutorial_step)
+	_tutorial.closed.connect(_on_log_tutorial_closed)
+
+
+# After _tutorial.open() succeeded. The player's open() has already emitted
+# step_changed for its first step, which _on_log_tutorial_step() ignored: the
+# order in the log is always tut_open, tut_step. A tutorial reopened by a
+# resume (the restored log says it is open) adds neither.
+func _log_tutorial_opened() -> void:
+	if _log == null or _log.tutorial_open():
+		return
+	_log_add("tut_open", {"again": _log.tutorial_opened()})
+	_log_add("tut_step", {"step": _tutorial.step_index()})
+
+
+func _on_log_tutorial_step(index: int) -> void:
+	if _log == null or not _log.tutorial_open() or index == _log.last_tutorial_step():
+		return
+	_log_add("tut_step", {"step": index})
+
+
+# `closed` comes after the player marked itself closed (its step_count() is
+# 0 by then): the number of steps is the level's, the step reached the log's.
+func _on_log_tutorial_closed() -> void:
+	if _log == null or not _log.tutorial_open() or level == null:
+		return
+	_log_add("tut_close", {"skipped": _log.last_tutorial_step() < level.tutorial.steps.size() - 1})

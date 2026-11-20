@@ -336,6 +336,9 @@ func _test_mid_wave() -> void:
 	_check(int(before["wave"]) == 1 and not (before["current"] as Array).is_empty() and absf(float(before["plan"]) - PLAN_SEC) < 0.01,
 		"wave 2 is planned with %d operator(s), %.1f s on the timer" % [(before["current"] as Array).size(), before["plan"]])
 	_check(not (board.get(&"_mistakes") as Array).is_empty(), "the board shows mistake markers")
+	# The action log (spec 15.28) goes with the board; each flip is one event.
+	var log_before: Array = _log_events(board)
+	_check(_log_kinds(log_before).has("pulse"), "the action log holds the wave that was played (%d events)" % log_before.size())
 	var last: Control = board
 	for form: String in ["portrait", "landscape"]:
 		var went: String = await _flip()
@@ -345,6 +348,11 @@ func _test_mid_wave() -> void:
 			return
 		_hold_time(now)
 		_check_kept(before, _board_state(now), "-> %s" % form)
+		var log_now: Array = _log_events(now)
+		_check(log_now.size() == log_before.size() + 1 and log_now.slice(0, log_before.size()) == log_before
+			and (log_now[-1] as Dictionary).get("k") == "flip" and (log_now[-1] as Dictionary).get("form") == form,
+			"-> %s: the action log survives and gains flip {form: %s} (%s)" % [form, form, _log_kinds(log_now.slice(log_before.size()))])
+		log_before = log_now
 		_check_board_focus(now, "-> %s" % form)
 		last = now
 
@@ -645,6 +653,10 @@ func _test_tutorial_step() -> void:
 		var open: bool = bool(now.call(&"is_tutorial_open"))
 		var step: int = int((now.call(&"get_tutorial") as Object).call(&"step_index")) if open else -1
 		_check(open and step == 2, "-> %s: the tutorial is open at step 3 (%d)" % [form, step + 1])
+		# The action log (spec 15.28): the tutorial was opened once, by the level.
+		var kinds: Array = _log_kinds(_log_events(now))
+		_check(kinds.count("tut_open") == 1 and kinds.count("tut_step") == 3 and kinds.count("tut_close") == 0 and kinds[-1] == "flip",
+			"-> %s: the flip adds no second tut_open and no tut_step to the action log (%s)" % [form, kinds])
 		_check_board_focus(now, "-> %s" % form)
 		board = now
 
@@ -667,3 +679,16 @@ func _test_consent() -> void:
 		var buttons: Array = dialog.get(&"buttons") if dialog != null else []
 		_check(not buttons.is_empty() and _focus() == buttons[0], "-> %s: the focus is on its first button (%s)" % [form, _focus()])
 		screen = now
+
+
+## The board's action log (spec 15.28): its events, and their kinds.
+func _log_events(board: Control) -> Array:
+	var actions: Object = board.call(&"get_action_log") if board != null and board.has_method(&"get_action_log") else null
+	return actions.call(&"events") if actions != null else []
+
+
+func _log_kinds(events: Array) -> Array:
+	var kinds: Array = []
+	for event: Variant in events:
+		kinds.append((event as Dictionary).get("k", "?"))
+	return kinds

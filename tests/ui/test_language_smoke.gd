@@ -648,6 +648,8 @@ func _test_hud_picker() -> void:
 	await _tap(&"ui_accept")
 	await _frames(2)
 	_check(bool(picker.call(&"popup_open")), "Confirm on the language button opens the popup")
+	# The action log (spec 15.28) as it is when the language changes.
+	var log_before: Array = _log_events(board)
 	var flags: Array = picker.call(&"flag_buttons")
 	_check(flags.size() == I18n.LANGUAGES.size(), "the popup holds seven flags (%d)" % flags.size())
 	_check(_focused_flag(flags) == &"nl", "the focus is on the active flag in the popup (%s)" % _focused_flag(flags))
@@ -669,6 +671,11 @@ func _test_hud_picker() -> void:
 	_check(turn_after == turn_before, "the same wave is being planned (%d, was %d)" % [turn_after + 1, turn_before + 1])
 	_check(after.get("turns", []) == before.get("turns", []), "the played waves are kept")
 	_check(after.get("current", []) == before.get("current", []), "the placed operators are kept (%d)" % (after.get("current", []) as Array).size())
+	var log_after: Array = _log_events(reloaded)
+	_check(not log_before.is_empty() and log_after.size() == log_before.size() + 1 and log_after.slice(0, log_before.size()) == log_before,
+		"the action log survives the language change (%d events) and gains one (%s)" % [log_before.size(), _log_kinds(log_after.slice(log_before.size()))])
+	_check(not log_after.is_empty() and (log_after[-1] as Dictionary).get("k") == "lang" and (log_after[-1] as Dictionary).get("code") == "he",
+		"the new event is lang {code: he} (%s)" % [log_after[-1] if not log_after.is_empty() else {}])
 	var new_hud: Node = reloaded.get_node_or_null("HUD")
 	var new_picker: Node = new_hud.get(&"language_picker") if new_hud != null else null
 	var new_opener: Button = new_picker.call(&"opener") if new_picker != null else null
@@ -987,3 +994,16 @@ func _test_back_to_english() -> void:
 		_check(column != null and not column.is_layout_rtl(), "the HUD rail column is left to right again")
 		var opener: Button = hud.get(&"language_picker").call(&"opener") if hud != null else null
 		_check(opener != null and _code_of(opener) == I18n.ENGLISH, "the HUD language button shows the English flag")
+
+
+## The board's action log (spec 15.28): its events, and their kinds.
+func _log_events(board: Control) -> Array:
+	var actions: Object = board.call(&"get_action_log") if board != null and board.has_method(&"get_action_log") else null
+	return actions.call(&"events") if actions != null else []
+
+
+func _log_kinds(events: Array) -> Array:
+	var kinds: Array = []
+	for event: Variant in events:
+		kinds.append((event as Dictionary).get("k", "?"))
+	return kinds

@@ -20,6 +20,11 @@ extends SceneTree
 ## Skip, reopening from the Hint panel, no tutorial on restart or resume,
 ## screen-reader announcements, and font scale 2.0 + high contrast.
 ## Part 4: the board inside Main (navigation, Escape).
+## Action log (spec 15.28): every board action, each through the input path
+## a player uses, is one event of the board's ActionLog (kind, wave, input
+## kind, its own keys); the log survives Settings (and a log that cannot be
+## read gives a new one), ends in level_finished's summary with the context,
+## and a level left for the menu after a player action emits level_left once.
 ## Mistake markers (spec 15.11): the board started with the "mistakes" of a
 ## failed attempt marks the cells of the turn being planned, the HUD toggle
 ## hides them, a marked cell's description and the cursor announcement carry
@@ -99,6 +104,8 @@ const Particle := preload("res://src/particles/particle.gd")
 const EntropyBackdrop := preload("res://src/ui/entropy_backdrop.gd")
 const BoardReflection := preload("res://src/ui/board_reflection.gd")
 const RewindStamina := preload("res://src/systems/rewind_stamina.gd")
+const ActionLog := preload("res://src/systems/action_log.gd")
+const WavePacer := preload("res://src/main/wave_pacer.gd")
 
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
 const SCRATCH_SAVE: String = "user://test_board_smoke_save.cfg"
@@ -154,6 +161,9 @@ var _cascade_events: int = 0
 var _turns_finished: int = 0
 var _levels_finished: int = 0
 var _last_summary: Dictionary = {}
+## GameEvents.level_left (spec 15.28): how often, and its last summary.
+var _levels_left: int = 0
+var _last_left: Dictionary = {}
 var _pulses: int = 0
 var _rejected: int = 0
 var _placed: int = 0
@@ -232,6 +242,10 @@ func _run() -> void:
 	_events.connect("level_finished", func(summary: Dictionary) -> void:
 		_levels_finished += 1
 		_last_summary = summary)
+	if _events.has_signal("level_left"):
+		_events.connect("level_left", func(summary: Dictionary) -> void:
+			_levels_left += 1
+			_last_left = summary)
 	_events.connect("pulse_started", func(_turn: int) -> void: _pulses += 1)
 	_events.connect("placement_rejected", func(_pos: Vector2i) -> void: _rejected += 1)
 	_events.connect("operator_placed", func(_type: int, _pos: Vector2i) -> void: _placed += 1)
@@ -268,6 +282,8 @@ func _run() -> void:
 		await _test_observer_light()
 		await _test_floor_reflection()
 		await _test_first_win_repeat()
+		await _test_action_log()
+		await _test_action_log_leaving()
 	await _test_operator_pills()
 	await _test_crystal_accessibility()
 	await _test_divider_split()
@@ -1327,11 +1343,40 @@ func _test_resume() -> void:
 	var return_params: Dictionary = params.get("return_params", {})
 	_check(return_params.get("level_number") == _detail, "return_params carry the level number")
 	var score: int = session.score
+	# The action log goes with it (spec 15.28): the old board's events, then
+	# "leave" for Settings, and the clock where it was.
+	var old_events: Array[Dictionary] = _log_events(board)
+	var old_clock: float = float(_log_of(board).to_data()["clock"]) if _log_of(board) != null else -1.0
+	_check(not old_events.is_empty() and _is_event(old_events[-1], "leave", {"to": "settings"}), "Settings is the log's last event: leave {to: settings} (%s)" % [_kinds(old_events)])
+	var left_before: int = _levels_left
 	await _free_board(board)
+	_check(_levels_left == left_before, "a board that left for Settings sends no level_left")
 
 	var again: Control = _make_board(return_params)
 	await _frames(3)
 	var resumed: GameSession = _session_of(again)
+	var new_events: Array[Dictionary] = _log_events(again)
+	_check(not old_events.is_empty() and new_events == old_events, "the new board continues the log: the old events plus the leave, no new plan (%s)" % [_kinds(new_events)])
+	var new_clock: float = float(_log_of(again).to_data()["clock"]) if _log_of(again) != null else -9.0
+	_check(new_clock >= old_clock and new_clock - old_clock < 2.0, "its clock goes on where it was (%.2f -> %.2f)" % [old_clock, new_clock])
+	# A log that cannot be read (spec 15.28, decision 24): the playthrough
+	# resumes, with a new log that holds one plan.
+	var resume_state: Dictionary = (return_params.get("resume", {}) as Dictionary).duplicate(true)
+	for broken: String in ["nonsense", "missing", "no good event"]:
+		var state: Dictionary = resume_state.duplicate(true)
+		match broken:
+			"nonsense":
+				state["action_log"] = "nonsense"
+			"missing":
+				state.erase("action_log")
+			_:
+				state["action_log"] = {"v": 1, "clock": "x", "events": [{"k": "place", "t": "soon"}, 7, {"k": "nothing", "t": 0.0, "w": 1}]}
+		var mended: Control = _make_board({"level_number": _detail, "resume": state})
+		await _frames(3)
+		var mended_session: GameSession = _session_of(mended)
+		_check(mended_session != null and mended_session.turn_index == 1 and mended_session.score == score, "a resume with a %s action log still continues the playthrough" % broken)
+		_check(_kinds(_log_events(mended)) == ["plan"], "and starts a new log with one plan (%s)" % [_kinds(_log_events(mended))])
+		await _free_board(mended)
 	_check(resumed != null and resumed.turn_index == 1 and resumed.score == score, "the playthrough continues on turn 2 with the same score (%d)" % score)
 	_check(resumed != null and _layout_of(resumed) == layout, "the operators are back, as they were left (%d)" % layout.size())
 	_check(not again.call("is_dialog_open"), "no intro panel on a resumed level")
@@ -3052,3 +3097,485 @@ func _test_inside_main() -> void:
 	_check_no_errors("inside Main")
 	main.queue_free()
 	await _frames(2)
+
+
+# ----------------------------------------------------------------------------
+# Action log (spec 15.28)
+# ----------------------------------------------------------------------------
+
+func _log_of(board: Control) -> ActionLog:
+	if board == null or not board.has_method("get_action_log"):
+		return null
+	return board.call("get_action_log") as ActionLog
+
+
+func _log_events(board: Control) -> Array[Dictionary]:
+	var actions: ActionLog = _log_of(board)
+	var none: Array[Dictionary] = []
+	return actions.events() if actions != null else none
+
+
+## The events added since the log held `from` events.
+func _log_since(board: Control, from: int) -> Array[Dictionary]:
+	var all: Array[Dictionary] = _log_events(board)
+	var tail: Array[Dictionary] = []
+	for index: int in range(mini(from, all.size()), all.size()):
+		tail.append(all[index])
+	return tail
+
+
+func _kinds(events: Array[Dictionary]) -> Array:
+	var kinds: Array = []
+	for event: Dictionary in events:
+		kinds.append(event.get("k", "?"))
+	return kinds
+
+
+## True when `event` is of `kind` and has every key of `want` with that value.
+func _is_event(event: Dictionary, kind: String, want: Dictionary = {}) -> bool:
+	if event.get("k") != kind:
+		return false
+	for key: Variant in want:
+		if not event.has(key) or event[key] != want[key]:
+			return false
+	return true
+
+
+## Checks that exactly the events `want` ([kind, {keys}] pairs) were added
+## since the log held `from` events.
+func _check_added(board: Control, from: int, want: Array, what: String) -> void:
+	var added: Array[Dictionary] = _log_since(board, from)
+	var good: bool = added.size() == want.size()
+	if good:
+		for index: int in want.size():
+			var pair: Array = want[index]
+			var keys: Dictionary = pair[1] if pair.size() > 1 else {}
+			if not _is_event(added[index], pair[0], keys):
+				good = false
+	_check(good, "%s (%s)" % [what, added])
+
+
+func _log_size(board: Control) -> int:
+	var actions: ActionLog = _log_of(board)
+	return actions.size() if actions != null else 0
+
+
+## Every board action goes into the ActionLog, each through the input path a
+## player uses (spec 15.28, section 4.1).
+func _test_action_log() -> void:
+	print("")
+	print("--- level %d: action log (spec 15.28) ---" % _detail)
+	var board: Control = _make_board({"level_number": _detail})
+	await _frames(3)
+	var session: GameSession = _session_of(board)
+	_check(_log_of(board) != null, "the board has an action log (get_action_log())")
+	if _log_of(board) == null:
+		await _free_board(board)
+		return
+	var hud: Node = board.get_node("HUD")
+	var player: Control = _tutorial_of(board)
+	var level: LevelData = board.get("level")
+	var at: int = 0
+
+	# A fresh load, and the tutorial.
+	if level.tutorial.has_steps() and level.tutorial.steps.size() >= 3:
+		_check_added(board, 0, [["plan", {"w": 1}], ["tut_open", {"again": false}], ["tut_step", {"step": 0}]], "a fresh load of a level with a tutorial: plan, tut_open, tut_step")
+		at = _log_size(board)
+		player.call("next")
+		player.call("skip")
+		_check_added(board, at, [["tut_step", {"step": 1}], ["tut_close", {"skipped": true}]], "Next, then Skip: tut_step {step: 1}, tut_close {skipped: true}")
+		at = _log_size(board)
+		_key(KEY_H)
+		await _frames(1)
+		var reopen: Button = board.find_child("HintTutorialButton", true, false) as Button
+		if reopen != null:
+			_click(reopen.get_global_rect().get_center())
+		_check_added(board, at, [["hint", {"via": "key"}], ["hint_close", {"by": "auto"}], ["tut_open", {"again": true}], ["tut_step", {"step": 0}]],
+			"the hint chip's Tutorial button: hint, hint_close {auto}, tut_open {again: true}, tut_step")
+		at = _log_size(board)
+		var steps: int = level.tutorial.steps.size()
+		for i: int in steps:
+			player.call("next")
+		var walked: Array[Dictionary] = _log_since(board, at)
+		_check(walked.size() == steps and _is_event(walked[-1], "tut_close", {"skipped": false}) and _is_event(walked[-2], "tut_step", {"step": steps - 1}),
+			"walked to its end: a tut_step per step, then tut_close {skipped: false} (%s)" % [_kinds(walked)])
+	else:
+		_check_added(board, 0, [["plan", {"w": 1}]], "a fresh load: one plan")
+		board.call("close_dialog")
+	await _frames(1)
+	_check(not board.call("is_dialog_open"), "the grid is free")
+
+	var op_type: int = _stocked_type(session)
+	var free: Array[Vector2i] = _free_cells(session, 4)
+	if op_type < 0 or free.size() < 4 or session.stock_remaining(op_type) < 2:
+		print("  skip  level %d has fewer than 2 operators of a type or fewer than 4 free cells" % _detail)
+		await _free_board(board)
+		return
+	var op_key: String = GameTypes.op_type_key(op_type)
+	var c0: Vector2i = free[0]
+	var c1: Vector2i = free[1]
+	var c2: Vector2i = free[2]
+	var empty: Vector2i = free[3]
+	var source_pos: Vector2i = session.grid.sources[0].pos
+	var collector_pos: Vector2i = session.grid.collectors[0].pos
+
+	# Arming.
+	at = _log_size(board)
+	_grid_cell(board, empty).grab_focus()
+	_key(TYPE_KEYS[op_type])
+	_key(TYPE_KEYS[op_type])
+	_check_added(board, at, [["select", {"op": op_key, "via": "key", "w": 1}], ["clear", {"how": "tray", "via": "key"}]], "the number key twice: select {op, via: key}, clear {how: tray}")
+	at = _log_size(board)
+	var tray_button: Button = hud.get("operator_tray").call("button_for", op_type)
+	_click(tray_button.get_global_rect().get_center())
+	_click(_cell_center(board, c0))
+	_check_added(board, at, [["select", {"op": op_key, "via": "mouse"}], ["place", {"op": op_key, "cell": ActionLog.cell(c0), "dir": 1, "via": "mouse"}]],
+		"tray button and a free cell by mouse: select, place {op, cell, dir, via: mouse}")
+	at = _log_size(board)
+	_click(_cell_center(board, source_pos))
+	_check_added(board, at, [["refuse", {"what": "place", "why": "blocked", "on": ActionLog.ON_EMITTER, "cell": ActionLog.cell(source_pos)}]],
+		"a click on the source with an operator armed: refuse {place, blocked, on, cell}")
+	at = _log_size(board)
+	_key(KEY_ESCAPE)
+	_check_added(board, at, [["clear", {"how": "back", "via": "key"}]], "Escape with an operator armed: clear {how: back}")
+
+	# Touch: pick, then rotate.
+	at = _log_size(board)
+	var c0_px: Vector2 = _cell_center(board, c0)
+	_touch(true, c0_px)
+	_touch(false, c0_px)
+	_touch(true, c0_px)
+	_touch(false, c0_px)
+	_check_added(board, at, [["pick", {"cell": ActionLog.cell(c0), "via": "touch"}], ["rotate", {"cell": ActionLog.cell(c0), "dir": 2, "via": "touch"}]],
+		"two touch taps on the operator: pick {via: touch}, rotate {cell, dir}")
+
+	# Drag: to a free cell, then off the grid.
+	at = _log_size(board)
+	var c1_px: Vector2 = _cell_center(board, c1)
+	_mouse(MOUSE_BUTTON_LEFT, true, c0_px)
+	_mouse_move(c0_px.lerp(c1_px, 0.5), true)
+	_mouse_move(c1_px, true)
+	_mouse(MOUSE_BUTTON_LEFT, false, c1_px)
+	_check_added(board, at, [["move", {"op": op_key, "from": ActionLog.cell(c0), "cell": ActionLog.cell(c1), "via": "mouse"}]], "a drag to a free cell: move {op, from, cell}")
+	at = _log_size(board)
+	var grid_rect: Rect2 = (board.get_node("GridContainer") as Control).get_global_rect()
+	var off_px: Vector2 = grid_rect.position - Vector2(6.0, 6.0)
+	_mouse(MOUSE_BUTTON_LEFT, true, c1_px)
+	_mouse_move(c1_px.lerp(off_px, 0.5), true)
+	_mouse_move(off_px, true)
+	_mouse(MOUSE_BUTTON_LEFT, false, off_px)
+	var off_grid: Array[Dictionary] = _log_since(board, at)
+	_check(off_grid.size() == 1 and _is_event(off_grid[0], "refuse", {"what": "move", "why": "outside", "on": ActionLog.ON_OUTSIDE}) and not off_grid[0].has("cell") and session.get_operator(c1) != null,
+		"a drag off the grid: refuse {move, outside, on: outside}, no cell (%s)" % [off_grid])
+
+	# Rotate with nothing to rotate.
+	_key(KEY_ESCAPE)
+	_grid_cell(board, empty).grab_focus()
+	at = _log_size(board)
+	_key(KEY_R)
+	var no_target: Array[Dictionary] = _log_since(board, at)
+	_check(no_target.size() == 1 and _is_event(no_target[0], "refuse", {"what": "rotate", "why": "nothing_selected", "via": "key"}) and not no_target[0].has("cell") and not no_target[0].has("on"),
+		"the rotate key with nothing selected: refuse {rotate, nothing_selected} (%s)" % [no_target])
+
+	# Presses that do nothing.
+	at = _log_size(board)
+	var empty_px: Vector2 = _cell_center(board, empty)
+	_click(empty_px)
+	_check_added(board, at, [["press", {"on": ActionLog.ON_EMPTY, "cell": ActionLog.cell(empty), "how": "tap", "via": "mouse"}]], "a tap on an empty cell with nothing armed: press {on: empty, how: tap}")
+	at = _log_size(board)
+	_mouse(MOUSE_BUTTON_LEFT, true, empty_px)
+	var deadline: int = Time.get_ticks_msec() + 2000
+	while _log_size(board) == at and Time.get_ticks_msec() < deadline:
+		await process_frame
+	_mouse(MOUSE_BUTTON_LEFT, false, empty_px)
+	_check_added(board, at, [["press", {"on": ActionLog.ON_EMPTY, "cell": ActionLog.cell(empty), "how": "hold"}]], "holding it: press {how: hold}, and the release adds nothing")
+	at = _log_size(board)
+	_click(_cell_center(board, collector_pos))
+	_check_added(board, at, [["press", {"on": ActionLog.ON_OBSERVER, "cell": ActionLog.cell(collector_pos), "how": "tap"}]], "a tap on a collector: press {on}")
+
+	# The four ways to remove.
+	at = _log_size(board)
+	_click(c1_px, MOUSE_BUTTON_RIGHT)
+	_check_added(board, at, [["remove", {"cell": ActionLog.cell(c1), "how": "secondary", "via": "mouse"}]], "a right click: remove {how: secondary}")
+	board.call("place_operator_at", c2, op_type)
+	at = _log_size(board)
+	var c2_px: Vector2 = _cell_center(board, c2)
+	_touch(true, c2_px)
+	deadline = Time.get_ticks_msec() + 2000
+	while session.get_operator(c2) != null and Time.get_ticks_msec() < deadline:
+		await process_frame
+	_touch(false, c2_px)
+	_check_added(board, at, [["remove", {"cell": ActionLog.cell(c2), "how": "hold", "via": "touch"}]], "a long press: remove {how: hold}")
+	board.call("place_operator_at", c2, op_type)
+	_grid_cell(board, c2).grab_focus()
+	at = _log_size(board)
+	_key(KEY_X)
+	_check_added(board, at, [["remove", {"cell": ActionLog.cell(c2), "how": "key", "via": "key"}]], "the remove key: remove {how: key}")
+	board.call("place_operator_at", c2, op_type)
+	await _frames(1)
+	at = _log_size(board)
+	var remove_button: Button = hud.get("remove_button")
+	_click(remove_button.get_global_rect().get_center())
+	_check_added(board, at, [["remove", {"cell": ActionLog.cell(c2), "how": "button", "via": "mouse"}]], "the HUD's Remove button: remove {how: button}")
+	at = _log_size(board)
+	_click(c2_px, MOUSE_BUTTON_RIGHT)
+	_check(_log_size(board) == at, "a right click on an empty cell with nothing armed or selected adds nothing")
+
+	# Stock used up, and a type the level does not have.
+	var stock: int = session.stock_remaining(op_type)
+	var spots: Array[Vector2i] = _free_cells(session, stock)
+	for spot: Vector2i in spots:
+		board.call("place_operator_at", spot, op_type)
+	_grid_cell(board, empty).grab_focus()
+	at = _log_size(board)
+	_key(TYPE_KEYS[op_type])
+	_check_added(board, at, [["refuse", {"what": "select", "why": "no_stock", "via": "key"}]], "arming an operator whose stock is used up: refuse {select, no_stock}")
+	var missing: int = _missing_type(session)
+	if missing >= 0:
+		at = _log_size(board)
+		_key(TYPE_KEYS[missing])
+		_check_added(board, at, [["refuse", {"what": "select", "why": "unavailable"}]], "arming one the level does not have: refuse {select, unavailable}")
+	at = _log_size(board)
+	for spot: Vector2i in spots:
+		board.call("remove_operator_at", spot)
+	var direct: Array[Dictionary] = _log_since(board, at)
+	_check(direct.size() == spots.size() and _is_event(direct[0], "remove", {"cell": ActionLog.cell(spots[0])}) and not direct[0].has("how"), "a direct remove_operator_at() has no input path: remove without how (%s)" % [direct])
+
+	# Hints.
+	_grid_cell(board, empty).grab_focus()
+	at = _log_size(board)
+	_key(KEY_H)
+	var tier_1: int = (board.call("get_hint") as Dictionary)["tier"]
+	_key(KEY_H)
+	var tier_2: int = (board.call("get_hint") as Dictionary)["tier"]
+	await _frames(1)
+	var hide_button: Button = board.call("get_hint_overlay").get("hide_button")
+	_click(hide_button.get_global_rect().get_center())
+	_check_added(board, at, [["hint", {"tier": tier_1, "via": "key"}], ["hint", {"tier": tier_2}], ["hint_close", {"by": "player", "via": "mouse"}]],
+		"Hint, Hint, Hide: hint {tier: %d}, hint {tier: %d}, hint_close {by: player}" % [tier_1, tier_2])
+	_check(tier_1 >= 1 and tier_2 > tier_1, "the second hint is one tier more (%d -> %d)" % [tier_1, tier_2])
+	at = _log_size(board)
+	_key(KEY_H)
+	_key(KEY_ESCAPE)
+	_check_added(board, at, [["hint", {}], ["hint_close", {"by": "player", "via": "key"}]], "Escape hides the hint: hint_close {by: player}")
+
+	# Hint, then the pulse; the replay skipped; the next wave.
+	at = _log_size(board)
+	_key(KEY_H)
+	_key(KEY_P)
+	_check_added(board, at, [["hint", {"w": 1}], ["hint_close", {"by": "auto"}], ["pulse", {"auto": false, "w": 1, "via": "key"}]], "Hint, then Pulse: hint, hint_close {by: auto}, pulse {auto: false} on wave 1")
+	_check(board.call("is_replaying"), "the pulse replays")
+	at = _log_size(board)
+	_key(KEY_SPACE)
+	var skipped: Array[Dictionary] = _log_since(board, at)
+	_check(skipped.size() == 2 and _is_event(skipped[0], "skip", {"w": 1, "via": "key"}) and _is_event(skipped[1], "plan", {"w": 2})
+		and int(skipped[0].get("step", 0)) >= 1 and int(skipped[0].get("steps", 0)) >= int(skipped[0].get("step", 0)),
+		"Confirm skips the replay: skip {step, steps} on wave 1, then plan on wave 2 (%s)" % [skipped])
+	at = _log_size(board)
+	board.call("start_pulse")
+	await _frames(1)
+	board.call("refresh_from_session")
+	_check_added(board, at, [["pulse", {"auto": false, "w": 2}], ["plan", {}]] if not session.is_finished else [["pulse", {"auto": false, "w": 2}]],
+		"a replay the game finishes itself (refresh_from_session()) is no skip")
+
+	# Restart keeps the log.
+	var before_restart: Array[Dictionary] = _log_events(board)
+	_key(KEY_F5)
+	await _frames(1)
+	var after_restart: Array[Dictionary] = _log_events(board)
+	_check(after_restart.size() == before_restart.size() + 2 and after_restart.slice(0, before_restart.size()) == before_restart
+		and _is_event(after_restart[-2], "restart", {"via": "key"}) and _is_event(after_restart[-1], "plan", {"w": 1}),
+		"Restart: restart, plan on wave 1; every earlier event is still there (%d -> %d)" % [before_restart.size(), after_restart.size()])
+	_check(not board.call("is_dialog_open"), "no tutorial after the restart, and none in the log")
+
+	# Every event is clean, and time only goes on in half seconds.
+	var all: Array[Dictionary] = _log_events(board)
+	var clean: bool = true
+	var last_t: float = 0.0
+	for event: Dictionary in all:
+		var t: float = float(event.get("t", -1.0))
+		if ActionLog.clean_event(event) != event or t < last_t or not is_equal_approx(t * 2.0, roundf(t * 2.0)):
+			clean = false
+			print("          not clean: %s" % [event])
+		last_t = t
+	_check(clean and all.size() > 30, "all %d events are clean (ActionLog.clean_event), with t in half seconds that never goes back (last %.1f)" % [all.size(), last_t])
+	_check((_log_of(board).overflow() as Dictionary).is_empty(), "nothing overflowed")
+	await _frames(1)
+	_check_no_errors("while logging actions")
+	await _free_board(board)
+
+	# The mistakes toggle.
+	var failed: GameSession = GameSession.create(_levels.call("load_level", _detail))
+	while not failed.is_finished:
+		failed.resolve_pulse()
+	var markers: Array = AttemptAnalysis.analyse_session(failed)["markers"]
+	if not markers.is_empty():
+		var marked: Control = _make_board({"level_number": _detail, "mistakes": markers})
+		await _frames(3)
+		marked.call("close_dialog")
+		await _frames(1)
+		var toggle: Button = marked.get_node("HUD").get("mistakes_button")
+		at = _log_size(marked)
+		toggle.button_pressed = false
+		await _frames(1)
+		toggle.button_pressed = true
+		await _frames(1)
+		_check_added(marked, at, [["marks", {"on": false}], ["marks", {"on": true}]], "the mistakes toggle: marks {on: false}, marks {on: true}")
+		await _free_board(marked)
+
+	# A cell that holds a wall, on the first level that has one.
+	var count: int = _levels.call("get_level_count")
+	var walled: int = 0
+	var wall: Vector2i = NO_CELL
+	for n: int in range(1, count + 1):
+		if walled > 0 or not _levels.call("has_level", n):
+			continue
+		var probe: GameSession = GameSession.create(_levels.call("load_level", n))
+		if probe == null or _stocked_type(probe) < 0:
+			continue
+		for y: int in probe.grid.size.y:
+			for x: int in probe.grid.size.x:
+				if walled == 0 and probe.grid.cell_kind(Vector2i(x, y)) == GameTypes.CellKind.WALL:
+					walled = n
+					wall = Vector2i(x, y)
+	if walled > 0:
+		var walls: Control = _make_board({"level_number": walled})
+		await _frames(3)
+		walls.call("close_dialog")
+		await _frames(1)
+		var wall_type: int = _stocked_type(_session_of(walls))
+		_arm(walls, wall_type)
+		at = _log_size(walls)
+		_click(_cell_center(walls, wall))
+		_check_added(walls, at, [["refuse", {"what": "place", "why": "blocked", "on": ActionLog.ON_BARRIER, "cell": ActionLog.cell(wall), "via": "mouse"}]],
+			"level %d: a click on a wall with an operator armed: refuse {place, blocked, on, cell}" % walled)
+		at = _log_size(walls)
+		walls.call("place_operator_at", Vector2i(99, 99), wall_type)
+		_check_added(walls, at, [["refuse", {"what": "place", "why": "outside", "on": ActionLog.ON_OUTSIDE, "cell": [99, 99]}]], "a placement outside the grid: refuse {place, outside}")
+		await _free_board(walls)
+	else:
+		print("  skip  no level with a wall")
+	_check_no_errors("in the action log part")
+
+
+## What the log does when the level ends and when the player leaves it
+## (spec 15.28): the summaries of level_finished and level_left.
+func _test_action_log_leaving() -> void:
+	print("")
+	print("--- level %d: action log, the end and leaving ---" % _detail)
+	_check(_events.has_signal("level_left"), "GameEvents has level_left")
+
+	# The level ends: the summary carries the log.
+	var board: Control = _make_board({"level_number": _detail})
+	await _frames(3)
+	var session: GameSession = _session_of(board)
+	board.call("close_dialog")
+	var guard: int = 0
+	var left_before: int = _levels_left
+	var finished_before: int = _levels_finished
+	while not session.is_finished and guard < 120:
+		guard += 1
+		board.call("play_solution_step")
+		board.call("start_pulse")
+		board.call("skip_replay")
+	_check(_levels_finished == finished_before + 1 and _last_summary.get("actions") is Array and _last_summary.get("actions") == _log_events(board) and not _log_events(board).is_empty(),
+		"level_finished's summary has \"actions\": the log (%d events)" % _log_size(board))
+	var context: Dictionary = _last_summary.get("context", {})
+	var context_keys: Array = context.keys()
+	context_keys.sort()
+	_check(context_keys == ["compact", "font_scale", "form", "lang", "reduced_motion", "timer", "touch_only", "tutorial"], "and \"context\" with its eight keys (%s)" % [context])
+	_check(context.get("lang") == "en" and context.get("form") == "landscape" and context.get("compact") is bool and context.get("font_scale") is float
+		and context.get("touch_only") == false and context.get("reduced_motion") == false and context.get("timer") == "standard"
+		and context.get("tutorial") == ("opened" if (board.get("level") as LevelData).tutorial.has_steps() else "none"),
+		"the context says the interface as it is, in fixed words")
+	_check(_last_summary.get("actions_overflow") is Dictionary and (_last_summary["actions_overflow"] as Dictionary).is_empty(), "and \"actions_overflow\" (empty)")
+	var final_events: Array = _last_summary.get("actions", [])
+	_check(not final_events.is_empty() and (final_events[-1] as Dictionary).get("k") == "skip", "the log ends with the last wave's events, no leave (%s)" % [(final_events[-1] as Dictionary).get("k") if not final_events.is_empty() else "-"])
+	# The log was sent with the result: a restart from here is a new visit.
+	board.call("restart_level")
+	await _frames(1)
+	_check(_kinds(_log_events(board)) == ["plan"], "a restart after the level ended starts a new log (%s)" % [_kinds(_log_events(board))])
+	await _free_board(board)
+	_check(_levels_left == left_before, "a level that ended sends no level_left when its board goes")
+
+	# Menu after an action: level_left, once.
+	board = _make_board({"level_number": _detail})
+	await _frames(3)
+	session = _session_of(board)
+	board.call("close_dialog")
+	await _frames(1)
+	var op_type: int = _stocked_type(session)
+	var free: Array[Vector2i] = _free_cells(session, 1)
+	if op_type >= 0 and not free.is_empty():
+		_arm(board, op_type)
+		_click(_cell_center(board, free[0]))
+	# Reading the resume state hands nothing over: this board stays in use.
+	var state: Dictionary = board.call("get_resume_state")
+	_check(state.get("action_log") is Dictionary and ((state["action_log"] as Dictionary).get("events") as Array).size() == _log_size(board), "get_resume_state() carries \"action_log\"")
+	left_before = _levels_left
+	finished_before = _levels_finished
+	var attempts_before: int = _saves.call("get_attempts", _detail)
+	_navigations.clear()
+	_key(KEY_ESCAPE)
+	_key(KEY_ESCAPE)
+	_key(KEY_ESCAPE)
+	_check(_navigations_to(&"level_select") >= 1, "Escape leaves for the level select")
+	await _free_board(board)
+	_check(_levels_left == left_before + 1 and _levels_finished == finished_before, "leaving after an action emits level_left once, and no level_finished")
+	var left_events: Array = _last_left.get("actions", [])
+	_check(_last_left.get("outcome") == "incomplete" and _last_left.get("level_number") == _detail and _last_left.get("first_win") == false
+		and _last_left.get("attempt_no") == attempts_before + 1 and _saves.call("get_attempts", _detail) == attempts_before,
+		"its summary: outcome incomplete, the attempt number the try would have had (%s), nothing counted in the save" % [_last_left.get("attempt_no")])
+	_check(not left_events.is_empty() and _is_event(left_events[-1], "leave", {"to": "menu"}) and _last_left.get("context") is Dictionary and _last_left.get("timing") is Dictionary and _last_left.has("attempt_record"),
+		"its last event is leave {to: menu}; context, timing and the attempt record are there")
+
+	# Menu with nothing done: no level_left (the tutorial opened by itself).
+	board = _make_board({"level_number": _detail})
+	await _frames(3)
+	left_before = _levels_left
+	var untouched: Array = _kinds(_log_events(board))
+	await _free_board(board)
+	_check(_levels_left == left_before, "leaving a level with nothing done emits no level_left (%s)" % [untouched])
+
+	# Only an auto-pulse: the game's own doing.
+	var start: Dictionary = {"level_number": _detail, "turns": [], "current": []}
+	board = _make_board({"level_number": _detail, "resume": start})
+	await _frames(3)
+	session = _session_of(board)
+	_check(not board.call("is_dialog_open") and _kinds(_log_events(board)) == ["plan"], "a resumed board without a log: one plan, no tutorial")
+	var pacer: WavePacer = board.get_node("WavePacer") as WavePacer
+	pacer.set_process(false)
+	var level: LevelData = board.get("level")
+	var real_seconds: int = level.auto_pulse_seconds
+	level.auto_pulse_seconds = 5
+	pacer.level_loaded(session, level)
+	var at: int = _log_size(board)
+	pacer.step(3.0)
+	pacer.step(3.0)
+	pacer.step(3.0)
+	level.auto_pulse_seconds = real_seconds
+	_check(pacer.fired_count == 1 and not pacer.is_auto_firing(), "the countdown fired the pulse")
+	_check_added(board, at, [["pulse", {"auto": true, "w": 1}]], "an auto-pulse: pulse {auto: true}")
+	left_before = _levels_left
+	await _free_board(board)
+	_check(_levels_left == left_before, "leaving after only an auto-pulse emits no level_left")
+
+	# Another level on the same board (the debug console): the old level is left.
+	var next: int = _detail + 1 if _levels.call("has_level", _detail + 1) else -1
+	if next > 0:
+		board = _make_board({"level_number": _detail})
+		await _frames(3)
+		session = _session_of(board)
+		board.call("close_dialog")
+		if op_type >= 0 and not free.is_empty():
+			board.call("place_operator_at", free[0], op_type)
+		left_before = _levels_left
+		board.call("load_level", next, false)
+		await _frames(1)
+		_check(_levels_left == left_before + 1 and _last_left.get("level_number") == _detail and _last_left.get("outcome") == "incomplete",
+			"loading another level on the board leaves the old one: level_left once, with level %d (%s)" % [_detail, _last_left.get("level_number")])
+		_check(_kinds(_log_events(board)) == ["plan"], "and the new level has a new log (%s)" % [_kinds(_log_events(board))])
+		left_before = _levels_left
+		await _free_board(board)
+		_check(_levels_left == left_before, "the new level, with nothing done, is not left as an attempt")
+	_check_no_errors("when the level ends or is left")
