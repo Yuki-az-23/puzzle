@@ -88,3 +88,26 @@ All five catalogs are still `draft`. The reviews were least sure of:
   work too: the Russian title is 4 px too tall at font scale 0.8 (title and
   title_consent, both contrast modes). The documented sweep measures only
   Hebrew; adding `--lang ru` would have caught it.
+
+## After the merge with portrait and Ukrainian (2026-11-20)
+
+The story section of the design spec is 15.27 (portrait is 15.25, Dark Stage
+15.26). Left open after the merge fixes (e706835, 152c323):
+
+- At 360x560 and font scale 2.0, `screens/shots.gd` is short in three
+  languages: level select 24 px too wide in nl, 4 in pl, 5 in rm; the level 1
+  tutorial step 3 panel 50 px too tall in nl and rm. Spec 15.25 requires no
+  page scroll there only at font scale 1.0, and the documented sweep runs
+  English, Hebrew and touch only. Not checked whether portrait-layout had
+  this before the merge.
+- At 360x560 and font scale 2.0 the play data question in nl, pl, uk and ru
+  sits 4 px from the top and bottom of the window (16 px elsewhere).
+- The fits for long words (`_fit_binding_font()`, `_fit_last_row_font()`, the
+  tutorial's `_wide_bare`) run only with long translations at font scale 2.0;
+  no smoke test asserts them, only `shots.gd -- --lang`.
+- Stale comments: `tutorial_player.gd` (bare keycaps "at density 3" only),
+  `accessibility_settings.gd` `_link_language_flags()` (says the flags wrap
+  around), `language_picker.gd` header (still "six flags" twice),
+  `play_data_consent.gd` header (the tight fit can keep the large title).
+- The documented shots sweep should add `--lang uk`, `--lang nl` and
+  `--lang ru` at 360x560 and 960x540.
