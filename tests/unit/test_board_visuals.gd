@@ -655,6 +655,30 @@ func test_cell_glow_hidden_in_high_contrast_reduced_motion_and_wireframe() -> vo
 	_drop_theme_settings(entry, contrast, reduced)
 
 
+## The halo sits behind the content: on an Emitter and an Observer the Glow
+## child comes before the Content child, which is the cell's last child and
+## takes no input. An empty cell has neither.
+func test_glow_draws_behind_the_content() -> void:
+	var source: GridCell = GridCell.new()
+	source.configure(Vector2i(0, 0))
+	source.set_source(0, GameTypes.ParticleType.BLUE, RIGHT, 1)
+	var observer: GridCell = _observer_cell(2)
+	for cell: GridCell in [source, observer]:
+		var glow: Node = cell.get_node_or_null(^"Glow")
+		var content: Node = cell.get_node_or_null(^"Content")
+		assert_true(glow != null and content != null, "an Emitter or Observer has Glow and Content children")
+		if glow != null and content != null:
+			assert_true(glow.get_index() < content.get_index(), "the halo draws before the content")
+			assert_eq(content.get_index(), cell.get_child_count() - 1, "the content is drawn last")
+			assert_true(content is Node2D, "the content is a Node2D (no input, no layout)")
+	var empty: GridCell = GridCell.new()
+	empty.configure(Vector2i(1, 1))
+	assert_eq(empty.get_child_count(), 0, "an empty cell has no light children")
+	source.free()
+	observer.free()
+	empty.free()
+
+
 func test_emitter_breath_is_alpha_only() -> void:
 	assert_near(GridCell.emitter_glow_alpha(0.0), 0.25, "0.25 at the start of a breath")
 	assert_near(GridCell.emitter_glow_alpha(3.0), 0.40, "0.40 at its peak")

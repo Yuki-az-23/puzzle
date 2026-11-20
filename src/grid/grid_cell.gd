@@ -38,13 +38,22 @@ extends Control
 ##   `collected()` (a particle arrived) only nudges that easing; there is no
 ##   flash. `refused()` is the soft "not here" cue (a stub for now: no red,
 ##   no shake). An Emitter breathes: a child Node2D "Glow" (additive
-##   LightTextures.halo(), drawn over the cell, GLOW_SCALE of it) in the
+##   LightTextures.halo(), GLOW_SCALE of the cell) in the
 ##   particle colour at alpha emitter_glow_alpha(t) = 0.25 + 0.15 *
 ##   StageLight.breath(t); its cell processes for as long as it exists. A
 ##   full Observer gets the same halo in light.solus at OBSERVER_GLOW_ALPHA,
 ##   eased in and out over LIGHT_EASE_MIN. `glow_shown()`: never in high
 ##   contrast, under reduced motion or in wireframe (the breath then stops);
 ##   the Observer's fill stays in every mode.
+##
+## DRAW ORDER (Emitter and Observer cells)
+##   The cell's _draw() paints board.bg and the glass; then the "Glow" child
+##   adds the halo; then the last child, "Content" (CellContent), draws the
+##   orb, the rings, the arrow, the icons and the counts through
+##   _draw_content(), so the light sits behind them. Content redraws whenever
+##   the cell does (the cell's `draw` signal). Both children are Node2Ds:
+##   they take no input and change no layout. Wireframe draws everything in
+##   the cell itself and Content draws nothing.
 
 ## Enter / Space was pressed while this cell had keyboard focus.
 signal activated(pos: Vector2i)
@@ -99,11 +108,13 @@ var _observer_light: float = 0.0
 var _glow_level: float = 0.0
 var _breath_time: float = 0.0
 var _glow: CellGlow = null
+var _content: CellContent = null
 
 
-## The halo of an Emitter or a full Observer, drawn over the cell with the
-## additive material. Its tint and alpha are its modulate; it draws nothing
-## in high contrast or under reduced motion.
+## The halo of an Emitter or a full Observer, drawn over the glass with the
+## additive material and under the CellContent sibling. Its tint and alpha
+## are its modulate; it draws nothing in high contrast or under reduced
+## motion.
 class CellGlow:
 	extends Node2D
 
@@ -118,6 +129,18 @@ class CellGlow:
 			return
 		var square: Vector2 = Vector2(side, side)
 		draw_texture_rect(LightTextures.halo(), Rect2(host.size * 0.5 - square * 0.5, square), false)
+
+
+## What sits on an Emitter or Observer (orb, rings, arrow, icons, counts):
+## the cell's last child, so it draws after the Glow, whose light stays
+## behind it. It redraws whenever its cell does.
+class CellContent:
+	extends Node2D
+
+	func _draw() -> void:
+		var host: Node = get_parent()
+		if host != null:
+			host.call(&"_draw_content", self)
 
 
 func _init() -> void:
@@ -367,6 +390,8 @@ func _process(delta: float) -> void:
 		set_process(false)
 
 
+## Adds the Glow child and, after it, the Content child (draw order: the
+## cell's glass, then the halo, then the content). Once per cell.
 func _ensure_glow() -> void:
 	if _glow != null:
 		return
@@ -375,6 +400,25 @@ func _ensure_glow() -> void:
 	_glow.material = LightTextures.additive_material()
 	_glow.visible = false
 	add_child(_glow)
+	_content = CellContent.new()
+	_content.name = "Content"
+	add_child(_content)
+	# The content is part of the cell's picture: it redraws with the cell.
+	draw.connect(_content.queue_redraw)
+
+
+## Draws the Emitter's or Observer's content onto `canvas` (the Content
+## child); nothing in wireframe, which the cell draws itself.
+func _draw_content(canvas: CanvasItem) -> void:
+	var extent: float = minf(size.x, size.y)
+	if wireframe or extent < 4.0:
+		return
+	var center: Vector2 = size * 0.5
+	match kind:
+		GameTypes.CellKind.SOURCE:
+			_draw_source(canvas, center, extent)
+		GameTypes.CellKind.COLLECTOR:
+			_draw_collector(canvas, center, extent)
 
 
 ## Shows, tints and fades the halo child (see LIGHT in the header).
@@ -428,11 +472,8 @@ func _draw() -> void:
 		_draw_wall(extent)
 		return
 	_draw_glass(extent)
-	match kind:
-		GameTypes.CellKind.SOURCE:
-			_draw_source(center, extent)
-		GameTypes.CellKind.COLLECTOR:
-			_draw_collector(center, extent)
+	# An Emitter's or Observer's content is drawn by the Content child, over
+	# the Glow child (see _draw_content()).
 
 
 ## The glass square (see LOOK in the header).
@@ -522,7 +563,7 @@ func _draw_wall(extent: float) -> void:
 	draw_polyline(outline, color.lightened(0.25), 2.0)
 
 
-func _draw_source(center: Vector2, extent: float) -> void:
+func _draw_source(canvas: CanvasItem, center: Vector2, extent: float) -> void:
 	var color: Color = ThemePalette.particle_color(source_type)
 	var facing: Vector2 = Vector2(source_dir)
 	# The labels keep the room they always had.
@@ -530,16 +571,16 @@ func _draw_source(center: Vector2, extent: float) -> void:
 	# The orb stands still; only its halo (the Glow child) breathes.
 	var orb: float = extent * 0.3
 	var hc: bool = ThemePalette.high_contrast()
-	draw_circle(center, orb, Color(color.r, color.g, color.b, 0.3 if hc else 0.22))
-	draw_arc(center, orb, 0.0, TAU, 32, Color(color.r, color.g, color.b, 1.0 if hc else 0.7),
+	canvas.draw_circle(center, orb, Color(color.r, color.g, color.b, 0.3 if hc else 0.22))
+	canvas.draw_arc(center, orb, 0.0, TAU, 32, Color(color.r, color.g, color.b, 1.0 if hc else 0.7),
 		maxf(2.0 if hc else 1.5, extent * 0.03), true)
 	# The particle shape it emits, behind an arrow pointing where they go.
 	Particle.draw_icon(
-		self, center - facing * extent * 0.14, extent * 0.17, source_type,
+		canvas, center - facing * extent * 0.14, extent * 0.17, source_type,
 		GameTypes.ParticleState.DRIFTING, str(source_density) if source_density > 1 else "")
 	var tip: Vector2 = center + facing * extent * 0.4
-	ThemePalette.draw_arrow_head(self, tip + facing * 2.0, facing, extent * 0.2 + 3.0, extent * 0.36 + 5.0, Color(0.0, 0.0, 0.0, 0.8))
-	ThemePalette.draw_arrow_head(self, tip, facing, extent * 0.18, extent * 0.3, Color.WHITE)
+	ThemePalette.draw_arrow_head(canvas, tip + facing * 2.0, facing, extent * 0.2 + 3.0, extent * 0.36 + 5.0, Color(0.0, 0.0, 0.0, 0.8))
+	ThemePalette.draw_arrow_head(canvas, tip, facing, extent * 0.18, extent * 0.3, Color.WHITE)
 	# How many particles the upcoming turn emits, in the corner behind the arrow.
 	var corner_size: int = ThemePalette.fitted_font_size(extent, 0.2, 0.26)
 	var side: Vector2 = Vector2(absf(facing.y), absf(facing.x))
@@ -547,11 +588,11 @@ func _draw_source(center: Vector2, extent: float) -> void:
 	var inside: Rect2 = frame.grow(-maxf(2.0, extent * 0.04))
 	if source_next_count > 0:
 		var count_text: String = "x%d" % source_next_count
-		ThemePalette.draw_text_centered(self, corner_center(count_pos, count_text, corner_size, inside), count_text, corner_size, ThemePalette.text(), 3)
+		ThemePalette.draw_text_centered(canvas, corner_center(count_pos, count_text, corner_size, inside), count_text, corner_size, ThemePalette.text(), 3)
 	if show_index:
 		var index_pos: Vector2 = center - facing * extent * 0.27 - side * extent * 0.27
 		var index_text: String = index_tag()
-		ThemePalette.draw_text_centered(self, corner_center(index_pos, index_text, corner_size, inside), index_text, corner_size, ThemePalette.text_dim(), 3)
+		ThemePalette.draw_text_centered(canvas,corner_center(index_pos, index_text, corner_size, inside), index_text, corner_size, ThemePalette.text_dim(), 3)
 
 
 ## Where to centre a corner label (`text` at `px`, drawn with
@@ -573,7 +614,7 @@ static func corner_center(wanted: Vector2, text: String, px: int, room: Rect2) -
 	return at
 
 
-func _draw_collector(center: Vector2, extent: float) -> void:
+func _draw_collector(canvas: CanvasItem, center: Vector2, extent: float) -> void:
 	var met: bool = required > 0 and delivered >= required
 	var any_type: bool = collector_accepts.is_empty() or collector_accepts.size() >= GameTypes.PARTICLE_TYPE_COUNT
 	var color: Color = Color.WHITE if any_type else ThemePalette.particle_color(collector_accepts[0])
@@ -584,28 +625,28 @@ func _draw_collector(center: Vector2, extent: float) -> void:
 	# The light it keeps: a soft wash inside, the ring's track, and the ring
 	# filling clockwise from the top up to observer_light().
 	if light > 0.0 and not hc:
-		draw_circle(center, radius, Color(solus.r, solus.g, solus.b, 0.1 * light))
+		canvas.draw_circle(center, radius, Color(solus.r, solus.g, solus.b, 0.1 * light))
 	var track: Color = UiStyle.color(&"line.control") if hc else Color(solus.r, solus.g, solus.b, 0.22)
-	draw_arc(center, radius, 0.0, TAU, 40, track, maxf(2.0, extent * 0.05), true)
+	canvas.draw_arc(center, radius, 0.0, TAU, 40, track, maxf(2.0, extent * 0.05), true)
 	# The accepted type's colour on a thin inner ring.
-	draw_arc(center, extent * 0.3, 0.0, TAU, 32, Color(color.r, color.g, color.b, 0.55), maxf(1.5, extent * 0.025), true)
+	canvas.draw_arc(center, extent * 0.3, 0.0, TAU, 32, Color(color.r, color.g, color.b, 0.55), maxf(1.5, extent * 0.025), true)
 	if light > 0.0:
 		var start: float = -PI * 0.5
-		draw_arc(center, radius, start, start + TAU * light, maxi(4, int(48.0 * light)), solus, maxf(3.0, extent * 0.08), true)
+		canvas.draw_arc(center, radius, start, start + TAU * light, maxi(4, int(48.0 * light)), solus, maxf(3.0, extent * 0.08), true)
 	# Accepted types as small shapes along the top ("*" = any type).
 	var icon_radius: float = extent * 0.085
 	if any_type:
-		ThemePalette.draw_text_centered(self, center - Vector2(0.0, extent * 0.2), I18n.t("any").to_upper(), ThemePalette.fitted_font_size(extent, 0.16, 0.2), ThemePalette.text(), 3)
+		ThemePalette.draw_text_centered(canvas, center - Vector2(0.0, extent * 0.2), I18n.t("any").to_upper(), ThemePalette.fitted_font_size(extent, 0.16, 0.2), ThemePalette.text(), 3)
 	else:
 		var total: int = collector_accepts.size()
 		for i: int in total:
 			var offset: float = (float(i) - float(total - 1) * 0.5) * icon_radius * 2.6
-			Particle.draw_icon(self, center + Vector2(offset, -extent * 0.17), icon_radius, collector_accepts[i])
+			Particle.draw_icon(canvas, center + Vector2(offset, -extent * 0.17), icon_radius, collector_accepts[i])
 	# Delivered / required.
 	var progress_size: int = ThemePalette.fitted_font_size(extent, 0.22, 0.28)
 	var progress_color: Color = ThemePalette.good() if met else ThemePalette.text()
-	ThemePalette.draw_text_centered(self, center + Vector2(0.0, extent * 0.14), "%d/%d" % [delivered, required], progress_size, progress_color, 3)
+	ThemePalette.draw_text_centered(canvas, center + Vector2(0.0, extent * 0.14), "%d/%d" % [delivered, required], progress_size, progress_color, 3)
 	if show_index:
 		ThemePalette.draw_text_centered(
-			self, Vector2(extent * 0.15, extent * 0.13), index_tag(),
+			canvas,Vector2(extent * 0.15, extent * 0.13), index_tag(),
 			ThemePalette.fitted_font_size(extent, 0.16, 0.2), ThemePalette.text_dim(), 3)

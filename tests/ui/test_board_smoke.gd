@@ -1453,6 +1453,44 @@ func _test_observer_light() -> void:
 		_check(last > 0.0, "the Observer keeps its light (%.2f)" % last)
 	_check_no_errors("easing an Observer's light")
 	await _free_board(board)
+	await _test_halo_follows_setting_flips()
+
+
+## Dark Stage: a high-contrast or reduced-motion flip mid-level hides every
+## halo by the next frame, and turning it off shows them again. The full
+## Observer has stopped processing by then, so only the board's redraw of
+## every cell can carry the flip to it.
+func _test_halo_follows_setting_flips() -> void:
+	print("")
+	print("--- level 1: halos follow a setting flip mid-level ---")
+	var board: Control = _make_board({"level_number": 1})
+	await _frames(3)
+	board.call("close_dialog")
+	var session: GameSession = _session_of(board)
+	var emitter: Control = _grid_cell(board, session.grid.sources[0].pos)
+	var observer: Control = _grid_cell(board, session.grid.collectors[0].pos)
+	observer.call("set_delivered", int(observer.get("required")))
+	observer.call("_process", 2.0)  # full and settled: it stops processing
+	await _frames(2)
+	_check(not observer.is_processing(), "the full Observer has settled")
+	var cells: Array[Control] = [emitter, observer]
+	var labels: PackedStringArray = PackedStringArray(["Emitter", "full Observer"])
+	for i: int in cells.size():
+		var glow: Node2D = cells[i].get_node_or_null(^"Glow") as Node2D
+		_check(glow != null and glow.visible, "%s halo shows in the normal look" % labels[i])
+	for setting: Array in [["high_contrast_mode", &"high_contrast"], ["reduced_motion", &"reduced_motion"]]:
+		_set_setting(setting[0], setting[1], true)
+		await _frames(1)
+		for i: int in cells.size():
+			var glow: Node2D = cells[i].get_node_or_null(^"Glow") as Node2D
+			_check(glow != null and not glow.visible, "%s halo hidden after %s turns on" % [labels[i], setting[0]])
+		_set_setting(setting[0], setting[1], false)
+		await _frames(1)
+		for i: int in cells.size():
+			var glow: Node2D = cells[i].get_node_or_null(^"Glow") as Node2D
+			_check(glow != null and glow.visible, "%s halo back after %s turns off" % [labels[i], setting[0]])
+	_check_no_errors("flipping settings with halos")
+	await _free_board(board)
 
 
 ## Plays level `n`'s stored solution with skipped replays until the session
