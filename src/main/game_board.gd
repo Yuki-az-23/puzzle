@@ -273,6 +273,13 @@ extends Control
 ##   (_log_hand_over(), only in _go_settings() and reload_params()). A
 ##   resume whose log cannot be read starts a new log with one "plan"; the
 ##   playthrough itself resumes as before.
+##   ONLY WHAT WAS AGREED TO. The resume state also says whether the player
+##   agreed to the log's sending (Detailed under PlayReport.TERMS_VERSION,
+##   after a "Yes" to the age question; "action_log_agreed") for the whole
+##   log. When the player gives that agreement in Settings during a level,
+##   the board that comes back drops what came before and starts a new log
+##   with one "plan", as for a log that cannot be read: an attempt never
+##   carries actions made before the player said yes to them.
 ##   WHAT GOES AWAY WITH THE OLD BOARD. The new board shows no hint and has
 ##   nothing armed or selected. A hint on screen is hidden first, so the log
 ##   has its "hint_close" {by: auto} before "leave" (Settings) and before
@@ -333,6 +340,8 @@ const RewindStamina := preload("res://src/systems/rewind_stamina.gd")
 const RewindEffect := preload("res://src/ui/rewind_effect.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 const ActionLog := preload("res://src/systems/action_log.gd")
+const PlayReport := preload("res://src/systems/play_report.gd")
+const SettingsScript := preload("res://src/autoload/settings_manager.gd")
 const GRID_CELL_SCENE: PackedScene = preload("res://src/grid/grid_cell.tscn")
 const HUD_SCENE: PackedScene = preload("res://src/ui/hud.tscn")
 
@@ -4810,6 +4819,9 @@ var _log_level: int = 0
 ## This board handed its log on (Settings, language, flip) or sent it (the
 ## level ended, or it was left): it adds no "leave" and emits no level_left.
 var _log_left: bool = false
+## The player agreed to the log's sending for every event in `_log` (see
+## ONLY WHAT WAS AGREED TO in the header).
+var _log_agreed: bool = false
 
 
 ## The action log of this visit to the level (tests, the debug console). Null
@@ -4895,10 +4907,14 @@ func _log_begin(resume: Dictionary, resumed: bool) -> void:
 		var number: Variant = resume.get("level_number", level_number)
 		var mine: bool = (number is int or number is float) and int(number) == level_number
 		_log = ActionLog.restore(resume.get("action_log") if mine else null) as ActionLog
-		if _log.size() == 0:
+		var agreed: bool = _log_agreed_now()
+		if _log.size() == 0 or (agreed and resume.get("action_log_agreed", false) != true):
+			# Unreadable, or made before the player agreed to its sending.
 			_log = ActionLog.new()
 			_log_add("plan")
+			_log_agreed = agreed
 		else:
+			_log_agreed = agreed
 			if not _log.language.is_empty() and _log.language != language:
 				_log_add("lang", {"code": language})
 			if not _log.form.is_empty() and _log.form != form:
@@ -4912,6 +4928,7 @@ func _log_begin(resume: Dictionary, resumed: bool) -> void:
 	else:
 		_log = ActionLog.new()
 		_log_add("plan")
+		_log_agreed = _log_agreed_now()
 	_log.language = language
 	_log.form = form
 	_log_level = level_number
@@ -4961,6 +4978,24 @@ func _log_fill(summary: Dictionary) -> void:
 func _log_save(state: Dictionary) -> void:
 	if _log != null:
 		state["action_log"] = _log.to_data()
+		state["action_log_agreed"] = _log_agreed and _log_agreed_now()
+
+
+# True while an attempt's log would be sent: Detailed under the current
+# terms, after a "Yes" to the age question (PlayTelemetry's rule; spec 15.28
+# 4.4). False without a SettingsManager.
+func _log_agreed_now() -> bool:
+	if not is_inside_tree():
+		return false
+	var manager: Node = get_tree().root.get_node_or_null(^"SettingsManager")
+	if manager == null:
+		return false
+	var share: Variant = manager.get(&"share_play_data")
+	var terms: Variant = manager.get(&"play_data_terms")
+	var age: Variant = manager.get(&"play_data_age_ok")
+	return share != null and StringName(str(share)) == PlayReport.DETAIL_DETAILED \
+		and terms is int and int(terms) >= PlayReport.TERMS_VERSION \
+		and age is int and int(age) == SettingsScript.AGE_YES
 
 
 # This board is given up for a new one, which continues the log.

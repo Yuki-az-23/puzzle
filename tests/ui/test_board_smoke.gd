@@ -105,6 +105,7 @@ const EntropyBackdrop := preload("res://src/ui/entropy_backdrop.gd")
 const BoardReflection := preload("res://src/ui/board_reflection.gd")
 const RewindStamina := preload("res://src/systems/rewind_stamina.gd")
 const ActionLog := preload("res://src/systems/action_log.gd")
+const PlayReport := preload("res://src/systems/play_report.gd")
 const WavePacer := preload("res://src/main/wave_pacer.gd")
 
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
@@ -1402,8 +1403,49 @@ func _test_resume() -> void:
 		_check(carried is Array and not (carried as Array).is_empty() and ((carried as Array)[-1] as Dictionary).get("k") == "hint_close",
 			"and the log that is handed on ends with it")
 	await _frames(1)
+	await _test_resume_after_agreement(again, score)
 	_check_no_errors("while resuming")
 	await _free_board(again)
+
+
+# A player who agrees to Detailed (terms 2, 16 and over) in Settings during a
+# level (spec 15.28 4.4): the board that comes back keeps the playthrough but
+# not the actions from before the yes; one more trip keeps the log. Only the
+# in-memory values change, nothing is saved.
+func _test_resume_after_agreement(board: Control, score: int) -> void:
+	var share: Variant = _settings.get("share_play_data")
+	var terms: Variant = _settings.get("play_data_terms")
+	var age: Variant = _settings.get("play_data_age_ok")
+	var before: Dictionary = board.call("reload_params")
+	var state: Dictionary = before.get("resume", {})
+	_check(state.get("action_log_agreed") == false and (state.get("action_log", {}) as Dictionary).get("events", []).size() > 1,
+		"a log kept while sharing was off says so in the resume state")
+	_settings.set("share_play_data", &"detailed")
+	_settings.set("play_data_terms", PlayReport.TERMS_VERSION)
+	_settings.set("play_data_age_ok", 1)
+	var agreed: Control = _make_board({"level_number": _detail, "resume": state})
+	await _frames(3)
+	var agreed_session: GameSession = _session_of(agreed)
+	_check(agreed_session != null and agreed_session.turn_index == 1 and agreed_session.score == score,
+		"after a yes to Detailed in Settings the playthrough continues")
+	_check(_kinds(_log_events(agreed)) == ["plan"],
+		"and the actions from before the yes are dropped: a new log with one plan (%s)" % [_kinds(_log_events(agreed))])
+	if agreed_session != null and not agreed_session.operators_placed().is_empty():
+		agreed.call("rotate_operator_at", agreed_session.operators_placed()[0].pos)
+	var after: Dictionary = agreed.call("reload_params")
+	var kept: Dictionary = after.get("resume", {})
+	_check(kept.get("action_log_agreed") == true, "a log begun after the yes says so in the resume state")
+	await _free_board(agreed)
+	var continued: Control = _make_board({"level_number": _detail, "resume": kept})
+	await _frames(3)
+	var kept_events: Array = (kept.get("action_log", {}) as Dictionary).get("events", [])
+	_check(_log_events(continued).size() >= 2 and _log_events(continued).size() == kept_events.size(),
+		"and the next board continues it (%s)" % [_kinds(_log_events(continued))])
+	continued.call("reload_params")  # handed on: it adds no leave and sends nothing
+	await _free_board(continued)
+	_settings.set("share_play_data", share)
+	_settings.set("play_data_terms", terms)
+	_settings.set("play_data_age_ok", age)
 
 
 func _test_mistake_markers() -> void:
