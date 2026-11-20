@@ -44,9 +44,11 @@
  *
  * Content-Security-Policy is chosen by path (contentSecurityPolicyFor):
  * only /play/ gets 'unsafe-eval' and 'wasm-unsafe-eval', which the engine
- * needs. The landing page, which keeps the sign-up token in localStorage,
- * gets a policy without them, and build-site.sh adds a <meta> policy with
- * the sha256 of its one inline script. /api/* answers get default-src 'none'.
+ * needs. The landing page gets a policy without them, and build-site.sh
+ * adds a <meta> policy with the sha256 of its one inline script. The page no
+ * longer takes sign-ups or writes the sign-up token, but an earlier
+ * sign-up's token can still be in localStorage, and the page reads it for
+ * its removal button. /api/* answers get default-src 'none'.
  *
  * The engine's .wasm (about 37 MB) is over the 25 MiB limit for one static
  * asset, so the build stores it gzipped (play/index.wasm.gz, about 9 MB) and

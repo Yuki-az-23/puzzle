@@ -1,696 +1,1717 @@
 <title>Equilibrium</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Silkscreen:wght@400;700&family=JetBrains+Mono:wght@400;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <style>
-/* Layout: one phone-width column of ink on pale grey. Pixel type for the
-   name, monospace for everything else, hairline boxes, one inverted band
-   (the sound), and a bar at the thumb that offers Play and the sign-up
-   while neither is on screen. */
+/* Look: a dark stage. Light and motion are the design: one fixed shader
+   canvas behind the page draws the tint, the aura of the active operator and
+   its reflection on the floor; a film grain and a vignette lie over all of
+   it. The face that opens the page is the sound player. Text sits on the
+   near-black ground, or on a calm dark backing where light could pass behind
+   it. Dark only. Space Grotesk for text, JetBrains Mono for labels.
+   Nothing flashes: every glow eases over 0.5 s or more. */
 :root {
-  --bg: #f0f0ee;
-  --panel: #ffffff;
-  --ink: #111111;
-  --ink-2: #444444;
-  --line-soft: #c4c4c0;
-  --warn: #a11212;
-  --band: #161616;
-  --band-panel: #202020;
-  --on-band: #f0f0ee;
-  --on-band-2: #cfcfcf;
-  --band-line: #6c6c6c;
-  --shape-1: #ffffff;
-  --shape-2: #cfcfcf;
-  --shape-3: #9a9a9a;
-  --shape-4: #6c6c6c;
-  --font-display: "Silkscreen", "JetBrains Mono", ui-monospace, monospace;
-  --font-text: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
-  --gutter-l: max(20px, env(safe-area-inset-left, 0px));
-  --gutter-r: max(20px, env(safe-area-inset-right, 0px));
-  --tap: 48px;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #121212; --panel: #1b1b1b; --ink: #ecece8; --ink-2: #b4b4ae; --line-soft: #4a4a47; --warn: #ff9d92;
-    --band: #ecece8; --band-panel: #ffffff; --on-band: #111111; --on-band-2: #444444; --band-line: #8a8a86;
-    --shape-1: #111111; --shape-2: #444444; --shape-3: #6c6c6c; --shape-4: #9a9a9a;
-    color-scheme: dark;
-  }
-}
-:root[data-theme="dark"] {
-  --bg: #121212; --panel: #1b1b1b; --ink: #ecece8; --ink-2: #b4b4ae; --line-soft: #4a4a47; --warn: #ff9d92;
-  --band: #ecece8; --band-panel: #ffffff; --on-band: #111111; --on-band-2: #444444; --band-line: #8a8a86;
-  --shape-1: #111111; --shape-2: #444444; --shape-3: #6c6c6c; --shape-4: #9a9a9a;
   color-scheme: dark;
+  --bg: #040405;
+  --ink: #f1f3f1;
+  --mute: #b8bfc3;
+  --dim: #8f979c;
+  --guilt: #6fdcea;
+  --grief: #f3b65c;
+  --order: #d6ae72;
+  --chaos: #b9a0ff;
+  --solus: #fff4e0;
+  --bad: #ffb4a6;
+  --focus: #ffffff;
+  --guilt-soft: #8be6f1;
+  --grief-soft: #f6c379;
+  --order-soft: #e0bb82;
+  --chaos-soft: #c6b2ff;
+  --kin-ink: #ffb8a2;
+  --tide-ink: #93f1d2;
+  --echo-ink: #bdc5ff;
+  --prism-ink: #ffb4da;
+  --cta-ink: #06090b;
+  --bg-rgb: 4, 4, 5;
+  --ink-rgb: 241, 243, 241;
+  --guilt-rgb: 111, 220, 234;
+  --grief-rgb: 243, 182, 92;
+  --order-rgb: 214, 174, 114;
+  --chaos-rgb: 185, 160, 255;
+  --solus-rgb: 255, 244, 224;
+  --kin-rgb: 255, 112, 72;
+  --tide-rgb: 40, 226, 170;
+  --echo-rgb: 124, 138, 255;
+  --prism-rgb: 255, 96, 176;
+  --kin-fill: radial-gradient(85% 40% at 20% 7%, #cda2ff 0%, rgba(205, 162, 255, 0) 72%), radial-gradient(80% 42% at 94% 20%, #ffd96e 0%, rgba(255, 217, 110, 0) 72%), linear-gradient(180deg, #ffb590 0%, #fb7d55 20%, #d9483a 38%, #a3262f 62%, #5e1022 100%);
+  --tide-fill: radial-gradient(85% 40% at 20% 7%, #eaffc4 0%, rgba(234, 255, 196, 0) 72%), radial-gradient(80% 42% at 94% 20%, #93daff 0%, rgba(147, 218, 255, 0) 72%), linear-gradient(180deg, #aaf6dc 0%, #4fd9ae 20%, #1f9f80 38%, #0d6b58 62%, #063f38 100%);
+  --echo-fill: radial-gradient(85% 40% at 20% 7%, #f3baff 0%, rgba(243, 186, 255, 0) 72%), radial-gradient(80% 42% at 94% 20%, #93eaff 0%, rgba(147, 234, 255, 0) 72%), linear-gradient(180deg, #ccd3ff 0%, #8f9bff 20%, #5b62e6 38%, #3b2fae 62%, #1e1466 100%);
+  --prism-fill: radial-gradient(85% 40% at 20% 7%, #a4f2ff 0%, rgba(164, 242, 255, 0) 72%), radial-gradient(80% 42% at 94% 20%, #ffe28e 0%, rgba(255, 226, 142, 0) 72%), linear-gradient(180deg, #ffc6e4 0%, #ff7fc0 20%, #e0408f 38%, #a31c6b 62%, #5a0f45 100%);
+  --font: "Space Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --gut-l: max(16px, env(safe-area-inset-left, 0px));
+  --gut-r: max(16px, env(safe-area-inset-right, 0px));
+  --tap: 44px;
 }
 * { box-sizing: border-box; }
+html { background: var(--bg); -webkit-text-size-adjust: 100%; overflow-x: hidden; }
 body {
-  background: var(--bg); color: var(--ink);
-  font-family: var(--font-text); font-size: 16px; line-height: 1.55;
-  -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent;
+  margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font); font-size: 17px; line-height: 1.5;
+  -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; overflow-x: hidden;
 }
-main { display: flex; flex-direction: column; gap: 3rem; padding-block: 1.75rem 2rem; }
-/* Every block sits in the same column; the band alone runs edge to edge. */
-.col { width: 100%; max-width: 34rem; margin-inline: auto; padding-left: var(--gutter-l); padding-right: var(--gutter-r); min-width: 0; }
-header.col, section.col, .band .col, #sections { display: flex; flex-direction: column; gap: 1rem; }
-#sections { gap: 3rem; }
-h1, h2 { margin: 0; font-family: var(--font-display); text-transform: uppercase; text-wrap: balance; }
-h1 { font-weight: 700; font-size: min(10vw, 4rem); line-height: 1; white-space: nowrap; }
-h2 { font-weight: 400; font-size: 1.375rem; line-height: 1.2; }
-p { margin: 0; }
-.eyebrow { font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; }
-.sub { font-size: 0.8125rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-2); }
-.muted { color: var(--ink-2); }
-.small { font-size: 0.875rem; }
-.frame { background: var(--panel); border: 1px solid var(--ink); padding: 1.25rem; display: flex; flex-direction: column; gap: 1.25rem; }
+h1, h2, p, ul, ol, dl, dd { margin: 0; }
+ul, ol { padding: 0; list-style: none; }
+a { color: var(--guilt-soft); text-underline-offset: 0.2em; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 4px; }
+.sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.eyebrow { font: 500 12px/1.4 var(--mono); letter-spacing: 0.22em; text-transform: uppercase; color: var(--dim); }
+.g { color: var(--guilt-soft); }
+.f { color: var(--grief-soft); }
+.o { color: var(--order-soft); }
+.c { color: var(--chaos-soft); }
 
-/* controls */
-button {
-  font: 400 1rem var(--font-text); color: var(--bg); background: var(--ink);
-  border: 1px solid var(--ink); border-radius: 0; min-height: var(--tap); padding: 0 1.25rem; cursor: pointer;
-  touch-action: manipulation;
+/* ---------- the stage: one fixed shader canvas, grain and vignette ---------- */
+/* 100lvh: the canvas keeps one size while a phone's address bar slides in
+   and out, so its drawing buffer is not made again on every scroll frame */
+#stage { position: fixed; left: 0; top: 0; width: 100%; height: 100%; height: 100lvh; z-index: 0; pointer-events: none; display: block; }
+html:not(.gl) #stage { display: none; }
+main { position: relative; }
+.grain {
+  position: fixed; inset: 0; z-index: 60; pointer-events: none; opacity: 0.42; background-size: 220px 220px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='a' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1.7 0 0 0 -.78'/%3E%3C/filter%3E%3Cfilter id='b' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' seed='5' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -2 0 0 0 .92'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23a)'/%3E%3Crect width='220' height='220' filter='url(%23b)'/%3E%3C/svg%3E");
 }
-/* a link that looks like the primary button (Play) */
-a.btn {
-  font: 700 1rem var(--font-text); color: var(--bg); background: var(--ink);
-  border: 1px solid var(--ink); min-height: var(--tap); padding: 0 1.25rem;
-  display: flex; align-items: center; justify-content: center; text-align: center; text-decoration: none;
-  touch-action: manipulation;
+.vig {
+  position: fixed; inset: 0; z-index: 59; pointer-events: none;
+  background: radial-gradient(120% 95% at 50% 45%, rgba(0, 0, 0, 0) 58%, rgba(0, 0, 0, 0.42) 100%);
 }
-a.btn:hover { text-decoration: underline; text-underline-offset: 0.2em; }
-.play { display: flex; flex-direction: column; gap: 0.5rem; }button:disabled { background: transparent; color: var(--ink-2); border-color: var(--line-soft); cursor: default; }
-button.quiet { background: transparent; color: var(--ink); }
-:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
-.stack { display: flex; flex-direction: column; gap: 0.75rem; }
-.stack button { width: 100%; }
-.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
-.seg { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--ink); }
-.seg button { background: transparent; color: var(--ink); border: 0; font-size: 0.875rem; padding: 0 0.5rem; }
-.seg button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
-.seg button:focus-visible { outline-offset: -6px; outline-color: currentColor; }
-form { display: flex; flex-direction: column; gap: 1.25rem; }
-.field { display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
-label, legend { font-size: 0.875rem; color: var(--ink-2); padding: 0; }
-/* 16px text in fields: a phone does not zoom the page when one is tapped. */
-input[type=text], select {
-  font: 400 16px var(--font-text); color: var(--ink); background: var(--panel);
-  border: 1px solid var(--ink); border-radius: 0; min-height: var(--tap); padding: 0 0.75rem; width: 100%;
-  -webkit-appearance: none; appearance: none;
-}
-.select { position: relative; }
-.select select { padding-right: 2.75rem; }
-.select::after {
-  content: ""; position: absolute; right: 1rem; top: 50%; width: 0.6rem; height: 0.6rem;
-  border-right: 2px solid var(--ink); border-bottom: 2px solid var(--ink);
-  transform: translateY(-70%) rotate(45deg); pointer-events: none;
-}
-fieldset { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.check { display: flex; align-items: center; gap: 0.75rem; min-height: var(--tap); font-size: 1rem; color: var(--ink); border-bottom: 1px solid var(--line-soft); }
-.check:last-child { border-bottom: 0; }
-.check input {
-  -webkit-appearance: none; appearance: none; flex: none; margin: 0;
-  width: 1.5rem; height: 1.5rem; border: 1px solid var(--ink); border-radius: 0; background: var(--panel);
-  display: grid; place-items: center;
-}
-.check input:checked { background: var(--ink); }
-.check input:checked::after {
-  content: ""; width: 0.4rem; height: 0.75rem; border-right: 2px solid var(--bg); border-bottom: 2px solid var(--bg);
-  transform: translateY(-12%) rotate(45deg);
-}
-#signup-status { min-height: 1.6em; font-size: 0.875rem; }
-.ok { color: var(--ink); font-weight: 700; }
-.bad { color: var(--warn); }
+section, footer { position: relative; isolation: isolate; overflow: hidden; }
+/* long text is read above the grain and the vignette, not through them */
+.text, footer { z-index: 61; }
 
-/* rings: the game's words on circles, turning very slowly */
-.rings { display: flex; flex-direction: column; gap: 0.75rem; }
-.rings svg { display: block; width: 100%; height: auto; background: var(--band); }
-.rings text { font-family: var(--font-text); fill: var(--on-band); letter-spacing: 2px; }
-.rings g { transform-origin: 300px 300px; animation: turn 240s linear infinite; }
-.rings g:nth-child(even) { animation-direction: reverse; animation-duration: 320s; }
-.rings g:nth-child(3n) { animation-duration: 420s; }
-.rings.still g { animation-play-state: paused; }
-@keyframes turn { to { transform: rotate(360deg); } }
+/* =====================================================================
+   1. THE FACE: the sound player opens the page
+   ===================================================================== */
+.hero { padding: clamp(28px, 5vw, 64px) var(--gut-r) clamp(36px, 6vw, 80px) var(--gut-l); }
+/* without the shader stage, CSS carries the two currents' light */
+.hero::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; opacity: 0.5; transition: opacity 1.6s ease;
+  background:
+    radial-gradient(46% 52% at 22% 44%, rgba(40, 160, 185, 0.22), rgba(40, 160, 185, 0) 72%),
+    radial-gradient(44% 50% at 44% 50%, rgba(215, 140, 45, 0.15), rgba(215, 140, 45, 0) 72%);
+}
+html:not(.gl) .hero::before { opacity: 0.75; }
+.hero-in {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(28px, 5vw, 80px); align-items: center; justify-items: center;
+  max-width: 1180px; margin: 0 auto;
+}
+.face-col { --fs: min(84vw, 340px); display: flex; flex-direction: column; align-items: center; min-width: 0; max-width: 100%; }
+.face { position: relative; width: var(--fs); height: var(--fs); }
+.face canvas, .face-ghost { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.face-ghost { opacity: 0.9; transition: opacity 0.6s ease; }
+.face.is-live .face-ghost { opacity: 0; }
+/* eyes: real buttons over the eyes the shader draws */
+.eye {
+  position: absolute; top: 45%; width: 18.5%; min-width: var(--tap); aspect-ratio: 1; transform: translate(-50%, -50%);
+  padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--focus); font: inherit; cursor: pointer;
+  display: grid; place-items: center; touch-action: manipulation;
+}
+.eye-l { left: 36.5%; }
+.eye-r { left: 63.5%; }
+/* asleep, each eye still shows faintly what it does; the left one shows
+   "play" until the sound is on, then "stop" */
+.eye svg { grid-area: 1 / 1; width: 40%; height: 40%; opacity: 0.5; transition: opacity 0.7s ease; }
+.eye .i-stop { opacity: 0; }
+.face.is-awake .eye svg { opacity: 0.96; }
+.face.is-awake .eye .i-play { opacity: 0; }
+.face.is-blink .eye svg { opacity: 0; }
+.eye:focus-visible { outline-offset: 3px; }
+.eye .tip {
+  position: absolute; left: 50%; bottom: calc(100% + 9px); transform: translateX(-50%);
+  padding: 5px 9px; border-radius: 999px; background: rgba(var(--bg-rgb), 0.92); color: var(--ink);
+  font: 500 11px/1 var(--mono); letter-spacing: 0.16em; text-transform: uppercase; white-space: nowrap;
+  opacity: 0; transition: opacity 0.5s ease; pointer-events: none;
+}
+.eye:hover .tip, .eye:focus-visible .tip { opacity: 1; }
+/* asleep, the left eye breathes slowly: this is where the sound starts */
+.eye-l::before {
+  content: ""; position: absolute; inset: -6%; border-radius: 50%; pointer-events: none; opacity: 0.2;
+  box-shadow: 0 0 0 1px rgba(var(--guilt-rgb), 0.6), 0 0 20px rgba(var(--guilt-rgb), 0.35);
+  animation: breathe 3.8s ease-in-out infinite; transition: opacity 0.7s ease;
+}
+.face.is-awake .eye-l::before { animation: none; opacity: 0; }
+@keyframes breathe { 0%, 100% { opacity: 0.14; } 50% { opacity: 0.72; } }
+/* mouth: the volume */
+.mouth {
+  position: absolute; left: 50%; top: 68.5%; width: 31%; min-width: 88px; height: var(--tap); transform: translate(-50%, -50%);
+  margin: 0; padding: 0; background: transparent; -webkit-appearance: none; appearance: none; cursor: pointer; --v: 40%;
+}
+.mouth::-webkit-slider-runnable-track {
+  height: 3px; border-radius: 3px;
+  background: linear-gradient(90deg, var(--guilt), var(--grief)) 0 0 / var(--v) 100% no-repeat, rgba(var(--ink-rgb), 0.24);
+}
+.mouth::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; width: 18px; height: 18px; margin-top: -7.5px; border: 0; border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff, #bcc3cf 45%, #4d5362);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.55), 0 0 12px rgba(255, 255, 255, 0.3);
+}
+.mouth::-moz-range-track { height: 3px; border-radius: 3px; background: rgba(var(--ink-rgb), 0.24); }
+.mouth::-moz-range-progress { height: 3px; border-radius: 3px; background: linear-gradient(90deg, var(--guilt), var(--grief)); }
+.mouth::-moz-range-thumb {
+  width: 18px; height: 18px; border: 0; border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff, #bcc3cf 45%, #4d5362);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.55), 0 0 12px rgba(255, 255, 255, 0.3);
+}
+.mouth:focus-visible { outline-offset: 0; border-radius: 999px; }
+/* what the player says: on a calm dark backing, the glow never reaches the words */
+.face-notes { position: relative; margin-top: calc(var(--fs) * -0.07); padding: 6px 12px; text-align: center; max-width: 100%; }
+.face-notes::before, .sec-head::before, .rule::before {
+  content: ""; position: absolute; inset: -28px -40px; z-index: -1; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(closest-side, rgba(var(--bg-rgb), 0.9), rgba(var(--bg-rgb), 0.72) 62%, rgba(var(--bg-rgb), 0));
+}
+.face-notes::before { inset: -8px -24px; }
+#rest-status { font-size: 15px; line-height: 1.5; color: var(--mute); min-height: 1.5em; }
+#rest-now { font: 400 12px/1.6 var(--mono); letter-spacing: 0.06em; color: var(--dim); min-height: 1.6em; }
+.legend {
+  margin-top: 4px; display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 16px;
+  font: 500 12px/1.6 var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--mute);
+}
+.legend b { font-weight: 500; color: var(--ink); }
 
-/* rules */
-ol.rules { list-style: none; margin: 0; padding: 0; counter-reset: r; border-top: 1px solid var(--ink); }
-ol.rules li { counter-increment: r; display: grid; grid-template-columns: 2.25rem minmax(0, 1fr); gap: 0.5rem; padding: 0.85rem 0; border-bottom: 1px solid var(--ink); }
-ol.rules li::before { content: counter(r, decimal-leading-zero); font-weight: 700; }
-/* operators: sign in a box, then the name and what it does */
-ul.ops { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.75rem; }
-ul.ops li { display: grid; grid-template-columns: 3rem minmax(0, 1fr); gap: 0.875rem; align-items: start; }
-.sign { width: 3rem; height: 3rem; border: 1px solid var(--ink); background: var(--panel); display: grid; place-items: center; font: 700 1.5rem/1 var(--font-display); }
-.ops strong { display: block; font: 700 1rem/1.3 var(--font-display); text-transform: uppercase; }
-.ops span { font-size: 0.9375rem; }
-.gauge { display: grid; grid-template-columns: 30fr 40fr 30fr; border: 1px solid var(--ink); font-size: 0.75rem; letter-spacing: 0.04em; text-align: center; }
-.gauge div { padding: 0.9rem 0.2rem; min-width: 0; }
-.gauge .mid { background: var(--ink); color: var(--bg); font-weight: 700; }
-ul.plain { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--ink); }
-ul.plain li { padding: 0.85rem 0 0.85rem 1.5rem; border-bottom: 1px solid var(--ink); position: relative; }
-dl.facts { margin: 0; border-top: 1px solid var(--ink); }
-dl.facts div { padding: 0.85rem 0; border-bottom: 1px solid var(--ink); display: flex; flex-direction: column; gap: 0.25rem; }
+.hero-copy { max-width: 520px; min-width: 0; text-align: center; }
+.hero-copy h1 {
+  font-size: clamp(46px, 8.6vw, 96px); line-height: 0.95; font-weight: 700; letter-spacing: -0.035em; padding-bottom: 0.14em;
+  color: var(--ink);
+  background: linear-gradient(180deg, #ffffff 0%, #eef2f4 46%, #a3afb9 100%); -webkit-background-clip: text; background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.sub { margin-top: 6px; font: 500 12px/1.4 var(--mono); letter-spacing: 0.2em; text-transform: uppercase; color: var(--mute); }
+.lede { margin-top: 22px; font-size: clamp(17px, 1.5vw, 19px); color: var(--mute); }
+@media (max-width: 379px) {
+  .hero-copy h1 { font-size: 12.4vw; }
+  .sub { letter-spacing: 0.14em; }
+}
+@media (min-width: 900px) {
+  .hero-in { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); min-height: min(88vh, 820px); }
+  .face-col { --fs: min(40vw, 480px); }
+  .hero-copy { text-align: left; justify-self: start; }
+}
+
+/* =====================================================================
+   2. THE FOUR OPERATORS
+   ===================================================================== */
+.ops {
+  --pw: clamp(148px, 14.5vw, 188px); --gap: clamp(36px, 6.4vw, 92px);
+  padding: clamp(64px, 8vw, 104px) var(--gut-r) clamp(36px, 5vw, 64px) var(--gut-l);
+}
+.sec-head { position: relative; z-index: 3; text-align: center; margin: 0 auto clamp(76px, 8vw, 104px); max-width: 720px; }
+.sec-head h2, .world-copy h2 { margin-top: 14px; font-size: clamp(28px, 4vw, 44px); line-height: 1.08; font-weight: 700; letter-spacing: -0.02em; }
+.pills { position: relative; display: grid; grid-template-columns: repeat(4, var(--pw)); justify-content: center; gap: var(--gap); }
+.op-kin { --c: var(--kin-rgb); --idle: rgba(196, 52, 40, 0.44); --fill: var(--kin-fill); }
+.op-tide { --c: var(--tide-rgb); --idle: rgba(16, 140, 104, 0.44); --fill: var(--tide-fill); }
+.op-echo { --c: var(--echo-rgb); --idle: rgba(66, 66, 214, 0.46); --fill: var(--echo-fill); }
+.op-prism { --c: var(--prism-rgb); --idle: rgba(196, 40, 124, 0.44); --fill: var(--prism-fill); }
+/* the pill: black glass when idle, iridescent when active */
+.pill {
+  position: relative; z-index: 1; display: block; width: var(--pw); height: calc(var(--pw) * 1.6); margin: 0; padding: 0;
+  border: 0; border-radius: 999px; overflow: hidden; font: inherit; color: #cfd4d8; cursor: pointer; touch-action: manipulation;
+  background: radial-gradient(130% 58% at 50% 112%, var(--idle), rgba(0, 0, 0, 0) 72%), #020203;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 34px 60px -34px #000;
+  transition: transform 0.8s cubic-bezier(0.2, 0.7, 0.2, 1), color 0.8s ease, box-shadow 0.8s ease;
+}
+.pill .fill { position: absolute; inset: 0; border-radius: inherit; opacity: 0; transition: opacity 0.85s ease; background: var(--fill); }
+.pill .fill::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit;
+  box-shadow: inset 0 2px 3px rgba(255, 255, 255, 0.6), inset 0 0 0 1px rgba(255, 255, 255, 0.24),
+    inset 14px 0 26px -18px rgba(255, 255, 255, 0.35), inset 0 -30px 44px -20px rgba(0, 0, 0, 0.42);
+}
+.pill.on { color: #fff; transform: scale(1.02); }
+.pill.on .fill { opacity: 1; }
+.pill > span:not(.fill), .pill > svg { position: absolute; left: 0; right: 0; text-align: center; }
+.pill .sign { top: 8.5%; font: 500 11px/1 var(--mono); letter-spacing: 0.14em; color: var(--dim); transition: color 0.8s ease; }
+.pill.on .sign { color: #0b0d10; }
+.pill .ico {
+  top: 31%; left: 32%; right: auto; width: 36%; height: auto; aspect-ratio: 1; fill: none; stroke: currentColor; stroke-width: 2.3;
+  stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 1px 5px rgba(0, 0, 0, 0.45));
+}
+.pill .name { top: 69%; font-weight: 700; font-size: calc(var(--pw) * 0.152); line-height: 1; letter-spacing: -0.02em; text-shadow: 0 1px 14px rgba(0, 0, 0, 0.4); }
+.pill .words { top: 81.5%; font: 500 11px/1 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: #9aa1a6; transition: color 0.8s ease; }
+.pill.on .words { color: rgba(255, 255, 255, 0.94); }
+/* focus makes a pill active, so its ring always sits in the brightest part
+   of that pill's light: the white ring gets a dark band under and around it */
+.pill:focus-visible {
+  outline-offset: 6px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 0 0 12px var(--bg);
+  transition: transform 0.8s cubic-bezier(0.2, 0.7, 0.2, 1), color 0.8s ease, box-shadow 0.15s ease;
+}
+/* without the shader stage, CSS carries the light of the active pill */
+html:not(.gl) .pill.on {
+  box-shadow: 0 0 5px 1px rgba(255, 255, 255, 0.9), 0 0 16px 3px rgba(var(--c), 0.9), 0 0 46px 10px rgba(var(--c), 0.5), 0 0 110px 30px rgba(var(--c), 0.26);
+}
+html:not(.gl) .pill.on:focus-visible {
+  box-shadow: 0 0 0 12px var(--bg), 0 0 16px 15px rgba(var(--c), 0.9), 0 0 46px 22px rgba(var(--c), 0.5), 0 0 110px 34px rgba(var(--c), 0.26);
+}
+html:not(.gl) .floor { background: radial-gradient(46% 46% at 50% 30%, rgba(var(--ink-rgb), 0.05), rgba(var(--ink-rgb), 0) 72%); }
+
+/* the rule of the active pill */
+.rule {
+  position: relative; z-index: 3; max-width: 560px; min-height: 6.4em; margin: clamp(44px, 4.6vw, 60px) auto 0; text-align: center;
+  transition: opacity 0.28s ease;
+}
+.rule.swap { opacity: 0; }
+.rule-name { font: 500 12px/1 var(--mono); letter-spacing: 0.2em; text-transform: uppercase; color: var(--kin-ink); transition: color 0.8s ease; }
+.ops[data-active="tide"] .rule-name { color: var(--tide-ink); }
+.ops[data-active="echo"] .rule-name { color: var(--echo-ink); }
+.ops[data-active="prism"] .rule-name { color: var(--prism-ink); }
+.rule-text { margin-top: 14px; font-size: clamp(18px, 1.9vw, 22px); line-height: 1.4; color: var(--ink); }
+/* the floor: the shader draws the reflections here */
+.floor { height: clamp(110px, 13vw, 170px); margin-top: 10px; }
+@media (max-width: 820px) {
+  .ops { --pw: min(40vw, 168px); --gap: clamp(22px, 8vw, 64px); }
+  .pills { grid-template-columns: repeat(2, var(--pw)); row-gap: 56px; }
+}
+
+/* =====================================================================
+   3. HOW IT WORKS, 5. THE TEST, 6. PRIVACY: plain text on the dark ground
+   ===================================================================== */
+.text { padding: clamp(56px, 8vw, 112px) var(--gut-r) clamp(20px, 3vw, 40px) var(--gut-l); }
+.text .sec-head { margin-bottom: clamp(28px, 4vw, 44px); }
+.text .sec-head::before { content: none; }
+.text-in { max-width: 640px; margin: 0 auto; }
+ol.rules { counter-reset: r; }
+ol.rules li, ul.plain li, dl.facts > div { padding: 15px 0; border-bottom: 1px solid rgba(var(--ink-rgb), 0.14); }
+ol.rules li:last-child, ul.plain li:last-child, dl.facts > div:last-child { border-bottom: 0; }
+ol.rules li { counter-increment: r; display: grid; grid-template-columns: 2.4rem minmax(0, 1fr); gap: 8px; }
+ol.rules li::before { content: counter(r, decimal-leading-zero); font: 500 13px/2 var(--mono); letter-spacing: 0.08em; color: var(--guilt); }
+ul.plain li { position: relative; padding-left: 2.4rem; }
+ul.plain li::before { content: ""; position: absolute; left: 0.3rem; top: 1.55rem; width: 14px; height: 2px; border-radius: 2px; background: var(--grief); }
+.gauge { margin-top: 30px; }
+.g-track { position: relative; height: 40px; }
+.g-track::before {
+  content: ""; position: absolute; left: 0; right: 0; top: 19px; height: 2px; border-radius: 2px;
+  background: linear-gradient(90deg, var(--order) 0%, var(--order) 24%, var(--guilt) 36%, var(--solus) 50%, var(--grief) 64%, var(--chaos) 76%, var(--chaos) 100%);
+}
+.g-band {
+  position: absolute; left: 30%; right: 30%; top: 11px; height: 18px; border-radius: 99px;
+  background: linear-gradient(90deg, rgba(var(--guilt-rgb), 0.22), rgba(var(--solus-rgb), 0.2), rgba(var(--grief-rgb), 0.22));
+  box-shadow: 0 0 26px rgba(var(--solus-rgb), 0.24);
+}
+.g-mark { position: absolute; left: 50%; top: 14px; width: 12px; height: 12px; margin-left: -6px; transform: rotate(45deg); background: var(--solus); box-shadow: 0 0 12px 2px rgba(var(--solus-rgb), 0.6); }
+.g-labels { display: flex; justify-content: space-between; gap: 8px; font: 500 12px/1.5 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; }
+.g-labels .e { color: var(--ink); }
+.note { margin-top: 22px; color: var(--mute); }
 dl.facts dt { font-weight: 700; }
-dl.facts dd { margin: 0; }
-ul.plain li::before { content: ""; position: absolute; left: 0.2rem; top: 1.4rem; width: 0.5rem; height: 0.5rem; background: var(--ink); }
-
-/* the band: the one inverted block, edge to edge */
-.band { background: var(--band); color: var(--on-band); padding-block: 2.25rem; }
-.band .frame { background: var(--band-panel); border-color: var(--band-line); }
-.band .muted, .band label { color: var(--on-band-2); }
-.band button { background: var(--on-band); color: var(--band); border-color: var(--on-band); }
-.band button.quiet { background: transparent; color: var(--on-band); }
-.band :focus-visible { outline-color: var(--on-band); }
-.room { height: 6.5rem; display: flex; align-items: center; justify-content: space-around; background: var(--band); border: 1px solid var(--band-line); }
-.room span { width: 2rem; height: 2rem; animation: breathe 8s ease-in-out infinite; animation-play-state: paused; }
-.room.on span { animation-play-state: running; }
-.room span:nth-child(1) { border-radius: 50%; background: var(--shape-1); }
-.room span:nth-child(2) { background: var(--shape-2); animation-delay: -2s; }
-.room span:nth-child(3) { background: var(--shape-3); clip-path: polygon(50% 0, 100% 100%, 0 100%); animation-delay: -4s; }
-.room span:nth-child(4) { background: var(--shape-4); clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); animation-delay: -6s; }
-@keyframes breathe { 0%, 100% { transform: scale(0.82); opacity: 0.6; } 50% { transform: scale(1.12); opacity: 0.95; } }
-input[type=range] { width: 100%; height: var(--tap); margin: 0; accent-color: var(--on-band); }
-#rest-now, #rest-status { font-size: 0.875rem; min-height: 1.6em; }
-footer { font-size: 0.8125rem; color: var(--ink-2); }
-footer p { border-top: 1px solid var(--ink); padding-top: 1.25rem; }
-
-/* join bar: stays at the thumb until the form is on screen */
-.joinbar {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 5;
-  background: var(--bg); border-top: 1px solid var(--ink);
-  padding: 0.75rem var(--gutter-r) calc(0.75rem + env(safe-area-inset-bottom, 0px)) var(--gutter-l);
-  transition: transform 0.2s ease, visibility 0.2s;
+dl.facts dd { margin-top: 6px; color: var(--mute); font-size: 16px; line-height: 1.55; }
+.small { margin-top: 18px; font-size: 14px; line-height: 1.55; color: var(--mute); }
+button.quiet {
+  display: inline-flex; align-items: center; min-height: var(--tap); margin-top: 8px; padding: 0 20px; border-radius: 99px;
+  border: 1px solid rgba(var(--ink-rgb), 0.55); background: rgba(var(--bg-rgb), 0.6); color: var(--ink);
+  font: 500 16px/1.2 var(--font); cursor: pointer; touch-action: manipulation; transition: border-color 0.6s ease, box-shadow 0.6s ease;
 }
-.joinbar .pair { width: 100%; max-width: calc(34rem - 40px); margin-inline: auto; grid-template-columns: 3fr 2fr; }
-.joinbar button { width: 100%; padding: 0 0.5rem; }
-.joinbar.away { transform: translateY(110%); visibility: hidden; }
-.barspace { height: calc(var(--tap) + 1.5rem); }
+button.quiet:hover { border-color: var(--guilt); box-shadow: 0 0 22px rgba(var(--guilt-rgb), 0.22); }
+button.quiet[hidden] { display: none; }
+#leave-status { margin-top: 6px; font-size: 15px; color: var(--mute); }
+#leave-status.ok { color: var(--guilt-soft); }
+#leave-status.bad { color: var(--bad); }
 
-@media (min-width: 40rem) {
-  main { gap: 4rem; padding-block: 3rem; }
-  #sections { gap: 4rem; }
-  h2 { font-size: 1.625rem; }
-  .stack.row { flex-direction: row; }
-  .stack.row button { width: auto; }
+/* =====================================================================
+   4. THE WORLD, and the way in
+   ===================================================================== */
+.world { padding: clamp(64px, 9vw, 128px) var(--gut-r) clamp(56px, 7vw, 96px) var(--gut-l); }
+.world::before {
+  content: ""; position: absolute; inset: 0; z-index: -1;
+  background:
+    radial-gradient(40% 46% at 6% 56%, rgba(168, 120, 52, 0.2), rgba(168, 120, 52, 0) 72%),
+    radial-gradient(40% 46% at 94% 56%, rgba(124, 84, 232, 0.22), rgba(124, 84, 232, 0) 72%),
+    radial-gradient(30% 34% at 50% 58%, rgba(96, 196, 210, 0.1), rgba(96, 196, 210, 0) 72%);
+}
+.world-in { max-width: 1180px; margin: 0 auto; }
+.world-copy { max-width: 600px; margin: 0 auto; text-align: center; }
+.world-copy p { margin-top: 16px; color: var(--mute); font-size: clamp(17px, 1.5vw, 19px); }
+.world-copy p.eyebrow { margin-top: 0; font-size: 12px; color: var(--dim); }
+.world-copy b { font-weight: 700; }
+.world-copy .last { color: var(--ink); font-weight: 500; }
+.world-art { position: relative; height: clamp(280px, 36vw, 420px); margin: clamp(32px, 5vw, 60px) calc(var(--gut-r) * -1) 0 calc(var(--gut-l) * -1); }
+.world-art canvas {
+  position: absolute; inset: 0; width: 100%; height: 100%; display: block;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent), linear-gradient(180deg, transparent, #000 12%, #000 88%, transparent);
+  -webkit-mask-composite: source-in;
+  mask-image: linear-gradient(90deg, transparent, #000 7%, #000 93%, transparent), linear-gradient(180deg, transparent, #000 12%, #000 88%, transparent);
+  mask-composite: intersect;
+}
+.world-art.nofx {
+  background: linear-gradient(90deg, rgba(var(--order-rgb), 0.3), rgba(var(--guilt-rgb), 0.25) 36%, rgba(var(--solus-rgb), 0.5) 50%, rgba(var(--grief-rgb), 0.25) 64%, rgba(var(--chaos-rgb), 0.3));
+  -webkit-mask-image: radial-gradient(closest-side, #000 55%, transparent); mask-image: radial-gradient(closest-side, #000 55%, transparent);
+}
+.poles { position: relative; display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; margin-top: 22px; padding-top: 20px; }
+.poles::before {
+  content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px; border-radius: 2px;
+  background: linear-gradient(90deg, var(--order) 0%, rgba(var(--order-rgb), 0.25) 26%, var(--guilt) 44%, var(--solus) 50%, var(--grief) 56%, rgba(var(--chaos-rgb), 0.25) 74%, var(--chaos) 100%);
+}
+.poles::after {
+  content: ""; position: absolute; left: 50%; top: -5px; width: 12px; height: 12px; margin-left: -6px; transform: rotate(45deg);
+  background: var(--solus); box-shadow: 0 0 12px 2px rgba(var(--solus-rgb), 0.6);
+}
+/* the lit band of the middle, around the diamond */
+.poles .p-m::before {
+  content: ""; position: absolute; left: 28%; right: 28%; top: -8px; height: 18px; border-radius: 99px; pointer-events: none;
+  background: linear-gradient(90deg, rgba(var(--guilt-rgb), 0.22), rgba(var(--solus-rgb), 0.2), rgba(var(--grief-rgb), 0.22));
+  box-shadow: 0 0 26px rgba(var(--solus-rgb), 0.26);
+}
+.poles li { font: 500 12px/1.5 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; min-width: 0; }
+.poles b { display: block; font-weight: 500; }
+.poles span { display: block; letter-spacing: 0.04em; text-transform: none; color: var(--mute); }
+.poles .p-o { text-align: left; }
+.poles .p-o b { color: var(--order-soft); }
+.poles .p-m { text-align: center; }
+.poles .p-m b { color: var(--ink); }
+.poles .p-c { text-align: right; }
+.poles .p-c b { color: var(--chaos-soft); }
+.honest { max-width: 600px; margin: clamp(32px, 4vw, 48px) auto 0; text-align: center; font-size: 15px; color: var(--mute); }
+.play { margin-top: clamp(28px, 4vw, 44px); display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; }
+.cta {
+  display: inline-flex; align-items: center; justify-content: center; gap: 12px; min-height: 56px; padding: 0 28px; border-radius: 99px;
+  font-weight: 700; font-size: 17px; color: var(--cta-ink); text-decoration: none; text-align: center;
+  background:
+    radial-gradient(120% 150% at 10% 0%, #d2f8ff 0%, rgba(210, 248, 255, 0) 56%),
+    radial-gradient(120% 170% at 100% 100%, #ffb55a 0%, rgba(255, 181, 90, 0) 60%),
+    linear-gradient(100deg, #8fe6f2, #f6e9cc 52%, #f6bd6a);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.45), inset 0 -10px 18px -10px rgba(120, 60, 0, 0.35),
+    0 0 22px rgba(var(--guilt-rgb), 0.22), 0 0 60px rgba(var(--grief-rgb), 0.16);
+  transition: box-shadow 0.7s ease, transform 0.7s ease;
+}
+.cta:hover, .cta:focus-visible {
+  transform: translateY(-1px);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.6), inset 0 -10px 18px -10px rgba(120, 60, 0, 0.35),
+    0 0 34px rgba(var(--guilt-rgb), 0.42), 0 0 90px rgba(var(--grief-rgb), 0.32);
+}
+.cta svg { flex: none; width: 18px; height: 18px; fill: none; stroke: var(--cta-ink); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.play-note { font-size: 14px; color: var(--mute); }
+
+footer { padding: clamp(40px, 6vw, 72px) var(--gut-r) calc(40px + env(safe-area-inset-bottom, 0px)) var(--gut-l); text-align: center; }
+footer p { font: 400 12px/1.6 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--dim); }
+
+@media (forced-colors: active) {
+  .hero-copy h1 { background: none; -webkit-text-fill-color: currentColor; }
+  /* the canvases may not be there to draw them: the controls show themselves */
+  .eye { border: 1px solid ButtonText; }
+  .eye svg { opacity: 1; }
+  .eye .i-stop, .face.is-awake .eye .i-play { opacity: 0; }
+  .face.is-awake .eye .i-stop { opacity: 1; }
+  .pill { border: 1px solid ButtonText; }
+  .pill.on { border: 4px solid Highlight; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .rings g, .room span { animation: none; }
-  #rings-toggle { display: none; }
-  .joinbar { transition: none; }
+  *, *::before, *::after { animation: none !important; }
+  .eye-l::before { opacity: 0.5; }
+  .pill, .cta { transition-property: color, box-shadow; }
 }
 </style>
 
+<canvas id="stage" aria-hidden="true"></canvas>
+<div class="grain" aria-hidden="true"></div>
+<div class="vig" aria-hidden="true"></div>
+
 <main>
-
-<header class="col">
-  <span class="eyebrow">Early testers wanted</span>
-  <h1><span id="title-fit">Equilibrium</span></h1>
-  <p class="sub">Quantum Equilibrium State of Notion</p>
-  <p>A turn-based logic puzzle. Place four kinds of operators on a grid, fire a pulse, and keep the board in balance. Be one of the first to play it and tell me what breaks.</p>
-  <div class="play" id="play">
-    <a class="btn play-link" href="https://equilibrium.solorpunk.com/play/" id="play-hero" aria-describedby="play-note">Play now in your browser</a>
-    <p class="small muted" id="play-note">Works best on a computer with a keyboard; phones work too. No sign-up needed to play.</p>
-  </div>
-  <div class="rings" id="rings">
-    <svg viewBox="0 0 600 600" role="img" aria-label="Rings of words turning slowly: Equilibrium, Basis, Overlord, Kin, Tide, Echo, Prism"></svg>
-    <button type="button" class="quiet" id="rings-toggle">Pause the rings</button>
-  </div>
-  <div class="field">
-    <span class="small muted" id="order-label">Read the page</span>
-    <div class="seg" role="group" aria-labelledby="order-label">
-      <button type="button" id="order-down" aria-pressed="true">Top to bottom</button>
-      <button type="button" id="order-up" aria-pressed="false">Bottom to top</button>
-    </div>
-  </div>
-</header>
-
-<div id="sections">
-<section class="col" id="join">
-  <div class="frame">
-    <h2 id="join-title" tabindex="-1">Join the test list</h2>
-    <form id="signup" novalidate>
-      <div class="field">
-        <label for="contact">How should I reach you? (email or handle)</label>
-        <input type="text" id="contact" maxlength="120" autocomplete="email" inputmode="email" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="done">
+<!-- ================= 1. THE FACE ================= -->
+<section class="hero" id="hero" aria-labelledby="title">
+  <div class="hero-in">
+    <div class="face-col">
+      <div class="face" id="face" role="group" aria-label="Sound player">
+        <svg class="face-ghost" viewBox="0 0 200 200" aria-hidden="true" focusable="false">
+          <defs>
+            <linearGradient id="ghost-rim" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8fd9ff"/><stop offset=".28" stop-color="#f1f4f8"/><stop offset=".5" stop-color="#2b303c"/><stop offset=".74" stop-color="#e9e3d8"/><stop offset="1" stop-color="#ffbf73"/></linearGradient>
+            <linearGradient id="ghost-glass" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#06101c"/><stop offset=".5" stop-color="#080a10"/><stop offset="1" stop-color="#150d06"/></linearGradient>
+          </defs>
+          <path d="M173.2 105.0C172.0 102.9 169.1 100.8 166.7 99.0C164.4 97.2 160.8 95.8 159.2 94.2C157.7 92.6 157.6 90.9 157.3 89.1C157.0 87.3 157.3 85.4 157.4 83.4C157.4 81.4 157.6 79.3 157.6 77.2C157.6 75.1 157.7 72.9 157.6 70.6C157.5 68.3 157.5 65.9 157.1 63.6C156.8 61.3 156.4 58.8 155.7 56.6C154.9 54.4 153.9 52.2 152.6 50.4C151.3 48.5 149.7 46.8 147.9 45.5C146.1 44.2 144.0 43.1 141.7 42.5C139.5 42.0 137.0 41.6 134.4 42.0C131.8 42.4 128.9 43.3 126.1 44.7C123.4 46.1 120.3 48.7 117.9 50.3C115.5 51.8 113.5 53.2 111.7 54.0C109.8 54.9 108.3 55.2 106.7 55.4C105.2 55.6 103.8 55.6 102.3 55.3C100.9 55.1 99.5 54.7 98.0 53.8C96.5 53.0 95.1 52.4 93.2 50.3C91.3 48.2 89.2 44.4 86.8 41.3C84.3 38.1 81.2 33.8 78.3 31.5C75.4 29.1 72.5 28.0 69.6 27.1C66.8 26.2 63.9 26.0 61.2 26.0C58.4 26.1 55.7 26.6 53.2 27.5C50.7 28.3 48.3 29.6 46.2 31.1C44.1 32.6 42.2 34.5 40.6 36.6C39.0 38.7 37.6 41.1 36.7 43.7C35.7 46.2 35.2 49.2 34.8 52.0C34.5 54.8 34.6 57.8 34.6 60.6C34.7 63.4 34.9 66.1 35.1 68.7C35.3 71.2 35.4 73.6 35.6 75.9C35.8 78.2 35.9 80.4 36.2 82.5C36.4 84.6 36.7 86.7 36.8 88.6C37.0 90.6 37.0 92.4 37.0 94.2C37.0 96.1 37.0 97.9 37.0 99.7C37.0 101.5 37.0 103.2 37.0 105.0C37.0 106.8 37.2 108.5 37.0 110.3C36.7 112.2 36.9 113.8 35.5 116.0C34.1 118.2 30.1 121.1 28.7 123.6C27.2 126.1 27.2 128.4 26.9 130.9C26.6 133.3 26.9 135.6 27.0 138.1C27.1 140.6 26.5 143.6 27.5 145.7C28.4 147.8 30.3 149.7 32.7 150.7C35.2 151.7 39.4 151.3 42.3 151.8C45.1 152.2 47.5 152.7 49.6 153.4C51.8 154.0 53.3 155.2 55.3 155.9C57.2 156.6 59.1 157.3 61.2 157.6C63.2 157.9 65.4 157.9 67.4 158.0C69.4 158.1 71.4 158.0 73.3 158.0C75.2 158.0 77.0 158.0 78.7 158.0C80.5 158.0 82.1 158.1 83.8 158.0C85.5 157.9 87.1 157.9 88.7 157.6C90.3 157.4 91.9 156.9 93.5 156.5C95.0 156.1 96.5 155.6 98.0 155.1C99.5 154.7 100.9 154.3 102.3 153.9C103.7 153.5 105.1 153.2 106.5 153.0C107.9 152.7 109.2 152.5 110.7 152.4C112.2 152.3 113.6 152.3 115.2 152.3C116.8 152.4 118.4 152.5 120.3 152.8C122.1 153.1 124.1 153.5 126.3 154.1C128.5 154.6 131.3 155.7 133.6 155.9C135.9 156.1 138.3 155.9 140.2 155.3C142.1 154.7 143.7 153.4 145.3 152.3C146.9 151.1 148.2 149.7 149.7 148.4C151.3 147.1 152.6 145.7 154.7 144.7C156.7 143.6 159.5 143.0 162.1 142.0C164.7 141.0 168.4 140.3 170.3 138.7C172.3 137.2 173.3 134.8 173.9 132.6C174.5 130.4 174.0 127.7 174.0 125.4C174.0 123.0 174.0 120.7 174.0 118.4C174.0 116.1 174.1 113.9 174.0 111.6C173.9 109.4 174.4 107.1 173.2 105.0Z" fill="url(#ghost-glass)" stroke="url(#ghost-rim)" stroke-width="8" stroke-linejoin="round"/>
+          <path d="M61.5 88.5q11.5 9 23 0M115.5 88.5q11.5 9 23 0" fill="none" stroke="#cfd6e2" stroke-width="2" stroke-linecap="round"/>
+          <rect x="64" y="130.8" width="72" height="12.4" rx="6.2" fill="#05070b"/>
+        </svg>
+        <canvas class="mind" id="mind" aria-hidden="true"></canvas>
+        <button id="rest-toggle" class="eye eye-l" type="button" data-on="false">
+          <svg class="i-play" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 6.6v10.8a.6.6 0 0 0 .92.5l8.3-5.4a.6.6 0 0 0 0-1L9.92 6.1A.6.6 0 0 0 9 6.6Z" fill="currentColor"/></svg>
+          <svg class="i-stop" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="7" y="7" width="10" height="10" rx="1.6" fill="currentColor"/></svg>
+          <span class="tip" id="rest-toggle-label">Listen</span>
+        </button>
+        <button id="rest-restart" class="eye eye-r" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12a7 7 0 1 1-2.4-5.3"/><path d="M19.4 4.2v4.4H15"/></svg>
+          <span class="tip">Restart</span>
+        </button>
+        <label class="sr" for="rest-volume">Volume</label>
+        <input class="mouth" id="rest-volume" type="range" min="0" max="100" step="5" value="40" aria-valuetext="40 percent">
       </div>
-      <div class="field">
-        <label for="device">Where will you play?</label>
-        <div class="select">
-          <select id="device">
-            <option value="desktop">Computer, with a keyboard</option>
-            <option value="phone">Phone or tablet, by touch</option>
-            <option value="both">Both</option>
-          </select>
-        </div>
+      <div class="face-notes">
+        <p id="rest-status" role="status">Sound is off. Press Listen, the left eye.</p>
+        <p id="rest-now">&nbsp;</p>
+        <p class="legend"><span>Left eye <b id="rest-legend">listen</b></span><span>Right eye <b>restart</b></span><span>Mouth <b>volume <span id="rest-volume-num">40</span>%</b></span></p>
       </div>
-      <fieldset>
-        <legend>I can also test (optional)</legend>
-        <label class="check"><input type="checkbox" id="t-reader"> With a screen reader</label>
-        <label class="check"><input type="checkbox" id="t-motion"> With reduced motion</label>
-        <label class="check"><input type="checkbox" id="t-colour"> With a colour-blind setting</label>
-      </fieldset>
-      <div class="stack">
-        <button type="submit" id="signup-button">Put me on the list</button>
-        <button type="button" id="signup-leave" class="quiet" hidden>Take me off the list</button>
-      </div>
-      <p id="signup-status" role="status" class="muted" tabindex="-1">Checking the list…</p>
-    </form>
-    <p class="muted small">What this stores and how to remove it: <a href="#privacy">Privacy</a>.</p>
-    <p class="muted small" id="owner-count" hidden></p>
-  </div>
-</section>
-
-<section class="col">
-  <span class="eyebrow">The rules</span>
-  <h2>How it works</h2>
-  <ol class="rules">
-    <li><span>Emitters send particles onto the grid in waves. Each particle has a kind and a number, its density, from 1 to 9.</span></li>
-    <li><span>Before each wave you place, turn, move or remove operators. You see what the next wave will send.</span></li>
-    <li><span>You fire the pulse. The whole wave resolves, step by step, and you watch it.</span></li>
-    <li><span>Particles must reach Observers. Each Observer accepts certain kinds and needs a total density.</span></li>
-    <li><span>From level 7 on, a chaos gauge moves with everything you do. To win, fill the Observers and end inside its middle band.</span></li>
-  </ol>
-  <span class="eyebrow">The four operators</span>
-  <ul class="ops">
-    <li><div class="sign" aria-hidden="true">+</div><div><strong>Kin</strong><span>Merges particles of the same kind that arrive together.</span></div></li>
-    <li><div class="sign" aria-hidden="true">-</div><div><strong>Tide</strong><span>Removes the smallest particles and refines the large ones.</span></div></li>
-    <li><div class="sign" aria-hidden="true">*</div><div><strong>Echo</strong><span>Splits a particle into two or three copies of the same kind that share its density.</span></div></li>
-    <li><div class="sign" aria-hidden="true">/</div><div><strong>Prism</strong><span>Splits a particle into pieces of density 2 or 1. Every second piece changes to the next kind.</span></div></li>
-  </ul>
-  <span class="eyebrow">The gauge</span>
-  <div class="gauge" role="img" aria-label="Chaos gauge: Basis at the low end, Equilibrium in the middle, Overlord at the high end">
-    <div>BASIS</div><div class="mid">EQUILIBRIUM</div><div>OVERLORD</div>
-  </div>
-  <p class="muted">Fall into Basis and the board is all order: you lose. Rise to Overlord and chaos rules: you lose. Hold Equilibrium to win. Operators in the right sequence form combos that multiply the score, up to 5 times. The first six levels teach the operators without the gauge.</p>
-</section>
-
-<section class="col">
-  <span class="eyebrow">The test</span>
-  <h2>What you get, what I ask</h2>
-  <ul class="plain">
-    <li>25 levels in a web browser. Nothing to install.</li>
-    <li>Keyboard, mouse or touch. Screen-reader text for every cell, button and result.</li>
-    <li>Settings for reduced motion, high contrast, colour-blind modes and larger text. The game has not yet been tested against photosensitivity guidelines: if flashing or sudden movement affects you, switch on Reduced motion before you play.</li>
-    <li>A failed level explains the pattern you missed, without giving the answer. A hint button shows the next change if you ask.</li>
-    <li>I ask for one thing: tell me where you got stuck, and anything that felt wrong to see or hear.</li>
-  </ul>
-</section>
-
-<section class="col" id="privacy">
-  <span class="eyebrow">Privacy</span>
-  <h2>What is kept, in plain words</h2>
-  <dl class="facts">
-    <div>
-      <dt>The sign-up</dt>
-      <dd id="privacy-signup">The contact you write, where you will play, the three test boxes and the date. If you choose Detailed play data in the game in this browser, your sign-up also keeps the game's random tester id, so your play data is shown with your contact. Nothing else. Only I read the list, and I use it only to tell you about test builds. This browser keeps one small key so it can take you off the list later.</dd>
     </div>
-    <div>
-      <dt>Play data</dt>
-      <dd>The game asks before it sends anything, and sends nothing until you choose. You can change your answer at any time in Settings, including Off.</dd>
-    </div>
-    <div>
-      <dt>Three levels</dt>
-      <dd>Level counts only: when a level ends, the game adds one to a tally. The tally holds the level number (1 to 25), how it ended, the stars (0 to 3), whether it was your first win of that level, the game build, and the day (UTC). "How it ended" is win, overload (too much chaos), stasis (too much order) or incomplete (the last wave ended and the goal was not met). Nothing else goes with it: no id, no time, no browser type. There is no number that ties a count to you or to this browser, so it cannot be traced back or deleted. Settings &gt; Progress &gt; Off stops it.</dd>
-      <dd>Results only: the level counts above, plus each level's result (win or which loss, stars, score, chaos at the end, particles lost), waves played, hints, rewinds, times, when you finished it, the game build, your browser type (for example "Chrome mobile"), and when that browser first and last sent data, all under a random id.</dd>
-      <dd>Detailed: the level counts and the same as Results only, plus what you placed on each wave, how many particles were collected, the chaos after each wave, and where particles were lost.</dd>
-    </div>
-    <div>
-      <dt>Who it belongs to</dt>
-      <dd>Play data is tied to a random id that the game makes, not to your name or contact. If you choose Detailed in the game and signed up in this same browser, the game links your Detailed play data to your sign-up. Results only is not linked: before it links, the game starts a new random id, so results sent earlier under Results only stay apart. After "Delete my play data", nothing new is linked until you pick Detailed again.</dd>
-    </div>
-    <div>
-      <dt>Removing it</dt>
-      <dd>In the game, Settings &gt; Progress &gt; "Delete my play data" removes everything that browser sent under its random id. Level counts carry no id, so it cannot remove them. "Take me off the list" above removes your sign-up.</dd>
-    </div>
-    <div>
-      <dt>Questions</dt>
-      <dd>Once you are on the list, answer any message I send you. I will reply, or remove what you ask.</dd>
-    </div>
-  </dl>
-  <p class="muted small">No ads and no tracking scripts. The server sees your IP address, as every website does, and uses it only to limit how often one address can send. The hosting services (Cloudflare, Railway) keep their usual short-lived request logs. This page loads its fonts from Google Fonts.</p>
-</section>
-
-<section class="band">
-  <div class="col">
-    <span class="eyebrow">The sound</span>
-    <h2>Listen first</h2>
-    <div class="frame">
-      <p class="muted">A sketch of the game's calm music, made for this page: a soft running piano line over a quiet chord, moving from C major to F major and back, with soft static that drifts through pink, white and violet noise. The shapes move only while it plays. It starts only when you ask.</p>
-      <div class="room" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
-      <div class="pair">
-        <button type="button" id="rest-toggle" data-on="false">Play</button>
-        <button type="button" id="rest-restart" class="quiet">Restart</button>
-      </div>
-      <p class="muted" id="rest-status" role="status">Sound is off.</p>
-      <p class="muted" id="rest-now">&nbsp;</p>
-      <div class="field">
-        <label for="rest-volume">Volume: <span id="rest-volume-num">40</span>%</label>
-        <input type="range" id="rest-volume" min="0" max="100" value="40" step="5">
-      </div>
+    <div class="hero-copy">
+      <h1 id="title">Equilibrium</h1>
+      <p class="sub">Quantum Equilibrium State of Notion</p>
+      <p class="lede" id="sound-line">This is the sound of the sanctuary. <span class="g">Guilt's cool current</span> and <span class="f">Grief's warm one</span> move through it. It starts only when you press.</p>
     </div>
   </div>
 </section>
 
-</div>
+<!-- ================= 2. THE FOUR OPERATORS ================= -->
+<section class="ops" id="ops" data-active="kin" aria-labelledby="ops-h">
+  <header class="sec-head" id="ops-head">
+    <p class="eyebrow">The four operators</p>
+    <h2 id="ops-h">Four ways to hold the middle</h2>
+  </header>
+  <div class="pills" role="group" aria-label="The four operators">
+    <button class="pill op-kin on" type="button" data-op="kin" aria-pressed="true" data-name="Kin" data-sign="[+]" data-rule="Merges particles of the same kind that arrive together.">
+      <span class="fill" aria-hidden="true"></span>
+      <span class="sign" aria-hidden="true">[ + ]</span>
+      <svg class="ico" viewBox="0 0 64 64" focusable="false" aria-hidden="true">
+        <path d="M11 13C13 24 19 31 25.6 35.6M32 9V32.6M53 13C51 24 45 31 38.4 35.6"/>
+        <circle cx="32" cy="42" r="9.4"/>
+        <path d="M32 38v8M28 42h8"/>
+      </svg>
+      <span class="name">Kin<span class="sr">, plus.</span></span>
+      <span class="words">merge · gather</span>
+    </button>
+    <button class="pill op-tide" type="button" data-op="tide" aria-pressed="false" data-name="Tide" data-sign="[-]" data-rule="Removes the smallest particles and refines the large ones.">
+      <span class="fill" aria-hidden="true"></span>
+      <span class="sign" aria-hidden="true">[ - ]</span>
+      <svg class="ico" viewBox="0 0 64 64" focusable="false" aria-hidden="true">
+        <path d="M8 21c6-6 10 6 16 0s10 6 16 0 10 6 16 0"/>
+        <path d="M8 33c6-6 10 6 16 0s10 6 16 0"/>
+        <path d="M8 45c6-6 10 6 16 0"/>
+        <path d="M43 45h13"/>
+      </svg>
+      <span class="name">Tide<span class="sr">, minus.</span></span>
+      <span class="words">refine · clear</span>
+    </button>
+    <button class="pill op-echo" type="button" data-op="echo" aria-pressed="false" data-name="Echo" data-sign="[*]" data-rule="Splits a particle into two or three copies of the same kind that share its density.">
+      <span class="fill" aria-hidden="true"></span>
+      <span class="sign" aria-hidden="true">[ * ]</span>
+      <svg class="ico" viewBox="0 0 64 64" focusable="false" aria-hidden="true">
+        <circle cx="23" cy="32" r="11"/>
+        <path d="M23 27v10M18.7 29.5l8.6 5M27.3 29.5l-8.6 5"/>
+        <path d="M37 22.6a11 11 0 0 1 0 18.8"/>
+        <path d="M46.5 22.6a11 11 0 0 1 0 18.8" opacity=".6"/>
+      </svg>
+      <span class="name">Echo<span class="sr">, times.</span></span>
+      <span class="words">split · copy</span>
+    </button>
+    <button class="pill op-prism" type="button" data-op="prism" aria-pressed="false" data-name="Prism" data-sign="[/]" data-rule="Splits a particle into pieces of density 2 or 1. Every second piece changes to the next kind.">
+      <span class="fill" aria-hidden="true"></span>
+      <span class="sign" aria-hidden="true">[ / ]</span>
+      <svg class="ico" viewBox="0 0 64 64" focusable="false" aria-hidden="true">
+        <path d="M31 13 50 47H12Z"/>
+        <path d="M3 37l17-5"/>
+        <path d="M42 30l19-6"/>
+        <path d="M45 38l16 3" stroke-dasharray="3.5 4.5"/>
+      </svg>
+      <span class="name">Prism<span class="sr">, divide.</span></span>
+      <span class="words">split · shift</span>
+    </button>
+  </div>
+  <div class="rule" id="rule" aria-live="polite">
+    <p class="rule-name"><span id="rule-name">Kin</span> <span id="rule-sign">[+]</span></p>
+    <p class="rule-text" id="rule-text">Merges particles of the same kind that arrive together.</p>
+  </div>
+  <div class="floor" id="floor" aria-hidden="true"></div>
+</section>
 
-<footer class="col">
-  <p>Made in Godot 4. The current build uses these names: the title Equilibrium, the operators Kin, Tide, Echo and Prism, and the endings Basis and Overlord.</p>
-  <div class="barspace" id="barspace" aria-hidden="true"></div>
-</footer>
+<!-- ================= 3. HOW IT WORKS ================= -->
+<section class="text" id="how" aria-labelledby="how-h">
+  <div class="text-in">
+    <header class="sec-head">
+      <p class="eyebrow">The rules</p>
+      <h2 id="how-h">How it works</h2>
+    </header>
+    <ol class="rules">
+      <li><span>Emitters send particles onto the grid in waves. Each has a kind and a density, 1 to 9.</span></li>
+      <li><span>Before each wave you place, turn, move or remove operators. You see what comes next.</span></li>
+      <li><span>You fire the pulse. The wave resolves step by step.</span></li>
+      <li><span>Particles must reach Observers. Each Observer takes certain kinds and needs a total density.</span></li>
+      <li><span>From level 7 a chaos gauge moves with every choice. Fill the Observers and end in its middle band.</span></li>
+    </ol>
+    <div class="gauge" role="img" aria-label="Chaos gauge: Basis at the low end, Equilibrium in the middle, Overlord at the high end">
+      <div class="g-track"><i class="g-band"></i><i class="g-mark"></i></div>
+      <div class="g-labels" aria-hidden="true"><span class="o">Basis</span><span class="e">Equilibrium</span><span class="c">Overlord</span></div>
+    </div>
+    <p class="note" id="gauge-note">Basis is all order: you lose. Overlord is all chaos: you lose. Hold Equilibrium to win. Operators in the right order form combos. Combos multiply the score, up to 5 times. The first six levels have no gauge.</p>
+  </div>
+</section>
 
+<!-- ================= 4. THE WORLD ================= -->
+<section class="world" id="world" aria-labelledby="world-h">
+  <div class="world-in">
+    <div class="world-copy" id="world-copy">
+      <p class="eyebrow">The world</p>
+      <h2 id="world-h">A sanctuary, behind closed eyes.</h2>
+      <p>Two currents move through it: <b class="g">Guilt</b>, cool and still. <b class="f">Grief</b>, warm and flowing.</p>
+      <p>Outside, weather. <b class="o">Frost</b> settles. A <b class="c">storm</b> passes.</p>
+      <p class="last">You hold the middle.</p>
+    </div>
+    <div class="world-art" id="world-art" role="img" aria-label="A field of light. Frost, a rigid bronze lattice, settles in from the left. A storm of jagged violet strokes passes on the right. Between them Guilt's blue current runs down and Grief's amber current runs up, and they meet around a small bright light, the Solus.">
+      <canvas aria-hidden="true"></canvas>
+    </div>
+    <ul class="poles">
+      <li class="p-o"><b>Frost</b><span>everything stops still</span></li>
+      <li class="p-m"><b>The middle</b><span>Guilt and Grief</span></li>
+      <li class="p-c"><b>Storm</b><span>everything breaks apart</span></li>
+    </ul>
+    <p class="honest" id="world-honest">This is the story behind the game. The current build does not tell it yet.</p>
+    <div class="play" id="play">
+      <a class="cta play-link" id="play-world" href="https://equilibrium.solorpunk.com/play/" aria-describedby="play-note">Play now in your browser
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+      </a>
+      <p class="play-note" id="play-note">Best on a computer with a keyboard. Phones work too.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 5. THE TEST ================= -->
+<section class="text" id="test" aria-labelledby="test-h">
+  <div class="text-in">
+    <header class="sec-head">
+      <p class="eyebrow">The test</p>
+      <h2 id="test-h">What you get, what I ask</h2>
+    </header>
+    <ul class="plain" id="test-lines">
+      <li>25 levels in your browser. Nothing to install.</li>
+      <li>Keyboard, mouse or touch. Works with a screen reader.</li>
+      <li>Reduced motion, high contrast, colour-blind modes, larger text.</li>
+      <li>Not yet tested for photosensitivity. If flashing affects you, turn on Reduced motion first.</li>
+      <li>One ask: tell me where you got stuck.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ================= 6. PRIVACY ================= -->
+<section class="text" id="privacy" aria-labelledby="privacy-h">
+  <div class="text-in">
+    <header class="sec-head">
+      <p class="eyebrow">Privacy</p>
+      <h2 id="privacy-h">What is kept, in plain words</h2>
+    </header>
+    <dl class="facts">
+      <div>
+        <dt>The test list</dt>
+        <dd>This page no longer takes sign-ups. If you signed up before, the button "Take me off the test list" shows here, in the browser you signed up with, and removes your sign-up.</dd>
+        <dd>
+          <button type="button" class="quiet" id="leave-list" hidden>Take me off the test list</button>
+          <p id="leave-status" role="status" tabindex="-1"></p>
+        </dd>
+        <dd id="leave-other">If the button is not here, answer any message I send you. I will reply, or remove what you ask.</dd>
+        <dd id="list-keeps">Until you leave, the list keeps what you wrote when you signed up: the contact, where you said you would play, the three test boxes and the date. If you choose Detailed play data in the game in the browser you signed up with, your sign-up also keeps the game's random tester id, so your play data is shown with your contact. Nothing else. Only I read the list, and I use it only to tell you about test builds.</dd>
+      </div>
+      <div>
+        <dt>Play data</dt>
+        <dd>The game asks before it sends anything, and sends nothing until you choose. You can change your answer at any time in Settings, including Off.</dd>
+      </div>
+      <div>
+        <dt>Three levels</dt>
+        <dd>Level counts only: when a level ends, the game adds one to a tally. The tally holds the level number (1 to 25), how it ended, the stars (0 to 3), whether it was your first win of that level, the game build, and the day (UTC). "How it ended" is win, overload (too much chaos), stasis (too much order) or incomplete (the last wave ended and the goal was not met). Nothing else goes with it: no id, no time, no browser type. There is no number that ties a count to you or to this browser, so it cannot be traced back or deleted. Settings &gt; Progress &gt; Off stops it.</dd>
+        <dd>Results only: the level counts above, plus each level's result (win or which loss, stars, score, chaos at the end, particles lost), waves played, hints, rewinds, times, when you finished it, the game build, your browser type (for example "Chrome mobile"), and when that browser first and last sent data, all under a random id.</dd>
+        <dd>Detailed: the level counts and the same as Results only, plus what you placed on each wave, how many particles were collected, the chaos after each wave, and where particles were lost.</dd>
+      </div>
+      <div>
+        <dt>Who it belongs to</dt>
+        <dd>Play data is tied to a random id that the game makes, not to your name or contact. If you choose Detailed in the game and signed up in this same browser, the game links your Detailed play data to your sign-up. Results only is not linked: before it links, the game starts a new random id, so results sent earlier under Results only stay apart. After "Delete my play data", nothing new is linked until you pick Detailed again.</dd>
+      </div>
+      <div>
+        <dt>Removing it</dt>
+        <dd>In the game, Settings &gt; Progress &gt; "Delete my play data" removes everything that browser sent under its random id. Level counts carry no id, so it cannot remove them.</dd>
+      </div>
+    </dl>
+    <p class="small">No ads and no tracking scripts. The server sees your IP address, as every website does, and uses it only to limit how often one address can send. The hosting services (Cloudflare, Railway) keep their usual short-lived request logs. This page loads its fonts from Google Fonts.</p>
+  </div>
+</section>
 </main>
 
-<div class="joinbar" id="joinbar">
-  <div class="pair">
-    <a class="btn play-link" href="https://equilibrium.solorpunk.com/play/">Play now</a>
-    <button type="button" class="quiet" id="joinbar-button">Sign up</button>
-  </div>
-</div>
+<footer>
+  <p>Made in Godot 4</p>
+</footer>
 
 <script>
 (function () {
-  // ---- The name fills the column exactly, at any phone width. ----
-  var titleFit = document.getElementById("title-fit"), title = titleFit.parentNode;
-  function fitTitle() {
-    title.style.fontSize = "";
-    var have = title.clientWidth, need = titleFit.getBoundingClientRect().width;
-    if (!have || !need) { return; }
-    var px = parseFloat(getComputedStyle(title).fontSize) * have / need;
-    title.style.fontSize = Math.floor(Math.min(px, 72) * 10) / 10 + "px";
-  }
-  titleFit.style.display = "inline-block";
-  fitTitle();
-  window.addEventListener("resize", fitTitle);
-  if (document.fonts && document.fonts.ready) { document.fonts.ready.then(fitTitle); }
+  "use strict";
+  var doc = document, win = window, root = doc.documentElement;
+  var TAU = Math.PI * 2;
+  function byId(id) { return doc.getElementById(id); }
+  var mqReduce = win.matchMedia ? win.matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
 
-  // ---- Where the game lives. Decided by the origin, not by window.claude:
-  // on the site (or a local `wrangler dev`) the game and the API are this
-  // origin. Anywhere else (the claude.ai copy, a saved file) the Play links
-  // keep their absolute href to the site and open in a new tab, because a
-  // sandboxed frame cannot navigate away and the game refuses to be framed. ----
+  // ---- Where the game lives. Decided by the origin: on the site (or a local
+  // `wrangler dev`) the game and the API are this origin. Anywhere else (a
+  // saved file, a copy in a frame) the Play link keeps its absolute href to
+  // the site and opens in a new tab, because a sandboxed frame cannot
+  // navigate away and the game refuses to be framed. ----
   var host = location.hostname;
   var onSite = host === "equilibrium.solorpunk.com" || host === "localhost" || host === "127.0.0.1";
-  var inClaude = !onSite && !!(window.claude && window.claude.use);
-  Array.prototype.forEach.call(document.querySelectorAll("a.play-link"), function (a) {
+  Array.prototype.forEach.call(doc.querySelectorAll("a.play-link"), function (a) {
     if (onSite) { a.setAttribute("href", "/play/"); return; }
     a.target = "_blank";
     a.rel = "noopener";
     // Spoken, not shown; the label starts with the visible words (voice control).
-    a.setAttribute("aria-label", a.textContent + " (opens in a new tab)");
+    a.setAttribute("aria-label", a.textContent.replace(/\s+/g, " ").trim() + " (opens in a new tab)");
   });
 
-  // ---- Bar: Play and the sign-up, hidden while the hero's Play button or
-  // the form is on screen. ----
-  var bar = document.getElementById("joinbar"), barSpace = document.getElementById("barspace");
-  var joinSection = document.getElementById("join"), joinTitle = document.getElementById("join-title");
-  var heroPlay = document.getElementById("play");
-  var calm = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  var seen = { play: false, join: false };
-  function barAway() { bar.classList.toggle("away", seen.play || seen.join); }
-  document.getElementById("joinbar-button").addEventListener("click", function () {
-    joinSection.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
-    try { joinTitle.focus({ preventScroll: true }); } catch (e) { joinTitle.focus(); }
-  });
-  if ("IntersectionObserver" in window) {
-    var watch = new IntersectionObserver(function (entries) {
-      entries.forEach(function (entry) { seen[entry.target === heroPlay ? "play" : "join"] = entry.isIntersecting; });
-      barAway();
-    }, { threshold: 0.15 });
-    watch.observe(heroPlay);
-    watch.observe(joinSection);
-  }
-
-  // ---- Section order: top to bottom, or the same sections bottom to top. ----
-  var holder = document.getElementById("sections");
-  var down = document.getElementById("order-down"), up = document.getElementById("order-up");
-  var reversed = false;
-  function setOrder(wantReversed, remember) {
-    if (wantReversed !== reversed) {
-      Array.prototype.slice.call(holder.children).reverse().forEach(function (el) { holder.appendChild(el); });
-      reversed = wantReversed;
-    }
-    down.setAttribute("aria-pressed", String(!reversed));
-    up.setAttribute("aria-pressed", String(reversed));
-    if (remember) { try { localStorage.setItem("order", reversed ? "up" : "down"); } catch (e) { /* not kept */ } }
-  }
-  down.addEventListener("click", function () { setOrder(false, true); });
-  up.addEventListener("click", function () { setOrder(true, true); });
-  try { if (localStorage.getItem("order") === "up") { setOrder(true, false); } } catch (e) { /* default order */ }
-
-  // ---- The rings (Mono look): the game's words set on circles. ----
-  var ringsBox = document.getElementById("rings"), ringsSvg = ringsBox.querySelector("svg");
-  var ringsToggle = document.getElementById("rings-toggle");
-  var NS = "http://www.w3.org/2000/svg";
-  var PHRASES = ["EQUILIBRIUM", "BASIS  OVERLORD", "KIN  TIDE  ECHO  PRISM", "THE QUANTUM EQUILIBRIUM STATE OF NOTION"];
-  for (var ring = 0; ring < 8; ring += 1) {
-    var r = 36 + ring * 35, size = 9 + ring * 0.9, phrase = PHRASES[ring % PHRASES.length] + "   ";
-    var repeat = Math.max(1, Math.floor((2 * Math.PI * r) / (phrase.length * (size * 0.6 + 2))));
-    var g = document.createElementNS(NS, "g"), path = document.createElementNS(NS, "path");
-    var text = document.createElementNS(NS, "text"), tp = document.createElementNS(NS, "textPath");
-    path.setAttribute("id", "ring-" + ring);
-    path.setAttribute("fill", "none");
-    path.setAttribute("d", "M 300 " + (300 - r) + " a " + r + " " + r + " 0 1 1 -0.01 0");
-    text.setAttribute("font-size", String(size));
-    tp.setAttribute("href", "#ring-" + ring);
-    tp.textContent = new Array(repeat + 1).join(phrase);
-    text.appendChild(tp); g.appendChild(path); g.appendChild(text); ringsSvg.appendChild(g);
-  }
-  ringsToggle.addEventListener("click", function () {
-    var still = ringsBox.classList.toggle("still");
-    ringsToggle.textContent = still ? "Turn the rings" : "Pause the rings";
-  });
-
-  // ---- Sign-up. Two paths, and a closed form anywhere else:
-  // - On the site (onSite): POST /api/signup, which answers 201
-  //   {token} for a new contact or 200 {already: true}. The token is kept in
-  //   localStorage "equilibrium.signup_token" (the game reads the same key to
-  //   link play data); DELETE /api/signup {token} takes the person off.
-  // - Inside claude.ai: the artifact database, one document per person,
-  //   signups/<their id>. ----
-  var form = document.getElementById("signup");
-  var submit = document.getElementById("signup-button");
-  var leave = document.getElementById("signup-leave");
-  var note = document.getElementById("signup-status");
-  var ownerCount = document.getElementById("owner-count");
-  var fields = {
-    contact: document.getElementById("contact"),
-    device: document.getElementById("device"),
-    reader: document.getElementById("t-reader"),
-    motion: document.getElementById("t-motion"),
-    colour: document.getElementById("t-colour")
-  };
-  var mine = null, busy = false;
-  var onSaved = null, onSaveFailed = null;
-  function say(text, kind) { note.textContent = text; note.className = kind || "muted"; }
-  function closed(text) { submit.disabled = true; say(text, "bad"); }
-  function showListed(data) {
-    fields.contact.value = String(data.contact || "");
-    fields.device.value = String(data.device || "desktop");
-    fields.reader.checked = !!data.reader; fields.motion.checked = !!data.motion; fields.colour.checked = !!data.colour;
-    submit.textContent = "Update my entry";
-    leave.hidden = false;
-    say("You are on the list.", "ok");
-  }
-  function showOpen() {
-    submit.textContent = "Put me on the list";
-    leave.hidden = true;
-    say("The list is open.");
-  }
-  var giveUp = setTimeout(function () {
-    if (!mine) { closed("Sign-up is not available in this view. Open the page signed in to claude.ai, or ask the owner for access."); }
-  }, 10000);
-  form.addEventListener("submit", function (e) {
-    e.preventDefault();
-    if (!mine || busy) { return; }
-    busy = true; submit.disabled = true; say("Saving…");
-    mine.set({
-      contact: fields.contact.value.trim().slice(0, 120),
-      device: fields.device.value,
-      reader: fields.reader.checked, motion: fields.motion.checked, colour: fields.colour.checked,
-      at: new Date().toISOString()
-    }).then(function () {
-      if (onSaved) { onSaved(); return; }
-      submit.textContent = "Update my entry"; leave.hidden = false;
-      say("Saved. You are on the list.", "ok");
-    }).catch(function (err) {
-      if (onSaveFailed) { onSaveFailed(err); return; }
-      say("Could not save. You may have view-only access: ask the owner to let you contribute.", "bad");
-    }).then(function () { busy = false; submit.disabled = false; });
-  });
-  leave.addEventListener("click", function () {
-    if (!mine || busy) { return; }
-    busy = true; say("Removing…");
-    mine.delete().then(function () {
-      if (!onSaved) { showOpen(); }
-      say("Removed. You are off the list.");
-    })
-      .catch(function (err) {
-        // The site path's errors are written for people; the artifact
-        // database's are not.
-        say(onSaveFailed && err && err.message ? err.message : "Could not remove your entry. Try again.", "bad");
-      })
-      .then(function () { busy = false; });
-  });
-  var api = inClaude ? window.claude : null;
-  if (onSite) {
-    clearTimeout(giveUp);
-    siteSignup();
-  } else if (!api) {
-    clearTimeout(giveUp);
-    closed("Sign-up works on the published page: equilibrium.solorpunk.com");
-  } else {
-    document.getElementById("privacy-signup").textContent =
-      "The contact you write, where you will play, the three test boxes and the date. In this copy of the page the list is stored with the page, and only its owner and editors can read it.";
-    Promise.all([api.use("db"), api.use("user")]).then(function (got) {
-      var db = got[0], user = got[1];
-      if (!db || !user) { throw new Error("absent"); }
-      return user.id().then(function (id) {
-        if (!id) { throw new Error("no id"); }
-        mine = db.collection("signups").doc(String(id));
-        return mine.get().then(function (snap) {
-          clearTimeout(giveUp);
-          if (snap.exists) { showListed(snap.data() || {}); } else { showOpen(); }
-          return user.canEdit();
-        }).then(function (canEdit) {
-          if (!canEdit) { return; }
-          return db.collection("signups").get().then(function (all) {
-            ownerCount.hidden = false;
-            ownerCount.textContent = "Only you and editors see this: " + all.size + (all.size === 1 ? " person is" : " people are") + " on the list.";
-          });
-        });
-      });
-    }).catch(function () {
-      clearTimeout(giveUp);
-      if (!mine) { closed("Sign-up is not available in this view. Open the page signed in to claude.ai, or ask the owner for access."); }
-    });
-  }
-
-  // The site path. It shares submit and leave with the artifact path through
-  // `mine`, an object with the same set() and delete() calls.
-  function siteSignup() {
+  // ---- The test list is closed. People who signed up before were promised a
+  // way off it: their browser kept one key, localStorage
+  // "equilibrium.signup_token" (the game reads the same key to link play
+  // data), and DELETE /api/signup {token} removes the sign-up. The button is
+  // shown only on the site and only when that key exists. ----
+  (function () {
     var TOKEN_KEY = "equilibrium.signup_token";
+    var leave = byId("leave-list"), note = byId("leave-status"), busy = false;
+    if (!leave || !note) { return; }
     function readToken() { try { return localStorage.getItem(TOKEN_KEY) || ""; } catch (e) { return ""; } }
-    function keepToken(token) { try { localStorage.setItem(TOKEN_KEY, token); return true; } catch (e) { return false; } }
     function dropToken() { try { localStorage.removeItem(TOKEN_KEY); } catch (e) { /* nothing kept */ } }
+    function say(text, kind) { note.textContent = text; note.className = kind || ""; }
     function send(method, body) {
       return fetch("/api/signup", {
         method: method,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
         credentials: "same-origin"
-      }).then(function (res) {
-        return res.text().then(function (text) {
-          var data = {};
-          try { data = text ? JSON.parse(text) : {}; } catch (e) { data = {}; }
-          return { status: res.status, data: data };
-        });
-      });
+      }).then(function (res) { return { status: res.status }; });
     }
     // status 0 means the request never got an answer (no network).
-    function failText(status, leaving) {
-      if (status === 0) {
-        return "Could not reach the list. Check your connection and try again.";
-      }
-      if (status >= 500) {
-        return leaving
-          ? "The list is not reachable right now. You are still on it; try again later."
-          : "The list is not reachable right now. Your details were not saved; try again later.";
-      }
+    function failText(status) {
+      if (status === 0) { return "Could not reach the list. Check your connection and try again."; }
+      if (status >= 500) { return "The list is not reachable right now. You are still on it; try again later."; }
       if (status === 429) { return "Too many tries from here. Wait a minute and try again."; }
-      if (status === 400 || status === 413) {
-        return leaving
-          ? "This browser's key was not accepted. To leave, answer any message I send you."
-          : "Check what you wrote: the contact needs 1 to 120 characters.";
-      }
-      return leaving ? "Could not remove your entry. Try again." : "Could not save. Try again.";
+      if (status === 400 || status === 413) { return "This browser's key was not accepted. To leave, answer any message I send you."; }
+      return "Could not remove your entry. Try again.";
     }
-    // Focus follows the button that replaces the one the person used, so a
-    // keyboard or screen-reader user is not sent back to the top of the page.
-    // Not on page load (moveFocus false): the page never takes focus by itself.
-    function focusWasHere() {
-      var active = document.activeElement;
-      return !active || active === document.body || form.contains(active);
-    }
-    function setFieldsDisabled(off) {
-      Object.keys(fields).forEach(function (name) { fields[name].disabled = off; });
-    }
-    function listedHere(moveFocus) {
-      var refocus = moveFocus && focusWasHere();
-      submit.hidden = true;
-      setFieldsDisabled(true);
-      leave.hidden = false;
-      say("You're on the list.", "ok");
-      if (refocus) { leave.focus(); }
-    }
-    function openHere(moveFocus) {
-      var refocus = moveFocus && focusWasHere();
-      setFieldsDisabled(false);
-      submit.hidden = false;
-      submit.textContent = "Put me on the list";
+    // The button goes away once it has worked; focus moves to the line that
+    // says so, so a keyboard or screen-reader user is not dropped at the top.
+    function gone(text, kind) {
+      var hadFocus = doc.activeElement === leave;
       leave.hidden = true;
-      if (refocus) { submit.focus(); }
+      say(text, kind || "ok");
+      if (hadFocus) { note.focus(); }
     }
-    mine = {
-      set: function (entry) {
-        // One sign-up per browser: a second one would replace the kept key,
-        // and the first could never be removed from here.
-        if (readToken()) {
-          listedHere(true);
-          return Promise.reject(new Error("You are already on the list from this browser."));
-        }
-        if (!entry.contact) {
-          fields.contact.focus();
-          return Promise.reject(new Error("Write an email or a handle first."));
-        }
-        return send("POST", {
-          contact: entry.contact, device: entry.device,
-          reader: entry.reader, motion: entry.motion, colour: entry.colour
-        }).then(function (got) {
-          if (got.status === 201 && got.data && typeof got.data.token === "string") {
-            var kept = keepToken(got.data.token);
-            listedHere(true);
-            if (!kept) {
-              // No key, so no way to leave from here: do not offer it.
-              var hadFocus = document.activeElement === leave;
-              leave.hidden = true;
-              say("You're on the list, but this browser could not keep the key to remove you later. To leave, answer any message I send you.", "ok");
-              if (hadFocus) { note.focus(); }
-            }
-            return;
-          }
-          if (got.status === 200 && got.data && got.data.already) {
-            throw new Error("That contact is already on the list. To leave it, use the browser you signed up with, or answer any message I send you.");
-          }
-          throw new Error(failText(got.status));
-        }, function () { throw new Error(failText(0)); });
-      },
-      delete: function () {
-        var token = readToken();
-        if (!token) {
-          openHere(true);
-          return Promise.reject(new Error("This browser has no key to remove you. To leave, answer any message I send you."));
-        }
-        return send("DELETE", { token: token }).then(function (got) {
-          if ((got.status >= 200 && got.status < 300) || got.status === 404) { dropToken(); openHere(true); return; }
-          throw new Error(failText(got.status, true));
-        }, function () { throw new Error(failText(0, true)); });
+    function failed() { say(failText(0), "bad"); }
+    if (onSite && readToken()) { leave.hidden = false; }
+    leave.addEventListener("click", function () {
+      if (busy) { return; }
+      var token = readToken();
+      // The key can go between page load and this press (cleared in another
+      // tab). A missing key does not mean the sign-up is gone.
+      if (!token) { gone("This browser has no key to remove you. To leave, answer any message I send you.", "bad"); return; }
+      busy = true;
+      say("Removing…");
+      try {
+        send("DELETE", { token: token }).then(function (got) {
+          if ((got.status >= 200 && got.status < 300) || got.status === 404) { dropToken(); gone("Removed. You are off the list."); return; }
+          say(failText(got.status), "bad");
+        }, failed).then(function () { busy = false; });
+      } catch (e) { busy = false; failed(); }
+    });
+  })();
+
+  /* =====================================================================
+     GLSL
+     ===================================================================== */
+  var PREC = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+`;
+
+  var LIB = `
+float hash11(float p){ p = fract(p*.1031); p *= p+33.33; p *= p+p; return fract(p); }
+float hash21(vec2 p){ vec3 p3 = fract(vec3(p.xyx)*.1031); p3 += dot(p3, p3.yzx+33.33); return fract((p3.x+p3.y)*p3.z); }
+vec2 hash22(vec2 p){ vec3 p3 = fract(vec3(p.xyx)*vec3(.1031,.1030,.0973)); p3 += dot(p3, p3.yzx+33.33); return fract((p3.xx+p3.yz)*p3.zy); }
+float vnoise(vec2 p){
+  vec2 i = floor(p); vec2 f = fract(p); f = f*f*(3.-2.*f);
+  return mix(mix(hash21(i), hash21(i+vec2(1.,0.)), f.x), mix(hash21(i+vec2(0.,1.)), hash21(i+vec2(1.,1.)), f.x), f.y);
+}
+float sdRBox(vec2 p, vec2 b, float r){ vec2 q = abs(p)-b+r; return length(max(q,0.)) + min(max(q.x,q.y),0.) - r; }
+`;
+
+  /* A layer of short dashes on a jittered grid. Each dash drifts along the
+     flow and fades in and out, so a frozen time is a still picture. Needs
+     fieldMask() and fieldFlow() defined before it. */
+  var DASH = `
+float dashLayer(vec2 p, float sc, float tm, float len, float wid, float kind, float px){
+  vec2 g = p*sc; vec2 id = floor(g);
+  float aa = px*sc;
+  float w = max(wid, .55*aa);
+  float acc = 0.;
+  for(int j=-1;j<=1;j++){
+    for(int i=-1;i<=1;i++){
+      vec2 c = id + vec2(float(i), float(j));
+      vec2 h = hash22(c + kind*37.3);
+      vec2 ctr = c + .5 + (h-.5)*.6;
+      vec2 wp = ctr/sc;
+      float m = fieldMask(wp, kind);
+      if(m > .01){
+        vec2 dir = fieldFlow(wp, kind);
+        float ph = fract(h.x*9.7 + tm*(.5+.8*h.y));
+        ctr += dir*(ph-.5)*.6;
+        float fade = sin(ph*3.14159);
+        vec2 q = g - ctr;
+        float al = dot(q, dir);
+        float pe = dot(q, vec2(-dir.y, dir.x));
+        float L = len*(.35+.65*h.y)*(.5+.5*m);
+        float dd = length(vec2(max(abs(al)-L, 0.), pe));
+        acc = max(acc, (1.-smoothstep(w-aa, w+aa, dd))*fade*m);
       }
-    };
-    // Submit and leave call these through `mine` and say the outcome.
-    onSaved = function () { /* listedHere() already said it */ };
-    onSaveFailed = function (err) { say(err && err.message ? err.message : failText(0), "bad"); };
-    if (readToken()) { listedHere(false); } else { openHere(false); say("The list is open."); }
+    }
+  }
+  return acc;
+}
+`;
+
+  /* ---------------- the stage: tint, floor, auras, grain ---------------- */
+  var STAGE_FS = PREC + `
+uniform vec2 uRes;
+uniform float uTime;
+uniform float uGrain;
+uniform vec4 uPill[4];
+uniform float uAct[4];
+uniform float uRefW[4];
+uniform vec4 uCalm[2];
+uniform float uFloor;
+uniform vec4 uFace;
+uniform vec3 uBands;
+` + LIB + `
+float sdPill(vec2 p, float a){ p = abs(p); return length(vec2(p.x, max(p.y-(1.-a), 0.))) - a; }
+
+vec3 tintOf(int i, vec2 p){
+  if(i==0) return vec3(1.,.47,.22);
+  if(i==1) return vec3(.06,.86,.62);
+  if(i==2) return vec3(.42,.47,1.);
+  return mix(vec3(1.,.36,.68), vec3(.26,.80,1.), smoothstep(-.4, 1.9, -p.x));
+}
+
+/* KIN [+]  merge, gather: drops and streams pulled together into the pill */
+vec3 auraKin(vec2 p, float a, float t){
+  float d = sdPill(p, a);
+  if(d > 2.8 || d < -.12) return vec3(0.);
+  float dd = max(d, 0.);
+  float fade = 1.-smoothstep(1.5, 2.7, dd);
+  vec3 gold = vec3(1.,.52,.22);
+  vec3 hot = vec3(1.,.90,.72);
+  float ang = atan(p.y, p.x);
+  vec2 cs = vec2(cos(ang), sin(ang));
+  float r1 = vnoise(cs*3.6 + vec2(t*.06, 0.));
+  float r2 = vnoise(cs*11. + vec2(0., -t*.09));
+  float rays = r1*r1*r1*1.5 + r2*r2*r2*r2*1.2;
+  vec3 col = hot*exp(-dd*26.)*1.1 + gold*exp(-dd*4.2)*.5;
+  col += gold*rays*exp(-dd*1.3)*.6*fade;
+  float fr = vnoise(cs*16. + vec2(t*.3, -t*.2));
+  float fr2 = vnoise(cs*41. + vec2(-t*.4, t*.25));
+  col += mix(gold, hot, .45)*exp(-dd*(7.+20.*fr))*.55 + hot*exp(-dd*(14.+40.*fr2))*.35;
+  float sa = ang + .45*dd;
+  float rad = length(p) + .15;
+  float acc = 0.;
+  for(int k=0;k<2;k++){
+    float fk = float(k);
+    float N = 22. + fk*16.;
+    float cu = fract(sa/6.28318 + .5 + fk*.37)*N;
+    float ci = floor(cu);
+    float cf = fract(cu) - .5;
+    float h = hash11(ci + fk*57.);
+    float h2 = hash11(ci*1.73 + 9.1 + fk*13.);
+    float fq = .55 + .6*h2;
+    float x = fract(dd*fq + t*(.16+.2*h) + h*7.);
+    float wAbs = cf*(6.28318/N)*rad;
+    float line = exp(-wAbs*wAbs*(700.+500.*fk));
+    float tail = exp(-x*4.5)*smoothstep(0., .03, x);
+    float hx = (x-.035)/fq;
+    float drop = exp(-(hx*hx + wAbs*wAbs)*1500.);
+    acc += (tail*line*.8 + drop*1.6)*step(.22, h)*exp(-dd*.95);
+  }
+  col += (gold*.7 + hot*.5)*acc*fade;
+  return col;
+}
+
+/* TIDE [-]  refine, clear: water drawing back along streamlines that wrap the pill */
+vec3 auraTide(vec2 p, float a, float t){
+  float d = sdPill(p, a);
+  if(d > 2.6 || d < -.12) return vec3(0.);
+  float dd = max(d, 0.);
+  vec3 teal = vec3(.06,.82,.60);
+  vec3 foam = vec3(.72,1.,.92);
+  float u = 1.+dd/.5;
+  float k = 1./(u*u);
+  float psi = p.y*(1.-k) + .30*log(u);
+  float phi = p.x*(1.+k);
+  vec3 col = foam*exp(-dd*30.)*.75 + teal*exp(-dd*5.)*.5;
+  float de = max(sdPill(vec2(p.x*.70, p.y), a), 0.);
+  float env = exp(-de*2.3)*(1.-smoothstep(1.4, 2.5, dd));
+  float acc = 0.;
+  float accS = 0.;
+  for(int j=0;j<2;j++){
+    float fj = float(j);
+    float N = 7. + fj*8.;
+    float ln = psi*N + .45*vnoise(vec2(phi*.9 + t*.12, psi*2. + fj*5.)) + fj*.37;
+    float li = floor(ln);
+    float lf = fract(ln) - .5;
+    float h = hash11(li + 40. + fj*91.);
+    float s = fract(phi*(.45+.4*h) + t*(.16+.22*h) + h*13.);
+    float dash = smoothstep(0., .10, s)*(1.-smoothstep(.35, .85, s));
+    float soft = exp(-lf*lf*14.);
+    float thin = exp(-lf*lf*mix(170., 40., k));
+    accS += soft*(.35+.65*dash)*(.6-.25*fj);
+    acc += thin*dash*(.4+.6*h)*(1.-.35*fj);
+  }
+  col += teal*accS*env*.45;
+  col += foam*acc*env*1.25;
+  return col;
+}
+
+/* ECHO [*]  split, copy: rings and ghost copies rippling outward */
+vec3 auraEcho(vec2 p, float a, float t){
+  float d = sdPill(p, a);
+  if(d > 2.6 || d < -.12) return vec3(0.);
+  float dd = max(d, 0.);
+  float fade = 1.-smoothstep(1.5, 2.5, dd);
+  vec3 deep = vec3(.40,.44,1.);
+  vec3 pale = vec3(.84,.86,1.);
+  float dust = .62 + .76*vnoise(p*52.);
+  vec3 col = pale*exp(-dd*28.) + deep*exp(-dd*4.)*.5;
+  float f = fract(dd*2.4 - t*.30);
+  float ring = exp(-f*46.) + exp(-(1.-f)*6.5)*.8;
+  col += (deep*.7 + pale*.3)*ring*exp(-dd*1.35)*.8*dust*smoothstep(0., .05, dd)*fade;
+  for(int j=0;j<3;j++){
+    float ph = fract(t*.085 + float(j)/3.);
+    float al = sin(ph*3.14159);
+    al *= al;
+    float off = (.35 + 1.55*ph)*a*2.;
+    float sc = 1. - .22*ph;
+    float tilt = .42*ph;
+    for(int s=0;s<2;s++){
+      float sg = (s==0) ? -1. : 1.;
+      vec2 q = p - vec2(sg*off, -.12*ph);
+      float th = -sg*tilt;
+      float ca = cos(th);
+      float sn = sin(th);
+      q.y += 1.;
+      q = vec2(ca*q.x + sn*q.y, -sn*q.x + ca*q.y);
+      q.y -= 1.;
+      float dg = sdPill(q/sc, a)*sc;
+      float inside = 1.-smoothstep(-.015, .015, dg);
+      float shell = exp(min(dg, 0.)*7.);
+      float lift = .65 + .5*smoothstep(-1., 1., q.y);
+      float fill = inside*(.03 + .36*shell)*lift;
+      float rimG = exp(-abs(dg)*42.);
+      float halo = (1.-inside)*exp(-max(dg, 0.)*9.)*.10;
+      col += (deep*fill*dust*1.1 + pale*rimG*.5 + deep*halo)*al*(1.-.45*ph);
+    }
+  }
+  return col;
+}
+
+/* PRISM [/]  split, shift: one white beam in, two colours of rays out */
+vec3 auraPrism(vec2 p, float a, float t){
+  float d = sdPill(p, a);
+  if(d > 3.0 || d < -.12) return vec3(0.);
+  p.x = -p.x;
+  float dd = max(d, 0.);
+  float fade = 1.-smoothstep(1.7, 2.9, dd);
+  vec3 cy = vec3(.30,.86,1.);
+  vec3 pk = vec3(1.,.40,.72);
+  vec3 wh = vec3(.94,.95,1.);
+  float ang = atan(p.y, p.x);
+  float fan = 1. - smoothstep(.95, 1.5, abs(ang));
+  vec3 col = wh*exp(-dd*28.) + (pk*.5 + cy*.2 + wh*.2)*exp(-dd*4.5)*.3;
+  col += mix(cy, pk, .5+.5*sin(ang*3. + t*.2))*exp(-dd*7.)*.4*fan;
+  float cu = ang*5.2 + .25*sin(t*.17) + 100.;
+  float ci = floor(cu);
+  float cf = fract(cu) - .5;
+  float h = hash11(ci + 11.);
+  vec3 rc = mix(cy, pk, mod(ci, 2.));
+  float len = .7 + 1.5*h;
+  float shim = .78 + .22*sin(t*(.35+.5*h) + h*40.);
+  float core = exp(-cf*cf*70.);
+  float soft = exp(-cf*cf*7.);
+  col += rc*(core*.95 + soft*.28)*fan*exp(-dd*1.7/len)*shim*smoothstep(0., .04, dd)*fade;
+  col += wh*core*fan*exp(-dd*5.)*.5;
+  float cu2 = ang*13. - .2*sin(t*.13) + 50.;
+  float ci2 = floor(cu2);
+  float cf2 = fract(cu2) - .5;
+  float h3 = hash11(ci2 + 71.);
+  col += mix(cy, pk, mod(ci2, 2.))*exp(-cf2*cf2*40.)*fan*exp(-dd*(2.2+2.5*h3))*.35;
+  vec2 b = normalize(vec2(-1., .2));
+  float alongB = dot(p, b);
+  float perp = dot(p, vec2(-b.y, b.x));
+  float inb = smoothstep(0., .3, alongB)*(1.-smoothstep(1.7, 2.8, alongB));
+  float pulse = .75 + .25*sin(alongB*8. + t*1.6);
+  col += wh*(exp(-perp*perp*260.)*.9*pulse + exp(-perp*perp*26.)*.16)*inb;
+  return col;
+}
+
+void main(){
+  vec2 fc = gl_FragCoord.xy;
+  vec2 uv = fc/uRes;
+  vec3 col = vec3(.010,.010,.014);
+  vec3 glow = vec3(0.);
+  vec3 flo = vec3(0.);
+  /* text keeps a calm dark backing: the auras dim inside these soft ellipses */
+  float calm = 1.;
+  for(int c=0;c<2;c++){
+    vec4 cr = uCalm[c];
+    if(cr.z > 1.){
+      vec2 ce = (fc - cr.xy)/cr.zw;
+      calm *= mix(.05, 1., smoothstep(.8, 2.2, length(ce*vec2(.8,1.))));
+    }
+  }
+  for(int i=0;i<4;i++){
+    vec4 pl = uPill[i];
+    if(pl.w < 1.) continue;
+    float act = uAct[i];
+    vec2 p = (fc - pl.xy)/pl.w;
+    float a = pl.z/pl.w;
+    vec3 tint = tintOf(i, p);
+    float dep = (uFloor - fc.y)/pl.w;
+    if(act > .002){
+      float R = length(p*vec2(.5,.75));
+      col += tint*act*(.12*exp(-R*.8) + .012);
+      if(R < 4.){
+        vec3 au;
+        if(i==0) au = auraKin(p, a, uTime);
+        else if(i==1) au = auraTide(p, a, uTime);
+        else if(i==2) au = auraEcho(p, a, uTime);
+        else au = auraPrism(p, a, uTime);
+        glow += au*act*calm*(1.-smoothstep(-.9, .02, dep));
+      }
+    }
+    if(dep > -1.2 && dep < 3.4){
+      float w = uRefW[i];
+      float below = smoothstep(0., .30, dep);
+      float dpos = max(dep, 0.);
+      float sd = sdPill(vec2(p.x, dep-1.), a);
+      float b = .16 + .36*dpos;
+      float cover = 1.-smoothstep(-b, b, sd);
+      vec3 r = tint*(.05 + .62*act)*cover*exp(-dpos*1.15)*below*w;
+      r += tint*act*w*.20*exp(-length(vec2(p.x*.5, dep*1.2))*1.5)*below;
+      r += tint*act*.09*exp(-dep*dep*9.)*exp(-abs(p.x)*.28)*calm;
+      flo += r;
+    }
+  }
+  if(uFace.z > 1.){
+    vec2 fp = (fc - uFace.xy)/uFace.z;
+    float fr = dot(fp, fp);
+    if(fr < 9.){
+      vec3 fcol = mix(vec3(.14,.58,1.)*(.55+uBands.y), vec3(1.,.56,.16)*(.55+uBands.x), smoothstep(-.8, .8, fp.x));
+      col += fcol*exp(-fr*1.05)*(.05 + .07*uFace.w);
+    }
+  }
+  col += flo + glow;
+  float vg = length((uv-.5)*vec2(1.15,1.));
+  col *= 1. - .32*smoothstep(.35, .95, vg);
+  col = 1. - exp(-col*1.3);
+  vec2 gp = fc + uGrain*vec2(37.,17.);
+  float g = hash21(gp) + hash21(gp.yx*1.31 + 19.7) - 1.;
+  col += g*(.026 + .045*dot(col, vec3(.3,.5,.2)));
+  gl_FragColor = vec4(max(col, 0.), 1.);
+}
+`;
+
+  /* ---------------- the face: chrome rim, dark glass, the music field ----------------
+     What the music does to it:
+       uBands.x  low, under 250 Hz: the swell (the shoreline's sway, the warm side)
+       uBands.y  mid, 250 to 2000 Hz: the cool current (its speed comes in through uTC)
+       uBands.z  high, over 2000 Hz: the bright drops along the shoreline
+       uDirC, uDirA  the two currents' headings, turned by the C major / F major crossfade
+       uStroke   stroke length and width: the colour of the noise (pink, white, violet) */
+  var FACE_FS = PREC + `
+uniform vec2 uRes;
+uniform float uT;
+uniform float uTC;
+uniform float uTA;
+uniform float uTS;
+uniform float uAwake;
+uniform float uOpen;
+uniform vec3 uBands;
+uniform vec2 uDirC;
+uniform vec2 uDirA;
+uniform vec2 uStroke;
+` + LIB + `
+const vec2 EYE_L = vec2(-.27,.10);
+const vec2 EYE_R = vec2(.27,.10);
+const float EYE_R0 = .155;
+float shoreX(float y){ return .02 + (.13+.10*uBands.x)*sin(y*2.3+uTS*.6) + .06*sin(y*5.7-uTS*.9) + .09*y; }
+float eyeGap(vec2 wp){ return smoothstep(EYE_R0+.01, EYE_R0+.06, min(length(wp-EYE_L), length(wp-EYE_R))); }
+float fieldMask(vec2 wp, float kind){
+  float s = wp.x - shoreX(wp.y);
+  float m = eyeGap(wp);
+  if(kind < .5) return m*(1.-smoothstep(-.07, -.01, s));
+  if(kind < 1.5) return m*smoothstep(.01, .07, s);
+  return m*smoothstep(-.05, -.01, s)*(1.-smoothstep(.03, .15+.07*uBands.z, s));
+}
+vec2 bendAround(vec2 U, vec2 wp, vec2 e){
+  vec2 v = wp - e;
+  float r2 = dot(v, v) + 1e-5;
+  vec2 vh = v/sqrt(r2);
+  float k = min(.045/r2, 1.);
+  return U + k*(U - 2.*dot(U, vh)*vh);
+}
+vec2 fieldFlow(vec2 wp, float kind){
+  vec2 n = vec2(vnoise(wp*2.2+vec2(3.,7.))-.5, vnoise(wp*2.2+vec2(31.,17.))-.5);
+  vec2 U;
+  if(kind < .5) U = normalize(uDirC + n*(.5+.9*uBands.z));
+  else if(kind < 1.5) U = normalize(uDirA + n*1.6);
+  else U = normalize(vec2(.3,1.) + n);
+  U = bendAround(U, wp, EYE_L);
+  U = bendAround(U, wp, EYE_R);
+  return normalize(U + 1e-4);
+}
+` + DASH + `
+float smin(float a, float b, float k){ float h = clamp(.5+.5*(b-a)/k, 0., 1.); return mix(b, a, h) - k*h*(1.-h); }
+float headSd(vec2 p){
+  p += .010*vec2(sin(p.y*3.1+uT*.7), cos(p.x*2.7-uT*.55))*(.5+uBands.x);
+  float d = sdRBox(p-vec2(-.03,-.07), vec2(.64,.55), .33);
+  d = smin(d, length(p-vec2(-.38,.47))-.31, .20);
+  d = smin(d, length(p-vec2(.37,.40))-.22, .18);
+  d = smin(d, sdRBox(p-vec2(.63,-.20), vec2(.15,.25), .14), .14);
+  d = smin(d, sdRBox(p-vec2(-.64,-.36), vec2(.13,.19), .12), .12);
+  float n = length((p-vec2(.14,-.72))*vec2(1.,1.3)) - .21;
+  return -smin(-d, n, .10);
+}
+vec3 envMap(vec3 r, float cyA, float amA){
+  float y = r.y;
+  vec3 c = mix(vec3(.015,.018,.026), vec3(.42,.46,.54), smoothstep(-.2, 1., y));
+  c += vec3(.95)*smoothstep(.50, .58, y)*(1.-smoothstep(.78, .92, y));
+  c += vec3(.30,.32,.36)*smoothstep(-.62, -.56, y)*(1.-smoothstep(-.40, -.30, y));
+  c *= .35 + .65*smoothstep(-1., .2, y);
+  float lx = max(-r.x, 0.);
+  float rx = max(r.x, 0.);
+  c += vec3(.18,.72,1.)*lx*lx*cyA;
+  c += vec3(1.,.60,.18)*rx*rx*amA;
+  return c;
+}
+vec3 chrome(vec2 gr, float t01, vec2 p, float cyA, float amA){
+  float x = 1.-2.*t01;
+  vec2 rip = vec2(vnoise(p*5.+vec2(uT*.11, 0.)), vnoise(p*5.+vec2(40., -uT*.09))) - .5;
+  vec3 n = normalize(vec3(gr*x + rip*.22, sqrt(max(1.-x*x, 0.)) + .12));
+  vec3 r = vec3(2.*n.z*n.x, 2.*n.z*n.y, 2.*n.z*n.z - 1.);
+  return envMap(r, cyA, amA);
+}
+void main(){
+  float mn = min(uRes.x, uRes.y);
+  vec2 p = (gl_FragCoord.xy - .5*uRes)/(.5*mn);
+  float px = 2./mn;
+  float d = headSd(p);
+  float aw = uAwake;
+  float cyA = .22 + .95*aw*(.35+uBands.y);
+  float amA = .22 + .95*aw*(.35+uBands.x);
+  float sq = max(abs(p.x), abs(p.y));
+  vec3 outC = mix(vec3(.14,.60,1.), vec3(1.,.56,.16), smoothstep(-.6, .6, p.x))*exp(-max(d, 0.)*8.)*(.06+.30*aw)*(1.-smoothstep(.8, 1., sq));
+  float outA = max(outC.r, max(outC.g, outC.b));
+  if(d > 3.*px){ gl_FragColor = vec4(outC, outA); return; }
+  vec2 e = vec2(.006, 0.);
+  vec2 gr = vec2(headSd(p+e.xy)-headSd(p-e.xy), headSd(p+e.yx)-headSd(p-e.yx));
+  gr = gr/max(length(gr), 1e-5);
+  const float RW = .088;
+  float inner = -d - RW;
+  vec3 col;
+  if(inner < 0.){
+    col = chrome(gr, clamp(-d/RW, 0., 1.), p, cyA, amA)*(.62+.38*aw);
+  } else {
+    float s = p.x - shoreX(p.y);
+    col = mix(vec3(.010,.030,.058), vec3(.060,.032,.010), smoothstep(-.08, .08, s));
+    float br = mix(.24, 1., aw);
+    float l0 = dashLayer(p, 36., uTC, (.42+.25*uBands.z)*uStroke.x, .085*uStroke.y, 0., px);
+    float l1 = dashLayer(p, 22., uTA, .20*uStroke.x, (.13+.05*uBands.x)*uStroke.y, 1., px);
+    float l2 = dashLayer(p, 60., uTS*1.5, .14, .24, 2., px);
+    col += vec3(.56,.88,1.)*l0*br*(.85+.6*uBands.y);
+    col += vec3(1.,.72,.34)*l1*br*(.75+.5*uBands.x);
+    col += vec3(1.,.96,.86)*l2*br*(1.+.7*uBands.z);
+    col += vec3(1.,.9,.72)*exp(-s*s*60.)*.12*br;
+    col *= .45 + .55*smoothstep(0., .16, inner);
+    float sh = length((p-vec2(-.30,.42))*vec2(1.,1.6));
+    col += vec3(.5,.6,.75)*exp(-sh*sh*7.)*.035;
+    col = mix(chrome(gr, 1., p, cyA, amA)*.5, col, smoothstep(0., .012, inner));
+    /* ring eyes: Guilt's on the left, Grief's on the right; closed they are lids */
+    for(int k=0;k<2;k++){
+      vec2 ec = (k==0) ? EYE_L : EYE_R;
+      vec2 q = p - ec;
+      float o = uOpen;
+      q.y -= (1.-o)*(q.x*q.x*3.0 - .028);
+      float sy = mix(.13, 1., o);
+      vec2 qq = vec2(q.x, q.y/sy);
+      float lq = max(length(qq), 1e-5);
+      vec2 nq = qq/lq;
+      vec2 gE = vec2(nq.x, nq.y/sy);
+      float gLen = length(gE);
+      float de = (lq - EYE_R0)/gLen;
+      vec2 ge = gE/gLen;
+      float RWE = mix(.016, .034, o);
+      col *= mix(.5, 1., smoothstep(0., .07, de));
+      if(de < 0.){
+        float innerE = -de - RWE;
+        vec3 ring = chrome(ge, clamp(-de/RWE, 0., 1.), p*1.7 + float(k)*3., cyA, amA)*(.7+.3*aw);
+        vec3 ecol = (k==0) ? vec3(.2,.75,1.) : vec3(1.,.62,.2);
+        float eb = (k==0) ? uBands.y : uBands.x;
+        vec3 pupil = vec3(.010,.012,.018) + ecol*exp(-max(innerE, 0.)*26.)*aw*(.25+.5*eb)*o;
+        vec3 ey = mix(ring, pupil, smoothstep(0., .008, innerE));
+        col = mix(col, ey, 1.-smoothstep(-px*1.5, 0., de));
+      }
+    }
+    /* mouth: a calm dark slot behind the volume control */
+    float dm = sdRBox(p - vec2(0.,-.37), vec2(.36,.062), .062);
+    col = mix(col, vec3(.008,.010,.015), (1.-smoothstep(-.012, .02, dm))*.9);
+    float lip = 1.-smoothstep(0., .007, abs(dm+.004));
+    col = mix(col, chrome(vec2(0., sign(p.y+.37)), .35, p*2., cyA, amA)*.8, lip*.38);
+  }
+  col += (hash21(gl_FragCoord.xy) - .5)*.02;
+  col = max(col, 0.);
+  float cov = 1.-smoothstep(-px, px, d);
+  gl_FragColor = mix(vec4(outC, outA), vec4(col, 1.), cov);
+}
+`;
+
+  var VS = "attribute vec2 aPos;void main(){gl_Position=vec4(aPos,0.,1.);}";
+
+  /* =====================================================================
+     WebGL plumbing
+     ===================================================================== */
+  function getGL(cv, opts) {
+    try { return cv.getContext("webgl", opts) || cv.getContext("experimental-webgl", opts); }
+    catch (err) { return null; }
+  }
+  /* Compiles and links one program and hands the result to done(): {U} or
+     null. The two fragment shaders are large, and asking for the compile or
+     link status makes the browser wait for the GPU, which can take a second
+     on some systems. So this only asks for the work, and reads the status
+     once the browser says it is finished (KHR_parallel_shader_compile).
+     Where that is missing it reads the status at once; the caller starts
+     this after the first paint, so the page is already there to read. */
+  function build(gl, fsSrc, done) {
+    var v = gl.createShader(gl.VERTEX_SHADER), f = gl.createShader(gl.FRAGMENT_SHADER), pr = gl.createProgram();
+    if (!v || !f || !pr) { done(null); return; }
+    gl.shaderSource(v, VS); gl.compileShader(v);
+    gl.shaderSource(f, fsSrc); gl.compileShader(f);
+    gl.attachShader(pr, v); gl.attachShader(pr, f);
+    gl.bindAttribLocation(pr, 0, "aPos");
+    gl.linkProgram(pr);
+    var ext = gl.getExtension("KHR_parallel_shader_compile"), tries = 0;
+    function finish() {
+      var ok = !!gl.getProgramParameter(pr, gl.LINK_STATUS);
+      if (!ok && win.console) { console.warn("shader:", gl.getShaderInfoLog(f) || gl.getShaderInfoLog(v) || gl.getProgramInfoLog(pr)); }
+      // the linked program keeps what it needs; the shader objects can go
+      gl.deleteShader(v); gl.deleteShader(f);
+      if (!ok) { gl.deleteProgram(pr); done(null); return; }
+      var buf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+      gl.useProgram(pr);
+      gl.disable(gl.DEPTH_TEST);
+      var U = {}, n = gl.getProgramParameter(pr, gl.ACTIVE_UNIFORMS), i, info;
+      for (i = 0; i < n; i += 1) {
+        info = gl.getActiveUniform(pr, i);
+        if (info) { U[info.name.replace(/\[0\]$/, "")] = gl.getUniformLocation(pr, info.name); }
+      }
+      done({ U: U });
+    }
+    function poll() {
+      if (gl.isContextLost()) { done(null); return; }
+      if (ext && tries < 400 && !gl.getProgramParameter(pr, ext.COMPLETION_STATUS_KHR)) { tries += 1; win.setTimeout(poll, 50); return; }
+      finish();
+    }
+    poll();
   }
 
-  // ---- The sound: starts only on a click. ----
-  // Looped coloured noise through two banks of narrow filters, one tuned to
-  // C major and one to F major, under a soft piano line. One slow wave
-  // (WAVE_SECONDS) goes C -> F -> C; each wave the static changes colour.
-  var button = document.getElementById("rest-toggle");
-  var status = document.getElementById("rest-status");
-  var restart = document.getElementById("rest-restart");
-  var now = document.getElementById("rest-now");
-  var room = document.querySelector(".room");
-  var volume = document.getElementById("rest-volume");
-  var volumeNum = document.getElementById("rest-volume-num");
+  /* =====================================================================
+     Elements and state
+     ===================================================================== */
+  var stageCv = byId("stage"), faceCv = byId("mind"), faceEl = byId("face");
+  var heroEl = byId("hero"), opsEl = byId("ops");
+  var pills = Array.prototype.slice.call(doc.querySelectorAll(".pill"));
+  var ruleEl = byId("rule"), ruleName = byId("rule-name"), ruleSign = byId("rule-sign"), ruleText = byId("rule-text");
+  var opsHead = byId("ops-head"), floorEl = byId("floor");
+
+  // q is the drawing quality of both shader canvases, 0.5 to 1 (see frame())
+  var S = { gl: null, U: null, ok: false, q: 1, w: 1, h: 1, gen: 0 };
+  var F = { gl: null, U: null, ok: false, gen: 0 };
+  var D2 = null;
+
+  // which parts are on screen: only those are animated. near: the pills are
+  // close enough for some of their light to show, so the stage follows a scroll
+  var vis = { hero: true, ops: true, near: true, world: true };
+  // the markup already has Kin active with its rule written; starting from it
+  // means the live region is not written, and not spoken, on page load
+  var act = [0, 0, 0, 0], activeIdx = 0;
+  // the face's state; low / mid / high are the music's three bands, 0 to 1
+  var snd = { on: false, awake: 0, open: 0, vol: 0.4, volE: 0.4, tC: 3.1, tA: 1.7, tS: 0.6, tW: 0, restart: 0, low: 0, mid: 0, high: 0, key: 0, sl: 1.3, sw: 1.15 };
+  // what the sound hands to the picture: the analyser, the C / F crossfade
+  // position (0 = C major, 1 = F major) and the stroke the noise colour asks for
+  var music = { analyser: null, freq: null, rate: 48000, key: 0, sl: 1.3, sw: 1.15, lo: [0, 0, 0], hi: [0.2, 0.2, 0.2], raw: [0, 0, 0] };
+  var raf = 0, last = 0, time = 0, stageDirty = true, faceDirty = true, worldDirty = true, faceShown = false, perfAcc = 0, perfN = 0;
+  var booted = false;
+  var STILL_T = 7.3;
+
+  function ease(x) { return x * x * (3 - 2 * x); }
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+  function clamp01(x) { return x < 0 ? 0 : (x > 1 ? 1 : x); }
+  function approach(v, tgt, step) { return v < tgt ? Math.min(tgt, v + step) : Math.max(tgt, v - step); }
+  function follow(v, tgt, dt, tau) { return v + (tgt - v) * (1 - Math.exp(-dt / tau)); }
+  function dpr() { return Math.min(win.devicePixelRatio || 1, 2); }
+
+  /* Both start after the first paint (bootGL) and finish when their shader
+     is ready. Until then, and when WebGL is missing or fails, the page shows
+     its CSS light (html:not(.gl)) and the drawn face. */
+  function initStage() {
+    var gl = getGL(stageCv, { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false });
+    if (!gl) { return; }
+    var gen = (S.gen += 1);
+    build(gl, STAGE_FS, function (b) {
+      if (gen !== S.gen || !b) { return; }
+      S.gl = gl; S.U = b.U; S.ok = true;
+      // the shader's light eases in while the CSS light eases out
+      act[0] = 0; act[1] = 0; act[2] = 0; act[3] = 0;
+      root.classList.add("gl");
+      stageDirty = true;
+      kick();
+    });
+  }
+  function initFace() {
+    var gl = getGL(faceCv, { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false });
+    if (!gl) { initFace2D(); faceDirty = true; kick(); return; }
+    var gen = (F.gen += 1);
+    build(gl, FACE_FS, function (b) {
+      if (gen !== F.gen || !b) { return; }
+      F.gl = gl; F.U = b.U; F.ok = true;
+      faceDirty = true;
+      kick();
+    });
+  }
+  function bootGL() {
+    if (pills.length === 4) { initStage(); }
+    initFace();
+  }
+  function sizeStage() {
+    var w = stageCv.clientWidth || win.innerWidth || 1, h = stageCv.clientHeight || win.innerHeight || 1;
+    var s = dpr() * S.q, cap = 2.3e6;
+    if (w * h * s * s > cap) { s = Math.sqrt(cap / (w * h)); }
+    var W = Math.max(2, Math.round(w * s)), H = Math.max(2, Math.round(h * s));
+    if (stageCv.width !== W || stageCv.height !== H) { stageCv.width = W; stageCv.height = H; }
+    S.w = w; S.h = h;
+  }
+  function sizeFace() {
+    var w = faceCv.clientWidth || 300;
+    var px = Math.max(2, Math.min(960, Math.round(w * dpr() * Math.max(S.q, 0.6))));
+    if (faceCv.width !== px || faceCv.height !== px) { faceCv.width = px; faceCv.height = px; faceDirty = true; }
+  }
+
+  /* =====================================================================
+     Drawing
+     ===================================================================== */
+  var pillBuf = new Float32Array(16), actBuf = new Float32Array(4), refBuf = new Float32Array(4), calmBuf = new Float32Array(8);
+  function rectTo(buf, o, el, sx, sy, vh, pad) {
+    var r = el.getBoundingClientRect();
+    buf[o] = (r.left + r.width * 0.5) * sx;
+    buf[o + 1] = (vh - (r.top + r.height * 0.5)) * sy;
+    buf[o + 2] = (r.width * 0.5 + pad) * sx;
+    buf[o + 3] = (r.height * 0.5 + pad) * sy;
+    return r;
+  }
+  function drawStage(t, grain) {
+    if (!S.ok) { return; }
+    var gl = S.gl, U = S.U, i, r;
+    sizeStage();
+    var W = stageCv.width, H = stageCv.height, sx = W / S.w, sy = H / S.h, vh = S.h;
+    gl.viewport(0, 0, W, H);
+    var maxB = -1e9, bottoms = [];
+    for (i = 0; i < 4; i += 1) {
+      r = rectTo(pillBuf, i * 4, pills[i], sx, sy, vh, 0);
+      bottoms[i] = r.bottom;
+      if (r.bottom > maxB) { maxB = r.bottom; }
+      actBuf[i] = ease(act[i]);
+    }
+    // only the lowest row of pills stands on the floor
+    for (i = 0; i < 4; i += 1) { refBuf[i] = bottoms[i] > maxB - 8 ? 1 : 0.3; }
+    rectTo(calmBuf, 0, ruleEl, sx, sy, vh, 6);
+    rectTo(calmBuf, 4, opsHead, sx, sy, vh, 10);
+    var fl = floorEl.getBoundingClientRect();
+    var fa = faceEl.getBoundingClientRect();
+    gl.uniform2f(U.uRes, W, H);
+    gl.uniform1f(U.uTime, t);
+    gl.uniform1f(U.uGrain, grain);
+    gl.uniform4fv(U.uPill, pillBuf);
+    gl.uniform1fv(U.uAct, actBuf);
+    gl.uniform1fv(U.uRefW, refBuf);
+    gl.uniform4fv(U.uCalm, calmBuf);
+    gl.uniform1f(U.uFloor, (vh - (fl.top + 6)) * sy);
+    gl.uniform4f(U.uFace, (fa.left + fa.width * 0.5) * sx, (vh - (fa.top + fa.height * 0.5)) * sy, fa.width * 0.5 * sx, ease(snd.awake));
+    gl.uniform3f(U.uBands, snd.low, snd.mid, snd.high);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  // the two currents' headings: the key turns them, up to about 45 degrees in F major
+  var dirC = [0.55, -0.84], dirA = [-0.95, 0.18];
+  function turnFlow() {
+    var th = snd.key * 0.8, c = Math.cos(th), s = Math.sin(th);
+    dirC[0] = c * 0.55 + s * 0.84; dirC[1] = s * 0.55 - c * 0.84;
+    dirA[0] = -c * 0.95 + s * 0.18; dirA[1] = s * 0.95 + c * 0.18;
+  }
+  function drawFace() {
+    sizeFace();
+    turnFlow();
+    if (F.ok) {
+      var gl = F.gl, U = F.U;
+      gl.viewport(0, 0, faceCv.width, faceCv.height);
+      gl.uniform2f(U.uRes, faceCv.width, faceCv.height);
+      gl.uniform1f(U.uT, snd.tW);
+      gl.uniform1f(U.uTC, snd.tC);
+      gl.uniform1f(U.uTA, snd.tA);
+      gl.uniform1f(U.uTS, snd.tS);
+      gl.uniform1f(U.uAwake, ease(snd.awake));
+      gl.uniform1f(U.uOpen, ease(snd.open));
+      gl.uniform3f(U.uBands, snd.low, snd.mid, snd.high);
+      gl.uniform2f(U.uDirC, dirC[0], dirC[1]);
+      gl.uniform2f(U.uDirA, dirA[0], dirA[1]);
+      gl.uniform2f(U.uStroke, snd.sl, snd.sw);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    } else if (D2) {
+      drawFace2D();
+    } else {
+      faceDirty = false;
+      return;
+    }
+    if (!faceShown) { faceShown = true; faceEl.classList.add("is-live"); }
+    faceDirty = false;
+  }
+
+  /* ---- 2D fallback for the face (no WebGL) ---- */
+  function headSdJS(x, y) {
+    function rbox(px, py, bx, by, r) {
+      var qx = Math.abs(px) - bx + r, qy = Math.abs(py) - by + r;
+      return Math.sqrt(Math.pow(Math.max(qx, 0), 2) + Math.pow(Math.max(qy, 0), 2)) + Math.min(Math.max(qx, qy), 0) - r;
+    }
+    function smin(a, b, k) { var h = clamp01(0.5 + 0.5 * (b - a) / k); return b + (a - b) * h - k * h * (1 - h); }
+    function len(a, b) { return Math.sqrt(a * a + b * b); }
+    var d = rbox(x + 0.03, y + 0.07, 0.64, 0.55, 0.33);
+    d = smin(d, len(x + 0.38, y - 0.47) - 0.31, 0.20);
+    d = smin(d, len(x - 0.37, y - 0.40) - 0.22, 0.18);
+    d = smin(d, rbox(x - 0.63, y + 0.20, 0.15, 0.25, 0.14), 0.14);
+    d = smin(d, rbox(x + 0.64, y + 0.36, 0.13, 0.19, 0.12), 0.12);
+    var n = len(x - 0.14, (y + 0.72) * 1.3) - 0.21;
+    return -smin(-d, n, 0.10);
+  }
+  function initFace2D() {
+    var ctx2 = faceCv.getContext && faceCv.getContext("2d");
+    if (!ctx2) { return false; }
+    var pts = [], n = 120, cx = -0.02, cy = -0.05, i, k, a, lo, hi, m;
+    for (i = 0; i < n; i += 1) {
+      a = i / n * TAU; lo = 0; hi = 1.3;
+      for (k = 0; k < 18; k += 1) { m = (lo + hi) / 2; if (headSdJS(cx + Math.cos(a) * m, cy + Math.sin(a) * m) < 0) { lo = m; } else { hi = m; } }
+      pts.push([cx + Math.cos(a) * lo, cy + Math.sin(a) * lo]);
+    }
+    var seed = 7;
+    function rnd() { seed = (seed * 16807) % 2147483647; return seed / 2147483647; }
+    var dashes = [];
+    for (i = 0; i < 1300; i += 1) { dashes.push([rnd() * 1.7 - 0.85, rnd() * 1.6 - 0.8, rnd(), rnd()]); }
+    D2 = { ctx: ctx2, pts: pts, dashes: dashes };
+    return true;
+  }
+  function headPath(c) {
+    var i, p;
+    c.beginPath();
+    for (i = 0; i < D2.pts.length; i += 1) { p = D2.pts[i]; if (i) { c.lineTo(p[0], p[1]); } else { c.moveTo(p[0], p[1]); } }
+    c.closePath();
+  }
+  function drawFace2D() {
+    var c = D2.ctx, W = faceCv.width, H = faceCv.height, s = Math.min(W, H) / 2, i, d, x, y;
+    var aw = ease(snd.awake), op = ease(snd.open), br = 0.25 + 0.75 * aw;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.clearRect(0, 0, W, H);
+    c.setTransform(s, 0, 0, -s, W / 2, H / 2);
+    headPath(c);
+    c.fillStyle = "#060a12";
+    c.fill();
+    c.save();
+    c.clip();
+    c.lineCap = "round";
+    for (i = 0; i < D2.dashes.length; i += 1) {
+      d = D2.dashes[i]; x = d[0]; y = d[1];
+      var shore = 0.02 + (0.13 + 0.10 * snd.low) * Math.sin(y * 2.3 + snd.tS * 0.6) + 0.06 * Math.sin(y * 5.7 - snd.tS * 0.9) + 0.09 * y;
+      var cyan = x < shore, tm = cyan ? snd.tC : snd.tA;
+      var ph = (d[2] * 9.7 + tm * (0.5 + 0.8 * d[3])) % 1;
+      var dx = cyan ? dirC[0] : dirA[0], dy = cyan ? dirC[1] : dirA[1];
+      var ln = (cyan ? 0.028 : 0.012) * snd.sl, off = (ph - 0.5) * 0.05;
+      var x0 = x + dx * off, y0 = y + dy * off;
+      if (Math.sqrt((x0 + 0.27) * (x0 + 0.27) + (y0 - 0.10) * (y0 - 0.10)) < 0.2) { continue; }
+      if (Math.sqrt((x0 - 0.27) * (x0 - 0.27) + (y0 - 0.10) * (y0 - 0.10)) < 0.2) { continue; }
+      c.globalAlpha = Math.sin(ph * Math.PI) * br;
+      c.strokeStyle = cyan ? "#84dbff" : "#ffb85a";
+      c.lineWidth = (cyan ? 0.006 : 0.014) * snd.sw;
+      c.beginPath();
+      c.moveTo(x0 - dx * ln, y0 - dy * ln);
+      c.lineTo(x0 + dx * ln, y0 + dy * ln);
+      c.stroke();
+    }
+    c.restore();
+    c.globalAlpha = 1;
+    var gr = c.createLinearGradient(-0.6, 0.8, 0.6, -0.8);
+    gr.addColorStop(0, "#9fdcff"); gr.addColorStop(0.25, "#f4f6fa"); gr.addColorStop(0.5, "#3a4050");
+    gr.addColorStop(0.75, "#e8e2d6"); gr.addColorStop(1, "#ffbf73");
+    headPath(c);
+    c.lineWidth = 0.07; c.strokeStyle = gr; c.stroke();
+    c.lineCap = "round"; c.lineWidth = 0.12; c.strokeStyle = "#05070b";
+    c.beginPath(); c.moveTo(-0.30, -0.37); c.lineTo(0.30, -0.37); c.stroke();
+    for (i = 0; i < 2; i += 1) {
+      c.beginPath();
+      c.ellipse(i ? 0.27 : -0.27, 0.10, 0.155, 0.155 * (0.13 + 0.87 * op), 0, 0, TAU);
+      c.fillStyle = "#07090d"; c.fill();
+      c.lineWidth = 0.03; c.strokeStyle = gr; c.stroke();
+    }
+  }
+
+  /* =====================================================================
+     The world: Order's rigid bronze lattice on one side, Chaos's violet
+     strokes on the other, Guilt's and Grief's currents and the Solus between.
+     A 2D canvas: Guilt's dashes run down, Grief's run up, and where they
+     meet a thin white line of foam runs both ways around the Solus.
+     ===================================================================== */
+  function rng(seed) {
+    var s = seed >>> 0;
+    return function () {
+      s = (s + 0x6D2B79F5) >>> 0;
+      var t = s;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function hash1(n) { var s = Math.sin(n * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); }
+  function smooth(t) { t = clamp01(t); return t * t * (3 - 2 * t); }
+  function rgba(c, a) { return "rgba(" + c[0] + "," + c[1] + "," + c[2] + "," + (Math.round(clamp01(a) * 1000) / 1000) + ")"; }
+  var world = (function () {
+    var box = byId("world-art");
+    var none = { ok: false, frame: function () {}, still: function () {}, resize: function () {} };
+    if (!box) { return none; }
+    var canvas = box.querySelector("canvas");
+    var ctx2 = canvas && canvas.getContext ? canvas.getContext("2d") : null;
+    if (!ctx2) { box.classList.add("nofx"); return none; }
+    var COARSE = !!(win.matchMedia && win.matchMedia("(pointer: coarse)").matches);
+    var SMALL = (win.innerWidth || 1280) < 760 || (COARSE && Math.min(win.innerWidth || 1280, win.innerHeight || 800) < 760);
+    var GUILT = [111, 214, 245], GRIEF = [246, 182, 94], ORDER = [210, 165, 108], CHAOS = [170, 130, 255], SOLUS = [255, 241, 210];
+    var W = 1, H = 1, SC = 1, g = 16, cols = 0, rows = 0, rnd = rng(99);
+    var SEG = [], CNT = [0, 0, 0, 0, 0, 0];
+
+    /* a set of dashes: a centre and a half vector (px, py) */
+    function Sys(n) {
+      this.n = n;
+      this.x = new Float32Array(n); this.y = new Float32Array(n);
+      this.px = new Float32Array(n); this.py = new Float32Array(n);
+      this.a = new Float32Array(n); this.b = new Float32Array(n);
+      this.bk = new Uint8Array(n);
+      for (var i = 0; i < n; i += 1) { this.bk[i] = 255; }
+    }
+    function strokeBucket(P, b, col, w) {
+      var i, n = P.n, any = false;
+      ctx2.beginPath();
+      for (i = 0; i < n; i += 1) {
+        if (P.bk[i] !== b) { continue; }
+        ctx2.moveTo(P.x[i] - P.px[i], P.y[i] - P.py[i]);
+        ctx2.lineTo(P.x[i] + P.px[i], P.y[i] + P.py[i]);
+        any = true;
+      }
+      if (any) { ctx2.strokeStyle = col; ctx2.lineWidth = w; ctx2.stroke(); }
+    }
+    /* glow: a pyramid of half-size buffers, added back scaled up */
+    var hazeC = [], hazeX = [];
+    (function () { for (var i = 0; i < 4; i += 1) { var c = doc.createElement("canvas"); hazeC.push(c); hazeX.push(c.getContext("2d")); } })();
+    function hazeResize(w, h) {
+      for (var i = 0; i < hazeC.length; i += 1) {
+        w = Math.max(2, Math.ceil(w / 2)); h = Math.max(2, Math.ceil(h / 2));
+        hazeC[i].width = w; hazeC[i].height = h;
+      }
+    }
+    function hazeRun(alpha, from) {
+      var n = hazeC.length, i, prev = canvas, c, x;
+      for (i = 0; i < n; i += 1) {
+        c = hazeC[i]; x = hazeX[i];
+        x.globalCompositeOperation = "source-over"; x.globalAlpha = 1;
+        x.clearRect(0, 0, c.width, c.height);
+        x.drawImage(prev, 0, 0, c.width, c.height);
+        prev = c;
+      }
+      for (i = n - 1; i > from; i -= 1) {
+        c = hazeC[i - 1]; x = hazeX[i - 1];
+        x.globalCompositeOperation = "lighter";
+        x.drawImage(hazeC[i], 0, 0, c.width, c.height);
+      }
+      ctx2.save();
+      ctx2.setTransform(1, 0, 0, 1, 0, 0);
+      ctx2.globalCompositeOperation = "lighter";
+      ctx2.globalAlpha = alpha;
+      ctx2.drawImage(hazeC[from], 0, 0, canvas.width, canvas.height);
+      ctx2.restore();
+    }
+    /* soft radial light */
+    function radial(x, y, r, col, a) {
+      var gr = ctx2.createRadialGradient(x, y, 0, x, y, r);
+      gr.addColorStop(0, rgba(col, a));
+      gr.addColorStop(0.5, rgba(col, a * 0.34));
+      gr.addColorStop(1, rgba(col, 0));
+      ctx2.fillStyle = gr;
+      ctx2.fillRect(x - r, y - r, 2 * r, 2 * r);
+    }
+    var cy = new Sys(SMALL ? 280 : 560), am = new Sys(SMALL ? 210 : 420), fo = new Sys(SMALL ? 120 : 240);
+
+    function tri(v) { v = v - Math.floor(v); return 4 * Math.abs(v - 0.5) - 1; }
+    /* Order's front: straight steps. Chaos's front: jagged teeth. Both press in and ease back. */
+    function bL(y, t) {
+      var row = Math.floor(y / (g * 2)) + 0.5;
+      return W * (0.262 + 0.03 * Math.sin(t * 0.23)) + g * Math.round(1.6 * Math.sin(row * 0.55 + 1.1) + 0.9 * Math.sin(row * 1.7 + 0.4));
+    }
+    function bLs(y, t) {
+      var row = y / (g * 2);
+      return W * (0.262 + 0.03 * Math.sin(t * 0.23)) + g * (1.6 * Math.sin(row * 0.55 + 1.1) + 0.9 * Math.sin(row * 1.7 + 0.4)) + g * 1.6;
+    }
+    function bR(y, t) {
+      return W * (0.738 - 0.03 * Math.sin(t * 0.19 + 2.0)) + tri(y * 0.021 + t * 0.05) * W * 0.022 + tri(y * 0.057 - t * 0.03 + 0.3) * W * 0.012;
+    }
+    function midX(y, t) {
+      var v = (y - H / 2) / H;
+      return W / 2 + W * 0.07 * Math.sin(v * TAU * 0.85) + W * 0.012 * Math.sin(v * 14 + t * 0.6) * Math.min(1, Math.abs(v) * 6);
+    }
+    function push(b, x1, y1, x2, y2) { var s = SEG[b], k = CNT[b]; if (k + 4 > s.length) { return; } s[k] = x1; s[k + 1] = y1; s[k + 2] = x2; s[k + 3] = y2; CNT[b] = k + 4; }
+    function flush(b, col, w) {
+      var s = SEG[b], k = CNT[b], i;
+      if (!k) { return; }
+      ctx2.beginPath();
+      for (i = 0; i < k; i += 4) { ctx2.moveTo(s[i], s[i + 1]); ctx2.lineTo(s[i + 2], s[i + 3]); }
+      ctx2.strokeStyle = col; ctx2.lineWidth = w; ctx2.stroke();
+    }
+    function seed() {
+      var i, v;
+      rnd = rng(99);
+      for (i = 0; i < cy.n; i += 1) { cy.a[i] = rnd(); cy.y[i] = rnd() * H; cy.b[i] = rnd(); }
+      for (i = 0; i < am.n; i += 1) { am.a[i] = rnd(); am.y[i] = rnd() * H; am.b[i] = rnd(); }
+      for (i = 0; i < fo.n; i += 1) { v = rnd() * 2 - 1; fo.a[i] = v * Math.abs(v); fo.y[i] = rnd() * H; fo.b[i] = rnd(); }
+    }
+    function resize() {
+      var r = box.getBoundingClientRect(), b, s = dpr(), maxPx = SMALL ? 1.2e6 : 2.4e6;
+      var w = Math.max(40, r.width), h = Math.max(40, r.height);
+      if (Math.abs(w - W) < 0.5 && Math.abs(h - H) < 0.5 && cols) { return false; }
+      W = w; H = h;
+      while (W * H * s * s > maxPx && s > 1) { s -= 0.25; }
+      canvas.width = Math.max(2, Math.round(W * s));
+      canvas.height = Math.max(2, Math.round(H * s));
+      SC = canvas.width / W;
+      g = W < 560 ? 12 : W < 900 ? 14 : 16;
+      cols = Math.ceil(W / g); rows = Math.ceil(H / g);
+      for (b = 0; b < 6; b += 1) { SEG[b] = new Float32Array(cols * rows * 4); }
+      hazeResize(canvas.width, canvas.height);
+      seed();
+      return true;
+    }
+    function lattice(t) {
+      var i, j, x, y, bl, br, f, dx, dy, hl, ring, bk, u, v, fu, fv, up, id, h, h2, ang, jx, jy, c, s;
+      var ocx = W * 0.06, ocy = H * 0.5;
+      for (i = 0; i < 6; i += 1) { CNT[i] = 0; }
+      for (j = 0; j < rows; j += 1) {
+        y = (j + 0.5) * g; bl = bL(y, t); br = bR(y, t);
+        for (i = 0; i < cols; i += 1) {
+          x = (i + 0.5) * g;
+          if (x < bl) {
+            /* Order: every stroke on the grid, upright or level, in nested squares */
+            f = (bl - x) / g; dx = Math.abs(x - ocx); dy = Math.abs(y - ocy);
+            hl = g * 0.3 * smooth(f);
+            ring = Math.max(dx, dy) / g;
+            bk = f < 1.7 ? 2 : (Math.sin(ring * 0.9 - t * 0.6) > 0.25 ? 1 : 0);
+            if (dx > dy) { push(bk, x, y - hl, x, y + hl); } else { push(bk, x - hl, y, x + hl, y); }
+          } else if (x > br) {
+            /* Chaos: strokes grouped into tilted facets that never sit still */
+            f = (x - br) / g;
+            u = (x + y * 0.55) / (g * 3.1); v = (y - x * 0.22) / (g * 2.6);
+            fu = Math.floor(u); fv = Math.floor(v); up = (u - fu) + (v - fv) > 1 ? 1 : 0;
+            id = fu * 31.7 + fv * 57.3 + up * 13.1; h = hash1(id); h2 = hash1(id + 7.7);
+            ang = h * TAU + 0.45 * Math.sin(t * (0.4 + h) + h * 40);
+            hl = g * (0.26 + 0.3 * h2) * smooth(f);
+            jx = Math.sin(t * 1.1 + h * 30 + i) * g * 0.1; jy = Math.cos(t * 0.9 + h2 * 50 + j) * g * 0.1;
+            c = Math.cos(ang) * hl; s = Math.sin(ang) * hl;
+            bk = 3 + (f < 1.5 ? 2 : (hash1(i * 3.1 + j * 7.7) > 0.5 ? 1 : 0));
+            push(bk, x + jx - c, y + jy - s, x + jx + c, y + jy + s);
+          }
+        }
+      }
+    }
+    function flow(dt, t) {
+      var i, y, x, x2, a, b, dx, l, hl, sl;
+      /* Guilt: cool current running down, squeezed by Order's front */
+      for (i = 0; i < cy.n; i += 1) {
+        y = cy.y[i] + (22 + 30 * cy.b[i]) * dt; if (y > H + 8) { y = -8; } cy.y[i] = y;
+        a = bLs(y, t); b = midX(y, t) - 3; x = a + (b - a) * cy.a[i];
+        a = bLs(y + 5, t); b = midX(y + 5, t) - 3; x2 = a + (b - a) * cy.a[i];
+        dx = clamp(x2 - x, -6, 6); l = Math.sqrt(dx * dx + 25); hl = 2.4 + 3.4 * cy.b[i];
+        cy.x[i] = x; cy.px[i] = dx / l * hl; cy.py[i] = 5 / l * hl;
+        cy.bk[i] = b - a < 8 ? 255 : (cy.b[i] > 0.6 ? 1 : 0);
+      }
+      /* Grief: warm current running up, shaken by Chaos's front */
+      for (i = 0; i < am.n; i += 1) {
+        y = am.y[i] - (18 + 26 * am.b[i]) * dt; if (y < -8) { y = H + 8; } am.y[i] = y;
+        a = midX(y, t) + 3; b = bR(y, t) - g * 0.8; x = a + (b - a) * am.a[i];
+        a = midX(y + 5, t) + 3; b = bR(y + 5, t) - g * 0.8; x2 = a + (b - a) * am.a[i];
+        dx = clamp(x2 - x, -6, 6); l = Math.sqrt(dx * dx + 25); hl = am.b[i] < 0.28 ? 0.4 : 1.2 + 3 * am.b[i];
+        am.x[i] = x; am.px[i] = dx / l * hl; am.py[i] = 5 / l * hl;
+        am.bk[i] = b - a < 8 ? 255 : (am.a[i] * 7 % 1 > 0.55 ? 1 : 0);
+      }
+      /* where the two currents meet */
+      for (i = 0; i < fo.n; i += 1) {
+        y = fo.y[i] + (8 + 14 * fo.b[i]) * dt * (i % 2 ? 1 : -1);
+        if (y > H + 4) { y = -4; } else if (y < -4) { y = H + 4; }
+        fo.y[i] = y;
+        x = midX(y, t) + fo.a[i] * 9;
+        sl = midX(y + 3, t) - midX(y - 3, t); l = Math.sqrt(sl * sl + 36); hl = 1 + 2 * fo.b[i];
+        fo.x[i] = x; fo.px[i] = sl / l * hl; fo.py[i] = 6 / l * hl; fo.bk[i] = 0;
+      }
+    }
+    function draw(t) {
+      var sx = midX(H / 2, t), br = 0.92 + 0.08 * Math.sin(t * 0.5);
+      ctx2.setTransform(1, 0, 0, 1, 0, 0);
+      ctx2.globalCompositeOperation = "source-over"; ctx2.globalAlpha = 1;
+      ctx2.clearRect(0, 0, canvas.width, canvas.height);
+      ctx2.setTransform(SC, 0, 0, SC, 0, 0);
+      ctx2.globalCompositeOperation = "lighter";
+      radial(W * 0.1, H * 0.5, H * 0.95, ORDER, 0.1);
+      radial(W * 0.9, H * 0.5, H * 0.95, CHAOS, 0.12);
+      radial(W * 0.36, H * 0.5, H * 0.6, GUILT, 0.08);
+      radial(W * 0.64, H * 0.5, H * 0.6, GRIEF, 0.08);
+      radial(sx, H * 0.5, Math.min(H * 0.46, W * 0.22) * br, SOLUS, 0.36);
+      lattice(t);
+      ctx2.lineCap = "butt";
+      flush(0, "#6f5431", 1.5); flush(1, "#c9995a", 1.6); flush(2, "#f8e6c6", 1.8);
+      ctx2.lineCap = "round";
+      flush(3, "#5b3fa6", 1.2); flush(4, "#a988ff", 1.3); flush(5, "#efe4ff", 1.5);
+      strokeBucket(cy, 0, "#3293ae", 1.0); strokeBucket(cy, 1, "#97e7ff", 1.25);
+      strokeBucket(am, 0, "#b47d32", 2.0); strokeBucket(am, 1, "#ffc970", 2.4);
+      strokeBucket(fo, 0, "#ffffff", 1.4);
+      ctx2.fillStyle = "#ffffff";
+      ctx2.beginPath(); ctx2.arc(sx, H * 0.5, 3.4, 0, TAU); ctx2.fill();
+      hazeRun(0.6, 1);
+      ctx2.globalCompositeOperation = "source-over";
+    }
+    return {
+      ok: true,
+      frame: function (dt, t) { flow(dt, t); draw(t); },
+      still: function () { flow(0, 6.0); draw(6.0); },
+      resize: resize
+    };
+  })();
+
+  /* =====================================================================
+     The sound: starts only on a click.
+     Looped coloured noise through two banks of narrow filters, one tuned to
+     C major and one to F major, under a soft piano line. One slow wave
+     (WAVE_SECONDS) goes C -> F -> C; each wave the static changes colour.
+     An analyser on the master output feeds the face.
+     ===================================================================== */
+  var button = byId("rest-toggle"), buttonLabel = byId("rest-toggle-label"), legend = byId("rest-legend");
+  var status = byId("rest-status");
+  var restart = byId("rest-restart");
+  var now = byId("rest-now");
+  var volume = byId("rest-volume");
+  var volumeNum = byId("rest-volume-num");
   var ctx = null, master = null, input = null, timer = null;
+  // held: the sound was started, but the device has paused it (a call, the
+  // lock screen, another app). The left eye then asks for it back.
+  var held = false;
   var C_MAJOR = [130.81, 164.81, 196.0, 261.63];
   var F_MAJOR = [174.61, 220.0, 261.63, 349.23];
   var MELODY_C = [261.63, 329.63, 392.0, 440.0, 523.25, 587.33, 659.25];
@@ -699,19 +1720,22 @@ footer p { border-top: 1px solid var(--ink); padding-top: 1.25rem; }
   var NOTE_SECONDS = 0.55;
   var COLOURS = ["pink", "white", "violet"];
   var COLOUR_LEVEL = { pink: 1, white: 0.6, violet: 0.35 };
+  // the stroke each noise colour draws in the face: [length, width].
+  // Pink is long and soft, white even, violet short and fine.
+  var COLOUR_STROKE = { pink: [1.3, 1.15], white: [1, 1], violet: [0.62, 0.8] };
   var WAVE_SECONDS = 32;
   var MAX_GAIN = 0.5;
   function level() { return MAX_GAIN * Number(volume.value) / 100; }
   function noiseBuffer(kind) {
     var n = ctx.sampleRate * 4, buf = ctx.createBuffer(1, n, ctx.sampleRate), d = buf.getChannelData(0);
-    var b0 = 0, b1 = 0, b2 = 0, last = 0, peak = 0, i, w;
+    var b0 = 0, b1 = 0, b2 = 0, prev = 0, peak = 0, i, w;
     for (i = 0; i < n; i += 1) {
       w = Math.random() * 2 - 1;
       if (kind === "pink") {
         b0 = 0.99765 * b0 + w * 0.0990460; b1 = 0.96300 * b1 + w * 0.2965164; b2 = 0.57000 * b2 + w * 1.0526913;
         d[i] = b0 + b1 + b2 + w * 0.1848;
       } else if (kind === "violet") {
-        d[i] = w - last; last = w;
+        d[i] = w - prev; prev = w;
       } else {
         d[i] = w;
       }
@@ -742,16 +1766,45 @@ footer p { border-top: 1px solid var(--ink); padding-top: 1.25rem; }
     });
     return out;
   }
+  function setAwake(on) {
+    snd.on = on;
+    faceEl.classList.toggle("is-awake", on);
+    button.dataset.on = on ? "true" : "false";
+    buttonLabel.textContent = on ? "Stop" : "Listen";
+    legend.textContent = on ? "stop" : "listen";
+    kick();
+  }
   function start() {
-    var AC = window.AudioContext || window.webkitAudioContext;
+    var AC = win.AudioContext || win.webkitAudioContext;
     if (!AC) { status.textContent = "This browser cannot play the sound."; return; }
+    // On an iPhone the page's sound follows the silent switch unless the
+    // page says it is playback. Not every browser has this, so it is guarded.
+    try { if (navigator.audioSession) { navigator.audioSession.type = "playback"; } } catch (e) { /* not supported here */ }
     try { ctx = new AC(); } catch (e) { ctx = null; status.textContent = "The sound could not start. Try again in a moment."; return; }
+    var own = ctx, ran = own.state === "running";
+    held = false;
+    own.onstatechange = function () {
+      if (ctx !== own) { return; }
+      var run = own.state === "running";
+      if (run) { ran = true; } else if (!ran) { return; }
+      if (run === !held) { return; }
+      held = !run;
+      setAwake(run);
+      status.textContent = run ? "Sound is on again." : "Your device paused the sound. Press Listen, the left eye, to go on.";
+    };
+    if (!ran) { wake(); }
     var limiter = ctx.createDynamicsCompressor();
     limiter.threshold.value = -18; limiter.ratio.value = 12;
     master = ctx.createGain();
     master.gain.value = 0;
     master.gain.setTargetAtTime(level(), ctx.currentTime, 1.0);
     master.connect(limiter); limiter.connect(ctx.destination);
+    // the face listens here: after the volume, before the limiter
+    var analyser = ctx.createAnalyser();
+    analyser.fftSize = 2048; analyser.smoothingTimeConstant = 0.8;
+    master.connect(analyser);
+    music.analyser = analyser; music.freq = new Uint8Array(analyser.frequencyBinCount); music.rate = ctx.sampleRate;
+    music.lo = [0, 0, 0]; music.hi = [0.2, 0.2, 0.2];
     input = ctx.createGain();
     var cBank = bank(C_MAJOR), fBank = bank(F_MAJOR);
     cBank.gain.value = 1; fBank.gain.value = 0;
@@ -766,7 +1819,7 @@ footer p { border-top: 1px solid var(--ink); padding-top: 1.25rem; }
       src.connect(g); g.connect(input); src.start();
       return g;
     });
-    var own = ctx, t0 = ctx.currentTime + 0.2, nextNote = t0, step = 0, shown = "";
+    var t0 = ctx.currentTime + 0.2, nextNote = t0, step = 0, shown = "";
     function tick() {
       if (ctx !== own || ctx.state !== "running") { return; }
       var t = ctx.currentTime, phase = ((t - t0) / WAVE_SECONDS) % 1;
@@ -775,10 +1828,13 @@ footer p { border-top: 1px solid var(--ink); padding-top: 1.25rem; }
       cBank.gain.setTargetAtTime(1 - f, t, 0.5);
       var pos = ((t - t0) / WAVE_SECONDS) % COLOURS.length, at = Math.floor(pos), blend = pos - at;
       var cross = Math.max(0, (blend - 0.75) / 0.25);
+      var sl = 0, sw = 0;
       COLOURS.forEach(function (kind, i) {
         var w = i === at ? 1 - cross : (i === (at + 1) % COLOURS.length ? cross : 0);
         colourGains[i].gain.setTargetAtTime(w * COLOUR_LEVEL[kind], t, 0.5);
+        sl += w * COLOUR_STROKE[kind][0]; sw += w * COLOUR_STROKE[kind][1];
       });
+      music.key = f; music.sl = sl; music.sw = sw;
       while (nextNote < t + 1.5) {
         var p = ((nextNote - t0) / WAVE_SECONDS) % 1;
         var inF = 0.5 - 0.5 * Math.cos(2 * Math.PI * p) > 0.5;
@@ -790,30 +1846,278 @@ footer p { border-top: 1px solid var(--ink); padding-top: 1.25rem; }
     }
     tick();
     timer = setInterval(tick, 250);
-    button.dataset.on = "true"; room.classList.add("on");
-    button.textContent = "Stop";
-    status.textContent = "Sound is on. It fades in slowly.";
+    setAwake(true);
+    status.textContent = "Sound is on. It fades in slowly. Volume is the mouth.";
+  }
+  // asks the browser to go on with a sound the device paused
+  function wake() {
+    if (!ctx || !ctx.resume || ctx.state === "running" || ctx.state === "closed") { return; }
+    try {
+      var asked = ctx.resume();
+      if (asked && asked.catch) { asked.catch(function () { /* still paused: the status line says so */ }); }
+    } catch (e) { /* still paused */ }
   }
   function stop() {
     var old = ctx, t = old.currentTime;
     master.gain.setTargetAtTime(0, t, 0.25);
-    setTimeout(function () { old.close(); }, 1500);
+    setTimeout(function () {
+      old.close();
+      // nothing plays any more: the page stops asking for the playback session
+      if (!ctx) { try { if (navigator.audioSession) { navigator.audioSession.type = "auto"; } } catch (e) { /* not supported here */ } }
+    }, 1500);
     clearInterval(timer); timer = null;
     ctx = null;
+    held = false;
+    music.analyser = null;
     now.innerHTML = "&nbsp;";
-    button.dataset.on = "false"; room.classList.remove("on");
-    button.textContent = "Play";
-    status.textContent = "Sound is off.";
+    setAwake(false);
+    status.textContent = "Sound is off. Press Listen, the left eye.";
   }
-  button.addEventListener("click", function () { if (ctx) { stop(); } else { start(); } });
+  function showVolume() {
+    var v = clamp(parseFloat(volume.value) || 0, 0, 100);
+    volumeNum.textContent = String(Math.round(v));
+    volume.style.setProperty("--v", v + "%");
+    volume.setAttribute("aria-valuetext", Math.round(v) + " percent");
+    snd.vol = v / 100;
+    kick();
+  }
+  button.addEventListener("click", function () {
+    if (ctx && held) { wake(); return; }
+    if (ctx) { stop(); } else { start(); }
+  });
   restart.addEventListener("click", function () {
+    // a slow blink when it was already playing: the eyes close and open again
+    var blink = snd.on && snd.awake > 0.3;
     if (ctx) { stop(); }
-    volume.value = 40; volumeNum.textContent = "40";
+    volume.value = 40;
+    showVolume();
     start();
+    if (!ctx) { return; }
+    // Restart also puts the volume back, so the line says so
+    status.textContent = "Restarted at volume 40. It fades in slowly.";
+    if (blink) {
+      snd.restart = 1.1;
+      faceEl.classList.add("is-blink");
+      setTimeout(function () { faceEl.classList.remove("is-blink"); }, 600);
+    }
+    kick();
   });
-  volume.addEventListener("input", function () {
-    volumeNum.textContent = volume.value;
+  function onVolume() {
+    showVolume();
     if (ctx) { master.gain.setTargetAtTime(level(), ctx.currentTime, 0.15); }
+  }
+  volume.addEventListener("input", onVolume);
+  volume.addEventListener("change", onVolume);
+
+  /* The three bands the face moves with, each 0 to 1: the mean level of
+     low (under 250 Hz), mid (250 to 2000 Hz) and high (over 2000 Hz), each
+     measured against the range it covered in the last seconds, so a quiet
+     band still moves and a loud one does not pin. Silence gives 0. */
+  var BAND_HZ = [40, 250, 2000, 6000];
+  // per band: the level that counts as full, and the smallest range worth
+  // stretching (the high band is quiet: the music has little above 2000 Hz)
+  var BAND_FULL = [0.62, 0.4, 0.11], BAND_SPAN = [0.05, 0.05, 0.015];
+  function readBands(dt) {
+    var an = music.analyser, raw = music.raw, b, i, from, to, sum, r, span;
+    if (!an) { raw[0] = 0; raw[1] = 0; raw[2] = 0; return; }
+    an.getByteFrequencyData(music.freq);
+    var hz = music.rate / an.fftSize, n = music.freq.length;
+    for (b = 0; b < 3; b += 1) {
+      from = Math.max(1, Math.round(BAND_HZ[b] / hz)); to = Math.min(n, Math.max(from + 1, Math.round(BAND_HZ[b + 1] / hz)));
+      sum = 0;
+      for (i = from; i < to; i += 1) { sum += music.freq[i]; }
+      r = sum / (to - from) / 255;
+      music.lo[b] = follow(music.lo[b], r, dt, r < music.lo[b] ? 0.4 : 9);
+      music.hi[b] = follow(music.hi[b], r, dt, r > music.hi[b] ? 0.4 : 9);
+      span = Math.max(music.hi[b] - music.lo[b], BAND_SPAN[b]);
+      raw[b] = r < 0.004 ? 0 : clamp01(0.45 * clamp01(r / BAND_FULL[b]) + 0.55 * clamp01((r - music.lo[b]) / span));
+    }
+  }
+
+  /* =====================================================================
+     The loop: one requestAnimationFrame for the whole page. It stops while
+     the tab is hidden, animates only the parts on screen, and under reduced
+     motion it draws single still frames.
+     ===================================================================== */
+  function frame(nowMs) {
+    raf = 0;
+    var rawDt = last ? (nowMs - last) / 1000 : 0.016;
+    last = nowMs;
+    var dt = Math.min(Math.max(rawDt, 0), 0.05);
+    // what is in the middle of a change: the pills' light (the stage draws
+    // it) and the face (waking, blinking, the volume easing)
+    var still = !!mqReduce.matches, stageMove = false, faceMove = false, i, tg;
+    // the shaders are compiled after this first frame is on screen
+    if (!booted) { booted = true; win.setTimeout(bootGL, 50); }
+
+    for (i = 0; i < 4; i += 1) {
+      tg = i === activeIdx ? 1 : 0;
+      if (act[i] !== tg) { act[i] = approach(act[i], tg, dt / 0.8); stageMove = true; }
+    }
+
+    var want = snd.on ? 1 : 0;
+    if (snd.restart > 0) {
+      snd.restart -= dt; faceMove = true;
+      if (snd.restart > 0.55) { want = 0; }
+    }
+    if (snd.awake !== want) { snd.awake = approach(snd.awake, want, dt / 0.9); faceMove = true; }
+    if (snd.open !== want) { snd.open = approach(snd.open, want, dt / 0.55); faceMove = true; }
+    if (Math.abs(snd.volE - snd.vol) > 0.003) { snd.volE += (snd.vol - snd.volE) * Math.min(1, dt * 5); faceMove = true; }
+    else { snd.volE = snd.vol; }
+
+    // volume is strength: the bands, and with them every speed, scale with it
+    var aw = ease(snd.awake), gain = aw * Math.sqrt(snd.volE);
+    if (still) {
+      /* reduced motion: every effect is one still frame */
+      snd.low = 0.60 * gain; snd.mid = 0.55 * gain; snd.high = 0.45 * gain;
+      snd.key = music.key; snd.sl = music.sl; snd.sw = music.sw;
+    } else {
+      time += dt;
+      readBands(dt);
+      snd.low = follow(snd.low, music.raw[0] * gain, dt, 0.6);
+      snd.mid = follow(snd.mid, music.raw[1] * gain, dt, 0.5);
+      snd.high = follow(snd.high, music.raw[2] * gain, dt, 0.5);
+      snd.key = follow(snd.key, music.key, dt, 1.2);
+      snd.sl = follow(snd.sl, music.sl, dt, 1.5);
+      snd.sw = follow(snd.sw, music.sw, dt, 1.5);
+      snd.tC += dt * aw * (0.20 + 1.00 * snd.mid);
+      snd.tA += dt * aw * (0.10 + 0.55 * snd.low);
+      snd.tS += dt * aw * (0.25 + 0.60 * snd.low);
+      snd.tW += dt * aw * (0.40 + 0.80 * snd.low);
+    }
+
+    // Each part is drawn only while it is on screen (or was marked dirty);
+    // a part that changed off screen is marked dirty when it comes back.
+    var faceLive = !still && vis.hero && snd.awake > 0;
+    var stageLive = S.ok && !still && (vis.ops || faceLive);
+    var worldLive = world.ok && !still && vis.world;
+    var t = still ? STILL_T : time, shaders = 0;
+    if (S.ok && (stageDirty || stageLive || (stageMove && vis.near) || (faceMove && vis.hero))) {
+      drawStage(t, still ? 0 : Math.floor(time * 14) % 251);
+      shaders += 1;
+    }
+    stageDirty = false;
+    if (faceDirty || faceLive || (faceMove && vis.hero)) { drawFace(); if (F.ok) { shaders += 1; } }
+    if (worldLive) { world.frame(dt, time); }
+    else if (worldDirty && world.ok) { if (still) { world.still(); } else { world.frame(0, time); } }
+    worldDirty = false;
+
+    // Slow frames while a shader is drawn lower the quality of both shader
+    // canvases, in steps down to half; the sizes follow at the next draw.
+    // Frames where no shader ran say nothing about the shaders, so they are
+    // not counted.
+    if (!still && shaders && rawDt < 0.25) {
+      perfAcc += rawDt; perfN += 1;
+      if (perfN >= 40) {
+        if (perfAcc / perfN > 0.04 && S.q > 0.5) { S.q = Math.max(0.5, S.q * 0.8); stageDirty = true; faceDirty = true; }
+        perfAcc = 0; perfN = 0;
+      }
+    }
+
+    if (!doc.hidden && (stageMove || faceMove || stageLive || faceLive || worldLive)) { raf = win.requestAnimationFrame(frame); }
+    else { last = 0; }
+  }
+  function kick() {
+    if (!raf && !doc.hidden) { raf = win.requestAnimationFrame(frame); }
+  }
+
+  /* =====================================================================
+     Operators: hover, focus or tap makes one pill active. Its rule is
+     written into the live region under the pills.
+     ===================================================================== */
+  var ruleTimer = 0;
+  function writeRule(i) {
+    var p = pills[i];
+    ruleName.textContent = p.getAttribute("data-name");
+    ruleSign.textContent = p.getAttribute("data-sign");
+    ruleText.textContent = p.getAttribute("data-rule");
+    opsEl.setAttribute("data-active", p.getAttribute("data-op"));
+  }
+  function setActive(i) {
+    if (i === activeIdx) { return; }
+    activeIdx = i;
+    pills.forEach(function (p, k) {
+      p.classList.toggle("on", k === i);
+      p.setAttribute("aria-pressed", k === i ? "true" : "false");
+    });
+    win.clearTimeout(ruleTimer);
+    ruleEl.classList.add("swap");
+    ruleTimer = win.setTimeout(function () { ruleTimer = 0; writeRule(i); ruleEl.classList.remove("swap"); }, 260);
+    stageDirty = true;
+    kick();
+  }
+  pills.forEach(function (p, i) {
+    if (win.PointerEvent) { p.addEventListener("pointerenter", function (e) { if (e.pointerType === "mouse") { setActive(i); } }); }
+    else { p.addEventListener("mouseenter", function () { setActive(i); }); }
+    p.addEventListener("focus", function () { setActive(i); });
+    p.addEventListener("click", function () {
+      // pressing the active pill says its rule again
+      if (i === activeIdx && !ruleTimer) { writeRule(i); }
+      setActive(i);
+    });
   });
+
+  /* =====================================================================
+     Start
+     ===================================================================== */
+  // The shaders are not compiled here: frame() starts bootGL() once the
+  // first frame is on screen, so the page can be read while they compile.
+  stageCv.addEventListener("webglcontextlost", function (e) { e.preventDefault(); S.ok = false; S.gen += 1; root.classList.remove("gl"); });
+  stageCv.addEventListener("webglcontextrestored", function () { if (booted) { initStage(); } });
+  faceCv.addEventListener("webglcontextlost", function (e) { e.preventDefault(); F.ok = false; F.gen += 1; faceShown = false; faceEl.classList.remove("is-live"); });
+  faceCv.addEventListener("webglcontextrestored", function () { if (booted) { initFace(); } });
+
+  var sizeTimer = 0;
+  function resized() {
+    faceDirty = true; stageDirty = true;
+    win.clearTimeout(sizeTimer);
+    sizeTimer = win.setTimeout(function () { if (world.resize()) { worldDirty = true; } stageDirty = true; kick(); }, 120);
+    kick();
+  }
+  win.addEventListener("resize", resized);
+  // The stage follows the pills and the face while one of them is near the
+  // screen. Further down the page nothing of it moves, so it is not redrawn.
+  win.addEventListener("scroll", function () { if (vis.near || vis.hero) { stageDirty = true; kick(); } }, { passive: true });
+  doc.addEventListener("visibilitychange", function () {
+    if (doc.hidden) { if (raf) { win.cancelAnimationFrame(raf); raf = 0; } last = 0; }
+    // a browser may drop a canvas's picture while the tab is away: draw all again
+    else { stageDirty = true; faceDirty = true; worldDirty = true; if (held) { wake(); } kick(); }
+  });
+  function onMotionPref() { faceDirty = true; stageDirty = true; worldDirty = true; kick(); }
+  if (mqReduce.addEventListener) { mqReduce.addEventListener("change", onMotionPref); }
+  else if (mqReduce.addListener) { mqReduce.addListener(onMotionPref); }
+  // Which parts are on screen. The pills count from further away: the
+  // active pill's aura reaches about one and a half pill heights past it.
+  // It moves while the pills are within 320 px of the screen, and is still
+  // placed on every scroll while they are within 480 px (its faint edge).
+  if ("IntersectionObserver" in win) {
+    var pillsEl = doc.querySelector(".pills"), worldArt = byId("world-art");
+    var onSeen = function (entries, seenBy) {
+      entries.forEach(function (entry) {
+        if (entry.target === heroEl) { vis.hero = entry.isIntersecting; faceDirty = true; }
+        else if (entry.target === pillsEl) { if (seenBy === seenWide) { vis.near = entry.isIntersecting; } else { vis.ops = entry.isIntersecting; } }
+        else if (entry.target === worldArt) { vis.world = entry.isIntersecting; }
+      });
+      stageDirty = true;
+      kick();
+    };
+    var seenNear = new win.IntersectionObserver(onSeen, { rootMargin: "80px 0px" });
+    var seenFar = new win.IntersectionObserver(onSeen, { rootMargin: "320px 0px" });
+    var seenWide = new win.IntersectionObserver(onSeen, { rootMargin: "480px 0px" });
+    if (heroEl) { seenNear.observe(heroEl); }
+    if (worldArt) { seenNear.observe(worldArt); }
+    if (pillsEl) { seenFar.observe(pillsEl); seenWide.observe(pillsEl); }
+  }
+  if ("ResizeObserver" in win) {
+    var sized = new win.ResizeObserver(resized);
+    sized.observe(faceEl);
+    if (byId("world-art")) { sized.observe(byId("world-art")); }
+  }
+  if (doc.fonts && doc.fonts.ready && doc.fonts.ready.then) { doc.fonts.ready.then(function () { stageDirty = true; kick(); }); }
+  win.addEventListener("load", function () { resized(); });
+
+  world.resize();
+  showVolume();
+  kick();
 })();
 </script>
