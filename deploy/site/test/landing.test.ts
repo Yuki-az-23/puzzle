@@ -24,6 +24,11 @@ export function script(): string {
   return m ? m[1] : "";
 }
 
+/** The script without its comments (and without the shaders' own): what runs. */
+export function code(): string {
+  return script().replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+}
+
 /** The page without its script and its style sheet: the markup people get. */
 export function markup(): string {
   return page().replace(/<script\b[\s\S]*?<\/script\s*>/gi, "").replace(/<style\b[\s\S]*?<\/style\s*>/gi, "");
@@ -123,6 +128,39 @@ test("edge, focus and graphic contrast on the ground", () => {
   expect(page()).toMatch(/:focus-visible\s*{[^}]*outline:\s*3px solid var\(--focus\)/);
 });
 
+test("a focused pill's ring keeps its contrast inside the pill's own light", () => {
+  // Focus makes a pill active, so the white ring would sit in the brightest
+  // part of the aura. A band of the ground colour goes under and around it,
+  // with the shader stage and with the CSS light that replaces it.
+  const p = page();
+  expect(p).toMatch(/\.pill:focus-visible\s*{[^}]*outline-offset:\s*6px;[^}]*box-shadow:[^;}]*0 0 0 12px var\(--bg\)/);
+  expect(p).toMatch(/html:not\(\.gl\) \.pill\.on:focus-visible\s*{\s*box-shadow:\s*0 0 0 12px var\(--bg\)/);
+});
+
+test("small labels: nothing under 11 px, the face's legend at 12 px and above the dimmest grey", () => {
+  const css = /<style\b[^>]*>([\s\S]*?)<\/style>/.exec(page())![1];
+  const sizes = [...css.matchAll(/font(?:-size)?:\s*(?:(?:\d{3}|normal|bold)\s+)?(\d+(?:\.\d+)?)px/g)].map((m) => Number(m[1]));
+  expect(sizes.length).toBeGreaterThan(10);
+  for (const s of sizes) expect(s).toBeGreaterThanOrEqual(11);
+  expect(css).toMatch(/\.legend\s*{[^}]*font:\s*500 12px[^}]*color:\s*var\(--mute\)/);
+});
+
+test("long text is read above the grain and the vignette", () => {
+  const p = page();
+  expect(p).toMatch(/\.grain\s*{[^}]*z-index:\s*60/);
+  expect(p).toMatch(/\.vig\s*{[^}]*z-index:\s*59/);
+  expect(p).toMatch(/\.text, footer\s*{\s*z-index:\s*61/);
+  // main must not make a stacking context, or its sections cannot rise above the grain
+  expect(p).not.toMatch(/(?:^|[\s}])main\s*{[^}]*z-index/);
+});
+
+test("forced colours: the eyes and the pills show without the canvases", () => {
+  const block = /@media \(forced-colors: active\)\s*{([\s\S]*?)\n}/.exec(page())?.[1] ?? "";
+  expect(block).toMatch(/\.eye\s*{\s*border:\s*1px solid ButtonText/);
+  expect(block).toMatch(/\.eye svg\s*{\s*opacity:\s*1/);
+  expect(block).toMatch(/\.pill\.on\s*{\s*border:[^}]*Highlight/);
+});
+
 test("fonts: one Google Fonts link, the two families", () => {
   expect(page().match(/<link\b/g)).toHaveLength(1);
   expect(page()).toMatch(/<link[^>]*href="https:\/\/fonts\.googleapis\.com\/css2\?[^"]*Space\+Grotesk[^"]*JetBrains\+Mono/);
@@ -211,6 +249,31 @@ test("eyes and mouth are real, labelled controls inside the face", () => {
   expect(page().match(/id="rest-toggle"/g)).toHaveLength(1);
 });
 
+test("asleep, both eyes still show what they do", () => {
+  // the left eye: "play" while the sound is off, "stop" while it is on
+  expect(innerHtml("rest-toggle")).toMatch(/<svg class="i-play"[\s\S]*<svg class="i-stop"/);
+  expect(innerHtml("rest-restart")).toMatch(/<svg\b/);
+  const p = page();
+  expect(p).toMatch(/\n\.eye svg\s*{[^}]*opacity:\s*0\.5/);
+  expect(p).toMatch(/\n\.eye \.i-stop\s*{\s*opacity:\s*0;/);
+  expect(p).toMatch(/\.face\.is-awake \.eye \.i-play\s*{\s*opacity:\s*0;/);
+});
+
+test("the status lines name the control, not only its place on the face", () => {
+  const off = "Sound is off. Press Listen, the left eye.";
+  expect(sectionText("rest-status")).toBe(off);
+  const s = script();
+  expect(s).toContain(`status.textContent = "${off}";`);
+  expect(s).toContain('"Sound is on. It fades in slowly. Volume is the mouth."');
+  expect(page()).not.toMatch(/Press the left eye|The mouth is the volume/);
+});
+
+test("Restart says that it puts the volume back", () => {
+  const s = script();
+  expect(s).toMatch(/volume\.value = 40;\s*showVolume\(\);/);
+  expect(s).toContain('status.textContent = "Restarted at volume 40. It fades in slowly.";');
+});
+
 test("the player keeps its ids and its status lines", () => {
   expect(openTag("rest-status")).toMatch(/role="status"/);
   for (const id of ["rest-now", "rest-volume-num"]) expect(openTag(id)).not.toBe("");
@@ -249,7 +312,21 @@ test("plays on a silent iPhone: playback session, guarded, before the AudioConte
   expect(at).toBeLessThan(s.indexOf("new AC()"));
   expect(at).toBeGreaterThan(s.indexOf("function start()"));
   expect(s.slice(at - 200, at)).toMatch(/try\s*{\s*if \(navigator\.audioSession\)/);
-  expect(s.match(/audioSession\.type/g)).toHaveLength(1);
+  // stop() gives the session back, guarded the same way; nothing else touches it
+  const back = s.indexOf('audioSession.type = "auto"');
+  expect(back).toBeGreaterThan(s.indexOf("function stop()"));
+  expect(back).toBeLessThan(s.indexOf("function showVolume()"));
+  expect(s.slice(back - 200, back)).toMatch(/try\s*{\s*if \(navigator\.audioSession\)/);
+  expect(s.match(/audioSession\.type/g)).toHaveLength(2);
+});
+
+test("a sound the device paused is said, and the left eye asks for it back", () => {
+  const s = script();
+  expect(s).toMatch(/own\.onstatechange = function/);
+  expect(s).toContain('"Your device paused the sound. Press Listen, the left eye, to go on."');
+  expect(s).toContain('"Sound is on again."');
+  expect(s).toMatch(/ctx\.resume\(\)/);
+  expect(s).toContain("if (ctx && held) { wake(); return; }");
 });
 
 test("an analyser on the master output drives the face", () => {
@@ -275,6 +352,31 @@ test("one animation loop, paused in hidden tabs and for parts off screen", () =>
   expect(s).toMatch(/IntersectionObserver/);
   expect(s).toMatch(/doc\.hidden/);
   expect(s).not.toMatch(/setInterval\((?!tick, 250\))/);
+  // the stage is not redrawn on scroll while neither the pills nor the face is near
+  expect(s).toContain('win.addEventListener("scroll", function () { if (vis.near || vis.hero) { stageDirty = true; kick(); } }, { passive: true });');
+  // coming back to the tab draws all three again
+  expect(s).toContain("else { stageDirty = true; faceDirty = true; worldDirty = true;");
+});
+
+test("the shaders compile after the first paint and do not hold the page", () => {
+  const s = code();
+  // started from the first animation frame, never while the script first runs:
+  // bootGL is defined once and handed to one timer, nothing else names it
+  expect(s.match(/bootGL\b/g)).toHaveLength(2);
+  expect(s).toContain("if (!booted) { booted = true; win.setTimeout(bootGL, 50); }");
+  expect(s).toMatch(/function bootGL\(\)\s*{\s*if \(pills\.length === 4\) { initStage\(\); }\s*initFace\(\);\s*}/);
+  expect(s.match(/\binitStage\(\)/g)).toHaveLength(3);
+  expect(s).toContain('"webglcontextrestored", function () { if (booted) { initStage(); } }');
+  // the status is read when the browser says the work is done
+  expect(s).toContain('gl.getExtension("KHR_parallel_shader_compile")');
+  expect(s).toContain("ext.COMPLETION_STATUS_KHR");
+  expect(s).not.toContain("COMPILE_STATUS");
+  expect(s).toMatch(/gl\.deleteShader\(v\); gl\.deleteShader\(f\);/);
+  expect(s).toContain("gl.deleteProgram(pr)");
+});
+
+test("the stage canvas keeps its size while a phone's address bar moves", () => {
+  expect(page()).toMatch(/#stage\s*{[^}]*height:\s*100%;\s*height:\s*100lvh;/);
 });
 
 test("pixel ratio capped at 2, still frames under reduced motion, a fallback without WebGL", () => {
@@ -321,6 +423,16 @@ test("the active pill's rule is in a polite live region", () => {
   expect(script()).toMatch(/ruleText\.textContent = p\.getAttribute\("data-rule"\)/);
 });
 
+test("the live region is not written on page load", () => {
+  // the markup already has Kin active with its rule; writing it again at
+  // start would make some screen readers speak it over the page title
+  const s = script();
+  expect(s).toMatch(/var act = \[0, 0, 0, 0\], activeIdx = 0;/);
+  expect(s).not.toMatch(/setActive\(0\b/);
+  // written only after a change of pill, or when the active pill is pressed again
+  expect(s.match(/writeRule\(i\)/g)).toHaveLength(3);
+});
+
 // ---- how it works ----
 
 test("how it works: five lean rule lines and the gauge note", () => {
@@ -347,6 +459,10 @@ test("the world: the story and the honesty line", () => {
   );
   expect(sectionText("world-honest")).toBe("This is the story behind the game. The current build does not tell it yet.");
   expect(innerHtml("world")).toContain('id="world-honest"');
+});
+
+test("the world's gauge has the lit middle band around its mark", () => {
+  expect(page()).toMatch(/\.poles \.p-m::before\s*{[^}]*left:\s*28%;\s*right:\s*28%;[^}]*border-radius:\s*99px/);
 });
 
 test("the Play link sits with the world, not in the opening", () => {
@@ -384,12 +500,25 @@ test("the test section's lean lines", () => {
 
 test("privacy text is the pinned text, word for word", () => expect(sectionText("privacy")).toBe(readFixture("privacy.txt")));
 
-test("privacy: the sign-up is closed, and says only how to leave", () => {
+test("privacy: the sign-up is closed; how to leave, with and without the button; what the list still keeps", () => {
   const text = sectionText("privacy");
   expect(text).toContain(
     'This page no longer takes sign-ups. If you signed up before, the button "Take me off the test list" shows here, in the browser you signed up with, and removes your sign-up.',
   );
-  expect(text).not.toMatch(/The contact you write|Only I read the list|Once you are on the list/);
+  // The button needs the key this browser kept. Without it (another device,
+  // cleared site data) the earlier route still stands, in its earlier words.
+  expect(sectionText("leave-other")).toBe(
+    "If the button is not here, answer any message I send you. I will reply, or remove what you ask.",
+  );
+  // What earlier sign-ups still have on the server, as it was stated when they signed up.
+  expect(sectionText("list-keeps")).toBe(
+    "Until you leave, the list keeps what you wrote when you signed up: the contact, where you said you would play, " +
+      "the three test boxes and the date. If you choose Detailed play data in the game in the browser you signed up with, " +
+      "your sign-up also keeps the game's random tester id, so your play data is shown with your contact. Nothing else. " +
+      "Only I read the list, and I use it only to tell you about test builds.",
+  );
+  // nothing that invites a new sign-up
+  expect(text).not.toMatch(/The contact you write|Once you are on the list|This browser keeps one small key/);
 });
 
 test("the removal button: in Privacy, hidden until this browser has the key", () => {
@@ -403,4 +532,15 @@ test("the removal button: in Privacy, hidden until this browser has the key", ()
   expect(s).toMatch(/fetch\("\/api\/signup", {\s*method: method,\s*headers: { "Content-Type": "application\/json" },\s*body: JSON\.stringify\(body\),\s*credentials: "same-origin"/);
   expect(s).toContain('send("DELETE", { token: token })');
   expect(s.match(/fetch\(/g)).toHaveLength(1);
+});
+
+test("the removal button never says more than the page knows", () => {
+  const s = script();
+  // a missing key does not mean the sign-up is gone: the other route is named
+  expect(s).toContain('gone("This browser has no key to remove you. To leave, answer any message I send you.", "bad")');
+  expect(s).not.toMatch(/You are not on the list/);
+  // every "answer any message" in the script has its sentence in the Privacy text
+  expect(sectionText("privacy")).toContain("answer any message I send you");
+  // a request that cannot even be made does not leave the line on "Removing…"
+  expect(s).toMatch(/try\s*{\s*send\("DELETE", { token: token }\)[\s\S]*?}\s*catch \(e\) { busy = false; failed\(\); }/);
 });

@@ -111,9 +111,9 @@ fi
 # opens <body>.
 # A <meta> policy allows only the page's one inline script, by its sha256.
 # The browser enforces it together with the Worker's header policy
-# (src/site.ts CSP_PAGE), so the page that holds the sign-up token runs no
-# other script. inline-script-hash.mjs fails on a second script or an inline
-# event handler.
+# (src/site.ts CSP_PAGE), so the page that can read an earlier sign-up's
+# token (it no longer writes one) runs no other script.
+# inline-script-hash.mjs fails on a second script or an inline event handler.
 SCRIPT_HASH="$(node "$SITE_DIR/scripts/inline-script-hash.mjs" "$LANDING")"
 {
   printf '<!doctype html>\n<html lang="en">\n<head>\n'

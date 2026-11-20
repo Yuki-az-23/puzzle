@@ -63,16 +63,18 @@ ul, ol { padding: 0; list-style: none; }
 a { color: var(--guilt-soft); text-underline-offset: 0.2em; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 4px; }
 .sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-.eyebrow { font: 500 11px/1.4 var(--mono); letter-spacing: 0.22em; text-transform: uppercase; color: var(--dim); }
+.eyebrow { font: 500 12px/1.4 var(--mono); letter-spacing: 0.22em; text-transform: uppercase; color: var(--dim); }
 .g { color: var(--guilt-soft); }
 .f { color: var(--grief-soft); }
 .o { color: var(--order-soft); }
 .c { color: var(--chaos-soft); }
 
 /* ---------- the stage: one fixed shader canvas, grain and vignette ---------- */
-#stage { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; display: block; }
+/* 100lvh: the canvas keeps one size while a phone's address bar slides in
+   and out, so its drawing buffer is not made again on every scroll frame */
+#stage { position: fixed; left: 0; top: 0; width: 100%; height: 100%; height: 100lvh; z-index: 0; pointer-events: none; display: block; }
 html:not(.gl) #stage { display: none; }
-main { position: relative; z-index: 1; }
+main { position: relative; }
 .grain {
   position: fixed; inset: 0; z-index: 60; pointer-events: none; opacity: 0.42; background-size: 220px 220px;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='a' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1.7 0 0 0 -.78'/%3E%3C/filter%3E%3Cfilter id='b' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' seed='5' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -2 0 0 0 .92'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23a)'/%3E%3Crect width='220' height='220' filter='url(%23b)'/%3E%3C/svg%3E");
@@ -82,6 +84,8 @@ main { position: relative; z-index: 1; }
   background: radial-gradient(120% 95% at 50% 45%, rgba(0, 0, 0, 0) 58%, rgba(0, 0, 0, 0.42) 100%);
 }
 section, footer { position: relative; isolation: isolate; overflow: hidden; }
+/* long text is read above the grain and the vignette, not through them */
+.text, footer { z-index: 61; }
 
 /* =====================================================================
    1. THE FACE: the sound player opens the page
@@ -89,12 +93,12 @@ section, footer { position: relative; isolation: isolate; overflow: hidden; }
 .hero { padding: clamp(28px, 5vw, 64px) var(--gut-r) clamp(36px, 6vw, 80px) var(--gut-l); }
 /* without the shader stage, CSS carries the two keepers' light */
 .hero::before {
-  content: ""; position: absolute; inset: 0; z-index: -1; opacity: 0; transition: opacity 1.6s ease;
+  content: ""; position: absolute; inset: 0; z-index: -1; opacity: 0.5; transition: opacity 1.6s ease;
   background:
     radial-gradient(46% 52% at 22% 44%, rgba(40, 160, 185, 0.22), rgba(40, 160, 185, 0) 72%),
     radial-gradient(44% 50% at 44% 50%, rgba(215, 140, 45, 0.15), rgba(215, 140, 45, 0) 72%);
 }
-html:not(.gl) .hero::before { opacity: 0.6; }
+html:not(.gl) .hero::before { opacity: 0.75; }
 .hero-in {
   display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(28px, 5vw, 80px); align-items: center; justify-items: center;
   max-width: 1180px; margin: 0 auto;
@@ -112,13 +116,18 @@ html:not(.gl) .hero::before { opacity: 0.6; }
 }
 .eye-l { left: 36.5%; }
 .eye-r { left: 63.5%; }
-.eye svg { width: 40%; height: 40%; opacity: 0; transition: opacity 0.7s ease; }
+/* asleep, each eye still shows faintly what it does; the left one shows
+   "play" until the sound is on, then "stop" */
+.eye svg { grid-area: 1 / 1; width: 40%; height: 40%; opacity: 0.5; transition: opacity 0.7s ease; }
+.eye .i-stop { opacity: 0; }
 .face.is-awake .eye svg { opacity: 0.96; }
+.face.is-awake .eye .i-play { opacity: 0; }
+.face.is-blink .eye svg { opacity: 0; }
 .eye:focus-visible { outline-offset: 3px; }
 .eye .tip {
   position: absolute; left: 50%; bottom: calc(100% + 9px); transform: translateX(-50%);
   padding: 5px 9px; border-radius: 999px; background: rgba(var(--bg-rgb), 0.92); color: var(--ink);
-  font: 500 10px/1 var(--mono); letter-spacing: 0.16em; text-transform: uppercase; white-space: nowrap;
+  font: 500 11px/1 var(--mono); letter-spacing: 0.16em; text-transform: uppercase; white-space: nowrap;
   opacity: 0; transition: opacity 0.5s ease; pointer-events: none;
 }
 .eye:hover .tip, .eye:focus-visible .tip { opacity: 1; }
@@ -160,10 +169,10 @@ html:not(.gl) .hero::before { opacity: 0.6; }
 }
 .face-notes::before { inset: -8px -24px; }
 #rest-status { font-size: 15px; line-height: 1.5; color: var(--mute); min-height: 1.5em; }
-#rest-now { font: 400 11px/1.6 var(--mono); letter-spacing: 0.06em; color: var(--dim); min-height: 1.6em; }
+#rest-now { font: 400 12px/1.6 var(--mono); letter-spacing: 0.06em; color: var(--dim); min-height: 1.6em; }
 .legend {
   margin-top: 4px; display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 16px;
-  font: 500 10.5px/1.6 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--dim);
+  font: 500 12px/1.6 var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--mute);
 }
 .legend b { font-weight: 500; color: var(--ink); }
 
@@ -182,7 +191,7 @@ html:not(.gl) .hero::before { opacity: 0.6; }
 }
 @media (min-width: 900px) {
   .hero-in { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); min-height: min(88vh, 820px); }
-  .face-col { --fs: min(38vw, 460px); }
+  .face-col { --fs: min(40vw, 480px); }
   .hero-copy { text-align: left; justify-self: start; }
 }
 
@@ -191,9 +200,9 @@ html:not(.gl) .hero::before { opacity: 0.6; }
    ===================================================================== */
 .ops {
   --pw: clamp(148px, 14.5vw, 188px); --gap: clamp(36px, 6.4vw, 92px);
-  padding: clamp(72px, 9vw, 128px) var(--gut-r) clamp(36px, 5vw, 64px) var(--gut-l);
+  padding: clamp(64px, 8vw, 104px) var(--gut-r) clamp(36px, 5vw, 64px) var(--gut-l);
 }
-.sec-head { position: relative; z-index: 3; text-align: center; margin: 0 auto clamp(100px, 11vw, 150px); max-width: 560px; }
+.sec-head { position: relative; z-index: 3; text-align: center; margin: 0 auto clamp(76px, 8vw, 104px); max-width: 720px; }
 .sec-head h2, .world-copy h2 { margin-top: 14px; font-size: clamp(28px, 4vw, 44px); line-height: 1.08; font-weight: 700; letter-spacing: -0.02em; }
 .pills { position: relative; display: grid; grid-template-columns: repeat(4, var(--pw)); justify-content: center; gap: var(--gap); }
 .op-kin { --c: var(--kin-rgb); --idle: rgba(196, 52, 40, 0.44); --fill: var(--kin-fill); }
@@ -217,25 +226,34 @@ html:not(.gl) .hero::before { opacity: 0.6; }
 .pill.on { color: #fff; transform: scale(1.02); }
 .pill.on .fill { opacity: 1; }
 .pill > span:not(.fill), .pill > svg { position: absolute; left: 0; right: 0; text-align: center; }
-.pill .sign { top: 8.5%; font: 500 10px/1 var(--mono); letter-spacing: 0.14em; color: var(--dim); transition: color 0.8s ease; }
+.pill .sign { top: 8.5%; font: 500 11px/1 var(--mono); letter-spacing: 0.14em; color: var(--dim); transition: color 0.8s ease; }
 .pill.on .sign { color: #0b0d10; }
 .pill .ico {
   top: 31%; left: 32%; right: auto; width: 36%; height: auto; aspect-ratio: 1; fill: none; stroke: currentColor; stroke-width: 2.3;
   stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 1px 5px rgba(0, 0, 0, 0.45));
 }
 .pill .name { top: 69%; font-weight: 700; font-size: calc(var(--pw) * 0.152); line-height: 1; letter-spacing: -0.02em; text-shadow: 0 1px 14px rgba(0, 0, 0, 0.4); }
-.pill .words { top: 81.5%; font: 500 10px/1 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: #9aa1a6; transition: color 0.8s ease; }
+.pill .words { top: 81.5%; font: 500 11px/1 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: #9aa1a6; transition: color 0.8s ease; }
 .pill.on .words { color: rgba(255, 255, 255, 0.94); }
-.pill:focus-visible { outline-offset: 6px; }
+/* focus makes a pill active, so its ring always sits in the brightest part
+   of that pill's light: the white ring gets a dark band under and around it */
+.pill:focus-visible {
+  outline-offset: 6px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07), inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 0 0 12px var(--bg);
+  transition: transform 0.8s cubic-bezier(0.2, 0.7, 0.2, 1), color 0.8s ease, box-shadow 0.15s ease;
+}
 /* without the shader stage, CSS carries the light of the active pill */
 html:not(.gl) .pill.on {
   box-shadow: 0 0 5px 1px rgba(255, 255, 255, 0.9), 0 0 16px 3px rgba(var(--c), 0.9), 0 0 46px 10px rgba(var(--c), 0.5), 0 0 110px 30px rgba(var(--c), 0.26);
+}
+html:not(.gl) .pill.on:focus-visible {
+  box-shadow: 0 0 0 12px var(--bg), 0 0 16px 15px rgba(var(--c), 0.9), 0 0 46px 22px rgba(var(--c), 0.5), 0 0 110px 34px rgba(var(--c), 0.26);
 }
 html:not(.gl) .floor { background: radial-gradient(46% 46% at 50% 30%, rgba(var(--ink-rgb), 0.05), rgba(var(--ink-rgb), 0) 72%); }
 
 /* the rule of the active pill */
 .rule {
-  position: relative; z-index: 3; max-width: 560px; min-height: 6.4em; margin: clamp(72px, 8.5vw, 112px) auto 0; text-align: center;
+  position: relative; z-index: 3; max-width: 560px; min-height: 6.4em; margin: clamp(44px, 4.6vw, 60px) auto 0; text-align: center;
   transition: opacity 0.28s ease;
 }
 .rule.swap { opacity: 0; }
@@ -256,6 +274,7 @@ html:not(.gl) .floor { background: radial-gradient(46% 46% at 50% 30%, rgba(var(
    ===================================================================== */
 .text { padding: clamp(56px, 8vw, 112px) var(--gut-r) clamp(20px, 3vw, 40px) var(--gut-l); }
 .text .sec-head { margin-bottom: clamp(28px, 4vw, 44px); }
+.text .sec-head::before { content: none; }
 .text-in { max-width: 640px; margin: 0 auto; }
 ol.rules { counter-reset: r; }
 ol.rules li, ul.plain li, dl.facts > div { padding: 15px 0; border-bottom: 1px solid rgba(var(--ink-rgb), 0.14); }
@@ -276,7 +295,7 @@ ul.plain li::before { content: ""; position: absolute; left: 0.3rem; top: 1.55re
   box-shadow: 0 0 26px rgba(var(--solus-rgb), 0.24);
 }
 .g-mark { position: absolute; left: 50%; top: 14px; width: 12px; height: 12px; margin-left: -6px; transform: rotate(45deg); background: var(--solus); box-shadow: 0 0 12px 2px rgba(var(--solus-rgb), 0.6); }
-.g-labels { display: flex; justify-content: space-between; gap: 8px; font: 500 11px/1.5 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; }
+.g-labels { display: flex; justify-content: space-between; gap: 8px; font: 500 12px/1.5 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; }
 .g-labels .e { color: var(--ink); }
 .note { margin-top: 22px; color: var(--mute); }
 dl.facts dt { font-weight: 700; }
@@ -307,7 +326,7 @@ button.quiet[hidden] { display: none; }
 .world-in { max-width: 1180px; margin: 0 auto; }
 .world-copy { max-width: 600px; margin: 0 auto; text-align: center; }
 .world-copy p { margin-top: 16px; color: var(--mute); font-size: clamp(17px, 1.5vw, 19px); }
-.world-copy p.eyebrow { margin-top: 0; font-size: 11px; color: var(--dim); }
+.world-copy p.eyebrow { margin-top: 0; font-size: 12px; color: var(--dim); }
 .world-copy b { font-weight: 700; }
 .world-copy .last { color: var(--ink); font-weight: 500; }
 .world-art { position: relative; height: clamp(280px, 36vw, 420px); margin: clamp(32px, 5vw, 60px) calc(var(--gut-r) * -1) 0 calc(var(--gut-l) * -1); }
@@ -331,7 +350,13 @@ button.quiet[hidden] { display: none; }
   content: ""; position: absolute; left: 50%; top: -5px; width: 12px; height: 12px; margin-left: -6px; transform: rotate(45deg);
   background: var(--solus); box-shadow: 0 0 12px 2px rgba(var(--solus-rgb), 0.6);
 }
-.poles li { font: 500 11px/1.5 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; min-width: 0; }
+/* the lit band the keepers hold, around the diamond */
+.poles .p-m::before {
+  content: ""; position: absolute; left: 28%; right: 28%; top: -8px; height: 18px; border-radius: 99px; pointer-events: none;
+  background: linear-gradient(90deg, rgba(var(--guilt-rgb), 0.22), rgba(var(--solus-rgb), 0.2), rgba(var(--grief-rgb), 0.22));
+  box-shadow: 0 0 26px rgba(var(--solus-rgb), 0.26);
+}
+.poles li { font: 500 12px/1.5 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; min-width: 0; }
 .poles b { display: block; font-weight: 500; }
 .poles span { display: block; letter-spacing: 0.04em; text-transform: none; color: var(--mute); }
 .poles .p-o { text-align: left; }
@@ -362,10 +387,17 @@ button.quiet[hidden] { display: none; }
 .play-note { font-size: 14px; color: var(--mute); }
 
 footer { padding: clamp(40px, 6vw, 72px) var(--gut-r) calc(40px + env(safe-area-inset-bottom, 0px)) var(--gut-l); text-align: center; }
-footer p { font: 400 11px/1.6 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--dim); }
+footer p { font: 400 12px/1.6 var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--dim); }
 
 @media (forced-colors: active) {
   .hero-copy h1 { background: none; -webkit-text-fill-color: currentColor; }
+  /* the canvases may not be there to draw them: the controls show themselves */
+  .eye { border: 1px solid ButtonText; }
+  .eye svg { opacity: 1; }
+  .eye .i-stop, .face.is-awake .eye .i-play { opacity: 0; }
+  .face.is-awake .eye .i-stop { opacity: 1; }
+  .pill { border: 1px solid ButtonText; }
+  .pill.on { border: 4px solid Highlight; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; }
@@ -395,7 +427,8 @@ footer p { font: 400 11px/1.6 var(--mono); letter-spacing: 0.14em; text-transfor
         </svg>
         <canvas class="mind" id="mind" aria-hidden="true"></canvas>
         <button id="rest-toggle" class="eye eye-l" type="button" data-on="false">
-          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="7" y="7" width="10" height="10" rx="1.6" fill="currentColor"/></svg>
+          <svg class="i-play" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 6.6v10.8a.6.6 0 0 0 .92.5l8.3-5.4a.6.6 0 0 0 0-1L9.92 6.1A.6.6 0 0 0 9 6.6Z" fill="currentColor"/></svg>
+          <svg class="i-stop" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="7" y="7" width="10" height="10" rx="1.6" fill="currentColor"/></svg>
           <span class="tip" id="rest-toggle-label">Listen</span>
         </button>
         <button id="rest-restart" class="eye eye-r" type="button">
@@ -406,7 +439,7 @@ footer p { font: 400 11px/1.6 var(--mono); letter-spacing: 0.14em; text-transfor
         <input class="mouth" id="rest-volume" type="range" min="0" max="100" step="5" value="40" aria-valuetext="40 percent">
       </div>
       <div class="face-notes">
-        <p id="rest-status" role="status">Sound is off. Press the left eye to listen.</p>
+        <p id="rest-status" role="status">Sound is off. Press Listen, the left eye.</p>
         <p id="rest-now">&nbsp;</p>
         <p class="legend"><span>Left eye <b id="rest-legend">listen</b></span><span>Right eye <b>restart</b></span><span>Mouth <b>volume <span id="rest-volume-num">40</span>%</b></span></p>
       </div>
@@ -563,6 +596,8 @@ footer p { font: 400 11px/1.6 var(--mono); letter-spacing: 0.14em; text-transfor
           <button type="button" class="quiet" id="leave-list" hidden>Take me off the test list</button>
           <p id="leave-status" role="status" tabindex="-1"></p>
         </dd>
+        <dd id="leave-other">If the button is not here, answer any message I send you. I will reply, or remove what you ask.</dd>
+        <dd id="list-keeps">Until you leave, the list keeps what you wrote when you signed up: the contact, where you said you would play, the three test boxes and the date. If you choose Detailed play data in the game in the browser you signed up with, your sign-up also keeps the game's random tester id, so your play data is shown with your contact. Nothing else. Only I read the list, and I use it only to tell you about test builds.</dd>
       </div>
       <div>
         <dt>Play data</dt>
@@ -645,23 +680,28 @@ footer p { font: 400 11px/1.6 var(--mono); letter-spacing: 0.14em; text-transfor
     }
     // The button goes away once it has worked; focus moves to the line that
     // says so, so a keyboard or screen-reader user is not dropped at the top.
-    function gone(text) {
+    function gone(text, kind) {
       var hadFocus = doc.activeElement === leave;
       leave.hidden = true;
-      say(text, "ok");
+      say(text, kind || "ok");
       if (hadFocus) { note.focus(); }
     }
+    function failed() { say(failText(0), "bad"); }
     if (onSite && readToken()) { leave.hidden = false; }
     leave.addEventListener("click", function () {
       if (busy) { return; }
       var token = readToken();
-      if (!token) { gone("This browser has no key any more. You are not on the list from here."); return; }
+      // The key can go between page load and this press (cleared in another
+      // tab). A missing key does not mean the sign-up is gone.
+      if (!token) { gone("This browser has no key to remove you. To leave, answer any message I send you.", "bad"); return; }
       busy = true;
       say("Removing…");
-      send("DELETE", { token: token }).then(function (got) {
-        if ((got.status >= 200 && got.status < 300) || got.status === 404) { dropToken(); gone("Removed. You are off the list."); return; }
-        say(failText(got.status), "bad");
-      }, function () { say(failText(0), "bad"); }).then(function () { busy = false; });
+      try {
+        send("DELETE", { token: token }).then(function (got) {
+          if ((got.status >= 200 && got.status < 300) || got.status === 404) { dropToken(); gone("Removed. You are off the list."); return; }
+          say(failText(got.status), "bad");
+        }, failed).then(function () { busy = false; });
+      } catch (e) { busy = false; failed(); }
     });
   })();
 
@@ -954,7 +994,7 @@ void main(){
     float fr = dot(fp, fp);
     if(fr < 9.){
       vec3 fcol = mix(vec3(.14,.58,1.)*(.55+uBands.y), vec3(1.,.56,.16)*(.55+uBands.x), smoothstep(-.8, .8, fp.x));
-      col += fcol*exp(-fr*1.05)*(.02 + .09*uFace.w);
+      col += fcol*exp(-fr*1.05)*(.05 + .07*uFace.w);
     }
   }
   col += flo + glow;
@@ -1131,39 +1171,48 @@ void main(){
     try { return cv.getContext("webgl", opts) || cv.getContext("experimental-webgl", opts); }
     catch (err) { return null; }
   }
-  function build(gl, fsSrc) {
-    function mk(type, src) {
-      var s = gl.createShader(type);
-      gl.shaderSource(s, src); gl.compileShader(s);
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
-        if (win.console) { console.warn("shader:", gl.getShaderInfoLog(s)); }
-        gl.deleteShader(s); return null;
-      }
-      return s;
-    }
-    var v = mk(gl.VERTEX_SHADER, VS), f = mk(gl.FRAGMENT_SHADER, fsSrc);
-    if (!v || !f) { return null; }
-    var pr = gl.createProgram();
+  /* Compiles and links one program and hands the result to done(): {U} or
+     null. The two fragment shaders are large, and asking for the compile or
+     link status makes the browser wait for the GPU, which can take a second
+     on some systems. So this only asks for the work, and reads the status
+     once the browser says it is finished (KHR_parallel_shader_compile).
+     Where that is missing it reads the status at once; the caller starts
+     this after the first paint, so the page is already there to read. */
+  function build(gl, fsSrc, done) {
+    var v = gl.createShader(gl.VERTEX_SHADER), f = gl.createShader(gl.FRAGMENT_SHADER), pr = gl.createProgram();
+    if (!v || !f || !pr) { done(null); return; }
+    gl.shaderSource(v, VS); gl.compileShader(v);
+    gl.shaderSource(f, fsSrc); gl.compileShader(f);
     gl.attachShader(pr, v); gl.attachShader(pr, f);
     gl.bindAttribLocation(pr, 0, "aPos");
     gl.linkProgram(pr);
-    if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) {
-      if (win.console) { console.warn("link:", gl.getProgramInfoLog(pr)); }
-      return null;
+    var ext = gl.getExtension("KHR_parallel_shader_compile"), tries = 0;
+    function finish() {
+      var ok = !!gl.getProgramParameter(pr, gl.LINK_STATUS);
+      if (!ok && win.console) { console.warn("shader:", gl.getShaderInfoLog(f) || gl.getShaderInfoLog(v) || gl.getProgramInfoLog(pr)); }
+      // the linked program keeps what it needs; the shader objects can go
+      gl.deleteShader(v); gl.deleteShader(f);
+      if (!ok) { gl.deleteProgram(pr); done(null); return; }
+      var buf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+      gl.useProgram(pr);
+      gl.disable(gl.DEPTH_TEST);
+      var U = {}, n = gl.getProgramParameter(pr, gl.ACTIVE_UNIFORMS), i, info;
+      for (i = 0; i < n; i += 1) {
+        info = gl.getActiveUniform(pr, i);
+        if (info) { U[info.name.replace(/\[0\]$/, "")] = gl.getUniformLocation(pr, info.name); }
+      }
+      done({ U: U });
     }
-    var buf = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    gl.useProgram(pr);
-    gl.disable(gl.DEPTH_TEST);
-    var U = {}, n = gl.getProgramParameter(pr, gl.ACTIVE_UNIFORMS), i, info;
-    for (i = 0; i < n; i += 1) {
-      info = gl.getActiveUniform(pr, i);
-      if (info) { U[info.name.replace(/\[0\]$/, "")] = gl.getUniformLocation(pr, info.name); }
+    function poll() {
+      if (gl.isContextLost()) { done(null); return; }
+      if (ext && tries < 400 && !gl.getProgramParameter(pr, ext.COMPLETION_STATUS_KHR)) { tries += 1; win.setTimeout(poll, 50); return; }
+      finish();
     }
-    return { U: U };
+    poll();
   }
 
   /* =====================================================================
@@ -1175,19 +1224,24 @@ void main(){
   var ruleEl = byId("rule"), ruleName = byId("rule-name"), ruleSign = byId("rule-sign"), ruleText = byId("rule-text");
   var opsHead = byId("ops-head"), floorEl = byId("floor");
 
-  var S = { gl: null, U: null, ok: false, q: 1, w: 1, h: 1 };
-  var F = { gl: null, U: null, ok: false };
+  // q is the drawing quality of both shader canvases, 0.5 to 1 (see frame())
+  var S = { gl: null, U: null, ok: false, q: 1, w: 1, h: 1, gen: 0 };
+  var F = { gl: null, U: null, ok: false, gen: 0 };
   var D2 = null;
 
-  // which parts are on screen: only those are animated
-  var vis = { hero: true, ops: true, world: true };
-  var act = [0, 0, 0, 0], activeIdx = -1;
+  // which parts are on screen: only those are animated. near: the pills are
+  // close enough for some of their light to show, so the stage follows a scroll
+  var vis = { hero: true, ops: true, near: true, world: true };
+  // the markup already has Kin active with its rule written; starting from it
+  // means the live region is not written, and not spoken, on page load
+  var act = [0, 0, 0, 0], activeIdx = 0;
   // the face's state; low / mid / high are the music's three bands, 0 to 1
   var snd = { on: false, awake: 0, open: 0, vol: 0.4, volE: 0.4, tC: 3.1, tA: 1.7, tS: 0.6, tW: 0, restart: 0, low: 0, mid: 0, high: 0, key: 0, sl: 1.3, sw: 1.15 };
   // what the sound hands to the picture: the analyser, the C / F crossfade
   // position (0 = C major, 1 = F major) and the stroke the noise colour asks for
   var music = { analyser: null, freq: null, rate: 48000, key: 0, sl: 1.3, sw: 1.15, lo: [0, 0, 0], hi: [0.2, 0.2, 0.2], raw: [0, 0, 0] };
   var raf = 0, last = 0, time = 0, stageDirty = true, faceDirty = true, worldDirty = true, faceShown = false, perfAcc = 0, perfN = 0;
+  var booted = false;
   var STILL_T = 7.3;
 
   function ease(x) { return x * x * (3 - 2 * x); }
@@ -1197,21 +1251,37 @@ void main(){
   function follow(v, tgt, dt, tau) { return v + (tgt - v) * (1 - Math.exp(-dt / tau)); }
   function dpr() { return Math.min(win.devicePixelRatio || 1, 2); }
 
+  /* Both start after the first paint (bootGL) and finish when their shader
+     is ready. Until then, and when WebGL is missing or fails, the page shows
+     its CSS light (html:not(.gl)) and the drawn face. */
   function initStage() {
     var gl = getGL(stageCv, { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false });
-    if (!gl) { return false; }
-    var b = build(gl, STAGE_FS);
-    if (!b) { return false; }
-    S.gl = gl; S.U = b.U; S.ok = true;
-    return true;
+    if (!gl) { return; }
+    var gen = (S.gen += 1);
+    build(gl, STAGE_FS, function (b) {
+      if (gen !== S.gen || !b) { return; }
+      S.gl = gl; S.U = b.U; S.ok = true;
+      // the shader's light eases in while the CSS light eases out
+      act[0] = 0; act[1] = 0; act[2] = 0; act[3] = 0;
+      root.classList.add("gl");
+      stageDirty = true;
+      kick();
+    });
   }
   function initFace() {
     var gl = getGL(faceCv, { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false });
-    if (!gl) { return false; }
-    var b = build(gl, FACE_FS);
-    if (!b) { return false; }
-    F.gl = gl; F.U = b.U; F.ok = true;
-    return true;
+    if (!gl) { initFace2D(); faceDirty = true; kick(); return; }
+    var gen = (F.gen += 1);
+    build(gl, FACE_FS, function (b) {
+      if (gen !== F.gen || !b) { return; }
+      F.gl = gl; F.U = b.U; F.ok = true;
+      faceDirty = true;
+      kick();
+    });
+  }
+  function bootGL() {
+    if (pills.length === 4) { initStage(); }
+    initFace();
   }
   function sizeStage() {
     var w = stageCv.clientWidth || win.innerWidth || 1, h = stageCv.clientHeight || win.innerHeight || 1;
@@ -1223,7 +1293,7 @@ void main(){
   }
   function sizeFace() {
     var w = faceCv.clientWidth || 300;
-    var px = Math.max(2, Math.min(960, Math.round(w * dpr())));
+    var px = Math.max(2, Math.min(960, Math.round(w * dpr() * Math.max(S.q, 0.6))));
     if (faceCv.width !== px || faceCv.height !== px) { faceCv.width = px; faceCv.height = px; faceDirty = true; }
   }
 
@@ -1639,6 +1709,9 @@ void main(){
   var volume = byId("rest-volume");
   var volumeNum = byId("rest-volume-num");
   var ctx = null, master = null, input = null, timer = null;
+  // held: the sound was started, but the device has paused it (a call, the
+  // lock screen, another app). The left eye then asks for it back.
+  var held = false;
   var C_MAJOR = [130.81, 164.81, 196.0, 261.63];
   var F_MAJOR = [174.61, 220.0, 261.63, 349.23];
   var MELODY_C = [261.63, 329.63, 392.0, 440.0, 523.25, 587.33, 659.25];
@@ -1708,6 +1781,18 @@ void main(){
     // page says it is playback. Not every browser has this, so it is guarded.
     try { if (navigator.audioSession) { navigator.audioSession.type = "playback"; } } catch (e) { /* not supported here */ }
     try { ctx = new AC(); } catch (e) { ctx = null; status.textContent = "The sound could not start. Try again in a moment."; return; }
+    var own = ctx, ran = own.state === "running";
+    held = false;
+    own.onstatechange = function () {
+      if (ctx !== own) { return; }
+      var run = own.state === "running";
+      if (run) { ran = true; } else if (!ran) { return; }
+      if (run === !held) { return; }
+      held = !run;
+      setAwake(run);
+      status.textContent = run ? "Sound is on again." : "Your device paused the sound. Press Listen, the left eye, to go on.";
+    };
+    if (!ran) { wake(); }
     var limiter = ctx.createDynamicsCompressor();
     limiter.threshold.value = -18; limiter.ratio.value = 12;
     master = ctx.createGain();
@@ -1734,7 +1819,7 @@ void main(){
       src.connect(g); g.connect(input); src.start();
       return g;
     });
-    var own = ctx, t0 = ctx.currentTime + 0.2, nextNote = t0, step = 0, shown = "";
+    var t0 = ctx.currentTime + 0.2, nextNote = t0, step = 0, shown = "";
     function tick() {
       if (ctx !== own || ctx.state !== "running") { return; }
       var t = ctx.currentTime, phase = ((t - t0) / WAVE_SECONDS) % 1;
@@ -1762,18 +1847,31 @@ void main(){
     tick();
     timer = setInterval(tick, 250);
     setAwake(true);
-    status.textContent = "Sound is on. It fades in slowly. The mouth is the volume.";
+    status.textContent = "Sound is on. It fades in slowly. Volume is the mouth.";
+  }
+  // asks the browser to go on with a sound the device paused
+  function wake() {
+    if (!ctx || !ctx.resume || ctx.state === "running" || ctx.state === "closed") { return; }
+    try {
+      var asked = ctx.resume();
+      if (asked && asked.catch) { asked.catch(function () { /* still paused: the status line says so */ }); }
+    } catch (e) { /* still paused */ }
   }
   function stop() {
     var old = ctx, t = old.currentTime;
     master.gain.setTargetAtTime(0, t, 0.25);
-    setTimeout(function () { old.close(); }, 1500);
+    setTimeout(function () {
+      old.close();
+      // nothing plays any more: the page stops asking for the playback session
+      if (!ctx) { try { if (navigator.audioSession) { navigator.audioSession.type = "auto"; } } catch (e) { /* not supported here */ } }
+    }, 1500);
     clearInterval(timer); timer = null;
     ctx = null;
+    held = false;
     music.analyser = null;
     now.innerHTML = "&nbsp;";
     setAwake(false);
-    status.textContent = "Sound is off. Press the left eye to listen.";
+    status.textContent = "Sound is off. Press Listen, the left eye.";
   }
   function showVolume() {
     var v = clamp(parseFloat(volume.value) || 0, 0, 100);
@@ -1783,7 +1881,10 @@ void main(){
     snd.vol = v / 100;
     kick();
   }
-  button.addEventListener("click", function () { if (ctx) { stop(); } else { start(); } });
+  button.addEventListener("click", function () {
+    if (ctx && held) { wake(); return; }
+    if (ctx) { stop(); } else { start(); }
+  });
   restart.addEventListener("click", function () {
     // a slow blink when it was already playing: the eyes close and open again
     var blink = snd.on && snd.awake > 0.3;
@@ -1792,11 +1893,12 @@ void main(){
     showVolume();
     start();
     if (!ctx) { return; }
-    status.textContent = "Restarted. It fades in slowly.";
+    // Restart also puts the volume back, so the line says so
+    status.textContent = "Restarted at volume 40. It fades in slowly.";
     if (blink) {
       snd.restart = 1.1;
-      faceEl.classList.remove("is-awake");
-      setTimeout(function () { if (snd.on) { faceEl.classList.add("is-awake"); } }, 600);
+      faceEl.classList.add("is-blink");
+      setTimeout(function () { faceEl.classList.remove("is-blink"); }, 600);
     }
     kick();
   });
@@ -1842,21 +1944,25 @@ void main(){
     var rawDt = last ? (nowMs - last) / 1000 : 0.016;
     last = nowMs;
     var dt = Math.min(Math.max(rawDt, 0), 0.05);
-    var still = !!mqReduce.matches, moving = false, i, tg;
+    // what is in the middle of a change: the pills' light (the stage draws
+    // it) and the face (waking, blinking, the volume easing)
+    var still = !!mqReduce.matches, stageMove = false, faceMove = false, i, tg;
+    // the shaders are compiled after this first frame is on screen
+    if (!booted) { booted = true; win.setTimeout(bootGL, 50); }
 
     for (i = 0; i < 4; i += 1) {
       tg = i === activeIdx ? 1 : 0;
-      if (act[i] !== tg) { act[i] = approach(act[i], tg, dt / 0.8); moving = true; }
+      if (act[i] !== tg) { act[i] = approach(act[i], tg, dt / 0.8); stageMove = true; }
     }
 
     var want = snd.on ? 1 : 0;
     if (snd.restart > 0) {
-      snd.restart -= dt; moving = true;
+      snd.restart -= dt; faceMove = true;
       if (snd.restart > 0.55) { want = 0; }
     }
-    if (snd.awake !== want) { snd.awake = approach(snd.awake, want, dt / 0.9); moving = true; }
-    if (snd.open !== want) { snd.open = approach(snd.open, want, dt / 0.55); moving = true; }
-    if (Math.abs(snd.volE - snd.vol) > 0.003) { snd.volE += (snd.vol - snd.volE) * Math.min(1, dt * 5); moving = true; }
+    if (snd.awake !== want) { snd.awake = approach(snd.awake, want, dt / 0.9); faceMove = true; }
+    if (snd.open !== want) { snd.open = approach(snd.open, want, dt / 0.55); faceMove = true; }
+    if (Math.abs(snd.volE - snd.vol) > 0.003) { snd.volE += (snd.vol - snd.volE) * Math.min(1, dt * 5); faceMove = true; }
     else { snd.volE = snd.vol; }
 
     // volume is strength: the bands, and with them every speed, scale with it
@@ -1878,27 +1984,37 @@ void main(){
       snd.tA += dt * aw * (0.10 + 0.55 * snd.low);
       snd.tS += dt * aw * (0.25 + 0.60 * snd.low);
       snd.tW += dt * aw * (0.40 + 0.80 * snd.low);
-      if (rawDt < 0.25) {
-        perfAcc += rawDt; perfN += 1;
-        if (perfN >= 40) {
-          if (perfAcc / perfN > 0.04 && S.q > 0.5) { S.q = Math.max(0.5, S.q * 0.8); }
-          perfAcc = 0; perfN = 0;
-        }
-      }
     }
 
+    // Each part is drawn only while it is on screen (or was marked dirty);
+    // a part that changed off screen is marked dirty when it comes back.
     var faceLive = !still && vis.hero && snd.awake > 0;
     var stageLive = S.ok && !still && (vis.ops || faceLive);
     var worldLive = world.ok && !still && vis.world;
-    var t = still ? STILL_T : time;
-    if (S.ok && (stageDirty || moving || stageLive)) { drawStage(t, still ? 0 : Math.floor(time * 14) % 251); }
+    var t = still ? STILL_T : time, shaders = 0;
+    if (S.ok && (stageDirty || stageLive || (stageMove && vis.near) || (faceMove && vis.hero))) {
+      drawStage(t, still ? 0 : Math.floor(time * 14) % 251);
+      shaders += 1;
+    }
     stageDirty = false;
-    if (faceDirty || moving || faceLive) { drawFace(); }
+    if (faceDirty || faceLive || (faceMove && vis.hero)) { drawFace(); if (F.ok) { shaders += 1; } }
     if (worldLive) { world.frame(dt, time); }
     else if (worldDirty && world.ok) { if (still) { world.still(); } else { world.frame(0, time); } }
     worldDirty = false;
 
-    if (!doc.hidden && (moving || stageLive || faceLive || worldLive)) { raf = win.requestAnimationFrame(frame); }
+    // Slow frames while a shader is drawn lower the quality of both shader
+    // canvases, in steps down to half; the sizes follow at the next draw.
+    // Frames where no shader ran say nothing about the shaders, so they are
+    // not counted.
+    if (!still && shaders && rawDt < 0.25) {
+      perfAcc += rawDt; perfN += 1;
+      if (perfN >= 40) {
+        if (perfAcc / perfN > 0.04 && S.q > 0.5) { S.q = Math.max(0.5, S.q * 0.8); stageDirty = true; faceDirty = true; }
+        perfAcc = 0; perfN = 0;
+      }
+    }
+
+    if (!doc.hidden && (stageMove || faceMove || stageLive || faceLive || worldLive)) { raf = win.requestAnimationFrame(frame); }
     else { last = 0; }
   }
   function kick() {
@@ -1917,19 +2033,16 @@ void main(){
     ruleText.textContent = p.getAttribute("data-rule");
     opsEl.setAttribute("data-active", p.getAttribute("data-op"));
   }
-  function setActive(i, instant) {
+  function setActive(i) {
     if (i === activeIdx) { return; }
     activeIdx = i;
     pills.forEach(function (p, k) {
       p.classList.toggle("on", k === i);
       p.setAttribute("aria-pressed", k === i ? "true" : "false");
     });
-    win.clearTimeout(ruleTimer); ruleTimer = 0;
-    if (instant) { writeRule(i); }
-    else {
-      ruleEl.classList.add("swap");
-      ruleTimer = win.setTimeout(function () { ruleTimer = 0; writeRule(i); ruleEl.classList.remove("swap"); }, 260);
-    }
+    win.clearTimeout(ruleTimer);
+    ruleEl.classList.add("swap");
+    ruleTimer = win.setTimeout(function () { ruleTimer = 0; writeRule(i); ruleEl.classList.remove("swap"); }, 260);
     stageDirty = true;
     kick();
   }
@@ -1947,13 +2060,12 @@ void main(){
   /* =====================================================================
      Start
      ===================================================================== */
-  if (pills.length === 4 && initStage()) { root.classList.add("gl"); }
-  if (!initFace()) { initFace2D(); }
-
-  stageCv.addEventListener("webglcontextlost", function (e) { e.preventDefault(); S.ok = false; root.classList.remove("gl"); });
-  stageCv.addEventListener("webglcontextrestored", function () { if (initStage()) { root.classList.add("gl"); stageDirty = true; kick(); } });
-  faceCv.addEventListener("webglcontextlost", function (e) { e.preventDefault(); F.ok = false; faceShown = false; faceEl.classList.remove("is-live"); });
-  faceCv.addEventListener("webglcontextrestored", function () { initFace(); faceDirty = true; kick(); });
+  // The shaders are not compiled here: frame() starts bootGL() once the
+  // first frame is on screen, so the page can be read while they compile.
+  stageCv.addEventListener("webglcontextlost", function (e) { e.preventDefault(); S.ok = false; S.gen += 1; root.classList.remove("gl"); });
+  stageCv.addEventListener("webglcontextrestored", function () { if (booted) { initStage(); } });
+  faceCv.addEventListener("webglcontextlost", function (e) { e.preventDefault(); F.ok = false; F.gen += 1; faceShown = false; faceEl.classList.remove("is-live"); });
+  faceCv.addEventListener("webglcontextrestored", function () { if (booted) { initFace(); } });
 
   var sizeTimer = 0;
   function resized() {
@@ -1963,22 +2075,27 @@ void main(){
     kick();
   }
   win.addEventListener("resize", resized);
-  win.addEventListener("scroll", function () { stageDirty = true; kick(); }, { passive: true });
+  // The stage follows the pills and the face while one of them is near the
+  // screen. Further down the page nothing of it moves, so it is not redrawn.
+  win.addEventListener("scroll", function () { if (vis.near || vis.hero) { stageDirty = true; kick(); } }, { passive: true });
   doc.addEventListener("visibilitychange", function () {
     if (doc.hidden) { if (raf) { win.cancelAnimationFrame(raf); raf = 0; } last = 0; }
-    else { stageDirty = true; kick(); }
+    // a browser may drop a canvas's picture while the tab is away: draw all again
+    else { stageDirty = true; faceDirty = true; worldDirty = true; if (held) { wake(); } kick(); }
   });
   function onMotionPref() { faceDirty = true; stageDirty = true; worldDirty = true; kick(); }
   if (mqReduce.addEventListener) { mqReduce.addEventListener("change", onMotionPref); }
   else if (mqReduce.addListener) { mqReduce.addListener(onMotionPref); }
   // Which parts are on screen. The pills count from further away: the
-  // active pill's aura reaches about two pill heights past it.
+  // active pill's aura reaches about one and a half pill heights past it.
+  // It moves while the pills are within 320 px of the screen, and is still
+  // placed on every scroll while they are within 480 px (its faint edge).
   if ("IntersectionObserver" in win) {
     var pillsEl = doc.querySelector(".pills"), worldArt = byId("world-art");
-    var onSeen = function (entries) {
+    var onSeen = function (entries, seenBy) {
       entries.forEach(function (entry) {
-        if (entry.target === heroEl) { vis.hero = entry.isIntersecting; }
-        else if (entry.target === pillsEl) { vis.ops = entry.isIntersecting; }
+        if (entry.target === heroEl) { vis.hero = entry.isIntersecting; faceDirty = true; }
+        else if (entry.target === pillsEl) { if (seenBy === seenWide) { vis.near = entry.isIntersecting; } else { vis.ops = entry.isIntersecting; } }
         else if (entry.target === worldArt) { vis.world = entry.isIntersecting; }
       });
       stageDirty = true;
@@ -1986,9 +2103,10 @@ void main(){
     };
     var seenNear = new win.IntersectionObserver(onSeen, { rootMargin: "80px 0px" });
     var seenFar = new win.IntersectionObserver(onSeen, { rootMargin: "320px 0px" });
+    var seenWide = new win.IntersectionObserver(onSeen, { rootMargin: "480px 0px" });
     if (heroEl) { seenNear.observe(heroEl); }
     if (worldArt) { seenNear.observe(worldArt); }
-    if (pillsEl) { seenFar.observe(pillsEl); }
+    if (pillsEl) { seenFar.observe(pillsEl); seenWide.observe(pillsEl); }
   }
   if ("ResizeObserver" in win) {
     var sized = new win.ResizeObserver(resized);
@@ -2000,7 +2118,6 @@ void main(){
 
   world.resize();
   showVolume();
-  setActive(0, true);
   kick();
 })();
 </script>
