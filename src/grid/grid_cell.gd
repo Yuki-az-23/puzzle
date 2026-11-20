@@ -15,6 +15,36 @@ extends Control
 ## says what a wall, source or collector does (spec 14.1).
 ##
 ##     const GridCell := preload("res://src/grid/grid_cell.gd")
+##
+## LOOK (Dark Stage, docs/superpowers/specs/2026-11-20-game-look-design.md)
+##   Every cell has board.bg under it and, inset by GLASS_INSET of the cell,
+##   a rounded square (radius GLASS_RADIUS of the cell): a surface.glass fill,
+##   a glass.highlight gradient over its top GLASS_HIGHLIGHT and a 1 px
+##   board.grid edge (glass_rect(), rounded_points()). High contrast: an
+##   opaque surface.cell fill and a 2 px board.grid edge. A Barrier is the
+##   same shape in solid surface.wall with its brick hatch and no highlight.
+##   An Emitter keeps its arrow, particle icon and counts over a still orb in
+##   the particle colour; an Observer keeps its accepted types and counts
+##   inside a ring that fills clockwise from the top in light.solus up to
+##   observer_light(). Debug wireframe: the flat cell, its border and the
+##   text label only.
+##
+## LIGHT
+##   `observer_light()` is the Observer's shown fill. It eases towards
+##   StageLight.observer_fill(delivered, required) at no more than
+##   1 / UiStyle.LIGHT_EASE_MIN per second (real seconds of _process, both
+##   ways, so a rewind never cuts it), and jumps there under reduced motion.
+##   set_collector() shows the fill of a freshly built Observer at once.
+##   `collected()` (a particle arrived) only nudges that easing; there is no
+##   flash. `refused()` is the soft "not here" cue (a stub for now: no red,
+##   no shake). An Emitter breathes: a child Node2D "Glow" (additive
+##   LightTextures.halo(), drawn over the cell, GLOW_SCALE of it) in the
+##   particle colour at alpha emitter_glow_alpha(t) = 0.25 + 0.15 *
+##   StageLight.breath(t); its cell processes for as long as it exists. A
+##   full Observer gets the same halo in light.solus at OBSERVER_GLOW_ALPHA,
+##   eased in and out over LIGHT_EASE_MIN. `glow_shown()`: never in high
+##   contrast, under reduced motion or in wireframe (the breath then stops);
+##   the Observer's fill stays in every mode.
 
 ## Enter / Space was pressed while this cell had keyboard focus.
 signal activated(pos: Vector2i)
@@ -24,8 +54,25 @@ const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const Particle := preload("res://src/particles/particle.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 const Names := preload("res://src/systems/names.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
+const StageLight := preload("res://src/ui/stage_light.gd")
+const LightTextures := preload("res://src/ui/light_textures.gd")
 
-const FLASH_SECONDS: float = 0.35
+## The glass square's inset and corner radius as shares of the cell, and
+## the highlight's height as a share of the glass square.
+const GLASS_INSET: float = 0.07
+const GLASS_RADIUS: float = 0.16
+const GLASS_HIGHLIGHT: float = 0.2
+## Points per rounded corner.
+const CORNER_SEGMENTS: int = 6
+## The Emitter halo's alpha: base plus the breath's swing.
+const EMITTER_GLOW_BASE: float = 0.25
+const EMITTER_GLOW_BREATH: float = 0.15
+## A full Observer's halo alpha.
+const OBSERVER_GLOW_ALPHA: float = 0.5
+## The halo's side as a share of the cell (the texture fades out well
+## inside its square, so the light stays on its own cell).
+const GLOW_SCALE: float = 1.0
 
 ## Grid coordinates: x = column from the left, y = row from the top.
 var grid_pos: Vector2i = Vector2i.ZERO
@@ -48,14 +95,36 @@ var show_index: bool = false
 ## Debug wireframe mode: border and text labels only.
 var wireframe: bool = false
 
-var _flash_left: float = 0.0
-var _flash_color: Color = Color.WHITE
+var _observer_light: float = 0.0
+var _glow_level: float = 0.0
+var _breath_time: float = 0.0
+var _glow: CellGlow = null
+
+
+## The halo of an Emitter or a full Observer, drawn over the cell with the
+## additive material. Its tint and alpha are its modulate; it draws nothing
+## in high contrast or under reduced motion.
+class CellGlow:
+	extends Node2D
+
+	func _draw() -> void:
+		if modulate.a <= 0.0 or ThemePalette.high_contrast() or ThemePalette.reduced_motion():
+			return
+		var host: Control = get_parent() as Control
+		if host == null:
+			return
+		var side: float = minf(host.size.x, host.size.y) * GLOW_SCALE
+		if side <= 0.0:
+			return
+		var square: Vector2 = Vector2(side, side)
+		draw_texture_rect(LightTextures.halo(), Rect2(host.size * 0.5 - square * 0.5, square), false)
 
 
 func _init() -> void:
 	focus_mode = Control.FOCUS_ALL
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_process(false)
+	resized.connect(_on_resized)
 
 
 ## Sets the grid position and resets the cell to an empty cell.
@@ -79,6 +148,8 @@ func set_source(index: int, type: int, direction: Vector2i, density: int) -> voi
 	source_type = type
 	source_dir = direction
 	source_density = density
+	_ensure_glow()
+	set_process(true)  # the breath
 	queue_redraw()
 
 
@@ -88,14 +159,89 @@ func set_collector(index: int, accepts: Array[int], required_density: int) -> vo
 	collector_index = index
 	collector_accepts = accepts.duplicate()
 	required = required_density
+	# A freshly built Observer shows its fill at once; deliveries ease.
+	_observer_light = StageLight.observer_fill(delivered, required)
+	_glow_level = 1.0 if _observer_light >= 1.0 else 0.0
+	_ensure_glow()
+	_update_glow()
 	queue_redraw()
 
 
-## Updates a collector's delivered density.
+## Updates a collector's delivered density. The ring eases to it (at once
+## under reduced motion).
 func set_delivered(value: int) -> void:
 	if delivered != value:
 		delivered = value
+		if ThemePalette.reduced_motion():
+			_observer_light = StageLight.observer_fill(delivered, required)
+		set_process(true)
 		queue_redraw()
+
+
+## The Observer's shown fill 0..1 (see LIGHT in the header); 0 for any
+## other cell.
+func observer_light() -> float:
+	return _observer_light if kind == GameTypes.CellKind.COLLECTOR else 0.0
+
+
+## A particle reached this Observer: only nudges the eased fill (the
+## delivery itself arrives through set_delivered()). No flash.
+func collected() -> void:
+	set_process(true)
+	queue_redraw()
+
+
+## A placement or a particle was refused here. A stub: the soft cue comes
+## with the softened effects (Dark Stage Task 7). Never red, never a shake.
+func refused() -> void:
+	pass
+
+
+## Whether the halo shows: an Emitter, or an Observer whose halo has not
+## faded out; never in high contrast, under reduced motion or in wireframe.
+func glow_shown() -> bool:
+	if wireframe or ThemePalette.high_contrast() or ThemePalette.reduced_motion():
+		return false
+	match kind:
+		GameTypes.CellKind.SOURCE:
+			return true
+		GameTypes.CellKind.COLLECTOR:
+			return _glow_level > 0.0
+	return false
+
+
+## The Emitter halo's alpha at `time_sec`: 0.25 + 0.15 * breath, 0.25..0.40.
+static func emitter_glow_alpha(time_sec: float) -> float:
+	return EMITTER_GLOW_BASE + EMITTER_GLOW_BREATH * StageLight.breath(time_sec)
+
+
+## The glass square of a cell of `cell_size`: inset by GLASS_INSET of its
+## shorter side. Pure.
+static func glass_rect(cell_size: Vector2) -> Rect2:
+	var inset: float = minf(cell_size.x, cell_size.y) * GLASS_INSET
+	return Rect2(Vector2.ZERO, cell_size).grow(-inset)
+
+
+## The outline of `rect` with corners rounded by `radius` (clamped to half
+## its shorter side), clockwise from the top-left corner, not closed: the
+## first 2 x (CORNER_SEGMENTS + 1) points are the two top corners. Pure.
+static func rounded_points(rect: Rect2, radius: float) -> PackedVector2Array:
+	var r: float = clampf(radius, 0.0, minf(rect.size.x, rect.size.y) * 0.5)
+	var points: PackedVector2Array = PackedVector2Array()
+	points.append_array(_corner(Vector2(rect.position.x + r, rect.position.y + r), r, PI))
+	points.append_array(_corner(Vector2(rect.end.x - r, rect.position.y + r), r, PI * 1.5))
+	points.append_array(_corner(Vector2(rect.end.x - r, rect.end.y - r), r, 0.0))
+	points.append_array(_corner(Vector2(rect.position.x + r, rect.end.y - r), r, PI * 0.5))
+	return points
+
+
+## A quarter circle round `center` from `from_angle`, clockwise on screen.
+static func _corner(center: Vector2, radius: float, from_angle: float) -> PackedVector2Array:
+	var points: PackedVector2Array = PackedVector2Array()
+	for i: int in CORNER_SEGMENTS + 1:
+		var angle: float = from_angle + PI * 0.5 * float(i) / float(CORNER_SEGMENTS)
+		points.append(center + Vector2(cos(angle), sin(angle)) * radius)
+	return points
 
 
 ## Updates how many particles a source emits on the upcoming turn.
@@ -196,20 +342,63 @@ func _accepts_any() -> bool:
 	return collector_accepts.is_empty() or collector_accepts.size() >= GameTypes.PARTICLE_TYPE_COUNT
 
 
-## Brief coloured highlight (rejected placement, collection, reduced-motion
-## step highlight).
-func flash(color: Color) -> void:
-	_flash_color = color
-	_flash_left = FLASH_SECONDS
-	set_process(true)
-	queue_redraw()
-
-
 func _process(delta: float) -> void:
-	_flash_left = maxf(0.0, _flash_left - delta)
-	queue_redraw()
-	if _flash_left <= 0.0:
+	var seconds: float = maxf(delta, 0.0)
+	var ease_step: float = seconds / UiStyle.LIGHT_EASE_MIN
+	var reduced: bool = ThemePalette.reduced_motion()
+	var settled: bool = true
+	if kind == GameTypes.CellKind.COLLECTOR:
+		var target: float = StageLight.observer_fill(delivered, required)
+		var before: float = _observer_light
+		_observer_light = target if reduced else move_toward(_observer_light, target, ease_step)
+		var glow_target: float = 1.0 if _observer_light >= 1.0 else 0.0
+		var glow_before: float = _glow_level
+		_glow_level = glow_target if reduced else move_toward(_glow_level, glow_target, ease_step)
+		if before != _observer_light or glow_before != _glow_level:
+			queue_redraw()
+		settled = _observer_light == target and _glow_level == glow_target
+	elif kind == GameTypes.CellKind.SOURCE:
+		# The breath runs only while it shows; the orb itself stands still.
+		settled = false
+		if glow_shown():
+			_breath_time = fmod(_breath_time + seconds, StageLight.BREATH_PERIOD)
+	_update_glow()
+	if settled and seconds > 0.0:
 		set_process(false)
+
+
+func _ensure_glow() -> void:
+	if _glow != null:
+		return
+	_glow = CellGlow.new()
+	_glow.name = "Glow"
+	_glow.material = LightTextures.additive_material()
+	_glow.visible = false
+	add_child(_glow)
+
+
+## Shows, tints and fades the halo child (see LIGHT in the header).
+func _update_glow() -> void:
+	if _glow == null:
+		return
+	var shown: bool = glow_shown()
+	if _glow.visible != shown:
+		_glow.visible = shown
+	if not shown:
+		return
+	var tint: Color = ThemePalette.solus()
+	var alpha: float = OBSERVER_GLOW_ALPHA * _glow_level
+	if kind == GameTypes.CellKind.SOURCE:
+		tint = ThemePalette.particle_color(source_type)
+		alpha = emitter_glow_alpha(_breath_time)
+	var wanted: Color = Color(tint.r, tint.g, tint.b, alpha)
+	if not _glow.modulate.is_equal_approx(wanted):
+		_glow.modulate = wanted
+
+
+func _on_resized() -> void:
+	if _glow != null:
+		_glow.queue_redraw()
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -224,25 +413,58 @@ func _draw() -> void:
 		return
 	var rect: Rect2 = Rect2(Vector2.ZERO, size)
 	var center: Vector2 = size * 0.5
-	var line_width: float = ThemePalette.grid_line_width()
-	draw_rect(rect, ThemePalette.cell_fill(), true)
-	draw_rect(rect.grow(-line_width * 0.5), ThemePalette.grid_line(), false, line_width)
-
+	# A setting may have flipped since the last frame (the board redraws
+	# every cell then): the halo follows at once.
+	_update_glow()
 	if wireframe:
+		var line_width: float = ThemePalette.grid_line_width()
+		draw_rect(rect, ThemePalette.cell_fill(), true)
+		draw_rect(rect.grow(-line_width * 0.5), ThemePalette.grid_line(), false, line_width)
 		_draw_wireframe(center, extent)
-	else:
-		match kind:
-			GameTypes.CellKind.WALL:
-				_draw_wall(rect, extent)
-			GameTypes.CellKind.SOURCE:
-				_draw_source(center, extent)
-			GameTypes.CellKind.COLLECTOR:
-				_draw_collector(center, extent)
+		return
 
-	if _flash_left > 0.0:
-		var strength: float = _flash_left / FLASH_SECONDS
-		draw_rect(rect, Color(_flash_color.r, _flash_color.g, _flash_color.b, 0.4 * strength), true)
-		draw_rect(rect.grow(-2.0), Color(_flash_color.r, _flash_color.g, _flash_color.b, strength), false, 3.0)
+	draw_rect(rect, ThemePalette.board_background(), true)
+	if kind == GameTypes.CellKind.WALL:
+		_draw_wall(extent)
+		return
+	_draw_glass(extent)
+	match kind:
+		GameTypes.CellKind.SOURCE:
+			_draw_source(center, extent)
+		GameTypes.CellKind.COLLECTOR:
+			_draw_collector(center, extent)
+
+
+## The glass square (see LOOK in the header).
+func _draw_glass(extent: float) -> void:
+	var glass: Rect2 = glass_rect(size)
+	var points: PackedVector2Array = rounded_points(glass, extent * GLASS_RADIUS)
+	var outline: PackedVector2Array = points.duplicate()
+	outline.append(points[0])
+	if ThemePalette.high_contrast():
+		draw_colored_polygon(points, ThemePalette.cell_fill())
+		draw_polyline(outline, ThemePalette.grid_line(), 2.0)
+		return
+	draw_colored_polygon(points, UiStyle.color(&"surface.glass"))
+	var highlight: Color = UiStyle.color(&"glass.highlight")
+	if highlight.a > 0.0:
+		# The top GLASS_HIGHLIGHT of the square: its two top corners and their
+		# sides down to the cut, fading from the top edge to the cut.
+		var cut: float = glass.position.y + glass.size.y * GLASS_HIGHLIGHT
+		var top: PackedVector2Array = PackedVector2Array()
+		top.append(Vector2(glass.position.x, cut))
+		for i: int in (CORNER_SEGMENTS + 1) * 2:
+			if points[i].y <= cut:
+				top.append(points[i])
+		top.append(Vector2(glass.end.x, cut))
+		var height: float = maxf(cut - glass.position.y, 0.001)
+		var colors: PackedColorArray = PackedColorArray()
+		for point: Vector2 in top:
+			var fade: float = clampf(1.0 - (point.y - glass.position.y) / height, 0.0, 1.0)
+			colors.append(Color(highlight.r, highlight.g, highlight.b, highlight.a * fade))
+		if top.size() >= 3:
+			draw_polygon(top, colors)
+	draw_polyline(outline, ThemePalette.grid_line(), 1.0)
 
 
 ## The drawn number of an Emitter ("E1") or Observer ("O2") cell, from
@@ -277,10 +499,13 @@ func _draw_wireframe(center: Vector2, extent: float) -> void:
 		ThemePalette.draw_text_centered(self, center, text, maxi(8, roundi(extent * 0.24)), ThemePalette.text())
 
 
-func _draw_wall(rect: Rect2, extent: float) -> void:
-	var inner: Rect2 = rect.grow(-extent * 0.06)
+## A Barrier: the glass square's shape in solid surface.wall with no
+## highlight, and a brick hatch so it does not rely on colour alone.
+func _draw_wall(extent: float) -> void:
+	var inner: Rect2 = glass_rect(size)
+	var points: PackedVector2Array = rounded_points(inner, extent * GLASS_RADIUS)
 	var color: Color = ThemePalette.wall()
-	draw_rect(inner, color, true)
+	draw_colored_polygon(points, color)
 	# Brick-like hatch so walls do not rely on colour alone.
 	var dark: Color = color.darkened(0.45)
 	var step: float = inner.size.y / 3.0
@@ -292,15 +517,22 @@ func _draw_wall(rect: Rect2, extent: float) -> void:
 		var x: float = inner.position.x + inner.size.x * shift
 		var top: float = inner.position.y + step * float(row)
 		draw_line(Vector2(x, top), Vector2(x, top + step), dark, 2.0)
-	draw_rect(inner, color.lightened(0.25), false, 2.0)
+	var outline: PackedVector2Array = points.duplicate()
+	outline.append(points[0])
+	draw_polyline(outline, color.lightened(0.25), 2.0)
 
 
 func _draw_source(center: Vector2, extent: float) -> void:
 	var color: Color = ThemePalette.particle_color(source_type)
 	var facing: Vector2 = Vector2(source_dir)
+	# The labels keep the room they always had.
 	var frame: Rect2 = Rect2(center - Vector2(extent, extent) * 0.42, Vector2(extent, extent) * 0.84)
-	draw_rect(frame, Color(color.r, color.g, color.b, 0.16), true)
-	draw_rect(frame, color, false, maxf(2.0, extent * 0.04))
+	# The orb stands still; only its halo (the Glow child) breathes.
+	var orb: float = extent * 0.3
+	var hc: bool = ThemePalette.high_contrast()
+	draw_circle(center, orb, Color(color.r, color.g, color.b, 0.3 if hc else 0.22))
+	draw_arc(center, orb, 0.0, TAU, 32, Color(color.r, color.g, color.b, 1.0 if hc else 0.7),
+		maxf(2.0 if hc else 1.5, extent * 0.03), true)
 	# The particle shape it emits, behind an arrow pointing where they go.
 	Particle.draw_icon(
 		self, center - facing * extent * 0.14, extent * 0.17, source_type,
@@ -345,15 +577,21 @@ func _draw_collector(center: Vector2, extent: float) -> void:
 	var met: bool = required > 0 and delivered >= required
 	var any_type: bool = collector_accepts.is_empty() or collector_accepts.size() >= GameTypes.PARTICLE_TYPE_COUNT
 	var color: Color = Color.WHITE if any_type else ThemePalette.particle_color(collector_accepts[0])
-	var ring: Color = ThemePalette.good() if met else color
-	# Target rings.
-	draw_circle(center, extent * 0.42, Color(ring.r, ring.g, ring.b, 0.14))
-	draw_arc(center, extent * 0.42, 0.0, TAU, 40, ring, maxf(2.0, extent * 0.05), true)
-	draw_arc(center, extent * 0.3, 0.0, TAU, 32, Color(ring.r, ring.g, ring.b, 0.55), maxf(1.5, extent * 0.025), true)
-	# Progress arc on the outer ring.
-	if required > 0 and delivered > 0:
-		var fraction: float = clampf(float(delivered) / float(required), 0.0, 1.0)
-		draw_arc(center, extent * 0.42, -PI * 0.5, -PI * 0.5 + TAU * fraction, 40, ThemePalette.good(), maxf(3.0, extent * 0.08), true)
+	var hc: bool = ThemePalette.high_contrast()
+	var solus: Color = ThemePalette.solus()
+	var light: float = observer_light()
+	var radius: float = extent * 0.42
+	# The light it keeps: a soft wash inside, the ring's track, and the ring
+	# filling clockwise from the top up to observer_light().
+	if light > 0.0 and not hc:
+		draw_circle(center, radius, Color(solus.r, solus.g, solus.b, 0.1 * light))
+	var track: Color = UiStyle.color(&"line.control") if hc else Color(solus.r, solus.g, solus.b, 0.22)
+	draw_arc(center, radius, 0.0, TAU, 40, track, maxf(2.0, extent * 0.05), true)
+	# The accepted type's colour on a thin inner ring.
+	draw_arc(center, extent * 0.3, 0.0, TAU, 32, Color(color.r, color.g, color.b, 0.55), maxf(1.5, extent * 0.025), true)
+	if light > 0.0:
+		var start: float = -PI * 0.5
+		draw_arc(center, radius, start, start + TAU * light, maxi(4, int(48.0 * light)), solus, maxf(3.0, extent * 0.08), true)
 	# Accepted types as small shapes along the top ("*" = any type).
 	var icon_radius: float = extent * 0.085
 	if any_type:

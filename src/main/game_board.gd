@@ -11,8 +11,11 @@ extends Control
 ## NODES (built in code, names from spec 11.1)
 ##   GameBoard (this Control)
 ##   |- EntropyBackdrop chaos / order background (hidden without entropy)
-##   |- BoardFrame      the Synth Console plate the grid sits in (see LOOK)
-##   |- GridContainer   one GridCell per cell; also catches pointer input
+##   |- BoardFrame      under the grid: empty in the normal look, the board's
+##   |                  edge in high contrast (see LOOK)
+##   |- GridContainer   one GridCell per cell (glass squares, Emitter orbs,
+##   |                  Observer rings; grid_cell.gd); also catches pointer
+##   |                  input
 ##   |- PathLayer       socket marks, predicted paths and the debug heatmap
 ##   |- OperatorLayer   one OperatorView per placed operator
 ##   |- CrystalLayer    crystal_field.gd: perfect-turn flood, level 25 finale
@@ -20,6 +23,8 @@ extends Control
 ##   |- RewindLayer     rewind_effect.gd: the soft "tape pulled back" look of a
 ##   |                  rewind (spec 15.19); hidden otherwise
 ##   |- Overlay         keyboard cursor, placement ghost, drag preview
+##   |  |- CursorHalo   the cursor's soft light.solus halo (additive, behind
+##   |                  the Overlay's drawing; _step_cursor_halo())
 ##   |- HUD             hud.tscn
 ##   |- Banner / Flash / Dialog
 ##   In the portrait form at a font scale above 1.0, when the grid at 24 px
@@ -32,18 +37,24 @@ extends Control
 ##
 ## LOOK (visual style spec, direction C; spec 15.15, design call 5)
 ##   The board stays the hero: cells, operators and particles keep their own
-##   colours and shapes. Only the framing is Synth Console: BoardFrame draws a
-##   near-black chamfered plate around the grid (token surface.panel, a
-##   line.board rim, a tick per row and column on its margin), PathLayer
-##   draws a faint "+" socket mark where four cells meet, and the turn banner
+##   colours and shapes. The cells are the Dark Stage's glass squares on
+##   board.bg (GridCell: Emitters breathe, Observers keep the light they
+##   collect); there is no plate and no tick marks, and in high contrast
+##   BoardFrame draws a 2 px line.board rectangle round the grid so its edge
+##   still reads. The keyboard cursor is a rounded focus.ring ring inside the
+##   cell's glass square with a soft light.solus halo that eases in and out
+##   over LIGHT_EASE_MIN (none in high contrast, under reduced motion or in
+##   wireframe). PathLayer draws a faint "+" socket mark where four cells
+##   meet, and the turn banner
 ##   is a chamfered console panel with a rim in its own colour, placed below
 ##   or above the board when there is room, else on the board edge that
 ##   covers fewer pieces (_place_banner). The end-of-level flash ("LEVEL
 ##   COMPLETE", "CHAOS REACHED OVERLORD", "ORDER FELL INTO BASIS": a clause,
 ##   never the bare name of an end of the gauge) is a bold console plate
 ##   centred on the board, wrapped to its width and made smaller until its
-##   longest word and all its lines fit the board. No glow on the board; in high contrast
-##   the rim is white and 2 px.
+##   longest word and all its lines fit the board. Light (operator auras,
+##   cell and cursor halos) is additive LightTextures quads, off in high
+##   contrast and under reduced motion.
 ##
 ## LEVEL START
 ##   A level whose file has a "tutorial" opens it instead of the intro panel:
@@ -217,7 +228,7 @@ extends Control
 ##   (GridCell.describe_role(): what a source emits and on the next wave,
 ##   what a collector still needs). The keyboard cursor ring is
 ##   cursor_ring_width() wide: UiStyle.BORDER_FOCUS, or
-##   BORDER_FOCUS_HIGH_CONTRAST in high contrast (style spec 5.2).
+##   BORDER_FOCUS_HIGH_CONTRAST (wider) in high contrast (style spec 5.2).
 ##
 ## WAVES AND TIME (spec 15.14)
 ##   The WavePacer child (src/main/wave_pacer.gd) measures each wave's
@@ -290,8 +301,10 @@ const HOLD_RING_DELAY: float = 0.15
 ## Room around the grid area (UiStyle.COMPACT_BOARD_MARGIN in the compact
 ## layout, see board_margin()).
 const BOARD_MARGIN: float = 16.0
-## Room between the grid and the edge of its plate (BoardFrame), px.
-const FRAME_MARGIN: float = 10.0
+## The keyboard cursor's halo: its side as a share of the cell and its
+## alpha at full (Dark Stage; it eases over UiStyle.LIGHT_EASE_MIN).
+const CURSOR_HALO_SCALE: float = 1.3
+const CURSOR_HALO_ALPHA: float = 0.3
 const MAX_CELL_SIZE: float = 104.0
 const MIN_CELL_SIZE: float = 12.0
 ## How long the result banner stays before the level-complete screen opens.
@@ -354,8 +367,14 @@ var _hud: Hud = null
 ## Chaos / order background behind everything (spec 15.13); hidden on
 ## levels without entropy.
 var _backdrop: EntropyBackdrop = null
-## The plate the grid sits in (drawn by _draw_frame()).
+## Under the grid (drawn by _draw_frame()): nothing in the normal look, the
+## board's edge in high contrast.
 var _frame: Control = null
+## The keyboard cursor's soft light.solus halo: an additive Node2D behind
+## the Overlay's drawing, and how far it has eased in (0..1).
+var _cursor_halo: Node2D = null
+var _cursor_halo_level: float = 0.0
+var _cursor_halo_cell: Vector2i = Vector2i(-1, -1)
 var _banner_holder: CenterContainer = null
 ## Portrait form at a font scale above 1.0 only: the page that scrolls the
 ## board screen as one (see NODES) and its content.
@@ -1478,6 +1497,13 @@ func _build_ui() -> void:
 
 	_overlay = _make_layer("Overlay")
 	_overlay.draw.connect(_draw_overlay)
+	_cursor_halo = Node2D.new()
+	_cursor_halo.name = "CursorHalo"
+	_cursor_halo.material = LightTextures.additive_material()
+	_cursor_halo.show_behind_parent = true  # under the ring, over the operators
+	_cursor_halo.visible = false
+	_cursor_halo.draw.connect(_draw_cursor_halo)
+	_overlay.add_child(_cursor_halo)
 	_build_hint()  # drawn under the cursor, over the operators (spec 15.17)
 
 	_hud = HUD_SCENE.instantiate() as Hud
@@ -1898,34 +1924,17 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), ThemePalette.background(), true)
 
 
-## The plate of the board (BoardFrame): a chamfered near-black panel around
-## the grid with a rim and one tick per column (top and bottom) and per row
-## (left and right) on its margin. Static; no glow.
+## BoardFrame, under the grid. The Dark Stage has no plate and no ticks:
+## the glass cells stand on the stage. In high contrast a 2 px line.board
+## rectangle round the grid keeps the board's edge readable.
 func _draw_frame() -> void:
 	if _grid_size.x <= 0 or _grid_size.y <= 0 or _cell_size <= 0.0:
 		return
-	var pixels: Vector2 = Vector2(_grid_size) * _cell_size
-	var margin: float = minf(FRAME_MARGIN, maxf(2.0, minf(_origin.x, _origin.y) - 2.0))
-	var plate: Rect2 = Rect2(_origin, pixels).grow(margin)
-	var hc: bool = UiStyle.high_contrast()
-	var rim: Color = UiStyle.color(&"line.board")
-	var box: ChamferStyleBox = UiStyle.box(UiStyle.color(&"surface.panel"), rim,
-		UiStyle.BORDER_CONTROL if hc else UiStyle.BORDER_SUBTLE, UiStyle.CUT_L, 0.0, 0.0, ChamferStyleBox.CORNERS_DIAGONAL)
-	box.draw(_frame.get_canvas_item(), plate)
-	if margin < 6.0:
+	if not UiStyle.high_contrast():
 		return
-	var tick: float = minf(4.0, margin * 0.45)
-	var tick_color: Color = Color(rim, 0.9 if hc else 0.8)
-	var points: PackedVector2Array = PackedVector2Array()
-	for column: int in _grid_size.x:
-		var x: float = _origin.x + (float(column) + 0.5) * _cell_size
-		points.append_array([Vector2(x, plate.position.y + 2.0), Vector2(x, plate.position.y + 2.0 + tick)])
-		points.append_array([Vector2(x, plate.end.y - 2.0), Vector2(x, plate.end.y - 2.0 - tick)])
-	for row: int in _grid_size.y:
-		var y: float = _origin.y + (float(row) + 0.5) * _cell_size
-		points.append_array([Vector2(plate.position.x + 2.0, y), Vector2(plate.position.x + 2.0 + tick, y)])
-		points.append_array([Vector2(plate.end.x - 2.0, y), Vector2(plate.end.x - 2.0 - tick, y)])
-	_frame.draw_multiline(points, tick_color, 2.0 if hc else 1.0)
+	var pixels: Vector2 = Vector2(_grid_size) * _cell_size
+	# The line lies just outside the grid, 2 px wide.
+	_frame.draw_rect(Rect2(_origin, pixels).grow(1.0), UiStyle.color(&"line.board"), false, 2.0)
 
 
 ## The faint "+" socket marks where four cells meet (PathLayer, under the
@@ -2274,7 +2283,7 @@ func _block_reason(pos: Vector2i) -> String:
 func _reject(pos: Vector2i, message: String) -> void:
 	var cell: GridCell = _cells.get(pos)
 	if cell != null:
-		cell.flash(ThemePalette.danger())
+		cell.refused()
 	_set_status(message, true)
 	var events: GameEventsScript = _events()
 	if events != null:
@@ -3378,8 +3387,6 @@ func _draw_overlay() -> void:
 	if _grid_size.x <= 0 or session == null:
 		return
 	var layer: Control = _overlay
-	var pixels: Vector2 = Vector2(_grid_size) * _cell_size
-	layer.draw_rect(Rect2(Vector2.ZERO, pixels).grow(1.0), ThemePalette.cell_border(), false, 2.0)
 	var editable: bool = _can_edit()
 	var focused: Vector2i = _focused_cell()
 
@@ -3411,26 +3418,71 @@ func _draw_overlay() -> void:
 	_draw_mistakes(layer)
 	_draw_hold_ring(layer)
 
-	# Keyboard cursor.
+	# Keyboard cursor: a rounded ring inside the cell's glass square, on a
+	# dark backing (its halo is the CursorHalo child, behind this drawing).
 	if focused != NO_CELL:
-		var ring: Rect2 = _cell_rect(focused).grow(-2.0)
-		var color: Color = ThemePalette.focus()
+		var cell_rect: Rect2 = _cell_rect(focused)
 		var width: float = cursor_ring_width()
-		layer.draw_rect(ring, Color(UiStyle.color(&"bg.base"), 0.7), false, width * 2.0)
-		layer.draw_rect(ring, color, false, width)
-		var corner: float = _cell_size * 0.2
-		for point: Vector2 in [ring.position, Vector2(ring.end.x, ring.position.y), ring.end, Vector2(ring.position.x, ring.end.y)]:
-			var inward: Vector2 = (ring.get_center() - point).sign()
-			layer.draw_line(point, point + Vector2(inward.x * corner, 0.0), color, width + 2.0)
-			layer.draw_line(point, point + Vector2(0.0, inward.y * corner), color, width + 2.0)
+		var glass: Rect2 = GridCell.glass_rect(cell_rect.size)
+		glass.position += cell_rect.position
+		var ring: Rect2 = glass.grow(-width * 0.5)
+		var radius: float = maxf(0.0, _cell_size * GridCell.GLASS_RADIUS - width * 0.5)
+		var points: PackedVector2Array = GridCell.rounded_points(ring, radius)
+		points.append(points[0])
+		layer.draw_polyline(points, Color(UiStyle.color(&"bg.base"), 0.7), width * 2.0)
+		layer.draw_polyline(points, ThemePalette.focus(), width, true)
 
 
 ## Width of the keyboard cursor ring in pixels: the focus border of the
-## style spec (5.2), UiStyle.BORDER_FOCUS, or BORDER_FOCUS_HIGH_CONTRAST in
-## high contrast. Its dark backing is twice as wide, its corner ticks 2 px
-## wider.
+## style spec (5.2), UiStyle.BORDER_FOCUS, or the wider
+## BORDER_FOCUS_HIGH_CONTRAST in high contrast. Its dark backing is twice as
+## wide.
 func cursor_ring_width() -> float:
 	return float(UiStyle.BORDER_FOCUS_HIGH_CONTRAST if UiStyle.high_contrast() else UiStyle.BORDER_FOCUS)
+
+
+## Whether the cursor's halo may show: never in high contrast, under reduced
+## motion or in the debug wireframe.
+func cursor_halo_allowed() -> bool:
+	return not _wireframe and not UiStyle.high_contrast() and not _reduced()
+
+
+## The cursor halo's level 0..1 (0 when it is hidden).
+func cursor_halo_level() -> float:
+	return _cursor_halo_level if _cursor_halo != null and _cursor_halo.visible else 0.0
+
+
+## Eases the cursor halo towards the focused cell's: in over
+## LIGHT_EASE_MIN when a cell takes focus, out the same way when the grid
+## loses it; it follows the cursor from cell to cell at its level. Hidden at
+## once where it is not allowed.
+func _step_cursor_halo(delta: float) -> void:
+	if _cursor_halo == null:
+		return
+	var focused: Vector2i = _focused_cell()
+	if focused != NO_CELL:
+		_cursor_halo_cell = focused
+	var allowed: bool = cursor_halo_allowed()
+	if not allowed:
+		_cursor_halo_level = 0.0
+	else:
+		var target: float = 1.0 if focused != NO_CELL else 0.0
+		_cursor_halo_level = move_toward(_cursor_halo_level, target, maxf(delta, 0.0) / UiStyle.LIGHT_EASE_MIN)
+	var shown: bool = allowed and _cursor_halo_level > 0.0 and _cursor_halo_cell != NO_CELL and _cell_size > 0.0
+	if _cursor_halo.visible != shown:
+		_cursor_halo.visible = shown
+	if not shown:
+		return
+	var solus: Color = ThemePalette.solus()
+	_cursor_halo.position = _cell_center(_cursor_halo_cell)
+	var side: float = _cell_size * CURSOR_HALO_SCALE
+	_cursor_halo.scale = Vector2.ONE * (side / float(LightTextures.SIZE))
+	_cursor_halo.modulate = Color(solus.r, solus.g, solus.b, CURSOR_HALO_ALPHA * _cursor_halo_level)
+
+
+func _draw_cursor_halo() -> void:
+	var half: float = float(LightTextures.SIZE) * 0.5
+	_cursor_halo.draw_texture_rect(LightTextures.halo(), Rect2(-half, -half, half * 2.0, half * 2.0), false)
 
 
 # ----------------------------------------------------------------------------
@@ -3662,7 +3714,7 @@ func _show_collect(event: Dictionary, show: bool) -> void:
 	var at: Vector2 = _cell_center(pos)
 	var cell: GridCell = _cells.get(pos)
 	if cell != null:
-		cell.flash(ThemePalette.good())
+		cell.collected()
 	if not _reduced():
 		_effect(ParticleSpawner.EFFECT_COLLECT, at, ThemePalette.good())
 	_float_text(at - Vector2(0.0, _cell_size * 0.2), "+%d" % points, ThemePalette.good())
@@ -3690,7 +3742,7 @@ func _show_lost(event: Dictionary, show: bool) -> void:
 	if reason == &"rejected" or reason == &"wall":
 		var cell: GridCell = _cells.get(pos)
 		if cell != null:
-			cell.flash(ThemePalette.danger())
+			cell.refused()
 
 
 func _show_operate(event: Dictionary, show: bool) -> void:
@@ -4232,6 +4284,7 @@ func _process(delta: float) -> void:
 	# past TAP_SLOP, a release or a remove hides it with no other redraw).
 	if _ring_drawn or hold_ring_progress() >= 0.0:
 		_overlay.queue_redraw()
+	_step_cursor_halo(delta)
 	if _replaying:
 		_process_replay(delta)
 	# Dialogs, the tutorial and debug tools change whether a rewind can happen.

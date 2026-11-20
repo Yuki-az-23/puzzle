@@ -7,7 +7,11 @@ extends "res://tests/test_base.gd"
 ## shatter), the cell role descriptions (GridCell, spec 14.1) and the
 ## operators as glass pills that light up (OperatorView: the light rises
 ## and falls, a placed operator fades in, no aura in high contrast or under
-## reduced motion, the pill's shape at small sizes, a fade never cuts).
+## reduced motion, the pill's shape at small sizes, a fade never cuts) and
+## the glass cells (GridCell: the Observer's light eases and jumps under
+## reduced motion, collected() never flashes, no flash() at all, halos off
+## in high contrast, reduced motion and wireframe, the Emitter's breath, the
+## rounded glass square).
 
 const Particle := preload("res://src/particles/particle.gd")
 const ParticleSpawner := preload("res://src/particles/particle_spawner.gd")
@@ -547,3 +551,123 @@ func test_fade_light_never_cuts() -> void:
 	view._process(OperatorView.StageLight.FALL_SECONDS)
 	assert_eq(view.light_level(), 0.0, "dark after the whole fall")
 	view.free()
+
+
+# ----------------------------------------------------------------------------
+# GridCell: glass cells, Observers that keep light (Dark Stage)
+# ----------------------------------------------------------------------------
+
+func _observer_cell(required_density: int) -> GridCell:
+	var cell: GridCell = GridCell.new()
+	cell.configure(Vector2i(2, 2))
+	var accepts: Array[int] = [GameTypes.ParticleType.RED]
+	cell.set_collector(0, accepts, required_density)
+	cell.size = Vector2(64.0, 64.0)
+	tree.root.add_child(cell)
+	return cell
+
+
+func test_observer_light_eases_and_jumps_under_reduced_motion() -> void:
+	var entry: Array = _theme_settings()
+	var settings: Node = entry[0]
+	var contrast: bool = settings.get(&"high_contrast_mode")
+	var reduced: bool = settings.get(&"reduced_motion")
+	settings.set(&"high_contrast_mode", false)
+	settings.set(&"reduced_motion", false)
+	var cell: GridCell = _observer_cell(4)
+	assert_near(cell.observer_light(), 0.0, "an empty Observer is dark")
+	cell.set_delivered(2)
+	assert_near(cell.observer_light(), 0.0, "no jump on delivery")
+	cell._process(0.1)
+	var early: float = cell.observer_light()
+	assert_true(early > 0.0 and early < 0.5, "rising after 0.1 s (%.3f)" % early)
+	assert_true(early <= 0.1 / UiStyle.LIGHT_EASE_MIN + 0.0001, "no faster than 1 / LIGHT_EASE_MIN per second")
+	cell._process(0.15)
+	var fill: float = cell.observer_light()
+	assert_true(fill > early and fill <= 0.5 + 0.0001, "between 0 and 0.5 after 0.25 s (%.3f)" % fill)
+	cell._process(1.0)
+	assert_near(cell.observer_light(), 0.5, "settles at 2 of 4")
+	# It falls the same way (a rewind), never cut.
+	cell.set_delivered(0)
+	cell._process(0.1)
+	assert_true(cell.observer_light() > 0.0 and cell.observer_light() < 0.5, "falls gently")
+	cell.free()
+
+	settings.set(&"reduced_motion", true)
+	var still: GridCell = _observer_cell(4)
+	still.set_delivered(2)
+	assert_near(still.observer_light(), 0.5, "reduced motion: the fill is there at once")
+	still._process(0.016)
+	assert_near(still.observer_light(), 0.5, "and stays")
+	still.free()
+	_drop_theme_settings(entry, contrast, reduced)
+
+
+func test_collected_only_nudges_the_fill() -> void:
+	var entry: Array = _theme_settings()
+	var settings: Node = entry[0]
+	var contrast: bool = settings.get(&"high_contrast_mode")
+	var reduced: bool = settings.get(&"reduced_motion")
+	settings.set(&"reduced_motion", false)
+	var cell: GridCell = _observer_cell(2)
+	cell.collected()
+	cell.set_delivered(1)
+	assert_near(cell.observer_light(), 0.0, "collected() does not light the ring at once")
+	cell._process(0.2)
+	assert_true(cell.observer_light() > 0.0, "the ring rises")
+	cell.refused()  # a stub until the softened effect (Task 7)
+	cell.free()
+	_drop_theme_settings(entry, contrast, reduced)
+
+
+func test_cells_have_no_flash_method() -> void:
+	var cell: GridCell = GridCell.new()
+	assert_false(cell.has_method("flash"), "cells never flash")
+	assert_true(cell.has_method("collected") and cell.has_method("refused"))
+	cell.free()
+
+
+func test_cell_glow_hidden_in_high_contrast_reduced_motion_and_wireframe() -> void:
+	var entry: Array = _theme_settings()
+	var settings: Node = entry[0]
+	var contrast: bool = settings.get(&"high_contrast_mode")
+	var reduced: bool = settings.get(&"reduced_motion")
+	for mode: Array in [[false, false, false], [true, false, false], [false, true, false], [false, false, true]]:
+		settings.set(&"high_contrast_mode", mode[0])
+		settings.set(&"reduced_motion", mode[1])
+		var shown: bool = not mode[0] and not mode[1] and not mode[2]
+		var source: GridCell = GridCell.new()
+		source.configure(Vector2i(0, 0))
+		source.set_source(0, GameTypes.ParticleType.BLUE, RIGHT, 1)
+		source.wireframe = mode[2]
+		source.size = Vector2(64.0, 64.0)
+		tree.root.add_child(source)
+		source._process(0.5)
+		assert_eq(source.glow_shown(), shown, "Emitter halo in mode %s" % [mode])
+		source.free()
+		var observer: GridCell = _observer_cell(1)
+		observer.wireframe = mode[2]
+		observer.set_delivered(1)
+		observer._process(2.0)
+		assert_near(observer.observer_light(), 1.0, "the Observer fill stays in mode %s" % [mode])
+		assert_eq(observer.glow_shown(), shown, "full Observer halo in mode %s" % [mode])
+		observer.free()
+	_drop_theme_settings(entry, contrast, reduced)
+
+
+func test_emitter_breath_is_alpha_only() -> void:
+	assert_near(GridCell.emitter_glow_alpha(0.0), 0.25, "0.25 at the start of a breath")
+	assert_near(GridCell.emitter_glow_alpha(3.0), 0.40, "0.40 at its peak")
+	for i: int in 13:
+		var alpha: float = GridCell.emitter_glow_alpha(float(i) * 0.5)
+		assert_true(alpha >= 0.25 - 0.0001 and alpha <= 0.40 + 0.0001, "within 0.25..0.40")
+
+
+func test_glass_shape() -> void:
+	var rect: Rect2 = GridCell.glass_rect(Vector2(100.0, 100.0))
+	assert_near(rect.position.x, 7.0, "inset 7 % of the cell")
+	assert_near(rect.size.x, 86.0)
+	var points: PackedVector2Array = GridCell.rounded_points(rect, 16.0)
+	assert_false(Geometry2D.triangulate_polygon(points).is_empty(), "a fillable rounded square")
+	for point: Vector2 in points:
+		assert_true(rect.grow(0.01).has_point(point), "inside the inset")

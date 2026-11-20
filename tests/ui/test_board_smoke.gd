@@ -25,9 +25,12 @@ extends SceneTree
 ## hides them, a marked cell's description and the cursor announcement carry
 ## the note, they survive Restart and Settings, and vanish with another
 ## level; the result navigation carries the attempt's analysis.
-## Synth Console look (level 1): the BoardFrame plate under the grid, the
+## Synth Console look (level 1): the BoardFrame layer under the grid, the
 ## chamfered Pulse button that keeps its box after a restyle, the collector
 ## meter's segment count.
+## Dark Stage Observers (level 1): after a delivering turn the Observer's
+## observer_light() rises over several steps, never faster than
+## 1 / LIGHT_EASE_MIN per second.
 ## Board visuals and accessibility: on every level, every focusable grid cell
 ## has a name and a non-empty description at the start and after every turn
 ## (spec 14.1); a perfect turn starts the crystal flood (spec 4); winning
@@ -229,6 +232,7 @@ func _run() -> void:
 		await _test_resume()
 		await _test_mistake_markers()
 		await _test_cursor_ring()
+		await _test_observer_light()
 		await _test_first_win_repeat()
 	await _test_operator_pills()
 	await _test_crystal_accessibility()
@@ -533,7 +537,8 @@ func _test_visual_hints(count: int) -> void:
 # Part 1: every level, solution + skipped replay
 # ----------------------------------------------------------------------------
 
-## Synth Console framing (visual style spec): the BoardFrame plate sits right
+## Synth Console framing (visual style spec): the BoardFrame layer (the
+## board's edge in high contrast, Dark Stage) sits right
 ## after the backdrop and before the grid, the HUD rail and the Pulse button
 ## are chamfered boxes, and the Pulse button keeps its &"pulse" box after a
 ## settings change restyles the HUD.
@@ -1407,6 +1412,46 @@ func _test_cursor_ring() -> void:
 	await _frames(2)
 	_check(is_equal_approx(board.call("cursor_ring_width"), 3.0), "back to 3 px")
 	_check_no_errors("with the cursor ring")
+	await _free_board(board)
+
+
+## Dark Stage: an Observer keeps the light it collects. On level 1, after a
+## turn that delivers, the Observer cell's observer_light() rises over
+## several steps and never by more than delta / LIGHT_EASE_MIN in one step.
+func _test_observer_light() -> void:
+	print("")
+	print("--- level 1: an Observer's light eases in ---")
+	var board: Control = _make_board({"level_number": 1})
+	await _frames(3)
+	board.call("close_dialog")
+	var session: GameSession = _session_of(board)
+	_check(board.call("play_solution_step") and board.call("start_pulse"), "level 1: pulsed the stored solution")
+	board.call("skip_replay")
+	var collector_pos: Vector2i = Vector2i(-1, -1)
+	for collector: LevelData.CollectorDef in session.grid.collectors:
+		if int(_grid_cell(board, collector.pos).get("delivered")) > 0:
+			collector_pos = collector.pos
+			break
+	_check(collector_pos != Vector2i(-1, -1), "level 1: the first turn delivers to an Observer")
+	if collector_pos != Vector2i(-1, -1):
+		var cell: Control = _grid_cell(board, collector_pos)
+		cell.set_process(false)  # driven by hand from here
+		var delta: float = 1.0 / 30.0
+		var last: float = float(cell.call("observer_light"))
+		_check(last < 1.0, "the fill has not jumped to full (%.3f)" % last)
+		var rises: int = 0
+		var biggest: float = 0.0
+		for i: int in 60:
+			cell.call("_process", delta)
+			var now: float = float(cell.call("observer_light"))
+			biggest = maxf(biggest, now - last)
+			if now > last + 0.0001:
+				rises += 1
+			last = now
+		_check(rises >= 3, "the fill rises over several steps (%d)" % rises)
+		_check(biggest <= delta / UiStyle.LIGHT_EASE_MIN + 0.01, "never more than delta / LIGHT_EASE_MIN in one step (%.3f)" % biggest)
+		_check(last > 0.0, "the Observer keeps its light (%.2f)" % last)
+	_check_no_errors("easing an Observer's light")
 	await _free_board(board)
 
 

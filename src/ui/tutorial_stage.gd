@@ -1025,7 +1025,7 @@ func _land_step() -> void:
 				_show_delivered(_delivered)
 				var collector_cell: GridCell = _cells.get(collect_pos)
 				if collector_cell != null:
-					collector_cell.flash(ThemePalette.good())
+					collector_cell.collected()
 				_particles.add_effect(ParticleSpawner.EFFECT_COLLECT, _center(collect_pos), ThemePalette.good(), "", 0.5)
 			&"lost":
 				var lost_id: int = event["id"]
@@ -1038,7 +1038,7 @@ func _land_step() -> void:
 				_particles.add_effect(ParticleSpawner.EFFECT_TEXT, at + Vector2(0.0, _cell * 0.3), ThemePalette.danger().lightened(0.25), I18n.t("lost"), 1.1, text_size)
 				var lost_cell: GridCell = _cells.get(lost_pos)
 				if lost_cell != null and lost_cell.kind != GameTypes.CellKind.EMPTY:
-					lost_cell.flash(ThemePalette.danger())
+					lost_cell.refused()
 			&"operate":
 				_show_operate(event, text_size)
 				var op_pos: Vector2i = event["pos"]
