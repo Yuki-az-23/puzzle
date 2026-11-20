@@ -616,22 +616,30 @@ func _test_play_data() -> void:
 	_check(bool(_screen().call(&"is_age_confirmation_open")) and _focus_name() == "AgeNoButton",
 		"Detailed with no age answer asks the age, focus on No (%s)" % _focus_name())
 	_check((_find("AgeConfirmLabel") as Label).text == "Are you 16 or older?", "the question is Are you 16 or older?")
-	_check(_settings.get(&"share_play_data") == &"counts", "nothing is stored while it asks")
-	(_find("AgeNoButton") as Button).emit_signal(&"pressed")
+	_check(_settings.get(&"share_play_data") == &"counts" and int(_settings.get(&"play_data_age_ok")) == -1, "nothing is stored while it asks")
+	# Spec 15.28, 4.4: Escape is "No", here as on the title's card.
+	await _tap(&"ui_cancel")
 	await _frames(2)
-	_check(not bool(_screen().call(&"is_age_confirmation_open")) and int(_settings.get(&"play_data_age_ok")) == 0, "No closes it and is stored")
+	_check(not bool(_screen().call(&"is_age_confirmation_open")) and int(_settings.get(&"play_data_age_ok")) == 0, "Escape is No: it closes the question and the answer is stored")
+	_check(_tab() == &"progress", "and the screen stays on Progress")
 	option = _find("SharePlayDataOption") as OptionButton
 	_check(option.selected == 1 and _settings.get(&"share_play_data") == &"counts", "No puts the option back to Level counts only (%d)" % option.selected)
 	_check(option.get_item_tooltip(2) == "For players aged 16 and over" and option.get_item_tooltip(3) == "For players aged 16 and over"
-		and option.accessibility_description.contains("For players aged 16 and over"), "after a No the two say they are for players aged 16 and over")
+		and option.accessibility_description.contains("Results only and Detailed are for players aged 16 and over."), "after a No the two say they are for players aged 16 and over")
+	# A touch player has no tooltip: the row's help says it on screen.
+	help_label = (_find("SharePlayDataRow") as Node).find_child("RowHelp", true, false) as Label
+	_check(help_label != null and help_label.is_visible_in_tree() and help_label.text.contains("Results only and Detailed are for players aged 16 and over.")
+		and help_label.text.ends_with("Full details: equilibrium.solorpunk.com/#privacy"), "and the row's visible help says so, before the privacy link")
 	_check(_focus_name() == "SharePlayDataOption", "the focus is back on the option (%s)" % _focus_name())
 	# The answer can be given again: picking one of the two asks once more.
 	option.select(2)
 	option.emit_signal(&"item_selected", 2)
 	await _frames(2)
 	_check(bool(_screen().call(&"is_age_confirmation_open")), "after a No, Results only asks the age again")
-	await _tap(&"ui_cancel")
-	_check(not bool(_screen().call(&"is_age_confirmation_open")) and _settings.get(&"share_play_data") == &"counts", "Escape leaves it unanswered")
+	(_find("AgeNoButton") as Button).emit_signal(&"pressed")
+	await _frames(2)
+	_check(not bool(_screen().call(&"is_age_confirmation_open")) and _settings.get(&"share_play_data") == &"counts"
+		and int(_settings.get(&"play_data_age_ok")) == 0, "No again changes nothing")
 	option.select(2)
 	option.emit_signal(&"item_selected", 2)
 	await _frames(2)
@@ -639,7 +647,8 @@ func _test_play_data() -> void:
 	await _frames(2)
 	_check(int(_settings.get(&"play_data_age_ok")) == 1 and _settings.get(&"share_play_data") == &"anonymous", "item 2 after Yes stores anonymous")
 	option = _find("SharePlayDataOption") as OptionButton
-	_check(option.get_item_tooltip(2) != "For players aged 16 and over", "after a Yes the note is gone")
+	help_label = (_find("SharePlayDataRow") as Node).find_child("RowHelp", true, false) as Label
+	_check(option.get_item_tooltip(2) != "For players aged 16 and over" and not help_label.text.contains("aged 16 and over"), "after a Yes the note is gone")
 	option.select(3)
 	option.emit_signal(&"item_selected", 3)
 	await _frames(2)
@@ -775,6 +784,53 @@ func _test_play_data() -> void:
 	for request: Array in recorder.requests.slice(2):
 		recorder.on_done.call(int(request[0]), 204)
 	await _frames(2)
+	# A "No" to the age question from a player who shares (a level stored
+	# before the question existed): the delete cannot reach the server, and
+	# the screen says so and that it is tried again.
+	_settings.set(&"share_play_data", &"anonymous")
+	_settings.set(&"play_data_age_ok", -1)
+	await _open_settings()
+	_screen().call(&"select_tab", &"progress")
+	await _frames(2)
+	option = _find("SharePlayDataOption") as OptionButton
+	option.select(3)
+	option.emit_signal(&"item_selected", 3)
+	await _frames(2)
+	var before_no: int = recorder.requests.size()
+	(_find("AgeNoButton") as Button).emit_signal(&"pressed")
+	await _frames(2)
+	status = (_find("StatusLabel") as Label).text
+	_check(_settings.get(&"share_play_data") == &"counts" and status == "Share play data: Level counts only. What this browser sent before is being deleted.",
+		"a No from a sharing player moves to Level counts only and says the data is being deleted (%s)" % status)
+	var owed: Array = recorder.requests.slice(before_no)
+	_check(not owed.is_empty() and owed.all(func(request: Array) -> bool: return request[1] == "DELETE"), "it asks the server to delete (%s)" % str(owed))
+	for request: Array in owed:
+		recorder.on_done.call(int(request[0]), 0)
+	await _frames(2)
+	status = (_find("StatusLabel") as Label).text
+	_check(status == "Could not reach the test server. The delete is tried again the next time you play.",
+		"a delete that could not reach the server is reported, with what happens next (%s)" % status)
+	_check(telemetry.deletes_pending().size() == owed.size(), "and it is still owed")
+	var again_from: int = recorder.requests.size()
+	telemetry.retry_deletes()
+	for request: Array in recorder.requests.slice(again_from):
+		recorder.on_done.call(int(request[0]), 204)
+	_check(telemetry.deletes_pending().is_empty(), "until the server confirms")
+	# A later manual delete reports once, with its own text.
+	_settings.call(&"set_play_data_age_ok", true)
+	await _open_settings()
+	_screen().call(&"select_tab", &"progress")
+	await _frames(2)
+	again_from = recorder.requests.size()
+	(_find("DeletePlayDataButton") as Button).emit_signal(&"pressed")
+	await _frames(2)
+	(_find("ConfirmDeleteButton") as Button).emit_signal(&"pressed")
+	await _frames(2)
+	for request: Array in recorder.requests.slice(again_from):
+		recorder.on_done.call(int(request[0]), 204)
+	await _frames(2)
+	status = (_find("StatusLabel") as Label).text
+	_check(status.begins_with("Your play data was deleted"), "a manual delete after it reports its own result (%s)" % status)
 	PlayTelemetry.web_override = -1
 	_settings.call(&"set_share_play_data", &"off")
 	_settings.call(&"set_play_data_asked", false)

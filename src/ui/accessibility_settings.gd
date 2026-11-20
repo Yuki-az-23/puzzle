@@ -97,10 +97,17 @@ extends Control
 ##                  answer and the choice; "No" stores the answer and puts
 ##                  the option back (a player who was at Results only or
 ##                  Detailed is moved to Level counts only, and what this
-##                  browser sent is deleted: SettingsManager, PlayTelemetry);
-##                  closing it unanswered (Escape, another tab) puts the
-##                  option back and stores nothing. After a "No" the two
-##                  items carry the tooltip "For players aged 16 and over"
+##                  browser sent is deleted: SettingsManager, PlayTelemetry;
+##                  when that delete does not reach the server the status
+##                  line says so and that it is tried again,
+##                  PlayDataConsent.AGE_DELETE_FAILED). Escape is "No", as
+##                  on the title's card (spec 15.28, 4.4); only another tab
+##                  closes it unanswered: the option goes back and nothing
+##                  is stored. After a "No" the two
+##                  items carry the tooltip "For players aged 16 and over",
+##                  the row's visible help says so too
+##                  (PlayDataConsent.AGE_ONLY_NOTE, before the privacy
+##                  link: touch has no tooltip),
 ##                  and picking one asks again (the owner's ruling: the
 ##                  answer can be given again; a disabled PopupMenu item
 ##                  cannot be pressed at all, so they stay enabled). Every
@@ -542,6 +549,10 @@ func handle_back() -> bool:
 		cancel_key_capture()
 		return true
 	var open: Confirmation = _open_confirmation()
+	if open == _age_confirmation and open != null:
+		# Spec 15.28, 4.4: Escape is "No", here as on the title's card.
+		_on_age_answered(false)
+		return true
 	if open != null:
 		_close_confirmation(open, open.cancelled_text)
 		return true
@@ -1687,7 +1698,7 @@ func _update_texts() -> void:
 	if _share_help_label != null:
 		_share_help_label.text = help
 	_share_option.tooltip_text = help
-	_share_option.accessibility_description = "%s %s." % [help, I18n.t(PlayDataConsent.AGE_ONLY)] if age_no else help
+	_share_option.accessibility_description = help
 	for i: int in PlayReport.DETAIL_LEVELS.size():
 		var only_16: bool = age_no and PlayReport.sends_attempts(PlayReport.DETAIL_LEVELS[i])
 		_share_option.set_item_tooltip(i, I18n.t(PlayDataConsent.AGE_ONLY) if only_16 else "")
@@ -2675,8 +2686,21 @@ func _on_age_answered(ok: bool) -> void:
 	_sync()
 	var text: String = I18n.t("Share play data: %s.") % _share_label()
 	if not ok and was_sharing:
-		text = "%s %s" % [text, I18n.t(PlayDataConsent.AGE_NO_DELETES)]
+		# PlayTelemetry asked the server to delete what this browser sent.
+		var failed: bool = PlayDataConsent.age_delete_failed_now(get_tree() if is_inside_tree() else null)
+		var driver: PlayTelemetry = _telemetry()
+		if not failed and driver != null and driver.is_busy(PlayTelemetry.KIND_DELETE) \
+				and not driver.delete_finished.is_connected(_on_age_delete_finished):
+			driver.delete_finished.connect(_on_age_delete_finished, CONNECT_ONE_SHOT)
+		text = "%s %s" % [text, I18n.t(PlayDataConsent.AGE_DELETE_FAILED) if failed else I18n.t(PlayDataConsent.AGE_NO_DELETES)]
 	_report(text)
+
+
+## The delete a "No" to the age question asked for ended: a failed one is
+## said (PlayTelemetry sends it again by itself), a confirmed one is not.
+func _on_age_delete_finished(ok: bool) -> void:
+	if not ok:
+		_report(I18n.t(PlayDataConsent.AGE_DELETE_FAILED))
 
 
 ## True while the age question under the Share row is open.
@@ -2691,6 +2715,9 @@ func _share_help() -> String:
 	if PlayTelemetry.is_web() and settings_node != null and settings_node.share_play_data == PlayReport.DETAIL_DETAILED \
 			and settings_node.play_data_terms < PlayReport.TERMS_VERSION:
 		parts.append(I18n.t(KEPT_EARLIER_DETAILED))
+	if settings_node != null and settings_node.play_data_age_ok == Shell.SettingsScript.AGE_NO:
+		# On screen, not only in the items' tooltips (touch has none).
+		parts.append(I18n.t(PlayDataConsent.AGE_ONLY_NOTE))
 	parts.append(I18n.t(PlayDataConsent.LINK_TEXT))
 	return " ".join(parts)
 

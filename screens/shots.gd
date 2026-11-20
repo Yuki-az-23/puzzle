@@ -29,7 +29,8 @@ extends SceneTree
 ## names (SCROLL_OK; the result's outcome column only above font scale 1.0;
 ## upright, above font scale 1.0, also the splash and title pages and the
 ## play data question's text, SCROLL_OK_PORTRAIT_LARGE; the play data
-## cards' text at every scale and size, SCROLL_OK_CARD, spec 15.28 4.4);
+## cards' text where card_may_scroll() says so, SCROLL_OK_CARD, spec 15.28
+## 4.4);
 ## every other region must be short by 0.
 ##
 ## With a rendering display (not --headless) it also saves one PNG per state
@@ -111,16 +112,33 @@ const SCROLL_OK_PORTRAIT_LARGE: Dictionary = {
 	&"splash": ["Scroll"],
 	&"title": ["Scroll", "Body"],
 }
-## The play data cards (shots title_consent, title_age, title_terms) may
-## scroll their "Body" at every font scale and size (spec 15.28, 4.4). The
-## choices card gained the privacy link line and the terms card carries the
-## whole new Detailed text, so their text no longer fits 960x540 at font scale
-## 2.0 (the choices) or any phone size (the terms). Body is built for it: a
-## focus stop with a focus ring that Up / Down / Page keys scroll, its whole
-## text is in the card's announcement, and the title and the buttons stay on
+## The play data cards (spec 15.28, 4.4), beyond the rules above. Each
+## allowance is as narrow as the card's header says (play_data_consent.gd,
+## FIT), so a change that makes a card scroll where it fitted is reported:
+##   title_age      never: the question has no body text.
+##   title_terms    "Body" at every size and scale: the card carries the whole
+##                  Detailed description (the full words, not a summary).
+##   title_consent  "Body" upright at every scale (the three stacked buttons
+##                  leave the text too little room at 360x560 in the longer
+##                  languages), and on a compact landscape window (960x540)
+##                  above font scale 1.0, where the privacy link line no
+##                  longer fits. At 1280x720 it must fit at every scale.
+## A scrolling Body is a focus stop with keyboard scrolling, the whole text
+## is in the card's announcement, and the title and the buttons stay on
 ## screen (the page, parent and text rows still measure them).
 const SCROLL_OK_CARD: Array[String] = ["Body"]
 const CARD_SHOTS: Array[String] = ["title_consent", "title_age", "title_terms"]
+
+
+## True when the play data card of `shot` may scroll its Body in `view` at
+## font scale `scale` (see SCROLL_OK_CARD).
+static func card_may_scroll(shot: String, view: Vector2, scale: float, portrait: bool) -> bool:
+	match shot:
+		"title_terms":
+			return true
+		"title_consent":
+			return portrait or (UiStyle.is_compact(view) and scale > 1.0 + 0.01)
+	return false
 
 
 var _events: Node = null
@@ -568,7 +586,7 @@ func _shoot(shot: String, kind: StringName) -> void:
 	_note_match(shot)
 	_states += 1
 	var allowed: PackedStringArray = PackedStringArray(SCROLL_OK.get(kind, []))
-	if shot in CARD_SHOTS:
+	if card_may_scroll(shot, root.get_visible_rect().size, _scale, UiStyle.portrait_form()):
 		allowed.append_array(PackedStringArray(SCROLL_OK_CARD))
 	if _scale > 1.0 + 0.01:
 		allowed.append_array(PackedStringArray(SCROLL_OK_LARGE.get(kind, [])))

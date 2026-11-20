@@ -759,17 +759,18 @@ func _test_rtl_arrows() -> void:
 		_check(counts.is_layout_rtl() and counts.get_global_rect().position.x > results.get_global_rect().position.x, "play data question: the first button is drawn on the right")
 		await _check_arrow(results, &"ui_right", counts, "play data question: Right from the second button moves to the first, drawn on its right")
 		await _check_arrow(counts, &"ui_left", results, "play data question: Left from the first button moves to the second, drawn on its left")
-	# The age card (spec 15.28, 4.4): Yes, No mirrored the same way.
+	# The age card (spec 15.28, 4.4): No (the first button, the least data),
+	# then Yes, mirrored the same way.
 	await _navigate(&"title")
 	var age_card: Node = _screen().call(&"show_consent", &"age")
 	await _frames(3)
 	var answers: Array = age_card.get(&"buttons") if age_card != null else []
 	if _check(answers.size() == 2, "the age card has its two buttons (%d)" % answers.size()):
-		var yes: Control = answers[0]
-		var no: Control = answers[1]
-		_check(no.has_focus(), "age card: the focus is on No")
-		_check(yes.get_global_rect().position.x > no.get_global_rect().position.x, "age card: Yes is drawn on the right")
-		await _check_arrow(no, &"ui_right", yes, "age card: Right from No moves to Yes, drawn on its right")
+		var no: Control = answers[0]
+		var yes: Control = answers[1]
+		_check(no.name == &"AgeNoButton" and no.has_focus(), "age card: No is the first button and has the focus")
+		_check(no.get_global_rect().position.x > yes.get_global_rect().position.x, "age card: No, the first button, is drawn on the right")
+		await _check_arrow(no, &"ui_left", yes, "age card: Left from No moves to Yes, drawn on its left")
 	# A fresh title, without the question.
 	await _navigate(&"title")
 

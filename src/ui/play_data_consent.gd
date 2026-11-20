@@ -24,21 +24,31 @@ extends Control
 ##     only". Results only or Detailed while the 16-and-over answer is not
 ##     "Yes" turns the same card into the age question (below) and remembers
 ##     the choice: "Yes" stores the age and then that choice; "No" stores the
-##     age and brings the three buttons back with the two disabled (tooltip
-##     and accessibility_description AGE_ONLY), focus on "Level counts
-##     only". With a stored "No" the card opens that way.
-##   MODE_AGE     AGE_QUESTION, no body; "AgeYesButton" "Yes" and
-##     "AgeNoButton" "No"; focus on "No", Escape is "No" (answer_age()).
+##     age and brings the three buttons back with the two disabled, focus on
+##     "Level counts only". The reason is then a line of the card,
+##     "ConsentDetail" (AGE_ONLY_NOTE: a touch player has no tooltip), and in
+##     the announcement, which names the one choice left; each disabled
+##     button has the tooltip AGE_ONLY, and its description is AGE_ONLY and
+##     then what that level would send. With a stored "No" the card opens
+##     that way.
+##   MODE_AGE     AGE_QUESTION, no body; "AgeNoButton" "No" and
+##     "AgeYesButton" "Yes"; focus on "No", Escape is "No" (answer_age()).
 ##     Asked of a player already at Results only or Detailed with no answer
 ##     (mode_to_ask()). "No" moves the player to Level counts only
 ##     (SettingsManager), PlayTelemetry deletes what this browser sent (the
 ##     "Delete my play data" path), and the card says both ("Play data:
-##     Level counts only." then AGE_NO_DELETES).
+##     Level counts only." then AGE_NO_DELETES). When that delete cannot
+##     reach the server, AGE_DELETE_FAILED is said instead of AGE_NO_DELETES
+##     (the request could not even start) or by the title screen when the
+##     answer comes (title_screen.gd; the card is gone by then).
+##     PlayTelemetry sends that delete again by itself.
 ##   MODE_TERMS   TERMS_TITLE, the body TERMS_BODY, then the whole Detailed
-##     description (CHOICE_DESCRIPTIONS[2]) and LINK_TEXT; "ShareNewButton"
-##     TERMS_SHARE (terms 2) and "KeepButton" TERMS_KEEP (terms stay; focus
-##     here, Escape chooses it). Both store terms_seen 2, so it is not asked
-##     again (answer_terms()).
+##     description (CHOICE_DESCRIPTIONS[2]) and LINK_TEXT; "KeepButton"
+##     TERMS_KEEP (terms stay; focus here, Escape chooses it) and
+##     "ShareNewButton" TERMS_SHARE (terms 2). Both store terms_seen 2, so it
+##     is not asked again (answer_terms()).
+## On every card the first button is the one that shares the least, and it
+## has the focus; the announcements name the buttons in that order.
 ## Every answer of the three choices stores play_data_terms and
 ## play_data_terms_seen = PlayReport.TERMS_VERSION before the level (so the
 ## sender knows the terms when the level changes) and play_data_asked; this
@@ -91,8 +101,11 @@ extends Control
 ## at 360x560 from font scale 1.0 in the longer languages). The terms card
 ## carries the whole Detailed text (spec 15.28, 4.4: the full text, not a
 ## summary) and scrolls from font scale 1.0 at 960x540 and upright, and from
-## 1.5 at 1280x720; screens/shots.gd allows Body to scroll on all three cards
-## (SCROLL_OK_CARD). The whole body is in the
+## 1.5 at 1280x720. screens/shots.gd allows Body to scroll only there
+## (card_may_scroll(): the terms card everywhere; the choices upright and at
+## 960x540 above font scale 1.0; the age card never), and
+## tests/ui/test_shell_smoke.gd checks that the age card and the choices at
+## 1280x720, and at 960x540 up to font scale 1.0, do not scroll. The whole body is in the
 ## announcement, so a screen reader never needs to scroll it. Upright
 ## (UiStyle.portrait_form()) the buttons stack, each the panel's full
 ## width, and their text wraps instead of widening the panel. A wrapped
@@ -146,8 +159,13 @@ const AGE_YES: String = "Yes"
 const AGE_NO: String = "No"
 ## On the two choices a "No" disables (and in Settings).
 const AGE_ONLY: String = "For players aged 16 and over"
+## The visible reason on the choices card after a "No" (and in the Settings
+## row's help): a touch player has no tooltip.
+const AGE_ONLY_NOTE: String = "Results only and Detailed are for players aged 16 and over."
 ## Said after "No" from a player who was at Results only or Detailed.
 const AGE_NO_DELETES: String = "What this browser sent before is being deleted."
+## Said when the delete after such a "No" did not reach the server.
+const AGE_DELETE_FAILED: String = "Could not reach the test server. The delete is tried again the next time you play."
 ## The terms card (the second question).
 const TERMS_TITLE: String = "New in Detailed"
 const TERMS_BODY: String = "New in Detailed: every action on the board with its time, and your language and display settings."
@@ -291,8 +309,17 @@ func answer_age(ok: bool) -> void:
 	var level: StringName = settings.share_play_data if settings != null else PlayReport.DETAIL_COUNTS
 	var text: String = I18n.t("Play data: %s.") % _choice_text(level)
 	if not ok and was_sharing:
-		text = "%s %s" % [text, I18n.t(AGE_NO_DELETES)]
+		text = "%s %s" % [text, I18n.t(AGE_DELETE_FAILED) if age_delete_failed_now(get_tree()) else I18n.t(AGE_NO_DELETES)]
 	_finish(level, text)
+
+
+## True when the delete a "No" just asked for is owed and no request for it
+## is on its way: it could not be started (see MODE_AGE in the header).
+static func age_delete_failed_now(tree: SceneTree) -> bool:
+	if tree == null or not PlayTelemetry.is_web():
+		return false
+	var driver: PlayTelemetry = tree.get_first_node_in_group(PlayTelemetry.GROUP) as PlayTelemetry
+	return driver != null and not driver.deletes_pending().is_empty() and not driver.is_busy(PlayTelemetry.KIND_DELETE)
 
 
 ## The terms card's answer: `share_new` stores the new terms; either way the
@@ -335,8 +362,9 @@ func focus_default() -> void:
 func _default_button() -> Button:
 	if buttons.is_empty():
 		return null
-	# Choices: "Level counts only" (first); age: "No"; terms: "Keep" (last).
-	return buttons[0] if _view == MODE_CHOICES else buttons[buttons.size() - 1]
+	# The least data is the first button of every card: "Level counts
+	# only", "No", "Keep what I share now".
+	return buttons[0]
 
 
 func _store(choice: StringName) -> void:
@@ -443,21 +471,24 @@ func _show_view(which: StringName) -> void:
 	match which:
 		MODE_AGE:
 			_title.text = I18n.t(AGE_QUESTION)
-			_add_button("AgeYesButton", I18n.t(AGE_YES), "", answer_age.bind(true))
 			_add_button("AgeNoButton", I18n.t(AGE_NO), "", answer_age.bind(false))
-			spoken = I18n.t("%s Two choices: %s, %s.") % [_title.text, I18n.t(AGE_YES), I18n.t(AGE_NO)]
+			_add_button("AgeYesButton", I18n.t(AGE_YES), "", answer_age.bind(true))
+			spoken = I18n.t("%s Two choices: %s, %s.") % [_title.text, I18n.t(AGE_NO), I18n.t(AGE_YES)]
 		MODE_TERMS:
 			_title.text = I18n.t(TERMS_TITLE)
 			_body.text = I18n.t(TERMS_BODY)
 			_detail.text = I18n.t(CHOICE_DESCRIPTIONS[2])
 			_link.text = I18n.t(LINK_TEXT)
-			_add_button("ShareNewButton", I18n.t(TERMS_SHARE), I18n.t(CHOICE_DESCRIPTIONS[2]), answer_terms.bind(true))
 			_add_button("KeepButton", I18n.t(TERMS_KEEP), "", answer_terms.bind(false))
-			spoken = I18n.t("%s %s Two choices: %s, %s.") % [_title.text, _body_spoken(), I18n.t(TERMS_SHARE), I18n.t(TERMS_KEEP)]
+			_add_button("ShareNewButton", I18n.t(TERMS_SHARE), I18n.t(CHOICE_DESCRIPTIONS[2]), answer_terms.bind(true))
+			spoken = I18n.t("%s %s Two choices: %s, %s.") % [_title.text, _body_spoken(), I18n.t(TERMS_KEEP), I18n.t(TERMS_SHARE)]
 		_:
 			_title.text = title_text()
 			_body.text = I18n.t(BODY)
 			_link.text = I18n.t(LINK_TEXT)
+			if age_no:
+				# On screen, not only in a tooltip (touch has none).
+				_detail.text = I18n.t(AGE_ONLY_NOTE)
 			for i: int in CHOICES.size():
 				var entry: Array = CHOICES[i]
 				var choice: StringName = entry[2]
@@ -465,9 +496,12 @@ func _show_view(which: StringName) -> void:
 				if age_no and PlayReport.sends_attempts(choice):
 					button.disabled = true
 					button.tooltip_text = I18n.t(AGE_ONLY)
-					button.accessibility_description = I18n.t(AGE_ONLY)
-			spoken = I18n.t("%s %s Three choices: %s, %s, %s.") % [_title.text, _body_spoken(),
-				I18n.t(CHOICE_LABELS[0]), I18n.t(CHOICE_LABELS[1]), I18n.t(CHOICE_LABELS[2])]
+					button.accessibility_description = "%s. %s" % [I18n.t(AGE_ONLY), I18n.t(CHOICE_DESCRIPTIONS[i])]
+			if age_no:
+				spoken = I18n.t("%s %s One choice: %s.") % [_title.text, _body_spoken(), I18n.t(CHOICE_LABELS[0])]
+			else:
+				spoken = I18n.t("%s %s Three choices: %s, %s, %s.") % [_title.text, _body_spoken(),
+					I18n.t(CHOICE_LABELS[0]), I18n.t(CHOICE_LABELS[1]), I18n.t(CHOICE_LABELS[2])]
 	for label: Label in [_body, _detail, _link]:
 		label.visible = not label.text.is_empty()
 	_body_scroll.visible = not _body.text.is_empty()
@@ -638,6 +672,10 @@ func _fit_body(view: Vector2, inner: float, pad: float, gap: float, gutter: floa
 		need = _texts_height()
 	_body_scroll.custom_minimum_size = Vector2(0.0, maxf(minf(need, room), UiStyle.SIZE_TARGET))
 	_set_body_scrolls(scrolls)
+	# _set_text_width() keeps each label's height of its last width, which
+	# can be taller than the text now needs: the column gives them their
+	# own heights again, so no text's box lies over the next one.
+	_texts.queue_sort()
 
 
 ## Gives each text of Body the width `width` (its height follows).

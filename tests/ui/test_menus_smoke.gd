@@ -759,14 +759,9 @@ func _check_body_keys(where: String, dialog: Control, body: ScrollContainer) -> 
 	var last: Button = buttons[buttons.size() - 1] as Button
 	var bar: VScrollBar = body.get_v_scroll_bar()
 	var end: int = int(bar.max_value - bar.page)
-	if StringName(dialog.call(&"view")) == &"choices":
-		_check(first.has_focus(), "%s: the focus starts on Level counts only" % where)
-	else:
-		# The terms card starts on its last button (Keep); the walk below
-		# starts from the first.
-		_check(last.has_focus(), "%s: the focus starts on the last button, %s" % [where, last.name])
-		first.grab_focus()
-		await _frames(1)
+	# Every card starts on its first button, the one that shares the least
+	# (Level counts only; Keep what I share now on the terms card).
+	_check(first.has_focus() and first.name in [&"CountsOnlyButton", &"KeepButton"], "%s: the focus starts on the first button, the least data (%s)" % [where, first.name])
 	_key(KEY_TAB, true)
 	await _frames(1)
 	_check(body.has_focus(), "%s: Shift+Tab from the first button reaches Body" % where)

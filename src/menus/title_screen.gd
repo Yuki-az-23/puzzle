@@ -20,7 +20,11 @@ extends Control
 ## are disabled and out of the focus chain (menu_blocked()), and their
 ## handlers do nothing: on the web, godot-aria's hidden HTML copy of a
 ## button can still emit `pressed`, so the question stays modal for screen
-## reader users too. Answering restores them.
+## reader users too. Answering restores them. A "No" to the age question
+## from a player who shared asks the server to delete what this browser
+## sent; the card is gone when the answer comes, so the title says it when
+## that delete did not reach the server (PlayDataConsent.AGE_DELETE_FAILED;
+## PlayTelemetry sends it again by itself).
 ##
 ## LANGUAGE (spec 15.22): a bar of flags (LanguagePicker, collapsible form)
 ## sits centred at the bottom edge, outside the menu panel, pinned left to
@@ -114,6 +118,7 @@ const GameTypes := preload("res://src/systems/game_types.gd")
 const Names := preload("res://src/systems/names.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const PlayDataConsent := preload("res://src/ui/play_data_consent.gd")
+const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
 const LanguagePicker := preload("res://src/ui/language_picker.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 
@@ -271,6 +276,9 @@ func show_consent(mode: StringName = &"", age_for: StringName = &"") -> PlayData
 	_consent.mode = mode
 	_consent.age_for = age_for
 	_consent.answered.connect(_on_consent_answered)
+	var driver: PlayTelemetry = get_tree().get_first_node_in_group(PlayTelemetry.GROUP) as PlayTelemetry if is_inside_tree() else null
+	if driver != null and not driver.delete_finished.is_connected(_on_play_delete_finished):
+		driver.delete_finished.connect(_on_play_delete_finished)
 	add_child(_consent)
 	_block_menu(true)
 	return _consent
@@ -305,9 +313,11 @@ func consent_dialog() -> PlayDataConsent:
 	return null
 
 
-## Escape / back: answers an open play data question with "Level counts
-## only", or folds an open language bar (focus on its button when the focus
-## was in it). Main calls it before its own back handling.
+## Escape / back: answers an open play data question with the least it
+## offers ("Level counts only", "No" to the age question, "Keep what I share
+## now"; PlayDataConsent.cancel()), or folds an open language bar (focus
+## on its button when the focus was in it). Main calls it before its own
+## back handling.
 func handle_back() -> bool:
 	var dialog: PlayDataConsent = consent_dialog()
 	if dialog != null:
@@ -1083,6 +1093,13 @@ func _on_consent_answered(_choice: StringName) -> void:
 		return
 	_block_menu(false)
 	Shell.focus_silently(_play_button)
+
+
+## The delete an age "No" asked for ended (see PLAY DATA in the header). A
+## card that is still open says it itself (the request could not start).
+func _on_play_delete_finished(ok: bool) -> void:
+	if not ok and consent_dialog() == null:
+		Shell.announce(I18n.t(PlayDataConsent.AGE_DELETE_FAILED))
 
 
 func _on_play() -> void:
