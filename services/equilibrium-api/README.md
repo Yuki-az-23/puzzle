@@ -125,6 +125,36 @@ node scripts/report.mjs attempts <tester id>   # one tester's attempts and their
 node scripts/report.mjs attempt <attempt id>   # one attempt, wave by wave (or its client_id)
 ```
 
+### The measures
+
+The six measures of spec 15.28 (section 6), computed from the stored action events, as CSV:
+
+```sh
+cd services/equilibrium-api
+DATABASE_URL=postgres://... npm run --silent measures > measures.csv
+# the same: DATABASE_URL=postgres://... node scripts/measures.mjs > measures.csv
+```
+
+`DATABASE_URL` is the Postgres service's public connection string (its **Connect** tab). The script reads the database directly: there is no admin route for it and no HTTP call. It only reads. Without `DATABASE_URL` it exits with code 2. It reads every stored event once, so run it by hand, not on a timer.
+
+One row per build, language, input kind and form, over every attempt that has an `attempt_actions` row (so: sent at Detailed by a build that records actions). `lang` and `form` are the attempt's `context`; `via` is the input kind most of its events carry (a tie goes to touch, then mouse, then key). Each is `unknown` where the attempt does not say. **A group of fewer than 5 testers gives no row**; it is not merged into another group. The rows hold no tester id and no attempt id.
+
+| Column | Measure | Meaning |
+|---|---|---|
+| `build`, `lang`, `via`, `form` | | the group |
+| `testers`, `attempts` | | distinct testers and attempts in the group |
+| `first_place_avg` | 1 | seconds from a wave's `plan` event to its first `place`, averaged over the plans that have one before the next `plan`, `rewind` or `restart` |
+| `refuses_per_wave` | 2 | `refuse` events divided by the waves played (`turns_played`) |
+| `refuse_<why>` | 2 | `refuse` events with that reason: `locked`, `dialog`, `outside`, `occupied`, `blocked`, `no_stock`, `unavailable`, `nothing_selected`, `no_operator`, `other` |
+| `hints_idle` | 3 | `hint` events with no place, move, rotate or remove before the next `pulse` (or the end of the attempt) |
+| `hints_idle_closed` | 3 | those of `hints_idle` that the player closed before that pulse (`hint_close` with `by: player`) |
+| `on_<on>` | 4 | `press` and `refuse` events together by what was under the pointer: `empty`, `emitter`, `observer`, `barrier`, `operator`, `outside` (a `refuse` without `on` is not counted) |
+| `skips_per_attempt` | 5 | `skip` events divided by the attempts |
+| `pulses_to_first_win_avg` | 6 | per tester and level: the `pulse` events of that tester's attempts at that level, in the order `attempt_no` then `finished_at`, up to and including the first attempt with `first_win` true; averaged over the tester-and-level pairs whose winning attempt is in this group. Earlier attempts count whatever group they are in; an attempt without an `attempt_actions` row has no pulses to count |
+| `place_remove` | | `remove` events at a cell that got an operator (a `place`, or a `move` to it) since the last `plan`: a sign of trial and error |
+
+An average is empty when there is nothing to divide by. The counting is in `src/measures.js` (`countersOf` for one attempt, `measureRows` for the groups).
+
 ### With the admin endpoints
 
 ```sh

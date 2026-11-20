@@ -10,7 +10,8 @@
   "scripts": {
     "start": "node src/server.js",
     "test": "vitest run",
-    "report": "node scripts/report.mjs"
+    "report": "node scripts/report.mjs",
+    "measures": "node scripts/measures.mjs"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.9",
