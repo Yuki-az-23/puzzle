@@ -12,6 +12,7 @@ import {
   cutoff,
   deleteExpired,
   MIN_GROUP,
+  publicBuild,
   RETENTION_MONTHS,
   retentionStart,
   runRetention,
@@ -400,5 +401,30 @@ describe("runRetention", () => {
       "2027-02 3 0.27.0 nl touch portrait",
       "2027-02 4 0.26.0 nl touch portrait",
     ]);
+  });
+
+  it("publishes a build only when it is a version number", async () => {
+    for (const build of ["0.26.0", "1.0", "12.345.678.9"]) expect(publicBuild(build)).toBe(build);
+    const made = [
+      "Jane Doe, 12 Mill Lane", "call +31 6 1234 5678", "https://example.com/x", "=1+1", "v0.26.0", "0.26.0-beta",
+      "0.26.0 ", "0..26", "1", "1.2.3.4.5", "0.1234", "0.26.0\nx", "", null, undefined, 26,
+    ];
+    for (const build of made) expect(publicBuild(build)).toBe("other");
+
+    // Five testers each for two made-up builds, two more with a third, and a real build.
+    await group(5, day("2027-02-10"), { build: "Jane Doe, 12 Mill Lane" });
+    await group(5, day("2027-02-10"), { build: "call +31 6 1234 5678" });
+    await group(2, day("2027-02-10"), { build: "=HYPERLINK(1)" });
+    await group(5, day("2027-02-10"));
+    const result = await runRetention(pool, NOW, START);
+    expect(result.unsummed).toBe(0);
+
+    const rows = await totalsRows(pool);
+    expect(rows.map((r) => [key(r), r.attempts])).toEqual([
+      ["2027-02 3 0.26.0 nl touch portrait", 5],
+      ["2027-02 3 other nl touch portrait", 12],
+    ]);
+    const stored = JSON.stringify((await pool.query("SELECT * FROM public_totals")).rows);
+    for (const word of ["Jane", "Mill", "1234", "HYPERLINK"]) expect(stored).not.toContain(word);
   });
 });

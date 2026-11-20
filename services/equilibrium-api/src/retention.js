@@ -46,6 +46,13 @@
 // MIN_GROUP after all three are added to no row and counted in `unsummed`.
 // The tester ids are used for this count only; no stored row has one.
 //
+// `build` is the one key the client writes as free text (up to 40 characters,
+// see schemas.js), and the totals are public, so it is published only when it
+// is a version number (publicBuild(): 2 to 4 groups of 1 to 3 digits joined by
+// dots, as application/config/version in project.godot). Any other build
+// counts under "other" before the folding starts, so no text a sender made up
+// reaches the public files. The stored attempt keeps what was sent.
+//
 // pulses_to_first_win is a within-month sum: for each summable attempt of the
 // month that is a first win, the pulses of the summable attempts of the same
 // tester and level in that month, up to and including it (in the order
@@ -67,6 +74,8 @@ export const MIN_GROUP = 5;
 
 const UNKNOWN = "unknown";
 const OTHER = "other";
+/** A build that may be published: a version number, nothing else. */
+const PUBLIC_BUILD = /^\d{1,3}(\.\d{1,3}){1,3}$/;
 /** How many attempts' events are read at a time while a month is summed. */
 const READ_CHUNK = 200;
 
@@ -116,7 +125,7 @@ export const TOTALS_COLUMNS = (() => {
   const columns = [
     ["month", "the UTC calendar month the attempts were stored in, YYYY-MM"],
     ["level", "the level, 1 to 25"],
-    ["build", "the game build that sent the attempts"],
+    ["build", `the game build that sent the attempts, a version number such as 0.26.0; "${OTHER}" for attempts whose build was not a version number`],
     ["lang", `the game's language when the attempt ended; "${UNKNOWN}" when not sent, "${OTHER}" for languages folded together because fewer than ${MIN_GROUP} testers shared one`],
     ["via", `the input kind most of the attempt's actions used: touch, mouse or key (keyboard and gamepad); "${UNKNOWN}" or "${OTHER}" as for lang`],
     ["form", `the screen form when the attempt ended: portrait or landscape; "${UNKNOWN}" or "${OTHER}" as for lang`],
@@ -222,6 +231,14 @@ export async function runRetention(pool, now = new Date(), start = retentionStar
 }
 
 /**
+ * The build as the totals may show it: the version number itself, or "other"
+ * for anything else (the client sends it as free text).
+ */
+export function publicBuild(build) {
+  return typeof build === "string" && PUBLIC_BUILD.test(build) ? build : OTHER;
+}
+
+/**
  * Sums one month into public_totals and records it in totals_months, in one
  * transaction. Returns how many summable attempts were added to no row, or
  * null when the month has no attempts at all (nothing is recorded then).
@@ -264,7 +281,7 @@ async function sumMonth(pool, month, start) {
           a,
           tester: String(a.tester_id),
           // level, build, then the three that fold: lang, via, form.
-          names: [Number(a.level), String(a.build), word(context.lang), viaOf(events), word(context.form)],
+          names: [Number(a.level), publicBuild(a.build), word(context.lang), viaOf(events), word(context.form)],
           n: countersOf({ outcome: a.outcome, turns_played: a.turns_played, first_win: a.first_win, events }),
         });
       }
