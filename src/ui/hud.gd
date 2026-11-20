@@ -1373,7 +1373,11 @@ func _layout_portrait(notify: bool = true) -> void:
 		return floorf(minf(width_cell, (view.y - fixed - strip_two - panel_h) / rows))
 	var caps_rest: float = box_h + float(with_caps[&"edit_h"]) + float(with_caps[&"last_h"])
 	var bare_rest: float = box_h + float(no_caps[&"edit_h"]) + float(no_caps[&"last_h"])
-	var use_bare: bool = room_for.call(bare_rest + status_one) > room_for.call(caps_rest + status_one)
+	# The keycaps also go when the last row with them is wider than the room
+	# beside Pulse (LONG WORDS fits the bare row only: "Podpowiedź" with its
+	# keycap at font scale 2.0 on 390x664).
+	var caps_fit: bool = float(with_caps[&"buttons_w"]) + gap + pulse_w <= inner + 0.5
+	var use_bare: bool = not caps_fit or room_for.call(bare_rest + status_one) > room_for.call(caps_rest + status_one)
 	var chosen: Dictionary = no_caps if use_bare else with_caps
 	_set_bare_caps(use_bare)
 	var edit: Array[Control] = chosen[&"edit"]

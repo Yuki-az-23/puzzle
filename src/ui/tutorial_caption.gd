@@ -46,7 +46,11 @@ const APPEAR_SECONDS: float = 0.26
 const BASE_FONT_SIZE: int = 30
 ## The caption shrinks its font, down to this share of the wanted size, to
 ## stay within max_lines lines (MAX_LINES unless the player asks for fewer).
+## Never below ThemePalette.font_size(14), the text floor.
 const MIN_SHRINK: float = 0.6
+## The deeper share the player allows as its last resort (a phone held
+## upright at a large font scale with a long translation, spec 15.25).
+const MIN_SHRINK_DEEP: float = 0.45
 const MAX_LINES: int = 3
 
 const NEVER: float = 1.0e9
@@ -77,6 +81,15 @@ var reserve_height: float = 0.0:
 var max_lines: int = MAX_LINES:
 	set(value):
 		max_lines = maxi(1, value)
+		_layout(_laid_out_width if _laid_out_width >= 0.0 else size.x)
+
+## How far the font may shrink to stay within max_lines: MIN_SHRINK, or
+## MIN_SHRINK_DEEP when the tutorial player is out of other room.
+var min_shrink: float = MIN_SHRINK:
+	set(value):
+		if is_equal_approx(min_shrink, value):
+			return
+		min_shrink = clampf(value, 0.1, 1.0)
 		_layout(_laid_out_width if _laid_out_width >= 0.0 else size.x)
 
 
@@ -370,7 +383,7 @@ func _offset_y() -> float:
 ## {boxes: Array[Dictionary], font: int, lines: int, height: float}.
 func _measure(words: Array[TutorialData.Word], width: float) -> Dictionary:
 	var wanted: int = ThemePalette.font_size(BASE_FONT_SIZE)
-	var smallest: int = maxi(ThemePalette.font_size(14), roundi(float(wanted) * MIN_SHRINK))
+	var smallest: int = maxi(ThemePalette.font_size(14), roundi(float(wanted) * min_shrink))
 	var font_px: int = wanted
 	var result: Dictionary = _wrap(words, maxf(60.0, width), font_px)
 	while int(result["lines"]) > max_lines and font_px > smallest:

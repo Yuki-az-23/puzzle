@@ -496,6 +496,9 @@ func _apply_density(level: int) -> void:
 	var compact: bool = level > 0
 	_header.visible = level < 2
 	_caption.max_lines = 2 if level >= 2 else TutorialCaption.MAX_LINES
+	# Upright, density 3 also lets a long caption (nl, rm at font scale 2.0
+	# on 360x560) shrink further, to the text floor.
+	_caption.min_shrink = TutorialCaption.MIN_SHRINK_DEEP if level >= 3 and UiStyle.portrait_form() else TutorialCaption.MIN_SHRINK
 	_progress.tight = level >= 3
 	var bare: bool = level >= 3 or _wide_bare
 	if _bare_caps != bare:
@@ -518,7 +521,8 @@ func _apply_density(level: int) -> void:
 ## keeps this step's words to 2 lines; and last (a phone held upright at a
 ## large font scale) the buttons lose their keycaps and the pips shrink to
 ## the touch target (density 3, BARE CAPS: tooltips and descriptions keep
-## the keys; upright, the name tag of a step without a demo is shorter too).
+## the keys; upright, the name tag of a step without a demo is shorter too,
+## and the caption may shrink to TutorialCaption.MIN_SHRINK_DEEP).
 ##
 ## Upright (spec 15.25), a panel that is still wider than the window (a
 ## long translated button word with its keycap at a large font scale) drops
