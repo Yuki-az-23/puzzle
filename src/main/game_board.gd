@@ -273,6 +273,16 @@ extends Control
 ##   (_log_hand_over(), only in _go_settings() and reload_params()). A
 ##   resume whose log cannot be read starts a new log with one "plan"; the
 ##   playthrough itself resumes as before.
+##   WHAT GOES AWAY WITH THE OLD BOARD. The new board shows no hint and has
+##   nothing armed or selected. A hint on screen is hidden first, so the log
+##   has its "hint_close" {by: auto} before "leave" (Settings) and before
+##   the new board's "lang" / "flip". An armed operator or a selection gets
+##   no event of its own: "clear" is the player's own doing (tray, back,
+##   secondary), and the game's own drops are never logged, here as on a
+##   restart (or when a rewind takes the selected operator away, or the
+##   armed type runs out of stock). Whoever reads a log treats "restart",
+##   "leave" {to: settings}, "lang" and "flip" as the end of whatever was
+##   armed or selected.
 ##   THE END. level_finished's summary carries "actions", "actions_overflow"
 ##   and "context" (_log_fill()). A board that leaves the tree, or loads
 ##   another level, while its level is unfinished adds "leave" {to: menu}
@@ -2883,6 +2893,8 @@ func reload_params() -> Dictionary:
 	if not _mistakes.is_empty():
 		_add_mistakes_data(params)
 	if session != null:
+		# The new board shows no hint: it goes away here, and the log says so.
+		hide_hint()
 		_log_hand_over()
 		params["resume"] = get_resume_state()
 	return params
@@ -2901,6 +2913,8 @@ func _go_settings() -> void:
 		skip_replay(false)
 	var params: Dictionary = {"level_number": level_number}
 	if session != null and not session.is_finished and not _ending:
+		# The board that comes back shows no hint: it goes away here.
+		hide_hint()
 		_log_add("leave", {"to": "settings"})
 		_log_hand_over()
 		params["resume"] = get_resume_state()

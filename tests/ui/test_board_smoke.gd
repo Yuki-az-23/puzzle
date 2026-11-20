@@ -1331,9 +1331,18 @@ func _test_resume() -> void:
 	if not placed.is_empty():
 		board.call("rotate_operator_at", placed[0].pos)
 	var layout: Array = _layout_of(session)
+	# A hint is on screen when the player opens Settings: the board that
+	# comes back shows none, so the log says that it went away.
+	var before_hint: int = _log_size(board)
+	board.call("show_hint")
+	var hint_shown: bool = bool(board.call("is_hint_visible"))
 	_navigations.clear()
 	var settings_button: Button = board.get_node("HUD").get("settings_button")
 	settings_button.pressed.emit()
+	_check(hint_shown, "a hint is shown before Settings opens")
+	if hint_shown:
+		_check_added(board, before_hint, [["hint", {}], ["hint_close", {"by": "auto"}], ["leave", {"to": "settings"}]],
+			"Settings over a shown hint: hint, hint_close {by: auto}, leave {to: settings}")
 	var params: Dictionary = {}
 	for entry: Dictionary in _navigations:
 		var screen: StringName = entry["screen"]
@@ -1380,6 +1389,18 @@ func _test_resume() -> void:
 	_check(resumed != null and resumed.turn_index == 1 and resumed.score == score, "the playthrough continues on turn 2 with the same score (%d)" % score)
 	_check(resumed != null and _layout_of(resumed) == layout, "the operators are back, as they were left (%d)" % layout.size())
 	_check(not again.call("is_dialog_open"), "no intro panel on a resumed level")
+	await _frames(1)
+	# A language change or a flip reopens the board (reload_params()): a hint
+	# on screen goes away with the old board, and the log says so.
+	again.call("show_hint")
+	_check(bool(again.call("is_hint_visible")), "a hint is shown on the resumed board")
+	if bool(again.call("is_hint_visible")):
+		var before_reload: int = _log_size(again)
+		var reload: Dictionary = again.call("reload_params")
+		_check_added(again, before_reload, [["hint_close", {"by": "auto"}]], "reload_params() over a shown hint: hint_close {by: auto}")
+		var carried: Variant = ((reload.get("resume", {}) as Dictionary).get("action_log", {}) as Dictionary).get("events", [])
+		_check(carried is Array and not (carried as Array).is_empty() and ((carried as Array)[-1] as Dictionary).get("k") == "hint_close",
+			"and the log that is handed on ends with it")
 	await _frames(1)
 	_check_no_errors("while resuming")
 	await _free_board(again)

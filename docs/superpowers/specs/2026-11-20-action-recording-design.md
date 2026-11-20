@@ -157,7 +157,7 @@ Event codes. They name the action, never the look, so they survive a redesign.
 | `plan` | planning of a wave begins (also after a rewind and a restart) | |
 | `select` | an operator is armed in the tray or by its key | `op` |
 | `pick` | a placed operator is selected (first tap or Confirm on it) | `cell` |
-| `clear` | the armed operator or the selection is dropped | `how`: `tray`, `back`, `secondary` |
+| `clear` | the player drops the armed operator or the selection (what was armed or selected also ends, with no event, at `restart`, `leave` to Settings, `lang` and `flip`) | `how`: `tray`, `back`, `secondary` |
 | `place` | an operator is placed | `op`, `cell`, `dir` |
 | `move` | a placed operator is moved | `op`, `from`, `cell` |
 | `rotate` | a placed operator is turned | `cell`, `dir` |
@@ -167,7 +167,7 @@ Event codes. They name the action, never the look, so they survive a redesign.
 | `pulse` | a pulse starts | `auto`: true when the countdown fired it |
 | `skip` | the player skips the replay (never the game's own calls, never the end banner) | `step`, `steps`: how far the replay had got |
 | `hint` | a hint is shown | `tier` |
-| `hint_close` | the hint goes away | `by`: `player` (Hide, Escape) or `auto` (pulse, rewind, tutorial, restart, end) |
+| `hint_close` | the hint goes away | `by`: `player` (Hide, Escape) or `auto` (pulse, rewind, tutorial, restart, end, and before `leave` to Settings, `lang` and `flip`, whose new board shows no hint) |
 | `rewind` | a rewind happens | `to`: the wave gone back to |
 | `rewind_refuse` | a rewind is refused | `why` (these already have codes) |
 | `restart` | the level is restarted | |

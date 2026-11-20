@@ -56,6 +56,10 @@ extends RefCounted
 ##     flip            form (FORMS)
 ##     leave           to: settings / menu
 ##
+## "clear" is the player's own doing. What was armed or selected also ends,
+## with no event of its own, at "restart", "leave" {to: settings}, "lang"
+## and "flip" (the board drops it there by itself; game_board.gd, ACTION LOG).
+##
 ## A cell is [x, y] (cell()); an operator is its internal id ("adder", ...).
 ## There is no free text anywhere: every word is one of a fixed list, every
 ## number is bounded. The lists are the server's, word for word
