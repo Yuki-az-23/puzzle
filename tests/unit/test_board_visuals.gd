@@ -540,7 +540,8 @@ func test_draw_operator_at_small_sizes_and_unlit_defaults() -> void:
 			assert_near(length, side * OperatorView.PILL_LENGTH, "%s px %s: long axis follows the facing" % [side, dir], 0.05 * side)
 			assert_near(width, side * OperatorView.PILL_WIDTH, "%s px %s: width" % [side, dir], 0.05 * side)
 			assert_true(rect.grow(0.5).encloses(bounds), "%s px %s: inside the cell" % [side, dir])
-		assert_true(OperatorView.edge_width(side, true) >= 2.0 and OperatorView.edge_width(side, true) <= 3.0, "%s px: the selection outline is 2-3 px" % side)
+		assert_true(OperatorView.edge_width(side, true) >= 3.0 and OperatorView.edge_width(side, true) >= side * 0.07 - 0.01, "%s px: the selection outline is at least 3 px and 7 %%" % side)
+		assert_true(OperatorView.edge_width(side, true) >= OperatorView.edge_width(side, false) + 1.0, "%s px: selected is clearly wider than unselected" % side)
 		assert_true(OperatorView.edge_width(side, false) >= 1.0, "%s px: an edge of at least 1 px" % side)
 
 
@@ -906,3 +907,48 @@ func test_refused_darkens_softly_with_a_grey_cross() -> void:
 	var content: Node = observer.get_node_or_null(^"Content")
 	assert_true(top != null and content != null and top.get_index() > content.get_index(), "an Observer's refusal reads above its content")
 	observer.free()
+
+
+func test_core_is_not_drawn_over_a_label_or_a_small_pattern() -> void:
+	assert_false(Particle.core_shown(20.0, true), "no core under a density number")
+	assert_false(Particle.core_shown(40.0, true), "none under a number on a big icon either")
+	assert_true(Particle.core_shown(20.0, false), "a big icon without a label has its core")
+	assert_false(Particle.core_shown(2.5, false), "a tiny icon (an Observer's accepted type) has no core")
+	assert_false(Particle.core_shown(Particle.CORE_MIN_ICON - 0.1, false), "none just under the threshold")
+	assert_true(Particle.core_shown(Particle.CORE_MIN_ICON, false), "from the threshold up")
+	assert_true(Particle.core_radius(Particle.CORE_MIN_ICON) < Particle.CORE_MIN_ICON * 0.5, "the core leaves most of a small icon's pattern visible")
+
+
+func test_core_rim_keeps_three_to_one_against_every_particle_fill() -> void:
+	var modes: Array = [&"off"]
+	modes.append_array(UiStyle.COLOR_BLIND_OVERRIDES.keys())
+	for hc: bool in [false, true]:
+		for mode: StringName in modes:
+			var rim: Color = UiStyle.color_for(&"board.bg", hc, mode)
+			var solus: Color = UiStyle.color_for(&"light.solus", hc, mode)
+			assert_true(UiStyle.contrast_ratio(rim, solus) >= 3.0, "%s %s: core against its rim" % [str(mode), hc])
+			for type: int in GameTypes.PARTICLE_TYPE_COUNT:
+				# A light fill is outlined by the dark rim, a dark fill by the cream core.
+				var fill: Color = GameTypes.particle_color(type, mode)
+				var ratio: float = maxf(UiStyle.contrast_ratio(rim, fill), UiStyle.contrast_ratio(solus, fill))
+				assert_true(ratio >= 3.0, "%s hc=%s type %d: the core's edge against the fill is %.2f" % [str(mode), hc, type, ratio])
+
+
+func test_drop_waiting_ends_the_queue_but_not_what_plays() -> void:
+	var entry: Array = _theme_settings()
+	var node: Node = entry[0]
+	var was_contrast: bool = node.get(&"high_contrast_mode")
+	var was_reduced: bool = node.get(&"reduced_motion")
+	node.set(&"high_contrast_mode", false)
+	node.set(&"reduced_motion", false)
+	var spawner: ParticleSpawner = ParticleSpawner.new()
+	tree.root.add_child(spawner)
+	for i: int in ParticleSpawner.MAX_LIT_EFFECTS + 8:
+		spawner.add_effect(ParticleSpawner.EFFECT_RING, Vector2(32.0 * i, 32.0), Color.WHITE)
+	assert_eq(spawner.waiting_count(), 8, "eight wait behind the dozen")
+	spawner.drop_waiting()
+	assert_eq(spawner.waiting_count(), 0, "none waits after the replay ends")
+	assert_eq(spawner.effect_count(), ParticleSpawner.MAX_LIT_EFFECTS, "the dozen that play keep playing")
+	assert_true(spawner.dropped_effects().is_empty(), "the cut queue is not counted as dropped")
+	spawner.free()
+	_drop_theme_settings(entry, was_contrast, was_reduced)

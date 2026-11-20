@@ -51,7 +51,10 @@ extends Node2D
 ## anyway, gives way instead of waiting. None is cut short, which would pop.
 ## At the normal speeds a wave's effects spread over seconds and the dozen
 ## is not reached; at 64x a whole wave's effects fall into one second.
-## dropped_effects() counts what was not shown, by kind.
+## dropped_effects() counts what was not shown, by kind. When a replay ends
+## the board calls drop_waiting(): effects still waiting (at a high speed the
+## queue outlasts the replay) are cut, so nothing plays on after the turn;
+## they are never lit yet, so no light is cut.
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
@@ -345,6 +348,16 @@ func _playing_count() -> int:
 		if not effect.get("waiting", false):
 			count += 1
 	return count
+
+
+## Drops every effect still waiting (THE DOZEN), at the end of a replay. They
+## are dark and still, so nothing pops. Not counted in dropped_effects().
+func drop_waiting() -> void:
+	for index: int in range(_effects.size() - 1, -1, -1):
+		if _effects[index].get("waiting", false):
+			_effects.remove_at(index)
+	if _effects_node != null:
+		_effects_node.queue_redraw()
 
 
 ## Effects asked for that wait for one of the dozen to end (THE DOZEN).

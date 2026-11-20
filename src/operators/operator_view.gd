@@ -210,11 +210,12 @@ static func pill_points(rect: Rect2, p_dir: Vector2i) -> PackedVector2Array:
 	return points
 
 
-## The pill's edge width at a cell of `extent` px: 2-3 px when selected,
-## else 1-2 px.
+## The pill's edge width at a cell of `extent` px: at least 3 px and 7 % of
+## the cell when selected (as before Dark Stage, so that in high contrast,
+## where every edge is white, it still stands out), else 1-2 px.
 static func edge_width(extent: float, p_selected: bool) -> float:
 	if p_selected:
-		return clampf(extent * 0.07, 2.0, 3.0)
+		return maxf(3.0, extent * 0.07)
 	return clampf(extent * 0.04, 1.0, 2.0)
 
 

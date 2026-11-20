@@ -34,17 +34,20 @@ extends Node2D
 ## the input's crystal forms, then the fragments appear and the shards fly).
 ## The board never calls it under reduced motion.
 ##
-## LIGHT (Dark Stage): every particle has a core, a disc of core_radius() in
-## the Solus light colour at its centre, drawn in every mode (it is not glow;
-## in high contrast it is outlined in the board background so it never blends
-## into the pattern). The halo is one LightTextures.halo() quad tinted by the
+## LIGHT (Dark Stage): a particle has a core, a disc of core_radius() in the
+## Solus light colour at its centre, in every mode (it is not glow). The core
+## is drawn only where it covers nothing (core_shown()): never under a
+## density label (the digit is the exact density and white on cream does not
+## read), and never on an icon smaller than CORE_MIN_ICON px (it would cover
+## the pattern, the type cue, or turn a small solid disc into a ring). It has
+## a thin rim in the board background, so it keeps 3:1 against the shape's
+## fill in every vision mode. The halo is one LightTextures.halo() quad tinted by the
 ## particle colour (same alpha and reach as before), and the Excited trail is
 ## trail_copies() fading halo quads behind it. Halo and trail are glow: off in
 ## high contrast and under reduced motion, and not drawn in wireframe. In high
 ## contrast an Excited particle keeps the old solid ghost trail instead
 ## (solid_trail(), as dense_ring() covers Dense); under reduced motion the
-## "EX" label is its cue. The
-## Particle node draws them on a child LightLayer with the additive material;
+## "EX" label is its cue. The Particle node draws them on a child LightLayer with the additive material;
 ## draw_icon() on any other canvas (the HUD wave preview) draws them itself
 ## with that canvas's own blending (normal blending where it has no additive
 ## material).
@@ -59,6 +62,10 @@ const LightTextures := preload("res://src/ui/light_textures.gd")
 ## Share of the shape radius that the light core takes (at least CORE_MIN px).
 const CORE_SHARE: float = 0.22
 const CORE_MIN: float = 1.5
+## Icons smaller than this radius (px) draw no core (it would cover the pattern).
+const CORE_MIN_ICON: float = 6.0
+## Width of the core's rim in the board background.
+const CORE_RIM: float = 1.0
 ## Halo quads of the Excited trail.
 const TRAIL_COPIES: int = 5
 
@@ -291,6 +298,12 @@ static func core_radius(shape_radius: float) -> float:
 	return maxf(CORE_MIN, shape_radius * CORE_SHARE)
 
 
+## True when the light core is drawn: the icon is big enough that the core
+## leaves its pattern readable, and no density label sits on the centre.
+static func core_shown(icon_radius: float, has_label: bool) -> bool:
+	return icon_radius >= CORE_MIN_ICON and not has_label
+
+
 ## Halo quads of the trail: 5 for Excited when glow is allowed, else 0.
 static func trail_copies(p_state: int, is_reduced: bool, is_high_contrast: bool) -> int:
 	if p_state == GameTypes.ParticleState.EXCITED and not is_reduced and not is_high_contrast:
@@ -440,12 +453,12 @@ static func draw_icon(
 		for i: int in range(0, points.size(), stride):
 			canvas.draw_line(outer[i], points[i].lerp(center, 0.35), crystal, 1.5, true)
 
-	var core: float = core_radius(icon_radius)
-	if is_high_contrast:
-		canvas.draw_circle(center, core + 1.5, Color(ThemePalette.board_background(), alpha))
-	var solus: Color = ThemePalette.solus()
-	solus.a *= alpha
-	canvas.draw_circle(center, core, solus)
+	if core_shown(icon_radius, not label.is_empty()):
+		var core: float = core_radius(icon_radius)
+		canvas.draw_circle(center, core + CORE_RIM, Color(ThemePalette.board_background(), alpha))
+		var solus: Color = ThemePalette.solus()
+		solus.a *= alpha
+		canvas.draw_circle(center, core, solus)
 
 	if not label.is_empty():
 		ThemePalette.draw_text_centered(

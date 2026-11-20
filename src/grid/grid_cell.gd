@@ -659,7 +659,7 @@ func _draw_source(canvas: CanvasItem, center: Vector2, extent: float) -> void:
 	if show_index:
 		var index_pos: Vector2 = center - facing * extent * 0.27 - side * extent * 0.27
 		var index_text: String = index_tag()
-		ThemePalette.draw_text_centered(canvas,corner_center(index_pos, index_text, corner_size, inside), index_text, corner_size, ThemePalette.text_dim(), 3)
+		ThemePalette.draw_text_centered(canvas, corner_center(index_pos, index_text, corner_size, inside), index_text, corner_size, ThemePalette.text_dim(), 3)
 
 
 ## Where to centre a corner label (`text` at `px`, drawn with
@@ -700,7 +700,7 @@ func _draw_collector(canvas: CanvasItem, center: Vector2, extent: float) -> void
 	ThemePalette.draw_text_centered(canvas, center + Vector2(0.0, extent * 0.14), "%d/%d" % [delivered, required], progress_size, progress_color, 3)
 	if show_index:
 		ThemePalette.draw_text_centered(
-			canvas,Vector2(extent * 0.15, extent * 0.13), index_tag(),
+			canvas, Vector2(extent * 0.15, extent * 0.13), index_tag(),
 			ThemePalette.fitted_font_size(extent, 0.16, 0.2), ThemePalette.text_dim(), 3)
 
 

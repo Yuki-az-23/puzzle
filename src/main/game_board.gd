@@ -378,9 +378,10 @@ var _particle_layer: ParticleSpawner = null
 var _crystal: CrystalField = null
 var _overlay: Control = null
 var _hud: Hud = null
-## Chaos / order background behind everything (spec 15.13); hidden on
-## levels without entropy.
+## The stage behind everything: always shown (spec 15.13 entropy patterns
+## only on levels with entropy, see EntropyBackdrop.is_active()).
 var _backdrop: EntropyBackdrop = null
+## The mirrored bottom row under the grid, when there is room (never upright).
 var _reflection: BoardReflection = null
 ## The room under the grid's bottom edge inside the board area (_layout()).
 var _floor_room: float = 0.0
@@ -3942,6 +3943,7 @@ func _finish_replay() -> void:
 	_replay_moves.clear()
 	_replay_landed = true
 	_particle_layer.clear(skipped)
+	_particle_layer.drop_waiting()
 	var had_particles: Dictionary[Vector2i, bool] = _particle_cells
 	_particle_cells = {}
 	for pos: Vector2i in had_particles:
