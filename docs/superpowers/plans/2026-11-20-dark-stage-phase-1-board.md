@@ -569,4 +569,4 @@ done
   - `src/ui/tutorial_stage.gd`: the static step picture's refused-collector badge, its "lost" cross and label, an operator's "bad" word label, and the gauge note out of the zone (`_note`, a label).
   - The debug heatmap's yellow-to-red ramp in `game_board.gd` (debug builds only).
   - The end-of-level flash plate still uses `UiStyle.panel_box(&"note")` and shows at once; only its tint eases in.
-- Phone check results: _(filled in at Task 10, Step 4)_
+- Phone check results: pending — owner to run on an iPhone and a mid-range Android

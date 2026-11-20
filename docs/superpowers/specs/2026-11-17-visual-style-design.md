@@ -197,6 +197,21 @@ The owner chose the direction, the fonts and the layouts of Settings and the res
 | `star.empty` | #7c84ad | #a6a6a6 | unearned star outline (smaller than an earned star) |
 | `op.*`, `particle.*` | spec 8.1 / 14.3 | same | unchanged, not tokens of this script |
 
+**Dark Stage tokens** (section 9, Phase 1, the board only; added 2026-11-20, no existing token changed):
+
+| Token | Normal | High contrast | Use |
+|---|---|---|---|
+| `board.bg` | #030304 | #000000 | the board's ground |
+| `board.grid` | #1a1a3a | #3a3a6a | board grid lines |
+| `surface.glass` | white at 5 % | #0b0b0b | pill and cell fill |
+| `glass.highlight` | white at 16 % | none (alpha 0) | pill and cell top edge |
+| `light.solus` | #fff4e0 | #ffffff | warm light: a lit pill, the Observer light, the particle core, the cursor halo (≥ 3:1 on `board.bg`) |
+| `stage.fill` | #fff4e0 | #ffffff | the filled pill of Phases 2-3 (no Phase 1 code draws it yet; ≥ 3:1 on `board.bg`; a `CHROME_ACCENTS` token; Phase 3 folds it into `action.primary`) |
+| `stage.chaos` | #6619ff | #6e19ff | chaos on the stage (the Overlord flash), never red (≥ 3:1 on `board.bg`; a `CHROME_ACCENTS` token) |
+| `stage.muted` | #8f979c | #a6a6a6 | quiet marks: a lost particle, a refused cell (≥ 3:1 on `board.bg`) |
+
+No light rises from 0 to full or falls from full to 0 in less than `UiStyle.LIGHT_EASE_MIN` = 0.5 s.
+
 **Colour-blind overrides** (`UiStyle.COLOR_BLIND_OVERRIDES`, both contrast modes; only `CHROME_ACCENTS` tokens may be overridden, which the test checks): deuteranopia and protanopia set `accent` #88d070, `signal` / `action.pulse` / `status.good` #ddff99 and `status.warn` #c86818 (in normal mode `action.primary` follows the accent); tritanopia sets `status.warn` #e818f0 and keeps the rest.
 
 **Distance from the board** (minimum CIE76 ΔE to any operator or particle colour, after Machado simulation; the test needs 20):
@@ -717,6 +732,8 @@ Still open:
 ## 9. Amendment 2026-11-20: "Dark Stage" replaces "Synth Console"
 
 Full design: `docs/superpowers/specs/2026-11-20-game-look-design.md`; ruling: design spec 15.26. The owner chose to bring the landing page's dark stage into the game: glass pills that fill with light, auras on the board's actors, a floor reflection, grain, no bordered boxes. It is built in three phases, the board first, then the HUD and backdrop, then the menus. Until a phase lands, the screens it covers keep the Synth Console look described above.
+
+**Status:** Phase 1 (the board) landed 2026-11-20 (version 0.26.0): glass cells and pills, auras lit only when an operator acts, Emitter halos, Observer rings and fills, particle light cores and Excited trails, softened effects with no red and no shake, the always-shown stage backdrop and the floor reflection (`StageLight`, `LightTextures`, `BoardReflection`). Its tokens are in 3.1 under "Dark Stage tokens"; no existing token changed. The phone frame-rate check is pending. Phases 2 (HUD and backdrop) and 3 (menus) have not started, so the bullets below still describe them.
 
 What changes in this document as each phase lands:
 
