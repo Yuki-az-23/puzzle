@@ -4,7 +4,7 @@
   "name": "Wave Collapse",
   "world": 2,
   "intro": "Kin, then Tide on the same particles is the Perfect Loop combo: the whole turn scores x2. A particle of density 5 or more collapses in the Tide to half its density, rounded up, so two 4s are worth more than one 8.",
-  "hint": "Watch each wave: a pair of reds shatters in the Tide unless it is merged into a 4 first, and two 4s deliver more apart than one 8. A Kin merges blue only with blue.",
+  "hint": "Watch each wave: a pair of Amplitude particles shatters in the Tide unless it is merged into a 4 first, and two 4s deliver more apart than one 8. A Kin merges Frequency only with Frequency.",
   "tutorial": [
     {
       "caption": "[adder:Kin], then [subtractor:Tide]: | [combo:Perfect Loop]",
@@ -30,7 +30,7 @@
       "point": "collectors"
     },
     {
-      "caption": "Each colour merges | [good:separately]",
+      "caption": "Each kind merges | [good:separately]",
       "cue": "operate",
       "demo": {
         "grid_size": [5, 3],

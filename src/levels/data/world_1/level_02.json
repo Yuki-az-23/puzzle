@@ -3,11 +3,11 @@
   "number": 2,
   "name": "Crossed Lines",
   "world": 1,
-  "intro": "Each collector accepts only its own colour; any other particle that enters is lost. A Kin turns every particle that reaches it, whatever its colour.",
-  "hint": "Read the wave preview before every pulse. A Kin that serves one source also turns every other colour that reaches it, so a new source may need its own way to its collector.",
+  "intro": "Each Observer accepts only its own kind of particle, such as Amplitude or Frequency; any other particle that enters is lost. A Kin turns every particle that reaches it, whatever its kind.",
+  "hint": "Read the wave preview before every pulse. A Kin that serves one Emitter also turns every other kind that reaches it, so a new Emitter may need its own way to its Observer.",
   "tutorial": [
     {
-      "caption": "A [collector:collector] takes | its own [red:colour]",
+      "caption": "An [collector:Observer] takes | its own [red:kind]",
       "demo": {
         "grid_size": [5, 3],
         "sources": [{"position": [0, 1], "type": "red", "direction": "right"}],
@@ -15,7 +15,7 @@
       }
     },
     {
-      "caption": "[blue:Any other colour] | is [bad:lost]",
+      "caption": "[blue:Any other kind] | is [bad:lost]",
       "demo": {
         "grid_size": [5, 3],
         "sources": [{"position": [0, 1], "type": "blue", "direction": "right"}],
@@ -23,7 +23,7 @@
       }
     },
     {
-      "caption": "A [adder:Kin] turns | every colour",
+      "caption": "A [adder:Kin] turns | every kind",
       "cue": "turn",
       "demo": {
         "grid_size": [5, 4],

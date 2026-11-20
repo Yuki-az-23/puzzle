@@ -91,10 +91,10 @@ func test_caption_markup_is_split_into_words() -> void:
 
 
 func test_multi_word_emphasis_counts_every_word() -> void:
-	var level: LevelData = _level_with([{"caption": "End inside the [good:green band]"}])
+	var level: LevelData = _level_with([{"caption": "End inside the [good:Equilibrium zone]"}])
 	var step: TutorialData.Step = level.tutorial.steps[0]
 	assert_eq(step.words.size(), 4)
-	assert_eq(step.words[3].text, "green band")
+	assert_eq(step.words[3].text, "Equilibrium zone")
 	assert_eq(step.word_count(), 5)
 
 
@@ -390,7 +390,7 @@ func test_demo_adder_merges_what_arrives_together() -> void:
 
 
 func test_demo_wrong_colour_is_rejected() -> void:
-	var run: TutorialDemo = _run_step({"caption": "Other colours | are lost", "demo": _demo({
+	var run: TutorialDemo = _run_step({"caption": "Other kinds | are lost", "demo": _demo({
 		"sources": [{"position": [0, 1], "type": "blue", "direction": "right"}]})})
 	assert_true(run.is_ok(), str(run.problems))
 	var lost: Array[Dictionary] = run.beats[0].result.events_of(&"lost")

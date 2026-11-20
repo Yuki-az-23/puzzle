@@ -1,13 +1,13 @@
 {
   "id": "level_17",
   "number": 17,
-  "name": "Colour Shift",
+  "name": "Note Shift",
   "world": 4,
-  "intro": "The pieces a Prism makes shift one step along the colour cycle: red, blue, green, yellow, then back to red. A collector rejects colours it does not accept, so make the colour each collector wants.",
-  "hint": "No source can feed the collector nearest to it: yellow is the colour that turns into red. Red fires on the first pulse and yellow on the second, and every operator still in the tray at the end scores 50.",
+  "intro": "The pieces a Prism makes shift one step along the note cycle: Amplitude, Frequency, Resonance, Decay, then back to Amplitude. An Observer rejects notes it does not accept, so make the note each Observer wants.",
+  "hint": "No Emitter can feed the Observer nearest to it: Decay is the note that turns into Amplitude. Amplitude fires on the first pulse and Decay on the second, and every operator still in the tray at the end scores 50.",
   "tutorial": [
     {
-      "caption": "[red:Red] pieces | shift to [blue:blue]",
+      "caption": "[red:Amplitude] pieces | shift to [blue:Frequency]",
       "demo": {
         "grid_size": [5, 3],
         "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 4}],
@@ -16,7 +16,7 @@
       }
     },
     {
-      "caption": "[blue:Blue] to [green:green], green to [yellow:yellow]",
+      "caption": "[blue:Frequency] to [green:Resonance], Resonance to [yellow:Decay]",
       "demo": {
         "grid_size": [5, 3],
         "sources": [{"position": [0, 0], "type": "blue", "direction": "right", "density": 4}, {"position": [0, 2], "type": "green", "direction": "right", "density": 4}],
@@ -25,7 +25,7 @@
       }
     },
     {
-      "caption": "[yellow:Yellow] shifts | back to [red:red]",
+      "caption": "[yellow:Decay] shifts | back to [red:Amplitude]",
       "demo": {
         "grid_size": [5, 3],
         "sources": [{"position": [0, 1], "type": "yellow", "direction": "right", "density": 4}],
@@ -34,7 +34,7 @@
       }
     },
     {
-      "caption": "Make the colour | the [collector:collector] wants",
+      "caption": "Make the note | the [collector:Observer] wants",
       "cue": "collect",
       "demo": {
         "grid_size": [5, 3],

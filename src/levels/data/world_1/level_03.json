@@ -3,11 +3,11 @@
   "number": 3,
   "name": "Meeting Point",
   "world": 1,
-  "intro": "Particles of one colour that reach a Kin at the same moment merge into one denser particle. A different colour arriving with them is turned the same way but never merged.",
-  "hint": "Blue reaches the red Kin at the very moment red does and is turned with it, so give blue its own turn before it gets there. Each new wave may need a different answer.",
+  "intro": "Particles of one kind that reach a Kin at the same moment merge into one denser particle. A different kind arriving with them is turned the same way but never merged.",
+  "hint": "Frequency reaches the Kin that turns Amplitude at the very moment Amplitude does and is turned with it, so give Frequency its own turn before it gets there. Each new wave may need a different answer.",
   "tutorial": [
     {
-      "caption": "Same moment, same colour: | [adder:merged]",
+      "caption": "Same moment, same kind: | [adder:merged]",
       "demo": {
         "grid_size": [5, 3],
         "sources": [
@@ -32,7 +32,7 @@
       }
     },
     {
-      "caption": "A [blue:different colour] | never merges",
+      "caption": "A [blue:different kind] | never merges",
       "cue": "turn",
       "demo": {
         "grid_size": [5, 3],

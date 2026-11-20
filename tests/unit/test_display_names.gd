@@ -37,7 +37,8 @@ const OLD_WORDS: Array[String] = [
 ## Amplitude, Frequency, Resonance and Decay, and the board pieces, now
 ## Emitter, Observer and Barrier. Whole words, any case. Internal ids keep
 ## them (`red`, `source`, `collector`, `wall`); a player text never does.
-const OLD_STORY_WORDS: Array[String] = ["red", "blue", "green", "yellow", "source", "sources", "collector", "collectors", "wall", "walls"]
+const OLD_STORY_WORDS: Array[String] = ["red", "reds", "blue", "blues", "green", "greens", "yellow", "yellows",
+	"source", "sources", "collector", "collectors", "wall", "walls"]
 ## Level-file keys whose value is a text the player reads.
 const LEVEL_TEXT_KEYS: Array[String] = ["name", "intro", "hint", "caption", "caption_touch"]
 ## Level-file keys whose value is an id, never a text.
@@ -110,6 +111,13 @@ func _expect_clean(text: String, where: String) -> void:
 	assert_true(found.is_empty(), "%s uses a working name (%s): %s" % [where, found, text])
 
 
+## The story's old words (spec 15.25): a colour or a board piece by its old
+## name, where the player reads Amplitude, Emitter, Observer, Barrier.
+func _expect_story_clean(text: String, where: String) -> void:
+	var found: String = old_words_in(text, OLD_STORY_WORDS)
+	assert_true(found.is_empty(), "%s uses an old story word (%s): %s" % [where, found, text])
+
+
 # ----------------------------------------------------------------------------
 # The check itself
 # ----------------------------------------------------------------------------
@@ -127,6 +135,7 @@ func test_the_scan_finds_whole_words_in_any_case() -> void:
 	assert_eq(old_words_in("Kin [+], then Tide [-]: Echo, Prism, Basis, Overlord"), "")
 	assert_eq(old_words_in("Hit a wall", OLD_STORY_WORDS), "wall")
 	assert_eq(old_words_in("a wallet of redness", OLD_STORY_WORDS), "")
+	assert_eq(old_words_in("A Kin steers junk as well as REDS", OLD_STORY_WORDS), "reds", "a plural colour noun")
 
 
 # ----------------------------------------------------------------------------
@@ -346,7 +355,9 @@ func _scan_level_value(value: Variant, key: String, where: String, counts: Dicti
 			# "[adder:Kin]": the kind before the colon is an id (it picks the
 			# colour); only the words after it are shown.
 			var kinds: RegEx = RegEx.create_from_string("\\[[a-z_]+:")
-			_expect_clean(kinds.sub(text, "[", true), "%s \"%s\"" % [where, key])
+			var shown: String = kinds.sub(text, "[", true)
+			_expect_clean(shown, "%s \"%s\"" % [where, key])
+			_expect_story_clean(shown, "%s \"%s\"" % [where, key])
 		elif not LEVEL_ID_KEYS.has(key):
 			fail("%s: the text key \"%s\" is unknown to this test: add it to LEVEL_TEXT_KEYS or LEVEL_ID_KEYS" % [where, key])
 
@@ -365,13 +376,29 @@ func test_no_level_text_uses_a_working_name() -> void:
 		_scan_level_value(parsed, "", "level %d" % n, counts)
 		# The loaded level says the same (the texts the game really shows).
 		var level: LevelData = LevelData.load_from_file(path)
-		_expect_clean(level.name, "level %d name" % n)
-		_expect_clean(level.intro, "level %d intro" % n)
-		_expect_clean(level.hint, "level %d hint" % n)
+		var loaded: Dictionary[String, String] = {
+			"name": level.name, "intro": level.intro, "hint": level.hint,
+		}
 		for step: Variant in level.tutorial.steps:
-			_expect_clean(str(step.call(&"plain_caption")), "level %d caption" % n)
+			loaded["caption %d" % (int(step.get(&"index")) + 1)] = str(step.call(&"plain_caption"))
+		for what: String in loaded:
+			_expect_clean(loaded[what], "level %d %s" % [n, what])
+			_expect_story_clean(loaded[what], "level %d %s" % [n, what])
 	assert_true(files > 0, "level files were read")
 	assert_true(int(counts.get("texts", 0)) >= files * 3, "every level has a name, an intro and a hint (%d texts in %d files)" % [int(counts.get("texts", 0)), files])
+
+
+func test_note_cycle_is_taught() -> void:
+	# Level 17 teaches the Prism's cycle (spec 15.25, A.9): each piece shifts
+	# to the next note, Amplitude, Frequency, Resonance, Decay, then back.
+	var level: LevelData = LevelData.load_from_file("res://src/levels/data/world_4/level_17.json")
+	assert_true(level.is_valid(), str(level.errors))
+	var from: int = 0
+	for name_text: String in Names.PARTICLES:
+		var at: int = level.intro.find(name_text, from)
+		assert_true(at >= 0, "level 17's intro names %s after the notes before it: %s" % [name_text, level.intro])
+		if at >= 0:
+			from = at + name_text.length()
 
 
 func test_every_operator_is_introduced_with_its_sign() -> void:

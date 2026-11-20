@@ -3,8 +3,8 @@
   "number": 13,
   "name": "Quantum Collapse",
   "world": 3,
-  "intro": "A Tide halves a big particle, but it refines density 3 or 4 without loss. Split the big one with an Echo first, then send the pieces through the Tide: that is a Quantum Collapse, and it doubles the turn's score. The collector needs 50 of the 59 density units, so keep the big particles whole.",
-  "hint": "Blue density 2 particles shatter on their own, so merge them before the Tide. A merged blue 6 would be halved, and the operator that splits big particles into threes can serve more than one stream.",
+  "intro": "A Tide halves a big particle, but it refines density 3 or 4 without loss. Split the big one with an Echo first, then send the pieces through the Tide: that is a Quantum Collapse, and it doubles the turn's score. The Observer needs 50 of the 59 density units, so keep the big particles whole.",
+  "hint": "Frequency particles of density 2 shatter on their own, so merge them before the Tide. Frequency merged into a 6 would be halved, and the operator that splits big particles into threes can serve more than one stream.",
   "tutorial": [
     {
       "caption": "A [subtractor:Tide] halves | a big particle",

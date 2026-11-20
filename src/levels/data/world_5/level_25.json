@@ -3,12 +3,12 @@
   "number": 25,
   "name": "Hold Equilibrium",
   "world": 5,
-  "intro": "Four colours and one of each operator: trigger the Full Spectrum combo (Prism, Kin, Echo, Tide in that order). The grid starts too calm, so the waves must add some chaos. The last wave brings yellow from a new side: one move catches it.",
-  "hint": "The red, blue and green streams cross around four neighbouring cells. For the last wave, move the Prism to where yellow crosses the blue stream, facing down.",
+  "intro": "Four kinds of particle and one of each operator: trigger the Full Spectrum combo (Prism, Kin, Echo, Tide in that order). The grid starts too calm, so the waves must add some chaos. The last wave brings Decay from a new side: one move catches it.",
+  "hint": "The Amplitude, Frequency and Resonance streams cross around four neighbouring cells. For the last wave, move the Prism to where Decay crosses the Frequency stream, facing down.",
   "_design": "Finale: Full Spectrum (required) with all four colours, plus one re-plan. Zone 42-63, start 32 (below the band). Best play (10950, chaos 41, 49, 55): Divider, Adder, Multiplier, Subtractor around [5,6]-[6,7] so red runs the full chain while blue joins at the Adder and green at the Multiplier; for the last wave move the Divider to [6,3] facing down, where the new yellow stream (row 3, from the left) meets blue, so yellow runs the full chain too. Keeping the first arrangement loses the yellows and ends at 65, above the band. Static crosses with the Divider on the blue column win with 2 stars (7850 at [6,4], ends 49; 8050 at [6,3], ends 43). Required is 36 of 60 delivered. Auto-pulse 120 s per wave, the tightest in the game and still two minutes: four operators to place, then one move for the yellow wave.",
   "tutorial": [
     {
-      "caption": "Four colours, | four operators"
+      "caption": "Four kinds, | four operators"
     },
     {
       "caption": "[divider:Prism], [adder:Kin], [multiplier:Echo], [subtractor:Tide]: | [combo:Full Spectrum]",
@@ -20,7 +20,7 @@
       }
     },
     {
-      "caption": "Too calm: add [chaos:chaos] | to reach the [good:band]",
+      "caption": "Too calm: add [chaos:chaos] | to reach the [good:zone]",
       "point": "gauge"
     }
   ],
