@@ -12,6 +12,10 @@ extends RefCounted
 ## The UI should normally change operators through GameSession (which emits
 ## operators_changed and enforces the Plan phase) and use this class for
 ## read-only queries: session.grid.cell_kind(pos), session.grid.get_operator(pos)...
+##
+## A refused edit has a reason twice: placement_problem() is the sentence for
+## the player, placement_code() / move_code() the fixed code (CODE_*) for a
+## record of what happened (spec 15.28). Both follow the same rules.
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
@@ -20,6 +24,19 @@ const OperatorFactory := preload("res://src/operators/operator_factory.gd")
 const Self := preload("res://src/grid/grid_manager.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 const Names := preload("res://src/systems/names.gd")
+
+## Why an edit is refused, as a code (placement_code(), move_code()): a fixed
+## word for the rule, never a text and never translated. GameSession adds
+## CODE_LOCKED. Whoever records a refusal reads these; the grid knows nothing
+## of any record.
+const CODE_NONE: StringName = &""
+const CODE_OUTSIDE: StringName = &"outside"
+const CODE_OCCUPIED: StringName = &"occupied"
+## The cell is a wall, a source or a collector.
+const CODE_BLOCKED: StringName = &"blocked"
+const CODE_NO_STOCK: StringName = &"no_stock"
+const CODE_NO_OPERATOR: StringName = &"no_operator"
+const CODE_OTHER: StringName = &"other"
 
 ## The level this grid was built from.
 var level: LevelData
@@ -207,6 +224,41 @@ func placement_problem(op_type: int, pos: Vector2i) -> String:
 	if not ignore_stock and stock_remaining(op_type) <= 0:
 		return I18n.t("no %s left in stock") % GameTypes.op_name(op_type)
 	return ""
+
+
+## Why can_place() would refuse, as a code (CODE_*): the rules of
+## placement_problem() in the same order. CODE_NONE when placement is allowed.
+func placement_code(op_type: int, pos: Vector2i) -> StringName:
+	if not GameTypes.is_valid_op_type(op_type):
+		return CODE_OTHER
+	var code: StringName = _cell_code(pos)
+	if code != CODE_NONE:
+		return code
+	if not ignore_stock and stock_remaining(op_type) <= 0:
+		return CODE_NO_STOCK
+	return CODE_NONE
+
+
+## Why move() would refuse, as a code (CODE_*): CODE_NO_OPERATOR when `from`
+## holds none, else what stops an operator from standing on `to` (stock is
+## not counted). CODE_NONE when the move is allowed, also onto its own cell.
+func move_code(from: Vector2i, to: Vector2i) -> StringName:
+	if not _operators.has(from):
+		return CODE_NO_OPERATOR
+	if from == to:
+		return CODE_NONE
+	return _cell_code(to)
+
+
+## Why no operator can be put on `pos`, whatever its type and the stock.
+func _cell_code(pos: Vector2i) -> StringName:
+	if not in_bounds(pos):
+		return CODE_OUTSIDE
+	if _operators.has(pos):
+		return CODE_OCCUPIED
+	if cell_kind(pos) != GameTypes.CellKind.EMPTY:
+		return CODE_BLOCKED
+	return CODE_NONE
 
 
 ## Places a new operator. Returns false (and changes nothing) when can_place()

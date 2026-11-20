@@ -8,6 +8,7 @@ extends "res://tests/test_base.gd"
 
 const ActionLog := preload("res://src/systems/action_log.gd")
 const I18n := preload("res://src/systems/i18n.gd")
+const GridManager := preload("res://src/grid/grid_manager.gd")
 
 ## One valid set of extra keys per kind (the table of spec 4.1).
 const SAMPLES: Dictionary = {
@@ -432,6 +433,32 @@ func test_tables_match_the_servers_schema() -> void:
 	var own: Array = ActionLog.KINDS.duplicate()
 	own.sort()
 	assert_eq(sorted_kinds, own)
+
+
+func test_every_refusal_code_is_in_the_log_table() -> void:
+	# The simulation gives a refused edit a code and knows nothing of the log;
+	# the board writes that code as a "refuse" event's `why`, so each must be a
+	# word of the table (and so of the server's schema).
+	var codes: Array[StringName] = [
+		GridManager.CODE_OUTSIDE, GridManager.CODE_OCCUPIED, GridManager.CODE_BLOCKED,
+		GridManager.CODE_NO_STOCK, GridManager.CODE_NO_OPERATOR, GridManager.CODE_OTHER,
+		GameSession.CODE_LOCKED,
+	]
+	for code: StringName in codes:
+		assert_true(ActionLog.WHYS.has(String(code)), "\"%s\" is a reason of the log" % code)
+		var actions: ActionLog = ActionLog.new()
+		assert_true(
+			actions.add("refuse", 1, {"what": "place", "why": String(code)}),
+			"a refusal for \"%s\" is accepted" % code,
+		)
+	assert_eq(GridManager.CODE_NONE, &"")
+	assert_false(ActionLog.WHYS.has(""), "no reason is not a reason")
+	# No constant was left out of the list above.
+	var grid_codes: int = 0
+	for name: String in (GridManager as Script).get_script_constant_map():
+		if name.begins_with("CODE_"):
+			grid_codes += 1
+	assert_eq(grid_codes, 7, "six codes and CODE_NONE")
 
 
 func test_cell() -> void:

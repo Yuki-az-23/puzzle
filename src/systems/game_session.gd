@@ -39,6 +39,11 @@ extends RefCounted
 ## digest, never the event log, so memory stays bounded. get_attempt_record()
 ## hands it, with the final totals, to AttemptAnalysis
 ## (src/systems/attempt_analysis.gd), which explains a non-full score.
+##
+## REASON CODES (spec 15.28): placement_code() and move_code() say why an edit
+## would be refused as a fixed word (CODE_LOCKED, GridManager.CODE_*), next to
+## the sentence of placement_problem(). The session only answers the question;
+## it keeps no record of refusals and knows nothing of who asks.
 
 ## An operator was placed, removed, rotated or moved.
 signal operators_changed()
@@ -60,6 +65,9 @@ const TurnResult := preload("res://src/systems/turn_result.gd")
 const Self := preload("res://src/systems/game_session.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 
+## The reason code of an edit refused because the phase is not &"plan"
+## (placement_code(), move_code()); the other codes are GridManager.CODE_*.
+const CODE_LOCKED: StringName = &"locked"
 const PHASE_PLAN: StringName = &"plan"
 const PHASE_RESOLVED: StringName = &"resolved"
 const PHASE_ENDED: StringName = &"ended"
@@ -166,6 +174,22 @@ func placement_problem(op_type: int, pos: Vector2i) -> String:
 	if phase != PHASE_PLAN:
 		return I18n.t("operators are locked outside the plan phase")
 	return grid.placement_problem(op_type, pos)
+
+
+## Why can_place() is false, as a code: CODE_LOCKED outside the plan phase,
+## else the grid's (GridManager.CODE_*; CODE_NONE when it is allowed).
+func placement_code(op_type: int, pos: Vector2i) -> StringName:
+	if phase != PHASE_PLAN:
+		return CODE_LOCKED
+	return grid.placement_code(op_type, pos)
+
+
+## Why move_operator() would refuse, as a code: CODE_LOCKED outside the plan
+## phase, else the grid's (GridManager.CODE_*; CODE_NONE when it is allowed).
+func move_code(from: Vector2i, to: Vector2i) -> StringName:
+	if phase != PHASE_PLAN:
+		return CODE_LOCKED
+	return grid.move_code(from, to)
 
 
 ## Places an operator facing `dir` (a unit Vector2i, see GameTypes.DIR_*).

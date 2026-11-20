@@ -69,6 +69,71 @@ func test_placement_problem_messages() -> void:
 	assert_eq(grid.placement_problem(ADDER, Vector2i(1, 1)), "cell already holds an operator")
 
 
+func test_placement_code_agrees_with_placement_problem() -> void:
+	var grid: GridManager = _grid({"operators_available": {"adder": 1, "subtractor": 1}})
+	assert_true(grid.place(ADDER, Vector2i(1, 1), UP))
+	# Every cell (and a ring outside the grid) and every operator type, with
+	# one that does not exist: a code exactly where there is a problem.
+	for op_type: int in [ADDER, SUBTRACTOR, MULTIPLIER, DIVIDER, 99]:
+		for y: int in range(-1, grid.size.y + 1):
+			for x: int in range(-1, grid.size.x + 1):
+				var pos: Vector2i = Vector2i(x, y)
+				assert_eq(
+					grid.placement_code(op_type, pos) == GridManager.CODE_NONE,
+					grid.placement_problem(op_type, pos) == "",
+					"type %d at %s" % [op_type, pos],
+				)
+				assert_eq(
+					grid.placement_code(op_type, pos) == GridManager.CODE_NONE,
+					grid.can_place(op_type, pos),
+					"can_place, type %d at %s" % [op_type, pos],
+				)
+	assert_eq(grid.placement_code(SUBTRACTOR, Vector2i(2, 2)), &"")
+	assert_eq(grid.placement_code(SUBTRACTOR, Vector2i(9, 9)), &"outside")
+	assert_eq(grid.placement_code(SUBTRACTOR, Vector2i(0, -1)), &"outside")
+	assert_eq(grid.placement_code(SUBTRACTOR, Vector2i(1, 1)), &"occupied")
+	assert_eq(grid.placement_code(SUBTRACTOR, Vector2i(3, 1)), &"blocked", "a wall")
+	assert_eq(grid.placement_code(SUBTRACTOR, Vector2i(0, 3)), &"blocked", "a source")
+	assert_eq(grid.placement_code(SUBTRACTOR, Vector2i(6, 3)), &"blocked", "a collector")
+	assert_eq(grid.placement_code(ADDER, Vector2i(2, 2)), &"no_stock", "the one in stock is placed")
+	assert_eq(grid.placement_code(MULTIPLIER, Vector2i(2, 2)), &"no_stock", "the level has none")
+	assert_eq(grid.placement_code(99, Vector2i(2, 2)), &"other")
+	# The order of placement_problem(): the type, the cell, then the stock.
+	assert_eq(grid.placement_code(99, Vector2i(9, 9)), &"other")
+	assert_eq(grid.placement_code(ADDER, Vector2i(9, 9)), &"outside")
+	assert_eq(grid.placement_code(ADDER, Vector2i(1, 1)), &"occupied")
+	assert_eq(grid.placement_code(ADDER, Vector2i(3, 1)), &"blocked")
+	grid.ignore_stock = true
+	assert_eq(grid.placement_code(ADDER, Vector2i(2, 2)), &"", "stock is not counted")
+	assert_eq(grid.placement_code(ADDER, Vector2i(3, 1)), &"blocked")
+
+
+func test_move_code() -> void:
+	var grid: GridManager = _grid({"operators_available": {"adder": 1, "subtractor": 1}})
+	assert_true(grid.place(ADDER, Vector2i(1, 1), UP))
+	assert_true(grid.place(SUBTRACTOR, Vector2i(4, 4), UP))
+	assert_eq(grid.stock_remaining(ADDER), 0)
+	assert_eq(grid.move_code(Vector2i(2, 2), Vector2i(2, 3)), &"no_operator", "an empty cell")
+	assert_eq(grid.move_code(Vector2i(3, 1), Vector2i(2, 3)), &"no_operator", "a wall")
+	assert_eq(grid.move_code(Vector2i(9, 9), Vector2i(2, 3)), &"no_operator", "outside")
+	assert_eq(grid.move_code(Vector2i(1, 1), Vector2i(3, 1)), &"blocked", "onto a wall")
+	assert_eq(grid.move_code(Vector2i(1, 1), Vector2i(0, 3)), &"blocked", "onto a source")
+	assert_eq(grid.move_code(Vector2i(1, 1), Vector2i(6, 3)), &"blocked", "onto a collector")
+	assert_eq(grid.move_code(Vector2i(1, 1), Vector2i(4, 4)), &"occupied")
+	assert_eq(grid.move_code(Vector2i(1, 1), Vector2i(-1, 1)), &"outside")
+	assert_eq(grid.move_code(Vector2i(1, 1), Vector2i(2, 2)), &"", "stock 0 does not stop a move")
+	assert_eq(grid.move_code(Vector2i(1, 1), Vector2i(1, 1)), &"", "onto its own cell, as move()")
+	# A code exactly where move() refuses.
+	for target: Vector2i in [Vector2i(3, 1), Vector2i(4, 4), Vector2i(-1, 1), Vector2i(1, 1)]:
+		assert_eq(
+			grid.move_code(Vector2i(1, 1), target) == GridManager.CODE_NONE,
+			grid.move(Vector2i(1, 1), target),
+			"move to %s" % target,
+		)
+	assert_false(grid.move(Vector2i(2, 2), Vector2i(2, 3)))
+	assert_true(grid.move(Vector2i(1, 1), Vector2i(2, 2)))
+
+
 func test_stock_accounting() -> void:
 	var grid: GridManager = _grid()
 	assert_eq(grid.stock_total(ADDER), 2)
