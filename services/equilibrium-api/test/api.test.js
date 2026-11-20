@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp, MAX_BODY_BYTES, testerHash, userAgentFamily } from "../src/app.js";
 import { migrate } from "../src/db.js";
-import { MAX_TURNS_PER_ATTEMPT, MAX_TURNS_PER_BATCH } from "../src/schemas.js";
+import { EVENT_KINDS, MAX_EVENTS, MAX_EVENTS_BYTES, MAX_TURNS_PER_ATTEMPT, MAX_TURNS_PER_BATCH } from "../src/schemas.js";
 import { clientKey, createRateLimiter, hashToken, safeEqual, usableSecret } from "../src/security.js";
 import { closeAll, freshPool } from "./db.js";
 
@@ -90,6 +90,62 @@ function attempt(over = {}) {
   };
 }
 
+/** The start of a short visit: a wave is planned, an operator placed, the pulse fired. */
+const events = () => [
+  { k: "plan", t: 0, w: 1 },
+  { k: "select", t: 1.5, w: 1, via: "touch", op: "adder" },
+  { k: "place", t: 2, w: 1, via: "touch", op: "adder", cell: [1, 2], dir: 0 },
+  { k: "pulse", t: 4.5, w: 1, via: "touch", auto: false },
+];
+
+/** One event of every kind, with every optional key set. */
+const everyKind = () => [
+  { k: "plan", t: 0, w: 1 },
+  { k: "restart", t: 0.5, w: 1, via: "key" },
+  { k: "select", t: 1, w: 1, via: "key", op: "divider" },
+  { k: "pick", t: 1, w: 1, via: "mouse", cell: [0, 0] },
+  { k: "clear", t: 1, w: 1, via: "mouse", how: "secondary" },
+  { k: "place", t: 1.5, w: 1, via: "touch", op: "multiplier", cell: [2, 3], dir: 3 },
+  { k: "move", t: 2, w: 1, via: "touch", op: "multiplier", from: [2, 3], cell: [2, 4] },
+  { k: "rotate", t: 2, w: 1, via: "key", cell: [2, 4], dir: 1 },
+  { k: "remove", t: 2.5, w: 1, via: "touch", cell: [2, 4], how: "hold" },
+  { k: "remove", t: 2.5, w: 1, cell: [2, 4] },
+  { k: "refuse", t: 3, w: 1, via: "touch", what: "place", why: "blocked", on: "observer", cell: [5, 5] },
+  { k: "refuse", t: 3, w: 1, what: "select", why: "no_stock" },
+  { k: "press", t: 3, w: 1, via: "touch", on: "emitter", cell: [0, 1], how: "tap" },
+  { k: "pulse", t: 3.5, w: 1, auto: true },
+  { k: "skip", t: 4, w: 1, via: "key", step: 12, steps: 40 },
+  { k: "hint", t: 5, w: 2, via: "key", tier: 2 },
+  { k: "hint_close", t: 6, w: 2, by: "auto" },
+  { k: "rewind", t: 7, w: 2, via: "key", to: 1 },
+  { k: "rewind_refuse", t: 7, w: 1, via: "key", why: "first_wave" },
+  { k: "tut_open", t: 8, w: 1, again: true },
+  { k: "tut_step", t: 8.5, w: 1, via: "key", step: 0 },
+  { k: "tut_close", t: 9, w: 1, via: "key", skipped: true },
+  { k: "marks", t: 9, w: 1, via: "mouse", on: false },
+  { k: "lang", t: 9.5, w: 1, code: "uk" },
+  { k: "flip", t: 9.5, w: 1, form: "portrait" },
+  { k: "leave", t: 86400, w: 0, via: "touch", to: "menu" },
+];
+
+const context = (over = {}) => ({
+  lang: "nl",
+  form: "landscape",
+  compact: false,
+  font_scale: 1.5,
+  touch_only: false,
+  reduced_motion: true,
+  timer: "long",
+  tutorial: "opened",
+  ...over,
+});
+
+const waves = () => [{ wave: 1, plan: 12.5, replay: 6, auto: false }];
+
+/** attempt() with the action keys of a detailed attempt under the new terms. */
+const actionAttempt = (over = {}) =>
+  attempt({ first_win: true, events: events(), context: context(), waves: waves(), ...over });
+
 function batch(testerId, attempts, over = {}) {
   return { tester_id: testerId, build: "0.9.0-test", platform: "web", detail: "detailed", attempts, ...over };
 }
@@ -162,7 +218,7 @@ describe("security helpers", () => {
 describe("migrations", () => {
   it("run once and are skipped on the next boot", async () => {
     expect(await migrate(pool)).toEqual([]);
-    expect(await count("SELECT count(*) AS n FROM schema_migrations")).toBe(3);
+    expect(await count("SELECT count(*) AS n FROM schema_migrations")).toBe(4);
   });
 });
 
@@ -289,14 +345,59 @@ describe("POST /signup", () => {
 });
 
 describe("DELETE /signup", () => {
-  it("deletes the sign-up and unlinks its testers", async () => {
+  it("deletes the sign-up and its tester", async () => {
     const tester = randomUUID();
     const { token } = await (await call("POST", "/signup", { body: signup({ tester_id: tester }) })).json();
     const res = await call("DELETE", "/signup", { body: { token } });
     expect(res.status).toBe(204);
     expect(await count("SELECT count(*) AS n FROM signups")).toBe(0);
-    const t = (await pool.query("SELECT signup_id FROM testers WHERE id = $1", [tester])).rows[0];
-    expect(t.signup_id).toBe(null);
+    expect(await count("SELECT count(*) AS n FROM testers")).toBe(0);
+  });
+
+  it("deletes a sign-up that no tester is linked to", async () => {
+    const { token } = await (await call("POST", "/signup", { body: signup() })).json();
+    await call("POST", "/events/attempt", { body: batch(randomUUID(), [attempt()]) });
+    expect((await call("DELETE", "/signup", { body: { token } })).status).toBe(204);
+    expect(await count("SELECT count(*) AS n FROM signups")).toBe(0);
+    expect(await count("SELECT count(*) AS n FROM attempts")).toBe(1);
+  });
+
+  it("also deletes the play data of the tester linked to that sign-up", async () => {
+    const { token } = await (await call("POST", "/signup", { body: signup() })).json();
+    const tester = randomUUID();
+    const other = randomUUID();
+    expect((await call("POST", "/testers/link", { body: { tester_id: tester, token } })).status).toBe(204);
+    await call("POST", "/events/attempt", { body: batch(tester, [actionAttempt()]) });
+    await call("POST", "/events/attempt", { body: batch(other, [actionAttempt()]) });
+
+    expect((await call("DELETE", "/signup", { body: { token } })).status).toBe(204);
+    expect(await count("SELECT count(*) AS n FROM signups")).toBe(0);
+    expect(await count("SELECT count(*) AS n FROM testers WHERE id = $1", [tester])).toBe(0);
+    expect(await count("SELECT count(*) AS n FROM attempts WHERE tester_id = $1", [tester])).toBe(0);
+    // What is left belongs to the tester that never signed up.
+    expect(await count("SELECT count(*) AS n FROM attempts")).toBe(1);
+    expect(await count("SELECT count(*) AS n FROM attempt_turns")).toBe(2);
+    expect(await count("SELECT count(*) AS n FROM attempt_actions")).toBe(1);
+    expect(await count("SELECT count(*) AS n FROM testers")).toBe(1);
+    // The id is not remembered as deleted: later play is stored again, unlinked.
+    expect(await count("SELECT count(*) AS n FROM deleted_testers")).toBe(0);
+    const later = await call("POST", "/events/attempt", { body: batch(tester, [actionAttempt()]) });
+    expect(later.status).toBe(200);
+    expect(await later.json()).toEqual({ accepted: 1 });
+    expect((await pool.query("SELECT signup_id FROM testers WHERE id = $1", [tester])).rows[0].signup_id).toBe(null);
+  });
+
+  it("deletes the play data of a tester the sign-up itself named", async () => {
+    const tester = randomUUID();
+    const { token } = await (await call("POST", "/signup", { body: signup({ tester_id: tester }) })).json();
+    await call("POST", "/events/attempt", { body: batch(tester, [actionAttempt()]) });
+    // The tester row no longer points at the sign-up; signups.tester_id still names it.
+    await pool.query("UPDATE testers SET signup_id = NULL WHERE id = $1", [tester]);
+
+    expect((await call("DELETE", "/signup", { body: { token } })).status).toBe(204);
+    for (const table of ["signups", "testers", "attempts", "attempt_turns", "attempt_actions", "deleted_testers"]) {
+      expect(await count(`SELECT count(*) AS n FROM ${table}`), table).toBe(0);
+    }
   });
 
   it("answers 404 for an unknown token and 400 without one", async () => {
@@ -477,6 +578,137 @@ describe("POST /events/attempt", () => {
     expect(row.layout[1].extra).toEqual({ charge: 2, locked: true });
   });
 
+  it("stores events, context, waves, dropped and first_win of a detailed attempt", async () => {
+    const a = actionAttempt({ dropped: { press: 3, refuse: 1 } });
+    const res = await call("POST", "/events/attempt", { body: batch(randomUUID(), [a]) });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ accepted: 1 });
+    const rows = (await pool.query("SELECT attempt_id, events, context, waves, dropped FROM attempt_actions")).rows;
+    expect(rows.length).toBe(1);
+    expect(rows[0].events).toEqual(events());
+    expect(rows[0].context.lang).toBe("nl");
+    expect(rows[0].waves).toEqual(waves());
+    expect(rows[0].dropped).toEqual({ press: 3, refuse: 1 });
+    const stored = (await pool.query("SELECT id, first_win FROM attempts")).rows[0];
+    expect(stored.first_win).toBe(true);
+    expect(rows[0].attempt_id).toBe(stored.id);
+  });
+
+  it("takes one event of every kind", async () => {
+    const list = everyKind();
+    expect([...new Set(list.map((e) => e.k))].sort()).toEqual([...EVENT_KINDS].sort());
+    const res = await call("POST", "/events/attempt", { body: batch(randomUUID(), [attempt({ events: list })]) });
+    expect(res.status).toBe(200);
+    expect((await pool.query("SELECT events FROM attempt_actions")).rows[0].events).toEqual(list);
+  });
+
+  it("drops the action keys of an anonymous report", async () => {
+    const a = actionAttempt({ dropped: { press: 3 } });
+    const res = await call("POST", "/events/attempt", { body: batch(randomUUID(), [a], { detail: "anonymous" }) });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ accepted: 1 });
+    expect(await count("SELECT count(*) AS n FROM attempt_actions")).toBe(0);
+    expect((await pool.query("SELECT first_win FROM attempts")).rows[0].first_win).toBe(null);
+  });
+
+  it("still takes an attempt without any of the new keys", async () => {
+    const res = await call("POST", "/events/attempt", { body: batch(randomUUID(), [attempt()]) });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ accepted: 1 });
+    expect(await count("SELECT count(*) AS n FROM attempt_actions")).toBe(0);
+    expect(await count("SELECT count(*) AS n FROM attempt_turns")).toBe(2);
+    expect((await pool.query("SELECT first_win FROM attempts")).rows[0].first_win).toBe(null);
+  });
+
+  it("refuses an unknown event code, an unknown key inside an event and a text where an enum belongs", async () => {
+    const bad = [
+      { k: "dance", t: 0, w: 1 },
+      { k: "plan", t: 0, w: 1, note: "hi" },
+      { k: "refuse", t: 0, w: 1, what: "place", why: "because I said so" },
+      { k: "plan", t: 0, w: 1, via: "pen" },
+      { k: "lang", t: 0, w: 1, code: "de" },
+      { k: "place", t: 0, w: 1, op: "adder", cell: [1, 2], dir: 4 },
+      { k: "place", t: 0, w: 1, op: "adder", cell: [1, 2] },
+      { k: "plan", t: 0, w: 21 },
+    ];
+    for (const event of bad) {
+      const res = await call("POST", "/events/attempt", { body: batch(randomUUID(), [attempt({ events: [event] })]) });
+      expect(res.status, JSON.stringify(event)).toBe(400);
+      expect(typeof (await res.json()).error).toBe("string");
+    }
+    const others = [
+      { context: context({ lang: "de" }) },
+      { context: context({ window: "1280x720" }) },
+      { context: { lang: "nl" } },
+      { waves: [{ wave: 1, plan: 1, replay: 1, auto: false, note: "hi" }] },
+      { waves: Array.from({ length: 21 }, (_, i) => ({ wave: i + 1, plan: 1, replay: 1, auto: false })) },
+      { dropped: { dance: 1 } },
+      { dropped: { press: 0 } },
+      { first_win: "yes" },
+    ];
+    for (const over of others) {
+      const res = await call("POST", "/events/attempt", { body: batch(randomUUID(), [attempt(over)]) });
+      expect(res.status, JSON.stringify(over).slice(0, 80)).toBe(400);
+    }
+    expect(await count("SELECT count(*) AS n FROM attempts")).toBe(0);
+  });
+
+  it("refuses a t that is not a half second, more than 2000 events, and events over 40000 bytes", async () => {
+    const send = (list) => call("POST", "/events/attempt", { body: batch(randomUUID(), [attempt({ events: list })]) });
+    for (const t of [0.25, 1.1, -0.5, 86400.5]) {
+      expect((await send([{ k: "plan", t, w: 1 }])).status, `t ${t}`).toBe(400);
+    }
+
+    const tooMany = await send(Array.from({ length: MAX_EVENTS + 1 }, () => ({ k: "plan", t: 0, w: 1 })));
+    expect(tooMany.status).toBe(400);
+    expect((await tooMany.json()).error).toMatch(/2000/);
+
+    // Long events: fewer than 2000 of them pass 40000 bytes.
+    const long = { k: "refuse", t: 86400, w: 20, via: "touch", what: "place", why: "nothing_selected", on: "operator", cell: [-1000, -1000] };
+    // n events take n * (length + 1) + 1 bytes: a comma between them, two brackets.
+    const n = Math.floor((MAX_EVENTS_BYTES - 1) / (JSON.stringify(long).length + 1));
+    expect(n + 1).toBeLessThan(MAX_EVENTS);
+    const tooBig = await send(Array.from({ length: n + 1 }, () => long));
+    expect(tooBig.status).toBe(400);
+    expect((await tooBig.json()).error).toMatch(/40000 bytes/);
+    expect(await count("SELECT count(*) AS n FROM attempts")).toBe(0);
+
+    // The most that fits is stored.
+    const fits = await send(Array.from({ length: n }, () => long));
+    expect(fits.status).toBe(200);
+    expect(await count("SELECT count(*) AS n FROM attempt_actions")).toBe(1);
+  });
+
+  it("stores first_win false when the outcome is not win", async () => {
+    const lost = attempt({ outcome: "overload", stars: 0, first_win: true });
+    const notFirst = attempt({ first_win: false });
+    await call("POST", "/events/attempt", { body: batch(randomUUID(), [lost, notFirst]) });
+    const rows = (await pool.query("SELECT outcome, first_win FROM attempts ORDER BY outcome")).rows;
+    expect(rows).toEqual([
+      { outcome: "overload", first_win: false },
+      { outcome: "win", first_win: false },
+    ]);
+  });
+
+  it("stores a detailed attempt that has context and waves but no events", async () => {
+    const quiet = attempt({ context: context(), waves: waves() });
+    const res = await call("POST", "/events/attempt", { body: batch(randomUUID(), [quiet, actionAttempt(), attempt()]) });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ accepted: 3 });
+    expect(await count("SELECT count(*) AS n FROM attempts")).toBe(3);
+    expect(await count("SELECT count(*) AS n FROM attempt_actions")).toBe(2);
+    const row = (
+      await pool.query(
+        "SELECT x.events, x.context, x.waves, x.dropped FROM attempt_actions x JOIN attempts a ON a.id = x.attempt_id WHERE a.client_id = $1",
+        [quiet.client_id],
+      )
+    ).rows[0];
+    expect(row.events).toBe(null);
+    expect(row.dropped).toBe(null);
+    expect(row.context.lang).toBe("nl");
+    expect(row.waves).toEqual(waves());
+  });
+
   it("rejects a body over 256 KB with 413", async () => {
     const big = batch(randomUUID(), [attempt({ turns: [turn(1, { losses: [] })] })]);
     const raw = JSON.stringify({ ...big, padding: "p".repeat(MAX_BODY_BYTES) });
@@ -502,6 +734,24 @@ describe("DELETE /testers/:tester_id", () => {
     expect(await count("SELECT count(*) AS n FROM attempts")).toBe(1);
     expect(await count("SELECT count(*) AS n FROM attempt_turns")).toBe(2);
     expect((await pool.query("SELECT tester_id FROM signups")).rows[0].tester_id).toBe(null);
+  });
+
+  it("leaves no attempt_actions row behind", async () => {
+    const tester = randomUUID();
+    const other = randomUUID();
+    await call("POST", "/events/attempt", { body: batch(tester, [actionAttempt(), actionAttempt()]) });
+    await call("POST", "/events/attempt", { body: batch(other, [actionAttempt()]) });
+    expect(await count("SELECT count(*) AS n FROM attempt_actions")).toBe(3);
+
+    expect((await call("DELETE", `/testers/${tester}`)).status).toBe(204);
+    expect(await count("SELECT count(*) AS n FROM testers WHERE id = $1", [tester])).toBe(0);
+    expect(await count("SELECT count(*) AS n FROM attempts WHERE tester_id = $1", [tester])).toBe(0);
+    // Only the other tester's rows are left in the two tables without a tester column.
+    const left = "(SELECT id FROM attempts WHERE tester_id = $1)";
+    expect(await count(`SELECT count(*) AS n FROM attempt_turns WHERE attempt_id NOT IN ${left}`, [other])).toBe(0);
+    expect(await count(`SELECT count(*) AS n FROM attempt_actions WHERE attempt_id NOT IN ${left}`, [other])).toBe(0);
+    expect(await count("SELECT count(*) AS n FROM attempt_actions")).toBe(1);
+    expect(await count("SELECT count(*) AS n FROM attempt_turns")).toBe(2);
   });
 
   it("is 204 for an unknown tester and 400 for a bad id", async () => {

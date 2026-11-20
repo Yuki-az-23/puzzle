@@ -15,9 +15,9 @@ Paths are as the service sees them. The public URL adds `/api` in front, except 
 |---|---|---|
 | `GET /health` | none | `{ok: true}`, or 503 when the database does not answer |
 | `POST /signup` | edge secret | 201 `{token, already: false}`; a known contact gives 200 `{already: true}` and no token |
-| `DELETE /signup` | edge secret | body `{token}`; 204, or 404 for an unknown token. Unlinks the sign-up's testers |
+| `DELETE /signup` | edge secret | body `{token}`; 204, or 404 for an unknown token. Deletes the sign-up and the play data of the testers linked to it; their ids are not remembered as deleted |
 | `POST /testers/link` | edge secret | body `{tester_id, token}`; 204. Attaches that sign-up to the tester. 410 for a deleted tester |
-| `DELETE /testers/:tester_id` | edge secret | 204. Deletes the tester, its attempts and their turns ("Delete my play data"), and remembers the id as deleted |
+| `DELETE /testers/:tester_id` | edge secret | 204. Deletes the tester, its attempts, their turns and their action rows ("Delete my play data"), and remembers the id as deleted |
 | `POST /events/attempt` | edge secret | a batch of 1 to 20 attempts; 200 `{accepted: n}` (n = new attempts stored) |
 | `POST /events/count` | edge secret | one anonymous finished level `{level, outcome, stars, first_win, build}` (no other keys); 204. Adds 1 to the day's row in `level_counts`; stores no tester id and no address |
 | `GET /admin/testers` | admin bearer, Railway domain only | progress per tester |
@@ -40,8 +40,15 @@ The request shapes are in `src/schemas.js`; they follow the shared contract betw
 
 - The sign-up token is shown once, in the 201 answer. The database keeps only its SHA-256 (`signups.token_hash`). The landing page stores the token in the browser under `localStorage["equilibrium.signup_token"]`.
 - Each attempt has a `client_id` made by the game. A resent `client_id` is ignored, so the game can retry a batch safely.
-- With `detail: "anonymous"` the service drops the `turns` and keeps only the summary row. Only `detail: "detailed"` stores the per-wave layouts.
-- An attempt has at most 20 turns, and a batch at most 200 turns in all. A batch is stored with one `INSERT` for its attempts and one for all their turns.
+- With `detail: "anonymous"` the service drops the `turns` and the five action keys below, and keeps only the summary row. Only `detail: "detailed"` stores the per-wave layouts.
+- A detailed attempt may carry the path of the attempt (spec 15.28). Every key is optional, and an attempt without them is stored as before:
+  - `events`: every board action of the visit, in order. At most 2,000 events and 40,000 bytes as JSON. Each event has `k` (one of 24 fixed codes), `t` (seconds since the log began, a multiple of 0.5, at most 86400), `w` (the wave, from 1; 0 = unknown), an optional `via` (`touch`, `mouse`, `key`) and the keys of its kind (the table `EVENT_KEYS` in `src/schemas.js`). An unknown code, an unknown key or a text that is not in a list is a 400, not dropped.
+  - `dropped`: how many events the game left out, per event code (`{press: 12}`).
+  - `context`: the interface when the attempt ended: `lang`, `form` (`portrait` / `landscape`), `compact`, `font_scale`, `touch_only`, `reduced_motion`, `timer`, `tutorial` (`opened` / `none`). No other key is taken.
+  - `waves`: at most 20 of `{wave, plan, replay, auto}` (seconds planned and replayed; whether the timer fired the pulse).
+  - `first_win`: true when this win was the tester's first of the level. Stored as false when the outcome is not `win`.
+- An attempt with large `events` should travel in a batch of its own: the body limit is 256 KB.
+- An attempt has at most 20 turns, and a batch at most 200 turns in all. A batch is stored with one `INSERT` for its attempts, one for all their turns and one for all their action rows.
 - A placement's `extra` is flat: at most 8 keys (lower-case names, up to 24 characters), each a number or a boolean. No strings, no nesting.
 - `finished_at` must be a real date and time from the year 2000 to 9999 (so `0000-01-01` and `2026-02-30` are 400, not stored). Without a time zone it is read as UTC.
 - Text fields must not contain control characters.
@@ -49,12 +56,13 @@ The request shapes are in `src/schemas.js`; they follow the shared contract betw
 
 ## Tables
 
-The schema is in `migrations/` (`001_init.sql`, `002_deleted_testers.sql`). Migrations run on every start: each file that is not yet listed in `schema_migrations` runs inside a transaction. The files also use `IF NOT EXISTS`, so running one twice is harmless.
+The schema is in `migrations/` (`001_init.sql` to `004_attempt_actions.sql`). Migrations run on every start: each file that is not yet listed in `schema_migrations` runs inside a transaction. The files also use `IF NOT EXISTS`, so running one twice is harmless.
 
 - `signups`: contact, device, reader / motion / colour answers, `token_hash`, the linked `tester_id`.
 - `testers`: one row per game install (a random id the game keeps), first and last seen, platform, browser family (never the full user agent), the linked `signup_id`.
-- `attempts`: one row per level attempt: level, `attempt_no`, outcome, stars, score, turns, chaos, hints, rewinds, losses, times in seconds, `finished_at`, build, `detail`, `client_id` (unique).
+- `attempts`: one row per level attempt: level, `attempt_no`, outcome, stars, score, turns, chaos, hints, rewinds, losses, times in seconds, `finished_at`, build, `detail`, `client_id` (unique), `first_win` (null when the game did not send it, and for an anonymous report).
 - `attempt_turns`: one row per wave of a detailed attempt: `layout` and `losses` as JSON, collected, lost, `chaos_after`.
+- `attempt_actions`: one row per detailed attempt that sent any of `events`, `context`, `waves` or `dropped`, each as JSON; a key that was not sent is null.
 - `deleted_testers`: the SHA-256 of each deleted tester id (never the id) and when it was deleted.
 
 ## Environment variables
@@ -94,7 +102,7 @@ These steps are for a person with access to the Railway account. The live servic
    - `DATABASE_URL` = `${{Postgres.DATABASE_URL}}`
    - `EDGE_SECRET` = a new random secret
    - `ADMIN_TOKEN` = another new random secret
-4. Deploy. The log shows `migrations applied: 001_init.sql, 002_deleted_testers.sql` on the first start and `database schema up to date` after that.
+4. Deploy. The log shows `migrations applied: 001_init.sql, 002_deleted_testers.sql, ...` (every file in `migrations/`) on the first start and `database schema up to date` after that.
 5. Under **Networking**, generate a public domain (for example `equilibrium-api-production.up.railway.app`). The Worker needs it.
 6. Give the Worker the same values: `RAILWAY_URL` = that `https://...` domain, `EDGE_SECRET` = the same secret (with `wrangler secret put`, in `deploy/site/`).
 7. Check it: `curl https://<railway domain>/health` answers `{"ok":true}`, and a write without the secret answers 403.
@@ -189,5 +197,6 @@ The `type` values are the game's internal operator ids: `adder` is Kin [+], `sub
 
 - Play data is tied to a random tester id, not to a person. When the player picks "Detailed" in the game and signed up in the same browser, the game links that tester id to the sign-up (`POST /testers/link` also writes it into `signups.tester_id`), and `/admin/testers` shows the contact next to that id's play data. The game gives a new tester id before it links, so results sent earlier under "Results only" are not linked.
 - The full user agent and the IP address are never stored.
-- `DELETE /signup` (with the token) removes a sign-up. `DELETE /testers/:id` removes a tester's play data. The game's "Delete my play data" button calls the second one. A deleted tester id is kept only as a SHA-256 hash, so a late upload cannot bring the data back.
-- Operator `extra` fields hold only numbers and booleans, so no free text reaches the analytics tables.
+- `DELETE /signup` (with the token) removes a sign-up and the play data linked to it: the attempts, turns, action rows and tester row of every tester that points at the sign-up, and of the tester the sign-up names. Those tester ids are not marked as deleted: the browser keeps its id, and later play under it is stored again, without a link to a sign-up.
+- `DELETE /testers/:id` removes a tester's play data, the action rows included. The game's "Delete my play data" button calls it. A deleted tester id is kept only as a SHA-256 hash, so a late upload cannot bring the data back.
+- Operator `extra` fields hold only numbers and booleans, and events, context and waves hold only fixed codes, bounded numbers and booleans, so no free text reaches the analytics tables.
