@@ -1,10 +1,49 @@
 # Action recording: the path of an attempt
 
-Date: 2026-11-20. Status: the owner answered section 7 on 2026-11-20; two
-facts are still to be supplied (7.5, 7.7). Becomes spec section
-**15.28** of `2026-05-14-operator-matrix-design.md` and extends 15.21 (play
-data). Nothing here is legal advice; section 7 lists what the owner must decide
-or supply.
+Date: 2026-11-20. Status: **implemented** by
+`docs/superpowers/plans/2026-11-20-action-recording.md` (build 0.27.0) and
+written into the main spec as section **15.28** of
+`2026-05-14-operator-matrix-design.md`, which extends 15.21 (play data). The
+owner answered section 7 on 2026-11-20. Of the two facts to be supplied, 7.7
+is settled (the database and the API run in the EU, `europe-west4`, the
+Netherlands) and 7.5 in part (the holder is "the Equilibrium playtest
+(solorpunk.com)"; a contact address is still needed, and the site build
+refuses to run until it is filled in). Nothing here is legal advice.
+
+Where this document left a choice, the plan's "Decisions made in this plan"
+settled it, and its "Rulings after the owner's answers" changed two things;
+both override the text below where they differ. In short:
+
+- `w` and `rewind.to` are 1-based; `tut_step.step` is the tutorial's own
+  0-based index. `remove.how` is optional (a call with no input path has none).
+- The reason codes are `locked`, `dialog`, `outside`, `occupied`, `blocked`,
+  `no_stock`, `unavailable`, `nothing_selected`, `no_operator`, `other`.
+- The input kind is kept by the board, not by `InputMode`.
+- Events past 2,000, and those dropped for the byte budget, are counted per
+  code in `dropped`; the kept kinds (`plan`, `pulse`, `rewind`, `restart`)
+  are dropped last, not never, so an attempt always fits.
+- Leaving a level is sent only after a player action, through
+  `GameEvents.level_left`; it is not counted in the save and sends no count.
+- "Keep what I share now" is final (`play_data_terms_seen`).
+- **The age answer can be given again** (ruling; 4.4 and decision 6 had it
+  final): after "No", pressing a disabled option in Settings asks once more.
+  While sharing is Results only or Detailed and the answer is not "Yes",
+  nothing is sent, queued or linked under a number; "No" also runs the
+  "Delete my play data" path. The question is asked when such a choice is
+  pressed, not before the card shows its buttons; a player already at one
+  of them with no answer is asked on the title.
+- The totals take only attempts with an action row (Detailed, terms 2)
+  created on or after `RETENTION_START`; the job is off until that is set. A
+  calendar month is summed once, on the day its first day turns 3 months old;
+  rows are deleted day by day at 3 months. `pulses_to_first_win` in the totals
+  is a within-month sum.
+- `DELETE /signup` deletes the linked tester's rows but does not mark the id
+  as deleted.
+- The daily job runs inside the API process; the public files are API routes
+  cached by the Worker; the export is `scripts/measures.mjs`.
+- The Detailed text also names the small layout, whether the device is touch
+  only, and that a try left for the menu is sent; the terms card shows the
+  whole Detailed description.
 
 ## 1. Intent
 
