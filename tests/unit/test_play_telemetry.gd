@@ -2,7 +2,9 @@ extends "res://tests/test_base.gd"
 ## The play data sender (src/systems/play_telemetry.gd, spec 15.21) with a
 ## recording platform, and the play data settings of SettingsManager. Nothing
 ## is sent: the driver's `platform` is a recorder, the answers are given by
-## the test with answer().
+## the test with answer(). The path of an attempt (spec 15.28): the new keys
+## only at Detailed under terms 2, batches that stay under the keepalive
+## limit, a downgrade that strips them, a level left for the menu.
 
 const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
 const PlayReport := preload("res://src/systems/play_report.gd")
@@ -625,3 +627,219 @@ func test_untouched_settings_write_no_play_data() -> void:
 	var config := ConfigFile.new()
 	config.load(SETTINGS_PATH)
 	assert_false(config.has_section("play_data"))
+
+
+# ----------------------------------------------------------------------------
+# The path of an attempt (spec 15.28)
+# ----------------------------------------------------------------------------
+
+const CONTEXT: Dictionary = {
+	"lang": "en", "form": "landscape", "compact": false, "font_scale": 1.0, "touch_only": false,
+	"reduced_motion": false, "timer": "standard", "tutorial": "none",
+}
+
+
+## A summary whose events take about `event_bytes` bytes as JSON.
+func _summary_with_events(event_bytes: int, level: int = 3) -> Dictionary:
+	var summary: Dictionary = _summary(level)
+	var events: Array[Dictionary] = []
+	var size: int = 2
+	var i: int = 0
+	while size < event_bytes:
+		var event: Dictionary = {"k": "refuse", "t": 80000.0 + i * 0.5, "w": 1, "via": "touch", "what": "place",
+			"why": "occupied", "on": "operator", "cell": [-1000, -1000]}
+		size += JSON.stringify(event).to_utf8_buffer().size() + 1
+		events.append(event)
+		i += 1
+	summary["actions"] = events
+	summary["actions_overflow"] = {}
+	summary["context"] = CONTEXT.duplicate()
+	summary["first_win"] = true
+	(summary["timing"] as Dictionary)["waves"] = [{"wave": 1, "plan": 10.0, "replay": 2.0, "auto": false}]
+	return summary
+
+
+## A sender at Detailed under terms 2, with nothing sent while it fills.
+func _detailed_terms_2() -> PlayTelemetry:
+	var settings: SettingsScript = _settings()
+	settings.set_play_data_terms(PlayReport.TERMS_VERSION)
+	var telemetry: PlayTelemetry = _telemetry(settings)
+	(telemetry.platform as Recorder).refuse = true
+	return telemetry
+
+
+func _body_size(request: Array) -> int:
+	return str(request[3]).to_utf8_buffer().size()
+
+
+func _body_ids(request: Array) -> Array:
+	var ids: Array = []
+	var body: Variant = JSON.parse_string(str(request[3]))
+	for item: Variant in (body as Dictionary)["attempts"]:
+		ids.append((item as Dictionary)["client_id"])
+	return ids
+
+
+func _queued_ids(telemetry: PlayTelemetry) -> Array:
+	var ids: Array = []
+	for entry: Dictionary in telemetry.queued():
+		ids.append((entry["attempt"] as Dictionary)["client_id"])
+	return ids
+
+
+func test_an_attempt_with_a_large_log_goes_alone() -> void:
+	var telemetry: PlayTelemetry = _detailed_terms_2()
+	var recorder: Recorder = telemetry.platform
+	telemetry.record(_summary_with_events(500, 1))
+	telemetry.record(_summary_with_events(35_000, 2))
+	telemetry.record(_summary_with_events(500, 3))
+	var ids: Array = _queued_ids(telemetry)
+	assert_true((telemetry.queued()[1]["attempt"] as Dictionary).has("events"))
+	recorder.refuse = false
+	assert_true(telemetry.send_queued())
+	assert_eq(recorder.requests.size(), 1)
+	assert_eq(_body_ids(recorder.last()), [ids[0], ids[2]], "the large one is passed over")
+	recorder.answer(200)
+	assert_eq(recorder.requests.size(), 2)
+	assert_eq(_body_ids(recorder.last()), [ids[1]], "then it goes alone")
+	for request: Array in recorder.requests:
+		assert_true(_body_size(request) <= PlayTelemetry.KEEPALIVE_MAX_BYTES, "%d bytes" % _body_size(request))
+	recorder.answer(200)
+	assert_eq(telemetry.queued_count(), 0)
+
+
+func test_a_large_log_first_in_the_queue_closes_its_batch() -> void:
+	var telemetry: PlayTelemetry = _detailed_terms_2()
+	var recorder: Recorder = telemetry.platform
+	telemetry.record(_summary_with_events(35_000, 1))
+	telemetry.record(_summary_with_events(500, 2))
+	var ids: Array = _queued_ids(telemetry)
+	recorder.refuse = false
+	telemetry.send_queued()
+	assert_eq(_body_ids(recorder.last()), [ids[0]])
+	recorder.answer(200)
+	assert_eq(_body_ids(recorder.last()), [ids[1]])
+
+
+func test_two_small_logs_share_a_batch() -> void:
+	var telemetry: PlayTelemetry = _detailed_terms_2()
+	var recorder: Recorder = telemetry.platform
+	telemetry.record(_summary_with_events(10_000, 1))
+	telemetry.record(_summary_with_events(10_000, 2))
+	recorder.refuse = false
+	telemetry.send_queued()
+	assert_eq(recorder.requests.size(), 1)
+	assert_eq(_body_ids(recorder.last()).size(), 2)
+	var body: Dictionary = recorder.last_body()
+	assert_true((body["attempts"][0] as Dictionary).has("events"))
+
+
+func test_a_batch_with_events_stays_under_the_keepalive_limit() -> void:
+	var telemetry: PlayTelemetry = _detailed_terms_2()
+	var recorder: Recorder = telemetry.platform
+	for level: int in [1, 2, 3]:
+		telemetry.record(_summary_with_events(25_000, level))
+	recorder.refuse = false
+	telemetry.send_queued()
+	var sizes: Array[int] = []
+	while recorder.requests.size() > sizes.size():
+		var request: Array = recorder.last()
+		sizes.append(_body_ids(request).size())
+		assert_true(_body_size(request) <= PlayTelemetry.KEEPALIVE_MAX_BYTES,
+			"%d bytes: sent with keepalive" % _body_size(request))
+		recorder.answer(200)
+	assert_eq(telemetry.queued_count(), 0)
+	assert_true(sizes.size() >= 2, "never three in one: %s" % str(sizes))
+	assert_eq(sizes[0], 2, "two of 25,000 bytes share one")
+
+
+func test_attempts_without_events_still_batch_to_the_body_limit() -> void:
+	# Detailed under terms 1: long per-wave turns but no events.
+	var telemetry: PlayTelemetry = _telemetry(_settings())
+	var recorder: Recorder = telemetry.platform
+	recorder.refuse = true
+	var arrangement: Array = []
+	for i: int in 30:
+		arrangement.append([ADDER, i, i, 1, 0])
+	var turns: Array = []
+	for turn: int in 10:
+		turns.append({"turn": turn, "arrangement": arrangement, "collected": 1, "lost": 0, "losses": []})
+	for level: int in 6:
+		var summary: Dictionary = _summary_with_events(20_000, level + 1)
+		summary["attempt_record"] = {"turns": turns}
+		telemetry.record(summary)
+	assert_false((telemetry.queued()[0]["attempt"] as Dictionary).has("events"), "terms 1: no events")
+	recorder.refuse = false
+	telemetry.send_queued()
+	assert_eq(recorder.requests.size(), 1)
+	assert_eq(_body_ids(recorder.last()).size(), 6, "all in one batch")
+	assert_true(_body_size(recorder.last()) > PlayTelemetry.KEEPALIVE_MAX_BYTES, "%d bytes" % _body_size(recorder.last()))
+	assert_true(_body_size(recorder.last()) <= PlayTelemetry.BODY_MAX_BYTES)
+
+
+func test_downgrade_strips_actions() -> void:
+	var telemetry: PlayTelemetry = _detailed_terms_2()
+	var settings: SettingsScript = telemetry.settings
+	telemetry.record(_summary_with_events(2_000, 1))
+	telemetry.record(_summary_with_events(2_000, 2))
+	for entry: Dictionary in telemetry.queued():
+		assert_true((entry["attempt"] as Dictionary).has("events"))
+	settings.set_share_play_data(PlayReport.DETAIL_ANONYMOUS)
+	assert_eq(telemetry.queued_count(), 2)
+	for entry: Dictionary in telemetry.queued():
+		var item: Dictionary = entry["attempt"]
+		assert_false(item.has("turns"))
+		for key: String in PlayReport.ACTION_KEYS:
+			assert_false(item.has(key), "a downgrade strips " + key)
+	var file_text: String = FileAccess.get_file_as_string(QUEUE_PATH)
+	assert_false(file_text.contains("\"events\""), "and the queue file no longer holds them")
+
+
+func test_level_left_queues_an_incomplete_attempt_only_at_detailed_terms_2() -> void:
+	var cases: Array[Array] = [
+		[PlayReport.DETAIL_DETAILED, 2, true], [PlayReport.DETAIL_DETAILED, 1, false],
+		[PlayReport.DETAIL_ANONYMOUS, 2, false], [PlayReport.DETAIL_COUNTS, 2, false],
+		[PlayReport.DETAIL_OFF, 2, false],
+	]
+	for case: Array in cases:
+		_delete_files()
+		var settings: SettingsScript = _settings()
+		settings.set_play_data_terms(case[1])
+		var telemetry: PlayTelemetry = _telemetry(settings, case[0])
+		var recorder: Recorder = telemetry.platform
+		var summary: Dictionary = _summary_with_events(500)
+		summary["outcome"] = &"incomplete"
+		summary["first_win"] = false
+		var label: String = "%s + terms %d" % case.slice(0, 2)
+		assert_eq(telemetry.record_left(summary), case[2], label)
+		assert_eq(recorder.count(PlayTelemetry.COUNT_PATH), 0, label + ": never a count")
+		if case[2]:
+			assert_eq(telemetry.queued_count(), 1, label)
+			var item: Dictionary = telemetry.queued()[0]["attempt"]
+			assert_eq(item["outcome"], "incomplete")
+			assert_true(item.has("events"))
+			assert_eq(item["first_win"], false)
+		else:
+			assert_eq(telemetry.queued_count(), 0, label + ": nothing queued")
+	PlayTelemetry.web_override = 0
+	var desktop: PlayTelemetry = _detailed_terms_2()
+	assert_false(desktop.record_left(_summary_with_events(500)), "off the web nothing is queued")
+
+
+func test_record_passes_the_terms() -> void:
+	var settings: SettingsScript = _settings()
+	var telemetry: PlayTelemetry = _telemetry(settings)
+	var recorder: Recorder = telemetry.platform
+	assert_eq(telemetry.terms(), 0, "a new player agreed to no terms")
+	telemetry.record(_summary_with_events(500, 1))
+	assert_false((recorder.last_body()["attempts"][0] as Dictionary).has("events"), "terms 0: the old keys")
+	recorder.answer(200)
+	settings.set_play_data_terms(PlayReport.TERMS_VERSION)
+	assert_eq(telemetry.terms(), 2)
+	telemetry.record(_summary_with_events(500, 2))
+	var item: Dictionary = recorder.last_body()["attempts"][0]
+	for key: String in ["events", "context", "waves", "first_win"]:
+		assert_true(item.has(key), key)
+	var bare: PlayTelemetry = PlayTelemetry.new()
+	_nodes.append(bare)
+	assert_eq(bare.terms(), 1, "no settings: terms 1")

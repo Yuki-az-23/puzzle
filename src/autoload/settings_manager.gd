@@ -45,6 +45,13 @@ extends Node
 ##                    and nothing else. Made on first need by get_tester_id(),
 ##                    kept in the file, replaced by renew_tester_id() (Delete
 ##                    my play data, Reset progress).
+##   play_data_terms  the version of the Detailed text the player agreed to
+##                    (spec 15.28, 4.4; PlayReport.TERMS_VERSION is the
+##                    current one): 0 = none, the default; written only when
+##                    above 0. A stored "detailed" with no terms key reads as
+##                    1 (the text before 15.28). set_play_data_terms() stores
+##                    it; the new keys of an attempt are sent only at
+##                    "detailed" with terms >= PlayReport.TERMS_VERSION.
 ## These are not accessibility settings: no system preference sets them.
 ##
 ## language (spec 15.22): the game's language, one of I18n.LANGUAGES, stored
@@ -90,6 +97,7 @@ const SETTING_LANGUAGE: StringName = &"language"
 const SETTING_SHARE_PLAY_DATA: StringName = &"share_play_data"
 const SETTING_PLAY_DATA_ASKED: StringName = &"play_data_asked"
 const SETTING_TESTER_ID: StringName = &"tester_id"
+const SETTING_PLAY_DATA_TERMS: StringName = &"play_data_terms"
 
 ## Where the settings live. Tests point this at a scratch file before
 ## load_from_disk(), so the player's file is never read or written by them.
@@ -115,6 +123,8 @@ var share_play_data: StringName = PlayReport.DETAIL_OFF
 var play_data_asked: bool = false
 ## Read it through get_tester_id(): empty until first needed.
 var tester_id: String = ""
+## The version of the Detailed text agreed to (0 = none; see the header).
+var play_data_terms: int = 0
 
 ## Settings the player has explicitly chosen; only these are persisted.
 var _overrides: Dictionary[StringName, bool] = {}
@@ -239,6 +249,15 @@ func set_play_data_asked(asked: bool) -> void:
 	_commit_play_data(SETTING_PLAY_DATA_ASKED, asked, changed)
 
 
+## Stores the version of the Detailed text the player agreed to (a negative
+## value counts as 0).
+func set_play_data_terms(version: int) -> void:
+	var value: int = maxi(0, version)
+	var changed: bool = play_data_terms != value
+	play_data_terms = value
+	_commit_play_data(SETTING_PLAY_DATA_TERMS, value, changed)
+
+
 ## The tester id, made (and saved) on first need.
 func get_tester_id() -> String:
 	if not PlayReport.is_uuid(tester_id):
@@ -288,6 +307,7 @@ func load_from_disk() -> void:
 	share_play_data = PlayReport.DETAIL_OFF
 	play_data_asked = false
 	tester_id = ""
+	play_data_terms = 0
 	_detect_system_preferences()
 	_load_settings()
 	I18n.apply(language)
@@ -362,6 +382,8 @@ func _save_settings() -> void:
 		config.set_value(SECTION_PLAY_DATA, String(SETTING_PLAY_DATA_ASKED), true)
 	if not tester_id.is_empty():
 		config.set_value(SECTION_PLAY_DATA, String(SETTING_TESTER_ID), tester_id)
+	if play_data_terms > 0:
+		config.set_value(SECTION_PLAY_DATA, String(SETTING_PLAY_DATA_TERMS), play_data_terms)
 
 	var err: Error = config.save(settings_path)
 	if err != OK:
@@ -454,6 +476,16 @@ func _load_play_data(config: ConfigFile) -> void:
 		tester_id = String(id).to_lower()
 	elif id != null:
 		push_warning("SettingsManager: ignoring a tester id that is not a UUID")
+	var terms: Variant = _play_value(config, SETTING_PLAY_DATA_TERMS)
+	if (terms is int or terms is float) and is_finite(float(terms)) and float(terms) >= 0.0 \
+			and float(terms) == floorf(float(terms)):
+		play_data_terms = int(terms)
+	else:
+		if terms != null:
+			push_warning("SettingsManager: ignoring 'play_data_terms' with unexpected value")
+		# A Detailed player from before the terms were kept agreed to text 1.
+		if share_play_data == PlayReport.DETAIL_DETAILED:
+			play_data_terms = 1
 
 
 ## A value of section "play_data", or null when it is not there (a null

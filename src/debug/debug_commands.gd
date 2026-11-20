@@ -25,6 +25,7 @@ extends RefCounted
 ##   ranges [on|off]                           operator range circles (spec 10.3)
 ##   track <id> | track [at] <x>,<y> | off     particle tracker (spec 10.1)
 ##   stamina [n]                               show or set the rewind stamina (0-3)
+##   telemetry fill                            time writing a full play data queue
 ##   help [command]   clear   unlock [off]   stars [<level> <0-3> | reset]
 ##   win [stars]   restart   status   grid   cell <x>,<y>
 ##
@@ -42,6 +43,14 @@ extends RefCounted
 ## stamina of this run: the RewindStamina of the Context's `levels`
 ## (LevelManager.rewind_stamina), or of the board (get_stamina()) when there
 ## is no LevelManager. The HUD follows the change by itself.
+##
+## TELEMETRY (spec 15.28, 4.2). "telemetry fill" measures what the queue file
+## of PlayTelemetry costs at its worst: the Context's `telemetry` (the node
+## "PlayTelemetry", group "telemetry") is asked for time_queue_writes() with
+## QUEUE_FILL attempts of worst_case_attempt() (their events take the whole
+## 40,000-byte budget), written QUEUE_WRITES times; the longest write is
+## printed in ms (the release needs under 16 ms on a phone). It sends nothing,
+## the queue is put back as it was, and off the web nothing is written.
 ##
 ## RANGES AND TRACKER. "ranges on" and "track ..." only set state in the
 ## Context (show_ranges, track); the overlay draws it on the board. What is
@@ -62,6 +71,8 @@ const OperatorBase := preload("res://src/operators/operator_base.gd")
 const GridManager := preload("res://src/grid/grid_manager.gd")
 const EntropyManager := preload("res://src/systems/entropy_manager.gd")
 const RewindStamina := preload("res://src/systems/rewind_stamina.gd")
+const PlayReport := preload("res://src/systems/play_report.gd")
+const ActionLog := preload("res://src/systems/action_log.gd")
 
 ## Answer of every session command when no level is being played (menus).
 const NO_LEVEL: String = "no level running"
@@ -79,6 +90,11 @@ const MAX_LINE_LENGTH: int = 400
 const TRACE_LIMIT: int = 24
 ## Most lineage steps particle_track() follows (guards against bad logs).
 const TRACK_CHAIN_LIMIT: int = 64
+## "telemetry fill": attempts in the queue and writes timed.
+const QUEUE_FILL: int = 50
+const QUEUE_WRITES: int = 10
+## The most a queue write may take on a phone (spec 15.28, 4.2): one frame.
+const QUEUE_WRITE_BUDGET_MS: float = 16.0
 
 ## name, usage and one-line description of every command, in help order.
 const COMMANDS: Array[Dictionary] = [
@@ -113,6 +129,10 @@ const COMMANDS: Array[Dictionary] = [
 	{
 		"name": "stamina", "usage": "stamina [0-3]",
 		"help": "the rewind stamina of this run: without an argument it is printed, with a number it is set (it is never saved)",
+	},
+	{
+		"name": "telemetry", "usage": "telemetry fill",
+		"help": "time writing the play data queue at its worst: 50 attempts whose events take the whole 40,000-byte budget, written 10 times; prints the longest write in ms (it must stay under 16 ms on a phone). Sends nothing and puts the queue back; only on the web version",
 	},
 	{
 		"name": "trace", "usage": "trace on|off",
@@ -199,6 +219,8 @@ class Context:
 	var session: GameSession = null
 	## The game board (GameEvents.current_board), or null.
 	var board: Node = null
+	## The play data sender (Main's "PlayTelemetry"), or null.
+	var telemetry: Node = null
 	## SaveManager (or a stand-in with the same methods), or null.
 	var save: Node = null
 	## LevelManager, or null. Used to refuse levels whose file is missing.
@@ -279,6 +301,8 @@ static func run(line: String, ctx: Context) -> String:
 			return _do_speed(command, context)
 		"stamina":
 			return _do_stamina(command, context)
+		"telemetry":
+			return _do_telemetry(context)
 		"trace":
 			return _do_trace(command, context)
 		"ranges":
@@ -347,6 +371,7 @@ static func tokenize(line: String) -> PackedStringArray:
 ##   level    number: int
 ##   speed    value: float
 ##   stamina  mode: "show" | "set", value: int (0-3)
+##   telemetry mode: "fill"
 ##   trace    mode: "on" | "off" | "show"
 ##   ranges   mode: "on" | "off" | "show"
 ##   track    mode: "id" (id: int) | "cell" (pos: Vector2i) | "off" | "show"
@@ -384,6 +409,10 @@ static func parse(line: String) -> Dictionary:
 			return _parse_speed(args)
 		"stamina":
 			return _parse_stamina(args)
+		"telemetry":
+			if args.size() != 1 or args[0] != "fill":
+				return _fail("telemetry", "telemetry takes 'fill'")
+			return {"ok": true, "cmd": "telemetry", "mode": "fill"}
 		"trace":
 			return _parse_trace(args)
 		"ranges":
@@ -990,6 +1019,55 @@ static func _do_stamina(command: Dictionary, ctx: Context) -> String:
 		stamina.set_stamina(value)
 	return "rewind stamina %s (one wave back costs %d, back to wave 1 costs %d; rewinds used in this attempt: %d)" % [
 		stamina.count_text(), RewindStamina.COST_ONE, RewindStamina.COST_FIRST, stamina.rewinds_used]
+
+
+static func _do_telemetry(ctx: Context) -> String:
+	var telemetry: Node = ctx.telemetry
+	if telemetry == null or not is_instance_valid(telemetry) or not telemetry.has_method(&"time_queue_writes"):
+		return "no play telemetry here (it is Main's child PlayTelemetry)"
+	var item: Dictionary = worst_case_attempt()
+	var event_bytes: int = JSON.stringify(item.get("events", [])).to_utf8_buffer().size()
+	var entries: Array[Dictionary] = []
+	for i: int in QUEUE_FILL:
+		var copy: Dictionary = item.duplicate(true)
+		copy["client_id"] = PlayReport.new_uuid()
+		entries.append({"tester_id": PlayReport.new_uuid(), "detail": String(PlayReport.DETAIL_DETAILED), "attempt": copy})
+	var measured: Variant = telemetry.call(&"time_queue_writes", entries, QUEUE_WRITES)
+	if not (measured is Dictionary) or (measured as Dictionary).is_empty():
+		return "the queue is written only on the web version: nothing measured"
+	var result: Dictionary = measured
+	var longest: float = float(result.get("ms", 0.0))
+	return "queue write: %d attempts with %d bytes of events each, a file of %d bytes; longest of %d writes: %s ms (%s: under %s ms on a phone). The queue is back as it was and nothing was sent." % [
+		int(result.get("entries", 0)), event_bytes, int(result.get("bytes", 0)), QUEUE_WRITES, fmt(snappedf(longest, 0.01)),
+		"pass" if longest < QUEUE_WRITE_BUDGET_MS else "OVER", fmt(QUEUE_WRITE_BUDGET_MS)]
+
+
+## The largest attempt a Detailed player under terms 2 can queue: 2,000
+## "refuse" events with every key at its longest (with a plan and a pulse in
+## every hundred), cut by PlayReport to its 40,000-byte budget, plus a context
+## and 20 waves. Made up: it is never sent.
+static func worst_case_attempt() -> Dictionary:
+	var events: Array[Dictionary] = []
+	for i: int in ActionLog.MAX_EVENTS:
+		var t: float = 80000.0 + i * ActionLog.TIME_STEP
+		var event: Dictionary = {"k": "refuse", "t": t, "w": ActionLog.MAX_WAVE, "via": "touch", "what": "rotate",
+			"why": "nothing_selected", "on": ActionLog.ON_OPERATOR, "cell": [-1000, -1000]}
+		if i % 100 == 0:
+			event = {"k": "plan", "t": t, "w": ActionLog.MAX_WAVE, "via": "touch"}
+		elif i % 100 == 50:
+			event = {"k": "pulse", "t": t, "w": ActionLog.MAX_WAVE, "via": "touch", "auto": false}
+		events.append(event)
+	var waves: Array[Dictionary] = []
+	for i: int in PlayReport.MAX_TURNS:
+		waves.append({"wave": i + 1, "plan": 9999.99, "replay": 9999.99, "auto": false})
+	var summary: Dictionary = {
+		"level_number": GameTypes.LEVEL_COUNT, "outcome": GameTypes.OUTCOME_WIN, "stars": 3, "attempt_no": 1,
+		"first_win": true, "actions": events, "actions_overflow": {},
+		"context": {"lang": "uk", "form": "landscape", "compact": false, "font_scale": 1.25, "touch_only": false,
+			"reduced_motion": false, "timer": "very_long", "tutorial": "opened"},
+		"timing": {"total": 99999.99, "plan_total": 99999.99, "replay_total": 99999.99, "waves": waves},
+	}
+	return PlayReport.attempt(summary, PlayReport.DETAIL_DETAILED, PlayReport.new_uuid(), PlayReport.iso_now(), PlayReport.TERMS_VERSION)
 
 
 static func _do_trace(command: Dictionary, ctx: Context) -> String:

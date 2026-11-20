@@ -12,14 +12,30 @@ extends Node
 ##     tester id) with one fetch: never queued, never retried, never saved.
 ##     Then, only when PlayReport.sends_attempts() (results only or detailed),
 ##     PlayReport.attempt() turns the summary into one attempt
-##     (with a new client_id and the time now) and it joins the queue with the
-##     tester id and the detail level of that moment. Then the queue is sent.
+##     (with a new client_id, the time now and terms()) and it joins the queue
+##     with the tester id and the detail level of that moment. Then the queue
+##     is sent.
+##   - terms() is the version of the Detailed text the player agreed to
+##     (SettingsManager.play_data_terms; 1 without a SettingsManager). Only at
+##     "detailed" with terms() >= PlayReport.TERMS_VERSION does an attempt
+##     carry the path of the attempt (spec 15.28: events, dropped, context,
+##     waves, first_win); under terms 1 it is exactly what it was before.
+##   - GameEvents.level_left(summary) (a level left for the menu after a
+##     player action, outcome incomplete): record_left() queues it as an
+##     attempt, but only on the web, at "detailed" with terms() >=
+##     PlayReport.TERMS_VERSION; it never sends a count.
 ##   - The queue holds at most QUEUE_MAX attempts (the oldest go first) and is
 ##     kept in `queue_path` (user://telemetry_queue.json, plain JSON, read
 ##     defensively), so attempts made offline go out on a later launch.
 ##   - Sending: one request at a time, POST /api/events/attempt with
 ##     PlayReport.envelope(): up to PlayReport.BATCH_MAX attempts of one tester
-##     id and one detail level, and never more than BODY_MAX_BYTES. Answer 200:
+##     id and one detail level, and never more than BODY_MAX_BYTES. An
+##     attempt with events whose own body is over PlayReport.SOLO_BODY_BYTES
+##     goes alone: it is taken only into an empty batch, which it closes, and
+##     a batch that already holds something passes over it. A batch that
+##     holds (or would take) an attempt with events stays at or under
+##     KEEPALIVE_MAX_BYTES, so it is sent with keepalive and survives a closed
+##     tab; a batch without events may grow to BODY_MAX_BYTES. Answer 200:
 ##     those attempts leave the queue and the next batch goes. 413, or 400 for
 ##     a single attempt (the server will never take it): dropped. 400 for a
 ##     batch of several: the server checks a batch as a whole, so each of its
@@ -55,8 +71,13 @@ extends Node
 ##     bring the tester back. It emits delete_finished(ok) once all answered.
 ##   - Sharing turned off or down to level counts empties the queue and
 ##     unlinks (a new tester id); turned down to results only,
-##     queued attempts lose their per-wave detail. A batch already on its way
-##     still arrives (is_busy() tells; the settings screen says so).
+##     queued attempts lose their per-wave detail and the path of the attempt
+##     (PlayReport.strip_detail(): turns, events, dropped, context, waves,
+##     first_win). A batch already on its way still arrives (is_busy() tells;
+##     the settings screen says so).
+##   - time_queue_writes() measures writing the queue file (spec 15.28, 4.2;
+##     the debug console's "telemetry fill"): it puts the queue back as it was
+##     and sends nothing.
 ##
 ## ONLY ON THE WEB. is_web() is OS.has_feature("web"), or `web_override`
 ## (a static: 1 forces web behaviour, 0 forces desktop, -1 asks the OS) for
@@ -193,6 +214,7 @@ func _ready() -> void:
 	var events: Node = get_node_or_null(^"/root/GameEvents")
 	if events != null:
 		_connect(events, &"level_finished", _on_level_finished)
+		_connect(events, &"level_left", _on_level_left)
 		_connect(events, &"level_started", _on_level_started)
 	var manager: Node = _settings()
 	if manager != null:
@@ -226,13 +248,36 @@ func detail() -> StringName:
 	return StringName(value) if PlayReport.is_detail(value) else PlayReport.DETAIL_OFF
 
 
+## The version of the Detailed text the player agreed to (1 when there is no
+## SettingsManager or it has no such value).
+func terms() -> int:
+	var manager: Node = _settings()
+	if manager == null:
+		return 1
+	var value: Variant = manager.get(&"play_data_terms")
+	return int(value) if value is int else 1
+
+
 ## Queues one finished attempt and sends. False when nothing was queued (not
 ## the web, sharing off or level counts only, or a summary without a level).
 func record(summary: Dictionary) -> bool:
 	var level_detail: StringName = detail()
 	if not is_web() or not PlayReport.sends_attempts(level_detail):
 		return false
-	var item: Dictionary = PlayReport.attempt(summary, level_detail, PlayReport.new_uuid(), PlayReport.iso_now())
+	return _queue_attempt(summary, level_detail)
+
+
+## Queues a level left for the menu (GameEvents.level_left) and sends: only on
+## the web, at "detailed" under terms() >= PlayReport.TERMS_VERSION. Never a
+## count. False when nothing was queued.
+func record_left(summary: Dictionary) -> bool:
+	if not is_web() or detail() != PlayReport.DETAIL_DETAILED or terms() < PlayReport.TERMS_VERSION:
+		return false
+	return _queue_attempt(summary, PlayReport.DETAIL_DETAILED)
+
+
+func _queue_attempt(summary: Dictionary, level_detail: StringName) -> bool:
+	var item: Dictionary = PlayReport.attempt(summary, level_detail, PlayReport.new_uuid(), PlayReport.iso_now(), terms())
 	if item.is_empty():
 		return false
 	_ensure_loaded()
@@ -269,9 +314,11 @@ func send_queued() -> bool:
 	var level_detail: StringName = StringName(str(_queue[0].get("detail", "")))
 	var solo: bool = _solo.has(_client_id(_queue[0]))
 	var limit: int = 1 if solo else PlayReport.BATCH_MAX
+	var build: String = PlayReport.build_id()
 	var attempts: Array = []
 	var ids: Array[String] = []
 	var body: String = ""
+	var batch_has_events: bool = false
 	for entry: Dictionary in _queue:
 		if attempts.size() >= limit:
 			break
@@ -279,13 +326,26 @@ func send_queued() -> bool:
 			continue
 		if not solo and _solo.has(_client_id(entry)):
 			continue
-		attempts.append(entry["attempt"])
-		var candidate: String = JSON.stringify(PlayReport.envelope(tester, PlayReport.build_id(), level_detail, attempts))
-		if candidate.to_utf8_buffer().size() > BODY_MAX_BYTES and not ids.is_empty():
+		var item: Dictionary = entry["attempt"]
+		var has_events: bool = level_detail == PlayReport.DETAIL_DETAILED and item.has("events")
+		if has_events:
+			var own: String = JSON.stringify(PlayReport.envelope(tester, build, level_detail, [item]))
+			if own.to_utf8_buffer().size() > PlayReport.SOLO_BODY_BYTES:
+				# A large log goes alone: first in an empty batch, never added.
+				if ids.is_empty():
+					body = own
+					ids.append(_client_id(entry))
+					break
+				continue
+		attempts.append(item)
+		var candidate: String = JSON.stringify(PlayReport.envelope(tester, build, level_detail, attempts))
+		var most: int = KEEPALIVE_MAX_BYTES if batch_has_events or has_events else BODY_MAX_BYTES
+		if candidate.to_utf8_buffer().size() > most and not ids.is_empty():
 			attempts.pop_back()
 			break
 		body = candidate
 		ids.append(_client_id(entry))
+		batch_has_events = batch_has_events or has_events
 	return _start(KIND_ATTEMPTS, "POST", PATH_ATTEMPTS, body, {"ids": ids, "tester_id": tester})
 
 
@@ -491,6 +551,10 @@ func _on_level_finished(summary: Dictionary) -> void:
 	record(summary)
 
 
+func _on_level_left(summary: Dictionary) -> void:
+	record_left(summary)
+
+
 func _on_level_started(_session: RefCounted) -> void:
 	send_queued()
 	try_link()
@@ -518,7 +582,7 @@ func _on_setting_changed(key: StringName, value: Variant) -> void:
 		for entry: Dictionary in _queue:
 			if entry.get("detail") != String(PlayReport.DETAIL_ANONYMOUS):
 				entry["detail"] = String(PlayReport.DETAIL_ANONYMOUS)
-				(entry["attempt"] as Dictionary).erase("turns")
+				PlayReport.strip_detail(entry["attempt"])
 				changed = true
 		if changed:
 			_save_queue()
@@ -570,6 +634,36 @@ func _separate_from_results() -> void:
 		return
 	manager.call(&"renew_tester_id")
 	_save_queue()
+
+
+## Measures writing the queue file (spec 15.28, 4.2): the queue is replaced by
+## `entries` (queue entries {tester_id, detail, attempt}, at most QUEUE_MAX),
+## written `writes` times, then put back as it was and written again. Nothing
+## is sent. Returns {ms: the longest write in milliseconds, bytes: the file's
+## size, entries: how many were written}, or {} off the web (nothing is
+## written there).
+func time_queue_writes(entries: Array, writes: int) -> Dictionary:
+	if not is_web():
+		return {}
+	_ensure_loaded()
+	var kept: Array[Dictionary] = _queue
+	var filled: Array[Dictionary] = []
+	for entry: Variant in entries:
+		if entry is Dictionary and filled.size() < QUEUE_MAX:
+			filled.append(entry)
+	_queue = filled
+	var longest: float = 0.0
+	for i: int in maxi(1, writes):
+		var started: int = Time.get_ticks_usec()
+		_save_queue()
+		longest = maxf(longest, (Time.get_ticks_usec() - started) / 1000.0)
+	var file: FileAccess = FileAccess.open(queue_path, FileAccess.READ)
+	var bytes: int = file.get_length() if file != null else 0
+	if file != null:
+		file.close()
+	_queue = kept
+	_save_queue()
+	return {"ms": longest, "bytes": bytes, "entries": filled.size()}
 
 
 func _ensure_loaded() -> void:
