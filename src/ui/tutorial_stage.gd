@@ -471,7 +471,7 @@ func _clamp_to_board(at: Vector2, margin: float) -> Vector2:
 
 
 ## Makes the operator tiles match `layout` ([{type, pos, dir}]). `changed`
-## is the cell an action just touched: its tile pops in (or flashes).
+## is the cell an action just touched: a new tile there fades in.
 func _sync_views(layout: Array[Dictionary], changed: Vector2i = NO_CELL) -> void:
 	var wanted: Dictionary[Vector2i, Dictionary] = {}
 	for entry: Dictionary in layout:
@@ -494,14 +494,12 @@ func _sync_views(layout: Array[Dictionary], changed: Vector2i = NO_CELL) -> void
 			view.name = "Operator_%d_%d" % [pos.x, pos.y]
 			_ops_root.add_child(view)
 			_views[pos] = view
-		var turned: bool = not is_new and view.dir != dir
 		view.configure(op_type, dir, pos)
 		_place_view(view)
-		if pos == changed:
-			if is_new:
-				view.appear()
-			elif turned:
-				view.light_up()
+		# A new tile fades in. A turn is not an act on a particle, so it does
+		# not light the pill; the chevron shows the new facing.
+		if pos == changed and is_new:
+			view.appear()
 
 
 ## The state before a pulse: operators as they were, what the sources emit.

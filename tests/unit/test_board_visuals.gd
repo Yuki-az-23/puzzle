@@ -497,6 +497,18 @@ func test_no_aura_in_high_contrast_or_reduced_motion() -> void:
 		assert_false(aura.visible, "Aura node hidden on the next frame")
 	assert_true(flipped.light_level() > before, "the light still rises")
 	flipped.free()
+	# Debug wireframe: no glow, so no aura either.
+	settings.set(&"reduced_motion", false)
+	var wire: OperatorView = _operator_view()
+	aura = wire.get_node_or_null(^"Aura") as Node2D
+	wire.wireframe = true
+	wire.light_up()
+	wire._process(0.3)
+	assert_true(wire.light_level() > 0.0, "wireframe: still lit")
+	assert_false(wire.aura_visible(), "wireframe: no aura")
+	if aura != null:
+		assert_false(aura.visible, "wireframe: Aura node hidden")
+	wire.free()
 	_drop_theme_settings(entry, contrast, reduced)
 
 

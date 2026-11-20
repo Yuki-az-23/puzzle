@@ -19,8 +19,8 @@ extends Control
 ## drawn behind the pill (show_behind_parent). It draws
 ## LightTextures.aura(op_type) over AURA_SCALE x the cell, centred, tinted by
 ## ThemePalette.operator_color(op_type) at alpha light_level(). It is visible
-## only while `aura_visible()`: lit, not in high contrast and not under
-## reduced motion. Both settings are read through ThemePalette every frame
+## only while `aura_visible()`: lit, not in debug wireframe, not in high
+## contrast and not under reduced motion. Both settings are read through ThemePalette every frame
 ## the light runs and again in the Aura's own _draw, so a setting that flips
 ## mid-replay hides it on the next frame while the light keeps its level.
 ## The pill's fill of light stays in every mode.
@@ -63,6 +63,8 @@ var wireframe: bool = false:
 	set(value):
 		if wireframe != value:
 			wireframe = value
+			if _aura != null:
+				_update_aura()
 			queue_redraw()
 ## Drawn half transparent while it is being dragged.
 var lifted: bool = false:
@@ -147,9 +149,11 @@ func light_level() -> float:
 	return _light.level
 
 
-## Whether the aura shows: lit, and neither high contrast nor reduced motion.
+## Whether the aura shows: lit, not in debug wireframe, and neither high
+## contrast nor reduced motion.
 func aura_visible() -> bool:
-	return _light.level > 0.0 and not ThemePalette.high_contrast() and not ThemePalette.reduced_motion()
+	return _light.level > 0.0 and not wireframe \
+		and not ThemePalette.high_contrast() and not ThemePalette.reduced_motion()
 
 
 func _process(delta: float) -> void:

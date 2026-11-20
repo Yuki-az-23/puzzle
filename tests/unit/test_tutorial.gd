@@ -4,11 +4,14 @@ extends "res://tests/test_base.gd"
 ## LevelData), the demos played by the real simulation
 ## (src/systems/tutorial_demo.gd), and every shipped level's tutorial: each
 ## step loads cleanly, each demo plays as written, and what each demo really
-## does agrees with the words of its caption.
+## does agrees with the words of its caption. On the stage itself
+## (src/ui/tutorial_stage.gd), a demo action that turns an operator does not
+## light its pill: only an act on a particle does (Dark Stage).
 
 const TutorialData := preload("res://src/levels/tutorial_data.gd")
 const TutorialDemo := preload("res://src/systems/tutorial_demo.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
+const TutorialStage := preload("res://src/ui/tutorial_stage.gd")
 
 ## Levels whose captions are held to 2-7 words here. World 5 (21-25) is
 ## written separately; the parser still warns there above MAX_CAPTION_WORDS.
@@ -584,3 +587,27 @@ func test_mismatch_check_catches_a_wrong_caption() -> void:
 	var problems: PackedStringArray = _caption_mismatches(step, TutorialDemo.run(step.demo, step.cue))
 	assert_any_contains(problems, "no such operator")
 	assert_any_contains(problems, "nothing goes wrong")
+
+
+func test_turning_an_operator_in_a_demo_does_not_light_it() -> void:
+	var stage: TutorialStage = TutorialStage.new()
+	tree.root.add_child(stage)
+	if stage._ops_root == null:
+		stage._ready()  # the unit runner has no frames, so _ready may not have run
+	var cell: Vector2i = Vector2i(2, 1)
+	var before: Array[Dictionary] = [{"type": ADDER, "pos": cell, "dir": RIGHT}]
+	stage._sync_views(before, cell)
+	var view: Variant = stage._views.get(cell)
+	assert_not_null(view, "the placed operator has a view")
+	if view != null:
+		view._process(1.0)
+		var after: Array[Dictionary] = [{"type": ADDER, "pos": cell, "dir": DOWN}]
+		stage._sync_views(after, cell)
+		assert_eq(view.dir, DOWN, "the view turned")
+		view._process(0.3)
+		assert_eq(view.light_level(), 0.0, "a turn is not an act: the pill stays dark")
+		view.light_up()
+		view._process(0.3)
+		assert_true(view.light_level() > 0.0, "a real act still lights it")
+	tree.root.remove_child(stage)
+	stage.free()
