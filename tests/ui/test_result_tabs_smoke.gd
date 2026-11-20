@@ -65,6 +65,19 @@ extends SceneTree
 ## and sends noise, never make the hints go back and forth (reduced motion
 ## on and off). A result screen opened after the mouse was used starts with
 ## the hints dissolved and the same layout (Main feeds InputMode.shared()).
+## Portrait (spec 15.25): a flip from landscape keeps the open tab (both
+## ways) and puts the focus on the main button; reload_params() carries the
+## open tab and setup() honours it. Then at 390x664 the tab, card and flip
+## tests run again, and at 390x664 and 360x560, font scale 1.0 and 2.0,
+## English and Hebrew, a failure, a 2-star win and a 3-star win are stacked:
+## the outcome on top and outside any scroll, the tabs under it (whole
+## words, never cut), the page under them with room to scroll inside, the
+## footer on screen with the main button full width and the others two per
+## line at equal widths (a last one alone at full width), nothing past the
+## view's sides, no page scroll; at 390x664 and font scale 1.0 the arrows
+## walk the footer by line (Up/Down to the nearest button of the next line,
+## Left/Right along a line, mirrored in Hebrew, Up from the main button into
+## the page). Back at 1280x720 the screen is landscape again.
 ## A check also fails when the engine logs an error. Exit code = number of
 ## failed checks (max 100). Progress and settings go to scratch files; the
 ## player's files are never written.
@@ -78,11 +91,14 @@ const LevelComplete := preload("res://src/menus/level_complete.gd")
 const InputMode := preload("res://src/ui/input_mode.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
+const I18n := preload("res://src/systems/i18n.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://test_result_tabs_save.cfg"
 const SCRATCH_SETTINGS: String = "user://test_result_tabs_settings.cfg"
-const WATCHDOG_SEC: float = 150.0
+const WATCHDOG_SEC: float = 400.0
+## The portrait sizes this test checks (spec 15.25).
+const PORTRAIT_FRAMES: Array[Vector2i] = [Vector2i(390, 664), Vector2i(360, 560)]
 const BUTTONS: Array[String] = ["NextButton", "RetryButton", "LevelSelectButton", "RetryMistakesButton"]
 
 
@@ -221,6 +237,7 @@ func _run() -> void:
 	await _test_pattern_without_operators()
 	await _test_other_pattern_kinds()
 	await _test_large_font_and_contrast()
+	await _test_portrait()
 	_finish()
 
 
@@ -228,6 +245,7 @@ func _finish() -> void:
 	if _done:
 		return
 	_done = true
+	UiStyle.set_portrait_form(false)
 	if _main != null and is_instance_valid(_main):
 		_main.queue_free()
 	if _saves != null:
@@ -1737,3 +1755,266 @@ func _test_large_font_and_contrast() -> void:
 	_settings.call(&"set_high_contrast", false)
 	await _frames(3)
 	_check_fits("after going back to font scale 1.0")
+
+
+# ----------------------------------------------------------------------------
+# Portrait (spec 15.25)
+# ----------------------------------------------------------------------------
+
+func _resize(frame: Vector2i) -> void:
+	root.size = frame
+	await _frames(5)
+
+
+## The result screen upright (see the header).
+func _test_portrait() -> void:
+	_section("portrait (spec 15.25)")
+	_compact = false
+	_settings.call(&"set_font_scale", 1.0)
+	_settings.call(&"set_high_contrast", false)
+	await _resize(Vector2i(1280, 720))
+	var session: GameSession = _failed_session(1)
+	var params: Dictionary = _params(session, true)
+	await _navigate(&"level_complete", params)
+	var screen: Control = _screen()
+	screen.call(&"open_tab", &"summary")
+	await _frames(2)
+	await _resize(PORTRAIT_FRAMES[0])
+	_check(UiStyle.portrait_form(), "a 390x664 window is the portrait form")
+	screen = _screen()
+	_check(screen != null and screen.call(&"current_tab") == &"summary", "after the flip the open tab is kept (Summary)")
+	_check(_focus_name() == "RetryButton", "after the flip the main button has the focus (%s)" % _focus_name())
+	_check(_find("OutcomeScroll") == null, "upright the outcome has no scroll region")
+	# reload_params() carries the open tab; setup() honours it.
+	screen.call(&"open_tab", &"mistakes")
+	await _frames(2)
+	var given: Variant = screen.call(&"reload_params")
+	var given_ok: bool = given is Dictionary and (given as Dictionary).get("tab", &"") == &"mistakes" \
+			and int((given as Dictionary).get("level_number", 0)) == 1 and (given as Dictionary).has("analysis")
+	_check(given_ok, "reload_params() has the screen's params and the open tab")
+	screen.call(&"open_tab", &"summary")
+	await _frames(2)
+	given = screen.call(&"reload_params")
+	_check(given is Dictionary and (given as Dictionary).get("tab", &"") == &"summary", "reload_params() names Summary when it is open")
+	var with_tab: Dictionary = params.duplicate(true)
+	with_tab["tab"] = &"summary"
+	await _navigate(&"level_complete", with_tab)
+	_check(_screen().call(&"current_tab") == &"summary", "setup() opens the tab it is given (a failure on Summary)")
+	_screen().call(&"open_tab", &"mistakes")
+	await _frames(2)
+	await _resize(Vector2i(1280, 720))
+	_check(not UiStyle.portrait_form(), "back to landscape at 1280x720")
+	_check(_screen().call(&"current_tab") == &"mistakes", "a flip back keeps What went wrong open")
+	_check(_find("OutcomeScroll") != null, "in landscape the outcome column scrolls as before")
+	_check(_focus_name() == "RetryButton", "after the flip back the main button has the focus (%s)" % _focus_name())
+	await _resize(PORTRAIT_FRAMES[0])
+	_check(UiStyle.portrait_form() and _screen().call(&"current_tab") == &"mistakes", "upright again with What went wrong open")
+
+	# The tabs, the cards and the flip, as in landscape.
+	await _test_failure_with_analysis()
+	await _test_cards()
+	await _test_card_flip()
+
+	var three: Dictionary = {"level_number": 1, "outcome": &"win", "score": 900, "stars": 3, "best_score": 900,
+		"analysis": {"full_score": true, "mistakes": [], "markers": []}}
+	var two: Dictionary = _params(session, true)
+	two["outcome"] = &"win"
+	two["stars"] = 2
+	two["score"] = 640
+	# The win unlocks the next level, so the 2-star footer has Next level and
+	# three buttons under it (the scratch save; reset at the start).
+	_saves.call(&"record_result", int(two["level_number"]), 640, 2)
+	var kinds: Array = [["failure", params], ["2-star win", two], ["3-star win", three]]
+	for language: StringName in [&"en", &"he"]:
+		if language != &"en":
+			_settings.call(&"set_language", language)
+			await _frames(4)
+		for frame: Vector2i in PORTRAIT_FRAMES:
+			await _resize(frame)
+			for scale: float in [1.0, 2.0]:
+				_settings.call(&"set_font_scale", scale)
+				await _frames(2)
+				for kind: Array in kinds:
+					await _navigate(&"level_complete", kind[1])
+					# Upright at large type the screen fits itself over a few
+					# frames (LevelComplete._squeeze_upright()).
+					await _frames(8)
+					var where: String = "%s %s %dx%d font %.1f" % [language, kind[0], frame.x, frame.y, scale]
+					_check_portrait(where, language == &"en")
+					var current: Control = _screen()
+					if current != null and current.call(&"tab_ids").size() > 1:
+						current.call(&"cycle_tab", 1)
+						await _frames(3)
+						_check_portrait(where + " other tab", language == &"en")
+		_settings.call(&"set_font_scale", 1.0)
+		await _resize(PORTRAIT_FRAMES[0])
+		await _check_portrait_walk(String(language), params, two)
+	_settings.call(&"set_language", &"en")
+	I18n.clear_cache()
+	await _frames(4)
+	await _resize(Vector2i(1280, 720))
+	_check(not UiStyle.portrait_form(), "landscape again at 1280x720")
+	await _navigate(&"level_complete", params)
+	_check(_find("OutcomeScroll") != null and _find("LeftSlot") != null, "the landscape result screen is back")
+	_check_fits("back in landscape")
+
+
+## Whether `control` lies inside a ScrollContainer of the screen.
+func _in_scroll(control: Control) -> bool:
+	var node: Node = control.get_parent()
+	while node != null and node != _screen():
+		if node is ScrollContainer:
+			return true
+		node = node.get_parent()
+	return false
+
+
+## The width the text of `label` needs on one line.
+static func _one_line_width(label: Label) -> float:
+	var face: Font = label.get_theme_font(&"font")
+	if face == null:
+		return 0.0
+	return face.get_string_size(TranslationServer.translate(label.text), HORIZONTAL_ALIGNMENT_LEFT, -1.0, label.get_theme_font_size(&"font_size")).x
+
+
+## The stacked result screen at the current size and settings.
+func _check_portrait(where: String, english: bool) -> void:
+	var screen: Control = _screen()
+	if screen == null:
+		_check(false, "%s: the result screen is shown" % where)
+		return
+	var view: Rect2 = root.get_visible_rect()
+	var outcome: Control = _find("Outcome") as Control
+	var tab_panel: Control = _find("TabPanel") as Control
+	var tabs: Control = _find("Tabs") as Control
+	var buttons: Control = _find("Buttons") as Control
+	if outcome == null or tab_panel == null or tabs == null or buttons == null:
+		_check(false, "%s: the parts are there" % where)
+		return
+	_check(outcome.is_visible_in_tree() and not _in_scroll(outcome) and _find("OutcomeScroll") == null, "%s: the outcome is outside any scroll" % where)
+	var outcome_rect: Rect2 = outcome.get_global_rect()
+	var below: float = outcome_rect.end.y - 0.5
+	var tabs_ok: bool = not tabs.is_visible_in_tree() or (tabs.get_global_rect().position.y >= below and tabs.get_global_rect().end.y <= tab_panel.get_global_rect().position.y + 0.5)
+	_check(tabs_ok and tab_panel.get_global_rect().position.y >= below, "%s: the tabs and the page are under the outcome" % where)
+	_check(view.grow(0.5).encloses(outcome_rect), "%s: the whole outcome is on screen %s" % [where, str(outcome_rect)])
+	_check(tab_panel.size.y >= UiStyle.SIZE_TARGET - 0.5, "%s: the page has room (%.0f px)" % [where, tab_panel.size.y])
+	_check(buttons.get_global_rect().position.y >= tab_panel.get_global_rect().end.y - 0.5, "%s: the footer is under the page" % where)
+	var page: Control = _find("Margin") as Control
+	var need: Vector2 = page.get_combined_minimum_size()
+	_check(need.x <= view.size.x + 0.5 and need.y <= view.size.y + 0.5, "%s: no page scroll (the page needs %s of %s)" % [where, str(need), str(view.size)])
+	var panel: Control = _find("Panel") as Control
+	_check(view.grow(1.0).encloses(panel.get_global_rect()), "%s: the panel fits the window" % where)
+	# The footer: the main button full width, the others two per line.
+	var primary: Button = screen.call(&"primary_button")
+	_check(primary != null and absf(primary.size.x - buttons.size.x) < 1.0, "%s: the main button is full width (%.0f of %.0f)" % [where, primary.size.x if primary != null else 0.0, buttons.size.x])
+	var lines: Dictionary = {}
+	var all_in: bool = true
+	for button_name: String in BUTTONS:
+		var button: Control = _find(button_name) as Control
+		if button == null:
+			continue
+		if not button.is_visible_in_tree() or not view.grow(1.0).encloses(button.get_global_rect()) or button.size.y < 43.5:
+			all_in = false
+			print("          %s at %s" % [button_name, str(button.get_global_rect())])
+		if button == primary:
+			continue
+		var y: int = roundi(button.get_global_rect().position.y)
+		if not lines.has(y):
+			lines[y] = []
+		(lines[y] as Array).append(button)
+	_check(all_in, "%s: every button is on screen and at least 44 px tall" % where)
+	var side_count: int = 0
+	var lines_ok: bool = true
+	for y: Variant in lines:
+		var line: Array = lines[y]
+		side_count += line.size()
+		var total: float = 0.0
+		for each: Variant in line:
+			total += (each as Control).size.x
+		if line.size() > 2:
+			lines_ok = false
+		elif line.size() == 2 and absf((line[0] as Control).size.x - (line[1] as Control).size.x) > 1.0:
+			lines_ok = false
+		if total < buttons.size.x - float(UiStyle.SPACE_4) - 1.0:
+			lines_ok = false
+		if not lines_ok:
+			print("          line at %d: %s" % [int(y), str(line.map(func(c: Variant) -> String: return "%s %.0f" % [(c as Control).name, (c as Control).size.x]))])
+	_check(lines_ok, "%s: the other buttons are two per line at equal widths, filling the line" % where)
+	# English at font scale 1.0: two per line. Larger type may need a line
+	# of its own for a long word, never more lines than buttons.
+	if english and float(_settings.get(&"font_scale")) <= 1.0:
+		_check(lines.size() == ceili(side_count / 2.0), "%s: %d other buttons on %d lines" % [where, side_count, lines.size()])
+	else:
+		_check(lines.size() <= side_count, "%s: %d other buttons on at most as many lines (%d)" % [where, side_count, lines.size()])
+	# Nothing past the sides; no text cut.
+	var outside: PackedStringArray = PackedStringArray()
+	var cut: PackedStringArray = PackedStringArray()
+	for node: Node in screen.find_children("*", "Control", true, false):
+		var control: Control = node as Control
+		if not control.is_visible_in_tree() or control is ScrollBar:
+			continue
+		var rect: Rect2 = control.get_global_rect()
+		if rect.position.x < view.position.x - 0.5 or rect.end.x > view.end.x + 0.5:
+			outside.append("%s %s" % [control.name, str(rect)])
+		if control is Label:
+			var label: Label = control as Label
+			if label.autowrap_mode == TextServer.AUTOWRAP_OFF and _one_line_width(label) > label.size.x + 1.0:
+				cut.append("%s (%.0f of %.0f px)" % [label.name, _one_line_width(label), label.size.x])
+		if control is Button:
+			var button: Button = control as Button
+			if button.clip_text or button.text_overrun_behavior != TextServer.OVERRUN_NO_TRIMMING:
+				cut.append("%s clipped" % button.name)
+			else:
+				var face: Font = button.get_theme_font(&"font")
+				var px: int = button.get_theme_font_size(&"font_size")
+				var room: float = button.size.x - button.get_theme_stylebox(&"normal").get_minimum_size().x
+				var text: String = TranslationServer.translate(button.text)
+				var words: PackedStringArray = text.split(" ", false) if button.autowrap_mode != TextServer.AUTOWRAP_OFF else PackedStringArray([text])
+				for word: String in words:
+					if face != null and face.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x > room + 1.0:
+						cut.append("%s: '%s' does not fit" % [button.name, word])
+	_check(outside.is_empty(), "%s: nothing sticks out at the side %s" % [where, str(outside.slice(0, 4))])
+	_check(cut.is_empty(), "%s: no text is cut %s" % [where, str(cut.slice(0, 4))])
+
+
+## Focus `from`, tap `action`, expect one of `to`.
+func _walk(from: String, action: StringName, to: Array, what: String) -> void:
+	var start: Control = _find(from) as Control
+	if start == null:
+		_check(false, "%s (no %s)" % [what, from])
+		return
+	start.grab_focus()
+	await _frames(2)
+	await _tap(action)
+	_check(to.has(_focus_name()), "%s (%s)" % [what, _focus_name()])
+
+
+## The arrows on the footer lines at 390x664, font scale 1.0.
+func _check_portrait_walk(where: String, failure: Dictionary, two: Dictionary) -> void:
+	await _navigate(&"level_complete", two)
+	await _frames(2)
+	var rtl: bool = (_find("Buttons") as Control).is_layout_rtl()
+	var forward: StringName = &"ui_left" if rtl else &"ui_right"
+	var backward: StringName = &"ui_right" if rtl else &"ui_left"
+	# Next level | Retry, Level select | Retry and show my mistakes.
+	await _walk("NextButton", &"ui_down", ["RetryButton", "LevelSelectButton"], "%s: Down from Next level reaches the second line" % where)
+	await _walk("RetryButton", &"ui_down", ["RetryMistakesButton"], "%s: Down from Retry reaches the third line" % where)
+	await _walk("RetryMistakesButton", &"ui_up", ["RetryButton", "LevelSelectButton"], "%s: Up from the third line reaches the second" % where)
+	await _walk("LevelSelectButton", &"ui_up", ["NextButton"], "%s: Up from Level select reaches Next level" % where)
+	await _walk("RetryButton", forward, ["LevelSelectButton"], "%s: along the second line" % where)
+	await _walk("LevelSelectButton", backward, ["RetryButton"], "%s: back along the second line" % where)
+	await _walk("LevelSelectButton", forward, ["LevelSelectButton"], "%s: the line ends at Level select" % where)
+	await _walk("RetryMistakesButton", &"ui_down", ["RetryMistakesButton"], "%s: Down from the last line stays" % where)
+	var rows: Array = _cards()
+	var last: String = str((rows[rows.size() - 1] as Control).name) if not rows.is_empty() else "?"
+	await _walk("NextButton", &"ui_up", [last, "MissedPattern"], "%s: Up from Next level enters the page" % where)
+	await _walk(last, &"ui_down", ["NextButton"], "%s: Down from the last card reaches Next level" % where)
+	# A failure: Retry | Retry and show my mistakes?, Level select.
+	await _navigate(&"level_complete", failure)
+	await _frames(2)
+	var others: Array = []
+	for name: String in ["RetryMistakesButton", "LevelSelectButton"]:
+		if _find(name) != null:
+			others.append(name)
+	await _walk("RetryButton", &"ui_down", others, "%s: on a failure Down from Retry reaches the next line" % where)
+	await _walk(str(others[0]), &"ui_up", ["RetryButton"], "%s: and Up comes back" % where)
