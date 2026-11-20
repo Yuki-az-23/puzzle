@@ -1160,3 +1160,85 @@ func test_age_no_with_nothing_sent_asks_the_server_nothing() -> void:
 	assert_eq(recorder.requests.size(), 0, "nothing was sent: nothing to delete")
 	assert_eq(settings.share_play_data, PlayReport.DETAIL_COUNTS)
 	assert_eq(telemetry.queued_count(), 0)
+
+
+## The DELETE requests in `requests`, as their paths.
+func _delete_paths(requests: Array) -> Array[String]:
+	var paths: Array[String] = []
+	for request: Array in requests:
+		if request[1] == "DELETE":
+			paths.append(str(request[2]))
+	return paths
+
+
+func test_a_failed_delete_after_age_no_goes_again_at_the_next_launch() -> void:
+	var settings: SettingsScript = _settings()
+	var telemetry: PlayTelemetry = _telemetry(settings)
+	var recorder: Recorder = telemetry.platform
+	assert_true(telemetry.record(_summary()))
+	recorder.answer(200)
+	var sent_under: String = settings.get_tester_id()
+	var results: Array[bool] = []
+	telemetry.delete_finished.connect(func(ok: bool) -> void: results.append(ok))
+	settings.set_play_data_age_ok(false)
+	assert_eq(_delete_paths(recorder.requests), [PlayTelemetry.PATH_TESTER % sent_under])
+	recorder.answer(0)
+	assert_eq(results, [false], "offline: the delete failed")
+	assert_eq(telemetry.deletes_pending(), [sent_under] as Array[String], "it is still owed")
+	# The next launch, at Level counts only, with nobody pressing anything.
+	var later: PlayTelemetry = _launched(settings)
+	var later_recorder: Recorder = later.platform
+	assert_eq(_delete_paths(later_recorder.requests), [PlayTelemetry.PATH_TESTER % sent_under], "the launch sends the DELETE again")
+	assert_eq(later_recorder.requests.size(), 1, "and nothing else")
+	later_recorder.answer(503)
+	assert_eq(later.deletes_pending(), [sent_under] as Array[String], "a 5xx keeps it")
+	# The start of a level tries again too.
+	later._on_level_started(null)
+	assert_eq(_delete_paths(later_recorder.requests).size(), 2, "a level start sends it again")
+	later._on_level_started(null)
+	assert_eq(_delete_paths(later_recorder.requests).size(), 2, "not twice while one is on its way")
+	later_recorder.answer(204)
+	assert_eq(later.deletes_pending(), [] as Array[String], "done once the server confirms")
+	assert_eq(later.sent_testers(), [] as Array[String])
+	var last: PlayTelemetry = _launched(settings)
+	assert_eq((last.platform as Recorder).requests.size(), 0, "nothing is owed at the launch after that")
+
+
+func test_a_pending_delete_spares_ids_sent_after_it() -> void:
+	var settings: SettingsScript = _settings()
+	var telemetry: PlayTelemetry = _telemetry(settings)
+	var recorder: Recorder = telemetry.platform
+	telemetry.record(_summary())
+	recorder.answer(200)
+	var old_id: String = settings.get_tester_id()
+	telemetry.delete_my_data()
+	recorder.answer(0)
+	# Sharing stays Detailed after the button: a new attempt goes under the new id.
+	telemetry.record(_summary(2))
+	recorder.answer(200)
+	var new_id: String = settings.get_tester_id()
+	assert_true(new_id in telemetry.sent_testers())
+	var before: int = recorder.requests.size()
+	assert_eq(telemetry.retry_deletes(), 1)
+	assert_eq(_delete_paths(recorder.requests.slice(before)), [PlayTelemetry.PATH_TESTER % old_id], "only the id that was to be deleted")
+	recorder.answer(404)
+	assert_eq(telemetry.deletes_pending(), [] as Array[String], "a 404 means it is gone")
+	assert_eq(telemetry.sent_testers(), [new_id] as Array[String])
+
+
+func test_a_delete_without_an_answer_does_not_block_the_next_one() -> void:
+	var settings: SettingsScript = _settings()
+	var telemetry: PlayTelemetry = _telemetry(settings)
+	var recorder: Recorder = telemetry.platform
+	telemetry.record(_summary())
+	recorder.answer(200)
+	var old_id: String = settings.get_tester_id()
+	var results: Array[bool] = []
+	telemetry.delete_finished.connect(func(ok: bool) -> void: results.append(ok))
+	telemetry.delete_my_data()
+	_now += PlayTelemetry.REQUEST_TIMEOUT_MSEC + 1
+	assert_eq(telemetry.retry_deletes(), 1, "the lost request is forgotten and the DELETE goes again")
+	assert_eq(results, [false], "the first one is reported as failed")
+	recorder.answer(204)
+	assert_eq(telemetry.deletes_pending(), [] as Array[String])
+	assert_false(old_id in telemetry.sent_testers())

@@ -84,7 +84,17 @@ extends Node
 ##     the list on 2xx or 404; a failed one stays for the next try. When a
 ##     request for a deleted id (attempts or link) answers or times out after
 ##     that, the DELETE is sent again, so a batch that was on its way cannot
-##     bring the tester back. It emits delete_finished(ok) once all answered.
+##     bring the tester back. It emits delete_finished(ok) once all answered
+##     (a DELETE with no answer after REQUEST_TIMEOUT_MSEC counts as failed).
+##   - A DELETE THAT FAILED IS OWED. The ids delete_my_data() asked the
+##     server to delete are kept in the queue file ("delete_pending") until
+##     the server answers 2xx or 404 for each. retry_deletes() sends DELETE
+##     again for every id still owed: at each launch (_ready()) and at each
+##     start of a level, whatever the sharing level and the age answer, with
+##     nobody pressing anything. So a "No" to the age question given offline
+##     (or while the server answers 429 or 5xx) still deletes what this
+##     browser sent. Ids that sent data after the delete are not in the list
+##     and are not touched.
 ##   - Sharing turned off or down to level counts empties the queue and
 ##     unlinks (a new tester id); turned down to results only,
 ##     queued attempts lose their per-wave detail and the path of the attempt
@@ -103,6 +113,7 @@ extends Node
 ##     link; a "No" runs delete_my_data() (the queue emptied, DELETE for every
 ##     tester id this browser sent, a new tester id; no request when nothing
 ##     was ever sent), and SettingsManager then moves sharing to level counts.
+##     A DELETE that fails then is owed and sent again by itself (above).
 ##   - time_queue_writes() measures what queuing an attempt writes (spec 15.28,
 ##     4.2; the debug console's "telemetry fill"): each entry's events file
 ##     once and the queue file several times; it removes the files it made,
@@ -227,6 +238,8 @@ var _sent_testers: Array[String] = []
 var _link_declined: bool = false
 ## Tester ids deleted in this launch (an answer for one sends DELETE again).
 var _deleted: Dictionary[String, bool] = {}
+## Tester ids whose DELETE the server has not confirmed yet (kept on disk).
+var _delete_pending: Array[String] = []
 ## Client ids of a refused batch, sent again one at a time.
 var _solo: Dictionary[String, bool] = {}
 ## DELETE answers still awaited by delete_my_data(), and whether all were ok.
@@ -258,6 +271,7 @@ func _ready() -> void:
 		_load_queue()
 		send_queued()
 		try_link()
+		retry_deletes()
 
 
 ## True on the web version, or when `web_override` says so.
@@ -467,6 +481,10 @@ func delete_my_data() -> bool:
 		manager.call(&"renew_tester_id")
 	_linked_tester = ""
 	_link_declined = true
+	# Owed until the server confirms each one (see the header).
+	for tester: String in targets:
+		if tester not in _delete_pending:
+			_delete_pending.append(tester)
 	_save_queue()
 	if targets.is_empty():
 		# Nothing was ever sent: nothing can be on the server.
@@ -484,6 +502,42 @@ func delete_my_data() -> bool:
 		delete_finished.emit(false)
 		return false
 	return true
+
+
+## Sends DELETE again for every tester id whose delete the server has not
+## confirmed (see the header), unless one for that id is on its way or
+## delete_my_data() is still waiting for its answers. Returns how many
+## requests were started. Nothing is reported: delete_finished belongs to
+## delete_my_data().
+func retry_deletes() -> int:
+	if not is_web() or platform == null:
+		return 0
+	_ensure_loaded()
+	_expire_requests()
+	if _delete_left > 0:
+		return 0
+	var started: int = 0
+	for tester: String in _delete_pending.duplicate():
+		if _has_pending_delete(tester):
+			continue
+		_deleted[tester] = true
+		if _start(KIND_DELETE, "DELETE", PATH_TESTER % tester, "", {"tester_id": tester, "counted": false}):
+			started += 1
+	return started
+
+
+## The tester ids whose delete is still owed (tests, the settings screen).
+func deletes_pending() -> Array[String]:
+	if is_web():
+		_ensure_loaded()
+	return _delete_pending.duplicate()
+
+
+func _has_pending_delete(tester: String) -> bool:
+	for id: int in _pending:
+		if _pending[id]["kind"] == KIND_DELETE and str(_pending[id].get("tester_id", "")) == tester:
+			return true
+	return false
 
 
 ## Tester ids that went to the server and are not deleted yet (tests).
@@ -576,12 +630,19 @@ func _on_done(id: int, status: int) -> void:
 			var ok: bool = status == 404 or (status >= 200 and status < 300)
 			if ok:
 				_sent_testers.erase(tester)
+				_delete_pending.erase(tester)
 				_save_queue()
 			if bool(info.get("counted", false)):
-				_delete_ok = _delete_ok and ok
-				_delete_left -= 1
-				if _delete_left == 0:
-					delete_finished.emit(_delete_ok)
+				_count_delete(ok)
+
+
+## One of delete_my_data()'s DELETE requests ended (`ok`: the server
+## confirmed); the last one emits delete_finished.
+func _count_delete(ok: bool) -> void:
+	_delete_ok = _delete_ok and ok
+	_delete_left -= 1
+	if _delete_left == 0:
+		delete_finished.emit(_delete_ok)
 
 
 func _current_tester() -> String:
@@ -622,7 +683,11 @@ func _expire_requests() -> void:
 		var info: Dictionary = _pending[id]
 		if now - int(info["at"]) > REQUEST_TIMEOUT_MSEC:
 			_pending.erase(id)
-			if info["kind"] != KIND_DELETE and _deleted.has(str(info.get("tester_id", ""))):
+			if info["kind"] == KIND_DELETE:
+				# No answer: failed, and still owed (retry_deletes()).
+				if bool(info.get("counted", false)):
+					_count_delete(false)
+			elif _deleted.has(str(info.get("tester_id", ""))):
 				_delete_again(str(info["tester_id"]))
 
 
@@ -638,6 +703,7 @@ func _on_level_left(summary: Dictionary) -> void:
 func _on_level_started(_session: RefCounted) -> void:
 	send_queued()
 	try_link()
+	retry_deletes()
 
 
 func _on_setting_changed(key: StringName, value: Variant) -> void:
@@ -912,6 +978,12 @@ func _read_queue_file() -> void:
 		for tester: Variant in sent:
 			if PlayReport.is_uuid(tester) and str(tester) not in _sent_testers:
 				_sent_testers.append(str(tester))
+	_delete_pending.clear()
+	var owed: Variant = data.get("delete_pending", [])
+	if owed is Array:
+		for tester: Variant in owed:
+			if PlayReport.is_uuid(tester) and str(tester) not in _delete_pending:
+				_delete_pending.append(str(tester))
 	var entries: Variant = data.get("queue", [])
 	if not (entries is Array):
 		return
@@ -933,7 +1005,7 @@ func _save_queue() -> void:
 		push_warning("PlayTelemetry: could not write %s" % queue_path)
 		return
 	file.store_string(JSON.stringify({"linked_tester": _linked_tester, "link_declined": _link_declined,
-		"sent_testers": _sent_testers, "queue": _queue}))
+		"sent_testers": _sent_testers, "delete_pending": _delete_pending, "queue": _queue}))
 	file.close()
 
 
