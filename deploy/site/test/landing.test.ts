@@ -438,11 +438,11 @@ test("the live region is not written on page load", () => {
 test("how it works: five lean rule lines and the gauge note", () => {
   const lines = (innerHtml("how").match(/<li>[\s\S]*?<\/li>/g) ?? []).map((li) => li.replace(/<[^>]*>/g, "").trim());
   expect(lines).toEqual([
-    "Sources send particles onto the grid in waves. Each has a kind and a density, 1 to 9.",
+    "Emitters send particles onto the grid in waves. Each has a kind and a density, 1 to 9.",
     "Before each wave you place, turn, move or remove operators. You see what comes next.",
     "You fire the pulse. The wave resolves step by step.",
-    "Particles must reach collectors. Each collector takes certain kinds and needs a total density.",
-    "From level 7 a chaos gauge moves with every choice. Fill the collectors and end in its middle band.",
+    "Particles must reach Observers. Each Observer takes certain kinds and needs a total density.",
+    "From level 7 a chaos gauge moves with every choice. Fill the Observers and end in its middle band.",
   ]);
   expect(sectionText("gauge-note")).toBe(
     "Basis is all order: you lose. Overlord is all chaos: you lose. Hold Equilibrium to win. Operators in the right order form combos. Combos multiply the score, up to 5 times. The first six levels have no gauge.",
@@ -454,8 +454,8 @@ test("how it works: five lean rule lines and the gauge note", () => {
 
 test("the world: the story and the honesty line", () => {
   expect(sentenceText("world-copy")).toBe(
-    "The world A hidden sanctuary. Two keepers hold it in balance: Guilt, cool and blue. Grief, warm and amber. " +
-      "Two forces want its light, the Solus. Order would freeze it. Chaos would break it. You help the keepers hold the middle.",
+    "The world A sanctuary, behind closed eyes. Two currents move through it: Guilt, cool and still. Grief, warm and flowing. " +
+      "Outside, weather. Frost settles. A storm passes. You hold the middle.",
   );
   expect(sectionText("world-honest")).toBe("This is the story behind the game. The current build does not tell it yet.");
   expect(innerHtml("world")).toContain('id="world-honest"');

@@ -91,7 +91,7 @@ section, footer { position: relative; isolation: isolate; overflow: hidden; }
    1. THE FACE: the sound player opens the page
    ===================================================================== */
 .hero { padding: clamp(28px, 5vw, 64px) var(--gut-r) clamp(36px, 6vw, 80px) var(--gut-l); }
-/* without the shader stage, CSS carries the two keepers' light */
+/* without the shader stage, CSS carries the two currents' light */
 .hero::before {
   content: ""; position: absolute; inset: 0; z-index: -1; opacity: 0.5; transition: opacity 1.6s ease;
   background:
@@ -350,7 +350,7 @@ button.quiet[hidden] { display: none; }
   content: ""; position: absolute; left: 50%; top: -5px; width: 12px; height: 12px; margin-left: -6px; transform: rotate(45deg);
   background: var(--solus); box-shadow: 0 0 12px 2px rgba(var(--solus-rgb), 0.6);
 }
-/* the lit band the keepers hold, around the diamond */
+/* the lit band of the middle, around the diamond */
 .poles .p-m::before {
   content: ""; position: absolute; left: 28%; right: 28%; top: -8px; height: 18px; border-radius: 99px; pointer-events: none;
   background: linear-gradient(90deg, rgba(var(--guilt-rgb), 0.22), rgba(var(--solus-rgb), 0.2), rgba(var(--grief-rgb), 0.22));
@@ -522,11 +522,11 @@ footer p { font: 400 12px/1.6 var(--mono); letter-spacing: 0.14em; text-transfor
       <h2 id="how-h">How it works</h2>
     </header>
     <ol class="rules">
-      <li><span>Sources send particles onto the grid in waves. Each has a kind and a density, 1 to 9.</span></li>
+      <li><span>Emitters send particles onto the grid in waves. Each has a kind and a density, 1 to 9.</span></li>
       <li><span>Before each wave you place, turn, move or remove operators. You see what comes next.</span></li>
       <li><span>You fire the pulse. The wave resolves step by step.</span></li>
-      <li><span>Particles must reach collectors. Each collector takes certain kinds and needs a total density.</span></li>
-      <li><span>From level 7 a chaos gauge moves with every choice. Fill the collectors and end in its middle band.</span></li>
+      <li><span>Particles must reach Observers. Each Observer takes certain kinds and needs a total density.</span></li>
+      <li><span>From level 7 a chaos gauge moves with every choice. Fill the Observers and end in its middle band.</span></li>
     </ol>
     <div class="gauge" role="img" aria-label="Chaos gauge: Basis at the low end, Equilibrium in the middle, Overlord at the high end">
       <div class="g-track"><i class="g-band"></i><i class="g-mark"></i></div>
@@ -541,18 +541,18 @@ footer p { font: 400 12px/1.6 var(--mono); letter-spacing: 0.14em; text-transfor
   <div class="world-in">
     <div class="world-copy" id="world-copy">
       <p class="eyebrow">The world</p>
-      <h2 id="world-h">A hidden sanctuary.</h2>
-      <p>Two keepers hold it in balance: <b class="g">Guilt</b>, cool and blue. <b class="f">Grief</b>, warm and amber.</p>
-      <p>Two forces want its light, the Solus. <b class="o">Order</b> would freeze it. <b class="c">Chaos</b> would break it.</p>
-      <p class="last">You help the keepers hold the middle.</p>
+      <h2 id="world-h">A sanctuary, behind closed eyes.</h2>
+      <p>Two currents move through it: <b class="g">Guilt</b>, cool and still. <b class="f">Grief</b>, warm and flowing.</p>
+      <p>Outside, weather. <b class="o">Frost</b> settles. A <b class="c">storm</b> passes.</p>
+      <p class="last">You hold the middle.</p>
     </div>
-    <div class="world-art" id="world-art" role="img" aria-label="A field of light. Order's rigid bronze lattice presses in from the left and Chaos's jagged violet strokes from the right. Between them Guilt's blue current runs down and Grief's amber current runs up, and they meet around a small bright light, the Solus.">
+    <div class="world-art" id="world-art" role="img" aria-label="A field of light. Frost, a rigid bronze lattice, settles in from the left. A storm of jagged violet strokes passes on the right. Between them Guilt's blue current runs down and Grief's amber current runs up, and they meet around a small bright light, the Solus.">
       <canvas aria-hidden="true"></canvas>
     </div>
     <ul class="poles">
-      <li class="p-o"><b>Order</b><span>everything stops still</span></li>
+      <li class="p-o"><b>Frost</b><span>everything stops still</span></li>
       <li class="p-m"><b>The middle</b><span>Guilt and Grief</span></li>
-      <li class="p-c"><b>Chaos</b><span>everything breaks apart</span></li>
+      <li class="p-c"><b>Storm</b><span>everything breaks apart</span></li>
     </ul>
     <p class="honest" id="world-honest">This is the story behind the game. The current build does not tell it yet.</p>
     <div class="play" id="play">
@@ -1462,7 +1462,7 @@ void main(){
 
   /* =====================================================================
      The world: Order's rigid bronze lattice on one side, Chaos's violet
-     strokes on the other, the two keepers' currents and the Solus between.
+     strokes on the other, Guilt's and Grief's currents and the Solus between.
      A 2D canvas: Guilt's dashes run down, Grief's run up, and where they
      meet a thin white line of foam runs both ways around the Solus.
      ===================================================================== */
@@ -1652,7 +1652,7 @@ void main(){
         am.x[i] = x; am.px[i] = dx / l * hl; am.py[i] = 5 / l * hl;
         am.bk[i] = b - a < 8 ? 255 : (am.a[i] * 7 % 1 > 0.55 ? 1 : 0);
       }
-      /* where the keepers meet */
+      /* where the two currents meet */
       for (i = 0; i < fo.n; i += 1) {
         y = fo.y[i] + (8 + 14 * fo.b[i]) * dt * (i % 2 ? 1 : -1);
         if (y > H + 4) { y = -4; } else if (y < -4) { y = H + 4; }
