@@ -20,7 +20,7 @@
       }
     },
     {
-      "caption": "Wrong kind? | [divider:Break] it, then [adder:gather]",
+      "caption": "Wrong type? | [divider:Break] it, then [adder:gather]",
       "cue": "collect",
       "demo": {
         "grid_size": [5, 4],

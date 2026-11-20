@@ -30,7 +30,7 @@
       "point": "collectors"
     },
     {
-      "caption": "Each kind merges | [good:separately]",
+      "caption": "Each type merges | [good:separately]",
       "cue": "operate",
       "demo": {
         "grid_size": [5, 3],

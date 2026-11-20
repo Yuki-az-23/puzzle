@@ -18,7 +18,8 @@ extends "res://tests/test_base.gd"
 ## Surge, Feedback, Undertow, Stillness. The story's old words
 ## (OLD_STORY_WORDS: the colours, source, collector, wall) fail in the same
 ## sentences, one-word texts and level texts; the debug tools and the
-## level-file validators are exempt there, as for the working names.
+## level-file validators are exempt there, as for the working names. A level
+## text says "type" for a particle type, never "kind" (OLD_GENERIC_WORDS).
 ## ONE source: no script but names.gd may spell a display name
 ## (DISPLAY_NAMES: the 15.20 names, the story names and the plurals Tides,
 ## Echoes, Prisms, Emitters, Observers, Barriers) in a string, debug tools
@@ -50,6 +51,10 @@ const OLD_WORDS: Array[String] = [
 ## them (`red`, `source`, `collector`, `wall`); a player text never does.
 const OLD_STORY_WORDS: Array[String] = ["red", "reds", "blue", "blues", "green", "greens", "yellow", "yellows",
 	"source", "sources", "collector", "collectors", "wall", "walls"]
+## The generic word for a particle type is "type", as in the scripts' texts;
+## "kind" sounds like the operator name Kin to a screen reader. Level texts
+## only (a script's "kind" is mostly an id).
+const OLD_GENERIC_WORDS: Array[String] = ["kind", "kinds"]
 ## Level-file keys whose value is a text the player reads.
 const LEVEL_TEXT_KEYS: Array[String] = ["name", "intro", "hint", "caption", "caption_touch"]
 ## Level-file keys whose value is an id, never a text.
@@ -394,6 +399,8 @@ func _scan_level_value(value: Variant, key: String, where: String, counts: Dicti
 			var shown: String = kinds.sub(text, "[", true)
 			_expect_clean(shown, "%s \"%s\"" % [where, key])
 			_expect_story_clean(shown, "%s \"%s\"" % [where, key])
+			var generic: String = old_words_in(shown, OLD_GENERIC_WORDS)
+			assert_true(generic.is_empty(), "%s \"%s\" says \"%s\" for a particle type; the word is \"type\": %s" % [where, key, generic, text])
 		elif not LEVEL_ID_KEYS.has(key):
 			fail("%s: the text key \"%s\" is unknown to this test: add it to LEVEL_TEXT_KEYS or LEVEL_ID_KEYS" % [where, key])
 
@@ -436,6 +443,9 @@ func test_note_cycle_is_taught() -> void:
 		if at >= 0:
 			from = at + name_text.length()
 	assert_true(level.intro.find(Names.PARTICLES[0], from) >= 0, "level 17's intro returns to %s after %s: %s" % [Names.PARTICLES[0], Names.PARTICLES[-1], level.intro])
+	# The generic word is "type" (as in every other text); the intro says once
+	# that the notes are the types of particle.
+	assert_true(level.intro.contains("types of particle"), "level 17's intro says that the notes are the types of particle: %s" % level.intro)
 
 
 func test_every_operator_is_introduced_with_its_sign() -> void:

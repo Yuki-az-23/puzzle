@@ -3,11 +3,11 @@
   "number": 2,
   "name": "Crossed Lines",
   "world": 1,
-  "intro": "Each Observer accepts only its own kind of particle, such as Amplitude or Frequency; any other particle that enters is lost. A Kin turns every particle that reaches it, whatever its kind.",
-  "hint": "Read the wave preview before every pulse. A Kin that serves one Emitter also turns every other kind that reaches it, so a new Emitter may need its own way to its Observer.",
+  "intro": "Each Observer accepts only its own type of particle, such as Amplitude or Frequency; any other particle that enters is lost. A Kin turns every particle that reaches it, whatever its type.",
+  "hint": "Read the wave preview before every pulse. A Kin that serves one Emitter also turns every other type that reaches it, so a new Emitter may need its own way to its Observer.",
   "tutorial": [
     {
-      "caption": "An [collector:Observer] takes | its own [red:kind]",
+      "caption": "An [collector:Observer] takes | its own [red:type]",
       "demo": {
         "grid_size": [5, 3],
         "sources": [{"position": [0, 1], "type": "red", "direction": "right"}],
@@ -15,7 +15,7 @@
       }
     },
     {
-      "caption": "[blue:Any other kind] | is [bad:lost]",
+      "caption": "[blue:Any other type] | is [bad:lost]",
       "demo": {
         "grid_size": [5, 3],
         "sources": [{"position": [0, 1], "type": "blue", "direction": "right"}],
@@ -23,7 +23,7 @@
       }
     },
     {
-      "caption": "A [adder:Kin] turns | every kind",
+      "caption": "A [adder:Kin] turns | every type",
       "cue": "turn",
       "demo": {
         "grid_size": [5, 4],

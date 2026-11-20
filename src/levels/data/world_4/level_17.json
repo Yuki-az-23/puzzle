@@ -3,7 +3,7 @@
   "number": 17,
   "name": "Note Shift",
   "world": 4,
-  "intro": "The pieces a Prism makes shift one step along the note cycle: Amplitude, Frequency, Resonance, Decay, then back to Amplitude. An Observer rejects notes it does not accept, so make the note each Observer wants.",
+  "intro": "The pieces a Prism makes shift one step along the note cycle, the four types of particle in order: Amplitude, Frequency, Resonance, Decay, then back to Amplitude. An Observer rejects notes it does not accept, so make the note each Observer wants.",
   "hint": "No Emitter can feed the Observer nearest to it: Decay is the note that turns into Amplitude. Amplitude fires on the first pulse and Decay on the second, and every operator still in the tray at the end scores 50.",
   "tutorial": [
     {
@@ -16,7 +16,7 @@
       }
     },
     {
-      "caption": "[blue:Frequency] to [green:Resonance], Resonance to [yellow:Decay]",
+      "caption": "[blue:Frequency] to [green:Resonance], | [green:Resonance] to [yellow:Decay]",
       "demo": {
         "grid_size": [5, 3],
         "sources": [{"position": [0, 0], "type": "blue", "direction": "right", "density": 4}, {"position": [0, 2], "type": "green", "direction": "right", "density": 4}],

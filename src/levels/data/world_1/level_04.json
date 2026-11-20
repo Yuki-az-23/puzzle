@@ -4,7 +4,7 @@
   "name": "Two Gaps",
   "world": 1,
   "intro": "Barriers destroy every particle that hits them. Turn a blocked stream onto another stream's path and the two can share the same Kin from there on.",
-  "hint": "On the shared row, Amplitude reaches the left gap first and Frequency the right one. When both fly at once, a Kin that turns one kind down a gap turns the other kind too.",
+  "hint": "On the shared row, Amplitude reaches the left gap first and Frequency the right one. When both fly at once, a Kin that turns one type down a gap turns the other type too.",
   "tutorial": [
     {
       "caption": "[wall:Barriers] destroy | every particle",
