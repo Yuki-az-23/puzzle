@@ -1,12 +1,11 @@
 {
 	"_status": "draft: machine translation, not yet checked by a native speaker",
 	"_language": "Russian",
+	"_notes": "The story names are proper names and are never translated, in any language: Amplitude, Frequency, Resonance, Decay (the four particles) and Emitter(s), Observer(s), Barrier(s) (the board pieces), like Kin, Tide, Echo, Prism, Basis, Overlord and Equilibrium. A particle phrase (e.g. 'Amplitude circle', one key per type) keeps the name and translates only the shape word. World headings (Hum, Surge, Feedback, Undertow, Stillness) are translated. The old colour, source, collector and wall words are no longer in player text. Each particle phrase puts the shape noun first, lower case: 'круг Amplitude'.",
 	"_glossary": {
 		"pulse": "импульс",
 		"wave": "волна",
 		"turn": "ход",
-		"collector": "приёмник",
-		"source": "источник",
 		"particle": "частица",
 		"density": "плотность",
 		"chaos": "хаос",
@@ -30,7 +29,6 @@
 		"grid": "поле",
 		"row": "ряд",
 		"column": "столбец",
-		"wall": "стена",
 		"junk": "мусор",
 		"stream": "поток",
 		"armed": "в руке",

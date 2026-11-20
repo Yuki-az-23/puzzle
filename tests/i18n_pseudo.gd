@@ -870,6 +870,10 @@ func _build_matchers() -> void:
 	single.append_array(Names.OPERATORS)
 	single.append_array(Names.OPERATOR_PLURALS)
 	single.append_array([Names.EQUILIBRIUM, Names.BASIS, Names.OVERLORD])
+	# The story names (spec 15.25) are proper names too. World headings are
+	# translated, so they are not allowed words.
+	single.append_array(Names.PARTICLES)
+	single.append_array([Names.EMITTER, Names.EMITTERS, Names.OBSERVER, Names.OBSERVERS, Names.BARRIER, Names.BARRIERS])
 	single.append_array(EXTRA_KEY_WORDS)
 	single.append_array(UNIT_WORDS)
 	for word: String in single:

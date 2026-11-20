@@ -1078,7 +1078,7 @@ func _build_mistakes(body: VBoxContainer) -> void:
 		body.add_child(gaps)
 
 
-## One card: pictogram | "Turn 2 - Hit a wall - About 60 points" / what /
+## One card: pictogram | "Turn 2 - Hit a Barrier - About 60 points" / what /
 ## Try / cue. "What" shows on the front face while the card has focus or the
 ## pointer, "Try" in its place on the back face (see CARDS in the header).
 func _mistake_row(index: int, total: int, mistake: Dictionary) -> PanelContainer:
@@ -1483,7 +1483,7 @@ func _draw_chevron(chevron: Control, row: PanelContainer) -> void:
 	chevron.draw_polyline(points, UiStyle.color(&"text.secondary"), maxf(2.0, side / 6.0), true)
 
 
-## "Turn 2 - Hit a wall - About 60 points" (the parts that exist).
+## "Turn 2 - Hit a Barrier - About 60 points" (the parts that exist).
 static func _mistake_head(mistake: Dictionary) -> String:
 	var parts: PackedStringArray = PackedStringArray()
 	var turn_head: String = str(mistake.get("turn_head", ""))

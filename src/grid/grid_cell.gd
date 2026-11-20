@@ -253,7 +253,7 @@ func index_tag() -> String:
 	return ""
 
 
-## The debug wireframe's label: "#" for a Barrier, "ER→" for an Emitter of
+## The debug wireframe's label: "#" for a Barrier, "ER>" for an Emitter of
 ## Resonance facing right (E, the particle letter, the arrow), "O 1/4" for an
 ## Observer with 1 of 4 delivered, "" for an empty cell.
 func wireframe_text() -> String:

@@ -4,6 +4,8 @@ extends Control
 ## "The splash" in the header of src/main/main.gd). It recommends playing
 ## with headphones, somewhere quiet, under a blanket, next to a
 ## black-and-white drawing of exactly that (src/ui/blanket_illustration.gd).
+## It also carries the content note that the game gently touches on grief
+## and guilt (spec 15.25 A.11).
 ##
 ## CONTINUING
 ##   One press continues to the title screen: the Continue button (click, tap,

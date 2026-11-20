@@ -41,7 +41,7 @@ extends RefCounted
 ## mirrors containers), see the project setting
 ## internationalization/rendering/root_node_layout_direction.
 ## Numbers: group_digits() groups thousands the active language's way.
-## Lists: join_list() ("Red, Blue and Green", "X, Delete or Backspace"),
+## Lists: join_list() ("Kin, Tide and Echo", "X, Delete or Backspace"),
 ## the one place that joins a list, with "%s and %s" / "%s or %s" templates;
 ## list_joints() gives its joints for a list drawn piece by piece (key caps).
 ## t() works in pure code (no scene tree) and in the --script test runs; with

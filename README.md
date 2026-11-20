@@ -2,7 +2,7 @@
 
 *Quantum Equilibrium State of Notion*
 
-Equilibrium is a turn-based logic puzzle. You place operators on a grid, then fire a pulse. Particles leave their sources, change as they pass each operator, and must reach the collectors. From level 7 on, a chaos gauge has two losing ends, **Basis** (all order) and **Overlord** (all chaos); you win in the middle band, **Equilibrium**.
+Equilibrium is a turn-based logic puzzle. You place operators on a grid, then fire a pulse. Particles leave their Emitters, change as they pass each operator, and must reach the Observers. From level 7 on, a chaos gauge has two losing ends, **Basis** (all order) and **Overlord** (all chaos); you win in the middle band, **Equilibrium**.
 
 **Play it in your browser: <https://equilibrium.solorpunk.com/play/>**
 
