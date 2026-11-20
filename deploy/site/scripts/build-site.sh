@@ -57,6 +57,17 @@ if grep -qF -- "The test is for players aged 16 and over" "$LANDING"; then
   require_game "src/systems/play_report.gd" "TERMS_VERSION"
 fi
 
+# ---- the Privacy text has no unfilled placeholder (spec 15.28, 7.5 / 7.7) -------
+# The owner supplies who holds the data and how to reach them; until then the
+# page carries a [[DATA HOLDER: ...]] or [[DATA LOCATION]] placeholder, and no
+# site is built from it. Only that form is looked for: the page's inline
+# script has its own "[[" (the light falloff table), which a bare test would
+# refuse for ever.
+if grep -nE '\[\[DATA (HOLDER|LOCATION)' "$LANDING" >&2; then
+  echo "build-site: privacy text: [[...]] placeholders are not filled in (docs/landing/index.html, the lines above)." >&2
+  exit 1
+fi
+
 mkdir -p "$DIST"
 
 # ---- the game -----------------------------------------------------------------
