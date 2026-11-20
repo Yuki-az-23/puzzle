@@ -425,15 +425,27 @@ func test_only_keep_kinds_still_fits_the_budget() -> void:
 	assert_eq(fitted["dropped"], counts, "the oldest are counted under their own kinds")
 
 
-func test_fit_events_is_one_pass() -> void:
+## fit_events() never serialises the whole array to learn its size: it adds
+## up each event's own size. So the size it reports must be the real one, and
+## what it keeps must be the most that fits (one more of the dropped events
+## would be over). No time is measured: a busy machine must not fail this.
+func test_fit_events_reports_its_real_size_and_keeps_the_most() -> void:
 	var events: Array[Dictionary] = []
 	for i: int in ActionLog.MAX_EVENTS:
 		events.append(_longest_refuse(80000.0 + i * ActionLog.TIME_STEP))
-	var started: int = Time.get_ticks_usec()
 	var fitted: Dictionary = PlayReport.fit_events(events)
-	var took_ms: float = (Time.get_ticks_usec() - started) / 1000.0
-	assert_true(took_ms < 100.0, "fitted in %.1f ms" % took_ms)
-	assert_true(_serialised_size(fitted["events"]) <= PlayReport.EVENTS_MAX_BYTES)
+	var kept: Array = fitted["events"]
+	assert_eq(int(fitted["bytes"]), _serialised_size(kept), "the summed size is the size of the array as JSON")
+	assert_true(int(fitted["bytes"]) <= PlayReport.EVENTS_MAX_BYTES)
+	assert_true(kept.size() < events.size(), "this log is over the budget")
+	var one_more: Array = [events[events.size() - kept.size() - 1]]
+	one_more.append_array(kept)
+	assert_true(_serialised_size(one_more) > PlayReport.EVENTS_MAX_BYTES, "the newest dropped event would not have fitted")
+	# A small budget: the arithmetic holds for any number of commas.
+	for budget: int in [2, 150, 1000]:
+		var small: Dictionary = PlayReport.fit_events(events.slice(0, 40), {}, budget)
+		assert_eq(int(small["bytes"]), _serialised_size(small["events"]), "budget %d" % budget)
+		assert_true(int(small["bytes"]) <= budget, "budget %d" % budget)
 
 
 func test_overflow_is_added_to_dropped() -> void:
