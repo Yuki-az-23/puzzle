@@ -499,9 +499,9 @@ func _sync_views(layout: Array[Dictionary], changed: Vector2i = NO_CELL) -> void
 		_place_view(view)
 		if pos == changed:
 			if is_new:
-				view.pop()
+				view.appear()
 			elif turned:
-				view.flash(Color.WHITE)
+				view.light_up()
 
 
 ## The state before a pulse: operators as they were, what the sources emit.
@@ -888,7 +888,7 @@ func _enter(entry: Dictionary) -> void:
 			if op == "move":
 				var moved: OperatorView = _views.get(cell)
 				if moved != null:
-					moved.pop()
+					moved.appear()
 			_top.queue_redraw()
 			_reach_cue(beat_index, action_index, -1)
 		&"step":
@@ -1112,7 +1112,7 @@ func _show_operate(event: Dictionary, text_size: int) -> void:
 		GameTypes.KIND_FRAGMENT:
 			_particles.add_effect(ParticleSpawner.EFFECT_SHARDS, at, color, "", 0.55)
 	if view != null:
-		view.flash(Color.WHITE)
+		view.light_up()
 	# The word for what happened, in step with it.
 	var word_color: Color = ThemePalette.text()
 	if TutorialDemo.discarded_density(event) > 0:

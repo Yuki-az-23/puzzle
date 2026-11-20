@@ -243,6 +243,7 @@ const OperatorBase := preload("res://src/operators/operator_base.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const GridCell := preload("res://src/grid/grid_cell.gd")
 const OperatorView := preload("res://src/operators/operator_view.gd")
+const LightTextures := preload("res://src/ui/light_textures.gd")
 const Particle := preload("res://src/particles/particle.gd")
 const ParticleSpawner := preload("res://src/particles/particle_spawner.gd")
 const Hud := preload("res://src/ui/hud.gd")
@@ -1063,7 +1064,7 @@ func place_operator_at(pos: Vector2i, op_type: int = -1, dir: Vector2i = Vector2
 	_refresh_selection()
 	var view: OperatorView = _op_views.get(pos)
 	if view != null:
-		view.pop()
+		view.appear()
 	var events: GameEventsScript = _events()
 	if events != null:
 		events.operator_placed.emit(type, pos)
@@ -1341,6 +1342,10 @@ func rewind(to_first: bool = false) -> bool:
 	if _selected != NO_CELL and session.get_operator(_selected) == null:
 		_selected = NO_CELL
 
+	# A lit operator fades out, never cut; the views stay (same cells) and
+	# only those the new session no longer has are freed by the sync.
+	for pos: Vector2i in _op_views:
+		_op_views[pos].fade_light()
 	# Every view from the new session.
 	_sync_operator_views(false)
 	_refresh_hud()
@@ -1438,6 +1443,7 @@ static func clean_mistakes(value: Variant) -> Array[Dictionary]:
 # ----------------------------------------------------------------------------
 
 func _build_ui() -> void:
+	_warm_light_textures()
 	_backdrop = EntropyBackdrop.new()  # first child: drawn behind everything
 	add_child(_backdrop)
 	_frame = Control.new()
@@ -1638,6 +1644,15 @@ func _clear_grid() -> void:
 	_grid_size = Vector2i.ZERO
 	_path_layer.queue_redraw()
 	_overlay.queue_redraw()
+
+
+## Makes the light textures now (their pixel loop takes tens of
+## milliseconds once), so the first pulse does not wait for them.
+func _warm_light_textures() -> void:
+	for op_type: int in [GameTypes.OpType.ADDER, GameTypes.OpType.SUBTRACTOR,
+			GameTypes.OpType.MULTIPLIER, GameTypes.OpType.DIVIDER]:
+		LightTextures.aura(op_type)
+	LightTextures.halo()
 
 
 func _build_grid() -> void:
@@ -3725,7 +3740,8 @@ func _show_operate(event: Dictionary, show: bool) -> void:
 			GameTypes.KIND_FRAGMENT:
 				_show_fragment(actions, at)
 	if view != null and acted:
-		view.flash(Color.WHITE)
+		# Only a real act lights the pill; a pass-through (KIND_PASS) does not.
+		view.light_up()
 	if _reduced() and acted:
 		# Text labels instead of effects (spec 14.5).
 		var dominant: StringName = event["kind"]

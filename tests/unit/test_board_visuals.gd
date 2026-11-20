@@ -4,7 +4,10 @@ extends "res://tests/test_base.gd"
 ## ring instead), crystallize() with its reveal delay, the crystal effect
 ## timing and restyle (CrystalField), the fragment / crystal effects
 ## (ParticleSpawner: shards in each fragment's colour, crystal before
-## shatter) and the cell role descriptions (GridCell, spec 14.1).
+## shatter), the cell role descriptions (GridCell, spec 14.1) and the
+## operators as glass pills that light up (OperatorView: the light rises
+## and falls, a placed operator fades in, no aura in high contrast or under
+## reduced motion, the pill's shape at small sizes, a fade never cuts).
 
 const Particle := preload("res://src/particles/particle.gd")
 const ParticleSpawner := preload("res://src/particles/particle_spawner.gd")
@@ -12,6 +15,11 @@ const CrystalField := preload("res://src/ui/crystal_field.gd")
 const GridCell := preload("res://src/grid/grid_cell.gd")
 const Names := preload("res://src/systems/names.gd")
 const WavePreview := preload("res://src/ui/wave_preview.gd")
+const OperatorView := preload("res://src/operators/operator_view.gd")
+const SettingsScript := preload("res://src/autoload/settings_manager.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
+
+const SETTINGS_PATH: String = "user://test_board_visuals_settings.cfg"
 
 
 # ----------------------------------------------------------------------------
@@ -361,3 +369,169 @@ func test_cell_roles() -> void:
 	assert_false(cell.describe_role().contains("another type"), "any type: nothing is rejected")
 	assert_true(cell.describe_role().begins_with("Collects particles of any type."), cell.describe_role())
 	cell.free()
+
+
+# ----------------------------------------------------------------------------
+# OperatorView: glass pills that light up (Dark Stage)
+# ----------------------------------------------------------------------------
+
+func _operator_view() -> OperatorView:
+	var view: OperatorView = OperatorView.new()
+	view.configure(ADDER, RIGHT, Vector2i(1, 1))
+	view.size = Vector2(64.0, 64.0)
+	tree.root.add_child(view)
+	return view
+
+
+## The SettingsManager that ThemePalette reads (the autoload when it is in
+## the tree, else a scratch one on a scratch file), and whether it was added
+## here. Values are changed in memory only.
+func _theme_settings() -> Array:
+	var node: Node = tree.root.get_node_or_null(^"SettingsManager")
+	if node != null:
+		return [node, false]
+	var settings: SettingsScript = SettingsScript.new()
+	settings.settings_path = SETTINGS_PATH
+	settings.load_from_disk()
+	settings.name = "SettingsManager"
+	tree.root.add_child(settings)
+	return [settings, true]
+
+
+func _drop_theme_settings(entry: Array, contrast: bool, reduced: bool) -> void:
+	var node: Node = entry[0]
+	node.set(&"high_contrast_mode", contrast)
+	node.set(&"reduced_motion", reduced)
+	if entry[1]:
+		tree.root.remove_child(node)
+		node.free()
+	if FileAccess.file_exists(SETTINGS_PATH):
+		DirAccess.remove_absolute(SETTINGS_PATH)
+
+
+func test_light_up_rises_and_falls() -> void:
+	var view: OperatorView = _operator_view()
+	assert_near(view.light_level(), 0.0, "unlit at rest")
+	view.light_up()
+	view._process(0.5)
+	assert_near(view.light_level(), 1.0, "full after RISE_SECONDS", 0.01)
+	view._process(0.8)
+	assert_eq(view.light_level(), 0.0, "dark again after FALL_SECONDS")
+	assert_false(view.is_processing(), "stops processing once dark")
+	view.free()
+
+
+func test_appear_fades_in_without_scaling() -> void:
+	var view: OperatorView = _operator_view()
+	view.appear()
+	assert_near(view.modulate.a, 0.0, "starts invisible")
+	view._process(0.25)
+	assert_near(view.modulate.a, 0.5, "half way after half of LIGHT_EASE_MIN", 0.05)
+	assert_eq(view.scale, Vector2.ONE, "no grow-in")
+	view._process(UiStyle.LIGHT_EASE_MIN)
+	assert_near(view.modulate.a, 1.0, "fully shown")
+	assert_eq(view.scale, Vector2.ONE)
+	view.free()
+
+
+func test_appear_fades_in_under_reduced_motion_too() -> void:
+	var entry: Array = _theme_settings()
+	var settings: Node = entry[0]
+	var contrast: bool = settings.get(&"high_contrast_mode")
+	var reduced: bool = settings.get(&"reduced_motion")
+	settings.set(&"reduced_motion", true)
+	var view: OperatorView = _operator_view()
+	view.appear()
+	view._process(0.25)
+	assert_near(view.modulate.a, 0.5, "an alpha fade, not a cut", 0.05)
+	assert_eq(view.scale, Vector2.ONE)
+	view.free()
+	_drop_theme_settings(entry, contrast, reduced)
+
+
+func test_aura_is_a_child_behind_the_pill() -> void:
+	var view: OperatorView = _operator_view()
+	var aura: Node2D = view.get_node_or_null(^"Aura") as Node2D
+	assert_not_null(aura, "an Aura child")
+	if aura != null:
+		assert_true(aura.material == OperatorView.LightTextures.additive_material(), "additive")
+		assert_true(aura.show_behind_parent, "drawn behind the pill")
+		assert_false(aura.visible, "hidden while unlit")
+	assert_false(view.aura_visible())
+	view.free()
+
+
+func test_no_aura_in_high_contrast_or_reduced_motion() -> void:
+	var entry: Array = _theme_settings()
+	var settings: Node = entry[0]
+	var contrast: bool = settings.get(&"high_contrast_mode")
+	var reduced: bool = settings.get(&"reduced_motion")
+	var aura: Node2D = null
+	for mode: Array in [[false, false], [true, false], [false, true]]:
+		settings.set(&"high_contrast_mode", mode[0])
+		settings.set(&"reduced_motion", mode[1])
+		var view: OperatorView = _operator_view()
+		aura = view.get_node_or_null(^"Aura") as Node2D
+		view.light_up()
+		view._process(0.3)
+		assert_true(view.light_level() > 0.0, "lit in mode %s" % [mode])
+		var shown: bool = not mode[0] and not mode[1]
+		assert_eq(view.aura_visible(), shown, "aura in mode %s" % [mode])
+		if aura != null:
+			assert_eq(aura.visible, shown, "Aura node in mode %s" % [mode])
+		view.free()
+	# A setting that flips mid-light hides the aura on the next frame; the
+	# light keeps its level.
+	settings.set(&"high_contrast_mode", false)
+	settings.set(&"reduced_motion", false)
+	var flipped: OperatorView = _operator_view()
+	aura = flipped.get_node_or_null(^"Aura") as Node2D
+	flipped.light_up()
+	flipped._process(0.2)
+	assert_true(flipped.aura_visible())
+	settings.set(&"reduced_motion", true)
+	var before: float = flipped.light_level()
+	flipped._process(1.0 / 60.0)
+	assert_false(flipped.aura_visible(), "hidden on the next frame")
+	if aura != null:
+		assert_false(aura.visible, "Aura node hidden on the next frame")
+	assert_true(flipped.light_level() > before, "the light still rises")
+	flipped.free()
+	_drop_theme_settings(entry, contrast, reduced)
+
+
+func test_draw_operator_at_small_sizes_and_unlit_defaults() -> void:
+	# The drawing itself runs in test_board_smoke (draw calls need a frame);
+	# here the pill's shape is checked at every size the board can reach.
+	var dirs: Array[Vector2i] = [Vector2i.ZERO, UP, RIGHT, DOWN, LEFT]
+	for side: float in [64.0, 24.0, 16.0, 10.0]:
+		var rect: Rect2 = Rect2(Vector2(3.0, 5.0), Vector2(side, side))
+		for dir: Vector2i in dirs:
+			var points: PackedVector2Array = OperatorView.pill_points(rect, dir)
+			assert_true(points.size() >= 8, "%s px %s: a capsule outline" % [side, dir])
+			assert_false(Geometry2D.triangulate_polygon(points).is_empty(), "%s px %s: a fillable polygon" % [side, dir])
+			var bounds: Rect2 = Rect2(points[0], Vector2.ZERO)
+			for point: Vector2 in points:
+				bounds = bounds.expand(point)
+			var along: Vector2 = Vector2(dir) if dir != Vector2i.ZERO else Vector2(0.0, 1.0)
+			var length: float = absf(bounds.size.dot(along.abs()))
+			var width: float = absf(bounds.size.dot(Vector2(along.y, along.x).abs()))
+			assert_near(length, side * OperatorView.PILL_LENGTH, "%s px %s: long axis follows the facing" % [side, dir], 0.05 * side)
+			assert_near(width, side * OperatorView.PILL_WIDTH, "%s px %s: width" % [side, dir], 0.05 * side)
+			assert_true(rect.grow(0.5).encloses(bounds), "%s px %s: inside the cell" % [side, dir])
+		assert_true(OperatorView.edge_width(side, true) >= 2.0 and OperatorView.edge_width(side, true) <= 3.0, "%s px: the selection outline is 2-3 px" % side)
+		assert_true(OperatorView.edge_width(side, false) >= 1.0, "%s px: an edge of at least 1 px" % side)
+
+
+func test_fade_light_never_cuts() -> void:
+	var view: OperatorView = _operator_view()
+	view.light_up()
+	view._process(0.3)
+	var before: float = view.light_level()
+	view.fade_light()
+	view._process(1.0 / 60.0)
+	assert_true(view.light_level() > 0.0, "still lit one frame after the fade starts")
+	assert_true(view.light_level() < before, "and lower than before")
+	view._process(OperatorView.StageLight.FALL_SECONDS)
+	assert_eq(view.light_level(), 0.0, "dark after the whole fall")
+	view.free()

@@ -42,6 +42,11 @@ extends SceneTree
 ## split particle's own colour, then shown within the step; nothing of it
 ## under reduced motion. A source cell and a collector cell with particles on
 ## them keep their role in their description.
+## Dark Stage operators (glass pills): during the animated replay an
+## operator that acts lights up and one that only lets particles pass does
+## not; draw_operator() draws with no engine error at 24, 16 and 10 px for
+## every type and facing, unlit and lit, selected or not, also in high
+## contrast; a placed operator fades in (appear()) without growing.
 ##
 ## Nothing here depends on the layout of a particular level: cells are picked
 ## from the session (free cells, the first source, the first collector).
@@ -68,6 +73,7 @@ const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const Hud := preload("res://src/ui/hud.gd")
 const ParticleSpawner := preload("res://src/particles/particle_spawner.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
+const OperatorView := preload("res://src/operators/operator_view.gd")
 
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
 const SCRATCH_SAVE: String = "user://test_board_smoke_save.cfg"
@@ -224,6 +230,7 @@ func _run() -> void:
 		await _test_mistake_markers()
 		await _test_cursor_ring()
 		await _test_first_win_repeat()
+	await _test_operator_pills()
 	await _test_crystal_accessibility()
 	await _test_divider_split()
 	if _detail > 0:
@@ -710,15 +717,101 @@ func _test_animated_replay() -> void:
 	var particle_layer: Node = board.get_node("ParticleLayer")
 	if session.last_result.emitted_count > 0:
 		_check(particle_layer.call("count") > 0, "particles are on screen during the replay")
+	# Dark Stage: an operator that acts lights up (it used to flash).
+	var brightest: Array[float] = [0.0]
+	var operator_layer: Node = board.get_node("OperatorLayer")
+	var probe: Callable = func() -> void:
+		for view: Node in operator_layer.get_children():
+			if view.has_method("light_level"):
+				brightest[0] = maxf(brightest[0], float(view.call("light_level")))
+	process_frame.connect(probe)
 	var done: bool = await _wait_for_replay(board, 12.0)
+	process_frame.disconnect(probe)
 	_check(done, "the animated replay finishes on its own")
 	var result: TurnResult = session.last_result
+	var acts: int = 0
+	if result != null:
+		for event: Dictionary in result.all_events():
+			if event.get("t") != &"operate":
+				continue
+			for action: Dictionary in event["actions"]:
+				if action["kind"] != GameTypes.KIND_PASS:
+					acts += 1
+					break
+	if acts > 0:
+		_check(brightest[0] > 0.0, "an operator that acts lights up (%d acts, brightest %.2f)" % [acts, brightest[0]])
+	else:
+		_check(brightest[0] == 0.0, "an operator that only lets particles pass does not light up")
 	_check(result != null and _cascade_events == result.all_events().size(), "cascade_event emitted once per event (%d)" % _cascade_events)
 	_check(_turns_finished == turns_before + 1, "turn_finished emitted")
 	if not session.is_finished:
 		_check(session.phase == GameSession.PHASE_PLAN and session.turn_index == 1, "back in the Plan phase of turn 2")
 	_check(particle_layer.call("count") == 0, "no particle survives the turn")
 	_check_no_errors("during the animated replay")
+	await _free_board(board)
+
+
+## Dark Stage glass pills: draw_operator() draws with no engine error at
+## 24, 16 and 10 px for every type and facing, unlit and lit, selected or
+## not, in the normal look and in high contrast; a placed operator fades in
+## (appear()) with no scale.
+func _test_operator_pills() -> void:
+	print("")
+	print("--- operator pills at small sizes ---")
+	var canvas: Control = Control.new()
+	canvas.size = Vector2(400.0, 400.0)
+	var types: Array[int] = [GameTypes.OpType.ADDER, GameTypes.OpType.SUBTRACTOR,
+		GameTypes.OpType.MULTIPLIER, GameTypes.OpType.DIVIDER]
+	var dirs: Array[Vector2i] = [Vector2i.ZERO, GameTypes.DIR_UP, GameTypes.DIR_RIGHT, GameTypes.DIR_DOWN, GameTypes.DIR_LEFT]
+	var drawn: Array[int] = [0]
+	canvas.draw.connect(func() -> void:
+		var x: float = 0.0
+		for side: float in [24.0, 16.0, 10.0]:
+			for op_type: int in types:
+				for dir: Vector2i in dirs:
+					for lit: float in [0.0, 1.0]:
+						for picked: bool in [false, true]:
+							OperatorView.draw_operator(canvas, Rect2(Vector2(fmod(x, 380.0), 8.0), Vector2(side, side)),
+								op_type, dir, 1.0, picked, false, lit)
+							drawn[0] += 1
+							x += 3.0
+			# The unlit defaults, as the ghost and the tray call it.
+			OperatorView.draw_operator(canvas, Rect2(Vector2(0.0, 40.0), Vector2(side, side)), types[0], dirs[0], 0.45)
+			drawn[0] += 1)
+	root.add_child(canvas)
+	await _frames(2)
+	_check(drawn[0] > 0, "the pills were drawn (%d)" % drawn[0])
+	_check_no_errors("drawing pills at 24, 16 and 10 px")
+	_set_setting("high_contrast_mode", &"high_contrast", true)
+	drawn[0] = 0
+	canvas.queue_redraw()
+	await _frames(2)
+	_check(drawn[0] > 0, "the pills were drawn in high contrast (%d)" % drawn[0])
+	_check_no_errors("drawing pills at small sizes in high contrast")
+	_set_setting("high_contrast_mode", &"high_contrast", false)
+	canvas.queue_free()
+
+	if _detail <= 0:
+		return
+	var board: Control = _make_board({"level_number": _detail})
+	await _frames(3)
+	board.call("close_dialog")
+	await _frames(1)
+	var session: GameSession = _session_of(board)
+	var free: Array[Vector2i] = _free_cells(session, 1)
+	var type: int = _stocked_type(session)
+	if not free.is_empty() and type >= 0:
+		_check(board.call("place_operator_at", free[0], type), "placed an operator")
+		var view: Control = board.get_node_or_null("OperatorLayer/Operator_%d_%d" % [free[0].x, free[0].y]) as Control
+		_check(view != null and view.modulate.a < 0.5, "a placed operator starts faded out (appear)")
+		await _frames(2)
+		_check(view != null and view.scale == Vector2.ONE, "and does not grow in")
+		# Real seconds: headless frames can be much shorter than 1/60 s.
+		var started: int = Time.get_ticks_msec()
+		while view != null and view.modulate.a < 1.0 and Time.get_ticks_msec() - started < 2000:
+			await process_frame
+		_check(view != null and is_equal_approx(view.modulate.a, 1.0), "then is fully shown")
+	_check_no_errors("placing a pill")
 	await _free_board(board)
 
 
