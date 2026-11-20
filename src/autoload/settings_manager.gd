@@ -68,8 +68,13 @@ extends Node
 ##                    "anonymous" / "detailed" with a stored "No" loads as
 ##                    "counts"; with no answer it loads as it is (the title
 ##                    asks; PlayTelemetry sends nothing under a number
-##                    meanwhile). set_share_play_data() does not check the
-##                    answer.
+##                    meanwhile). set_share_play_data() refuses "anonymous"
+##                    and "detailed" (with a warning) unless the answer is
+##                    AGE_YES; "off" and "counts" never need one. The title's
+##                    card and Settings, Progress ask the question first
+##                    (PlayDataConsent, accessibility_settings.gd), and they
+##                    are the only places that store terms 2 (both show the
+##                    new Detailed text).
 ## These are not accessibility settings: no system preference sets them.
 ##
 ## language (spec 15.22): the game's language, one of I18n.LANGUAGES, stored
@@ -263,9 +268,15 @@ func set_language(code: StringName) -> void:
 
 
 ## One of PlayReport.DETAIL_LEVELS; anything else is refused with a warning.
+## "anonymous" and "detailed" are refused with a warning too unless the
+## 16-and-over answer is "Yes" (spec 15.28, 4.4); "off" and "counts" never
+## need an answer.
 func set_share_play_data(level: StringName) -> void:
 	if level not in PlayReport.DETAIL_LEVELS:
 		push_warning("SettingsManager: unknown play data level '%s'" % level)
+		return
+	if PlayReport.sends_attempts(level) and play_data_age_ok != AGE_YES:
+		push_warning("SettingsManager: play data level '%s' needs a yes to the age question" % level)
 		return
 	var changed: bool = share_play_data != level
 	share_play_data = level

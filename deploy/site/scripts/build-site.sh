@@ -42,6 +42,21 @@ require_game "src/ui/play_data_consent.gd" "share_play_data"
 require_game "src/autoload/settings_manager.gd" "share_play_data"
 require_game "src/ui/accessibility_settings.gd" "Delete my play data"
 
+# ---- the game's consent text and the Privacy text, only together (spec 15.28) --
+# The game's new Detailed text names the 3 months and the published totals,
+# and it asks the age; the Privacy text says the same. Neither may ship
+# without the other.
+if grep -qF -- "Are you 16 or older?" "$REPO_DIR/src/ui/play_data_consent.gd"; then
+  if ! grep -qF -- "The test is for players aged 16 and over" "$LANDING" || ! grep -qF -- "/api/public/totals.csv" "$LANDING"; then
+    echo "build-site: the game asks the age and names the published totals, but the Privacy text does not (docs/landing/index.html). Build with Task 10 of the action recording plan." >&2
+    exit 1
+  fi
+fi
+if grep -qF -- "The test is for players aged 16 and over" "$LANDING"; then
+  require_game "src/ui/play_data_consent.gd" "Are you 16 or older?"
+  require_game "src/systems/play_report.gd" "TERMS_VERSION"
+fi
+
 mkdir -p "$DIST"
 
 # ---- the game -----------------------------------------------------------------

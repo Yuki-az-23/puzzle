@@ -544,3 +544,19 @@ test("the removal button never says more than the page knows", () => {
   // a request that cannot even be made does not leave the line on "Removing…"
   expect(s).toMatch(/try\s*{\s*send\("DELETE", { token: token }\)[\s\S]*?}\s*catch \(e\) { busy = false; failed\(\); }/);
 });
+
+test("build-site.sh checks the game's consent text and the Privacy text against each other", () => {
+  const sh = readFileSync(fileURLToPath(new URL("../scripts/build-site.sh", import.meta.url)), "utf8");
+  // the game asks the age -> the page must say 16 and over and link the totals
+  expect(sh).toContain('if grep -qF -- "Are you 16 or older?" "$REPO_DIR/src/ui/play_data_consent.gd"; then');
+  expect(sh).toContain('grep -qF -- "The test is for players aged 16 and over" "$LANDING"');
+  expect(sh).toContain('grep -qF -- "/api/public/totals.csv" "$LANDING"');
+  expect(sh).toContain(
+    "build-site: the game asks the age and names the published totals, but the Privacy text does not (docs/landing/index.html). Build with Task 10 of the action recording plan.",
+  );
+  // the page says 16 and over -> the game must ask it and know the terms
+  expect(sh).toContain('require_game "src/ui/play_data_consent.gd" "Are you 16 or older?"');
+  expect(sh).toContain('require_game "src/systems/play_report.gd" "TERMS_VERSION"');
+  // both checks run before the export
+  expect(sh.indexOf("Are you 16 or older?")).toBeLessThan(sh.indexOf("--export-release"));
+});

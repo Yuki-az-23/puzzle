@@ -122,7 +122,8 @@ $GODOT --headless --path . --script res://tests/ui/test_rotation_smoke.gd
 $GODOT --headless --path . --script res://tests/ui/test_splash_smoke.gd
 
 # Screenshots + layout measurer (style spec 5.4): creator splash, title, the title
-# with the play data question (title_consent), level select, every
+# with the play data question (title_consent) and its age and terms cards
+# (title_age, title_terms; their text may scroll inside the card), level select, every
 # settings tab, a board level, the result screen of three attempts (fail, win
 # below 3 stars, 3-star win; Summary and What went wrong where it has them)
 # and every tutorial step, at font scales 0.8 / 1.0 / 1.5 / 2.0 in both
@@ -132,7 +133,7 @@ $GODOT --headless --path . --script res://tests/ui/test_splash_smoke.gd
 # no shot). Run it at both sizes: the default 1280x720 and --size 960x540
 # (compact layout). Headless it only measures; with a display it also saves
 # PNGs (default user://shots/). Options after --: --out DIR, --size WxH,
-# --only a,b (shot names: splash, title_consent, result_win3, mistakes, settings_sound, step_2, ...),
+# --only a,b (shot names: splash, title_consent, title_age, title_terms, result_win3, mistakes, settings_sound, step_2, ...),
 # --scales a,b, --level N, --tutorial N, --lang CODE (spec 15.22: the game in
 # that language; PNG names then start with CODE_), --touch (spec 15.23: key
 # hints hidden as on a touch phone; no Controls tab shot; PNG names start

@@ -33,7 +33,9 @@ extends SceneTree
 ##   - the result screen with "What went wrong" open, Settings on its fourth
 ##     tab (Screen reader), level 1's tutorial at step 3, the title with the
 ##     play data question open: each comes back with that tab, step or
-##     question, both ways;
+##     question, both ways; so do the age card, the choices card waiting at
+##     its age question (age_for) and the terms card (spec 15.28, 4.4), with
+##     the focus on No / No / Keep;
 ##   - 390x664 -> 390x750 -> 390x664 (Safari's toolbar) mid-wave: the base
 ##     re-fits, the screen is the same node and the focus owner is the same;
 ##   - after every reload the focus owner is the screen's default control:
@@ -679,6 +681,25 @@ func _test_consent() -> void:
 		var buttons: Array = dialog.get(&"buttons") if dialog != null else []
 		_check(not buttons.is_empty() and _focus() == buttons[0], "-> %s: the focus is on its first button (%s)" % [form, _focus()])
 		screen = now
+	# Spec 15.28, 4.4: the age card, the choices card at its age question and
+	# the terms card come back as they were, focus on No / No / Keep.
+	for spec: Array in [[&"age", &"", &"age", "AgeNoButton"], [&"choices", &"detailed", &"age", "AgeNoButton"], [&"terms", &"", &"terms", "KeepButton"]]:
+		await _navigate(&"title")
+		screen = _screen()
+		screen.call(&"show_consent", spec[0], spec[1])
+		await _frames(2)
+		var first: Object = screen.call(&"consent_dialog")
+		_check(first != null and StringName(first.call(&"view")) == spec[2], "%s card: shows %s" % [spec[0], spec[2]])
+		for form: String in ["portrait", "landscape"]:
+			var went: String = await _flip()
+			var now: Control = _screen()
+			var dialog: Object = now.call(&"consent_dialog")
+			_check(went == form and dialog != null and StringName(dialog.call(&"view")) == spec[2],
+				"%s card -> %s: the same question is shown again" % [spec[0], form])
+			_check(_focus() != null and str(_focus().name) == spec[3], "%s card -> %s: the focus is on %s (%s)" % [spec[0], form, spec[3], _focus()])
+		var last: Object = _screen().call(&"consent_dialog")
+		if last != null and spec[1] != &"":
+			_check(StringName(last.get(&"age_for")) == spec[1], "%s card: the choice waiting for the age survives" % spec[0])
 
 
 ## The board's action log (spec 15.28): its events, and their kinds.

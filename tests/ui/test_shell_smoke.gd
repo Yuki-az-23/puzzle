@@ -23,6 +23,15 @@ extends SceneTree
 ## on its first button, keeps the focus among its three buttons, fits
 ## 1280x720 and 960x540 at font scales 1.0 and 2.0 in both contrast modes,
 ## stores the answer, Escape answers "Level counts only", and it is not asked again.
+## Spec 15.28, 4.4: Results only or Detailed asks "Are you 16 or older?" first
+## (focus on No, Escape is No; "Yes" stores the choice, "No" brings the three
+## back with the two disabled); a stored Results only with no age answer opens
+## on the age card, whose "No" moves to Level counts only and says that what
+## was sent is being deleted; a stored Detailed under terms 1 gets the age card
+## and then the terms card (focus on Keep; Keep is final, Share stores terms
+## 2). The cards fit 1280x720 and 960x540 at font scales 1.0 and 2.0. Main's
+## PlayTelemetry has a recording platform and a scratch queue meanwhile, and
+## no attempt goes out.
 ##
 ## Nothing of the player's is changed: SaveManager and SettingsManager are
 ## pointed at scratch files for the run (so the run starts from the default
@@ -61,6 +70,19 @@ class ErrorCatcher:
 
 	func _log_message(_message: String, _error: bool) -> void:
 		pass
+
+
+## Records the play data requests; nothing is sent.
+class TelemetryRecorder:
+	extends PlayTelemetry.Platform
+	var requests: Array[Array] = []
+
+	func send(id: int, method: String, path: String, body: String) -> bool:
+		requests.append([id, method, path, body])
+		return true
+
+	func read_signup_token() -> String:
+		return ""
 
 
 var _failures: int = 0
@@ -1479,11 +1501,13 @@ func _test_announcer() -> void:
 func _consent_fits(dialog: Control, view: Rect2, where: String) -> void:
 	var panel: Control = dialog.find_child("ConsentPanel", true, false) as Control
 	var inside: bool = panel != null and view.grow(0.5).encloses(panel.get_global_rect())
-	var body: Label = dialog.find_child("ConsentBody", true, false) as Label
-	var whole: bool = body != null and body.size.y + 0.5 >= body.get_combined_minimum_size().y
-	var tall: bool = true
-	for button_name: String in CONSENT_BUTTONS:
-		var button: Button = dialog.find_child(button_name, true, false) as Button
+	var whole: bool = true
+	for text_name: String in ["ConsentBody", "ConsentDetail", "ConsentLink"]:
+		var text: Label = dialog.find_child(text_name, true, false) as Label
+		if text == null or (text.is_visible_in_tree() and text.size.y + 0.5 < text.get_combined_minimum_size().y):
+			whole = false
+	var tall: bool = not (dialog.get(&"buttons") as Array).is_empty()
+	for button: Button in dialog.get(&"buttons"):
 		if button == null or button.size.y < 44.0 or not view.grow(0.5).encloses(button.get_global_rect()) \
 				or not panel.get_global_rect().grow(0.5).encloses(button.get_global_rect()):
 			tall = false
@@ -1515,6 +1539,14 @@ func _test_consent() -> void:
 	_section("play data question (spec 15.21)")
 	await _navigate(&"title")
 	_check(_find("PlayDataConsent") == null, "off the web the title asks nothing")
+	# The requests are recorded and the queue is a scratch file: nothing goes out.
+	var telemetry: PlayTelemetry = _main.get_node_or_null("PlayTelemetry") as PlayTelemetry
+	var recorder := TelemetryRecorder.new()
+	var real_queue: String = telemetry.queue_path if telemetry != null else ""
+	if telemetry != null:
+		telemetry.use_platform(recorder)
+		telemetry.queue_path = "user://test_shell_smoke_queue.json"
+		_remove_scratch_queue(telemetry)
 	PlayTelemetry.web_override = 1
 	_settings.call(&"set_share_play_data", &"off")
 	_settings.call(&"set_play_data_asked", false)
@@ -1524,6 +1556,10 @@ func _test_consent() -> void:
 	_check(dialog != null, "the web version asks on the title")
 	if dialog == null:
 		PlayTelemetry.web_override = -1
+		_reset_play_data()
+		_remove_scratch_queue(telemetry)
+		if telemetry != null:
+			telemetry.queue_path = real_queue
 		return
 	_check((dialog.find_child("ConsentTitle", true, false) as Label).text == "Help test Equilibrium?", "the question names the game")
 	_check(_focus_name() == "CountsOnlyButton", "the focus starts on Level counts only, the least data (%s)" % _focus_name())
@@ -1570,18 +1606,9 @@ func _test_consent() -> void:
 	_check(_focus_name() == "ShareResultsButton", "Shift+Tab walks back (%s)" % _focus_name())
 	(dialog.find_child("CountsOnlyButton", true, false) as Button).grab_focus()
 
-	for frame: Vector2i in [Vector2i(1280, 720), Vector2i(960, 540)]:
-		root.size = frame
-		for scale: float in [1.0, 2.0]:
-			for hc: bool in [false, true]:
-				_set_setting(&"font_scale", &"font_scale", scale)
-				_set_setting(&"high_contrast_mode", &"high_contrast", hc)
-				await _frames(4)
-				_consent_fits(dialog, root.get_visible_rect(), "%dx%d font %.1f%s" % [frame.x, frame.y, scale, " high contrast" if hc else ""])
-	_set_setting(&"font_scale", &"font_scale", 1.0)
-	_set_setting(&"high_contrast_mode", &"high_contrast", false)
-	root.size = Vector2i(1280, 720)
-	await _frames(3)
+	await _check_consent_fits(dialog, "the choices")
+	_check(not bool(dialog.call(&"body_scrolls")), "at 1280x720 the choices' text does not scroll")
+	(dialog.find_child("CountsOnlyButton", true, false) as Button).grab_focus()
 
 	await _tap(&"ui_cancel")
 	await _frames(2)
@@ -1592,20 +1619,55 @@ func _test_consent() -> void:
 	await _frames(2)
 	_check(_find("PlayDataConsent") == null, "it is not asked again")
 
-	_settings.call(&"set_play_data_asked", false)
+	# Share results only asks the age first (spec 15.28, 4.4).
+	_reset_play_data()
 	await _navigate(&"title")
 	await _frames(2)
 	dialog = _find("PlayDataConsent") as Control
 	(dialog.find_child("ShareResultsButton", true, false) as Button).emit_signal(&"pressed")
 	await _frames(2)
-	_check(_settings.get(&"share_play_data") == &"anonymous" and bool(_settings.get(&"play_data_asked")), "Share results only stores Results only")
+	_check(_find("PlayDataConsent") == dialog and StringName(dialog.call(&"view")) == &"age", "Share results only with no age answer asks the age on the same card")
+	_check((dialog.find_child("ConsentTitle", true, false) as Label).text == "Are you 16 or older?", "the card asks Are you 16 or older?")
+	_check(_focus_name() == "AgeNoButton", "the focus is on No (%s)" % _focus_name())
+	_check(_last_announcement() == "Are you 16 or older? Two choices: Yes, No.", "the age question is announced (%s)" % _last_announcement())
+	_check(_settings.get(&"share_play_data") == &"off" and not bool(_settings.get(&"play_data_asked")), "nothing is stored before the answer")
+	await _tap(&"ui_left")
+	_check(_focus_name() == "AgeYesButton", "Left reaches Yes (%s)" % _focus_name())
+	await _check_consent_fits(dialog, "the age card")
+	(dialog.find_child("AgeYesButton", true, false) as Button).emit_signal(&"pressed")
+	await _frames(2)
+	_check(_settings.get(&"share_play_data") == &"anonymous" and bool(_settings.get(&"play_data_asked")) and int(_settings.get(&"play_data_age_ok")) == 1,
+		"Yes stores the age and then Results only")
+	_check(int(_settings.get(&"play_data_terms")) == 2 and int(_settings.get(&"play_data_terms_seen")) == 2, "the answer stores the terms 2")
 	_check(_find("PlayDataConsent") == null and _focus_name() == "PlayButton", "the answer closes it and Play has the focus")
 	play = _find("PlayButton") as Button
 	_check(play != null and not play.disabled and play.focus_mode == Control.FOCUS_ALL, "the menu works again after the answer")
 
+	# No (Escape): the three choices again, the two that send attempts disabled.
+	_reset_play_data()
+	await _navigate(&"title")
+	await _frames(2)
+	dialog = _find("PlayDataConsent") as Control
+	(dialog.find_child("ShareDetailedButton", true, false) as Button).emit_signal(&"pressed")
+	await _frames(2)
+	await _tap(&"ui_cancel")
+	await _frames(2)
+	_check(_find("PlayDataConsent") == dialog and StringName(dialog.call(&"view")) == &"choices", "Escape on the age question is No, and the three choices come back")
+	_check(int(_settings.get(&"play_data_age_ok")) == 0 and _settings.get(&"share_play_data") == &"off" and not bool(_settings.get(&"play_data_asked")),
+		"No is stored; no level yet")
+	var shut: bool = true
+	for button_name: String in ["ShareResultsButton", "ShareDetailedButton"]:
+		var button: Button = dialog.find_child(button_name, true, false) as Button
+		if button == null or not button.disabled or button.tooltip_text != "For players aged 16 and over" or button.accessibility_description != "For players aged 16 and over":
+			shut = false
+	_check(shut, "Results only and Detailed are disabled, and say they are for players aged 16 and over")
+	_check(_focus_name() == "CountsOnlyButton", "the focus is on Level counts only (%s)" % _focus_name())
+	await _tap(&"ui_accept")
+	await _frames(2)
+	_check(_find("PlayDataConsent") == null and _settings.get(&"share_play_data") == &"counts", "Level counts only is still open to a No")
+
 	# Confirm pressed by habit right after the question opens sends nothing.
-	_settings.call(&"set_share_play_data", &"off")
-	_settings.call(&"set_play_data_asked", false)
+	_reset_play_data()
 	await _navigate(&"title")
 	await _frames(2)
 	_check(_find("PlayDataConsent") != null, "asked again")
@@ -1613,7 +1675,7 @@ func _test_consent() -> void:
 	await _frames(2)
 	_check(_find("PlayDataConsent") == null and _settings.get(&"share_play_data") == &"counts" and bool(_settings.get(&"play_data_asked")),
 		"Confirm at once answers Level counts only (%s)" % str(_settings.get(&"share_play_data")))
-	_settings.call(&"set_play_data_asked", false)
+	_reset_play_data()
 	await _navigate(&"title")
 	await _frames(2)
 	await _tap(&"ui_right")
@@ -1621,10 +1683,141 @@ func _test_consent() -> void:
 	_check(_focus_name() == "ShareDetailedButton", "Right twice reaches Share detailed play (%s)" % _focus_name())
 	await _tap(&"ui_accept")
 	await _frames(2)
-	_check(_settings.get(&"share_play_data") == &"detailed", "Confirm on the focused answer stores it (%s)" % str(_settings.get(&"share_play_data")))
+	_check(_focus_name() == "AgeNoButton", "Confirm on it asks the age, focus on No (%s)" % _focus_name())
+	await _tap(&"ui_left")
+	await _tap(&"ui_accept")
+	await _frames(2)
+	_check(_settings.get(&"share_play_data") == &"detailed", "Yes then stores the focused answer (%s)" % str(_settings.get(&"share_play_data")))
+	_check(_find("PlayDataConsent") == null, "no second card after a fresh Detailed")
+
+	# A stored Results only with no age answer: the title asks the age alone.
+	_reset_play_data()
+	_settings.set(&"share_play_data", &"anonymous")
+	_settings.set(&"play_data_asked", true)
+	_settings.set(&"play_data_terms", 2)
+	await _navigate(&"title")
+	await _frames(2)
+	dialog = _find("PlayDataConsent") as Control
+	_check(dialog != null and StringName(dialog.call(&"view")) == &"age" and _focus_name() == "AgeNoButton",
+		"Results only with no age answer opens on the age question, focus on No (%s)" % _focus_name())
+	play = _find("PlayButton") as Button
+	_check(play != null and play.disabled, "the menu waits for the answer")
+	await _tap(&"ui_cancel")
+	await _frames(2)
+	_check(_find("PlayDataConsent") == null and _settings.get(&"share_play_data") == &"counts" and int(_settings.get(&"play_data_age_ok")) == 0,
+		"No moves the player to Level counts only")
+	_check(_last_announcement() == "Play data: Level counts only. What this browser sent before is being deleted.",
+		"the card says the new level and that what was sent is being deleted (%s)" % _last_announcement())
+	_check(_focus_name() == "PlayButton", "then Play has the focus (%s)" % _focus_name())
+	_answer_deletes(recorder)
+
+	# A stored Detailed under terms 1: the age, then the terms card.
+	_reset_play_data()
+	_settings.set(&"share_play_data", &"detailed")
+	_settings.set(&"play_data_asked", true)
+	_settings.set(&"play_data_terms", 1)
+	await _navigate(&"title")
+	await _frames(2)
+	dialog = _find("PlayDataConsent") as Control
+	_check(dialog != null and StringName(dialog.call(&"view")) == &"age", "Detailed under terms 1 asks the age first")
+	var early: PackedStringArray = PackedStringArray()
+	for request: Array in recorder.requests:
+		if str(request[2]) == PlayTelemetry.PATH_ATTEMPTS or str(request[2]) == PlayTelemetry.PATH_LINK:
+			early.append(str(request[2]))
+	_check(early.is_empty(), "a Detailed player with no age answer: no attempt and no link request while the title asks (%s)" % str(early))
+	(dialog.find_child("AgeYesButton", true, false) as Button).emit_signal(&"pressed")
+	await _frames(3)
+	dialog = _find("PlayDataConsent") as Control
+	_check(dialog != null and StringName(dialog.call(&"view")) == &"terms", "then the terms card")
+	if dialog != null:
+		_check((dialog.find_child("ConsentTitle", true, false) as Label).text == "New in Detailed", "the terms card says what is new")
+		_check(_focus_name() == "KeepButton", "the focus is on Keep what I share now (%s)" % _focus_name())
+		var detail: Label = dialog.find_child("ConsentDetail", true, false) as Label
+		_check(detail != null and detail.visible and detail.text.contains("each replay you skip") and detail.text.contains("show or hide your mistakes"),
+			"the terms card shows the whole Detailed text")
+		var link: Label = dialog.find_child("ConsentLink", true, false) as Label
+		_check(link != null and link.visible and link.text == "Full details: equilibrium.solorpunk.com/#privacy", "and the privacy link last")
+		_check(_last_announcement().begins_with("New in Detailed New in Detailed:") and _last_announcement().ends_with("Two choices: Share everything, with the new data, Keep what I share now."),
+			"the terms card is announced whole")
+		await _check_consent_fits(dialog, "the terms card")
+		await _tap(&"ui_cancel")
+		await _frames(2)
+	_check(_find("PlayDataConsent") == null and int(_settings.get(&"play_data_terms")) == 1 and int(_settings.get(&"play_data_terms_seen")) == 2,
+		"Escape is Keep: the terms stay at 1, and the question was answered")
+	await _navigate(&"title")
+	await _frames(2)
+	_check(_find("PlayDataConsent") == null, "Keep is final: not asked again")
+	_settings.set(&"play_data_terms_seen", 0)
+	await _navigate(&"title")
+	await _frames(2)
+	dialog = _find("PlayDataConsent") as Control
+	_check(dialog != null and StringName(dialog.call(&"view")) == &"terms", "with an age Yes only the terms card is asked")
+	if dialog != null:
+		(dialog.find_child("ShareNewButton", true, false) as Button).emit_signal(&"pressed")
+		await _frames(2)
+	_check(int(_settings.get(&"play_data_terms")) == 2 and _settings.get(&"share_play_data") == &"detailed", "Share everything stores the terms 2")
+	_check(_find("PlayDataConsent") == null and _focus_name() == "PlayButton", "and the title is free again")
+
+	var attempts: int = 0
+	for request: Array in recorder.requests:
+		if str(request[2]) == PlayTelemetry.PATH_ATTEMPTS:
+			attempts += 1
+	_check(attempts == 0, "no attempt went out while the questions were asked (%s)" % str(recorder.requests))
+	_answer_deletes(recorder)
 	PlayTelemetry.web_override = -1
-	_settings.call(&"set_share_play_data", &"off")
-	_settings.call(&"set_play_data_asked", false)
+	_reset_play_data()
+	_remove_scratch_queue(telemetry)
+	# The recorder stays: nothing can go out for the rest of the run.
+	if telemetry != null:
+		telemetry.queue_path = real_queue
+
+
+## Every play data setting back to a new file's (the age has no setter back to
+## unknown).
+func _reset_play_data() -> void:
+	_settings.set(&"share_play_data", &"off")
+	_settings.set(&"play_data_asked", false)
+	_settings.set(&"play_data_age_ok", -1)
+	_settings.set(&"play_data_terms", 0)
+	_settings.set(&"play_data_terms_seen", 0)
+
+
+## Answers the recorded DELETE requests, as the server would.
+func _answer_deletes(recorder: TelemetryRecorder) -> void:
+	for request: Array in recorder.requests:
+		if str(request[1]) == "DELETE" and not request.has(&"answered"):
+			recorder.on_done.call(int(request[0]), 204)
+			request.append(&"answered")
+
+
+func _remove_scratch_queue(telemetry: PlayTelemetry) -> void:
+	if telemetry == null or telemetry.queue_path == PlayTelemetry.QUEUE_PATH:
+		return
+	if FileAccess.file_exists(telemetry.queue_path):
+		DirAccess.remove_absolute(telemetry.queue_path)
+	var events: String = telemetry.events_path()
+	if DirAccess.dir_exists_absolute(events):
+		for file: String in DirAccess.get_files_at(events):
+			DirAccess.remove_absolute(events.path_join(file))
+		DirAccess.remove_absolute(events)
+
+
+## The card fits 1280x720 and 960x540 at font scales 1.0 and 2.0 (in both
+## contrast modes at 960x540, font 2.0); back to 1280x720, font 1.0 after.
+func _check_consent_fits(dialog: Control, what: String) -> void:
+	for frame: Vector2i in [Vector2i(1280, 720), Vector2i(960, 540)]:
+		root.size = frame
+		for scale: float in [1.0, 2.0]:
+			for hc: bool in [false, true]:
+				_set_setting(&"font_scale", &"font_scale", scale)
+				_set_setting(&"high_contrast_mode", &"high_contrast", hc)
+				await _frames(4)
+				_consent_fits(dialog, root.get_visible_rect(), "%s %dx%d font %.1f%s%s" % [what, frame.x, frame.y, scale, " high contrast" if hc else "",
+					", its text scrolls" if bool(dialog.call(&"body_scrolls")) else ""])
+	_set_setting(&"font_scale", &"font_scale", 1.0)
+	_set_setting(&"high_contrast_mode", &"high_contrast", false)
+	root.size = Vector2i(1280, 720)
+	await _frames(3)
 
 
 func _test_game_board() -> void:

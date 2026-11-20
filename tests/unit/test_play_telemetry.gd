@@ -101,11 +101,15 @@ func _clock() -> int:
 
 ## A sender with a recorder, on `settings` (sharing `share`). The player
 ## answered "Yes" to the age question first (Task 8: nothing goes out under a
-## number before that), unless `age_yes` is false.
+## number before that), unless `age_yes` is false: the level is then one
+## stored before the age question existed (Task 9: the setter refuses Results
+## only and Detailed without a "Yes").
 func _telemetry(settings: SettingsScript, share: StringName = PlayReport.DETAIL_DETAILED, age_yes: bool = true) -> PlayTelemetry:
 	if age_yes:
 		settings.set_play_data_age_ok(true)
-	settings.set_share_play_data(share)
+		settings.set_share_play_data(share)
+	else:
+		settings.share_play_data = share
 	var telemetry: PlayTelemetry = PlayTelemetry.new()
 	telemetry.settings = settings
 	telemetry.queue_path = QUEUE_PATH
@@ -615,6 +619,7 @@ func test_settings_play_data_defaults_and_round_trip() -> void:
 	var id: String = settings.get_tester_id()
 	assert_true(PlayReport.is_uuid(id))
 	assert_eq(settings.get_tester_id(), id, "kept")
+	settings.set_play_data_age_ok(true)
 	settings.set_share_play_data(&"anonymous")
 	settings.set_play_data_asked(true)
 	settings.flush()
@@ -1044,7 +1049,8 @@ func _launched(settings: SettingsScript, token: String = "") -> PlayTelemetry:
 
 func test_nothing_goes_out_while_the_age_is_unknown() -> void:
 	var settings: SettingsScript = _settings()
-	settings.set_share_play_data(PlayReport.DETAIL_DETAILED)
+	# Stored before the age question existed (the setter now refuses it).
+	settings.share_play_data = PlayReport.DETAIL_DETAILED
 	settings.set_play_data_terms(PlayReport.TERMS_VERSION)
 	_write_queue(settings.get_tester_id(), 2)
 	var telemetry: PlayTelemetry = _launched(settings, "t".repeat(32))

@@ -79,6 +79,7 @@ func test_terms_round_trip() -> void:
 
 func test_untouched_terms_are_not_written() -> void:
 	var settings: SettingsScript = _settings()
+	settings.set_play_data_age_ok(true)
 	settings.set_share_play_data(&"anonymous")
 	settings.flush()
 	var config := ConfigFile.new()
@@ -122,7 +123,7 @@ func test_terms_seen_and_age_round_trip() -> void:
 
 func test_age_unknown_writes_no_key() -> void:
 	var settings: SettingsScript = _settings()
-	settings.set_share_play_data(&"detailed")
+	settings.set_share_play_data(&"counts")
 	settings.flush()
 	var config := ConfigFile.new()
 	config.load(SETTINGS_PATH)
@@ -149,7 +150,8 @@ func test_age_no_moves_a_results_or_detailed_player_to_counts() -> void:
 	for level: StringName in [&"anonymous", &"detailed"]:
 		_delete_file()
 		var settings: SettingsScript = _settings()
-		settings.set_share_play_data(level)
+		# A level stored before the age question existed.
+		settings.share_play_data = level
 		var seen: Array = []
 		settings.setting_changed.connect(func(key: StringName, value: Variant) -> void: seen.append([key, value]))
 		settings.set_play_data_age_ok(false)
@@ -168,9 +170,10 @@ func test_mode_to_ask() -> void:
 	var settings: SettingsScript = _settings()
 	assert_eq(PlayDataConsent.mode_to_ask(settings), PlayDataConsent.MODE_CHOICES, "never asked -> the three choices")
 	settings.set_play_data_asked(true)
-	settings.set_share_play_data(&"anonymous")
+	# Levels stored before the age question existed.
+	settings.share_play_data = &"anonymous"
 	assert_eq(PlayDataConsent.mode_to_ask(settings), PlayDataConsent.MODE_AGE, "results only, age unknown -> the age")
-	settings.set_share_play_data(&"detailed")
+	settings.share_play_data = &"detailed"
 	assert_eq(PlayDataConsent.mode_to_ask(settings), PlayDataConsent.MODE_AGE, "detailed, age unknown -> the age")
 	settings.set_play_data_age_ok(true)
 	settings.set_play_data_terms(1)
@@ -192,8 +195,8 @@ func test_keep_is_not_asked_again() -> void:
 	PlayTelemetry.web_override = 1
 	var settings: SettingsScript = _settings()
 	settings.set_play_data_asked(true)
-	settings.set_share_play_data(&"detailed")
 	settings.set_play_data_age_ok(true)
+	settings.set_share_play_data(&"detailed")
 	settings.set_play_data_terms(1)
 	settings.set_play_data_terms_seen(2)
 	assert_eq(PlayDataConsent.mode_to_ask(settings), PlayDataConsent.MODE_NONE, "Keep what I share now is final")
@@ -201,3 +204,23 @@ func test_keep_is_not_asked_again() -> void:
 	settings.load_from_disk()
 	assert_eq(PlayDataConsent.mode_to_ask(settings), PlayDataConsent.MODE_NONE, "also after a new launch")
 	PlayTelemetry.web_override = -1
+
+
+# --- the age rule (spec 15.28, 4.4; plan Task 9) --------------------------------
+
+func test_results_and_detailed_need_age_yes() -> void:
+	var settings: SettingsScript = _settings()
+	for level: StringName in [&"anonymous", &"detailed"]:
+		settings.set_share_play_data(level)
+		assert_eq(settings.share_play_data, &"off", "%s is refused while the age is unknown" % level)
+	settings.set_play_data_age_ok(false)
+	for level: StringName in [&"anonymous", &"detailed"]:
+		settings.set_share_play_data(level)
+		assert_eq(settings.share_play_data, &"off", "%s is refused after a no" % level)
+	for level: StringName in [&"counts", &"off"]:
+		settings.set_share_play_data(level)
+		assert_eq(settings.share_play_data, level, "%s never needs an answer" % level)
+	settings.set_play_data_age_ok(true)
+	for level: StringName in [&"anonymous", &"detailed"]:
+		settings.set_share_play_data(level)
+		assert_eq(settings.share_play_data, level, "%s is stored after a yes" % level)

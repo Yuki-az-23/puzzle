@@ -7,12 +7,16 @@ extends Control
 ## builds only. On Safari (web) a note recommends another browser; it never
 ## blocks the game and can be dismissed.
 ##
-## PLAY DATA (spec 15.21): on the web version, the first time the title shows
-## while SettingsManager.play_data_asked is false, the question "Help test
-## ...?" (src/ui/play_data_consent.gd) opens over the menu and takes the
-## focus. show_consent() opens it at any time (tests, screenshots);
-## consent_dialog() returns it while it is open. Escape / back answers
-## "Level counts only" (handle_back()). While it is open the menu buttons under it
+## PLAY DATA (spec 15.21, 15.28 4.4): on the web version, while
+## PlayDataConsent.mode_to_ask() names a question (never asked: "Help test
+## ...?"; then the 16-and-over question, then the new Detailed terms), the
+## card (src/ui/play_data_consent.gd) opens over the menu and takes the
+## focus. After an answer the title asks mode_to_ask() again and opens the
+## next card when there is one (age first, then terms). show_consent(mode)
+## opens a card at any time (tests, screenshots; MODE_NONE: the question
+## mode_to_ask() names, else the choices); consent_dialog() returns it while
+## it is open. Escape / back gives the card's least answer (handle_back(),
+## PlayDataConsent.cancel()). While it is open the menu buttons under it
 ## are disabled and out of the focus chain (menu_blocked()), and their
 ## handlers do nothing: on the web, godot-aria's hidden HTML copy of a
 ## button can still emit `pressed`, so the question stays modal for screen
@@ -96,9 +100,10 @@ extends Control
 ## (_fit_stars_label()), and the fit measures the wrapping texts at their
 ## new width (_needed_height() clears the cached minimum sizes upright).
 ## The play data question survives a flip: reload_params() carries it
-## ({"consent": true}) and setup() opens it again. focus_default() (Main,
-## after a flip) puts the focus on the question's first button while it is
-## open, else on Play.
+## ({"consent": true, "consent_mode": its mode, "consent_age_for": the
+## choice its age question waits for, if any}) and setup() opens it again.
+## focus_default() (Main, after a flip) puts the focus on the question's
+## default button while it is open, else on Play.
 
 const Shell := preload("res://src/main/main.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
@@ -175,6 +180,8 @@ var fit_tier: int = FIT_NORMAL
 var _continue_level: int = 0
 ## The play data question was open when the screen was reopened (setup()).
 var _reopen_consent: bool = false
+var _reopen_mode: StringName = &""
+var _reopen_age_for: StringName = &""
 
 var _drift_pos: PackedVector2Array = PackedVector2Array()
 var _drift_dir: PackedVector2Array = PackedVector2Array()
@@ -203,28 +210,41 @@ func _ready() -> void:
 	Shell.focus_silently(_play_button)
 	Shell.announce(entry_announcement())
 	language_picker.start_first_show()
-	if PlayDataConsent.should_ask() or _reopen_consent:
+	if _reopen_consent:
+		show_consent(_reopen_mode, _reopen_age_for)
+	elif PlayDataConsent.should_ask():
 		show_consent()
 
 
 ## Main calls it before the screen enters the tree: {"consent": true}
-## reopens the play data question (a layout flip while it was open).
+## reopens the play data question (a layout flip while it was open), with
+## "consent_mode" and "consent_age_for" (see PLAY DATA in the header).
 func setup(params: Dictionary) -> void:
 	_reopen_consent = bool(params.get("consent", false))
+	_reopen_mode = StringName(str(params.get("consent_mode", "")))
+	if _reopen_mode not in [PlayDataConsent.MODE_CHOICES, PlayDataConsent.MODE_AGE, PlayDataConsent.MODE_TERMS]:
+		_reopen_mode = PlayDataConsent.MODE_NONE
+	_reopen_age_for = StringName(str(params.get("consent_age_for", "")))
 
 
 ## What Main reopens this screen with (a layout flip, a language change):
 ## the open play data question stays open until it is answered.
 func reload_params() -> Dictionary:
-	return {"consent": true} if consent_dialog() != null else {}
+	var dialog: PlayDataConsent = consent_dialog()
+	if dialog == null:
+		return {}
+	var params: Dictionary = {"consent": true, "consent_mode": String(dialog.mode)}
+	if dialog.age_for != &"":
+		params["consent_age_for"] = String(dialog.age_for)
+	return params
 
 
 ## The default focus (Main, after a layout flip): the play data question's
-## first button while it is open, else Play.
+## default button while it is open, else Play.
 func focus_default() -> void:
 	var dialog: PlayDataConsent = consent_dialog()
 	if dialog != null and not dialog.buttons.is_empty():
-		Shell.focus_silently(dialog.buttons[0])
+		dialog.focus_default()
 	elif _play_button != null:
 		Shell.focus_silently(_play_button)
 
@@ -240,12 +260,16 @@ func entry_announcement() -> String:
 	return text
 
 
-## Opens the play data question over the menu (see PLAY DATA in the header)
-## and returns it; the open one when it is already open.
-func show_consent() -> PlayDataConsent:
+## Opens a play data question over the menu (see PLAY DATA in the header)
+## and returns it; the open one when it is already open. `mode` is one of
+## PlayDataConsent's MODE_ constants (MODE_NONE: the card picks); `age_for`
+## opens the choices card at its age question for that choice.
+func show_consent(mode: StringName = &"", age_for: StringName = &"") -> PlayDataConsent:
 	if consent_dialog() != null:
 		return _consent
 	_consent = PlayDataConsent.new()
+	_consent.mode = mode
+	_consent.age_for = age_for
 	_consent.answered.connect(_on_consent_answered)
 	add_child(_consent)
 	_block_menu(true)
@@ -1045,8 +1069,18 @@ func _on_key_hints_changed() -> void:
 	_fit_compact.call_deferred()
 
 
+## A card was answered: the next question when there is one (age first,
+## then terms), else the menu again with Play focused.
 func _on_consent_answered(_choice: StringName) -> void:
+	# The answered card frees itself; out of the tree now, so the next card
+	# gets the name "PlayDataConsent" (screen readers and tests find it so).
+	if _consent != null and _consent.get_parent() == self:
+		remove_child(_consent)
 	_consent = null
+	var next: StringName = PlayDataConsent.mode_to_ask()
+	if next != PlayDataConsent.MODE_NONE:
+		show_consent(next)
+		return
 	_block_menu(false)
 	Shell.focus_silently(_play_button)
 
