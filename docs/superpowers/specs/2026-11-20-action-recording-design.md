@@ -8,7 +8,11 @@ owner answered section 7 on 2026-11-20. Of the two facts to be supplied, 7.7
 is settled (the database and the API run in the EU, `europe-west4`, the
 Netherlands) and 7.5 in part (the holder is "the Equilibrium playtest
 (solorpunk.com)"; a contact address is still needed, and the site build
-refuses to run until it is filled in). Nothing here is legal advice.
+refuses to run until it is filled in). One more release blocker is open: the
+queue write of 4.2 measured on a phone in a debug web build (`telemetry fill`,
+under 16 ms). Task 7b of the plan was built (a file per queued attempt's
+events; 2.7-3.0 ms per queued attempt on a desktop Mac); the phone run is
+still to be made. Nothing here is legal advice.
 
 Where this document left a choice, the plan's "Decisions made in this plan"
 settled it, and its "Rulings after the owner's answers" changed two things;
@@ -26,7 +30,9 @@ both override the text below where they differ. In short:
   `GameEvents.level_left`; it is not counted in the save and sends no count.
 - "Keep what I share now" is final (`play_data_terms_seen`).
 - **The age answer can be given again** (ruling; 4.4 and decision 6 had it
-  final): after "No", pressing a disabled option in Settings asks once more.
+  final): after "No", the two options in Settings stay enabled (their help
+  says "For players aged 16 and over") and picking one asks once more; on the
+  title's card they are disabled, with that sentence on the card.
   While sharing is Results only or Detailed and the answer is not "Yes",
   nothing is sent, queued or linked under a number; "No" also runs the
   "Delete my play data" path. The question is asked when such a choice is
@@ -311,7 +317,9 @@ events are lost without an error.
   The answer is kept in `settings.cfg` (`play_data_age_ok`) on the device and
   is never sent. With "No", only "Off" and "Level counts only" can be chosen
   (the counts carry no number and cannot describe a person); the two other
-  options are shown disabled with "For players aged 16 and over", and a player
+  options are shown disabled on the title's card with "For players aged 16 and
+  over" on the card (in Settings they stay enabled with that sentence in the
+  row's help, and picking one asks again: the owner's ruling), and a player
   who was at Results only or Detailed is moved to Level counts only, with the
   usual effect (unsent attempts dropped, the link cut). A player under 16
   plays the whole game with nothing collected that could profile them. The

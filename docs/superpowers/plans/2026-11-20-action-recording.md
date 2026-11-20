@@ -925,3 +925,19 @@ These override the text above where they differ.
   `[[DATA HOLDER: contact address]]` stays a placeholder until the owner names
   a mailbox (a role address such as privacy@solorpunk.com is enough). It is
   the one remaining release blocker of this kind.
+- **Status (2026-11-21).** Implemented on branch `action-recording` as build
+  **0.27.0** (0.26.0, which Task 11 names, was taken by Dark Stage). The
+  checkboxes above were not kept up to date. Task 7b was needed and is done:
+  queuing one attempt took 41-44 ms on a desktop Mac with the events in the
+  queue file and 2.7-3.0 ms with them in a file of their own. Still open
+  before release step 3: the holder's contact address, and blocker 5, the
+  queue write measured on a phone in a debug web build (`telemetry fill`,
+  under 16 ms).
+- **Settings after a "No"** (refines the ruling above): a disabled
+  `PopupMenu` item cannot be pressed, so the two items stay enabled, the
+  row's visible help says "For players aged 16 and over", and picking one
+  asks again. On the title's card the two buttons are disabled and the card
+  shows that sentence. Escape on the age question is "No" in both places.
+- **Actions before the yes are not sent.** A board resumed after the player
+  agreed in Settings during a level (Detailed, terms 2, "Yes" to the age
+  question) starts a new log with one `plan`, as in decision 24.
