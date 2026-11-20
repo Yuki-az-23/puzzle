@@ -36,6 +36,16 @@ extends Control
 ##   edits is not read out step by step. configure() starts silently.
 ## Every text is in the active language (I18n, spec 15.22); the names
 ## (Equilibrium, Basis, Overlord) come from Names and stay as they are.
+##
+## THIN (spec 15.25, the HUD's portrait form): `thin = true` draws one row
+## THIN_HEIGHT px tall at font scale 1.0 (taller only when the chaos number
+## needs it): "45%" in the chaos colour, then a single bar (chaos fill from
+## the left over the order track) with the band, the two ticks, the
+## prediction diamond above it and the current value's arrow head under it,
+## and at the end the advice pictogram alone (its words are in the
+## description and the tooltip). The accessible texts, the announcements
+## and the settling are the same as in the full form. drawn_marks() tells
+## what the last draw put on screen (both forms), for tests.
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const Names := preload("res://src/systems/names.gd")
@@ -56,6 +66,9 @@ const BAR: float = 13.0
 const BAR_GAP: float = 4.0
 const COMPACT_BAR: float = 10.0
 const COMPACT_BAR_GAP: float = 3.0
+## The thin form's row height at font scale 1.0 and its bar's thickness.
+const THIN_HEIGHT: float = 24.0
+const THIN_BAR: float = 7.0
 
 var equilibrium_min: float = GameTypes.DEFAULT_EQUILIBRIUM_MIN
 var equilibrium_max: float = GameTypes.DEFAULT_EQUILIBRIUM_MAX
@@ -81,6 +94,15 @@ var _settle_current: float = -1.0
 var _settle_predicted: float = -1.0
 ## advice_inline() as of the last layout.
 var _inline_laid_out: bool = false
+## What the last _draw() put on screen (drawn_marks()).
+var _marks: Dictionary = {}
+## The portrait form (THIN in the header).
+var thin: bool = false:
+	set(value):
+		if thin != value:
+			thin = value
+			apply_theme()
+
 ## The compact form (set by the HUD's compact layout): thinner bars
 ## (COMPACT_BAR px, COMPACT_BAR_GAP apart), the same labels, ticks and marks.
 var compact: bool = false:
@@ -197,6 +219,10 @@ static func advice_text(direction: int) -> String:
 
 ## Re-reads font scale and colours.
 func apply_theme() -> void:
+	if thin:
+		custom_minimum_size = Vector2(120.0, maxf(THIN_HEIGHT, float(ThemePalette.font_size(12)) * 1.4 + 4.0))
+		queue_redraw()
+		return
 	var label_size: int = ThemePalette.font_size(14)
 	var small: int = ThemePalette.font_size(12)
 	var height: float = float(label_size) + float(small) * 1.4 + 52.0 + (_bars_height() - (BAR * 2.0 + BAR_GAP))
@@ -217,7 +243,7 @@ func _bars_height() -> float:
 ## (the widest advice and the widest "next" value are measured, so the
 ## height does not change with the value).
 func advice_inline() -> bool:
-	if not balance_hints or size.x < 20.0:
+	if thin or not balance_hints or size.x < 20.0:
 		return false
 	var face: Font = ThemePalette.font()
 	var small: int = ThemePalette.font_size(12)
@@ -341,9 +367,20 @@ func _update_accessibility() -> void:
 	tooltip_text = I18n.t("%s zone %d to %d. %s") % [Names.EQUILIBRIUM, roundi(equilibrium_min), roundi(equilibrium_max), ends]
 
 
+## What the last draw showed: &"bar", &"marker" and &"diamond" (bools) and
+## &"advice" (the EntropyMood.PUSH_* direction of the advice pictogram, or
+## -99 when none was drawn). Empty before the first draw.
+func drawn_marks() -> Dictionary:
+	return _marks.duplicate()
+
+
 func _draw() -> void:
 	var width: float = size.x
+	_marks = {}
 	if width < 20.0:
+		return
+	if thin:
+		_draw_thin()
 		return
 	var high_contrast: bool = ThemePalette.high_contrast()
 	var label_size: int = ThemePalette.font_size(14)
@@ -404,6 +441,7 @@ func _draw() -> void:
 		var predicted_color: Color = good.lightened(0.2) if predicted_in else text_color
 		ThemePalette.draw_dotted_line(self, Vector2(px, tick_top), Vector2(px, tick_bottom), predicted_color, 1.5, 3.0, 3.0)
 		_draw_diamond(Vector2(px, tick_top - 1.0), 5.5, predicted_color)
+	_marks = {&"bar": true, &"marker": true, &"diamond": has_prediction, &"advice": -99}
 
 	# Marker at the current value.
 	var marker_color: Color = good if (_shown >= equilibrium_min and _shown <= equilibrium_max) else text_color
@@ -449,6 +487,14 @@ func _draw_advice(row_top: float, font_size: int) -> void:
 	var total: float = icon * 1.6 + 6.0 + text_width
 	var left: float = maxf(0.0, (size.x - total) * 0.5)
 	var mid_y: float = row_top + icon * 0.6
+	_draw_advice_icon(left, mid_y, icon, direction, tint)
+	var baseline: float = mid_y + (face.get_ascent(font_size) - face.get_descent(font_size)) * 0.5
+	draw_string(face, Vector2(left + icon * 1.6 + 6.0, baseline), words, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, tint)
+
+
+## The advice pictogram, icon * 1.6 wide from `left`, centred on `mid_y`:
+## an arrow left (more order), an arrow right (more chaos) or "=".
+func _draw_advice_icon(left: float, mid_y: float, icon: float, direction: int, tint: Color) -> void:
 	var shaft_from: Vector2 = Vector2(left, mid_y)
 	var shaft_to: Vector2 = Vector2(left + icon * 1.6, mid_y)
 	var line_width: float = maxf(2.0, icon * 0.14)
@@ -462,8 +508,76 @@ func _draw_advice(row_top: float, font_size: int) -> void:
 		var bar: float = icon * 0.18
 		draw_line(shaft_from + Vector2(icon * 0.2, -bar), shaft_to - Vector2(icon * 0.2, bar), tint, line_width)
 		draw_line(shaft_from + Vector2(icon * 0.2, bar), shaft_to - Vector2(icon * 0.2, -bar), tint, line_width)
-	var baseline: float = mid_y + (face.get_ascent(font_size) - face.get_descent(font_size)) * 0.5
-	draw_string(face, Vector2(shaft_to.x + 6.0, baseline), words, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, tint)
+	_marks[&"advice"] = direction
+
+
+## The thin form (THIN in the header): "45%", the bar, the advice pictogram.
+func _draw_thin() -> void:
+	var width: float = size.x
+	var height: float = size.y
+	var face: Font = ThemePalette.font()
+	var small: int = ThemePalette.font_size(12)
+	var mid: float = height * 0.5
+	var chaos_color: Color = ThemePalette.chaos_color()
+	var order_color: Color = ThemePalette.order_color()
+	var text_color: Color = ThemePalette.text()
+	var good: Color = ThemePalette.good()
+
+	# The chaos number, in a slot as wide as "100%" so the bar never moves.
+	var number_w: float = face.get_string_size(I18n.t_noted("%d%% (a percentage)") % 100, HORIZONTAL_ALIGNMENT_LEFT, -1.0, small).x
+	var baseline: float = mid + (face.get_ascent(small) - face.get_descent(small)) * 0.5
+	draw_string(face, Vector2(0.0, baseline), I18n.t_noted("%d%% (a percentage)") % roundi(_shown), HORIZONTAL_ALIGNMENT_LEFT, -1.0, small, chaos_color.lightened(0.25))
+	var icon: float = float(small)
+	var icon_w: float = icon * 1.6 if balance_hints else 0.0
+	var left: float = number_w + 8.0
+	var right: float = width - (icon_w + 8.0 if balance_hints else 4.0)
+	var bar_w: float = maxf(right - left, 10.0)
+
+	# One bar: order track, chaos fill from the left up to the value.
+	var top: float = mid - THIN_BAR * 0.5 + 1.0
+	var bar: Rect2 = Rect2(left, top, bar_w, THIN_BAR)
+	var meet: float = left + bar_w * _shown / GameTypes.CHAOS_MAX
+	draw_rect(bar, order_color.darkened(0.25), true)
+	if meet - left > 0.5:
+		draw_rect(Rect2(left, top, meet - left, THIN_BAR), chaos_color, true)
+	if ThemePalette.high_contrast():
+		draw_rect(bar, UiStyle.color(&"text.primary"), false, 2.0)
+	var band_left: float = left + bar_w * equilibrium_min / GameTypes.CHAOS_MAX
+	var band_right: float = left + bar_w * equilibrium_max / GameTypes.CHAOS_MAX
+	var band: Rect2 = Rect2(band_left, top - 2.0, band_right - band_left, THIN_BAR + 4.0)
+	draw_rect(band, Color(good.r, good.g, good.b, 0.22), true)
+	draw_rect(band, good, false, 2.0)
+	var tick_top: float = top - 3.0
+	var tick_bottom: float = top + THIN_BAR + 3.0
+	for end: Array in [[overload_threshold, ThemePalette.danger()], [stagnation_threshold, ThemePalette.muted().lightened(0.3)]]:
+		var x: float = left + bar_w * float(end[0]) / GameTypes.CHAOS_MAX
+		draw_line(Vector2(x, tick_top), Vector2(x, tick_bottom), end[1] as Color, 2.0)
+
+	# The prediction: a hollow diamond above the bar.
+	var has_prediction: bool = balance_hints and not is_nan(_predicted)
+	if has_prediction:
+		var px: float = left + bar_w * _predicted / GameTypes.CHAOS_MAX
+		var predicted_in: bool = _predicted >= equilibrium_min and _predicted <= equilibrium_max
+		var radius: float = clampf(tick_top * 0.5, 3.0, 4.5)
+		_draw_diamond(Vector2(px, tick_top - radius + 1.0), radius, good.lightened(0.2) if predicted_in else text_color)
+
+	# The current value: a line through the bar and an arrow head under it.
+	var marker_color: Color = good if (_shown >= equilibrium_min and _shown <= equilibrium_max) else text_color
+	draw_line(Vector2(meet, tick_top), Vector2(meet, tick_bottom), marker_color, 2.0)
+	ThemePalette.draw_arrow_head(self, Vector2(meet, tick_bottom - 1.0), Vector2.UP, 6.0, minf(8.0, height - tick_bottom + 1.0), marker_color)
+	_marks = {&"bar": true, &"marker": true, &"diamond": has_prediction, &"advice": -99}
+
+	if balance_hints:
+		var direction: int = advice()
+		var tint: Color = good
+		if direction == EntropyMood.PUSH_ORDER:
+			tint = order_color.lightened(0.35)
+		elif direction == EntropyMood.PUSH_CHAOS:
+			tint = chaos_color.lightened(0.3)
+		_draw_advice_icon(width - icon_w, mid, icon, direction, tint)
+
+	if has_focus():
+		UiStyle.focus_box(UiStyle.CUT_S).draw(get_canvas_item(), Rect2(Vector2.ZERO, size))
 
 
 func _draw_diamond(center: Vector2, radius: float, tint: Color) -> void:

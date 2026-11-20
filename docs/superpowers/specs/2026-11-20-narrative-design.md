@@ -1,6 +1,6 @@
 # Equilibrium: Story and Narrative Design
 
-Date: 2026-11-20. Status: draft for approval. Becomes spec section **15.25** of
+Date: 2026-11-20. Status: draft for approval. Becomes spec section **15.27** of
 `2026-05-14-operator-matrix-design.md`. Where it disagrees with 15.20 (display
 names) it overrides it; every override is listed in A.13.
 

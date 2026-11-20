@@ -48,10 +48,14 @@ extends RefCounted
 ## rail_row(width, font_scale, view) checks the HUD rail rule of style spec
 ## 4.3 / 5.4: at BASE_VIEW (1280x720) and up the rail is RAIL_BASE (392) wide
 ## at font scale 1.0 and below and grows with the font scale to at most
-## RAIL_MAX (480); a compact window is only held to RAIL_MAX.
+## RAIL_MAX (480); a compact window is only held to RAIL_MAX. An upright
+## view (UiStyle.is_portrait(view, false), the portrait layout) has no rail:
+## the row is short by 0 with the detail "portrait: no rail".
 ##
 ## Pure measuring on an existing tree: it changes nothing, so the unit test
 ## (tests/unit/test_layout_measurer.gd) builds plain Controls with set rects.
+
+const UiStyle := preload("res://src/ui/ui_style.gd")
 
 const SLACK: float = 0.5
 ## The "parent" row ignores overflows up to this many px: containers place
@@ -120,9 +124,13 @@ static func shortfall(minimum: Vector2, size: Vector2) -> float:
 
 ## The rail rule of style spec 4.3 / 5.4 for a rail `width` px wide at
 ## `font_scale` in a `view` sized window: region "rail", short by how far the
-## width is off the allowed range.
+## width is off the allowed range. An upright view has no rail (portrait
+## layout): short by 0, detail "portrait: no rail".
 static func rail_row(width: float, font_scale: float, view: Vector2) -> Dictionary:
 	var row: Dictionary = {"region": "rail", "short_by": 0.0, "detail": ""}
+	if UiStyle.is_portrait(view, false):
+		row["detail"] = "portrait: no rail"
+		return row
 	var low: float = 0.0
 	var high: float = RAIL_MAX
 	var rule: String = "at most %d" % int(RAIL_MAX)

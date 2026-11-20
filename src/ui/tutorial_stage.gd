@@ -10,6 +10,7 @@ extends Control
 ##     stage.show_run(run, true)      # animated
 ##     stage.show_run(run, false)     # the static illustration at once
 ##     stage.show_pointer("Operator tray")   # "point" steps: just a name tag
+##     stage.tight_chip = true        # a shorter name tag (upright, large text)
 ##
 ## ANIMATED: for every pulse of the demo the shown plan actions happen one by
 ## one (a tap ring on the cell, then the operator appears, turns or moves),
@@ -92,6 +93,15 @@ var _taps: Array[Dictionary] = []
 ## until the next thing happens.
 var _action_mark: Dictionary = {}
 var _pointer_y: float = -1.0
+## Name tag height in font-20 text heights: CHIP_LINES, or CHIP_LINES_TIGHT
+## while `tight_chip` is set (a phone held upright at a large font scale,
+## tutorial_player.gd density 3, spec 15.25).
+const CHIP_LINES: float = 2.1
+const CHIP_LINES_TIGHT: float = 1.5
+var tight_chip: bool = false:
+	set(value):
+		tight_chip = value
+		queue_redraw()
 
 # The static illustration (null while the animation runs).
 var _frame: TutorialDemo.Frame = null
@@ -771,12 +781,17 @@ func _draw_label(canvas: Control, at: Vector2, text: String, text_size: int, col
 func _chip_local() -> Rect2:
 	var text_size: int = ThemePalette.font_size(20)
 	var extent: Vector2 = ThemePalette.font().get_string_size(_pointer_title, HORIZONTAL_ALIGNMENT_LEFT, -1.0, text_size)
-	var chip: Vector2 = Vector2(minf(extent.x + 36.0, maxf(60.0, size.x - 8.0)), float(text_size) * 2.1)
+	var chip: Vector2 = Vector2(minf(extent.x + 36.0, maxf(60.0, size.x - 8.0)), float(text_size) * chip_lines())
 	if _pointer_y < 0.0:
 		return Rect2(((size - chip) * 0.5).floor(), chip)
 	var local_y: float = (get_global_transform().affine_inverse() * Vector2(0.0, _pointer_y)).y
 	var top: float = clampf(local_y - chip.y * 0.5, 0.0, maxf(0.0, size.y - chip.y))
 	return Rect2(Vector2(maxf(0.0, size.x - chip.x - 28.0), top).floor(), chip)
+
+
+## The name tag's height in font-20 text heights (see tight_chip).
+func chip_lines() -> float:
+	return CHIP_LINES_TIGHT if tight_chip else CHIP_LINES
 
 
 func _draw() -> void:

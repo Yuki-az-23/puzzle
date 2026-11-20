@@ -37,6 +37,13 @@ extends SceneTree
 ##     HOLD_RING_DELAY, fills linearly under reduced motion, is gone on
 ##     release, after the hold removes the operator, when the finger drifts
 ##     past TAP_SLOP, on an empty cell and outside planning
+##   - a portrait phone (spec 15.25, _test_portrait_touch()): level 23 at
+##     390x664, where a cell is about 31 px. No HUD button shows a keycap;
+##     the touch status line is on screen with none of its lines hidden;
+##     the hold ring (GameBoard.hold_ring_rect()) stays inside its cell;
+##     a move of DRAG_THRESHOLD (20 px) is no drag, a move past it drags
+##     and a drop on an empty cell moves the operator; a hold of
+##     LONG_PRESS_SECONDS (0.5 s) removes it, as in landscape
 ##   - a key press (a real InputEventKey through the root viewport) shows
 ##     the hints again, without reopening the screen, on: the HUD (caps,
 ##     tooltips, tray numbers, rewind key), the title, settings (the
@@ -62,6 +69,7 @@ const TutorialData := preload("res://src/levels/tutorial_data.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const I18n := preload("res://src/systems/i18n.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://test_touch_hints_save.cfg"
@@ -175,6 +183,7 @@ func _run() -> void:
 		await _test_title(where)
 		await _test_settings(where)
 		await _test_result(where)
+	await _test_portrait_touch()
 	await _test_key_press()
 	_finish()
 
@@ -429,6 +438,104 @@ func _test_touch_help(board: Control, hud: Control, where: String) -> void:
 	board.call("_pointer_release", center, false)
 	board.set_process(true)
 	await _frames(2)
+
+
+## The touch help on a portrait phone (see the header): level 23 at 390x664.
+func _test_portrait_touch() -> void:
+	_section("portrait touch 390x664")
+	root.size = Vector2i(390, 664)
+	await _frames(4)
+	var board: Control = await _start_level(23)
+	if not _check(board != null and UiStyle.portrait_form(), "portrait: level 23 opens in the portrait form (%s)" % UiStyle.portrait_form()):
+		await _restore_landscape()
+		return
+	board.call("close_dialog")
+	await _frames(4)
+	var hud: Control = board.get_node_or_null("HUD") as Control
+	if hud == null:
+		hud = board.find_child("HUD", true, false) as Control
+	var cell_px: float = board.get("_cell_size")
+	_check(cell_px >= float(UiStyle.PORTRAIT_MIN_CELL) and cell_px <= 40.0, "portrait: a cell is %.1f px (about 31)" % cell_px)
+	var with_icon: PackedStringArray = PackedStringArray()
+	for button: Button in _keyed_buttons(hud):
+		if button.icon != null:
+			with_icon.append(button.name)
+	_check(with_icon.is_empty(), "portrait: no HUD button shows a keycap %s" % str(with_icon))
+	_check(_tray_drawn_keys(hud.find_child("OperatorTray", true, false) as Control).is_empty(), "portrait: the tray draws no key numbers")
+
+	board.set_process(false)
+	var session: RefCounted = board.get("session")
+	var grid_size: Vector2i = board.get("_grid_size")
+	var cell: Vector2i = Vector2i(-1, -1)
+	var target: Vector2i = Vector2i(-1, -1)
+	for y: int in grid_size.y:
+		for x: int in grid_size.x:
+			var pos: Vector2i = Vector2i(x, y)
+			if session.call("get_operator", pos) != null:
+				continue
+			if cell.x < 0:
+				if bool(board.call("place_operator_at", pos, GameTypes.OpType.ADDER)):
+					cell = pos
+			elif target.x < 0 and absi(pos.x - cell.x) + absi(pos.y - cell.y) >= 2:
+				target = pos
+	if not _check(cell.x >= 0 and target.x >= 0, "portrait: an operator is placed (%s), a cell to move it to (%s)" % [cell, target]):
+		board.set_process(true)
+		await _restore_landscape()
+		return
+	var status: Label = hud.find_child("Status", true, false) as Label
+	board.call("_set_plan_status")
+	await _frames(3)
+	var display: String = (session.call("get_operator", cell) as RefCounted).call("get_display_name")
+	var want: String = I18n.t("%s selected. Tap again to turn, hold to remove, drag to move.") % display
+	var view: Rect2 = root.get_visible_rect()
+	var hidden_lines: int = status.get_line_count() - status.get_visible_line_count() if status != null else -1
+	_check(status != null and status.text == want and status.is_visible_in_tree()
+		and view.grow(0.5).encloses(status.get_global_rect()) and hidden_lines == 0,
+		"portrait: the touch status line is on screen, whole ('%s', %s, %d lines hidden)" % [status.text if status != null else "", str(status.get_global_rect()) if status != null else "", hidden_lines])
+
+	var hold: float = board.get("LONG_PRESS_SECONDS")
+	var delay: float = board.get("HOLD_RING_DELAY")
+	var threshold: float = board.get("DRAG_THRESHOLD")
+	var cell_rect: Rect2 = board.call("_cell_rect", cell)
+	var center: Vector2 = cell_rect.get_center()
+
+	# The ring fits its cell.
+	board.call("_pointer_press", center)
+	board.call("_process", delay * 2.0)
+	var ring: Rect2 = board.call("hold_ring_rect")
+	_check(ring.has_area() and cell_rect.grow(0.01).encloses(ring), "portrait: the hold ring %s stays inside its cell %s" % [str(ring), str(cell_rect)])
+	board.call("_cancel_pointer")
+
+	# A move of exactly DRAG_THRESHOLD is no drag; past it, it drags.
+	var away: Vector2 = ((board.call("_cell_rect", target) as Rect2).get_center() - center).normalized()
+	board.call("_pointer_press", center)
+	board.call("_pointer_move", center + away * threshold)
+	_check(not bool(board.get("_dragging")), "portrait: a move of %.0f px is no drag" % threshold)
+	board.call("_pointer_move", center + away * (threshold + 2.0))
+	_check(bool(board.get("_dragging")), "portrait: a move past %.0f px drags" % threshold)
+	var drop: Vector2 = (board.call("_cell_rect", target) as Rect2).get_center()
+	board.call("_pointer_move", drop)
+	board.call("_pointer_release", drop, false)
+	await _frames(2)
+	_check(session.call("get_operator", cell) == null and session.call("get_operator", target) != null,
+		"portrait: the drop moves the operator from %s to %s" % [cell, target])
+
+	# The full hold removes it.
+	var target_center: Vector2 = drop
+	board.call("_pointer_press", target_center)
+	board.call("_process", delay * 2.0)
+	board.call("_process", hold)
+	_check(session.call("get_operator", target) == null, "portrait: holding %.1f s removes the operator" % hold)
+	board.call("_pointer_release", target_center, false)
+	board.set_process(true)
+	await _frames(2)
+	await _restore_landscape()
+
+
+func _restore_landscape() -> void:
+	root.size = Vector2i(1280, 720)
+	await _frames(4)
+	_check(not UiStyle.portrait_form(), "portrait: back in the landscape form at 1280x720")
 
 
 func _test_title(where: String) -> void:

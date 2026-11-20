@@ -20,9 +20,14 @@ extends SceneTree
 ## per fixed region ("page", "squeeze", "parent", every scroll, "text"), each
 ## "short by N" px. On the board and the tutorial it also checks the HUD rail
 ## width, row "rail" (style spec 4.3 / 5.4, LayoutMeasurer.rail_row(): 392 at
-## font scale 1.0 and below, at most 480).
+## font scale 1.0 and below, at most 480; an upright --size such as 390x664
+## uses the portrait layout, which has no rail: the row is short by 0,
+## "portrait: no rail"). The layout form follows --size
+## (UiStyle.set_portrait_form).
 ## Vertical scrolling is allowed only in the regions spec section 4 / 5.4
-## names (SCROLL_OK; the result's outcome column only above font scale 1.0);
+## names (SCROLL_OK; the result's outcome column only above font scale 1.0;
+## upright, above font scale 1.0, also the splash and title pages and the
+## play data question's text, SCROLL_OK_PORTRAIT_LARGE);
 ## every other region must be short by 0.
 ##
 ## With a rendering display (not --headless) it also saves one PNG per state
@@ -65,6 +70,7 @@ const GameSession := preload("res://src/systems/game_session.gd")
 const AttemptAnalysis := preload("res://src/systems/attempt_analysis.gd")
 const GameTypes := preload("res://src/systems/game_types.gd")
 const KeyHints := preload("res://src/ui/key_hints.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://shots_save.cfg"
@@ -83,13 +89,26 @@ const SCROLL_OK: Dictionary = {
 	&"title": [],
 	&"level_select": ["Scroll"],
 	&"settings": ["Scroll"],
-	&"game": ["InfoScroll"],
-	&"tutorial": ["InfoScroll"],
+	&"game": ["InfoScroll", "InfoStrip"],
+	&"tutorial": ["InfoScroll", "InfoStrip"],
 	&"level_complete": ["SummaryScroll", "Scroll"],
 }
 ## Extra scroll regions allowed above font scale 1.0 (spec 4.4: the outcome
-## column scrolls inside itself only at large scales).
-const SCROLL_OK_LARGE: Dictionary = {&"level_complete": ["OutcomeScroll"]}
+## column scrolls inside itself only at large scales; portrait: the board
+## screen may scroll as one page, GameBoard's PageScroll).
+const SCROLL_OK_LARGE: Dictionary = {
+	&"level_complete": ["OutcomeScroll"],
+	&"game": ["PageScroll"],
+	&"tutorial": ["PageScroll"],
+}
+## Extra scroll regions allowed above font scale 1.0 in the portrait form
+## only (spec 15.25): the splash and the title scroll as one page, and the
+## play data question's text scrolls inside "Body" (its buttons stay on
+## screen). At font scale 1.0 and below none of them may scroll.
+const SCROLL_OK_PORTRAIT_LARGE: Dictionary = {
+	&"splash": ["Scroll"],
+	&"title": ["Scroll", "Body"],
+}
 
 
 var _events: Node = null
@@ -241,6 +260,7 @@ func _run() -> void:
 		print("touch: key hints hidden (KeyHints)")
 
 	root.size = _size
+	UiStyle.set_portrait_form(UiStyle.is_portrait(Vector2(_size), false))
 	await _frames(2)
 	_main = (load(MAIN_SCENE) as PackedScene).instantiate() as Control
 	root.add_child(_main)
@@ -526,9 +546,13 @@ func _shoot(shot: String, kind: StringName) -> void:
 	var allowed: PackedStringArray = PackedStringArray(SCROLL_OK.get(kind, []))
 	if _scale > 1.0 + 0.01:
 		allowed.append_array(PackedStringArray(SCROLL_OK_LARGE.get(kind, [])))
+		if UiStyle.portrait_form():
+			allowed.append_array(PackedStringArray(SCROLL_OK_PORTRAIT_LARGE.get(kind, [])))
 	var view: Rect2 = root.get_visible_rect()
 	var rows: Array[Dictionary] = LayoutMeasurer.measure(screen, view, allowed, _scale)
-	if kind == &"game" or kind == &"tutorial":
+	if (kind == &"game" or kind == &"tutorial") and UiStyle.portrait_form():
+		rows.append(LayoutMeasurer.rail_row(0.0, _scale, view.size))
+	elif kind == &"game" or kind == &"tutorial":
 		var rail: Control = screen.get_node_or_null("HUD/Panel") as Control
 		if rail == null:
 			rows.append({"region": "rail", "short_by": 1.0, "detail": "no HUD/Panel on the board"})

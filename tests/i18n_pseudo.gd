@@ -59,7 +59,7 @@ extends SceneTree
 ## after these are taken out: the display names (Names: Kin, Tide, Echo,
 ## Prism and plurals, Basis, Overlord, Equilibrium, the game title and
 ## subtitle; and Amplitude, Frequency, Resonance, Decay, Emitter(s),
-## Observer(s), Barrier(s), spec 15.25: world headings are translated and
+## Observer(s), Barrier(s), spec 15.27: world headings are translated and
 ## not allowed), key names (KeyBindings.KEY_NAMES, Ctrl, Shift, Tab, Enter,
 ## Space, Esc, F-keys ...), the languages' native names (I18n.NATIVE_NAMES),
 ## single letters (key caps, "C1", "x2"), roman numerals and the units px /
@@ -872,7 +872,7 @@ func _build_matchers() -> void:
 	single.append_array(Names.OPERATORS)
 	single.append_array(Names.OPERATOR_PLURALS)
 	single.append_array([Names.EQUILIBRIUM, Names.BASIS, Names.OVERLORD])
-	# The story names (spec 15.25) are proper names too. World headings are
+	# The story names (spec 15.27) are proper names too. World headings are
 	# translated, so they are not allowed words.
 	single.append_array(Names.PARTICLES)
 	single.append_array([Names.EMITTER, Names.EMITTERS, Names.OBSERVER, Names.OBSERVERS, Names.BARRIER, Names.BARRIERS])

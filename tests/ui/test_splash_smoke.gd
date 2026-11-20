@@ -26,6 +26,14 @@ extends SceneTree
 ##     or taller than the window, no text is under 12 px or cut, and Continue
 ##     is at least 44 px tall; the drawing is beside the text at 1280x720 /
 ##     1.0 and stacks above it on a window taller than wide;
+##   - portrait (spec 15.25; Main flips the form when the window is
+##     resized): at 390x664, 360x560, 430x740 and 768x1024 (laid out at
+##     600x800), at font scales 0.8, 1.0 and 2.0 in both contrast modes, the
+##     same fit checks, with the drawing stacked above the text; a flip
+##     where the note scrolls (above font scale 1.0), Down, Page Down, End,
+##     Up and Home on Continue scroll it and leave the focus there; a flip
+##     from landscape reopens the splash with the focus on Continue
+##     (focus_default()), and a flip back to landscape does too;
 ##   - the drawing uses only its two UiStyle tokens (text.primary,
 ##     surface.panel) and its mask stays inside its square; its scan rows are
 ##     the same on every call (no randomness), stay inside the square, use
@@ -202,6 +210,7 @@ func _run() -> void:
 	await _test_continue_paths()
 	await _test_shown_once()
 	await _test_fit()
+	await _test_portrait()
 	await _test_illustration()
 
 	_section("teardown")
@@ -295,7 +304,7 @@ func _test_normal_start() -> void:
 		if text.contains(CreatorSplash.HEADING) and text.contains(CreatorSplash.LINES[0]) and text.contains(CreatorSplash.SIGNATURE) and text.contains(BlanketIllustration.DESCRIPTION) and text.contains(content_note):
 			spoken = true
 	_check(spoken, "the note, the content note and the drawing's description are announced to screen readers")
-	_check(CreatorSplash.LINES.size() == 4 and CreatorSplash.LINES[3] == content_note, "the content note is the fourth line, word for word (spec 15.25 A.11)")
+	_check(CreatorSplash.LINES.size() == 4 and CreatorSplash.LINES[3] == content_note, "the content note is the fourth line, word for word (spec 15.27 A.11)")
 	var note_label: Label = _find("Line_3") as Label
 	_check(note_label != null and note_label.is_visible_in_tree() and note_label.text == content_note, "the content note is shown")
 	_check(CreatorSplash.spoken_text().contains(content_note), "the content note is announced")
@@ -427,14 +436,83 @@ func _test_fit() -> void:
 	await _set_setting(&"font_scale", 1.0)
 
 
-## The fit checks of one state of the open splash.
-func _check_fit(where: String, view: Rect2, scale: float) -> void:
+## The splash upright (see the header).
+func _test_portrait() -> void:
+	_section("portrait")
+	root.size = Vector2i(1280, 720)
+	_settings.set(&"high_contrast_mode", false)
+	await _set_setting(&"font_scale", 1.0)
+	await _navigate(&"splash")
+	root.size = Vector2i(390, 664)
+	await _frames(4)
+	_check(UiStyle.portrait_form(), "a 390x664 window is the portrait form")
+	_check(_screen_id() == &"splash", "the splash is open after the flip")
+	_check(root.gui_get_focus_owner() == _find("ContinueButton"), "after the flip the focus is on Continue")
+	for frame: Vector2i in [Vector2i(390, 664), Vector2i(360, 560), Vector2i(430, 740), Vector2i(768, 1024)]:
+		root.size = frame
+		await _frames(4)
+		var view: Rect2 = root.get_visible_rect()
+		for hc: bool in [false, true]:
+			for scale: float in [0.8, 1.0, 2.0]:
+				_settings.set(&"high_contrast_mode", hc)
+				_settings.set(&"font_scale", scale)
+				_settings.emit_signal(&"setting_changed", &"high_contrast_mode", hc)
+				_settings.emit_signal(&"setting_changed", &"font_scale", scale)
+				await _frames(2)
+				await _navigate(&"splash")
+				var where: String = "portrait %dx%d (view %dx%d) font %.1f%s" % [frame.x, frame.y, int(view.size.x), int(view.size.y), scale, " high contrast" if hc else ""]
+				_check(UiStyle.portrait_form(), "%s: the portrait form" % where)
+				await _check_fit(where, view, scale, scale > 1.0)
+				_check(bool(_screen().get(&"fit_stacked")), "%s: the drawing is stacked above the text" % where)
+				var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
+				var bar: VScrollBar = scroll.get_v_scroll_bar() if scroll != null else null
+				var overflow: float = (bar.max_value - bar.page) if bar != null else 0.0
+				if scale <= 1.0:
+					_check(overflow <= 0.5, "%s: no scrolling at font scale %.1f (overflow %.0f px)" % [where, scale, overflow])
+				elif overflow > 0.5:
+					await _check_scroll_keys(where, scroll, int(overflow))
+	_settings.set(&"high_contrast_mode", false)
+	await _set_setting(&"font_scale", 1.0)
+	await _navigate(&"splash")
+	root.size = Vector2i(1280, 720)
+	await _frames(4)
+	_check(not UiStyle.portrait_form(), "a 1280x720 window is the landscape form again")
+	_check(_screen_id() == &"splash" and root.gui_get_focus_owner() == _find("ContinueButton"), "after the flip back the focus is on Continue")
+	UiStyle.set_portrait_form(false)
+
+
+## A note that scrolls, by keyboard, with the focus on Continue.
+func _check_scroll_keys(where: String, scroll: ScrollContainer, end: int) -> void:
+	var button: Control = _find("ContinueButton") as Control
+	button.grab_focus()
+	scroll.scroll_vertical = 0
+	await _frames(1)
+	await _tap(&"ui_down")
+	var after_down: int = scroll.scroll_vertical
+	_check(after_down > 0, "%s: Down on Continue scrolls the note (%d)" % [where, after_down])
+	await _tap(&"ui_page_down")
+	_check(scroll.scroll_vertical > after_down or scroll.scroll_vertical == end, "%s: Page Down scrolls further (%d)" % [where, scroll.scroll_vertical])
+	await _tap(&"ui_end")
+	_check(scroll.scroll_vertical == end, "%s: End scrolls to the end (%d of %d)" % [where, scroll.scroll_vertical, end])
+	await _tap(&"ui_up")
+	_check(scroll.scroll_vertical < end, "%s: Up scrolls back" % where)
+	await _tap(&"ui_home")
+	_check(scroll.scroll_vertical == 0, "%s: Home scrolls to the top" % where)
+	_check(button.has_focus() and _screen_id() == &"splash", "%s: the keys leave the focus on Continue" % where)
+
+
+## The fit checks of one state of the open splash. With `may_scroll`
+## (upright above font scale 1.0) the splash's "Scroll" may scroll down, and
+## what is inside it may reach below the window, never past its sides.
+func _check_fit(where: String, view: Rect2, scale: float, may_scroll: bool = false) -> void:
 	var screen: Control = _screen()
 	if screen == null or _screen_id() != &"splash":
 		_check(false, "%s: the splash is open" % where)
 		return
 	var short: PackedStringArray = PackedStringArray()
-	for row: Dictionary in LayoutMeasurer.measure(screen, view, PackedStringArray(), scale):
+	var scroll_ok: PackedStringArray = PackedStringArray(["Scroll"]) if may_scroll else PackedStringArray()
+	var scroll: Control = screen.get_node_or_null("Scroll") as Control
+	for row: Dictionary in LayoutMeasurer.measure(screen, view, scroll_ok, scale):
 		if float(row["short_by"]) > LayoutMeasurer.SLACK:
 			short.append("%s short by %.0f (%s)" % [row["region"], float(row["short_by"]), row["detail"]])
 	_check(short.is_empty(), "%s: every layout region is short by 0 %s" % [where, str(short)])
@@ -446,7 +524,10 @@ func _check_fit(where: String, view: Rect2, scale: float) -> void:
 		if not control.is_visible_in_tree():
 			continue
 		var rect: Rect2 = control.get_global_rect()
-		if rect.size.x > view.size.x + 0.5 or rect.size.y > view.size.y + 0.5 or not view.grow(0.5).encloses(rect):
+		if may_scroll and scroll != null and scroll.is_ancestor_of(control):
+			if rect.position.x < view.position.x - 0.5 or rect.end.x > view.end.x + 0.5:
+				outside.append(String(control.name))
+		elif rect.size.x > view.size.x + 0.5 or rect.size.y > view.size.y + 0.5 or not view.grow(0.5).encloses(rect):
 			outside.append(String(control.name))
 		if control is Label:
 			var label: Label = control as Label

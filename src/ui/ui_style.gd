@@ -49,13 +49,20 @@ extends RefCounted
 ##                  section titles (style spec 4.3 item 5); the "section"
 ##                  type step is the size of the small mono headings that
 ##                  widgets draw themselves (the wave readout's "NEXT WAVE").
-##   Compact layout content_base_size(window_px, screen_scale) is the logical
+##   Compact layout content_base_size(window_px, screen_scale, portrait) is the logical
 ##                  size Main gives the window (measured in points, so HiDPI
 ##                  screens behave like any other); is_compact(view) is true below 1280x720 (down
-##                  to COMPACT_MIN_WIDTH x COMPACT_MIN_HEIGHT, spec 15.16);
+##                  to COMPACT_MIN_WIDTH x COMPACT_MIN_HEIGHT, spec 15.16, and
+##                  always upright);
 ##                  compact_or(view, normal, compact) picks a gap by layout;
 ##                  the COMPACT_* constants are the compact rail, gaps, board
 ##                  margin and primary button height (never below SIZE_TARGET).
+##   Portrait       (spec 15.25) is_portrait(view, was_portrait) is the form
+##                  with hysteresis (PORTRAIT_ENTER_RATIO); portrait_form() /
+##                  set_portrait_form() the form Main uses now (a static flag,
+##                  false by default; screens that build another tree upright
+##                  ask it); the PORTRAIT_* constants are the base size range
+##                  and the smallest board cell upright.
 ##   Motion         motion(sec) is 0 under reduced motion; glow_level(t) is the
 ##                  slow breathing of lit chrome (one cycle per half music
 ##                  phrase, never a flash; constant under reduced motion);
@@ -317,6 +324,18 @@ const COMPACT_RAIL_PAD: float = 10.0
 const COMPACT_RAIL_PAD_Y: float = 8.0
 const COMPACT_GAP: int = SPACE_1
 const COMPACT_EDGE: float = 4.0
+## Portrait layout (spec 15.25): a window whose height is at least
+## PORTRAIT_ENTER_RATIO times its width enters the portrait form; it returns
+## to landscape when its width is at least its height, and in between it
+## keeps the form it has (is_portrait()). The portrait base is the window's
+## own size in points while it is 360-600 wide and at least 560 high
+## (PORTRAIT_MIN, PORTRAIT_MAX_WIDTH); smaller windows are scaled down,
+## wider ones scaled up from a 600-wide base. PORTRAIT_MIN_CELL is the
+## smallest board cell upright.
+const PORTRAIT_ENTER_RATIO: float = 1.15
+const PORTRAIT_MIN: Vector2 = Vector2(360, 560)
+const PORTRAIT_MAX_WIDTH: float = 600.0
+const PORTRAIT_MIN_CELL: float = 24.0
 ## Narrowest compact rail: the four rail buttons fit one row, Rotate, Remove
 ## and the mistakes toggle fit the edit row, and the compact timer fits
 ## beside the Skip key; a 12 x 12 grid keeps 44 px cells beside it at
@@ -441,6 +460,9 @@ const LABEL_VARIATIONS: Dictionary = {
 	&"LabelStep": [&"numeric", &"text.primary"],
 }
 
+## The layout form Main uses now (spec 15.25): true upright. Main sets it
+## (set_portrait_form()); tests that set it put it back to false.
+static var _portrait_form: bool = false
 static var _fonts: Dictionary = {}
 static var _font_files: Dictionary = {}
 static var _theme: Theme = null
@@ -647,18 +669,63 @@ static func text_px(base: int) -> int:
 ## `window_px` device pixels on a screen of `screen_scale` device pixels per
 ## point (DisplayServer.screen_get_scale(): 2 on a Retina Mac, the
 ## devicePixelRatio on the web, 1 elsewhere). The window is measured in
-## points / CSS px: the window itself at scale 1 between 960x540 and 1280x720
-## (keeping the 16:9 base), 1280x720 above that (scaled up), and 960x540
-## below it (scaled down). Pure.
-static func content_base_size(window_px: Vector2, screen_scale: float = 1.0) -> Vector2i:
+## points / CSS px. Landscape: the window itself at scale 1 between 960x540
+## and 1280x720 (keeping the 16:9 base), 1280x720 above that (scaled up),
+## and 960x540 below it (scaled down). `portrait` (spec 15.25): the window
+## itself at scale 1 while it is 360-600 points wide and at least 560 high;
+## narrower or shorter, scaled down uniformly to at least 360x560 (the
+## window's aspect kept); wider than 600, scaled up from a 600-wide base.
+## Pure.
+static func content_base_size(window_px: Vector2, screen_scale: float = 1.0, portrait: bool = false) -> Vector2i:
 	var points: Vector2 = window_px / maxf(1.0, screen_scale)
+	if portrait:
+		return _portrait_base(points)
 	var fit: float = minf(points.x / BASE_WIDTH, points.y / BASE_HEIGHT)
 	var s: float = clampf(fit, COMPACT_MIN_HEIGHT / BASE_HEIGHT, 1.0)
 	return Vector2i(roundi(BASE_WIDTH * s), roundi(BASE_HEIGHT * s))
 
 
+## The portrait base for a window of `points` (see content_base_size()).
+static func _portrait_base(points: Vector2) -> Vector2i:
+	var w: float = maxf(1.0, points.x)
+	var h: float = maxf(1.0, points.y)
+	# Logical px per point: 1 inside the range; below the floor the window
+	# is drawn smaller (k > 1), above 600 wide larger (k < 1).
+	var k: float = 1.0
+	if w > PORTRAIT_MAX_WIDTH:
+		k = PORTRAIT_MAX_WIDTH / w
+	k = maxf(k, maxf(PORTRAIT_MIN.x / w, PORTRAIT_MIN.y / h))
+	return Vector2i(roundi(w * k), roundi(h * k))
+
+
+## True when a window of `view` points is in the portrait form, given the
+## form it is in now (`was_portrait`): it enters portrait when its height is
+## at least PORTRAIT_ENTER_RATIO times its width, leaves it when its width
+## is at least its height, and keeps its form in between, so a near-square
+## window or Safari's sliding toolbar cannot flip it back and forth. Pure.
+static func is_portrait(view: Vector2, was_portrait: bool) -> bool:
+	if view.x <= 0.0 or view.y <= 0.0:
+		return was_portrait
+	if was_portrait:
+		return view.x < view.y
+	return view.y >= view.x * PORTRAIT_ENTER_RATIO
+
+
+## The layout form Main uses now: true upright (spec 15.25). Screens that
+## build a different tree upright ask this.
+static func portrait_form() -> bool:
+	return _portrait_form
+
+
+## Sets the layout form (Main, when the window flips; tests, which put it
+## back to false).
+static func set_portrait_form(on: bool) -> void:
+	_portrait_form = on
+
+
 ## True when a screen of logical size `view` is smaller than the 1280x720
-## design size in either direction: it then uses the compact layout. Pure.
+## design size in either direction: it then uses the compact layout (always
+## upright, where the view is at most 600 wide). Pure.
 static func is_compact(view: Vector2) -> bool:
 	return view.x < BASE_WIDTH - 0.5 or view.y < BASE_HEIGHT - 0.5
 

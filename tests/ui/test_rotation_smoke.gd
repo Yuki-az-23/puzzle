@@ -1,0 +1,669 @@
+extends SceneTree
+## Headless smoke test of turning the phone (spec 15.25) through the real
+## Main (res://src/main/main.tscn) and its autoloads.
+##
+##   godot --headless --path . --script res://tests/ui/test_rotation_smoke.gd
+##
+## The window is turned the way a browser turns it: the test sets the root
+## window's size (1280x720 landscape, 390x664 upright) and Main's
+## _fit_window() (on size_changed) decides the form, re-fits the base and,
+## on a flip, reopens the screen. The test never calls
+## UiStyle.set_portrait_form() itself. Time moves only with the board's
+## _process(delta), WavePacer.step() and RewindControl.step(), driven by
+## hand; nothing waits on real time.
+##
+## Covers:
+##   - level 10 mid wave 2 (one wave played, wave 2's operators placed, the
+##     planning timer at 12.5 s, mistake markers from "Retry and show my
+##     mistakes"): landscape -> portrait -> landscape keeps the wave, the
+##     played waves, the placed operators, the timer and the markers;
+##   - a flip during a replay waits: the same board keeps replaying (Main
+##     does not skip it), the replay plays to its end through the board's
+##     own steps, then the board reopens upright on the next wave;
+##   - a flip during the end banner waits, the banner runs out, the result
+##     screen opens and then flips;
+##   - a pointer press held on an operator (real mouse events): no flip and
+##     no removal while it is down; after the release the board flips with
+##     the operator still there;
+##   - the rewind key held, and a finger held on the Rewind button (real
+##     mouse events): no flip, no rewind and the hold not dropped while it
+##     is down (the HUD's re-fit does not move the control mid-press); the
+##     release is a tap (one wave back, as for any player), then the board
+##     flips;
+##   - the result screen with "What went wrong" open, Settings on its fourth
+##     tab (Screen reader), level 1's tutorial at step 3, the title with the
+##     play data question open: each comes back with that tab, step or
+##     question, both ways;
+##   - 390x664 -> 390x750 -> 390x664 (Safari's toolbar) mid-wave: the base
+##     re-fits, the screen is the same node and the focus owner is the same;
+##   - after every reload the focus owner is the screen's default control:
+##     the cursor cell on the board, the tutorial's Next button, the result
+##     screen's main button, the first control of the Settings tab, the
+##     question's first button.
+## Any engine or script error logged on the way fails the run.
+##
+## SaveManager and SettingsManager are pointed at scratch files, LevelManager
+## gets a new RewindStamina; the window size and the form are put back.
+##
+## Exit code = number of failed checks (99 = the run hung).
+
+const UiStyle := preload("res://src/ui/ui_style.gd")
+const I18n := preload("res://src/systems/i18n.gd")
+const KeyBindings := preload("res://src/systems/key_bindings.gd")
+const RewindStamina := preload("res://src/systems/rewind_stamina.gd")
+
+const MAIN_SCENE: String = "res://src/main/main.tscn"
+const SCRATCH_SAVE: String = "user://test_rotation_smoke_save.cfg"
+const SCRATCH_SETTINGS: String = "user://test_rotation_smoke_settings.cfg"
+const WATCHDOG_SEC: float = 180.0
+const LANDSCAPE: Vector2i = Vector2i(1280, 720)
+const UPRIGHT: Vector2i = Vector2i(390, 664)
+const UPRIGHT_TALL: Vector2i = Vector2i(390, 750)
+## A board level with several waves (the language and rewind smokes use it).
+const LEVEL: int = 10
+## The board's own frame for the replay and the end banner.
+const STEP_SEC: float = 0.05
+const STEP_GUARD: int = 2000
+## The planning time set before a flip.
+const PLAN_SEC: float = 12.5
+## Markers as "Retry and show my mistakes" sends them (plain data).
+const MISTAKES: Array[Dictionary] = [
+	{"turn": 1, "cells": [[0, 0], [1, 0]], "kind": "lost", "text": "A test note."},
+]
+
+
+class ErrorCatcher:
+	extends Logger
+	var messages: PackedStringArray = PackedStringArray()
+
+	func _log_error(function: String, file: String, line: int, code: String, rationale: String, _editor_notify: bool, error_type: int, _script_backtraces: Array[ScriptBacktrace]) -> void:
+		if error_type == ERROR_TYPE_WARNING:
+			return
+		var text: String = rationale if not rationale.is_empty() else code
+		messages.append("%s (%s:%d in %s)" % [text, file, line, function])
+
+	func _log_message(_message: String, _error: bool) -> void:
+		pass
+
+
+var _failures: int = 0
+var _checks: int = 0
+var _catcher: ErrorCatcher = null
+var _events: Node = null
+var _settings: Node = null
+var _save: Node = null
+var _levels: Node = null
+var _main: Control = null
+
+
+func _initialize() -> void:
+	process_frame.connect(_run, CONNECT_ONE_SHOT)
+	create_timer(WATCHDOG_SEC).timeout.connect(_on_watchdog)
+
+
+func _on_watchdog() -> void:
+	print("  FAIL  the run did not finish within %d seconds" % int(WATCHDOG_SEC))
+	quit(99)
+
+
+func _check(condition: bool, what: String) -> bool:
+	_checks += 1
+	if condition:
+		print("  ok    %s" % what)
+	else:
+		_failures += 1
+		print("  FAIL  %s" % what)
+	return condition
+
+
+func _frames(count: int = 2) -> void:
+	for i: int in count:
+		await process_frame
+
+
+func _section(title: String) -> void:
+	print("")
+	print("--- %s ---" % title)
+
+
+func _screen() -> Control:
+	var node: Variant = _main.get(&"current_screen")
+	return node as Control if node is Control else null
+
+
+func _screen_id() -> StringName:
+	var id: Variant = _main.get(&"current_screen_id")
+	return id if id is StringName else &""
+
+
+func _navigate(screen: StringName, params: Dictionary = {}) -> void:
+	_events.emit_signal(&"navigate", screen, params)
+	await _frames(4)
+
+
+func _focus() -> Control:
+	return root.gui_get_focus_owner()
+
+
+func _form() -> String:
+	return "portrait" if UiStyle.portrait_form() else "landscape"
+
+
+## Turns the window to `size` and gives Main's deferred reload (and the
+## screen's deferred focus) the frames they need.
+func _turn(size: Vector2i) -> void:
+	root.size = size
+	await _frames(6)
+
+
+## Turns the window to the other form; returns the form's name it went to.
+func _flip() -> String:
+	await _turn(LANDSCAPE if UiStyle.portrait_form() else UPRIGHT)
+	return _form()
+
+
+func _pacer_of(board: Control) -> Node:
+	return board.get_node_or_null("WavePacer") if board != null else null
+
+
+func _session_of(board: Control) -> RefCounted:
+	return board.get(&"session") as RefCounted if board != null else null
+
+
+## Stops the board's and its pacer's own frame loop, so the test moves time.
+func _hold_time(board: Control) -> void:
+	board.set_process(false)
+	var pacer: Node = _pacer_of(board)
+	if pacer != null:
+		pacer.set_process(false)
+
+
+## The control the board puts the focus on by default: the Next button of an
+## open tutorial, else the cell under the keyboard cursor.
+func _board_default(board: Control) -> Control:
+	if bool(board.call(&"is_tutorial_open")):
+		var tutorial: Object = board.call(&"get_tutorial")
+		return tutorial.get(&"_next_button") as Control
+	var cells: Dictionary = board.get(&"_cells")
+	return cells.get(board.get(&"_cursor")) as Control
+
+
+func _check_board_focus(board: Control, where: String) -> void:
+	var want: Control = _board_default(board)
+	_check(want != null and _focus() == want, "%s: the focus is on the board's default control (%s, want %s)" % [where, _focus(), want])
+
+
+## Opens level LEVEL with its dialog closed and time held.
+func _open_level(params: Dictionary = {}) -> Control:
+	var given: Dictionary = {"level_number": LEVEL}
+	given.merge(params)
+	await _navigate(&"game", given)
+	var board: Control = _screen()
+	if board == null or _screen_id() != &"game":
+		return null
+	board.call(&"close_dialog")
+	_hold_time(board)
+	await _frames(2)
+	return board
+
+
+## Runs the board's own frame until the replay is over (no skip). Returns
+## the number of steps it took, -1 when it never ended.
+func _step_replay(board: Control) -> int:
+	var steps: int = 0
+	while bool(board.call(&"is_replaying")) and steps < STEP_GUARD:
+		board.call(&"_process", STEP_SEC)
+		steps += 1
+	return steps if not bool(board.call(&"is_replaying")) else -1
+
+
+func _run() -> void:
+	print("")
+	print("=== rotation smoke test ===")
+	_catcher = ErrorCatcher.new()
+	OS.add_logger(_catcher)
+	_events = root.get_node_or_null("GameEvents")
+	_settings = root.get_node_or_null("SettingsManager")
+	_save = root.get_node_or_null("SaveManager")
+	_levels = root.get_node_or_null("LevelManager")
+	if _events == null or _settings == null or _save == null or _levels == null:
+		print("  FAIL  the autoloads are missing")
+		quit(1)
+		return
+
+	var real_save_path: String = _save.get(&"save_path")
+	var real_unlock_all: bool = _save.get(&"unlock_all")
+	var real_settings_path: String = _settings.get(&"settings_path")
+	var real_stamina: Variant = _levels.get(&"rewind_stamina")
+	var real_size: Vector2i = root.size
+	for path: String in [SCRATCH_SAVE, SCRATCH_SETTINGS]:
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	_save.set(&"save_path", SCRATCH_SAVE)
+	_save.call(&"load_from_disk")
+	_save.set(&"unlock_all", true)
+	_settings.set(&"settings_path", SCRATCH_SETTINGS)
+	_settings.call(&"load_from_disk")
+	_settings.call(&"set_language", I18n.ENGLISH)
+	_levels.set(&"rewind_stamina", RewindStamina.new())
+
+	root.size = LANDSCAPE
+	_main = (load(MAIN_SCENE) as PackedScene).instantiate() as Control
+	root.add_child(_main)
+	await _frames(4)
+	_check(_screen_id() == &"title" and not UiStyle.portrait_form(), "Main starts on the title in the landscape form (%s, %s)" % [_screen_id(), _form()])
+
+	await _test_mid_wave()
+	await _test_toolbar_slide()
+	await _test_during_replay()
+	await _test_pointer_held()
+	await _test_rewind_held()
+	await _test_end_banner()
+	await _test_result_tab()
+	await _test_settings_tab()
+	await _test_tutorial_step()
+	await _test_consent()
+
+	_section("teardown")
+	await _turn(LANDSCAPE)
+	_check(not UiStyle.portrait_form(), "the landscape form at the end")
+	_main.queue_free()
+	await _frames(2)
+	UiStyle.set_portrait_form(false)
+	root.size = real_size
+	_levels.set(&"rewind_stamina", real_stamina)
+	_save.set(&"unlock_all", real_unlock_all)
+	_save.call(&"flush")
+	_save.set(&"save_path", real_save_path)
+	_save.call(&"load_from_disk")
+	_settings.call(&"flush")
+	_settings.set(&"settings_path", real_settings_path)
+	_settings.call(&"load_from_disk")
+	for path: String in [SCRATCH_SAVE, SCRATCH_SETTINGS]:
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	_check(_catcher.messages.is_empty(), "no engine or script errors were logged (%d)" % _catcher.messages.size())
+	for message: String in _catcher.messages:
+		print("        error: %s" % message)
+	print("")
+	print("=== %d checks, %d failed ===" % [_checks, _failures])
+	quit(mini(_failures, 98))
+
+
+# ----------------------------------------------------------------------------
+# Mid wave
+# ----------------------------------------------------------------------------
+
+## What a flip must keep on the board.
+func _board_state(board: Control) -> Dictionary:
+	var resume: Dictionary = board.call(&"get_resume_state")
+	var timing: Dictionary = resume.get("timing", {})
+	return {
+		"wave": int(_session_of(board).get(&"turn_index")),
+		"turns": resume.get("turns", []),
+		"current": resume.get("current", []),
+		"plan": float(timing.get("plan_elapsed", -1.0)),
+		"mistakes": str(resume.get("mistakes", [])),
+		"mistakes_shown": bool(board.call(&"mistakes_shown")),
+	}
+
+
+func _check_kept(before: Dictionary, after: Dictionary, where: String) -> void:
+	_check(after["wave"] == before["wave"], "%s: the same wave is planned (%d, was %d)" % [where, int(after["wave"]) + 1, int(before["wave"]) + 1])
+	_check(after["turns"] == before["turns"], "%s: the played waves are kept" % where)
+	_check(after["current"] == before["current"] and not (after["current"] as Array).is_empty(),
+		"%s: the placed operators are kept (%d)" % [where, (after["current"] as Array).size()])
+	_check(absf(float(after["plan"]) - float(before["plan"])) < 0.5,
+		"%s: the planning timer is kept (%.2f s, was %.2f s)" % [where, after["plan"], before["plan"]])
+	_check(after["mistakes"] == before["mistakes"] and after["mistakes_shown"] == before["mistakes_shown"],
+		"%s: the mistake markers are kept (%s)" % [where, after["mistakes"]])
+
+
+func _test_mid_wave() -> void:
+	_section("level %d mid wave 2: landscape -> portrait -> landscape" % LEVEL)
+	var board: Control = await _open_level({"mistakes": MISTAKES})
+	if not _check(board != null, "level %d is open" % LEVEL):
+		return
+	board.call(&"play_solution_step")
+	board.call(&"start_pulse")
+	await _frames(2)
+	board.call(&"skip_replay")
+	await _frames(2)
+	board.call(&"play_solution_step")
+	_pacer_of(board).call(&"step", PLAN_SEC)
+	await _frames(2)
+	var before: Dictionary = _board_state(board)
+	_check(int(before["wave"]) == 1 and not (before["current"] as Array).is_empty() and absf(float(before["plan"]) - PLAN_SEC) < 0.01,
+		"wave 2 is planned with %d operator(s), %.1f s on the timer" % [(before["current"] as Array).size(), before["plan"]])
+	_check(not (board.get(&"_mistakes") as Array).is_empty(), "the board shows mistake markers")
+	var last: Control = board
+	for form: String in ["portrait", "landscape"]:
+		var went: String = await _flip()
+		var now: Control = _screen()
+		if not _check(went == form and _screen_id() == &"game" and now != null and now != last,
+				"-> %s: Main reopened the board (%s, %s)" % [form, went, _screen_id()]):
+			return
+		_hold_time(now)
+		_check_kept(before, _board_state(now), "-> %s" % form)
+		_check_board_focus(now, "-> %s" % form)
+		last = now
+
+
+# ----------------------------------------------------------------------------
+# Safari's toolbar: a height change alone
+# ----------------------------------------------------------------------------
+
+func _test_toolbar_slide() -> void:
+	_section("upright: 390x664 -> 390x750 -> 390x664, no reload")
+	await _turn(UPRIGHT)
+	var board: Control = _screen()
+	if not _check(_screen_id() == &"game" and board != null and UiStyle.portrait_form(), "the board is upright (%s)" % _form()):
+		return
+	_hold_time(board)
+	# The focus somewhere other than the default, so a reload would show.
+	var cells: Dictionary = board.get(&"_cells")
+	var other: Control = cells.get(Vector2i(1, 1)) as Control
+	other.grab_focus()
+	await _frames(1)
+	var before: Dictionary = _board_state(board)
+	for size: Vector2i in [UPRIGHT_TALL, UPRIGHT]:
+		await _turn(size)
+		var base: Vector2i = root.content_scale_size
+		_check(_screen() == board, "%dx%d: the screen is the same node (no reload)" % [size.x, size.y])
+		_check(UiStyle.portrait_form(), "%dx%d: still the portrait form" % [size.x, size.y])
+		_check(base == size, "%dx%d: the base re-fits to %s" % [size.x, size.y, base])
+		_check(_focus() == other, "%dx%d: the focus owner is unchanged (%s)" % [size.x, size.y, _focus()])
+	_check_kept(before, _board_state(board), "after the toolbar")
+
+
+# ----------------------------------------------------------------------------
+# During a replay
+# ----------------------------------------------------------------------------
+
+func _test_during_replay() -> void:
+	_section("a flip during a replay waits for its end")
+	await _turn(LANDSCAPE)
+	var board: Control = await _open_level()
+	if not _check(board != null and not UiStyle.portrait_form(), "level %d is open in the landscape form" % LEVEL):
+		return
+	board.call(&"play_solution_step")
+	board.call(&"start_pulse")
+	_check(bool(board.call(&"is_replaying")), "wave 1 is being replayed")
+	await _turn(UPRIGHT)
+	_check(_screen() == board and bool(board.call(&"is_replaying")), "the same board is still replaying (Main did not skip it)")
+	_check(not UiStyle.portrait_form() and bool(_main.get(&"_flip_pending")), "the form waits (%s, pending)" % _form())
+	await _frames(4)
+	_check(_screen() == board and bool(board.call(&"is_replaying")), "a few frames later: still the same board, still replaying")
+	var steps: int = _step_replay(board)
+	_check(steps > 1, "the replay played to its end by the board's own steps (%d steps)" % steps)
+	_check(_screen() == board, "the board is not reopened while it finished the replay")
+	await _frames(6)
+	var now: Control = _screen()
+	_check(UiStyle.portrait_form() and not bool(_main.get(&"_flip_pending")), "then the form flipped (%s)" % _form())
+	if not _check(_screen_id() == &"game" and now != null and now != board, "and the board was reopened"):
+		return
+	_hold_time(now)
+	_check(int(_session_of(now).get(&"turn_index")) == 1, "upright, wave 2 is planned (%d)" % (int(_session_of(now).get(&"turn_index")) + 1))
+	_check_board_focus(now, "after the replay")
+
+
+# ----------------------------------------------------------------------------
+# A pointer press held on an operator
+# ----------------------------------------------------------------------------
+
+func _mouse(at: Vector2, pressed: bool) -> void:
+	var event: InputEventMouseButton = InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.pressed = pressed
+	event.position = at
+	event.global_position = at
+	event.button_mask = MOUSE_BUTTON_MASK_LEFT if pressed else 0
+	root.push_input(event, true)
+
+
+func _test_pointer_held() -> void:
+	_section("a pointer held on an operator: the flip waits for the release")
+	var board: Control = _screen()
+	if not _check(_screen_id() == &"game" and board != null and UiStyle.portrait_form(), "the board is upright"):
+		return
+	_hold_time(board)
+	var placed: Array = (board.call(&"get_resume_state") as Dictionary).get("current", [])
+	var session: RefCounted = _session_of(board)
+	var cell: Vector2i = Vector2i(-1, -1)
+	var level_size: Vector2i = board.get(&"_grid_size")
+	for y: int in level_size.y:
+		for x: int in level_size.x:
+			if cell.x < 0 and session.call(&"get_operator", Vector2i(x, y)) != null:
+				cell = Vector2i(x, y)
+	if not _check(cell.x >= 0 and not placed.is_empty(), "an operator is on the board (%s)" % cell):
+		return
+	var cells: Dictionary = board.get(&"_cells")
+	var at: Vector2 = (cells[cell] as Control).get_global_rect().get_center()
+	_mouse(at, true)
+	await _frames(1)
+	_check(bool(board.call(&"layout_flip_blocked")), "the press is down on %s" % cell)
+	board.call(&"_process", 0.2)
+	await _turn(LANDSCAPE)
+	_check(_screen() == board and UiStyle.portrait_form(), "no flip while the press is down (%s)" % _form())
+	board.call(&"_process", 0.1)
+	await _frames(4)
+	_check(_screen() == board and session.call(&"get_operator", cell) != null, "still the same board, the operator is not removed")
+	_mouse(at, false)
+	await _frames(6)
+	var now: Control = _screen()
+	_check(not UiStyle.portrait_form() and now != board and _screen_id() == &"game", "after the release the board flipped (%s)" % _form())
+	if now == null or _screen_id() != &"game":
+		return
+	_hold_time(now)
+	var after: Array = (now.call(&"get_resume_state") as Dictionary).get("current", [])
+	_check(after.size() == placed.size() and _session_of(now).call(&"get_operator", cell) != null,
+		"the operator is still on %s (%d operator(s), were %d)" % [cell, after.size(), placed.size()])
+	_check_board_focus(now, "after the release")
+
+
+# ----------------------------------------------------------------------------
+# The rewind key held
+# ----------------------------------------------------------------------------
+
+func _rewind_key(pressed: bool) -> void:
+	if pressed:
+		Input.action_press(KeyBindings.REWIND)
+	else:
+		Input.action_release(KeyBindings.REWIND)
+	var keys: Array[Key] = KeyBindings.active().all_keys(KeyBindings.REWIND)
+	var event: InputEventKey = InputEventKey.new()
+	event.physical_keycode = keys[0]
+	event.keycode = keys[0]
+	event.pressed = pressed
+	root.push_input(event)
+
+
+func _test_rewind_held() -> void:
+	_section("the rewind key held: the flip waits for the release")
+	var board: Control = _screen()
+	if not _check(_screen_id() == &"game" and board != null and not UiStyle.portrait_form(), "the board is in the landscape form"):
+		return
+	_hold_time(board)
+	var wave: int = int(_session_of(board).get(&"turn_index"))
+	_check(wave == 1, "wave 2 is planned (%d)" % (wave + 1))
+	var control: Object = board.get(&"_hud").get(&"rewind_control")
+	_rewind_key(true)
+	await _frames(1)
+	_check(bool(control.call(&"is_holding")) and bool(board.call(&"layout_flip_blocked")), "the rewind key is held")
+	control.call(&"step", 0.3)
+	await _turn(UPRIGHT)
+	_check(_screen() == board and not UiStyle.portrait_form(), "no flip while it is held (%s)" % _form())
+	control.call(&"step", 0.1)
+	await _frames(4)
+	_check(_screen() == board and int(_session_of(board).get(&"turn_index")) == wave and bool(control.call(&"is_holding")),
+		"still the same board on wave %d, the hold still running" % (wave + 1))
+	_rewind_key(false)
+	await _frames(6)
+	var now: Control = _screen()
+	_check(UiStyle.portrait_form() and now != board and _screen_id() == &"game", "after the release the board flipped (%s)" % _form())
+	if now == null or _screen_id() != &"game":
+		return
+	_hold_time(now)
+	_check(int(_session_of(now).get(&"turn_index")) == wave - 1, "the release was a tap: one wave back, wave %d (%d)" % [wave, int(_session_of(now).get(&"turn_index")) + 1])
+	_check_board_focus(now, "after the rewind")
+
+	_section("a finger held on the Rewind button: the flip waits for the release")
+	board = now
+	board.call(&"play_solution_step")
+	board.call(&"start_pulse")
+	board.call(&"skip_replay")
+	await _frames(2)
+	wave = int(_session_of(board).get(&"turn_index"))
+	_check(wave == 1 and UiStyle.portrait_form(), "upright, wave 2 is planned (%d)" % (wave + 1))
+	control = board.get(&"_hud").get(&"rewind_control")
+	control.call(&"set_process", false)
+	var button: Control = control.get(&"rewind_button") as Control
+	_mouse(button.get_global_rect().get_center(), true)
+	await _frames(1)
+	_check(bool(control.call(&"is_holding")) and bool(board.call(&"layout_flip_blocked")), "the Rewind button is held")
+	control.call(&"step", 0.3)
+	await _turn(LANDSCAPE)
+	_check(_screen() == board and UiStyle.portrait_form(), "no flip while it is held (%s)" % _form())
+	control.call(&"step", 0.1)
+	await _frames(4)
+	_check(_screen() == board and int(_session_of(board).get(&"turn_index")) == wave and bool(control.call(&"is_holding")),
+		"still the same board on wave %d, the hold still running" % (wave + 1))
+	_mouse(button.get_global_rect().get_center(), false)
+	await _frames(6)
+	now = _screen()
+	_check(not UiStyle.portrait_form() and now != board and _screen_id() == &"game", "after the release the board flipped (%s)" % _form())
+	if now == null or _screen_id() != &"game":
+		return
+	_hold_time(now)
+	_check(int(_session_of(now).get(&"turn_index")) == wave - 1, "the release was a tap: one wave back, wave %d (%d)" % [wave, int(_session_of(now).get(&"turn_index")) + 1])
+	_check_board_focus(now, "after the rewind")
+
+
+# ----------------------------------------------------------------------------
+# During the end banner
+# ----------------------------------------------------------------------------
+
+func _test_end_banner() -> void:
+	_section("a flip during the end banner waits, then the result screen")
+	await _turn(UPRIGHT)
+	var board: Control = await _open_level()
+	if not _check(board != null and UiStyle.portrait_form(), "level %d is open upright" % LEVEL):
+		return
+	var session: RefCounted = _session_of(board)
+	var guard: int = 0
+	while not bool(session.get(&"is_finished")) and guard < 20:
+		guard += 1
+		board.call(&"play_solution_step")
+		board.call(&"start_pulse")
+		if not bool(session.get(&"is_finished")):
+			board.call(&"skip_replay")
+	_step_replay(board)
+	_check(bool(board.call(&"is_ending")) and not bool(board.call(&"is_replaying")), "the end banner is showing")
+	var stars: int = int(session.get(&"stars"))
+	await _turn(LANDSCAPE)
+	_check(_screen() == board and UiStyle.portrait_form(), "no flip during the banner (%s)" % _form())
+	var steps: int = 0
+	while _screen() == board and steps < STEP_GUARD:
+		board.call(&"_process", STEP_SEC)
+		steps += 1
+		await _frames(1)
+	await _frames(6)
+	_check(_screen_id() == &"level_complete" and not UiStyle.portrait_form(), "the banner ran out, then the result screen opened in the landscape form (%s, %s)" % [_screen_id(), _form()])
+	var params: Dictionary = _main.get(&"current_params")
+	_check(int(params.get("level_number", 0)) == LEVEL and int(params.get("stars", -1)) == stars, "it shows that attempt (%s stars)" % params.get("stars"))
+
+
+# ----------------------------------------------------------------------------
+# Result screen, Settings, tutorial, play data question
+# ----------------------------------------------------------------------------
+
+func _test_result_tab() -> void:
+	_section("the result screen with \"What went wrong\" open")
+	# A failure: the level played with nothing placed.
+	var board: Control = await _open_level()
+	if not _check(board != null, "level %d is open" % LEVEL):
+		return
+	var session: RefCounted = _session_of(board)
+	var guard: int = 0
+	while not bool(session.get(&"is_finished")) and guard < 20:
+		guard += 1
+		board.call(&"start_pulse")
+		board.call(&"skip_replay")
+	board.call(&"_go_level_complete")
+	await _frames(6)
+	var screen: Control = _screen()
+	if not _check(_screen_id() == &"level_complete" and screen != null, "the result screen of a failure is open"):
+		return
+	_check(bool(screen.call(&"open_tab", &"mistakes")) and screen.call(&"current_tab") == &"mistakes", "\"What went wrong\" is open")
+	await _frames(2)
+	for form: String in ["portrait", "landscape"]:
+		var went: String = await _flip()
+		var now: Control = _screen()
+		_check(went == form and _screen_id() == &"level_complete" and now != screen, "-> %s: the result screen was reopened" % form)
+		_check(now.call(&"current_tab") == &"mistakes", "-> %s: \"What went wrong\" is still open (%s)" % [form, now.call(&"current_tab")])
+		var want: Control = now.get(&"_primary_button") as Control
+		_check(want != null and _focus() == want, "-> %s: the focus is on the main button (%s)" % [form, _focus()])
+		screen = now
+
+
+func _test_settings_tab() -> void:
+	_section("Settings on the fourth tab")
+	await _navigate(&"settings", {"return_to": &"title", "return_params": {}})
+	var screen: Control = _screen()
+	if not _check(_screen_id() == &"settings" and screen != null, "Settings is open"):
+		return
+	_check(bool(screen.call(&"select_tab", 3)) and int(screen.call(&"current_tab_index")) == 3, "tab 4 (%s) is selected" % screen.call(&"current_tab"))
+	await _frames(2)
+	for form: String in ["portrait", "landscape"]:
+		var went: String = await _flip()
+		var now: Control = _screen()
+		_check(went == form and _screen_id() == &"settings" and now != screen, "-> %s: Settings was reopened" % form)
+		_check(int(now.call(&"current_tab_index")) == 3, "-> %s: tab 4 is still selected (%d)" % [form, int(now.call(&"current_tab_index")) + 1])
+		var want: Control = now.call(&"_first_control", 3) as Control
+		_check(want != null and _focus() == want, "-> %s: the focus is on the tab's first control (%s)" % [form, _focus()])
+		screen = now
+
+
+func _test_tutorial_step() -> void:
+	_section("level 1's tutorial at step 3")
+	await _navigate(&"game", {"level_number": 1})
+	var board: Control = _screen()
+	if not _check(_screen_id() == &"game" and board != null and bool(board.call(&"is_tutorial_open")), "level 1 opens its tutorial"):
+		return
+	_hold_time(board)
+	var tutorial: Object = board.call(&"get_tutorial")
+	tutorial.call(&"next")
+	tutorial.call(&"next")
+	await _frames(2)
+	_check(int(tutorial.call(&"step_index")) == 2, "step 3 is shown (%d)" % (int(tutorial.call(&"step_index")) + 1))
+	for form: String in ["portrait", "landscape"]:
+		var went: String = await _flip()
+		var now: Control = _screen()
+		if not _check(went == form and _screen_id() == &"game" and now != board, "-> %s: the board was reopened" % form):
+			return
+		_hold_time(now)
+		var open: bool = bool(now.call(&"is_tutorial_open"))
+		var step: int = int((now.call(&"get_tutorial") as Object).call(&"step_index")) if open else -1
+		_check(open and step == 2, "-> %s: the tutorial is open at step 3 (%d)" % [form, step + 1])
+		_check_board_focus(now, "-> %s" % form)
+		board = now
+
+
+func _test_consent() -> void:
+	_section("the title with the play data question open")
+	await _navigate(&"title")
+	var screen: Control = _screen()
+	if not _check(_screen_id() == &"title" and screen != null, "the title is open"):
+		return
+	screen.call(&"show_consent")
+	await _frames(2)
+	_check(screen.call(&"consent_dialog") != null, "the play data question is shown")
+	for form: String in ["portrait", "landscape"]:
+		var went: String = await _flip()
+		var now: Control = _screen()
+		_check(went == form and _screen_id() == &"title" and now != screen, "-> %s: the title was reopened" % form)
+		var dialog: Object = now.call(&"consent_dialog")
+		_check(dialog != null, "-> %s: the question is shown again" % form)
+		var buttons: Array = dialog.get(&"buttons") if dialog != null else []
+		_check(not buttons.is_empty() and _focus() == buttons[0], "-> %s: the focus is on its first button (%s)" % [form, _focus()])
+		screen = now

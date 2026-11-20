@@ -16,7 +16,7 @@ extends RefCounted
 ## return it in the active language; state_word() gives the lower-case
 ## form for the middle of a sentence, from the *_KEYS tables, as a key of its
 ## own (never a translated name lower-cased, which cannot agree in an
-## inflected language). The particle names are proper names (spec 15.25):
+## inflected language). The particle names are proper names (spec 15.27):
 ## particle_type_name() and particle_type_word() both give "Amplitude",
 ## never translated, and particle_type_key() gives the id ("red"). Code that
 ## reads a table directly must wrap it: I18n.t(GameTypes.PARTICLE_SHAPE_NAMES[i]).
@@ -155,7 +155,7 @@ const OUTCOME_INCOMPLETE: StringName = &"incomplete"
 
 ## Level-file keys for particle types.
 const PARTICLE_TYPE_KEYS: Array[String] = ["red", "blue", "green", "yellow"]
-## The display names, letters and phrases are in Names (spec 15.25).
+## The display names, letters and phrases are in Names (spec 15.27).
 ## Shape used to tell types apart without colour (14.3).
 const PARTICLE_SHAPES: Array[StringName] = [&"circle", &"square", &"triangle", &"diamond"]
 const PARTICLE_SHAPE_NAMES: Array[String] = ["circle", "square", "triangle", "diamond"]

@@ -63,6 +63,12 @@ extends HBoxContainer
 ##   lost), and, for a press of the rewind key, the action no longer being
 ##   pressed (Input.is_action_pressed) without a release having arrived.
 ##
+## MOVING (spec 15.25) A press is never dropped because the HUD moves the
+##   control: while press_down() is true the HUD leaves it in its row (a
+##   window that is turned or re-fitted mid-press, while Main holds the
+##   form flip back), and press_released tells it to place the control
+##   again once the press is over.
+##
 ## Time moves with step(delta); _process() calls it. Tests call
 ## set_process(false) and step() themselves, never a real wait.
 ##
@@ -78,6 +84,9 @@ signal rewind_requested(to_first: bool)
 ## without the stamina for wave 1, or a disabled button that was clicked,
 ## tapped or activated). The board says why.
 signal refused(to_first: bool)
+## A press of the Rewind button or the rewind key ended (released, fired and
+## released, or cancelled). The HUD places the control again (MOVING).
+signal press_released()
 
 const RewindStamina := preload("res://src/systems/rewind_stamina.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
@@ -276,6 +285,12 @@ func is_holding() -> bool:
 	return _down and not _fired
 
 
+## True while a press of the button or the key is down, also after its hold
+## acted (MOVING in the header).
+func press_down() -> bool:
+	return _down
+
+
 ## How far the hold bar is filled, 0-1: 0 for the first
 ## RewindStamina.HOLD_BAR_DELAY seconds, then rising to 1 at HOLD_SECONDS.
 func hold_fraction() -> float:
@@ -350,12 +365,15 @@ func _setup_button(button: Button) -> void:
 
 
 func _drop_press() -> void:
+	var was_down: bool = _down
 	_down = false
 	_held = 0.0
 	_fired = false
 	_from_key = false
 	if rewind_button != null:
 		rewind_button.queue_redraw()
+	if was_down:
+		press_released.emit()
 
 
 ## True while the Rewind button's own press (pointer, or Enter / Space on the

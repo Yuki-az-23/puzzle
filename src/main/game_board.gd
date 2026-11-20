@@ -22,6 +22,12 @@ extends Control
 ##   |- Overlay         keyboard cursor, placement ghost, drag preview
 ##   |- HUD             hud.tscn
 ##   |- Banner / Flash / Dialog
+##   In the portrait form at a font scale above 1.0, when the grid at 24 px
+##   cells, the HUD's two-line strip and its control panel do not fit the
+##   height (Hud.portrait_min_height()), a PageScroll (ScrollContainer, its
+##   child Control "Page") holds BoardFrame, GridContainer, the layers up to
+##   Overlay, the HUD and Banner, and the board screen scrolls as one page
+##   (spec 15.25). It exists only then (_update_page()).
 ##   |- Tutorial        tutorial_player.gd: the animated tutorial (spec 15.10)
 ##
 ## LOOK (visual style spec, direction C; spec 15.15, design call 5)
@@ -46,7 +52,9 @@ extends Control
 ##   skipped at any moment and the level is playable at once. Other levels
 ##   show their "intro" text in the Dialog panel. Neither is shown again by
 ##   restart_level() or when the board resumes after Settings; the hint chip
-##   has a "Tutorial" button that opens it again (open_tutorial()).
+##   has a "Tutorial" button that opens it again (open_tutorial()). A resume
+##   state taken while the tutorial was open ("tutorial_step", spec 15.25:
+##   a layout flip or a language change) opens it again at that step.
 ##
 ## VISUAL HINT (spec 15.17)
 ##   The Hint action and the HUD's Hint button work on every level, as often
@@ -153,7 +161,9 @@ extends Control
 ##             emulated mouse events are ignored (spec 13.2). A held
 ##             operator shows a ring on the Overlay that fills over the
 ##             long press (hold_ring_progress(): from HOLD_RING_DELAY,
-##             linear under reduced motion; spec 15.23), and on a touch
+##             linear under reduced motion; spec 15.23; hold_ring_rect()
+##             stays inside the cell, also on a portrait phone's small
+##             cells), and on a touch
 ##             phone the selected status says "Tap again to turn, hold to
 ##             remove, drag to move".
 ##   Keyboard  arrows (and W A S D) move the cell cursor; Tab goes grid ->
@@ -346,6 +356,10 @@ var _backdrop: EntropyBackdrop = null
 ## The plate the grid sits in (drawn by _draw_frame()).
 var _frame: Control = null
 var _banner_holder: CenterContainer = null
+## Portrait form at a font scale above 1.0 only: the page that scrolls the
+## board screen as one (see NODES) and its content.
+var _page_scroll: ScrollContainer = null
+var _page: Control = null
 var _banner: PanelContainer = null
 var _banner_label: Label = null
 var _flash: ColorRect = null
@@ -496,7 +510,10 @@ var _key_select: String = "1 to 4"
 ## Called by Main before the board enters the tree.
 ##   level_number: int     the level to play (default 1)
 ##   resume: Dictionary    optional, from get_resume_state(): continues a
-##                         playthrough (used when coming back from Settings)
+##                         playthrough (used when coming back from Settings,
+##                         and by Main's reloads for a language or a layout
+##                         form); a "tutorial_step" >= 0 in it opens the
+##                         tutorial again at that step (spec 15.25)
 ##   mistakes: Array       optional, AttemptAnalysis markers of the last
 ##                         attempt ({turn, cells: [[x, y]...], kind, text});
 ##                         the board marks those cells (spec 15.11)
@@ -691,7 +708,11 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 	accessibility_description = _board_description()
 	_set_plan_status()
 	_announce(I18n.t("Level %d: %s. Wave %d of %d.") % [level.number, level_name, session.turn_index + 1, session.turns_total])
+	# A resumed board opens the tutorial only when it was open (spec 15.25).
+	var tutorial_step: Variant = resume.get("tutorial_step", -1) if resumed else -1
 	if show_intro and not resumed and open_tutorial():
+		pass
+	elif (tutorial_step is int or tutorial_step is float) and int(tutorial_step) >= 0 and open_tutorial(int(tutorial_step)):
 		pass
 	elif show_intro and not resumed and not level.intro.strip_edges().is_empty():
 		var intro: String = I18n.t_data(level.intro)
@@ -1205,6 +1226,8 @@ func close_dialog() -> void:
 ## setup({"level_number": n, "resume": state}). Holds the operator layout of
 ## every resolved pulse plus the current layout; the simulation is
 ## deterministic, so replaying them restores score, chaos and progress.
+## "tutorial_step" is the step of the open tutorial, -1 when it is closed
+## (spec 15.25: a layout flip keeps it open).
 func get_resume_state() -> Dictionary:
 	if session == null:
 		return {}
@@ -1217,7 +1240,22 @@ func get_resume_state() -> Dictionary:
 	# rewind after Settings still puts it back (spec 15.19).
 	state["rewind_marks"] = _rewind_marks.duplicate(true)
 	state["hint_mark"] = _hint_mark()
+	state["tutorial_step"] = _tutorial.step_index() if is_tutorial_open() and _tutorial != null else -1
 	return state
+
+
+## Main's layout form (spec 15.25): true while a flip of the form must wait,
+## because reopening the board now would cut something short: a turn being
+## replayed, the end banner, a pointer press, hold or drag (mouse or finger),
+## or a rewind hold (button or key). Main flips once it is false again.
+func layout_flip_blocked() -> bool:
+	if _replaying or _ending:
+		return true
+	if _pointer_down or _dragging or _touch_index >= 0:
+		return true
+	if _rewind_key_down:
+		return true
+	return _hud != null and _hud.rewind_control != null and _hud.rewind_control.is_holding()
 
 
 # ----------------------------------------------------------------------------
@@ -1448,6 +1486,7 @@ func _build_ui() -> void:
 	_hud.rotate_pressed.connect(_on_rotate_pressed)
 	_hud.remove_pressed.connect(_on_remove_pressed)
 	_hud.mistakes_toggled.connect(_on_mistakes_toggled)
+	_hud.board_area_changed.connect(_layout)
 	_hud.rewind_control.rewind_requested.connect(_on_rewind_requested)
 	_hud.rewind_control.refused.connect(_on_rewind_refused)
 	_wire_focus_sounds(_hud)
@@ -1466,6 +1505,11 @@ func _build_ui() -> void:
 	_banner.layout_direction = Control.LAYOUT_DIRECTION_APPLICATION_LOCALE
 	_banner.add_theme_stylebox_override(&"panel", UiStyle.panel_box(&"note"))
 	_banner_holder.add_child(_banner)
+	# A wrapped label knows its height only after a sort: place it again
+	# then (portrait, where it must stay inside the grid).
+	_banner.minimum_size_changed.connect(func() -> void:
+		if _hud != null and _hud.is_portrait() and _banner_holder.visible:
+			_place_banner())
 	_banner_label = ThemePalette.make_label("", 20)
 	_banner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_banner.add_child(_banner_label)
@@ -1681,21 +1725,46 @@ func _layout() -> void:
 	if not _built:
 		return
 	var total: Vector2 = size
+	var portrait: bool = _hud != null and _hud.is_portrait()
 	if _tutorial != null:
 		_tutorial.right_margin = Hud.reserved_width_for(total)
 	if _dialog_text != null:
-		_dialog_text.custom_minimum_size = Vector2(clampf(total.x - 120.0, 200.0, 560.0), 0.0)
+		var text_width: float = clampf(total.x - 120.0, 200.0, 560.0)
+		if portrait:
+			# Portrait (spec 15.25): the panel at most view.x - 32 wide.
+			var box: StyleBox = _dialog_panel.get_theme_stylebox(&"panel")
+			var box_w: float = box.get_minimum_size().x if box != null else 0.0
+			text_width = clampf(total.x - 32.0 - box_w, 120.0, 560.0)
+		_dialog_text.custom_minimum_size = Vector2(text_width, 0.0)
 		_dialog_title.custom_minimum_size = _dialog_text.custom_minimum_size
 		_dialog_caps.custom_minimum_size = _dialog_text.custom_minimum_size
+		_fit_dialog_height()
 	if _grid_size.x <= 0 or _grid_size.y <= 0:
 		return
-	var panel: float = Hud.reserved_width_for(total)
-	var margin: float = board_margin()
-	var area: Rect2 = Rect2(
-		margin, margin,
-		maxf(40.0, total.x - panel - margin * 2.0), maxf(40.0, total.y - margin * 2.0))
+	var area: Rect2
+	var least: float = MIN_CELL_SIZE
+	if _hud != null and _hud.is_portrait():
+		# Portrait (spec 15.25): the grid between the HUD's info strip and
+		# its control panel (in the page's coordinates when it scrolls).
+		_hud.set_grid_size(_grid_size)
+		_update_page()
+		area = _hud.board_area()
+		least = UiStyle.PORTRAIT_MIN_CELL
+		if _tutorial != null:
+			# The tutorial keeps the strip and the control panel clear when
+			# it fits between them (it may cover them otherwise); not on a
+			# page that scrolls, where they move.
+			var paged: bool = _page_scroll != null
+			_tutorial.top_margin = 0.0 if paged else area.position.y
+			_tutorial.bottom_margin = 0.0 if paged else maxf(0.0, total.y - area.end.y)
+	else:
+		var panel: float = Hud.reserved_width_for(total)
+		var margin: float = board_margin()
+		area = Rect2(
+			margin, margin,
+			maxf(40.0, total.x - panel - margin * 2.0), maxf(40.0, total.y - margin * 2.0))
 	var fit: float = floorf(minf(area.size.x / float(_grid_size.x), area.size.y / float(_grid_size.y)))
-	_cell_size = clampf(fit, MIN_CELL_SIZE, MAX_CELL_SIZE)
+	_cell_size = clampf(fit, least, MAX_CELL_SIZE)
 	var pixels: Vector2 = Vector2(_grid_size) * _cell_size
 	_origin = (area.position + (area.size - pixels) * 0.5).floor()
 	for pos: Vector2i in _cells:
@@ -1713,6 +1782,58 @@ func _layout() -> void:
 		_place_flash_label()
 	_frame.queue_redraw()
 	queue_redraw()
+
+
+## Portrait form: makes the board screen one page that scrolls (see NODES)
+## while the font scale is above 1.0 and the screen is shorter than the HUD
+## needs for 24 px cells, and undoes it otherwise. The page is as tall as
+## that need.
+func _update_page() -> void:
+	var need: float = _hud.portrait_min_height()
+	var wanted: bool = ThemePalette.font_scale() > 1.0 + 0.001 and need > size.y + 0.5
+	if wanted and _page_scroll == null:
+		_page_scroll = ScrollContainer.new()
+		_page_scroll.name = "PageScroll"
+		_page_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		_page_scroll.follow_focus = true
+		_page_scroll.mouse_filter = Control.MOUSE_FILTER_PASS
+		add_child(_page_scroll)
+		move_child(_page_scroll, _frame.get_index())
+		_page_scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_page = Control.new()
+		_page.name = "Page"
+		_page.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_page_scroll.add_child(_page)
+		_move_page_nodes(_page)
+	elif not wanted and _page_scroll != null:
+		_move_page_nodes(self)
+		var at: int = _page_scroll.get_index()
+		for node: Node in _page_nodes():
+			move_child(node, at)
+			at += 1
+		_page_scroll.queue_free()
+		remove_child(_page_scroll)
+		_page_scroll = null
+		_page = null
+	if _page != null and not is_equal_approx(_page.custom_minimum_size.y, need):
+		_page.custom_minimum_size = Vector2(0.0, need)
+
+
+## The nodes the page holds, in their drawing order.
+func _page_nodes() -> Array[Node]:
+	return [_frame, _grid, _path_layer, _operator_layer, _crystal, _particle_layer, _rewind_fx, _overlay, _hud, _banner_holder]
+
+
+## Moves the page's nodes under `home`, keeping their order and the focus.
+func _move_page_nodes(home: Control) -> void:
+	var focused: Control = get_viewport().gui_get_focus_owner()
+	for node: Node in _page_nodes():
+		node.reparent(home, false)
+	_frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if focused != null and is_instance_valid(focused) and focused.is_inside_tree() and focused.is_visible_in_tree():
+		focused.grab_focus.call_deferred()
 
 
 ## The room around the grid area: BOARD_MARGIN, or
@@ -2933,6 +3054,7 @@ func _show_dialog(mode: StringName, title: String, body: String, button_text: St
 	_dialog.accessibility_name = title
 	_dialog.accessibility_description = body
 	_dialog.visible = true
+	_fit_dialog_height()
 	_dialog_panel.reset_size()
 	if _dialog_button.is_inside_tree() and _dialog_button.is_visible_in_tree():
 		_silent_focus = true
@@ -2942,10 +3064,40 @@ func _show_dialog(mode: StringName, title: String, body: String, button_text: St
 		_hud.set_edit_enabled(false)
 
 
+## Portrait form (spec 15.25): a body text taller than the window leaves
+## for the title and the buttons scrolls inside the dialog (its own scroll,
+## by wheel or drag; screen readers read it whole), so the panel stays on
+## screen. Elsewhere the text keeps its full height.
+func _fit_dialog_height() -> void:
+	if _dialog_caps == null:
+		return
+	_dialog_caps.fit_content = true
+	_dialog_caps.scroll_active = false
+	_dialog_caps.custom_minimum_size.y = 0.0
+	if _hud == null or not _hud.is_portrait() or not _dialog.visible:
+		return
+	_dialog_caps.size = Vector2(_dialog_caps.custom_minimum_size.x, _dialog_caps.size.y)
+	var content: float = float(_dialog_caps.get_content_height())
+	var column: VBoxContainer = _dialog_caps.get_parent() as VBoxContainer
+	var gap: float = float(column.get_theme_constant(&"separation"))
+	var rest: float = 0.0
+	for child: Node in column.get_children():
+		var control: Control = child as Control
+		if control != null and control != _dialog_caps and control.visible:
+			rest += control.get_combined_minimum_size().y + gap
+	var box: StyleBox = _dialog_panel.get_theme_stylebox(&"panel")
+	var room: float = size.y - 32.0 - rest - (box.get_minimum_size().y if box != null else 0.0)
+	if content > room:
+		_dialog_caps.fit_content = false
+		_dialog_caps.scroll_active = true
+		_dialog_caps.custom_minimum_size.y = maxf(UiStyle.SIZE_TARGET, floorf(room))
+
+
 ## Draws the dialog text again (font scale, high contrast).
 func _fill_dialog_caps() -> void:
 	if _dialog_caps != null:
 		Keycap.fill_rich_text(_dialog_caps, _dialog_tokens, 18)
+		_fit_dialog_height()
 
 
 func _close_dialog() -> void:
@@ -3169,6 +3321,26 @@ func hold_ring_progress() -> float:
 	return p if _reduced() else 1.0 - (1.0 - p) * (1.0 - p)
 
 
+## The square the hold ring covers, stroke included, in grid coordinates
+## (as _cell_rect(); an empty Rect2 while no ring shows). The radius is 0.46
+## of the cell, but never so large that the stroke leaves the cell: on a
+## portrait phone's ~31 px cell (spec 15.25) the ring stays inside its
+## operator's cell. The stroke is 3 px (font scaled), at most a tenth of a
+## cell.
+func hold_ring_rect() -> Rect2:
+	if hold_ring_progress() < 0.0:
+		return Rect2()
+	var width: float = _hold_ring_width()
+	var radius: float = minf(_cell_size * 0.46, _cell_size * 0.5 - width * 0.5)
+	var outer: float = radius + width * 0.5
+	var center: Vector2 = _cell_rect(_press_cell).get_center()
+	return Rect2(center - Vector2(outer, outer), Vector2(outer, outer) * 2.0)
+
+
+func _hold_ring_width() -> float:
+	return minf(float(UiStyle.px(3)), maxf(1.0, _cell_size * 0.1))
+
+
 ## The hold ring around the held operator: a track and a fill that grows
 ## clockwise from the top. Existing tokens, no glow.
 func _draw_hold_ring(layer: Control) -> void:
@@ -3176,9 +3348,10 @@ func _draw_hold_ring(layer: Control) -> void:
 	_ring_drawn = progress >= 0.0
 	if progress < 0.0:
 		return
-	var center: Vector2 = _cell_rect(_press_cell).get_center()
-	var radius: float = _cell_size * 0.46
-	var width: float = float(UiStyle.px(3))
+	var ring: Rect2 = hold_ring_rect()
+	var width: float = _hold_ring_width()
+	var center: Vector2 = ring.get_center()
+	var radius: float = (ring.size.x - width) * 0.5
 	layer.draw_arc(center, radius, 0.0, TAU, 48, UiStyle.color(&"line.control"), width, true)
 	if progress > 0.0:
 		var start: float = -PI * 0.5
@@ -3928,7 +4101,16 @@ func _place_banner() -> void:
 	var height: float = _banner.get_combined_minimum_size().y
 	var gap: float = 10.0
 	var y: float = board.position.y + 6.0
-	if size.y - board.end.y >= height + gap + 4.0:
+	if _hud != null and _hud.is_portrait():
+		# Portrait (spec 15.25): over the board, never below it (the control
+		# panel is there): along the top or the bottom edge, whichever
+		# covers fewer pieces, inside the grid.
+		var covered: int = ceili((height + 8.0) / maxf(1.0, _cell_size))
+		y = board.position.y + 4.0
+		if _pieces_in_rows(0, covered) > _pieces_in_rows(_grid_size.y - covered, _grid_size.y):
+			y = board.end.y - height - 4.0
+		y = clampf(y, board.position.y, maxf(board.position.y, board.end.y - height))
+	elif size.y - board.end.y >= height + gap + 4.0:
 		y = board.end.y + gap
 	elif board.position.y >= height + gap + 4.0:
 		y = board.position.y - height - gap
@@ -4247,10 +4429,16 @@ func _set_hint_tier(tier: int) -> void:
 func _tell_hint_board() -> void:
 	if _hint == null or _overlay == null:
 		return
-	var panel: float = Hud.reserved_width_for(size)
-	var margin: float = board_margin()
-	var visible_area: Rect2 = Rect2(Vector2(margin, margin) * 0.5,
-		Vector2(maxf(40.0, size.x - panel - margin), maxf(40.0, size.y - margin)))
+	var visible_area: Rect2
+	if _hud != null and _hud.is_portrait():
+		# Portrait (spec 15.25): between the info strip and the control
+		# panel, in the same coordinates as _origin.
+		visible_area = _hud.board_area()
+	else:
+		var panel: float = Hud.reserved_width_for(size)
+		var margin: float = board_margin()
+		visible_area = Rect2(Vector2(margin, margin) * 0.5,
+			Vector2(maxf(40.0, size.x - panel - margin), maxf(40.0, size.y - margin)))
 	visible_area.position -= _origin
 	var pieces: Array[Vector2i] = _piece_cells()
 	if session != null:

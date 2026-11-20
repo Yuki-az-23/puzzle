@@ -7,6 +7,8 @@ extends Control
 ##
 ##     const TutorialPlayer := preload("res://src/ui/tutorial_player.gd")
 ##     player.right_margin = hud_width        # keep the HUD visible
+##     player.top_margin = strip_bottom       # portrait: the info strip
+##     player.bottom_margin = panel_height    # portrait: the control panel
 ##     player.open(level, {&"tray": tray_control, &"pulse": pulse_button, ...})
 ##     player.closed.connect(...)
 ##
@@ -84,7 +86,7 @@ const POINT_NAMES: Dictionary = {
 	&"tray": "Operator tray", &"wave": "Next wave", &"pulse": "Pulse button", &"gauge": "Chaos gauge",
 	&"score": "Score", &"hint": "Hint button",
 }
-## The "point" targets that are board pieces (spec 15.25): the name, which
+## The "point" targets that are board pieces (spec 15.27): the name, which
 ## also fills the "%s" of its POINT_SENTENCES entry.
 const POINT_PIECES: Dictionary = {
 	&"collectors": Names.OBSERVERS,
@@ -111,6 +113,21 @@ const MAX_RELAYOUT_STREAK: int = 3
 var right_margin: float = 0.0:
 	set(value):
 		right_margin = maxf(0.0, value)
+		if _panel != null:
+			_layout_panel()
+
+## Pixels at the top and the bottom of the screen the panel keeps clear
+## (the portrait HUD's info strip and control panel, spec 15.25). Dropped
+## with right_margin when the panel does not fit (see _layout_panel()).
+var top_margin: float = 0.0:
+	set(value):
+		top_margin = maxf(0.0, value)
+		if _panel != null:
+			_layout_panel()
+
+var bottom_margin: float = 0.0:
+	set(value):
+		bottom_margin = maxf(0.0, value)
 		if _panel != null:
 			_layout_panel()
 
@@ -141,6 +158,8 @@ var _in_relayout: bool = false
 ## spacing, 2 compact spacing without the title line, with room for only
 ## the words of the step shown, wrapped to at most 2 lines.
 var _density: int = 0
+## Density 3: the buttons show no keycap (_key_of()).
+var _bare_caps: bool = false
 var _header: HBoxContainer = null
 var _margin: MarginContainer = null
 var _column: VBoxContainer = null
@@ -474,39 +493,57 @@ func _apply_density(level: int) -> void:
 	var compact: bool = level > 0
 	_header.visible = level < 2
 	_caption.max_lines = 2 if level >= 2 else TutorialCaption.MAX_LINES
+	_progress.tight = level >= 3
+	if _bare_caps != (level >= 3):
+		_bare_caps = level >= 3
+		_refresh_key_hints()
+		Keycap.set_button_key(_next_button, _key_of(KeyBindings.ACCEPT))
 	for side: StringName in [&"margin_left", &"margin_right", &"margin_top", &"margin_bottom"]:
 		_margin.add_theme_constant_override(side, 6 if compact else 8)
 	_column.add_theme_constant_override(&"separation", 6 if compact else 10)
 	_buttons.add_theme_constant_override(&"v_separation", 4 if compact else 8)
-	_next_button.custom_minimum_size = Vector2(150.0, float(ThemePalette.MIN_TOUCH_TARGET) if compact else 50.0)
+	_next_button.custom_minimum_size = Vector2(
+		float(ThemePalette.MIN_TOUCH_TARGET) if level >= 3 else 150.0, float(ThemePalette.MIN_TOUCH_TARGET) if compact else 50.0)
 
 
 ## Lays the panel out. On a compact window (UiStyle.is_compact) a panel that
 ## would not fit gets the compact spacing and a shorter picture; if it still
-## does not fit it may cover the HUD (right_margin is dropped) to get the
-## width that saves rows of words and buttons; and last (large font scales)
-## it drops the title line and keeps this step's words to 2 lines.
+## does not fit it may cover the HUD (right_margin, top_margin and
+## bottom_margin are dropped together) to get the room that saves rows of
+## words and buttons; then (large font scales) it drops the title line and
+## keeps this step's words to 2 lines; and last (a phone held upright at a
+## large font scale) the buttons lose their keycaps and the pips shrink to
+## the touch target (density 3, BARE CAPS: tooltips and descriptions keep
+## the keys; upright, the name tag of a step without a demo is shorter too).
 func _layout_panel() -> void:
 	if not _in_relayout:
 		_relayout_streak = 0
 	if _density != 0:
 		_apply_density(0)
-	_layout_panel_in(size.x - right_margin)
+	var top: float = minf(top_margin, size.y * 0.5)
+	var bottom: float = minf(bottom_margin, maxf(0.0, size.y - top - PANEL_MIN.y))
+	_layout_panel_in(size.x - right_margin, top, bottom)
 	if not UiStyle.is_compact(size):
 		return
-	var room: float = size.y - 8.0
+	var room: float = size.y - top - bottom - 8.0
 	if _panel.size.y > room:
 		_apply_density(1)
-		_layout_panel_in(size.x - right_margin)
+		_layout_panel_in(size.x - right_margin, top, bottom)
 	if _panel.size.y > room:
+		room = size.y - 8.0
 		_layout_panel_in(size.x)
 	if _panel.size.y > room:
 		_apply_density(2)
 		_layout_panel_in(size.x)
+	if _panel.size.y > room:
+		_apply_density(3)
+		_layout_panel_in(size.x)
 
 
-func _layout_panel_in(width: float) -> void:
-	var area: Vector2 = Vector2(maxf(PANEL_MIN.x + 16.0, width), size.y)
+## Lays the panel out centred in the screen's `width` px from the left,
+## between `top` and `bottom` px from the top and bottom edges.
+func _layout_panel_in(width: float, top: float = 0.0, bottom: float = 0.0) -> void:
+	var area: Vector2 = Vector2(maxf(PANEL_MIN.x + 16.0, width), maxf(0.0, size.y - top - bottom))
 	var scale_now: float = ThemePalette.font_scale()
 	var limit: Vector2 = Vector2(PANEL_MAX.x, PANEL_MAX.y * clampf(scale_now, 1.0, 1.5))
 	var wanted: Vector2 = Vector2(
@@ -528,7 +565,10 @@ func _layout_panel_in(width: float) -> void:
 	# the buttons - stays where it was, and the board shows above it.
 	var step: TutorialData.Step = current_step()
 	var compact: bool = step != null and step.demo == null
-	_stage.custom_minimum_size = Vector2(0.0, float(ThemePalette.font_size(20)) * 2.1 + 8.0 if compact else (STAGE_MIN_COMPACT if _density > 0 else 110.0))
+	# Upright at density 3 the name tag of a step without a demo is shorter
+	# (TutorialStage.tight_chip, spec 15.25); landscape keeps its size.
+	_stage.tight_chip = _density >= 3 and UiStyle.portrait_form()
+	_stage.custom_minimum_size = Vector2(0.0, float(ThemePalette.font_size(20)) * _stage.chip_lines() + 8.0 if compact else (STAGE_MIN_COMPACT if _density > 0 else 110.0))
 	_panel.custom_minimum_size = Vector2.ZERO
 	# The flows (pips, buttons) and the caption are as tall as the width
 	# they were last sorted at, so sort now, at this width, before measuring
@@ -547,7 +587,7 @@ func _layout_panel_in(width: float) -> void:
 	_panel.size = actual
 	# Never below the window: on a short (compact) window the bottom stays 4 px
 	# above the edge even when the panel is as tall as the area.
-	_panel.position = Vector2(top_left.x, maxf(0.0, minf(top_left.y + tall.y - actual.y, area.y - 4.0 - actual.y)))
+	_panel.position = Vector2(top_left.x, top + maxf(0.0, minf(top_left.y + tall.y - actual.y, area.y - 4.0 - actual.y)))
 	_sort_now(_panel)
 	_laid_out_min = _panel.get_combined_minimum_size()
 	_settle_frames = 3
@@ -605,13 +645,18 @@ func _relayout() -> void:
 ## the word, and screen readers get it as text in the description.
 func _refresh_key_hints() -> void:
 	_next_button.accessibility_name = I18n.t("Next step")
-	Keycap.set_button_key(_back_button, KeyBindings.label(KeyBindings.MOVE_LEFT))
+	Keycap.set_button_key(_back_button, _key_of(KeyBindings.MOVE_LEFT))
 	_back_button.accessibility_description = I18n.t("Shows the step before this one.") + _shortcut(KeyBindings.MOVE_LEFT)
-	Keycap.set_button_key(_replay_button, KeyBindings.label(KeyBindings.MOVE_UP))
-	Keycap.set_button_key(_skip_button, KeyBindings.label(KeyBindings.BACK))
+	Keycap.set_button_key(_replay_button, _key_of(KeyBindings.MOVE_UP))
+	Keycap.set_button_key(_skip_button, _key_of(KeyBindings.BACK))
 	_skip_button.accessibility_description = I18n.t("Closes the tutorial and starts the level.") + _shortcut(KeyBindings.BACK)
 	_set_tip(_back_button, I18n.t("Shows the step before this one."), KeyBindings.MOVE_LEFT)
 	_set_tip(_skip_button, I18n.t("Closes the tutorial and starts the level."), KeyBindings.BACK)
+
+
+## The keycap a button shows for `action`: none at density 3 (BARE CAPS).
+func _key_of(action: StringName) -> String:
+	return "" if _bare_caps else KeyBindings.label(action)
 
 
 ## The tooltip of `button`: `text` and its "Shortcut:" sentence with the
@@ -695,7 +740,7 @@ func _show_step(index: int, announce_it: bool) -> void:
 	else:
 		Keycap.set_tooltip(_replay_button, _replay_button.accessibility_description, "")
 	_next_button.text = I18n.t("Got it") if last else I18n.t("Next")
-	Keycap.set_button_key(_next_button, KeyBindings.label(KeyBindings.ACCEPT))
+	Keycap.set_button_key(_next_button, _key_of(KeyBindings.ACCEPT))
 	_next_button.accessibility_name = I18n.t("Close the tutorial") if last else I18n.t("Next step")
 	_link_focus()
 

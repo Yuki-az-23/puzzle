@@ -25,8 +25,17 @@ extends Control
 ##                         "Retry and show my mistakes" hands it to the board
 ##                         with the markers, so a language change there can
 ##                         write the markers' notes again (spec 15.22).
+##   tab: StringName       the tab to open (TAB_SUMMARY / TAB_MISTAKES);
+##                         optional, ignored when that tab is not shown.
+##                         reload_params() gives it, so a layout flip or a
+##                         language change reopens the screen on the open tab.
 ## Missing score / stars are taken from the summary, a missing best score
 ## from SaveManager.
+##
+## reload_params() -> Dictionary: the params this screen was opened with plus
+## "tab", the open tab (Main's reopen contract, spec 15.22 / 15.25). Cards
+## open on the page are not kept: they come back closed. focus_default()
+## puts the focus on the main button (after a layout flip).
 ##
 ## This screen only shows the result. Recording it (SaveManager.record_result)
 ## is the job of whoever ends the level, before navigating here: "Next level"
@@ -194,10 +203,43 @@ extends Control
 ## tab bar fits beside the outcome at 960x540; at large font scales the
 ## outcome column narrows (to OUTCOME_MIN_COMPACT) to leave the tabs room,
 ## and the heading's type shrinks until its longest word fits that column
-## (_fit_heading()). In any layout, tab names too long for the room left
+## (_fit_heading()). In any landscape layout, tab names too long for the room left
 ## end in "..." (full name in the tooltip and the accessible name;
 ## _fit_outcome_column()). In every layout the [label, value] grids never break a
 ## word or number: their labels wrap first (_fit_value_grid()).
+##
+## UPRIGHT (spec 15.25, UiStyle.portrait_form(), read once when the screen
+## is built; Main reopens it when the form changes and calls
+## focus_default()): the panel is one column. The outcome ("Outcome": the
+## eyebrow, the heading, the stars and the score; no "OutcomeScroll" and no
+## "Trace") is on top and never scrolls; its stars shrink to the width
+## (_portrait_star_base()). The notes that sit under the score in landscape
+## open a page instead, with their names and texts (_move_notes_to_pages()):
+## "Best" and "StarHint" on Summary, a failure's "Lead" on What went wrong.
+## At font scales above 1.0 the parts that never scroll (the outcome, the
+## tabs and the footer) give up type, a step a frame, down to their size at
+## font scale 1.0, until the screen fits the window with the page at least
+## SIZE_TARGET tall (_squeeze_upright(); the page keeps its full type). A
+## [label, value] grid too narrow for a label's longest word beside its
+## value's puts each value under its label. A card that gets the focus is
+## scrolled fully into view once its "what happened" line is laid out
+## (_reveal_focused_card()). Under it
+## the tab bar, whose tabs share the width equally and wrap their names
+## between words (the text gets smaller until each word fits its tab,
+## _fit_portrait_tabs(); never cut with "..."), and the tab page, which takes
+## the height that is left and scrolls inside. The panel's padding is
+## PORTRAIT_PANEL_PADDING. The footer: the main button alone on its line at
+## the full width, the other buttons two per line at equal widths in reading
+## order; a button whose longest word does not fit half a line gets a line
+## of its own, as does a last one left alone (_portrait_lines()). Their text
+## wraps between words. Keys there (Main.link_lines()): Up/Down move to the
+## nearest button of the line above / below, Left/Right along a line (no
+## wrapping; mirrored right to left); Up from the main button goes where it
+## goes in landscape (the last card, or a text page's scroll and then the
+## tab), Down from the last line stays. On a page without cards only Up from
+## the main button scrolls the page with the arrows (Down moves to the next
+## footer line); Page Up/Down scroll it as always. The cards and their flip
+## are the same as in landscape.
 ##
 ## KEYS
 ##   Left/Right move between the buttons in reading order (wrapping).
@@ -277,6 +319,16 @@ const PATTERN_ICON: String = MistakePictogram.KIND_PATTERN
 const PAGE_MARGIN: float = 48.0
 const PAGE_MARGIN_V: float = 32.0
 const PANEL_PADDING: float = 24.0
+## The panel's padding upright (spec 15.25), on every side.
+const PORTRAIT_PANEL_PADDING: float = float(UiStyle.SPACE_3)
+## The largest star upright at font scale 1.0, px (_portrait_star_base()).
+const PORTRAIT_STAR_MAX: float = 40.0
+## Upright: how much of their type the parts that never scroll give up per
+## step when the screen does not fit (_squeeze_upright()).
+const SQUEEZE_STEP_MAX: float = 0.5
+const SQUEEZE_STEP_MIN: float = 0.05
+## Upright: frames a fitting screen is measured again (_squeeze_checks).
+const SQUEEZE_SETTLE_FRAMES: int = 3
 ## The page margins of the compact layout.
 const PAGE_MARGIN_COMPACT: float = 16.0
 const PAGE_MARGIN_V_COMPACT: float = 12.0
@@ -333,9 +385,30 @@ var rewinds_used: int = 0
 var attempt_record: Dictionary = {}
 
 var _next_level: int = 0
+## The params setup() was given, without "tab" (reload_params()).
+var _given_params: Dictionary = {}
+## The tab setup() was asked to open (&"" = the default).
+var _start_tab: StringName = &""
+## The portrait form (spec 15.25), read once in _ready(): a flip reopens the
+## screen.
+var _portrait: bool = false
+## Portrait: the width inside the panel, from the view (_restyle()).
+var _portrait_inner: float = 0.0
+## Portrait: the footer lines under the main button ("MoreButtons", a
+## VBoxContainer of HBoxContainers "Line1", ...), and how the side buttons
+## are spread over them (indices into _side_buttons).
+var _lines_box: VBoxContainer = null
+var _line_plan: Array = []
+## Upright: the share (1.0 down to 1 / font scale) of their type that the
+## outcome, the tabs and the footer keep, so they fit the window (_squeeze_upright()).
+var _squeeze: float = 1.0
+## Upright: frames _squeeze_upright() still looks after the screen fits, as
+## wrapped text settles its height a frame after its width.
+var _squeeze_checks: int = 0
 var _panel: PanelContainer = null
 var _page: MarginContainer = null
-var _columns: HBoxContainer = null
+## An HBoxContainer (landscape: outcome | tabs) or, upright, a VBoxContainer.
+var _columns: BoxContainer = null
 var _outcome_scroll: ScrollContainer = null
 var _outcome_box: VBoxContainer = null
 var _led: Control = null
@@ -380,6 +453,9 @@ var _press_at: Vector2 = Vector2.ZERO
 ## (after _reveal_frames frames).
 var _reveal_row: PanelContainer = null
 var _reveal_frames: int = 0
+## Upright: the card that just got the focus, shown whole on the next frame
+## (_reveal_focused_card()).
+var _focus_row: PanelContainer = null
 ## The operator pictogram strip of "Pattern you missed" (null without one).
 var _pattern_strip: Control = null
 var _pattern_line: BoxContainer = null
@@ -414,6 +490,10 @@ class CardPanel extends PanelContainer:
 
 
 func setup(params: Dictionary) -> void:
+	_given_params = params.duplicate(true)
+	_given_params.erase("tab")
+	var given_tab: Variant = params.get("tab", &"")
+	_start_tab = StringName(str(given_tab)) if given_tab is StringName or given_tab is String else &""
 	var given_summary: Variant = params.get("summary", {})
 	if given_summary is Dictionary:
 		summary = given_summary
@@ -447,6 +527,7 @@ func _ready() -> void:
 	# focus ring for someone who came here with the mouse or by touch.
 	_input_mode.start_as((InputMode.shared() as InputMode).mode)
 	_key_hints = _key_hints_target()
+	_portrait = UiStyle.portrait_form()
 	_build()
 	_restyle()
 	var settings_node: Shell.SettingsScript = Shell.settings()
@@ -464,6 +545,21 @@ func _ready() -> void:
 	Shell.focus_silently(_primary_button)
 	_play_intro()
 	Shell.announce(_announcement())
+
+
+## The params to open this screen again with (see the header): those of
+## setup() plus the open tab.
+func reload_params() -> Dictionary:
+	var params: Dictionary = _given_params.duplicate(true)
+	var open: StringName = current_tab()
+	if open != &"":
+		params["tab"] = open
+	return params
+
+
+## The focus on the main button (Main, after a layout flip).
+func focus_default() -> void:
+	Shell.focus_silently(_primary_button)
 
 
 func _process(delta: float) -> void:
@@ -518,7 +614,13 @@ func _input(event: InputEvent) -> void:
 	elif not _page_has_rows() and _focus_on_buttons():
 		# Rows move the focus instead (their focus neighbours); a page of
 		# text scrolls with the arrows, and Up at its top reaches the tabs.
-		if event.is_action_pressed(&"ui_down", true) and float(scroll.scroll_vertical) < room - 0.5:
+		# Upright Down moves between the footer lines, and only Up from the
+		# main button scrolls.
+		if _portrait:
+			if event.is_action_pressed(&"ui_up", true) and scroll.scroll_vertical > 0 \
+					and get_viewport().gui_get_focus_owner() == _primary_button:
+				step = -1.0
+		elif event.is_action_pressed(&"ui_down", true) and float(scroll.scroll_vertical) < room - 0.5:
 			step = 1.0
 		elif event.is_action_pressed(&"ui_up", true) and scroll.scroll_vertical > 0:
 			step = -1.0
@@ -604,6 +706,10 @@ func _select_tab(index: int, announce: bool) -> void:
 		_tabs[i].queue_redraw()
 	if _buttons_box != null:
 		_link_focus()
+	if changed and _portrait and is_inside_tree():
+		# Upright the open page counts for the fit (_squeeze_upright()).
+		_squeeze_checks = SQUEEZE_SETTLE_FRAMES
+		_queue_squeeze()
 	if announce and changed:
 		Shell.announce(I18n.t("%s, tab %d of %d.") % [I18n.t(str(TAB_TITLES[_tab_ids[index]])), index + 1, _tab_ids.size()])
 
@@ -778,29 +884,37 @@ func _build() -> void:
 	layout.add_theme_constant_override(&"separation", UiStyle.SPACE_3)
 	_panel.add_child(layout)
 
-	var columns: HBoxContainer = HBoxContainer.new()
+	# Upright: one column, the outcome over the tabs (see UPRIGHT).
+	var columns: BoxContainer = VBoxContainer.new() if _portrait else HBoxContainer.new()
 	columns.name = "Columns"
 	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	columns.add_theme_constant_override(&"separation", UiStyle.SPACE_6)
 	layout.add_child(columns)
 	_columns = columns
 
-	_outcome_scroll = ScrollContainer.new()
-	_outcome_scroll.name = "OutcomeScroll"
-	_outcome_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_outcome_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	columns.add_child(_outcome_scroll)
 	_outcome_box = VBoxContainer.new()
 	_outcome_box.name = "Outcome"
-	_outcome_box.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	_outcome_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_outcome_box.alignment = BoxContainer.ALIGNMENT_CENTER
 	_outcome_box.add_theme_constant_override(&"separation", UiStyle.SPACE_2)
-	_outcome_scroll.add_child(_outcome_box)
+	if _portrait:
+		# Never scrolls: the tab page under it takes what is left.
+		_outcome_box.size_flags_horizontal = Control.SIZE_FILL
+		_outcome_box.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		_outcome_box.add_theme_constant_override(&"separation", UiStyle.SPACE_1)
+		columns.add_child(_outcome_box)
+	else:
+		_outcome_scroll = ScrollContainer.new()
+		_outcome_scroll.name = "OutcomeScroll"
+		_outcome_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		_outcome_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		columns.add_child(_outcome_scroll)
+		_outcome_box.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		_outcome_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		_outcome_box.alignment = BoxContainer.ALIGNMENT_CENTER
+		_outcome_scroll.add_child(_outcome_box)
 
-	var trace: VSeparator = VSeparator.new()
-	trace.name = "Trace"
-	columns.add_child(trace)
+		var trace: VSeparator = VSeparator.new()
+		trace.name = "Trace"
+		columns.add_child(trace)
 
 	var tab_area: VBoxContainer = VBoxContainer.new()
 	tab_area.name = "TabArea"
@@ -833,6 +947,8 @@ func _build() -> void:
 		_build_failure(mistakes_body, failure)
 	_build_breakdown(summary_body)
 	_build_timing(summary_body)
+	if _portrait:
+		_move_notes_to_pages(summary_body, mistakes_body)
 
 	var has_mistakes_tab: bool = mistakes_body.get_child_count() > 0
 	if summary_body.get_child_count() == 0 and not has_mistakes_tab:
@@ -850,12 +966,33 @@ func _build() -> void:
 	_build_tab_hint()
 	_tab_bar.visible = _tab_ids.size() > 1
 	var first: int = _tab_ids.find(TAB_MISTAKES)
+	if _start_tab != &"" and _tab_ids.has(_start_tab):
+		first = _tab_ids.find(_start_tab)
 	_select_tab(first if first >= 0 else 0, false)
 
 	var rule: HSeparator = HSeparator.new()
 	rule.name = "Rule"
 	layout.add_child(rule)
 	_build_buttons(layout)
+
+
+## Upright: the outcome keeps the heading, the stars and the score (spec
+## 15.25); the notes under them go to the top of a page. The best score and
+## the next-star hint open Summary; a failure's lead opens What went wrong
+## (Summary when there is no such page). Their texts and names stay.
+func _move_notes_to_pages(summary_body: VBoxContainer, mistakes_body: VBoxContainer) -> void:
+	var at: int = 0
+	for note_name: String in ["Best", "StarHint"]:
+		var note: Node = _outcome_box.get_node_or_null(note_name)
+		if note != null:
+			note.reparent(summary_body, false)
+			summary_body.move_child(note, at)
+			at += 1
+	var lead: Node = _outcome_box.get_node_or_null("Lead")
+	if lead != null:
+		var body: VBoxContainer = mistakes_body if mistakes_body.get_child_count() > 0 else summary_body
+		lead.reparent(body, false)
+		body.move_child(lead, 0)
 
 
 ## One tab page: a vertical scroll region that follows the focus.
@@ -900,6 +1037,10 @@ func _add_tab(id: StringName, page: ScrollContainer, holder: PanelContainer) -> 
 	tab.button_group = _tab_group
 	tab.focus_mode = Control.FOCUS_ALL
 	tab.custom_minimum_size = Vector2(UiStyle.SIZE_TARGET, UiStyle.SIZE_TAB)
+	if _portrait:
+		# The tabs share the width; a long name wraps, it is never cut.
+		tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tab.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	tab.accessibility_description = I18n.t("Left and Right switch tabs; Control+Tab switches them from anywhere on this screen.") if not OS.has_feature("web") else I18n.t("Left and Right switch tabs.")
 	Shell.wire_feedback(tab)
 	tab.toggled.connect(_on_tab_toggled.bind(index))
@@ -1450,6 +1591,18 @@ func _on_row_input(event: InputEvent, row: PanelContainer) -> void:
 			Shell.announce(str(row.accessibility_description))
 
 
+## Upright: the focused card (_focus_row), grown by its "what happened"
+## line, fully in view when it fits the page.
+func _reveal_focused_card() -> void:
+	var row: PanelContainer = _focus_row
+	_focus_row = null
+	var scroll: ScrollContainer = _open_page()
+	if row == null or not is_instance_valid(row) or not row.has_focus() or scroll == null or not scroll.is_ancestor_of(row):
+		return
+	if row.size.y <= scroll.size.y:
+		scroll.ensure_control_visible(row)
+
+
 ## Scrolls the open page to the card that was just opened. A card that fits
 ## the page is brought fully into view. A taller one gets its top at the top
 ## of the page (ensure_control_visible() would align its bottom and push its
@@ -1527,6 +1680,12 @@ func _on_row_focus(row: PanelContainer) -> void:
 	row.set_meta(&"row_focused", true)
 	_style_row(row)
 	_show_what(row, true)
+	if _portrait:
+		# Upright the page is short: the line the focus adds can push the
+		# card's bottom out of view. Shown whole again once laid out.
+		_focus_row = row
+		if not get_tree().process_frame.is_connected(_reveal_focused_card):
+			get_tree().process_frame.connect(_reveal_focused_card, CONNECT_ONE_SHOT)
 	Shell.notify_focus()
 	if Shell._silent_focus:
 		return
@@ -1865,6 +2024,11 @@ func _fit_value_grid(grid: GridContainer) -> void:
 	if not is_instance_valid(grid) or grid.size.x <= 0.0:
 		return
 	var labels: Array[Node] = grid.get_children()
+	var room: float = grid.size.x
+	if _portrait and _portrait_inner > 0.0:
+		# Upright the page's width comes from the window, not from a grid
+		# that is still as wide as its unwrapped rows.
+		room = minf(room, _upright_page_width())
 	var sep: float = float(grid.get_theme_constant(&"h_separation"))
 	var key_full: float = 0.0
 	var key_word: float = 0.0
@@ -1876,12 +2040,38 @@ func _fit_value_grid(grid: GridContainer) -> void:
 		key_word = maxf(key_word, _longest_word(key_label))
 		value_full = maxf(value_full, _text_width(value_label, value_label.text))
 		value_label.custom_minimum_size.x = ceilf(_longest_word(value_label))
-	var wrap_keys: bool = key_full + sep + value_full > grid.size.x + 0.5
-	var key_width: float = clampf(grid.size.x - sep - value_full, key_word, key_full)
+	var wrap_keys: bool = key_full + sep + value_full > room + 0.5
+	var key_width: float = clampf(room - sep - value_full, key_word, key_full)
+	if _portrait:
+		# Upright, when even a wrapped label and its value's longest word do
+		# not fit side by side, each value goes under its label.
+		var value_word: float = 0.0
+		for i: int in range(1, labels.size(), 2):
+			value_word = maxf(value_word, (labels[i] as Label).custom_minimum_size.x)
+		var stacked: bool = key_word + sep + value_word > room + 0.5
+		grid.columns = 1 if stacked else 2
+		if stacked:
+			key_width = room
 	for i: int in range(0, labels.size() - 1, 2):
 		var key_label: Label = labels[i] as Label
 		key_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if wrap_keys else TextServer.AUTOWRAP_OFF
-		key_label.custom_minimum_size.x = ceilf(key_width) if wrap_keys else 0.0
+		key_label.custom_minimum_size.x = ceilf(minf(key_width, room)) if wrap_keys else 0.0
+
+
+## Upright: the width of a tab page's body: the panel's inner width less
+## the page's inset box, its Pad (_make_page_body()) and the scroll bar.
+func _upright_page_width() -> float:
+	var width: float = _portrait_inner - float(UiStyle.SPACE_2 + UiStyle.SPACE_4)
+	var holder: Control = _tab_bar.get_parent().get_node_or_null("TabPanel") as Control if _tab_bar != null else null
+	if holder != null:
+		var box: StyleBox = holder.get_theme_stylebox(&"panel")
+		if box != null:
+			width -= box.get_minimum_size().x
+	var page: ScrollContainer = _open_page()
+	if page != null:
+		# The scroll bar's width counts while the page scrolls.
+		width -= page.get_v_scroll_bar().get_combined_minimum_size().x
+	return width
 
 
 ## The width of `text` in `label`'s font.
@@ -1905,13 +2095,16 @@ func _fit_heading() -> void:
 	if _heading == null:
 		return
 	_heading.remove_theme_font_size_override(&"font_size")
-	var width: float = _outcome_box.custom_minimum_size.x
+	var width: float = _portrait_inner if _portrait else _outcome_box.custom_minimum_size.x
 	if width <= 0.0 or _heading.text.is_empty():
 		return
-	var widest: float = _longest_word(_heading)
+	var px: int = _heading.get_theme_font_size(&"font_size")
+	var squeezed: int = _squeezed_px(px)
+	var widest: float = _longest_word(_heading) * float(squeezed) / float(px)
 	if widest > width:
-		var px: int = _heading.get_theme_font_size(&"font_size")
-		_heading.add_theme_font_size_override(&"font_size", maxi(UiStyle.MIN_TEXT_PX, floori(float(px) * width / widest * 0.98)))
+		squeezed = maxi(UiStyle.MIN_TEXT_PX, floori(float(squeezed) * width / widest * 0.98))
+	if squeezed != px:
+		_heading.add_theme_font_size_override(&"font_size", squeezed)
 
 
 ## [label, value]: the label muted (plain text on the total row), the value
@@ -2005,20 +2198,31 @@ func _build_buttons(layout: VBoxContainer) -> void:
 	_primary_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	_primary_row.add_theme_constant_override(&"separation", BUTTON_GAP)
 	_buttons_box.add_child(_primary_row)
-	# Two equal side slots keep the main button in the middle whatever sits
-	# beside it.
-	_left_slot = HBoxContainer.new()
-	_left_slot.name = "LeftSlot"
-	_left_slot.alignment = BoxContainer.ALIGNMENT_END
-	_left_slot.add_theme_constant_override(&"separation", BUTTON_GAP)
-	_primary_row.add_child(_left_slot)
-	# A flow row below: at large font sizes the buttons wrap instead of
-	# overflowing.
-	_more_row = HFlowContainer.new()
-	_more_row.name = "MoreButtons"
-	_more_row.alignment = FlowContainer.ALIGNMENT_CENTER
-	_more_row.add_theme_constant_override(&"h_separation", BUTTON_GAP)
-	_more_row.add_theme_constant_override(&"v_separation", UiStyle.SPACE_2)
+	if _portrait:
+		# Upright: the main button alone at the full width, the others on
+		# lines of two below it (_arrange_portrait()).
+		_buttons_box.add_theme_constant_override(&"separation", UiStyle.SPACE_2)
+		_lines_box = VBoxContainer.new()
+		_lines_box.name = "MoreButtons"
+		_lines_box.add_theme_constant_override(&"separation", UiStyle.SPACE_2)
+		# The arrows pick the nearest button of a line by its place, so the
+		# links are made again once the lines are laid out.
+		_lines_box.sort_children.connect(_link_focus, CONNECT_DEFERRED)
+	else:
+		# Two equal side slots keep the main button in the middle whatever
+		# sits beside it.
+		_left_slot = HBoxContainer.new()
+		_left_slot.name = "LeftSlot"
+		_left_slot.alignment = BoxContainer.ALIGNMENT_END
+		_left_slot.add_theme_constant_override(&"separation", BUTTON_GAP)
+		_primary_row.add_child(_left_slot)
+		# A flow row below: at large font sizes the buttons wrap instead of
+		# overflowing.
+		_more_row = HFlowContainer.new()
+		_more_row.name = "MoreButtons"
+		_more_row.alignment = FlowContainer.ALIGNMENT_CENTER
+		_more_row.add_theme_constant_override(&"h_separation", BUTTON_GAP)
+		_more_row.add_theme_constant_override(&"v_separation", UiStyle.SPACE_2)
 
 	var next_first: bool = is_win() and _next_level > 0
 	if next_first:
@@ -2043,12 +2247,15 @@ func _build_buttons(layout: VBoxContainer) -> void:
 
 	_primary_button = _next_button if next_first else _retry_button
 	_primary_row.add_child(_primary_button)
-	_right_slot = HBoxContainer.new()
-	_right_slot.name = "RightSlot"
-	_right_slot.alignment = BoxContainer.ALIGNMENT_BEGIN
-	_right_slot.add_theme_constant_override(&"separation", BUTTON_GAP)
-	_primary_row.add_child(_right_slot)
-	_buttons_box.add_child(_more_row)
+	if _portrait:
+		_buttons_box.add_child(_lines_box)
+	else:
+		_right_slot = HBoxContainer.new()
+		_right_slot.name = "RightSlot"
+		_right_slot.alignment = BoxContainer.ALIGNMENT_BEGIN
+		_right_slot.add_theme_constant_override(&"separation", BUTTON_GAP)
+		_primary_row.add_child(_right_slot)
+		_buttons_box.add_child(_more_row)
 
 	# The others, in reading order: beside the main button the first goes
 	# left and the second right; the rest go below.
@@ -2062,6 +2269,19 @@ func _build_buttons(layout: VBoxContainer) -> void:
 		if _retry_mistakes_button != null:
 			_side_buttons.append(_retry_mistakes_button)
 		_side_buttons.append(_levels_button)
+	if _portrait:
+		# Every button fills its share of a line and wraps its text between
+		# words; the two of a line are as tall as each other.
+		for button: Button in [_primary_button] + _side_buttons:
+			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			button.size_flags_vertical = Control.SIZE_FILL
+			button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			button.custom_minimum_size.x = 0.0
+		# In the tree from the start, so _portrait_lines() measures them in
+		# the Theme's font size; _arrange_portrait() puts them on lines.
+		for button: Button in _side_buttons:
+			_lines_box.add_child(button)
+		return
 	for button: Button in _side_buttons:
 		button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		_more_row.add_child(button)
@@ -2112,10 +2332,13 @@ func primary_button() -> Button:
 func _arrange_buttons() -> void:
 	if _primary_button == null or not is_inside_tree():
 		return
+	if _portrait:
+		_arrange_portrait()
+		return
 	var widths: PackedFloat32Array = PackedFloat32Array()
 	for button: Button in _side_buttons:
 		widths.append(button.get_combined_minimum_size().x)
-	var available: float = get_viewport_rect().size.x - 2.0 * _page_margin() - 2.0 * PANEL_PADDING
+	var available: float = _inner_width()
 	var wanted: StringName = choose_button_layout(_primary_button.get_combined_minimum_size().x, widths, available)
 	var focused: Control = get_viewport().gui_get_focus_owner()
 	for button: Button in _side_buttons:
@@ -2143,6 +2366,72 @@ func _arrange_buttons() -> void:
 		Shell.focus_silently(focused)
 
 
+## Upright (spec 15.25): puts the side buttons on the lines of
+## _portrait_lines() under the main button (only when that changes) and
+## links the focus again. Keeps the focus where it was.
+func _arrange_portrait() -> void:
+	var plan: Array = _portrait_lines()
+	if plan != _line_plan:
+		var focused: Control = get_viewport().gui_get_focus_owner()
+		for button: Button in _side_buttons:
+			var parent: Node = button.get_parent()
+			if parent != null:
+				parent.remove_child(button)
+		for old: Node in _lines_box.get_children():
+			_lines_box.remove_child(old)
+			old.free()
+		for i: int in plan.size():
+			var line: HBoxContainer = HBoxContainer.new()
+			line.name = "Line%d" % (i + 1)
+			line.add_theme_constant_override(&"separation", BUTTON_GAP)
+			_lines_box.add_child(line)
+			for index: int in plan[i]:
+				line.add_child(_side_buttons[index])
+		_line_plan = plan
+		if focused != null and is_instance_valid(focused) and focused is Button and _side_buttons.has(focused as Button):
+			Shell.focus_silently(focused)
+	_lines_box.visible = not plan.is_empty()
+	_button_layout = LAYOUT_STACK
+	_link_focus()
+
+
+## Upright: the side buttons spread over footer lines, as Arrays of indices
+## into _side_buttons, top to bottom. Two buttons share a line when each one's
+## longest word fits half of it; any other button, and a last one left
+## over, has a line of its own.
+func _portrait_lines() -> Array:
+	var room: float = _portrait_inner if _portrait_inner > 0.0 else _inner_width()
+	var half: float = floorf((room - float(BUTTON_GAP)) / 2.0)
+	var fits: Array[bool] = []
+	for button: Button in _side_buttons:
+		fits.append(_button_word_width(button) <= half)
+	var plan: Array = []
+	var i: int = 0
+	while i < _side_buttons.size():
+		if i + 1 < _side_buttons.size() and fits[i] and fits[i + 1]:
+			plan.append([i, i + 1])
+			i += 2
+		else:
+			plan.append([i])
+			i += 1
+	return plan
+
+
+## The width `button` needs for its longest word: the word and the
+## button's own padding.
+static func _button_word_width(button: Button) -> float:
+	var face: Font = button.get_theme_font(&"font")
+	var style: StyleBox = button.get_theme_stylebox(&"normal")
+	var pad: float = style.get_minimum_size().x if style != null else 0.0
+	if face == null:
+		return pad
+	var px: int = button.get_theme_font_size(&"font_size")
+	var widest: float = 0.0
+	for word: String in TranslationServer.translate(button.text).split(" ", false):
+		widest = maxf(widest, face.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x)
+	return ceilf(widest) + pad
+
+
 ## Buttons in reading order: the main row left to right, then the row below.
 func _button_order() -> Array[Control]:
 	var order: Array[Control] = []
@@ -2163,25 +2452,33 @@ func _button_order() -> Array[Control]:
 ## tab (above the first) and the main button (below the last); the tabs form
 ## a wrapping row whose Down enters the page.
 func _link_focus() -> void:
-	if _left_slot == null:
+	if _primary_button == null or (_left_slot == null and _lines_box == null):
 		return
-	var order: Array[Control] = _button_order()
-	Shell.link_row(order, true)
-	var main_row: Array[Control] = []
-	for control: Control in order:
-		if control.get_parent() != _more_row:
-			main_row.append(control)
-	var below: Control = _more_row.get_child(0) as Control if _more_row.get_child_count() > 0 else null
 	var rows: Array[PanelContainer] = _open_rows()
 	var open_tab: Control = _tabs[_current_tab] if _tab_bar.visible and _current_tab >= 0 else null
 	var above: Control = rows[rows.size() - 1] if not rows.is_empty() else open_tab
-	for control: Control in order:
-		if main_row.has(control):
-			control.focus_neighbor_top = control.get_path_to(above if above != null else control)
-			control.focus_neighbor_bottom = control.get_path_to(below if below != null else control)
-		else:
-			control.focus_neighbor_top = control.get_path_to(_primary_button)
-			control.focus_neighbor_bottom = control.get_path_to(control)
+	if _portrait:
+		# Upright: the footer lines (UPRIGHT in the header).
+		var lines: Array = [[_primary_button]]
+		for line: Node in _lines_box.get_children():
+			lines.append(line.get_children())
+		Shell.link_lines(lines)
+		_primary_button.focus_neighbor_top = _primary_button.get_path_to(above if above != null else _primary_button)
+	else:
+		var order: Array[Control] = _button_order()
+		Shell.link_row(order, true)
+		var main_row: Array[Control] = []
+		for control: Control in order:
+			if control.get_parent() != _more_row:
+				main_row.append(control)
+		var below: Control = _more_row.get_child(0) as Control if _more_row.get_child_count() > 0 else null
+		for control: Control in order:
+			if main_row.has(control):
+				control.focus_neighbor_top = control.get_path_to(above if above != null else control)
+				control.focus_neighbor_bottom = control.get_path_to(below if below != null else control)
+			else:
+				control.focus_neighbor_top = control.get_path_to(_primary_button)
+				control.focus_neighbor_bottom = control.get_path_to(control)
 	for i: int in rows.size():
 		var entry: Control = rows[i]
 		var up: Control = rows[i - 1] if i > 0 else (open_tab if open_tab != null else entry)
@@ -2213,24 +2510,191 @@ func _page_margin() -> float:
 	return PAGE_MARGIN_COMPACT if _is_compact() else PAGE_MARGIN
 
 
+## The panel's padding at the sides (PANEL_PADDING; upright
+## PORTRAIT_PANEL_PADDING).
+func _panel_padding() -> float:
+	return PORTRAIT_PANEL_PADDING if _portrait else PANEL_PADDING
+
+
+## The width inside the panel, from the view (1184 outside the tree).
+func _inner_width() -> float:
+	if not is_inside_tree():
+		return 1184.0
+	return get_viewport_rect().size.x - 2.0 * _page_margin() - 2.0 * _panel_padding()
+
+
+## Upright: the panel's own box with PORTRAIT_PANEL_PADDING on every side.
+static func _portrait_panel_box() -> StyleBox:
+	var box: StyleBox = UiStyle.panel_box(&"panel")
+	for side: int in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
+		box.set_content_margin(side, PORTRAIT_PANEL_PADDING)
+	return box
+
+
+## Upright: the stars' base size (px at font scale 1.0): PORTRAIT_STAR_MAX,
+## or less when three stars and their gaps at `scale` would be wider than
+## `inner`.
+static func _portrait_star_base(scale: float, inner: float) -> float:
+	# A StarRow is 3 stars and 2 gaps of 0.22 star.
+	var fit: float = floorf(inner / (3.0 + 2.0 * 0.22) / maxf(scale, 0.1))
+	return maxf(8.0, minf(PORTRAIT_STAR_MAX, fit))
+
+
+## Upright: the type of the parts that never scroll (the outcome, the tabs
+## and the footer) at _squeeze of its size: the stars, the level line, the
+## score, the buttons, the tabs and the heading.
+func _apply_upright_type() -> void:
+	var scale: float = Shell.font_scale()
+	if _star_row != null:
+		_star_row.base_size = maxf(8.0, floorf(_portrait_star_base(scale, _portrait_inner) * _squeeze))
+		_star_row.refresh(scale, UiStyle.high_contrast())
+	var level_line: Label = _outcome_box.get_node_or_null("Eyebrow/LevelLine") as Label
+	var squeezable: Array[Control] = [level_line]
+	if _score_label != null:
+		squeezable.append(_score_label)
+	squeezable.append_array(_side_buttons)
+	for control: Control in squeezable:
+		if control != null:
+			control.remove_theme_font_size_override(&"font_size")
+			var px: int = control.get_theme_font_size(&"font_size")
+			if is_win() and control == _score_label:
+				px = UiStyle.type_px(&"title")
+			var squeezed: int = _squeezed_px(px)
+			if squeezed != px or (is_win() and control == _score_label):
+				control.add_theme_font_size_override(&"font_size", squeezed)
+	if _primary_button != null:
+		_primary_button.add_theme_font_size_override(&"font_size", _squeezed_px(UiStyle.type_px(&"heading")))
+	_fit_portrait_tabs(_portrait_inner)
+	_fit_heading()
+
+
+## `px` at the upright _squeeze, never under MIN_TEXT_PX (and `px` itself
+## when it is smaller already); `px` as it is in landscape.
+func _squeezed_px(px: int) -> int:
+	if not _portrait or _squeeze >= 1.0:
+		return px
+	return mini(px, maxi(UiStyle.MIN_TEXT_PX, roundi(float(px) * _squeeze)))
+
+
+## Upright, at font scales above 1.0: while the screen does not fit the
+## window with the page at least SIZE_TARGET tall, the parts that never
+## scroll give up type, a step a frame (in proportion to what is missing,
+## SQUEEZE_STEP_MIN to SQUEEZE_STEP_MAX), down to their size at font scale
+## 1.0 (_squeeze from 1.0 to 1 / scale). At font scale 1.0 nothing changes:
+## the screen fits as it is. It measures once a frame, after the containers
+## sorted, and SQUEEZE_SETTLE_FRAMES more times once it fits, because
+## wrapped text settles its height a frame after its width.
+func _squeeze_upright() -> void:
+	if not _portrait or not is_inside_tree() or _page == null:
+		return
+	# A wrapped button's height follows its width, which its line set after
+	# its type changed: ask again, so the lines, the tab bar and the page
+	# shrink with it.
+	var wrapped: Array[Button] = [_primary_button]
+	wrapped.append_array(_side_buttons)
+	wrapped.append_array(_tabs)
+	for button: Button in wrapped:
+		button.update_minimum_size()
+		var line: Container = button.get_parent() as Container
+		if line != null:
+			line.queue_sort()
+	# A page that was hidden while its grids wrapped keeps its old width.
+	var open_page: ScrollContainer = _open_page()
+	if open_page != null:
+		for part: Node in [open_page] + open_page.get_children():
+			if part is Control:
+				(part as Control).update_minimum_size()
+	var floor_share: float = 1.0 / maxf(Shell.font_scale(), 1.0)
+	var view: Vector2 = get_viewport_rect().size
+	var need: Vector2 = _page.get_combined_minimum_size()
+	var tab_panel: Control = _tab_bar.get_parent().get_node_or_null("TabPanel") as Control
+	if tab_panel != null:
+		need.y += maxf(0.0, float(UiStyle.SIZE_TARGET) - tab_panel.get_combined_minimum_size().y)
+	var fits: bool = need.x <= view.x + 0.5 and need.y <= view.y + 0.5
+	if fits or _squeeze <= floor_share + 0.001:
+		if _squeeze_checks > 0:
+			_squeeze_checks -= 1
+			_queue_squeeze()
+		return
+	var short: float = maxf(need.x / view.x, need.y / view.y)
+	var step: float = clampf(_squeeze * (1.0 - 1.0 / short), SQUEEZE_STEP_MIN, SQUEEZE_STEP_MAX)
+	_squeeze = maxf(floor_share, _squeeze - step)
+	_squeeze_checks = SQUEEZE_SETTLE_FRAMES
+	_apply_upright_type()
+	_arrange_portrait()
+	_queue_squeeze()
+
+
+## Runs _squeeze_upright() on the next frame (once).
+func _queue_squeeze() -> void:
+	if is_inside_tree() and not get_tree().process_frame.is_connected(_squeeze_upright):
+		get_tree().process_frame.connect(_squeeze_upright, CONNECT_ONE_SHOT)
+
+
+## Upright: the tabs share the bar's width; their text gets smaller (never
+## under MIN_TEXT_PX) until each word of every name fits its tab, so a name
+## wraps between words and is never cut.
+func _fit_portrait_tabs(inner: float) -> void:
+	if _tabs.is_empty():
+		return
+	for tab: Button in _tabs:
+		tab.clip_text = false
+		tab.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+		tab.tooltip_text = ""
+		tab.remove_theme_font_size_override(&"font_size")
+	var gap: float = float(_tab_bar.get_theme_constant(&"separation"))
+	var each: float = floorf((inner - gap * float(_tabs.size() - 1)) / float(_tabs.size()))
+	var first: Button = _tabs[0]
+	var style: StyleBox = first.get_theme_stylebox(&"normal")
+	var room: float = each - (style.get_minimum_size().x if style != null else 0.0)
+	var face: Font = first.get_theme_font(&"font")
+	if face == null or room <= 0.0:
+		return
+	var base_px: int = first.get_theme_font_size(&"font_size")
+	var px: int = _squeezed_px(base_px)
+	while px > UiStyle.MIN_TEXT_PX and _widest_tab_word(face, px) > room:
+		px -= 1
+	if px != base_px:
+		for tab: Button in _tabs:
+			tab.add_theme_font_size_override(&"font_size", px)
+
+
+## The widest word of the tab names in `face` at `px`.
+func _widest_tab_word(face: Font, px: int) -> float:
+	var widest: float = 0.0
+	for tab: Button in _tabs:
+		for word: String in TranslationServer.translate(tab.text).split(" ", false):
+			widest = maxf(widest, face.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x)
+	return widest
+
+
 ## Token overrides that the Theme cannot carry (outcome colour, score face,
 ## sizes that follow the font scale). Called on build and on every setting
 ## change; the Theme itself is swapped by Main.
 func _restyle() -> void:
 	var scale: float = Shell.font_scale()
+	_squeeze = 1.0
+	_squeeze_checks = SQUEEZE_SETTLE_FRAMES
 	var compact: bool = _is_compact()
-	var inner: float = get_viewport_rect().size.x - 2.0 * _page_margin() - 2.0 * PANEL_PADDING if is_inside_tree() else 1184.0
+	var inner: float = _inner_width()
 	var page_v: int = int(PAGE_MARGIN_V_COMPACT if compact else PAGE_MARGIN_V)
 	for side: StringName in [&"margin_left", &"margin_right"]:
 		_page.add_theme_constant_override(side, int(_page_margin()))
 	for side: StringName in [&"margin_top", &"margin_bottom"]:
 		_page.add_theme_constant_override(side, page_v)
-	_columns.add_theme_constant_override(&"separation", UiStyle.SPACE_4 if compact else UiStyle.SPACE_6)
 	var column: float = roundf(minf(OUTCOME_WIDTH * clampf(scale, 0.8, 1.2), inner * OUTCOME_SHARE))
-	_outcome_scroll.custom_minimum_size = Vector2(column, 0.0)
-	# A fixed text width, with room for the scroll bar: the text wraps the
-	# same whether or not the bar shows, so the layout cannot flip-flop.
-	_outcome_box.custom_minimum_size = Vector2(column - float(UiStyle.SPACE_4), 0.0)
+	if _portrait:
+		# One column (UPRIGHT): the outcome is as wide as the panel.
+		_portrait_inner = inner
+		_panel.add_theme_stylebox_override(&"panel", _portrait_panel_box())
+		_columns.add_theme_constant_override(&"separation", UiStyle.SPACE_3)
+		_outcome_box.custom_minimum_size = Vector2.ZERO
+	else:
+		_columns.add_theme_constant_override(&"separation", UiStyle.SPACE_4 if compact else UiStyle.SPACE_6)
+		_outcome_scroll.custom_minimum_size = Vector2(column, 0.0)
+		# A fixed text width, with room for the scroll bar: the text wraps the
+		# same whether or not the bar shows, so the layout cannot flip-flop.
+		_outcome_box.custom_minimum_size = Vector2(column - float(UiStyle.SPACE_4), 0.0)
 	_heading.theme_type_variation = UiStyle.HEADER_DISPLAY if scale <= DISPLAY_MAX_SCALE and not compact else UiStyle.HEADER_TITLE
 	_heading.add_theme_color_override(&"font_color", UiStyle.color(_outcome_token()))
 	if _score_label != null:
@@ -2255,7 +2719,11 @@ func _restyle() -> void:
 		_tab_hint.visible = scale <= DISPLAY_MAX_SCALE and not compact and Keycap.hints_shown()
 		_tab_spacer.visible = _tab_hint.visible
 	_fill_tab_hint()
-	_fit_outcome_column(column, inner, compact)
+	if _portrait:
+		_apply_upright_type()
+		_queue_squeeze()
+	else:
+		_fit_outcome_column(column, inner, compact)
 	_fit_heading()
 	for grid: Node in find_children("*", "GridContainer", true, false):
 		_fit_value_grid(grid as GridContainer)

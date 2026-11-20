@@ -81,6 +81,58 @@ extends Control
 ## (tests/ui/test_hud_layout_smoke.gd). reserved_width_for() is the width the
 ## board must leave free.
 ##
+## PORTRAIT (spec 15.25; UiStyle.portrait_form() when the HUD is built)
+##   An upright window has no rail. _build_portrait() moves the same nodes
+##   into other containers once, after _build() (a flip reloads the screen,
+##   so the form never changes on a live HUD):
+##   - InfoStrip: the info block's ScrollContainer, full width at the top. Its
+##     first lines are the TitleRow (level line, wave readout, language
+##     button); then the gauge (its thin form, EntropyGauge.thin), the wave
+##     list, score, combos and collectors, which scroll inside the strip.
+##     The strip sits left to right like the board; its lines follow the
+##     language (Hebrew mirrors them).
+##   - ControlPanel (the rail's PanelContainer, renamed): full width at the
+##     bottom. Top to bottom: StatusRow (the status line, one or two lines,
+##     beside the timer, or above it when the timer would leave it less than
+##     STATUS_MIN_SHARE of the width or, on a touch phone, too little for
+##     the touch line in two lines (_touch_line_fits()); the timer's compact
+##     text shrinks to fit the width, PulseTimer.width_limit), the tray,
+##     the edit row (Rotate, Remove, the mistakes toggle (see MISTAKES
+##     TOGGLE), the rewind buttons,
+##     and any button of the last row that fits there without a new line)
+##     and the last row: Hint,
+##     Restart, Menu, Settings and Pulse, the largest button, at the bottom
+##     right (bottom left right to left). Pulse is first in that row's tree,
+##     so Settings stays last in the Tab order; the row is laid out in the
+##     opposite direction. Tab order: strip, board, panel, Settings last.
+##   _layout_portrait() picks the rows and heights by the give-way order of
+##   spec 15.25: (1) the strip is two lines and scrolls inside itself; it
+##   shows more of the info block only where that costs the board no cell
+##   px; the status line takes a second line on the same terms; (2) the
+##   cell is floor(min(w / cols, h / rows)) (the board, at least
+##   UiStyle.PORTRAIT_MIN_CELL; under that floor the board's top and bottom
+##   margins give way to 0 first, so the grid stays between the strip and
+##   the panel); (3) above font scale 1.0 the board screen
+##   may scroll as one page (GameBoard's PageScroll, from
+##   portrait_min_height()). board_area() is the rect between the strip and
+##   the panel minus the board margin; set_grid_size() tells the HUD the
+##   grid; board_area_changed tells the board to lay out again. Pulse and the
+##   tray are never in a region that scrolls on its own.
+##   BARE CAPS: the keycaps of Rotate, Remove and Hint go when the rows
+##   without them give the board a larger cell (360x560 with key hints
+##   shown), and Pulse's planning keycap goes when Pulse does not fit beside
+##   the last row with it (font scale 2.0 at 360 wide). The tooltips and
+##   accessible descriptions keep the keys, as for the replay's bare "Skip".
+##   MISTAKES TOGGLE (shown after "Retry and show my mistakes"): it joins the
+##   edit row when that adds no line to the panel; otherwise it sits in the
+##   strip's top line between the level lines and the language button (only
+##   while that leaves the level lines STATUS_MIN_SHARE of the width; above
+##   font scale 1.0 it may stay in the panel, where the page scroll takes
+##   over). In portrait it keeps the width of its wider label, so a press
+##   never wraps a row anew. Without it, level 25 at 360x560 would need a
+##   third button line and lose the 24 px floor.
+##   The landscape rail and its rules below are untouched in this form.
+##
 ## REWIND (spec 15.19; src/ui/rewind_control.gd, `rewind_control`)
 ##   Two buttons: RewindButton (tap = one wave back, hold 0.7 s = to wave 1;
 ##   it carries the stamina as three pips and the number "2 of 3") and
@@ -101,6 +153,11 @@ extends Control
 ##     large font scale, e.g. Polish "Impuls" at 960x540 and font scale 2.0). The four text buttons of that row then use 6 px side padding
 ##     and the row 4 px gaps (_tighten_button_row()), so it stays one row.
 ##   A focused rewind button keeps the focus when it moves between rows.
+##   While a press of it (or of the rewind key) is down
+##   (RewindControl.press_down()) it does not move at all: a layout then
+##   leaves it in its row and places it again once the press is over
+##   (press_released), so a window re-fitted or turned mid-press (spec
+##   15.25) never drops the press half-way.
 ##
 ## REPLAY LABEL (_place_rewind())
 ##   During the replay the Pulse button says "Skip" with the Space keycap.
@@ -155,6 +212,9 @@ signal rotate_pressed()
 signal remove_pressed()
 ## The mistakes toggle was pressed; `shown` is the new state.
 signal mistakes_toggled(shown: bool)
+## Portrait form only: board_area() changed (a resize, the grid size, a row
+## that wraps differently). The board lays the grid out again.
+signal board_area_changed()
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
@@ -165,6 +225,7 @@ const OperatorTray := preload("res://src/ui/operator_tray.gd")
 const ScoreDisplay := preload("res://src/ui/score_display.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
+const Names := preload("res://src/systems/names.gd")
 const WaveIndicator := preload("res://src/ui/wave_indicator.gd")
 const PulseTimer := preload("res://src/ui/pulse_timer.gd")
 const ComboGoals := preload("res://src/ui/combo_goals.gd")
@@ -175,7 +236,6 @@ const RewindControl := preload("res://src/ui/rewind_control.gd")
 const RewindStamina := preload("res://src/systems/rewind_stamina.gd")
 const LanguagePicker := preload("res://src/ui/language_picker.gd")
 const I18n := preload("res://src/systems/i18n.gd")
-const Names := preload("res://src/systems/names.gd")
 
 ## Plan phase: everything enabled, the main button says "Pulse".
 const MODE_PLAN: StringName = &"plan"
@@ -207,6 +267,15 @@ const ROW_GAP: int = 8
 const TIGHT_PAD: float = 6.0
 ## Redraws of the Pulse button's halo per second (it breathes slowly).
 const GLOW_FPS: float = 20.0
+## Portrait form (spec 15.25): the strip's and the control panel's distance
+## from the window edge, their padding, and the strip's least height in
+## lines of the info block (the TitleRow: level line and wave readout).
+const PORTRAIT_EDGE: float = UiStyle.COMPACT_EDGE
+const PORTRAIT_PAD_H: float = 4.0
+const PORTRAIT_PAD_V: float = 4.0
+## Portrait: the least share of the control panel's width the status line
+## keeps beside the wave timer; with less the timer goes under it.
+const STATUS_MIN_SHARE: float = 0.4
 
 var entropy_gauge: EntropyGauge = null
 var wave_preview: WavePreview = null
@@ -250,13 +319,25 @@ var _buttons_tight: bool = false
 ## The Pulse button's minimum width with its planning label ("Pulse" and its
 ## keycap), measured by _pulse_button_widest().
 var _pulse_planning_width: float = 0.0
+## The same with "Pulse" alone (portrait, BARE CAPS).
+var _pulse_planning_bare_width: float = 0.0
 ## The Pulse button's minimum width with its replay label: "Skip" and the
 ## Space keycap, and "Skip" alone (_pulse_button_widest()).
 var _skip_full_width: float = 0.0
 var _skip_bare_width: float = 0.0
+## The Pulse button's tallest minimum height over those labels (portrait: the
+## panel keeps one height between planning and replay).
+var _pulse_tallest: float = 0.0
 ## True when the replay label leaves out its keycap because "Skip" and the
 ## Space keycap do not fit the Pulse button's room (_place_rewind()).
 var _skip_bare: bool = false
+## A layout left the rewind control in its row because a press was down
+## (REWIND in the header); it is placed again when the press is over.
+var _rewind_move_waiting: bool = false
+## Portrait: the keycaps of Rotate, Remove and Hint are off (BARE CAPS).
+var _bare_caps: bool = false
+## Portrait: Pulse's planning keycap is off (BARE CAPS).
+var _pulse_bare: bool = false
 var _compact: bool = false
 ## The breathing halo around the Pulse button (drawn by _draw_pulse_glow()).
 var _pulse_glow: ChamferStyleBox = null
@@ -274,14 +355,31 @@ var _mode: StringName = MODE_PLAN
 var _status_is_error: bool = false
 ## The level's hint text, read only by the screen reader (set_hint_note()).
 var _hint_note: String = ""
+## Portrait form (spec 15.25), fixed when the HUD is built: Main reopens the
+## screen when the window turns (UiStyle.portrait_form()).
+var _portrait: bool = false
+## The portrait status row: the status line and, beside it, the wave timer.
+var _status_row: BoxContainer = null
+## Portrait: the grid size the board lays out (set_grid_size()).
+var _grid_cells: Vector2i = Vector2i(1, 1)
+## Portrait: the board's area (board_area()) and the HUD size it was made for.
+var _board_area: Rect2 = Rect2()
+var _area_for: Vector2 = Vector2(-1.0, -1.0)
+## Portrait: the height the board screen needs for 24 px cells under the
+## two-line strip (portrait_min_height()).
+var _portrait_need: float = 0.0
+var _laying_out: bool = false
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	theme = UiStyle.theme()
+	_portrait = UiStyle.portrait_form()
 	_build()
+	if _portrait:
+		_build_portrait()
 	_style_rail()
-	_apply_compact(UiStyle.is_compact(size), true)
+	_apply_compact(UiStyle.is_compact(size) or _portrait, true)
 	_layout_panel()
 	set_mode(MODE_PLAN)
 
@@ -295,7 +393,7 @@ func _process(delta: float) -> void:
 		pulse_button.queue_redraw()
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_RESIZED and _panel != null:
+	if what == NOTIFICATION_RESIZED and _panel != null and not _laying_out:
 		_layout_panel()
 
 
@@ -333,6 +431,10 @@ static func rail_width_at(total_width: float, total_height: float, scale: float)
 ## The width the board must leave free at the right of a `view` sized
 ## screen: the rail plus its distance from the edge on both sides.
 static func reserved_width_for(view: Vector2) -> float:
+	if UiStyle.portrait_form():
+		# Portrait (spec 15.25): no rail; the strip and the control panel are
+		# above and below the board (board_area()).
+		return 0.0
 	return panel_width_for(view.x, view.y) + 2.0 * edge_for(view)
 
 
@@ -344,6 +446,46 @@ static func edge_for(view: Vector2) -> float:
 ## True while the HUD uses its compact layout.
 func is_compact() -> bool:
 	return _compact
+
+
+## True when the HUD was built in its portrait form (PORTRAIT in the header).
+func is_portrait() -> bool:
+	return _portrait
+
+
+## Portrait form: the rect, in HUD coordinates, the board lays its grid out
+## in: between the info strip and the control panel, full width, minus the
+## board margin (UiStyle.COMPACT_BOARD_MARGIN) on every side. Landscape: the
+## room left of the rail, as the board computes it (BOARD_MARGIN or the
+## compact margin, the rail's reserved width).
+func board_area() -> Rect2:
+	if not _portrait:
+		var margin: float = UiStyle.compact_or(size, 16.0, UiStyle.COMPACT_BOARD_MARGIN)
+		return Rect2(margin, margin,
+			maxf(40.0, size.x - reserved_width_for(size) - margin * 2.0), maxf(40.0, size.y - margin * 2.0))
+	if not _area_for.is_equal_approx(size):
+		_layout_portrait(false)
+	return _board_area
+
+
+## Portrait form: the grid's columns and rows, so the strip and the status
+## line take only room that costs the board no cell pixels. The board calls it
+## before board_area().
+func set_grid_size(cells: Vector2i) -> void:
+	var wanted: Vector2i = Vector2i(maxi(1, cells.x), maxi(1, cells.y))
+	if wanted == _grid_cells:
+		return
+	_grid_cells = wanted
+	if _portrait:
+		_layout_portrait(false)
+
+
+## Portrait form: the height the board screen needs at its width for 24 px
+## cells (UiStyle.PORTRAIT_MIN_CELL) under the two-line strip and above the
+## control panel. The board scrolls as one page when its height is less and
+## the font scale is above 1.0 (spec 15.25). 0 in landscape.
+func portrait_min_height() -> float:
+	return _portrait_need if _portrait else 0.0
 
 
 ## "Level 7: The Perfect Loop" ("Lv 7: The Perfect Loop" when that does not
@@ -480,26 +622,26 @@ func refresh_key_hints() -> void:
 		bare[pulse_button] = skip_text
 	else:
 		pulse_button.text = I18n.t("Pulse")
-		Keycap.set_button_key(pulse_button, KeyBindings.label(KeyBindings.PULSE), PULSE_CAP)
+		Keycap.set_button_key(pulse_button, "" if _pulse_bare else KeyBindings.label(KeyBindings.PULSE), PULSE_CAP)
 		pulse_button.accessibility_name = I18n.t("Start pulse")
 		var pulse_text: String = I18n.t("Emits the wave and runs the cascade for this turn.")
 		pulse_button.accessibility_description = pulse_text + shortcut_text(KeyBindings.PULSE)
 		tooltips[pulse_button] = pulse_text + shortcut_tokens(KeyBindings.PULSE)
 		bare[pulse_button] = pulse_text
 	rotate_button.text = I18n.t("Rotate")
-	Keycap.set_button_key(rotate_button, KeyBindings.label(KeyBindings.ROTATE), RAIL_CAP)
+	Keycap.set_button_key(rotate_button, _cap_key(KeyBindings.ROTATE), RAIL_CAP)
 	var rotate_text: String = I18n.t("Turns the selected operator clockwise.")
 	rotate_button.accessibility_description = rotate_text + shortcut_text(KeyBindings.ROTATE)
 	tooltips[rotate_button] = rotate_text + shortcut_tokens(KeyBindings.ROTATE)
 	bare[rotate_button] = rotate_text
 	remove_button.text = I18n.t("Remove")
-	Keycap.set_button_key(remove_button, KeyBindings.label(KeyBindings.REMOVE), RAIL_CAP)
+	Keycap.set_button_key(remove_button, _cap_key(KeyBindings.REMOVE), RAIL_CAP)
 	var remove_text: String = I18n.t("Returns the selected operator to the tray.")
 	remove_button.accessibility_description = remove_text + shortcut_text(KeyBindings.REMOVE)
 	tooltips[remove_button] = remove_text + shortcut_tokens(KeyBindings.REMOVE)
 	bare[remove_button] = remove_text
 	hint_button.text = I18n.t("Hint")
-	Keycap.set_button_key(hint_button, KeyBindings.label(KeyBindings.HINT), RAIL_CAP)
+	Keycap.set_button_key(hint_button, _cap_key(KeyBindings.HINT), RAIL_CAP)
 	# The hint is drawn on the board (spec 15.17); the level's own hint text
 	# only reaches the screen reader, through set_hint_note().
 	var hint_note: String = "" if _hint_note.is_empty() else " %s" % _hint_note
@@ -527,7 +669,10 @@ func refresh_key_hints() -> void:
 	rewind_control.refresh_key_hints()
 	if _panel != null and size.x > 0.0:
 		# A keycap of another width can change which form of a row fits.
-		_fit_pulse_row(panel_width_for(size.x, size.y))
+		if _portrait:
+			_layout_portrait()
+		else:
+			_fit_pulse_row(panel_width_for(size.x, size.y))
 
 
 ## Shows `stamina` on the rewind buttons (the board passes the live
@@ -582,6 +727,9 @@ func set_mistakes_available(available: bool, shown: bool) -> void:
 	mistakes_button.visible = available
 	mistakes_button.set_pressed_no_signal(shown)
 	_refresh_mistakes_button()
+	if _portrait and size.x > 0.0:
+		# The toggle joins the edit row, which may wrap.
+		_layout_portrait()
 
 
 ## True while the toggle is visible and set to show the markers.
@@ -620,10 +768,13 @@ func last_focus() -> Control:
 ## First read-only info control (the score). The board links it after the
 ## Settings button, so Tab goes grid -> tray -> buttons -> info -> grid.
 func info_first_focus() -> Control:
-	return score_display
+	return wave_indicator if _portrait else score_display
 
 
 ## Last read-only info control (the collector progress list).
+## Portrait: the first is the wave readout, the strip's first line under the
+## level name; the strip's order is wave readout, language button, wave list,
+## score, combos, gauge, collectors.
 func info_last_focus() -> Control:
 	return _zones_box
 
@@ -819,6 +970,7 @@ func _build() -> void:
 	_pulse_line.add_theme_constant_override(&"separation", SEPARATION)
 	_pulse_row.add_child(_pulse_line)
 	rewind_control = RewindControl.new()
+	rewind_control.press_released.connect(_on_rewind_press_released)
 	_pulse_line.add_child(rewind_control)
 	_pulse_line.add_child(pulse_button)
 
@@ -853,6 +1005,406 @@ func _build() -> void:
 		button_row.add_child(button)
 
 
+## The portrait form (PORTRAIT in the header): the same nodes as the rail,
+## in other containers. Runs once, after _build().
+func _build_portrait() -> void:
+	_panel.name = "ControlPanel"
+	# The info strip: the info block's ScrollContainer, at the top of the HUD.
+	_info_scroll.reparent(self, false)
+	_info_scroll.name = "InfoStrip"
+	# The strip is placed left to right like the board; its lines follow the
+	# language (Hebrew mirrors them, spec 15.22).
+	_info.layout_direction = Control.LAYOUT_DIRECTION_APPLICATION_LOCALE
+	_info_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_info_scroll.draw.connect(_draw_strip)
+	# Its two lines: the level name over the wave readout, the language
+	# button beside both. The rest scrolls inside the strip: the gauge, the
+	# wave list, the score, the combos, the collectors.
+	wave_indicator.reparent(_title_column, false)
+	score_display.reparent(_info, false)
+	# The gauge is the thin bar (spec 15.25), the first of them: the strip's
+	# third line wherever the board leaves room for one.
+	entropy_gauge.thin = true
+	var order: Array[Control] = [_title_column.get_parent() as Control, entropy_gauge, wave_preview, score_display, combo_goals, _zones_box]
+	for index: int in order.size():
+		_info.move_child(order[index], index)
+	# The two lines' height follows the wave readout, whose pips wrap with
+	# its width: lay out again when it changes.
+	order[0].minimum_size_changed.connect(_on_strip_lines_changed)
+	# The control panel, top to bottom: the status line with the wave timer
+	# beside it, the tray, the edit row (Rotate, Remove, the mistakes toggle,
+	# the rewind buttons and any button of the last row that fits there), and
+	# the last row: Pulse at the right end (left in right to left), the
+	# other buttons before it. Pulse comes first in that row's tree, so the
+	# Tab order still ends with Settings; the row is laid out in the
+	# opposite direction to put it last on screen.
+	_status_row = BoxContainer.new()
+	_status_row.name = "StatusRow"
+	_status_row.add_theme_constant_override(&"separation", UiStyle.COMPACT_GAP)
+	_column.add_child(_status_row)
+	_column.move_child(_status_row, 0)
+	_status_label.reparent(_status_row, false)
+	_status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_status_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	pulse_timer.reparent(_status_row, false)
+	rewind_control.reparent(_edit_row, false)
+	rewind_control.wide = false
+	_button_row.reparent(_pulse_row, false)
+	_pulse_row.vertical = false
+	_pulse_line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_pulse_line.size_flags_vertical = Control.SIZE_FILL
+	_pulse_line.layout_direction = Control.LAYOUT_DIRECTION_APPLICATION_LOCALE
+	_button_row.size_flags_horizontal = Control.SIZE_FILL
+	_button_row.layout_direction = Control.LAYOUT_DIRECTION_APPLICATION_LOCALE
+	pulse_button.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	# Room the panel keeps for the tallest Pulse label goes to the last row,
+	# so Pulse stays at the bottom edge in every mode.
+	_pulse_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	for flow: HFlowContainer in [_edit_row, _button_row]:
+		flow.add_theme_constant_override(&"h_separation", UiStyle.COMPACT_GAP)
+	_panel.anchor_left = 0.0
+	_panel.anchor_right = 1.0
+	_panel.anchor_top = 1.0
+	_panel.anchor_bottom = 1.0
+	_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_info_scroll.anchor_left = 0.0
+	_info_scroll.anchor_right = 1.0
+	_info_scroll.anchor_top = 0.0
+	_info_scroll.anchor_bottom = 0.0
+
+
+func _on_strip_lines_changed() -> void:
+	if not _laying_out:
+		_layout_portrait.call_deferred()
+
+
+## The strip's and the control panel's box in the portrait form: the compact
+## rail box with PORTRAIT_PAD_H / PORTRAIT_PAD_V padding.
+func _portrait_box() -> StyleBox:
+	var box: StyleBox = UiStyle.panel_box(&"rail_compact")
+	box.content_margin_left = PORTRAIT_PAD_H
+	box.content_margin_right = PORTRAIT_PAD_H
+	box.content_margin_top = PORTRAIT_PAD_V
+	box.content_margin_bottom = PORTRAIT_PAD_V
+	return box
+
+
+## Faint static scanlines over the info strip, as over the rail.
+func _draw_strip() -> void:
+	UiStyle.draw_scanlines(_info_scroll, Rect2(Vector2(2.0, 2.0), _info_scroll.size - Vector2(4.0, 4.0)))
+
+
+## Lines an HFlowContainer makes of children `widths` wide in `width` with
+## `gap` between them (the container's own rule: a child goes on the line
+## when it still fits after the gap, a line's first child always does).
+## Returns the index of the line of each child.
+static func flow_lines(widths: Array[float], width: float, gap: float) -> Array[int]:
+	var lines: Array[int] = []
+	var line: int = -1
+	var x: float = 0.0
+	for w: float in widths:
+		if line < 0 or x + gap + w > width + 0.5:
+			line += 1
+			x = w
+		else:
+			x += gap + w
+		lines.append(line)
+	return lines
+
+
+## Height of `controls` laid out by flow_lines() in `width` (`v_gap` between
+## lines); 0 for none.
+static func flow_height(controls: Array[Control], width: float, gap: float, v_gap: float) -> float:
+	var widths: Array[float] = []
+	for control: Control in controls:
+		widths.append(control.get_combined_minimum_size().x)
+	var lines: Array[int] = flow_lines(widths, width, gap)
+	var heights: Dictionary[int, float] = {}
+	for index: int in controls.size():
+		heights[lines[index]] = maxf(heights.get(lines[index], 0.0), controls[index].get_combined_minimum_size().y)
+	var total: float = 0.0
+	for line: int in heights:
+		total += heights[line]
+	return total + v_gap * float(maxi(0, heights.size() - 1))
+
+
+## One line's width of `controls` with `gap` between them.
+static func line_width(controls: Array[Control], gap: float) -> float:
+	var total: float = 0.0
+	for control: Control in controls:
+		total += control.get_combined_minimum_size().x
+	return total + gap * float(maxi(0, controls.size() - 1))
+
+
+## Puts `control` into `home` at `index` (keeping a focused button's focus).
+func _place(control: Control, home: Container, index: int) -> void:
+	if control == rewind_control and _keep_rewind_put():
+		return
+	if control.get_parent() != home:
+		var focused: Control = get_viewport().gui_get_focus_owner() if is_inside_tree() else null
+		var had_focus: bool = focused != null and (focused == control or control.is_ancestor_of(focused))
+		if control == rewind_control:
+			rewind_control.cancel_press()
+		control.reparent(home, false)
+		if had_focus and focused.is_visible_in_tree():
+			focused.grab_focus.call_deferred()
+	if control.get_index() != index:
+		home.move_child(control, index)
+
+
+## The control panel's button rows for `inner` px with `gap` gaps, with the
+## keycaps of Rotate, Remove and Hint (`caps`) or without them (measured with
+## the icons taken off for a moment). The edit row holds Rotate, Remove, the
+## mistakes toggle (while it is visible and `with_mistakes`; else it is in
+## the strip, MISTAKES TOGGLE in PORTRAIT) and the rewind buttons; the last
+## row the other buttons beside Pulse (`pulse_w` wide). While that row does not fit on one line, a
+## button of it (never Settings) that fits on the edit row's last line
+## without a new line moves there. Returns edit, last (Array[Control]),
+## buttons_w (the last row's width), edit_h and last_h.
+func _portrait_rows(inner: float, gap: float, pulse_w: float, caps: bool, with_mistakes: bool = true) -> Dictionary:
+	var saved: Dictionary[Button, Texture2D] = {}
+	if not caps:
+		for button: Button in _cap_buttons():
+			saved[button] = button.icon
+			button.icon = null
+	var edit: Array[Control] = [rotate_button, remove_button]
+	if mistakes_button.visible and with_mistakes:
+		edit.append(mistakes_button)
+	edit.append(rewind_control)
+	var last: Array[Control] = [hint_button, restart_button, menu_button, settings_button]
+	for candidate: Control in [hint_button, restart_button, menu_button]:
+		if line_width(last, gap) + gap + pulse_w <= inner + 0.5:
+			break
+		var widths: Array[float] = []
+		for control: Control in edit:
+			widths.append(control.get_combined_minimum_size().x)
+		var before: int = flow_lines(widths, inner, gap).back() + 1
+		widths.append(candidate.get_combined_minimum_size().x)
+		if flow_lines(widths, inner, gap).back() + 1 == before:
+			edit.append(candidate)
+			last.erase(candidate)
+	var one_line: float = line_width(last, gap)
+	var widest: float = 0.0
+	for control: Control in last:
+		widest = maxf(widest, control.get_combined_minimum_size().x)
+	var buttons_w: float = one_line
+	if one_line + gap + pulse_w > inner + 0.5:
+		buttons_w = maxf(widest, inner - pulse_w - gap)
+	var result: Dictionary = {
+		&"edit": edit,
+		&"last": last,
+		&"buttons_w": buttons_w,
+		&"edit_h": flow_height(edit, inner, gap, gap),
+		&"last_h": maxf(flow_height(last, buttons_w, gap, gap), _pulse_tallest),
+	}
+	for button: Button in saved:
+		button.icon = saved[button]
+	return result
+
+
+## The edit and last rows' height of the better of two _portrait_rows()
+## results (with and without the keycaps).
+static func _rows_height(caps: Dictionary, bare: Dictionary) -> float:
+	return minf(float(caps[&"edit_h"]) + float(caps[&"last_h"]), float(bare[&"edit_h"]) + float(bare[&"last_h"]))
+
+
+## Portrait: the mistakes toggle keeps the width of its wider label ("Show
+## mistakes" / "Hide mistakes"), so a press never makes its row wrap anew.
+func _fit_mistakes_width() -> void:
+	var face: Font = mistakes_button.get_theme_font(&"font")
+	var px: int = mistakes_button.get_theme_font_size(&"font_size")
+	var text_w: Callable = func(text: String) -> float:
+		return face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+	var widest: float = maxf(text_w.call(I18n.t("Show mistakes")), text_w.call(I18n.t("Hide mistakes")))
+	var width: float = ceilf(mistakes_button.get_minimum_size().x - float(text_w.call(mistakes_button.text)) + widest)
+	if not is_equal_approx(mistakes_button.custom_minimum_size.x, width):
+		mistakes_button.custom_minimum_size.x = width
+
+
+## The rail buttons whose keycap goes first in portrait (BARE CAPS).
+func _cap_buttons() -> Array[Button]:
+	return [rotate_button, remove_button, hint_button]
+
+
+## Whether those buttons show their keycaps right now (they do not while key
+## hints are hidden on a touch phone, or while BARE CAPS took them off).
+func _caps_shown_now() -> bool:
+	return Keycap.hints_shown()
+
+
+## BARE CAPS: takes the keycaps of Rotate, Remove and Hint off (`bare`) or
+## puts them back. The tooltips and accessible descriptions keep the keys.
+func _set_bare_caps(bare: bool) -> void:
+	if bare == _bare_caps:
+		return
+	_bare_caps = bare
+	Keycap.set_button_key(rotate_button, _cap_key(KeyBindings.ROTATE), RAIL_CAP)
+	Keycap.set_button_key(remove_button, _cap_key(KeyBindings.REMOVE), RAIL_CAP)
+	Keycap.set_button_key(hint_button, _cap_key(KeyBindings.HINT), RAIL_CAP)
+
+
+## The keycap text of a rail button's `action`: "" while BARE CAPS holds.
+func _cap_key(action: StringName) -> String:
+	return "" if _bare_caps else KeyBindings.label(action)
+
+
+## The portrait layout (PORTRAIT in the header): places the strip and the
+## control panel, picks the panel's rows, the status line's lines and the
+## strip's height, and works out board_area(). Emits board_area_changed when
+## the area moved (unless `notify` is false: the board is asking).
+func _layout_portrait(notify: bool = true) -> void:
+	if _laying_out or _panel == null:
+		return
+	_laying_out = true
+	var view: Vector2 = size
+	var edge: float = PORTRAIT_EDGE
+	var margin: float = UiStyle.COMPACT_BOARD_MARGIN
+	var gap: float = float(UiStyle.COMPACT_GAP)
+	var panel_box: StyleBox = _panel.get_theme_stylebox(&"panel")
+	var inner: float = maxf(UiStyle.SIZE_TARGET, view.x - edge * 2.0 - panel_box.get_minimum_size().x)
+	operator_tray.compact = operator_tray.compact_width() <= inner
+	var tray_h: float = operator_tray.get_combined_minimum_size().y
+	# Pulse: room for its planning label and the replay's "Skip" (keycap
+	# only when it fits, see REPLAY LABEL).
+	_tighten_button_row(true)
+	_pulse_button_widest()
+	# The rows with the keycaps of Rotate, Remove and Hint, and without them
+	# (BARE CAPS in PORTRAIT): they go only when that gives the board a
+	# larger cell. Pulse's own keycap goes only when Pulse does not fit
+	# beside the narrowest last row with it.
+	_set_bare_caps(false)
+	var pulse_w: float = 0.0
+	var with_caps: Dictionary = {}
+	var no_caps: Dictionary = {}
+	for pulse_bare: bool in [false, true]:
+		_pulse_bare = pulse_bare
+		pulse_w = maxf(UiStyle.SIZE_TARGET * 2.0, maxf(_pulse_planning_bare_width if pulse_bare else _pulse_planning_width, _skip_bare_width))
+		with_caps = _portrait_rows(inner, gap, pulse_w, true)
+		no_caps = with_caps
+		if _caps_shown_now():
+			no_caps = _portrait_rows(inner, gap, pulse_w, false)
+		if float(no_caps[&"buttons_w"]) + gap + pulse_w <= inner + 0.5:
+			break
+	if _mode != MODE_REPLAY:
+		Keycap.set_button_key(pulse_button, "" if _pulse_bare else KeyBindings.label(KeyBindings.PULSE), PULSE_CAP)
+	# The mistakes toggle (MISTAKES TOGGLE in PORTRAIT): in the edit row when
+	# it adds no line to the panel there, else in the strip's top line.
+	var title_row: Container = _title_column.get_parent() as Container
+	var strip_box: StyleBox = _info_scroll.get_theme_stylebox(&"panel")
+	var in_strip: bool = false
+	if mistakes_button.visible:
+		_fit_mistakes_width()
+		var out_caps: Dictionary = _portrait_rows(inner, gap, pulse_w, true, false)
+		var out_bare: Dictionary = out_caps
+		if _caps_shown_now():
+			out_bare = _portrait_rows(inner, gap, pulse_w, false, false)
+		var strip_inner: float = view.x - edge * 2.0 - strip_box.get_minimum_size().x
+		var title_room: float = strip_inner - language_picker.get_combined_minimum_size().x \
+			- mistakes_button.get_combined_minimum_size().x - float(ROW_GAP) * 2.0
+		in_strip = _rows_height(out_caps, out_bare) < _rows_height(with_caps, no_caps) - 0.5 \
+			and title_room >= strip_inner * STATUS_MIN_SHARE
+		if in_strip:
+			with_caps = out_caps
+			no_caps = out_bare
+	if in_strip:
+		mistakes_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		mistakes_button.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		_place(mistakes_button, title_row, 1)
+	else:
+		mistakes_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		mistakes_button.size_flags_vertical = Control.SIZE_FILL
+	var line: float = ceilf(UiStyle.font_for(&"caption").get_height(UiStyle.type_px(&"caption")))
+	pulse_timer.width_limit = inner
+	var timer: Vector2 = pulse_timer.get_combined_minimum_size()
+	var stacked: bool = inner - timer.x - gap < inner * STATUS_MIN_SHARE \
+		or not _touch_line_fits(inner - timer.x - gap)
+	var status_one: float = line + gap + timer.y if stacked else maxf(line, timer.y)
+	var status_two: float = line * 2.0 + gap + timer.y if stacked else maxf(line * 2.0, timer.y)
+	var box_h: float = panel_box.get_minimum_size().y + tray_h + gap * 3.0
+	var strip_two: float = strip_box.get_minimum_size().y + title_row.get_combined_minimum_size().y
+	var strip_full: float = strip_box.get_minimum_size().y + _info.get_combined_minimum_size().y
+	var cols: float = float(_grid_cells.x)
+	var rows: float = float(_grid_cells.y)
+	var fixed: float = edge * 2.0 + margin * 2.0
+	var width_cell: float = (view.x - margin * 2.0) / cols
+	var room_for: Callable = func(panel_h: float) -> float:
+		return floorf(minf(width_cell, (view.y - fixed - strip_two - panel_h) / rows))
+	var caps_rest: float = box_h + float(with_caps[&"edit_h"]) + float(with_caps[&"last_h"])
+	var bare_rest: float = box_h + float(no_caps[&"edit_h"]) + float(no_caps[&"last_h"])
+	var use_bare: bool = room_for.call(bare_rest + status_one) > room_for.call(caps_rest + status_one)
+	var chosen: Dictionary = no_caps if use_bare else with_caps
+	_set_bare_caps(use_bare)
+	var edit: Array[Control] = chosen[&"edit"]
+	var last: Array[Control] = chosen[&"last"]
+	var all_edit: Array[Control] = []
+	all_edit.assign(edit)
+	if not mistakes_button.visible:
+		all_edit.append(mistakes_button)
+		mistakes_button.custom_minimum_size.x = UiStyle.SIZE_TARGET
+	for index: int in all_edit.size():
+		_place(all_edit[index], _edit_row, index)
+	for index: int in last.size():
+		_place(last[index], _button_row, index)
+	var buttons_w: float = chosen[&"buttons_w"]
+	_button_row.custom_minimum_size = Vector2(buttons_w, 0.0)
+	var room: float = inner - buttons_w - gap
+	var bare: bool = _skip_full_width > room + 0.5
+	if bare != _skip_bare:
+		_skip_bare = bare
+		if _mode == MODE_REPLAY:
+			Keycap.set_button_key(pulse_button, "" if bare else KeyBindings.display_label(KEY_SPACE), PULSE_CAP)
+	var panel_rest: float = box_h + float(chosen[&"edit_h"]) + float(chosen[&"last_h"])
+	var panel_one: float = panel_rest + status_one
+	var panel_two: float = panel_rest + status_two
+	# Pulse at the right end (the left end right to left).
+	_pulse_row.layout_direction = Control.LAYOUT_DIRECTION_LTR if I18n.is_rtl() else Control.LAYOUT_DIRECTION_RTL
+	# The status row: the status line, one or two lines, beside the timer;
+	# above it when the timer leaves the line less than STATUS_MIN_SHARE of
+	# the width (a large font scale, a long translation). The strip: two
+	# lines (the level name over the wave readout), or more of the info
+	# block where it costs the board no cell pixel.
+	_status_row.vertical = stacked
+	var cell_two_lines: float = room_for.call(panel_two)
+	var cell_one_line: float = room_for.call(panel_one)
+	var two: bool = cell_two_lines >= cell_one_line
+	var panel_h: float = panel_two if two else panel_one
+	var cell: float = maxf(0.0, cell_two_lines if two else cell_one_line)
+	# Under the 24 px floor the board's top and bottom margins give way
+	# first (to 0), so the grid stays between the strip and the panel.
+	var margin_v: float = margin
+	if cell < UiStyle.PORTRAIT_MIN_CELL:
+		cell = UiStyle.PORTRAIT_MIN_CELL
+		margin_v = clampf(floorf((view.y - edge * 2.0 - strip_two - panel_h - rows * cell) * 0.5), 0.0, margin)
+	var strip_h: float = clampf(view.y - edge * 2.0 - margin_v * 2.0 - panel_h - rows * cell, strip_two, maxf(strip_two, strip_full))
+	_portrait_need = fixed + strip_two + panel_one + rows * UiStyle.PORTRAIT_MIN_CELL
+	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_status_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_status_label.max_lines_visible = 2 if two else 1
+	_status_label.custom_minimum_size = Vector2(0.0, line * (2.0 if two else 1.0))
+	pulse_timer.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	# Place the strip and the panel.
+	_info_scroll.offset_left = edge
+	_info_scroll.offset_right = -edge
+	_info_scroll.offset_top = edge
+	_info_scroll.offset_bottom = edge + strip_h
+	_panel.offset_left = edge
+	_panel.offset_right = -edge
+	_panel.offset_top = -edge - panel_h
+	_panel.offset_bottom = -edge
+	# Measuring the rows with and without keycaps may have let a container
+	# sort in between: sort them again with the sizes kept.
+	for row: Container in [_edit_row, _button_row, _pulse_line, _pulse_row, _status_row, _column]:
+		row.queue_sort()
+	var area: Rect2 = Rect2(margin, edge + strip_h + margin_v,
+		maxf(1.0, view.x - margin * 2.0), maxf(1.0, view.y - edge * 2.0 - margin_v * 2.0 - strip_h - panel_h))
+	_area_for = view
+	_laying_out = false
+	if not area.is_equal_approx(_board_area):
+		_board_area = area
+		if notify:
+			board_area_changed.emit()
+
+
 ## A small rail button (BUTTON_RAIL) that can show a keycap (Keycap's
 ## KeyButton draws its tooltip with keycaps), at least 44 x 44.
 func _rail_button(text_value: String, a11y_name: String, a11y_description: String) -> Button:
@@ -873,6 +1425,10 @@ func _style_rail() -> void:
 	_pulse_glow = UiStyle.box(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, UiStyle.CUT_M, 0.0, 0.0)
 	_pulse_glow.draw_center = false
 	_pulse_glow.glow_width = UiStyle.GLOW_WIDTH * 1.5
+	if _portrait:
+		for part: Control in [_panel, _info_scroll]:
+			part.add_theme_stylebox_override(&"panel", _portrait_box())
+		_info_scroll.queue_redraw()
 	_panel.queue_redraw()
 
 
@@ -896,6 +1452,9 @@ func _draw_pulse_glow() -> void:
 
 
 func _layout_panel() -> void:
+	if _portrait:
+		_layout_portrait()
+		return
 	_apply_compact(UiStyle.is_compact(size))
 	var width: float = panel_width_for(size.x, size.y)
 	var edge: float = edge_for(size)
@@ -914,6 +1473,8 @@ func _layout_panel() -> void:
 ## its short wide keys, when they fit in the rail at the current font scale;
 ## otherwise the timer goes above the button and the tray keeps its tall keys.
 func _fit_pulse_row(panel_width: float) -> void:
+	if _portrait:
+		return
 	var inner: float = panel_width - UiStyle.COMPACT_RAIL_PAD * 2.0
 	operator_tray.compact = _compact and operator_tray.compact_width() <= inner
 	var button: float = _pulse_button_widest()
@@ -924,6 +1485,25 @@ func _fit_pulse_row(panel_width: float) -> void:
 		return
 	_pulse_row.vertical = pulse_timer.compact_width() + float(UiStyle.COMPACT_GAP) + maxf(button, UiStyle.SIZE_TARGET * 2.0) > inner
 	_place_rewind(inner, button)
+
+
+## True while the rewind control must stay where it is (a press of it is
+## down, REWIND in the header); notes that it is to be placed again.
+func _keep_rewind_put() -> bool:
+	if rewind_control == null or not rewind_control.press_down() or rewind_control.get_parent() == null:
+		return false
+	_rewind_move_waiting = true
+	return true
+
+
+## The press is over: a layout that left the rewind control in place runs
+## again (deferred, after the board has acted on the release).
+func _on_rewind_press_released() -> void:
+	if not _rewind_move_waiting:
+		return
+	_rewind_move_waiting = false
+	if is_inside_tree() and _panel != null:
+		_layout_panel.call_deferred()
 
 
 ## Puts the rewind buttons where they cost no height (see REWIND in the
@@ -955,6 +1535,9 @@ func _place_rewind(inner: float, pulse_width: float) -> void:
 			Keycap.set_button_key(pulse_button, "" if bare else KeyBindings.display_label(KEY_SPACE), PULSE_CAP)
 	pulse_width = maxf(_pulse_planning_width, _skip_bare_width if bare else _skip_full_width)
 	var home: Container = _button_row if in_buttons else _pulse_line
+	if _keep_rewind_put():
+		in_buttons = rewind_control.get_parent() == _button_row
+		home = rewind_control.get_parent() as Container
 	if rewind_control.get_parent() != home:
 		# Leaving the tree drops the focus: give it back after the move.
 		var focused: Control = null
@@ -989,7 +1572,10 @@ func _tighten_button_row(tight: bool) -> void:
 		return
 	_buttons_tight = tight
 	_button_row.add_theme_constant_override(&"h_separation", UiStyle.COMPACT_GAP if tight else ROW_GAP)
-	for button: Button in [hint_button, restart_button, menu_button, settings_button]:
+	var buttons: Array[Button] = [hint_button, restart_button, menu_button, settings_button]
+	if _portrait:
+		buttons.append_array([rotate_button, remove_button, mistakes_button])
+	for button: Button in buttons:
 		for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled"]:
 			if not tight:
 				button.remove_theme_stylebox_override(state)
@@ -1007,22 +1593,26 @@ func _tighten_button_row(tight: bool) -> void:
 ## between planning and replay.
 func _pulse_button_widest() -> float:
 	var widest: float = pulse_button.get_combined_minimum_size().x
+	_pulse_tallest = pulse_button.get_combined_minimum_size().y
 	var saved_text: String = pulse_button.text
 	var saved_key: String = Keycap.key_of(pulse_button)
 	var forms: Array[Array] = [
 		[I18n.t("Pulse"), KeyBindings.label(KeyBindings.PULSE)],
 		[I18n.t("Skip"), KeyBindings.display_label(KEY_SPACE)],
 		[I18n.t("Skip"), ""],
+		[I18n.t("Pulse"), ""],
 	]
 	for index: int in forms.size():
 		pulse_button.text = forms[index][0]
 		Keycap.set_button_key(pulse_button, forms[index][1], PULSE_CAP)
 		var width: float = pulse_button.get_combined_minimum_size().x
 		widest = maxf(widest, width)
+		_pulse_tallest = maxf(_pulse_tallest, pulse_button.get_combined_minimum_size().y)
 		match index:
 			0: _pulse_planning_width = width
 			1: _skip_full_width = width
 			2: _skip_bare_width = width
+			3: _pulse_planning_bare_width = width
 	pulse_button.text = saved_text
 	Keycap.set_button_key(pulse_button, saved_key, PULSE_CAP)
 	return widest
@@ -1077,12 +1667,35 @@ func _apply_compact(compact: bool, force: bool = false) -> void:
 	_fit_status_lines()
 
 
+## Portrait on a touch phone (key hints hidden, spec 15.23): whether the
+## board's touch status line ("<operator> selected. Tap again to turn, hold
+## to remove, drag to move.", with each operator name) fits two lines of
+## `width`. When it does not, the status line goes above the timer, so the
+## line players read most on a phone is never cut. Always true while keys
+## are shown.
+func _touch_line_fits(width: float) -> bool:
+	if Keycap.hints_shown():
+		return true
+	if width <= 0.0:
+		return false
+	var font: Font = UiStyle.font_for(&"caption")
+	var px: int = UiStyle.type_px(&"caption")
+	var template: String = I18n.t("%s selected. Tap again to turn, hold to remove, drag to move.")
+	for op_name: String in Names.OPERATORS:
+		var lines: float = font.get_multiline_string_size(template % op_name, HORIZONTAL_ALIGNMENT_LEFT, width, px).y / font.get_height(px)
+		if lines > 2.05:
+			return false
+	return true
+
+
 ## Compact: the status line may take a second line when its text needs one
 ## and the info block still fits without scrolling; otherwise one line, cut
 ## with "...". Normal layout: no limit.
 func _fit_status_lines() -> void:
 	if _status_label == null:
 		return
+	if _portrait:
+		return  # _layout_portrait() sets the lines
 	if not _compact:
 		_status_label.max_lines_visible = -1
 		return

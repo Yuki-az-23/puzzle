@@ -20,6 +20,12 @@ extends SceneTree
 ## 4. Reduced motion, then high contrast + a colour-blind mode: the same sweep
 ##    gives a still image (mood jumps, flow and breath do not move), muted
 ##    strength and thicker pattern lines.
+## 5. Upright (spec 15.25), the same level at 390x664: the HUD's gauge is
+##    the thin form (at most 24 px tall at font scale 1.0, the info strip's
+##    line under its two top lines), draws the prediction diamond and the advice arrow (what its
+##    last draw put on screen, drawn_marks()) and keeps its accessible
+##    name and description; the same chaos values announce exactly what
+##    they announce on the landscape board.
 ## Every part ends with a check that the engine logged no error.
 ##
 ## Exit code = number of failed checks (max 100). Progress and settings go to
@@ -31,6 +37,7 @@ const LevelData := preload("res://src/levels/level_data.gd")
 const EntropyMood := preload("res://src/systems/entropy_mood.gd")
 const EntropyBackdrop := preload("res://src/ui/entropy_backdrop.gd")
 const EntropyGauge := preload("res://src/ui/entropy_gauge.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
 
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
 const SCRATCH_SAVE: String = "user://test_atmosphere_smoke_save.cfg"
@@ -149,6 +156,7 @@ func _run() -> void:
 		await _test_sweep(chaotic)
 		await _test_real_turn(chaotic)
 		await _test_still_and_muted(chaotic)
+		await _test_thin_gauge(chaotic)
 	_finish()
 
 
@@ -394,3 +402,88 @@ func _test_still_and_muted(n: int) -> void:
 	_check(is_equal_approx(_uniform(backdrop, &"strength"), EntropyBackdrop.STRENGTH_NORMAL), "back to full strength with the settings off")
 	_check_no_errors("with reduced motion, high contrast and a colour-blind mode")
 	await _free_board(board)
+
+
+## A board of level `n` in a `frame` sized window, in the portrait form or
+## not (the form is put back to landscape by the caller).
+func _make_framed_board(n: int, frame: Vector2, portrait: bool) -> Control:
+	UiStyle.set_portrait_form(portrait)
+	var holder: Control = Control.new()
+	holder.size = frame
+	root.add_child(holder)
+	var board: Control = (load(BOARD_SCENE) as PackedScene).instantiate() as Control
+	board.call("setup", {"level_number": n})
+	holder.add_child(board)
+	await _frames(3)
+	board.call("close_dialog")
+	var pacer: Node = board.get_node_or_null("WavePacer")
+	if pacer != null:
+		pacer.set_process(false)
+	await _frames(3)
+	return board
+
+
+func _free_framed_board(board: Control) -> void:
+	var holder: Node = board.get_parent()
+	holder.queue_free()
+	await _frames(3)
+	UiStyle.set_portrait_form(false)
+
+
+## The gauge's announcements for a fixed run of chaos values (high, back,
+## low), and its accessible texts at the end.
+func _gauge_story(board: Control) -> Array:
+	var gauge: EntropyGauge = _gauge_of_any(board)
+	gauge.clear_predicted()
+	await _seconds(1.0)
+	var start: int = _said.size()
+	for chaos: float in [95.0, 50.0, 2.0]:
+		gauge.set_chaos(chaos, false)
+		await _seconds(1.0)
+	gauge.set_predicted(97.0)
+	await _seconds(1.0)
+	var spoken: PackedStringArray = PackedStringArray()
+	for index: int in range(start, _said.size()):
+		if _said[index].contains("percent"):
+			spoken.append(_said[index])
+	return [spoken, gauge.accessibility_name, gauge.accessibility_description]
+
+
+func _gauge_of_any(board: Control) -> EntropyGauge:
+	return board.find_child("HUD", true, false).get("entropy_gauge") as EntropyGauge
+
+
+func _test_thin_gauge(n: int) -> void:
+	print("")
+	print("--- level %d upright: the thin gauge ---" % n)
+	var wide: Control = await _make_framed_board(n, Vector2(1280.0, 720.0), false)
+	var landscape: Array = await _gauge_story(wide)
+	await _free_framed_board(wide)
+	var frame: Vector2 = Vector2(390.0, 664.0)
+	var board: Control = await _make_framed_board(n, frame, true)
+	var gauge: EntropyGauge = _gauge_of_any(board)
+	_check(gauge != null and bool(gauge.get("thin")), "the portrait HUD's gauge is the thin form")
+	if gauge == null:
+		await _free_framed_board(board)
+		return
+	_check(gauge.is_visible_in_tree() and gauge.size.y <= 24.0 + 0.01, "it is at most 24 px tall (%.1f)" % gauge.size.y)
+	# The strip is two lines and scrolls (spec 15.25 give-way order); the
+	# gauge is its first line under them, the first it shows when it grows.
+	var strip: Control = board.find_child("InfoStrip", true, false) as Control
+	var title_row: Control = board.find_child("TitleRow", true, false) as Control
+	_check(strip != null and title_row != null and strip.is_ancestor_of(gauge)
+		and gauge.get_index() == title_row.get_index() + 1 and gauge.get_parent() == title_row.get_parent(),
+		"it is the info strip's line right under the two top lines")
+	var portrait: Array = await _gauge_story(board)
+	await _frames(2)
+	var marks: Dictionary = gauge.call("drawn_marks")
+	_check(marks.get(&"diamond", false) == true, "it draws the prediction diamond (%s)" % str(marks))
+	_check(int(marks.get(&"advice", -99)) == gauge.advice() and gauge.advice() != EntropyMood.PUSH_NONE,
+		"it draws the advice arrow (%s, advice %d)" % [str(marks), gauge.advice()])
+	_check(marks.get(&"marker", false) == true, "it draws the current value's marker")
+	_check(not (landscape[0] as PackedStringArray).is_empty() and portrait[0] == landscape[0],
+		"it announces what the landscape gauge announces (%s / %s)" % [str(portrait[0]), str(landscape[0])])
+	_check(portrait[1] == landscape[1] and portrait[2] == landscape[2], "it keeps the accessible name and description")
+	_check_no_errors("with the thin gauge")
+	await _free_framed_board(board)
+

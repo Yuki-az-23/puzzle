@@ -12,7 +12,7 @@ extends "res://tests/test_base.gd"
 ##   written as a display form (a capital first letter: a heading, a banner,
 ##   a label), which an id never is;
 ## - the world names.
-## The story names (spec 15.25) are display names too: the particles
+## The story names (spec 15.27) are display names too: the particles
 ## Amplitude, Frequency, Resonance, Decay (letters A, F, R, D), the pieces
 ## Emitter, Observer, Barrier (and their plurals) and the world headings Hum,
 ## Surge, Feedback, Undertow, Stillness. The story's old words
@@ -45,7 +45,7 @@ const OLD_WORDS: Array[String] = [
 	"divider", "dividers", "overload", "overloads", "overloaded", "stasis",
 	"operator matrix",
 ]
-## The story's old words (spec 15.25): the particle colours, which are now
+## The story's old words (spec 15.27): the particle colours, which are now
 ## Amplitude, Frequency, Resonance and Decay, and the board pieces, now
 ## Emitter, Observer and Barrier. Whole words, any case. Internal ids keep
 ## them (`red`, `source`, `collector`, `wall`); a player text never does.
@@ -134,7 +134,7 @@ func _expect_clean(text: String, where: String) -> void:
 	assert_true(found.is_empty(), "%s uses a working name (%s): %s" % [where, found, text])
 
 
-## The story's old words (spec 15.25): a colour or a board piece by its old
+## The story's old words (spec 15.27): a colour or a board piece by its old
 ## name, where the player reads Amplitude, Emitter, Observer, Barrier.
 func _expect_story_clean(text: String, where: String) -> void:
 	var found: String = old_words_in(text, OLD_STORY_WORDS)
@@ -432,7 +432,7 @@ func test_no_level_text_uses_a_working_name() -> void:
 
 
 func test_note_cycle_is_taught() -> void:
-	# Level 17 teaches the Prism's cycle (spec 15.25, A.9): each piece shifts
+	# Level 17 teaches the Prism's cycle (spec 15.27, A.9): each piece shifts
 	# to the next note, Amplitude, Frequency, Resonance, Decay, then back.
 	var level: LevelData = LevelData.load_from_file("res://src/levels/data/world_4/level_17.json")
 	assert_true(level.is_valid(), str(level.errors))

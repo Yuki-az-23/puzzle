@@ -127,7 +127,7 @@ const KIND_LABELS: Dictionary = {
 	"efficiency": "Extra operators used",
 	"unused": "Operator never used",
 }
-## The board piece each "%s" label of KIND_LABELS names (spec 15.25).
+## The board piece each "%s" label of KIND_LABELS names (spec 15.27).
 const KIND_LABEL_NAMES: Dictionary = {
 	"collector": Names.OBSERVER,
 	"wall": Names.BARRIER,

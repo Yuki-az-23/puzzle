@@ -1,6 +1,6 @@
 # Story Phase 1: follow-ups
 
-Phase 1 (names and the content note, spec 15.25) was built on 2026-11-20 from
+Phase 1 (names and the content note, spec 15.27) was built on 2026-11-20 from
 `2026-11-20-story-phase-1-names.md` and reviewed task by task and as a whole
 branch. This file keeps what the reviews found and did not fix, and the rulings
 made while building, so they outlive the scratch ledger.

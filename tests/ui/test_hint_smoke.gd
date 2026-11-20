@@ -29,6 +29,11 @@ extends SceneTree
 ## board's side of the screen and off the HUD panel, and every chip button
 ## that Tab reaches is on screen and clear of the HUD panel; it switches to
 ## two rows or a stack rather than run past the area.
+## Part 6, "portrait chip" (spec 15.25): upright at 390x664 and 360x560, on
+## every level, for the first hint's tiers and the hint after one solution
+## step, the chip's area, the chip and every chip button Tab reaches lie
+## inside the HUD's board_area() (between the info strip and the control
+## panel), and the chip is clear of both.
 ##
 ## Levels are picked at run time from the shipped data (the first that
 ## fits), so nothing depends on one level's numbers. A part whose kind of
@@ -43,6 +48,7 @@ const LevelData := preload("res://src/levels/level_data.gd")
 const HintPlanner := preload("res://src/systems/hint_planner.gd")
 const HintFollower := preload("res://tests/hint_follower.gd")
 const LevelArgs := preload("res://tests/level_args.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
 
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
 const SCRATCH_SAVE: String = "user://test_hint_smoke_save.cfg"
@@ -146,6 +152,7 @@ func _run() -> void:
 	await _test_following(levels)
 	await _test_chip(levels)
 	await _test_compact_chip(levels)
+	await _test_portrait_chip(levels)
 	_finish()
 
 
@@ -523,3 +530,69 @@ func _compact_chip_problem(board: Control, overlay: Control, frame_size: Vector2
 		if not screen.encloses(rect) or (panel != null and panel.get_global_rect().intersects(rect)):
 			return "button %s off screen or under the HUD (%s)" % [button.name, str(rect)]
 	return ""
+
+
+# ----------------------------------------------------------------------------
+# Part 6: the chip upright (spec 15.25)
+# ----------------------------------------------------------------------------
+
+func _test_portrait_chip(levels: Array[LevelData]) -> void:
+	print("")
+	print("--- portrait chip: 390x664 and 360x560 ---")
+	var problems: PackedStringArray = PackedStringArray()
+	var shown: int = 0
+	for frame_size: Vector2 in [Vector2(390.0, 664.0), Vector2(360.0, 560.0)]:
+		for level: LevelData in levels:
+			UiStyle.set_portrait_form(true)
+			var frame: Control = Control.new()
+			frame.size = frame_size
+			root.add_child(frame)
+			var board: Control = (load(BOARD_SCENE) as PackedScene).instantiate() as Control
+			board.call("setup", {"level_number": level.number})
+			frame.add_child(board)
+			await _frames(2)
+			board.call("close_dialog")
+			await _frames(2)
+			var overlay: Control = board.call("get_hint_overlay") as Control
+			var at: String = "L%d %dx%d" % [level.number, roundi(frame_size.x), roundi(frame_size.y)]
+			for press: int in 4:
+				if press == 3:
+					board.call("hide_hint")
+					board.call("play_solution_step")
+					await _frames(1)
+				var tier: int = int(board.call("show_hint"))
+				await _frames(1)
+				if not bool(overlay.call("is_showing")):
+					continue
+				shown += 1
+				var problem: String = _portrait_chip_problem(board, overlay)
+				if not problem.is_empty():
+					problems.append("%s tier %d: %s" % [at, tier, problem])
+			frame.queue_free()
+			await _frames(2)
+			UiStyle.set_portrait_form(false)
+	_check(shown >= levels.size() * 2, "the hint was shown upright on every level at both sizes (%d times)" % shown)
+	_check(problems.is_empty(), "upright the chip and its buttons stay between the strip and the panel%s" % ("" if problems.is_empty() else ": " + "; ".join(problems)))
+	_check_no_errors("while placing the chip upright")
+
+
+func _portrait_chip_problem(board: Control, overlay: Control) -> String:
+	var hud: Control = board.find_child("HUD", true, false) as Control
+	var local_area: Rect2 = hud.call("board_area")
+	var area: Rect2 = Rect2(hud.get_global_transform() * local_area.position, local_area.size).grow(1.0)
+	var chip_area: Rect2 = overlay.get("chip_area")
+	var global_chip_area: Rect2 = Rect2(overlay.get_global_transform() * chip_area.position, chip_area.size)
+	if not chip_area.has_area() or not area.encloses(global_chip_area):
+		return "its area %s is not inside the board area %s" % [str(global_chip_area), str(area)]
+	var chip_rect: Rect2 = (overlay.get_node("HintChip") as Control).get_global_rect()
+	if not area.encloses(chip_rect):
+		return "the chip %s is not inside the board area %s" % [str(chip_rect), str(area)]
+	for part_name: String in ["InfoStrip", "ControlPanel"]:
+		var part: Control = hud.get_node_or_null(part_name) as Control
+		if part != null and part.get_global_rect().intersects(chip_rect):
+			return "the chip %s is under the %s" % [str(chip_rect), part_name]
+	for button: Button in overlay.call("focus_buttons"):
+		if not area.encloses(button.get_global_rect()):
+			return "button %s %s is outside the board area" % [button.name, str(button.get_global_rect())]
+	return ""
+

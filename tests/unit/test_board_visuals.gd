@@ -286,7 +286,7 @@ func test_field_restyles() -> void:
 
 
 # ----------------------------------------------------------------------------
-# GridCell: the debug wireframe's labels (spec 15.25: Emitter, Observer)
+# GridCell: the debug wireframe's labels (spec 15.27: Emitter, Observer)
 # ----------------------------------------------------------------------------
 
 func test_wireframe_labels_use_the_new_letters() -> void:
@@ -303,7 +303,7 @@ func test_wireframe_labels_use_the_new_letters() -> void:
 
 
 func test_index_tags_name_the_pieces() -> void:
-	# Spec 15.25: the drawn tags are the pieces' English initials in every
+	# Spec 15.27: the drawn tags are the pieces' English initials in every
 	# language, from Names, never a catalog key.
 	assert_eq(Names.emitter_tag(0), "E1")
 	assert_eq(Names.observer_tag(1), "O2")

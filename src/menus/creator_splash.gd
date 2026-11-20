@@ -5,7 +5,7 @@ extends Control
 ## with headphones, somewhere quiet, under a blanket, next to a
 ## black-and-white drawing of exactly that (src/ui/blanket_illustration.gd).
 ## It also carries the content note that the game gently touches on grief
-## and guilt (spec 15.25 A.11).
+## and guilt (spec 15.27 A.11).
 ##
 ## CONTINUING
 ##   One press continues to the title screen: the Continue button (click, tap,
@@ -28,7 +28,7 @@ extends Control
 ##   The focus starts on Continue (set silently, no focus tick). The whole
 ##   note is announced through GameEvents.announce (spoken_text()): the
 ##   signature, the heading, the four lines (the last is the content note on
-##   grief and guilt, spec 15.25 A.11: it comes before any story; its English
+##   grief and guilt, spec 15.27 A.11: it comes before any story; its English
 ##   wording is fixed by spec A.11 and it is translated in the catalogs like
 ##   every other splash line), the drawing's description
 ##   (BlanketIllustration.DESCRIPTION) and how to continue. The drawing
@@ -49,6 +49,22 @@ extends Control
 ##   note fits 1280x720 and 960x540 (compact, UiStyle.is_compact(): smaller
 ##   gaps and a 44 px button) at every font scale from 0.8 to 2.0; Continue
 ##   stays at least 44 px tall and no text goes below UiStyle.MIN_TEXT_PX.
+##   Upright (spec 15.25, UiStyle.portrait_form()) the window is taller
+##   than wide, so the stacked arrangements come first; the note fits
+##   390x664, 360x560, 430x740 and 768x1024 at font scale 1.0 and below.
+##   Upright the screen is built inside a ScrollContainer ("Scroll", no
+##   sideways scroll, starting at the top, not following the focus): when no
+##   arrangement fits the height (a small phone at a large font scale, where
+##   spec 15.25 allows a page scroll), the most compact stacked one is used
+##   and the note scrolls. Confirm continues from anywhere, as always.
+##   Continue, the only focus stop, scrolls a note that scrolls with the
+##   keys (_on_continue_input()): Up / Down a line, Page Up / Page Down a
+##   page, Home / End to the ends, so a keyboard player can read all of it
+##   before going on. When
+##   Continue with its keycap is wider than the text column, the keycap
+##   moves above the word (_place_key_icon()). After
+##   a layout flip Main reopens the screen and calls focus_default()
+##   (Continue).
 
 const Shell := preload("res://src/main/main.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
@@ -58,6 +74,8 @@ const BlanketIllustration := preload("res://src/ui/blanket_illustration.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 
 const HEADING: String = "Best with headphones"
+## One keyboard scroll step (a line of body text at font scale 1.0).
+const BODY_LINE_PX: int = 24
 const LINES: PackedStringArray = [
 	"This game is made of sound as much as light.",
 	"Find a quiet spot. A blanket helps.",
@@ -131,6 +149,45 @@ func handle_back() -> bool:
 	return true
 
 
+## The default focus (Main, after a layout flip, spec 15.25): Continue.
+func focus_default() -> void:
+	if _continue_button != null:
+		Shell.focus_silently(_continue_button)
+
+
+## Up / Down, Page Up / Page Down and Home / End on Continue scroll an
+## upright note that scrolls (see LOOK AND FIT); otherwise they do nothing
+## here.
+func _on_continue_input(event: InputEvent) -> void:
+	var scroll: ScrollContainer = get_node_or_null("Scroll") as ScrollContainer
+	if scroll == null or not event.is_pressed():
+		return
+	var bar: VScrollBar = scroll.get_v_scroll_bar()
+	var end: int = int(maxf(bar.max_value - bar.page, 0.0))
+	if end <= 0:
+		return
+	var at: int = scroll.scroll_vertical
+	var line: int = maxi(UiStyle.text_px(BODY_LINE_PX), 1)
+	var page: int = maxi(int(scroll.size.y) - line, line)
+	var to: int = at
+	if event.is_action(&"ui_down", true):
+		to = at + line
+	elif event.is_action(&"ui_up", true):
+		to = at - line
+	elif event.is_action(&"ui_page_down", true):
+		to = at + page
+	elif event.is_action(&"ui_page_up", true):
+		to = at - page
+	elif event.is_action(&"ui_end", true):
+		to = end
+	elif event.is_action(&"ui_home", true):
+		to = 0
+	else:
+		return
+	scroll.scroll_vertical = clampi(to, 0, end)
+	_continue_button.accept_event()
+
+
 ## Leaves for the title screen (once; later calls do nothing).
 func continue_to_title() -> void:
 	if _leaving:
@@ -176,8 +233,20 @@ func _build() -> void:
 	var center: CenterContainer = CenterContainer.new()
 	center.name = "Center"
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(center)
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if UiStyle.portrait_form():
+		# Upright the note may scroll (see LOOK AND FIT).
+		var scroll: ScrollContainer = ScrollContainer.new()
+		scroll.name = "Scroll"
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		scroll.follow_focus = false
+		add_child(scroll)
+		scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		center.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		scroll.add_child(center)
+	else:
+		add_child(center)
+		center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	_frame = MarginContainer.new()
 	_frame.name = "Frame"
@@ -226,6 +295,7 @@ func _build() -> void:
 	_continue_button.remove_meta(Shell.META_KIND)
 	_continue_button.theme_type_variation = UiStyle.BUTTON_PRIMARY
 	_continue_button.pressed.connect(continue_to_title)
+	_continue_button.gui_input.connect(_on_continue_input)
 	_text_column.add_child(_continue_button)
 
 
@@ -274,6 +344,15 @@ func _fit() -> void:
 			chosen = i
 			fits = true
 			break
+	var scroll: ScrollContainer = get_node_or_null("Scroll") as ScrollContainer
+	if not fits and scroll != null:
+		# Upright the note scrolls: the most compact stacked arrangement, in
+		# the width the scroll bar leaves.
+		for i: int in range(candidates.size() - 1, -1, -1):
+			if bool(candidates[i][0]):
+				chosen = i
+				break
+		view.x -= scroll.get_v_scroll_bar().get_combined_minimum_size().x
 	if not fits:
 		_apply(view, candidates[chosen])
 	fit_index = chosen
@@ -330,6 +409,8 @@ func _apply(view: Vector2, candidate: Array) -> bool:
 		text_height += part.get_combined_minimum_size().y
 		parts += 1
 	text_height += float(maxi(0, parts - 1) * text_gap)
+	if UiStyle.portrait_form():
+		_place_key_icon(text_room)
 	var button_width: float = _continue_button.get_combined_minimum_size().x
 	var needed: Vector2 = Vector2.ZERO
 	if stacked:
@@ -339,6 +420,18 @@ func _apply(view: Vector2, candidate: Array) -> bool:
 	return wide_enough and needed.x <= room.x + 0.5 and needed.y <= room.y + 0.5
 
 
+## Upright: the Continue button's keycap sits beside its word (as Keycap
+## places it) while that fits `room`, else above the word, so the button
+## never widens the note past a narrow window at a large font scale.
+func _place_key_icon(room: float) -> void:
+	_continue_button.icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_continue_button.vertical_icon_alignment = VERTICAL_ALIGNMENT_CENTER
+	if _continue_button.get_combined_minimum_size().x <= room + 0.5:
+		return
+	_continue_button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_continue_button.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+
+
 func _on_setting_changed(_key: StringName, _value: Variant) -> void:
 	_refresh_key()
 	_fit.call_deferred()
@@ -346,3 +439,6 @@ func _on_setting_changed(_key: StringName, _value: Variant) -> void:
 
 func _on_bindings_changed(_action: StringName) -> void:
 	_refresh_key()
+	if UiStyle.portrait_form():
+		# Keycap placed the cap beside the word again: fit it anew.
+		_fit.call_deferred()

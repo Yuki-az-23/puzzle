@@ -15,6 +15,11 @@ extends BoxContainer
 ##               active language with a small chevron; pressing it opens a
 ##               popup with the same seven flags, focus on the active one.
 ##               Escape or a click outside closes it without a change.
+##               The popup opens under the button, or above it when there
+##               is no room below; it is never wider than the window - 32
+##               (spec 15.25, a phone held upright): when six flags in a
+##               row would be, they sit in two rows of three (Up / Down
+##               move between the rows).
 ##   collapsible (collapsible = true; the title screen's bar at the bottom)
 ##               the row, folded to one "LanguageToggle" button (the active
 ##               flag with an upward open mark) while collapsed. The toggle
@@ -26,6 +31,9 @@ extends BoxContainer
 ##               flag_buttons() is empty while it is folded. Opening fades
 ##               the flags in over UiStyle.MOTION_FAST (not under reduced
 ##               motion or high contrast); folding is immediate.
+##               UPRIGHT (spec 15.25): the title sets max_row_width to the
+##               window's width, and the flags grow less with the font scale
+##               so the six fit in one row (never below 44 px).
 ##               FIRST SHOW: start_first_show() opens it once per launch (a
 ##               static flag) for FIRST_SHOW_SECONDS and folds it after
 ##               that; the countdown waits while any of its buttons has the
@@ -144,6 +152,17 @@ var collapsible: bool = false:
 		if is_node_ready():
 			_rebuild()
 
+## The widest the six flags in a row may be, 0 for no limit (the title's
+## bar upright, spec 15.25): above font scale 1.0 the flags grow less, so
+## the row fits; never below their size at font scale 1.0 (44 px targets).
+var max_row_width: float = 0.0:
+	set(value):
+		if is_equal_approx(value, max_row_width):
+			return
+		max_row_width = value
+		if is_node_ready():
+			_size_buttons()
+
 var _buttons: Array[FlagButton] = []
 var _opener: FlagButton = null
 var _toggle: FlagButton = null
@@ -154,7 +173,7 @@ var _countdown: float = -1.0
 var _blocked: bool = false
 var _fade: Tween = null
 var _popup: PopupPanel = null
-var _popup_row: HBoxContainer = null
+var _popup_row: GridContainer = null
 
 
 func _init() -> void:
@@ -335,18 +354,24 @@ func open_popup() -> void:
 		_popup = PopupPanel.new()
 		_popup.name = "LanguagePopup"
 		_popup.add_theme_stylebox_override(&"panel", UiStyle.panel_box())
-		_popup_row = HBoxContainer.new()
+		_popup_row = GridContainer.new()
 		_popup_row.name = "Flags"
-		_popup_row.add_theme_constant_override(&"separation", 2)
+		_popup_row.add_theme_constant_override(&"h_separation", 2)
+		_popup_row.add_theme_constant_override(&"v_separation", 2)
 		_popup.add_child(_popup_row)
 		_popup.popup_hide.connect(_on_popup_hidden)
 		add_child(_popup)
+	_popup_row.columns = I18n.LANGUAGES.size()
 	_fill(_popup_row, false)
+	var view: Vector2 = get_viewport_rect().size
+	_popup.reset_size()
+	if _popup.get_contents_minimum_size().x > view.x - 32.0:
+		_popup_row.columns = ceili(float(I18n.LANGUAGES.size()) / 2.0)
+		_link_rows(_popup_row.columns)
 	_apply_blocked()
 	var window_rect: Rect2 = _opener.get_global_rect()
 	_popup.reset_size()
 	var wanted: Vector2 = _popup.get_contents_minimum_size()
-	var view: Vector2 = get_viewport_rect().size
 	var x: float = clampf(window_rect.end.x - wanted.x, 0.0, maxf(0.0, view.x - wanted.x))
 	var y: float = window_rect.end.y + 4.0
 	if y + wanted.y > view.y:
@@ -424,7 +449,18 @@ func _apply_blocked() -> void:
 		button.focus_mode = Control.FOCUS_NONE if _blocked else Control.FOCUS_ALL
 
 
-func _fill(row: BoxContainer, own_row: bool) -> void:
+## Up / Down between the rows of the popup's flags when they wrap to
+## `columns` per row (the order of _buttons is the reading order).
+func _link_rows(columns: int) -> void:
+	for i: int in _buttons.size():
+		var here: FlagButton = _buttons[i]
+		var above: int = i - columns
+		var below: int = i + columns
+		here.focus_neighbor_top = here.get_path_to(_buttons[above]) if above >= 0 else NodePath(".")
+		here.focus_neighbor_bottom = here.get_path_to(_buttons[below]) if below < _buttons.size() else NodePath(".")
+
+
+func _fill(row: Container, own_row: bool) -> void:
 	if not own_row:
 		for child: Node in row.get_children():
 			row.remove_child(child)
@@ -468,8 +504,13 @@ func _make_button(code: StringName, as_opener: bool) -> FlagButton:
 
 func _size_buttons() -> void:
 	var scale: float = clampf(UiStyle.font_scale(), 1.0, 1.5)
-	var flag: Vector2 = (FLAG_BASE * scale).round()
 	var target: float = ThemePalette.MIN_TOUCH_TARGET
+	if max_row_width > 0.0:
+		var count: int = I18n.LANGUAGES.size()
+		var gap: float = float(get_theme_constant(&"separation"))
+		var each: float = (max_row_width - gap * float(count - 1)) / float(count)
+		scale = clampf(minf(scale, floorf((each - 14.0) / FLAG_BASE.x * 100.0) / 100.0), 1.0, 1.5)
+	var flag: Vector2 = (FLAG_BASE * scale).round()
 	for button: FlagButton in all_buttons():
 		button.flag_size = flag
 		var width: float = flag.x + 14.0 + (flag.y * 0.7 if button.chevron else 0.0)

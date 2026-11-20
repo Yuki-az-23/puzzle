@@ -50,7 +50,7 @@ func world_of(n: int) -> int:
 
 
 ## Name of world `w` (1-5): "Hum", "Surge", "Feedback", "Undertow",
-## "Stillness" (Names.WORLDS, spec 15.25); "" for other numbers.
+## "Stillness" (Names.WORLDS, spec 15.27); "" for other numbers.
 ## In the active language (spec 15.22): each heading is one translated mood word.
 func world_name(w: int) -> String:
 	if w < 1 or w > WORLD_NAMES.size():

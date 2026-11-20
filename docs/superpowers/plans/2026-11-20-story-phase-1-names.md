@@ -93,7 +93,7 @@ Tests elsewhere that assert text built by the delegated helpers ("Red circle", "
 Run: the full unit suite, then `$GODOT --headless --path . --script res://tests/i18n_extract.gd 2>/dev/null` and `$GODOT --headless --path . --script res://tests/smoke_autoloads.gd 2>/dev/null` and `tests/ui/test_debug_smoke.gd`.
 Expected: exit 0 each; extract prints 0 unresolved / 0 missing / 0 broken.
 
-- [ ] **Step 6: Commit** — `git add src/systems/names.gd src/systems/game_types.gd src/levels/level_manager.gd src/debug/debug_overlay.gd locale tests && git commit -m "Names: story particle, piece and world names (spec 15.25)"`
+- [ ] **Step 6: Commit** — `git add src/systems/names.gd src/systems/game_types.gd src/levels/level_manager.gd src/debug/debug_overlay.gd locale tests && git commit -m "Names: story particle, piece and world names (spec 15.27)"`
 
 ---
 
@@ -121,7 +121,7 @@ Expected: one failure line per file:line still writing an old word.
 
 - [ ] **Step 5: Run and pass** — full unit suite, `i18n_extract.gd` 0/0/0, `tests/ui/test_board_smoke.gd`, `tests/ui/test_full_game.gd`. Expected: exit 0 each.
 
-- [ ] **Step 6: Commit** — `git commit -am "Player texts: Emitter, Observer, Barrier and the wave names (spec 15.25)"` (add any new files explicitly).
+- [ ] **Step 6: Commit** — `git commit -am "Player texts: Emitter, Observer, Barrier and the wave names (spec 15.27)"` (add any new files explicitly).
 
 ---
 
@@ -169,7 +169,7 @@ Expected: one failure line per file:line still writing an old word.
 
 - [ ] **Step 5: Run and pass** — the splash smoke test (every size, scale and contrast, portrait sizes included). If 1280x720 at 1.0 can no longer keep the drawing at `ILLUSTRATION_SIDES[0]` (280), change that one expectation to the side it does reach and say why in a comment; every fit check must still pass. Then `i18n_extract.gd` 0/0/0.
 
-- [ ] **Step 6: Commit** — `git commit -am "Splash: content note on grief and guilt (spec 15.25 A.11)"`
+- [ ] **Step 6: Commit** — `git commit -am "Splash: content note on grief and guilt (spec 15.27 A.11)"`
 
 ---
 
@@ -179,7 +179,7 @@ Expected: one failure line per file:line still writing an old word.
 - Modify: `tests/i18n_pseudo.gd:864-876` (allowed words: the seven proper names; world headings are translated, so not allowed)
 - Modify: `docs/landing/index.html:264, 267` (Emitter, Observer)
 - Modify: `CLAUDE.md` (Overview names line; the Languages "Proper names stay" bullet gains the particle and piece names; world names), `README.md` if it lists world or colour names
-- Modify: `docs/superpowers/specs/2026-05-14-operator-matrix-design.md` 15.20 world-name lines → a note pointing to 15.25
+- Modify: `docs/superpowers/specs/2026-05-14-operator-matrix-design.md` 15.20 world-name lines → a note pointing to 15.27
 
 - [ ] **Step 1: Update the files above.**
 
@@ -191,4 +191,4 @@ Expected: one failure line per file:line still writing an old word.
   - `screens/shots.gd`, `-- --size 960x540`, `-- --lang he --size 960x540`, `-- --touch --size 960x540`
   - `cd deploy/site && npm test` (landing page served by the Worker)
 
-- [ ] **Step 3: Commit** — `git commit -am "Docs and tools: story names (spec 15.25 Phase 1)"`
+- [ ] **Step 3: Commit** — `git commit -am "Docs and tools: story names (spec 15.27 Phase 1)"`

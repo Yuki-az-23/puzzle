@@ -56,6 +56,18 @@ extends Control
 ## points, so windows between 960x540 and 1280x720 points get the compact
 ## layout at scale 1 (spec 15.16).
 ##
+## Portrait (spec 15.25): Main also keeps the layout form, upright or not
+## (UiStyle.is_portrait() with hysteresis, published as
+## UiStyle.portrait_form()), and gives the window the base of that form.
+## When the form flips, Main opens the current screen again
+## (_reload_for_layout(), the reload_params() contract of a language change)
+## so it can build its tree for the new form, and then calls the screen's
+## optional `focus_default()`. A size change within one form only re-fits.
+## A flip waits while the screen's optional `layout_flip_blocked() -> bool`
+## is true (the board: a replay, the end banner, a pointer press or a
+## rewind hold): the window keeps the old form's base until then, and Main
+## checks again every frame (_process) while a flip is pending.
+##
 ## Main also tells the shared InputMode (src/ui/input_mode.gd, shared())
 ## about every input event, without consuming any, so a screen that hides
 ## its keyboard-only decoration for the pointer can open in the mode the
@@ -169,6 +181,8 @@ var _web_back_callback: JavaScriptObject = null
 ## The node that feeds KeyHints before any screen's _input() (see the header).
 var _key_feed: Node = null
 var _web_history_armed: bool = false
+## A form flip waits for the screen (see the header).
+var _flip_pending: bool = false
 
 
 func _ready() -> void:
@@ -178,6 +192,9 @@ func _ready() -> void:
 	# Before the first screen is built: a touch phone hides its key hints.
 	(KeyHints.shared() as KeyHints).set_touch_only(KeyHints.detect_touch_only())
 	_build()
+	set_process(false)
+	# The first form is decided from the window alone (no screen to reopen).
+	UiStyle.set_portrait_form(false)
 	_fit_window()
 	var window: Window = get_window()
 	if window != null and not window.size_changed.is_connected(_fit_window):
@@ -215,6 +232,8 @@ func _exit_tree() -> void:
 	if _key_feed != null and is_instance_valid(_key_feed):
 		_key_feed.queue_free()
 	_key_feed = null
+	# The form belongs to this Main; the next one decides again.
+	UiStyle.set_portrait_form(false)
 
 
 ## Puts KeyFeed at the end of the root (see the header), once.
@@ -376,15 +395,52 @@ func _apply_theme() -> void:
 ## Sets the window's logical size for its size in points
 ## (UiStyle.content_base_size() of the pixel size and the screen's scale, so
 ## a Retina or high-DPR window gets the compact layout at the same size in
-## points as any other); nothing changes when it already matches.
+## points as any other); nothing changes when it already matches. It also
+## keeps the layout form (spec 15.25, see the header): a flip sets the form
+## and the base and reopens the screen, unless the screen blocks it; then
+## the old form's base stays and the flip is pending.
 func _fit_window() -> void:
 	var window: Window = get_window()
 	if window == null:
 		return
 	var screen_scale: float = DisplayServer.screen_get_scale(window.current_screen)
-	var base: Vector2i = UiStyle.content_base_size(Vector2(window.size), screen_scale)
+	var points: Vector2 = Vector2(window.size) / maxf(1.0, screen_scale)
+	var portrait: bool = UiStyle.portrait_form()
+	var wanted: bool = UiStyle.is_portrait(points, portrait)
+	var flipped: bool = false
+	if wanted == portrait:
+		_flip_pending = false
+	elif _flip_blocked():
+		_flip_pending = true
+	else:
+		_flip_pending = false
+		UiStyle.set_portrait_form(wanted)
+		portrait = wanted
+		flipped = current_screen != null and is_instance_valid(current_screen)
+	set_process(_flip_pending)
+	var base: Vector2i = UiStyle.content_base_size(Vector2(window.size), screen_scale, portrait)
 	if window.content_scale_size != base:
 		window.content_scale_size = base
+	if flipped:
+		_reload_for_layout.call_deferred()
+
+
+## True while the current screen asks a form flip to wait
+## (`layout_flip_blocked()`).
+func _flip_blocked() -> bool:
+	if current_screen == null or not is_instance_valid(current_screen):
+		return false
+	if not current_screen.has_method(&"layout_flip_blocked"):
+		return false
+	return bool(current_screen.call(&"layout_flip_blocked"))
+
+
+## Only while a form flip is pending: try it again.
+func _process(_delta: float) -> void:
+	if not _flip_pending:
+		set_process(false)
+		return
+	_fit_window()
 
 
 func _instantiate(screen: StringName) -> Node:
@@ -455,8 +511,31 @@ func _on_setting_changed(key: StringName, _value: Variant) -> void:
 ## `focus_language_picker()` puts the focus back on the picker, and the new
 ## language is announced in that language.
 func _reload_for_language() -> void:
-	if current_screen == null or not is_instance_valid(current_screen):
+	if not _reopen_current():
 		return
+	if current_screen.has_method(&"focus_language_picker"):
+		current_screen.call_deferred(&"focus_language_picker")
+	var code: StringName = I18n.language()
+	events().announce.emit(I18n.t("Language: %s") % I18n.native_name(code))
+
+
+## Layout form (spec 15.25): the form flipped (UiStyle.portrait_form() is
+## already the new one), so the current screen is opened again with the
+## same reload_params() contract as a language change, and builds its tree
+## for the new form. Afterwards the screen's optional `focus_default()`
+## puts the focus on its default control. Nothing is announced.
+func _reload_for_layout() -> void:
+	if not _reopen_current():
+		return
+	if current_screen.has_method(&"focus_default"):
+		current_screen.call_deferred(&"focus_default")
+
+
+## Opens the current screen again with its reload_params() (see
+## _reload_for_language()). False when there is no screen.
+func _reopen_current() -> bool:
+	if current_screen == null or not is_instance_valid(current_screen):
+		return false
 	var screen_id: StringName = current_screen_id
 	var params: Dictionary = current_params
 	if current_screen.has_method(&"reload_params"):
@@ -469,10 +548,7 @@ func _reload_for_language() -> void:
 				screen_id = StringName(str(other))
 				params = other_params
 	show_screen(screen_id, params)
-	if current_screen.has_method(&"focus_language_picker"):
-		current_screen.call_deferred(&"focus_language_picker")
-	var code: StringName = I18n.language()
-	events().announce.emit(I18n.t("Language: %s") % I18n.native_name(code))
+	return current_screen != null and is_instance_valid(current_screen)
 
 
 ## Applies the audio preferences the settings screen stored. Values that were
@@ -883,6 +959,48 @@ static func link_row(controls: Array[Control], wrap: bool = true) -> void:
 		var after: Control = controls[(i + 1) % count] if (wrap or i < count - 1) else control
 		control.focus_neighbor_left = control.get_path_to(after if mirrored else before)
 		control.focus_neighbor_right = control.get_path_to(before if mirrored else after)
+
+
+## Focus links for a row that wraps into visual lines (spec 15.25):
+## `lines` holds the lines top to bottom, each an Array of Controls in
+## container order. Left/Right move along each line as link_row(line, false)
+## (mirrored in right to left); Up/Down move to the control of the line
+## above / below whose centre is nearest in x (global rects), and stay on the
+## control in the first / last line.
+static func link_lines(lines: Array) -> void:
+	var typed: Array = []
+	for line: Variant in lines:
+		var row: Array[Control] = []
+		if line is Array:
+			for each: Variant in line:
+				if each is Control:
+					row.append(each)
+		typed.append(row)
+	for row: Array[Control] in typed:
+		link_row(row, false)
+	for i: int in typed.size():
+		var row: Array[Control] = typed[i]
+		var above: Array[Control] = typed[i - 1] if i > 0 else ([] as Array[Control])
+		var below: Array[Control] = typed[i + 1] if i < typed.size() - 1 else ([] as Array[Control])
+		for control: Control in row:
+			var up: Control = _nearest_in_x(control, above)
+			var down: Control = _nearest_in_x(control, below)
+			control.focus_neighbor_top = control.get_path_to(up if up != null else control)
+			control.focus_neighbor_bottom = control.get_path_to(down if down != null else control)
+
+
+## The control of `line` whose global centre is nearest in x to `from`'s
+## (the first of equals), or null for an empty line.
+static func _nearest_in_x(from: Control, line: Array[Control]) -> Control:
+	var x: float = from.get_global_rect().get_center().x
+	var best: Control = null
+	var best_distance: float = INF
+	for each: Control in line:
+		var distance: float = absf(each.get_global_rect().get_center().x - x)
+		if distance < best_distance - 0.001:
+			best = each
+			best_distance = distance
+	return best
 
 
 ## Fill colour of a particle type for the current colour-blind mode.

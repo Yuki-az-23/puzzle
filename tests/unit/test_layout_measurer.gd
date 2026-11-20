@@ -285,6 +285,15 @@ func test_a_rich_text_label_that_does_not_fit_its_content_is_cut() -> void:
 	assert_eq(LayoutMeasurer.rich_cut(rich), 0.0, "fit_content grows with its text")
 
 
+func test_an_upright_view_has_no_rail() -> void:
+	for view: Vector2 in [Vector2(390, 664), Vector2(360, 560), Vector2(768, 1024)]:
+		var row: Dictionary = LayoutMeasurer.rail_row(0.0, 2.0, view)
+		assert_eq(row["short_by"], 0.0, "portrait %s: no rail to measure" % str(view))
+		assert_eq(row["detail"], "portrait: no rail")
+		assert_eq(row["region"], "rail")
+	assert_eq(LayoutMeasurer.rail_row(0.0, 1.0, Vector2(1280, 720))["short_by"], 392.0, "a landscape view keeps the rule")
+
+
 func test_the_rail_rule_of_style_spec_4_3() -> void:
 	var base: Vector2 = Vector2(1280, 720)
 	assert_eq(LayoutMeasurer.rail_row(392.0, 1.0, base)["short_by"], 0.0)
