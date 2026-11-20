@@ -40,7 +40,10 @@ extends Node2D
 ## into the pattern). The halo is one LightTextures.halo() quad tinted by the
 ## particle colour (same alpha and reach as before), and the Excited trail is
 ## trail_copies() fading halo quads behind it. Halo and trail are glow: off in
-## high contrast and under reduced motion, and not drawn in wireframe. The
+## high contrast and under reduced motion, and not drawn in wireframe. In high
+## contrast an Excited particle keeps the old solid ghost trail instead
+## (solid_trail(), as dense_ring() covers Dense); under reduced motion the
+## "EX" label is its cue. The
 ## Particle node draws them on a child LightLayer with the additive material;
 ## draw_icon() on any other canvas (the HUD wave preview) draws them itself
 ## with that canvas's own blending (normal blending where it has no additive
@@ -295,6 +298,13 @@ static func trail_copies(p_state: int, is_reduced: bool, is_high_contrast: bool)
 	return 0
 
 
+## True when an Excited particle shows the solid ghost trail instead of the
+## glow trail: in high contrast (no glow there) without reduced motion, so the
+## state still reads. Under reduced motion the "EX" label is the cue.
+static func solid_trail(p_state: int, is_reduced: bool, is_high_contrast: bool) -> bool:
+	return p_state == GameTypes.ParticleState.EXCITED and is_high_contrast and not is_reduced
+
+
 ## Draws the halo and the Excited trail (glow) on `canvas`, with the
 ## canvas's own blending. Nothing when glow is off.
 static func draw_light(
@@ -402,6 +412,12 @@ static func draw_icon(
 		canvas.draw_polyline(ring, fill, maxf(2.0, outline_width * 1.3), true)
 	if p_light:
 		draw_light(canvas, center, icon_radius, p_type, p_state, alpha, trail_dir, p_density)
+	if solid_trail(p_state, is_reduced, is_high_contrast) and trail_dir != Vector2.ZERO:
+		var back: Vector2 = -trail_dir.normalized()
+		for i: int in range(3, 0, -1):
+			var ghost: PackedVector2Array = shape_points(
+				shape, icon_radius * (1.0 - 0.17 * float(i)), center + back * icon_radius * 0.75 * float(i))
+			canvas.draw_colored_polygon(ghost, Color(fill.r, fill.g, fill.b, 0.3 * alpha / float(i)))
 
 	var pattern_color: Color = fill.darkened(0.5)
 	pattern_color.a = alpha

@@ -707,3 +707,11 @@ func test_only_excited_has_a_trail() -> void:
 	assert_eq(Particle.trail_copies(GameTypes.ParticleState.DRIFTING, false, false), 0)
 	assert_eq(Particle.trail_copies(GameTypes.ParticleState.EXCITED, true, false), 0)
 	assert_eq(Particle.trail_copies(GameTypes.ParticleState.EXCITED, false, true), 0)
+
+
+func test_excited_keeps_a_solid_trail_in_high_contrast() -> void:
+	var excited: int = GameTypes.ParticleState.EXCITED
+	assert_true(Particle.solid_trail(excited, false, true), "high contrast, no reduced motion")
+	assert_false(Particle.solid_trail(excited, false, false), "glow trail instead")
+	assert_false(Particle.solid_trail(excited, true, true), "reduced motion: the EX label is the cue")
+	assert_false(Particle.solid_trail(GameTypes.ParticleState.DRIFTING, false, true), "only Excited")
