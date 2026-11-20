@@ -564,4 +564,9 @@ done
 ## Notes
 
 - Planning marks in `_draw_paths` and the preview still use `danger()` (Task 7). Phase 2 reviews them together with the token change.
+- Task 7 left these static `danger()` marks (not effects, so they kept their colour in Phase 1):
+  - `src/main/game_board.gd`: the `_draw_paths()` cross where a predicted path ends lost; the preview's ghost outline on a cell where the armed operator cannot go; the drag target tint on a cell that is not free; the `_draw_mistakes()` outlines and badges ("Retry and show my mistakes").
+  - `src/ui/tutorial_stage.gd`: the static step picture's refused-collector badge, its "lost" cross and label, an operator's "bad" word label, and the gauge note out of the zone (`_note`, a label).
+  - The debug heatmap's yellow-to-red ramp in `game_board.gd` (debug builds only).
+  - The end-of-level flash plate still uses `UiStyle.panel_box(&"note")` and shows at once; only its tint eases in.
 - Phone check results: _(filled in at Task 10, Step 4)_

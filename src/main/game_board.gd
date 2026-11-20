@@ -52,9 +52,14 @@ extends Control
 ##   COMPLETE", "CHAOS REACHED OVERLORD", "ORDER FELL INTO BASIS": a clause,
 ##   never the bare name of an end of the gauge) is a bold console plate
 ##   centred on the board, wrapped to its width and made smaller until its
-##   longest word and all its lines fit the board. Light (operator auras,
-##   cell and cursor halos) is additive LightTextures quads, off in high
-##   contrast and under reduced motion.
+##   longest word and all its lines fit the board. Behind it a full-screen
+##   tint rises from 0 to FLASH_TINT_ALPHA over LIGHT_EASE_MIN (real
+##   seconds, in every mode) and holds; Overlord's tint is stage.chaos (a
+##   violet, never red), Basis keeps the grey GameTypes.COLOR_STASIS. The
+##   board never shakes. Light (operator auras, cell and cursor halos) is
+##   additive LightTextures quads, off in high contrast and under reduced
+##   motion. Effects (ParticleSpawner) ease in and out on real seconds; a
+##   lost particle is a grey stage.muted cross and its cell's refused().
 ##
 ## LEVEL START
 ##   A level whose file has a "tutorial" opens it instead of the intro panel:
@@ -323,7 +328,8 @@ const FRAGMENT_FORM_PART: float = 0.45
 ## Effect seconds the shards of a Divider split fly apart.
 const FRAGMENT_SHATTER_SECONDS: float = 0.4
 const BANNER_SECONDS: float = 2.6
-const SHAKE_SECONDS: float = 0.45
+## The end-of-level tint's alpha once it has risen (over LIGHT_EASE_MIN).
+const FLASH_TINT_ALPHA: float = 0.18
 ## The end-of-level flash text: its size at font scale 1.0 and the smallest
 ## size it is brought down to so that it fits the board.
 const FLASH_TEXT_PX: int = 52
@@ -492,13 +498,11 @@ var _hint_tier: int = HintPlanner.TIER_NONE
 var _hint_turn: int = -1
 var _hint_max_tier: int = HintPlanner.TIER_NONE
 
-# Banner / flash / shake timers.
+# Banner / flash timers. _flash_rise: real seconds the end tint has risen,
+# -1 when it is not rising.
 var _banner_left: float = 0.0
-var _flash_left: float = 0.0
-var _flash_total: float = 1.0
+var _flash_rise: float = -1.0
 var _flash_color: Color = Color.WHITE
-var _shake_left: float = 0.0
-var _shake_offset: Vector2 = Vector2.ZERO
 
 ## Rewind (spec 15.19). The live stamina (LevelManager's; the board's own
 ## without one).
@@ -1886,7 +1890,7 @@ func board_margin() -> float:
 
 func _place_layers() -> void:
 	var pixels: Vector2 = Vector2(_grid_size) * _cell_size
-	var at: Vector2 = _origin + _shake_offset
+	var at: Vector2 = _origin
 	_grid.position = at
 	_grid.size = pixels
 	for layer: Control in [_path_layer, _operator_layer, _crystal, _rewind_fx, _overlay]:
@@ -2040,9 +2044,7 @@ func _stop_everything() -> void:
 	_shown_points = 0
 	_shown_multiplier = 1
 	_banner_left = 0.0
-	_flash_left = 0.0
-	_shake_left = 0.0
-	_shake_offset = Vector2.ZERO
+	_flash_rise = -1.0
 	_preview_dirty = false
 	hide_hint()
 	_hint_turn = -1
@@ -3736,9 +3738,9 @@ func _show_lost(event: Dictionary, show: bool) -> void:
 	if not show:
 		return
 	if _reduced():
-		_float_text(at, I18n.t("lost"), ThemePalette.danger(), 0.6)
+		_float_text(at, I18n.t("lost"), ThemePalette.stage_muted(), 0.6)
 	else:
-		_effect(ParticleSpawner.EFFECT_LOST, at, ThemePalette.danger(), 0.6)
+		_effect(ParticleSpawner.EFFECT_LOST, at, ThemePalette.stage_muted(), 0.6)
 	if reason == &"rejected" or reason == &"wall":
 		var cell: GridCell = _cells.get(pos)
 		if cell != null:
@@ -4047,9 +4049,7 @@ func _begin_ending() -> void:
 				_crystal.play(CrystalField.MODE_FINALE, _grid_size, _cell_size, ThemePalette.good())
 				spoken += " " + I18n.t("The grid crystallizes.")
 		GameTypes.OUTCOME_OVERLOAD:
-			_show_flash(I18n.t(Names.ENDING_OVERLORD).to_upper(), GameTypes.COLOR_OVERLOAD)
-			if not reduced:
-				_shake_left = SHAKE_SECONDS
+			_show_flash(I18n.t(Names.ENDING_OVERLORD).to_upper(), ThemePalette.stage_chaos())
 			spoken = I18n.t("%s at %d percent: chaos rules. Level failed.") % [I18n.t(Names.ENDING_OVERLORD), roundi(session.chaos)]
 		GameTypes.OUTCOME_STASIS:
 			_show_flash(I18n.t(Names.ENDING_BASIS).to_upper(), GameTypes.COLOR_STASIS)
@@ -4132,7 +4132,7 @@ func _level_complete_params() -> Dictionary:
 
 
 # ----------------------------------------------------------------------------
-# Banner, flash, shake
+# Banner, flash
 # ----------------------------------------------------------------------------
 
 func _show_banner(text: String, color: Color, seconds: float) -> void:
@@ -4267,9 +4267,9 @@ func _show_flash(text: String, color: Color) -> void:
 	_flash_label.accessibility_name = text
 	_flash.visible = true
 	_place_flash_label()
-	_flash_total = 0.8
-	_flash_left = 0.0 if _reduced() else _flash_total
-	_flash.color = Color(color.r, color.g, color.b, 0.18 if _reduced() else 0.5)
+	# The tint rises from 0 over LIGHT_EASE_MIN and holds (_process).
+	_flash_rise = 0.0
+	_flash.color = Color(color.r, color.g, color.b, 0.0)
 	_banner_holder.visible = false
 	_banner_left = 0.0
 
@@ -4299,17 +4299,12 @@ func _process(delta: float) -> void:
 		_banner_holder.modulate.a = clampf(_banner_left / 0.4, 0.0, 1.0)
 		if _banner_left <= 0.0:
 			_banner_holder.visible = false
-	if _flash_left > 0.0:
-		_flash_left = maxf(0.0, _flash_left - delta)
-		# Settles from a strong flash to a light tint behind the label.
-		_flash.color.a = 0.18 + 0.32 * (_flash_left / _flash_total)
-	if _shake_left > 0.0:
-		_shake_left = maxf(0.0, _shake_left - delta)
-		var strength: float = 7.0 * _shake_left / SHAKE_SECONDS
-		_shake_offset = Vector2(randf_range(-strength, strength), randf_range(-strength, strength))
-		if _shake_left <= 0.0:
-			_shake_offset = Vector2.ZERO
-		_place_layers()
+	if _flash_rise >= 0.0:
+		_flash_rise += maxf(delta, 0.0)
+		var rise: float = minf(_flash_rise / UiStyle.LIGHT_EASE_MIN, 1.0)
+		_flash.color.a = FLASH_TINT_ALPHA * rise
+		if rise >= 1.0:
+			_flash_rise = -1.0
 	if _ending and not _navigated:
 		_end_left -= delta
 		if _end_left <= 0.0:

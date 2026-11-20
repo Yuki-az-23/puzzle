@@ -36,8 +36,12 @@ extends Control
 ##   ways, so a rewind never cuts it), and jumps there under reduced motion.
 ##   set_collector() shows the fill of a freshly built Observer at once.
 ##   `collected()` (a particle arrived) only nudges that easing; there is no
-##   flash. `refused()` is the soft "not here" cue (a stub for now: no red,
-##   no shake). An Emitter breathes: a child Node2D "Glow" (additive
+##   flash. `refused()` is the soft "not here" cue: over LIGHT_EASE_MIN
+##   (StageLight.RISE_SECONDS) the cell darkens under a board.bg overlay at
+##   REFUSED_SHADE (40 %) with a small cross in stage.muted, then both fade
+##   out over StageLight.FALL_SECONDS (real seconds, in every mode; no red,
+##   no shake). `refused_level()` is that cue's strength 0..1. An Emitter
+##   breathes: a child Node2D "Glow" (additive
 ##   LightTextures.halo(), GLOW_SCALE of the cell) in the
 ##   particle colour at alpha emitter_glow_alpha(t) = 0.25 + 0.15 *
 ##   StageLight.breath(t); its cell processes for as long as it exists. A
@@ -53,7 +57,9 @@ extends Control
 ##   _draw_content(), so the light sits behind them. Content redraws whenever
 ##   the cell does (the cell's `draw` signal). Both children are Node2Ds:
 ##   they take no input and change no layout. Wireframe draws everything in
-##   the cell itself and Content draws nothing.
+##   the cell itself and Content draws nothing. A cell that was refused()
+##   gets one more Node2D, "Refused", kept as its very last child, so the
+##   darkening and the cross read above the content.
 
 ## Enter / Space was pressed while this cell had keyboard focus.
 signal activated(pos: Vector2i)
@@ -79,6 +85,11 @@ const EMITTER_GLOW_BASE: float = 0.25
 const EMITTER_GLOW_BREATH: float = 0.15
 ## A full Observer's halo alpha.
 const OBSERVER_GLOW_ALPHA: float = 0.5
+## refused(): the board.bg overlay's alpha at full strength, and the cross's
+## half arm and stroke as shares of the cell.
+const REFUSED_SHADE: float = 0.4
+const REFUSED_CROSS_ARM: float = 0.12
+const REFUSED_CROSS_WIDTH: float = 0.04
 ## The halo's side as a share of the cell (the texture fades out well
 ## inside its square, so the light stays on its own cell).
 const GLOW_SCALE: float = 1.0
@@ -109,6 +120,8 @@ var _glow_level: float = 0.0
 var _breath_time: float = 0.0
 var _glow: CellGlow = null
 var _content: CellContent = null
+var _refused_light: StageLight = StageLight.new()
+var _refused_node: CellRefused = null
 
 
 ## The halo of an Emitter or a full Observer, drawn over the glass with the
@@ -141,6 +154,34 @@ class CellContent:
 		var host: Node = get_parent()
 		if host != null:
 			host.call(&"_draw_content", self)
+
+
+## The refused() cue (see LIGHT in the header): a board.bg overlay and a
+## stage.muted cross at the strength of the cell's refused light; the
+## cell's last child, so it reads above the content.
+class CellRefused:
+	extends Node2D
+
+	var strength: float = 0.0
+
+	func _draw() -> void:
+		if strength <= 0.0:
+			return
+		var host: Control = get_parent() as Control
+		if host == null:
+			return
+		var extent: float = minf(host.size.x, host.size.y)
+		if extent < 4.0:
+			return
+		var shade: Color = ThemePalette.board_background()
+		draw_rect(Rect2(Vector2.ZERO, host.size), Color(shade.r, shade.g, shade.b, REFUSED_SHADE * strength), true)
+		var muted: Color = ThemePalette.stage_muted()
+		var cross: Color = Color(muted.r, muted.g, muted.b, strength)
+		var center: Vector2 = host.size * 0.5
+		var arm: float = extent * REFUSED_CROSS_ARM
+		var width: float = maxf(2.0, extent * REFUSED_CROSS_WIDTH)
+		draw_line(center + Vector2(-arm, -arm), center + Vector2(arm, arm), cross, width, true)
+		draw_line(center + Vector2(-arm, arm), center + Vector2(arm, -arm), cross, width, true)
 
 
 func _init() -> void:
@@ -214,10 +255,27 @@ func collected() -> void:
 	queue_redraw()
 
 
-## A placement or a particle was refused here. A stub: the soft cue comes
-## with the softened effects (Dark Stage Task 7). Never red, never a shake.
+## A placement or a particle was refused here: the cell darkens softly and
+## a grey cross shows, then both fade (see LIGHT in the header). Never red,
+## never a shake. Again while it shows: rises again from where it is.
 func refused() -> void:
-	pass
+	if _refused_node == null:
+		_refused_node = CellRefused.new()
+		_refused_node.name = "Refused"
+		add_child(_refused_node)
+	_keep_refused_last()
+	_refused_light.hit()
+	set_process(true)
+
+
+## The refused() cue's strength 0..1 (0 when it is not showing).
+func refused_level() -> float:
+	return _refused_light.level
+
+
+func _keep_refused_last() -> void:
+	if _refused_node != null and _refused_node.get_index() != get_child_count() - 1:
+		move_child(_refused_node, -1)
 
 
 ## Whether the halo shows: an Emitter, or an Observer whose halo has not
@@ -370,6 +428,15 @@ func _process(delta: float) -> void:
 	var ease_step: float = seconds / UiStyle.LIGHT_EASE_MIN
 	var reduced: bool = ThemePalette.reduced_motion()
 	var settled: bool = true
+	if _refused_node != null:
+		var refused_before: float = _refused_light.level
+		_refused_light.step(seconds)
+		var strength: float = _refused_light.level
+		if strength != refused_before or _refused_node.strength != strength:
+			_refused_node.strength = strength
+			_refused_node.queue_redraw()
+		if strength > 0.0:
+			settled = false
 	if kind == GameTypes.CellKind.COLLECTOR:
 		var target: float = StageLight.observer_fill(delivered, required)
 		var before: float = _observer_light
@@ -379,7 +446,7 @@ func _process(delta: float) -> void:
 		_glow_level = glow_target if reduced else move_toward(_glow_level, glow_target, ease_step)
 		if before != _observer_light or glow_before != _glow_level:
 			queue_redraw()
-		settled = _observer_light == target and _glow_level == glow_target
+		settled = settled and _observer_light == target and _glow_level == glow_target
 	elif kind == GameTypes.CellKind.SOURCE:
 		# The breath runs only while it shows; the orb itself stands still.
 		settled = false
@@ -405,6 +472,7 @@ func _ensure_glow() -> void:
 	add_child(_content)
 	# The content is part of the cell's picture: it redraws with the cell.
 	draw.connect(_content.queue_redraw)
+	_keep_refused_last()
 
 
 ## Draws the Emitter's or Observer's content onto `canvas` (the Content
@@ -443,6 +511,8 @@ func _update_glow() -> void:
 func _on_resized() -> void:
 	if _glow != null:
 		_glow.queue_redraw()
+	if _refused_node != null:
+		_refused_node.queue_redraw()
 
 
 func _gui_input(event: InputEvent) -> void:

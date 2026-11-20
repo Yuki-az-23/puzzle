@@ -18,10 +18,21 @@ extends Node2D
 ## The board feeds it TurnResult events: spawn() for "spawn" events and for
 ## new "operate" outputs, remove() for collected / lost / consumed particles.
 ## Positions are pixels inside the board (cell (0, 0) starts at the origin).
+##
+## LIGHT (Dark Stage, spec "no flash"): every effect lasts at least
+## StageLight.effect_seconds(duration) (1.0 s) and its colour alpha is
+## multiplied by effect_alpha() = StageLight.envelope(age, dur): it rises
+## over UiStyle.LIGHT_EASE_MIN, holds and falls over LIGHT_EASE_MIN. An
+## effect's "age" (its light and its life) runs in real seconds, never
+## scaled by time_scale; its "motion" (the spiral, the shards, the rings:
+## its shape, t = motion / dur, held at its end) runs at time_scale. No
+## effect pops to full and none shakes anything; the board never asks for
+## red.
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const Particle := preload("res://src/particles/particle.gd")
+const StageLight := preload("res://src/ui/stage_light.gd")
 
 const EFFECT_MERGE: StringName = &"merge"
 const EFFECT_SHATTER: StringName = &"shatter"
@@ -61,18 +72,23 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	var step: float = delta * maxf(0.05, time_scale)
+	var seconds: float = maxf(delta, 0.0)
+	var motion_step: float = seconds * maxf(0.05, time_scale)
 	var index: int = _effects.size() - 1
 	while index >= 0:
 		var effect: Dictionary = _effects[index]
 		var age: float = effect["age"]
 		var duration: float = effect["dur"]
-		age += step
+		var motion: float = effect["motion"]
+		# Light and life in real seconds; the shape at the replay speed.
+		age += seconds
 		effect["age"] = age
+		effect["motion"] = motion + motion_step
 		if age >= duration:
 			_effects.remove_at(index)
 		index -= 1
-	_effects_node.queue_redraw()
+	if _effects_node != null:
+		_effects_node.queue_redraw()
 	if _effects.is_empty():
 		set_process(false)
 
@@ -208,11 +224,12 @@ func refresh_style() -> void:
 # ----------------------------------------------------------------------------
 
 ## Plays a short effect of `kind` (EFFECT_*) centred on pixel `at`.
-## `text` is used by EFFECT_TEXT (a label that floats up and fades).
+## `text` is used by EFFECT_TEXT (a label that floats up and fades). It
+## lasts StageLight.effect_seconds(duration) (see LIGHT in the header).
 func add_effect(kind: StringName, at: Vector2, color: Color, text: String = "", duration: float = 0.45, text_size: int = 0) -> void:
 	_effects.append({
 		"kind": kind, "pos": at, "color": color, "text": text,
-		"age": 0.0, "dur": maxf(0.05, duration), "size": text_size,
+		"age": 0.0, "motion": 0.0, "dur": StageLight.effect_seconds(maxf(0.05, duration)), "size": text_size,
 		"seed": float(_effects.size()) * 1.37 + at.x * 0.013,
 	})
 	if _effects.size() > 160:
@@ -225,13 +242,15 @@ func add_effect(kind: StringName, at: Vector2, color: Color, text: String = "", 
 ## Plays EFFECT_FRAGMENT at `at`: a crystal in `crystal_color` forms for
 ## `crystal_seconds`, then shatters for `shatter_seconds` into shards that
 ## take the colours of `shard_colors` in turn (one per output fragment).
-## Seconds are effect time (scaled by time_scale like every effect).
+## Seconds are motion time (scaled by time_scale): the crystal is the first
+## `crystal_seconds` of motion. The light follows effect_alpha().
 func add_fragment(at: Vector2, crystal_color: Color, shard_colors: Array[Color], crystal_seconds: float, shatter_seconds: float) -> void:
 	var crystal: float = maxf(0.01, crystal_seconds)
 	var total: float = crystal + maxf(0.05, shatter_seconds)
 	add_effect(EFFECT_FRAGMENT, at, crystal_color, "", total)
 	var effect: Dictionary = _effects[_effects.size() - 1]
-	effect["split"] = crystal / total
+	var life: float = effect["dur"]
+	effect["split"] = crystal / life
 	effect["colors"] = shard_colors.duplicate()
 
 
@@ -241,13 +260,20 @@ func effect_count() -> int:
 
 
 ## Copies of the effects of `kind` still playing ({kind, pos, color, age,
-## dur, ...}; a fragment also has "split" and "colors"), for tests.
+## motion, dur, ...}; a fragment also has "split" and "colors"), for tests.
 func effects_of(kind: StringName) -> Array[Dictionary]:
 	var found: Array[Dictionary] = []
 	for effect: Dictionary in _effects:
 		if effect["kind"] == kind:
 			found.append(effect.duplicate(true))
 	return found
+
+
+## The light 0..1 of `effect` (one of effects_of()): StageLight.envelope()
+## of its real-seconds age over its duration. Every colour an effect draws
+## has its alpha multiplied by this.
+static func effect_alpha(effect: Dictionary) -> float:
+	return StageLight.envelope(float(effect.get("age", 0.0)), float(effect.get("dur", 0.0)))
 
 
 func _draw_effects() -> void:
@@ -257,37 +283,41 @@ func _draw_effects() -> void:
 		var kind: StringName = effect["kind"]
 		var pos: Vector2 = effect["pos"]
 		var color: Color = effect["color"]
-		var age: float = effect["age"]
+		var motion: float = effect["motion"]
 		var duration: float = effect["dur"]
 		var phase: float = effect["seed"]
-		var t: float = clampf(age / duration, 0.0, 1.0)
+		# Shape progress at the replay speed, held at its end; the light
+		# (every alpha) from the real-seconds envelope.
+		var t: float = clampf(motion / duration, 0.0, 1.0)
 		var fade: float = 1.0 - t
+		var light: float = effect_alpha(effect)
 		match kind:
 			EFFECT_MERGE:
 				# Dots spiral inwards, then a flash at the merge point.
 				for i: int in 6:
 					var angle: float = TAU * float(i) / 6.0 + t * 5.0 + phase
 					var point: Vector2 = pos + Vector2(cos(angle), sin(angle)) * reach * 0.95 * fade
-					canvas.draw_circle(point, maxf(1.5, reach * 0.09), Color(color.r, color.g, color.b, 0.9))
+					canvas.draw_circle(point, maxf(1.5, reach * 0.09), Color(color.r, color.g, color.b, 0.9 * light))
 				if t > 0.6:
-					canvas.draw_circle(pos, reach * 0.6 * (t - 0.6) / 0.4, Color(1.0, 1.0, 1.0, 0.5 * fade * 2.5))
+					# A soft glow where they meet, eased like every light.
+					canvas.draw_circle(pos, reach * 0.6 * (t - 0.6) / 0.4, Color(color.r, color.g, color.b, 0.35 * light))
 			EFFECT_SHATTER:
 				for i: int in 9:
 					var angle: float = TAU * float(i) / 9.0 + phase
 					var direction: Vector2 = Vector2(cos(angle), sin(angle))
 					var start: Vector2 = pos + direction * reach * (0.2 + 0.9 * t)
-					canvas.draw_line(start, start + direction * reach * 0.16, Color(color.r, color.g, color.b, fade), 2.0)
-					canvas.draw_circle(start + direction * reach * 0.2, 1.5, Color(1.0, 1.0, 1.0, fade))
+					canvas.draw_line(start, start + direction * reach * 0.16, Color(color.r, color.g, color.b, light), 2.0)
+					canvas.draw_circle(start + direction * reach * 0.2, 1.5, Color(1.0, 1.0, 1.0, light))
 			EFFECT_RING:
-				canvas.draw_arc(pos, reach * (0.3 + 1.0 * t), 0.0, TAU, 32, Color(color.r, color.g, color.b, fade), maxf(1.5, 4.0 * fade), true)
+				canvas.draw_arc(pos, reach * (0.3 + 1.0 * t), 0.0, TAU, 32, Color(color.r, color.g, color.b, light), maxf(1.5, 4.0 * fade), true)
 			EFFECT_PING:
-				canvas.draw_arc(pos, reach * (0.2 + 0.8 * t), 0.0, TAU, 28, Color(1.0, 1.0, 1.0, fade), 2.0, true)
-				canvas.draw_arc(pos, reach * (0.1 + 0.5 * t), 0.0, TAU, 24, Color(color.r, color.g, color.b, fade), 3.0, true)
+				canvas.draw_arc(pos, reach * (0.2 + 0.8 * t), 0.0, TAU, 28, Color(1.0, 1.0, 1.0, light), 2.0, true)
+				canvas.draw_arc(pos, reach * (0.1 + 0.5 * t), 0.0, TAU, 24, Color(color.r, color.g, color.b, light), 3.0, true)
 				for i: int in 4:
 					var angle: float = TAU * float(i) / 4.0 + PI * 0.25
 					var sparkle: Vector2 = pos + Vector2(cos(angle), sin(angle)) * reach * (0.5 + 0.4 * t)
-					canvas.draw_line(sparkle - Vector2(3.0, 0.0), sparkle + Vector2(3.0, 0.0), Color(1.0, 1.0, 1.0, fade), 1.5)
-					canvas.draw_line(sparkle - Vector2(0.0, 3.0), sparkle + Vector2(0.0, 3.0), Color(1.0, 1.0, 1.0, fade), 1.5)
+					canvas.draw_line(sparkle - Vector2(3.0, 0.0), sparkle + Vector2(3.0, 0.0), Color(1.0, 1.0, 1.0, light), 1.5)
+					canvas.draw_line(sparkle - Vector2(0.0, 3.0), sparkle + Vector2(0.0, 3.0), Color(1.0, 1.0, 1.0, light), 1.5)
 			EFFECT_SHARDS:
 				for i: int in 6:
 					var angle: float = TAU * float(i) / 6.0 + phase
@@ -298,19 +328,18 @@ func _draw_effects() -> void:
 					var shard: PackedVector2Array = PackedVector2Array([
 						middle + direction * shard_size, middle + side * shard_size * 0.5, middle - side * shard_size * 0.5,
 					])
-					canvas.draw_colored_polygon(shard, Color(color.r, color.g, color.b, fade))
+					canvas.draw_colored_polygon(shard, Color(color.r, color.g, color.b, light))
 			EFFECT_FRAGMENT:
 				var split: float = effect.get("split", FRAGMENT_CRYSTAL_PART)
 				var shard_colors: Array = effect.get("colors", [])
 				if t < split:
 					# The crystal forms: grows in and brightens.
 					var form: float = t / split
-					Particle.draw_crystal(canvas, pos, reach * (0.45 + 0.25 * form), color, 0.4 + 0.6 * form)
+					Particle.draw_crystal(canvas, pos, reach * (0.45 + 0.25 * form), color, light)
 				else:
 					# ... then breaks: six facets fly apart and fade, each in
 					# the colour of one fragment in turn.
 					var burst: float = (t - split) / maxf(0.001, 1.0 - split)
-					var left: float = 1.0 - burst
 					for i: int in 6:
 						var shard_color: Color = color
 						if not shard_colors.is_empty():
@@ -324,31 +353,31 @@ func _draw_effects() -> void:
 							middle + direction * shard_size, middle + side * shard_size * 0.45,
 							middle - direction * shard_size * 0.35, middle - side * shard_size * 0.45,
 						])
-						canvas.draw_colored_polygon(shard, Color(shard_color.r, shard_color.g, shard_color.b, left))
+						canvas.draw_colored_polygon(shard, Color(shard_color.r, shard_color.g, shard_color.b, light))
 			EFFECT_CRYSTAL:
 				var grow: float = minf(1.0, t / 0.35)
-				Particle.draw_crystal(canvas, pos, reach * (0.35 + 0.35 * grow), color, minf(1.0, 2.0 * fade))
+				Particle.draw_crystal(canvas, pos, reach * (0.35 + 0.35 * grow), color, light)
 			EFFECT_COLLECT:
-				canvas.draw_circle(pos, reach * 0.9 * fade, Color(color.r, color.g, color.b, 0.25 * fade))
-				canvas.draw_arc(pos, maxf(1.0, reach * (1.1 - 0.9 * t)), 0.0, TAU, 28, Color(color.r, color.g, color.b, fade), 3.0, true)
+				canvas.draw_circle(pos, reach * 0.9 * fade, Color(color.r, color.g, color.b, 0.25 * light))
+				canvas.draw_arc(pos, maxf(1.0, reach * (1.1 - 0.9 * t)), 0.0, TAU, 28, Color(color.r, color.g, color.b, light), 3.0, true)
 			EFFECT_LOST:
 				var arm: float = reach * 0.35
-				var cross: Color = Color(color.r, color.g, color.b, fade)
+				var cross: Color = Color(color.r, color.g, color.b, light)
 				canvas.draw_line(pos + Vector2(-arm, -arm), pos + Vector2(arm, arm), cross, 3.0)
 				canvas.draw_line(pos + Vector2(-arm, arm), pos + Vector2(arm, -arm), cross, 3.0)
 			EFFECT_SPAWN:
-				canvas.draw_arc(pos, reach * (0.25 + 0.5 * t), 0.0, TAU, 24, Color(color.r, color.g, color.b, fade), 2.0, true)
+				canvas.draw_arc(pos, reach * (0.25 + 0.5 * t), 0.0, TAU, 24, Color(color.r, color.g, color.b, light), 2.0, true)
 			EFFECT_FLASH:
 				var half: Vector2 = Vector2(reach, reach) * 0.94
-				canvas.draw_rect(Rect2(pos - half, half * 2.0), Color(color.r, color.g, color.b, 0.45 * fade), true)
-				canvas.draw_rect(Rect2(pos - half, half * 2.0), Color(color.r, color.g, color.b, fade), false, 2.0)
+				canvas.draw_rect(Rect2(pos - half, half * 2.0), Color(color.r, color.g, color.b, 0.45 * light), true)
+				canvas.draw_rect(Rect2(pos - half, half * 2.0), Color(color.r, color.g, color.b, light), false, 2.0)
 			EFFECT_TEXT:
 				var text: String = effect["text"]
 				var wanted: int = effect["size"]
 				var size: int = wanted if wanted > 0 else ThemePalette.fitted_font_size(cell_size, 0.3, 0.45)
-				# Reduced motion: the label stays where it is and just disappears.
+				# Reduced motion: the label stays where it is and only fades.
 				var rise: Vector2 = Vector2.ZERO if static_labels else Vector2(0.0, -cell_size * 0.55 * t)
-				var alpha: float = 1.0 if static_labels else 1.0 - t * t
+				var alpha: float = light
 				ThemePalette.draw_text_centered(
 					canvas, pos + rise, text, size, Color(color.r, color.g, color.b, alpha),
 					maxi(3, size / 4), Color(0.0, 0.0, 0.0, alpha))

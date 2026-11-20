@@ -1034,8 +1034,8 @@ func _land_step() -> void:
 				var at: Vector2 = lost.position if lost != null else _center(lost_pos)
 				at = _clamp_to_board(at, 0.12)
 				_particles.remove(lost_id)
-				_particles.add_effect(ParticleSpawner.EFFECT_LOST, at, ThemePalette.danger(), "", 0.8)
-				_particles.add_effect(ParticleSpawner.EFFECT_TEXT, at + Vector2(0.0, _cell * 0.3), ThemePalette.danger().lightened(0.25), I18n.t("lost"), 1.1, text_size)
+				_particles.add_effect(ParticleSpawner.EFFECT_LOST, at, ThemePalette.stage_muted(), "", 0.8)
+				_particles.add_effect(ParticleSpawner.EFFECT_TEXT, at + Vector2(0.0, _cell * 0.3), ThemePalette.stage_muted(), I18n.t("lost"), 1.1, text_size)
 				var lost_cell: GridCell = _cells.get(lost_pos)
 				if lost_cell != null and lost_cell.kind != GameTypes.CellKind.EMPTY:
 					lost_cell.refused()
@@ -1114,7 +1114,7 @@ func _show_operate(event: Dictionary, text_size: int) -> void:
 	# The word for what happened, in step with it.
 	var word_color: Color = ThemePalette.text()
 	if TutorialDemo.discarded_density(event) > 0:
-		word_color = ThemePalette.danger().lightened(0.25)
+		word_color = ThemePalette.stage_muted()
 	_particles.add_effect(ParticleSpawner.EFFECT_TEXT, at - Vector2(0.0, _cell * 0.42), word_color, word, 1.3, text_size)
 
 

@@ -241,6 +241,7 @@ func _run() -> void:
 		await _test_particle_cell_descriptions()
 	await _test_missing_level()
 	await _test_failed_outcomes()
+	await _test_lost_particle_is_not_red()
 	await _test_tutorials()
 	if _detail > 0:
 		await _test_inside_main()
@@ -1742,8 +1743,8 @@ func _test_divider_split() -> void:
 		_check(crystallized, "the fragments are crystallized")
 		# Sampled on the first frame the effect plays, so the crystal must
 		# still be forming; otherwise the hidden check below would prove nothing.
-		var still_forming: bool = float(effect.get("age", 1.0)) < crystal_part * float(effect.get("dur", 0.0))
-		_check(still_forming, "the crystal is still forming when the fragments are sampled (age %.3f of %.3f s)" % [float(effect.get("age", -1.0)), crystal_part * float(effect.get("dur", 0.0))])
+		var still_forming: bool = float(effect.get("motion", 1.0)) < crystal_part * float(effect.get("dur", 0.0))
+		_check(still_forming, "the crystal is still forming when the fragments are sampled (motion %.3f of %.3f s)" % [float(effect.get("motion", -1.0)), crystal_part * float(effect.get("dur", 0.0))])
 		_check(still_forming and hidden, "the fragments are hidden while the crystal forms (hidden %s)" % hidden)
 		var step_now: int = board.get("_replay_step")
 		var shown: bool = false
@@ -1892,6 +1893,77 @@ func _level_ending_in(wanted: StringName, chaos: float) -> int:
 	return 0
 
 
+## Dark Stage (Task 7): the Overlord ending's tint is not red, rises over
+## LIGHT_EASE_MIN to FLASH_TINT_ALPHA, and the board does not shake (the
+## grid stays where it is for 0.5 s).
+func _test_overlord_ending_is_not_red(board: Control, n: int) -> void:
+	var flash: ColorRect = board.get_node("Flash") as ColorRect
+	var tint: Color = flash.color
+	var hue: float = tint.h * 360.0
+	var from_red: float = minf(hue, 360.0 - hue)
+	_check(from_red >= 20.0, "level %d: the Overlord tint is not red (hue %.0f)" % [n, hue])
+	_check(tint.a < 0.05, "level %d: the Overlord tint starts dark (%.3f)" % [n, tint.a])
+	var grid: Control = board.get_node("GridContainer") as Control
+	var at: Vector2 = grid.position
+	var moved: bool = false
+	var worst: float = 0.0
+	var last: float = tint.a
+	var started: int = Time.get_ticks_msec()
+	while Time.get_ticks_msec() - started < 500:
+		await process_frame
+		moved = moved or not grid.position.is_equal_approx(at)
+		worst = maxf(worst, flash.color.a - last)
+		last = flash.color.a
+	_check(not moved, "level %d: the board does not shake" % n)
+	var limit: float = float(board.get("FLASH_TINT_ALPHA"))
+	_check(last > 0.0 and last <= limit + 0.0001, "level %d: the tint rises to at most %.2f (%.3f)" % [n, limit, last])
+	_check(worst <= limit * 0.25, "level %d: the tint rises gently (largest step %.3f)" % [n, worst])
+
+
+## Dark Stage (Task 7): a lost particle's cross is grey (stage.muted), not
+## red, and its cell is refused() softly. On the first level whose first
+## wave, with nothing placed, loses a particle.
+func _test_lost_particle_is_not_red() -> void:
+	print("")
+	print("--- a lost particle is grey, not red ---")
+	var n: int = 0
+	var count: int = _levels.call("get_level_count")
+	for candidate: int in range(1, count + 1):
+		if not _levels.call("has_level", candidate):
+			continue
+		var data: LevelData = _levels.call("load_level", candidate) as LevelData
+		if data == null:
+			continue
+		var probe: GameSession = GameSession.create(data)
+		var predicted: TurnResult = probe.preview_pulse()
+		if predicted != null and predicted.lost_count > 0:
+			n = candidate
+			break
+	_check(n > 0, "some level loses a particle on an empty first wave")
+	if n == 0:
+		return
+	var board: Control = _make_board({"level_number": n})
+	await _frames(3)
+	board.call("close_dialog")
+	board.call("set_cascade_speed", 1.0)
+	board.call("start_pulse")
+	var layer: Node = board.get_node("ParticleLayer")
+	var seen: Array[Dictionary] = []
+	var deadline: int = Time.get_ticks_msec() + 20000
+	while board.call("is_replaying") and seen.is_empty() and Time.get_ticks_msec() < deadline:
+		await process_frame
+		seen = layer.call("effects_of", ParticleSpawner.EFFECT_LOST)
+	_check(not seen.is_empty(), "level %d: a lost particle plays EFFECT_LOST" % n)
+	var muted: Color = ThemePalette.stage_muted()
+	for effect: Dictionary in seen:
+		var color: Color = effect["color"]
+		_check(is_equal_approx(color.r, muted.r) and is_equal_approx(color.g, muted.g) and is_equal_approx(color.b, muted.b),
+			"level %d: the lost cross is stage.muted (%s)" % [n, color])
+	board.call("skip_replay")
+	await _free_board(board)
+	_check_no_errors("with a lost particle")
+
+
 ## Overload and stasis, forced with the debug chaos override on the first
 ## level with an entropy gauge that fails that way.
 func _test_failed_outcomes() -> void:
@@ -1921,6 +1993,8 @@ func _test_failed_outcomes() -> void:
 		var label: Label = board.get_node("Flash/FlashLabel") as Label
 		var banner: String = "CHAOS REACHED OVERLORD" if wanted == GameTypes.OUTCOME_OVERLOAD else "ORDER FELL INTO BASIS"
 		_check(board.get_node("Flash").visible and label.text == banner, "level %d: the '%s' flash is shown" % [n, banner])
+		if wanted == GameTypes.OUTCOME_OVERLOAD:
+			await _test_overlord_ending_is_not_red(board, n)
 		# The banner is a clause, never the bare name, and it fits the window.
 		var plate_rect: Rect2 = label.get_global_rect()
 		_check(Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(plate_rect), "level %d: the flash plate is on screen (%s)" % [n, plate_rect])

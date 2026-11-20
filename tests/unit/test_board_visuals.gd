@@ -11,7 +11,9 @@ extends "res://tests/test_base.gd"
 ## the glass cells (GridCell: the Observer's light eases and jumps under
 ## reduced motion, collected() never flashes, no flash() at all, halos off
 ## in high contrast, reduced motion and wireframe, the Emitter's breath, the
-## rounded glass square).
+## rounded glass square, refused() darkens softly with a grey cross), and
+## the softened effects (Dark Stage Task 7: every effect's light eases in
+## over LIGHT_EASE_MIN on real seconds, the board has no shake).
 
 const Particle := preload("res://src/particles/particle.gd")
 const ParticleSpawner := preload("res://src/particles/particle_spawner.gd")
@@ -22,6 +24,9 @@ const WavePreview := preload("res://src/ui/wave_preview.gd")
 const OperatorView := preload("res://src/operators/operator_view.gd")
 const SettingsScript := preload("res://src/autoload/settings_manager.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
+const StageLight := preload("res://src/ui/stage_light.gd")
+const GameBoard := preload("res://src/main/game_board.gd")
+const ThemePalette := preload("res://src/ui/theme_palette.gd")
 
 const SETTINGS_PATH: String = "user://test_board_visuals_settings.cfg"
 
@@ -154,8 +159,8 @@ func test_fragment_shards_take_each_fragment_colour() -> void:
 	assert_eq(shard_colors.size(), 3, "one colour per fragment")
 	assert_eq(shard_colors[1], Color.BLUE, "the odd output's changed type")
 	assert_eq(effect["color"], Color.RED, "the crystal in the input's colour")
-	assert_near(float(effect["dur"]), 0.5, "crystal + shatter")
-	assert_near(float(effect["split"]), 0.2, "the crystal forms first, then it shatters")
+	assert_near(float(effect["dur"]), StageLight.effect_seconds(0.5), "crystal + shatter, at least the light's 1.0 s")
+	assert_near(float(effect["split"]) * float(effect["dur"]), 0.1, "the crystal forms first (0.1 s of motion), then it shatters")
 	spawner.free()
 
 
@@ -615,7 +620,6 @@ func test_collected_only_nudges_the_fill() -> void:
 	assert_near(cell.observer_light(), 0.0, "collected() does not light the ring at once")
 	cell._process(0.2)
 	assert_true(cell.observer_light() > 0.0, "the ring rises")
-	cell.refused()  # a stub until the softened effect (Task 7)
 	cell.free()
 	_drop_theme_settings(entry, contrast, reduced)
 
@@ -715,3 +719,110 @@ func test_excited_keeps_a_solid_trail_in_high_contrast() -> void:
 	assert_false(Particle.solid_trail(excited, false, false), "glow trail instead")
 	assert_false(Particle.solid_trail(excited, true, true), "reduced motion: the EX label is the cue")
 	assert_false(Particle.solid_trail(GameTypes.ParticleState.DRIFTING, false, true), "only Excited")
+
+
+# ----------------------------------------------------------------------------
+# Softened effects (Dark Stage Task 7)
+# ----------------------------------------------------------------------------
+
+const EFFECT_KINDS: Array[StringName] = [
+	ParticleSpawner.EFFECT_MERGE, ParticleSpawner.EFFECT_SHATTER, ParticleSpawner.EFFECT_RING,
+	ParticleSpawner.EFFECT_PING, ParticleSpawner.EFFECT_SHARDS, ParticleSpawner.EFFECT_COLLECT,
+	ParticleSpawner.EFFECT_LOST, ParticleSpawner.EFFECT_SPAWN, ParticleSpawner.EFFECT_FLASH,
+	ParticleSpawner.EFFECT_TEXT, ParticleSpawner.EFFECT_FRAGMENT, ParticleSpawner.EFFECT_CRYSTAL,
+]
+
+
+## The alpha of the only effect playing, 0 once it has ended.
+func _only_effect_alpha(spawner: ParticleSpawner) -> float:
+	if spawner.effect_count() == 0:
+		return 0.0
+	var effect: Dictionary = spawner._effects[0]
+	return spawner.effect_alpha(effect)
+
+
+func test_effects_never_rise_faster_than_light_ease_min() -> void:
+	var step: float = 1.0 / 60.0
+	var limit: float = step / UiStyle.LIGHT_EASE_MIN + 0.001
+	for kind: StringName in EFFECT_KINDS:
+		var spawner: ParticleSpawner = ParticleSpawner.new()
+		tree.root.add_child(spawner)
+		spawner.add_effect(kind, Vector2(32, 32), Color.WHITE, "x", 0.12)
+		var last: float = _only_effect_alpha(spawner)
+		assert_near(last, 0.0, "%s starts dark" % kind)
+		var worst: float = 0.0
+		var elapsed: float = 0.0
+		var zero_at: float = -1.0
+		for i: int in 120:
+			spawner._process(step)
+			elapsed += step
+			var alpha: float = _only_effect_alpha(spawner)
+			worst = maxf(worst, alpha - last)
+			last = alpha
+			if alpha <= 0.0 and zero_at < 0.0:
+				zero_at = elapsed
+		assert_true(worst <= limit, "%s rises by at most %.4f a frame (%.4f)" % [kind, limit, worst])
+		assert_true(zero_at >= 1.0 - 0.001, "%s goes dark only after 1.0 s (%.3f s)" % [kind, zero_at])
+		spawner.free()
+
+
+func test_effects_ignore_replay_speed_for_light() -> void:
+	var spawner: ParticleSpawner = ParticleSpawner.new()
+	tree.root.add_child(spawner)
+	spawner.time_scale = 4.0
+	spawner.add_effect(ParticleSpawner.EFFECT_RING, Vector2(32, 32), Color.WHITE, "", 0.12)
+	for i: int in 5:
+		spawner._process(0.05)
+	assert_near(_only_effect_alpha(spawner), 0.5, "half lit after 0.25 real seconds at 4x", 0.02)
+	var effect: Dictionary = spawner.effects_of(ParticleSpawner.EFFECT_RING)[0]
+	assert_near(float(effect["age"]), 0.25, "age is real seconds")
+	assert_near(float(effect["motion"]), 1.0, "the motion runs at the replay speed")
+	spawner.free()
+
+
+func test_board_has_no_shake() -> void:
+	var board_script: Script = GameBoard
+	var constants: Dictionary = board_script.get_script_constant_map()
+	assert_false("SHAKE_SECONDS" in constants, "no SHAKE_SECONDS")
+	var names: Array[String] = []
+	for property: Dictionary in board_script.get_script_property_list():
+		names.append(String(property["name"]))
+	assert_false("_shake_left" in names or "_shake_offset" in names, "no shake state")
+
+
+func test_refused_darkens_softly_with_a_grey_cross() -> void:
+	var cell: GridCell = GridCell.new()
+	cell.configure(Vector2i(1, 1))
+	cell.size = Vector2(64.0, 64.0)
+	tree.root.add_child(cell)
+	assert_near(cell.refused_level(), 0.0, "not refused yet")
+	cell.refused()
+	var step: float = 1.0 / 60.0
+	var last: float = 0.0
+	var worst: float = 0.0
+	var peak: float = 0.0
+	var elapsed: float = 0.0
+	var dark_at: float = -1.0
+	for i: int in 120:
+		cell._process(step)
+		elapsed += step
+		var level: float = cell.refused_level()
+		worst = maxf(worst, level - last)
+		peak = maxf(peak, level)
+		if level <= 0.0 and dark_at < 0.0 and peak > 0.0:
+			dark_at = elapsed
+		last = level
+	assert_true(worst <= step / UiStyle.LIGHT_EASE_MIN + 0.001, "rises over LIGHT_EASE_MIN (%.4f a frame)" % worst)
+	assert_near(peak, 1.0, "reaches full", 0.02)
+	assert_true(dark_at >= StageLight.RISE_SECONDS + StageLight.FALL_SECONDS - 0.02, "fades out over FALL_SECONDS (%.3f s)" % dark_at)
+	assert_near(GridCell.REFUSED_SHADE, 0.4, "a board.bg overlay at 40 %")
+	var overlay: Node = cell.get_node_or_null(^"Refused")
+	assert_true(overlay != null and overlay.get_index() == cell.get_child_count() - 1, "drawn above everything in the cell")
+	cell.free()
+
+	var observer: GridCell = _observer_cell(2)
+	observer.refused()
+	var top: Node = observer.get_node_or_null(^"Refused")
+	var content: Node = observer.get_node_or_null(^"Content")
+	assert_true(top != null and content != null and top.get_index() > content.get_index(), "an Observer's refusal reads above its content")
+	observer.free()
