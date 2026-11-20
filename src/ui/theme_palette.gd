@@ -126,9 +126,29 @@ static func cell_fill() -> Color:
 	return UiStyle.color(&"surface.cell")
 
 
-## Grid lines (#1a1a3a; #3a3a6a in high contrast).
+## Grid lines (token board.grid: #1a1a3a; #3a3a6a in high contrast).
 static func grid_line() -> Color:
-	return GameTypes.COLOR_GRID_LINES_HIGH_CONTRAST if high_contrast() else GameTypes.COLOR_GRID_LINES
+	return UiStyle.color(&"board.grid")
+
+
+## The board's near-black stage (token board.bg).
+static func board_background() -> Color:
+	return UiStyle.color(&"board.bg")
+
+
+## The warm white of the Solus light (token light.solus).
+static func solus() -> Color:
+	return UiStyle.color(&"light.solus")
+
+
+## The violet of chaos on the stage (token stage.chaos). Never red.
+static func stage_chaos() -> Color:
+	return UiStyle.color(&"stage.chaos")
+
+
+## Quiet grey for stage marks that are not lit (token stage.muted).
+static func stage_muted() -> Color:
+	return UiStyle.color(&"stage.muted")
 
 
 ## Grid line width in pixels (1; 2 in high contrast).

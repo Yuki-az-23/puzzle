@@ -10,6 +10,10 @@ extends "res://tests/test_base.gd"
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const WaveIndicator := preload("res://src/ui/wave_indicator.gd")
+const ThemePalette := preload("res://src/ui/theme_palette.gd")
+
+const STAGE_TOKENS: Array[StringName] = [&"board.bg", &"board.grid", &"surface.glass", &"glass.highlight",
+	&"light.solus", &"stage.fill", &"stage.chaos", &"stage.muted"]
 
 const MODES: Array[StringName] = [&"off", &"deuteranopia", &"protanopia", &"tritanopia"]
 ## Smallest CIELAB (CIE76) distance between a chrome accent and any operator
@@ -67,6 +71,37 @@ func test_contrast_pairs_pass_in_every_mode() -> void:
 				var minimum: float = pair[2]
 				var ratio: float = UiStyle.contrast_ratio(UiStyle.color_for(fg, hc, mode), UiStyle.color_for(bg, hc, mode))
 				assert_true(ratio >= minimum, "%s on %s is %.2f:1, needs %.1f (hc=%s, %s)" % [fg, bg, ratio, minimum, hc, mode])
+
+
+func test_light_ease_min_is_half_a_second() -> void:
+	assert_eq(UiStyle.LIGHT_EASE_MIN, 0.5)
+
+
+func test_stage_tokens_exist_in_every_mode() -> void:
+	for token: StringName in STAGE_TOKENS:
+		assert_true(UiStyle.TOKENS_NORMAL.has(token), String(token))
+		assert_true(UiStyle.TOKENS_HIGH_CONTRAST.has(token), String(token))
+
+
+func test_stage_graphics_meet_three_to_one_on_the_board() -> void:
+	for hc: bool in [false, true]:
+		for mode: StringName in MODES:
+			for token: StringName in [&"light.solus", &"stage.fill", &"stage.chaos", &"stage.muted"]:
+				var ratio: float = UiStyle.contrast_ratio(UiStyle.color_for(token, hc, mode), UiStyle.color_for(&"board.bg", hc, mode))
+				assert_true(ratio >= 3.0, "%s %.2f:1 (hc=%s, %s)" % [token, ratio, hc, mode])
+
+
+func test_stage_chaos_is_not_red() -> void:
+	var hue: float = UiStyle.TOKENS_NORMAL[&"stage.chaos"].h * 360.0
+	assert_true(hue > 200.0 and hue < 330.0, "violet, not red (%.0f)" % hue)
+
+
+func test_palette_stage_getters_and_grid_token() -> void:
+	assert_eq(ThemePalette.board_background(), UiStyle.color(&"board.bg"))
+	assert_eq(ThemePalette.solus(), UiStyle.color(&"light.solus"))
+	assert_eq(ThemePalette.stage_chaos(), UiStyle.color(&"stage.chaos"))
+	assert_eq(ThemePalette.stage_muted(), UiStyle.color(&"stage.muted"))
+	assert_eq(ThemePalette.grid_line(), UiStyle.color(&"board.grid"))
 
 
 func test_high_contrast_keeps_spec_14_6_values() -> void:

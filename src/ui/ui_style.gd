@@ -125,6 +125,15 @@ const TOKENS_NORMAL: Dictionary = {
 	&"gauge.order.text": Color("#7aa7ff"),
 	&"star.fill": Color("#fff1c2"),
 	&"star.empty": Color("#7c84ad"),
+	# Dark Stage (game look spec): the board's own colours.
+	&"board.bg": Color("#030304"),
+	&"board.grid": Color("#1a1a3a"),
+	&"surface.glass": Color(1, 1, 1, 0.05),
+	&"glass.highlight": Color(1, 1, 1, 0.16),
+	&"light.solus": Color("#fff4e0"),
+	&"stage.fill": Color("#fff4e0"),
+	&"stage.chaos": Color("#6619ff"),
+	&"stage.muted": Color("#8f979c"),
 }
 
 ## High contrast mode (spec 14.6: #1a1a1a screen, black panels, white edges,
@@ -164,6 +173,14 @@ const TOKENS_HIGH_CONTRAST: Dictionary = {
 	&"gauge.order.text": Color("#5aa0ff"),
 	&"star.fill": Color("#fff1c2"),
 	&"star.empty": Color("#a6a6a6"),
+	&"board.bg": Color("#000000"),
+	&"board.grid": Color("#3a3a6a"),
+	&"surface.glass": Color("#0b0b0b"),
+	&"glass.highlight": Color(1, 1, 1, 0),
+	&"light.solus": Color("#ffffff"),
+	&"stage.fill": Color("#ffffff"),
+	&"stage.chaos": Color("#6e19ff"),
+	&"stage.muted": Color("#a6a6a6"),
 }
 
 ## Colour-blind modes (spec 14.3) in which a chrome accent would look like a
@@ -199,6 +216,7 @@ const COLOR_BLIND_OVERRIDES: Dictionary = {
 ## highlights, stars).
 const CHROME_ACCENTS: Array[StringName] = [
 	&"accent", &"signal", &"action.pulse", &"status.good", &"status.warn", &"star.fill",
+	&"stage.fill", &"stage.chaos",
 ]
 ## The accent edge of a selected tab and the focus ring must not look alike
 ## (WCAG 2.4.7): their contrast ratio is at least this in every mode.
@@ -238,6 +256,8 @@ const CONTRAST_PAIRS: Array = [
 	[&"star.fill", &"bg.base", 3.0], [&"star.empty", &"bg.base", 3.0],
 	[&"star.fill", &"surface.raised", 3.0], [&"star.empty", &"surface.raised", 3.0],
 	[&"action.pulse", &"surface.panel", 3.0], [&"signal", &"bg.base", 3.0],
+	[&"light.solus", &"board.bg", 3.0], [&"stage.fill", &"board.bg", 3.0],
+	[&"stage.chaos", &"board.bg", 3.0], [&"stage.muted", &"board.bg", 3.0],
 ]
 
 # ----------------------------------------------------------------------------
@@ -362,6 +382,9 @@ const FOCUS_GAP: int = 2
 ## and bottom left, where a front face cuts all four.
 const ROW_BACK_CORNERS: int = ChamferStyleBox.CORNER_TOP_RIGHT | ChamferStyleBox.CORNER_BOTTOM_LEFT
 
+## No light rises from 0 to full or falls from full to 0 in less than this, s
+## (Dark Stage: nothing on the board flashes).
+const LIGHT_EASE_MIN: float = 0.5
 const MOTION_FAST: float = 0.12
 const MOTION_BASE: float = 0.18
 const MOTION_SLOW: float = 0.32
