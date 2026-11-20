@@ -780,6 +780,53 @@ func test_effects_ignore_replay_speed_for_light() -> void:
 	spawner.free()
 
 
+func test_effect_on_the_same_spot_is_hit_again_not_stacked() -> void:
+	var step: float = 1.0 / 60.0
+	for kind: StringName in EFFECT_KINDS:
+		var spawner: ParticleSpawner = ParticleSpawner.new()
+		tree.root.add_child(spawner)
+		spawner.time_scale = 64.0
+		spawner.add_effect(kind, Vector2(32, 32), Color.WHITE, "x", 0.12)
+		var last: float = 0.0
+		var worst_dip: float = 0.0
+		for i: int in 90:
+			spawner._process(step)
+			if i % 10 == 9:
+				spawner.add_effect(kind, Vector2(32, 32), Color.WHITE, "y", 0.12)
+			var alpha: float = _only_effect_alpha(spawner)
+			if i > 0:
+				worst_dip = maxf(worst_dip, last - alpha)
+			last = alpha
+		assert_eq(spawner.effects_of(kind).size(), 1, "%s: one effect on one spot" % kind)
+		assert_near(worst_dip, 0.0, "%s: a new hit never dips the light" % kind)
+		assert_near(last, 1.0, "%s: hit again and again it stays lit" % kind, 0.02)
+		spawner.add_effect(kind, Vector2(96, 32), Color.WHITE, "x", 0.12)
+		assert_eq(spawner.effects_of(kind).size(), 2, "%s: another spot gets its own" % kind)
+		spawner.free()
+
+
+func test_at_most_a_dozen_effects_play_at_once() -> void:
+	assert_eq(ParticleSpawner.MAX_EFFECTS, 12, "the light budget's dozen")
+	var spawner: ParticleSpawner = ParticleSpawner.new()
+	tree.root.add_child(spawner)
+	for i: int in ParticleSpawner.MAX_EFFECTS + 5:
+		spawner.add_effect(ParticleSpawner.EFFECT_RING, Vector2(32.0 * i, 32.0), Color.WHITE)
+	assert_eq(spawner.effect_count(), ParticleSpawner.MAX_EFFECTS, "a new spot over the cap is not shown")
+	spawner._process(0.2)
+	var alpha: float = _only_effect_alpha(spawner)
+	spawner.add_effect(ParticleSpawner.EFFECT_RING, Vector2(0.0, 32.0), Color.WHITE)
+	assert_eq(spawner.effect_count(), ParticleSpawner.MAX_EFFECTS, "a spot already playing is still hit again")
+	assert_true(_only_effect_alpha(spawner) >= alpha - 0.0001, "and keeps its light")
+	for i: int in 70:
+		spawner._process(1.0 / 60.0)
+	spawner.add_effect(ParticleSpawner.EFFECT_RING, Vector2(900.0, 32.0), Color.WHITE)
+	var found: bool = false
+	for effect: Dictionary in spawner.effects_of(ParticleSpawner.EFFECT_RING):
+		found = found or effect["pos"] == Vector2(900.0, 32.0)
+	assert_true(found, "once the others end, a new spot plays again")
+	spawner.free()
+
+
 func test_board_has_no_shake() -> void:
 	var board_script: Script = GameBoard
 	var constants: Dictionary = board_script.get_script_constant_map()

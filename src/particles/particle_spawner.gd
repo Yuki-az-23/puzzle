@@ -25,14 +25,33 @@ extends Node2D
 ## over UiStyle.LIGHT_EASE_MIN, holds and falls over LIGHT_EASE_MIN. An
 ## effect's "age" (its light and its life) runs in real seconds, never
 ## scaled by time_scale; its "motion" (the spiral, the shards, the rings:
-## its shape, t = motion / dur, held at its end) runs at time_scale. No
+## its shape, t = motion / shape, held at its end) runs at time_scale. No
 ## effect pops to full and none shakes anything; the board never asks for
 ## red.
+##
+## ONE PER SPOT (the light budget): an effect asked for where one of the
+## same kind still plays (same kind, same pixel) is hit again instead of
+## stacked, like a StageLight hit while lit: it takes the new colour, text,
+## size and duration (a fragment its new shard colours and split), its
+## shape starts over, and its light rises on from where it is (its age is
+## set on the rising side of the envelope at its current alpha, and its
+## "dur" is that age plus a whole new life), so it never dips and never
+## pops. Effects live 1.0 s of real time; at a fast cascade speed one
+## operator acts many times in that second, and stacking would pile copies
+## up without limit. For the same reason at most MAX_EFFECTS (12, the light
+## budget's dozen) play at once: an effect asked for at a new spot while
+## MAX_EFFECTS play is not shown (none is cut short, which would pop). At
+## the normal speeds a wave's effects spread over seconds and stay under
+## it; at 64x a whole wave's effects fall into one second.
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const Particle := preload("res://src/particles/particle.gd")
 const StageLight := preload("res://src/ui/stage_light.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
+
+## Effects that may play at once (the light budget's dozen; ONE PER SPOT).
+const MAX_EFFECTS: int = 12
 
 const EFFECT_MERGE: StringName = &"merge"
 const EFFECT_SHATTER: StringName = &"shatter"
@@ -225,18 +244,44 @@ func refresh_style() -> void:
 
 ## Plays a short effect of `kind` (EFFECT_*) centred on pixel `at`.
 ## `text` is used by EFFECT_TEXT (a label that floats up and fades). It
-## lasts StageLight.effect_seconds(duration) (see LIGHT in the header).
+## lasts StageLight.effect_seconds(duration) (see LIGHT in the header). One
+## of the same kind still playing at `at` is hit again (ONE PER SPOT).
 func add_effect(kind: StringName, at: Vector2, color: Color, text: String = "", duration: float = 0.45, text_size: int = 0) -> void:
-	_effects.append({
-		"kind": kind, "pos": at, "color": color, "text": text,
-		"age": 0.0, "motion": 0.0, "dur": StageLight.effect_seconds(maxf(0.05, duration)), "size": text_size,
-		"seed": float(_effects.size()) * 1.37 + at.x * 0.013,
-	})
-	if _effects.size() > 160:
-		_effects.remove_at(0)
+	_add_effect(kind, at, color, text, duration, text_size)
+
+
+## add_effect(); returns the effect that plays (new, or the one hit again),
+## or {} when MAX_EFFECTS already play and none is on this spot.
+func _add_effect(kind: StringName, at: Vector2, color: Color, text: String, duration: float, text_size: int) -> Dictionary:
+	var life: float = StageLight.effect_seconds(maxf(0.05, duration))
+	var effect: Dictionary = {}
+	for playing: Dictionary in _effects:
+		var spot: Vector2 = playing["pos"]
+		if playing["kind"] == kind and spot.distance_squared_to(at) < 0.25:
+			effect = playing
+			break
+	if effect.is_empty():
+		if _effects.size() >= MAX_EFFECTS:
+			return {}
+		effect = {"kind": kind, "pos": at, "seed": float(_effects.size()) * 1.37 + at.x * 0.013}
+		_effects.append(effect)
+		effect["age"] = 0.0
+	else:
+		# Hit again: on the rising side at the light it has now (no dip, no
+		# pop), with a whole new life still ahead of it.
+		effect["age"] = effect_alpha(effect) * UiStyle.LIGHT_EASE_MIN
+		effect.erase("split")
+		effect.erase("colors")
+	effect["color"] = color
+	effect["text"] = text
+	effect["size"] = text_size
+	effect["motion"] = 0.0
+	effect["shape"] = life
+	effect["dur"] = float(effect["age"]) + life
 	set_process(true)
 	if _effects_node != null:
 		_effects_node.queue_redraw()
+	return effect
 
 
 ## Plays EFFECT_FRAGMENT at `at`: a crystal in `crystal_color` forms for
@@ -247,9 +292,10 @@ func add_effect(kind: StringName, at: Vector2, color: Color, text: String = "", 
 func add_fragment(at: Vector2, crystal_color: Color, shard_colors: Array[Color], crystal_seconds: float, shatter_seconds: float) -> void:
 	var crystal: float = maxf(0.01, crystal_seconds)
 	var total: float = crystal + maxf(0.05, shatter_seconds)
-	add_effect(EFFECT_FRAGMENT, at, crystal_color, "", total)
-	var effect: Dictionary = _effects[_effects.size() - 1]
-	var life: float = effect["dur"]
+	var effect: Dictionary = _add_effect(EFFECT_FRAGMENT, at, crystal_color, "", total, 0)
+	if effect.is_empty():
+		return
+	var life: float = effect["shape"]
 	effect["split"] = crystal / life
 	effect["colors"] = shard_colors.duplicate()
 
@@ -260,7 +306,9 @@ func effect_count() -> int:
 
 
 ## Copies of the effects of `kind` still playing ({kind, pos, color, age,
-## motion, dur, ...}; a fragment also has "split" and "colors"), for tests.
+## motion, dur, shape, ...}: "dur" is the light's whole life in real
+## seconds, "shape" the motion time its shape takes; a fragment also has
+## "split" and "colors"), for tests.
 func effects_of(kind: StringName) -> Array[Dictionary]:
 	var found: Array[Dictionary] = []
 	for effect: Dictionary in _effects:
@@ -284,7 +332,7 @@ func _draw_effects() -> void:
 		var pos: Vector2 = effect["pos"]
 		var color: Color = effect["color"]
 		var motion: float = effect["motion"]
-		var duration: float = effect["dur"]
+		var duration: float = effect["shape"]
 		var phase: float = effect["seed"]
 		# Shape progress at the replay speed, held at its end; the light
 		# (every alpha) from the real-seconds envelope.

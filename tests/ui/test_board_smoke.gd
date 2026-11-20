@@ -55,6 +55,18 @@ extends SceneTree
 ## not; draw_operator() draws with no engine error at 24, 16 and 10 px for
 ## every type and facing, unlit and lit, selected or not, also in high
 ## contrast; a placed operator fades in (appear()) without growing.
+## Dark Stage lights, driven frame by frame at 1/60 s (_step_lights()), at
+## 1280x1280 and again upright at 390x664 (where the reflection never shows):
+## the first stored-solution Echo [*] that acts lights from its operate
+## event on and shows its aura, and an operator that only lets particles
+## pass stays dark; a high-contrast or reduced-motion flip mid-replay hides
+## every aura, halo and trail and the reflection on the next frame with the
+## light levels unchanged (high contrast also drops the stage; reduced
+## motion keeps the still stage without grain, spec 11); after a rewind no
+## light rises and every lit one only falls to 0; on level 25 at the
+## fastest cascade speed the visible light quads (_visible_light_quads(), a
+## trail counted once) never exceed operators + 2 x particles + 12, and no
+## trail draws more than Particle.TRAIL_COPIES copies.
 ##
 ## Nothing here depends on the layout of a particular level: cells are picked
 ## from the session (free cells, the first source, the first collector).
@@ -83,12 +95,25 @@ const ParticleSpawner := preload("res://src/particles/particle_spawner.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const OperatorView := preload("res://src/operators/operator_view.gd")
 const StageLight := preload("res://src/ui/stage_light.gd")
+const Particle := preload("res://src/particles/particle.gd")
+const EntropyBackdrop := preload("res://src/ui/entropy_backdrop.gd")
+const BoardReflection := preload("res://src/ui/board_reflection.gd")
+const RewindStamina := preload("res://src/systems/rewind_stamina.gd")
 
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
 const SCRATCH_SAVE: String = "user://test_board_smoke_save.cfg"
 const SCRATCH_SETTINGS: String = "user://test_board_smoke_settings.cfg"
 const NO_CELL: Vector2i = Vector2i(-1, -1)
 const TYPE_KEYS: Array[Key] = [KEY_1, KEY_2, KEY_3, KEY_4]
+## One frame of the Dark Stage light checks (_step_lights()).
+const LIGHT_DT: float = 1.0 / 60.0
+## Every effect the particle layer plays (the light budget counts them all).
+const EFFECT_KINDS: Array[StringName] = [
+	ParticleSpawner.EFFECT_MERGE, ParticleSpawner.EFFECT_SHATTER, ParticleSpawner.EFFECT_RING,
+	ParticleSpawner.EFFECT_PING, ParticleSpawner.EFFECT_SHARDS, ParticleSpawner.EFFECT_COLLECT,
+	ParticleSpawner.EFFECT_LOST, ParticleSpawner.EFFECT_SPAWN, ParticleSpawner.EFFECT_FLASH,
+	ParticleSpawner.EFFECT_TEXT, ParticleSpawner.EFFECT_FRAGMENT, ParticleSpawner.EFFECT_CRYSTAL,
+]
 
 
 ## Counts engine errors (not warnings) logged while the test runs.
@@ -140,6 +165,8 @@ var _last_announcement: String = ""
 ## Perfect turns seen while playing every level (each must start the flood).
 var _perfect_turns: int = 0
 var _perfect_flooded: int = 0
+## Frames stepped by _step_lights() in the upright form with the reflection shown.
+var _upright_reflections: int = 0
 
 
 func _initialize() -> void:
@@ -244,6 +271,7 @@ func _run() -> void:
 	await _test_operator_pills()
 	await _test_crystal_accessibility()
 	await _test_divider_split()
+	await _test_stage_lights()
 	if _detail > 0:
 		await _test_particle_cell_descriptions()
 	await _test_missing_level()
@@ -1880,6 +1908,413 @@ func _test_divider_split() -> void:
 	_set_setting("reduced_motion", &"reduced_motion", false)
 	await _frames(2)
 	_check_no_errors("with the Divider split")
+
+
+# ----------------------------------------------------------------------------
+# Dark Stage lights: when they come on, setting flips, rewind, the budget
+# ----------------------------------------------------------------------------
+
+## Every Dark Stage light check, at 1280x1280 (room for the floor
+## reflection under level 11's grid) and again upright at 390x664, where the
+## reflection must never show.
+func _test_stage_lights() -> void:
+	var echo: Dictionary = _find_turn(&"echo")
+	var passing: Dictionary = _find_turn(&"pass")
+	_check(not echo.is_empty(), "a stored solution has an Echo that acts (level %d, wave %d)" % [
+		int(echo.get("n", 0)), int(echo.get("turn", -1)) + 1])
+	_check(not passing.is_empty(), "a stored solution has an operator that only lets particles pass (level %d, wave %d)" % [
+		int(passing.get("n", 0)), int(passing.get("turn", -1)) + 1])
+	for form: Array in [[Vector2(1280.0, 1280.0), false], [Vector2(390.0, 664.0), true]]:
+		var frame: Vector2 = form[0]
+		var portrait: bool = form[1]
+		var label: String = "%dx%d%s" % [int(frame.x), int(frame.y), " upright" if portrait else ""]
+		print("")
+		print("--- Dark Stage lights at %s ---" % label)
+		_upright_reflections = 0
+		if not echo.is_empty():
+			await _test_lit_on_act_and_modes(echo, frame, portrait, label)
+			await _test_rewind_dims_lights(echo, frame, portrait, label)
+		if not passing.is_empty():
+			await _test_pass_stays_dark(passing, frame, portrait, label)
+		await _test_light_budget(frame, portrait, label)
+		if portrait:
+			_check(_upright_reflections == 0, "%s: the reflection never shows in any stepped frame (%d)" % [label, _upright_reflections])
+
+
+## The first level and wave of the stored solutions where `want` happens:
+## &"echo", an Echo [*] acts on a particle (an action other than
+## KIND_PASS); &"pass", an operator only lets particles pass for the whole
+## wave. Returns {n, turn, pos}, or {} when no level has it.
+func _find_turn(want: StringName) -> Dictionary:
+	var count: int = _levels.call("get_level_count")
+	for n: int in range(1, count + 1):
+		if not _levels.call("has_level", n):
+			continue
+		var level: LevelData = _levels.call("load_level", n)
+		var session: GameSession = GameSession.create(level)
+		while not session.is_finished:
+			var turn: int = session.turn_index
+			if not session.apply_actions(session.solution_actions_for_current_turn()):
+				break
+			var result: TurnResult = session.resolve_pulse()
+			if result == null:
+				break
+			var acted: Dictionary[Vector2i, bool] = {}
+			var passed: Dictionary[Vector2i, bool] = {}
+			for event: Dictionary in result.all_events():
+				if event["t"] != &"operate":
+					continue
+				var pos: Vector2i = event["pos"]
+				if _acts(event):
+					acted[pos] = true
+					if want == &"echo" and int(event["op"]) == GameTypes.OpType.MULTIPLIER:
+						return {"n": n, "turn": turn, "pos": pos}
+				else:
+					passed[pos] = true
+			if want == &"pass":
+				for pos: Vector2i in passed:
+					if not acted.has(pos):
+						return {"n": n, "turn": turn, "pos": pos}
+	return {}
+
+
+## True when an "operate" event does something to a particle (not only KIND_PASS).
+static func _acts(event: Dictionary) -> bool:
+	for action: Dictionary in event["actions"]:
+		if action["kind"] != GameTypes.KIND_PASS:
+			return true
+	return false
+
+
+## A board of level `n` in a `frame` holder (_make_framed_board()), played
+## with skipped replays up to the planning of `turn`, that wave's solution
+## step applied, at cascade speed 1. From here _step_lights() is its clock.
+func _driven_board(n: int, turn: int, frame: Vector2, portrait: bool) -> Control:
+	var board: Control = await _make_framed_board(n, frame, portrait)
+	var session: GameSession = _session_of(board)
+	while session != null and not session.is_finished and session.turn_index < turn:
+		if not board.call("play_solution_step") or not board.call("start_pulse"):
+			break
+		board.call("skip_replay")
+	board.call("play_solution_step")
+	board.call("set_cascade_speed", 1.0)
+	board.set_process(false)
+	return board
+
+
+## The board's operator views (not those on their way out).
+func _views_of(board: Control) -> Array[OperatorView]:
+	var views: Array[OperatorView] = []
+	for child: Node in board.get_node("OperatorLayer").get_children():
+		var view: OperatorView = child as OperatorView
+		if view != null and not view.is_queued_for_deletion():
+			views.append(view)
+	return views
+
+
+## One frame of `delta` for the board and every light it drives: the replay
+## (the board's _process), each operator view, the particle layer's effects
+## and each particle. Their own processing is switched off after each call
+## (light_up(), add_effect() and a new particle switch it on), so every light
+## runs on this clock only; then one real frame draws it. Counts a frame of
+## the upright form with the reflection shown in _upright_reflections.
+func _step_lights(board: Control, delta: float = LIGHT_DT) -> void:
+	board.call("_process", delta)
+	for view: OperatorView in _views_of(board):
+		view.call("_process", delta)
+		view.set_process(false)
+	var layer: ParticleSpawner = board.get_node("ParticleLayer") as ParticleSpawner
+	layer.call("_process", delta)
+	layer.set_process(false)
+	for particle: Particle in layer.all_particles():
+		particle.call("_process", delta)
+		particle.set_process(false)
+	await process_frame
+	var reflection: BoardReflection = board.get_node_or_null("BoardReflection") as BoardReflection
+	if UiStyle.portrait_form() and reflection != null and reflection.shown():
+		_upright_reflections += 1
+
+
+## The additive lights on screen now, by source: "auras" (views whose
+## aura_visible()), "halos" (shown particles, not in wireframe, with
+## halo_alpha() > 0.01), "trails" (moving shown particles with a light
+## trail: one each, the spec's "one halo plus the trail per particle"),
+## "copies" (the halo copies those trails draw, trail_copies() each) and
+## "effects" (particle-layer effects with effect_alpha() > 0); "listed" is
+## every effect EFFECT_KINDS found, lit or not. The solid ghost trail of an
+## Excited particle in high contrast is not light and is not counted.
+func _light_quad_parts(board: Control) -> Dictionary:
+	var reduced: bool = ThemePalette.reduced_motion()
+	var high: bool = ThemePalette.high_contrast()
+	var auras: int = 0
+	for view: OperatorView in _views_of(board):
+		if view.aura_visible():
+			auras += 1
+	var halos: int = 0
+	var trails: int = 0
+	var copies: int = 0
+	var layer: ParticleSpawner = board.get_node("ParticleLayer") as ParticleSpawner
+	for particle: Particle in layer.all_particles():
+		if not particle.is_visible_in_tree() or particle.wireframe:
+			continue
+		if Particle.halo_alpha(particle.density, particle.state, reduced, high) > 0.01:
+			halos += 1
+		var trail: int = Particle.trail_copies(particle.state, reduced, high)
+		if particle.dir != Vector2i.ZERO and trail > 0:
+			trails += 1
+			copies += trail
+	var effects: int = 0
+	var listed: int = 0
+	for kind: StringName in EFFECT_KINDS:
+		for effect: Dictionary in layer.effects_of(kind):
+			listed += 1
+			if ParticleSpawner.effect_alpha(effect) > 0.0:
+				effects += 1
+	return {"auras": auras, "halos": halos, "trails": trails, "copies": copies, "effects": effects, "listed": listed}
+
+
+## The visible lights: auras + halos + trails + lit effects (a trail counts
+## once, as the light budget counts it; _light_quad_parts() has its copies).
+func _visible_light_quads(board: Control) -> int:
+	var parts: Dictionary = _light_quad_parts(board)
+	return int(parts["auras"]) + int(parts["halos"]) + int(parts["trails"]) + int(parts["effects"])
+
+
+## Lit on act, then setting flips mid-replay. The Echo stays dark until its
+## operate event, then its light_level() rises step after step and its aura
+## shows. While that aura shows, high contrast (then reduced motion) turns
+## on: by the next frame no view's aura_visible(), no halo, trail or aura
+## quad, no reflection, light levels unchanged; the Aura nodes hide on the
+## next step while the light keeps its level. High contrast drops the stage;
+## reduced motion keeps the still stage (spec 11) without grain. Each
+## setting turned off brings the aura and the reflection back.
+func _test_lit_on_act_and_modes(echo: Dictionary, frame: Vector2, portrait: bool, label: String) -> void:
+	var n: int = echo["n"]
+	var turn: int = echo["turn"]
+	var pos: Vector2i = echo["pos"]
+	var board: Control = await _driven_board(n, turn, frame, portrait)
+	var view: OperatorView = board.get_node_or_null("OperatorLayer/Operator_%d_%d" % [pos.x, pos.y]) as OperatorView
+	var reflection: BoardReflection = board.get_node_or_null("BoardReflection") as BoardReflection
+	var backdrop: EntropyBackdrop = board.get_node_or_null("EntropyBackdrop") as EntropyBackdrop
+	_check(view != null and reflection != null and backdrop != null, "%s: level %d wave %d has the Echo view at %s, the reflection and the backdrop" % [label, n, turn + 1, pos])
+	if view == null or reflection == null or backdrop == null:
+		await _free_framed_board(board)
+		return
+	var reflection_before: bool = reflection.shown()
+	_check(reflection_before != portrait, "%s: the reflection shows before the flips: %s" % [label, str(reflection_before)])
+	var hit: Array[bool] = [false]
+	var listener: Callable = func(event: Dictionary) -> void:
+		if event.get("t") == &"operate" and event.get("pos") == pos and _acts(event):
+			hit[0] = true
+	_events.connect("cascade_event", listener)
+	_check(board.call("start_pulse"), "%s: start_pulse()" % label)
+	var dark_until_act: bool = true
+	var frames: int = 0
+	while not hit[0] and board.call("is_replaying") and frames < 1200:
+		dark_until_act = dark_until_act and view.light_level() == 0.0 and not view.aura_visible()
+		await _step_lights(board)
+		frames += 1
+	_events.disconnect("cascade_event", listener)
+	_check(hit[0], "%s: the replay reaches the Echo's operate event (frame %d)" % [label, frames])
+	_check(dark_until_act, "%s: the Echo is dark until it acts" % label)
+	var last: float = view.light_level()
+	var rises: int = 0
+	for i: int in 10:
+		await _step_lights(board)
+		if view.light_level() > last + 0.000001:
+			rises += 1
+		last = view.light_level()
+	_check(rises == 10 and last > 0.0 and last < 1.0, "%s: its light_level() rises on every following step (%d of 10, now %.3f)" % [label, rises, last])
+	var aura_node: Node2D = view.get_node_or_null(^"Aura") as Node2D
+	_check(view.aura_visible() and aura_node != null and aura_node.visible, "%s: its aura shows" % label)
+
+	for setting: Array in [["high_contrast_mode", &"high_contrast"], ["reduced_motion", &"reduced_motion"]]:
+		var property: String = setting[0]
+		var key: StringName = setting[1]
+		var high: bool = key == &"high_contrast"
+		_check(view.aura_visible(), "%s: the aura shows before %s turns on" % [label, property])
+		var replaying: bool = board.call("is_replaying")
+		var levels: Dictionary[OperatorView, float] = {}
+		for each: OperatorView in _views_of(board):
+			levels[each] = each.light_level()
+		_set_setting(property, key, true)
+		await process_frame
+		var auras_off: bool = true
+		var kept: bool = true
+		for each: OperatorView in _views_of(board):
+			auras_off = auras_off and not each.aura_visible()
+			kept = kept and levels.has(each) and each.light_level() == levels[each]
+		_check(replaying, "%s, %s: switched mid-replay" % [label, property])
+		_check(auras_off, "%s, %s: next frame, no view's aura_visible()" % [label, property])
+		_check(kept, "%s, %s: every light_level() unchanged (Echo %.3f)" % [label, property, view.light_level()])
+		_check(not reflection.shown(), "%s, %s: the reflection is hidden" % [label, property])
+		var material: ShaderMaterial = backdrop.material as ShaderMaterial
+		var grain: bool = material != null and bool(material.get_shader_parameter(&"grain_on"))
+		if high:
+			_check(not backdrop.stage_shown() and not grain, "%s, %s: no stage and no grain" % [label, property])
+		else:
+			_check(backdrop.stage_shown() and not grain, "%s, %s: the stage stays, still and without grain (spec 11)" % [label, property])
+		var parts: Dictionary = _light_quad_parts(board)
+		_check(int(parts["auras"]) + int(parts["halos"]) + int(parts["copies"]) == 0, "%s, %s: no aura, halo or trail quad (%s)" % [label, property, str(parts)])
+		await _step_lights(board)
+		var nodes_hidden: bool = true
+		for each: OperatorView in _views_of(board):
+			var node: Node2D = each.get_node_or_null(^"Aura") as Node2D
+			nodes_hidden = nodes_hidden and node != null and not node.visible
+		parts = _light_quad_parts(board)
+		_check(nodes_hidden and view.light_level() > 0.0, "%s, %s: after a step every Aura node is hidden and the Echo keeps its light (%.3f)" % [label, property, view.light_level()])
+		_check(int(parts["auras"]) + int(parts["halos"]) + int(parts["copies"]) == 0, "%s, %s: still no aura, halo or trail quad after a step (%s)" % [label, property, str(parts)])
+		_set_setting(property, key, false)
+		await _step_lights(board)
+		_check(view.aura_visible() and aura_node.visible, "%s, %s off: the aura is back (%.3f)" % [label, property, view.light_level()])
+		_check(reflection.shown() == reflection_before and backdrop.stage_shown(), "%s, %s off: reflection and stage as before" % [label, property])
+	board.call("skip_replay")
+	_check_no_errors("%s: lights on act and through setting flips" % label)
+	await _free_framed_board(board)
+
+
+## An operator that only lets particles pass for a whole wave never lights
+## and never shows an aura.
+func _test_pass_stays_dark(passing: Dictionary, frame: Vector2, portrait: bool, label: String) -> void:
+	var n: int = passing["n"]
+	var turn: int = passing["turn"]
+	var pos: Vector2i = passing["pos"]
+	var board: Control = await _driven_board(n, turn, frame, portrait)
+	var view: OperatorView = board.get_node_or_null("OperatorLayer/Operator_%d_%d" % [pos.x, pos.y]) as OperatorView
+	_check(view != null, "%s: level %d wave %d has the passing operator at %s" % [label, n, turn + 1, pos])
+	if view != null:
+		_check(board.call("start_pulse"), "%s: start_pulse()" % label)
+		var brightest: float = 0.0
+		var aura: bool = false
+		var frames: int = 0
+		while board.call("is_replaying") and frames < 2400:
+			await _step_lights(board)
+			frames += 1
+			brightest = maxf(brightest, view.light_level())
+			aura = aura or view.aura_visible()
+		_check(not board.call("is_replaying"), "%s: the wave replayed in %d frames" % [label, frames])
+		_check(brightest == 0.0 and not aura, "%s: an operator that only passes stays at 0 (brightest %.3f)" % [label, brightest])
+	_check_no_errors("%s: a passing operator" % label)
+	await _free_framed_board(board)
+
+
+## Rewind (spec 15.19) while a light shows: pulse the Echo's wave, step
+## until its aura shows and 12 frames more (its light well up and still
+## rising), finish the wave, rewind. From then on no view's
+## light rises, and every lit one only falls until it reaches 0.
+func _test_rewind_dims_lights(echo: Dictionary, frame: Vector2, portrait: bool, label: String) -> void:
+	var n: int = echo["n"]
+	var turn: int = echo["turn"]
+	var pos: Vector2i = echo["pos"]
+	_levels.set("rewind_stamina", RewindStamina.new())  # full stamina for this check
+	var board: Control = await _driven_board(n, turn, frame, portrait)
+	var view: OperatorView = board.get_node_or_null("OperatorLayer/Operator_%d_%d" % [pos.x, pos.y]) as OperatorView
+	_check(view != null and board.call("start_pulse"), "%s: pulsed level %d wave %d" % [label, n, turn + 1])
+	if view == null:
+		await _free_framed_board(board)
+		return
+	var frames: int = 0
+	while not view.aura_visible() and board.call("is_replaying") and frames < 1200:
+		await _step_lights(board)
+		frames += 1
+	_check(view.aura_visible(), "%s: the Echo's aura shows (frame %d, %.3f)" % [label, frames, view.light_level()])
+	for i: int in 12:
+		await _step_lights(board)
+	board.call("skip_replay")
+	var session: GameSession = _session_of(board)
+	_check(not session.is_finished and board.call("can_rewind"), "%s: a rewind is possible after the wave" % label)
+	var lit_before: float = view.light_level()
+	_check(lit_before >= 0.2, "%s: the Echo is well lit when the rewind comes (%.3f)" % [label, lit_before])
+	_check(board.call("rewind"), "%s: rewind() with the Echo lit (%.3f)" % [label, lit_before])
+	var last: Dictionary[int, float] = {}
+	for each: OperatorView in _views_of(board):
+		last[each.get_instance_id()] = each.light_level()
+	var rose: Array[String] = []
+	var falls: int = 0
+	var all_dark: bool = false
+	frames = 0
+	while not all_dark and frames < 240:
+		await _step_lights(board)
+		frames += 1
+		all_dark = true
+		for each: OperatorView in _views_of(board):
+			var id: int = each.get_instance_id()
+			var now: float = each.light_level()
+			var before: float = last.get(id, 0.0)
+			if now > before + 0.000001:
+				rose.append("%s %.3f -> %.3f" % [each.grid_pos, before, now])
+			elif now < before:
+				falls += 1
+			last[id] = now
+			if now > 0.0:
+				all_dark = false
+	_check(rose.is_empty(), "%s: no light rises after the rewind (%s)" % [label, ", ".join(rose)])
+	_check(falls > 0 and all_dark, "%s: every lit level only falls, to 0 within %d frames" % [label, frames])
+	_check_no_errors("%s: lights through a rewind" % label)
+	await _free_framed_board(board)
+
+
+## The light budget on the busiest level (25; the last level that exists
+## otherwise), at the fastest cascade speed, every wave stepped at 1/60 s:
+## _visible_light_quads() never exceeds operators + 2 x particles + 12 (one
+## aura per operator, a halo plus the trail per particle, a dozen effects),
+## and no trail draws more than Particle.TRAIL_COPIES halo copies (spec:
+## 4-6). The peak with every copy counted is printed for information.
+func _test_light_budget(frame: Vector2, portrait: bool, label: String) -> void:
+	var n: int = 0
+	for candidate: int in range(int(_levels.call("get_level_count")), 0, -1):
+		if _levels.call("has_level", candidate):
+			n = candidate
+			break
+	_check(n == 25, "%s: the budget runs on level 25 (level %d)" % [label, n])
+	if n == 0:
+		return
+	var board: Control = await _make_framed_board(n, frame, portrait)
+	board.set_process(false)
+	var fastest: float = 64.0  # set_cascade_speed() clamps to 0.05-64
+	board.call("set_cascade_speed", fastest + 1000.0)
+	_check(is_equal_approx(float(board.call("get_cascade_speed")), fastest), "%s: level %d at the fastest cascade speed (%.0fx)" % [label, n, fastest])
+	var session: GameSession = _session_of(board)
+	var layer: ParticleSpawner = board.get_node("ParticleLayer") as ParticleSpawner
+	var frames: int = 0
+	var waves: int = 0
+	var peak: int = 0
+	var peak_parts: Dictionary = {}
+	var over: Array[String] = []
+	var unlisted: int = 0
+	var lit_seen: bool = false
+	var copies_peak: int = 0
+	var long_trails: int = 0
+	while session != null and not session.is_finished and waves < 10:
+		if not board.call("play_solution_step") or not board.call("start_pulse"):
+			break
+		waves += 1
+		while board.call("is_replaying") and frames < 20000:
+			await _step_lights(board)
+			frames += 1
+			var parts: Dictionary = _light_quad_parts(board)
+			var quads: int = _visible_light_quads(board)
+			var limit: int = session.operators_placed().size() + 2 * layer.count() + 12
+			if quads > limit and over.size() < 5:
+				over.append("frame %d: %d > %d %s, %d particles" % [frames, quads, limit, str(parts), layer.count()])
+			if int(parts["copies"]) > Particle.TRAIL_COPIES * int(parts["trails"]):
+				long_trails += 1
+			copies_peak = maxi(copies_peak, quads - int(parts["trails"]) + int(parts["copies"]))
+			if quads > peak:
+				peak = quads
+				peak_parts = parts
+			if int(parts["listed"]) != layer.effect_count():
+				unlisted += 1
+			lit_seen = lit_seen or int(parts["auras"]) > 0
+	_check(session.is_finished, "%s: level %d played to its end (%d waves, %d frames)" % [label, n, waves, frames])
+	_check(lit_seen, "%s: auras showed during the replays" % label)
+	_check(unlisted == 0, "%s: EFFECT_KINDS covers every effect the layer plays (%d frames short)" % [label, unlisted])
+	_check(over.is_empty(), "%s: visible light quads never exceed operators + 2 x particles + 12 (peak %d %s)%s" % [
+		label, peak, str(peak_parts), "" if over.is_empty() else ": " + "; ".join(over)])
+	_check(long_trails == 0 and Particle.TRAIL_COPIES >= 4 and Particle.TRAIL_COPIES <= 6, "%s: every trail draws at most %d copies (%d frames over)" % [label, Particle.TRAIL_COPIES, long_trails])
+	print("  (info) %s: peak with every trail copy counted: %d quads" % [label, copies_peak])
+	_check_no_errors("%s: the light budget on level %d" % [label, n])
+	await _free_framed_board(board)
 
 
 ## A source cell, and then a collector cell, with particles on it still
