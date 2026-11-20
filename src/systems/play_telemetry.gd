@@ -27,6 +27,21 @@ extends Node
 ##   - The queue holds at most QUEUE_MAX attempts (the oldest go first) and is
 ##     kept in `queue_path` (user://telemetry_queue.json, plain JSON, read
 ##     defensively), so attempts made offline go out on a later launch.
+##   - EVENTS IN A FILE PER ATTEMPT (spec 15.28, 4.2). The queue file is
+##     written again on every change, so it never holds an attempt's `events`
+##     (up to 40,000 bytes each; 50 of them made every write cost frames).
+##     When an attempt with events is queued, its events are written ONCE to
+##     events_path()/<client id>.json (user://telemetry_events/ for the real
+##     queue; a test's scratch queue_path gets a folder of its own next to it,
+##     or sets `events_dir`), taken out of the attempt, and the entry carries
+##     "events_file": <client id>. send_queued() and queued() read the file and
+##     put the events back; a file that is missing or unreadable (or an
+##     "events_file" that is not the entry's own client id) gives an attempt
+##     without events, which is still sent. A file is removed whenever its
+##     entry leaves the queue (sent, refused for good, the QUEUE_MAX cap, the
+##     queue emptied, "Delete my play data") or loses its detail (results
+##     only); _load_queue() removes every file in the folder that no entry
+##     names.
 ##   - Sending: one request at a time, POST /api/events/attempt with
 ##     PlayReport.envelope(): up to PlayReport.BATCH_MAX attempts of one tester
 ##     id and one detail level, and never more than BODY_MAX_BYTES. An
@@ -75,9 +90,10 @@ extends Node
 ##     (PlayReport.strip_detail(): turns, events, dropped, context, waves,
 ##     first_win). A batch already on its way still arrives (is_busy() tells;
 ##     the settings screen says so).
-##   - time_queue_writes() measures writing the queue file (spec 15.28, 4.2;
-##     the debug console's "telemetry fill"): it puts the queue back as it was
-##     and sends nothing.
+##   - time_queue_writes() measures what queuing an attempt writes (spec 15.28,
+##     4.2; the debug console's "telemetry fill"): each entry's events file
+##     once and the queue file several times; it removes the files it made,
+##     puts the queue back as it was and sends nothing.
 ##
 ## ONLY ON THE WEB. is_web() is OS.has_feature("web"), or `web_override`
 ## (a static: 1 forces web behaviour, 0 forces desktop, -1 asks the OS) for
@@ -106,6 +122,8 @@ const WebValue := preload("res://src/systems/web_value.gd")
 
 const GROUP: StringName = &"telemetry"
 const QUEUE_PATH: String = "user://telemetry_queue.json"
+## The folder of the queued attempts' events, for QUEUE_PATH (see the header).
+const EVENTS_DIR: String = "user://telemetry_events"
 const QUEUE_MAX: int = 50
 const BODY_MAX_BYTES: int = 200_000
 ## fetch() with keepalive refuses bodies over 64 KiB; larger ones go without.
@@ -179,10 +197,13 @@ var platform: Platform = null
 ## The SettingsManager to use; null = the autoload.
 var settings: Node = null
 var queue_path: String = QUEUE_PATH
+## The folder for the events files; "" = events_path() derives it.
+var events_dir: String = ""
 ## Returns the time in milliseconds; Time.get_ticks_msec() when not valid.
 var clock: Callable = Callable()
 
-## Entries {tester_id, detail, attempt}, oldest first.
+## Entries {tester_id, detail, attempt, events_file?}, oldest first; an
+## attempt whose events are in a file has no "events" here.
 var _queue: Array[Dictionary] = []
 ## The tester id already linked to a sign-up.
 var _linked_tester: String = ""
@@ -281,9 +302,11 @@ func _queue_attempt(summary: Dictionary, level_detail: StringName) -> bool:
 	if item.is_empty():
 		return false
 	_ensure_loaded()
-	_queue.append({"tester_id": _settings().call(&"get_tester_id"), "detail": String(level_detail), "attempt": item})
+	var entry: Dictionary = {"tester_id": _settings().call(&"get_tester_id"), "detail": String(level_detail), "attempt": item}
+	_store_events(entry)
+	_queue.append(entry)
 	while _queue.size() > QUEUE_MAX:
-		_queue.pop_front()
+		_forget_files([_queue.pop_front()])
 	_save_queue()
 	send_queued()
 	try_link()
@@ -326,7 +349,7 @@ func send_queued() -> bool:
 			continue
 		if not solo and _solo.has(_client_id(entry)):
 			continue
-		var item: Dictionary = entry["attempt"]
+		var item: Dictionary = _full_attempt(entry)
 		var has_events: bool = level_detail == PlayReport.DETAIL_DETAILED and item.has("events")
 		if has_events:
 			var own: String = JSON.stringify(PlayReport.envelope(tester, build, level_detail, [item]))
@@ -375,10 +398,12 @@ func try_link() -> bool:
 ## delete_finished(false) has been emitted). While one runs, a second call
 ## changes nothing and returns true.
 func delete_my_data() -> bool:
+	_forget_files(_queue)
 	_queue.clear()
 	if not is_web():
 		return false
 	_ensure_loaded()
+	_forget_files(_queue)
 	_queue.clear()
 	if _delete_left > 0:
 		return true
@@ -427,11 +452,15 @@ func queued_count() -> int:
 	return _queue.size()
 
 
-## The queued attempts, oldest first (tests).
+## The queued attempts, oldest first, with their events read back from their
+## files (tests).
 func queued() -> Array[Dictionary]:
 	if is_web():
 		_ensure_loaded()
-	return _queue.duplicate(true)
+	var out: Array[Dictionary] = _queue.duplicate(true)
+	for entry: Dictionary in out:
+		entry["attempt"] = _full_attempt(entry)
+	return out
 
 
 ## True while a request of `kind` is on its way.
@@ -518,12 +547,15 @@ func _client_id(entry: Dictionary) -> String:
 
 func _remove(ids: Array) -> void:
 	var kept: Array[Dictionary] = []
+	var gone: Array[Dictionary] = []
 	for entry: Dictionary in _queue:
 		var client_id: String = _client_id(entry)
 		if client_id not in ids:
 			kept.append(entry)
 		else:
 			_solo.erase(client_id)
+			gone.append(entry)
+	_forget_files(gone)
 	_queue = kept
 	_save_queue()
 
@@ -575,6 +607,7 @@ func _on_setting_changed(key: StringName, value: Variant) -> void:
 			_unlink()
 	if not PlayReport.sends_attempts(StringName(value)):
 		if not _queue.is_empty():
+			_forget_files(_queue)
 			_queue.clear()
 			_save_queue()
 	elif StringName(value) == PlayReport.DETAIL_ANONYMOUS:
@@ -582,6 +615,7 @@ func _on_setting_changed(key: StringName, value: Variant) -> void:
 		for entry: Dictionary in _queue:
 			if entry.get("detail") != String(PlayReport.DETAIL_ANONYMOUS):
 				entry["detail"] = String(PlayReport.DETAIL_ANONYMOUS)
+				_forget_files([entry])
 				PlayReport.strip_detail(entry["attempt"])
 				changed = true
 		if changed:
@@ -636,34 +670,156 @@ func _separate_from_results() -> void:
 	_save_queue()
 
 
-## Measures writing the queue file (spec 15.28, 4.2): the queue is replaced by
-## `entries` (queue entries {tester_id, detail, attempt}, at most QUEUE_MAX),
-## written `writes` times, then put back as it was and written again. Nothing
-## is sent. Returns {ms: the longest write in milliseconds, bytes: the file's
-## size, entries: how many were written}, or {} off the web (nothing is
-## written there).
+## Measures what queuing attempts writes (spec 15.28, 4.2): the queue is
+## replaced by `entries` (queue entries {tester_id, detail, attempt}, at most
+## QUEUE_MAX; an entry whose client id is already queued is skipped), each
+## entry's events are written to their own file once (as when it is queued),
+## then the queue file is written `writes` times. Then the files it made are
+## removed and the queue is put back as it was and written again. Nothing is
+## sent. Returns {ms: the longest queue file write, bytes: the queue file's
+## size, events_ms: the longest events file write, events_bytes: the largest
+## events file, entries: how many were written} in milliseconds and bytes, or
+## {} off the web (nothing is written there).
 func time_queue_writes(entries: Array, writes: int) -> Dictionary:
 	if not is_web():
 		return {}
 	_ensure_loaded()
 	var kept: Array[Dictionary] = _queue
+	var taken: Dictionary[String, bool] = {}
+	for entry: Dictionary in kept:
+		taken[_client_id(entry)] = true
 	var filled: Array[Dictionary] = []
+	var events_longest: float = 0.0
+	var events_bytes: int = 0
 	for entry: Variant in entries:
-		if entry is Dictionary and filled.size() < QUEUE_MAX:
-			filled.append(entry)
+		if not (entry is Dictionary) or not ((entry as Dictionary).get("attempt") is Dictionary) or filled.size() >= QUEUE_MAX:
+			continue
+		var copy: Dictionary = (entry as Dictionary).duplicate(true)
+		if taken.has(_client_id(copy)):
+			continue
+		taken[_client_id(copy)] = true
+		var started: int = Time.get_ticks_usec()
+		_store_events(copy)
+		events_longest = maxf(events_longest, (Time.get_ticks_usec() - started) / 1000.0)
+		events_bytes = maxi(events_bytes, _file_size(_events_file_path(copy)))
+		filled.append(copy)
 	_queue = filled
 	var longest: float = 0.0
 	for i: int in maxi(1, writes):
 		var started: int = Time.get_ticks_usec()
 		_save_queue()
 		longest = maxf(longest, (Time.get_ticks_usec() - started) / 1000.0)
-	var file: FileAccess = FileAccess.open(queue_path, FileAccess.READ)
-	var bytes: int = file.get_length() if file != null else 0
-	if file != null:
-		file.close()
+	var bytes: int = _file_size(queue_path)
+	_forget_files(filled)
 	_queue = kept
 	_save_queue()
-	return {"ms": longest, "bytes": bytes, "entries": filled.size()}
+	return {"ms": longest, "bytes": bytes, "events_ms": events_longest, "events_bytes": events_bytes,
+		"entries": filled.size()}
+
+
+## The folder of the events files: `events_dir`, or EVENTS_DIR for the real
+## queue, or a folder named after a scratch queue file (see the header).
+func events_path() -> String:
+	if not events_dir.is_empty():
+		return events_dir
+	if queue_path == QUEUE_PATH:
+		return EVENTS_DIR
+	return queue_path.get_basename() + "_events"
+
+
+## Moves the events of `entry`'s attempt to their own file, once, when it is
+## queued. When the file cannot be written they stay in the attempt (and so
+## in the queue file), so nothing is lost.
+func _store_events(entry: Dictionary) -> void:
+	var item: Dictionary = entry["attempt"]
+	var client_id: String = _client_id(entry)
+	if not item.has("events") or not PlayReport.is_uuid(client_id):
+		return
+	var folder: String = events_path()
+	if not DirAccess.dir_exists_absolute(folder) and DirAccess.make_dir_recursive_absolute(folder) != OK:
+		push_warning("PlayTelemetry: could not make %s" % folder)
+		return
+	var file: FileAccess = FileAccess.open(folder.path_join(client_id + ".json"), FileAccess.WRITE)
+	if file == null:
+		push_warning("PlayTelemetry: could not write the events of %s" % client_id)
+		return
+	file.store_string(JSON.stringify(item["events"]))
+	file.close()
+	item.erase("events")
+	entry["events_file"] = client_id
+
+
+## The name of `entry`'s events file without ".json", or "" when it has none
+## or names anything but its own client id.
+func _events_name(entry: Dictionary) -> String:
+	var named: Variant = entry.get("events_file")
+	if not (named is String) or not PlayReport.is_uuid(named) or str(named) != _client_id(entry):
+		return ""
+	return str(named)
+
+
+func _events_file_path(entry: Dictionary) -> String:
+	var named: String = _events_name(entry)
+	return "" if named.is_empty() else events_path().path_join(named + ".json")
+
+
+## The attempt of `entry` as it is sent: with its events read back from their
+## file; without them when the file is missing or unreadable.
+func _full_attempt(entry: Dictionary) -> Dictionary:
+	var item: Dictionary = entry["attempt"]
+	var path: String = _events_file_path(entry)
+	if path.is_empty() or not FileAccess.file_exists(path):
+		return item
+	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return item
+	var text: String = file.get_as_text()
+	file.close()
+	# JSON.new().parse() reports a broken file without logging an error.
+	var json := JSON.new()
+	if json.parse(text) != OK or not (json.data is Array):
+		return item
+	var full: Dictionary = item.duplicate()
+	full["events"] = json.data
+	return full
+
+
+## Removes the events files of `entries` (they leave the queue or lose their
+## detail) and their "events_file".
+func _forget_files(entries: Array) -> void:
+	for entry: Variant in entries:
+		if not (entry is Dictionary):
+			continue
+		var path: String = _events_file_path(entry)
+		if not path.is_empty() and FileAccess.file_exists(path):
+			DirAccess.remove_absolute(path)
+		(entry as Dictionary).erase("events_file")
+
+
+## Removes every file in the events folder that no queued entry names.
+func _sweep_orphans() -> void:
+	var folder: String = events_path()
+	if not DirAccess.dir_exists_absolute(folder):
+		return
+	var named: Dictionary[String, bool] = {}
+	for entry: Dictionary in _queue:
+		var events_name: String = _events_name(entry)
+		if not events_name.is_empty():
+			named[events_name + ".json"] = true
+	for file_name: String in DirAccess.get_files_at(folder):
+		if not named.has(file_name):
+			DirAccess.remove_absolute(folder.path_join(file_name))
+
+
+func _file_size(path: String) -> int:
+	if path.is_empty() or not FileAccess.file_exists(path):
+		return 0
+	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return 0
+	var size: int = file.get_length()
+	file.close()
+	return size
 
 
 func _ensure_loaded() -> void:
@@ -672,6 +828,11 @@ func _ensure_loaded() -> void:
 
 
 func _load_queue() -> void:
+	_read_queue_file()
+	_sweep_orphans()
+
+
+func _read_queue_file() -> void:
 	_loaded = true
 	_queue.clear()
 	if not FileAccess.file_exists(queue_path):
@@ -696,6 +857,8 @@ func _load_queue() -> void:
 	for entry: Variant in entries:
 		if entry is Dictionary and PlayReport.is_uuid(entry.get("tester_id")) \
 				and PlayReport.is_detail(entry.get("detail")) and entry.get("attempt") is Dictionary:
+			if entry.has("events_file") and _events_name(entry).is_empty():
+				entry.erase("events_file")
 			_queue.append(entry)
 	while _queue.size() > QUEUE_MAX:
 		_queue.pop_front()

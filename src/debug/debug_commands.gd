@@ -44,13 +44,15 @@ extends RefCounted
 ## (LevelManager.rewind_stamina), or of the board (get_stamina()) when there
 ## is no LevelManager. The HUD follows the change by itself.
 ##
-## TELEMETRY (spec 15.28, 4.2). "telemetry fill" measures what the queue file
-## of PlayTelemetry costs at its worst: the Context's `telemetry` (the node
-## "PlayTelemetry", group "telemetry") is asked for time_queue_writes() with
-## QUEUE_FILL attempts of worst_case_attempt() (their events take the whole
-## 40,000-byte budget), written QUEUE_WRITES times; the longest write is
-## printed in ms (the release needs under 16 ms on a phone). It sends nothing,
-## the queue is put back as it was, and off the web nothing is written.
+## TELEMETRY (spec 15.28, 4.2). "telemetry fill" measures what queuing an
+## attempt costs PlayTelemetry at its worst: the Context's `telemetry` (the
+## node "PlayTelemetry", group "telemetry") is asked for time_queue_writes()
+## with QUEUE_FILL attempts of worst_case_attempt() (their events take the
+## whole 40,000-byte budget): each attempt's events file is written once and
+## the queue file (which holds no events) QUEUE_WRITES times. It prints both
+## longest writes in ms and their sum, the cost of queuing one attempt (the
+## release needs under 16 ms on a phone). It sends nothing, removes the files
+## it made, puts the queue back as it was, and off the web writes nothing.
 ##
 ## RANGES AND TRACKER. "ranges on" and "track ..." only set state in the
 ## Context (show_ranges, track); the overlay draws it on the board. What is
@@ -1037,9 +1039,12 @@ static func _do_telemetry(ctx: Context) -> String:
 		return "the queue is written only on the web version: nothing measured"
 	var result: Dictionary = measured
 	var longest: float = float(result.get("ms", 0.0))
-	return "queue write: %d attempts with %d bytes of events each, a file of %d bytes; longest of %d writes: %s ms (%s: under %s ms on a phone). The queue is back as it was and nothing was sent." % [
-		int(result.get("entries", 0)), event_bytes, int(result.get("bytes", 0)), QUEUE_WRITES, fmt(snappedf(longest, 0.01)),
-		"pass" if longest < QUEUE_WRITE_BUDGET_MS else "OVER", fmt(QUEUE_WRITE_BUDGET_MS)]
+	var events_longest: float = float(result.get("events_ms", 0.0))
+	var per_attempt: float = longest + events_longest
+	return "queue write: %d attempts with %d bytes of events each; each events file %d bytes, longest write %s ms; the queue file %d bytes, longest of %d writes %s ms; queuing one attempt costs at most %s ms (%s: under %s ms on a phone). The queue is back as it was and nothing was sent." % [
+		int(result.get("entries", 0)), event_bytes, int(result.get("events_bytes", 0)), fmt(snappedf(events_longest, 0.01)),
+		int(result.get("bytes", 0)), QUEUE_WRITES, fmt(snappedf(longest, 0.01)), fmt(snappedf(per_attempt, 0.01)),
+		"pass" if per_attempt < QUEUE_WRITE_BUDGET_MS else "OVER", fmt(QUEUE_WRITE_BUDGET_MS)]
 
 
 ## The largest attempt a Detailed player under terms 2 can queue: 2,000

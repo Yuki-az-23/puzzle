@@ -23,6 +23,8 @@ const SettingsScript := preload("res://src/autoload/settings_manager.gd")
 
 const TELEMETRY_SETTINGS: String = "user://test_debug_telemetry_settings.cfg"
 const TELEMETRY_QUEUE: String = "user://test_debug_telemetry_queue.json"
+## PlayTelemetry.events_path() for TELEMETRY_QUEUE.
+const TELEMETRY_EVENTS: String = "user://test_debug_telemetry_queue_events"
 
 const LEVEL_1: String = "res://src/levels/data/world_1/level_01.json"
 const NO_LEVEL: String = DebugCommands.NO_LEVEL
@@ -107,6 +109,10 @@ func after_each() -> void:
 	for path: String in [TELEMETRY_SETTINGS, TELEMETRY_QUEUE]:
 		if FileAccess.file_exists(path):
 			DirAccess.remove_absolute(path)
+	if DirAccess.dir_exists_absolute(TELEMETRY_EVENTS):
+		for file_name: String in DirAccess.get_files_at(TELEMETRY_EVENTS):
+			DirAccess.remove_absolute(TELEMETRY_EVENTS.path_join(file_name))
+		DirAccess.remove_absolute(TELEMETRY_EVENTS)
 
 
 ## A session on the real level 1 file.
@@ -993,6 +999,11 @@ func test_telemetry_fill_measures_and_puts_the_queue_back() -> void:
 	_has(text, "50 attempts")
 	_has(text, " ms")
 	_has(text, "nothing was sent")
+	_has(text, "each events file")
+	_has(text, "queuing one attempt costs")
+	assert_eq(telemetry.events_path(), TELEMETRY_EVENTS)
+	assert_true(not DirAccess.dir_exists_absolute(TELEMETRY_EVENTS) or DirAccess.get_files_at(TELEMETRY_EVENTS).is_empty(),
+		"the events files it made are removed")
 	assert_eq(recorder.requests.size(), requests, "it sends nothing")
 	assert_eq(telemetry.queued(), before, "the queue is as it was")
 	var on_disk: Variant = JSON.parse_string(FileAccess.get_file_as_string(TELEMETRY_QUEUE))

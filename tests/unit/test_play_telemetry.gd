@@ -4,7 +4,8 @@ extends "res://tests/test_base.gd"
 ## is sent: the driver's `platform` is a recorder, the answers are given by
 ## the test with answer(). The path of an attempt (spec 15.28): the new keys
 ## only at Detailed under terms 2, batches that stay under the keepalive
-## limit, a downgrade that strips them, a level left for the menu.
+## limit, a downgrade that strips them, a level left for the menu, and the
+## events of a queued attempt kept in a file of their own (spec 15.28, 4.2).
 
 const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
 const PlayReport := preload("res://src/systems/play_report.gd")
@@ -12,6 +13,7 @@ const SettingsScript := preload("res://src/autoload/settings_manager.gd")
 
 const SETTINGS_PATH: String = "user://test_play_telemetry_settings.cfg"
 const QUEUE_PATH: String = "user://test_play_telemetry_queue.json"
+const EVENTS_DIR: String = "user://test_play_telemetry_events"
 
 
 ## Records every request; the test answers them.
@@ -70,6 +72,17 @@ func _delete_files() -> void:
 	for path: String in [SETTINGS_PATH, QUEUE_PATH]:
 		if FileAccess.file_exists(path):
 			DirAccess.remove_absolute(path)
+	for file_name: String in _events_files():
+		DirAccess.remove_absolute(EVENTS_DIR.path_join(file_name))
+	if DirAccess.dir_exists_absolute(EVENTS_DIR):
+		DirAccess.remove_absolute(EVENTS_DIR)
+
+
+## The files in the scratch events folder.
+func _events_files() -> PackedStringArray:
+	if not DirAccess.dir_exists_absolute(EVENTS_DIR):
+		return PackedStringArray()
+	return DirAccess.get_files_at(EVENTS_DIR)
 
 
 func _settings() -> SettingsScript:
@@ -90,6 +103,7 @@ func _telemetry(settings: SettingsScript, share: StringName = PlayReport.DETAIL_
 	var telemetry: PlayTelemetry = PlayTelemetry.new()
 	telemetry.settings = settings
 	telemetry.queue_path = QUEUE_PATH
+	telemetry.events_dir = EVENTS_DIR
 	telemetry.clock = _clock
 	telemetry.use_platform(Recorder.new())
 	settings.setting_changed.connect(telemetry._on_setting_changed)
@@ -843,3 +857,148 @@ func test_record_passes_the_terms() -> void:
 	var bare: PlayTelemetry = PlayTelemetry.new()
 	_nodes.append(bare)
 	assert_eq(bare.terms(), 1, "no settings: terms 1")
+
+
+# --- the events of a queued attempt in a file of their own (spec 15.28, 4.2) ---
+
+func _raw_queue() -> Array:
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(QUEUE_PATH))
+	return (data as Dictionary)["queue"] if data is Dictionary else []
+
+
+func test_events_live_in_their_own_file() -> void:
+	var telemetry: PlayTelemetry = _detailed_terms_2()
+	var summary: Dictionary = _summary_with_events(5_000, 1)
+	telemetry.record(summary)
+	telemetry.record(_summary(2))
+	var raw: Array = _raw_queue()
+	assert_eq(raw.size(), 2)
+	var item: Dictionary = (raw[0] as Dictionary)["attempt"]
+	var client_id: String = item["client_id"]
+	assert_false(item.has("events"), "the queue file holds no events")
+	assert_true(item.has("context") and item.has("waves"), "the rest of the attempt stays in the queue")
+	assert_eq((raw[0] as Dictionary).get("events_file"), client_id, "the entry names its file")
+	assert_false((raw[1] as Dictionary).has("events_file"), "an attempt without events has no file")
+	assert_false(FileAccess.get_file_as_string(QUEUE_PATH).contains("\"events\""))
+	assert_eq(_events_files(), PackedStringArray([client_id + ".json"]), "one file, named by the client id")
+	var on_disk: Variant = JSON.parse_string(FileAccess.get_file_as_string(EVENTS_DIR.path_join(client_id + ".json")))
+	var queued: Dictionary = telemetry.queued()[0]["attempt"]
+	assert_eq(on_disk, queued["events"], "queued() puts the events back")
+	assert_true((queued["events"] as Array).size() > 20, "%d events" % (queued["events"] as Array).size())
+	var again: PlayTelemetry = _telemetry(telemetry.settings)
+	assert_eq(again.queued()[0]["attempt"]["events"], queued["events"], "a new launch reads them back")
+	assert_true(FileAccess.get_file_as_string(QUEUE_PATH).length() < 3_000, "the queue file stays small: %d" % FileAccess.get_file_as_string(QUEUE_PATH).length())
+
+
+func test_a_sent_attempt_removes_its_file() -> void:
+	var telemetry: PlayTelemetry = _detailed_terms_2()
+	var recorder: Recorder = telemetry.platform
+	telemetry.record(_summary_with_events(2_000, 1))
+	assert_eq(_events_files().size(), 1)
+	recorder.refuse = false
+	assert_true(telemetry.send_queued())
+	var body: Dictionary = recorder.last_body()
+	assert_true((body["attempts"][0] as Dictionary).has("events"), "the events go back into the body")
+	assert_eq(((body["attempts"][0] as Dictionary)["events"] as Array).size(),
+		(_summary_with_events(2_000, 1)["actions"] as Array).size())
+	recorder.answer(503)
+	assert_eq(_events_files().size(), 1, "a failed send keeps the file")
+	telemetry.send_queued()
+	recorder.answer(200)
+	assert_eq(telemetry.queued_count(), 0)
+	assert_eq(_events_files().size(), 0, "sent: the file is gone")
+	telemetry.record(_summary_with_events(2_000, 2))
+	recorder.answer(400)
+	assert_eq(_events_files().size(), 0, "refused for good: the file is gone too")
+
+
+func test_downgrade_and_delete_remove_every_events_file() -> void:
+	var telemetry: PlayTelemetry = _detailed_terms_2()
+	var settings: SettingsScript = telemetry.settings
+	telemetry.record(_summary_with_events(2_000, 1))
+	telemetry.record(_summary_with_events(2_000, 2))
+	assert_eq(_events_files().size(), 2)
+	settings.set_share_play_data(PlayReport.DETAIL_ANONYMOUS)
+	assert_eq(telemetry.queued_count(), 2)
+	assert_eq(_events_files().size(), 0, "results only: the files go")
+	for entry: Variant in _raw_queue():
+		assert_false((entry as Dictionary).has("events_file"))
+	settings.set_share_play_data(PlayReport.DETAIL_DETAILED)
+	telemetry.record(_summary_with_events(2_000, 3))
+	assert_eq(_events_files().size(), 1)
+	settings.set_share_play_data(PlayReport.DETAIL_COUNTS)
+	assert_eq(_events_files().size(), 0, "level counts: the queue and the files go")
+	settings.set_share_play_data(PlayReport.DETAIL_DETAILED)
+	telemetry.record(_summary_with_events(2_000, 4))
+	telemetry.record(_summary_with_events(2_000, 5))
+	assert_eq(_events_files().size(), 2)
+	telemetry.delete_my_data()
+	assert_eq(_events_files().size(), 0, "Delete my play data: the files go")
+	for i: int in PlayTelemetry.QUEUE_MAX + 3:
+		telemetry.record(_summary_with_events(300, 1 + i % 25))
+	assert_eq(telemetry.queued_count(), PlayTelemetry.QUEUE_MAX)
+	assert_eq(_events_files().size(), PlayTelemetry.QUEUE_MAX, "the cap drops the oldest file with its entry")
+
+
+func test_orphan_files_are_removed_at_load() -> void:
+	var telemetry: PlayTelemetry = _detailed_terms_2()
+	telemetry.record(_summary_with_events(2_000, 1))
+	var kept: String = _events_files()[0]
+	for stray: String in [PlayReport.new_uuid() + ".json", "notes.txt"]:
+		var file: FileAccess = FileAccess.open(EVENTS_DIR.path_join(stray), FileAccess.WRITE)
+		file.store_string("[]")
+		file.close()
+	assert_eq(_events_files().size(), 3)
+	var again: PlayTelemetry = _telemetry(telemetry.settings)
+	assert_eq(again.queued_count(), 1)
+	assert_eq(_events_files(), PackedStringArray([kept]), "files with no entry are removed")
+	# An entry whose events_file is not its own client id is not trusted.
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(QUEUE_PATH))
+	((data["queue"] as Array)[0] as Dictionary)["events_file"] = "../../telemetry_queue"
+	var file: FileAccess = FileAccess.open(QUEUE_PATH, FileAccess.WRITE)
+	file.store_string(JSON.stringify(data))
+	file.close()
+	var third: PlayTelemetry = _telemetry(telemetry.settings)
+	assert_eq(third.queued_count(), 1)
+	assert_false((third.queued()[0]["attempt"] as Dictionary).has("events"), "a bad name reads nothing")
+	assert_eq(_events_files().size(), 0, "and its own file is an orphan now")
+
+
+func test_a_missing_events_file_sends_the_attempt_without_events() -> void:
+	var telemetry: PlayTelemetry = _detailed_terms_2()
+	var recorder: Recorder = telemetry.platform
+	telemetry.record(_summary_with_events(2_000, 1))
+	telemetry.record(_summary_with_events(2_000, 2))
+	var files: PackedStringArray = _events_files()
+	DirAccess.remove_absolute(EVENTS_DIR.path_join(files[0]))
+	var broken: FileAccess = FileAccess.open(EVENTS_DIR.path_join(files[1]), FileAccess.WRITE)
+	broken.store_string("{not json")
+	broken.close()
+	recorder.refuse = false
+	assert_true(telemetry.send_queued())
+	var attempts: Array = recorder.last_body()["attempts"]
+	assert_eq(attempts.size(), 2)
+	for item: Variant in attempts:
+		assert_false((item as Dictionary).has("events"), "sent without events")
+		assert_true((item as Dictionary).has("context"), "the rest is sent")
+	recorder.answer(200)
+	assert_eq(telemetry.queued_count(), 0)
+	assert_eq(_events_files().size(), 0)
+
+
+func test_time_queue_writes_measures_both_files_and_leaves_none() -> void:
+	var telemetry: PlayTelemetry = _detailed_terms_2()
+	telemetry.record(_summary_with_events(2_000, 1))
+	var before: Array[Dictionary] = telemetry.queued()
+	var entries: Array = []
+	for i: int in 3:
+		var item: Dictionary = PlayReport.attempt(_summary_with_events(5_000, i + 1), PlayReport.DETAIL_DETAILED,
+			PlayReport.new_uuid(), PlayReport.iso_now(), PlayReport.TERMS_VERSION)
+		entries.append({"tester_id": PlayReport.new_uuid(), "detail": "detailed", "attempt": item})
+	var result: Dictionary = telemetry.time_queue_writes(entries, 2)
+	assert_eq(result["entries"], 3)
+	assert_true(result.has("ms") and result.has("events_ms"))
+	assert_true(int(result["events_bytes"]) > 4_000, "one events file of about 5,000 bytes")
+	assert_true(int(result["bytes"]) < 10_000, "the queue file without events")
+	assert_eq(telemetry.queued(), before, "the queue is as it was")
+	assert_eq(_events_files().size(), 1, "only the real attempt's file is left")
