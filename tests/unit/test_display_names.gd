@@ -628,6 +628,6 @@ func test_only_the_names_table_spells_a_display_name() -> void:
 				literals += 1
 				for name_text: String in DISPLAY_NAMES:
 					var typed: bool = types_a_name(literal, name_text)
-					assert_false(typed,"%s:%d types the name %s in a string instead of asking Names: %s" % [
+					assert_false(typed, "%s:%d types the name %s in a string instead of asking Names: %s" % [
 						path, line_index + 1, name_text, literal])
 	assert_true(literals > 2000, "the scripts' strings were scanned (%d)" % literals)
