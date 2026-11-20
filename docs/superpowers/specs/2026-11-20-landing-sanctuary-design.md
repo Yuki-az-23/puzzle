@@ -199,3 +199,53 @@ values (within the contrast rules), and the face's exact outline.
 Its own branch from `master` (in a separate worktree, because this checkout
 is busy with the portrait build). Deployed with the next site deploy, after
 review, checked live at phone and computer widths.
+
+## Amendments 2026-11-20 (owner review)
+
+The owner rejected the first build (flat dark-green boxes) and chose from three
+mock-ups. Where this section and the text above disagree, this section wins.
+
+- **Look.** A dark stage with film grain and a vignette; no panels. One fixed
+  WebGL canvas behind the page draws the tint, the active operator's aura and
+  its reflection on the floor. The face is its own shader: chrome rim, dark
+  glass, ring eyes, the music field. The world section is a 2D canvas: Order's
+  lattice, Chaos's strokes, Guilt's dashes running down and Grief's running up
+  around the Solus. Without WebGL the face is a 2D canvas (or a drawn outline)
+  and CSS carries the glows.
+- **Page order.** The face (the sound player) with the title, the subtitle and
+  the sound line; The four operators; How it works; The world with the Play
+  button; The test; Privacy; footer.
+- **Play.** "Play now in your browser" leaves the opening and sits at the end
+  of The world. There is no fixed bar. The origin rule for the link is as it was
+  (same tab on the site and on localhost, a new tab anywhere else).
+- **Lean copy.** Short sentences, one idea each. The five rule lines, the gauge
+  note, the world text, the honesty line and the five test lines are pinned in
+  `deploy/site/test/landing.test.ts`.
+- **Removed.** The sign-up section and form, the bar's Sign up button, the
+  "Read the page" switch, the rings drawing, the `window.claude` sign-up path
+  and every sign-up script.
+- **Kept for people who signed up before.** One button in Privacy, "Take me
+  off the test list", shown only on the site and only when this browser holds
+  `localStorage["equilibrium.signup_token"]`. It sends the same
+  `DELETE /api/signup {token}` as before and has a status line.
+- **Privacy.** Every statement about play data stays word for word. The
+  statements that only described the sign-up are gone; two sentences replace
+  them (the page takes no sign-ups; the button removes an earlier one). The new
+  text is pinned in `deploy/site/test/fixtures/privacy.txt`.
+- **Sound.** The page keeps its WebAudio music (limiter, the C and F major
+  banks and their crossfade, pink / white / violet noise, volume, Restart, the
+  two status lines, the `rest-*` ids). An `AnalyserNode` on the master output
+  drives the face: low (under 250 Hz) is the swell, mid (250 to 2000 Hz) the
+  cool current's speed, high (over 2000 Hz) the bright drops; the C / F
+  crossfade turns the flow, the noise colour changes the stroke, the volume is
+  the strength. `navigator.audioSession.type = "playback"` is set in a
+  try/catch before the AudioContext, so an iPhone on silent still plays.
+- **The pills.** Four buttons, one active at a time (hover, focus or tap). The
+  active pill's rule sentence is written into a polite live region. Pill
+  colours follow the chosen base mock-up; the auras are recoloured to match.
+- **Accessibility and safety.** Real, labelled controls with a visible focus
+  ring and 44 px targets; canvases hidden from assistive technology; a calm
+  dark backing behind text that light could pass; nothing flashes; one
+  `requestAnimationFrame` loop, pixel ratio capped at 2, stopped in a hidden
+  tab and for parts off screen; still frames under reduced motion; from 360 px
+  wide with safe-area gutters; dark only, colours as `:root` tokens.

@@ -1,7 +1,10 @@
-// Static checks of the landing page (docs/landing/index.html): the look's
-// tokens and contrast, the fonts, the one inline script the build hashes, and
-// the privacy text, which must stay word for word. Behaviour is checked in a
-// real browser; these only read the file.
+// Static checks of the landing page (docs/landing/index.html) after the owner
+// review of 2026-11-20: the page order, the face that is the sound player,
+// the four operator pills, the world section with the Play link, the lean
+// copy, the closed sign-up with its one removal button, the look's tokens and
+// contrast, the one inline script the build hashes, and the privacy text,
+// which must stay word for word. Behaviour is checked in a real browser;
+// these only read the file.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
@@ -13,6 +16,17 @@ let cached: string | null = null;
 export function page(): string {
   if (cached === null) cached = readFileSync(PAGE_PATH, "utf8");
   return cached;
+}
+
+/** The text of the page's inline script. */
+export function script(): string {
+  const m = /<script\b[^>]*>([\s\S]*?)<\/script\s*>/i.exec(page());
+  return m ? m[1] : "";
+}
+
+/** The page without its script and its style sheet: the markup people get. */
+export function markup(): string {
+  return page().replace(/<script\b[\s\S]*?<\/script\s*>/gi, "").replace(/<style\b[\s\S]*?<\/style\s*>/gi, "");
 }
 
 function readFixture(name: string): string {
@@ -50,9 +64,9 @@ function decode(text: string): string {
   return text.replace(/&gt;/g, ">").replace(/&lt;/g, "<").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&");
 }
 
-/** Inner text of the element with this id: tags stripped, whitespace collapsed. */
-export function sectionText(id: string): string {
-  const html = page();
+/** Inner HTML of the element with this id ("" when there is none). */
+export function innerHtml(id: string): string {
+  const html = markup();
   const open = new RegExp(`<([a-z][a-z0-9]*)\\b[^>]*\\sid="${id}"[^>]*>`, "i").exec(html);
   if (!open) return "";
   const tag = open[1].toLowerCase();
@@ -64,44 +78,329 @@ export function sectionText(id: string): string {
     depth += m[1] ? -1 : 1;
     if (depth === 0) { end = m.index; break; }
   }
-  const inner = html.slice(open.index + open[0].length, end);
-  return decode(inner.replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim();
+  return html.slice(open.index + open[0].length, end);
 }
 
-test("privacy text is unchanged", () => expect(sectionText("privacy")).toBe(readFixture("privacy.txt")));
+/** Inner text of the element with this id: tags stripped, whitespace collapsed. */
+export function sectionText(id: string): string {
+  return decode(innerHtml(id).replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim();
+}
 
-test("dark only, tokens on :root", () => {
+/** The same, but a tag inside a sentence (<b>, <span>) leaves no gap. */
+export function sentenceText(id: string): string {
+  const html = innerHtml(id).replace(/<svg\b[\s\S]*?<\/svg>/gi, " ").replace(/<\/?(?:b|span|i|em|strong)\b[^>]*>/gi, "");
+  return decode(html.replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim();
+}
+
+/** The opening tag of the element with this id. */
+function openTag(id: string): string {
+  const m = new RegExp(`<[a-z][a-z0-9]*\\b[^>]*\\sid="${id}"[^>]*>`, "i").exec(markup());
+  return m ? m[0] : "";
+}
+
+// ---- the look ----
+
+test("dark only, colours as tokens on :root", () => {
   expect(page()).toMatch(/:root\s*{[^}]*color-scheme:\s*dark/);
   expect(page()).not.toMatch(/prefers-color-scheme/);
-  for (const t of ["ground", "panel", "text", "muted", "guilt", "grief", "chaos", "order", "moss", "line"]) {
+  for (const t of ["bg", "ink", "mute", "dim", "guilt", "grief", "order", "chaos", "solus", "focus"]) {
     expect(rootTokens()).toHaveProperty(`--${t}`);
   }
 });
 
-test("text contrast", () => {
-  for (const fg of ["--text", "--muted"]) {
-    for (const bg of ["--panel", "--ground"]) expect(contrast(tok(fg), tok(bg))).toBeGreaterThanOrEqual(4.5);
-  }
+test("text contrast on the ground", () => {
+  const text = ["--ink", "--mute", "--dim", "--guilt-soft", "--grief-soft", "--order-soft", "--chaos-soft",
+    "--kin-ink", "--tide-ink", "--echo-ink", "--prism-ink", "--bad"];
+  for (const fg of text) expect(contrast(tok(fg), tok("--bg")), fg).toBeGreaterThanOrEqual(4.5);
+  // the Play button: dark words on its light fill (its darkest stop is the amber end)
+  expect(contrast(tok("--cta-ink"), "#f6bd6a")).toBeGreaterThanOrEqual(4.5);
 });
 
-test("edge and graphic contrast", () => {
-  for (const fg of ["--line", "--guilt", "--grief", "--chaos", "--order"]) {
-    expect(contrast(tok(fg), tok("--panel"))).toBeGreaterThanOrEqual(3);
+test("edge, focus and graphic contrast on the ground", () => {
+  for (const fg of ["--guilt", "--grief", "--order", "--chaos", "--solus", "--focus"]) {
+    expect(contrast(tok(fg), tok("--bg")), fg).toBeGreaterThanOrEqual(3);
   }
+  expect(page()).toMatch(/:focus-visible\s*{[^}]*outline:\s*3px solid var\(--focus\)/);
 });
 
-test("fonts", () => {
-  expect(page()).toContain("Space+Grotesk");
-  expect(page()).toContain("JetBrains+Mono");
+test("fonts: one Google Fonts link, the two families", () => {
+  expect(page().match(/<link\b/g)).toHaveLength(1);
+  expect(page()).toMatch(/<link[^>]*href="https:\/\/fonts\.googleapis\.com\/css2\?[^"]*Space\+Grotesk[^"]*JetBrains\+Mono/);
   expect(page()).not.toContain("Silkscreen");
 });
 
-test("one inline script, no inline handlers", () => {
-  expect(page().match(/<script/g)).toHaveLength(1);
-  expect(page()).not.toMatch(/\son[a-z]+=/i);
+test("works from 360 px: 16 px gutters that respect the safe area, 44 px targets", () => {
+  expect(rootTokens()["--gut-l"]).toBe("max(16px, env(safe-area-inset-left, 0px))");
+  expect(rootTokens()["--gut-r"]).toBe("max(16px, env(safe-area-inset-right, 0px))");
+  expect(rootTokens()["--tap"]).toBe("44px");
+  expect(page()).toMatch(/\.eye\s*{[^}]*min-width:\s*var\(--tap\)/);
+  expect(page()).toMatch(/\.mouth\s*{[^}]*height:\s*var\(--tap\)/);
+  expect(page()).toMatch(/button\.quiet\s*{[^}]*min-height:\s*var\(--tap\)/);
+  expect(page()).toMatch(/\.cta\s*{[^}]*min-height:\s*56px/);
+  expect(page()).toMatch(/body\s*{[^}]*overflow-x:\s*hidden/);
 });
 
-test("no rings drawing, no reference names", () => {
-  expect(page()).not.toContain('id="rings"');
-  for (const n of ["Breeze", "Bloom", "Ember", "Solar"]) expect(page()).not.toContain(n);
+// ---- the build's rules ----
+
+test("one inline script, no inline handlers, nothing external", () => {
+  expect(page().match(/<script/g)).toHaveLength(1);
+  expect(page()).not.toMatch(/<script[^>]*\ssrc\s*=/i);
+  expect(page()).not.toMatch(/\son[a-z]+=/i);
+  expect(page()).not.toMatch(/<(?:iframe|object|embed|img)\b/i);
+});
+
+test("no reference names, no mock-up notes", () => {
+  for (const n of ["Breeze", "Bloom", "Ember", "Solar"]) expect(page()).not.toMatch(new RegExp(n, "i"));
+  expect(page()).not.toMatch(/mock/i);
+  expect(page()).not.toMatch(/stand-in/i);
+});
+
+// ---- what was removed ----
+
+test("no sign-up form and no sign-up script", () => {
+  const p = page();
+  expect(p).not.toMatch(/<form\b/i);
+  for (const id of ["signup", "contact", "device", "signup-button", "signup-status", "t-reader", "join", "owner-count"]) {
+    expect(p, id).not.toContain(`id="${id}"`);
+  }
+  expect(p).not.toMatch(/window\.claude|claude\.use/);
+  expect(script()).not.toContain('"POST"');
+  expect(p).not.toMatch(/Join the test list|Put me on the list|Sign up</);
+});
+
+test("no reading-order switch, no rings, no fixed bar", () => {
+  const p = page();
+  for (const id of ["order-down", "order-up", "order-label", "sections", "rings", "joinbar", "barspace"]) {
+    expect(p, id).not.toContain(`id="${id}"`);
+  }
+  expect(p).not.toMatch(/Read the page|Top to bottom|Bottom to top/);
+  expect(p).not.toMatch(/joinbar/);
+  expect(script()).not.toMatch(/localStorage\.(?:get|set)Item\("order"/);
+});
+
+// ---- the page, top to bottom ----
+
+test("order: face, operators, how it works, world, test, privacy, footer", () => {
+  const p = markup();
+  const at = ["hero", "ops", "how", "world", "test", "privacy"].map((id) => p.indexOf(`id="${id}"`));
+  at.push(p.indexOf("<footer"));
+  for (const i of at) expect(i).toBeGreaterThan(-1);
+  expect([...at].sort((a, b) => a - b)).toEqual(at);
+  expect(p.match(/<section\b/g)).toHaveLength(6);
+});
+
+test("the face opens the page with the title, the subtitle and the sound line", () => {
+  const hero = innerHtml("hero");
+  expect(hero).toMatch(/class="face"[^>]*role="group"[^>]*aria-label="Sound player"/);
+  expect(hero).toMatch(/<h1[^>]*>Equilibrium<\/h1>/);
+  expect(hero).toContain("Quantum Equilibrium State of Notion");
+  expect(sentenceText("sound-line")).toBe(
+    "This is the sound of the sanctuary. Guilt's cool current and Grief's warm one move through it. It starts only when you press.",
+  );
+  expect(markup().match(/<h1\b/g)).toHaveLength(1);
+});
+
+test("eyes and mouth are real, labelled controls inside the face", () => {
+  const face = innerHtml("face");
+  expect(face).toMatch(/<button[^>]*id="rest-toggle"[^>]*class="[^"]*\beye\b[^"]*"[^>]*type="button"/);
+  expect(face).toMatch(/<button[^>]*id="rest-restart"[^>]*class="[^"]*\beye\b[^"]*"[^>]*type="button"/);
+  expect(face).toMatch(/<input[^>]*id="rest-volume"[^>]*type="range"/);
+  expect(face).toMatch(/<label[^>]*for="rest-volume"[^>]*>Volume<\/label>/);
+  expect(sectionText("rest-toggle")).toBe("Listen");
+  expect(sectionText("rest-restart")).toBe("Restart");
+  expect(page().match(/id="rest-toggle"/g)).toHaveLength(1);
+});
+
+test("the player keeps its ids and its status lines", () => {
+  expect(openTag("rest-status")).toMatch(/role="status"/);
+  for (const id of ["rest-now", "rest-volume-num"]) expect(openTag(id)).not.toBe("");
+  expect(sectionText("rest-status")).toMatch(/^Sound is off\./);
+  for (const id of ["rest-toggle", "rest-restart", "rest-volume", "rest-volume-num", "rest-status", "rest-now"]) {
+    expect(script(), id).toContain(`byId("${id}")`);
+  }
+});
+
+test("every canvas is hidden from assistive technology", () => {
+  const canvases = markup().match(/<canvas\b[^>]*>/g) ?? [];
+  expect(canvases).toHaveLength(3);
+  for (const c of canvases) expect(c).toContain('aria-hidden="true"');
+  expect(markup()).toMatch(/<canvas[^>]*id="stage"/);
+  expect(innerHtml("face")).toMatch(/<canvas[^>]*class="mind"[^>]*aria-hidden="true"/);
+  expect(openTag("world-art")).toMatch(/role="img"[^>]*aria-label="[^"]{40,}"/);
+});
+
+// ---- the sound ----
+
+test("the real music: limiter, the two banks, the three noise colours, volume, restart", () => {
+  const s = script();
+  for (const part of ["createDynamicsCompressor()", "C_MAJOR", "F_MAJOR", "MELODY_C", "MELODY_F", "WAVE_SECONDS",
+    '["pink", "white", "violet"]', "function start()", "function stop()", "MAX_GAIN"]) {
+    expect(s, part).toContain(part);
+  }
+  expect(s).toMatch(/master\.connect\(limiter\); limiter\.connect\(ctx\.destination\)/);
+  expect(s).toMatch(/restart\.addEventListener\("click"/);
+  expect(s).toMatch(/volume\.addEventListener\("input"/);
+});
+
+test("plays on a silent iPhone: playback session, guarded, before the AudioContext", () => {
+  const s = script();
+  const at = s.indexOf('audioSession.type = "playback"');
+  expect(at).toBeGreaterThan(-1);
+  expect(at).toBeLessThan(s.indexOf("new AC()"));
+  expect(at).toBeGreaterThan(s.indexOf("function start()"));
+  expect(s.slice(at - 200, at)).toMatch(/try\s*{\s*if \(navigator\.audioSession\)/);
+  expect(s.match(/audioSession\.type/g)).toHaveLength(1);
+});
+
+test("an analyser on the master output drives the face", () => {
+  const s = script();
+  expect(s).toMatch(/createAnalyser\(\)/);
+  expect(s).toMatch(/master\.connect\(analyser\)/);
+  expect(s).toMatch(/getByteFrequencyData/);
+  // low under 250 Hz, mid to 2000 Hz, high above
+  expect(s).toMatch(/BAND_HZ = \[\d+, 250, 2000, \d+\]/);
+  // the key turns the flow, the noise colour changes the stroke
+  expect(s).toMatch(/music\.key = f;/);
+  expect(s).toContain("COLOUR_STROKE");
+});
+
+// ---- motion ----
+
+test("one animation loop, paused in hidden tabs and for parts off screen", () => {
+  const s = script();
+  const calls = s.match(/requestAnimationFrame\(([^)]*)\)/g) ?? [];
+  expect(calls.length).toBeGreaterThan(0);
+  for (const c of calls) expect(c).toBe("requestAnimationFrame(frame)");
+  expect(s).toMatch(/visibilitychange/);
+  expect(s).toMatch(/IntersectionObserver/);
+  expect(s).toMatch(/doc\.hidden/);
+  expect(s).not.toMatch(/setInterval\((?!tick, 250\))/);
+});
+
+test("pixel ratio capped at 2, still frames under reduced motion, a fallback without WebGL", () => {
+  const s = script();
+  expect(s).toMatch(/Math\.min\(win\.devicePixelRatio \|\| 1, 2\)/);
+  expect(s.match(/devicePixelRatio/g)).toHaveLength(1);
+  expect(s).toMatch(/\(prefers-reduced-motion: reduce\)/);
+  expect(page()).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*{[^}]*animation:\s*none !important/);
+  expect(s).toContain("initFace2D()");
+  expect(page()).toMatch(/html:not\(\.gl\) #stage\s*{\s*display:\s*none/);
+  expect(page()).toMatch(/html:not\(\.gl\) \.pill\.on/);
+});
+
+// ---- the four operators ----
+
+const OPERATORS = [
+  { op: "kin", name: "Kin", sign: "[+]", words: "merge · gather", rule: "Merges particles of the same kind that arrive together." },
+  { op: "tide", name: "Tide", sign: "[-]", words: "refine · clear", rule: "Removes the smallest particles and refines the large ones." },
+  { op: "echo", name: "Echo", sign: "[*]", words: "split · copy", rule: "Splits a particle into two or three copies of the same kind that share its density." },
+  { op: "prism", name: "Prism", sign: "[/]", words: "split · shift", rule: "Splits a particle into pieces of density 2 or 1. Every second piece changes to the next kind." },
+];
+
+test("four pill buttons, one active, each with its words and its rule", () => {
+  const ops = innerHtml("ops");
+  const pills = ops.match(/<button\b[^>]*class="pill\b[^>]*>[\s\S]*?<\/button>/g) ?? [];
+  expect(pills).toHaveLength(4);
+  OPERATORS.forEach((o, i) => {
+    const tag = /<button\b[^>]*>/.exec(pills[i])![0];
+    expect(tag).toContain('type="button"');
+    expect(tag).toContain(`data-op="${o.op}"`);
+    expect(tag).toContain(`data-name="${o.name}"`);
+    expect(tag).toContain(`data-sign="${o.sign}"`);
+    expect(tag).toContain(`data-rule="${o.rule}"`);
+    expect(tag).toContain(`aria-pressed="${i === 0 ? "true" : "false"}"`);
+    expect(pills[i]).toContain(`<span class="name">${o.name}<span class="sr">`);
+    expect(pills[i]).toContain(`<span class="words">${o.words}</span>`);
+  });
+  expect(ops.match(/aria-pressed="true"/g)).toHaveLength(1);
+});
+
+test("the active pill's rule is in a polite live region", () => {
+  expect(openTag("rule")).toMatch(/aria-live="polite"/);
+  expect(sectionText("rule")).toBe(`${OPERATORS[0].name} ${OPERATORS[0].sign} ${OPERATORS[0].rule}`);
+  expect(script()).toMatch(/ruleText\.textContent = p\.getAttribute\("data-rule"\)/);
+});
+
+// ---- how it works ----
+
+test("how it works: five lean rule lines and the gauge note", () => {
+  const lines = (innerHtml("how").match(/<li>[\s\S]*?<\/li>/g) ?? []).map((li) => li.replace(/<[^>]*>/g, "").trim());
+  expect(lines).toEqual([
+    "Sources send particles onto the grid in waves. Each has a kind and a density, 1 to 9.",
+    "Before each wave you place, turn, move or remove operators. You see what comes next.",
+    "You fire the pulse. The wave resolves step by step.",
+    "Particles must reach collectors. Each collector takes certain kinds and needs a total density.",
+    "From level 7 a chaos gauge moves with every choice. Fill the collectors and end in its middle band.",
+  ]);
+  expect(sectionText("gauge-note")).toBe(
+    "Basis is all order: you lose. Overlord is all chaos: you lose. Hold Equilibrium to win. Operators in the right order form combos. Combos multiply the score, up to 5 times. The first six levels have no gauge.",
+  );
+  expect(innerHtml("how")).toMatch(/role="img" aria-label="Chaos gauge: Basis at the low end, Equilibrium in the middle, Overlord at the high end"/);
+});
+
+// ---- the world and the way in ----
+
+test("the world: the story and the honesty line", () => {
+  expect(sentenceText("world-copy")).toBe(
+    "The world A hidden sanctuary. Two keepers hold it in balance: Guilt, cool and blue. Grief, warm and amber. " +
+      "Two forces want its light, the Solus. Order would freeze it. Chaos would break it. You help the keepers hold the middle.",
+  );
+  expect(sectionText("world-honest")).toBe("This is the story behind the game. The current build does not tell it yet.");
+  expect(innerHtml("world")).toContain('id="world-honest"');
+});
+
+test("the Play link sits with the world, not in the opening", () => {
+  const world = innerHtml("world");
+  expect(world).toMatch(/<a class="cta play-link"[^>]*href="https:\/\/equilibrium\.solorpunk\.com\/play\/"/);
+  expect(sentenceText("play-world")).toBe("Play now in your browser");
+  expect(markup().match(/play-link/g)).toHaveLength(1);
+  expect(innerHtml("hero")).not.toMatch(/play-link|Play now|\/play\//);
+  expect(markup().match(/Play now/g)).toHaveLength(1);
+});
+
+test("the Play link follows the origin: same tab on the site, a new tab elsewhere", () => {
+  const s = script();
+  expect(s).toContain('host === "equilibrium.solorpunk.com" || host === "localhost" || host === "127.0.0.1"');
+  expect(s).toContain('if (onSite) { a.setAttribute("href", "/play/"); return; }');
+  expect(s).toContain('a.target = "_blank"');
+  expect(s).toContain('a.rel = "noopener"');
+  expect(s).toContain('" (opens in a new tab)"');
+});
+
+// ---- the test ----
+
+test("the test section's lean lines", () => {
+  const lines = (innerHtml("test-lines").match(/<li>[\s\S]*?<\/li>/g) ?? []).map((li) => li.replace(/<[^>]*>/g, "").trim());
+  expect(lines).toEqual([
+    "25 levels in your browser. Nothing to install.",
+    "Keyboard, mouse or touch. Works with a screen reader.",
+    "Reduced motion, high contrast, colour-blind modes, larger text.",
+    "Not yet tested for photosensitivity. If flashing affects you, turn on Reduced motion first.",
+    "One ask: tell me where you got stuck.",
+  ]);
+});
+
+// ---- privacy ----
+
+test("privacy text is the pinned text, word for word", () => expect(sectionText("privacy")).toBe(readFixture("privacy.txt")));
+
+test("privacy: the sign-up is closed, and says only how to leave", () => {
+  const text = sectionText("privacy");
+  expect(text).toContain(
+    'This page no longer takes sign-ups. If you signed up before, the button "Take me off the test list" shows here, in the browser you signed up with, and removes your sign-up.',
+  );
+  expect(text).not.toMatch(/The contact you write|Only I read the list|Once you are on the list/);
+});
+
+test("the removal button: in Privacy, hidden until this browser has the key", () => {
+  const privacy = innerHtml("privacy");
+  expect(privacy).toMatch(/<button type="button" class="quiet" id="leave-list" hidden>Take me off the test list<\/button>/);
+  expect(privacy).toMatch(/<p id="leave-status" role="status" tabindex="-1"><\/p>/);
+  expect(markup().match(/Take me off the test list<\/button>/g)).toHaveLength(1);
+  const s = script();
+  expect(s).toContain('var TOKEN_KEY = "equilibrium.signup_token";');
+  expect(s).toContain("if (onSite && readToken()) { leave.hidden = false; }");
+  expect(s).toMatch(/fetch\("\/api\/signup", {\s*method: method,\s*headers: { "Content-Type": "application\/json" },\s*body: JSON\.stringify\(body\),\s*credentials: "same-origin"/);
+  expect(s).toContain('send("DELETE", { token: token })');
+  expect(s.match(/fetch\(/g)).toHaveLength(1);
 });
