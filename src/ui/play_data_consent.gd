@@ -55,10 +55,17 @@ extends Control
 ## the smaller HEADER_SMALL style so the body gets more lines; on a compact
 ## landscape window the gutters and the panel's padding then shrink to
 ## TIGHT as well, and only upright may the body scroll after that. Upright
-## they shrink to TIGHT only when the body would get less than its least
-## height (SIZE_TARGET) and the panel would be taller than the window; the
-## title, the body and the buttons are then SPACE_1 apart too (the buttons
-## keep their 44 px).
+## the gutters above and below the panel and its padding shrink to TIGHT
+## only when the body would get less than its least height (SIZE_TARGET)
+## and the panel would be taller than the window; the title, the body and
+## the buttons are then SPACE_1 apart too, and SPACE_1 is all that is left
+## above and below the panel (the buttons keep their 44 px).
+## The gutters left and right of the panel never shrink upright: a dialog
+## is at most the window - 32 wide there (spec 15.25).
+## A wrapped button reports the height of its new width only later, so the
+## fit works its height out itself (_button_height()); with the button's
+## own, late answer the two fits (normal, TIGHT) would each undo the other
+## without end.
 ##
 ## KEYBOARD: while Body is shorter than its text (body_scrolls()) it is a
 ## focus stop with the theme's ScrollContainer focus ring
@@ -309,9 +316,12 @@ func _fit() -> void:
 ## _fit() with `gutter` px between the panel and the window and `pad` px
 ## inside the panel's edge; `close` puts the title, the body and the stacked
 ## buttons SPACE_1 apart (upright, when nothing else is left to give).
+## Upright the gutters at the sides stay SPACE_4 whatever `gutter` is, so
+## the panel is never wider than the window - 32 (spec 15.25).
 func _fit_with(view: Vector2, gutter: float, pad: int, close: bool = false) -> void:
 	var compact: bool = UiStyle.is_compact(view)
-	var width: float = minf(float(UiStyle.px(int(PANEL_WIDTH))), view.x - gutter * 2.0)
+	var side: float = maxf(gutter, float(UiStyle.SPACE_4)) if UiStyle.portrait_form() else gutter
+	var width: float = minf(float(UiStyle.px(int(PANEL_WIDTH))), view.x - side * 2.0)
 	_column.add_theme_constant_override(&"separation", UiStyle.SPACE_1 if close else (UiStyle.SPACE_2 if compact else UiStyle.SPACE_3))
 	_row.add_theme_constant_override(&"h_separation", UiStyle.SPACE_2)
 	_row.add_theme_constant_override(&"v_separation", UiStyle.SPACE_1 if close else UiStyle.SPACE_2)
@@ -324,7 +334,8 @@ func _fit_with(view: Vector2, gutter: float, pad: int, close: bool = false) -> v
 			button.size = Vector2(inner, button.size.y)
 	_title.custom_minimum_size = Vector2(inner, 0.0)
 	_body.custom_minimum_size = Vector2(inner, 0.0)
-	_fit_body(view, inner, float(pad), float(_column.get_theme_constant(&"separation")), gutter)
+	# Above and below, a panel that is `close` keeps only SPACE_1 of gutter.
+	_fit_body(view, inner, float(pad), float(_column.get_theme_constant(&"separation")), float(UiStyle.SPACE_1) if close else gutter)
 	var box: StyleBox = _panel.get_theme_stylebox(&"panel")
 	if box != null:
 		var padded: StyleBox = box.duplicate()
@@ -450,6 +461,8 @@ func _choices_height(inner: float) -> float:
 	var total: float = 0.0
 	for button: Button in buttons:
 		var size_of: Vector2 = button.get_minimum_size().max(button.custom_minimum_size)
+		if button.autowrap_mode != TextServer.AUTOWRAP_OFF:
+			size_of = Vector2(inner, _button_height(button, inner))
 		if lines == 0 or line_width + h_gap + size_of.x > inner + 0.5:
 			if lines > 0:
 				total += line_height + v_gap
@@ -460,6 +473,24 @@ func _choices_height(inner: float) -> float:
 			line_width += h_gap + size_of.x
 			line_height = maxf(line_height, size_of.y)
 	return total + line_height
+
+
+## The height a button whose text wraps takes at `width` px, worked out as
+## Button does it (its text wrapped inside its widest box). The button's own
+## get_minimum_size() still gives the height of its last width until it is
+## shaped again, after the fit.
+static func _button_height(button: Button, width: float) -> float:
+	var edge: Vector2 = Vector2.ZERO
+	for box_name: StringName in [&"normal", &"hover", &"pressed", &"disabled", &"focus"]:
+		var box: StyleBox = button.get_theme_stylebox(box_name)
+		if box != null:
+			edge = edge.max(box.get_minimum_size())
+	var text: String = button.atr(button.text)
+	var lines: TextParagraph = TextParagraph.new()
+	lines.break_flags = TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE | TextServer.BREAK_TRIM_START_EDGE_SPACES | TextServer.BREAK_TRIM_END_EDGE_SPACES
+	lines.width = maxf(width - edge.x, 1.0)
+	lines.add_string(text, button.get_theme_font(&"font"), button.get_theme_font_size(&"font_size"), button.language)
+	return maxf(ceilf(lines.get_size().y) + edge.y, button.custom_minimum_size.y)
 
 
 func _on_setting_changed(key: StringName, _value: Variant) -> void:

@@ -518,6 +518,25 @@ func _test_title_portrait() -> void:
 				if not hc and scale != 0.8:
 					await _check_note_portrait(where, view, scale)
 				await _check_consent_portrait(where, view, scale, frame == Vector2i(360, 560) and scale == 2.0)
+	# The question in every other language at font scale 2.0: a longer
+	# translation leaves the body less room, and the panel still keeps the
+	# window - 32 width (spec 15.25) and stays inside the window.
+	_settings.set(&"high_contrast_mode", false)
+	await _set_setting(&"font_scale", &"font_scale", 2.0)
+	for language: StringName in I18n.LANGUAGES:
+		if language == &"en":
+			continue
+		_settings.call(&"set_language", language)
+		await _frames(4)
+		for frame: Vector2i in [PORTRAIT_FRAMES[1], PORTRAIT_FRAMES[0]]:
+			await _resize(frame)
+			await _navigate(&"title")
+			await _frames(2)
+			var view: Rect2 = root.get_visible_rect()
+			await _check_consent_portrait("portrait %dx%d font 2.0 %s" % [frame.x, frame.y, language], view, 2.0, false)
+	_settings.call(&"set_language", &"en")
+	I18n.clear_cache()
+	await _frames(4)
 	# Focus after a flip while the play data question is open.
 	_settings.set(&"high_contrast_mode", false)
 	await _set_setting(&"font_scale", &"font_scale", 1.0)
