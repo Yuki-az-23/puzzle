@@ -144,7 +144,7 @@ One row per build, language, input kind and form, over every attempt that has an
 | `build`, `lang`, `via`, `form` | | the group |
 | `testers`, `attempts` | | distinct testers and attempts in the group |
 | `first_place_avg` | 1 | seconds from a wave's `plan` event to its first `place`, averaged over the plans that have one before the next `plan`, `rewind` or `restart` |
-| `refuses_per_wave` | 2 | `refuse` events divided by the waves played (`turns_played`) |
+| `refuses_per_wave` | 2 | `refuse` events divided by the waves planned (`plan` events: tries before a restart, waves undone by a rewind and a wave left before its pulse count, as their refusals do); empty when there is no `plan` event |
 | `refuse_<why>` | 2 | `refuse` events with that reason: `locked`, `dialog`, `outside`, `occupied`, `blocked`, `no_stock`, `unavailable`, `nothing_selected`, `no_operator`, `other` |
 | `hints_idle` | 3 | `hint` events with no place, move, rotate or remove before the next `pulse` (or the end of the attempt) |
 | `hints_idle_closed` | 3 | those of `hints_idle` that the player closed before that pulse (`hint_close` with `by: player`) |

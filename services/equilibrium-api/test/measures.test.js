@@ -284,7 +284,7 @@ describe("measureRows", () => {
     expect(rows[1]).toMatchObject({
       testers: 5, attempts: 5,
       first_place_avg: 2.5, // (2 + 3) / 2 for each attempt
-      refuses_per_wave: 0.5, // 1 refusal over 2 waves
+      refuses_per_wave: 0.5, // 1 refusal over 2 planned waves
       refuse_occupied: 5, refuse_blocked: 0,
       hints_idle: 5, hints_idle_closed: 5, // no edit between the hint and its pulse
       on_operator: 5, on_emitter: 5, on_empty: 0,
@@ -293,6 +293,32 @@ describe("measureRows", () => {
       place_remove: 5,
     });
     expect(rows[0]).toMatchObject({ testers: 5, attempts: 5, first_place_avg: 2, refuses_per_wave: 0, skips_per_attempt: 0 });
+  });
+
+  it("measure 2: refusals over the waves of the whole log, also those before a restart, undone by a rewind or never pulsed", async () => {
+    const { pool, send } = await database();
+    const refuse = (t, w = 1) => ({ k: "refuse", t, w, via: "touch", what: "place", why: "occupied", on: "operator", cell: [1, 2] });
+    for (const t of testers(5)) {
+      await send(t, [
+        // Three tries of wave 1, one refusal in each; the summary knows the last run only.
+        attempt({
+          turns_played: 1,
+          events: [
+            plan(0), refuse(1), pulse(2),
+            plan(3, 2), { k: "rewind", t: 4, w: 2, via: "touch", to: 1 },
+            plan(4), refuse(5), pulse(6),
+            { k: "restart", t: 7, w: 2, via: "touch" },
+            plan(7), refuse(8), pulse(9),
+          ],
+        }),
+        // Left while planning wave 1: no wave played, two refusals.
+        attempt({ attempt_no: 2, outcome: "incomplete", stars: 0, turns_played: 0, events: [plan(0), refuse(1), refuse(2)] }),
+      ]);
+    }
+    const rows = await measureRows(pool);
+    expect(rows.length).toBe(1);
+    // 5 refusals over the 5 waves the log planned (4 + 1), not over turns_played (1 + 0).
+    expect(rows[0]).toMatchObject({ attempts: 10, refuse_occupied: 25, refuses_per_wave: 1 });
   });
 
   it("measure 6: pulses up to and including the first win, over earlier attempts of that tester and level", async () => {
@@ -343,7 +369,8 @@ describe("measureRows", () => {
     expect(rows.length).toBe(1);
     expect(rows[0]).toMatchObject({
       lang: "unknown", via: "unknown", form: "unknown", testers: 5, attempts: 5,
-      first_place_avg: null, refuses_per_wave: 0, skips_per_attempt: 0, pulses_to_first_win_avg: null,
+      // No log, so no wave to divide by: empty, not 0 refusals per wave.
+      first_place_avg: null, refuses_per_wave: null, skips_per_attempt: 0, pulses_to_first_win_avg: null,
     });
   });
 

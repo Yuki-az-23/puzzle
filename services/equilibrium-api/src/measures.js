@@ -9,12 +9,19 @@
 //
 // The measures, and where each is in a counter object:
 //   1. seconds from a wave's `plan` to its first `place`   first_place_sum / first_place_n
-//   2. `refuse` events per wave, by `why`                  refuse_why, waves_played
+//   2. `refuse` events per wave, by `why`                  refuse_why, ev.refuse / ev.plan
 //   3. a `hint` with no edit before the next `pulse`       hints_idle, hints_idle_closed
 //   4. `press` and `refuse` together, by `on`              on
 //   5. `skip` events per attempt                           skips, attempts
 //   6. pulses up to and including the first win            pulses, first_wins
 // and `place_remove`: an operator placed and removed again within one wave.
+//
+// A wave of measure 2 is a `plan` event: one planning of a wave, the time in
+// which a refusal can happen. The log keeps the tries before a restart, the
+// waves undone by a rewind and a wave the player left before its pulse (spec
+// 4.1), and each of those has its own `plan`. `waves_played` (the summary's
+// turns_played) counts the run after the last restart only, so it is never the
+// divisor of a count taken over the whole log.
 //
 // The events were checked by src/schemas.js when they were stored. They are
 // still read defensively here: an event this file does not know is not counted
@@ -190,6 +197,9 @@ const time = (value) => new Date(value).getTime() || 0;
  * "unknown" where the attempt does not say. A group with fewer than
  * `minTesters` distinct testers gives no row.
  *
+ * refuses_per_wave (measure 2): the group's `refuse` events over its `plan`
+ * events (see the header); empty when the group has no `plan` event.
+ *
  * pulses_to_first_win_avg (measure 6): per tester and level, the pulses of
  * that tester's attempts at that level (in the order attempt_no, finished_at)
  * up to and including the first with first_win true, whatever group the
@@ -261,7 +271,7 @@ export async function measureRows(pool, { minTesters = 5 } = {}) {
       testers: group.testers.size,
       attempts: n.attempts,
       first_place_avg: ratio(n.first_place_sum, n.first_place_n),
-      refuses_per_wave: ratio(n.ev.refuse, n.waves_played),
+      refuses_per_wave: ratio(n.ev.refuse, n.ev.plan),
       hints_idle: n.hints_idle,
       hints_idle_closed: n.hints_idle_closed,
       skips_per_attempt: ratio(n.skips, n.attempts),
