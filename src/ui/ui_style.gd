@@ -83,6 +83,7 @@ extends RefCounted
 ## board, particle and operator drawing keep their own colours.
 
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
+const GlassPillBox := preload("res://src/ui/glass_pill_box.gd")
 const MusicKeyCycle := preload("res://src/systems/music_key_cycle.gd")
 
 # ----------------------------------------------------------------------------
@@ -134,6 +135,13 @@ const TOKENS_NORMAL: Dictionary = {
 	&"stage.fill": Color("#fff4e0"),
 	&"stage.chaos": Color("#6619ff"),
 	&"stage.muted": Color("#8f979c"),
+	# Dark Stage Phase 2 (game look spec section 8): the calm backing behind
+	# the portrait info strip (`calm.shade`, a soft dark shade that is never
+	# bordered) and its opaque stand-in for the contrast rules
+	# (`calm.ground`: the shade over the stage); the black glass of a pill.
+	&"calm.shade": Color(0.012, 0.012, 0.02, 0.86),
+	&"calm.ground": Color("#040406"),
+	&"glass.black": Color(0.0, 0.0, 0.0, 0.62),
 }
 
 ## High contrast mode (spec 14.6: #1a1a1a screen, black panels, white edges,
@@ -181,6 +189,9 @@ const TOKENS_HIGH_CONTRAST: Dictionary = {
 	&"stage.fill": Color("#ffffff"),
 	&"stage.chaos": Color("#6e19ff"),
 	&"stage.muted": Color("#a6a6a6"),
+	&"calm.shade": Color("#000000"),
+	&"calm.ground": Color("#000000"),
+	&"glass.black": Color("#000000"),
 }
 
 ## Colour-blind modes (spec 14.3) in which a chrome accent would look like a
@@ -258,6 +269,14 @@ const CONTRAST_PAIRS: Array = [
 	[&"action.pulse", &"surface.panel", 3.0], [&"signal", &"bg.base", 3.0],
 	[&"light.solus", &"board.bg", 3.0], [&"stage.fill", &"board.bg", 3.0],
 	[&"stage.chaos", &"board.bg", 3.0], [&"stage.muted", &"board.bg", 3.0],
+	# The strip on its calm backing and the rail (Phase 2 colours): text,
+	# the Solus lights and the unlit marks.
+	[&"text.primary", &"calm.ground", 4.5], [&"text.secondary", &"calm.ground", 4.5],
+	[&"signal", &"calm.ground", 4.5], [&"status.good", &"calm.ground", 4.5],
+	[&"light.solus", &"calm.ground", 3.0], [&"light.solus", &"surface.panel", 3.0],
+	[&"stage.muted", &"calm.ground", 3.0], [&"stage.muted", &"surface.panel", 3.0],
+	[&"line.control", &"calm.ground", 3.0], [&"focus.ring", &"calm.ground", 3.0],
+	[&"focus.ring", &"board.bg", 3.0], [&"line.control", &"board.bg", 3.0],
 ]
 
 # ----------------------------------------------------------------------------
@@ -859,6 +878,55 @@ static func draw_scanlines(canvas: CanvasItem, rect: Rect2) -> void:
 # ----------------------------------------------------------------------------
 # StyleBoxes
 # ----------------------------------------------------------------------------
+
+## Width of the calm backing's soft edge (calm_box()), px before font scale.
+const CALM_SOFT_EDGE: float = 6.0
+
+
+## The calm backing (Dark Stage Phase 2, game look spec section 8): a soft
+## dark shade with no border behind a group of read-only info (the portrait
+## info strip). Its edge fades out over the last CALM_SOFT_EDGE px inside
+## the rect (the glow band of a ChamferStyleBox in the shade's own colour,
+## around a fill shrunk by as much), so it reads as shade, not as a box, and
+## nothing is drawn outside the rect (a ScrollContainer clips it). High contrast: a flat bg.base fill, no soft edge. `pad_h` / `pad_v`:
+## its content margins.
+static func calm_box(pad_h: float = 4.0, pad_v: float = 4.0) -> ChamferStyleBox:
+	var hc: bool = high_contrast()
+	var shade: Color = color(&"bg.base") if hc else color(&"calm.shade")
+	var out: ChamferStyleBox = box(shade, Color(0, 0, 0, 0), 0, CUT_L, pad_h, pad_v)
+	if not hc:
+		out.glow_color = shade
+		out.glow_width = CALM_SOFT_EDGE
+		out.expand_margin = -CALM_SOFT_EDGE
+	return out
+
+
+## A black-glass pill (Dark Stage Phase 2, game look spec section 8): a
+## capsule of glass.black with a glass.highlight line along its top and a
+## line.control edge. `state`: &"normal", &"hover", &"pressed", &"focus"
+## (the focus.ring ring outside a focus.gap band, a brighter fill and a warm
+## light.solus halo). High contrast: an opaque fill, a 2 px edge and the
+## yellow ring only. Reduced motion keeps everything but the halo.
+static func pill_box(state: StringName = &"normal") -> GlassPillBox:
+	var hc: bool = high_contrast()
+	var out: GlassPillBox = GlassPillBox.new()
+	out.fill = color(&"glass.black")
+	out.highlight = color(&"glass.highlight")
+	out.edge = color(&"line.control")
+	out.edge_width = float(BORDER_CONTROL if hc else BORDER_SUBTLE)
+	match state:
+		&"hover", &"pressed":
+			out.fill = color(&"surface.hover") if hc else Color(color(&"surface.hover"), 0.8)
+		&"focus":
+			out.fill = color(&"surface.raised") if hc else Color(color(&"surface.hover"), 0.9)
+			out.ring = color(&"focus.ring")
+			out.ring_width = float(BORDER_FOCUS_HIGH_CONTRAST if hc else BORDER_FOCUS)
+			out.ring_gap = float(FOCUS_GAP)
+			out.gap_color = color(&"focus.gap")
+			if not hc and not reduced_motion():
+				out.halo = Color(color(&"light.solus"), 0.22)
+				out.halo_width = GLOW_WIDTH * 2.0
+	return out
 
 ## A ChamferStyleBox.
 static func box(fill: Color, edge: Color, edge_width: int = BORDER_SUBTLE, cut: float = CUT_M, pad_h: float = 12.0, pad_v: float = 8.0, corners: int = ChamferStyleBox.CORNERS_ALL) -> ChamferStyleBox:

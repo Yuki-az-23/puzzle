@@ -26,6 +26,9 @@ extends BoxContainer
 ##   compact     (compact = true; the game HUD) one flag button showing the
 ##               active language with a small chevron; pressing it opens a
 ##               popup with the same seven flags, focus on the active one.
+##               The button is a black-glass pill (FlagButton.glass, Dark
+##               Stage Phase 2: UiStyle.pill_box()), its focus ring shown
+##               for keyboard focus only.
 ##               Escape or a click outside closes it without a change.
 ##               The popup opens under the button, or above it when there
 ##               is no room below; it is never wider than the window - 32
@@ -112,6 +115,13 @@ class FlagButton:
 	## Where the chevron points (down: a popup below; up: the title's bar).
 	var chevron_dir: Vector2 = Vector2.DOWN
 	var flag_size: Vector2 = Vector2(30.0, 20.0)
+	## The black-glass pill look (Dark Stage Phase 2; the HUD's compact
+	## opener): a UiStyle.pill_box() behind the flag, and the focus ring only
+	## for visible (keyboard) focus, so a tap leaves no ring.
+	var glass: bool = false:
+		set(value):
+			glass = value
+			queue_redraw()
 
 	func _init() -> void:
 		flat = true
@@ -132,7 +142,14 @@ class FlagButton:
 
 	func _draw() -> void:
 		var ci: RID = get_canvas_item()
-		if is_hovered() and not has_focus():
+		if glass:
+			var state: StringName = &"normal"
+			if has_focus(true):
+				state = &"focus"
+			elif button_pressed or is_hovered():
+				state = &"hover"
+			UiStyleRef.pill_box(state).draw(ci, Rect2(Vector2(2.0, 4.0), size - Vector2(4.0, 8.0)))
+		elif is_hovered() and not has_focus():
 			UiStyleRef.box(UiStyleRef.color(&"surface.hover"), Color(0, 0, 0, 0), 0, UiStyleRef.CUT_S, 0.0, 0.0).draw(
 				ci, Rect2(Vector2(2.0, 2.0), size - Vector2(4.0, 4.0)))
 		var rect: Rect2 = flag_rect()
@@ -149,7 +166,7 @@ class FlagButton:
 			var tip: Vector2 = Vector2(rect.end.x + flag_size.y * 0.42, rect.get_center().y + flag_size.y * 0.12 * chevron_dir.y)
 			ThemePaletteRef.draw_arrow_head(self, tip, chevron_dir, flag_size.y * 0.32, flag_size.y * 0.36,
 				UiStyleRef.color(&"text.secondary"))
-		if has_focus():
+		if has_focus() and not glass:
 			UiStyleRef.focus_box(UiStyleRef.CUT_S).draw(ci, Rect2(Vector2(2.0, 2.0), size - Vector2(4.0, 4.0)))
 
 
@@ -442,6 +459,7 @@ func _rebuild() -> void:
 	if compact:
 		_opener = _make_button(I18n.language(), true)
 		_opener.name = "LanguageButton"
+		_opener.glass = true
 		_opener.accessibility_name = I18n.t("Language")
 		_opener.accessibility_description = "%s. %s" % [I18n.native_name(I18n.language()), I18n.t("Opens the list of languages.")]
 		_opener.tooltip_text = I18n.t("Language: %s") % I18n.native_name(I18n.language())

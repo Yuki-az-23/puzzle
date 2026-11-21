@@ -4305,17 +4305,29 @@ func _show_banner(text: String, color: Color, seconds: float) -> void:
 	plate.border_color = color
 	plate.bg_color = UiStyle.color(&"surface.panel")
 	_banner.add_theme_stylebox_override(&"panel", plate)
-	# Wraps instead of growing past the grid at a large font scale.
-	var wanted: float = ThemePalette.font().get_string_size(
-		text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, ThemePalette.font_size(20)).x + 4.0
-	var room: float = maxf(120.0, float(_grid_size.x) * _cell_size - 48.0)
 	_banner_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_banner_label.custom_minimum_size = Vector2(minf(wanted, room), 0.0)
-	_banner.reset_size()
+	_fit_banner_width()
 	_place_banner()
 	_banner_holder.visible = true
 	_banner_holder.modulate = Color.WHITE
 	_banner_left = seconds
+
+
+## The banner's width: its text on one line, but wrapped instead of growing
+## past the grid (a large font scale, a long translation, or a cell that
+## shrinks while it shows, as when the portrait strip grows after a wave).
+## The plate's own padding counts, so the whole banner stays inside the grid.
+func _fit_banner_width() -> void:
+	if _banner_label == null:
+		return
+	var wanted: float = ThemePalette.font().get_string_size(
+		_banner_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, ThemePalette.font_size(20)).x + 4.0
+	var plate: StyleBox = _banner.get_theme_stylebox(&"panel")
+	var room: float = maxf(120.0, float(_grid_size.x) * _cell_size - plate.get_minimum_size().x - 4.0)
+	var width: float = minf(wanted, room)
+	if not is_equal_approx(_banner_label.custom_minimum_size.x, width):
+		_banner_label.custom_minimum_size = Vector2(width, 0.0)
+		_banner.reset_size()
 
 
 ## The turn banner sits just below or above the board when there is room
@@ -4325,6 +4337,8 @@ func _show_banner(text: String, color: Color, seconds: float) -> void:
 func _place_banner() -> void:
 	if _banner_holder == null or session == null:
 		return
+	if _banner_holder.visible:
+		_fit_banner_width()
 	var pixels: Vector2 = Vector2(_grid_size) * _cell_size
 	var board: Rect2 = Rect2(_origin, pixels)
 	var height: float = _banner.get_combined_minimum_size().y

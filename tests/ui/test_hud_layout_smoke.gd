@@ -91,6 +91,20 @@ extends SceneTree
 ## language popup lies inside the window, at most its width - 32, with all
 ## seven flags (_test_portrait_popup(); it opens above its flag when there is
 ## no room below).
+## The info strip (spec 15.25, amendment 2026-11-21; _test_portrait_strip()):
+## at 402x679, 390x664, 360x560 and 430x740, levels 1, 7, 13, 21 and 25, in
+## English, Romansh, Russian and Hebrew, with key hints and as on a touch
+## phone: when the HUD shows the whole strip, its scroll bar is hidden, it
+## does not scroll and every part lies inside it; when it does not
+## (the fallback), the cell is at the floor's edge: the whole strip would
+## have pushed it under portrait_floor(); every cell keeps the floor (or what
+## the width allows), the language button is at least 44 x 44, the title row
+## is mirrored in Hebrew, and a tap on the wave readout draws no focus ring
+## and does not scroll the strip. The fallback cases are printed, and level 1
+## and 13 at 402x679 (every language, both modes; the plan's width is the
+## flow's real width, the panel's content margins), levels 1 and 13 in
+## English at 390x664 and every level at 430x740 with key hints must fit
+## whole.
 ## A check also fails when the engine logs an error. Exit code = number of
 ## failed checks (max 100). Settings go to a scratch file; the player's files
 ## are never written.
@@ -109,6 +123,8 @@ const AriaSupport := preload("res://src/ui/aria_support.gd")
 const LanguagePicker := preload("res://src/ui/language_picker.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
 const I18n := preload("res://src/systems/i18n.gd")
+const KeyHints := preload("res://src/ui/key_hints.gd")
+const Hud := preload("res://src/ui/hud.gd")
 
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
 const SCRATCH_SAVE: String = "user://test_hud_layout_save.cfg"
@@ -118,6 +134,12 @@ const SCRATCH_SETTINGS: String = "user://test_hud_layout_settings.cfg"
 const REPLAY_LANGUAGES: Array[StringName] = [&"en", &"ru", &"uk", &"nl", &"pl", &"rm", &"he"]
 ## Portrait frames (spec 15.25): an iPhone's page area in Safari and the floor.
 const PORTRAIT_FRAMES: Array[Vector2] = [Vector2(390.0, 664.0), Vector2(360.0, 560.0)]
+## The info strip pass (spec 15.25, amendment 2026-11-21): phone frames,
+## levels and languages (the longest words: Romansh and Russian; Hebrew right
+## to left).
+const STRIP_FRAMES: Array[Vector2] = [Vector2(402.0, 679.0), Vector2(390.0, 664.0), Vector2(360.0, 560.0), Vector2(430.0, 740.0)]
+const STRIP_LEVELS: Array[int] = [1, 7, 13, 21, 25]
+const STRIP_LANGUAGES: Array[StringName] = [&"en", &"rm", &"ru", &"he"]
 ## Portrait levels measured again with the mistakes toggle shown.
 const PORTRAIT_MISTAKE_LEVELS: Array[int] = [1, 13, 23, 25]
 ## Controls that must always be on screen without scrolling at 1280x720.
@@ -255,6 +277,8 @@ func _run() -> void:
 		for n: int in PORTRAIT_MISTAKE_LEVELS:
 			await _test_portrait_level(n, frame, &"en", true)
 	await _test_portrait_large_font(25)
+	# The info strip shows all of itself unless the board's cell floor stops it.
+	await _test_portrait_strip()
 	# Overlays upright: every tutorial step, the dialog and the HUD language
 	# popup at both phone sizes, font scale 1.0 and 2.0.
 	for scale: float in [1.0, 2.0]:
@@ -1196,3 +1220,94 @@ func _test_portrait_popup(frame: Vector2, scale: float) -> void:
 	root.content_scale_aspect = real_aspect
 	await _frames(2)
 
+
+## The info strip pass (see the header).
+func _test_portrait_strip() -> void:
+	_section("portrait info strip")
+	var fallbacks: PackedStringArray = PackedStringArray()
+	for touch: bool in [false, true]:
+		KeyHints.touch_override = 1 if touch else 0
+		KeyHints.shared().reset()
+		for language: StringName in STRIP_LANGUAGES:
+			if language != &"en":
+				_settings.call("set_language", language)
+			for frame: Vector2 in STRIP_FRAMES:
+				for n: int in STRIP_LEVELS:
+					var board: Control = await _make_portrait_board(n, frame)
+					var label: String = "strip %dx%d %s %s level %d" % [roundi(frame.x), roundi(frame.y), language, "touch" if touch else "keys", n]
+					var whole: bool = _check_strip(board, label, n, frame, language == &"he")
+					if not whole:
+						fallbacks.append("%dx%d %s %s L%d" % [roundi(frame.x), roundi(frame.y), language, "touch" if touch else "keys", n])
+						var keys_en: bool = language == &"en" and not touch
+						if (frame == Vector2(402.0, 679.0) and n in [1, 13]) \
+								or (keys_en and ((frame == Vector2(390.0, 664.0) and n in [1, 13]) or frame == Vector2(430.0, 740.0))):
+							_check(false, "%s: the whole strip fits" % label)
+					if language == &"en" and n == 7:
+						await _check_strip_tap(board, label)
+					await _free_portrait_board(board)
+			if language != &"en":
+				_settings.call("set_language", I18n.ENGLISH)
+	KeyHints.touch_override = -1
+	KeyHints.shared().reset()
+	print("  strip fallback (part of the strip scrolls) in %d of %d: %s" % [fallbacks.size(),
+		2 * STRIP_LANGUAGES.size() * STRIP_FRAMES.size() * STRIP_LEVELS.size(), ", ".join(fallbacks)])
+	_check_no_errors("in the info strip pass")
+
+
+## One strip's rules; returns whether the whole strip shows.
+func _check_strip(board: Control, label: String, n: int, frame: Vector2, rtl: bool) -> bool:
+	var hud: Control = _any_hud(board)
+	var strip: ScrollContainer = hud.get_node_or_null("InfoStrip") as ScrollContainer if hud != null else null
+	var flow: Control = strip.find_child("StripFlow", true, false) as Control if strip != null else null
+	_check(strip != null and flow != null, "%s: an InfoStrip with its StripFlow" % label)
+	if strip == null or flow == null:
+		return true
+	var level: LevelData = board.get("level") as LevelData
+	var cut: bool = bool(hud.get("_strip_cut"))
+	var strip_rect: Rect2 = strip.get_global_rect()
+	var cell: float = (board.call("get_cell_rect", Vector2i.ZERO) as Rect2).size.x
+	var floor_px: float = Hud.portrait_floor(frame, n)
+	# The floor, or what the width allows (the grid then spans the window).
+	var width_bound: bool = cell * float(level.grid_size.x) >= frame.x - 48.0
+	_check(cell >= UiStyle.PORTRAIT_MIN_CELL - 0.5 and (cell >= floor_px - 0.5 or width_bound or cut),
+		"%s: %.0f px cells (floor %.0f)" % [label, cell, floor_px])
+	if not cut:
+		var outside: PackedStringArray = PackedStringArray()
+		for node: Node in flow.get_children():
+			var part: Control = node as Control
+			if part.visible and not strip_rect.grow(0.5).encloses(part.get_global_rect()):
+				outside.append("%s %s" % [part.name, str(part.get_global_rect())])
+		_check(outside.is_empty() and not strip.get_v_scroll_bar().visible and strip.scroll_vertical == 0,
+			"%s: the whole strip shows, no scroll bar %s" % [label, str(outside)])
+	else:
+		_check(strip.vertical_scroll_mode == ScrollContainer.SCROLL_MODE_AUTO,
+			"%s: the part of the strip that does not fit scrolls (cells %.0f, floor %.0f)" % [label, cell, floor_px])
+	var picker: LanguagePicker = hud.get("language_picker") as LanguagePicker
+	var opener: Control = picker.opener() if picker != null else null
+	_check(opener != null and opener.size.x >= 43.5 and opener.size.y >= 43.5 and strip.is_ancestor_of(opener),
+		"%s: the language button is in the strip, at least 44 x 44 (%s)" % [label, str(opener.size) if opener != null else "none"])
+	var line: Control = strip.find_child("LevelLabel", true, false) as Control
+	if line != null and opener != null:
+		var left: bool = opener.get_global_rect().get_center().x < line.get_global_rect().get_center().x
+		_check(left == rtl, "%s: the language button is on the %s of the level line" % [label, "left" if rtl else "right"])
+	return not cut
+
+
+## A tap on the wave readout: no focus ring, the strip does not scroll.
+func _check_strip_tap(board: Control, label: String) -> void:
+	var hud: Control = _any_hud(board)
+	var strip: ScrollContainer = hud.get_node_or_null("InfoStrip") as ScrollContainer
+	var readout: Control = hud.get("wave_indicator") as Control
+	var before: int = strip.scroll_vertical
+	var at: Vector2 = readout.get_global_rect().get_center()
+	for pressed: bool in [true, false]:
+		var event: InputEventMouseButton = InputEventMouseButton.new()
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.pressed = pressed
+		event.position = at
+		event.global_position = at
+		root.push_input(event)
+		await _frames(2)
+	await _frames(2)
+	_check(not readout.has_focus(true) and strip.scroll_vertical == before,
+		"%s: a tap on the wave readout draws no ring and does not scroll (%d -> %d)" % [label, before, strip.scroll_vertical])

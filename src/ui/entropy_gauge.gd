@@ -468,7 +468,7 @@ func _draw() -> void:
 		else:
 			_draw_advice(legend_y + float(small) * 0.45 + 4.0, small)
 
-	if has_focus():
+	if has_focus(true):
 		UiStyle.focus_box(UiStyle.CUT_S).draw(get_canvas_item(), Rect2(Vector2.ZERO, size))
 
 
@@ -576,7 +576,7 @@ func _draw_thin() -> void:
 			tint = chaos_color.lightened(0.3)
 		_draw_advice_icon(width - icon_w, mid, icon, direction, tint)
 
-	if has_focus():
+	if has_focus(true):
 		UiStyle.focus_box(UiStyle.CUT_S).draw(get_canvas_item(), Rect2(Vector2.ZERO, size))
 
 

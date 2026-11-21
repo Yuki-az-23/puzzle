@@ -85,12 +85,28 @@ extends Control
 ##   An upright window has no rail. _build_portrait() moves the same nodes
 ##   into other containers once, after _build() (a flip reloads the screen,
 ##   so the form never changes on a live HUD):
-##   - InfoStrip: the info block's ScrollContainer, full width at the top. Its
-##     first lines are the TitleRow (level line, wave readout, language
-##     button); then the gauge (its thin form, EntropyGauge.thin), the wave
-##     list, score, combos and collectors, which scroll inside the strip.
+##   - InfoStrip: the info block's ScrollContainer, full width at the top,
+##     on the calm backing (UiStyle.calm_box(): a soft dark shade, never
+##     bordered; Dark Stage Phase 2, game look spec section 8). STRIP ORDER
+##     (spec 15.25, amendment 2026-11-21), by meaning and width:
+##     1. TitleRow: the level line over the wave readout (TitleColumn), the
+##        language button beside both (a black-glass pill, FlagButton.glass;
+##        at least 44 x 44, so the row is 44 px tall and the two short lines
+##        fit beside it). Where the player is comes first.
+##     2. StripFlow (an HFlowContainer, STRIP_GAP_H between parts): the wave
+##        list (what comes next), the score with its star marks (how it
+##        goes), the thin gauge (levels 7+, EntropyGauge.thin), the combo
+##        goals and the collector rows (the goals). Each part is as wide as
+##        its content on one line (its strip_size(); the gauge
+##        STRIP_GAUGE_WIDTH), so short parts share a line; a part alone on
+##        its line stretches across it. Measured in Romansh, Russian and
+##        Hebrew (the longest words): the wave readout beside the level line
+##        saves a whole line on every level, which a readout in the flow
+##        never did (it is 250-270 px wide and shared no line).
 ##     The strip sits left to right like the board; its lines follow the
-##     language (Hebrew mirrors them).
+##     language (Hebrew mirrors them). The strip's sizes only grow during a
+##     level (set_level_title() resets them), so the board does not move
+##     while a replay runs.
 ##   - ControlPanel (the rail's PanelContainer, renamed): full width at the
 ##     bottom. Top to bottom: StatusRow (the status line, one or two lines,
 ##     beside the timer, or above it when the timer would leave it less than
@@ -106,15 +122,34 @@ extends Control
 ##     so Settings stays last in the Tab order; the row is laid out in the
 ##     opposite direction. Tab order: strip, board, panel, Settings last.
 ##   _layout_portrait() picks the rows and heights by the give-way order of
-##   spec 15.25: (1) the strip is two lines and scrolls inside itself; it
-##   shows more of the info block only where that costs the board no cell
-##   px; the status line takes a second line on the same terms; (2) the
-##   cell is floor(min(w / cols, h / rows)) (the board, at least
-##   UiStyle.PORTRAIT_MIN_CELL; under that floor the board's top and bottom
-##   margins give way to 0 first, so the grid stays between the strip and
-##   the panel); (3) above font scale 1.0 the board screen
-##   may scroll as one page (GameBoard's PageScroll, from
-##   portrait_min_height()). board_area() is the rect between the strip and
+##   spec 15.25 as amended on 2026-11-21: (1) the strip shows ALL of itself,
+##   with no scroll bar, and the board gives way, down to the cell floor
+##   portrait_floor() (44 px on levels 1-12 and 28 px after them; 24 px,
+##   UiStyle.PORTRAIT_MIN_CELL, on a phone smaller than PORTRAIT_SMALL such
+##   as 360x560; never above what the width allows). STRIP PLAN
+##   (strip_plan(), _plan_strip()) gives the strip's height line by line;
+##   STRIP CUT (strip_cut()) drops the board's margins first, and only when
+##   the cell would still fall under the floor do the strip's last lines go,
+##   one by one: the strip then scrolls inside itself (the fallback; its bar
+##   shows, `_strip_cut`). The status line takes a second line only where
+##   that changes neither the cell nor the strip, and always while key hints
+##   are hidden (the touch help line needs two). Measured at font scale 1.0
+##   (tests/ui/test_hud_layout_smoke.gd prints the list; levels 1, 7, 13,
+##   21, 25 in en, rm, ru, he; 67 of 160 cases fall back): at 430x740
+##   everything fits with key hints, and on a touch phone all but level 25;
+##   at 402x679 levels 1 and 13 always fit, level 25 falls back, and levels
+##   7 and 21 fall back on a touch phone and in Russian; 390x664 is the same
+##   but levels 1 and 13 fall back in Russian on a touch phone (its status
+##   line takes two lines); at 360x560 levels 13, 21 and 25 always fall
+##   back (and 7 in Russian on a touch phone). Level 1
+##   fits everywhere but Russian on a touch phone at 390x664. (2) the cell is floor(min(w / cols,
+##   h / rows)) (at least UiStyle.PORTRAIT_MIN_CELL; under it the board's
+##   margins give way to 0, so the grid stays between the strip and the
+##   panel); (3) above font scale 1.0 the board screen may scroll as one
+##   page (GameBoard's PageScroll, from portrait_min_height()).
+##   FOCUS in the strip: the read-only parts ring only a visible (keyboard)
+##   focus (has_focus(true)); a tap never scrolls the strip, and Tab
+##   scrolls a cut strip to the focused part (_on_strip_focus()). board_area() is the rect between the strip and
 ##   the panel minus the board margin; set_grid_size() tells the HUD the
 ##   grid; board_area_changed tells the board to lay out again. Pulse and the
 ##   tray are never in a region that scrolls on its own.
@@ -179,8 +214,13 @@ extends Control
 ##   contrast or under reduced motion). The wave heading is small JetBrains
 ##   Mono capitals; numbers (score, collector counts, wave readout,
 ##   timer) are JetBrains Mono. Each collector row is an LED segment meter
-##   (lit segments in the signal colour, the count written beside it, so the
-##   meter is never colour alone). The Pulse button is the &"pulse" console
+##   (lit segments in light.solus, the count written beside it, so the
+##   meter is never colour alone). Dark Stage Phase 2 colours (game look
+##   spec section 8) in both forms: the wave pips, the earned stars and
+##   their marks, the done combo marks and the meters light in light.solus;
+##   unlit stars are stage.muted. The read-only info controls draw their
+##   focus ring only for visible (keyboard) focus: has_focus(true), so a tap
+##   on a phone leaves no ring. The Pulse button is the &"pulse" console
 ##   button; while planning a faint halo breathes around it with the music
 ##   phrase (UiStyle.glow_level, one breath per 4 s, never a flash; still
 ##   under reduced motion, absent in high contrast).
@@ -281,6 +321,14 @@ const PORTRAIT_PAD_V: float = 4.0
 ## Portrait: the least share of the control panel's width the status line
 ## keeps beside the wave timer; with less the timer goes under it.
 const STATUS_MIN_SHARE: float = 0.4
+## Portrait strip: the gap between parts on one line of the StripFlow, and
+## between collector rows side by side.
+const STRIP_GAP_H: int = 10
+const ZONE_ROW_GAP: int = 12
+## Smallest width of a collector row's LED meter in the portrait strip, and
+## the width the thin gauge asks for there (it grows with the line).
+const ZONE_METER_MIN: float = 48.0
+const STRIP_GAUGE_WIDTH: float = 150.0
 
 var entropy_gauge: EntropyGauge = null
 var wave_preview: WavePreview = null
@@ -354,7 +402,16 @@ var _level_number: int = 0
 var _level_name: String = ""
 var _world_name: String = ""
 var _status_label: Label = null
-var _zones_box: VBoxContainer = null
+## The collector rows: a VBoxContainer in the rail, an HFlowContainer in the
+## portrait strip (rows side by side where they fit).
+var _zones_box: Container = null
+## Portrait: the strip's flow of the info parts under the TitleRow
+## (STRIP ORDER in PORTRAIT).
+var _strip_flow: HFlowContainer = null
+## Portrait: the strip's plan of the last layout (strip_plan()) and whether
+## the strip is cut (scrolls, the fallback).
+var _strip_cut: bool = false
+var _strip_lines: int = 0
 var _zones: Array[Dictionary] = []
 var _mode: StringName = MODE_PLAN
 var _status_is_error: bool = false
@@ -374,6 +431,7 @@ var _area_for: Vector2 = Vector2(-1.0, -1.0)
 ## two-line strip (portrait_min_height()).
 var _portrait_need: float = 0.0
 var _laying_out: bool = false
+var _strip_relayout_queued: bool = false
 
 
 func _ready() -> void:
@@ -383,6 +441,7 @@ func _ready() -> void:
 	_build()
 	if _portrait:
 		_build_portrait()
+		get_viewport().gui_focus_changed.connect(_on_strip_focus)
 	_style_rail()
 	_apply_compact(UiStyle.is_compact(size) or _portrait, true)
 	_layout_panel()
@@ -485,8 +544,15 @@ func set_grid_size(cells: Vector2i) -> void:
 		_layout_portrait(false)
 
 
+## Portrait form: true when the info strip is cut and scrolls inside itself
+## (the fallback of STRIP CUT in PORTRAIT); false when it shows all of
+## itself, and always false in landscape.
+func strip_scrolls() -> bool:
+	return _portrait and _strip_cut
+
+
 ## Portrait form: the height the board screen needs at its width for 24 px
-## cells (UiStyle.PORTRAIT_MIN_CELL) under the two-line strip and above the
+## cells (UiStyle.PORTRAIT_MIN_CELL) under the strip's first line and above the
 ## control panel. The board scrolls as one page when its height is less and
 ## the font scale is above 1.0 (spec 15.25). 0 in landscape.
 func portrait_min_height() -> float:
@@ -506,6 +572,11 @@ func set_level_title(number: int, level_name: String, world_name: String = "") -
 	_level_label.accessibility_name = title if world_name.is_empty() else I18n.t("%s. World: %s.") % [title, world_name]
 	_level_label.tooltip_text = level_tooltip(title, world_name)
 	_fit_level_title()
+	# Portrait: the cell floor follows the level (portrait_floor()); the
+	# wave list's strip size starts again (WavePreview STRIP).
+	if _portrait:
+		wave_preview.reset_strip_size()
+		_on_strip_lines_changed()
 
 
 ## The level line's tooltip: `shown` (the line's text before any "..." cut,
@@ -777,9 +848,9 @@ func info_first_focus() -> Control:
 
 
 ## Last read-only info control (the collector progress list).
-## Portrait: the first is the wave readout, the strip's first line under the
-## level name; the strip's order is wave readout, language button, wave list,
-## score, combos, gauge, collectors.
+## Portrait: the first is the wave readout under the level name (the
+## TitleRow), then the StripFlow in STRIP ORDER: wave list, score, gauge,
+## combos, collectors (the language button is reached from the title row).
 func info_last_focus() -> Control:
 	return _zones_box
 
@@ -899,10 +970,15 @@ func _build() -> void:
 
 	# Collector rows (no title: each row starts with its "C1" tag; the
 	# accessible name says "Collectors: ...").
-	_zones_box = VBoxContainer.new()
+	if _portrait:
+		_zones_box = HFlowContainer.new()
+		_zones_box.add_theme_constant_override(&"h_separation", ZONE_ROW_GAP)
+		_zones_box.add_theme_constant_override(&"v_separation", 4)
+	else:
+		_zones_box = VBoxContainer.new()
+		_zones_box.add_theme_constant_override(&"separation", 4)
 	_zones_box.name = "ZoneProgress"
 	_zones_box.focus_mode = Control.FOCUS_ALL
-	_zones_box.add_theme_constant_override(&"separation", 4)
 	_zones_box.draw.connect(_draw_zone_focus)
 	_zones_box.focus_entered.connect(_zones_box.queue_redraw)
 	_zones_box.focus_exited.connect(_zones_box.queue_redraw)
@@ -1020,22 +1096,34 @@ func _build_portrait() -> void:
 	# The strip is placed left to right like the board; its lines follow the
 	# language (Hebrew mirrors them, spec 15.22).
 	_info.layout_direction = Control.LAYOUT_DIRECTION_APPLICATION_LOCALE
-	_info_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	_info_scroll.draw.connect(_draw_strip)
-	# Its two lines: the level name over the wave readout, the language
-	# button beside both. The rest scrolls inside the strip: the gauge, the
-	# wave list, the score, the combos, the collectors.
+	# The strip shows all of itself (no bar) unless it is cut (STRIP CUT in
+	# PORTRAIT); a tap never scrolls it, Tab scrolls it only for a visible
+	# focus (_on_strip_focus()).
+	_info_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	_info_scroll.follow_focus = false
+	# Its first line: the level name over the wave readout, the language
+	# button beside both (TitleRow). Under it the StripFlow (STRIP ORDER in
+	# PORTRAIT).
 	wave_indicator.reparent(_title_column, false)
-	score_display.reparent(_info, false)
-	# The gauge is the thin bar (spec 15.25), the first of them: the strip's
-	# third line wherever the board leaves room for one.
 	entropy_gauge.thin = true
-	var order: Array[Control] = [_title_column.get_parent() as Control, entropy_gauge, wave_preview, score_display, combo_goals, _zones_box]
-	for index: int in order.size():
-		_info.move_child(order[index], index)
-	# The two lines' height follows the wave readout, whose pips wrap with
+	_strip_flow = HFlowContainer.new()
+	_strip_flow.name = "StripFlow"
+	_strip_flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_strip_flow.add_theme_constant_override(&"h_separation", STRIP_GAP_H)
+	_strip_flow.add_theme_constant_override(&"v_separation", UiStyle.COMPACT_GAP)
+	_info.add_child(_strip_flow)
+	_info.move_child(_title_column.get_parent(), 0)
+	_info.move_child(_strip_flow, 1)
+	for part: Control in _strip_parts_all():
+		part.reparent(_strip_flow, false)
+		part.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		part.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		part.minimum_size_changed.connect(_on_strip_lines_changed)
+	score_display.size_flags_horizontal = Control.SIZE_FILL
+	wave_preview.content_changed.connect(_on_strip_lines_changed)
+	# The first line's height follows the wave readout, whose pips wrap with
 	# its width: lay out again when it changes.
-	order[0].minimum_size_changed.connect(_on_strip_lines_changed)
+	(_title_column.get_parent() as Control).minimum_size_changed.connect(_on_strip_lines_changed)
 	# The control panel, top to bottom: the status line with the wave timer
 	# beside it, the tray, the edit row (Rotate, Remove, the mistakes toggle,
 	# the rewind buttons and any button of the last row that fits there), and
@@ -1079,8 +1167,32 @@ func _build_portrait() -> void:
 
 
 func _on_strip_lines_changed() -> void:
-	if not _laying_out:
-		_layout_portrait.call_deferred()
+	if not _laying_out and not _strip_relayout_queued:
+		_strip_relayout_queued = true
+		_strip_relayout.call_deferred()
+
+
+func _strip_relayout() -> void:
+	_strip_relayout_queued = false
+	_layout_portrait()
+
+
+## The strip's parts under its first line, in STRIP ORDER (see PORTRAIT).
+func _strip_parts_all() -> Array[Control]:
+	return [wave_preview, score_display, entropy_gauge, combo_goals, _zones_box]
+
+
+## Portrait: a focus that moves into a cut strip by keyboard scrolls it into
+## view (follow_focus is off, so a tap never scrolls the strip).
+func _on_strip_focus(control: Control) -> void:
+	if control == null or not _strip_cut or not _info.is_ancestor_of(control):
+		return
+	_scroll_strip_to.call_deferred(control)
+
+
+func _scroll_strip_to(control: Control) -> void:
+	if is_instance_valid(control) and control.has_focus(true) and _strip_cut:
+		_info_scroll.ensure_control_visible(control)
 
 
 ## The strip's and the control panel's box in the portrait form: the compact
@@ -1094,9 +1206,115 @@ func _portrait_box() -> StyleBox:
 	return box
 
 
-## Faint static scanlines over the info strip, as over the rail.
-func _draw_strip() -> void:
-	UiStyle.draw_scanlines(_info_scroll, Rect2(Vector2(2.0, 2.0), _info_scroll.size - Vector2(4.0, 4.0)))
+
+
+## The room a box's content margins take, left + right and top + bottom.
+## A ScrollContainer places its child inside the panel's content margins, not
+## inside its minimum size (a chamfered box's minimum also counts its cut).
+static func box_margins(box: StyleBox) -> Vector2:
+	if box == null:
+		return Vector2.ZERO
+	return Vector2(box.get_margin(SIDE_LEFT) + box.get_margin(SIDE_RIGHT),
+		box.get_margin(SIDE_TOP) + box.get_margin(SIDE_BOTTOM))
+
+
+## Portrait: sizes the strip's parts for an inner width of `width` (each at
+## its own one-line width, at most `width`: their custom_minimum_size.x) and
+## returns strip_plan() for them under the TitleRow.
+func _plan_strip(width: float, strip_box: StyleBox) -> Dictionary:
+	var items: Array[Vector2] = []
+	for part: Control in _strip_parts_all():
+		if not part.visible:
+			continue
+		var want: Vector2 = Vector2.ZERO
+		if part == wave_preview:
+			want = wave_preview.strip_size(width)
+		elif part == score_display:
+			want = score_display.strip_size(width)
+		elif part == combo_goals:
+			want = combo_goals.strip_size(width)
+		elif part == _zones_box:
+			want = _zones_strip_size(width)
+		else:
+			var gauge_min: Vector2 = part.get_combined_minimum_size()
+			want = Vector2(minf(maxf(STRIP_GAUGE_WIDTH, gauge_min.x), width), gauge_min.y)
+		if want.x <= 0.0:
+			continue
+		want.x = minf(ceilf(want.x), width)
+		if not is_equal_approx(part.custom_minimum_size.x, want.x):
+			part.custom_minimum_size.x = want.x
+		# The flow measures its children in whole pixels (rounded down), and
+		# a part's own minimum may be wider than the width it was given.
+		items.append(Vector2(floorf(maxf(want.x, part.get_combined_minimum_size().x)), want.y))
+	var title_h: float = (_title_column.get_parent() as Control).get_combined_minimum_size().y
+	return strip_plan(title_h, items, width, float(STRIP_GAP_H), float(UiStyle.COMPACT_GAP), box_margins(strip_box).y)
+
+
+## STRIP PLAN (pure): the strip's lines. `title_h` is its first line (the
+## TitleRow), `items` the parts under it (their widths and heights), laid out
+## like the StripFlow (flow_lines() in `width`, `h_gap` between parts,
+## `v_gap` between lines), `box_v` the strip box's top + bottom padding.
+## Returns {lines: the line of each item, heights: each line's height,
+## bottoms: the strip's height when it shows its first line only ([0]) or
+## up to the end of line k ([k + 1]), full: the whole strip's height}.
+static func strip_plan(title_h: float, items: Array[Vector2], width: float, h_gap: float, v_gap: float, box_v: float) -> Dictionary:
+	var widths: Array[float] = []
+	for item: Vector2 in items:
+		widths.append(minf(item.x, width))
+	var lines: Array[int] = flow_lines(widths, width, h_gap)
+	var heights: Array[float] = []
+	for index: int in items.size():
+		while heights.size() <= lines[index]:
+			heights.append(0.0)
+		heights[lines[index]] = maxf(heights[lines[index]], items[index].y)
+	var bottoms: Array[float] = [box_v + title_h]
+	for height: float in heights:
+		bottoms.append(bottoms[bottoms.size() - 1] + v_gap + height)
+	return {&"lines": lines, &"heights": heights, &"bottoms": bottoms, &"full": bottoms[bottoms.size() - 1]}
+
+
+## Upright windows smaller than this (either side) are small phones: the
+## cell floor there is UiStyle.PORTRAIT_MIN_CELL (portrait_floor()).
+const PORTRAIT_SMALL: Vector2 = Vector2(375.0, 640.0)
+## The cell floors the strip gives way to (spec 15.25 amendment 2026-11-21).
+const PORTRAIT_FLOOR_EARLY: float = 44.0
+const PORTRAIT_FLOOR_LATE: float = 28.0
+const PORTRAIT_FLOOR_LAST_EARLY: int = 12
+
+
+## The cell floor (pure): the strip shows all of itself while the board's
+## cell stays at least this. UiStyle.PORTRAIT_MIN_CELL (24) on a small phone
+## (`view` under PORTRAIT_SMALL), else 44 on levels 1-12 and 28 after them.
+static func portrait_floor(view: Vector2, level: int) -> float:
+	if view.x < PORTRAIT_SMALL.x or view.y < PORTRAIT_SMALL.y:
+		return UiStyle.PORTRAIT_MIN_CELL
+	return PORTRAIT_FLOOR_EARLY if level <= PORTRAIT_FLOOR_LAST_EARLY else PORTRAIT_FLOOR_LATE
+
+
+## STRIP CUT (pure): how much of the strip shows. `bottoms` from
+## strip_plan(); `avail_h` the height between the window's edges less the
+## panel; `rows` the grid's rows; `width_cell` the cell the width allows;
+## `margin` the board's top and bottom margin; `floor_px` portrait_floor().
+## The floor is never above what the width or the strip's first line alone
+## allow. The whole strip when the cell keeps the floor, else with the
+## margins at 0, else the strip's last lines go one by one (each with the
+## margin, then without). When even the first line alone leaves less than
+## UiStyle.PORTRAIT_MIN_CELL, the margins shrink and `cell` is that smaller
+## cell (the board keeps the minimum; a caller compares choices by it).
+## Returns {cut: lines under the first that show (bottoms.size() - 1 = all),
+## strip_h, margin_v, cell}.
+static func strip_cut(bottoms: Array[float], avail_h: float, rows: float, width_cell: float, margin: float, floor_px: float) -> Dictionary:
+	var cell_for: Callable = func(strip: float, gap: float) -> float:
+		return floorf(minf(width_cell, (avail_h - gap * 2.0 - strip) / maxf(1.0, rows)))
+	var floor_eff: float = minf(floor_px, minf(floorf(width_cell), float(cell_for.call(bottoms[0], 0.0))))
+	for k: int in range(bottoms.size() - 1, -1, -1):
+		for gap: float in [margin, 0.0]:
+			var cell: float = cell_for.call(bottoms[k], gap)
+			if cell >= floor_eff and cell >= UiStyle.PORTRAIT_MIN_CELL:
+				return {&"cut": k, &"strip_h": bottoms[k], &"margin_v": gap, &"cell": cell}
+	var low: float = UiStyle.PORTRAIT_MIN_CELL
+	var margin_v: float = clampf(floorf((avail_h - bottoms[0] - maxf(1.0, rows) * low) * 0.5), 0.0, margin)
+	return {&"cut": 0, &"strip_h": bottoms[0], &"margin_v": margin_v, &"cell": cell_for.call(bottoms[0], 0.0)}
 
 
 ## Lines an HFlowContainer makes of children `widths` wide in `width` with
@@ -1340,7 +1558,7 @@ func _layout_portrait(notify: bool = true) -> void:
 		var out_bare: Dictionary = out_caps
 		if _caps_shown_now():
 			out_bare = _portrait_rows(inner, gap, pulse_w, false, false)
-		var strip_inner: float = view.x - edge * 2.0 - strip_box.get_minimum_size().x
+		var strip_inner: float = view.x - edge * 2.0 - box_margins(strip_box).x
 		var title_room: float = strip_inner - language_picker.get_combined_minimum_size().x \
 			- mistakes_button.get_combined_minimum_size().x - float(ROW_GAP) * 2.0
 		in_strip = _rows_height(out_caps, out_bare) < _rows_height(with_caps, no_caps) - 0.5 \
@@ -1361,16 +1579,26 @@ func _layout_portrait(notify: bool = true) -> void:
 	var stacked: bool = inner - timer.x - gap < inner * STATUS_MIN_SHARE \
 		or not _touch_line_fits(inner - timer.x - gap)
 	var status_one: float = line + gap + timer.y if stacked else maxf(line, timer.y)
-	var status_two: float = line * 2.0 + gap + timer.y if stacked else maxf(line * 2.0, timer.y)
+	# Two lines are two line heights and the label's line spacing.
+	var line_two: float = line * 2.0 + float(_status_label.get_theme_constant(&"line_spacing"))
+	var status_two: float = line_two + gap + timer.y if stacked else maxf(line_two, timer.y)
 	var box_h: float = panel_box.get_minimum_size().y + tray_h + gap * 3.0
-	var strip_two: float = strip_box.get_minimum_size().y + title_row.get_combined_minimum_size().y
-	var strip_full: float = strip_box.get_minimum_size().y + _info.get_combined_minimum_size().y
+	# The strip's plan (STRIP PLAN in PORTRAIT): its first line, then the
+	# lines the StripFlow makes of the parts at their own widths.
+	var plan: Dictionary = _plan_strip(view.x - edge * 2.0 - box_margins(strip_box).x, strip_box)
+	var bottoms: Array[float] = []
+	bottoms.assign(plan[&"bottoms"])
+	var strip_two: float = bottoms[0]
 	var cols: float = float(_grid_cells.x)
 	var rows: float = float(_grid_cells.y)
 	var fixed: float = edge * 2.0 + margin * 2.0
 	var width_cell: float = (view.x - margin * 2.0) / cols
+	# How good a panel height is for the board: more of the strip shown
+	# first, then the larger cell.
+	var floor_for_rows: float = portrait_floor(view, _level_number)
 	var room_for: Callable = func(panel_h: float) -> float:
-		return floorf(minf(width_cell, (view.y - fixed - strip_two - panel_h) / rows))
+		var pick: Dictionary = strip_cut(bottoms, view.y - edge * 2.0 - panel_h, rows, width_cell, margin, floor_for_rows)
+		return float(pick[&"cut"]) * 10000.0 + float(pick[&"cell"])
 	var caps_rest: float = box_h + float(with_caps[&"edit_h"]) + float(with_caps[&"last_h"])
 	var bare_rest: float = box_h + float(no_caps[&"edit_h"]) + float(no_caps[&"last_h"])
 	# The keycaps also go when the last row with them is wider than the room
@@ -1406,27 +1634,45 @@ func _layout_portrait(notify: bool = true) -> void:
 	_pulse_row.layout_direction = Control.LAYOUT_DIRECTION_LTR if I18n.is_rtl() else Control.LAYOUT_DIRECTION_RTL
 	# The status row: the status line, one or two lines, beside the timer;
 	# above it when the timer leaves the line less than STATUS_MIN_SHARE of
-	# the width (a large font scale, a long translation). The strip: two
-	# lines (the level name over the wave readout), or more of the info
-	# block where it costs the board no cell pixel.
+	# the width (a large font scale, a long translation).
 	_status_row.vertical = stacked
-	var cell_two_lines: float = room_for.call(panel_two)
-	var cell_one_line: float = room_for.call(panel_one)
-	var two: bool = cell_two_lines >= cell_one_line
+	# STRIP CUT: the whole strip unless the cell would fall under the floor
+	# (portrait_floor()); the board's top and bottom margins give way first,
+	# then the strip's last lines (it scrolls then, its bar beside it).
+	var floor_px: float = portrait_floor(view, _level_number)
+	# The status line takes two lines always on a touch phone, whose help
+	# line ("Tap again to turn, hold to remove, drag to move") needs them.
+	var touch_two: bool = not Keycap.hints_shown()
+	var panel_first: float = panel_two if touch_two else panel_one
+	var choice: Dictionary = strip_cut(bottoms, view.y - edge * 2.0 - panel_first, rows, width_cell, margin, floor_px)
+	var cut: bool = int(choice[&"cut"]) < bottoms.size() - 1
+	if cut:
+		var bar_w: float = _info_scroll.get_v_scroll_bar().get_combined_minimum_size().x
+		plan = _plan_strip(view.x - edge * 2.0 - box_margins(strip_box).x - bar_w, strip_box)
+		bottoms.assign(plan[&"bottoms"])
+		choice = strip_cut(bottoms, view.y - edge * 2.0 - panel_first, rows, width_cell, margin, floor_px)
+		cut = int(choice[&"cut"]) < bottoms.size() - 1
+	# Elsewhere its second line only where it changes neither the cell nor
+	# the strip.
+	var two: bool = touch_two
+	if not touch_two:
+		var choice_two: Dictionary = strip_cut(bottoms, view.y - edge * 2.0 - panel_two, rows, width_cell, margin, floor_px)
+		two = int(choice_two[&"cut"]) == int(choice[&"cut"]) and is_equal_approx(float(choice_two[&"cell"]), float(choice[&"cell"]))
+		if two:
+			choice = choice_two
 	var panel_h: float = panel_two if two else panel_one
-	var cell: float = maxf(0.0, cell_two_lines if two else cell_one_line)
-	# Under the 24 px floor the board's top and bottom margins give way
-	# first (to 0), so the grid stays between the strip and the panel.
-	var margin_v: float = margin
-	if cell < UiStyle.PORTRAIT_MIN_CELL:
-		cell = UiStyle.PORTRAIT_MIN_CELL
-		margin_v = clampf(floorf((view.y - edge * 2.0 - strip_two - panel_h - rows * cell) * 0.5), 0.0, margin)
-	var strip_h: float = clampf(view.y - edge * 2.0 - margin_v * 2.0 - panel_h - rows * cell, strip_two, maxf(strip_two, strip_full))
+	var margin_v: float = float(choice[&"margin_v"])
+	var strip_h: float = float(choice[&"strip_h"])
+	_strip_cut = cut
+	_strip_lines = int(choice[&"cut"])
+	_info_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO if cut else ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	if not cut:
+		_info_scroll.scroll_vertical = 0
 	_portrait_need = fixed + strip_two + panel_one + rows * UiStyle.PORTRAIT_MIN_CELL
 	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_status_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_status_label.max_lines_visible = 2 if two else 1
-	_status_label.custom_minimum_size = Vector2(0.0, line * (2.0 if two else 1.0))
+	_status_label.custom_minimum_size = Vector2(0.0, line_two if two else line)
 	pulse_timer.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	# Place the strip and the panel.
 	_info_scroll.offset_left = edge
@@ -1472,8 +1718,9 @@ func _style_rail() -> void:
 	_pulse_glow.draw_center = false
 	_pulse_glow.glow_width = UiStyle.GLOW_WIDTH * 1.5
 	if _portrait:
-		for part: Control in [_panel, _info_scroll]:
-			part.add_theme_stylebox_override(&"panel", _portrait_box())
+		_panel.add_theme_stylebox_override(&"panel", _portrait_box())
+		# The strip: the calm backing (Dark Stage Phase 2), no rail box.
+		_info_scroll.add_theme_stylebox_override(&"panel", UiStyle.calm_box(PORTRAIT_PAD_H, PORTRAIT_PAD_V))
 		_info_scroll.queue_redraw()
 	_panel.queue_redraw()
 
@@ -1765,10 +2012,56 @@ func _on_operator_chosen(op_type: int) -> void:
 # ----------------------------------------------------------------------------
 
 func _size_zone_rows() -> void:
-	var height: float = maxf(24.0, float(ThemePalette.font_size(14)) * 1.7)
+	var height: float = _zone_row_height()
+	var index: int = 0
 	for child: Node in _zones_box.get_children():
 		if child is Control:
-			(child as Control).custom_minimum_size = Vector2(0.0, height)
+			# Portrait: rows side by side need their own width (tag, types,
+			# the smallest meter, the count).
+			(child as Control).custom_minimum_size = Vector2(_zone_row_width(index) if _portrait else 0.0, height)
+			index += 1
+
+
+func _zone_row_height() -> float:
+	return maxf(24.0, float(ThemePalette.font_size(14)) * 1.7)
+
+
+## Width a collector row needs with a meter ZONE_METER_MIN wide: its tag, its
+## types (or "any"), the meter and the count at their widest ("12/12").
+func _zone_row_width(index: int) -> float:
+	if index < 0 or index >= _zones.size():
+		return 0.0
+	var zone: Dictionary = _zones[index]
+	var font_size: int = ThemePalette.font_size(14)
+	var face: Font = UiStyle.mono_font(UiStyle.WEIGHT_MEDIUM)
+	var width: float = face.get_string_size(Names.observer_tag(index), HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x + 8.0
+	var accepts: Array[int] = _zone_accepts(zone)
+	if accepts.is_empty() or accepts.size() >= GameTypes.PARTICLE_TYPE_COUNT:
+		width += face.get_string_size(I18n.t("any"), HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x + 8.0
+	else:
+		width += float(accepts.size()) * (_zone_row_height() * 0.6 + 6.0) + 2.0
+	var required: int = zone.get("required", 0)
+	var count: String = "%d/%d" % [required, required]
+	width += ZONE_METER_MIN + 10.0 + face.get_string_size(count, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x
+	return ceilf(width)
+
+
+## Size the collector rows need in a row at most `max_width` wide (the
+## portrait strip): side by side while they fit, ZONE_ROW_GAP apart.
+func _zones_strip_size(max_width: float) -> Vector2:
+	var widths: Array[float] = []
+	for index: int in _zones.size():
+		widths.append(minf(_zone_row_width(index), max_width))
+	if widths.is_empty():
+		return Vector2.ZERO
+	var lines: Array[int] = flow_lines(widths, max_width, float(ZONE_ROW_GAP))
+	var widest: float = 0.0
+	var x: float = 0.0
+	for index: int in widths.size():
+		x = widths[index] if index == 0 or lines[index] != lines[index - 1] else x + float(ZONE_ROW_GAP) + widths[index]
+		widest = maxf(widest, x)
+	var count: int = lines[lines.size() - 1] + 1
+	return Vector2(ceilf(widest), _zone_row_height() * float(count) + 4.0 * float(count - 1))
 
 
 func _zone_accepts(zone: Dictionary) -> Array[int]:
@@ -1855,8 +2148,9 @@ static func _row_x(rtl: bool, row_width: float, left: float, w: float) -> float:
 
 
 ## An LED segment meter in `rect`: a dark socket strip with one segment per
-## particle (at most METER_MAX_SEGMENTS); lit segments use the signal colour
-## (status.good once the collector is satisfied). Unlit segments keep a rim,
+## particle (at most METER_MAX_SEGMENTS); lit segments light in light.solus
+## (Dark Stage Phase 2; the count beside it turns status.good once the
+## collector is satisfied). Unlit segments keep a rim,
 ## so the count of lit ones reads without colour. `from_right` (right to
 ## left) lights the segments from the right end.
 func _draw_meter(row: Control, rect: Rect2, delivered: int, required: int, met: bool, from_right: bool = false) -> void:
@@ -1870,9 +2164,11 @@ func _draw_meter(row: Control, rect: Rect2, delivered: int, required: int, met: 
 		var fraction: float = clampf(float(delivered) / float(maxi(1, required)), 0.0, 1.0)
 		var lit_width: float = inner.size.x * fraction
 		var start: float = inner.end.x - lit_width if from_right else inner.position.x
-		row.draw_rect(Rect2(start, inner.position.y, lit_width, inner.size.y), UiStyle.color(&"status.good" if met else &"signal"), true)
+		row.draw_rect(Rect2(start, inner.position.y, lit_width, inner.size.y), UiStyle.color(&"light.solus"), true)
 		return
-	var lit_color: Color = UiStyle.color(&"status.good" if met else &"signal")
+	# Dark Stage Phase 2: the LEDs light in light.solus (the count beside
+	# them turns status.good once the Observer is satisfied).
+	var lit_color: Color = UiStyle.color(&"light.solus")
 	var off_color: Color = UiStyle.color(&"signal.off")
 	for k: int in segments.x:
 		var offset: float = float(k) * (width + gap)
@@ -1882,5 +2178,5 @@ func _draw_meter(row: Control, rect: Rect2, delivered: int, required: int, met: 
 
 
 func _draw_zone_focus() -> void:
-	if _zones_box.has_focus():
+	if _zones_box.has_focus(true):
 		UiStyle.focus_box(UiStyle.CUT_S).draw(_zones_box.get_canvas_item(), Rect2(Vector2.ZERO, _zones_box.size))

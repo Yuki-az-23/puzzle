@@ -14,6 +14,14 @@ extends HBoxContainer
 ## with a 22 px particle icon (the normal ones are 15 px / 26 px), so a wave
 ## of several sources takes less height. Rows are CHIP_GAP apart.
 ##
+## STRIP (the HUD's portrait info strip): strip_size(max_width) is the size
+## the preview needs in a row at most `max_width` wide (its chips on one line
+## when they fit, else wrapped); content_changed fires when the chips change,
+## so the HUD can lay the strip out again. The size only grows until
+## reset_strip_size() (the HUD calls it when a level starts), so a wave with
+## fewer chips, the replay's "This wave" or "Nothing enters this turn." never
+## moves the board.
+##
 ## Focusable; accessibility_name reads the whole wave, e.g.
 ## "Next wave: 3 Amplitude circle particles from Emitter 1, moving right."
 ##
@@ -41,7 +49,12 @@ const CHIP_ICON: float = 26.0
 const COMPACT_CHIP_FONT: int = 13
 const COMPACT_CHIP_ICON: float = 22.0
 
+## The chips changed (their count or text): strip_size() may have changed.
+signal content_changed
+
 var _entries: Array[Dictionary] = []
+## The largest strip_size() since reset_strip_size().
+var _strip_most: Vector2 = Vector2.ZERO
 var _flow: HFlowContainer = null
 var _empty_label: Label = null
 var _caption: String = DEFAULT_CAPTION
@@ -138,6 +151,55 @@ func _rebuild() -> void:
 	accessibility_name = describe()
 	accessibility_description = I18n.t("Particles that the %s emit when you start the pulse.") % Names.EMITTERS
 	queue_redraw()
+	content_changed.emit()
+
+
+## Size the preview needs in a row at most `max_width` wide (STRIP in the
+## header): as wide as its chips on one line, or `max_width` with the chips
+## wrapped (CHIP_GAP between them and between rows).
+func strip_size(max_width: float) -> Vector2:
+	if _flow == null:
+		return Vector2.ZERO
+	var widths: Array[float] = []
+	var heights: Array[float] = []
+	for child: Node in _flow.get_children():
+		var control: Control = child as Control
+		if control == null or not control.visible:
+			continue
+		var item: Vector2 = control.get_combined_minimum_size()
+		widths.append(minf(item.x, max_width))
+		heights.append(item.y)
+	if widths.is_empty():
+		return Vector2.ZERO
+	var line_of: Array[int] = []
+	var line: int = -1
+	var x: float = 0.0
+	var widest: float = 0.0
+	for w: float in widths:
+		if line < 0 or x + float(CHIP_GAP) + w > max_width + 0.5:
+			line += 1
+			x = w
+		else:
+			x += float(CHIP_GAP) + w
+		widest = maxf(widest, x)
+		line_of.append(line)
+	var line_h: Dictionary[int, float] = {}
+	for index: int in widths.size():
+		line_h[line_of[index]] = maxf(line_h.get(line_of[index], 0.0), heights[index])
+	var height: float = float(CHIP_GAP) * float(line_h.size() - 1)
+	for key: int in line_h:
+		height += line_h[key]
+	var want: Vector2 = Vector2(ceilf(widest), ceilf(height))
+	if line_h.size() == 1:
+		want = want.max(_strip_most)
+		want.x = minf(want.x, max_width)
+		_strip_most = want
+	return want
+
+
+## Forgets the size strip_size() kept (STRIP in the header).
+func reset_strip_size() -> void:
+	_strip_most = Vector2.ZERO
 
 
 func _chip_text(entry: Dictionary) -> String:
@@ -194,5 +256,5 @@ func _draw_chip(chip: Control, entry: Dictionary) -> void:
 
 
 func _draw() -> void:
-	if has_focus():
+	if has_focus(true):
 		UiStyle.focus_box(UiStyle.CUT_S).draw(get_canvas_item(), Rect2(Vector2.ZERO, size))

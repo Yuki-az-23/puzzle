@@ -321,11 +321,12 @@ func _draw() -> void:
 	pips.assign(layout["pips"])
 	for index: int in pips.size():
 		_draw_pip(pips[index], pip_state(index))
-	if has_focus():
+	if has_focus(true):
 		UiStyle.focus_box(UiStyle.CUT_S).draw(get_canvas_item(), Rect2(Vector2.ZERO, size))
 
 
 func _draw_pip(rect: Rect2, state: StringName) -> void:
 	# The shapes are shared with the tutorial's step progress (LEDs).
 	var unit: float = rect.size.y / 1.3 if state == STATE_CURRENT else rect.size.y / 1.2
-	StepProgress.draw_pip(self, rect.get_center(), unit, state, replaying and state == STATE_CURRENT)
+	StepProgress.draw_pip(self, rect.get_center(), unit, state, replaying and state == STATE_CURRENT,
+		UiStyle.color(&"light.solus"))
