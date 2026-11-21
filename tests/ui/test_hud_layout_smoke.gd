@@ -96,15 +96,15 @@ extends SceneTree
 ## English, Romansh, Russian and Hebrew, with key hints and as on a touch
 ## phone: when the HUD shows the whole strip, its scroll bar is hidden, it
 ## does not scroll and every part lies inside it; when it does not
-## (the fallback), the cell is at the floor's edge: the whole strip would
-## have pushed it under portrait_floor(); every cell keeps the floor (or what
-## the width allows), the language button is at least 44 x 44, the title row
-## is mirrored in Hebrew, and a tap on the wave readout draws no focus ring
-## and does not scroll the strip. The fallback cases are printed, and level 1
-## and 13 at 402x679 (every language, both modes; the plan's width is the
-## flow's real width, the panel's content margins), levels 1 and 13 in
-## English at 390x664 and every level at 430x740 with key hints must fit
-## whole.
+## (the fallback), it scrolls and clips, and the fallback was needed: the
+## whole strip would have left a cell under the floor the layout kept
+## (Hud.strip_fit()); every cell keeps portrait_floor() (or what the width
+## allows, or in a fallback the floor kept), the language button is at least
+## 44 x 44, the title row is mirrored in Hebrew, the arrow links move by the
+## strip's visual lines (_check_strip_links()), and a tap on the wave
+## readout draws no focus ring and does not scroll the strip. The fallback
+## cases are printed and must be exactly STRIP_FALLBACKS (the list hud.gd
+## and spec 15.25 state).
 ## A check also fails when the engine logs an error. Exit code = number of
 ## failed checks (max 100). Settings go to a scratch file; the player's files
 ## are never written.
@@ -139,6 +139,24 @@ const PORTRAIT_FRAMES: Array[Vector2] = [Vector2(390.0, 664.0), Vector2(360.0, 5
 ## to left).
 const STRIP_FRAMES: Array[Vector2] = [Vector2(402.0, 679.0), Vector2(390.0, 664.0), Vector2(360.0, 560.0), Vector2(430.0, 740.0)]
 const STRIP_LEVELS: Array[int] = [1, 7, 13, 21, 25]
+
+## Where the strip falls back at font scale 1.0 (spec 15.25 amendment
+## 2026-11-21, hud.gd PORTRAIT): the pass fails when the fallbacks differ,
+## so the list written in the spec and in hud.gd is checked.
+const STRIP_FALLBACKS: PackedStringArray = [
+	"402x679 en keys L25", "390x664 en keys L25", "360x560 en keys L13", "360x560 en keys L21",
+	"360x560 en keys L25", "402x679 rm keys L25", "390x664 rm keys L25", "360x560 rm keys L13",
+	"360x560 rm keys L21", "360x560 rm keys L25", "402x679 ru keys L7", "402x679 ru keys L21",
+	"402x679 ru keys L25", "390x664 ru keys L7", "390x664 ru keys L21", "390x664 ru keys L25",
+	"360x560 ru keys L13", "360x560 ru keys L21", "360x560 ru keys L25", "402x679 he keys L25",
+	"390x664 he keys L25", "360x560 he keys L13", "360x560 he keys L21", "360x560 he keys L25",
+	"402x679 en touch L25", "390x664 en touch L25", "360x560 en touch L21", "360x560 en touch L25",
+	"402x679 rm touch L25", "390x664 rm touch L25", "360x560 rm touch L21", "360x560 rm touch L25",
+	"402x679 ru touch L7", "402x679 ru touch L21", "402x679 ru touch L25", "390x664 ru touch L7",
+	"390x664 ru touch L21", "390x664 ru touch L25", "360x560 ru touch L13", "360x560 ru touch L21",
+	"360x560 ru touch L25", "402x679 he touch L25", "390x664 he touch L25", "360x560 he touch L21",
+	"360x560 he touch L25"
+]
 const STRIP_LANGUAGES: Array[StringName] = [&"en", &"rm", &"ru", &"he"]
 ## Portrait levels measured again with the mistakes toggle shown.
 const PORTRAIT_MISTAKE_LEVELS: Array[int] = [1, 13, 23, 25]
@@ -1236,12 +1254,10 @@ func _test_portrait_strip() -> void:
 					var board: Control = await _make_portrait_board(n, frame)
 					var label: String = "strip %dx%d %s %s level %d" % [roundi(frame.x), roundi(frame.y), language, "touch" if touch else "keys", n]
 					var whole: bool = _check_strip(board, label, n, frame, language == &"he")
+					var case: String = "%dx%d %s %s L%d" % [roundi(frame.x), roundi(frame.y), language, "touch" if touch else "keys", n]
 					if not whole:
-						fallbacks.append("%dx%d %s %s L%d" % [roundi(frame.x), roundi(frame.y), language, "touch" if touch else "keys", n])
-						var keys_en: bool = language == &"en" and not touch
-						if (frame == Vector2(402.0, 679.0) and n in [1, 13]) \
-								or (keys_en and ((frame == Vector2(390.0, 664.0) and n in [1, 13]) or frame == Vector2(430.0, 740.0))):
-							_check(false, "%s: the whole strip fits" % label)
+						fallbacks.append(case)
+					_check(whole != STRIP_FALLBACKS.has(case), "%s: %s, as STRIP_FALLBACKS says" % [label, "falls back" if not whole else "the whole strip fits"])
 					if language == &"en" and n == 7:
 						await _check_strip_tap(board, label)
 					await _free_portrait_board(board)
@@ -1269,8 +1285,10 @@ func _check_strip(board: Control, label: String, n: int, frame: Vector2, rtl: bo
 	var floor_px: float = Hud.portrait_floor(frame, n)
 	# The floor, or what the width allows (the grid then spans the window).
 	var width_bound: bool = cell * float(level.grid_size.x) >= frame.x - 48.0
-	_check(cell >= UiStyle.PORTRAIT_MIN_CELL - 0.5 and (cell >= floor_px - 0.5 or width_bound or cut),
-		"%s: %.0f px cells (floor %.0f)" % [label, cell, floor_px])
+	var fit: Dictionary = hud.call("strip_fit")
+	var kept: float = float(fit.get(&"floor", floor_px))
+	_check(cell >= UiStyle.PORTRAIT_MIN_CELL - 0.5 and (cell >= floor_px - 0.5 or width_bound or (cut and cell >= kept - 0.5)),
+		"%s: %.0f px cells (floor %.0f, kept %.0f)" % [label, cell, floor_px, kept])
 	if not cut:
 		var outside: PackedStringArray = PackedStringArray()
 		for node: Node in flow.get_children():
@@ -1280,8 +1298,11 @@ func _check_strip(board: Control, label: String, n: int, frame: Vector2, rtl: bo
 		_check(outside.is_empty() and not strip.get_v_scroll_bar().visible and strip.scroll_vertical == 0,
 			"%s: the whole strip shows, no scroll bar %s" % [label, str(outside)])
 	else:
-		_check(strip.vertical_scroll_mode == ScrollContainer.SCROLL_MODE_AUTO,
+		_check(strip.vertical_scroll_mode == ScrollContainer.SCROLL_MODE_AUTO and strip.clip_contents,
 			"%s: the part of the strip that does not fit scrolls (cells %.0f, floor %.0f)" % [label, cell, floor_px])
+		_check(float(fit.get(&"whole", INF)) < kept,
+			"%s: the fallback was needed: the whole strip leaves %.0f px cells, under the floor %.0f" % [label, float(fit.get(&"whole", INF)), kept])
+	_check_strip_links(strip, label)
 	var picker: LanguagePicker = hud.get("language_picker") as LanguagePicker
 	var opener: Control = picker.opener() if picker != null else null
 	_check(opener != null and opener.size.x >= 43.5 and opener.size.y >= 43.5 and strip.is_ancestor_of(opener),
@@ -1291,6 +1312,52 @@ func _check_strip(board: Control, label: String, n: int, frame: Vector2, rtl: bo
 		var left: bool = opener.get_global_rect().get_center().x < line.get_global_rect().get_center().x
 		_check(left == rtl, "%s: the language button is on the %s of the level line" % [label, "left" if rtl else "right"])
 	return not cut
+
+
+## The strip's arrow links (Main.link_lines() by visual line): Right moves
+## to a control drawn to the right on the same line, Left to the left, Down
+## to a control further down, Up further up (the language button spans two
+## text lines, so "same line" is an overlap in y).
+func _check_strip_links(strip: Control, label: String) -> void:
+	var bad: PackedStringArray = PackedStringArray()
+	var linked: int = 0
+	for control: Control in _strip_focusables(strip):
+		var rect: Rect2 = control.get_global_rect()
+		for side: Array in [[&"focus_neighbor_right", 1], [&"focus_neighbor_left", -1], [&"focus_neighbor_bottom", 2], [&"focus_neighbor_top", -2]]:
+			var path: NodePath = control.get(side[0])
+			if path.is_empty():
+				continue
+			var other: Control = control.get_node_or_null(path) as Control
+			if other == null:
+				bad.append("%s %s -> missing" % [control.name, side[0]])
+				continue
+			if other == control:
+				continue
+			linked += 1
+			var to: Rect2 = other.get_global_rect()
+			var dir: int = side[1]
+			var same_line: bool = to.position.y < rect.end.y - 0.5 and rect.position.y < to.end.y - 0.5
+			var ok: bool = false
+			match dir:
+				1: ok = same_line and to.get_center().x > rect.get_center().x
+				-1: ok = same_line and to.get_center().x < rect.get_center().x
+				2: ok = to.position.y >= rect.position.y and to.get_center().y > rect.get_center().y
+				-2: ok = to.position.y <= rect.position.y and to.get_center().y < rect.get_center().y
+			if not ok:
+				bad.append("%s %s -> %s" % [control.name, side[0], other.name])
+	_check(bad.is_empty() and linked > 0, "%s: arrows move by the strip's lines (%d links) %s" % [label, linked, str(bad)])
+
+
+func _strip_focusables(node: Node) -> Array[Control]:
+	var out: Array[Control] = []
+	for child: Node in node.get_children():
+		var control: Control = child as Control
+		if control == null or not control.visible:
+			continue
+		if control.focus_mode == Control.FOCUS_ALL:
+			out.append(control)
+		out.append_array(_strip_focusables(control))
+	return out
 
 
 ## A tap on the wave readout: no focus ring, the strip does not scroll.

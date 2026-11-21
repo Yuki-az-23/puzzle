@@ -86,8 +86,10 @@ extends Control
 ##   into other containers once, after _build() (a flip reloads the screen,
 ##   so the form never changes on a live HUD):
 ##   - InfoStrip: the info block's ScrollContainer, full width at the top,
-##     on the calm backing (UiStyle.calm_box(): a soft dark shade, never
-##     bordered; Dark Stage Phase 2, game look spec section 8). STRIP ORDER
+##     on the calm backing (UiStyle.calm_box(), a CalmShadeBox: a soft dark
+##     shade, never bordered, its edge fading within the padding; Dark Stage
+##     Phase 2, game look spec section 8). It clips only while it is cut, so
+##     a focused pill's ring and halo are not cut at its edge. STRIP ORDER
 ##     (spec 15.25, amendment 2026-11-21), by meaning and width:
 ##     1. TitleRow: the level line over the wave readout (TitleColumn), the
 ##        language button beside both (a black-glass pill, FlagButton.glass;
@@ -131,25 +133,29 @@ extends Control
 ##   STRIP CUT (strip_cut()) drops the board's margins first, and only when
 ##   the cell would still fall under the floor do the strip's last lines go,
 ##   one by one: the strip then scrolls inside itself (the fallback; its bar
-##   shows, `_strip_cut`). The status line takes a second line only where
-##   that changes neither the cell nor the strip, and always while key hints
-##   are hidden (the touch help line needs two). Measured at font scale 1.0
-##   (tests/ui/test_hud_layout_smoke.gd prints the list; levels 1, 7, 13,
-##   21, 25 in en, rm, ru, he; 67 of 160 cases fall back): at 430x740
-##   everything fits with key hints, and on a touch phone all but level 25;
-##   at 402x679 levels 1 and 13 always fit, level 25 falls back, and levels
-##   7 and 21 fall back on a touch phone and in Russian; 390x664 is the same
-##   but levels 1 and 13 fall back in Russian on a touch phone (its status
-##   line takes two lines); at 360x560 levels 13, 21 and 25 always fall
-##   back (and 7 in Russian on a touch phone). Level 1
-##   fits everywhere but Russian on a touch phone at 390x664. (2) the cell is floor(min(w / cols,
+##   shows, `_strip_cut`; strip_fit() gives the numbers). The status line's
+##   second line (status_second_line()) never costs a whole strip a line: on a
+##   touch phone, whose help line ("Tap again to turn, hold to remove, drag
+##   to move") wants two, the board gives way for it down to its floor
+##   where that is a touch target (levels 1-12), else down to
+##   PORTRAIT_MIN_CELL, and a strip that already scrolls (the fallback)
+##   gives it one more line; with key hints only where it costs no cell. Measured at font scale 1.0
+##   (tests/ui/test_hud_layout_smoke.gd checks the list, STRIP_FALLBACKS;
+##   levels 1, 7, 13, 21, 25 in en, rm, ru, he, with key hints and on a
+##   touch phone; 45 of 160 cases fall back): at 430x740 everything fits;
+##   at 402x679 and 390x664 level 25 falls back, and in Russian levels 7 and
+##   21 too; at 360x560 levels 21 and 25 always fall back, and 13 with key
+##   hints and in Russian. Level 1 fits everywhere. (2) the cell is floor(min(w / cols,
 ##   h / rows)) (at least UiStyle.PORTRAIT_MIN_CELL; under it the board's
 ##   margins give way to 0, so the grid stays between the strip and the
 ##   panel); (3) above font scale 1.0 the board screen may scroll as one
 ##   page (GameBoard's PageScroll, from portrait_min_height()).
 ##   FOCUS in the strip: the read-only parts ring only a visible (keyboard)
 ##   focus (has_focus(true)); a tap never scrolls the strip, and Tab
-##   scrolls a cut strip to the focused part (_on_strip_focus()). board_area() is the rect between the strip and
+##   scrolls a cut strip to the focused part (_on_strip_focus()). The arrow
+##   keys move by the strip's visual lines (_link_strip(), Main.link_lines();
+##   Down from its last line and Up from its first leave it). board_area()
+##   is the rect between the strip and
 ##   the panel minus the board margin; set_grid_size() tells the HUD the
 ##   grid; board_area_changed tells the board to lay out again. Pulse and the
 ##   tray are never in a region that scrolls on its own.
@@ -281,6 +287,7 @@ const RewindControl := preload("res://src/ui/rewind_control.gd")
 const RewindStamina := preload("res://src/systems/rewind_stamina.gd")
 const LanguagePicker := preload("res://src/ui/language_picker.gd")
 const I18n := preload("res://src/systems/i18n.gd")
+const Shell := preload("res://src/main/main.gd")
 
 ## Plan phase: everything enabled, the main button says "Pulse".
 const MODE_PLAN: StringName = &"plan"
@@ -411,7 +418,9 @@ var _strip_flow: HFlowContainer = null
 ## Portrait: the strip's plan of the last layout (strip_plan()) and whether
 ## the strip is cut (scrolls, the fallback).
 var _strip_cut: bool = false
-var _strip_lines: int = 0
+var _strip_link_queued: bool = false
+## Portrait: strip_fit() of the last layout.
+var _strip_fit: Dictionary = {}
 var _zones: Array[Dictionary] = []
 var _mode: StringName = MODE_PLAN
 var _status_is_error: bool = false
@@ -549,6 +558,14 @@ func set_grid_size(cells: Vector2i) -> void:
 ## itself, and always false in landscape.
 func strip_scrolls() -> bool:
 	return _portrait and _strip_cut
+
+
+## Portrait form, for tests: {whole: the cell the whole strip would leave
+## (strip_cut()'s, with one status line), floor: the floor the layout kept}.
+## A cut strip (strip_scrolls()) is a fallback only when whole < floor.
+## Empty in landscape.
+func strip_fit() -> Dictionary:
+	return _strip_fit.duplicate() if _portrait else {}
 
 
 ## Portrait form: the height the board screen needs at its width for 24 px
@@ -1124,6 +1141,9 @@ func _build_portrait() -> void:
 	# The first line's height follows the wave readout, whose pips wrap with
 	# its width: lay out again when it changes.
 	(_title_column.get_parent() as Control).minimum_size_changed.connect(_on_strip_lines_changed)
+	# Arrow keys move by the strip's visual lines (_link_strip()).
+	for box: Container in [_info, _strip_flow]:
+		box.sort_children.connect(_queue_link_strip)
 	# The control panel, top to bottom: the status line with the wave timer
 	# beside it, the tray, the edit row (Rotate, Remove, the mistakes toggle,
 	# the rewind buttons and any button of the last row that fits there), and
@@ -1164,6 +1184,68 @@ func _build_portrait() -> void:
 	_info_scroll.anchor_right = 1.0
 	_info_scroll.anchor_top = 0.0
 	_info_scroll.anchor_bottom = 0.0
+
+
+func _queue_link_strip() -> void:
+	if not _strip_link_queued:
+		_strip_link_queued = true
+		_link_strip.call_deferred()
+
+
+## Portrait: the strip's focusable controls linked by visual line
+## (Main.link_lines(), spec 15.25 "Wrapped rows"): Left / Right along a line
+## (mirrored in right to left), Up / Down to the nearest control of the line
+## above / below. Down from the last line and Up from the first are left to
+## Godot, so they leave the strip (to the board, or the window's top).
+## Lines are read from the laid-out rects: a control whose top is below the
+## bottom of the line so far starts a new line.
+func _link_strip() -> void:
+	_strip_link_queued = false
+	if not _portrait or _info == null or not is_inside_tree():
+		return
+	var controls: Array[Control] = []
+	_collect_focusable(_info, controls)
+	controls.sort_custom(func(a: Control, b: Control) -> bool:
+		var ra: Rect2 = a.get_global_rect()
+		var rb: Rect2 = b.get_global_rect()
+		if not is_equal_approx(ra.position.y, rb.position.y):
+			return ra.position.y < rb.position.y
+		return ra.position.x < rb.position.x)
+	var lines: Array = []
+	var bottom: float = -INF
+	for control: Control in controls:
+		var rect: Rect2 = control.get_global_rect()
+		if lines.is_empty() or rect.position.y >= bottom - 0.5:
+			lines.append([] as Array[Control])
+			bottom = rect.end.y
+		else:
+			bottom = maxf(bottom, rect.end.y)
+		(lines[lines.size() - 1] as Array[Control]).append(control)
+	# link_row() wants each line in the container's order: left to right, or
+	# right to left where the line is mirrored (parts of a line may start
+	# lower: they are centred in its height).
+	for line: Array[Control] in lines:
+		line.sort_custom(func(a: Control, b: Control) -> bool:
+			return a.get_global_rect().get_center().x < b.get_global_rect().get_center().x)
+		if not line.is_empty() and line[0].is_layout_rtl():
+			line.reverse()
+	Shell.link_lines(lines)
+	if not lines.is_empty():
+		for control: Control in lines[0]:
+			control.focus_neighbor_top = NodePath()
+		for control: Control in lines[lines.size() - 1]:
+			control.focus_neighbor_bottom = NodePath()
+
+
+## The visible controls under `node` that take keyboard focus.
+static func _collect_focusable(node: Node, into: Array[Control]) -> void:
+	for child: Node in node.get_children():
+		var control: Control = child as Control
+		if control == null or not control.visible:
+			continue
+		if control.focus_mode == Control.FOCUS_ALL:
+			into.append(control)
+		_collect_focusable(control, into)
 
 
 func _on_strip_lines_changed() -> void:
@@ -1302,19 +1384,52 @@ static func portrait_floor(view: Vector2, level: int) -> float:
 ## UiStyle.PORTRAIT_MIN_CELL, the margins shrink and `cell` is that smaller
 ## cell (the board keeps the minimum; a caller compares choices by it).
 ## Returns {cut: lines under the first that show (bottoms.size() - 1 = all),
-## strip_h, margin_v, cell}.
+## strip_h, margin_v, cell, floor: the floor it kept (floor_px lowered as
+## above), whole: the cell the whole strip would leave without margins (a
+## cut strip is a fallback only when whole < floor)}.
 static func strip_cut(bottoms: Array[float], avail_h: float, rows: float, width_cell: float, margin: float, floor_px: float) -> Dictionary:
 	var cell_for: Callable = func(strip: float, gap: float) -> float:
 		return floorf(minf(width_cell, (avail_h - gap * 2.0 - strip) / maxf(1.0, rows)))
 	var floor_eff: float = minf(floor_px, minf(floorf(width_cell), float(cell_for.call(bottoms[0], 0.0))))
+	var whole: float = cell_for.call(bottoms[bottoms.size() - 1], 0.0)
 	for k: int in range(bottoms.size() - 1, -1, -1):
 		for gap: float in [margin, 0.0]:
 			var cell: float = cell_for.call(bottoms[k], gap)
 			if cell >= floor_eff and cell >= UiStyle.PORTRAIT_MIN_CELL:
-				return {&"cut": k, &"strip_h": bottoms[k], &"margin_v": gap, &"cell": cell}
+				return {&"cut": k, &"strip_h": bottoms[k], &"margin_v": gap, &"cell": cell, &"floor": floor_eff, &"whole": whole}
 	var low: float = UiStyle.PORTRAIT_MIN_CELL
 	var margin_v: float = clampf(floorf((avail_h - bottoms[0] - maxf(1.0, rows) * low) * 0.5), 0.0, margin)
-	return {&"cut": 0, &"strip_h": bottoms[0], &"margin_v": margin_v, &"cell": cell_for.call(bottoms[0], 0.0)}
+	return {&"cut": 0, &"strip_h": bottoms[0], &"margin_v": margin_v, &"cell": cell_for.call(bottoms[0], 0.0), &"floor": floor_eff, &"whole": whole}
+
+
+## Whether the portrait status line takes its second line (pure).
+## `one` / `two` are strip_cut()'s choices with the panel at one and at two
+## status lines. Never when the second line shows less of the strip, nor
+## when it would take the cell under UiStyle.PORTRAIT_MIN_CELL (the page
+## height portrait_min_height() counts one line). `touch` (key hints hidden;
+## the touch help line "Tap again to turn, hold to remove, drag to move"
+## wants two lines and is cut in one): where the floor is a touch target
+## (`floor_px` >= UiStyle.SIZE_TARGET, levels 1-12) the cell gives way down
+## to it (never under the one-line cell when that is already below it);
+## under a smaller floor the help line wins down to PORTRAIT_MIN_CELL.
+## With key hints only when the cell stays the same. `one_whole`: the
+## one-line choice shows the whole strip. A whole strip never gives a line
+## for it; a strip that already scrolls (the fallback) gives one more line
+## to the touch help line, the board keeping its floor.
+static func status_second_line(one: Dictionary, two: Dictionary, touch: bool, floor_px: float, one_whole: bool = true) -> bool:
+	var cell_one: float = float(one[&"cell"])
+	var cell_two: float = float(two[&"cell"])
+	if cell_two < UiStyle.PORTRAIT_MIN_CELL:
+		return false
+	if int(two[&"cut"]) != int(one[&"cut"]):
+		return touch and not one_whole and cell_two >= minf(floor_px, cell_one) - 0.001
+	if is_equal_approx(cell_two, cell_one):
+		return true
+	if not touch:
+		return false
+	if floor_px < UiStyle.SIZE_TARGET:
+		return true
+	return cell_two >= minf(floor_px, cell_one) - 0.001
 
 
 ## Lines an HFlowContainer makes of children `widths` wide in `width` with
@@ -1576,12 +1691,15 @@ func _layout_portrait(notify: bool = true) -> void:
 	var line: float = ceilf(UiStyle.font_for(&"caption").get_height(UiStyle.type_px(&"caption")))
 	pulse_timer.width_limit = inner
 	var timer: Vector2 = pulse_timer.get_combined_minimum_size()
-	var stacked: bool = inner - timer.x - gap < inner * STATUS_MIN_SHARE \
-		or not _touch_line_fits(inner - timer.x - gap)
-	var status_one: float = line + gap + timer.y if stacked else maxf(line, timer.y)
+	# Above the timer when it leaves the line too little; with two lines on a
+	# touch phone also when the touch help line would not fit them beside it
+	# (one line cuts that line anyway).
+	var stacked_one: bool = inner - timer.x - gap < inner * STATUS_MIN_SHARE
+	var stacked_two: bool = stacked_one or not _touch_line_fits(inner - timer.x - gap)
+	var status_one: float = line + gap + timer.y if stacked_one else maxf(line, timer.y)
 	# Two lines are two line heights and the label's line spacing.
 	var line_two: float = line * 2.0 + float(_status_label.get_theme_constant(&"line_spacing"))
-	var status_two: float = line_two + gap + timer.y if stacked else maxf(line_two, timer.y)
+	var status_two: float = line_two + gap + timer.y if stacked_two else maxf(line_two, timer.y)
 	var box_h: float = panel_box.get_minimum_size().y + tray_h + gap * 3.0
 	# The strip's plan (STRIP PLAN in PORTRAIT): its first line, then the
 	# lines the StripFlow makes of the parts at their own widths.
@@ -1634,38 +1752,38 @@ func _layout_portrait(notify: bool = true) -> void:
 	_pulse_row.layout_direction = Control.LAYOUT_DIRECTION_LTR if I18n.is_rtl() else Control.LAYOUT_DIRECTION_RTL
 	# The status row: the status line, one or two lines, beside the timer;
 	# above it when the timer leaves the line less than STATUS_MIN_SHARE of
-	# the width (a large font scale, a long translation).
-	_status_row.vertical = stacked
+	# the width (a large font scale, a long translation); set below.
 	# STRIP CUT: the whole strip unless the cell would fall under the floor
 	# (portrait_floor()); the board's top and bottom margins give way first,
 	# then the strip's last lines (it scrolls then, its bar beside it).
 	var floor_px: float = portrait_floor(view, _level_number)
-	# The status line takes two lines always on a touch phone, whose help
-	# line ("Tap again to turn, hold to remove, drag to move") needs them.
-	var touch_two: bool = not Keycap.hints_shown()
-	var panel_first: float = panel_two if touch_two else panel_one
-	var choice: Dictionary = strip_cut(bottoms, view.y - edge * 2.0 - panel_first, rows, width_cell, margin, floor_px)
+	var choice: Dictionary = strip_cut(bottoms, view.y - edge * 2.0 - panel_one, rows, width_cell, margin, floor_px)
 	var cut: bool = int(choice[&"cut"]) < bottoms.size() - 1
+	_strip_fit = {&"whole": choice[&"whole"], &"floor": choice[&"floor"]}
 	if cut:
 		var bar_w: float = _info_scroll.get_v_scroll_bar().get_combined_minimum_size().x
 		plan = _plan_strip(view.x - edge * 2.0 - box_margins(strip_box).x - bar_w, strip_box)
 		bottoms.assign(plan[&"bottoms"])
-		choice = strip_cut(bottoms, view.y - edge * 2.0 - panel_first, rows, width_cell, margin, floor_px)
+		choice = strip_cut(bottoms, view.y - edge * 2.0 - panel_one, rows, width_cell, margin, floor_px)
 		cut = int(choice[&"cut"]) < bottoms.size() - 1
-	# Elsewhere its second line only where it changes neither the cell nor
-	# the strip.
-	var two: bool = touch_two
-	if not touch_two:
-		var choice_two: Dictionary = strip_cut(bottoms, view.y - edge * 2.0 - panel_two, rows, width_cell, margin, floor_px)
-		two = int(choice_two[&"cut"]) == int(choice[&"cut"]) and is_equal_approx(float(choice_two[&"cell"]), float(choice[&"cell"]))
-		if two:
-			choice = choice_two
+	# The status line's second line (status_second_line()): never at the
+	# strip's cost. On a touch phone, whose help line ("Tap again to turn,
+	# hold to remove, drag to move") wants two lines, the board gives way
+	# for it down to its floor; elsewhere only where the cell stays as it is.
+	var choice_two: Dictionary = strip_cut(bottoms, view.y - edge * 2.0 - panel_two, rows, width_cell, margin, floor_px)
+	var two: bool = status_second_line(choice, choice_two, not Keycap.hints_shown(), floor_px, not cut)
+	if two:
+		choice = choice_two
 	var panel_h: float = panel_two if two else panel_one
+	_status_row.vertical = stacked_two if two else stacked_one
 	var margin_v: float = float(choice[&"margin_v"])
 	var strip_h: float = float(choice[&"strip_h"])
 	_strip_cut = cut
-	_strip_lines = int(choice[&"cut"])
 	_info_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO if cut else ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	# A whole strip needs no clipping: a focused language pill's ring and
+	# halo may then reach past the strip's edge instead of ending in a hard
+	# line there. A cut strip clips (its hidden lines must not show).
+	_info_scroll.clip_contents = cut
 	if not cut:
 		_info_scroll.scroll_vertical = 0
 	_portrait_need = fixed + strip_two + panel_one + rows * UiStyle.PORTRAIT_MIN_CELL

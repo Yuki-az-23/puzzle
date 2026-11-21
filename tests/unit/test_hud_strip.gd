@@ -3,14 +3,22 @@ extends "res://tests/test_base.gd"
 ## flow_lines() matches HFlowContainer, strip_plan() gives the strip's
 ## heights line by line, portrait_floor() the cell floor the strip gives way
 ## to, and strip_cut() shows the whole strip whenever the cell keeps that
-## floor. Also the Dark Stage Phase 2 boxes of the strip: UiStyle.calm_box()
-## (never bordered) and UiStyle.pill_box() (the glass pill, focus ring with
-## a gap).
+## floor; status_second_line() never takes the strip's lines or the 24 px
+## minimum for the status line's second line; the wave list's strip size
+## only grows (one line or wrapped) until reset_strip_size(). Also the Dark
+## Stage Phase 2 boxes of the strip: UiStyle.calm_box() (never bordered, a
+## soft edge no wider than its padding, flat in high contrast) and
+## UiStyle.pill_box() (the glass pill, focus ring with a gap, no halo in
+## high contrast or under reduced motion), and the language button's glass
+## width (the flag inside the pill's round ends).
 
 const Hud := preload("res://src/ui/hud.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const GlassPillBox := preload("res://src/ui/glass_pill_box.gd")
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
+const CalmShadeBox := preload("res://src/ui/calm_shade_box.gd")
+const WavePreview := preload("res://src/ui/wave_preview.gd")
+const LanguagePicker := preload("res://src/ui/language_picker.gd")
 
 
 func test_flow_lines_wrap_like_hflowcontainer() -> void:
@@ -103,17 +111,127 @@ func test_strip_cut_never_goes_under_the_title_line() -> void:
 	assert_true(float(result[&"margin_v"]) >= 0.0 and float(result[&"margin_v"]) <= 16.0)
 
 
-# High contrast comes from SettingsManager, absent in the --script runs:
-# these are the normal mode's boxes (the shots and smoke tests cover the
-# other mode).
+func test_strip_cut_reports_the_floor_it_kept_and_the_whole_strips_cell() -> void:
+	var bottoms: Array[float] = [56.0, 100.0, 128.0]
+	var result: Dictionary = Hud.strip_cut(bottoms, 470.0, 8.0, 60.0, 16.0, 44.0)
+	assert_eq(result[&"floor"], 44.0)
+	assert_eq(result[&"whole"], 42.0, "(470 - 128) / 8: under the floor, so the cut was needed")
+	var narrow: Dictionary = Hud.strip_cut(bottoms, 600.0, 8.0, 40.0, 16.0, 44.0)
+	assert_eq(narrow[&"floor"], 40.0, "lowered to what the width allows")
+
+
+func test_status_second_line_never_costs_the_strip() -> void:
+	var one: Dictionary = {&"cut": 3, &"cell": 50.0}
+	assert_false(Hud.status_second_line(one, {&"cut": 2, &"cell": 52.0}, true, 44.0), "never a strip line, even on touch")
+	assert_false(Hud.status_second_line(one, {&"cut": 2, &"cell": 52.0}, false, 44.0))
+	assert_true(Hud.status_second_line(one, {&"cut": 3, &"cell": 50.0}, false, 44.0), "free: taken with key hints too")
+	assert_false(Hud.status_second_line(one, {&"cut": 3, &"cell": 48.0}, false, 44.0), "key hints: not for a smaller cell")
+	assert_true(Hud.status_second_line(one, {&"cut": 3, &"cell": 46.0}, true, 44.0), "touch: the board gives way to its floor")
+	assert_false(Hud.status_second_line(one, {&"cut": 3, &"cell": 43.0}, true, 44.0), "touch: never under the floor")
+	var low: Dictionary = {&"cut": 0, &"cell": 30.0}
+	assert_true(Hud.status_second_line(low, {&"cut": 0, &"cell": 30.0}, true, 44.0), "under the floor already: only for free")
+	assert_false(Hud.status_second_line(low, {&"cut": 0, &"cell": 29.0}, true, 44.0))
+	var late: Dictionary = {&"cut": 3, &"cell": 31.0}
+	assert_true(Hud.status_second_line(late, {&"cut": 3, &"cell": 26.0}, true, 28.0),
+		"touch, a floor under the touch target: the help line wins down to the minimum cell")
+	assert_false(Hud.status_second_line(late, {&"cut": 3, &"cell": 26.0}, false, 28.0))
+	assert_true(Hud.status_second_line(one, {&"cut": 2, &"cell": 50.0}, true, 44.0, false),
+		"touch, a strip that already scrolls: one more strip line for the help line")
+	assert_false(Hud.status_second_line(one, {&"cut": 2, &"cell": 50.0}, false, 44.0, false), "key hints: never a strip line")
+	assert_false(Hud.status_second_line(one, {&"cut": 2, &"cell": 40.0}, true, 44.0, false), "nor under the floor")
+	var last: Dictionary = {&"cut": 0, &"cell": 22.0}
+	assert_false(Hud.status_second_line(last, {&"cut": 0, &"cell": 22.0}, true, 44.0),
+		"never under UiStyle.PORTRAIT_MIN_CELL: the page height counts one line")
+
+
+func _wave(count: int) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for i: int in count:
+		out.append({"source_index": i, "type": i % 4, "count": 3, "density": 1, "pos": Vector2i(0, i), "dir": GameTypes.DIR_RIGHT})
+	return out
+
+
+## The tests run before the tree processes, so a node added to it does not
+## get _ready(): build the preview by hand and rebuild its chips.
+func _show_wave(preview: WavePreview, entries: Array[Dictionary], caption: String = WavePreview.DEFAULT_CAPTION, empty: String = WavePreview.EMPTY_TEXT) -> void:
+	preview.set_wave(entries, caption, empty)
+	preview._rebuild()
+
+
+func test_wave_list_strip_size_only_grows_until_reset() -> void:
+	var preview: WavePreview = WavePreview.new()
+	preview._ready()
+	_show_wave(preview, _wave(4))
+	var wrapped: Vector2 = preview.strip_size(130.0)
+	_show_wave(preview, _wave(1))
+	var one_chip: Vector2 = preview.strip_size(130.0)
+	assert_true(wrapped.y > 30.0, "four chips in 130 px wrap (%s)" % str(wrapped))
+	assert_true(one_chip.y >= wrapped.y and one_chip.x >= wrapped.x,
+		"a wave after a wrapped one keeps its size (%s, then %s)" % [str(wrapped), str(one_chip)])
+	_show_wave(preview, [] as Array[Dictionary], "Waves", "No more waves.")
+	assert_true(preview.strip_size(130.0).y >= wrapped.y, "nor does the end of the waves shrink it")
+	var other: Vector2 = preview.strip_size(1000.0)
+	assert_true(other.y < wrapped.y, "kept per width: at another width it is its own size (%s)" % str(other))
+	preview.reset_strip_size()
+	_show_wave(preview, _wave(1))
+	assert_true(preview.strip_size(130.0).y < wrapped.y, "a new level forgets it")
+	preview.free()
+
+
 func test_calm_box_is_never_bordered() -> void:
-	var box: ChamferStyleBox = UiStyle.calm_box(8.0, 6.0)
-	assert_eq(box.border_width, 0, "no border")
+	var box: CalmShadeBox = UiStyle.calm_box_for(8.0, 6.0, false)
 	assert_near(box.get_margin(SIDE_LEFT), 8.0, "its padding")
 	assert_near(box.get_margin(SIDE_TOP), 6.0)
-	assert_true(box.glow_width > 0.0, "a soft edge")
-	assert_true(box.expand_margin < 0.0, "the soft edge fades inside the rect")
-	assert_true(box.bg_color.a < 1.0, "a shade, not a panel")
+	assert_true(box.feather > 0.0, "a soft edge")
+	assert_true(box.feather <= 6.0 + 0.001, "no wider than the padding: text sits on the full shade")
+	assert_true(box.shade.a < 1.0, "a shade, not a panel")
+	assert_eq(box.shade, UiStyle.color_for(&"calm.shade", false), "in calm.shade")
+	assert_false("border_width" in box, "a CalmShadeBox has no border at all")
+	var small: CalmShadeBox = UiStyle.calm_box_for(4.0, 3.0, false)
+	assert_near(small.feather, 3.0, "the padding caps the soft edge")
+
+
+func test_calm_box_in_high_contrast_is_flat_calm_shade() -> void:
+	var box: CalmShadeBox = UiStyle.calm_box_for(4.0, 4.0, true)
+	assert_eq(box.feather, 0.0, "no soft edge")
+	assert_eq(box.shade, UiStyle.color_for(&"calm.shade", true), "calm.shade, the colour the contrast pairs check (calm.ground)")
+	assert_eq(UiStyle.color_for(&"calm.shade", true), UiStyle.color_for(&"calm.ground", true))
+
+
+func test_calm_shade_outline_stays_in_the_rect() -> void:
+	var rect: Rect2 = Rect2(Vector2(0.0, 0.0), Vector2(300.0, 80.0))
+	var points: PackedVector2Array = CalmShadeBox.rounded_points(rect, 8.0)
+	assert_eq(points.size(), 4 * (CalmShadeBox.ARC_POINTS + 1), "same count at any radius (bands join)")
+	for point: Vector2 in points:
+		assert_true(rect.grow(0.01).has_point(point), "%s inside %s" % [str(point), str(rect)])
+	assert_false(points.has(Vector2.ZERO), "round corners: the corner itself is not on the outline")
+
+
+func test_pill_box_has_no_halo_in_high_contrast_or_reduced_motion() -> void:
+	var lit: GlassPillBox = UiStyle.pill_box_for(&"focus", false, false)
+	assert_true(lit.halo.a > 0.0 and lit.halo_width > 0.0, "a halo in the normal mode")
+	for case: Array in [[true, false], [false, true], [true, true]]:
+		var box: GlassPillBox = UiStyle.pill_box_for(&"focus", case[0], case[1])
+		assert_eq(box.halo.a, 0.0, "no halo (high contrast %s, reduced motion %s)" % [str(case[0]), str(case[1])])
+		assert_true(box.ring.a > 0.0, "the focus ring stays")
+	var hc: GlassPillBox = UiStyle.pill_box_for(&"normal", true, false)
+	assert_eq(hc.fill.a, 1.0, "an opaque fill in high contrast")
+	assert_eq(hc.edge_width, float(UiStyle.BORDER_CONTROL))
+
+
+func test_glass_flag_stays_inside_the_pill() -> void:
+	# The HUD's language button: a 30 x 20 flag and its chevron (14 px), 44 high.
+	var content: Vector2 = Vector2(44.0, 20.0)
+	var height: float = 44.0
+	var width: float = LanguagePicker.FlagButton.glass_width(content, height)
+	var size: Vector2 = Vector2(width, height)
+	var pill: Rect2 = Rect2(Vector2(2.0, LanguagePicker.FlagButton.GLASS_INSET), size - Vector2(4.0, LanguagePicker.FlagButton.GLASS_INSET * 2.0))
+	var shape: PackedVector2Array = GlassPillBox.capsule_points(pill)
+	var origin: Vector2 = ((size - content) * 0.5).round()
+	var rim: Rect2 = Rect2(origin, Vector2(30.0, 20.0)).grow(LanguagePicker.FlagButton.GLASS_RIM)
+	for corner: Vector2 in [rim.position, Vector2(rim.end.x, rim.position.y), Vector2(rim.position.x, rim.end.y)]:
+		assert_true(Geometry2D.is_point_in_polygon(corner, shape), "flag corner %s inside the pill %s" % [str(corner), str(pill)])
+	assert_true(width > 58.0, "wider than the old 58 px button (%.1f)" % width)
 
 
 func test_pill_box_rings_focus_with_a_gap() -> void:
@@ -140,7 +258,7 @@ func test_box_margins_are_the_content_margins_not_the_cut() -> void:
 	# The StripFlow's width is the strip's minus the panel's content margins:
 	# a chamfered box's minimum size also counts its cut (12 px here), which
 	# made the plan 4 px narrower than the real flow and wrap a line too many.
-	var box: ChamferStyleBox = UiStyle.calm_box(4.0, 3.0)
+	var box: ChamferStyleBox = UiStyle.box(Color.BLACK, Color(0, 0, 0, 0), 0, UiStyle.CUT_L, 4.0, 3.0)
 	assert_eq(Hud.box_margins(box), Vector2(8.0, 6.0))
 	assert_true(box.get_minimum_size().x > Hud.box_margins(box).x, "the minimum is wider")
 	assert_eq(Hud.box_margins(null), Vector2.ZERO)

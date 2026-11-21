@@ -84,6 +84,7 @@ extends RefCounted
 
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const GlassPillBox := preload("res://src/ui/glass_pill_box.gd")
+const CalmShadeBox := preload("res://src/ui/calm_shade_box.gd")
 const MusicKeyCycle := preload("res://src/systems/music_key_cycle.gd")
 
 # ----------------------------------------------------------------------------
@@ -879,25 +880,33 @@ static func draw_scanlines(canvas: CanvasItem, rect: Rect2) -> void:
 # StyleBoxes
 # ----------------------------------------------------------------------------
 
-## Width of the calm backing's soft edge (calm_box()), px before font scale.
-const CALM_SOFT_EDGE: float = 6.0
+## Width of the calm backing's soft edge (calm_box()), px. Not scaled with
+## the font: calm_box() never fades more than its own padding, so every
+## text and part on it sits on the full shade (the shade calm.ground
+## stands for in CONTRAST_PAIRS).
+const CALM_SOFT_EDGE: float = 4.0
 
 
-## The calm backing (Dark Stage Phase 2, game look spec section 8): a soft
-## dark shade with no border behind a group of read-only info (the portrait
-## info strip). Its edge fades out over the last CALM_SOFT_EDGE px inside
-## the rect (the glow band of a ChamferStyleBox in the shade's own colour,
-## around a fill shrunk by as much), so it reads as shade, not as a box, and
-## nothing is drawn outside the rect (a ScrollContainer clips it). High contrast: a flat bg.base fill, no soft edge. `pad_h` / `pad_v`:
-## its content margins.
-static func calm_box(pad_h: float = 4.0, pad_v: float = 4.0) -> ChamferStyleBox:
-	var hc: bool = high_contrast()
-	var shade: Color = color(&"bg.base") if hc else color(&"calm.shade")
-	var out: ChamferStyleBox = box(shade, Color(0, 0, 0, 0), 0, CUT_L, pad_h, pad_v)
-	if not hc:
-		out.glow_color = shade
-		out.glow_width = CALM_SOFT_EDGE
-		out.expand_margin = -CALM_SOFT_EDGE
+## The calm backing (Dark Stage Phase 2, game look spec sections 8 and 10):
+## a CalmShadeBox, a soft dark shade (calm.shade) with no border behind a
+## group of read-only info (the portrait info strip). Its edge fades out
+## over the last CALM_SOFT_EDGE px inside the rect (never more than the
+## padding), with round corners that fade radially; nothing is drawn
+## outside the rect. High contrast: a flat calm.shade fill, no soft edge.
+## `pad_h` / `pad_v`: its content margins.
+static func calm_box(pad_h: float = 4.0, pad_v: float = 4.0) -> CalmShadeBox:
+	return calm_box_for(pad_h, pad_v, high_contrast())
+
+
+## calm_box() for a given contrast mode (tests).
+static func calm_box_for(pad_h: float, pad_v: float, hc: bool) -> CalmShadeBox:
+	var out: CalmShadeBox = CalmShadeBox.new()
+	out.shade = color_for(&"calm.shade", hc, color_blind_mode())
+	out.feather = 0.0 if hc else minf(CALM_SOFT_EDGE, minf(pad_h, pad_v))
+	out.content_margin_left = pad_h
+	out.content_margin_right = pad_h
+	out.content_margin_top = pad_v
+	out.content_margin_bottom = pad_v
 	return out
 
 
@@ -908,23 +917,29 @@ static func calm_box(pad_h: float = 4.0, pad_v: float = 4.0) -> ChamferStyleBox:
 ## light.solus halo). High contrast: an opaque fill, a 2 px edge and the
 ## yellow ring only. Reduced motion keeps everything but the halo.
 static func pill_box(state: StringName = &"normal") -> GlassPillBox:
-	var hc: bool = high_contrast()
+	return pill_box_for(state, high_contrast(), reduced_motion())
+
+
+## pill_box() for a given contrast mode and motion setting (`still`:
+## reduced motion), in the current colour-blind mode (tests).
+static func pill_box_for(state: StringName, hc: bool, still: bool) -> GlassPillBox:
+	var mode: StringName = color_blind_mode()
 	var out: GlassPillBox = GlassPillBox.new()
-	out.fill = color(&"glass.black")
-	out.highlight = color(&"glass.highlight")
-	out.edge = color(&"line.control")
+	out.fill = color_for(&"glass.black", hc, mode)
+	out.highlight = color_for(&"glass.highlight", hc, mode)
+	out.edge = color_for(&"line.control", hc, mode)
 	out.edge_width = float(BORDER_CONTROL if hc else BORDER_SUBTLE)
 	match state:
 		&"hover", &"pressed":
-			out.fill = color(&"surface.hover") if hc else Color(color(&"surface.hover"), 0.8)
+			out.fill = color_for(&"surface.hover", hc, mode) if hc else Color(color_for(&"surface.hover", hc, mode), 0.8)
 		&"focus":
-			out.fill = color(&"surface.raised") if hc else Color(color(&"surface.hover"), 0.9)
-			out.ring = color(&"focus.ring")
+			out.fill = color_for(&"surface.raised", hc, mode) if hc else Color(color_for(&"surface.hover", hc, mode), 0.9)
+			out.ring = color_for(&"focus.ring", hc, mode)
 			out.ring_width = float(BORDER_FOCUS_HIGH_CONTRAST if hc else BORDER_FOCUS)
 			out.ring_gap = float(FOCUS_GAP)
-			out.gap_color = color(&"focus.gap")
-			if not hc and not reduced_motion():
-				out.halo = Color(color(&"light.solus"), 0.22)
+			out.gap_color = color_for(&"focus.gap", hc, mode)
+			if not hc and not still:
+				out.halo = Color(color_for(&"light.solus", hc, mode), 0.22)
 				out.halo_width = GLOW_WIDTH * 2.0
 	return out
 

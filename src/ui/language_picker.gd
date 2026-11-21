@@ -107,6 +107,13 @@ class FlagButton:
 	const LanguageFlagsRef := preload("res://src/ui/language_flags.gd")
 	const ThemePaletteRef := preload("res://src/ui/theme_palette.gd")
 
+	## The glass pill's inset from the button's top and bottom, the flag
+	## rim's reach past the flag, and the room kept between the rim and the
+	## pill's edge (glass_width()).
+	const GLASS_INSET: float = 4.0
+	const GLASS_RIM: float = 2.0
+	const GLASS_ROOM: float = 2.0
+
 	var code: StringName = &"en"
 	## The active language: thicker rim and the LED bar.
 	var active: bool = false
@@ -137,8 +144,23 @@ class FlagButton:
 	func flag_rect() -> Rect2:
 		var extra: float = flag_size.y * 0.7 if chevron else 0.0
 		var origin: Vector2 = (size - Vector2(flag_size.x + extra, flag_size.y)) * 0.5
-		origin.y -= flag_size.y * 0.12  # room for the LED bar underneath
+		if not glass:
+			origin.y -= flag_size.y * 0.12  # room for the LED bar underneath
 		return Rect2(origin.round(), flag_size.round())
+
+	## The glass pill's rect in the button (GLASS_INSET from the top and
+	## bottom, 2 px from the sides).
+	func pill_rect() -> Rect2:
+		return Rect2(Vector2(2.0, GLASS_INSET), size - Vector2(4.0, GLASS_INSET * 2.0))
+
+	## The least width of a glass button `height` tall around content
+	## `content` (the flag and the chevron, centred): the flag's corners and
+	## its rim stay GLASS_ROOM px inside the pill's round ends.
+	static func glass_width(content: Vector2, height: float) -> float:
+		var radius: float = (height - GLASS_INSET * 2.0) * 0.5
+		var reach: float = minf(radius, content.y * 0.5 + GLASS_RIM)
+		var inset: float = radius - sqrt(maxf(0.0, radius * radius - reach * reach))
+		return content.x + 2.0 * (2.0 + inset + GLASS_ROOM)
 
 	func _draw() -> void:
 		var ci: RID = get_canvas_item()
@@ -148,7 +170,7 @@ class FlagButton:
 				state = &"focus"
 			elif button_pressed or is_hovered():
 				state = &"hover"
-			UiStyleRef.pill_box(state).draw(ci, Rect2(Vector2(2.0, 4.0), size - Vector2(4.0, 8.0)))
+			UiStyleRef.pill_box(state).draw(ci, pill_rect())
 		elif is_hovered() and not has_focus():
 			UiStyleRef.box(UiStyleRef.color(&"surface.hover"), Color(0, 0, 0, 0), 0, UiStyleRef.CUT_S, 0.0, 0.0).draw(
 				ci, Rect2(Vector2(2.0, 2.0), size - Vector2(4.0, 4.0)))
@@ -643,8 +665,12 @@ func _size_buttons() -> void:
 	var flag: Vector2 = (FLAG_BASE * scale).round()
 	for button: FlagButton in all_buttons():
 		button.flag_size = flag
-		var width: float = flag.x + 14.0 + (flag.y * 0.7 if button.chevron else 0.0)
-		button.custom_minimum_size = Vector2(maxf(target, width), maxf(target, flag.y + 20.0))
+		var extra: float = flag.y * 0.7 if button.chevron else 0.0
+		var height: float = maxf(target, flag.y + 20.0)
+		var width: float = flag.x + 14.0 + extra
+		if button.glass:
+			width = maxf(width, FlagButton.glass_width(Vector2(flag.x + extra, flag.y), height))
+		button.custom_minimum_size = Vector2(maxf(target, width), height)
 		button.queue_redraw()
 
 

@@ -19,8 +19,10 @@ extends HBoxContainer
 ## when they fit, else wrapped); content_changed fires when the chips change,
 ## so the HUD can lay the strip out again. The size only grows until
 ## reset_strip_size() (the HUD calls it when a level starts), so a wave with
-## fewer chips, the replay's "This wave" or "Nothing enters this turn." never
-## moves the board.
+## fewer chips, fewer wrapped lines, the replay's "This wave" or "Nothing
+## enters this turn." never moves the board. It is kept per `max_width` (the
+## HUD measures at two widths when the strip scrolls, with and without its
+## bar), whether the chips took one line or wrapped.
 ##
 ## Focusable; accessibility_name reads the whole wave, e.g.
 ## "Next wave: 3 Amplitude circle particles from Emitter 1, moving right."
@@ -53,8 +55,8 @@ const COMPACT_CHIP_ICON: float = 22.0
 signal content_changed
 
 var _entries: Array[Dictionary] = []
-## The largest strip_size() since reset_strip_size().
-var _strip_most: Vector2 = Vector2.ZERO
+## The largest strip_size() since reset_strip_size(), per max_width (rounded).
+var _strip_most: Dictionary[int, Vector2] = {}
 var _flow: HFlowContainer = null
 var _empty_label: Label = null
 var _caption: String = DEFAULT_CAPTION
@@ -170,7 +172,7 @@ func strip_size(max_width: float) -> Vector2:
 		widths.append(minf(item.x, max_width))
 		heights.append(item.y)
 	if widths.is_empty():
-		return Vector2.ZERO
+		return _strip_most.get(roundi(max_width), Vector2.ZERO)
 	var line_of: Array[int] = []
 	var line: int = -1
 	var x: float = 0.0
@@ -189,17 +191,16 @@ func strip_size(max_width: float) -> Vector2:
 	var height: float = float(CHIP_GAP) * float(line_h.size() - 1)
 	for key: int in line_h:
 		height += line_h[key]
-	var want: Vector2 = Vector2(ceilf(widest), ceilf(height))
-	if line_h.size() == 1:
-		want = want.max(_strip_most)
-		want.x = minf(want.x, max_width)
-		_strip_most = want
+	var key: int = roundi(max_width)
+	var want: Vector2 = Vector2(ceilf(widest), ceilf(height)).max(_strip_most.get(key, Vector2.ZERO))
+	want.x = minf(want.x, max_width)
+	_strip_most[key] = want
 	return want
 
 
 ## Forgets the size strip_size() kept (STRIP in the header).
 func reset_strip_size() -> void:
-	_strip_most = Vector2.ZERO
+	_strip_most.clear()
 
 
 func _chip_text(entry: Dictionary) -> String:
