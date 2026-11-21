@@ -250,6 +250,42 @@ that, so this is an order of magnitude, not a figure to plan with. The
 1-pass stage counts its auras on its own ("N in the stage pass" in the
 readout, `stage_auras=` in the line): with the four operators lit it is 4.
 
+Run 4 (2026-11-21, final check of the branch as committed; no other Godot
+run and no editor open; 8 s each after the warm-up; the showcase turns vsync
+off itself for a `--seconds` run). "Interval" is the paced frame interval,
+"forced" the mean of the 30 forced, read-back frames.
+
+| Level | Auras lit | Frames / s | Interval mean | Interval worst | Render CPU | Forced frame | Draw calls |
+|---|---|---|---|---|---|---|---|
+| Full | 0 | 107.0 | 9.35 ms | 13.2 ms | 0.76 ms | 5.6 ms | 298 |
+| Full | 4 | 106.8 | 9.37 ms | 12.5 ms | 0.83 ms | 5.9 ms | 302 |
+| Full | 12 | 108.0 | 9.26 ms | 12.4 ms | 0.69 ms | 6.3 ms | 310 |
+| Full | 24 | 107.3 | 9.32 ms | 12.0 ms | 0.71 ms | 5.3 ms | 322 |
+| Full | 48 | 105.2 | 9.50 ms | 13.6 ms | 0.89 ms | 7.5 ms | 346 |
+| Light | 48 (textures) | 125.7 | 7.96 ms | 16.0 ms | 1.20 ms | 5.3 ms | 346 |
+
+Again with the engine's `--disable-vsync` as well: Full 0 = 111.6 fps,
+forced 4.1 ms; Full 48 = 118.4 fps, forced 8.1 ms; Light 48 = 108.4 fps,
+forced 4.6 ms. The frame rate is still paced near the 120 Hz display by the
+window system with vsync off in both places, so the frame rate cannot show the
+shaders' cost. The forced frames can: 48 lit auras add about 2-4 ms of GPU time
+per 1280x720 frame on the M4 (forced 7.5-8.1 ms against 4.1-5.6 ms with none
+or with Light), and 4-24 auras are within the run-to-run spread. Renderer
+string: `gl_compatibility`, driver `opengl3`, adapter "Apple M4", API
+"4.1 Metal - 91.7".
+
+Web, first look (same day): the "Showcase Web" preset (custom feature
+`showcase`, `application/run/main_scene.showcase`) exports the showcase alone
+to `build/showcase/`. In headless Chrome on the same Mac (WebGL 2,
+"WebKit WebGL", single-threaded build) every shader compiled, the readout
+showed 60 fps (paced by the browser), 16.7 ms mean, 18.0 ms worst, render CPU
+0.77 ms, at 1280x633 with the four operators' auras lighting in turn. With a
+390x664 phone emulated (touch, coarse pointer) Auto chose Light. The baked
+grain tiles are NOT in that export (their folder has a .gdignore, which the
+exporter skips), so the page makes the tile itself on start; in a
+single-threaded web build that runs on the main thread. A real phone is still
+not measured.
+
 Run notes. A `--shot` waits for a drawn frame. On this Mac a window that the
 system stops drawing (a covered window, with no error) used to hang, then gave
 up after 10 s with exit code 4. It now draws the frame by force after 1.5 s
