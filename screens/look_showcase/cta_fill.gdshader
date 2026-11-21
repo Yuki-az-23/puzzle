@@ -24,6 +24,8 @@ uniform vec2 u_half = vec2(80., 28.);
 uniform float u_pad = 64.;
 // high contrast: a flat white capsule, no glow
 uniform float u_hc = 0.;
+// 0..1: the glows' eased gate (a setting change never cuts them in a frame)
+uniform float u_glow = 1.;
 
 void fragment(){
   vec2 q = (UV - .5)*2.*(u_half + u_pad);
@@ -54,8 +56,8 @@ void fragment(){
   col = mix(col, vec3(1.), .45*css_cover(-sd - 1.));
   float inside = css_cover(sd);
   // 0 0 60px rgba(grief,.16) under 0 0 22px rgba(guilt,.22), outside only
-  float a2 = .16*css_shadow(sd, 30.);
-  float a1 = .22*css_shadow(sd, 11.);
+  float a2 = .16*u_glow*css_shadow(sd, 30.);
+  float a1 = .22*u_glow*css_shadow(sd, 11.);
   vec3 grief = vec3(.953,.714,.361);
   vec3 guilt = vec3(.435,.863,.918);
   vec3 glow = guilt*a1 + grief*a2*(1. - a1);

@@ -19,9 +19,16 @@ extends Control
 ##            device (KeyHints), else Full.
 ##   Reduced motion (no aura, no halo, no breath, grain still) and High
 ##            contrast (flat ground, no glow, no grain), live.
-##   Performance: frames per second, mean and worst frame time of the last
-##            2 s, the renderer, draw calls, and a stress control that lights
-##            extra auras (4, 12, 24, 48).
+##   Performance: frames per second, mean and worst frame INTERVAL of the
+##            last 2 s (the time from one frame to the next, which the window
+##            system may pace), the engine's own render time of a frame (CPU,
+##            and GPU where the driver has timer queries: not in GL
+##            Compatibility on most systems, nor in WebGL), the renderer, draw
+##            calls, and a stress control that lights extra auras (4, 12, 24,
+##            48). A --seconds run also times a burst of forced, finished
+##            frames (each drawn and read back, so the GPU must complete it):
+##            that number shows the shaders' cost when the frame interval is
+##            paced.
 ##
 ## LAYERS, as on the page (index.html 78-88: the grain and the vignette lie
 ## over the stage, the title, the pills, the slider and the call-to-action
@@ -37,10 +44,18 @@ extends Control
 ##
 ## SAFETY (first): every light is a StageLight (0.5 s up, 0.8 s down), and no
 ## setting, graphics level or stress count shows or cuts a lit light in one
-## frame (SampleBoard, TIMING); the grain is the page's (0.026 of full scale
-## on black) and is never raised; it steps only at the Full level; reduced
-## motion stops the shader time, the grain and the breath. The shader time
-## never wraps (a wrap would move every lit aura's pattern in one frame).
+## frame. On the board that is SampleBoard's TIMING. Here: the violet glow
+## has its own level at the same rates; the samples' CSS glows (the
+## call-to-action buttons, the gauge's band and mark, the switch's thumb), the
+## film grain and the vignette share one gate (`_widget_glow`) that falls
+## over 0.8 s before high contrast rebuilds the samples and rises over 0.5 s
+## after it leaves; two such rebuilds are at least SWAP_GAP_SECONDS apart, so
+## pressing C again and again cannot make the samples alternate. A grain tile
+## that is not baked eases in when its worker thread is done. The grain is
+## the page's (0.026 of full scale on black) and is never raised; it steps
+## only at the Full level; reduced motion stops the shader time, the grain,
+## the breath and the auto demo (a pulse by hand still plays). The shader
+## time never wraps (a wrap would move every lit aura's pattern in one frame).
 ##
 ## THE PLAYER'S SETTINGS ARE NEVER TOUCHED. Reduced motion, high contrast and
 ## the graphics level are this scene's own variables. It calls no
@@ -48,7 +63,9 @@ extends Control
 ## the game's drawing helpers that read the player's settings. It holds the
 ## music back (AudioManager.set_music_hold) so the scene is silent.
 ##
-## KEYS (every one also has a button): P pulse, X refused move, G graphics,
+## KEYS (every one also has a button; read in _input(), before the GUI,
+## since the project's GameEvents autoload puts W A S D on the ui_* focus
+## actions, which would take S and A): P pulse, X refused move, G graphics,
 ## M reduced motion, C high contrast, S stress, A auto demo, E single pass
 ## (the page's exact maths, to compare), V violet glow (not on the page's
 ## stage; off unless asked for), T pretend a touch
@@ -59,13 +76,16 @@ extends Control
 ##   --seconds S         measure for S seconds (after a warm-up, vsync off,
 ##                       auto demo off) and print one LOOK_SHOWCASE line
 ##   --quit              quit after the measurement
-##   --shot PATH         save a PNG of the window and quit (needs a display)
+##   --shot PATH         save a PNG of the window and quit (needs a display;
+##                       when the window system has not drawn the window
+##                       1.5 s later, the frame is drawn by force and saved)
 ##   --at T              seconds before the shot (default 2.4)
 ##   --size WxH          window size in pixels
 ##   --scale F           pixels per point (default: the screen's own, 2 on a
 ##                       Retina display); "--scale 1" lays a 1280x720 pixel
 ##                       window out as a plain 1280x720 screen would
-##   --keys LETTERS      press these keys in turn, one every 0.3 s (a check
+##   --keys LETTERS      press these keys in turn, one every 0.3 s, as key
+##                       events with the physical key too (a check
 ##                       that every toggle works, e.g. --keys GGGMMCCSSSSSAEVTYXP)
 ##   --freeze T          hold the shader time at T seconds (two runs then draw
 ##                       the same frame, to compare pictures)
@@ -73,7 +93,7 @@ extends Control
 ##   --violet, --lit (hold the four operators lit), --refused (hold the
 ##   refused edge at its peak)
 ## Exit code: 0, or 2 when --shot has no display, 3 when the PNG is not saved,
-## 4 when the window drew no frame for 10 s after the shot began.
+## 4 when not even a forced frame was saved 10 s after the shot began.
 
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const KeyHints := preload("res://src/ui/key_hints.gd")
@@ -99,18 +119,52 @@ const PERF_WINDOW_SECONDS: float = 2.0
 const WARM_UP_SECONDS: float = 1.5
 ## A --shot that has drawn no frame this long after it began gives up (exit 4).
 const SHOT_WATCHDOG_SECONDS: float = 10.0
+## A shot waits this long for a frame the window system draws before it
+## draws one by force.
+const SHOT_FORCE_SECONDS: float = 1.5
 const STAGE_PILLS: int = 8
 ## Room kept round a focused control for its ring (Widgets.focus_box: 7 px).
 const RING: float = 8.0
 ## The violet glow's strength: the base of the page's face glow (index.html 998).
 const VIOLET_STRENGTH: float = 0.05
+## The least time between two high-contrast rebuilds: a fall and a rise.
+const SWAP_GAP_SECONDS: float = StageLight.RISE_SECONDS + StageLight.FALL_SECONDS
+## The page's h1 box (index.html 181): line-height .95em + padding-bottom
+## .14em, its baseline .821em under its top (Space Grotesk: ascent .984,
+## descent .292, so the half-leading is (.95 - 1.276) / 2 = -.163em).
+const TITLE_BOX_EM: float = 1.09
+const TITLE_BASELINE_EM: float = 0.821
+## The page's calm backings' padding round a text (index.html 1327-1328:
+## 6 px round the headings, 10 px round the reading text).
+const CALM_PAD_HEADING: float = 6.0
+const CALM_PAD_TEXT: float = 10.0
+## Forced frames timed at the end of a --seconds run.
+const BURST_FRAMES: int = 30
 ## The compact layout (under 1280x720) has room for the keys only.
 const LEGEND_KEYS: String = "P pulse · X refuse · G graphics · M motion · C contrast · S stress · A demo · E 1-pass · V violet · T touch · Y vsync · Esc quit"
 const LEGEND: String = "P pulse · X refuse · G graphics · M reduced motion · C contrast · S stress · A demo · E single pass · V violet · T touch · Y vsync · Esc quit.  Owner's requests that today's look spec does not have: the red refused edge, the stepping grain, loops in the aura shaders. The violet glow is not on the page's stage."
 
 var _graphics: int = Graphics.AUTO
 var _reduced: bool = false
+## What the samples are built with; `_contrast_wanted` is the toggle. They
+## differ while the glows fall before a rebuild (see SAFETY).
 var _contrast: bool = false
+var _contrast_wanted: bool = false
+var _widget_glow: float = 1.0
+var _since_swap: float = 1000.0
+var _glow_materials: Array[ShaderMaterial] = []
+var _violet_level: float = 0.0
+## True while a new grain tile waits (being made, or for the old one to fade).
+var _grain_wait: bool = false
+## The grain as its tile arrives: 0..1 as it eases in.
+var _grain_in: float = 0.0
+var _calm: PackedVector4Array = PackedVector4Array()
+var _calm_controls: Array[Control] = []
+var _calm_pads: PackedFloat32Array = PackedFloat32Array()
+var _render_cpu: float = 0.0
+var _render_gpu: float = 0.0
+var _measure_cpu: float = 0.0
+var _measure_gpu: float = 0.0
 var _exact: bool = false
 var _violet: bool = false
 var _touch_only: bool = false
@@ -172,6 +226,8 @@ var _measure_frames: int = 0
 var _measure_auras: int = 0
 var _measure_done: bool = false
 var _shot_started: bool = false
+var _shot_forced: bool = false
+var _shot_written: bool = false
 var _size_retries: int = 0
 
 
@@ -183,6 +239,10 @@ func _ready() -> void:
 		audio.call(&"set_music_hold", true)
 	_touch_only = KeyHints.detect_touch_only()
 	_parse_args()
+	_contrast_wanted = _contrast
+	_widget_glow = 0.0 if _contrast else 1.0
+	_calm.resize(2)
+	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 	var window: Window = get_window()
 	if _opt_size != Vector2i.ZERO:
 		window.mode = Window.MODE_WINDOWED
@@ -295,6 +355,8 @@ func _build_stage() -> void:
 	_kinds.resize(STAGE_PILLS)
 	_board = SampleBoard.new()
 	_board.name = "Board"
+	# under reduced motion nothing starts moving by itself (see _set_reduced)
+	_board.auto_demo = not _reduced
 	add_child(_board)
 	_under = Control.new()
 	_under.name = "Under"
@@ -317,16 +379,33 @@ func _build_stage() -> void:
 	_ui.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(_ui)
 	var grain: Dictionary = FilmGrain.stats(_screen_scale())
-	print("look_showcase: film grain tile %d px: adds %.4f to black on average (peak %.3f) and takes %.4f from white; the shader grain is +/- 0.026 on black" % [_tile_side, grain["lift"], grain["peak"], grain["dark"]])
+	if grain.is_empty():
+		print("look_showcase: film grain tile %d px is not baked; it is made on a worker thread" % FilmGrain.texels(_screen_scale()))
+	else:
+		print("look_showcase: film grain tile %d px (baked): adds %.4f to black on average (peak %.3f) and takes %.4f from white; the shader grain is +/- 0.026 on black" % [_tile_side, grain["lift"], grain["peak"], grain["dark"]])
 
 
 ## The film grain tile of the display's scale: one texel per window pixel.
+## A baked tile (1x, 2x, 3x) is there at once; another is made on a worker
+## thread (FilmGrain.request), and until it is ready the grain eases out and
+## then in again with it, so a move to a display of another scale neither
+## stalls a frame nor shows grain of the wrong size.
 func _use_grain_tile() -> void:
 	var side: int = FilmGrain.texels(_screen_scale())
 	if side == _tile_side:
+		_grain_wait = false
 		return
+	var texture: Texture2D = FilmGrain.request(_screen_scale())
+	if texture == null:
+		_grain_wait = true
+		return
+	if _grain_in > 0.0 and _tile_side != 0:
+		# the old tile is still shown: let it ease out first
+		_grain_wait = true
+		return
+	_grain_wait = false
 	_tile_side = side
-	_overlay_material.set_shader_parameter(&"u_tile", FilmGrain.tile(_screen_scale()))
+	_overlay_material.set_shader_parameter(&"u_tile", texture)
 	_overlay_material.set_shader_parameter(&"u_tile_px", float(side))
 
 
@@ -352,7 +431,7 @@ func _full_graphics() -> bool:
 func _apply_modes() -> void:
 	_board.full = _full_graphics()
 	_board.reduced = _reduced
-	_board.high_contrast = _contrast
+	_board.high_contrast = _contrast_wanted
 	_board.exact = _exact
 	_board.stress = _stress
 	_board.hold_ops = _has_arg("--lit")
@@ -361,7 +440,6 @@ func _apply_modes() -> void:
 		_board.auto_demo = false
 	_board.modes_changed()
 	_apply_stage()
-	_overlay.visible = not _contrast
 	if _sound_switch != null and is_instance_valid(_sound_switch):
 		_sound_switch.slide_seconds = 0.0 if _reduced else 0.18
 	_sync_controls()
@@ -372,13 +450,17 @@ func _apply_modes() -> void:
 ## high contrast it stays until those have fallen to nothing (the board's
 ## shader gate, 0.8 s at most); it is checked every frame.
 func _apply_stage() -> void:
-	var flat: bool = _contrast and _board.shader_gate() <= 0.0
+	var flat: bool = _contrast_wanted and _board.shader_gate() <= 0.0
 	var material: ShaderMaterial = null
 	if not flat:
 		material = _exact_material() if _exact else _stage_material
+	var ground: Color = UiStyle.color_for(&"bg.base", true, &"off") if flat else Widgets.BG
 	if _stage.material != material:
 		_stage.material = material
-		_stage.color = UiStyle.color_for(&"bg.base", true, &"off") if flat else Widgets.BG
+	# the colour on its own too: a run that starts in high contrast starts
+	# with no material, so a check of the material alone never set it
+	if _stage.color != ground:
+		_stage.color = ground
 
 
 func _set_graphics(level: int) -> void:
@@ -393,15 +475,52 @@ func _set_stress(index: int) -> void:
 
 func _set_reduced(on: bool) -> void:
 	_reduced = on
+	if on:
+		# nothing starts moving by itself under reduced motion
+		_board.auto_demo = false
 	_apply_modes()
 
 
+## The toggle. The board follows at once (its lights ease through its own
+## gates); the samples are rebuilt by _step_contrast() once their glows are
+## out (see SAFETY).
 func _set_contrast(on: bool) -> void:
-	if _contrast == on:
+	if _contrast_wanted == on:
 		return
-	_contrast = on
+	_contrast_wanted = on
 	_apply_modes()
-	_queue_rebuild()
+
+
+## Eases the samples' glows, the film grain and the vignette (`_widget_glow`)
+## and rebuilds the samples for the wanted contrast: going to high contrast
+## once the glows have fallen to 0, leaving it with them at 0 (they then
+## rise), and never twice within SWAP_GAP_SECONDS.
+func _step_contrast(dt: float) -> void:
+	_since_swap += dt
+	if _contrast_wanted != _contrast:
+		if _contrast_wanted:
+			_widget_glow = move_toward(_widget_glow, 0.0, dt / StageLight.FALL_SECONDS)
+		if _widget_glow <= 0.0 and _since_swap >= SWAP_GAP_SECONDS:
+			_contrast = _contrast_wanted
+			_since_swap = 0.0
+			_queue_rebuild()
+	elif not _contrast and not _rebuild_queued:
+		_widget_glow = move_toward(_widget_glow, 1.0, dt / StageLight.RISE_SECONDS)
+	var grain_target: float = 0.0 if _grain_wait or _tile_side == 0 else 1.0
+	_grain_in = move_toward(_grain_in, grain_target, dt / (StageLight.RISE_SECONDS if grain_target > _grain_in else StageLight.FALL_SECONDS))
+	for material: ShaderMaterial in _glow_materials:
+		Widgets.send(_sent, material, &"u_glow", _widget_glow)
+	Widgets.send(_sent, _overlay_material, &"u_vig_on", _widget_glow)
+	Widgets.send(_sent, _overlay_material, &"u_grain_on", _widget_glow * _grain_in)
+	_overlay.visible = _widget_glow > 0.0
+
+
+## The violet glow's own level: towards 1 over the rise time while it is on,
+## towards 0 over the fall time while it is off.
+func _step_violet(dt: float) -> void:
+	var target: float = 1.0 if _violet else 0.0
+	_violet_level = move_toward(_violet_level, target,
+		dt / (StageLight.RISE_SECONDS if target > _violet_level else StageLight.FALL_SECONDS))
 
 
 func _set_vsync(on: bool) -> void:
@@ -444,7 +563,7 @@ func _sync_controls() -> void:
 		Widgets.set_segment(_stress_bar, STRESS_STEPS.find(_stress))
 	if _mode_buttons.size() == 2 and is_instance_valid(_mode_buttons[0]):
 		_mode_buttons[0].set_pressed_no_signal(_reduced)
-		_mode_buttons[1].set_pressed_no_signal(_contrast)
+		_mode_buttons[1].set_pressed_no_signal(_contrast_wanted)
 	for i: int in _extra_buttons.size():
 		if is_instance_valid(_extra_buttons[i]):
 			_extra_buttons[i].set_pressed_no_signal(_extra_state(i))
@@ -456,11 +575,16 @@ func _sync_controls() -> void:
 		_status_label.text = text.to_upper()
 
 
-func _unhandled_key_input(event: InputEvent) -> void:
+## The showcase's letters, read before the GUI: W A S D are also on the ui_*
+## focus actions (GameEvents), which the focused button would otherwise take.
+func _input(event: InputEvent) -> void:
 	var key: InputEventKey = event as InputEventKey
 	if key == null or not key.pressed or key.echo:
 		return
-	match key.keycode:
+	if key.ctrl_pressed or key.alt_pressed or key.meta_pressed:
+		return
+	var code: Key = key.keycode if key.keycode != KEY_NONE else key.physical_keycode
+	match code:
 		KEY_P:
 			_board.pulse()
 		KEY_X:
@@ -470,7 +594,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_M:
 			_set_reduced(not _reduced)
 		KEY_C:
-			_set_contrast(not _contrast)
+			_set_contrast(not _contrast_wanted)
 		KEY_S:
 			_set_stress((STRESS_STEPS.find(_stress) + 1) % STRESS_STEPS.size())
 		KEY_A:
@@ -517,6 +641,8 @@ func _rebuild() -> void:
 	_extra_buttons.clear()
 	_scroll = null
 	_sound_switch = null
+	_calm_controls.clear()
+	_calm_pads.clear()
 	var view: Vector2 = size
 	_under.position = Vector2.ZERO
 	_under.size = view
@@ -525,6 +651,13 @@ func _rebuild() -> void:
 	else:
 		_layout_landscape(view)
 	_sync_controls()
+	# the new samples start at the glow gate where it is (0 after a rebuild
+	# for high contrast, so nothing appears in one frame)
+	_glow_materials = Widgets.glow_materials(_ui)
+	_glow_materials.append_array(Widgets.glow_materials(_under))
+	for material: ShaderMaterial in _glow_materials:
+		material.set_shader_parameter(&"u_glow", _widget_glow)
+		_sent.erase(material)
 	# once more after the containers have placed their children
 	_sync_faces.call_deferred()
 	var again: Control = _ui.find_child(focus_name, true, false) as Control
@@ -547,6 +680,8 @@ func _layout_landscape(view: Vector2) -> void:
 	var board_title: Label = Widgets.label("Sample board", &"eyebrow", _contrast)
 	board_title.position = Vector2(margin, top)
 	_ui.add_child(board_title)
+	_calm_controls.append(board_title)
+	_calm_pads.append(CALM_PAD_HEADING)
 	var column_h: float = view.y - top - legend_h
 	var hud_x: float = margin + cell * float(SampleBoard.COLS) + gap
 	var hud: VBoxContainer = _column(Vector2(hud_x, top), Vector2(hud_w, column_h), k)
@@ -572,6 +707,8 @@ func _layout_portrait(view: Vector2) -> void:
 	var board_title: Label = Widgets.label("Sample board", &"eyebrow", _contrast)
 	board_title.position = Vector2(margin, 8.0)
 	_ui.add_child(board_title)
+	_calm_controls.append(board_title)
+	_calm_pads.append(CALM_PAD_HEADING)
 	# The scroll area is RING wider than the column on every side, so the
 	# focus ring (7 px outside its control) is never cut by the area's edge;
 	# _keep_ring_in_view() does what follow_focus would, with the same room.
@@ -596,6 +733,8 @@ func _layout_portrait(view: Vector2) -> void:
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	padded.add_child(column)
 	_fill_actions(column)
+	_calm_controls.append(column.get_child(0) as Control)
+	_calm_pads.append(CALM_PAD_TEXT)
 	_fill_controls(column)
 	_fill_hud(column, false)
 	_fill_menu(column, 0.75)
@@ -676,7 +815,13 @@ func _fill_hud(column: VBoxContainer, with_actions: bool) -> void:
 	column.add_child(Widgets.label("HUD sample", &"eyebrow", _contrast))
 	var wave: HBoxContainer = HBoxContainer.new()
 	wave.add_theme_constant_override(&"separation", 10)
-	wave.add_child(Widgets.label("Next wave 2 of 5", &"sub", _contrast))
+	var wave_text: Label = Widgets.label("Next wave 2 of 5", &"sub", _contrast)
+	wave.add_child(wave_text)
+	# the HUD's first reading text, next to the board: a calm backing (the
+	# shaders take two; upright the second one is the Pulse row's)
+	if with_actions:
+		_calm_controls.append(wave_text)
+		_calm_pads.append(CALM_PAD_TEXT)
 	var pips: Widgets.Pips = Widgets.Pips.new(_contrast)
 	pips.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pips.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -747,7 +892,13 @@ func _fill_menu(column: VBoxContainer, k: float) -> void:
 	var title: Label = Widgets.label(Names.GAME_TITLE, &"h1", _contrast, title_px)
 	var title_material: ShaderMaterial = ShaderMaterial.new()
 	title_material.shader = TITLE_SHADER
-	title_material.set_shader_parameter(&"u_height", float(title_px) * 1.2)
+	# the gradient covers the page's h1 box, not the Label's line (see the
+	# shader): its top is where the page's box would be, from this font's
+	# ascent
+	var em: float = float(title_px)
+	var title_font: Font = title.get_theme_font(&"font")
+	title_material.set_shader_parameter(&"u_top", title_font.get_ascent(title_px) - TITLE_BASELINE_EM * em)
+	title_material.set_shader_parameter(&"u_height", TITLE_BOX_EM * em)
 	title_material.set_shader_parameter(&"u_on", 0.0 if _contrast else 1.0)
 	title.material = title_material
 	# the layout keeps an unseen copy; the gradient title is under the grain
@@ -850,6 +1001,8 @@ func _process(delta: float) -> void:
 	elif not _reduced:
 		_time += dt
 	_board.step(dt)
+	_step_contrast(clampf(real, 0.0, 0.05))
+	_step_violet(clampf(real, 0.0, 0.05))
 	_apply_stage()
 	_feed_shaders()
 	_feed_hud()
@@ -859,7 +1012,37 @@ func _process(delta: float) -> void:
 		_perf_wait = 0.25
 		_draw_calls = int(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME))
 		_show_perf()
+	_note_render()
 	_step_unattended(real)
+
+
+## The engine's own render time of the last frame (CPU: the frame's setup and
+## this viewport's draw; GPU: 0 where timer queries are not available),
+## smoothed for the readout and summed for a --seconds run.
+func _note_render() -> void:
+	var rid: RID = get_viewport().get_viewport_rid()
+	var cpu: float = RenderingServer.viewport_get_measured_render_time_cpu(rid) + RenderingServer.get_frame_setup_time_cpu()
+	var gpu: float = RenderingServer.viewport_get_measured_render_time_gpu(rid)
+	_render_cpu = lerpf(_render_cpu, cpu, 0.05)
+	_render_gpu = lerpf(_render_gpu, gpu, 0.05)
+	if _opt_seconds > 0.0 and not _measure_done and _run_time >= WARM_UP_SECONDS:
+		_measure_cpu += cpu
+		_measure_gpu += gpu
+
+
+## The calm backings (index.html 950-957, 1327-1328): ellipses round the
+## texts the auras could reach, in window pixels with y up; an aura there
+## dims to 5 %.
+func _calm_rects(px: float, res: Vector2) -> PackedVector4Array:
+	for i: int in _calm.size():
+		var shape: Vector4 = Vector4.ZERO
+		if i < _calm_controls.size() and is_instance_valid(_calm_controls[i]) and _calm_controls[i].is_visible_in_tree():
+			var rect: Rect2 = _calm_controls[i].get_global_rect()
+			var pad: float = _calm_pads[i]
+			var center: Vector2 = rect.get_center() * px
+			shape = Vector4(center.x, res.y - center.y, (rect.size.x * 0.5 + pad) * px, (rect.size.y * 0.5 + pad) * px)
+		_calm[i] = shape
+	return _calm
 
 
 ## True while the shader grain steps: only at the Full level and without
@@ -878,6 +1061,8 @@ func _feed_shaders() -> void:
 	# pattern while it fades.
 	var grain: float = float(int(floorf(_time * GRAIN_STEPS_PER_SECOND)) % 251) if _grain_steps() else 0.0
 	_board.set_shader_frame(_time, grain, res.y)
+	var calm: PackedVector4Array = _calm_rects(px, res)
+	_board.set_calm(calm)
 	_use_grain_tile()
 	Widgets.send(_sent, _overlay_material, &"u_res", res)
 	if _stage.material == null:
@@ -899,9 +1084,9 @@ func _feed_shaders() -> void:
 	var room: float = size.y - (_board.position.y + _board.floor_y())
 	var reflect: float = gate if StageLight.reflection_shown(_portrait, false, false, room, _board.cell) else 0.0
 	var violet: Vector4 = Vector4.ZERO
-	if _violet:
+	if _violet_level > 0.0:
 		var at: Vector2 = (_board.position + Vector2(_board.size.x * 0.5, _board.size.y * 0.3)) * px
-		violet = Vector4(at.x, res.y - at.y, _board.size.x * 0.55 * px, VIOLET_STRENGTH)
+		violet = Vector4(at.x, res.y - at.y, _board.size.x * 0.55 * px, VIOLET_STRENGTH * _violet_level)
 	var material: ShaderMaterial = _stage.material as ShaderMaterial
 	Widgets.send(_sent, material, &"u_res", res)
 	if _exact:
@@ -916,18 +1101,22 @@ func _feed_shaders() -> void:
 	Widgets.send(_sent, material, &"u_wash", _board.wash())
 	Widgets.send(_sent, material, &"u_reflect", reflect)
 	Widgets.send(_sent, material, &"u_violet", violet)
+	Widgets.send(_sent, material, &"u_calm", calm)
 
 
-## The tray follows the board's lights; a pill and its sign are touched only
-## when their operator's level changed. The gauge's mark only moves.
+## The tray follows the board pills' CSS transitions (fill, scale, sign
+## colour); a pill and its sign are touched only when one of them changed. The gauge's mark only moves.
 func _feed_hud() -> void:
 	for kind: int in _tray_pills.size():
 		if not is_instance_valid(_tray_pills[kind]):
 			continue
-		var level: float = _board.light_level(kind)
+		var fill: float = _board.fill_level(kind)
+		var grow: float = _board.pill_scale(kind)
+		var level: float = fill + 10.0 * grow + 100.0 * _board.sign_color(kind).r
 		if _tray_lit[kind] != level:
 			_tray_lit[kind] = level
-			_tray_pills[kind].set_instance_shader_parameter(&"lit", SampleBoard.page_ease(level))
+			_tray_pills[kind].set_instance_shader_parameter(&"lit", fill)
+			_tray_pills[kind].scale = Vector2(grow, grow)
 			_tray_layers[kind].queue_redraw()
 	if _gauge != null and is_instance_valid(_gauge) and not _reduced:
 		_gauge.value = 0.5 + 0.16 * sin(_time * 0.21)
@@ -957,10 +1146,14 @@ func _show_perf() -> void:
 		worst = maxf(worst, _ring[i])
 	var mean: float = _ring_sum / float(maxi(count, 1))
 	var window: Window = get_window()
-	_perf_label.text = "%d fps · mean %.1f ms · worst %.1f ms (last 2 s)\n%s · %s\n%d shader auras lit · grain %s · %d draw calls · vsync %s · %d x %d px" % [
+	var gpu: String = ("%.2f ms" % _render_gpu) if _render_gpu > 0.0 else "n/a"
+	var in_stage: int = _board.stage_auras()
+	_perf_label.text = "%d fps · frame interval (paced) mean %.1f ms, worst %.1f ms (last 2 s)\nrender time CPU %.2f ms · GPU %s\n%s · %s\n%d shader auras lit%s · grain %s · %d draw calls · vsync %s · %d x %d px" % [
 		roundi(1.0 / maxf(mean, 0.000001)), mean * 1000.0, worst * 1000.0,
+		_render_cpu, gpu,
 		RenderingServer.get_current_rendering_method(), RenderingServer.get_video_adapter_name(),
-		_board.lit_shader_auras(), "none" if _contrast else ("steps" if _grain_steps() else "still"),
+		_board.lit_shader_auras(), (" (%d in the stage pass)" % in_stage) if in_stage > 0 else "",
+		"none" if _widget_glow <= 0.0 else ("steps" if _grain_steps() else "still"),
 		_draw_calls, "on" if _vsync else "off", window.size.x, window.size.y]
 
 
@@ -971,13 +1164,24 @@ func _step_unattended(real: float) -> void:
 			_keys_wait = 0.3
 			var press: InputEventKey = InputEventKey.new()
 			press.keycode = OS.find_keycode_from_string(_opt_keys[0])
+			# the physical key too, as a real key event has it (GameEvents
+			# binds W A S D by physical key)
+			press.physical_keycode = press.keycode
 			press.pressed = true
 			_opt_keys = _opt_keys.substr(1)
 			Input.parse_input_event(press)
 	if _opt_shot != "":
+		if _shot_started and not _shot_forced and _run_time > _opt_at + SHOT_FORCE_SECONDS:
+			# The window system stopped drawing the window (macOS does for a
+			# covered window, with no error): draw this frame by force, as the
+			# --seconds burst does, and save that.
+			_shot_forced = true
+			RenderingServer.force_draw(false, 0.0)
+			_write_shot(get_viewport().get_texture().get_image(), " (forced draw: the window was not being drawn)")
+			return
 		if _shot_started and _run_time > _opt_at + SHOT_WATCHDOG_SECONDS:
-			# The window stopped drawing (seen on macOS when it was hidden):
-			# say so and quit rather than wait for the caller's timeout.
+			# Not even a forced frame came: say so and quit rather than wait
+			# for the caller's timeout.
 			print("look_showcase: no frame was drawn for %.0f s; %s was not saved" % [SHOT_WATCHDOG_SECONDS, _opt_shot])
 			get_tree().quit(4)
 			return
@@ -1007,16 +1211,36 @@ func _step_unattended(real: float) -> void:
 		return
 	_measure_done = true
 	var mean: float = _measure_sum / float(maxi(_measure_frames, 1))
+	var frames: float = float(maxi(_measure_frames, 1))
+	var forced: float = _forced_frame_ms()
 	var window: Window = get_window()
-	print("LOOK_SHOWCASE stress=%d graphics=%s grain=%s reduced=%s contrast=%s exact=%s shader_auras=%d fps=%.1f mean_ms=%.2f worst_ms=%.2f frames=%d seconds=%.1f draw_calls=%d vsync=%s window=%dx%d renderer=%s driver=%s adapter=\"%s\" api=\"%s\"" % [
+	print("LOOK_SHOWCASE stress=%d graphics=%s grain=%s reduced=%s contrast=%s exact=%s shader_auras=%d stage_auras=%d fps=%.1f interval_mean_ms=%.2f interval_worst_ms=%.2f render_cpu_ms=%.3f render_gpu_ms=%s forced_frame_ms=%.2f frames=%d seconds=%.1f draw_calls=%d vsync=%s window=%dx%d renderer=%s driver=%s adapter=\"%s\" api=\"%s\"" % [
 		_stress, "full" if _full_graphics() else "light", "stepping" if _grain_steps() and not _contrast else "still",
-		_reduced, _contrast, _exact, _measure_auras,
-		1.0 / maxf(mean, 0.000001), mean * 1000.0, _measure_worst * 1000.0, _measure_frames, _measure_sum,
+		_reduced, _contrast, _exact, _measure_auras, _board.stage_auras(),
+		1.0 / maxf(mean, 0.000001), mean * 1000.0, _measure_worst * 1000.0,
+		_measure_cpu / frames, ("%.3f" % (_measure_gpu / frames)) if _measure_gpu > 0.0 else "n/a", forced,
+		_measure_frames, _measure_sum,
 		_draw_calls, "on" if _vsync else "off", window.size.x, window.size.y,
 		RenderingServer.get_current_rendering_method(), RenderingServer.get_current_rendering_driver_name(),
 		RenderingServer.get_video_adapter_name(), RenderingServer.get_video_adapter_api_version()])
 	if _opt_quit:
 		get_tree().quit(0)
+
+
+## The mean time of BURST_FRAMES forced frames, each drawn and read back to
+## the CPU, so each is finished on the GPU before the next: the cost of
+## drawing this picture, whatever the window system's pacing. It includes one
+## read back of the window per frame (the same at every stress count, so the
+## differences between runs are the shaders').
+func _forced_frame_ms() -> float:
+	var texture: ViewportTexture = get_viewport().get_texture()
+	RenderingServer.force_draw(false, 0.0)
+	texture.get_image()
+	var start: int = Time.get_ticks_usec()
+	for i: int in BURST_FRAMES:
+		RenderingServer.force_draw(false, 0.0)
+		texture.get_image()
+	return float(Time.get_ticks_usec() - start) / 1000.0 / float(BURST_FRAMES)
 
 
 func _save_shot() -> void:
@@ -1025,11 +1249,18 @@ func _save_shot() -> void:
 		get_tree().quit(2)
 		return
 	await RenderingServer.frame_post_draw
-	var image: Image = get_viewport().get_texture().get_image()
+	if not _shot_forced:
+		_write_shot(get_viewport().get_texture().get_image(), "")
+
+
+func _write_shot(image: Image, how: String) -> void:
+	if _shot_written:
+		return
+	_shot_written = true
 	var error: Error = image.save_png(_opt_shot)
 	if error != OK:
 		print("look_showcase: could not save ", _opt_shot, " (error ", error, ")")
 		get_tree().quit(3)
 		return
-	print("look_showcase: saved %s (%d x %d)" % [_opt_shot, image.get_width(), image.get_height()])
+	print("look_showcase: saved %s (%d x %d)%s" % [_opt_shot, image.get_width(), image.get_height(), how])
 	get_tree().quit(0)

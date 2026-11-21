@@ -30,6 +30,17 @@ extends Control
 ## Pieces that are not lights (a particle, the Observer's ring, the still
 ## refused edge of reduced motion: a 3 px line on one cell) may appear at once.
 ##
+## THE PILL follows the page's CSS, not the aura's curve: a pill is "on" while
+## its light rises (the page's `.pill.on`), and its parts move as the page's
+## transitions do (index.html 220-229): the fill's opacity over 0.85 s
+## (`ease`), the pill's scale to 1.02 over 0.8 s (cubic-bezier(.2,.7,.2,1);
+## none under reduced motion, as the page's reduced-motion rule drops the
+## transform's transition and this scene keeps the pill still), the sign's
+## colour #cfd4d8 -> white over 0.8 s (`ease`). A transition turned back
+## midway takes the share of its time that it has to undo (CSS's reversing
+## rule). `fill_level(kind)`, `pill_scale(kind)` and `sign_color(kind)` give
+## them to the HUD's tray.
+##
 ## The owner sets the modes, then calls `step(delta)` every frame and
 ## `set_shader_frame()` with the shared shader values:
 ##   full           the aura shaders; false = the Light level: the game's
@@ -50,7 +61,10 @@ extends Control
 ## Barrier's cell. `hold_ops` / `hold_refused` keep those lights at full (for
 ## a screenshot). `operator_count()`, `stage_pill(kind)`, `stage_act(kind)`,
 ## `floor_y()`, `wash()` and `shader_gate()` are what the stage shader needs,
-## in this control's own coordinates.
+## in this control's own coordinates. `set_calm()` takes the page's calm
+## backings (ellipses round text where an aura dims) for the aura quads.
+## `lit_shader_auras()` counts the aura shaders at work: quads, or in the
+## single pass the operators the stage shader lights (`stage_auras()`).
 ##
 ## Colours are the page's (Widgets.OP_RGB, the CSS fills); particle colours
 ## and shapes are the game's (GameTypes). High contrast and reduced motion
@@ -116,6 +130,74 @@ const IDLE_GLOW: Array[Color] = [
 	Color(0.259, 0.259, 0.839, 0.46), Color(0.769, 0.157, 0.486, 0.44),
 ]
 
+## A CSS transition of one value (0..1) with a cubic-bezier timing function.
+class CssTransition extends RefCounted:
+	var value: float = 0.0
+	var seconds: float = 0.8
+	var x1: float = 0.25
+	var y1: float = 0.1
+	var x2: float = 0.25
+	var y2: float = 1.0
+	var _from: float = 0.0
+	var _to: float = 0.0
+	var _elapsed: float = 0.0
+	var _duration: float = 0.0
+
+	func _init(full_seconds: float, a: float, b: float, c: float, d: float) -> void:
+		seconds = full_seconds
+		x1 = a
+		y1 = b
+		x2 = c
+		y2 = d
+
+	## Starts a transition to `target` from where the value is now; it takes
+	## the share of the full time that the distance is (CSS's rule for a
+	## transition turned back midway; from rest it is the full time).
+	func set_target(target: float) -> void:
+		if is_equal_approx(target, _to):
+			return
+		_from = value
+		_to = target
+		_elapsed = 0.0
+		_duration = seconds * absf(_to - _from)
+
+	func snap(target: float) -> void:
+		value = target
+		_from = target
+		_to = target
+		_duration = 0.0
+
+	func step(delta: float) -> void:
+		if _duration <= 0.0 or value == _to:
+			value = _to
+			return
+		_elapsed = minf(_elapsed + delta, _duration)
+		value = lerpf(_from, _to, bezier(_elapsed / _duration))
+
+	## y at x of the cubic-bezier (0,0) (x1,y1) (x2,y2) (1,1), as CSS solves it.
+	func bezier(x: float) -> float:
+		if x <= 0.0:
+			return 0.0
+		if x >= 1.0:
+			return 1.0
+		var t: float = x
+		for i: int in 8:
+			var bx: float = _curve(t, x1, x2) - x
+			var slope: float = _slope(t, x1, x2)
+			if absf(bx) < 0.00001 or absf(slope) < 0.000001:
+				break
+			t = clampf(t - bx / slope, 0.0, 1.0)
+		return _curve(t, y1, y2)
+
+	static func _curve(t: float, a: float, b: float) -> float:
+		var u: float = 1.0 - t
+		return 3.0 * u * u * t * a + 3.0 * u * t * t * b + t * t * t
+
+	static func _slope(t: float, a: float, b: float) -> float:
+		var u: float = 1.0 - t
+		return 3.0 * u * u * a + 6.0 * u * t * (b - a) + 3.0 * t * t * (1.0 - b)
+
+
 var full: bool = true
 var reduced: bool = false
 var high_contrast: bool = false
@@ -128,6 +210,18 @@ var hold_refused: bool = false
 var cell: float = 104.0
 
 var _lights: Array[StageLight] = []
+## Per operator: the light's level last frame (to see it rise) and the pill's
+## three CSS transitions (see THE PILL).
+var _was_level: PackedFloat32Array = PackedFloat32Array()
+var _fills: Array[CssTransition] = []
+var _scales: Array[CssTransition] = []
+var _signs: Array[CssTransition] = []
+## The last `act` sent to each aura quad, then each stress quad (-1: none).
+var _quad_act: PackedFloat32Array = PackedFloat32Array()
+var _stress_act: PackedFloat32Array = PackedFloat32Array()
+## This frame's values of what two layers show, filled in place.
+var _pieces_now: PackedFloat32Array = PackedFloat32Array()
+var _moving_now: PackedFloat32Array = PackedFloat32Array()
 var _refused: StageLight = StageLight.new()
 var _refused_still: float = 0.0
 var _stress_light: StageLight = StageLight.new()
@@ -205,6 +299,7 @@ static func place_pill(rect: ColorRect, center: Vector2, half: Vector2) -> void:
 	var pad: Vector2 = Vector2(PILL_PAD, PILL_PAD)
 	rect.position = center - half - pad
 	rect.size = (half + pad) * 2.0
+	rect.pivot_offset = rect.size * 0.5
 	rect.set_instance_shader_parameter(&"half_size", half)
 
 
@@ -246,6 +341,14 @@ func _init() -> void:
 		_lights.append(StageLight.new())
 		_pill_materials.append(make_pill_material(kind))
 		_sent_lit.append(-1.0)
+		_was_level.append(0.0)
+		# index.html 220: opacity .85s ease; 219: transform .8s
+		# cubic-bezier(.2,.7,.2,1); 226: color .8s ease
+		_fills.append(CssTransition.new(0.85, 0.25, 0.1, 0.25, 1.0))
+		_scales.append(CssTransition.new(0.8, 0.2, 0.7, 0.2, 1.0))
+		_signs.append(CssTransition.new(0.8, 0.25, 0.1, 0.25, 1.0))
+	_pieces_now.resize(1 + 2 * OP_CELLS.size())
+	_moving_now.resize(2 + 3 * TRAVELLERS.size())
 	_aura_layer = Control.new()
 	_aura_layer.name = "Auras"
 	_aura_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -292,6 +395,7 @@ func _ensure_auras() -> void:
 		aura.shader = load(AURA_SHADER_PATHS[kind]) as Shader
 		_aura_materials.append(aura)
 		_aura_quads.append(_make_aura_quad(kind))
+		_quad_act.append(-1.0)
 	_warm_frames = 6
 	_place_auras()
 	_place_stress()
@@ -406,13 +510,23 @@ func light_level(kind: int) -> float:
 	return _lights[kind].level
 
 
+## The pill's fill opacity (its CSS transition, see THE PILL).
+func fill_level(kind: int) -> float:
+	return _fills[kind].value
+
+
+## The pill's scale, 1 .. 1.02 (its CSS transition; 1 under reduced motion).
+func pill_scale(kind: int) -> float:
+	return 1.0 + 0.02 * _scales[kind].value
+
+
 ## The colour of an operator's drawn sign: the page's #cfd4d8 to white as it
-## lights; in high contrast white on the dark pill and black on the lit one.
+## lights (its own 0.8 s transition); in high contrast white on the dark pill
+## and black on the lit one.
 func sign_color(kind: int) -> Color:
-	var lit: float = _lights[kind].level
 	if high_contrast:
-		return Color.BLACK if lit > 0.5 else Color.WHITE
-	return Color("#cfd4d8").lerp(Color.WHITE, lit)
+		return Color.BLACK if _fills[kind].value > 0.5 else Color.WHITE
+	return Color("#cfd4d8").lerp(Color.WHITE, _signs[kind].value)
 
 
 func refused_level() -> float:
@@ -437,9 +551,11 @@ func _ease_gate(value: float, open: bool, delta: float, lit: bool) -> float:
 	return move_toward(value, target, delta / (StageLight.RISE_SECONDS if open else StageLight.FALL_SECONDS))
 
 
-## How many aura quads are lit by their shader right now.
+## How many aura shaders are at work right now: the visible quads, and in the
+## single pass (`exact`, where the operators' quads are hidden) the operators
+## that the stage shader lights over the whole window.
 func lit_shader_auras() -> int:
-	var count: int = 0
+	var count: int = stage_auras()
 	for quad: ColorRect in _aura_quads:
 		if quad.visible:
 			count += 1
@@ -447,6 +563,24 @@ func lit_shader_auras() -> int:
 		if quad.visible:
 			count += 1
 	return count
+
+
+## The operators whose aura the stage shader itself computes (single pass).
+func stage_auras() -> int:
+	if not exact:
+		return 0
+	var count: int = 0
+	for kind: int in OP_CELLS.size():
+		if stage_act(kind) > 0.002:
+			count += 1
+	return count
+
+
+## The page's calm backings, for the aura quads: up to two ellipses (centre
+## and half size in window pixels, y up; z <= 1 = none).
+func set_calm(calm: PackedVector4Array) -> void:
+	for material: ShaderMaterial in _aura_materials:
+		Widgets.send(_sent, material, &"u_calm", calm)
 
 
 func pulse() -> void:
@@ -505,6 +639,7 @@ func step(delta: float) -> void:
 		refuse()
 	for light: StageLight in _lights:
 		light.step(delta)
+	_step_pills(delta)
 	_refused.step(delta)
 	_refused_still = maxf(_refused_still - delta, 0.0)
 	if stress != _stress_shown:
@@ -542,34 +677,58 @@ func step(delta: float) -> void:
 		_warm_frames -= 1
 
 
-## Asks a layer to draw again only when what it shows changed.
+## The pills' CSS transitions: "on" while the light rises (or is held).
+func _step_pills(delta: float) -> void:
+	for kind: int in OP_CELLS.size():
+		var level: float = _lights[kind].level
+		var on: bool = hold_ops or level > _was_level[kind]
+		_was_level[kind] = level
+		var target: float = 1.0 if on else 0.0
+		_fills[kind].set_target(target)
+		_signs[kind].set_target(target)
+		if reduced:
+			_scales[kind].snap(0.0)
+		else:
+			_scales[kind].set_target(target)
+		_fills[kind].step(delta)
+		_signs[kind].step(delta)
+		_scales[kind].step(delta)
+		var grow: float = pill_scale(kind)
+		if _pills[kind].scale.x != grow:
+			_pills[kind].scale = Vector2(grow, grow)
+
+
+## Asks a layer to draw again only when what it shows changed. The values are
+## written into two arrays kept for it, so a frame makes no new array.
 func _queue_changed_layers() -> void:
 	var glow_live: bool = _glow_gate > 0.0 or _texture_gate > 0.0
 	if glow_live or _glow_was_live:
 		_glow_layer.queue_redraw()
 	_glow_was_live = glow_live
-	var pieces: PackedFloat32Array = PackedFloat32Array([_observer_fill])
-	for light: StageLight in _lights:
-		pieces.append(light.level)
-	if pieces != _pieces_seen:
-		_pieces_seen = pieces
+	_pieces_now[0] = _observer_fill
+	for kind: int in OP_CELLS.size():
+		_pieces_now[1 + 2 * kind] = _signs[kind].value
+		_pieces_now[2 + 2 * kind] = _fills[kind].value
+	if _pieces_now != _pieces_seen:
+		_pieces_seen = _pieces_now.duplicate()
 		_piece_layer.queue_redraw()
-	var moving: PackedFloat32Array = PackedFloat32Array([refused_level(), _glow_gate])
+	_moving_now[0] = refused_level()
+	_moving_now[1] = _glow_gate
 	for i: int in TRAVELLERS.size():
 		var alpha: float = _traveller_alpha(i)
-		moving.append(alpha)
-		if alpha > 0.0:
-			var at: Vector2 = _traveller_point(i)
-			moving.append(at.x)
-			moving.append(at.y)
-	if moving != _moving_seen:
-		_moving_seen = moving
+		var at: Vector2 = _traveller_point(i) if alpha > 0.0 else Vector2.ZERO
+		_moving_now[2 + 3 * i] = alpha
+		_moving_now[3 + 3 * i] = at.x
+		_moving_now[4 + 3 * i] = at.y
+	if _moving_now != _moving_seen:
+		_moving_seen = _moving_now.duplicate()
 		_moving_layer.queue_redraw()
 
 
 func _step_pulse(delta: float) -> void:
 	if _pulse_time < 0.0:
-		if auto_demo:
+		# no pulse starts by itself under reduced motion (one by hand still plays)
+		if auto_demo and not reduced:
 			_auto_wait -= delta
 			if _auto_wait <= 0.0:
 				pulse()
@@ -618,6 +777,7 @@ func _place_stress() -> void:
 		var quad: ColorRect = _make_aura_quad(_stress_quads.size() % OP_CELLS.size())
 		quad.visible = false
 		_stress_quads.append(quad)
+		_stress_act.append(-1.0)
 	for i: int in _stress_quads.size():
 		if i < _stress_shown:
 			_place_aura(_stress_quads[i], _stress_point(i))
@@ -637,16 +797,20 @@ func _update_quads() -> void:
 		if kind < _aura_quads.size():
 			var quad: ColorRect = _aura_quads[kind]
 			quad.visible = (gated and level > 0.0 and not exact) or warm
-			if quad.visible:
-				quad.set_instance_shader_parameter(&"act", eased * _shader_gate)
-		if _sent_lit[kind] != eased:
-			_sent_lit[kind] = eased
-			_pills[kind].set_instance_shader_parameter(&"lit", eased)
+			var act: float = eased * _shader_gate
+			if quad.visible and _quad_act[kind] != act:
+				_quad_act[kind] = act
+				quad.set_instance_shader_parameter(&"act", act)
+		var fill: float = _fills[kind].value
+		if _sent_lit[kind] != fill:
+			_sent_lit[kind] = fill
+			_pills[kind].set_instance_shader_parameter(&"lit", fill)
 	var field: float = page_ease(_stress_light.level) * _stress_gain() * _shader_gate
 	for i: int in _stress_quads.size():
 		var quad: ColorRect = _stress_quads[i]
 		quad.visible = gated and i < _stress_shown and _stress_light.level > 0.0
-		if quad.visible:
+		if quad.visible and _stress_act[i] != field:
+			_stress_act[i] = field
 			quad.set_instance_shader_parameter(&"act", field)
 
 
@@ -760,7 +924,12 @@ func _draw_pieces(canvas: CanvasItem) -> void:
 	var observer: Vector2 = cell_center(OBSERVER_CELL)
 	var track: Color = Color.WHITE if high_contrast else Color(Widgets.SOLUS, 0.22)
 	canvas.draw_arc(observer, cell * 0.34, 0.0, TAU, 64, track, maxf(2.0, cell * 0.05), true)
-	canvas.draw_arc(observer, cell * 0.22, 0.0, TAU, 48, Color(emitter_color, 0.55), maxf(1.5, cell * 0.025), true)
+	# its particle type's ring; in high contrast whole and wider (about 4:1
+	# on the #26262b cell, over the 3:1 graphics need)
+	if high_contrast:
+		canvas.draw_arc(observer, cell * 0.22, 0.0, TAU, 48, emitter_color, maxf(2.0, cell * 0.035), true)
+	else:
+		canvas.draw_arc(observer, cell * 0.22, 0.0, TAU, 48, Color(emitter_color, 0.55), maxf(1.5, cell * 0.025), true)
 	if _observer_fill > 0.0:
 		var fill_color: Color = Color("#ffe14d") if high_contrast else Widgets.SOLUS
 		canvas.draw_arc(observer, cell * 0.34, -PI * 0.5, -PI * 0.5 + TAU * _observer_fill, 64, fill_color, maxf(3.0, cell * 0.08), true)

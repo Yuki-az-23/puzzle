@@ -9,12 +9,15 @@ extends RefCounted
 ## focus ring (64). Everything is round (radius 99), lines are 1 px of the
 ## ink at 14 %, mono labels are uppercase with wide letter spacing.
 ##
-## What CSS draws with gradients and box-shadows is drawn by three small
-## fragments that follow the CSS maths, each one draw call and still:
+## What CSS draws with gradients and box-shadows is drawn by small fragments
+## that follow the CSS maths, each one draw call and still:
 ## cta_fill.gdshader (the button's three gradients and four shadows),
-## css_glow.gdshader (the gauge's two glows), chrome_thumb.gdshader (the
-## thumb's radial gradient, ring and glow). Lines, flat fills and text are
-## canvas drawing.
+## css_glow.gdshader (the gauge's two glows), gauge_band.gdshader (the band's
+## one gradient over its whole capsule), chrome_thumb.gdshader (the thumb's
+## radial gradient, ring and glow). Lines, flat fills and text are canvas
+## drawing. Every glow has a `u_glow` gate 0..1 (glow_materials() finds them)
+## so that its owner can ease it out before a high-contrast rebuild and in
+## after one: a glow never shows or goes in one frame.
 ##
 ## The page's layers: its film grain and vignette lie OVER the title, the
 ## pills, the slider and the call-to-action button, and UNDER reading text
@@ -36,6 +39,10 @@ const UiStyle := preload("res://src/ui/ui_style.gd")
 const CTA_SHADER: Shader = preload("res://screens/look_showcase/cta_fill.gdshader")
 const GLOW_SHADER: Shader = preload("res://screens/look_showcase/css_glow.gdshader")
 const THUMB_SHADER: Shader = preload("res://screens/look_showcase/chrome_thumb.gdshader")
+const BAND_SHADER: Shader = preload("res://screens/look_showcase/gauge_band.gdshader")
+## The shaders whose glows have the `u_glow` gate (0..1): an owner eases it
+## before a setting change rebuilds them (see glow_materials()).
+const GLOW_SHADERS: Array[Shader] = [CTA_SHADER, GLOW_SHADER, THUMB_SHADER]
 
 # docs/landing/index.html 14-43
 const BG: Color = Color("#040405")
@@ -313,6 +320,21 @@ static func glow_rect(radius: float, blur: float, spread: float, color: Color, t
 	return rect
 
 
+## Every material under `root` whose shader has the `u_glow` gate.
+static func glow_materials(root: Node) -> Array[ShaderMaterial]:
+	var found: Array[ShaderMaterial] = []
+	var stack: Array[Node] = [root]
+	while not stack.is_empty():
+		var node: Node = stack.pop_back()
+		var item: CanvasItem = node as CanvasItem
+		if item != null:
+			var material: ShaderMaterial = item.material as ShaderMaterial
+			if material != null and GLOW_SHADERS.has(material.shader):
+				found.append(material)
+		stack.append_array(node.get_children())
+	return found
+
+
 ## Centres a glow_rect() on `center` (in its parent) for a shape of `half` size.
 static func place_glow(rect: ColorRect, center: Vector2, half: Vector2) -> void:
 	var material: ShaderMaterial = rect.material as ShaderMaterial
@@ -322,9 +344,11 @@ static func place_glow(rect: ColorRect, center: Vector2, half: Vector2) -> void:
 	rect.size = (half + Vector2(pad, pad)) * 2.0
 
 
-## The page's call-to-action button (370-379): 56 high, the bright fill of
-## three CSS gradients, dark bold text, its still glow (cta_fill.gdshader; high
-## contrast: a flat white fill, no glow).
+## The page's call-to-action button (370-386): 56 high, the bright fill of
+## three CSS gradients, dark bold text, the page's arrow after it (its svg:
+## 18 px, viewBox 24, "M5 12h14M13 6l6 6-6 6", stroke 2.2, round, 12 px
+## gap), its still glow (cta_fill.gdshader; high contrast: a flat white fill,
+## no glow).
 ##
 ## The button itself draws only its focus ring. What it looks like is `face`
 ## (the fill and the text), a child that covers it. On the page the button is
@@ -339,13 +363,14 @@ class Cta extends Button:
 	var face: Control = null
 	var _fill: ColorRect = null
 
-	func _init(label_text: String = "", hc: bool = false, height: float = 56.0) -> void:
+	func _init(label_text: String = "", hc: bool = false, height: float = 56.0, arrow: bool = true) -> void:
 		text = label_text
 		high_contrast = hc
 		custom_minimum_size = Vector2(TAP, maxf(height, TAP))
 		var empty: StyleBoxEmpty = StyleBoxEmpty.new()
 		empty.content_margin_left = 28.0
-		empty.content_margin_right = 28.0
+		# the arrow and its gap are part of the button's width
+		empty.content_margin_right = 28.0 + (CtaInk.GAP + CtaInk.ICON if arrow else 0.0)
 		for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled"]:
 			add_theme_stylebox_override(state, empty)
 		add_theme_stylebox_override(&"focus", Look.focus_box())
@@ -367,13 +392,12 @@ class Cta extends Button:
 		material.set_shader_parameter(&"u_hc", 1.0 if hc else 0.0)
 		_fill.material = material
 		face.add_child(_fill)
-		var caption: Label = Label.new()
-		caption.text = label_text
-		caption.add_theme_font_override(&"font", font)
-		caption.add_theme_font_size_override(&"font_size", 17)
-		caption.add_theme_color_override(&"font_color", Color.BLACK if hc else CTA_INK)
-		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		var caption: CtaInk = CtaInk.new()
+		caption.caption = label_text
+		caption.font = font
+		caption.arrow = arrow
+		caption.ink = Color.BLACK if hc else CTA_INK
+		caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		caption.set_anchors_preset(Control.PRESET_FULL_RECT)
 		face.add_child(caption)
 		face.resized.connect(_fit_face)
@@ -386,6 +410,47 @@ class Cta extends Button:
 		_fill.position = -pad
 		_fill.size = face.size + pad * 2.0
 		(_fill.material as ShaderMaterial).set_shader_parameter(&"u_half", half)
+
+
+## The call-to-action's ink: its text and the page's arrow, centred together
+## as the page's inline-flex does (gap 12 px).
+class CtaInk extends Control:
+	const GAP: float = 12.0
+	const ICON: float = 18.0
+	const SIZE_PX: int = 17
+
+	var caption: String = ""
+	var font: Font = null
+	var arrow: bool = true
+	var ink: Color = CTA_INK
+
+	func _draw() -> void:
+		if font == null:
+			return
+		var text_w: float = font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1.0, SIZE_PX).x
+		var group: float = text_w + (GAP + ICON if arrow else 0.0)
+		var x: float = roundf((size.x - group) * 0.5)
+		var height: float = font.get_height(SIZE_PX)
+		var baseline: float = roundf((size.y - height) * 0.5 + font.get_ascent(SIZE_PX))
+		draw_string(font, Vector2(x, baseline), caption, HORIZONTAL_ALIGNMENT_LEFT, -1.0, SIZE_PX, ink)
+		if not arrow:
+			return
+		# the svg's 24 units in 18 px: 0.75 px each, the stroke 2.2 units
+		var unit: float = ICON / 24.0
+		var origin: Vector2 = Vector2(x + text_w + GAP, roundf(size.y * 0.5 - ICON * 0.5))
+		var width: float = 2.2 * unit
+		var paths: Array[PackedVector2Array] = [
+			PackedVector2Array([Vector2(5, 12), Vector2(19, 12)]),
+			PackedVector2Array([Vector2(13, 6), Vector2(19, 12), Vector2(13, 18)]),
+		]
+		for path: PackedVector2Array in paths:
+			var points: PackedVector2Array = PackedVector2Array()
+			for point: Vector2 in path:
+				points.append(origin + point * unit)
+			draw_polyline(points, ink, width, true)
+			# stroke-linecap / -linejoin: round
+			for point: Vector2 in points:
+				draw_circle(point, width * 0.5, ink, true, -1.0, true)
 
 
 ## A switch in the page's slider language (143-162): a thin round track, the
@@ -535,9 +600,11 @@ class SwitchFace extends Control:
 		draw_line(Vector2(track.position.x + 12.0, y), Vector2(track.end.x - 12.0, y), Color(INK, 0.24), 3.0, true)
 		var place: float = owner_switch.place()
 		if place > 0.0:
+			# the page's background-size: var(--v): the whole gradient over
+			# whatever part is filled
 			draw_polyline_colors(
 				PackedVector2Array([Vector2(track.position.x + 12.0, y), center]),
-				PackedColorArray([GUILT, GUILT.lerp(GRIEF, place)]), 3.0, true)
+				PackedColorArray([GUILT, GRIEF]), 3.0, true)
 
 
 ## The switch's state without colour: a bar when on, a ring when off.
@@ -558,7 +625,10 @@ class SwitchMark extends Control:
 ## The page's gauge (286-299): a 2 px track from order through the middle to
 ## chaos, the wide middle band with its still glow, a diamond mark with its
 ## glow, the three names under it (the glows: css_glow.gdshader, the page's
-## box-shadows). Setting `value` only moves the mark: nothing is drawn again.
+## box-shadows; the band: gauge_band.gdshader, one gradient over the whole
+## capsule). Paint order is the page's: the track (this control's _draw), the
+## band's glow, the band, the mark (children in that order). Setting `value`
+## only moves the mark: nothing is drawn again.
 class Gauge extends Control:
 	const Look := preload("res://screens/look_showcase/look_widgets.gd")
 	const Names := preload("res://src/systems/names.gd")
@@ -571,16 +641,23 @@ class Gauge extends Control:
 			_place_mark()
 	var high_contrast: bool = false
 	var _band_glow: ColorRect = null
+	var _band: ColorRect = null
 	var _mark: GaugeMark = null
 
 	func _init(hc: bool = false) -> void:
 		high_contrast = hc
 		custom_minimum_size = Vector2(160.0, 58.0)
 		if not hc:
-			# box-shadow: 0 0 26px rgba(solus, 0.24)
+			# box-shadow: 0 0 26px rgba(solus, 0.24), over the track as on the page
 			_band_glow = Look.glow_rect(9.0, 26.0, 0.0, Color(SOLUS, 0.24))
-			_band_glow.show_behind_parent = true
 			add_child(_band_glow)
+			_band = ColorRect.new()
+			_band.color = Color(0, 0, 0, 0)
+			_band.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			var material: ShaderMaterial = ShaderMaterial.new()
+			material.shader = BAND_SHADER
+			_band.material = material
+			add_child(_band)
 		_mark = GaugeMark.new(hc)
 		add_child(_mark)
 		resized.connect(_fit)
@@ -588,6 +665,11 @@ class Gauge extends Control:
 	func _fit() -> void:
 		if _band_glow != null:
 			Look.place_glow(_band_glow, Vector2(size.x * 0.5, TRACK_Y), Vector2(size.x * 0.2, 9.0))
+		if _band != null:
+			# the band 30 %..70 %, 18 px high
+			_band.position = Vector2(size.x * 0.3, TRACK_Y - 9.0)
+			_band.size = Vector2(size.x * 0.4, 18.0)
+			(_band.material as ShaderMaterial).set_shader_parameter(&"u_half", _band.size * 0.5)
 		_place_mark()
 		queue_redraw()
 
@@ -602,17 +684,7 @@ class Gauge extends Control:
 			draw_line(Vector2(0.0, y), Vector2(w, y), Color.WHITE, 2.0)
 			draw_rect(Rect2(Vector2(w * 0.3, y - 9.0), Vector2(w * 0.4, 18.0)), Color.WHITE, false, 2.0)
 		else:
-			# the band 30 %..70 %, 18 px high
-			var band: Rect2 = Rect2(Vector2(w * 0.3, y - 9.0), Vector2(w * 0.4, 18.0))
-			var half: float = band.size.x * 0.5
-			draw_polygon(_band_part(band, 0.0, 0.5),
-				PackedColorArray([Color(GUILT, 0.22), Color(SOLUS, 0.2), Color(SOLUS, 0.2), Color(GUILT, 0.22)]))
-			draw_polygon(_band_part(band, 0.5, 1.0),
-				PackedColorArray([Color(SOLUS, 0.2), Color(GRIEF, 0.22), Color(GRIEF, 0.22), Color(SOLUS, 0.2)]))
-			if half > 0.0:
-				draw_circle(Vector2(band.position.x + 9.0, y), 9.0, Color(GUILT, 0.22))
-				draw_circle(Vector2(band.end.x - 9.0, y), 9.0, Color(GRIEF, 0.22))
-			# the track: order 0-24 %, guilt 36 %, solus 50 %, grief 64 %, chaos 76-100 %
+			# the track (the band, a child, is drawn over it): order 0-24 %, guilt 36 %, solus 50 %, grief 64 %, chaos 76-100 %
 			var stops: Array = [[0.0, ORDER], [0.24, ORDER], [0.36, GUILT], [0.5, SOLUS],
 				[0.64, GRIEF], [0.76, CHAOS], [1.0, CHAOS]]
 			var points: PackedVector2Array = PackedVector2Array()
@@ -632,11 +704,6 @@ class Gauge extends Control:
 		draw_string(font, Vector2((w - mid_w) * 0.5, base), mid, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, Look.ink(high_contrast))
 		var right_w: float = font.get_string_size(right, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12).x
 		draw_string(font, Vector2(w - right_w, base), right, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, Color.WHITE if high_contrast else CHAOS_SOFT)
-
-	func _band_part(band: Rect2, from: float, to: float) -> PackedVector2Array:
-		var x0: float = lerpf(band.position.x + 9.0, band.end.x - 9.0, from)
-		var x1: float = lerpf(band.position.x + 9.0, band.end.x - 9.0, to)
-		return PackedVector2Array([Vector2(x0, band.position.y), Vector2(x1, band.position.y), Vector2(x1, band.end.y), Vector2(x0, band.end.y)])
 
 
 ## The gauge's mark: the page's 12 px square turned 45 degrees (295), drawn

@@ -13,6 +13,8 @@ render_mode blend_premul_alpha, unshaded;
 
 uniform float u_r = 9.;
 uniform float u_pad = 14.;
+// 0..1: the glow's eased gate (a setting change never cuts it in a frame)
+uniform float u_glow = 1.;
 
 void fragment(){
   vec2 q = (UV - .5)*2.*(u_r + u_pad);
@@ -25,7 +27,7 @@ void fragment(){
   float inside = css_cover(sd);
   // the 1 px ring over the 12 px glow, both white, outside the thumb
   float ring = .55*css_cover(sd - 1.);
-  float soft = .3*css_shadow(sd, 6.);
+  float soft = .3*u_glow*css_shadow(sd, 6.);
   float out_a = ring + soft*(1. - ring);
   COLOR = vec4(col*inside + vec3(out_a)*(1. - inside), inside + out_a*(1. - inside));
 }

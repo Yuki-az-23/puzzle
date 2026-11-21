@@ -17,12 +17,23 @@ extends RefCounted
 ## to be drawn one texel per window pixel (film_overlay.gdshader does, with
 ## nearest sampling). A speck is then one window pixel on any display.
 ##
-## `tile(dpr)` returns the cached texture of that size (made once: about a
-## third of a second at 1x, four times that at 2x): premultiplied RGBA, to be
-## drawn at 0.42. `stats(dpr)` gives what it adds at 0.42: {"lift": mean
+## Making a tile costs about a third of a second at 1x, four times that at 2x
+## and nine times at 3x, too long for a frame. So the tiles of 1x, 2x and 3x
+## are BAKED: grain/grain_220.png, grain_440.png, grain_660.png and
+## grain/stats.json, written by `bake()` (run bake_grain.gd). The folder has a
+## .gdignore, so the editor never imports the PNGs (an import would fix the
+## alpha border and spoil the premultiplied values); they are read back as
+## plain files, lossless.
+##
+## `request(dpr)` is what a frame calls: the cached texture, else the baked
+## one (read once, a few milliseconds), else null while a worker thread
+## (WorkerThreadPool) makes it; a later call returns it once it is ready, so
+## the caller eases the grain in then. `tile(dpr)` makes it at once (the bake
+## tool). Tiles are premultiplied RGBA, to be drawn at 0.42. `stats(dpr)`
+## gives what one adds at 0.42, or {} while it is not made: {"lift": mean
 ## brightness added to black, "peak": the brightest speck on black, "dark":
-## mean share of light taken from white}. Pure: no scene tree, no autoloads,
-## no random numbers beyond the specification's own generator.
+## mean share of light taken from white}. No scene tree, no autoloads, no
+## random numbers beyond the specification's own generator.
 
 const TILE: int = 220
 const OPACITY: float = 0.42
@@ -35,9 +46,16 @@ const _RAND_A: int = 16807
 const _RAND_Q: int = 127773
 const _RAND_R: int = 2836
 
-## Texel count -> ImageTexture, and texel count -> stats.
+const BAKED_DIR: String = "res://screens/look_showcase/grain/"
+const BAKED_SIDES: Array[int] = [220, 440, 660]
+
+## Texel count -> ImageTexture, texel count -> stats, and texel count ->
+## [task id, result Array] of a tile being made on a worker thread.
 static var _textures: Dictionary = {}
 static var _stats: Dictionary = {}
+static var _pending: Dictionary = {}
+static var _baked_stats: Dictionary = {}
+static var _baked_read: bool = false
 
 
 ## The side of the tile in texels (= window pixels) at `dpr` window pixels
@@ -46,19 +64,101 @@ static func texels(dpr: float = 1.0) -> int:
 	return maxi(roundi(float(TILE) * maxf(dpr, 0.25)), 8)
 
 
+## The tile at once: cached, baked, or made now (blocking).
 static func tile(dpr: float = 1.0) -> Texture2D:
 	var side: int = texels(dpr)
-	if not _textures.has(side):
-		_textures[side] = ImageTexture.create_from_image(_make(side))
+	if not _textures.has(side) and not _load_baked(side):
+		_keep(side, _make(side))
 	return _textures[side]
 
 
+## The tile without blocking: cached or baked, else null while a worker
+## thread makes it (ask again in a later frame).
+static func request(dpr: float = 1.0) -> Texture2D:
+	var side: int = texels(dpr)
+	if _textures.has(side) or _load_baked(side):
+		return _textures[side]
+	if not _pending.has(side):
+		var result: Array = []
+		var task: int = WorkerThreadPool.add_task(func() -> void: result.append(_make(side)), false, "film grain tile")
+		_pending[side] = [task, result]
+		return null
+	var job: Array = _pending[side]
+	if not WorkerThreadPool.is_task_completed(job[0]):
+		return null
+	WorkerThreadPool.wait_for_task_completion(job[0])
+	_pending.erase(side)
+	_keep(side, job[1][0])
+	return _textures[side]
+
+
+static func is_baked(dpr: float = 1.0) -> bool:
+	return FileAccess.file_exists(_baked_path(texels(dpr)))
+
+
 static func stats(dpr: float = 1.0) -> Dictionary:
-	tile(dpr)
-	return _stats[texels(dpr)]
+	return _stats.get(texels(dpr), {})
 
 
-static func _make(side: int) -> Image:
+## Writes the baked tiles and their stats into `dir` (an absolute or res://
+## folder). Returns the first error, or OK.
+static func bake(dir: String = BAKED_DIR) -> Error:
+	var all: Dictionary = {}
+	for side: int in BAKED_SIDES:
+		var made: Dictionary = _make(side)
+		var error: Error = (made["image"] as Image).save_png(dir.path_join("grain_%d.png" % side))
+		if error != OK:
+			return error
+		all[str(side)] = made["stats"]
+	var file: FileAccess = FileAccess.open(dir.path_join("stats.json"), FileAccess.WRITE)
+	if file == null:
+		return FileAccess.get_open_error()
+	file.store_string(JSON.stringify(all, "\t") + "\n")
+	file.close()
+	return OK
+
+
+## The image a bake wrote for `side`, read back as a file; null if none.
+static func baked_image(side: int) -> Image:
+	var bytes: PackedByteArray = FileAccess.get_file_as_bytes(_baked_path(side))
+	if bytes.is_empty():
+		return null
+	var image: Image = Image.new()
+	if image.load_png_from_buffer(bytes) != OK:
+		return null
+	if image.get_format() != Image.FORMAT_RGBA8:
+		image.convert(Image.FORMAT_RGBA8)
+	return image
+
+
+static func _baked_path(side: int) -> String:
+	return BAKED_DIR.path_join("grain_%d.png" % side)
+
+
+static func _load_baked(side: int) -> bool:
+	if not _baked_read:
+		_baked_read = true
+		var text: String = FileAccess.get_file_as_string(BAKED_DIR.path_join("stats.json"))
+		var parsed: Variant = JSON.parse_string(text) if text != "" else null
+		if parsed is Dictionary:
+			_baked_stats = parsed
+	if not _baked_stats.has(str(side)):
+		return false
+	var image: Image = baked_image(side)
+	if image == null or image.get_width() != side:
+		return false
+	_keep(side, {"image": image, "stats": _baked_stats[str(side)]})
+	return true
+
+
+static func _keep(side: int, made: Dictionary) -> void:
+	_textures[side] = ImageTexture.create_from_image(made["image"])
+	_stats[side] = made["stats"]
+
+
+## Makes one tile: {"image": Image, "stats": Dictionary}. Touches no shared
+## state, so a worker thread may run it.
+static func _make(side: int) -> Dictionary:
 	var light: PackedFloat32Array = _layer(0, 0.85, side)
 	var dark: PackedFloat32Array = _layer(5, 0.8, side)
 	var image: Image = Image.create(side, side, false, Image.FORMAT_RGBA8)
@@ -77,8 +177,7 @@ static func _make(side: int) -> Image:
 			peak = maxf(peak, value * OPACITY)
 			taken += (alpha - value) * OPACITY
 	var count: float = float(side * side)
-	_stats[side] = {"lift": lift / count, "peak": peak, "dark": taken / count}
-	return image
+	return {"image": image, "stats": {"lift": lift / count, "peak": peak, "dark": taken / count}}
 
 
 ## One fractal-noise layer of the tile: the red channel of

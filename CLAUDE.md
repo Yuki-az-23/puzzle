@@ -147,18 +147,6 @@ $GODOT --headless --path . --script res://screens/shots.gd -- --lang he --size 9
 $GODOT --headless --path . --script res://screens/shots.gd -- --size 390x664
 $GODOT --path . --script res://screens/shots.gd -- --out /tmp/shots
 
-# Look showcase (docs/superpowers/specs/2026-11-20-landing-look-port-design.md):
-# the landing page's shaders, grain and visual language in one scene, before
-# any game component uses them. It lives in screens/look_showcase/ only, uses
-# its own reduced-motion / high-contrast / graphics flags and never writes the
-# player's settings. Needs a window (shaders); keys are in its legend. After
-# --: --stress N --seconds S --quit prints one LOOK_SHOWCASE line (frames per
-# second, mean and worst frame time), --shot PATH saves a PNG and quits
-# (--size WxH, --scale 1 for one pixel per point, --graphics light, --reduced,
-# --contrast, --lit, --refused, --exact; the script's header lists them all)
-$GODOT --path . res://screens/look_showcase/look_showcase.tscn
-$GODOT --path . res://screens/look_showcase/look_showcase.tscn -- --stress 24 --seconds 8 --quit
-
 # Pseudo-locale sweep (spec 15.22): every catalog key K becomes "‹K›" (as
 # Dutch; --rtl: Hebrew), the game switches language through the title's
 # picker, and every visible text, tooltip, accessible name / description,
