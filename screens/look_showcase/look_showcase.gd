@@ -92,6 +92,11 @@ extends Control
 ##   --graphics auto|full|light, --reduced, --contrast, --exact, --touch,
 ##   --violet, --lit (hold the four operators lit), --refused (hold the
 ##   refused edge at its peak)
+##   --pulse-at T        start a pulse at once and hold it at T seconds (auto
+##                       demo off): the particles, lights and waves stand still
+##                       at that moment of the real event log (give --at > T)
+##   --wave-stress       hold eight still fronts across the whole board (all
+##                       eight shader slots, crossing: the overlap cap)
 ## Exit code: 0, or 2 when --shot has no display, 3 when the PNG is not saved,
 ## 4 when not even a forced frame was saved 10 s after the shot began.
 
@@ -217,6 +222,7 @@ var _opt_at: float = 2.4
 var _opt_size: Vector2i = Vector2i.ZERO
 var _opt_scale: float = 0.0
 var _opt_freeze: float = -1.0
+var _opt_pulse_at: float = -1.0
 var _opt_keys: String = ""
 var _keys_wait: float = 0.5
 var _run_time: float = 0.0
@@ -309,7 +315,10 @@ func _parse_args() -> void:
 				_violet = true
 			"--no-violet":
 				_violet = false
-			"--lit", "--refused":
+			"--pulse-at":
+				_opt_pulse_at = maxf(value.to_float(), 0.0)
+				i += 1
+			"--lit", "--refused", "--wave-stress":
 				pass
 			_:
 				print("look_showcase: unknown option ", arg)
@@ -436,6 +445,11 @@ func _apply_modes() -> void:
 	_board.stress = _stress
 	_board.hold_ops = _has_arg("--lit")
 	_board.hold_refused = _has_arg("--refused")
+	_board.wave_stress = _has_arg("--wave-stress")
+	if _opt_pulse_at >= 0.0:
+		_board.pulse_hold = _opt_pulse_at
+		_board.auto_demo = false
+		_board.pulse()
 	if _opt_seconds > 0.0:
 		_board.auto_demo = false
 	_board.modes_changed()
@@ -1214,9 +1228,9 @@ func _step_unattended(real: float) -> void:
 	var frames: float = float(maxi(_measure_frames, 1))
 	var forced: float = _forced_frame_ms()
 	var window: Window = get_window()
-	print("LOOK_SHOWCASE stress=%d graphics=%s grain=%s reduced=%s contrast=%s exact=%s shader_auras=%d stage_auras=%d fps=%.1f interval_mean_ms=%.2f interval_worst_ms=%.2f render_cpu_ms=%.3f render_gpu_ms=%s forced_frame_ms=%.2f frames=%d seconds=%.1f draw_calls=%d vsync=%s window=%dx%d renderer=%s driver=%s adapter=\"%s\" api=\"%s\"" % [
+	print("LOOK_SHOWCASE stress=%d graphics=%s grain=%s reduced=%s contrast=%s exact=%s shader_auras=%d stage_auras=%d fronts=%d wave_stress=%s fps=%.1f interval_mean_ms=%.2f interval_worst_ms=%.2f render_cpu_ms=%.3f render_gpu_ms=%s forced_frame_ms=%.2f frames=%d seconds=%.1f draw_calls=%d vsync=%s window=%dx%d renderer=%s driver=%s adapter=\"%s\" api=\"%s\"" % [
 		_stress, "full" if _full_graphics() else "light", "stepping" if _grain_steps() and not _contrast else "still",
-		_reduced, _contrast, _exact, _measure_auras, _board.stage_auras(),
+		_reduced, _contrast, _exact, _measure_auras, _board.stage_auras(), _board.lit_fronts(), _board.wave_stress,
 		1.0 / maxf(mean, 0.000001), mean * 1000.0, _measure_worst * 1000.0,
 		_measure_cpu / frames, ("%.3f" % (_measure_gpu / frames)) if _measure_gpu > 0.0 else "n/a", forced,
 		_measure_frames, _measure_sum,

@@ -293,6 +293,76 @@ up after 10 s with exit code 4. It now draws the frame by force after 1.5 s
 ("forced draw"); exit code 4 is left for a forced draw that also fails. In run
 3, 15 of 16 shots took the forced path; the pictures are the same.
 
+## 9a. The sample pulse: real rules, light in sync, forward waves
+
+The owner's notes on the first showcase: the particles did not meet the
+operators, an operator's light was not in time with its particle, and the
+light stayed a still patch round the pill. The sample board now plays a pulse
+by the game's rules and sends the light forward across the board.
+
+**Real rules** (`screens/look_showcase/showcase_wave.gd`, pure). A 5 x 4
+miniature level in the game's level format: an Emitter at (0,0) sending two
+Amplitude particles of density 2, Kin [+] at (1,0), Tide [-] at (4,0), Prism
+[/] at (4,2), Echo [*] at (0,2), the Barrier at (2,1) and the Observer at
+(0,3). `build()` places the operators with `GameSession.apply_action()` and
+resolves one pulse with `resolve_pulse()`, as a tutorial demo does; every
+particle, every change and every time is read from the TurnResult's event
+log. What the log says: Kin merges the two into Amplitude 4 Dense (t 0.85 s),
+Tide refines it (1.90 s), Prism splits it into Amplitude 2 and Frequency 2,
+Fragmented (2.60 s), Echo copies each into four Excited particles of density
+1 (4.00 s), and the Observer collects all four (4.18 s; the level is won).
+The board draws each particle with its type, density and state marks (Dense
+ring, Refined pale outline, Fragmented crack, Excited trail) where the log
+puts it, 0.35 s per cascade step (Excited: two cells per step).
+
+**Light in sync.** An operator's light is the StageLight envelope round each
+arrival: it starts rising 0.5 s before, peaks AT the arrival (the test checks
+within 1/240 s) and falls over 0.8 s; a second arrival while lit takes the
+higher envelope, so it never dips. The pill's fill and sign follow it.
+
+**Forward waves.** Each operate event sends one front per outgoing direction
+(the incoming direction when the particle passes through). The crest leaves
+the operator at the arrival, with the light's peak, and travels straight to
+the board field's edge at 4.5 cells/s (particles: 2.9 cells/s, Excited 5.7);
+it carries the operator's character (Kin sparks, Tide field lines, Echo
+rings, Prism cyan and pink rays), widens 0.09 cells per cell, fades from 30 %
+of its way and is 0 at the edge. Full level: ONE additive shader
+(`wave.gdshader`) on a board-sized rect with 8 front slots (a fixed loop that
+skips an empty slot). Light level: the same maths per vertex, one triangle
+array per front (16 x 4 quads), no shader.
+
+**Safety numbers** (all in the unit test):
+- At any fixed point a front's light is a constant times its time envelope:
+  5 % to peak in 0.565 s, peak to 5 % in 0.695 s (both over the 0.5 s
+  LIGHT_EASE_MIN); the test samples every 0.25 cell at 1/120 s and every
+  point along each front's line at 1/240 s.
+- Overlap: summed, then a soft knee at 0.9 of one peak that never passes 1.2,
+  however many fronts meet (tested with 8 on one point; the Light level caps
+  per vertex the same way).
+- Brightness change: one front's peak is 0.2 linear light at Full (0.22 alpha
+  at Light); the worst board-mean wave level during the pulse is 0.108 of one
+  peak (t 2.9 s).
+- No red (every wave hue is 25-335 degrees or grey), no shake, no strobe: the
+  texture is fixed in space and drifts at most 0.1 units a second.
+- Reduced motion and high contrast: no wave and no aura; the pills still ease;
+  under reduced motion the particles stand on the last cell they entered and
+  step cell to cell, and no pulse starts by itself.
+
+**Why one rect and 8 slots (measured).** Apple M4, 1280x720, forced-frame
+burst (`--seconds 4`), Full: no pulse 3.33 ms; mid-pulse, 2 fronts (`--pulse-at
+2.9`) 4.13 ms; 8 fronts held across the whole board (`--wave-stress`) 4.14 ms.
+The cost is the one rect's fill (about 0.8 ms), not the slot count, so the
+eighth front costs what the second does, and the draw call count stays at one.
+Light: no pulse 3.04 ms, 2 fronts 3.35 ms, 8 fronts 3.22 ms forced; the bands
+are script work on the CPU, frame interval mean 3.07 -> 3.62 ms with 2 fronts
+and 6.36 ms with 8 (22.4 ms before the bands got one triangle array per front
+and a reach test per vertex). Real pulses have at most 3 fronts at once.
+
+New command-line options: `--pulse-at T` (hold the pulse at T seconds) and
+`--wave-stress`. Shots: `screens/look_showcase/shots/wave_full.png`,
+`wave_echo.png`, `wave_reduced.png`, `wave_contrast.png`, `wave_light.png`,
+`wave_stress.png`.
+
 ## 10. Open questions for the owner
 
 1. **Operator colours.** The showcase uses the page's colours (Kin orange,
@@ -312,3 +382,5 @@ up after 10 s with exit code 4. It now draws the frame by force after 1.5 s
 6. **Rotated operators**: does the aura turn with the pill, or stay upright?
 7. **Pill content**: the page's pill has a sign, an icon, a name and two
    words. A board cell has room for the sign only. Is that enough?
+8. **Wave strength**: one front's peak is 0.2 linear light. Brighter reads
+   better on a phone in daylight but changes the board more; is 0.2 right?
