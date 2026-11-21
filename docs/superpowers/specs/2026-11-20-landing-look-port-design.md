@@ -323,7 +323,9 @@ higher envelope, so it never dips. The pill's fill and sign follow it.
 **Forward waves.** Each operate event sends one front per outgoing direction
 (the incoming direction when the particle passes through). The crest leaves
 the operator at the arrival, with the light's peak, and travels straight to
-the board field's edge at 4.5 cells/s (particles: 2.9 cells/s, Excited 5.7);
+the board field's edge at 6 cells/s (particles: 2.9 cells/s, Excited 5.7, so
+the crest leads every particle it is sent with; the test checks it on every
+key of every output);
 it carries the operator's character (Kin sparks, Tide field lines, Echo
 rings, Prism cyan and pink rays), widens 0.09 cells per cell, fades from 30 %
 of its way and is 0 at the edge. Full level: ONE additive shader
@@ -340,13 +342,21 @@ array per front (16 x 4 quads), no shader.
   however many fronts meet (tested with 8 on one point; the Light level caps
   per vertex the same way).
 - Brightness change: one front's peak is 0.2 linear light at Full (0.22 alpha
-  at Light); the worst board-mean wave level during the pulse is 0.108 of one
-  peak (t 2.9 s).
+  at Light); the worst board-mean wave level during the pulse is 0.117 of one
+  peak (t 2.84 s; a 0.1-cell grid every 0.02 s), the brightest point 1.14.
+- Settings: a live front counts as lit, so turning reduced motion or high
+  contrast on or off, or changing the graphics level, lets a front fall over
+  0.8 s or rise over 0.5 s, never cut or shown in one frame (also in the
+  gaps where a front outlives every operator light, such as 3.40-3.50 s).
+  Between Full and Light both the shader and the bands draw while their
+  gates cross.
 - No red (every wave hue is 25-335 degrees or grey), no shake, no strobe: the
   texture is fixed in space and drifts at most 0.1 units a second.
 - Reduced motion and high contrast: no wave and no aura; the pills still ease;
   under reduced motion the particles stand on the last cell they entered and
-  step cell to cell, and no pulse starts by itself.
+  step cell to cell (the outputs of Prism's split and Echo's copies stand
+  apart on the operator's cell, and the collected particles rest 0.5 s on
+  the Observer), and no pulse starts by itself.
 
 **Why one rect and 8 slots (measured).** Apple M4, 1280x720, forced-frame
 burst (`--seconds 4`), Full: no pulse 3.33 ms; mid-pulse, 2 fronts (`--pulse-at

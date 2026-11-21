@@ -246,12 +246,110 @@ func test_wave_colours_have_no_red() -> void:
 		assert_true(colour.s < 0.25 or (hue > 25.0 and hue < 335.0), "hue %.0f is not red" % hue)
 
 
+## The output pieces of an operation: made at its time from its outputs.
+func _outputs_of(plan: ShowcaseWave, operation: Dictionary) -> Array[Dictionary]:
+	var ids: Dictionary = {}
+	for snapshot: Dictionary in operation["outputs"]:
+		ids[snapshot["id"]] = true
+	var out: Array[Dictionary] = []
+	for piece: Dictionary in plan.pieces:
+		if ids.has(piece["id"]) and absf(float(piece["start"]) - float(operation["time"])) < 0.0001:
+			out.append(piece)
+	return out
+
+
 func test_fronts_lead_their_particles() -> void:
-	# the crest is faster than any particle it is sent with (it leads or rides)
+	var plan: ShowcaseWave = _plan()
 	assert_true(ShowcaseWave.WAVE_SPEED >= 4.0 and ShowcaseWave.WAVE_SPEED <= 6.0)
-	assert_true(ShowcaseWave.WAVE_SPEED > 1.0 / ShowcaseWave.STEP_SECONDS)
-	# and the soft leading edge is at least v x 0.5 cells long
-	assert_true(ShowcaseWave.WAVE_RISE * ShowcaseWave.WAVE_SPEED >= ShowcaseWave.WAVE_SPEED * UiStyle.LIGHT_EASE_MIN)
+	# the crest is faster than any particle it is sent with, Excited ones too
+	var fastest: float = float(GameTypes.speed_for_state(GameTypes.ParticleState.EXCITED)) / ShowcaseWave.STEP_SECONDS
+	assert_true(ShowcaseWave.WAVE_SPEED >= fastest, "%.2f cells/s against an Excited %.2f" % [ShowcaseWave.WAVE_SPEED, fastest])
+	# and on every key of every output the crest is at or ahead of it
+	var checked: int = 0
+	for i: int in plan.operations.size():
+		var operation: Dictionary = plan.operations[i]
+		for piece: Dictionary in _outputs_of(plan, operation):
+			var front: Dictionary = {}
+			for candidate: Dictionary in plan.fronts:
+				if candidate["operation"] == i and Vector2i(candidate["dir"]) == Vector2i(piece["dir"]):
+					front = candidate
+			assert_false(front.is_empty(), "a front goes the way of particle %d" % piece["id"])
+			if front.is_empty():
+				continue
+			var times: PackedFloat32Array = piece["times"]
+			var points: PackedVector2Array = piece["points"]
+			for k: int in times.size():
+				var along: float = (points[k] - (front["origin"] as Vector2)).dot(front["dir"] as Vector2)
+				assert_true(ShowcaseWave.crest_distance(front, times[k]) >= along - 0.0001,
+					"operation %d: the crest leads particle %d at %.3f s" % [i, piece["id"], times[k]])
+				checked += 1
+	assert_true(checked > 8, "keys checked: %d" % checked)
+	# the soft leading edge, measured: from 5 % of the peak to the peak it is
+	# at least v x 0.5 cells long
+	var tau: float = 0.0
+	while ShowcaseWave.envelope(tau) > ShowcaseWave.DARK_SHARE:
+		tau -= 0.0005
+	assert_true(-tau * ShowcaseWave.WAVE_SPEED >= ShowcaseWave.WAVE_SPEED * UiStyle.LIGHT_EASE_MIN,
+		"leading edge %.2f cells" % (-tau * ShowcaseWave.WAVE_SPEED))
+
+
+func test_stepped_outputs_stand_apart() -> void:
+	var plan: ShowcaseWave = _plan()
+	var splits: int = 0
+	for operation: Dictionary in plan.operations:
+		var outputs: Array[Dictionary] = _outputs_of(plan, operation)
+		assert_eq(outputs.size(), (operation["outputs"] as Array).size())
+		if outputs.size() < 2:
+			continue
+		splits += 1
+		var time: float = operation["time"]
+		var centre: Vector2 = ShowcaseWave.centre(operation["pos"])
+		for a: int in outputs.size():
+			# the full view is unchanged: they leave from the centre together
+			assert_eq(ShowcaseWave.position(outputs[a], time, false), centre)
+			var at: Vector2 = ShowcaseWave.position(outputs[a], time + 0.01, true)
+			assert_eq(Vector2i(at.floor()), operation["pos"] as Vector2i, "a waiting output stays on its operator's cell")
+			for b: int in range(a + 1, outputs.size()):
+				var other: Vector2 = ShowcaseWave.position(outputs[b], time + 0.01, true)
+				assert_true(at.distance_to(other) >= ShowcaseWave.STACK_GAP * 0.99,
+					"op %d: outputs %d and %d apart under reduced motion (%.3f)" % [operation["op"], a, b, at.distance_to(other)])
+		# and what pieces_at() shows is as many particles, all apart
+		var shown: Array[Dictionary] = plan.pieces_at(time + 0.01, true)
+		var on_cell: int = 0
+		for piece: Dictionary in shown:
+			if Vector2i((piece["at"] as Vector2).floor()) == operation["pos"]:
+				on_cell += 1
+		assert_eq(on_cell, outputs.size())
+	assert_eq(splits, 2, "Prism and Echo make more than one particle")
+
+
+func test_stepped_particles_rest_on_the_observer() -> void:
+	var plan: ShowcaseWave = _plan()
+	var last: float = 0.0
+	for entry: Dictionary in plan.collects:
+		last = maxf(last, entry["time"])
+	var on_observer: int = 0
+	for piece: Dictionary in plan.pieces_at(last + 0.1, true):
+		if Vector2i((piece["at"] as Vector2).floor()) == ShowcaseWave.OBSERVER_CELL:
+			on_observer += 1
+	assert_eq(on_observer, plan.collects.size(), "the collected particles are seen on the Observer")
+	assert_eq(plan.pieces_at(last + ShowcaseWave.APPEAR_SECONDS + 0.01, true).size(), 0, "then they go")
+
+
+func test_fill_pieces_reuses_its_dictionaries() -> void:
+	var plan: ShowcaseWave = _plan()
+	var out: Array[Dictionary] = []
+	plan.fill_pieces(4.1, false, out)
+	assert_eq(out.size(), 4)
+	var first: Dictionary = out[0]
+	plan.fill_pieces(4.12, false, out)
+	assert_true(is_same(out[0], first), "the same dictionary, refilled")
+	assert_eq(out, plan.pieces_at(4.12, false))
+	var fronts: Array[Dictionary] = []
+	plan.fill_active_fronts(2.9, fronts)
+	assert_eq(fronts, plan.active_fronts(2.9))
+	assert_eq(plan.any_front_alive(2.9), not fronts.is_empty())
+	assert_false(plan.any_front_alive(plan.duration + 0.01))
 
 
 # ----------------------------------------------------------------------------
@@ -312,3 +410,105 @@ func test_board_pulse_fills_the_observer_once() -> void:
 	assert_true(board.pulse_time() < 0.0, "the pulse ends")
 	assert_eq(board.delivered(), ShowcaseWave.REQUIRED, "the Observer is full")
 	board.free()
+
+
+## Steps a held board to its moment (and the gates fully open).
+func _hold_board(at: float, full: bool) -> Control:
+	var board: Control = _board()
+	board.full = full
+	board.pulse_hold = at
+	board.pulse()
+	for i: int in int((at + 1.0) / DT):
+		board.step(DT)
+	return board
+
+
+func test_a_live_front_keeps_the_wave_gate_easing() -> void:
+	var plan: ShowcaseWave = _plan()
+	# 3.45 s: Prism's light is out, Echo's has not begun, Prism's front lives
+	var at: float = 3.45
+	for kind: int in ShowcaseWave.OP_CELLS.size():
+		assert_eq(plan.light_level(kind, at), 0.0, "no operator lit at %.2f s" % at)
+	assert_true(plan.any_front_alive(at))
+	var board: Control = _hold_board(at, false)
+	assert_near(board.wave_gates().y, 1.0, "the bands' gate is open")
+	assert_true(board.lit_fronts() >= 1)
+	board.reduced = true
+	board.modes_changed()
+	board.step(DT)
+	assert_true(board.wave_gates().y > 0.95, "reduced motion lets the front fall (%.3f)" % board.wave_gates().y)
+	for i: int in int(StageLight.FALL_SECONDS / DT) + 2:
+		board.step(DT)
+	assert_eq(board.wave_gates().y, 0.0, "and it is gone after the fall")
+	board.reduced = false
+	board.modes_changed()
+	board.step(DT)
+	assert_true(board.wave_gates().y < 0.05, "turned back on, it rises (%.3f)" % board.wave_gates().y)
+	for i: int in int(StageLight.RISE_SECONDS / DT) + 2:
+		board.step(DT)
+	assert_near(board.wave_gates().y, 1.0, "over the rise time")
+	board.free()
+
+
+func test_held_stress_fronts_keep_the_gate_easing() -> void:
+	var board: Control = _board()
+	board.wave_stress = true
+	for i: int in 300:
+		board.step(DT)
+	assert_near(board.wave_gates().y, 1.0, "")
+	assert_eq(board.lit_fronts(), ShowcaseWave.WAVE_SLOTS)
+	board.high_contrast = true
+	board.modes_changed()
+	board.step(DT)
+	assert_true(board.wave_gates().y > 0.95, "high contrast lets the stress fronts fall (%.3f)" % board.wave_gates().y)
+	board.free()
+
+
+func test_changing_the_graphics_level_never_cuts_a_front() -> void:
+	var board: Control = _hold_board(2.9, true)
+	assert_true(board.wave_shader_drawn(), "the wave shader draws at Full")
+	assert_near(board.wave_gates().x, 1.0, "")
+	board.full = false
+	board.modes_changed()
+	board.step(DT)
+	assert_true(board.wave_shader_drawn(), "it is still drawn just after the change to Light")
+	assert_true(board.wave_gates().x > 0.95, "falling, not cut (%.3f)" % board.wave_gates().x)
+	assert_true(board.wave_gates().y < 0.05, "the bands rise (%.3f)" % board.wave_gates().y)
+	for i: int in int(StageLight.FALL_SECONDS / DT) + 2:
+		board.step(DT)
+	assert_false(board.wave_shader_drawn(), "the shader is off once its gate is closed")
+	assert_near(board.wave_gates().y, 1.0, "the bands are up")
+	board.free()
+
+
+func test_band_shares_add_up_to_the_capped_light() -> void:
+	var plan: ShowcaseWave = _plan()
+	# 1.05 s: Kin's front alone, its crest near full; 2.9 s: two fronts
+	for at: float in [1.05, 2.9]:
+		var board: Control = _hold_board(at, false)
+		var count: int = board.front_count()
+		assert_eq(count, plan.active_fronts(at).size())
+		var worst: float = 0.0
+		var x: float = 0.05
+		while x < ShowcaseWave.COLS:
+			var y: float = 0.05
+			while y < ShowcaseWave.ROWS:
+				var point: Vector2 = Vector2(x, y)
+				var sum: float = 0.0
+				for i: int in count:
+					sum += board.band_light(i, point)
+				worst = maxf(worst, absf(sum - plan.brightness(point, at, false, false)))
+				y += 0.1
+			x += 0.1
+		assert_true(worst < 0.02, "at %.2f s the bands give the capped light (worst %.4f)" % [at, worst])
+		board.free()
+	# a lone front over the knee is capped as brightness() caps it
+	var lone: Control = _hold_board(1.05, false)
+	assert_eq(lone.front_count(), 1)
+	var front: Dictionary = plan.active_fronts(1.05)[0]
+	var crest: Vector2 = (front["origin"] as Vector2) + (front["dir"] as Vector2) * ShowcaseWave.crest_distance(front, 1.05)
+	var raw: float = ShowcaseWave.front_value(front, crest, 1.05)
+	assert_true(raw > ShowcaseWave.OVERLAP_KNEE, "over the knee (%.3f)" % raw)
+	assert_near(lone.band_light(0, crest), ShowcaseWave.soft_cap(raw), "capped", 0.0001)
+	assert_true(lone.band_light(0, crest) < raw)
+	lone.free()

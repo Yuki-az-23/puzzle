@@ -30,7 +30,10 @@ extends Control
 ##     aura textures). Turning reduced motion or high contrast on or off, or
 ##     changing the graphics level, moves the gates; lights already lit fall
 ##     over 0.8 s or rise over 0.5 s. A gate snaps only while its family has
-##     nothing lit.
+##     nothing lit; a live forward wave counts as lit (`_any_light()`), and
+##     while the graphics level changes the wave shader (falling with the
+##     shader gate) and the Light level's bands (rising with the texture
+##     gate) are both drawn, so no front is cut or shown in one frame.
 ##   - The stress count changes only in the dark: a new count first lets the
 ##     stress light fall to 0 (the old count, strength and places are drawn
 ##     meanwhile), then the new one rises (`_stress_shown`).
@@ -230,15 +233,24 @@ var cell: float = 104.0
 
 ## The sample pulse, resolved once by the game's rules.
 var _plan: ShowcaseWave = ShowcaseWave.build()
-## This frame's particles (ShowcaseWave.pieces_at()) and fronts.
+## This frame's particles (ShowcaseWave.fill_pieces()) and fronts, filled in
+## place: a frame makes no new array or dictionary for them.
 var _shown: Array[Dictionary] = []
 var _fronts: Array[Dictionary] = []
-var _no_pieces: Array[Dictionary] = []
 var _stress_wave_fronts: Array[Dictionary] = []
 var _band_indices: PackedInt32Array = PackedInt32Array()
+## Per front slot: its reach in cells (to skip far fronts), and the Light
+## level's band vertices and colours, written in place each frame (a packed
+## array is shared by reference, so the local names in _draw_bands() write
+## these very buffers).
+var _band_reach: Array[Rect2] = []
+var _band_points: Array[PackedVector2Array] = []
+var _band_tints: Array[PackedColorArray] = []
 var _delivered_base: int = 0
 var _wave_material: ShaderMaterial = null
 var _wave_rect: ColorRect = null
+## The wave shader's slots, written in place (a packed array is shared by
+## reference, so this makes no new array) and sent again each frame.
 var _wave_a: PackedVector4Array = PackedVector4Array()
 var _wave_b: PackedVector4Array = PackedVector4Array()
 var _wave_time: float = 0.0
@@ -385,6 +397,14 @@ func _init() -> void:
 		push_error("SampleBoard: the sample level did not play: %s" % ", ".join(_plan.problems))
 	_wave_a.resize(ShowcaseWave.WAVE_SLOTS)
 	_wave_b.resize(ShowcaseWave.WAVE_SLOTS)
+	_band_reach.resize(ShowcaseWave.WAVE_SLOTS)
+	for i: int in ShowcaseWave.WAVE_SLOTS:
+		var points: PackedVector2Array = PackedVector2Array()
+		points.resize((BAND_STEPS + 1) * BAND_ACROSS.size())
+		_band_points.append(points)
+		var tints: PackedColorArray = PackedColorArray()
+		tints.resize(points.size())
+		_band_tints.append(tints)
 	_aura_layer = Control.new()
 	_aura_layer.name = "Auras"
 	_aura_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -498,8 +518,8 @@ func _place_auras() -> void:
 
 func _redraw_all() -> void:
 	queue_redraw()
-	_pieces_seen = PackedFloat32Array()
-	_moving_seen = PackedFloat32Array()
+	_pieces_seen.clear()
+	_moving_seen.clear()
 	_glow_was_live = true
 
 
@@ -591,8 +611,13 @@ func refused_level() -> float:
 	return maxf(_refused.level, 1.0 if _refused_still > 0.0 else 0.0)
 
 
+## Whether any light of the board is lit: an operator, the stress field, or
+## a live forward wave (a front outlives its operator's light: Prism's lives
+## until 4.15 s, its light ends at 3.40 s and Echo's starts at 3.50 s).
 func _any_light() -> bool:
-	if _stress_light.level > 0.0:
+	if _stress_light.level > 0.0 or wave_stress:
+		return true
+	if _pulse_time >= 0.0 and _plan.any_front_alive(_pulse_time):
 		return true
 	for light: StageLight in _lights:
 		if light.level > 0.0:
@@ -660,15 +685,27 @@ func pulse_time() -> float:
 	return _pulse_time
 
 
-## The fronts lit this frame (0 under reduced motion and in high contrast).
+## The fronts lit this frame (0 under reduced motion and in high contrast,
+## once the gates have closed).
 func lit_fronts() -> int:
 	return _fronts.size() if wave_gate() > 0.0 else 0
 
 
-## The gate of the waves: the shader gate at the Full level, the texture gate
-## at the Light level.
+## The gate of the waves: the higher of the shader gate (the wave shader) and
+## the texture gate (the Light level's bands). While the graphics level
+## changes both draw, one falling and one rising.
 func wave_gate() -> float:
-	return _shader_gate if full else _texture_gate
+	return maxf(_shader_gate, _texture_gate)
+
+
+## The wave shader's gate and the Light level's band gate.
+func wave_gates() -> Vector2:
+	return Vector2(_shader_gate, _texture_gate)
+
+
+## Whether the wave shader's rect is drawn this frame.
+func wave_shader_drawn() -> bool:
+	return _wave_rect.visible
 
 
 func refuse() -> void:
@@ -746,7 +783,10 @@ func step(delta: float) -> void:
 	if not reduced:
 		_breath_time += delta
 		_wave_time += delta
-	_shown = _plan.pieces_at(_pulse_time, reduced) if _pulse_time >= 0.0 else _no_pieces
+	if _pulse_time >= 0.0:
+		_plan.fill_pieces(_pulse_time, reduced, _shown)
+	else:
+		_shown.clear()
 	_update_waves()
 	var target: float = StageLight.observer_fill(_delivered, REQUIRED)
 	if reduced:
@@ -785,7 +825,10 @@ func _step_pills(delta: float) -> void:
 
 
 ## Asks a layer to draw again only when what it shows changed. The values are
-## written into two arrays kept for it, so a frame makes no new array.
+## written into two arrays kept for it and copied into the two kept for the
+## last drawn values, so this makes no new array (a resize to more particles
+## than before may grow one). The draw calls themselves still build their
+## polygons.
 func _queue_changed_layers() -> void:
 	var glow_live: bool = _glow_gate > 0.0 or _texture_gate > 0.0
 	if glow_live or _glow_was_live:
@@ -796,7 +839,7 @@ func _queue_changed_layers() -> void:
 		_pieces_now[1 + 2 * kind] = _signs[kind].value
 		_pieces_now[2 + 2 * kind] = _fills[kind].value
 	if _pieces_now != _pieces_seen:
-		_pieces_seen = _pieces_now.duplicate()
+		_copy_floats(_pieces_now, _pieces_seen)
 		_piece_layer.queue_redraw()
 	_moving_now.resize(2 + 4 * _shown.size())
 	_moving_now[0] = refused_level()
@@ -809,8 +852,15 @@ func _queue_changed_layers() -> void:
 		_moving_now[4 + 4 * i] = at.y
 		_moving_now[5 + 4 * i] = float(int(piece["type"]) * 1000 + int(piece["density"]) * 10 + int(piece["state"]))
 	if _moving_now != _moving_seen:
-		_moving_seen = _moving_now.duplicate()
+		_copy_floats(_moving_now, _moving_seen)
 		_moving_layer.queue_redraw()
+
+
+## Copies `from` into `into` element by element (no new array).
+static func _copy_floats(from: PackedFloat32Array, into: PackedFloat32Array) -> void:
+	into.resize(from.size())
+	for i: int in from.size():
+		into[i] = from[i]
 
 
 ## The pulse's clock. What happens at each moment is the plan's (the real
@@ -836,13 +886,24 @@ func _step_pulse(delta: float) -> void:
 ## This frame's fronts and the wave shader's slots. At the Full level the
 ## shader draws them; at the Light level _draw_glow() draws bands.
 func _update_waves() -> void:
-	_fronts.clear()
 	if wave_stress:
+		_fronts.clear()
 		_fronts.append_array(_stress_fronts())
 	elif _pulse_time >= 0.0:
-		_fronts.append_array(_plan.active_fronts(_pulse_time))
+		_plan.fill_active_fronts(_pulse_time, _fronts)
+	else:
+		_fronts.clear()
+	for i: int in _fronts.size():
+		var front: Dictionary = _fronts[i]
+		var origin: Vector2 = front["origin"]
+		var dir: Vector2 = front["dir"]
+		var wide: float = 2.0 * ShowcaseWave.half_width(front["length"])
+		var box: Rect2 = Rect2(origin - dir * ShowcaseWave.WAVE_BACK, Vector2.ZERO).expand(origin + dir * float(front["length"]))
+		_band_reach[i] = box.grow(wide)
 	var warm: bool = _warm_frames > 0
-	var shader_on: bool = _wave_material != null and full and ((_shader_gate > 0.0 and not _fronts.is_empty()) or warm)
+	# not only at the Full level: after a change to Light the shader's fronts
+	# fall with the shader gate while the bands rise
+	var shader_on: bool = _wave_material != null and ((_shader_gate > 0.0 and not _fronts.is_empty()) or warm)
 	if _wave_rect.visible != shader_on:
 		_wave_rect.visible = shader_on
 	if not shader_on:
@@ -1026,8 +1087,9 @@ func _glow_quad(canvas: CanvasItem, texture: Texture2D, center: Vector2, side: f
 
 ## The Light level's fronts: each a strip of BAND_STEPS x 4 quads along its
 ## way, coloured per vertex by the same front_value() the shader uses, with
-## the overlap cap applied per vertex (the sum of every front there), drawn
-## as ONE triangle array per front. No shader.
+## the overlap cap applied per vertex (`band_light()`: the sum of every front
+## there, capped as the shader and ShowcaseWave.brightness() cap it, a lone
+## front too), drawn as ONE triangle array per front. No shader.
 func _draw_bands(canvas: CanvasItem) -> void:
 	if _fronts.is_empty() or _texture_gate <= 0.0:
 		return
@@ -1039,14 +1101,6 @@ func _draw_bands(canvas: CanvasItem) -> void:
 				var b: int = a + lanes
 				_band_indices.append_array(PackedInt32Array([a, a + 1, b + 1, a, b + 1, b]))
 	var gain: float = BAND_GAIN * _texture_gate
-	# each front's reach as a rectangle in cells, to skip the far ones
-	var reach: Array[Rect2] = []
-	for front: Dictionary in _fronts:
-		var origin: Vector2 = front["origin"]
-		var dir: Vector2 = front["dir"]
-		var wide: float = 2.0 * ShowcaseWave.half_width(front["length"])
-		var box: Rect2 = Rect2(origin - dir * ShowcaseWave.WAVE_BACK, Vector2.ZERO).expand(origin + dir * float(front["length"]))
-		reach.append(box.grow(wide))
 	for index: int in _fronts.size():
 		var front: Dictionary = _fronts[index]
 		var origin: Vector2 = front["origin"]
@@ -1054,26 +1108,43 @@ func _draw_bands(canvas: CanvasItem) -> void:
 		var side: Vector2 = Vector2(-dir.y, dir.x)
 		var length: float = front["length"]
 		var color: Color = ShowcaseWave.WAVE_COLORS[int(front["kind"])]
-		var points: PackedVector2Array = PackedVector2Array()
-		var tints: PackedColorArray = PackedColorArray()
+		var points: PackedVector2Array = _band_points[index]
+		var tints: PackedColorArray = _band_tints[index]
 		var any: bool = false
+		var vertex: int = 0
 		for n: int in BAND_STEPS + 1:
 			var d: float = lerpf(-ShowcaseWave.WAVE_BACK, length, float(n) / float(BAND_STEPS))
 			var half: float = ShowcaseWave.half_width(d)
 			for k: float in BAND_ACROSS:
 				var point: Vector2 = origin + dir * d + side * k * half
-				var own: float = _front_value(front, point)
-				if own > 0.0 and _fronts.size() > 1:
-					var sum: float = own
-					for other: int in _fronts.size():
-						if other != index and reach[other].has_point(point):
-							sum += _front_value(_fronts[other], point)
-					own *= ShowcaseWave.soft_cap(sum) / sum
+				var own: float = band_light(index, point)
 				any = any or own > 0.001
-				points.append(point * cell)
-				tints.append(Color(color, own * gain))
+				points[vertex] = point * cell
+				tints[vertex] = Color(color, own * gain)
+				vertex += 1
 		if any:
 			RenderingServer.canvas_item_add_triangle_array(canvas.get_canvas_item(), _band_indices, points, tints)
+
+
+## Front `index`'s share of the capped wave light at `point` (cells), before
+## the gain: its value times soft_cap(sum) / sum, the sum taken over every
+## front that reaches the point. The shares of all fronts add up to the
+## capped sum, as in the shader and ShowcaseWave.brightness(); a lone front
+## is capped too.
+func band_light(index: int, point: Vector2) -> float:
+	var own: float = _front_value(_fronts[index], point)
+	if own <= 0.0:
+		return 0.0
+	var sum: float = own
+	for other: int in _fronts.size():
+		if other != index and _band_reach[other].has_point(point):
+			sum += _front_value(_fronts[other], point)
+	return own * ShowcaseWave.soft_cap(sum) / sum
+
+
+## The fronts drawn this frame (for band_light()).
+func front_count() -> int:
+	return _fronts.size()
 
 
 ## A front's value now: front_value() at its own clock (t - t_crest).

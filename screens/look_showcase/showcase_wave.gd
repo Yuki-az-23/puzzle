@@ -62,9 +62,9 @@ extends RefCounted
 ##     point's light is a constant times envelope(): it rises from 5 % to its
 ##     peak in 0.869 WAVE_RISE = 0.565 s and falls from its peak to 5 % in
 ##     0.869 WAVE_FALL = 0.695 s, both over UiStyle.LIGHT_EASE_MIN (0.5 s).
-##     In space that is a soft leading edge WAVE_RISE x WAVE_SPEED = 2.9 cells
-##     long ahead of the crest (over the v x 0.5 = 2.25 cells the rule asks
-##     for) and a tail of 3.6 cells behind it.
+##     In space that is a soft leading edge WAVE_RISE x WAVE_SPEED = 3.9 cells
+##     long ahead of the crest (over the v x 0.5 = 3.0 cells the rule asks
+##     for) and a tail of 4.8 cells behind it.
 ##   - Fronts that overlap are summed and then soft-clamped (`soft_cap()`):
 ##     the sum itself up to OVERLAP_KNEE, then an exponential knee that never
 ##     passes OVERLAP_CAP (1.2 x one front's peak), however many fronts meet.
@@ -102,10 +102,17 @@ const SPAWN_AT: float = 0.5
 const APPEAR_SECONDS: float = 0.5
 ## Cells apart of particles that travel together (across their direction).
 const STACK_GAP: float = 0.25
+## Stepped (reduced motion): how far the outputs of a split or copy that
+## leave an operator by different ways stand from its centre, towards their
+## way, while they wait on its cell (with the across spread of STACK_GAP).
+const HOLD_NUDGE: float = 0.2
 
-## Cells per second of every front (a particle steps 1 / 0.35 = 2.9; an
-## Excited one 5.7). The crest leads the particles it was sent with.
-const WAVE_SPEED: float = 4.5
+## Cells per second of every front. A particle steps 1 / 0.35 = 2.9 cells a
+## second; an Excited one (speed 2, Echo's copies) 5.7. The crest is faster
+## than both, so it leads every particle it was sent with: well ahead of a
+## drifting one, just ahead of an Excited one (it rides with it).
+## test_fronts_lead_their_particles checks it on every key of every output.
+const WAVE_SPEED: float = 6.0
 const WAVE_RISE: float = 0.65
 const WAVE_FALL: float = 0.8
 ## Half width across the front (cells) at the operator, and its growth per
@@ -215,13 +222,17 @@ static func _stack_offset(dir: Vector2i, index: int, count: int) -> Vector2:
 	return across * (float(index) - float(count - 1) * 0.5) * STACK_GAP
 
 
-func _new_piece(snapshot: Dictionary, at: Vector2, time: float, fade_in: bool, offset: Vector2) -> int:
+## `hold`: where the piece stands, relative to its first point, while it is
+## still there in the stepped (reduced motion) view: the outputs of a split
+## or a copy start on one point (the operator's centre, where they move apart
+## from in the full view), and would otherwise hide each other there.
+func _new_piece(snapshot: Dictionary, at: Vector2, time: float, fade_in: bool, offset: Vector2, hold: Vector2 = Vector2.ZERO) -> int:
 	pieces.append({
 		"id": snapshot["id"], "type": snapshot.get("type", 0), "density": snapshot.get("density", 1),
 		"state": snapshot.get("state", 0), "dir": snapshot.get("dir", GameTypes.DIR_RIGHT),
 		"speed": GameTypes.speed_for_state(snapshot.get("state", 0)),
 		"times": PackedFloat32Array([time]), "points": PackedVector2Array([at]),
-		"start": time, "end": INF, "fade_in": fade_in, "fade_out": false, "offset": offset,
+		"start": time, "end": INF, "fade_in": fade_in, "fade_out": false, "offset": offset, "hold": hold,
 	})
 	return pieces.size() - 1
 
@@ -337,7 +348,11 @@ func _read_operate(event: Dictionary, open: Dictionary, came_from: Dictionary) -
 			if snapshot["dir"] == dir:
 				same.append(snapshot)
 		for i: int in same.size():
-			var index: int = _new_piece(same[i], centre(pos), time, false, _stack_offset(dir, i, same.size()))
+			var offset: Vector2 = _stack_offset(dir, i, same.size())
+			var hold: Vector2 = offset
+			if out_dirs.size() > 1:
+				hold += Vector2(dir) * HOLD_NUDGE
+			var index: int = _new_piece(same[i], centre(pos), time, false, offset, hold)
 			open[same[i]["id"]] = index
 	operations.append({
 		"time": time, "pos": pos, "op": event["op"], "kind": event["kind"], "inputs": inputs,
@@ -465,10 +480,25 @@ static func soft_cap(sum: float) -> float:
 ## The fronts alive at t, at most WAVE_SLOTS (the earliest first).
 func active_fronts(t: float) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
+	fill_active_fronts(t, out)
+	return out
+
+
+## active_fronts() written into `out` (cleared first), for a caller that
+## keeps one array for every frame.
+func fill_active_fronts(t: float, out: Array[Dictionary]) -> void:
+	out.clear()
 	for front: Dictionary in fronts:
 		if front_alive(front, t) and out.size() < WAVE_SLOTS:
 			out.append(front)
-	return out
+
+
+## Whether any front is alive at t (no array made).
+func any_front_alive(t: float) -> bool:
+	for front: Dictionary in fronts:
+		if front_alive(front, t):
+			return true
+	return false
 
 
 ## The waves' light at `point` at time t, all fronts summed and capped;
@@ -488,19 +518,27 @@ func brightness(point: Vector2, t: float, reduced: bool, high_contrast: bool) ->
 
 ## The particles on screen at time t: [{at: Vector2 (cells), type, density,
 ## state, dir: Vector2i, alpha}]. `stepped` (reduced motion): each stands on
-## the last cell it entered and appears and goes at once.
+## the last cell it entered (the outputs of a split or copy apart on their
+## operator's cell, see `hold`), appears at once, and stays APPEAR_SECONDS on
+## the cell where it ends (the Observer) before it goes at once.
 func pieces_at(t: float, stepped: bool) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
+	fill_pieces(t, stepped, out)
+	return out
+
+
+## pieces_at() written into `out`: its dictionaries are reused (the array
+## grows only when more particles are on screen than ever before), so a
+## caller that keeps `out` makes no new array or dictionary per frame.
+func fill_pieces(t: float, stepped: bool, out: Array[Dictionary]) -> void:
+	var count: int = 0
 	for piece: Dictionary in pieces:
 		var start: float = piece["start"]
 		var end: float = piece["end"]
 		var fade_in: bool = piece["fade_in"]
 		var fade_out: bool = piece["fade_out"]
-		if stepped:
-			if fade_in:
-				start += APPEAR_SECONDS
-			if fade_out:
-				end -= APPEAR_SECONDS
+		if stepped and fade_in:
+			start += APPEAR_SECONDS
 		if t < start or t >= end:
 			continue
 		var alpha: float = 1.0
@@ -509,26 +547,37 @@ func pieces_at(t: float, stepped: bool) -> Array[Dictionary]:
 				alpha = minf(alpha, (t - start) / APPEAR_SECONDS)
 			if fade_out:
 				alpha = minf(alpha, (end - t) / APPEAR_SECONDS)
-		out.append({
-			"at": position(piece, t, stepped), "type": piece["type"], "density": piece["density"],
-			"state": piece["state"], "dir": piece["dir"], "alpha": clampf(alpha, 0.0, 1.0),
-		})
-	return out
+		if count == out.size():
+			out.append({})
+		var shown: Dictionary = out[count]
+		shown["at"] = position(piece, t, stepped)
+		shown["type"] = piece["type"]
+		shown["density"] = piece["density"]
+		shown["state"] = piece["state"]
+		shown["dir"] = piece["dir"]
+		shown["alpha"] = clampf(alpha, 0.0, 1.0)
+		count += 1
+	out.resize(count)
 
 
 static func position(piece: Dictionary, t: float, stepped: bool) -> Vector2:
 	var times: PackedFloat32Array = piece["times"]
 	var points: PackedVector2Array = piece["points"]
+	var at: Vector2 = points[points.size() - 1]
 	if t <= times[0]:
-		return points[0]
-	for i: int in range(1, times.size()):
-		if t < times[i]:
-			if stepped:
-				return points[i - 1]
-			var span: float = times[i] - times[i - 1]
-			var share: float = (t - times[i - 1]) / span if span > 0.0 else 1.0
-			return points[i - 1].lerp(points[i], share)
-	return points[points.size() - 1]
+		at = points[0]
+	else:
+		for i: int in range(1, times.size()):
+			if t < times[i]:
+				if not stepped:
+					var span: float = times[i] - times[i - 1]
+					var share: float = (t - times[i - 1]) / span if span > 0.0 else 1.0
+					return points[i - 1].lerp(points[i], share)
+				at = points[i - 1]
+				break
+	if stepped and at == points[0]:
+		at += piece.get("hold", Vector2.ZERO) as Vector2
+	return at
 
 
 ## Density collected by time t.

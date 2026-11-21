@@ -23,7 +23,7 @@ uniform vec2 u_cells = vec2(5., 4.);
 uniform vec4 u_wa[8];
 uniform vec4 u_wb[8];
 // (speed cells/s, rise s, fall s, half width at the operator)
-uniform vec4 u_shape = vec4(4.5, .65, .8, .34);
+uniform vec4 u_shape = vec4(6., .65, .8, .34);
 // (widen per cell, fade share, back, 0)
 uniform vec4 u_shape2 = vec4(.09, .3, .45, 0.);
 // (knee, cap)
