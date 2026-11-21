@@ -19,7 +19,7 @@ There is no `godot` on PATH. Use the app binary:
 ```sh
 GODOT=/Applications/Godot.app/Contents/MacOS/Godot
 
-# Unit tests (1090 tests, ~30 s). Exit code = number of failures.
+# Unit tests (1099 tests, ~30 s). Exit code = number of failures.
 $GODOT --headless --path . --script res://tests/run_tests.gd
 # Filter: runs any test whose "file::method" contains one of the given texts
 $GODOT --headless --path . --script res://tests/run_tests.gd -- combos
@@ -186,6 +186,8 @@ Headless runs always print two harmless warnings from addons ("Addon only availa
 All 25 level files exist, so a full `verify_levels.gd` run checks every level, including the escalation rule (spec 15.12: a round-1 layout left in place must not reach 3 stars). A missing file counts as a failure only in a full run or with `--strict`, so one world or one level can be checked while it is being rewritten.
 
 Web export: `export_presets.cfg` has a "Web" preset (single-threaded, PWA in landscape, adaptive canvas, the godot-aria HTML shell). It writes to `build/web/index.html`, and `build/` is git-ignored. It leaves out `addons/godot_ai_bridge/`, `addons/godot_mcp/`, `tests/`, `docs/` and `screens/`. Their two autoloads stay in `project.godot` for the editor, so a web build only logs that it cannot load them. Exporting needs the 4.6.2 web export templates (installed on this machine under `~/Library/Application Support/Godot/export_templates/4.6.2.stable/`): `$GODOT --headless --path . --export-release "Web" build/web/index.html`.
+
+**Look showcase** (`screens/look_showcase/`, design draft `docs/superpowers/specs/2026-11-20-landing-look-port-design.md`): a separate scene that shows the landing page's look (stage shader, the four aura shaders, stepping grain, glass pills, the red refused edge) on a sample board, a HUD sample and a menu sample, with Full / Light / reduced motion / high contrast and stress views. It is not part of the game: nothing under `src/` uses it, and the game's "Web" preset leaves `screens/` out. Run it with `$GODOT --path . res://screens/look_showcase/look_showcase.tscn` (options `--stress N --seconds S --quit`, `--shot PATH`, `--scale 1`, `--exact`). Its own preset "Showcase Web" sets the custom feature `showcase`, which picks `application/run/main_scene.showcase`: `$GODOT --headless --path . --export-release "Showcase Web" build/showcase/index.html`.
 
 **Public test site** (`deploy/site/`, see its README): a Cloudflare Worker for equilibrium.solorpunk.com that serves the landing page (`docs/landing/index.html`) at `/`, this export at `/play/` and proxies `/api/*` to the Railway API. `bash deploy/site/scripts/build-site.sh` exports into `deploy/site/dist/play/` and stores the engine as `index.wasm.gz` (it is over Cloudflare's 25 MiB file limit; the Worker serves it gzipped). `cd deploy/site && npm test` tests the Worker. On the action-recording work the build refuses (exit 1, also with `SKIP_GAME=1`) while the landing page has a `[[DATA HOLDER ...]]` / `[[DATA LOCATION ...]]` placeholder (the holder's contact address is still to be supplied, spec 15.28), and it refuses the game's age question without the Privacy text and the reverse. The landing page and the game share one browser key, localStorage `equilibrium.signup_token`. Deploying is a human step.
 
