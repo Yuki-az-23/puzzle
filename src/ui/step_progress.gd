@@ -101,13 +101,16 @@ class Pip:
 ##                   `playing` adds a "play" arrow head
 ##   STATE_UPCOMING  a dark LED socket with a line.control rim (hollow)
 ## `unit` is the size unit in pixels (a done LED is 1.2 units wide).
-static func draw_pip(canvas: CanvasItem, center: Vector2, unit: float, state: StringName, playing: bool = false) -> void:
+## `lit` (alpha > 0) replaces the accent of the current pill and the signal
+## of a done LED (the HUD's wave readout lights them in light.solus, Dark
+## Stage Phase 2); the play arrow is then drawn in surface.panel.
+static func draw_pip(canvas: CanvasItem, center: Vector2, unit: float, state: StringName, playing: bool = false, lit: Color = Color(0, 0, 0, 0)) -> void:
 	var hc: bool = UiStyle.high_contrast()
 	match state:
 		STATE_CURRENT:
 			var pill: Vector2 = Vector2(unit * 2.6, unit * 1.3)
 			var rect: Rect2 = Rect2(center - pill * 0.5, pill)
-			var accent: Color = UiStyle.color(&"accent")
+			var accent: Color = UiStyle.color(&"accent") if lit.a <= 0.0 else lit
 			var box: ChamferStyleBox = UiStyle.box(accent, UiStyle.color(&"text.primary"),
 				UiStyle.BORDER_CONTROL if not hc else 3, maxf(3.0, roundf(pill.y * 0.32)), 0.0, 0.0)
 			if not hc:
@@ -117,10 +120,10 @@ static func draw_pip(canvas: CanvasItem, center: Vector2, unit: float, state: St
 			if playing:
 				var radius: float = pill.y * 0.5
 				ThemePalette.draw_arrow_head(canvas, center + Vector2(radius * 0.45, 0.0), Vector2.RIGHT,
-					radius * 0.9, radius * 0.95, UiStyle.color(&"on.accent"))
+					radius * 0.9, radius * 0.95, UiStyle.color(&"on.accent") if lit.a <= 0.0 else UiStyle.color(&"surface.panel"))
 		STATE_DONE:
 			var radius: float = unit * 0.6
-			UiStyle.draw_led(canvas, center, radius, true)
+			UiStyle.draw_led(canvas, center, radius, true, 0.0, lit)
 			var tick: PackedVector2Array = PackedVector2Array([
 				center + Vector2(-0.42, 0.02) * radius,
 				center + Vector2(-0.12, 0.34) * radius,

@@ -489,13 +489,14 @@ func _test_thin_gauge(n: int) -> void:
 		await _free_framed_board(board)
 		return
 	_check(gauge.is_visible_in_tree() and gauge.size.y <= 24.0 + 0.01, "it is at most 24 px tall (%.1f)" % gauge.size.y)
-	# The strip is two lines and scrolls (spec 15.25 give-way order); the
-	# gauge is its first line under them, the first it shows when it grows.
+	# The strip lays its parts out in a flow under the title row (spec 15.25,
+	# amendment 2026-11-21); the gauge follows the score in it.
 	var strip: Control = board.find_child("InfoStrip", true, false) as Control
-	var title_row: Control = board.find_child("TitleRow", true, false) as Control
-	_check(strip != null and title_row != null and strip.is_ancestor_of(gauge)
-		and gauge.get_index() == title_row.get_index() + 1 and gauge.get_parent() == title_row.get_parent(),
-		"it is the info strip's line right under the two top lines")
+	var flow: Control = board.find_child("StripFlow", true, false) as Control
+	var score: Control = board.find_child("ScoreDisplay", true, false) as Control
+	_check(strip != null and flow != null and score != null and strip.is_ancestor_of(gauge)
+		and gauge.get_parent() == flow and gauge.get_index() == score.get_index() + 1,
+		"it is in the info strip's flow, right after the score")
 	var portrait: Array = await _gauge_story(board)
 	await _frames(2)
 	var marks: Dictionary = gauge.call("drawn_marks")

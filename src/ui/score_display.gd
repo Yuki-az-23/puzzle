@@ -18,15 +18,20 @@ extends HFlowContainer
 ## as an outline until then). Under each star its mark is written small:
 ## "win" for the first, then the 2-star and 3-star scores ("1,900"), so the
 ## player sees during play what each star needs (right to left, Hebrew, the
-## stars run from the right and sit at the left edge). A star that is earned has
-## its mark in the "good" colour; the filled star shape tells it apart without
-## colour. Synth Console look: the score, the combo line and the marks are
-## JetBrains Mono readouts; the stars use the star.fill / star.empty tokens.
+## stars run from the right and sit at the left edge). A star that is earned
+## and its mark light in light.solus (Dark Stage Phase 2), the others are
+## stage.muted outlines; the filled star shape tells them apart without
+## colour. The score, the combo line and the marks are JetBrains Mono
+## readouts.
 ## The labels use UiStyle type variations (LABEL_NUMERIC_LARGE for the
 ## score, LABEL_READOUT_ACCENT / LABEL_READOUT_GOOD for the combo line), so
 ## they need the UiStyle Theme above them (the HUD sets it).
 ## COMPACT (`compact`, set by the HUD's compact layout): the score is a
 ## LABEL_NUMERIC readout (16 px) instead of LABEL_NUMERIC_LARGE.
+## STRIP (the HUD's portrait info strip): strip_size(max_width) is the size
+## the display needs in a row at most `max_width` wide. Its width is that of
+## the widest score the level can show (stable_width()), so the strip does
+## not move while the score counts up.
 ## Focusable; accessibility_name reads the score, the description the
 ## three marks (star_marks_text()). Every text is in the active language
 ## (I18n, spec 15.22).
@@ -173,6 +178,39 @@ func apply_theme() -> void:
 	_stars.queue_redraw()
 
 
+## Width of the score column for the widest score this level shows: digits
+## for at least 9,999 (or twice the 3-star score), the longest combo line.
+## Stable while the score counts.
+func stable_width() -> float:
+	if _score_label == null:
+		return 0.0
+	var widest: int = maxi(9999, _star_3 * 2)
+	var face: Font = _score_label.get_theme_font(&"font")
+	var px: int = _score_label.get_theme_font_size(&"font_size")
+	var score_w: float = face.get_string_size(I18n.t("Score %s") % I18n.group_digits(widest), HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x
+	var line_face: Font = _multiplier_label.get_theme_font(&"font")
+	var line_px: int = _multiplier_label.get_theme_font_size(&"font_size")
+	var combo_w: float = line_face.get_string_size(I18n.t("x%d combo") % 99, HORIZONTAL_ALIGNMENT_LEFT, -1.0, line_px).x \
+		+ float(_combo_line.get_theme_constant(&"separation")) \
+		+ line_face.get_string_size("+%s" % I18n.group_digits(widest), HORIZONTAL_ALIGNMENT_LEFT, -1.0, line_px).x
+	return ceilf(maxf(score_w, combo_w))
+
+
+## Size the display needs in a row at most `max_width` wide (STRIP in the
+## header): the score column beside the stars, or the stars under it.
+func strip_size(max_width: float) -> Vector2:
+	if _stars == null:
+		return Vector2.ZERO
+	var column: Control = _score_label.get_parent() as Control
+	var column_h: float = column.get_combined_minimum_size().y
+	var stars: Vector2 = _stars_size()
+	var gap: float = float(get_theme_constant(&"h_separation"))
+	var one_line: float = stable_width() + gap + stars.x
+	if one_line <= max_width + 0.5:
+		return Vector2(one_line, maxf(column_h, stars.y))
+	return Vector2(max_width, column_h + float(get_theme_constant(&"v_separation")) + stars.y)
+
+
 ## Size of the stars with their marks: three slots, each as wide as its star
 ## or its mark, whichever is wider.
 func _stars_size() -> Vector2:
@@ -232,8 +270,10 @@ func _draw_stars() -> void:
 		return
 	var face: Font = _mark_face()
 	var mark_px: int = ThemePalette.font_size(MARK_FONT)
-	var gold: Color = UiStyle.color(&"star.fill")
-	var dim: Color = UiStyle.color(&"star.empty")
+	# Dark Stage Phase 2: an earned star and its mark light in light.solus;
+	# the others are stage.muted outlines.
+	var gold: Color = UiStyle.color(&"light.solus")
+	var dim: Color = UiStyle.color(&"stage.muted")
 	# Star 1 fills when the level is won; stars 2 and 3 fill as soon as the
 	# score passes their thresholds.
 	var passed: Array[bool] = [_won, _star_2 > 0 and _score >= _star_2, _star_3 > 0 and _score >= _star_3]
@@ -267,7 +307,7 @@ func _draw_stars() -> void:
 		else:
 			_stars.draw_polyline(closed, dim, 1.5, true)
 		_stars.draw_string(face, Vector2(x, mark_baseline), marks[i], HORIZONTAL_ALIGNMENT_CENTER, widths[i], mark_px,
-			ThemePalette.good() if passed[i] else dim)
+			gold if passed[i] else dim)
 		x += widths[i]
 
 
@@ -277,5 +317,5 @@ static func _mark_face() -> Font:
 
 
 func _draw() -> void:
-	if has_focus():
+	if has_focus(true):
 		UiStyle.focus_box(UiStyle.CUT_S).draw(get_canvas_item(), Rect2(Vector2.ZERO, size))

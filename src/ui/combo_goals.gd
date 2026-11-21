@@ -183,6 +183,24 @@ func _layout(width: float) -> Dictionary:
 	return {"line_h": line_h, "heading_w": heading_w, "entries": entries, "height": y + line_h}
 
 
+## Size the goals need in a row at most `max_width` wide (the HUD's portrait
+## info strip): the heading and every goal on one line when they fit, else
+## `max_width` with the goals wrapped. Zero while hidden (no goals).
+func strip_size(max_width: float) -> Vector2:
+	if goals.is_empty():
+		return Vector2.ZERO
+	var one: Dictionary = _layout(1.0e6)
+	var entries: Array[Rect2] = []
+	entries.assign(one["entries"])
+	var natural: float = float(one["heading_w"])
+	if not entries.is_empty():
+		natural = entries[entries.size() - 1].end.x
+	if is_layout_rtl():
+		natural = 1.0e6 - entries[entries.size() - 1].position.x if not entries.is_empty() else natural
+	var width: float = minf(ceilf(natural), max_width)
+	return Vector2(width, float(_layout(width)["height"]))
+
+
 func _mark_size() -> float:
 	return maxf(12.0, float(_font_px()) * 0.85)
 
@@ -192,7 +210,8 @@ func _update_min_size() -> void:
 	_layout_width = size.x
 	var height: float = float(_layout(width)["height"]) if not goals.is_empty() else 0.0
 	if not is_equal_approx(custom_minimum_size.y, height):
-		custom_minimum_size = Vector2(0.0, height)
+		# The width is the HUD's (its portrait strip sets it); keep it.
+		custom_minimum_size = Vector2(custom_minimum_size.x, height)
 
 
 func _draw() -> void:
@@ -223,13 +242,13 @@ func _draw() -> void:
 		_draw_mark(center, mark * 0.5, finished)
 		draw_string(face, Vector2(text_x, rect.position.y + baseline), GameTypes.combo_name(combo_id),
 			HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_px, ThemePalette.good() if finished else ThemePalette.text())
-	if has_focus():
+	if has_focus(true):
 		UiStyle.focus_box(UiStyle.CUT_S).draw(get_canvas_item(), Rect2(Vector2.ZERO, size))
 
 
 func _draw_mark(center: Vector2, radius: float, finished: bool) -> void:
 	if finished:
-		draw_circle(center, radius * 0.9, ThemePalette.good(), true, -1.0, true)
+		draw_circle(center, radius * 0.9, UiStyle.color(&"light.solus"), true, -1.0, true)
 		var cut: Color = ThemePalette.panel()
 		var a: Vector2 = center + Vector2(-radius * 0.42, 0.0)
 		var b: Vector2 = center + Vector2(-radius * 0.1, radius * 0.34)

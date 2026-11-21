@@ -26,7 +26,9 @@ extends SceneTree
 ## "portrait: no rail"). The layout form follows --size
 ## (UiStyle.set_portrait_form).
 ## Vertical scrolling is allowed only in the regions spec section 4 / 5.4
-## names (SCROLL_OK; the result's outcome column only above font scale 1.0;
+## names (SCROLL_OK; the portrait info strip only where the HUD's
+## strip_scrolls() says it is cut, or above font scale 1.0; the result's
+## outcome column only above font scale 1.0;
 ## upright, above font scale 1.0, also the splash and title pages and the
 ## play data question's text, SCROLL_OK_PORTRAIT_LARGE; the play data
 ## cards' text where card_may_scroll() says so, SCROLL_OK_CARD, spec 15.28
@@ -92,8 +94,8 @@ const SCROLL_OK: Dictionary = {
 	&"title": [],
 	&"level_select": ["Scroll"],
 	&"settings": ["Scroll"],
-	&"game": ["InfoScroll", "InfoStrip"],
-	&"tutorial": ["InfoScroll", "InfoStrip"],
+	&"game": ["InfoScroll"],
+	&"tutorial": ["InfoScroll"],
 	&"level_complete": ["SummaryScroll", "Scroll"],
 }
 ## Extra scroll regions allowed above font scale 1.0 (spec 4.4: the outcome
@@ -588,6 +590,13 @@ func _shoot(shot: String, kind: StringName) -> void:
 	var allowed: PackedStringArray = PackedStringArray(SCROLL_OK.get(kind, []))
 	if card_may_scroll(shot, root.get_visible_rect().size, _scale, UiStyle.portrait_form()):
 		allowed.append_array(PackedStringArray(SCROLL_OK_CARD))
+	# The portrait info strip scrolls only where the HUD says it is cut (spec
+	# 15.25, amendment 2026-11-21: the board gives way down to its floor
+	# first), or above font scale 1.0.
+	var hud: Node = screen.find_child("HUD", true, false)
+	if (kind == &"game" or kind == &"tutorial") and UiStyle.portrait_form() \
+			and (_scale > 1.0 + 0.01 or (hud != null and hud.has_method(&"strip_scrolls") and bool(hud.call(&"strip_scrolls")))):
+		allowed.append("InfoStrip")
 	if _scale > 1.0 + 0.01:
 		allowed.append_array(PackedStringArray(SCROLL_OK_LARGE.get(kind, [])))
 		if UiStyle.portrait_form():

@@ -83,6 +83,8 @@ extends RefCounted
 ## board, particle and operator drawing keep their own colours.
 
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
+const GlassPillBox := preload("res://src/ui/glass_pill_box.gd")
+const CalmShadeBox := preload("res://src/ui/calm_shade_box.gd")
 const MusicKeyCycle := preload("res://src/systems/music_key_cycle.gd")
 
 # ----------------------------------------------------------------------------
@@ -134,6 +136,13 @@ const TOKENS_NORMAL: Dictionary = {
 	&"stage.fill": Color("#fff4e0"),
 	&"stage.chaos": Color("#6619ff"),
 	&"stage.muted": Color("#8f979c"),
+	# Dark Stage Phase 2 (game look spec section 8): the calm backing behind
+	# the portrait info strip (`calm.shade`, a soft dark shade that is never
+	# bordered) and its opaque stand-in for the contrast rules
+	# (`calm.ground`: the shade over the stage); the black glass of a pill.
+	&"calm.shade": Color(0.012, 0.012, 0.02, 0.86),
+	&"calm.ground": Color("#040406"),
+	&"glass.black": Color(0.0, 0.0, 0.0, 0.62),
 }
 
 ## High contrast mode (spec 14.6: #1a1a1a screen, black panels, white edges,
@@ -181,6 +190,9 @@ const TOKENS_HIGH_CONTRAST: Dictionary = {
 	&"stage.fill": Color("#ffffff"),
 	&"stage.chaos": Color("#6e19ff"),
 	&"stage.muted": Color("#a6a6a6"),
+	&"calm.shade": Color("#000000"),
+	&"calm.ground": Color("#000000"),
+	&"glass.black": Color("#000000"),
 }
 
 ## Colour-blind modes (spec 14.3) in which a chrome accent would look like a
@@ -258,6 +270,14 @@ const CONTRAST_PAIRS: Array = [
 	[&"action.pulse", &"surface.panel", 3.0], [&"signal", &"bg.base", 3.0],
 	[&"light.solus", &"board.bg", 3.0], [&"stage.fill", &"board.bg", 3.0],
 	[&"stage.chaos", &"board.bg", 3.0], [&"stage.muted", &"board.bg", 3.0],
+	# The strip on its calm backing and the rail (Phase 2 colours): text,
+	# the Solus lights and the unlit marks.
+	[&"text.primary", &"calm.ground", 4.5], [&"text.secondary", &"calm.ground", 4.5],
+	[&"signal", &"calm.ground", 4.5], [&"status.good", &"calm.ground", 4.5],
+	[&"light.solus", &"calm.ground", 3.0], [&"light.solus", &"surface.panel", 3.0],
+	[&"stage.muted", &"calm.ground", 3.0], [&"stage.muted", &"surface.panel", 3.0],
+	[&"line.control", &"calm.ground", 3.0], [&"focus.ring", &"calm.ground", 3.0],
+	[&"focus.ring", &"board.bg", 3.0], [&"line.control", &"board.bg", 3.0],
 ]
 
 # ----------------------------------------------------------------------------
@@ -859,6 +879,69 @@ static func draw_scanlines(canvas: CanvasItem, rect: Rect2) -> void:
 # ----------------------------------------------------------------------------
 # StyleBoxes
 # ----------------------------------------------------------------------------
+
+## Width of the calm backing's soft edge (calm_box()), px. Not scaled with
+## the font: calm_box() never fades more than its own padding, so every
+## text and part on it sits on the full shade (the shade calm.ground
+## stands for in CONTRAST_PAIRS).
+const CALM_SOFT_EDGE: float = 4.0
+
+
+## The calm backing (Dark Stage Phase 2, game look spec sections 8 and 10):
+## a CalmShadeBox, a soft dark shade (calm.shade) with no border behind a
+## group of read-only info (the portrait info strip). Its edge fades out
+## over the last CALM_SOFT_EDGE px inside the rect (never more than the
+## padding), with round corners that fade radially; nothing is drawn
+## outside the rect. High contrast: a flat calm.shade fill, no soft edge.
+## `pad_h` / `pad_v`: its content margins.
+static func calm_box(pad_h: float = 4.0, pad_v: float = 4.0) -> CalmShadeBox:
+	return calm_box_for(pad_h, pad_v, high_contrast())
+
+
+## calm_box() for a given contrast mode (tests).
+static func calm_box_for(pad_h: float, pad_v: float, hc: bool) -> CalmShadeBox:
+	var out: CalmShadeBox = CalmShadeBox.new()
+	out.shade = color_for(&"calm.shade", hc, color_blind_mode())
+	out.feather = 0.0 if hc else minf(CALM_SOFT_EDGE, minf(pad_h, pad_v))
+	out.content_margin_left = pad_h
+	out.content_margin_right = pad_h
+	out.content_margin_top = pad_v
+	out.content_margin_bottom = pad_v
+	return out
+
+
+## A black-glass pill (Dark Stage Phase 2, game look spec section 8): a
+## capsule of glass.black with a glass.highlight line along its top and a
+## line.control edge. `state`: &"normal", &"hover", &"pressed", &"focus"
+## (the focus.ring ring outside a focus.gap band, a brighter fill and a warm
+## light.solus halo). High contrast: an opaque fill, a 2 px edge and the
+## yellow ring only. Reduced motion keeps everything but the halo.
+static func pill_box(state: StringName = &"normal") -> GlassPillBox:
+	return pill_box_for(state, high_contrast(), reduced_motion())
+
+
+## pill_box() for a given contrast mode and motion setting (`still`:
+## reduced motion), in the current colour-blind mode (tests).
+static func pill_box_for(state: StringName, hc: bool, still: bool) -> GlassPillBox:
+	var mode: StringName = color_blind_mode()
+	var out: GlassPillBox = GlassPillBox.new()
+	out.fill = color_for(&"glass.black", hc, mode)
+	out.highlight = color_for(&"glass.highlight", hc, mode)
+	out.edge = color_for(&"line.control", hc, mode)
+	out.edge_width = float(BORDER_CONTROL if hc else BORDER_SUBTLE)
+	match state:
+		&"hover", &"pressed":
+			out.fill = color_for(&"surface.hover", hc, mode) if hc else Color(color_for(&"surface.hover", hc, mode), 0.8)
+		&"focus":
+			out.fill = color_for(&"surface.raised", hc, mode) if hc else Color(color_for(&"surface.hover", hc, mode), 0.9)
+			out.ring = color_for(&"focus.ring", hc, mode)
+			out.ring_width = float(BORDER_FOCUS_HIGH_CONTRAST if hc else BORDER_FOCUS)
+			out.ring_gap = float(FOCUS_GAP)
+			out.gap_color = color_for(&"focus.gap", hc, mode)
+			if not hc and not still:
+				out.halo = Color(color_for(&"light.solus", hc, mode), 0.22)
+				out.halo_width = GLOW_WIDTH * 2.0
+	return out
 
 ## A ChamferStyleBox.
 static func box(fill: Color, edge: Color, edge_width: int = BORDER_SUBTLE, cut: float = CUT_M, pad_h: float = 12.0, pad_v: float = 8.0, corners: int = ChamferStyleBox.CORNERS_ALL) -> ChamferStyleBox:

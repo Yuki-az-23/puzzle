@@ -136,9 +136,18 @@ Sketch at 390x664 (an iPhone 14's page area in Safari, both bars shown):
   `floor(min(width / cols, height / rows))`, so the width limits wide boards.
 - When room is short, things give way in this order (my call, after the
   builder check):
-  1. The info strip shrinks to two lines (level and wave) and scrolls inside
-     itself for the rest (score detail, wave preview, collector rows, combo
-     goals). Collector progress is already drawn on each collector cell.
+  1. *Superseded on 2026-11-21 (spec 15.25, amendment):* ~~The info strip
+     shrinks to two lines (level and wave) and scrolls inside itself for the
+     rest (score detail, wave preview, collector rows, combo goals).~~ At
+     font scale 1.0 the info strip shows all of itself, and the board gives
+     way instead: cells down to 44 px on levels 1-12 and 28 px on all levels
+     at 390x664 and larger phones, 24 px (`PORTRAIT_MIN_CELL`) on phones
+     smaller than 375x640. Only where the whole strip would push the cell
+     under that floor do its last lines scroll inside it (measured list in
+     the spec amendment). Its order: the level line over the wave readout
+     with the language button beside both, then a flow of the wave list, the
+     score with its star marks, the thin gauge, the combo goals and the
+     Observers' rows.
   2. The board gets narrower than the screen: cell size is
      `floor(min(width / cols, height / rows))` as today, with a portrait
      floor of 24 px.
