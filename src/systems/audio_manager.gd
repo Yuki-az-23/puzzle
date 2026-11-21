@@ -1145,10 +1145,17 @@ func _music_bus_for(layer: StringName) -> StringName:
 # ----------------------------------------------------------------------------
 
 # Creates the bus when the layout does not have it. Never touches Master.
+# It grows bus_count instead of calling the AudioServer's add_bus: on the web
+# (sample playback) Godot 4.6's add_bus() at the end puts the browser's copy
+# of the new bus one place too far left (Bus.addAt(-1) -> move(id, -1) ->
+# splice(-2)), so from then on the engine's bus N and the browser's bus N are
+# different buses: the Master unmute after the first gesture and every bus
+# volume land on the wrong bus, and the game stays silent. Setting the count
+# appends in order on both sides (Bus.setCount()).
 func _ensure_bus(bus: StringName) -> void:
 	if AudioServer.get_bus_index(bus) >= 0:
 		return
-	AudioServer.add_bus()
+	AudioServer.bus_count = AudioServer.bus_count + 1
 	var index: int = AudioServer.bus_count - 1
 	AudioServer.set_bus_name(index, bus)
 	AudioServer.set_bus_send(index, MASTER_BUS)

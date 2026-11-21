@@ -1063,3 +1063,28 @@ func test_a_music_hold_stops_the_music_from_starting_only() -> void:
 	audio.set_music_hold(true)
 	audio._process(0.016)
 	assert_true(audio.is_music_held() and audio.is_music_playing(), "a hold does not stop music that already plays")
+
+
+# On the web (sample playback) Godot 4.6's AudioServer.add_bus() at the end
+# puts the browser's copy of the bus one place too far left, so the engine's
+# bus numbers and the browser's stop matching and the game is silent (the
+# Master unmute lands on another bus). Buses are added by growing bus_count.
+func test_no_script_adds_a_bus_with_add_bus() -> void:
+	var offenders: PackedStringArray = []
+	for path: String in _scripts("res://src"):
+		if FileAccess.get_file_as_string(path).contains("AudioServer.add_bus("):
+			offenders.append(path)
+	assert_eq(offenders, PackedStringArray(), "grow AudioServer.bus_count instead of add_bus() (web sample playback)")
+
+
+func _scripts(dir_path: String) -> PackedStringArray:
+	var out: PackedStringArray = []
+	var dir: DirAccess = DirAccess.open(dir_path)
+	if dir == null:
+		return out
+	for sub: String in dir.get_directories():
+		out.append_array(_scripts(dir_path.path_join(sub)))
+	for file: String in dir.get_files():
+		if file.ends_with(".gd"):
+			out.append(dir_path.path_join(file))
+	return out
