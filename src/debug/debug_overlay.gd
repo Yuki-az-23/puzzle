@@ -380,6 +380,7 @@ func _sync_context() -> void:
 	context.events = events
 	context.save = _autoload("SaveManager")
 	context.levels = _autoload("LevelManager")
+	context.telemetry = get_tree().get_first_node_in_group(&"telemetry") if is_inside_tree() else null
 	context.session = null
 	context.board = null
 	if events == null:

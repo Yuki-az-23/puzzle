@@ -9,7 +9,8 @@ extends SceneTree
 ## screen at font scales 0.8, 1.0, 1.5 and 2.0, in normal and in high
 ## contrast (reduced motion on, so every picture is still):
 ##   the creator splash, title, the title with the play data question
-##   (title_consent, spec 15.21), level select, settings (each of its six
+##   (title_consent, spec 15.21; its age card title_age and terms card
+##   title_terms, spec 15.28), level select, settings (each of its six
 ##   tabs), a board level (planning, --level, default 25), the result
 ##   screen of three attempts
 ##   (each with an analysis: a failure, a win below 3 stars and a 3-star win;
@@ -27,7 +28,9 @@ extends SceneTree
 ## Vertical scrolling is allowed only in the regions spec section 4 / 5.4
 ## names (SCROLL_OK; the result's outcome column only above font scale 1.0;
 ## upright, above font scale 1.0, also the splash and title pages and the
-## play data question's text, SCROLL_OK_PORTRAIT_LARGE);
+## play data question's text, SCROLL_OK_PORTRAIT_LARGE; the play data
+## cards' text where card_may_scroll() says so, SCROLL_OK_CARD, spec 15.28
+## 4.4);
 ## every other region must be short by 0.
 ##
 ## With a rendering display (not --headless) it also saves one PNG per state
@@ -109,6 +112,33 @@ const SCROLL_OK_PORTRAIT_LARGE: Dictionary = {
 	&"splash": ["Scroll"],
 	&"title": ["Scroll", "Body"],
 }
+## The play data cards (spec 15.28, 4.4), beyond the rules above. Each
+## allowance is as narrow as the card's header says (play_data_consent.gd,
+## FIT), so a change that makes a card scroll where it fitted is reported:
+##   title_age      never: the question has no body text.
+##   title_terms    "Body" at every size and scale: the card carries the whole
+##                  Detailed description (the full words, not a summary).
+##   title_consent  "Body" upright at every scale (the three stacked buttons
+##                  leave the text too little room at 360x560 in the longer
+##                  languages), and on a compact landscape window (960x540)
+##                  above font scale 1.0, where the privacy link line no
+##                  longer fits. At 1280x720 it must fit at every scale.
+## A scrolling Body is a focus stop with keyboard scrolling, the whole text
+## is in the card's announcement, and the title and the buttons stay on
+## screen (the page, parent and text rows still measure them).
+const SCROLL_OK_CARD: Array[String] = ["Body"]
+const CARD_SHOTS: Array[String] = ["title_consent", "title_age", "title_terms"]
+
+
+## True when the play data card of `shot` may scroll its Body in `view` at
+## font scale `scale` (see SCROLL_OK_CARD).
+static func card_may_scroll(shot: String, view: Vector2, scale: float, portrait: bool) -> bool:
+	match shot:
+		"title_terms":
+			return true
+		"title_consent":
+			return portrait or (UiStyle.is_compact(view) and scale > 1.0 + 0.01)
+	return false
 
 
 var _events: Node = null
@@ -288,7 +318,7 @@ func _run() -> void:
 		if not _only_matched.has(part):
 			unmatched.append(part)
 	if not unmatched.is_empty():
-		print("FAIL  --only %s matched no shot (names: splash, title, title_consent, level_select, settings_<tab>, game_level_NN, result_<fail|win|win3>_<summary|mistakes>, tutorial_level_NN_step_N)" % ",".join(unmatched))
+		print("FAIL  --only %s matched no shot (names: splash, title, title_consent, title_age, title_terms, level_select, settings_<tab>, game_level_NN, result_<fail|win|win3>_<summary|mistakes>, tutorial_level_NN_step_N)" % ",".join(unmatched))
 		quit(253)
 		return
 	quit(mini(_short, 250))
@@ -367,6 +397,18 @@ func _visit_all() -> void:
 		await _shoot("title_consent", &"title")
 		if dialog != null and is_instance_valid(dialog):
 			dialog.queue_free()
+			await _frames(1)
+	# The age card and the terms card (spec 15.28, 4.4).
+	for card: Array in [["title_age", &"age"], ["title_terms", &"terms"]]:
+		if not _wanted(card[0]):
+			continue
+		await _navigate(&"title")
+		var card_title: Control = _screen()
+		var card_dialog: Control = card_title.call(&"show_consent", card[1]) as Control if card_title != null and card_title.has_method(&"show_consent") else null
+		await _frames(3)
+		await _shoot(card[0], &"title")
+		if card_dialog != null and is_instance_valid(card_dialog):
+			card_dialog.queue_free()
 			await _frames(1)
 	if _wanted("level_select"):
 		await _navigate(&"level_select")
@@ -544,6 +586,8 @@ func _shoot(shot: String, kind: StringName) -> void:
 	_note_match(shot)
 	_states += 1
 	var allowed: PackedStringArray = PackedStringArray(SCROLL_OK.get(kind, []))
+	if card_may_scroll(shot, root.get_visible_rect().size, _scale, UiStyle.portrait_form()):
+		allowed.append_array(PackedStringArray(SCROLL_OK_CARD))
 	if _scale > 1.0 + 0.01:
 		allowed.append_array(PackedStringArray(SCROLL_OK_LARGE.get(kind, [])))
 		if UiStyle.portrait_form():

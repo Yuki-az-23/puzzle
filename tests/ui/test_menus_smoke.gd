@@ -44,7 +44,10 @@ extends SceneTree
 ## scrolls it takes the focus with a focus ring, before the buttons (Up and
 ## Shift+Tab from the first button, Tab and Down at its end back to it),
 ## and Down, Page Down, End, Home and Up scroll it (real key events at
-## 360x560 font 2.0); a body that fits takes no focus. A flip from
+## 360x560 font 2.0); a body that fits takes no focus. The age card and the
+## terms card (spec 15.28, 4.4) pass the same checks with their own buttons
+## (the terms card's body, the whole Detailed text, scrolls at font 2.0).
+## A flip from
 ## landscape reopens the title with the focus on Play (focus_default()),
 ## and on the question's first button while the question is open.
 ## Level select upright (spec 15.25): at the same four sizes (font 1.0, and
@@ -518,6 +521,8 @@ func _test_title_portrait() -> void:
 				if not hc and scale != 0.8:
 					await _check_note_portrait(where, view, scale)
 				await _check_consent_portrait(where, view, scale, frame == Vector2i(360, 560) and scale == 2.0)
+				for mode: StringName in [&"age", &"terms"]:
+					await _check_card_portrait(where, view, mode, mode == &"terms" and scale == 2.0)
 	# The question in every other language at font scale 2.0: a longer
 	# translation leaves the body less room, and the panel still keeps the
 	# window - 32 width (spec 15.25) and stays inside the window.
@@ -706,14 +711,57 @@ func _check_consent_portrait(where: String, view: Rect2, _scale: float, must_scr
 	await _frames(2)
 
 
+## The age card or the terms card (spec 15.28, 4.4) upright: at most the
+## window - 32 wide and inside it, the title and the buttons on screen and
+## 44 px tall, Body a focus stop exactly when it scrolls (`must_scroll`:
+## the terms card at font scale 2.0, the whole Detailed text) and then
+## driven by keys. The card is closed by its cancel(), which stores nothing
+## but the age "No" / terms seen in the scratch settings; they are put back.
+func _check_card_portrait(where: String, view: Rect2, mode: StringName, must_scroll: bool) -> void:
+	var at: String = "%s %s card" % [where, mode]
+	var screen: Control = _screen() as Control
+	var dialog: Control = screen.call(&"show_consent", mode) as Control
+	await _frames(3)
+	var panel: Control = dialog.find_child("ConsentPanel", true, false) as Control
+	var body: ScrollContainer = dialog.find_child("Body", true, false) as ScrollContainer
+	var rect: Rect2 = panel.get_global_rect()
+	_check(rect.size.x <= view.size.x - 32.0 + 0.5 and view.grow(0.5).encloses(rect), "%s: at most the window - 32 wide and inside it (%s)" % [at, str(rect)])
+	var off: PackedStringArray = PackedStringArray()
+	var parts: Array = [dialog.find_child("ConsentTitle", true, false)]
+	parts.append_array(dialog.get(&"buttons"))
+	for part: Control in parts:
+		if not view.grow(0.5).encloses(part.get_global_rect()) or not rect.grow(0.5).encloses(part.get_global_rect()):
+			off.append(part.name)
+		elif part is Button and part.size.y < UiStyle.SIZE_TARGET - 0.5:
+			off.append("%s %.0f tall" % [part.name, part.size.y])
+	_check(off.is_empty(), "%s: the title and the buttons are on screen %s" % [at, str(off)])
+	var overflows: bool = false
+	if body.visible:
+		var text: Control = body.get_child(0) as Control
+		overflows = text.get_combined_minimum_size().y > body.size.y + 0.5
+		_check(text.get_combined_minimum_size().x <= body.size.x + 0.5, "%s: the body never scrolls sideways" % at)
+	if must_scroll:
+		_check(overflows, "%s: the body scrolls" % at)
+	_check((body.focus_mode != Control.FOCUS_NONE) == overflows, "%s: Body takes the focus exactly when it scrolls" % at)
+	if overflows:
+		await _check_body_keys(at, dialog, body)
+	dialog.call(&"cancel")
+	await _frames(2)
+	_settings.set(&"play_data_age_ok", -1)
+	_settings.set(&"play_data_terms_seen", 0)
+
+
 ## A Body that scrolls, by keyboard: reached before the first button,
 ## scrolled by keys, left at its ends.
 func _check_body_keys(where: String, dialog: Control, body: ScrollContainer) -> void:
-	var first: Button = dialog.find_child("CountsOnlyButton", true, false) as Button
-	var last: Button = dialog.find_child("ShareDetailedButton", true, false) as Button
+	var buttons: Array = dialog.get(&"buttons")
+	var first: Button = buttons[0] as Button
+	var last: Button = buttons[buttons.size() - 1] as Button
 	var bar: VScrollBar = body.get_v_scroll_bar()
 	var end: int = int(bar.max_value - bar.page)
-	_check(first.has_focus(), "%s: the focus starts on Level counts only" % where)
+	# Every card starts on its first button, the one that shares the least
+	# (Level counts only; Keep what I share now on the terms card).
+	_check(first.has_focus() and first.name in [&"CountsOnlyButton", &"KeepButton"], "%s: the focus starts on the first button, the least data (%s)" % [where, first.name])
 	_key(KEY_TAB, true)
 	await _frames(1)
 	_check(body.has_focus(), "%s: Shift+Tab from the first button reaches Body" % where)

@@ -45,8 +45,10 @@ extends SceneTree
 ##     Up/Down around the question, Escape closes it, one question open at a
 ##     time), sends DELETE /api/testers/<id>, reports the answer, says that
 ##     sharing goes on and moves focus to the Share option, and gives a new
-##     tester id; Reset progress gives a new tester id too, and a delete after
-##     it still sends DELETE for the id used before the reset
+##     tester id; an attempt goes under the new id once the age question is
+##     answered "Yes" (spec 15.28, 4.4); Reset progress gives a new tester id
+##     too, and a delete after it still sends DELETE for the id used before
+##     the reset
 ##   - opening the screen again shows the tab selected last
 ##   - portrait (spec 15.25) at 390x664 and 360x560, font scale 1.0 and 2.0,
 ##     both contrast modes, English and Hebrew: a flip keeps the tab and puts
@@ -600,11 +602,58 @@ func _test_play_data() -> void:
 		labels.append(option.get_item_text(item))
 	_check(labels == ["Off", "Level counts only", "Results only", "Detailed"], "the Share labels are in order (%s)" % str(labels))
 	var levels: Array[StringName] = [&"off", &"counts", &"anonymous", &"detailed"]
-	for item: int in 4:
+	var help_label: Label = (_find("SharePlayDataRow") as Node).find_child("RowHelp", true, false) as Label if _find("SharePlayDataRow") != null else null
+	_check(help_label != null and help_label.text.ends_with("Full details: equilibrium.solorpunk.com/#privacy"), "the Share help ends with the privacy link")
+	for item: int in 2:
 		option.select(item)
 		option.emit_signal(&"item_selected", item)
 		await _frames(2)
 		_check(_settings.get(&"share_play_data") == levels[item], "item %d stores %s" % [item, str(levels[item])])
+	# Spec 15.28, 4.4: Results only and Detailed ask "Are you 16 or older?" first.
+	option.select(3)
+	option.emit_signal(&"item_selected", 3)
+	await _frames(2)
+	_check(bool(_screen().call(&"is_age_confirmation_open")) and _focus_name() == "AgeNoButton",
+		"Detailed with no age answer asks the age, focus on No (%s)" % _focus_name())
+	_check((_find("AgeConfirmLabel") as Label).text == "Are you 16 or older?", "the question is Are you 16 or older?")
+	_check(_settings.get(&"share_play_data") == &"counts" and int(_settings.get(&"play_data_age_ok")) == -1, "nothing is stored while it asks")
+	# Spec 15.28, 4.4: Escape is "No", here as on the title's card.
+	await _tap(&"ui_cancel")
+	await _frames(2)
+	_check(not bool(_screen().call(&"is_age_confirmation_open")) and int(_settings.get(&"play_data_age_ok")) == 0, "Escape is No: it closes the question and the answer is stored")
+	_check(_tab() == &"progress", "and the screen stays on Progress")
+	option = _find("SharePlayDataOption") as OptionButton
+	_check(option.selected == 1 and _settings.get(&"share_play_data") == &"counts", "No puts the option back to Level counts only (%d)" % option.selected)
+	_check(option.get_item_tooltip(2) == "For players aged 16 and over" and option.get_item_tooltip(3) == "For players aged 16 and over"
+		and option.accessibility_description.contains("Results only and Detailed are for players aged 16 and over."), "after a No the two say they are for players aged 16 and over")
+	# A touch player has no tooltip: the row's help says it on screen.
+	help_label = (_find("SharePlayDataRow") as Node).find_child("RowHelp", true, false) as Label
+	_check(help_label != null and help_label.is_visible_in_tree() and help_label.text.contains("Results only and Detailed are for players aged 16 and over.")
+		and help_label.text.ends_with("Full details: equilibrium.solorpunk.com/#privacy"), "and the row's visible help says so, before the privacy link")
+	_check(_focus_name() == "SharePlayDataOption", "the focus is back on the option (%s)" % _focus_name())
+	# The answer can be given again: picking one of the two asks once more.
+	option.select(2)
+	option.emit_signal(&"item_selected", 2)
+	await _frames(2)
+	_check(bool(_screen().call(&"is_age_confirmation_open")), "after a No, Results only asks the age again")
+	(_find("AgeNoButton") as Button).emit_signal(&"pressed")
+	await _frames(2)
+	_check(not bool(_screen().call(&"is_age_confirmation_open")) and _settings.get(&"share_play_data") == &"counts"
+		and int(_settings.get(&"play_data_age_ok")) == 0, "No again changes nothing")
+	option.select(2)
+	option.emit_signal(&"item_selected", 2)
+	await _frames(2)
+	(_find("AgeYesButton") as Button).emit_signal(&"pressed")
+	await _frames(2)
+	_check(int(_settings.get(&"play_data_age_ok")) == 1 and _settings.get(&"share_play_data") == &"anonymous", "item 2 after Yes stores anonymous")
+	option = _find("SharePlayDataOption") as OptionButton
+	help_label = (_find("SharePlayDataRow") as Node).find_child("RowHelp", true, false) as Label
+	_check(option.get_item_tooltip(2) != "For players aged 16 and over" and not help_label.text.contains("aged 16 and over"), "after a Yes the note is gone")
+	option.select(3)
+	option.emit_signal(&"item_selected", 3)
+	await _frames(2)
+	_check(not bool(_screen().call(&"is_age_confirmation_open")) and _settings.get(&"share_play_data") == &"detailed"
+		and int(_settings.get(&"play_data_terms")) == 2, "item 3 stores detailed with the terms 2, with no second question")
 	for item: int in [3, 1, 2, 0]:
 		_settings.call(&"set_share_play_data", levels[item])
 		await _open_settings()
@@ -647,6 +696,37 @@ func _test_play_data() -> void:
 	await _frames(2)
 	help = (_find("DeletePlayDataRow") as Node).find_child("RowHelp", true, false) as Label
 	_check(not help.text.contains("Only the web version"), "on the web the delete row explains what it deletes")
+	_check(help.text.contains("cannot be taken out"), "and that the published totals keep what was added")
+	# A Detailed kept under the earlier terms says so in the Share help (set
+	# directly, as a file from before would hold it).
+	_settings.set(&"share_play_data", &"detailed")
+	_settings.set(&"play_data_terms", 1)
+	await _open_settings()
+	_screen().call(&"select_tab", &"progress")
+	await _frames(2)
+	var share_help: Label = (_find("SharePlayDataRow") as Node).find_child("RowHelp", true, false) as Label
+	_check(share_help.text.contains("You kept the earlier Detailed. Pick Detailed again to add the new data.")
+		and share_help.text.ends_with("Full details: equilibrium.solorpunk.com/#privacy"), "a Detailed under terms 1 is told how to add the new data")
+	# ... and doing so works: Detailed picked again through the list itself
+	# (the popup's index_pressed, as a click or Enter does; an OptionButton
+	# without allow_reselect emits nothing for the item already chosen).
+	option = _find("SharePlayDataOption") as OptionButton
+	_check(option.selected == 3, "Detailed is the item shown (%d)" % option.selected)
+	option.get_popup().emit_signal(&"index_pressed", 3)
+	await _frames(2)
+	share_help = (_find("SharePlayDataRow") as Node).find_child("RowHelp", true, false) as Label
+	_check(_settings.get(&"share_play_data") == &"detailed" and int(_settings.get(&"play_data_terms")) == 2
+		and int(_settings.get(&"play_data_terms_seen")) == 2, "picking Detailed again stores the terms 2 (%d)" % int(_settings.get(&"play_data_terms")))
+	_check(not share_help.text.contains("You kept the earlier Detailed"), "and the help no longer says the earlier Detailed is kept")
+	_check((_find("StatusLabel") as Label).text.begins_with("Share play data: Detailed."), "the choice is reported (%s)" % (_find("StatusLabel") as Label).text)
+	_settings.set(&"share_play_data", &"anonymous")
+	_settings.set(&"play_data_terms", 2)
+	await _open_settings()
+	_screen().call(&"select_tab", &"progress")
+	await _frames(2)
+	share_help = (_find("SharePlayDataRow") as Node).find_child("RowHelp", true, false) as Label
+	_check(not share_help.text.contains("You kept the earlier Detailed"), "under terms 2 it does not")
+	help = (_find("DeletePlayDataRow") as Node).find_child("RowHelp", true, false) as Label
 	delete = _find("DeletePlayDataButton") as Button
 	_check(not delete.disabled, "on the web the delete button works")
 	(_find("ResetButton") as Button).emit_signal(&"pressed")
@@ -678,7 +758,10 @@ func _test_play_data() -> void:
 	_check(_focus_name() == "SharePlayDataOption", "the focus moves to the Share option (%s)" % _focus_name())
 	var new_id: String = _settings.call(&"get_tester_id")
 	_check(new_id != old_id, "a new tester id after the delete")
-	# Something goes out under the new id, then Reset progress renews it.
+	# Something goes out under the new id (after a "Yes" to the age question:
+	# nothing goes out under a number before it), then Reset progress renews it.
+	_settings.call(&"set_play_data_age_ok", true)
+	_check(recorder.requests.size() == 1, "the answer alone sends nothing here (%s)" % str(recorder.requests))
 	telemetry.record({"level_number": 3, "outcome": &"win", "stars": 2, "score": 300,
 		"turns_played": 1, "turns_total": 1, "entropy_enabled": false,
 		"timing": {"total": 12.0, "plan_total": 10.0, "replay_total": 2.0},
@@ -701,9 +784,58 @@ func _test_play_data() -> void:
 	for request: Array in recorder.requests.slice(2):
 		recorder.on_done.call(int(request[0]), 204)
 	await _frames(2)
+	# A "No" to the age question from a player who shares (a level stored
+	# before the question existed): the delete cannot reach the server, and
+	# the screen says so and that it is tried again.
+	_settings.set(&"share_play_data", &"anonymous")
+	_settings.set(&"play_data_age_ok", -1)
+	await _open_settings()
+	_screen().call(&"select_tab", &"progress")
+	await _frames(2)
+	option = _find("SharePlayDataOption") as OptionButton
+	option.select(3)
+	option.emit_signal(&"item_selected", 3)
+	await _frames(2)
+	var before_no: int = recorder.requests.size()
+	(_find("AgeNoButton") as Button).emit_signal(&"pressed")
+	await _frames(2)
+	status = (_find("StatusLabel") as Label).text
+	_check(_settings.get(&"share_play_data") == &"counts" and status == "Share play data: Level counts only. What this browser sent before is being deleted.",
+		"a No from a sharing player moves to Level counts only and says the data is being deleted (%s)" % status)
+	var owed: Array = recorder.requests.slice(before_no)
+	_check(not owed.is_empty() and owed.all(func(request: Array) -> bool: return request[1] == "DELETE"), "it asks the server to delete (%s)" % str(owed))
+	for request: Array in owed:
+		recorder.on_done.call(int(request[0]), 0)
+	await _frames(2)
+	status = (_find("StatusLabel") as Label).text
+	_check(status == "Could not reach the test server. The delete is tried again the next time you play.",
+		"a delete that could not reach the server is reported, with what happens next (%s)" % status)
+	_check(telemetry.deletes_pending().size() == owed.size(), "and it is still owed")
+	var again_from: int = recorder.requests.size()
+	telemetry.retry_deletes()
+	for request: Array in recorder.requests.slice(again_from):
+		recorder.on_done.call(int(request[0]), 204)
+	_check(telemetry.deletes_pending().is_empty(), "until the server confirms")
+	# A later manual delete reports once, with its own text.
+	_settings.call(&"set_play_data_age_ok", true)
+	await _open_settings()
+	_screen().call(&"select_tab", &"progress")
+	await _frames(2)
+	again_from = recorder.requests.size()
+	(_find("DeletePlayDataButton") as Button).emit_signal(&"pressed")
+	await _frames(2)
+	(_find("ConfirmDeleteButton") as Button).emit_signal(&"pressed")
+	await _frames(2)
+	for request: Array in recorder.requests.slice(again_from):
+		recorder.on_done.call(int(request[0]), 204)
+	await _frames(2)
+	status = (_find("StatusLabel") as Label).text
+	_check(status.begins_with("Your play data was deleted"), "a manual delete after it reports its own result (%s)" % status)
 	PlayTelemetry.web_override = -1
 	_settings.call(&"set_share_play_data", &"off")
 	_settings.call(&"set_play_data_asked", false)
+	# The age answer back to unknown, as on a new file (no setter goes there).
+	_settings.set(&"play_data_age_ok", -1)
 	if FileAccess.file_exists(telemetry.queue_path):
 		DirAccess.remove_absolute(telemetry.queue_path)
 	await _open_settings()

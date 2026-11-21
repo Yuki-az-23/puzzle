@@ -17,9 +17,11 @@ extends SceneTree
 ## that a translation would never reach.
 ##
 ## States (names for --only; a state runs when its name contains one of the
-## --only texts): splash, title, title_consent, level_select,
+## --only texts): splash, title, title_consent, title_age, title_terms,
+## level_select,
 ## settings_<display|motion|sound|screen_reader|controls|progress>,
-## settings_progress_reset_confirm, settings_progress_delete_confirm (only
+## settings_progress_reset_confirm, settings_progress_age_confirm,
+## settings_progress_delete_confirm (only
 ## where the button is shown), game_missing_level (the "Level not available"
 ## panel), and for each of BOARD_LEVELS (1, 7, 8, 13, 21):
 ## game_level_NN_tutorial_step_K (every step, for TUTORIAL_LEVELS 1, 7, 21),
@@ -435,11 +437,24 @@ func _visit_menus() -> void:
 		if dialog is Node and is_instance_valid(dialog):
 			(dialog as Node).queue_free()
 			await _frames(1)
+	# The age card and the terms card (spec 15.28, 4.4).
+	for card: Array in [["title_age", &"age"], ["title_terms", &"terms"]]:
+		if not _wanted(card[0]):
+			continue
+		await _navigate(&"title")
+		_begin(card[0])
+		var card_title: Control = _screen()
+		var card_dialog: Variant = card_title.call(&"show_consent", card[1]) if card_title != null and card_title.has_method(&"show_consent") else null
+		await _frames(3)
+		_scan()
+		if card_dialog is Node and is_instance_valid(card_dialog):
+			(card_dialog as Node).queue_free()
+			await _frames(1)
 	if _wanted("level_select"):
 		_begin("level_select")
 		await _navigate(&"level_select")
 		_scan()
-	var settings_states: PackedStringArray = PackedStringArray(["settings_progress_reset_confirm", "settings_progress_delete_confirm"])
+	var settings_states: PackedStringArray = PackedStringArray(["settings_progress_reset_confirm", "settings_progress_delete_confirm", "settings_progress_age_confirm"])
 	for tab: StringName in SETTINGS_TABS:
 		settings_states.append("settings_%s" % tab)
 	if _any_wanted(settings_states):
@@ -468,6 +483,18 @@ func _visit_menus() -> void:
 			button.pressed.emit()
 			await _frames(3)
 			_scan()
+		# The age question under the Share row (spec 15.28, 4.4): Detailed
+		# picked while the 16-and-over answer is unknown.
+		if _wanted("settings_progress_age_confirm"):
+			await _navigate(&"settings", {"return_to": &"title", "return_params": {}})
+			_screen().call(&"select_tab", &"progress")
+			await _frames(2)
+			var option: OptionButton = _screen().find_child("SharePlayDataOption", true, false) as OptionButton
+			if option != null:
+				_begin("settings_progress_age_confirm")
+				option.item_selected.emit(3)
+				await _frames(3)
+				_scan()
 		# Leave without answering the question.
 		await _navigate(&"title")
 	if _wanted("game_missing_level"):

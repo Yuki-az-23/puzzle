@@ -236,6 +236,150 @@ describe("/api proxy", () => {
   });
 });
 
+describe("/api/public: the public totals, cached at the edge", () => {
+  const DAY = "public, max-age=86400";
+
+  function totalsUpstream() {
+    upstream = async (url) =>
+      url.includes("/public/")
+        ? new Response("month,level\r\n2027-02,3\r\n", {
+            status: 200,
+            headers: { "Content-Type": "text/csv; charset=utf-8", "Cache-Control": DAY, "Set-Cookie": "session=1" },
+          })
+        : new Response(JSON.stringify({ ok: true }), {
+            status: 200,
+            headers: { "Content-Type": "application/json", "Cache-Control": DAY },
+          });
+  }
+
+  /** A stand-in for caches.default, backed by a Map keyed by URL. */
+  function stubCaches() {
+    const stored = new Map<string, Response>();
+    const keyOf = (key: Request | string) => (typeof key === "string" ? key : key.url);
+    const cache = {
+      match: vi.fn(async (key: Request | string) => stored.get(keyOf(key))?.clone()),
+      put: vi.fn(async (key: Request | string, res: Response) => {
+        stored.set(keyOf(key), res);
+      }),
+    };
+    vi.stubGlobal("caches", { default: cache });
+    return { stored, cache };
+  }
+
+  function withCtx() {
+    const pending: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (p: Promise<unknown>) => void pending.push(p) } as unknown as ExecutionContext;
+    const get = (path: string, init: RequestInit = {}) => worker.fetch(new Request(ORIGIN + path, init), makeEnv().env, ctx);
+    return { pending, get };
+  }
+
+  it("asks the upstream once for two requests and keeps the day of cache", async () => {
+    totalsUpstream();
+    const { stored, cache } = stubCaches();
+    const { pending, get } = withCtx();
+
+    const first = await get("/api/public/totals.csv");
+    expect(first.status).toBe(200);
+    expect(first.headers.get("cache-control")).toBe(DAY);
+    expect(await first.text()).toBe("month,level\r\n2027-02,3\r\n");
+    expect(pending).toHaveLength(1);
+    await Promise.all(pending);
+    expect(stored.size).toBe(1);
+
+    const second = await get("/api/public/totals.csv");
+    expect(second.status).toBe(200);
+    expect(second.headers.get("cache-control")).toBe(DAY);
+    expect(second.headers.get("content-type")).toBe("text/csv; charset=utf-8");
+    expect(await second.text()).toBe("month,level\r\n2027-02,3\r\n");
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe("https://api.internal.example/public/totals.csv");
+    expect(new Headers(calls[0].init.headers).get("x-edge-secret")).toBe("edge-secret-value");
+    // Both answers carry the API policy, and nothing of the upstream's cookies.
+    for (const res of [first, second]) {
+      expect(res.headers.get("content-security-policy")).toBe(CSP_API);
+      expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(res.headers.get("set-cookie")).toBeNull();
+    }
+    expect([...stored.values()][0].headers.get("set-cookie")).toBeNull();
+    expect(cache.put).toHaveBeenCalledTimes(1);
+  });
+
+  it("stores one copy whatever the query says", async () => {
+    totalsUpstream();
+    const { stored } = stubCaches();
+    const { pending, get } = withCtx();
+    await get("/api/public/totals.csv?x=1");
+    await Promise.all(pending);
+    await get("/api/public/totals.csv?x=2");
+    await get("/api//public/totals.csv");
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe("https://api.internal.example/public/totals.csv");
+    expect(stored.size).toBe(1);
+  });
+
+  it("is a plain proxy where there is no cache and no waitUntil", async () => {
+    totalsUpstream();
+    for (let i = 0; i < 2; i++) {
+      const res = await call("/api/public/totals.csv");
+      expect(res.status).toBe(200);
+      expect(res.headers.get("cache-control")).toBe(DAY);
+      expect(await res.text()).toBe("month,level\r\n2027-02,3\r\n");
+    }
+    expect(calls).toHaveLength(2);
+  });
+
+  it("awaits the store where there is a cache but no waitUntil", async () => {
+    totalsUpstream();
+    const { stored } = stubCaches();
+    expect((await call("/api/public/totals.json")).headers.get("cache-control")).toBe(DAY);
+    expect(stored.size).toBe(1);
+    expect((await call("/api/public/totals.json")).status).toBe(200);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("still answers when the cache fails", async () => {
+    totalsUpstream();
+    const failing = { match: vi.fn(async () => { throw new Error("cache down"); }), put: vi.fn(async () => { throw new Error("cache down"); }) };
+    vi.stubGlobal("caches", { default: failing });
+    const { pending, get } = withCtx();
+    const res = await get("/api/public/totals.csv");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe(DAY);
+    await expect(Promise.all(pending)).resolves.toBeDefined();
+  });
+
+  it("never stores a refusal or an error, and never caches them", async () => {
+    const { stored } = stubCaches();
+    const { pending, get } = withCtx();
+    for (const status of [403, 404, 429, 500]) {
+      upstream = async () => new Response(JSON.stringify({ error: "no" }), { status, headers: { "Cache-Control": DAY } });
+      const res = await get("/api/public/totals.csv");
+      expect(res.status).toBe(status);
+      expect(res.headers.get("cache-control")).toBe("no-store");
+    }
+    // A 200 that does not say it may be cached is not stored either.
+    upstream = async () => new Response("x", { status: 200 });
+    expect((await get("/api/public/totals.csv")).headers.get("cache-control")).toBe("no-store");
+    await Promise.all(pending);
+    expect(stored.size).toBe(0);
+  });
+
+  it("caches only GET under /public/: every other /api answer stays no-store", async () => {
+    totalsUpstream();
+    const { stored, cache } = stubCaches();
+    const { pending, get } = withCtx();
+    expect((await get("/api/health")).headers.get("cache-control")).toBe("no-store");
+    expect((await get("/api/publicity")).headers.get("cache-control")).toBe("no-store");
+    expect((await get("/api/events/public/x")).headers.get("cache-control")).toBe("no-store");
+    const post = await get("/api/public/totals.csv", { method: "POST", body: "{}" });
+    expect(post.headers.get("cache-control")).toBe("no-store");
+    await Promise.all(pending);
+    expect(stored.size).toBe(0);
+    expect(cache.match).not.toHaveBeenCalled();
+    expect(calls).toHaveLength(4);
+  });
+});
+
 describe("static files", () => {
   it("serves assets through the binding with security headers", async () => {
     const { env, assetCalls } = makeEnv();

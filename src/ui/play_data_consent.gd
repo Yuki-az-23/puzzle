@@ -1,52 +1,113 @@
 extends Control
-## The play data question (spec 15.21): "Help test <game>?" over the title
-## screen, asked once on the web version, in the Synth Console look.
+## The play data questions (spec 15.21, 15.28 4.4) over the title screen,
+## asked on the web version, in the Synth Console look. One card asks one of
+## three questions (`mode`, one of the MODE_ constants):
 ##
 ##     const PlayDataConsent := preload("res://src/ui/play_data_consent.gd")
 ##     if PlayDataConsent.should_ask(): add_child(PlayDataConsent.new())
 ##
 ## A full-window overlay ("PlayDataConsent"): a scrim in the bg.base token
-## that takes every pointer event, and a centred PANEL_CHAMFER panel with the
-## question, a short plain text on what each answer sends, and three buttons
-## of the same kind and weight in one wrapping row, from least to most data:
-##   "CountsOnlyButton"     "Level counts only"    -> share_play_data counts
-##   "ShareResultsButton"   "Share results only"   -> anonymous
-##   "ShareDetailedButton"  "Share detailed play"  -> detailed
-## None is styled as the main one. Focus starts on "Level counts only", the
-## least data, so a key pressed by habit right after the dialog opens never
-## opts in to more. "Off" is not on the card; it is a choice in Settings.
-## Tab, Shift+Tab and the arrows stay among the three (the screen under it is
-## out of reach; the title screen also disables its menu meanwhile).
+## that takes every pointer event, and a centred PANEL_CHAMFER panel with a
+## title ("ConsentTitle"), the texts in a ScrollContainer "Body" (a column
+## "BodyText" of "ConsentBody", "ConsentDetail" and the last line
+## "ConsentLink", LINK_TEXT, each shown where the question has it) and its
+## buttons of the same kind and weight in one wrapping row ("Choices").
+## None is styled as the main one.
+##
+##   MODE_CHOICES "Help test <game>?", BODY, LINK_TEXT; from least to most data:
+##     "CountsOnlyButton"     "Level counts only"    -> share_play_data counts
+##     "ShareResultsButton"   "Share results only"   -> anonymous
+##     "ShareDetailedButton"  "Share detailed play"  -> detailed
+##     Focus starts on "Level counts only", the least data, so a key pressed
+##     by habit right after the dialog opens never opts in to more. "Off" is
+##     not on the card; it is a choice in Settings. Escape is "Level counts
+##     only". Results only or Detailed while the 16-and-over answer is not
+##     "Yes" turns the same card into the age question (below) and remembers
+##     the choice: "Yes" stores the age and then that choice; "No" stores the
+##     age and brings the three buttons back with the two disabled, focus on
+##     "Level counts only". The reason is then a line of the card,
+##     "ConsentDetail" (AGE_ONLY_NOTE: a touch player has no tooltip), and in
+##     the announcement, which names the one choice left; each disabled
+##     button has the tooltip AGE_ONLY, and its description is AGE_ONLY and
+##     then what that level would send. With a stored "No" the card opens
+##     that way.
+##   MODE_AGE     AGE_QUESTION, no body; "AgeNoButton" "No" and
+##     "AgeYesButton" "Yes"; focus on "No", Escape is "No" (answer_age()).
+##     Asked of a player already at Results only or Detailed with no answer
+##     (mode_to_ask()). "No" moves the player to Level counts only
+##     (SettingsManager), PlayTelemetry deletes what this browser sent (the
+##     "Delete my play data" path), and the card says both ("Play data:
+##     Level counts only." then AGE_NO_DELETES). When that delete cannot
+##     reach the server, AGE_DELETE_FAILED is said instead of AGE_NO_DELETES
+##     (the request could not even start) or by the title screen when the
+##     answer comes (title_screen.gd; the card is gone by then).
+##     PlayTelemetry sends that delete again by itself.
+##   MODE_TERMS   TERMS_TITLE, the body TERMS_BODY, then the whole Detailed
+##     description (CHOICE_DESCRIPTIONS[2]) and LINK_TEXT; "KeepButton"
+##     TERMS_KEEP (terms stay; focus here, Escape chooses it) and
+##     "ShareNewButton" TERMS_SHARE (terms 2). Both store terms_seen 2, so it
+##     is not asked again (answer_terms()).
+## On every card the first button is the one that shares the least, and it
+## has the focus; the announcements name the buttons in that order.
+## Every answer of the three choices stores play_data_terms and
+## play_data_terms_seen = PlayReport.TERMS_VERSION before the level (so the
+## sender knows the terms when the level changes) and play_data_asked; this
+## card and Settings, Progress are the only places that store terms 2.
 ## The texts say what each level sends, field by field as play_report.gd
 ## sends them and the server stores them: level counts carry no number at
-## all (level, outcome, stars, first win, game version, day; one added to a
-## shared tally); results only carries no name (a random tester number) and
-## is never linked; only detailed play is linked
-## to a landing page sign-up made in this browser, when there is one
-## (PlayTelemetry.try_link(); results sent earlier stay under an unlinked
-## id). answer(choice) is what a button does; Escape / back
-## (cancel()) is "Level counts only". Every answer sets play_data_asked, so the
-## question never comes back; the setting stays in Settings, Progress.
-## The dialog announces itself (Shell.announce) and each button has an
-## accessibility name and description. It emits `answered(choice)` and
-## frees itself. Every text goes through I18n (spec 15.22); the game's title
-## inside the question (title_text()) stays as it is.
+## all; results only carries no name (a random tester number) and is never
+## linked; only detailed play is linked to a landing page sign-up made in
+## this browser, when there is one (PlayTelemetry.try_link()).
+## answer(choice), answer_age(ok) and answer_terms(share_new) are what the
+## buttons do; Escape / back is cancel() (the least: see above).
+## Each question announces itself (Shell.announce) and each button has an
+## accessibility name and description. A card emits `answered(choice)` once
+## (the level stored after it) and frees itself; the title then asks
+## mode_to_ask() again and opens the next card (age first, then terms).
+## Every text goes through I18n (spec 15.22); the game's title inside the
+## question (title_text()) stays as it is.
 ##
-## should_ask(): PlayTelemetry.is_web() (the web version, or
-## PlayTelemetry.web_override = 1 in a test) and play_data_asked is false.
+## `mode` is read when the card enters the tree: MODE_NONE (the default)
+## takes mode_to_ask(), and MODE_CHOICES when that is MODE_NONE (a test or a
+## screenshot off the web). `age_for`, set before that, opens the choices
+## card straight at its age question for that choice (a flip while it was
+## open). view() is the question on screen now; focus_default() focuses its
+## default button.
+##
+## should_ask(): mode_to_ask() is not MODE_NONE.
+##
+## mode_to_ask(settings = null) (spec 15.28, 4.4): which question the title
+## should ask now, on `settings` (null: the SettingsManager autoload).
+## MODE_NONE off the web; MODE_CHOICES when never asked; MODE_AGE when
+## sharing is "anonymous" or "detailed" and the 16-and-over answer is
+## unknown; MODE_TERMS when sharing is "detailed" under terms below
+## PlayReport.TERMS_VERSION and no terms question of that version was
+## answered (play_data_terms_seen; so "Keep what I share now" is final);
+## else MODE_NONE.
 ##
 ## FIT: the panel is at most PANEL_WIDTH x font scale wide (never wider than
 ## the window less the gutters), the text wraps and the buttons wrap onto
 ## more rows, so it fits 960x540 and 1280x720 at every font scale (0.8-2.0)
-## without scrolling; buttons stay 44 px tall. The body text sits in a
+## with no page scroll (the body may scroll inside, below); buttons stay
+## 44 px tall. The body text sits in a
 ## ScrollContainer named "Body" (no sideways scroll) as tall as the text,
 ## or as the window leaves once the title, the buttons, the gaps and the
 ## gutters have their room (spec 15.25: a phone held upright at font scale
-## 2.0); then the body scrolls inside the panel and the title and the three
-## buttons stay on screen. Where the text fits (every landscape size) it
-## does not scroll and the panel looks as before. The whole body is in the
+## 2.0); then the body scrolls inside the panel and the title and the
+## buttons stay on screen. Where the text fits it does not scroll and the
+## panel looks as before: the age card everywhere, the choices at 1280x720
+## at every font scale and at 960x540 up to font scale 1.0 (with the
+## LINK_TEXT line their text scrolls at 960x540, font scale 2.0, and upright
+## at 360x560 from font scale 1.0 in the longer languages). The terms card
+## carries the whole Detailed text (spec 15.28, 4.4: the full text, not a
+## summary) and scrolls from font scale 1.0 at 960x540 and upright, and from
+## 1.5 at 1280x720. screens/shots.gd allows Body to scroll only there
+## (card_may_scroll(): the terms card everywhere; the choices upright and at
+## 960x540 above font scale 1.0; the age card never), and
+## tests/ui/test_shell_smoke.gd checks that the age card and the choices at
+## 1280x720, and at 960x540 up to font scale 1.0, do not scroll. The whole body is in the
 ## announcement, so a screen reader never needs to scroll it. Upright
-## (UiStyle.portrait_form()) the three buttons stack, each the panel's full
+## (UiStyle.portrait_form()) the buttons stack, each the panel's full
 ## width, and their text wraps instead of widening the panel. A wrapped
 ## button learns its height only after a sort, so a change of a button's
 ## minimum size fits the panel again (deferred, once per frame). When
@@ -69,15 +130,15 @@ extends Control
 ##
 ## KEYBOARD: while Body is shorter than its text (body_scrolls()) it is a
 ## focus stop with the theme's ScrollContainer focus ring
-## (draw_focus_border), before the three buttons: Up and Shift+Tab from
-## "Level counts only" reach it, Down and Tab from it reach "Level counts
-## only", and the ring closes from the last button to it. A focused Body
+## (draw_focus_border), before the buttons: Up and Shift+Tab from
+## the first button reach it, Down and Tab from it reach the first
+## button, and the ring closes from the last button to it. A focused Body
 ## scrolls one line with Up / Down, a page with Page Up / Page Down and to
 ## its ends with Home / End; Up at its top and Down at its end move the
-## focus on instead. The focus still starts on "Level counts only". Where
-## the text fits, Body takes no focus and the ring is the three buttons.
+## focus on instead. The focus still starts on the card's default button.
+## Where the text fits, Body takes no focus and the ring is the buttons.
 
-## The player answered (one of PlayReport.DETAIL_LEVELS).
+## The player answered (one of PlayReport.DETAIL_LEVELS: the level stored).
 signal answered(choice: StringName)
 
 const Shell := preload("res://src/main/main.gd")
@@ -89,7 +150,27 @@ const I18n := preload("res://src/systems/i18n.gd")
 
 ## The question; %s is the game's title (Names.GAME_TITLE, never translated).
 const TITLE: String = "Help test %s?"
-const BODY: String = "Level counts only: each finished level adds one to a shared tally (level, win or which loss, stars, first win, game version, day), with no number, so it cannot be traced to you. Results only adds scores, times and more, under a random number. Detailed adds each wave's operators, linked to a sign-up. Turn it off in Settings, Progress."
+const BODY: String = "Level counts only: each finished level adds one to a shared tally (level, win or which loss, stars, first win, game version, day), with no number, so it cannot be traced to you. Results only adds scores, times and more, under a random number. Detailed adds everything you do on the board, with its time, linked to a sign-up. Turn it off in Settings, Progress."
+## The last line of the choices and the terms card (and of the Settings row).
+const LINK_TEXT: String = "Full details: equilibrium.solorpunk.com/#privacy"
+## The age question (spec 15.28, 4.4).
+const AGE_QUESTION: String = "Are you 16 or older?"
+const AGE_YES: String = "Yes"
+const AGE_NO: String = "No"
+## On the two choices a "No" disables (and in Settings).
+const AGE_ONLY: String = "For players aged 16 and over"
+## The visible reason on the choices card after a "No" (and in the Settings
+## row's help): a touch player has no tooltip.
+const AGE_ONLY_NOTE: String = "Results only and Detailed are for players aged 16 and over."
+## Said after "No" from a player who was at Results only or Detailed.
+const AGE_NO_DELETES: String = "What this browser sent before is being deleted."
+## Said when the delete after such a "No" did not reach the server.
+const AGE_DELETE_FAILED: String = "Could not reach the test server. The delete is tried again the next time you play."
+## The terms card (the second question).
+const TERMS_TITLE: String = "New in Detailed"
+const TERMS_BODY: String = "New in Detailed: every action on the board with its time, and your language and display settings."
+const TERMS_SHARE: String = "Share everything, with the new data"
+const TERMS_KEEP: String = "Keep what I share now"
 const PANEL_WIDTH: float = 560.0
 const SCRIM_ALPHA: float = 0.86
 ## The gutters and the panel's padding where the normal ones would make the
@@ -102,7 +183,7 @@ const CHOICE_LABELS: Array[String] = ["Level counts only", "Share results only",
 const CHOICE_DESCRIPTIONS: Array[String] = [
 	"Adds one to a shared tally for each level you finish: the level, win or which loss, stars, whether it is your first win there, the game version and the day. No number, nothing to trace back to you. Turn it off in Settings, Progress.",
 	"Sends the level counts, plus each level's result (win or which loss, stars, score, chaos, particles lost), waves played, tries, hints, rewinds, times, when you finished, the game version and your browser type, under a random tester number. The server also keeps when that number first and last sent data. Never linked to a sign-up, not even if you pick Detailed later.",
-	"Sends the level counts and the same as results only, plus which operators you placed, where and facing which way, on each wave, and what each wave collected and lost. Linked to your sign-up if you signed up on our site in this browser.",
+	"Sends the level counts and the same as results only, plus what you placed on each wave and what each wave collected and lost, and everything you do on the board in each try: every operator you pick, let go of, place, move, turn or remove, every press on the board that does nothing, every press the game does not accept, every pulse, hint, rewind, restart and tutorial step, each hint you close, each replay you skip, each time you show or hide your mistakes, each time you open Settings and each change of language or of upright or landscape, in order, with the time of each and whether you used touch, a mouse or keys. Also the game's language, upright or landscape, the small layout, text size, whether the device is touch only, reduced motion and the timer setting. A try you leave for the menu is sent too. Linked to your sign-up if you signed up on our site in this browser. Kept under your number for 3 months, then deleted; before that it is added to totals with no number in them, which we publish for anyone to use.",
 ]
 ## [node name, button text, choice, description]
 const CHOICES: Array[Array] = [
@@ -111,23 +192,53 @@ const CHOICES: Array[Array] = [
 	["ShareDetailedButton", CHOICE_LABELS[2], PlayReport.DETAIL_DETAILED, CHOICE_DESCRIPTIONS[2]],
 ]
 
+## The questions mode_to_ask() can name (see the header).
+const MODE_NONE: StringName = &""
+const MODE_CHOICES: StringName = &"choices"
+const MODE_AGE: StringName = &"age"
+const MODE_TERMS: StringName = &"terms"
+
+## The question this card asks (see the header); set before it enters the tree.
+var mode: StringName = MODE_NONE
+## The choice waiting for the age answer on the choices card (see the header).
+var age_for: StringName = &""
+## The buttons of the question on screen, in the order drawn.
 var buttons: Array[Button] = []
+var _view: StringName = MODE_NONE
 var _panel: PanelContainer = null
 var _column: VBoxContainer = null
 var _title: Label = null
 var _body: Label = null
+var _detail: Label = null
+var _link: Label = null
+var _texts: VBoxContainer = null
 var _body_scroll: ScrollContainer = null
 var _row: HFlowContainer = null
 var _done: bool = false
 var _fit_queued: bool = false
 
 
-## True when the question should be asked now (see the header).
+## True when a question should be asked now (see the header).
 static func should_ask() -> bool:
+	return mode_to_ask() != MODE_NONE
+
+
+## The question to ask now, one of the MODE_ constants (see the header).
+static func mode_to_ask(settings: Node = null) -> StringName:
 	if not PlayTelemetry.is_web():
-		return false
-	var settings: Shell.SettingsScript = Shell.settings()
-	return settings != null and not settings.play_data_asked
+		return MODE_NONE
+	var manager: Node = settings if settings != null else Shell.settings()
+	if manager == null:
+		return MODE_NONE
+	if not bool(manager.get(&"play_data_asked")):
+		return MODE_CHOICES
+	var share: StringName = StringName(str(manager.get(&"share_play_data")))
+	if PlayReport.sends_attempts(share) and int(manager.get(&"play_data_age_ok")) == Shell.SettingsScript.AGE_UNKNOWN:
+		return MODE_AGE
+	if share == PlayReport.DETAIL_DETAILED and int(manager.get(&"play_data_terms")) < PlayReport.TERMS_VERSION \
+			and int(manager.get(&"play_data_terms_seen")) < PlayReport.TERMS_VERSION:
+		return MODE_TERMS
+	return MODE_NONE
 
 
 func _init() -> void:
@@ -138,51 +249,152 @@ func _init() -> void:
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if mode == MODE_NONE:
+		mode = mode_to_ask()
+	if mode == MODE_NONE:
+		mode = MODE_CHOICES
 	_build()
-	_apply_look()
 	resized.connect(_fit)
-	for button: Button in buttons:
-		button.minimum_size_changed.connect(_queue_fit)
-	_fit()
 	var settings: Shell.SettingsScript = Shell.settings()
 	if settings != null:
 		settings.setting_changed.connect(_on_setting_changed)
-	Shell.focus_silently(buttons[0])
-	Shell.announce(I18n.t("%s %s Three choices: %s, %s, %s.") % [title_text(), I18n.t(BODY),
-		I18n.t(CHOICE_LABELS[0]), I18n.t(CHOICE_LABELS[1]), I18n.t(CHOICE_LABELS[2])])
+	if mode == MODE_CHOICES and PlayReport.sends_attempts(age_for):
+		_show_view(MODE_AGE)
+	else:
+		age_for = &""
+		_show_view(mode)
 
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(UiStyle.color(&"bg.base"), SCRIM_ALPHA))
 
 
-## Stores `choice` (and that the question was answered) and closes.
+## The question on screen now: MODE_CHOICES, MODE_AGE (also the choices
+## card's own age question) or MODE_TERMS.
+func view() -> StringName:
+	return _view
+
+
+## Stores `choice` (with the terms and that the question was answered) and
+## closes; Results only or Detailed without a "Yes" to the age question asks
+## it first (see the header).
 func answer(choice: StringName) -> void:
 	if _done:
 		return
-	_done = true
+	if PlayReport.sends_attempts(choice) and _age() != Shell.SettingsScript.AGE_YES:
+		age_for = choice
+		_show_view(MODE_AGE)
+		return
+	_store(choice)
+	_finish(choice, I18n.t("Play data: %s.") % _choice_text(choice))
+
+
+## The age question's answer (see MODE_AGE and MODE_CHOICES in the header).
+func answer_age(ok: bool) -> void:
+	if _done:
+		return
+	var settings: Shell.SettingsScript = Shell.settings()
+	var was_sharing: bool = settings != null and PlayReport.sends_attempts(settings.share_play_data)
+	if settings != null:
+		settings.set_play_data_age_ok(ok)
+	if age_for != &"":
+		var choice: StringName = age_for
+		age_for = &""
+		if ok:
+			_store(choice)
+			_finish(choice, I18n.t("Play data: %s.") % _choice_text(choice))
+		else:
+			_show_view(MODE_CHOICES)
+		return
+	var level: StringName = settings.share_play_data if settings != null else PlayReport.DETAIL_COUNTS
+	var text: String = I18n.t("Play data: %s.") % _choice_text(level)
+	if not ok and was_sharing:
+		text = "%s %s" % [text, I18n.t(AGE_DELETE_FAILED) if age_delete_failed_now(get_tree()) else I18n.t(AGE_NO_DELETES)]
+	_finish(level, text)
+
+
+## True when the delete a "No" just asked for is owed and no request for it
+## is on its way: it could not be started (see MODE_AGE in the header).
+static func age_delete_failed_now(tree: SceneTree) -> bool:
+	if tree == null or not PlayTelemetry.is_web():
+		return false
+	var driver: PlayTelemetry = tree.get_first_node_in_group(PlayTelemetry.GROUP) as PlayTelemetry
+	return driver != null and not driver.deletes_pending().is_empty() and not driver.is_busy(PlayTelemetry.KIND_DELETE)
+
+
+## The terms card's answer: `share_new` stores the new terms; either way the
+## question is not asked again.
+func answer_terms(share_new: bool) -> void:
+	if _done:
+		return
 	var settings: Shell.SettingsScript = Shell.settings()
 	if settings != null:
-		settings.set_share_play_data(choice)
-		settings.set_play_data_asked(true)
-	Shell.announce(I18n.t("Play data: %s.") % _choice_text(choice))
-	answered.emit(choice)
-	queue_free()
+		if share_new:
+			settings.set_play_data_terms(PlayReport.TERMS_VERSION)
+		settings.set_play_data_terms_seen(PlayReport.TERMS_VERSION)
+	var level: StringName = settings.share_play_data if settings != null else PlayReport.DETAIL_DETAILED
+	var label: String = I18n.t(TERMS_SHARE) if share_new else I18n.t(TERMS_KEEP)
+	_finish(level, I18n.t("Play data: %s.") % label)
 
 
-## Escape / back: the same as "Level counts only".
+## Escape / back: the least data the question on screen offers.
 func cancel() -> void:
-	answer(PlayReport.DETAIL_COUNTS)
+	match _view:
+		MODE_AGE:
+			answer_age(false)
+		MODE_TERMS:
+			answer_terms(false)
+		_:
+			answer(PlayReport.DETAIL_COUNTS)
 
 
 func is_open() -> bool:
 	return not _done and is_inside_tree()
 
 
+## Focuses the default button of the question on screen (see the header).
+func focus_default() -> void:
+	var button: Button = _default_button()
+	if button != null:
+		Shell.focus_silently(button)
+
+
+func _default_button() -> Button:
+	if buttons.is_empty():
+		return null
+	# The least data is the first button of every card: "Level counts
+	# only", "No", "Keep what I share now".
+	return buttons[0]
+
+
+func _store(choice: StringName) -> void:
+	var settings: Shell.SettingsScript = Shell.settings()
+	if settings == null:
+		return
+	settings.set_play_data_terms(PlayReport.TERMS_VERSION)
+	settings.set_play_data_terms_seen(PlayReport.TERMS_VERSION)
+	settings.set_share_play_data(choice)
+	settings.set_play_data_asked(true)
+
+
+func _finish(choice: StringName, text: String) -> void:
+	_done = true
+	Shell.announce(text)
+	answered.emit(choice)
+	queue_free()
+
+
+func _age() -> int:
+	var settings: Shell.SettingsScript = Shell.settings()
+	return settings.play_data_age_ok if settings != null else Shell.SettingsScript.AGE_UNKNOWN
+
+
 func _choice_text(choice: StringName) -> String:
 	for i: int in CHOICES.size():
 		if CHOICES[i][2] == choice:
 			return I18n.t(CHOICE_LABELS[i])
+	if choice == PlayReport.DETAIL_OFF:
+		return I18n.t("Off")
 	return str(choice)
 
 
@@ -209,47 +421,124 @@ func _build() -> void:
 
 	_title = Label.new()
 	_title.name = "ConsentTitle"
-	_title.text = title_text()
 	_title.theme_type_variation = UiStyle.HEADER_LARGE
 	_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_column.add_child(_title)
 
-	_body = Label.new()
-	_body.name = "ConsentBody"
-	_body.text = I18n.t(BODY)
-	_body.theme_type_variation = UiStyle.LABEL_BODY
-	_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_body_scroll = ScrollContainer.new()
 	_body_scroll.name = "Body"
 	_body_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_body_scroll.focus_mode = Control.FOCUS_NONE
 	_body_scroll.follow_focus = false
-	_body_scroll.accessibility_name = I18n.t(BODY)
 	_body_scroll.gui_input.connect(_on_body_input)
 	_column.add_child(_body_scroll)
-	_body_scroll.add_child(_body)
+	_texts = VBoxContainer.new()
+	_texts.name = "BodyText"
+	_texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_body_scroll.add_child(_texts)
+	_body = _make_text("ConsentBody")
+	_detail = _make_text("ConsentDetail")
+	_link = _make_text("ConsentLink")
 
 	_row = HFlowContainer.new()
 	_row.name = "Choices"
 	_column.add_child(_row)
-	for i: int in CHOICES.size():
-		var entry: Array = CHOICES[i]
-		var button: Button = Shell.make_button(I18n.t(CHOICE_LABELS[i]), &"button", I18n.t(CHOICE_DESCRIPTIONS[i]))
-		button.remove_meta(Shell.META_FONT)
-		button.remove_meta(Shell.META_KIND)
-		button.theme_type_variation = &""
-		button.name = str(entry[0])
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.custom_minimum_size = Vector2(UiStyle.SIZE_TARGET, UiStyle.SIZE_BUTTON)
-		var choice: StringName = entry[2]
-		button.pressed.connect(answer.bind(choice))
-		_row.add_child(button)
-		buttons.append(button)
+
+
+func _make_text(node_name: String) -> Label:
+	var label: Label = Label.new()
+	label.name = node_name
+	label.theme_type_variation = UiStyle.LABEL_BODY
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_texts.add_child(label)
+	return label
+
+
+## Puts the question `which` on the card: its title, texts and buttons;
+## fits, focuses its default button and announces it.
+func _show_view(which: StringName) -> void:
+	_view = which
+	var age_no: bool = _age() == Shell.SettingsScript.AGE_NO
+	for button: Button in buttons:
+		_row.remove_child(button)
+		button.queue_free()
+	buttons.clear()
+	_body.text = ""
+	_detail.text = ""
+	_link.text = ""
+	var spoken: String = ""
+	match which:
+		MODE_AGE:
+			_title.text = I18n.t(AGE_QUESTION)
+			_add_button("AgeNoButton", I18n.t(AGE_NO), "", answer_age.bind(false))
+			_add_button("AgeYesButton", I18n.t(AGE_YES), "", answer_age.bind(true))
+			spoken = I18n.t("%s Two choices: %s, %s.") % [_title.text, I18n.t(AGE_NO), I18n.t(AGE_YES)]
+		MODE_TERMS:
+			_title.text = I18n.t(TERMS_TITLE)
+			_body.text = I18n.t(TERMS_BODY)
+			_detail.text = I18n.t(CHOICE_DESCRIPTIONS[2])
+			_link.text = I18n.t(LINK_TEXT)
+			_add_button("KeepButton", I18n.t(TERMS_KEEP), "", answer_terms.bind(false))
+			_add_button("ShareNewButton", I18n.t(TERMS_SHARE), I18n.t(CHOICE_DESCRIPTIONS[2]), answer_terms.bind(true))
+			spoken = I18n.t("%s %s Two choices: %s, %s.") % [_title.text, _body_spoken(), I18n.t(TERMS_KEEP), I18n.t(TERMS_SHARE)]
+		_:
+			_title.text = title_text()
+			_body.text = I18n.t(BODY)
+			_link.text = I18n.t(LINK_TEXT)
+			if age_no:
+				# On screen, not only in a tooltip (touch has none).
+				_detail.text = I18n.t(AGE_ONLY_NOTE)
+			for i: int in CHOICES.size():
+				var entry: Array = CHOICES[i]
+				var choice: StringName = entry[2]
+				var button: Button = _add_button(str(entry[0]), I18n.t(CHOICE_LABELS[i]), I18n.t(CHOICE_DESCRIPTIONS[i]), answer.bind(choice))
+				if age_no and PlayReport.sends_attempts(choice):
+					button.disabled = true
+					button.tooltip_text = I18n.t(AGE_ONLY)
+					button.accessibility_description = "%s. %s" % [I18n.t(AGE_ONLY), I18n.t(CHOICE_DESCRIPTIONS[i])]
+			if age_no:
+				spoken = I18n.t("%s %s One choice: %s.") % [_title.text, _body_spoken(), I18n.t(CHOICE_LABELS[0])]
+			else:
+				spoken = I18n.t("%s %s Three choices: %s, %s, %s.") % [_title.text, _body_spoken(),
+					I18n.t(CHOICE_LABELS[0]), I18n.t(CHOICE_LABELS[1]), I18n.t(CHOICE_LABELS[2])]
+	for label: Label in [_body, _detail, _link]:
+		label.visible = not label.text.is_empty()
+	_body_scroll.visible = not _body.text.is_empty()
+	_body_scroll.accessibility_name = _body_spoken()
+	_set_body_scrolls(false)
 	_link_focus()
+	_apply_look()
+	_fit()
+	focus_default()
+	Shell.announce(spoken)
 
 
-## Focus stays among the three buttons: arrows and Tab walk them in a ring.
+## The card's texts as one, for screen readers.
+func _body_spoken() -> String:
+	var parts: PackedStringArray = PackedStringArray()
+	for label: Label in [_body, _detail, _link]:
+		if not label.text.is_empty():
+			parts.append(label.text)
+	return " ".join(parts)
+
+
+func _add_button(node_name: String, text: String, description: String, action: Callable) -> Button:
+	var button: Button = Shell.make_button(text, &"button", description)
+	button.remove_meta(Shell.META_FONT)
+	button.remove_meta(Shell.META_KIND)
+	button.theme_type_variation = &""
+	button.name = node_name
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.custom_minimum_size = Vector2(UiStyle.SIZE_TARGET, UiStyle.SIZE_BUTTON)
+	button.pressed.connect(action)
+	button.minimum_size_changed.connect(_queue_fit)
+	_row.add_child(button)
+	buttons.append(button)
+	return button
+
+
+## Focus stays among the buttons: arrows and Tab walk them in a ring.
 ## Up, Down, Tab and Shift+Tab follow the order of the buttons; Left and Right
 ## follow the drawing, so in a right-to-left language (the row is mirrored)
 ## Right still moves to the button drawn on the right (spec 15.22, as in
@@ -333,7 +622,7 @@ func _fit_with(view: Vector2, gutter: float, pad: int, close: bool = false) -> v
 			button.custom_minimum_size = Vector2(inner, UiStyle.SIZE_BUTTON)
 			button.size = Vector2(inner, button.size.y)
 	_title.custom_minimum_size = Vector2(inner, 0.0)
-	_body.custom_minimum_size = Vector2(inner, 0.0)
+	_set_text_width(inner)
 	# Above and below, a panel that is `close` keeps only SPACE_1 of gutter.
 	_fit_body(view, inner, float(pad), float(_column.get_theme_constant(&"separation")), float(UiStyle.SPACE_1) if close else gutter)
 	var box: StyleBox = _panel.get_theme_stylebox(&"panel")
@@ -366,9 +655,8 @@ func _run_queued_fit() -> void:
 ## gives the scroll bar its width.
 func _fit_body(view: Vector2, inner: float, pad: float, gap: float, gutter: float) -> void:
 	_title.size = Vector2(inner, _title.size.y)
-	_body.size = Vector2(inner, _body.size.y)
-	_body.custom_minimum_size = Vector2(inner, 0.0)
-	var need: float = _wrapped_height(_body)
+	_set_text_width(inner)
+	var need: float = _texts_height()
 	_title.theme_type_variation = UiStyle.HEADER_LARGE
 	var room: float = _body_room(view, inner, pad, gap, gutter)
 	if need > room:
@@ -380,11 +668,35 @@ func _fit_body(view: Vector2, inner: float, pad: float, gap: float, gutter: floa
 	var scrolls: bool = need > room
 	if scrolls:
 		var bar_width: float = _body_scroll.get_v_scroll_bar().get_combined_minimum_size().x
-		_body.custom_minimum_size = Vector2(maxf(inner - bar_width, 60.0), 0.0)
-		_body.size = Vector2(_body.custom_minimum_size.x, _body.size.y)
-		need = _wrapped_height(_body)
+		_set_text_width(maxf(inner - bar_width, 60.0))
+		need = _texts_height()
 	_body_scroll.custom_minimum_size = Vector2(0.0, maxf(minf(need, room), UiStyle.SIZE_TARGET))
 	_set_body_scrolls(scrolls)
+	# _set_text_width() keeps each label's height of its last width, which
+	# can be taller than the text now needs: the column gives them their
+	# own heights again, so no text's box lies over the next one.
+	_texts.queue_sort()
+
+
+## Gives each text of Body the width `width` (its height follows).
+func _set_text_width(width: float) -> void:
+	for label: Label in [_body, _detail, _link]:
+		label.custom_minimum_size = Vector2(width, 0.0)
+		label.size = Vector2(width, label.size.y)
+
+
+## The height of Body's shown texts and the gaps between them.
+func _texts_height() -> float:
+	if not _body_scroll.visible:
+		return 0.0
+	var gap: float = float(_texts.get_theme_constant(&"separation"))
+	var total: float = 0.0
+	var count: int = 0
+	for label: Label in [_body, _detail, _link]:
+		if label.visible:
+			total += _wrapped_height(label)
+			count += 1
+	return total + gap * float(maxi(count - 1, 0))
 
 
 ## The height left for Body once the title, the buttons, the gaps, the
@@ -410,7 +722,7 @@ func _set_body_scrolls(scrolls: bool) -> void:
 	_body_scroll.draw_focus_border = scrolls
 	_link_focus()
 	if focused and not scrolls:
-		Shell.focus_silently(buttons[0])
+		focus_default()
 
 
 ## Up / Down (and Page Up / Page Down, Home / End) scroll a focused Body;
@@ -494,7 +806,7 @@ static func _button_height(button: Button, width: float) -> float:
 
 
 func _on_setting_changed(key: StringName, _value: Variant) -> void:
-	if key == &"share_play_data" or key == &"play_data_asked":
+	if key == &"share_play_data" or String(key).begins_with("play_data") or key == &"tester_id":
 		return
 	_panel.remove_theme_stylebox_override(&"panel")
 	_apply_look()

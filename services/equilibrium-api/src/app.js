@@ -6,11 +6,15 @@
 //
 //   GET    /health                  liveness + database check (no secret)
 //   POST   /signup                  edge secret; 201 {token, already:false} | 200 {already:true}
-//   DELETE /signup                  edge secret; {token} -> 204 | 404
+//   DELETE /signup                  edge secret; {token} -> 204 | 404 (the sign-up and the play data of its
+//                                   testers gone; their ids are not remembered as deleted)
 //   POST   /testers/link            edge secret; {tester_id, token} -> 204 | 404 | 410 (tester deleted)
-//   DELETE /testers/:tester_id      edge secret; -> 204 (tester, attempts, turns gone; id remembered as deleted)
+//   DELETE /testers/:tester_id      edge secret; -> 204 (tester, attempts, turns, actions gone; id remembered as deleted)
 //   POST   /events/attempt          edge secret; batch of 1-20 attempts -> 200 {accepted}
+//                                   (detailed: also turns, and events / context / waves / dropped in attempt_actions)
 //   POST   /events/count            edge secret; one anonymous finished level -> 204 (adds 1 to level_counts)
+//   GET    /public/totals.json      edge secret; the public totals {license, columns, rows}; a day of cache
+//   GET    /public/totals.csv       edge secret; the same rows as CSV; a day of cache
 //   GET    /admin/testers           Authorization: Bearer ADMIN_TOKEN; never through the Worker
 //   GET    /admin/levels            Authorization: Bearer ADMIN_TOKEN; never through the Worker
 //   GET    /admin/counts            Authorization: Bearer ADMIN_TOKEN; ?build= &from=YYYY-MM-DD &to=YYYY-MM-DD
@@ -42,6 +46,8 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { randomUUID } from "node:crypto";
 import { transaction } from "./db.js";
+import { toCsv } from "./measures.js";
+import { TOTALS_COLUMNS, totalsRows } from "./retention.js";
 import {
   attemptBatchBody,
   countBody,
@@ -66,6 +72,8 @@ export const LEVEL_COUNT = 25;
 /** The most attempts GET /admin/testers/:id/attempts returns (newest first). */
 export const ADMIN_ATTEMPTS_MAX = 1000;
 const OUTCOMES = ["win", "overload", "stasis", "incomplete"];
+/** The public totals change once a month at most: the Worker and browsers may keep them a day. */
+export const PUBLIC_CACHE = "public, max-age=86400";
 
 // Postgres data errors that a body can still cause after validation (a value
 // out of range, a bad date or number, a byte Postgres does not store). They are
@@ -220,7 +228,22 @@ export function createApp({
     const found = await findSignup(body.token);
     if (!found) return c.json({ error: "unknown sign-up" }, 404);
     await transaction(pool, async (client) => {
-      await client.query("UPDATE testers SET signup_id = NULL WHERE signup_id = $1", [found.id]);
+      // Leaving the test list also deletes the play data linked to the sign-up
+      // (spec 15.28): of every tester that points at it, and of the tester it
+      // names itself. The ids are not written to deleted_testers: the browser
+      // keeps its tester id, and later play under it is stored again, unlinked.
+      const linked = await client.query("SELECT id FROM testers WHERE signup_id = $1", [found.id]);
+      const named = await client.query("SELECT tester_id FROM signups WHERE id = $1", [found.id]);
+      const ids = new Set(linked.rows.map((r) => String(r.id)));
+      if (named.rows[0]?.tester_id) ids.add(String(named.rows[0].tester_id));
+      for (const id of ids) {
+        // Lock the tester row first, as DELETE /testers/:tester_id does: a
+        // batch for this id that is still in flight finishes before the delete
+        // below, or waits for it and stores its attempts under a new row.
+        await client.query("UPDATE testers SET signup_id = NULL WHERE id = $1", [id]);
+        await deleteTesterData(client, id);
+        await client.query("UPDATE signups SET tester_id = NULL WHERE tester_id = $1", [id]);
+      }
       await client.query("DELETE FROM signups WHERE id = $1", [found.id]);
     });
     return c.body(null, 204);
@@ -259,15 +282,8 @@ export function createApp({
         "INSERT INTO deleted_testers (tester_hash) VALUES ($1) ON CONFLICT (tester_hash) DO NOTHING",
         [testerHash(id)],
       );
-      // Deleted explicitly (not only by ON DELETE CASCADE) so the order is clear
-      // and nothing depends on the foreign keys being present.
-      await client.query(
-        "DELETE FROM attempt_turns WHERE attempt_id IN (SELECT id FROM attempts WHERE tester_id = $1)",
-        [id],
-      );
-      await client.query("DELETE FROM attempts WHERE tester_id = $1", [id]);
       await client.query("UPDATE signups SET tester_id = NULL WHERE tester_id = $1", [id]);
-      await client.query("DELETE FROM testers WHERE id = $1", [id]);
+      await deleteTesterData(client, id);
     });
     return c.body(null, 204);
   });
@@ -285,9 +301,11 @@ export function createApp({
       if (!unique.has(key)) unique.set(key, a);
     }
 
-    // Seven statements per batch, whatever its size: upsertTester (4), the seen
-    // check, one INSERT for the attempts and one for all their turns. The
-    // schema caps the turns at 200 per batch.
+    // Eight statements per batch at most, whatever its size: upsertTester (4),
+    // the seen check, and one INSERT each for the attempts, all their turns and
+    // all their action rows (an INSERT with no rows is not sent). The schema
+    // caps the turns at 200 per batch and the events at 40,000 bytes per
+    // attempt; the 256 KB body limit caps the batch.
     const store = () =>
       transaction(pool, async (client) => {
         await upsertTester(client, body.tester_id, c, body.platform);
@@ -304,13 +322,17 @@ export function createApp({
 
         const attemptRows = [];
         const turnRows = [];
+        const actionRows = [];
         for (const a of fresh) {
           const id = randomUUID();
+          // first_win is NULL when the key was not sent (an older build) and
+          // for an anonymous report; a loss is never a first win.
+          const firstWin = detailed && a.first_win !== undefined ? a.first_win && a.outcome === "win" : null;
           attemptRows.push([
             id, a.client_id, body.tester_id, a.level, a.attempt_no, a.outcome, a.stars, a.score,
             a.turns_played, a.turns_total, a.chaos, a.hints_used, a.rewinds_used, a.lost_total,
             a.time_total, a.time_plan, a.time_replay, new Date(withZone(a.finished_at)).toISOString(),
-            body.build, body.platform, body.detail,
+            body.build, body.platform, body.detail, firstWin,
           ]);
           // Anonymous reports keep only the summary row: the turns are dropped.
           if (detailed && a.turns) {
@@ -321,15 +343,23 @@ export function createApp({
               turnRows.push([id, t.wave, JSON.stringify(t.layout), JSON.stringify(t.losses), t.collected, t.lost, t.chaos_after]);
             }
           }
+          // The path of the attempt (spec 15.28), dropped like the turns when
+          // anonymous. One row when any of the four keys was sent; a key that
+          // was left out is NULL (an empty log sends no events).
+          const actions = [a.events, a.context, a.waves, a.dropped];
+          if (detailed && actions.some((value) => value !== undefined)) {
+            actionRows.push([id, ...actions.map((value) => (value === undefined ? null : JSON.stringify(value)))]);
+          }
         }
         await insertRows(
           client,
           `attempts (id, client_id, tester_id, level, attempt_no, outcome, stars, score,
              turns_played, turns_total, chaos, hints_used, rewinds_used, lost_total,
-             time_total, time_plan, time_replay, finished_at, build, platform, detail)`,
+             time_total, time_plan, time_replay, finished_at, build, platform, detail, first_win)`,
           attemptRows,
         );
         await insertRows(client, "attempt_turns (attempt_id, wave, layout, losses, collected, lost, chaos_after)", turnRows);
+        await insertRows(client, "attempt_actions (attempt_id, events, context, waves, dropped)", actionRows);
         return fresh.length;
       });
     // Two copies of one batch racing: the loser hits a unique key and rolls
@@ -363,6 +393,26 @@ export function createApp({
       [new Date().toISOString().slice(0, 10), body.build, body.level, body.outcome, body.stars, body.first_win],
     );
     return c.body(null, 204);
+  });
+
+  // --- the public totals ----------------------------------------------------
+  // What src/retention.js summed (spec 15.28, 4.6): counts with no tester id,
+  // dedicated to the public domain. Edge routes like the rest; the Worker
+  // answers repeats from its cache, so they cost this service about one read
+  // a day. Before the first month is summed they answer with no rows.
+
+  app.get("/public/totals.json", edge, async (c) => {
+    const rows = await totalsRows(pool);
+    c.header("Cache-Control", PUBLIC_CACHE);
+    return c.json({ license: "CC0-1.0", columns: Object.fromEntries(TOTALS_COLUMNS), rows });
+  });
+
+  app.get("/public/totals.csv", edge, async (c) => {
+    const rows = await totalsRows(pool);
+    return c.body(toCsv(rows, TOTALS_COLUMNS.map(([name]) => name)), 200, {
+      "Content-Type": "text/csv; charset=utf-8",
+      "Cache-Control": PUBLIC_CACHE,
+    });
   });
 
   // --- admin ----------------------------------------------------------------
@@ -518,6 +568,21 @@ export function createApp({
   }
 
   return app;
+}
+
+/**
+ * Deletes everything stored under one tester id: its attempt_actions,
+ * attempt_turns and attempts rows and the testers row, in that order, inside
+ * the caller's transaction. Explicit (not only ON DELETE CASCADE), so the
+ * order is clear and nothing depends on the foreign keys being present. It
+ * does not touch signups or deleted_testers: the caller decides those.
+ */
+export async function deleteTesterData(client, testerId) {
+  const own = "(SELECT id FROM attempts WHERE tester_id = $1)";
+  await client.query(`DELETE FROM attempt_actions WHERE attempt_id IN ${own}`, [testerId]);
+  await client.query(`DELETE FROM attempt_turns WHERE attempt_id IN ${own}`, [testerId]);
+  await client.query("DELETE FROM attempts WHERE tester_id = $1", [testerId]);
+  await client.query("DELETE FROM testers WHERE id = $1", [testerId]);
 }
 
 /** SHA-256 of a tester id in its canonical (lower-case) form; what deleted_testers stores. */

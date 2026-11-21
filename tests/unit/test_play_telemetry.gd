@@ -2,7 +2,12 @@ extends "res://tests/test_base.gd"
 ## The play data sender (src/systems/play_telemetry.gd, spec 15.21) with a
 ## recording platform, and the play data settings of SettingsManager. Nothing
 ## is sent: the driver's `platform` is a recorder, the answers are given by
-## the test with answer().
+## the test with answer(). The path of an attempt (spec 15.28): the new keys
+## only at Detailed under terms 2, batches that stay under the keepalive
+## limit, a downgrade that strips them, a level left for the menu, and the
+## events of a queued attempt kept in a file of their own (spec 15.28, 4.2).
+## The age answer (plan Task 8): nothing under a number before a "Yes", and a
+## "No" deletes what was sent.
 
 const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
 const PlayReport := preload("res://src/systems/play_report.gd")
@@ -10,6 +15,7 @@ const SettingsScript := preload("res://src/autoload/settings_manager.gd")
 
 const SETTINGS_PATH: String = "user://test_play_telemetry_settings.cfg"
 const QUEUE_PATH: String = "user://test_play_telemetry_queue.json"
+const EVENTS_DIR: String = "user://test_play_telemetry_events"
 
 
 ## Records every request; the test answers them.
@@ -68,6 +74,17 @@ func _delete_files() -> void:
 	for path: String in [SETTINGS_PATH, QUEUE_PATH]:
 		if FileAccess.file_exists(path):
 			DirAccess.remove_absolute(path)
+	for file_name: String in _events_files():
+		DirAccess.remove_absolute(EVENTS_DIR.path_join(file_name))
+	if DirAccess.dir_exists_absolute(EVENTS_DIR):
+		DirAccess.remove_absolute(EVENTS_DIR)
+
+
+## The files in the scratch events folder.
+func _events_files() -> PackedStringArray:
+	if not DirAccess.dir_exists_absolute(EVENTS_DIR):
+		return PackedStringArray()
+	return DirAccess.get_files_at(EVENTS_DIR)
 
 
 func _settings() -> SettingsScript:
@@ -82,12 +99,21 @@ func _clock() -> int:
 	return _now
 
 
-## A sender with a recorder, on `settings` (sharing `share`).
-func _telemetry(settings: SettingsScript, share: StringName = PlayReport.DETAIL_DETAILED) -> PlayTelemetry:
-	settings.set_share_play_data(share)
+## A sender with a recorder, on `settings` (sharing `share`). The player
+## answered "Yes" to the age question first (Task 8: nothing goes out under a
+## number before that), unless `age_yes` is false: the level is then one
+## stored before the age question existed (Task 9: the setter refuses Results
+## only and Detailed without a "Yes").
+func _telemetry(settings: SettingsScript, share: StringName = PlayReport.DETAIL_DETAILED, age_yes: bool = true) -> PlayTelemetry:
+	if age_yes:
+		settings.set_play_data_age_ok(true)
+		settings.set_share_play_data(share)
+	else:
+		settings.share_play_data = share
 	var telemetry: PlayTelemetry = PlayTelemetry.new()
 	telemetry.settings = settings
 	telemetry.queue_path = QUEUE_PATH
+	telemetry.events_dir = EVENTS_DIR
 	telemetry.clock = _clock
 	telemetry.use_platform(Recorder.new())
 	settings.setting_changed.connect(telemetry._on_setting_changed)
@@ -571,6 +597,28 @@ func test_no_link_again_after_a_delete_until_detailed_is_picked() -> void:
 	assert_eq(recorder.count(PlayTelemetry.PATH_LINK), links + 1, "picking Detailed again links")
 
 
+func test_detailed_picked_again_links_after_a_delete() -> void:
+	# Settings' Share row: Detailed picked while it is already chosen emits no
+	# setting_changed, so the row calls detailed_picked_again().
+	var settings: SettingsScript = _settings()
+	var telemetry: PlayTelemetry = _telemetry(settings)
+	var recorder: Recorder = telemetry.platform
+	recorder.token = "t".repeat(32)
+	telemetry.try_link()
+	recorder.answer(204)
+	telemetry.delete_my_data()
+	recorder.answer(204)
+	var links: int = recorder.count(PlayTelemetry.PATH_LINK)
+	assert_false(telemetry.try_link(), "declined after the delete")
+	telemetry.detailed_picked_again()
+	assert_eq(recorder.count(PlayTelemetry.PATH_LINK), links + 1, "Detailed picked again links the new id")
+	recorder.answer(204)
+	settings.set_share_play_data(PlayReport.DETAIL_ANONYMOUS)
+	var count: int = recorder.count(PlayTelemetry.PATH_LINK)
+	telemetry.detailed_picked_again()
+	assert_eq(recorder.count(PlayTelemetry.PATH_LINK), count, "below Detailed it does nothing")
+
+
 func test_delete_without_a_tester_id_or_off_the_web() -> void:
 	var settings: SettingsScript = _settings()
 	var telemetry: PlayTelemetry = _telemetry(settings)
@@ -593,6 +641,7 @@ func test_settings_play_data_defaults_and_round_trip() -> void:
 	var id: String = settings.get_tester_id()
 	assert_true(PlayReport.is_uuid(id))
 	assert_eq(settings.get_tester_id(), id, "kept")
+	settings.set_play_data_age_ok(true)
 	settings.set_share_play_data(&"anonymous")
 	settings.set_play_data_asked(true)
 	settings.flush()
@@ -625,3 +674,615 @@ func test_untouched_settings_write_no_play_data() -> void:
 	var config := ConfigFile.new()
 	config.load(SETTINGS_PATH)
 	assert_false(config.has_section("play_data"))
+
+
+# ----------------------------------------------------------------------------
+# The path of an attempt (spec 15.28)
+# ----------------------------------------------------------------------------
+
+const CONTEXT: Dictionary = {
+	"lang": "en", "form": "landscape", "compact": false, "font_scale": 1.0, "touch_only": false,
+	"reduced_motion": false, "timer": "standard", "tutorial": "none",
+}
+
+
+## A summary whose events take about `event_bytes` bytes as JSON.
+func _summary_with_events(event_bytes: int, level: int = 3) -> Dictionary:
+	var summary: Dictionary = _summary(level)
+	var events: Array[Dictionary] = []
+	var size: int = 2
+	var i: int = 0
+	while size < event_bytes:
+		var event: Dictionary = {"k": "refuse", "t": 80000.0 + i * 0.5, "w": 1, "via": "touch", "what": "place",
+			"why": "occupied", "on": "operator", "cell": [-1000, -1000]}
+		size += JSON.stringify(event).to_utf8_buffer().size() + 1
+		events.append(event)
+		i += 1
+	summary["actions"] = events
+	summary["actions_overflow"] = {}
+	summary["context"] = CONTEXT.duplicate()
+	summary["first_win"] = true
+	(summary["timing"] as Dictionary)["waves"] = [{"wave": 1, "plan": 10.0, "replay": 2.0, "auto": false}]
+	return summary
+
+
+## A sender at Detailed under terms 2, with nothing sent while it fills.
+func _detailed_terms_2() -> PlayTelemetry:
+	var settings: SettingsScript = _settings()
+	settings.set_play_data_terms(PlayReport.TERMS_VERSION)
+	var telemetry: PlayTelemetry = _telemetry(settings)
+	(telemetry.platform as Recorder).refuse = true
+	return telemetry
+
+
+func _body_size(request: Array) -> int:
+	return str(request[3]).to_utf8_buffer().size()
+
+
+func _body_ids(request: Array) -> Array:
+	var ids: Array = []
+	var body: Variant = JSON.parse_string(str(request[3]))
+	for item: Variant in (body as Dictionary)["attempts"]:
+		ids.append((item as Dictionary)["client_id"])
+	return ids
+
+
+func _queued_ids(telemetry: PlayTelemetry) -> Array:
+	var ids: Array = []
+	for entry: Dictionary in telemetry.queued():
+		ids.append((entry["attempt"] as Dictionary)["client_id"])
+	return ids
+
+
+func test_an_attempt_with_a_large_log_goes_alone() -> void:
+	var telemetry: PlayTelemetry = _detailed_terms_2()
+	var recorder: Recorder = telemetry.platform
+	telemetry.record(_summary_with_events(500, 1))
+	telemetry.record(_summary_with_events(35_000, 2))
+	telemetry.record(_summary_with_events(500, 3))
+	var ids: Array = _queued_ids(telemetry)
+	assert_true((telemetry.queued()[1]["attempt"] as Dictionary).has("events"))
+	recorder.refuse = false
+	assert_true(telemetry.send_queued())
+	assert_eq(recorder.requests.size(), 1)
+	assert_eq(_body_ids(recorder.last()), [ids[0], ids[2]], "the large one is passed over")
+	recorder.answer(200)
+	assert_eq(recorder.requests.size(), 2)
+	assert_eq(_body_ids(recorder.last()), [ids[1]], "then it goes alone")
+	for request: Array in recorder.requests:
+		assert_true(_body_size(request) <= PlayTelemetry.KEEPALIVE_MAX_BYTES, "%d bytes" % _body_size(request))
+	recorder.answer(200)
+	assert_eq(telemetry.queued_count(), 0)
+
+
+## Sending must not read back, parse and serialise the events of attempts it
+## then passes over: on a phone that is up to 40 kB each, on the main thread,
+## at every start of a level while the queue cannot be sent.
+func test_a_send_does_not_open_the_logs_it_passes_over() -> void:
+	var telemetry: PlayTelemetry = _detailed_terms_2()
+	var recorder: Recorder = telemetry.platform
+	telemetry.record(_summary_with_events(500, 1))
+	for level: int in [2, 3, 4]:
+		telemetry.record(_summary_with_events(35_000, level))
+	telemetry.record(_summary_with_events(500, 5))
+	var ids: Array = _queued_ids(telemetry)
+	for entry: Dictionary in _raw_queue():
+		assert_true(int(entry.get("events_bytes", 0)) > 0, "the size of the events is kept with the entry")
+	recorder.refuse = false
+	telemetry.events_reads = 0
+	assert_true(telemetry.send_queued())
+	assert_eq(_body_ids(recorder.last()), [ids[0], ids[4]], "the two small ones share a batch")
+	assert_eq(telemetry.events_reads, 2, "only the logs that are sent were read")
+	assert_eq(_body_size(recorder.last()), str(recorder.last()[3]).length(), "plain ASCII: the size is the length")
+	# Each large one then goes alone, read once.
+	for expected: int in [1, 2, 3]:
+		telemetry.events_reads = 0
+		recorder.answer(200)
+		assert_eq(_body_ids(recorder.last()), [ids[expected]])
+		assert_eq(telemetry.events_reads, 1)
+	recorder.answer(200)
+	assert_eq(telemetry.queued_count(), 0)
+
+
+## A batch that would pass the keepalive limit is closed from the sizes kept
+## with the entries, without opening the log that does not fit.
+func test_a_full_batch_is_closed_without_opening_the_next_log() -> void:
+	var telemetry: PlayTelemetry = _detailed_terms_2()
+	var recorder: Recorder = telemetry.platform
+	for level: int in [1, 2, 3, 4]:
+		telemetry.record(_summary_with_events(25_000, level))
+	recorder.refuse = false
+	telemetry.events_reads = 0
+	telemetry.send_queued()
+	assert_eq(_body_ids(recorder.last()).size(), 2, "two of 25,000 bytes fit")
+	assert_eq(telemetry.events_reads, 2, "the third was not opened")
+	assert_true(_body_size(recorder.last()) <= PlayTelemetry.KEEPALIVE_MAX_BYTES)
+
+
+func test_a_large_log_first_in_the_queue_closes_its_batch() -> void:
+	var telemetry: PlayTelemetry = _detailed_terms_2()
+	var recorder: Recorder = telemetry.platform
+	telemetry.record(_summary_with_events(35_000, 1))
+	telemetry.record(_summary_with_events(500, 2))
+	var ids: Array = _queued_ids(telemetry)
+	recorder.refuse = false
+	telemetry.send_queued()
+	assert_eq(_body_ids(recorder.last()), [ids[0]])
+	recorder.answer(200)
+	assert_eq(_body_ids(recorder.last()), [ids[1]])
+
+
+func test_two_small_logs_share_a_batch() -> void:
+	var telemetry: PlayTelemetry = _detailed_terms_2()
+	var recorder: Recorder = telemetry.platform
+	telemetry.record(_summary_with_events(10_000, 1))
+	telemetry.record(_summary_with_events(10_000, 2))
+	recorder.refuse = false
+	telemetry.send_queued()
+	assert_eq(recorder.requests.size(), 1)
+	assert_eq(_body_ids(recorder.last()).size(), 2)
+	var body: Dictionary = recorder.last_body()
+	assert_true((body["attempts"][0] as Dictionary).has("events"))
+
+
+func test_a_batch_with_events_stays_under_the_keepalive_limit() -> void:
+	var telemetry: PlayTelemetry = _detailed_terms_2()
+	var recorder: Recorder = telemetry.platform
+	for level: int in [1, 2, 3]:
+		telemetry.record(_summary_with_events(25_000, level))
+	recorder.refuse = false
+	telemetry.send_queued()
+	var sizes: Array[int] = []
+	while recorder.requests.size() > sizes.size():
+		var request: Array = recorder.last()
+		sizes.append(_body_ids(request).size())
+		assert_true(_body_size(request) <= PlayTelemetry.KEEPALIVE_MAX_BYTES,
+			"%d bytes: sent with keepalive" % _body_size(request))
+		recorder.answer(200)
+	assert_eq(telemetry.queued_count(), 0)
+	assert_true(sizes.size() >= 2, "never three in one: %s" % str(sizes))
+	assert_eq(sizes[0], 2, "two of 25,000 bytes share one")
+
+
+func test_attempts_without_events_still_batch_to_the_body_limit() -> void:
+	# Detailed under terms 1: long per-wave turns but no events.
+	var telemetry: PlayTelemetry = _telemetry(_settings())
+	var recorder: Recorder = telemetry.platform
+	recorder.refuse = true
+	var arrangement: Array = []
+	for i: int in 30:
+		arrangement.append([ADDER, i, i, 1, 0])
+	var turns: Array = []
+	for turn: int in 10:
+		turns.append({"turn": turn, "arrangement": arrangement, "collected": 1, "lost": 0, "losses": []})
+	for level: int in 6:
+		var summary: Dictionary = _summary_with_events(20_000, level + 1)
+		summary["attempt_record"] = {"turns": turns}
+		telemetry.record(summary)
+	assert_false((telemetry.queued()[0]["attempt"] as Dictionary).has("events"), "terms 1: no events")
+	recorder.refuse = false
+	telemetry.send_queued()
+	assert_eq(recorder.requests.size(), 1)
+	assert_eq(_body_ids(recorder.last()).size(), 6, "all in one batch")
+	assert_true(_body_size(recorder.last()) > PlayTelemetry.KEEPALIVE_MAX_BYTES, "%d bytes" % _body_size(recorder.last()))
+	assert_true(_body_size(recorder.last()) <= PlayTelemetry.BODY_MAX_BYTES)
+
+
+func test_downgrade_strips_actions() -> void:
+	var telemetry: PlayTelemetry = _detailed_terms_2()
+	var settings: SettingsScript = telemetry.settings
+	telemetry.record(_summary_with_events(2_000, 1))
+	telemetry.record(_summary_with_events(2_000, 2))
+	for entry: Dictionary in telemetry.queued():
+		assert_true((entry["attempt"] as Dictionary).has("events"))
+	settings.set_share_play_data(PlayReport.DETAIL_ANONYMOUS)
+	assert_eq(telemetry.queued_count(), 2)
+	for entry: Dictionary in telemetry.queued():
+		var item: Dictionary = entry["attempt"]
+		assert_false(item.has("turns"))
+		for key: String in PlayReport.ACTION_KEYS:
+			assert_false(item.has(key), "a downgrade strips " + key)
+	var file_text: String = FileAccess.get_file_as_string(QUEUE_PATH)
+	assert_false(file_text.contains("\"events\""), "and the queue file no longer holds them")
+
+
+func test_level_left_queues_an_incomplete_attempt_only_at_detailed_terms_2() -> void:
+	var cases: Array[Array] = [
+		[PlayReport.DETAIL_DETAILED, 2, true], [PlayReport.DETAIL_DETAILED, 1, false],
+		[PlayReport.DETAIL_ANONYMOUS, 2, false], [PlayReport.DETAIL_COUNTS, 2, false],
+		[PlayReport.DETAIL_OFF, 2, false],
+	]
+	for case: Array in cases:
+		_delete_files()
+		var settings: SettingsScript = _settings()
+		settings.set_play_data_terms(case[1])
+		var telemetry: PlayTelemetry = _telemetry(settings, case[0])
+		var recorder: Recorder = telemetry.platform
+		var summary: Dictionary = _summary_with_events(500)
+		summary["outcome"] = &"incomplete"
+		summary["first_win"] = false
+		var label: String = "%s + terms %d" % case.slice(0, 2)
+		assert_eq(telemetry.record_left(summary), case[2], label)
+		assert_eq(recorder.count(PlayTelemetry.COUNT_PATH), 0, label + ": never a count")
+		if case[2]:
+			assert_eq(telemetry.queued_count(), 1, label)
+			var item: Dictionary = telemetry.queued()[0]["attempt"]
+			assert_eq(item["outcome"], "incomplete")
+			assert_true(item.has("events"))
+			assert_eq(item["first_win"], false)
+		else:
+			assert_eq(telemetry.queued_count(), 0, label + ": nothing queued")
+	PlayTelemetry.web_override = 0
+	var desktop: PlayTelemetry = _detailed_terms_2()
+	assert_false(desktop.record_left(_summary_with_events(500)), "off the web nothing is queued")
+
+
+func test_record_passes_the_terms() -> void:
+	var settings: SettingsScript = _settings()
+	var telemetry: PlayTelemetry = _telemetry(settings)
+	var recorder: Recorder = telemetry.platform
+	assert_eq(telemetry.terms(), 0, "a new player agreed to no terms")
+	telemetry.record(_summary_with_events(500, 1))
+	assert_false((recorder.last_body()["attempts"][0] as Dictionary).has("events"), "terms 0: the old keys")
+	recorder.answer(200)
+	settings.set_play_data_terms(PlayReport.TERMS_VERSION)
+	assert_eq(telemetry.terms(), 2)
+	telemetry.record(_summary_with_events(500, 2))
+	var item: Dictionary = recorder.last_body()["attempts"][0]
+	for key: String in ["events", "context", "waves", "first_win"]:
+		assert_true(item.has(key), key)
+	var bare: PlayTelemetry = PlayTelemetry.new()
+	_nodes.append(bare)
+	assert_eq(bare.terms(), 1, "no settings: terms 1")
+
+
+# --- the events of a queued attempt in a file of their own (spec 15.28, 4.2) ---
+
+func _raw_queue() -> Array:
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(QUEUE_PATH))
+	return (data as Dictionary)["queue"] if data is Dictionary else []
+
+
+func test_events_live_in_their_own_file() -> void:
+	var telemetry: PlayTelemetry = _detailed_terms_2()
+	var summary: Dictionary = _summary_with_events(5_000, 1)
+	telemetry.record(summary)
+	telemetry.record(_summary(2))
+	var raw: Array = _raw_queue()
+	assert_eq(raw.size(), 2)
+	var item: Dictionary = (raw[0] as Dictionary)["attempt"]
+	var client_id: String = item["client_id"]
+	assert_false(item.has("events"), "the queue file holds no events")
+	assert_true(item.has("context") and item.has("waves"), "the rest of the attempt stays in the queue")
+	assert_eq((raw[0] as Dictionary).get("events_file"), client_id, "the entry names its file")
+	assert_false((raw[1] as Dictionary).has("events_file"), "an attempt without events has no file")
+	assert_false(FileAccess.get_file_as_string(QUEUE_PATH).contains("\"events\""))
+	assert_eq(_events_files(), PackedStringArray([client_id + ".json"]), "one file, named by the client id")
+	var on_disk: Variant = JSON.parse_string(FileAccess.get_file_as_string(EVENTS_DIR.path_join(client_id + ".json")))
+	var queued: Dictionary = telemetry.queued()[0]["attempt"]
+	assert_eq(on_disk, queued["events"], "queued() puts the events back")
+	assert_true((queued["events"] as Array).size() > 20, "%d events" % (queued["events"] as Array).size())
+	var again: PlayTelemetry = _telemetry(telemetry.settings)
+	assert_eq(again.queued()[0]["attempt"]["events"], queued["events"], "a new launch reads them back")
+	assert_true(FileAccess.get_file_as_string(QUEUE_PATH).length() < 3_000, "the queue file stays small: %d" % FileAccess.get_file_as_string(QUEUE_PATH).length())
+
+
+func test_a_sent_attempt_removes_its_file() -> void:
+	var telemetry: PlayTelemetry = _detailed_terms_2()
+	var recorder: Recorder = telemetry.platform
+	telemetry.record(_summary_with_events(2_000, 1))
+	assert_eq(_events_files().size(), 1)
+	recorder.refuse = false
+	assert_true(telemetry.send_queued())
+	var body: Dictionary = recorder.last_body()
+	assert_true((body["attempts"][0] as Dictionary).has("events"), "the events go back into the body")
+	assert_eq(((body["attempts"][0] as Dictionary)["events"] as Array).size(),
+		(_summary_with_events(2_000, 1)["actions"] as Array).size())
+	recorder.answer(503)
+	assert_eq(_events_files().size(), 1, "a failed send keeps the file")
+	telemetry.send_queued()
+	recorder.answer(200)
+	assert_eq(telemetry.queued_count(), 0)
+	assert_eq(_events_files().size(), 0, "sent: the file is gone")
+	telemetry.record(_summary_with_events(2_000, 2))
+	recorder.answer(400)
+	assert_eq(_events_files().size(), 0, "refused for good: the file is gone too")
+
+
+func test_downgrade_and_delete_remove_every_events_file() -> void:
+	var telemetry: PlayTelemetry = _detailed_terms_2()
+	var settings: SettingsScript = telemetry.settings
+	telemetry.record(_summary_with_events(2_000, 1))
+	telemetry.record(_summary_with_events(2_000, 2))
+	assert_eq(_events_files().size(), 2)
+	settings.set_share_play_data(PlayReport.DETAIL_ANONYMOUS)
+	assert_eq(telemetry.queued_count(), 2)
+	assert_eq(_events_files().size(), 0, "results only: the files go")
+	for entry: Variant in _raw_queue():
+		assert_false((entry as Dictionary).has("events_file"))
+	settings.set_share_play_data(PlayReport.DETAIL_DETAILED)
+	telemetry.record(_summary_with_events(2_000, 3))
+	assert_eq(_events_files().size(), 1)
+	settings.set_share_play_data(PlayReport.DETAIL_COUNTS)
+	assert_eq(_events_files().size(), 0, "level counts: the queue and the files go")
+	settings.set_share_play_data(PlayReport.DETAIL_DETAILED)
+	telemetry.record(_summary_with_events(2_000, 4))
+	telemetry.record(_summary_with_events(2_000, 5))
+	assert_eq(_events_files().size(), 2)
+	telemetry.delete_my_data()
+	assert_eq(_events_files().size(), 0, "Delete my play data: the files go")
+	for i: int in PlayTelemetry.QUEUE_MAX + 3:
+		telemetry.record(_summary_with_events(300, 1 + i % 25))
+	assert_eq(telemetry.queued_count(), PlayTelemetry.QUEUE_MAX)
+	assert_eq(_events_files().size(), PlayTelemetry.QUEUE_MAX, "the cap drops the oldest file with its entry")
+
+
+func test_orphan_files_are_removed_at_load() -> void:
+	var telemetry: PlayTelemetry = _detailed_terms_2()
+	telemetry.record(_summary_with_events(2_000, 1))
+	var kept: String = _events_files()[0]
+	for stray: String in [PlayReport.new_uuid() + ".json", "notes.txt"]:
+		var file: FileAccess = FileAccess.open(EVENTS_DIR.path_join(stray), FileAccess.WRITE)
+		file.store_string("[]")
+		file.close()
+	assert_eq(_events_files().size(), 3)
+	var again: PlayTelemetry = _telemetry(telemetry.settings)
+	assert_eq(again.queued_count(), 1)
+	assert_eq(_events_files(), PackedStringArray([kept]), "files with no entry are removed")
+	# An entry whose events_file is not its own client id is not trusted.
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(QUEUE_PATH))
+	((data["queue"] as Array)[0] as Dictionary)["events_file"] = "../../telemetry_queue"
+	var file: FileAccess = FileAccess.open(QUEUE_PATH, FileAccess.WRITE)
+	file.store_string(JSON.stringify(data))
+	file.close()
+	var third: PlayTelemetry = _telemetry(telemetry.settings)
+	assert_eq(third.queued_count(), 1)
+	assert_false((third.queued()[0]["attempt"] as Dictionary).has("events"), "a bad name reads nothing")
+	assert_eq(_events_files().size(), 0, "and its own file is an orphan now")
+
+
+func test_a_missing_events_file_sends_the_attempt_without_events() -> void:
+	var telemetry: PlayTelemetry = _detailed_terms_2()
+	var recorder: Recorder = telemetry.platform
+	telemetry.record(_summary_with_events(2_000, 1))
+	telemetry.record(_summary_with_events(2_000, 2))
+	var files: PackedStringArray = _events_files()
+	DirAccess.remove_absolute(EVENTS_DIR.path_join(files[0]))
+	var broken: FileAccess = FileAccess.open(EVENTS_DIR.path_join(files[1]), FileAccess.WRITE)
+	broken.store_string("{not json")
+	broken.close()
+	recorder.refuse = false
+	assert_true(telemetry.send_queued())
+	var attempts: Array = recorder.last_body()["attempts"]
+	assert_eq(attempts.size(), 2)
+	for item: Variant in attempts:
+		assert_false((item as Dictionary).has("events"), "sent without events")
+		assert_true((item as Dictionary).has("context"), "the rest is sent")
+	recorder.answer(200)
+	assert_eq(telemetry.queued_count(), 0)
+	assert_eq(_events_files().size(), 0)
+
+
+func test_time_queue_writes_measures_both_files_and_leaves_none() -> void:
+	var telemetry: PlayTelemetry = _detailed_terms_2()
+	telemetry.record(_summary_with_events(2_000, 1))
+	var before: Array[Dictionary] = telemetry.queued()
+	var entries: Array = []
+	for i: int in 3:
+		var item: Dictionary = PlayReport.attempt(_summary_with_events(5_000, i + 1), PlayReport.DETAIL_DETAILED,
+			PlayReport.new_uuid(), PlayReport.iso_now(), PlayReport.TERMS_VERSION)
+		entries.append({"tester_id": PlayReport.new_uuid(), "detail": "detailed", "attempt": item})
+	var result: Dictionary = telemetry.time_queue_writes(entries, 2)
+	assert_eq(result["entries"], 3)
+	assert_true(result.has("ms") and result.has("events_ms"))
+	assert_true(int(result["events_bytes"]) > 4_000, "one events file of about 5,000 bytes")
+	assert_true(int(result["bytes"]) < 10_000, "the queue file without events")
+	assert_eq(telemetry.queued(), before, "the queue is as it was")
+	assert_eq(_events_files().size(), 1, "only the real attempt's file is left")
+
+
+# ----------------------------------------------------------------------------
+# The 16-and-over answer (spec 15.28, 4.4; plan Task 8)
+# ----------------------------------------------------------------------------
+
+## Writes a queue file of `count` detailed attempts under `tester`.
+func _write_queue(tester: String, count: int, sent: Array = []) -> void:
+	var entries: Array = []
+	for i: int in count:
+		var item: Dictionary = PlayReport.attempt(_summary(i + 1), PlayReport.DETAIL_DETAILED,
+			PlayReport.new_uuid(), PlayReport.iso_now(), PlayReport.TERMS_VERSION)
+		entries.append({"tester_id": tester, "detail": "detailed", "attempt": item})
+	var file: FileAccess = FileAccess.open(QUEUE_PATH, FileAccess.WRITE)
+	file.store_string(JSON.stringify({"linked_tester": "", "link_declined": false, "sent_testers": sent, "queue": entries}))
+	file.close()
+
+
+## A sender started as at a launch: its _ready() runs (called here, since the
+## test runner's root is not inside the tree yet).
+func _launched(settings: SettingsScript, token: String = "") -> PlayTelemetry:
+	var telemetry: PlayTelemetry = PlayTelemetry.new()
+	telemetry.settings = settings
+	telemetry.queue_path = QUEUE_PATH
+	telemetry.events_dir = EVENTS_DIR
+	telemetry.clock = _clock
+	var recorder: Recorder = Recorder.new()
+	recorder.token = token
+	telemetry.use_platform(recorder)
+	_nodes.append(telemetry)
+	telemetry._ready()
+	return telemetry
+
+
+func test_nothing_goes_out_while_the_age_is_unknown() -> void:
+	var settings: SettingsScript = _settings()
+	# Stored before the age question existed (the setter now refuses it).
+	settings.share_play_data = PlayReport.DETAIL_DETAILED
+	settings.set_play_data_terms(PlayReport.TERMS_VERSION)
+	_write_queue(settings.get_tester_id(), 2)
+	var telemetry: PlayTelemetry = _launched(settings, "t".repeat(32))
+	var recorder: Recorder = telemetry.platform
+	assert_eq(recorder.requests.size(), 0, "a launch sends no queued attempt and no link before the answer")
+	assert_eq(telemetry.queued_count(), 2, "the queued attempts stay, unsent")
+	assert_false(telemetry.record(_summary()), "no attempt is queued")
+	assert_false(telemetry.record_left(_summary()), "no left level is queued")
+	assert_false(telemetry.send_queued())
+	assert_false(telemetry.try_link())
+	assert_eq(telemetry.queued_count(), 2)
+	assert_eq(recorder.requests.size(), 0)
+	assert_true(telemetry.send_count(_summary()), "a count carries no number: it still goes")
+	assert_eq(recorder.count(PlayTelemetry.COUNT_PATH), 1)
+	settings.set_play_data_age_ok(true)
+	assert_eq(recorder.count(PlayTelemetry.PATH_ATTEMPTS), 1, "a yes sends the queue")
+	var attempts: Array = []
+	for request: Array in recorder.requests:
+		if request[2] == PlayTelemetry.PATH_ATTEMPTS:
+			attempts = (JSON.parse_string(str(request[3])) as Dictionary)["attempts"]
+	assert_eq(attempts.size(), 2, "both queued attempts go")
+	assert_eq(recorder.count(PlayTelemetry.PATH_LINK), 1, "and the link is tried")
+
+
+func test_results_only_waits_for_the_age_too() -> void:
+	var settings: SettingsScript = _settings()
+	var telemetry: PlayTelemetry = _telemetry(settings, PlayReport.DETAIL_ANONYMOUS, false)
+	var recorder: Recorder = telemetry.platform
+	assert_false(telemetry.record(_summary()), "results only queues nothing before the answer")
+	assert_eq(telemetry.queued_count(), 0)
+	assert_eq(recorder.count(PlayTelemetry.PATH_ATTEMPTS), 0)
+	settings.set_share_play_data(PlayReport.DETAIL_COUNTS)
+	assert_true(telemetry.send_count(_summary()), "level counts only needs no answer")
+
+
+func test_age_no_moves_to_counts_and_empties_the_queue() -> void:
+	var settings: SettingsScript = _settings()
+	settings.set_play_data_terms(PlayReport.TERMS_VERSION)
+	var telemetry: PlayTelemetry = _telemetry(settings)
+	var recorder: Recorder = telemetry.platform
+	recorder.refuse = true
+	telemetry.record(_summary_with_events(2_000, 1))
+	telemetry.record(_summary(2))
+	assert_eq(telemetry.queued_count(), 2)
+	settings.set_play_data_age_ok(false)
+	assert_eq(settings.share_play_data, PlayReport.DETAIL_COUNTS, "a no moves the player to level counts only")
+	assert_eq(telemetry.queued_count(), 0, "the queue is empty")
+	assert_eq(_events_files().size(), 0, "with its events files")
+	assert_false(telemetry.record(_summary()), "and nothing is queued after it")
+
+
+func test_age_no_deletes_what_was_sent() -> void:
+	var settings: SettingsScript = _settings()
+	var older: String = PlayReport.new_uuid()
+	_write_queue(PlayReport.new_uuid(), 0, [older])
+	var telemetry: PlayTelemetry = _telemetry(settings)
+	var recorder: Recorder = telemetry.platform
+	recorder.token = "t".repeat(32)
+	var sent_under: String = settings.get_tester_id()
+	assert_true(telemetry.record(_summary()))
+	recorder.answer(200)
+	recorder.answer(200, 0)
+	var before: int = recorder.requests.size()
+	settings.set_play_data_age_ok(false)
+	var deleted: Array[String] = []
+	var others: int = 0
+	for request: Array in recorder.requests.slice(before):
+		if request[1] == "DELETE":
+			deleted.append(str(request[2]))
+		else:
+			others += 1
+	assert_true(deleted.has(PlayTelemetry.PATH_TESTER % sent_under), "the id the attempt went under is deleted (%s)" % str(deleted))
+	assert_true(deleted.has(PlayTelemetry.PATH_TESTER % older), "and an older id this browser sent")
+	assert_ne(settings.get_tester_id(), sent_under, "a new tester id")
+	assert_eq(others, 0, "no attempt or link request follows")
+	assert_false(telemetry.record(_summary()))
+	assert_false(telemetry.try_link())
+
+
+func test_age_no_with_nothing_sent_asks_the_server_nothing() -> void:
+	var settings: SettingsScript = _settings()
+	var telemetry: PlayTelemetry = _telemetry(settings, PlayReport.DETAIL_DETAILED, false)
+	var recorder: Recorder = telemetry.platform
+	settings.set_play_data_age_ok(false)
+	assert_eq(recorder.requests.size(), 0, "nothing was sent: nothing to delete")
+	assert_eq(settings.share_play_data, PlayReport.DETAIL_COUNTS)
+	assert_eq(telemetry.queued_count(), 0)
+
+
+## The DELETE requests in `requests`, as their paths.
+func _delete_paths(requests: Array) -> Array[String]:
+	var paths: Array[String] = []
+	for request: Array in requests:
+		if request[1] == "DELETE":
+			paths.append(str(request[2]))
+	return paths
+
+
+func test_a_failed_delete_after_age_no_goes_again_at_the_next_launch() -> void:
+	var settings: SettingsScript = _settings()
+	var telemetry: PlayTelemetry = _telemetry(settings)
+	var recorder: Recorder = telemetry.platform
+	assert_true(telemetry.record(_summary()))
+	recorder.answer(200)
+	var sent_under: String = settings.get_tester_id()
+	var results: Array[bool] = []
+	telemetry.delete_finished.connect(func(ok: bool) -> void: results.append(ok))
+	settings.set_play_data_age_ok(false)
+	assert_eq(_delete_paths(recorder.requests), [PlayTelemetry.PATH_TESTER % sent_under])
+	recorder.answer(0)
+	assert_eq(results, [false], "offline: the delete failed")
+	assert_eq(telemetry.deletes_pending(), [sent_under] as Array[String], "it is still owed")
+	# The next launch, at Level counts only, with nobody pressing anything.
+	var later: PlayTelemetry = _launched(settings)
+	var later_recorder: Recorder = later.platform
+	assert_eq(_delete_paths(later_recorder.requests), [PlayTelemetry.PATH_TESTER % sent_under], "the launch sends the DELETE again")
+	assert_eq(later_recorder.requests.size(), 1, "and nothing else")
+	later_recorder.answer(503)
+	assert_eq(later.deletes_pending(), [sent_under] as Array[String], "a 5xx keeps it")
+	# The start of a level tries again too.
+	later._on_level_started(null)
+	assert_eq(_delete_paths(later_recorder.requests).size(), 2, "a level start sends it again")
+	later._on_level_started(null)
+	assert_eq(_delete_paths(later_recorder.requests).size(), 2, "not twice while one is on its way")
+	later_recorder.answer(204)
+	assert_eq(later.deletes_pending(), [] as Array[String], "done once the server confirms")
+	assert_eq(later.sent_testers(), [] as Array[String])
+	var last: PlayTelemetry = _launched(settings)
+	assert_eq((last.platform as Recorder).requests.size(), 0, "nothing is owed at the launch after that")
+
+
+func test_a_pending_delete_spares_ids_sent_after_it() -> void:
+	var settings: SettingsScript = _settings()
+	var telemetry: PlayTelemetry = _telemetry(settings)
+	var recorder: Recorder = telemetry.platform
+	telemetry.record(_summary())
+	recorder.answer(200)
+	var old_id: String = settings.get_tester_id()
+	telemetry.delete_my_data()
+	recorder.answer(0)
+	# Sharing stays Detailed after the button: a new attempt goes under the new id.
+	telemetry.record(_summary(2))
+	recorder.answer(200)
+	var new_id: String = settings.get_tester_id()
+	assert_true(new_id in telemetry.sent_testers())
+	var before: int = recorder.requests.size()
+	assert_eq(telemetry.retry_deletes(), 1)
+	assert_eq(_delete_paths(recorder.requests.slice(before)), [PlayTelemetry.PATH_TESTER % old_id], "only the id that was to be deleted")
+	recorder.answer(404)
+	assert_eq(telemetry.deletes_pending(), [] as Array[String], "a 404 means it is gone")
+	assert_eq(telemetry.sent_testers(), [new_id] as Array[String])
+
+
+func test_a_delete_without_an_answer_does_not_block_the_next_one() -> void:
+	var settings: SettingsScript = _settings()
+	var telemetry: PlayTelemetry = _telemetry(settings)
+	var recorder: Recorder = telemetry.platform
+	telemetry.record(_summary())
+	recorder.answer(200)
+	var old_id: String = settings.get_tester_id()
+	var results: Array[bool] = []
+	telemetry.delete_finished.connect(func(ok: bool) -> void: results.append(ok))
+	telemetry.delete_my_data()
+	_now += PlayTelemetry.REQUEST_TIMEOUT_MSEC + 1
+	assert_eq(telemetry.retry_deletes(), 1, "the lost request is forgotten and the DELETE goes again")
+	assert_eq(results, [false], "the first one is reported as failed")
+	recorder.answer(204)
+	assert_eq(telemetry.deletes_pending(), [] as Array[String])
+	assert_false(old_id in telemetry.sent_testers())

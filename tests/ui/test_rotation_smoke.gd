@@ -33,7 +33,9 @@ extends SceneTree
 ##   - the result screen with "What went wrong" open, Settings on its fourth
 ##     tab (Screen reader), level 1's tutorial at step 3, the title with the
 ##     play data question open: each comes back with that tab, step or
-##     question, both ways;
+##     question, both ways; so do the age card, the choices card waiting at
+##     its age question (age_for) and the terms card (spec 15.28, 4.4), with
+##     the focus on No / No / Keep;
 ##   - 390x664 -> 390x750 -> 390x664 (Safari's toolbar) mid-wave: the base
 ##     re-fits, the screen is the same node and the focus owner is the same;
 ##   - after every reload the focus owner is the screen's default control:
@@ -336,6 +338,9 @@ func _test_mid_wave() -> void:
 	_check(int(before["wave"]) == 1 and not (before["current"] as Array).is_empty() and absf(float(before["plan"]) - PLAN_SEC) < 0.01,
 		"wave 2 is planned with %d operator(s), %.1f s on the timer" % [(before["current"] as Array).size(), before["plan"]])
 	_check(not (board.get(&"_mistakes") as Array).is_empty(), "the board shows mistake markers")
+	# The action log (spec 15.28) goes with the board; each flip is one event.
+	var log_before: Array = _log_events(board)
+	_check(_log_kinds(log_before).has("pulse"), "the action log holds the wave that was played (%d events)" % log_before.size())
 	var last: Control = board
 	for form: String in ["portrait", "landscape"]:
 		var went: String = await _flip()
@@ -345,6 +350,11 @@ func _test_mid_wave() -> void:
 			return
 		_hold_time(now)
 		_check_kept(before, _board_state(now), "-> %s" % form)
+		var log_now: Array = _log_events(now)
+		_check(log_now.size() == log_before.size() + 1 and log_now.slice(0, log_before.size()) == log_before
+			and (log_now[-1] as Dictionary).get("k") == "flip" and (log_now[-1] as Dictionary).get("form") == form,
+			"-> %s: the action log survives and gains flip {form: %s} (%s)" % [form, form, _log_kinds(log_now.slice(log_before.size()))])
+		log_before = log_now
 		_check_board_focus(now, "-> %s" % form)
 		last = now
 
@@ -645,6 +655,10 @@ func _test_tutorial_step() -> void:
 		var open: bool = bool(now.call(&"is_tutorial_open"))
 		var step: int = int((now.call(&"get_tutorial") as Object).call(&"step_index")) if open else -1
 		_check(open and step == 2, "-> %s: the tutorial is open at step 3 (%d)" % [form, step + 1])
+		# The action log (spec 15.28): the tutorial was opened once, by the level.
+		var kinds: Array = _log_kinds(_log_events(now))
+		_check(kinds.count("tut_open") == 1 and kinds.count("tut_step") == 3 and kinds.count("tut_close") == 0 and kinds[-1] == "flip",
+			"-> %s: the flip adds no second tut_open and no tut_step to the action log (%s)" % [form, kinds])
 		_check_board_focus(now, "-> %s" % form)
 		board = now
 
@@ -667,3 +681,35 @@ func _test_consent() -> void:
 		var buttons: Array = dialog.get(&"buttons") if dialog != null else []
 		_check(not buttons.is_empty() and _focus() == buttons[0], "-> %s: the focus is on its first button (%s)" % [form, _focus()])
 		screen = now
+	# Spec 15.28, 4.4: the age card, the choices card at its age question and
+	# the terms card come back as they were, focus on No / No / Keep.
+	for spec: Array in [[&"age", &"", &"age", "AgeNoButton"], [&"choices", &"detailed", &"age", "AgeNoButton"], [&"terms", &"", &"terms", "KeepButton"]]:
+		await _navigate(&"title")
+		screen = _screen()
+		screen.call(&"show_consent", spec[0], spec[1])
+		await _frames(2)
+		var first: Object = screen.call(&"consent_dialog")
+		_check(first != null and StringName(first.call(&"view")) == spec[2], "%s card: shows %s" % [spec[0], spec[2]])
+		for form: String in ["portrait", "landscape"]:
+			var went: String = await _flip()
+			var now: Control = _screen()
+			var dialog: Object = now.call(&"consent_dialog")
+			_check(went == form and dialog != null and StringName(dialog.call(&"view")) == spec[2],
+				"%s card -> %s: the same question is shown again" % [spec[0], form])
+			_check(_focus() != null and str(_focus().name) == spec[3], "%s card -> %s: the focus is on %s (%s)" % [spec[0], form, spec[3], _focus()])
+		var last: Object = _screen().call(&"consent_dialog")
+		if last != null and spec[1] != &"":
+			_check(StringName(last.get(&"age_for")) == spec[1], "%s card: the choice waiting for the age survives" % spec[0])
+
+
+## The board's action log (spec 15.28): its events, and their kinds.
+func _log_events(board: Control) -> Array:
+	var actions: Object = board.call(&"get_action_log") if board != null and board.has_method(&"get_action_log") else null
+	return actions.call(&"events") if actions != null else []
+
+
+func _log_kinds(events: Array) -> Array:
+	var kinds: Array = []
+	for event: Variant in events:
+		kinds.append((event as Dictionary).get("k", "?"))
+	return kinds

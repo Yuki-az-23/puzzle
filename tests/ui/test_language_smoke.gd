@@ -648,6 +648,8 @@ func _test_hud_picker() -> void:
 	await _tap(&"ui_accept")
 	await _frames(2)
 	_check(bool(picker.call(&"popup_open")), "Confirm on the language button opens the popup")
+	# The action log (spec 15.28) as it is when the language changes.
+	var log_before: Array = _log_events(board)
 	var flags: Array = picker.call(&"flag_buttons")
 	_check(flags.size() == I18n.LANGUAGES.size(), "the popup holds seven flags (%d)" % flags.size())
 	_check(_focused_flag(flags) == &"nl", "the focus is on the active flag in the popup (%s)" % _focused_flag(flags))
@@ -669,6 +671,11 @@ func _test_hud_picker() -> void:
 	_check(turn_after == turn_before, "the same wave is being planned (%d, was %d)" % [turn_after + 1, turn_before + 1])
 	_check(after.get("turns", []) == before.get("turns", []), "the played waves are kept")
 	_check(after.get("current", []) == before.get("current", []), "the placed operators are kept (%d)" % (after.get("current", []) as Array).size())
+	var log_after: Array = _log_events(reloaded)
+	_check(not log_before.is_empty() and log_after.size() == log_before.size() + 1 and log_after.slice(0, log_before.size()) == log_before,
+		"the action log survives the language change (%d events) and gains one (%s)" % [log_before.size(), _log_kinds(log_after.slice(log_before.size()))])
+	_check(not log_after.is_empty() and (log_after[-1] as Dictionary).get("k") == "lang" and (log_after[-1] as Dictionary).get("code") == "he",
+		"the new event is lang {code: he} (%s)" % [log_after[-1] if not log_after.is_empty() else {}])
 	var new_hud: Node = reloaded.get_node_or_null("HUD")
 	var new_picker: Node = new_hud.get(&"language_picker") if new_hud != null else null
 	var new_opener: Button = new_picker.call(&"opener") if new_picker != null else null
@@ -752,6 +759,18 @@ func _test_rtl_arrows() -> void:
 		_check(counts.is_layout_rtl() and counts.get_global_rect().position.x > results.get_global_rect().position.x, "play data question: the first button is drawn on the right")
 		await _check_arrow(results, &"ui_right", counts, "play data question: Right from the second button moves to the first, drawn on its right")
 		await _check_arrow(counts, &"ui_left", results, "play data question: Left from the first button moves to the second, drawn on its left")
+	# The age card (spec 15.28, 4.4): No (the first button, the least data),
+	# then Yes, mirrored the same way.
+	await _navigate(&"title")
+	var age_card: Node = _screen().call(&"show_consent", &"age")
+	await _frames(3)
+	var answers: Array = age_card.get(&"buttons") if age_card != null else []
+	if _check(answers.size() == 2, "the age card has its two buttons (%d)" % answers.size()):
+		var no: Control = answers[0]
+		var yes: Control = answers[1]
+		_check(no.name == &"AgeNoButton" and no.has_focus(), "age card: No is the first button and has the focus")
+		_check(no.get_global_rect().position.x > yes.get_global_rect().position.x, "age card: No, the first button, is drawn on the right")
+		await _check_arrow(no, &"ui_left", yes, "age card: Left from No moves to Yes, drawn on its left")
 	# A fresh title, without the question.
 	await _navigate(&"title")
 
@@ -987,3 +1006,16 @@ func _test_back_to_english() -> void:
 		_check(column != null and not column.is_layout_rtl(), "the HUD rail column is left to right again")
 		var opener: Button = hud.get(&"language_picker").call(&"opener") if hud != null else null
 		_check(opener != null and _code_of(opener) == I18n.ENGLISH, "the HUD language button shows the English flag")
+
+
+## The board's action log (spec 15.28): its events, and their kinds.
+func _log_events(board: Control) -> Array:
+	var actions: Object = board.call(&"get_action_log") if board != null and board.has_method(&"get_action_log") else null
+	return actions.call(&"events") if actions != null else []
+
+
+func _log_kinds(events: Array) -> Array:
+	var kinds: Array = []
+	for event: Variant in events:
+		kinds.append((event as Dictionary).get("k", "?"))
+	return kinds

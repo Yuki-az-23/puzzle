@@ -156,6 +156,38 @@ func test_phase_flow_and_locking() -> void:
 	assert_eq(phases, [&"resolved", &"plan", &"resolved", &"plan", &"ended"])
 
 
+func test_codes_are_locked_outside_the_plan_phase() -> void:
+	var session: GameSession = _simple([1, 1], {"operators_available": {"adder": 2}})
+	assert_true(session.place_operator(ADDER, Vector2i(1, 1), UP))
+	# Planning: the grid's answer.
+	assert_eq(session.placement_code(ADDER, Vector2i(2, 2)), &"")
+	assert_eq(session.placement_code(ADDER, Vector2i(1, 1)), &"occupied")
+	assert_eq(session.placement_code(ADDER, Vector2i(0, 3)), &"blocked")
+	assert_eq(session.placement_code(MULTIPLIER, Vector2i(2, 2)), &"no_stock")
+	assert_eq(session.move_code(Vector2i(1, 1), Vector2i(2, 2)), &"")
+	assert_eq(session.move_code(Vector2i(2, 2), Vector2i(1, 1)), &"no_operator")
+	assert_eq(session.move_code(Vector2i(1, 1), Vector2i(9, 9)), &"outside")
+	# Resolved (the replay): locked, whatever the cell.
+	session.resolve_pulse()
+	assert_eq(session.phase, &"resolved")
+	assert_eq(session.placement_code(ADDER, Vector2i(2, 2)), GameSession.CODE_LOCKED)
+	assert_eq(session.placement_code(ADDER, Vector2i(2, 2)), &"locked")
+	assert_eq(session.placement_code(ADDER, Vector2i(1, 1)), &"locked")
+	assert_eq(session.placement_code(99, Vector2i(9, 9)), &"locked")
+	assert_eq(session.move_code(Vector2i(1, 1), Vector2i(2, 2)), &"locked")
+	assert_eq(session.move_code(Vector2i(2, 2), Vector2i(1, 1)), &"locked")
+	assert_false(session.can_place(ADDER, Vector2i(2, 2)))
+	# Planning again: the grid's answer again.
+	assert_true(session.begin_plan())
+	assert_eq(session.placement_code(ADDER, Vector2i(2, 2)), &"")
+	assert_eq(session.move_code(Vector2i(1, 1), Vector2i(2, 2)), &"")
+	# Ended: locked.
+	session.resolve_pulse()
+	assert_eq(session.phase, &"ended")
+	assert_eq(session.placement_code(ADDER, Vector2i(2, 2)), &"locked")
+	assert_eq(session.move_code(Vector2i(1, 1), Vector2i(2, 2)), &"locked")
+
+
 func test_level_lasts_exactly_turns_turns() -> void:
 	var session: GameSession = _simple([1, 1, 1])
 	for expected_turn: int in 3:

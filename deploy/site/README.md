@@ -17,6 +17,14 @@ The Worker (`src/worker.ts` is the entry, the rules are in `src/site.ts`):
   It refuses bodies over 256 KiB (413). It counts the bytes as it reads, so a
   body without a `Content-Length` (or with a false one) is cut off at the
   limit, not read whole.
+- Never caches an API answer (`no-store`), except `GET /api/public/*`, the
+  public totals (`/api/public/totals.json` and `.csv`). Those are answered from
+  the edge cache (`caches.default`); on a miss the service's 200 is stored
+  there and returned with the service's own `Cache-Control`
+  (`public, max-age=86400`), so the service is asked about once a day however
+  often the files are fetched. One copy is stored per path: the query is not
+  sent on. A refusal or an error is never stored. Without a cache (the tests'
+  runtime) it is a plain proxy.
 - Answers 404 for `/api/admin/*` and never forwards it, whatever the
   headers; admin is only on the Railway domain. It never forwards an
   `Authorization` header.
@@ -67,7 +75,15 @@ export templates. It refuses to build until the game has its play-data
 controls (the consent question, the `share_play_data` setting and
 "Delete my play data"), because the landing page's privacy section promises
 them. It also refuses a landing page with more than one script or with an
-inline event handler (`scripts/inline-script-hash.mjs`). Set `GODOT=/path/to/Godot` if Godot is not in
+inline event handler (`scripts/inline-script-hash.mjs`). Two more refusals
+come with action recording (spec 15.28): the game's age question and the
+landing page's Privacy text about it only together (a build with one and not
+the other stops), and no `[[DATA HOLDER ...]]` or `[[DATA LOCATION ...]]`
+placeholder left on the landing page. `docs/landing/index.html` still says
+"Write to [[DATA HOLDER: contact address]].", so every build, also with
+`SKIP_GAME=1`, exits 1 until the owner names that mailbox; then
+`test/landing.test.ts` ("the only placeholder left is the contact address")
+changes to expect none. Set `GODOT=/path/to/Godot` if Godot is not in
 `/Applications`. Use `SKIP_GAME=1 npm run build` to rebuild only the pages.
 `dist/` is git-ignored.
 
@@ -89,7 +105,8 @@ npx wrangler dev --local --var RAILWAY_URL:http://127.0.0.1:8787 --var EDGE_SECR
    npx wrangler whoami
    ```
 
-3. Build the site:
+3. Build the site (it refuses while a `[[DATA ...]]` placeholder is on the
+   landing page, see "Build and test"):
 
    ```sh
    npm run build

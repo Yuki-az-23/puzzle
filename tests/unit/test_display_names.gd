@@ -26,6 +26,8 @@ extends "res://tests/test_base.gd"
 ## included. The match is case-sensitive (also in capitals), except for the
 ## six piece words, which count in any case ("per emitter"): unlike "decay",
 ## "feedback" or "tide" they have no common-noun use in a player text.
+## The server's ids for what a cell holds (WIRE_IDS) are the one exception,
+## in the one script that owns them.
 ## It also pins what must NOT change: the level-file keys and the outcome ids.
 
 const Names := preload("res://src/systems/names.gd")
@@ -92,6 +94,13 @@ const DISPLAY_NAMES: Array[String] = ["Kin", "Tide", "Echo", "Prism", "Basis", "
 const PIECE_NAMES_ANY_CASE: Array[String] = ["Emitter", "Emitters", "Observer", "Observers", "Barrier", "Barriers"]
 ## The one script that spells them.
 const NAMES_SCRIPT: String = "res://src/systems/names.gd"
+## Ids of the server contract that happen to be piece words (spec 15.28: what
+## a cell holds, services/equilibrium-api/src/schemas.js ONS). In the one
+## script listed, a string that is exactly such an id, in lower case, is no
+## display name. Every other script asks that script's constants.
+const WIRE_IDS: Dictionary = {
+	"res://src/systems/action_log.gd": ["emitter", "observer", "barrier"],
+}
 ## Words of the working names' arithmetic that a world's name must not carry.
 const WORLD_OLD_WORDS: Array[String] = ["addition", "subtraction", "multiplication", "division"]
 ## In a script the lower-case "multiplier" is the common noun of the score
@@ -626,6 +635,8 @@ func test_only_the_names_table_spells_a_display_name() -> void:
 		for line_index: int in lines.size():
 			for literal: String in string_literals(lines[line_index]):
 				literals += 1
+				if WIRE_IDS.has(path) and (WIRE_IDS[path] as Array).has(literal):
+					continue
 				for name_text: String in DISPLAY_NAMES:
 					var typed: bool = types_a_name(literal, name_text)
 					assert_false(typed, "%s:%d types the name %s in a string instead of asking Names: %s" % [

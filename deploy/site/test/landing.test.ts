@@ -503,7 +503,7 @@ test("privacy text is the pinned text, word for word", () => expect(sectionText(
 test("privacy: the sign-up is closed; how to leave, with and without the button; what the list still keeps", () => {
   const text = sectionText("privacy");
   expect(text).toContain(
-    'This page no longer takes sign-ups. If you signed up before, the button "Take me off the test list" shows here, in the browser you signed up with, and removes your sign-up.',
+    'This page no longer takes sign-ups. If you signed up before, the button "Take me off the test list" shows here, in the browser you signed up with, and removes your sign-up and the play data linked to it.',
   );
   // The button needs the key this browser kept. Without it (another device,
   // cleared site data) the earlier route still stands, in its earlier words.
@@ -543,4 +543,144 @@ test("the removal button never says more than the page knows", () => {
   expect(sectionText("privacy")).toContain("answer any message I send you");
   // a request that cannot even be made does not leave the line on "Removing…"
   expect(s).toMatch(/try\s*{\s*send\("DELETE", { token: token }\)[\s\S]*?}\s*catch \(e\) { busy = false; failed\(\); }/);
+});
+
+test("build-site.sh checks the game's consent text and the Privacy text against each other", () => {
+  const sh = readFileSync(fileURLToPath(new URL("../scripts/build-site.sh", import.meta.url)), "utf8");
+  // the game asks the age -> the page must say 16 and over and link the totals
+  expect(sh).toContain('if grep -qF -- "Are you 16 or older?" "$REPO_DIR/src/ui/play_data_consent.gd"; then');
+  expect(sh).toContain('grep -qF -- "The test is for players aged 16 and over" "$LANDING"');
+  expect(sh).toContain('grep -qF -- "/api/public/totals.csv" "$LANDING"');
+  expect(sh).toContain(
+    "build-site: the game asks the age and names the published totals, but the Privacy text does not (docs/landing/index.html). Build with Task 10 of the action recording plan.",
+  );
+  // the page says 16 and over -> the game must ask it and know the terms
+  expect(sh).toContain('require_game "src/ui/play_data_consent.gd" "Are you 16 or older?"');
+  expect(sh).toContain('require_game "src/systems/play_report.gd" "TERMS_VERSION"');
+  // both checks run before the export
+  expect(sh.indexOf("Are you 16 or older?")).toBeLessThan(sh.indexOf("--export-release"));
+});
+
+// ---- privacy: action recording (spec 15.28, 4.5) ----
+
+/** One `dd` per sentence group, as the page has them; text as sectionText gives it. */
+const PRIVACY_SENTENCES = [
+  // Detailed, with everything the action log and the context send
+  "Detailed: the level counts and the same as Results only, plus what you placed on each wave, how many particles were collected, " +
+    "the chaos after each wave, and where particles were lost. It also sends everything you do on the board in each try: every operator " +
+    "you pick, let go of, place, move, turn or remove, every press on the board that does nothing, every press the game does not " +
+    "accept, every pulse, hint, rewind, restart and tutorial step, each hint you close, each replay you skip, each time you show " +
+    "or hide your mistakes, each time you open Settings, and each change of language or of upright or landscape, " +
+    "in order, with the time of each to the half second and whether you used touch, a mouse or keys. And the game's language, upright " +
+    "or landscape, whether the small layout is used, text size, whether the device is touch only, reduced motion, the timer setting, " +
+    "whether the tutorial was opened, and how long you planned each wave and watched its replay. If you leave a level for the menu " +
+    "before it ends, that try is sent too, marked incomplete. Closing the tab sends nothing.",
+  // 16 and over
+  "Age The test is for players aged 16 and over. Before the game offers Results only or Detailed it asks \"Are you 16 or older?\". " +
+    "The answer stays on your device and is never sent. If you are younger you can play the whole game: only Off and Level counts only " +
+    "can be chosen, and nothing is kept under an id. Until you answer, the game sends nothing under an id. If you answer No after you " +
+    "shared Results only or Detailed, the game moves you to Level counts only and asks the server to delete everything this browser sent.",
+  // 3 months, then the public totals
+  "How long Everything kept under a random id (Results only and Detailed) is kept for 3 months and then deleted.",
+  "Play shared at Detailed is also added to totals, up to a month before it is deleted: counts and sums per month, level, game build, " +
+    "language, input kind and screen form, with no id and no time finer than the month. Results only play is never added to them, and " +
+    "neither is anything sent before the game showed the text that says so. A group that fewer than 5 testers added to is merged into " +
+    "a wider one or left out, so no row can be about one person. The totals are in the public domain (CC0), free for anyone to use, " +
+    "with no conditions: totals.csv and totals.json . The JSON file describes each column.",
+  // what the totals keep after a deletion
+  "What was already added to the published totals cannot be taken out, because nothing in the totals says whose it was.",
+  // who holds it, the purpose, the basis, where it is, the rights
+  "Who holds it, and your rights The data is held by the Equilibrium playtest (solorpunk.com). Write to [[DATA HOLDER: contact address]].",
+  "It is collected for one purpose: to see how players use the game, so that the game and its interface can be made better.",
+  "The basis is your consent. You withdraw it in the game, in Settings > Progress: choose Off or a lower level, and use \"Delete my play data\".",
+  "The play data is stored in the European Union (the Netherlands), on servers run for us by Railway. The site is delivered by Cloudflare.",
+  "You can ask for a copy of your data, or for a correction, at the address above. You have the right to complain to a data protection authority.",
+  // the closing line
+  "No ads and no third-party tracking. The game records your play only if you choose it, as described above. The server sees your IP address",
+];
+
+test("privacy: 16 and over, 3 months, public totals, who holds it, the right to complain", () => {
+  const text = sectionText("privacy");
+  for (const sentence of PRIVACY_SENTENCES) expect(text, sentence.slice(0, 40)).toContain(sentence);
+  expect(text).not.toContain("No ads and no tracking scripts.");
+  // the earlier Detailed paragraph ended after "where particles were lost."; it is not kept as a second paragraph
+  expect(text.match(/Detailed: the level counts/g)).toHaveLength(1);
+});
+
+// Each kind of the game's action log (src/systems/action_log.gd, KINDS), and
+// the words of the Privacy page's Detailed paragraph that name it. A new kind
+// in the game fails this test until the page names it too.
+const ACTION_KIND_WORDS: Record<string, string> = {
+  plan: "every pulse", // a wave's planning starts: the waves are already named by the pulses
+  select: "every operator you pick",
+  pick: "every operator you pick",
+  clear: "let go of",
+  place: "place,",
+  move: "move,",
+  rotate: "turn or remove",
+  remove: "turn or remove",
+  refuse: "every press the game does not accept",
+  press: "every press on the board that does nothing",
+  pulse: "every pulse",
+  skip: "each replay you skip",
+  hint: "hint, rewind",
+  hint_close: "each hint you close",
+  rewind: "rewind, restart",
+  rewind_refuse: "every press the game does not accept",
+  restart: "restart and tutorial step",
+  tut_open: "tutorial step",
+  tut_step: "tutorial step",
+  tut_close: "tutorial step",
+  marks: "each time you show or hide your mistakes",
+  lang: "each change of language",
+  flip: "of upright or landscape",
+  leave: "each time you open Settings",
+};
+
+test("privacy: the Detailed paragraph names every kind of the game's action log", () => {
+  const gd = readFileSync(fileURLToPath(new URL("../../../src/systems/action_log.gd", import.meta.url)), "utf8");
+  const m = /const KINDS: Array\[String\] = \[([\s\S]*?)\]/.exec(gd);
+  expect(m, "KINDS in action_log.gd").not.toBeNull();
+  const kinds = [...m![1].matchAll(/"([a-z_]+)"/g)].map((k) => k[1]);
+  expect(kinds.length).toBeGreaterThan(20);
+  expect(Object.keys(ACTION_KIND_WORDS).sort()).toEqual([...kinds].sort());
+  const detailed = sectionText("privacy").match(/Detailed: the level counts[^]*?Closing the tab sends nothing\./);
+  expect(detailed).not.toBeNull();
+  for (const kind of kinds) expect(detailed![0], kind).toContain(ACTION_KIND_WORDS[kind]);
+  // leaving for the menu has its own sentence
+  expect(detailed![0]).toContain("If you leave a level for the menu before it ends, that try is sent too");
+});
+
+test("privacy: the totals links point at /api/public/totals.csv and .json", () => {
+  const privacy = innerHtml("privacy");
+  const links = [...privacy.matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>([^<]*)<\/a>/g)].map((m) => [m[1], m[2]]);
+  // absolute, like the Play link: the page is also published away from the site (an artifact copy)
+  expect(links).toEqual([
+    ["https://equilibrium.solorpunk.com/api/public/totals.csv", "totals.csv"],
+    ["https://equilibrium.solorpunk.com/api/public/totals.json", "totals.json"],
+  ]);
+});
+
+test("privacy: the only placeholder left is the contact address", () => {
+  // The holder's name and the data location were supplied on 2026-11-20 (plan rulings);
+  // when the owner names a mailbox this changes to toEqual([]).
+  expect([...new Set(sectionText("privacy").match(/\[\[[^\]]*\]\]/g) ?? [])].sort()).toEqual([
+    "[[DATA HOLDER: contact address]]",
+  ]);
+  expect(markup().replace(/<section[^>]*id="privacy"[\s\S]*?<\/section>/, "")).not.toMatch(/\[\[DATA /);
+});
+
+const PLACEHOLDER = /\[\[DATA (HOLDER|LOCATION)/; // the same pattern as the script's grep -E
+
+test("build-site.sh refuses a page that still has a placeholder", () => {
+  const sh = readFileSync(fileURLToPath(new URL("../scripts/build-site.sh", import.meta.url)), "utf8");
+  expect(sh).toContain("grep -nE '\\[\\[DATA (HOLDER|LOCATION)' \"$LANDING\"");
+  expect(sh).toContain("privacy text: [[...]] placeholders are not filled in");
+  // the guard runs before the export
+  expect(sh.indexOf("placeholders are not filled in")).toBeGreaterThan(-1);
+  expect(sh.indexOf("placeholders are not filled in")).toBeLessThan(sh.indexOf("--export-release"));
+  expect(PLACEHOLDER.test(page())).toBe(true); // today: the contact address is still there
+  const filled = page().replace(/\[\[DATA [^\]]*\]\]/g, "x");
+  expect(PLACEHOLDER.test(filled)).toBe(false); // once it is filled in, the guard passes:
+  expect(filled.includes("[[")).toBe(true); // the page's script keeps its own "[[" (the light falloff table)
 });

@@ -545,8 +545,21 @@ func _test_exact_state(n: int) -> void:
 	_announced.clear()
 	_rewound.clear()
 	var before: int = _stamina.stamina
+	var log_before: Array = _log_events(board)
 	_check(bool(board.call("rewind", false)), "rewind(false) while planning wave 3")
 	session = _session_of(board)
+	# The action log (spec 15.28): the rewind is two more events, nothing is cut.
+	var log_after: Array = _log_events(board)
+	var played: Array = _log_kinds(log_after).filter(func(kind: Variant) -> bool: return kind != "skip")
+	_check(log_after.size() == log_before.size() + 2 and log_after.slice(0, log_before.size()) == log_before and not log_before.is_empty(),
+		"the action log keeps every event from before the rewind (%d) and gains two" % log_before.size())
+	_check(played.size() >= 6 and played.slice(played.size() - 6) == ["pulse", "plan", "pulse", "plan", "rewind", "plan"],
+		"it reads ..., pulse, plan, pulse, plan, rewind, plan (%s)" % [played.slice(maxi(0, played.size() - 6))])
+	if log_after.size() >= 2:
+		var rewind_event: Dictionary = log_after[-2]
+		var plan_event: Dictionary = log_after[-1]
+		_check(rewind_event.get("k") == "rewind" and rewind_event.get("to") == 2 and rewind_event.get("w") == 2 and plan_event.get("k") == "plan" and plan_event.get("w") == 2,
+			"rewind {to: 2}, then plan, both on wave 2 (%s, %s)" % [rewind_event, plan_event])
 	var differing: PackedStringArray = _differences(_state(board), planned[1])
 	_check(differing.is_empty(), "level %d: everything equals the planning of wave 2 the first time %s" % [n, str(differing)])
 	_check(session.score < score_after_two and session.score == int(planned[1]["score"]),
@@ -572,6 +585,10 @@ func _test_exact_state(n: int) -> void:
 	_announced.clear()
 	_check(bool(board.call("rewind", true)), "rewind(true) while planning wave 3")
 	session = _session_of(board)
+	var log_first: Array = _log_events(board)
+	_check(log_first.size() >= 2 and (log_first[-2] as Dictionary).get("k") == "rewind" and (log_first[-2] as Dictionary).get("to") == 1
+		and (log_first[-1] as Dictionary).get("k") == "plan" and (log_first[-1] as Dictionary).get("w") == 1,
+		"back to wave 1 is rewind {to: 1}, then plan on wave 1, in the action log")
 	differing = _differences(_state(board), planned[0])
 	_check(differing.is_empty(), "level %d: back to wave 1, everything equals its first planning %s" % [n, str(differing)])
 	_check(session.score == 0 and session.turn_index == 0 and session.turn_records.is_empty() and not session.operators_placed().is_empty(),
@@ -1140,6 +1157,23 @@ func _test_disabled_says_why() -> void:
 		_check(_status_of(board).begins_with("This is wave 1"), "and the status line says it ('%s')" % _status_of(board))
 		board.call("_set_status", "")
 	_check(_session_of(board).turn_index == 0 and _stamina.stamina == 3, "nothing else happened")
+	# The action log (spec 15.28): each refusal is one event, on every path.
+	var refusals: Array = _log_events(board).filter(func(event: Variant) -> bool: return (event as Dictionary).get("k") == "rewind_refuse")
+	_check(refusals.size() == 2 and (refusals[0] as Dictionary).get("why") == "first_wave" and (refusals[1] as Dictionary).get("why") == "first_wave"
+		and (refusals[1] as Dictionary).get("via") == "mouse",
+		"each click on a disabled rewind button is one rewind_refuse {why: first_wave} in the action log (%s)" % [refusals])
+	var log_size: int = _log_events(board).size()
+	_key(true)
+	_key(false)
+	var by_key: Array = _log_events(board).slice(log_size)
+	_check(by_key.size() == 1 and (by_key[0] as Dictionary).get("k") == "rewind_refuse" and (by_key[0] as Dictionary).get("why") == "first_wave" and (by_key[0] as Dictionary).get("via") == "key",
+		"the rewind key on wave 1 is one rewind_refuse {why: first_wave} too (%s)" % [by_key])
+	log_size = _log_events(board).size()
+	board.call("rewind", true)
+	var by_call: Array = _log_events(board).slice(log_size)
+	_check(by_call.size() == 1 and (by_call[0] as Dictionary).get("k") == "rewind_refuse" and (by_call[0] as Dictionary).get("why") == "first_wave",
+		"and so is a refused rewind() (%s)" % [by_call])
+	board.call("_set_status", "")
 	_plan_and_pulse(board)
 	_plan_and_pulse(board)
 	_stamina.set_stamina(1)
@@ -1436,3 +1470,16 @@ func _test_through_main() -> void:
 	main.queue_free()
 	await _frames(2)
 	_check_no_errors("through Main")
+
+
+## The board's action log (spec 15.28): its events, and their kinds.
+func _log_events(board: Control) -> Array:
+	var actions: Object = board.call(&"get_action_log") if board != null and board.has_method(&"get_action_log") else null
+	return actions.call(&"events") if actions != null else []
+
+
+func _log_kinds(events: Array) -> Array:
+	var kinds: Array = []
+	for event: Variant in events:
+		kinds.append((event as Dictionary).get("k", "?"))
+	return kinds

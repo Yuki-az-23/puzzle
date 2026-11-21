@@ -201,6 +201,13 @@ func summary() -> Dictionary:
 	return clock.summary()
 
 
+## True only inside the countdown's own start_pulse() call: the board asks it
+## there to record who fired the pulse (spec 15.28, the action log's
+## "pulse" {auto}).
+func is_auto_firing() -> bool:
+	return _auto_firing
+
+
 ## The clock for the board's resume state (WaveClock.to_data()).
 func resume_data() -> Dictionary:
 	return clock.to_data()

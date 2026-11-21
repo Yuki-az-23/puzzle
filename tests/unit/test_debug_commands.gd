@@ -17,6 +17,14 @@ const DebugCommands := preload("res://src/debug/debug_commands.gd")
 const OperatorBase := preload("res://src/operators/operator_base.gd")
 const SaveScript := preload("res://src/levels/save_manager.gd")
 const GameEventsScript := preload("res://src/autoload/game_events.gd")
+const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
+const PlayReport := preload("res://src/systems/play_report.gd")
+const SettingsScript := preload("res://src/autoload/settings_manager.gd")
+
+const TELEMETRY_SETTINGS: String = "user://test_debug_telemetry_settings.cfg"
+const TELEMETRY_QUEUE: String = "user://test_debug_telemetry_queue.json"
+## PlayTelemetry.events_path() for TELEMETRY_QUEUE.
+const TELEMETRY_EVENTS: String = "user://test_debug_telemetry_queue_events"
 
 const LEVEL_1: String = "res://src/levels/data/world_1/level_01.json"
 const NO_LEVEL: String = DebugCommands.NO_LEVEL
@@ -97,6 +105,14 @@ func after_each() -> void:
 		if is_instance_valid(node):
 			node.free()
 	_nodes.clear()
+	PlayTelemetry.web_override = -1
+	for path: String in [TELEMETRY_SETTINGS, TELEMETRY_QUEUE]:
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(path)
+	if DirAccess.dir_exists_absolute(TELEMETRY_EVENTS):
+		for file_name: String in DirAccess.get_files_at(TELEMETRY_EVENTS):
+			DirAccess.remove_absolute(TELEMETRY_EVENTS.path_join(file_name))
+		DirAccess.remove_absolute(TELEMETRY_EVENTS)
 
 
 ## A session on the real level 1 file.
@@ -918,3 +934,80 @@ func test_random_lines_never_break_execution() -> void:
 		count += 1
 	assert_eq(count, 400)
 	assert_true(session.turn_index >= 0)
+
+
+# --- telemetry fill (spec 15.28, 4.2: the queue write) ---------------------------
+
+## Records requests; refuses none, so a request would show.
+class TelemetryRecorder:
+	extends PlayTelemetry.Platform
+	var requests: Array = []
+
+	func send(id: int, method: String, path: String, body: String) -> bool:
+		requests.append([id, method, path, body])
+		return true
+
+	func read_signup_token() -> String:
+		return ""
+
+
+## A sender on scratch files, forced to web behaviour, holding one real
+## queued attempt (its send is never answered).
+func _telemetry_with_one_queued() -> PlayTelemetry:
+	PlayTelemetry.web_override = 1
+	var settings: SettingsScript = SettingsScript.new()
+	settings.settings_path = TELEMETRY_SETTINGS
+	settings.load_from_disk()
+	_nodes.append(settings)
+	settings.set_play_data_age_ok(true)
+	settings.set_share_play_data(PlayReport.DETAIL_ANONYMOUS)
+	var telemetry: PlayTelemetry = PlayTelemetry.new()
+	telemetry.settings = settings
+	telemetry.queue_path = TELEMETRY_QUEUE
+	telemetry.use_platform(TelemetryRecorder.new())
+	_nodes.append(telemetry)
+	telemetry.record({"level_number": 2, "outcome": &"win", "stars": 1})
+	return telemetry
+
+
+func test_telemetry_fill_parses() -> void:
+	var command: Dictionary = DebugCommands.parse("telemetry fill")
+	assert_true(command["ok"])
+	assert_eq(command["cmd"], "telemetry")
+	assert_eq(command["mode"], "fill")
+	assert_false(DebugCommands.parse("telemetry")["ok"], "the mode is needed")
+	assert_false(DebugCommands.parse("telemetry send")["ok"])
+	assert_true(DebugCommands.command_names().has("telemetry"))
+
+
+func test_worst_case_attempt_fills_the_event_budget() -> void:
+	var item: Dictionary = DebugCommands.worst_case_attempt()
+	var bytes: int = JSON.stringify(item["events"]).to_utf8_buffer().size()
+	assert_true(bytes <= PlayReport.EVENTS_MAX_BYTES, "%d bytes" % bytes)
+	assert_true(bytes > PlayReport.EVENTS_MAX_BYTES - 200, "%d bytes: the whole budget" % bytes)
+	assert_true(item.has("context") and item.has("waves"))
+
+
+func test_telemetry_fill_measures_and_puts_the_queue_back() -> void:
+	var ctx: DebugCommands.Context = _ctx(null)
+	_has(_run("telemetry fill", ctx), "no play telemetry here")
+	var telemetry: PlayTelemetry = _telemetry_with_one_queued()
+	var recorder: TelemetryRecorder = telemetry.platform
+	var before: Array[Dictionary] = telemetry.queued()
+	var requests: int = recorder.requests.size()
+	ctx.telemetry = telemetry
+	var text: String = _run("telemetry fill", ctx)
+	_has(text, "50 attempts")
+	_has(text, " ms")
+	_has(text, "nothing was sent")
+	_has(text, "each events file")
+	_has(text, "queuing one attempt costs")
+	assert_eq(telemetry.events_path(), TELEMETRY_EVENTS)
+	assert_true(not DirAccess.dir_exists_absolute(TELEMETRY_EVENTS) or DirAccess.get_files_at(TELEMETRY_EVENTS).is_empty(),
+		"the events files it made are removed")
+	assert_eq(recorder.requests.size(), requests, "it sends nothing")
+	assert_eq(telemetry.queued(), before, "the queue is as it was")
+	var on_disk: Variant = JSON.parse_string(FileAccess.get_file_as_string(TELEMETRY_QUEUE))
+	assert_eq(((on_disk as Dictionary)["queue"] as Array).size(), before.size(), "on disk too")
+	PlayTelemetry.web_override = 0
+	_has(_run("telemetry fill", ctx), "only on the web")

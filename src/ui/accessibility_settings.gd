@@ -89,6 +89,37 @@ extends Control
 ##                  that batch may still arrive. Reset progress also gives a
 ##                  new tester id (PlayTelemetry keeps the old one, so Delete
 ##                  still reaches its data).
+##                  Spec 15.28, 4.4: choosing Results only or Detailed while
+##                  the 16-and-over answer is not "Yes" opens "AgeConfirm"
+##                  below the row ("Are you 16 or older?", "AgeNoButton" /
+##                  "AgeYesButton", focus on No; the pattern of the reset);
+##                  the option shows the choice meanwhile. "Yes" stores the
+##                  answer and the choice; "No" stores the answer and puts
+##                  the option back (a player who was at Results only or
+##                  Detailed is moved to Level counts only, and what this
+##                  browser sent is deleted: SettingsManager, PlayTelemetry;
+##                  when that delete does not reach the server the status
+##                  line says so and that it is tried again,
+##                  PlayDataConsent.AGE_DELETE_FAILED). Escape is "No", as
+##                  on the title's card (spec 15.28, 4.4); only another tab
+##                  closes it unanswered: the option goes back and nothing
+##                  is stored. After a "No" the two
+##                  items carry the tooltip "For players aged 16 and over",
+##                  the row's visible help says so too
+##                  (PlayDataConsent.AGE_ONLY_NOTE, before the privacy
+##                  link: touch has no tooltip),
+##                  and picking one asks again (the owner's ruling: the
+##                  answer can be given again; a disabled PopupMenu item
+##                  cannot be pressed at all, so they stay enabled). Every
+##                  stored choice stores play_data_terms and
+##                  play_data_terms_seen = PlayReport.TERMS_VERSION first
+##                  (this row and the title's card are the only places that
+##                  store terms 2; the option allows picking the item already
+##                  shown, so "Pick Detailed again" works, and a Detailed
+##                  picked again tells PlayTelemetry.detailed_picked_again()).
+##                  The row's help ends with
+##                  PlayDataConsent.LINK_TEXT; at Detailed under older terms
+##                  it says KEPT_EARLIER_DETAILED before it.
 ##
 ## Every change applies at once. The accessibility values and the key
 ## bindings are stored by SettingsManager. The selected tab is remembered for
@@ -201,6 +232,7 @@ const HapticsPlan := preload("res://src/systems/haptics_plan.gd")
 const Haptics := preload("res://src/systems/haptics.gd")
 const PlayReport := preload("res://src/systems/play_report.gd")
 const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
+const PlayDataConsent := preload("res://src/ui/play_data_consent.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 const LanguagePicker := preload("res://src/ui/language_picker.gd")
 
@@ -261,12 +293,14 @@ const META_BINDING_ROW: StringName = &"settings_binding_row"
 const META_WANTED: StringName = &"settings_wanted_width"
 ## The Share play data choices, in the order of PlayReport.DETAIL_LEVELS.
 const SHARE_LABELS: Array[String] = ["Off", "Level counts only", "Results only", "Detailed"]
-const SHARE_HELP: String = "What the web version sends to the test server. Level counts only: one added to a shared tally for each finished level (level, win or which loss, stars, first win, game version, day), with no number and nothing to trace back to you. Results only: the level counts, plus each level's result (win or which loss, stars, score, chaos, particles lost), waves played, tries, hints, rewinds, times, when you finished, the game version and your browser type, under a random tester number, never linked to a sign-up. Detailed: the same as results only, plus which operators you placed, where and facing which way, on each wave, and what each wave collected and lost, linked to your sign-up if you signed up on our site in this browser."
-const SHARE_HELP_DESKTOP: String = "Only the web version sends play data. There it sends nothing, level counts only, your results, or also which operators you placed each wave."
+const SHARE_HELP: String = "What the web version sends to the test server. Level counts only: one added to a shared tally for each finished level (level, win or which loss, stars, first win, game version, day), with no number and nothing to trace back to you. Results only: the level counts, plus each level's result (win or which loss, stars, score, chaos, particles lost), waves played, tries, hints, rewinds, times, when you finished, the game version and your browser type, under a random tester number, never linked to a sign-up. Detailed: the same as results only, plus what you placed on each wave and what each wave collected and lost, and everything you do on the board in each try: every operator you pick, let go of, place, move, turn or remove, every press on the board that does nothing, every press the game does not accept, every pulse, hint, rewind, restart and tutorial step, each hint you close, each replay you skip, each time you show or hide your mistakes, each time you open Settings and each change of language or of upright or landscape, in order, with the time of each and whether you used touch, a mouse or keys. Also the game's language, upright or landscape, the small layout, text size, whether the device is touch only, reduced motion and the timer setting. A try you leave for the menu is sent too. Linked to your sign-up if you signed up on our site in this browser. Kept under your number for 3 months, then deleted; before that it is added to totals with no number in them, which we publish for anyone to use."
+const SHARE_HELP_DESKTOP: String = "Only the web version sends play data. There it sends nothing, level counts only, your results, or also everything you do on the board with its time."
+## The Share row's help at Detailed under terms older than PlayReport.TERMS_VERSION.
+const KEPT_EARLIER_DETAILED: String = "You kept the earlier Detailed. Pick Detailed again to add the new data."
 ## Said after a delete too: a delete stops the link until Detailed is picked again.
 const DELETE_RELINK: String = "Your new play data is not linked to your sign-up until you pick Detailed again."
 ## Ends with DELETE_RELINK (one literal, so it is one catalog key).
-const DELETE_HELP: String = "Deletes everything this browser sent to the test server and starts a new tester number. Sharing stays as chosen above. Level counts carry no number, so they cannot be found or deleted. Your new play data is not linked to your sign-up until you pick Detailed again."
+const DELETE_HELP: String = "Deletes everything this browser sent to the test server and starts a new tester number. Sharing stays as chosen above. Level counts carry no number, so they cannot be found or deleted. What was already added to the published totals carries no number either and cannot be taken out. Your new play data is not linked to your sign-up until you pick Detailed again."
 const DELETE_HELP_DESKTOP: String = "Only the web version collects play data; nothing was collected here."
 const RESET_CANCELLED: String = "Reset cancelled. Your progress is unchanged."
 const DELETE_CANCELLED: String = "Nothing was deleted."
@@ -352,6 +386,11 @@ var _reset_confirmation: Confirmation = null
 var _share_option: OptionButton = null
 var _delete_button: Button = null
 var _delete_confirmation: Confirmation = null
+## The age question under the Share row (spec 15.28, 4.4), and the item
+## waiting for its answer (-1: none).
+var _age_confirmation: Confirmation = null
+var _age_pending: int = -1
+var _share_help_label: Label = null
 ## The Language row (Display tab): seven flags (LanguagePicker, row form).
 var _language_picker: LanguagePicker = null
 
@@ -510,6 +549,10 @@ func handle_back() -> bool:
 		cancel_key_capture()
 		return true
 	var open: Confirmation = _open_confirmation()
+	if open == _age_confirmation and open != null:
+		# Spec 15.28, 4.4: Escape is "No", here as on the title's card.
+		_on_age_answered(false)
+		return true
 	if open != null:
 		_close_confirmation(open, open.cancelled_text)
 		return true
@@ -530,7 +573,7 @@ func is_delete_confirmation_open() -> bool:
 
 ## The open question, or null.
 func _open_confirmation() -> Confirmation:
-	for confirmation: Confirmation in [_reset_confirmation, _delete_confirmation]:
+	for confirmation: Confirmation in [_reset_confirmation, _delete_confirmation, _age_confirmation]:
 		if confirmation != null and confirmation.is_open():
 			return confirmation
 	return null
@@ -576,6 +619,9 @@ func select_tab(tab: Variant, focus_tab: bool = false, announce: bool = false) -
 		if open != null:
 			open.panel.visible = false
 			_status_label.text = open.cancelled_text
+			if open == _age_confirmation:
+				_age_pending = -1
+				_sync()
 		_show_page(index)
 		_link_focus()
 		if _scroll != null:
@@ -1276,10 +1322,23 @@ func _build_progress(page: VBoxContainer) -> void:
 	for i: int in SHARE_LABELS.size():
 		_share_option.add_item(I18n.t(SHARE_LABELS[i]))
 	_portrait_option(_share_option)
+	# Picking the item already shown must reach _on_share_selected too: it is
+	# how a Detailed under older terms agrees to the new ones, and how a
+	# player relinks after Delete my play data (KEPT_EARLIER_DETAILED,
+	# DELETE_RELINK). Without it OptionButton emits nothing for that pick.
+	_share_option.allow_reselect = true
 	_share_option.item_selected.connect(_on_share_selected)
 	Shell.wire_feedback(_share_option)
-	_add_row(page, "SharePlayDataRow", I18n.t("Share play data"),
-		I18n.t(SHARE_HELP) if PlayTelemetry.is_web() else I18n.t(SHARE_HELP_DESKTOP), _share_option, _share_option)
+	var share_row: PanelContainer = _add_row(page, "SharePlayDataRow", I18n.t("Share play data"),
+		_share_help(), _share_option, _share_option)
+	_share_help_label = share_row.find_child("RowHelp", true, false) as Label
+	_age_confirmation = _build_confirmation(page, _share_option, "AgeConfirm",
+		["AgeNoButton", ""],
+		["AgeYesButton", I18n.t(PlayDataConsent.AGE_YES), ""],
+		"", I18n.t(PlayDataConsent.AGE_NO), &"button", _on_age_answered.bind(false))
+	_age_confirmation.label.name = "AgeConfirmLabel"
+	_age_confirmation.label.text = I18n.t(PlayDataConsent.AGE_QUESTION)
+	_age_confirmation.confirm.pressed.connect(_on_age_answered.bind(true))
 
 	_delete_button = Shell.make_button(I18n.t("Delete my play data"), &"danger")
 	_delete_button.name = "DeletePlayDataButton"
@@ -1301,8 +1360,11 @@ func _build_progress(page: VBoxContainer) -> void:
 
 ## A hidden question below `owner`'s row (see Confirmation). `cancel` is
 ## [node name, description], `confirm` [node name, text, description]; the
-## texts are already translated.
-func _build_confirmation(page: VBoxContainer, owner: Button, panel_name: String, cancel: Array, confirm: Array, cancelled_text: String) -> Confirmation:
+## texts are already translated. `cancel_text` replaces "Cancel",
+## `confirm_kind` the danger look, and `on_cancel` what the cancel button
+## does (else it closes the question with `cancelled_text`).
+func _build_confirmation(page: VBoxContainer, owner: Button, panel_name: String, cancel: Array, confirm: Array, cancelled_text: String,
+		cancel_text: String = "", confirm_kind: StringName = &"danger", on_cancel: Callable = Callable()) -> Confirmation:
 	var confirmation := Confirmation.new()
 	confirmation.owner = owner
 	confirmation.cancelled_text = cancelled_text
@@ -1324,11 +1386,14 @@ func _build_confirmation(page: VBoxContainer, owner: Button, panel_name: String,
 	buttons.alignment = BoxContainer.ALIGNMENT_BEGIN if _portrait else BoxContainer.ALIGNMENT_END
 	buttons.add_theme_constant_override(&"separation", UiStyle.SPACE_3 if _portrait else UiStyle.SPACE_4)
 	box.add_child(buttons)
-	confirmation.cancel = Shell.make_button(I18n.t("Cancel"), &"primary", str(cancel[1]))
+	confirmation.cancel = Shell.make_button(I18n.t("Cancel") if cancel_text.is_empty() else cancel_text, &"primary", str(cancel[1]))
 	confirmation.cancel.name = str(cancel[0])
 	confirmation.cancel.custom_minimum_size = Vector2(140.0, UiStyle.SIZE_BUTTON_PRIMARY)
-	confirmation.cancel.pressed.connect(_close_confirmation.bind(confirmation, cancelled_text))
-	confirmation.confirm = Shell.make_button(str(confirm[1]), &"danger", str(confirm[2]))
+	if on_cancel.is_valid():
+		confirmation.cancel.pressed.connect(on_cancel)
+	else:
+		confirmation.cancel.pressed.connect(_close_confirmation.bind(confirmation, cancelled_text))
+	confirmation.confirm = Shell.make_button(str(confirm[1]), confirm_kind, str(confirm[2]))
 	confirmation.confirm.name = str(confirm[0])
 	confirmation.confirm.custom_minimum_size = Vector2(220.0, UiStyle.SIZE_BUTTON_PRIMARY)
 	if _portrait:
@@ -1628,6 +1693,15 @@ func _update_texts() -> void:
 	_auto_pulse_timer.accessibility_name = I18n.t("Auto-pulse timer, %s") % _auto_pulse_timer_label()
 	_vibration.accessibility_name = I18n.t("Vibration, %s") % HapticsPlan.level_label(_vibration_level())
 	_share_option.accessibility_name = I18n.t("Share play data, %s") % _share_label()
+	var help: String = _share_help()
+	var age_no: bool = Shell.settings() != null and Shell.settings().play_data_age_ok == Shell.SettingsScript.AGE_NO
+	if _share_help_label != null:
+		_share_help_label.text = help
+	_share_option.tooltip_text = help
+	_share_option.accessibility_description = help
+	for i: int in PlayReport.DETAIL_LEVELS.size():
+		var only_16: bool = age_no and PlayReport.sends_attempts(PlayReport.DETAIL_LEVELS[i])
+		_share_option.set_item_tooltip(i, I18n.t(PlayDataConsent.AGE_ONLY) if only_16 else "")
 	_delete_button.accessibility_name = I18n.t("Delete my play data")
 	_delete_button.accessibility_description = "%s %s" % [_delete_help(), I18n.t("Asks for confirmation first.")]
 	_delete_confirmation.label.text = _delete_question()
@@ -2559,17 +2633,93 @@ func _on_share_selected(index: int) -> void:
 	if index < 0 or index >= PlayReport.DETAIL_LEVELS.size():
 		return
 	var settings_node: Shell.SettingsScript = Shell.settings()
+	if settings_node != null and PlayReport.sends_attempts(PlayReport.DETAIL_LEVELS[index]) \
+			and settings_node.play_data_age_ok != Shell.SettingsScript.AGE_YES:
+		# Results only and Detailed are for players aged 16 and over: ask first.
+		_age_pending = index
+		var stored: int = maxi(PlayReport.DETAIL_LEVELS.find(settings_node.share_play_data), 0)
+		_age_confirmation.cancelled_text = I18n.t("Share play data: %s.") % I18n.t(SHARE_LABELS[stored])
+		_open_question(_age_confirmation, I18n.t(PlayDataConsent.AGE_YES), I18n.t("%s No is selected. Press %s for Yes."))
+		return
+	_store_share(index)
+
+
+## Stores the Share choice `index` (with the current terms; it answers the
+## title screen's question too) and reports it.
+func _store_share(index: int) -> void:
+	var settings_node: Shell.SettingsScript = Shell.settings()
+	var detailed_again: bool = settings_node != null and PlayReport.DETAIL_LEVELS[index] == PlayReport.DETAIL_DETAILED \
+			and settings_node.share_play_data == PlayReport.DETAIL_DETAILED
 	if settings_node != null:
+		settings_node.set_play_data_terms(PlayReport.TERMS_VERSION)
+		settings_node.set_play_data_terms_seen(PlayReport.TERMS_VERSION)
 		settings_node.set_share_play_data(PlayReport.DETAIL_LEVELS[index])
 		# Choosing here answers the title screen's question too.
 		settings_node.set_play_data_asked(true)
+	var driver: PlayTelemetry = _telemetry()
+	if detailed_again and driver != null:
+		# The level did not change, so no setting_changed tells the sender.
+		driver.detailed_picked_again()
 	_sync()
 	var note: String = "" if PlayTelemetry.is_web() else " " + I18n.t("Only the web version sends play data.")
-	var driver: PlayTelemetry = _telemetry()
 	if PlayTelemetry.is_web() and driver != null and driver.is_busy() \
 			and PlayReport.DETAIL_LEVELS[index] != PlayReport.DETAIL_DETAILED:
 		note = " " + I18n.t("One batch already on its way may still arrive; Delete my play data removes it.")
 	_report(I18n.t("Share play data: %s.") % _share_label() + note)
+
+
+## The age question's answer (see the header): "Yes" stores the waiting
+## choice, "No" puts the option back.
+func _on_age_answered(ok: bool) -> void:
+	var index: int = _age_pending
+	_age_pending = -1
+	_age_confirmation.panel.visible = false
+	var settings_node: Shell.SettingsScript = Shell.settings()
+	var was_sharing: bool = settings_node != null and PlayReport.sends_attempts(settings_node.share_play_data)
+	if settings_node != null:
+		settings_node.set_play_data_age_ok(ok)
+	_link_focus()
+	Shell.focus_silently(_share_option)
+	if ok and index >= 0:
+		_store_share(index)
+		return
+	_sync()
+	var text: String = I18n.t("Share play data: %s.") % _share_label()
+	if not ok and was_sharing:
+		# PlayTelemetry asked the server to delete what this browser sent.
+		var failed: bool = PlayDataConsent.age_delete_failed_now(get_tree() if is_inside_tree() else null)
+		var driver: PlayTelemetry = _telemetry()
+		if not failed and driver != null and driver.is_busy(PlayTelemetry.KIND_DELETE) \
+				and not driver.delete_finished.is_connected(_on_age_delete_finished):
+			driver.delete_finished.connect(_on_age_delete_finished, CONNECT_ONE_SHOT)
+		text = "%s %s" % [text, I18n.t(PlayDataConsent.AGE_DELETE_FAILED) if failed else I18n.t(PlayDataConsent.AGE_NO_DELETES)]
+	_report(text)
+
+
+## The delete a "No" to the age question asked for ended: a failed one is
+## said (PlayTelemetry sends it again by itself), a confirmed one is not.
+func _on_age_delete_finished(ok: bool) -> void:
+	if not ok:
+		_report(I18n.t(PlayDataConsent.AGE_DELETE_FAILED))
+
+
+## True while the age question under the Share row is open.
+func is_age_confirmation_open() -> bool:
+	return _age_confirmation != null and _age_confirmation.is_open()
+
+
+## The Share play data row's help (see the header).
+func _share_help() -> String:
+	var parts: PackedStringArray = PackedStringArray([I18n.t(SHARE_HELP) if PlayTelemetry.is_web() else I18n.t(SHARE_HELP_DESKTOP)])
+	var settings_node: Shell.SettingsScript = Shell.settings()
+	if PlayTelemetry.is_web() and settings_node != null and settings_node.share_play_data == PlayReport.DETAIL_DETAILED \
+			and settings_node.play_data_terms < PlayReport.TERMS_VERSION:
+		parts.append(I18n.t(KEPT_EARLIER_DETAILED))
+	if settings_node != null and settings_node.play_data_age_ok == Shell.SettingsScript.AGE_NO:
+		# On screen, not only in the items' tooltips (touch has none).
+		parts.append(I18n.t(PlayDataConsent.AGE_ONLY_NOTE))
+	parts.append(I18n.t(PlayDataConsent.LINK_TEXT))
+	return " ".join(parts)
 
 
 ## The choice the Share play data option shows.
@@ -2697,23 +2847,30 @@ func _on_delete_pressed() -> void:
 	_open_question(_delete_confirmation, I18n.t("Yes, delete it"))
 
 
-## Shows `confirmation` (closing any other), focuses its Cancel and reads it.
-func _open_question(confirmation: Confirmation, yes_text: String) -> void:
+## Shows `confirmation` (closing any other), focuses its Cancel and reads it
+## (`spoken`, when given, instead of the Cancel sentence).
+func _open_question(confirmation: Confirmation, yes_text: String, spoken: String = "") -> void:
 	if confirmation.is_open():
 		Shell.focus_silently(confirmation.cancel)
 		return
 	if _tab != TAB_PROGRESS:
 		select_tab(TAB_PROGRESS)
-	for other: Confirmation in [_reset_confirmation, _delete_confirmation]:
-		if other != confirmation:
+	for other: Confirmation in [_reset_confirmation, _delete_confirmation, _age_confirmation]:
+		if other != confirmation and other.is_open():
 			other.panel.visible = false
+			if other == _age_confirmation:
+				_age_pending = -1
+				_sync()
 	confirmation.panel.visible = true
 	_link_focus()
 	Shell.focus_silently(confirmation.cancel)
 	_status_label.text = ""
 	# Yes is drawn after Cancel: on its right, or on its left right to left.
 	var toward_yes: StringName = KeyBindings.MOVE_LEFT if confirmation.cancel.is_layout_rtl() else KeyBindings.MOVE_RIGHT
-	Shell.announce(I18n.t("%s Cancel is selected. Press %s for %s.") % [confirmation.label.text, _bindings().describe(toward_yes), yes_text])
+	if spoken.is_empty():
+		Shell.announce(I18n.t("%s Cancel is selected. Press %s for %s.") % [confirmation.label.text, _bindings().describe(toward_yes), yes_text])
+	else:
+		Shell.announce(spoken % [confirmation.label.text, _bindings().describe(toward_yes)])
 	# The question appears below the button: bring it into view.
 	get_tree().create_timer(0.05).timeout.connect(_reveal_confirmation)
 
@@ -2762,6 +2919,9 @@ func _on_delete_finished(ok: bool) -> void:
 
 func _close_confirmation(confirmation: Confirmation, message: String) -> void:
 	confirmation.panel.visible = false
+	if confirmation == _age_confirmation:
+		_age_pending = -1
+		_sync()
 	_link_focus()
 	Shell.focus_silently(confirmation.owner)
 	_report(message)
