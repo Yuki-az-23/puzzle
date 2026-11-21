@@ -293,6 +293,47 @@ up after 10 s with exit code 4. It now draws the frame by force after 1.5 s
 ("forced draw"); exit code 4 is left for a forced draw that also fails. In run
 3, 15 of 16 shots took the forced path; the pictures are the same.
 
+Run 5 (2026-11-21, final check of the showcase-wave branch: the real pulse
+and the forward waves; 1280x720, `--scale 1`, 8 s after the warm-up, one run
+at a time; the Godot editor of the main checkout was open, which as in run 1
+left the window unpaced). Pulses ran the whole time (`--keys` with P every
+0.3 s, so a new pulse starts as soon as one ends); "fronts" is how many were
+live at the end of the run.
+
+| Level | Auras lit | Waves | Frames / s | Interval mean | Interval worst | Render CPU | Forced frame | Draw calls |
+|---|---|---|---|---|---|---|---|---|
+| Full | 0 | none (no pulse) | 261.6 | 3.82 ms | 17.4 ms | 0.74 ms | 3.72 ms | 288 |
+| Full | 0 | 8 held (`--wave-stress`) | 220.2 | 4.54 ms | 16.7 ms | 0.81 ms | 4.17 ms | 289 |
+| Full | 0 | pulse running (2 live) | 231.4 | 4.32 ms | 16.1 ms | 0.80 ms | 3.78 ms | 308 |
+| Full | 12 | pulse running (2 live) | 164.4 | 6.08 ms | 18.7 ms | 1.03 ms | 3.90 ms | 320 |
+| Full | 48 | pulse running (2 live) | 197.8 | 5.06 ms | 16.8 ms | 0.85 ms | 3.74 ms | 356 |
+| Light | 48 (textures) | pulse running, bands | 239.9 | 4.17 ms | 20.7 ms | 0.79 ms | 3.69 ms | 357 |
+
+Against run 4 (before the change; Full 0 forced 5.6 ms, Full 48 7.5 ms,
+Light 48 5.3 ms) nothing got slower; the forced frames of this run are lower
+across the board, so the two runs differ by more than the change does. **What
+the wave shader costs:** one draw call (288 -> 289 draw calls), and about
+0.5 ms of GPU time per 1280x720 frame on the M4 with all eight slots full
+(forced 3.72 -> 4.17 ms; section 9a measured 3.33 -> 4.14 ms), the same with
+two fronts or eight: it is the fill of one board-sized rect. Render CPU stays
+under 1.1 ms in every row. The pulse itself (moving particles, their marks,
+the pill lights) adds about 20 draw calls (288 -> 308). The frame rate does
+not order with the aura count here (12 auras slower than 48): the spread
+between runs is larger than the auras' cost, as in runs 2-4.
+
+Web, final check (same day, the "Showcase Web" export of this branch, headless
+Chrome with ANGLE on Metal, WebGL 2, single-threaded build; a pulse started
+with P and screenshots at 2.0, 2.9, 4.1 and 4.6 s). Every shader compiled:
+the console has no shader error, only the two expected autoload errors of the
+addons the preset leaves out. At 1280x720 the requestAnimationFrame rate is
+60.2 fps (16.6 ms mean, 16.8 ms worst over 4 s), the readout said 58-59 fps,
+render CPU 0.81-0.91 ms, 308 draw calls, worst frame 50 ms in its last 2 s
+(one long frame, once a pulse started). Mid-pulse the Prism front runs left
+along row 3 towards Echo (2.9 s) and Echo's rings spread from its pill
+(4.1 s). With a 390x664 touch phone emulated (DPR 3) Auto chose Light; the
+Light bands run (a soft cyan band leaving Prism at 2.9 s), 60.2 fps, 16.6 ms
+mean, 16.8 ms worst. A real phone is still not measured.
+
 ## 9a. The sample pulse: real rules, light in sync, forward waves
 
 The owner's notes on the first showcase: the particles did not meet the
