@@ -293,6 +293,127 @@ up after 10 s with exit code 4. It now draws the frame by force after 1.5 s
 ("forced draw"); exit code 4 is left for a forced draw that also fails. In run
 3, 15 of 16 shots took the forced path; the pictures are the same.
 
+Run 5 (2026-11-21, final check of the showcase-wave branch: the real pulse
+and the forward waves; 1280x720, `--scale 1`, 8 s after the warm-up, one run
+at a time; the Godot editor of the main checkout was open, which as in run 1
+left the window unpaced). Pulses ran the whole time (`--keys` with P every
+0.3 s, so a new pulse starts as soon as one ends); "fronts" is how many were
+live at the end of the run.
+
+| Level | Auras lit | Waves | Frames / s | Interval mean | Interval worst | Render CPU | Forced frame | Draw calls |
+|---|---|---|---|---|---|---|---|---|
+| Full | 0 | none (no pulse) | 261.6 | 3.82 ms | 17.4 ms | 0.74 ms | 3.72 ms | 288 |
+| Full | 0 | 8 held (`--wave-stress`) | 220.2 | 4.54 ms | 16.7 ms | 0.81 ms | 4.17 ms | 289 |
+| Full | 0 | pulse running (2 live) | 231.4 | 4.32 ms | 16.1 ms | 0.80 ms | 3.78 ms | 308 |
+| Full | 12 | pulse running (2 live) | 164.4 | 6.08 ms | 18.7 ms | 1.03 ms | 3.90 ms | 320 |
+| Full | 48 | pulse running (2 live) | 197.8 | 5.06 ms | 16.8 ms | 0.85 ms | 3.74 ms | 356 |
+| Light | 48 (textures) | pulse running, bands | 239.9 | 4.17 ms | 20.7 ms | 0.79 ms | 3.69 ms | 357 |
+
+Against run 4 (before the change; Full 0 forced 5.6 ms, Full 48 7.5 ms,
+Light 48 5.3 ms) nothing got slower; the forced frames of this run are lower
+across the board, so the two runs differ by more than the change does. **What
+the wave shader costs:** one draw call (288 -> 289 draw calls), and about
+0.5 ms of GPU time per 1280x720 frame on the M4 with all eight slots full
+(forced 3.72 -> 4.17 ms; section 9a measured 3.33 -> 4.14 ms), the same with
+two fronts or eight: it is the fill of one board-sized rect. Render CPU stays
+under 1.1 ms in every row. The pulse itself (moving particles, their marks,
+the pill lights) adds about 20 draw calls (288 -> 308). The frame rate does
+not order with the aura count here (12 auras slower than 48): the spread
+between runs is larger than the auras' cost, as in runs 2-4.
+
+Web, final check (same day, the "Showcase Web" export of this branch, headless
+Chrome with ANGLE on Metal, WebGL 2, single-threaded build; a pulse started
+with P and screenshots at 2.0, 2.9, 4.1 and 4.6 s). Every shader compiled:
+the console has no shader error, only the two expected autoload errors of the
+addons the preset leaves out. At 1280x720 the requestAnimationFrame rate is
+60.2 fps (16.6 ms mean, 16.8 ms worst over 4 s), the readout said 58-59 fps,
+render CPU 0.81-0.91 ms, 308 draw calls, worst frame 50 ms in its last 2 s
+(one long frame, once a pulse started). Mid-pulse the Prism front runs left
+along row 3 towards Echo (2.9 s) and Echo's rings spread from its pill
+(4.1 s). With a 390x664 touch phone emulated (DPR 3) Auto chose Light; the
+Light bands run (a soft cyan band leaving Prism at 2.9 s), 60.2 fps, 16.6 ms
+mean, 16.8 ms worst. A real phone is still not measured.
+
+## 9a. The sample pulse: real rules, light in sync, forward waves
+
+The owner's notes on the first showcase: the particles did not meet the
+operators, an operator's light was not in time with its particle, and the
+light stayed a still patch round the pill. The sample board now plays a pulse
+by the game's rules and sends the light forward across the board.
+
+**Real rules** (`screens/look_showcase/showcase_wave.gd`, pure). A 5 x 4
+miniature level in the game's level format: an Emitter at (0,0) sending two
+Amplitude particles of density 2, Kin [+] at (1,0), Tide [-] at (4,0), Prism
+[/] at (4,2), Echo [*] at (0,2), the Barrier at (2,1) and the Observer at
+(0,3). `build()` places the operators with `GameSession.apply_action()` and
+resolves one pulse with `resolve_pulse()`, as a tutorial demo does; every
+particle, every change and every time is read from the TurnResult's event
+log. What the log says: Kin merges the two into Amplitude 4 Dense (t 0.85 s),
+Tide refines it (1.90 s), Prism splits it into Amplitude 2 and Frequency 2,
+Fragmented (2.60 s), Echo copies each into four Excited particles of density
+1 (4.00 s), and the Observer collects all four (4.18 s; the level is won).
+The board draws each particle with its type, density and state marks (Dense
+ring, Refined pale outline, Fragmented crack, Excited trail) where the log
+puts it, 0.35 s per cascade step (Excited: two cells per step).
+
+**Light in sync.** An operator's light is the StageLight envelope round each
+arrival: it starts rising 0.5 s before, peaks AT the arrival (the test checks
+within 1/240 s) and falls over 0.8 s; a second arrival while lit takes the
+higher envelope, so it never dips. The pill's fill and sign follow it.
+
+**Forward waves.** Each operate event sends one front per outgoing direction
+(the incoming direction when the particle passes through). The crest leaves
+the operator at the arrival, with the light's peak, and travels straight to
+the board field's edge at 6 cells/s (particles: 2.9 cells/s, Excited 5.7, so
+the crest leads every particle it is sent with; the test checks it on every
+key of every output);
+it carries the operator's character (Kin sparks, Tide field lines, Echo
+rings, Prism cyan and pink rays), widens 0.09 cells per cell, fades from 30 %
+of its way and is 0 at the edge. Full level: ONE additive shader
+(`wave.gdshader`) on a board-sized rect with 8 front slots (a fixed loop that
+skips an empty slot). Light level: the same maths per vertex, one triangle
+array per front (16 x 4 quads), no shader.
+
+**Safety numbers** (all in the unit test):
+- At any fixed point a front's light is a constant times its time envelope:
+  5 % to peak in 0.565 s, peak to 5 % in 0.695 s (both over the 0.5 s
+  LIGHT_EASE_MIN); the test samples every 0.25 cell at 1/120 s and every
+  point along each front's line at 1/240 s.
+- Overlap: summed, then a soft knee at 0.9 of one peak that never passes 1.2,
+  however many fronts meet (tested with 8 on one point; the Light level caps
+  per vertex the same way).
+- Brightness change: one front's peak is 0.2 linear light at Full (0.22 alpha
+  at Light); the worst board-mean wave level during the pulse is 0.117 of one
+  peak (t 2.84 s; a 0.1-cell grid every 0.02 s), the brightest point 1.14.
+- Settings: a live front counts as lit, so turning reduced motion or high
+  contrast on or off, or changing the graphics level, lets a front fall over
+  0.8 s or rise over 0.5 s, never cut or shown in one frame (also in the
+  gaps where a front outlives every operator light, such as 3.40-3.50 s).
+  Between Full and Light both the shader and the bands draw while their
+  gates cross.
+- No red (every wave hue is 25-335 degrees or grey), no shake, no strobe: the
+  texture is fixed in space and drifts at most 0.1 units a second.
+- Reduced motion and high contrast: no wave and no aura; the pills still ease;
+  under reduced motion the particles stand on the last cell they entered and
+  step cell to cell (the outputs of Prism's split and Echo's copies stand
+  apart on the operator's cell, and the collected particles rest 0.5 s on
+  the Observer), and no pulse starts by itself.
+
+**Why one rect and 8 slots (measured).** Apple M4, 1280x720, forced-frame
+burst (`--seconds 4`), Full: no pulse 3.33 ms; mid-pulse, 2 fronts (`--pulse-at
+2.9`) 4.13 ms; 8 fronts held across the whole board (`--wave-stress`) 4.14 ms.
+The cost is the one rect's fill (about 0.8 ms), not the slot count, so the
+eighth front costs what the second does, and the draw call count stays at one.
+Light: no pulse 3.04 ms, 2 fronts 3.35 ms, 8 fronts 3.22 ms forced; the bands
+are script work on the CPU, frame interval mean 3.07 -> 3.62 ms with 2 fronts
+and 6.36 ms with 8 (22.4 ms before the bands got one triangle array per front
+and a reach test per vertex). Real pulses have at most 3 fronts at once.
+
+New command-line options: `--pulse-at T` (hold the pulse at T seconds) and
+`--wave-stress`. Shots: `screens/look_showcase/shots/wave_full.png`,
+`wave_echo.png`, `wave_reduced.png`, `wave_contrast.png`, `wave_light.png`,
+`wave_stress.png`.
+
 ## 10. Open questions for the owner
 
 1. **Operator colours.** The showcase uses the page's colours (Kin orange,
@@ -312,3 +433,5 @@ up after 10 s with exit code 4. It now draws the frame by force after 1.5 s
 6. **Rotated operators**: does the aura turn with the pill, or stay upright?
 7. **Pill content**: the page's pill has a sign, an icon, a name and two
    words. A board cell has room for the sign only. Is that enough?
+8. **Wave strength**: one front's peak is 0.2 linear light. Brighter reads
+   better on a phone in daylight but changes the board more; is 0.2 right?

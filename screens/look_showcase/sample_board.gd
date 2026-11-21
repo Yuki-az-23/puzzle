@@ -1,13 +1,20 @@
 extends Control
 ## SampleBoard: the look showcase's small board (5 x 4 glass cells) in the
-## landing page's language. It is a picture of a board, not the game: no
-## GameSession, no rules, no player texts. Nothing in the game uses it.
+## landing page's language. No player texts. Nothing in the game uses it.
 ##
 ## On it: the four operators as glass pills (glass_pill.gdshader, the page's
 ## CSS pill), each with its own landing aura (aura_kin / tide / echo / prism
-## .gdshader on an additive quad behind the pill), an Emitter, an Observer, a
-## Barrier, two resting particles and two that travel a fixed path on
-## `pulse()`. A travelling particle that reaches an operator lights it.
+## .gdshader on an additive quad behind the pill), an Emitter, an Observer and
+## a Barrier. `pulse()` plays ONE pulse of a real miniature level through the
+## game's GameSession (ShowcaseWave, showcase_wave.gd): the particles move
+## cell to cell as its event log says and merge, refine, split, change type
+## and are copied exactly as the rules made them. Each operator's light is
+## driven by the known arrival times so that it PEAKS when the particle
+## arrives (it starts rising 0.5 s before), and each operation sends a
+## forward wave of light in the operator's colour along the way its particles
+## leave, to the edge of the board (wave.gdshader on one board-sized additive
+## rect; at the Light level a texture-free soft band drawn with vertex
+## colours). The wave's timing and safety rules are ShowcaseWave's.
 ##
 ## TIMING is the game's: no light goes from 0 to full, or from full to 0, in
 ## under UiStyle.LIGHT_EASE_MIN (0.5 s). Three things keep that true:
@@ -23,7 +30,10 @@ extends Control
 ##     aura textures). Turning reduced motion or high contrast on or off, or
 ##     changing the graphics level, moves the gates; lights already lit fall
 ##     over 0.8 s or rise over 0.5 s. A gate snaps only while its family has
-##     nothing lit.
+##     nothing lit; a live forward wave counts as lit (`_any_light()`), and
+##     while the graphics level changes the wave shader (falling with the
+##     shader gate) and the Light level's bands (rising with the texture
+##     gate) are both drawn, so no front is cut or shown in one frame.
 ##   - The stress count changes only in the dark: a new count first lets the
 ##     stress light fall to 0 (the old count, strength and places are drawn
 ##     meanwhile), then the new one rises (`_stress_shown`).
@@ -47,9 +57,12 @@ extends Control
 ##                  cheap aura textures (LightTextures) instead. The aura
 ##                  shaders are loaded, and their quads made, the first time
 ##                  they are shown: at the Light level they are never loaded
-##   reduced        no aura, no halo, no breath, particles step cell to cell,
-##                  the refused edge is a still edge for REFUSED_STILL_SECONDS
-##   high_contrast  no glow of any kind, opaque cells, white edges
+##   reduced        no aura, no wave, no halo, no breath, particles step cell
+##                  to cell (and still change as the rules say); the pills'
+##                  lights still ease; the refused edge is a still edge for
+##                  REFUSED_STILL_SECONDS
+##   high_contrast  no glow of any kind (no aura, no wave), opaque cells,
+##                  white edges
 ##   exact          the stage shader draws the operators' auras itself (the
 ##                  page's single pass); their quads are then hidden
 ##   stress         extra auras lit over the board (0, 4, 12, 24, 48); they
@@ -59,7 +72,9 @@ extends Control
 ## value is sent only when it changed (Widgets.send()).
 ## `pulse()` fires the sample pulse, `refuse()` the refused-move signal on the
 ## Barrier's cell. `hold_ops` / `hold_refused` keep those lights at full (for
-## a screenshot). `operator_count()`, `stage_pill(kind)`, `stage_act(kind)`,
+## a screenshot); `pulse_hold` >= 0 stops the pulse's clock at that many
+## seconds (a screenshot mid-wave); `wave_stress` fills all WAVE_SLOTS fronts
+## and holds them (to measure the wave shader's cost). `operator_count()`, `stage_pill(kind)`, `stage_act(kind)`,
 ## `floor_y()`, `wash()` and `shader_gate()` are what the stage shader needs,
 ## in this control's own coordinates. `set_calm()` takes the page's calm
 ## backings (ellipses round text where an aura dims) for the aura quads.
@@ -75,8 +90,19 @@ const LightTextures := preload("res://src/ui/light_textures.gd")
 const GameTypes := preload("res://src/systems/game_types.gd")
 const Names := preload("res://src/systems/names.gd")
 const Particle := preload("res://src/particles/particle.gd")
+const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const GridCell := preload("res://src/grid/grid_cell.gd")
 const Widgets := preload("res://screens/look_showcase/look_widgets.gd")
+const ShowcaseWave := preload("res://screens/look_showcase/showcase_wave.gd")
+const WAVE_SHADER_PATH: String = "res://screens/look_showcase/wave.gdshader"
+## Linear light of one front's peak in the wave shader, and of the Light
+## level's band (drawn with normal additive blending, no tone curve).
+const WAVE_GAIN: float = 0.2
+const BAND_GAIN: float = 0.22
+## Samples along a Light-level band.
+const BAND_STEPS: int = 16
+## Vertices across a band, in half widths (the Gaussian's -2 .. 2).
+const BAND_ACROSS: PackedFloat32Array = [-2.0, -1.0, 0.0, 1.0, 2.0]
 
 ## Loaded on demand (_ensure_auras): the Light level never loads them.
 const AURA_SHADER_PATHS: PackedStringArray = [
@@ -95,26 +121,20 @@ const PILL_RATIO: float = 0.625
 ## Half the aura quad, in pill units (every aura ends by d = 3.0).
 const AURA_HALF: Vector2 = Vector2(3.7, 4.1)
 const PILL_PAD: float = 2.0
-## Seconds a travelling particle takes per cell (the game's replay step).
-const STEP_SECONDS: float = 0.35
-const PARTICLE_GAP_SECONDS: float = 1.05
+## Seconds a particle takes per cell (the game's replay step).
+const STEP_SECONDS: float = ShowcaseWave.STEP_SECONDS
 const AUTO_PAUSE_SECONDS: float = 3.0
 const REFUSED_STILL_SECONDS: float = 1.3
-const REQUIRED: int = 4
+const REQUIRED: int = ShowcaseWave.REQUIRED
 const STRESS_MAX: int = 48
 
-## Operator cells by kind: Kin, Tide, Echo, Prism (GameTypes.OpType order).
-const OP_CELLS: Array[Vector2i] = [Vector2i(1, 0), Vector2i(3, 0), Vector2i(1, 3), Vector2i(3, 3)]
-const EMITTER_CELL: Vector2i = Vector2i(0, 0)
-const OBSERVER_CELL: Vector2i = Vector2i(0, 3)
-const BARRIER_CELL: Vector2i = Vector2i(2, 1)
-## Resting particles: [cell, GameTypes.ParticleType].
-const RESTING: Array = [[Vector2i(2, 2), 2], [Vector2i(0, 2), 3]]
-const TRAVELLERS: Array[int] = [0, 1]
-const PATH: Array[Vector2i] = [
-	Vector2i(0, 0), Vector2i(1, 0), Vector2i(2, 0), Vector2i(3, 0), Vector2i(4, 0), Vector2i(4, 1),
-	Vector2i(4, 2), Vector2i(4, 3), Vector2i(3, 3), Vector2i(2, 3), Vector2i(1, 3), Vector2i(0, 3),
-]
+## Operator cells by kind: Kin, Tide, Echo, Prism (GameTypes.OpType order),
+## and the other pieces: the sample level's own (ShowcaseWave).
+const OP_CELLS: Array[Vector2i] = ShowcaseWave.OP_CELLS
+const EMITTER_CELL: Vector2i = ShowcaseWave.EMITTER_CELL
+const OBSERVER_CELL: Vector2i = ShowcaseWave.OBSERVER_CELL
+const BARRIER_CELL: Vector2i = ShowcaseWave.BARRIER_CELL
+const EMITTER_TYPE: int = ShowcaseWave.EMITTER_TYPE
 
 # The page's pill fills (index.html 45-48, 201-204): five stops, two sheens,
 # the idle glow.
@@ -206,8 +226,34 @@ var stress: int = 0
 var auto_demo: bool = true
 var hold_ops: bool = false
 var hold_refused: bool = false
+var pulse_hold: float = -1.0
+var wave_stress: bool = false
 
 var cell: float = 104.0
+
+## The sample pulse, resolved once by the game's rules.
+var _plan: ShowcaseWave = ShowcaseWave.build()
+## This frame's particles (ShowcaseWave.fill_pieces()) and fronts, filled in
+## place: a frame makes no new array or dictionary for them.
+var _shown: Array[Dictionary] = []
+var _fronts: Array[Dictionary] = []
+var _stress_wave_fronts: Array[Dictionary] = []
+var _band_indices: PackedInt32Array = PackedInt32Array()
+## Per front slot: its reach in cells (to skip far fronts), and the Light
+## level's band vertices and colours, written in place each frame (a packed
+## array is shared by reference, so the local names in _draw_bands() write
+## these very buffers).
+var _band_reach: Array[Rect2] = []
+var _band_points: Array[PackedVector2Array] = []
+var _band_tints: Array[PackedColorArray] = []
+var _delivered_base: int = 0
+var _wave_material: ShaderMaterial = null
+var _wave_rect: ColorRect = null
+## The wave shader's slots, written in place (a packed array is shared by
+## reference, so this makes no new array) and sent again each frame.
+var _wave_a: PackedVector4Array = PackedVector4Array()
+var _wave_b: PackedVector4Array = PackedVector4Array()
+var _wave_time: float = 0.0
 
 var _lights: Array[StageLight] = []
 ## Per operator: the light's level last frame (to see it rise) and the pill's
@@ -235,7 +281,6 @@ var _gates_set: bool = false
 var _observer_glow: float = 0.0
 var _breath_time: float = 0.0
 var _pulse_time: float = -1.0
-var _progress: Array[float] = [-1.0, -1.0]
 var _delivered: int = 0
 var _observer_fill: float = 0.0
 var _auto_wait: float = 1.0
@@ -348,11 +393,29 @@ func _init() -> void:
 		_scales.append(CssTransition.new(0.8, 0.2, 0.7, 0.2, 1.0))
 		_signs.append(CssTransition.new(0.8, 0.25, 0.1, 0.25, 1.0))
 	_pieces_now.resize(1 + 2 * OP_CELLS.size())
-	_moving_now.resize(2 + 3 * TRAVELLERS.size())
+	if not _plan.is_ok():
+		push_error("SampleBoard: the sample level did not play: %s" % ", ".join(_plan.problems))
+	_wave_a.resize(ShowcaseWave.WAVE_SLOTS)
+	_wave_b.resize(ShowcaseWave.WAVE_SLOTS)
+	_band_reach.resize(ShowcaseWave.WAVE_SLOTS)
+	for i: int in ShowcaseWave.WAVE_SLOTS:
+		var points: PackedVector2Array = PackedVector2Array()
+		points.resize((BAND_STEPS + 1) * BAND_ACROSS.size())
+		_band_points.append(points)
+		var tints: PackedColorArray = PackedColorArray()
+		tints.resize(points.size())
+		_band_tints.append(tints)
 	_aura_layer = Control.new()
 	_aura_layer.name = "Auras"
 	_aura_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_aura_layer)
+	_wave_rect = ColorRect.new()
+	_wave_rect.name = "Waves"
+	# a shader that fails to compile draws this colour: nothing
+	_wave_rect.color = Color(0, 0, 0, 0)
+	_wave_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_wave_rect.visible = false
+	add_child(_wave_rect)
 	_glow_layer = Layer.new()
 	_glow_layer.name = "Glow"
 	_glow_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -396,6 +459,19 @@ func _ensure_auras() -> void:
 		_aura_materials.append(aura)
 		_aura_quads.append(_make_aura_quad(kind))
 		_quad_act.append(-1.0)
+	_wave_material = ShaderMaterial.new()
+	_wave_material.shader = load(WAVE_SHADER_PATH) as Shader
+	_wave_material.set_shader_parameter(&"u_cells", Vector2(ShowcaseWave.COLS, ShowcaseWave.ROWS))
+	_wave_material.set_shader_parameter(&"u_shape", Vector4(ShowcaseWave.WAVE_SPEED, ShowcaseWave.WAVE_RISE, ShowcaseWave.WAVE_FALL, ShowcaseWave.WAVE_HALF))
+	_wave_material.set_shader_parameter(&"u_shape2", Vector4(ShowcaseWave.WAVE_WIDEN, ShowcaseWave.WAVE_FADE, ShowcaseWave.WAVE_BACK, 0.0))
+	_wave_material.set_shader_parameter(&"u_cap", Vector2(ShowcaseWave.OVERLAP_KNEE, ShowcaseWave.OVERLAP_CAP))
+	var colors: PackedVector4Array = PackedVector4Array()
+	for color: Color in ShowcaseWave.WAVE_COLORS:
+		colors.append(_v4(color))
+	colors.append(_v4(ShowcaseWave.WAVE_PRISM_B))
+	_wave_material.set_shader_parameter(&"u_colors", colors)
+	_wave_material.set_shader_parameter(&"u_gain", WAVE_GAIN)
+	_wave_rect.material = _wave_material
 	_warm_frames = 6
 	_place_auras()
 	_place_stress()
@@ -424,6 +500,8 @@ func set_cell(value: float) -> void:
 	size = custom_minimum_size
 	for kind: int in OP_CELLS.size():
 		place_pill(_pills[kind], cell_center(OP_CELLS[kind]), pill_half())
+	_wave_rect.position = Vector2.ZERO
+	_wave_rect.size = size
 	_place_auras()
 	_place_stress()
 	_redraw_all()
@@ -440,8 +518,8 @@ func _place_auras() -> void:
 
 func _redraw_all() -> void:
 	queue_redraw()
-	_pieces_seen = PackedFloat32Array()
-	_moving_seen = PackedFloat32Array()
+	_pieces_seen.clear()
+	_moving_seen.clear()
 	_glow_was_live = true
 
 
@@ -533,8 +611,13 @@ func refused_level() -> float:
 	return maxf(_refused.level, 1.0 if _refused_still > 0.0 else 0.0)
 
 
+## Whether any light of the board is lit: an operator, the stress field, or
+## a live forward wave (a front outlives its operator's light: Prism's lives
+## until 4.15 s, its light ends at 3.40 s and Echo's starts at 3.50 s).
 func _any_light() -> bool:
-	if _stress_light.level > 0.0:
+	if _stress_light.level > 0.0 or wave_stress:
+		return true
+	if _pulse_time >= 0.0 and _plan.any_front_alive(_pulse_time):
 		return true
 	for light: StageLight in _lights:
 		if light.level > 0.0:
@@ -587,9 +670,42 @@ func pulse() -> void:
 	if _pulse_time >= 0.0:
 		return
 	_pulse_time = 0.0
-	_progress = [-1.0, -1.0]
 	if _delivered >= REQUIRED:
 		_delivered = 0
+	_delivered_base = _delivered
+
+
+## Density the Observer holds (the plan's collects so far).
+func delivered() -> int:
+	return _delivered
+
+
+## Seconds into the running pulse (-1 when none runs).
+func pulse_time() -> float:
+	return _pulse_time
+
+
+## The fronts lit this frame (0 under reduced motion and in high contrast,
+## once the gates have closed).
+func lit_fronts() -> int:
+	return _fronts.size() if wave_gate() > 0.0 else 0
+
+
+## The gate of the waves: the higher of the shader gate (the wave shader) and
+## the texture gate (the Light level's bands). While the graphics level
+## changes both draw, one falling and one rising.
+func wave_gate() -> float:
+	return maxf(_shader_gate, _texture_gate)
+
+
+## The wave shader's gate and the Light level's band gate.
+func wave_gates() -> Vector2:
+	return Vector2(_shader_gate, _texture_gate)
+
+
+## Whether the wave shader's rect is drawn this frame.
+func wave_shader_drawn() -> bool:
+	return _wave_rect.visible
 
 
 func refuse() -> void:
@@ -637,8 +753,13 @@ func step(delta: float) -> void:
 		light_all()
 	if hold_refused:
 		refuse()
+	_step_pulse(delta)
 	for light: StageLight in _lights:
 		light.step(delta)
+	if _pulse_time >= 0.0:
+		# in sync with the particles: the plan's light peaks at each arrival
+		for kind: int in OP_CELLS.size():
+			_lights[kind].level = maxf(_lights[kind].level, _plan.light_level(kind, _pulse_time))
 	_step_pills(delta)
 	_refused.step(delta)
 	_refused_still = maxf(_refused_still - delta, 0.0)
@@ -661,7 +782,12 @@ func step(delta: float) -> void:
 	_gates_set = true
 	if not reduced:
 		_breath_time += delta
-	_step_pulse(delta)
+		_wave_time += delta
+	if _pulse_time >= 0.0:
+		_plan.fill_pieces(_pulse_time, reduced, _shown)
+	else:
+		_shown.clear()
+	_update_waves()
 	var target: float = StageLight.observer_fill(_delivered, REQUIRED)
 	if reduced:
 		_observer_fill = target
@@ -699,7 +825,10 @@ func _step_pills(delta: float) -> void:
 
 
 ## Asks a layer to draw again only when what it shows changed. The values are
-## written into two arrays kept for it, so a frame makes no new array.
+## written into two arrays kept for it and copied into the two kept for the
+## last drawn values, so this makes no new array (a resize to more particles
+## than before may grow one). The draw calls themselves still build their
+## polygons.
 func _queue_changed_layers() -> void:
 	var glow_live: bool = _glow_gate > 0.0 or _texture_gate > 0.0
 	if glow_live or _glow_was_live:
@@ -710,21 +839,33 @@ func _queue_changed_layers() -> void:
 		_pieces_now[1 + 2 * kind] = _signs[kind].value
 		_pieces_now[2 + 2 * kind] = _fills[kind].value
 	if _pieces_now != _pieces_seen:
-		_pieces_seen = _pieces_now.duplicate()
+		_copy_floats(_pieces_now, _pieces_seen)
 		_piece_layer.queue_redraw()
+	_moving_now.resize(2 + 4 * _shown.size())
 	_moving_now[0] = refused_level()
 	_moving_now[1] = _glow_gate
-	for i: int in TRAVELLERS.size():
-		var alpha: float = _traveller_alpha(i)
-		var at: Vector2 = _traveller_point(i) if alpha > 0.0 else Vector2.ZERO
-		_moving_now[2 + 3 * i] = alpha
-		_moving_now[3 + 3 * i] = at.x
-		_moving_now[4 + 3 * i] = at.y
+	for i: int in _shown.size():
+		var piece: Dictionary = _shown[i]
+		var at: Vector2 = piece["at"]
+		_moving_now[2 + 4 * i] = piece["alpha"]
+		_moving_now[3 + 4 * i] = at.x
+		_moving_now[4 + 4 * i] = at.y
+		_moving_now[5 + 4 * i] = float(int(piece["type"]) * 1000 + int(piece["density"]) * 10 + int(piece["state"]))
 	if _moving_now != _moving_seen:
-		_moving_seen = _moving_now.duplicate()
+		_copy_floats(_moving_now, _moving_seen)
 		_moving_layer.queue_redraw()
 
 
+## Copies `from` into `into` element by element (no new array).
+static func _copy_floats(from: PackedFloat32Array, into: PackedFloat32Array) -> void:
+	into.resize(from.size())
+	for i: int in from.size():
+		into[i] = from[i]
+
+
+## The pulse's clock. What happens at each moment is the plan's (the real
+## rules' event log, ShowcaseWave): the particles, the operators' lights, the
+## fronts and the delivered density are all read from it at _pulse_time.
 func _step_pulse(delta: float) -> void:
 	if _pulse_time < 0.0:
 		# no pulse starts by itself under reduced motion (one by hand still plays)
@@ -734,23 +875,78 @@ func _step_pulse(delta: float) -> void:
 				pulse()
 		return
 	_pulse_time += delta
-	var last: float = float(PATH.size() - 1)
-	var all_done: bool = true
-	for i: int in TRAVELLERS.size():
-		var before: float = _progress[i]
-		var now: float = (_pulse_time - float(i) * PARTICLE_GAP_SECONDS) / STEP_SECONDS
-		_progress[i] = now
-		if now < last:
-			all_done = false
-		for kind: int in OP_CELLS.size():
-			var at: float = float(PATH.find(OP_CELLS[kind]))
-			if before < at and now >= at:
-				_lights[kind].hit()
-		if before < last and now >= last:
-			_delivered = mini(_delivered + 1, REQUIRED)
-	if all_done:
+	if pulse_hold >= 0.0:
+		_pulse_time = minf(_pulse_time, pulse_hold)
+	_delivered = mini(_delivered_base + _plan.delivered_at(_pulse_time), REQUIRED)
+	if pulse_hold < 0.0 and _pulse_time >= _plan.duration:
 		_pulse_time = -1.0
 		_auto_wait = AUTO_PAUSE_SECONDS
+
+
+## This frame's fronts and the wave shader's slots. At the Full level the
+## shader draws them; at the Light level _draw_glow() draws bands.
+func _update_waves() -> void:
+	if wave_stress:
+		_fronts.clear()
+		_fronts.append_array(_stress_fronts())
+	elif _pulse_time >= 0.0:
+		_plan.fill_active_fronts(_pulse_time, _fronts)
+	else:
+		_fronts.clear()
+	for i: int in _fronts.size():
+		var front: Dictionary = _fronts[i]
+		var origin: Vector2 = front["origin"]
+		var dir: Vector2 = front["dir"]
+		var wide: float = 2.0 * ShowcaseWave.half_width(front["length"])
+		var box: Rect2 = Rect2(origin - dir * ShowcaseWave.WAVE_BACK, Vector2.ZERO).expand(origin + dir * float(front["length"]))
+		_band_reach[i] = box.grow(wide)
+	var warm: bool = _warm_frames > 0
+	# not only at the Full level: after a change to Light the shader's fronts
+	# fall with the shader gate while the bands rise
+	var shader_on: bool = _wave_material != null and ((_shader_gate > 0.0 and not _fronts.is_empty()) or warm)
+	if _wave_rect.visible != shader_on:
+		_wave_rect.visible = shader_on
+	if not shader_on:
+		return
+	for i: int in ShowcaseWave.WAVE_SLOTS:
+		if i < _fronts.size() and not warm:
+			var front: Dictionary = _fronts[i]
+			var origin: Vector2 = front["origin"]
+			var dir: Vector2 = front["dir"]
+			_wave_a[i] = Vector4(origin.x, origin.y, dir.x, dir.y)
+			_wave_b[i] = Vector4(_front_clock(front), front["length"], float(front["kind"]), 1.0)
+		else:
+			_wave_b[i] = Vector4.ZERO
+	_wave_material.set_shader_parameter(&"u_wa", _wave_a)
+	_wave_material.set_shader_parameter(&"u_wb", _wave_b)
+	_wave_material.set_shader_parameter(&"u_time", _wave_time)
+	_wave_material.set_shader_parameter(&"u_gain", WAVE_GAIN * _shader_gate)
+
+
+## Seconds since the front's crest left its operator (a stress front holds
+## its crest still in the middle of its way).
+func _front_clock(front: Dictionary) -> float:
+	if front.has("hold"):
+		return front["hold"]
+	return _pulse_time - float(front["t_crest"])
+
+
+## The wave stress view: all eight slots lit and held still, four fronts
+## along the rows and four down the columns, so every pixel of the board
+## runs the shader's loop and the crossings test the overlap cap.
+func _stress_fronts() -> Array[Dictionary]:
+	if _stress_wave_fronts.is_empty():
+		for i: int in 4:
+			_stress_wave_fronts.append({
+				"origin": Vector2(0.0, float(i) + 0.5), "dir": Vector2(1, 0), "length": float(COLS), "kind": i, "t_crest": 0.0,
+				"hold": float(COLS) * 0.5 / ShowcaseWave.WAVE_SPEED,
+			})
+		for x: int in [0, 1, 3, 4]:
+			_stress_wave_fronts.append({
+				"origin": Vector2(float(x) + 0.5, 0.0), "dir": Vector2(0, 1), "length": float(ROWS), "kind": (x + 1) % 4, "t_crest": 0.0,
+				"hold": float(ROWS) * 0.5 / ShowcaseWave.WAVE_SPEED,
+			})
+	return _stress_wave_fronts
 
 
 func _place_aura(quad: ColorRect, center: Vector2) -> void:
@@ -857,22 +1053,21 @@ func _draw_glow(canvas: CanvasItem) -> void:
 	if _glow_gate > 0.0:
 		var gate: float = _glow_gate
 		var halo: Texture2D = LightTextures.halo()
-		var emitter_color: Color = GameTypes.particle_color(TRAVELLERS[0])
+		var emitter_color: Color = GameTypes.particle_color(EMITTER_TYPE)
 		var emitter_alpha: float = 0.25 + 0.15 * StageLight.breath(_breath_time)
 		_glow_quad(canvas, halo, cell_center(EMITTER_CELL), cell, Color(emitter_color, emitter_alpha * gate))
 		_glow_quad(canvas, halo, cell_center(OBSERVER_CELL), cell, Color(Widgets.SOLUS, 0.5 * _observer_glow * gate))
-		for entry: Array in RESTING:
-			_glow_quad(canvas, halo, cell_center(entry[0] as Vector2i), cell * 0.7, Color(GameTypes.particle_color(entry[1] as int), 0.35 * gate))
-		for i: int in TRAVELLERS.size():
-			var alpha: float = _traveller_alpha(i)
-			if alpha > 0.0:
-				_glow_quad(canvas, halo, _traveller_point(i), cell * 0.7, Color(GameTypes.particle_color(TRAVELLERS[i]), 0.35 * alpha * gate))
+		for piece: Dictionary in _shown:
+			var glow: float = 0.3 + 0.04 * float(piece["density"])
+			_glow_quad(canvas, halo, (piece["at"] as Vector2) * cell, cell * 0.7, Color(GameTypes.particle_color(piece["type"]), glow * float(piece["alpha"]) * gate))
 		var refused: float = _refused.level
 		if refused > 0.0:
 			_glow_quad(canvas, halo, cell_center(BARRIER_CELL), cell * 1.9, Color(Widgets.REFUSED, 0.4 * refused * gate))
 	if _texture_gate <= 0.0:
 		return
-	# The Light level: the game's aura textures instead of the shaders.
+	# The Light level: the game's aura textures instead of the shaders, and
+	# the fronts as bands of vertex colour.
+	_draw_bands(canvas)
 	for kind: int in OP_CELLS.size():
 		var level: float = _lights[kind].level
 		if level > 0.0:
@@ -890,24 +1085,71 @@ func _glow_quad(canvas: CanvasItem, texture: Texture2D, center: Vector2, side: f
 	canvas.draw_texture_rect(texture, Rect2(center - Vector2(side, side) * 0.5, Vector2(side, side)), false, color)
 
 
-func _traveller_alpha(index: int) -> float:
-	var progress: float = _progress[index]
-	var last: float = float(PATH.size() - 1)
-	if _pulse_time < 0.0 or progress < 0.0 or progress >= last:
+## The Light level's fronts: each a strip of BAND_STEPS x 4 quads along its
+## way, coloured per vertex by the same front_value() the shader uses, with
+## the overlap cap applied per vertex (`band_light()`: the sum of every front
+## there, capped as the shader and ShowcaseWave.brightness() cap it, a lone
+## front too), drawn as ONE triangle array per front. No shader.
+func _draw_bands(canvas: CanvasItem) -> void:
+	if _fronts.is_empty() or _texture_gate <= 0.0:
+		return
+	var lanes: int = BAND_ACROSS.size()
+	if _band_indices.is_empty():
+		for n: int in BAND_STEPS:
+			for k: int in lanes - 1:
+				var a: int = n * lanes + k
+				var b: int = a + lanes
+				_band_indices.append_array(PackedInt32Array([a, a + 1, b + 1, a, b + 1, b]))
+	var gain: float = BAND_GAIN * _texture_gate
+	for index: int in _fronts.size():
+		var front: Dictionary = _fronts[index]
+		var origin: Vector2 = front["origin"]
+		var dir: Vector2 = front["dir"]
+		var side: Vector2 = Vector2(-dir.y, dir.x)
+		var length: float = front["length"]
+		var color: Color = ShowcaseWave.WAVE_COLORS[int(front["kind"])]
+		var points: PackedVector2Array = _band_points[index]
+		var tints: PackedColorArray = _band_tints[index]
+		var any: bool = false
+		var vertex: int = 0
+		for n: int in BAND_STEPS + 1:
+			var d: float = lerpf(-ShowcaseWave.WAVE_BACK, length, float(n) / float(BAND_STEPS))
+			var half: float = ShowcaseWave.half_width(d)
+			for k: float in BAND_ACROSS:
+				var point: Vector2 = origin + dir * d + side * k * half
+				var own: float = band_light(index, point)
+				any = any or own > 0.001
+				points[vertex] = point * cell
+				tints[vertex] = Color(color, own * gain)
+				vertex += 1
+		if any:
+			RenderingServer.canvas_item_add_triangle_array(canvas.get_canvas_item(), _band_indices, points, tints)
+
+
+## Front `index`'s share of the capped wave light at `point` (cells), before
+## the gain: its value times soft_cap(sum) / sum, the sum taken over every
+## front that reaches the point. The shares of all fronts add up to the
+## capped sum, as in the shader and ShowcaseWave.brightness(); a lone front
+## is capped too.
+func band_light(index: int, point: Vector2) -> float:
+	var own: float = _front_value(_fronts[index], point)
+	if own <= 0.0:
 		return 0.0
-	if reduced:
-		return 1.0
-	# Appears and goes over half a second each (STEP_SECONDS per cell).
-	var ease_cells: float = StageLight.RISE_SECONDS / STEP_SECONDS
-	return clampf(minf(progress, last - progress) / ease_cells, 0.0, 1.0)
+	var sum: float = own
+	for other: int in _fronts.size():
+		if other != index and _band_reach[other].has_point(point):
+			sum += _front_value(_fronts[other], point)
+	return own * ShowcaseWave.soft_cap(sum) / sum
 
 
-func _traveller_point(index: int) -> Vector2:
-	var progress: float = clampf(_progress[index], 0.0, float(PATH.size() - 1))
-	if reduced:
-		progress = floorf(progress)
-	var from: int = mini(int(progress), PATH.size() - 2)
-	return cell_center(PATH[from]).lerp(cell_center(PATH[from + 1]), progress - float(from))
+## The fronts drawn this frame (for band_light()).
+func front_count() -> int:
+	return _fronts.size()
+
+
+## A front's value now: front_value() at its own clock (t - t_crest).
+func _front_value(front: Dictionary, point: Vector2) -> float:
+	return ShowcaseWave.front_value(front, point, float(front["t_crest"]) + _front_clock(front))
 
 
 func _draw_pieces(canvas: CanvasItem) -> void:
@@ -915,21 +1157,21 @@ func _draw_pieces(canvas: CanvasItem) -> void:
 	var tag_color: Color = Widgets.dim(high_contrast)
 	# Emitter: an orb in its particle's colour, the particle inside
 	var emitter: Vector2 = cell_center(EMITTER_CELL)
-	var emitter_color: Color = GameTypes.particle_color(TRAVELLERS[0])
+	var emitter_color: Color = GameTypes.particle_color(EMITTER_TYPE)
 	canvas.draw_circle(emitter, cell * 0.3, Color(emitter_color, 0.3 if high_contrast else 0.22))
 	canvas.draw_arc(emitter, cell * 0.3, 0.0, TAU, 48, Color(emitter_color, 1.0 if high_contrast else 0.7), maxf(1.5, cell * 0.03), true)
-	_draw_particle(canvas, emitter, cell * 0.11, TRAVELLERS[0], 1.0)
+	_draw_particle(canvas, emitter, cell * 0.11, EMITTER_TYPE, 1.0)
 	canvas.draw_string(tag_font, _cell_rect(EMITTER_CELL).position + Vector2(6, 16), Names.emitter_tag(0), HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12, tag_color)
 	# Observer: a ring that fills clockwise from the top
 	var observer: Vector2 = cell_center(OBSERVER_CELL)
 	var track: Color = Color.WHITE if high_contrast else Color(Widgets.SOLUS, 0.22)
 	canvas.draw_arc(observer, cell * 0.34, 0.0, TAU, 64, track, maxf(2.0, cell * 0.05), true)
-	# its particle type's ring; in high contrast whole and wider (about 4:1
-	# on the #26262b cell, over the 3:1 graphics need)
+	# its inner ring: neutral Solus, as it takes every particle type; in high
+	# contrast white, whole and wider
 	if high_contrast:
-		canvas.draw_arc(observer, cell * 0.22, 0.0, TAU, 48, emitter_color, maxf(2.0, cell * 0.035), true)
+		canvas.draw_arc(observer, cell * 0.22, 0.0, TAU, 48, Color.WHITE, maxf(2.0, cell * 0.035), true)
 	else:
-		canvas.draw_arc(observer, cell * 0.22, 0.0, TAU, 48, Color(emitter_color, 0.55), maxf(1.5, cell * 0.025), true)
+		canvas.draw_arc(observer, cell * 0.22, 0.0, TAU, 48, Color(Widgets.SOLUS, 0.45), maxf(1.5, cell * 0.025), true)
 	if _observer_fill > 0.0:
 		var fill_color: Color = Color("#ffe14d") if high_contrast else Widgets.SOLUS
 		canvas.draw_arc(observer, cell * 0.34, -PI * 0.5, -PI * 0.5 + TAU * _observer_fill, 64, fill_color, maxf(3.0, cell * 0.08), true)
@@ -937,26 +1179,49 @@ func _draw_pieces(canvas: CanvasItem) -> void:
 	# the operators' signs, over their pills
 	for kind: int in OP_CELLS.size():
 		draw_symbol(canvas, kind, cell_center(OP_CELLS[kind]), cell * 0.12, maxf(2.0, cell * 0.03), sign_color(kind))
-	for entry: Array in RESTING:
-		_draw_particle(canvas, cell_center(entry[0] as Vector2i), cell * 0.13, entry[1] as int, 1.0)
 
 
-## What moves: the travelling particles and the refused edge, over the pieces.
+## What moves: the pulse's particles as the event log has them (type,
+## density, state, place), and the refused edge, over the pieces.
 func _draw_moving(canvas: CanvasItem) -> void:
-	for i: int in TRAVELLERS.size():
-		var alpha: float = _traveller_alpha(i)
-		if alpha > 0.0:
-			_draw_particle(canvas, _traveller_point(i), cell * 0.13, TRAVELLERS[i], alpha)
+	for piece: Dictionary in _shown:
+		var density: int = piece["density"]
+		var dir: Vector2i = piece["dir"]
+		_draw_particle(canvas, (piece["at"] as Vector2) * cell, Particle.radius_for(density, cell) * 0.75,
+			piece["type"], piece["alpha"], piece["state"], str(density), Vector2(dir))
 	_draw_refused(canvas)
 
 
-func _draw_particle(canvas: CanvasItem, center: Vector2, radius: float, type: int, alpha: float) -> void:
+## A particle marked by its state as the game marks it (Particle.draw_icon's
+## rules, kept here because the showcase has its own modes): Dense a ring
+## round it, Refined a pale outer outline, Fragmented a dark crack, Excited a
+## solid trail (none under reduced motion or in high contrast); its density
+## in the middle when `label` is given, else the Solus core.
+func _draw_particle(canvas: CanvasItem, center: Vector2, radius: float, type: int, alpha: float,
+		state: int = GameTypes.ParticleState.DRIFTING, label: String = "", dir: Vector2 = Vector2.ZERO) -> void:
 	var color: Color = GameTypes.particle_color(type)
-	var points: PackedVector2Array = Particle.shape_points(GameTypes.particle_shape(type), radius, center)
+	var shape: StringName = GameTypes.particle_shape(type)
+	var points: PackedVector2Array = Particle.shape_points(shape, radius, center)
+	if state == GameTypes.ParticleState.EXCITED and dir != Vector2.ZERO and not reduced and not high_contrast:
+		for i: int in range(3, 0, -1):
+			var ghost: PackedVector2Array = Particle.shape_points(shape, radius * (1.0 - 0.17 * float(i)), center - dir * radius * 0.75 * float(i))
+			canvas.draw_colored_polygon(ghost, Color(color, 0.3 * alpha / float(i)))
+	if state == GameTypes.ParticleState.DENSE:
+		canvas.draw_polyline(Widgets.closed(Particle.shape_points(shape, radius * 1.32, center)), Color(color, alpha), maxf(2.0, radius * 0.12), true)
 	canvas.draw_colored_polygon(points, Color(color, alpha))
 	var edge: Color = Color.WHITE if high_contrast else color.lightened(0.45)
 	canvas.draw_polyline(Widgets.closed(points), Color(edge, alpha), 2.0 if high_contrast else 1.5, true)
-	if not high_contrast:
+	if state == GameTypes.ParticleState.FRAGMENTED:
+		var crack: PackedVector2Array = PackedVector2Array([
+			center + Vector2(-0.75, -0.55) * radius, center + Vector2(-0.1, 0.05) * radius,
+			center + Vector2(0.15, -0.3) * radius, center + Vector2(0.7, 0.5) * radius])
+		canvas.draw_polyline(crack, Color(color.darkened(0.6), alpha), maxf(1.5, radius * 0.12), true)
+	if state == GameTypes.ParticleState.REFINED:
+		canvas.draw_polyline(Widgets.closed(Particle.shape_points(shape, radius * 1.24, center)), Color(0.82, 0.96, 1.0, alpha), 1.5, true)
+	if not label.is_empty():
+		var text_size: int = maxi(12, roundi(radius * 0.95))
+		ThemePalette.draw_text_centered(canvas, center, label, text_size, Color(1, 1, 1, alpha), 3, Color(0, 0, 0, alpha))
+	elif not high_contrast:
 		canvas.draw_circle(center, radius * 0.3, Color(Widgets.SOLUS, 0.9 * alpha))
 
 
