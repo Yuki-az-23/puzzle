@@ -75,8 +75,17 @@ extends RefCounted
 ##       "position": [6, 4],        REQUIRED [x, y]
 ##       "accepts": ["red"],        optional list of types; missing, empty or
 ##                                  "any" accepts every type
-##       "required": 5              REQUIRED int > 0: DENSITY UNITS that must be
+##       "required": 5,             REQUIRED int > 0: DENSITY UNITS that must be
 ##                                  delivered over the whole level (15.5)
+##       "waiting": true            optional bool, default false (spec 15.29):
+##                                  a waiting Observer asks for a little more
+##                                  after each wave its type came and did not
+##                                  reach it (GameTypes.WAITING_CAP, CARE_POINTS;
+##                                  game constants, not level keys). Not a bool
+##                                  is an error. A level with any waiting
+##                                  Observer needs at least 2 collection zones
+##                                  and at least 3 turns (both errors; tutorial
+##                                  demos too).
 ##     }
 ##   ],
 ##
@@ -238,6 +247,7 @@ extends RefCounted
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
+const Names := preload("res://src/systems/names.gd")
 const TutorialData := preload("res://src/levels/tutorial_data.gd")
 const Self := preload("res://src/levels/level_data.gd")
 
@@ -274,8 +284,11 @@ class CollectorDef:
 	var pos: Vector2i = Vector2i.ZERO
 	## Accepted GameTypes.ParticleType values (never empty; "any" lists all four).
 	var accepts: Array[int] = []
-	## Density units that must be delivered over the whole level.
+	## Density units that must be delivered over the whole level (the base
+	## amount from the file; waiting marks are kept by GameSession, spec 15.29).
 	var required: int = 1
+	## True for a waiting Observer (spec 15.29, level key "waiting").
+	var waiting: bool = false
 
 	## True when a particle of `type` is collected here (otherwise it is lost).
 	func accepts_type(type: int) -> bool:
@@ -417,6 +430,14 @@ func has_auto_pulse() -> bool:
 	return auto_pulse_seconds > 0
 
 
+## True when any collection zone is a waiting Observer (spec 15.29).
+func has_waiting() -> bool:
+	for collector: CollectorDef in collectors:
+		if collector.waiting:
+			return true
+	return false
+
+
 ## Total stock of an operator type (0 for unknown types).
 func stock_of(op_type: int) -> int:
 	return operators_available.get(op_type, 0)
@@ -506,6 +527,7 @@ func _parse(data: Dictionary) -> void:
 	_parse_collectors(data, occupied)
 	_parse_obstacles(data, occupied)
 	_parse_turns(data)
+	_check_waiting()
 	_parse_entropy(data)
 	_parse_required_combos(data)
 	_parse_stars(data)
@@ -768,9 +790,16 @@ func _parse_collectors(data: Dictionary, occupied: Dictionary) -> void:
 		else:
 			collector.required = required_value
 
+		if entry.has("waiting"):
+			if typeof(entry["waiting"]) != TYPE_BOOL:
+				errors.append("%s.waiting: must be true or false" % label)
+				ok = false
+			else:
+				collector.waiting = entry["waiting"]
+
 		for key: Variant in entry:
 			var key_text: String = str(key)
-			if not key_text.begins_with("_") and not ["position", "accepts", "required"].has(key_text):
+			if not key_text.begins_with("_") and not ["position", "accepts", "required", "waiting"].has(key_text):
 				warnings.append("%s: unknown key '%s'" % [label, key_text])
 
 		if ok:
@@ -859,6 +888,17 @@ func _parse_turns(data: Dictionary) -> void:
 	for turn: int in turns:
 		if not sources.is_empty() and emitted_on_turn(turn) == 0:
 			warnings.append("turn %d emits no particles" % turn)
+
+
+## Spec 15.29: waiting Observers need another Observer to be served instead and
+## room to come back (collectors are parsed before turns, so both are known).
+func _check_waiting() -> void:
+	if not has_waiting():
+		return
+	if collectors.size() < 2:
+		errors.append("waiting %s need at least 2 collection zones" % Names.OBSERVERS)
+	if turns < 3:
+		errors.append("waiting %s need at least 3 turns" % Names.OBSERVERS)
 
 
 func _parse_entropy(data: Dictionary) -> void:

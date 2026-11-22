@@ -90,6 +90,16 @@ const NEAR_MISS_BONUS: int = 200
 const NEAR_MISS_MARGIN: float = 5.0
 
 # ----------------------------------------------------------------------------
+# Waiting Observers (15.29)
+# ----------------------------------------------------------------------------
+
+## Most waiting marks a waiting Observer can hold at once.
+const WAITING_CAP: int = 3
+## Care points: added to the turn's points for each waiting mark that goes
+## away when the Observer is fed (the points a mark cost come back).
+const CARE_POINTS: int = 50
+
+# ----------------------------------------------------------------------------
 # Entropy (15.6)
 # ----------------------------------------------------------------------------
 

@@ -442,3 +442,57 @@ func test_all_errors_are_collected() -> void:
 		"operators_available": {"mixer": 1},
 	})
 	assert_true(errors.size() >= 4, "every problem is reported, not just the first: %s" % str(errors))
+
+
+# --- Waiting Observers (spec 15.29) -------------------------------------------
+
+func _waiting_dict(zones: Array, wave: Array) -> Dictionary:
+	return level_dict({
+		"sources": [
+			{"position": [0, 3], "type": "red", "direction": "right", "wave": wave},
+		],
+		"collection_zones": zones,
+	})
+
+
+func test_waiting_key_parses() -> void:
+	var level: LevelData = LevelData.from_dict(_waiting_dict([
+		{"position": [6, 3], "accepts": ["red"], "required": 1},
+		{"position": [6, 5], "accepts": ["red"], "required": 1, "waiting": true},
+	], [1, 1, 1]))
+	assert_eq(level.errors, PackedStringArray())
+	assert_true(level.is_valid())
+	assert_eq(level.turns, 3)
+	assert_eq(level.collectors.size(), 2)
+	assert_false(level.collectors[0].waiting, "waiting defaults to false")
+	assert_true(level.collectors[1].waiting)
+	assert_true(level.has_waiting())
+	for warning: String in level.warnings:
+		assert_false(warning.contains("unknown key 'waiting'"), "waiting is a known key: %s" % warning)
+	assert_false(LevelData.from_dict(level_dict()).has_waiting(), "no waiting zone, no waiting")
+
+
+func test_waiting_must_be_bool() -> void:
+	var errors: PackedStringArray = _errors({
+		"sources": [{"position": [0, 3], "type": "red", "direction": "right", "wave": [1, 1, 1]}],
+		"collection_zones": [
+			{"position": [6, 3], "accepts": ["red"], "required": 1},
+			{"position": [6, 5], "accepts": ["red"], "required": 1, "waiting": 1},
+		],
+	})
+	assert_true(errors.has("collection_zones[1].waiting: must be true or false"), str(errors))
+
+
+func test_waiting_needs_two_observers() -> void:
+	var errors: PackedStringArray = LevelData.from_dict(_waiting_dict([
+		{"position": [6, 3], "accepts": ["red"], "required": 1, "waiting": true},
+	], [1, 1, 1])).errors
+	assert_true(errors.has("waiting Observers need at least 2 collection zones"), str(errors))
+
+
+func test_waiting_needs_three_turns() -> void:
+	var errors: PackedStringArray = LevelData.from_dict(_waiting_dict([
+		{"position": [6, 3], "accepts": ["red"], "required": 1},
+		{"position": [6, 5], "accepts": ["red"], "required": 1, "waiting": true},
+	], [1, 1])).errors
+	assert_true(errors.has("waiting Observers need at least 3 turns"), str(errors))
