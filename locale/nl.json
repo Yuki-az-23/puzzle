@@ -1456,5 +1456,7 @@
 	"Level counts only: each finished level adds one to a shared tally (level, win or which loss, stars, first win, game version, day), with no number, so it cannot be traced to you. Results only adds scores, times and more, under a random number. Detailed adds everything you do on the board, with its time, linked to a sign-up. Turn it off in Settings, Progress.": "Alleen levelaantallen: elk afgerond level telt één op in een gedeelde telling (level, winst of welk verlies, sterren, eerste winst, spelversie, dag), zonder nummer, dus niet naar jou te herleiden. Alleen resultaten voegt scores, tijden en meer toe, onder een willekeurig nummer. Uitgebreid voegt alles toe wat je op het bord doet, met de tijd, gekoppeld aan een aanmelding. Zet het uit in Opties, Voortgang.",
 	"Could not reach the test server. The delete is tried again the next time you play.": "Kon de testserver niet bereiken. Het wissen wordt opnieuw geprobeerd wanneer je weer speelt.",
 	"Results only and Detailed are for players aged 16 and over.": "Alleen resultaten en Uitgebreid zijn voor spelers van 16 jaar en ouder.",
-	"%s %s One choice: %s.": "%s %s Eén keuze: %s."
+	"%s %s One choice: %s.": "%s %s Eén keuze: %s.",
+	"wave %d": "golf %d",
+	"%s waited on %s and asked for %d more. Try reaching it in an earlier wave.": "%s wachtte tijdens %s en vroeg om %d meer. Probeer hem in een eerdere golf te bereiken."
 }

@@ -1492,5 +1492,7 @@
 	"Level counts only: each finished level adds one to a shared tally (level, win or which loss, stars, first win, game version, day), with no number, so it cannot be traced to you. Results only adds scores, times and more, under a random number. Detailed adds everything you do on the board, with its time, linked to a sign-up. Turn it off in Settings, Progress.": "«Підрахунок рівнів»: кожен завершений рівень додає +1 до спільного підрахунку (рівень, перемога чи який програш, зірки, перша перемога, версія гри, день), без номера й без зв'язку з вами. «Лише підсумки» додає рахунок, час та інше під випадковим номером. «Детально» — ще й усе, що ви робите на полі, з часом, із прив'язкою до реєстрації. Вимкнути: налаштування, «Прогрес».",
 	"Could not reach the test server. The delete is tried again the next time you play.": "Не вдалося зв'язатися з тестовим сервером. Видалення буде повторено, коли ви гратимете наступного разу.",
 	"Results only and Detailed are for players aged 16 and over.": "«Лише підсумки» та «Детально» — для гравців від 16 років.",
-	"%s %s One choice: %s.": "%s %s Один варіант: %s."
+	"%s %s One choice: %s.": "%s %s Один варіант: %s.",
+	"wave %d": "хвилі %d",
+	"%s waited on %s and asked for %d more. Try reaching it in an earlier wave.": "%s чекав протягом %s і попросив ще %d. Спробуйте дістатися до нього в ранішій хвилі."
 }

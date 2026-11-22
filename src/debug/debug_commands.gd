@@ -1411,12 +1411,28 @@ static func status_text(session: GameSession) -> String:
 		var index: int = zone["zone_index"]
 		var pos: Vector2i = zone["pos"]
 		var delivered: int = zone["delivered"]
-		var required: int = zone["required"]
-		lines.append("collector %d at %s: %d of %d density%s" % [
-			index, pos_text(pos), delivered, required, " (met)" if delivered >= required else ""])
+		lines.append("collector %d at %s: %d of %s density%s%s" % [
+			index, pos_text(pos), delivered, need_text(session, index), waiting_text(session, index),
+			" (met)" if bool(zone["met"]) else ""])
 	lines.append("stars at %d / %d; collected %d, lost %d, perfect turns %d" % [
 		session.level.star_2, session.level.star_3, session.collected_total, session.lost_total, session.perfect_turns])
 	return "\n".join(lines)
+
+
+## What collector `index` asks for (spec 15.29): "4" for a plain collector,
+## base + waiting marks ("4+2") for a waiting one.
+static func need_text(session: GameSession, index: int) -> String:
+	var collector: LevelData.CollectorDef = session.level.collectors[index]
+	if not collector.waiting:
+		return str(collector.required)
+	return "%d+%d" % [collector.required, session.zone_waiting(index)]
+
+
+## ", waiting 2" for a waiting collector (its marks now), "" otherwise.
+static func waiting_text(session: GameSession, index: int) -> String:
+	if not session.level.collectors[index].waiting:
+		return ""
+	return ", waiting %d" % session.zone_waiting(index)
 
 
 ## "turn 2 of 3, plan, score 120" (for the overlay panel).
@@ -1481,8 +1497,9 @@ static func describe_cell(session: GameSession, board: Node, pos: Vector2i) -> S
 		for type: int in collector.accepts:
 			accepted.append(GameTypes.particle_type_key(type))
 		var accepts_text: String = "any type" if accepted.size() >= GameTypes.PARTICLE_TYPE_COUNT else ", ".join(accepted)
-		lines.append("collector %d: accepts %s; %d of %d density delivered" % [
-			collector.index, accepts_text, session.zone_delivered(collector.index), collector.required])
+		lines.append("collector %d: accepts %s; %d of %s density delivered%s" % [
+			collector.index, accepts_text, session.zone_delivered(collector.index), need_text(session, collector.index),
+			waiting_text(session, collector.index)])
 
 	# Particles on the cell right now exist only on the board, during a replay.
 	var have_board_info: bool = false

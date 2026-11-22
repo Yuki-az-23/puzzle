@@ -19,7 +19,10 @@ extends RefCounted
 ##   6. ESCALATION (spec 15.12): keeping the stored solution's round-1
 ##      arrangement unchanged for every round (static play, play_static())
 ##      must NOT reach 3 stars, unless the level sets "allow_static": true.
-## Things that look wrong but do not fail the level are in report["warnings"].
+## Things that look wrong but do not fail the level are in report["warnings"],
+## among them a waiting collector (spec 15.29) that the solution feeds in
+## every wave (waiting_warnings()). A waiting collector's need is printed as
+## base + marks ("got 1 of 4+2 density (2 waiting marks)", "zone 1 1/4+2").
 ##
 ## ESCALATION MEASUREMENT (all by simulation; report keys in verify_level()):
 ##   demand per round   round_demand(): particles and density emitted, sources
@@ -154,6 +157,9 @@ static func verify_level(level: LevelData, expected_number: int = 0) -> Dictiona
 		problems.append(problem)
 	var run_warnings: PackedStringArray = run["warnings"]
 	for warning: String in run_warnings:
+		warnings.append(warning)
+
+	for warning: String in waiting_warnings(level, run["results"]):
 		warnings.append(warning)
 
 	if run_outcome != GameTypes.OUTCOME_WIN:
@@ -581,8 +587,12 @@ static func why_not_won(session: GameSession) -> String:
 		for zone: Dictionary in session.zone_progress():
 			if not zone["met"]:
 				var pos: Vector2i = zone["pos"]
-				reasons.append("collector %d at [%d, %d] got %d of %d density" % [
-					int(zone["zone_index"]), pos.x, pos.y, int(zone["delivered"]), int(zone["required"]),
+				var marks: int = int(zone["waiting"])
+				var marks_text: String = ""
+				if marks > 0:
+					marks_text = " (%d waiting mark%s)" % [marks, "" if marks == 1 else "s"]
+				reasons.append("collector %d at [%d, %d] got %d of %s density%s" % [
+					int(zone["zone_index"]), pos.x, pos.y, int(zone["delivered"]), need_text(session.level, zone), marks_text,
 				])
 		for combo_id: StringName in session.missing_required_combos():
 			reasons.append("required combo '%s' was never triggered" % combo_id)
@@ -593,6 +603,36 @@ static func why_not_won(session: GameSession) -> String:
 	if reasons.is_empty():
 		return ""
 	return " - " + "; ".join(reasons)
+
+
+## What a zone_progress() entry asks for (spec 15.29): "5" for a plain
+## collector, base + waiting marks ("4+1") for a waiting one.
+static func need_text(level: LevelData, zone: Dictionary) -> String:
+	var index: int = int(zone["zone_index"])
+	if index < 0 or index >= level.collectors.size() or not level.collectors[index].waiting:
+		return str(int(zone["need"]))
+	return "%d+%d" % [int(zone["required"]), int(zone["waiting"])]
+
+
+## Warnings for waiting collectors (spec 15.29) that the stored solution feeds
+## in every wave, so the rule never shows itself in the intended play.
+## `results` are the solution's TurnResults.
+static func waiting_warnings(level: LevelData, results: Array) -> PackedStringArray:
+	var warnings: PackedStringArray = PackedStringArray()
+	if results.is_empty():
+		return warnings
+	for collector: LevelData.CollectorDef in level.collectors:
+		if not collector.waiting:
+			continue
+		var every_wave: bool = true
+		for value: Variant in results:
+			var result: TurnResult = value
+			if collector.index >= result.zone_delivered.size() or result.zone_delivered[collector.index] <= 0:
+				every_wave = false
+				break
+		if every_wave:
+			warnings.append("collector %d is waiting but is fed in every wave of the solution, so its waiting never shows (spec 15.29)" % collector.index)
+	return warnings
 
 
 # ----------------------------------------------------------------------------
@@ -635,9 +675,10 @@ static func trace_lines(level: LevelData) -> PackedStringArray:
 		for step_index: int in result.steps.size():
 			var step: Array = result.steps[step_index]
 			_append_step(lines, step_index, step)
-		lines.append("    => +%d  (collected %d pts x%d, combo bonus %d, perfect %d, efficiency %d, near-miss %d)" % [
+		lines.append("    => %+d  (collected %d pts x%d, combo bonus %d, perfect %d, efficiency %d, near-miss %d%s)" % [
 			result.score_gained, result.collected_points, result.multiplier, result.combo_bonus,
 			result.perfect_bonus, result.efficiency_bonus, result.near_miss_bonus,
+			"" if result.care_points == 0 else ", care %+d" % result.care_points,
 		])
 		lines.append("       collected %d, lost %d, chaos %s -> %s, total score %d%s" % [
 			result.collected_count, result.lost_count, number_text(result.chaos_before), number_text(result.chaos_after),
@@ -645,7 +686,7 @@ static func trace_lines(level: LevelData) -> PackedStringArray:
 		])
 		var zone_parts: PackedStringArray = PackedStringArray()
 		for zone: Dictionary in session.zone_progress():
-			zone_parts.append("zone %d %d/%d" % [int(zone["zone_index"]), int(zone["delivered"]), int(zone["required"])])
+			zone_parts.append("zone %d %d/%s" % [int(zone["zone_index"]), int(zone["delivered"]), need_text(session.level, zone)])
 		lines.append("       progress: %s" % ", ".join(zone_parts))
 	if session.is_finished and session.outcome != GameTypes.OUTCOME_WIN:
 		lines.append("  not won%s" % why_not_won(session))

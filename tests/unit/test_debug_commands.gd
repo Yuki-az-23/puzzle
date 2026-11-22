@@ -1011,3 +1011,25 @@ func test_telemetry_fill_measures_and_puts_the_queue_back() -> void:
 	assert_eq(((on_disk as Dictionary)["queue"] as Array).size(), before.size(), "on disk too")
 	PlayTelemetry.web_override = 0
 	_has(_run("telemetry fill", ctx), "only on the web")
+
+
+func test_status_shows_waiting() -> void:
+	# O2 (collector 1) waits; red comes every wave but reaches it only on wave 3.
+	var waiting_zone: Dictionary = collector([5, 5], ["red"], 1)
+	waiting_zone["waiting"] = true
+	var session: GameSession = make_session({
+		"grid_size": [6, 6],
+		"sources": [source([0, 1], "red", "right", [1, 1, 1]), source([0, 5], "red", "right", [0, 0, 1])],
+		"collection_zones": [collector([5, 1], ["red"], 1), waiting_zone],
+		"operators_available": {},
+		"turns": 3,
+	})
+	var ctx: DebugCommands.Context = _ctx(session)
+	_has(_run("status", ctx), "collector 1 at 5,5: 0 of 1+0 density, waiting 0")
+	_has(_run("status", ctx), "collector 0 at 5,1: 0 of 1 density")
+	session.resolve_pulse()
+	var text: String = _run("status", ctx)
+	_has(text, "collector 1 at 5,5: 0 of 1+1 density, waiting 1")
+	_has(text, "collector 0 at 5,1: 1 of 1 density (met)")
+	assert_false(text.contains("collector 0 at 5,1: 1 of 1+"), "a zone that is not waiting has no marks")
+	_has(_run("cell 5,5", ctx), "collector 1: accepts red; 0 of 1+1 density delivered, waiting 1")

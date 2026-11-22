@@ -580,3 +580,62 @@ func test_pattern_points_only_at_a_row_with_all_its_turns() -> void:
 	assert_true(AttemptAnalysis._covers_turns(row, {"kind": "perfect", "turns": [4]}), "the row names every turn of the pattern")
 	assert_true(AttemptAnalysis._covers_turns({"kind": "perfect", "turns": [2, 3, 4]}, {"turns": [2, 4]}), "a wider row covers it")
 	assert_true(AttemptAnalysis._covers_turns(row, {"kind": "perfect"}), "a pattern without turns is covered by any row")
+
+
+# ----------------------------------------------------------------------------
+# Waiting Observers (spec 15.29)
+# ----------------------------------------------------------------------------
+
+## Two Observers, no operators: O1 at [6, 3] takes the red Emitter of row 3
+## (every wave); O2 at [6, 5] is waiting (required `required`) and is fed by
+## the red Emitter of row 5 only on the waves `feed` lists. Red is emitted
+## every wave, so O2 gains a mark on each wave it is not fed. Played out.
+func _waiting_attempt(feed: Array, required: int) -> Dictionary:
+	var waiting_zone: Dictionary = collector([6, 5], ["red"], required)
+	waiting_zone["waiting"] = true
+	var main_wave: Array = []
+	for i: int in feed.size():
+		main_wave.append(1)
+	var session: GameSession = make_session({
+		"sources": [source([0, 3], "red", "right", main_wave), source([0, 5], "red", "right", feed)],
+		"collection_zones": [collector([6, 3], ["red"], 1), waiting_zone],
+		"operators_available": {},
+	})
+	while not session.is_finished:
+		session.resolve_pulse()
+	return {"session": session, "analysis": AttemptAnalysis.analyse_session(session)}
+
+
+func test_waiting_shortfall_explained() -> void:
+	# Waves 1 and 2 pass O2 by (two marks), wave 3 brings 1: 1 of 1 + 2.
+	var played: Dictionary = _waiting_attempt([0, 0, 1], 1)
+	var session: GameSession = played["session"]
+	assert_eq(session.outcome, GameTypes.OUTCOME_INCOMPLETE)
+	assert_eq(session.zone_need(1), 3)
+	var analysis: Dictionary = played["analysis"]
+	var item: Dictionary = _find(analysis, "collector")
+	assert_false(item.is_empty(), "the Observer shortfall is listed")
+	assert_eq(item["cells"], [[6, 5]], "the collector's own cell only")
+	assert_eq(item["count"], 2, "short by its need, not its base amount")
+	assert_true(str(item["what"]).contains("received 1 of 3 density"), str(item["what"]))
+	var sentence: String = "O2 waited on wave 1 and wave 2 and asked for 2 more. Try reaching it in an earlier wave."
+	assert_true(str(item["note"]).contains(sentence), str(item["note"]))
+	# No cell but the Observers' is ever named or marked.
+	for mistake: Dictionary in analysis["mistakes"]:
+		for cell: Array in mistake["cells"]:
+			assert_true(cell == [6, 5] or cell == [6, 3], "mistake cell %s is a collector's" % str(cell))
+	for marker: Dictionary in analysis["markers"]:
+		for cell: Array in marker["cells"]:
+			assert_true(cell == [6, 5] or cell == [6, 3], "marker cell %s is a collector's" % str(cell))
+
+
+func test_waiting_sentence_only_when_the_marks_explain_it() -> void:
+	# Required 3: 1 of 3 + 2 is short by 4, more than its two marks.
+	var analysis: Dictionary = _waiting_attempt([0, 0, 1], 3)["analysis"]
+	var item: Dictionary = _find(analysis, "collector")
+	assert_false(item.is_empty())
+	assert_eq(item["count"], 4)
+	assert_false(str(item["note"]).contains("waited"), str(item["note"]))
+	# A zone that is not waiting never gets it either.
+	var plain: Dictionary = _find(AttemptAnalysis.analyse(make_level(), _attempt([_record(0, {"zone_delivered": [0]})])), "collector")
+	assert_false(str(plain["note"]).contains("waited"))

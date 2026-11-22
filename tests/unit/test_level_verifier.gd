@@ -210,6 +210,43 @@ func test_several_reasons_are_all_reported() -> void:
 	assert_true(problems[0].contains("required combo 'quantum_collapse' was never triggered"))
 
 
+## Two Observers over 3 waves, no operators: collector 0 at [6, 3] takes the
+## red Emitter of row 3 (every wave), collector 1 at [6, 5] is waiting and
+## gets the red Emitter of row 5 on the waves `feed` lists (required
+## `required`).
+func _waiting_level(feed: Array, required: int = 1) -> Dictionary:
+	var waiting_zone: Dictionary = collector([6, 5], ["red"], required)
+	waiting_zone["waiting"] = true
+	return {
+		"turns": 3,
+		"operators_available": {},
+		"sources": [source([0, 3], "red", "right", [1, 1, 1]), source([0, 5], "red", "right", feed)],
+		"collection_zones": [collector([6, 3], ["red"], 1), waiting_zone],
+		"solution": [],
+		"stars": {"1_star": 0, "2_star": 5, "3_star": 10},
+	}
+
+
+func test_waiting_shortfall_reason() -> void:
+	var problems: PackedStringArray = _problems(_waiting_level([0, 0, 1]))
+	assert_any_contains(problems, "the solution does not win: outcome is 'incomplete' - collector 1 at [6, 5] got 1 of 1+2 density (2 waiting marks)")
+	var lines: PackedStringArray = LevelVerifier.trace_lines(LevelData.from_dict(_level(_waiting_level([0, 0, 1]))))
+	assert_true(lines.has("       progress: zone 0 1/1, zone 1 0/1+1"), "\n".join(lines))
+	assert_true(lines.has("       progress: zone 0 3/1, zone 1 1/1+2"), "\n".join(lines))
+	# Fed on wave 1, passed by on wave 2 while still short: one mark.
+	var one: PackedStringArray = _problems(_waiting_level([1, 0, 0], 2))
+	assert_any_contains(one, "collector 1 at [6, 5] got 1 of 2+1 density (1 waiting mark)")
+
+
+func test_waiting_fed_every_wave_is_a_warning() -> void:
+	var report: Dictionary = _verify(_waiting_level([1, 1, 1]))
+	assert_eq(report["outcome"], &"win")
+	assert_any_contains(report["warnings"], "collector 1 is waiting but is fed in every wave of the solution")
+	var late: Dictionary = _verify(_waiting_level([0, 1, 1]))
+	for warning: String in late["warnings"]:
+		assert_false(warning.contains("is waiting but"), warning)
+
+
 func test_warnings_do_not_fail_the_level() -> void:
 	var early_gauge: Dictionary = _verify({"entropy": entropy_dict(), "intro": "", "hint": " ", "bogus": 1})
 	assert_eq(early_gauge["problems"], PackedStringArray())

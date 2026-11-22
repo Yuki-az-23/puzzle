@@ -1484,5 +1484,7 @@
 	"Level counts only: each finished level adds one to a shared tally (level, win or which loss, stars, first win, game version, day), with no number, so it cannot be traced to you. Results only adds scores, times and more, under a random number. Detailed adds everything you do on the board, with its time, linked to a sign-up. Turn it off in Settings, Progress.": "Liczniki poziomów: każdy zakończony poziom to +1 we wspólnym liczniku (poziom, wygrana lub rodzaj przegranej, gwiazdki, pierwsza wygrana, wersja gry, dzień), bez numeru, więc nie prowadzi do ciebie. Tylko wyniki dodaje punkty, czasy i więcej pod losowym numerem. Szczegółowe dodaje wszystko, co robisz na planszy, z czasem, powiązane z rejestracją. Wyłącz w Ustawieniach, Postępy.",
 	"Could not reach the test server. The delete is tried again the next time you play.": "Nie udało się połączyć z serwerem testowym. Usuwanie zostanie ponowione, gdy zagrasz następnym razem.",
 	"Results only and Detailed are for players aged 16 and over.": "Tylko wyniki i Szczegółowe są dla graczy w wieku 16 lat i starszych.",
-	"%s %s One choice: %s.": "%s %s Jedna możliwość: %s."
+	"%s %s One choice: %s.": "%s %s Jedna możliwość: %s.",
+	"wave %d": "fali %d",
+	"%s waited on %s and asked for %d more. Try reaching it in an earlier wave.": "%s czekał podczas %s i poprosił o %d więcej. Spróbuj dotrzeć do niego we wcześniejszej fali."
 }

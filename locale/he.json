@@ -1449,5 +1449,7 @@
 	"Level counts only: each finished level adds one to a shared tally (level, win or which loss, stars, first win, game version, day), with no number, so it cannot be traced to you. Results only adds scores, times and more, under a random number. Detailed adds everything you do on the board, with its time, linked to a sign-up. Turn it off in Settings, Progress.": "ספירת שלבים בלבד: כל שלב שהסתיים מוסיף אחד לספירה משותפת (שלב, ניצחון או איזה הפסד, כוכבים, ניצחון ראשון, גרסת המשחק, יום), בלי מספר, ולכן אי אפשר לקשר אותה אליך. תוצאות בלבד מוסיף ניקוד, זמנים ועוד, תחת מספר אקראי. מפורט מוסיף את כל מה שעושים על הלוח, עם הזמן, עם קישור להרשמה. אפשר לכבות בהגדרות, התקדמות.",
 	"Could not reach the test server. The delete is tried again the next time you play.": "לא ניתן להגיע לשרת הבדיקות. המחיקה תנוסה שוב בפעם הבאה שמשחקים.",
 	"Results only and Detailed are for players aged 16 and over.": "תוצאות בלבד ומפורט מיועדים לשחקנים בני 16 ומעלה.",
-	"%s %s One choice: %s.": "%s %s אפשרות אחת: %s."
+	"%s %s One choice: %s.": "%s %s אפשרות אחת: %s.",
+	"wave %d": "גל %d",
+	"%s waited on %s and asked for %d more. Try reaching it in an earlier wave.": "%s חיכה במהלך %s וביקש עוד %d. לנסות להגיע אליו בגל מוקדם יותר."
 }

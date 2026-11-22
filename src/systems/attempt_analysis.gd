@@ -54,6 +54,11 @@ extends RefCounted
 ## Ranking: win-blocking first, then estimated cost, then turn, kind, cell.
 ## Repeats of the same mistake on the same cell are merged ("on turns 1-3").
 ##
+## WAITING OBSERVERS (spec 15.29): an Observer is short against its need
+## (required + waiting marks). When the marks explain the whole shortfall, its
+## note adds which of the player's own waves passed it by ("O2 waited on wave
+## 1 and wave 2 and asked for 2 more. ..."); never the solution's schedule.
+##
 ## NO SPOILERS: the reference is used only for numbers (scores per turn,
 ## stock left) and for WHICH combos and operator types are reachable. Its
 ## placements, directions and cells never appear in the result: every cell in
@@ -373,10 +378,19 @@ static func _find_win_blockers(level: LevelData, attempt: Dictionary, items: Arr
 	for zone: Dictionary in zones:
 		var delivered: int = int(zone.get("delivered", 0))
 		var required: int = int(zone.get("required", 0))
-		if delivered >= required:
+		# Its need (spec 15.29): required + waiting marks; a record from before
+		# waiting Observers has no "need", which is the same as no marks.
+		var waiting: int = int(zone.get("waiting", 0))
+		var need: int = int(zone.get("need", required + waiting))
+		if delivered >= need:
 			continue
 		var pos: Array = zone.get("pos", [0, 0])
 		var index: int = int(zone.get("zone_index", 0))
+		# Waves of the player's own attempt on which it gained a mark, only
+		# when the marks explain the whole shortfall.
+		var waited_on: Array[int] = []
+		if waiting > 0 and need - delivered <= waiting:
+			waited_on = _waves_marked(turns, index)
 		# Combine with the losses: density of an accepted type lost anywhere.
 		var lost_accepted: int = 0
 		if index >= 0 and index < level.collectors.size():
@@ -386,8 +400,9 @@ static func _find_win_blockers(level: LevelData, attempt: Dictionary, items: Arr
 				for loss: Dictionary in losses:
 					if accepts.has(int(loss.get("type", -1))):
 						lost_accepted += int(loss.get("density", 0))
-		items.append(_item(KIND_COLLECTOR, str(index), 0, [pos.duplicate()], required - delivered, 0, 1,
-				{"delivered": delivered, "required": required, "zone_index": index, "lost_accepted": lost_accepted}))
+		items.append(_item(KIND_COLLECTOR, str(index), 0, [pos.duplicate()], need - delivered, 0, 1,
+				{"delivered": delivered, "required": required, "need": need, "waiting": waiting,
+				"waited_on": waited_on, "zone_index": index, "lost_accepted": lost_accepted}))
 	var triggered: Array = attempt.get("combo_ids", [])
 	for combo_id: StringName in level.required_combos:
 		if triggered.has(String(combo_id)):
@@ -399,6 +414,23 @@ static func _find_win_blockers(level: LevelData, attempt: Dictionary, items: Arr
 		if not bool(final_record.get("in_equilibrium", true)):
 			var side: String = "above" if chaos > level.equilibrium_max else "below"
 			items.append(_item(KIND_BALANCE, side + "|final", last_turn, [], 1, 0, 1, {"chaos": chaos, "side": side, "final": true}))
+
+
+## The 1-based waves of `turns` (turn records) after which zone `index`
+## held more waiting marks than before (spec 15.29). Only the attempt's own
+## records are read, never the stored solution.
+static func _waves_marked(turns: Array, index: int) -> Array[int]:
+	var waves: Array[int] = []
+	var before: int = 0
+	for record: Dictionary in turns:
+		var after_list: Array = record.get("waiting_after", [])
+		if index < 0 or index >= after_list.size():
+			continue
+		var after: int = int(after_list[index])
+		if after > before:
+			waves.append(int(record.get("turn", 0)) + 1)
+		before = after
+	return waves
 
 
 ## Per-turn mistakes: losses, the cap, half-done combos, chaos, perfect turns.
@@ -671,13 +703,21 @@ static func _finish_text(level: LevelData, item: Dictionary, points_to_next: int
 	match kind:
 		KIND_COLLECTOR:
 			var zone_text: String = _zone_text(level, int(data["zone_index"]))
-			what = I18n.t("The %s at %s%s received %d of %d density.") % [Names.OBSERVER, place, zone_text, int(data["delivered"]), int(data["required"])]
+			var need: int = int(data.get("need", data["required"]))
+			what = I18n.t("The %s at %s%s received %d of %d density.") % [Names.OBSERVER, place, zone_text, int(data["delivered"]), need]
 			var lost_on_way: int = int(data.get("lost_accepted", 0))
 			if lost_on_way > 0:
 				try_text = I18n.t("It needs %d more density, and %d density of a type it accepts was lost on the way: fix the losses listed here first.") % [count, lost_on_way]
 			else:
 				try_text = I18n.t("It needs %d more density: route more particles of a type it accepts there, or merge them with %s on the way.") % [count, _with_article(GameTypes.OpType.ADDER)]
-			note = I18n.t("This %s received %d of %d density.") % [Names.OBSERVER, int(data["delivered"]), int(data["required"])]
+			note = I18n.t("This %s received %d of %d density.") % [Names.OBSERVER, int(data["delivered"]), need]
+			var waited_on: Array = data.get("waited_on", [])
+			if not waited_on.is_empty():
+				var wave_names: PackedStringArray = PackedStringArray()
+				for wave: Variant in waited_on:
+					wave_names.append(I18n.t("wave %d") % int(wave))
+				note += " " + I18n.t("%s waited on %s and asked for %d more. Try reaching it in an earlier wave.") % [
+					Names.observer_tag(int(data["zone_index"])), I18n.join_list(wave_names), int(data["waiting"])]
 		KIND_REQUIRED:
 			var combo: Dictionary = GameTypes.combo_by_id(StringName(str(data["combo"])))
 			what = I18n.t("This level needs %s, and it was never triggered.") % GameTypes.combo_name(StringName(str(data["combo"])))

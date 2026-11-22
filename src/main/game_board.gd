@@ -541,6 +541,9 @@ var _replay_landed: bool = true
 var _replay_moves: Array[Particle] = []
 var _step_seconds: float = STEP_SECONDS
 var _shown_delivered: PackedInt32Array = PackedInt32Array()
+## Waiting marks shown during a replay (spec 15.29): the marks the wave began
+## with, so a need changes on screen only after the replay (_finish_replay()).
+var _shown_waiting: PackedInt32Array = PackedInt32Array()
 var _shown_points: int = 0
 var _shown_multiplier: int = 1
 var _particle_cells: Dictionary[Vector2i, bool] = {}
@@ -887,6 +890,7 @@ func start_pulse() -> bool:
 	_history.append(_layout_snapshot())
 	_rewind_marks.append(_hint_mark())
 	_shown_delivered = _delivered_now()
+	_shown_waiting = _waiting_now()
 	var turn: int = session.turn_index
 	var emitted: int = 0
 	for entry: Dictionary in session.get_wave_preview():
@@ -1053,7 +1057,8 @@ func set_wireframe(on: bool) -> void:
 ##    description: String (the screen-reader text of the cell),
 ##    operator: {} or {type, name, symbol, dir, dir_name},
 ##    source: {} or {index, type, dir, density, next_count},
-##    collector: {} or {index, accepts: Array[int], delivered, required},
+##    collector: {} or {index, accepts: Array[int], delivered, required,
+##               waiting (marks now), need (required + waiting; spec 15.29)},
 ##    particles: Array of {id, type, density, state, description} shown on the
 ##               cell right now (only during a replay),
 ##    particle_count: int, predicted_visits: int (particles predicted to
@@ -1092,6 +1097,7 @@ func get_cell_info(pos: Vector2i) -> Dictionary:
 		info["collector"] = {
 			"index": collector.index, "accepts": collector.accepts.duplicate(),
 			"delivered": session.zone_delivered(collector.index), "required": collector.required,
+			"waiting": session.zone_waiting(collector.index), "need": session.zone_need(collector.index),
 		}
 	var particles: Array = []
 	for particle: Particle in _particle_layer.particles_in_cell(pos):
@@ -1480,6 +1486,7 @@ func rewind(to_first: bool = false) -> bool:
 	_shown_points = 0
 	_shown_multiplier = 1
 	_shown_delivered = _delivered_now()
+	_shown_waiting = _waiting_now()
 	_turn_collect_cells.clear()
 	_banner_left = 0.0
 	_banner_holder.visible = false
@@ -2257,6 +2264,17 @@ func _stop_everything() -> void:
 		_hud.rewind_control.cancel_press()
 
 
+## The session's committed waiting marks per collector (spec 15.29).
+func _waiting_now() -> PackedInt32Array:
+	var waiting: PackedInt32Array = PackedInt32Array()
+	if session == null:
+		return waiting
+	waiting.resize(session.grid.collectors.size())
+	for index: int in waiting.size():
+		waiting[index] = session.zone_waiting(index)
+	return waiting
+
+
 func _delivered_now() -> PackedInt32Array:
 	var delivered: PackedInt32Array = PackedInt32Array()
 	if session == null:
@@ -2634,14 +2652,21 @@ func _refresh_stock() -> void:
 	_hud.operator_tray.set_stock(remaining, totals)
 
 
+## Shows `delivered` (the replay's running totals, or the session's) against
+## each Observer's need. During a replay the need is the one the wave began
+## with (_shown_waiting); after it, the session's (spec 15.29).
 func _refresh_zones(delivered: PackedInt32Array) -> void:
 	var progress: Array[Dictionary] = session.zone_progress()
 	for zone: Dictionary in progress:
 		var index: int = zone.get("zone_index", 0)
-		if index >= 0 and index < delivered.size():
+		if _replaying and index >= 0 and index < _shown_waiting.size():
 			var required: int = zone.get("required", 0)
+			zone["waiting"] = _shown_waiting[index]
+			zone["need"] = required + _shown_waiting[index]
+		if index >= 0 and index < delivered.size():
+			var need: int = zone.get("need", 0)
 			zone["delivered"] = delivered[index]
-			zone["met"] = delivered[index] >= required
+			zone["met"] = delivered[index] >= need
 	_hud.set_zones(progress)
 	for collector: LevelData.CollectorDef in session.grid.collectors:
 		var cell: GridCell = _cells.get(collector.pos)
@@ -4290,8 +4315,8 @@ func _incomplete_reason(summary: Dictionary) -> String:
 			if not met:
 				var index: int = data.get("zone_index", 0)
 				var delivered: int = data.get("delivered", 0)
-				var required: int = data.get("required", 0)
-				parts.append(I18n.t("%s %d got %d of %d") % [Names.OBSERVER, index + 1, delivered, required])
+				var need: int = data.get("need", data.get("required", 0))
+				parts.append(I18n.t("%s %d got %d of %d") % [Names.OBSERVER, index + 1, delivered, need])
 	var missing: Array = summary.get("missing_required_combos", [])
 	for combo_id: Variant in missing:
 		if combo_id is StringName:

@@ -831,7 +831,7 @@ static func explain_failure(p_outcome: StringName, p_summary: Dictionary, limits
 						continue
 					zone_missed = true
 					reasons.append(I18n.t("The %s in %s received %d of %d density.") % [
-						Names.OBSERVER, _describe_zone(zone), int(_number(zone, "delivered", 0.0)), int(_number(zone, "required", 0.0)),
+						Names.OBSERVER, _describe_zone(zone), int(_number(zone, "delivered", 0.0)), _zone_need(zone),
 					])
 			if zone_missed:
 				tips.append(I18n.t("Check that particles reach each %s and that it accepts their type. An %s counts density, so merging particles with %s before they arrive loses nothing.") % [Names.OBSERVER, Names.OBSERVER, kin])
@@ -2178,7 +2178,7 @@ static func _summary_rows(p_summary: Dictionary) -> Array[PackedStringArray]:
 		for entry: Variant in zone_list:
 			if entry is Dictionary:
 				var zone: Dictionary = entry
-				zone_parts.append(I18n.t("%d of %d") % [int(_number(zone, "delivered", 0.0)), int(_number(zone, "required", 0.0))])
+				zone_parts.append(I18n.t("%d of %d") % [int(_number(zone, "delivered", 0.0)), _zone_need(zone)])
 		if not zone_parts.is_empty():
 			rows.append(PackedStringArray([I18n.t("Density delivered"), ", ".join(zone_parts)]))
 	return rows
@@ -3036,6 +3036,12 @@ static func _score_text(value: int) -> String:
 
 static func _percent(value: float) -> String:
 	return "%d%%" % roundi(value)
+
+
+## What a zone entry asked for at the end: its need (required + waiting
+## marks, spec 15.29); an entry without "need" (older params) its required.
+static func _zone_need(zone: Dictionary) -> int:
+	return int(_number(zone, "need", _number(zone, "required", 0.0)))
 
 
 ## "row 5, column 1 (accepts Amplitude)" for a zone_progress() entry; rows and

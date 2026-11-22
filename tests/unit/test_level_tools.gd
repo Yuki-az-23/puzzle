@@ -145,7 +145,7 @@ func test_solution_slack_measures_the_gauge() -> void:
 	assert_near(float(slack["to_max"]), 18.0, "and 18 below its maximum 70")
 	assert_near(float(slack["to_overload"]), 43.0, "closest to overload (95): 52")
 	assert_near(float(slack["to_stagnation"]), 46.0, "closest to stagnation (5): 51")
-	assert_eq(slack["zones"], [{"delivered": 2, "required": 2}])
+	assert_eq(slack["zones"], [{"delivered": 2, "required": 2, "need": 2}])
 	assert_eq(int(slack["replans"]), 0)
 	assert_eq(int(SlackAnalyzer.solution_slack(_detour_level())["replans"]), 2, "the detour solution changes the board on both later turns")
 	assert_false(SlackAnalyzer.solution_slack(make_level())["played"], "a level without a solution is not played")

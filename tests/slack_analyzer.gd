@@ -16,7 +16,8 @@ extends RefCounted
 ##   solution   solution_slack(): the stored solution's chaos at the end of
 ##              every turn, how far inside each edge of the equilibrium zone
 ##              it ends, and how close it ever comes to the overload and
-##              stagnation thresholds; what it delivers against "required".
+##              stagnation thresholds; what it delivers against each
+##              Observer's need ("required" + waiting marks, spec 15.29).
 ##   static     search_static(): layouts placed once on turn 0 and never
 ##              touched. When there are at most EXACT_FACTOR * `samples`
 ##              layouts of 1..stock operators on free cells with four
@@ -151,7 +152,7 @@ static func analyze(level: LevelData, options: Dictionary = {}) -> Dictionary:
 ## score, stars, chaos: Array[float] (after every turn), to_min: float and
 ## to_max: float (how far inside the zone it ends; negative = outside),
 ## to_overload: float and to_stagnation: float (the closest any end of turn
-## comes to each threshold), zones: [{delivered, required}], lost: int
+## comes to each threshold), zones: [{delivered, required, need}], lost: int
 ## (particles lost), replans: int (later turns on which it changes the
 ## board), error: String}.
 static func solution_slack(level: LevelData) -> Dictionary:
@@ -194,7 +195,7 @@ static func solution_slack(level: LevelData) -> Dictionary:
 	out["to_max"] = level.equilibrium_max - session.chaos
 	var zones: Array[Dictionary] = []
 	for zone: Dictionary in session.zone_progress():
-		zones.append({"delivered": zone["delivered"], "required": zone["required"]})
+		zones.append({"delivered": zone["delivered"], "required": zone["required"], "need": zone["need"]})
 	out["zones"] = zones
 	return out
 
@@ -233,7 +234,7 @@ static func fitness(level: LevelData, session: GameSession) -> float:
 	var progress: float = 0.0
 	var zones: Array[Dictionary] = session.zone_progress()
 	for zone: Dictionary in zones:
-		progress += minf(1.0, float(zone["delivered"]) / float(maxi(1, int(zone["required"]))))
+		progress += minf(1.0, float(zone["delivered"]) / float(maxi(1, int(zone["need"]))))
 	progress /= float(maxi(1, zones.size()))
 	var band: float = 1.0
 	if session.entropy_enabled:
@@ -503,7 +504,7 @@ static func report_lines(report: Dictionary) -> PackedStringArray:
 		var zone_parts: PackedStringArray = PackedStringArray()
 		var zones: Array = solution["zones"]
 		for zone_entry: Dictionary in zones:
-			zone_parts.append("%d/%d" % [int(zone_entry["delivered"]), int(zone_entry["required"])])
+			zone_parts.append("%d/%d" % [int(zone_entry["delivered"]), int(zone_entry.get("need", zone_entry["required"]))])
 		lines.append("  solution   %s, %d points, %d stars%s | delivered %s, %d lost | re-plans %d of %d later turns" % [
 			str(solution["outcome"]), int(solution["score"]), int(solution["stars"]), chaos_text,
 			" ".join(zone_parts), int(solution["lost"]), int(solution["replans"]), maxi(0, int(report["turns"]) - 1)])

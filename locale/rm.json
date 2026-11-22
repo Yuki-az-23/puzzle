@@ -1471,5 +1471,7 @@
 	"Level counts only: each finished level adds one to a shared tally (level, win or which loss, stars, first win, game version, day), with no number, so it cannot be traced to you. Results only adds scores, times and more, under a random number. Detailed adds everything you do on the board, with its time, linked to a sign-up. Turn it off in Settings, Progress.": "Mo dumbrar nivels: mintga nivel terminà agiunta in ad ina dumbraziun cuminaivla (nivel, victoria u tge sconfitta, stailas, emprima victoria, versiun dal gieu, di), senza numer, uschia betg attribuibel a tai. Mo resultats agiunta puncts, temps e dapli, sut in numer casual. Detaglià agiunta tut quai che ti fas sin la planta, cun il temp, collià cun ina inscripziun. Deactivescha en Opziuns, Progress.",
 	"Could not reach the test server. The delete is tried again the next time you play.": "Il server da test n'è betg cuntanschibel. Il stizzar vegn empruvà anc ina giada, cura che ti giogas la proxima giada.",
 	"Results only and Detailed are for players aged 16 and over.": "Mo resultats e Detaglià èn per giugaders da 16 onns e dapli.",
-	"%s %s One choice: %s.": "%s %s Ina pussaivladad: %s."
+	"%s %s One choice: %s.": "%s %s Ina pussaivladad: %s.",
+	"wave %d": "unda %d",
+	"%s waited on %s and asked for %d more. Try reaching it in an earlier wave.": "%s ha spetgà durant %s ed ha dumandà %d dapli. Emprova da cuntanscher el en ina unda pli baud."
 }
