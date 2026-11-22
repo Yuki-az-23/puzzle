@@ -11,7 +11,9 @@ extends SceneTree
 ##   the creator splash, title, the title with the play data question
 ##   (title_consent, spec 15.21; its age card title_age and terms card
 ##   title_terms, spec 15.28), level select, settings (each of its six
-##   tabs), a board level (planning, --level, default 25), the result
+##   tabs), a board level (planning, --level, default 25), a board with
+##   waiting marks (board_waiting, spec 15.29: level WAITING_LEVEL after a
+##   wave that left its waiting Observer unfed, WAITING_UNFED), the result
 ##   screen of three attempts
 ##   (each with an analysis: a failure, a win below 3 stars and a 3-star win;
 ##   both tabs, Summary and What went wrong, where the screen has them: a
@@ -130,6 +132,10 @@ const SCROLL_OK_PORTRAIT_LARGE: Dictionary = {
 ## screen (the page, parent and text rows still measure them).
 const SCROLL_OK_CARD: Array[String] = ["Body"]
 const CARD_SHOTS: Array[String] = ["title_consent", "title_age", "title_terms"]
+## board_waiting (spec 15.29): the level, and the actions that, after wave 1's
+## stored solution, leave its waiting Observer unfed (one mark, level goes on).
+const WAITING_LEVEL: int = 19
+const WAITING_UNFED: Array = [{"op": "remove", "pos": [4, 7]}]
 
 
 ## True when the play data card of `shot` may scroll its Body in `view` at
@@ -320,7 +326,7 @@ func _run() -> void:
 		if not _only_matched.has(part):
 			unmatched.append(part)
 	if not unmatched.is_empty():
-		print("FAIL  --only %s matched no shot (names: splash, title, title_consent, title_age, title_terms, level_select, settings_<tab>, game_level_NN, result_<fail|win|win3>_<summary|mistakes>, tutorial_level_NN_step_N)" % ",".join(unmatched))
+		print("FAIL  --only %s matched no shot (names: splash, title, title_consent, title_age, title_terms, level_select, settings_<tab>, game_level_NN, board_waiting, result_<fail|win|win3>_<summary|mistakes>, tutorial_level_NN_step_N)" % ",".join(unmatched))
 		quit(253)
 		return
 	quit(mini(_short, 250))
@@ -431,6 +437,8 @@ func _visit_all() -> void:
 			await _shoot(shot, &"settings")
 	if _wanted("game_level_%02d" % _level):
 		await _visit_board()
+	if _wanted("board_waiting"):
+		await _visit_board_waiting()
 	var result_shots: PackedStringArray = PackedStringArray()
 	for tag: String in RESULT_TAGS:
 		for tab: String in RESULT_TABS:
@@ -459,6 +467,33 @@ func _visit_board() -> void:
 	_hold_board(board)
 	await _frames(3)
 	await _shoot("game_level_%02d" % _level, &"game")
+
+
+## The board after a wave that left the waiting Observer unfed: one mark on
+## its cell and its HUD row, "Waiting: -50" in the wave's banner (let run
+## out, so the cell is in view).
+func _visit_board_waiting() -> void:
+	await _navigate(&"game", {"level_number": WAITING_LEVEL})
+	var board: Control = _screen()
+	if board == null:
+		_report_missing("board_waiting")
+		return
+	_hold_board(board)
+	var session: GameSession = board.get(&"session") as GameSession
+	board.call(&"play_solution_step")
+	session.apply_actions(WAITING_UNFED)
+	board.call(&"refresh_from_session")
+	board.call(&"start_pulse")
+	board.call(&"skip_replay")
+	board.call(&"_process", 10.0)
+	await _frames(3)
+	var marks: int = 0
+	for index: int in session.level.collectors.size():
+		marks += session.zone_waiting(index)
+	if marks == 0:
+		_report_missing("board_waiting (no waiting mark)")
+		return
+	await _shoot("board_waiting", &"game")
 
 
 ## Plays level `number` headless: `plan` "none" (nothing placed), "solution"

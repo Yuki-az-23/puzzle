@@ -21,6 +21,11 @@ extends SceneTree
 ## score and stars, so nothing of an undone wave was kept. On level 21 the
 ## countdown of the wave returned to starts again (break, full time) and
 ## fires exactly once.
+## Then the waiting marks (spec 15.29, _test_waiting_marks()): on level 19
+## wave 1 leaves the waiting Observer unfed (one mark) and wave 2 too (two);
+## a rewind to wave 2 shows one mark and need required + 1 again on the
+## session, the HUD row (marks, accessible description) and the board cell
+## (marks, need), and back to wave 1 none.
 ## Part 2, refusals: on wave 1, during the replay, after the end, under a
 ## dialog, with no stamina, and "to wave 1" with 1 stamina; each changes
 ## nothing and says why.
@@ -91,6 +96,11 @@ const LEVEL_PLAIN: int = 5
 ## A level whose stored solution leaves operators in stock while wave 3 is
 ## planned (with entropy), so one more can be placed there.
 const LEVEL_SPARE: int = 16
+## A level with a waiting Observer (spec 15.29), the Observer, and what
+## leaves it unfed in wave 1 after the stored solution (no Echo).
+const LEVEL_WAITING: int = 19
+const WAITING_ZONE: int = 1
+const WAITING_UNFED: Array = [{"op": "remove", "pos": [4, 7]}]
 const NO_CELL: Vector2i = Vector2i(-1, -1)
 ## No level has this many waves: a loop that plays "to the end" stops here
 ## instead of hanging when the session never finishes.
@@ -205,6 +215,7 @@ func _run() -> void:
 
 	for n: int in [LEVEL_ENTROPY, LEVEL_INTERIOR, LEVEL_TIMED]:
 		await _test_exact_state(n)
+	await _test_waiting_marks()
 	await _test_refusals()
 	await _test_stamina()
 	await _test_wave_two_cost()
@@ -615,6 +626,57 @@ func _test_exact_state(n: int) -> void:
 		"played to the end after two rewinds: %s, score %d, %d stars (the stored solution: %d, %d)" % [session.outcome, session.score, session.stars, want_score, want_stars])
 	_check(int(board.call("get_rewinds_used")) == 2, "two rewinds were counted (%d)" % int(board.call("get_rewinds_used")))
 	_check_no_errors("on level %d" % n)
+	await _free_board(board)
+
+
+## The marks, the need and the waiting sentence of the waiting Observer as
+## the session, the HUD row and the board cell show them.
+func _waiting_shown(board: Control) -> Dictionary:
+	var session: GameSession = _session_of(board)
+	var hud: Control = _hud_of(board)
+	var cells: Dictionary = board.get("_cells")
+	var cell: Control = cells.get(session.level.collectors[WAITING_ZONE].pos) as Control
+	var row: Control = (hud.call("info_last_focus") as Control).get_child(WAITING_ZONE) as Control
+	return {
+		"session marks": session.zone_waiting(WAITING_ZONE),
+		"session need": session.zone_need(WAITING_ZONE),
+		"hud marks": int(hud.call("zone_waiting_marks", WAITING_ZONE)),
+		"hud sentence": row.accessibility_description if row != null else "?",
+		"cell marks": int(cell.call("waiting_marks")) if cell != null else -1,
+		"cell need": int(cell.get("need")) if cell != null else -1,
+	}
+
+
+func _test_waiting_marks() -> void:
+	_section("level %d: waiting marks come back with the wave" % LEVEL_WAITING)
+	_fresh_stamina()
+	var board: Control = await _make_board(LEVEL_WAITING)
+	var session: GameSession = _session_of(board)
+	var required: int = session.level.collectors[WAITING_ZONE].required
+	_check(session.level.collectors[WAITING_ZONE].waiting, "level %d's Observer %d waits" % [LEVEL_WAITING, WAITING_ZONE])
+	var start: Dictionary = _waiting_shown(board)
+	board.call("play_solution_step")
+	session.apply_actions(WAITING_UNFED)
+	board.call("refresh_from_session")
+	_plan_and_pulse(board, false)
+	var after_one: Dictionary = _waiting_shown(board)
+	_check(after_one["session marks"] == 1 and after_one["session need"] == required + 1, "wave 1 unfed: one mark, need %d (%s)" % [required + 1, after_one])
+	_plan_and_pulse(board)
+	var after_two: Dictionary = _waiting_shown(board)
+	_check(after_two["session marks"] == 2, "wave 2 unfed: two marks (%s)" % after_two)
+	for state: Dictionary in [after_one, after_two]:
+		_check(state["hud marks"] == state["session marks"] and state["cell marks"] == state["session marks"] and state["cell need"] == state["session need"],
+			"the HUD row and the cell show the session's marks (%s)" % state)
+	_check(bool(board.call("rewind", false)), "rewind(false) while planning wave 3")
+	await _frames(2)
+	var differing: PackedStringArray = _differences(_waiting_shown(board), after_one)
+	_check(differing.is_empty(), "back to wave 2: marks, need and sentence on the session, HUD and cell are wave 1's %s" % str(differing))
+	_check(bool(board.call("rewind", true)), "rewind(true) while planning wave 2")
+	await _frames(2)
+	differing = _differences(_waiting_shown(board), start)
+	_check(differing.is_empty() and int(start["session marks"]) == 0 and str(start["hud sentence"]).is_empty(),
+		"back to wave 1: no mark, need %d, no waiting sentence %s" % [required, str(differing)])
+	_check_no_errors("waiting marks on level %d" % LEVEL_WAITING)
 	await _free_board(board)
 
 

@@ -29,6 +29,12 @@ extends SceneTree
 ## game_level_NN_replaying (level 8: sampled while the replay runs),
 ## game_level_NN_after_pulse (the first wave's replay finished),
 ## game_level_21_rewound; hud_language_popup (the HUD picker opened);
+## Waiting Observers (spec 15.29) on WAITING_LEVEL (19):
+## game_level_19_tutorial_step_K (every step; one shows a mark come and go),
+## game_waiting_unfed (after a wave that left the waiting Observer unfed:
+## its mark, need and waiting sentence, "Waiting: -50", the wave-end line)
+## and game_waiting_back (the next wave feeds it: "Care: +50", "You came
+## back to ...");
 ## for the attempts fail (level 1, nothing placed), win (the first level whose
 ## first-turn layout left in place wins below 3 stars) and win3 (level 1's
 ## solution), each played on the real board: board_ending_<tag>,
@@ -108,6 +114,12 @@ const REPLAY_LEVEL: int = 8
 const REPLAY_SAMPLE_SEC: float = 0.15
 const REPLAY_MAX_SEC: float = 8.0
 const HINT_PRESSES: int = 3
+## Waiting Observers (spec 15.29): the level, what leaves its waiting
+## Observer unfed in wave 1 after the stored solution (no Echo), and what
+## feeds it again in wave 2 (the Echo back).
+const WAITING_LEVEL: int = 19
+const WAITING_UNFED: Array = [{"op": "remove", "pos": [4, 7]}]
+const WAITING_FED: Array = [{"op": "place", "type": "multiplier", "pos": [4, 7], "dir": "up"}]
 ## Script file name -> zero-argument methods that return a text the widget
 ## draws itself (draw_string), so the sweep can read it.
 const DRAWN_PROBES: Dictionary = {
@@ -275,6 +287,7 @@ func _run() -> void:
 
 	await _visit_menus()
 	await _visit_boards()
+	await _visit_waiting()
 	await _visit_results()
 
 	_main.queue_free()
@@ -577,6 +590,54 @@ func _visit_boards() -> void:
 			board.call(&"rewind")
 			await _frames(3)
 			_scan()
+
+
+## Waiting Observers (spec 15.29): the tutorial of WAITING_LEVEL, then a
+## wave that leaves its waiting Observer unfed and one that feeds it again.
+func _visit_waiting() -> void:
+	var prefix: String = "game_level_%02d" % WAITING_LEVEL
+	var tutorial_states: PackedStringArray = PackedStringArray()
+	for i: int in 12:
+		tutorial_states.append("%s_tutorial_step_%d" % [prefix, i + 1])
+	var states: PackedStringArray = PackedStringArray(["game_waiting_unfed", "game_waiting_back"])
+	if not _any_wanted(states) and not _any_wanted(tutorial_states):
+		return
+	_begin(prefix + "_open")
+	var board: Control = await _open_board(WAITING_LEVEL)
+	if board == null:
+		print("  could not open level %d" % WAITING_LEVEL)
+		return
+	if _any_wanted(tutorial_states):
+		await _visit_tutorial(board, prefix)
+	board.call(&"close_dialog")
+	await _frames(2)
+	if not _any_wanted(states):
+		return
+	var session: GameSession = board.get(&"session") as GameSession
+	_begin("game_waiting_unfed")
+	board.call(&"play_solution_step")
+	session.apply_actions(WAITING_UNFED)
+	board.call(&"refresh_from_session")
+	board.call(&"start_pulse")
+	board.call(&"skip_replay")
+	await _frames(3)
+	var marks: int = 0
+	for index: int in session.level.collectors.size():
+		marks += session.zone_waiting(index)
+	if marks == 0:
+		var line: String = "game_waiting_unfed | - | marks | no waiting mark after the unfed wave"
+		_offenders["waiting|marks"] = line
+		_lines.append(line)
+	if _wanted("game_waiting_unfed"):
+		_scan()
+	_begin("game_waiting_back")
+	session.apply_actions(WAITING_FED)
+	board.call(&"refresh_from_session")
+	board.call(&"start_pulse")
+	board.call(&"skip_replay")
+	await _frames(3)
+	if _wanted("game_waiting_back"):
+		_scan()
 
 
 func _visit_tutorial(board: Control, prefix: String) -> void:

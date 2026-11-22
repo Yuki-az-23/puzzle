@@ -39,8 +39,9 @@ extends Control
 ##   lowers the ring's target, and the ring eases down to it like any other
 ##   change (LIGHT below), never in one frame. The marks (waiting_marks(),
 ##   0..GameTypes.WAITING_CAP) are drawn as up to three small calm rings with
-##   a quarter wedge (a "◔"), MARK_* below, in a row under the count: a
-##   stage.muted ring and a light.solus wedge, shapes so they never rest on
+##   a quarter wedge (a "◔"), MARK_* below, in a row under the count, each
+##   cut out of the rings by a board.bg rim: a stage.muted ring and a
+##   light.solus wedge, shapes so they never rest on
 ##   colour alone, never red. They are drawn only when the cell is at least
 ##   MARKS_MIN_EXTENT px (marks_shown(); the HUD row always shows them), in
 ##   every contrast and motion mode, and not in the floor reflection (which
@@ -112,13 +113,19 @@ const REFUSED_CROSS_WIDTH: float = 0.04
 ## inside its square, so the light stays on its own cell).
 const GLOW_SCALE: float = 1.0
 ## Waiting marks (spec 15.29): drawn on cells at least this many px; a
-## mark's radius and the distance between marks as shares of the cell, and
-## the row's height below the centre (between the inner ring and the
-## outer one).
+## mark's radius (never under MARK_MIN_PX) and the distance between marks as
+## shares of the cell, the row's height below the centre (over the inner
+## ring and the outer one), and the board.bg rim cut round each mark so it
+## reads over the rings. Judged on a render of the board_waiting state (Task 6): a
+## 2.5 px mark at a 48 px cell sat on the rings as a dot, its wedge lost;
+## 3 px with a 1 px rim reads as three separate marks at 48 px and as a
+## clear "◔" from 64 px, in both contrast modes.
 const MARKS_MIN_EXTENT: float = 48.0
-const MARK_RADIUS: float = 0.035
-const MARK_STEP: float = 0.09
+const MARK_RADIUS: float = 0.04
+const MARK_MIN_PX: float = 3.0
+const MARK_STEP: float = 0.1
 const MARK_ROW_Y: float = 0.33
+const MARK_RIM_PX: float = 1.0
 
 ## Grid coordinates: x = column from the left, y = row from the top.
 var grid_pos: Vector2i = Vector2i.ZERO
@@ -767,11 +774,11 @@ func _draw_collector(canvas: CanvasItem, center: Vector2, extent: float) -> void
 	var progress_color: Color = ThemePalette.good() if met else ThemePalette.text()
 	ThemePalette.draw_text_centered(canvas, center + Vector2(0.0, extent * 0.14), "%d/%d" % [delivered, need], progress_size, progress_color, 3)
 	if _waiting_marks > 0 and marks_shown():
-		var radius: float = maxf(2.5, extent * MARK_RADIUS)
+		var radius: float = maxf(MARK_MIN_PX, extent * MARK_RADIUS)
 		var step: float = maxf(radius * 2.4, extent * MARK_STEP)
 		for i: int in _waiting_marks:
 			var offset: float = (float(i) - float(_waiting_marks - 1) * 0.5) * step
-			draw_waiting_mark(canvas, center + Vector2(offset, extent * MARK_ROW_Y), radius)
+			draw_waiting_mark(canvas, center + Vector2(offset, extent * MARK_ROW_Y), radius, 1.0, MARK_RIM_PX)
 	if show_index:
 		ThemePalette.draw_text_centered(
 			canvas, Vector2(extent * 0.15, extent * 0.13), index_tag(),
@@ -782,11 +789,17 @@ func _draw_collector(canvas: CanvasItem, center: Vector2, extent: float) -> void
 ## stage.muted ring with a quarter wedge in light.solus from the top (a
 ## "◔"), the same in every mode; never red. The HUD's Observer rows draw it
 ## too, and the tutorial's still picture (its trail of marks, at `alpha`).
-static func draw_waiting_mark(canvas: CanvasItem, at: Vector2, radius: float, alpha: float = 1.0) -> void:
+## `rim` > 0 first cuts a board.bg disc `rim` px wider than the mark, so a
+## mark drawn over the Observer's rings keeps its shape (the board's cells).
+static func draw_waiting_mark(canvas: CanvasItem, at: Vector2, radius: float, alpha: float = 1.0, rim: float = 0.0) -> void:
 	var muted: Color = ThemePalette.stage_muted()
 	var solus: Color = ThemePalette.solus()
 	muted.a *= alpha
 	solus.a *= alpha
+	if rim > 0.0:
+		var ground: Color = UiStyle.color(&"board.bg")
+		ground.a *= alpha
+		canvas.draw_circle(at, radius + rim, ground, true, -1.0, true)
 	var width: float = maxf(1.0, radius * 0.35)
 	canvas.draw_arc(at, radius, 0.0, TAU, 20, muted, width, true)
 	var wedge: PackedVector2Array = PackedVector2Array([at])

@@ -105,6 +105,19 @@ extends SceneTree
 ## readout draws no focus ring and does not scroll the strip. The fallback
 ## cases are printed and must be exactly STRIP_FALLBACKS (the list hud.gd
 ## and spec 15.25 state).
+## Waiting Observers (spec 15.29; _test_waiting()): on each level with a
+## waiting Observer (WAITING_UNFED: 19 and 20), wave 1 is played with the
+## stored solution minus the move that feeds that Observer, and every wave
+## after it, at 1280x720 and 960x540 (font scale 1.0 and 2.0) and upright at
+## both phone sizes: after each replay the HUD row and the board cell show
+## the session's marks (1 after wave 1, up to the cap on level 19), the
+## Observer rows' width (Hud._zones_strip_size()) never changes from the
+## level's start, and the layout rules of the size hold (_check_fits(),
+## _check_rail() and _check_compact() in landscape, the fixed controls at
+## font scale 2.0, _check_portrait() upright). Then a starved first wave
+## (nothing placed; the level ends with a mark and a wave score of -50):
+## the marks show, the layout still fits, and the negative gain is never
+## drawn in the danger colour, nor the status line as an error.
 ## A check also fails when the engine logs an error. Exit code = number of
 ## failed checks (max 100). Settings go to a scratch file; the player's files
 ## are never written.
@@ -158,6 +171,14 @@ const STRIP_FALLBACKS: PackedStringArray = [
 	"360x560 he touch L25"
 ]
 const STRIP_LANGUAGES: Array[StringName] = [&"en", &"rm", &"ru", &"he"]
+## Waiting Observers (spec 15.29): per level with one, the actions that,
+## applied after wave 1's stored solution, leave its waiting Observer
+## unfed (level 19: no Echo for the Amplitude Observer; level 20: the Kin one
+## column over, away from the Frequency Observer). The level goes on.
+const WAITING_UNFED: Dictionary = {
+	19: [{"op": "remove", "pos": [4, 7]}],
+	20: [{"op": "move", "from": [4, 6], "to": [3, 6]}],
+}
 ## Portrait levels measured again with the mistakes toggle shown.
 const PORTRAIT_MISTAKE_LEVELS: Array[int] = [1, 13, 23, 25]
 ## Upright tablets (spec 15.25 amendment 2026-11-22): the layout bases of
@@ -324,6 +345,15 @@ func _run() -> void:
 		await _test_tall_to_wide(scale)
 	# The info strip shows all of itself unless the board's cell floor stops it.
 	await _test_portrait_strip()
+	# Waiting Observers (spec 15.29): an unfed wave and a starved one.
+	for n: int in WAITING_UNFED:
+		for frame: Vector2 in [Vector2(1280.0, 720.0), Vector2(960.0, 540.0)]:
+			for scale: float in [1.0, 2.0]:
+				await _test_waiting(n, frame, scale, false)
+			await _test_waiting(n, frame, 1.0, true)
+		for frame: Vector2 in PORTRAIT_FRAMES:
+			await _test_waiting(n, frame, 1.0, false)
+			await _test_waiting(n, frame, 1.0, true)
 	# Overlays upright: every tutorial step, the dialog and the HUD language
 	# popup at both phone sizes, font scale 1.0 and 2.0.
 	for scale: float in [1.0, 2.0]:
@@ -1551,3 +1581,98 @@ func _check_strip_tap(board: Control, label: String) -> void:
 	await _frames(2)
 	_check(not readout.has_focus(true) and strip.scroll_vertical == before,
 		"%s: a tap on the wave readout draws no ring and does not scroll (%d -> %d)" % [label, before, strip.scroll_vertical])
+
+
+# ----------------------------------------------------------------------------
+# Waiting Observers (spec 15.29)
+# ----------------------------------------------------------------------------
+
+## Level `n` on `frame` at font scale `scale` (upright when the frame is):
+## wave 1 leaves its waiting Observer unfed (WAITING_UNFED) and the stored
+## solution plays on, or (`starved`) wave 1 is fired with nothing placed.
+## After each replay the marks show on the HUD row and the cell, the rows
+## never widen, and the size's layout rules hold.
+func _test_waiting(n: int, frame: Vector2, scale: float, starved: bool) -> void:
+	var at: String = "%dx%d" % [roundi(frame.x), roundi(frame.y)]
+	var portrait: bool = UiStyle.is_portrait(frame, false)
+	var where: String = "level %d waiting %s font %.1f%s" % [n, at, scale, " starved" if starved else ""]
+	_section(where)
+	_settings.call("set_font_scale", scale)
+	var board: Control = null
+	if portrait:
+		board = await _make_portrait_board(n, frame)
+	else:
+		board = await _make_board(n, frame)
+	var session: GameSession = board.get("session") as GameSession
+	var level: LevelData = board.get("level") as LevelData
+	var hud: Control = _any_hud(board)
+	var index: int = -1
+	if level != null:
+		for collector: LevelData.CollectorDef in level.collectors:
+			if collector.waiting:
+				index = collector.index
+	_check(session != null and hud != null and index >= 0, "%s: the level has a waiting Observer (%d)" % [where, index])
+	if session == null or hud == null or index < 0:
+		await _free_waiting_board(board, portrait)
+		return
+	var rows: Vector2 = hud.call("_zones_strip_size", 100000.0)
+	var cells: Dictionary = board.get("_cells")
+	var cell: Control = cells.get(level.collectors[index].pos) as Control
+	var most: int = 0
+	var wave: int = 0
+	while not session.is_finished and wave < 10:
+		wave += 1
+		if not starved:
+			board.call("play_solution_step")
+			if wave == 1:
+				session.apply_actions(WAITING_UNFED[n])
+				board.call("refresh_from_session")
+		await _frames(1)
+		board.call("start_pulse")
+		await _frames(2)
+		board.call("skip_replay")
+		await _frames(3)
+		var label: String = "%s wave %d" % [where, wave]
+		var marks: int = session.zone_waiting(index)
+		most = maxi(most, marks)
+		if wave == 1:
+			_check(marks == 1, "%s: the unfed Observer holds one mark (%d)" % [label, marks])
+		_check(int(hud.call("zone_waiting_marks", index)) == marks, "%s: the HUD row shows %d mark(s)" % [label, marks])
+		_check(cell != null and int(cell.call("waiting_marks")) == marks and int(cell.get("need")) == session.zone_need(index),
+			"%s: the cell shows %d mark(s) and need %d" % [label, marks, session.zone_need(index)])
+		var now: Vector2 = hud.call("_zones_strip_size", 100000.0)
+		_check(now.is_equal_approx(rows), "%s: the Observer rows keep their size (%s, at the start %s)" % [label, str(now), str(rows)])
+		if portrait:
+			_check_portrait(board, label, n, frame, false)
+		elif scale > 1.0:
+			var outside: PackedStringArray = PackedStringArray()
+			for node_name: String in FIXED:
+				var node: Control = _part(hud, node_name)
+				if node == null or not node.is_visible_in_tree() or node.get_global_rect().end.y > frame.y + 0.5 or node.get_global_rect().end.x > frame.x + 0.5:
+					outside.append(node_name)
+			_check(outside.is_empty(), "%s: tray, Rotate / Remove, timer, Pulse, rewind and buttons fit %s" % [label, str(outside)])
+		else:
+			_check_fits(board, label, frame.y, level)
+			_check_rail(board, label, n, level, frame.y < 719.5)
+			if frame.y < 719.5:
+				_check_compact(board, label, level)
+		if starved:
+			_check(session.is_finished and session.score < 0, "%s: nothing placed ends the level below 0 (%d)" % [label, session.score])
+			var gain: Label = hud.find_child("GainLabel", true, false) as Label
+			var danger: Color = UiStyle.color(&"status.danger")
+			_check(gain != null and gain.text.begins_with("-") and not gain.get_theme_color(&"font_color").is_equal_approx(danger),
+				"%s: the gain '%s' is not drawn in the danger colour" % [label, gain.text if gain != null else ""])
+			var status: Label = _part(hud, "Status") as Label
+			_check(status.theme_type_variation != UiStyle.LABEL_STATUS_ERROR, "%s: the status line '%s' is no error" % [label, status.text])
+	if n == 19 and not starved:
+		_check(most == GameTypes.WAITING_CAP, "%s: the marks reach the cap (%d)" % [where, most])
+	_check_no_errors(where)
+	await _free_waiting_board(board, portrait)
+
+
+func _free_waiting_board(board: Control, portrait: bool) -> void:
+	if portrait:
+		await _free_portrait_board(board)
+	else:
+		await _free_board(board)
+	_settings.call("set_font_scale", 1.0)
