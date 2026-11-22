@@ -56,7 +56,8 @@ extends Control
 ## parts use UiStyle type variations: PANEL_RAIL / PANEL_RAIL_COMPACT for the
 ## rail, HEADER_LARGE for the level name, LABEL_STATUS / LABEL_STATUS_ERROR for the status line, BUTTON_RAIL for the
 ## small buttons and BUTTON_PULSE for Pulse (glass pills, DARK STAGE LOOK).
-## The operator tray keeps its operator colours (ThemePalette). Call apply_theme() after a settings change.
+## The operator tray's buttons are black-glass pills too, each with the
+## board's operator glass pill on it (OperatorTray LOOK). Call apply_theme() after a settings change.
 ##
 ## COMPACT LAYOUT (spec 15.16, visual style spec question 11): when the HUD
 ## is smaller than 1280x720 (UiStyle.is_compact(), windows down to 960x540)
@@ -254,11 +255,12 @@ extends Control
 ##   44 px rail button is a full capsule and a two-line rewind button a
 ##   rounded rectangle; each pill keeps the size of the chamfered box it
 ##   replaced, so no row changes size. Focus: the focus.ring ring with the
-##   focus.gap always; a glass pill also brightens and a warm light.solus
-##   halo surrounds it (none in high contrast or under reduced motion); the
-##   filled pill keeps its fill. Disabled: glass at half alpha with no
-##   highlight and a faded edge, Pulse hollow; pressed: a heavier
-##   light.solus edge. The status line is stage.ink. The wave heading is
+##   focus.gap always; a glass pill also brightens (a faint lift) and a warm
+##   light.solus halo surrounds it (none in high contrast or under reduced
+##   motion); the focus box paints no fill or edge over the state box, so
+##   a disabled or pressed pill keeps its look with focus. Disabled: glass at
+##   half alpha with no highlight and a faded dashed edge, Pulse hollow and
+##   dashed; pressed: a heavier light.solus edge. The status line is stage.ink. The wave heading is
 ##   small JetBrains Mono capitals; numbers (score, collector counts, wave
 ##   readout, timer) are JetBrains Mono. Each collector row is an LED
 ##   segment meter (lit segments in light.solus, the count written beside

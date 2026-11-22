@@ -280,9 +280,14 @@ per-pixel loop in any shader; no `SubViewport`, no `hint_screen_texture`.
   size of the chamfered box it replaced, so the 1280x720 and 960x540 rail
   sizes and the tablet layouts do not change. Focus as above (ring + gap
   always; glass brightens and gets a `light.solus` halo; filled keeps its
-  fill; high contrast and reduced motion: the ring only). Disabled: half
-  alpha, no highlight, faded edge; Pulse hollow. Pressed: a heavier
-  `light.solus` edge. The status line and the timer text are the new
+  fill; high contrast and reduced motion: the ring only). The focus box is
+  drawn over the state box, so it paints no fill, edge or highlight: glass
+  brightens by a faint lift (`PILL_LIFT_ALPHA` of `glass.highlight`), and a
+  disabled or pressed pill keeps its look with focus. Disabled: half
+  alpha, no highlight, a faded dashed edge (`PILL_DISABLED_DASH`, a shape
+  cue); Pulse hollow and dashed. Pressed: a heavier `light.solus` edge.
+  The tray's pills have a small corner radius (`OperatorTray.PILL_RADIUS`)
+  so the corner keycap clears the edge at its heaviest. The status line and the timer text are the new
   `stage.ink`; the timer's ring and the rewind pips light in `light.solus`.
   Rules in `tests/unit/test_hud_pills.gd`.
 - *Next*: the gauge colours (`gauge.order` / `gauge.chaos`), the banner and

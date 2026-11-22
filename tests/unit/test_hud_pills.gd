@@ -6,8 +6,9 @@ extends "res://tests/test_base.gd"
 ## size of the chamfered box it replaces (so no HUD row changes size), the
 ## states (focus = ring + gap always, a brighter fill and a warm halo on
 ## glass, the fill kept on the filled pill, no halo in high contrast or
-## under reduced motion; disabled by shape and alpha; pressed by a heavier
-## edge), the filled Pulse pill and its ink, and the Theme: the HUD's button
+## under reduced motion; a focus box that paints nothing hiding the state
+## under it; disabled by shape (a dashed edge) and alpha; pressed by a
+## heavier edge), the filled Pulse pill and its ink, and the Theme: the HUD's button
 ## variations are pills, its rail panels the calm backing.
 
 const UiStyle := preload("res://src/ui/ui_style.gd")
@@ -111,10 +112,34 @@ func test_focus_always_rings_with_a_gap() -> void:
 			if halo:
 				assert_eq(Color(box.halo, 1.0), UiStyle.color_for(&"light.solus", false), "warm: light.solus")
 	var glass: GlassPillBox = UiStyle.pill_box_for(&"focus", false, false, &"glass")
-	var rest: GlassPillBox = UiStyle.pill_box_for(&"normal", false, false, &"glass")
-	assert_true(glass.fill.get_luminance() * glass.fill.a > rest.fill.get_luminance() * rest.fill.a, "a focused glass pill brightens")
+	assert_true(glass.lift.a > 0.0 and glass.lift.get_luminance() > 0.5, "a focused glass pill brightens (a light lift)")
+	assert_eq(UiStyle.pill_box_for(&"focus", true, false, &"glass").lift.a, 0.0, "high contrast: the ring only")
 	var filled: GlassPillBox = UiStyle.pill_box_for(&"focus", false, false, &"filled")
-	assert_eq(filled.fill.a, 0.0, "the filled pill's focus box paints no fill: the state box under it keeps its light")
+	assert_eq(filled.lift.a, 0.0, "the filled pill keeps its own light")
+
+
+## Godot draws the focus box OVER the state box, so the focus box must not
+## paint what tells the state: a fill, an edge or a highlight line. A
+## disabled pill with keyboard focus (a rewind button, Rotate with nothing
+## selected) keeps its half fill and its dashed faded edge; a pressed
+## toggle with focus (the mistakes toggle, an armed tray operator) its
+## heavier light.solus edge.
+func test_focus_box_hides_no_state() -> void:
+	for kind: StringName in [&"glass", &"filled"]:
+		for case: Array in [[false, false], [true, false], [false, true], [true, true]]:
+			var focus: GlassPillBox = UiStyle.pill_box_for(&"focus", case[0], case[1], kind)
+			var what: String = "%s hc %s still %s" % [kind, str(case[0]), str(case[1])]
+			assert_eq(focus.fill.a, 0.0, "%s: no fill over the state" % what)
+			assert_eq(focus.edge.a, 0.0, "%s: no edge over the state's edge" % what)
+			assert_eq(focus.highlight.a, 0.0, "%s: no highlight line (a disabled pill has none)" % what)
+			assert_true(focus.lift.a <= 0.12, "%s: at most a faint lift" % what)
+	var theme: Theme = UiStyle.build_theme()
+	for variation: StringName in UiStyle.PILL_BUTTON_VARIATIONS:
+		var box: GlassPillBox = theme.get_stylebox(&"focus", variation) as GlassPillBox
+		assert_true(box.fill.a == 0.0 and box.edge.a == 0.0 and box.highlight.a == 0.0, "%s's focus box" % variation)
+	for state: StringName in [&"focus"]:
+		var tray: GlassPillBox = UiStyle.pill_button_box(&"glass", state, OperatorTray.PILL_PAD, OperatorTray.PILL_PAD, OperatorTray.PILL_RADIUS)
+		assert_true(tray.fill.a == 0.0 and tray.edge.a == 0.0, "the tray's focus box")
 
 
 func test_disabled_reads_by_shape_and_alpha() -> void:
@@ -123,6 +148,9 @@ func test_disabled_reads_by_shape_and_alpha() -> void:
 		var off: GlassPillBox = UiStyle.pill_box_for(&"disabled", hc, false, &"glass")
 		assert_eq(off.highlight.a, 0.0, "no highlight line")
 		assert_true(off.edge.a < rest.edge.a, "a faded edge")
+		assert_eq(rest.edge_dash, 0.0, "an enabled pill's edge is whole")
+		assert_true(off.edge_dash > 0.0, "a disabled pill's edge is dashed: a shape, not a colour")
+		assert_true(UiStyle.pill_box_for(&"disabled", hc, false, &"filled").edge_dash > 0.0, "a disabled Pulse too")
 		var pulse: GlassPillBox = UiStyle.pill_box_for(&"normal", hc, false, &"filled")
 		var pulse_off: GlassPillBox = UiStyle.pill_box_for(&"disabled", hc, false, &"filled")
 		assert_eq(pulse.fill, UiStyle.color_for(&"stage.fill", hc), "Pulse is filled with stage.fill")
@@ -165,9 +193,33 @@ func test_theme_makes_the_hud_float_on_the_stage() -> void:
 	assert_eq(theme.get_color(&"font_color", UiStyle.LABEL_STATUS), UiStyle.color(&"stage.ink"), "the status line in the stage's ink")
 
 
+func test_dashed_edge_runs() -> void:
+	var rect: Rect2 = Rect2(0, 0, 90, 44)
+	var outline: PackedVector2Array = UiStyle.pill_button_box(&"glass", &"disabled", 12.0, 6.0).shape_points(rect, -0.5)
+	var runs: Array[PackedVector2Array] = GlassPillBox.dash_runs(outline, 4.0, GlassPillBox.EDGE_GAP)
+	assert_true(runs.size() > 20, "many dashes round a rail pill (%d)" % runs.size())
+	for run: PackedVector2Array in runs:
+		var length: float = 0.0
+		for i: int in run.size() - 1:
+			length += run[i].distance_to(run[i + 1])
+		assert_true(length <= 4.01, "a dash is at most 4 px (%.2f)" % length)
+	assert_true(runs[0][0].distance_to(runs[1][0]) > 4.0, "with a gap between dashes")
+	assert_eq(GlassPillBox.dash_runs(outline, 0.0, 3.0).size(), 0, "no dash length: nothing")
+
+
 func test_tray_pill_keeps_the_corner_keycap_inside() -> void:
-	var box: GlassPillBox = UiStyle.pill_button_box(&"glass", &"normal", OperatorTray.KEY_INSET, OperatorTray.KEY_INSET)
 	var rect: Rect2 = Rect2(0, 0, 56, 66)
-	assert_true(_inside(Vector2(OperatorTray.KEY_INSET, OperatorTray.KEY_INSET), box.shape_points(rect)), "the keycap's corner")
+	for state: StringName in [&"normal", &"pressed", &"focus"]:
+		for hc: bool in [false, true]:
+			var box: GlassPillBox = UiStyle.pill_box_for(state, hc, false)
+			box.max_radius = OperatorTray.PILL_RADIUS
+			var width: float = maxf(box.edge_width, float(UiStyle.BORDER_CONTROL))
+			# The keycap's corner is inside (or on) the edge's inner outline,
+			# so the cap never covers the stroke.
+			var inner: PackedVector2Array = box.shape_points(rect, -width)
+			assert_true(_inside(Vector2(OperatorTray.KEY_INSET, OperatorTray.KEY_INSET), inner), "%s hc %s: the keycap's corner clears the edge" % [state, str(hc)])
+	var box: GlassPillBox = UiStyle.pill_button_box(&"glass", &"normal", OperatorTray.PILL_PAD, OperatorTray.PILL_PAD, OperatorTray.PILL_RADIUS)
+	assert_near(box.corner_radius(rect), OperatorTray.PILL_RADIUS, "the tray's own radius", 0.01)
+	assert_eq(box.get_minimum_size(), UiStyle.pill_button_box(&"glass", &"normal", 3.0, 3.0).get_minimum_size(), "same size as before")
 	assert_true(box.corner_radius(rect) < 28.0, "a rounded rectangle, not a capsule")
 	assert_true(OperatorTray.ARMED_LIGHT > 0.0 and OperatorTray.ARMED_LIGHT < 0.5, "armed: lit, the symbol stays white")

@@ -11,7 +11,11 @@ extends StyleBox
 ##     var pill: StyleBox = UiStyle.pill_box(&"focus")
 ##     pill.draw(get_canvas_item(), Rect2(Vector2.ZERO, size))
 ##
-## Drawing order: halo, ring, gap band, fill, highlight, edge. The ring, its
+## Drawing order: halo, ring, gap band, fill, lift, highlight, edge. The
+## `lift` is a faint light laid over whatever is under the box (a focus box
+## brightens the state box under it without hiding its fill or its edge).
+## With `edge_dash` above 0 the edge is drawn in dashes (`edge_dash` long,
+## EDGE_GAP apart): a disabled pill's shape cue. The ring, its
 ## gap and the halo are drawn outside the rect (they do not change the
 ## control's size; _get_draw_rect() reports them), each band concentric with
 ## the shape (its corners' radius grows by the band's distance). A colour
@@ -32,6 +36,10 @@ extends StyleBox
 ## The pill's edge.
 @export var edge: Color = Color(1, 1, 1, 0.4)
 @export var edge_width: float = 1.0
+## Dash length of the edge; 0: a solid edge.
+@export var edge_dash: float = 0.0
+## A light laid over the fill (alpha 0: none).
+@export var lift: Color = Color(0, 0, 0, 0)
 ## The focus ring (alpha 0: none), outside a `ring_gap` band of `gap_color`.
 @export var ring: Color = Color(0, 0, 0, 0)
 @export var ring_width: float = 3.0
@@ -47,6 +55,8 @@ extends StyleBox
 
 ## Points on each quarter circle of a corner.
 const ARC_POINTS: int = 5
+## The gap between two dashes of a dashed edge.
+const EDGE_GAP: float = 3.0
 
 
 ## The outline of a capsule in `rect` (corners of half the short side).
@@ -134,6 +144,8 @@ func _draw(to_canvas_item: RID, rect: Rect2) -> void:
 			_add_band(to_canvas_item, shape_points(rect, ring_gap), shape, gap_color, gap_color)
 	if fill.a > 0.0:
 		_add_fan(to_canvas_item, shape, fill)
+	if lift.a > 0.0:
+		_add_fan(to_canvas_item, shape, lift)
 	if highlight.a > 0.0 and rect.size.y >= 8.0:
 		# A thin arc along the top, inside the edge: from a quarter of the way
 		# in at each end.
@@ -145,7 +157,51 @@ func _draw(to_canvas_item: RID, rect: Rect2) -> void:
 		if to.x > from.x:
 			RenderingServer.canvas_item_add_line(to_canvas_item, from, to, highlight, 1.0, true)
 	if edge.a > 0.0 and edge_width > 0.0:
-		_add_band(to_canvas_item, shape, shape_points(rect, -edge_width), edge, edge)
+		if edge_dash > 0.0:
+			_add_dashes(to_canvas_item, shape_points(rect, -edge_width * 0.5), edge, edge_width, edge_dash, EDGE_GAP)
+		else:
+			_add_band(to_canvas_item, shape, shape_points(rect, -edge_width), edge, edge)
+
+
+## The dashes along the closed outline `points`: `on` long, `off` apart,
+## each `width` wide and centred on the outline. Returns them (one
+## PackedVector2Array per dash) for tests.
+static func dash_runs(points: PackedVector2Array, on: float, off: float) -> Array[PackedVector2Array]:
+	var runs: Array[PackedVector2Array] = []
+	var count: int = points.size()
+	if count < 2 or on <= 0.0:
+		return runs
+	var period: float = on + maxf(0.0, off)
+	var travelled: float = 0.0
+	var run: PackedVector2Array = PackedVector2Array()
+	for i: int in count:
+		var a: Vector2 = points[i]
+		var b: Vector2 = points[(i + 1) % count]
+		var length: float = a.distance_to(b)
+		var at: float = 0.0
+		while at < length:
+			var phase: float = fmod(travelled + at, period)
+			var drawing: bool = phase < on
+			var step: float = minf(length - at, (on - phase) if drawing else (period - phase))
+			step = maxf(step, 0.0001)
+			if drawing:
+				if run.is_empty():
+					run.append(a.lerp(b, at / length))
+				run.append(a.lerp(b, minf(1.0, (at + step) / length)))
+			elif not run.is_empty():
+				runs.append(run)
+				run = PackedVector2Array()
+			at += step
+		travelled += length
+	if run.size() >= 2:
+		runs.append(run)
+	return runs
+
+
+static func _add_dashes(canvas: RID, points: PackedVector2Array, color: Color, width: float, on: float, off: float) -> void:
+	for run: PackedVector2Array in dash_runs(points, on, off):
+		if run.size() >= 2:
+			RenderingServer.canvas_item_add_polyline(canvas, run, PackedColorArray([color]), width, true)
 
 
 ## Fills a convex polygon as a triangle fan.

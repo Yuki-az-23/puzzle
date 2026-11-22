@@ -14,8 +14,9 @@ extends HBoxContainer
 ##     const OperatorTray := preload("res://src/ui/operator_tray.gd")
 ##
 ## LOOK (Dark Stage Phase 2, game look spec section 8): each button is a
-## black-glass pill (UiStyle.pill_button_box(), a rounded rectangle whose
-## corners keep the corner keycap, inset KEY_INSET, inside the shape) with
+## black-glass pill (UiStyle.pill_button_box() with PILL_PAD padding, a
+## rounded rectangle of PILL_RADIUS, so the corner keycap, inset KEY_INSET,
+## stays inside the pill's edge at its heaviest, BORDER_CONTROL) with
 ## the board's operator glass pill on it (OperatorView.draw_operator()):
 ## the same pill as on the board, no operator-tinted box. The armed type's
 ## button is pressed (a light.solus edge of BORDER_CONTROL) and its pill is
@@ -57,9 +58,16 @@ const OPERATOR_HELP: Array[String] = [
 	"Splits a particle into fragments of density 1 to 2, alternating types.",
 ]
 
-## Inset of the corner keycap; the pill's corners keep a rect inset this far
-## inside the shape.
-const KEY_INSET: float = 3.0
+## Inset of the corner keycap from the button's corner.
+const KEY_INSET: float = 4.0
+## The tray pill's padding (content margins; the button's size is its own
+## custom_minimum_size).
+const PILL_PAD: float = 3.0
+## The tray pill's corner radius: the largest that keeps the keycap's corner
+## (KEY_INSET, KEY_INSET) inside the inner outline of the heaviest edge
+## (BORDER_CONTROL, a pressed button or high contrast), so the cap never
+## covers the edge.
+const PILL_RADIUS: float = (KEY_INSET - UiStyle.BORDER_CONTROL) * 2.0 + 1.41421356 * (KEY_INSET - UiStyle.BORDER_CONTROL) + UiStyle.BORDER_CONTROL
 ## How far the armed type's pill is lit (below OperatorView's dark-ink
 ## threshold, so its symbol stays white).
 const ARMED_LIGHT: float = 0.45
@@ -185,7 +193,7 @@ func apply_theme() -> void:
 		var button: Button = _buttons[op_type]
 		button.custom_minimum_size = button_size
 		for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled", &"focus"]:
-			button.add_theme_stylebox_override(state, UiStyle.pill_button_box(&"glass", state, KEY_INSET, KEY_INSET))
+			button.add_theme_stylebox_override(state, UiStyle.pill_button_box(&"glass", state, PILL_PAD, PILL_PAD, PILL_RADIUS))
 		button.queue_redraw()
 
 
@@ -275,5 +283,5 @@ func _draw_button(button: Button, op_type: int) -> void:
 	# Keyboard shortcut in the corner, as a keycap.
 	if not key.is_empty():
 		var cap: Vector2 = Keycap.cap_size(key, key_size)
-		cap.x = minf(cap.x, area.x - 6.0)
-		Keycap.draw_cap(button.get_canvas_item(), Rect2(Vector2(3.0, 3.0), cap), key, key_size, key_color)
+		cap.x = minf(cap.x, area.x - 2.0 * KEY_INSET)
+		Keycap.draw_cap(button.get_canvas_item(), Rect2(Vector2(KEY_INSET, KEY_INSET), cap), key, key_size, key_color)

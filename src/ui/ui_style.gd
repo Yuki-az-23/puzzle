@@ -962,12 +962,15 @@ static func calm_box_for(pad_h: float, pad_v: float, hc: bool) -> CalmShadeBox:
 ## / &"hover_pressed" (a brighter fill; on glass also a BORDER_CONTROL
 ## light.solus edge, so a toggle that is on, an armed tray operator, has a
 ## heavier edge, not only another colour), &"disabled" (glass: half its
-## fill, no highlight, a faded edge; filled: hollow, its edge faded: the
-## shape and the alpha say it, not the colour alone), &"focus" (the
-## focus.ring ring outside a focus.gap band and a warm light.solus halo; on
-## glass also a brighter fill, on a filled pill no fill at all, so the
-## state box under it keeps its fill). High contrast: opaque fills, a 2 px
-## edge, the yellow ring only. Reduced motion keeps everything but the halo.
+## fill, no highlight, a faded dashed edge; filled: hollow, its edge faded
+## and dashed: the shape and the alpha say it, not the colour alone),
+## &"focus" (the focus.ring ring outside a focus.gap band and a warm
+## light.solus halo; Godot draws it over the state box, so it paints no
+## fill, edge or highlight that would hide the state: a disabled or pressed
+## pill keeps its look under it; on glass a faint lift, PILL_LIFT_ALPHA of
+## glass.highlight, brightens it). High contrast: opaque fills, a 2 px
+## edge, the yellow ring only (no lift, no halo). Reduced motion keeps
+## everything but the halo.
 static func pill_box(state: StringName = &"normal", kind: StringName = &"glass") -> GlassPillBox:
 	return pill_box_for(state, high_contrast(), reduced_motion(), kind)
 
@@ -1003,12 +1006,17 @@ static func pill_box_for(state: StringName, hc: bool, still: bool, kind: StringN
 				out.fill = Color(out.fill, out.fill.a * 0.5)
 			out.highlight = Color(0, 0, 0, 0)
 			out.edge = Color(out.edge, 0.5)
+			out.edge_dash = PILL_DISABLED_DASH
 		&"focus":
-			if filled:
-				out.fill = Color(0, 0, 0, 0)
-				out.edge = Color(0, 0, 0, 0)
-			else:
-				out.fill = color_for(&"surface.raised", hc, mode) if hc else Color(color_for(&"surface.hover", hc, mode), 0.9)
+			# Drawn by Godot over the state box: it paints nothing that hides
+			# the state (no fill, no edge, no highlight), so a disabled pill
+			# keeps its dashed faded edge and a pressed toggle its heavier
+			# light.solus edge. Glass brightens by a faint lift laid over it.
+			out.fill = Color(0, 0, 0, 0)
+			out.edge = Color(0, 0, 0, 0)
+			out.highlight = Color(0, 0, 0, 0)
+			if not filled and not hc:
+				out.lift = Color(color_for(&"glass.highlight", hc, mode), PILL_LIFT_ALPHA)
 			out.ring = color_for(&"focus.ring", hc, mode)
 			out.ring_width = float(BORDER_FOCUS_HIGH_CONTRAST if hc else BORDER_FOCUS)
 			out.ring_gap = float(FOCUS_GAP)
@@ -1021,6 +1029,12 @@ static func pill_box_for(state: StringName, hc: bool, still: bool, kind: StringN
 
 ## Alpha of the warm halo of a focused pill.
 const PILL_HALO_ALPHA: float = 0.22
+## Alpha of the light a focused glass pill gets over its state (the
+## glass.highlight colour).
+const PILL_LIFT_ALPHA: float = 0.1
+## Dash length of a disabled pill's edge (GlassPillBox.edge_dash): disabled
+## reads by shape, a broken outline, not by colour alone.
+const PILL_DISABLED_DASH: float = 4.0
 ## The smallest side of the chamfered button box a pill button replaces
 ## (its outline and its cut corners): a pill button reports at least this
 ## (GlassPillBox.min_size), so no row of the HUD changes size.
