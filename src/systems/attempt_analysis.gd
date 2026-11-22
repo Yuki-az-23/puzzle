@@ -416,9 +416,12 @@ static func _find_win_blockers(level: LevelData, attempt: Dictionary, items: Arr
 			items.append(_item(KIND_BALANCE, side + "|final", last_turn, [], 1, 0, 1, {"chaos": chaos, "side": side, "final": true}))
 
 
-## The 1-based waves of `turns` (turn records) after which zone `index`
-## held more waiting marks than before (spec 15.29). Only the attempt's own
-## records are read, never the stored solution.
+## The 1-based waves of `turns` (turn records) on which zone `index` gained
+## the waiting marks it still holds at the end (spec 15.29). Marks shrink
+## when the Observer is fed, so a wave whose mark was paid back later is not
+## listed: a rise pushes the wave once per mark, a fall pops the latest ones,
+## and the list ends as long as the zone's last mark count. Only the
+## attempt's own records are read, never the stored solution.
 static func _waves_marked(turns: Array, index: int) -> Array[int]:
 	var waves: Array[int] = []
 	var before: int = 0
@@ -427,8 +430,12 @@ static func _waves_marked(turns: Array, index: int) -> Array[int]:
 		if index < 0 or index >= after_list.size():
 			continue
 		var after: int = int(after_list[index])
-		if after > before:
-			waves.append(int(record.get("turn", 0)) + 1)
+		var wave: int = int(record.get("turn", 0)) + 1
+		for _rise: int in range(after - before):
+			waves.append(wave)
+		for _fall: int in range(before - after):
+			if not waves.is_empty():
+				waves.pop_back()
 		before = after
 	return waves
 

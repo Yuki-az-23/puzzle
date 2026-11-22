@@ -639,3 +639,29 @@ func test_waiting_sentence_only_when_the_marks_explain_it() -> void:
 	# A zone that is not waiting never gets it either.
 	var plain: Dictionary = _find(AttemptAnalysis.analyse(make_level(), _attempt([_record(0, {"zone_delivered": [0]})])), "collector")
 	assert_false(str(plain["note"]).contains("waited"))
+
+
+func test_waiting_sentence_names_only_the_marks_still_standing() -> void:
+	# Wave 1 passes O1 by (1 mark), wave 2 feeds it (paid back, 0), waves 3
+	# and 4 pass it by (2 marks), wave 5 leaves it 2 short: only waves 3 and 4
+	# are named, as many waves as marks.
+	var turns: Array = []
+	var marks: Array[int] = [1, 0, 1, 2, 2]
+	for i: int in marks.size():
+		turns.append(_record(i, {"waiting_after": [marks[i]]}))
+	var zone: Dictionary = {"zone_index": 0, "pos": [6, 3], "delivered": 1, "required": 1, "waiting": 2, "need": 3}
+	var item: Dictionary = _find(AttemptAnalysis.analyse(make_level(), _attempt(turns, {"zones": [zone]})), "collector")
+	assert_false(item.is_empty())
+	assert_eq(item["count"], 2)
+	var sentence: String = "O1 waited on wave 3 and wave 4 and asked for 2 more. Try reaching it in an earlier wave."
+	assert_true(str(item["note"]).contains(sentence), str(item["note"]))
+
+
+func test_waves_marked_follows_rises_and_falls() -> void:
+	var records: Array = []
+	var marks: Array[int] = [1, 2, 1, 1, 2, 0, 1]
+	for i: int in marks.size():
+		records.append({"turn": i, "waiting_after": [0, marks[i]]})
+	assert_eq(AttemptAnalysis._waves_marked(records, 1), [7], "the falls repaid waves 5, 2 and 1")
+	assert_eq(AttemptAnalysis._waves_marked(records, 0), [], "a zone with no marks")
+	assert_eq(AttemptAnalysis._waves_marked(records.slice(0, 5), 1), [1, 5], "wave 2's mark was paid back on wave 3")

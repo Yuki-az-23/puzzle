@@ -20,8 +20,8 @@ extends RefCounted
 ##      arrangement unchanged for every round (static play, play_static())
 ##      must NOT reach 3 stars, unless the level sets "allow_static": true.
 ## Things that look wrong but do not fail the level are in report["warnings"],
-## among them a waiting collector (spec 15.29) that the solution feeds in
-## every wave (waiting_warnings()). A waiting collector's need is printed as
+## among them a waiting collector (spec 15.29) that never holds a waiting
+## mark in the solution's run (waiting_warnings()). A waiting collector's need is printed as
 ## base + marks ("got 1 of 4+2 density (2 waiting marks)", "zone 1 1/4+2").
 ##
 ## ESCALATION MEASUREMENT (all by simulation; report keys in verify_level()):
@@ -614,8 +614,11 @@ static func need_text(level: LevelData, zone: Dictionary) -> String:
 	return "%d+%d" % [int(zone["required"]), int(zone["waiting"])]
 
 
-## Warnings for waiting collectors (spec 15.29) that the stored solution feeds
-## in every wave, so the rule never shows itself in the intended play.
+## Warnings for waiting collectors (spec 15.29) that never hold a waiting
+## mark after any wave of the stored solution, so the rule never shows itself
+## in the intended play. This covers a collector fed in every wave, one left
+## unfed only on the last wave (no mark then, spec 4.2) and one left unfed
+## only when none of its accepted types was emitted (spec 4.3).
 ## `results` are the solution's TurnResults.
 static func waiting_warnings(level: LevelData, results: Array) -> PackedStringArray:
 	var warnings: PackedStringArray = PackedStringArray()
@@ -624,14 +627,14 @@ static func waiting_warnings(level: LevelData, results: Array) -> PackedStringAr
 	for collector: LevelData.CollectorDef in level.collectors:
 		if not collector.waiting:
 			continue
-		var every_wave: bool = true
+		var ever_marked: bool = false
 		for value: Variant in results:
 			var result: TurnResult = value
-			if collector.index >= result.zone_delivered.size() or result.zone_delivered[collector.index] <= 0:
-				every_wave = false
+			if collector.index < result.waiting_after.size() and result.waiting_after[collector.index] > 0:
+				ever_marked = true
 				break
-		if every_wave:
-			warnings.append("collector %d is waiting but is fed in every wave of the solution, so its waiting never shows (spec 15.29)" % collector.index)
+		if not ever_marked:
+			warnings.append("collector %d is waiting but never holds a waiting mark in the solution, so its waiting never shows (spec 15.29)" % collector.index)
 	return warnings
 
 

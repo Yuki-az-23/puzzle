@@ -238,10 +238,14 @@ func test_waiting_shortfall_reason() -> void:
 	assert_any_contains(one, "collector 1 at [6, 5] got 1 of 2+1 density (1 waiting mark)")
 
 
-func test_waiting_fed_every_wave_is_a_warning() -> void:
+func test_waiting_never_marked_is_a_warning() -> void:
+	var expected: String = "collector 1 is waiting but never holds a waiting mark in the solution"
 	var report: Dictionary = _verify(_waiting_level([1, 1, 1]))
 	assert_eq(report["outcome"], &"win")
-	assert_any_contains(report["warnings"], "collector 1 is waiting but is fed in every wave of the solution")
+	assert_any_contains(report["warnings"], expected)
+	# Unfed only on the last wave, which adds no mark (spec 4.2): still never shows.
+	var last_unfed: Dictionary = _verify(_waiting_level([1, 1, 0]))
+	assert_any_contains(last_unfed["warnings"], expected)
 	var late: Dictionary = _verify(_waiting_level([0, 1, 1]))
 	for warning: String in late["warnings"]:
 		assert_false(warning.contains("is waiting but"), warning)
