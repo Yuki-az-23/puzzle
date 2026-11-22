@@ -11,7 +11,9 @@ extends Control
 ## WHAT IT SHOWS
 ##   Normal level (no auto-pulse, or the timer setting is Off): one quiet line,
 ##   a stopwatch pictogram and "Planning 0:12", "Replay 0:04" while the pulse
-##   runs, "Time 1:23" once the level is over. Dim text, small font.
+##   runs, "Time 1:23" once the level is over. Dim text (stage.ink, the
+##   stage's ink; Dark Stage Phase 2), small font. The auto-pulse ring and
+##   bar light in light.solus over a stage.muted track.
 ##   Auto-pulse level: still ONE line of the same height as the quiet line,
 ##   so a timed level costs the HUD no extra height (levels 21-25 are timed
 ##   and must fit 1280x720 and 960x540 like the rest). A ring the height of
@@ -417,12 +419,12 @@ func _draw_line(px: int, lead: float, ring: float, sub: String) -> void:
 	var face: Font = ThemePalette.font()
 	var warn: bool = is_warning()
 	var auto: bool = is_auto()
-	var color: Color = (ThemePalette.danger() if warn else ThemePalette.accent()) if auto else ThemePalette.text_dim()
+	var color: Color = (ThemePalette.danger() if warn else UiStyle.color(&"light.solus")) if auto else UiStyle.color(&"stage.ink")
 	var center: Vector2 = Vector2(size.x - lead * 0.5 if is_layout_rtl() else lead * 0.5, size.y * 0.5)
 	if auto and not uses_bar():
 		var radius: float = ring * 0.5 - 2.0
 		var width: float = maxf(2.5, radius * 0.2) * (1.5 if warn else 1.0)
-		draw_arc(center, radius, 0.0, TAU, 40, ThemePalette.panel_border(), maxf(2.0, width * 0.5), true)
+		draw_arc(center, radius, 0.0, TAU, 40, UiStyle.color(&"stage.muted"), maxf(2.0, width * 0.5), true)
 		var fraction: float = shown_fraction()
 		if fraction > 0.0:
 			var start: float = -PI * 0.5
@@ -435,7 +437,7 @@ func _draw_line(px: int, lead: float, ring: float, sub: String) -> void:
 		_draw_stopwatch(center + Vector2(0.0, 1.0), lead * 0.38, color)
 	var layout: Dictionary = _line_layout(px, lead, sub)
 	var rect: Rect2 = layout["text"] as Rect2
-	var ink: Color = ThemePalette.danger() if warn else (ThemePalette.text() if auto else ThemePalette.text_dim())
+	var ink: Color = ThemePalette.danger() if warn else (ThemePalette.text() if auto else UiStyle.color(&"stage.ink"))
 	var base: float = rect.position.y + face.get_ascent(px)
 	draw_string(face, Vector2(rect.position.x, base), main_text(), HORIZONTAL_ALIGNMENT_LEFT, maxf(1.0, size.x - rect.position.x), px, ink)
 	_log_text(face, main_text(), Vector2(rect.position.x, base), px)
@@ -443,7 +445,7 @@ func _draw_line(px: int, lead: float, ring: float, sub: String) -> void:
 	if not shown_sub.is_empty():
 		var sub_rect: Rect2 = layout["sub_rect"] as Rect2
 		var small: int = maxi(UiStyle.MIN_TEXT_PX, px - 1)
-		draw_string(face, Vector2(sub_rect.position.x, base), shown_sub, HORIZONTAL_ALIGNMENT_LEFT, size.x - sub_rect.position.x, small, ThemePalette.text_dim())
+		draw_string(face, Vector2(sub_rect.position.x, base), shown_sub, HORIZONTAL_ALIGNMENT_LEFT, size.x - sub_rect.position.x, small, UiStyle.color(&"stage.ink"))
 		_log_text(face, shown_sub, Vector2(sub_rect.position.x, base), small)
 	var bar: Rect2 = layout["bar"] as Rect2
 	if bar.has_area():
@@ -494,10 +496,10 @@ func _draw_quiet() -> void:
 	# text ends left of it.
 	var rtl: bool = is_layout_rtl()
 	var icon_x: float = size.x - icon * 0.5 - 1.0 if rtl else icon * 0.5 + 1.0
-	_draw_stopwatch(Vector2(icon_x, mid + 1.0), icon * 0.42, ThemePalette.text_dim())
+	_draw_stopwatch(Vector2(icon_x, mid + 1.0), icon * 0.42, UiStyle.color(&"stage.ink"))
 	var base: float = mid + (face.get_ascent(px) - face.get_descent(px)) * 0.5
 	draw_string(face, Vector2(0.0 if rtl else icon + 8.0, base), main_text(),
-		HORIZONTAL_ALIGNMENT_RIGHT if rtl else HORIZONTAL_ALIGNMENT_LEFT, maxf(1.0, size.x - icon - 8.0), px, ThemePalette.text_dim())
+		HORIZONTAL_ALIGNMENT_RIGHT if rtl else HORIZONTAL_ALIGNMENT_LEFT, maxf(1.0, size.x - icon - 8.0), px, UiStyle.color(&"stage.ink"))
 
 
 ## The pulse pictogram (three rising waves), or a warning triangle with "!".

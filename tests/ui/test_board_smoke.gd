@@ -94,7 +94,8 @@ const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const AttemptAnalysis := preload("res://src/systems/attempt_analysis.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
-const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
+const GlassPillBox := preload("res://src/ui/glass_pill_box.gd")
+const CalmShadeBox := preload("res://src/ui/calm_shade_box.gd")
 const Hud := preload("res://src/ui/hud.gd")
 const ParticleSpawner := preload("res://src/particles/particle_spawner.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
@@ -590,11 +591,11 @@ func _test_visual_hints(count: int) -> void:
 # Part 1: every level, solution + skipped replay
 # ----------------------------------------------------------------------------
 
-## Synth Console framing (visual style spec): the BoardFrame layer (the
-## board's edge in high contrast, Dark Stage) sits right
-## after the backdrop and before the grid, the HUD rail and the Pulse button
-## are chamfered boxes, and the Pulse button keeps its &"pulse" box after a
-## settings change restyles the HUD.
+## Dark Stage framing (game look spec 8, 10): the BoardFrame layer (the
+## board's edge in high contrast) sits right after the backdrop and before
+## the grid; the HUD's buttons float on the stage as glass pills and Pulse
+## is the one filled pill (stage.fill), which it stays after a settings
+## change restyles the HUD; the rail is the calm backing, never a box.
 func _check_synth_look(board: Control) -> void:
 	var frame: Node = board.get_node_or_null("BoardFrame")
 	var grid: Node = board.get_node_or_null("GridContainer")
@@ -602,13 +603,17 @@ func _check_synth_look(board: Control) -> void:
 		"BoardFrame is the board's second child, under the grid")
 	var hud: Node = board.get_node("HUD")
 	var pulse: Button = hud.get("pulse_button") as Button
-	_check(pulse != null and pulse.get_theme_stylebox(&"normal") is ChamferStyleBox, "the Pulse button is a chamfered box")
-	var expected_border: Color = UiStyle.button_box(&"pulse", &"normal").border_color
+	_check(pulse != null and pulse.get_theme_stylebox(&"normal") is GlassPillBox, "the Pulse button is a pill")
 	_set_setting("high_contrast_mode", &"high_contrast", true)
 	_set_setting("high_contrast_mode", &"high_contrast", false)
 	var box: StyleBox = pulse.get_theme_stylebox(&"normal") if pulse != null else null
-	_check(box is ChamferStyleBox and (box as ChamferStyleBox).border_color.is_equal_approx(expected_border),
-		"the Pulse button keeps its pulse box after a restyle")
+	_check(box is GlassPillBox and (box as GlassPillBox).fill.is_equal_approx(UiStyle.color(&"stage.fill")),
+		"the Pulse button stays the filled pill after a restyle")
+	var panel: Control = hud.get_node_or_null("ControlPanel") as Control
+	if panel == null:
+		panel = hud.get("_panel") as Control
+	if panel != null and panel is PanelContainer:
+		_check(panel.get_theme_stylebox(&"panel") is CalmShadeBox, "the HUD rail is the calm backing")
 	var segments: Vector2i = Hud.meter_segments(3, 4)
 	_check(segments == Vector2i(4, 3), "collector meter: 3 of 4 lights 3 of 4 segments (%s)" % str(segments))
 

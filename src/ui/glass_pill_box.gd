@@ -1,19 +1,29 @@
 @tool
 extends StyleBox
-## A black-glass pill (Dark Stage Phase 2, game look spec sections 8 and 10):
-## a capsule (the short side is a half circle) with a glass fill, a thin
-## highlight line along its top, an edge, and when focused a ring outside a
-## gap band and a soft warm halo outside the ring. Make it with
-## UiStyle.pill_box(state); this script holds no colours of its own (it does
-## not preload UiStyle, so UiStyle can preload it).
+## A glass pill (Dark Stage Phase 2, game look spec sections 8 and 10): a
+## capsule (the short side is a half circle) or, with `max_radius`, a
+## rounded rectangle, with a glass fill, a thin highlight line along its
+## top, an edge, and when focused a ring outside a gap band and a soft warm
+## halo outside the ring. Make it with UiStyle.pill_box(state, kind) or, for
+## a button, UiStyle.pill_button_box(); this script holds no colours of its
+## own (it does not preload UiStyle, so UiStyle can preload it).
 ##
 ##     var pill: StyleBox = UiStyle.pill_box(&"focus")
 ##     pill.draw(get_canvas_item(), Rect2(Vector2.ZERO, size))
 ##
 ## Drawing order: halo, ring, gap band, fill, highlight, edge. The ring, its
 ## gap and the halo are drawn outside the rect (they do not change the
-## control's size; _get_draw_rect() reports them). A colour with alpha 0 or a
-## width of 0 leaves its part out.
+## control's size; _get_draw_rect() reports them), each band concentric with
+## the shape (its corners' radius grows by the band's distance). A colour
+## with alpha 0 or a width of 0 leaves its part out.
+##
+## SHAPE: corner_radius() is the corners' radius in a rect: half the short
+## side (a capsule, also a vertical one), at most `max_radius` when that is
+## 0 or more. radius_for_pads() is the largest radius that keeps a content
+## rect inset by the given padding inside the shape, so a button's text
+## never crosses its curved ends (UiStyle.pill_button_box() uses it).
+## SIZE: the minimum size is the content margins, never less than
+## `min_size` (so a pill keeps the exact size of the box it replaces).
 
 ## Glass fill.
 @export var fill: Color = Color(0, 0, 0, 0.62)
@@ -30,26 +40,60 @@ extends StyleBox
 ## The warm halo outside everything (alpha 0: none).
 @export var halo: Color = Color(0, 0, 0, 0)
 @export var halo_width: float = 8.0
+## The corners' largest radius; below 0: none (a capsule).
+@export var max_radius: float = -1.0
+## The smallest size the box reports (see SIZE in the header).
+@export var min_size: Vector2 = Vector2.ZERO
 
-## Points on the half circles of each end.
-const ARC_POINTS: int = 10
+## Points on each quarter circle of a corner.
+const ARC_POINTS: int = 5
 
 
-## The outline of a capsule in `rect`, clockwise from the left end's top.
+## The outline of a capsule in `rect` (corners of half the short side).
 static func capsule_points(rect: Rect2) -> PackedVector2Array:
+	return rounded_points(rect, minf(rect.size.x, rect.size.y) * 0.5)
+
+
+## The outline of `rect` with corners of `radius` (clamped to half the short
+## side), clockwise from the top right corner; always 4 x (ARC_POINTS + 1)
+## points, so two outlines can be joined into a band.
+static func rounded_points(rect: Rect2, radius: float) -> PackedVector2Array:
 	var points: PackedVector2Array = PackedVector2Array()
 	if rect.size.x <= 0.0 or rect.size.y <= 0.0:
 		return points
-	var radius: float = minf(rect.size.y, rect.size.x) * 0.5
-	var left: Vector2 = Vector2(rect.position.x + radius, rect.get_center().y)
-	var right: Vector2 = Vector2(rect.end.x - radius, rect.get_center().y)
-	for k: int in ARC_POINTS + 1:
-		var angle: float = -PI * 0.5 + PI * float(k) / float(ARC_POINTS)
-		points.append(right + Vector2(cos(angle), sin(angle)) * radius)
-	for k: int in ARC_POINTS + 1:
-		var angle: float = PI * 0.5 + PI * float(k) / float(ARC_POINTS)
-		points.append(left + Vector2(cos(angle), sin(angle)) * radius)
+	var r: float = clampf(radius, 0.0, minf(rect.size.x, rect.size.y) * 0.5)
+	var centres: Array[Vector2] = [
+		Vector2(rect.end.x - r, rect.position.y + r),
+		Vector2(rect.end.x - r, rect.end.y - r),
+		Vector2(rect.position.x + r, rect.end.y - r),
+		Vector2(rect.position.x + r, rect.position.y + r),
+	]
+	for corner: int in 4:
+		var start: float = -PI * 0.5 + PI * 0.5 * float(corner)
+		for k: int in ARC_POINTS + 1:
+			var angle: float = start + PI * 0.5 * float(k) / float(ARC_POINTS)
+			points.append(centres[corner] + Vector2(cos(angle), sin(angle)) * r)
 	return points
+
+
+## The largest corner radius that keeps the corner of a content rect inset
+## by `pad_h` x `pad_v` inside the rounded shape: (r - h)^2 + (r - v)^2 <= r^2.
+static func radius_for_pads(pad_h: float, pad_v: float) -> float:
+	var h: float = maxf(0.0, pad_h)
+	var v: float = maxf(0.0, pad_v)
+	return h + v + sqrt(2.0 * h * v)
+
+
+## The corners' radius of this box in `rect` (see SHAPE in the header).
+func corner_radius(rect: Rect2) -> float:
+	var half: float = minf(rect.size.x, rect.size.y) * 0.5
+	return half if max_radius < 0.0 else minf(half, max_radius)
+
+
+## The outline of this box's shape in `rect` grown by `by` (negative
+## shrinks), concentric with the shape in `rect`.
+func shape_points(rect: Rect2, by: float = 0.0) -> PackedVector2Array:
+	return rounded_points(rect.grow(by), maxf(0.0, corner_radius(rect) + by))
 
 
 func _outer_reach() -> float:
@@ -69,26 +113,25 @@ func _get_minimum_size() -> Vector2:
 	var margins: Vector2 = Vector2(
 		get_content_margin(SIDE_LEFT) + get_content_margin(SIDE_RIGHT),
 		get_content_margin(SIDE_TOP) + get_content_margin(SIDE_BOTTOM))
-	return Vector2(maxf(margins.x, edge_width * 2.0), maxf(margins.y, edge_width * 2.0))
+	return Vector2(maxf(maxf(margins.x, edge_width * 2.0), min_size.x), maxf(maxf(margins.y, edge_width * 2.0), min_size.y))
 
 
 func _test_mask(point: Vector2, rect: Rect2) -> bool:
-	return Geometry2D.is_point_in_polygon(point, capsule_points(rect))
+	return Geometry2D.is_point_in_polygon(point, shape_points(rect))
 
 
 func _draw(to_canvas_item: RID, rect: Rect2) -> void:
 	if rect.size.x < 2.0 or rect.size.y < 2.0:
 		return
-	var shape: PackedVector2Array = capsule_points(rect)
+	var shape: PackedVector2Array = shape_points(rect)
 	var has_ring: bool = ring.a > 0.0 and ring_width > 0.0
-	var ring_outer: Rect2 = rect.grow(ring_gap + ring_width) if has_ring else rect
+	var ring_reach: float = ring_gap + ring_width if has_ring else 0.0
 	if halo.a > 0.0 and halo_width > 0.0:
-		_add_band(to_canvas_item, capsule_points(ring_outer.grow(halo_width)), capsule_points(ring_outer), Color(halo, 0.0), halo)
+		_add_band(to_canvas_item, shape_points(rect, ring_reach + halo_width), shape_points(rect, ring_reach), Color(halo, 0.0), halo)
 	if has_ring:
-		var gap_rect: Rect2 = rect.grow(ring_gap)
-		_add_band(to_canvas_item, capsule_points(ring_outer), capsule_points(gap_rect), ring, ring)
+		_add_band(to_canvas_item, shape_points(rect, ring_reach), shape_points(rect, ring_gap), ring, ring)
 		if ring_gap > 0.0 and gap_color.a > 0.0:
-			_add_band(to_canvas_item, capsule_points(gap_rect), shape, gap_color, gap_color)
+			_add_band(to_canvas_item, shape_points(rect, ring_gap), shape, gap_color, gap_color)
 	if fill.a > 0.0:
 		_add_fan(to_canvas_item, shape, fill)
 	if highlight.a > 0.0 and rect.size.y >= 8.0:
@@ -96,13 +139,13 @@ func _draw(to_canvas_item: RID, rect: Rect2) -> void:
 		# in at each end.
 		var inset: float = edge_width + 1.0
 		var top: float = rect.position.y + inset + 0.5
-		var radius: float = rect.size.y * 0.5
+		var radius: float = corner_radius(rect)
 		var from: Vector2 = Vector2(rect.position.x + radius * 0.9, top)
 		var to: Vector2 = Vector2(rect.end.x - radius * 0.9, top)
 		if to.x > from.x:
 			RenderingServer.canvas_item_add_line(to_canvas_item, from, to, highlight, 1.0, true)
 	if edge.a > 0.0 and edge_width > 0.0:
-		_add_band(to_canvas_item, shape, capsule_points(rect.grow(-edge_width)), edge, edge)
+		_add_band(to_canvas_item, shape, shape_points(rect, -edge_width), edge, edge)
 
 
 ## Fills a convex polygon as a triangle fan.

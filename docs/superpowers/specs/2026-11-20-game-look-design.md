@@ -262,6 +262,32 @@ per-pixel loop in any shader; no `SubViewport`, no `hint_screen_texture`.
 - **Banner, flash, dialogs, tutorial stage**: dark glass with calm backing,
   no bordered panel; the tutorial demo board uses the Phase 1 look.
 
+**Phase 2 status (2026-11-22).**
+- *Done, first slice* (portrait info strip): the strip's calm backing
+  (`UiStyle.calm_box()`, `CalmShadeBox`), the language button as a glass
+  pill, pips, star marks and LEDs in `light.solus`.
+- *Done, second slice* (control panel and tray, both forms): the landscape
+  rail (`PanelRail` / `PanelRailCompact`) and the portrait `ControlPanel`
+  are the calm backing with the old padding; the rail's scanlines are gone.
+  Rotate, Remove, Hint, Restart, Menu, Settings, the mistakes toggle and the
+  two rewind buttons are black-glass pills (`UiStyle.pill_button_box()`,
+  `GlassPillBox`), Pulse the one filled pill (new token `stage.fill` fill,
+  new `on.stage` ink, a warm breathing halo while planning). A pill's
+  corner radius keeps its padded content inside the round
+  (`GlassPillBox.radius_for_pads()`): a 44 px rail button is a capsule,
+  the rewind buttons and the tray's operator pills are rounded rectangles
+  (the tray's corner key number stays inside). Each pill keeps the minimum
+  size of the chamfered box it replaced, so the 1280x720 and 960x540 rail
+  sizes and the tablet layouts do not change. Focus as above (ring + gap
+  always; glass brightens and gets a `light.solus` halo; filled keeps its
+  fill; high contrast and reduced motion: the ring only). Disabled: half
+  alpha, no highlight, faded edge; Pulse hollow. Pressed: a heavier
+  `light.solus` edge. The status line and the timer text are the new
+  `stage.ink`; the timer's ring and the rewind pips light in `light.solus`.
+  Rules in `tests/unit/test_hud_pills.gd`.
+- *Next*: the gauge colours (`gauge.order` / `gauge.chaos`), the banner and
+  flash, the dialogs and the tutorial stage.
+
 ## 9. Phase 3: the menus
 
 Creator splash, title, level select, settings, result screen: same layouts,

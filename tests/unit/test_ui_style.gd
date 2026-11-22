@@ -9,6 +9,7 @@ extends "res://tests/test_base.gd"
 
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
+const GlassPillBox := preload("res://src/ui/glass_pill_box.gd")
 const WaveIndicator := preload("res://src/ui/wave_indicator.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 
@@ -288,8 +289,11 @@ func test_theme_builds_with_every_type_variation() -> void:
 	assert_not_null(theme.default_font)
 	for variation: StringName in UiStyle.BUTTON_VARIATIONS.keys():
 		assert_eq(theme.get_type_variation_base(variation), &"Button", String(variation))
-		assert_true(theme.get_stylebox(&"normal", variation) is ChamferStyleBox, "%s normal box" % variation)
-		assert_true(theme.get_stylebox(&"focus", variation) is ChamferStyleBox, "%s focus ring" % variation)
+		# The HUD's buttons are glass pills (Dark Stage Phase 2,
+		# tests/unit/test_hud_pills.gd); the menus' stay chamfered.
+		var shape: Script = GlassPillBox if UiStyle.PILL_BUTTON_VARIATIONS.has(variation) else ChamferStyleBox
+		assert_true(is_instance_of(theme.get_stylebox(&"normal", variation), shape), "%s normal box" % variation)
+		assert_true(is_instance_of(theme.get_stylebox(&"focus", variation), shape), "%s focus ring" % variation)
 	for variation: StringName in UiStyle.PANEL_VARIATIONS.keys():
 		assert_eq(theme.get_type_variation_base(variation), &"PanelContainer", String(variation))
 		assert_true(theme.has_stylebox(&"panel", variation), "%s panel" % variation)

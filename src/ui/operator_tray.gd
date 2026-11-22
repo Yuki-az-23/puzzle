@@ -13,6 +13,17 @@ extends HBoxContainer
 ##
 ##     const OperatorTray := preload("res://src/ui/operator_tray.gd")
 ##
+## LOOK (Dark Stage Phase 2, game look spec section 8): each button is a
+## black-glass pill (UiStyle.pill_button_box(), a rounded rectangle whose
+## corners keep the corner keycap, inset KEY_INSET, inside the shape) with
+## the board's operator glass pill on it (OperatorView.draw_operator()):
+## the same pill as on the board, no operator-tinted box. The armed type's
+## button is pressed (a light.solus edge of BORDER_CONTROL) and its pill is
+## drawn selected (the white edge) and half lit (ARMED_LIGHT), so armed is a
+## shape, not a colour alone. Focus is the pill's focus ring with its gap
+## and, outside high contrast and reduced motion, the warm halo. Disabled
+## (the replay) and out of stock draw the pill at 0.35 alpha.
+##
 ## COMPACT (`compact`, set by the HUD's compact layout when compact_width()
 ## fits the rail): each button is a short wide key, the tile at the left and
 ## the count beside it with the keycap under the count (never over the tile),
@@ -36,6 +47,7 @@ const OperatorView := preload("res://src/operators/operator_view.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
 const I18n := preload("res://src/systems/i18n.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
 
 ## What each operator does (English, the catalog key; shown through I18n.t()).
 const OPERATOR_HELP: Array[String] = [
@@ -44,6 +56,13 @@ const OPERATOR_HELP: Array[String] = [
 	"Duplicates a particle into excited copies.",
 	"Splits a particle into fragments of density 1 to 2, alternating types.",
 ]
+
+## Inset of the corner keycap; the pill's corners keep a rect inset this far
+## inside the shape.
+const KEY_INSET: float = 3.0
+## How far the armed type's pill is lit (below OperatorView's dark-ink
+## threshold, so its symbol stays white).
+const ARMED_LIGHT: float = 0.45
 
 ## op_type -> the key the last _draw_button() of that button drew ("" for
 ## none), for tests (last_drawn_key()).
@@ -165,7 +184,8 @@ func apply_theme() -> void:
 	for op_type: int in _buttons.size():
 		var button: Button = _buttons[op_type]
 		button.custom_minimum_size = button_size
-		ThemePalette.style_button(button, 16, ThemePalette.operator_color(op_type))
+		for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled", &"focus"]:
+			button.add_theme_stylebox_override(state, UiStyle.pill_button_box(&"glass", state, KEY_INSET, KEY_INSET))
 		button.queue_redraw()
 
 
@@ -209,6 +229,11 @@ func _on_button_pressed(op_type: int) -> void:
 	operator_chosen.emit(op_type)
 
 
+## The light on the pill of `op_type`: ARMED_LIGHT while it is armed.
+func _light_of(op_type: int) -> float:
+	return ARMED_LIGHT if op_type == _armed and not _locked else 0.0
+
+
 func _draw_button(button: Button, op_type: int) -> void:
 	var area: Vector2 = button.size
 	var left: int = _remaining[op_type]
@@ -226,7 +251,7 @@ func _draw_button(button: Button, op_type: int) -> void:
 		# it, so the key never covers the operator's symbol.
 		var small_side: float = area.y - 8.0
 		var small_tile: Rect2 = Rect2(Vector2(4.0, 4.0), Vector2(small_side, small_side))
-		OperatorView.draw_operator(button, small_tile, op_type, Vector2i.ZERO, alpha, op_type == _armed)
+		OperatorView.draw_operator(button, small_tile, op_type, Vector2i.ZERO, alpha, op_type == _armed, false, _light_of(op_type))
 		var column_left: float = small_tile.end.x + 2.0
 		var column_width: float = maxf(1.0, area.x - column_left - 2.0)
 		var count_height: float = face.get_ascent(count_size) + face.get_descent(count_size)
@@ -244,7 +269,7 @@ func _draw_button(button: Button, op_type: int) -> void:
 	else:
 		var tile_side: float = minf(area.x - 10.0, area.y - float(count_size) - 12.0)
 		var tile: Rect2 = Rect2(Vector2((area.x - tile_side) * 0.5, 4.0), Vector2(tile_side, tile_side))
-		OperatorView.draw_operator(button, tile, op_type, Vector2i.ZERO, alpha, op_type == _armed)
+		OperatorView.draw_operator(button, tile, op_type, Vector2i.ZERO, alpha, op_type == _armed, false, _light_of(op_type))
 		var baseline: float = area.y - 5.0 - face.get_descent(count_size)
 		button.draw_string(face, Vector2(0.0, baseline), "x%d" % left, HORIZONTAL_ALIGNMENT_CENTER, area.x, count_size, count_color)
 	# Keyboard shortcut in the corner, as a keycap.

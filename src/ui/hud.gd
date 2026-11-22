@@ -55,8 +55,8 @@ extends Control
 ## itself (so it looks the same with or without Main above it) and its own
 ## parts use UiStyle type variations: PANEL_RAIL / PANEL_RAIL_COMPACT for the
 ## rail, HEADER_LARGE for the level name, LABEL_STATUS / LABEL_STATUS_ERROR for the status line, BUTTON_RAIL for the
-## small buttons and BUTTON_PULSE for Pulse. The operator tray keeps its
-## operator colours (ThemePalette). Call apply_theme() after a settings change.
+## small buttons and BUTTON_PULSE for Pulse (glass pills, DARK STAGE LOOK).
+## The operator tray keeps its operator colours (ThemePalette). Call apply_theme() after a settings change.
 ##
 ## COMPACT LAYOUT (spec 15.16, visual style spec question 11): when the HUD
 ## is smaller than 1280x720 (UiStyle.is_compact(), windows down to 960x540)
@@ -241,22 +241,37 @@ extends Control
 ##   buttons (compact layout), they move into the button row while the
 ##   replay runs, as they do for planning, and come back after it.
 ##
-## SYNTH CONSOLE LOOK (visual style spec, direction C; spec 15.15)
-##   The panel is the rail: UiStyle.panel_box(&"rail") (near-black, chamfered
-##   on the diagonal corners) with faint static scanlines (none in high
-##   contrast or under reduced motion). The wave heading is small JetBrains
-##   Mono capitals; numbers (score, collector counts, wave readout,
-##   timer) are JetBrains Mono. Each collector row is an LED segment meter
-##   (lit segments in light.solus, the count written beside it, so the
-##   meter is never colour alone). Dark Stage Phase 2 colours (game look
-##   spec section 8) in both forms: the wave pips, the earned stars and
-##   their marks, the done combo marks and the meters light in light.solus;
-##   unlit stars are stage.muted. The read-only info controls draw their
+## DARK STAGE LOOK (game look spec sections 8, 10 and 11; Phase 2)
+##   The HUD floats on the stage: no bordered rail or panel box. The rail
+##   (PANEL_RAIL / PANEL_RAIL_COMPACT) and the portrait ControlPanel are the
+##   calm backing (UiStyle.calm_box(), a soft unbordered shade with the same
+##   padding as before, flat calm.shade in high contrast). Every button is a
+##   black-glass pill (GlassPillBox, UiStyle.pill_button_box(&"glass", ...):
+##   BUTTON_RAIL, the tight button row, the rewind buttons, the tray's
+##   operator pills); Pulse (BUTTON_PULSE / BUTTON_PULSE_COMPACT) is the one
+##   filled pill, stage.fill with on.stage ink. A pill's corner radius keeps
+##   its padded content inside the round (GlassPillBox.radius_for_pads), so a
+##   44 px rail button is a full capsule and a two-line rewind button a
+##   rounded rectangle; each pill keeps the size of the chamfered box it
+##   replaced, so no row changes size. Focus: the focus.ring ring with the
+##   focus.gap always; a glass pill also brightens and a warm light.solus
+##   halo surrounds it (none in high contrast or under reduced motion); the
+##   filled pill keeps its fill. Disabled: glass at half alpha with no
+##   highlight and a faded edge, Pulse hollow; pressed: a heavier
+##   light.solus edge. The status line is stage.ink. The wave heading is
+##   small JetBrains Mono capitals; numbers (score, collector counts, wave
+##   readout, timer) are JetBrains Mono. Each collector row is an LED
+##   segment meter (lit segments in light.solus, the count written beside
+##   it, so the meter is never colour alone). The wave pips, the earned
+##   stars and their marks, the done combo marks, the meters, the rewind
+##   pips and the auto-pulse ring light in light.solus; unlit stars and the
+##   ring's track are stage.muted. The read-only info controls draw their
 ##   focus ring only for visible (keyboard) focus: has_focus(true), so a tap
-##   on a phone leaves no ring. The Pulse button is the &"pulse" console
-##   button; while planning a faint halo breathes around it with the music
-##   phrase (UiStyle.glow_level, one breath per 4 s, never a flash; still
-##   under reduced motion, absent in high contrast).
+##   on a phone leaves no ring. While planning a faint warm halo breathes
+##   around Pulse with the music phrase (UiStyle.glow_level, one breath per
+##   4 s, never a flash; still under reduced motion, absent in high
+##   contrast). The gauge colours, the banner and flash, the dialogs and the
+##   tutorial stage keep the Synth Console look for now (spec section 8).
 ##
 ## Buttons name the keys as they are bound right now: Pulse, Rotate, Remove
 ## and Hint show theirs as a keycap after the label ("Rotate [R]", see
@@ -308,7 +323,7 @@ const WaveIndicator := preload("res://src/ui/wave_indicator.gd")
 const PulseTimer := preload("res://src/ui/pulse_timer.gd")
 const ComboGoals := preload("res://src/ui/combo_goals.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
-const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
+const GlassPillBox := preload("res://src/ui/glass_pill_box.gd")
 const AriaSupport := preload("res://src/ui/aria_support.gd")
 const RewindControl := preload("res://src/ui/rewind_control.gd")
 const RewindStamina := preload("res://src/systems/rewind_stamina.gd")
@@ -434,7 +449,7 @@ var _bare_caps: bool = false
 var _pulse_bare: bool = false
 var _compact: bool = false
 ## The breathing halo around the Pulse button (drawn by _draw_pulse_glow()).
-var _pulse_glow: ChamferStyleBox = null
+var _pulse_glow: GlassPillBox = null
 var _glow_clock: float = 0.0
 var _glow_redraw: float = 0.0
 var _level_label: Label = null
@@ -954,7 +969,6 @@ func apply_theme() -> void:
 func _build() -> void:
 	_panel = PanelContainer.new()
 	_panel.name = "Panel"
-	_panel.draw.connect(_draw_rail)
 	add_child(_panel)
 
 	var column: VBoxContainer = VBoxContainer.new()
@@ -1327,22 +1341,17 @@ func _scroll_strip_to(control: Control) -> void:
 		_info_scroll.ensure_control_visible(control)
 
 
-## The strip's and the control panel's box in the portrait form: the compact
-## rail box with PORTRAIT_PAD_H / PORTRAIT_PAD_V padding.
+## The control panel's box in the portrait form: the calm backing (Dark
+## Stage Phase 2) with PORTRAIT_PAD_H / PORTRAIT_PAD_V padding, as the strip.
 func _portrait_box() -> StyleBox:
-	var box: StyleBox = UiStyle.panel_box(&"rail_compact")
-	box.content_margin_left = PORTRAIT_PAD_H
-	box.content_margin_right = PORTRAIT_PAD_H
-	box.content_margin_top = PORTRAIT_PAD_V
-	box.content_margin_bottom = PORTRAIT_PAD_V
-	return box
+	return UiStyle.calm_box(PORTRAIT_PAD_H, PORTRAIT_PAD_V)
 
 
 
 
 ## The room a box's content margins take, left + right and top + bottom.
 ## A ScrollContainer places its child inside the panel's content margins, not
-## inside its minimum size (a chamfered box's minimum also counts its cut).
+## inside its minimum size (a box's minimum can be larger than its margins).
 static func box_margins(box: StyleBox) -> Vector2:
 	if box == null:
 		return Vector2.ZERO
@@ -1970,11 +1979,14 @@ func _rail_button(text_value: String, a11y_name: String, a11y_description: Strin
 
 
 ## The breathing halo box of the Pulse button (the rail, titles and buttons
-## come from the Theme's type variations). Runs after every settings change.
+## come from the Theme's type variations): a glass pill with nothing but its
+## halo. Runs after every settings change.
 func _style_rail() -> void:
-	_pulse_glow = UiStyle.box(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, UiStyle.CUT_M, 0.0, 0.0)
-	_pulse_glow.draw_center = false
-	_pulse_glow.glow_width = UiStyle.GLOW_WIDTH * 1.5
+	_pulse_glow = GlassPillBox.new()
+	_pulse_glow.fill = Color(0, 0, 0, 0)
+	_pulse_glow.highlight = Color(0, 0, 0, 0)
+	_pulse_glow.edge = Color(0, 0, 0, 0)
+	_pulse_glow.halo_width = UiStyle.GLOW_WIDTH * 1.5
 	if _portrait:
 		_panel.add_theme_stylebox_override(&"panel", _portrait_box())
 		# The strip: the calm backing (Dark Stage Phase 2), no rail box.
@@ -1983,22 +1995,19 @@ func _style_rail() -> void:
 	_panel.queue_redraw()
 
 
-## Faint static scanlines over the rail (none in high contrast or under
-## reduced motion).
-func _draw_rail() -> void:
-	UiStyle.draw_scanlines(_panel, Rect2(Vector2(2.0, 2.0), _panel.size - Vector2(4.0, 4.0)))
-
-
 ## The halo around the Pulse button while planning: it breathes with the
 ## music phrase (UiStyle.glow_level); still under reduced motion, none in high
 ## contrast or while the button is disabled.
 func _draw_pulse_glow() -> void:
 	if _pulse_glow == null or pulse_button.disabled or _mode != MODE_PLAN:
 		return
-	var halo: Color = UiStyle.glow_color(UiStyle.color(&"action.pulse"), _glow_clock)
+	var halo: Color = UiStyle.glow_color(UiStyle.color(&"stage.fill"), _glow_clock)
 	if halo.a <= 0.0:
 		return
-	_pulse_glow.glow_color = halo
+	# The same shape as the pill it lights (its corners follow its padding).
+	var pill: GlassPillBox = pulse_button.get_theme_stylebox(&"normal") as GlassPillBox
+	_pulse_glow.max_radius = pill.max_radius if pill != null else -1.0
+	_pulse_glow.halo = halo
 	pulse_button.draw_style_box(_pulse_glow, Rect2(Vector2.ZERO, pulse_button.size))
 
 
@@ -2191,16 +2200,11 @@ func _tighten_button_row(tight: bool) -> void:
 	if _portrait:
 		buttons.append_array([rotate_button, remove_button, mistakes_button])
 	for button: Button in buttons:
-		for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled"]:
+		for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled", &"focus"]:
 			if not tight:
 				button.remove_theme_stylebox_override(state)
 				continue
-			var box: ChamferStyleBox = UiStyle.button_box(&"button", state)
-			box.content_margin_top = 6.0
-			box.content_margin_bottom = 6.0
-			box.content_margin_left = TIGHT_PAD
-			box.content_margin_right = TIGHT_PAD
-			button.add_theme_stylebox_override(state, box)
+			button.add_theme_stylebox_override(state, UiStyle.pill_button_box(&"glass", state, TIGHT_PAD, 6.0))
 
 
 ## The Pulse button's minimum width with its widest label ("Skip" and the

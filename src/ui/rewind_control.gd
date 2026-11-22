@@ -29,6 +29,9 @@ extends HBoxContainer
 ##                      hold action, for players who cannot hold (switch
 ##                      access, a screen reader, some touch users): one
 ##                      activation does what holding does.
+##   Both are black-glass pills (UiStyle.pill_button_box(&"glass", ...), Dark
+##   Stage Phase 2: rounded rectangles whose round keeps the padded content
+##   inside), and the lit pips are light.solus.
 ##   Both are at least UiStyle.SIZE_TARGET (44 px) wide and tall, focusable
 ##   also while disabled, and say in their accessible description and tooltip
 ##   what they do, what it costs, how much stamina is left and, when
@@ -466,8 +469,19 @@ func _update_sizes() -> void:
 		return
 	rewind_button.custom_minimum_size = wide_size() if wide else narrow_size()
 	first_button.custom_minimum_size = Vector2(_first_width(), UiStyle.SIZE_TARGET)
+	_style_pill(rewind_button, WIDE_PAD_X if wide else PAD_X)
+	_style_pill(first_button, PAD_X)
 	rewind_button.queue_redraw()
 	first_button.queue_redraw()
+
+
+## A black-glass pill for `button` (Dark Stage Phase 2): its corners no
+## rounder than keeps the drawn content (inset `pad_x` x PAD_Y) inside the
+## shape, so the two-line buttons are rounded rectangles; their size comes
+## from custom_minimum_size, never from the box.
+func _style_pill(button: Button, pad_x: float) -> void:
+	for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled", &"focus"]:
+		button.add_theme_stylebox_override(state, UiStyle.pill_button_box(&"glass", state, pad_x, PAD_Y))
 
 
 ## A size that grows with the font scale and never shrinks below its base.
@@ -542,12 +556,12 @@ func _draw_arrows(canvas: Control, at: Vector2, height: float, ink: Color) -> fl
 	return arrow * 2.0
 
 
-## The stamina pips, left edge at `at`: lit = filled, spent = a hollow socket
-## with a line.control rim.
+## The stamina pips, left edge at `at`: lit = filled in light.solus (Dark
+## Stage Phase 2), spent = a hollow socket with a line.control rim.
 func _draw_pips(canvas: Control, at: Vector2, dim: bool) -> void:
 	var have: int = 0 if stamina == null else stamina.stamina
 	var size: Vector2 = Vector2(_unit(PIP_WIDTH), _unit(PIP_HEIGHT))
-	var lit: Color = UiStyle.color(&"signal")
+	var lit: Color = UiStyle.color(&"light.solus")
 	if dim:
 		lit = lit.lerp(UiStyle.color(&"text.disabled"), 0.5)
 	for index: int in RewindStamina.MAX_STAMINA:
@@ -643,7 +657,7 @@ func _draw_first() -> void:
 	var pip: Vector2 = Vector2(_unit(PIP_WIDTH), _unit(PIP_HEIGHT))
 	var low_x: float = roundf((area.x - _cost_width(text)) * 0.5)
 	var low_y: float = y + glyph + 2.0
-	var lit: Color = UiStyle.color(&"signal")
+	var lit: Color = UiStyle.color(&"light.solus")
 	if button.disabled:
 		lit = lit.lerp(UiStyle.color(&"text.disabled"), 0.5)
 	button.draw_rect(Rect2(Vector2(low_x, roundf(low_y + (line - pip.y) * 0.5)), pip), lit, true)

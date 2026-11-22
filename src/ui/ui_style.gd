@@ -143,6 +143,11 @@ const TOKENS_NORMAL: Dictionary = {
 	&"calm.shade": Color(0.012, 0.012, 0.02, 0.86),
 	&"calm.ground": Color("#040406"),
 	&"glass.black": Color(0.0, 0.0, 0.0, 0.62),
+	# The HUD's controls on the stage (Phase 2, second slice): quieter text
+	# (the status line, the timer's words; `stage.ink`, a warm grey) and the
+	# ink on the one filled pill, Pulse (`on.stage`, on stage.fill).
+	&"stage.ink": Color("#c4beb3"),
+	&"on.stage": Color("#0a0806"),
 }
 
 ## High contrast mode (spec 14.6: #1a1a1a screen, black panels, white edges,
@@ -193,6 +198,8 @@ const TOKENS_HIGH_CONTRAST: Dictionary = {
 	&"calm.shade": Color("#000000"),
 	&"calm.ground": Color("#000000"),
 	&"glass.black": Color("#000000"),
+	&"stage.ink": Color("#e6e6e6"),
+	&"on.stage": Color("#000000"),
 }
 
 ## Colour-blind modes (spec 14.3) in which a chrome accent would look like a
@@ -278,6 +285,14 @@ const CONTRAST_PAIRS: Array = [
 	[&"stage.muted", &"calm.ground", 3.0], [&"stage.muted", &"surface.panel", 3.0],
 	[&"line.control", &"calm.ground", 3.0], [&"focus.ring", &"calm.ground", 3.0],
 	[&"focus.ring", &"board.bg", 3.0], [&"line.control", &"board.bg", 3.0],
+	# The HUD's pills on the calm backing (Phase 2, second slice): the quiet
+	# stage text, a disabled label, the ink on the filled Pulse pill, the
+	# filled pill against the backing, the lit and unlit pips.
+	[&"stage.ink", &"calm.ground", 4.5], [&"stage.ink", &"board.bg", 4.5],
+	[&"stage.ink", &"surface.hover", 4.5],
+	[&"text.disabled", &"calm.ground", 4.5], [&"on.stage", &"stage.fill", 4.5],
+	[&"stage.fill", &"calm.ground", 3.0], [&"focus.ring", &"surface.hover", 3.0],
+	[&"text.primary", &"board.bg", 4.5],
 ]
 
 # ----------------------------------------------------------------------------
@@ -506,7 +521,7 @@ const LABEL_VARIATIONS: Dictionary = {
 	&"HeaderTitle": [&"title", &"text.primary"],
 	&"HeaderDisplay": [&"display", &"text.primary"],
 	&"Keycap": [&"keycap", &"text.primary"],
-	&"LabelStatus": [&"caption", &"text.secondary"],
+	&"LabelStatus": [&"caption", &"stage.ink"],
 	&"LabelStatusError": [&"caption", &"status.danger"],
 	&"LabelReadoutAccent": [&"numeric.small", &"accent"],
 	&"LabelReadoutGood": [&"numeric.small", &"status.good"],
@@ -939,38 +954,109 @@ static func calm_box_for(pad_h: float, pad_v: float, hc: bool) -> CalmShadeBox:
 	return out
 
 
-## A black-glass pill (Dark Stage Phase 2, game look spec section 8): a
-## capsule of glass.black with a glass.highlight line along its top and a
-## line.control edge. `state`: &"normal", &"hover", &"pressed", &"focus"
-## (the focus.ring ring outside a focus.gap band, a brighter fill and a warm
-## light.solus halo). High contrast: an opaque fill, a 2 px edge and the
-## yellow ring only. Reduced motion keeps everything but the halo.
-static func pill_box(state: StringName = &"normal") -> GlassPillBox:
-	return pill_box_for(state, high_contrast(), reduced_motion())
+## A glass pill (Dark Stage Phase 2, game look spec sections 8 and 10).
+## `kind` &"glass" (the default): a capsule of glass.black with a
+## glass.highlight line along its top and a line.control edge. &"filled":
+## the one filled pill, Pulse, in stage.fill (warm light) with its ink
+## on.stage (pill_font_colors()). `state`: &"normal", &"hover", &"pressed"
+## / &"hover_pressed" (a brighter fill; on glass also a BORDER_CONTROL
+## light.solus edge, so a toggle that is on, an armed tray operator, has a
+## heavier edge, not only another colour), &"disabled" (glass: half its
+## fill, no highlight, a faded edge; filled: hollow, its edge faded: the
+## shape and the alpha say it, not the colour alone), &"focus" (the
+## focus.ring ring outside a focus.gap band and a warm light.solus halo; on
+## glass also a brighter fill, on a filled pill no fill at all, so the
+## state box under it keeps its fill). High contrast: opaque fills, a 2 px
+## edge, the yellow ring only. Reduced motion keeps everything but the halo.
+static func pill_box(state: StringName = &"normal", kind: StringName = &"glass") -> GlassPillBox:
+	return pill_box_for(state, high_contrast(), reduced_motion(), kind)
 
 
 ## pill_box() for a given contrast mode and motion setting (`still`:
 ## reduced motion), in the current colour-blind mode (tests).
-static func pill_box_for(state: StringName, hc: bool, still: bool) -> GlassPillBox:
+static func pill_box_for(state: StringName, hc: bool, still: bool, kind: StringName = &"glass") -> GlassPillBox:
 	var mode: StringName = color_blind_mode()
 	var out: GlassPillBox = GlassPillBox.new()
-	out.fill = color_for(&"glass.black", hc, mode)
-	out.highlight = color_for(&"glass.highlight", hc, mode)
-	out.edge = color_for(&"line.control", hc, mode)
+	var filled: bool = kind == &"filled"
+	var light: Color = color_for(&"stage.fill", hc, mode)
+	out.fill = light if filled else color_for(&"glass.black", hc, mode)
+	out.highlight = Color(0, 0, 0, 0) if filled else color_for(&"glass.highlight", hc, mode)
+	out.edge = light if filled else color_for(&"line.control", hc, mode)
 	out.edge_width = float(BORDER_CONTROL if hc else BORDER_SUBTLE)
 	match state:
-		&"hover", &"pressed":
-			out.fill = color_for(&"surface.hover", hc, mode) if hc else Color(color_for(&"surface.hover", hc, mode), 0.8)
+		&"hover":
+			if filled:
+				out.fill = light if hc else light.lerp(Color.WHITE, 0.5)
+			else:
+				out.fill = color_for(&"surface.hover", hc, mode) if hc else Color(color_for(&"surface.hover", hc, mode), 0.8)
+		&"pressed", &"hover_pressed":
+			if filled:
+				out.fill = light.darkened(0.12)
+			else:
+				out.fill = color_for(&"surface.hover", hc, mode) if hc else Color(color_for(&"surface.hover", hc, mode), 0.9)
+				out.edge = color_for(&"light.solus", hc, mode)
+				out.edge_width = float(BORDER_CONTROL)
+		&"disabled":
+			if filled:
+				out.fill = color_for(&"glass.black", hc, mode)
+			else:
+				out.fill = Color(out.fill, out.fill.a * 0.5)
+			out.highlight = Color(0, 0, 0, 0)
+			out.edge = Color(out.edge, 0.5)
 		&"focus":
-			out.fill = color_for(&"surface.raised", hc, mode) if hc else Color(color_for(&"surface.hover", hc, mode), 0.9)
+			if filled:
+				out.fill = Color(0, 0, 0, 0)
+				out.edge = Color(0, 0, 0, 0)
+			else:
+				out.fill = color_for(&"surface.raised", hc, mode) if hc else Color(color_for(&"surface.hover", hc, mode), 0.9)
 			out.ring = color_for(&"focus.ring", hc, mode)
 			out.ring_width = float(BORDER_FOCUS_HIGH_CONTRAST if hc else BORDER_FOCUS)
 			out.ring_gap = float(FOCUS_GAP)
 			out.gap_color = color_for(&"focus.gap", hc, mode)
 			if not hc and not still:
-				out.halo = Color(color_for(&"light.solus", hc, mode), 0.22)
+				out.halo = Color(color_for(&"light.solus", hc, mode), PILL_HALO_ALPHA)
 				out.halo_width = GLOW_WIDTH * 2.0
 	return out
+
+
+## Alpha of the warm halo of a focused pill.
+const PILL_HALO_ALPHA: float = 0.22
+## The smallest side of the chamfered button box a pill button replaces
+## (its outline and its cut corners): a pill button reports at least this
+## (GlassPillBox.min_size), so no row of the HUD changes size.
+const PILL_MIN_SHAPE: float = 2.0 * BORDER_CONTROL + CUT_M
+## The HUD's button variations drawn as glass pills (the others stay
+## chamfered until Phase 3).
+const PILL_BUTTON_VARIATIONS: Array[StringName] = [&"ButtonRail", &"ButtonPulse", &"ButtonPulseCompact"]
+
+
+## A button's pill box: pill_box(state, kind) with `pad_h` / `pad_v` content
+## margins, corners no rounder than keeps the content rect inside the shape
+## (GlassPillBox.radius_for_pads(), or `max_radius` when that is smaller and
+## 0 or more), and the minimum size of the chamfered box it replaces
+## (PILL_MIN_SHAPE), so the button keeps its size.
+static func pill_button_box(kind: StringName, state: StringName, pad_h: float, pad_v: float, max_radius: float = -1.0) -> GlassPillBox:
+	var out: GlassPillBox = pill_box(state, kind)
+	out.content_margin_left = pad_h
+	out.content_margin_right = pad_h
+	out.content_margin_top = pad_v
+	out.content_margin_bottom = pad_v
+	var fit: float = GlassPillBox.radius_for_pads(pad_h, pad_v)
+	out.max_radius = fit if max_radius < 0.0 else minf(fit, max_radius)
+	out.min_size = Vector2(maxf(pad_h * 2.0, PILL_MIN_SHAPE), maxf(pad_v * 2.0, PILL_MIN_SHAPE))
+	return out
+
+
+## Text colours of a pill kind (as button_font_colors()): text.primary on
+## glass, on.stage on the filled pill; text.disabled when disabled (a
+## disabled filled pill is hollow).
+static func pill_font_colors(kind: StringName = &"glass") -> Dictionary:
+	var ink: Color = color(&"on.stage") if kind == &"filled" else color(&"text.primary")
+	return {
+		&"font_color": ink, &"font_hover_color": ink, &"font_pressed_color": ink,
+		&"font_hover_pressed_color": ink, &"font_focus_color": ink,
+		&"font_disabled_color": color(&"text.disabled"),
+	}
 
 ## A ChamferStyleBox.
 static func box(fill: Color, edge: Color, edge_width: int = BORDER_SUBTLE, cut: float = CUT_M, pad_h: float = 12.0, pad_v: float = 8.0, corners: int = ChamferStyleBox.CORNERS_ALL) -> ChamferStyleBox:
@@ -1239,19 +1325,23 @@ static func _build_buttons(t: Theme) -> void:
 	t.set_font(&"font", BUTTON_PULSE, font(WEIGHT_BOLD))
 	# The Pulse key is the HUD's one big action: heading size.
 	t.set_font_size(&"font_size", BUTTON_PULSE, type_px(&"heading"))
-	# Rail buttons: smaller text and 6 px vertical padding (44 px tall).
+	# The HUD's buttons are glass pills (Dark Stage Phase 2): the rail
+	# buttons black glass with smaller text and 6 px vertical padding (44 px
+	# tall), Pulse the one filled pill. Same padding and minimum size as the
+	# chamfered boxes they replace, so no row changes size.
 	t.set_font_size(&"font_size", BUTTON_RAIL, text_px(RAIL_BUTTON_PX))
-	for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled"]:
-		var rail_box: ChamferStyleBox = button_box(&"button", state)
-		rail_box.content_margin_top = 6.0
-		rail_box.content_margin_bottom = 6.0
-		t.set_stylebox(state, BUTTON_RAIL, rail_box)
 	t.set_type_variation(BUTTON_PULSE_COMPACT, BUTTON_PULSE)
-	for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled"]:
-		var pulse_box: ChamferStyleBox = button_box(BUTTON_VARIATIONS[BUTTON_PULSE], state)
-		pulse_box.content_margin_top = 4.0
-		pulse_box.content_margin_bottom = 4.0
-		t.set_stylebox(state, BUTTON_PULSE_COMPACT, pulse_box)
+	var pill_specs: Array = [
+		[BUTTON_RAIL, &"glass", 12.0, 6.0],
+		[BUTTON_PULSE, &"filled", 16.0, 8.0],
+		[BUTTON_PULSE_COMPACT, &"filled", 16.0, 4.0],
+	]
+	for spec: Array in pill_specs:
+		for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled", &"focus"]:
+			t.set_stylebox(state, spec[0], pill_button_box(spec[1], state, spec[2], spec[3]))
+		var pill_colors: Dictionary = pill_font_colors(spec[1])
+		for key: StringName in pill_colors.keys():
+			t.set_color(key, spec[0], pill_colors[key])
 	# Option buttons and menu buttons look like buttons.
 	for type_name: StringName in [&"OptionButton", &"MenuButton"]:
 		_apply_button(t, type_name, &"button")
@@ -1294,6 +1384,10 @@ static func _build_panels(t: Theme) -> void:
 	for variation: StringName in PANEL_VARIATIONS.keys():
 		t.set_type_variation(variation, &"PanelContainer")
 		t.set_stylebox(&"panel", variation, panel_box(PANEL_VARIATIONS[variation]))
+	# The HUD floats on the stage (Dark Stage Phase 2): its rail is the calm
+	# backing, with the rail's padding, never a bordered box.
+	t.set_stylebox(&"panel", PANEL_RAIL, calm_box(float(SPACE_4), float(SPACE_4)))
+	t.set_stylebox(&"panel", PANEL_RAIL_COMPACT, calm_box(COMPACT_RAIL_PAD, COMPACT_RAIL_PAD_Y))
 	var line: StyleBoxLine = StyleBoxLine.new()
 	line.color = color(&"line.control") if high_contrast() else color(&"line.subtle")
 	line.thickness = BORDER_CONTROL if high_contrast() else BORDER_SUBTLE
