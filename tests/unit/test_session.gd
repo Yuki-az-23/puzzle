@@ -1099,6 +1099,38 @@ func test_waiting_refund_never_nets_positive_at_zero_score() -> void:
 	assert_eq(session.score, collected, "the score is the collected points alone")
 
 
+func test_waiting_final_score_is_floored_at_zero() -> void:
+	# Nothing is ever collected (O1 takes only blue, O2 is never reached), so
+	# the two waits cost 100 points: the running score dips, the final does not.
+	var session: GameSession = _waiting([0, 0, 0], 1, ["red"], "red", ["blue"])
+	session.resolve_pulse()
+	assert_eq(session.score, -50, "the running score may dip below 0")
+	session.resolve_pulse()
+	assert_eq(session.score, -100)
+	var last: TurnResult = session.resolve_pulse()
+	assert_true(session.is_finished)
+	assert_eq(last.care_points, 0, "the last wave changes no mark")
+	assert_eq(session.score, 0, "the final score is floored at 0")
+	assert_eq(last.score_after, 0, "the ending turn reports the floored score")
+	assert_eq(session.get_summary()["score"], 0)
+	assert_eq(session.get_attempt_record()["score"], 0)
+
+
+func test_waiting_no_mark_on_a_wave_that_ends_the_level() -> void:
+	# Level 19 with nothing placed overloads on wave 1: that wave is judged,
+	# so its waiting Observer gains no mark and costs nothing (spec 4.2).
+	var level: LevelData = LevelData.load_from_file("res://src/levels/data/world_4/level_19.json")
+	assert_true(level.is_valid())
+	var session: GameSession = GameSession.create(level)
+	var result: TurnResult = session.resolve_pulse()
+	assert_true(session.is_finished, "an empty board ends the level on wave 1")
+	assert_true(session.outcome == GameTypes.OUTCOME_OVERLOAD or session.outcome == GameTypes.OUTCOME_STASIS)
+	assert_eq(result.care_points, 0)
+	for i: int in result.waiting_after.size():
+		assert_eq(result.waiting_after[i], 0, "no mark on the judged wave")
+	assert_true(session.score >= 0)
+
+
 func test_waiting_preview_does_not_change_marks() -> void:
 	var twin: GameSession = _waiting([0, 1, 1, 1])
 	var session: GameSession = _waiting([0, 1, 1, 1])

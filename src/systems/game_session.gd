@@ -42,13 +42,16 @@ extends RefCounted
 ##
 ## WAITING OBSERVERS (spec 15.29): a collection zone with "waiting": true
 ## keeps waiting marks (`_waiting`, 0..GameTypes.WAITING_CAP). At the end of
-## every wave except the last, next_waiting() takes one mark away from a fed
+## every wave except the last (and except a wave that ends the level by
+## overload or stasis), next_waiting() takes one mark away from a fed
 ## Observer and adds one to an unfed Observer whose accepted type was emitted
 ## that wave and that has not reached its need. The need is required + marks
 ## (zone_need()); the win check asks every Observer for its need. Each mark
 ## gained costs GameTypes.CARE_POINTS and each mark lost gives them back
 ## (TurnResult.care_points, added to the turn's points after the multiplier,
-## never floored per turn). A preview predicts the marks and changes none.
+## never floored per turn: the running `score` may dip below 0). Once the
+## level has ended, `score` (and the ending turn's score_after) is the final
+## score, floored at 0. A preview predicts the marks and changes none.
 ##
 ## REASON CODES (spec 15.28): placement_code() and move_code() say why an edit
 ## would be refused as a fixed word (CODE_LOCKED, GridManager.CODE_*), next to
@@ -133,10 +136,13 @@ var ignore_stock: bool = false:
 		if grid != null:
 			grid.ignore_stock = value
 
-## Current score.
+## Current score. While the level runs it may dip below 0 (a care refund,
+## spec 15.29, is never floored per wave); once the level has ended it is the
+## final score, floored at 0, which is what every result, save and summary reads.
 var score: int:
 	get:
-		return scoring.score if scoring != null else 0
+		var raw: int = scoring.score if scoring != null else 0
+		return maxi(0, raw) if is_finished else raw
 ## Current chaos, 0-100 (order is 100 - chaos). Constant when entropy is disabled.
 var chaos: float:
 	get:
@@ -764,10 +770,18 @@ func _simulate(commit: bool) -> TurnResult:
 	for i: int in delivered.size():
 		delivered[i] += result.zone_delivered[i]
 
-	# Waiting marks (15.29): updated after every wave but the last (in god mode,
-	# where nothing is judged, after every wave). Care points follow the change.
+	# End-of-turn entropy check (15.6). It does not depend on the marks, so it
+	# comes first: a wave that ends the level by overload or stasis is judged
+	# and, like the last wave, changes no mark (15.29, spec 4.2).
+	var entropy_outcome: StringName = GameTypes.OUTCOME_NONE
+	if not god_mode:
+		entropy_outcome = working_entropy.check_end_of_turn()
+
+	# Waiting marks (15.29): updated after every wave but the last and one that
+	# ends the level (in god mode, where nothing is judged, after every wave).
+	# Care points follow the change.
 	var waiting: PackedInt32Array = _waiting.duplicate()
-	if god_mode or turn_index + 1 < turns_total:
+	if god_mode or (turn_index + 1 < turns_total and entropy_outcome == GameTypes.OUTCOME_NONE):
 		waiting = next_waiting(level, _waiting, delivered, result.zone_delivered, spawns)
 	var mark_change: int = 0
 	for i: int in waiting.size():
@@ -778,10 +792,9 @@ func _simulate(commit: bool) -> TurnResult:
 	var combo_ids: Array[StringName] = combo_ids_triggered.duplicate()
 	combo_ids.append_array(result.combo_ids)
 
-	# End-of-turn entropy check (15.6), then the win check after the last turn (15.7).
-	var turn_outcome: StringName = GameTypes.OUTCOME_NONE
+	# The entropy outcome, then the win check after the last turn (15.7).
+	var turn_outcome: StringName = entropy_outcome
 	if not god_mode:
-		turn_outcome = working_entropy.check_end_of_turn()
 		if turn_outcome == GameTypes.OUTCOME_NONE and turn_index + 1 >= turns_total:
 			var won: bool = _zones_met(delivered, waiting) and working_entropy.in_equilibrium()
 			for required_id: StringName in level.required_combos:
@@ -799,6 +812,9 @@ func _simulate(commit: bool) -> TurnResult:
 	result.score_gained = gained
 	result.outcome = turn_outcome
 	result.score_after = scoring.score + gained
+	if turn_outcome != GameTypes.OUTCOME_NONE:
+		# The final score is floored at 0 (15.29); only the running one dips.
+		result.score_after = maxi(0, result.score_after)
 	result.stars = ScoreManager.stars_for_score(
 		result.score_after, turn_outcome == GameTypes.OUTCOME_WIN, level.star_2, level.star_3)
 

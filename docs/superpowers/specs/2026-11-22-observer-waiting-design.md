@@ -100,7 +100,9 @@ The end-of-wave update does not run after the last wave. The win check uses
 the marks as they stood when the last wave began. Reason: the final wave
 must never raise the bar at the instant it is judged, and a last-wave feed
 needs no mark change after it is over. The care refund therefore never
-changes on the last wave.
+changes on the last wave. The same holds for a wave that ends the level
+early by overload or stasis: it is the wave that is judged, so it changes no
+mark either (final review, 2026-11-22).
 
 ### 4.3 Marks only when a feed was possible
 A wave adds a mark only if at least one particle of a type the Observer
