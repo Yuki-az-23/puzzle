@@ -1492,5 +1492,20 @@
 	"Results only and Detailed are for players aged 16 and over.": "«Только итоги» и «Подробно» — для игроков от 16 лет.",
 	"%s %s One choice: %s.": "%s %s Один вариант: %s.",
 	"wave %d": "волны %d",
-	"%s waited on %s and asked for %d more. Try reaching it in an earlier wave.": "%s ждал в течение %s и попросил ещё %d. Попробуйте добраться до него в более раннюю волну."
+	"%s waited on %s and asked for %d more. Try reaching it in an earlier wave.": "%s ждал в течение %s и попросил ещё %d. Попробуйте добраться до него в более раннюю волну.",
+	"%s has waited %d waves; it now asks for %d.": [
+		"%s ждал %d волну; теперь он просит %d.",
+		"%s ждал %d волны; теперь он просит %d.",
+		"%s ждал %d волн; теперь он просит %d."
+	],
+	"%s waits for you; it now asks for %d.": "%s ждёт вас; теперь он просит %d.",
+	"You came back to %s; it now asks for %d.": "Вы вернулись к %s; теперь он просит %d.",
+	"Waiting: -%d": "Ожидание: -%d",
+	"Care: +%d": "Забота: +%d",
+	"Wave %d: -%d": "Волна %d: -%d",
+	"Wave %d of %d finished. %d collected, %d lost. Minus %d points.": [
+		"Волна %d из %d завершена. Собрано: %d, потеряно: %d. Минус %d очко.",
+		"Волна %d из %d завершена. Собрано: %d, потеряно: %d. Минус %d очка.",
+		"Волна %d из %d завершена. Собрано: %d, потеряно: %d. Минус %d очков."
+	]
 }

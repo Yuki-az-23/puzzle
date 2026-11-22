@@ -1473,5 +1473,18 @@
 	"Results only and Detailed are for players aged 16 and over.": "Mo resultats e Detaglià èn per giugaders da 16 onns e dapli.",
 	"%s %s One choice: %s.": "%s %s Ina pussaivladad: %s.",
 	"wave %d": "unda %d",
-	"%s waited on %s and asked for %d more. Try reaching it in an earlier wave.": "%s ha spetgà durant %s ed ha dumandà %d dapli. Emprova da cuntanscher el en ina unda pli baud."
+	"%s waited on %s and asked for %d more. Try reaching it in an earlier wave.": "%s ha spetgà durant %s ed ha dumandà %d dapli. Emprova da cuntanscher el en ina unda pli baud.",
+	"%s has waited %d waves; it now asks for %d.": [
+		"%s ha spetgà %d unda; ussa dumonda el %d.",
+		"%s ha spetgà %d undas; ussa dumonda el %d."
+	],
+	"%s waits for you; it now asks for %d.": "%s spetga sin tai; ussa dumonda el %d.",
+	"You came back to %s; it now asks for %d.": "Ti es turnà tar %s; ussa dumonda el %d.",
+	"Waiting: -%d": "Spetgar: -%d",
+	"Care: +%d": "Tgira: +%d",
+	"Wave %d: -%d": "Unda %d: -%d",
+	"Wave %d of %d finished. %d collected, %d lost. Minus %d points.": [
+		"Unda %d da %d terminada. %d rimnadas, %d persas. Minus %d punct.",
+		"Unda %d da %d terminada. %d rimnadas, %d persas. Minus %d puncts."
+	]
 }

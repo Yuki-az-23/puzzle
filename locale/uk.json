@@ -1494,5 +1494,20 @@
 	"Results only and Detailed are for players aged 16 and over.": "«Лише підсумки» та «Детально» — для гравців від 16 років.",
 	"%s %s One choice: %s.": "%s %s Один варіант: %s.",
 	"wave %d": "хвилі %d",
-	"%s waited on %s and asked for %d more. Try reaching it in an earlier wave.": "%s чекав протягом %s і попросив ще %d. Спробуйте дістатися до нього в ранішій хвилі."
+	"%s waited on %s and asked for %d more. Try reaching it in an earlier wave.": "%s чекав протягом %s і попросив ще %d. Спробуйте дістатися до нього в ранішій хвилі.",
+	"%s has waited %d waves; it now asks for %d.": [
+		"%s чекав %d хвилю; тепер він просить %d.",
+		"%s чекав %d хвилі; тепер він просить %d.",
+		"%s чекав %d хвиль; тепер він просить %d."
+	],
+	"%s waits for you; it now asks for %d.": "%s чекає на вас; тепер він просить %d.",
+	"You came back to %s; it now asks for %d.": "Ви повернулися до %s; тепер він просить %d.",
+	"Waiting: -%d": "Очікування: -%d",
+	"Care: +%d": "Турбота: +%d",
+	"Wave %d: -%d": "Хвиля %d: -%d",
+	"Wave %d of %d finished. %d collected, %d lost. Minus %d points.": [
+		"Хвилю %d з %d завершено. Зібрано: %d, загублено: %d. Мінус %d очко.",
+		"Хвилю %d з %d завершено. Зібрано: %d, загублено: %d. Мінус %d очки.",
+		"Хвилю %d з %d завершено. Зібрано: %d, загублено: %d. Мінус %d очок."
+	]
 }

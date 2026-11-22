@@ -609,6 +609,44 @@ func test_observer_light_eases_and_jumps_under_reduced_motion() -> void:
 	_drop_theme_settings(entry, contrast, reduced)
 
 
+## Spec 15.29: a waiting mark raises the need; the ring then eases down to
+## the new share, never drops in one frame, and the count reads the need.
+## The marks are shapes, kept in high contrast and under reduced motion.
+func test_observer_need_eases_the_ring_and_keeps_marks() -> void:
+	var entry: Array = _theme_settings()
+	var settings: Node = entry[0]
+	var contrast: bool = settings.get(&"high_contrast_mode")
+	var reduced: bool = settings.get(&"reduced_motion")
+	settings.set(&"high_contrast_mode", false)
+	settings.set(&"reduced_motion", false)
+	var cell: GridCell = _observer_cell(4)
+	cell.set_delivered(2)
+	cell._process(2.0)
+	assert_near(cell.observer_light(), 0.5, "2 of 4")
+	assert_eq(cell.waiting_marks(), 0)
+	cell.set_need(6, 2)
+	assert_eq(cell.waiting_marks(), 2)
+	assert_eq(cell.need, 6)
+	assert_near(cell.observer_light(), 0.5, "no drop on the frame the need rises")
+	cell._process(0.1)
+	var step: float = 0.5 - cell.observer_light()
+	assert_true(step > 0.0 and step <= 0.1 / UiStyle.LIGHT_EASE_MIN + 0.0001, "eases down (%.3f)" % step)
+	cell._process(2.0)
+	assert_near(cell.observer_light(), 2.0 / 6.0, "settles at 2 of 6")
+	assert_true(cell.describe_kind().contains("2 of 6"), "the description counts against the need (%s)" % cell.describe_kind())
+	assert_true(cell.describe_role().contains("has waited 2 waves"), "and says how long it waited (%s)" % cell.describe_role())
+	assert_true(cell.wireframe_text().ends_with("2/6"), cell.wireframe_text())
+	cell.set_need(6, 5)
+	assert_eq(cell.waiting_marks(), GameTypes.WAITING_CAP, "never more than the cap")
+	settings.set(&"high_contrast_mode", true)
+	settings.set(&"reduced_motion", true)
+	assert_true(cell.marks_shown(), "high contrast and reduced motion keep the marks")
+	cell.size = Vector2(30.0, 30.0)
+	assert_false(cell.marks_shown(), "a small cell leaves them to the HUD")
+	cell.free()
+	_drop_theme_settings(entry, contrast, reduced)
+
+
 func test_collected_only_nudges_the_fill() -> void:
 	var entry: Array = _theme_settings()
 	var settings: Node = entry[0]

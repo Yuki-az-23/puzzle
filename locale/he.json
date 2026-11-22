@@ -1451,5 +1451,18 @@
 	"Results only and Detailed are for players aged 16 and over.": "תוצאות בלבד ומפורט מיועדים לשחקנים בני 16 ומעלה.",
 	"%s %s One choice: %s.": "%s %s אפשרות אחת: %s.",
 	"wave %d": "גל %d",
-	"%s waited on %s and asked for %d more. Try reaching it in an earlier wave.": "%s חיכה במהלך %s וביקש עוד %d. לנסות להגיע אליו בגל מוקדם יותר."
+	"%s waited on %s and asked for %d more. Try reaching it in an earlier wave.": "%s חיכה במהלך %s וביקש עוד %d. לנסות להגיע אליו בגל מוקדם יותר.",
+	"%s has waited %d waves; it now asks for %d.": [
+		"%s חיכה %d גל; עכשיו הוא מבקש %d.",
+		"%s חיכה %d גלים; עכשיו הוא מבקש %d."
+	],
+	"%s waits for you; it now asks for %d.": "%s מחכה לך; עכשיו הוא מבקש %d.",
+	"You came back to %s; it now asks for %d.": "חזרת אל %s; עכשיו הוא מבקש %d.",
+	"Waiting: -%d": "המתנה: ‎-%d",
+	"Care: +%d": "אכפתיות: ‎+%d",
+	"Wave %d: -%d": "גל %d: ‎-%d",
+	"Wave %d of %d finished. %d collected, %d lost. Minus %d points.": [
+		"גל %d מתוך %d הסתיים. %d נקלטו, %d אבדו. פחות %d נקודה.",
+		"גל %d מתוך %d הסתיים. %d נקלטו, %d אבדו. פחות %d נקודות."
+	]
 }

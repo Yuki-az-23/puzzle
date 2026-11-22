@@ -36,6 +36,14 @@ extends SceneTree
 ## Dark Stage Observers (level 1): after a delivering turn the Observer's
 ## observer_light() rises over several steps, never faster than
 ## 1 / LIGHT_EASE_MIN per second.
+## Waiting Observers (spec 15.29): on the first level with two Observers and
+## three waves where a pulse with nothing placed leaves an Observer unfed
+## although its type came, the level's Observers are made to wait (the flag
+## set on the loaded level, as no shipped level opts in yet). After the
+## replay, not before, its cell and its HUD row hold one mark, the row's
+## accessible description says how long it waited, the wave's announcement
+## carries the neutral wave-end line and the care line, and on the real cell
+## a rise in need eases the ring down, never in one frame.
 ## Dark Stage floor reflection (level 1): shown exactly when
 ## StageLight.reflection_shown() allows it at 1280x720 and 1280x960 (where it
 ## must show), wholly below the grid and inside Hud.board_area(), still when
@@ -174,6 +182,8 @@ var _removed: int = 0
 var _announcements: int = 0
 var _navigations: Array[Dictionary] = []
 var _last_announcement: String = ""
+## Every announcement since the run began (the waiting pass reads a wave's).
+var _announced: PackedStringArray = PackedStringArray()
 ## Perfect turns seen while playing every level (each must start the flood).
 var _perfect_turns: int = 0
 var _perfect_flooded: int = 0
@@ -255,7 +265,8 @@ func _run() -> void:
 	_events.connect("operator_removed", func(_pos: Vector2i) -> void: _removed += 1)
 	_events.connect("announce", func(text: String) -> void:
 		_announcements += 1
-		_last_announcement = text)
+		_last_announcement = text
+		_announced.append(text))
 	_events.connect("navigate", func(screen: StringName, params: Dictionary) -> void:
 		_navigations.append({"screen": screen, "params": params}))
 
@@ -282,6 +293,7 @@ func _run() -> void:
 		await _test_mistake_markers()
 		await _test_cursor_ring()
 		await _test_observer_light()
+		await _test_waiting_marks()
 		await _test_floor_reflection()
 		await _test_first_win_repeat()
 		await _test_action_log()
@@ -1691,6 +1703,81 @@ func _test_observer_light() -> void:
 	_check_no_errors("easing an Observer's light")
 	await _free_board(board)
 	await _test_halo_follows_setting_flips()
+
+
+## The first level where a pulse with nothing placed gives a waiting mark
+## once its Observers wait (see the header), or 0.
+func _waiting_level() -> int:
+	var count: int = _levels.call("get_level_count")
+	for n: int in range(1, count + 1):
+		if not _levels.call("has_level", n):
+			continue
+		var data: LevelData = _levels.call("load_level", n)
+		if data == null or data.collectors.size() < 2 or data.turns < 3:
+			continue
+		for collector: LevelData.CollectorDef in data.collectors:
+			collector.waiting = true
+		var probe: GameSession = GameSession.create(data)
+		var result: TurnResult = probe.resolve_pulse()
+		if result != null and result.waiting_after.has(1):
+			return n
+	return 0
+
+
+func _test_waiting_marks() -> void:
+	print("")
+	print("--- waiting Observers: marks after the replay (spec 15.29) ---")
+	var n: int = _waiting_level()
+	_check(n > 0, "a level where an unfed Observer would wait (%d)" % n)
+	if n <= 0:
+		return
+	var board: Control = _make_board({"level_number": n})
+	await _frames(3)
+	board.call("close_dialog")
+	var session: GameSession = _session_of(board)
+	for collector: LevelData.CollectorDef in session.level.collectors:
+		collector.waiting = true
+	board.call("_refresh_hud")
+	var hud: Hud = board.get("_hud") as Hud
+	var said: int = _announced.size()
+	_check(board.call("start_pulse"), "level %d: pulsed with nothing placed" % n)
+	var cells_before: Array[int] = []
+	for collector: LevelData.CollectorDef in session.grid.collectors:
+		cells_before.append(int(_grid_cell(board, collector.pos).call("waiting_marks")))
+	_check(not cells_before.has(1), "no mark shows while the wave replays")
+	board.call("skip_replay")
+	var index: int = -1
+	for collector: LevelData.CollectorDef in session.grid.collectors:
+		if session.zone_waiting(collector.index) == 1:
+			index = collector.index
+			break
+	_check(index >= 0, "the session holds a mark after the wave")
+	if index >= 0:
+		var collector: LevelData.CollectorDef = session.grid.collectors[index]
+		var cell: Control = _grid_cell(board, collector.pos)
+		_check(int(cell.call("waiting_marks")) == 1, "the cell shows one mark")
+		_check(int(cell.get("need")) == collector.required + 1, "the cell counts against the need (%d)" % int(cell.get("need")))
+		_check(hud.zone_waiting_marks(index) == 1, "the HUD row shows one mark")
+		var row: Control = hud.info_last_focus().get_child(index) as Control
+		_check(row.accessibility_description.contains("has waited"), "the row says how long it waited (%s)" % row.accessibility_description)
+		var wave_lines: String = " | ".join(_announced.slice(said))
+		_check(wave_lines.contains("%s waits for you" % Names.observer_tag(index)), "the wave's announcement has the wave-end line (%s)" % wave_lines)
+		_check(wave_lines.contains("Waiting: -"), "and the care line")
+		for word: String in ["hungry", "starving", "neglected", "ignored", "abandoned", "should", "failed", "punished", "debt"]:
+			_check(not wave_lines.to_lower().contains(word), "no \"%s\" in the wave's words" % word)
+		# The ring on the real cell: a rise in need eases it down.
+		cell.set_process(false)
+		cell.call("set_delivered", 1)
+		cell.call("_process", 5.0)
+		var before: float = float(cell.call("observer_light"))
+		cell.call("set_need", collector.required + 2, 2)
+		var delta: float = 1.0 / 60.0
+		cell.call("_process", delta)
+		var after: float = float(cell.call("observer_light"))
+		_check(before > 0.0 and after < before, "the ring eases down when the need rises (%.3f -> %.3f)" % [before, after])
+		_check(before - after <= delta / UiStyle.LIGHT_EASE_MIN + 0.001, "never more than delta / LIGHT_EASE_MIN in one frame")
+	_check_no_errors("showing waiting marks")
+	await _free_board(board)
 
 
 ## Dark Stage: a high-contrast or reduced-motion flip mid-level hides every

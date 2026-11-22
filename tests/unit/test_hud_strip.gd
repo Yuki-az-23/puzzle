@@ -262,3 +262,63 @@ func test_box_margins_are_the_content_margins_not_the_cut() -> void:
 	assert_eq(Hud.box_margins(box), Vector2(8.0, 6.0))
 	assert_true(box.get_minimum_size().x > Hud.box_margins(box).x, "the minimum is wider")
 	assert_eq(Hud.box_margins(null), Vector2.ZERO)
+
+
+## One zone entry as the board gives it to Hud.set_zones() (spec 15.29:
+## `waits` marks a waiting Observer, `waiting` its marks, `need` required +
+## marks).
+func _zone(required: int, marks: int, waits: bool, delivered: int = 0) -> Dictionary:
+	var accepts: Array[int] = [0]
+	return {
+		"zone_index": 0, "pos": Vector2i(1, 1), "accepts": accepts, "delivered": delivered,
+		"required": required, "waiting": marks, "need": required + marks,
+		"met": delivered >= required + marks, "waits": waits,
+	}
+
+
+## A landscape HUD, built by hand (the test runner's tree does not call
+## _ready() on what a test adds).
+func _built_hud() -> Hud:
+	var hud: Hud = Hud.new()
+	tree.root.add_child(hud)
+	if not hud.is_node_ready():
+		hud._ready()
+	return hud
+
+
+func test_waiting_row_never_widens() -> void:
+	var hud: Hud = _built_hud()
+	hud.set_level_title(16, "Test")
+	hud.set_zones([_zone(9, 0, true)] as Array[Dictionary])
+	var first: Vector2 = hud._zones_strip_size(1000.0)
+	assert_eq(hud.zone_waiting_marks(0), 0)
+	for marks: int in [1, 2, 3, 2, 1, 0, 3]:
+		hud.set_zones([_zone(9, marks, true, marks)] as Array[Dictionary])
+		assert_eq(hud.zone_waiting_marks(0), marks, "the row keeps the marks it was given")
+		assert_eq(hud._zones_strip_size(1000.0), first, "need %d with %d marks keeps the first wave's size" % [9 + marks, marks])
+	# A waiting row reserves "12/12" and three marks from the start: wider
+	# than the same Observer when it does not wait.
+	hud.set_level_title(17, "Plain")
+	hud.set_zones([_zone(9, 0, false)] as Array[Dictionary])
+	var plain: Vector2 = hud._zones_strip_size(1000.0)
+	assert_true(first.x > plain.x, "a waiting row is wider than a plain one (%s vs %s)" % [str(first), str(plain)])
+	# A new level starts its reserve again.
+	hud.set_level_title(18, "Small")
+	hud.set_zones([_zone(2, 0, true)] as Array[Dictionary])
+	assert_true(hud._zones_strip_size(1000.0).x < first.x, "a new level forgets the last one's reserve")
+	hud.free()
+
+
+func test_waiting_row_says_how_long_it_waited() -> void:
+	var hud: Hud = _built_hud()
+	hud.set_level_title(16, "Test")
+	hud.set_zones([_zone(4, 0, true)] as Array[Dictionary])
+	var row: Control = hud.info_last_focus().get_child(0) as Control
+	assert_false(row.accessibility_description.contains("waited"), "no marks, no waiting sentence")
+	hud.set_zones([_zone(4, 2, true, 1)] as Array[Dictionary])
+	assert_eq(row.accessibility_description, "O1 has waited 2 waves; it now asks for 6.")
+	assert_true(row.accessibility_name.contains("1 of 6"), "the row counts against the need (%s)" % row.accessibility_name)
+	assert_true(hud.info_last_focus().accessibility_name.contains("has waited 2 waves"), "the list says it too")
+	hud.set_zones([_zone(4, 1, true, 3)] as Array[Dictionary])
+	assert_eq(row.accessibility_description, "O1 has waited 1 wave; it now asks for 5.")
+	hud.free()

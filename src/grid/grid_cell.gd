@@ -2,7 +2,8 @@ extends Control
 ## One cell of the board (scene: grid_cell.tscn, a child of the board's
 ## GridContainer). Draws the cell itself: empty, wall, source (arrow in the
 ## source direction, particle shape in its type colour, how many it emits on
-## the upcoming turn) or collector (accepted types and delivered / required).
+## the upcoming turn) or collector (accepted types, delivered / need and, for
+## a waiting Observer, its waiting marks; spec 15.29).
 ## Operators and particles are drawn by other layers on top.
 ##
 ## The cell is the keyboard cursor: it takes focus, the movement keys (ui_up
@@ -31,9 +32,24 @@ extends Control
 ##   draw_emitter_orb() and draw_observer_rings(), which the board's floor
 ##   reflection (src/ui/board_reflection.gd) draws too.
 ##
+## WAITING (spec 15.29)
+##   An Observer counts against its `need` (required + waiting marks), which
+##   the board gives with set_need(need, marks) after each wave's replay;
+##   set_collector() starts it at `required` with no marks. A rise in need
+##   lowers the ring's target, and the ring eases down to it like any other
+##   change (LIGHT below), never in one frame. The marks (waiting_marks(),
+##   0..GameTypes.WAITING_CAP) are drawn as up to three small calm rings with
+##   a quarter wedge (a "◔"), MARK_* below, in a row under the count: a
+##   stage.muted ring and a light.solus wedge, shapes so they never rest on
+##   colour alone, never red. They are drawn only when the cell is at least
+##   MARKS_MIN_EXTENT px (marks_shown(); the HUD row always shows them), in
+##   every contrast and motion mode, and not in the floor reflection (which
+##   draws only the rings). The descriptions name the need and, with marks,
+##   say how long it waited ("O2 has waited 2 waves; it now asks for 6.").
+##
 ## LIGHT
 ##   `observer_light()` is the Observer's shown fill. It eases towards
-##   StageLight.observer_fill(delivered, required) at no more than
+##   StageLight.observer_fill(delivered, need) at no more than
 ##   1 / UiStyle.LIGHT_EASE_MIN per second (real seconds of _process, both
 ##   ways, so a rewind never cuts it), and jumps there under reduced motion.
 ##   set_collector() shows the fill of a freshly built Observer at once.
@@ -95,6 +111,14 @@ const REFUSED_CROSS_WIDTH: float = 0.04
 ## The halo's side as a share of the cell (the texture fades out well
 ## inside its square, so the light stays on its own cell).
 const GLOW_SCALE: float = 1.0
+## Waiting marks (spec 15.29): drawn on cells at least this many px; a
+## mark's radius and the distance between marks as shares of the cell, and
+## the row's height below the centre (between the inner ring and the
+## outer one).
+const MARKS_MIN_EXTENT: float = 48.0
+const MARK_RADIUS: float = 0.035
+const MARK_STEP: float = 0.09
+const MARK_ROW_Y: float = 0.33
 
 ## Grid coordinates: x = column from the left, y = row from the top.
 var grid_pos: Vector2i = Vector2i.ZERO
@@ -112,6 +136,9 @@ var collector_accepts: Array[int] = []
 var collector_index: int = -1
 var delivered: int = 0
 var required: int = 0
+## What the Observer asks for now: required + its waiting marks (spec 15.29).
+var need: int = 0
+var _waiting_marks: int = 0
 ## Number sources / collectors when the level has more than one of them.
 var show_index: bool = false
 ## Debug wireframe mode: border and text labels only.
@@ -225,8 +252,10 @@ func set_collector(index: int, accepts: Array[int], required_density: int) -> vo
 	collector_index = index
 	collector_accepts = accepts.duplicate()
 	required = required_density
+	need = required_density
+	_waiting_marks = 0
 	# A freshly built Observer shows its fill at once; deliveries ease.
-	_observer_light = StageLight.observer_fill(delivered, required)
+	_observer_light = StageLight.observer_fill(delivered, need)
 	_glow_level = 1.0 if _observer_light >= 1.0 else 0.0
 	_ensure_glow()
 	_update_glow()
@@ -239,9 +268,38 @@ func set_delivered(value: int) -> void:
 	if delivered != value:
 		delivered = value
 		if ThemePalette.reduced_motion():
-			_observer_light = StageLight.observer_fill(delivered, required)
+			_observer_light = StageLight.observer_fill(delivered, need)
 		set_process(true)
 		queue_redraw()
+
+
+## A waiting Observer's need (required + marks) and its waiting marks
+## (clamped to 0..GameTypes.WAITING_CAP; spec 15.29). The ring eases to the
+## new share (at once under reduced motion, or with `at_once`, for a cell
+## just built from a resumed session).
+func set_need(p_need: int, waiting: int, at_once: bool = false) -> void:
+	var marks: int = clampi(waiting, 0, GameTypes.WAITING_CAP)
+	if need == p_need and _waiting_marks == marks:
+		return
+	need = p_need
+	_waiting_marks = marks
+	if at_once or ThemePalette.reduced_motion():
+		_observer_light = StageLight.observer_fill(delivered, need)
+		_glow_level = 1.0 if _observer_light >= 1.0 else 0.0
+	set_process(true)
+	queue_redraw()
+
+
+## The waiting marks shown on this Observer (0 for any other cell).
+func waiting_marks() -> int:
+	return _waiting_marks if kind == GameTypes.CellKind.COLLECTOR else 0
+
+
+## Whether the cell draws its waiting marks: an Observer cell at least
+## MARKS_MIN_EXTENT px, outside the debug wireframe. Every contrast and
+## motion mode keeps them (they are shapes, not light).
+func marks_shown() -> bool:
+	return kind == GameTypes.CellKind.COLLECTOR and not wireframe and minf(size.x, size.y) >= MARKS_MIN_EXTENT
 
 
 ## The Observer's shown fill 0..1 (see LIGHT in the header); 0 for any
@@ -367,7 +425,7 @@ func describe_kind() -> String:
 					type_name, Names.EMITTER, facing, source_next_count]
 			return I18n.t("%s %s facing %s, emits nothing next wave") % [type_name, Names.EMITTER, facing]
 		GameTypes.CellKind.COLLECTOR:
-			return I18n.t("%s for %s, %d of %d delivered") % [Names.OBSERVER, accepts_text(), delivered, required]
+			return I18n.t("%s for %s, %d of %d delivered") % [Names.OBSERVER, accepts_text(), delivered, need]
 	return I18n.t("Empty cell")
 
 
@@ -396,17 +454,27 @@ func describe_role() -> String:
 				sentences.append(I18n.t("Collects particles of any type."))
 			else:
 				sentences.append(I18n.t("Collects %s particles.") % accepts_text())
-			if required <= 0:
+			if need <= 0:
 				sentences.append(I18n.t("No density required: %d delivered.") % delivered)
-			elif delivered >= required:
-				sentences.append(I18n.t("Done: %d of %d density delivered.") % [delivered, required])
+			elif delivered >= need:
+				sentences.append(I18n.t("Done: %d of %d density delivered.") % [delivered, need])
 			else:
-				sentences.append(I18n.t("Needs %d density in total: %d delivered, %d to go.") % [required, delivered, maxi(0, required - delivered)])
+				sentences.append(I18n.t("Needs %d density in total: %d delivered, %d to go.") % [need, delivered, maxi(0, need - delivered)])
+			if _waiting_marks > 0:
+				sentences.append(waited_text(collector_index, _waiting_marks, need))
 			if not _accepts_any():
 				sentences.append(I18n.t("A particle of another type is lost here."))
 			sentences.append(I18n.t("No operator can be placed here."))
 			return " ".join(sentences)
 	return ""
+
+
+## The neutral waiting sentence of Observer `index` (0-based) with `marks`
+## waiting marks and `p_need` (spec 15.29): "O2 has waited 2 waves; it now
+## asks for 6." The HUD row says the same. Pure.
+static func waited_text(index: int, marks: int, p_need: int) -> String:
+	return I18n.tn("%s has waited %d wave; it now asks for %d.", "%s has waited %d waves; it now asks for %d.", marks) % [
+		Names.observer_tag(index), marks, p_need]
 
 
 ## "Amplitude", "Amplitude and Frequency", "Amplitude, Frequency and
@@ -440,7 +508,7 @@ func _process(delta: float) -> void:
 		if strength > 0.0:
 			settled = false
 	if kind == GameTypes.CellKind.COLLECTOR:
-		var target: float = StageLight.observer_fill(delivered, required)
+		var target: float = StageLight.observer_fill(delivered, need)
 		var before: float = _observer_light
 		_observer_light = target if reduced else move_toward(_observer_light, target, ease_step)
 		var glow_target: float = 1.0 if _observer_light >= 1.0 else 0.0
@@ -593,7 +661,7 @@ func index_tag() -> String:
 
 ## The debug wireframe's label: "#" for a Barrier, "ER>" for an Emitter of
 ## Resonance facing right (E, the particle letter, the arrow), "O 1/4" for an
-## Observer with 1 of 4 delivered, "" for an empty cell. The initials come
+## Observer with 1 of 4 delivered (of its need), "" for an empty cell. The initials come
 ## from Names, like the index tags.
 func wireframe_text() -> String:
 	match kind:
@@ -602,7 +670,7 @@ func wireframe_text() -> String:
 		GameTypes.CellKind.SOURCE:
 			return "%s%s%s" % [Names.emitter_initial(), GameTypes.particle_type_letter(source_type), GameTypes.dir_arrow(source_dir)]
 		GameTypes.CellKind.COLLECTOR:
-			return "%s %d/%d" % [Names.observer_initial(), delivered, required]
+			return "%s %d/%d" % [Names.observer_initial(), delivered, need]
 	return ""
 
 
@@ -682,7 +750,7 @@ static func corner_center(wanted: Vector2, text: String, px: int, room: Rect2) -
 
 
 func _draw_collector(canvas: CanvasItem, center: Vector2, extent: float) -> void:
-	var met: bool = required > 0 and delivered >= required
+	var met: bool = need > 0 and delivered >= need
 	var any_type: bool = collector_accepts.is_empty() or collector_accepts.size() >= GameTypes.PARTICLE_TYPE_COUNT
 	draw_observer_rings(canvas, center, extent, observer_light(), collector_accepts)
 	# Accepted types as small shapes along the top ("*" = any type).
@@ -694,14 +762,37 @@ func _draw_collector(canvas: CanvasItem, center: Vector2, extent: float) -> void
 		for i: int in total:
 			var offset: float = (float(i) - float(total - 1) * 0.5) * icon_radius * 2.6
 			Particle.draw_icon(canvas, center + Vector2(offset, -extent * 0.17), icon_radius, collector_accepts[i])
-	# Delivered / required.
+	# Delivered / need.
 	var progress_size: int = ThemePalette.fitted_font_size(extent, 0.22, 0.28)
 	var progress_color: Color = ThemePalette.good() if met else ThemePalette.text()
-	ThemePalette.draw_text_centered(canvas, center + Vector2(0.0, extent * 0.14), "%d/%d" % [delivered, required], progress_size, progress_color, 3)
+	ThemePalette.draw_text_centered(canvas, center + Vector2(0.0, extent * 0.14), "%d/%d" % [delivered, need], progress_size, progress_color, 3)
+	if _waiting_marks > 0 and marks_shown():
+		var radius: float = maxf(2.5, extent * MARK_RADIUS)
+		var step: float = maxf(radius * 2.4, extent * MARK_STEP)
+		for i: int in _waiting_marks:
+			var offset: float = (float(i) - float(_waiting_marks - 1) * 0.5) * step
+			draw_waiting_mark(canvas, center + Vector2(offset, extent * MARK_ROW_Y), radius)
 	if show_index:
 		ThemePalette.draw_text_centered(
 			canvas, Vector2(extent * 0.15, extent * 0.13), index_tag(),
 			ThemePalette.fitted_font_size(extent, 0.16, 0.2), ThemePalette.text_dim(), 3)
+
+
+## One waiting mark (spec 15.29) centred on `at`, `radius` px: a calm
+## stage.muted ring with a quarter wedge in light.solus from the top (a
+## "◔"), the same in every mode; never red. The HUD's Observer rows draw it
+## too.
+static func draw_waiting_mark(canvas: CanvasItem, at: Vector2, radius: float) -> void:
+	var muted: Color = ThemePalette.stage_muted()
+	var solus: Color = ThemePalette.solus()
+	var width: float = maxf(1.0, radius * 0.35)
+	canvas.draw_arc(at, radius, 0.0, TAU, 20, muted, width, true)
+	var wedge: PackedVector2Array = PackedVector2Array([at])
+	var segments: int = 6
+	for k: int in segments + 1:
+		var angle: float = -PI * 0.5 + PI * 0.5 * float(k) / float(segments)
+		wedge.append(at + Vector2(cos(angle), sin(angle)) * radius)
+	canvas.draw_colored_polygon(wedge, solus)
 
 
 ## The Emitter's still orb in the colour of `type` (particle type), centred

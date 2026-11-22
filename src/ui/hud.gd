@@ -18,7 +18,13 @@ extends Control
 ##   WaveIndicator  THE wave / turn readout: "NEXT WAVE 4 of 5" (or "THIS
 ##                  WAVE" while it replays) and one pip per wave (spec 15.14)
 ##   WavePreview    the wave per source, under that heading (spec 5.3)
-##   ZoneProgress   one row per collector
+##   ZoneProgress   one row per collector: tag, accepted types, LED meter
+##                  and "delivered/need"; a waiting Observer (spec 15.29)
+##                  also shows up to three waiting marks (◔, drawn by
+##                  GridCell.draw_waiting_mark()) beside the count, and its
+##                  row keeps the width of "need/need" at required +
+##                  WAITING_CAP and three marks from the level's first
+##                  set_zones() (ZONE ROWS below)
 ##   Status         one line of feedback (two lines tall)
 ## then, always visible below: the operator tray (OperatorTray, no section
 ## title at any size: its tiles carry their key number and name, and the tray
@@ -295,6 +301,18 @@ extends Control
 ## mirror, and the drawn rows mirror with them (the ZoneProgress rows,
 ## _row_x(); the wave indicator, combo goals, stars and pulse timer each
 ## mirror their own drawing). The operator tray stays left to right.
+##
+## ZONE ROWS (spec 15.29): set_zones() takes the board's entries with
+## `need` (required + waiting marks), `waiting` (the marks) and `waits` (a
+## waiting Observer). Each row's width is reserved per level: the widest
+## count it may show (need = required + GameTypes.WAITING_CAP on a waiting
+## row, else its need) plus, on a waiting row, room for three marks. The
+## reserve only grows and starts again with set_level_title() (or when the
+## number of rows changes), so the portrait strip never widens mid-level.
+## Each row's accessibility_name is its progress sentence and its
+## accessibility_description the waiting sentence ("O2 has waited 2 waves;
+## it now asks for 6.", "" without marks); the list's name says both.
+## zone_waiting_marks(index) gives the marks a row shows (for tests).
 
 signal pulse_pressed()
 signal hint_pressed()
@@ -314,6 +332,7 @@ signal board_area_changed()
 const GameTypes := preload("res://src/systems/game_types.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const Particle := preload("res://src/particles/particle.gd")
+const GridCell := preload("res://src/grid/grid_cell.gd")
 const EntropyGauge := preload("res://src/ui/entropy_gauge.gd")
 const WavePreview := preload("res://src/ui/wave_preview.gd")
 const OperatorTray := preload("res://src/ui/operator_tray.gd")
@@ -386,6 +405,10 @@ const ZONE_ROW_GAP: int = 12
 ## Smallest width of a collector row's LED meter in the portrait strip, and
 ## the width the thin gauge asks for there (it grows with the line).
 const ZONE_METER_MIN: float = 48.0
+## A waiting mark in an Observer row (ZONE ROWS): its radius as a share of
+## the row's height, and the gap after each mark.
+const ZONE_MARK_RADIUS: float = 0.18
+const ZONE_MARK_GAP: float = 3.0
 const STRIP_GAUGE_WIDTH: float = 150.0
 
 var entropy_gauge: EntropyGauge = null
@@ -473,6 +496,8 @@ var _strip_link_queued: bool = false
 ## Portrait: strip_fit() of the last layout.
 var _strip_fit: Dictionary = {}
 var _zones: Array[Dictionary] = []
+## Per row, the count it reserves width for this level (ZONE ROWS).
+var _zone_reserve: PackedInt32Array = PackedInt32Array()
 var _mode: StringName = MODE_PLAN
 var _status_is_error: bool = false
 ## The level's hint text, read only by the screen reader (set_hint_note()).
@@ -652,6 +677,8 @@ func set_level_title(number: int, level_name: String, world_name: String = "") -
 	_level_label.accessibility_name = title if world_name.is_empty() else I18n.t("%s. World: %s.") % [title, world_name]
 	_level_label.tooltip_text = level_tooltip(title, world_name)
 	_fit_level_title()
+	# ZONE ROWS: a new level reserves its rows' widths again.
+	_zone_reserve = PackedInt32Array()
 	# Portrait: the cell floor follows the level (portrait_floor()); the
 	# wave list's strip size starts again (WavePreview STRIP).
 	if _portrait:
@@ -700,10 +727,16 @@ func set_required_combos(required: Array[StringName], triggered: Array[StringNam
 
 
 ## Per-collector progress: the Array from GameSession.zone_progress()
-## ({zone_index, pos, accepts, delivered, required, met}).
+## ({zone_index, pos, accepts, delivered, required, waiting, need, met}),
+## plus `waits` (bool) from the board (ZONE ROWS in the header).
 func set_zones(progress: Array[Dictionary]) -> void:
 	var rebuild: bool = progress.size() != _zones.size()
 	_zones = progress.duplicate()
+	if rebuild or _zone_reserve.size() != _zones.size():
+		_zone_reserve.resize(_zones.size())
+		_zone_reserve.fill(0)
+	for index: int in _zones.size():
+		_zone_reserve[index] = maxi(_zone_reserve[index], zone_reserve_count(_zones[index]))
 	if rebuild:
 		for child: Node in _zones_box.get_children():
 			_zones_box.remove_child(child)
@@ -721,9 +754,31 @@ func set_zones(progress: Array[Dictionary]) -> void:
 		parts.append(_zone_text(zone))
 	_zones_box.accessibility_name = I18n.t_noted("%s: %s. (HUD delivery list: its heading, each one's progress)") % [Names.OBSERVERS, "; ".join(parts)]
 	_zones_box.accessibility_description = I18n.t("Density that each %s still needs to win the level.") % Names.OBSERVER
+	var row_index: int = 0
 	for child: Node in _zones_box.get_children():
 		if child is Control:
-			(child as Control).queue_redraw()
+			var row: Control = child as Control
+			if row_index < _zones.size():
+				row.accessibility_name = _zone_progress_text(_zones[row_index])
+				row.accessibility_description = _zone_waited_text(_zones[row_index])
+			row_index += 1
+			row.queue_redraw()
+
+
+## The waiting marks row `index` shows (0 for an unknown row; spec 15.29).
+func zone_waiting_marks(index: int) -> int:
+	if index < 0 or index >= _zones.size():
+		return 0
+	return clampi(int(_zones[index].get("waiting", 0)), 0, GameTypes.WAITING_CAP)
+
+
+## The largest count a zone entry's row may show over its level: required +
+## GameTypes.WAITING_CAP on a waiting row, else its need (ZONE ROWS). Pure.
+static func zone_reserve_count(zone: Dictionary) -> int:
+	var required: int = zone.get("required", 0)
+	if bool(zone.get("waits", false)):
+		return required + GameTypes.WAITING_CAP
+	return maxi(required, int(zone.get("need", required)))
 
 
 ## One line of feedback under the info block ("Kin armed...", "Cannot place
@@ -2355,7 +2410,8 @@ func _zone_row_height() -> float:
 
 
 ## Width a collector row needs with a meter ZONE_METER_MIN wide: its tag, its
-## types (or "any"), the meter and the count at their widest ("12/12").
+## types (or "any"), the meter, the count at its level's widest ("12/12",
+## ZONE ROWS) and, on a waiting row, three marks.
 func _zone_row_width(index: int) -> float:
 	if index < 0 or index >= _zones.size():
 		return 0.0
@@ -2368,10 +2424,18 @@ func _zone_row_width(index: int) -> float:
 		width += face.get_string_size(I18n.t("any"), HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x + 8.0
 	else:
 		width += float(accepts.size()) * (_zone_row_height() * 0.6 + 6.0) + 2.0
-	var required: int = zone.get("required", 0)
-	var count: String = "%d/%d" % [required, required]
+	var reserved: int = _zone_reserve[index] if index < _zone_reserve.size() else zone_reserve_count(zone)
+	var count: String = "%d/%d" % [reserved, reserved]
 	width += ZONE_METER_MIN + 10.0 + face.get_string_size(count, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x
+	if bool(zone.get("waits", false)):
+		width += _zone_marks_width()
 	return ceilf(width)
+
+
+## Room for three waiting marks before the count on a waiting row.
+func _zone_marks_width() -> float:
+	var radius: float = _zone_row_height() * ZONE_MARK_RADIUS
+	return float(GameTypes.WAITING_CAP) * (radius * 2.0 + ZONE_MARK_GAP) + ZONE_MARK_GAP
 
 
 ## Size the collector rows need in a row at most `max_width` wide (the
@@ -2401,10 +2465,29 @@ func _zone_accepts(zone: Dictionary) -> Array[int]:
 	return accepts
 
 
+## A row's whole spoken text: its progress and, with marks, the waiting
+## sentence.
 func _zone_text(zone: Dictionary) -> String:
+	var waited: String = _zone_waited_text(zone)
+	var progress: String = _zone_progress_text(zone)
+	return progress if waited.is_empty() else "%s %s" % [progress, waited]
+
+
+## "O2 has waited 2 waves; it now asks for 6." ("" without marks).
+func _zone_waited_text(zone: Dictionary) -> String:
+	var marks: int = clampi(int(zone.get("waiting", 0)), 0, GameTypes.WAITING_CAP)
+	if marks <= 0:
+		return ""
+	var required: int = zone.get("required", 0)
+	return GridCell.waited_text(int(zone.get("zone_index", 0)), marks, int(zone.get("need", required + marks)))
+
+
+## "Observer 1 for Amplitude, 3 of 6 delivered" (of its need).
+func _zone_progress_text(zone: Dictionary) -> String:
 	var index: int = zone.get("zone_index", 0)
 	var delivered: int = zone.get("delivered", 0)
 	var required: int = zone.get("required", 0)
+	var need: int = zone.get("need", required)
 	var accepts: Array[int] = _zone_accepts(zone)
 	var names: PackedStringArray = PackedStringArray()
 	for type: int in accepts:
@@ -2412,7 +2495,7 @@ func _zone_text(zone: Dictionary) -> String:
 	var accepts_text: String = I18n.t("any type")
 	if not names.is_empty() and names.size() < GameTypes.PARTICLE_TYPE_COUNT:
 		accepts_text = I18n.join_list(names)
-	return I18n.t("%s %d for %s, %d of %d delivered") % [Names.OBSERVER, index + 1, accepts_text, delivered, required]
+	return I18n.t("%s %d for %s, %d of %d delivered") % [Names.OBSERVER, index + 1, accepts_text, delivered, need]
 
 
 ## Segments of a collector's LED meter for `required` (one per particle up
@@ -2432,6 +2515,7 @@ func _draw_zone_row(row: Control, index: int) -> void:
 	var zone: Dictionary = _zones[index]
 	var delivered: int = zone.get("delivered", 0)
 	var required: int = zone.get("required", 0)
+	var need: int = zone.get("need", required)
 	var met: bool = zone.get("met", false)
 	var accepts: Array[int] = _zone_accepts(zone)
 	var any_type: bool = accepts.is_empty() or accepts.size() >= GameTypes.PARTICLE_TYPE_COUNT
@@ -2459,14 +2543,25 @@ func _draw_zone_row(row: Control, index: int) -> void:
 			x += icon_radius * 2.0 + 6.0
 		x += 2.0
 	# Count at the far end (mono), the LED meter in between.
-	var progress: String = "%d/%d" % [delivered, required]
+	var progress: String = "%d/%d" % [delivered, need]
 	var progress_width: float = face.get_string_size(progress, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x
 	var color: Color = ThemePalette.good() if met else ThemePalette.text()
 	row.draw_string(face, Vector2(_row_x(rtl, area.x, area.x - progress_width, progress_width), baseline), progress, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, color)
-	var meter_width: float = area.x - progress_width - 10.0 - x
+	var end: float = area.x - progress_width
+	# A waiting row keeps room for three marks before the count and draws
+	# the ones it has, nearest the count first (ZONE ROWS).
+	if bool(zone.get("waits", false)):
+		var radius: float = area.y * ZONE_MARK_RADIUS
+		var marks_room: float = _zone_marks_width()
+		var marks: int = zone_waiting_marks(index)
+		for k: int in marks:
+			var left: float = end - float(k + 1) * (radius * 2.0 + ZONE_MARK_GAP)
+			GridCell.draw_waiting_mark(row, Vector2(_row_x(rtl, area.x, left, radius * 2.0) + radius, area.y * 0.5), radius)
+		end -= marks_room
+	var meter_width: float = end - 10.0 - x
 	var meter: Rect2 = Rect2(_row_x(rtl, area.x, x, meter_width), area.y * 0.5 - 5.0, meter_width, 10.0)
 	if meter.size.x > 8.0:
-		_draw_meter(row, meter, delivered, required, met, rtl)
+		_draw_meter(row, meter, delivered, need, met, rtl)
 
 
 ## Where something `w` wide whose left edge is `left` in a left-to-right row

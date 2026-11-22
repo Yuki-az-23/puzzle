@@ -1486,5 +1486,20 @@
 	"Results only and Detailed are for players aged 16 and over.": "Tylko wyniki i Szczegółowe są dla graczy w wieku 16 lat i starszych.",
 	"%s %s One choice: %s.": "%s %s Jedna możliwość: %s.",
 	"wave %d": "fali %d",
-	"%s waited on %s and asked for %d more. Try reaching it in an earlier wave.": "%s czekał podczas %s i poprosił o %d więcej. Spróbuj dotrzeć do niego we wcześniejszej fali."
+	"%s waited on %s and asked for %d more. Try reaching it in an earlier wave.": "%s czekał podczas %s i poprosił o %d więcej. Spróbuj dotrzeć do niego we wcześniejszej fali.",
+	"%s has waited %d waves; it now asks for %d.": [
+		"%s czekał %d falę; teraz prosi o %d.",
+		"%s czekał %d fale; teraz prosi o %d.",
+		"%s czekał %d fal; teraz prosi o %d."
+	],
+	"%s waits for you; it now asks for %d.": "%s czeka na ciebie; teraz prosi o %d.",
+	"You came back to %s; it now asks for %d.": "Powrót do %s; teraz prosi o %d.",
+	"Waiting: -%d": "Czekanie: -%d",
+	"Care: +%d": "Troska: +%d",
+	"Wave %d: -%d": "Fala %d: -%d",
+	"Wave %d of %d finished. %d collected, %d lost. Minus %d points.": [
+		"Fala %d z %d skończona. Zebrano %d, zgubiono %d. Minus %d punkt.",
+		"Fala %d z %d skończona. Zebrano %d, zgubiono %d. Minus %d punkty.",
+		"Fala %d z %d skończona. Zebrano %d, zgubiono %d. Minus %d punktów."
+	]
 }

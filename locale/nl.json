@@ -1458,5 +1458,18 @@
 	"Results only and Detailed are for players aged 16 and over.": "Alleen resultaten en Uitgebreid zijn voor spelers van 16 jaar en ouder.",
 	"%s %s One choice: %s.": "%s %s Eén keuze: %s.",
 	"wave %d": "golf %d",
-	"%s waited on %s and asked for %d more. Try reaching it in an earlier wave.": "%s wachtte tijdens %s en vroeg om %d meer. Probeer hem in een eerdere golf te bereiken."
+	"%s waited on %s and asked for %d more. Try reaching it in an earlier wave.": "%s wachtte tijdens %s en vroeg om %d meer. Probeer hem in een eerdere golf te bereiken.",
+	"%s has waited %d waves; it now asks for %d.": [
+		"%s heeft %d golf gewacht; hij vraagt nu om %d.",
+		"%s heeft %d golven gewacht; hij vraagt nu om %d."
+	],
+	"%s waits for you; it now asks for %d.": "%s wacht op je; hij vraagt nu om %d.",
+	"You came back to %s; it now asks for %d.": "Je kwam terug bij %s; hij vraagt nu om %d.",
+	"Waiting: -%d": "Wachten: -%d",
+	"Care: +%d": "Zorg: +%d",
+	"Wave %d: -%d": "Golf %d: -%d",
+	"Wave %d of %d finished. %d collected, %d lost. Minus %d points.": [
+		"Golf %d van %d klaar. %d verzameld, %d verloren. Min %d punt.",
+		"Golf %d van %d klaar. %d verzameld, %d verloren. Min %d punten."
+	]
 }

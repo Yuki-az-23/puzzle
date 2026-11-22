@@ -1841,6 +1841,8 @@ func _build_grid() -> void:
 				GameTypes.CellKind.COLLECTOR:
 					var collector: LevelData.CollectorDef = session.grid.collector_at(pos)
 					cell.set_collector(collector.index, collector.accepts, collector.required)
+					# A resumed session's marks show at once (spec 15.29).
+					cell.set_need(session.zone_need(collector.index), session.zone_waiting(collector.index), true)
 					cell.show_index = many_collectors
 			cell.custom_minimum_size = Vector2(_cell_size, _cell_size)
 			cell.activated.connect(_on_cell_activated)
@@ -2654,11 +2656,16 @@ func _refresh_stock() -> void:
 
 ## Shows `delivered` (the replay's running totals, or the session's) against
 ## each Observer's need. During a replay the need is the one the wave began
-## with (_shown_waiting); after it, the session's (spec 15.29).
+## with (_shown_waiting); after it, the session's (spec 15.29), so the marks
+## on the cells and the HUD rows change only once the replay is over. Each
+## entry also gets "waits" (the Observer is a waiting one), which the HUD
+## needs to reserve its row's width from the first wave.
 func _refresh_zones(delivered: PackedInt32Array) -> void:
 	var progress: Array[Dictionary] = session.zone_progress()
 	for zone: Dictionary in progress:
 		var index: int = zone.get("zone_index", 0)
+		if index >= 0 and index < session.grid.collectors.size():
+			zone["waits"] = session.grid.collectors[index].waiting
 		if _replaying and index >= 0 and index < _shown_waiting.size():
 			var required: int = zone.get("required", 0)
 			zone["waiting"] = _shown_waiting[index]
@@ -2668,10 +2675,50 @@ func _refresh_zones(delivered: PackedInt32Array) -> void:
 			zone["delivered"] = delivered[index]
 			zone["met"] = delivered[index] >= need
 	_hud.set_zones(progress)
+	for zone: Dictionary in progress:
+		var index: int = zone.get("zone_index", 0)
+		if index < 0 or index >= session.grid.collectors.size():
+			continue
+		var cell: GridCell = _cells.get(session.grid.collectors[index].pos)
+		if cell == null:
+			continue
+		cell.set_need(int(zone.get("need", 0)), int(zone.get("waiting", 0)))
+		if index < delivered.size():
+			cell.set_delivered(delivered[index])
+
+
+## The neutral wave-end line of a wave whose waiting marks changed (spec
+## 15.29), from `before` (the marks the wave began with) to the session's
+## marks now: one sentence per Observer that changed, "O2 waits for you; it
+## now asks for 6." or "You came back to O1; it now asks for 4."; "" when no
+## mark changed (always after the last wave, which updates none).
+func _waiting_line(before: PackedInt32Array) -> String:
+	var sentences: PackedStringArray = PackedStringArray()
 	for collector: LevelData.CollectorDef in session.grid.collectors:
-		var cell: GridCell = _cells.get(collector.pos)
-		if cell != null and collector.index < delivered.size():
-			cell.set_delivered(delivered[collector.index])
+		var index: int = collector.index
+		var was: int = before[index] if index < before.size() else 0
+		var now: int = session.zone_waiting(index)
+		if now > was:
+			sentences.append(I18n.t("%s waits for you; it now asks for %d.") % [Names.observer_tag(index), session.zone_need(index)])
+		elif now < was:
+			sentences.append(I18n.t("You came back to %s; it now asks for %d.") % [Names.observer_tag(index), session.zone_need(index)])
+	return " ".join(sentences)
+
+
+## The care line of a wave's score (spec 15.29): "Waiting: -50" for marks
+## gained, "Care: +50" for marks taken back, "" when the wave changed none.
+## Calm, like a combo's line; never red.
+static func care_line(care_points: int) -> String:
+	if care_points < 0:
+		return I18n.t("Waiting: -%d") % -care_points
+	if care_points > 0:
+		return I18n.t("Care: +%d") % care_points
+	return ""
+
+
+## A wave's points with their sign for the score display: "+120", "-50".
+static func signed_points(points: int) -> String:
+	return "-%d" % -points if points < 0 else "+%d" % points
 
 
 func _refresh_turn_info() -> void:
@@ -4143,11 +4190,14 @@ func _finish_replay() -> void:
 
 	_hud.score_display.set_multiplier(result.multiplier)
 	_hud.score_display.set_score(session.score, true)
-	_hud.score_display.set_gain_text("+%d" % result.score_gained)
+	_hud.score_display.set_gain_text(signed_points(result.score_gained))
 	if session.entropy_enabled:
 		_hud.entropy_gauge.set_chaos(session.chaos, not skipped)
 		_backdrop.set_chaos(session.chaos, not skipped)
+	# After the session's update: the marks change on screen now (15.29).
 	_refresh_zones(_delivered_now())
+	var waiting_line: String = _waiting_line(_shown_waiting)
+	_shown_waiting = _waiting_now()
 
 	var events: GameEventsScript = _events()
 	if events != null:
@@ -4156,17 +4206,30 @@ func _finish_replay() -> void:
 	# A turn is a wave (spec 15.14): the banner, the status and the screen
 	# reader all call it "wave", like the HUD's wave readout.
 	var short_text: String = I18n.t("Wave %d: +%d") % [result.turn + 1, result.score_gained]
+	if result.score_gained < 0:
+		short_text = I18n.t("Wave %d: -%d") % [result.turn + 1, -result.score_gained]
 	if result.multiplier > 1:
 		short_text += "   " + I18n.t("x%d combo") % result.multiplier
+	# The care refund, after the combo like a combo's bonus (spec 15.29).
+	var care: String = care_line(result.care_points)
+	if not care.is_empty():
+		short_text += "   " + care
 	if result.perfect:
 		short_text += "   " + I18n.t("PERFECT WAVE")
 	var spoken: String = ""
-	if result.multiplier > 1:
+	if result.score_gained < 0:
+		spoken = I18n.tn("Wave %d of %d finished. %d collected, %d lost. Minus %d point.", "Wave %d of %d finished. %d collected, %d lost. Minus %d points.", -result.score_gained) % [
+			result.turn + 1, session.turns_total, result.collected_count, result.lost_count, -result.score_gained]
+	elif result.multiplier > 1:
 		spoken = I18n.tn("Wave %d of %d finished. %d collected, %d lost. Plus %d point, combo multiplier %d.", "Wave %d of %d finished. %d collected, %d lost. Plus %d points, combo multiplier %d.", result.score_gained) % [
 			result.turn + 1, session.turns_total, result.collected_count, result.lost_count, result.score_gained, result.multiplier]
 	else:
 		spoken = I18n.tn("Wave %d of %d finished. %d collected, %d lost. Plus %d point.", "Wave %d of %d finished. %d collected, %d lost. Plus %d points.", result.score_gained) % [
 			result.turn + 1, session.turns_total, result.collected_count, result.lost_count, result.score_gained]
+	if not care.is_empty():
+		spoken += " " + care + "."
+	if not waiting_line.is_empty():
+		spoken += " " + waiting_line
 	if result.perfect:
 		spoken += " " + I18n.t("Perfect wave.")
 	if session.entropy_enabled:
