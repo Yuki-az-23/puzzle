@@ -28,7 +28,10 @@ extends SceneTree
 ##   5. ESCALATION (spec 15.12): keeping the solution's round-1 arrangement for
 ##      every round does not reach 3 stars (unless "allow_static": true).
 ## It prints outcome, score, stars, per-turn scores and final chaos, every
-## warning, and the exact reason for every failure ("FAILED: ...").
+## warning, every note ("note: ...", information only, such as a waiting
+## Observer the stored solution never leaves with a mark, spec 15.29; a note
+## never changes the exit code), and the exact reason for every failure
+## ("FAILED: ...").
 ##
 ## Two escalation lines per level:
 ##   demand per round (particles/density/sources/colours[/chaos after pulse]):

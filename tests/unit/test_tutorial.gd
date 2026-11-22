@@ -12,6 +12,7 @@ const TutorialData := preload("res://src/levels/tutorial_data.gd")
 const TutorialDemo := preload("res://src/systems/tutorial_demo.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const TutorialStage := preload("res://src/ui/tutorial_stage.gd")
+const Names := preload("res://src/systems/names.gd")
 
 ## Levels whose captions are held to 2-7 words here. World 5 (21-25) is
 ## written separately; the parser still warns there above MAX_CAPTION_WORDS.
@@ -609,5 +610,67 @@ func test_turning_an_operator_in_a_demo_does_not_light_it() -> void:
 		view.light_up()
 		view._process(0.3)
 		assert_true(view.light_level() > 0.0, "a real act still lights it")
+	tree.root.remove_child(stage)
+	stage.free()
+
+
+## The waiting step (spec 15.29 section 7): the lowest level with a waiting
+## Observer (19) teaches it with one 3-turn demo of 2 Observers, one of them
+## waiting and served late, so its mark appears and then shrinks. The run
+## keeps the marks per beat, screen readers hear both changes, and the
+## stage draws the mark after the wave's replay and takes it away again.
+func test_waiting_step_shows_a_mark_that_shrinks() -> void:
+	var lowest: int = 0
+	for n: int in range(1, GameTypes.LEVEL_COUNT + 1):
+		if FileAccess.file_exists(_path(n)) and LevelData.load_from_file(_path(n)).has_waiting():
+			lowest = n
+			break
+	assert_eq(lowest, 19, "the lowest level with a waiting Observer")
+	var level: LevelData = LevelData.load_from_file(_path(19))
+	var found: Array[TutorialData.Step] = []
+	for step: TutorialData.Step in level.tutorial.steps:
+		if step.demo != null and step.demo.level != null and step.demo.level.has_waiting():
+			found.append(step)
+	assert_eq(found.size(), 1, "level 19 has one waiting step")
+	if found.is_empty():
+		return
+	var step: TutorialData.Step = found[0]
+	var mini: LevelData = step.demo.level
+	assert_eq(mini.collectors.size(), 2, "two Observers")
+	assert_eq(mini.turns, 3, "three turns")
+	var waiting_index: int = -1
+	for collector: LevelData.CollectorDef in mini.collectors:
+		if collector.waiting:
+			waiting_index = collector.index
+	var run: TutorialDemo = TutorialDemo.run(step.demo, step.cue)
+	assert_true(run.is_ok(), str(run.problems))
+	assert_eq(run.beats.size(), 3)
+	if run.beats.size() != 3 or waiting_index < 0:
+		return
+	assert_eq(run.beats[0].waiting_before[waiting_index], 0, "no mark at the start")
+	assert_eq(run.beats[0].waiting_after[waiting_index], 1, "passed by on wave 1: one mark")
+	assert_eq(run.beats[1].waiting_after[waiting_index], 0, "reached on wave 2: the mark goes")
+	assert_eq(run.beats[2].waiting_after[waiting_index], 0, "the last wave changes nothing")
+	assert_eq(run.frame(0).waiting[waiting_index], 1, "the still picture of wave 1 shows the mark")
+	var tag: String = Names.observer_tag(waiting_index)
+	var told: String = run.describe()
+	assert_true(told.contains("%s waits for you" % tag), told)
+	assert_true(told.contains("You came back to %s" % tag), told)
+	assert_eq(run.outcome, GameTypes.OUTCOME_WIN, "the demo ends well")
+	# The stage: the mark appears after wave 1's replay and goes after wave 2's.
+	var stage: TutorialStage = TutorialStage.new()
+	tree.root.add_child(stage)
+	if stage._ops_root == null:
+		stage._ready()
+	stage.show_run(run, false)
+	var cell: Variant = stage._cells.get(mini.collectors[waiting_index].pos)
+	assert_not_null(cell, "the waiting Observer has a cell")
+	if cell != null:
+		assert_eq(cell.waiting_marks(), 0, "the settled picture: no mark after the last wave")
+		stage._enter({"k": &"marks", "beat": 0, "s": 0.0})
+		assert_eq(cell.waiting_marks(), 1, "after wave 1 the stage draws one mark")
+		assert_eq(cell.need, mini.collectors[waiting_index].required + 1, "and the need is one more")
+		stage._enter({"k": &"marks", "beat": 1, "s": 0.0})
+		assert_eq(cell.waiting_marks(), 0, "after wave 2 it is gone")
 	tree.root.remove_child(stage)
 	stage.free()

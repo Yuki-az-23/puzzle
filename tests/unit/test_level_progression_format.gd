@@ -123,3 +123,23 @@ func test_shipped_levels_auto_pulse_schedule() -> void:
 			assert_true(seconds <= previous, "level %d: %d s is not longer than the level before (%d s)" % [n, seconds, previous])
 			assert_true(previous - seconds <= 30, "level %d: tightens gently (%d -> %d s)" % [n, previous, seconds])
 		previous = seconds
+
+
+## Spec 15.29, section 9 and the owner's ruling of 2026-11-22: waiting
+## Observers are retrofitted onto World 4-5 only, on levels 19 and 20 (16 is
+## left out: its full Barrier row would give marks the player cannot avoid;
+## the spec allows 16, 19, 20 and 21). At least two levels opt in.
+func test_waiting_levels() -> void:
+	const ALLOWED_BY_SPEC: Array[int] = [16, 19, 20, 21]
+	const SHIPPED: Array[int] = [19, 20]
+	var opted: Array[int] = []
+	for n: int in range(1, GameTypes.LEVEL_COUNT + 1):
+		var path: String = "res://src/levels/data/world_%d/level_%02d.json" % [GameTypes.world_of(n), n]
+		var level: LevelData = LevelData.load_from_file(path)
+		assert_true(level.is_valid(), "level %d loads" % n)
+		if not level.has_waiting():
+			continue
+		opted.append(n)
+		assert_true(ALLOWED_BY_SPEC.has(n), "level %d has a waiting Observer, but the spec allows only 16, 19, 20 and 21" % n)
+		assert_true(SHIPPED.has(n), "level %d has a waiting Observer, but the owner's ruling ships them on 19 and 20 only" % n)
+	assert_true(opted.size() >= 2, "at least two levels have a waiting Observer (found %s)" % str(opted))

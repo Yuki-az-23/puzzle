@@ -26,6 +26,10 @@ extends Control
 ## were collected and a cross with "lost" where they were lost, and the gauge
 ## at its final value with "inside / outside the zone" written out.
 ##
+## WAITING (spec 15.29): a waiting Observer's marks and need change after
+## each wave's replay (the "marks" entry of the queue), never mid-cascade, as
+## on the board; the settled picture shows them as the last beat left them.
+##
 ## Nothing here decides a rule: every number and every movement comes from
 ## the TurnResult. The stage never takes input or focus.
 
@@ -522,6 +526,19 @@ func _show_delivered(delivered: PackedInt32Array) -> void:
 			cell.set_delivered(delivered[collector.index])
 
 
+## A waiting Observer's need and marks (spec 15.29) as they stand: the ring
+## eases to the new share like the board's (at once with `at_once`).
+func _show_waiting(waiting: PackedInt32Array, at_once: bool = false) -> void:
+	if _run == null or _run.level == null:
+		return
+	for collector: LevelData.CollectorDef in _run.level.collectors:
+		var cell: GridCell = _cells.get(collector.pos)
+		if cell == null or not collector.waiting:
+			continue
+		var marks: int = waiting[collector.index] if collector.index < waiting.size() else 0
+		cell.set_need(collector.required + marks, marks, at_once)
+
+
 # ----------------------------------------------------------------------------
 # The static illustration
 # ----------------------------------------------------------------------------
@@ -538,6 +555,7 @@ func _show_final() -> void:
 	_sync_views(last.layout)
 	_delivered = last.delivered_after.duplicate()
 	_show_delivered(_delivered)
+	_show_waiting(last.waiting_after)
 	_frame = _run.frame(-1)
 	_frame_alpha = 1.0
 	if _gauge.visible:
@@ -825,12 +843,16 @@ func _begin_playback(lead: float) -> void:
 		if beat.result != null:
 			for step_index: int in beat.result.steps.size():
 				_queue.append({"k": &"step", "beat": beat.index, "step": step_index, "s": STEP_SECONDS})
-			_queue.append({"k": &"wait", "s": BEAT_PAUSE})
+			# The waiting marks change after the wave's replay (spec 15.29),
+			# as on the board; the pause after it is the same.
+			_queue.append({"k": &"marks", "beat": beat.index, "s": BEAT_PAUSE})
 	_queue.append({"k": &"settle", "s": SETTLE_SECONDS})
 	_playing = true
 	_chaos_shown = _run.entropy.chaos if _run.entropy != null else 0.0
 	_delivered.fill(0)
 	_show_delivered(_delivered)
+	if not _run.beats.is_empty():
+		_show_waiting(_run.beats[0].waiting_before, true)
 	if _gauge.visible:
 		_gauge.set_chaos(_chaos_shown, false)
 		_note.text = ""
@@ -895,6 +917,9 @@ func _enter(entry: Dictionary) -> void:
 			_action_mark = {}
 			_result = _run.beats[beat_index].result
 			_start_step(step_index)
+		&"marks":
+			var beat_index: int = entry["beat"]
+			_show_waiting(_run.beats[beat_index].waiting_after)
 		&"settle":
 			_show_final()
 			_frame_alpha = 0.0

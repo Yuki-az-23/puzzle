@@ -247,8 +247,26 @@ meaning), `hint_player.gd` (all three modes), and `level_slack.gd` for its
 world. Star thresholds are lowered by at most the refund a
 stored solution can lose, so that the intended play keeps its 3 stars.
 
-The verifier adds a warning when an opted-in Observer is fed in every wave
-of the stored solution (the rule never shows itself in the intended play).
+The verifier adds an informational **note** (not a warning; it never fails
+a level and never changes an exit code) when an opted-in Observer never
+holds a waiting mark in the stored solution's run (the rule never shows
+itself in the stored line).
+
+**Owner's ruling, 2026-11-22 (after measuring).** Levels **19** (its
+Amplitude Observer) and **20** (its Frequency Observer) opt in. Level 16 is
+left out: its full Barrier row gives marks the player cannot avoid (each
+side's Emitter is silent in one wave while the type still comes on the
+other side). Level 21 is not used. No wave schedule, Emitter or star
+threshold changes; the stored solutions may keep feeding every Observer,
+so the rule is pressure on a player who leaves the waiting one out, and a
+mark is always avoidable by the player. Measured: on 19, leaving the
+Amplitude Observer out in wave 1 (the Echo placed for wave 2) costs
+"Waiting: -50" and wave 2 gives "Care: +50" back (1240, 3 stars); on 20,
+leaving the Frequency Observer out in wave 1 (the Kin placed for wave 2)
+costs -50 and wave 2 gives it back (3200, 2 stars). The Decay Observer of
+20 was not chosen: its type is not emitted in wave 2 (exempt) and wave 3
+is the last, so a wave-1 mark there could never be won back. Level 19
+teaches the rule with its tutorial step.
 
 ## 10. Tests
 - Unit: `test_level_data` / `test_level_progression_format` (the key, its
@@ -297,4 +315,5 @@ word list) is the designer's, to keep C within the story's safety rules.
 - The exact English of each sentence, within section 6.3's word list.
 - Where the care line sits in the score breakdown.
 - Which of levels 16, 19, 20, 21 opt in (at least two) and which Observers.
-- Whether the verifier's "never shows itself" check is a warning or info.
+- Whether the verifier's "never shows itself" check is a warning or info:
+  ruled a note (section 9).

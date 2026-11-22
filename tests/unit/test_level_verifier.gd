@@ -238,17 +238,30 @@ func test_waiting_shortfall_reason() -> void:
 	assert_any_contains(one, "collector 1 at [6, 5] got 1 of 2+1 density (1 waiting mark)")
 
 
-func test_waiting_never_marked_is_a_warning() -> void:
+## Spec 15.29 section 9 (owner's ruling 2026-11-22): a waiting collector the
+## stored solution never leaves with a mark is an informational NOTE, not a
+## warning: the rule is pressure on a player who leaves it out. It never
+## fails the level and is printed as "note: ...".
+func test_waiting_never_marked_is_a_note() -> void:
 	var expected: String = "collector 1 is waiting but never holds a waiting mark in the solution"
 	var report: Dictionary = _verify(_waiting_level([1, 1, 1]))
 	assert_eq(report["outcome"], &"win")
-	assert_any_contains(report["warnings"], expected)
+	assert_any_contains(report["notes"], expected)
+	for problem: String in report["problems"]:
+		assert_false(problem.contains("is waiting but"), "not a failure: %s" % problem)
+	for warning: String in report["warnings"]:
+		assert_false(warning.contains("is waiting but"), "not a warning: %s" % warning)
+	var lines: PackedStringArray = LevelVerifier.report_lines(report)
+	assert_any_contains(lines, "    note: " + expected)
+	for line: String in lines:
+		assert_false(line.begins_with("    warning:") and line.contains("is waiting but"), line)
 	# Unfed only on the last wave, which adds no mark (spec 4.2): still never shows.
 	var last_unfed: Dictionary = _verify(_waiting_level([1, 1, 0]))
-	assert_any_contains(last_unfed["warnings"], expected)
+	assert_any_contains(last_unfed["notes"], expected)
 	var late: Dictionary = _verify(_waiting_level([0, 1, 1]))
-	for warning: String in late["warnings"]:
-		assert_false(warning.contains("is waiting but"), warning)
+	assert_eq(late["notes"], PackedStringArray())
+	# A level with no waiting collector has no notes.
+	assert_eq(_verify()["notes"], PackedStringArray())
 
 
 func test_warnings_do_not_fail_the_level() -> void:

@@ -3,7 +3,7 @@
   "number": 19,
   "name": "Hot and Cold",
   "world": 4,
-  "intro": "Here both ends of the gauge are close: rise to Overlord and chaos rules, fall into Basis and the board is all order. The Echo heats, the Tide cools, and the Prism only turns particles that are too small to break. One arrangement will not do it all: swap two operators before the last pulse.",
+  "intro": "Here both ends of the gauge are close: rise to Overlord and chaos rules, fall into Basis and the board is all order. The Echo heats, the Tide cools, and the Prism only turns particles that are too small to break. One arrangement will not do it all: swap two operators before the last pulse. The Amplitude Observer waits: after a wave that brings Amplitude and does not reach it, it asks for one more, and each wave that reaches it again takes one back.",
   "hint": "Cool Frequency with the Tide and double Amplitude with the Echo. The Tide halves the density of Frequency, so Frequency falls short: before the last pulse, which brings one Frequency particle, move the Echo onto the Frequency path and let the Prism turn Amplitude.",
   "tutorial": [
     {
@@ -43,6 +43,23 @@
       }
     },
     {
+      "caption": "Waited? It asks for more | Come back",
+      "cue": "place",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [1, 1, 1]}],
+        "collection_zones": [
+          {"position": [4, 1], "accepts": ["red"], "required": 1},
+          {"position": [2, 0], "accepts": ["red"], "required": 2, "waiting": true}
+        ],
+        "turns": [
+          {"actions": []},
+          {"actions": [{"op": "place", "type": "adder", "pos": [2, 1], "dir": "up"}]},
+          {"actions": []}
+        ]
+      }
+    },
+    {
       "caption": "One swap | before the last pulse",
       "point": "tray"
     }
@@ -60,7 +77,7 @@
   ],
   "collection_zones": [
     {"position": [1, 0], "accepts": ["blue"], "required": 27},
-    {"position": [4, 4], "accepts": ["red"], "required": 16}
+    {"position": [4, 4], "accepts": ["red"], "required": 16, "waiting": true}
   ],
   "obstacles": [
     {"position": [0, 0], "type": "wall"},
@@ -80,7 +97,7 @@
     "2_star": 900,
     "3_star": 1240
   },
-  "_design": "Dual entropy, no Adders. Blue d6 must turn up at [1,1] (wall at [2,1]); red d1 must turn up at [4,7] or be routed to [4,4] another way. Per particle: blue through the Subtractor -5 chaos and 3 density, through the Multiplier +3 and 6 density (the Divider loses the green piece); red through the Multiplier +3 and 2 density, through the Divider +1 and 1 density. Waves alternate: blue 3 1 3 1, red 1 6 1 6. The natural start, Subtractor on blue and Multiplier on red, keeps the gauge at 40 53 41 54 but delivers only 24 of 27 blue, so holding it loses (Incomplete, 3 short). The stored solution swaps once, before the last pulse (one blue, six red): Multiplier to [1,1], Divider on [4,7] -> chaos 40 53 41 50, 390 + 310 + 390 + 270 = 1360. Other one- or two-swap lines also win (Multiplier on blue for pulse 2 then back; Subtractor and Multiplier exchanged for the last pulse; 1200-1360). Multiplier on blue at the start overheats; the Subtractor with the Divider freezes (stasis). Zone 38-60, start 52, stasis 30, overload 70: the stored line stays 10 from stasis and 17 from overload and ends 12 and 10 inside the zone. Stars 500/900/1240 = 37/66/91% of 1360.",
+  "_design": "Dual entropy, no Adders. Blue d6 must turn up at [1,1] (wall at [2,1]); red d1 must turn up at [4,7] or be routed to [4,4] another way. Per particle: blue through the Subtractor -5 chaos and 3 density, through the Multiplier +3 and 6 density (the Divider loses the green piece); red through the Multiplier +3 and 2 density, through the Divider +1 and 1 density. Waves alternate: blue 3 1 3 1, red 1 6 1 6. The natural start, Subtractor on blue and Multiplier on red, keeps the gauge at 40 53 41 54 but delivers only 24 of 27 blue, so holding it loses (Incomplete, 3 short). The stored solution swaps once, before the last pulse (one blue, six red): Multiplier to [1,1], Divider on [4,7] -> chaos 40 53 41 50, 390 + 310 + 390 + 270 = 1360. Other one- or two-swap lines also win (Multiplier on blue for pulse 2 then back; Subtractor and Multiplier exchanged for the last pulse; 1200-1360). Multiplier on blue at the start overheats; the Subtractor with the Divider freezes (stasis). Zone 38-60, start 52, stasis 30, overload 70: the stored line stays 10 from stasis and 17 from overload and ends 12 and 10 inside the zone. Stars 500/900/1240 = 37/66/91% of 1360. Waiting (spec 15.29, owner's ruling 2026-11-22): the Amplitude Observer [4,4] waits. The stored line feeds it every wave (the verifier notes that it never holds a mark); a player who places the Echo only for pulse 2 leaves 1 Amplitude lost on pulse 1, so it asks for 17 (Waiting -50) and pulse 2 takes the mark back (Care +50): 220 + 360 + 390 + 270 = 1240, still 3 stars. Every wave brings Amplitude, so a mark is always avoidable. Tutorial step 5 teaches the rule.",
   "solution": [
     {
       "turn": 0,

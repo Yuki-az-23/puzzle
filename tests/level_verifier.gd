@@ -19,10 +19,13 @@ extends RefCounted
 ##   6. ESCALATION (spec 15.12): keeping the stored solution's round-1
 ##      arrangement unchanged for every round (static play, play_static())
 ##      must NOT reach 3 stars, unless the level sets "allow_static": true.
-## Things that look wrong but do not fail the level are in report["warnings"],
-## among them a waiting collector (spec 15.29) that never holds a waiting
-## mark in the solution's run (waiting_warnings()). A waiting collector's need is printed as
-## base + marks ("got 1 of 4+2 density (2 waiting marks)", "zone 1 1/4+2").
+## Things that look wrong but do not fail the level are in report["warnings"].
+## Plain information is in report["notes"] ("note: ..."; never a failure, never
+## a warning, no exit code): a waiting collector (spec 15.29) that never holds
+## a waiting mark in the solution's run (waiting_notes()), because the rule is
+## pressure on a player who leaves it out, not on the stored line. A waiting
+## collector's need is printed as base + marks ("got 1 of 4+2 density
+## (2 waiting marks)", "zone 1 1/4+2").
 ##
 ## ESCALATION MEASUREMENT (all by simulation; report keys in verify_level()):
 ##   demand per round   round_demand(): particles and density emitted, sources
@@ -82,7 +85,8 @@ static func verify_file(path: String, expected_number: int = 0) -> Dictionary:
 
 ## Runs every check on a loaded level. Returns
 ## {name: String, number: int, problems: PackedStringArray,
-##  warnings: PackedStringArray, played: bool (the solution was run),
+##  warnings: PackedStringArray, notes: PackedStringArray (information only),
+##  played: bool (the solution was run),
 ##  outcome: StringName, score: int, stars: int, star_2: int, star_3: int,
 ##  turn_scores: Array[int], chaos: String, used: String,
 ##  trivial_outcome: StringName, trivial_score: int,
@@ -94,8 +98,9 @@ static func verify_file(path: String, expected_number: int = 0) -> Dictionary:
 static func verify_level(level: LevelData, expected_number: int = 0) -> Dictionary:
 	var problems: PackedStringArray = PackedStringArray()
 	var warnings: PackedStringArray = PackedStringArray()
+	var notes: PackedStringArray = PackedStringArray()
 	var report: Dictionary = {
-		"name": "?", "number": 0, "problems": problems, "warnings": warnings, "played": false,
+		"name": "?", "number": 0, "problems": problems, "warnings": warnings, "notes": notes, "played": false,
 		"outcome": &"", "score": 0, "stars": 0, "star_2": 0, "star_3": 0,
 		"turn_scores": [], "chaos": "-", "used": "", "trivial_outcome": &"", "trivial_score": 0,
 		"demand": [], "flat_rounds": 0, "static_outcome": &"", "static_score": 0, "static_stars": 0,
@@ -159,8 +164,8 @@ static func verify_level(level: LevelData, expected_number: int = 0) -> Dictiona
 	for warning: String in run_warnings:
 		warnings.append(warning)
 
-	for warning: String in waiting_warnings(level, run["results"]):
-		warnings.append(warning)
+	for note: String in waiting_notes(level, run["results"]):
+		notes.append(note)
 
 	if run_outcome != GameTypes.OUTCOME_WIN:
 		problems.append("the solution does not win: outcome is '%s'%s" % [run_outcome, str(run["why"])])
@@ -559,6 +564,9 @@ static func report_lines(report: Dictionary) -> PackedStringArray:
 	var warnings: PackedStringArray = report["warnings"]
 	for warning: String in warnings:
 		lines.append("    warning: %s" % warning)
+	var notes: PackedStringArray = report.get("notes", PackedStringArray())
+	for note: String in notes:
+		lines.append("    note: %s" % note)
 	var problems: PackedStringArray = report["problems"]
 	for problem: String in problems:
 		lines.append("    FAILED: %s" % problem)
@@ -614,16 +622,17 @@ static func need_text(level: LevelData, zone: Dictionary) -> String:
 	return "%d+%d" % [int(zone["required"]), int(zone["waiting"])]
 
 
-## Warnings for waiting collectors (spec 15.29) that never hold a waiting
-## mark after any wave of the stored solution, so the rule never shows itself
-## in the intended play. This covers a collector fed in every wave, one left
+## Notes (information, not warnings; spec 15.29 section 9) for waiting
+## collectors that never hold a waiting mark after any wave of the stored
+## solution, so the rule never shows itself in the stored line: it is
+## pressure on a player who leaves that Observer out. This covers a collector fed in every wave, one left
 ## unfed only on the last wave (no mark then, spec 4.2) and one left unfed
 ## only when none of its accepted types was emitted (spec 4.3).
 ## `results` are the solution's TurnResults.
-static func waiting_warnings(level: LevelData, results: Array) -> PackedStringArray:
-	var warnings: PackedStringArray = PackedStringArray()
+static func waiting_notes(level: LevelData, results: Array) -> PackedStringArray:
+	var notes: PackedStringArray = PackedStringArray()
 	if results.is_empty():
-		return warnings
+		return notes
 	for collector: LevelData.CollectorDef in level.collectors:
 		if not collector.waiting:
 			continue
@@ -634,8 +643,8 @@ static func waiting_warnings(level: LevelData, results: Array) -> PackedStringAr
 				ever_marked = true
 				break
 		if not ever_marked:
-			warnings.append("collector %d is waiting but never holds a waiting mark in the solution, so its waiting never shows (spec 15.29)" % collector.index)
-	return warnings
+			notes.append("collector %d is waiting but never holds a waiting mark in the solution, so its waiting never shows (spec 15.29)" % collector.index)
+	return notes
 
 
 # ----------------------------------------------------------------------------

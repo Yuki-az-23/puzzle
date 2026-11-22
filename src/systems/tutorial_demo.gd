@@ -14,14 +14,17 @@ extends RefCounted
 ## WHAT A RUN HOLDS
 ##   beats       one Beat per pulse: the operators before the shown plan
 ##               actions, the actions (each with the layout after it), the
-##               layout the pulse meets, the wave, and the TurnResult to replay.
+##               layout the pulse meets, the wave, the TurnResult to replay,
+##               and the density and waiting marks (spec 15.29) per collector
+##               before and after it.
 ##   cue_*       when the second part of the caption appears (TutorialData.CUES).
 ##   frame()     the STATIC illustration of a beat: where every particle went
 ##               (dotted paths), one drawing of each particle on its way, what
 ##               each operator did (as a word), where particles ended. It is
 ##               what reduced motion shows instead of the animation, and what
 ##               the animation settles on.
-##   describe()  the same story as sentences, for screen readers.
+##   describe()  the same story as sentences, for screen readers (with the
+##               board's sentence when a waiting Observer's marks change).
 ##   operate_word(event)  the word shown next to an operator that acted, the
 ##               same in the animation and in the still picture.
 ##   outcome, gauge_note()  how the miniature level ended and the line under
@@ -78,6 +81,10 @@ class Beat:
 	## Density delivered per collector before / after this pulse.
 	var delivered_before: PackedInt32Array = PackedInt32Array()
 	var delivered_after: PackedInt32Array = PackedInt32Array()
+	## Waiting marks per collector before / after this pulse (spec 15.29;
+	## all 0 for an Observer that does not wait).
+	var waiting_before: PackedInt32Array = PackedInt32Array()
+	var waiting_after: PackedInt32Array = PackedInt32Array()
 	## Chaos before / after this pulse.
 	var chaos_before: float = 0.0
 	var chaos_after: float = 0.0
@@ -113,6 +120,8 @@ class Frame:
 	var labels: Array[Dictionary] = []
 	## Density delivered per collector once this beat is over.
 	var delivered: PackedInt32Array = PackedInt32Array()
+	## Waiting marks per collector once this beat is over (spec 15.29).
+	var waiting: PackedInt32Array = PackedInt32Array()
 	## What each source emitted: source index -> count.
 	var emitted: Dictionary[int, int] = {}
 	## Chaos before / after (meaningful when the demo has a gauge).
@@ -190,11 +199,13 @@ static func run(demo: TutorialData.Demo, cue: StringName = TutorialData.CUE_AUTO
 		beat.layout = _layout(session)
 		beat.wave = session.get_wave_preview(true)
 		beat.delivered_before = _delivered(session)
+		beat.waiting_before = _waiting(session)
 		beat.chaos_before = session.chaos
 		if demo.pulse:
 			beat.result = session.resolve_pulse()
 			session.begin_plan()
 		beat.delivered_after = _delivered(session)
+		beat.waiting_after = _waiting(session)
 		beat.chaos_after = session.chaos
 		out.beats.append(beat)
 
@@ -223,6 +234,7 @@ func frame(index: int = -1) -> Frame:
 	var beat: Beat = beats[clampi(index if index >= 0 else beats.size() - 1, 0, beats.size() - 1)]
 	picture.layout = beat.layout.duplicate(true)
 	picture.delivered = beat.delivered_after.duplicate()
+	picture.waiting = beat.waiting_after.duplicate()
 	picture.chaos_before = beat.chaos_before
 	picture.chaos_after = beat.chaos_after
 	for action: Dictionary in beat.actions:
@@ -249,6 +261,7 @@ func describe() -> String:
 			parts.append(_action_sentence(action))
 		if beat.result != null:
 			parts.append_array(_result_sentences(beat))
+			parts.append_array(_waiting_sentences(beat))
 		if not parts.is_empty():
 			var told: String = " ".join(parts)
 			sentences.append(told if beats.size() == 1 else I18n.t("Pulse %d: %s") % [beat.index + 1, told])
@@ -318,6 +331,35 @@ static func _delivered(session: GameSession) -> PackedInt32Array:
 	for index: int in delivered.size():
 		delivered[index] = session.zone_delivered(index)
 	return delivered
+
+
+static func _waiting(session: GameSession) -> PackedInt32Array:
+	var waiting: PackedInt32Array = PackedInt32Array()
+	waiting.resize(session.grid.collectors.size())
+	for index: int in waiting.size():
+		waiting[index] = session.zone_waiting(index)
+	return waiting
+
+
+## The board's neutral wave-end sentences (spec 15.29, game_board.gd
+## _waiting_line()) for every Observer whose marks changed on this beat:
+## "O2 waits for you; it now asks for 3." / "You came back to O2; it now
+## asks for 2."
+func _waiting_sentences(beat: Beat) -> PackedStringArray:
+	var parts: PackedStringArray = PackedStringArray()
+	if level == null:
+		return parts
+	for collector: LevelData.CollectorDef in level.collectors:
+		var index: int = collector.index
+		if index >= beat.waiting_before.size() or index >= beat.waiting_after.size():
+			continue
+		var was: int = beat.waiting_before[index]
+		var now: int = beat.waiting_after[index]
+		if now > was:
+			parts.append(I18n.t("%s waits for you; it now asks for %d.") % [Names.observer_tag(index), collector.required + now])
+		elif now < was:
+			parts.append(I18n.t("You came back to %s; it now asks for %d.") % [Names.observer_tag(index), collector.required + now])
+	return parts
 
 
 static func _operator_at(layout: Array[Dictionary], pos: Vector2i) -> Dictionary:

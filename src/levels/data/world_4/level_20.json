@@ -3,7 +3,7 @@
   "number": 20,
   "name": "All Four",
   "world": 4,
-  "intro": "Boss: three streams and only one of each operator. Prism, Kin, Echo, Tide in that order on the same particles is the Full Spectrum: the whole turn scores x5. The Decay stream needs the Echo too, so the Full Spectrum costs a move.",
+  "intro": "Boss: three streams and only one of each operator. Prism, Kin, Echo, Tide in that order on the same particles is the Full Spectrum: the whole turn scores x5. The Decay stream needs the Echo too, so the Full Spectrum costs a move. The Frequency Observer waits: after a wave that brings Frequency and does not reach it, it asks for one more, and each wave that reaches it again takes one back.",
   "hint": "Break Amplitude with the Prism where Frequency meets it, gather with the Kin, and finish with the Tide; the Echo turns Decay to its Observer. On the pulse that has no Decay, move the Echo between the Kin and the Tide, then move it back.",
   "tutorial": [
     {
@@ -47,7 +47,7 @@
     {"position": [9, 1], "type": "yellow", "direction": "left", "density": 6, "wave": [3, 0, 2]}
   ],
   "collection_zones": [
-    {"position": [4, 9], "accepts": ["blue"], "required": 10},
+    {"position": [4, 9], "accepts": ["blue"], "required": 10, "waiting": true},
     {"position": [8, 0], "accepts": ["yellow"], "required": 27}
   ],
   "obstacles": [
@@ -85,7 +85,7 @@
     "2_star": 2600,
     "3_star": 3500
   },
-  "_design": "Boss, all four operators. Blue d1 runs along row 6 and must turn down column 4 at [4,6] (wall at [5,6]); red d4 falls down column 4 from [4,2] and meets the blue at [4,6] in step 4; yellow d6 must turn up at [8,1] (wall at [7,1]). Yellow needs 27 and only the Multiplier keeps its full density (6 per particle, 30 in all), so it sits on [8,1] for the yellow pulses 1 and 3. The obvious layout, Divider on the red above or at the meeting cell, Adder at or below it, Subtractor below that, Multiplier on the yellow, wins held all level: FGR x3 every pulse, blue 12 of 10, chaos 43 45 52, 2730 points, 2 stars (Divider [4,4]/[4,5]/[4,6] all work). The stored solution moves the Multiplier onto [4,7] for pulse 2 (no yellow), between Adder and Subtractor, for the Full Spectrum x5, and back for pulse 3: 1060 + 1850 + 970 = 3880, chaos 43 50 57. Without the Subtractor the gauge overloads; without the Divider blue falls short. Zone 40-66 (was 40-60, which left the stored line 3 from the edge), start 35, stasis 30, overload 70: the stored line ends 17 and 9 inside the zone and stays 13 from both thresholds. Blue required 10 (was 14) so the static layout has room. Stars 1550/2600/3500 = 40/67/90% of 3880.",
+  "_design": "Boss, all four operators. Blue d1 runs along row 6 and must turn down column 4 at [4,6] (wall at [5,6]); red d4 falls down column 4 from [4,2] and meets the blue at [4,6] in step 4; yellow d6 must turn up at [8,1] (wall at [7,1]). Yellow needs 27 and only the Multiplier keeps its full density (6 per particle, 30 in all), so it sits on [8,1] for the yellow pulses 1 and 3. The obvious layout, Divider on the red above or at the meeting cell, Adder at or below it, Subtractor below that, Multiplier on the yellow, wins held all level: FGR x3 every pulse, blue 12 of 10, chaos 43 45 52, 2730 points, 2 stars (Divider [4,4]/[4,5]/[4,6] all work). The stored solution moves the Multiplier onto [4,7] for pulse 2 (no yellow), between Adder and Subtractor, for the Full Spectrum x5, and back for pulse 3: 1060 + 1850 + 970 = 3880, chaos 43 50 57. Without the Subtractor the gauge overloads; without the Divider blue falls short. Zone 40-66 (was 40-60, which left the stored line 3 from the edge), start 35, stasis 30, overload 70: the stored line ends 17 and 9 inside the zone and stays 13 from both thresholds. Blue required 10 (was 14) so the static layout has room. Stars 1550/2600/3500 = 40/67/90% of 3880. Waiting (spec 15.29, owner's ruling 2026-11-22): the Frequency Observer [4,9] waits; every wave brings Frequency, so a mark is always avoidable. The stored line feeds it every wave (the verifier notes that it never holds a mark); a player who keeps the Kin off [4,6] for pulse 1 loses the 4 Frequency particles, it asks for 11 (Waiting -50), and pulse 2 with the Kin back takes the mark back (Care +50): 130 + 1900 + 1170 = 3200, 2 stars. The Decay Observer is not waiting: pulse 2 brings no Decay and pulse 3 is the last, so a pulse-1 mark there could never be won back.",
   "solution": [
     {
       "turn": 0,
