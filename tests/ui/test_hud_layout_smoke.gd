@@ -1292,6 +1292,13 @@ func _test_portrait_large_font(n: int) -> void:
 		var rect: Rect2 = pulse.get_global_rect()
 		_check(rect.position.y >= -0.5 and rect.end.y <= frame.y + 0.5,
 			"%s: focus on Pulse scrolls it into view (%s)" % [label, str(rect)])
+		# Back to font scale 1.0 on the same board: the page goes away. Moving
+		# the HUD out of it lays the board out again (a second _update_page()
+		# inside the first), which must not find the page half removed.
+		_settings.call("set_font_scale", 1.0)
+		await _frames(3)
+		_check(board.find_child("PageScroll", true, false) == null and hud.get_parent() == board,
+			"%s: back at font scale 1.0 the page is gone and the HUD is the board's again" % label)
 	_check_no_errors(label)
 	await _free_portrait_board(board)
 	_settings.call("set_font_scale", 1.0)

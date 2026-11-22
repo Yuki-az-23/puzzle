@@ -2015,15 +2015,18 @@ func _update_page() -> void:
 		_page_scroll.add_child(_page)
 		_move_page_nodes(_page)
 	elif not wanted and _page_scroll != null:
+		# Cleared before the move: moving the HUD re-fits it, which lays the
+		# board out again and calls this once more (it must find no page).
+		var scroll: ScrollContainer = _page_scroll
+		_page_scroll = null
+		_page = null
 		_move_page_nodes(self)
-		var at: int = _page_scroll.get_index()
+		var at: int = scroll.get_index()
 		for node: Node in _page_nodes():
 			move_child(node, at)
 			at += 1
-		_page_scroll.queue_free()
-		remove_child(_page_scroll)
-		_page_scroll = null
-		_page = null
+		scroll.queue_free()
+		remove_child(scroll)
 	if _page != null and not is_equal_approx(_page.custom_minimum_size.y, need):
 		_page.custom_minimum_size = Vector2(0.0, need)
 
