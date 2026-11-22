@@ -116,10 +116,8 @@ const GLOW_SCALE: float = 1.0
 ## mark's radius (never under MARK_MIN_PX) and the distance between marks as
 ## shares of the cell, the row's height below the centre (over the inner
 ## ring and the outer one), and the board.bg rim cut round each mark so it
-## reads over the rings. Judged on a render of the board_waiting state (Task 6): a
-## 2.5 px mark at a 48 px cell sat on the rings as a dot, its wedge lost;
-## 3 px with a 1 px rim reads as three separate marks at 48 px and as a
-## clear "◔" from 64 px, in both contrast modes.
+## reads over the rings: a mark is never under 3 px with a 1 px rim, so
+## its wedge stays readable at the smallest drawn cell.
 const MARKS_MIN_EXTENT: float = 48.0
 const MARK_RADIUS: float = 0.04
 const MARK_MIN_PX: float = 3.0

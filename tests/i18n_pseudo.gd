@@ -636,6 +636,13 @@ func _visit_waiting() -> void:
 	board.call(&"start_pulse")
 	board.call(&"skip_replay")
 	await _frames(3)
+	var marks_back: int = 0
+	for index: int in session.level.collectors.size():
+		marks_back += session.zone_waiting(index)
+	if marks == 0 or marks_back >= marks:
+		var line_back: String = "game_waiting_back | - | marks | the feeding wave took no mark off (%d -> %d)" % [marks, marks_back]
+		_offenders["waiting|back"] = line_back
+		_lines.append(line_back)
 	if _wanted("game_waiting_back"):
 		_scan()
 

@@ -350,7 +350,7 @@ func _run() -> void:
 		for frame: Vector2 in [Vector2(1280.0, 720.0), Vector2(960.0, 540.0)]:
 			for scale: float in [1.0, 2.0]:
 				await _test_waiting(n, frame, scale, false)
-			await _test_waiting(n, frame, 1.0, true)
+				await _test_waiting(n, frame, scale, true)
 		for frame: Vector2 in PORTRAIT_FRAMES:
 			await _test_waiting(n, frame, 1.0, false)
 			await _test_waiting(n, frame, 1.0, true)

@@ -636,7 +636,7 @@ func _waiting_shown(board: Control) -> Dictionary:
 	var hud: Control = _hud_of(board)
 	var cells: Dictionary = board.get("_cells")
 	var cell: Control = cells.get(session.level.collectors[WAITING_ZONE].pos) as Control
-	var row: Control = (hud.call("info_last_focus") as Control).get_child(WAITING_ZONE) as Control
+	var row: Control = hud.call("zone_row", WAITING_ZONE) as Control
 	return {
 		"session marks": session.zone_waiting(WAITING_ZONE),
 		"session need": session.zone_need(WAITING_ZONE),

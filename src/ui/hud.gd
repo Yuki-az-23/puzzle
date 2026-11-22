@@ -772,6 +772,13 @@ func zone_waiting_marks(index: int) -> int:
 	return clampi(int(_zones[index].get("waiting", 0)), 0, GameTypes.WAITING_CAP)
 
 
+## Observer row `index` of the delivery list (named "Zone<index + 1>"), or
+## null for an unknown row; its accessibility_description is the waiting
+## sentence (spec 15.29).
+func zone_row(index: int) -> Control:
+	return _zones_box.get_node_or_null("Zone%d" % (index + 1)) as Control
+
+
 ## The largest count a zone entry's row may show over its level: required +
 ## GameTypes.WAITING_CAP on a waiting row, else its need (ZONE ROWS). Pure.
 static func zone_reserve_count(zone: Dictionary) -> int:

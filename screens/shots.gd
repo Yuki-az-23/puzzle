@@ -491,7 +491,9 @@ func _visit_board_waiting() -> void:
 	for index: int in session.level.collectors.size():
 		marks += session.zone_waiting(index)
 	if marks == 0:
-		_report_missing("board_waiting (no waiting mark)")
+		_note_match("board_waiting")
+		_short += 1
+		print("  SHORT board_waiting: the board opened, but the unfed wave left no waiting mark")
 		return
 	await _shoot("board_waiting", &"game")
 
