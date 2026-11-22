@@ -652,6 +652,14 @@ func test_waiting_step_shows_a_mark_that_shrinks() -> void:
 	assert_eq(run.beats[1].waiting_after[waiting_index], 0, "reached on wave 2: the mark goes")
 	assert_eq(run.beats[2].waiting_after[waiting_index], 0, "the last wave changes nothing")
 	assert_eq(run.frame(0).waiting[waiting_index], 1, "the still picture of wave 1 shows the mark")
+	# The settled still picture (reduced motion, a skip) keeps the lesson:
+	# the trail shows the mark that came and went.
+	var trail: Dictionary[int, PackedInt32Array] = run.frame(-1).waiting_trail
+	assert_true(trail.has(waiting_index), "the last still picture has the waiting Observer's trail")
+	if trail.has(waiting_index):
+		assert_eq(Array(trail[waiting_index]), [0, 1, 0], "no mark -> one mark -> no mark")
+	assert_eq(trail.size(), 1, "only the waiting Observer has a trail")
+	assert_false(run.frame(0).waiting_trail.is_empty(), "wave 1's still picture has a trail too")
 	var tag: String = Names.observer_tag(waiting_index)
 	var told: String = run.describe()
 	assert_true(told.contains("%s waits for you" % tag), told)
@@ -667,6 +675,8 @@ func test_waiting_step_shows_a_mark_that_shrinks() -> void:
 	assert_not_null(cell, "the waiting Observer has a cell")
 	if cell != null:
 		assert_eq(cell.waiting_marks(), 0, "the settled picture: no mark after the last wave")
+		assert_true(stage._frame != null and stage._frame.waiting_trail.has(waiting_index),
+			"the static picture draws the trail of marks")
 		stage._enter({"k": &"marks", "beat": 0, "s": 0.0})
 		assert_eq(cell.waiting_marks(), 1, "after wave 1 the stage draws one mark")
 		assert_eq(cell.need, mini.collectors[waiting_index].required + 1, "and the need is one more")

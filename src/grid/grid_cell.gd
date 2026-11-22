@@ -781,10 +781,12 @@ func _draw_collector(canvas: CanvasItem, center: Vector2, extent: float) -> void
 ## One waiting mark (spec 15.29) centred on `at`, `radius` px: a calm
 ## stage.muted ring with a quarter wedge in light.solus from the top (a
 ## "◔"), the same in every mode; never red. The HUD's Observer rows draw it
-## too.
-static func draw_waiting_mark(canvas: CanvasItem, at: Vector2, radius: float) -> void:
+## too, and the tutorial's still picture (its trail of marks, at `alpha`).
+static func draw_waiting_mark(canvas: CanvasItem, at: Vector2, radius: float, alpha: float = 1.0) -> void:
 	var muted: Color = ThemePalette.stage_muted()
 	var solus: Color = ThemePalette.solus()
+	muted.a *= alpha
+	solus.a *= alpha
 	var width: float = maxf(1.0, radius * 0.35)
 	canvas.draw_arc(at, radius, 0.0, TAU, 20, muted, width, true)
 	var wedge: PackedVector2Array = PackedVector2Array([at])

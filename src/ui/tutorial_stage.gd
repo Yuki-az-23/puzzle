@@ -24,11 +24,15 @@ extends Control
 ## went, one drawing of each particle on its way, a word next to every
 ## operator that acted ("merge", "split", "max 9: -3"), a tick where particles
 ## were collected and a cross with "lost" where they were lost, and the gauge
-## at its final value with "inside / outside the zone" written out.
+## at its final value with "inside / outside the zone" written out. A waiting
+## Observer that had a mark gets its trail of marks above it (oldest first:
+## no mark -> one mark -> no mark), so reduced motion and a skip show the
+## mark that came and went too (spec 15.29).
 ##
 ## WAITING (spec 15.29): a waiting Observer's marks and need change after
 ## each wave's replay (the "marks" entry of the queue), never mid-cascade, as
-## on the board; the settled picture shows them as the last beat left them.
+## on the board; the settled picture shows them as the last beat left them,
+## plus the trail of how they went (see STATIC).
 ##
 ## Nothing here decides a rule: every number and every movement comes from
 ## the TurnResult. The stage never takes input or focus.
@@ -750,6 +754,12 @@ func _draw_frame(canvas: Control, picture: TutorialDemo.Frame, alpha: float) -> 
 			canvas.draw_line(cross + Vector2(-arm, arm), cross + Vector2(arm, -arm), bad, 4.0, true)
 			_draw_label(canvas, cross + Vector2(0.0, arm + float(text_size) * 0.75), I18n.t("lost"), text_size, bad)
 
+	# A waiting Observer's marks as they went (spec 15.29): one group of
+	# marks per change, oldest first, with a small arrow between; "no mark"
+	# is a small dot. Above the cell, where an operator's word would go.
+	for trail_index: int in picture.waiting_trail:
+		_draw_waiting_trail(canvas, trail_index, picture.waiting_trail[trail_index], text_size, alpha)
+
 	# What every operator did, as a word on its top edge.
 	var stacked: Dictionary[Vector2i, int] = {}
 	for label: Dictionary in picture.labels:
@@ -770,6 +780,45 @@ func _draw_frame(canvas: Control, picture: TutorialDemo.Frame, alpha: float) -> 
 			(float(label_pos.x) + 0.5) * _cell,
 			float(label_pos.y) * _cell - float(text_size) * (0.85 + 1.25 * float(slot)) - 4.0)
 		_draw_label(canvas, anchor, text, text_size, color)
+
+
+## The trail of marks of waiting Observer `index` (TutorialDemo.Frame
+## .waiting_trail), centred above its cell: shape only (GridCell's mark, a
+## stage.muted dot for none, stage.muted arrows), never red.
+func _draw_waiting_trail(canvas: Control, index: int, trail: PackedInt32Array, text_size: int, alpha: float) -> void:
+	if _run == null or _run.level == null or index >= _run.level.collectors.size() or trail.size() < 2:
+		return
+	var pos: Vector2i = _run.level.collectors[index].pos
+	var radius: float = maxf(3.0, minf(_cell * 0.07, float(text_size) * 0.38))
+	var mark_step: float = radius * 2.5
+	var gap: float = radius * 3.2
+	var widths: PackedFloat32Array = PackedFloat32Array()
+	var total: float = 0.0
+	for marks: int in trail:
+		var width: float = mark_step * float(maxi(1, marks))
+		widths.append(width)
+		total += width
+	total += gap * float(trail.size() - 1)
+	var muted: Color = ThemePalette.stage_muted()
+	muted.a *= alpha
+	var y: float = float(pos.y) * _cell - float(text_size) * 0.85 - 4.0
+	var x: float = (float(pos.x) + 0.5) * _cell - total * 0.5
+	x = clampf(x, -_origin.x + 4.0, maxf(-_origin.x + 4.0, size.x - _origin.x - total - 4.0))
+	y = maxf(y, -_origin.y + radius + 2.0)
+	var backing: Rect2 = Rect2(Vector2(x - radius, y - radius * 1.6), Vector2(total + radius * 2.0, radius * 3.2))
+	canvas.draw_rect(backing, Color(UiStyle.color(&"bg.base"), 0.7 * alpha))
+	for i: int in trail.size():
+		var marks: int = trail[i]
+		var width: float = widths[i]
+		if marks <= 0:
+			canvas.draw_circle(Vector2(x + width * 0.5, y), radius * 0.45, muted)
+		else:
+			for k: int in marks:
+				GridCell.draw_waiting_mark(canvas, Vector2(x + mark_step * (float(k) + 0.5), y), radius, alpha)
+		x += width
+		if i < trail.size() - 1:
+			ThemePalette.draw_arrow_head(canvas, Vector2(x + gap * 0.62, y), Vector2.RIGHT, radius * 1.1, radius * 1.1, muted)
+			x += gap
 
 
 func _pixels_x() -> float:

@@ -22,7 +22,9 @@ extends RefCounted
 ##               (dotted paths), one drawing of each particle on its way, what
 ##               each operator did (as a word), where particles ended. It is
 ##               what reduced motion shows instead of the animation, and what
-##               the animation settles on.
+##               the animation settles on. A waiting Observer that had a
+##               mark gets its trail of marks (Frame.waiting_trail), so the
+##               still picture shows a mark that came and went (spec 15.29).
 ##   describe()  the same story as sentences, for screen readers (with the
 ##               board's sentence when a waiting Observer's marks change).
 ##   operate_word(event)  the word shown next to an operator that acted, the
@@ -122,6 +124,12 @@ class Frame:
 	var delivered: PackedInt32Array = PackedInt32Array()
 	## Waiting marks per collector once this beat is over (spec 15.29).
 	var waiting: PackedInt32Array = PackedInt32Array()
+	## How a waiting Observer's marks went up to the end of this beat (spec
+	## 15.29), so a still picture can show a mark that came and went:
+	## collector index -> marks before the first wave, then after each wave,
+	## with repeats in a row dropped ([0, 1, 0]). Only waiting Observers that
+	## had a mark at some point are in it.
+	var waiting_trail: Dictionary[int, PackedInt32Array] = {}
 	## What each source emitted: source index -> count.
 	var emitted: Dictionary[int, int] = {}
 	## Chaos before / after (meaningful when the demo has a gauge).
@@ -235,6 +243,7 @@ func frame(index: int = -1) -> Frame:
 	picture.layout = beat.layout.duplicate(true)
 	picture.delivered = beat.delivered_after.duplicate()
 	picture.waiting = beat.waiting_after.duplicate()
+	picture.waiting_trail = _waiting_trail(beat.index)
 	picture.chaos_before = beat.chaos_before
 	picture.chaos_after = beat.chaos_after
 	for action: Dictionary in beat.actions:
@@ -331,6 +340,32 @@ static func _delivered(session: GameSession) -> PackedInt32Array:
 	for index: int in delivered.size():
 		delivered[index] = session.zone_delivered(index)
 	return delivered
+
+
+## Frame.waiting_trail up to the end of beat `last`.
+func _waiting_trail(last: int) -> Dictionary[int, PackedInt32Array]:
+	var trails: Dictionary[int, PackedInt32Array] = {}
+	if level == null or beats.is_empty():
+		return trails
+	for collector: LevelData.CollectorDef in level.collectors:
+		if not collector.waiting:
+			continue
+		var index: int = collector.index
+		var trail: PackedInt32Array = PackedInt32Array()
+		var any_mark: bool = false
+		for beat_index: int in range(0, mini(last, beats.size() - 1) + 1):
+			var beat: Beat = beats[beat_index]
+			if beat_index == 0 and index < beat.waiting_before.size():
+				trail.append(beat.waiting_before[index])
+			if index < beat.waiting_after.size():
+				var marks: int = beat.waiting_after[index]
+				if trail.is_empty() or trail[trail.size() - 1] != marks:
+					trail.append(marks)
+		for marks: int in trail:
+			any_mark = any_mark or marks > 0
+		if any_mark and trail.size() > 1:
+			trails[index] = trail
+	return trails
 
 
 static func _waiting(session: GameSession) -> PackedInt32Array:
