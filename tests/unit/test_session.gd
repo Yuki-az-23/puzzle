@@ -1,8 +1,9 @@
 extends "res://tests/test_base.gd"
 ## GameSession: turn flow, scoring (15.5), entropy checks (15.6), winning
-## (15.7), stock, previews, actions, debug helpers.
+## (15.7), stock, previews, actions, debug helpers, waiting Observers (15.29).
 
 const OperatorBase := preload("res://src/operators/operator_base.gd")
+const CascadeResolver := preload("res://src/systems/cascade_resolver.gd")
 const SAMPLE_PATH: String = "res://src/levels/data/world_1/level_01.json"
 
 
@@ -592,7 +593,7 @@ func test_required_counts_density_units_so_merging_never_hurts() -> void:
 	var progress: Array[Dictionary] = session.zone_progress()
 	assert_eq(progress[0], {
 		"zone_index": 0, "pos": Vector2i(6, 3), "accepts": [RED, BLUE, GREEN, YELLOW],
-		"delivered": 4, "required": 4, "met": true,
+		"delivered": 4, "required": 4, "waiting": 0, "need": 4, "met": true,
 	})
 
 
@@ -960,3 +961,196 @@ func test_summary() -> void:
 	assert_true(summary.has("chaos"))
 	assert_true(summary.has("near_miss_bonus"))
 	assert_true(summary.has("missing_required_combos"))
+
+
+# --- Waiting Observers (spec 15.29) ------------------------------------------
+
+## Two Observers. O1 (index 0) at [6, 3] takes `main_accepts` (required 1)
+## from a red Emitter at [0, 3] that emits every wave. O2 (index 1) at [6, 5]
+## is waiting, takes `accepts` (required `required`) and is fed by an Emitter
+## of `feed_type` at [0, 5] on the waves `feed` lists. Turns = feed.size().
+func _waiting(feed: Array, required: int = 2, accepts: Array = ["red"], feed_type: String = "red", main_accepts: Array = ["red"]) -> GameSession:
+	var main_wave: Array = []
+	for i: int in feed.size():
+		main_wave.append(1)
+	var waiting_zone: Dictionary = collector([6, 5], accepts, required)
+	waiting_zone["waiting"] = true
+	return make_session({
+		"sources": [source([0, 3], "red", "right", main_wave), source([0, 5], feed_type, "right", feed)],
+		"collection_zones": [collector([6, 3], main_accepts, 1), waiting_zone],
+		"operators_available": {},
+	})
+
+
+func test_waiting_unfed_gains_mark() -> void:
+	var session: GameSession = _waiting([0, 1, 1, 1])
+	assert_eq(session.zone_waiting(1), 0)
+	assert_eq(session.zone_need(1), 2)
+	session.resolve_pulse()
+	assert_eq(session.zone_waiting(1), 1, "its type came and did not reach it")
+	assert_eq(session.zone_need(1), 3, "required + marks")
+	assert_eq(session.last_result.care_points, -GameTypes.CARE_POINTS)
+	assert_eq(session.zone_waiting(0), 0, "a zone without the key never waits")
+	assert_eq(session.zone_need(0), 1)
+	assert_eq(Array(session.last_result.waiting_after), [0, 1])
+
+
+func test_waiting_fed_loses_mark() -> void:
+	var session: GameSession = _waiting([0, 1, 1, 1], 3)
+	session.resolve_pulse()
+	assert_eq(session.zone_waiting(1), 1)
+	assert_eq(session.last_result.care_points, -50)
+	session.resolve_pulse()
+	assert_eq(session.zone_waiting(1), 0, "a fed wave takes one mark away")
+	assert_eq(session.last_result.care_points, 50, "the points the mark cost come back")
+
+
+func test_waiting_cap_is_three() -> void:
+	var session: GameSession = _waiting([0, 0, 0, 0, 0, 1])
+	var marks: Array[int] = []
+	while not session.is_finished:
+		session.resolve_pulse()
+		marks.append(session.zone_waiting(1))
+		assert_true(session.zone_waiting(1) <= GameTypes.WAITING_CAP, "never above the cap")
+	assert_eq(marks, [1, 2, 3, 3, 3, 3])
+	var care: Array[int] = []
+	for record: Dictionary in session.turn_records:
+		care.append(int(record["care_points"]))
+	assert_eq(care, [-50, -50, -50, 0, 0, 0], "a mark held at the cap costs nothing more")
+
+
+func test_waiting_no_update_after_last_wave() -> void:
+	# Fed on wave 1, not on waves 2 and 3: the mark of wave 2 stays, and the
+	# last wave adds none (spec 4.2).
+	var session: GameSession = _waiting([1, 0, 0], 3)
+	session.resolve_pulse()
+	assert_eq(session.zone_waiting(1), 0)
+	session.resolve_pulse()
+	assert_eq(session.zone_waiting(1), 1)
+	var last: TurnResult = session.resolve_pulse()
+	assert_true(session.is_finished)
+	assert_eq(session.zone_waiting(1), 1, "no update after the last wave")
+	assert_eq(last.care_points, 0)
+	assert_eq(Array(last.waiting_after), [0, 1])
+
+
+func test_waiting_exempt_when_type_not_emitted() -> void:
+	var session: GameSession = _waiting([0, 1, 1, 1], 2, ["blue"], "blue")
+	session.resolve_pulse()
+	assert_eq(session.zone_waiting(1), 0, "no blue came, so it could not have been fed")
+	assert_eq(session.last_result.care_points, 0)
+
+
+func test_waiting_accepts_any_counts_every_type() -> void:
+	var session: GameSession = _waiting([0, 1, 1, 1], 2, [], "blue")
+	session.resolve_pulse()
+	assert_eq(session.zone_waiting(1), 1, "an Observer that takes any type can take red")
+
+
+func test_waiting_met_observer_gains_nothing() -> void:
+	var session: GameSession = _waiting([2, 0, 0, 0], 2)
+	session.resolve_pulse()
+	assert_eq(session.zone_delivered(1), 2)
+	assert_eq(session.zone_waiting(1), 0)
+	session.resolve_pulse()
+	session.resolve_pulse()
+	assert_eq(session.zone_waiting(1), 0, "an Observer with its need is content")
+	session.resolve_pulse()
+	assert_eq(session.outcome, &"win")
+
+
+func test_waiting_win_uses_need() -> void:
+	# Unfed on waves 1 and 2 (marks 2), fed on 3 (mark 1) and 4 (no update):
+	# delivered 2 == required, but the need is 3.
+	var short: GameSession = _waiting([0, 0, 1, 1], 2)
+	while not short.is_finished:
+		short.resolve_pulse()
+	assert_eq(short.zone_delivered(1), 2)
+	assert_eq(short.zone_waiting(1), 1)
+	assert_eq(short.zone_need(1), 3)
+	assert_eq(short.outcome, &"incomplete")
+	assert_false(short.all_zones_met())
+	assert_false(short.zone_progress()[1]["met"])
+	# Fed on waves 1 and 2: no marks, the same delivery wins.
+	var served: GameSession = _waiting([1, 1, 0, 0], 2)
+	while not served.is_finished:
+		served.resolve_pulse()
+	assert_eq(served.zone_delivered(1), 2)
+	assert_eq(served.zone_waiting(1), 0)
+	assert_eq(served.outcome, &"win")
+	assert_true(served.all_zones_met())
+
+
+func test_waiting_refund_never_nets_positive_at_zero_score() -> void:
+	# O1 takes only blue, so the red of [0, 3] is lost every wave: nothing is
+	# collected on wave 1, O2 waits (-50), then is fed on wave 2 (+50).
+	var session: GameSession = _waiting([0, 1, 0, 0], 1, ["red"], "red", ["blue"])
+	session.resolve_pulse()
+	assert_eq(session.last_result.collected_points, 0)
+	assert_eq(session.score, -50, "no floor per turn")
+	while not session.is_finished:
+		session.resolve_pulse()
+	var care: int = 0
+	var collected: int = 0
+	for record: Dictionary in session.turn_records:
+		care += int(record["care_points"])
+		collected += int(record["collected_points"])
+	assert_eq(care, 0, "coming back recovers what the wait cost, never more")
+	assert_eq(session.score, collected, "the score is the collected points alone")
+
+
+func test_waiting_preview_does_not_change_marks() -> void:
+	var twin: GameSession = _waiting([0, 1, 1, 1])
+	var session: GameSession = _waiting([0, 1, 1, 1])
+	var before: String = _state_fingerprint(session)
+	var preview: TurnResult = session.preview_pulse()
+	assert_eq(preview.care_points, -50, "the preview predicts the mark")
+	assert_eq(Array(preview.waiting_after), [0, 1])
+	assert_eq(session.zone_waiting(1), 0, "a preview changes no mark")
+	assert_eq(_state_fingerprint(session), before)
+	session.resolve_pulse()
+	twin.resolve_pulse()
+	assert_eq(session.zone_waiting(1), twin.zone_waiting(1))
+	assert_eq(_state_fingerprint(session), _state_fingerprint(twin))
+
+
+func test_waiting_digest_and_zones() -> void:
+	var session: GameSession = _waiting([0, 1, 1, 1])
+	session.resolve_pulse()
+	var record: Dictionary = session.turn_records[0]
+	assert_eq(record["waiting_after"], [0, 1])
+	assert_eq(record["care_points"], -50)
+	var zone: Dictionary = session.get_summary()["zones"][1]
+	assert_eq(zone["waiting"], 1)
+	assert_eq(zone["need"], 3)
+	assert_eq(zone["required"], 2, "required stays the base")
+	var attempt_zone: Dictionary = session.get_attempt_record()["zones"][1]
+	assert_eq(attempt_zone["waiting"], 1)
+	assert_eq(attempt_zone["need"], 3)
+	assert_eq(attempt_zone["required"], 2)
+
+
+func test_waiting_next_waiting_is_pure() -> void:
+	var session: GameSession = _waiting([0, 1, 1, 1])
+	var spawns: Array[Dictionary] = [CascadeResolver.make_spawn(RED, 1, Vector2i(0, 3), RIGHT, 0, 1)]
+	var marks: PackedInt32Array = PackedInt32Array([0, 2])
+	var fed: PackedInt32Array = GameSession.next_waiting(session.level, marks, PackedInt32Array([1, 1]), PackedInt32Array([1, 1]), spawns)
+	assert_eq(Array(fed), [0, 1], "fed: one mark less")
+	var unfed: PackedInt32Array = GameSession.next_waiting(session.level, marks, PackedInt32Array([1, 0]), PackedInt32Array([1, 0]), spawns)
+	assert_eq(Array(unfed), [0, 3], "unfed: one mark more")
+	var none: PackedInt32Array = GameSession.next_waiting(session.level, marks, PackedInt32Array([1, 0]), PackedInt32Array([1, 0]), [] as Array[Dictionary])
+	assert_eq(Array(none), [0, 2], "nothing emitted: unchanged")
+	assert_eq(Array(marks), [0, 2], "the input is not changed")
+
+
+func test_non_waiting_level_unchanged() -> void:
+	var level: LevelData = LevelData.load_from_file(SAMPLE_PATH)
+	var session: GameSession = GameSession.create(level)
+	for turn: int in level.turns:
+		session.apply_actions(level.solution_actions(turn))
+		session.resolve_pulse()
+		assert_eq(session.last_result.care_points, 0)
+		for zone: Dictionary in session.zone_progress():
+			assert_eq(zone["waiting"], 0)
+			assert_eq(zone["need"], zone["required"])
+	assert_eq(session.outcome, &"win")

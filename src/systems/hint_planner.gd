@@ -449,7 +449,8 @@ static func clone_session(session: GameSession) -> GameSession:
 
 
 ## An independent copy of `session` in its Plan phase: same level, turn,
-## chaos, score, collector progress, combos, attempt record and operators.
+## chaos, score, collector progress and waiting marks (spec 15.29), combos,
+## attempt record and operators.
 ## Stock is ignored on the copy (it is only used to simulate). Null when the
 ## session is over. Unlike clone_session() it replays nothing, so it is cheap
 ## enough to branch on, and it also carries state set by the debug tools.
@@ -477,6 +478,7 @@ static func fork_session(session: GameSession) -> GameSession:
 	copy.turn_records = session.turn_records.duplicate()
 	copy.hints_used = session.hints_used
 	copy._delivered = session._delivered.duplicate()
+	copy._waiting = session._waiting.duplicate()
 	copy._queued_spawns = session._queued_spawns.duplicate(true)
 	for op: OperatorBase in session.grid.operators_row_major():
 		copy.grid.place(op.type, op.pos, op.dir)
@@ -512,8 +514,8 @@ static func line_wins(base: GameSession, line: Array, played: Array[int] = []) -
 
 
 ## The final score of playing `line` from the state of `base` (as line_wins()),
-## or -1 when the line does not win. The score includes the end-of-level
-## bonuses, so a line that gives up points on one turn to earn the near-miss
+## floored at 0, or -1 when the line does not win. The score includes the
+## end-of-level bonuses, so a line that gives up points on one turn to earn the near-miss
 ## bonus at the end is weighed by what it finishes with.
 static func line_score(base: GameSession, line: Array, played: Array[int] = []) -> int:
 	if base == null or base.is_finished or base.god_mode or line.is_empty():
@@ -529,7 +531,9 @@ static func line_score(base: GameSession, line: Array, played: Array[int] = []) 
 		if not played.is_empty():
 			played[0] += 1
 		index += 1
-	return copy.score if copy.outcome == GameTypes.OUTCOME_WIN else -1
+	# A win's score is floored at 0 like the level's shown score: care points
+	# (spec 15.29) can take a running score below 0, and -1 means "lost".
+	return maxi(0, copy.score) if copy.outcome == GameTypes.OUTCOME_WIN else -1
 
 
 ## True when the next turn's plan() says "ready" for `current` kept as it

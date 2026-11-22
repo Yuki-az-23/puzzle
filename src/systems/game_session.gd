@@ -40,6 +40,16 @@ extends RefCounted
 ## hands it, with the final totals, to AttemptAnalysis
 ## (src/systems/attempt_analysis.gd), which explains a non-full score.
 ##
+## WAITING OBSERVERS (spec 15.29): a collection zone with "waiting": true
+## keeps waiting marks (`_waiting`, 0..GameTypes.WAITING_CAP). At the end of
+## every wave except the last, next_waiting() takes one mark away from a fed
+## Observer and adds one to an unfed Observer whose accepted type was emitted
+## that wave and that has not reached its need. The need is required + marks
+## (zone_need()); the win check asks every Observer for its need. Each mark
+## gained costs GameTypes.CARE_POINTS and each mark lost gives them back
+## (TurnResult.care_points, added to the turn's points after the multiplier,
+## never floored per turn). A preview predicts the marks and changes none.
+##
 ## REASON CODES (spec 15.28): placement_code() and move_code() say why an edit
 ## would be refused as a fixed word (CODE_LOCKED, GridManager.CODE_*), next to
 ## the sentence of placement_problem(). The session only answers the question;
@@ -138,6 +148,9 @@ var entropy_enabled: bool:
 
 ## Density units delivered so far per collector (index = zone_index).
 var _delivered: PackedInt32Array = PackedInt32Array()
+## Committed waiting marks per collector (index = zone_index; spec 15.29).
+## Always 0 for a collector that is not waiting.
+var _waiting: PackedInt32Array = PackedInt32Array()
 ## Debug spawns for the next pulse (CascadeResolver.make_spawn entries).
 var _queued_spawns: Array[Dictionary] = []
 
@@ -156,6 +169,8 @@ static func create(p_level: LevelData) -> Self:
 	session.turns_total = p_level.turns
 	session._delivered.resize(p_level.collectors.size())
 	session._delivered.fill(0)
+	session._waiting.resize(p_level.collectors.size())
+	session._waiting.fill(0)
 	return session
 
 
@@ -435,20 +450,26 @@ func begin_plan() -> bool:
 # Progress
 # ----------------------------------------------------------------------------
 
-## Delivered vs required per collector. One Dictionary per collection zone:
+## Delivered vs needed per collector. One Dictionary per collection zone:
 ## {zone_index: int, pos: Vector2i, accepts: Array[int] (ParticleType),
-##  delivered: int, required: int, met: bool}. Both numbers are DENSITY UNITS.
+##  delivered: int, required: int, waiting: int, need: int, met: bool}.
+## `required` is the base amount from the level file, `waiting` the current
+## marks (spec 15.29; 0 unless the zone is waiting), `need` = required +
+## waiting, and `met` is delivered >= need. Amounts are DENSITY UNITS.
 func zone_progress() -> Array[Dictionary]:
 	var progress: Array[Dictionary] = []
 	for collector: LevelData.CollectorDef in level.collectors:
 		var delivered: int = _delivered[collector.index]
+		var need: int = zone_need(collector.index)
 		progress.append({
 			"zone_index": collector.index,
 			"pos": collector.pos,
 			"accepts": collector.accepts.duplicate(),
 			"delivered": delivered,
 			"required": collector.required,
-			"met": delivered >= collector.required,
+			"waiting": _waiting[collector.index],
+			"need": need,
+			"met": delivered >= need,
 		})
 	return progress
 
@@ -460,9 +481,25 @@ func zone_delivered(zone_index: int) -> int:
 	return _delivered[zone_index]
 
 
-## True when every collector has received its required density.
+## Waiting marks collector `zone_index` holds now (spec 15.29; 0 for a zone
+## that is not waiting or an unknown index).
+func zone_waiting(zone_index: int) -> int:
+	if zone_index < 0 or zone_index >= _waiting.size():
+		return 0
+	return _waiting[zone_index]
+
+
+## Density units collector `zone_index` needs over the level right now: its
+## required amount plus its waiting marks (0 for an unknown index).
+func zone_need(zone_index: int) -> int:
+	if zone_index < 0 or zone_index >= level.collectors.size():
+		return 0
+	return level.collectors[zone_index].required + zone_waiting(zone_index)
+
+
+## True when every collector has received its need (required + waiting marks).
 func all_zones_met() -> bool:
-	return _zones_met(_delivered)
+	return _zones_met(_delivered, _waiting)
 
 
 ## True when the combo with this id (GameTypes.COMBO_*) has been triggered.
@@ -545,7 +582,8 @@ func note_hint_used() -> void:
 ## {level_number, outcome: String, won: bool, score, stars, turns_played,
 ##  turns_total, chaos: float, entropy_enabled: bool,
 ##  combo_ids: Array[String], zones: Array[Dictionary] ({zone_index,
-##  pos: [x, y], delivered, required}), operators_unused, efficiency_bonus,
+##  pos: [x, y], delivered, required, waiting, need}), operators_unused,
+##  efficiency_bonus,
 ##  near_miss_bonus, turns: copies of turn_records}.
 func get_attempt_record() -> Dictionary:
 	var summary: Dictionary = get_summary()
@@ -557,6 +595,8 @@ func get_attempt_record() -> Dictionary:
 			"pos": [zone_pos.x, zone_pos.y],
 			"delivered": zone["delivered"],
 			"required": zone["required"],
+			"waiting": zone["waiting"],
+			"need": zone["need"],
 		})
 	var combo_names: Array[String] = []
 	for combo_id: StringName in combo_ids_triggered:
@@ -664,17 +704,53 @@ func _build_spawns(turn: int) -> Array[Dictionary]:
 	return spawns
 
 
-func _zones_met(delivered: PackedInt32Array) -> bool:
+func _zones_met(delivered: PackedInt32Array, waiting: PackedInt32Array) -> bool:
 	for collector: LevelData.CollectorDef in level.collectors:
-		if delivered[collector.index] < collector.required:
+		if delivered[collector.index] < collector.required + waiting[collector.index]:
 			return false
 	return true
+
+
+## The waiting marks after one wave (spec 15.29 sections 2 and 4.3; pure).
+## `waiting` holds the marks when the wave began, `delivered_after` the
+## density delivered over the level including this wave, `wave_delivered` the
+## density of this wave alone, `spawns` the wave's spawns (make_spawn()
+## entries, before any operator acts). Per waiting collector: fed this wave
+## -> one mark less; not fed, an accepted type among the spawns and its need
+## (required + marks) not reached -> one mark more; otherwise unchanged.
+## Clamped to 0..GameTypes.WAITING_CAP. Collectors that are not waiting stay
+## 0. The inputs are not changed. The caller skips it after the last wave.
+static func next_waiting(p_level: LevelData, waiting: PackedInt32Array, delivered_after: PackedInt32Array,
+		wave_delivered: PackedInt32Array, spawns: Array[Dictionary]) -> PackedInt32Array:
+	var next: PackedInt32Array = PackedInt32Array()
+	next.resize(p_level.collectors.size())
+	next.fill(0)
+	for collector: LevelData.CollectorDef in p_level.collectors:
+		var i: int = collector.index
+		if not collector.waiting:
+			continue
+		var marks: int = waiting[i]
+		if wave_delivered[i] > 0:
+			marks -= 1
+		elif delivered_after[i] < collector.required + marks and _spawns_accepted(collector, spawns):
+			marks += 1
+		next[i] = clampi(marks, 0, GameTypes.WAITING_CAP)
+	return next
+
+
+## True when some spawn's type is one `collector` accepts.
+static func _spawns_accepted(collector: LevelData.CollectorDef, spawns: Array[Dictionary]) -> bool:
+	for spawn: Dictionary in spawns:
+		if collector.accepts_type(int(spawn["type"])):
+			return true
+	return false
 
 
 ## Runs the upcoming turn. With commit = false nothing in the session changes.
 func _simulate(commit: bool) -> TurnResult:
 	var working_entropy: EntropyManager = entropy if commit else entropy.clone()
-	var result: TurnResult = CascadeResolver.resolve(grid, _build_spawns(turn_index), working_entropy)
+	var spawns: Array[Dictionary] = _build_spawns(turn_index)
+	var result: TurnResult = CascadeResolver.resolve(grid, spawns, working_entropy)
 	result.turn = turn_index
 	result.is_preview = not commit
 
@@ -687,6 +763,18 @@ func _simulate(commit: bool) -> TurnResult:
 	var delivered: PackedInt32Array = _delivered.duplicate()
 	for i: int in delivered.size():
 		delivered[i] += result.zone_delivered[i]
+
+	# Waiting marks (15.29): updated after every wave but the last (in god mode,
+	# where nothing is judged, after every wave). Care points follow the change.
+	var waiting: PackedInt32Array = _waiting.duplicate()
+	if god_mode or turn_index + 1 < turns_total:
+		waiting = next_waiting(level, _waiting, delivered, result.zone_delivered, spawns)
+	var mark_change: int = 0
+	for i: int in waiting.size():
+		mark_change += waiting[i] - _waiting[i]
+	result.waiting_after = waiting.duplicate()
+	result.care_points = -GameTypes.CARE_POINTS * mark_change
+	gained += result.care_points
 	var combo_ids: Array[StringName] = combo_ids_triggered.duplicate()
 	combo_ids.append_array(result.combo_ids)
 
@@ -695,7 +783,7 @@ func _simulate(commit: bool) -> TurnResult:
 	if not god_mode:
 		turn_outcome = working_entropy.check_end_of_turn()
 		if turn_outcome == GameTypes.OUTCOME_NONE and turn_index + 1 >= turns_total:
-			var won: bool = _zones_met(delivered) and working_entropy.in_equilibrium()
+			var won: bool = _zones_met(delivered, waiting) and working_entropy.in_equilibrium()
 			for required_id: StringName in level.required_combos:
 				if not combo_ids.has(required_id):
 					won = false
@@ -718,6 +806,7 @@ func _simulate(commit: bool) -> TurnResult:
 		return result
 
 	_delivered = delivered
+	_waiting = waiting
 	combo_ids_triggered = combo_ids
 	combos_triggered.append_array(result.combos)
 	collected_total += result.collected_count
@@ -808,6 +897,8 @@ static func _same_ops(a: Array, b: Array) -> bool:
 ##   perfect: bool, perfect_bonus, efficiency_bonus, near_miss_bonus,
 ##   score_gained, chaos_before, chaos_after, in_equilibrium: bool,
 ##   timed_out: bool, outcome: String, zone_delivered: Array[int],
+##   waiting_after: Array[int] (waiting marks per zone after the turn, spec
+##     15.29), care_points (their score change, part of score_gained),
 ##   combos: [{id: String, cell}],
 ##   losses: [{reason: String, cell, at, type, count, density}] grouped by
 ##     reason + cell + type. `cell` is the last cell inside the grid the
@@ -938,6 +1029,8 @@ func _record_turn(result: TurnResult, in_band: bool) -> Dictionary:
 		"timed_out": result.timed_out,
 		"outcome": String(result.outcome),
 		"zone_delivered": Array(result.zone_delivered),
+		"waiting_after": Array(result.waiting_after),
+		"care_points": result.care_points,
 		"combos": combos,
 		"losses": losses.values(),
 		"capped": capped_list,

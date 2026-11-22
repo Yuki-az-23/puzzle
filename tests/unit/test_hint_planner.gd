@@ -488,6 +488,39 @@ func test_a_fork_plays_on_exactly_like_its_original() -> void:
 	assert_true(checked > 0, "some level was forked")
 
 
+func test_fork_copies_waiting() -> void:
+	# Spec 15.29: two Observers, the second waiting; a fork taken after a wave
+	# that left it waiting plays on with the same marks and score.
+	var waiting_zone: Dictionary = collector([6, 5], ["red"], 3)
+	waiting_zone["waiting"] = true
+	var level: LevelData = make_level({
+		"sources": [source([0, 3], "red", "right", [1, 1, 1, 1]), source([0, 5], "red", "right", [0, 0, 1, 2])],
+		"collection_zones": [collector([6, 3], ["red"], 1), waiting_zone],
+		"operators_available": {},
+	})
+	var session: GameSession = GameSession.create(level)
+	session.resolve_pulse()
+	session.begin_plan()
+	assert_eq(session.zone_waiting(1), 1)
+	var fork: GameSession = HintPlanner.fork_session(session)
+	assert_not_null(fork)
+	if fork == null:
+		return
+	assert_eq(fork.zone_waiting(1), 1, "the fork starts with the same marks")
+	var fork_marks: Array[int] = []
+	var marks: Array[int] = []
+	while not session.is_finished:
+		session.resolve_pulse()
+		marks.append(session.zone_waiting(1))
+	while not fork.is_finished:
+		fork.resolve_pulse()
+		fork_marks.append(fork.zone_waiting(1))
+	assert_eq(fork_marks, marks, "the same marks wave by wave")
+	assert_eq(fork.score, session.score, "the same score")
+	assert_eq(fork.outcome, session.outcome)
+	assert_eq(str(fork.get_summary()["zones"]), str(session.get_summary()["zones"]))
+
+
 func test_line_wins_plays_the_rest_of_the_level() -> void:
 	for level: LevelData in _levels():
 		var session: GameSession = GameSession.create(level)

@@ -108,8 +108,8 @@ var efficiency_bonus: int = 0
 ## End-of-level near-miss bonus (only on the turn that wins the level).
 var near_miss_bonus: int = 0
 ## Total points gained this turn:
-## collected_points x multiplier + combo_bonus + perfect_bonus
-## + efficiency_bonus + near_miss_bonus.
+## collected_points x multiplier + combo_bonus + perfect_bonus + care_points
+## + efficiency_bonus + near_miss_bonus. Can be below 0 (care_points).
 var score_gained: int = 0
 ## Chaos before the pulse.
 var chaos_before: float = 0.0
@@ -117,6 +117,12 @@ var chaos_before: float = 0.0
 var chaos_after: float = 0.0
 ## Density units delivered to each collector this turn (index = zone_index).
 var zone_delivered: PackedInt32Array = PackedInt32Array()
+## Waiting marks of each collector after this turn (index = zone_index; spec
+## 15.29; 0 for a collector that is not waiting). Set by GameSession.
+var waiting_after: PackedInt32Array = PackedInt32Array()
+## Score change from waiting marks this turn (spec 15.29): -CARE_POINTS per
+## mark gained, +CARE_POINTS per mark lost. Part of score_gained.
+var care_points: int = 0
 ## True when the cascade was cut short by the 200-step cap or the particle cap.
 var timed_out: bool = false
 ## Level outcome decided by this turn: &"" (the level continues), &"win",
