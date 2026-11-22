@@ -42,6 +42,16 @@ extends Control
 ##   (spec 15.25). It exists only then (_update_page()).
 ##   |- Tutorial        tutorial_player.gd: the animated tutorial (spec 15.10)
 ##
+## GRID SIZE (_layout()): the largest whole cell that fits the grid area,
+##   at most MAX_CELL_SIZE (104 px) on phones and 16:9 screens. Tablets
+##   (spec 15.16 / 15.25 amendments 2026-11-22; board_cell_for(),
+##   max_cell_for()): on an upright window wider than 600 points and on a
+##   sideways one taller than 16:9 the cell may grow with the width (upright)
+##   or the height past 720 (sideways), and the grid keeps LOST_MARK_REACH
+##   cells free on every side, so the Emitter tags and the lost crosses at
+##   its edge stay in the window and clear of the rail. Sideways and tall,
+##   the grid is centred between the window's left edge and the rail.
+##
 ## LOOK (visual style spec, direction C; spec 15.15, design call 5)
 ##   The board stays the hero: cells, operators and particles keep their own
 ##   colours and shapes. The cells are the Dark Stage's glass squares on
@@ -370,8 +380,15 @@ const BOARD_MARGIN: float = 16.0
 ## alpha at full (Dark Stage; it eases over UiStyle.LIGHT_EASE_MIN).
 const CURSOR_HALO_SCALE: float = 1.3
 const CURSOR_HALO_ALPHA: float = 0.3
+## The largest cell on a phone or a 16:9 screen; tablets scale it up
+## (max_cell_for(), spec 15.25 / 15.16 amendments 2026-11-22).
 const MAX_CELL_SIZE: float = 104.0
 const MIN_CELL_SIZE: float = 12.0
+## How far, in cells, a lost particle's grey cross reaches past the grid's
+## edge (_clamp_to_board() lets it sit 0.25 cell out, its arms 0.175 more,
+## and the line's width). A tall sideways screen keeps this much room
+## beside the grid on every side (board_cell_for()).
+const LOST_MARK_REACH: float = 0.45
 ## How long the result banner stays before the level-complete screen opens.
 const END_SECONDS: float = 1.7
 const END_SECONDS_REDUCED: float = 0.9
@@ -1916,12 +1933,18 @@ func _layout() -> void:
 			_tutorial.bottom_margin = 0.0 if paged else maxf(0.0, total.y - area.end.y)
 	else:
 		var panel: float = Hud.reserved_width_for(total)
+		if UiStyle.is_tall_landscape(total):
+			# A tall sideways screen (spec 15.16 amendment 2026-11-22): the
+			# grid centred between the window's left edge and the rail.
+			panel -= Hud.edge_for(total)
 		var margin: float = board_margin()
 		area = Rect2(
 			margin, margin,
 			maxf(40.0, total.x - panel - margin * 2.0), maxf(40.0, total.y - margin * 2.0))
-	var fit: float = floorf(minf(area.size.x / float(_grid_size.x), area.size.y / float(_grid_size.y)))
-	_cell_size = clampf(fit, least, MAX_CELL_SIZE)
+	# Room for the edge marks on tablets (board_cell_for()); phones and
+	# 16:9 screens fit the grid as before.
+	var clear: bool = UiStyle.is_tall_landscape(total) if not portrait else total.x > UiStyle.PORTRAIT_MAX_WIDTH + 0.5
+	_cell_size = board_cell_for(area.size, _grid_size, clear, least, max_cell_for(total, portrait))
 	var pixels: Vector2 = Vector2(_grid_size) * _cell_size
 	_origin = (area.position + (area.size - pixels) * 0.5).floor()
 	for pos: Vector2i in _cells:
@@ -2019,6 +2042,33 @@ func _move_page_nodes(home: Control) -> void:
 	_hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	if focused != null and is_instance_valid(focused) and focused.is_inside_tree() and focused.is_visible_in_tree():
 		focused.grab_focus.call_deferred()
+
+
+## The board's cell for a grid of `grid` cells in an area of `area` px
+## (pure): the largest whole cell that fits, between `least` and `most`.
+## `tall` (a tablet: a tall sideways screen, UiStyle.is_tall_landscape(),
+## or an upright one wider than UiStyle.PORTRAIT_MAX_WIDTH; spec 15.16 and
+## 15.25 amendments 2026-11-22): the grid also keeps LOST_MARK_REACH cells
+## free on every side, so the Emitter tags and the lost-particle crosses at
+## its edge stay inside the window and clear of the rail; the grid is
+## centred in the area, so that room is on both sides.
+static func board_cell_for(area: Vector2, grid: Vector2i, tall: bool, least: float, most: float) -> float:
+	var extra: float = LOST_MARK_REACH * 2.0 if tall else 0.0
+	var fit: float = floorf(minf(area.x / (float(maxi(1, grid.x)) + extra), area.y / (float(maxi(1, grid.y)) + extra)))
+	return clampf(fit, least, maxf(least, most))
+
+
+## The largest cell on a `view` sized board screen (pure): MAX_CELL_SIZE on a
+## phone and on 16:9 screens; on an upright tablet (wider than
+## UiStyle.PORTRAIT_MAX_WIDTH) it grows with the width, and on a tall
+## sideways screen with the height past 720, so a small grid fills a tablet
+## as it filled the old scaled-up base (amendments 2026-11-22).
+static func max_cell_for(view: Vector2, portrait: bool) -> float:
+	if portrait:
+		return floorf(MAX_CELL_SIZE * maxf(1.0, view.x / UiStyle.PORTRAIT_MAX_WIDTH))
+	if UiStyle.is_tall_landscape(view):
+		return floorf(MAX_CELL_SIZE * maxf(1.0, view.y / UiStyle.BASE_HEIGHT))
+	return MAX_CELL_SIZE
 
 
 ## The room around the grid area: BOARD_MARGIN, or

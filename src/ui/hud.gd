@@ -177,7 +177,29 @@ extends Control
 ##   over). In portrait it keeps the width of its wider label, so a press
 ##   never wraps a row anew. Without it, level 25 at 360x560 would need a
 ##   third button line and lose the 24 px floor.
+##   TABLET PANEL (spec 15.25 amendment 2026-11-22, "board first"): an
+##   upright window wider than UiStyle.PORTRAIT_MAX_WIDTH (600) is laid out
+##   at its real width (scale up to UiStyle.PORTRAIT_TABLET_SCALE, so 768x1024
+##   is 668 points wide). The strip spreads across that width as it is; the
+##   panel puts the tray and the edit row side by side in TrayLine (an
+##   HBoxContainer made only when first needed, TRAY_LINE_GAP between them;
+##   tray_line_fits()) when they fit, and moves the rewind buttons to the
+##   last row before Settings when that alone lets them fit and the last
+##   row still fits beside Pulse (_portrait_rows()). The last row keeps
+##   Pulse at the bottom right. The board's cell may grow past 104 px with
+##   the width and keeps room for its edge marks (GameBoard.board_cell_for(),
+##   max_cell_for()). A phone (600 points or narrower) is laid out exactly
+##   as before: no TrayLine, the same rows.
 ##   The landscape rail and its rules below are untouched in this form.
+##
+## TALL RAIL (spec 15.16 amendment 2026-11-22): on a sideways screen taller
+##   than 16:9 (UiStyle.is_tall_landscape(): 4:3 tablets, 1280x800) the
+##   rail is as tall as its parts and centred on the window's height, so no
+##   hollow band opens between the info block and the controls; the info
+##   block keeps the tallest height it needed in this level (it only grows,
+##   so nothing moves during a replay). When the parts do not fit the
+##   height, the rail is full height again and the info block scrolls
+##   (_fit_tall_rail()). 16:9 and wider screens keep the full-height rail.
 ##
 ## REWIND (spec 15.19; src/ui/rewind_control.gd, `rewind_control`)
 ##   Two buttons: RewindButton (tap = one wave back, hold 0.7 s = to wave 1;
@@ -325,6 +347,9 @@ const GLOW_FPS: float = 20.0
 const PORTRAIT_EDGE: float = UiStyle.COMPACT_EDGE
 const PORTRAIT_PAD_H: float = 4.0
 const PORTRAIT_PAD_V: float = 4.0
+## Upright tablets (TABLET PANEL in PORTRAIT): the gap between the tray and
+## the edit row when they share a line.
+const TRAY_LINE_GAP: int = 12
 ## Portrait: the least share of the control panel's width the status line
 ## keeps beside the wave timer; with less the timer goes under it.
 const STATUS_MIN_SHARE: float = 0.4
@@ -431,6 +456,14 @@ var _hint_note: String = ""
 var _portrait: bool = false
 ## The portrait status row: the status line and, beside it, the wave timer.
 var _status_row: BoxContainer = null
+## Upright tablets: the line that holds the tray and the edit row side by
+## side (TABLET PANEL in PORTRAIT); null until first needed.
+var _tray_line: HBoxContainer = null
+## TALL RAIL: the rail is as tall as its parts; the info block's height (it
+## only grows during a level) and a queued fit.
+var _rail_snug: bool = false
+var _rail_info_h: float = 0.0
+var _rail_fit_queued: bool = false
 ## Portrait: the grid size the board lays out (set_grid_size()).
 var _grid_cells: Vector2i = Vector2i(1, 1)
 ## Portrait: the board's area (board_area()) and the HUD size it was made for.
@@ -451,6 +484,10 @@ func _ready() -> void:
 	if _portrait:
 		_build_portrait()
 		get_viewport().gui_focus_changed.connect(_on_strip_focus)
+	else:
+		# TALL RAIL: the rail follows its parts' sizes.
+		_info.minimum_size_changed.connect(_queue_tall_rail)
+		_column.minimum_size_changed.connect(_queue_tall_rail)
 	_style_rail()
 	_apply_compact(UiStyle.is_compact(size) or _portrait, true)
 	_layout_panel()
@@ -594,6 +631,10 @@ func set_level_title(number: int, level_name: String, world_name: String = "") -
 	if _portrait:
 		wave_preview.reset_strip_size()
 		_on_strip_lines_changed()
+	elif _rail_snug or _rail_info_h > 0.0:
+		# TALL RAIL: the info block's height starts again with the level.
+		_rail_info_h = 0.0
+		_queue_tall_rail()
 
 
 ## The level line's tooltip: `shown` (the line's text before any "..." cut,
@@ -1521,6 +1562,21 @@ func _portrait_rows(inner: float, gap: float, pulse_w: float, caps: bool, with_m
 		if flow_lines(widths, inner, gap).back() + 1 == before:
 			edit.append(candidate)
 			last.erase(candidate)
+	# TABLET PANEL in PORTRAIT: on an upright tablet the rewind buttons go
+	# to the last row (before Settings) when that lets the tray and the edit
+	# row share a line and the last row still fits beside Pulse.
+	if size.x > UiStyle.PORTRAIT_MAX_WIDTH + 0.5:
+		var tray_w: float = operator_tray.get_combined_minimum_size().x
+		var tray_gap: float = float(TRAY_LINE_GAP)
+		var without: Array[Control] = edit.duplicate()
+		without.erase(rewind_control)
+		var with_rewind: Array[Control] = last.duplicate()
+		with_rewind.insert(with_rewind.find(settings_button), rewind_control)
+		if not tray_line_fits(tray_w, line_width(edit, gap), inner, tray_gap) \
+				and tray_line_fits(tray_w, line_width(without, gap), inner, tray_gap) \
+				and line_width(with_rewind, gap) + gap + pulse_w <= inner + 0.5:
+			edit = without
+			last = with_rewind
 	var one_line: float = line_width(last, gap)
 	var widest: float = 0.0
 	for control: Control in last:
@@ -1544,6 +1600,61 @@ func _portrait_rows(inner: float, gap: float, pulse_w: float, caps: bool, with_m
 ## results (with and without the keycaps).
 static func _rows_height(caps: Dictionary, bare: Dictionary) -> float:
 	return minf(float(caps[&"edit_h"]) + float(caps[&"last_h"]), float(bare[&"edit_h"]) + float(bare[&"last_h"]))
+
+
+## TABLET PANEL (pure): whether the tray (`tray_w` wide) and the edit row
+## on one line (`edit_w`) fit `inner` px side by side with `gap` between.
+static func tray_line_fits(tray_w: float, edit_w: float, inner: float, gap: float) -> bool:
+	return tray_w > 0.0 and edit_w > 0.0 and tray_w + gap + edit_w <= inner + 0.5
+
+
+## TABLET PANEL: puts the tray and the edit row side by side in TrayLine
+## (`on`, the edit row `edit_w` wide on one line) or back into the panel's
+## column, one under the other. TrayLine exists only once it was needed, so
+## a phone's tree is as it was. The focus stays where it is, and nothing
+## moves while the rewind buttons in the edit row are pressed.
+func _set_tray_line(on: bool, edit_w: float) -> void:
+	if not on and _tray_line == null:
+		return
+	# A press of the rewind buttons in the edit row stays put (REWIND in the
+	# header): moving the row would cancel it. The release lays out again.
+	if rewind_control.get_parent() == _edit_row and (on != (operator_tray.get_parent() == _tray_line)) and _keep_rewind_put():
+		return
+	var focused: Control = get_viewport().gui_get_focus_owner() if is_inside_tree() else null
+	var moved: bool = false
+	if on:
+		if _tray_line == null:
+			_tray_line = HBoxContainer.new()
+			_tray_line.name = "TrayLine"
+			_tray_line.add_theme_constant_override(&"separation", TRAY_LINE_GAP)
+			# The operators first, as in the column.
+			_tray_line.layout_direction = Control.LAYOUT_DIRECTION_LTR
+			_column.add_child(_tray_line)
+		_column.move_child(_tray_line, _status_row.get_index() + 1)
+		_tray_line.visible = true
+		if operator_tray.get_parent() != _tray_line:
+			operator_tray.reparent(_tray_line, false)
+			_edit_row.reparent(_tray_line, false)
+			moved = true
+		_tray_line.move_child(operator_tray, 0)
+		_edit_row.layout_direction = Control.LAYOUT_DIRECTION_APPLICATION_LOCALE
+		_edit_row.size_flags_horizontal = Control.SIZE_SHRINK_END
+		_edit_row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		_edit_row.custom_minimum_size.x = ceilf(edit_w)
+	else:
+		if operator_tray.get_parent() == _tray_line:
+			var at: int = _tray_line.get_index()
+			operator_tray.reparent(_column, false)
+			_edit_row.reparent(_column, false)
+			_column.move_child(operator_tray, at)
+			_column.move_child(_edit_row, at + 1)
+			moved = true
+		_tray_line.visible = false
+		_edit_row.size_flags_horizontal = Control.SIZE_FILL
+		_edit_row.size_flags_vertical = Control.SIZE_FILL
+		_edit_row.custom_minimum_size.x = 0.0
+	if moved and focused != null and is_instance_valid(focused) and focused.is_inside_tree() and focused.is_visible_in_tree():
+		focused.grab_focus.call_deferred()
 
 
 ## Portrait: the mistakes toggle keeps the width of its wider label ("Show
@@ -1717,8 +1828,15 @@ func _layout_portrait(notify: bool = true) -> void:
 	var room_for: Callable = func(panel_h: float) -> float:
 		var pick: Dictionary = strip_cut(bottoms, view.y - edge * 2.0 - panel_h, rows, width_cell, margin, floor_for_rows)
 		return float(pick[&"cut"]) * 10000.0 + float(pick[&"cell"])
-	var caps_rest: float = box_h + float(with_caps[&"edit_h"]) + float(with_caps[&"last_h"])
-	var bare_rest: float = box_h + float(no_caps[&"edit_h"]) + float(no_caps[&"last_h"])
+	# An upright tablet (TABLET PANEL in PORTRAIT): the tray and the edit
+	# row share a line where they fit.
+	var wide: bool = view.x > UiStyle.PORTRAIT_MAX_WIDTH + 0.5
+	var rest_for: Callable = func(rows: Dictionary) -> float:
+		if wide and tray_line_fits(operator_tray.get_combined_minimum_size().x, line_width(rows[&"edit"], gap), inner, float(TRAY_LINE_GAP)):
+			return panel_box.get_minimum_size().y + gap * 2.0 + maxf(tray_h, float(rows[&"edit_h"])) + float(rows[&"last_h"])
+		return box_h + float(rows[&"edit_h"]) + float(rows[&"last_h"])
+	var caps_rest: float = rest_for.call(with_caps)
+	var bare_rest: float = rest_for.call(no_caps)
 	# The keycaps also go when the last row with them is wider than the room
 	# beside Pulse (LONG WORDS fits the bare row only: "Podpowiedź" with its
 	# keycap at font scale 2.0 on 390x664).
@@ -1745,7 +1863,9 @@ func _layout_portrait(notify: bool = true) -> void:
 		_skip_bare = bare
 		if _mode == MODE_REPLAY:
 			Keycap.set_button_key(pulse_button, "" if bare else KeyBindings.display_label(KEY_SPACE), PULSE_CAP)
-	var panel_rest: float = box_h + float(chosen[&"edit_h"]) + float(chosen[&"last_h"])
+	var panel_rest: float = rest_for.call(chosen)
+	var edit_w: float = line_width(edit, gap)
+	_set_tray_line(wide and tray_line_fits(operator_tray.get_combined_minimum_size().x, edit_w, inner, float(TRAY_LINE_GAP)), edit_w)
 	var panel_one: float = panel_rest + status_one
 	var panel_two: float = panel_rest + status_two
 	# Pulse at the right end (the left end right to left).
@@ -1878,6 +1998,68 @@ func _layout_panel() -> void:
 	_panel.offset_top = edge
 	_panel.offset_bottom = -edge
 	_fit_pulse_row(width)
+	_fit_tall_rail()
+
+
+## TALL RAIL (spec 15.16, amendment 2026-11-22): on a tall sideways screen
+## (UiStyle.is_tall_landscape()) the rail is as tall as its parts, with no
+## hollow band between the status line and the tray: the info block is as
+## tall as its content (the tallest it has been on this level, so nothing
+## under it moves back up), the compact status line keeps room for its two
+## lines, and the rail is centred on the window's height like the board.
+## When that does not fit (a large font scale) the rail is full height and
+## the info block scrolls, as on 16:9 screens. Elsewhere nothing changes.
+func _fit_tall_rail() -> void:
+	_rail_fit_queued = false
+	if _portrait or _panel == null:
+		return
+	var tall: bool = UiStyle.is_tall_landscape(size)
+	if not tall:
+		if _rail_snug:
+			_rail_snug = false
+			_info_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			_info_scroll.custom_minimum_size.y = 0.0
+			_status_label.custom_minimum_size.y = _status_min_h()
+		return
+	var edge: float = edge_for(size)
+	if _compact:
+		var line: float = UiStyle.font_for(&"caption").get_height(UiStyle.type_px(&"caption"))
+		var two: float = ceilf(line * 2.0 + float(_status_label.get_theme_constant(&"line_spacing")))
+		if not is_equal_approx(_status_label.custom_minimum_size.y, two):
+			_status_label.custom_minimum_size.y = two
+	_rail_info_h = maxf(_rail_info_h, ceilf(_info.get_combined_minimum_size().y))
+	_info_scroll.size_flags_vertical = Control.SIZE_FILL
+	if not is_equal_approx(_info_scroll.custom_minimum_size.y, _rail_info_h):
+		_info_scroll.custom_minimum_size.y = _rail_info_h
+	var need: float = ceilf(_panel.get_combined_minimum_size().y)
+	var room: float = size.y - edge * 2.0
+	if need > room + 0.5:
+		_rail_snug = false
+		_info_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		_info_scroll.custom_minimum_size.y = 0.0
+		_panel.anchor_bottom = 1.0
+		_panel.offset_top = edge
+		_panel.offset_bottom = -edge
+		return
+	_rail_snug = true
+	var top: float = floorf((size.y - need) * 0.5)
+	_panel.anchor_bottom = 0.0
+	_panel.offset_top = top
+	_panel.offset_bottom = top + need
+
+
+## TALL RAIL: fits the rail again once its parts changed size (deferred).
+func _queue_tall_rail() -> void:
+	if _rail_fit_queued or _portrait or not UiStyle.is_tall_landscape(size):
+		return
+	_rail_fit_queued = true
+	_fit_tall_rail.call_deferred()
+
+
+## The status line's least height as _apply_compact() sets it.
+func _status_min_h() -> float:
+	var line: float = UiStyle.font_for(&"caption").get_height(UiStyle.type_px(&"caption"))
+	return ceilf(line) if _compact else ceilf(line * 2.0 + 2.0)
 
 
 ## Compact: the timer and the Pulse button share one row, and the tray uses

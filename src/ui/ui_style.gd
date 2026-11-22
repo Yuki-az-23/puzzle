@@ -369,13 +369,23 @@ const COMPACT_EDGE: float = 4.0
 ## to landscape when its width is at least its height, and in between it
 ## keeps the form it has (is_portrait()). The portrait base is the window's
 ## own size in points while it is 360-600 wide and at least 560 high
-## (PORTRAIT_MIN, PORTRAIT_MAX_WIDTH); smaller windows are scaled down,
-## wider ones scaled up from a 600-wide base. PORTRAIT_MIN_CELL is the
-## smallest board cell upright.
+## (PORTRAIT_MIN, PORTRAIT_MAX_WIDTH); smaller windows are scaled down.
+## Wider ones (tablets, amendment 2026-11-22, "board first") are laid out
+## at their own width at a scale of clamp(width / 600, 1, PORTRAIT_TABLET_SCALE)
+## (portrait_scale()), so up to 690 points they keep the 600-wide phone base
+## and above that the base grows past 600 while controls are drawn at most
+## 1.15 times their size. PORTRAIT_MIN_CELL is the smallest board cell upright.
 const PORTRAIT_ENTER_RATIO: float = 1.15
 const PORTRAIT_MIN: Vector2 = Vector2(360, 560)
 const PORTRAIT_MAX_WIDTH: float = 600.0
+const PORTRAIT_TABLET_SCALE: float = 1.15
 const PORTRAIT_MIN_CELL: float = 24.0
+## Sideways windows whose height is at least TALL_LANDSCAPE_RATIO times their
+## width (4:3, 16:10; not 16:9 or 1024x600) are "tall" (is_tall_landscape(),
+## spec 15.16 amendment 2026-11-22): their base has the window's own shape,
+## the board keeps the room for its lost-particle marks beside it, and the
+## HUD rail is as tall as its parts.
+const TALL_LANDSCAPE_RATIO: float = 0.6
 ## Narrowest compact rail: the four rail buttons fit one row, Rotate, Remove
 ## and the mistakes toggle fit the edit row, and the compact timer fits
 ## beside the Skip key; a 12 x 12 grid keeps 44 px cells beside it at
@@ -714,15 +724,22 @@ static func text_px(base: int) -> int:
 ## devicePixelRatio on the web, 1 elsewhere). The window is measured in
 ## points / CSS px. Landscape: the window itself at scale 1 between 960x540
 ## and 1280x720 (keeping the 16:9 base), 1280x720 above that (scaled up),
-## and 960x540 below it (scaled down). `portrait` (spec 15.25): the window
+## and 960x540 below it (scaled down). A tall sideways window
+## (is_tall_landscape(), spec 15.16 amendment 2026-11-22) keeps its own shape:
+## at scale 1 while it is 960-1280 points wide, 1280 wide above that and 960
+## wide below it (what the window's "expand" aspect gave before, now stated).
+## `portrait` (spec 15.25): the window
 ## itself at scale 1 while it is 360-600 points wide and at least 560 high;
 ## narrower or shorter, scaled down uniformly to at least 360x560 (the
-## window's aspect kept); wider than 600, scaled up from a 600-wide base.
-## Pure.
+## window's aspect kept); wider than 600, at its own width at the scale
+## portrait_scale() (at most PORTRAIT_TABLET_SCALE). Pure.
 static func content_base_size(window_px: Vector2, screen_scale: float = 1.0, portrait: bool = false) -> Vector2i:
 	var points: Vector2 = window_px / maxf(1.0, screen_scale)
 	if portrait:
 		return _portrait_base(points)
+	if is_tall_landscape(points):
+		var k: float = clampf(points.x / BASE_WIDTH, COMPACT_MIN_WIDTH / BASE_WIDTH, 1.0) * BASE_WIDTH / points.x
+		return Vector2i(roundi(points.x * k), roundi(points.y * k))
 	var fit: float = minf(points.x / BASE_WIDTH, points.y / BASE_HEIGHT)
 	var s: float = clampf(fit, COMPACT_MIN_HEIGHT / BASE_HEIGHT, 1.0)
 	return Vector2i(roundi(BASE_WIDTH * s), roundi(BASE_HEIGHT * s))
@@ -734,11 +751,23 @@ static func _portrait_base(points: Vector2) -> Vector2i:
 	var h: float = maxf(1.0, points.y)
 	# Logical px per point: 1 inside the range; below the floor the window
 	# is drawn smaller (k > 1), above 600 wide larger (k < 1).
-	var k: float = 1.0
-	if w > PORTRAIT_MAX_WIDTH:
-		k = PORTRAIT_MAX_WIDTH / w
+	var k: float = 1.0 / portrait_scale(w)
 	k = maxf(k, maxf(PORTRAIT_MIN.x / w, PORTRAIT_MIN.y / h))
 	return Vector2i(roundi(w * k), roundi(h * k))
+
+
+## The drawing scale of an upright window `width` points wide (spec 15.25,
+## amendment 2026-11-22): 1 up to 600, width / 600 up to 690, then
+## PORTRAIT_TABLET_SCALE. Pure.
+static func portrait_scale(width: float) -> float:
+	return clampf(width / PORTRAIT_MAX_WIDTH, 1.0, PORTRAIT_TABLET_SCALE)
+
+
+## True when a sideways window or view of `view` is taller than
+## TALL_LANDSCAPE_RATIO (see the constant). The caller knows the form; an
+## upright view is never asked. Pure.
+static func is_tall_landscape(view: Vector2) -> bool:
+	return view.x > 0.0 and view.y >= view.x * TALL_LANDSCAPE_RATIO
 
 
 ## True when a window of `view` points is in the portrait form, given the

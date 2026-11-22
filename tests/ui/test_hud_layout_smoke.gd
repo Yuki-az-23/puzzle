@@ -160,6 +160,18 @@ const STRIP_FALLBACKS: PackedStringArray = [
 const STRIP_LANGUAGES: Array[StringName] = [&"en", &"rm", &"ru", &"he"]
 ## Portrait levels measured again with the mistakes toggle shown.
 const PORTRAIT_MISTAKE_LEVELS: Array[int] = [1, 13, 23, 25]
+## Upright tablets (spec 15.25 amendment 2026-11-22): the layout bases of
+## 768x1024, 820x1180, 834x1194, 1024x1366 and the edges 601x900 and
+## 700x1000 (UiStyle.content_base_size()).
+const TABLET_FRAMES: Array[Vector2] = [Vector2(668.0, 890.0), Vector2(713.0, 1026.0), Vector2(725.0, 1038.0),
+	Vector2(890.0, 1188.0), Vector2(600.0, 899.0), Vector2(609.0, 870.0)]
+## Tall sideways screens (spec 15.16 amendment 2026-11-22): the bases of
+## 1024x768, 1180x820, 1194x834 and 1366x1024.
+const TALL_FRAMES: Array[Vector2] = [Vector2(1024.0, 768.0), Vector2(1180.0, 820.0), Vector2(1194.0, 834.0), Vector2(1280.0, 960.0)]
+const TABLET_LEVELS: Array[int] = [1, 7, 13, 21, 25]
+## The room, in cells, a tablet keeps beside the grid (GameBoard.LOST_MARK_REACH
+## less half a pixel's rounding: the grid's origin is floored).
+const TABLET_CLEARANCE: float = 0.44
 ## Controls that must always be on screen without scrolling at 1280x720.
 const ESSENTIAL: Array[String] = [
 	"LevelLabel", "ScoreDisplay", "WaveIndicator", "WavePreview", "ZoneProgress", "Status",
@@ -295,6 +307,13 @@ func _run() -> void:
 		for n: int in PORTRAIT_MISTAKE_LEVELS:
 			await _test_portrait_level(n, frame, &"en", true)
 	await _test_portrait_large_font(25)
+	# Tablets (amendments 2026-11-22): upright and tall sideways.
+	for frame: Vector2 in TABLET_FRAMES:
+		for n: int in TABLET_LEVELS:
+			await _test_tablet_level(n, frame)
+	for frame: Vector2 in TALL_FRAMES:
+		for n: int in TABLET_LEVELS:
+			await _test_tall_level(n, frame)
 	# The info strip shows all of itself unless the board's cell floor stops it.
 	await _test_portrait_strip()
 	# Overlays upright: every tutorial step, the dialog and the HUD language
@@ -1060,6 +1079,99 @@ func _test_portrait_level(n: int, frame: Vector2, language: StringName = &"en", 
 	await _free_portrait_board(board)
 	if language != &"en":
 		_settings.call("set_language", I18n.ENGLISH)
+
+
+## An upright tablet (spec 15.25 amendment 2026-11-22): every portrait rule
+## (_check_portrait()); wider than UiStyle.PORTRAIT_MAX_WIDTH, the grid keeps
+## TABLET_CLEARANCE cells free beside it, its cell is at least what the
+## 600 px phone width gives, and the tray and the edit row share TrayLine
+## where they fit; at 600 (a phone width) there is no TrayLine.
+func _test_tablet_level(n: int, frame: Vector2) -> void:
+	var at: String = "%dx%d" % [roundi(frame.x), roundi(frame.y)]
+	_section("level %d upright tablet %s" % [n, at])
+	var board: Control = await _make_portrait_board(n, frame)
+	var level: LevelData = board.get("level") as LevelData
+	var hud: Control = _any_hud(board)
+	if level == null or hud == null:
+		_check(false, "level %d tablet %s: board and HUD exist" % [n, at])
+		await _free_portrait_board(board)
+		return
+	var label: String = "level %d tablet %s" % [n, at]
+	_check(bool(hud.call("is_portrait")), "%s: the HUD uses its portrait form" % label)
+	_check_tablet(board, label, n, frame)
+	board.call("play_solution_step")
+	await _frames(1)
+	board.call("start_pulse")
+	await _frames(4)
+	_check_tablet(board, label + " replay", n, frame)
+	board.call("skip_replay")
+	await _frames(2)
+	_check_no_errors("on level %d tablet %s" % [n, at])
+	await _free_portrait_board(board)
+
+
+func _check_tablet(board: Control, label: String, n: int, frame: Vector2) -> void:
+	_check_portrait(board, label, n, frame, false)
+	var hud: Control = _any_hud(board)
+	var level: LevelData = board.get("level") as LevelData
+	var first: Rect2 = board.call("get_cell_rect", Vector2i.ZERO)
+	var last: Rect2 = board.call("get_cell_rect", level.grid_size - Vector2i.ONE)
+	var cell: float = first.size.x
+	var line: Control = hud.find_child("TrayLine", true, false) as Control
+	var tray: Control = hud.get("operator_tray") as Control
+	if frame.x <= UiStyle.PORTRAIT_MAX_WIDTH + 0.5:
+		_check(line == null or not line.visible, "%s: a phone width has no TrayLine" % label)
+		return
+	var room: float = minf(first.position.x, frame.x - last.end.x)
+	_check(room >= cell * TABLET_CLEARANCE, "%s: the grid keeps %.0f px beside it (cell %.0f, at least %.2f cell)" % [label, room, cell, TABLET_CLEARANCE])
+	var fit: float = floorf(minf((frame.x - UiStyle.COMPACT_BOARD_MARGIN * 2.0) / float(level.grid_size.x), 104.0))
+	_check(cell >= minf(fit, 104.0) * 0.8, "%s: the cell (%.0f) uses the width (%.0f)" % [label, cell, fit])
+	_check(line != null and line.visible and tray.get_parent() == line,
+		"%s: the tray and the edit row share one line" % label)
+
+
+## A tall sideways screen (spec 15.16 amendment 2026-11-22): the landscape
+## fit checks with no scrolling (_check_fits(), _check_rail()); the grid is
+## centred left of the rail and keeps TABLET_CLEARANCE cells from the window
+## and the rail; the rail has no hollow band (the tray follows the status
+## line within two gaps) and lies inside the window.
+func _test_tall_level(n: int, frame: Vector2) -> void:
+	var at: String = "%dx%d" % [roundi(frame.x), roundi(frame.y)]
+	_section("level %d tall sideways %s" % [n, at])
+	var board: Control = await _make_board(n, frame)
+	var level: LevelData = board.get("level") as LevelData
+	var label: String = "level %d tall %s" % [n, at]
+	_check_tall(board, label, frame, level)
+	board.call("play_solution_step")
+	await _frames(1)
+	board.call("start_pulse")
+	await _frames(4)
+	_check_tall(board, label + " replay", frame, level)
+	board.call("skip_replay")
+	await _frames(2)
+	_check_no_errors("on level %d tall %s" % [n, at])
+	await _free_board(board)
+
+
+func _check_tall(board: Control, label: String, frame: Vector2, level: LevelData) -> void:
+	var hud: Control = _hud(board)
+	_check_fits(board, label, frame.y, level)
+	var panel: Rect2 = _part(hud, "Panel").get_global_rect()
+	_check(panel.position.x >= 0.0 and panel.end.x <= frame.x + 0.5 and panel.position.y >= -0.5 and panel.end.y <= frame.y + 0.5,
+		"%s: the rail %s lies inside the window" % [label, str(panel)])
+	var first: Rect2 = board.call("get_cell_rect", Vector2i.ZERO)
+	var last: Rect2 = board.call("get_cell_rect", level.grid_size - Vector2i.ONE)
+	var cell: float = first.size.x
+	var left: float = first.position.x
+	var right: float = panel.position.x - last.end.x
+	_check(minf(left, right) >= cell * TABLET_CLEARANCE and first.position.y >= cell * TABLET_CLEARANCE
+		and frame.y - last.end.y >= cell * TABLET_CLEARANCE,
+		"%s: the grid %s..%s keeps %.2f cell (%.0f px) from the window and the rail %s" % [label, str(first.position), str(last.end), TABLET_CLEARANCE, cell * TABLET_CLEARANCE, str(panel)])
+	_check(absf(left - right) <= 1.5, "%s: the grid is centred left of the rail (%.0f / %.0f)" % [label, left, right])
+	var status: Rect2 = _part(hud, "Status").get_global_rect()
+	var tray: Rect2 = _part(hud, "OperatorTray").get_global_rect()
+	_check(tray.position.y - status.end.y <= float(UiStyle.SPACE_6) + 0.5,
+		"%s: no hollow band in the rail (status ends %.0f, tray starts %.0f)" % [label, status.end.y, tray.position.y])
 
 
 ## The mistakes toggle in portrait: shown, at least 44 x 44, inside the

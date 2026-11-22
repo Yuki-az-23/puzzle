@@ -485,9 +485,50 @@ func test_portrait_base_size() -> void:
 	assert_eq(short.y, 560, "a short window is scaled to 560 high")
 	assert_true(short.x >= 360, "and at least 360 wide (%d)" % short.x)
 	assert_eq(short.x, roundi(390.0 * 560.0 / 500.0), "with the window's aspect")
-	assert_eq(UiStyle.content_base_size(Vector2(768, 1024), 1.0, true), Vector2i(600, 800), "a tablet upright is scaled from 600 wide")
 	assert_eq(UiStyle.content_base_size(Vector2(360, 560), 1.0, true), Vector2i(360, 560), "the floor at scale 1")
 	assert_eq(UiStyle.content_base_size(Vector2(600, 1000), 1.0, true), Vector2i(600, 1000), "600 wide at scale 1")
+
+
+## Spec 15.25, amendment 2026-11-22: an upright window wider than 600
+## points is laid out at its own width at a scale of at most
+## PORTRAIT_TABLET_SCALE (1.15): scale = clamp(width / 600, 1, 1.15).
+func test_portrait_tablet_base_size() -> void:
+	assert_eq(UiStyle.portrait_scale(600.0), 1.0, "600 wide: scale 1")
+	assert_eq(UiStyle.portrait_scale(390.0), 1.0, "a phone: scale 1")
+	assert_near(UiStyle.portrait_scale(660.0), 1.1, "660 wide: 660 / 600")
+	assert_eq(UiStyle.portrait_scale(768.0), UiStyle.PORTRAIT_TABLET_SCALE, "768 wide: the cap")
+	assert_eq(UiStyle.portrait_scale(1024.0), UiStyle.PORTRAIT_TABLET_SCALE, "1024 wide: the cap")
+	assert_eq(UiStyle.content_base_size(Vector2(768, 1024), 1.0, true), Vector2i(668, 890), "768x1024 at 1.15")
+	assert_eq(UiStyle.content_base_size(Vector2(820, 1180), 1.0, true), Vector2i(713, 1026), "820x1180 at 1.15")
+	assert_eq(UiStyle.content_base_size(Vector2(834, 1194), 1.0, true), Vector2i(725, 1038), "834x1194 at 1.15")
+	assert_eq(UiStyle.content_base_size(Vector2(1024, 1366), 1.0, true), Vector2i(890, 1188), "1024x1366 at 1.15")
+	assert_eq(UiStyle.content_base_size(Vector2(1536, 2048), 2.0, true), Vector2i(668, 890), "measured in points")
+	assert_eq(UiStyle.content_base_size(Vector2(601, 900), 1.0, true), Vector2i(600, 899), "601 wide is the phone layout, barely scaled")
+	assert_eq(UiStyle.content_base_size(Vector2(690, 1000), 1.0, true), Vector2i(600, 870), "690 wide: the last 600-wide base")
+	assert_eq(UiStyle.content_base_size(Vector2(700, 1000), 1.0, true), Vector2i(609, 870), "700 wide: wider than 600")
+	# Phones keep their bases (spec 15.25 as before).
+	for phone: Vector2 in [Vector2(390, 664), Vector2(402, 679), Vector2(360, 560), Vector2(430, 740), Vector2(600, 1000)]:
+		assert_eq(UiStyle.content_base_size(phone, 1.0, true), Vector2i(phone), "%s keeps its own size" % str(phone))
+
+
+## Spec 15.16, amendment 2026-11-22: a sideways window taller than
+## TALL_LANDSCAPE_RATIO (4:3, 16:10) is laid out at its real shape; 16:9 and
+## wider keep the 16:9 base.
+func test_tall_landscape_base_size() -> void:
+	assert_true(UiStyle.is_tall_landscape(Vector2(1024, 768)), "4:3 is tall")
+	assert_true(UiStyle.is_tall_landscape(Vector2(1280, 800)), "16:10 is tall")
+	assert_true(UiStyle.is_tall_landscape(Vector2(1180, 820)), "an 11-inch iPad sideways is tall")
+	assert_false(UiStyle.is_tall_landscape(Vector2(1280, 720)), "16:9 is not")
+	assert_false(UiStyle.is_tall_landscape(Vector2(960, 540)), "960x540 is not")
+	assert_false(UiStyle.is_tall_landscape(Vector2(1024, 600)), "1024x600 is not")
+	assert_false(UiStyle.is_tall_landscape(Vector2(844, 390)), "a phone sideways is not")
+	assert_true(UiStyle.is_tall_landscape(Vector2(1000, 1000)), "a square window kept sideways (is_portrait()'s hysteresis) is tall")
+	assert_eq(UiStyle.content_base_size(Vector2(1024, 768), 1.0, false), Vector2i(1024, 768), "1024x768 at scale 1")
+	assert_eq(UiStyle.content_base_size(Vector2(1180, 820), 1.0, false), Vector2i(1180, 820), "1180x820 at scale 1")
+	assert_eq(UiStyle.content_base_size(Vector2(1194, 834), 1.0, false), Vector2i(1194, 834), "1194x834 at scale 1")
+	assert_eq(UiStyle.content_base_size(Vector2(1366, 1024), 1.0, false), Vector2i(1280, 960), "1366x1024: 1280 wide, its own shape")
+	assert_eq(UiStyle.content_base_size(Vector2(2732, 2048), 2.0, false), Vector2i(1280, 960), "measured in points")
+	assert_eq(UiStyle.content_base_size(Vector2(800, 600), 1.0, false), Vector2i(960, 720), "smaller: 960 wide, its own shape")
 
 
 func test_landscape_base_unchanged() -> void:
