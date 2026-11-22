@@ -311,9 +311,17 @@ func _run() -> void:
 	for frame: Vector2 in TABLET_FRAMES:
 		for n: int in TABLET_LEVELS:
 			await _test_tablet_level(n, frame)
+	# The mistakes toggle keeps TrayLine on the narrowest tablet; Hebrew
+	# mirrors the whole panel there.
+	for n: int in PORTRAIT_MISTAKE_LEVELS:
+		await _test_tablet_level(n, TABLET_FRAMES[0], &"en", true)
+	for n: int in [10, 25]:
+		await _test_tablet_level(n, TABLET_FRAMES[0], &"he")
 	for frame: Vector2 in TALL_FRAMES:
 		for n: int in TABLET_LEVELS:
 			await _test_tall_level(n, frame)
+	for scale: float in [1.0, 2.0]:
+		await _test_tall_to_wide(scale)
 	# The info strip shows all of itself unless the board's cell floor stops it.
 	await _test_portrait_strip()
 	# Overlays upright: every tutorial step, the dialog and the HUD language
@@ -1084,34 +1092,49 @@ func _test_portrait_level(n: int, frame: Vector2, language: StringName = &"en", 
 ## An upright tablet (spec 15.25 amendment 2026-11-22): every portrait rule
 ## (_check_portrait()); wider than UiStyle.PORTRAIT_MAX_WIDTH, the grid keeps
 ## TABLET_CLEARANCE cells free beside it, its cell is at least what the
-## 600 px phone width gives, and the tray and the edit row share TrayLine
-## where they fit; at 600 (a phone width) there is no TrayLine.
-func _test_tablet_level(n: int, frame: Vector2) -> void:
+## 600 px phone width gives, the tray and the edit row share TrayLine
+## where they fit (also with the mistakes toggle shown), mirrored right to
+## left with the rest of the panel, and Pulse is at most
+## TABLET_PULSE_MAX wide; at 600 (a phone width) there is no TrayLine.
+func _test_tablet_level(n: int, frame: Vector2, language: StringName = &"en", mistakes: bool = false) -> void:
 	var at: String = "%dx%d" % [roundi(frame.x), roundi(frame.y)]
-	_section("level %d upright tablet %s" % [n, at])
+	var rtl: bool = language == &"he"
+	if language != &"en":
+		_settings.call("set_language", language)
+	_section("level %d upright tablet %s %s%s" % [n, at, language, " mistakes" if mistakes else ""])
 	var board: Control = await _make_portrait_board(n, frame)
 	var level: LevelData = board.get("level") as LevelData
 	var hud: Control = _any_hud(board)
 	if level == null or hud == null:
 		_check(false, "level %d tablet %s: board and HUD exist" % [n, at])
 		await _free_portrait_board(board)
+		if language != &"en":
+			_settings.call("set_language", I18n.ENGLISH)
 		return
-	var label: String = "level %d tablet %s" % [n, at]
+	var label: String = "level %d tablet %s%s%s" % [n, at, " he" if rtl else "", " mistakes" if mistakes else ""]
+	if mistakes:
+		hud.call("set_mistakes_available", true, true)
+		await _frames(4)
 	_check(bool(hud.call("is_portrait")), "%s: the HUD uses its portrait form" % label)
-	_check_tablet(board, label, n, frame)
+	_check_tablet(board, label, n, frame, rtl)
+	if mistakes:
+		var cell: float = (board.call("get_cell_rect", Vector2i.ZERO) as Rect2).size.x
+		await _check_portrait_mistakes(board, label, cell)
 	board.call("play_solution_step")
 	await _frames(1)
 	board.call("start_pulse")
 	await _frames(4)
-	_check_tablet(board, label + " replay", n, frame)
+	_check_tablet(board, label + " replay", n, frame, rtl)
 	board.call("skip_replay")
 	await _frames(2)
 	_check_no_errors("on level %d tablet %s" % [n, at])
 	await _free_portrait_board(board)
+	if language != &"en":
+		_settings.call("set_language", I18n.ENGLISH)
 
 
-func _check_tablet(board: Control, label: String, n: int, frame: Vector2) -> void:
-	_check_portrait(board, label, n, frame, false)
+func _check_tablet(board: Control, label: String, n: int, frame: Vector2, rtl: bool = false) -> void:
+	_check_portrait(board, label, n, frame, rtl)
 	var hud: Control = _any_hud(board)
 	var level: LevelData = board.get("level") as LevelData
 	var first: Rect2 = board.call("get_cell_rect", Vector2i.ZERO)
@@ -1122,12 +1145,43 @@ func _check_tablet(board: Control, label: String, n: int, frame: Vector2) -> voi
 	if frame.x <= UiStyle.PORTRAIT_MAX_WIDTH + 0.5:
 		_check(line == null or not line.visible, "%s: a phone width has no TrayLine" % label)
 		return
-	var room: float = minf(first.position.x, frame.x - last.end.x)
+	# The board's own rect is the window (right to left it may sit elsewhere
+	# in the root viewport).
+	var window: Rect2 = board.get_global_rect()
+	var room: float = minf(first.position.x - window.position.x, window.end.x - last.end.x)
 	_check(room >= cell * TABLET_CLEARANCE, "%s: the grid keeps %.0f px beside it (cell %.0f, at least %.2f cell)" % [label, room, cell, TABLET_CLEARANCE])
 	var fit: float = floorf(minf((frame.x - UiStyle.COMPACT_BOARD_MARGIN * 2.0) / float(level.grid_size.x), 104.0))
 	_check(cell >= minf(fit, 104.0) * 0.8, "%s: the cell (%.0f) uses the width (%.0f)" % [label, cell, fit])
 	_check(line != null and line.visible and tray.get_parent() == line,
 		"%s: the tray and the edit row share one line" % label)
+	var pulse: Rect2 = _part(hud, "PulseButton").get_global_rect()
+	var widest: float = maxf(float(hud.get("TABLET_PULSE_MAX")), maxf(float(hud.get("_pulse_planning_width")), float(hud.get("_skip_bare_width"))))
+	_check(pulse.size.x <= ceilf(widest) + 1.0, "%s: Pulse is %.0f wide, at most %.0f" % [label, pulse.size.x, widest])
+	if line != null and line.visible:
+		var tray_rect: Rect2 = tray.get_global_rect()
+		var edit_rect: Rect2 = _part(hud, "EditRow").get_global_rect()
+		var mirrored: bool = tray_rect.position.x > edit_rect.position.x
+		_check(mirrored == rtl, "%s: the tray is %s the edit row (tray x %.0f, edit x %.0f)" % [label, "right of" if rtl else "left of", tray_rect.position.x, edit_rect.position.x])
+
+
+## TALL RAIL: a tall sideways window (at font scale 2.0 its rail falls back
+## to full height) resized to a 16:9 compact one gets the 16:9 status line
+## back, one line high, as if it had opened there.
+func _test_tall_to_wide(scale: float) -> void:
+	_settings.call("set_font_scale", scale)
+	_section("tall to 16:9 at font scale %.1f" % scale)
+	var board: Control = await _make_board(25, Vector2(1024.0, 768.0))
+	var hud: Control = _any_hud(board)
+	var status: Control = _part(hud, "Status")
+	var tall_min: float = status.custom_minimum_size.y
+	(board.get_parent() as Control).size = Vector2(1024.0, 576.0)
+	await _frames(4)
+	var want: float = float(hud.call("_status_min_h"))
+	_check(is_equal_approx(status.custom_minimum_size.y, want),
+		"tall to 16:9 at %.1f: the status line's least height is %.0f again (was %.0f tall, now %.0f; snug %s)" % [scale, want, tall_min, status.custom_minimum_size.y, str(hud.get("_rail_snug"))])
+	_check_no_errors("on tall to 16:9 at %.1f" % scale)
+	await _free_board(board)
+	_settings.call("set_font_scale", 1.0)
 
 
 ## A tall sideways screen (spec 15.16 amendment 2026-11-22): the landscape

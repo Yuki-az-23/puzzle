@@ -186,7 +186,12 @@ extends Control
 ##   tray_line_fits()) when they fit, and moves the rewind buttons to the
 ##   last row before Settings when that alone lets them fit and the last
 ##   row still fits beside Pulse (_portrait_rows()). The last row keeps
-##   Pulse at the bottom right. The board's cell may grow past 104 px with
+##   Pulse at the bottom right, at most TABLET_PULSE_MAX points wide (or
+##   its label's width when that is wider); the room left goes between the
+##   last row's buttons and Pulse. TrayLine follows the locale: right to
+##   left the tray is on the right and the edit row on the left, as Pulse
+##   is. The mistakes toggle goes to the strip's top line when that makes
+##   the panel shorter, TrayLine counted (_portrait_rest()). The board's cell may grow past 104 px with
 ##   the width and keeps room for its edge marks (GameBoard.board_cell_for(),
 ##   max_cell_for()). A phone (600 points or narrower) is laid out exactly
 ##   as before: no TrayLine, the same rows.
@@ -350,6 +355,10 @@ const PORTRAIT_PAD_V: float = 4.0
 ## Upright tablets (TABLET PANEL in PORTRAIT): the gap between the tray and
 ## the edit row when they share a line.
 const TRAY_LINE_GAP: int = 12
+## Upright tablets (TABLET PANEL in PORTRAIT): Pulse's widest width in
+## points (253 px at 1024x1366), so the largest tablet keeps a Pulse of a
+## comfortable size; a longer label keeps its own width.
+const TABLET_PULSE_MAX: float = 220.0
 ## Portrait: the least share of the control panel's width the status line
 ## keeps beside the wave timer; with less the timer goes under it.
 const STATUS_MIN_SHARE: float = 0.4
@@ -1596,10 +1605,16 @@ func _portrait_rows(inner: float, gap: float, pulse_w: float, caps: bool, with_m
 	return result
 
 
-## The edit and last rows' height of the better of two _portrait_rows()
-## results (with and without the keycaps).
-static func _rows_height(caps: Dictionary, bare: Dictionary) -> float:
-	return minf(float(caps[&"edit_h"]) + float(caps[&"last_h"]), float(bare[&"edit_h"]) + float(bare[&"last_h"]))
+## The control panel's height without its status row for the rows `rows`
+## (a _portrait_rows() result): the tray, the edit row and the last row,
+## one under the other, or on an upright tablet the tray and the edit row
+## side by side when they fit (TABLET PANEL in PORTRAIT).
+func _portrait_rest(rows: Dictionary, inner: float, gap: float, tray_h: float) -> float:
+	var box_y: float = _panel.get_theme_stylebox(&"panel").get_minimum_size().y
+	if size.x > UiStyle.PORTRAIT_MAX_WIDTH + 0.5 \
+			and tray_line_fits(operator_tray.get_combined_minimum_size().x, line_width(rows[&"edit"], gap), inner, float(TRAY_LINE_GAP)):
+		return box_y + gap * 2.0 + maxf(tray_h, float(rows[&"edit_h"])) + float(rows[&"last_h"])
+	return box_y + tray_h + gap * 3.0 + float(rows[&"edit_h"]) + float(rows[&"last_h"])
 
 
 ## TABLET PANEL (pure): whether the tray (`tray_w` wide) and the edit row
@@ -1627,8 +1642,9 @@ func _set_tray_line(on: bool, edit_w: float) -> void:
 			_tray_line = HBoxContainer.new()
 			_tray_line.name = "TrayLine"
 			_tray_line.add_theme_constant_override(&"separation", TRAY_LINE_GAP)
-			# The operators first, as in the column.
-			_tray_line.layout_direction = Control.LAYOUT_DIRECTION_LTR
+			# The operators first in reading order: on the left, on the
+			# right in right to left (the tray pins its own keys' order).
+			_tray_line.layout_direction = Control.LAYOUT_DIRECTION_APPLICATION_LOCALE
 			_column.add_child(_tray_line)
 		_column.move_child(_tray_line, _status_row.get_index() + 1)
 		_tray_line.visible = true
@@ -1787,7 +1803,8 @@ func _layout_portrait(notify: bool = true) -> void:
 		var strip_inner: float = view.x - edge * 2.0 - box_margins(strip_box).x
 		var title_room: float = strip_inner - language_picker.get_combined_minimum_size().x \
 			- mistakes_button.get_combined_minimum_size().x - float(ROW_GAP) * 2.0
-		in_strip = _rows_height(out_caps, out_bare) < _rows_height(with_caps, no_caps) - 0.5 \
+		in_strip = minf(_portrait_rest(out_caps, inner, gap, tray_h), _portrait_rest(out_bare, inner, gap, tray_h)) \
+			< minf(_portrait_rest(with_caps, inner, gap, tray_h), _portrait_rest(no_caps, inner, gap, tray_h)) - 0.5 \
 			and title_room >= strip_inner * STATUS_MIN_SHARE
 		if in_strip:
 			with_caps = out_caps
@@ -1811,7 +1828,6 @@ func _layout_portrait(notify: bool = true) -> void:
 	# Two lines are two line heights and the label's line spacing.
 	var line_two: float = line * 2.0 + float(_status_label.get_theme_constant(&"line_spacing"))
 	var status_two: float = line_two + gap + timer.y if stacked_two else maxf(line_two, timer.y)
-	var box_h: float = panel_box.get_minimum_size().y + tray_h + gap * 3.0
 	# The strip's plan (STRIP PLAN in PORTRAIT): its first line, then the
 	# lines the StripFlow makes of the parts at their own widths.
 	var plan: Dictionary = _plan_strip(view.x - edge * 2.0 - box_margins(strip_box).x, strip_box)
@@ -1831,10 +1847,7 @@ func _layout_portrait(notify: bool = true) -> void:
 	# An upright tablet (TABLET PANEL in PORTRAIT): the tray and the edit
 	# row share a line where they fit.
 	var wide: bool = view.x > UiStyle.PORTRAIT_MAX_WIDTH + 0.5
-	var rest_for: Callable = func(rows: Dictionary) -> float:
-		if wide and tray_line_fits(operator_tray.get_combined_minimum_size().x, line_width(rows[&"edit"], gap), inner, float(TRAY_LINE_GAP)):
-			return panel_box.get_minimum_size().y + gap * 2.0 + maxf(tray_h, float(rows[&"edit_h"])) + float(rows[&"last_h"])
-		return box_h + float(rows[&"edit_h"]) + float(rows[&"last_h"])
+	var rest_for: Callable = _portrait_rest.bind(inner, gap, tray_h)
 	var caps_rest: float = rest_for.call(with_caps)
 	var bare_rest: float = rest_for.call(no_caps)
 	# The keycaps also go when the last row with them is wider than the room
@@ -1857,6 +1870,13 @@ func _layout_portrait(notify: bool = true) -> void:
 		_place(last[index], _button_row, index)
 	var buttons_w: float = chosen[&"buttons_w"]
 	_button_row.custom_minimum_size = Vector2(buttons_w, 0.0)
+	# TABLET PANEL: Pulse at most TABLET_PULSE_MAX wide (its label's width
+	# when wider); the last row's buttons keep the room left, at its start.
+	var pulse_cap: float = ceilf(maxf(pulse_w, TABLET_PULSE_MAX))
+	var capped: bool = wide and inner - buttons_w - gap > pulse_cap + 0.5
+	_pulse_line.size_flags_horizontal = Control.SIZE_FILL if capped else Control.SIZE_EXPAND_FILL
+	_pulse_line.custom_minimum_size.x = pulse_cap if capped else 0.0
+	_button_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL if capped else Control.SIZE_FILL
 	var room: float = inner - buttons_w - gap
 	var bare: bool = _skip_full_width > room + 0.5
 	if bare != _skip_bare:
@@ -2019,6 +2039,8 @@ func _fit_tall_rail() -> void:
 			_rail_snug = false
 			_info_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 			_info_scroll.custom_minimum_size.y = 0.0
+		# Also after the fallback below, which keeps the two-line minimum.
+		if not is_equal_approx(_status_label.custom_minimum_size.y, _status_min_h()):
 			_status_label.custom_minimum_size.y = _status_min_h()
 		return
 	var edge: float = edge_for(size)
