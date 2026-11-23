@@ -115,9 +115,10 @@ extends SceneTree
 ## level's start, and the layout rules of the size hold (_check_fits(),
 ## _check_rail() and _check_compact() in landscape, the fixed controls at
 ## font scale 2.0, _check_portrait() upright). Then a starved first wave
-## (nothing placed; the level ends with a mark and a wave score of -50):
-## the marks show, the layout still fits, and the negative gain is never
-## drawn in the danger colour, nor the status line as an error.
+## (nothing placed; the level ends on it, so by spec 15.29 the wave gives no
+## mark and the final score is floored at 0): no mark shows, the layout still
+## fits, and the gain is never drawn in the danger colour, nor the status
+## line as an error.
 ## A check also fails when the engine logs an error. Exit code = number of
 ## failed checks (max 100). Settings go to a scratch file; the player's files
 ## are never written.
@@ -1635,8 +1636,10 @@ func _test_waiting(n: int, frame: Vector2, scale: float, starved: bool) -> void:
 		var label: String = "%s wave %d" % [where, wave]
 		var marks: int = session.zone_waiting(index)
 		most = maxi(most, marks)
-		if wave == 1:
+		if wave == 1 and not starved:
 			_check(marks == 1, "%s: the unfed Observer holds one mark (%d)" % [label, marks])
+		elif wave == 1:
+			_check(marks == 0, "%s: a wave that ends the level gives no mark (%d)" % [label, marks])
 		_check(int(hud.call("zone_waiting_marks", index)) == marks, "%s: the HUD row shows %d mark(s)" % [label, marks])
 		_check(cell != null and int(cell.call("waiting_marks")) == marks and int(cell.get("need")) == session.zone_need(index),
 			"%s: the cell shows %d mark(s) and need %d" % [label, marks, session.zone_need(index)])
@@ -1657,10 +1660,10 @@ func _test_waiting(n: int, frame: Vector2, scale: float, starved: bool) -> void:
 			if frame.y < 719.5:
 				_check_compact(board, label, level)
 		if starved:
-			_check(session.is_finished and session.score < 0, "%s: nothing placed ends the level below 0 (%d)" % [label, session.score])
+			_check(session.is_finished and session.score == 0, "%s: nothing placed ends the level with the score floored at 0 (%d)" % [label, session.score])
 			var gain: Label = hud.find_child("GainLabel", true, false) as Label
 			var danger: Color = UiStyle.color(&"status.danger")
-			_check(gain != null and gain.text.begins_with("-") and not gain.get_theme_color(&"font_color").is_equal_approx(danger),
+			_check(gain != null and not gain.get_theme_color(&"font_color").is_equal_approx(danger),
 				"%s: the gain '%s' is not drawn in the danger colour" % [label, gain.text if gain != null else ""])
 			var status: Label = _part(hud, "Status") as Label
 			_check(status.theme_type_variation != UiStyle.LABEL_STATUS_ERROR, "%s: the status line '%s' is no error" % [label, status.text])
