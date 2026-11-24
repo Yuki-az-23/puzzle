@@ -11,8 +11,13 @@ extends Node
 ## n - 1 has at least 1 star.
 ##
 ## The "progress" section belongs to this class (keys "stars_<n>",
-## "best_<n>" and "attempts_<n>", the count of finished attempts that the play
-## report sends, spec 15.21). Other code may keep its own values in other sections through
+## "best_<n>", "attempts_<n>", the count of finished attempts that the play
+## report sends, spec 15.21, and "fails_<n>", the finished tries that were not
+## won, spec 15.30). So does the "tutorial" section (spec 15.30): "seen_<n>"
+## (the tutorial was opened on level n, by any route) and "popped_<n>" (it was
+## opened once after two tries that were not won); TutorialPolicy
+## (src/systems/tutorial_policy.gd) reads them. reset_progress() forgets both
+## sections; reset_tutorials() only the tutorial facts. Other code may keep its own values in other sections through
 ## get_value() / set_value(), e.g. set_value("audio", "sfx_volume", 0.8).
 
 ## Stars or best score of a level changed, or progress was reset.
@@ -22,6 +27,7 @@ const LegacyUserData := preload("res://src/systems/legacy_user_data.gd")
 
 const SAVE_PATH: String = "user://save.cfg"
 const SECTION_PROGRESS: String = "progress"
+const SECTION_TUTORIAL: String = "tutorial"
 const SAVE_DEBOUNCE_SEC: float = 0.5
 const LEVEL_COUNT: int = 25
 const MAX_STARS: int = 3
@@ -109,6 +115,58 @@ func get_attempts(n: int) -> int:
 	return maxi(0, _read_int(SECTION_PROGRESS, "attempts_%d" % n))
 
 
+## One more finished try at level `n` that was not won (overload, stasis,
+## goal not met; spec 15.30). Returns the new count (1 on the first); 0 for
+## level numbers outside 1-25. Saved; does not emit progress_changed.
+func note_fail(n: int) -> int:
+	if n < 1 or n > LEVEL_COUNT:
+		return 0
+	var count: int = get_fails(n) + 1
+	_config.set_value(SECTION_PROGRESS, "fails_%d" % n, count)
+	_request_save()
+	return count
+
+
+## Finished tries at level `n` that were not won (0 when none).
+func get_fails(n: int) -> int:
+	return maxi(0, _read_int(SECTION_PROGRESS, "fails_%d" % n))
+
+
+## Remembers that the tutorial of level `n` was opened (any route). Ignores
+## level numbers outside 1-25.
+func mark_tutorial_seen(n: int) -> void:
+	_mark_tutorial("seen_%d" % n, n)
+
+
+## True when the tutorial of level `n` was opened before.
+func tutorial_seen(n: int) -> bool:
+	return n >= 1 and n <= LEVEL_COUNT and get_value(SECTION_TUTORIAL, "seen_%d" % n, false) == true
+
+
+## Remembers that level `n` opened its tutorial after two tries that were not
+## won, so it does not do that again. Ignores level numbers outside 1-25.
+func mark_tutorial_popped(n: int) -> void:
+	_mark_tutorial("popped_%d" % n, n)
+
+
+## True when level `n` already opened its tutorial after two tries.
+func tutorial_popped(n: int) -> bool:
+	return n >= 1 and n <= LEVEL_COUNT and get_value(SECTION_TUTORIAL, "popped_%d" % n, false) == true
+
+
+## Forgets seen and popped of every level and every fail count; stars, best
+## scores and attempt counts stay. reset_progress() forgets them too; tests
+## call this before loading a level whose first visit they check.
+func reset_tutorials() -> void:
+	if _config.has_section(SECTION_TUTORIAL):
+		_config.erase_section(SECTION_TUTORIAL)
+	if _config.has_section(SECTION_PROGRESS):
+		for key: String in _config.get_section_keys(SECTION_PROGRESS):
+			if key.begins_with("fails_"):
+				_config.erase_section_key(SECTION_PROGRESS, key)
+	_request_save()
+
+
 ## Sum of the best stars of all levels (0-75).
 func total_stars() -> int:
 	var total: int = 0
@@ -126,10 +184,13 @@ func highest_unlocked() -> int:
 	return highest
 
 
-## Forgets all stars, best scores and attempt counts. Values in other sections are kept.
+## Forgets all stars, best scores, attempt and fail counts and the tutorial
+## facts (seen, popped). Values in other sections are kept.
 func reset_progress() -> void:
 	if _config.has_section(SECTION_PROGRESS):
 		_config.erase_section(SECTION_PROGRESS)
+	if _config.has_section(SECTION_TUTORIAL):
+		_config.erase_section(SECTION_TUTORIAL)
 	_request_save()
 	progress_changed.emit()
 
@@ -141,7 +202,8 @@ func get_value(section: String, key: String, default: Variant = null) -> Variant
 	return _config.get_value(section, key)
 
 
-## Stores a value in any section (do not use the "progress" section) and
+## Stores a value in any section (do not use the "progress" or "tutorial"
+## section) and
 ## schedules a save.
 func set_value(section: String, key: String, value: Variant) -> void:
 	_config.set_value(section, key, value)
@@ -181,6 +243,15 @@ func _write_to_disk() -> void:
 	var err: Error = _config.save(save_path)
 	if err != OK:
 		push_warning("SaveManager: could not save %s (%s)" % [save_path, error_string(err)])
+
+
+func _mark_tutorial(key: String, n: int) -> void:
+	if n < 1 or n > LEVEL_COUNT:
+		return
+	if get_value(SECTION_TUTORIAL, key, false) == true:
+		return
+	_config.set_value(SECTION_TUTORIAL, key, true)
+	_request_save()
 
 
 ## Stored int, or 0 when missing or not a number.
