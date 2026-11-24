@@ -247,3 +247,45 @@ func test_reset_tutorials_keeps_stars() -> void:
 	assert_eq(manager.call("get_fails", 1), 0)
 	assert_false(manager.call("tutorial_seen", 1))
 	assert_false(manager.call("tutorial_popped", 1))
+
+
+## A save from before spec 15.30 (attempts or stars, no tutorial section):
+## a level already finished counts as seen, an unplayed one does not.
+func test_older_save_counts_finished_levels_as_seen() -> void:
+	var config := ConfigFile.new()
+	config.set_value("progress", "attempts_1", 3)
+	config.set_value("progress", "stars_2", 1)
+	assert_eq(config.save(TEST_PATH), OK)
+	var manager: Node = _manager()
+	assert_true(manager.call("tutorial_seen", 1), "attempts only")
+	assert_true(manager.call("tutorial_seen", 2), "stars only")
+	assert_false(manager.call("tutorial_seen", 3), "never played")
+	assert_false(manager.call("tutorial_popped", 1))
+	manager.call("reset_tutorials")
+	assert_false(manager.call("tutorial_seen", 1), "reset_tutorials makes it unseen")
+	assert_false(manager.call("tutorial_seen", 2), "reset_tutorials makes it unseen")
+	manager.call("flush")
+	var reloaded: Node = _manager()
+	assert_false(reloaded.call("tutorial_seen", 1), "the reset is kept on disk")
+	reloaded.call("mark_tutorial_seen", 1)
+	assert_true(reloaded.call("tutorial_seen", 1))
+	assert_eq(reloaded.call("get_attempts", 1), 3, "attempts stay")
+
+
+## Tutorial flags of another type (a hand-edited or damaged save) read as
+## false without an engine error; marking one writes a real bool.
+func test_tutorial_flags_of_another_type_read_false() -> void:
+	var config := ConfigFile.new()
+	config.set_value("tutorial", "seen_1", "yes")
+	config.set_value("tutorial", "seen_2", 1)
+	config.set_value("tutorial", "popped_3", "true")
+	config.set_value("tutorial", "popped_4", [true])
+	assert_eq(config.save(TEST_PATH), OK)
+	var manager: Node = _manager()
+	assert_false(manager.call("tutorial_seen", 1), "a String")
+	assert_false(manager.call("tutorial_seen", 2), "an int")
+	assert_false(manager.call("tutorial_popped", 3), "a String")
+	assert_false(manager.call("tutorial_popped", 4), "an Array")
+	manager.call("mark_tutorial_popped", 3)
+	assert_true(manager.call("tutorial_popped", 3))
+	assert_eq(typeof(manager.call("get_value", "tutorial", "popped_3")), TYPE_BOOL)

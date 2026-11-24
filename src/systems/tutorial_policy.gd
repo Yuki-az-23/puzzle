@@ -16,7 +16,8 @@ extends RefCounted
 ## THE RULES
 ##   Levels 1 and 2 (AUTO_LEVELS) open the tutorial on the first visit only:
 ##   `seen` (SaveManager.tutorial_seen(n)) is set whenever the tutorial is
-##   opened on that level, by any route.
+##   opened on that level, by any route (a save from before spec 15.30 reads
+##   a level already finished once as seen).
 ##   After FAILS_TO_OPEN (2) finished tries that were not won (overload,
 ##   stasis, goal not met; SaveManager.get_fails(n)), the next fresh start
 ##   opens the tutorial, once per level: `popped`

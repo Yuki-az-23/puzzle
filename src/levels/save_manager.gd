@@ -14,7 +14,8 @@ extends Node
 ## "best_<n>", "attempts_<n>", the count of finished attempts that the play
 ## report sends, spec 15.21, and "fails_<n>", the finished tries that were not
 ## won, spec 15.30). So does the "tutorial" section (spec 15.30): "seen_<n>"
-## (the tutorial was opened on level n, by any route) and "popped_<n>" (it was
+## (the tutorial was opened on level n, by any route; a save without it reads
+## a finished level as seen) and "popped_<n>" (it was
 ## opened once after two tries that were not won); TutorialPolicy
 ## (src/systems/tutorial_policy.gd) reads them. reset_progress() forgets both
 ## sections; reset_tutorials() only the tutorial facts. Other code may keep its own values in other sections through
@@ -138,9 +139,18 @@ func mark_tutorial_seen(n: int) -> void:
 	_mark_tutorial("seen_%d" % n, n)
 
 
-## True when the tutorial of level `n` was opened before.
+## True when the tutorial of level `n` was opened before. A save from a
+## build before spec 15.30 has no "seen_<n>": there a level that was already
+## finished once (an attempt or a star) counts as seen, so a returning player
+## is not shown level 1 or 2's tutorial again. A stored "seen_<n>" (true, or
+## the false that reset_tutorials() writes) always wins over that guess.
 func tutorial_seen(n: int) -> bool:
-	return n >= 1 and n <= LEVEL_COUNT and get_value(SECTION_TUTORIAL, "seen_%d" % n, false) == true
+	if n < 1 or n > LEVEL_COUNT:
+		return false
+	var key: String = "seen_%d" % n
+	if _config.has_section_key(SECTION_TUTORIAL, key):
+		return _read_flag(SECTION_TUTORIAL, key)
+	return get_attempts(n) > 0 or get_stars(n) > 0
 
 
 ## Remembers that level `n` opened its tutorial after two tries that were not
@@ -151,15 +161,20 @@ func mark_tutorial_popped(n: int) -> void:
 
 ## True when level `n` already opened its tutorial after two tries.
 func tutorial_popped(n: int) -> bool:
-	return n >= 1 and n <= LEVEL_COUNT and get_value(SECTION_TUTORIAL, "popped_%d" % n, false) == true
+	return n >= 1 and n <= LEVEL_COUNT and _read_flag(SECTION_TUTORIAL, "popped_%d" % n)
 
 
 ## Forgets seen and popped of every level and every fail count; stars, best
-## scores and attempt counts stay. reset_progress() forgets them too; tests
-## call this before loading a level whose first visit they check.
+## scores and attempt counts stay. A level with an attempt or a star gets an
+## explicit "seen_<n>" = false, so tutorial_seen() does not guess "seen" from
+## them. reset_progress() forgets all of it too; tests call this before
+## loading a level whose first visit they check.
 func reset_tutorials() -> void:
 	if _config.has_section(SECTION_TUTORIAL):
 		_config.erase_section(SECTION_TUTORIAL)
+	for n: int in range(1, LEVEL_COUNT + 1):
+		if get_attempts(n) > 0 or get_stars(n) > 0:
+			_config.set_value(SECTION_TUTORIAL, "seen_%d" % n, false)
 	if _config.has_section(SECTION_PROGRESS):
 		for key: String in _config.get_section_keys(SECTION_PROGRESS):
 			if key.begins_with("fails_"):
@@ -248,10 +263,17 @@ func _write_to_disk() -> void:
 func _mark_tutorial(key: String, n: int) -> void:
 	if n < 1 or n > LEVEL_COUNT:
 		return
-	if get_value(SECTION_TUTORIAL, key, false) == true:
+	if _read_flag(SECTION_TUTORIAL, key):
 		return
 	_config.set_value(SECTION_TUTORIAL, key, true)
 	_request_save()
+
+
+## Stored flag: true only for a stored bool true; false when missing or of
+## any other type (a hand-edited or damaged save), without comparing types.
+func _read_flag(section: String, key: String) -> bool:
+	var value: Variant = get_value(section, key, false)
+	return typeof(value) == TYPE_BOOL and value == true
 
 
 ## Stored int, or 0 when missing or not a number.
