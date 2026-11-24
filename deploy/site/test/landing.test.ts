@@ -590,7 +590,7 @@ const PRIVACY_SENTENCES = [
   // what the totals keep after a deletion
   "What was already added to the published totals cannot be taken out, because nothing in the totals says whose it was.",
   // who holds it, the purpose, the basis, where it is, the rights
-  "Who holds it, and your rights The data is held by the Equilibrium playtest (solorpunk.com). Write to [[DATA HOLDER: contact address]].",
+  "Who holds it, and your rights The data is held by the Equilibrium playtest (solorpunk.com). Write to az@noit2.com.",
   "It is collected for one purpose: to see how players use the game, so that the game and its interface can be made better.",
   "The basis is your consent. You withdraw it in the game, in Settings > Progress: choose Off or a lower level, and use \"Delete my play data\".",
   "The play data is stored in the European Union (the Netherlands), on servers run for us by Railway. The site is delivered by Cloudflare.",
@@ -661,12 +661,11 @@ test("privacy: the totals links point at /api/public/totals.csv and .json", () =
   ]);
 });
 
-test("privacy: the only placeholder left is the contact address", () => {
-  // The holder's name and the data location were supplied on 2026-11-20 (plan rulings);
-  // when the owner names a mailbox this changes to toEqual([]).
-  expect([...new Set(sectionText("privacy").match(/\[\[[^\]]*\]\]/g) ?? [])].sort()).toEqual([
-    "[[DATA HOLDER: contact address]]",
-  ]);
+test("privacy: no placeholder is left", () => {
+  // The holder's name and the data location were supplied on 2026-11-20 (plan rulings),
+  // the contact address on 2026-11-24.
+  expect([...new Set(sectionText("privacy").match(/\[\[[^\]]*\]\]/g) ?? [])].sort()).toEqual([]);
+  expect(sectionText("privacy")).toContain("Write to az@noit2.com.");
   expect(markup().replace(/<section[^>]*id="privacy"[\s\S]*?<\/section>/, "")).not.toMatch(/\[\[DATA /);
 });
 
@@ -679,8 +678,7 @@ test("build-site.sh refuses a page that still has a placeholder", () => {
   // the guard runs before the export
   expect(sh.indexOf("placeholders are not filled in")).toBeGreaterThan(-1);
   expect(sh.indexOf("placeholders are not filled in")).toBeLessThan(sh.indexOf("--export-release"));
-  expect(PLACEHOLDER.test(page())).toBe(true); // today: the contact address is still there
-  const filled = page().replace(/\[\[DATA [^\]]*\]\]/g, "x");
-  expect(PLACEHOLDER.test(filled)).toBe(false); // once it is filled in, the guard passes:
-  expect(filled.includes("[[")).toBe(true); // the page's script keeps its own "[[" (the light falloff table)
+  expect(PLACEHOLDER.test(page())).toBe(false); // every placeholder is filled in, so the guard passes
+  expect(PLACEHOLDER.test(page() + "[[DATA HOLDER: x]]")).toBe(true); // and it would catch one again
+  expect(page().includes("[[")).toBe(true); // the page's script keeps its own "[[" (the light falloff table)
 });
