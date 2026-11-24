@@ -145,6 +145,34 @@ func test_saturated_chrome_accents_have_their_own_hue() -> void:
 				assert_true(gap >= MIN_HUE_DEGREES, "%s %s is %.0f degrees from board colour %s" % [token, chrome.to_html(false), gap, other.to_html(false)])
 
 
+## The landing page's operator lights (`tintOf` in docs/landing/index.html:
+## Kin, Tide, Echo, Prism), which the game's flat colours follow (spec 15.30,
+## look port design section 10, answer 1).
+const PAGE_OP_TINTS: Array[Color] = [Color("#ff7838"), Color("#0fdb9e"), Color("#6b78ff"), Color("#ff5cad")]
+
+
+func test_operator_colours_from_the_page() -> void:
+	for op: int in GameTypes.OP_TYPE_COUNT:
+		var game: Color = GameTypes.op_color(op)
+		var page: Color = PAGE_OP_TINTS[op]
+		var name: String = GameTypes.OP_TYPE_KEYS[op]
+		var near: float = _delta_e(_linear(game), _linear(page))
+		assert_true(near <= 20.0, "%s %s is dE %.1f from the page's %s" % [name, game.to_html(false), near, page.to_html(false)])
+		var gap: float = absf(game.h - page.h) * 360.0
+		gap = minf(gap, 360.0 - gap)
+		assert_true(gap <= 15.0, "%s is %.0f degrees of hue from the page's" % [name, gap])
+		for type: int in GameTypes.PARTICLE_TYPE_COUNT:
+			var particle: Color = GameTypes.particle_color(type, &"off")
+			var apart: float = _delta_e(_linear(game), _linear(particle))
+			assert_true(apart >= 15.0, "%s is only dE %.1f from particle %d" % [name, apart, type])
+		for hc: bool in [false, true]:
+			for bg: StringName in [&"bg.base", &"surface.panel"]:
+				var ratio: float = UiStyle.contrast_ratio(game, UiStyle.color_for(bg, hc, &"off"))
+				assert_true(ratio >= 4.5, "%s on %s %.2f:1 (hc=%s)" % [name, bg, ratio, hc])
+			var on_board: float = UiStyle.contrast_ratio(game, UiStyle.color_for(&"board.bg", hc, &"off"))
+			assert_true(on_board >= 3.0, "%s on board.bg %.2f:1 (hc=%s)" % [name, on_board, hc])
+
+
 func test_selected_accent_is_not_the_focus_ring() -> void:
 	for hc: bool in [false, true]:
 		for mode: StringName in MODES:

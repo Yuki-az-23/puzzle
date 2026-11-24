@@ -67,10 +67,12 @@ func test_type_cycle_wraps() -> void:
 
 
 func test_colours_from_spec() -> void:
-	assert_eq(GameTypes.op_color(ADDER), Color("#f59e0b"))
-	assert_eq(GameTypes.op_color(SUBTRACTOR), Color("#06b6d4"))
-	assert_eq(GameTypes.op_color(MULTIPLIER), Color("#ec4899"))
-	assert_eq(GameTypes.op_color(DIVIDER), Color("#10b981"))
+	# Spec 15.30 / look port design section 10, answer 1: the page's set,
+	# moved to the nearest value that passes test_ui_style.
+	assert_eq(GameTypes.op_color(ADDER), Color("#ff901f"))
+	assert_eq(GameTypes.op_color(SUBTRACTOR), Color("#13c788"))
+	assert_eq(GameTypes.op_color(MULTIPLIER), Color("#5a76fe"))
+	assert_eq(GameTypes.op_color(DIVIDER), Color("#f64ca0"))
 	assert_eq(GameTypes.particle_color(RED), Color("#ef4444"))
 	assert_eq(GameTypes.particle_color(BLUE), Color("#3b82f6"))
 	assert_eq(GameTypes.particle_color(GREEN), Color("#22c55e"))

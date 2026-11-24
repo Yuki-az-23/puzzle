@@ -228,10 +228,10 @@ All operators available, hardest puzzles.
 |---------|-------|-----|
 | Background | Deep dark | #0a0a1a |
 | Grid lines | Dim blue | #1a1a3a |
-| Adder `[+]` | Warm amber | #f59e0b |
-| Subtractor `[-]` | Cool cyan | #06b6d4 |
-| Multiplier `[*]` | Hot pink | #ec4899 |
-| Divider `[/]` | Emerald | #10b981 |
+| Adder `[+]` | Warm amber | #f59e0b. Since 15.30: orange #ff901f. |
+| Subtractor `[-]` | Cool cyan | #06b6d4. Since 15.30: green-teal #13c788. |
+| Multiplier `[*]` | Hot pink | #ec4899. Since 15.30: blue #5a76fe. |
+| Divider `[/]` | Emerald | #10b981. Since 15.30: pink #f64ca0. |
 | Particles (Red type) | Coral | #ef4444 |
 | Particles (Blue type) | Sky | #3b82f6 |
 | Particles (Green type) | Lime | #22c55e |
@@ -1040,3 +1040,12 @@ An addition (2026-11-22). The whole design, with the owner's rulings, is `2026-1
 - **Levels (owner's ruling, 2026-11-22).** Waiting Observers are on **levels 19** (the Amplitude Observer) **and 20** (the Frequency Observer) only. Level 16 is left out: its full Barrier row gives marks the player cannot avoid. Level 21 is not used. No wave schedule, Emitter or star threshold changes. Every wave of both levels brings the waiting Observer's type, so a mark is always avoidable. The stored solutions never leave a waiting Observer with a mark, so the rule is pressure on a player who leaves it out (measured: on 19, the Echo held back from wave 1 costs "Waiting: -50" and wave 2 gives "Care: +50" back, still 3 stars); the verifier therefore prints an informational **note** for each such Observer ("collector N is waiting but never holds a waiting mark in the solution"), never a warning, and no exit code changes. Level 19 teaches the rule with one tutorial step (a 3-turn demo where a mark comes and goes; the still picture shows the trail of marks).
 - **Not sent, not saved.** Nothing new in `PlayReport`, `ActionLog` or `SaveManager`; the marks stay on the device and no consent text changes.
 - **Tests.** The unit tests named in the design's section 10; on the real board `test_board_smoke` (marks after the replay), `test_hud_layout_smoke` (levels 19 and 20 with an unfed wave at 1280x720 and 960x540, font scales 1.0 and 2.0, and upright at both phone sizes, plus a starved first wave), `test_rewind_smoke` (a rewind restores marks and need on the HUD and the cell), `screens/shots.gd` (`board_waiting`) and `i18n_pseudo.gd` (`game_waiting_unfed`, `game_waiting_back`).
+
+### 15.30 Look port
+
+An addition (2026-11-24). The landing page's look, proven in the separate showcase scene (`screens/look_showcase/`), moves onto the game's board and its pieces. The whole design, with the owner's answers and the controller's calls (its section 10), is `2026-11-20-landing-look-port-design.md`; the build is `docs/superpowers/plans/2026-11-24-look-port.md`. It overrides 8.1 and the look spec's (`2026-11-20-game-look-design.md`) decision 2 for the operator colours, and that spec's no-red rule for the one refused-move signal.
+
+- **Operator colours.** The page's set everywhere (board, tray, tutorial, HUD, result screen, title), each moved to the nearest value in its hue family that passes `test_ui_style`: Kin `#ff901f`, Tide `#13c788`, Echo `#5a76fe`, Prism `#f64ca0` (`GameTypes.OP_COLORS`; the page's are `#ff7838`, `#0fdb9e`, `#6b78ff`, `#ff5cad`). The aura shaders keep the page's own light colours. `test_operator_colours_from_the_page` holds each within ΔE 20 and 15° of hue of the page's, ΔE 15 from every particle, 4.5:1 as text on `bg.base` and `surface.panel` and 3:1 on `board.bg`, in both contrast modes.
+- **Graphics.** A player setting, Full (the default on every device) or Light, with a one-time switch to Light after sustained slow frames at Full, said in the status line and to screen readers; it never switches back by itself.
+- **Refused move.** The rose-red edge `#ff4d6a` on the refused cell's own rounded square, eased through `StageLight`, never a dot, no shake; reduced motion keeps a still edge for 1.3 s, high contrast a wider edge with a white inner line.
+- **Reduced motion.** The grain stays visible but still. A rotated operator's aura turns with its pill.

@@ -461,7 +461,11 @@ Answers of the owner, 2026-11-24:
    **Kin `#ff901f`** (ΔE 18.8 from the page's, hue 30°: the largest move, an
    orange that stays orange), **Tide `#13c788`** (7.6), **Echo `#5672fb`**
    (4.1), **Prism `#f64ca0`** (4.7). Text contrast on `surface.panel`: 8.5,
-   8.8, 4.8, 5.9. The aura shaders keep the page's own light colours; only the
+   8.8, 4.8, 5.9. *Built (T1):* Echo `#5672fb` read only 4.31:1 as text on
+   the high-contrast `bg.base` (`#1a1a1a`), so the build takes **Echo
+   `#5a76fe`** (ΔE 3.2 from the page's, 1.7 from `#5672fb`), the nearest
+   value found that passes every rule in both contrast modes;
+   `test_operator_colours_from_the_page` checks the set. The aura shaders keep the page's own light colours; only the
    flat identifying colour (`GameTypes.OP_COLORS`) is the recorded set.
 2. **Graphics**: Full / Light, Full the default everywhere, with the one-time
    slow-frame switch to Light (section 5).

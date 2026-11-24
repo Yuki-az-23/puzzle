@@ -198,8 +198,15 @@ const PARTICLE_STATE_ABBREVIATIONS: Array[String] = ["Dr", "Ex", "De", "Re", "Fr
 const OP_TYPE_KEYS: Array[String] = ["adder", "subtractor", "multiplier", "divider"]
 ## ASCII symbols, also used in combo sequences and traces.
 const OP_SYMBOLS: Array[String] = ["+", "-", "*", "/"]
+## The operators' flat identifying colours (Kin, Tide, Echo, Prism), read
+## everywhere through op_color(): board, tray, tutorial, HUD, result screen,
+## title. Spec 15.30 and the look port design section 10, answer 1: the landing
+## page's aura colours (`tintOf`: #ff7838, #0fdb9e, #6b78ff, #ff5cad), each
+## moved to the nearest value in its hue family that passes test_ui_style
+## (contrast, distance from the chrome accents in every colour vision). The
+## aura shaders keep the page's own light colours; only these are moved.
 const OP_COLORS: Array[Color] = [
-	Color("#f59e0b"), Color("#06b6d4"), Color("#ec4899"), Color("#10b981"),
+	Color("#ff901f"), Color("#13c788"), Color("#5a76fe"), Color("#f64ca0"),
 ]
 
 const COLOR_BACKGROUND: Color = Color("#0a0a1a")
