@@ -73,6 +73,15 @@ func test_colours_from_spec() -> void:
 	assert_eq(GameTypes.op_color(SUBTRACTOR), Color("#13c788"))
 	assert_eq(GameTypes.op_color(MULTIPLIER), Color("#5a76fe"))
 	assert_eq(GameTypes.op_color(DIVIDER), Color("#f64ca0"))
+	# Each colour-blind mode moves only the operators that its particles
+	# would hide (test_ui_style: dE 15 in that colour vision).
+	assert_eq(GameTypes.op_color(ADDER, &"deuteranopia"), Color("#ffa24e"))
+	assert_eq(GameTypes.op_color(MULTIPLIER, &"deuteranopia"), Color("#998afc"))
+	assert_eq(GameTypes.op_color(ADDER, &"protanopia"), Color("#ff7851"))
+	assert_eq(GameTypes.op_color(MULTIPLIER, &"protanopia"), Color("#9f99ff"))
+	assert_eq(GameTypes.op_color(SUBTRACTOR, &"tritanopia"), Color("#21e4a5"))
+	assert_eq(GameTypes.op_color(DIVIDER, &"tritanopia"), GameTypes.op_color(DIVIDER))
+	assert_eq(GameTypes.op_color(SUBTRACTOR, &"unknown"), GameTypes.op_color(SUBTRACTOR))
 	assert_eq(GameTypes.particle_color(RED), Color("#ef4444"))
 	assert_eq(GameTypes.particle_color(BLUE), Color("#3b82f6"))
 	assert_eq(GameTypes.particle_color(GREEN), Color("#22c55e"))

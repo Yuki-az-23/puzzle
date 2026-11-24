@@ -60,6 +60,7 @@ const CTA_INK: Color = Color("#06090b")
 ## --kin-rgb, --tide-rgb, --echo-rgb, --prism-rgb: the operators' light.
 ## The page's own values, kept as the reference picture. The game itself uses
 ## GameTypes.OP_COLORS, the nearest set that passes the accessibility rules
+## (with a set of its own per colour-blind mode, GameTypes.op_color(op, mode))
 ## (spec 15.30; look port design section 10, answer 1).
 const OP_RGB: Array[Color] = [Color8(255, 112, 72), Color8(40, 226, 170), Color8(124, 138, 255), Color8(255, 96, 176)]
 ## --kin-ink ...: the operators' colours for text on dark.

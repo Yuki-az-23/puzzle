@@ -465,7 +465,7 @@ Answers of the owner, 2026-11-24:
    the high-contrast `bg.base` (`#1a1a1a`), so the build takes **Echo
    `#5a76fe`** (ΔE 3.2 from the page's, 1.7 from `#5672fb`), the nearest
    value found that passes every rule in both contrast modes;
-   `test_operator_colours_from_the_page` checks the set. The aura shaders keep the page's own light colours; only the
+   `test_operator_colours_from_the_page` checks the set. *T1 review:* that set is normal vision's; in colour-blind modes Echo was ΔE 6.3 from the Frequency particle (deuteranopia, protanopia), Kin 3.1 / 6.4 from Amplitude and Tide 8.8 from Frequency (tritanopia), and no value within ΔE 20 of the page's colour passes all modes at once (best: Kin 5.4, Tide 12.6, Echo 8.6). So each colour-blind mode has its own set, like the particles (`OP_COLORS_DEUTERANOPIA` / `_PROTANOPIA` / `_TRITANOPIA`, `op_color(op, mode)`): deuteranopia Kin `#ffa24e`, Echo `#998afc`; protanopia Kin `#ff7851`, Echo `#9f99ff`; tritanopia Tide `#21e4a5`; the others as in normal vision, each the nearest passing value in its hue family for that mode (ΔE 12-24 from the page's); `test_operators_are_far_from_particles_in_every_vision_mode` checks ΔE 15 to every particle and operator in every colour vision. The aura shaders keep the page's own light colours; only the
    flat identifying colour (`GameTypes.OP_COLORS`) is the recorded set.
 2. **Graphics**: Full / Light, Full the default everywhere, with the one-time
    slow-frame switch to Light (section 5).

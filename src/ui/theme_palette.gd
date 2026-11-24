@@ -223,9 +223,10 @@ static func order_color() -> Color:
 	return UiStyle.color(&"gauge.order")
 
 
-## Tile colour of an operator type (GameTypes.OpType).
+## Tile colour of an operator type (GameTypes.OpType) for the current
+## colour-blind mode (spec 15.30).
 static func operator_color(op_type: int) -> Color:
-	return GameTypes.op_color(op_type)
+	return GameTypes.op_color(op_type, color_blind_mode())
 
 
 ## Fill colour of a particle type (GameTypes.ParticleType) for the current

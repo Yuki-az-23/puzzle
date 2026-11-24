@@ -52,7 +52,7 @@ defaults when it is missing. In a scene run it is NOT missing (see 0.1).
 | `src/particles/particle.gd` | `shape_points(shape, radius, center)` (358), `radius_for()`, `core_radius()`, `glow_alpha()` | `draw_icon(canvas, center, radius, type, state, label, alpha, wireframe, trail_dir, sub_label, density, light)` (392) | no |
 | `src/ui/key_hints.gd` (137) | `detect_touch_only()` (70; desktop: `OS.has_feature("mobile")`, web: two `matchMedia` calls), `is_key_press(event)` | no | no. `shared()` is only set up by Main; the showcase calls `detect_touch_only()` itself. `touch_override` is a test switch: leave it alone, keep your own "pretend touch" flag |
 | `src/ui/chamfer_stylebox.gd` (242) | `new()` + properties; `outline_points()` | no | no. It is the OLD look (cut corners); the landing page has pills. Use it only for keycaps in the legend, if at all |
-| `src/systems/game_types.gd` | `OpType` (43), `ParticleType` (36), `CellKind` (46), `op_color()` (485), `op_symbol()` (478), `particle_color(type, mode)` (388), `particle_shape()`, `DIR_*` (210-213), `OP_COLORS` (191), `PARTICLE_COLORS` (165) | no | `op_name()`, `particle_phrase()`, `state_name()` go through Names / I18n: they follow the player's language |
+| `src/systems/game_types.gd` | `OpType` (43), `ParticleType` (36), `CellKind` (46), `op_color(type, mode)` (485), `op_symbol()` (478), `particle_color(type, mode)` (388), `particle_shape()`, `DIR_*` (210-213), `OP_COLORS` (191), `PARTICLE_COLORS` (165) | no | `op_name()`, `particle_phrase()`, `state_name()` go through Names / I18n: they follow the player's language |
 | `src/systems/names.gd` | `operator(t)` "Kin", `sign_of(t)` "+", `signed(t)` "Kin [+]" (173), `particle(t)` "Amplitude", `EMITTER`, `OBSERVER`, `BARRIER`, `EQUILIBRIUM`, `BASIS`, `OVERLORD`, `GAME_TITLE`, `emitter_tag(i)` "E1", `observer_tag(i)` "O1" | no | `particle_phrase()`, `spoken()`, `gauge_ends()` call `I18n.t` (follow the language): avoid |
 
 Not usable: `src/ui/glass_pill_box.gd` does not exist yet (the spec's section
@@ -261,12 +261,14 @@ small fixed loops, so they break "no per-pixel loop" on purpose**: that is
 exactly what the showcase's stress readout is for, and why Light mode
 exists. Say it in the on-screen legend.
 
-Operators keep the GAME's colours (spec decision 2): Kin `#f59e0b`, Tide
-`#06b6d4`, Echo `#ec4899`, Prism `#10b981` (`GameTypes.OP_COLORS` 191-193),
-not the landing page's hues. The task says "same colours" for the aura
-shaders: that conflicts with decision 2 only for the four operator tints.
-Suggested: make the tint a uniform, default it to the page's colour, and add
-a toggle "page colours / game colours" so the owner sees both.
+*Superseded 2026-11-24 (spec 15.30, look port design section 10, answer 1):*
+the game now uses the landing page's operator colours, moved where a rule
+fails: Kin `#ff901f`, Tide `#13c788`, Echo `#5a76fe`, Prism `#f64ca0`
+(`GameTypes.OP_COLORS`), with a set of its own for each colour-blind mode
+(`op_color(op, mode)`). The aura shaders keep the page's own light colours.
+Written before that ruling: operators kept the game's old colours (decision
+2: Kin `#f59e0b`, Tide `#06b6d4`, Echo `#ec4899`, Prism `#10b981`) and a
+"page colours / game colours" toggle was suggested.
 
 Tokens that already exist for the stage (`ui_style.gd` 93-138, high contrast
 141-184): `board.bg` `#030304`, `board.grid` `#1a1a3a`, `surface.glass`
