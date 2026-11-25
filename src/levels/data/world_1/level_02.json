@@ -34,6 +34,21 @@
         "collection_zones": [{"position": [2, 3], "accepts": ["red"]}],
         "operators": [{"type": "adder", "pos": [2, 1], "dir": "down"}]
       }
+    },
+    {
+      "caption": "Drag a [adder:Kin] | to move it",
+      "alt": "The first wave falls onto a Kin, which turns it to the Observer. The second wave falls in another column, so the Kin is moved under it. By keyboard, remove the Kin with {keys:remove_operator} and place it again.",
+      "cue": "place",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [
+          {"position": [1, 0], "type": "red", "direction": "down", "wave": [1, 0]},
+          {"position": [3, 0], "type": "red", "direction": "down", "wave": [0, 1]}
+        ],
+        "collection_zones": [{"position": [4, 2], "accepts": ["red"], "required": 2}],
+        "operators": [{"type": "adder", "pos": [1, 2], "dir": "right"}],
+        "turns": [{"actions": []}, {"actions": [{"op": "move", "from": [1, 2], "to": [3, 2]}]}]
+      }
     }
   ],
   "grid_size": [6, 6],

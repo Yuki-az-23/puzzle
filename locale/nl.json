@@ -1497,5 +1497,9 @@
 	"Graphics, %s": "Beeldkwaliteit, %s",
 	"Graphics: %s.": "Beeldkwaliteit: %s.",
 	"Light uses simpler light and grain, for slower devices.": "Licht gebruikt eenvoudiger licht en korrel, voor langzamere apparaten.",
-	"Graphics set to Light: the game was running slowly. You can change this in Settings.": "Beeldkwaliteit op Licht gezet: het spel liep traag. Je kunt dit wijzigen in Opties."
+	"Graphics set to Light: the game was running slowly. You can change this in Settings.": "Beeldkwaliteit op Licht gezet: het spel liep traag. Je kunt dit wijzigen in Opties.",
+	"Drag a [adder:Kin] | to move it": "Sleep een [adder:Kin] | om hem te verplaatsen",
+	"The first wave falls onto a Kin, which turns it to the Observer. The second wave falls in another column, so the Kin is moved under it. By keyboard, remove the Kin with {keys:remove_operator} and place it again.": "De eerste golf valt op een Kin, die hem naar de Observer draait. De tweede golf valt in een andere kolom, dus de Kin wordt eronder gezet. Met het toetsenbord: haal de Kin weg met {keys:remove_operator} en plaats hem opnieuw.",
+	"Remove a [adder:Kin]: | hold it, or {key:remove_operator}": "Een [adder:Kin] weghalen: | houd hem vast, of {key:remove_operator}",
+	"Remove a [adder:Kin]: | hold it": "Een [adder:Kin] weghalen: | houd hem vast"
 }

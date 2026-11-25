@@ -1490,5 +1490,9 @@
 	"Graphics, %s": "גרפיקה, %s",
 	"Graphics: %s.": "גרפיקה: %s.",
 	"Light uses simpler light and grain, for slower devices.": "גרפיקה קלה משתמשת באור ובגרעיניות פשוטים יותר, למכשירים איטיים.",
-	"Graphics set to Light: the game was running slowly. You can change this in Settings.": "הגרפיקה הוגדרה לקלה: המשחק רץ לאט. אפשר לשנות זאת בהגדרות."
+	"Graphics set to Light: the game was running slowly. You can change this in Settings.": "הגרפיקה הוגדרה לקלה: המשחק רץ לאט. אפשר לשנות זאת בהגדרות.",
+	"Drag a [adder:Kin] | to move it": "לגרור [adder:Kin] | כדי להזיז אותו",
+	"The first wave falls onto a Kin, which turns it to the Observer. The second wave falls in another column, so the Kin is moved under it. By keyboard, remove the Kin with {keys:remove_operator} and place it again.": "הגל הראשון נופל על Kin, שמפנה אותו אל ה־Observer. הגל השני נופל בעמודה אחרת, ולכן ה־Kin מוזז אל מתחתיו. במקלדת: להסיר את ה־Kin עם {keys:remove_operator} ולהציב אותו שוב.",
+	"Remove a [adder:Kin]: | hold it, or {key:remove_operator}": "להסיר [adder:Kin]: | להחזיק אותו, או {key:remove_operator}",
+	"Remove a [adder:Kin]: | hold it": "להסיר [adder:Kin]: | להחזיק אותו"
 }

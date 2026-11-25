@@ -1533,5 +1533,9 @@
 	"Graphics, %s": "Графика, %s",
 	"Graphics: %s.": "Графика: %s.",
 	"Light uses simpler light and grain, for slower devices.": "Облегчённая графика использует более простой свет и зерно — для медленных устройств.",
-	"Graphics set to Light: the game was running slowly. You can change this in Settings.": "Графика переключена на облегчённую: игра работала медленно. Это можно изменить в настройках."
+	"Graphics set to Light: the game was running slowly. You can change this in Settings.": "Графика переключена на облегчённую: игра работала медленно. Это можно изменить в настройках.",
+	"Drag a [adder:Kin] | to move it": "Перетащите [adder:Kin], | чтобы перенести",
+	"The first wave falls onto a Kin, which turns it to the Observer. The second wave falls in another column, so the Kin is moved under it. By keyboard, remove the Kin with {keys:remove_operator} and place it again.": "Первая волна падает на Kin, и он поворачивает её к Observer. Вторая волна падает в другом столбце, поэтому Kin переносят под неё. С клавиатуры: уберите Kin клавишей {keys:remove_operator} и поставьте его снова.",
+	"Remove a [adder:Kin]: | hold it, or {key:remove_operator}": "Убрать [adder:Kin]: | удерживайте его или {key:remove_operator}",
+	"Remove a [adder:Kin]: | hold it": "Убрать [adder:Kin]: | удерживайте его"
 }
