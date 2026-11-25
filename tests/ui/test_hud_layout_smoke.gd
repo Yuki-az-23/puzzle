@@ -139,6 +139,7 @@ const Keycap := preload("res://src/ui/keycap.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 const KeyHints := preload("res://src/ui/key_hints.gd")
 const Hud := preload("res://src/ui/hud.gd")
+const KeyBindings := preload("res://src/systems/key_bindings.gd")
 
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
 const SCRATCH_SAVE: String = "user://test_hud_layout_save.cfg"
@@ -314,6 +315,11 @@ func _run() -> void:
 	await _test_large_font(25, Vector2(960.0, 540.0))
 	for code: StringName in REPLAY_LANGUAGES:
 		await _test_replay_fit(23, code)
+	await _test_crowded_pill(23, Vector2(960.0, 540.0), 2.0, &"uk", false)
+	await _test_crowded_pill(23, Vector2(960.0, 540.0), 1.0, &"nl", true)
+	await _test_crowded_pill(23, Vector2(960.0, 540.0), 1.0, &"en", true)
+	await _test_crowded_pill(25, Vector2(1024.0, 600.0), 1.5, &"uk", false)
+	await _test_crowded_pill(23, Vector2(1280.0, 720.0), 1.0, &"en", false)
 	for scale: float in [1.0, 2.0]:
 		_settings.call("set_font_scale", scale)
 		for n: int in range(1, count + 1):
@@ -446,8 +452,6 @@ func _check_fits(board: Control, label: String, bottom: float, level: LevelData)
 	var outside: PackedStringArray = PackedStringArray()
 	var scroll_rect: Rect2 = scroll.get_global_rect()
 	for node_name: String in names:
-		if _pill_left_out(hud, node_name):
-			continue
 		var node: Control = _part(hud, node_name)
 		if node == null or not node.is_visible_in_tree():
 			outside.append("%s missing" % node_name)
@@ -463,15 +467,8 @@ func _check_fits(board: Control, label: String, bottom: float, level: LevelData)
 	_check_tutorial_pill(board, label)
 
 
-## True for the Tutorial pill while a full compact rail left it out
-## (Hud.tutorial_pill_left_out(): 960x540 at font scale 2.0 in a long
-## language); _check_tutorial_pill() checks where that may happen.
-func _pill_left_out(hud: Control, node_name: String) -> bool:
-	return node_name == "TutorialButton" and hud != null and bool(hud.call("tutorial_pill_left_out"))
-
-
-## The Tutorial pill (spec 15.30): visible, at least 44 x 44, inside the
-## window, named "Tutorial", next to Hint (right after it in the button row,
+## The Tutorial pill (spec 15.30): always visible on a level with a tutorial
+## (never left out), at least 44 x 44, inside the window, named "Tutorial", next to Hint (right after it in the button row,
 ## or in the edit row), enabled while a wave is planned and disabled during
 ## the replay and at the end. In the compact landscape layout the button row
 ## and the edit row each stay one row, as they were before the pill. Right to
@@ -483,10 +480,15 @@ func _check_tutorial_pill(board: Control, label: String) -> void:
 	if pill == null or hint == null:
 		_check(false, "%s: the HUD has the Tutorial pill" % label)
 		return
-	if bool(hud.call("tutorial_pill_left_out")):
-		_check(bool(hud.call("is_compact")) and not bool(hud.call("is_portrait")) and float(_settings.get("font_scale")) > 1.05,
-			"%s: the Tutorial pill is left out only of a full compact rail above font scale 1.0" % label)
-		return
+	var mistakes: Button = hud.get("mistakes_button") as Button
+	if not bool(hud.call("is_portrait")) and not mistakes.visible:
+		# Without the mistakes toggle Rotate, Remove and Hint keep their keycaps
+		# in landscape (only the pill's own cap may give way, PILL CAP).
+		var bare: PackedStringArray = PackedStringArray()
+		for button: Button in [hud.get("rotate_button"), hud.get("remove_button"), hint]:
+			if Keycap.hints_shown() and Keycap.key_of(button).is_empty() and not KeyBindings.label(_action_of(hud, button)).is_empty():
+				bare.append(str(button.name))
+		_check(bare.is_empty(), "%s: Rotate, Remove and Hint keep their keycaps %s" % [label, str(bare)])
 	var rect: Rect2 = pill.get_global_rect()
 	var window: Rect2 = board.get_global_rect()
 	_check(pill.is_visible_in_tree() and rect.size.x >= 43.5 and rect.size.y >= 43.5 and window.grow(0.5).encloses(rect) and pill.text == I18n.t("Tutorial"),
@@ -506,6 +508,63 @@ func _check_tutorial_pill(board: Control, label: String) -> void:
 	if pill.get_parent() == hint.get_parent() and absf(rect.position.y - hint_rect.position.y) < 0.5:
 		var rtl: bool = pill.is_layout_rtl()
 		_check((rect.position.x < hint_rect.position.x) == rtl, "%s: the pill is drawn %s of Hint" % [label, "left" if rtl else "right"])
+
+
+func _action_of(hud: Control, button: Button) -> StringName:
+	if button == hud.get("rotate_button"):
+		return &"rotate_operator"
+	if button == hud.get("remove_button"):
+		return &"remove_operator"
+	return &"show_hint"
+
+
+## Lines of a row: the distinct tops of its visible children.
+func _row_line_count(row: Control) -> int:
+	var tops: Array[int] = []
+	for child: Node in row.get_children():
+		var control: Control = child as Control
+		if control != null and control.visible and not tops.has(roundi(control.position.y)):
+			tops.append(roundi(control.position.y))
+	return tops.size()
+
+
+## Crowded rails (finding: the pill was hidden at 960x540 font 2.0 and in
+## Dutch with the mistakes toggle): the pill stays visible, 44 px, inside the
+## rail, the fixed controls fit, and no row has more lines than without it.
+func _test_crowded_pill(n: int, frame: Vector2, scale: float, code: StringName, with_mistakes: bool) -> void:
+	var where: String = "level %d %dx%d font %.1f %s%s" % [n, roundi(frame.x), roundi(frame.y), scale, code, " with mistakes" if with_mistakes else ""]
+	_section("the Tutorial pill on a crowded rail: " + where)
+	_settings.call("set_font_scale", scale)
+	_settings.call("set_language", code)
+	var board: Control = await _make_board(n, frame)
+	var hud: Control = _hud(board)
+	if with_mistakes:
+		hud.call("set_mistakes_available", true, true)
+	await _frames(3)
+	var rows: Array[Control] = [_part(hud, "ButtonRow"), _part(hud, "EditRow")]
+	var with_pill: Array[int] = [_row_line_count(rows[0]), _row_line_count(rows[1])]
+	var pill: Button = hud.get("tutorial_button") as Button
+	var panel: Rect2 = _part(hud, "Panel").get_global_rect()
+	var rect: Rect2 = pill.get_global_rect()
+	_check(pill.is_visible_in_tree() and rect.size.x >= 43.5 and rect.size.y >= 43.5 and panel.grow(0.5).encloses(rect),
+		"%s: the pill is visible, at least 44 x 44 and inside the rail (%s in %s)" % [where, str(rect), str(panel)])
+	var outside: PackedStringArray = PackedStringArray()
+	for node_name: String in FIXED:
+		var node: Control = _part(hud, node_name)
+		if node == null or not node.is_visible_in_tree() or node.get_global_rect().end.y > frame.y + 0.5 or node.get_global_rect().end.x > frame.x + 0.5:
+			outside.append(node_name)
+	_check(outside.is_empty(), "%s: the fixed controls fit %s" % [where, str(outside)])
+	hud.call("set_tutorial_available", false)
+	await _frames(3)
+	var without: Array[int] = [_row_line_count(rows[0]), _row_line_count(rows[1])]
+	_check(with_pill[0] <= without[0] and with_pill[1] <= maxi(1, without[1]),
+		"%s: the pill adds no line (button row %d vs %d, edit row %d vs %d)" % [where, with_pill[0], without[0], with_pill[1], without[1]])
+	hud.call("set_tutorial_available", true)
+	await _frames(1)
+	_check_no_errors("with the pill on a crowded rail, " + where)
+	await _free_board(board)
+	_settings.call("set_language", &"en")
+	_settings.call("set_font_scale", 1.0)
 
 
 ## The rewind buttons (spec 15.19): visible, 44 px targets inside the rail,
@@ -804,6 +863,14 @@ func _test_compact_mistakes(n: int) -> void:
 	_check(toggle.is_visible_in_tree() and toggle.get_parent() == edit_row, "level %d 960x540: the mistakes toggle is in the edit row" % n)
 	_check(edit_row.size.y <= 44.5 and _part(hud, "ButtonRow").size.y <= 44.5,
 		"level %d 960x540: the edit row (%.0f px) and the button row stay one row" % [n, edit_row.size.y])
+	var lines_before: Array[int] = [_row_line_count(_part(hud, "ButtonRow")), _row_line_count(edit_row)]
+	var width_before: float = toggle.size.x
+	hud.call("set_mistakes_available", true, false)
+	await _frames(3)
+	_check(absf(toggle.size.x - width_before) < 0.5 and _row_line_count(_part(hud, "ButtonRow")) == lines_before[0] and _row_line_count(edit_row) == lines_before[1],
+		"level %d 960x540: the toggle's label change keeps its width (%.0f -> %.0f) and the rows' lines" % [n, width_before, toggle.size.x])
+	hud.call("set_mistakes_available", true, true)
+	await _frames(3)
 	_check_fits(board, "level %d 960x540 with the mistakes toggle" % n, 540.0, board.get("level") as LevelData)
 	_check_rewind(board, "level %d 960x540 with the mistakes toggle" % n, false, false)
 	_check_compact(board, "level %d 960x540 with the mistakes toggle" % n, board.get("level") as LevelData)
@@ -819,8 +886,6 @@ func _test_small_frame(n: int) -> void:
 	var hud: Control = _hud(board)
 	var outside: PackedStringArray = PackedStringArray()
 	for node_name: String in FIXED:
-		if _pill_left_out(hud, node_name):
-			continue
 		var node: Control = _part(hud, node_name)
 		if node == null or not node.is_visible_in_tree() or node.get_global_rect().end.y > 600.5:
 			outside.append(node_name)
@@ -854,8 +919,6 @@ func _test_large_font(n: int, frame: Vector2) -> void:
 	_check(scroll.follow_focus, "%s font 2.0: the info block follows the focus" % where)
 	var outside: PackedStringArray = PackedStringArray()
 	for node_name: String in FIXED:
-		if _pill_left_out(hud, node_name):
-			continue
 		var node: Control = _part(hud, node_name)
 		if node == null or not node.is_visible_in_tree() or node.get_global_rect().end.y > frame.y + 0.5 or node.get_global_rect().end.x > frame.x + 0.5:
 			outside.append(node_name)
@@ -927,8 +990,6 @@ func _test_replay_fit(n: int, code: StringName) -> void:
 		"%s: the Pulse row needs %.0f of %.0f px" % [where, line.get_combined_minimum_size().x, line.size.x])
 	var outside: PackedStringArray = PackedStringArray()
 	for node_name: String in FIXED:
-		if _pill_left_out(hud, node_name):
-			continue
 		var node: Control = _part(hud, node_name)
 		if node == null or not node.is_visible_in_tree():
 			outside.append("%s missing" % node_name)

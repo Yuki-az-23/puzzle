@@ -170,7 +170,8 @@ extends Control
 ##   the panel minus the board margin; set_grid_size() tells the HUD the
 ##   grid; board_area_changed tells the board to lay out again. Pulse and the
 ##   tray are never in a region that scrolls on its own.
-##   BARE CAPS: the keycaps of Rotate, Remove, Hint and Tutorial go when the rows
+##   BARE CAPS (also a step of the compact landscape rail's Tutorial pill,
+##   TUTORIAL PILL): the keycaps of Rotate, Remove, Hint and Tutorial go when the rows
 ##   without them give the board a larger cell (360x560 with key hints
 ##   shown), and Pulse's planning keycap goes when Pulse does not fit beside
 ##   the last row with it (font scale 2.0 at 360 wide). The tooltips and
@@ -221,19 +222,20 @@ extends Control
 ##   A black-glass pill "Tutorial" with the Tutorial key (KeyBindings.TUTORIAL,
 ##   default T) as its keycap; it emits tutorial_pressed and the board opens
 ##   the level's tutorial (GameBoard.request_tutorial(&"button")). Like Hint
-##   it is disabled outside planning (set_mode()); set_tutorial_available()
-##   hides it on a level with nothing to show. It costs the rail no height
-##   where it can: in landscape it sits in the button row right after Hint
-##   when that adds no line, else at the end of the edit row (Rotate /
-##   Remove / mistakes toggle) when that adds no line there (1280x720,
-##   1024x600 and 960x540 at font scale 1.0), else the same with the
-##   keycaps of Rotate, Remove, Hint and Tutorial off (BARE CAPS: 960x540 with
-##   the mistakes toggle), else after Hint anyway on the full rail (above
-##   font scale 1.0, where the info block scrolls); a compact rail that has
-##   no room left (960x540 at font scale 2.0 in a long language) leaves it
-##   out (tutorial_pill_left_out()): the Hint panel's Tutorial button and
-##   the Tutorial key still open the tutorial (_place_tutorial_pill(), after
-##   the rewind buttons are placed). In
+##   it is disabled outside planning (set_mode()), and a press of it while
+##   disabled (a click, a tap, Enter / Space) still emits tutorial_pressed,
+##   so the board says why on the status line (touch has no tooltip; as for
+##   the rewind buttons). set_tutorial_available() hides it on a level with
+##   nothing to show; otherwise it is always on screen. In landscape it
+##   costs the rail no line where it can: after Hint when that adds no line
+##   to the button row, else the same without its own keycap (PILL CAP),
+##   else at the end of the edit row (Rotate / Remove / mistakes toggle;
+##   1280x720 and 960x540 at font scale 1.0 in English), with or without its
+##   keycap, else with the keycaps of Rotate, Remove and Hint off too (BARE
+##   CAPS; 960x540 with the mistakes toggle), else after Hint with the row's
+##   text a little smaller (ROW TEXT: long languages, font scale 2.0), and
+##   only when no size fits does the row wrap (_place_tutorial_pill(),
+##   after the rewind buttons are placed). In
 ##   portrait it ends the edit row when it adds no line there (on an
 ##   upright tablet only when the tray still shares that line), else it is
 ##   the second button of the last row, after Hint, and takes part in BARE
@@ -456,8 +458,8 @@ var pulse_button: Button = null
 var hint_button: Button = null
 ## The Tutorial pill next to Hint (spec 15.30, TUTORIAL PILL in the header).
 var tutorial_button: Button = null
-## The level has a tutorial to open (set_tutorial_available()); the pill can
-## still be left out of a full compact rail (TUTORIAL PILL in the header).
+## The level has a tutorial to open (set_tutorial_available()); the pill is
+## shown exactly then (TUTORIAL PILL in the header).
 var _tutorial_available: bool = true
 var restart_button: Button = null
 var menu_button: Button = null
@@ -504,8 +506,12 @@ var _skip_bare: bool = false
 ## A layout left the rewind control in its row because a press was down
 ## (REWIND in the header); it is placed again when the press is over.
 var _rewind_move_waiting: bool = false
-## Portrait: the keycaps of Rotate, Remove and Hint are off (BARE CAPS).
+## The keycaps of Rotate, Remove, Hint and Tutorial are off (BARE CAPS: portrait,
+## and a step of the compact landscape rail's Tutorial pill).
 var _bare_caps: bool = false
+## Landscape: the Tutorial pill's own keycap is off (PILL CAP, see
+## _place_tutorial_pill()).
+var _pill_bare: bool = false
 ## Portrait: Pulse's planning keycap is off (BARE CAPS).
 var _pulse_bare: bool = false
 var _compact: bool = false
@@ -1258,6 +1264,7 @@ func _build() -> void:
 	tutorial_button = _rail_button(I18n.t("Tutorial"), I18n.t("Tutorial"), "")
 	tutorial_button.name = "TutorialButton"
 	tutorial_button.pressed.connect(_emit_pressed.bind(&"tutorial_pressed"))
+	tutorial_button.gui_input.connect(_on_tutorial_disabled_input)
 	restart_button = _rail_button(I18n.t("Restart"), I18n.t("Restart level"), "")
 	restart_button.name = "RestartButton"
 	restart_button.pressed.connect(_emit_pressed.bind(&"restart_pressed"))
@@ -1663,7 +1670,7 @@ func _place(control: Control, home: Container, index: int) -> void:
 
 
 ## The control panel's button rows for `inner` px with `gap` gaps, with the
-## keycaps of Rotate, Remove and Hint (`caps`) or without them (measured with
+## keycaps of Rotate, Remove, Hint and Tutorial (`caps`) or without them (measured with
 ## the icons taken off for a moment). The edit row holds Rotate, Remove, the
 ## mistakes toggle (while it is visible and `with_mistakes`; else it is in
 ## the strip, MISTAKES TOGGLE in PORTRAIT) and the rewind buttons; the last
@@ -1829,8 +1836,9 @@ func _set_tray_line(on: bool, edit_w: float) -> void:
 		focused.grab_focus.call_deferred()
 
 
-## Portrait: the mistakes toggle keeps the width of its wider label ("Show
-## mistakes" / "Hide mistakes"), so a press never makes its row wrap anew.
+## The mistakes toggle keeps the width of its wider label ("Show mistakes" /
+## "Hide mistakes"), so a press never makes its row wrap anew (portrait, and
+## the landscape rows the Tutorial pill is measured against).
 func _fit_mistakes_width() -> void:
 	var face: Font = mistakes_button.get_theme_font(&"font")
 	var px: int = mistakes_button.get_theme_font_size(&"font_size")
@@ -1905,7 +1913,8 @@ func _fit_last_row_font(room: float) -> bool:
 	return changed
 
 
-## The rail buttons whose keycap goes first in portrait (BARE CAPS).
+## The rail buttons whose keycap goes first (BARE CAPS: portrait, and the
+## compact landscape rail's Tutorial pill).
 func _cap_buttons() -> Array[Button]:
 	return [rotate_button, remove_button, hint_button, tutorial_button]
 
@@ -1928,9 +1937,12 @@ func _set_bare_caps(bare: bool) -> void:
 	Keycap.set_button_key(tutorial_button, _cap_key(KeyBindings.TUTORIAL), RAIL_CAP)
 
 
-## The keycap text of a rail button's `action`: "" while BARE CAPS holds.
+## The keycap text of a rail button's `action`: "" while BARE CAPS holds
+## (and for the Tutorial pill while PILL CAP holds).
 func _cap_key(action: StringName) -> String:
-	return "" if _bare_caps else KeyBindings.label(action)
+	if _bare_caps or (_pill_bare and action == KeyBindings.TUTORIAL):
+		return ""
+	return KeyBindings.label(action)
 
 
 ## The portrait layout (PORTRAIT in the header): places the strip and the
@@ -1953,11 +1965,12 @@ func _layout_portrait(notify: bool = true) -> void:
 	# only when it fits, see REPLAY LABEL).
 	_tighten_button_row(true)
 	_pulse_button_widest()
-	# _portrait_rows() places the Tutorial pill: a landscape fit made before
-	# the form was known may have left it out of a full compact rail.
+	# _portrait_rows() places the Tutorial pill; a landscape fit made before
+	# the form was known may have taken its keycap off (PILL CAP).
 	if tutorial_button != null:
 		tutorial_button.visible = _tutorial_available
-	# The rows with the keycaps of Rotate, Remove and Hint, and without them
+		_set_pill_bare(false)
+	# The rows with the keycaps of Rotate, Remove, Hint and Tutorial, and without them
 	# (BARE CAPS in PORTRAIT): they go only when that gives the board a
 	# larger cell. Pulse's own keycap goes only when Pulse does not fit
 	# beside the narrowest last row with it.
@@ -2388,90 +2401,133 @@ func _tighten_button_row(tight: bool) -> void:
 			button.add_theme_stylebox_override(state, UiStyle.pill_button_box(&"glass", state, TIGHT_PAD, 6.0))
 
 
-## Landscape rail (TUTORIAL PILL in the header): the Tutorial pill goes in
-## the button row after Hint when that adds no flow line there; else after
-## the edit row's last button (Remove, or the compact mistakes toggle) when
-## that adds none there; else the same two tries again with the keycaps of
-## Rotate, Remove, Hint and Tutorial off (BARE CAPS; the tooltips and
-## accessible descriptions keep the keys); else in the button row anyway,
-## with the keycaps (the row wraps; only above font scale 1.0, where the info
-## block scrolls), or in the compact layout left out (hidden). `inner` is the rail's inner width. A focused pill keeps
-## the focus when it moves (_place()).
+## Landscape rail (TUTORIAL PILL in the header): the Tutorial pill is always
+## shown on a level with a tutorial, and costs the button row and the edit
+## row no line against the rail without it where it can (one more line makes
+## the info block scroll at 1280x720 on level 23, and at font scale 2.0
+## pushes Pulse off a 960x540 screen). The first of these that adds no line
+## is used:
+##   1. after Hint in the button row; 2. the same with the pill's own keycap
+##   off (PILL CAP); 3. at the end of the edit row (after Remove, or the
+##   compact mistakes toggle); 4. the same with PILL CAP; 5. and 6. after
+##   Hint, then in the edit row, with the keycaps of Rotate, Remove and Hint
+##   off too (BARE CAPS; 960x540 with the mistakes toggle); 7. after Hint
+##   with the text of the button row's buttons (Hint, Tutorial, Restart,
+##   Menu, Settings) smaller, the same size for all, never below
+##   UiStyle.MIN_TEXT_PX (ROW TEXT: long languages, large font scales);
+##   8. after Hint anyway, and the row wraps.
+## Tooltips and accessible descriptions always keep the keys. `inner` is the
+## rail's inner width. A focused pill keeps the focus when it moves
+## (_place()).
 func _place_tutorial_pill(inner: float) -> void:
 	if tutorial_button == null or _portrait:
 		return
 	_home_tutorial_pill(inner)
-	# Trying the keycaps on and off may have resized buttons while a row was
-	# sorting (a sort asked for then is dropped): sort the rows again.
+	# Trying the keycaps and text sizes may have resized buttons while a row
+	# was sorting (a sort asked for then is dropped): sort the rows again.
 	for row: Container in [_edit_row, _button_row]:
 		row.queue_sort.call_deferred()
 
 
 ## _place_tutorial_pill() without the sorts after it.
 func _home_tutorial_pill(inner: float) -> void:
+	_set_pill_bare(false)
 	_set_bare_caps(false)
+	_fit_row_text(0)
 	tutorial_button.visible = _tutorial_available
+	if mistakes_button.visible:
+		# A press switches "Show mistakes" / "Hide mistakes": the toggle keeps
+		# the wider width, so the rows measured here never wrap anew.
+		_fit_mistakes_width()
 	if not _tutorial_available:
 		_place(tutorial_button, _button_row, hint_button.get_index() + 1 if hint_button.get_parent() == _button_row else 0)
 		return
-	for bare: bool in [false, true]:
-		if bare:
-			if not _caps_shown_now():
-				break
-			_set_bare_caps(true)
-		var home: Container = _pill_home(inner)
-		if home == _edit_row:
-			_place(tutorial_button, _edit_row, _edit_row.get_child_count() - (1 if tutorial_button.get_parent() == _edit_row else 0))
-			return
-		if home == _button_row:
+	# The rows as they are without the pill: the pill may not add a line.
+	var base_buttons: int = _row_lines(_button_row, inner, false)
+	var base_edit: int = maxi(1, _row_lines(_edit_row, inner, false))
+	# Keycaps: 0 all shown, 1 the pill's own off (PILL CAP), 2 Rotate's,
+	# Remove's and Hint's off too (BARE CAPS). Beside Hint first: the pill
+	# without its keycap there wins over the edit row.
+	for attempt: Vector2i in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1), Vector2i(2, 0), Vector2i(2, 1)]:
+		if attempt.x > 0 and not _caps_shown_now():
+			continue
+		_set_bare_caps(attempt.x == 2)
+		_set_pill_bare(attempt.x == 1)
+		if attempt.y == 0 and _row_lines(_button_row, inner, true) <= base_buttons:
 			_place(tutorial_button, _button_row, hint_button.get_index() + 1)
 			return
-	_set_bare_caps(false)
+		if attempt.y == 1 and _row_lines(_edit_row, inner, true) <= base_edit:
+			_place(tutorial_button, _edit_row, _edit_row.get_child_count() - (1 if tutorial_button.get_parent() == _edit_row else 0))
+			return
+	# ROW TEXT: the button row's text a little smaller, keycaps as they are.
 	_place(tutorial_button, _button_row, hint_button.get_index() + 1)
-	# A compact rail has no room for one more line (font scale 2.0 at 960x540
-	# in a long language): the pill is left out there, and the Hint panel's
-	# Tutorial button and the Tutorial key still open the tutorial.
-	if _compact:
-		tutorial_button.visible = false
+	var px: int = settings_button.get_theme_font_size(&"font_size")
+	while px > UiStyle.MIN_TEXT_PX:
+		px -= 1
+		_fit_row_text(px)
+		if _row_lines(_button_row, inner, true) <= base_buttons:
+			return
+	# Nothing fits: the row wraps, with the theme's text and the keycaps.
+	_fit_row_text(0)
+	_set_bare_caps(false)
+	_set_pill_bare(false)
 
 
-## True while the level has a tutorial but a full compact rail left the
-## Tutorial pill out (TUTORIAL PILL in the header).
-func tutorial_pill_left_out() -> bool:
-	return _tutorial_available and tutorial_button != null and not tutorial_button.visible
+## Landscape, ROW TEXT in _place_tutorial_pill(): the text of the button
+## row's buttons at `px`, or with 0 at the theme's size again.
+func _fit_row_text(px: int) -> void:
+	for button: Button in [hint_button, tutorial_button, restart_button, menu_button, settings_button]:
+		if px <= 0:
+			button.remove_theme_font_size_override(&"font_size")
+		else:
+			button.add_theme_font_size_override(&"font_size", px)
 
 
-## Landscape: the row the Tutorial pill joins without a new flow line there,
-## the button row first (after Hint), then the edit row; null when neither
-## has room for it at its current width.
-func _pill_home(inner: float) -> Container:
+## Landscape: the flow lines `row` (the button row or the edit row) needs at
+## `inner` with its visible buttons, and `with_pill` the Tutorial pill too
+## (after Hint in the button row, at the end of the edit row).
+func _row_lines(row: Container, inner: float, with_pill: bool) -> int:
 	var pill_w: float = tutorial_button.get_combined_minimum_size().x
-	var row_gap: float = float(_button_row.get_theme_constant(&"h_separation"))
-	var row: Array[float] = []
-	var row_with: Array[float] = []
-	for child: Node in _button_row.get_children():
+	var widths: Array[float] = []
+	for child: Node in row.get_children():
 		var control: Control = child as Control
 		if control == null or control == tutorial_button or not control.visible:
 			continue
-		row.append(control.get_combined_minimum_size().x)
-		row_with.append(control.get_combined_minimum_size().x)
-		if control == hint_button:
-			row_with.append(pill_w)
-	var row_lines: int = 0 if row.is_empty() else flow_lines(row, inner, row_gap).back() + 1
-	if row_with.is_empty() or flow_lines(row_with, inner, row_gap).back() + 1 <= row_lines:
-		return _button_row
-	var edit_gap: float = float(_edit_row.get_theme_constant(&"h_separation"))
-	var edit: Array[float] = []
-	for child: Node in _edit_row.get_children():
-		var control: Control = child as Control
-		if control == null or control == tutorial_button or not control.visible:
-			continue
-		edit.append(control.get_combined_minimum_size().x)
-	var edit_lines: int = 0 if edit.is_empty() else flow_lines(edit, inner, edit_gap).back() + 1
-	edit.append(pill_w)
-	if flow_lines(edit, inner, edit_gap).back() + 1 <= maxi(1, edit_lines):
-		return _edit_row
-	return null
+		widths.append(control.get_combined_minimum_size().x)
+		if with_pill and control == hint_button:
+			widths.append(pill_w)
+	if with_pill and row == _edit_row:
+		widths.append(pill_w)
+	if widths.is_empty():
+		return 0
+	return flow_lines(widths, inner, float(row.get_theme_constant(&"h_separation"))).back() + 1
+
+
+## The Tutorial pill was clicked, tapped or activated while disabled (a
+## replay, the level's end): emits tutorial_pressed anyway, so the board says
+## why (GameBoard.request_tutorial() refuses gently; touch has no tooltip).
+func _on_tutorial_disabled_input(event: InputEvent) -> void:
+	if not tutorial_button.disabled:
+		return
+	var mouse: InputEventMouseButton = event as InputEventMouseButton
+	var click: bool = mouse != null and mouse.pressed and mouse.button_index == MOUSE_BUTTON_LEFT
+	if click or (event.is_action_pressed(&"ui_accept") and not event.is_echo()):
+		tutorial_pressed.emit()
+
+
+## Landscape, PILL CAP: takes the Tutorial pill's own keycap off (`bare`) or
+## puts it back. Its tooltip and accessible description keep the key.
+func _set_pill_bare(bare: bool) -> void:
+	if bare == _pill_bare:
+		return
+	_pill_bare = bare
+	Keycap.set_button_key(tutorial_button, _cap_key(KeyBindings.TUTORIAL), RAIL_CAP)
+
+
+## True while the Tutorial pill shows no keycap because the compact rail had
+## no room for it (PILL CAP in _place_tutorial_pill()), or BARE CAPS holds.
+func tutorial_pill_bare() -> bool:
+	return _pill_bare or _bare_caps
 
 
 ## Shows the Tutorial pill, or hides it on a level that has neither tutorial

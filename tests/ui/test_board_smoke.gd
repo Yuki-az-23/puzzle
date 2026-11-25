@@ -3027,8 +3027,12 @@ func _test_tutorial_pill() -> void:
 	board.call("play_solution_step")
 	board.call("start_pulse")
 	_check(board.call("is_replaying") and pill.disabled, "level 9: the pill is disabled during the replay")
-	pill.emit_signal(&"pressed")
-	_check(not board.call("is_tutorial_open"), "level 9: a press during the replay opens nothing")
+	# A real click on the disabled pill (touch has no tooltip): the board says why.
+	_click(pill.get_global_rect().get_center())
+	await _frames(1)
+	_check(not board.call("is_tutorial_open"), "level 9: a click during the replay opens nothing")
+	_check(_status_label_of(board).text == "The tutorial opens while you plan a wave.",
+		"level 9: a click on the disabled pill says why ('%s')" % _status_label_of(board).text)
 	board.call("skip_replay")
 	await _frames(1)
 	_check(not pill.disabled, "level 9: the pill is enabled again while the next wave is planned")
@@ -3049,6 +3053,19 @@ func _test_tutorial_pill() -> void:
 	var step: TutorialData.Step = level.tutorial.steps[4]
 	_check(int(player.call("step_index")) == 4 and step.demo != null and (step.demo.level as LevelData).has_waiting(),
 		"level 19: step 5 of 6 is the Waiting Observers demo")
+	board.call("close_dialog")
+	await _free_board(board)
+	# A level with an intro and no steps: the pill is there and opens the intro.
+	board = _make_board({"level_number": 9})
+	await _frames(3)
+	level = board.get("level") as LevelData
+	level.tutorial.steps.clear()
+	_check(bool(board.call("has_tutorial_content")), "intro only: the level still has tutorial content")
+	board.call("request_tutorial")
+	await _frames(1)
+	_check(board.call("is_dialog_open") and not board.call("is_tutorial_open"),
+		"intro only: the request opens the intro panel")
+	_check(_status_label_of(board).text != "This level has no tutorial.", "intro only: no 'no tutorial' refusal")
 	board.call("close_dialog")
 	_check_no_errors("with the Tutorial pill")
 	await _free_board(board)

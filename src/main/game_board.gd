@@ -99,7 +99,9 @@ extends Control
 ##   A level with no steps but an "intro" shows the intro in the Dialog
 ##   panel where the policy says tutorial. restart_level() and a resume show
 ##   nothing new. On demand: the Tutorial key (KeyBindings.TUTORIAL, default
-##   T) and the HUD's Tutorial pill call request_tutorial() (refused with a
+##   T) and the HUD's Tutorial pill call request_tutorial() (the steps, or
+##   the intro panel on a level without steps; the pill is shown exactly
+##   when one of them exists, has_tutorial_content(); refused with a
 ##   gentle line, also announced, while a wave is replayed; once the level
 ##   is ending only announced, so the outcome line stays); the hint
 ##   chip's "Tutorial" button and the Hint panel's "Show tutorial" stay. A
@@ -846,7 +848,7 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 	_log_begin(resume, resumed)
 	_refresh_rewind(true)
 	_hud.set_mistakes_available(not _mistakes.is_empty(), _show_mistakes)
-	_hud.set_tutorial_available(level.tutorial.has_steps() or not level.intro.strip_edges().is_empty())
+	_hud.set_tutorial_available(has_tutorial_content())
 	_refresh_hint_note()
 	_link_tab_order()
 	_mark_preview_dirty()
@@ -859,7 +861,7 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 	# A resumed board opens the tutorial only when it was open (spec 15.25).
 	var tutorial_step: Variant = resume.get("tutorial_step", -1) if resumed else -1
 	if show_intro and not resumed:
-		_start_by_policy(level_name)
+		_start_by_policy()
 	elif (tutorial_step is int or tutorial_step is float) and int(tutorial_step) >= 0 and open_tutorial(int(tutorial_step)):
 		pass
 	else:
@@ -872,13 +874,13 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 ## A fresh start (spec 15.30, TutorialPolicy): the tutorial on the first
 ## visit of levels 1-2 and once after two tries that were not won, else the
 ## level's cue on the status line, else straight onto the board.
-func _start_by_policy(level_name: String) -> void:
+func _start_by_policy() -> void:
 	var saves: SaveScript = _saves()
 	var seen: bool = saves != null and saves.tutorial_seen(level_number)
 	var fails: int = saves.get_fails(level_number) if saves != null else 0
 	var popped: bool = saves != null and saves.tutorial_popped(level_number)
 	var has_steps: bool = level.tutorial.has_steps()
-	var has_tutorial: bool = has_steps or not level.intro.strip_edges().is_empty()
+	var has_tutorial: bool = has_tutorial_content()
 	match TutorialPolicy.at_start(level_number, seen, fails, popped, has_tutorial, level.has_cue()):
 		TutorialPolicy.SHOW_TUTORIAL:
 			if TutorialPolicy.open_reason(level_number, seen, fails, popped, has_tutorial) == TutorialPolicy.REASON_AFTER_FAILS:
@@ -889,19 +891,33 @@ func _start_by_policy(level_name: String) -> void:
 				_announce(line)
 			if has_steps and open_tutorial():
 				return
-			if level.intro.strip_edges().is_empty():
+			if not _open_intro_tutorial():
 				_focus_cursor()
-				return
-			# No steps: the intro panel is this level's tutorial.
-			if saves != null:
-				saves.mark_tutorial_seen(level_number)
-			var intro: String = I18n.t_data(level.intro)
-			_show_dialog(DIALOG_INTRO, I18n.t("Level %d: %s") % [level.number, level_name], KeyBindings.active().expand(intro), I18n.t("Start"), intro.strip_edges())
 		TutorialPolicy.SHOW_CUE:
 			_show_cue()
 			_focus_cursor()
 		_:
 			_focus_cursor()
+
+
+## The level has something the Tutorial key and pill can open: tutorial
+## steps, or failing that an intro text (shown in the intro panel). The HUD
+## shows its Tutorial pill exactly then (spec 15.30).
+func has_tutorial_content() -> bool:
+	return level != null and (level.tutorial.has_steps() or not level.intro.strip_edges().is_empty())
+
+
+## A level without tutorial steps: its intro text in the intro panel, which is
+## then its tutorial (marked seen). False when it has no intro either.
+func _open_intro_tutorial() -> bool:
+	if level == null or level.intro.strip_edges().is_empty():
+		return false
+	var saves: SaveScript = _saves()
+	if saves != null:
+		saves.mark_tutorial_seen(level_number)
+	var intro: String = I18n.t_data(level.intro)
+	_show_dialog(DIALOG_INTRO, I18n.t("Level %d: %s") % [level.number, I18n.t_data(level.name)], KeyBindings.active().expand(intro), I18n.t("Start"), intro.strip_edges())
+	return true
 
 
 ## Opens the level's animated tutorial at `step` (from 0), as at the start of
@@ -939,8 +955,9 @@ func open_tutorial(step: int = 0) -> bool:
 ## a wave is replayed (the status line says so gently and screen readers
 ## hear it) and once the level is ending or over: then the status line keeps
 ## the level's outcome and only screen readers hear that the tutorial can be
-## opened on the next try. A level with no tutorial says so the same way as a
-## replay. Closes an intro or Hint panel first. `how`: &"key" or &"button"
+## opened on the next try. A level without steps opens its intro panel
+## instead (has_tutorial_content()); one with neither says so the same way as
+## a replay. Closes an intro or Hint panel first. `how`: &"key" or &"button"
 ## (the button route plays the UI sound).
 func request_tutorial(how: StringName = &"button") -> bool:
 	if is_tutorial_open():
@@ -965,6 +982,9 @@ func request_tutorial(how: StringName = &"button") -> bool:
 	_tutorial_by_player = true
 	var opened: bool = open_tutorial()
 	_tutorial_by_player = false
+	if not opened and not level.tutorial.has_steps():
+		# No steps: the intro panel is this level's tutorial, as at the start.
+		opened = _open_intro_tutorial()
 	if not opened:
 		var none: String = I18n.t("This level has no tutorial.")
 		_set_status(none)
