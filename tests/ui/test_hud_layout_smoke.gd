@@ -169,7 +169,8 @@ const STRIP_FALLBACKS: PackedStringArray = [
 	"402x679 ru touch L7", "402x679 ru touch L21", "402x679 ru touch L25", "390x664 ru touch L7",
 	"390x664 ru touch L21", "390x664 ru touch L25", "360x560 ru touch L13", "360x560 ru touch L21",
 	"360x560 ru touch L25", "402x679 he touch L25", "390x664 he touch L25", "360x560 he touch L21",
-	"360x560 he touch L25"
+	"360x560 he touch L25", "360x560 ru keys L7", "430x740 ru keys L25", "360x560 ru touch L7",
+	"430x740 ru touch L25"
 ]
 const STRIP_LANGUAGES: Array[StringName] = [&"en", &"rm", &"ru", &"he"]
 ## Waiting Observers (spec 15.29): per level with one, the actions that,
@@ -198,12 +199,12 @@ const TABLET_CLEARANCE: float = 0.44
 const ESSENTIAL: Array[String] = [
 	"LevelLabel", "ScoreDisplay", "WaveIndicator", "WavePreview", "ZoneProgress", "Status",
 	"OperatorTray", "EditRow", "PulseTimer", "PulseButton", "ButtonRow",
-	"RewindButton", "RewindFirstButton",
+	"RewindButton", "RewindFirstButton", "TutorialButton",
 ]
 ## The fixed controls under the info block (they never scroll).
 const FIXED: Array[String] = [
 	"OperatorTray", "EditRow", "PulseTimer", "PulseButton", "ButtonRow",
-	"RewindButton", "RewindFirstButton",
+	"RewindButton", "RewindFirstButton", "TutorialButton",
 ]
 
 
@@ -445,6 +446,8 @@ func _check_fits(board: Control, label: String, bottom: float, level: LevelData)
 	var outside: PackedStringArray = PackedStringArray()
 	var scroll_rect: Rect2 = scroll.get_global_rect()
 	for node_name: String in names:
+		if _pill_left_out(hud, node_name):
+			continue
 		var node: Control = _part(hud, node_name)
 		if node == null or not node.is_visible_in_tree():
 			outside.append("%s missing" % node_name)
@@ -457,6 +460,52 @@ func _check_fits(board: Control, label: String, bottom: float, level: LevelData)
 		elif not FIXED.has(node_name) and rect.end.y > scroll_rect.end.y + 0.5:
 			outside.append("%s ends at %.0f, under the info block (%.0f)" % [node_name, rect.end.y, scroll_rect.end.y])
 	_check(outside.is_empty(), "%s: every essential control is on screen %s" % [label, str(outside)])
+	_check_tutorial_pill(board, label)
+
+
+## True for the Tutorial pill while a full compact rail left it out
+## (Hud.tutorial_pill_left_out(): 960x540 at font scale 2.0 in a long
+## language); _check_tutorial_pill() checks where that may happen.
+func _pill_left_out(hud: Control, node_name: String) -> bool:
+	return node_name == "TutorialButton" and hud != null and bool(hud.call("tutorial_pill_left_out"))
+
+
+## The Tutorial pill (spec 15.30): visible, at least 44 x 44, inside the
+## window, named "Tutorial", next to Hint (right after it in the button row,
+## or in the edit row), enabled while a wave is planned and disabled during
+## the replay and at the end. In the compact landscape layout the button row
+## and the edit row each stay one row, as they were before the pill. Right to
+## left, a pill on Hint's line is drawn left of Hint.
+func _check_tutorial_pill(board: Control, label: String) -> void:
+	var hud: Control = _any_hud(board)
+	var pill: Button = hud.get("tutorial_button") as Button if hud != null else null
+	var hint: Button = hud.get("hint_button") as Button if hud != null else null
+	if pill == null or hint == null:
+		_check(false, "%s: the HUD has the Tutorial pill" % label)
+		return
+	if bool(hud.call("tutorial_pill_left_out")):
+		_check(bool(hud.call("is_compact")) and not bool(hud.call("is_portrait")) and float(_settings.get("font_scale")) > 1.05,
+			"%s: the Tutorial pill is left out only of a full compact rail above font scale 1.0" % label)
+		return
+	var rect: Rect2 = pill.get_global_rect()
+	var window: Rect2 = board.get_global_rect()
+	_check(pill.is_visible_in_tree() and rect.size.x >= 43.5 and rect.size.y >= 43.5 and window.grow(0.5).encloses(rect) and pill.text == I18n.t("Tutorial"),
+		"%s: the Tutorial pill is visible, at least 44 x 44, inside the window (%s)" % [label, str(rect)])
+	var home: String = str(pill.get_parent().name)
+	_check((pill.get_parent() == hint.get_parent() and pill.get_index() == hint.get_index() + 1) or home == "EditRow",
+		"%s: the pill follows Hint or ends the edit row (%s)" % [label, home])
+	var session: GameSession = board.get("session") as GameSession
+	var planning: bool = session != null and not session.is_finished and not bool(board.call("is_replaying"))
+	_check(pill.disabled != planning, "%s: the pill is %s" % [label, "enabled while planning" if planning else "disabled outside planning"])
+	if bool(hud.call("is_compact")) and not bool(hud.call("is_portrait")) and float(_settings.get("font_scale")) < 1.05:
+		var edit: Control = _part(hud, "EditRow")
+		var row: Control = _part(hud, "ButtonRow")
+		_check(edit.size.y <= 44.5 and row.size.y <= 44.5,
+			"%s: with the pill the edit row (%.0f px) and the button row (%.0f px) stay one row" % [label, edit.size.y, row.size.y])
+	var hint_rect: Rect2 = hint.get_global_rect()
+	if pill.get_parent() == hint.get_parent() and absf(rect.position.y - hint_rect.position.y) < 0.5:
+		var rtl: bool = pill.is_layout_rtl()
+		_check((rect.position.x < hint_rect.position.x) == rtl, "%s: the pill is drawn %s of Hint" % [label, "left" if rtl else "right"])
 
 
 ## The rewind buttons (spec 15.19): visible, 44 px targets inside the rail,
@@ -770,6 +819,8 @@ func _test_small_frame(n: int) -> void:
 	var hud: Control = _hud(board)
 	var outside: PackedStringArray = PackedStringArray()
 	for node_name: String in FIXED:
+		if _pill_left_out(hud, node_name):
+			continue
 		var node: Control = _part(hud, node_name)
 		if node == null or not node.is_visible_in_tree() or node.get_global_rect().end.y > 600.5:
 			outside.append(node_name)
@@ -803,6 +854,8 @@ func _test_large_font(n: int, frame: Vector2) -> void:
 	_check(scroll.follow_focus, "%s font 2.0: the info block follows the focus" % where)
 	var outside: PackedStringArray = PackedStringArray()
 	for node_name: String in FIXED:
+		if _pill_left_out(hud, node_name):
+			continue
 		var node: Control = _part(hud, node_name)
 		if node == null or not node.is_visible_in_tree() or node.get_global_rect().end.y > frame.y + 0.5 or node.get_global_rect().end.x > frame.x + 0.5:
 			outside.append(node_name)
@@ -874,6 +927,8 @@ func _test_replay_fit(n: int, code: StringName) -> void:
 		"%s: the Pulse row needs %.0f of %.0f px" % [where, line.get_combined_minimum_size().x, line.size.x])
 	var outside: PackedStringArray = PackedStringArray()
 	for node_name: String in FIXED:
+		if _pill_left_out(hud, node_name):
+			continue
 		var node: Control = _part(hud, node_name)
 		if node == null or not node.is_visible_in_tree():
 			outside.append("%s missing" % node_name)
@@ -1084,6 +1139,7 @@ func _check_portrait(board: Control, label: String, n: int, frame: Vector2, rtl:
 			"%s: the level line '%s' is never cut without its tooltip" % [label, line.text])
 	var picker: Control = hud.get("language_picker") as Control
 	_check(picker != null and strip.is_ancestor_of(picker), "%s: the language button is in the strip" % label)
+	_check_tutorial_pill(board, label)
 
 
 func _test_portrait_level(n: int, frame: Vector2, language: StringName = &"en", mistakes: bool = false) -> void:

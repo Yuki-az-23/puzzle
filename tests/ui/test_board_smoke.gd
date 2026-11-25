@@ -309,6 +309,7 @@ func _run() -> void:
 	await _test_failed_outcomes()
 	await _test_lost_particle_is_not_red()
 	await _test_start_policy()
+	await _test_tutorial_pill()
 	await _test_tutorials()
 	if _detail > 0:
 		await _test_inside_main()
@@ -2992,6 +2993,64 @@ func _test_start_policy() -> void:
 		"level 9: T during the end banner keeps the outcome line ('%s')" % _status_label_of(board).text)
 	_check(_announcements > heard and _last_announcement == "You can open the tutorial on your next try.", "level 9: and screen readers hear when it can open ('%s')" % _last_announcement)
 	_check_no_errors("in the tutorial start policy")
+	await _free_board(board)
+
+
+## The HUD's Tutorial pill (spec 15.30): next to Hint, it opens the
+## tutorial while planning and is disabled during a replay; on level 19 it
+## reaches the Waiting Observers step (5 of 6, the waiting_trail demo).
+func _test_tutorial_pill() -> void:
+	print("")
+	print("--- the Tutorial pill (spec 15.30) ---")
+	var board: Control = _make_board({"level_number": 9})
+	await _frames(3)
+	var hud: Control = board.get_node("HUD")
+	var pill: Button = hud.get("tutorial_button") as Button
+	var hint: Button = hud.get("hint_button") as Button
+	_check(pill != null and pill.name == "TutorialButton" and pill.is_visible_in_tree() and pill.text == "Tutorial",
+		"level 9: the HUD shows the Tutorial pill")
+	if pill == null:
+		await _free_board(board)
+		return
+	_check((pill.get_parent() == hint.get_parent() and pill.get_index() == hint.get_index() + 1) or pill.get_parent().name == "EditRow",
+		"level 9: the pill sits right after Hint, or in the edit row (%s)" % pill.get_parent().name)
+	_check(not pill.disabled and pill.accessibility_description.contains("Shortcut: T."),
+		"level 9: the pill is enabled while planning and names its key ('%s')" % pill.accessibility_description)
+	_check(not board.call("is_dialog_open"), "level 9: no tutorial before the press")
+	pill.emit_signal(&"pressed")
+	await _frames(1)
+	_check(board.call("is_tutorial_open"), "level 9: the pill opens the tutorial")
+	var log: ActionLog = board.call("get_action_log")
+	_check(log.has_player_action(), "level 9: opening it with the pill is a player action")
+	board.call("close_dialog")
+	await _frames(1)
+	board.call("play_solution_step")
+	board.call("start_pulse")
+	_check(board.call("is_replaying") and pill.disabled, "level 9: the pill is disabled during the replay")
+	pill.emit_signal(&"pressed")
+	_check(not board.call("is_tutorial_open"), "level 9: a press during the replay opens nothing")
+	board.call("skip_replay")
+	await _frames(1)
+	_check(not pill.disabled, "level 9: the pill is enabled again while the next wave is planned")
+	await _free_board(board)
+	# Level 19: the Waiting Observers step stays reachable.
+	board = _make_board({"level_number": 19})
+	await _frames(3)
+	hud = board.get_node("HUD")
+	pill = hud.get("tutorial_button") as Button
+	pill.emit_signal(&"pressed")
+	await _frames(1)
+	var player: Control = _tutorial_of(board)
+	_check(board.call("is_tutorial_open") and int(player.call("step_count")) == 6, "level 19: the pill opens the six-step tutorial")
+	for i: int in 4:
+		player.call("next")
+	await _frames(1)
+	var level: LevelData = board.get("level") as LevelData
+	var step: TutorialData.Step = level.tutorial.steps[4]
+	_check(int(player.call("step_index")) == 4 and step.demo != null and (step.demo.level as LevelData).has_waiting(),
+		"level 19: step 5 of 6 is the Waiting Observers demo")
+	board.call("close_dialog")
+	_check_no_errors("with the Tutorial pill")
 	await _free_board(board)
 
 

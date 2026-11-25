@@ -1031,6 +1031,7 @@
 	"Hide the hint": "Скрыть подсказку",
 	"Hides the hint. It does not cost anything.": "Скрывает подсказку. Это ничего не стоит.",
 	"Tutorial": "Обучение",
+	"Shows how this level works, step by step.": "Показывает шаг за шагом, как устроен этот уровень.",
 	"Hides the hint. It does not cost anything. Shortcut: %s.": "Скрывает подсказку. Это ничего не стоит. Клавиша: %s.",
 	"Starts this level again from the first wave. Shortcut: %s.": "Запускает этот уровень заново с первой волны. Клавиша: %s.",
 	"%s. World: %s.": "%s. Мир: %s.",

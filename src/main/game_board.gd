@@ -846,6 +846,7 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 	_log_begin(resume, resumed)
 	_refresh_rewind(true)
 	_hud.set_mistakes_available(not _mistakes.is_empty(), _show_mistakes)
+	_hud.set_tutorial_available(level.tutorial.has_steps() or not level.intro.strip_edges().is_empty())
 	_refresh_hint_note()
 	_link_tab_order()
 	_mark_preview_dirty()
@@ -1780,8 +1781,7 @@ func _build_ui() -> void:
 	add_child(_hud)
 	_hud.pulse_pressed.connect(_on_pulse_pressed)
 	_hud.hint_pressed.connect(_on_hint_pressed)
-	if _hud.has_signal(&"tutorial_pressed"):
-		_hud.connect(&"tutorial_pressed", _on_tutorial_button_pressed)
+	_hud.tutorial_pressed.connect(_on_tutorial_button_pressed)
 	_hud.restart_pressed.connect(_on_restart_pressed)
 	_hud.menu_pressed.connect(_on_menu_pressed)
 	_hud.settings_pressed.connect(_on_settings_pressed)

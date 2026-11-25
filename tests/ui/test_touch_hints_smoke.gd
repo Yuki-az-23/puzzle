@@ -331,6 +331,12 @@ func _test_hud(n: int, where: String) -> void:
 		if button.tooltip_text.find("Shortcut") >= 0 or Keycap.make_tooltip(button, button.tooltip_text) != null:
 			keyed_tip.append("%s: '%s'" % [button.name, button.tooltip_text])
 	_check(keyed_tip.is_empty(), "%s level %d: no HUD tooltip names a key %s" % [where, n, str(keyed_tip)])
+	# The Tutorial pill (spec 15.30): no cap and no "Shortcut:" on screen,
+	# its key still said to screen readers.
+	_check_capless(hud, ["TutorialButton"], "%s level %d Tutorial pill" % [where, n])
+	var pill: Button = hud.find_child("TutorialButton", true, false) as Button
+	_check(pill != null and pill.is_visible_in_tree() and pill.accessibility_description.contains("Shortcut: %s." % KeyBindings.keys_text(KeyBindings.TUTORIAL)),
+		"%s level %d: the Tutorial pill shows and says its key to screen readers ('%s')" % [where, n, pill.accessibility_description if pill != null else ""])
 	var rewind: Node = hud.get("rewind_control")
 	var rewind_button: Control = hud.find_child("RewindButton", true, false) as Control
 	_check(rewind != null and str(rewind.call(&"_key_text")) == "" and rewind_button != null
@@ -701,6 +707,9 @@ func _test_key_press() -> void:
 			plain_tips.append(button.name)
 	_check(keyed.size() >= 3 and bare.is_empty(), "the HUD buttons have their caps back (%d) %s" % [keyed.size(), str(bare)])
 	_check(plain_tips.is_empty(), "the HUD tooltips draw their keys again %s" % str(plain_tips))
+	var pill_back: Button = hud.find_child("TutorialButton", true, false) as Button
+	_check(pill_back != null and pill_back.icon != null and Keycap.key_of(pill_back) == KeyBindings.label(KeyBindings.TUTORIAL),
+		"the Tutorial pill has its cap back")
 	var redrawn: bool = true
 	for op: int in GameTypes.OP_TYPE_COUNT:
 		redrawn = redrawn and str(tray.call(&"last_drawn_key", op)) == OperatorTray.shortcut_key(op)

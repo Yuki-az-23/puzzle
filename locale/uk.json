@@ -1155,6 +1155,7 @@
 	"Hide the hint": "Сховати підказку",
 	"Hides the hint. It does not cost anything.": "Ховає підказку. Це нічого не коштує.",
 	"Tutorial": "Навчання",
+	"Shows how this level works, step by step.": "Показує крок за кроком, як влаштований цей рівень.",
 	"Hides the hint. It does not cost anything. Shortcut: %s.": "Ховає підказку. Це нічого не коштує. Клавіша: %s.",
 	"Starts this level again from the first wave. Shortcut: %s.": "Запускає цей рівень заново з першої хвилі. Клавіша: %s.",
 	"%s. World: %s.": "%s. Світ: %s.",
