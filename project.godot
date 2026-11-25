@@ -11,7 +11,7 @@ config_version=5
 [application]
 
 config/name="Equilibrium"
-config/version="0.29.0"
+config/version="0.29.1"
 run/main_scene="res://src/main/main.tscn"
 run/main_scene.showcase="res://screens/look_showcase/look_showcase.tscn"
 config/features=PackedStringArray("4.6", "GL Compatibility")
