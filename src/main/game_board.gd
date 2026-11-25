@@ -225,6 +225,19 @@ extends Control
 ##   board or when another level is loaded. They never show the solution:
 ##   every cell comes from the player's own attempt.
 ##
+## CAP LOSS (spec 15.5)
+##   A Kin merge whose sum is over 9 destroys the surplus. It is no lost
+##   particle, so nothing else would show it. While planning, the path
+##   preview writes "max 9: -5" over that Kin (cap_marks(); with the path
+##   lines, and in the cell's description: "This pulse would destroy 5
+##   density here..."). In the replay the same words rise from the Kin for
+##   1.3 s (also under reduced motion, in place of the action word) and its
+##   cell shows the soft refused cue; the wave banner and the announcement
+##   name the destroyed density, and that wave is not a perfect wave
+##   (GameSession). The words are TutorialDemo.operate_word()'s, the same as
+##   in the tutorial's demo, in the warn colour (status.warn): the board
+##   never asks for red (game look spec, section 7).
+##
 ## CRYSTAL EFFECTS (spec 8.2 "Equilibrium Wave" / "Fragment", spec 7 level 25)
 ##   A perfect turn floods the grid with light from the middle outwards and
 ##   crystallizes it (CrystalLayer, MODE_PERFECT), and a crystal grows where
@@ -342,6 +355,7 @@ const EntropyBackdrop := preload("res://src/ui/entropy_backdrop.gd")
 const BoardReflection := preload("res://src/ui/board_reflection.gd")
 const WavePacer := preload("res://src/main/wave_pacer.gd")
 const HintPlanner := preload("res://src/systems/hint_planner.gd")
+const TutorialDemo := preload("res://src/systems/tutorial_demo.gd")
 const HintOverlay := preload("res://src/ui/hint_overlay.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
@@ -529,6 +543,12 @@ var _preview_dirty: bool = false
 var _path_segments: Array[Dictionary] = []
 var _path_ends: Array[Dictionary] = []
 var _heat: Dictionary[Vector2i, int] = {}
+## Operator cell -> density the upcoming pulse would destroy there by the
+## cap of 9 (CAP LOSS in the header). Filled by _update_preview().
+var _cap_marks: Dictionary[Vector2i, int] = {}
+## Operator cell -> density destroyed there so far in the wave being
+## replayed, so the words over a Kin that caps twice show the sum.
+var _cap_shown: Dictionary[Vector2i, int] = {}
 
 # Replay.
 var _speed: float = 1.0
@@ -2809,6 +2829,9 @@ func _update_cell_a11y(pos: Vector2i) -> void:
 			description += I18n.t("%s selects it, %s removes it.") % [_key_accept, _key_remove]
 		else:
 			description += I18n.t("%s selects it, %s rotates it, %s removes it.") % [_key_accept, _key_rotate, _key_remove]
+		var cap_loss: int = _cap_marks.get(pos, 0)
+		if cap_loss > 0 and not _replaying and not _ending and not session.is_finished:
+			description += " " + I18n.t("This pulse would destroy %d density here: a particle holds at most %d.") % [cap_loss, GameTypes.MAX_DENSITY]
 	else:
 		name_text = "%s, %s" % [cell.describe_kind(), cell.where()]
 		description = cell.describe_role()
@@ -3499,12 +3522,16 @@ func _update_preview() -> void:
 	_path_segments.clear()
 	_path_ends.clear()
 	_heat.clear()
+	var caps_before: Dictionary[Vector2i, int] = _cap_marks
+	_cap_marks = {}
 	if _path_layer != null:
 		_path_layer.queue_redraw()
 	if session == null or session.is_finished or _replaying or _ending:
+		_refresh_cap_cells(caps_before)
 		return
 	var result: TurnResult = session.preview_pulse()
 	if result == null:
+		_refresh_cap_cells(caps_before)
 		return
 	if session.entropy_enabled:
 		# While planning, the gauge and the background show where this pulse
@@ -3529,6 +3556,10 @@ func _update_preview() -> void:
 						var out_id: int = snapshot["id"]
 						var out_type: int = snapshot["type"]
 						types[out_id] = out_type
+					var destroyed: int = TutorialDemo.discarded_density(event)
+					if destroyed > 0:
+						var cap_pos: Vector2i = event["pos"]
+						_cap_marks[cap_pos] = _cap_marks.get(cap_pos, 0) + destroyed
 				&"move":
 					var move_id: int = event["id"]
 					var previous: Vector2i = event["from"]
@@ -3549,6 +3580,32 @@ func _update_preview() -> void:
 				&"lost":
 					var lost_pos: Vector2i = event["pos"]
 					_path_ends.append({"pos": lost_pos, "kind": &"lost"})
+	_refresh_cap_cells(caps_before)
+
+
+## The density the upcoming pulse would destroy by the cap of 9, per operator
+## cell (CAP LOSS in the header; for tests and the cell descriptions).
+func cap_marks() -> Dictionary[Vector2i, int]:
+	_ensure_preview()
+	return _cap_marks.duplicate()
+
+
+## Writes the descriptions of the cells whose predicted cap loss changed.
+func _refresh_cap_cells(before: Dictionary[Vector2i, int]) -> void:
+	var changed: Dictionary[Vector2i, bool] = {}
+	for pos: Vector2i in before:
+		if _cap_marks.get(pos, 0) != before[pos]:
+			changed[pos] = true
+	for pos: Vector2i in _cap_marks:
+		if before.get(pos, 0) != _cap_marks[pos]:
+			changed[pos] = true
+	for pos: Vector2i in changed:
+		_update_cell_a11y(pos)
+
+
+## The words for `destroyed` density over the cap: "max 9: -5".
+static func cap_word(destroyed: int) -> String:
+	return I18n.t("max %d: -%d") % [GameTypes.MAX_DENSITY, destroyed]
 
 
 func _draw_paths() -> void:
@@ -3601,6 +3658,19 @@ func _draw_paths() -> void:
 			var arm: float = cell * 0.13
 			layer.draw_line(at + Vector2(-arm, -arm), at + Vector2(arm, arm), bad, width + 1.0)
 			layer.draw_line(at + Vector2(-arm, arm), at + Vector2(arm, -arm), bad, width + 1.0)
+	# CAP LOSS: the density a merge would destroy, written over its Kin.
+	var cap_size: int = maxi(ThemePalette.font_size(12), roundi(cell * 0.24))
+	for cap_pos: Vector2i in _cap_marks:
+		# Over the cell; under it in the top row, so it stays on the board.
+		var cap_side: float = 0.5 if cap_pos.y == 0 else -0.5
+		var cap_at: Vector2 = _clamp_to_board(_cell_center(cap_pos) + Vector2(0.0, cell * cap_side), 0.1)
+		# The whole label stays between the board's side edges (small cells).
+		var cap_text: String = cap_word(_cap_marks[cap_pos])
+		var cap_half: float = ThemePalette.font().get_string_size(cap_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, cap_size).x * 0.5
+		var board_width: float = float(_grid_size.x) * cell
+		if cap_half * 2.0 <= board_width:
+			cap_at.x = clampf(cap_at.x, cap_half, board_width - cap_half)
+		ThemePalette.draw_text_centered(layer, cap_at, cap_text, cap_size, UiStyle.color(&"status.warn"), 4, Color(0.0, 0.0, 0.0, 0.85))
 
 
 ## Keeps a pixel position within `margin` cells of the grid (for marks and
@@ -3788,6 +3858,11 @@ func _compute_step_seconds(step_total: int) -> float:
 
 func _begin_replay(result: TurnResult) -> void:
 	_replaying = true
+	# The prediction is over: its marks go (the next plan computes new ones).
+	var caps_before: Dictionary[Vector2i, int] = _cap_marks
+	_cap_marks = {}
+	_cap_shown.clear()
+	_refresh_cap_cells(caps_before)
 	_replay_instant = false
 	_replay_result = result
 	_hud.entropy_gauge.clear_predicted()
@@ -4079,7 +4154,18 @@ func _show_operate(event: Dictionary, show: bool) -> void:
 	if view != null and acted:
 		# Only a real act lights the pill; a pass-through (KIND_PASS) does not.
 		view.light_up()
-	if _reduced() and acted:
+	# CAP LOSS: density over 9 was destroyed here. Said in words in every
+	# motion mode, with the soft refused cue on the cell.
+	var destroyed: int = TutorialDemo.discarded_density(event)
+	if destroyed > 0:
+		# One text per spot (ParticleSpawner): a Kin that caps again while
+		# its words still show gets the sum, as the preview and banner do.
+		_cap_shown[pos] = _cap_shown.get(pos, 0) + destroyed
+		_float_text(at - Vector2(0.0, _cell_size * 0.42), cap_word(_cap_shown[pos]), UiStyle.color(&"status.warn"), 1.3)
+		var cap_cell: GridCell = _cells.get(pos)
+		if cap_cell != null:
+			cap_cell.refused()
+	elif _reduced() and acted:
 		# Text labels instead of effects (spec 14.5).
 		var dominant: StringName = event["kind"]
 		var word: String = I18n.t(ACTION_WORDS[dominant]) if ACTION_WORDS.has(dominant) else String(dominant)
@@ -4214,6 +4300,8 @@ func _finish_replay() -> void:
 	var care: String = care_line(result.care_points)
 	if not care.is_empty():
 		short_text += "   " + care
+	if result.capped_density > 0:
+		short_text += "   " + cap_word(result.capped_density)
 	if result.perfect:
 		short_text += "   " + I18n.t("PERFECT WAVE")
 	var spoken: String = ""
@@ -4230,6 +4318,8 @@ func _finish_replay() -> void:
 		spoken += " " + care + "."
 	if not waiting_line.is_empty():
 		spoken += " " + waiting_line
+	if result.capped_density > 0:
+		spoken += " " + I18n.t("A particle holds at most %d density, so %d density is destroyed.") % [GameTypes.MAX_DENSITY, result.capped_density]
 	if result.perfect:
 		spoken += " " + I18n.t("Perfect wave.")
 	if session.entropy_enabled:

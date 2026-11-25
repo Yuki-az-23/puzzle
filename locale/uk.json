@@ -313,7 +313,7 @@
 	],
 	"The last turn was played, but not every goal was met.": "Останній хід зіграно, але не всі цілі виконано.",
 	"The %s in %s received %d of %d density.": "%s (%s) отримав щільність %d з %d.",
-	"Check that particles reach each %s and that it accepts their type. An %s counts density, so merging particles with %s before they arrive loses nothing.": "Перевірте, що частинки доходять до кожного %s і що він приймає їхній тип. %s рахує щільність, тож злиття частинок оператором %s дорогою нічого не відбирає.",
+	"Check that particles reach each %s and that it accepts their type. An %s counts density, so merging particles with %s before they arrive loses nothing while the sum is %d or less; density over %d is destroyed.": "Перевірте, що частинки доходять до кожного %s і що він приймає їхній тип. %s рахує щільність, тож злиття частинок оператором %s дорогою нічого не відбирає, поки сума не більша за %d; щільність понад %d зникає.",
 	"The required combo \"%s\" was not triggered.": "Обов'язкове комбо «%s» не спрацювало.",
 	"The required combo %s was not triggered.": "Обов'язкове комбо «%s» не спрацювало.",
 	"For %s, one particle has to pass these operators in this order: %s.": "Для комбо «%s» одна частинка має пройти ці оператори в такому порядку: %s.",
@@ -516,7 +516,7 @@
 	"%s (x%d, +%d) was never triggered; the best known play reaches it.": "Комбо «%s» (x%d, +%d) так і не спрацювало, а найкраще відоме рішення його збирає.",
 	"No perfect-turn bonus %s (+%d each): particles were lost.": "Немає бонусу за ідеальний хід %s (по +%d): частинки загубилися.",
 	"No perfect-turn bonus %s (+%d each): nothing was collected.": "Немає бонусу за ідеальний хід %s (по +%d): нічого не зібрано.",
-	"A turn with at least one collection, no losses and chaos in the %s zone earns +%d.": "Хід, у якому зібрано принаймні одну частинку, немає втрат, а хаос у зоні %s, приносить +%d.",
+	"A turn with at least one collection, no lost particles or density and chaos in the %s zone earns +%d.": "Хід, у якому зібрано принаймні одну частинку, не втрачено ні частинок, ні щільності, а хаос у зоні %s, приносить +%d.",
 	"Chaos ended at %s, not within %d of an edge of the %s zone (%s to %s), so the near-miss bonus (+%d) was missed.": "Хаос закінчився на %s, далі ніж на %d від краю зони %s (від %s до %s), тому бонус «на межі» (+%d) втрачено.",
 	"On the last turn, finish with chaos just inside the zone: within %d of either edge.": "На останньому ході закінчіть із хаосом трохи всередині зони: не далі %d від будь-якого краю.",
 	"You placed %s operators more than the best known play needs; each operator left in stock is worth +%d.": [
@@ -760,13 +760,14 @@
 	"The level ended too early: on the turns after it, the best known play sends %s through %s. Keep the level going to reach them.": "Рівень завершився надто рано: на наступних ходах найкращий відомий розв'язок пропускає %s через %s. Протримайтеся довше, щоб до них дійти.",
 	"collected nothing": "нічого не зібрала",
 	"lost particles": "втратила частинки",
+	"merged more than %d density into one particle": "злила понад %d щільності в одну частинку",
 	"ended with chaos outside the %s zone": "завершила хід з хаосом поза зоною %s",
 	"Perfect turn": "Ідеальний хід",
 	"Denser particles": "Щільніші частинки",
 	"Fewer operators": "Менше операторів",
 	"Near miss": "На межі",
-	"collect at least one particle, lose none and keep chaos in the %s zone": "зберіть хоча б одну частинку, нічого не втрачайте й тримайте хаос у зоні %s",
-	"collect at least one particle and lose none": "зберіть хоча б одну частинку й нічого не втрачайте",
+	"collect at least one particle, lose no particle or density and keep chaos in the %s zone": "зберіть хоча б одну частинку, не втрачайте ні частинок, ні щільності й тримайте хаос у зоні %s",
+	"collect at least one particle and lose no particle or density": "зберіть хоча б одну частинку й не втрачайте ні частинок, ні щільності",
 	"Make %s perfect: %s, for +%d each. The best known play does.": "Ідеальний хід (%s): %s — по +%d за кожен. Так робить найкращий відомий розв'язок.",
 	"Make %s perfect: %s, for +%d each. The best known play does; this attempt %s.": "Ідеальний хід (%s): %s — по +%d за кожен. Так робить найкращий відомий розв'язок, а ця спроба %s.",
 	"Same patterns, less density: on %s the best known play brings %d density into the %s, this attempt %d.": "Ті самі прийоми, але менше щільності (%s): найкращий відомий розв'язок приносить %d щільності в %s, а ця спроба — %d.",
@@ -1510,5 +1511,7 @@
 		"Хвилю %d з %d завершено. Зібрано: %d, загублено: %d. Мінус %d очко.",
 		"Хвилю %d з %d завершено. Зібрано: %d, загублено: %d. Мінус %d очки.",
 		"Хвилю %d з %d завершено. Зібрано: %d, загублено: %d. Мінус %d очок."
-	]
+	],
+	"This pulse would destroy %d density here: a particle holds at most %d.": "Цей імпульс знищить тут %d щільності: частинка вміщує не більше %d.",
+	"It needs %d more density, and merges over %d destroyed %d density of a type it accepts: keep those stacks apart, so they do not merge into more than %d.": "Йому потрібно ще %d щільності, а злиття понад %d знищили %d щільності придатного типу: розведіть ці стоси, щоб вони не зливалися більше ніж у %d."
 }

@@ -499,7 +499,7 @@
 	"%s (x%d, +%d) was never triggered; the best known play reaches it.": "%s (x%d, +%d) n'è mai vegnida activada; il meglier gieu enconuschent la cuntanscha.",
 	"No perfect-turn bonus %s (+%d each): particles were lost.": "Nagin bonus da runda perfetga %s (+%d mintgina): particlas èn idas a perder.",
 	"No perfect-turn bonus %s (+%d each): nothing was collected.": "Nagin bonus da runda perfetga %s (+%d mintgina): nagut è vegnì rimnà.",
-	"A turn with at least one collection, no losses and chaos in the %s zone earns +%d.": "Ina runda cun almain ina rimnada, naginas perditas e caos en la zona %s porta +%d.",
+	"A turn with at least one collection, no lost particles or density and chaos in the %s zone earns +%d.": "Ina runda cun almain ina rimnada, naginas perditas da particlas u densitad e caos en la zona %s porta +%d.",
 	"Chaos ended at %s, not within %d of an edge of the %s zone (%s to %s), so the near-miss bonus (+%d) was missed.": "Il caos è finì tar %s, betg entaifer %d d'in ur da la zona %s (%s fin %s), perquai è il bonus per pauc (+%d) ì a perder.",
 	"On the last turn, finish with chaos just inside the zone: within %d of either edge.": "En l'ultima runda, termina cun caos gist entaifer la zona: entaifer %d d'in dals urs.",
 	"You placed %s operators more than the best known play needs; each operator left in stock is worth +%d.": [
@@ -657,13 +657,14 @@
 	"The level ended too early: on the turns after it, the best known play sends %s through %s. Keep the level going to reach them.": "Il nivel è finì memia baud: en las rundas suenter, il meglier gieu enconuschent trametta %s tras %s. Tegna il nivel en gang per las cuntanscher.",
 	"collected nothing": "nagut rimnà",
 	"lost particles": "pers particlas",
+	"merged more than %d density into one particle": "unì dapli che %d densitad en ina particla",
 	"ended with chaos outside the %s zone": "finì cun caos ordaifer la zona %s",
 	"Perfect turn": "Runda perfetga",
 	"Denser particles": "Particlas pli densas",
 	"Fewer operators": "Pli paucs operaturs",
 	"Near miss": "Per pauc",
-	"collect at least one particle, lose none and keep chaos in the %s zone": "rimnar almain ina particla, perder nagina e tegnair il caos en la zona %s",
-	"collect at least one particle and lose none": "rimnar almain ina particla e perder nagina",
+	"collect at least one particle, lose no particle or density and keep chaos in the %s zone": "rimnar almain ina particla, perder nagina particla e nagina densitad e tegnair il caos en la zona %s",
+	"collect at least one particle and lose no particle or density": "rimnar almain ina particla e perder nagina particla e nagina densitad",
 	"Make %s perfect: %s, for +%d each. The best known play does.": "Fa %s perfetga: %s, per +%d mintgina. Il meglier gieu enconuschent fa quai.",
 	"Make %s perfect: %s, for +%d each. The best known play does; this attempt %s.": "Fa %s perfetga: %s, per +%d mintgina. Il meglier gieu enconuschent fa quai; quest emprov ha %s.",
 	"Finish with fewer operators placed: the best known play ends with %s more still in stock, worth +%d each. Look for an operator that does not change where the particles go.": [
@@ -1422,7 +1423,7 @@
 	"%s %d got %d of %d": "%s %d ha survegnì %d da %d",
 	"Try guiding more particles into an %s, or place %s after %s so the copies are resolved again.": "Emprova da manar dapli particlas en in %s, u plazza %s suenter %s, uschia che las copias vegnan puspè resolvidas.",
 	"The %s in %s received %d of %d density.": "Il %s en %s ha survegnì %d da %d densitad.",
-	"Check that particles reach each %s and that it accepts their type. An %s counts density, so merging particles with %s before they arrive loses nothing.": "Controllescha che las particlas cuntanschian mintga %s e ch'el accepta lur tip. In %s dumbra la densitad, perquai na perdas ti nagut, sche ti unischas particlas cun %s avant ch'ellas arrivan.",
+	"Check that particles reach each %s and that it accepts their type. An %s counts density, so merging particles with %s before they arrive loses nothing while the sum is %d or less; density over %d is destroyed.": "Controllescha che las particlas cuntanschian mintga %s e ch'el accepta lur tip. In %s dumbra la densitad, perquai na perdas ti nagut, sche ti unischas particlas cun %s avant ch'ellas arrivan, uschè ditg che la summa è %d u damain; densitad sur %d vegn destruida.",
 	"The %s at %s%s received %d of %d density.": "Il %s en %s%s ha survegnì %d da %d densitad.",
 	"This %s received %d of %d density.": "Quest %s ha survegnì %d da %d densitad.",
 	"%s ran into a %s after %s %s.": "%s: cunter in %s suenter %s %s.",
@@ -1487,5 +1488,7 @@
 	"Wave %d of %d finished. %d collected, %d lost. Minus %d points.": [
 		"Unda %d da %d terminada. %d rimnadas, %d persas. Minus %d punct.",
 		"Unda %d da %d terminada. %d rimnadas, %d persas. Minus %d puncts."
-	]
+	],
+	"This pulse would destroy %d density here: a particle holds at most %d.": "Quest impuls destruiss qua %d densitad: ina particla tegna maximalmain %d.",
+	"It needs %d more density, and merges over %d destroyed %d density of a type it accepts: keep those stacks apart, so they do not merge into more than %d.": "El basegna anc %d densitad, ed uniuns sur %d han destruì %d densitad d'in tip ch'el accepta: tegna separadas questas plunas, per ch'ellas na s'uneschian betg a dapli che %d."
 }

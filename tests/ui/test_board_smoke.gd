@@ -307,6 +307,7 @@ func _run() -> void:
 	await _test_missing_level()
 	await _test_failed_outcomes()
 	await _test_lost_particle_is_not_red()
+	await _test_cap_loss_is_shown()
 	await _test_tutorials()
 	if _detail > 0:
 		await _test_inside_main()
@@ -2739,6 +2740,70 @@ func _test_lost_particle_is_not_red() -> void:
 	board.call("skip_replay")
 	await _free_board(board)
 	_check_no_errors("with a lost particle")
+
+
+## CAP LOSS (spec 15.5): level 5's third wave sends 6 and 8 red density to
+## [3, 3] at the same moment. A Kin there merges 14 into 9: the preview
+## names the 5 destroyed before the pulse, the replay, the banner and the
+## announcement name it after, and the wave is not a perfect wave.
+func _test_cap_loss_is_shown() -> void:
+	print("")
+	print("--- density over 9: shown before and after the pulse ---")
+	if not _levels.call("has_level", 5):
+		print("  skip  no level 5")
+		return
+	for reduced: bool in [false, true]:
+		_set_setting("reduced_motion", &"reduced_motion", reduced)
+		var mode: String = "reduced motion" if reduced else "full motion"
+		var board: Control = _make_board({"level_number": 5})
+		await _frames(3)
+		board.call("close_dialog")
+		board.call("set_cascade_speed", 1.0)
+		var session: GameSession = _session_of(board)
+		for _wave: int in 2:
+			board.call("start_pulse")
+			board.call("skip_replay", false)
+			await _frames(3)
+		_check(session.turn_index == 2 and not session.is_finished, "%s: the third wave is planned (turn %d)" % [mode, session.turn_index])
+		var empty: Dictionary = board.call("cap_marks")
+		_check(empty.is_empty(), "%s: no Kin, no cap mark (%s)" % [mode, str(empty)])
+		var at: Vector2i = Vector2i(3, 3)
+		_check(board.call("place_operator_at", at, GameTypes.OpType.ADDER, GameTypes.DIR_DOWN), "%s: a Kin goes where the two stacks meet" % mode)
+		await _frames(2)
+		var marks: Dictionary = board.call("cap_marks")
+		_check(marks.size() == 1 and int(marks.get(at, 0)) == 5, "%s: the preview marks 5 destroyed density on the Kin (%s)" % [mode, str(marks)])
+		var described: String = (_grid_cell(board, at) as Control).accessibility_description
+		_check(described.contains("This pulse would destroy 5 density here: a particle holds at most 9."), "%s: the Kin's description says so (%s)" % [mode, described])
+		_announced.clear()
+		board.call("start_pulse")
+		var layer: Node = board.get_node("ParticleLayer")
+		var word: Dictionary = {}
+		var deadline: int = Time.get_ticks_msec() + 20000
+		while board.call("is_replaying") and word.is_empty() and Time.get_ticks_msec() < deadline:
+			await process_frame
+			var texts: Array[Dictionary] = layer.call("effects_of", ParticleSpawner.EFFECT_TEXT)
+			for effect: Dictionary in texts:
+				if str(effect.get("text", "")) == "max 9: -5":
+					word = effect
+		_check(not word.is_empty(), "%s: the replay writes 'max 9: -5' over the Kin" % mode)
+		if not word.is_empty():
+			var warn: Color = UiStyle.color(&"status.warn")
+			var color: Color = word["color"]
+			_check(is_equal_approx(color.r, warn.r) and is_equal_approx(color.g, warn.g) and is_equal_approx(color.b, warn.b),
+				"%s: in the warn colour, not red (%s)" % [mode, color])
+		board.call("skip_replay", false)
+		await _frames(3)
+		var result: TurnResult = session.last_result
+		_check(result != null and result.capped_density == 5 and not result.perfect,
+			"%s: 5 density destroyed, not a perfect wave" % mode)
+		var banner: String = (board.get("_banner_label") as Label).text
+		_check(banner.contains("max 9: -5") and not banner.contains("PERFECT WAVE"), "%s: the banner names the loss (%s)" % [mode, banner])
+		var said: String = " ".join(_announced)
+		_check(said.contains("A particle holds at most 9 density, so 5 density is destroyed.") and not said.contains("Perfect wave."),
+			"%s: the announcement names the loss (%s)" % [mode, said])
+		await _free_board(board)
+	_set_setting("reduced_motion", &"reduced_motion", false)
+	_check_no_errors("with a cap loss")
 
 
 ## Overload and stasis, forced with the debug chaos override on the first

@@ -484,7 +484,7 @@
 	"%s (x%d, +%d) was never triggered; the best known play reaches it.": "%s (x%d, +%d) is nooit gemaakt; de beste bekende oplossing haalt hem wel.",
 	"No perfect-turn bonus %s (+%d each): particles were lost.": "Geen bonus voor een perfecte beurt %s (+%d per stuk): er gingen deeltjes verloren.",
 	"No perfect-turn bonus %s (+%d each): nothing was collected.": "Geen bonus voor een perfecte beurt %s (+%d per stuk): er is niets verzameld.",
-	"A turn with at least one collection, no losses and chaos in the %s zone earns +%d.": "Een beurt met minstens één verzameld deeltje, geen verlies en chaos in de %s-zone levert +%d op.",
+	"A turn with at least one collection, no lost particles or density and chaos in the %s zone earns +%d.": "Een beurt met minstens één verzameld deeltje, geen verloren deeltjes of dichtheid en chaos in de %s-zone levert +%d op.",
 	"Chaos ended at %s, not within %d of an edge of the %s zone (%s to %s), so the near-miss bonus (+%d) was missed.": "Chaos eindigde op %s, niet binnen %d van een rand van de %s-zone (%s tot %s), dus de randbonus (+%d) is gemist.",
 	"On the last turn, finish with chaos just inside the zone: within %d of either edge.": "Eindig in de laatste beurt met chaos net binnen de zone: binnen %d van een van beide randen.",
 	"You placed %s operators more than the best known play needs; each operator left in stock is worth +%d.": [
@@ -642,13 +642,14 @@
 	"The level ended too early: on the turns after it, the best known play sends %s through %s. Keep the level going to reach them.": "Het level eindigde te vroeg: in de beurten daarna stuurt de beste bekende oplossing %s door %s. Houd het level gaande om daar te komen.",
 	"collected nothing": "verzamelde niets",
 	"lost particles": "verloor deeltjes",
+	"merged more than %d density into one particle": "voegde meer dan %d dichtheid samen tot één deeltje",
 	"ended with chaos outside the %s zone": "eindigde met chaos buiten de %s-zone",
 	"Perfect turn": "Perfecte beurt",
 	"Denser particles": "Dichtere deeltjes",
 	"Fewer operators": "Minder operators",
 	"Near miss": "Op het randje",
-	"collect at least one particle, lose none and keep chaos in the %s zone": "verzamel minstens één deeltje, verlies er geen en houd de chaos in de %s-zone",
-	"collect at least one particle and lose none": "verzamel minstens één deeltje en verlies er geen",
+	"collect at least one particle, lose no particle or density and keep chaos in the %s zone": "verzamel minstens één deeltje, verlies geen deeltje of dichtheid en houd de chaos in de %s-zone",
+	"collect at least one particle and lose no particle or density": "verzamel minstens één deeltje en verlies geen deeltje of dichtheid",
 	"Make %s perfect: %s, for +%d each. The best known play does.": "Maak %s perfect: %s, voor +%d per stuk. De beste bekende oplossing doet dat.",
 	"Make %s perfect: %s, for +%d each. The best known play does; this attempt %s.": "Maak %s perfect: %s, voor +%d per stuk. De beste bekende oplossing doet dat; deze poging %s.",
 	"Finish with fewer operators placed: the best known play ends with %s more still in stock, worth +%d each. Look for an operator that does not change where the particles go.": [
@@ -1407,7 +1408,7 @@
 	"%s %d got %d of %d": "%s %d kreeg %d van %d",
 	"Try guiding more particles into an %s, or place %s after %s so the copies are resolved again.": "Probeer meer deeltjes naar een %s te leiden, of plaats %s na %s, zodat de kopieën weer worden opgelost.",
 	"The %s in %s received %d of %d density.": "De %s op %s kreeg %d van %d dichtheid.",
-	"Check that particles reach each %s and that it accepts their type. An %s counts density, so merging particles with %s before they arrive loses nothing.": "Controleer of de deeltjes elke %s bereiken en of die hun type aanneemt. Een %s telt dichtheid, dus deeltjes samenvoegen met %s voordat ze aankomen kost niets.",
+	"Check that particles reach each %s and that it accepts their type. An %s counts density, so merging particles with %s before they arrive loses nothing while the sum is %d or less; density over %d is destroyed.": "Controleer of de deeltjes elke %s bereiken en of die hun type aanneemt. Een %s telt dichtheid, dus deeltjes samenvoegen met %s voordat ze aankomen kost niets zolang de som %d of minder is; dichtheid boven %d wordt vernietigd.",
 	"The %s at %s%s received %d of %d density.": "De %s op %s%s kreeg %d van %d dichtheid.",
 	"This %s received %d of %d density.": "Deze %s kreeg %d van %d dichtheid.",
 	"%s ran into a %s after %s %s.": "%s: tegen een %s gebotst na %s %s.",
@@ -1472,5 +1473,7 @@
 	"Wave %d of %d finished. %d collected, %d lost. Minus %d points.": [
 		"Golf %d van %d klaar. %d verzameld, %d verloren. Min %d punt.",
 		"Golf %d van %d klaar. %d verzameld, %d verloren. Min %d punten."
-	]
+	],
+	"This pulse would destroy %d density here: a particle holds at most %d.": "Deze puls zou hier %d dichtheid vernietigen: een deeltje bevat hoogstens %d.",
+	"It needs %d more density, and merges over %d destroyed %d density of a type it accepts: keep those stacks apart, so they do not merge into more than %d.": "Hij heeft nog %d dichtheid nodig, en samenvoegingen boven %d vernietigden %d dichtheid van een type dat hij aanneemt: houd die stapels uit elkaar, zodat ze niet samengaan tot meer dan %d."
 }

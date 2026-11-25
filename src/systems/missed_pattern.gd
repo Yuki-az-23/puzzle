@@ -337,6 +337,8 @@ static func fallback_pattern(reference: Dictionary, attempt: Dictionary) -> Dict
 				_add_once(reasons, I18n.t("collected nothing"))
 			if int(record.get("lost", 0)) > 0:
 				_add_once(reasons, I18n.t("lost particles"))
+			if _capped_units(record) > 0:
+				_add_once(reasons, I18n.t("merged more than %d density into one particle") % GameTypes.MAX_DENSITY)
 			if not bool(record.get("in_equilibrium", true)):
 				_add_once(reasons, I18n.t("ended with chaos outside the %s zone") % Names.EQUILIBRIUM)
 		var gap: int = _value(reference_record) - _value(record)
@@ -374,12 +376,12 @@ static func fallback_pattern(reference: Dictionary, attempt: Dictionary) -> Dict
 	return end_bonuses[0]
 
 
-## "Make turn 3 perfect: collect at least one particle, lose none and keep
+## "Make turn 3 perfect: collect at least one particle, lose no particle or density and keep
 ## chaos in the Equilibrium zone, for +100 each. The best known play does;
 ## this attempt lost particles." (the chaos clause only with entropy on).
 static func perfect_text(turns: Array, reasons: Array[String], entropy_on: bool) -> String:
-	var rule: String = I18n.t("collect at least one particle, lose none and keep chaos in the %s zone") % Names.EQUILIBRIUM if entropy_on \
-			else I18n.t("collect at least one particle and lose none")
+	var rule: String = I18n.t("collect at least one particle, lose no particle or density and keep chaos in the %s zone") % Names.EQUILIBRIUM if entropy_on \
+			else I18n.t("collect at least one particle and lose no particle or density")
 	var why: String = I18n.join_list(PackedStringArray(reasons))
 	if why.is_empty():
 		return I18n.t("Make %s perfect: %s, for +%d each. The best known play does.") % [

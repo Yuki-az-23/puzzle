@@ -99,7 +99,11 @@ func test_full_spectrum() -> void:
 	# Red 9 -> [3,3,3], blue 8 -> [3,3,2]; five Refined 3s are collected.
 	assert_eq(result.collected_count, 5)
 	assert_eq(result.collected_points, 450)
-	assert_eq(result.score_gained, 2750, "450 x5 + 400 + 100 perfect")
+	# The Kin merges 10 red density into 9: 1 is destroyed by the cap, so
+	# the turn is not perfect (spec 15.5).
+	assert_eq(result.capped_density, 1)
+	assert_false(result.perfect)
+	assert_eq(result.score_gained, 2650, "450 x5 + 400, no perfect bonus")
 
 
 func test_lone_adder_pass_does_not_count() -> void:

@@ -97,8 +97,13 @@ var combos: Array[String] = []
 var combo_ids: Array[StringName] = []
 ## Sum of the bonuses of the combos triggered this turn.
 var combo_bonus: int = 0
-## True when at least one particle was collected, none was lost, and chaos
-## ended in the equilibrium zone (or entropy is disabled).
+## Density destroyed this turn by the cap of 9 (GameTypes.MAX_DENSITY): the
+## surplus of every Adder merge whose sum went over it. Not counted in
+## lost_count (no particle is lost), but it does spoil a perfect turn.
+var capped_density: int = 0
+## True when at least one particle was collected, none was lost, no density
+## was destroyed by the cap (capped_density == 0), and chaos ended in the
+## equilibrium zone (or entropy is disabled).
 var perfect: bool = false
 ## 100 when `perfect`, else 0.
 var perfect_bonus: int = 0

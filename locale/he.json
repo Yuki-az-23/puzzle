@@ -477,7 +477,7 @@
 	"%s (x%d, +%d) was never triggered; the best known play reaches it.": "%s ‏(x%d, ‎+%d) לא הופעל אף פעם; המשחק הטוב ביותר הידוע מגיע אליו.",
 	"No perfect-turn bonus %s (+%d each): particles were lost.": "אין בונוס תור מושלם %s (‎+%d לכל אחד): חלקיקים אבדו.",
 	"No perfect-turn bonus %s (+%d each): nothing was collected.": "אין בונוס תור מושלם %s (‎+%d לכל אחד): שום דבר לא נקלט.",
-	"A turn with at least one collection, no losses and chaos in the %s zone earns +%d.": "תור עם לפחות קליטה אחת, בלי אובדן, ועם כאוס באזור %s מרוויח ‎+%d.",
+	"A turn with at least one collection, no lost particles or density and chaos in the %s zone earns +%d.": "תור עם לפחות קליטה אחת, בלי אובדן של חלקיקים או צפיפות, ועם כאוס באזור %s מרוויח ‎+%d.",
 	"Chaos ended at %s, not within %d of an edge of the %s zone (%s to %s), so the near-miss bonus (+%d) was missed.": "הכאוס נגמר ב־%s, לא בטווח %d מקצה של אזור %s ‏(%s עד %s), ולכן בונוס הקצה (‎+%d) הוחמץ.",
 	"On the last turn, finish with chaos just inside the zone: within %d of either edge.": "בתור האחרון, לסיים עם כאוס ממש בתוך האזור: בטווח %d מאחד הקצוות.",
 	"You placed %s operators more than the best known play needs; each operator left in stock is worth +%d.": [
@@ -635,13 +635,14 @@
 	"The level ended too early: on the turns after it, the best known play sends %s through %s. Keep the level going to reach them.": "השלב נגמר מוקדם מדי: בתורות שאחריו, המשחק הטוב ביותר הידוע שולח את %s דרך %s. להמשיך את השלב כדי להגיע אליהם.",
 	"collected nothing": "לא קלט כלום",
 	"lost particles": "איבד חלקיקים",
+	"merged more than %d density into one particle": "מיזג יותר מצפיפות %d לחלקיק אחד",
 	"ended with chaos outside the %s zone": "הסתיים עם כאוס מחוץ לאזור %s",
 	"Perfect turn": "תור מושלם",
 	"Denser particles": "חלקיקים צפופים יותר",
 	"Fewer operators": "פחות אופרטורים",
 	"Near miss": "על הקצה",
-	"collect at least one particle, lose none and keep chaos in the %s zone": "לקלוט לפחות חלקיק אחד, לא לאבד אף אחד ולשמור את הכאוס באזור %s",
-	"collect at least one particle and lose none": "לקלוט לפחות חלקיק אחד ולא לאבד אף אחד",
+	"collect at least one particle, lose no particle or density and keep chaos in the %s zone": "לקלוט לפחות חלקיק אחד, לא לאבד אף חלקיק או צפיפות ולשמור את הכאוס באזור %s",
+	"collect at least one particle and lose no particle or density": "לקלוט לפחות חלקיק אחד ולא לאבד אף חלקיק או צפיפות",
 	"Make %s perfect: %s, for +%d each. The best known play does.": "ביצוע מושלם ב%s: %s, תמורת ‎+%d לכל תור. המשחק הטוב ביותר הידוע עושה את זה.",
 	"Make %s perfect: %s, for +%d each. The best known play does; this attempt %s.": "ביצוע מושלם ב%s: %s, תמורת ‎+%d לכל תור. המשחק הטוב ביותר הידוע עושה את זה; הניסיון הזה %s.",
 	"Finish with fewer operators placed: the best known play ends with %s more still in stock, worth +%d each. Look for an operator that does not change where the particles go.": [
@@ -1400,7 +1401,7 @@
 	"%s %d got %d of %d": "%s %d קיבל %d מתוך %d",
 	"Try guiding more particles into an %s, or place %s after %s so the copies are resolved again.": "כדאי לכוון יותר חלקיקים אל %s, או להציב %s אחרי %s כדי שהעותקים יתיישבו שוב.",
 	"The %s in %s received %d of %d density.": "ה־%s ב%s קיבל צפיפות %d מתוך %d.",
-	"Check that particles reach each %s and that it accepts their type. An %s counts density, so merging particles with %s before they arrive loses nothing.": "כדאי לבדוק שחלקיקים מגיעים לכל %s ושהוא מקבל את הסוג שלהם. %s סופר צפיפות, כך שמיזוג חלקיקים עם %s לפני שהם מגיעים לא מפסיד כלום.",
+	"Check that particles reach each %s and that it accepts their type. An %s counts density, so merging particles with %s before they arrive loses nothing while the sum is %d or less; density over %d is destroyed.": "כדאי לבדוק שחלקיקים מגיעים לכל %s ושהוא מקבל את הסוג שלהם. %s סופר צפיפות, כך שמיזוג חלקיקים עם %s לפני שהם מגיעים לא מפסיד כלום כל עוד הסכום הוא %d או פחות; צפיפות מעל %d נהרסת.",
 	"The %s at %s%s received %d of %d density.": "ה־%s ב%s%s קיבל צפיפות %d מתוך %d.",
 	"This %s received %d of %d density.": "ה־%s הזה קיבל צפיפות %d מתוך %d.",
 	"%s ran into a %s after %s %s.": "%s: פגיעה ב־%s אחרי %s %s.",
@@ -1465,5 +1466,7 @@
 	"Wave %d of %d finished. %d collected, %d lost. Minus %d points.": [
 		"גל %d מתוך %d הסתיים. %d נקלטו, %d אבדו. פחות %d נקודה.",
 		"גל %d מתוך %d הסתיים. %d נקלטו, %d אבדו. פחות %d נקודות."
-	]
+	],
+	"This pulse would destroy %d density here: a particle holds at most %d.": "הפעימה הזאת תהרוס כאן צפיפות %d: חלקיק מחזיק לכל היותר %d.",
+	"It needs %d more density, and merges over %d destroyed %d density of a type it accepts: keep those stacks apart, so they do not merge into more than %d.": "הוא צריך עוד צפיפות %d, ומיזוגים מעל %d הרסו צפיפות %d מסוג שהוא מקבל: כדאי להפריד בין הערימות האלה, כדי שלא יתמזגו ליותר מ־%d."
 }

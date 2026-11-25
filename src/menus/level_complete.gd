@@ -834,7 +834,7 @@ static func explain_failure(p_outcome: StringName, p_summary: Dictionary, limits
 						Names.OBSERVER, _describe_zone(zone), int(_number(zone, "delivered", 0.0)), _zone_need(zone),
 					])
 			if zone_missed:
-				tips.append(I18n.t("Check that particles reach each %s and that it accepts their type. An %s counts density, so merging particles with %s before they arrive loses nothing.") % [Names.OBSERVER, Names.OBSERVER, kin])
+				tips.append(I18n.t("Check that particles reach each %s and that it accepts their type. An %s counts density, so merging particles with %s before they arrive loses nothing while the sum is %d or less; density over %d is destroyed.") % [Names.OBSERVER, Names.OBSERVER, kin, GameTypes.MAX_DENSITY, GameTypes.MAX_DENSITY])
 			var missing: Variant = p_summary.get("missing_required_combos", [])
 			if missing is Array:
 				var missing_list: Array = missing

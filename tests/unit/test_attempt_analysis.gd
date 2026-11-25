@@ -185,6 +185,106 @@ func test_density_cap() -> void:
 	assert_true(str(cap["what"]).contains("density cap of 9"))
 
 
+func test_density_cap_that_cost_the_win_comes_first() -> void:
+	# A real attempt: two red 6s merge in a Kin (12 -> 9, 3 destroyed) and
+	# the Observer, which needs all 12, ends short by exactly those 3.
+	var level: LevelData = make_level({
+		"sources": [source([0, 3], "red", "right", [2], 6)],
+		"collection_zones": [collector([6, 3], ["red"], 12)],
+		"operators_available": {"adder": 1},
+	})
+	var session: GameSession = GameSession.create(level)
+	assert_true(session.place_operator(GameTypes.OpType.ADDER, Vector2i(2, 3), GameTypes.DIR_RIGHT))
+	var result: TurnResult = session.resolve_pulse()
+	assert_eq(result.capped_density, 3)
+	assert_eq(result.lost_count, 0, "no particle is lost")
+	assert_false(result.perfect, "a wave that destroyed density is not perfect")
+	assert_eq(result.perfect_bonus, 0)
+	assert_eq(session.outcome, GameTypes.OUTCOME_INCOMPLETE)
+	var record: Dictionary = session.get_attempt_record()
+	var turns: Array = record["turns"]
+	assert_eq((turns[0] as Dictionary)["capped"], [{"cell": [2, 3], "units": 3, "type": GameTypes.ParticleType.RED}])
+	var analysis: Dictionary = AttemptAnalysis.analyse(level, record)
+	var mistakes: Array = analysis["mistakes"]
+	assert_eq(str((mistakes[0] as Dictionary)["kind"]), "cap", "the cap loss is the first card: %s" % str(_kinds(analysis)))
+	assert_eq(int((mistakes[0] as Dictionary)["stars"]), 1, "it cost the win")
+	var short: Dictionary = _find(analysis, "collector")
+	assert_true(str(short["try"]).contains("merges over 9 destroyed 3 density"), str(short["try"]))
+	assert_false(str(short["try"]).contains("or merge them"), "it does not advise more merging")
+
+
+func test_density_cap_carries_the_perfect_bonus_it_spoiled() -> void:
+	# Collected, nothing lost, in band: only the cap spoiled the perfect turn.
+	var spoiled: Dictionary = _record(0, {"perfect": false, "perfect_bonus": 0,
+		"capped": [{"cell": [3, 3], "units": 1, "type": 0}, {"cell": [4, 3], "units": 2, "type": 0}]})
+	var analysis: Dictionary = AttemptAnalysis.analyse(make_level(), _attempt([spoiled], {"won": true, "outcome": "win", "stars": 1}))
+	var costs: Array[int] = []
+	var mistakes: Array = analysis["mistakes"]
+	for mistake: Dictionary in mistakes:
+		if str(mistake["kind"]) == "cap":
+			costs.append(int(mistake["cost"]))
+	costs.sort()
+	assert_eq(costs, [2 * GameTypes.POINTS_PER_DENSITY, GameTypes.POINTS_PER_DENSITY + GameTypes.PERFECT_TURN_BONUS],
+		"the bonus is counted once, on the turn's first cap row")
+	assert_true(_find(analysis, "perfect").is_empty(), "no second row for the same bonus")
+	# With a lost particle the bonus belongs to the 'No perfect turn' row.
+	var lossy: Dictionary = _record(0, {"perfect": false, "perfect_bonus": 0, "lost": 1,
+		"losses": [{"reason": "exit", "cell": [5, 3], "count": 1, "density": 1, "type": 0}],
+		"capped": [{"cell": [3, 3], "units": 1, "type": 0}]})
+	var with_loss: Dictionary = AttemptAnalysis.analyse(make_level(), _attempt([lossy], {"won": true, "outcome": "win", "stars": 1}))
+	assert_eq(int(_find(with_loss, "cap")["cost"]), GameTypes.POINTS_PER_DENSITY)
+	# Out of band on a chaos level: the chaos row no longer claims the bonus.
+	var hot: Dictionary = _record(0, {"perfect": false, "perfect_bonus": 0, "in_equilibrium": false, "chaos_after": 90.0,
+		"capped": [{"cell": [3, 3], "units": 1, "type": 0}]})
+	var cool: Dictionary = _record(1)
+	var chaos_level: LevelData = make_level({"entropy": {"equilibrium_min": 30, "equilibrium_max": 70, "overload_threshold": 95, "stagnation_threshold": 5, "start": 50}, "turns": 2,
+		"sources": [source([0, 3], "red", "right", [1, 1])]})
+	var both: Dictionary = AttemptAnalysis.analyse(chaos_level, _attempt([hot, cool], {"won": true, "outcome": "win", "stars": 1, "entropy_enabled": true}))
+	assert_eq(int(_find(both, "balance")["cost"]), 0, "chaos alone would not have earned the bonus")
+
+
+func test_density_cap_rows_are_per_type() -> void:
+	# One Kin capped red (missed by the short Observer) and blue (missed by
+	# nobody): two rows, and only the red one cost the win.
+	var level: LevelData = make_level({
+		"sources": [source([0, 3], "red", "right", [1]), source([0, 5], "blue", "right", [1])],
+		"collection_zones": [collector([6, 3], ["red"], 1), collector([6, 5], ["blue"], 1)],
+	})
+	var record: Dictionary = _record(0, {"capped": [
+		{"cell": [3, 3], "units": 3, "type": GameTypes.ParticleType.RED},
+		{"cell": [3, 3], "units": 6, "type": GameTypes.ParticleType.BLUE}]})
+	var attempt: Dictionary = _attempt([record], {"zones": [
+		{"zone_index": 0, "pos": [6, 3], "delivered": 0, "required": 1},
+		{"zone_index": 1, "pos": [6, 5], "delivered": 1, "required": 1},
+	]})
+	var rows: Array[Array] = []
+	var mistakes: Array = AttemptAnalysis.analyse(level, attempt)["mistakes"]
+	for mistake: Dictionary in mistakes:
+		if str(mistake["kind"]) == "cap":
+			rows.append([int(mistake["count"]), int(mistake["stars"])])
+	rows.sort()
+	assert_eq(rows, [[3, 1], [6, 0]])
+
+
+func test_density_cap_of_a_type_nobody_misses_is_not_win_blocking() -> void:
+	# The level was lost for blue; the red cap loss only cost points.
+	var level: LevelData = make_level({
+		"sources": [source([0, 3], "red", "right", [1]), source([0, 5], "blue", "right", [1])],
+		"collection_zones": [collector([6, 3], ["red"], 1), collector([6, 5], ["blue"], 1)],
+	})
+	var record: Dictionary = _record(0, {"capped": [{"cell": [3, 3], "units": 3, "type": GameTypes.ParticleType.RED}]})
+	var attempt: Dictionary = _attempt([record], {"zones": [
+		{"zone_index": 0, "pos": [6, 3], "delivered": 1, "required": 1},
+		{"zone_index": 1, "pos": [6, 5], "delivered": 0, "required": 1},
+	]})
+	var analysis: Dictionary = AttemptAnalysis.analyse(level, attempt)
+	assert_eq(int(_find(analysis, "cap")["stars"]), 0)
+	assert_true(str(_find(analysis, "collector")["try"]).contains("route more particles"), "the usual advice")
+	# A record from before the type was kept: never win-blocking.
+	var old: Dictionary = _record(0, {"capped": [{"cell": [3, 3], "units": 3}]})
+	assert_eq(int(_find(AttemptAnalysis.analyse(level, _attempt([old])), "cap")["stars"]), 0)
+
+
 func test_overload_and_stasis_end_the_level() -> void:
 	var over: Dictionary = AttemptAnalysis.analyse(make_level({"entropy": entropy_dict()}),
 			_attempt([_record(0), _record(1)], {"outcome": "overload", "chaos": 97.0, "entropy_enabled": true}))
