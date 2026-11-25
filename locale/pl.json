@@ -1502,5 +1502,12 @@
 		"Fala %d z %d skończona. Zebrano %d, zgubiono %d. Minus %d punkt.",
 		"Fala %d z %d skończona. Zebrano %d, zgubiono %d. Minus %d punkty.",
 		"Fala %d z %d skończona. Zebrano %d, zgubiono %d. Minus %d punktów."
-	]
+	],
+	"Graphics": "Grafika",
+	"Full (graphics level)": "Pełna",
+	"Light (graphics level)": "Lekka",
+	"Graphics, %s": "Grafika, %s",
+	"Graphics: %s.": "Grafika: %s.",
+	"Light uses simpler light and grain, for slower devices.": "Lekka grafika używa prostszego światła i ziarna, dla wolniejszych urządzeń.",
+	"Graphics set to Light: the game was running slowly. You can change this in Settings.": "Grafika ustawiona na lekką: gra działała wolno. Możesz to zmienić w Ustawieniach."
 }

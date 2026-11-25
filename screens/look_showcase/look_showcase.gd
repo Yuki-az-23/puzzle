@@ -106,12 +106,12 @@ const StageLight := preload("res://src/ui/stage_light.gd")
 const Names := preload("res://src/systems/names.gd")
 const Widgets := preload("res://screens/look_showcase/look_widgets.gd")
 const SampleBoard := preload("res://screens/look_showcase/sample_board.gd")
-const FilmGrain := preload("res://screens/look_showcase/film_grain.gd")
+const FilmGrain := preload("res://src/ui/look/film_grain.gd")
 
-const STAGE_SHADER: Shader = preload("res://screens/look_showcase/stage.gdshader")
+const STAGE_SHADER: Shader = preload("res://src/ui/look/stage.gdshader")
 ## Loaded when "1-pass" is first switched on (it holds all four auras).
 const STAGE_EXACT_PATH: String = "res://screens/look_showcase/stage_exact.gdshader"
-const OVERLAY_SHADER: Shader = preload("res://screens/look_showcase/film_overlay.gdshader")
+const OVERLAY_SHADER: Shader = preload("res://src/ui/look/film_overlay.gdshader")
 const TITLE_SHADER: Shader = preload("res://screens/look_showcase/title_gradient.gdshader")
 
 enum Graphics { AUTO, FULL, LIGHT }

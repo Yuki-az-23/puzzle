@@ -1510,5 +1510,12 @@
 		"Хвилю %d з %d завершено. Зібрано: %d, загублено: %d. Мінус %d очко.",
 		"Хвилю %d з %d завершено. Зібрано: %d, загублено: %d. Мінус %d очки.",
 		"Хвилю %d з %d завершено. Зібрано: %d, загублено: %d. Мінус %d очок."
-	]
+	],
+	"Graphics": "Графіка",
+	"Full (graphics level)": "Повна",
+	"Light (graphics level)": "Полегшена",
+	"Graphics, %s": "Графіка, %s",
+	"Graphics: %s.": "Графіка: %s.",
+	"Light uses simpler light and grain, for slower devices.": "Полегшена графіка використовує простіше світло й зерно — для повільніших пристроїв.",
+	"Graphics set to Light: the game was running slowly. You can change this in Settings.": "Графіку перемкнено на полегшену: гра працювала повільно. Це можна змінити в налаштуваннях."
 }

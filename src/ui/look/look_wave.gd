@@ -1,10 +1,12 @@
 extends RefCounted
-## ShowcaseWave: the sample board's pulse, played by the game's REAL rules,
-## and the timing and shape maths of its lights. Pure: no scene tree, no
-## autoloads, deterministic. Nothing in the game uses it; SampleBoard draws
-## what it computes and tests/unit/test_showcase_wave.gd checks it.
+## LookWave (was the showcase's ShowcaseWave; moved to src/ui/look/ for the
+## look port, plan 2026-11-24 T2): the sample board's pulse, played by the
+## game's REAL rules, and the timing and shape maths of its lights. Pure: no
+## scene tree, no autoloads, deterministic. The look showcase's SampleBoard
+## draws what it computes, tests/unit/test_showcase_wave.gd checks it, and the
+## game's board takes its wave maths from here (T5).
 ##
-##     const ShowcaseWave := preload("res://screens/look_showcase/showcase_wave.gd")
+##     const ShowcaseWave := preload("res://src/ui/look/look_wave.gd")
 ##     var plan: ShowcaseWave = ShowcaseWave.build()
 ##     if plan.is_ok(): ... plan.pieces_at(t, false), plan.light_level(kind, t),
 ##                          plan.brightness(point, t, false, false)
@@ -79,7 +81,7 @@ const LevelData := preload("res://src/levels/level_data.gd")
 const GameSession := preload("res://src/systems/game_session.gd")
 const TurnResult := preload("res://src/systems/turn_result.gd")
 const StageLight := preload("res://src/ui/stage_light.gd")
-const Self := preload("res://screens/look_showcase/showcase_wave.gd")
+const Self := preload("res://src/ui/look/look_wave.gd")
 
 const COLS: int = 5
 const ROWS: int = 4

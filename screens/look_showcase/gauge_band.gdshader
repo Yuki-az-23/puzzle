@@ -6,7 +6,7 @@
 shader_type canvas_item;
 render_mode blend_premul_alpha, unshaded;
 
-#include "css_lib.gdshaderinc"
+#include "res://src/ui/look/css_lib.gdshaderinc"
 
 uniform vec2 u_half = vec2(40., 9.);
 

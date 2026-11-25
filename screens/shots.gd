@@ -302,6 +302,11 @@ func _run() -> void:
 	await _frames(2)
 	_main = (load(MAIN_SCENE) as PackedScene).instantiate() as Control
 	root.add_child(_main)
+	# Pictures at the stored graphics level: slow frames while capturing
+	# must not switch to Light (src/main/graphics_guard.gd).
+	var guard: Node = _main.get_node_or_null("GraphicsGuard")
+	if guard != null:
+		guard.set(&"watch_override", 0)
 	await _frames(4)
 
 	for high_contrast: bool in [false, true]:

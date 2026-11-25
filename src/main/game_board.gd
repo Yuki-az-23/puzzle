@@ -357,6 +357,9 @@ const HUD_SCENE: PackedScene = preload("res://src/ui/hud.tscn")
 
 ## "No cell": returned by cell_at_position() outside the grid.
 const NO_CELL: Vector2i = Vector2i(-1, -1)
+## GraphicsGuard's group (src/main/graphics_guard.gd); looked up, not
+## preloaded, so the board runs without Main.
+const GRAPHICS_GUARD_GROUP: StringName = &"graphics_guard"
 ## Seconds per cascade step at speed 1.
 const STEP_SECONDS: float = 0.35
 ## Part of a step spent sliding; the rest shows what happened on arrival.
@@ -671,6 +674,11 @@ func _ready() -> void:
 	var events: GameEventsScript = _events()
 	if events != null:
 		events.current_board = self
+	# The one automatic switch to Light graphics (look port design section
+	# 5): the guard announces it, the board also writes it on its status line.
+	var guard: Node = get_tree().get_first_node_in_group(GRAPHICS_GUARD_GROUP)
+	if guard != null and guard.has_signal(&"switched_to_light"):
+		guard.connect(&"switched_to_light", _on_graphics_switched_to_light)
 	var resume: Dictionary = _resume
 	_resume = {}
 	load_level(level_number, true, resume)
@@ -2194,6 +2202,11 @@ func _announce(text: String) -> void:
 func _set_status(text: String, is_error: bool = false, spoken: String = "") -> void:
 	if _hud != null:
 		_hud.set_status(text, is_error, spoken)
+
+
+## GraphicsGuard switched to Light (it announced it already).
+func _on_graphics_switched_to_light(text: String) -> void:
+	_set_status(text, false, text)
 
 
 ## The status line says what to do next (_plan_status): written without key

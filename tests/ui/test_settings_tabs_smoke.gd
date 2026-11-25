@@ -34,6 +34,16 @@ extends SceneTree
 ##     fit checks above then run with the Test button
 ##     shown; at 960x540 and font scale 2.0 the row is no wider than the page
 ##     and the Test button scrolls into view when focused
+##   - Graphics (look port design section 5) on the Motion & time tab: the
+##     row "GraphicsRow" right after Reduced motion, its option
+##     "GraphicsOption" with Full / Light (Full by default), Down from the
+##     Reduced motion toggle reaches it, a choice is stored in
+##     SettingsManager.graphics (the player's Full marks
+##     graphics_chosen_full_this_launch) and settings.cfg, and an automatic
+##     switch (set_graphics(light, false)) shows on the open screen; Main has
+##     the GraphicsGuard node; the fit checks below cover the tab at
+##     1280x720, 960x540 and font scale 2.0, and upright at 390x664 the row
+##     is no wider than the page
 ##   - focus moved by code into a hidden page selects its tab
 ##   - leaving Progress closes an open reset question unanswered
 ##   - play data (spec 15.21) on the Progress tab: "Share play data" (Off /
@@ -278,6 +288,7 @@ func _run() -> void:
 	await _test_structure()
 	await _test_keyboard()
 	await _test_vibration()
+	await _test_graphics()
 	await _test_fit()
 	await _test_hidden_focus_and_confirm()
 	await _test_play_data()
@@ -427,6 +438,61 @@ func _test_fit() -> void:
 		await _frames(3)
 	root.size = Vector2i(1280, 720)
 	await _frames(3)
+
+
+## Graphics (look port design section 5): see the header.
+func _test_graphics() -> void:
+	print("\n--- graphics ---")
+	var guard: Node = _main.get_node_or_null("GraphicsGuard")
+	_check(guard != null and guard.is_in_group(&"graphics_guard"), "Main has the GraphicsGuard node")
+	_screen().call(&"select_tab", &"motion")
+	await _frames(3)
+	var option: OptionButton = _find("GraphicsOption") as OptionButton
+	var row: Control = _find("GraphicsRow") as Control
+	var reduced_row: Control = _find("ReducedMotionRow") as Control
+	if not _check(option != null and row != null and reduced_row != null and row.is_ancestor_of(option), "the Graphics row and its option exist"):
+		return
+	_check(row.get_parent() == _find("MotionSection") and row.get_index() == reduced_row.get_index() + 1,
+		"the Graphics row is on the Motion & time tab right after Reduced motion")
+	var items: PackedStringArray = PackedStringArray()
+	for i: int in option.item_count:
+		items.append(option.get_item_text(i))
+	_check(items == PackedStringArray(["Full", "Light"]), "the option offers Full and Light (%s)" % ", ".join(items))
+	_check(option.selected == 0 and _settings.get(&"graphics") == &"full", "Full is the default (%s)" % str(_settings.get(&"graphics")))
+	_check(option.accessibility_name == "Graphics, Full" and option.accessibility_description.contains("slower devices"),
+		"the option is named and described for screen readers (%s)" % option.accessibility_name)
+	var help: Label = row.find_child("RowHelp", true, false) as Label
+	_check(help != null and help.text == "Light uses simpler light and grain, for slower devices.", "the row explains itself in one line")
+	(_find("ReducedMotionToggle") as Control).grab_focus()
+	await _frames(2)
+	await _tap(&"ui_down")
+	_check(_focus_name() == "GraphicsOption", "Down from Reduced motion reaches the Graphics option (%s)" % _focus_name())
+	await _tap(&"ui_up")
+	_check(_focus_name() == "ReducedMotionToggle", "and Up goes back (%s)" % _focus_name())
+
+	option.select(1)
+	option.emit_signal(&"item_selected", 1)
+	await _frames(2)
+	_check(_settings.get(&"graphics") == &"light" and option.accessibility_name == "Graphics, Light", "choosing Light sets the setting (%s)" % str(_settings.get(&"graphics")))
+	_check((_find("StatusLabel") as Label).text == "Graphics: Light.", "the status line says so (%s)" % (_find("StatusLabel") as Label).text)
+	_check(not bool(_settings.get(&"graphics_chosen_full_this_launch")), "Light is no choice of Full")
+	_settings.call(&"flush")
+	var config: ConfigFile = ConfigFile.new()
+	_check(config.load(SCRATCH_SETTINGS) == OK and str(config.get_value("accessibility", "graphics", "")) == "light", "settings.cfg holds graphics=light")
+	option.select(0)
+	option.emit_signal(&"item_selected", 0)
+	await _frames(2)
+	_check(_settings.get(&"graphics") == &"full" and bool(_settings.get(&"graphics_chosen_full_this_launch")),
+		"choosing Full sets the setting and stops the automatic switch for the launch")
+	# An automatic switch while the screen is open shows on the option.
+	_settings.set(&"graphics_chosen_full_this_launch", false)
+	_settings.call(&"set_graphics", &"light", false)
+	await _frames(2)
+	_check(option.selected == 1 and option.accessibility_name == "Graphics, Light", "an automatic switch to Light shows on the open screen")
+	_settings.call(&"set_graphics", &"full", false)
+	_settings.set(&"graphics_chosen_full_this_launch", false)
+	await _frames(2)
+	_check(option.selected == 0, "back to Full")
 
 
 ## Vibration (spec 15.18): the option, the setting behind it and the Test

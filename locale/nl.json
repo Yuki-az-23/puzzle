@@ -1472,5 +1472,12 @@
 	"Wave %d of %d finished. %d collected, %d lost. Minus %d points.": [
 		"Golf %d van %d klaar. %d verzameld, %d verloren. Min %d punt.",
 		"Golf %d van %d klaar. %d verzameld, %d verloren. Min %d punten."
-	]
+	],
+	"Graphics": "Beeldkwaliteit",
+	"Full (graphics level)": "Volledig",
+	"Light (graphics level)": "Licht",
+	"Graphics, %s": "Beeldkwaliteit, %s",
+	"Graphics: %s.": "Beeldkwaliteit: %s.",
+	"Light uses simpler light and grain, for slower devices.": "Licht gebruikt eenvoudiger licht en korrel, voor langzamere apparaten.",
+	"Graphics set to Light: the game was running slowly. You can change this in Settings.": "Beeldkwaliteit op Licht gezet: het spel liep traag. Je kunt dit wijzigen in Opties."
 }
