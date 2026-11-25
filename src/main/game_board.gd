@@ -2156,6 +2156,12 @@ func _place_layers() -> void:
 func _place_view(view: OperatorView) -> void:
 	view.position = Vector2(view.grid_pos) * _cell_size
 	view.size = Vector2(_cell_size, _cell_size)
+	# The stage's floor (FLOOR_OFFSET cells under the grid; none upright),
+	# where the operator's aura shader fades out.
+	if _hud != null and _hud.is_portrait():
+		view.floor_below = OperatorView.NO_FLOOR
+	else:
+		view.floor_below = (float(_grid_size.y - view.grid_pos.y) - 0.5 + EntropyBackdrop.FLOOR_OFFSET) * _cell_size
 	view.queue_redraw()
 
 

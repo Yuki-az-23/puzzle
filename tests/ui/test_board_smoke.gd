@@ -74,9 +74,11 @@ extends SceneTree
 ## every type and facing, unlit and lit, selected or not, also in high
 ## contrast; a placed operator fades in (appear()) without growing.
 ## Dark Stage lights, driven frame by frame at 1/60 s (_step_lights()), at
-## 1280x1280 and again upright at 390x664 (where the reflection never shows):
-## the first stored-solution Echo [*] that acts lights from its operate
-## event on and shows its aura, and an operator that only lets particles
+## 1280x1280 at Full and at the Light level, and again upright at 390x664
+## (where the reflection never shows): the first stored-solution Echo [*]
+## that acts lights from its operate event on and shows its aura (at Full
+## its own shader quad turned with the pill, at Light the texture aura; look
+## port T4), and an operator that only lets particles
 ## pass stays dark; a high-contrast or reduced-motion flip mid-replay hides
 ## every aura, halo and trail and the reflection on the next frame with the
 ## light levels unchanged (high contrast also drops the stage; reduced
@@ -2178,17 +2180,25 @@ func _test_stage_lights() -> void:
 		int(echo.get("n", 0)), int(echo.get("turn", -1)) + 1])
 	_check(not passing.is_empty(), "a stored solution has an operator that only lets particles pass (level %d, wave %d)" % [
 		int(passing.get("n", 0)), int(passing.get("turn", -1)) + 1])
-	for form: Array in [[Vector2(1280.0, 1280.0), false], [Vector2(390.0, 664.0), true]]:
+	# Full (the aura shaders), then the Light level (the texture auras; look
+	# port T4), then upright.
+	for form: Array in [[Vector2(1280.0, 1280.0), false, LookLevel.FULL], [Vector2(1280.0, 1280.0), false, LookLevel.LIGHT],
+			[Vector2(390.0, 664.0), true, LookLevel.FULL]]:
 		var frame: Vector2 = form[0]
 		var portrait: bool = form[1]
-		var label: String = "%dx%d%s" % [int(frame.x), int(frame.y), " upright" if portrait else ""]
+		var graphics: StringName = form[2]
+		_set_setting("graphics", &"graphics", graphics)
+		var label: String = "%dx%d%s%s" % [int(frame.x), int(frame.y), " upright" if portrait else "",
+			" at Light" if graphics == LookLevel.LIGHT else ""]
 		print("")
 		print("--- Dark Stage lights at %s ---" % label)
 		_upright_reflections = 0
 		if not echo.is_empty():
 			await _test_lit_on_act_and_modes(echo, frame, portrait, label)
 			await _test_rewind_dims_lights(echo, frame, portrait, label)
-			await _test_removed_light_fades(echo, frame, portrait, label)
+			# The stage lights its operators at Full only (LookLevel.stage_operators).
+			if graphics == LookLevel.FULL:
+				await _test_removed_light_fades(echo, frame, portrait, label)
 		if not passing.is_empty():
 			await _test_pass_stays_dark(passing, frame, portrait, label)
 		await _test_light_budget(frame, portrait, label)
@@ -2199,6 +2209,7 @@ func _test_stage_lights() -> void:
 			await _test_no_effect_dropped(25, true, label)
 		if portrait:
 			_check(_upright_reflections == 0, "%s: the reflection never shows in any stepped frame (%d)" % [label, _upright_reflections])
+	_set_setting("graphics", &"graphics", LookLevel.FULL)
 
 
 ## The first level and wave of the stored solutions where `want` happens:
@@ -2361,7 +2372,8 @@ func _test_lit_on_act_and_modes(echo: Dictionary, frame: Vector2, portrait: bool
 		await _free_framed_board(board)
 		return
 	var reflection_before: bool = backdrop.reflection_wanted()
-	_check(reflection_before != portrait, "%s: the reflection shows before the flips: %s" % [label, str(reflection_before)])
+	var full: bool = StringName(str(_settings.get("graphics"))) == LookLevel.FULL
+	_check(reflection_before == (not portrait and full), "%s: the reflection shows before the flips (landscape at Full only): %s" % [label, str(reflection_before)])
 	var hit: Array[bool] = [false]
 	var listener: Callable = func(event: Dictionary) -> void:
 		if event.get("t") == &"operate" and event.get("pos") == pos and _acts(event):
@@ -2387,6 +2399,16 @@ func _test_lit_on_act_and_modes(echo: Dictionary, frame: Vector2, portrait: bool
 	_check(rises == 10 and last > 0.0 and last < 1.0, "%s: its light_level() rises on every following step (%d of 10, now %.3f)" % [label, rises, last])
 	var aura_node: Node2D = view.get_node_or_null(^"Aura") as Node2D
 	_check(view.aura_visible() and aura_node != null and aura_node.visible, "%s: its aura shows" % label)
+	# Look port T4: at Full the aura is the operator's own shader quad,
+	# turned with the pill; at Light the texture aura, with no quad.
+	var quad: Node2D = view.aura_quad()
+	if full:
+		_check(quad != null and quad.visible and view.aura_act() > 0.0 and view.aura_texture_alpha() == 0.0,
+			"%s: its aura is the shader quad (act %.3f)" % [label, view.aura_act()])
+		_check(is_equal_approx(view.aura_rotation(), OperatorView.facing_angle(view.dir)), "%s: the aura turns with the pill" % label)
+	else:
+		_check((quad == null or not quad.visible) and view.aura_texture_alpha() > 0.0 and view.aura_act() == 0.0,
+			"%s: its aura is the texture (alpha %.3f), no shader quad" % [label, view.aura_texture_alpha()])
 
 	for setting: Array in [["high_contrast_mode", &"high_contrast"], ["reduced_motion", &"reduced_motion"]]:
 		var property: String = setting[0]

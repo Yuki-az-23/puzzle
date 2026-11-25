@@ -18,18 +18,23 @@ extends Control
 ##     const GridCell := preload("res://src/grid/grid_cell.gd")
 ##
 ## LOOK (Dark Stage, docs/superpowers/specs/2026-11-20-game-look-design.md)
-##   Every cell has board.bg under it and, inset by GLASS_INSET of the cell,
-##   a rounded square (radius GLASS_RADIUS of the cell): a surface.glass fill,
-##   a glass.highlight gradient over its top GLASS_HIGHLIGHT and a 1 px
-##   board.grid edge (glass_rect(), rounded_points()). High contrast: an
-##   opaque surface.cell fill and a 2 px board.grid edge. A Barrier is the
-##   same shape in solid surface.wall with its brick hatch and no highlight.
-##   An Emitter keeps its arrow, particle icon and counts over a still orb in
-##   the particle colour; an Observer keeps its accepted types and counts
-##   inside a ring that fills clockwise from the top in light.solus up to
-##   observer_light(). Debug wireframe: the flat cell, its border and the
-##   text label only. The orb and the rings are the statics
-##   draw_emitter_orb() and draw_observer_rings().
+##   The landing page's sample board (look port T4). Every cell has board.bg
+##   under it and, inset by GLASS_INSET of the cell, a rounded square
+##   (radius GLASS_RADIUS of the cell; glass_rect(), rounded_points()): a
+##   cell.glass fill (white 5 %), a 1 px cell.edge (7 %) and a 1 px cell.top
+##   light along its top corners (12 %). High contrast: an opaque #26262b
+##   fill and a 2 px white edge. A Barrier is the same shape in wall.fill
+##   (ink 10 %; #3a3a40) with a 2 px brick hatch in wall.hatch (30 %) and
+##   a 2 px wall.edge (40 %; both white in high contrast). An Emitter
+##   keeps its arrow, particle icon and counts over a still orb (0.3 of the
+##   cell) in the particle colour, its halo breathing; an Observer keeps its
+##   accepted types and counts inside a track (OBSERVER_TRACK) that fills
+##   clockwise from the top in collector.fill (light.solus; #ffe14d in high
+##   contrast) up to observer_light(), and an inner ring (OBSERVER_RING) in
+##   collector.ring (light.solus at 45 %; white and wider in high contrast).
+##   Debug wireframe: the flat cell, its border and the text label only. The
+##   orb and the rings are the statics draw_emitter_orb() and
+##   draw_observer_rings().
 ##
 ## WAITING (spec 15.29)
 ##   An Observer counts against its `need` (required + waiting marks), which
@@ -90,11 +95,13 @@ const UiStyle := preload("res://src/ui/ui_style.gd")
 const StageLight := preload("res://src/ui/stage_light.gd")
 const LightTextures := preload("res://src/ui/light_textures.gd")
 
-## The glass square's inset and corner radius as shares of the cell, and
-## the highlight's height as a share of the glass square.
+## The glass square's inset and corner radius as shares of the cell.
 const GLASS_INSET: float = 0.07
 const GLASS_RADIUS: float = 0.16
-const GLASS_HIGHLIGHT: float = 0.2
+## The Observer's track (where its fill arc runs) and its inner ring, as
+## radii in shares of the cell (the sample board's 0.34 and 0.22).
+const OBSERVER_TRACK: float = 0.34
+const OBSERVER_RING: float = 0.22
 ## Points per rounded corner.
 const CORNER_SEGMENTS: int = 6
 ## The Emitter halo's alpha: base plus the breath's swing.
@@ -117,7 +124,7 @@ const GLOW_SCALE: float = 1.0
 ## reads over the rings: a mark is never under 3 px with a 1 px rim, so
 ## its wedge stays readable at the smallest drawn cell.
 const MARKS_MIN_EXTENT: float = 48.0
-const MARK_RADIUS: float = 0.04
+const MARK_RADIUS: float = 0.045
 const MARK_MIN_PX: float = 3.0
 const MARK_STEP: float = 0.1
 const MARK_ROW_Y: float = 0.33
@@ -625,30 +632,15 @@ func _draw_glass(extent: float) -> void:
 	var points: PackedVector2Array = rounded_points(glass, extent * GLASS_RADIUS)
 	var outline: PackedVector2Array = points.duplicate()
 	outline.append(points[0])
+	draw_colored_polygon(points, UiStyle.color(&"cell.glass"))
 	if ThemePalette.high_contrast():
-		draw_colored_polygon(points, ThemePalette.cell_fill())
-		draw_polyline(outline, ThemePalette.grid_line(), 2.0)
+		draw_polyline(outline, UiStyle.color(&"cell.edge"), 2.0, true)
 		return
-	draw_colored_polygon(points, UiStyle.color(&"surface.glass"))
-	var highlight: Color = UiStyle.color(&"glass.highlight")
-	if highlight.a > 0.0:
-		# The top GLASS_HIGHLIGHT of the square: its two top corners and their
-		# sides down to the cut, fading from the top edge to the cut.
-		var cut: float = glass.position.y + glass.size.y * GLASS_HIGHLIGHT
-		var top: PackedVector2Array = PackedVector2Array()
-		top.append(Vector2(glass.position.x, cut))
-		for i: int in (CORNER_SEGMENTS + 1) * 2:
-			if points[i].y <= cut:
-				top.append(points[i])
-		top.append(Vector2(glass.end.x, cut))
-		var height: float = maxf(cut - glass.position.y, 0.001)
-		var colors: PackedColorArray = PackedColorArray()
-		for point: Vector2 in top:
-			var fade: float = clampf(1.0 - (point.y - glass.position.y) / height, 0.0, 1.0)
-			colors.append(Color(highlight.r, highlight.g, highlight.b, highlight.a * fade))
-		if top.size() >= 3:
-			draw_polygon(top, colors)
-	draw_polyline(outline, ThemePalette.grid_line(), 1.0)
+	draw_polyline(outline, UiStyle.color(&"cell.edge"), 1.0, true)
+	# The top light: the two top corners and the edge between them.
+	var top: Color = UiStyle.color(&"cell.top")
+	if top.a > 0.0:
+		draw_polyline(points.slice(0, (CORNER_SEGMENTS + 1) * 2), top, 1.0, true)
 
 
 ## The drawn number of an Emitter ("E1") or Observer ("O2") cell, from
@@ -683,27 +675,25 @@ func _draw_wireframe(center: Vector2, extent: float) -> void:
 		ThemePalette.draw_text_centered(self, center, text, maxi(8, roundi(extent * 0.24)), ThemePalette.text())
 
 
-## A Barrier: the glass square's shape in solid surface.wall with no
-## highlight, and a brick hatch so it does not rely on colour alone.
+## A Barrier: the glass square's shape in wall.fill, a brick hatch in
+## wall.hatch (so it does not rely on colour alone) and a wall.edge.
 func _draw_wall(extent: float) -> void:
 	var inner: Rect2 = glass_rect(size)
 	var points: PackedVector2Array = rounded_points(inner, extent * GLASS_RADIUS)
-	var color: Color = ThemePalette.wall()
-	draw_colored_polygon(points, color)
-	# Brick-like hatch so walls do not rely on colour alone.
-	var dark: Color = color.darkened(0.45)
+	draw_colored_polygon(points, UiStyle.color(&"wall.fill"))
+	var hatch: Color = UiStyle.color(&"wall.hatch")
 	var step: float = inner.size.y / 3.0
 	for row: int in range(1, 3):
 		var y: float = inner.position.y + step * float(row)
-		draw_line(Vector2(inner.position.x, y), Vector2(inner.end.x, y), dark, 2.0)
+		draw_line(Vector2(inner.position.x, y), Vector2(inner.end.x, y), hatch, 2.0)
 	for row: int in 3:
 		var shift: float = 0.33 if row % 2 == 0 else 0.66
 		var x: float = inner.position.x + inner.size.x * shift
 		var top: float = inner.position.y + step * float(row)
-		draw_line(Vector2(x, top), Vector2(x, top + step), dark, 2.0)
+		draw_line(Vector2(x, top), Vector2(x, top + step), hatch, 2.0)
 	var outline: PackedVector2Array = points.duplicate()
 	outline.append(points[0])
-	draw_polyline(outline, color.lightened(0.25), 2.0)
+	draw_polyline(outline, UiStyle.color(&"wall.edge"), 2.0, true)
 
 
 func _draw_source(canvas: CanvasItem, center: Vector2, extent: float) -> void:
@@ -818,21 +808,21 @@ static func draw_emitter_orb(canvas: CanvasItem, center: Vector2, extent: float,
 
 
 ## The Observer's rings in a cell of `extent` px: the light it keeps (a soft
-## wash inside, the ring's track, and the ring filling clockwise from the
-## top up to `light`, its observer_light()) and the accepted type's colour
-## on a thin inner ring (white for `accepts` of any type). The cell's
-## Content draws them.
-static func draw_observer_rings(canvas: CanvasItem, center: Vector2, extent: float, light: float, accepts: Array[int]) -> void:
-	var any_type: bool = accepts.is_empty() or accepts.size() >= GameTypes.PARTICLE_TYPE_COUNT
-	var color: Color = Color.WHITE if any_type else ThemePalette.particle_color(accepts[0])
+## wash inside, the track at OBSERVER_TRACK, and the fill arc running
+## clockwise from the top up to `light`, its observer_light(), in
+## collector.fill) and the inner ring at OBSERVER_RING in collector.ring (the
+## accepted types are the icons inside; `accepts` is kept for callers). The
+## cell's Content draws them.
+static func draw_observer_rings(canvas: CanvasItem, center: Vector2, extent: float, light: float, _accepts: Array[int]) -> void:
 	var hc: bool = ThemePalette.high_contrast()
 	var solus: Color = ThemePalette.solus()
-	var radius: float = extent * 0.42
+	var radius: float = extent * OBSERVER_TRACK
 	if light > 0.0 and not hc:
 		canvas.draw_circle(center, radius, Color(solus.r, solus.g, solus.b, 0.1 * light))
-	var track: Color = UiStyle.color(&"line.control") if hc else Color(solus.r, solus.g, solus.b, 0.22)
-	canvas.draw_arc(center, radius, 0.0, TAU, 40, track, maxf(2.0, extent * 0.05), true)
-	canvas.draw_arc(center, extent * 0.3, 0.0, TAU, 32, Color(color.r, color.g, color.b, 0.55), maxf(1.5, extent * 0.025), true)
+	var track: Color = Color.WHITE if hc else Color(solus.r, solus.g, solus.b, 0.22)
+	canvas.draw_arc(center, radius, 0.0, TAU, 48, track, maxf(2.0, extent * 0.05), true)
+	var ring_width: float = maxf(2.0, extent * 0.035) if hc else maxf(1.5, extent * 0.025)
+	canvas.draw_arc(center, extent * OBSERVER_RING, 0.0, TAU, 40, UiStyle.color(&"collector.ring"), ring_width, true)
 	if light > 0.0:
 		var start: float = -PI * 0.5
-		canvas.draw_arc(center, radius, start, start + TAU * light, maxi(4, int(48.0 * light)), solus, maxf(3.0, extent * 0.08), true)
+		canvas.draw_arc(center, radius, start, start + TAU * light, maxi(4, int(48.0 * light)), UiStyle.color(&"collector.fill"), maxf(3.0, extent * 0.08), true)

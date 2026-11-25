@@ -566,6 +566,173 @@ func test_fade_light_never_cuts() -> void:
 	view.free()
 
 
+## The operator's aura shader quad (look port T4): it is a child of the
+## Aura node, which turns with the pill to the facing, and its floor depth
+## is the distance to the board floor in units of the pill's long half,
+## measured along the world's down in the turned quad.
+func test_aura_turns_with_pill() -> void:
+	var entry: Array = _theme_settings()
+	var settings: Node = entry[0]
+	var contrast: bool = settings.get(&"high_contrast_mode")
+	var reduced: bool = settings.get(&"reduced_motion")
+	var graphics: StringName = settings.get(&"graphics")
+	settings.set(&"high_contrast_mode", false)
+	settings.set(&"reduced_motion", false)
+	settings.set(&"graphics", LookLevel.FULL)
+	var angles: Dictionary = {UP: 0.0, RIGHT: PI * 0.5, DOWN: PI, LEFT: -PI * 0.5}
+	for dir: Vector2i in [UP, RIGHT, DOWN, LEFT]:
+		var view: OperatorView = OperatorView.new()
+		view.configure(ADDER, dir, Vector2i(1, 1))
+		view.size = Vector2(64.0, 64.0)
+		tree.root.add_child(view)
+		view.floor_below = 100.0
+		view.light_up()
+		view._process(0.3)
+		var want: float = angles[dir]
+		assert_near(angle_difference(OperatorView.facing_angle(dir), want), 0.0, "%s: the facing angle" % dir)
+		assert_near(angle_difference(view.aura_rotation(), want), 0.0, "%s: the aura turns with the pill" % dir)
+		var aura: Node2D = view.get_node_or_null(^"Aura") as Node2D
+		var pill: Node2D = view.get_node_or_null(^"Pill") as Node2D
+		assert_not_null(pill, "%s: a Pill child" % dir)
+		if aura != null and pill != null:
+			assert_near(angle_difference(aura.rotation, pill.rotation), 0.0, "%s: Aura and Pill turn alike" % dir)
+			assert_true(aura.position.is_equal_approx(view.size * 0.5), "%s: the aura is centred on the cell" % dir)
+		var quad: Node2D = view.aura_quad()
+		assert_not_null(quad, "%s: an aura quad at Full" % dir)
+		if quad != null:
+			assert_true(quad.get_parent() == aura, "%s: the quad turns with the Aura node" % dir)
+			assert_true(quad.visible, "%s: the quad shows while lit" % dir)
+			assert_true(quad.position.is_zero_approx(), "%s: the quad is centred on the pill" % dir)
+		if pill != null:
+			assert_true(pill.position.is_equal_approx(view.size * 0.5), "%s: the pill is centred on the cell" % dir)
+		var long_half: float = 64.0 * OperatorView.PILL_LENGTH * 0.5
+		assert_near(view.aura_floor_depth(), 100.0 / long_half, "%s: floor depth in pill units" % dir, 0.001)
+		# The world's down, seen from the turned quad (its p has y up).
+		var down: Vector2 = OperatorView.pill_down(dir)
+		var world: Vector2 = Vector2(down.x, -down.y).rotated(want)
+		assert_true(world.is_equal_approx(Vector2(0.0, 1.0)), "%s: pill_down is the world's down (%s)" % [dir, world])
+		# The pill's real extent below its centre: its long half standing,
+		# its half width lying.
+		var lowest: float = OperatorView.lowest_below_center(Rect2(Vector2.ZERO, view.size), dir)
+		var standing: bool = dir == UP or dir == DOWN
+		assert_near(lowest, (long_half if standing else long_half * OperatorView.PILL_RATIO), "%s: the lowest point of the turned pill" % dir, 0.001)
+		view.free()
+	settings.set(&"graphics", graphics)
+	_drop_theme_settings(entry, contrast, reduced)
+
+
+## The aura shader's `act` is the page's ease of the StageLight level: it
+## rises over the light's 0.5 s and falls over its 0.8 s, never 0 -> 1 or
+## 1 -> 0 faster; the quad's instance value is the same number.
+func test_aura_level_follows_stage_light() -> void:
+	var entry: Array = _theme_settings()
+	var settings: Node = entry[0]
+	var contrast: bool = settings.get(&"high_contrast_mode")
+	var reduced: bool = settings.get(&"reduced_motion")
+	var graphics: StringName = settings.get(&"graphics")
+	settings.set(&"high_contrast_mode", false)
+	settings.set(&"reduced_motion", false)
+	settings.set(&"graphics", LookLevel.FULL)
+	var view: OperatorView = _operator_view()
+	view.light_up()
+	var step: float = 1.0 / 60.0
+	var elapsed: float = 0.0
+	var last: float = 0.0
+	var full_at: float = -1.0
+	while elapsed < StageLight.RISE_SECONDS - step * 0.5:
+		view._process(step)
+		elapsed += step
+		var act: float = view.aura_act()
+		assert_near(act, OperatorView.PillColors.page_ease(view.light_level()), "act is the eased light at %.3f s" % elapsed, 0.0001)
+		assert_true(act >= last - 0.0001, "act never falls while rising (%.3f s)" % elapsed)
+		if act >= 0.999 and full_at < 0.0:
+			full_at = elapsed
+		last = act
+	assert_true(full_at >= StageLight.RISE_SECONDS - step * 0.5, "full no sooner than 0.5 s (%.3f)" % full_at)
+	var quad: Node2D = view.aura_quad()
+	if quad != null:
+		assert_near(float(quad.get_instance_shader_parameter(&"act")), view.aura_act(), "the quad's instance act", 0.0001)
+	# The fall: from the peak, never dark sooner than FALL_SECONDS.
+	var peak_at: float = elapsed
+	var dark_at: float = -1.0
+	while elapsed < peak_at + StageLight.FALL_SECONDS + 0.1:
+		view._process(step)
+		elapsed += step
+		if view.aura_act() <= 0.0 and dark_at < 0.0:
+			dark_at = elapsed - peak_at
+	assert_true(dark_at >= StageLight.FALL_SECONDS - step * 0.5, "dark no sooner than 0.8 s after the peak (%.3f)" % dark_at)
+	view.free()
+	settings.set(&"graphics", graphics)
+	_drop_theme_settings(entry, contrast, reduced)
+
+
+## At the Light level the aura is the LightTextures picture (no shader is
+## loaded for it), and a change of level while lit eases the one out and
+## the other in, never a cut.
+func test_light_level_keeps_texture_aura() -> void:
+	var entry: Array = _theme_settings()
+	var settings: Node = entry[0]
+	var contrast: bool = settings.get(&"high_contrast_mode")
+	var reduced: bool = settings.get(&"reduced_motion")
+	var graphics: StringName = settings.get(&"graphics")
+	settings.set(&"high_contrast_mode", false)
+	settings.set(&"reduced_motion", false)
+	settings.set(&"graphics", LookLevel.LIGHT)
+	var view: OperatorView = _operator_view()
+	view.light_up()
+	view._process(0.3)
+	var aura: Node2D = view.get_node_or_null(^"Aura") as Node2D
+	assert_true(view.aura_visible(), "Light: an aura")
+	assert_true(aura != null and aura.visible, "Light: the Aura node shows")
+	assert_true(view.aura_texture_alpha() > 0.0, "Light: the texture aura is drawn")
+	var quad: Node2D = view.aura_quad()
+	assert_true(quad == null or not quad.visible, "Light: no aura shader quad")
+	# Light -> Full while lit: the texture falls, the shader rises.
+	var texture_before: float = view.aura_texture_alpha()
+	settings.set(&"graphics", LookLevel.FULL)
+	view._process(1.0 / 60.0)
+	assert_true(view.aura_texture_alpha() > 0.0, "the texture is not cut")
+	assert_true(view.aura_act() > 0.0 and view.aura_act() < OperatorView.PillColors.page_ease(view.light_level()) * 0.2,
+		"the shader rises from 0 (%.3f)" % view.aura_act())
+	assert_true(view.aura_texture_alpha() < texture_before + 0.2, "the texture does not jump")
+	view.free()
+	# A dark operator takes the new level at once.
+	settings.set(&"graphics", LookLevel.LIGHT)
+	var fresh: OperatorView = _operator_view()
+	fresh.light_up()
+	fresh._process(0.1)
+	assert_true(fresh.aura_texture_alpha() > 0.0 and fresh.aura_act() == 0.0, "a light that starts at Light is the texture only")
+	fresh.free()
+	settings.set(&"graphics", graphics)
+	_drop_theme_settings(entry, contrast, reduced)
+
+
+## The glass cell and the Barrier take the sample board's values (look port
+## T4): white 5 % / 7 % / 12 %, ink 10 % / 30 % / 40 %; high contrast
+## #26262b with white edges, a #3a3a40 Barrier, the Observer's fill #ffe14d.
+func test_cell_glass_tokens() -> void:
+	var ink: Color = Color("#f1f3f1")
+	var normal: Dictionary = {
+		&"cell.glass": Color(1, 1, 1, 0.05), &"cell.edge": Color(1, 1, 1, 0.07), &"cell.top": Color(1, 1, 1, 0.12),
+		&"wall.fill": Color(ink, 0.1), &"wall.hatch": Color(ink, 0.3), &"wall.edge": Color(ink, 0.4),
+		&"collector.ring": Color(UiStyle.color_for(&"light.solus", false, &"off"), 0.45),
+		&"collector.fill": UiStyle.color_for(&"light.solus", false, &"off"),
+	}
+	var contrast: Dictionary = {
+		&"cell.glass": Color("#26262b"), &"cell.edge": Color.WHITE,
+		&"wall.fill": Color("#3a3a40"), &"wall.hatch": Color.WHITE, &"wall.edge": Color.WHITE,
+		&"collector.ring": Color.WHITE, &"collector.fill": Color("#ffe14d"),
+	}
+	for token: StringName in normal:
+		assert_true(UiStyle.color_for(token, false, &"off").is_equal_approx(normal[token]), "%s: %s" % [token, UiStyle.color_for(token, false, &"off")])
+	for token: StringName in contrast:
+		assert_true(UiStyle.color_for(token, true, &"off").is_equal_approx(contrast[token]), "%s in high contrast: %s" % [token, UiStyle.color_for(token, true, &"off")])
+	assert_eq(UiStyle.color_for(&"cell.top", true, &"off").a, 0.0, "no top light in high contrast")
+	assert_true(GridCell.OBSERVER_TRACK > GridCell.OBSERVER_RING, "the track outside the inner ring")
+	assert_near(GridCell.OBSERVER_TRACK, 0.34, "the track at 0.34 of the cell")
+	assert_near(GridCell.OBSERVER_RING, 0.22, "the inner ring at 0.22 of the cell")
+
+
 # ----------------------------------------------------------------------------
 # GridCell: glass cells, Observers that keep light (Dark Stage)
 # ----------------------------------------------------------------------------
@@ -1206,7 +1373,8 @@ func test_pill_box_follows_the_facing() -> void:
 	var up: Rect2 = OperatorView.pill_box(cell, GameTypes.DIR_UP)
 	var right: Rect2 = OperatorView.pill_box(cell, GameTypes.DIR_RIGHT)
 	assert_near(up.size.y, 86.0, "standing: PILL_LENGTH tall")
-	assert_near(up.size.x, 56.0, "and PILL_WIDTH wide")
+	assert_near(up.size.x, 100.0 * OperatorView.PILL_WIDTH, "and PILL_WIDTH wide")
+	assert_near(OperatorView.PILL_WIDTH / OperatorView.PILL_LENGTH, 0.625, "the page's 1 : 1.6")
 	assert_near(right.size.x, 86.0, "lying: PILL_LENGTH wide")
 	assert_true(up.get_center().is_equal_approx(cell.get_center()) and right.get_center().is_equal_approx(cell.get_center()), "centred")
 	for dir: Vector2i in [GameTypes.DIR_UP, GameTypes.DIR_RIGHT, GameTypes.DIR_DOWN, GameTypes.DIR_LEFT]:

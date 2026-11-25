@@ -136,6 +136,18 @@ const TOKENS_NORMAL: Dictionary = {
 	&"stage.fill": Color("#fff4e0"),
 	&"stage.chaos": Color("#6619ff"),
 	&"stage.muted": Color("#8f979c"),
+	# The board's pieces in the landing page's language (look port T4, the
+	# sample board): the glass cell (fill, 1 px edge, top light), the
+	# Barrier (ink #f1f3f1 at 10 / 30 / 40 %), the Observer's inner ring
+	# and its fill arc.
+	&"cell.glass": Color(1, 1, 1, 0.05),
+	&"cell.edge": Color(1, 1, 1, 0.07),
+	&"cell.top": Color(1, 1, 1, 0.12),
+	&"wall.fill": Color("#f1f3f1", 0.1),
+	&"wall.hatch": Color("#f1f3f1", 0.3),
+	&"wall.edge": Color("#f1f3f1", 0.4),
+	&"collector.ring": Color("#fff4e0", 0.45),
+	&"collector.fill": Color("#fff4e0"),
 	# Dark Stage Phase 2 (game look spec section 8): the calm backing behind
 	# the portrait info strip (`calm.shade`, a soft dark shade that is never
 	# bordered) and its opaque stand-in for the contrast rules
@@ -195,6 +207,14 @@ const TOKENS_HIGH_CONTRAST: Dictionary = {
 	&"stage.fill": Color("#ffffff"),
 	&"stage.chaos": Color("#6e19ff"),
 	&"stage.muted": Color("#a6a6a6"),
+	&"cell.glass": Color("#26262b"),
+	&"cell.edge": Color("#ffffff"),
+	&"cell.top": Color(1, 1, 1, 0),
+	&"wall.fill": Color("#3a3a40"),
+	&"wall.hatch": Color("#ffffff"),
+	&"wall.edge": Color("#ffffff"),
+	&"collector.ring": Color("#ffffff"),
+	&"collector.fill": Color("#ffe14d"),
 	&"calm.shade": Color("#000000"),
 	&"calm.ground": Color("#000000"),
 	&"glass.black": Color("#000000"),
