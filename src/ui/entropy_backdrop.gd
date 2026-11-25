@@ -9,7 +9,8 @@ extends ColorRect
 ##     board.add_child(backdrop); board.move_child(backdrop, 0)  # behind all
 ##     backdrop.configure(session.entropy)   # null / disabled: stage only
 ##     backdrop.set_floor(grid_bottom_y, cell_px, room_px)  # the board floor
-##     backdrop.set_pills(rects, levels, kinds)  # the operators' pills
+##     backdrop.set_pills(rects, levels, kinds, weights, keys)  # the pills
+##     backdrop.set_pill_levels(levels, weights)  # only their lights moved
 ##     backdrop.set_chaos(chaos)             # replayed or predicted value
 ##
 ## The node is always visible. `is_active()` means "the entropy patterns are
@@ -31,6 +32,15 @@ extends ColorRect
 ## page's 1 and 0.3). `set_floor(y, cell, room)` puts the floor
 ## FLOOR_OFFSET cells under the grid's bottom edge (NO_FLOOR upright: no
 ## reflection) and says how much room the board area has under it.
+##
+## PILLS THAT GO. An operator removed (a key, a hold, a drag off, a rewind
+## to a wave without it) leaves the set while its light may still be up. A
+## kept pill with a key and light that a new set_pills() lacks stays as a
+## ghost: its last box, light and type, with its weight (which scales both
+## its wash and its reflection) falling to 0 over StageLight.FALL_SECONDS,
+## then it is dropped. So its light on the stage is never cut in one frame
+## (UiStyle.LIGHT_EASE_MIN). Ghosts keep their slots: live pills get
+## STAGE_PILLS minus the ghosts. `ghost_count()`, `pill_act(key)`.
 ##
 ## Each part follows the effective look level (LookLevel.effective(): the
 ## Graphics setting, reduced motion, high contrast; `set_graphics()`; the
@@ -75,9 +85,11 @@ extends ColorRect
 ## PER-FRAME WORK. `_process` (and `step(delta)`, which tests call with
 ## set_process(false)) runs only while there is something to move: the
 ## entropy patterns, the grain's step at Full (a uniform only when the step
-## changes), or a level that is still easing. At rest at Light, under
-## reduced motion or in high contrast it does nothing. The pills cost work
-## only when the board gives them (it does so while a light is not at rest).
+## changes), a level that is still easing, or a ghost that fades. At rest
+## at Light, under reduced motion or in high contrast it does nothing. The
+## pills cost work only when the board gives them: set_pills() (allocates)
+## when the set or the boxes changed, set_pill_levels() (in place) while
+## only the lights move.
 ## The shader is compiled once and shared; per frame only uniforms change.
 ## The node takes no input (MOUSE_FILTER_IGNORE, no focus).
 
@@ -145,6 +157,8 @@ var _u_act: PackedFloat32Array = PackedFloat32Array()
 var _u_refw: PackedFloat32Array = PackedFloat32Array()
 var _u_kind: PackedInt32Array = PackedInt32Array()
 var _u_turn: PackedFloat32Array = PackedFloat32Array()
+var _ghost_count: int = 0
+var _pill_sets: int = 0
 
 
 func _init() -> void:
@@ -221,9 +235,30 @@ func set_floor(y_px: float, cell_px: float = 48.0, room_px: float = 0.0) -> void
 
 
 ## The operators' pills (see THE STAGE): boxes in this node's pixels, light
-## levels 0..1, operator types, and optional weights 0..1 (1 when missing).
+## levels 0..1, operator types, optional weights 0..1 (1 when missing) and
+## optional keys (pill_key(cell); -1 or missing: no identity). A kept pill
+## with a key and light that is missing from the new set becomes a GHOST
+## (see PILLS THAT GO): it keeps its last box, light and type while its
+## weight falls to 0 over StageLight.FALL_SECONDS. Allocates; the board
+## calls it only when the set of pills or their boxes changed, and
+## set_pill_levels() on the frames where only the lights moved.
 func set_pills(rects: Array[Rect2], levels: PackedFloat32Array, kinds: PackedInt32Array,
-		weights: PackedFloat32Array = PackedFloat32Array()) -> void:
+		weights: PackedFloat32Array = PackedFloat32Array(),
+		keys: PackedInt32Array = PackedInt32Array()) -> void:
+	_pill_sets += 1
+	var present: Dictionary[int, bool] = {}
+	for i: int in mini(keys.size(), rects.size()):
+		if keys[i] >= 0:
+			present[keys[i]] = true
+	var ghosts: Array[Dictionary] = []
+	for pill: Dictionary in _pills:
+		var key: int = int(pill["key"])
+		if bool(pill["ghost"]):
+			ghosts.append(pill)
+		elif key >= 0 and not present.has(key) and float(pill["level"]) > 0.0 and float(pill["weight"]) > 0.0:
+			pill["ghost"] = true
+			pill["src"] = -1
+			ghosts.append(pill)
 	var order: Array[int] = []
 	for i: int in rects.size():
 		order.append(i)
@@ -234,7 +269,8 @@ func set_pills(rects: Array[Rect2], levels: PackedFloat32Array, kinds: PackedInt
 			return ra.end.y > rb.end.y
 		return ra.position.x < rb.position.x)
 	_pills.clear()
-	for i: int in mini(order.size(), STAGE_PILLS):
+	var room: int = maxi(0, STAGE_PILLS - mini(ghosts.size(), STAGE_PILLS))
+	for i: int in mini(order.size(), room):
 		var at: int = order[i]
 		_pills.append({
 			"rect": rects[at],
@@ -242,9 +278,56 @@ func set_pills(rects: Array[Rect2], levels: PackedFloat32Array, kinds: PackedInt
 			"kind": kinds[at] if at < kinds.size() else 0,
 			"weight": clampf(weights[at], 0.0, 1.0) if at < weights.size() else 1.0,
 			"refw": 1.0,
+			"key": keys[at] if at < keys.size() else -1,
+			"src": at,
+			"ghost": false,
 		})
+	_ghost_count = 0
+	for ghost: Dictionary in ghosts:
+		if _pills.size() >= STAGE_PILLS:
+			break
+		_pills.append(ghost)
+		_ghost_count += 1
 	_sort_weights()
 	_push_stage()
+	_update_processing()
+
+
+## The lights and weights of the pills last given to set_pills(), in the
+## same order and count, when only they moved (no box, type or pill
+## changed): updates the kept pills in place, with no allocation.
+func set_pill_levels(levels: PackedFloat32Array, weights: PackedFloat32Array = PackedFloat32Array()) -> void:
+	for pill: Dictionary in _pills:
+		var at: int = int(pill["src"])
+		if at < 0:
+			continue
+		pill["level"] = clampf(levels[at], 0.0, 1.0) if at < levels.size() else 0.0
+		pill["weight"] = clampf(weights[at], 0.0, 1.0) if at < weights.size() else 1.0
+	_push_stage()
+
+
+## The key of the pill on `cell` (for set_pills()).
+static func pill_key(cell: Vector2i) -> int:
+	return cell.y * 4096 + cell.x
+
+
+## The light a kept pill with `key` sends to the shader now (its u_act),
+## a ghost's included; -1 when no kept pill has that key.
+func pill_act(key: int) -> float:
+	for i: int in _pills.size():
+		if int(_pills[i]["key"]) == key:
+			return _u_act[i] if i < STAGE_PILLS else 0.0
+	return -1.0
+
+
+## How many times set_pills() ran (tests: a quiet frame sends no boxes).
+func pill_set_count() -> int:
+	return _pill_sets
+
+
+## How many ghosts are still fading out.
+func ghost_count() -> int:
+	return _ghost_count
 
 
 ## The pills kept, in the order the shader gets them (see set_pills()); each
@@ -421,6 +504,9 @@ func step(delta: float) -> void:
 	var gate: float = _ease(_op_gate, _gate_target(), delta, StageLight.RISE_SECONDS, StageLight.FALL_SECONDS)
 	var reflect: float = _ease(_reflect, _reflect_target(), delta, StageLight.RISE_SECONDS, StageLight.FALL_SECONDS)
 	moved = flat != _flat or gate != _op_gate or reflect != _reflect
+	if _ghost_count > 0:
+		moved = true
+		_fade_ghosts(delta)
 	_flat = flat
 	_op_gate = gate
 	_reflect = reflect
@@ -452,7 +538,25 @@ func _reflect_target() -> float:
 ## Processing only while something moves (see PER-FRAME WORK).
 func _update_processing() -> void:
 	var easing: bool = _flat != _flat_target() or _op_gate != _gate_target() or _reflect != _reflect_target()
-	set_process(is_active() or grain_steps() or easing)
+	set_process(is_active() or grain_steps() or easing or _ghost_count > 0)
+
+
+## The ghosts' weights fall by `delta` / FALL_SECONDS; one at 0 is dropped.
+func _fade_ghosts(delta: float) -> void:
+	var gone: int = 0
+	for pill: Dictionary in _pills:
+		if bool(pill["ghost"]):
+			pill["weight"] = maxf(0.0, float(pill["weight"]) - delta / StageLight.FALL_SECONDS)
+			if float(pill["weight"]) <= 0.0:
+				gone += 1
+	if gone == 0:
+		return
+	var kept: Array[Dictionary] = []
+	for pill: Dictionary in _pills:
+		if not bool(pill["ghost"]) or float(pill["weight"]) > 0.0:
+			kept.append(pill)
+	_pills = kept
+	_ghost_count = maxi(0, _ghost_count - gone)
 
 
 ## The reflection weight of each kept pill: 1 within a cell of the floor.

@@ -464,6 +464,9 @@ var _stage_rects: Array[Rect2] = []
 var _stage_levels: PackedFloat32Array = PackedFloat32Array()
 var _stage_kinds: PackedInt32Array = PackedInt32Array()
 var _stage_weights: PackedFloat32Array = PackedFloat32Array()
+var _stage_keys: PackedInt32Array = PackedInt32Array()
+## The page's scroll offset when the pills were last sent (-1: no page).
+var _stage_scroll: int = -1
 ## The room under the grid's bottom edge inside the board area (_layout()).
 var _floor_room: float = 0.0
 ## Under the grid (drawn by _draw_frame()): nothing in the normal look, the
@@ -1999,10 +2002,13 @@ func _layout() -> void:
 
 
 ## Gives the stage (EntropyBackdrop.set_pills()) each operator's pill box
-## in the backdrop's pixels, its light, its type and its fade-in alpha. Only
-## when something changed (`_stage_dirty`: a layout, an operator placed,
-## turned or removed; a scrolling page) or while a light moves, and once more
-## after the last light came to rest; on a quiet frame it does nothing.
+## in the backdrop's pixels, its light, its type, its fade-in alpha and its
+## cell's key. The boxes only when something changed (`_stage_dirty`: a
+## layout, an operator placed, turned or removed; the scrolling page moved);
+## while a light moves, and once more after the last light came to rest,
+## only the lights (set_pill_levels(), in place, no allocation); on a quiet
+## frame it does nothing. A removed lit operator fades out on the stage
+## (EntropyBackdrop, PILLS THAT GO).
 func _feed_stage(force: bool = false) -> void:
 	if _backdrop == null:
 		return
@@ -2012,25 +2018,36 @@ func _feed_stage(force: bool = false) -> void:
 		if view.light_level() > 0.0 or view.modulate.a < 1.0:
 			lit = true
 			break
-	if not (force or _stage_dirty or lit or _stage_lit or _page_scroll != null):
+	var scroll: int = _page_scroll.scroll_vertical if _page_scroll != null else -1
+	var boxes: bool = force or _stage_dirty or scroll != _stage_scroll
+	if not (boxes or lit or _stage_lit):
 		return
 	_stage_lit = lit
-	_stage_dirty = false
-	var to_stage: Transform2D = _backdrop.get_global_transform().affine_inverse()
-	_stage_rects.clear()
-	_stage_levels.resize(_op_views.size())
-	_stage_kinds.resize(_op_views.size())
-	_stage_weights.resize(_op_views.size())
+	var count: int = _op_views.size()
+	if boxes:
+		_stage_dirty = false
+		_stage_scroll = scroll
+		_stage_levels.resize(count)
+		_stage_kinds.resize(count)
+		_stage_weights.resize(count)
+		_stage_keys.resize(count)
+		_stage_rects.clear()
+	var to_stage: Transform2D = _backdrop.get_global_transform().affine_inverse() if boxes else Transform2D.IDENTITY
 	var at: int = 0
 	for pos: Vector2i in _op_views:
 		var view: OperatorView = _op_views[pos]
-		var box: Rect2 = OperatorView.pill_box(Rect2(Vector2.ZERO, view.size), view.dir)
-		_stage_rects.append(to_stage * view.get_global_transform() * box)
+		if boxes:
+			var box: Rect2 = OperatorView.pill_box(Rect2(Vector2.ZERO, view.size), view.dir)
+			_stage_rects.append(to_stage * view.get_global_transform() * box)
+			_stage_kinds[at] = view.op_type
+			_stage_keys[at] = EntropyBackdrop.pill_key(pos)
 		_stage_levels[at] = view.light_level()
-		_stage_kinds[at] = view.op_type
 		_stage_weights[at] = clampf(view.modulate.a, 0.0, 1.0)
 		at += 1
-	_backdrop.set_pills(_stage_rects, _stage_levels, _stage_kinds, _stage_weights)
+	if boxes:
+		_backdrop.set_pills(_stage_rects, _stage_levels, _stage_kinds, _stage_weights, _stage_keys)
+	else:
+		_backdrop.set_pill_levels(_stage_levels, _stage_weights)
 
 
 ## Portrait form: makes the board screen one page that scrolls (see NODES)

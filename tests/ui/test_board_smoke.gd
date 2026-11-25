@@ -52,6 +52,8 @@ extends SceneTree
 ## never at Light, in high contrast, under reduced motion or upright at
 ## 390x664; a high-contrast toggle eases the film and the stage's flat
 ## ground over 0.8 s (sampled with step(), never faster than LIGHT_EASE_MIN).
+## A lit Echo removed after its wave fades out of the stage (a ghost in
+## EntropyBackdrop) over at least 0.8 s, its stage light never cut.
 ## Board visuals and accessibility: on every level, every focusable grid cell
 ## has a name and a non-empty description at the start and after every turn
 ## (spec 14.1); a perfect turn starts the crystal flood (spec 4); winning
@@ -2186,6 +2188,7 @@ func _test_stage_lights() -> void:
 		if not echo.is_empty():
 			await _test_lit_on_act_and_modes(echo, frame, portrait, label)
 			await _test_rewind_dims_lights(echo, frame, portrait, label)
+			await _test_removed_light_fades(echo, frame, portrait, label)
 		if not passing.is_empty():
 			await _test_pass_stays_dark(passing, frame, portrait, label)
 		await _test_light_budget(frame, portrait, label)
@@ -2506,6 +2509,59 @@ func _test_rewind_dims_lights(echo: Dictionary, frame: Vector2, portrait: bool, 
 	_check(rose.is_empty(), "%s: no light rises after the rewind (%s)" % [label, ", ".join(rose)])
 	_check(falls > 0 and all_dark, "%s: every lit level only falls, to 0 within %d frames" % [label, frames])
 	_check_no_errors("%s: lights through a rewind" % label)
+	await _free_framed_board(board)
+
+
+## A lit operator removed (look port T3 review): pulse the Echo's wave,
+## step until its aura shows and 12 frames more, finish the wave, remove the
+## Echo while its light still falls. Its light on the stage (the backdrop's
+## pill_act() for its cell: tint wash and reflection) is not cut on the
+## frame of the removal and then falls no faster than LIGHT_EASE_MIN, over
+## at least StageLight.FALL_SECONDS of its level, until the ghost goes.
+func _test_removed_light_fades(echo: Dictionary, frame: Vector2, portrait: bool, label: String) -> void:
+	var n: int = echo["n"]
+	var turn: int = echo["turn"]
+	var pos: Vector2i = echo["pos"]
+	var board: Control = await _driven_board(n, turn, frame, portrait)
+	var view: OperatorView = board.get_node_or_null("OperatorLayer/Operator_%d_%d" % [pos.x, pos.y]) as OperatorView
+	var backdrop: EntropyBackdrop = board.get_node_or_null("EntropyBackdrop") as EntropyBackdrop
+	_check(view != null and backdrop != null and board.call("start_pulse"), "%s: pulsed level %d wave %d" % [label, n, turn + 1])
+	if view == null or backdrop == null:
+		await _free_framed_board(board)
+		return
+	var frames: int = 0
+	while not view.aura_visible() and board.call("is_replaying") and frames < 1200:
+		await _step_lights(board)
+		frames += 1
+	for i: int in 12:
+		await _step_lights(board)
+	board.call("skip_replay")
+	board.call("_process", 0.0)
+	await process_frame
+	var key: int = EntropyBackdrop.pill_key(pos)
+	var before: float = backdrop.pill_act(key)
+	_check(before > 0.05, "%s: the Echo lights the stage when it is removed (%.3f)" % [label, before])
+	_check(board.call("remove_operator_at", pos), "%s: remove_operator_at(%s) while its light falls" % [label, pos])
+	backdrop.set_process(false)
+	board.call("_process", 0.0)
+	var after: float = backdrop.pill_act(key)
+	_check(after >= before - 0.000001, "%s: its stage light is not cut on the removal (%.3f -> %.3f)" % [label, before, after])
+	var most: float = LIGHT_DT / UiStyle.LIGHT_EASE_MIN + 0.000001
+	var last: float = after
+	var smooth: bool = true
+	frames = 0
+	while frames < 200 and backdrop.ghost_count() > 0:
+		backdrop.step(LIGHT_DT)
+		board.call("_process", LIGHT_DT)
+		var now: float = maxf(backdrop.pill_act(key), 0.0)
+		smooth = smooth and last - now <= most
+		last = now
+		frames += 1
+	var least: int = roundi(StageLight.FALL_SECONDS / LIGHT_DT) - 1
+	_check(backdrop.ghost_count() == 0 and is_equal_approx(backdrop.pill_act(key), -1.0), "%s: the removed pill leaves the stage at 0 (%d frames)" % [label, frames])
+	_check(smooth and frames >= least, "%s: its stage light falls no faster than LIGHT_EASE_MIN (%d frames, at least %d)" % [label, frames, least])
+	backdrop.set_process(true)
+	_check_no_errors("%s: a lit operator removed" % label)
 	await _free_framed_board(board)
 
 

@@ -1039,6 +1039,64 @@ func test_stage_uniforms() -> void:
 	stage.free()
 
 
+## A lit pill that leaves the set (an operator removed, or dropped by a
+## rewind) fades out on the stage over StageLight.FALL_SECONDS: no frame
+## lowers its light by more than dt / LIGHT_EASE_MIN, and it is dropped
+## only at 0. An unlit pill, or one with no key, leaves at once.
+func test_stage_removed_lit_pill_fades_out() -> void:
+	var stage: EntropyBackdrop = EntropyBackdrop.new()
+	stage.set_graphics(LookLevel.FULL)
+	stage.set_floor(400.0, 50.0, 100.0)
+	stage.set_process(false)
+	var lit_key: int = EntropyBackdrop.pill_key(Vector2i(1, 7))
+	var dark_key: int = EntropyBackdrop.pill_key(Vector2i(2, 7))
+	var rects: Array[Rect2] = [Rect2(36.0, 354.0, 28.0, 43.0), Rect2(86.0, 354.0, 28.0, 43.0)]
+	stage.set_pills(rects, PackedFloat32Array([1.0, 0.0]), PackedInt32Array([0, 1]),
+		PackedFloat32Array([1.0, 1.0]), PackedInt32Array([lit_key, dark_key]))
+	var before: float = stage.pill_act(lit_key)
+	assert_near(before, 1.0, "the lit pill sends its full light")
+	var none: Array[Rect2] = []
+	stage.set_pills(none, PackedFloat32Array(), PackedInt32Array(), PackedFloat32Array(), PackedInt32Array())
+	assert_eq(stage.ghost_count(), 1, "the lit pill stays as a ghost; the dark one leaves at once")
+	assert_eq(stage.pill_act(dark_key), -1.0, "the dark pill is gone")
+	assert_near(stage.pill_act(lit_key), before, "no light is cut on the frame of the removal")
+	var dt: float = 1.0 / 60.0
+	var most: float = dt / UiStyle.LIGHT_EASE_MIN + 0.000001
+	var last: float = before
+	var frames: int = 0
+	while frames < 200 and stage.ghost_count() > 0:
+		stage.step(dt)
+		var now: float = maxf(stage.pill_act(lit_key), 0.0)
+		assert_true(last - now <= most, "frame %d: the ghost's light falls no faster than LIGHT_EASE_MIN (%.3f -> %.3f)" % [frames, last, now])
+		last = now
+		frames += 1
+	assert_eq(stage.ghost_count(), 0, "the ghost is dropped")
+	assert_true(frames >= roundi(StageLight.FALL_SECONDS / dt) - 1, "over FALL_SECONDS (%d frames)" % frames)
+	# No key: no identity, so no ghost.
+	stage.set_pills(rects, PackedFloat32Array([1.0, 1.0]), PackedInt32Array([0, 1]))
+	stage.set_pills(none, PackedFloat32Array(), PackedInt32Array())
+	assert_eq(stage.ghost_count(), 0, "pills given without keys leave no ghost")
+	stage.free()
+
+
+## Only the lights moved: set_pill_levels() updates the kept pills in place
+## (the same dictionaries, no new set_pills()).
+func test_stage_pill_levels_in_place() -> void:
+	var stage: EntropyBackdrop = EntropyBackdrop.new()
+	stage.set_graphics(LookLevel.FULL)
+	var rects: Array[Rect2] = [Rect2(0.0, 0.0, 28.0, 43.0), Rect2(50.0, 0.0, 28.0, 43.0)]
+	var keys: PackedInt32Array = PackedInt32Array([EntropyBackdrop.pill_key(Vector2i(0, 0)), EntropyBackdrop.pill_key(Vector2i(1, 0))])
+	stage.set_pills(rects, PackedFloat32Array([0.0, 0.0]), PackedInt32Array([0, 1]), PackedFloat32Array([1.0, 1.0]), keys)
+	var sets: int = stage.pill_set_count()
+	var first: Dictionary = stage.stage_pills()[0]
+	stage.set_pill_levels(PackedFloat32Array([0.5, 1.0]), PackedFloat32Array([1.0, 0.25]))
+	assert_eq(stage.pill_set_count(), sets, "no new set of pills")
+	assert_true(is_same(stage.stage_pills()[0], first), "the same pill entries, updated in place")
+	assert_near(stage.pill_act(keys[0]), 0.5, "the first pill's light (smoothstep of 0.5)")
+	assert_near(stage.pill_act(keys[1]), 0.25, "the second pill's light times its weight")
+	stage.free()
+
+
 func test_stage_grain_steps_at_full_only() -> void:
 	var stage: EntropyBackdrop = EntropyBackdrop.new()
 	stage.set_graphics(LookLevel.FULL)
