@@ -2274,7 +2274,7 @@ static func _delete_help() -> String:
 	return I18n.t(DELETE_HELP) if PlayTelemetry.is_web() else I18n.t(DELETE_HELP_DESKTOP)
 
 
-## The level the Vibration option shows.
+## The level the Graphics option shows.
 func _graphics_level() -> StringName:
 	var index: int = _graphics.selected
 	if index < 0 or index >= LookLevel.GRAPHICS_LEVELS.size():
@@ -2282,6 +2282,7 @@ func _graphics_level() -> StringName:
 	return LookLevel.GRAPHICS_LEVELS[index]
 
 
+## The level the Vibration option shows.
 func _vibration_level() -> StringName:
 	var index: int = _vibration.selected
 	if index < 0 or index >= HapticsPlan.LEVELS.size():

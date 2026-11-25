@@ -145,6 +145,11 @@ cannot go.
   switches back by itself, and once the player has chosen Full in that launch
   it never switches again in that launch. The stored setting is what the
   player sees in Settings.
+- **Where it counts** (call, after the T2 review): only while the board is on
+  screen, the one screen that draws the look and has a status line to say the
+  switch on, and only while the effective level (section 8) is Full: in high
+  contrast or under reduced motion none of the Full shaders are drawn, so slow
+  frames there would change nothing on screen and use up the launch's switch.
 - Reduced motion and high contrast win over the level (section 8).
 
 ## 6. Change to the look spec: loops in shaders

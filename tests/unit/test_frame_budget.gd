@@ -98,3 +98,31 @@ func test_median_is_over_the_budget_only() -> void:
 	budget = _settled()
 	run = _run(budget, 0.0, 8.0, FrameBudget.BUDGET_SEC + 0.003)
 	assert_eq(int(run.x), 1, "over 25 ms a frame switches")
+
+
+## Review of T2: a healthy device never sorts (no per-frame work beyond a
+## ring write), and a window of more frames than the ring keeps still works.
+func test_fast_frames_never_sort() -> void:
+	var budget: FrameBudget = _settled()
+	var run: Vector2 = _run(budget, 0.0, 60.0, 0.016)
+	assert_eq(int(run.x), 0)
+	assert_eq(budget.sorts, 0, "no median sorted on a fast device")
+
+
+func test_ring_holds_at_most_capacity() -> void:
+	var budget: FrameBudget = _settled()
+	_run(budget, 0.0, 6.0, 0.001)
+	assert_eq(budget.counted(), FrameBudget.CAPACITY, "the ring keeps CAPACITY frames")
+	assert_true(budget.median() < 0.002, "the median of the kept frames")
+	# Then slow frames fill the window again and it switches.
+	var run: Vector2 = _run(budget, 6.0, 6.0, 0.045)
+	assert_eq(int(run.x), 1, "slow frames after a wrapped ring switch")
+
+
+func test_median_even_count_exactly_half_over() -> void:
+	var budget: FrameBudget = _settled()
+	budget.feed(0.010, 3.0)
+	budget.feed(0.050, 3.05)
+	budget.feed(0.010, 3.06)
+	budget.feed(0.050, 3.11)
+	assert_near(budget.median(), 0.030, "the mean of the two middle frames")

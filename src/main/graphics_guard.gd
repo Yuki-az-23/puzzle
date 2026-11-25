@@ -8,10 +8,15 @@ extends Node
 ## A child of Main named "GraphicsGuard", in the group GROUP. Each frame it
 ## feeds the frame's length to a FrameBudget (src/systems/frame_budget.gd,
 ## which holds the rules: a 3 s window, median over 25 ms, nothing counted
-## within 2 s of a settle), but only while it is WATCHING: the stored
-## setting is Full, the window has focus and is not minimised, and the
-## display is not headless (the --script test runs; a test drives step()
-## itself). Anything that makes frames slow for a moment without the device
+## within 2 s of a settle), but only while it is WATCHING: the window has
+## focus and is not minimised and the display is not headless (the --script
+## test runs; a test drives step() itself), and while it COUNTS: the
+## effective look level (LookLevel.of_settings(): high contrast and reduced
+## motion win over the setting) is Full, so a switch changes what is drawn,
+## and the board is the screen (Main's screen_changed with &"game"), the one
+## screen that draws the look and has a status line to say the switch on.
+## The effective level is read again only on setting_changed, never per
+## frame. Anything that makes frames slow for a moment without the device
 ## being slow settles the count: the guard's own start, Main's
 ## screen_changed (a load, a screen change, a language change and a layout
 ## flip all open a screen), the window's size changing, the window or the
@@ -21,7 +26,7 @@ extends Node
 ## When FrameBudget.should_switch() answers true it calls
 ## SettingsManager.set_graphics(&"light", false) once, announces TEXT to
 ## screen readers (GameEvents.announce) and emits switched_to_light(TEXT);
-## the board writes it on its status line. It never switches back, and it
+## the board (the screen on screen) writes it on its status line. It never switches back, and it
 ## is disarmed for the rest of the launch once it switched or once the
 ## player has chosen Full (SettingsManager.graphics_chosen_full_this_launch).
 
@@ -32,6 +37,8 @@ const LookLevel := preload("res://src/ui/look/look_level.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 
 const GROUP: StringName = &"graphics_guard"
+## Main's screen id of the board (main.gd SCREEN_GAME).
+const BOARD_SCREEN: StringName = &"game"
 const NODE_NAME: String = "GraphicsGuard"
 ## A frame this long is a hidden tab coming back, not a slow device.
 const HITCH_SEC: float = 1.0
@@ -41,9 +48,17 @@ var budget: FrameBudget = FrameBudget.new()
 ## Tests: 1 watches even headless, 0 never watches, -1 (the default) decides.
 var watch_override: int = -1
 ## Tests: a SettingsManager to use instead of the autoload.
-var settings_override: Node = null
+var settings_override: Node = null:
+	set(value):
+		settings_override = value
+		_level_dirty = true
+## The screen on screen (Main's screen_changed); tests set it.
+var screen: StringName = &""
 
 var _switched: bool = false
+## The effective look level, read again after setting_changed.
+var _level: StringName = LookLevel.FULL
+var _level_dirty: bool = true
 
 
 func _init() -> void:
@@ -57,6 +72,7 @@ func _ready() -> void:
 	var main: Node = get_parent()
 	if main != null and main.has_signal(&"screen_changed"):
 		main.connect(&"screen_changed", _on_screen_changed)
+		screen = StringName(str(main.get(&"current_screen_id")))
 	var viewport: Viewport = get_viewport()
 	if viewport != null:
 		viewport.size_changed.connect(settle)
@@ -86,7 +102,7 @@ func step(delta: float, now: float, watching: bool) -> bool:
 	if delta > HITCH_SEC:
 		budget.settle(now)
 		return false
-	budget.feed(delta, now, watching and _is_full())
+	budget.feed(delta, now, watching and screen == BOARD_SCREEN and _is_full())
 	if not budget.should_switch():
 		return false
 	_switched = true
@@ -121,9 +137,12 @@ func _watching() -> bool:
 	return window.mode != Window.MODE_MINIMIZED
 
 
+## The effective look level is Full (read again only after a setting change).
 func _is_full() -> bool:
-	var settings: Node = _settings()
-	return settings == null or StringName(str(settings.get(&"graphics"))) == LookLevel.FULL
+	if _level_dirty:
+		_level = LookLevel.of_settings(_settings())
+		_level_dirty = false
+	return _level == LookLevel.FULL
 
 
 func _settings() -> Node:
@@ -136,11 +155,13 @@ func _now() -> float:
 	return float(Time.get_ticks_usec()) / 1000000.0
 
 
-func _on_screen_changed(_screen: StringName) -> void:
+func _on_screen_changed(shown: StringName) -> void:
+	screen = shown
 	settle()
 
 
 func _on_setting_changed(key: StringName, _value: Variant) -> void:
+	_level_dirty = true
 	# A language change or a new look rebuilds what is drawn.
 	if key != &"graphics":
 		settle()
