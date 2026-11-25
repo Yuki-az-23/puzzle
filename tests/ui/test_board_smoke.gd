@@ -44,11 +44,14 @@ extends SceneTree
 ## accessible description says how long it waited, the wave's announcement
 ## carries the neutral wave-end line and the care line, and on the real cell
 ## a rise in need eases the ring down, never in one frame.
-## Dark Stage floor reflection (level 1): shown exactly when
-## StageLight.reflection_shown() allows it at 1280x720 and 1280x960 (where it
-## must show), wholly below the grid and inside Hud.board_area(), still when
-## nothing changes; never in high contrast, under reduced motion or upright
-## at 390x664.
+## The stage and its floor reflection (look port T3, level 1): no
+## BoardReflection node; the board's layers in their order, EntropyBackdrop
+## first and FilmLayer just under the Overlay; the stage's pill-only floor
+## reflection (u_reflect) wanted exactly when StageLight.reflection_shown()
+## allows it at 1280x720 and 1280x960 (where it must show) at Full, and
+## never at Light, in high contrast, under reduced motion or upright at
+## 390x664; a high-contrast toggle eases the film and the stage's flat
+## ground over 0.8 s (sampled with step(), never faster than LIGHT_EASE_MIN).
 ## Board visuals and accessibility: on every level, every focusable grid cell
 ## has a name and a non-empty description at the start and after every turn
 ## (spec 14.1); a perfect turn starts the crystal flood (spec 4); winning
@@ -111,7 +114,8 @@ const OperatorView := preload("res://src/operators/operator_view.gd")
 const StageLight := preload("res://src/ui/stage_light.gd")
 const Particle := preload("res://src/particles/particle.gd")
 const EntropyBackdrop := preload("res://src/ui/entropy_backdrop.gd")
-const BoardReflection := preload("res://src/ui/board_reflection.gd")
+const FilmLayer := preload("res://src/ui/look/film_layer.gd")
+const LookLevel := preload("res://src/ui/look/look_level.gd")
 const RewindStamina := preload("res://src/systems/rewind_stamina.gd")
 const ActionLog := preload("res://src/systems/action_log.gd")
 const PlayReport := preload("res://src/systems/play_report.gd")
@@ -1576,24 +1580,39 @@ func _test_cursor_ring() -> void:
 	await _free_board(board)
 
 
-## Dark Stage floor reflection (BoardReflection), level 1. At 1280x720 it
-## shows exactly when StageLight.reflection_shown() says so for the board's
-## real numbers (the room between the grid's bottom edge and the end of
-## Hud.board_area()); every level's grid fills that height, so it does not.
-## At 1280x960 (still landscape) there is room and it must show: it lies
-## wholly below the grid, inside the board area (never over the HUD), and
-## does not redraw while nothing changes. High contrast and reduced motion
-## hide it. Upright at 390x664 it never shows.
+## The stage and its floor reflection (look port T3), level 1. There is no
+## BoardReflection node: the stage shader draws the pills' soft reflection.
+## The board's layers keep their order: EntropyBackdrop first, then
+## BoardFrame, GridContainer, PathLayer, OperatorLayer, ..., FilmLayer and
+## Overlay. At 1280x720 the reflection is wanted exactly when
+## StageLight.reflection_shown() says so for the board's real numbers (the
+## room between the grid's bottom edge and the end of Hud.board_area());
+## every level's grid fills that height, so it is not. At 1280x960 (still
+## landscape) there is room and it must be wanted, and u_reflect rises above
+## 0. Light graphics, high contrast and reduced motion take it away; upright
+## at 390x664 it is never wanted. Then a high-contrast toggle eases the film
+## layer and the stage's flat ground: sampled with step() at 60 frames a
+## second, no frame changes either by more than 1 / 0.5 s of its range, and
+## it takes the 0.8 s fall.
 func _test_floor_reflection() -> void:
 	print("")
-	print("--- level 1: the floor reflection ---")
+	print("--- level 1: the stage, its reflection and the film ---")
 	for frame_size: Vector2 in [Vector2(1280.0, 720.0), Vector2(1280.0, 960.0)]:
 		var board: Control = await _make_framed_board(1, frame_size, false)
-		var reflection: Node2D = board.get_node_or_null("BoardReflection") as Node2D
-		var frame: Node = board.get_node_or_null("BoardFrame")
-		_check(reflection != null and frame != null and reflection.get_index() == frame.get_index() + 1,
-			"BoardReflection comes right after BoardFrame")
-		if reflection == null:
+		var label: String = "%dx%d" % [int(frame_size.x), int(frame_size.y)]
+		_check(board.find_child("BoardReflection", true, false) == null, "%s: no BoardReflection node" % label)
+		var order: Array[String] = ["EntropyBackdrop", "BoardFrame", "GridContainer", "PathLayer", "OperatorLayer", "FilmLayer", "Overlay", "HUD"]
+		var last_index: int = -1
+		var ordered: bool = true
+		for node_name: String in order:
+			var node: Node = board.get_node_or_null(node_name)
+			ordered = ordered and node != null and node.get_index() > last_index
+			last_index = node.get_index() if node != null else last_index
+		_check(ordered, "%s: the layers in order %s" % [label, ", ".join(order)])
+		var film: FilmLayer = board.get_node_or_null("FilmLayer") as FilmLayer
+		_check(film != null and board.get_node("Overlay").get_index() == film.get_index() + 1, "%s: FilmLayer lies right under the Overlay" % label)
+		var backdrop: EntropyBackdrop = board.get_node_or_null("EntropyBackdrop") as EntropyBackdrop
+		if backdrop == null or film == null:
 			await _free_framed_board(board)
 			return
 		var grid: Control = board.get_node("GridContainer") as Control
@@ -1603,39 +1622,72 @@ func _test_floor_reflection() -> void:
 		var grid_rect: Rect2 = Rect2(grid.position, grid.size)
 		var room: float = area.end.y - grid_rect.end.y
 		var expected: bool = StageLight.reflection_shown(false, false, false, room, cell_size)
-		var label: String = "%dx%d" % [int(frame_size.x), int(frame_size.y)]
-		_check(bool(reflection.call("shown")) == expected,
-			"%s: shown() is %s for %.0f px of room under %.0f px cells" % [label, str(expected), room, cell_size])
+		_check(backdrop.graphics_level() == LookLevel.FULL, "%s: the board draws at Full by default" % label)
+		_check(backdrop.reflection_wanted() == expected,
+			"%s: reflection_wanted() is %s for %.0f px of room under %.0f px cells" % [label, str(expected), room, cell_size])
 		if frame_size.y > 720.0:
 			_check(expected, "%s: there is room for the reflection" % label)
-		if bool(reflection.call("shown")):
-			var rect: Rect2 = reflection.call("reflection_rect")
-			_check(rect.size.y > 0.0 and rect.position.y >= grid_rect.end.y - 0.01,
-				"%s: it lies wholly below the grid's bottom edge (%s under %.1f)" % [label, rect, grid_rect.end.y])
-			_check(area.grow(0.01).encloses(rect),
-				"%s: it stays inside the board area, off the HUD (%s in %s)" % [label, rect, area])
-			var draws: Array[int] = [0]
-			reflection.draw.connect(func() -> void: draws[0] += 1)
-			await _frames(5)
-			_check(draws[0] == 0, "%s: it does not redraw while nothing changes (%d)" % [label, draws[0]])
-		_set_setting("high_contrast_mode", &"high_contrast", true)
-		await _frames(2)
-		_check(not bool(reflection.call("shown")), "%s, high contrast: no reflection" % label)
-		_set_setting("high_contrast_mode", &"high_contrast", false)
-		_set_setting("reduced_motion", &"reduced_motion", true)
-		await _frames(2)
-		_check(not bool(reflection.call("shown")), "%s, reduced motion: no reflection" % label)
-		_set_setting("reduced_motion", &"reduced_motion", false)
-		await _frames(2)
-		_check(bool(reflection.call("shown")) == expected, "%s, both settings off: as before" % label)
-		_check_no_errors("with the floor reflection at %s" % label)
+		await _frames(45)
+		var uniform: float = float((backdrop.material as ShaderMaterial).get_shader_parameter(&"u_reflect"))
+		_check((uniform > 0.0) == expected, "%s: u_reflect %.2f follows it" % [label, uniform])
+		for case: Array in [["graphics", &"graphics", LookLevel.LIGHT, LookLevel.FULL],
+				["high_contrast_mode", &"high_contrast", true, false], ["reduced_motion", &"reduced_motion", true, false]]:
+			_set_setting(case[0], case[1], case[2])
+			await _frames(2)
+			_check(not backdrop.reflection_wanted(), "%s, %s: no reflection" % [label, case[0]])
+			_check(backdrop.reflection_level() < 1.0 or not expected, "%s, %s: the reflection eases out, it is not cut" % [label, case[0]])
+			_set_setting(case[0], case[1], case[3])
+			await _frames(2)
+			_check(backdrop.reflection_wanted() == expected, "%s, %s off: as before" % [label, case[0]])
+		_check_no_errors("with the stage reflection at %s" % label)
+		if frame_size.y <= 720.0:
+			await _test_contrast_eases(board, label)
 		await _free_framed_board(board)
 
 	var upright: Control = await _make_framed_board(1, Vector2(390.0, 664.0), true)
-	var upright_reflection: Node = upright.find_child("BoardReflection", true, false)
-	_check(upright_reflection != null and not bool(upright_reflection.call("shown")), "390x664 upright: no reflection")
-	_check_no_errors("with the floor reflection upright")
+	var upright_backdrop: EntropyBackdrop = upright.get_node_or_null("EntropyBackdrop") as EntropyBackdrop
+	_check(upright.find_child("BoardReflection", true, false) == null, "390x664 upright: no BoardReflection node")
+	_check(upright_backdrop != null and not upright_backdrop.reflection_wanted(), "390x664 upright: no reflection")
+	await _frames(45)
+	_check(upright_backdrop != null and is_zero_approx(upright_backdrop.reflection_level()), "390x664 upright: u_reflect stays 0")
+	_check_no_errors("with the stage upright")
 	await _free_framed_board(upright)
+
+
+## A high-contrast toggle on `board`: the film layer and the stage's flat
+## ground ease, driven with step() at LIGHT_DT (their own processing off):
+## into high contrast over the 0.8 s fall, out of it over the 0.5 s rise,
+## no frame changing either by more than LIGHT_DT / LIGHT_EASE_MIN.
+func _test_contrast_eases(board: Control, label: String) -> void:
+	var backdrop: EntropyBackdrop = board.get_node("EntropyBackdrop") as EntropyBackdrop
+	var film: FilmLayer = board.get_node("FilmLayer") as FilmLayer
+	_check(film.visible and is_equal_approx(film.level(), 1.0) and is_zero_approx(backdrop.flat_level()),
+		"%s: the film shows and the stage is not flat" % label)
+	var most: float = LIGHT_DT / UiStyle.LIGHT_EASE_MIN + 0.000001
+	for into: bool in [true, false]:
+		_set_setting("high_contrast_mode", &"high_contrast", into)
+		backdrop.set_process(false)
+		film.set_process(false)
+		var last_film: float = film.level()
+		var last_flat: float = backdrop.flat_level()
+		var smooth: bool = true
+		var frames: int = 0
+		var done: Callable = func() -> bool:
+			return is_equal_approx(film.level(), 0.0 if into else 1.0) and is_equal_approx(backdrop.flat_level(), 1.0 if into else 0.0)
+		while frames < 200 and not done.call():
+			film.step(LIGHT_DT)
+			backdrop.step(LIGHT_DT)
+			smooth = smooth and absf(film.level() - last_film) <= most and absf(backdrop.flat_level() - last_flat) <= most
+			last_film = film.level()
+			last_flat = backdrop.flat_level()
+			frames += 1
+		var least: int = roundi((StageLight.FALL_SECONDS if into else StageLight.RISE_SECONDS) / LIGHT_DT) - 1
+		var way: String = "into" if into else "out of"
+		_check(done.call(), "%s: %s high contrast the film and the stage arrive (%d frames)" % [label, way, frames])
+		_check(smooth and frames >= least, "%s: %s high contrast no frame is faster than LIGHT_EASE_MIN (%d frames, at least %d)" % [label, way, frames, least])
+		_check(film.visible != into, "%s: %s high contrast the film is %s" % [label, way, "hidden" if into else "shown"])
+		backdrop.set_process(true)
+	_check_no_errors("%s: the high-contrast ease" % label)
 
 
 ## A board of level `n` in a `frame` sized holder, in the portrait form or
@@ -2235,8 +2287,8 @@ func _step_lights(board: Control, delta: float = LIGHT_DT) -> void:
 		particle.call("_process", delta)
 		particle.set_process(false)
 	await process_frame
-	var reflection: BoardReflection = board.get_node_or_null("BoardReflection") as BoardReflection
-	if UiStyle.portrait_form() and reflection != null and reflection.shown():
+	var backdrop: EntropyBackdrop = board.get_node_or_null("EntropyBackdrop") as EntropyBackdrop
+	if UiStyle.portrait_form() and backdrop != null and (backdrop.reflection_wanted() or backdrop.reflection_level() > 0.0):
 		_upright_reflections += 1
 
 
@@ -2289,23 +2341,23 @@ func _visible_light_quads(board: Control) -> int:
 ## operate event, then its light_level() rises step after step and its aura
 ## shows. While that aura shows, high contrast (then reduced motion) turns
 ## on: by the next frame no view's aura_visible(), no halo, trail or aura
-## quad, no reflection, light levels unchanged; the Aura nodes hide on the
-## next step while the light keeps its level. High contrast drops the stage;
-## reduced motion keeps the still stage (spec 11) without grain. Each
-## setting turned off brings the aura and the reflection back.
+## quad, no reflection wanted, light levels unchanged; the Aura nodes hide on
+## the next step while the light keeps its level. High contrast drops the
+## stage and its grain; reduced motion keeps the stage with its grain, still
+## (owner answer 4). Each setting turned off brings the aura and the
+## reflection back.
 func _test_lit_on_act_and_modes(echo: Dictionary, frame: Vector2, portrait: bool, label: String) -> void:
 	var n: int = echo["n"]
 	var turn: int = echo["turn"]
 	var pos: Vector2i = echo["pos"]
 	var board: Control = await _driven_board(n, turn, frame, portrait)
 	var view: OperatorView = board.get_node_or_null("OperatorLayer/Operator_%d_%d" % [pos.x, pos.y]) as OperatorView
-	var reflection: BoardReflection = board.get_node_or_null("BoardReflection") as BoardReflection
 	var backdrop: EntropyBackdrop = board.get_node_or_null("EntropyBackdrop") as EntropyBackdrop
-	_check(view != null and reflection != null and backdrop != null, "%s: level %d wave %d has the Echo view at %s, the reflection and the backdrop" % [label, n, turn + 1, pos])
-	if view == null or reflection == null or backdrop == null:
+	_check(view != null and backdrop != null, "%s: level %d wave %d has the Echo view at %s and the backdrop" % [label, n, turn + 1, pos])
+	if view == null or backdrop == null:
 		await _free_framed_board(board)
 		return
-	var reflection_before: bool = reflection.shown()
+	var reflection_before: bool = backdrop.reflection_wanted()
 	_check(reflection_before != portrait, "%s: the reflection shows before the flips: %s" % [label, str(reflection_before)])
 	var hit: Array[bool] = [false]
 	var listener: Callable = func(event: Dictionary) -> void:
@@ -2352,13 +2404,11 @@ func _test_lit_on_act_and_modes(echo: Dictionary, frame: Vector2, portrait: bool
 		_check(replaying, "%s, %s: switched mid-replay" % [label, property])
 		_check(auras_off, "%s, %s: next frame, no view's aura_visible()" % [label, property])
 		_check(kept, "%s, %s: every light_level() unchanged (Echo %.3f)" % [label, property, view.light_level()])
-		_check(not reflection.shown(), "%s, %s: the reflection is hidden" % [label, property])
-		var material: ShaderMaterial = backdrop.material as ShaderMaterial
-		var grain: bool = material != null and bool(material.get_shader_parameter(&"grain_on"))
+		_check(not backdrop.reflection_wanted(), "%s, %s: the reflection is taken away" % [label, property])
 		if high:
-			_check(not backdrop.stage_shown() and not grain, "%s, %s: no stage and no grain" % [label, property])
+			_check(not backdrop.stage_shown() and not backdrop.grain_shown(), "%s, %s: no stage and no grain" % [label, property])
 		else:
-			_check(backdrop.stage_shown() and not grain, "%s, %s: the stage stays, still and without grain (spec 11)" % [label, property])
+			_check(backdrop.stage_shown() and backdrop.grain_shown() and not backdrop.grain_steps(), "%s, %s: the stage stays, its grain shown and still (answer 4)" % [label, property])
 		var parts: Dictionary = _light_quad_parts(board)
 		_check(int(parts["auras"]) + int(parts["halos"]) + int(parts["copies"]) == 0, "%s, %s: no aura, halo or trail quad (%s)" % [label, property, str(parts)])
 		await _step_lights(board)
@@ -2372,7 +2422,7 @@ func _test_lit_on_act_and_modes(echo: Dictionary, frame: Vector2, portrait: bool
 		_set_setting(property, key, false)
 		await _step_lights(board)
 		_check(view.aura_visible() and aura_node.visible, "%s, %s off: the aura is back (%.3f)" % [label, property, view.light_level()])
-		_check(reflection.shown() == reflection_before and backdrop.stage_shown(), "%s, %s off: reflection and stage as before" % [label, property])
+		_check(backdrop.reflection_wanted() == reflection_before and backdrop.stage_shown(), "%s, %s off: reflection and stage as before" % [label, property])
 	board.call("skip_replay")
 	_check_no_errors("%s: lights on act and through setting flips" % label)
 	await _free_framed_board(board)

@@ -13,7 +13,11 @@ extends "res://tests/test_base.gd"
 ## in high contrast, reduced motion and wireframe, the Emitter's breath, the
 ## rounded glass square, refused() darkens softly with a grey cross), and
 ## the softened effects (Dark Stage Task 7: every effect's light eases in
-## over LIGHT_EASE_MIN on real seconds, the board has no shake).
+## over LIGHT_EASE_MIN on real seconds, the board has no shake), and the
+## board's stage (EntropyBackdrop, look port T3: the pills it keeps, bottom
+## row first and at most 8, the violet glow off, the grain that steps 14
+## times a second at Full and stands still under reduced motion, the eased
+## high-contrast ground) and its film layer (FilmLayer: eased out over 0.8 s).
 
 const Particle := preload("res://src/particles/particle.gd")
 const ParticleSpawner := preload("res://src/particles/particle_spawner.gd")
@@ -27,6 +31,9 @@ const UiStyle := preload("res://src/ui/ui_style.gd")
 const StageLight := preload("res://src/ui/stage_light.gd")
 const GameBoard := preload("res://src/main/game_board.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
+const EntropyBackdrop := preload("res://src/ui/entropy_backdrop.gd")
+const FilmLayer := preload("res://src/ui/look/film_layer.gd")
+const LookLevel := preload("res://src/ui/look/look_level.gd")
 
 const SETTINGS_PATH: String = "user://test_board_visuals_settings.cfg"
 
@@ -990,3 +997,164 @@ func test_drop_waiting_ends_the_queue_but_not_what_plays() -> void:
 	assert_true(spawner.dropped_effects().is_empty(), "the cut queue is not counted as dropped")
 	spawner.free()
 	_drop_theme_settings(entry, was_contrast, was_reduced)
+
+
+# ----------------------------------------------------------------------------
+# The stage (EntropyBackdrop) and the film layer (look port T3)
+# ----------------------------------------------------------------------------
+
+func test_stage_uniforms() -> void:
+	var stage: EntropyBackdrop = EntropyBackdrop.new()
+	stage.set_graphics(LookLevel.FULL)
+	stage.set_floor(400.0, 50.0, 100.0)
+	# Ten pills on a 5 x 4 grid of 50 px cells, given top row first.
+	var rects: Array[Rect2] = []
+	var levels: PackedFloat32Array = PackedFloat32Array()
+	var kinds: PackedInt32Array = PackedInt32Array()
+	for i: int in 10:
+		var row: int = i / 5
+		var col: int = 4 - i % 5
+		var center: Vector2 = Vector2(col * 50.0 + 25.0, 225.0 + row * 50.0 * 3.0)
+		var lying: bool = i % 2 == 0
+		var half: Vector2 = Vector2(21.5, 14.0) if lying else Vector2(14.0, 21.5)
+		rects.append(Rect2(center - half, half * 2.0))
+		levels.append(0.1 * float(i))
+		kinds.append(i % 4)
+	stage.set_pills(rects, levels, kinds)
+	var kept: Array[Dictionary] = stage.stage_pills()
+	assert_eq(kept.size(), EntropyBackdrop.STAGE_PILLS, "at most 8 pills")
+	for i: int in range(1, kept.size()):
+		var above: Rect2 = kept[i - 1]["rect"]
+		var here: Rect2 = kept[i]["rect"]
+		assert_true(above.end.y > here.end.y + 0.01 or (is_equal_approx(above.end.y, here.end.y) and above.position.x <= here.position.x),
+			"pill %d: bottom row first, then left to right" % i)
+	var bottom: Rect2 = kept[0]["rect"]
+	assert_near(bottom.get_center().y, 375.0, "the bottom row comes first")
+	for pill: Dictionary in kept:
+		var rect: Rect2 = pill["rect"]
+		var near_floor: bool = 400.0 - rect.end.y < 50.0
+		assert_near(float(pill["refw"]), 1.0 if near_floor else EntropyBackdrop.REFLECTION_UPPER_ROWS,
+			"reflection weight 1 on the bottom row, 0.3 above")
+	assert_near(stage.violet_strength(), 0.0, "u_violet is 0 by default (a call: the page has none)")
+	stage.free()
+
+
+func test_stage_grain_steps_at_full_only() -> void:
+	var stage: EntropyBackdrop = EntropyBackdrop.new()
+	stage.set_graphics(LookLevel.FULL)
+	assert_true(stage.grain_shown() and stage.grain_steps(), "Full: the grain shows and steps")
+	var changes: int = 0
+	var last: int = stage.grain_value()
+	for i: int in 120:
+		stage.step(1.0 / 60.0)
+		if stage.grain_value() != last:
+			changes += 1
+			last = stage.grain_value()
+	assert_true(changes >= 27 and changes <= 29, "14 steps a second at Full (%d in 2 s)" % changes)
+	assert_eq(EntropyBackdrop.grain_step_at(1.0), 14, "the step after one second")
+	for level: StringName in [LookLevel.REDUCED, LookLevel.LIGHT]:
+		stage.set_graphics(level)
+		var held: int = stage.grain_value()
+		for i: int in 120:
+			stage.step(1.0 / 60.0)
+		assert_eq(stage.grain_value(), held, "%s: the grain stands still where it was" % level)
+		assert_true(stage.grain_shown() and not stage.grain_steps(), "%s: the grain is shown and still" % level)
+	stage.set_graphics(LookLevel.CONTRAST)
+	assert_false(stage.grain_shown(), "high contrast: no grain")
+	stage.free()
+
+
+func test_stage_eases_into_and_out_of_high_contrast() -> void:
+	var stage: EntropyBackdrop = EntropyBackdrop.new()
+	stage.set_graphics(LookLevel.FULL)
+	assert_near(stage.flat_level(), 0.0, "the stage, not the flat ground")
+	assert_near(stage.operator_gate(), 1.0, "Full: the operators light the stage")
+	stage.set_graphics(LookLevel.CONTRAST)
+	var dt: float = 1.0 / 60.0
+	var most: float = dt / UiStyle.LIGHT_EASE_MIN + 0.000001
+	var last_flat: float = stage.flat_level()
+	var last_gate: float = stage.operator_gate()
+	var frames: int = 0
+	while frames < 200 and (stage.flat_level() < 1.0 or stage.operator_gate() > 0.0):
+		stage.step(dt)
+		assert_true(absf(stage.flat_level() - last_flat) <= most and absf(stage.operator_gate() - last_gate) <= most,
+			"frame %d: no level changes faster than over LIGHT_EASE_MIN" % frames)
+		last_flat = stage.flat_level()
+		last_gate = stage.operator_gate()
+		frames += 1
+	assert_true(frames >= roundi(StageLight.FALL_SECONDS / dt) - 1, "into high contrast over 0.8 s (%d frames)" % frames)
+	assert_near(stage.flat_level(), 1.0, "flat bg.base in high contrast")
+	stage.set_graphics(LookLevel.LIGHT)
+	frames = 0
+	while frames < 200 and stage.flat_level() > 0.0:
+		stage.step(dt)
+		frames += 1
+	assert_true(frames >= roundi(StageLight.RISE_SECONDS / dt) - 1, "back over 0.5 s (%d frames)" % frames)
+	assert_near(stage.operator_gate(), 0.0, "Light: the stage does no work per operator")
+	stage.free()
+
+
+func test_stage_reflection_needs_full_landscape_and_room() -> void:
+	var stage: EntropyBackdrop = EntropyBackdrop.new()
+	stage.set_graphics(LookLevel.FULL)
+	stage.set_floor(400.0, 50.0, 100.0)
+	assert_true(stage.reflection_wanted(), "Full, a floor and two cells of room")
+	stage.set_floor(400.0, 50.0, 20.0)
+	assert_false(stage.reflection_wanted(), "less than half a cell of room")
+	stage.set_floor(EntropyBackdrop.NO_FLOOR, 50.0, 300.0)
+	assert_false(stage.reflection_wanted(), "no floor (upright)")
+	stage.set_floor(400.0, 50.0, 100.0)
+	for level: StringName in [LookLevel.LIGHT, LookLevel.REDUCED, LookLevel.CONTRAST]:
+		stage.set_graphics(level)
+		assert_false(stage.reflection_wanted(), "%s: no reflection" % level)
+	stage.set_graphics(LookLevel.FULL)
+	var last: float = stage.reflection_level()
+	for i: int in 60:
+		stage.step(1.0 / 60.0)
+		assert_true(stage.reflection_level() - last <= 1.0 / 60.0 / UiStyle.LIGHT_EASE_MIN + 0.000001, "the reflection eases in")
+		last = stage.reflection_level()
+	assert_near(stage.reflection_level(), 1.0, "and arrives")
+	stage.free()
+
+
+func test_film_layer_eases_out_for_high_contrast() -> void:
+	var film: FilmLayer = FilmLayer.new()
+	film.set_graphics(LookLevel.REDUCED)
+	assert_near(film.level(), 1.0, "reduced motion: the film stays")
+	assert_true(film.visible)
+	film.set_graphics(LookLevel.CONTRAST)
+	var dt: float = 1.0 / 60.0
+	var last: float = film.level()
+	var frames: int = 0
+	while frames < 200 and film.level() > 0.0:
+		film.step(dt)
+		assert_true(last - film.level() <= dt / UiStyle.LIGHT_EASE_MIN + 0.000001, "frame %d: never cut" % frames)
+		last = film.level()
+		frames += 1
+	assert_true(frames >= roundi(StageLight.FALL_SECONDS / dt) - 1, "out over 0.8 s (%d frames)" % frames)
+	assert_false(film.visible, "hidden once out")
+	film.set_graphics(LookLevel.FULL)
+	film.step(dt)
+	assert_true(film.visible and film.level() > 0.0 and film.level() <= dt / StageLight.RISE_SECONDS + 0.000001, "back in, softly")
+	assert_eq(FilmLayer.baked_scale(1.0), 1)
+	assert_eq(FilmLayer.baked_scale(1.5), 2)
+	assert_eq(FilmLayer.baked_scale(2.0), 2)
+	assert_eq(FilmLayer.baked_scale(4.0), 3, "the largest baked tile")
+	film.free()
+
+
+func test_pill_box_follows_the_facing() -> void:
+	var cell: Rect2 = Rect2(Vector2(10.0, 20.0), Vector2(100.0, 100.0))
+	var up: Rect2 = OperatorView.pill_box(cell, GameTypes.DIR_UP)
+	var right: Rect2 = OperatorView.pill_box(cell, GameTypes.DIR_RIGHT)
+	assert_near(up.size.y, 86.0, "standing: PILL_LENGTH tall")
+	assert_near(up.size.x, 56.0, "and PILL_WIDTH wide")
+	assert_near(right.size.x, 86.0, "lying: PILL_LENGTH wide")
+	assert_true(up.get_center().is_equal_approx(cell.get_center()) and right.get_center().is_equal_approx(cell.get_center()), "centred")
+	for dir: Vector2i in [GameTypes.DIR_UP, GameTypes.DIR_RIGHT, GameTypes.DIR_DOWN, GameTypes.DIR_LEFT]:
+		var box: Rect2 = OperatorView.pill_box(cell, dir)
+		var points: PackedVector2Array = OperatorView.pill_points(cell, dir)
+		var bounds: Rect2 = Rect2(points[0], Vector2.ZERO)
+		for point: Vector2 in points:
+			bounds = bounds.expand(point)
+		assert_true(bounds.grow(0.01).encloses(box) and box.grow(0.01).encloses(bounds), "%s: the box of the drawn capsule" % dir)

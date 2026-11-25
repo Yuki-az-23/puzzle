@@ -210,6 +210,19 @@ static func pill_points(rect: Rect2, p_dir: Vector2i) -> PackedVector2Array:
 	return points
 
 
+## The axis-aligned box of the capsule pill_points() draws inside `rect`:
+## PILL_LENGTH along `p_dir` (vertical when zero), PILL_WIDTH across, of the
+## cell's shorter side, centred. The stage (EntropyBackdrop.set_pills())
+## lights and reflects this box; wider than tall means a pill on its side.
+static func pill_box(rect: Rect2, p_dir: Vector2i) -> Rect2:
+	var extent: float = minf(rect.size.x, rect.size.y)
+	var along: Vector2 = _axis(p_dir)
+	var lying: bool = absf(along.x) > absf(along.y)
+	var half: Vector2 = Vector2(PILL_LENGTH, PILL_WIDTH) if lying else Vector2(PILL_WIDTH, PILL_LENGTH)
+	half *= extent * 0.5
+	return Rect2(rect.get_center() - half, half * 2.0)
+
+
 ## The pill's edge width at a cell of `extent` px: at least 3 px and 7 % of
 ## the cell when selected (as before Dark Stage, so that in high contrast,
 ## where every edge is white, it still stands out), else 1-2 px.

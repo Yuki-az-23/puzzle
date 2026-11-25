@@ -10,15 +10,14 @@ extends Control
 ##
 ## NODES (built in code, names from spec 11.1)
 ##   GameBoard (this Control)
-##   |- EntropyBackdrop the Dark Stage behind every level, with the chaos /
+##   |- EntropyBackdrop the landing page's stage behind every level (its
+##   |                  ground, the operators' tint and their soft floor
+##   |                  reflection, its stepping grain), with the chaos /
 ##   |                  order patterns on an entropy level (entropy_backdrop.gd;
-##   |                  its floor band starts at the grid's bottom edge)
+##   |                  _feed_stage() gives it the pills, _layout() the floor
+##   |                  just under the grid's bottom edge)
 ##   |- BoardFrame      under the grid: empty in the normal look, the board's
 ##   |                  edge in high contrast (see LOOK)
-##   |- BoardReflection board_reflection.gd: the faint floor reflection of
-##   |                  the bottom row's pills, Emitter orbs and Observer
-##   |                  rings under the grid (landscape only, with room;
-##   |                  none in high contrast or under reduced motion)
 ##   |- GridContainer   one GridCell per cell (glass squares, Emitter orbs,
 ##   |                  Observer rings; grid_cell.gd); also catches pointer
 ##   |                  input
@@ -28,6 +27,9 @@ extends Control
 ##   |- ParticleLayer   particle_spawner.gd: particles and effects of the replay
 ##   |- RewindLayer     rewind_effect.gd: the soft "tape pulled back" look of a
 ##   |                  rewind (spec 15.19); hidden otherwise
+##   |- FilmLayer       src/ui/look/film_layer.gd: the page's vignette and
+##   |                  fixed film grain over the board, under the cursor and
+##   |                  the HUD (none in high contrast, eased out)
 ##   |- Overlay         keyboard cursor, placement ghost, drag preview
 ##   |  |- CursorHalo   the cursor's soft light.solus halo (additive, behind
 ##   |                  the Overlay's drawing; _step_cursor_halo())
@@ -36,8 +38,7 @@ extends Control
 ##   In the portrait form at a font scale above 1.0, when the grid at 24 px
 ##   cells, the HUD's two-line strip and its control panel do not fit the
 ##   height (Hud.portrait_min_height()), a PageScroll (ScrollContainer, its
-##   child Control "Page") holds BoardFrame, BoardReflection, GridContainer,
-##   the layers up to
+##   child Control "Page") holds BoardFrame, GridContainer, the layers up to
 ##   Overlay, the HUD and Banner, and the board screen scrolls as one page
 ##   (spec 15.25). It exists only then (_update_page()).
 ##   |- Tutorial        tutorial_player.gd: the animated tutorial (spec 15.10)
@@ -339,7 +340,7 @@ const MistakePictogram := preload("res://src/ui/mistake_pictogram.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
 const KeyHints := preload("res://src/ui/key_hints.gd")
 const EntropyBackdrop := preload("res://src/ui/entropy_backdrop.gd")
-const BoardReflection := preload("res://src/ui/board_reflection.gd")
+const FilmLayer := preload("res://src/ui/look/film_layer.gd")
 const WavePacer := preload("res://src/main/wave_pacer.gd")
 const HintPlanner := preload("res://src/systems/hint_planner.gd")
 const HintOverlay := preload("res://src/ui/hint_overlay.gd")
@@ -453,8 +454,16 @@ var _hud: Hud = null
 ## The stage behind everything: always shown (spec 15.13 entropy patterns
 ## only on levels with entropy, see EntropyBackdrop.is_active()).
 var _backdrop: EntropyBackdrop = null
-## The mirrored bottom row under the grid, when there is room (never upright).
-var _reflection: BoardReflection = null
+## The page's vignette and film grain over the board's layers.
+var _film: FilmLayer = null
+## The stage's pills need sending (a layout, an operator placed, turned or
+## removed), and whether a light was still moving the last time they went.
+var _stage_dirty: bool = true
+var _stage_lit: bool = false
+var _stage_rects: Array[Rect2] = []
+var _stage_levels: PackedFloat32Array = PackedFloat32Array()
+var _stage_kinds: PackedInt32Array = PackedInt32Array()
+var _stage_weights: PackedFloat32Array = PackedFloat32Array()
 ## The room under the grid's bottom edge inside the board area (_layout()).
 var _floor_room: float = 0.0
 ## Under the grid (drawn by _draw_frame()): nothing in the normal look, the
@@ -1616,8 +1625,6 @@ func _build_ui() -> void:
 	_frame.draw.connect(_draw_frame)
 	add_child(_frame)
 	_frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_reflection = BoardReflection.new()  # right after BoardFrame, under the grid
-	add_child(_reflection)
 
 	_grid = GridContainer.new()
 	_grid.name = "GridContainer"
@@ -1641,6 +1648,8 @@ func _build_ui() -> void:
 
 	_rewind_fx = RewindEffect.new()  # over the particles, under the cursor
 	add_child(_rewind_fx)
+	_film = FilmLayer.new()  # over the board's layers, under the cursor and HUD
+	add_child(_film)
 
 	_overlay = _make_layer("Overlay")
 	_overlay.draw.connect(_draw_overlay)
@@ -1815,7 +1824,7 @@ func _clear_grid() -> void:
 	_path_ends.clear()
 	_heat.clear()
 	_grid_size = Vector2i.ZERO
-	_feed_reflection()
+	_stage_dirty = true
 	_path_layer.queue_redraw()
 	_overlay.queue_redraw()
 
@@ -1980,33 +1989,48 @@ func _layout() -> void:
 	_frame.queue_redraw()
 	var bottom: float = _origin.y + pixels.y
 	_floor_room = maxf(0.0, area.end.y - bottom)
-	# The floor band and the reflection belong to the landscape stage.
+	# The floor and its reflection belong to the landscape stage.
 	if portrait:
-		_backdrop.set_floor(EntropyBackdrop.NO_FLOOR, _cell_size)
+		_backdrop.set_floor(EntropyBackdrop.NO_FLOOR, _cell_size, 0.0)
 	else:
-		_backdrop.set_floor(bottom, _cell_size)
-	_feed_reflection()
+		_backdrop.set_floor(bottom, _cell_size, _floor_room)
+	_stage_dirty = true
 	queue_redraw()
 
 
-## Gives BoardReflection the grid's place, the room under it and the pieces
-## it reflects (operator views, Emitter and Observer cells).
-func _feed_reflection() -> void:
-	if _reflection == null:
+## Gives the stage (EntropyBackdrop.set_pills()) each operator's pill box
+## in the backdrop's pixels, its light, its type and its fade-in alpha. Only
+## when something changed (`_stage_dirty`: a layout, an operator placed,
+## turned or removed; a scrolling page) or while a light moves, and once more
+## after the last light came to rest; on a quiet frame it does nothing.
+func _feed_stage(force: bool = false) -> void:
+	if _backdrop == null:
 		return
-	_reflection.update_board(_origin, _cell_size, _grid_size, _floor_room)
-	var views: Array[OperatorView] = []
+	var lit: bool = false
 	for pos: Vector2i in _op_views:
-		views.append(_op_views[pos])
-	var emitters: Array[GridCell] = []
-	var observers: Array[GridCell] = []
-	for pos: Vector2i in _cells:
-		var cell: GridCell = _cells[pos]
-		if cell.kind == GameTypes.CellKind.SOURCE:
-			emitters.append(cell)
-		elif cell.kind == GameTypes.CellKind.COLLECTOR:
-			observers.append(cell)
-	_reflection.set_pieces(views, emitters, observers)
+		var view: OperatorView = _op_views[pos]
+		if view.light_level() > 0.0 or view.modulate.a < 1.0:
+			lit = true
+			break
+	if not (force or _stage_dirty or lit or _stage_lit or _page_scroll != null):
+		return
+	_stage_lit = lit
+	_stage_dirty = false
+	var to_stage: Transform2D = _backdrop.get_global_transform().affine_inverse()
+	_stage_rects.clear()
+	_stage_levels.resize(_op_views.size())
+	_stage_kinds.resize(_op_views.size())
+	_stage_weights.resize(_op_views.size())
+	var at: int = 0
+	for pos: Vector2i in _op_views:
+		var view: OperatorView = _op_views[pos]
+		var box: Rect2 = OperatorView.pill_box(Rect2(Vector2.ZERO, view.size), view.dir)
+		_stage_rects.append(to_stage * view.get_global_transform() * box)
+		_stage_levels[at] = view.light_level()
+		_stage_kinds[at] = view.op_type
+		_stage_weights[at] = clampf(view.modulate.a, 0.0, 1.0)
+		at += 1
+	_backdrop.set_pills(_stage_rects, _stage_levels, _stage_kinds, _stage_weights)
 
 
 ## Portrait form: makes the board screen one page that scrolls (see NODES)
@@ -2050,7 +2074,7 @@ func _update_page() -> void:
 
 ## The nodes the page holds, in their drawing order.
 func _page_nodes() -> Array[Node]:
-	return [_frame, _reflection, _grid, _path_layer, _operator_layer, _crystal, _particle_layer, _rewind_fx, _overlay, _hud, _banner_holder]
+	return [_frame, _grid, _path_layer, _operator_layer, _crystal, _particle_layer, _rewind_fx, _film, _overlay, _hud, _banner_holder]
 
 
 ## Moves the page's nodes under `home`, keeping their order and the focus.
@@ -2059,6 +2083,7 @@ func _move_page_nodes(home: Control) -> void:
 	for node: Node in _page_nodes():
 		node.reparent(home, false)
 	_frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_film.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	if focused != null and is_instance_valid(focused) and focused.is_inside_tree() and focused.is_visible_in_tree():
 		focused.grab_focus.call_deferred()
@@ -2640,7 +2665,7 @@ func _sync_operator_views(_animated: bool) -> void:
 		view.selected = pos == _selected
 		view.lifted = _dragging and pos == _press_cell
 		_place_view(view)
-	_feed_reflection()
+	_stage_dirty = true
 
 
 func _refresh_selection() -> void:
@@ -4617,6 +4642,7 @@ func _process(delta: float) -> void:
 	_step_cursor_halo(delta)
 	if _replaying:
 		_process_replay(delta)
+	_feed_stage()
 	# Dialogs, the tutorial and debug tools change whether a rewind can happen.
 	_refresh_rewind()
 	# The control drops a key press whose release was lost.

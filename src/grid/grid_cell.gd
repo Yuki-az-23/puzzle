@@ -29,8 +29,7 @@ extends Control
 ##   inside a ring that fills clockwise from the top in light.solus up to
 ##   observer_light(). Debug wireframe: the flat cell, its border and the
 ##   text label only. The orb and the rings are the statics
-##   draw_emitter_orb() and draw_observer_rings(), which the board's floor
-##   reflection (src/ui/board_reflection.gd) draws too.
+##   draw_emitter_orb() and draw_observer_rings().
 ##
 ## WAITING (spec 15.29)
 ##   An Observer counts against its `need` (required + waiting marks), which
@@ -44,8 +43,7 @@ extends Control
 ##   light.solus wedge, shapes so they never rest on
 ##   colour alone, never red. They are drawn only when the cell is at least
 ##   MARKS_MIN_EXTENT px (marks_shown(); the HUD row always shows them), in
-##   every contrast and motion mode, and not in the floor reflection (which
-##   draws only the rings). The descriptions name the need and, with marks,
+##   every contrast and motion mode. The descriptions name the need and, with marks,
 ##   say how long it waited ("O2 has waited 2 waves; it now asks for 6.").
 ##
 ## LIGHT
@@ -809,8 +807,7 @@ static func draw_waiting_mark(canvas: CanvasItem, at: Vector2, radius: float, al
 
 
 ## The Emitter's still orb in the colour of `type` (particle type), centred
-## on `center` in a cell of `extent` px. The cell's Content draws it, and so
-## does the board's floor reflection (src/ui/board_reflection.gd).
+## on `center` in a cell of `extent` px. The cell's Content draws it.
 static func draw_emitter_orb(canvas: CanvasItem, center: Vector2, extent: float, type: int) -> void:
 	var color: Color = ThemePalette.particle_color(type)
 	var orb: float = extent * 0.3
@@ -824,7 +821,7 @@ static func draw_emitter_orb(canvas: CanvasItem, center: Vector2, extent: float,
 ## wash inside, the ring's track, and the ring filling clockwise from the
 ## top up to `light`, its observer_light()) and the accepted type's colour
 ## on a thin inner ring (white for `accepts` of any type). The cell's
-## Content draws them, and so does the board's floor reflection.
+## Content draws them.
 static func draw_observer_rings(canvas: CanvasItem, center: Vector2, extent: float, light: float, accepts: Array[int]) -> void:
 	var any_type: bool = accepts.is_empty() or accepts.size() >= GameTypes.PARTICLE_TYPE_COUNT
 	var color: Color = Color.WHITE if any_type else ThemePalette.particle_color(accepts[0])
