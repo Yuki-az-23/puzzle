@@ -49,3 +49,52 @@ func test_web_export_leaves_out_tool_folders() -> void:
 		excluded[i] = excluded[i].strip_edges()
 	for folder: String in ["deploy/*", "services/*", "build/*"]:
 		assert_true(excluded.has(folder), "exclude_filter has %s" % folder)
+
+
+# The look port (plan 2026-11-24 T2): the Web preset leaves screens/ out, so
+# nothing the game draws with may come from there, and the baked grain tiles
+# must go into the export.
+func test_game_draws_nothing_from_screens() -> void:
+	var offenders: PackedStringArray = PackedStringArray()
+	var files: PackedStringArray = PackedStringArray()
+	_collect("res://src", files)
+	for path: String in files:
+		var text: String = FileAccess.get_file_as_string(path)
+		if text.contains("res://screens/"):
+			offenders.append(path)
+	assert_eq(offenders, PackedStringArray(), "src/ refers to res://screens/")
+	assert_true(files.size() > 100, "src/ was read (%d files)" % files.size())
+
+
+func test_grain_tiles_are_exported() -> void:
+	var cfg: ConfigFile = ConfigFile.new()
+	assert_eq(cfg.load("res://export_presets.cfg"), OK)
+	var section: String = ""
+	for each: String in cfg.get_sections():
+		if each.begins_with("preset.") and not each.ends_with(".options") and cfg.get_value(each, "name", "") == "Web":
+			section = each
+	assert_true(section != "", "a Web preset")
+	var excluded: String = str(cfg.get_value(section, "exclude_filter", ""))
+	for pattern: String in excluded.split(",", false):
+		var each: String = pattern.strip_edges()
+		for tile: String in ["assets/look/grain/grain_220.png", "assets/look/grain/stats.json"]:
+			assert_false(tile.matchn(each), "%s is not excluded by %s" % [tile, each])
+	var included: String = str(cfg.get_value(section, "include_filter", ""))
+	assert_true(included.contains("assets/look/grain/stats.json"), "the grain stats are included")
+	for side: int in [220, 440, 660]:
+		var path: String = "res://assets/look/grain/grain_%d.png" % side
+		assert_true(ResourceLoader.exists(path, "Image"), "%s is an imported Image" % path)
+		var import: ConfigFile = ConfigFile.new()
+		assert_eq(import.load(path + ".import"), OK)
+		assert_eq(str(import.get_value("remap", "importer", "")), "image", "%s uses the image importer" % path)
+
+
+func _collect(dir_path: String, out: PackedStringArray) -> void:
+	var dir: DirAccess = DirAccess.open(dir_path)
+	if dir == null:
+		return
+	for sub: String in dir.get_directories():
+		_collect(dir_path.path_join(sub), out)
+	for file: String in dir.get_files():
+		if file.get_extension() in ["gd", "gdshader", "gdshaderinc", "tscn", "tres"]:
+			out.append(dir_path.path_join(file))

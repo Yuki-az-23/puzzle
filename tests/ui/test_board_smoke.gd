@@ -44,11 +44,16 @@ extends SceneTree
 ## accessible description says how long it waited, the wave's announcement
 ## carries the neutral wave-end line and the care line, and on the real cell
 ## a rise in need eases the ring down, never in one frame.
-## Dark Stage floor reflection (level 1): shown exactly when
-## StageLight.reflection_shown() allows it at 1280x720 and 1280x960 (where it
-## must show), wholly below the grid and inside Hud.board_area(), still when
-## nothing changes; never in high contrast, under reduced motion or upright
-## at 390x664.
+## The stage and its floor reflection (look port T3, level 1): no
+## BoardReflection node; the board's layers in their order, EntropyBackdrop
+## first and FilmLayer just under the Overlay; the stage's pill-only floor
+## reflection (u_reflect) wanted exactly when StageLight.reflection_shown()
+## allows it at 1280x720 and 1280x960 (where it must show) at Full, and
+## never at Light, in high contrast, under reduced motion or upright at
+## 390x664; a high-contrast toggle eases the film and the stage's flat
+## ground over 0.8 s (sampled with step(), never faster than LIGHT_EASE_MIN).
+## A lit Echo removed after its wave fades out of the stage (a ghost in
+## EntropyBackdrop) over at least 0.8 s, its stage light never cut.
 ## Board visuals and accessibility: on every level, every focusable grid cell
 ## has a name and a non-empty description at the start and after every turn
 ## (spec 14.1); a perfect turn starts the crystal flood (spec 4); winning
@@ -69,9 +74,11 @@ extends SceneTree
 ## every type and facing, unlit and lit, selected or not, also in high
 ## contrast; a placed operator fades in (appear()) without growing.
 ## Dark Stage lights, driven frame by frame at 1/60 s (_step_lights()), at
-## 1280x1280 and again upright at 390x664 (where the reflection never shows):
-## the first stored-solution Echo [*] that acts lights from its operate
-## event on and shows its aura, and an operator that only lets particles
+## 1280x1280 at Full and at the Light level, and again upright at 390x664
+## (where the reflection never shows): the first stored-solution Echo [*]
+## that acts lights from its operate event on and shows its aura (at Full
+## its own shader quad turned with the pill, at Light the texture aura; look
+## port T4), and an operator that only lets particles
 ## pass stays dark; a high-contrast or reduced-motion flip mid-replay hides
 ## every aura, halo and trail and the reflection on the next frame with the
 ## light levels unchanged (high contrast also drops the stage; reduced
@@ -111,11 +118,13 @@ const OperatorView := preload("res://src/operators/operator_view.gd")
 const StageLight := preload("res://src/ui/stage_light.gd")
 const Particle := preload("res://src/particles/particle.gd")
 const EntropyBackdrop := preload("res://src/ui/entropy_backdrop.gd")
-const BoardReflection := preload("res://src/ui/board_reflection.gd")
+const FilmLayer := preload("res://src/ui/look/film_layer.gd")
+const LookLevel := preload("res://src/ui/look/look_level.gd")
 const RewindStamina := preload("res://src/systems/rewind_stamina.gd")
 const ActionLog := preload("res://src/systems/action_log.gd")
 const PlayReport := preload("res://src/systems/play_report.gd")
 const WavePacer := preload("res://src/main/wave_pacer.gd")
+const ReplayLightPlan := preload("res://src/systems/replay_light_plan.gd")
 
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
 const SCRATCH_SAVE: String = "user://test_board_smoke_save.cfg"
@@ -303,6 +312,7 @@ func _run() -> void:
 	await _test_crystal_accessibility()
 	await _test_divider_split()
 	await _test_stage_lights()
+	await _test_wave_in_sync()
 	if _detail > 0:
 		await _test_particle_cell_descriptions()
 	await _test_missing_level()
@@ -1585,24 +1595,39 @@ func _test_cursor_ring() -> void:
 	await _free_board(board)
 
 
-## Dark Stage floor reflection (BoardReflection), level 1. At 1280x720 it
-## shows exactly when StageLight.reflection_shown() says so for the board's
-## real numbers (the room between the grid's bottom edge and the end of
-## Hud.board_area()); every level's grid fills that height, so it does not.
-## At 1280x960 (still landscape) there is room and it must show: it lies
-## wholly below the grid, inside the board area (never over the HUD), and
-## does not redraw while nothing changes. High contrast and reduced motion
-## hide it. Upright at 390x664 it never shows.
+## The stage and its floor reflection (look port T3), level 1. There is no
+## BoardReflection node: the stage shader draws the pills' soft reflection.
+## The board's layers keep their order: EntropyBackdrop first, then
+## BoardFrame, GridContainer, PathLayer, OperatorLayer, ..., FilmLayer and
+## Overlay. At 1280x720 the reflection is wanted exactly when
+## StageLight.reflection_shown() says so for the board's real numbers (the
+## room between the grid's bottom edge and the end of Hud.board_area());
+## every level's grid fills that height, so it is not. At 1280x960 (still
+## landscape) there is room and it must be wanted, and u_reflect rises above
+## 0. Light graphics, high contrast and reduced motion take it away; upright
+## at 390x664 it is never wanted. Then a high-contrast toggle eases the film
+## layer and the stage's flat ground: sampled with step() at 60 frames a
+## second, no frame changes either by more than 1 / 0.5 s of its range, and
+## it takes the 0.8 s fall.
 func _test_floor_reflection() -> void:
 	print("")
-	print("--- level 1: the floor reflection ---")
+	print("--- level 1: the stage, its reflection and the film ---")
 	for frame_size: Vector2 in [Vector2(1280.0, 720.0), Vector2(1280.0, 960.0)]:
 		var board: Control = await _make_framed_board(1, frame_size, false)
-		var reflection: Node2D = board.get_node_or_null("BoardReflection") as Node2D
-		var frame: Node = board.get_node_or_null("BoardFrame")
-		_check(reflection != null and frame != null and reflection.get_index() == frame.get_index() + 1,
-			"BoardReflection comes right after BoardFrame")
-		if reflection == null:
+		var label: String = "%dx%d" % [int(frame_size.x), int(frame_size.y)]
+		_check(board.find_child("BoardReflection", true, false) == null, "%s: no BoardReflection node" % label)
+		var order: Array[String] = ["EntropyBackdrop", "BoardFrame", "GridContainer", "PathLayer", "OperatorLayer", "FilmLayer", "Overlay", "HUD"]
+		var last_index: int = -1
+		var ordered: bool = true
+		for node_name: String in order:
+			var node: Node = board.get_node_or_null(node_name)
+			ordered = ordered and node != null and node.get_index() > last_index
+			last_index = node.get_index() if node != null else last_index
+		_check(ordered, "%s: the layers in order %s" % [label, ", ".join(order)])
+		var film: FilmLayer = board.get_node_or_null("FilmLayer") as FilmLayer
+		_check(film != null and board.get_node("Overlay").get_index() == film.get_index() + 1, "%s: FilmLayer lies right under the Overlay" % label)
+		var backdrop: EntropyBackdrop = board.get_node_or_null("EntropyBackdrop") as EntropyBackdrop
+		if backdrop == null or film == null:
 			await _free_framed_board(board)
 			return
 		var grid: Control = board.get_node("GridContainer") as Control
@@ -1612,39 +1637,72 @@ func _test_floor_reflection() -> void:
 		var grid_rect: Rect2 = Rect2(grid.position, grid.size)
 		var room: float = area.end.y - grid_rect.end.y
 		var expected: bool = StageLight.reflection_shown(false, false, false, room, cell_size)
-		var label: String = "%dx%d" % [int(frame_size.x), int(frame_size.y)]
-		_check(bool(reflection.call("shown")) == expected,
-			"%s: shown() is %s for %.0f px of room under %.0f px cells" % [label, str(expected), room, cell_size])
+		_check(backdrop.graphics_level() == LookLevel.FULL, "%s: the board draws at Full by default" % label)
+		_check(backdrop.reflection_wanted() == expected,
+			"%s: reflection_wanted() is %s for %.0f px of room under %.0f px cells" % [label, str(expected), room, cell_size])
 		if frame_size.y > 720.0:
 			_check(expected, "%s: there is room for the reflection" % label)
-		if bool(reflection.call("shown")):
-			var rect: Rect2 = reflection.call("reflection_rect")
-			_check(rect.size.y > 0.0 and rect.position.y >= grid_rect.end.y - 0.01,
-				"%s: it lies wholly below the grid's bottom edge (%s under %.1f)" % [label, rect, grid_rect.end.y])
-			_check(area.grow(0.01).encloses(rect),
-				"%s: it stays inside the board area, off the HUD (%s in %s)" % [label, rect, area])
-			var draws: Array[int] = [0]
-			reflection.draw.connect(func() -> void: draws[0] += 1)
-			await _frames(5)
-			_check(draws[0] == 0, "%s: it does not redraw while nothing changes (%d)" % [label, draws[0]])
-		_set_setting("high_contrast_mode", &"high_contrast", true)
-		await _frames(2)
-		_check(not bool(reflection.call("shown")), "%s, high contrast: no reflection" % label)
-		_set_setting("high_contrast_mode", &"high_contrast", false)
-		_set_setting("reduced_motion", &"reduced_motion", true)
-		await _frames(2)
-		_check(not bool(reflection.call("shown")), "%s, reduced motion: no reflection" % label)
-		_set_setting("reduced_motion", &"reduced_motion", false)
-		await _frames(2)
-		_check(bool(reflection.call("shown")) == expected, "%s, both settings off: as before" % label)
-		_check_no_errors("with the floor reflection at %s" % label)
+		await _frames(45)
+		var uniform: float = float((backdrop.material as ShaderMaterial).get_shader_parameter(&"u_reflect"))
+		_check((uniform > 0.0) == expected, "%s: u_reflect %.2f follows it" % [label, uniform])
+		for case: Array in [["graphics", &"graphics", LookLevel.LIGHT, LookLevel.FULL],
+				["high_contrast_mode", &"high_contrast", true, false], ["reduced_motion", &"reduced_motion", true, false]]:
+			_set_setting(case[0], case[1], case[2])
+			await _frames(2)
+			_check(not backdrop.reflection_wanted(), "%s, %s: no reflection" % [label, case[0]])
+			_check(backdrop.reflection_level() < 1.0 or not expected, "%s, %s: the reflection eases out, it is not cut" % [label, case[0]])
+			_set_setting(case[0], case[1], case[3])
+			await _frames(2)
+			_check(backdrop.reflection_wanted() == expected, "%s, %s off: as before" % [label, case[0]])
+		_check_no_errors("with the stage reflection at %s" % label)
+		if frame_size.y <= 720.0:
+			await _test_contrast_eases(board, label)
 		await _free_framed_board(board)
 
 	var upright: Control = await _make_framed_board(1, Vector2(390.0, 664.0), true)
-	var upright_reflection: Node = upright.find_child("BoardReflection", true, false)
-	_check(upright_reflection != null and not bool(upright_reflection.call("shown")), "390x664 upright: no reflection")
-	_check_no_errors("with the floor reflection upright")
+	var upright_backdrop: EntropyBackdrop = upright.get_node_or_null("EntropyBackdrop") as EntropyBackdrop
+	_check(upright.find_child("BoardReflection", true, false) == null, "390x664 upright: no BoardReflection node")
+	_check(upright_backdrop != null and not upright_backdrop.reflection_wanted(), "390x664 upright: no reflection")
+	await _frames(45)
+	_check(upright_backdrop != null and is_zero_approx(upright_backdrop.reflection_level()), "390x664 upright: u_reflect stays 0")
+	_check_no_errors("with the stage upright")
 	await _free_framed_board(upright)
+
+
+## A high-contrast toggle on `board`: the film layer and the stage's flat
+## ground ease, driven with step() at LIGHT_DT (their own processing off):
+## into high contrast over the 0.8 s fall, out of it over the 0.5 s rise,
+## no frame changing either by more than LIGHT_DT / LIGHT_EASE_MIN.
+func _test_contrast_eases(board: Control, label: String) -> void:
+	var backdrop: EntropyBackdrop = board.get_node("EntropyBackdrop") as EntropyBackdrop
+	var film: FilmLayer = board.get_node("FilmLayer") as FilmLayer
+	_check(film.visible and is_equal_approx(film.level(), 1.0) and is_zero_approx(backdrop.flat_level()),
+		"%s: the film shows and the stage is not flat" % label)
+	var most: float = LIGHT_DT / UiStyle.LIGHT_EASE_MIN + 0.000001
+	for into: bool in [true, false]:
+		_set_setting("high_contrast_mode", &"high_contrast", into)
+		backdrop.set_process(false)
+		film.set_process(false)
+		var last_film: float = film.level()
+		var last_flat: float = backdrop.flat_level()
+		var smooth: bool = true
+		var frames: int = 0
+		var done: Callable = func() -> bool:
+			return is_equal_approx(film.level(), 0.0 if into else 1.0) and is_equal_approx(backdrop.flat_level(), 1.0 if into else 0.0)
+		while frames < 200 and not done.call():
+			film.step(LIGHT_DT)
+			backdrop.step(LIGHT_DT)
+			smooth = smooth and absf(film.level() - last_film) <= most and absf(backdrop.flat_level() - last_flat) <= most
+			last_film = film.level()
+			last_flat = backdrop.flat_level()
+			frames += 1
+		var least: int = roundi((StageLight.FALL_SECONDS if into else StageLight.RISE_SECONDS) / LIGHT_DT) - 1
+		var way: String = "into" if into else "out of"
+		_check(done.call(), "%s: %s high contrast the film and the stage arrive (%d frames)" % [label, way, frames])
+		_check(smooth and frames >= least, "%s: %s high contrast no frame is faster than LIGHT_EASE_MIN (%d frames, at least %d)" % [label, way, frames, least])
+		_check(film.visible != into, "%s: %s high contrast the film is %s" % [label, way, "hidden" if into else "shown"])
+		backdrop.set_process(true)
+	_check_no_errors("%s: the high-contrast ease" % label)
 
 
 ## A board of level `n` in a `frame` sized holder, in the portrait form or
@@ -2133,16 +2191,25 @@ func _test_stage_lights() -> void:
 		int(echo.get("n", 0)), int(echo.get("turn", -1)) + 1])
 	_check(not passing.is_empty(), "a stored solution has an operator that only lets particles pass (level %d, wave %d)" % [
 		int(passing.get("n", 0)), int(passing.get("turn", -1)) + 1])
-	for form: Array in [[Vector2(1280.0, 1280.0), false], [Vector2(390.0, 664.0), true]]:
+	# Full (the aura shaders), then the Light level (the texture auras; look
+	# port T4), then upright.
+	for form: Array in [[Vector2(1280.0, 1280.0), false, LookLevel.FULL], [Vector2(1280.0, 1280.0), false, LookLevel.LIGHT],
+			[Vector2(390.0, 664.0), true, LookLevel.FULL]]:
 		var frame: Vector2 = form[0]
 		var portrait: bool = form[1]
-		var label: String = "%dx%d%s" % [int(frame.x), int(frame.y), " upright" if portrait else ""]
+		var graphics: StringName = form[2]
+		_set_setting("graphics", &"graphics", graphics)
+		var label: String = "%dx%d%s%s" % [int(frame.x), int(frame.y), " upright" if portrait else "",
+			" at Light" if graphics == LookLevel.LIGHT else ""]
 		print("")
 		print("--- Dark Stage lights at %s ---" % label)
 		_upright_reflections = 0
 		if not echo.is_empty():
 			await _test_lit_on_act_and_modes(echo, frame, portrait, label)
 			await _test_rewind_dims_lights(echo, frame, portrait, label)
+			# The stage lights its operators at Full only (LookLevel.stage_operators).
+			if graphics == LookLevel.FULL:
+				await _test_removed_light_fades(echo, frame, portrait, label)
 		if not passing.is_empty():
 			await _test_pass_stays_dark(passing, frame, portrait, label)
 		await _test_light_budget(frame, portrait, label)
@@ -2153,6 +2220,143 @@ func _test_stage_lights() -> void:
 			await _test_no_effect_dropped(25, true, label)
 		if portrait:
 			_check(_upright_reflections == 0, "%s: the reflection never shows in any stepped frame (%d)" % [label, _upright_reflections])
+	_set_setting("graphics", &"graphics", LookLevel.FULL)
+
+
+## Look port T5: on level 10's first wave every operator's light is at its
+## peak within one frame of its particle's arrival (ReplayLightPlan's
+## arrivals, which follow the board's steps), the wave's fronts crest on
+## the same arrivals and light, and a skip lets every light fall.
+func _test_wave_in_sync() -> void:
+	print("")
+	print("--- Pulse, wave and lights in sync (level 10) ---")
+	_set_setting("graphics", &"graphics", LookLevel.FULL)
+	var board: Control = await _driven_board(10, 0, Vector2(1280.0, 1280.0), false)
+	_check(board.call("start_pulse"), "level 10: start_pulse()")
+	var plan: RefCounted = board.call("light_plan")
+	var waves: Control = board.call("wave_layer")
+	_check(plan != null and waves != null and waves.get_parent() == board, "level 10: a light plan and the WaveLayer")
+	if plan == null or waves == null:
+		board.call("skip_replay")
+		await _free_framed_board(board)
+		return
+	_check(waves.get_index() > board.get_node("PathLayer").get_index() and waves.get_index() < board.get_node("OperatorLayer").get_index(),
+		"level 10: the WaveLayer is between PathLayer and OperatorLayer")
+	var pulse_at: float = board.call("look_clock")
+	var hits: Array = plan.get("hits")
+	var fronts: Array = plan.get("fronts")
+	_check(not hits.is_empty() and not fronts.is_empty(), "level 10: operators act and send fronts (%d hits, %d fronts)" % [hits.size(), fronts.size()])
+	for front: Dictionary in fronts:
+		var crest: float = front["t_crest"]
+		var crest_on_a_hit: bool = false
+		for hit: Dictionary in hits:
+			crest_on_a_hit = crest_on_a_hit or is_equal_approx(float(hit["arrival"]), crest)
+		# An early front crests late (it takes its whole rise after the
+		# press, never faster): the plan's own lead after the pulse.
+		var late: bool = is_equal_approx(crest, pulse_at + ReplayLightPlan.front_lead(float(front["speed"])))
+		_check(crest_on_a_hit or late, "level 10: front %s crests on an arrival, or late after the press" % front["key"])
+		_check(ReplayLightPlan.front_start(front) >= pulse_at - 0.0001, "level 10: front %s starts after the press" % front["key"])
+	# Peaks: the frames where a view stops rising.
+	var rising: Dictionary[Vector2i, bool] = {}
+	var before: Dictionary[Vector2i, float] = {}
+	var peaks: Dictionary[Vector2i, Array] = {}
+	var waves_lit: int = 0
+	var frames: int = 0
+	var end_at: float = pulse_at
+	for hit: Dictionary in hits:
+		end_at = maxf(end_at, float(hit["arrival"]))
+	while float(board.call("look_clock")) < end_at + 0.3 and frames < 2400:
+		var prev_clock: float = board.call("look_clock")
+		await _step_lights(board)
+		frames += 1
+		var now: float = board.call("look_clock")
+		waves_lit = maxi(waves_lit, int(waves.call("lit_fronts")))
+		for view: OperatorView in _views_of(board):
+			var cell: Vector2i = view.grid_pos
+			var level: float = view.light_level()
+			var last: float = before.get(cell, 0.0)
+			if level > last + 0.000001:
+				rising[cell] = true
+			elif rising.get(cell, false) and level < last - 0.000001:
+				rising[cell] = false
+				if not peaks.has(cell):
+					peaks[cell] = []
+				# Full was reached inside the previous frame or this one.
+				peaks[cell].append(Vector2(prev_clock - LIGHT_DT, now))
+			before[cell] = level
+	var checked: int = 0
+	for hit: Dictionary in hits:
+		var arrival: float = hit["arrival"]
+		if arrival - pulse_at < StageLight.RISE_SECONDS:
+			continue
+		var cell: Vector2i = hit["cell"]
+		var near: bool = false
+		for span: Vector2 in peaks.get(cell, []):
+			near = near or (arrival >= span.x - LIGHT_DT - 0.0001 and arrival <= span.y + LIGHT_DT + 0.0001)
+		_check(near, "level 10: the operator at %s peaks within one frame of its arrival %.3f (peaks %s)" % [cell, arrival - pulse_at, str(peaks.get(cell, []))])
+		checked += 1
+	_check(checked >= 1, "level 10: arrivals after 0.5 s checked (%d)" % checked)
+	_check(waves_lit > 0, "level 10: the wave lit (%d fronts at once)" % waves_lit)
+	board.call("skip_replay")
+	var falling: bool = true
+	var levels: Dictionary[OperatorView, float] = {}
+	for view: OperatorView in _views_of(board):
+		levels[view] = view.light_level()
+	await _step_lights(board)
+	for view: OperatorView in _views_of(board):
+		falling = falling and view.light_level() <= levels.get(view, 0.0) + 0.000001
+		falling = falling and levels.get(view, 0.0) - view.light_level() <= LIGHT_DT / StageLight.FALL_SECONDS + 0.0001
+	_check(falling, "level 10: after a skip every light falls, none is cut")
+	_check_no_errors("level 10: pulse, wave and lights in sync")
+	await _free_framed_board(board)
+	await _test_restart_stops_the_wave()
+
+
+## Look port T5 review: a restart mid-replay drops the old light plan (no
+## light of the abandoned turn on the restarted board) and its live fronts
+## fall through their fade, then are gone; the gate never rises meanwhile.
+func _test_restart_stops_the_wave() -> void:
+	var board: Control = await _driven_board(10, 0, Vector2(1280.0, 1280.0), false)
+	_check(board.call("start_pulse"), "level 10 restart: start_pulse()")
+	var waves: Control = board.call("wave_layer")
+	var frames: int = 0
+	while int(waves.call("lit_fronts")) == 0 and frames < 600:
+		await _step_lights(board)
+		frames += 1
+	var shown: bool = int(waves.call("lit_fronts")) > 0
+	if not shown:
+		print("  (level 10 restart: no wave in this look; only the plan is checked)")
+	board.call("restart_level")
+	_check(board.call("light_plan") == null, "level 10 restart: the old light plan is gone")
+	var levels: Dictionary[OperatorView, float] = {}
+	for view: OperatorView in _views_of(board):
+		levels[view] = view.light_level()
+	var last: float = waves.call("wave_gate")
+	var rose: bool = false
+	var lit_after: float = -1.0
+	var worst_drop: float = 0.0
+	var t: float = 0.0
+	while t < 3.0:
+		await _step_lights(board)
+		t += LIGHT_DT
+		var gate: float = waves.call("wave_gate")
+		rose = rose or gate > last + 0.000001
+		worst_drop = maxf(worst_drop, last - gate)
+		last = gate
+		if int(waves.call("lit_fronts")) > 0:
+			lit_after = t
+		for view: OperatorView in _views_of(board):
+			if view.light_level() > levels.get(view, 0.0) + 0.000001:
+				_check(false, "level 10 restart: the operator at %s lights from the old turn" % view.grid_pos)
+				levels[view] = 2.0
+			elif levels.get(view, 0.0) <= 1.0:
+				levels[view] = view.light_level()
+	_check(worst_drop <= LIGHT_DT / StageLight.FALL_SECONDS + 0.0001, "level 10 restart: the wave falls over 0.8 s, never cut (worst %.4f a frame)" % worst_drop)
+	_check(not rose, "level 10 restart: the wave never rises again")
+	_check(lit_after <= StageLight.FALL_SECONDS + 3.0 * LIGHT_DT, "level 10 restart: no front shows after the fade (last %.2f s)" % lit_after)
+	_check(bool(waves.call("is_idle")), "level 10 restart: the wave layer is idle after its fade")
+	_check_no_errors("level 10: restart mid-replay")
+	await _free_framed_board(board)
 
 
 ## The first level and wave of the stored solutions where `want` happens:
@@ -2244,8 +2448,8 @@ func _step_lights(board: Control, delta: float = LIGHT_DT) -> void:
 		particle.call("_process", delta)
 		particle.set_process(false)
 	await process_frame
-	var reflection: BoardReflection = board.get_node_or_null("BoardReflection") as BoardReflection
-	if UiStyle.portrait_form() and reflection != null and reflection.shown():
+	var backdrop: EntropyBackdrop = board.get_node_or_null("EntropyBackdrop") as EntropyBackdrop
+	if UiStyle.portrait_form() and backdrop != null and (backdrop.reflection_wanted() or backdrop.reflection_level() > 0.0):
 		_upright_reflections += 1
 
 
@@ -2294,53 +2498,80 @@ func _visible_light_quads(board: Control) -> int:
 	return int(parts["auras"]) + int(parts["halos"]) + int(parts["trails"]) + int(parts["effects"])
 
 
-## Lit on act, then setting flips mid-replay. The Echo stays dark until its
-## operate event, then its light_level() rises step after step and its aura
-## shows. While that aura shows, high contrast (then reduced motion) turns
+## Lit on act, then setting flips mid-replay. The Echo stays dark until
+## RISE_SECONDS before its operate event, rises to its peak on it (look port
+## T5), then its light_level() falls step after step and its aura shows. While that aura shows, high contrast (then reduced motion) turns
 ## on: by the next frame no view's aura_visible(), no halo, trail or aura
-## quad, no reflection, light levels unchanged; the Aura nodes hide on the
-## next step while the light keeps its level. High contrast drops the stage;
-## reduced motion keeps the still stage (spec 11) without grain. Each
-## setting turned off brings the aura and the reflection back.
+## quad, no reflection wanted, light levels unchanged; the Aura nodes hide on
+## the next step while the light keeps its level. High contrast drops the
+## stage and its grain; reduced motion keeps the stage with its grain, still
+## (owner answer 4). Each setting turned off brings the aura and the
+## reflection back.
 func _test_lit_on_act_and_modes(echo: Dictionary, frame: Vector2, portrait: bool, label: String) -> void:
 	var n: int = echo["n"]
 	var turn: int = echo["turn"]
 	var pos: Vector2i = echo["pos"]
 	var board: Control = await _driven_board(n, turn, frame, portrait)
 	var view: OperatorView = board.get_node_or_null("OperatorLayer/Operator_%d_%d" % [pos.x, pos.y]) as OperatorView
-	var reflection: BoardReflection = board.get_node_or_null("BoardReflection") as BoardReflection
 	var backdrop: EntropyBackdrop = board.get_node_or_null("EntropyBackdrop") as EntropyBackdrop
-	_check(view != null and reflection != null and backdrop != null, "%s: level %d wave %d has the Echo view at %s, the reflection and the backdrop" % [label, n, turn + 1, pos])
-	if view == null or reflection == null or backdrop == null:
+	_check(view != null and backdrop != null, "%s: level %d wave %d has the Echo view at %s and the backdrop" % [label, n, turn + 1, pos])
+	if view == null or backdrop == null:
 		await _free_framed_board(board)
 		return
-	var reflection_before: bool = reflection.shown()
-	_check(reflection_before != portrait, "%s: the reflection shows before the flips: %s" % [label, str(reflection_before)])
+	var reflection_before: bool = backdrop.reflection_wanted()
+	var full: bool = StringName(str(_settings.get("graphics"))) == LookLevel.FULL
+	_check(reflection_before == (not portrait and full), "%s: the reflection shows before the flips (landscape at Full only): %s" % [label, str(reflection_before)])
 	var hit: Array[bool] = [false]
 	var listener: Callable = func(event: Dictionary) -> void:
 		if event.get("t") == &"operate" and event.get("pos") == pos and _acts(event):
 			hit[0] = true
 	_events.connect("cascade_event", listener)
 	_check(board.call("start_pulse"), "%s: start_pulse()" % label)
-	var dark_until_act: bool = true
+	# Look port T5: the light rises over RISE_SECONDS so that it is full when
+	# the particle arrives (ReplayLightPlan), then falls.
+	var pulse_at: float = board.call("look_clock")
+	var dark_then_rising: bool = true
+	var started: bool = false
+	var level_before: float = 0.0
 	var frames: int = 0
 	while not hit[0] and board.call("is_replaying") and frames < 1200:
-		dark_until_act = dark_until_act and view.light_level() == 0.0 and not view.aura_visible()
+		var level: float = view.light_level()
+		if not started and level > 0.0:
+			started = true
+		if not started:
+			dark_then_rising = dark_then_rising and not view.aura_visible()
+		else:
+			dark_then_rising = dark_then_rising and level >= level_before - 0.000001
+		level_before = level
 		await _step_lights(board)
 		frames += 1
 	_events.disconnect("cascade_event", listener)
 	_check(hit[0], "%s: the replay reaches the Echo's operate event (frame %d)" % [label, frames])
-	_check(dark_until_act, "%s: the Echo is dark until it acts" % label)
-	var last: float = view.light_level()
-	var rises: int = 0
+	_check(dark_then_rising, "%s: the Echo is dark, then only rises until it acts" % label)
+	var acted_after: float = float(board.call("look_clock")) - pulse_at
+	var at_act: float = view.light_level()
+	_check(at_act >= 0.93 or acted_after < StageLight.RISE_SECONDS + LIGHT_DT,
+		"%s: its light is at its peak when it acts (%.3f, %.2f s after the pulse)" % [label, at_act, acted_after])
+	var last: float = at_act
+	var falls: int = 0
 	for i: int in 10:
 		await _step_lights(board)
-		if view.light_level() > last + 0.000001:
-			rises += 1
+		if view.light_level() < last - 0.000001:
+			falls += 1
 		last = view.light_level()
-	_check(rises == 10 and last > 0.0 and last < 1.0, "%s: its light_level() rises on every following step (%d of 10, now %.3f)" % [label, rises, last])
+	_check(falls >= 9 and last > 0.0 and last < 1.0, "%s: then its light_level() falls step after step (%d of 10, now %.3f)" % [label, falls, last])
 	var aura_node: Node2D = view.get_node_or_null(^"Aura") as Node2D
 	_check(view.aura_visible() and aura_node != null and aura_node.visible, "%s: its aura shows" % label)
+	# Look port T4: at Full the aura is the operator's own shader quad,
+	# turned with the pill; at Light the texture aura, with no quad.
+	var quad: Node2D = view.aura_quad()
+	if full:
+		_check(quad != null and quad.visible and view.aura_act() > 0.0 and view.aura_texture_alpha() == 0.0,
+			"%s: its aura is the shader quad (act %.3f)" % [label, view.aura_act()])
+		_check(is_equal_approx(view.aura_rotation(), OperatorView.facing_angle(view.dir)), "%s: the aura turns with the pill" % label)
+	else:
+		_check((quad == null or not quad.visible) and view.aura_texture_alpha() > 0.0 and view.aura_act() == 0.0,
+			"%s: its aura is the texture (alpha %.3f), no shader quad" % [label, view.aura_texture_alpha()])
 
 	for setting: Array in [["high_contrast_mode", &"high_contrast"], ["reduced_motion", &"reduced_motion"]]:
 		var property: String = setting[0]
@@ -2361,13 +2592,11 @@ func _test_lit_on_act_and_modes(echo: Dictionary, frame: Vector2, portrait: bool
 		_check(replaying, "%s, %s: switched mid-replay" % [label, property])
 		_check(auras_off, "%s, %s: next frame, no view's aura_visible()" % [label, property])
 		_check(kept, "%s, %s: every light_level() unchanged (Echo %.3f)" % [label, property, view.light_level()])
-		_check(not reflection.shown(), "%s, %s: the reflection is hidden" % [label, property])
-		var material: ShaderMaterial = backdrop.material as ShaderMaterial
-		var grain: bool = material != null and bool(material.get_shader_parameter(&"grain_on"))
+		_check(not backdrop.reflection_wanted(), "%s, %s: the reflection is taken away" % [label, property])
 		if high:
-			_check(not backdrop.stage_shown() and not grain, "%s, %s: no stage and no grain" % [label, property])
+			_check(not backdrop.stage_shown() and not backdrop.grain_shown(), "%s, %s: no stage and no grain" % [label, property])
 		else:
-			_check(backdrop.stage_shown() and not grain, "%s, %s: the stage stays, still and without grain (spec 11)" % [label, property])
+			_check(backdrop.stage_shown() and backdrop.grain_shown() and not backdrop.grain_steps(), "%s, %s: the stage stays, its grain shown and still (answer 4)" % [label, property])
 		var parts: Dictionary = _light_quad_parts(board)
 		_check(int(parts["auras"]) + int(parts["halos"]) + int(parts["copies"]) == 0, "%s, %s: no aura, halo or trail quad (%s)" % [label, property, str(parts)])
 		await _step_lights(board)
@@ -2381,7 +2610,7 @@ func _test_lit_on_act_and_modes(echo: Dictionary, frame: Vector2, portrait: bool
 		_set_setting(property, key, false)
 		await _step_lights(board)
 		_check(view.aura_visible() and aura_node.visible, "%s, %s off: the aura is back (%.3f)" % [label, property, view.light_level()])
-		_check(reflection.shown() == reflection_before and backdrop.stage_shown(), "%s, %s off: reflection and stage as before" % [label, property])
+		_check(backdrop.reflection_wanted() == reflection_before and backdrop.stage_shown(), "%s, %s off: reflection and stage as before" % [label, property])
 	board.call("skip_replay")
 	_check_no_errors("%s: lights on act and through setting flips" % label)
 	await _free_framed_board(board)
@@ -2465,6 +2694,59 @@ func _test_rewind_dims_lights(echo: Dictionary, frame: Vector2, portrait: bool, 
 	_check(rose.is_empty(), "%s: no light rises after the rewind (%s)" % [label, ", ".join(rose)])
 	_check(falls > 0 and all_dark, "%s: every lit level only falls, to 0 within %d frames" % [label, frames])
 	_check_no_errors("%s: lights through a rewind" % label)
+	await _free_framed_board(board)
+
+
+## A lit operator removed (look port T3 review): pulse the Echo's wave,
+## step until its aura shows and 12 frames more, finish the wave, remove the
+## Echo while its light still falls. Its light on the stage (the backdrop's
+## pill_act() for its cell: tint wash and reflection) is not cut on the
+## frame of the removal and then falls no faster than LIGHT_EASE_MIN, over
+## at least StageLight.FALL_SECONDS of its level, until the ghost goes.
+func _test_removed_light_fades(echo: Dictionary, frame: Vector2, portrait: bool, label: String) -> void:
+	var n: int = echo["n"]
+	var turn: int = echo["turn"]
+	var pos: Vector2i = echo["pos"]
+	var board: Control = await _driven_board(n, turn, frame, portrait)
+	var view: OperatorView = board.get_node_or_null("OperatorLayer/Operator_%d_%d" % [pos.x, pos.y]) as OperatorView
+	var backdrop: EntropyBackdrop = board.get_node_or_null("EntropyBackdrop") as EntropyBackdrop
+	_check(view != null and backdrop != null and board.call("start_pulse"), "%s: pulsed level %d wave %d" % [label, n, turn + 1])
+	if view == null or backdrop == null:
+		await _free_framed_board(board)
+		return
+	var frames: int = 0
+	while not view.aura_visible() and board.call("is_replaying") and frames < 1200:
+		await _step_lights(board)
+		frames += 1
+	for i: int in 12:
+		await _step_lights(board)
+	board.call("skip_replay")
+	board.call("_process", 0.0)
+	await process_frame
+	var key: int = EntropyBackdrop.pill_key(pos)
+	var before: float = backdrop.pill_act(key)
+	_check(before > 0.05, "%s: the Echo lights the stage when it is removed (%.3f)" % [label, before])
+	_check(board.call("remove_operator_at", pos), "%s: remove_operator_at(%s) while its light falls" % [label, pos])
+	backdrop.set_process(false)
+	board.call("_process", 0.0)
+	var after: float = backdrop.pill_act(key)
+	_check(after >= before - 0.000001, "%s: its stage light is not cut on the removal (%.3f -> %.3f)" % [label, before, after])
+	var most: float = LIGHT_DT / UiStyle.LIGHT_EASE_MIN + 0.000001
+	var last: float = after
+	var smooth: bool = true
+	frames = 0
+	while frames < 200 and backdrop.ghost_count() > 0:
+		backdrop.step(LIGHT_DT)
+		board.call("_process", LIGHT_DT)
+		var now: float = maxf(backdrop.pill_act(key), 0.0)
+		smooth = smooth and last - now <= most
+		last = now
+		frames += 1
+	var least: int = roundi(StageLight.FALL_SECONDS / LIGHT_DT) - 1
+	_check(backdrop.ghost_count() == 0 and is_equal_approx(backdrop.pill_act(key), -1.0), "%s: the removed pill leaves the stage at 0 (%d frames)" % [label, frames])
+	_check(smooth and frames >= least, "%s: its stage light falls no faster than LIGHT_EASE_MIN (%d frames, at least %d)" % [label, frames, least])
+	backdrop.set_process(true)
+	_check_no_errors("%s: a lit operator removed" % label)
 	await _free_framed_board(board)
 
 

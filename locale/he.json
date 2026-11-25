@@ -1483,5 +1483,12 @@
 	"New: Prism [/].": "חדש: Prism [/].",
 	"New: notes move along a cycle.": "חדש: התווים מתקדמים במעגל.",
 	"New: Observers that wait.": "חדש: Observers שמחכים.",
-	"New: a timer on every wave.": "חדש: טיימר בכל גל."
+	"New: a timer on every wave.": "חדש: טיימר בכל גל.",
+	"Graphics": "גרפיקה",
+	"Full (graphics level)": "מלאה",
+	"Light (graphics level)": "קלה",
+	"Graphics, %s": "גרפיקה, %s",
+	"Graphics: %s.": "גרפיקה: %s.",
+	"Light uses simpler light and grain, for slower devices.": "גרפיקה קלה משתמשת באור ובגרעיניות פשוטים יותר, למכשירים איטיים.",
+	"Graphics set to Light: the game was running slowly. You can change this in Settings.": "הגרפיקה הוגדרה לקלה: המשחק רץ לאט. אפשר לשנות זאת בהגדרות."
 }

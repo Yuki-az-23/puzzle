@@ -10,24 +10,28 @@ extends Control
 ##
 ## NODES (built in code, names from spec 11.1)
 ##   GameBoard (this Control)
-##   |- EntropyBackdrop the Dark Stage behind every level, with the chaos /
+##   |- EntropyBackdrop the landing page's stage behind every level (its
+##   |                  ground, the operators' tint and their soft floor
+##   |                  reflection, its stepping grain), with the chaos /
 ##   |                  order patterns on an entropy level (entropy_backdrop.gd;
-##   |                  its floor band starts at the grid's bottom edge)
+##   |                  _feed_stage() gives it the pills, _layout() the floor
+##   |                  just under the grid's bottom edge)
 ##   |- BoardFrame      under the grid: empty in the normal look, the board's
 ##   |                  edge in high contrast (see LOOK)
-##   |- BoardReflection board_reflection.gd: the faint floor reflection of
-##   |                  the bottom row's pills, Emitter orbs and Observer
-##   |                  rings under the grid (landscape only, with room;
-##   |                  none in high contrast or under reduced motion)
 ##   |- GridContainer   one GridCell per cell (glass squares, Emitter orbs,
 ##   |                  Observer rings; grid_cell.gd); also catches pointer
 ##   |                  input
 ##   |- PathLayer       socket marks, predicted paths and the debug heatmap
+##   |- WaveLayer       src/ui/look/wave_layer.gd: the forward waves of a
+##   |                  replayed pulse (see LIGHT IN SYNC)
 ##   |- OperatorLayer   one OperatorView per placed operator
 ##   |- CrystalLayer    crystal_field.gd: perfect-turn flood, level 25 finale
 ##   |- ParticleLayer   particle_spawner.gd: particles and effects of the replay
 ##   |- RewindLayer     rewind_effect.gd: the soft "tape pulled back" look of a
 ##   |                  rewind (spec 15.19); hidden otherwise
+##   |- FilmLayer       src/ui/look/film_layer.gd: the page's vignette and
+##   |                  fixed film grain over the board, under the cursor and
+##   |                  the HUD (none in high contrast, eased out)
 ##   |- Overlay         keyboard cursor, placement ghost, drag preview
 ##   |  |- CursorHalo   the cursor's soft light.solus halo (additive, behind
 ##   |                  the Overlay's drawing; _step_cursor_halo())
@@ -36,8 +40,7 @@ extends Control
 ##   In the portrait form at a font scale above 1.0, when the grid at 24 px
 ##   cells, the HUD's two-line strip and its control panel do not fit the
 ##   height (Hud.portrait_min_height()), a PageScroll (ScrollContainer, its
-##   child Control "Page") holds BoardFrame, BoardReflection, GridContainer,
-##   the layers up to
+##   child Control "Page") holds BoardFrame, GridContainer, the layers up to
 ##   Overlay, the HUD and Banner, and the board screen scrolls as one page
 ##   (spec 15.25). It exists only then (_update_page()).
 ##   |- Tutorial        tutorial_player.gd: the animated tutorial (spec 15.10)
@@ -76,7 +79,24 @@ extends Control
 ##   board never shakes. Light (operator auras, cell and cursor halos) is
 ##   additive LightTextures quads, off in high contrast and under reduced
 ##   motion. Effects (ParticleSpawner) ease in and out on real seconds; a
-##   lost particle is a grey stage.muted cross and its cell's refused().
+##   lost particle is a grey stage.muted cross and its cell's refused(),
+##   whose cue is the rose-red board.refused edge on the cell's own rounded
+##   square (look port design section 7; GridCell), never a dot or a shake.
+##
+## LIGHT IN SYNC (look port plan 2026-11-24 T5; port design 9a)
+##   At the press of Pulse the board builds the turn's ReplayLightPlan
+##   (src/systems/replay_light_plan.gd, pure) from the TurnResult and the
+##   step seconds, on the look clock (`_look_clock`, real seconds that only
+##   move forward). Each acting operator's pill is lit RISE_SECONDS before
+##   its particle lands (_fire_lights()), so its light peaks on the arrival;
+##   _show_operate() keeps the effects, sounds and events. Each act sends a
+##   forward wave in the operator's colour to the grid's edge (WaveLayer:
+##   the wave shader at Full, vertex bands at Light, none under reduced
+##   motion or in high contrast), its crest leaving with the light's peak.
+##   A speed change rebuilds the plan from now (_replan_lights()); a skip
+##   lets the lit pills and live fronts fall (_end_replay_lights()); a
+##   rewind fades both. The particles move on the same step clock
+##   (_process_replay()), so they land on the plan's arrivals.
 ##
 ## LEVEL START (spec 15.30, "Tutorials closed by default")
 ##   A level's "tutorial" is an animated demonstration with a few words per
@@ -373,7 +393,9 @@ const MistakePictogram := preload("res://src/ui/mistake_pictogram.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
 const KeyHints := preload("res://src/ui/key_hints.gd")
 const EntropyBackdrop := preload("res://src/ui/entropy_backdrop.gd")
-const BoardReflection := preload("res://src/ui/board_reflection.gd")
+const FilmLayer := preload("res://src/ui/look/film_layer.gd")
+const WaveLayer := preload("res://src/ui/look/wave_layer.gd")
+const ReplayLightPlan := preload("res://src/systems/replay_light_plan.gd")
 const WavePacer := preload("res://src/main/wave_pacer.gd")
 const HintPlanner := preload("res://src/systems/hint_planner.gd")
 const TutorialDemo := preload("res://src/systems/tutorial_demo.gd")
@@ -393,6 +415,9 @@ const HUD_SCENE: PackedScene = preload("res://src/ui/hud.tscn")
 
 ## "No cell": returned by cell_at_position() outside the grid.
 const NO_CELL: Vector2i = Vector2i(-1, -1)
+## GraphicsGuard's group (src/main/graphics_guard.gd); looked up, not
+## preloaded, so the board runs without Main.
+const GRAPHICS_GUARD_GROUP: StringName = &"graphics_guard"
 ## Seconds per cascade step at speed 1.
 const STEP_SECONDS: float = 0.35
 ## Part of a step spent sliding; the rest shows what happened on arrival.
@@ -486,8 +511,24 @@ var _hud: Hud = null
 ## The stage behind everything: always shown (spec 15.13 entropy patterns
 ## only on levels with entropy, see EntropyBackdrop.is_active()).
 var _backdrop: EntropyBackdrop = null
-## The mirrored bottom row under the grid, when there is room (never upright).
-var _reflection: BoardReflection = null
+## The page's vignette and film grain over the board's layers.
+var _film: FilmLayer = null
+## LIGHT IN SYNC: the forward waves, the plan of the pulse being replayed
+## (its operator lights and fronts) and the look clock both run on.
+var _wave_layer: WaveLayer = null
+var _light_plan: ReplayLightPlan = null
+var _look_clock: float = 0.0
+## The stage's pills need sending (a layout, an operator placed, turned or
+## removed), and whether a light was still moving the last time they went.
+var _stage_dirty: bool = true
+var _stage_lit: bool = false
+var _stage_rects: Array[Rect2] = []
+var _stage_levels: PackedFloat32Array = PackedFloat32Array()
+var _stage_kinds: PackedInt32Array = PackedInt32Array()
+var _stage_weights: PackedFloat32Array = PackedFloat32Array()
+var _stage_keys: PackedInt32Array = PackedInt32Array()
+## The page's scroll offset when the pills were last sent (-1: no page).
+var _stage_scroll: int = -1
 ## The room under the grid's bottom edge inside the board area (_layout()).
 var _floor_room: float = 0.0
 ## Under the grid (drawn by _draw_frame()): nothing in the normal look, the
@@ -724,6 +765,11 @@ func _ready() -> void:
 	var events: GameEventsScript = _events()
 	if events != null:
 		events.current_board = self
+	# The one automatic switch to Light graphics (look port design section
+	# 5): the guard announces it, the board also writes it on its status line.
+	var guard: Node = get_tree().get_first_node_in_group(GRAPHICS_GUARD_GROUP)
+	if guard != null and guard.has_signal(&"switched_to_light"):
+		guard.connect(&"switched_to_light", _on_graphics_switched_to_light)
 	var resume: Dictionary = _resume
 	_resume = {}
 	load_level(level_number, true, resume)
@@ -1108,6 +1154,7 @@ func skip_replay(by_player: bool = true) -> void:
 		if by_player:
 			_log_add("skip", {"step": _replay_step + 1, "steps": _replay_result.steps.size()})
 		_replay_instant = true
+		_end_replay_lights()
 		if not _replay_landed:
 			_land_step()
 		var last: int = _replay_result.steps.size() - 1
@@ -1130,6 +1177,7 @@ func set_cascade_speed(mult: float) -> void:
 		_particle_layer.time_scale = _speed
 	if _replaying:
 		_step_seconds = _compute_step_seconds(_replay_result.steps.size())
+		_replan_lights()
 
 
 ## The current cascade playback speed.
@@ -1669,9 +1717,12 @@ func rewind(to_first: bool = false) -> bool:
 		_selected = NO_CELL
 
 	# A lit operator fades out, never cut; the views stay (same cells) and
-	# only those the new session no longer has are freed by the sync.
+	# only those the new session no longer has are freed by the sync. A wave
+	# still crossing the board falls the same way.
 	for pos: Vector2i in _op_views:
 		_op_views[pos].fade_light()
+	_light_plan = null
+	_wave_layer.fade_out()
 	# Every view from the new session.
 	_sync_operator_views(false)
 	_refresh_hud()
@@ -1779,8 +1830,6 @@ func _build_ui() -> void:
 	_frame.draw.connect(_draw_frame)
 	add_child(_frame)
 	_frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_reflection = BoardReflection.new()  # right after BoardFrame, under the grid
-	add_child(_reflection)
 
 	_grid = GridContainer.new()
 	_grid.name = "GridContainer"
@@ -1793,6 +1842,8 @@ func _build_ui() -> void:
 
 	_path_layer = _make_layer("PathLayer")
 	_path_layer.draw.connect(_draw_paths)
+	_wave_layer = WaveLayer.new()  # over the paths, under the pills
+	add_child(_wave_layer)
 	_operator_layer = _make_layer("OperatorLayer")
 	_crystal = CrystalField.new()
 	_crystal.name = "CrystalLayer"
@@ -1804,6 +1855,8 @@ func _build_ui() -> void:
 
 	_rewind_fx = RewindEffect.new()  # over the particles, under the cursor
 	add_child(_rewind_fx)
+	_film = FilmLayer.new()  # over the board's layers, under the cursor and HUD
+	add_child(_film)
 
 	_overlay = _make_layer("Overlay")
 	_overlay.draw.connect(_draw_overlay)
@@ -1979,7 +2032,7 @@ func _clear_grid() -> void:
 	_path_ends.clear()
 	_heat.clear()
 	_grid_size = Vector2i.ZERO
-	_feed_reflection()
+	_stage_dirty = true
 	_path_layer.queue_redraw()
 	_overlay.queue_redraw()
 
@@ -2144,33 +2197,62 @@ func _layout() -> void:
 	_frame.queue_redraw()
 	var bottom: float = _origin.y + pixels.y
 	_floor_room = maxf(0.0, area.end.y - bottom)
-	# The floor band and the reflection belong to the landscape stage.
+	# The floor and its reflection belong to the landscape stage.
 	if portrait:
-		_backdrop.set_floor(EntropyBackdrop.NO_FLOOR, _cell_size)
+		_backdrop.set_floor(EntropyBackdrop.NO_FLOOR, _cell_size, 0.0)
 	else:
-		_backdrop.set_floor(bottom, _cell_size)
-	_feed_reflection()
+		_backdrop.set_floor(bottom, _cell_size, _floor_room)
+	_stage_dirty = true
 	queue_redraw()
 
 
-## Gives BoardReflection the grid's place, the room under it and the pieces
-## it reflects (operator views, Emitter and Observer cells).
-func _feed_reflection() -> void:
-	if _reflection == null:
+## Gives the stage (EntropyBackdrop.set_pills()) each operator's pill box
+## in the backdrop's pixels, its light, its type, its fade-in alpha and its
+## cell's key. The boxes only when something changed (`_stage_dirty`: a
+## layout, an operator placed, turned or removed; the scrolling page moved);
+## while a light moves, and once more after the last light came to rest,
+## only the lights (set_pill_levels(), in place, no allocation); on a quiet
+## frame it does nothing. A removed lit operator fades out on the stage
+## (EntropyBackdrop, PILLS THAT GO).
+func _feed_stage(force: bool = false) -> void:
+	if _backdrop == null:
 		return
-	_reflection.update_board(_origin, _cell_size, _grid_size, _floor_room)
-	var views: Array[OperatorView] = []
+	var lit: bool = false
 	for pos: Vector2i in _op_views:
-		views.append(_op_views[pos])
-	var emitters: Array[GridCell] = []
-	var observers: Array[GridCell] = []
-	for pos: Vector2i in _cells:
-		var cell: GridCell = _cells[pos]
-		if cell.kind == GameTypes.CellKind.SOURCE:
-			emitters.append(cell)
-		elif cell.kind == GameTypes.CellKind.COLLECTOR:
-			observers.append(cell)
-	_reflection.set_pieces(views, emitters, observers)
+		var view: OperatorView = _op_views[pos]
+		if view.light_level() > 0.0 or view.modulate.a < 1.0:
+			lit = true
+			break
+	var scroll: int = _page_scroll.scroll_vertical if _page_scroll != null else -1
+	var boxes: bool = force or _stage_dirty or scroll != _stage_scroll
+	if not (boxes or lit or _stage_lit):
+		return
+	_stage_lit = lit
+	var count: int = _op_views.size()
+	if boxes:
+		_stage_dirty = false
+		_stage_scroll = scroll
+		_stage_levels.resize(count)
+		_stage_kinds.resize(count)
+		_stage_weights.resize(count)
+		_stage_keys.resize(count)
+		_stage_rects.clear()
+	var to_stage: Transform2D = _backdrop.get_global_transform().affine_inverse() if boxes else Transform2D.IDENTITY
+	var at: int = 0
+	for pos: Vector2i in _op_views:
+		var view: OperatorView = _op_views[pos]
+		if boxes:
+			var box: Rect2 = OperatorView.pill_box(Rect2(Vector2.ZERO, view.size), view.dir)
+			_stage_rects.append(to_stage * view.get_global_transform() * box)
+			_stage_kinds[at] = view.op_type
+			_stage_keys[at] = EntropyBackdrop.pill_key(pos)
+		_stage_levels[at] = view.light_level()
+		_stage_weights[at] = clampf(view.modulate.a, 0.0, 1.0)
+		at += 1
+	if boxes:
+		_backdrop.set_pills(_stage_rects, _stage_levels, _stage_kinds, _stage_weights, _stage_keys)
+	else:
+		_backdrop.set_pill_levels(_stage_levels, _stage_weights)
 
 
 ## Portrait form: makes the board screen one page that scrolls (see NODES)
@@ -2214,7 +2296,7 @@ func _update_page() -> void:
 
 ## The nodes the page holds, in their drawing order.
 func _page_nodes() -> Array[Node]:
-	return [_frame, _reflection, _grid, _path_layer, _operator_layer, _crystal, _particle_layer, _rewind_fx, _overlay, _hud, _banner_holder]
+	return [_frame, _grid, _path_layer, _wave_layer, _operator_layer, _crystal, _particle_layer, _rewind_fx, _film, _overlay, _hud, _banner_holder]
 
 
 ## Moves the page's nodes under `home`, keeping their order and the focus.
@@ -2223,6 +2305,7 @@ func _move_page_nodes(home: Control) -> void:
 	for node: Node in _page_nodes():
 		node.reparent(home, false)
 	_frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_film.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	if focused != null and is_instance_valid(focused) and focused.is_inside_tree() and focused.is_visible_in_tree():
 		focused.grab_focus.call_deferred()
@@ -2267,10 +2350,11 @@ func _place_layers() -> void:
 	var at: Vector2 = _origin
 	_grid.position = at
 	_grid.size = pixels
-	for layer: Control in [_path_layer, _operator_layer, _crystal, _rewind_fx, _overlay]:
+	for layer: Control in [_path_layer, _wave_layer, _operator_layer, _crystal, _rewind_fx, _overlay]:
 		layer.position = at
 		layer.size = pixels
 		layer.queue_redraw()
+	_wave_layer.grid_size = _grid_size
 	_crystal.cell_size = _cell_size
 	_particle_layer.position = at
 
@@ -2278,6 +2362,12 @@ func _place_layers() -> void:
 func _place_view(view: OperatorView) -> void:
 	view.position = Vector2(view.grid_pos) * _cell_size
 	view.size = Vector2(_cell_size, _cell_size)
+	# The stage's floor (FLOOR_OFFSET cells under the grid; none upright),
+	# where the operator's aura shader fades out.
+	if _hud != null and _hud.is_portrait():
+		view.floor_below = OperatorView.NO_FLOOR
+	else:
+		view.floor_below = (float(_grid_size.y - view.grid_pos.y) - 0.5 + EntropyBackdrop.FLOOR_OFFSET) * _cell_size
 	view.queue_redraw()
 
 
@@ -2394,6 +2484,11 @@ func _dismiss_cue() -> void:
 		_set_plan_status()
 
 
+## GraphicsGuard switched to Light (it announced it already).
+func _on_graphics_switched_to_light(text: String) -> void:
+	_set_status(text, false, text)
+
+
 ## The status line says what to do next (_plan_status): written without key
 ## names while key hints are hidden, spoken with them.
 func _set_plan_status() -> void:
@@ -2422,6 +2517,12 @@ func _release_session() -> void:
 
 
 func _stop_everything() -> void:
+	# A restart or a new level mid-replay (or while its fronts still cross
+	# the board): the old plan lights nothing more, and its live fronts fall
+	# through their fade on the new board, never cut.
+	_light_plan = null
+	if _wave_layer != null:
+		_wave_layer.fade_out()
 	_replaying = false
 	_replay_instant = false
 	_replay_result = null
@@ -2827,7 +2928,7 @@ func _sync_operator_views(_animated: bool) -> void:
 		view.selected = pos == _selected
 		view.lifted = _dragging and pos == _press_cell
 		_place_view(view)
-	_feed_reflection()
+	_stage_dirty = true
 
 
 func _refresh_selection() -> void:
@@ -4081,6 +4182,8 @@ func _begin_replay(result: TurnResult) -> void:
 	_particle_layer.wireframe = _wireframe
 	_particle_layer.time_scale = _speed
 	_step_seconds = _compute_step_seconds(result.steps.size())
+	_light_plan = ReplayLightPlan.build(result, _step_seconds, _grid_size, _reduced(), _look_clock)
+	_wave_layer.show_plan(_light_plan)
 	_path_layer.queue_redraw()
 	_overlay.queue_redraw()
 	_start_step(0)
@@ -4317,7 +4420,6 @@ func _show_operate(event: Dictionary, show: bool) -> void:
 	if not show:
 		return
 	var color: Color = ThemePalette.operator_color(op_type)
-	var view: OperatorView = _op_views.get(pos)
 	var at: Vector2 = _cell_center(pos)
 	var kinds: Dictionary[StringName, bool] = {}
 	for action: Dictionary in actions:
@@ -4344,9 +4446,8 @@ func _show_operate(event: Dictionary, show: bool) -> void:
 				_effect(ParticleSpawner.EFFECT_PING, at, color, 0.5)
 			GameTypes.KIND_FRAGMENT:
 				_show_fragment(actions, at)
-	if view != null and acted:
-		# Only a real act lights the pill; a pass-through (KIND_PASS) does not.
-		view.light_up()
+	# The pill was lit by the light plan (LIGHT IN SYNC), so that its light
+	# peaks on this arrival; only a real act lights it (ReplayLightPlan.acts()).
 	# CAP LOSS: density over 9 was destroyed here. Said in words in every
 	# motion mode, with the soft refused cue on the cell.
 	var destroyed: int = TutorialDemo.discarded_density(event)
@@ -4433,6 +4534,53 @@ func _update_particle_a11y() -> void:
 	for pos: Vector2i in now:
 		_update_cell_a11y(pos)
 	_particle_cells = now
+
+
+## LIGHT IN SYNC (look port T5): the operator lights of the replay come
+## from the turn's ReplayLightPlan, not from the landing itself, so each
+## pill's StageLight starts rising RISE_SECONDS before its particle arrives
+## and peaks on the arrival (the first arrivals of a pulse peak late, never
+## faster). Fired from _process() on the look clock, before the replay steps.
+func _fire_lights() -> void:
+	if _light_plan == null:
+		return
+	for cell: Vector2i in _light_plan.take_due(_look_clock):
+		var view: OperatorView = _op_views.get(cell)
+		if view != null:
+			view.light_up()
+
+
+## A new step length mid-replay (a speed change, reduced motion): the plan
+## recomputes what is still to come from now.
+func _replan_lights() -> void:
+	if _light_plan != null and _replaying:
+		_light_plan.rebuild_from(_look_clock, _replay_step, _replay_t, _replay_landed, _step_seconds, _reduced())
+
+
+## The replay ends at once (skip): nothing more lights; lit pills and live
+## fronts fall through their fades.
+func _end_replay_lights() -> void:
+	if _light_plan != null:
+		_light_plan.skip(_look_clock)
+	for pos: Vector2i in _op_views:
+		_op_views[pos].fade_light()
+	_wave_layer.fade_out()
+
+
+## Seconds on the look clock (only forward; the light plan's clock).
+func look_clock() -> float:
+	return _look_clock
+
+
+## The light plan of the pulse being replayed (or the last one; null after a
+## rewind or before the first pulse).
+func light_plan() -> ReplayLightPlan:
+	return _light_plan
+
+
+## The board's WaveLayer.
+func wave_layer() -> WaveLayer:
+	return _wave_layer
 
 
 func _process_replay(delta: float) -> void:
@@ -4890,8 +5038,12 @@ func _process(delta: float) -> void:
 	if _ring_drawn or hold_ring_progress() >= 0.0:
 		_overlay.queue_redraw()
 	_step_cursor_halo(delta)
+	_look_clock += maxf(delta, 0.0)
+	_fire_lights()
 	if _replaying:
 		_process_replay(delta)
+	_wave_layer.advance(_look_clock)
+	_feed_stage()
 	# Dialogs, the tutorial and debug tools change whether a rewind can happen.
 	_refresh_rewind()
 	# The control drops a key press whose release was lost.
@@ -4941,6 +5093,7 @@ func _on_setting_changed(_key: StringName, _value: Variant) -> void:
 	_crystal.restyle(ThemePalette.good())
 	if _replaying:
 		_step_seconds = _compute_step_seconds(_replay_result.steps.size())
+		_replan_lights()
 	for pos: Vector2i in _cells:
 		var cell: GridCell = _cells[pos]
 		cell.queue_redraw()

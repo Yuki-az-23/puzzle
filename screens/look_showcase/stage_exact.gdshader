@@ -5,10 +5,10 @@
 shader_type canvas_item;
 render_mode unshaded;
 
-#include "landing_lib.gdshaderinc"
-#include "aura_kin.gdshaderinc"
-#include "aura_tide.gdshaderinc"
-#include "aura_echo.gdshaderinc"
-#include "aura_prism.gdshaderinc"
+#include "res://src/ui/look/landing_lib.gdshaderinc"
+#include "res://src/ui/look/aura_kin.gdshaderinc"
+#include "res://src/ui/look/aura_tide.gdshaderinc"
+#include "res://src/ui/look/aura_echo.gdshaderinc"
+#include "res://src/ui/look/aura_prism.gdshaderinc"
 #define STAGE_AURAS
-#include "stage_main.gdshaderinc"
+#include "res://src/ui/look/stage_main.gdshaderinc"

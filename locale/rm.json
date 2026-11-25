@@ -1505,5 +1505,12 @@
 	"New: Prism [/].": "Nov: Prism [/].",
 	"New: notes move along a cycle.": "Nov: las notas passan en in ciclus.",
 	"New: Observers that wait.": "Nov: Observers che spetgan.",
-	"New: a timer on every wave.": "Nov: in temp per mintga unda."
+	"New: a timer on every wave.": "Nov: in temp per mintga unda.",
+	"Graphics": "Grafica",
+	"Full (graphics level)": "Cumpletta",
+	"Light (graphics level)": "Levgiada",
+	"Graphics, %s": "Grafica, %s",
+	"Graphics: %s.": "Grafica: %s.",
+	"Light uses simpler light and grain, for slower devices.": "Levgiada dovra glisch e grond pli simpels, per apparats pli plauns.",
+	"Graphics set to Light: the game was running slowly. You can change this in Settings.": "Grafica midada sin levgiada: il gieu gieva plaun. Ti pos midar quai en las opziuns."
 }

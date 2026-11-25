@@ -11,9 +11,13 @@ extends "res://tests/test_base.gd"
 ## the glass cells (GridCell: the Observer's light eases and jumps under
 ## reduced motion, collected() never flashes, no flash() at all, halos off
 ## in high contrast, reduced motion and wireframe, the Emitter's breath, the
-## rounded glass square, refused() darkens softly with a grey cross), and
+## rounded glass square, refused() shows a rose-red edge on it), and
 ## the softened effects (Dark Stage Task 7: every effect's light eases in
-## over LIGHT_EASE_MIN on real seconds, the board has no shake).
+## over LIGHT_EASE_MIN on real seconds, the board has no shake), and the
+## board's stage (EntropyBackdrop, look port T3: the pills it keeps, bottom
+## row first and at most 8, the violet glow off, the grain that steps 14
+## times a second at Full and stands still under reduced motion, the eased
+## high-contrast ground) and its film layer (FilmLayer: eased out over 0.8 s).
 
 const Particle := preload("res://src/particles/particle.gd")
 const ParticleSpawner := preload("res://src/particles/particle_spawner.gd")
@@ -27,6 +31,9 @@ const UiStyle := preload("res://src/ui/ui_style.gd")
 const StageLight := preload("res://src/ui/stage_light.gd")
 const GameBoard := preload("res://src/main/game_board.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
+const EntropyBackdrop := preload("res://src/ui/entropy_backdrop.gd")
+const FilmLayer := preload("res://src/ui/look/film_layer.gd")
+const LookLevel := preload("res://src/ui/look/look_level.gd")
 
 const SETTINGS_PATH: String = "user://test_board_visuals_settings.cfg"
 
@@ -559,6 +566,228 @@ func test_fade_light_never_cuts() -> void:
 	view.free()
 
 
+## The operator's aura shader quad (look port T4): it is a child of the
+## Aura node, which turns with the pill to the facing, and its floor depth
+## is the distance to the board floor in units of the pill's long half,
+## measured along the world's down in the turned quad.
+func test_aura_turns_with_pill() -> void:
+	var entry: Array = _theme_settings()
+	var settings: Node = entry[0]
+	var contrast: bool = settings.get(&"high_contrast_mode")
+	var reduced: bool = settings.get(&"reduced_motion")
+	var graphics: StringName = settings.get(&"graphics")
+	settings.set(&"high_contrast_mode", false)
+	settings.set(&"reduced_motion", false)
+	settings.set(&"graphics", LookLevel.FULL)
+	var angles: Dictionary = {UP: 0.0, RIGHT: PI * 0.5, DOWN: PI, LEFT: -PI * 0.5}
+	for dir: Vector2i in [UP, RIGHT, DOWN, LEFT]:
+		var view: OperatorView = OperatorView.new()
+		view.configure(ADDER, dir, Vector2i(1, 1))
+		view.size = Vector2(64.0, 64.0)
+		tree.root.add_child(view)
+		view.floor_below = 100.0
+		view.light_up()
+		view._process(0.3)
+		var want: float = angles[dir]
+		assert_near(angle_difference(OperatorView.facing_angle(dir), want), 0.0, "%s: the facing angle" % dir)
+		assert_near(angle_difference(view.aura_rotation(), want), 0.0, "%s: the aura turns with the pill" % dir)
+		var aura: Node2D = view.get_node_or_null(^"Aura") as Node2D
+		var pill: Node2D = view.get_node_or_null(^"Pill") as Node2D
+		assert_not_null(pill, "%s: a Pill child" % dir)
+		if aura != null and pill != null:
+			assert_near(angle_difference(aura.rotation, pill.rotation), 0.0, "%s: Aura and Pill turn alike" % dir)
+			assert_true(aura.position.is_equal_approx(view.size * 0.5), "%s: the aura is centred on the cell" % dir)
+		var quad: Node2D = view.aura_quad()
+		assert_not_null(quad, "%s: an aura quad at Full" % dir)
+		if quad != null:
+			assert_true(quad.get_parent() == aura, "%s: the quad turns with the Aura node" % dir)
+			assert_true(quad.visible, "%s: the quad shows while lit" % dir)
+			assert_true(quad.position.is_zero_approx(), "%s: the quad is centred on the pill" % dir)
+		if pill != null:
+			assert_true(pill.position.is_equal_approx(view.size * 0.5), "%s: the pill is centred on the cell" % dir)
+		var long_half: float = 64.0 * OperatorView.PILL_LENGTH * 0.5
+		assert_near(view.aura_floor_depth(), 100.0 / long_half, "%s: floor depth in pill units" % dir, 0.001)
+		# The world's down, seen from the turned quad (its p has y up).
+		var down: Vector2 = OperatorView.pill_down(dir)
+		var world: Vector2 = Vector2(down.x, -down.y).rotated(want)
+		assert_true(world.is_equal_approx(Vector2(0.0, 1.0)), "%s: pill_down is the world's down (%s)" % [dir, world])
+		# The shader's depth (aura_quad.gdshaderinc: dot(p, down_dir) -
+		# floor_dep, p in pill units with y up in the turned quad) is 0 on
+		# the board's floor and -1 one long half above it, for any point
+		# along the floor, whichever way the pill faces; the turned pill's
+		# real lowest point (long half standing, half width lying) is above
+		# the floor, so its own light is never past the fade.
+		for x: float in [-40.0, 0.0, 40.0]:
+			for above: float in [0.0, long_half]:
+				var world_at: Vector2 = Vector2(x, view.floor_below - above)
+				var local: Vector2 = world_at.rotated(-view.aura_rotation())
+				var p: Vector2 = Vector2(local.x, -local.y) / long_half
+				var dep: float = p.dot(OperatorView.pill_down(dir)) - view.aura_floor_depth()
+				assert_near(dep, -above / long_half, "%s: the depth at (%.0f, %.0f) follows the world's floor" % [dir, x, world_at.y], 0.001)
+		var lying: bool = dir == LEFT or dir == RIGHT
+		var lowest: float = OperatorView.pill_box(Rect2(Vector2.ZERO, view.size), dir).end.y - 32.0
+		assert_near(lowest, long_half * (OperatorView.PILL_RATIO if lying else 1.0), "%s: the turned pill's real extent below its centre" % dir, 0.001)
+		assert_true(lowest < view.floor_below, "%s: the turned pill stands above the floor" % dir)
+		view.free()
+	settings.set(&"graphics", graphics)
+	_drop_theme_settings(entry, contrast, reduced)
+
+
+## The aura shader's `act` is the page's ease of the StageLight level: it
+## rises over the light's 0.5 s and falls over its 0.8 s, never 0 -> 1 or
+## 1 -> 0 faster; the quad's instance value is the same number.
+func test_aura_level_follows_stage_light() -> void:
+	var entry: Array = _theme_settings()
+	var settings: Node = entry[0]
+	var contrast: bool = settings.get(&"high_contrast_mode")
+	var reduced: bool = settings.get(&"reduced_motion")
+	var graphics: StringName = settings.get(&"graphics")
+	settings.set(&"high_contrast_mode", false)
+	settings.set(&"reduced_motion", false)
+	settings.set(&"graphics", LookLevel.FULL)
+	var view: OperatorView = _operator_view()
+	view.light_up()
+	var step: float = 1.0 / 60.0
+	var elapsed: float = 0.0
+	var last: float = 0.0
+	var full_at: float = -1.0
+	while elapsed < StageLight.RISE_SECONDS - step * 0.5:
+		view._process(step)
+		elapsed += step
+		var act: float = view.aura_act()
+		assert_near(act, OperatorView.PillColors.page_ease(view.light_level()), "act is the eased light at %.3f s" % elapsed, 0.0001)
+		assert_true(act >= last - 0.0001, "act never falls while rising (%.3f s)" % elapsed)
+		if act >= 0.999 and full_at < 0.0:
+			full_at = elapsed
+		last = act
+	assert_true(full_at >= StageLight.RISE_SECONDS - step * 0.5, "full no sooner than 0.5 s (%.3f)" % full_at)
+	var quad: Node2D = view.aura_quad()
+	if quad != null:
+		assert_near(float(quad.get_instance_shader_parameter(&"act")), view.aura_act(), "the quad's instance act", 0.0001)
+	# The fall: from the peak, never dark sooner than FALL_SECONDS.
+	var peak_at: float = elapsed
+	var dark_at: float = -1.0
+	while elapsed < peak_at + StageLight.FALL_SECONDS + 0.1:
+		view._process(step)
+		elapsed += step
+		if view.aura_act() <= 0.0 and dark_at < 0.0:
+			dark_at = elapsed - peak_at
+	assert_true(dark_at >= StageLight.FALL_SECONDS - step * 0.5, "dark no sooner than 0.8 s after the peak (%.3f)" % dark_at)
+	view.free()
+	settings.set(&"graphics", graphics)
+	_drop_theme_settings(entry, contrast, reduced)
+
+
+## At the Light level the aura is the LightTextures picture (no shader is
+## loaded for it), and a change of level while lit eases the one out and
+## the other in, never a cut.
+func test_light_level_keeps_texture_aura() -> void:
+	var entry: Array = _theme_settings()
+	var settings: Node = entry[0]
+	var contrast: bool = settings.get(&"high_contrast_mode")
+	var reduced: bool = settings.get(&"reduced_motion")
+	var graphics: StringName = settings.get(&"graphics")
+	settings.set(&"high_contrast_mode", false)
+	settings.set(&"reduced_motion", false)
+	settings.set(&"graphics", LookLevel.LIGHT)
+	var view: OperatorView = _operator_view()
+	view.light_up()
+	view._process(0.3)
+	var aura: Node2D = view.get_node_or_null(^"Aura") as Node2D
+	assert_true(view.aura_visible(), "Light: an aura")
+	assert_true(aura != null and aura.visible, "Light: the Aura node shows")
+	assert_true(view.aura_texture_alpha() > 0.0, "Light: the texture aura is drawn")
+	var quad: Node2D = view.aura_quad()
+	assert_true(quad == null or not quad.visible, "Light: no aura shader quad")
+	# Light -> Full while lit: the texture falls, the shader rises.
+	var texture_before: float = view.aura_texture_alpha()
+	settings.set(&"graphics", LookLevel.FULL)
+	view._process(1.0 / 60.0)
+	assert_true(view.aura_texture_alpha() > 0.0, "the texture is not cut")
+	assert_true(view.aura_act() > 0.0 and view.aura_act() < OperatorView.PillColors.page_ease(view.light_level()) * 0.2,
+		"the shader rises from 0 (%.3f)" % view.aura_act())
+	assert_true(view.aura_texture_alpha() < texture_before + 0.2, "the texture does not jump")
+	view.free()
+	# A dark operator takes the new level at once.
+	settings.set(&"graphics", LookLevel.LIGHT)
+	var fresh: OperatorView = _operator_view()
+	fresh.light_up()
+	fresh._process(0.1)
+	assert_true(fresh.aura_texture_alpha() > 0.0 and fresh.aura_act() == 0.0, "a light that starts at Light is the texture only")
+	fresh.free()
+	settings.set(&"graphics", graphics)
+	_drop_theme_settings(entry, contrast, reduced)
+
+
+## The glass cell and the Barrier take the sample board's values (look port
+## T4): white 5 % / 7 % / 12 %, ink 10 % / 30 % / 40 %; high contrast
+## #26262b with white edges, a #7a7a80 Barrier (3:1 against the cell), the Observer's fill #ffe14d.
+func test_cell_glass_tokens() -> void:
+	var ink: Color = Color("#f1f3f1")
+	var normal: Dictionary = {
+		&"cell.glass": Color(1, 1, 1, 0.05), &"cell.edge": Color(1, 1, 1, 0.07), &"cell.top": Color(1, 1, 1, 0.12),
+		&"wall.fill": Color(ink, 0.1), &"wall.hatch": Color(ink, 0.3), &"wall.edge": Color(ink, 0.4),
+		&"collector.ring": Color(UiStyle.color_for(&"light.solus", false, &"off"), 0.45),
+		&"collector.fill": UiStyle.color_for(&"light.solus", false, &"off"),
+	}
+	var contrast: Dictionary = {
+		&"cell.glass": Color("#26262b"), &"cell.edge": Color.WHITE,
+		&"wall.fill": Color("#7a7a80"), &"wall.hatch": Color.WHITE, &"wall.edge": Color.WHITE,
+		&"collector.ring": Color.WHITE, &"collector.fill": Color("#ffe14d"),
+	}
+	for token: StringName in normal:
+		assert_true(UiStyle.color_for(token, false, &"off").is_equal_approx(normal[token]), "%s: %s" % [token, UiStyle.color_for(token, false, &"off")])
+	for token: StringName in contrast:
+		assert_true(UiStyle.color_for(token, true, &"off").is_equal_approx(contrast[token]), "%s in high contrast: %s" % [token, UiStyle.color_for(token, true, &"off")])
+	assert_eq(UiStyle.color_for(&"cell.top", true, &"off").a, 0.0, "no top light in high contrast")
+	assert_true(GridCell.OBSERVER_TRACK > GridCell.OBSERVER_RING, "the track outside the inner ring")
+	assert_true(GridCell.OBSERVER_TRACK + GridCell.OBSERVER_FILL_WIDTH * 0.5 <= 0.5 - GridCell.GLASS_INSET + 0.005, "the fill arc stays on the glass")
+
+
+## An Observer's rings never cross what it holds (look port T4 review): at
+## every drawn size, in both contrast modes, with 1-3 accepted types or
+## "ANY", any count and 0-3 waiting marks, the icons and the count's glyph
+## box lie inside the inner ring's clear circle, the count is never under
+## 8 px and keeps its normal size on a roomy cell, and each mark lies
+## outside what the Observer holds, inside the window the rings and the
+## fill arc leave round the bottom, and on its cell.
+func test_observer_rings_clear_the_text_icons_and_marks() -> void:
+	for hc: bool in [false, true]:
+		for extent: float in [28.0, 44.0, 48.0, 64.0, 96.0, 140.0]:
+			for accepts: int in [0, 1, 2, 3]:
+				for text: String in ["0/4", "0/15", "15/15", "18/18"]:
+					for marks: int in ([0, 1, 2, 3] if extent >= GridCell.MARKS_MIN_EXTENT else [0]):
+						var layout: Dictionary = GridCell.observer_layout(extent, accepts, marks, text, "ANY" if accepts == 0 else "", hc)
+						var what: String = "%dpx hc=%s accepts=%d %s marks=%d" % [extent, hc, accepts, text, marks]
+						var clear: float = layout[&"clear"]
+						var reach: float = layout[&"reach"]
+						if (layout[&"count_size"] as int) > 8 and (layout[&"any_size"] as int) > 8:
+							assert_true(reach <= clear + 0.01, "%s: the content reaches %.1f, the ring is at %.1f" % [what, reach, clear])
+						assert_true((layout[&"count_size"] as int) >= 8, "%s: the count is at least 8 px" % what)
+						var radius: float = layout[&"mark_radius"]
+						var gap: float = layout[&"gap"]
+						for at: Vector2 in layout[&"marks"] as Array[Vector2]:
+							var outer: float = radius + GridCell.MARK_RIM_PX
+							assert_true(at.length() - outer >= reach - 0.01, "%s: a mark clears the count and icons" % what)
+							assert_true(at.length() + outer <= extent * 0.5, "%s: a mark stays on its cell" % what)
+							var off: float = absf(wrapf(at.angle() - PI * 0.5, -PI, PI))
+							assert_true(off + outer / at.length() <= gap + 0.0001, "%s: a mark lies in the rings' window" % what)
+		var roomy: Dictionary = GridCell.observer_layout(96.0, 1, 0, "0/15", "", hc)
+		assert_eq(roomy[&"count_size"], ThemePalette.fitted_font_size(96.0, 0.22, 0.28), "a roomy cell keeps the count's size (hc=%s)" % hc)
+	# The window: every ring piece stays out of it, the rest is drawn.
+	var gap: float = 0.4
+	var pieces: Array[Vector2] = GridCell.arc_pieces(-PI * 0.5, -PI * 0.5 + TAU, PI * 0.5, gap)
+	var drawn: float = 0.0
+	for piece: Vector2 in pieces:
+		drawn += piece.y - piece.x
+		for k: int in 11:
+			var angle: float = lerpf(piece.x, piece.y, float(k) / 10.0)
+			assert_true(absf(wrapf(angle - PI * 0.5, -PI, PI)) >= gap - 0.0001, "a ring piece at %.3f is outside the window" % angle)
+	assert_near(drawn, TAU - 2.0 * gap, "the whole ring but the window", 0.0001)
+	assert_eq(GridCell.arc_pieces(-PI * 0.5, 0.0, PI * 0.5, gap).size(), 1, "a fill short of the window is one piece")
+	assert_eq(GridCell.arc_pieces(-PI * 0.5, 0.0, PI * 0.5, 0.0).size(), 1, "no window, one piece")
+
+
 # ----------------------------------------------------------------------------
 # GridCell: glass cells, Observers that keep light (Dark Stage)
 # ----------------------------------------------------------------------------
@@ -909,35 +1138,96 @@ func test_board_has_no_shake() -> void:
 	assert_false("_shake_left" in names or "_shake_offset" in names, "no shake state")
 
 
-func test_refused_darkens_softly_with_a_grey_cross() -> void:
+func test_refused_shows_a_red_edge() -> void:
+	var entry: Array = _theme_settings()
+	var settings: Node = entry[0]
+	var contrast: bool = settings.get(&"high_contrast_mode")
+	var reduced: bool = settings.get(&"reduced_motion")
+	settings.set(&"high_contrast_mode", false)
+	settings.set(&"reduced_motion", false)
 	var cell: GridCell = GridCell.new()
 	cell.configure(Vector2i(1, 1))
 	cell.size = Vector2(64.0, 64.0)
 	tree.root.add_child(cell)
+	var at: Vector2 = cell.position
 	assert_near(cell.refused_level(), 0.0, "not refused yet")
 	cell.refused()
 	var step: float = 1.0 / 60.0
 	var last: float = 0.0
-	var worst: float = 0.0
+	var worst_rise: float = 0.0
+	var worst_fall: float = 0.0
 	var peak: float = 0.0
 	var elapsed: float = 0.0
+	var full_at: float = -1.0
 	var dark_at: float = -1.0
 	for i: int in 120:
 		cell._process(step)
 		elapsed += step
 		var level: float = cell.refused_level()
-		worst = maxf(worst, level - last)
+		worst_rise = maxf(worst_rise, level - last)
+		worst_fall = maxf(worst_fall, last - level)
 		peak = maxf(peak, level)
+		if level < last and full_at < 0.0:
+			full_at = elapsed
 		if level <= 0.0 and dark_at < 0.0 and peak > 0.0:
 			dark_at = elapsed
 		last = level
-	assert_true(worst <= step / UiStyle.LIGHT_EASE_MIN + 0.001, "rises over LIGHT_EASE_MIN (%.4f a frame)" % worst)
-	assert_near(peak, 1.0, "reaches full", 0.02)
+	assert_true(worst_rise <= step / StageLight.RISE_SECONDS + 0.001, "rises over 0.5 s (%.4f a frame)" % worst_rise)
+	assert_true(worst_fall <= step / StageLight.FALL_SECONDS + 0.001, "falls over 0.8 s (%.4f a frame)" % worst_fall)
+	assert_true(full_at >= StageLight.RISE_SECONDS, "full no sooner than 0.5 s (falls from %.3f)" % full_at)
+	assert_near(peak, 1.0, "reaches full", 0.03)
 	assert_true(dark_at >= StageLight.RISE_SECONDS + StageLight.FALL_SECONDS - 0.02, "fades out over FALL_SECONDS (%.3f s)" % dark_at)
-	assert_near(GridCell.REFUSED_SHADE, 0.4, "a board.bg overlay at 40 %")
+	assert_eq(cell.position, at, "no shake: the cell never moves")
 	var overlay: Node = cell.get_node_or_null(^"Refused")
 	assert_true(overlay != null and overlay.get_index() == cell.get_child_count() - 1, "drawn above everything in the cell")
 	cell.free()
+
+	# The edge: board.refused on the glass square itself, a line (never a
+	# dot or a fill); its glow lines at most 40 % and inside the cell.
+	var red: Color = UiStyle.color(&"board.refused")
+	assert_eq(red, Color("#ff4d6a"), "the rose red of the port design")
+	assert_false(&"board.refused" in UiStyle.CHROME_ACCENTS, "not a chrome accent")
+	var size: Vector2 = Vector2(64.0, 64.0)
+	var glass: Rect2 = GridCell.glass_rect(size)
+	var lines: Array[Dictionary] = GridCell.refused_lines(size, 1.0, false, false)
+	var main: Dictionary = lines[lines.size() - 1]
+	assert_eq(main["rect"], glass, "the edge is the cell's own rounded square")
+	assert_near(float(main["radius"]), 64.0 * GridCell.GLASS_RADIUS, "with the glass radius")
+	assert_true(float(main["width"]) >= 3.0 and float(main["width"]) < 8.0, "a line of a few px, not a fill (%.1f)" % float(main["width"]))
+	assert_true(lines.size() > 1, "a soft glow round it")
+	for line: Dictionary in lines:
+		var rect: Rect2 = line["rect"]
+		assert_true(Rect2(Vector2.ZERO, size).grow(0.01).encloses(rect), "inside the cell (%s)" % rect)
+		assert_true(rect.size.x >= glass.size.x * 0.5, "an edge round the square, never a dot (%s)" % rect)
+		assert_false(line["white"], "no white line outside high contrast")
+		if line != main:
+			assert_true(float(line["alpha"]) <= GridCell.REFUSED_GLOW_MAX + 0.0001, "glow at most 40 %% (%.2f)" % float(line["alpha"]))
+
+	# Reduced motion: one still edge, no glow, for 1.3 s.
+	var still: Array[Dictionary] = GridCell.refused_lines(size, 1.0, false, true)
+	assert_eq(still.size(), 1, "no glow under reduced motion")
+	settings.set(&"reduced_motion", true)
+	var calm: GridCell = GridCell.new()
+	calm.configure(Vector2i(0, 0))
+	calm.size = size
+	tree.root.add_child(calm)
+	calm.refused()
+	assert_near(calm.refused_level(), 1.0, "a still edge at once (a 3 px line, not a light)")
+	var shown: float = 0.0
+	while calm.refused_level() >= 1.0 and shown < 3.0:
+		calm._process(step)
+		shown += step
+	assert_near(shown, GridCell.REFUSED_STILL_SECONDS, "for 1.3 s", step + 0.001)
+	calm.free()
+
+	# High contrast: a wider edge with a white line inside it, no glow.
+	var strong: Array[Dictionary] = GridCell.refused_lines(size, 1.0, true, false)
+	assert_eq(strong.size(), 2, "edge and inner line only")
+	assert_true(float(strong[0]["width"]) > float(main["width"]), "wider than the normal edge")
+	assert_false(strong[0]["white"], "the edge is red")
+	assert_true(strong[1]["white"], "a white line inside it")
+	assert_true((strong[1]["rect"] as Rect2).size.x < (strong[0]["rect"] as Rect2).size.x, "inside the edge")
+	_drop_theme_settings(entry, contrast, reduced)
 
 	var observer: GridCell = _observer_cell(2)
 	observer.refused()
@@ -945,6 +1235,25 @@ func test_refused_darkens_softly_with_a_grey_cross() -> void:
 	var content: Node = observer.get_node_or_null(^"Content")
 	assert_true(top != null and content != null and top.get_index() > content.get_index(), "an Observer's refusal reads above its content")
 	observer.free()
+
+
+## T5 review: every refused line's whole stroke (its rect grown by half its
+## width) stays inside the cell, on the smallest portrait cells too, in
+## every mode, so a neighbour drawn later never cuts it.
+func test_refused_strokes_stay_inside_small_cells() -> void:
+	for extent: float in [24.0, 28.0, 44.0, 48.0, 64.0, 96.0]:
+		var size: Vector2 = Vector2(extent, extent)
+		var cell_rect: Rect2 = Rect2(Vector2.ZERO, size).grow(0.001)
+		for mode: Array in [[false, false], [false, true], [true, false]]:
+			var lines: Array[Dictionary] = GridCell.refused_lines(size, 1.0, mode[0], mode[1])
+			assert_false(lines.is_empty(), "%.0f px %s: an edge" % [extent, mode])
+			for line: Dictionary in lines:
+				var rect: Rect2 = line["rect"]
+				var stroke: Rect2 = rect.grow(float(line["width"]) * 0.5)
+				assert_true(cell_rect.encloses(stroke), "%.0f px %s: stroke %s inside the cell" % [extent, mode, stroke])
+				assert_true(rect.size.x >= GridCell.glass_rect(size).size.x * 0.5 - 0.001, "%.0f px %s: still an edge round the square, never a dot (%s)" % [extent, mode, rect])
+		var normal: Array[Dictionary] = GridCell.refused_lines(size, 1.0, false, false)
+		assert_true(float(normal[normal.size() - 1]["width"]) >= GridCell.REFUSED_MIN_WIDTH, "%.0f px: the edge keeps its 3 px" % extent)
 
 
 func test_core_is_not_drawn_over_a_label_or_a_small_pattern() -> void:
@@ -990,3 +1299,223 @@ func test_drop_waiting_ends_the_queue_but_not_what_plays() -> void:
 	assert_true(spawner.dropped_effects().is_empty(), "the cut queue is not counted as dropped")
 	spawner.free()
 	_drop_theme_settings(entry, was_contrast, was_reduced)
+
+
+# ----------------------------------------------------------------------------
+# The stage (EntropyBackdrop) and the film layer (look port T3)
+# ----------------------------------------------------------------------------
+
+func test_stage_uniforms() -> void:
+	var stage: EntropyBackdrop = EntropyBackdrop.new()
+	stage.set_graphics(LookLevel.FULL)
+	stage.set_floor(400.0, 50.0, 100.0)
+	# Ten pills on a 5 x 4 grid of 50 px cells, given top row first.
+	var rects: Array[Rect2] = []
+	var levels: PackedFloat32Array = PackedFloat32Array()
+	var kinds: PackedInt32Array = PackedInt32Array()
+	for i: int in 10:
+		var row: int = i / 5
+		var col: int = 4 - i % 5
+		var center: Vector2 = Vector2(col * 50.0 + 25.0, 225.0 + row * 50.0 * 3.0)
+		var lying: bool = i % 2 == 0
+		var half: Vector2 = Vector2(21.5, 14.0) if lying else Vector2(14.0, 21.5)
+		rects.append(Rect2(center - half, half * 2.0))
+		levels.append(0.1 * float(i))
+		kinds.append(i % 4)
+	stage.set_pills(rects, levels, kinds)
+	var kept: Array[Dictionary] = stage.stage_pills()
+	assert_eq(kept.size(), EntropyBackdrop.STAGE_PILLS, "at most 8 pills")
+	for i: int in range(1, kept.size()):
+		var above: Rect2 = kept[i - 1]["rect"]
+		var here: Rect2 = kept[i]["rect"]
+		assert_true(above.end.y > here.end.y + 0.01 or (is_equal_approx(above.end.y, here.end.y) and above.position.x <= here.position.x),
+			"pill %d: bottom row first, then left to right" % i)
+	var bottom: Rect2 = kept[0]["rect"]
+	assert_near(bottom.get_center().y, 375.0, "the bottom row comes first")
+	for pill: Dictionary in kept:
+		var rect: Rect2 = pill["rect"]
+		var near_floor: bool = 400.0 - rect.end.y < 50.0
+		assert_near(float(pill["refw"]), 1.0 if near_floor else EntropyBackdrop.REFLECTION_UPPER_ROWS,
+			"reflection weight 1 on the bottom row, 0.3 above")
+	assert_near(stage.violet_strength(), 0.0, "u_violet is 0 by default (a call: the page has none)")
+	stage.free()
+
+
+## A lit pill that leaves the set (an operator removed, or dropped by a
+## rewind) fades out on the stage over StageLight.FALL_SECONDS: no frame
+## lowers its light by more than dt / LIGHT_EASE_MIN, and it is dropped
+## only at 0. An unlit pill, or one with no key, leaves at once.
+func test_stage_removed_lit_pill_fades_out() -> void:
+	var stage: EntropyBackdrop = EntropyBackdrop.new()
+	stage.set_graphics(LookLevel.FULL)
+	stage.set_floor(400.0, 50.0, 100.0)
+	stage.set_process(false)
+	var lit_key: int = EntropyBackdrop.pill_key(Vector2i(1, 7))
+	var dark_key: int = EntropyBackdrop.pill_key(Vector2i(2, 7))
+	var rects: Array[Rect2] = [Rect2(36.0, 354.0, 28.0, 43.0), Rect2(86.0, 354.0, 28.0, 43.0)]
+	stage.set_pills(rects, PackedFloat32Array([1.0, 0.0]), PackedInt32Array([0, 1]),
+		PackedFloat32Array([1.0, 1.0]), PackedInt32Array([lit_key, dark_key]))
+	var before: float = stage.pill_act(lit_key)
+	assert_near(before, 1.0, "the lit pill sends its full light")
+	var none: Array[Rect2] = []
+	stage.set_pills(none, PackedFloat32Array(), PackedInt32Array(), PackedFloat32Array(), PackedInt32Array())
+	assert_eq(stage.ghost_count(), 1, "the lit pill stays as a ghost; the dark one leaves at once")
+	assert_eq(stage.pill_act(dark_key), -1.0, "the dark pill is gone")
+	assert_near(stage.pill_act(lit_key), before, "no light is cut on the frame of the removal")
+	var dt: float = 1.0 / 60.0
+	var most: float = dt / UiStyle.LIGHT_EASE_MIN + 0.000001
+	var last: float = before
+	var frames: int = 0
+	while frames < 200 and stage.ghost_count() > 0:
+		stage.step(dt)
+		var now: float = maxf(stage.pill_act(lit_key), 0.0)
+		assert_true(last - now <= most, "frame %d: the ghost's light falls no faster than LIGHT_EASE_MIN (%.3f -> %.3f)" % [frames, last, now])
+		last = now
+		frames += 1
+	assert_eq(stage.ghost_count(), 0, "the ghost is dropped")
+	assert_true(frames >= roundi(StageLight.FALL_SECONDS / dt) - 1, "over FALL_SECONDS (%d frames)" % frames)
+	# No key: no identity, so no ghost.
+	stage.set_pills(rects, PackedFloat32Array([1.0, 1.0]), PackedInt32Array([0, 1]))
+	stage.set_pills(none, PackedFloat32Array(), PackedInt32Array())
+	assert_eq(stage.ghost_count(), 0, "pills given without keys leave no ghost")
+	stage.free()
+
+
+## Only the lights moved: set_pill_levels() updates the kept pills in place
+## (the same dictionaries, no new set_pills()).
+func test_stage_pill_levels_in_place() -> void:
+	var stage: EntropyBackdrop = EntropyBackdrop.new()
+	stage.set_graphics(LookLevel.FULL)
+	var rects: Array[Rect2] = [Rect2(0.0, 0.0, 28.0, 43.0), Rect2(50.0, 0.0, 28.0, 43.0)]
+	var keys: PackedInt32Array = PackedInt32Array([EntropyBackdrop.pill_key(Vector2i(0, 0)), EntropyBackdrop.pill_key(Vector2i(1, 0))])
+	stage.set_pills(rects, PackedFloat32Array([0.0, 0.0]), PackedInt32Array([0, 1]), PackedFloat32Array([1.0, 1.0]), keys)
+	var sets: int = stage.pill_set_count()
+	var first: Dictionary = stage.stage_pills()[0]
+	stage.set_pill_levels(PackedFloat32Array([0.5, 1.0]), PackedFloat32Array([1.0, 0.25]))
+	assert_eq(stage.pill_set_count(), sets, "no new set of pills")
+	assert_true(is_same(stage.stage_pills()[0], first), "the same pill entries, updated in place")
+	assert_near(stage.pill_act(keys[0]), 0.5, "the first pill's light (smoothstep of 0.5)")
+	assert_near(stage.pill_act(keys[1]), 0.25, "the second pill's light times its weight")
+	stage.free()
+
+
+func test_stage_grain_steps_at_full_only() -> void:
+	var stage: EntropyBackdrop = EntropyBackdrop.new()
+	stage.set_graphics(LookLevel.FULL)
+	assert_true(stage.grain_shown() and stage.grain_steps(), "Full: the grain shows and steps")
+	var changes: int = 0
+	var last: int = stage.grain_value()
+	for i: int in 120:
+		stage.step(1.0 / 60.0)
+		if stage.grain_value() != last:
+			changes += 1
+			last = stage.grain_value()
+	assert_true(changes >= 27 and changes <= 29, "14 steps a second at Full (%d in 2 s)" % changes)
+	assert_eq(EntropyBackdrop.grain_step_at(1.0), 14, "the step after one second")
+	for level: StringName in [LookLevel.REDUCED, LookLevel.LIGHT]:
+		stage.set_graphics(level)
+		var held: int = stage.grain_value()
+		for i: int in 120:
+			stage.step(1.0 / 60.0)
+		assert_eq(stage.grain_value(), held, "%s: the grain stands still where it was" % level)
+		assert_true(stage.grain_shown() and not stage.grain_steps(), "%s: the grain is shown and still" % level)
+	stage.set_graphics(LookLevel.CONTRAST)
+	assert_false(stage.grain_shown(), "high contrast: no grain")
+	stage.free()
+
+
+func test_stage_eases_into_and_out_of_high_contrast() -> void:
+	var stage: EntropyBackdrop = EntropyBackdrop.new()
+	stage.set_graphics(LookLevel.FULL)
+	assert_near(stage.flat_level(), 0.0, "the stage, not the flat ground")
+	assert_near(stage.operator_gate(), 1.0, "Full: the operators light the stage")
+	stage.set_graphics(LookLevel.CONTRAST)
+	var dt: float = 1.0 / 60.0
+	var most: float = dt / UiStyle.LIGHT_EASE_MIN + 0.000001
+	var last_flat: float = stage.flat_level()
+	var last_gate: float = stage.operator_gate()
+	var frames: int = 0
+	while frames < 200 and (stage.flat_level() < 1.0 or stage.operator_gate() > 0.0):
+		stage.step(dt)
+		assert_true(absf(stage.flat_level() - last_flat) <= most and absf(stage.operator_gate() - last_gate) <= most,
+			"frame %d: no level changes faster than over LIGHT_EASE_MIN" % frames)
+		last_flat = stage.flat_level()
+		last_gate = stage.operator_gate()
+		frames += 1
+	assert_true(frames >= roundi(StageLight.FALL_SECONDS / dt) - 1, "into high contrast over 0.8 s (%d frames)" % frames)
+	assert_near(stage.flat_level(), 1.0, "flat bg.base in high contrast")
+	stage.set_graphics(LookLevel.LIGHT)
+	frames = 0
+	while frames < 200 and stage.flat_level() > 0.0:
+		stage.step(dt)
+		frames += 1
+	assert_true(frames >= roundi(StageLight.RISE_SECONDS / dt) - 1, "back over 0.5 s (%d frames)" % frames)
+	assert_near(stage.operator_gate(), 0.0, "Light: the stage does no work per operator")
+	stage.free()
+
+
+func test_stage_reflection_needs_full_landscape_and_room() -> void:
+	var stage: EntropyBackdrop = EntropyBackdrop.new()
+	stage.set_graphics(LookLevel.FULL)
+	stage.set_floor(400.0, 50.0, 100.0)
+	assert_true(stage.reflection_wanted(), "Full, a floor and two cells of room")
+	stage.set_floor(400.0, 50.0, 20.0)
+	assert_false(stage.reflection_wanted(), "less than half a cell of room")
+	stage.set_floor(EntropyBackdrop.NO_FLOOR, 50.0, 300.0)
+	assert_false(stage.reflection_wanted(), "no floor (upright)")
+	stage.set_floor(400.0, 50.0, 100.0)
+	for level: StringName in [LookLevel.LIGHT, LookLevel.REDUCED, LookLevel.CONTRAST]:
+		stage.set_graphics(level)
+		assert_false(stage.reflection_wanted(), "%s: no reflection" % level)
+	stage.set_graphics(LookLevel.FULL)
+	var last: float = stage.reflection_level()
+	for i: int in 60:
+		stage.step(1.0 / 60.0)
+		assert_true(stage.reflection_level() - last <= 1.0 / 60.0 / UiStyle.LIGHT_EASE_MIN + 0.000001, "the reflection eases in")
+		last = stage.reflection_level()
+	assert_near(stage.reflection_level(), 1.0, "and arrives")
+	stage.free()
+
+
+func test_film_layer_eases_out_for_high_contrast() -> void:
+	var film: FilmLayer = FilmLayer.new()
+	film.set_graphics(LookLevel.REDUCED)
+	assert_near(film.level(), 1.0, "reduced motion: the film stays")
+	assert_true(film.visible)
+	film.set_graphics(LookLevel.CONTRAST)
+	var dt: float = 1.0 / 60.0
+	var last: float = film.level()
+	var frames: int = 0
+	while frames < 200 and film.level() > 0.0:
+		film.step(dt)
+		assert_true(last - film.level() <= dt / UiStyle.LIGHT_EASE_MIN + 0.000001, "frame %d: never cut" % frames)
+		last = film.level()
+		frames += 1
+	assert_true(frames >= roundi(StageLight.FALL_SECONDS / dt) - 1, "out over 0.8 s (%d frames)" % frames)
+	assert_false(film.visible, "hidden once out")
+	film.set_graphics(LookLevel.FULL)
+	film.step(dt)
+	assert_true(film.visible and film.level() > 0.0 and film.level() <= dt / StageLight.RISE_SECONDS + 0.000001, "back in, softly")
+	assert_eq(FilmLayer.baked_scale(1.0), 1)
+	assert_eq(FilmLayer.baked_scale(1.5), 2)
+	assert_eq(FilmLayer.baked_scale(2.0), 2)
+	assert_eq(FilmLayer.baked_scale(4.0), 3, "the largest baked tile")
+	film.free()
+
+
+func test_pill_box_follows_the_facing() -> void:
+	var cell: Rect2 = Rect2(Vector2(10.0, 20.0), Vector2(100.0, 100.0))
+	var up: Rect2 = OperatorView.pill_box(cell, GameTypes.DIR_UP)
+	var right: Rect2 = OperatorView.pill_box(cell, GameTypes.DIR_RIGHT)
+	assert_near(up.size.y, 86.0, "standing: PILL_LENGTH tall")
+	assert_near(up.size.x, 100.0 * OperatorView.PILL_WIDTH, "and PILL_WIDTH wide")
+	assert_near(OperatorView.PILL_WIDTH / OperatorView.PILL_LENGTH, 0.625, "the page's 1 : 1.6")
+	assert_near(right.size.x, 86.0, "lying: PILL_LENGTH wide")
+	assert_true(up.get_center().is_equal_approx(cell.get_center()) and right.get_center().is_equal_approx(cell.get_center()), "centred")
+	for dir: Vector2i in [GameTypes.DIR_UP, GameTypes.DIR_RIGHT, GameTypes.DIR_DOWN, GameTypes.DIR_LEFT]:
+		var box: Rect2 = OperatorView.pill_box(cell, dir)
+		var points: PackedVector2Array = OperatorView.pill_points(cell, dir)
+		var bounds: Rect2 = Rect2(points[0], Vector2.ZERO)
+		for point: Vector2 in points:
+			bounds = bounds.expand(point)
+		assert_true(bounds.grow(0.01).encloses(box) and box.grow(0.01).encloses(bounds), "%s: the box of the drawn capsule" % dir)

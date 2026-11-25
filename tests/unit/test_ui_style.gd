@@ -70,8 +70,48 @@ func test_contrast_pairs_pass_in_every_mode() -> void:
 				var fg: StringName = pair[0]
 				var bg: StringName = pair[1]
 				var minimum: float = pair[2]
-				var ratio: float = UiStyle.contrast_ratio(UiStyle.color_for(fg, hc, mode), UiStyle.color_for(bg, hc, mode))
+				var drawn: Array[Color] = UiStyle.pair_as_drawn(fg, bg, hc, mode)
+				var ratio: float = UiStyle.contrast_ratio(drawn[0], drawn[1])
 				assert_true(ratio >= minimum, "%s on %s is %.2f:1, needs %.1f (hc=%s, %s)" % [fg, bg, ratio, minimum, hc, mode])
+
+
+## The board's pieces in high contrast (look port T4 review): cell and
+## Barrier edges, the hatch, a Barrier's fill against a cell's (so a
+## Barrier is not told by its hatch alone) and the Observer's inner ring.
+func test_high_contrast_board_pairs_pass_in_every_mode() -> void:
+	for mode: StringName in MODES:
+		for pair: Array in UiStyle.CONTRAST_PAIRS_HIGH:
+			var drawn: Array[Color] = UiStyle.pair_as_drawn(pair[0], pair[1], true, mode)
+			var ratio: float = UiStyle.contrast_ratio(drawn[0], drawn[1])
+			assert_true(ratio >= float(pair[2]), "%s on %s is %.2f:1 in high contrast, needs %.1f (%s)" % [pair[0], pair[1], ratio, pair[2], mode])
+	for token: StringName in [&"cell.glass", &"cell.edge", &"wall.fill", &"wall.edge", &"collector.ring"]:
+		assert_true(_in_pairs(token), "%s has a contrast pair" % token)
+
+
+func _in_pairs(token: StringName) -> bool:
+	for list: Array in [UiStyle.CONTRAST_PAIRS, UiStyle.CONTRAST_PAIRS_HIGH]:
+		for pair: Array in list:
+			if pair[0] == token or pair[1] == token:
+				return true
+	return false
+
+
+## The refused-move edge (look port T5): the one red on the board, #ff4d6a
+## in every mode, at 3:1 on the board and on a cell's glass (its pairs are in
+## CONTRAST_PAIRS, so the test above checks every vision mode), and never a
+## chrome accent.
+func test_refused_edge_is_the_rose_red_at_three_to_one() -> void:
+	assert_eq(UiStyle.TOKENS_NORMAL[&"board.refused"], Color("#ff4d6a"), "#ff4d6a")
+	assert_eq(UiStyle.TOKENS_HIGH_CONTRAST[&"board.refused"], Color("#ff4d6a"), "#ff4d6a in high contrast")
+	var partners: Array[StringName] = []
+	for pair: Array in UiStyle.CONTRAST_PAIRS:
+		if pair[0] == &"board.refused":
+			partners.append(pair[1])
+			assert_true(float(pair[2]) >= 3.0, "an edge pair at 3:1")
+	assert_true(&"board.bg" in partners and &"cell.glass" in partners, "on the board and on the glass")
+	assert_false(&"board.refused" in UiStyle.CHROME_ACCENTS, "not a chrome accent")
+	for mode: Variant in UiStyle.COLOR_BLIND_OVERRIDES:
+		assert_false((UiStyle.COLOR_BLIND_OVERRIDES[mode] as Dictionary).has(&"board.refused"), "%s leaves it" % mode)
 
 
 func test_light_ease_min_is_half_a_second() -> void:
@@ -143,6 +183,75 @@ func test_saturated_chrome_accents_have_their_own_hue() -> void:
 				var gap: float = absf(chrome.h - other.h) * 360.0
 				gap = minf(gap, 360.0 - gap)
 				assert_true(gap >= MIN_HUE_DEGREES, "%s %s is %.0f degrees from board colour %s" % [token, chrome.to_html(false), gap, other.to_html(false)])
+
+
+## The landing page's operator lights (`tintOf` in docs/landing/index.html:
+## Kin, Tide, Echo, Prism), which the game's flat colours follow (spec 15.31,
+## look port design section 10, answer 1).
+const PAGE_OP_TINTS: Array[Color] = [Color("#ff7838"), Color("#0fdb9e"), Color("#6b78ff"), Color("#ff5cad")]
+
+
+## Smallest dE between an operator and a particle colour, or another
+## operator, as the mode's colour vision sees both (owner answer 1:
+## distinguishable from the four particles in every colour vision).
+const MIN_OP_DELTA_E: float = 15.0
+## How far a colour-blind mode's operator may move from the page's colour:
+## further than normal vision's 20, only as far as the nearest passing value.
+const MAX_OP_MOVE_COLOR_BLIND: float = 25.0
+
+
+func test_operator_colours_from_the_page() -> void:
+	for mode: StringName in MODES:
+		for op: int in GameTypes.OP_TYPE_COUNT:
+			var game: Color = GameTypes.op_color(op, mode)
+			var page: Color = PAGE_OP_TINTS[op]
+			var name: String = "%s (%s)" % [GameTypes.OP_TYPE_KEYS[op], mode]
+			var near: float = _delta_e(_linear(game), _linear(page))
+			var limit: float = 20.0 if mode == &"off" else MAX_OP_MOVE_COLOR_BLIND
+			assert_true(near <= limit, "%s %s is dE %.1f from the page's %s" % [name, game.to_html(false), near, page.to_html(false)])
+			var gap: float = absf(game.h - page.h) * 360.0
+			gap = minf(gap, 360.0 - gap)
+			assert_true(gap <= 15.0, "%s is %.0f degrees of hue from the page's" % [name, gap])
+			for hc: bool in [false, true]:
+				for bg: StringName in [&"bg.base", &"surface.panel"]:
+					var ratio: float = UiStyle.contrast_ratio(game, UiStyle.color_for(bg, hc, mode))
+					assert_true(ratio >= 4.5, "%s on %s %.2f:1 (hc=%s)" % [name, bg, ratio, hc])
+				var on_board: float = UiStyle.contrast_ratio(game, UiStyle.color_for(&"board.bg", hc, mode))
+				assert_true(on_board >= 3.0, "%s on board.bg %.2f:1 (hc=%s)" % [name, on_board, hc])
+
+
+func test_operators_are_far_from_particles_in_every_vision_mode() -> void:
+	for mode: StringName in MODES:
+		for op: int in GameTypes.OP_TYPE_COUNT:
+			var game: Vector3 = _simulate(GameTypes.op_color(op, mode), mode)
+			var name: String = GameTypes.OP_TYPE_KEYS[op]
+			for type: int in GameTypes.PARTICLE_TYPE_COUNT:
+				var particle: Color = GameTypes.particle_color(type, mode)
+				var apart: float = _delta_e(game, _simulate(particle, mode))
+				assert_true(apart >= MIN_OP_DELTA_E, "%s is only dE %.1f from particle %d %s under %s" % [name, apart, type, particle.to_html(false), mode])
+			for other: int in range(op + 1, GameTypes.OP_TYPE_COUNT):
+				var between: float = _delta_e(game, _simulate(GameTypes.op_color(other, mode), mode))
+				assert_true(between >= MIN_OP_DELTA_E, "%s is only dE %.1f from %s under %s" % [name, between, GameTypes.OP_TYPE_KEYS[other], mode])
+
+
+## The board's and the tray's pill (PillColors, look port T4 review): every
+## fill stop, both sheens and the idle glow of every operator stay dE 15
+## from every particle as each colour vision sees them, so the page's
+## gradient does not undo the recorded operator colours.
+func test_pill_colours_are_far_from_particles_in_every_vision_mode() -> void:
+	const PillColors := preload("res://src/ui/look/pill_colors.gd")
+	for mode: StringName in MODES:
+		for op: int in GameTypes.OP_TYPE_COUNT:
+			var name: String = GameTypes.OP_TYPE_KEYS[op]
+			var colors: Array[Color] = PillColors.stops(op, mode)
+			colors.append_array(PillColors.sheens(op, mode))
+			colors.append(Color(PillColors.idle_glow(op, mode), 1.0))
+			for i: int in colors.size():
+				var seen: Vector3 = _simulate(colors[i], mode)
+				for type: int in GameTypes.PARTICLE_TYPE_COUNT:
+					var particle: Color = GameTypes.particle_color(type, mode)
+					var apart: float = _delta_e(seen, _simulate(particle, mode))
+					assert_true(apart >= MIN_OP_DELTA_E, "%s pill colour %d %s is only dE %.1f from particle %d under %s" % [name, i, colors[i].to_html(false), apart, type, mode])
 
 
 func test_selected_accent_is_not_the_focus_ring() -> void:
@@ -395,7 +504,7 @@ func test_chamfer_property_changes_emit_changed() -> void:
 func _board_colors(mode: StringName) -> Array[Color]:
 	var out: Array[Color] = []
 	for op: int in GameTypes.OP_TYPE_COUNT:
-		out.append(GameTypes.op_color(op))
+		out.append(GameTypes.op_color(op, mode))
 	for type: int in GameTypes.PARTICLE_TYPE_COUNT:
 		out.append(GameTypes.particle_color(type, mode))
 	return out

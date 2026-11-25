@@ -1490,5 +1490,12 @@
 	"New: Prism [/].": "Nieuw: Prism [/].",
 	"New: notes move along a cycle.": "Nieuw: noten schuiven op in een cyclus.",
 	"New: Observers that wait.": "Nieuw: Observers die wachten.",
-	"New: a timer on every wave.": "Nieuw: een timer op elke golf."
+	"New: a timer on every wave.": "Nieuw: een timer op elke golf.",
+	"Graphics": "Beeldkwaliteit",
+	"Full (graphics level)": "Volledig",
+	"Light (graphics level)": "Licht",
+	"Graphics, %s": "Beeldkwaliteit, %s",
+	"Graphics: %s.": "Beeldkwaliteit: %s.",
+	"Light uses simpler light and grain, for slower devices.": "Licht gebruikt eenvoudiger licht en korrel, voor langzamere apparaten.",
+	"Graphics set to Light: the game was running slowly. You can change this in Settings.": "Beeldkwaliteit op Licht gezet: het spel liep traag. Je kunt dit wijzigen in Opties."
 }

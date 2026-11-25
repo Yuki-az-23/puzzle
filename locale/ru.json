@@ -1526,5 +1526,12 @@
 	"New: Prism [/].": "Новое: Prism [/].",
 	"New: notes move along a cycle.": "Новое: ноты сдвигаются по кругу.",
 	"New: Observers that wait.": "Новое: Observers, которые ждут.",
-	"New: a timer on every wave.": "Новое: таймер на каждой волне."
+	"New: a timer on every wave.": "Новое: таймер на каждой волне.",
+	"Graphics": "Графика",
+	"Full (graphics level)": "Полная",
+	"Light (graphics level)": "Облегчённая",
+	"Graphics, %s": "Графика, %s",
+	"Graphics: %s.": "Графика: %s.",
+	"Light uses simpler light and grain, for slower devices.": "Облегчённая графика использует более простой свет и зерно — для медленных устройств.",
+	"Graphics set to Light: the game was running slowly. You can change this in Settings.": "Графика переключена на облегчённую: игра работала медленно. Это можно изменить в настройках."
 }

@@ -5,10 +5,11 @@ extends SceneTree
 ##
 ##   godot --headless --path . --script res://tests/ui/test_atmosphere_smoke.gd
 ##
-## 1. A level without entropy: the backdrop shows the Dark Stage (stage term
-##    on, entropy patterns off, no per-frame work) and the audio mood is
-##    neutral; high contrast draws it flat (no stage, no grain), reduced
-##    motion keeps the stage without grain.
+## 1. A level without entropy: the backdrop shows the landing page's stage
+##    (entropy patterns off; at rest its only per-frame work is the grain's
+##    14 steps a second at Full) and the audio mood is neutral; high
+##    contrast draws it flat (no stage, no grain), reduced motion keeps the
+##    stage with its grain shown and still.
 ## 2. The first level with entropy, normal motion: the backdrop is the board's
 ##    first child, takes no input, and its mood target rises monotonically as
 ##    chaos sweeps 0 -> 100 and falls monotonically on the way back; the shown
@@ -261,20 +262,20 @@ func _test_plain_level(n: int) -> void:
 	if backdrop != null:
 		_check(backdrop.visible and backdrop.stage_shown() and not backdrop.is_active(),
 			"a level without entropy shows the stage, without the entropy patterns")
-		_check(not backdrop.is_processing(), "the stage alone does no per-frame work")
-		_check(_flag(backdrop, &"stage_on") and not _flag(backdrop, &"entropy_on"), "the shader draws the stage term only")
-		_check(_flag(backdrop, &"grain_on"), "with its still grain")
+		_check(backdrop.is_processing() == backdrop.grain_steps(), "at rest the stage only steps its grain (14 a second, at Full)")
+		_check(not _flag(backdrop, &"entropy_on"), "the shader draws the stage without the entropy patterns")
+		_check(backdrop.grain_shown(), "with its grain")
 		_set_setting("high_contrast_mode", &"high_contrast", true)
 		await _frames(2)
 		_check(backdrop.visible and not backdrop.stage_shown(), "high contrast: no stage, the backdrop still draws")
-		_check(not _flag(backdrop, &"stage_on") and not _flag(backdrop, &"grain_on"), "high contrast: flat bg.base, no grain")
+		_check(not backdrop.grain_shown(), "high contrast: no grain, the stage eases to flat bg.base")
 		_set_setting("high_contrast_mode", &"high_contrast", false)
 		_set_setting("reduced_motion", &"reduced_motion", true)
 		await _frames(2)
-		_check(backdrop.stage_shown() and not _flag(backdrop, &"grain_on"), "reduced motion: the stage stays, without grain")
+		_check(backdrop.stage_shown() and backdrop.grain_shown() and not backdrop.grain_steps(), "reduced motion: the stage stays, its grain shown and still")
 		_set_setting("reduced_motion", &"reduced_motion", false)
 		await _frames(2)
-		_check(backdrop.stage_shown() and _flag(backdrop, &"grain_on"), "both settings off: the stage and its grain are back")
+		_check(backdrop.stage_shown() and backdrop.grain_shown(), "both settings off: the stage and its grain are back")
 	await _frames(5)
 	_check(is_zero_approx(float(_audio.call("get_mood_target"))), "the audio mood is neutral")
 	_check_no_errors("on a level without entropy")

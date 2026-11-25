@@ -198,8 +198,29 @@ const PARTICLE_STATE_ABBREVIATIONS: Array[String] = ["Dr", "Ex", "De", "Re", "Fr
 const OP_TYPE_KEYS: Array[String] = ["adder", "subtractor", "multiplier", "divider"]
 ## ASCII symbols, also used in combo sequences and traces.
 const OP_SYMBOLS: Array[String] = ["+", "-", "*", "/"]
+## The operators' flat identifying colours (Kin, Tide, Echo, Prism), read
+## everywhere through op_color(): board, tray, tutorial, HUD, result screen,
+## title. Spec 15.31 and the look port design section 10, answer 1: the landing
+## page's aura colours (`tintOf`: #ff7838, #0fdb9e, #6b78ff, #ff5cad), each
+## moved to the nearest value in its hue family that passes test_ui_style
+## (contrast, distance from the chrome accents in every colour vision). The
+## aura shaders keep the page's own light colours; only these are moved.
+## Like the particles, each colour-blind mode has its own set (op_color()'s
+## `color_blind_mode`): in that colour vision each operator stays at least
+## dE 15 from every particle colour of the mode and from every other operator.
+## A value differs from OP_COLORS only where that rule fails: deuteranopia
+## Kin and Echo, protanopia Kin and Echo, tritanopia Tide.
 const OP_COLORS: Array[Color] = [
-	Color("#f59e0b"), Color("#06b6d4"), Color("#ec4899"), Color("#10b981"),
+	Color("#ff901f"), Color("#13c788"), Color("#5a76fe"), Color("#f64ca0"),
+]
+const OP_COLORS_DEUTERANOPIA: Array[Color] = [
+	Color("#ffa24e"), Color("#13c788"), Color("#998afc"), Color("#f64ca0"),
+]
+const OP_COLORS_PROTANOPIA: Array[Color] = [
+	Color("#ff7851"), Color("#13c788"), Color("#9f99ff"), Color("#f64ca0"),
+]
+const OP_COLORS_TRITANOPIA: Array[Color] = [
+	Color("#ff901f"), Color("#21e4a5"), Color("#5a76fe"), Color("#f64ca0"),
 ]
 
 const COLOR_BACKGROUND: Color = Color("#0a0a1a")
@@ -491,9 +512,19 @@ static func op_symbol(op_type: int) -> String:
 	return OP_SYMBOLS[op_type]
 
 
-## OpType -> tile colour (spec 8.1).
-static func op_color(op_type: int) -> Color:
-	return OP_COLORS[clampi(op_type, 0, OP_TYPE_COUNT - 1)]
+## OpType -> tile colour (spec 8.1, 15.31) for a colour-blind mode
+## (SettingsManager.color_blind_mode; &"off" is normal colour vision). The
+## view asks ThemePalette.operator_color(), which passes the player's mode.
+static func op_color(op_type: int, color_blind_mode: StringName = &"off") -> Color:
+	var index: int = clampi(op_type, 0, OP_TYPE_COUNT - 1)
+	match color_blind_mode:
+		&"deuteranopia":
+			return OP_COLORS_DEUTERANOPIA[index]
+		&"protanopia":
+			return OP_COLORS_PROTANOPIA[index]
+		&"tritanopia":
+			return OP_COLORS_TRITANOPIA[index]
+	return OP_COLORS[index]
 
 
 ## True for a valid OpType value.

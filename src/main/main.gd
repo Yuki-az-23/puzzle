@@ -101,6 +101,7 @@ const SrAnnouncer := preload("res://src/ui/sr_announcer.gd")
 const AriaSupport := preload("res://src/ui/aria_support.gd")
 const Haptics := preload("res://src/systems/haptics.gd")
 const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
+const GraphicsGuard := preload("res://src/main/graphics_guard.gd")
 const InputMode := preload("res://src/ui/input_mode.gd")
 const KeyHints := preload("res://src/ui/key_hints.gd")
 const I18n := preload("res://src/systems/i18n.gd")
@@ -369,6 +370,9 @@ func _build() -> void:
 	# Play data for the test server (spec 15.21): web only, and only when the
 	# player said yes; child "PlayTelemetry".
 	add_child(PlayTelemetry.new())
+	# The one automatic switch to Light graphics after sustained slow frames
+	# (look port design section 5); child "GraphicsGuard".
+	add_child(GraphicsGuard.new())
 
 	if OS.is_debug_build() and ResourceLoader.exists(DEBUG_OVERLAY_PATH):
 		var packed: PackedScene = load(DEBUG_OVERLAY_PATH) as PackedScene

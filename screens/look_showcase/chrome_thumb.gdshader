@@ -9,7 +9,7 @@
 shader_type canvas_item;
 render_mode blend_premul_alpha, unshaded;
 
-#include "css_lib.gdshaderinc"
+#include "res://src/ui/look/css_lib.gdshaderinc"
 
 uniform float u_r = 9.;
 uniform float u_pad = 14.;

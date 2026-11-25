@@ -30,6 +30,10 @@ uniform vec4 u_calm[2];
 instance uniform float act = 0.;
 // how far the floor line is under the pill centre, in pill units
 instance uniform float floor_dep = 100.;
+// the world's down in this quad's p (y up): (0, -1) for an upright quad;
+// a quad turned with its pill (the game's board) gives its own, so the
+// floor fade stays under the board whichever way the pill faces
+instance uniform vec2 down_dir = vec2(0., -1.);
 
 void fragment(){
   vec2 p = (UV - .5)*2.*u_half;
@@ -48,7 +52,7 @@ void fragment(){
         calm *= mix(.05, 1., smoothstep(.8, 2.2, length(ce*vec2(.8,1.))));
       }
     }
-    float dep = -p.y - floor_dep;
+    float dep = dot(p, down_dir) - floor_dep;
     vec3 au = AURA(p, u_a, u_time);
     vec3 glow = au*act*calm*(1.-smoothstep(-.9, .02, dep));
     // index.html 1001-1003, for this pixel of the screen

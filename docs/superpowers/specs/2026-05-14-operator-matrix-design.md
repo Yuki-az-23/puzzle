@@ -228,10 +228,10 @@ All operators available, hardest puzzles.
 |---------|-------|-----|
 | Background | Deep dark | #0a0a1a |
 | Grid lines | Dim blue | #1a1a3a |
-| Adder `[+]` | Warm amber | #f59e0b |
-| Subtractor `[-]` | Cool cyan | #06b6d4 |
-| Multiplier `[*]` | Hot pink | #ec4899 |
-| Divider `[/]` | Emerald | #10b981 |
+| Adder `[+]` | Warm amber | #f59e0b. Since 15.31: orange #ff901f. |
+| Subtractor `[-]` | Cool cyan | #06b6d4. Since 15.31: green-teal #13c788. |
+| Multiplier `[*]` | Hot pink | #ec4899. Since 15.31: blue #5a76fe. |
+| Divider `[/]` | Emerald | #10b981. Since 15.31: pink #f64ca0. |
 | Particles (Red type) | Coral | #ef4444 |
 | Particles (Blue type) | Sky | #3b82f6 |
 | Particles (Green type) | Lime | #22c55e |
@@ -1055,3 +1055,12 @@ An addition (2026-11-24; owner-approved design, plan `docs/superpowers/plans/202
 - **Words.** Gentle, never blame: no "failed", "wrong", "mistake" or "should" in any of these texts. Every text is in all seven languages.
 - **Play data (15.21, 15.28).** No new event, no server change, no consent text change. `tut_open`'s `again` now means "opened by the player, or opened before in this visit": with tutorials closed the first opening of a visit is usually the player's, and `ActionLog.has_player_action()` must count it, so a level left right after reading the tutorial is still sent as `incomplete` at Detailed. The automatic openings (first visit, after two tries, a resume) keep `again` false. The wire shape (`again: boolean`) is unchanged and the server reads no meaning from it.
 - **Tests.** `tests/unit/test_tutorial_policy.gd` (every branch), `test_save_manager` (fails, seen and popped saved, reloaded and reset; an older save), `test_level_data::test_cue_parses_and_warns`, `test_level_progression_format::test_cue_levels`, `test_key_bindings` (T is the default and free), `test_action_log`; on the real board `test_board_smoke` (`_test_start_policy`, `_test_tutorial_pill`, the tutorials opened with the key), `test_hud_layout_smoke` (the pill in every layout, `_test_crowded_pill`), `test_wave_timing_smoke` (`_test_cue_holds_nothing`), `test_touch_hints_smoke` (`_test_cue`: no key on a touch phone), `test_rotation_smoke` (`_test_cue_flip`, `_test_tutorial_step`), `test_full_game`; `screens/shots.gd` (`board_cue`, `board_tutorial_pill`) and `i18n_pseudo.gd` (`game_level_NN_cue`, `game_level_NN_tutorial_pill`).
+
+### 15.31 Look port
+
+An addition (2026-11-24). The landing page's look, proven in the separate showcase scene (`screens/look_showcase/`), moves onto the game's board and its pieces. The whole design, with the owner's answers and the controller's calls (its section 10), is `2026-11-20-landing-look-port-design.md`; the build is `docs/superpowers/plans/2026-11-24-look-port.md`. It overrides 8.1 and the look spec's (`2026-11-20-game-look-design.md`) decision 2 for the operator colours, and that spec's no-red rule for the one refused-move signal.
+
+- **Operator colours.** The page's set everywhere (board, tray, tutorial, HUD, result screen, title), each moved to the nearest value in its hue family that passes `test_ui_style`: Kin `#ff901f`, Tide `#13c788`, Echo `#5a76fe`, Prism `#f64ca0` (`GameTypes.OP_COLORS`; the page's are `#ff7838`, `#0fdb9e`, `#6b78ff`, `#ff5cad`). In colour-blind modes each colour-blind mode has its own set, like the particles (`OP_COLORS_DEUTERANOPIA` / `_PROTANOPIA` / `_TRITANOPIA`, `op_color(op, mode)`): deuteranopia Kin `#ffa24e`, Echo `#998afc`; protanopia Kin `#ff7851`, Echo `#9f99ff`; tritanopia Tide `#21e4a5`; the others as in normal vision. Each of those is the nearest value within 15° of hue of the page's colour that keeps it ΔE 15 from every particle colour of that mode, as that colour vision sees both (the normal-vision set put Echo at ΔE 6.3 from the Frequency particle under deuteranopia and protanopia, Kin at 3.1 / 6.4 from Amplitude, Tide at 8.8 from Frequency under tritanopia). The aura shaders keep the page's own light colours. `test_operator_colours_from_the_page` holds each within 15° of hue of the page's and ΔE 20 of it in normal vision (25 in a colour-blind mode), 4.5:1 as text on `bg.base` and `surface.panel` and 3:1 on `board.bg`, in both contrast modes; `test_operators_are_far_from_particles_in_every_vision_mode` holds each ΔE 15 from every particle and every other operator in every colour vision.
+- **Graphics.** A player setting, Full (the default on every device) or Light, with a one-time switch to Light after sustained slow frames at Full, said in the status line and to screen readers; it never switches back by itself.
+- **Refused move.** The rose-red edge `#ff4d6a` on the refused cell's own rounded square, eased through `StageLight`, never a dot, no shake; reduced motion keeps a still edge for 1.3 s, high contrast a wider edge with a white inner line.
+- **Reduced motion.** The grain stays visible but still. A rotated operator's aura turns with its pill.

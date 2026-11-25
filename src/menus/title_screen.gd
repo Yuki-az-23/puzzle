@@ -1013,7 +1013,7 @@ func _apply_settings() -> void:
 	Shell.style_tree(self)
 	var hc: bool = Shell.is_high_contrast()
 	for op_type: int in _tiles.size():
-		var tint: Color = GameTypes.op_color(op_type)
+		var tint: Color = GameTypes.op_color(op_type, Shell.color_blind_mode())
 		var fill: Color = UiStyle.color(&"surface.panel") if hc else UiStyle.color(&"surface.cell").lerp(tint, 0.10)
 		var edge: Color = UiStyle.color(&"line.control") if hc else tint
 		var socket: ChamferStyleBox = UiStyle.box(fill, edge, UiStyle.BORDER_CONTROL, UiStyle.CUT_M, float(UiStyle.SPACE_2), 0.0)

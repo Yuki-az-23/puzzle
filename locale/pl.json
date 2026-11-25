@@ -1520,5 +1520,12 @@
 	"New: Prism [/].": "Nowość: Prism [/].",
 	"New: notes move along a cycle.": "Nowość: nuty przesuwają się w cyklu.",
 	"New: Observers that wait.": "Nowość: Observers, które czekają.",
-	"New: a timer on every wave.": "Nowość: licznik czasu przy każdej fali."
+	"New: a timer on every wave.": "Nowość: licznik czasu przy każdej fali.",
+	"Graphics": "Grafika",
+	"Full (graphics level)": "Pełna",
+	"Light (graphics level)": "Lekka",
+	"Graphics, %s": "Grafika, %s",
+	"Graphics: %s.": "Grafika: %s.",
+	"Light uses simpler light and grain, for slower devices.": "Lekka grafika używa prostszego światła i ziarna, dla wolniejszych urządzeń.",
+	"Graphics set to Light: the game was running slowly. You can change this in Settings.": "Grafika ustawiona na lekką: gra działała wolno. Możesz to zmienić w Ustawieniach."
 }

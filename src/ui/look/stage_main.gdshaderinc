@@ -21,6 +21,16 @@
 //     and the showcase's default.
 //   - uFace / uBands (the page's face) are kept as u_face / u_bands; z <= 1
 //     switches the term off, as on the page.
+//   - u_turn[i] > .5: that pill lies on its side (an operator facing left or
+//     right on the game's board; the page's pills always stand). Then u_pill
+//     still holds (centre, short half, long half): the pill's own frame turns
+//     with it (tint, aura), and its floor reflection is the lying pill's,
+//     hanging from the floor by its real (short) extent. 0 is the page.
+//   - The body is the function stage_main(fc) (fc: window pixels, y up),
+//     so a shader can add its own terms after it: define STAGE_OWN_FRAGMENT
+//     before the include and write fragment() yourself (the game's board
+//     stage, src/ui/look/board_stage.gdshader). Without it the fragment is
+//     the page's, as before.
 
 uniform vec2 u_res = vec2(1280., 720.);
 uniform float u_time = 7.3;
@@ -29,6 +39,7 @@ uniform vec4 u_pill[8];
 uniform float u_act[8];
 uniform float u_refw[8];
 uniform int u_kind[8];
+uniform float u_turn[8];
 uniform vec4 u_calm[2];
 uniform float u_floor = 0.;
 uniform vec4 u_face = vec4(0.);
@@ -37,8 +48,7 @@ uniform float u_wash = 1.;
 uniform float u_reflect = 1.;
 uniform vec4 u_violet = vec4(0.);
 
-void fragment(){
-  vec2 fc = vec2(FRAGCOORD.x, u_res.y - FRAGCOORD.y);
+vec3 stage_main(vec2 fc){
   vec2 uv = fc/u_res;
   vec3 col = vec3(.010,.010,.014);
   vec3 glow = vec3(0.);
@@ -56,7 +66,10 @@ void fragment(){
     vec4 pl = u_pill[i];
     if(pl.w < 1.) continue;
     float act = u_act[i];
-    vec2 p = (fc - pl.xy)/pl.w;
+    // ps: screen frame (y up); p: the pill's own frame (y along it)
+    vec2 ps = (fc - pl.xy)/pl.w;
+    bool turned = u_turn[i] > .5;
+    vec2 p = turned ? ps.yx : ps;
     float a = pl.z/pl.w;
     vec3 tint = tintOf(u_kind[i], p);
     float dep = (u_floor - fc.y)/pl.w;
@@ -78,12 +91,13 @@ void fragment(){
       float w = u_refw[i];
       float below = smoothstep(0., .30, dep);
       float dpos = max(dep, 0.);
-      float sd = sdPill(vec2(p.x, dep-1.), a);
+      // the mirrored pill hangs from the floor by its own vertical extent
+      float sd = turned ? sdPill(vec2(dep-a, ps.x), a) : sdPill(vec2(ps.x, dep-1.), a);
       float b = .16 + .36*dpos;
       float cover = 1.-smoothstep(-b, b, sd);
       vec3 r = tint*(.05 + .62*act)*cover*exp(-dpos*1.15)*below*w;
-      r += tint*act*w*.20*exp(-length(vec2(p.x*.5, dep*1.2))*1.5)*below;
-      r += tint*act*.09*exp(-dep*dep*9.)*exp(-abs(p.x)*.28)*calm;
+      r += tint*act*w*.20*exp(-length(vec2(ps.x*.5, dep*1.2))*1.5)*below;
+      r += tint*act*.09*exp(-dep*dep*9.)*exp(-abs(ps.x)*.28)*calm;
       flo += r*u_reflect;
     }
   }
@@ -107,5 +121,11 @@ void fragment(){
   vec2 gp = fc + u_grain*vec2(37.,17.);
   float g = hash21(gp) + hash21(gp.yx*1.31 + 19.7) - 1.;
   col += g*(.026 + .045*dot(col, vec3(.3,.5,.2)));
-  COLOR = vec4(max(col, 0.), 1.);
+  return max(col, 0.);
 }
+
+#ifndef STAGE_OWN_FRAGMENT
+void fragment(){
+  COLOR = vec4(stage_main(vec2(FRAGCOORD.x, u_res.y - FRAGCOORD.y)), 1.);
+}
+#endif

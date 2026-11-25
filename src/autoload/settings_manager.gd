@@ -32,6 +32,17 @@ extends Node
 ## section "accessibility" too. It is its own setting: reduced motion does
 ## not change it.
 ##
+## graphics (look port design section 5): how much of the landing page's look
+## the board draws, one of LookLevel.GRAPHICS_LEVELS: &"full" (the default on
+## every device) or &"light" (simpler light and grain, for slower devices).
+## Stored in section "accessibility". set_graphics(level, by_player): the
+## player's choice in Settings, or (by_player false) the one automatic switch
+## to Light of src/main/graphics_guard.gd after sustained slow frames; that
+## one is stored too, so Settings shows what is drawn. Reduced motion and
+## high contrast win over it (LookLevel.effective()).
+## graphics_chosen_full_this_launch (never saved) is set when the player
+## picks Full: the guard then never switches again in this launch.
+##
 ## Play data (spec 15.21), section "play_data", written only once one of its
 ## values exists:
 ##   share_play_data  what the web version sends to the test server, one of
@@ -93,6 +104,7 @@ signal key_bindings_changed(action: StringName)
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const WaveClock := preload("res://src/systems/wave_clock.gd")
 const HapticsPlan := preload("res://src/systems/haptics_plan.gd")
+const LookLevel := preload("res://src/ui/look/look_level.gd")
 const LegacyUserData := preload("res://src/systems/legacy_user_data.gd")
 const PlayReport := preload("res://src/systems/play_report.gd")
 const I18n := preload("res://src/systems/i18n.gd")
@@ -116,6 +128,7 @@ const SETTING_COLOR_BLIND_MODE: StringName = &"color_blind_mode"
 const SETTING_SR_ANNOUNCEMENTS: StringName = &"sr_announcements"
 const SETTING_AUTO_PULSE_TIMER: StringName = &"auto_pulse_timer"
 const SETTING_HAPTICS: StringName = &"haptics"
+const SETTING_GRAPHICS: StringName = &"graphics"
 const SETTING_LANGUAGE: StringName = &"language"
 const SETTING_SHARE_PLAY_DATA: StringName = &"share_play_data"
 const SETTING_PLAY_DATA_ASKED: StringName = &"play_data_asked"
@@ -142,6 +155,10 @@ var sr_announcements: bool = true
 var auto_pulse_timer: StringName = WaveClock.TIMER_STANDARD
 ## Vibration strength (see the header); a HapticsPlan.LEVELS value.
 var haptics: StringName = HapticsPlan.LEVEL_DEFAULT
+## Graphics level (see the header); a LookLevel.GRAPHICS_LEVELS value.
+var graphics: StringName = LookLevel.GRAPHICS_DEFAULT
+## The player picked Full in this launch (see the header). Never saved.
+var graphics_chosen_full_this_launch: bool = false
 ## The game's language (see the header); an I18n.LANGUAGES value.
 var language: StringName = I18n.ENGLISH
 
@@ -255,6 +272,20 @@ func set_haptics(level: StringName) -> void:
 	_commit(SETTING_HAPTICS, level, changed)
 
 
+## One of LookLevel.GRAPHICS_LEVELS; anything else is refused with a warning.
+## `by_player` false is the automatic switch (see the header): it does not
+## count as the player's choice of Full.
+func set_graphics(level: StringName, by_player: bool = true) -> void:
+	if level not in LookLevel.GRAPHICS_LEVELS:
+		push_warning("SettingsManager: unknown graphics level '%s'" % level)
+		return
+	if by_player and level == LookLevel.FULL:
+		graphics_chosen_full_this_launch = true
+	var changed: bool = graphics != level
+	graphics = level
+	_commit(SETTING_GRAPHICS, level, changed)
+
+
 ## One of I18n.LANGUAGES; anything else is refused with a warning. Applies
 ## the language (I18n.apply()) before listeners hear of it.
 func set_language(code: StringName) -> void:
@@ -364,6 +395,7 @@ func load_from_disk() -> void:
 	sr_announcements = true
 	auto_pulse_timer = WaveClock.TIMER_STANDARD
 	haptics = HapticsPlan.LEVEL_DEFAULT
+	graphics = LookLevel.GRAPHICS_DEFAULT
 	language = I18n.ENGLISH
 	share_play_data = PlayReport.DETAIL_OFF
 	play_data_asked = false
@@ -431,6 +463,7 @@ func _save_settings() -> void:
 		SETTING_SR_ANNOUNCEMENTS: sr_announcements,
 		SETTING_AUTO_PULSE_TIMER: String(auto_pulse_timer),
 		SETTING_HAPTICS: String(haptics),
+		SETTING_GRAPHICS: String(graphics),
 		SETTING_LANGUAGE: String(language),
 	}
 	var config := ConfigFile.new()
@@ -515,6 +548,15 @@ func _load_settings() -> void:
 			_overrides[SETTING_HAPTICS] = true
 		else:
 			push_warning("SettingsManager: ignoring unknown vibration level '%s'" % level)
+
+	value = _read(config, SETTING_GRAPHICS, [TYPE_STRING, TYPE_STRING_NAME])
+	if value != null:
+		var look := StringName(value)
+		if look in LookLevel.GRAPHICS_LEVELS:
+			graphics = look
+			_overrides[SETTING_GRAPHICS] = true
+		else:
+			push_warning("SettingsManager: ignoring unknown graphics level '%s'" % look)
 
 	value = _read(config, SETTING_LANGUAGE, [TYPE_STRING, TYPE_STRING_NAME])
 	if value != null:

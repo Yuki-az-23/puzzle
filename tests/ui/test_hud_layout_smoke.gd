@@ -140,6 +140,7 @@ const I18n := preload("res://src/systems/i18n.gd")
 const KeyHints := preload("res://src/ui/key_hints.gd")
 const Hud := preload("res://src/ui/hud.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
+const EntropyBackdrop := preload("res://src/ui/entropy_backdrop.gd")
 
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
 const SCRATCH_SAVE: String = "user://test_hud_layout_save.cfg"
@@ -1411,7 +1412,8 @@ func _check_portrait_mistakes(board: Control, label: String, cell: float) -> voi
 
 
 ## Level `n` upright at 360x560 and font scale 2.0: the one place where the
-## board screen may scroll as a page (spec 15.25).
+## board screen may scroll as a page (spec 15.25). The stage gets the
+## operators' boxes again only when the page has moved (look port T3).
 func _test_portrait_large_font(n: int) -> void:
 	var frame: Vector2 = Vector2(360.0, 560.0)
 	var label: String = "level %d portrait 360x560 font 2.0" % n
@@ -1440,12 +1442,27 @@ func _test_portrait_large_font(n: int) -> void:
 		_check(part != null and part.is_visible_in_tree() and reach.grow(0.5).encloses(rect) and (nested == null or nested == page),
 			"%s: %s is reachable %s, in no scroll of its own (%s)" % [label, node_name, str(rect), nested.name if nested != null else "-"])
 	if page != null:
+		# Look port T3 review: the stage gets the pills' boxes only when the
+		# page has moved, not on every frame the page exists.
+		var backdrop: EntropyBackdrop = board.get_node_or_null("EntropyBackdrop") as EntropyBackdrop
+		if backdrop != null:
+			await _frames(3)
+			var sets: int = backdrop.pill_set_count()
+			await _frames(10)
+			_check(backdrop.pill_set_count() == sets, "%s: no pill boxes sent while the page stands still (%d -> %d)" % [label, sets, backdrop.pill_set_count()])
+	if page != null:
 		var pulse: Control = hud.get("pulse_button") as Control
 		pulse.grab_focus()
 		await _frames(3)
 		var rect: Rect2 = pulse.get_global_rect()
 		_check(rect.position.y >= -0.5 and rect.end.y <= frame.y + 0.5,
 			"%s: focus on Pulse scrolls it into view (%s)" % [label, str(rect)])
+		var stage: EntropyBackdrop = board.get_node_or_null("EntropyBackdrop") as EntropyBackdrop
+		if stage != null:
+			var sent: int = stage.pill_set_count()
+			page.scroll_vertical = 0 if page.scroll_vertical > 0 else 40
+			await _frames(3)
+			_check(stage.pill_set_count() > sent, "%s: a scroll of the page sends the pill boxes again" % label)
 		# Back to font scale 1.0 on the same board: the page goes away. Moving
 		# the HUD out of it lays the board out again (a second _update_page()
 		# inside the first), which must not find the page half removed.
