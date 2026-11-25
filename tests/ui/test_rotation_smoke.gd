@@ -31,7 +31,8 @@ extends SceneTree
 ##     release is a tap (one wave back, as for any player), then the board
 ##     flips;
 ##   - the result screen with "What went wrong" open, Settings on its fourth
-##     tab (Screen reader), level 1's tutorial at step 3, the title with the
+##     tab (Screen reader), level 1's tutorial at step 3, level 7's cue
+##     (spec 15.30), the title with the
 ##     play data question open: each comes back with that tab, step or
 ##     question, both ways; so do the age card, the choices card waiting at
 ##     its age question (age_for) and the terms card (spec 15.28, 4.4), with
@@ -264,6 +265,7 @@ func _run() -> void:
 	await _test_result_tab()
 	await _test_settings_tab()
 	await _test_tutorial_step()
+	await _test_cue_flip()
 	await _test_consent()
 
 	_section("teardown")
@@ -634,8 +636,28 @@ func _test_settings_tab() -> void:
 		screen = now
 
 
+## Spec 15.30: a flip while level 7's cue is on the status line keeps it.
+func _test_cue_flip() -> void:
+	_section("level 7's cue across a flip")
+	await _navigate(&"game", {"level_number": 7})
+	var board: Control = _screen()
+	if not _check(_screen_id() == &"game" and board != null and bool(board.call(&"is_cue_shown")), "level 7 shows its cue"):
+		return
+	_hold_time(board)
+	for form: String in ["portrait", "landscape"]:
+		var went: String = await _flip()
+		var now: Control = _screen()
+		if not _check(went == form and _screen_id() == &"game" and now != board, "-> %s: the board was reopened" % form):
+			return
+		_hold_time(now)
+		_check(bool(now.call(&"is_cue_shown")), "-> %s: the cue is still on the status line" % form)
+		board = now
+
+
 func _test_tutorial_step() -> void:
 	_section("level 1's tutorial at step 3")
+	# Spec 15.30: level 1 opens its tutorial on the first visit only.
+	_save.call(&"reset_tutorials")
 	await _navigate(&"game", {"level_number": 1})
 	var board: Control = _screen()
 	if not _check(_screen_id() == &"game" and board != null and bool(board.call(&"is_tutorial_open")), "level 1 opens its tutorial"):

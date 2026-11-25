@@ -1032,6 +1032,7 @@
 	"Hide the hint": "Скрыть подсказку",
 	"Hides the hint. It does not cost anything.": "Скрывает подсказку. Это ничего не стоит.",
 	"Tutorial": "Обучение",
+	"Shows how this level works, step by step.": "Показывает шаг за шагом, как устроен этот уровень.",
 	"Hides the hint. It does not cost anything. Shortcut: %s.": "Скрывает подсказку. Это ничего не стоит. Клавиша: %s.",
 	"Starts this level again from the first wave. Shortcut: %s.": "Запускает этот уровень заново с первой волны. Клавиша: %s.",
 	"%s. World: %s.": "%s. Мир: %s.",
@@ -1511,5 +1512,19 @@
 		"Волна %d из %d завершена. Собрано: %d, потеряно: %d. Минус %d очков."
 	],
 	"This pulse would destroy %d density here: a particle holds at most %d.": "Этот импульс уничтожит здесь %d плотности: частица вмещает не больше %d.",
-	"It needs %d more density, and merges over %d destroyed %d density of a type it accepts: keep those stacks apart, so they do not merge into more than %d.": "Ему нужно ещё %d плотности, а слияния сверх %d уничтожили %d плотности подходящего типа: разведите эти стопки, чтобы они не сливались больше чем в %d."
+	"It needs %d more density, and merges over %d destroyed %d density of a type it accepts: keep those stacks apart, so they do not merge into more than %d.": "Ему нужно ещё %d плотности, а слияния сверх %d уничтожили %d плотности подходящего типа: разведите эти стопки, чтобы они не сливались больше чем в %d.",
+	"Here is how this level works.": "Вот как устроен этот уровень.",
+	"The tutorial opens while you plan a wave.": "Обучение открывается, пока вы планируете волну.",
+	"You can open the tutorial on your next try.": "Обучение можно открыть при следующей попытке.",
+	"This level has no tutorial.": "У этого уровня нет обучения.",
+	"%s Press %s for the tutorial.": "%s Нажмите %s, чтобы открыть обучение.",
+	"%s The Tutorial button shows how it works.": "%s Кнопка «Обучение» покажет, как это работает.",
+	"Open tutorial": "Открыть обучение",
+	"New: Tide [-].": "Новое: Tide [-].",
+	"New: the gauge, Basis and Overlord.": "Новое: шкала, Basis и Overlord.",
+	"New: Echo [*].": "Новое: Echo [*].",
+	"New: Prism [/].": "Новое: Prism [/].",
+	"New: notes move along a cycle.": "Новое: ноты сдвигаются по кругу.",
+	"New: Observers that wait.": "Новое: Observers, которые ждут.",
+	"New: a timer on every wave.": "Новое: таймер на каждой волне."
 }

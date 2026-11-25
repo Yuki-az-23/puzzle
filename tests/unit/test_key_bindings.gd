@@ -40,13 +40,15 @@ func test_action_list() -> void:
 		&"ui_up", &"ui_down", &"ui_left", &"ui_right", &"ui_accept", &"ui_cancel",
 		&"select_op_1", &"select_op_2", &"select_op_3", &"select_op_4",
 		&"rotate_operator", &"remove_operator", &"start_pulse", &"show_hint", &"restart_level",
-		&"rewind_wave",
+		&"rewind_wave", &"open_tutorial",
 	])
 	for action: StringName in ids:
 		assert_true(KeyBindings.has_action(action), str(action))
 		assert_false(KeyBindings.action_name(action).is_empty(), "%s has a name" % action)
 	assert_eq(KeyBindings.action_name(KeyBindings.ROTATE), "Rotate operator")
 	assert_eq(KeyBindings.action_name(KeyBindings.MOVE_UP), "Move up")
+	assert_eq(KeyBindings.action_name(KeyBindings.TUTORIAL), "Open tutorial")
+	assert_eq(KeyBindings.default_keys(KeyBindings.TUTORIAL), [KEY_T] as Array[Key], "spec 15.30: T opens the tutorial")
 	assert_false(KeyBindings.has_action(&"no_such_action"))
 	assert_eq(KeyBindings.action_name(&"no_such_action"), "")
 
@@ -393,7 +395,7 @@ func test_add_key() -> void:
 	assert_eq(result.message, "Q is already a key for Rotate operator.")
 
 	assert_true(bindings.add_key(KeyBindings.ROTATE, KEY_E).ok)
-	result = bindings.add_key(KeyBindings.ROTATE, KEY_T)
+	result = bindings.add_key(KeyBindings.ROTATE, KEY_O)
 	assert_false(result.ok)
 	assert_eq(result.code, KeyBindings.CODE_FULL)
 	assert_eq(bindings.custom_keys(KeyBindings.ROTATE), [KEY_R, KEY_Q, KEY_E])

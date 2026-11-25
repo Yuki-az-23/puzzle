@@ -1026,6 +1026,7 @@
 	"Hide the hint": "Ukryj podpowiedź",
 	"Hides the hint. It does not cost anything.": "Ukrywa podpowiedź. Nic to nie kosztuje.",
 	"Tutorial": "Samouczek",
+	"Shows how this level works, step by step.": "Pokazuje krok po kroku, jak działa ten poziom.",
 	"Hides the hint. It does not cost anything. Shortcut: %s.": "Ukrywa podpowiedź. Nic to nie kosztuje. Skrót: %s.",
 	"Starts this level again from the first wave. Shortcut: %s.": "Zaczyna ten poziom od nowa, od pierwszej fali. Skrót: %s.",
 	"%s. World: %s.": "%s. Świat: %s.",
@@ -1505,5 +1506,19 @@
 		"Fala %d z %d skończona. Zebrano %d, zgubiono %d. Minus %d punktów."
 	],
 	"This pulse would destroy %d density here: a particle holds at most %d.": "Ten impuls zniszczy tu %d gęstości: cząstka mieści najwyżej %d.",
-	"It needs %d more density, and merges over %d destroyed %d density of a type it accepts: keep those stacks apart, so they do not merge into more than %d.": "Potrzebuje jeszcze %d gęstości, a scalenia ponad %d zniszczyły %d gęstości przyjmowanego typu: rozdziel te stosy, żeby nie scalały się w więcej niż %d."
+	"It needs %d more density, and merges over %d destroyed %d density of a type it accepts: keep those stacks apart, so they do not merge into more than %d.": "Potrzebuje jeszcze %d gęstości, a scalenia ponad %d zniszczyły %d gęstości przyjmowanego typu: rozdziel te stosy, żeby nie scalały się w więcej niż %d.",
+	"Here is how this level works.": "Tak działa ten poziom.",
+	"The tutorial opens while you plan a wave.": "Samouczek otwiera się, gdy planujesz falę.",
+	"You can open the tutorial on your next try.": "Samouczek możesz otworzyć przy następnej próbie.",
+	"This level has no tutorial.": "Ten poziom nie ma samouczka.",
+	"%s Press %s for the tutorial.": "%s Naciśnij %s, aby otworzyć samouczek.",
+	"%s The Tutorial button shows how it works.": "%s Przycisk Samouczek pokazuje, jak to działa.",
+	"Open tutorial": "Otwórz samouczek",
+	"New: Tide [-].": "Nowość: Tide [-].",
+	"New: the gauge, Basis and Overlord.": "Nowość: wskaźnik, Basis i Overlord.",
+	"New: Echo [*].": "Nowość: Echo [*].",
+	"New: Prism [/].": "Nowość: Prism [/].",
+	"New: notes move along a cycle.": "Nowość: nuty przesuwają się w cyklu.",
+	"New: Observers that wait.": "Nowość: Observers, które czekają.",
+	"New: a timer on every wave.": "Nowość: licznik czasu przy każdej fali."
 }

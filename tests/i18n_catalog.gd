@@ -28,7 +28,7 @@ extends RefCounted
 const SOURCE_ROOT: String = "res://src"
 const SKIPPED_DIRS: Array[String] = ["res://src/debug"]
 const LEVEL_ROOT: String = "res://src/levels/data"
-const LEVEL_TEXT_KEYS: Array[String] = ["name", "intro", "hint"]
+const LEVEL_TEXT_KEYS: Array[String] = ["name", "intro", "hint", "cue"]
 const TUTORIAL_TEXT_KEYS: Array[String] = ["caption", "caption_touch", "alt"]
 
 static var _call_re: RegEx = null

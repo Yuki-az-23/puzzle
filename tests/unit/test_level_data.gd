@@ -201,6 +201,31 @@ func test_key_tokens_in_intro_and_hint() -> void:
 	assert_any_contains(bad.warnings, "hint: '{keys:nothing}'")
 
 
+## Spec 15.30: the optional one-line "cue" of a level that brings something
+## new. Key-free English (the board adds the key half), at most CUE_MAX_CHARS.
+func test_cue_parses_and_warns() -> void:
+	var plain: LevelData = LevelData.from_dict(level_dict({}))
+	assert_eq(plain.cue, "")
+	assert_false(plain.has_cue(), "no cue by default")
+	var good: LevelData = LevelData.from_dict(level_dict({"cue": "New: Tide [-]."}))
+	assert_true(good.is_valid())
+	assert_eq(good.cue, "New: Tide [-].")
+	assert_true(good.has_cue())
+	assert_eq(good.warnings, PackedStringArray(), "a short key-free cue is fine")
+	var long_cue: String = "x".repeat(LevelData.CUE_MAX_CHARS + 1)
+	var long: LevelData = LevelData.from_dict(level_dict({"cue": long_cue}))
+	assert_true(long.is_valid(), "a long cue is a warning, not an error")
+	assert_eq(long.warnings.size(), 1)
+	assert_any_contains(long.warnings, "cue:")
+	var keyed: LevelData = LevelData.from_dict(level_dict({"cue": "Press {key:show_hint}."}))
+	assert_true(keyed.is_valid())
+	assert_eq(keyed.warnings.size(), 1, "a key token in a cue is a warning")
+	assert_any_contains(keyed.warnings, "cue:")
+	var blank: LevelData = LevelData.from_dict(level_dict({"cue": "   "}))
+	assert_false(blank.has_cue(), "a blank cue is no cue")
+	_expect_error({"cue": 7}, "cue: must be a string")
+
+
 func test_sample_level_file_loads() -> void:
 	var level: LevelData = LevelData.load_from_file(SAMPLE_PATH)
 	assert_eq(level.errors, PackedStringArray())

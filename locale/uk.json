@@ -1156,6 +1156,7 @@
 	"Hide the hint": "Сховати підказку",
 	"Hides the hint. It does not cost anything.": "Ховає підказку. Це нічого не коштує.",
 	"Tutorial": "Навчання",
+	"Shows how this level works, step by step.": "Показує крок за кроком, як влаштований цей рівень.",
 	"Hides the hint. It does not cost anything. Shortcut: %s.": "Ховає підказку. Це нічого не коштує. Клавіша: %s.",
 	"Starts this level again from the first wave. Shortcut: %s.": "Запускає цей рівень заново з першої хвилі. Клавіша: %s.",
 	"%s. World: %s.": "%s. Світ: %s.",
@@ -1513,5 +1514,19 @@
 		"Хвилю %d з %d завершено. Зібрано: %d, загублено: %d. Мінус %d очок."
 	],
 	"This pulse would destroy %d density here: a particle holds at most %d.": "Цей імпульс знищить тут %d щільності: частинка вміщує не більше %d.",
-	"It needs %d more density, and merges over %d destroyed %d density of a type it accepts: keep those stacks apart, so they do not merge into more than %d.": "Йому потрібно ще %d щільності, а злиття понад %d знищили %d щільності придатного типу: розведіть ці стоси, щоб вони не зливалися більше ніж у %d."
+	"It needs %d more density, and merges over %d destroyed %d density of a type it accepts: keep those stacks apart, so they do not merge into more than %d.": "Йому потрібно ще %d щільності, а злиття понад %d знищили %d щільності придатного типу: розведіть ці стоси, щоб вони не зливалися більше ніж у %d.",
+	"Here is how this level works.": "Ось як влаштований цей рівень.",
+	"The tutorial opens while you plan a wave.": "Навчання відкривається, поки ви плануєте хвилю.",
+	"You can open the tutorial on your next try.": "Навчання можна відкрити під час наступної спроби.",
+	"This level has no tutorial.": "У цього рівня немає навчання.",
+	"%s Press %s for the tutorial.": "%s Натисніть %s, щоб відкрити навчання.",
+	"%s The Tutorial button shows how it works.": "%s Кнопка «Навчання» покаже, як це працює.",
+	"Open tutorial": "Відкрити навчання",
+	"New: Tide [-].": "Нове: Tide [-].",
+	"New: the gauge, Basis and Overlord.": "Нове: шкала, Basis і Overlord.",
+	"New: Echo [*].": "Нове: Echo [*].",
+	"New: Prism [/].": "Нове: Prism [/].",
+	"New: notes move along a cycle.": "Нове: ноти зсуваються по колу.",
+	"New: Observers that wait.": "Нове: Observers, які чекають.",
+	"New: a timer on every wave.": "Нове: таймер на кожній хвилі."
 }

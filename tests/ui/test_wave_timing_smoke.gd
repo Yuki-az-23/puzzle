@@ -184,6 +184,7 @@ func _run() -> void:
 
 	await _test_every_level()
 	await _test_timing_metric()
+	await _test_cue_holds_nothing()
 	await _test_auto_pulse_fires()
 	await _test_last_moment_and_early_pulse()
 	await _test_holds()
@@ -228,6 +229,12 @@ func _make_board(params: Dictionary, parent: Node = null) -> Control:
 	var board: Control = packed.instantiate() as Control
 	board.call("setup", params)
 	(parent if parent != null else root).add_child(board)
+	# Spec 15.30: most levels open on the board, so nothing holds the clock
+	# at the start; stop the pacer's own frame loop at once (tests move time
+	# with step()).
+	var pacer: Node = board.get_node_or_null("WavePacer")
+	if pacer != null:
+		pacer.set_process(false)
 	await _frames(2)
 	return board
 
@@ -376,7 +383,10 @@ func _test_timing_metric() -> void:
 	var timer: PulseTimer = _timer_of(board)
 	var indicator: WaveIndicator = _indicator_of(board)
 	pacer.set_process(false)
-	# The tutorial (or intro) is open at the start: nothing counts.
+	# The tutorial is open: nothing counts. Spec 15.30: it opens by itself
+	# only on a first visit, so open it here when an earlier pass saw it.
+	if not bool(board.call("is_dialog_open")):
+		board.call("open_tutorial")
 	pacer.step(5.0)
 	_check(bool(board.call("is_dialog_open")) and is_zero_approx(pacer.clock.plan_elapsed),
 		"nothing counts while the level's tutorial / intro is open (%s)" % pacer.hold_reason())
@@ -506,6 +516,20 @@ func _test_last_moment_and_early_pulse() -> void:
 	board.call("skip_replay")
 	await _free(board)
 	_check_no_errors("in the last-moment tests")
+
+
+## Spec 15.30: a level's cue on the status line holds nothing, the planning
+## clock runs at once.
+func _test_cue_holds_nothing() -> void:
+	_section("the level cue holds nothing")
+	var board: Control = await _make_board({"level_number": 7})
+	var pacer: WavePacer = _pacer_of(board)
+	pacer.set_process(false)
+	_check(bool(board.call("is_cue_shown")) and not bool(board.call("is_dialog_open")), "level 7 opens on the board with its cue")
+	pacer.step(2.0)
+	_check(is_equal_approx(pacer.clock.plan_elapsed, 2.0) and pacer.hold_reason() == &"", "the planning clock runs under the cue (%.1f s, hold '%s')" % [pacer.clock.plan_elapsed, pacer.hold_reason()])
+	await _free(board)
+	_check_no_errors("with the level cue")
 
 
 func _test_holds() -> void:

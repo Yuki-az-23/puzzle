@@ -6,8 +6,10 @@ extends SceneTree
 ## Boots res://src/main/main.tscn with the real autoloads and plays the game
 ## the way a keyboard player does, screen by screen:
 ##   1. For EVERY level (LevelManager.get_level_count()): title -> "Level
-##      select" -> the level's card -> game board. The tutorial (or intro
-##      panel) is closed with Escape or the tutorial's Skip button; each turn
+##      select" -> the level's card -> game board. What the board shows at
+##      the start follows the tutorial policy (spec 15.30, TutorialPolicy with
+##      the scratch save's facts): an opened tutorial is closed with Escape
+##      or its Skip button, a cue level shows its cue; each turn
 ##      applies the stored solution (play_solution_step) and starts the pulse
 ##      with the key bound to "start_pulse"; the replay is skipped. The level
 ##      must be won, the result screen must show the right stars, the progress
@@ -47,6 +49,7 @@ const UiStyle := preload("res://src/ui/ui_style.gd")
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const AriaSupport := preload("res://src/ui/aria_support.gd")
 const Shell := preload("res://src/main/main.gd")
+const TutorialPolicy := preload("res://src/systems/tutorial_policy.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://test_full_game_save.cfg"
@@ -94,6 +97,9 @@ var _levels: Node = null
 var _main: Control = null
 var _bindings: KeyBindings = null
 var _fake_modules: int = 0
+## What the next level start should show (spec 15.30), read before its card
+## is pressed: TutorialPolicy.SHOW_TUTORIAL / SHOW_CUE / SHOW_NONE.
+var _expect_start: StringName = &"tutorial"
 
 
 func _initialize() -> void:
@@ -263,13 +269,26 @@ func _layout_of(session: GameSession) -> Array:
 	return layout
 
 
+## What a fresh start of level `n` shows now (spec 15.30), from the saved
+## tutorial facts of the scratch save and the level file.
+func _policy_for(n: int) -> StringName:
+	var level: LevelData = LevelData.load_from_file("res://src/levels/data/world_%d/level_%02d.json" % [GameTypes.world_of(n), n])
+	var has_tutorial: bool = level.tutorial.has_steps() or not level.intro.strip_edges().is_empty()
+	return TutorialPolicy.at_start(n, bool(_save.call(&"tutorial_seen", n)), int(_save.call(&"get_fails", n)), bool(_save.call(&"tutorial_popped", n)), has_tutorial, level.has_cue())
+
+
 ## Closes whatever the board shows at level start (tutorial or intro panel).
 ## `use_skip`: the tutorial's Skip button instead of Escape.
+## Spec 15.30: what the start shows follows TutorialPolicy with the saved
+## facts read before the card was pressed (_expect_start).
 func _close_start_panel(board: Control, n: int, use_skip: bool) -> void:
 	var session: GameSession = _session_of(board)
 	var has_tutorial: bool = session.level.tutorial.has_steps()
 	var has_intro: bool = not session.level.intro.strip_edges().is_empty()
-	if has_tutorial:
+	if _expect_start != TutorialPolicy.SHOW_TUTORIAL:
+		_check(not board.call(&"is_dialog_open"), "level %d: tutorials are closed by default (%s)" % [n, _expect_start])
+		_check(board.call(&"is_cue_shown") == (_expect_start == TutorialPolicy.SHOW_CUE), "level %d: the cue is %s" % [n, "shown" if _expect_start == TutorialPolicy.SHOW_CUE else "not shown"])
+	elif has_tutorial:
 		_check(board.call(&"is_tutorial_open"), "level %d: the tutorial opens at level start" % n)
 		var skip: Button = board.find_child("SkipButton", true, false) as Button
 		if use_skip and skip != null:
@@ -295,6 +314,7 @@ func _open_level_from_title(n: int) -> Control:
 		return null
 	_check(_screen_id() == &"level_select", "level %d: title -> level select" % n)
 	var card: Button = _find_button("Level_%02d" % n)
+	_expect_start = _policy_for(n)
 	if not await _press(card, "level select: the card of level %d" % n):
 		return null
 	await _frames(2)

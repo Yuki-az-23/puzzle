@@ -57,8 +57,10 @@ const OLD_STORY_WORDS: Array[String] = ["red", "reds", "blue", "blues", "green",
 ## "kind" sounds like the operator name Kin to a screen reader. Level texts
 ## only (a script's "kind" is mostly an id).
 const OLD_GENERIC_WORDS: Array[String] = ["kind", "kinds"]
-## Level-file keys whose value is a text the player reads.
-const LEVEL_TEXT_KEYS: Array[String] = ["name", "intro", "hint", "caption", "caption_touch"]
+## Level-file keys whose value is a text the player reads. "level_cue" is the
+## level's own top-level "cue" (spec 15.30, a text); a tutorial step's "cue"
+## is an id (LEVEL_ID_KEYS), so _scan_level_value() renames the top-level one.
+const LEVEL_TEXT_KEYS: Array[String] = ["name", "intro", "hint", "caption", "caption_touch", "level_cue"]
 ## Level-file keys whose value is an id, never a text.
 const LEVEL_ID_KEYS: Array[String] = [
 	"id", "type", "direction", "accepts", "dir", "cue", "op", "required_combos", "point",
@@ -393,7 +395,8 @@ func _scan_level_value(value: Variant, key: String, where: String, counts: Dicti
 			# Keys starting with "_" are the designer's comments.
 			if child_key.begins_with("_"):
 				continue
-			_scan_level_value(dict[entry_key], child_key, where, counts)
+			var scan_key: String = "level_cue" if key.is_empty() and child_key == "cue" else child_key
+			_scan_level_value(dict[entry_key], scan_key, where, counts)
 	elif value is Array:
 		var list: Array = value
 		for item: Variant in list:
@@ -429,7 +432,7 @@ func test_no_level_text_uses_a_working_name() -> void:
 		# The loaded level says the same (the texts the game really shows).
 		var level: LevelData = LevelData.load_from_file(path)
 		var loaded: Dictionary[String, String] = {
-			"name": level.name, "intro": level.intro, "hint": level.hint,
+			"name": level.name, "intro": level.intro, "hint": level.hint, "cue": level.cue,
 		}
 		for step: Variant in level.tutorial.steps:
 			loaded["caption %d" % (int(step.get(&"index")) + 1)] = str(step.call(&"plain_caption"))

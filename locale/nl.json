@@ -1004,6 +1004,7 @@
 	"Hide the hint": "Verberg de hint",
 	"Hides the hint. It does not cost anything.": "Verbergt de hint. Het kost niets.",
 	"Tutorial": "Tutorial",
+	"Shows how this level works, step by step.": "Laat stap voor stap zien hoe dit level werkt.",
 	"Hides the hint. It does not cost anything. Shortcut: %s.": "Verbergt de hint. Het kost niets. Sneltoets: %s.",
 	"Starts this level again from the first wave. Shortcut: %s.": "Start dit level opnieuw vanaf de eerste golf. Sneltoets: %s.",
 	"%s. World: %s.": "%s. Wereld: %s.",
@@ -1475,5 +1476,19 @@
 		"Golf %d van %d klaar. %d verzameld, %d verloren. Min %d punten."
 	],
 	"This pulse would destroy %d density here: a particle holds at most %d.": "Deze puls zou hier %d dichtheid vernietigen: een deeltje bevat hoogstens %d.",
-	"It needs %d more density, and merges over %d destroyed %d density of a type it accepts: keep those stacks apart, so they do not merge into more than %d.": "Hij heeft nog %d dichtheid nodig, en samenvoegingen boven %d vernietigden %d dichtheid van een type dat hij aanneemt: houd die stapels uit elkaar, zodat ze niet samengaan tot meer dan %d."
+	"It needs %d more density, and merges over %d destroyed %d density of a type it accepts: keep those stacks apart, so they do not merge into more than %d.": "Hij heeft nog %d dichtheid nodig, en samenvoegingen boven %d vernietigden %d dichtheid van een type dat hij aanneemt: houd die stapels uit elkaar, zodat ze niet samengaan tot meer dan %d.",
+	"Here is how this level works.": "Zo werkt dit level.",
+	"The tutorial opens while you plan a wave.": "De tutorial gaat open terwijl je een golf plant.",
+	"You can open the tutorial on your next try.": "Je kunt de tutorial openen bij je volgende poging.",
+	"This level has no tutorial.": "Dit level heeft geen tutorial.",
+	"%s Press %s for the tutorial.": "%s Druk op %s voor de tutorial.",
+	"%s The Tutorial button shows how it works.": "%s De knop Tutorial laat zien hoe het werkt.",
+	"Open tutorial": "Tutorial openen",
+	"New: Tide [-].": "Nieuw: Tide [-].",
+	"New: the gauge, Basis and Overlord.": "Nieuw: de meter, Basis en Overlord.",
+	"New: Echo [*].": "Nieuw: Echo [*].",
+	"New: Prism [/].": "Nieuw: Prism [/].",
+	"New: notes move along a cycle.": "Nieuw: noten schuiven op in een cyclus.",
+	"New: Observers that wait.": "Nieuw: Observers die wachten.",
+	"New: a timer on every wave.": "Nieuw: een timer op elke golf."
 }

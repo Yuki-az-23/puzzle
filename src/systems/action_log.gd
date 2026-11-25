@@ -48,7 +48,10 @@ extends RefCounted
 ##     hint_close      by: player / auto
 ##     rewind          to (the wave gone back to, from 1)
 ##     rewind_refuse   why (REWIND_WHYS)
-##     tut_open        again (true when reopened from the hint)
+##     tut_open        again (true when the player opened it: the Tutorial
+##                     key or pill, the hint chip, the Hint panel; or it was
+##                     opened before in this visit. False for the game's own
+##                     openings, spec 15.30: a first visit, after two tries)
 ##     tut_step        step (the tutorial's own index, from 0)
 ##     tut_close       skipped
 ##     marks           on (true or false: the mistakes toggle)
@@ -297,10 +300,11 @@ func last_tutorial_step() -> int:
 ## game logs events by itself: a level with a tutorial opens it on a fresh
 ## load, the countdown fires a pulse, a pulse closes the hint. True for any
 ## event of PLAYER_KINDS, a "pulse" with `auto` false, a "hint_close" by
-## "player", a "tut_open" with `again` true, and a "tut_step" that is not the
-## first one after its "tut_open". Never for "plan", "lang", "flip", "leave",
-## an automatic pulse, a hint closed by the game, a first "tut_open" and its
-## first "tut_step".
+## "player", a "tut_open" with `again` true (the player opened it, spec
+## 15.30), and a "tut_step" that is not the first one after its "tut_open".
+## Never for "plan", "lang", "flip", "leave", an automatic pulse, a hint
+## closed by the game, a "tut_open" the game opened by itself and its first
+## "tut_step".
 func has_player_action() -> bool:
 	var steps_shown: int = 0
 	for event: Dictionary in _events:

@@ -997,6 +997,7 @@
 	"Hide the hint": "הסתרת הרמז",
 	"Hides the hint. It does not cost anything.": "מסתיר את הרמז. זה לא עולה כלום.",
 	"Tutorial": "הדרכה",
+	"Shows how this level works, step by step.": "מראה צעד אחר צעד איך השלב הזה עובד.",
 	"Hides the hint. It does not cost anything. Shortcut: %s.": "מסתיר את הרמז. זה לא עולה כלום. קיצור: %s.",
 	"Starts this level again from the first wave. Shortcut: %s.": "מתחיל את השלב הזה מחדש מהגל הראשון. קיצור: %s.",
 	"%s. World: %s.": "%s. עולם: %s.",
@@ -1468,5 +1469,19 @@
 		"גל %d מתוך %d הסתיים. %d נקלטו, %d אבדו. פחות %d נקודות."
 	],
 	"This pulse would destroy %d density here: a particle holds at most %d.": "הפעימה הזאת תהרוס כאן צפיפות %d: חלקיק מחזיק לכל היותר %d.",
-	"It needs %d more density, and merges over %d destroyed %d density of a type it accepts: keep those stacks apart, so they do not merge into more than %d.": "הוא צריך עוד צפיפות %d, ומיזוגים מעל %d הרסו צפיפות %d מסוג שהוא מקבל: כדאי להפריד בין הערימות האלה, כדי שלא יתמזגו ליותר מ־%d."
+	"It needs %d more density, and merges over %d destroyed %d density of a type it accepts: keep those stacks apart, so they do not merge into more than %d.": "הוא צריך עוד צפיפות %d, ומיזוגים מעל %d הרסו צפיפות %d מסוג שהוא מקבל: כדאי להפריד בין הערימות האלה, כדי שלא יתמזגו ליותר מ־%d.",
+	"Here is how this level works.": "כך עובד השלב הזה.",
+	"The tutorial opens while you plan a wave.": "ההדרכה נפתחת בזמן תכנון גל.",
+	"You can open the tutorial on your next try.": "אפשר לפתוח את ההדרכה בניסיון הבא.",
+	"This level has no tutorial.": "לשלב הזה אין הדרכה.",
+	"%s Press %s for the tutorial.": "%s ללחוץ %s להדרכה.",
+	"%s The Tutorial button shows how it works.": "%s הכפתור \"הדרכה\" מראה איך זה עובד.",
+	"Open tutorial": "פתיחת הדרכה",
+	"New: Tide [-].": "חדש: Tide [-].",
+	"New: the gauge, Basis and Overlord.": "חדש: המד, Basis ו־Overlord.",
+	"New: Echo [*].": "חדש: Echo [*].",
+	"New: Prism [/].": "חדש: Prism [/].",
+	"New: notes move along a cycle.": "חדש: התווים מתקדמים במעגל.",
+	"New: Observers that wait.": "חדש: Observers שמחכים.",
+	"New: a timer on every wave.": "חדש: טיימר בכל גל."
 }

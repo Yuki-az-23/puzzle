@@ -1019,6 +1019,7 @@
 	"Hide the hint": "Zuppar il cussegl",
 	"Hides the hint. It does not cost anything.": "Zuppa il cussegl. Quai na custa nagut.",
 	"Tutorial": "Tutorial",
+	"Shows how this level works, step by step.": "Mussa pass per pass co quest nivel funcziuna.",
 	"Hides the hint. It does not cost anything. Shortcut: %s.": "Zuppa il cussegl. Quai na custa nagut. Scursanida: %s.",
 	"Starts this level again from the first wave. Shortcut: %s.": "Cumenza quest nivel da nov a partir da l'emprima unda. Scursanida: %s.",
 	"%s. World: %s.": "%s. Mund: %s.",
@@ -1490,5 +1491,19 @@
 		"Unda %d da %d terminada. %d rimnadas, %d persas. Minus %d puncts."
 	],
 	"This pulse would destroy %d density here: a particle holds at most %d.": "Quest impuls destruiss qua %d densitad: ina particla tegna maximalmain %d.",
-	"It needs %d more density, and merges over %d destroyed %d density of a type it accepts: keep those stacks apart, so they do not merge into more than %d.": "El basegna anc %d densitad, ed uniuns sur %d han destruì %d densitad d'in tip ch'el accepta: tegna separadas questas plunas, per ch'ellas na s'uneschian betg a dapli che %d."
+	"It needs %d more density, and merges over %d destroyed %d density of a type it accepts: keep those stacks apart, so they do not merge into more than %d.": "El basegna anc %d densitad, ed uniuns sur %d han destruì %d densitad d'in tip ch'el accepta: tegna separadas questas plunas, per ch'ellas na s'uneschian betg a dapli che %d.",
+	"Here is how this level works.": "Uschia funcziuna quest nivel.",
+	"The tutorial opens while you plan a wave.": "Il tutorial s'avra durant che ti planisas ina unda.",
+	"You can open the tutorial on your next try.": "Ti pos avrir il tutorial en tia proxima emprova.",
+	"This level has no tutorial.": "Quest nivel n'ha nagin tutorial.",
+	"%s Press %s for the tutorial.": "%s Smatga %s per il tutorial.",
+	"%s The Tutorial button shows how it works.": "%s Il buttun Tutorial mussa co che quai funcziuna.",
+	"Open tutorial": "Avrir il tutorial",
+	"New: Tide [-].": "Nov: Tide [-].",
+	"New: the gauge, Basis and Overlord.": "Nov: l'indicatur, Basis ed Overlord.",
+	"New: Echo [*].": "Nov: Echo [*].",
+	"New: Prism [/].": "Nov: Prism [/].",
+	"New: notes move along a cycle.": "Nov: las notas passan en in ciclus.",
+	"New: Observers that wait.": "Nov: Observers che spetgan.",
+	"New: a timer on every wave.": "Nov: in temp per mintga unda."
 }

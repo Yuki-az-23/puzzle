@@ -25,7 +25,10 @@ extends SceneTree
 ## where the button is shown), game_missing_level (the "Level not available"
 ## panel), and for each of BOARD_LEVELS (1, 7, 8, 13, 21):
 ## game_level_NN_tutorial_step_K (every step, for TUTORIAL_LEVELS 1, 7, 21),
-## game_level_NN_plan, game_level_NN_hint_K (the hint panel, each press),
+## game_level_NN_cue (spec 15.30: a level with a cue, just opened: the cue
+## on the status line and its announcement), game_level_NN_plan,
+## game_level_NN_tutorial_pill (the HUD's Tutorial pill focused),
+## game_level_NN_hint_K (the hint panel, each press),
 ## game_level_NN_replaying (level 8: sampled while the replay runs),
 ## game_level_NN_after_pulse (the first wave's replay finished),
 ## game_level_21_rewound; hud_language_popup (the HUD picker opened);
@@ -96,6 +99,7 @@ const Names := preload("res://src/systems/names.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const GameSession := preload("res://src/systems/game_session.gd")
 const GameTypes := preload("res://src/systems/game_types.gd")
+const LevelData := preload("res://src/levels/level_data.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://i18n_pseudo_save.cfg"
@@ -377,6 +381,8 @@ func _board_states(n: int) -> PackedStringArray:
 		states.append("%s_tutorial_step_%d" % [prefix, i + 1])
 	for i: int in HINT_PRESSES:
 		states.append("%s_hint_%d" % [prefix, i + 1])
+	states.append(prefix + "_cue")
+	states.append(prefix + "_tutorial_pill")
 	return states
 
 
@@ -526,6 +532,17 @@ func _visit_boards() -> void:
 		if board == null:
 			print("  could not open level %d" % n)
 			continue
+		# Spec 15.30: a level that brings something new opens with its cue
+		# on the status line (written, spoken and announced).
+		var opened: LevelData = board.get(&"level") as LevelData
+		if _wanted(prefix + "_cue") and opened != null and opened.has_cue():
+			_state = prefix + "_cue"
+			await _frames(2)
+			if not bool(board.call(&"is_cue_shown")):
+				var no_cue: String = "%s_cue | - | cue | the level's cue is not on the status line" % prefix
+				_offenders[prefix + "|cue"] = no_cue
+				_lines.append(no_cue)
+			_scan()
 		if n in TUTORIAL_LEVELS and _any_wanted(_board_states(n).slice(4, 16)):
 			await _visit_tutorial(board, prefix)
 		board.call(&"close_dialog")
@@ -535,6 +552,19 @@ func _visit_boards() -> void:
 			board.call(&"refresh_from_session")
 			await _frames(2)
 			_scan()
+		if _wanted(prefix + "_tutorial_pill"):
+			# The HUD's Tutorial pill with the focus (spec 15.30).
+			_begin(prefix + "_tutorial_pill")
+			var pill_hud: Node = board.get_node_or_null("HUD")
+			var pill: Control = pill_hud.get(&"tutorial_button") as Control if pill_hud != null else null
+			if pill != null and pill.is_visible_in_tree():
+				pill.grab_focus()
+				await _frames(2)
+				_scan()
+			else:
+				var no_pill: String = "%s_tutorial_pill | - | pill | the HUD shows no Tutorial pill" % prefix
+				_offenders[prefix + "|pill"] = no_pill
+				_lines.append(no_pill)
 		if n == 1 and _wanted("hud_language_popup"):
 			_begin("hud_language_popup")
 			var hud: Node = board.get_node_or_null("HUD")
