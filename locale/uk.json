@@ -1510,5 +1510,18 @@
 		"Хвилю %d з %d завершено. Зібрано: %d, загублено: %d. Мінус %d очко.",
 		"Хвилю %d з %d завершено. Зібрано: %d, загублено: %d. Мінус %d очки.",
 		"Хвилю %d з %d завершено. Зібрано: %d, загублено: %d. Мінус %d очок."
-	]
+	],
+	"Here is how this level works.": "Ось як влаштований цей рівень.",
+	"The tutorial opens while you plan a wave.": "Навчання відкривається, поки ви плануєте хвилю.",
+	"This level has no tutorial.": "У цього рівня немає навчання.",
+	"%s Press %s for the tutorial.": "%s Натисніть %s, щоб відкрити навчання.",
+	"%s The Tutorial button shows how it works.": "%s Кнопка «Навчання» покаже, як це працює.",
+	"Open tutorial": "Відкрити навчання",
+	"New: Tide [-].": "Нове: Tide [-].",
+	"New: the gauge, Basis and Overlord.": "Нове: шкала, Basis і Overlord.",
+	"New: Echo [*].": "Нове: Echo [*].",
+	"New: Prism [/].": "Нове: Prism [/].",
+	"New: notes move along a cycle.": "Нове: ноти зсуваються по колу.",
+	"New: Observers that wait.": "Нове: Observers, які чекають.",
+	"New: a timer on every wave.": "Нове: таймер на кожній хвилі."
 }

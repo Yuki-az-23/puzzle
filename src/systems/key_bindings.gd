@@ -38,6 +38,9 @@ extends RefCounted
 ##   matters: the board gives its press and its release to the HUD's Rewind
 ##   button (a tap goes back one wave, a hold to wave 1).
 ##
+##   TUTORIAL (open_tutorial, spec 15.30, default T) opens the level's
+##   tutorial while a wave is planned; the HUD's Tutorial pill does the same.
+##
 ## RULES (never an ambiguous or unusable state)
 ##   - A key belongs to at most one action. Giving an action a key that
 ##     another action uses is REFUSED with a message that names the other
@@ -91,6 +94,8 @@ const HINT: StringName = &"show_hint"
 const RESTART: StringName = &"restart_level"
 ## Rewind (spec 15.19): a tap goes back one wave, holding it goes to wave 1.
 const REWIND: StringName = &"rewind_wave"
+## Opens the level's tutorial (spec 15.30: tutorials are closed by default).
+const TUTORIAL: StringName = &"open_tutorial"
 
 ## The four "select operator" actions, by GameTypes.OpType.
 const SELECT_OPS: Array[StringName] = [&"select_op_1", &"select_op_2", &"select_op_3", &"select_op_4"]
@@ -120,6 +125,7 @@ const ACTION_NAMES: Dictionary = {
 	&"show_hint": "Show hint",
 	&"restart_level": "Restart level",
 	&"rewind_wave": "Rewind wave",
+	&"open_tutorial": "Open tutorial",
 }
 
 ## Every rebindable action, in the order the settings screen lists them.
@@ -144,6 +150,7 @@ const ACTIONS: Array[Dictionary] = [
 	{"id": &"show_hint", "name": ACTION_NAMES[&"show_hint"], "fixed": [], "defaults": [KEY_H]},
 	{"id": &"restart_level", "name": ACTION_NAMES[&"restart_level"], "fixed": [], "defaults": [KEY_F5]},
 	{"id": &"rewind_wave", "name": ACTION_NAMES[&"rewind_wave"], "fixed": [], "defaults": [KEY_B]},
+	{"id": &"open_tutorial", "name": ACTION_NAMES[&"open_tutorial"], "fixed": [], "defaults": [KEY_T]},
 ]
 
 ## Fixed keys that work but are left out of hints ("Enter or Space" is enough).

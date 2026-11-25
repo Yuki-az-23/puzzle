@@ -929,8 +929,8 @@ func _test_controls() -> void:
 	var add: Button = _find("Add_rotate_operator") as Button
 	await _click(add.get_global_rect().get_center())
 	_check(screen.call(&"is_capturing_key") == true, "a click on Add waits for a key")
-	await _key(KEY_T)
-	_check(_bindings.custom_keys(KeyBindings.ROTATE) == [KEY_R, KEY_T], "the key pressed after the click is added")
+	await _key(KEY_O)
+	_check(_bindings.custom_keys(KeyBindings.ROTATE) == [KEY_R, KEY_O], "the key pressed after the click is added")
 	await _click((_find("Reset_rotate_operator") as Control).get_global_rect().get_center())
 	_check(_bindings.custom_keys(KeyBindings.ROTATE) == [KEY_R], "a click on Reset restores the default")
 

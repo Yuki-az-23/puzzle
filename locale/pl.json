@@ -1502,5 +1502,18 @@
 		"Fala %d z %d skończona. Zebrano %d, zgubiono %d. Minus %d punkt.",
 		"Fala %d z %d skończona. Zebrano %d, zgubiono %d. Minus %d punkty.",
 		"Fala %d z %d skończona. Zebrano %d, zgubiono %d. Minus %d punktów."
-	]
+	],
+	"Here is how this level works.": "Tak działa ten poziom.",
+	"The tutorial opens while you plan a wave.": "Samouczek otwiera się, gdy planujesz falę.",
+	"This level has no tutorial.": "Ten poziom nie ma samouczka.",
+	"%s Press %s for the tutorial.": "%s Naciśnij %s, aby otworzyć samouczek.",
+	"%s The Tutorial button shows how it works.": "%s Przycisk Samouczek pokazuje, jak to działa.",
+	"Open tutorial": "Otwórz samouczek",
+	"New: Tide [-].": "Nowość: Tide [-].",
+	"New: the gauge, Basis and Overlord.": "Nowość: wskaźnik, Basis i Overlord.",
+	"New: Echo [*].": "Nowość: Echo [*].",
+	"New: Prism [/].": "Nowość: Prism [/].",
+	"New: notes move along a cycle.": "Nowość: nuty przesuwają się w cyklu.",
+	"New: Observers that wait.": "Nowość: Observers, które czekają.",
+	"New: a timer on every wave.": "Nowość: licznik czasu przy każdej fali."
 }

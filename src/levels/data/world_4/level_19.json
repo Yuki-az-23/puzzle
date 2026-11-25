@@ -5,6 +5,7 @@
   "world": 4,
   "intro": "Here both ends of the gauge are close: rise to Overlord and chaos rules, fall into Basis and the board is all order. The Echo heats, the Tide cools, and the Prism only turns particles that are too small to break. One arrangement will not do it all: swap two operators before the last pulse. The Amplitude Observer waits: after a wave that brings Amplitude and does not reach it, it asks for one more, and each wave that reaches it again takes one back.",
   "hint": "Cool Frequency with the Tide and double Amplitude with the Echo. The Tide halves the density of Frequency, so Frequency falls short: before the last pulse, which brings one Frequency particle, move the Echo onto the Frequency path and let the Prism turn Amplitude.",
+  "cue": "New: Observers that wait.",
   "tutorial": [
     {
       "caption": "Two limits: | [chaos:too hot], [order:too cold]",

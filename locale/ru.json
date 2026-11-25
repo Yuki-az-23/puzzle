@@ -1508,5 +1508,18 @@
 		"Волна %d из %d завершена. Собрано: %d, потеряно: %d. Минус %d очко.",
 		"Волна %d из %d завершена. Собрано: %d, потеряно: %d. Минус %d очка.",
 		"Волна %d из %d завершена. Собрано: %d, потеряно: %d. Минус %d очков."
-	]
+	],
+	"Here is how this level works.": "Вот как устроен этот уровень.",
+	"The tutorial opens while you plan a wave.": "Обучение открывается, пока вы планируете волну.",
+	"This level has no tutorial.": "У этого уровня нет обучения.",
+	"%s Press %s for the tutorial.": "%s Нажмите %s, чтобы открыть обучение.",
+	"%s The Tutorial button shows how it works.": "%s Кнопка «Обучение» покажет, как это работает.",
+	"Open tutorial": "Открыть обучение",
+	"New: Tide [-].": "Новое: Tide [-].",
+	"New: the gauge, Basis and Overlord.": "Новое: шкала, Basis и Overlord.",
+	"New: Echo [*].": "Новое: Echo [*].",
+	"New: Prism [/].": "Новое: Prism [/].",
+	"New: notes move along a cycle.": "Новое: ноты сдвигаются по кругу.",
+	"New: Observers that wait.": "Новое: Observers, которые ждут.",
+	"New: a timer on every wave.": "Новое: таймер на каждой волне."
 }

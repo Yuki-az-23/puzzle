@@ -1472,5 +1472,18 @@
 	"Wave %d of %d finished. %d collected, %d lost. Minus %d points.": [
 		"Golf %d van %d klaar. %d verzameld, %d verloren. Min %d punt.",
 		"Golf %d van %d klaar. %d verzameld, %d verloren. Min %d punten."
-	]
+	],
+	"Here is how this level works.": "Zo werkt dit level.",
+	"The tutorial opens while you plan a wave.": "De tutorial gaat open terwijl je een golf plant.",
+	"This level has no tutorial.": "Dit level heeft geen tutorial.",
+	"%s Press %s for the tutorial.": "%s Druk op %s voor de tutorial.",
+	"%s The Tutorial button shows how it works.": "%s De knop Tutorial laat zien hoe het werkt.",
+	"Open tutorial": "Tutorial openen",
+	"New: Tide [-].": "Nieuw: Tide [-].",
+	"New: the gauge, Basis and Overlord.": "Nieuw: de meter, Basis en Overlord.",
+	"New: Echo [*].": "Nieuw: Echo [*].",
+	"New: Prism [/].": "Nieuw: Prism [/].",
+	"New: notes move along a cycle.": "Nieuw: noten schuiven op in een cyclus.",
+	"New: Observers that wait.": "Nieuw: Observers die wachten.",
+	"New: a timer on every wave.": "Nieuw: een timer op elke golf."
 }

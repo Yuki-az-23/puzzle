@@ -78,16 +78,33 @@ extends Control
 ##   motion. Effects (ParticleSpawner) ease in and out on real seconds; a
 ##   lost particle is a grey stage.muted cross and its cell's refused().
 ##
-## LEVEL START
-##   A level whose file has a "tutorial" opens it instead of the intro panel:
-##   an animated demonstration with a few words per step, played by
-##   src/ui/tutorial_player.gd on miniature grids of its own. It can be
-##   skipped at any moment and the level is playable at once. Other levels
-##   show their "intro" text in the Dialog panel. Neither is shown again by
-##   restart_level() or when the board resumes after Settings; the hint chip
-##   has a "Tutorial" button that opens it again (open_tutorial()). A resume
-##   state taken while the tutorial was open ("tutorial_step", spec 15.25:
-##   a layout flip or a language change) opens it again at that step.
+## LEVEL START (spec 15.30, "Tutorials closed by default")
+##   A level's "tutorial" is an animated demonstration with a few words per
+##   step, played by src/ui/tutorial_player.gd on miniature grids of its own.
+##   It can be skipped at any moment and the level is playable at once. A
+##   fresh start (load_level() with show_intro) asks TutorialPolicy
+##   (src/systems/tutorial_policy.gd) with SaveManager's facts:
+##     - levels 1 and 2 open it on the first visit only (tutorial_seen(),
+##       set by every opening, any route);
+##     - after two finished tries that were not won (note_fail() in
+##       _begin_ending(); a win or leaving for the menu does not count) the
+##       next fresh start opens it once per level (mark_tutorial_popped()),
+##       with "Here is how this level works." on the status line behind it;
+##     - otherwise a level with a "cue" shows it on the status line
+##       (_show_cue(): the cue plus "Press T for the tutorial.", key-free
+##       while key hints are hidden); it holds nothing (the wave clock runs)
+##       and the first board action ends it (_log_add() -> _dismiss_cue();
+##       any other status line replaces it too);
+##     - every other level opens straight onto the board.
+##   A level with no steps but an "intro" shows the intro in the Dialog
+##   panel where the policy says tutorial. restart_level() and a resume show
+##   nothing new. On demand: the Tutorial key (KeyBindings.TUTORIAL, default
+##   T) and the HUD's Tutorial pill call request_tutorial() (refused with a
+##   gentle line while a wave is replayed or the level is ending); the hint
+##   chip's "Tutorial" button and the Hint panel's "Show tutorial" stay. A
+##   resume state taken while the tutorial was open ("tutorial_step", spec
+##   15.25: a layout flip or a language change) opens it again at that step,
+##   and one taken while the cue showed ("cue") writes the cue again.
 ##
 ## VISUAL HINT (spec 15.17)
 ##   The Hint action and the HUD's Hint button work on every level, as often
@@ -203,7 +220,8 @@ extends Control
 ##             tray -> buttons -> info -> grid; 1-4 arm an operator; Enter /
 ##             Space place or select; R rotates; X / Delete removes; P pulses;
 ##             H shows the hint (again: more of it); B rewinds one wave
-##             (held: to wave 1, spec 15.19); F5 restarts; Escape
+##             (held: to wave 1, spec 15.19); T opens the tutorial (spec
+##             15.30); F5 restarts; Escape
 ##             closes a dialog, hides the hint, disarms
 ##             / deselects, and otherwise goes back to the level select
 ##             screen. These are the DEFAULT keys: the player can rebind them
@@ -352,6 +370,7 @@ const I18n := preload("res://src/systems/i18n.gd")
 const ActionLog := preload("res://src/systems/action_log.gd")
 const PlayReport := preload("res://src/systems/play_report.gd")
 const SettingsScript := preload("res://src/autoload/settings_manager.gd")
+const TutorialPolicy := preload("res://src/systems/tutorial_policy.gd")
 const GRID_CELL_SCENE: PackedScene = preload("res://src/grid/grid_cell.tscn")
 const HUD_SCENE: PackedScene = preload("res://src/ui/hud.tscn")
 
@@ -558,6 +577,16 @@ var _ending: bool = false
 var _end_left: float = 0.0
 var _navigated: bool = false
 var _dialog_mode: StringName = DIALOG_NONE
+## The level's cue is on the status line (spec 15.30). Carried in the resume
+## state as "cue", so a flip or a language change writes it again.
+var _cue_shown: bool = false
+## True only while _show_cue() writes the status line (any other _set_status()
+## replaces the cue).
+var _writing_cue: bool = false
+## The tutorial being opened was asked for by the player (the Tutorial key or
+## pill, the hint chip's or the Hint panel's button): its "tut_open" says
+## again = true (spec 15.30). The automatic openings leave it false.
+var _tutorial_by_player: bool = false
 
 # Mistake markers of the last attempt (spec 15.11): {turn: int (1-based, 0 =
 # every turn), cells: Array[Vector2i], kind: String, text: String}.
@@ -621,7 +650,8 @@ var _key_select: String = "1 to 4"
 ##                         playthrough (used when coming back from Settings,
 ##                         and by Main's reloads for a language or a layout
 ##                         form); a "tutorial_step" >= 0 in it opens the
-##                         tutorial again at that step (spec 15.25)
+##                         tutorial again at that step (spec 15.25), and
+##                         "cue": true writes the level's cue again (15.30)
 ##   mistakes: Array       optional, AttemptAnalysis markers of the last
 ##                         attempt ({turn, cells: [[x, y]...], kind, text});
 ##                         the board marks those cells (spec 15.11)
@@ -823,16 +853,50 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 	_announce(I18n.t("Level %d: %s. Wave %d of %d.") % [level.number, level_name, session.turn_index + 1, session.turns_total])
 	# A resumed board opens the tutorial only when it was open (spec 15.25).
 	var tutorial_step: Variant = resume.get("tutorial_step", -1) if resumed else -1
-	if show_intro and not resumed and open_tutorial():
-		pass
+	if show_intro and not resumed:
+		_start_by_policy(level_name)
 	elif (tutorial_step is int or tutorial_step is float) and int(tutorial_step) >= 0 and open_tutorial(int(tutorial_step)):
 		pass
-	elif show_intro and not resumed and not level.intro.strip_edges().is_empty():
-		var intro: String = I18n.t_data(level.intro)
-		_show_dialog(DIALOG_INTRO, I18n.t("Level %d: %s") % [level.number, level_name], KeyBindings.active().expand(intro), I18n.t("Start"), intro.strip_edges())
 	else:
+		if resumed and resume.get("cue", false) == true:
+			_show_cue(false)
 		_focus_cursor()
 	return true
+
+
+## A fresh start (spec 15.30, TutorialPolicy): the tutorial on the first
+## visit of levels 1-2 and once after two tries that were not won, else the
+## level's cue on the status line, else straight onto the board.
+func _start_by_policy(level_name: String) -> void:
+	var saves: SaveScript = _saves()
+	var seen: bool = saves != null and saves.tutorial_seen(level_number)
+	var fails: int = saves.get_fails(level_number) if saves != null else 0
+	var popped: bool = saves != null and saves.tutorial_popped(level_number)
+	var has_steps: bool = level.tutorial.has_steps()
+	var has_tutorial: bool = has_steps or not level.intro.strip_edges().is_empty()
+	match TutorialPolicy.at_start(level_number, seen, fails, popped, has_tutorial, level.has_cue()):
+		TutorialPolicy.SHOW_TUTORIAL:
+			if TutorialPolicy.open_reason(level_number, seen, fails, popped, has_tutorial) == TutorialPolicy.REASON_AFTER_FAILS:
+				if saves != null:
+					saves.mark_tutorial_popped(level_number)
+				var line: String = I18n.t("Here is how this level works.")
+				_set_status(line)
+				_announce(line)
+			if has_steps and open_tutorial():
+				return
+			if level.intro.strip_edges().is_empty():
+				_focus_cursor()
+				return
+			# No steps: the intro panel is this level's tutorial.
+			if saves != null:
+				saves.mark_tutorial_seen(level_number)
+			var intro: String = I18n.t_data(level.intro)
+			_show_dialog(DIALOG_INTRO, I18n.t("Level %d: %s") % [level.number, level_name], KeyBindings.active().expand(intro), I18n.t("Start"), intro.strip_edges())
+		TutorialPolicy.SHOW_CUE:
+			_show_cue()
+			_focus_cursor()
+		_:
+			_focus_cursor()
 
 
 ## Opens the level's animated tutorial at `step` (from 0), as at the start of
@@ -858,7 +922,54 @@ func open_tutorial(step: int = 0) -> bool:
 		return false
 	_hud.set_edit_enabled(false)
 	_log_tutorial_opened()
+	_dismiss_cue()
+	var saves: SaveScript = _saves()
+	if saves != null:
+		saves.mark_tutorial_seen(level_number)
 	return true
+
+
+## Opens the tutorial for the player (the Tutorial key or the HUD's Tutorial
+## pill, spec 15.30). Returns true when it is open afterwards. Refused while
+## a wave is replayed, the level is ending or over: the status line says so
+## gently. Closes an intro or Hint panel first. `how`: &"key" or &"button"
+## (the button route plays the UI sound).
+func request_tutorial(how: StringName = &"button") -> bool:
+	if is_tutorial_open():
+		return true
+	if level == null or session == null or session.is_finished or _replaying or _ending:
+		_set_status(I18n.t("The tutorial opens while you plan a wave."))
+		return false
+	if _dialog_mode == DIALOG_ERROR:
+		return false
+	if _dialog_mode == DIALOG_INTRO or _dialog_mode == DIALOG_HINT:
+		_close_dialog()
+	if how == &"button":
+		_ui_pressed()
+	_tutorial_by_player = true
+	var opened: bool = open_tutorial()
+	_tutorial_by_player = false
+	if not opened:
+		_set_status(I18n.t("This level has no tutorial."))
+	return opened
+
+
+## True while the level's cue is on the status line (spec 15.30).
+func is_cue_shown() -> bool:
+	return _cue_shown
+
+
+## The cue line of this level ("" when it has none): the level's cue and how
+## to see more. `written`: the status line's text, without the key while key
+## hints are hidden (spec 15.23); else the spoken form, with the key.
+func cue_text(written: bool = true) -> String:
+	if level == null or not level.has_cue():
+		return ""
+	var cue: String = I18n.t_data(level.cue).strip_edges()
+	var key: String = KeyBindings.label(KeyBindings.TUTORIAL)
+	if not key.is_empty() and (not written or Keycap.hints_shown()):
+		return I18n.t("%s Press %s for the tutorial.") % [cue, key]
+	return I18n.t("%s The Tutorial button shows how it works.") % cue
 
 
 ## True while the animated tutorial is open (is_dialog_open() is true too).
@@ -1378,7 +1489,8 @@ func close_dialog() -> void:
 ## every resolved pulse plus the current layout; the simulation is
 ## deterministic, so replaying them restores score, chaos and progress.
 ## "tutorial_step" is the step of the open tutorial, -1 when it is closed
-## (spec 15.25: a layout flip keeps it open).
+## (spec 15.25: a layout flip keeps it open). "cue" is true while the level's
+## cue is on the status line (spec 15.30: a resumed board writes it again).
 func get_resume_state() -> Dictionary:
 	if session == null:
 		return {}
@@ -1392,6 +1504,7 @@ func get_resume_state() -> Dictionary:
 	state["rewind_marks"] = _rewind_marks.duplicate(true)
 	state["hint_mark"] = _hint_mark()
 	state["tutorial_step"] = _tutorial.step_index() if is_tutorial_open() and _tutorial != null else -1
+	state["cue"] = _cue_shown
 	_log_save(state)
 	return state
 
@@ -1650,6 +1763,8 @@ func _build_ui() -> void:
 	add_child(_hud)
 	_hud.pulse_pressed.connect(_on_pulse_pressed)
 	_hud.hint_pressed.connect(_on_hint_pressed)
+	if _hud.has_signal(&"tutorial_pressed"):
+		_hud.connect(&"tutorial_pressed", _on_tutorial_button_pressed)
 	_hud.restart_pressed.connect(_on_restart_pressed)
 	_hud.menu_pressed.connect(_on_menu_pressed)
 	_hud.settings_pressed.connect(_on_settings_pressed)
@@ -2192,8 +2307,34 @@ func _announce(text: String) -> void:
 ## `text` (the written form leaves key names out while key hints are hidden,
 ## spec 15.23; the spoken form keeps them). "" = the same as `text`.
 func _set_status(text: String, is_error: bool = false, spoken: String = "") -> void:
+	if not _writing_cue:
+		_cue_shown = false
 	if _hud != null:
 		_hud.set_status(text, is_error, spoken)
+
+
+## Puts the level's cue on the status line (spec 15.30); `announce` also
+## gives it to screen readers. Nothing when the level has no cue.
+func _show_cue(announce: bool = true) -> void:
+	var written: String = cue_text(true)
+	if written.is_empty():
+		return
+	_writing_cue = true
+	_set_status(written, false, cue_text(false))
+	_writing_cue = false
+	_cue_shown = true
+	if announce:
+		_announce(cue_text(false))
+
+
+## The first board action ends the cue: the plan status comes back, unless
+## something else has already written the status line.
+func _dismiss_cue() -> void:
+	if not _cue_shown:
+		return
+	_cue_shown = false
+	if session != null and not session.is_finished and not _replaying and not _ending:
+		_set_plan_status()
 
 
 ## The status line says what to do next (_plan_status): written without key
@@ -2581,7 +2722,9 @@ func _on_key_bindings_changed(_action: StringName) -> void:
 		return
 	accessibility_description = _board_description()
 	_update_all_cell_a11y()
-	if _can_edit():
+	if _cue_shown:
+		_show_cue(false)
+	elif _can_edit():
 		_set_plan_status()
 
 
@@ -3093,6 +3236,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		if _action(event, &"ui_accept") or _action(event, &"start_pulse"):
 			skip_replay()
 			get_viewport().set_input_as_handled()
+		elif _action(event, KeyBindings.TUTORIAL):
+			# Refused with the gentle line (spec 15.30).
+			request_tutorial(&"key")
+			get_viewport().set_input_as_handled()
 		return
 	if session == null:
 		return
@@ -3115,6 +3262,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		show_hint()
 	elif _action(event, &"restart_level"):
 		restart_level()
+	elif _action(event, KeyBindings.TUTORIAL):
+		request_tutorial(&"key")
 	else:
 		handled = false
 	if handled:
@@ -3436,7 +3585,14 @@ func _on_tutorial_closed() -> void:
 func _on_dialog_tutorial_pressed() -> void:
 	_ui_pressed()
 	_close_dialog()
+	_tutorial_by_player = true
 	open_tutorial()
+	_tutorial_by_player = false
+
+
+## The HUD's Tutorial pill (spec 15.30).
+func _on_tutorial_button_pressed() -> void:
+	request_tutorial(&"button")
 
 
 func _show_load_error(n: int) -> void:
@@ -4328,6 +4484,11 @@ func _begin_ending() -> void:
 			saves.record_result(level_number, session.score, session.stars)
 		# Every finished attempt counts, won or not (spec 15.21).
 		attempt_no = saves.note_attempt(level_number)
+		# A try that was not won (overload, stasis, goal not met) counts
+		# towards opening the tutorial (spec 15.30). Leaving for the menu
+		# never gets here.
+		if not won:
+			saves.note_fail(level_number)
 	var summary: Dictionary = session.get_summary()
 	# The extras the play report needs (spec 15.21; see GameEvents.level_finished).
 	summary["timing"] = _pacer.summary() if _pacer != null else {}
@@ -4933,7 +5094,9 @@ func _on_hint_hide_pressed() -> void:
 func _on_hint_tutorial_pressed() -> void:
 	_ui_pressed()
 	hide_hint()
+	_tutorial_by_player = true
 	open_tutorial()
+	_tutorial_by_player = false
 
 
 ## The chip's Restart button (shown when the hint says the level is lost).
@@ -5001,6 +5164,9 @@ func _log_wave() -> int:
 
 
 func _log_add(kind: String, extra: Dictionary = {}) -> void:
+	# The first board action ends the level's cue (spec 15.30).
+	if _cue_shown and (kind == "pulse" or ActionLog.PLAYER_KINDS.has(kind)):
+		_dismiss_cue()
 	if _log != null:
 		_log.add(kind, _log_wave(), extra)
 
@@ -5191,11 +5357,13 @@ func _log_wire() -> void:
 # After _tutorial.open() succeeded. The player's open() has already emitted
 # step_changed for its first step, which _on_log_tutorial_step() ignored: the
 # order in the log is always tut_open, tut_step. A tutorial reopened by a
-# resume (the restored log says it is open) adds neither.
+# resume (the restored log says it is open) adds neither. `again` (spec
+# 15.30) is true when the player opened it (_tutorial_by_player) or it was
+# opened before in this visit; the game's own openings say false.
 func _log_tutorial_opened() -> void:
 	if _log == null or _log.tutorial_open():
 		return
-	_log_add("tut_open", {"again": _log.tutorial_opened()})
+	_log_add("tut_open", {"again": _tutorial_by_player or _log.tutorial_opened()})
 	_log_add("tut_step", {"step": _tutorial.step_index()})
 
 

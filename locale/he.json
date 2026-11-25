@@ -1465,5 +1465,18 @@
 	"Wave %d of %d finished. %d collected, %d lost. Minus %d points.": [
 		"גל %d מתוך %d הסתיים. %d נקלטו, %d אבדו. פחות %d נקודה.",
 		"גל %d מתוך %d הסתיים. %d נקלטו, %d אבדו. פחות %d נקודות."
-	]
+	],
+	"Here is how this level works.": "כך עובד השלב הזה.",
+	"The tutorial opens while you plan a wave.": "ההדרכה נפתחת בזמן תכנון גל.",
+	"This level has no tutorial.": "לשלב הזה אין הדרכה.",
+	"%s Press %s for the tutorial.": "%s ללחוץ %s להדרכה.",
+	"%s The Tutorial button shows how it works.": "%s הכפתור \"הדרכה\" מראה איך זה עובד.",
+	"Open tutorial": "פתיחת הדרכה",
+	"New: Tide [-].": "חדש: Tide [-].",
+	"New: the gauge, Basis and Overlord.": "חדש: המד, Basis ו־Overlord.",
+	"New: Echo [*].": "חדש: Echo [*].",
+	"New: Prism [/].": "חדש: Prism [/].",
+	"New: notes move along a cycle.": "חדש: התווים מתקדמים במעגל.",
+	"New: Observers that wait.": "חדש: Observers שמחכים.",
+	"New: a timer on every wave.": "חדש: טיימר בכל גל."
 }

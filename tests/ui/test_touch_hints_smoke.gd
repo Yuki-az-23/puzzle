@@ -178,6 +178,7 @@ func _run() -> void:
 		await _frames(3)
 		var where: String = "%dx%d" % [size.x, size.y]
 		await _test_tutorial(where)
+		await _test_cue(where)
 		await _test_hud(1, where)
 		await _test_hud(23, where)
 		await _test_title(where)
@@ -265,6 +266,8 @@ func _start_level(n: int) -> Control:
 
 func _test_tutorial(where: String) -> void:
 	_section("level 1 tutorial %s" % where)
+	# Spec 15.30: level 1 opens its tutorial on the first visit only.
+	_saves.call("reset_tutorials")
 	var board: Control = await _start_level(1)
 	if not _check(board != null and bool(board.call("is_tutorial_open")), "%s: level 1 opens its tutorial" % where):
 		return
@@ -288,6 +291,20 @@ func _test_tutorial(where: String) -> void:
 		tutorial.call("next")
 	_check(touch_steps >= 1 and wrong.is_empty(), "%s: every step with a caption_touch shows it (%d steps) %s" % [where, touch_steps, str(wrong)])
 	_check_capless(tutorial, ["BackButton", "SkipButton", "ReplayButton", "NextButton"], "%s tutorial" % where)
+
+
+## Spec 15.30: level 7's cue on a touch phone is written without the key
+## and points to the Tutorial button; its spoken form keeps the key.
+func _test_cue(where: String) -> void:
+	_section("level 7 cue %s" % where)
+	var board: Control = await _start_level(7)
+	if not _check(board != null and bool(board.call("is_cue_shown")), "%s: level 7 shows its cue" % where):
+		return
+	var status: Label = board.get_node("HUD").find_child("Status", true, false) as Label
+	var key: String = KeyBindings.label(KeyBindings.TUTORIAL)
+	_check(status.text.contains("The Tutorial button shows how it works.") and not status.text.contains("Press %s" % key),
+		"%s: the written cue has no key ('%s')" % [where, status.text])
+	_check(status.accessibility_name.contains("Press %s for the tutorial." % key), "%s: the spoken cue names the key ('%s')" % [where, status.accessibility_name])
 
 
 func _test_hud(n: int, where: String) -> void:
@@ -718,6 +735,7 @@ func _test_key_press() -> void:
 		var how: String = "Right, consumed by the tutorial" if consumed else "Shift"
 		_section("a key press in the open tutorial (%s)" % how)
 		await _hide_again()
+		_saves.call("reset_tutorials")
 		var tutorial_board: Control = await _start_level(1)
 		if not _check(tutorial_board != null and bool(tutorial_board.call("is_tutorial_open")), "level 1 opens its tutorial"):
 			continue

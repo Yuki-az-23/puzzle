@@ -1487,5 +1487,18 @@
 	"Wave %d of %d finished. %d collected, %d lost. Minus %d points.": [
 		"Unda %d da %d terminada. %d rimnadas, %d persas. Minus %d punct.",
 		"Unda %d da %d terminada. %d rimnadas, %d persas. Minus %d puncts."
-	]
+	],
+	"Here is how this level works.": "Uschia funcziuna quest nivel.",
+	"The tutorial opens while you plan a wave.": "Il tutorial s'avra durant che ti planisas ina unda.",
+	"This level has no tutorial.": "Quest nivel n'ha nagin tutorial.",
+	"%s Press %s for the tutorial.": "%s Smatga %s per il tutorial.",
+	"%s The Tutorial button shows how it works.": "%s Il buttun Tutorial mussa co che quai funcziuna.",
+	"Open tutorial": "Avrir il tutorial",
+	"New: Tide [-].": "Nov: Tide [-].",
+	"New: the gauge, Basis and Overlord.": "Nov: l'indicatur, Basis ed Overlord.",
+	"New: Echo [*].": "Nov: Echo [*].",
+	"New: Prism [/].": "Nov: Prism [/].",
+	"New: notes move along a cycle.": "Nov: las notas passan en in ciclus.",
+	"New: Observers that wait.": "Nov: Observers che spetgan.",
+	"New: a timer on every wave.": "Nov: in temp per mintga unda."
 }

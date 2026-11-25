@@ -906,6 +906,12 @@ func _test_tutorial_fit(n: int, frame: Vector2, scale: float) -> void:
 	board.call("setup", {"level_number": n})
 	holder.add_child(board)
 	await _frames(4)
+	# Spec 15.30: tutorials are closed by default; open it as the Tutorial
+	# key does, so every level keeps its fit coverage.
+	if not bool(board.call("is_tutorial_open")):
+		board.call("open_tutorial")
+		await _frames(2)
+	_check(bool(board.call("is_tutorial_open")), "level %d: the tutorial opens" % n)
 	if not bool(board.call("is_tutorial_open")):
 		await _free_board(board)
 		return
@@ -1359,7 +1365,7 @@ func _test_portrait_tutorial(n: int, frame: Vector2, scale: float) -> void:
 	UiStyle.set_portrait_form(false)
 
 
-## The intro dialog (every level opens its tutorial instead, so level 25's
+## The intro dialog (every level has a tutorial instead, so level 25's
 ## intro is shown the way load_level() shows one): upright it is at most
 ## the window's width - 32 and lies inside the window.
 func _test_portrait_dialog(frame: Vector2, scale: float) -> void:
