@@ -2968,10 +2968,29 @@ func _test_start_policy() -> void:
 	board.call("play_solution_step")
 	board.call("start_pulse")
 	_check(board.call("is_replaying"), "level 9: a wave is replayed")
+	var heard: int = _announcements
 	_key(KEY_T)
 	_check(not board.call("is_tutorial_open") and _status_label_of(board).text == "The tutorial opens while you plan a wave.", "level 9: T during a replay opens nothing and says why ('%s')" % _status_label_of(board).text)
+	_check(_announcements > heard and _last_announcement == "The tutorial opens while you plan a wave.", "level 9: screen readers hear the refusal too ('%s')" % _last_announcement)
 	board.call("skip_replay")
 	await _frames(1)
+	# Through to the end banner: T keeps the outcome on the status line and
+	# only tells screen readers when the tutorial can be opened.
+	guard = 0
+	while not session.is_finished and guard < 40:
+		guard += 1
+		board.call("play_solution_step")
+		board.call("start_pulse")
+		board.call("skip_replay")
+	await _frames(1)
+	_check(session.is_finished and board.get("_ending"), "level 9: the level ends with its banner")
+	var outcome_line: String = _status_label_of(board).text
+	heard = _announcements
+	_key(KEY_T)
+	await _frames(1)
+	_check(not board.call("is_tutorial_open") and _status_label_of(board).text == outcome_line and outcome_line != "The tutorial opens while you plan a wave.",
+		"level 9: T during the end banner keeps the outcome line ('%s')" % _status_label_of(board).text)
+	_check(_announcements > heard and _last_announcement == "You can open the tutorial on your next try.", "level 9: and screen readers hear when it can open ('%s')" % _last_announcement)
 	_check_no_errors("in the tutorial start policy")
 	await _free_board(board)
 
@@ -3524,8 +3543,11 @@ func _test_action_log() -> void:
 	var at: int = 0
 
 	# A fresh load, and the tutorial. Spec 15.30: it opens by itself only on
-	# a first visit of level 1 or 2, so this board's level is made unseen
-	# first (below) when it is one of them.
+	# a first visit of level 1 or 2, so this board's level was made unseen
+	# above (reset_tutorials()); there it must have opened.
+	var auto_opens: bool = _detail <= 2 and level.tutorial.has_steps()
+	if auto_opens:
+		_check(board.call("is_tutorial_open"), "level %d (unseen): the fresh load opened the tutorial" % _detail)
 	if level.tutorial.has_steps() and level.tutorial.steps.size() >= 3 and board.call("is_tutorial_open"):
 		_check_added(board, 0, [["plan", {"w": 1}], ["tut_open", {"again": false}], ["tut_step", {"step": 0}]], "a fresh load of a level with a tutorial: plan, tut_open, tut_step")
 		at = _log_size(board)

@@ -100,7 +100,8 @@ extends Control
 ##   panel where the policy says tutorial. restart_level() and a resume show
 ##   nothing new. On demand: the Tutorial key (KeyBindings.TUTORIAL, default
 ##   T) and the HUD's Tutorial pill call request_tutorial() (refused with a
-##   gentle line while a wave is replayed or the level is ending); the hint
+##   gentle line, also announced, while a wave is replayed; once the level
+##   is ending only announced, so the outcome line stays); the hint
 ##   chip's "Tutorial" button and the Hint panel's "Show tutorial" stay. A
 ##   resume state taken while the tutorial was open ("tutorial_step", spec
 ##   15.25: a layout flip or a language change) opens it again at that step,
@@ -779,10 +780,13 @@ func handle_back() -> bool:
 
 ## Loads level `n` and starts a new session on this board (debug "level 15").
 ## Returns false, and shows a message with a button back to the level select,
-## when the level is missing or invalid. `show_intro` opens the level's
-## tutorial, or its intro panel when it has none. `resume` (from
-## get_resume_state()) replays an earlier playthrough of the same level up to
-## where it was, and shows neither.
+## when the level is missing or invalid. `show_intro` starts the level as the
+## tutorial policy says (spec 15.30, LEVEL START in the header): the tutorial
+## (or the intro panel of a level with no steps), the cue on the status line,
+## or nothing. `resume` (from get_resume_state()) replays an earlier
+## playthrough of the same level up to where it was and asks no policy: it
+## reopens the tutorial at its step when the state has "tutorial_step", writes
+## the cue again when it has "cue", and otherwise shows neither.
 func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> bool:
 	_log_level_change(n)
 	_stop_everything()
@@ -931,14 +935,25 @@ func open_tutorial(step: int = 0) -> bool:
 
 ## Opens the tutorial for the player (the Tutorial key or the HUD's Tutorial
 ## pill, spec 15.30). Returns true when it is open afterwards. Refused while
-## a wave is replayed, the level is ending or over: the status line says so
-## gently. Closes an intro or Hint panel first. `how`: &"key" or &"button"
+## a wave is replayed (the status line says so gently and screen readers
+## hear it) and once the level is ending or over: then the status line keeps
+## the level's outcome and only screen readers hear that the tutorial can be
+## opened on the next try. A level with no tutorial says so the same way as a
+## replay. Closes an intro or Hint panel first. `how`: &"key" or &"button"
 ## (the button route plays the UI sound).
 func request_tutorial(how: StringName = &"button") -> bool:
 	if is_tutorial_open():
 		return true
-	if level == null or session == null or session.is_finished or _replaying or _ending:
-		_set_status(I18n.t("The tutorial opens while you plan a wave."))
+	if level == null or session == null:
+		return false
+	if session.is_finished or _ending:
+		# The status line shows the outcome; no wave is planned again here.
+		_announce(I18n.t("You can open the tutorial on your next try."))
+		return false
+	if _replaying:
+		var refusal: String = I18n.t("The tutorial opens while you plan a wave.")
+		_set_status(refusal)
+		_announce(refusal)
 		return false
 	if _dialog_mode == DIALOG_ERROR:
 		return false
@@ -950,7 +965,9 @@ func request_tutorial(how: StringName = &"button") -> bool:
 	var opened: bool = open_tutorial()
 	_tutorial_by_player = false
 	if not opened:
-		_set_status(I18n.t("This level has no tutorial."))
+		var none: String = I18n.t("This level has no tutorial.")
+		_set_status(none)
+		_announce(none)
 	return opened
 
 

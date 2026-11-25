@@ -1511,6 +1511,7 @@
 	],
 	"Here is how this level works.": "Вот как устроен этот уровень.",
 	"The tutorial opens while you plan a wave.": "Обучение открывается, пока вы планируете волну.",
+	"You can open the tutorial on your next try.": "Обучение можно открыть при следующей попытке.",
 	"This level has no tutorial.": "У этого уровня нет обучения.",
 	"%s Press %s for the tutorial.": "%s Нажмите %s, чтобы открыть обучение.",
 	"%s The Tutorial button shows how it works.": "%s Кнопка «Обучение» покажет, как это работает.",
