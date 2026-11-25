@@ -24,14 +24,6 @@ extends RefCounted
 ##   "world": 2,                    optional int 1-5; must equal ceil(number / 5)
 ##   "intro": "Text shown at level start.",   optional string
 ##   "hint": "Text shown when the player asks for a hint.",   optional string
-##   "cue": "New: Tide [-].",       optional string (spec 15.30): one line on
-##                                  the status line at the start of a level
-##                                  that brings something new (tutorials are
-##                                  closed by default). At most CUE_MAX_CHARS
-##                                  (40) characters and written WITHOUT key
-##                                  tokens: the board adds "how to get more"
-##                                  itself, with or without the key. Either
-##                                  is a warning. Translated like "intro".
 ##                                  Never write a key name into these two: the
 ##                                  player can rebind keys (spec 15.9). Write
 ##                                  "{key:ACTION}" for the key shown for an
@@ -48,6 +40,14 @@ extends RefCounted
 ##                                  board fills the tokens in when it shows the
 ##                                  text; a token that names no action is a
 ##                                  warning.
+##   "cue": "New: Tide [-].",       optional string (spec 15.30): one line on
+##                                  the status line at the start of a level
+##                                  that brings something new (tutorials are
+##                                  closed by default). At most CUE_MAX_CHARS
+##                                  (40) characters and written WITHOUT key
+##                                  tokens: the board adds "how to get more"
+##                                  itself, with or without the key. Either
+##                                  is a warning. Translated like "intro".
 ##                                  "name", "intro", "hint", "cue" and the tutorial
 ##                                  captions are the ENGLISH source texts: this
 ##                                  script keeps them as written, and every
