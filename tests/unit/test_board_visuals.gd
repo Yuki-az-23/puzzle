@@ -11,7 +11,7 @@ extends "res://tests/test_base.gd"
 ## the glass cells (GridCell: the Observer's light eases and jumps under
 ## reduced motion, collected() never flashes, no flash() at all, halos off
 ## in high contrast, reduced motion and wireframe, the Emitter's breath, the
-## rounded glass square, refused() darkens softly with a grey cross), and
+## rounded glass square, refused() shows a rose-red edge on it), and
 ## the softened effects (Dark Stage Task 7: every effect's light eases in
 ## over LIGHT_EASE_MIN on real seconds, the board has no shake), and the
 ## board's stage (EntropyBackdrop, look port T3: the pills it keeps, bottom
@@ -1138,35 +1138,96 @@ func test_board_has_no_shake() -> void:
 	assert_false("_shake_left" in names or "_shake_offset" in names, "no shake state")
 
 
-func test_refused_darkens_softly_with_a_grey_cross() -> void:
+func test_refused_shows_a_red_edge() -> void:
+	var entry: Array = _theme_settings()
+	var settings: Node = entry[0]
+	var contrast: bool = settings.get(&"high_contrast_mode")
+	var reduced: bool = settings.get(&"reduced_motion")
+	settings.set(&"high_contrast_mode", false)
+	settings.set(&"reduced_motion", false)
 	var cell: GridCell = GridCell.new()
 	cell.configure(Vector2i(1, 1))
 	cell.size = Vector2(64.0, 64.0)
 	tree.root.add_child(cell)
+	var at: Vector2 = cell.position
 	assert_near(cell.refused_level(), 0.0, "not refused yet")
 	cell.refused()
 	var step: float = 1.0 / 60.0
 	var last: float = 0.0
-	var worst: float = 0.0
+	var worst_rise: float = 0.0
+	var worst_fall: float = 0.0
 	var peak: float = 0.0
 	var elapsed: float = 0.0
+	var full_at: float = -1.0
 	var dark_at: float = -1.0
 	for i: int in 120:
 		cell._process(step)
 		elapsed += step
 		var level: float = cell.refused_level()
-		worst = maxf(worst, level - last)
+		worst_rise = maxf(worst_rise, level - last)
+		worst_fall = maxf(worst_fall, last - level)
 		peak = maxf(peak, level)
+		if level < last and full_at < 0.0:
+			full_at = elapsed
 		if level <= 0.0 and dark_at < 0.0 and peak > 0.0:
 			dark_at = elapsed
 		last = level
-	assert_true(worst <= step / UiStyle.LIGHT_EASE_MIN + 0.001, "rises over LIGHT_EASE_MIN (%.4f a frame)" % worst)
-	assert_near(peak, 1.0, "reaches full", 0.02)
+	assert_true(worst_rise <= step / StageLight.RISE_SECONDS + 0.001, "rises over 0.5 s (%.4f a frame)" % worst_rise)
+	assert_true(worst_fall <= step / StageLight.FALL_SECONDS + 0.001, "falls over 0.8 s (%.4f a frame)" % worst_fall)
+	assert_true(full_at >= StageLight.RISE_SECONDS, "full no sooner than 0.5 s (falls from %.3f)" % full_at)
+	assert_near(peak, 1.0, "reaches full", 0.03)
 	assert_true(dark_at >= StageLight.RISE_SECONDS + StageLight.FALL_SECONDS - 0.02, "fades out over FALL_SECONDS (%.3f s)" % dark_at)
-	assert_near(GridCell.REFUSED_SHADE, 0.4, "a board.bg overlay at 40 %")
+	assert_eq(cell.position, at, "no shake: the cell never moves")
 	var overlay: Node = cell.get_node_or_null(^"Refused")
 	assert_true(overlay != null and overlay.get_index() == cell.get_child_count() - 1, "drawn above everything in the cell")
 	cell.free()
+
+	# The edge: board.refused on the glass square itself, a line (never a
+	# dot or a fill); its glow lines at most 40 % and inside the cell.
+	var red: Color = UiStyle.color(&"board.refused")
+	assert_eq(red, Color("#ff4d6a"), "the rose red of the port design")
+	assert_false(&"board.refused" in UiStyle.CHROME_ACCENTS, "not a chrome accent")
+	var size: Vector2 = Vector2(64.0, 64.0)
+	var glass: Rect2 = GridCell.glass_rect(size)
+	var lines: Array[Dictionary] = GridCell.refused_lines(size, 1.0, false, false)
+	var main: Dictionary = lines[lines.size() - 1]
+	assert_eq(main["rect"], glass, "the edge is the cell's own rounded square")
+	assert_near(float(main["radius"]), 64.0 * GridCell.GLASS_RADIUS, "with the glass radius")
+	assert_true(float(main["width"]) >= 3.0 and float(main["width"]) < 8.0, "a line of a few px, not a fill (%.1f)" % float(main["width"]))
+	assert_true(lines.size() > 1, "a soft glow round it")
+	for line: Dictionary in lines:
+		var rect: Rect2 = line["rect"]
+		assert_true(Rect2(Vector2.ZERO, size).grow(0.01).encloses(rect), "inside the cell (%s)" % rect)
+		assert_true(rect.size.x >= glass.size.x * 0.5, "an edge round the square, never a dot (%s)" % rect)
+		assert_false(line["white"], "no white line outside high contrast")
+		if line != main:
+			assert_true(float(line["alpha"]) <= GridCell.REFUSED_GLOW_MAX + 0.0001, "glow at most 40 %% (%.2f)" % float(line["alpha"]))
+
+	# Reduced motion: one still edge, no glow, for 1.3 s.
+	var still: Array[Dictionary] = GridCell.refused_lines(size, 1.0, false, true)
+	assert_eq(still.size(), 1, "no glow under reduced motion")
+	settings.set(&"reduced_motion", true)
+	var calm: GridCell = GridCell.new()
+	calm.configure(Vector2i(0, 0))
+	calm.size = size
+	tree.root.add_child(calm)
+	calm.refused()
+	assert_near(calm.refused_level(), 1.0, "a still edge at once (a 3 px line, not a light)")
+	var shown: float = 0.0
+	while calm.refused_level() >= 1.0 and shown < 3.0:
+		calm._process(step)
+		shown += step
+	assert_near(shown, GridCell.REFUSED_STILL_SECONDS, "for 1.3 s", step + 0.001)
+	calm.free()
+
+	# High contrast: a wider edge with a white line inside it, no glow.
+	var strong: Array[Dictionary] = GridCell.refused_lines(size, 1.0, true, false)
+	assert_eq(strong.size(), 2, "edge and inner line only")
+	assert_true(float(strong[0]["width"]) > float(main["width"]), "wider than the normal edge")
+	assert_false(strong[0]["white"], "the edge is red")
+	assert_true(strong[1]["white"], "a white line inside it")
+	assert_true((strong[1]["rect"] as Rect2).size.x < (strong[0]["rect"] as Rect2).size.x, "inside the edge")
+	_drop_theme_settings(entry, contrast, reduced)
 
 	var observer: GridCell = _observer_cell(2)
 	observer.refused()

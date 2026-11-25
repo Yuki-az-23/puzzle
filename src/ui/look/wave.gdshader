@@ -6,8 +6,11 @@
 //
 // u_wa[i] = (origin x, origin y, dir x, dir y) in cells; u_wb[i] = (t - the
 // crest's start at the arrival, in seconds; the way to the edge L in cells;
-// the operator kind 0-3; gain 0..1, 0 = slot unused). The loop has a fixed
-// bound (WAVE_SLOTS = 8, as WebGL wants) and skips an unused slot at once.
+// the operator kind 0-3; gain 0..1, 0 = slot unused); u_wc[i].x = that
+// front's own speed in cells/s (0 = u_shape.x). The game's board
+// (src/ui/look/wave_layer.gd, ReplayLightPlan) sends it, so a faster replay's
+// crest still leads its particles. The loop has a fixed bound (WAVE_SLOTS =
+// 8, as WebGL wants) and skips an unused slot at once.
 //
 // Texture (the operator's character), always FIXED IN SPACE, drifting at
 // most 0.1 units a second: it only shapes the light the eased envelope
@@ -22,6 +25,7 @@ render_mode blend_add, unshaded;
 uniform vec2 u_cells = vec2(5., 4.);
 uniform vec4 u_wa[8];
 uniform vec4 u_wb[8];
+uniform vec4 u_wc[8];
 // (speed cells/s, rise s, fall s, half width at the operator)
 uniform vec4 u_shape = vec4(6., .65, .8, .34);
 // (widen per cell, fade share, back, 0)
@@ -51,7 +55,8 @@ void fragment(){
     float hw = u_shape.w + u_shape2.x*max(d, 0.);
     float q = s/hw;
     float form = exp(-q*q)*smoothstep(-u_shape2.z, .1, d)*(1. - smoothstep(u_shape2.y*L, L, d));
-    float tau = b.x - d/u_shape.x;
+    float speed = u_wc[i].x > 0. ? u_wc[i].x : u_shape.x;
+    float tau = b.x - d/speed;
     float env = tau <= 0. ? smoothstep(-u_shape.y, 0., tau) : 1. - smoothstep(0., u_shape.z, tau);
     float v = form*env*b.w;
     if(v <= .0001) continue;

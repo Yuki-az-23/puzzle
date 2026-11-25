@@ -310,6 +310,7 @@ func _run() -> void:
 	await _test_crystal_accessibility()
 	await _test_divider_split()
 	await _test_stage_lights()
+	await _test_wave_in_sync()
 	if _detail > 0:
 		await _test_particle_cell_descriptions()
 	await _test_missing_level()
@@ -2212,6 +2213,89 @@ func _test_stage_lights() -> void:
 	_set_setting("graphics", &"graphics", LookLevel.FULL)
 
 
+## Look port T5: on level 10's first wave every operator's light is at its
+## peak within one frame of its particle's arrival (ReplayLightPlan's
+## arrivals, which follow the board's steps), the wave's fronts crest on
+## the same arrivals and light, and a skip lets every light fall.
+func _test_wave_in_sync() -> void:
+	print("")
+	print("--- Pulse, wave and lights in sync (level 10) ---")
+	_set_setting("graphics", &"graphics", LookLevel.FULL)
+	var board: Control = await _driven_board(10, 0, Vector2(1280.0, 1280.0), false)
+	_check(board.call("start_pulse"), "level 10: start_pulse()")
+	var plan: RefCounted = board.call("light_plan")
+	var waves: Control = board.call("wave_layer")
+	_check(plan != null and waves != null and waves.get_parent() == board, "level 10: a light plan and the WaveLayer")
+	if plan == null or waves == null:
+		board.call("skip_replay")
+		await _free_framed_board(board)
+		return
+	_check(waves.get_index() > board.get_node("PathLayer").get_index() and waves.get_index() < board.get_node("OperatorLayer").get_index(),
+		"level 10: the WaveLayer is between PathLayer and OperatorLayer")
+	var pulse_at: float = board.call("look_clock")
+	var hits: Array = plan.get("hits")
+	var fronts: Array = plan.get("fronts")
+	_check(not hits.is_empty() and not fronts.is_empty(), "level 10: operators act and send fronts (%d hits, %d fronts)" % [hits.size(), fronts.size()])
+	for front: Dictionary in fronts:
+		var crest_on_a_hit: bool = false
+		for hit: Dictionary in hits:
+			crest_on_a_hit = crest_on_a_hit or is_equal_approx(float(hit["arrival"]), float(front["t_crest"]))
+		_check(crest_on_a_hit, "level 10: front %s crests on an arrival" % front["key"])
+	# Peaks: the frames where a view stops rising.
+	var rising: Dictionary[Vector2i, bool] = {}
+	var before: Dictionary[Vector2i, float] = {}
+	var peaks: Dictionary[Vector2i, Array] = {}
+	var waves_lit: int = 0
+	var frames: int = 0
+	var end_at: float = pulse_at
+	for hit: Dictionary in hits:
+		end_at = maxf(end_at, float(hit["arrival"]))
+	while float(board.call("look_clock")) < end_at + 0.3 and frames < 2400:
+		var prev_clock: float = board.call("look_clock")
+		await _step_lights(board)
+		frames += 1
+		var now: float = board.call("look_clock")
+		waves_lit = maxi(waves_lit, int(waves.call("lit_fronts")))
+		for view: OperatorView in _views_of(board):
+			var cell: Vector2i = view.grid_pos
+			var level: float = view.light_level()
+			var last: float = before.get(cell, 0.0)
+			if level > last + 0.000001:
+				rising[cell] = true
+			elif rising.get(cell, false) and level < last - 0.000001:
+				rising[cell] = false
+				if not peaks.has(cell):
+					peaks[cell] = []
+				# Full was reached inside the previous frame or this one.
+				peaks[cell].append(Vector2(prev_clock - LIGHT_DT, now))
+			before[cell] = level
+	var checked: int = 0
+	for hit: Dictionary in hits:
+		var arrival: float = hit["arrival"]
+		if arrival - pulse_at < StageLight.RISE_SECONDS:
+			continue
+		var cell: Vector2i = hit["cell"]
+		var near: bool = false
+		for span: Vector2 in peaks.get(cell, []):
+			near = near or (arrival >= span.x - LIGHT_DT - 0.0001 and arrival <= span.y + LIGHT_DT + 0.0001)
+		_check(near, "level 10: the operator at %s peaks within one frame of its arrival %.3f (peaks %s)" % [cell, arrival - pulse_at, str(peaks.get(cell, []))])
+		checked += 1
+	_check(checked >= 1, "level 10: arrivals after 0.5 s checked (%d)" % checked)
+	_check(waves_lit > 0, "level 10: the wave lit (%d fronts at once)" % waves_lit)
+	board.call("skip_replay")
+	var falling: bool = true
+	var levels: Dictionary[OperatorView, float] = {}
+	for view: OperatorView in _views_of(board):
+		levels[view] = view.light_level()
+	await _step_lights(board)
+	for view: OperatorView in _views_of(board):
+		falling = falling and view.light_level() <= levels.get(view, 0.0) + 0.000001
+		falling = falling and levels.get(view, 0.0) - view.light_level() <= LIGHT_DT / StageLight.FALL_SECONDS + 0.0001
+	_check(falling, "level 10: after a skip every light falls, none is cut")
+	_check_no_errors("level 10: pulse, wave and lights in sync")
+	await _free_framed_board(board)
+
+
 ## The first level and wave of the stored solutions where `want` happens:
 ## &"echo", an Echo [*] acts on a particle (an action other than
 ## KIND_PASS); &"pass", an operator only lets particles pass for the whole
@@ -2351,9 +2435,9 @@ func _visible_light_quads(board: Control) -> int:
 	return int(parts["auras"]) + int(parts["halos"]) + int(parts["trails"]) + int(parts["effects"])
 
 
-## Lit on act, then setting flips mid-replay. The Echo stays dark until its
-## operate event, then its light_level() rises step after step and its aura
-## shows. While that aura shows, high contrast (then reduced motion) turns
+## Lit on act, then setting flips mid-replay. The Echo stays dark until
+## RISE_SECONDS before its operate event, rises to its peak on it (look port
+## T5), then its light_level() falls step after step and its aura shows. While that aura shows, high contrast (then reduced motion) turns
 ## on: by the next frame no view's aura_visible(), no halo, trail or aura
 ## quad, no reflection wanted, light levels unchanged; the Aura nodes hide on
 ## the next step while the light keeps its level. High contrast drops the
@@ -2380,23 +2464,39 @@ func _test_lit_on_act_and_modes(echo: Dictionary, frame: Vector2, portrait: bool
 			hit[0] = true
 	_events.connect("cascade_event", listener)
 	_check(board.call("start_pulse"), "%s: start_pulse()" % label)
-	var dark_until_act: bool = true
+	# Look port T5: the light rises over RISE_SECONDS so that it is full when
+	# the particle arrives (ReplayLightPlan), then falls.
+	var pulse_at: float = board.call("look_clock")
+	var dark_then_rising: bool = true
+	var started: bool = false
+	var level_before: float = 0.0
 	var frames: int = 0
 	while not hit[0] and board.call("is_replaying") and frames < 1200:
-		dark_until_act = dark_until_act and view.light_level() == 0.0 and not view.aura_visible()
+		var level: float = view.light_level()
+		if not started and level > 0.0:
+			started = true
+		if not started:
+			dark_then_rising = dark_then_rising and not view.aura_visible()
+		else:
+			dark_then_rising = dark_then_rising and level >= level_before - 0.000001
+		level_before = level
 		await _step_lights(board)
 		frames += 1
 	_events.disconnect("cascade_event", listener)
 	_check(hit[0], "%s: the replay reaches the Echo's operate event (frame %d)" % [label, frames])
-	_check(dark_until_act, "%s: the Echo is dark until it acts" % label)
-	var last: float = view.light_level()
-	var rises: int = 0
+	_check(dark_then_rising, "%s: the Echo is dark, then only rises until it acts" % label)
+	var acted_after: float = float(board.call("look_clock")) - pulse_at
+	var at_act: float = view.light_level()
+	_check(at_act >= 0.93 or acted_after < StageLight.RISE_SECONDS + LIGHT_DT,
+		"%s: its light is at its peak when it acts (%.3f, %.2f s after the pulse)" % [label, at_act, acted_after])
+	var last: float = at_act
+	var falls: int = 0
 	for i: int in 10:
 		await _step_lights(board)
-		if view.light_level() > last + 0.000001:
-			rises += 1
+		if view.light_level() < last - 0.000001:
+			falls += 1
 		last = view.light_level()
-	_check(rises == 10 and last > 0.0 and last < 1.0, "%s: its light_level() rises on every following step (%d of 10, now %.3f)" % [label, rises, last])
+	_check(falls >= 9 and last > 0.0 and last < 1.0, "%s: then its light_level() falls step after step (%d of 10, now %.3f)" % [label, falls, last])
 	var aura_node: Node2D = view.get_node_or_null(^"Aura") as Node2D
 	_check(view.aura_visible() and aura_node != null and aura_node.visible, "%s: its aura shows" % label)
 	# Look port T4: at Full the aura is the operator's own shader quad,

@@ -58,11 +58,19 @@ extends Control
 ##   ways, so a rewind never cuts it), and jumps there under reduced motion.
 ##   set_collector() shows the fill of a freshly built Observer at once.
 ##   `collected()` (a particle arrived) only nudges that easing; there is no
-##   flash. `refused()` is the soft "not here" cue: over LIGHT_EASE_MIN
-##   (StageLight.RISE_SECONDS) the cell darkens under a board.bg overlay at
-##   REFUSED_SHADE (40 %) with a small cross in stage.muted, then both fade
-##   out over StageLight.FALL_SECONDS (real seconds, in every mode; no red,
-##   no shake). `refused_level()` is that cue's strength 0..1. An Emitter
+##   flash. `refused()` is the "not here" cue (look port design section 7,
+##   owner answer 3): a rose-red edge (board.refused, #ff4d6a) on the cell's
+##   own rounded glass square, never a dot or a fill (the Amplitude particle
+##   is red too), and never a shake. Its level is a StageLight: it rises
+##   over StageLight.RISE_SECONDS (0.5 s) and falls over FALL_SECONDS (0.8 s),
+##   real seconds. A soft glow of fainter lines just inside and outside the
+##   edge (at most REFUSED_GLOW_MAX, 40 % of an additive halo) goes with it,
+##   not in high contrast or under reduced motion. Reduced motion: a still
+##   edge, shown at once, for REFUSED_STILL_SECONDS (1.3 s), no glow (a 3 px
+##   line on one cell, not a light). High contrast: a wider edge with a
+##   white line inside it, no glow. `refused_level()` is that cue's strength
+##   0..1. (The grey cross of a lost particle is the ParticleSpawner's and
+##   stays grey.) An Emitter
 ##   breathes: a child Node2D "Glow" (additive
 ##   LightTextures.halo(), GLOW_SCALE of the cell) in the
 ##   particle colour at alpha emitter_glow_alpha(t) = 0.25 + 0.15 *
@@ -119,11 +127,17 @@ const EMITTER_GLOW_BASE: float = 0.25
 const EMITTER_GLOW_BREATH: float = 0.15
 ## A full Observer's halo alpha.
 const OBSERVER_GLOW_ALPHA: float = 0.5
-## refused(): the board.bg overlay's alpha at full strength, and the cross's
-## half arm and stroke as shares of the cell.
-const REFUSED_SHADE: float = 0.4
-const REFUSED_CROSS_ARM: float = 0.12
-const REFUSED_CROSS_WIDTH: float = 0.04
+## refused(): the red edge's width as a share of the cell (at least
+## REFUSED_MIN_WIDTH px), the strongest alpha of its soft glow lines, how
+## long reduced motion shows the still edge, and the extra width and the
+## white inner line of high contrast.
+const REFUSED_WIDTH: float = 0.045
+const REFUSED_MIN_WIDTH: float = 3.0
+const REFUSED_GLOW_MAX: float = 0.4
+const REFUSED_GLOW_LINES: int = 3
+const REFUSED_STILL_SECONDS: float = 1.3
+const REFUSED_CONTRAST_EXTRA: float = 2.0
+const REFUSED_INNER_LINE: float = 2.0
 ## The halo's side as a share of the cell (the texture fades out well
 ## inside its square, so the light stays on its own cell).
 const GLOW_SCALE: float = 1.0
@@ -171,6 +185,7 @@ var _breath_time: float = 0.0
 var _glow: CellGlow = null
 var _content: CellContent = null
 var _refused_light: StageLight = StageLight.new()
+var _refused_still: float = 0.0
 var _refused_node: CellRefused = null
 
 
@@ -206,9 +221,11 @@ class CellContent:
 			host.call(&"_draw_content", self)
 
 
-## The refused() cue (see LIGHT in the header): a board.bg overlay and a
-## stage.muted cross at the strength of the cell's refused light; the
-## cell's last child, so it reads above the content.
+## The refused() cue (see LIGHT in the header): the board.refused edge on
+## the cell's glass square at the strength of the cell's refused light; the
+## cell's last child, so it reads above the content. Its lines stay inside
+## the cell (the glow's outer lines in the glass inset), so a neighbour
+## drawn later never cuts them.
 class CellRefused:
 	extends Node2D
 
@@ -223,15 +240,15 @@ class CellRefused:
 		var extent: float = minf(host.size.x, host.size.y)
 		if extent < 4.0:
 			return
-		var shade: Color = ThemePalette.board_background()
-		draw_rect(Rect2(Vector2.ZERO, host.size), Color(shade.r, shade.g, shade.b, REFUSED_SHADE * strength), true)
-		var muted: Color = ThemePalette.stage_muted()
-		var cross: Color = Color(muted.r, muted.g, muted.b, strength)
-		var center: Vector2 = host.size * 0.5
-		var arm: float = extent * REFUSED_CROSS_ARM
-		var width: float = maxf(2.0, extent * REFUSED_CROSS_WIDTH)
-		draw_line(center + Vector2(-arm, -arm), center + Vector2(arm, arm), cross, width, true)
-		draw_line(center + Vector2(-arm, arm), center + Vector2(arm, -arm), cross, width, true)
+		var red: Color = UiStyle.color(&"board.refused")
+		# The outer script's statics, through the host (an inner class
+		# cannot name them).
+		var lines: Array = host.call(&"refused_lines", host.size, strength, ThemePalette.high_contrast(), ThemePalette.reduced_motion())
+		for line: Dictionary in lines:
+			var points: PackedVector2Array = host.call(&"rounded_points", line["rect"], line["radius"])
+			points.append(points[0])
+			var tint: Color = Color.WHITE if line["white"] else red
+			draw_polyline(points, Color(tint.r, tint.g, tint.b, float(line["alpha"])), line["width"], true)
 
 
 func _init() -> void:
@@ -336,22 +353,61 @@ func collected() -> void:
 	queue_redraw()
 
 
-## A placement or a particle was refused here: the cell darkens softly and
-## a grey cross shows, then both fade (see LIGHT in the header). Never red,
-## never a shake. Again while it shows: rises again from where it is.
+## A placement or a particle was refused here: a red edge rises on the
+## cell's glass square and falls (see LIGHT in the header); under reduced
+## motion a still edge for REFUSED_STILL_SECONDS. Never a dot, never a
+## shake. Again while it shows: rises again from where it is.
 func refused() -> void:
 	if _refused_node == null:
 		_refused_node = CellRefused.new()
 		_refused_node.name = "Refused"
 		add_child(_refused_node)
 	_keep_refused_last()
-	_refused_light.hit()
+	if ThemePalette.reduced_motion():
+		_refused_still = REFUSED_STILL_SECONDS
+		_refused_node.strength = refused_level()
+		_refused_node.queue_redraw()
+	else:
+		_refused_light.hit()
 	set_process(true)
 
 
 ## The refused() cue's strength 0..1 (0 when it is not showing).
 func refused_level() -> float:
-	return _refused_light.level
+	return maxf(_refused_light.level, 1.0 if _refused_still > 0.0 else 0.0)
+
+
+## The lines of the refused() edge on a cell of `cell_size` at `level`
+## (pure): [{rect, radius, width, alpha, white}], drawn in order. The edge
+## is the glass square itself (glass_rect(), GLASS_RADIUS); high contrast
+## makes it REFUSED_CONTRAST_EXTRA wider with a white REFUSED_INNER_LINE
+## inside it; elsewhere, unless `reduced`, REFUSED_GLOW_LINES fainter lines
+## on each side of it (alpha at most REFUSED_GLOW_MAX x level) are its glow.
+static func refused_lines(cell_size: Vector2, level: float, high_contrast: bool, reduced: bool) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var extent: float = minf(cell_size.x, cell_size.y)
+	if level <= 0.0 or extent <= 0.0:
+		return out
+	var rect: Rect2 = glass_rect(cell_size)
+	var radius: float = extent * GLASS_RADIUS
+	var width: float = maxf(REFUSED_MIN_WIDTH, extent * REFUSED_WIDTH)
+	if high_contrast:
+		var wide: float = width + REFUSED_CONTRAST_EXTRA
+		out.append({"rect": rect, "radius": radius, "width": wide, "alpha": level, "white": false})
+		var inset: float = wide * 0.5 + REFUSED_INNER_LINE * 0.5
+		out.append({"rect": rect.grow(-inset), "radius": maxf(radius - inset, 1.0), "width": REFUSED_INNER_LINE, "alpha": level, "white": true})
+		return out
+	if not reduced:
+		var room: float = extent * GLASS_INSET
+		for i: int in REFUSED_GLOW_LINES:
+			var share: float = float(i + 1) / float(REFUSED_GLOW_LINES + 1)
+			var alpha: float = REFUSED_GLOW_MAX * (1.0 - share) * level
+			var outward: float = room * share
+			var inward: float = width * 0.7 * float(i + 1)
+			out.append({"rect": rect.grow(outward), "radius": radius + outward, "width": width * 0.7, "alpha": alpha, "white": false})
+			out.append({"rect": rect.grow(-inward), "radius": maxf(radius - inward, 1.0), "width": width * 0.7, "alpha": alpha, "white": false})
+	out.append({"rect": rect, "radius": radius, "width": width, "alpha": level, "white": false})
+	return out
 
 
 func _keep_refused_last() -> void:
@@ -520,9 +576,19 @@ func _process(delta: float) -> void:
 	var reduced: bool = ThemePalette.reduced_motion()
 	var settled: bool = true
 	if _refused_node != null:
-		var refused_before: float = _refused_light.level
+		var refused_before: float = refused_level()
+		if reduced:
+			# Reduced motion on mid-rise: the rise stops, the edge only falls.
+			_refused_light.fade_out()
+		elif _refused_still > 0.0:
+			# Reduced motion off while the still edge shows: it leaves as a
+			# light does, falling over FALL_SECONDS.
+			_refused_light.level = 1.0
+			_refused_light.fade_out()
+			_refused_still = 0.0
 		_refused_light.step(seconds)
-		var strength: float = _refused_light.level
+		_refused_still = maxf(_refused_still - seconds, 0.0)
+		var strength: float = refused_level()
 		if strength != refused_before or _refused_node.strength != strength:
 			_refused_node.strength = strength
 			_refused_node.queue_redraw()

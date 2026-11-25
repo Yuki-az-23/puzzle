@@ -96,6 +96,24 @@ func _in_pairs(token: StringName) -> bool:
 	return false
 
 
+## The refused-move edge (look port T5): the one red on the board, #ff4d6a
+## in every mode, at 3:1 on the board and on a cell's glass (its pairs are in
+## CONTRAST_PAIRS, so the test above checks every vision mode), and never a
+## chrome accent.
+func test_refused_edge_is_the_rose_red_at_three_to_one() -> void:
+	assert_eq(UiStyle.TOKENS_NORMAL[&"board.refused"], Color("#ff4d6a"), "#ff4d6a")
+	assert_eq(UiStyle.TOKENS_HIGH_CONTRAST[&"board.refused"], Color("#ff4d6a"), "#ff4d6a in high contrast")
+	var partners: Array[StringName] = []
+	for pair: Array in UiStyle.CONTRAST_PAIRS:
+		if pair[0] == &"board.refused":
+			partners.append(pair[1])
+			assert_true(float(pair[2]) >= 3.0, "an edge pair at 3:1")
+	assert_true(&"board.bg" in partners and &"cell.glass" in partners, "on the board and on the glass")
+	assert_false(&"board.refused" in UiStyle.CHROME_ACCENTS, "not a chrome accent")
+	for mode: Variant in UiStyle.COLOR_BLIND_OVERRIDES:
+		assert_false((UiStyle.COLOR_BLIND_OVERRIDES[mode] as Dictionary).has(&"board.refused"), "%s leaves it" % mode)
+
+
 func test_light_ease_min_is_half_a_second() -> void:
 	assert_eq(UiStyle.LIGHT_EASE_MIN, 0.5)
 

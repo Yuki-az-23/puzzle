@@ -225,9 +225,14 @@ effects follow the same rules as the new light:
 - The Overlord ending loses its red `COLOR_OVERLOAD` flash and its screen
   shake. Instead, violet chaos light rises over the board over at least
   0.5 s and settles.
-- A rejected or lost particle no longer flashes its cell red. The cell dims
-  and shows its mistake mark, fading in over 0.5 s; the outcome is still
-  written and announced as today.
+- A rejected or lost particle no longer flashes its cell red. A lost
+  particle's cell keeps its grey mark, fading in over 0.5 s; the outcome is
+  still written and announced as today. No red, except the refused-move
+  edge (look port design section 7, 2026-11-24): a refused placement or
+  particle shows a `board.refused` (#ff4d6a) edge on the cell's own
+  rounded square that rises over 0.5 s and falls over 0.8 s, with a glow at
+  most 40 % of a halo, never a dot or a shake; a still edge for 1.3 s under
+  reduced motion; a wider edge with a white inner line in high contrast.
 - Placing an operator makes no pop or flash: the pill fades in over 0.5 s
   and keeps its place (no scale bounce).
 - Merge, shatter, ping and fragment bursts keep their shapes and what they
@@ -399,7 +404,7 @@ Phase 1 adds:
   in the upright layout no reflection. The light budget: count of visible
   glow quads stays within the rule on the busiest level (level 25).
 - Softened effects: no shake on the Overlord ending, no red in any board
-  effect, and no effect whose alpha rises from 0 to full in less than
+  effect except the refused-move edge, and no effect whose alpha rises from 0 to full in less than
   `LIGHT_EASE_MIN` (checked on the effects' pure curves).
 - `test_atmosphere_smoke.gd`: the stage shows on a level without entropy;
   the entropy patterns behave as today on one with entropy.

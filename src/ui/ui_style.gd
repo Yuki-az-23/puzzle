@@ -148,6 +148,10 @@ const TOKENS_NORMAL: Dictionary = {
 	&"wall.edge": Color("#f1f3f1", 0.4),
 	&"collector.ring": Color("#fff4e0", 0.45),
 	&"collector.fill": Color("#fff4e0"),
+	# The refused-move edge (look port design section 7, owner answer 3): a
+	# rose red apart from Kin's orange light and from Amplitude's red. Only
+	# ever an edge on a cell, never a dot or a fill; not a chrome accent.
+	&"board.refused": Color("#ff4d6a"),
 	# Dark Stage Phase 2 (game look spec section 8): the calm backing behind
 	# the portrait info strip (`calm.shade`, a soft dark shade that is never
 	# bordered) and its opaque stand-in for the contrast rules
@@ -217,6 +221,7 @@ const TOKENS_HIGH_CONTRAST: Dictionary = {
 	&"wall.edge": Color("#ffffff"),
 	&"collector.ring": Color("#ffffff"),
 	&"collector.fill": Color("#ffe14d"),
+	&"board.refused": Color("#ff4d6a"),
 	&"calm.shade": Color("#000000"),
 	&"calm.ground": Color("#000000"),
 	&"glass.black": Color("#000000"),
@@ -320,6 +325,8 @@ const CONTRAST_PAIRS: Array = [
 	# wedge. A translucent token is measured as drawn (over_board()).
 	[&"text.primary", &"cell.glass", 4.5], [&"focus.ring", &"cell.glass", 3.0],
 	[&"collector.fill", &"cell.glass", 3.0], [&"light.solus", &"cell.glass", 3.0],
+	# The refused-move edge (look port T5) on the board and on a glass cell.
+	[&"board.refused", &"board.bg", 3.0], [&"board.refused", &"cell.glass", 3.0],
 ]
 
 ## Pairs that must meet their minimum in high contrast only: the edges and

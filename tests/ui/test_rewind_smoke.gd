@@ -54,7 +54,8 @@ extends SceneTree
 ## gets weaker, and is absent under reduced motion and in high contrast
 ## (the rewind and its announcement still happen). A rewind during the
 ## perfect-turn flood fades the flood out over 0.2 s (at once under reduced
-## motion and in high contrast).
+## motion and in high contrast). A rewind while the replayed wave's light is
+## still on the board lets the wave fall over 0.8 s (look port T5).
 ## Part 7, the result screen's "Rewinds used" row, and through Main: stamina,
 ## the furthest-wave mark, the rewind count and the recorded hint state of
 ## every wave survive the Settings round trip, and the count reaches the
@@ -83,6 +84,7 @@ const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const HintPlanner := preload("res://src/systems/hint_planner.gd")
 const DebugCommands := preload("res://src/debug/debug_commands.gd")
 const LevelComplete := preload("res://src/menus/level_complete.gd")
+const StageLight := preload("res://src/ui/stage_light.gd")
 
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
 const MAIN_SCENE: String = "res://src/main/main.tscn"
@@ -228,6 +230,7 @@ func _run() -> void:
 	await _test_sizes(Vector2(1280.0, 720.0))
 	await _test_sizes(Vector2(960.0, 540.0))
 	await _test_look()
+	await _test_rewind_fades_the_light()
 	await _test_result_row()
 	await _test_through_main()
 	_finish()
@@ -1312,6 +1315,56 @@ func _test_sizes(frame_size: Vector2) -> void:
 # ----------------------------------------------------------------------------
 # Part 6: look
 # ----------------------------------------------------------------------------
+
+## Look port T5: a rewind while the light of the wave just replayed is
+## still on the board (lit pills, live fronts) forgets the light plan and
+## lets the wave and every pill fall through their fades, never cut.
+func _test_rewind_fades_the_light() -> void:
+	_section("look: a rewind fades the wave and the operator lights")
+	_fresh_stamina()
+	var board: Control = await _make_board(LEVEL_ENTROPY)
+	_plan_and_pulse(board)
+	board.call("play_solution_step")
+	board.call("_process", 10.0)
+	board.set_process(false)
+	var dt: float = 1.0 / 60.0
+	_check(bool(board.call("start_pulse")), "wave 2 pulses")
+	var frames: int = 0
+	while bool(board.call("is_replaying")) and frames < 3000:
+		board.call("_process", dt)
+		frames += 1
+	var waves: Control = board.call("wave_layer")
+	var session: GameSession = _session_of(board)
+	_check(not bool(board.call("is_replaying")) and session != null and not session.is_finished, "the replay of wave 2 ended in %d frames; wave 3 is planned" % frames)
+	var lit_before: float = 0.0
+	var views: Array[Node] = board.get_node("OperatorLayer").get_children()
+	for view: Node in views:
+		if view.has_method("light_level"):
+			lit_before = maxf(lit_before, float(view.call("light_level")))
+	var gate_before: float = float(waves.call("wave_gate"))
+	_check(int(waves.call("lit_fronts")) > 0 or lit_before > 0.0, "light is still on the board at the end of the replay (fronts %d, pill %.2f)" % [int(waves.call("lit_fronts")), lit_before])
+	_check(bool(board.call("rewind", false)), "rewind to wave 2")
+	_check(board.call("light_plan") == null, "the light plan is forgotten")
+	# While fronts are alive the gate only falls, by at most a frame's share
+	# of FALL_SECONDS (fronts that reach their own end go dark by their own
+	# envelope, which falls over WAVE_FALL).
+	var cut: bool = false
+	var started_falling: bool = false
+	var last_gate: float = gate_before
+	for index: int in 90:
+		board.call("_process", dt)
+		var gate: float = float(waves.call("wave_gate"))
+		var alive: bool = not (waves.call("fronts_now") as Array).is_empty()
+		if alive:
+			cut = cut or last_gate - gate > dt / StageLight.FALL_SECONDS + 0.0001 or gate > last_gate + 0.0001
+			started_falling = started_falling or gate < gate_before
+		last_gate = gate
+	_check(started_falling and not cut, "the wave's gate falls while its fronts live, never cut (from %.2f)" % gate_before)
+	_check(int(waves.call("lit_fronts")) == 0 and (waves.call("fronts_now") as Array).is_empty(), "after 1.5 s no front is lit")
+	_check_no_errors("in a rewind's fade")
+	board.set_process(true)
+	await _free_board(board)
+
 
 func _test_look() -> void:
 	_section("look: the effect, reduced motion, high contrast")
