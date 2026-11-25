@@ -10,13 +10,21 @@ extends RefCounted
 ##     var material: ShaderMaterial = PillColors.material(kind, mode, high_contrast)
 ##
 ## The page's values (FILL_STOPS, SHEENS, IDLE_GLOW) are the pill as the
-## showcase draws it (screens/look_showcase/sample_board.gd). In normal
-## colour vision they are used as they are. In a colour-blind mode whose
-## operator colour (GameTypes.op_color(kind, mode), look port T1) differs
-## from the normal one, every value is turned in hue by the same angle as
-## that flat colour (`shift()`), so the lit pill keeps the page's gradient
-## and lands in the mode's own hue family. Kinds are GameTypes.OpType:
-## Kin, Tide, Echo, Prism.
+## showcase draws it (screens/look_showcase/sample_board.gd). They are the
+## page's shape of the colour, not the colour itself: the game's operator
+## colour is the recorded one (GameTypes.op_color(kind, mode), look port T1,
+## each >= dE 15 from every particle in its colour vision), so every value
+## is rebased onto it (`rebase()`): its hue, saturation and value are taken
+## relative to the page's body stop (FILL_STOPS[kind][2]) and applied to the
+## mode's operator colour. The body stop of the lit pill is therefore exactly
+## the operator colour in every mode (Kin an orange, never the page's red),
+## and the other stops keep the page's gradient round it. Where a rebased
+## value still lands within dE 15 of a particle in that colour vision, the
+## nearest passing value in its hue family (within 15 degrees, the stops'
+## order of brightness kept) is recorded in NEAREST_PASSING (look port T4
+## review); tests/unit/test_ui_style.gd checks every stop, sheen and idle
+## glow of every kind in every mode. Kinds are GameTypes.OpType: Kin, Tide,
+## Echo, Prism.
 ##
 ## `material(kind, mode, high_contrast)` is one shared ShaderMaterial per
 ## kind, set again only when the mode or high contrast changed; the size
@@ -42,6 +50,25 @@ const IDLE_GLOW: Array[Color] = [
 	Color(0.769, 0.204, 0.157, 0.44), Color(0.063, 0.549, 0.408, 0.44),
 	Color(0.259, 0.259, 0.839, 0.46), Color(0.769, 0.157, 0.486, 0.44),
 ]
+## The slot names of the five stops in NEAREST_PASSING.
+const STOP_SLOTS: Array[StringName] = [&"stop0", &"stop1", &"stop2", &"stop3", &"stop4"]
+## The nearest passing values (look port T4 review, measured with the rules
+## of test_ui_style: CIE76, Machado simulation, >= dE 16 to every particle of
+## the mode, within 15 degrees of hue of the rebased value, a stop between
+## its neighbours' brightness), mode -> OpType -> slot -> hex. Only where the
+## rebased value fails: normal Kin's light stop (dE 9.4 from Decay), Echo's
+## idle glow under deuteranopia (9.3) and protanopia (7.7) from Frequency,
+## and under tritanopia Kin's light stop (11.6) and violet sheen (8.3) and
+## Tide's idle glow (9.5), far sheen (14.8) and shadow stop (4.4).
+const NEAREST_PASSING: Dictionary = {
+	&"off": {0: {&"stop1": "#ffb03d"}},
+	&"deuteranopia": {2: {&"glow": "#9270e0"}},
+	&"protanopia": {2: {&"glow": "#997fdb"}},
+	&"tritanopia": {
+		0: {&"stop1": "#f0a81d", &"sheen0": "#d98fff"},
+		1: {&"glow": "#3ce69e", &"sheen1": "#8fe5ff", &"stop4": "#003d2d"},
+	},
+}
 ## The idle pill's black glass (#020203).
 const IDLE_GLASS: Color = Color(0.008, 0.008, 0.012, 1.0)
 ## The sign's colour, idle and lit (the page's #cfd4d8 -> white).
@@ -54,43 +81,51 @@ static var _material_modes: Array[StringName] = []
 static var _material_hc: Array[int] = []
 
 
-## The hue turn (0..1 of a circle) of `kind` in `mode`: how far the mode's
-## flat operator colour lies from the normal one. 0 in normal vision.
-static func hue_turn(kind: int, mode: StringName) -> float:
-	var normal: Color = GameTypes.op_color(kind, &"off")
-	var shown: Color = GameTypes.op_color(kind, mode)
-	if normal.is_equal_approx(shown):
-		return 0.0
-	return shown.h - normal.h
+## `page` (one of this kind's page values) rebased onto the operator colour
+## of `kind` in `mode`: its hue, saturation and value relative to the page's
+## body stop are applied to GameTypes.op_color(kind, mode). Alpha is kept.
+static func rebase(page: Color, kind: int, mode: StringName = &"off") -> Color:
+	var index: int = _index(kind)
+	var body: Color = Color(FILL_STOPS[index][2] as String)
+	var shown: Color = GameTypes.op_color(index, mode)
+	var turn: float = wrapf(page.h - body.h, -0.5, 0.5)
+	var sat: float = page.s
+	if body.s > 0.001:
+		sat = clampf(page.s * shown.s / body.s, 0.0, 1.0)
+	var value: float = clampf(page.v * shown.v / maxf(body.v, 0.001), 0.0, 1.0)
+	return Color.from_hsv(fposmod(shown.h + turn, 1.0), sat, value, page.a)
 
 
-## `color` turned by `turn` of a circle in hue, its saturation, value and
-## alpha kept. A grey stays grey.
-static func shift(color: Color, turn: float) -> Color:
-	if is_zero_approx(turn) or color.s < 0.001:
-		return color
-	return Color.from_hsv(fposmod(color.h + turn, 1.0), color.s, color.v, color.a)
+## The recorded value of `slot` (&"stop0".. &"stop4", &"sheen0", &"sheen1",
+## &"glow") of `kind` in `mode`, or the rebased page value.
+static func _value(kind: int, mode: StringName, slot: StringName, page: Color) -> Color:
+	var by_mode: Dictionary = NEAREST_PASSING.get(mode, {}) as Dictionary
+	var by_kind: Dictionary = by_mode.get(_index(kind), {}) as Dictionary
+	if by_kind.has(slot):
+		var recorded: Color = Color(by_kind[slot] as String)
+		recorded.a = page.a
+		return recorded
+	return rebase(page, kind, mode)
 
 
 ## The five fill stops of `kind`, from the leading end to the trailing one.
 static func stops(kind: int, mode: StringName = &"off") -> Array[Color]:
-	var turn: float = hue_turn(kind, mode)
 	var out: Array[Color] = []
-	for hex: String in FILL_STOPS[_index(kind)]:
-		out.append(shift(Color(hex), turn))
+	var page: Array = FILL_STOPS[_index(kind)]
+	for i: int in page.size():
+		out.append(_value(kind, mode, STOP_SLOTS[i], Color(page[i] as String)))
 	return out
 
 
 ## The two sheens of `kind` (a: the leading corner, b: the far side).
 static func sheens(kind: int, mode: StringName = &"off") -> Array[Color]:
-	var turn: float = hue_turn(kind, mode)
 	var pair: Array = SHEENS[_index(kind)]
-	return [shift(Color(pair[0] as String), turn), shift(Color(pair[1] as String), turn)]
+	return [_value(kind, mode, &"sheen0", Color(pair[0] as String)), _value(kind, mode, &"sheen1", Color(pair[1] as String))]
 
 
 ## The idle glow of `kind` (its alpha is the glow's strength).
 static func idle_glow(kind: int, mode: StringName = &"off") -> Color:
-	return shift(IDLE_GLOW[_index(kind)], hue_turn(kind, mode))
+	return _value(kind, mode, &"glow", IDLE_GLOW[_index(kind)])
 
 
 ## The fill colour at `t` along the pill (0 the leading end, 1 the

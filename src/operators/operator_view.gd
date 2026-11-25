@@ -40,8 +40,11 @@ extends Control
 ##          `aura_act()` = PillColors.page_ease(light_level()) x the shader
 ##          gate; its `floor_dep` is `aura_floor_depth()` = floor_below / the
 ##          pill's long half, and `down_dir` the world's down seen from the
-##          turned quad (`pill_down()`), so the aura fades at the board's
-##          floor whichever way the pill faces. The shaders are loaded the
+##          turned quad (`pill_down()`). The shader measures each pixel's
+##          depth along that world down, so the fade line is the board's
+##          floor itself whichever way the pill faces, and the turned
+##          pill's real extent (long half standing, half width lying) is
+##          what stands above it; no upright height is assumed. The shaders are loaded the
 ##          first time an aura is shown at Full (never at Light).
 ##   Light  the LightTextures.aura(op_type) picture over AURA_SCALE x the cell,
 ##          in ThemePalette.operator_color() at alpha light_level() x the
@@ -66,7 +69,7 @@ extends Control
 ## its glow from the trailing end and a thin edge in the operator colour,
 ## the five-stop fill as `lit` rises, the sign and the chevron; they draw no
 ## aura. `pill_points()`, `pill_box()`, `edge_width()`, `facing_angle()`,
-## `pill_down()` and `lowest_below_center()` are its pure geometry.
+## and `pill_down()` are its pure geometry.
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
@@ -446,13 +449,6 @@ static func facing_angle(p_dir: Vector2i) -> float:
 static func pill_down(p_dir: Vector2i) -> Vector2:
 	var angle: float = facing_angle(p_dir)
 	return Vector2(sin(angle), -cos(angle))
-
-
-## How far the turned pill reaches below the centre of `rect`: its long
-## half standing, its half width lying.
-static func lowest_below_center(rect: Rect2, p_dir: Vector2i) -> float:
-	var box: Rect2 = pill_box(rect, p_dir)
-	return box.end.y - rect.get_center().y
 
 
 ## The capsule's outline inside `rect` (closed, not repeated): its long

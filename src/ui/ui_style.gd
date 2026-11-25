@@ -210,7 +210,9 @@ const TOKENS_HIGH_CONTRAST: Dictionary = {
 	&"cell.glass": Color("#26262b"),
 	&"cell.edge": Color("#ffffff"),
 	&"cell.top": Color(1, 1, 1, 0),
-	&"wall.fill": Color("#3a3a40"),
+	# Brighter than the cell (3:1, CONTRAST_PAIRS_HIGH) so a Barrier is told
+	# from an empty cell by its fill as well as its hatch.
+	&"wall.fill": Color("#7a7a80"),
 	&"wall.hatch": Color("#ffffff"),
 	&"wall.edge": Color("#ffffff"),
 	&"collector.ring": Color("#ffffff"),
@@ -313,6 +315,21 @@ const CONTRAST_PAIRS: Array = [
 	[&"text.disabled", &"calm.ground", 4.5], [&"on.stage", &"stage.fill", 4.5],
 	[&"stage.fill", &"calm.ground", 3.0], [&"focus.ring", &"surface.hover", 3.0],
 	[&"text.primary", &"board.bg", 4.5],
+	# The board's glass cells (look port T4 review): the counts, tags and
+	# focus ring on a cell, the Observer's fill arc and the waiting marks'
+	# wedge. A translucent token is measured as drawn (over_board()).
+	[&"text.primary", &"cell.glass", 4.5], [&"focus.ring", &"cell.glass", 3.0],
+	[&"collector.fill", &"cell.glass", 3.0], [&"light.solus", &"cell.glass", 3.0],
+]
+
+## Pairs that must meet their minimum in high contrast only: the edges and
+## fills that tell the board's pieces apart there. With normal contrast the
+## glass cells and Barriers are the landing page's faint glass (decoration;
+## a Barrier also has its hatch), so these pairs do not hold there.
+const CONTRAST_PAIRS_HIGH: Array = [
+	[&"cell.edge", &"board.bg", 3.0], [&"cell.edge", &"cell.glass", 3.0],
+	[&"wall.edge", &"board.bg", 3.0], [&"wall.hatch", &"wall.fill", 3.0],
+	[&"wall.fill", &"cell.glass", 3.0], [&"collector.ring", &"cell.glass", 3.0],
 ]
 
 # ----------------------------------------------------------------------------
@@ -655,6 +672,21 @@ static func color(token: StringName) -> Color:
 ## WCAG relative luminance of `c` (alpha ignored).
 static func relative_luminance(c: Color) -> float:
 	return 0.2126 * _channel(c.r) + 0.7152 * _channel(c.g) + 0.0722 * _channel(c.b)
+
+
+## `color` as drawn over `under`: a translucent colour blended onto it,
+## opaque. An opaque `color` is itself.
+static func blend_over(color: Color, under: Color) -> Color:
+	var out: Color = Color(under.r, under.g, under.b, 1.0).lerp(Color(color.r, color.g, color.b, 1.0), color.a)
+	out.a = 1.0
+	return out
+
+
+## The colour of `background` as the board draws it (over board.bg) and of
+## `foreground` over that, for a contrast pair: [foreground, background].
+static func pair_as_drawn(foreground: StringName, background: StringName, hc: bool, mode: StringName = &"off") -> Array[Color]:
+	var ground: Color = blend_over(color_for(background, hc, mode), color_for(&"board.bg", hc, mode))
+	return [blend_over(color_for(foreground, hc, mode), ground), ground]
 
 
 ## WCAG contrast ratio of two colours, 1-21.

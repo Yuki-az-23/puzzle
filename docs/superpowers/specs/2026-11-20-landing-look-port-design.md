@@ -113,7 +113,13 @@ setting), then the HUD, then the menus.
 
 Rotated operators (answer 4): the aura quad turns with the pill, and the floor
 fade uses the pill's real extent above the floor (the lowest point of the
-turned pill), not the upright height. Aura quads reach about 1.3 cells past the
+turned pill), not the upright height. *Built (T4, T4 review):* the shader
+measures each pixel's depth along the world's down seen from the turned quad
+(`down_dir`), with `floor_dep` the distance from the pill's centre to the
+floor in pill units, so the fade line is the board's floor itself in every
+facing and the turned pill (long half standing, half width lying) stands
+above it; `test_aura_turns_with_pill` checks the depth along the floor in all
+four facings. Aura quads reach about 1.3 cells past the
 pill, so auras of neighbours overlap and add: the page never lights two at
 once. The wave's own overlap uses the showcase's soft cap (1.2); the auras are
 additive quads and their sum is bounded by the light budget test of the board
@@ -472,6 +478,20 @@ Answers of the owner, 2026-11-24:
    value found that passes every rule in both contrast modes;
    `test_operator_colours_from_the_page` checks the set. *T1 review:* that set is normal vision's; in colour-blind modes Echo was ΔE 6.3 from the Frequency particle (deuteranopia, protanopia), Kin 3.1 / 6.4 from Amplitude and Tide 8.8 from Frequency (tritanopia), and no value within ΔE 20 of the page's colour passes all modes at once (best: Kin 5.4, Tide 12.6, Echo 8.6). So each colour-blind mode has its own set, like the particles (`OP_COLORS_DEUTERANOPIA` / `_PROTANOPIA` / `_TRITANOPIA`, `op_color(op, mode)`): deuteranopia Kin `#ffa24e`, Echo `#998afc`; protanopia Kin `#ff7851`, Echo `#9f99ff`; tritanopia Tide `#21e4a5`; the others as in normal vision, each the nearest passing value in its hue family for that mode (ΔE 12-24 from the page's); `test_operators_are_far_from_particles_in_every_vision_mode` checks ΔE 15 to every particle and operator in every colour vision. The aura shaders keep the page's own light colours; only the
    flat identifying colour (`GameTypes.OP_COLORS`) is the recorded set.
+   *T4 review:* the pill (board, tray, tutorial, hints, result screen) is an
+   identifying surface too, so its page values (five fill stops, two sheens,
+   idle glow) are rebased onto the recorded colour of each mode
+   (`PillColors.rebase()`: hue, saturation and value relative to the page's
+   body stop), so the lit body is exactly `op_color(kind, mode)` (Kin an
+   orange, never the page's red next to Amplitude). Where a rebased value is
+   still under ΔE 15 from a particle, the nearest passing value within 15° of
+   hue is recorded in `PillColors.NEAREST_PASSING`: normal Kin light stop
+   `#ffb03d` (was ΔE 9.4 from Decay); Echo idle glow deuteranopia `#9270e0`
+   (9.3), protanopia `#997fdb` (7.7); tritanopia Kin light stop `#f0a81d`
+   (11.6) and sheen `#d98fff` (8.3), Tide idle glow `#3ce69e` (9.5), sheen
+   `#8fe5ff` (14.8) and shadow stop `#003d2d` (4.4).
+   `test_pill_colours_are_far_from_particles_in_every_vision_mode` checks all
+   of them in every colour vision.
 2. **Graphics**: Full / Light, Full the default everywhere, with the one-time
    slow-frame switch to Light (section 5).
 3. **Refused move**: the rose-red edge `#ff4d6a` (section 7).
@@ -487,5 +507,17 @@ Calls of the controller (the owner may overrule them):
   showcase's soft cap 1.2 where fronts overlap.
 - **Pill content**: a pill on a board cell shows its sign only (and the
   direction chevron, which is a rule of the game).
+- **Observer rings** (T4 review): the sample board's rings (0.34 / 0.22 of
+  the cell) hold only an icon; the game's Observer holds its accepted types
+  and its count, so the track is at 0.395 and the inner ring at 0.335, and
+  `GridCell.observer_layout()` keeps the icons and the count inside the
+  inner ring (the text shrinks, the icons draw in, only on cells too small).
+  The waiting marks (larger, 0.05 of the cell) sit in a window that the
+  track, the inner ring and the fill arc leave at the bottom, on board.bg.
+- **High-contrast Barrier** (T4 review): `wall.fill` `#7a7a80`, 3:1 against
+  the `#26262b` cell, so a Barrier is told by its fill as well as its hatch;
+  the high-contrast board edges are in `UiStyle.CONTRAST_PAIRS_HIGH` and the
+  cell pairs (text, focus ring, fill arc, marks on `cell.glass`, measured as
+  drawn over board.bg) in `CONTRAST_PAIRS`.
 - **Web and phones** (former question 5): Full is the default; the slow-frame
   switch is the safety net instead of a measurement before shipping.

@@ -225,26 +225,25 @@ func test_tray_pill_keeps_the_corner_keycap_inside() -> void:
 	assert_true(OperatorTray.ARMED_LIGHT > 0.0 and OperatorTray.ARMED_LIGHT < 0.5, "armed: lit, the symbol stays white")
 
 
-## The tray's operators are the board's pill in the page's colours (look
-## port T4): the five page stops in normal vision, turned in hue with the
-## operator colour in a colour-blind mode (the stops keep their order of
-## brightness), and a light sign at the armed light, so the armed pill's
-## symbol stays white whatever the colours.
+## The tray's operators are the board's pill: the page's gradient rebased
+## onto the recorded operator colour (look port T4 review), so the lit
+## body stop is GameTypes.op_color() in every mode (Kin orange, not the
+## page's red), the stops keep their order of brightness, and a light sign
+## at the armed light keeps the armed pill's symbol white whatever the
+## colours. tests/unit/test_ui_style.gd checks them against the particles.
 func test_tray_pills_take_the_page_colours() -> void:
 	const PillColors := preload("res://src/ui/look/pill_colors.gd")
 	const GameTypes := preload("res://src/systems/game_types.gd")
 	for kind: int in GameTypes.OP_TYPE_COUNT:
-		var stops: Array[Color] = PillColors.stops(kind, &"off")
-		assert_eq(stops.size(), 5, "%d: five stops" % kind)
-		for i: int in 5:
-			assert_true(stops[i].is_equal_approx(Color(PillColors.FILL_STOPS[kind][i] as String)), "%d: stop %d is the page's" % [kind, i])
-		for mode: StringName in [&"deuteranopia", &"protanopia", &"tritanopia"]:
-			var turned: Array[Color] = PillColors.stops(kind, mode)
+		for mode: StringName in [&"off", &"deuteranopia", &"protanopia", &"tritanopia"]:
+			var stops: Array[Color] = PillColors.stops(kind, mode)
+			assert_eq(stops.size(), 5, "%d %s: five stops" % [kind, mode])
+			assert_true(stops[2].is_equal_approx(GameTypes.op_color(kind, mode)), "%d %s: the body is the operator colour (%s)" % [kind, mode, stops[2].to_html(false)])
 			for i: int in 4:
-				assert_true(turned[i].get_luminance() > turned[i + 1].get_luminance() - 0.02,
-					"%d %s: the stops still darken towards the trailing end" % [kind, mode])
-			if PillColors.hue_turn(kind, mode) == 0.0:
-				assert_true(turned[2].is_equal_approx(stops[2]), "%d %s: unchanged where the operator colour is" % [kind, mode])
+				assert_true(stops[i].get_luminance() > stops[i + 1].get_luminance() - 0.02,
+					"%d %s: the stops darken towards the trailing end" % [kind, mode])
+	var kin: Color = PillColors.stops(GameTypes.OpType.ADDER, &"off")[3]
+	assert_true(kin.h * 360.0 > 15.0 and kin.h * 360.0 < 60.0, "Kin's shade stays orange (%.0f degrees)" % (kin.h * 360.0))
 	var sign: Color = PillColors.sign_color(OperatorTray.ARMED_LIGHT)
 	assert_true(sign.get_luminance() > 0.75, "armed: the sign is light (%s)" % sign)
 	assert_true(PillColors.sign_color(0.0).get_luminance() > 0.7, "idle: the sign is light")

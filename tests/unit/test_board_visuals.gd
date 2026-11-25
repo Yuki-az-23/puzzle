@@ -611,11 +611,23 @@ func test_aura_turns_with_pill() -> void:
 		var down: Vector2 = OperatorView.pill_down(dir)
 		var world: Vector2 = Vector2(down.x, -down.y).rotated(want)
 		assert_true(world.is_equal_approx(Vector2(0.0, 1.0)), "%s: pill_down is the world's down (%s)" % [dir, world])
-		# The pill's real extent below its centre: its long half standing,
-		# its half width lying.
-		var lowest: float = OperatorView.lowest_below_center(Rect2(Vector2.ZERO, view.size), dir)
-		var standing: bool = dir == UP or dir == DOWN
-		assert_near(lowest, (long_half if standing else long_half * OperatorView.PILL_RATIO), "%s: the lowest point of the turned pill" % dir, 0.001)
+		# The shader's depth (aura_quad.gdshaderinc: dot(p, down_dir) -
+		# floor_dep, p in pill units with y up in the turned quad) is 0 on
+		# the board's floor and -1 one long half above it, for any point
+		# along the floor, whichever way the pill faces; the turned pill's
+		# real lowest point (long half standing, half width lying) is above
+		# the floor, so its own light is never past the fade.
+		for x: float in [-40.0, 0.0, 40.0]:
+			for above: float in [0.0, long_half]:
+				var world_at: Vector2 = Vector2(x, view.floor_below - above)
+				var local: Vector2 = world_at.rotated(-view.aura_rotation())
+				var p: Vector2 = Vector2(local.x, -local.y) / long_half
+				var dep: float = p.dot(OperatorView.pill_down(dir)) - view.aura_floor_depth()
+				assert_near(dep, -above / long_half, "%s: the depth at (%.0f, %.0f) follows the world's floor" % [dir, x, world_at.y], 0.001)
+		var lying: bool = dir == LEFT or dir == RIGHT
+		var lowest: float = OperatorView.pill_box(Rect2(Vector2.ZERO, view.size), dir).end.y - 32.0
+		assert_near(lowest, long_half * (OperatorView.PILL_RATIO if lying else 1.0), "%s: the turned pill's real extent below its centre" % dir, 0.001)
+		assert_true(lowest < view.floor_below, "%s: the turned pill stands above the floor" % dir)
 		view.free()
 	settings.set(&"graphics", graphics)
 	_drop_theme_settings(entry, contrast, reduced)
@@ -709,7 +721,7 @@ func test_light_level_keeps_texture_aura() -> void:
 
 ## The glass cell and the Barrier take the sample board's values (look port
 ## T4): white 5 % / 7 % / 12 %, ink 10 % / 30 % / 40 %; high contrast
-## #26262b with white edges, a #3a3a40 Barrier, the Observer's fill #ffe14d.
+## #26262b with white edges, a #7a7a80 Barrier (3:1 against the cell), the Observer's fill #ffe14d.
 func test_cell_glass_tokens() -> void:
 	var ink: Color = Color("#f1f3f1")
 	var normal: Dictionary = {
@@ -720,7 +732,7 @@ func test_cell_glass_tokens() -> void:
 	}
 	var contrast: Dictionary = {
 		&"cell.glass": Color("#26262b"), &"cell.edge": Color.WHITE,
-		&"wall.fill": Color("#3a3a40"), &"wall.hatch": Color.WHITE, &"wall.edge": Color.WHITE,
+		&"wall.fill": Color("#7a7a80"), &"wall.hatch": Color.WHITE, &"wall.edge": Color.WHITE,
 		&"collector.ring": Color.WHITE, &"collector.fill": Color("#ffe14d"),
 	}
 	for token: StringName in normal:
@@ -729,8 +741,51 @@ func test_cell_glass_tokens() -> void:
 		assert_true(UiStyle.color_for(token, true, &"off").is_equal_approx(contrast[token]), "%s in high contrast: %s" % [token, UiStyle.color_for(token, true, &"off")])
 	assert_eq(UiStyle.color_for(&"cell.top", true, &"off").a, 0.0, "no top light in high contrast")
 	assert_true(GridCell.OBSERVER_TRACK > GridCell.OBSERVER_RING, "the track outside the inner ring")
-	assert_near(GridCell.OBSERVER_TRACK, 0.34, "the track at 0.34 of the cell")
-	assert_near(GridCell.OBSERVER_RING, 0.22, "the inner ring at 0.22 of the cell")
+	assert_true(GridCell.OBSERVER_TRACK + GridCell.OBSERVER_FILL_WIDTH * 0.5 <= 0.5 - GridCell.GLASS_INSET + 0.005, "the fill arc stays on the glass")
+
+
+## An Observer's rings never cross what it holds (look port T4 review): at
+## every drawn size, in both contrast modes, with 1-3 accepted types or
+## "ANY", any count and 0-3 waiting marks, the icons and the count's glyph
+## box lie inside the inner ring's clear circle, the count is never under
+## 8 px and keeps its normal size on a roomy cell, and each mark lies
+## outside what the Observer holds, inside the window the rings and the
+## fill arc leave round the bottom, and on its cell.
+func test_observer_rings_clear_the_text_icons_and_marks() -> void:
+	for hc: bool in [false, true]:
+		for extent: float in [28.0, 44.0, 48.0, 64.0, 96.0, 140.0]:
+			for accepts: int in [0, 1, 2, 3]:
+				for text: String in ["0/4", "0/15", "15/15", "18/18"]:
+					for marks: int in ([0, 1, 2, 3] if extent >= GridCell.MARKS_MIN_EXTENT else [0]):
+						var layout: Dictionary = GridCell.observer_layout(extent, accepts, marks, text, "ANY" if accepts == 0 else "", hc)
+						var what: String = "%dpx hc=%s accepts=%d %s marks=%d" % [extent, hc, accepts, text, marks]
+						var clear: float = layout[&"clear"]
+						var reach: float = layout[&"reach"]
+						if (layout[&"count_size"] as int) > 8 and (layout[&"any_size"] as int) > 8:
+							assert_true(reach <= clear + 0.01, "%s: the content reaches %.1f, the ring is at %.1f" % [what, reach, clear])
+						assert_true((layout[&"count_size"] as int) >= 8, "%s: the count is at least 8 px" % what)
+						var radius: float = layout[&"mark_radius"]
+						var gap: float = layout[&"gap"]
+						for at: Vector2 in layout[&"marks"] as Array[Vector2]:
+							var outer: float = radius + GridCell.MARK_RIM_PX
+							assert_true(at.length() - outer >= reach - 0.01, "%s: a mark clears the count and icons" % what)
+							assert_true(at.length() + outer <= extent * 0.5, "%s: a mark stays on its cell" % what)
+							var off: float = absf(wrapf(at.angle() - PI * 0.5, -PI, PI))
+							assert_true(off + outer / at.length() <= gap + 0.0001, "%s: a mark lies in the rings' window" % what)
+		var roomy: Dictionary = GridCell.observer_layout(96.0, 1, 0, "0/15", "", hc)
+		assert_eq(roomy[&"count_size"], ThemePalette.fitted_font_size(96.0, 0.22, 0.28), "a roomy cell keeps the count's size (hc=%s)" % hc)
+	# The window: every ring piece stays out of it, the rest is drawn.
+	var gap: float = 0.4
+	var pieces: Array[Vector2] = GridCell.arc_pieces(-PI * 0.5, -PI * 0.5 + TAU, PI * 0.5, gap)
+	var drawn: float = 0.0
+	for piece: Vector2 in pieces:
+		drawn += piece.y - piece.x
+		for k: int in 11:
+			var angle: float = lerpf(piece.x, piece.y, float(k) / 10.0)
+			assert_true(absf(wrapf(angle - PI * 0.5, -PI, PI)) >= gap - 0.0001, "a ring piece at %.3f is outside the window" % angle)
+	assert_near(drawn, TAU - 2.0 * gap, "the whole ring but the window", 0.0001)
+	assert_eq(GridCell.arc_pieces(-PI * 0.5, 0.0, PI * 0.5, gap).size(), 1, "a fill short of the window is one piece")
+	assert_eq(GridCell.arc_pieces(-PI * 0.5, 0.0, PI * 0.5, 0.0).size(), 1, "no window, one piece")
 
 
 # ----------------------------------------------------------------------------

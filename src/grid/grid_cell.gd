@@ -24,7 +24,7 @@ extends Control
 ##   cell.glass fill (white 5 %), a 1 px cell.edge (7 %) and a 1 px cell.top
 ##   light along its top corners (12 %). High contrast: an opaque #26262b
 ##   fill and a 2 px white edge. A Barrier is the same shape in wall.fill
-##   (ink 10 %; #3a3a40) with a 2 px brick hatch in wall.hatch (30 %) and
+##   (ink 10 %; #7a7a80 in high contrast, 3:1 against the cell) with a 2 px brick hatch in wall.hatch (30 %) and
 ##   a 2 px wall.edge (40 %; both white in high contrast). An Emitter
 ##   keeps its arrow, particle icon and counts over a still orb (0.3 of the
 ##   cell) in the particle colour, its halo breathing; an Observer keeps its
@@ -43,8 +43,8 @@ extends Control
 ##   lowers the ring's target, and the ring eases down to it like any other
 ##   change (LIGHT below), never in one frame. The marks (waiting_marks(),
 ##   0..GameTypes.WAITING_CAP) are drawn as up to three small calm rings with
-##   a quarter wedge (a "◔"), MARK_* below, in a row under the count, each
-##   cut out of the rings by a board.bg rim: a stage.muted ring and a
+##   a quarter wedge (a "◔"), MARK_* below, set into the bottom of the
+##   rings, which leave a window for them: a stage.muted ring and a
 ##   light.solus wedge, shapes so they never rest on
 ##   colour alone, never red. They are drawn only when the cell is at least
 ##   MARKS_MIN_EXTENT px (marks_shown(); the HUD row always shows them), in
@@ -99,9 +99,19 @@ const LightTextures := preload("res://src/ui/light_textures.gd")
 const GLASS_INSET: float = 0.07
 const GLASS_RADIUS: float = 0.16
 ## The Observer's track (where its fill arc runs) and its inner ring, as
-## radii in shares of the cell (the sample board's 0.34 and 0.22).
-const OBSERVER_TRACK: float = 0.34
-const OBSERVER_RING: float = 0.22
+## radii in shares of the cell. The sample board's 0.34 and 0.22 hold only
+## an icon; the game's Observer holds its accepted types and its count, so
+## both rings sit outside them (look port T4 review): everything inside is
+## laid out by observer_layout() within the inner ring's clear circle.
+const OBSERVER_TRACK: float = 0.395
+const OBSERVER_RING: float = 0.335
+## The fill arc's and the track's widths as shares of the cell.
+const OBSERVER_FILL_WIDTH: float = 0.07
+const OBSERVER_TRACK_WIDTH: float = 0.045
+## Space Grotesk's digits and capitals reach 0.36 em above and below the
+## centre draw_text_centered() gives (measured: ascent 1.0 em, descent
+## 0.3 em, cap height 0.7 em), the box observer_layout() fits.
+const GLYPH_HALF_EM: float = 0.36
 ## Points per rounded corner.
 const CORNER_SEGMENTS: int = 6
 ## The Emitter halo's alpha: base plus the breath's swing.
@@ -119,15 +129,16 @@ const REFUSED_CROSS_WIDTH: float = 0.04
 const GLOW_SCALE: float = 1.0
 ## Waiting marks (spec 15.29): drawn on cells at least this many px; a
 ## mark's radius (never under MARK_MIN_PX) and the distance between marks as
-## shares of the cell, the row's height below the centre (over the inner
-## ring and the outer one), and the board.bg rim cut round each mark so it
-## reads over the rings: a mark is never under 3 px with a 1 px rim, so
-## its wedge stays readable at the smallest drawn cell.
+## shares of the cell, and the radius of the arc they sit on, set into the
+## bottom of the rings: the track, the inner ring and the fill arc leave a
+## window there (observer_layout()'s `gap`), so a mark lies on board.bg and
+## its own 1 px rim only, never on a ring or the fill. A mark is never
+## under 3 px, so its wedge stays readable at the smallest drawn cell.
 const MARKS_MIN_EXTENT: float = 48.0
-const MARK_RADIUS: float = 0.045
+const MARK_RADIUS: float = 0.05
 const MARK_MIN_PX: float = 3.0
-const MARK_STEP: float = 0.1
-const MARK_ROW_Y: float = 0.33
+const MARK_STEP: float = 0.12
+const MARK_ARC: float = 0.385
 const MARK_RIM_PX: float = 1.0
 
 ## Grid coordinates: x = column from the left, y = row from the top.
@@ -745,30 +756,115 @@ static func corner_center(wanted: Vector2, text: String, px: int, room: Rect2) -
 func _draw_collector(canvas: CanvasItem, center: Vector2, extent: float) -> void:
 	var met: bool = need > 0 and delivered >= need
 	var any_type: bool = collector_accepts.is_empty() or collector_accepts.size() >= GameTypes.PARTICLE_TYPE_COUNT
-	draw_observer_rings(canvas, center, extent, observer_light(), collector_accepts)
-	# Accepted types as small shapes along the top ("*" = any type).
-	var icon_radius: float = extent * 0.085
+	var count_text: String = "%d/%d" % [delivered, need]
+	var any_text: String = I18n.t("any").to_upper() if any_type else ""
+	var marks: int = _waiting_marks if marks_shown() else 0
+	var layout: Dictionary = observer_layout(extent, 0 if any_type else collector_accepts.size(), marks, count_text, any_text, ThemePalette.high_contrast())
+	draw_observer_rings(canvas, center, extent, observer_light(), collector_accepts, layout[&"gap"] as float)
+	# Accepted types as small shapes along the top ("ANY" = any type).
 	if any_type:
-		ThemePalette.draw_text_centered(canvas, center - Vector2(0.0, extent * 0.2), I18n.t("any").to_upper(), ThemePalette.fitted_font_size(extent, 0.16, 0.2), ThemePalette.text(), 3)
+		ThemePalette.draw_text_centered(canvas, center + Vector2(0.0, layout[&"any_y"] as float), any_text, layout[&"any_size"] as int, ThemePalette.text(), 3)
 	else:
+		var icon_radius: float = layout[&"icon_radius"] as float
+		var step: float = layout[&"icon_step"] as float
 		var total: int = collector_accepts.size()
 		for i: int in total:
-			var offset: float = (float(i) - float(total - 1) * 0.5) * icon_radius * 2.6
-			Particle.draw_icon(canvas, center + Vector2(offset, -extent * 0.17), icon_radius, collector_accepts[i])
+			var offset: float = (float(i) - float(total - 1) * 0.5) * step
+			Particle.draw_icon(canvas, center + Vector2(offset, layout[&"icon_y"] as float), icon_radius, collector_accepts[i])
 	# Delivered / need.
-	var progress_size: int = ThemePalette.fitted_font_size(extent, 0.22, 0.28)
 	var progress_color: Color = ThemePalette.good() if met else ThemePalette.text()
-	ThemePalette.draw_text_centered(canvas, center + Vector2(0.0, extent * 0.14), "%d/%d" % [delivered, need], progress_size, progress_color, 3)
-	if _waiting_marks > 0 and marks_shown():
-		var radius: float = maxf(MARK_MIN_PX, extent * MARK_RADIUS)
-		var step: float = maxf(radius * 2.4, extent * MARK_STEP)
-		for i: int in _waiting_marks:
-			var offset: float = (float(i) - float(_waiting_marks - 1) * 0.5) * step
-			draw_waiting_mark(canvas, center + Vector2(offset, extent * MARK_ROW_Y), radius, 1.0, MARK_RIM_PX)
+	ThemePalette.draw_text_centered(canvas, center + Vector2(0.0, layout[&"count_y"] as float), count_text, layout[&"count_size"] as int, progress_color, 3)
+	var mark_radius: float = layout[&"mark_radius"] as float
+	for at: Vector2 in layout[&"marks"] as Array[Vector2]:
+		draw_waiting_mark(canvas, center + at, mark_radius, 1.0, MARK_RIM_PX)
 	if show_index:
 		ThemePalette.draw_text_centered(
 			canvas, Vector2(extent * 0.15, extent * 0.13), index_tag(),
 			ThemePalette.fitted_font_size(extent, 0.16, 0.2), ThemePalette.text_dim(), 3)
+
+
+## Where an Observer's parts go in a cell of `extent` px (look port T4
+## review), relative to the cell's centre. Static; it reads only the font.
+## `accepts`: the number of type icons (0: the `any_text` line instead);
+## `marks`: the waiting marks to draw (0 when the cell is too small);
+## `count_text`: the "delivered/need" text. Keys:
+##   clear        the inner ring's clear radius: its radius less half its
+##                width (wider in high contrast) and 1 px
+##   icon_y, icon_radius, icon_step, any_y, any_size, count_y, count_size
+##   reach        the farthest point of the icons and of the texts' glyph
+##                boxes (GLYPH_HALF_EM) from the centre; a text shrinks
+##                (never under 8 px) and the icons' row draws in until
+##                they fit inside `clear`, so no ring crosses them
+##   marks        Array[Vector2]: the marks' centres on the MARK_ARC arc
+##                round the bottom; mark_radius
+##   gap          the half angle of the window round the bottom (PI / 2)
+##                that the rings and the fill arc leave for the marks; 0
+##                without marks
+static func observer_layout(extent: float, accepts: int, marks: int, count_text: String, any_text: String = "", hc: bool = false) -> Dictionary:
+	var ring_width: float = maxf(2.0, extent * 0.035) if hc else maxf(1.5, extent * 0.025)
+	var clear: float = extent * OBSERVER_RING - ring_width * 0.5 - 1.0
+	var face: Font = ThemePalette.font()
+	var out: Dictionary = {&"clear": clear}
+	var reach: float = 0.0
+	var icon_y: float = -extent * 0.16
+	var icon_radius: float = extent * 0.07
+	var icon_step: float = icon_radius * 2.5
+	if accepts > 0:
+		var side: float = float(accepts - 1) * 0.5 * icon_step
+		reach = Vector2(side, icon_y).length() + icon_radius
+		if reach > clear:
+			# A small cell: the icons and their row draw in, together.
+			var k: float = clear / reach
+			icon_y *= k
+			icon_radius *= k
+			icon_step *= k
+			reach = clear
+	out[&"icon_y"] = icon_y
+	out[&"icon_radius"] = icon_radius
+	out[&"icon_step"] = icon_step
+	var any_y: float = -extent * 0.14
+	var any_size: int = ThemePalette.fitted_font_size(extent, 0.16, 0.2)
+	if accepts == 0 and not any_text.is_empty():
+		any_size = _fit_text(face, any_text, any_size, any_y, clear)
+		reach = maxf(reach, _text_reach(face, any_text, any_size, any_y))
+	out[&"any_y"] = any_y
+	out[&"any_size"] = any_size
+	var count_y: float = extent * 0.08
+	var count_size: int = _fit_text(face, count_text, ThemePalette.fitted_font_size(extent, 0.22, 0.28), count_y, clear)
+	reach = maxf(reach, _text_reach(face, count_text, count_size, count_y))
+	out[&"count_y"] = count_y
+	out[&"count_size"] = count_size
+	out[&"reach"] = reach
+	var mark_radius: float = maxf(MARK_MIN_PX, extent * MARK_RADIUS)
+	var arc: float = extent * MARK_ARC
+	var step_angle: float = maxf(mark_radius * 2.4, extent * MARK_STEP) / arc
+	var at: Array[Vector2] = []
+	for i: int in marks:
+		var angle: float = PI * 0.5 - (float(i) - float(marks - 1) * 0.5) * step_angle
+		at.append(Vector2(cos(angle), sin(angle)) * arc)
+	out[&"marks"] = at
+	out[&"mark_radius"] = mark_radius
+	var gap: float = 0.0
+	if marks > 0:
+		gap = float(marks - 1) * 0.5 * step_angle + (mark_radius + MARK_RIM_PX + 1.0) / arc
+	out[&"gap"] = gap
+	return out
+
+
+## The largest size from `size` down to 8 px at which `text`, centred at
+## height `y`, stays inside the circle of radius `clear`.
+static func _fit_text(face: Font, text: String, size: int, y: float, clear: float) -> int:
+	var fitted: int = size
+	while fitted > 8 and _text_reach(face, text, fitted, y) > clear:
+		fitted -= 1
+	return fitted
+
+
+## The distance from the centre of the farthest corner of the glyph box of
+## `text` at `size`, centred at height `y`.
+static func _text_reach(face: Font, text: String, size: int, y: float) -> float:
+	var half_width: float = face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, size).x * 0.5
+	return Vector2(half_width, absf(y) + float(size) * GLYPH_HALF_EM).length()
 
 
 ## One waiting mark (spec 15.29) centred on `at`, `radius` px: a calm
@@ -811,18 +907,49 @@ static func draw_emitter_orb(canvas: CanvasItem, center: Vector2, extent: float,
 ## wash inside, the track at OBSERVER_TRACK, and the fill arc running
 ## clockwise from the top up to `light`, its observer_light(), in
 ## collector.fill) and the inner ring at OBSERVER_RING in collector.ring (the
-## accepted types are the icons inside; `accepts` is kept for callers). The
-## cell's Content draws them.
-static func draw_observer_rings(canvas: CanvasItem, center: Vector2, extent: float, light: float, _accepts: Array[int]) -> void:
+## accepted types are the icons inside; `accepts` is kept for callers).
+## `gap` > 0 leaves a window of that half angle round the bottom for the
+## waiting marks (observer_layout()): the track, the inner ring and the
+## fill arc all skip it. The cell's Content draws them.
+static func draw_observer_rings(canvas: CanvasItem, center: Vector2, extent: float, light: float, _accepts: Array[int], gap: float = 0.0) -> void:
 	var hc: bool = ThemePalette.high_contrast()
 	var solus: Color = ThemePalette.solus()
 	var radius: float = extent * OBSERVER_TRACK
 	if light > 0.0 and not hc:
 		canvas.draw_circle(center, radius, Color(solus.r, solus.g, solus.b, 0.1 * light))
 	var track: Color = Color.WHITE if hc else Color(solus.r, solus.g, solus.b, 0.22)
-	canvas.draw_arc(center, radius, 0.0, TAU, 48, track, maxf(2.0, extent * 0.05), true)
+	var bottom: float = PI * 0.5
 	var ring_width: float = maxf(2.0, extent * 0.035) if hc else maxf(1.5, extent * 0.025)
-	canvas.draw_arc(center, extent * OBSERVER_RING, 0.0, TAU, 40, UiStyle.color(&"collector.ring"), ring_width, true)
+	for piece: Vector2 in arc_pieces(bottom - TAU, bottom, bottom, gap):
+		var points: int = maxi(4, int(48.0 * (piece.y - piece.x) / TAU))
+		canvas.draw_arc(center, radius, piece.x, piece.y, points, track, maxf(2.0, extent * OBSERVER_TRACK_WIDTH), true)
+		canvas.draw_arc(center, extent * OBSERVER_RING, piece.x, piece.y, points, UiStyle.color(&"collector.ring"), ring_width, true)
 	if light > 0.0:
 		var start: float = -PI * 0.5
-		canvas.draw_arc(center, radius, start, start + TAU * light, maxi(4, int(48.0 * light)), UiStyle.color(&"collector.fill"), maxf(3.0, extent * 0.08), true)
+		for piece: Vector2 in arc_pieces(start, start + TAU * light, bottom, gap):
+			var share: float = (piece.y - piece.x) / TAU
+			canvas.draw_arc(center, radius, piece.x, piece.y, maxi(4, int(48.0 * share)), UiStyle.color(&"collector.fill"), maxf(3.0, extent * OBSERVER_FILL_WIDTH), true)
+
+
+## The pieces (x: from, y: to, in radians, from < to) of the arc from
+## `from` to `to` that lie outside the window of half angle `gap` round the
+## angle `around` (in any turn). Pure.
+static func arc_pieces(from: float, to: float, around: float, gap: float) -> Array[Vector2]:
+	var out: Array[Vector2] = []
+	if to <= from:
+		return out
+	if gap <= 0.0:
+		out.append(Vector2(from, to))
+		return out
+	# The first window that ends after `from`.
+	var c: float = around + TAU * ceilf((from - gap - around) / TAU)
+	var cursor: float = from
+	while cursor < to:
+		var lo: float = c - gap
+		if lo > cursor:
+			var stop: float = minf(lo, to)
+			if stop - cursor > 0.0001:
+				out.append(Vector2(cursor, stop))
+		cursor = maxf(cursor, c + gap)
+		c += TAU
+	return out

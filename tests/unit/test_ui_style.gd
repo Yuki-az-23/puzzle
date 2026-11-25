@@ -70,8 +70,30 @@ func test_contrast_pairs_pass_in_every_mode() -> void:
 				var fg: StringName = pair[0]
 				var bg: StringName = pair[1]
 				var minimum: float = pair[2]
-				var ratio: float = UiStyle.contrast_ratio(UiStyle.color_for(fg, hc, mode), UiStyle.color_for(bg, hc, mode))
+				var drawn: Array[Color] = UiStyle.pair_as_drawn(fg, bg, hc, mode)
+				var ratio: float = UiStyle.contrast_ratio(drawn[0], drawn[1])
 				assert_true(ratio >= minimum, "%s on %s is %.2f:1, needs %.1f (hc=%s, %s)" % [fg, bg, ratio, minimum, hc, mode])
+
+
+## The board's pieces in high contrast (look port T4 review): cell and
+## Barrier edges, the hatch, a Barrier's fill against a cell's (so a
+## Barrier is not told by its hatch alone) and the Observer's inner ring.
+func test_high_contrast_board_pairs_pass_in_every_mode() -> void:
+	for mode: StringName in MODES:
+		for pair: Array in UiStyle.CONTRAST_PAIRS_HIGH:
+			var drawn: Array[Color] = UiStyle.pair_as_drawn(pair[0], pair[1], true, mode)
+			var ratio: float = UiStyle.contrast_ratio(drawn[0], drawn[1])
+			assert_true(ratio >= float(pair[2]), "%s on %s is %.2f:1 in high contrast, needs %.1f (%s)" % [pair[0], pair[1], ratio, pair[2], mode])
+	for token: StringName in [&"cell.glass", &"cell.edge", &"wall.fill", &"wall.edge", &"collector.ring"]:
+		assert_true(_in_pairs(token), "%s has a contrast pair" % token)
+
+
+func _in_pairs(token: StringName) -> bool:
+	for list: Array in [UiStyle.CONTRAST_PAIRS, UiStyle.CONTRAST_PAIRS_HIGH]:
+		for pair: Array in list:
+			if pair[0] == token or pair[1] == token:
+				return true
+	return false
 
 
 func test_light_ease_min_is_half_a_second() -> void:
@@ -192,6 +214,26 @@ func test_operators_are_far_from_particles_in_every_vision_mode() -> void:
 			for other: int in range(op + 1, GameTypes.OP_TYPE_COUNT):
 				var between: float = _delta_e(game, _simulate(GameTypes.op_color(other, mode), mode))
 				assert_true(between >= MIN_OP_DELTA_E, "%s is only dE %.1f from %s under %s" % [name, between, GameTypes.OP_TYPE_KEYS[other], mode])
+
+
+## The board's and the tray's pill (PillColors, look port T4 review): every
+## fill stop, both sheens and the idle glow of every operator stay dE 15
+## from every particle as each colour vision sees them, so the page's
+## gradient does not undo the recorded operator colours.
+func test_pill_colours_are_far_from_particles_in_every_vision_mode() -> void:
+	const PillColors := preload("res://src/ui/look/pill_colors.gd")
+	for mode: StringName in MODES:
+		for op: int in GameTypes.OP_TYPE_COUNT:
+			var name: String = GameTypes.OP_TYPE_KEYS[op]
+			var colors: Array[Color] = PillColors.stops(op, mode)
+			colors.append_array(PillColors.sheens(op, mode))
+			colors.append(Color(PillColors.idle_glow(op, mode), 1.0))
+			for i: int in colors.size():
+				var seen: Vector3 = _simulate(colors[i], mode)
+				for type: int in GameTypes.PARTICLE_TYPE_COUNT:
+					var particle: Color = GameTypes.particle_color(type, mode)
+					var apart: float = _delta_e(seen, _simulate(particle, mode))
+					assert_true(apart >= MIN_OP_DELTA_E, "%s pill colour %d %s is only dE %.1f from particle %d under %s" % [name, i, colors[i].to_html(false), apart, type, mode])
 
 
 func test_selected_accent_is_not_the_focus_ring() -> void:
