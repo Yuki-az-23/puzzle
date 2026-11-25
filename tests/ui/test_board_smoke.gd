@@ -2989,7 +2989,7 @@ func _test_overlord_ending_is_not_red(board: Control, n: int) -> void:
 
 
 ## Dark Stage (Task 7): a lost particle's cross is grey (stage.muted), not
-## red, and its cell is refused() softly. On the first level whose first
+## red; its cell is refused() (the red edge, spec 15.31). On the first level whose first
 ## wave, with nothing placed, loses a particle.
 func _test_lost_particle_is_not_red() -> void:
 	print("")
@@ -3081,6 +3081,11 @@ func _test_cap_loss_is_shown() -> void:
 			var color: Color = word["color"]
 			_check(is_equal_approx(color.r, warn.r) and is_equal_approx(color.g, warn.g) and is_equal_approx(color.b, warn.b),
 				"%s: in the warn colour, not red (%s)" % [mode, color])
+		var cap_cells: Dictionary = board.get("_cells")
+		var cap_cell: Node = cap_cells.get(Vector2i(3, 3))
+		_check(cap_cell != null, "%s: the Kin's cell exists" % mode)
+		if cap_cell != null:
+			_check(float(cap_cell.call("refused_level")) == 0.0, "%s: no red refused edge on the Kin's cell" % mode)
 		board.call("skip_replay", false)
 		await _frames(3)
 		var result: TurnResult = session.last_result

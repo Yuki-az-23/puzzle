@@ -272,12 +272,12 @@ extends Control
 ##   preview writes "max 9: -5" over that Kin (cap_marks(); with the path
 ##   lines, and in the cell's description: "This pulse would destroy 5
 ##   density here..."). In the replay the same words rise from the Kin for
-##   1.3 s (also under reduced motion, in place of the action word) and its
-##   cell shows the soft refused cue; the wave banner and the announcement
-##   name the destroyed density, and that wave is not a perfect wave
-##   (GameSession). The words are TutorialDemo.operate_word()'s, the same as
-##   in the tutorial's demo, in the warn colour (status.warn): the board
-##   never asks for red (game look spec, section 7).
+##   1.3 s (also under reduced motion, in place of the action word); the
+##   wave banner and the announcement name the destroyed density, and that
+##   wave is not a perfect wave (GameSession). The words are
+##   TutorialDemo.operate_word()'s, the same as in the tutorial's demo, in
+##   the warn colour (status.warn). The cell gets no cue: red is kept for
+##   the edge of a refused move (GridCell.refused(), spec 15.31).
 ##
 ## CRYSTAL EFFECTS (spec 8.2 "Equilibrium Wave" / "Fragment", spec 7 level 25)
 ##   A perfect turn floods the grid with light from the middle outwards and
@@ -4449,16 +4449,13 @@ func _show_operate(event: Dictionary, show: bool) -> void:
 	# The pill was lit by the light plan (LIGHT IN SYNC), so that its light
 	# peaks on this arrival; only a real act lights it (ReplayLightPlan.acts()).
 	# CAP LOSS: density over 9 was destroyed here. Said in words in every
-	# motion mode, with the soft refused cue on the cell.
+	# motion mode. No cell cue: refused() is the red edge of a refused move.
 	var destroyed: int = TutorialDemo.discarded_density(event)
 	if destroyed > 0:
 		# One text per spot (ParticleSpawner): a Kin that caps again while
 		# its words still show gets the sum, as the preview and banner do.
 		_cap_shown[pos] = _cap_shown.get(pos, 0) + destroyed
 		_float_text(at - Vector2(0.0, _cell_size * 0.42), cap_word(_cap_shown[pos]), UiStyle.color(&"status.warn"), 1.3)
-		var cap_cell: GridCell = _cells.get(pos)
-		if cap_cell != null:
-			cap_cell.refused()
 	elif _reduced() and acted:
 		# Text labels instead of effects (spec 14.5).
 		var dominant: StringName = event["kind"]
