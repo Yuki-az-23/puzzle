@@ -2319,6 +2319,12 @@ func _release_session() -> void:
 
 
 func _stop_everything() -> void:
+	# A restart or a new level mid-replay (or while its fronts still cross
+	# the board): the old plan lights nothing more, and its live fronts fall
+	# through their fade on the new board, never cut.
+	_light_plan = null
+	if _wave_layer != null:
+		_wave_layer.fade_out()
 	_replaying = false
 	_replay_instant = false
 	_replay_result = null

@@ -36,7 +36,12 @@ extends RefCounted
 ## each acting operate event (its incoming direction when nothing leaves),
 ## in LookWave's format with one more key, `speed`:
 ##     {key, kind (OpType), origin (cell centre, cells), dir (Vector2),
-##      t_crest (= arrival), length (cells to the grid's edge), speed}
+##      t_crest (the arrival, see below), length (cells to the grid's edge), speed}
+## t_crest is the arrival, or later: never sooner than front_lead() after
+## the plan was made (or rebuilt), so a front starts dark everywhere and
+## every point's light takes the envelope's whole rise, as a hit does (the
+## first fronts of a pulse, a step with no move and a front rebuilt after a
+## speed change crest late, never faster).
 ## speed = LookWave.WAVE_SPEED x max(1, BASE_STEP_SECONDS / step_seconds):
 ## at a faster replay the crest still leads the particles it was sent with.
 ## `front_value()` / `front_start()` / `front_end()` are LookWave's maths
@@ -161,15 +166,6 @@ func arrivals_at(cell: Vector2i) -> PackedFloat32Array:
 	return out
 
 
-## The fronts alive at `now`, at most LookWave.WAVE_SLOTS (earliest first),
-## written into `out` (cleared first).
-func fill_active_fronts(now: float, out: Array[Dictionary]) -> void:
-	out.clear()
-	for front: Dictionary in fronts:
-		if front_alive(front, now) and out.size() < LookWave.WAVE_SLOTS:
-			out.append(front)
-
-
 ## Whether any front is alive at `now` or still to start.
 func fronts_pending(now: float) -> bool:
 	for front: Dictionary in fronts:
@@ -183,7 +179,13 @@ func fronts_pending(now: float) -> bool:
 # ----------------------------------------------------------------------------
 
 static func front_start(front: Dictionary) -> float:
-	return float(front["t_crest"]) - (LookWave.WAVE_BACK / float(front["speed"])) - LookWave.WAVE_RISE
+	return float(front["t_crest"]) - front_lead(float(front["speed"]))
+
+
+## Seconds from a front's start (dark everywhere) to its crest at the
+## operator: the whole rise from behind the operator.
+static func front_lead(speed: float) -> float:
+	return LookWave.WAVE_BACK / maxf(speed, 0.0001) + LookWave.WAVE_RISE
 
 
 static func front_end(front: Dictionary) -> float:
@@ -300,10 +302,11 @@ func _fill(now: float, step_index: int, fraction: float, landed: bool, p_step_se
 			if dirs.is_empty():
 				dirs = _in_dirs.get(key, [])
 			var origin: Vector2 = Vector2(cell) + Vector2(0.5, 0.5)
+			var crest: float = maxf(arrival, now + front_lead(speed))
 			for dir: Vector2i in dirs:
 				fronts.append({
 					"key": "%s/%d,%d" % [key, dir.x, dir.y], "kind": int(event["op"]), "origin": origin,
-					"dir": Vector2(dir), "t_crest": arrival, "length": edge_distance(origin, dir), "speed": speed,
+					"dir": Vector2(dir), "t_crest": crest, "length": edge_distance(origin, dir), "speed": speed,
 				})
 	hits.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["time"]) < float(b["time"]))
 	fronts.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["t_crest"]) < float(b["t_crest"]))

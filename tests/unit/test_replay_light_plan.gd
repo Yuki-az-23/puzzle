@@ -228,3 +228,51 @@ func test_reduced_motion_lands_at_step_start() -> void:
 		var arrival: float = hit["arrival"]
 		var steps: float = arrival / 0.1
 		assert_near(steps, roundf(steps), "lands on a step boundary", 0.0001)
+
+
+## Every front a plan makes at clock `now` starts dark: its light at every
+## point is 0 when it starts, and the brightest point of the first frames
+## stays faint (the whole envelope rise, never a front at its peak in one
+## frame; review of T5, finding 1).
+func _assert_fronts_start_dark(plan: ReplayLightPlan, now: float, label: String) -> int:
+	var made: int = 0
+	for front: Dictionary in plan.fronts:
+		var start: float = ReplayLightPlan.front_start(front)
+		if start < now - 0.0001:
+			continue
+		made += 1
+		var origin: Vector2 = front["origin"]
+		var dir: Vector2 = front["dir"]
+		var brightest: float = 0.0
+		var d: float = -LookWave.WAVE_BACK
+		while d <= float(front["length"]):
+			var point: Vector2 = origin + dir * d
+			brightest = maxf(brightest, ReplayLightPlan.front_value(front, point, maxf(start, now) + 1.0 / 60.0))
+			d += 0.05
+		assert_true(brightest < 0.02, "%s: front %s is faint on its first frame (%.3f)" % [label, front["key"], brightest])
+	return made
+
+
+func test_first_fronts_of_a_pulse_start_dark() -> void:
+	var turn: TurnResult = _turn()
+	for step: float in [0.35, 0.175, 0.0875]:
+		for reduced: bool in [false, true]:
+			var plan: ReplayLightPlan = ReplayLightPlan.build(turn, step, GRID, reduced, 4.0)
+			var made: int = _assert_fronts_start_dark(plan, 4.0, "build %.3f reduced %s" % [step, reduced])
+			assert_eq(made, plan.fronts.size(), "no front starts before the pulse")
+			for front: Dictionary in plan.fronts:
+				assert_true(float(front["t_crest"]) >= 4.0 + ReplayLightPlan.front_lead(float(front["speed"])) - 0.0001,
+					"a crest takes the whole rise after the pulse")
+
+
+func test_rebuilt_fronts_start_dark() -> void:
+	var turn: TurnResult = _turn()
+	var plan: ReplayLightPlan = ReplayLightPlan.build(turn, 0.35, GRID, false, 0.0)
+	var now: float = 1.0
+	plan.take_due(now)
+	# landed: the next step has no slide left before its events at 4x
+	plan.rebuild_from(now, 2, 0.95, false, 0.35 / 4.0, false)
+	var made: int = _assert_fronts_start_dark(plan, now, "rebuilt at 4x")
+	assert_true(made >= 1, "some fronts were made again (%d)" % made)
+	plan.rebuild_from(now + 0.5, 3, 0.0, false, 0.35 / 4.0, true)
+	_assert_fronts_start_dark(plan, now + 0.5, "rebuilt under reduced motion")

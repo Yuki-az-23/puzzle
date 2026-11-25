@@ -1237,6 +1237,25 @@ func test_refused_shows_a_red_edge() -> void:
 	observer.free()
 
 
+## T5 review: every refused line's whole stroke (its rect grown by half its
+## width) stays inside the cell, on the smallest portrait cells too, in
+## every mode, so a neighbour drawn later never cuts it.
+func test_refused_strokes_stay_inside_small_cells() -> void:
+	for extent: float in [24.0, 28.0, 44.0, 48.0, 64.0, 96.0]:
+		var size: Vector2 = Vector2(extent, extent)
+		var cell_rect: Rect2 = Rect2(Vector2.ZERO, size).grow(0.001)
+		for mode: Array in [[false, false], [false, true], [true, false]]:
+			var lines: Array[Dictionary] = GridCell.refused_lines(size, 1.0, mode[0], mode[1])
+			assert_false(lines.is_empty(), "%.0f px %s: an edge" % [extent, mode])
+			for line: Dictionary in lines:
+				var rect: Rect2 = line["rect"]
+				var stroke: Rect2 = rect.grow(float(line["width"]) * 0.5)
+				assert_true(cell_rect.encloses(stroke), "%.0f px %s: stroke %s inside the cell" % [extent, mode, stroke])
+				assert_true(rect.size.x >= GridCell.glass_rect(size).size.x * 0.5 - 0.001, "%.0f px %s: still an edge round the square, never a dot (%s)" % [extent, mode, rect])
+		var normal: Array[Dictionary] = GridCell.refused_lines(size, 1.0, false, false)
+		assert_true(float(normal[normal.size() - 1]["width"]) >= GridCell.REFUSED_MIN_WIDTH, "%.0f px: the edge keeps its 3 px" % extent)
+
+
 func test_core_is_not_drawn_over_a_label_or_a_small_pattern() -> void:
 	assert_false(Particle.core_shown(20.0, true), "no core under a density number")
 	assert_false(Particle.core_shown(40.0, true), "none under a number on a big icon either")

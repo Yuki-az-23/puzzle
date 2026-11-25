@@ -30,7 +30,20 @@ extends Control
 ## to 0), then forgets them; the next `show_plan()` opens the gates again,
 ## rising.
 ##
-## It takes no input and no focus, and does no work while nothing is alive.
+## SLOTS. The shader has LookWave.WAVE_SLOTS (8) front slots, and the bands
+## the same budget. A front gets a slot only within ADMIT_SECONDS of its start
+## (while it is still dark, see ReplayLightPlan FRONTS) and keeps it until it
+## ends; a front that finds every slot taken then is never drawn. So no front
+## pops in mid-envelope when a slot frees, and none is cut to make room.
+##
+## COST. At Light each band vertex needs the capped sum of every front at its
+## point. Each frame the live fronts are copied into flat arrays with a
+## bounding box each, and a vertex adds only the fronts whose box holds it
+## (`share_evaluations()` counts those extra evaluations, for the tests).
+##
+## It takes no input and no focus, and does no work while nothing is alive:
+## once its plans and fronts are gone it hides and stops redrawing
+## (`bands_redraws()` counts the Bands redraws it asked for).
 
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const StageLight := preload("res://src/ui/stage_light.gd")
@@ -47,6 +60,10 @@ const BAND_GAIN: float = 0.22
 ## Samples along a band, and vertices across it (in half widths).
 const BAND_STEPS: int = 16
 const BAND_ACROSS: PackedFloat32Array = [-2.0, -1.0, 0.0, 1.0, 2.0]
+## Seconds after its start within which a front may still take a free slot.
+const ADMIT_SECONDS: float = 0.1
+## Half widths across a front past which its light counts as none (exp(-9)).
+const BOX_HALF_WIDTHS: float = 3.0
 
 ## The grid's columns and rows (the shader's u_cells).
 var grid_size: Vector2i = Vector2i.ONE:
@@ -62,6 +79,20 @@ var _clock_set: bool = false
 var _shader_gate: float = 0.0
 var _band_gate: float = 0.0
 var _fading: bool = false
+## Slot owners: front id -> front, in the order they were given a slot.
+var _slots: Dictionary[String, Dictionary] = {}
+## Fronts alive that found no slot (never drawn).
+var _left_out: Dictionary[String, bool] = {}
+var _idle: bool = true
+var _redraws: int = 0
+var _evaluations: int = 0
+## The live fronts as flat data (see COST), rebuilt each frame.
+var _f_origin: PackedVector2Array = PackedVector2Array()
+var _f_dir: PackedVector2Array = PackedVector2Array()
+var _f_crest: PackedFloat32Array = PackedFloat32Array()
+var _f_length: PackedFloat32Array = PackedFloat32Array()
+var _f_speed: PackedFloat32Array = PackedFloat32Array()
+var _f_box: Array[Rect2] = []
 var _material: ShaderMaterial = null
 var _rect: ColorRect = null
 var _bands: Node2D = null
@@ -113,6 +144,7 @@ func show_plan(plan: ReplayLightPlan) -> void:
 	if plan == null:
 		return
 	_fading = false
+	_idle = false
 	if not _plans.has(plan):
 		_plans.append(plan)
 
@@ -129,17 +161,23 @@ func advance(now: float) -> void:
 	var delta: float = now - _clock if _clock_set else 0.0
 	_clock = now
 	_clock_set = true
+	if _idle:
+		return
 	_collect()
 	_step_gates(maxf(delta, 0.0))
 	if _fading and wave_gate() <= 0.0:
 		_plans.clear()
 		_fronts.clear()
+		_slots.clear()
+		_left_out.clear()
 		_fading = false
 	if _plans.is_empty() and _fronts.is_empty():
 		_hide()
+		_idle = true
 		return
 	_update_shader()
-	_bands.queue_redraw()
+	_pack_fronts()
+	_redraw_bands()
 
 
 ## Fronts lit this frame (0 once the gates have closed).
@@ -150,6 +188,21 @@ func lit_fronts() -> int:
 ## The fronts drawn this frame.
 func fronts_now() -> Array[Dictionary]:
 	return _fronts
+
+
+## Whether the layer has stopped working (nothing alive, already hidden).
+func is_idle() -> bool:
+	return _idle
+
+
+## Bands redraws asked for so far (see COST).
+func bands_redraws() -> int:
+	return _redraws
+
+
+## Extra front evaluations the bands' shares have needed so far (see COST).
+func share_evaluations() -> int:
+	return _evaluations
 
 
 ## The higher of the two gates.
@@ -186,16 +239,37 @@ static func wanted_gates(look: StringName) -> Vector2:
 	return Vector2(1.0, 0.0) if LookLevel.wave_shader(look) else Vector2(0.0, 1.0)
 
 
+## The fronts alive now that hold a slot (see SLOTS).
 func _collect() -> void:
-	_fronts.clear()
+	var alive: Dictionary[String, Dictionary] = {}
 	var keep: Array[ReplayLightPlan] = []
 	for plan: ReplayLightPlan in _plans:
 		if plan.fronts_pending(_clock):
 			keep.append(plan)
+		var prefix: String = "%d|" % plan.get_instance_id()
 		for front: Dictionary in plan.fronts:
-			if ReplayLightPlan.front_alive(front, _clock) and _fronts.size() < LookWave.WAVE_SLOTS:
-				_fronts.append(front)
+			if ReplayLightPlan.front_alive(front, _clock):
+				alive[prefix + String(front["key"])] = front
 	_plans = keep
+	var slots: Dictionary[String, Dictionary] = {}
+	for id: String in _slots:
+		if alive.has(id):
+			slots[id] = alive[id]
+	var left_out: Dictionary[String, bool] = {}
+	for id: String in alive:
+		if slots.has(id):
+			continue
+		var front: Dictionary = alive[id]
+		var fresh: bool = _clock - ReplayLightPlan.front_start(front) <= ADMIT_SECONDS
+		if fresh and not _left_out.has(id) and slots.size() < LookWave.WAVE_SLOTS:
+			slots[id] = front
+		else:
+			left_out[id] = true
+	_slots = slots
+	_left_out = left_out
+	_fronts.clear()
+	for id: String in _slots:
+		_fronts.append(_slots[id])
 
 
 func _step_gates(delta: float) -> void:
@@ -219,7 +293,54 @@ static func _toward(value: float, target: float, delta: float) -> float:
 func _hide() -> void:
 	if _rect.visible:
 		_rect.visible = false
+	_fronts.clear()
+	_redraw_bands()
+
+
+func _redraw_bands() -> void:
+	_redraws += 1
 	_bands.queue_redraw()
+
+
+## The live fronts as flat data with a bounding box each (see COST).
+func _pack_fronts() -> void:
+	var count: int = _fronts.size()
+	_f_origin.resize(count)
+	_f_dir.resize(count)
+	_f_crest.resize(count)
+	_f_length.resize(count)
+	_f_speed.resize(count)
+	_f_box.resize(count)
+	for i: int in count:
+		var front: Dictionary = _fronts[i]
+		var origin: Vector2 = front["origin"]
+		var dir: Vector2 = front["dir"]
+		var length: float = front["length"]
+		_f_origin[i] = origin
+		_f_dir[i] = dir
+		_f_crest[i] = front["t_crest"]
+		_f_length[i] = length
+		_f_speed[i] = front["speed"]
+		var reach: float = LookWave.half_width(length) * BOX_HALF_WIDTHS
+		var side: Vector2 = Vector2(-dir.y, dir.x)
+		var box: Rect2 = Rect2(origin - dir * LookWave.WAVE_BACK, Vector2.ZERO)
+		box = box.expand(origin + dir * length)
+		box = box.expand(origin - dir * LookWave.WAVE_BACK + side * reach)
+		box = box.expand(origin - dir * LookWave.WAVE_BACK - side * reach)
+		box = box.expand(origin + dir * length + side * reach)
+		box = box.expand(origin + dir * length - side * reach)
+		_f_box[i] = box
+
+
+## Front `i`'s light at `point` (ReplayLightPlan.front_value() on the flat data).
+func _value(i: int, point: Vector2) -> float:
+	var dir: Vector2 = _f_dir[i]
+	var rel: Vector2 = point - _f_origin[i]
+	var d: float = rel.dot(dir)
+	var form: float = LookWave.shape(d, rel.dot(Vector2(-dir.y, dir.x)), _f_length[i])
+	if form <= 0.0:
+		return 0.0
+	return form * LookWave.envelope(_clock - _f_crest[i] - d / _f_speed[i])
 
 
 func _on_resized() -> void:
@@ -267,11 +388,15 @@ func _draw_bands() -> void:
 		_band_points.resize((BAND_STEPS + 1) * lanes)
 		_band_tints.resize(_band_points.size())
 	var gain: float = BAND_GAIN * _band_gate
-	for front: Dictionary in _fronts:
-		var origin: Vector2 = front["origin"]
-		var dir: Vector2 = front["dir"]
+	if _f_origin.size() != _fronts.size():
+		_pack_fronts()
+	for index: int in _fronts.size():
+		var front: Dictionary = _fronts[index]
+		var origin: Vector2 = _f_origin[index]
+		var dir: Vector2 = _f_dir[index]
 		var side: Vector2 = Vector2(-dir.y, dir.x)
-		var length: float = front["length"]
+		var length: float = _f_length[index]
+		var others: PackedInt32Array = _overlapping(index)
 		var color: Color = LookWave.WAVE_COLORS[clampi(int(front["kind"]), 0, LookWave.WAVE_COLORS.size() - 1)]
 		var any: bool = false
 		var vertex: int = 0
@@ -280,7 +405,7 @@ func _draw_bands() -> void:
 			var half: float = LookWave.half_width(d)
 			for k: float in BAND_ACROSS:
 				var point: Vector2 = origin + dir * d + side * k * half
-				var own: float = _share(front, point)
+				var own: float = _share(index, others, point)
 				any = any or own > 0.001
 				_band_points[vertex] = point * cell
 				_band_tints[vertex] = Color(color, own * gain)
@@ -289,13 +414,31 @@ func _draw_bands() -> void:
 			RenderingServer.canvas_item_add_triangle_array(_bands.get_canvas_item(), _band_indices, _band_points, _band_tints)
 
 
-## `front`'s share of the capped sum at `point`.
-func _share(front: Dictionary, point: Vector2) -> float:
-	var own: float = ReplayLightPlan.front_value(front, point, _clock)
+## The other fronts whose boxes meet front `index`'s box.
+func _overlapping(index: int) -> PackedInt32Array:
+	var out: PackedInt32Array = PackedInt32Array()
+	for j: int in _f_box.size():
+		if j != index and _f_box[j].intersects(_f_box[index], true):
+			out.append(j)
+	return out
+
+
+## Front `index`'s share of the capped sum at `point`; `others` are the
+## fronts that may reach it (_overlapping()).
+func _share(index: int, others: PackedInt32Array, point: Vector2) -> float:
+	var own: float = _value(index, point)
 	if own <= 0.0:
 		return 0.0
 	var sum: float = own
-	for other: Dictionary in _fronts:
-		if other != front:
-			sum += ReplayLightPlan.front_value(other, point, _clock)
+	for j: int in others:
+		if _f_box[j].has_point(point):
+			_evaluations += 1
+			sum += _value(j, point)
 	return own * LookWave.soft_cap(sum) / sum
+
+
+## Front `index` (of fronts_now())'s share of the capped sum at `point` as
+## the bands draw it (for the tests).
+func band_share(index: int, point: Vector2) -> float:
+	_pack_fronts()
+	return _share(index, _overlapping(index), point)

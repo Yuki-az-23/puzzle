@@ -124,6 +124,7 @@ const RewindStamina := preload("res://src/systems/rewind_stamina.gd")
 const ActionLog := preload("res://src/systems/action_log.gd")
 const PlayReport := preload("res://src/systems/play_report.gd")
 const WavePacer := preload("res://src/main/wave_pacer.gd")
+const ReplayLightPlan := preload("res://src/systems/replay_light_plan.gd")
 
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
 const SCRATCH_SAVE: String = "user://test_board_smoke_save.cfg"
@@ -2237,10 +2238,15 @@ func _test_wave_in_sync() -> void:
 	var fronts: Array = plan.get("fronts")
 	_check(not hits.is_empty() and not fronts.is_empty(), "level 10: operators act and send fronts (%d hits, %d fronts)" % [hits.size(), fronts.size()])
 	for front: Dictionary in fronts:
+		var crest: float = front["t_crest"]
 		var crest_on_a_hit: bool = false
 		for hit: Dictionary in hits:
-			crest_on_a_hit = crest_on_a_hit or is_equal_approx(float(hit["arrival"]), float(front["t_crest"]))
-		_check(crest_on_a_hit, "level 10: front %s crests on an arrival" % front["key"])
+			crest_on_a_hit = crest_on_a_hit or is_equal_approx(float(hit["arrival"]), crest)
+		# An early front crests late (it takes its whole rise after the
+		# press, never faster): the plan's own lead after the pulse.
+		var late: bool = is_equal_approx(crest, pulse_at + ReplayLightPlan.front_lead(float(front["speed"])))
+		_check(crest_on_a_hit or late, "level 10: front %s crests on an arrival, or late after the press" % front["key"])
+		_check(ReplayLightPlan.front_start(front) >= pulse_at - 0.0001, "level 10: front %s starts after the press" % front["key"])
 	# Peaks: the frames where a view stops rising.
 	var rising: Dictionary[Vector2i, bool] = {}
 	var before: Dictionary[Vector2i, float] = {}
@@ -2293,6 +2299,54 @@ func _test_wave_in_sync() -> void:
 		falling = falling and levels.get(view, 0.0) - view.light_level() <= LIGHT_DT / StageLight.FALL_SECONDS + 0.0001
 	_check(falling, "level 10: after a skip every light falls, none is cut")
 	_check_no_errors("level 10: pulse, wave and lights in sync")
+	await _free_framed_board(board)
+	await _test_restart_stops_the_wave()
+
+
+## Look port T5 review: a restart mid-replay drops the old light plan (no
+## light of the abandoned turn on the restarted board) and its live fronts
+## fall through their fade, then are gone; the gate never rises meanwhile.
+func _test_restart_stops_the_wave() -> void:
+	var board: Control = await _driven_board(10, 0, Vector2(1280.0, 1280.0), false)
+	_check(board.call("start_pulse"), "level 10 restart: start_pulse()")
+	var waves: Control = board.call("wave_layer")
+	var frames: int = 0
+	while int(waves.call("lit_fronts")) == 0 and frames < 600:
+		await _step_lights(board)
+		frames += 1
+	var shown: bool = int(waves.call("lit_fronts")) > 0
+	if not shown:
+		print("  (level 10 restart: no wave in this look; only the plan is checked)")
+	board.call("restart_level")
+	_check(board.call("light_plan") == null, "level 10 restart: the old light plan is gone")
+	var levels: Dictionary[OperatorView, float] = {}
+	for view: OperatorView in _views_of(board):
+		levels[view] = view.light_level()
+	var last: float = waves.call("wave_gate")
+	var rose: bool = false
+	var lit_after: float = -1.0
+	var worst_drop: float = 0.0
+	var t: float = 0.0
+	while t < 3.0:
+		await _step_lights(board)
+		t += LIGHT_DT
+		var gate: float = waves.call("wave_gate")
+		rose = rose or gate > last + 0.000001
+		worst_drop = maxf(worst_drop, last - gate)
+		last = gate
+		if int(waves.call("lit_fronts")) > 0:
+			lit_after = t
+		for view: OperatorView in _views_of(board):
+			if view.light_level() > levels.get(view, 0.0) + 0.000001:
+				_check(false, "level 10 restart: the operator at %s lights from the old turn" % view.grid_pos)
+				levels[view] = 2.0
+			elif levels.get(view, 0.0) <= 1.0:
+				levels[view] = view.light_level()
+	_check(worst_drop <= LIGHT_DT / StageLight.FALL_SECONDS + 0.0001, "level 10 restart: the wave falls over 0.8 s, never cut (worst %.4f a frame)" % worst_drop)
+	_check(not rose, "level 10 restart: the wave never rises again")
+	_check(lit_after <= StageLight.FALL_SECONDS + 3.0 * LIGHT_DT, "level 10 restart: no front shows after the fade (last %.2f s)" % lit_after)
+	_check(bool(waves.call("is_idle")), "level 10 restart: the wave layer is idle after its fade")
+	_check_no_errors("level 10: restart mid-replay")
 	await _free_framed_board(board)
 
 

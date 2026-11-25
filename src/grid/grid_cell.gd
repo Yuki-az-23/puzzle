@@ -390,24 +390,38 @@ static func refused_lines(cell_size: Vector2, level: float, high_contrast: bool,
 		return out
 	var rect: Rect2 = glass_rect(cell_size)
 	var radius: float = extent * GLASS_RADIUS
+	# The glass inset: how far a line may reach out of the glass square and
+	# stay inside the cell (its outer edge, half its width included).
+	var room: float = extent * GLASS_INSET
 	var width: float = maxf(REFUSED_MIN_WIDTH, extent * REFUSED_WIDTH)
 	if high_contrast:
 		var wide: float = width + REFUSED_CONTRAST_EXTRA
-		out.append({"rect": rect, "radius": radius, "width": wide, "alpha": level, "white": false})
+		var grow: float = _refused_grow(0.0, wide, room)
+		out.append(_refused_line(rect, radius, grow, wide, level, false))
 		var inset: float = wide * 0.5 + REFUSED_INNER_LINE * 0.5
-		out.append({"rect": rect.grow(-inset), "radius": maxf(radius - inset, 1.0), "width": REFUSED_INNER_LINE, "alpha": level, "white": true})
+		out.append(_refused_line(rect, radius, grow - inset, REFUSED_INNER_LINE, level, true))
 		return out
 	if not reduced:
-		var room: float = extent * GLASS_INSET
+		var glow: float = width * 0.7
 		for i: int in REFUSED_GLOW_LINES:
 			var share: float = float(i + 1) / float(REFUSED_GLOW_LINES + 1)
 			var alpha: float = REFUSED_GLOW_MAX * (1.0 - share) * level
-			var outward: float = room * share
-			var inward: float = width * 0.7 * float(i + 1)
-			out.append({"rect": rect.grow(outward), "radius": radius + outward, "width": width * 0.7, "alpha": alpha, "white": false})
-			out.append({"rect": rect.grow(-inward), "radius": maxf(radius - inward, 1.0), "width": width * 0.7, "alpha": alpha, "white": false})
-	out.append({"rect": rect, "radius": radius, "width": width, "alpha": level, "white": false})
+			# inward lines keep the square at least half the glass (never a dot)
+			var inward: float = minf(glow * float(i + 1), minf(rect.size.x, rect.size.y) * 0.25 * float(i + 1) / float(REFUSED_GLOW_LINES))
+			out.append(_refused_line(rect, radius, _refused_grow(room * share, glow, room), glow, alpha, false))
+			out.append(_refused_line(rect, radius, -inward, glow, alpha, false))
+	out.append(_refused_line(rect, radius, _refused_grow(0.0, width, room), width, level, false))
 	return out
+
+
+## How far a refused line of `line_width` may grow out of the glass square:
+## `wanted`, or less, so its outer edge stays within `room` (in the cell).
+static func _refused_grow(wanted: float, line_width: float, room: float) -> float:
+	return minf(wanted, room - line_width * 0.5)
+
+
+static func _refused_line(rect: Rect2, radius: float, grow: float, line_width: float, alpha: float, white: bool) -> Dictionary:
+	return {"rect": rect.grow(grow), "radius": maxf(radius + grow, 1.0), "width": line_width, "alpha": alpha, "white": white}
 
 
 func _keep_refused_last() -> void:
