@@ -86,6 +86,14 @@ var width_limit: float = 0.0:
 			width_limit = value
 			_update_min_size()
 			queue_redraw()
+## Compact form, portrait: the narrower slot of the cue (see the header).
+var cue_slot: bool = false:
+	set(value):
+		if cue_slot != value:
+			cue_slot = value
+			_shown_key = ""
+			_update_min_size()
+			queue_redraw()
 ## The one-line compact form (see the header).
 var compact: bool = false:
 	set(value):
@@ -124,7 +132,7 @@ func refresh() -> void:
 		return
 	var was_auto: bool = _shown_key.begins_with("A")
 	_shown_key = key
-	tooltip_text = main_text()
+	tooltip_text = main_text(true)
 	if was_auto != is_auto() or custom_minimum_size.y <= 0.0:
 		_update_min_size()
 	queue_redraw()
@@ -154,7 +162,8 @@ func uses_bar() -> bool:
 
 
 ## The line of text as shown, e.g. "Auto-pulse in 0:23" or "Planning 0:12".
-func main_text() -> String:
+## In the cue slot a held clock's line has no "(paused)" unless `full`.
+func main_text(full: bool = false) -> String:
 	if clock == null:
 		return ""
 	var text: String = ""
@@ -179,7 +188,7 @@ func main_text() -> String:
 				text = I18n.t("Time %s") % WaveClock.clock_text(float(clock.totals()["total"]))
 			_:
 				text = I18n.t("Planning %s") % WaveClock.clock_text(clock.plan_elapsed)
-	if clock.held and clock.phase != WaveClock.PHASE_ENDED:
+	if clock.held and clock.phase != WaveClock.PHASE_ENDED and (full or not (compact and cue_slot)):
 		text = I18n.t("%s (paused)") % text
 	return text
 
@@ -248,6 +257,14 @@ static func compact_samples() -> Array[String]:
 	]
 
 
+## The lines planning shows (the cue slot, see the header), in the active
+## language: `auto` an auto-pulse level's, else a quiet level's.
+static func cue_samples(auto: bool) -> Array[String]:
+	if auto:
+		return [I18n.t("Auto-pulse in %s") % "0:00", I18n.t("Pulse in %s!") % "0:00"]
+	return [I18n.t("Planning %s") % "00:00"]
+
+
 ## The width the compact form needs at the current font scale.
 func compact_width() -> float:
 	return _compact_width_at(_compact_px())
@@ -257,7 +274,10 @@ func compact_width() -> float:
 func _compact_width_at(px: int) -> float:
 	var face: Font = ThemePalette.font()
 	var widest: float = 0.0
-	for sample: String in compact_samples():
+	var samples: Array[String] = compact_samples()
+	if cue_slot:
+		samples = cue_samples(true) + cue_samples(false) if clock == null else cue_samples(clock.is_auto())
+	for sample: String in samples:
 		widest = maxf(widest, face.get_string_size(sample, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x)
 	return ceilf(_lead_at(px) + 8.0 + widest + 2.0)
 

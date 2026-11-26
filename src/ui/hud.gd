@@ -161,6 +161,28 @@ extends Control
 ##   margins give way to 0, so the grid stays between the strip and the
 ##   panel); (3) above font scale 1.0 the board screen may scroll as one
 ##   page (GameBoard's PageScroll, from portrait_min_height()).
+##   CUE LINES (spec 15.30, amendment 2026-11-25): while the level's start
+##   cue is shown (set_status() `cue`), the wave timer takes a narrower slot
+##   (PulseTimer cue_slot: sized for what planning shows, not "(paused)";
+##   same text size and line height) and the status line takes the lines
+##   the whole cue needs, beside the timer or above it, whichever is lower
+##   (_status_text_lines() measures it with the label's own font). The
+##   board gives way for them, the margins first (strip_keep(): the strip
+##   keeps every line it shows), but never under its floor: portrait_floor()
+##   or the cell it had, whichever is smaller (PORTRAIT_MIN_CELL above font
+##   scale 1.0, where the page scrolls instead: _portrait_need counts the
+##   cue). Where the whole cue cannot get its lines, its shorter form
+##   (`cue_short`, the board's cue_short_text(): "Tap Tutorial.") is tried
+##   the same way. Where neither fits, the board is already at that floor
+##   with the whole strip and a one-line status: the whole cue shows cut
+##   with "..." beside the narrower timer, so the cue's own words still fit
+##   (the tooltip and the accessible name carry it whole).
+##   Measured at font scale 1.0 in en and he (test_hud_layout_smoke
+##   CUE_CUT, 14 of 56): at 390x664 and 402x679 levels 7, 19 and 21, at
+##   360x560 level 17; level 16 at 360x560 shows the short form. Font scale
+##   2.0 and 668x890 (768x1024) always show the whole cue. After the first
+##   action the cue goes and the status line and the timer are back to the
+##   rule above; the strip and the cell are what they are without a cue.
 ##   FOCUS in the strip: the read-only parts ring only a visible (keyboard)
 ##   focus (has_focus(true)); a tap never scrolls the strip, and Tab
 ##   scrolls a cut strip to the focused part (_on_strip_focus()). The arrow
@@ -542,6 +564,17 @@ var _zones: Array[Dictionary] = []
 var _zone_reserve: PackedInt32Array = PackedInt32Array()
 var _mode: StringName = MODE_PLAN
 var _status_is_error: bool = false
+## True while the status line shows the level's cue (spec 15.30, set_status()
+## with `cue`): upright it then shows the whole cue (CUE LINES in PORTRAIT).
+var _status_cue: bool = false
+## The status line's text as given to set_status() (the label may show the
+## cue's shorter form instead, CUE LINES) and the cue's shorter form.
+var _status_full: String = ""
+var _status_cue_short: String = ""
+## Upright, while the cue is shown: the lines it needs, whether it sits above
+## the timer and whether it got them ({} otherwise); for tests
+## (status_cue_fit()).
+var _cue_fit: Dictionary = {}
 ## The level's hint text, read only by the screen reader (set_hint_note()).
 var _hint_note: String = ""
 ## Portrait form (spec 15.25), fixed when the HUD is built: Main reopens the
@@ -834,13 +867,36 @@ static func zone_reserve_count(zone: Dictionary) -> int:
 ## here: cell is a wall"). `spoken`: the line's screen-reader name when it
 ## differs from `text` (the board leaves key names out of the written line on
 ## a touch phone and keeps them in the spoken one, spec 15.23); "" = `text`.
-func set_status(text: String, is_error: bool = false, spoken: String = "") -> void:
+## `cue`: the line is the level's cue (spec 15.30); upright the status line
+## then takes as many lines as the whole cue needs (CUE LINES in PORTRAIT),
+## and the next status line without it goes back to the normal rule.
+## `cue_short`: with `cue`, the cue's shorter form (a shorter ending), shown
+## upright only where the whole `text` cannot get its lines (CUE LINES).
+func set_status(text: String, is_error: bool = false, spoken: String = "", cue: bool = false, cue_short: String = "") -> void:
+	var was_cue: bool = _status_cue
+	_status_cue = cue and not text.is_empty()
+	_status_full = text
+	_status_cue_short = cue_short if _status_cue else ""
 	_status_is_error = is_error
 	_status_label.text = text
 	_status_label.accessibility_name = text if spoken.is_empty() else spoken
 	_status_label.tooltip_text = text
 	_status_label.theme_type_variation = UiStyle.LABEL_STATUS_ERROR if is_error else UiStyle.LABEL_STATUS
 	_fit_status_lines()
+	if _portrait and (_status_cue or was_cue) and is_inside_tree():
+		_layout_portrait()
+
+
+## True while the status line shows the level's cue (set_status() `cue`).
+func status_cue_shown() -> bool:
+	return _status_cue
+
+
+## Upright, while the cue is shown: {&"lines", &"stacked", &"taken"} (the
+## lines the whole cue needs, whether it sits above the timer, and whether
+## the layout gave it them); {} otherwise (CUE LINES in PORTRAIT).
+func status_cue_fit() -> Dictionary:
+	return _cue_fit
 
 
 ## True while the language button's popup of flags is open; the WavePacer
@@ -1059,7 +1115,7 @@ func apply_theme() -> void:
 	ThemePalette.restyle_tree(self)
 	_style_rail()
 	set_process(_mode == MODE_PLAN and not UiStyle.reduced_motion() and not UiStyle.high_contrast())
-	set_status(_status_label.text, _status_is_error, _status_label.accessibility_name)
+	set_status(_status_full, _status_is_error, _status_label.accessibility_name, _status_cue, _status_cue_short)
 	entropy_gauge.apply_theme()
 	wave_preview.apply_theme()
 	operator_tray.apply_theme()
@@ -1581,6 +1637,19 @@ static func strip_cut(bottoms: Array[float], avail_h: float, rows: float, width_
 	return {&"cut": 0, &"strip_h": bottoms[0], &"margin_v": margin_v, &"cell": cell_for.call(bottoms[0], 0.0), &"floor": floor_eff, &"whole": whole}
 
 
+## strip_cut()'s choice with the strip kept at line `k` of `bottoms` (pure):
+## the board's margins give way first, then the cell, which may fall under
+## the floor (the cue's lines, CUE LINES in PORTRAIT); `cell` under
+## UiStyle.PORTRAIT_MIN_CELL means it does not fit.
+static func strip_keep(bottoms: Array[float], k: int, avail_h: float, rows: float, width_cell: float, margin: float) -> Dictionary:
+	var cell: float = 0.0
+	for gap: float in [margin, 0.0]:
+		cell = floorf(minf(width_cell, (avail_h - gap * 2.0 - bottoms[k]) / maxf(1.0, rows)))
+		if cell >= UiStyle.PORTRAIT_MIN_CELL or gap == 0.0:
+			return {&"cut": k, &"strip_h": bottoms[k], &"margin_v": gap, &"cell": cell}
+	return {&"cut": k, &"strip_h": bottoms[k], &"margin_v": 0.0, &"cell": cell}
+
+
 ## Whether the portrait status line takes its second line (pure).
 ## `one` / `two` are strip_cut()'s choices with the panel at one and at two
 ## status lines. Never when the second line shows less of the strip, nor
@@ -2020,6 +2089,8 @@ func _layout_portrait(notify: bool = true) -> void:
 		mistakes_button.size_flags_vertical = Control.SIZE_FILL
 	var line: float = ceilf(UiStyle.font_for(&"caption").get_height(UiStyle.type_px(&"caption")))
 	pulse_timer.width_limit = inner
+	# The usual slot first; the cue's narrower one is chosen below (CUE LINES).
+	pulse_timer.cue_slot = false
 	var timer: Vector2 = pulse_timer.get_combined_minimum_size()
 	# Above the timer when it leaves the line too little; with two lines on a
 	# touch phone also when the touch help line would not fit them beside it
@@ -2118,6 +2189,76 @@ func _layout_portrait(notify: bool = true) -> void:
 		choice = choice_two
 	var panel_h: float = panel_two if two else panel_one
 	_status_row.vertical = stacked_two if two else stacked_one
+	var status_lines: int = 2 if two else 1
+	var status_h: float = line_two if two else line
+	# CUE LINES (spec 15.30, amendment 2026-11-25): while the level's cue is
+	# shown the status line takes the lines the whole cue needs, beside the
+	# timer or above it (whichever is lower), and the board gives way for it;
+	# the strip keeps what it shows and the cell its floor.
+	_cue_fit = {}
+	var cue_extra: float = 0.0
+	if _status_cue:
+		# The timer's narrower slot (PulseTimer cue_slot): sized for what
+		# planning shows, not for "(paused)".
+		pulse_timer.cue_slot = true
+		var cue_timer: Vector2 = pulse_timer.get_combined_minimum_size()
+		var spacing: float = float(_status_label.get_theme_constant(&"line_spacing"))
+		var lines_for: Callable = func(count: int) -> float:
+			return line * float(count) + spacing * float(maxi(0, count - 1))
+		var beside_w: float = inner - cue_timer.x - gap
+		# The whole cue, else its shorter form (set_status() `cue_short`).
+		var forms: Array[String] = [_status_full]
+		if not _status_cue_short.is_empty():
+			forms.append(_status_cue_short)
+		var shown: String = _status_full
+		var taken: bool = false
+		var need_lines: int = 1
+		var stack: bool = false
+		for form: String in forms:
+			var beside: int = _status_text_lines(form, beside_w)
+			var above: int = _status_text_lines(form, inner)
+			var beside_h: float = maxf(lines_for.call(beside), cue_timer.y)
+			var above_h: float = lines_for.call(above) + gap + cue_timer.y
+			stack = stacked_one or above_h < beside_h - 0.5
+			need_lines = above if stack else beside
+			var cue_status: float = above_h if stack else beside_h
+			taken = need_lines <= status_lines and stack == _status_row.vertical
+			# The page height above font scale 1.0 (portrait_min_height())
+			# keeps room for the whole cue, so the page scrolls rather than
+			# cut it.
+			if form == _status_full:
+				cue_extra = maxf(0.0, panel_rest + cue_status - panel_one)
+			if not taken:
+				var cue_avail: float = view.y - edge * 2.0 - panel_rest - cue_status
+				var cue_choice: Dictionary = strip_keep(bottoms, int(choice[&"cut"]), cue_avail, rows, width_cell, margin)
+				if ThemePalette.font_scale() > 1.0 + 0.001 and float(cue_choice[&"cell"]) < UiStyle.PORTRAIT_MIN_CELL:
+					# Above font scale 1.0 a cut strip scrolls, as it may there.
+					cue_choice = strip_cut(bottoms, cue_avail, rows, width_cell, margin, UiStyle.PORTRAIT_MIN_CELL)
+				var cell_now: float = float(choice[&"cell"])
+				# Above font scale 1.0 the page scrolls (portrait_min_height()
+				# counts the cue), its cells at least PORTRAIT_MIN_CELL.
+				var cue_floor: float = UiStyle.PORTRAIT_MIN_CELL
+				if ThemePalette.font_scale() <= 1.0 + 0.001:
+					cue_floor = maxf(UiStyle.PORTRAIT_MIN_CELL, minf(floor_px, cell_now))
+				if float(cue_choice[&"cell"]) >= cue_floor - 0.001:
+					taken = true
+					choice = cue_choice
+					cut = int(choice[&"cut"]) < bottoms.size() - 1
+					panel_h = panel_rest + cue_status
+					_status_row.vertical = stack
+					status_lines = need_lines
+					status_h = lines_for.call(need_lines)
+			if taken:
+				shown = form
+				break
+		if not taken:
+			# Neither form gets its lines: the whole cue with "...", as any
+			# long line; its tooltip (the same text) and accessible name
+			# carry it whole.
+			shown = _status_full
+		_status_label.text = shown
+		# The timer keeps the narrower slot while the cue is shown, cut or not.
+		_cue_fit = {&"lines": need_lines, &"stacked": stack, &"taken": taken, &"short": shown != _status_full, &"beside_w": beside_w}
 	var margin_v: float = float(choice[&"margin_v"])
 	var strip_h: float = float(choice[&"strip_h"])
 	_strip_cut = cut
@@ -2128,11 +2269,12 @@ func _layout_portrait(notify: bool = true) -> void:
 	_info_scroll.clip_contents = cut
 	if not cut:
 		_info_scroll.scroll_vertical = 0
-	_portrait_need = fixed + strip_two + panel_one + rows * UiStyle.PORTRAIT_MIN_CELL
+	var need_before: float = _portrait_need
+	_portrait_need = fixed + strip_two + panel_one + cue_extra + rows * UiStyle.PORTRAIT_MIN_CELL
 	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_status_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_status_label.max_lines_visible = 2 if two else 1
-	_status_label.custom_minimum_size = Vector2(0.0, line_two if two else line)
+	_status_label.max_lines_visible = status_lines
+	_status_label.custom_minimum_size = Vector2(0.0, status_h)
 	pulse_timer.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	# Place the strip and the panel.
 	_info_scroll.offset_left = edge
@@ -2151,7 +2293,9 @@ func _layout_portrait(notify: bool = true) -> void:
 		maxf(1.0, view.x - margin * 2.0), maxf(1.0, view.y - edge * 2.0 - margin_v * 2.0 - strip_h - panel_h))
 	_area_for = view
 	_laying_out = false
-	if not area.is_equal_approx(_board_area):
+	# A new page height (the cue's lines, CUE LINES) is the board's news too:
+	# it sizes its PageScroll from portrait_min_height().
+	if not area.is_equal_approx(_board_area) or not is_equal_approx(need_before, _portrait_need):
 		_board_area = area
 		if notify:
 			board_area_changed.emit()
@@ -2639,6 +2783,21 @@ func _touch_line_fits(width: float) -> bool:
 		if lines > 2.05:
 			return false
 	return true
+
+
+## Lines `text` takes in the status line at `width` (its font, word wrap as
+## the label's; a pixel less room, so a measured fit never wraps on
+## screen). At least 1.
+func _status_text_lines(text: String, width: float) -> int:
+	if text.is_empty() or width <= 1.0:
+		return 1
+	var font: Font = _status_label.get_theme_font(&"font")
+	var px: int = _status_label.get_theme_font_size(&"font_size")
+	var style: StyleBox = _status_label.get_theme_stylebox(&"normal")
+	var room: float = width - (style.get_minimum_size().x if style != null else 0.0) - 1.0
+	var flags: int = TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE
+	var height: float = font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, room, px, -1, flags).y
+	return maxi(1, ceili(height / font.get_height(px) - 0.05))
 
 
 ## Compact: the status line may take a second line when its text needs one

@@ -1518,6 +1518,7 @@
 	"This level has no tutorial.": "У цього рівня немає навчання.",
 	"%s Press %s for the tutorial.": "%s Натисніть %s, щоб відкрити навчання.",
 	"%s The Tutorial button shows how it works.": "%s Кнопка «Навчання» покаже, як це працює.",
+	"%s Tap Tutorial.": "%s Торкніться «Навчання».",
 	"Open tutorial": "Відкрити навчання",
 	"New: Tide [-].": "Нове: Tide [-].",
 	"New: the gauge, Basis and Overlord.": "Нове: шкала, Basis і Overlord.",
