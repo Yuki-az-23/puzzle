@@ -1300,7 +1300,33 @@ func _test_debug_api() -> void:
 	board.call("set_show_paths", false)
 	await _frames(2)
 	board.call("set_wireframe", false)
+	_check((board.call("stream_badges_now") as Array).is_empty(), "no stream badges while the paths are off")
 	board.call("set_show_paths", true)
+	# THE STREAM: every Emitter that fires this wave on a free row or column
+	# has its count on its stream, and a silent one shows 0.
+	var badge_counts: Dictionary = {}
+	for badge: Dictionary in board.call("stream_badges_now"):
+		badge_counts[Vector2i(((badge["at"] as Vector2) - Vector2(0.5, 0.5)).round())] = badge["count"]
+	var cells_now: Dictionary = board.get("_cells")
+	for candidate: LevelData.SourceDef in session.grid.sources:
+		var emits_now: int = candidate.count_for_turn(0)
+		var shown: int = (cells_now[candidate.pos] as Control).get("source_next_count")
+		_check(shown == emits_now, "Emitter %d shows x%d (%d)" % [candidate.index + 1, emits_now, shown])
+		var free: bool = true
+		for step: int in [1, 2]:
+			var ahead: Vector2i = candidate.pos + candidate.dir * step
+			if not session.grid.in_bounds(ahead) or session.grid.cell_kind(ahead) != GameTypes.CellKind.EMPTY:
+				free = false
+		if free:
+			# The badge sits on the edge between the first and second cell:
+			# rounding its place gives one of the two.
+			var first: Vector2i = candidate.pos + candidate.dir
+			var second: Vector2i = candidate.pos + candidate.dir * 2
+			if emits_now > 0:
+				var found: int = badge_counts.get(first, badge_counts.get(second, 0))
+				_check(found == emits_now, "Emitter %d's stream carries x%d (%d)" % [candidate.index + 1, emits_now, found])
+			else:
+				_check(not badge_counts.has(first) and not badge_counts.has(second), "silent Emitter %d has no stream badge" % (candidate.index + 1))
 
 	# A source that emits on the first turn.
 	var source: LevelData.SourceDef = null

@@ -49,6 +49,18 @@
         "operators": [{"type": "adder", "pos": [1, 2], "dir": "right"}],
         "turns": [{"actions": []}, {"actions": [{"op": "move", "from": [1, 2], "to": [3, 2]}]}]
       }
+    },
+    {
+      "caption": "Remove a [adder:Kin]: | hold it, or {key:remove_operator}",
+      "caption_touch": "Remove a [adder:Kin]: | hold it",
+      "cue": "place",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right"}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"]}],
+        "operators": [{"type": "adder", "pos": [2, 1], "dir": "down"}],
+        "turns": [{"actions": [{"op": "remove", "pos": [2, 1]}]}]
+      }
     }
   ],
   "grid_size": [6, 6],

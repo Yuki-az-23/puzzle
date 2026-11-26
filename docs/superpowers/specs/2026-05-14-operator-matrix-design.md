@@ -1064,3 +1064,15 @@ An addition (2026-11-24). The landing page's look, proven in the separate showca
 - **Graphics.** A player setting, Full (the default on every device) or Light, with a one-time switch to Light after sustained slow frames at Full, said in the status line and to screen readers; it never switches back by itself.
 - **Refused move.** The rose-red edge `#ff4d6a` on the refused cell's own rounded square, eased through `StageLight`, never a dot, no shake; reduced motion keeps a still edge for 1.3 s, high contrast a wider edge with a white inner line.
 - **Reduced motion.** The grain stays visible but still. A rotated operator's aura turns with its pill.
+
+### 15.32 The wave on the stream
+
+Players did not connect the HUD's wave list with the board (feedback, 2026-11-25). While a wave is planned the board now says it where it will happen:
+
+- **The stream.** Each Emitter's predicted path is a dotted line 3 px wide (4 px in high contrast) in its particle's colour at alpha 0.9, over a dark line, so it reads on glass cells and on the entropy patterns.
+- **The badge.** A stream that runs straight for two cells or more, with no operator in either, carries the wave's count ("x3") on the edge between its first and second cell: light text on a dark plate with an edge in the particle's colour. The number is the news, never the colour alone. A stream that is turned or ends in its first cell has no badge.
+- **The Emitter.** Its own count sits on a dark plate, and an Emitter that emits nothing this wave shows a dim "x0". Once the level is over no count is drawn.
+- The badges are drawn with the path lines only: not during a replay, at the end, or with the paths switched off. Screen-reader texts do not change; the Emitter's description already says what it emits.
+
+The same change settles two things left open by 15.30. Level 2's tutorial also shows how to remove an operator (the step of level 6), so a keyboard player sees the Remove key next to "Drag a Kin to move it". In the landscape rail the Tutorial pill keeps its keycap after Hint only when it shares Hint's line; on another line it goes without it, because the keycap would make that line taller (Russian at font scale 2.0 on 960x540). The title's text column is never narrower than at font scale 1.0.
+

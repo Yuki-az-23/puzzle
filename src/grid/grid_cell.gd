@@ -168,7 +168,9 @@ var grid_pos: Vector2i = Vector2i.ZERO
 ## GameTypes.CellKind.
 var kind: int = GameTypes.CellKind.EMPTY
 ## Source cells: particle type, direction, density, number in the level's
-## source list (0-based) and how many particles the upcoming turn emits.
+## source list (0-based) and how many particles the upcoming turn emits
+## (drawn as "x3" on a dark plate, "x0" dim when it is silent this wave;
+## -1 = nothing to say, the level is over: no count is drawn).
 var source_type: int = GameTypes.ParticleType.RED
 var source_dir: Vector2i = GameTypes.DIR_RIGHT
 var source_density: int = 1
@@ -813,9 +815,24 @@ func _draw_source(canvas: CanvasItem, center: Vector2, extent: float) -> void:
 	var side: Vector2 = Vector2(absf(facing.y), absf(facing.x))
 	var count_pos: Vector2 = center - facing * extent * 0.27 + side * extent * 0.27
 	var inside: Rect2 = frame.grow(-maxf(2.0, extent * 0.04))
-	if source_next_count > 0:
+	# On a dark plate, so it reads on the orb; "x0" (dim) when it is silent
+	# this wave, so a waiting Emitter is told apart from a firing one.
+	if source_next_count >= 0:
 		var count_text: String = "x%d" % source_next_count
-		ThemePalette.draw_text_centered(canvas, corner_center(count_pos, count_text, corner_size, inside), count_text, corner_size, ThemePalette.text(), 3)
+		# The size the count always had and a plate as tight as its digits,
+		# so the plate hides no more of the particle's shape than the
+		# count's outline did.
+		var count_size: int = corner_size
+		var count_at: Vector2 = corner_center(count_pos, count_text, count_size, inside)
+		var face: Font = ThemePalette.font()
+		var plate: Vector2 = Vector2(
+			face.get_string_size(count_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, count_size).x + count_size * 0.25,
+			float(count_size) * 0.95)
+		canvas.draw_colored_polygon(
+			rounded_points(Rect2(count_at - plate * 0.5, plate), plate.y * 0.3),
+			Color(0.0, 0.0, 0.0, 1.0 if ThemePalette.high_contrast() else 0.8))
+		var count_color: Color = ThemePalette.text() if source_next_count > 0 else ThemePalette.text_dim()
+		ThemePalette.draw_text_centered(canvas, count_at, count_text, count_size, count_color)
 	if show_index:
 		var index_pos: Vector2 = center - facing * extent * 0.27 - side * extent * 0.27
 		var index_text: String = index_tag()

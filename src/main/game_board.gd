@@ -158,9 +158,9 @@ extends Control
 ##   keeps off the path lines when it can.
 ##
 ## TURN FLOW
-##   Plan    The player arranges operators (mouse, touch or keyboard). Faint
-##           dotted lines show where the upcoming wave will travel
-##           (GameSession.preview_pulse()).
+##   Plan    The player arranges operators (mouse, touch or keyboard).
+##           Dotted lines show where the upcoming wave will travel
+##           (GameSession.preview_pulse(); THE STREAM below).
 ##   Pulse   start_pulse() calls GameSession.resolve_pulse() and then REPLAYS
 ##           the returned event log step by step. Input is locked; a tap, Space
 ##           or the Skip button finishes the replay at once.
@@ -265,6 +265,20 @@ extends Control
 ##   through restart_level() and the Settings round trip, and vanish with the
 ##   board or when another level is loaded. They never show the solution:
 ##   every cell comes from the player's own attempt.
+##
+## THE STREAM (the wave, written where it will run)
+##   While a wave is planned, each Emitter's predicted path is a dotted line
+##   in its particle's colour over a dark line (STREAM_WIDTH, STREAM_ALPHA,
+##   STREAM_UNDER_ALPHA), so it reads on glass and on the entropy patterns.
+##   On a stream that runs straight for two cells or more, with no operator
+##   in either, the edge between its first and second cell carries a badge with the wave's count ("x3":
+##   stream_badges(), pure; stream_badges_now() for tests): the number the
+##   HUD's wave list gives, at the place it will happen. Each Emitter shows
+##   the same count on a dark plate, and "x0" when it emits nothing this
+##   wave (GridCell). The badges are drawn with the path lines only (not in
+##   a replay, at the end, or with the paths switched off); they are
+##   decoration for sighted players: the Emitter's description already says
+##   what it emits.
 ##
 ## CAP LOSS (spec 15.5)
 ##   A Kin merge whose sum is over 9 destroys the surplus. It is no lost
@@ -473,6 +487,14 @@ const FLASH_TINT_ALPHA: float = 0.18
 const FLASH_TEXT_PX: int = 52
 const FLASH_TEXT_MIN_PX: int = 20
 const MAX_PATH_SEGMENTS: int = 800
+## THE STREAM (header): the planned stream's line width (also in high
+## contrast), its alpha, the dark line under it, and the badge's text size
+## as a share of the cell.
+const STREAM_WIDTH: float = 3.0
+const STREAM_WIDTH_HC: float = 4.0
+const STREAM_ALPHA: float = 0.9
+const STREAM_UNDER_ALPHA: float = 0.55
+const STREAM_BADGE_TEXT: float = 0.24
 
 const DIALOG_NONE: StringName = &""
 const DIALOG_INTRO: StringName = &"intro"
@@ -3075,7 +3097,7 @@ func _refresh_turn_info() -> void:
 	for source: LevelData.SourceDef in session.grid.sources:
 		var cell: GridCell = _cells.get(source.pos)
 		if cell != null:
-			cell.set_next_count(0 if session.is_finished else source.count_for_turn(wave_turn))
+			cell.set_next_count(-1 if session.is_finished else source.count_for_turn(wave_turn))
 
 
 ## Everything in the HUD from the session's current state.
@@ -3962,9 +3984,18 @@ func _draw_paths() -> void:
 	if not _show_paths:
 		return
 	var high_contrast: bool = ThemePalette.high_contrast()
-	var width: float = 3.0 if high_contrast else 2.0
+	var width: float = STREAM_WIDTH_HC if high_contrast else STREAM_WIDTH
 	var dash: float = maxf(3.0, cell * 0.07)
-	var alpha: float = 0.9 if high_contrast else 0.55
+	var alpha: float = 1.0 if high_contrast else STREAM_ALPHA
+	# THE STREAM (header): a dark line under every dash, so the stream reads
+	# on glass cells and on the entropy patterns alike.
+	var under: Color = Color(0.0, 0.0, 0.0, STREAM_UNDER_ALPHA)
+	for segment: Dictionary in _path_segments:
+		var under_start: Vector2 = _cell_center(segment["from"])
+		var under_end: Vector2 = _cell_center(segment["to"])
+		if segment["exit"]:
+			under_end = under_start.lerp(under_end, 0.6)
+		ThemePalette.draw_dotted_line(layer, under_start, under_end, under, width + 2.0, dash, dash)
 	for segment: Dictionary in _path_segments:
 		var from: Vector2i = segment["from"]
 		var to: Vector2i = segment["to"]
@@ -3992,6 +4023,7 @@ func _draw_paths() -> void:
 			var arm: float = cell * 0.13
 			layer.draw_line(at + Vector2(-arm, -arm), at + Vector2(arm, arm), bad, width + 1.0)
 			layer.draw_line(at + Vector2(-arm, arm), at + Vector2(arm, -arm), bad, width + 1.0)
+	_draw_stream_badges(layer)
 	# CAP LOSS: the density a merge would destroy, written over its Kin.
 	var cap_size: int = maxi(ThemePalette.font_size(12), roundi(cell * 0.24))
 	for cap_pos: Vector2i in _cap_marks:
@@ -4005,6 +4037,85 @@ func _draw_paths() -> void:
 		if cap_half * 2.0 <= board_width:
 			cap_at.x = clampf(cap_at.x, cap_half, board_width - cap_half)
 		ThemePalette.draw_text_centered(layer, cap_at, cap_text, cap_size, UiStyle.color(&"status.warn"), 4, Color(0.0, 0.0, 0.0, 0.85))
+
+
+## THE STREAM (header): where the wave is written on each Emitter's stream.
+## One entry per Emitter of `wave` (GameSession.get_wave_preview()) that
+## emits and whose stream runs straight for two cells or more:
+## {at: Vector2 (in cells: the edge between the stream's first and second
+## cell), type: int, count: int}. A stream that is turned or ends in its
+## first cell gets none (the Emitter's own count says it), and neither does
+## one with an operator in its first or second cell (`operators`: a set of
+## cells): the operator's pill is drawn over the path layer and would cover
+## the badge, and after an operator the count may be another. Pure.
+static func stream_badges(wave: Array[Dictionary], segments: Array[Dictionary], operators: Dictionary[Vector2i, bool] = {}) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for entry: Dictionary in wave:
+		var count: int = entry.get("count", 0)
+		var source_index: int = entry.get("source_index", -1)
+		if count <= 0 or source_index < 0:
+			continue
+		var pos: Vector2i = entry["pos"]
+		var dir: Vector2i = entry["dir"]
+		var type: int = entry["type"]
+		if operators.has(pos + dir) or operators.has(pos + dir * 2):
+			continue
+		var second: bool = false
+		for segment: Dictionary in segments:
+			var from: Vector2i = segment["from"]
+			var to: Vector2i = segment["to"]
+			# Not the segment's type: one line is kept per pair of cells, with
+			# the type of the first particle that crossed it.
+			if from == pos + dir and to == pos + dir * 2 and not segment["exit"]:
+				second = true
+				break
+		if second:
+			out.append({"at": Vector2(pos) + Vector2(0.5, 0.5) + Vector2(dir) * 1.5, "type": type, "count": count})
+	return out
+
+
+## The badges of the wave being planned (stream_badges(); for tests).
+func stream_badges_now() -> Array[Dictionary]:
+	if session == null or not _show_paths or _replaying or _ending or session.is_finished:
+		return []
+	_ensure_preview()
+	var wave: Array[Dictionary] = session.get_wave_preview()
+	var operators: Dictionary[Vector2i, bool] = {}
+	for entry: Dictionary in wave:
+		var pos: Vector2i = entry["pos"]
+		var dir: Vector2i = entry["dir"]
+		for step: int in [1, 2]:
+			if session.grid.has_operator(pos + dir * step):
+				operators[pos + dir * step] = true
+	return stream_badges(wave, _path_segments, operators)
+
+
+## Draws each stream's badge: "x3" in the text colour on a dark plate with an
+## edge in the particle's colour (never colour alone: the number is the news).
+func _draw_stream_badges(layer: Control) -> void:
+	var cell: float = _cell_size
+	# The font scale's floor never makes the plate wider than a small cell.
+	var px: int = mini(maxi(ThemePalette.font_size(12), roundi(cell * STREAM_BADGE_TEXT)), maxi(8, roundi(cell * 0.4)))
+	var board: Vector2 = Vector2(_grid_size) * cell
+	var face: Font = ThemePalette.mono_font(UiStyle.WEIGHT_BOLD)
+	var high_contrast: bool = ThemePalette.high_contrast()
+	for badge: Dictionary in stream_badges_now():
+		var at: Vector2 = (badge["at"] as Vector2) * cell
+		var text: String = "x%d" % (badge["count"] as int)
+		var text_size: Vector2 = face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px)
+		var plate: Vector2 = Vector2(text_size.x + px * 0.7, face.get_ascent(px) + face.get_descent(px) + px * 0.2)
+		# The whole plate stays on the board.
+		if plate.x <= board.x and plate.y <= board.y:
+			at = at.clamp(plate * 0.5, board - plate * 0.5)
+		var rect: Rect2 = Rect2(at - plate * 0.5, plate)
+		var points: PackedVector2Array = GridCell.rounded_points(rect, plate.y * 0.4)
+		layer.draw_colored_polygon(points, Color(0.0, 0.0, 0.0, 1.0 if high_contrast else 0.88))
+		var edge: Color = Color.WHITE if high_contrast else ThemePalette.particle_color(badge["type"]).lightened(0.25)
+		var outline: PackedVector2Array = points.duplicate()
+		outline.append(points[0])
+		layer.draw_polyline(outline, edge, 2.0 if high_contrast else 1.5, true)
+		var origin: Vector2 = Vector2(at.x - text_size.x * 0.5, at.y + (face.get_ascent(px) - face.get_descent(px)) * 0.5)
+		layer.draw_string(face, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px, ThemePalette.text())
 
 
 ## Keeps a pixel position within `margin` cells of the grid (for marks and
