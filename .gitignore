@@ -12,3 +12,6 @@ node_modules/
 
 # Translation tool output (tests/i18n_extract.gd --write / --todo)
 locale/_*.json
+.superpowers
+.vscode/
+.claude/

@@ -67,7 +67,7 @@ func test_type_cycle_wraps() -> void:
 
 
 func test_colours_from_spec() -> void:
-	# Spec 15.30 / look port design section 10, answer 1: the page's set,
+	# Spec 15.31 / look port design section 10, answer 1: the page's set,
 	# moved to the nearest value that passes test_ui_style.
 	assert_eq(GameTypes.op_color(ADDER), Color("#ff901f"))
 	assert_eq(GameTypes.op_color(SUBTRACTOR), Color("#13c788"))

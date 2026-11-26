@@ -5,6 +5,7 @@
   "world": 2,
   "intro": "New operator: Tide [-]. It shatters particles of density 1 or 2 and turns density 3 or 4 into Refined particles, which score three times as much.",
   "hint": "A Kin steers junk as well as Amplitude particles. Read the wave before every pulse: the junk does not always come from the same side, and a merged pair is still too small to survive the Tide.",
+  "cue": "New: Tide [-].",
   "tutorial": [
     {
       "caption": "The [subtractor:Tide] | [bad:shatters] small particles",
@@ -47,6 +48,18 @@
         "collection_zones": [{"position": [4, 1], "accepts": ["red"]}],
         "operators": [{"type": "subtractor", "pos": [2, 0], "dir": "right"}],
         "turns": [{"actions": []}, {"actions": [{"op": "move", "from": [2, 0], "to": [2, 2]}]}]
+      }
+    },
+    {
+      "caption": "Remove a [adder:Kin]: | hold it, or {key:remove_operator}",
+      "caption_touch": "Remove a [adder:Kin]: | hold it",
+      "cue": "place",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right"}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"]}],
+        "operators": [{"type": "adder", "pos": [2, 1], "dir": "down"}],
+        "turns": [{"actions": [{"op": "remove", "pos": [2, 1]}]}]
       }
     }
   ],

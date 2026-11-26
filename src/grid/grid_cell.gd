@@ -154,16 +154,24 @@ const REFUSED_INNER_LINE: float = 2.0
 const GLOW_SCALE: float = 1.0
 ## Waiting marks (spec 15.29): drawn on cells at least this many px; a
 ## mark's radius (never under MARK_MIN_PX) and the distance between marks as
-## shares of the cell, and the radius of the arc they sit on, set into the
-## bottom of the rings: the track, the inner ring and the fill arc leave a
-## window there (observer_layout()'s `gap`), so a mark lies on board.bg and
-## its own 1 px rim only, never on a ring or the fill. A mark is never
-## under 3 px, so its wedge stays readable at the smallest drawn cell.
+## shares of the cell. The marks sit on an arc round the bottom, centred in
+## the band between the inner ring's clear circle (observer_layout()'s
+## `clear`, which the content never passes and which does not change with
+## the count, so the marks never move while it does) and the cell's edge,
+## and a mark is MARK_RADIUS of the cell unless that band is narrower (then
+## it fills the band: about 0.07 at 48 px). The track, the inner ring and
+## the fill arc leave a window there (observer_layout()'s `gap`), so a mark
+## never lies on a ring or the fill. The marks are beads set into the glass
+## square's bottom edge (they are too large to fit inside the glass): each
+## lies on its own board.bg disc, MARK_RIM_PX wider, and a bezel in
+## cell.edge (the glass outline's colour and width, observer_layout()'s
+## `bezel_width`) runs round that disc, so the outline loops round every
+## bead and is never broken. A mark is never under 3 px, so its wedge stays
+## readable at the smallest drawn cell.
 const MARKS_MIN_EXTENT: float = 48.0
-const MARK_RADIUS: float = 0.05
+const MARK_RADIUS: float = 0.08
 const MARK_MIN_PX: float = 3.0
 const MARK_STEP: float = 0.12
-const MARK_ARC: float = 0.385
 const MARK_RIM_PX: float = 1.0
 
 ## Grid coordinates: x = column from the left, y = row from the top.
@@ -171,7 +179,9 @@ var grid_pos: Vector2i = Vector2i.ZERO
 ## GameTypes.CellKind.
 var kind: int = GameTypes.CellKind.EMPTY
 ## Source cells: particle type, direction, density, number in the level's
-## source list (0-based) and how many particles the upcoming turn emits.
+## source list (0-based) and how many particles the upcoming turn emits
+## (drawn as "x3" on a dark plate, "x0" dim when it is silent this wave;
+## -1 = nothing to say, the level is over: no count is drawn).
 var source_type: int = GameTypes.ParticleType.RED
 var source_dir: Vector2i = GameTypes.DIR_RIGHT
 var source_density: int = 1
@@ -823,9 +833,24 @@ func _draw_source(canvas: CanvasItem, center: Vector2, extent: float) -> void:
 	var side: Vector2 = Vector2(absf(facing.y), absf(facing.x))
 	var count_pos: Vector2 = center - facing * extent * 0.27 + side * extent * 0.27
 	var inside: Rect2 = frame.grow(-maxf(2.0, extent * 0.04))
-	if source_next_count > 0:
+	# On a dark plate, so it reads on the orb; "x0" (dim) when it is silent
+	# this wave, so a waiting Emitter is told apart from a firing one.
+	if source_next_count >= 0:
 		var count_text: String = "x%d" % source_next_count
-		ThemePalette.draw_text_centered(canvas, corner_center(count_pos, count_text, corner_size, inside), count_text, corner_size, ThemePalette.text(), 3)
+		# The size the count always had and a plate as tight as its digits,
+		# so the plate hides no more of the particle's shape than the
+		# count's outline did.
+		var count_size: int = corner_size
+		var count_at: Vector2 = corner_center(count_pos, count_text, count_size, inside)
+		var face: Font = ThemePalette.font()
+		var plate: Vector2 = Vector2(
+			face.get_string_size(count_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, count_size).x + count_size * 0.25,
+			float(count_size) * 0.95)
+		canvas.draw_colored_polygon(
+			rounded_points(Rect2(count_at - plate * 0.5, plate), plate.y * 0.3),
+			Color(0.0, 0.0, 0.0, 1.0 if ThemePalette.high_contrast() else 0.8))
+		var count_color: Color = ThemePalette.text() if source_next_count > 0 else ThemePalette.text_dim()
+		ThemePalette.draw_text_centered(canvas, count_at, count_text, count_size, count_color)
 	if show_index:
 		var index_pos: Vector2 = center - facing * extent * 0.27 - side * extent * 0.27
 		var index_text: String = index_tag()
@@ -873,8 +898,11 @@ func _draw_collector(canvas: CanvasItem, center: Vector2, extent: float) -> void
 	var progress_color: Color = ThemePalette.good() if met else ThemePalette.text()
 	ThemePalette.draw_text_centered(canvas, center + Vector2(0.0, layout[&"count_y"] as float), count_text, layout[&"count_size"] as int, progress_color, 3)
 	var mark_radius: float = layout[&"mark_radius"] as float
+	var bezel: Color = UiStyle.color(&"cell.edge")
 	for at: Vector2 in layout[&"marks"] as Array[Vector2]:
 		draw_waiting_mark(canvas, center + at, mark_radius, 1.0, MARK_RIM_PX)
+		# The bead's bezel: the glass outline loops round its disc.
+		canvas.draw_arc(center + at, mark_radius + MARK_RIM_PX, 0.0, TAU, 24, bezel, layout[&"bezel_width"] as float, true)
 	if show_index:
 		ThemePalette.draw_text_centered(
 			canvas, Vector2(extent * 0.15, extent * 0.13), index_tag(),
@@ -893,8 +921,10 @@ func _draw_collector(canvas: CanvasItem, center: Vector2, extent: float) -> void
 ##                boxes (GLYPH_HALF_EM) from the centre; a text shrinks
 ##                (never under 8 px) and the icons' row draws in until
 ##                they fit inside `clear`, so no ring crosses them
-##   marks        Array[Vector2]: the marks' centres on the MARK_ARC arc
-##                round the bottom; mark_radius
+##   marks        Array[Vector2]: the marks' centres on an arc round the
+##                bottom, in the middle of the band between `clear` and
+##                the cell's edge; mark_radius; bezel_width (the glass
+##                outline's width, the beads' bezels)
 ##   gap          the half angle of the window round the bottom (PI / 2)
 ##                that the rings and the fill arc leave for the marks; 0
 ##                without marks
@@ -933,15 +963,29 @@ static func observer_layout(extent: float, accepts: int, marks: int, count_text:
 	out[&"count_y"] = count_y
 	out[&"count_size"] = count_size
 	out[&"reach"] = reach
-	var mark_radius: float = maxf(MARK_MIN_PX, extent * MARK_RADIUS)
-	var arc: float = extent * MARK_ARC
-	var step_angle: float = maxf(mark_radius * 2.4, extent * MARK_STEP) / arc
+	# The band between the clear circle and the cell's edge: the marks sit in
+	# its middle, as large as MARK_RADIUS allows and the band holds with the
+	# rim and half the bezel round it (less a hair, so rounding never puts
+	# the bezel past the cell's edge).
+	var bezel_width: float = 2.0 if hc else 1.0
+	var edge: float = extent * 0.5
+	var band_half: float = (edge - clear) * 0.5
+	var mark_radius: float = maxf(MARK_MIN_PX, minf(extent * MARK_RADIUS, band_half - MARK_RIM_PX - bezel_width * 0.5 - 0.05))
+	# Where the 3 px floor beats the band (48 px in high contrast) the bead
+	# moves in by the difference, so its bezel never leaves the cell.
+	var arc: float = minf(clear + band_half, edge - mark_radius - MARK_RIM_PX - bezel_width * 0.5 - 0.05)
+	# Neighbouring beads stay apart: the straight line between two centres
+	# holds both discs with their rims, the bezel's stroke and 1 px of dark,
+	# so each bezel reads as its own loop of the outline.
+	var apart: float = 2.0 * (mark_radius + MARK_RIM_PX) + bezel_width + 1.0
+	var step_angle: float = maxf(extent * MARK_STEP / arc, 2.0 * asin(minf(1.0, apart * 0.5 / arc)))
 	var at: Array[Vector2] = []
 	for i: int in marks:
 		var angle: float = PI * 0.5 - (float(i) - float(marks - 1) * 0.5) * step_angle
 		at.append(Vector2(cos(angle), sin(angle)) * arc)
 	out[&"marks"] = at
 	out[&"mark_radius"] = mark_radius
+	out[&"bezel_width"] = bezel_width
 	var gap: float = 0.0
 	if marks > 0:
 		gap = float(marks - 1) * 0.5 * step_angle + (mark_radius + MARK_RIM_PX + 1.0) / arc

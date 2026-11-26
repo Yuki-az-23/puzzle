@@ -13,7 +13,10 @@ extends SceneTree
 ##   title_terms, spec 15.28), level select, settings (each of its six
 ##   tabs), a board level (planning, --level, default 25), a board with
 ##   waiting marks (board_waiting, spec 15.29: level WAITING_LEVEL after a
-##   wave that left its waiting Observer unfed, WAITING_UNFED), the result
+##   wave that left its waiting Observer unfed, WAITING_UNFED), a board
+##   with its level cue on the status line (board_cue, spec 15.30: level
+##   CUE_LEVEL just opened), a board with the HUD's Tutorial pill focused
+##   (board_tutorial_pill, spec 15.30: level PILL_LEVEL), the result
 ##   screen of three attempts
 ##   (each with an analysis: a failure, a win below 3 stars and a 3-star win;
 ##   both tabs, Summary and What went wrong, where the screen has them: a
@@ -135,6 +138,10 @@ const CARD_SHOTS: Array[String] = ["title_consent", "title_age", "title_terms"]
 ## board_waiting (spec 15.29): the level, and the actions that, after wave 1's
 ## stored solution, leave its waiting Observer unfed (one mark, level goes on).
 const WAITING_LEVEL: int = 19
+## board_cue / board_tutorial_pill (spec 15.30): a level with a cue, and
+## one without (the pill is focused there).
+const CUE_LEVEL: int = 7
+const PILL_LEVEL: int = 9
 const WAITING_UNFED: Array = [{"op": "remove", "pos": [4, 7]}]
 
 
@@ -331,7 +338,7 @@ func _run() -> void:
 		if not _only_matched.has(part):
 			unmatched.append(part)
 	if not unmatched.is_empty():
-		print("FAIL  --only %s matched no shot (names: splash, title, title_consent, title_age, title_terms, level_select, settings_<tab>, game_level_NN, board_waiting, result_<fail|win|win3>_<summary|mistakes>, tutorial_level_NN_step_N)" % ",".join(unmatched))
+		print("FAIL  --only %s matched no shot (names: splash, title, title_consent, title_age, title_terms, level_select, settings_<tab>, game_level_NN, board_waiting, board_cue, board_tutorial_pill, result_<fail|win|win3>_<summary|mistakes>, tutorial_level_NN_step_N)" % ",".join(unmatched))
 		quit(253)
 		return
 	quit(mini(_short, 250))
@@ -444,6 +451,10 @@ func _visit_all() -> void:
 		await _visit_board()
 	if _wanted("board_waiting"):
 		await _visit_board_waiting()
+	if _wanted("board_cue"):
+		await _visit_board_cue()
+	if _wanted("board_tutorial_pill"):
+		await _visit_board_pill()
 	var result_shots: PackedStringArray = PackedStringArray()
 	for tag: String in RESULT_TAGS:
 		for tab: String in RESULT_TABS:
@@ -501,6 +512,44 @@ func _visit_board_waiting() -> void:
 		print("  SHORT board_waiting: the board opened, but the unfed wave left no waiting mark")
 		return
 	await _shoot("board_waiting", &"game")
+
+
+## A level that brings something new, just opened: its cue on the status
+## line (spec 15.30).
+func _visit_board_cue() -> void:
+	await _navigate(&"game", {"level_number": CUE_LEVEL})
+	var board: Control = _screen()
+	if board == null:
+		_report_missing("board_cue")
+		return
+	var pacer: Node = board.get_node_or_null("WavePacer")
+	if pacer != null:
+		pacer.set_process(false)
+	await _frames(3)
+	if not bool(board.call(&"is_cue_shown")):
+		_note_match("board_cue")
+		_short += 1
+		print("  SHORT board_cue: the board opened, but its cue is not on the status line")
+		return
+	await _shoot("board_cue", &"game")
+
+
+## The HUD's Tutorial pill with the keyboard focus (spec 15.30).
+func _visit_board_pill() -> void:
+	await _navigate(&"game", {"level_number": PILL_LEVEL})
+	var board: Control = _screen()
+	if board == null:
+		_report_missing("board_tutorial_pill")
+		return
+	_hold_board(board)
+	var hud: Node = board.find_child("HUD", true, false)
+	var pill: Control = hud.get(&"tutorial_button") as Control if hud != null else null
+	if pill == null or not pill.is_visible_in_tree():
+		_report_missing("board_tutorial_pill")
+		return
+	pill.grab_focus()
+	await _frames(3)
+	await _shoot("board_tutorial_pill", &"game")
 
 
 ## Plays level `number` headless: `plan` "none" (nothing placed), "solution"

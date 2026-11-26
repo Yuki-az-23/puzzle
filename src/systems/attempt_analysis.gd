@@ -400,9 +400,15 @@ static func _find_win_blockers(level: LevelData, attempt: Dictionary, items: Arr
 				for loss: Dictionary in losses:
 					if accepts.has(int(loss.get("type", -1))):
 						lost_accepted += int(loss.get("density", 0))
+		# And with the cap: density of an accepted type destroyed by a merge
+		# over 9. Those merges cost the win too (see the cap items below).
+		var capped_accepted: int = 0
+		if index >= 0 and index < level.collectors.size():
+			capped_accepted = _capped_of_types(turns, level.collectors[index].accepts)
 		items.append(_item(KIND_COLLECTOR, str(index), 0, [pos.duplicate()], need - delivered, 0, 1,
 				{"delivered": delivered, "required": required, "need": need, "waiting": waiting,
-				"waited_on": waited_on, "zone_index": index, "lost_accepted": lost_accepted}))
+				"waited_on": waited_on, "zone_index": index, "lost_accepted": lost_accepted,
+				"capped_accepted": capped_accepted}))
 	var triggered: Array = attempt.get("combo_ids", [])
 	for combo_id: StringName in level.required_combos:
 		if triggered.has(String(combo_id)):
@@ -414,6 +420,49 @@ static func _find_win_blockers(level: LevelData, attempt: Dictionary, items: Arr
 		if not bool(final_record.get("in_equilibrium", true)):
 			var side: String = "above" if chaos > level.equilibrium_max else "below"
 			items.append(_item(KIND_BALANCE, side + "|final", last_turn, [], 1, 0, 1, {"chaos": chaos, "side": side, "final": true}))
+
+
+## True when the best known play's turn `turn` (1-based) was perfect, or
+## there is no best known play to compare with.
+static func _reference_perfect(has_reference: bool, reference_turns: Array, turn: int) -> bool:
+	if not has_reference:
+		return true
+	var index: int = turn - 1
+	return index < reference_turns.size() and bool((reference_turns[index] as Dictionary).get("perfect", false))
+
+
+## The particle types accepted by an Observer that ended a played-out level
+## short of its need (the level was lost as "incomplete"); [] otherwise.
+static func _short_types(level: LevelData, attempt: Dictionary) -> Array[int]:
+	var types: Array[int] = []
+	if bool(attempt.get("won", false)) or str(attempt.get("outcome", "")) != String(GameTypes.OUTCOME_INCOMPLETE):
+		return types
+	var zones: Array = attempt.get("zones", [])
+	for zone: Dictionary in zones:
+		var required: int = int(zone.get("required", 0))
+		var need: int = int(zone.get("need", required + int(zone.get("waiting", 0))))
+		if int(zone.get("delivered", 0)) >= need:
+			continue
+		var index: int = int(zone.get("zone_index", 0))
+		if index < 0 or index >= level.collectors.size():
+			continue
+		for accepted: int in level.collectors[index].accepts:
+			if not types.has(accepted):
+				types.append(accepted)
+	return types
+
+
+## Density of the particle types in `accepts` that merges over the cap of 9
+## destroyed in `turns` (turn records). A record from before the type was
+## kept has none and counts as 0.
+static func _capped_of_types(turns: Array, accepts: Array[int]) -> int:
+	var total: int = 0
+	for record: Dictionary in turns:
+		var capped: Array = record.get("capped", [])
+		for cap: Dictionary in capped:
+			if accepts.has(int(cap.get("type", -1))):
+				total += int(cap.get("units", 0))
+	return total
 
 
 ## The 1-based waves of `turns` (turn records) on which zone `index` gained
@@ -447,6 +496,7 @@ static func _find_turn_mistakes(level: LevelData, attempt: Dictionary, reference
 	var combos_worth_finishing: Array[String] = _combos_worth_finishing(level, reference)
 	var turns: Array = attempt.get("turns", [])
 	var entropy_on: bool = bool(attempt.get("entropy_enabled", false))
+	var short_types: Array[int] = _short_types(level, attempt)
 	for record: Dictionary in turns:
 		var turn: int = int(record.get("turn", 0)) + 1
 		var multiplier: int = maxi(1, int(record.get("multiplier", 1)))
@@ -471,12 +521,34 @@ static func _find_turn_mistakes(level: LevelData, attempt: Dictionary, reference
 					density * GameTypes.POINTS_PER_DENSITY * multiplier, 0,
 					{"density": density, "types": [particle_type]}))
 
+		# A merge over 9 that destroyed density of a type an Observer still
+		# short accepts cost the win, like that Observer's own row, and comes
+		# before it (it has a cost; the Observer's row has none).
+		# One row per Kin and particle type (the key), so a row that cost
+		# the win never counts density of a type nobody missed. The type is
+		# the merged particle's: a Prism after the Kin may change it, which
+		# this does not follow.
+		# The cap is also what spoiled the perfect turn (GameSession) when
+		# nothing else did: the first cap row of such a turn carries the
+		# perfect bonus, like the chaos row below.
 		var capped: Array = record.get("capped", [])
+		var cap_units: int = 0
+		for cap_value: Dictionary in capped:
+			cap_units += int(cap_value.get("units", 0))
+		var cap_only: bool = cap_units > 0 and not bool(record.get("perfect", false)) \
+				and int(record.get("collected", 0)) > 0 and int(record.get("lost", 0)) == 0 \
+				and bool(record.get("in_equilibrium", true)) and _reference_perfect(has_reference, reference_turns, turn)
 		for cap: Dictionary in capped:
 			var cap_cell: Array = cap.get("cell", [0, 0])
 			var units: int = int(cap.get("units", 0))
-			items.append(_item(KIND_CAP, "%d,%d" % [int(cap_cell[0]), int(cap_cell[1])], turn, [cap_cell.duplicate()],
-					units, units * GameTypes.POINTS_PER_DENSITY * multiplier, 0, {"density": units}))
+			var cap_type: int = int(cap.get("type", -1))
+			var cap_stars: int = 1 if short_types.has(cap_type) else 0
+			var cap_cost: int = units * GameTypes.POINTS_PER_DENSITY * multiplier
+			if cap_only:
+				cap_cost += GameTypes.PERFECT_TURN_BONUS
+				cap_only = false
+			items.append(_item(KIND_CAP, "%d,%d|%d" % [int(cap_cell[0]), int(cap_cell[1]), cap_type], turn, [cap_cell.duplicate()],
+					units, cap_cost, cap_stars, {"density": units}))
 
 		var endings: Array = record.get("endings", [])
 		for ending: Dictionary in endings:
@@ -496,16 +568,13 @@ static func _find_turn_mistakes(level: LevelData, attempt: Dictionary, reference
 		if entropy_on and not in_band and not is_last:
 			var chaos_after: float = float(record.get("chaos_after", 50.0))
 			var side: String = "above" if chaos_after > level.equilibrium_max else "below"
-			var only_chaos: bool = int(record.get("collected", 0)) > 0 and int(record.get("lost", 0)) == 0
+			# The bonus is this row's only when chaos alone spoiled the turn.
+			var only_chaos: bool = int(record.get("collected", 0)) > 0 and int(record.get("lost", 0)) == 0 and cap_units == 0
 			items.append(_item(KIND_BALANCE, side, turn, [], 1,
 					GameTypes.PERFECT_TURN_BONUS if only_chaos else 0, 0, {"chaos": chaos_after, "side": side}))
 
 		if not bool(record.get("perfect", false)):
-			var reference_perfect: bool = true
-			if has_reference:
-				var index: int = turn - 1
-				reference_perfect = index < reference_turns.size() and bool((reference_turns[index] as Dictionary).get("perfect", false))
-			if reference_perfect:
+			if _reference_perfect(has_reference, reference_turns, turn):
 				var why: String = ""
 				if int(record.get("lost", 0)) > 0:
 					why = "lost"
@@ -713,8 +782,14 @@ static func _finish_text(level: LevelData, item: Dictionary, points_to_next: int
 			var need: int = int(data.get("need", data["required"]))
 			what = I18n.t("The %s at %s%s received %d of %d density.") % [Names.OBSERVER, place, zone_text, int(data["delivered"]), need]
 			var lost_on_way: int = int(data.get("lost_accepted", 0))
-			if lost_on_way > 0:
+			var capped_on_way: int = int(data.get("capped_accepted", 0))
+			# The larger of the two is named; the merges on a tie, because
+			# their rows cost the win and come first.
+			if lost_on_way > capped_on_way:
 				try_text = I18n.t("It needs %d more density, and %d density of a type it accepts was lost on the way: fix the losses listed here first.") % [count, lost_on_way]
+			elif capped_on_way > 0:
+				try_text = I18n.t("It needs %d more density, and merges over %d destroyed %d density of a type it accepts: keep those stacks apart, so they do not merge into more than %d.") % [
+					count, GameTypes.MAX_DENSITY, int(data["capped_accepted"]), GameTypes.MAX_DENSITY]
 			else:
 				try_text = I18n.t("It needs %d more density: route more particles of a type it accepts there, or merge them with %s on the way.") % [count, _with_article(GameTypes.OpType.ADDER)]
 			note = I18n.t("This %s received %d of %d density.") % [Names.OBSERVER, int(data["delivered"]), need]
@@ -825,7 +900,7 @@ static func _finish_text(level: LevelData, item: Dictionary, points_to_next: int
 				what = I18n.t("No perfect-turn bonus %s (+%d each): particles were lost.") % [on_turns, GameTypes.PERFECT_TURN_BONUS]
 			else:
 				what = I18n.t("No perfect-turn bonus %s (+%d each): nothing was collected.") % [on_turns, GameTypes.PERFECT_TURN_BONUS]
-			try_text = I18n.t("A turn with at least one collection, no losses and chaos in the %s zone earns +%d.") % [Names.EQUILIBRIUM, GameTypes.PERFECT_TURN_BONUS]
+			try_text = I18n.t("A turn with at least one collection, no lost particles or density and chaos in the %s zone earns +%d.") % [Names.EQUILIBRIUM, GameTypes.PERFECT_TURN_BONUS]
 		KIND_NEAR_MISS:
 			what = I18n.t("Chaos ended at %s, not within %d of an edge of the %s zone (%s to %s), so the near-miss bonus (+%d) was missed.") % [
 				_percent(float(data["chaos"])), roundi(GameTypes.NEAR_MISS_MARGIN), Names.EQUILIBRIUM, _percent(level.equilibrium_min),

@@ -43,6 +43,7 @@ const METHODS: Dictionary = {
 const ACTIONS: Array[StringName] = [
 	&"rotate_operator", &"start_pulse", &"remove_operator", &"select_op_1", &"select_op_2",
 	&"select_op_3", &"select_op_4", &"show_hint", &"restart_level", &"rewind_wave",
+	&"open_tutorial",
 	&"ui_up", &"ui_down", &"ui_left", &"ui_right", &"ui_accept", &"ui_cancel",
 ]
 ## Default keys per action: fixed keys first, then the rebindable ones.
@@ -63,6 +64,7 @@ const DEFAULT_KEYS: Dictionary = {
 	&"show_hint": [KEY_H],
 	&"restart_level": [KEY_F5],
 	&"rewind_wave": [KEY_B],
+	&"open_tutorial": [KEY_T],
 }
 
 var _failures: int = 0

@@ -35,11 +35,20 @@ extends RefCounted
 ##                                  ui_down, ui_left, ui_right, ui_accept,
 ##                                  ui_cancel, select_op_1 .. select_op_4,
 ##                                  rotate_operator, remove_operator,
-##                                  start_pulse, show_hint, restart_level. The
+##                                  start_pulse, show_hint, restart_level,
+##                                  rewind_wave, open_tutorial. The
 ##                                  board fills the tokens in when it shows the
 ##                                  text; a token that names no action is a
 ##                                  warning.
-##                                  "name", "intro", "hint" and the tutorial
+##   "cue": "New: Tide [-].",       optional string (spec 15.30): one line on
+##                                  the status line at the start of a level
+##                                  that brings something new (tutorials are
+##                                  closed by default). At most CUE_MAX_CHARS
+##                                  (40) characters and written WITHOUT key
+##                                  tokens: the board adds "how to get more"
+##                                  itself, with or without the key. Either
+##                                  is a warning. Translated like "intro".
+##                                  "name", "intro", "hint", "cue" and the tutorial
 ##                                  captions are the ENGLISH source texts: this
 ##                                  script keeps them as written, and every
 ##                                  place that shows one translates it with
@@ -295,8 +304,11 @@ class CollectorDef:
 		return accepts.has(type)
 
 
+## Spec 15.30: the longest "cue" without a warning.
+const CUE_MAX_CHARS: int = 40
+
 const KNOWN_KEYS: Array[String] = [
-	"id", "number", "name", "world", "intro", "hint", "grid_size",
+	"id", "number", "name", "world", "intro", "hint", "cue", "grid_size",
 	"operators_available", "sources", "collection_zones", "obstacles", "entropy",
 	"turns", "required_combos", "stars", "allow_trivial", "solution", "tutorial",
 	"allow_static", "auto_pulse",
@@ -324,6 +336,9 @@ var world: int = 1
 ## The full-sentence text of the level start: read to screen readers, and
 ## shown as a panel when the level has no tutorial.
 var intro: String = ""
+## Spec 15.30: the one-line cue of a level that brings something new ("" =
+## none; see has_cue()). English source text, key-free.
+var cue: String = ""
 ## Text shown when the player asks for a hint.
 var hint: String = ""
 ## x = width (columns), y = height (rows).
@@ -428,6 +443,11 @@ func is_valid() -> bool:
 ## then lasts auto_pulse_seconds at the Standard timer setting.
 func has_auto_pulse() -> bool:
 	return auto_pulse_seconds > 0
+
+
+## True when the level file has a cue (spec 15.30).
+func has_cue() -> bool:
+	return not cue.strip_edges().is_empty()
 
 
 ## True when any collection zone is a waiting Observer (spec 15.29).
@@ -612,6 +632,11 @@ func _parse_header(data: Dictionary) -> void:
 
 	intro = _optional_string(data, "intro")
 	hint = _optional_string(data, "hint")
+	cue = _optional_string(data, "cue")
+	if cue.length() > CUE_MAX_CHARS:
+		warnings.append("cue: %d characters, at most %d" % [cue.length(), CUE_MAX_CHARS])
+	if cue.contains("{key:") or cue.contains("{keys:"):
+		warnings.append("cue: write it without keys; the board adds the key")
 
 
 func _optional_string(data: Dictionary, key: String) -> String:

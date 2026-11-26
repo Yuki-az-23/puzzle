@@ -177,6 +177,8 @@ static func resolve(grid: GridManager, spawns: Array[Dictionary], entropy: Entro
 				"outputs": snapshots,
 				"actions": op_result.actions,
 			})
+			for action: Dictionary in op_result.actions:
+				result.capped_density += int(action.get("discarded", 0))
 
 			var combo: Dictionary = detect_combo(op.type, op_result.acted)
 			if not combo.is_empty():

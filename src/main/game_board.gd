@@ -103,16 +103,38 @@ extends Control
 ##   rewind fades both. The particles move on the same step clock
 ##   (_process_replay()), so they land on the plan's arrivals.
 ##
-## LEVEL START
-##   A level whose file has a "tutorial" opens it instead of the intro panel:
-##   an animated demonstration with a few words per step, played by
-##   src/ui/tutorial_player.gd on miniature grids of its own. It can be
-##   skipped at any moment and the level is playable at once. Other levels
-##   show their "intro" text in the Dialog panel. Neither is shown again by
-##   restart_level() or when the board resumes after Settings; the hint chip
-##   has a "Tutorial" button that opens it again (open_tutorial()). A resume
-##   state taken while the tutorial was open ("tutorial_step", spec 15.25:
-##   a layout flip or a language change) opens it again at that step.
+## LEVEL START (spec 15.30, "Tutorials closed by default")
+##   A level's "tutorial" is an animated demonstration with a few words per
+##   step, played by src/ui/tutorial_player.gd on miniature grids of its own.
+##   It can be skipped at any moment and the level is playable at once. A
+##   fresh start (load_level() with show_intro) asks TutorialPolicy
+##   (src/systems/tutorial_policy.gd) with SaveManager's facts:
+##     - levels 1 and 2 open it on the first visit only (tutorial_seen(),
+##       set by every opening, any route);
+##     - after two finished tries that were not won (note_fail() in
+##       _begin_ending(); a win or leaving for the menu does not count) the
+##       next fresh start opens it once per level (mark_tutorial_popped()),
+##       with "Here is how this level works." on the status line behind it;
+##     - otherwise a level with a "cue" shows it on the status line
+##       (_show_cue(): the cue plus "Press T for the tutorial.", key-free
+##       while key hints are hidden; upright the HUD may show the shorter
+##       cue_short_text() where the whole cue cannot get its lines, Hud
+##       CUE LINES); it holds nothing (the wave clock runs)
+##       and the first board action ends it (_log_add() -> _dismiss_cue();
+##       any other status line replaces it too);
+##     - every other level opens straight onto the board.
+##   A level with no steps but an "intro" shows the intro in the Dialog
+##   panel where the policy says tutorial. restart_level() and a resume show
+##   nothing new. On demand: the Tutorial key (KeyBindings.TUTORIAL, default
+##   T) and the HUD's Tutorial pill call request_tutorial() (the steps, or
+##   the intro panel on a level without steps; the pill is shown exactly
+##   when one of them exists, has_tutorial_content(); refused with a
+##   gentle line, also announced, while a wave is replayed; once the level
+##   is ending only announced, so the outcome line stays); the hint
+##   chip's "Tutorial" button and the Hint panel's "Show tutorial" stay. A
+##   resume state taken while the tutorial was open ("tutorial_step", spec
+##   15.25: a layout flip or a language change) opens it again at that step,
+##   and one taken while the cue showed ("cue") writes the cue again.
 ##
 ## VISUAL HINT (spec 15.17)
 ##   The Hint action and the HUD's Hint button work on every level, as often
@@ -143,9 +165,9 @@ extends Control
 ##   keeps off the path lines when it can.
 ##
 ## TURN FLOW
-##   Plan    The player arranges operators (mouse, touch or keyboard). Faint
-##           dotted lines show where the upcoming wave will travel
-##           (GameSession.preview_pulse()).
+##   Plan    The player arranges operators (mouse, touch or keyboard).
+##           Dotted lines show where the upcoming wave will travel
+##           (GameSession.preview_pulse(); THE STREAM below).
 ##   Pulse   start_pulse() calls GameSession.resolve_pulse() and then REPLAYS
 ##           the returned event log step by step. Input is locked; a tap, Space
 ##           or the Skip button finishes the replay at once.
@@ -228,7 +250,8 @@ extends Control
 ##             tray -> buttons -> info -> grid; 1-4 arm an operator; Enter /
 ##             Space place or select; R rotates; X / Delete removes; P pulses;
 ##             H shows the hint (again: more of it); B rewinds one wave
-##             (held: to wave 1, spec 15.19); F5 restarts; Escape
+##             (held: to wave 1, spec 15.19); T opens the tutorial (spec
+##             15.30); F5 restarts; Escape
 ##             closes a dialog, hides the hint, disarms
 ##             / deselects, and otherwise goes back to the level select
 ##             screen. These are the DEFAULT keys: the player can rebind them
@@ -249,6 +272,33 @@ extends Control
 ##   through restart_level() and the Settings round trip, and vanish with the
 ##   board or when another level is loaded. They never show the solution:
 ##   every cell comes from the player's own attempt.
+##
+## THE STREAM (the wave, written where it will run)
+##   While a wave is planned, each Emitter's predicted path is a dotted line
+##   in its particle's colour over a dark line (STREAM_WIDTH, STREAM_ALPHA,
+##   STREAM_UNDER_ALPHA), so it reads on glass and on the entropy patterns.
+##   On a stream that runs straight for two cells or more, with no operator
+##   in either, the edge between its first and second cell carries a badge with the wave's count ("x3":
+##   stream_badges(), pure; stream_badges_now() for tests): the number the
+##   HUD's wave list gives, at the place it will happen. Each Emitter shows
+##   the same count on a dark plate, and "x0" when it emits nothing this
+##   wave (GridCell). The badges are drawn with the path lines only (not in
+##   a replay, at the end, or with the paths switched off); they are
+##   decoration for sighted players: the Emitter's description already says
+##   what it emits.
+##
+## CAP LOSS (spec 15.5)
+##   A Kin merge whose sum is over 9 destroys the surplus. It is no lost
+##   particle, so nothing else would show it. While planning, the path
+##   preview writes "max 9: -5" over that Kin (cap_marks(); with the path
+##   lines, and in the cell's description: "This pulse would destroy 5
+##   density here..."). In the replay the same words rise from the Kin for
+##   1.3 s (also under reduced motion, in place of the action word); the
+##   wave banner and the announcement name the destroyed density, and that
+##   wave is not a perfect wave (GameSession). The words are
+##   TutorialDemo.operate_word()'s, the same as in the tutorial's demo, in
+##   the warn colour (status.warn). The cell gets no cue: red is kept for
+##   the edge of a refused move (GridCell.refused(), spec 15.31).
 ##
 ## CRYSTAL EFFECTS (spec 8.2 "Equilibrium Wave" / "Fragment", spec 7 level 25)
 ##   A perfect turn floods the grid with light from the middle outwards and
@@ -371,6 +421,7 @@ const WaveLayer := preload("res://src/ui/look/wave_layer.gd")
 const ReplayLightPlan := preload("res://src/systems/replay_light_plan.gd")
 const WavePacer := preload("res://src/main/wave_pacer.gd")
 const HintPlanner := preload("res://src/systems/hint_planner.gd")
+const TutorialDemo := preload("res://src/systems/tutorial_demo.gd")
 const HintOverlay := preload("res://src/ui/hint_overlay.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
@@ -381,6 +432,7 @@ const I18n := preload("res://src/systems/i18n.gd")
 const ActionLog := preload("res://src/systems/action_log.gd")
 const PlayReport := preload("res://src/systems/play_report.gd")
 const SettingsScript := preload("res://src/autoload/settings_manager.gd")
+const TutorialPolicy := preload("res://src/systems/tutorial_policy.gd")
 const GRID_CELL_SCENE: PackedScene = preload("res://src/grid/grid_cell.tscn")
 const HUD_SCENE: PackedScene = preload("res://src/ui/hud.tscn")
 
@@ -444,6 +496,14 @@ const FLASH_TINT_ALPHA: float = 0.18
 const FLASH_TEXT_PX: int = 52
 const FLASH_TEXT_MIN_PX: int = 20
 const MAX_PATH_SEGMENTS: int = 800
+## THE STREAM (header): the planned stream's line width (also in high
+## contrast), its alpha, the dark line under it, and the badge's text size
+## as a share of the cell.
+const STREAM_WIDTH: float = 3.0
+const STREAM_WIDTH_HC: float = 4.0
+const STREAM_ALPHA: float = 0.9
+const STREAM_UNDER_ALPHA: float = 0.55
+const STREAM_BADGE_TEXT: float = 0.24
 
 const DIALOG_NONE: StringName = &""
 const DIALOG_INTRO: StringName = &"intro"
@@ -583,6 +643,12 @@ var _preview_dirty: bool = false
 var _path_segments: Array[Dictionary] = []
 var _path_ends: Array[Dictionary] = []
 var _heat: Dictionary[Vector2i, int] = {}
+## Operator cell -> density the upcoming pulse would destroy there by the
+## cap of 9 (CAP LOSS in the header). Filled by _update_preview().
+var _cap_marks: Dictionary[Vector2i, int] = {}
+## Operator cell -> density destroyed there so far in the wave being
+## replayed, so the words over a Kin that caps twice show the sum.
+var _cap_shown: Dictionary[Vector2i, int] = {}
 
 # Replay.
 var _speed: float = 1.0
@@ -612,6 +678,16 @@ var _ending: bool = false
 var _end_left: float = 0.0
 var _navigated: bool = false
 var _dialog_mode: StringName = DIALOG_NONE
+## The level's cue is on the status line (spec 15.30). Carried in the resume
+## state as "cue", so a flip or a language change writes it again.
+var _cue_shown: bool = false
+## True only while _show_cue() writes the status line (any other _set_status()
+## replaces the cue).
+var _writing_cue: bool = false
+## The tutorial being opened was asked for by the player (the Tutorial key or
+## pill, the hint chip's or the Hint panel's button): its "tut_open" says
+## again = true (spec 15.30). The automatic openings leave it false.
+var _tutorial_by_player: bool = false
 
 # Mistake markers of the last attempt (spec 15.11): {turn: int (1-based, 0 =
 # every turn), cells: Array[Vector2i], kind: String, text: String}.
@@ -675,7 +751,8 @@ var _key_select: String = "1 to 4"
 ##                         playthrough (used when coming back from Settings,
 ##                         and by Main's reloads for a language or a layout
 ##                         form); a "tutorial_step" >= 0 in it opens the
-##                         tutorial again at that step (spec 15.25)
+##                         tutorial again at that step (spec 15.25), and
+##                         "cue": true writes the level's cue again (15.30)
 ##   mistakes: Array       optional, AttemptAnalysis markers of the last
 ##                         attempt ({turn, cells: [[x, y]...], kind, text});
 ##                         the board marks those cells (spec 15.11)
@@ -808,10 +885,13 @@ func handle_back() -> bool:
 
 ## Loads level `n` and starts a new session on this board (debug "level 15").
 ## Returns false, and shows a message with a button back to the level select,
-## when the level is missing or invalid. `show_intro` opens the level's
-## tutorial, or its intro panel when it has none. `resume` (from
-## get_resume_state()) replays an earlier playthrough of the same level up to
-## where it was, and shows neither.
+## when the level is missing or invalid. `show_intro` starts the level as the
+## tutorial policy says (spec 15.30, LEVEL START in the header): the tutorial
+## (or the intro panel of a level with no steps), the cue on the status line,
+## or nothing. `resume` (from get_resume_state()) replays an earlier
+## playthrough of the same level up to where it was and asks no policy: it
+## reopens the tutorial at its step when the state has "tutorial_step", writes
+## the cue again when it has "cue", and otherwise shows neither.
 func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> bool:
 	_log_level_change(n)
 	_stop_everything()
@@ -871,6 +951,7 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 	_log_begin(resume, resumed)
 	_refresh_rewind(true)
 	_hud.set_mistakes_available(not _mistakes.is_empty(), _show_mistakes)
+	_hud.set_tutorial_available(has_tutorial_content())
 	_refresh_hint_note()
 	_link_tab_order()
 	_mark_preview_dirty()
@@ -882,15 +963,63 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 	_announce(I18n.t("Level %d: %s. Wave %d of %d.") % [level.number, level_name, session.turn_index + 1, session.turns_total])
 	# A resumed board opens the tutorial only when it was open (spec 15.25).
 	var tutorial_step: Variant = resume.get("tutorial_step", -1) if resumed else -1
-	if show_intro and not resumed and open_tutorial():
-		pass
+	if show_intro and not resumed:
+		_start_by_policy()
 	elif (tutorial_step is int or tutorial_step is float) and int(tutorial_step) >= 0 and open_tutorial(int(tutorial_step)):
 		pass
-	elif show_intro and not resumed and not level.intro.strip_edges().is_empty():
-		var intro: String = I18n.t_data(level.intro)
-		_show_dialog(DIALOG_INTRO, I18n.t("Level %d: %s") % [level.number, level_name], KeyBindings.active().expand(intro), I18n.t("Start"), intro.strip_edges())
 	else:
+		if resumed and resume.get("cue", false) == true:
+			_show_cue(false)
 		_focus_cursor()
+	return true
+
+
+## A fresh start (spec 15.30, TutorialPolicy): the tutorial on the first
+## visit of levels 1-2 and once after two tries that were not won, else the
+## level's cue on the status line, else straight onto the board.
+func _start_by_policy() -> void:
+	var saves: SaveScript = _saves()
+	var seen: bool = saves != null and saves.tutorial_seen(level_number)
+	var fails: int = saves.get_fails(level_number) if saves != null else 0
+	var popped: bool = saves != null and saves.tutorial_popped(level_number)
+	var has_steps: bool = level.tutorial.has_steps()
+	var has_tutorial: bool = has_tutorial_content()
+	match TutorialPolicy.at_start(level_number, seen, fails, popped, has_tutorial, level.has_cue()):
+		TutorialPolicy.SHOW_TUTORIAL:
+			if TutorialPolicy.open_reason(level_number, seen, fails, popped, has_tutorial) == TutorialPolicy.REASON_AFTER_FAILS:
+				if saves != null:
+					saves.mark_tutorial_popped(level_number)
+				var line: String = I18n.t("Here is how this level works.")
+				_set_status(line)
+				_announce(line)
+			if has_steps and open_tutorial():
+				return
+			if not _open_intro_tutorial():
+				_focus_cursor()
+		TutorialPolicy.SHOW_CUE:
+			_show_cue()
+			_focus_cursor()
+		_:
+			_focus_cursor()
+
+
+## The level has something the Tutorial key and pill can open: tutorial
+## steps, or failing that an intro text (shown in the intro panel). The HUD
+## shows its Tutorial pill exactly then (spec 15.30).
+func has_tutorial_content() -> bool:
+	return level != null and (level.tutorial.has_steps() or not level.intro.strip_edges().is_empty())
+
+
+## A level without tutorial steps: its intro text in the intro panel, which is
+## then its tutorial (marked seen). False when it has no intro either.
+func _open_intro_tutorial() -> bool:
+	if level == null or level.intro.strip_edges().is_empty():
+		return false
+	var saves: SaveScript = _saves()
+	if saves != null:
+		saves.mark_tutorial_seen(level_number)
+	var intro: String = I18n.t_data(level.intro)
+	_show_dialog(DIALOG_INTRO, I18n.t("Level %d: %s") % [level.number, I18n.t_data(level.name)], KeyBindings.active().expand(intro), I18n.t("Start"), intro.strip_edges())
 	return true
 
 
@@ -917,7 +1046,81 @@ func open_tutorial(step: int = 0) -> bool:
 		return false
 	_hud.set_edit_enabled(false)
 	_log_tutorial_opened()
+	_dismiss_cue()
+	var saves: SaveScript = _saves()
+	if saves != null:
+		saves.mark_tutorial_seen(level_number)
 	return true
+
+
+## Opens the tutorial for the player (the Tutorial key or the HUD's Tutorial
+## pill, spec 15.30). Returns true when it is open afterwards. Refused while
+## a wave is replayed (the status line says so gently and screen readers
+## hear it) and once the level is ending or over: then the status line keeps
+## the level's outcome and only screen readers hear that the tutorial can be
+## opened on the next try. A level without steps opens its intro panel
+## instead (has_tutorial_content()); one with neither says so the same way as
+## a replay. Closes an intro or Hint panel first. `how`: &"key" or &"button"
+## (the button route plays the UI sound).
+func request_tutorial(how: StringName = &"button") -> bool:
+	if is_tutorial_open():
+		return true
+	if level == null or session == null:
+		return false
+	if session.is_finished or _ending:
+		# The status line shows the outcome; no wave is planned again here.
+		_announce(I18n.t("You can open the tutorial on your next try."))
+		return false
+	if _replaying:
+		var refusal: String = I18n.t("The tutorial opens while you plan a wave.")
+		_set_status(refusal)
+		_announce(refusal)
+		return false
+	if _dialog_mode == DIALOG_ERROR:
+		return false
+	if _dialog_mode == DIALOG_INTRO or _dialog_mode == DIALOG_HINT:
+		_close_dialog()
+	if how == &"button":
+		_ui_pressed()
+	_tutorial_by_player = true
+	var opened: bool = open_tutorial()
+	_tutorial_by_player = false
+	if not opened and not level.tutorial.has_steps():
+		# No steps: the intro panel is this level's tutorial, as at the start.
+		opened = _open_intro_tutorial()
+	if not opened:
+		var none: String = I18n.t("This level has no tutorial.")
+		_set_status(none)
+		_announce(none)
+	return opened
+
+
+## True while the level's cue is on the status line (spec 15.30).
+func is_cue_shown() -> bool:
+	return _cue_shown
+
+
+## The cue line of this level ("" when it has none): the level's cue and how
+## to see more. `written`: the status line's text, without the key while key
+## hints are hidden (spec 15.23); else the spoken form, with the key.
+func cue_text(written: bool = true) -> String:
+	if level == null or not level.has_cue():
+		return ""
+	var cue: String = I18n.t_data(level.cue).strip_edges()
+	var key: String = KeyBindings.label(KeyBindings.TUTORIAL)
+	if not key.is_empty() and (not written or Keycap.hints_shown()):
+		return I18n.t("%s Press %s for the tutorial.") % [cue, key]
+	return I18n.t("%s The Tutorial button shows how it works.") % cue
+
+
+## The cue's shorter written form while key hints are hidden ("" with keys
+## shown or without a cue): "New: Echo [*]. Tap Tutorial." The upright HUD
+## shows it only where the whole cue_text() cannot get its lines (spec 15.30,
+## amendment 2026-11-25; Hud CUE LINES); screen readers keep cue_text(false).
+func cue_short_text() -> String:
+	if level == null or not level.has_cue() or Keycap.hints_shown():
+		return ""
+	return I18n.t("%s Tap Tutorial.") % I18n.t_data(level.cue).strip_edges()
 
 
 ## True while the animated tutorial is open (is_dialog_open() is true too).
@@ -1440,7 +1643,8 @@ func close_dialog() -> void:
 ## every resolved pulse plus the current layout; the simulation is
 ## deterministic, so replaying them restores score, chaos and progress.
 ## "tutorial_step" is the step of the open tutorial, -1 when it is closed
-## (spec 15.25: a layout flip keeps it open).
+## (spec 15.25: a layout flip keeps it open). "cue" is true while the level's
+## cue is on the status line (spec 15.30: a resumed board writes it again).
 func get_resume_state() -> Dictionary:
 	if session == null:
 		return {}
@@ -1454,6 +1658,7 @@ func get_resume_state() -> Dictionary:
 	state["rewind_marks"] = _rewind_marks.duplicate(true)
 	state["hint_mark"] = _hint_mark()
 	state["tutorial_step"] = _tutorial.step_index() if is_tutorial_open() and _tutorial != null else -1
+	state["cue"] = _cue_shown
 	_log_save(state)
 	return state
 
@@ -1719,6 +1924,7 @@ func _build_ui() -> void:
 	add_child(_hud)
 	_hud.pulse_pressed.connect(_on_pulse_pressed)
 	_hud.hint_pressed.connect(_on_hint_pressed)
+	_hud.tutorial_pressed.connect(_on_tutorial_button_pressed)
 	_hud.restart_pressed.connect(_on_restart_pressed)
 	_hud.menu_pressed.connect(_on_menu_pressed)
 	_hud.settings_pressed.connect(_on_settings_pressed)
@@ -2341,8 +2547,34 @@ func _announce(text: String) -> void:
 ## `text` (the written form leaves key names out while key hints are hidden,
 ## spec 15.23; the spoken form keeps them). "" = the same as `text`.
 func _set_status(text: String, is_error: bool = false, spoken: String = "") -> void:
+	if not _writing_cue:
+		_cue_shown = false
 	if _hud != null:
-		_hud.set_status(text, is_error, spoken)
+		_hud.set_status(text, is_error, spoken, _writing_cue, cue_short_text() if _writing_cue else "")
+
+
+## Puts the level's cue on the status line (spec 15.30); `announce` also
+## gives it to screen readers. Nothing when the level has no cue.
+func _show_cue(announce: bool = true) -> void:
+	var written: String = cue_text(true)
+	if written.is_empty():
+		return
+	_writing_cue = true
+	_set_status(written, false, cue_text(false))
+	_writing_cue = false
+	_cue_shown = true
+	if announce:
+		_announce(cue_text(false))
+
+
+## The first board action ends the cue: the plan status comes back, unless
+## something else has already written the status line.
+func _dismiss_cue() -> void:
+	if not _cue_shown:
+		return
+	_cue_shown = false
+	if session != null and not session.is_finished and not _replaying and not _ending:
+		_set_plan_status()
 
 
 ## GraphicsGuard switched to Light (it announced it already).
@@ -2742,7 +2974,9 @@ func _on_key_bindings_changed(_action: StringName) -> void:
 		return
 	accessibility_description = _board_description()
 	_update_all_cell_a11y()
-	if _can_edit():
+	if _cue_shown:
+		_show_cue(false)
+	elif _can_edit():
 		_set_plan_status()
 
 
@@ -2866,15 +3100,55 @@ func _waiting_line(before: PackedInt32Array) -> String:
 	return " ".join(sentences)
 
 
-## The care line of a wave's score (spec 15.29): "Waiting: -50" for marks
-## gained, "Care: +50" for marks taken back, "" when the wave changed none.
+## The waiting marks a wave changed (spec 15.29), from `before` (the marks
+## the wave began with; a missing entry is 0) to `after`: x = marks gained,
+## y = marks lost, counted apart, so one Observer that waits and another
+## that is fed in the same wave show both lines although their points cancel.
+static func care_marks(before: PackedInt32Array, after: PackedInt32Array) -> Vector2i:
+	var change: Vector2i = Vector2i.ZERO
+	for i: int in after.size():
+		var was: int = before[i] if i < before.size() else 0
+		if after[i] > was:
+			change.x += after[i] - was
+		elif after[i] < was:
+			change.y += was - after[i]
+	return change
+
+
+## The care line of a wave's score (spec 15.29) for `gained` and `lost`
+## marks (care_marks()): "Waiting: -50" for marks gained, "Care: +50" for
+## marks taken back, both when both happened, "" when the wave changed none.
 ## Calm, like a combo's line; never red.
-static func care_line(care_points: int) -> String:
-	if care_points < 0:
-		return I18n.t("Waiting: -%d") % -care_points
-	if care_points > 0:
-		return I18n.t("Care: +%d") % care_points
-	return ""
+static func care_line(gained: int, lost: int) -> String:
+	var parts: PackedStringArray = PackedStringArray()
+	if gained > 0:
+		parts.append(I18n.t("Waiting: -%d") % (gained * GameTypes.CARE_POINTS))
+	if lost > 0:
+		parts.append(I18n.t("Care: +%d") % (lost * GameTypes.CARE_POINTS))
+	return "   ".join(parts)
+
+
+## The spoken form of care_line(): whole sentences, "Waiting cost 50
+## points." and "Care gave back 50 points."; "" when no mark changed.
+static func care_spoken(gained: int, lost: int) -> String:
+	var parts: PackedStringArray = PackedStringArray()
+	if gained > 0:
+		var cost: int = gained * GameTypes.CARE_POINTS
+		parts.append(I18n.tn("Waiting cost %d point.", "Waiting cost %d points.", cost) % cost)
+	if lost > 0:
+		var back: int = lost * GameTypes.CARE_POINTS
+		parts.append(I18n.tn("Care gave back %d point.", "Care gave back %d points.", back) % back)
+	return " ".join(parts)
+
+
+## The gain the score display shows after a wave: the wave's points while
+## the level runs (the raw score shows), and on the wave that ends the level
+## the change of the score on screen, which is floored at 0 then (spec
+## 15.29): `raw_after` is the unfloored score after the wave.
+static func shown_gain(raw_after: int, score_gained: int, finished: bool) -> int:
+	if not finished:
+		return score_gained
+	return maxi(0, raw_after) - (raw_after - score_gained)
 
 
 ## A wave's points with their sign for the score display: "+120", "-50".
@@ -2895,7 +3169,7 @@ func _refresh_turn_info() -> void:
 	for source: LevelData.SourceDef in session.grid.sources:
 		var cell: GridCell = _cells.get(source.pos)
 		if cell != null:
-			cell.set_next_count(0 if session.is_finished else source.count_for_turn(wave_turn))
+			cell.set_next_count(-1 if session.is_finished else source.count_for_turn(wave_turn))
 
 
 ## Everything in the HUD from the session's current state.
@@ -2970,6 +3244,9 @@ func _update_cell_a11y(pos: Vector2i) -> void:
 			description += I18n.t("%s selects it, %s removes it.") % [_key_accept, _key_remove]
 		else:
 			description += I18n.t("%s selects it, %s rotates it, %s removes it.") % [_key_accept, _key_rotate, _key_remove]
+		var cap_loss: int = _cap_marks.get(pos, 0)
+		if cap_loss > 0 and not _replaying and not _ending and not session.is_finished:
+			description += " " + I18n.t("This pulse would destroy %d density here: a particle holds at most %d.") % [cap_loss, GameTypes.MAX_DENSITY]
 	else:
 		name_text = "%s, %s" % [cell.describe_kind(), cell.where()]
 		description = cell.describe_role()
@@ -3254,6 +3531,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		if _action(event, &"ui_accept") or _action(event, &"start_pulse"):
 			skip_replay()
 			get_viewport().set_input_as_handled()
+		elif _action(event, KeyBindings.TUTORIAL):
+			# Refused with the gentle line (spec 15.30).
+			request_tutorial(&"key")
+			get_viewport().set_input_as_handled()
 		return
 	if session == null:
 		return
@@ -3276,6 +3557,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		show_hint()
 	elif _action(event, &"restart_level"):
 		restart_level()
+	elif _action(event, KeyBindings.TUTORIAL):
+		request_tutorial(&"key")
 	else:
 		handled = false
 	if handled:
@@ -3597,7 +3880,14 @@ func _on_tutorial_closed() -> void:
 func _on_dialog_tutorial_pressed() -> void:
 	_ui_pressed()
 	_close_dialog()
+	_tutorial_by_player = true
 	open_tutorial()
+	_tutorial_by_player = false
+
+
+## The HUD's Tutorial pill (spec 15.30).
+func _on_tutorial_button_pressed() -> void:
+	request_tutorial(&"button")
 
 
 func _show_load_error(n: int) -> void:
@@ -3660,12 +3950,16 @@ func _update_preview() -> void:
 	_path_segments.clear()
 	_path_ends.clear()
 	_heat.clear()
+	var caps_before: Dictionary[Vector2i, int] = _cap_marks
+	_cap_marks = {}
 	if _path_layer != null:
 		_path_layer.queue_redraw()
 	if session == null or session.is_finished or _replaying or _ending:
+		_refresh_cap_cells(caps_before)
 		return
 	var result: TurnResult = session.preview_pulse()
 	if result == null:
+		_refresh_cap_cells(caps_before)
 		return
 	if session.entropy_enabled:
 		# While planning, the gauge and the background show where this pulse
@@ -3690,6 +3984,10 @@ func _update_preview() -> void:
 						var out_id: int = snapshot["id"]
 						var out_type: int = snapshot["type"]
 						types[out_id] = out_type
+					var destroyed: int = TutorialDemo.discarded_density(event)
+					if destroyed > 0:
+						var cap_pos: Vector2i = event["pos"]
+						_cap_marks[cap_pos] = _cap_marks.get(cap_pos, 0) + destroyed
 				&"move":
 					var move_id: int = event["id"]
 					var previous: Vector2i = event["from"]
@@ -3710,6 +4008,32 @@ func _update_preview() -> void:
 				&"lost":
 					var lost_pos: Vector2i = event["pos"]
 					_path_ends.append({"pos": lost_pos, "kind": &"lost"})
+	_refresh_cap_cells(caps_before)
+
+
+## The density the upcoming pulse would destroy by the cap of 9, per operator
+## cell (CAP LOSS in the header; for tests and the cell descriptions).
+func cap_marks() -> Dictionary[Vector2i, int]:
+	_ensure_preview()
+	return _cap_marks.duplicate()
+
+
+## Writes the descriptions of the cells whose predicted cap loss changed.
+func _refresh_cap_cells(before: Dictionary[Vector2i, int]) -> void:
+	var changed: Dictionary[Vector2i, bool] = {}
+	for pos: Vector2i in before:
+		if _cap_marks.get(pos, 0) != before[pos]:
+			changed[pos] = true
+	for pos: Vector2i in _cap_marks:
+		if before.get(pos, 0) != _cap_marks[pos]:
+			changed[pos] = true
+	for pos: Vector2i in changed:
+		_update_cell_a11y(pos)
+
+
+## The words for `destroyed` density over the cap: "max 9: -5".
+static func cap_word(destroyed: int) -> String:
+	return I18n.t("max %d: -%d") % [GameTypes.MAX_DENSITY, destroyed]
 
 
 func _draw_paths() -> void:
@@ -3732,9 +4056,18 @@ func _draw_paths() -> void:
 	if not _show_paths:
 		return
 	var high_contrast: bool = ThemePalette.high_contrast()
-	var width: float = 3.0 if high_contrast else 2.0
+	var width: float = STREAM_WIDTH_HC if high_contrast else STREAM_WIDTH
 	var dash: float = maxf(3.0, cell * 0.07)
-	var alpha: float = 0.9 if high_contrast else 0.55
+	var alpha: float = 1.0 if high_contrast else STREAM_ALPHA
+	# THE STREAM (header): a dark line under every dash, so the stream reads
+	# on glass cells and on the entropy patterns alike.
+	var under: Color = Color(0.0, 0.0, 0.0, STREAM_UNDER_ALPHA)
+	for segment: Dictionary in _path_segments:
+		var under_start: Vector2 = _cell_center(segment["from"])
+		var under_end: Vector2 = _cell_center(segment["to"])
+		if segment["exit"]:
+			under_end = under_start.lerp(under_end, 0.6)
+		ThemePalette.draw_dotted_line(layer, under_start, under_end, under, width + 2.0, dash, dash)
 	for segment: Dictionary in _path_segments:
 		var from: Vector2i = segment["from"]
 		var to: Vector2i = segment["to"]
@@ -3762,6 +4095,99 @@ func _draw_paths() -> void:
 			var arm: float = cell * 0.13
 			layer.draw_line(at + Vector2(-arm, -arm), at + Vector2(arm, arm), bad, width + 1.0)
 			layer.draw_line(at + Vector2(-arm, arm), at + Vector2(arm, -arm), bad, width + 1.0)
+	_draw_stream_badges(layer)
+	# CAP LOSS: the density a merge would destroy, written over its Kin.
+	var cap_size: int = maxi(ThemePalette.font_size(12), roundi(cell * 0.24))
+	for cap_pos: Vector2i in _cap_marks:
+		# Over the cell; under it in the top row, so it stays on the board.
+		var cap_side: float = 0.5 if cap_pos.y == 0 else -0.5
+		var cap_at: Vector2 = _clamp_to_board(_cell_center(cap_pos) + Vector2(0.0, cell * cap_side), 0.1)
+		# The whole label stays between the board's side edges (small cells).
+		var cap_text: String = cap_word(_cap_marks[cap_pos])
+		var cap_half: float = ThemePalette.font().get_string_size(cap_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, cap_size).x * 0.5
+		var board_width: float = float(_grid_size.x) * cell
+		if cap_half * 2.0 <= board_width:
+			cap_at.x = clampf(cap_at.x, cap_half, board_width - cap_half)
+		ThemePalette.draw_text_centered(layer, cap_at, cap_text, cap_size, UiStyle.color(&"status.warn"), 4, Color(0.0, 0.0, 0.0, 0.85))
+
+
+## THE STREAM (header): where the wave is written on each Emitter's stream.
+## One entry per Emitter of `wave` (GameSession.get_wave_preview()) that
+## emits and whose stream runs straight for two cells or more:
+## {at: Vector2 (in cells: the edge between the stream's first and second
+## cell), type: int, count: int}. A stream that is turned or ends in its
+## first cell gets none (the Emitter's own count says it), and neither does
+## one with an operator in its first or second cell (`operators`: a set of
+## cells): the operator's pill is drawn over the path layer and would cover
+## the badge, and after an operator the count may be another. Pure.
+static func stream_badges(wave: Array[Dictionary], segments: Array[Dictionary], operators: Dictionary[Vector2i, bool] = {}) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for entry: Dictionary in wave:
+		var count: int = entry.get("count", 0)
+		var source_index: int = entry.get("source_index", -1)
+		if count <= 0 or source_index < 0:
+			continue
+		var pos: Vector2i = entry["pos"]
+		var dir: Vector2i = entry["dir"]
+		var type: int = entry["type"]
+		if operators.has(pos + dir) or operators.has(pos + dir * 2):
+			continue
+		var second: bool = false
+		for segment: Dictionary in segments:
+			var from: Vector2i = segment["from"]
+			var to: Vector2i = segment["to"]
+			# Not the segment's type: one line is kept per pair of cells, with
+			# the type of the first particle that crossed it.
+			if from == pos + dir and to == pos + dir * 2 and not segment["exit"]:
+				second = true
+				break
+		if second:
+			out.append({"at": Vector2(pos) + Vector2(0.5, 0.5) + Vector2(dir) * 1.5, "type": type, "count": count})
+	return out
+
+
+## The badges of the wave being planned (stream_badges(); for tests).
+func stream_badges_now() -> Array[Dictionary]:
+	if session == null or not _show_paths or _replaying or _ending or session.is_finished:
+		return []
+	_ensure_preview()
+	var wave: Array[Dictionary] = session.get_wave_preview()
+	var operators: Dictionary[Vector2i, bool] = {}
+	for entry: Dictionary in wave:
+		var pos: Vector2i = entry["pos"]
+		var dir: Vector2i = entry["dir"]
+		for step: int in [1, 2]:
+			if session.grid.has_operator(pos + dir * step):
+				operators[pos + dir * step] = true
+	return stream_badges(wave, _path_segments, operators)
+
+
+## Draws each stream's badge: "x3" in the text colour on a dark plate with an
+## edge in the particle's colour (never colour alone: the number is the news).
+func _draw_stream_badges(layer: Control) -> void:
+	var cell: float = _cell_size
+	# The font scale's floor never makes the plate wider than a small cell.
+	var px: int = mini(maxi(ThemePalette.font_size(12), roundi(cell * STREAM_BADGE_TEXT)), maxi(8, roundi(cell * 0.4)))
+	var board: Vector2 = Vector2(_grid_size) * cell
+	var face: Font = ThemePalette.mono_font(UiStyle.WEIGHT_BOLD)
+	var high_contrast: bool = ThemePalette.high_contrast()
+	for badge: Dictionary in stream_badges_now():
+		var at: Vector2 = (badge["at"] as Vector2) * cell
+		var text: String = "x%d" % (badge["count"] as int)
+		var text_size: Vector2 = face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px)
+		var plate: Vector2 = Vector2(text_size.x + px * 0.7, face.get_ascent(px) + face.get_descent(px) + px * 0.2)
+		# The whole plate stays on the board.
+		if plate.x <= board.x and plate.y <= board.y:
+			at = at.clamp(plate * 0.5, board - plate * 0.5)
+		var rect: Rect2 = Rect2(at - plate * 0.5, plate)
+		var points: PackedVector2Array = GridCell.rounded_points(rect, plate.y * 0.4)
+		layer.draw_colored_polygon(points, Color(0.0, 0.0, 0.0, 1.0 if high_contrast else 0.88))
+		var edge: Color = Color.WHITE if high_contrast else ThemePalette.particle_color(badge["type"]).lightened(0.25)
+		var outline: PackedVector2Array = points.duplicate()
+		outline.append(points[0])
+		layer.draw_polyline(outline, edge, 2.0 if high_contrast else 1.5, true)
+		var origin: Vector2 = Vector2(at.x - text_size.x * 0.5, at.y + (face.get_ascent(px) - face.get_descent(px)) * 0.5)
+		layer.draw_string(face, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px, ThemePalette.text())
 
 
 ## Keeps a pixel position within `margin` cells of the grid (for marks and
@@ -3949,6 +4375,11 @@ func _compute_step_seconds(step_total: int) -> float:
 
 func _begin_replay(result: TurnResult) -> void:
 	_replaying = true
+	# The prediction is over: its marks go (the next plan computes new ones).
+	var caps_before: Dictionary[Vector2i, int] = _cap_marks
+	_cap_marks = {}
+	_cap_shown.clear()
+	_refresh_cap_cells(caps_before)
 	_replay_instant = false
 	_replay_result = result
 	_hud.entropy_gauge.clear_predicted()
@@ -4240,7 +4671,15 @@ func _show_operate(event: Dictionary, show: bool) -> void:
 				_show_fragment(actions, at)
 	# The pill was lit by the light plan (LIGHT IN SYNC), so that its light
 	# peaks on this arrival; only a real act lights it (ReplayLightPlan.acts()).
-	if _reduced() and acted:
+	# CAP LOSS: density over 9 was destroyed here. Said in words in every
+	# motion mode. No cell cue: refused() is the red edge of a refused move.
+	var destroyed: int = TutorialDemo.discarded_density(event)
+	if destroyed > 0:
+		# One text per spot (ParticleSpawner): a Kin that caps again while
+		# its words still show gets the sum, as the preview and banner do.
+		_cap_shown[pos] = _cap_shown.get(pos, 0) + destroyed
+		_float_text(at - Vector2(0.0, _cell_size * 0.42), cap_word(_cap_shown[pos]), UiStyle.color(&"status.warn"), 1.3)
+	elif _reduced() and acted:
 		# Text labels instead of effects (spec 14.5).
 		var dominant: StringName = event["kind"]
 		var word: String = I18n.t(ACTION_WORDS[dominant]) if ACTION_WORDS.has(dominant) else String(dominant)
@@ -4398,13 +4837,15 @@ func _finish_replay() -> void:
 
 	_hud.score_display.set_multiplier(result.multiplier)
 	_hud.score_display.set_score(session.score, true)
-	_hud.score_display.set_gain_text(signed_points(result.score_gained))
+	var raw_score: int = session.scoring.score if session.scoring != null else session.score
+	_hud.score_display.set_gain_text(signed_points(shown_gain(raw_score, result.score_gained, session.is_finished)))
 	if session.entropy_enabled:
 		_hud.entropy_gauge.set_chaos(session.chaos, not skipped)
 		_backdrop.set_chaos(session.chaos, not skipped)
 	# After the session's update: the marks change on screen now (15.29).
 	_refresh_zones(_delivered_now())
 	var waiting_line: String = _waiting_line(_shown_waiting)
+	var care_change: Vector2i = care_marks(_shown_waiting, _waiting_now())
 	_shown_waiting = _waiting_now()
 
 	var events: GameEventsScript = _events()
@@ -4419,25 +4860,33 @@ func _finish_replay() -> void:
 	if result.multiplier > 1:
 		short_text += "   " + I18n.t("x%d combo") % result.multiplier
 	# The care refund, after the combo like a combo's bonus (spec 15.29).
-	var care: String = care_line(result.care_points)
+	var care: String = care_line(care_change.x, care_change.y)
 	if not care.is_empty():
 		short_text += "   " + care
+	if result.capped_density > 0:
+		short_text += "   " + cap_word(result.capped_density)
 	if result.perfect:
 		short_text += "   " + I18n.t("PERFECT WAVE")
 	var spoken: String = ""
 	if result.score_gained < 0:
 		spoken = I18n.tn("Wave %d of %d finished. %d collected, %d lost. Minus %d point.", "Wave %d of %d finished. %d collected, %d lost. Minus %d points.", -result.score_gained) % [
 			result.turn + 1, session.turns_total, result.collected_count, result.lost_count, -result.score_gained]
+		# A wave below 0 can still have a combo (care points come after it).
+		if result.multiplier > 1:
+			spoken += " " + I18n.t("Combo multiplier %d.") % result.multiplier
 	elif result.multiplier > 1:
 		spoken = I18n.tn("Wave %d of %d finished. %d collected, %d lost. Plus %d point, combo multiplier %d.", "Wave %d of %d finished. %d collected, %d lost. Plus %d points, combo multiplier %d.", result.score_gained) % [
 			result.turn + 1, session.turns_total, result.collected_count, result.lost_count, result.score_gained, result.multiplier]
 	else:
 		spoken = I18n.tn("Wave %d of %d finished. %d collected, %d lost. Plus %d point.", "Wave %d of %d finished. %d collected, %d lost. Plus %d points.", result.score_gained) % [
 			result.turn + 1, session.turns_total, result.collected_count, result.lost_count, result.score_gained]
-	if not care.is_empty():
-		spoken += " " + care + "."
+	var care_said: String = care_spoken(care_change.x, care_change.y)
+	if not care_said.is_empty():
+		spoken += " " + care_said
 	if not waiting_line.is_empty():
 		spoken += " " + waiting_line
+	if result.capped_density > 0:
+		spoken += " " + I18n.t("A particle holds at most %d density, so %d density is destroyed.") % [GameTypes.MAX_DENSITY, result.capped_density]
 	if result.perfect:
 		spoken += " " + I18n.t("Perfect wave.")
 	if session.entropy_enabled:
@@ -4536,6 +4985,11 @@ func _begin_ending() -> void:
 			saves.record_result(level_number, session.score, session.stars)
 		# Every finished attempt counts, won or not (spec 15.21).
 		attempt_no = saves.note_attempt(level_number)
+		# A try that was not won (overload, stasis, goal not met) counts
+		# towards opening the tutorial (spec 15.30). Leaving for the menu
+		# never gets here.
+		if not won:
+			saves.note_fail(level_number)
 	var summary: Dictionary = session.get_summary()
 	# The extras the play report needs (spec 15.21; see GameEvents.level_finished).
 	summary["timing"] = _pacer.summary() if _pacer != null else {}
@@ -5147,7 +5601,9 @@ func _on_hint_hide_pressed() -> void:
 func _on_hint_tutorial_pressed() -> void:
 	_ui_pressed()
 	hide_hint()
+	_tutorial_by_player = true
 	open_tutorial()
+	_tutorial_by_player = false
 
 
 ## The chip's Restart button (shown when the hint says the level is lost).
@@ -5215,6 +5671,9 @@ func _log_wave() -> int:
 
 
 func _log_add(kind: String, extra: Dictionary = {}) -> void:
+	# The first board action ends the level's cue (spec 15.30).
+	if _cue_shown and (kind == "pulse" or ActionLog.PLAYER_KINDS.has(kind)):
+		_dismiss_cue()
 	if _log != null:
 		_log.add(kind, _log_wave(), extra)
 
@@ -5405,11 +5864,13 @@ func _log_wire() -> void:
 # After _tutorial.open() succeeded. The player's open() has already emitted
 # step_changed for its first step, which _on_log_tutorial_step() ignored: the
 # order in the log is always tut_open, tut_step. A tutorial reopened by a
-# resume (the restored log says it is open) adds neither.
+# resume (the restored log says it is open) adds neither. `again` (spec
+# 15.30) is true when the player opened it (_tutorial_by_player) or it was
+# opened before in this visit; the game's own openings say false.
 func _log_tutorial_opened() -> void:
 	if _log == null or _log.tutorial_open():
 		return
-	_log_add("tut_open", {"again": _log.tutorial_opened()})
+	_log_add("tut_open", {"again": _tutorial_by_player or _log.tutorial_opened()})
 	_log_add("tut_step", {"step": _tutorial.step_index()})
 
 

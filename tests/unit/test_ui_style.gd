@@ -186,7 +186,7 @@ func test_saturated_chrome_accents_have_their_own_hue() -> void:
 
 
 ## The landing page's operator lights (`tintOf` in docs/landing/index.html:
-## Kin, Tide, Echo, Prism), which the game's flat colours follow (spec 15.30,
+## Kin, Tide, Echo, Prism), which the game's flat colours follow (spec 15.31,
 ## look port design section 10, answer 1).
 const PAGE_OP_TINTS: Array[Color] = [Color("#ff7838"), Color("#0fdb9e"), Color("#6b78ff"), Color("#ff5cad")]
 

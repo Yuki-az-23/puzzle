@@ -143,3 +143,26 @@ func test_waiting_levels() -> void:
 		assert_true(ALLOWED_BY_SPEC.has(n), "level %d has a waiting Observer, but the spec allows only 16, 19, 20 and 21" % n)
 		assert_true(SHIPPED.has(n), "level %d has a waiting Observer, but the owner's ruling ships them on 19 and 20 only" % n)
 	assert_true(opted.size() >= 2, "at least two levels have a waiting Observer (found %s)" % str(opted))
+
+
+## Spec 15.30: the levels that bring something new carry a one-line cue,
+## and only they: 6 (Tide), 7 (the gauge), 11 (Echo), 16 (Prism), 17 (notes),
+## 19 (waiting Observers), 21 (the auto-pulse timer). Level 19 keeps its
+## waiting Observers and its six tutorial steps (step 5 is waiting_trail).
+func test_cue_levels() -> void:
+	const CUE_LEVELS: Array[int] = [6, 7, 11, 16, 17, 19, 21]
+	var found: Array[int] = []
+	for n: int in range(1, GameTypes.LEVEL_COUNT + 1):
+		var path: String = "res://src/levels/data/world_%d/level_%02d.json" % [GameTypes.world_of(n), n]
+		var level: LevelData = LevelData.load_from_file(path)
+		assert_true(level.is_valid(), "level %d loads" % n)
+		if not level.has_cue():
+			continue
+		found.append(n)
+		assert_eq(level.warnings, PackedStringArray(), "level %d: no warning" % n)
+		assert_true(level.cue.begins_with("New: "), "level %d: the cue starts with 'New: ' (%s)" % [n, level.cue])
+		assert_true(level.cue.length() <= LevelData.CUE_MAX_CHARS, "level %d: the cue is at most %d characters" % [n, LevelData.CUE_MAX_CHARS])
+	assert_eq(found, CUE_LEVELS)
+	var waiting: LevelData = LevelData.load_from_file("res://src/levels/data/world_4/level_19.json")
+	assert_true(waiting.has_waiting(), "level 19 keeps its waiting Observer")
+	assert_eq(waiting.tutorial.steps.size(), 6, "level 19 keeps its six tutorial steps")

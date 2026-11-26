@@ -208,3 +208,84 @@ func test_attempt_counter_counts_every_finish_and_resets() -> void:
 	assert_eq(reloaded.get_attempts(4), 2, "kept on disk")
 	reloaded.reset_progress()
 	assert_eq(reloaded.get_attempts(4), 0, "reset clears it")
+
+
+func test_fails_seen_and_popped_are_saved_and_reset() -> void:
+	var first: Node = _manager()
+	assert_eq(first.call("get_fails", 8), 0)
+	assert_eq(first.call("note_fail", 8), 1)
+	assert_eq(first.call("note_fail", 8), 2)
+	assert_eq(first.call("note_fail", 0), 0, "out of range")
+	assert_eq(first.call("note_fail", 26), 0, "out of range")
+	assert_false(first.call("tutorial_seen", 1))
+	first.call("mark_tutorial_seen", 1)
+	first.call("mark_tutorial_popped", 8)
+	first.call("mark_tutorial_seen", 0)
+	assert_false(first.call("tutorial_seen", 0), "out of range")
+	first.call("flush")
+	var second: Node = _manager()
+	assert_eq(second.call("get_fails", 8), 2)
+	assert_true(second.call("tutorial_seen", 1))
+	assert_false(second.call("tutorial_seen", 2))
+	assert_true(second.call("tutorial_popped", 8))
+	assert_false(second.call("tutorial_popped", 1))
+	assert_eq(second.call("get_attempts", 8), 0, "a fail is not an attempt by itself")
+	second.call("reset_progress")
+	assert_eq(second.call("get_fails", 8), 0)
+	assert_false(second.call("tutorial_seen", 1))
+	assert_false(second.call("tutorial_popped", 8))
+
+
+func test_reset_tutorials_keeps_stars() -> void:
+	var manager: Node = _manager()
+	manager.call("record_result", 1, 500, 2)
+	manager.call("note_fail", 1)
+	manager.call("mark_tutorial_seen", 1)
+	manager.call("mark_tutorial_popped", 1)
+	manager.call("reset_tutorials")
+	assert_eq(manager.call("get_stars", 1), 2)
+	assert_eq(manager.call("get_fails", 1), 0)
+	assert_false(manager.call("tutorial_seen", 1))
+	assert_false(manager.call("tutorial_popped", 1))
+
+
+## A save from before spec 15.30 (attempts or stars, no tutorial section):
+## a level already finished counts as seen, an unplayed one does not.
+func test_older_save_counts_finished_levels_as_seen() -> void:
+	var config := ConfigFile.new()
+	config.set_value("progress", "attempts_1", 3)
+	config.set_value("progress", "stars_2", 1)
+	assert_eq(config.save(TEST_PATH), OK)
+	var manager: Node = _manager()
+	assert_true(manager.call("tutorial_seen", 1), "attempts only")
+	assert_true(manager.call("tutorial_seen", 2), "stars only")
+	assert_false(manager.call("tutorial_seen", 3), "never played")
+	assert_false(manager.call("tutorial_popped", 1))
+	manager.call("reset_tutorials")
+	assert_false(manager.call("tutorial_seen", 1), "reset_tutorials makes it unseen")
+	assert_false(manager.call("tutorial_seen", 2), "reset_tutorials makes it unseen")
+	manager.call("flush")
+	var reloaded: Node = _manager()
+	assert_false(reloaded.call("tutorial_seen", 1), "the reset is kept on disk")
+	reloaded.call("mark_tutorial_seen", 1)
+	assert_true(reloaded.call("tutorial_seen", 1))
+	assert_eq(reloaded.call("get_attempts", 1), 3, "attempts stay")
+
+
+## Tutorial flags of another type (a hand-edited or damaged save) read as
+## false without an engine error; marking one writes a real bool.
+func test_tutorial_flags_of_another_type_read_false() -> void:
+	var config := ConfigFile.new()
+	config.set_value("tutorial", "seen_1", "yes")
+	config.set_value("tutorial", "seen_2", 1)
+	config.set_value("tutorial", "popped_3", "true")
+	config.set_value("tutorial", "popped_4", [true])
+	assert_eq(config.save(TEST_PATH), OK)
+	var manager: Node = _manager()
+	assert_false(manager.call("tutorial_seen", 1), "a String")
+	assert_false(manager.call("tutorial_seen", 2), "an int")
+	assert_false(manager.call("tutorial_popped", 3), "a String")
+	assert_false(manager.call("tutorial_popped", 4), "an Array")
+	manager.call("mark_tutorial_popped", 3)
+	assert_true(manager.call("tutorial_popped", 3))
+	assert_eq(typeof(manager.call("get_value", "tutorial", "popped_3")), TYPE_BOOL)

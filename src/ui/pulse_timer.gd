@@ -26,7 +26,7 @@ extends Control
 ##   In the last WARN_SECONDS the ring and text switch to the warning colour
 ##   AND a warning triangle replaces the pictogram and the text says "Pulse
 ##   in 0:08!", so the warning never rests on colour alone. "Paused" is added
-##   while the clock is held (a menu, the tutorial, a hint or the debug
+##   (except in the compact cue slot, see CUE SLOT) while the clock is held (a menu, the tutorial, a hint or the debug
 ##   console). Reduced motion: no ring; the pictogram, the same text with the
 ##   number, and a static bar under the text (bar_rect(), BAR_HEIGHT tall: a
 ##   BAR_OUTLINE px line.control outline around the track, so the empty
@@ -40,7 +40,16 @@ extends Control
 ## the line. The ring, the pictograms and the warning triangle stay. The
 ## minimum width fits the widest line the timer can show (COMPACT_SAMPLES), so
 ## the text is never cut; compact_width() tells the HUD that width before it
-## chooses between one row and two. line_layout() / text_rect() report where
+## chooses between one row and two.
+## CUE SLOT (`cue_slot`, portrait HUD, spec 15.30 amendment 2026-11-25):
+## while the level's start cue is on the status line, the HUD asks for a
+## narrower compact form so the cue gets more of the row. Its minimum width
+## then fits only the lines planning shows (cue_samples(): "Planning 00:00";
+## on an auto-pulse level "Auto-pulse in 0:00", "Pulse in 0:00!" and the
+## break's "Next wave in 9"), not the "(paused)" ones, and a held clock
+## leaves "(paused)" out of the compact line (main_text(true) still has
+## it). Same text size and line height; the text is still never cut. The
+## HUD turns it off when the cue goes. line_layout() / text_rect() report where
 ## the text, the setting and the bar are drawn (tests check they fit).
 ## `width_limit` (portrait HUD, 0 = none): when the widest compact line does
 ## not fit that many px, the compact text gets a smaller size that fits, never
@@ -86,6 +95,14 @@ var width_limit: float = 0.0:
 			width_limit = value
 			_update_min_size()
 			queue_redraw()
+## Compact form, portrait: the narrower slot of the cue (see the header).
+var cue_slot: bool = false:
+	set(value):
+		if cue_slot != value:
+			cue_slot = value
+			_shown_key = ""
+			_update_min_size()
+			queue_redraw()
 ## The one-line compact form (see the header).
 var compact: bool = false:
 	set(value):
@@ -124,7 +141,7 @@ func refresh() -> void:
 		return
 	var was_auto: bool = _shown_key.begins_with("A")
 	_shown_key = key
-	tooltip_text = main_text()
+	tooltip_text = main_text(true)
 	if was_auto != is_auto() or custom_minimum_size.y <= 0.0:
 		_update_min_size()
 	queue_redraw()
@@ -154,7 +171,8 @@ func uses_bar() -> bool:
 
 
 ## The line of text as shown, e.g. "Auto-pulse in 0:23" or "Planning 0:12".
-func main_text() -> String:
+## In the cue slot a held clock's line has no "(paused)" unless `full`.
+func main_text(full: bool = false) -> String:
 	if clock == null:
 		return ""
 	var text: String = ""
@@ -179,7 +197,7 @@ func main_text() -> String:
 				text = I18n.t("Time %s") % WaveClock.clock_text(float(clock.totals()["total"]))
 			_:
 				text = I18n.t("Planning %s") % WaveClock.clock_text(clock.plan_elapsed)
-	if clock.held and clock.phase != WaveClock.PHASE_ENDED:
+	if clock.held and clock.phase != WaveClock.PHASE_ENDED and (full or not (compact and cue_slot)):
 		text = I18n.t("%s (paused)") % text
 	return text
 
@@ -248,6 +266,16 @@ static func compact_samples() -> Array[String]:
 	]
 
 
+## The lines planning shows (the cue slot, see the header), in the active
+## language: `auto` an auto-pulse level's, else a quiet level's.
+static func cue_samples(auto: bool) -> Array[String]:
+	if auto:
+		# The break before wave 1 (WaveClock.BREAK_SECONDS) is shown while
+		# the cue is up, too.
+		return [I18n.t("Auto-pulse in %s") % "0:00", I18n.t("Pulse in %s!") % "0:00", I18n.t("Next wave in %d") % 9]
+	return [I18n.t("Planning %s") % "00:00"]
+
+
 ## The width the compact form needs at the current font scale.
 func compact_width() -> float:
 	return _compact_width_at(_compact_px())
@@ -257,7 +285,10 @@ func compact_width() -> float:
 func _compact_width_at(px: int) -> float:
 	var face: Font = ThemePalette.font()
 	var widest: float = 0.0
-	for sample: String in compact_samples():
+	var samples: Array[String] = compact_samples()
+	if cue_slot:
+		samples = cue_samples(true) + cue_samples(false) if clock == null else cue_samples(clock.is_auto())
+	for sample: String in samples:
 		widest = maxf(widest, face.get_string_size(sample, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x)
 	return ceilf(_lead_at(px) + 8.0 + widest + 2.0)
 

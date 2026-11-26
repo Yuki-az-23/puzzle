@@ -66,10 +66,10 @@ Anti-goals (a failure even if it works):
    and the game's colours already pass the colour-blind distance tests.
    (Proposed by the implementer, not objected to.)
    **Superseded 2026-11-24** by the owner's answer 1 in the port design
-   (`2026-11-20-landing-look-port-design.md`, section 10; spec 15.30): the
+   (`2026-11-20-landing-look-port-design.md`, section 10; spec 15.31): the
    operators take the landing page's colours, each moved to the nearest value
    that passes `test_ui_style` (Kin `#ff901f`, Tide `#13c788`, Echo
-   `#5a76fe`, Prism `#f64ca0`; colour-blind modes have their own set, spec 15.30).
+   `#5a76fe`, Prism `#f64ca0`; colour-blind modes have their own set, spec 15.31).
 3. **Dark stage now, paper later.**
 4. **Phase order: the board first**, then the board frame (HUD, backdrop),
    then the menus. The original order (menus first) was turned around so the

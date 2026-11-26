@@ -139,6 +139,7 @@ const Keycap := preload("res://src/ui/keycap.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 const KeyHints := preload("res://src/ui/key_hints.gd")
 const Hud := preload("res://src/ui/hud.gd")
+const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const EntropyBackdrop := preload("res://src/ui/entropy_backdrop.gd")
 
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
@@ -170,9 +171,33 @@ const STRIP_FALLBACKS: PackedStringArray = [
 	"402x679 ru touch L7", "402x679 ru touch L21", "402x679 ru touch L25", "390x664 ru touch L7",
 	"390x664 ru touch L21", "390x664 ru touch L25", "360x560 ru touch L13", "360x560 ru touch L21",
 	"360x560 ru touch L25", "402x679 he touch L25", "390x664 he touch L25", "360x560 he touch L21",
-	"360x560 he touch L25"
+	"360x560 he touch L25", "360x560 ru keys L7", "430x740 ru keys L25", "360x560 ru touch L7",
+	"430x740 ru touch L25"
 ]
 const STRIP_LANGUAGES: Array[StringName] = [&"en", &"rm", &"ru", &"he"]
+## The cue pass (spec 15.30, amendment 2026-11-25): every level with a cue,
+## upright on the phones and the base of 768x1024 (668x890), named by the
+## device size.
+const CUE_LEVELS: Array[int] = [6, 7, 11, 16, 17, 19, 21]
+const CUE_FRAMES: Dictionary = {
+	"390x664": Vector2(390.0, 664.0), "402x679": Vector2(402.0, 679.0),
+	"360x560": Vector2(360.0, 560.0), "768x1024": Vector2(668.0, 890.0),
+}
+## Where the whole cue does not fit at font scale 1.0 (hud.gd CUE LINES,
+## spec 15.30 amendment 2026-11-25), with the reason: the board is already at
+## its floor (portrait_floor(): 44 px on level 7, 28 px on 19 and 21, 24 px
+## at 360x560) with the whole strip, so the status line keeps its one line
+## (status_second_line() gives it no second). The timer's narrower slot
+## (PulseTimer cue_slot) leaves the cue's own words room on that line, but
+## even the short form ("Tap Tutorial.", cue_short_text()) needs a second
+## line there, even with the board's margins at 0 (checked: status_cue_fit()
+## tried_cell under its floor). The line shows the whole cue cut with "..."
+## (its own words first); its tooltip and accessible name carry it whole.
+## The pass fails when the list differs.
+const CUE_CUT: PackedStringArray = [
+	"390x664 en L7", "390x664 en L19", "390x664 en L21", "360x560 en L17",
+	"390x664 he L7", "390x664 he L19", "390x664 he L21", "360x560 he L17",
+]
 ## Waiting Observers (spec 15.29): per level with one, the actions that,
 ## applied after wave 1's stored solution, leave its waiting Observer
 ## unfed (level 19: no Echo for the Amplitude Observer; level 20: the Kin one
@@ -199,12 +224,12 @@ const TABLET_CLEARANCE: float = 0.44
 const ESSENTIAL: Array[String] = [
 	"LevelLabel", "ScoreDisplay", "WaveIndicator", "WavePreview", "ZoneProgress", "Status",
 	"OperatorTray", "EditRow", "PulseTimer", "PulseButton", "ButtonRow",
-	"RewindButton", "RewindFirstButton",
+	"RewindButton", "RewindFirstButton", "TutorialButton",
 ]
 ## The fixed controls under the info block (they never scroll).
 const FIXED: Array[String] = [
 	"OperatorTray", "EditRow", "PulseTimer", "PulseButton", "ButtonRow",
-	"RewindButton", "RewindFirstButton",
+	"RewindButton", "RewindFirstButton", "TutorialButton",
 ]
 
 
@@ -314,6 +339,11 @@ func _run() -> void:
 	await _test_large_font(25, Vector2(960.0, 540.0))
 	for code: StringName in REPLAY_LANGUAGES:
 		await _test_replay_fit(23, code)
+	await _test_crowded_pill(23, Vector2(960.0, 540.0), 2.0, &"uk", false)
+	await _test_crowded_pill(23, Vector2(960.0, 540.0), 1.0, &"nl", true)
+	await _test_crowded_pill(23, Vector2(960.0, 540.0), 1.0, &"en", true)
+	await _test_crowded_pill(25, Vector2(1024.0, 600.0), 1.5, &"uk", false)
+	await _test_crowded_pill(23, Vector2(1280.0, 720.0), 1.0, &"en", false)
 	for scale: float in [1.0, 2.0]:
 		_settings.call("set_font_scale", scale)
 		for n: int in range(1, count + 1):
@@ -347,6 +377,8 @@ func _run() -> void:
 		await _test_tall_to_wide(scale)
 	# The info strip shows all of itself unless the board's cell floor stops it.
 	await _test_portrait_strip()
+	# The level cue upright shows whole (spec 15.30, amendment 2026-11-25).
+	await _test_portrait_cue()
 	# Waiting Observers (spec 15.29): an unfed wave and a starved one.
 	for n: int in WAITING_UNFED:
 		for frame: Vector2 in [Vector2(1280.0, 720.0), Vector2(960.0, 540.0)]:
@@ -458,6 +490,107 @@ func _check_fits(board: Control, label: String, bottom: float, level: LevelData)
 		elif not FIXED.has(node_name) and rect.end.y > scroll_rect.end.y + 0.5:
 			outside.append("%s ends at %.0f, under the info block (%.0f)" % [node_name, rect.end.y, scroll_rect.end.y])
 	_check(outside.is_empty(), "%s: every essential control is on screen %s" % [label, str(outside)])
+	_check_tutorial_pill(board, label)
+
+
+## The Tutorial pill (spec 15.30): always visible on a level with a tutorial
+## (never left out), at least 44 x 44, inside the window, named "Tutorial", next to Hint (right after it in the button row,
+## or in the edit row), enabled while a wave is planned and disabled during
+## the replay and at the end. In the compact landscape layout the button row
+## and the edit row each stay one row, as they were before the pill. Right to
+## left, a pill on Hint's line is drawn left of Hint.
+func _check_tutorial_pill(board: Control, label: String) -> void:
+	var hud: Control = _any_hud(board)
+	var pill: Button = hud.get("tutorial_button") as Button if hud != null else null
+	var hint: Button = hud.get("hint_button") as Button if hud != null else null
+	if pill == null or hint == null:
+		_check(false, "%s: the HUD has the Tutorial pill" % label)
+		return
+	var mistakes: Button = hud.get("mistakes_button") as Button
+	if not bool(hud.call("is_portrait")) and not mistakes.visible:
+		# Without the mistakes toggle Rotate, Remove and Hint keep their keycaps
+		# in landscape (only the pill's own cap may give way, PILL CAP).
+		var bare: PackedStringArray = PackedStringArray()
+		for button: Button in [hud.get("rotate_button"), hud.get("remove_button"), hint]:
+			if Keycap.hints_shown() and Keycap.key_of(button).is_empty() and not KeyBindings.label(_action_of(hud, button)).is_empty():
+				bare.append(str(button.name))
+		_check(bare.is_empty(), "%s: Rotate, Remove and Hint keep their keycaps %s" % [label, str(bare)])
+	var rect: Rect2 = pill.get_global_rect()
+	var window: Rect2 = board.get_global_rect()
+	_check(pill.is_visible_in_tree() and rect.size.x >= 43.5 and rect.size.y >= 43.5 and window.grow(0.5).encloses(rect) and pill.text == I18n.t("Tutorial"),
+		"%s: the Tutorial pill is visible, at least 44 x 44, inside the window (%s)" % [label, str(rect)])
+	var home: String = str(pill.get_parent().name)
+	_check((pill.get_parent() == hint.get_parent() and pill.get_index() == hint.get_index() + 1) or home == "EditRow",
+		"%s: the pill follows Hint or ends the edit row (%s)" % [label, home])
+	var session: GameSession = board.get("session") as GameSession
+	var planning: bool = session != null and not session.is_finished and not bool(board.call("is_replaying"))
+	_check(pill.disabled != planning, "%s: the pill is %s" % [label, "enabled while planning" if planning else "disabled outside planning"])
+	if bool(hud.call("is_compact")) and not bool(hud.call("is_portrait")) and float(_settings.get("font_scale")) < 1.05:
+		var edit: Control = _part(hud, "EditRow")
+		var row: Control = _part(hud, "ButtonRow")
+		_check(edit.size.y <= 44.5 and row.size.y <= 44.5,
+			"%s: with the pill the edit row (%.0f px) and the button row (%.0f px) stay one row" % [label, edit.size.y, row.size.y])
+	var hint_rect: Rect2 = hint.get_global_rect()
+	if pill.get_parent() == hint.get_parent() and absf(rect.position.y - hint_rect.position.y) < 0.5:
+		var rtl: bool = pill.is_layout_rtl()
+		_check((rect.position.x < hint_rect.position.x) == rtl, "%s: the pill is drawn %s of Hint" % [label, "left" if rtl else "right"])
+
+
+func _action_of(hud: Control, button: Button) -> StringName:
+	if button == hud.get("rotate_button"):
+		return &"rotate_operator"
+	if button == hud.get("remove_button"):
+		return &"remove_operator"
+	return &"show_hint"
+
+
+## Lines of a row: the distinct tops of its visible children.
+func _row_line_count(row: Control) -> int:
+	var tops: Array[int] = []
+	for child: Node in row.get_children():
+		var control: Control = child as Control
+		if control != null and control.visible and not tops.has(roundi(control.position.y)):
+			tops.append(roundi(control.position.y))
+	return tops.size()
+
+
+## Crowded rails (finding: the pill was hidden at 960x540 font 2.0 and in
+## Dutch with the mistakes toggle): the pill stays visible, 44 px, inside the
+## rail, the fixed controls fit, and no row has more lines than without it.
+func _test_crowded_pill(n: int, frame: Vector2, scale: float, code: StringName, with_mistakes: bool) -> void:
+	var where: String = "level %d %dx%d font %.1f %s%s" % [n, roundi(frame.x), roundi(frame.y), scale, code, " with mistakes" if with_mistakes else ""]
+	_section("the Tutorial pill on a crowded rail: " + where)
+	_settings.call("set_font_scale", scale)
+	_settings.call("set_language", code)
+	var board: Control = await _make_board(n, frame)
+	var hud: Control = _hud(board)
+	if with_mistakes:
+		hud.call("set_mistakes_available", true, true)
+	await _frames(3)
+	var rows: Array[Control] = [_part(hud, "ButtonRow"), _part(hud, "EditRow")]
+	var with_pill: Array[int] = [_row_line_count(rows[0]), _row_line_count(rows[1])]
+	var pill: Button = hud.get("tutorial_button") as Button
+	var panel: Rect2 = _part(hud, "Panel").get_global_rect()
+	var rect: Rect2 = pill.get_global_rect()
+	_check(pill.is_visible_in_tree() and rect.size.x >= 43.5 and rect.size.y >= 43.5 and panel.grow(0.5).encloses(rect),
+		"%s: the pill is visible, at least 44 x 44 and inside the rail (%s in %s)" % [where, str(rect), str(panel)])
+	var outside: PackedStringArray = PackedStringArray()
+	for node_name: String in FIXED:
+		var node: Control = _part(hud, node_name)
+		if node == null or not node.is_visible_in_tree() or node.get_global_rect().end.y > frame.y + 0.5 or node.get_global_rect().end.x > frame.x + 0.5:
+			outside.append(node_name)
+	_check(outside.is_empty(), "%s: the fixed controls fit %s" % [where, str(outside)])
+	hud.call("set_tutorial_available", false)
+	await _frames(3)
+	var without: Array[int] = [_row_line_count(rows[0]), _row_line_count(rows[1])]
+	_check(with_pill[0] <= without[0] and with_pill[1] <= maxi(1, without[1]),
+		"%s: the pill adds no line (button row %d vs %d, edit row %d vs %d)" % [where, with_pill[0], without[0], with_pill[1], without[1]])
+	hud.call("set_tutorial_available", true)
+	await _frames(1)
+	_check_no_errors("with the pill on a crowded rail, " + where)
+	await _free_board(board)
+	_settings.call("set_language", &"en")
+	_settings.call("set_font_scale", 1.0)
 
 
 ## The rewind buttons (spec 15.19): visible, 44 px targets inside the rail,
@@ -756,6 +889,14 @@ func _test_compact_mistakes(n: int) -> void:
 	_check(toggle.is_visible_in_tree() and toggle.get_parent() == edit_row, "level %d 960x540: the mistakes toggle is in the edit row" % n)
 	_check(edit_row.size.y <= 44.5 and _part(hud, "ButtonRow").size.y <= 44.5,
 		"level %d 960x540: the edit row (%.0f px) and the button row stay one row" % [n, edit_row.size.y])
+	var lines_before: Array[int] = [_row_line_count(_part(hud, "ButtonRow")), _row_line_count(edit_row)]
+	var width_before: float = toggle.size.x
+	hud.call("set_mistakes_available", true, false)
+	await _frames(3)
+	_check(absf(toggle.size.x - width_before) < 0.5 and _row_line_count(_part(hud, "ButtonRow")) == lines_before[0] and _row_line_count(edit_row) == lines_before[1],
+		"level %d 960x540: the toggle's label change keeps its width (%.0f -> %.0f) and the rows' lines" % [n, width_before, toggle.size.x])
+	hud.call("set_mistakes_available", true, true)
+	await _frames(3)
 	_check_fits(board, "level %d 960x540 with the mistakes toggle" % n, 540.0, board.get("level") as LevelData)
 	_check_rewind(board, "level %d 960x540 with the mistakes toggle" % n, false, false)
 	_check_compact(board, "level %d 960x540 with the mistakes toggle" % n, board.get("level") as LevelData)
@@ -907,6 +1048,12 @@ func _test_tutorial_fit(n: int, frame: Vector2, scale: float) -> void:
 	board.call("setup", {"level_number": n})
 	holder.add_child(board)
 	await _frames(4)
+	# Spec 15.30: tutorials are closed by default; open it as the Tutorial
+	# key does, so every level keeps its fit coverage.
+	if not bool(board.call("is_tutorial_open")):
+		board.call("open_tutorial")
+		await _frames(2)
+	_check(bool(board.call("is_tutorial_open")), "level %d: the tutorial opens" % n)
 	if not bool(board.call("is_tutorial_open")):
 		await _free_board(board)
 		return
@@ -1079,6 +1226,7 @@ func _check_portrait(board: Control, label: String, n: int, frame: Vector2, rtl:
 			"%s: the level line '%s' is never cut without its tooltip" % [label, line.text])
 	var picker: Control = hud.get("language_picker") as Control
 	_check(picker != null and strip.is_ancestor_of(picker), "%s: the language button is in the strip" % label)
+	_check_tutorial_pill(board, label)
 
 
 func _test_portrait_level(n: int, frame: Vector2, language: StringName = &"en", mistakes: bool = false) -> void:
@@ -1104,8 +1252,14 @@ func _test_portrait_level(n: int, frame: Vector2, language: StringName = &"en", 
 	var cell: float = (board.call("get_cell_rect", Vector2i.ZERO) as Rect2).size.x
 	if mistakes:
 		await _check_portrait_mistakes(board, label, cell)
+	var cue_up: bool = board.has_method("is_cue_shown") and bool(board.call("is_cue_shown"))
 	board.call("play_solution_step")
 	await _frames(1)
+	# A level's cue (spec 15.30) may take more status lines until the first
+	# action: on a cue level the cell the replay keeps is the one after it;
+	# every other level keeps its planning cell.
+	if cue_up:
+		cell = (board.call("get_cell_rect", Vector2i.ZERO) as Rect2).size.x
 	board.call("start_pulse")
 	await _frames(4)
 	_check(bool(board.call("is_replaying")), "%s: the replay runs" % label)
@@ -1376,7 +1530,7 @@ func _test_portrait_tutorial(n: int, frame: Vector2, scale: float) -> void:
 	UiStyle.set_portrait_form(false)
 
 
-## The intro dialog (every level opens its tutorial instead, so level 25's
+## The intro dialog (every level has a tutorial instead, so level 25's
 ## intro is shown the way load_level() shows one): upright it is at most
 ## the window's width - 32 and lies inside the window.
 func _test_portrait_dialog(frame: Vector2, scale: float) -> void:
@@ -1489,6 +1643,171 @@ func _test_portrait_strip() -> void:
 	print("  strip fallback (part of the strip scrolls) in %d of %d: %s" % [fallbacks.size(),
 		2 * STRIP_LANGUAGES.size() * STRIP_FRAMES.size() * STRIP_LEVELS.size(), ", ".join(fallbacks)])
 	_check_no_errors("in the info strip pass")
+
+
+## The level cue upright (spec 15.30, amendment 2026-11-25): each level of
+## CUE_LEVELS on each CUE_FRAMES size, in English and Hebrew, with key hints
+## hidden, at font scale 1.0 and 2.0. On a fresh start the cue is on the
+## status line, whole: every line it wraps to is shown (no "..."), the
+## status line lies in the panel, the strip shows what it shows without the
+## cue, and every rule of the size holds (_check_portrait() and, on the
+## tablet, _check_tablet() at font scale 1.0; the fixed controls reachable
+## at 2.0). After the first action (an operator picked from the tray) the
+## cue is gone and the status line is laid out as on the same level started
+## again without its cue: the same lines, height and cell.
+func _test_portrait_cue() -> void:
+	_section("portrait level cue")
+	KeyHints.touch_override = 1
+	KeyHints.shared().reset()
+	var cut_cases: PackedStringArray = PackedStringArray()
+	var short_cases: Array[String] = []
+	var cases: int = 0
+	for scale: float in [1.0, 2.0]:
+		_settings.call("set_font_scale", scale)
+		for language: StringName in [&"en", &"he"]:
+			if language != &"en":
+				_settings.call("set_language", language)
+			for at: String in CUE_FRAMES:
+				var frame: Vector2 = CUE_FRAMES[at]
+				for n: int in CUE_LEVELS:
+					var label: String = "cue %s %s font %.1f level %d" % [at, language, scale, n]
+					var case: String = "%s %s L%d" % [at, language, n]
+					var listed: bool = scale <= 1.0 + 0.001 and CUE_CUT.has(case)
+					var whole: bool = await _check_cue_case(n, frame, label, language == &"he", scale, listed, short_cases)
+					cases += 1
+					if not whole:
+						cut_cases.append("%s font %.1f" % [case, scale])
+			if language != &"en":
+				_settings.call("set_language", I18n.ENGLISH)
+	_settings.call("set_font_scale", 1.0)
+	KeyHints.touch_override = -1
+	KeyHints.shared().reset()
+	print("  cue whole in its short form (\"Tap Tutorial.\") in %d of %d: %s" % [short_cases.size(), cases, ", ".join(PackedStringArray(short_cases))])
+	print("  cue cut (board at its floor) in %d of %d: %s" % [cut_cases.size(), cases, ", ".join(cut_cases)])
+	_check_no_errors("in the portrait cue pass")
+
+
+## One case of _test_portrait_cue(); `listed`: the case is in CUE_CUT.
+## Returns whether the whole cue showed.
+func _check_cue_case(n: int, frame: Vector2, label: String, rtl: bool, scale: float, listed: bool, short_cases: Array[String]) -> bool:
+	var board: Control = await _make_portrait_board(n, frame)
+	await _frames(3)
+	var hud: Control = _any_hud(board)
+	var status: Label = hud.find_child("Status", true, false) as Label if hud != null else null
+	if status == null:
+		_check(false, "%s: the HUD and its status line exist" % label)
+		await _free_portrait_board(board)
+		return false
+	var cue: String = str(board.call("cue_text", true))
+	var fit: Dictionary = hud.call("status_cue_fit")
+	# The whole cue, or where it cannot get its lines its shorter form
+	# (cue_short_text(): "Tap Tutorial."); a CUE_CUT case cuts the whole cue.
+	var short: bool = bool(fit.get(&"short", false))
+	var shown: String = str(board.call("cue_short_text")) if short else cue
+	_check(bool(board.call("is_cue_shown")) and bool(hud.call("status_cue_shown")) and status.text == shown and not shown.is_empty()
+		and status.tooltip_text == cue and status.accessibility_name == str(board.call("cue_text", false)),
+		"%s: the cue is on the status line ('%s'%s), its tooltip and spoken form whole" % [label, status.text, ", short" if short else ""])
+	var font: Font = status.get_theme_font(&"font")
+	var px: int = status.get_theme_font_size(&"font_size")
+	var count: int = status.get_line_count()
+	var whole: bool = bool(fit.get(&"taken", false)) and count <= status.get_visible_line_count()
+	if short and whole:
+		short_cases.append(label)
+	if not whole:
+		var bare: String = I18n.t_data((board.get("level") as LevelData).cue)
+		print("  %s: cut, %d line(s) of %d, cell %.0f, fit %s; the cue alone takes %d line(s) beside the timer" % [label,
+			status.get_visible_line_count(), count, (board.call("get_cell_rect", Vector2i.ZERO) as Rect2).size.x, str(fit),
+			int(hud.call("_status_text_lines", bare, float(fit.get(&"beside_w", 0.0))))])
+	if listed:
+		_check(not whole and status.tooltip_text == cue and not status.accessibility_name.is_empty(),
+			"%s: as CUE_CUT says, the board at its floor keeps the normal lines (%d of %d), the tooltip the whole cue (%s)" % [label, status.get_visible_line_count(), count, str(fit)])
+		# The reason holds: even with the board's margins at 0 the lines the
+		# cue needs would take the cell under its floor.
+		_check(float(fit.get(&"tried_cell", 0.0)) < float(fit.get(&"floor", 0.0)) - 0.001,
+			"%s: CUE_CUT's reason holds, margins at 0 leave %.0f px under the %.0f px floor" % [label, float(fit.get(&"tried_cell", 0.0)), float(fit.get(&"floor", 0.0))])
+	else:
+		_check(whole and count == int(fit.get(&"lines", -1)),
+			"%s: the whole cue shows, %d of %d line(s), no '...' (%s)" % [label, status.get_visible_line_count(), count, str(fit)])
+		_check(status.size.y >= font.get_height(px) * float(count) - 0.5,
+			"%s: the status line is %.0f px tall for %d line(s)" % [label, status.size.y, count])
+	var page: ScrollContainer = board.find_child("PageScroll", true, false) as ScrollContainer
+	var panel: Control = hud.get_node_or_null("ControlPanel") as Control
+	_check(panel != null and panel.get_global_rect().grow(0.5).encloses(status.get_global_rect()),
+		"%s: the status line %s lies in the panel" % [label, str(status.get_global_rect())])
+	# The timer beside the cue (its narrower slot, PulseTimer cue_slot):
+	# its line is drawn whole, at 12 px or more, in its own rect, also held.
+	var timer: Control = hud.get("pulse_timer") as Control
+	_check(timer != null and bool(timer.get("cue_slot")),
+		"%s: the timer has the cue's narrower slot while the cue is shown" % label)
+	if timer != null:
+		var pacer: Node = board.find_child("WavePacer", true, false)
+		for held: bool in [false, true]:
+			if pacer != null:
+				pacer.set("hold_for_test", held)
+				pacer.call("step", 0.02)
+			timer.set("record_draws", true)
+			timer.queue_redraw()
+			await _frames(1)
+			var drawn: Array = (timer.get("draw_log") as Array).filter(func(entry: Dictionary) -> bool: return entry.get("kind", "") == "text")
+			var inside: bool = not drawn.is_empty()
+			for entry: Dictionary in drawn:
+				var pos: Vector2 = entry["pos"]
+				inside = inside and int(entry["px"]) >= UiStyle.MIN_TEXT_PX and pos.x >= -0.5 and pos.x + float(entry["width"]) <= timer.size.x + 0.5
+			_check(inside, "%s: the timer line is whole in %.0f px%s (%s)" % [label, timer.size.x, " (held)" if held else "", str(drawn)])
+			timer.set("record_draws", false)
+		if pacer != null:
+			pacer.set("hold_for_test", false)
+			pacer.call("step", 0.02)
+	var strip_cut: bool = bool(hud.get("_strip_cut"))
+	if scale <= 1.0 + 0.001:
+		if frame.x > UiStyle.PORTRAIT_MAX_WIDTH + 0.5:
+			_check_tablet(board, label, n, frame, rtl)
+		else:
+			_check_portrait(board, label, n, frame, rtl)
+	else:
+		var reach: Rect2 = Rect2(board.get_global_rect().position, frame)
+		if page != null:
+			var content: Control = page.get_child(0) as Control
+			reach = Rect2(content.global_position, content.size)
+		for node_name: String in ["PulseButton", "OperatorTray", "RewindButton", "SettingsButton", "TutorialButton", "Status"]:
+			var part: Control = hud.find_child(node_name, true, false) as Control
+			var nested: ScrollContainer = _scroll_between(part, board) if part != null else null
+			_check(part != null and part.is_visible_in_tree() and reach.grow(0.5).encloses(part.get_global_rect()) and (nested == null or nested == page),
+				"%s: %s is reachable %s, in no scroll of its own" % [label, node_name, str(part.get_global_rect()) if part != null else "-"])
+		var first: Rect2 = board.call("get_cell_rect", Vector2i.ZERO)
+		_check(first.size.x >= UiStyle.PORTRAIT_MIN_CELL - 0.5, "%s: %.0f px cells (at least 24)" % [label, first.size.x])
+	# The first action ends the cue; the status line follows the normal rule.
+	var op_type: int = int((board.get("level") as LevelData).operators_available.keys()[0])
+	hud.emit_signal(&"operator_chosen", op_type)
+	await _frames(3)
+	var after: Dictionary = _status_shape(board, hud, status)
+	_check(not bool(board.call("is_cue_shown")) and not bool(hud.call("status_cue_shown")) and int(after[&"max"]) <= 2
+		and status.text_overrun_behavior == TextServer.OVERRUN_TRIM_ELLIPSIS and timer != null and not bool(timer.get("cue_slot")),
+		"%s: after the first action the cue is gone, the status at most two lines, the timer in its usual slot (%s)" % [label, str(after)])
+	if scale <= 1.0 + 0.001:
+		_check(bool(hud.get("_strip_cut")) == strip_cut, "%s: the cue costs the strip nothing (cut %s / %s)" % [label, str(strip_cut), str(hud.get("_strip_cut"))])
+	board.call("restart_level")
+	await _frames(3)
+	_check(not bool(board.call("is_cue_shown")), "%s: a restart shows no cue" % label)
+	hud = _any_hud(board)
+	status = hud.find_child("Status", true, false) as Label
+	hud.emit_signal(&"operator_chosen", op_type)
+	await _frames(3)
+	var fresh: Dictionary = _status_shape(board, hud, status)
+	_check(after == fresh, "%s: after the first action the layout is the one without a cue (%s / %s)" % [label, str(after), str(fresh)])
+	_check_no_errors(label)
+	await _free_portrait_board(board)
+	return whole
+
+
+## The status line's lines and height and the board's cell, for comparing.
+func _status_shape(board: Control, hud: Control, status: Label) -> Dictionary:
+	return {
+		&"max": status.max_lines_visible,
+		&"height": roundi(status.size.y),
+		&"cell": roundi((board.call("get_cell_rect", Vector2i.ZERO) as Rect2).size.x),
+		&"stacked": bool((hud.find_child("StatusRow", true, false) as BoxContainer).vertical) if hud.find_child("StatusRow", true, false) is BoxContainer else false,
+	}
 
 
 ## One strip's rules; returns whether the whole strip shows.

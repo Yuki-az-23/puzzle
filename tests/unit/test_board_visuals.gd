@@ -779,7 +779,8 @@ func test_cell_glass_tokens() -> void:
 ## box lie inside the inner ring's clear circle, the count is never under
 ## 8 px and keeps its normal size on a roomy cell, and each mark lies
 ## outside what the Observer holds, inside the window the rings and the
-## fill arc leave round the bottom, and on its cell.
+## fill arc leave round the bottom, and on its cell with its bezel; the
+## beads sit in the glass's bottom edge and never overlap each other.
 func test_observer_rings_clear_the_text_icons_and_marks() -> void:
 	for hc: bool in [false, true]:
 		for extent: float in [28.0, 44.0, 48.0, 64.0, 96.0, 140.0]:
@@ -798,9 +799,22 @@ func test_observer_rings_clear_the_text_icons_and_marks() -> void:
 						for at: Vector2 in layout[&"marks"] as Array[Vector2]:
 							var outer: float = radius + GridCell.MARK_RIM_PX
 							assert_true(at.length() - outer >= reach - 0.01, "%s: a mark clears the count and icons" % what)
-							assert_true(at.length() + outer <= extent * 0.5, "%s: a mark stays on its cell" % what)
+							var bezel: float = outer + (layout[&"bezel_width"] as float) * 0.5
+							assert_true(at.length() + bezel <= extent * 0.5, "%s: a mark and its bezel stay on its cell" % what)
+							assert_eq(layout[&"bezel_width"], 2.0 if hc else 1.0, "%s: the bezel is as wide as the glass outline" % what)
 							var off: float = absf(wrapf(at.angle() - PI * 0.5, -PI, PI))
 							assert_true(off + outer / at.length() <= gap + 0.0001, "%s: a mark lies in the rings' window" % what)
+						# The beads sit in the glass's bottom edge: the outline
+						# runs into each bezel (so the bezel carries it round).
+						var marks_at: Array[Vector2] = layout[&"marks"] as Array[Vector2]
+						if not marks_at.is_empty():
+							var glass_edge: float = extent * (0.5 - GridCell.GLASS_INSET)
+							var middle: Vector2 = marks_at[marks_at.size() / 2]
+							assert_true(middle.y + radius + GridCell.MARK_RIM_PX > glass_edge, "%s: the middle bead's bezel crosses the glass edge" % what)
+						for k: int in range(1, marks_at.size()):
+							var apart: float = marks_at[k].distance_to(marks_at[k - 1])
+							var needed: float = 2.0 * (radius + GridCell.MARK_RIM_PX) + (layout[&"bezel_width"] as float)
+							assert_true(apart >= needed - 0.01, "%s: neighbouring beads and their bezels stay apart (%.1f apart, %.1f needed)" % [what, apart, needed])
 		var roomy: Dictionary = GridCell.observer_layout(96.0, 1, 0, "0/15", "", hc)
 		assert_eq(roomy[&"count_size"], ThemePalette.fitted_font_size(96.0, 0.22, 0.28), "a roomy cell keeps the count's size (hc=%s)" % hc)
 	# The window: every ring piece stays out of it, the rest is drawn.

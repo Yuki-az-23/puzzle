@@ -79,11 +79,9 @@ inline event handler (`scripts/inline-script-hash.mjs`). Two more refusals
 come with action recording (spec 15.28): the game's age question and the
 landing page's Privacy text about it only together (a build with one and not
 the other stops), and no `[[DATA HOLDER ...]]` or `[[DATA LOCATION ...]]`
-placeholder left on the landing page. `docs/landing/index.html` still says
-"Write to [[DATA HOLDER: contact address]].", so every build, also with
-`SKIP_GAME=1`, exits 1 until the owner names that mailbox; then
-`test/landing.test.ts` ("the only placeholder left is the contact address")
-changes to expect none. Set `GODOT=/path/to/Godot` if Godot is not in
+placeholder left on the landing page. All of them are filled in (the contact
+address since 2026-11-24), and `test/landing.test.ts` ("privacy: no
+placeholder is left") keeps it so. Set `GODOT=/path/to/Godot` if Godot is not in
 `/Applications`. Use `SKIP_GAME=1 npm run build` to rebuild only the pages.
 `dist/` is git-ignored.
 
@@ -105,7 +103,7 @@ npx wrangler dev --local --var RAILWAY_URL:http://127.0.0.1:8787 --var EDGE_SECR
    npx wrangler whoami
    ```
 
-3. Build the site (it refuses while a `[[DATA ...]]` placeholder is on the
+3. Build the site (it would refuse a `[[DATA ...]]` placeholder on the
    landing page, see "Build and test"):
 
    ```sh

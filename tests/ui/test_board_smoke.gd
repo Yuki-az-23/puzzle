@@ -283,6 +283,7 @@ func _run() -> void:
 	_events.connect("navigate", func(screen: StringName, params: Dictionary) -> void:
 		_navigations.append({"screen": screen, "params": params}))
 
+	_saves.call("reset_tutorials")
 	var played: int = 0
 	var count: int = _levels.call("get_level_count")
 	for n: int in range(1, count + 1):
@@ -322,6 +323,9 @@ func _run() -> void:
 	await _test_missing_level()
 	await _test_failed_outcomes()
 	await _test_lost_particle_is_not_red()
+	await _test_cap_loss_is_shown()
+	await _test_start_policy()
+	await _test_tutorial_pill()
 	await _test_tutorials()
 	if _detail > 0:
 		await _test_inside_main()
@@ -683,8 +687,13 @@ func _play_level(n: int) -> void:
 	_check(board.get_node_or_null("HUD") != null and board.get_node_or_null("ParticleLayer") != null and board.get_node_or_null("OperatorLayer") != null, "level %d: HUD, ParticleLayer and OperatorLayer exist" % n)
 	if n == 1:
 		_check_synth_look(board)
-	var has_intro: bool = not session.level.intro.strip_edges().is_empty()
-	_check(board.call("is_dialog_open") == has_intro, "level %d: intro panel shown when the level has an intro" % n)
+	# Spec 15.30: the per-level loop runs on fresh tutorial facts (no fails,
+	# nothing seen), so only levels 1 and 2 open their tutorial; from level 3
+	# a level with a cue shows it, every other level opens on the board.
+	_check(board.call("is_tutorial_open") == (n <= 2), "level %d: the tutorial is %s at the first start" % [n, "open" if n <= 2 else "closed"])
+	if n >= 3:
+		_check(not board.call("is_dialog_open"), "level %d: no panel at the start" % n)
+		_check(board.call("is_cue_shown") == session.level.has_cue(), "level %d: the cue is %s" % [n, "shown" if session.level.has_cue() else "not shown"])
 	var gauge: Control = board.get_node("HUD").get("entropy_gauge")
 	_check(gauge.visible == session.entropy_enabled, "level %d: entropy gauge %s" % [n, "shown" if session.entropy_enabled else "hidden"])
 	var unnamed: Array[Vector2i] = _cells_without_description(board)
@@ -1296,7 +1305,33 @@ func _test_debug_api() -> void:
 	board.call("set_show_paths", false)
 	await _frames(2)
 	board.call("set_wireframe", false)
+	_check((board.call("stream_badges_now") as Array).is_empty(), "no stream badges while the paths are off")
 	board.call("set_show_paths", true)
+	# THE STREAM: every Emitter that fires this wave on a free row or column
+	# has its count on its stream, and a silent one shows 0.
+	var badge_counts: Dictionary = {}
+	for badge: Dictionary in board.call("stream_badges_now"):
+		badge_counts[Vector2i(((badge["at"] as Vector2) - Vector2(0.5, 0.5)).round())] = badge["count"]
+	var cells_now: Dictionary = board.get("_cells")
+	for candidate: LevelData.SourceDef in session.grid.sources:
+		var emits_now: int = candidate.count_for_turn(0)
+		var shown: int = (cells_now[candidate.pos] as Control).get("source_next_count")
+		_check(shown == emits_now, "Emitter %d shows x%d (%d)" % [candidate.index + 1, emits_now, shown])
+		var free: bool = true
+		for step: int in [1, 2]:
+			var ahead: Vector2i = candidate.pos + candidate.dir * step
+			if not session.grid.in_bounds(ahead) or session.grid.cell_kind(ahead) != GameTypes.CellKind.EMPTY:
+				free = false
+		if free:
+			# The badge sits on the edge between the first and second cell:
+			# rounding its place gives one of the two.
+			var first: Vector2i = candidate.pos + candidate.dir
+			var second: Vector2i = candidate.pos + candidate.dir * 2
+			if emits_now > 0:
+				var found: int = badge_counts.get(first, badge_counts.get(second, 0))
+				_check(found == emits_now, "Emitter %d's stream carries x%d (%d)" % [candidate.index + 1, emits_now, found])
+			else:
+				_check(not badge_counts.has(first) and not badge_counts.has(second), "silent Emitter %d has no stream badge" % (candidate.index + 1))
 
 	# A source that emits on the first turn.
 	var source: LevelData.SourceDef = null
@@ -1885,7 +1920,8 @@ func _test_waiting_marks() -> void:
 		_check(row.accessibility_description.contains("has waited"), "the row says how long it waited (%s)" % row.accessibility_description)
 		var wave_lines: String = " | ".join(_announced.slice(said))
 		_check(wave_lines.contains("%s waits for you" % Names.observer_tag(index)), "the wave's announcement has the wave-end line (%s)" % wave_lines)
-		_check(wave_lines.contains("Waiting: -"), "and the care line")
+		_check(wave_lines.contains("Waiting cost %d points." % GameTypes.CARE_POINTS), "and the care line, spoken as a sentence (%s)" % wave_lines)
+		_check(not wave_lines.contains("Waiting: -"), "not the written form")
 		for word: String in ["hungry", "starving", "neglected", "ignored", "abandoned", "should", "failed", "punished", "debt"]:
 			_check(not wave_lines.to_lower().contains(word), "no \"%s\" in the wave's words" % word)
 		# The ring on the real cell: a rise in need eases it down.
@@ -3045,7 +3081,7 @@ func _test_overlord_ending_is_not_red(board: Control, n: int) -> void:
 
 
 ## Dark Stage (Task 7): a lost particle's cross is grey (stage.muted), not
-## red, and its cell is refused() softly. On the first level whose first
+## red; its cell is refused() (the red edge, spec 15.31). On the first level whose first
 ## wave, with nothing placed, loses a particle.
 func _test_lost_particle_is_not_red() -> void:
 	print("")
@@ -3086,6 +3122,75 @@ func _test_lost_particle_is_not_red() -> void:
 	board.call("skip_replay")
 	await _free_board(board)
 	_check_no_errors("with a lost particle")
+
+
+## CAP LOSS (spec 15.5): level 5's third wave sends 6 and 8 red density to
+## [3, 3] at the same moment. A Kin there merges 14 into 9: the preview
+## names the 5 destroyed before the pulse, the replay, the banner and the
+## announcement name it after, and the wave is not a perfect wave.
+func _test_cap_loss_is_shown() -> void:
+	print("")
+	print("--- density over 9: shown before and after the pulse ---")
+	if not _levels.call("has_level", 5):
+		print("  skip  no level 5")
+		return
+	for reduced: bool in [false, true]:
+		_set_setting("reduced_motion", &"reduced_motion", reduced)
+		var mode: String = "reduced motion" if reduced else "full motion"
+		var board: Control = _make_board({"level_number": 5})
+		await _frames(3)
+		board.call("close_dialog")
+		board.call("set_cascade_speed", 1.0)
+		var session: GameSession = _session_of(board)
+		for _wave: int in 2:
+			board.call("start_pulse")
+			board.call("skip_replay", false)
+			await _frames(3)
+		_check(session.turn_index == 2 and not session.is_finished, "%s: the third wave is planned (turn %d)" % [mode, session.turn_index])
+		var empty: Dictionary = board.call("cap_marks")
+		_check(empty.is_empty(), "%s: no Kin, no cap mark (%s)" % [mode, str(empty)])
+		var at: Vector2i = Vector2i(3, 3)
+		_check(board.call("place_operator_at", at, GameTypes.OpType.ADDER, GameTypes.DIR_DOWN), "%s: a Kin goes where the two stacks meet" % mode)
+		await _frames(2)
+		var marks: Dictionary = board.call("cap_marks")
+		_check(marks.size() == 1 and int(marks.get(at, 0)) == 5, "%s: the preview marks 5 destroyed density on the Kin (%s)" % [mode, str(marks)])
+		var described: String = (_grid_cell(board, at) as Control).accessibility_description
+		_check(described.contains("This pulse would destroy 5 density here: a particle holds at most 9."), "%s: the Kin's description says so (%s)" % [mode, described])
+		_announced.clear()
+		board.call("start_pulse")
+		var layer: Node = board.get_node("ParticleLayer")
+		var word: Dictionary = {}
+		var deadline: int = Time.get_ticks_msec() + 20000
+		while board.call("is_replaying") and word.is_empty() and Time.get_ticks_msec() < deadline:
+			await process_frame
+			var texts: Array[Dictionary] = layer.call("effects_of", ParticleSpawner.EFFECT_TEXT)
+			for effect: Dictionary in texts:
+				if str(effect.get("text", "")) == "max 9: -5":
+					word = effect
+		_check(not word.is_empty(), "%s: the replay writes 'max 9: -5' over the Kin" % mode)
+		if not word.is_empty():
+			var warn: Color = UiStyle.color(&"status.warn")
+			var color: Color = word["color"]
+			_check(is_equal_approx(color.r, warn.r) and is_equal_approx(color.g, warn.g) and is_equal_approx(color.b, warn.b),
+				"%s: in the warn colour, not red (%s)" % [mode, color])
+		var cap_cells: Dictionary = board.get("_cells")
+		var cap_cell: Node = cap_cells.get(Vector2i(3, 3))
+		_check(cap_cell != null, "%s: the Kin's cell exists" % mode)
+		if cap_cell != null:
+			_check(float(cap_cell.call("refused_level")) == 0.0, "%s: no red refused edge on the Kin's cell" % mode)
+		board.call("skip_replay", false)
+		await _frames(3)
+		var result: TurnResult = session.last_result
+		_check(result != null and result.capped_density == 5 and not result.perfect,
+			"%s: 5 density destroyed, not a perfect wave" % mode)
+		var banner: String = (board.get("_banner_label") as Label).text
+		_check(banner.contains("max 9: -5") and not banner.contains("PERFECT WAVE"), "%s: the banner names the loss (%s)" % [mode, banner])
+		var said: String = " ".join(_announced)
+		_check(said.contains("A particle holds at most 9 density, so 5 density is destroyed.") and not said.contains("Perfect wave."),
+			"%s: the announcement names the loss (%s)" % [mode, said])
+		await _free_board(board)
+	_set_setting("reduced_motion", &"reduced_motion", false)
+	_check_no_errors("with a cap loss")
 
 
 ## Overload and stasis, forced with the debug chaos override on the first
@@ -3147,6 +3252,269 @@ func _test_failed_outcomes() -> void:
 # Part 3: the animated tutorial
 # ----------------------------------------------------------------------------
 
+func _status_label_of(board: Control) -> Label:
+	return board.get_node("HUD").find_child("Status", true, false) as Label
+
+
+## One finished try at level `n` that is not won: chaos forced to Overlord
+## on a level with the gauge, else empty pulses until the level ends.
+func _lose_once(n: int) -> void:
+	var board: Control = _make_board({"level_number": n})
+	await _frames(3)
+	var session: GameSession = _session_of(board)
+	board.call("close_dialog")
+	if session.entropy_enabled:
+		session.debug_set_chaos(100.0)
+		board.call("refresh_from_session")
+	var guard: int = 0
+	while not session.is_finished and guard < 40:
+		guard += 1
+		board.call("start_pulse")
+		board.call("skip_replay")
+	_check(session.is_finished and session.outcome != GameTypes.OUTCOME_WIN, "level %d: a try that is not won (%s)" % [n, session.outcome])
+	await _free_board(board)
+
+
+## Spec 15.30: what a fresh start shows (TutorialPolicy), the cue, the fail
+## count, the after-fails opening, the Tutorial key and the action log.
+func _test_start_policy() -> void:
+	print("")
+	print("--- tutorials closed by default (spec 15.30) ---")
+	_saves.call("reset_tutorials")
+	# 1. Level 1: the first visit opens it, restart and the next visit do not.
+	var board: Control = _make_board({"level_number": 1})
+	await _frames(3)
+	_check(board.call("is_tutorial_open"), "level 1: the first visit opens the tutorial")
+	_check(_saves.call("tutorial_seen", 1), "level 1: the tutorial is saved as seen")
+	var log: ActionLog = board.call("get_action_log")
+	_check(log != null and not log.has_player_action(), "level 1: the game's own opening is no player action")
+	_check(board.call("restart_level"), "level 1: restart_level()")
+	await _frames(2)
+	_check(not board.call("is_dialog_open"), "level 1: no tutorial after a restart")
+	await _free_board(board)
+	board = _make_board({"level_number": 1})
+	await _frames(3)
+	_check(not board.call("is_dialog_open"), "level 1: no tutorial on the second visit")
+	await _free_board(board)
+	# 2. Level 2 the same.
+	board = _make_board({"level_number": 2})
+	await _frames(3)
+	_check(board.call("is_tutorial_open"), "level 2: the first visit opens the tutorial")
+	await _free_board(board)
+	board = _make_board({"level_number": 2})
+	await _frames(3)
+	_check(not board.call("is_dialog_open"), "level 2: no tutorial on the second visit")
+	await _free_board(board)
+	# 3. Level 3 opens on the board.
+	board = _make_board({"level_number": 3})
+	await _frames(3)
+	var status: Label = _status_label_of(board)
+	_check(not board.call("is_dialog_open") and _grid_has_focus(board), "level 3: opens on the board with the grid focused")
+	_check(not board.call("is_cue_shown") and status.text == board.call("_plan_status"), "level 3: no cue, the plan status ('%s')" % status.text)
+	await _free_board(board)
+	# 4. Level 7: the cue, until the first board action.
+	board = _make_board({"level_number": 7})
+	await _frames(3)
+	status = _status_label_of(board)
+	var session: GameSession = _session_of(board)
+	_check(not board.call("is_dialog_open") and board.call("is_cue_shown"), "level 7: the cue shows, no panel")
+	_check(status.text.contains("New: the gauge") and status.text.contains("Press T for the tutorial."), "level 7: the cue names the key ('%s')" % status.text)
+	_check(status.accessibility_name == board.call("cue_text", false), "level 7: the spoken cue ('%s')" % status.accessibility_name)
+	var cue_line: String = status.text
+	var cell: Vector2i = _free_cells(session, 1)[0]
+	_check(board.call("place_operator_at", cell, _stocked_type(session)), "level 7: an operator is placed")
+	_check(not board.call("is_cue_shown") and status.text != cue_line, "level 7: the first action ends the cue ('%s')" % status.text)
+	await _free_board(board)
+	board = _make_board({"level_number": 7})
+	await _frames(3)
+	status = _status_label_of(board)
+	board.call("show_hint")
+	_check(not board.call("is_cue_shown") and status.text != cue_line, "level 7: a hint ends the cue too")
+	await _free_board(board)
+	# 9. A resume taken while the cue shows writes it again.
+	board = _make_board({"level_number": 7})
+	await _frames(3)
+	var resume: Dictionary = board.call("get_resume_state")
+	_check(resume.get("cue") == true, "level 7: the resume state carries the cue")
+	await _free_board(board)
+	board = _make_board({"level_number": 7, "resume": resume})
+	await _frames(3)
+	_check(board.call("is_cue_shown") and _status_label_of(board).text == cue_line, "level 7: a resumed board shows the cue again")
+	await _free_board(board)
+	# 5. Two tries that are not won open the tutorial on the next try, once.
+	var fails_before: int = _saves.call("get_fails", 8)
+	_check(fails_before == 0, "level 8: no fail yet (%d)" % fails_before)
+	await _lose_once(8)
+	board = _make_board({"level_number": 8})
+	await _frames(3)
+	_check(not board.call("is_dialog_open"), "level 8: one try that was not won opens nothing")
+	await _free_board(board)
+	await _lose_once(8)
+	_check(_saves.call("get_fails", 8) == 2, "level 8: two fails are saved (%d)" % _saves.call("get_fails", 8))
+	var spoken: PackedStringArray = PackedStringArray()
+	var listener: Callable = func(text: String) -> void: spoken.append(text)
+	_events.connect("announce", listener)
+	board = _make_board({"level_number": 8})
+	await _frames(3)
+	_events.disconnect("announce", listener)
+	_check(board.call("is_tutorial_open"), "level 8: the next try opens the tutorial")
+	_check(_status_label_of(board).text == "Here is how this level works.", "level 8: the gentle line is on the status line ('%s')" % _status_label_of(board).text)
+	_check("Here is how this level works." in spoken, "level 8: and it is announced")
+	_check(_saves.call("tutorial_popped", 8), "level 8: the opening is saved")
+	log = board.call("get_action_log")
+	_check(not log.has_player_action(), "level 8: the after-fails opening is no player action")
+	board.call("close_dialog")
+	await _free_board(board)
+	await _lose_once(8)
+	board = _make_board({"level_number": 8})
+	await _frames(3)
+	_check(not board.call("is_dialog_open"), "level 8: once per level: the next try opens nothing")
+	await _free_board(board)
+	# 6. A win adds no fail; leaving for the menu adds no fail.
+	var fails_3: int = _saves.call("get_fails", 3)
+	board = _make_board({"level_number": 3})
+	await _frames(3)
+	session = _session_of(board)
+	var guard: int = 0
+	while not session.is_finished and guard < 40:
+		guard += 1
+		board.call("play_solution_step")
+		board.call("start_pulse")
+		board.call("skip_replay")
+	_check(session.outcome == GameTypes.OUTCOME_WIN and _saves.call("get_fails", 3) == fails_3, "level 3: a win adds no fail")
+	await _free_board(board)
+	_navigations.clear()
+	board = _make_board({"level_number": 4})
+	await _frames(3)
+	session = _session_of(board)
+	board.call("place_operator_at", _free_cells(session, 1)[0], _stocked_type(session))
+	# The HUD's Menu button (Escape would first deselect the operator).
+	board.call("_on_menu_pressed")
+	await _frames(1)
+	_check(_navigations_to(&"level_select") == 1 and _saves.call("get_fails", 4) == 0, "level 4: leaving for the menu adds no fail")
+	await _free_board(board)
+	# 7 and 8. The Tutorial key.
+	board = _make_board({"level_number": 9})
+	await _frames(3)
+	_check(not board.call("is_dialog_open"), "level 9: opens on the board")
+	_key(KEY_T)
+	await _frames(1)
+	_check(board.call("is_tutorial_open"), "level 9: T opens the tutorial")
+	log = board.call("get_action_log")
+	_check(log.has_player_action(), "level 9: opening it with T is a player action")
+	board.call("close_dialog")
+	board.call("show_hint")
+	_check(board.call("is_hint_visible"), "level 9: the hint chip shows")
+	_key(KEY_T)
+	await _frames(1)
+	_check(board.call("is_tutorial_open") and not board.call("is_hint_visible"), "level 9: T hides the hint and opens the tutorial")
+	board.call("close_dialog")
+	session = _session_of(board)
+	board.call("play_solution_step")
+	board.call("start_pulse")
+	_check(board.call("is_replaying"), "level 9: a wave is replayed")
+	var heard: int = _announcements
+	_key(KEY_T)
+	_check(not board.call("is_tutorial_open") and _status_label_of(board).text == "The tutorial opens while you plan a wave.", "level 9: T during a replay opens nothing and says why ('%s')" % _status_label_of(board).text)
+	_check(_announcements > heard and _last_announcement == "The tutorial opens while you plan a wave.", "level 9: screen readers hear the refusal too ('%s')" % _last_announcement)
+	board.call("skip_replay")
+	await _frames(1)
+	# Through to the end banner: T keeps the outcome on the status line and
+	# only tells screen readers when the tutorial can be opened.
+	guard = 0
+	while not session.is_finished and guard < 40:
+		guard += 1
+		board.call("play_solution_step")
+		board.call("start_pulse")
+		board.call("skip_replay")
+	await _frames(1)
+	_check(session.is_finished and board.get("_ending"), "level 9: the level ends with its banner")
+	var outcome_line: String = _status_label_of(board).text
+	heard = _announcements
+	_key(KEY_T)
+	await _frames(1)
+	_check(not board.call("is_tutorial_open") and _status_label_of(board).text == outcome_line and outcome_line != "The tutorial opens while you plan a wave.",
+		"level 9: T during the end banner keeps the outcome line ('%s')" % _status_label_of(board).text)
+	_check(_announcements > heard and _last_announcement == "You can open the tutorial on your next try.", "level 9: and screen readers hear when it can open ('%s')" % _last_announcement)
+	_check_no_errors("in the tutorial start policy")
+	await _free_board(board)
+
+
+## The HUD's Tutorial pill (spec 15.30): next to Hint, it opens the
+## tutorial while planning and is disabled during a replay; on level 19 it
+## reaches the Waiting Observers step (5 of 6, the waiting_trail demo).
+func _test_tutorial_pill() -> void:
+	print("")
+	print("--- the Tutorial pill (spec 15.30) ---")
+	var board: Control = _make_board({"level_number": 9})
+	await _frames(3)
+	var hud: Control = board.get_node("HUD")
+	var pill: Button = hud.get("tutorial_button") as Button
+	var hint: Button = hud.get("hint_button") as Button
+	_check(pill != null and pill.name == "TutorialButton" and pill.is_visible_in_tree() and pill.text == "Tutorial",
+		"level 9: the HUD shows the Tutorial pill")
+	if pill == null:
+		await _free_board(board)
+		return
+	_check((pill.get_parent() == hint.get_parent() and pill.get_index() == hint.get_index() + 1) or pill.get_parent().name == "EditRow",
+		"level 9: the pill sits right after Hint, or in the edit row (%s)" % pill.get_parent().name)
+	_check(not pill.disabled and pill.accessibility_description.contains("Shortcut: T."),
+		"level 9: the pill is enabled while planning and names its key ('%s')" % pill.accessibility_description)
+	_check(not board.call("is_dialog_open"), "level 9: no tutorial before the press")
+	pill.emit_signal(&"pressed")
+	await _frames(1)
+	_check(board.call("is_tutorial_open"), "level 9: the pill opens the tutorial")
+	var log: ActionLog = board.call("get_action_log")
+	_check(log.has_player_action(), "level 9: opening it with the pill is a player action")
+	board.call("close_dialog")
+	await _frames(1)
+	board.call("play_solution_step")
+	board.call("start_pulse")
+	_check(board.call("is_replaying") and pill.disabled, "level 9: the pill is disabled during the replay")
+	# A real click on the disabled pill (touch has no tooltip): the board says why.
+	_click(pill.get_global_rect().get_center())
+	await _frames(1)
+	_check(not board.call("is_tutorial_open"), "level 9: a click during the replay opens nothing")
+	_check(_status_label_of(board).text == "The tutorial opens while you plan a wave.",
+		"level 9: a click on the disabled pill says why ('%s')" % _status_label_of(board).text)
+	board.call("skip_replay")
+	await _frames(1)
+	_check(not pill.disabled, "level 9: the pill is enabled again while the next wave is planned")
+	await _free_board(board)
+	# Level 19: the Waiting Observers step stays reachable.
+	board = _make_board({"level_number": 19})
+	await _frames(3)
+	hud = board.get_node("HUD")
+	pill = hud.get("tutorial_button") as Button
+	pill.emit_signal(&"pressed")
+	await _frames(1)
+	var player: Control = _tutorial_of(board)
+	_check(board.call("is_tutorial_open") and int(player.call("step_count")) == 6, "level 19: the pill opens the six-step tutorial")
+	for i: int in 4:
+		player.call("next")
+	await _frames(1)
+	var level: LevelData = board.get("level") as LevelData
+	var step: TutorialData.Step = level.tutorial.steps[4]
+	_check(int(player.call("step_index")) == 4 and step.demo != null and (step.demo.level as LevelData).has_waiting(),
+		"level 19: step 5 of 6 is the Waiting Observers demo")
+	board.call("close_dialog")
+	await _free_board(board)
+	# A level with an intro and no steps: the pill is there and opens the intro.
+	board = _make_board({"level_number": 9})
+	await _frames(3)
+	level = board.get("level") as LevelData
+	level.tutorial.steps.clear()
+	_check(bool(board.call("has_tutorial_content")), "intro only: the level still has tutorial content")
+	board.call("request_tutorial")
+	await _frames(1)
+	_check(board.call("is_dialog_open") and not board.call("is_tutorial_open"),
+		"intro only: the request opens the intro panel")
+	_check(_status_label_of(board).text != "This level has no tutorial.", "intro only: no 'no tutorial' refusal")
+	board.call("close_dialog")
+	_check_no_errors("with the Tutorial pill")
+	await _free_board(board)
+
+
 func _test_tutorials() -> void:
 	var first: int = 0
 	var with_gauge: int = 0
@@ -3181,6 +3549,15 @@ func _has_gauge_demo(level: LevelData) -> bool:
 	return false
 
 
+## Spec 15.30: tutorials are closed by default. Opens the board's tutorial
+## with a real press of its key (T by default) when it is not open yet.
+func _open_tutorial_by_key(board: Control) -> void:
+	if board.call("is_tutorial_open"):
+		return
+	_key(KEY_T)
+	await _frames(1)
+
+
 func _tutorial_of(board: Control) -> Control:
 	return board.call("get_tutorial") as Control
 
@@ -3208,7 +3585,9 @@ func _walk_tutorial(n: int, reduced: bool) -> void:
 	var session: GameSession = _session_of(board)
 	var player: Control = _tutorial_of(board)
 	var steps: int = session.level.tutorial.steps.size()
-	_check(board.call("is_tutorial_open") and board.call("is_dialog_open"), "level %d: the tutorial opens instead of the intro panel" % n)
+	# Spec 15.30: closed by default; the Tutorial key opens it.
+	await _open_tutorial_by_key(board)
+	_check(board.call("is_tutorial_open") and board.call("is_dialog_open"), "level %d: the Tutorial key opens it" % n)
 	var state: Dictionary = player.call("state")
 	_check(state["open"] and state["steps"] == steps and state["step"] == 0, "level %d: on step 1 of %d" % [n, steps])
 	var problems: PackedStringArray = PackedStringArray()
@@ -3279,6 +3658,7 @@ func _test_tutorial_controls(n: int) -> void:
 	_navigations.clear()
 	var board: Control = _make_board({"level_number": n})
 	await _frames(3)
+	await _open_tutorial_by_key(board)
 	var player: Control = _tutorial_of(board)
 	var steps: int = player.call("step_count")
 	var deadline: int = Time.get_ticks_msec() + 30000
@@ -3446,6 +3826,7 @@ func _test_tutorial_reopen(n: int) -> void:
 	print("--- level %d: tutorial reopened, not shown on restart or resume ---" % n)
 	var board: Control = _make_board({"level_number": n})
 	await _frames(3)
+	await _open_tutorial_by_key(board)
 	var player: Control = _tutorial_of(board)
 	var steps: int = player.call("step_count")
 	player.call("skip")
@@ -3497,6 +3878,7 @@ func _test_tutorial_large_text(n: int) -> void:
 	_set_setting("color_blind_mode", &"color_blind_mode", &"deuteranopia")
 	var board: Control = _make_board({"level_number": n})
 	await _frames(3)
+	await _open_tutorial_by_key(board)
 	var player: Control = _tutorial_of(board)
 	var steps: int = player.call("step_count")
 	var screen: Rect2 = board.get_global_rect()
@@ -3667,6 +4049,7 @@ func _log_size(board: Control) -> int:
 func _test_action_log() -> void:
 	print("")
 	print("--- level %d: action log (spec 15.28) ---" % _detail)
+	_saves.call("reset_tutorials")
 	var board: Control = _make_board({"level_number": _detail})
 	await _frames(3)
 	var session: GameSession = _session_of(board)
@@ -3679,8 +4062,13 @@ func _test_action_log() -> void:
 	var level: LevelData = board.get("level")
 	var at: int = 0
 
-	# A fresh load, and the tutorial.
-	if level.tutorial.has_steps() and level.tutorial.steps.size() >= 3:
+	# A fresh load, and the tutorial. Spec 15.30: it opens by itself only on
+	# a first visit of level 1 or 2, so this board's level was made unseen
+	# above (reset_tutorials()); there it must have opened.
+	var auto_opens: bool = _detail <= 2 and level.tutorial.has_steps()
+	if auto_opens:
+		_check(board.call("is_tutorial_open"), "level %d (unseen): the fresh load opened the tutorial" % _detail)
+	if level.tutorial.has_steps() and level.tutorial.steps.size() >= 3 and board.call("is_tutorial_open"):
 		_check_added(board, 0, [["plan", {"w": 1}], ["tut_open", {"again": false}], ["tut_step", {"step": 0}]], "a fresh load of a level with a tutorial: plan, tut_open, tut_step")
 		at = _log_size(board)
 		player.call("next")
@@ -3971,6 +4359,9 @@ func _test_action_log_leaving() -> void:
 	var board: Control = _make_board({"level_number": _detail})
 	await _frames(3)
 	var session: GameSession = _session_of(board)
+	# Spec 15.30: whether the start opened the tutorial depends on the facts
+	# saved earlier in this run; the context must say what really happened.
+	var opened_at_start: bool = board.call("is_tutorial_open")
 	board.call("close_dialog")
 	var guard: int = 0
 	var left_before: int = _levels_left
@@ -3988,7 +4379,7 @@ func _test_action_log_leaving() -> void:
 	_check(context_keys == ["compact", "font_scale", "form", "lang", "reduced_motion", "timer", "touch_only", "tutorial"], "and \"context\" with its eight keys (%s)" % [context])
 	_check(context.get("lang") == "en" and context.get("form") == "landscape" and context.get("compact") is bool and context.get("font_scale") is float
 		and context.get("touch_only") == false and context.get("reduced_motion") == false and context.get("timer") == "standard"
-		and context.get("tutorial") == ("opened" if (board.get("level") as LevelData).tutorial.has_steps() else "none"),
+		and context.get("tutorial") == ("opened" if opened_at_start else "none"),
 		"the context says the interface as it is, in fixed words")
 	_check(_last_summary.get("actions_overflow") is Dictionary and (_last_summary["actions_overflow"] as Dictionary).is_empty(), "and \"actions_overflow\" (empty)")
 	var final_events: Array = _last_summary.get("actions", [])

@@ -224,7 +224,7 @@ static func order_color() -> Color:
 
 
 ## Tile colour of an operator type (GameTypes.OpType) for the current
-## colour-blind mode (spec 15.30).
+## colour-blind mode (spec 15.31).
 static func operator_color(op_type: int) -> Color:
 	return GameTypes.op_color(op_type, color_blind_mode())
 

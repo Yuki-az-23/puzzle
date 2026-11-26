@@ -261,7 +261,7 @@ small fixed loops, so they break "no per-pixel loop" on purpose**: that is
 exactly what the showcase's stress readout is for, and why Light mode
 exists. Say it in the on-screen legend.
 
-*Superseded 2026-11-24 (spec 15.30, look port design section 10, answer 1):*
+*Superseded 2026-11-24 (spec 15.31, look port design section 10, answer 1):*
 the game now uses the landing page's operator colours, moved where a rule
 fails: Kin `#ff901f`, Tide `#13c788`, Echo `#5a76fe`, Prism `#f64ca0`
 (`GameTypes.OP_COLORS`), with a set of its own for each colour-blind mode

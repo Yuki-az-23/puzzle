@@ -5,6 +5,7 @@
   "world": 4,
   "intro": "New operator: Prism [/]. It breaks a particle into pieces of density 2, and every second piece shifts to the next type (Amplitude becomes Frequency). Extra pieces add chaos, and this grid starts too calm to win without them.",
   "hint": "Turn each cluster to the Observer on its side of the Barrier. Whole clusters barely warm the gauge, so the Prism must break one of them. For the best score, move the Prism to the side where the next cluster comes from.",
+  "cue": "New: Prism [/].",
   "tutorial": [
     {
       "caption": "The [divider:Prism] | breaks it into 2s",

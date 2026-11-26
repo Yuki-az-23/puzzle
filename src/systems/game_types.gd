@@ -200,7 +200,7 @@ const OP_TYPE_KEYS: Array[String] = ["adder", "subtractor", "multiplier", "divid
 const OP_SYMBOLS: Array[String] = ["+", "-", "*", "/"]
 ## The operators' flat identifying colours (Kin, Tide, Echo, Prism), read
 ## everywhere through op_color(): board, tray, tutorial, HUD, result screen,
-## title. Spec 15.30 and the look port design section 10, answer 1: the landing
+## title. Spec 15.31 and the look port design section 10, answer 1: the landing
 ## page's aura colours (`tintOf`: #ff7838, #0fdb9e, #6b78ff, #ff5cad), each
 ## moved to the nearest value in its hue family that passes test_ui_style
 ## (contrast, distance from the chrome accents in every colour vision). The
@@ -512,7 +512,7 @@ static func op_symbol(op_type: int) -> String:
 	return OP_SYMBOLS[op_type]
 
 
-## OpType -> tile colour (spec 8.1, 15.30) for a colour-blind mode
+## OpType -> tile colour (spec 8.1, 15.31) for a colour-blind mode
 ## (SettingsManager.color_blind_mode; &"off" is normal colour vision). The
 ## view asks ThemePalette.operator_color(), which passes the player's mode.
 static func op_color(op_type: int, color_blind_mode: StringName = &"off") -> Color:
