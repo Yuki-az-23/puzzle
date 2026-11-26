@@ -26,7 +26,7 @@ extends Control
 ##   In the last WARN_SECONDS the ring and text switch to the warning colour
 ##   AND a warning triangle replaces the pictogram and the text says "Pulse
 ##   in 0:08!", so the warning never rests on colour alone. "Paused" is added
-##   while the clock is held (a menu, the tutorial, a hint or the debug
+##   (except in the compact cue slot, see CUE SLOT) while the clock is held (a menu, the tutorial, a hint or the debug
 ##   console). Reduced motion: no ring; the pictogram, the same text with the
 ##   number, and a static bar under the text (bar_rect(), BAR_HEIGHT tall: a
 ##   BAR_OUTLINE px line.control outline around the track, so the empty
@@ -40,7 +40,16 @@ extends Control
 ## the line. The ring, the pictograms and the warning triangle stay. The
 ## minimum width fits the widest line the timer can show (COMPACT_SAMPLES), so
 ## the text is never cut; compact_width() tells the HUD that width before it
-## chooses between one row and two. line_layout() / text_rect() report where
+## chooses between one row and two.
+## CUE SLOT (`cue_slot`, portrait HUD, spec 15.30 amendment 2026-11-25):
+## while the level's start cue is on the status line, the HUD asks for a
+## narrower compact form so the cue gets more of the row. Its minimum width
+## then fits only the lines planning shows (cue_samples(): "Planning 00:00";
+## on an auto-pulse level "Auto-pulse in 0:00", "Pulse in 0:00!" and the
+## break's "Next wave in 9"), not the "(paused)" ones, and a held clock
+## leaves "(paused)" out of the compact line (main_text(true) still has
+## it). Same text size and line height; the text is still never cut. The
+## HUD turns it off when the cue goes. line_layout() / text_rect() report where
 ## the text, the setting and the bar are drawn (tests check they fit).
 ## `width_limit` (portrait HUD, 0 = none): when the widest compact line does
 ## not fit that many px, the compact text gets a smaller size that fits, never
@@ -261,7 +270,9 @@ static func compact_samples() -> Array[String]:
 ## language: `auto` an auto-pulse level's, else a quiet level's.
 static func cue_samples(auto: bool) -> Array[String]:
 	if auto:
-		return [I18n.t("Auto-pulse in %s") % "0:00", I18n.t("Pulse in %s!") % "0:00"]
+		# The break before wave 1 (WaveClock.BREAK_SECONDS) is shown while
+		# the cue is up, too.
+		return [I18n.t("Auto-pulse in %s") % "0:00", I18n.t("Pulse in %s!") % "0:00", I18n.t("Next wave in %d") % 9]
 	return [I18n.t("Planning %s") % "00:00"]
 
 

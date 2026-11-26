@@ -178,8 +178,9 @@ extends Control
 ##   with "..." beside the narrower timer, so the cue's own words still fit
 ##   (the tooltip and the accessible name carry it whole).
 ##   Measured at font scale 1.0 in en and he (test_hud_layout_smoke
-##   CUE_CUT, 14 of 56): at 390x664 and 402x679 levels 7, 19 and 21, at
-##   360x560 level 17; level 16 at 360x560 shows the short form. Font scale
+##   CUE_CUT, 8 of 56): at 390x664 levels 7, 19 and 21, at 360x560 level
+##   17; level 16 at 360x560 and, in English, levels 7 and 21 at 402x679
+##   show the short form. Font scale
 ##   2.0 and 668x890 (768x1024) always show the whole cue. After the first
 ##   action the cue goes and the status line and the timer are back to the
 ##   rule above; the strip and the cell are what they are without a cue.
@@ -892,9 +893,12 @@ func status_cue_shown() -> bool:
 	return _status_cue
 
 
-## Upright, while the cue is shown: {&"lines", &"stacked", &"taken"} (the
-## lines the whole cue needs, whether it sits above the timer, and whether
-## the layout gave it them); {} otherwise (CUE LINES in PORTRAIT).
+## Upright, while the cue is shown: {&"lines", &"stacked", &"taken", &"short",
+## &"beside_w", &"tried_cell", &"floor"} (the lines the shown form needs,
+## whether it sits above the timer, whether the layout gave it them, whether
+## it is the short form, the width beside the timer, the best cell a form
+## needing more lines could get and the floor it had to keep; tried_cell -1
+## when no form needed more); {} otherwise (CUE LINES in PORTRAIT).
 func status_cue_fit() -> Dictionary:
 	return _cue_fit
 
@@ -1638,14 +1642,15 @@ static func strip_cut(bottoms: Array[float], avail_h: float, rows: float, width_
 
 
 ## strip_cut()'s choice with the strip kept at line `k` of `bottoms` (pure):
-## the board's margins give way first, then the cell, which may fall under
-## the floor (the cue's lines, CUE LINES in PORTRAIT); `cell` under
-## UiStyle.PORTRAIT_MIN_CELL means it does not fit.
-static func strip_keep(bottoms: Array[float], k: int, avail_h: float, rows: float, width_cell: float, margin: float) -> Dictionary:
+## the board's margins stay while the cell keeps `floor_px`, else they give
+## way to 0 first, then the cell, which may fall under the floor (the cue's
+## lines, CUE LINES in PORTRAIT); a `cell` under `floor_px` means it does
+## not fit. Returns {cut: k, strip_h, margin_v, cell}.
+static func strip_keep(bottoms: Array[float], k: int, avail_h: float, rows: float, width_cell: float, margin: float, floor_px: float = UiStyle.PORTRAIT_MIN_CELL) -> Dictionary:
 	var cell: float = 0.0
 	for gap: float in [margin, 0.0]:
 		cell = floorf(minf(width_cell, (avail_h - gap * 2.0 - bottoms[k]) / maxf(1.0, rows)))
-		if cell >= UiStyle.PORTRAIT_MIN_CELL or gap == 0.0:
+		if cell >= floor_px - 0.001 or gap == 0.0:
 			return {&"cut": k, &"strip_h": bottoms[k], &"margin_v": gap, &"cell": cell}
 	return {&"cut": k, &"strip_h": bottoms[k], &"margin_v": 0.0, &"cell": cell}
 
@@ -2214,6 +2219,10 @@ func _layout_portrait(notify: bool = true) -> void:
 		var taken: bool = false
 		var need_lines: int = 1
 		var stack: bool = false
+		# The best cell a form that needed more lines could get (strip_keep(),
+		# margins at 0 when they would cost the floor) and that floor.
+		var tried: float = -1.0
+		var tried_floor: float = UiStyle.PORTRAIT_MIN_CELL
 		for form: String in forms:
 			var beside: int = _status_text_lines(form, beside_w)
 			var above: int = _status_text_lines(form, inner)
@@ -2230,16 +2239,20 @@ func _layout_portrait(notify: bool = true) -> void:
 				cue_extra = maxf(0.0, panel_rest + cue_status - panel_one)
 			if not taken:
 				var cue_avail: float = view.y - edge * 2.0 - panel_rest - cue_status
-				var cue_choice: Dictionary = strip_keep(bottoms, int(choice[&"cut"]), cue_avail, rows, width_cell, margin)
-				if ThemePalette.font_scale() > 1.0 + 0.001 and float(cue_choice[&"cell"]) < UiStyle.PORTRAIT_MIN_CELL:
-					# Above font scale 1.0 a cut strip scrolls, as it may there.
-					cue_choice = strip_cut(bottoms, cue_avail, rows, width_cell, margin, UiStyle.PORTRAIT_MIN_CELL)
 				var cell_now: float = float(choice[&"cell"])
 				# Above font scale 1.0 the page scrolls (portrait_min_height()
 				# counts the cue), its cells at least PORTRAIT_MIN_CELL.
 				var cue_floor: float = UiStyle.PORTRAIT_MIN_CELL
 				if ThemePalette.font_scale() <= 1.0 + 0.001:
 					cue_floor = maxf(UiStyle.PORTRAIT_MIN_CELL, minf(floor_px, cell_now))
+				# The margins give way first whenever they would take the
+				# cell under that floor.
+				var cue_choice: Dictionary = strip_keep(bottoms, int(choice[&"cut"]), cue_avail, rows, width_cell, margin, cue_floor)
+				if ThemePalette.font_scale() > 1.0 + 0.001 and float(cue_choice[&"cell"]) < UiStyle.PORTRAIT_MIN_CELL:
+					# Above font scale 1.0 a cut strip scrolls, as it may there.
+					cue_choice = strip_cut(bottoms, cue_avail, rows, width_cell, margin, UiStyle.PORTRAIT_MIN_CELL)
+				tried = maxf(tried, float(cue_choice[&"cell"]))
+				tried_floor = cue_floor
 				if float(cue_choice[&"cell"]) >= cue_floor - 0.001:
 					taken = true
 					choice = cue_choice
@@ -2258,7 +2271,7 @@ func _layout_portrait(notify: bool = true) -> void:
 			shown = _status_full
 		_status_label.text = shown
 		# The timer keeps the narrower slot while the cue is shown, cut or not.
-		_cue_fit = {&"lines": need_lines, &"stacked": stack, &"taken": taken, &"short": shown != _status_full, &"beside_w": beside_w}
+		_cue_fit = {&"lines": need_lines, &"stacked": stack, &"taken": taken, &"short": shown != _status_full, &"beside_w": beside_w, &"tried_cell": tried, &"floor": tried_floor}
 	var margin_v: float = float(choice[&"margin_v"])
 	var strip_h: float = float(choice[&"strip_h"])
 	_strip_cut = cut

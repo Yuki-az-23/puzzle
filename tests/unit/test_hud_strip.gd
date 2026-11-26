@@ -3,7 +3,8 @@ extends "res://tests/test_base.gd"
 ## flow_lines() matches HFlowContainer, strip_plan() gives the strip's
 ## heights line by line, portrait_floor() the cell floor the strip gives way
 ## to, and strip_cut() shows the whole strip whenever the cell keeps that
-## floor; status_second_line() never takes the strip's lines or the 24 px
+## floor; strip_keep() (the cue's lines, spec 15.30) drops the board's
+## margins before the cell goes under the floor it is given; status_second_line() never takes the strip's lines or the 24 px
 ## minimum for the status line's second line; the wave list's strip size
 ## only grows (one line or wrapped) until reset_strip_size(). Also the Dark
 ## Stage Phase 2 boxes of the strip: UiStyle.calm_box() (never bordered, a
@@ -109,6 +110,29 @@ func test_strip_cut_never_goes_under_the_title_line() -> void:
 	assert_eq(result[&"strip_h"], 56.0)
 	assert_eq(result[&"cell"], 20.0, "the cell it leaves, under the minimum (the board keeps 24)")
 	assert_true(float(result[&"margin_v"]) >= 0.0 and float(result[&"margin_v"]) <= 16.0)
+
+
+func test_strip_keep_drops_the_margins_when_they_would_take_the_cell_under_the_floor() -> void:
+	var bottoms: Array[float] = [56.0, 100.0, 128.0]
+	# 8 rows, margin 6: (480 - 12 - 128) / 8 = 42.5 -> 42 < 44; at margin 0
+	# (480 - 128) / 8 = 44 keeps the floor.
+	var result: Dictionary = Hud.strip_keep(bottoms, 2, 480.0, 8.0, 60.0, 6.0, 44.0)
+	assert_eq(result[&"margin_v"], 0.0, "the margins give way first")
+	assert_eq(result[&"cell"], 44.0)
+	assert_eq(result[&"cut"], 2, "the strip keeps every line")
+	# Where the margins keep the floor they stay.
+	var roomy: Dictionary = Hud.strip_keep(bottoms, 2, 500.0, 8.0, 60.0, 6.0, 44.0)
+	assert_eq(roomy[&"margin_v"], 6.0)
+	assert_eq(roomy[&"cell"], 45.0)
+	# A floor that cannot be kept: margin 0 and the cell it leaves.
+	var tight: Dictionary = Hud.strip_keep(bottoms, 1, 300.0, 8.0, 60.0, 6.0, 44.0)
+	assert_eq(tight[&"margin_v"], 0.0)
+	assert_eq(tight[&"cell"], 25.0)
+	assert_eq(tight[&"strip_h"], 100.0)
+	# Without a floor it is PORTRAIT_MIN_CELL (24).
+	var low: Dictionary = Hud.strip_keep(bottoms, 2, 480.0, 8.0, 60.0, 6.0)
+	assert_eq(low[&"margin_v"], 6.0)
+	assert_eq(low[&"cell"], 42.0)
 
 
 func test_strip_cut_reports_the_floor_it_kept_and_the_whole_strips_cell() -> void:

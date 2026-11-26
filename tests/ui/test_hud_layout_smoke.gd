@@ -189,13 +189,13 @@ const CUE_FRAMES: Dictionary = {
 ## (status_second_line() gives it no second). The timer's narrower slot
 ## (PulseTimer cue_slot) leaves the cue's own words room on that line, but
 ## even the short form ("Tap Tutorial.", cue_short_text()) needs a second
-## line there. The line shows the whole cue cut with "..." (its own words
-## first); its tooltip and accessible name carry it whole. The pass fails
-## when the list differs.
+## line there, even with the board's margins at 0 (checked: status_cue_fit()
+## tried_cell under its floor). The line shows the whole cue cut with "..."
+## (its own words first); its tooltip and accessible name carry it whole.
+## The pass fails when the list differs.
 const CUE_CUT: PackedStringArray = [
-	"390x664 en L7", "390x664 en L19", "390x664 en L21", "402x679 en L7", "402x679 en L19",
-	"402x679 en L21", "360x560 en L17", "390x664 he L7", "390x664 he L19", "390x664 he L21",
-	"402x679 he L7", "402x679 he L19", "402x679 he L21", "360x560 he L17",
+	"390x664 en L7", "390x664 en L19", "390x664 en L21", "360x560 en L17",
+	"390x664 he L7", "390x664 he L19", "390x664 he L21", "360x560 he L17",
 ]
 ## Waiting Observers (spec 15.29): per level with one, the actions that,
 ## applied after wave 1's stored solution, leave its waiting Observer
@@ -1251,11 +1251,14 @@ func _test_portrait_level(n: int, frame: Vector2, language: StringName = &"en", 
 	var cell: float = (board.call("get_cell_rect", Vector2i.ZERO) as Rect2).size.x
 	if mistakes:
 		await _check_portrait_mistakes(board, label, cell)
+	var cue_up: bool = board.has_method("is_cue_shown") and bool(board.call("is_cue_shown"))
 	board.call("play_solution_step")
 	await _frames(1)
 	# A level's cue (spec 15.30) may take more status lines until the first
-	# action: the cell the replay keeps is the one after it.
-	cell = (board.call("get_cell_rect", Vector2i.ZERO) as Rect2).size.x
+	# action: on a cue level the cell the replay keeps is the one after it;
+	# every other level keeps its planning cell.
+	if cue_up:
+		cell = (board.call("get_cell_rect", Vector2i.ZERO) as Rect2).size.x
 	board.call("start_pulse")
 	await _frames(4)
 	_check(bool(board.call("is_replaying")), "%s: the replay runs" % label)
@@ -1701,6 +1704,10 @@ func _check_cue_case(n: int, frame: Vector2, label: String, rtl: bool, scale: fl
 	if listed:
 		_check(not whole and status.tooltip_text == cue and not status.accessibility_name.is_empty(),
 			"%s: as CUE_CUT says, the board at its floor keeps the normal lines (%d of %d), the tooltip the whole cue (%s)" % [label, status.get_visible_line_count(), count, str(fit)])
+		# The reason holds: even with the board's margins at 0 the lines the
+		# cue needs would take the cell under its floor.
+		_check(float(fit.get(&"tried_cell", 0.0)) < float(fit.get(&"floor", 0.0)) - 0.001,
+			"%s: CUE_CUT's reason holds, margins at 0 leave %.0f px under the %.0f px floor" % [label, float(fit.get(&"tried_cell", 0.0)), float(fit.get(&"floor", 0.0))])
 	else:
 		_check(whole and count == int(fit.get(&"lines", -1)),
 			"%s: the whole cue shows, %d of %d line(s), no '...' (%s)" % [label, status.get_visible_line_count(), count, str(fit)])
