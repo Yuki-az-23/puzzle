@@ -352,6 +352,7 @@ const GridCell := preload("res://src/grid/grid_cell.gd")
 const GridGlass := preload("res://src/grid/grid_glass.gd")
 const OperatorView := preload("res://src/operators/operator_view.gd")
 const LightTextures := preload("res://src/ui/light_textures.gd")
+const LookLevel := preload("res://src/ui/look/look_level.gd")
 const Particle := preload("res://src/particles/particle.gd")
 const ParticleSpawner := preload("res://src/particles/particle_spawner.gd")
 const Hud := preload("res://src/ui/hud.gd")
@@ -1881,13 +1882,18 @@ func _clear_grid() -> void:
 	_overlay.queue_redraw()
 
 
-## Makes the light textures now (their pixel loop takes tens of
-## milliseconds once), so the first pulse does not wait for them.
+## Makes the light textures now, so the first pulse does not wait for
+## them: the halo always (it is cheap), the four auras (about 140 ms of
+## pixel loop together, once per launch) only at the Light level, where
+## they are drawn. Called when the board is built and when GraphicsGuard
+## switches to Light; at Full no aura texture is made.
 func _warm_light_textures() -> void:
+	LightTextures.halo()
+	if LookLevel.of_settings(ThemePalette.settings()) != LookLevel.LIGHT:
+		return
 	for op_type: int in [GameTypes.OpType.ADDER, GameTypes.OpType.SUBTRACTOR,
 			GameTypes.OpType.MULTIPLIER, GameTypes.OpType.DIVIDER]:
 		LightTextures.aura(op_type)
-	LightTextures.halo()
 
 
 func _build_grid() -> void:
@@ -2341,6 +2347,7 @@ func _set_status(text: String, is_error: bool = false, spoken: String = "") -> v
 
 ## GraphicsGuard switched to Light (it announced it already).
 func _on_graphics_switched_to_light(text: String) -> void:
+	_warm_light_textures()
 	_set_status(text, false, text)
 
 

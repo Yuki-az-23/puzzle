@@ -14,15 +14,25 @@ extends RefCounted
 ##   Prism (DIVIDER): a fan of narrow rays out of one side, a thin white beam
 ##   in on the other.
 ##   Lines finer than a texture pixel are widened to LINE_SIGMA_PX; detail
-##   finer than that (Tide's fine lines, Echo's dust) is left out.
+##   finer than that (Tide's fine lines, Echo's dust) is left out. For Kin
+##   every term is (its spark heads along and across, the tails' onset, the
+##   rim core; test_light_textures checks its steepest change per pixel);
+##   the other three keep a few of their shader's sharp steps.
 ##   An unknown type gets `halo()`.
 ## - `halo()`: a soft radial falloff for particles and Emitters.
 ##
-## Every texture is made once on the CPU with `Image.set_pixel` (never in a
-## shader; the board makes them when it is built, `_warm_light_textures()`),
-## cached in a static Dictionary, never changes afterwards, and has alpha exactly 0 on every
-## border pixel and no hard edge: all shapes are multiplied by `_edge()`,
-## which reaches 0 well inside the border.
+## Every texture is made once on the CPU, its alpha written into a byte
+## array per pixel and turned into an Image with `Image.create_from_data`
+## (never in a shader), cached in a static Dictionary, never changes
+## afterwards, and has alpha exactly 0 on every border pixel and no hard
+## edge: all shapes are multiplied by `_edge()`, which reaches 0 well inside
+## the border. The four auras take about 140 ms together on a desktop (Kin
+## the most), the halo almost nothing, so they are made only where they are
+## drawn: the board makes the auras when it is built at the Light level or
+## when GraphicsGuard switches to Light (`_warm_light_textures()`), and an
+## OperatorView asks for its aura only once its Light gate opens. At Full
+## no aura texture is ever made. Echo is mirror symmetric, so `_make()`
+## works out its left half only.
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 
@@ -79,8 +89,13 @@ static func _make(key: int) -> Image:
 	data.resize(SIZE * SIZE * 4)
 	data.fill(255)
 	var half: float = SIZE * 0.5
+	# Echo is the same mirrored left to right: its right half is copied.
+	var mirrored: bool = key == GameTypes.OpType.MULTIPLIER
 	for y: int in SIZE:
 		for x: int in SIZE:
+			if mirrored and x >= SIZE / 2:
+				data[(y * SIZE + x) * 4 + 3] = data[(y * SIZE + SIZE - 1 - x) * 4 + 3]
+				continue
 			var dx: float = (float(x) + 0.5 - half) / half
 			var dy: float = (float(y) + 0.5 - half) / half
 			var d: float = sqrt(dx * dx + dy * dy)
@@ -142,6 +157,11 @@ const TONE_GAIN: float = 2.2
 ## Kin's spark streaks, widened to LINE_SIGMA_PX, read as bright as the
 ## Full shader's only with this much more light.
 const KIN_STREAK_BOOST: float = 1.6
+## The shortest rise of a Kin streak's tail, in texture pixels (a smoothstep
+## this long is no steeper than a LINE_SIGMA_PX Gaussian).
+const KIN_ONSET_PX: float = 2.0 * LINE_SIGMA_PX
+## exp(-4.5): where the tail of a Kin streak ends, just before it wraps.
+const KIN_TAIL_END: float = 0.011109
 
 # Luminance of the shaders' colours (Rec. 709).
 const LUM_GOLD: float = 0.600     # Kin gold (1, .52, .22)
@@ -248,8 +268,8 @@ static func _kin(p: Vector2) -> float:
 	light += LUM_GOLD * rays * exp(-dd * 1.3) * 0.6 * fade
 	var fr: float = _kin_noise(2, ang)
 	var fr2: float = _kin_noise(3, ang)
-	light += lerpf(LUM_GOLD, LUM_HOT, 0.45) * exp(-dd * (7.0 + 20.0 * fr)) * 0.55 \
-		+ LUM_HOT * exp(-dd * (14.0 + 40.0 * fr2)) * 0.35
+	light += lerpf(LUM_GOLD, LUM_HOT, 0.45) * _soft_exp(dd, 7.0 + 20.0 * fr) * 0.55 \
+		+ LUM_HOT * _soft_exp(dd, 14.0 + 40.0 * fr2) * 0.35
 	var sa: float = ang + 0.45 * dd
 	var rad: float = p.length() + 0.15
 	var acc: float = 0.0
@@ -267,9 +287,14 @@ static func _kin(p: Vector2) -> float:
 		var x: float = _fract(dd * fq + t * (0.16 + 0.2 * h) + h * 7.0)
 		var w_abs: float = cf * (TAU / n) * rad
 		var line: float = _soft_gauss(w_abs, 700.0 + 500.0 * fk)
-		var tail: float = exp(-x * 4.5) * smoothstep(0.0, 0.03, x)
-		var hx: float = (x - 0.035) / fq
-		var drop: float = exp(-hx * hx * 1500.0) * _soft_gauss(w_abs, 1500.0)
+		# x runs fq to a pill unit and wraps at 1. The tail's onset is at least
+		# KIN_ONSET_PX long and its end is lowered to 0, and the drop's
+		# distance hx (pill units) is taken across the wrap, so the widened
+		# drop is not cut in half there.
+		var tail: float = (exp(-x * 4.5) - KIN_TAIL_END) / (1.0 - KIN_TAIL_END) \
+			* smoothstep(0.0, maxf(0.03, KIN_ONSET_PX * PX * fq), x)
+		var hx: float = (_fract(x - 0.035 + 0.5) - 0.5) / fq
+		var drop: float = _soft_gauss(hx, 1500.0) * _soft_gauss(w_abs, 1500.0)
 		acc += (tail * line * 0.8 + drop * 1.6) * exp(-dd * 0.95)
 	# KIN_STREAK_BOOST gives the widened streaks back the light they lost.
 	light += (LUM_GOLD * 0.7 + LUM_HOT * 0.5) * acc * fade * KIN_STREAK_BOOST

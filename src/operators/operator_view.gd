@@ -48,7 +48,8 @@ extends Control
 ##          first time an aura is shown at Full (never at Light).
 ##   Light  the LightTextures.aura(op_type) picture over AURA_SCALE x the cell,
 ##          in ThemePalette.operator_color() at alpha light_level() x the
-##          texture gate (`aura_texture_alpha()`).
+##          texture gate (`aura_texture_alpha()`). The picture is asked for
+##          the first time that gate opens (`aura_texture()`; never at Full).
 ## A change of level while lit never cuts a light: the two gates move like
 ## a StageLight (rise 0.5 s, fall 0.8 s) and snap only while the light is
 ## dark. `aura_visible()` (lit, not in debug wireframe, not in high contrast
@@ -211,7 +212,9 @@ func configure(p_type: int, p_dir: Vector2i, p_pos: Vector2i) -> void:
 	op_type = p_type
 	dir = p_dir
 	grid_pos = p_pos
-	_aura.texture = LightTextures.aura(op_type)
+	# The Light picture is made (or fetched) only once its gate opens
+	# (_update_aura), so a board at Full never builds one.
+	_aura.texture = null
 	if _quad != null:
 		_quad.queue_free()
 		_quad = null
@@ -258,6 +261,12 @@ func aura_act() -> float:
 
 
 ## The texture aura's alpha now (0 while it is not shown).
+## The Light picture the Aura node draws; null until the Light gate first
+## opened (a view that has only ever been at Full has none).
+func aura_texture() -> Texture2D:
+	return _aura.texture
+
+
 func aura_texture_alpha() -> float:
 	if not aura_visible():
 		return 0.0
@@ -324,6 +333,8 @@ func _update_aura() -> void:
 	_aura.visible = shown
 	if _light.level <= 0.0:
 		_step_gates(0.0)
+	if shown and _texture_gate > 0.0 and _aura.texture == null:
+		_aura.texture = LightTextures.aura(op_type)
 	var tint: Color = ThemePalette.operator_color(op_type)
 	_aura.self_modulate = Color(tint.r, tint.g, tint.b, _light.level * _texture_gate if shown else 0.0)
 	_aura.queue_redraw()

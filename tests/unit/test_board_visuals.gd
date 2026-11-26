@@ -678,6 +678,35 @@ func test_aura_level_follows_stage_light() -> void:
 	_drop_theme_settings(entry, contrast, reduced)
 
 
+## The Light picture costs a pixel loop to make, so a view asks for it only
+## once its Light gate opens: a lit operator at Full has none, one at Light
+## has its type's picture.
+func test_aura_texture_is_asked_for_only_at_light() -> void:
+	var entry: Array = _theme_settings()
+	var settings: Node = entry[0]
+	var contrast: bool = settings.get(&"high_contrast_mode")
+	var reduced: bool = settings.get(&"reduced_motion")
+	var graphics: StringName = settings.get(&"graphics")
+	settings.set(&"high_contrast_mode", false)
+	settings.set(&"reduced_motion", false)
+	settings.set(&"graphics", LookLevel.FULL)
+	var full: OperatorView = _operator_view()
+	full.light_up()
+	full._process(0.3)
+	assert_true(full.aura_visible(), "Full: lit")
+	assert_null(full.aura_texture(), "Full: no Light picture asked for")
+	full.free()
+	settings.set(&"graphics", LookLevel.LIGHT)
+	var light: OperatorView = _operator_view()
+	assert_null(light.aura_texture(), "Light, dark: not yet")
+	light.light_up()
+	light._process(0.3)
+	assert_true(light.aura_texture() == OperatorView.LightTextures.aura(light.op_type), "Light: its type's picture")
+	light.free()
+	settings.set(&"graphics", graphics)
+	_drop_theme_settings(entry, contrast, reduced)
+
+
 ## At the Light level the aura is the LightTextures picture (no shader is
 ## loaded for it), and a change of level while lit eases the one out and
 ## the other in, never a cut.

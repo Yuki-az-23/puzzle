@@ -5,11 +5,18 @@ extends "res://tests/test_base.gd"
 ## that the auras are made the same every time, sit on the same pill as
 ## OperatorView's, fade outwards, and keep the structure of their Full
 ## shader: Kin's many thin spark streaks (angular variance on rings, not a
-## few round drops), Tide's many streamlines, Echo's ghost copies beside the
-## pill, Prism's fan of rays on one side.
+## few round drops) with no detail finer than a texture pixel, Tide's many
+## streamlines, Echo's ghost copies beside the pill (mirror symmetric, as
+## `_make()` assumes), Prism's fan of rays on one side.
 
 const LightTextures := preload("res://src/ui/light_textures.gd")
 const OperatorView := preload("res://src/operators/operator_view.gd")
+
+## test_kin_has_no_detail_finer_than_a_pixel: the steepest change allowed,
+## per pixel, as a share of the brightest alpha within a pixel, and the
+## alpha (about 13 of 255) below which a change is not looked at.
+const KIN_MAX_SLOPE: float = 1.3
+const KIN_SEEN_ALPHA: float = 0.05
 
 const OPS: Array[int] = [
 	GameTypes.OpType.ADDER, GameTypes.OpType.SUBTRACTOR,
@@ -129,6 +136,51 @@ func test_kin_is_a_burst_of_thin_streaks() -> void:
 	assert_true(near_rim > _mean(_ring(image, 0.6)), "Kin: warm core at the pill's rim")
 
 
+## No part of Kin is finer than a texture pixel (the doc's LINE_SIGMA_PX
+## rule): wherever the light can be seen, its alpha changes by at most
+## KIN_MAX_SLOPE x the brightest alpha within one pixel, per pixel. A
+## LINE_SIGMA_PX Gaussian gives 0.71, an exp(-x / (LINE_SIGMA_PX px)) 1.18;
+## a spark head or core 0.4 px wide, a sub-pixel tail onset or a drop cut
+## where the streak wraps give 2 to 3. Sampled every half pixel outside
+## the pill, with the gradient taken over a sixteenth of a pixel.
+func test_kin_has_no_detail_finer_than_a_pixel() -> void:
+	var px: float = LightTextures.PX
+	var step: float = px * 0.5
+	var h: float = px / 16.0
+	var lim: float = 0.9 / LightTextures.PILL_HALF
+	var n: int = int(2.0 * lim / step)
+	var alpha: PackedFloat32Array = PackedFloat32Array()
+	var slope: PackedFloat32Array = PackedFloat32Array()
+	alpha.resize(n * n)
+	slope.resize(n * n)
+	for j: int in n:
+		for i: int in n:
+			var p: Vector2 = Vector2(-lim + i * step, -lim + j * step)
+			if LightTextures._sd_pill(p, LightTextures.PILL_A) < h * 2.0:
+				alpha[j * n + i] = -1.0
+				continue
+			alpha[j * n + i] = _kin_alpha(p)
+			var gx: float = _kin_alpha(p + Vector2(h, 0.0)) - _kin_alpha(p - Vector2(h, 0.0))
+			var gy: float = _kin_alpha(p + Vector2(0.0, h)) - _kin_alpha(p - Vector2(0.0, h))
+			slope[j * n + i] = Vector2(gx, gy).length() / (2.0 * h) * px
+	var worst: float = 0.0
+	var worst_at: Vector2 = Vector2.ZERO
+	for j: int in range(2, n - 2):
+		for i: int in range(2, n - 2):
+			if alpha[j * n + i] < 0.0:
+				continue
+			var near: float = 0.0
+			for b: int in range(-2, 3):
+				for a: int in range(-2, 3):
+					near = maxf(near, alpha[(j + b) * n + i + a])
+			if near < KIN_SEEN_ALPHA:
+				continue
+			if slope[j * n + i] / near > worst:
+				worst = slope[j * n + i] / near
+				worst_at = Vector2(-lim + i * step, -lim + j * step)
+	assert_true(worst <= KIN_MAX_SLOPE, "Kin: %.2f x the light per pixel at %s" % [worst, worst_at])
+
+
 func test_tide_has_many_streamlines() -> void:
 	var image: Image = LightTextures.aura(GameTypes.OpType.SUBTRACTOR).get_image()
 	var ring: PackedFloat32Array = _ring(image, 0.45)
@@ -142,6 +194,20 @@ func test_echo_has_ghosts_beside_the_pill() -> void:
 	assert_true(sides > ends * 2.0, "Echo: ghosts beside (%.3f) over the ends (%.3f)" % [sides, ends])
 
 
+## `_make()` copies Echo's right half from its left: the shape is mirror
+## symmetric, so the copy is what the pixel loop would have worked out.
+func test_echo_is_mirror_symmetric() -> void:
+	var worst: float = 0.0
+	for j: int in 64:
+		for i: int in 32:
+			var p: Vector2 = Vector2(0.03 + float(i) * 0.085, -2.7 + float(j) * 0.085)
+			worst = maxf(worst, absf(LightTextures._echo(p) - LightTextures._echo(Vector2(-p.x, p.y))))
+	assert_true(worst < 0.0001, "Echo mirrored differs by %.6f" % worst)
+	var image: Image = LightTextures.aura(GameTypes.OpType.MULTIPLIER).get_image()
+	assert_true(image.get_pixel(40, 70).a > 0.0 and image.get_pixel(40, 70).a == image.get_pixel(87, 70).a,
+		"the right half is the left mirrored")
+
+
 func test_prism_fans_out_of_one_side() -> void:
 	var image: Image = LightTextures.aura(GameTypes.OpType.DIVIDER).get_image()
 	# Below the beam (it comes in on the right, a little above the middle).
@@ -150,6 +216,12 @@ func test_prism_fans_out_of_one_side() -> void:
 	assert_true(fan > other * 2.0, "Prism: fan %.3f over the beam side %.3f" % [fan, other])
 	var ring: PackedFloat32Array = _ring(image, 0.6)
 	assert_true(_crossings(ring) >= 8, "Prism: %d rays" % _crossings(ring))
+
+
+## Kin's alpha at `p` in pill space, as `_make()` writes it.
+func _kin_alpha(p: Vector2) -> float:
+	return LightTextures._tone(LightTextures._kin(p)) \
+		* LightTextures._edge((p * LightTextures.PILL_HALF).length())
 
 
 func _ring(image: Image, r: float) -> PackedFloat32Array:
