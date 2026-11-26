@@ -98,3 +98,54 @@ func _collect(dir_path: String, out: PackedStringArray) -> void:
 	for file: String in dir.get_files():
 		if file.get_extension() in ["gd", "gdshader", "gdshaderinc", "tscn", "tres"]:
 			out.append(dir_path.path_join(file))
+
+
+# The loading screen: the game's symbol (the "balance" capsule) on the
+# stage's near black, never the engine's logo on grey. The symbol is the boot
+# splash image (the web shell shows the same picture as index.png), and the
+# Web preset's head include restyles the shell's loading overlay, because
+# the shell itself is the godot-aria addon's and is never edited.
+func test_loading_screen_shows_the_symbol_on_the_stage() -> void:
+	var image_path: String = str(ProjectSettings.get_setting("application/boot_splash/image", ""))
+	assert_eq(image_path, "res://assets/brand/boot_splash.png", "the boot splash is the symbol")
+	var image: Image = Image.load_from_file(ProjectSettings.globalize_path(image_path))
+	assert_true(image != null and image.get_width() == image.get_height() and image.get_width() >= 256, "a square picture of at least 256 px")
+	# Transparent corners (it sits on the background colour), light in the middle.
+	assert_true(image.get_pixel(2, 2).a < 0.01, "the picture has no ground of its own")
+	var centre: Color = image.get_pixel(image.get_width() / 2, image.get_height() / 2)
+	assert_true(centre.a > 0.99 and centre.get_luminance() > 0.8, "the light in the middle of the capsule")
+	var ground: Color = ProjectSettings.get_setting("application/boot_splash/bg_color", Color.WHITE)
+	assert_true(ground.get_luminance() < 0.03, "a near-black ground (%s)" % ground.to_html(false))
+	# Godot 4.6: stretch_mode 0 is Disabled (4.5's fullsize = false).
+	assert_eq(int(ProjectSettings.get_setting("application/boot_splash/stretch_mode", -1)), 0, "the symbol is not stretched over the window")
+
+	var cfg: ConfigFile = ConfigFile.new()
+	assert_eq(cfg.load("res://export_presets.cfg"), OK)
+	var section: String = ""
+	for each: String in cfg.get_sections():
+		if each.begins_with("preset.") and not each.ends_with(".options") and cfg.get_value(each, "name", "") == "Web":
+			section = each + ".options"
+	assert_true(section != "", "a Web preset")
+	var head: String = str(cfg.get_value(section, "html/head_include", ""))
+	assert_true(head.contains("#status{background-color:#%s}" % ground.to_html(false)), "the overlay has the boot splash's ground")
+	assert_true(head.contains("#status-splash{width:min(46vmin,240px)"), "the symbol is sized to the window")
+	assert_true(head.contains("#status-progress{appearance:none;-webkit-appearance:none;") and head.contains("height:3px"), "the loading line is thin and unstyled by the browser")
+	assert_true(head.contains("#status-progress::-webkit-progress-value{background:#fff4e0}") and head.contains("#status-progress::-moz-progress-bar{background:#fff4e0}"), "the line's light in every browser")
+	assert_true(head.contains("#status-progress:indeterminate::-moz-progress-bar{background:transparent}"), "Firefox shows no full line before the first progress")
+	assert_true(head.contains("#status-splash[data-hidden=\"true\"],#status-progress[data-hidden=\"true\"]{display:none}"), "a hidden part stays hidden")
+	# The include restyles the addon's shell by id: the shell must still have
+	# those parts, and put the include after its own style sheet.
+	var shell: String = FileAccess.get_file_as_string(str(cfg.get_value(section, "html/custom_html_shell", "")))
+	for id: String in ["id=\"status\"", "id=\"status-splash\"", "id=\"status-progress\""]:
+		assert_true(shell.contains(id), "the shell has %s" % id)
+	assert_true(shell.find("</style>") >= 0 and shell.find("$GODOT_HEAD_INCLUDE") > shell.find("</style>"), "the include comes after the shell's styles")
+	var pwa_ground: Color = cfg.get_value(section, "progressive_web_app/background_color", Color.WHITE)
+	assert_true(pwa_ground.is_equal_approx(ground), "the installed app opens on the same ground")
+
+
+# The project icon (window, browser tab, installed app) is the symbol too.
+func test_icon_is_the_symbol_not_the_engine_logo() -> void:
+	var icon: String = FileAccess.get_file_as_string("res://icon.svg")
+	assert_true(icon.contains("#fff4e0") and icon.contains("#030304"), "the symbol's light on the stage's ground")
+	assert_true(icon.contains("width=\"512\""), "drawn at 512 px, so the installed app's icons are not scaled up")
+	assert_false(icon.contains("#478cbf"), "not the engine's blue logo")

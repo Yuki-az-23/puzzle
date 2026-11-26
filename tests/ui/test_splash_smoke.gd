@@ -10,7 +10,13 @@ extends SceneTree
 ##   - a normal start (change_scene_to_file() to main.tscn, so Main is the
 ##     tree's current scene, as when the game is launched) shows the splash
 ##     first: the note's text, the focus on Continue, the Confirm keycap, the
-##     drawing's name and description in words, the announcement (the
+##     Dark Stage look (no panel or box anywhere, the ground in board.bg,
+##     Continue as the filled pill of the HUD's Pulse button with its ring
+##     and gap focus, the signature in stage.muted and the content note in
+##     stage.ink, both 4.5:1 on the ground), the order of the parts
+##     (signature, heading, the three lines, the content note, Continue) and
+##     their gaps (a larger one before the content note and before Continue),
+##     the drawing's name and description in words, the announcement (the
 ##     description included), no UI sound on entry, the music held back, and
 ##     that after IDLE_SEC seconds of real time it has not left by itself,
 ##     no tween is running and the music has not started although it could
@@ -20,28 +26,39 @@ extends SceneTree
 ##     music starts some frames after the first Continue, and no way of
 ##     leaving the splash keeps the music held;
 ##   - title -> settings -> title never shows it again;
+##   - the arrival, driven with step() after set_process(false): the drawing
+##     and the text ease from transparent to whole over ARRIVAL_SEC (never
+##     under UiStyle.LIGHT_EASE_MIN) while Continue is whole and focused from
+##     the start; afterwards the screen does not process; under reduced
+##     motion the note is whole at once, and turning reduced motion on
+##     during the arrival ends it;
 ##   - fit: at 1280x720 and 960x540 (compact), at font scales 0.8, 1.0, 1.5
 ##     and 2.0, in normal and high contrast, every region of the layout
 ##     measurer (screens/layout_measurer.gd) is short by 0, nothing is wider
-##     or taller than the window, no text is under 12 px or cut, and Continue
-##     is at least 44 px tall; the drawing is beside the text at 1280x720 /
-##     1.0 and stacks above it on a window taller than wide;
+##     or taller than the window, no text is under 12 px or cut, Continue
+##     is at least 44 px tall and whole on screen, the note keeps 16 px or
+##     more to the window's sides, the parts are in their order, and every
+##     wrapped label has its balanced width (three px less would need another
+##     line); the drawing is beside the text at 1280x720 / 1.0 and stacks
+##     above it on a window taller than wide;
 ##   - portrait (spec 15.25; Main flips the form when the window is
 ##     resized): at 390x664, 360x560, 430x740 and 768x1024 (laid out at
 ##     600x800), at font scales 0.8, 1.0 and 2.0 in both contrast modes, the
-##     same fit checks, with the drawing stacked above the text; a flip
-##     where the note scrolls (above font scale 1.0), Down, Page Down, End,
-##     Up and Home on Continue scroll it and leave the focus there; a flip
+##     same fit checks, with the drawing stacked above the text; Continue is
+##     in the "Footer" strip under the ScrollContainer "Scroll", never inside
+##     it, and whole on screen also where the note scrolls (above font scale
+##     1.0); there Down, Page Down, End, Up and Home on Continue scroll the
+##     note and leave the focus there, and Continue does not move; a flip
 ##     from landscape reopens the splash with the focus on Continue
 ##     (focus_default()), and a flip back to landscape does too;
-##   - the drawing uses only its two UiStyle tokens (text.primary,
-##     surface.panel) and its mask stays inside its square; its scan rows are
+##   - the drawing uses only its two UiStyle tokens (text.primary and the
+##     ground it sits on, board.bg) and its mask stays inside its square; its scan rows are
 ##     the same on every call (no randomness), stay inside the square, use
 ##     several line densities, leave a gap between rows and trail a few stray
 ##     lines; its glow breathes slowly (period >= 4 s, within the UiStyle
-##     glow range) and stops under reduced motion and in high contrast; no
-##     other node of the screen is processing and, once Main's fade has
-##     ended, no tween is running.
+##     glow range) and stops under reduced motion and in high contrast; once
+##     the arrival has ended no other node of the screen is processing and,
+##     once Main's fade has ended, no tween is running.
 ## Any engine or script error logged on the way fails the run.
 ##
 ## SaveManager and SettingsManager are pointed at scratch files, and the
@@ -55,6 +72,7 @@ const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const BlanketIllustration := preload("res://src/ui/blanket_illustration.gd")
 const CreatorSplash := preload("res://src/menus/creator_splash.gd")
 const LayoutMeasurer := preload("res://screens/layout_measurer.gd")
+const GlassPillBox := preload("res://src/ui/glass_pill_box.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://test_splash_smoke_save.cfg"
@@ -209,6 +227,7 @@ func _run() -> void:
 	await _test_normal_start()
 	await _test_continue_paths()
 	await _test_shown_once()
+	await _test_arrival()
 	await _test_fit()
 	await _test_portrait()
 	await _test_illustration()
@@ -285,7 +304,7 @@ func _test_normal_start() -> void:
 	_check(signature != null and signature.text == CreatorSplash.SIGNATURE, "the signature line is shown")
 	var button: Button = _find("ContinueButton") as Button
 	_check(button != null and button.text == "Continue", "there is a Continue button")
-	_check(button != null and button.theme_type_variation == UiStyle.BUTTON_PRIMARY, "Continue is the primary button")
+	_check_look(screen)
 	_check(button != null and root.gui_get_focus_owner() == button, "the focus starts on Continue")
 	var key: String = KeyBindings.label(KeyBindings.ACCEPT)
 	_check(button != null and not key.is_empty() and Keycap.key_of(button) == key, "Continue shows the confirm key as a keycap (%s)" % key)
@@ -323,6 +342,135 @@ func _test_normal_start() -> void:
 	var could_start: bool = bool(_audio.call(&"is_synthesis_finished")) and bool(_audio.call(&"is_music_enabled")) and audio_init != null and bool(audio_init.get(&"audio_initialized"))
 	_check(could_start, "the music is ready to start (synthesised, unlocked, enabled)")
 	_check(not bool(_audio.call(&"is_music_playing")), "after the idle wait the music is not playing")
+
+
+## The Dark Stage look of the open splash: no box, the ground, the pill,
+## the quiet text roles.
+func _check_look(screen: Control) -> void:
+	var boxes: PackedStringArray = PackedStringArray()
+	for type_name: String in ["PanelContainer", "Panel"]:
+		for node: Node in screen.find_children("*", type_name, true, false):
+			boxes.append(String(node.name))
+	_check(boxes.is_empty() and _find("NotePanel") == null, "the note is in no panel or box %s" % str(boxes))
+	var ground: ColorRect = screen.get_node_or_null("Ground") as ColorRect
+	_check(ground != null and ground.get_index() == 0 and ground.color == UiStyle.color(&"board.bg") and ground.get_global_rect().encloses(root.get_visible_rect()), "the screen paints its whole ground in board.bg")
+	var button: Button = _find("ContinueButton") as Button
+	var pulse: bool = button.theme_type_variation == UiStyle.BUTTON_PULSE or button.theme_type_variation == UiStyle.BUTTON_PULSE_COMPACT
+	_check(pulse and UiStyle.PILL_BUTTON_VARIATIONS.has(button.theme_type_variation), "Continue has the look of the HUD's Pulse button (%s)" % button.theme_type_variation)
+	var normal: GlassPillBox = button.get_theme_stylebox(&"normal") as GlassPillBox
+	_check(normal != null and normal.fill == UiStyle.color(&"stage.fill"), "Continue is the filled pill (stage.fill)")
+	_check(button.get_theme_color(&"font_color") == UiStyle.color(&"on.stage") and button.get_theme_color(&"font_focus_color") == UiStyle.color(&"on.stage"), "its ink is on.stage")
+	var focus: GlassPillBox = button.get_theme_stylebox(&"focus") as GlassPillBox
+	_check(focus != null and focus.ring == UiStyle.color(&"focus.ring") and focus.ring_width > 0.0 and focus.ring_gap > 0.0 and focus.gap_color == UiStyle.color(&"focus.gap") and focus.fill.a == 0.0, "its focus is the focus.ring ring with the focus.gap band")
+	var signature: Label = _find("Signature") as Label
+	var note: Label = _find("Line_3") as Label
+	var body: Label = _find("Line_0") as Label
+	_check(signature.get_theme_color(&"font_color") == UiStyle.color(&"stage.muted") and signature.get_theme_font_size(&"font_size") < body.get_theme_font_size(&"font_size"), "the signature is a small muted line (stage.muted)")
+	_check(note.get_theme_color(&"font_color") == UiStyle.color(&"stage.ink") and body.get_theme_color(&"font_color") == UiStyle.color(&"text.primary"), "the content note is in the quieter stage.ink, the note in text.primary")
+	for label: Label in [signature, note, body, _find("Heading") as Label]:
+		var ratio: float = UiStyle.contrast_ratio(label.get_theme_color(&"font_color"), ground.color)
+		_check(ratio >= 4.5, "%s reads on the ground (%.1f:1)" % [label.name, ratio])
+	_check_order("the open splash")
+
+
+## The parts of the note top to bottom, and its larger gaps. `scrolls`: the
+## note scrolls above Continue, which then stays where it is (not compared).
+func _check_order(where: String, scrolls: bool = false) -> void:
+	var names: PackedStringArray = PackedStringArray(["Signature", "Heading", "Line_0", "Line_1", "Line_2", "Line_3", "ContinueButton"])
+	if scrolls:
+		names.remove_at(names.size() - 1)
+	var rects: Array[Rect2] = []
+	for node_name: String in names:
+		var control: Control = _find(node_name) as Control
+		if control == null:
+			_check(false, "%s: %s exists" % [where, node_name])
+			return
+		rects.append(control.get_global_rect())
+	var wrong: PackedStringArray = PackedStringArray()
+	for i: int in range(1, rects.size()):
+		if rects[i].position.y < rects[i - 1].end.y - 0.5:
+			wrong.append("%s above the end of %s" % [names[i], names[i - 1]])
+	_check(wrong.is_empty(), "%s: signature, heading, the three lines, the content note, Continue, top to bottom %s" % [where, str(wrong)])
+	var line_gap: float = rects[3].position.y - rects[2].end.y
+	var heading_gap: float = rects[2].position.y - rects[1].end.y
+	var note_gap: float = rects[5].position.y - rects[4].end.y
+	var button_gap: float = note_gap if scrolls else rects[6].position.y - rects[5].end.y
+	_check(heading_gap > line_gap and note_gap > heading_gap and button_gap >= note_gap - 0.5 and line_gap > 0.0, "%s: gaps of %.0f px between lines, %.0f after the heading, %.0f before the content note, %.0f before Continue" % [where, line_gap, heading_gap, note_gap, button_gap])
+
+
+## The note's arrival (see the header).
+func _test_arrival() -> void:
+	_section("the arrival")
+	root.size = Vector2i(1280, 720)
+	_settings.set(&"high_contrast_mode", false)
+	await _set_setting(&"reduced_motion", false)
+	_events.emit_signal(&"navigate", &"splash", {})
+	await process_frame
+	var screen: Control = _screen()
+	var cover: ColorRect = _main.get_node_or_null("Fade") as ColorRect
+	_check(cover != null and is_zero_approx(cover.color.a), "Main puts no cover over the splash: Continue is whole from the first frame")
+	screen.set_process(false)
+	screen.call(&"step", 0.0)
+	_check(not screen.is_processing(), "step() does not turn processing back on")
+	var button: Button = _find("ContinueButton") as Button
+	var picture: Control = _find("Illustration") as Control
+	var parts: Array[Control] = [picture, _find("Message") as Control, _find("Line_3") as Control]
+	_check(CreatorSplash.ARRIVAL_SEC >= UiStyle.LIGHT_EASE_MIN, "the arrival takes %.1f s (never under %.1f)" % [CreatorSplash.ARRIVAL_SEC, UiStyle.LIGHT_EASE_MIN])
+	var start: float = float(screen.call(&"arrival_alpha"))
+	_check(bool(screen.call(&"is_arriving")) and start < 0.5, "on entry the note is still arriving (alpha %.2f)" % start)
+	_check(button.modulate.a == 1.0 and button.is_visible_in_tree() and root.gui_get_focus_owner() == button, "Continue is whole and has the focus from the start")
+	var inherits: bool = true
+	var node: Node = button
+	while node != null and node != screen:
+		inherits = inherits and (node as CanvasItem).modulate.a == 1.0
+		node = node.get_parent()
+	_check(inherits, "nothing above Continue is faded")
+	var before: float = start
+	var rising: bool = true
+	var together: bool = true
+	var largest: float = 0.0
+	for i: int in 36:
+		screen.call(&"step", CreatorSplash.ARRIVAL_SEC / 40.0)
+		var alpha: float = float(screen.call(&"arrival_alpha"))
+		rising = rising and alpha >= before
+		largest = maxf(largest, alpha - before)
+		before = alpha
+		for part: Control in parts:
+			together = together and is_equal_approx(part.modulate.a, alpha)
+	_check(rising and together and largest < 0.08, "the drawing and the text rise together, smoothly (largest step %.3f)" % largest)
+	_check(bool(screen.call(&"is_arriving")) and before > 0.5 and before < 1.0, "it is not over before %.1f s (alpha %.2f)" % [CreatorSplash.ARRIVAL_SEC, before])
+	screen.call(&"step", CreatorSplash.ARRIVAL_SEC)
+	var whole: bool = true
+	for part: Control in parts:
+		whole = whole and part.modulate.a == 1.0
+	_check(whole and not bool(screen.call(&"is_arriving")) and not screen.is_processing(), "then the note is whole and the screen stops processing")
+	_check(root.gui_get_focus_owner() == button and _screen_id() == &"splash", "the focus stayed on Continue and nothing advanced")
+
+	# Left alone, _process drives it.
+	await _navigate(&"splash")
+	screen = _screen()
+	_check(screen.is_processing() and bool(screen.call(&"is_arriving")), "a new splash arrives by itself (it processes)")
+	await _wait(CreatorSplash.ARRIVAL_SEC + 0.3)
+	_check(not screen.is_processing() and float(screen.call(&"arrival_alpha")) == 1.0, "and is whole %.1f s later, no longer processing" % (CreatorSplash.ARRIVAL_SEC + 0.3))
+
+	# Reduced motion turned on during the arrival ends it.
+	_events.emit_signal(&"navigate", &"splash", {})
+	await process_frame
+	screen = _screen()
+	screen.set_process(false)
+	_check(bool(screen.call(&"is_arriving")), "(a new splash is arriving)")
+	await _set_setting(&"reduced_motion", true)
+	_check(not bool(screen.call(&"is_arriving")) and (_find("Illustration") as Control).modulate.a == 1.0, "turning reduced motion on shows the whole note at once")
+	# Under reduced motion there is no arrival at all.
+	_events.emit_signal(&"navigate", &"splash", {})
+	await process_frame
+	screen = _screen()
+	var still: bool = not bool(screen.call(&"is_arriving")) and not screen.is_processing() and float(screen.call(&"arrival_alpha")) == 1.0
+	for node_name: String in ["Illustration", "Message", "Line_3"]:
+		still = still and (_find(node_name) as Control).modulate.a == 1.0
+	_check(still, "under reduced motion the note is whole on its first frame and the screen does not process")
+	await _set_setting(&"reduced_motion", false)
+	await _navigate(&"title")
 
 
 func _test_continue_paths() -> void:
@@ -442,11 +590,16 @@ func _test_portrait() -> void:
 	root.size = Vector2i(1280, 720)
 	_settings.set(&"high_contrast_mode", false)
 	await _set_setting(&"font_scale", 1.0)
+	await _set_setting(&"reduced_motion", false)
 	await _navigate(&"splash")
+	var before_flip: Node = _screen()
 	root.size = Vector2i(390, 664)
 	await _frames(4)
 	_check(UiStyle.portrait_form(), "a 390x664 window is the portrait form")
 	_check(_screen_id() == &"splash", "the splash is open after the flip")
+	_check(_screen() != before_flip, "the flip reopened the screen")
+	_check(bool(_audio.call(&"is_music_held")), "after the flip the new splash still holds the music (the old one did not release it)")
+	_check(not bool(_screen().call(&"is_arriving")) and is_equal_approx(float(_screen().call(&"arrival_alpha")), 1.0), "after the flip the note is whole at once: no second arrival")
 	_check(root.gui_get_focus_owner() == _find("ContinueButton"), "after the flip the focus is on Continue")
 	for frame: Vector2i in [Vector2i(390, 664), Vector2i(360, 560), Vector2i(430, 740), Vector2i(768, 1024)]:
 		root.size = frame
@@ -464,7 +617,14 @@ func _test_portrait() -> void:
 				_check(UiStyle.portrait_form(), "%s: the portrait form" % where)
 				await _check_fit(where, view, scale, scale > 1.0)
 				_check(bool(_screen().get(&"fit_stacked")), "%s: the drawing is stacked above the text" % where)
-				var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
+				var scroll: ScrollContainer = _screen().get_node_or_null("Scroll") as ScrollContainer
+				var footer: Control = _screen().get_node_or_null("Footer") as Control
+				var pill: Control = _find("ContinueButton") as Control
+				var in_footer: bool = scroll != null and footer != null and pill != null and footer.is_ancestor_of(pill) and not scroll.is_ancestor_of(pill)
+				_check(in_footer and scroll.is_ancestor_of(_find("Illustration")) and scroll.is_ancestor_of(_find("Line_3")), "%s: Continue is in the footer, the drawing and the text in Scroll" % where)
+				if in_footer:
+					var strip: Rect2 = footer.get_global_rect()
+					_check(scroll.get_global_rect().end.y <= strip.position.y + 0.5 and is_equal_approx(strip.end.y, view.end.y) and strip.grow(0.5).encloses(pill.get_global_rect()), "%s: the footer is the bottom of the window, under Scroll (%.0f px tall)" % [where, strip.size.y])
 				var bar: VScrollBar = scroll.get_v_scroll_bar() if scroll != null else null
 				var overflow: float = (bar.max_value - bar.page) if bar != null else 0.0
 				if scale <= 1.0:
@@ -487,6 +647,7 @@ func _check_scroll_keys(where: String, scroll: ScrollContainer, end: int) -> voi
 	button.grab_focus()
 	scroll.scroll_vertical = 0
 	await _frames(1)
+	var place: Rect2 = button.get_global_rect()
 	await _tap(&"ui_down")
 	var after_down: int = scroll.scroll_vertical
 	_check(after_down > 0, "%s: Down on Continue scrolls the note (%d)" % [where, after_down])
@@ -494,11 +655,14 @@ func _check_scroll_keys(where: String, scroll: ScrollContainer, end: int) -> voi
 	_check(scroll.scroll_vertical > after_down or scroll.scroll_vertical == end, "%s: Page Down scrolls further (%d)" % [where, scroll.scroll_vertical])
 	await _tap(&"ui_end")
 	_check(scroll.scroll_vertical == end, "%s: End scrolls to the end (%d of %d)" % [where, scroll.scroll_vertical, end])
+	var last: Control = _find("Line_3") as Control
+	_check(last.get_global_rect().end.y <= scroll.get_global_rect().end.y + 0.5, "%s: at the end the content note is whole above Continue" % where)
 	await _tap(&"ui_up")
 	_check(scroll.scroll_vertical < end, "%s: Up scrolls back" % where)
 	await _tap(&"ui_home")
 	_check(scroll.scroll_vertical == 0, "%s: Home scrolls to the top" % where)
 	_check(button.has_focus() and _screen_id() == &"splash", "%s: the keys leave the focus on Continue" % where)
+	_check(button.get_global_rect().is_equal_approx(place), "%s: Continue did not move while the note scrolled" % where)
 
 
 ## The fit checks of one state of the open splash. With `may_scroll`
@@ -541,6 +705,29 @@ func _check_fit(where: String, view: Rect2, scale: float, may_scroll: bool = fal
 	var button: Button = _find("ContinueButton") as Button
 	_check(button != null and button.size.y >= UiStyle.SIZE_TARGET and button.size.x >= UiStyle.SIZE_TARGET, "%s: Continue is at least %d px tall (%.0f)" % [where, UiStyle.SIZE_TARGET, button.size.y if button != null else 0.0])
 	_check(button != null and button.get_theme_font_size(&"font_size") >= UiStyle.MIN_TEXT_PX, "%s: Continue's text is at least %d px" % [where, UiStyle.MIN_TEXT_PX])
+	_check(button != null and view.encloses(button.get_global_rect()) and (scroll == null or not scroll.is_ancestor_of(button)), "%s: Continue is whole on screen" % where)
+	# Room at the edges: the note, its parts and Continue keep 16 px or more
+	# to the window's sides (and to its top and bottom where nothing scrolls).
+	var close: PackedStringArray = PackedStringArray()
+	var unbalanced: PackedStringArray = PackedStringArray()
+	for node_name: String in ["Illustration", "Signature", "Heading", "Line_0", "Line_1", "Line_2", "Line_3", "ContinueButton"]:
+		var part: Control = _find(node_name) as Control
+		var rect: Rect2 = part.get_global_rect()
+		var scrolled: bool = may_scroll and scroll != null and scroll.is_ancestor_of(part)
+		var room: float = minf(rect.position.x - view.position.x, view.end.x - rect.end.x)
+		if not scrolled:
+			room = minf(room, minf(rect.position.y - view.position.y, view.end.y - rect.end.y))
+		if room < float(CreatorSplash.EDGE_MIN) - 0.5:
+			close.append("%s %.0f px" % [node_name, room])
+		var label: Label = part as Label
+		if label != null and label.get_line_count() > 1:
+			var font: Font = label.get_theme_font(&"font")
+			var font_size: int = label.get_theme_font_size(&"font_size")
+			if CreatorSplash.line_count(label.text, font, font_size, label.size.x - 3.0) <= label.get_line_count():
+				unbalanced.append("%s (%d lines in %.0f px)" % [node_name, label.get_line_count(), label.size.x])
+	_check(close.is_empty(), "%s: %d px or more between the note and the window's edges %s" % [where, CreatorSplash.EDGE_MIN, str(close)])
+	_check(unbalanced.is_empty(), "%s: every wrapped label has its balanced width %s" % [where, str(unbalanced)])
+	_check_order(where, may_scroll and scroll != null and scroll.get_v_scroll_bar().max_value - scroll.get_v_scroll_bar().page > 0.5)
 	var picture: Control = _find("Illustration") as Control
 	var smallest: float = CreatorSplash.ILLUSTRATION_SIDES[CreatorSplash.ILLUSTRATION_SIDES.size() - 1]
 	_check(picture != null and picture.is_visible_in_tree() and minf(picture.size.x, picture.size.y) >= smallest - 0.5, "%s: the drawing is shown at %.0f px or more (%.0f)" % [where, smallest, minf(picture.size.x, picture.size.y) if picture != null else 0.0])
@@ -560,7 +747,7 @@ func _test_illustration() -> void:
 
 	# Two tokens only.
 	var tokens: Array[StringName] = BlanketIllustration.palette_tokens()
-	_check(tokens.size() == 2 and tokens.has(&"text.primary") and tokens.has(&"surface.panel"), "the drawing's palette is text.primary and surface.panel %s" % str(tokens))
+	_check(tokens.size() == 2 and tokens.has(&"text.primary") and tokens.has(&"board.bg") and tokens.has(CreatorSplash.GROUND_TOKEN), "the drawing's palette is text.primary and the ground it sits on, board.bg %s" % str(tokens))
 	var roles: Dictionary = {}
 	var kinds: Dictionary = {}
 	var lit: Array[Dictionary] = BlanketIllustration.shapes(0.2)
@@ -575,7 +762,7 @@ func _test_illustration() -> void:
 	for hc: bool in [false, true]:
 		var colors: Dictionary = BlanketIllustration.palette(hc, &"off", 0.2)
 		var ink: Color = UiStyle.color_for(&"text.primary", hc)
-		var dark: Color = UiStyle.color_for(&"surface.panel", hc)
+		var dark: Color = UiStyle.color_for(&"board.bg", hc)
 		var glow: Color = colors[BlanketIllustration.GLOW]
 		var exact: bool = colors.size() == 3 and colors[BlanketIllustration.INK] == ink and colors[BlanketIllustration.DARK] == dark and Color(glow, 1.0) == Color(ink, 1.0) and is_equal_approx(glow.a, 0.2)
 		_check(exact, "%s contrast: the colours are exactly the two tokens (the glow is the ink at a low alpha)" % ("high" if hc else "normal"))
@@ -611,8 +798,9 @@ func _test_illustration() -> void:
 	var start: float = picture.glow_alpha()
 	picture.advance(BlanketIllustration.BREATH_PERIOD * 0.5)
 	_check(start > 0.0 and picture.glow_alpha() > start, "advance() moves the breath (%.2f -> %.2f)" % [start, picture.glow_alpha()])
-	# Nothing else moves: no other node of the screen processes, and once
-	# Main's fade has ended no tween runs.
+	# Nothing else moves: once the note has arrived no other node of the
+	# screen processes, and once Main's fade has ended no tween runs.
+	await _wait(CreatorSplash.ARRIVAL_SEC + 0.3)
 	var moving: PackedStringArray = PackedStringArray()
 	var nodes: Array[Node] = [_screen()]
 	nodes.append_array(_screen().find_children("*", "", true, false))

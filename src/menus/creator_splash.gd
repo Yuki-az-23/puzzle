@@ -20,7 +20,8 @@ extends Control
 ##   open it holds the music back (AudioManager.set_music_hold(true) in
 ##   _ready()), so the music does not fade in behind the note; the hold is
 ##   released in continue_to_title() and again in _exit_tree(), so no way of
-##   leaving the screen keeps it. The only motion is the slow breath of the
+##   leaving the screen keeps it. The only motions are the note's arrival
+##   (see ARRIVAL; none under reduced motion) and the slow breath of the
 ##   drawing's screen glow, which is off under reduced motion and in high
 ##   contrast (BlanketIllustration).
 ##
@@ -35,36 +36,77 @@ extends Control
 ##   carries the same description itself (accessibility_name "Drawing"). The
 ##   button's accessibility_description names its key as text.
 ##
-## LOOK AND FIT
-##   Everything comes from the UiStyle Theme that Main sets (type variations,
-##   the chamfered panel, the primary button), so contrast, colour-blind mode
-##   and font scale follow live. The screen never scrolls. _fit() tries the
-##   arrangements of _candidates() in order and keeps the first whose panel
-##   fits the window (fit_index, fit_stacked, fit_side): the drawing beside
-##   the text at ILLUSTRATION_SIDES from the largest down, then the drawing
-##   stacked above the text at STACKED_SIDES (stacked first on a window that
-##   is taller than wide), each first with the heading at the "title" step
-##   and then at the "heading" step. The text column is as wide as TEXT_WIDTH
-##   x font scale or as the window allows, and its lines wrap. With these the
-##   note fits 1280x720 and 960x540 (compact, UiStyle.is_compact(): smaller
-##   gaps and a 44 px button) at every font scale from 0.8 to 2.0; Continue
-##   stays at least 44 px tall and no text goes below UiStyle.MIN_TEXT_PX.
-##   Upright (spec 15.25, UiStyle.portrait_form()) the window is taller
-##   than wide, so the stacked arrangements come first; the note fits
-##   390x664, 360x560, 430x740 and 768x1024 at font scale 1.0 and below.
-##   Upright the screen is built inside a ScrollContainer ("Scroll", no
-##   sideways scroll, starting at the top, not following the focus): when no
-##   arrangement fits the height (a small phone at a large font scale, where
-##   spec 15.25 allows a page scroll), the most compact stacked one is used
-##   and the note scrolls. Confirm continues from anywhere, as always.
-##   Continue, the only focus stop, scrolls a note that scrolls with the
-##   keys (_on_continue_input()): Up / Down a line, Page Up / Page Down a
-##   page, Home / End to the ends, so a keyboard player can read all of it
-##   before going on. When
-##   Continue with its keycap is wider than the text column, the keycap
-##   moves above the word (_place_key_icon()). After
-##   a layout flip Main reopens the screen and calls focus_default()
-##   (Continue).
+## LOOK AND FIT (Dark Stage: no box, light on a near-black stage)
+##   The note has no panel and no border. The screen paints its own ground
+##   ("Ground", a flat ColorRect in the token board.bg) and the drawing and
+##   the text sit straight on it; the drawing's own ground token is the same
+##   (BlanketIllustration.ROLE_TOKENS). Colours and fonts come from UiStyle
+##   (the Theme's type variations, and the tokens stage.muted and stage.ink
+##   set on two labels by _refresh_colors()), so contrast, colour-blind mode
+##   and font scale follow live.
+##
+##   The text column, top to bottom (node names in brackets):
+##     the signature, a small muted eyebrow line   [Signature]  stage.muted
+##     the heading                                 [Heading]
+##       gap
+##     the three lines of the note                 [Line_0..2]
+##       larger gap
+##     the content note, in the quieter stage text [Line_3]     stage.ink
+##       larger gap
+##     Continue                                    [ContinueButton]
+##   Signature and Heading are in "Head", Line_0..2 in "Body", both in
+##   "Message"; the gaps are gaps(tight).
+##
+##   Continue is the Dark Stage filled pill, the look of the HUD's Pulse
+##   button (UiStyle.BUTTON_PULSE, BUTTON_PULSE_COMPACT in a compact window:
+##   stage.fill with the ink on.stage; its focus is the focus.ring ring with
+##   focus.gap). It is at least 44 px tall everywhere.
+##
+##   BALANCED WRAPPING. A wrapped label is never left at the column's width
+##   when a narrower one keeps the same number of lines: each label gets
+##   balanced_width() (the smallest width with the line count it has at the
+##   column width; smallest_width() is the pure search), so no line ends in
+##   one orphaned word where the text could be shared out evenly. The label
+##   is then centred in the column (stacked) or sits at its start (beside
+##   the drawing; the right in Hebrew). A label that would not shape as
+##   measured keeps the column width.
+##
+##   _fit() tries the arrangements of _candidates() in order and keeps the
+##   first that fits the window (fit_index, fit_stacked, fit_side,
+##   fit_tight): first with the roomy gaps and then with the tight ones, for
+##   each heading step ("title", then "heading": calm gaps matter more than
+##   a large heading), the drawing beside the text at ILLUSTRATION_SIDES
+##   from the largest down, and the drawing stacked above the text at
+##   STACKED_SIDES (stacked first on a window that is taller than wide). The text column is as wide as TEXT_WIDTH x font scale or as
+##   the window allows. The note keeps edge_px() free to every window edge
+##   (16 px or more). With these the note fits 1280x720 and 960x540
+##   (compact, UiStyle.is_compact()) at every font scale from 0.8 to 2.0
+##   without scrolling, and no text goes below UiStyle.MIN_TEXT_PX.
+##
+##   UPRIGHT (spec 15.25, UiStyle.portrait_form()). Continue is always on
+##   screen: it sits in "Footer", a strip at the bottom of the window, and
+##   the drawing and the text are in the ScrollContainer "Scroll" above it
+##   (no sideways scroll, starting at the top, not following the focus).
+##   The note fits 390x664, 360x560, 430x740 and 768x1024 at font scale 1.0
+##   and below. When no arrangement fits the height (a phone at a large font
+##   scale, where spec 15.25 allows a page scroll) the smallest stacked
+##   drawing and the smaller heading are used with the roomy gaps, and only
+##   the note scrolls, above Continue. Upright Continue's word is at the
+##   "label" type step, so it and its keycap fit a phone's width. Continue, the
+##   only focus stop, scrolls it with the keys (_on_continue_input()): Up /
+##   Down a line, Page Up / Page Down a page, Home / End to the ends. When
+##   Continue with its keycap is wider than the window allows, the keycap
+##   moves above the word (_place_key_icon()). After a layout flip Main
+##   reopens the screen and calls focus_default() (Continue).
+##
+## ARRIVAL
+##   The drawing and the text ease in from transparent over ARRIVAL_SEC
+##   (0.6 s, never under UiStyle.LIGHT_EASE_MIN; arrival_alpha()). Continue
+##   does not: it is there, focused, from the first frame, and one press
+##   continues at any moment. Under reduced motion there is no arrival: the
+##   note is whole at once. _process() calls step(delta) and stops when the
+##   arrival has ended, so afterwards the screen does not process; a test
+##   drives it with set_process(false) + step(). No tween, no timer.
 
 const Shell := preload("res://src/main/main.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
@@ -72,6 +114,8 @@ const Keycap := preload("res://src/ui/keycap.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const BlanketIllustration := preload("res://src/ui/blanket_illustration.gd")
 const I18n := preload("res://src/systems/i18n.gd")
+const KeyHints := preload("res://src/ui/key_hints.gd")
+
 
 const HEADING: String = "Best with headphones"
 ## One keyboard scroll step (a line of body text at font scale 1.0).
@@ -82,37 +126,75 @@ const LINES: PackedStringArray = [
 	"Take your time. You can rest whenever you like.",
 	"This game gently touches on grief and guilt.",
 ]
+## The index in LINES of the content note (spec 15.27 A.11), set apart.
+const CONTENT_NOTE: int = 3
 const SIGNATURE: String = "A note from the game's creator"
 const CONTINUE: String = "Continue"
+
+## The ground the note sits on, the eyebrow's colour and the content note's.
+const GROUND_TOKEN: StringName = &"board.bg"
+const SIGNATURE_TOKEN: StringName = &"stage.muted"
+const NOTE_TOKEN: StringName = &"stage.ink"
 
 ## Width of the text column at font scale 1.0.
 const TEXT_WIDTH: float = 440.0
 ## The narrowest text column an arrangement may leave.
 const TEXT_WIDTH_MIN: float = 220.0
 const BUTTON_WIDTH: float = 200.0
+## Upright, a window at least this tall gets the taller Continue.
+const FOOTER_TALL_VIEW: float = 640.0
 ## Sizes of the (square) drawing, in the order tried: beside the text, and
 ## stacked above it.
 const ILLUSTRATION_SIDES: Array[float] = [280.0, 240.0, 200.0, 168.0, 136.0, 112.0, 96.0]
-const STACKED_SIDES: Array[float] = [200.0, 160.0, 128.0, 96.0]
+const STACKED_SIDES: Array[float] = [280.0, 240.0, 200.0, 160.0, 128.0, 96.0]
 ## Heading type steps, in the order tried.
 const HEADING_STEPS: Array[StringName] = [&"title", &"heading"]
+## The least room between the note and a window edge, and the most.
+const EDGE_MIN: int = 16
+const EDGE_MAX: int = 32
+## Seconds of the note's arrival (see ARRIVAL).
+const ARRIVAL_SEC: float = 0.6
 
+var _ground: ColorRect = null
+var _scroll: ScrollContainer = null
+var _footer: MarginContainer = null
 var _frame: MarginContainer = null
-var _panel: PanelContainer = null
 var _layout: BoxContainer = null
 var _illustration: BlanketIllustration = null
 var _text_column: VBoxContainer = null
+var _message: VBoxContainer = null
+var _head: VBoxContainer = null
+var _body: VBoxContainer = null
 var _heading: Label = null
 var _lines: Array[Label] = []
 var _signature: Label = null
 var _continue_button: Button = null
 var _leaving: bool = false
+## Seconds of the arrival played so far (ARRIVAL_SEC and more: over).
+var _arrival: float = 0.0
+## True when Main reopened the screen (a layout flip, reload_params()): the
+## note had arrived already, so it is whole at once.
+var _arrived_on_entry: bool = false
 
 ## What _fit() chose last: the index into _candidates(), whether the drawing
-## is stacked above the text, and the drawing's side in px.
+## is stacked above the text, the drawing's side in px, and whether the
+## tight gaps are used.
 var fit_index: int = 0
 var fit_stacked: bool = false
 var fit_side: float = 0.0
+var fit_tight: bool = false
+
+
+## Main calls this before the screen enters the tree. `{"arrived": true}`
+## (from reload_params(), after a layout flip): no second arrival.
+func setup(params: Dictionary) -> void:
+	_arrived_on_entry = bool(params.get("arrived", false))
+
+
+## What Main reopens the screen with after a layout flip (spec 15.25): the
+## note is whole at once, it does not go dark and arrive again.
+func reload_params() -> Dictionary:
+	return {"arrived": true}
 
 
 func _ready() -> void:
@@ -120,6 +202,7 @@ func _ready() -> void:
 	accessibility_name = I18n.t(SIGNATURE)
 	_hold_music(true)
 	_build()
+	_refresh_colors()
 	_refresh_key()
 	resized.connect(_fit)
 	_fit()
@@ -127,12 +210,80 @@ func _ready() -> void:
 	if settings_node != null:
 		settings_node.setting_changed.connect(_on_setting_changed)
 		settings_node.key_bindings_changed.connect(_on_bindings_changed)
+	# Key hints come back on a touch phone's first key (spec 15.23): the cap
+	# returns to Continue, so the button is fitted again.
+	var hints: KeyHints = KeyHints.shared()
+	if not hints.changed.is_connected(_on_key_hints_changed):
+		hints.changed.connect(_on_key_hints_changed)
 	Shell.focus_silently(_continue_button)
 	Shell.announce(spoken_text())
+	_arrival = ARRIVAL_SEC if (_arrived_on_entry or UiStyle.reduced_motion()) else 0.0
+	_show_arrival()
 
 
 func _exit_tree() -> void:
+	var hints: KeyHints = KeyHints.shared()
+	if hints.changed.is_connected(_on_key_hints_changed):
+		hints.changed.disconnect(_on_key_hints_changed)
+	# A layout flip reopens the splash: the new one is in the tree and holds
+	# the music before this one leaves, so this one must not release it.
+	var main: Node = get_parent()
+	if main != null and main.get(&"current_screen_id") == Shell.SCREEN_SPLASH and main.get(&"current_screen") != self:
+		return
 	_hold_music(false)
+
+
+func _process(delta: float) -> void:
+	step(delta)
+
+
+## Moves the note's arrival on by `delta` seconds (see ARRIVAL). Once it has
+## ended the screen stops processing.
+func step(delta: float) -> void:
+	if UiStyle.reduced_motion():
+		_arrival = ARRIVAL_SEC
+	else:
+		_arrival = minf(_arrival + maxf(0.0, delta), ARRIVAL_SEC)
+	_show_arrival()
+
+
+## True while the note is still easing in.
+func is_arriving() -> bool:
+	return _arrival < ARRIVAL_SEC
+
+
+## The alpha of the drawing and the text right now: 0 to 1.
+func arrival_alpha() -> float:
+	return arrival_alpha_at(_arrival)
+
+
+## The note's alpha `seconds` into its arrival: a smooth step from 0 to 1
+## over ARRIVAL_SEC. Pure.
+static func arrival_alpha_at(seconds: float) -> float:
+	return smoothstep(0.0, 1.0, clampf(seconds / ARRIVAL_SEC, 0.0, 1.0))
+
+
+func _show_arrival() -> void:
+	var alpha: float = arrival_alpha()
+	for part: Control in _arriving_parts():
+		part.modulate.a = alpha
+	# Only ever off: a test that stopped processing and drives step() keeps it
+	# stopped (a node with _process() processes by itself from the start).
+	if not is_arriving():
+		set_process(false)
+
+
+## What eases in: the drawing and the text, never Continue.
+func _arriving_parts() -> Array[Control]:
+	var parts: Array[Control] = []
+	for part: Control in [_illustration, _message, _content_note()]:
+		if part != null:
+			parts.append(part)
+	return parts
+
+
+func _content_note() -> Label:
+	return _lines[CONTENT_NOTE] if _lines.size() > CONTENT_NOTE else null
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -159,16 +310,15 @@ func focus_default() -> void:
 ## upright note that scrolls (see LOOK AND FIT); otherwise they do nothing
 ## here.
 func _on_continue_input(event: InputEvent) -> void:
-	var scroll: ScrollContainer = get_node_or_null("Scroll") as ScrollContainer
-	if scroll == null or not event.is_pressed():
+	if _scroll == null or not event.is_pressed():
 		return
-	var bar: VScrollBar = scroll.get_v_scroll_bar()
+	var bar: VScrollBar = _scroll.get_v_scroll_bar()
 	var end: int = int(maxf(bar.max_value - bar.page, 0.0))
 	if end <= 0:
 		return
-	var at: int = scroll.scroll_vertical
+	var at: int = _scroll.scroll_vertical
 	var line: int = maxi(UiStyle.text_px(BODY_LINE_PX), 1)
-	var page: int = maxi(int(scroll.size.y) - line, line)
+	var page: int = maxi(int(_scroll.size.y) - line, line)
 	var to: int = at
 	if event.is_action(&"ui_down", true):
 		to = at + line
@@ -184,7 +334,7 @@ func _on_continue_input(event: InputEvent) -> void:
 		to = 0
 	else:
 		return
-	scroll.scroll_vertical = clampi(to, 0, end)
+	_scroll.scroll_vertical = clampi(to, 0, end)
 	_continue_button.accept_event()
 
 
@@ -220,6 +370,83 @@ static func _hold_music(held: bool) -> void:
 		audio.call(&"set_music_hold", held)
 
 
+## The room between the note and the edges of a window of `view`: EDGE_MIN
+## (16 px) at least, more where the window allows. Upright it grows with the
+## window's width; sideways it is 16 px in a compact window and 24 px
+## otherwise. Pure.
+static func edge_px(view: Vector2, upright: bool) -> int:
+	if upright:
+		return clampi(int(view.x * 0.06), EDGE_MIN, EDGE_MAX)
+	return EDGE_MIN if UiStyle.is_compact(view) else UiStyle.SPACE_6
+
+
+## The gaps of the note in px, roomy or `tight`: "head" between the
+## signature and the heading, "line" between the lines of the note,
+## "message" between the heading and the lines, "section" before the content
+## note and before Continue, "beside" / "stacked" between the drawing and
+## the text. Pure.
+static func gaps(tight: bool) -> Dictionary:
+	if tight:
+		return {
+			&"head": 0, &"line": UiStyle.SPACE_1, &"message": UiStyle.SPACE_2,
+			&"section": UiStyle.SPACE_3, &"beside": UiStyle.SPACE_4, &"stacked": UiStyle.SPACE_3,
+		}
+	return {
+		&"head": UiStyle.SPACE_1, &"line": UiStyle.SPACE_2, &"message": UiStyle.SPACE_4,
+		&"section": UiStyle.SPACE_8, &"beside": UiStyle.SPACE_12, &"stacked": UiStyle.SPACE_6,
+	}
+
+
+## The smallest whole width from 1 to `column` at which `lines_at` (a
+## Callable: width in px -> number of lines) gives the same number of lines
+## as at `column`; `column` itself when it is under 1. `lines_at` must never
+## give more lines for a wider width. Pure: this is the whole rule of
+## BALANCED WRAPPING.
+static func smallest_width(column: float, lines_at: Callable) -> float:
+	var high: int = floori(column)
+	if high < 1:
+		return column
+	var lines: int = int(lines_at.call(float(high)))
+	var low: int = 1
+	while low < high:
+		@warning_ignore("integer_division")
+		var middle: int = (low + high) / 2
+		if int(lines_at.call(float(middle))) <= lines:
+			high = middle
+		else:
+			low = middle + 1
+	return float(high)
+
+
+## A paragraph of `text` shaped as a Label with AUTOWRAP_WORD_SMART shapes it.
+static func _paragraph(text: String, font: Font, font_size: int) -> TextParagraph:
+	var paragraph: TextParagraph = TextParagraph.new()
+	paragraph.break_flags = TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE \
+			| TextServer.BREAK_TRIM_START_EDGE_SPACES | TextServer.BREAK_TRIM_END_EDGE_SPACES
+	paragraph.add_string(text, font, font_size)
+	return paragraph
+
+
+## The number of lines `text` wraps to at `width` px.
+static func line_count(text: String, font: Font, font_size: int, width: float) -> int:
+	var paragraph: TextParagraph = _paragraph(text, font, font_size)
+	paragraph.width = width
+	return paragraph.get_line_count()
+
+
+## The width to give a wrapping label of `text` in a column `column` px
+## wide: the smallest width that keeps the number of lines it has at
+## `column` (see BALANCED WRAPPING), never more than `column`.
+static func balanced_width(text: String, font: Font, font_size: int, column: float) -> float:
+	if font == null or text.is_empty() or column < 1.0:
+		return column
+	var paragraph: TextParagraph = _paragraph(text, font, font_size)
+	var lines_at: Callable = func(width: float) -> int:
+		paragraph.width = width
+		return paragraph.get_line_count()
+	return minf(smallest_width(column, lines_at), column)
+
+
 ## A Theme-styled label that wraps inside the text column.
 static func _label(text: String, variation: StringName) -> Label:
 	var label: Label = Label.new()
@@ -229,38 +456,49 @@ static func _label(text: String, variation: StringName) -> Label:
 	return label
 
 
+static func _column(node_name: String) -> VBoxContainer:
+	var box: VBoxContainer = VBoxContainer.new()
+	box.name = node_name
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return box
+
+
 func _build() -> void:
+	_ground = ColorRect.new()
+	_ground.name = "Ground"
+	_ground.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_ground)
+	_ground.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	var upright: bool = UiStyle.portrait_form()
 	var center: CenterContainer = CenterContainer.new()
 	center.name = "Center"
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	if UiStyle.portrait_form():
-		# Upright the note may scroll (see LOOK AND FIT).
-		var scroll: ScrollContainer = ScrollContainer.new()
-		scroll.name = "Scroll"
-		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-		scroll.follow_focus = false
-		add_child(scroll)
-		scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	if upright:
+		# Upright the note may scroll, above Continue (see LOOK AND FIT).
+		_scroll = ScrollContainer.new()
+		_scroll.name = "Scroll"
+		_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		_scroll.follow_focus = false
+		add_child(_scroll)
+		_scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		center.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		scroll.add_child(center)
+		_scroll.add_child(center)
 	else:
 		add_child(center)
 		center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 	_frame = MarginContainer.new()
 	_frame.name = "Frame"
+	_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	center.add_child(_frame)
-
-	_panel = PanelContainer.new()
-	_panel.name = "NotePanel"
-	_panel.theme_type_variation = UiStyle.PANEL_CHAMFER
-	_frame.add_child(_panel)
 
 	_layout = BoxContainer.new()
 	_layout.name = "Layout"
+	_layout.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_layout.alignment = BoxContainer.ALIGNMENT_CENTER
-	_panel.add_child(_layout)
+	_frame.add_child(_layout)
 
 	_illustration = BlanketIllustration.new()
 	_illustration.name = "Illustration"
@@ -268,35 +506,58 @@ func _build() -> void:
 	_illustration.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_layout.add_child(_illustration)
 
-	_text_column = VBoxContainer.new()
-	_text_column.name = "TextColumn"
+	_text_column = _column("TextColumn")
 	_text_column.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_layout.add_child(_text_column)
+	_message = _column("Message")
+	_text_column.add_child(_message)
+	_head = _column("Head")
+	_message.add_child(_head)
+	_body = _column("Body")
+	_message.add_child(_body)
+
+	_signature = _label(I18n.t(SIGNATURE), UiStyle.LABEL_CAPTION)
+	_signature.name = "Signature"
+	_head.add_child(_signature)
 
 	_heading = _label(I18n.t(HEADING), UiStyle.HEADER_TITLE)
 	_heading.name = "Heading"
-	_text_column.add_child(_heading)
+	_head.add_child(_heading)
 
 	for i: int in LINES.size():
 		var line: Label = _label(I18n.t(LINES[i]), UiStyle.LABEL_BODY)
 		line.name = "Line_%d" % i
-		_text_column.add_child(line)
+		if i == CONTENT_NOTE:
+			_text_column.add_child(line)
+		else:
+			_body.add_child(line)
 		_lines.append(line)
 
-	_signature = _label(I18n.t(SIGNATURE), UiStyle.LABEL_MUTED)
-	_signature.name = "Signature"
-	_text_column.add_child(_signature)
-
-	# A Shell button (sounds, accessibility, 44 px target) with the Theme's
-	# primary look, as on the title screen.
+	# A Shell button (sounds, accessibility, 44 px target) with the look of
+	# the HUD's Pulse button: the Dark Stage filled pill.
 	_continue_button = Shell.make_button(I18n.t(CONTINUE), &"button", "")
 	_continue_button.name = "ContinueButton"
 	_continue_button.remove_meta(Shell.META_FONT)
 	_continue_button.remove_meta(Shell.META_KIND)
-	_continue_button.theme_type_variation = UiStyle.BUTTON_PRIMARY
+	_continue_button.theme_type_variation = UiStyle.BUTTON_PULSE
 	_continue_button.pressed.connect(continue_to_title)
 	_continue_button.gui_input.connect(_on_continue_input)
-	_text_column.add_child(_continue_button)
+	if upright:
+		_footer = MarginContainer.new()
+		_footer.name = "Footer"
+		_footer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_footer)
+		_footer.add_child(_continue_button)
+	else:
+		_text_column.add_child(_continue_button)
+
+
+## The colours that are not the Theme's: the ground, the eyebrow and the
+## content note (tokens, so they follow contrast and colour-blind mode).
+func _refresh_colors() -> void:
+	_ground.color = UiStyle.color(GROUND_TOKEN)
+	_signature.add_theme_color_override(&"font_color", UiStyle.color(SIGNATURE_TOKEN))
+	_content_note().add_theme_color_override(&"font_color", UiStyle.color(NOTE_TOKEN))
 
 
 ## The Continue button's keycap and its spoken shortcut, for the keys bound
@@ -311,22 +572,24 @@ func _refresh_key() -> void:
 
 
 ## Every arrangement _fit() may use for a window of `view`, in the order
-## tried, as [stacked: bool, side: float, heading step: StringName].
+## tried, as [stacked: bool, side: float, heading step: StringName, tight
+## gaps: bool].
 static func _candidates(view: Vector2) -> Array[Array]:
-	var beside: Array[Array] = []
-	var stacked: Array[Array] = []
-	for step: StringName in HEADING_STEPS:
-		for side: float in ILLUSTRATION_SIDES:
-			beside.append([false, side, step])
-		for side: float in STACKED_SIDES:
-			stacked.append([true, side, step])
 	var all: Array[Array] = []
-	if view.y > view.x:
-		all.append_array(stacked)
-		all.append_array(beside)
-	else:
-		all.append_array(beside)
-		all.append_array(stacked)
+	for tight: bool in [false, true]:
+		for step: StringName in HEADING_STEPS:
+			var beside: Array[Array] = []
+			var stacked: Array[Array] = []
+			for side: float in ILLUSTRATION_SIDES:
+				beside.append([false, side, step, tight])
+			for side: float in STACKED_SIDES:
+				stacked.append([true, side, step, tight])
+			if view.y > view.x:
+				all.append_array(stacked)
+				all.append_array(beside)
+			else:
+				all.append_array(beside)
+				all.append_array(stacked)
 	return all
 
 
@@ -344,85 +607,149 @@ func _fit() -> void:
 			chosen = i
 			fits = true
 			break
-	var scroll: ScrollContainer = get_node_or_null("Scroll") as ScrollContainer
-	if not fits and scroll != null:
-		# Upright the note scrolls: the most compact stacked arrangement, in
-		# the width the scroll bar leaves.
+	var bar: float = 0.0
+	if not fits and _scroll != null:
+		# Upright the note scrolls: the smallest stacked drawing and the
+		# smaller heading, with the roomy gaps (height is no longer short),
+		# in the width the scroll bar leaves.
 		for i: int in range(candidates.size() - 1, -1, -1):
-			if bool(candidates[i][0]):
+			if bool(candidates[i][0]) and not bool(candidates[i][3]):
 				chosen = i
 				break
-		view.x -= scroll.get_v_scroll_bar().get_combined_minimum_size().x
+		bar = _scroll.get_v_scroll_bar().get_combined_minimum_size().x
 	if not fits:
-		_apply(view, candidates[chosen])
+		_apply(view, candidates[chosen], bar)
 	fit_index = chosen
 	var picked: Array = candidates[chosen]
 	fit_stacked = picked[0]
 	fit_side = picked[1]
+	fit_tight = picked[3]
 
 
-## Lays the screen out as `candidate` for a window of `view`. Returns true
-## when the panel then fits the window in both directions.
-func _apply(view: Vector2, candidate: Array) -> bool:
+## Lays the screen out as `candidate` for a window of `view` (`bar`: the
+## width a scroll bar takes from the note). Returns true when the note then
+## fits its room in both directions.
+func _apply(view: Vector2, candidate: Array, bar: float = 0.0) -> bool:
 	var stacked: bool = candidate[0]
 	var side: float = candidate[1]
 	var step: StringName = candidate[2]
+	var tight: bool = candidate[3]
 	var compact: bool = UiStyle.is_compact(view)
-	var edge: int = UiStyle.SPACE_1 if compact else UiStyle.SPACE_3
-	for margin: StringName in [&"margin_left", &"margin_right", &"margin_top", &"margin_bottom"]:
-		_frame.add_theme_constant_override(margin, edge)
-	var gap: int = UiStyle.SPACE_3 if compact else UiStyle.SPACE_6
-	var text_gap: int = UiStyle.SPACE_1 if compact else UiStyle.SPACE_3
+	var upright: bool = _footer != null
+	var edge: int = edge_px(view, upright)
+	var gap: Dictionary = gaps(tight)
+	# Upright the footer strip follows: the frame's bottom margin and the
+	# footer's top margin, half each, are the "section" gap before Continue.
+	@warning_ignore("integer_division")
+	var half_gap: int = (int(gap[&"section"]) + 1) / 2
+	var bottom: int = half_gap if upright else edge
+	_frame.add_theme_constant_override(&"margin_left", edge)
+	_frame.add_theme_constant_override(&"margin_right", edge)
+	_frame.add_theme_constant_override(&"margin_top", edge)
+	_frame.add_theme_constant_override(&"margin_bottom", bottom)
+	var layout_gap: int = gap[&"stacked"] if stacked else gap[&"beside"]
 	_layout.vertical = stacked
-	_layout.add_theme_constant_override(&"separation", gap)
-	_text_column.add_theme_constant_override(&"separation", text_gap)
+	_layout.add_theme_constant_override(&"separation", layout_gap)
+	_text_column.add_theme_constant_override(&"separation", int(gap[&"section"]))
+	_message.add_theme_constant_override(&"separation", int(gap[&"message"]))
+	_head.add_theme_constant_override(&"separation", int(gap[&"head"]))
+	_body.add_theme_constant_override(&"separation", int(gap[&"line"]))
 	_illustration.side = side
-
 	_heading.add_theme_font_size_override(&"font_size", UiStyle.type_px(step))
-	var align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_CENTER if stacked else HORIZONTAL_ALIGNMENT_LEFT
-	var labels: Array[Label] = [_heading, _signature]
+
+	# Continue: in the column, or (upright) in the footer strip.
+	var tall: bool = view.y >= FOOTER_TALL_VIEW if upright else not compact
+	_continue_button.theme_type_variation = UiStyle.BUTTON_PULSE if tall else UiStyle.BUTTON_PULSE_COMPACT
+	var button_height: float = UiStyle.SIZE_BUTTON_PRIMARY if tall else UiStyle.COMPACT_BUTTON_PRIMARY
+	var across: float = view.x - 2.0 * float(edge)
+	var footer_height: float = 0.0
+	if upright:
+		_continue_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		_continue_button.custom_minimum_size = Vector2(minf(BUTTON_WIDTH, across), button_height)
+		# The label step, not Pulse's heading step: at a large font scale the
+		# word and its keycap still fit side by side in a phone's width.
+		_continue_button.add_theme_font_size_override(&"font_size", UiStyle.type_px(&"label"))
+		_place_key_icon(across)
+		_footer.add_theme_constant_override(&"margin_left", edge)
+		_footer.add_theme_constant_override(&"margin_right", edge)
+		_footer.add_theme_constant_override(&"margin_top", half_gap)
+		_footer.add_theme_constant_override(&"margin_bottom", edge)
+		footer_height = ceilf(_footer.get_combined_minimum_size().y)
+		_footer.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+		_footer.offset_left = 0.0
+		_footer.offset_right = 0.0
+		_footer.offset_top = -footer_height
+		_footer.offset_bottom = 0.0
+		_scroll.offset_bottom = -footer_height
+	else:
+		_continue_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if stacked else Control.SIZE_SHRINK_BEGIN
+		_continue_button.custom_minimum_size = Vector2(BUTTON_WIDTH, button_height)
+
+	var room: Vector2 = Vector2(across - bar, view.y - footer_height - float(edge + bottom))
+	var text_room: float = room.x if stacked else room.x - side - float(layout_gap)
+	var column: float = floorf(minf(TEXT_WIDTH * maxf(1.0, UiStyle.font_scale()), text_room))
+	var wide_enough: bool = column >= TEXT_WIDTH_MIN
+	column = maxf(column, minf(TEXT_WIDTH_MIN, maxf(8.0, text_room)))
+	var text_width: float = 0.0
+	var labels: Array[Label] = [_signature, _heading]
 	labels.append_array(_lines)
 	for label: Label in labels:
-		label.horizontal_alignment = align
-	_continue_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if stacked else Control.SIZE_SHRINK_BEGIN
-	_continue_button.custom_minimum_size = Vector2(BUTTON_WIDTH, UiStyle.COMPACT_BUTTON_PRIMARY if compact else UiStyle.SIZE_BUTTON_PRIMARY)
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER if stacked else HORIZONTAL_ALIGNMENT_LEFT
+		label.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if stacked else Control.SIZE_SHRINK_BEGIN
+		text_width = maxf(text_width, _size_label(label, column))
+	var text_height: float = _stack_height(_text_column)
+	var button_width: float = 0.0 if upright else _continue_button.get_combined_minimum_size().x
+	var needed: Vector2 = Vector2.ZERO
+	if stacked:
+		needed = Vector2(maxf(side, maxf(text_width, button_width)), side + float(layout_gap) + text_height)
+	else:
+		needed = Vector2(side + float(layout_gap) + maxf(text_width, button_width), maxf(side, text_height))
+	return wide_enough and needed.x <= room.x + 0.5 and needed.y <= room.y + 0.5
 
-	var box: StyleBox = _panel.get_theme_stylebox(&"panel")
-	var pad: Vector2 = box.get_minimum_size() if box != null else Vector2.ZERO
-	var room: Vector2 = view - Vector2(2.0 * float(edge), 2.0 * float(edge)) - pad
-	var text_room: float = room.x if stacked else room.x - side - float(gap)
-	var text_width: float = floorf(minf(TEXT_WIDTH * maxf(1.0, UiStyle.font_scale()), text_room))
-	var wide_enough: bool = text_width >= TEXT_WIDTH_MIN
-	text_width = maxf(text_width, minf(TEXT_WIDTH_MIN, maxf(8.0, text_room)))
-	# The wrapping labels take their height from their width: give them the
-	# width the column will have, then read the height they need.
-	var text_height: float = 0.0
+
+## Gives `label` its balanced width in a column of `column` px (see BALANCED
+## WRAPPING) and returns that width. A wrapping label takes its height from
+## its width, so the width is set now and its minimum height read after.
+func _size_label(label: Label, column: float) -> float:
+	var font: Font = label.get_theme_font(&"font")
+	var font_size: int = label.get_theme_font_size(&"font_size")
+	var box: StyleBox = label.get_theme_stylebox(&"normal")
+	var pad: float = box.get_minimum_size().x if box != null else 0.0
+	var inner: float = maxf(1.0, column - pad)
+	var lines: int = line_count(label.text, font, font_size, inner)
+	# One px more than measured: a label lays its text out on whole pixels.
+	var width: float = minf(column, ceilf(balanced_width(label.text, font, font_size, inner)) + 1.0 + pad)
+	_set_label_width(label, width)
+	if width < column and label.get_line_count() > lines:
+		# The label shapes this text another way than measured: no balancing.
+		width = column
+		_set_label_width(label, width)
+	return width
+
+
+static func _set_label_width(label: Label, width: float) -> void:
+	label.custom_minimum_size = Vector2(width, 0.0)
+	label.size = Vector2(width, label.size.y)
+	label.update_minimum_size()
+
+
+## The height `box` needs: its visible children under one another with its
+## separation between them (the wrapping labels sized by _size_label()).
+static func _stack_height(box: VBoxContainer) -> float:
+	var height: float = 0.0
 	var parts: int = 0
-	for child: Node in _text_column.get_children():
+	for child: Node in box.get_children():
 		var part: Control = child as Control
 		if part == null or not part.visible:
 			continue
-		if part is Label:
-			part.custom_minimum_size = Vector2(text_width, 0.0)
-			part.size = Vector2(text_width, part.size.y)
-			part.update_minimum_size()
-		text_height += part.get_combined_minimum_size().y
+		height += _stack_height(part as VBoxContainer) if part is VBoxContainer else part.get_combined_minimum_size().y
 		parts += 1
-	text_height += float(maxi(0, parts - 1) * text_gap)
-	if UiStyle.portrait_form():
-		_place_key_icon(text_room)
-	var button_width: float = _continue_button.get_combined_minimum_size().x
-	var needed: Vector2 = Vector2.ZERO
-	if stacked:
-		needed = Vector2(maxf(side, maxf(text_width, button_width)), side + float(gap) + text_height)
-	else:
-		needed = Vector2(side + float(gap) + maxf(text_width, button_width), maxf(side, text_height))
-	return wide_enough and needed.x <= room.x + 0.5 and needed.y <= room.y + 0.5
+	return height + float(maxi(0, parts - 1) * box.get_theme_constant(&"separation"))
 
 
 ## Upright: the Continue button's keycap sits beside its word (as Keycap
 ## places it) while that fits `room`, else above the word, so the button
-## never widens the note past a narrow window at a large font scale.
+## is never wider than a narrow window at a large font scale.
 func _place_key_icon(room: float) -> void:
 	_continue_button.icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_continue_button.vertical_icon_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -433,12 +760,20 @@ func _place_key_icon(room: float) -> void:
 
 
 func _on_setting_changed(_key: StringName, _value: Variant) -> void:
+	_refresh_colors()
+	_refresh_key()
+	if UiStyle.reduced_motion() and is_arriving():
+		step(0.0)
+	_fit.call_deferred()
+
+
+func _on_key_hints_changed() -> void:
 	_refresh_key()
 	_fit.call_deferred()
 
 
 func _on_bindings_changed(_action: StringName) -> void:
 	_refresh_key()
-	if UiStyle.portrait_form():
+	if _footer != null:
 		# Keycap placed the cap beside the word again: fit it anew.
 		_fit.call_deferred()

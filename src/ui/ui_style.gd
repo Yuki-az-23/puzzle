@@ -320,6 +320,9 @@ const CONTRAST_PAIRS: Array = [
 	[&"text.disabled", &"calm.ground", 4.5], [&"on.stage", &"stage.fill", 4.5],
 	[&"stage.fill", &"calm.ground", 3.0], [&"focus.ring", &"surface.hover", 3.0],
 	[&"text.primary", &"board.bg", 4.5],
+	# The creator splash, straight on the stage: its muted eyebrow line is
+	# text, so it is held to 4.5:1 there (the 3:1 entry above is for marks).
+	[&"stage.muted", &"board.bg", 4.5],
 	# The board's glass cells (look port T4 review): the counts, tags and
 	# focus ring on a cell, the Observer's fill arc and the waiting marks'
 	# wedge. A translucent token is measured as drawn (over_board()).

@@ -477,7 +477,9 @@ func _play_fade() -> void:
 		_fade_tween.kill()
 	_fade_tween = null
 	var base: Color = color(&"background")
-	if is_reduced_motion():
+	# The splash has its own ground (the loading screen's near black) and its
+	# own arrival, with Continue whole from the first frame: no cover over it.
+	if is_reduced_motion() or current_screen_id == SCREEN_SPLASH:
 		_fade.color = Color(base, 0.0)
 		return
 	_fade.color = Color(base, 1.0)

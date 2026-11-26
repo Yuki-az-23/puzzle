@@ -2,9 +2,9 @@ extends Control
 ## The creator splash's picture: a small figure sitting under a blanket that
 ## drapes over its head like a tent, wearing large headphones, holding a
 ## small lit screen, eyes closed. An original picture drawn in code as SCAN
-## LINES: thin horizontal lines of different length and density on the plain
-## panel, like a low-resolution CRT picture. No outlines, no filled shapes,
-## no image file.
+## LINES: thin horizontal lines of different length and density straight on
+## the near-black stage (no panel, no box behind it), like a low-resolution
+## CRT picture. No outlines, no filled shapes, no image file.
 ##
 ##     const BlanketIllustration := preload("res://src/ui/blanket_illustration.gd")
 ##     var picture: BlanketIllustration = BlanketIllustration.new()
@@ -12,10 +12,14 @@ extends Control
 ##
 ## TWO COLOURS
 ##   Every line is drawn in the INK token (text.primary) on the DARK token
-##   (surface.panel, the panel the picture sits on; palette_tokens()). The
-##   only other thing drawn is the GLOW role: the ink at a low alpha, extra
-##   faint rows around the screen. High contrast therefore needs no code of
-##   its own: the tokens change, and the glow is left out.
+##   (board.bg, the ground the picture really sits on: the creator splash
+##   paints its whole screen in it; palette_tokens()). The picture paints no
+##   ground of its own: a DARK shape is a gap in the lines, where the ground
+##   shows, so no edge and no lighter square can show round it. A screen
+##   that shows it paints that token behind it. The only other thing drawn
+##   is the GLOW role: the ink at a low alpha, extra faint rows around the
+##   screen. High contrast therefore needs no code of its own: the tokens
+##   change, and the glow is left out.
 ##
 ## THE PICTURE AS DATA
 ##   1. The mask. shapes(glow) is pure: the subject as a list of plain shapes
@@ -72,7 +76,7 @@ const GLOW: StringName = &"glow"
 ## Role -> UiStyle token. GLOW is the ink token at glow_alpha().
 const ROLE_TOKENS: Dictionary = {
 	INK: &"text.primary",
-	DARK: &"surface.panel",
+	DARK: &"board.bg",
 	GLOW: &"text.primary",
 }
 
