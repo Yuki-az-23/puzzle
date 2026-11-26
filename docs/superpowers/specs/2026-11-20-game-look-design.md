@@ -118,9 +118,13 @@ Anti-goals (a failure even if it works):
   (`hint_screen_texture`), no post-process pass.
   **Amended 2026-11-24** (port design section 6, approved by the owner with
   the answers of its section 10): no per-pixel loop in any shader, except
-  the small fixed loops listed under **Light budget** in section 7 (the four
-  aura shaders, at the Full graphics level only, and the stage shader's loop
-  over at most 8 pills with an early out). The rest of this rule holds.
+  the small fixed loops listed under **Light budget** in section 7. The
+  owner approved two: the four aura shaders' loops (Full graphics level
+  only) and the stage shader's loop over at most 8 pills with an early out.
+  Two more ship and are listed there as **waiting for the owner's
+  confirmation**: the wave shader's loop over 8 front slots (Full only) and
+  the 2-step calm-backing loop that every aura quad (Prism's too) and the
+  stage run. The rest of this rule holds.
 - **Languages**: every text the player reads or hears goes through `I18n`
   into every catalog. This design adds no new text; a builder who adds an
   accessible description adds it to all catalogs in the same change.
@@ -166,6 +170,17 @@ Anti-goals (a failure even if it works):
 | Chrome face, dash field | Not carried over (option B was not chosen); the creator splash keeps its own drawing | - |
 | Cyan-to-amber CTA gradient | Not carried over: cyan and amber sit on the blue and yellow particles. The filled pill uses warm "Solus" light instead | 2, 3 |
 | Solus light `#fff4e0` | Focus fill and the light an Observer keeps | 1, 2, 3 |
+
+**Superseded 2026-11-24** in part (port design sections 5 and 9, and the
+section 5 and 7 amendments here): three rows are no longer true as written.
+*Stage shader*: the game's stage is the page's `stage_main` (tint,
+vignette, floor, grain), but its grain steps 14 times a second only at the
+Full graphics level and is still at Light and under reduced motion; in high
+contrast the stage is flat. *Per-operator aura*: at Full each lit
+operator's aura is the page's own aura shader on its own quad; the textures
+are the Light level's. *Floor reflection*: the stage shader's pill-only
+floor reflection (`u_reflect`), at Full, in landscape, where there is room
+(`StageLight.reflection_shown()`), not actors drawn again.
 
 ## 7. Phase 1: the board and its actors
 
@@ -289,25 +304,34 @@ lit", and the stage shader's loop over at most 8 pills with an early out.
 The counts as they ship (checked against `src/ui/look/` on 2026-11-26):
 
 - **Aura shaders** (`aura_*.gdshader`, functions in `aura_*.gdshaderinc`):
-  Kin 2 (`k < 2`, two ray streams), Tide 2 (`j < 2`, two streamline sets),
-  Echo 3 x 2 (`j < 3` ghost copies, each `s < 2` sides: six ghost pills),
-  Prism none. All four share `aura_quad.gdshaderinc`, which adds one more
+  Kin 2 (`aura_kin.gdshaderinc`, `k < 2`, two ray streams), Tide 2
+  (`aura_tide.gdshaderinc`, `j < 2`, two streamline sets), Echo 3 x 2
+  (`aura_echo.gdshaderinc`, `j < 3` ghost copies, each `s < 2` sides: six
+  ghost pills), Prism none. `tests/unit/test_shader_loops.gd` holds this
+  list and fails any other loop. All four share `aura_quad.gdshaderinc`, which adds one more
   fixed 2-step loop over the page's calm backings (`u_calm[2]`; a slot with
   z <= 1 is skipped at once, and the game sends none), so a Prism quad also
-  runs that 2-step loop. Each aura's loop runs only inside
+  runs that 2-step loop. The approved wording counts Prism as none and does
+  not name this calm loop: **it waits for the owner's confirmation**, with
+  the wave loop below. Each aura's loop runs only inside
   `act > 0.002 && R < 4` and after its function's own early return
   (`d` beyond 2.6-3.0 pill units). The quad exists only once an aura has
   been shown at Full, and is visible only while its operator is lit and the
   Full gate is open (`operator_view.gd`); after a change away from Full
   while lit, the gate falls over `StageLight.FALL_SECONDS` (0.8 s) so the
-  light is not cut, and only then is the quad hidden. Never in high
-  contrast or under reduced motion.
+  light is not cut, and only then is the quad hidden. In high contrast or
+  under reduced motion it is shown only during that fall (at most 0.8 s
+  after a switch while lit), never otherwise.
 - **Stage shader** (`board_stage.gdshader` through `stage_main.gdshaderinc`):
   a loop over `STAGE_PILLS` = 8 pill slots that skips an empty slot at once
-  (`continue`), plus the same 2-step calm loop. It runs at every level but
-  high contrast (at a full `u_flat` the stage is not computed); at Light and
-  under reduced motion the backdrop sends no pills, so every slot is
-  skipped at once. The Full-only aura branch inside it (`STAGE_AURAS`) is
+  (`continue`), plus the same 2-step calm loop (`stage_main.gdshaderinc`;
+  not in the approved wording either, so **it waits for the owner's
+  confirmation** too). It runs at every level but high contrast (at a full
+  `u_flat` the stage is not computed). At Light and under reduced motion
+  the backdrop sends no pills once its operator and reflection gates have
+  fallen (`entropy_backdrop.gd` `_push_stage()`: over at most
+  `StageLight.FALL_SECONDS`, 0.8 s, after a switch away from Full); from
+  then on every slot is skipped at once. The Full-only aura branch inside it (`STAGE_AURAS`) is
   compiled only into the showcase's reference shader, not the game's.
 - **Wave shader** (`wave.gdshader`): a loop over `LookWave.WAVE_SLOTS` = 8
   front slots that skips an unused slot at once. Only at the Full graphics
@@ -452,7 +476,10 @@ rises and falls over at least `LIGHT_EASE_MIN` = 0.5 s (new constant).
 | Entropy patterns | as today | as today (muted) | as today (still) | as today |
 
 **Superseded 2026-11-24** in part (port design sections 5, 8 and 10): three
-rows of this table are no longer true as written. *Stage, reduced motion*:
+rows of this table are no longer true as written, and a fourth (*Operator
+lit, reduced motion*) never was: under reduced motion there is no aura at
+all, still or moving (`LookLevel.aura_shown()` is false at REDUCED), only
+the lit fill. *Stage, reduced motion*:
 still, and the grain stays visible but still (owner's answer 4), not "no
 grain". *Stage, normal*: the grain steps 14 times a second only at the Full
 graphics level; at Light it is still. *Reflection, normal and colour-blind*:
