@@ -105,11 +105,22 @@ Anti-goals (a failure even if it works):
 - **Glow, grain and the reflection are off in high contrast and under
   reduced motion** (the rule that covers glow and scanlines today now
   covers all three).
+  **Superseded 2026-11-24** for the grain (owner's answer 4, port design
+  `2026-11-20-landing-look-port-design.md` sections 8 and 10): under reduced
+  motion the grain stays visible but still; it steps 14 times a second only
+  at the Full graphics level and is still at Light; in high contrast there
+  is none. Glow, auras and the reflection stay off in high contrast and
+  under reduced motion (`LookLevel`, `src/ui/look/look_level.gd`).
 - **Sizes**: targets at least 44 px and text at least 12 px, at 1280x720,
   compact 960x540 and upright (390x664, 360x560).
 - **The web export** is single-threaded GL Compatibility and runs on phones:
   no per-pixel light loops, no second viewport, no screen-reading shader
   (`hint_screen_texture`), no post-process pass.
+  **Amended 2026-11-24** (port design section 6, approved by the owner with
+  the answers of its section 10): no per-pixel loop in any shader, except
+  the small fixed loops listed under **Light budget** in section 7 (the four
+  aura shaders, at the Full graphics level only, and the stage shader's loop
+  over at most 8 pills with an early out). The rest of this rule holds.
 - **Languages**: every text the player reads or hears goes through `I18n`
   into every catalog. This design adds no new text; a builder who adds an
   accessible description adds it to all catalogs in the same change.
@@ -135,6 +146,11 @@ Anti-goals (a failure even if it works):
    viewport. Cost: about today's board plus a few quads per lit operator.
    Trade-off: the auras are simpler than the landing page's hand-written ray
    shaders; that is the price of the phone budget.
+   **Superseded 2026-11-24** in part (port design sections 5 and 6): at the
+   Full graphics level each lit operator's aura is the landing page's own
+   aura shader on its own quad; the gradient textures are the Light level's.
+   The reflection is the stage shader's pill-only floor reflection, not
+   actor quads drawn again.
 
 ## 6. Landing element -> game counterpart
 
@@ -191,6 +207,13 @@ back; Echo: rings; Prism: rays). Fill and aura rise over 0.5 s
 operator hit again while lit never dips, it carries on to full and its fall
 starts after its last hit. The selected operator keeps a clear border shape
 as today (selection is never only light).
+**Superseded 2026-11-24** in part (port design sections 4, 5 and 10): the
+pill is the landing page's glass pill (`glass_pill.gdshader`, colours from
+`PillColors`), and its aura depends on the Graphics setting: at Full it is
+the operator's own landing-page aura shader (`aura_kin` / `aura_tide` /
+`aura_echo` / `aura_prism.gdshader`) on one additive quad; at Light it is
+the gradient texture quad described above (`LightTextures.aura()`). The
+rise and fall times are unchanged.
 
 **Particles** (`particle.gd`): shapes, patterns, sizes and states stay
 exactly as spec 14.3 and today, and so does what their light means: the
@@ -211,6 +234,12 @@ over about one cell height. It uses only space that is already empty below
 the board; it never shrinks the board. Hidden in the upright layout, in
 high contrast, under reduced motion and when less than half a cell of space
 is below the board.
+**Superseded 2026-11-24** (port design section 10, controller's call
+"Reflection"): `BoardReflection` is gone. The reflection is the landing
+page's pill-only soft floor reflection, drawn by the stage shader
+(`u_reflect`), only at the Full graphics level, only in landscape and only
+with room below the board (`StageLight.reflection_shown()`); it eases in and
+out, never cut.
 
 **Stage** (`EntropyBackdrop`): it always shows now. A new "stage" term under
 the entropy patterns: a dark tint with a faint violet centre, a vignette, a
@@ -219,6 +248,14 @@ the existing order / balance / chaos patterns draw on top as today, with
 their rules unchanged. Grain is a static texture (not animated). In high
 contrast the stage is flat `bg.base`; under reduced motion it is still and
 without grain.
+**Superseded 2026-11-24** (port design sections 5, 8 and 10, owner's answer
+4): the stage is the landing page's (`board_stage.gdshader`, the page's
+`stage_main` with the entropy patterns over it), with no violet centre
+(`u_violet` 0, as on the page). Its grain steps 14 times a second at the
+Full graphics level and is still at Light and under reduced motion, where it
+stays visible; `FilmLayer` adds the page's vignette and fixed film grain.
+In high contrast the stage eases to flat `bg.base` (never cut). Which parts
+are drawn at each level is decided only by `LookLevel`.
 
 **Existing effects are softened** (owner, 2026-11-20). The board's current
 effects follow the same rules as the new light:
@@ -243,6 +280,42 @@ effects follow the same rules as the new light:
 **Light budget** (a rule the tests check): at most one aura per operator,
 shown only while lit; at most one halo plus the trail per particle; no
 per-pixel loop in any shader; no `SubViewport`, no `hint_screen_texture`.
+
+**Amended 2026-11-24** (port design section 6, approved by the owner with
+the answers of its section 10): "No per-pixel loop in any shader, except the
+four aura shaders, whose loops are small and fixed, run only at the Full
+graphics level, only on the aura's own quad, and only while that operator is
+lit", and the stage shader's loop over at most 8 pills with an early out.
+The counts as they ship (checked against `src/ui/look/` on 2026-11-26):
+
+- **Aura shaders** (`aura_*.gdshader`, functions in `aura_*.gdshaderinc`):
+  Kin 2 (`k < 2`, two ray streams), Tide 2 (`j < 2`, two streamline sets),
+  Echo 3 x 2 (`j < 3` ghost copies, each `s < 2` sides: six ghost pills),
+  Prism none. All four share `aura_quad.gdshaderinc`, which adds one more
+  fixed 2-step loop over the page's calm backings (`u_calm[2]`; a slot with
+  z <= 1 is skipped at once, and the game sends none), so a Prism quad also
+  runs that 2-step loop. Each aura's loop runs only inside
+  `act > 0.002 && R < 4` and after its function's own early return
+  (`d` beyond 2.6-3.0 pill units). The quad exists only once an aura has
+  been shown at Full, and is visible only while its operator is lit and the
+  Full gate is open (`operator_view.gd`); after a change away from Full
+  while lit, the gate falls over `StageLight.FALL_SECONDS` (0.8 s) so the
+  light is not cut, and only then is the quad hidden. Never in high
+  contrast or under reduced motion.
+- **Stage shader** (`board_stage.gdshader` through `stage_main.gdshaderinc`):
+  a loop over `STAGE_PILLS` = 8 pill slots that skips an empty slot at once
+  (`continue`), plus the same 2-step calm loop. It runs at every level but
+  high contrast (at a full `u_flat` the stage is not computed); at Light and
+  under reduced motion the backdrop sends no pills, so every slot is
+  skipped at once. The Full-only aura branch inside it (`STAGE_AURAS`) is
+  compiled only into the showcase's reference shader, not the game's.
+- **Wave shader** (`wave.gdshader`): a loop over `LookWave.WAVE_SLOTS` = 8
+  front slots that skips an unused slot at once. Only at the Full graphics
+  level (Light draws vertex bands, no shader), only while a front is alive
+  (the rect is hidden otherwise), with the same gate fall of at most 0.8 s
+  after a change of level. This loop is described in the port design
+  (section 9a) but is not named in the approved wording of its section 6:
+  **it waits for the owner's confirmation** as part of this exception.
 
 **Board colours**: the board's own colours in `game_types.gd`
 (`BOARD_BACKGROUND`, grid lines) move into `UiStyle` tokens (`board.bg`,
@@ -377,6 +450,20 @@ rises and falls over at least `LIGHT_EASE_MIN` = 0.5 s (new constant).
 | Reflection | shown where room | off | off | shown |
 | Focus | ring + brighter fill + halo | yellow ring, no halo | ring + brighter fill, no halo | as normal |
 | Entropy patterns | as today | as today (muted) | as today (still) | as today |
+
+**Superseded 2026-11-24** in part (port design sections 5, 8 and 10): three
+rows of this table are no longer true as written. *Stage, reduced motion*:
+still, and the grain stays visible but still (owner's answer 4), not "no
+grain". *Stage, normal*: the grain steps 14 times a second only at the Full
+graphics level; at Light it is still. *Reflection, normal and colour-blind*:
+only at Full, in landscape, where there is room. The Graphics setting (Full
+/ Light, Settings, Motion & time) adds a column the table does not show: at
+Light the auras are texture quads (no aura shader), the grain is still, and
+there is no reflection, no tint wash and no wave shader (the forward waves
+are vertex bands). `LookLevel` (`src/ui/look/look_level.gd`) folds the
+setting with reduced motion and high contrast into one level and holds the
+whole table (port design section 8). The one red is the refused-move edge
+(`board.refused`, section 7).
 
 ## 12. Testing, per phase
 
