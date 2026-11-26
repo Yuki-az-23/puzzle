@@ -1539,5 +1539,16 @@
 	"Drag a [adder:Kin] | to move it": "Перетягніть [adder:Kin], | щоб перенести",
 	"The first wave falls onto a Kin, which turns it to the Observer. The second wave falls in another column, so the Kin is moved under it. By keyboard, remove the Kin with {keys:remove_operator} and place it again.": "Перша хвиля падає на Kin, і він повертає її до Observer. Друга хвиля падає в іншому стовпці, тому Kin переносять під неї. З клавіатури: приберіть Kin клавішею {keys:remove_operator} і поставте його знову.",
 	"Remove a [adder:Kin]: | hold it, or {key:remove_operator}": "Прибрати [adder:Kin]: | утримуйте його або {key:remove_operator}",
-	"Remove a [adder:Kin]: | hold it": "Прибрати [adder:Kin]: | утримуйте його"
+	"Remove a [adder:Kin]: | hold it": "Прибрати [adder:Kin]: | утримуйте його",
+	"Waiting cost %d points.": [
+		"Очікування коштувало %d очко.",
+		"Очікування коштувало %d очки.",
+		"Очікування коштувало %d очок."
+	],
+	"Care gave back %d points.": [
+		"Турбота повернула %d очко.",
+		"Турбота повернула %d очки.",
+		"Турбота повернула %d очок."
+	],
+	"Combo multiplier %d.": "Множник комбо %d."
 }

@@ -1531,5 +1531,16 @@
 	"Drag a [adder:Kin] | to move it": "Przeciągnij [adder:Kin], | aby go przenieść",
 	"The first wave falls onto a Kin, which turns it to the Observer. The second wave falls in another column, so the Kin is moved under it. By keyboard, remove the Kin with {keys:remove_operator} and place it again.": "Pierwsza fala spada na Kin, który kieruje ją do Observer. Druga fala spada w innej kolumnie, więc Kin zostaje przeniesiony pod nią. Z klawiatury: zdejmij Kin klawiszem {keys:remove_operator} i postaw go ponownie.",
 	"Remove a [adder:Kin]: | hold it, or {key:remove_operator}": "Zdejmij [adder:Kin]: | przytrzymaj go lub {key:remove_operator}",
-	"Remove a [adder:Kin]: | hold it": "Zdejmij [adder:Kin]: | przytrzymaj go"
+	"Remove a [adder:Kin]: | hold it": "Zdejmij [adder:Kin]: | przytrzymaj go",
+	"Waiting cost %d points.": [
+		"Czekanie kosztowało %d punkt.",
+		"Czekanie kosztowało %d punkty.",
+		"Czekanie kosztowało %d punktów."
+	],
+	"Care gave back %d points.": [
+		"Troska oddała %d punkt.",
+		"Troska oddała %d punkty.",
+		"Troska oddała %d punktów."
+	],
+	"Combo multiplier %d.": "Mnożnik kombo %d."
 }

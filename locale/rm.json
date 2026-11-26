@@ -1516,5 +1516,14 @@
 	"Drag a [adder:Kin] | to move it": "Tira in [adder:Kin] | per al spustar",
 	"The first wave falls onto a Kin, which turns it to the Observer. The second wave falls in another column, so the Kin is moved under it. By keyboard, remove the Kin with {keys:remove_operator} and place it again.": "L'emprima unda croda sin in Kin, che la gira vers l'Observer. La segunda unda croda en in'autra colonna, perquai vegn il Kin spustà sut ella. Cun la tastatura: allontanescha il Kin cun {keys:remove_operator} e plazza el danovamain.",
 	"Remove a [adder:Kin]: | hold it, or {key:remove_operator}": "Allontanar in [adder:Kin]: | tegna el smatgà, u {key:remove_operator}",
-	"Remove a [adder:Kin]: | hold it": "Allontanar in [adder:Kin]: | tegna el smatgà"
+	"Remove a [adder:Kin]: | hold it": "Allontanar in [adder:Kin]: | tegna el smatgà",
+	"Waiting cost %d points.": [
+		"Spetgar ha custà %d punct.",
+		"Spetgar ha custà %d puncts."
+	],
+	"Care gave back %d points.": [
+		"Tgira ha restituì %d punct.",
+		"Tgira ha restituì %d puncts."
+	],
+	"Combo multiplier %d.": "Multiplicatur da combo %d."
 }

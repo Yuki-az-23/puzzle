@@ -143,16 +143,20 @@ const REFUSED_INNER_LINE: float = 2.0
 const GLOW_SCALE: float = 1.0
 ## Waiting marks (spec 15.29): drawn on cells at least this many px; a
 ## mark's radius (never under MARK_MIN_PX) and the distance between marks as
-## shares of the cell, and the radius of the arc they sit on, set into the
-## bottom of the rings: the track, the inner ring and the fill arc leave a
-## window there (observer_layout()'s `gap`), so a mark lies on board.bg and
-## its own 1 px rim only, never on a ring or the fill. A mark is never
-## under 3 px, so its wedge stays readable at the smallest drawn cell.
+## shares of the cell. The marks sit on an arc round the bottom, centred in
+## the band between the inner ring's clear circle (observer_layout()'s
+## `clear`, which the content never passes and which does not change with
+## the count, so the marks never move while it does) and the cell's edge,
+## and a mark is MARK_RADIUS of the cell unless that band is narrower (then
+## it fills the band: about 0.078 at 48 px). The
+## track, the inner ring and the fill arc leave a window there
+## (observer_layout()'s `gap`), so a mark lies on board.bg and its own 1 px
+## rim only, never on a ring or the fill. A mark is never under 3 px, so its
+## wedge stays readable at the smallest drawn cell.
 const MARKS_MIN_EXTENT: float = 48.0
-const MARK_RADIUS: float = 0.05
+const MARK_RADIUS: float = 0.08
 const MARK_MIN_PX: float = 3.0
 const MARK_STEP: float = 0.12
-const MARK_ARC: float = 0.385
 const MARK_RIM_PX: float = 1.0
 
 ## Grid coordinates: x = column from the left, y = row from the top.
@@ -875,7 +879,8 @@ func _draw_collector(canvas: CanvasItem, center: Vector2, extent: float) -> void
 ##                boxes (GLYPH_HALF_EM) from the centre; a text shrinks
 ##                (never under 8 px) and the icons' row draws in until
 ##                they fit inside `clear`, so no ring crosses them
-##   marks        Array[Vector2]: the marks' centres on the MARK_ARC arc
+##   marks        Array[Vector2]: the marks' centres on an arc in the
+##                middle of the band between `clear` and the cell's edge,
 ##                round the bottom; mark_radius
 ##   gap          the half angle of the window round the bottom (PI / 2)
 ##                that the rings and the fill arc leave for the marks; 0
@@ -915,8 +920,13 @@ static func observer_layout(extent: float, accepts: int, marks: int, count_text:
 	out[&"count_y"] = count_y
 	out[&"count_size"] = count_size
 	out[&"reach"] = reach
-	var mark_radius: float = maxf(MARK_MIN_PX, extent * MARK_RADIUS)
-	var arc: float = extent * MARK_ARC
+	# The band between the clear circle and the cell's edge: the marks sit in
+	# its middle, as large as MARK_RADIUS allows and the band holds (less a
+	# hair, so rounding never puts a rim past the cell's edge).
+	var edge: float = extent * 0.5
+	var band_half: float = (edge - clear) * 0.5
+	var mark_radius: float = maxf(MARK_MIN_PX, minf(extent * MARK_RADIUS, band_half - MARK_RIM_PX - 0.05))
+	var arc: float = clear + band_half
 	var step_angle: float = maxf(mark_radius * 2.4, extent * MARK_STEP) / arc
 	var at: Array[Vector2] = []
 	for i: int in marks:

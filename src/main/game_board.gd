@@ -3006,15 +3006,55 @@ func _waiting_line(before: PackedInt32Array) -> String:
 	return " ".join(sentences)
 
 
-## The care line of a wave's score (spec 15.29): "Waiting: -50" for marks
-## gained, "Care: +50" for marks taken back, "" when the wave changed none.
+## The waiting marks a wave changed (spec 15.29), from `before` (the marks
+## the wave began with; a missing entry is 0) to `after`: x = marks gained,
+## y = marks lost, counted apart, so one Observer that waits and another
+## that is fed in the same wave show both lines although their points cancel.
+static func care_marks(before: PackedInt32Array, after: PackedInt32Array) -> Vector2i:
+	var change: Vector2i = Vector2i.ZERO
+	for i: int in after.size():
+		var was: int = before[i] if i < before.size() else 0
+		if after[i] > was:
+			change.x += after[i] - was
+		elif after[i] < was:
+			change.y += was - after[i]
+	return change
+
+
+## The care line of a wave's score (spec 15.29) for `gained` and `lost`
+## marks (care_marks()): "Waiting: -50" for marks gained, "Care: +50" for
+## marks taken back, both when both happened, "" when the wave changed none.
 ## Calm, like a combo's line; never red.
-static func care_line(care_points: int) -> String:
-	if care_points < 0:
-		return I18n.t("Waiting: -%d") % -care_points
-	if care_points > 0:
-		return I18n.t("Care: +%d") % care_points
-	return ""
+static func care_line(gained: int, lost: int) -> String:
+	var parts: PackedStringArray = PackedStringArray()
+	if gained > 0:
+		parts.append(I18n.t("Waiting: -%d") % (gained * GameTypes.CARE_POINTS))
+	if lost > 0:
+		parts.append(I18n.t("Care: +%d") % (lost * GameTypes.CARE_POINTS))
+	return "   ".join(parts)
+
+
+## The spoken form of care_line(): whole sentences, "Waiting cost 50
+## points." and "Care gave back 50 points."; "" when no mark changed.
+static func care_spoken(gained: int, lost: int) -> String:
+	var parts: PackedStringArray = PackedStringArray()
+	if gained > 0:
+		var cost: int = gained * GameTypes.CARE_POINTS
+		parts.append(I18n.tn("Waiting cost %d point.", "Waiting cost %d points.", cost) % cost)
+	if lost > 0:
+		var back: int = lost * GameTypes.CARE_POINTS
+		parts.append(I18n.tn("Care gave back %d point.", "Care gave back %d points.", back) % back)
+	return " ".join(parts)
+
+
+## The gain the score display shows after a wave: the wave's points while
+## the level runs (the raw score shows), and on the wave that ends the level
+## the change of the score on screen, which is floored at 0 then (spec
+## 15.29): `raw_after` is the unfloored score after the wave.
+static func shown_gain(raw_after: int, score_gained: int, finished: bool) -> int:
+	if not finished:
+		return score_gained
+	return maxi(0, raw_after) - (raw_after - score_gained)
 
 
 ## A wave's points with their sign for the score display: "+120", "-50".
@@ -4614,13 +4654,15 @@ func _finish_replay() -> void:
 
 	_hud.score_display.set_multiplier(result.multiplier)
 	_hud.score_display.set_score(session.score, true)
-	_hud.score_display.set_gain_text(signed_points(result.score_gained))
+	var raw_score: int = session.scoring.score if session.scoring != null else session.score
+	_hud.score_display.set_gain_text(signed_points(shown_gain(raw_score, result.score_gained, session.is_finished)))
 	if session.entropy_enabled:
 		_hud.entropy_gauge.set_chaos(session.chaos, not skipped)
 		_backdrop.set_chaos(session.chaos, not skipped)
 	# After the session's update: the marks change on screen now (15.29).
 	_refresh_zones(_delivered_now())
 	var waiting_line: String = _waiting_line(_shown_waiting)
+	var care_change: Vector2i = care_marks(_shown_waiting, _waiting_now())
 	_shown_waiting = _waiting_now()
 
 	var events: GameEventsScript = _events()
@@ -4635,7 +4677,7 @@ func _finish_replay() -> void:
 	if result.multiplier > 1:
 		short_text += "   " + I18n.t("x%d combo") % result.multiplier
 	# The care refund, after the combo like a combo's bonus (spec 15.29).
-	var care: String = care_line(result.care_points)
+	var care: String = care_line(care_change.x, care_change.y)
 	if not care.is_empty():
 		short_text += "   " + care
 	if result.capped_density > 0:
@@ -4646,14 +4688,18 @@ func _finish_replay() -> void:
 	if result.score_gained < 0:
 		spoken = I18n.tn("Wave %d of %d finished. %d collected, %d lost. Minus %d point.", "Wave %d of %d finished. %d collected, %d lost. Minus %d points.", -result.score_gained) % [
 			result.turn + 1, session.turns_total, result.collected_count, result.lost_count, -result.score_gained]
+		# A wave below 0 can still have a combo (care points come after it).
+		if result.multiplier > 1:
+			spoken += " " + I18n.t("Combo multiplier %d.") % result.multiplier
 	elif result.multiplier > 1:
 		spoken = I18n.tn("Wave %d of %d finished. %d collected, %d lost. Plus %d point, combo multiplier %d.", "Wave %d of %d finished. %d collected, %d lost. Plus %d points, combo multiplier %d.", result.score_gained) % [
 			result.turn + 1, session.turns_total, result.collected_count, result.lost_count, result.score_gained, result.multiplier]
 	else:
 		spoken = I18n.tn("Wave %d of %d finished. %d collected, %d lost. Plus %d point.", "Wave %d of %d finished. %d collected, %d lost. Plus %d points.", result.score_gained) % [
 			result.turn + 1, session.turns_total, result.collected_count, result.lost_count, result.score_gained]
-	if not care.is_empty():
-		spoken += " " + care + "."
+	var care_said: String = care_spoken(care_change.x, care_change.y)
+	if not care_said.is_empty():
+		spoken += " " + care_said
 	if not waiting_line.is_empty():
 		spoken += " " + waiting_line
 	if result.capped_density > 0:
