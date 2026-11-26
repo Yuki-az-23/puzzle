@@ -93,8 +93,8 @@ const Particle := preload("res://src/particles/particle.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const GridCell := preload("res://src/grid/grid_cell.gd")
 const Widgets := preload("res://screens/look_showcase/look_widgets.gd")
-const ShowcaseWave := preload("res://screens/look_showcase/showcase_wave.gd")
-const WAVE_SHADER_PATH: String = "res://screens/look_showcase/wave.gdshader"
+const ShowcaseWave := preload("res://src/ui/look/look_wave.gd")
+const WAVE_SHADER_PATH: String = "res://src/ui/look/wave.gdshader"
 ## Linear light of one front's peak in the wave shader, and of the Light
 ## level's band (drawn with normal additive blending, no tone curve).
 const WAVE_GAIN: float = 0.2
@@ -106,12 +106,12 @@ const BAND_ACROSS: PackedFloat32Array = [-2.0, -1.0, 0.0, 1.0, 2.0]
 
 ## Loaded on demand (_ensure_auras): the Light level never loads them.
 const AURA_SHADER_PATHS: PackedStringArray = [
-	"res://screens/look_showcase/aura_kin.gdshader",
-	"res://screens/look_showcase/aura_tide.gdshader",
-	"res://screens/look_showcase/aura_echo.gdshader",
-	"res://screens/look_showcase/aura_prism.gdshader",
+	"res://src/ui/look/aura_kin.gdshader",
+	"res://src/ui/look/aura_tide.gdshader",
+	"res://src/ui/look/aura_echo.gdshader",
+	"res://src/ui/look/aura_prism.gdshader",
 ]
-const PILL_SHADER: Shader = preload("res://screens/look_showcase/glass_pill.gdshader")
+const PILL_SHADER: Shader = preload("res://src/ui/look/glass_pill.gdshader")
 
 const COLS: int = 5
 const ROWS: int = 4

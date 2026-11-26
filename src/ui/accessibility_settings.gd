@@ -26,7 +26,13 @@ extends Control
 ##                  the active flag is the row's stop. Choosing a flag sets
 ##                  SettingsManager.language; Main reopens this screen in the
 ##                  new language and calls focus_language_picker().
-##   motion         Reduced motion; Auto-pulse timer (spec 15.14, WCAG 2.2.1):
+##   motion         Reduced motion; Graphics (look port design section 5):
+##                  "GraphicsOption" chooses Full (the default) or Light
+##                  (SettingsManager.graphics, LookLevel.GRAPHICS_LEVELS);
+##                  the player's Full also stops the automatic slow-frame
+##                  switch for the launch (src/main/graphics_guard.gd), whose
+##                  switch to Light this row then shows;
+##                  Auto-pulse timer (spec 15.14, WCAG 2.2.1):
 ##                  "AutoPulseTimerOption" chooses how long the countdown of an
 ##                  auto-pulse level runs: Standard, Long (x2), Very long (x4)
 ##                  or Off (I pulse myself) (SettingsManager.auto_pulse_timer);
@@ -229,6 +235,7 @@ const Keycap := preload("res://src/ui/keycap.gd")
 const KeyHints := preload("res://src/ui/key_hints.gd")
 const WaveClock := preload("res://src/systems/wave_clock.gd")
 const HapticsPlan := preload("res://src/systems/haptics_plan.gd")
+const LookLevel := preload("res://src/ui/look/look_level.gd")
 const Haptics := preload("res://src/systems/haptics.gd")
 const PlayReport := preload("res://src/systems/play_report.gd")
 const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
@@ -361,6 +368,8 @@ var _reduced_motion: CheckButton = null
 var _color_blind: OptionButton = null
 ## Auto-pulse timer choice, in WaveClock.TIMER_MODES order.
 var _auto_pulse_timer: OptionButton = null
+## Graphics level, in LookLevel.GRAPHICS_LEVELS order.
+var _graphics: OptionButton = null
 ## Vibration strength, in HapticsPlan.LEVELS order.
 var _vibration: OptionButton = null
 var _vibration_test: Button = null
@@ -1135,6 +1144,20 @@ func _build_motion(page: VBoxContainer) -> void:
 	_add_row(page, "ReducedMotionRow", I18n.t("Reduced motion"),
 		I18n.t("Turns off animations. Cascades resolve at once and show text labels instead."), _reduced_motion, _reduced_motion)
 
+	_graphics = OptionButton.new()
+	_graphics.name = "GraphicsOption"
+	_graphics.focus_mode = Control.FOCUS_ALL
+	_graphics.custom_minimum_size = Vector2(CONTROL_WIDTH, UiStyle.SIZE_BUTTON)
+	_graphics.set_meta(Shell.META_FONT, _type_size(&"label"))
+	_graphics.set_meta(Shell.META_KIND, &"button")
+	for level: StringName in LookLevel.GRAPHICS_LEVELS:
+		_graphics.add_item(LookLevel.graphics_label(level))
+	_portrait_option(_graphics)
+	_graphics.item_selected.connect(_on_graphics_selected)
+	Shell.wire_feedback(_graphics)
+	_add_row(page, "GraphicsRow", I18n.t("Graphics"),
+		I18n.t("Light uses simpler light and grain, for slower devices."), _graphics, _graphics)
+
 	_auto_pulse_timer = OptionButton.new()
 	_auto_pulse_timer.name = "AutoPulseTimerOption"
 	_auto_pulse_timer.focus_mode = Control.FOCUS_ALL
@@ -1659,6 +1682,7 @@ func _sync() -> void:
 		_color_blind.select(maxi(index, 0))
 		_auto_pulse_timer.select(maxi(WaveClock.TIMER_MODES.find(settings_node.auto_pulse_timer), 0))
 		_vibration.select(maxi(HapticsPlan.LEVELS.find(settings_node.haptics), 0))
+		_graphics.select(maxi(LookLevel.GRAPHICS_LEVELS.find(settings_node.graphics), 0))
 		_sr_toggle.set_pressed_no_signal(settings_node.sr_announcements)
 		_share_option.select(maxi(PlayReport.DETAIL_LEVELS.find(settings_node.share_play_data), 0))
 	var announcer: Shell.SrAnnouncer = _announcer()
@@ -1692,6 +1716,7 @@ func _update_texts() -> void:
 	_color_blind.accessibility_name = I18n.t("Colour-blind mode, %s") % _color_blind_label()
 	_auto_pulse_timer.accessibility_name = I18n.t("Auto-pulse timer, %s") % _auto_pulse_timer_label()
 	_vibration.accessibility_name = I18n.t("Vibration, %s") % HapticsPlan.level_label(_vibration_level())
+	_graphics.accessibility_name = I18n.t("Graphics, %s") % LookLevel.graphics_label(_graphics_level())
 	_share_option.accessibility_name = I18n.t("Share play data, %s") % _share_label()
 	var help: String = _share_help()
 	var age_no: bool = Shell.settings() != null and Shell.settings().play_data_age_ok == Shell.SettingsScript.AGE_NO
@@ -1873,7 +1898,7 @@ func _apply_settings() -> void:
 	# font scale 2.0: above BINDING_WRAP_SCALE the preview sits on top.
 	_color_blind_box.vertical = wrap
 	_vibration_box.vertical = wrap
-	for option: OptionButton in [_color_blind, _auto_pulse_timer, _vibration]:
+	for option: OptionButton in [_color_blind, _graphics, _auto_pulse_timer, _vibration]:
 		var popup: PopupMenu = option.get_popup()
 		popup.add_theme_font_size_override(&"font_size", Shell.font_px(_type_size(&"label")))
 		popup.add_theme_constant_override(&"v_separation", UiStyle.SPACE_3)
@@ -2249,6 +2274,14 @@ static func _delete_help() -> String:
 	return I18n.t(DELETE_HELP) if PlayTelemetry.is_web() else I18n.t(DELETE_HELP_DESKTOP)
 
 
+## The level the Graphics option shows.
+func _graphics_level() -> StringName:
+	var index: int = _graphics.selected
+	if index < 0 or index >= LookLevel.GRAPHICS_LEVELS.size():
+		return LookLevel.GRAPHICS_DEFAULT
+	return LookLevel.GRAPHICS_LEVELS[index]
+
+
 ## The level the Vibration option shows.
 func _vibration_level() -> StringName:
 	var index: int = _vibration.selected
@@ -2617,6 +2650,16 @@ func _on_auto_pulse_timer_selected(index: int) -> void:
 		settings_node.set_auto_pulse_timer(WaveClock.TIMER_MODES[index])
 	_sync()
 	_report(I18n.t("Auto-pulse timer: %s.") % _auto_pulse_timer_label())
+
+
+func _on_graphics_selected(index: int) -> void:
+	if index < 0 or index >= LookLevel.GRAPHICS_LEVELS.size():
+		return
+	var settings_node: Shell.SettingsScript = Shell.settings()
+	if settings_node != null:
+		settings_node.set_graphics(LookLevel.GRAPHICS_LEVELS[index])
+	_sync()
+	_report(I18n.t("Graphics: %s.") % LookLevel.graphics_label(_graphics_level()))
 
 
 func _on_vibration_selected(index: int) -> void:

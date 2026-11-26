@@ -934,10 +934,10 @@ func test_no_fallback_for_a_failure_that_matched_every_played_turn() -> void:
 func test_fallback_texts() -> void:
 	var lost: Array[String] = ["lost particles"]
 	assert_eq(MissedPattern.perfect_text([3], lost, false),
-			"Make turn 3 perfect: collect at least one particle and lose none, for +%d each. The best known play does; this attempt lost particles." % GameTypes.PERFECT_TURN_BONUS)
+			"Make turn 3 perfect: collect at least one particle and lose no particle or density, for +%d each. The best known play does; this attempt lost particles." % GameTypes.PERFECT_TURN_BONUS)
 	var both: Array[String] = ["collected nothing", "ended with chaos outside the Equilibrium zone"]
 	var text: String = MissedPattern.perfect_text([1, 2], both, true)
-	assert_true(text.begins_with("Make turns 1 and 2 perfect: collect at least one particle, lose none and keep chaos in the Equilibrium zone"), text)
+	assert_true(text.begins_with("Make turns 1 and 2 perfect: collect at least one particle, lose no particle or density and keep chaos in the Equilibrium zone"), text)
 	assert_true(text.ends_with("this attempt collected nothing and ended with chaos outside the Equilibrium zone."), text)
 	assert_eq(MissedPattern.value_text([2], 18, 15, ""), "Same patterns, less density: on turn 2 the best known play brings 18 density into the Observers, this attempt 15.")
 	for sample: String in [text, MissedPattern.value_text([2, 4], 18, 15, "Let more particles of one type meet at a Kin before they are collected.")]:

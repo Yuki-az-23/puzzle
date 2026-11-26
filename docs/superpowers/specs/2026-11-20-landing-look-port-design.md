@@ -1,6 +1,8 @@
-# The landing page's look in the game: port design (draft)
+# The landing page's look in the game: port design
 
-Date: 2026-11-20. Status: draft for the owner. Nothing in the game has changed yet.
+Date: 2026-11-20. Status: approved by the owner 2026-11-24 (answers and calls in
+section 10). The implementation plan is
+`docs/superpowers/plans/2026-11-24-look-port.md`.
 
 ## 1. Intent
 
@@ -98,30 +100,62 @@ film grain tiles in `screens/look_showcase/grain/` have one too (section 3).
 | Component | Today | Port |
 |---|---|---|
 | Operators on the board (`operator_view.gd`) | glass pill drawn as a polygon, aura = one additive texture | pill = `glass_pill.gdshader`; aura = the operator's aura shader on a quad behind it, level from the same `StageLight`. The texture aura stays as the Light level. |
-| Stage backdrop (`entropy_backdrop.gd`) | one shader: tint, violet radial, floor band, vignette, still grain, entropy patterns | the stage term becomes `stage_main`; the entropy patterns stay as they are. The floor reflection moves into the stage shader (the page's maths) and `board_reflection.gd` goes, or stays for pieces that are not operators (open question 4). |
-| Grain | still, 0.03, off under reduced motion | the page's two grains: the stepping shader grain in the stage and the fixed film layer over the board. |
+| Stage backdrop (`entropy_backdrop.gd`) | one shader: tint, violet radial, floor band, vignette, still grain, entropy patterns | the stage term becomes `stage_main`; the entropy patterns stay as they are. The floor reflection moves into the stage shader (the page's pill-only soft reflection) and `board_reflection.gd` goes (call, section 10). |
+| Grain | still, 0.03, off under reduced motion | the page's two grains: the stepping shader grain in the stage (Full) and the fixed film layer over the board. Under reduced motion both stay visible, still (answer 4). |
+| Operator colours (`GameTypes.OP_COLORS`) | `#f59e0b / #06b6d4 / #ec4899 / #10b981` | the aura shaders' colours everywhere (board, tray, tutorial, HUD, result screen), moved to the nearest passing value where a hard rule fails (answer 1, section 10). |
+| Pulse | particles step cell to cell; light rises after arrival | the showcase's forward wave at 6 cells/s to the board edge, each operator's light peaking on the particle's arrival, in sync with the replay; particles carry light cores and trails. |
+| Emitters, Observers, Barriers, cells | Dark Stage Phase 1 | the sample board's language (glass cells, hatched Barrier, orb Emitter, Observer track and ring); the Waiting Observers marks stay, at least as large and readable. |
 | HUD | Synth Console (chamfered boxes) | the page's language: pills, lines, mono labels, the gauge of the page. Phase 2 of the look spec, with these widgets as the model. |
 | Menus | Synth Console | the same language. Phase 3. |
 
 Order: board operators and stage first (one phase, behind the Graphics
 setting), then the HUD, then the menus.
 
-Open points of the board port: the aura functions assume an upright pill; a
-rotated operator needs its quad turned (the floor fade then needs the pill's
-real height above the floor). Aura quads reach about 1.3 cells past the pill,
-so auras of neighbours overlap and add: the page never lights two at once.
+Rotated operators (answer 4): the aura quad turns with the pill, and the floor
+fade uses the pill's real extent above the floor (the lowest point of the
+turned pill), not the upright height. *Built (T4, T4 review):* the shader
+measures each pixel's depth along the world's down seen from the turned quad
+(`down_dir`), with `floor_dep` the distance from the pill's centre to the
+floor in pill units, so the fade line is the board's floor itself in every
+facing and the turned pill (long half standing, half width lying) stands
+above it; `test_aura_turns_with_pill` checks the depth along the floor in all
+four facings. Aura quads reach about 1.3 cells past the
+pill, so auras of neighbours overlap and add: the page never lights two at
+once. The wave's own overlap uses the showcase's soft cap (1.2); the auras are
+additive quads and their sum is bounded by the light budget test of the board
+smoke.
 
-## 5. The Graphics setting: Auto / Full / Light
+The pill on a board cell shows its sign only (call, section 10), plus the
+direction chevron the game already draws: facing is a rule of the game, so it
+cannot go.
 
-- Where: Settings, the Display tab (or Motion & time, next to Reduced motion);
-  one row of three choices, stored in `settings.cfg`. Default Auto.
-- **Full**: aura shaders, stepping grain, floor reflection, tint wash.
+## 5. The Graphics setting: Full / Light
+
+- Where: Settings, the Motion & time tab, the row after Reduced motion; one row
+  of two choices, stored in `settings.cfg` (section `accessibility`, key
+  `graphics`). Every text in all seven languages.
+- **Full** is the default on every device (answer 2): aura shaders, stepping
+  grain, floor reflection, tint wash, the wave shader.
 - **Light**: no aura shaders: the existing textured glow instead. The grain
-  does not step (the film layer stays). No reflection, no tint wash. The stage
-  shader then does no work per operator.
-- **Auto**: Light on a touch-only device (the rule `KeyHints` already has),
-  Full otherwise. A later version could also drop to Light after slow frames,
-  as the page lowers its own quality (index.html 2005-2015).
+  does not step (the film layer stays). No reflection, no tint wash; the wave
+  is drawn as the showcase's vertex bands. The stage shader then does no work
+  per operator.
+- **Slow frames.** At Full, the game watches the frame time (the only measure a
+  browser gives reliably; it cannot report the GPU or memory). When the median
+  frame time over about 3 s is clearly over budget (over 25 ms, so under 40
+  frames a second, the page's own threshold), and not during a load, a screen
+  change, a flip, a language change or while the window is hidden or out of
+  focus, it switches to Light, once. It says so in the status line and to
+  screen readers ("Graphics set to Light: the game was running slowly. You can
+  change this in Settings."). The player can switch back in Settings. It never
+  switches back by itself, and once the player has chosen Full in that launch
+  it never switches again in that launch. The stored setting is what the
+  player sees in Settings.
+- **Where it counts** (call, after the T2 review): only while the board is on
+  screen, the one screen that draws the look and has a status line to say the
+  switch on, and only while the effective level (section 8) is Full: in high
+  contrast or under reduced motion none of the Full shaders are drawn, so slow
+  frames there would change nothing on screen and use up the launch's switch.
 - Reduced motion and high contrast win over the level (section 8).
 
 ## 6. Change to the look spec: loops in shaders
@@ -148,13 +182,20 @@ port changes that section and that test.
   neighbourhood changes; the glow is at most 40 % of an additive halo.
 - Reduced motion: a still red edge for 1.3 s, no glow. It appears at once: it
   is a 3 px line on one cell, not a light.
+- It replaces the grey cross of `CellRefused` (answer 3). The grey cross that
+  marks a lost particle stays grey: it marks the particle, not a refused move.
+  The look spec's no-red rule and its test change for this one signal only.
+- Colour rules: `#ff4d6a` is a new token, `board.refused`, with an edge
+  contrast pair (3:1 on `board.bg`). It is not a chrome accent: it is only
+  about ΔE 16.6 from Amplitude (9.9 under tritanopia), so its shape (an edge
+  on a cell, never a dot or a fill) carries its meaning.
 - High contrast: a wider edge with a white line inside, no glow.
 
 ## 8. Reduced motion and high contrast
 
 | | Full | Light | Reduced motion | High contrast |
 |---|---|---|---|---|
-| Aura | shader | texture | none | none |
+| Aura | shader, turns with the pill | texture, turns with the pill | none | none |
 | Lit pill fill | yes | yes | yes | flat colour, white edge |
 | Shader grain | steps 14 / s | still | still | none |
 | Film grain, vignette | yes | yes | yes | none (eased out over 0.8 s) |
@@ -175,8 +216,9 @@ gate: going to high contrast it falls over 0.8 s and only then are the samples
 rebuilt; leaving it, the samples are rebuilt with the gate at 0 and it rises
 over 0.5 s. Two rebuilds are at least 1.3 s apart, so pressing C again and
 again cannot make the samples alternate. The violet glow (V) has its own
-level at the same rates. Two things differ from today's look spec and need the owner's yes: the
-grain stays visible under reduced motion (still), and the grain steps at Full.
+level at the same rates. Two things differ from today's look spec, and the
+owner approved both on 2026-11-24 (answer 4): the grain stays visible under
+reduced motion, still, and the grain steps at Full.
 
 Safety: the stepping grain is the only fast element. Its size is the page's:
 0.026 of full scale on black, at most 0.071 on white, per pixel, mean zero. It
@@ -414,24 +456,68 @@ New command-line options: `--pulse-at T` (hold the pulse at T seconds) and
 `wave_echo.png`, `wave_reduced.png`, `wave_contrast.png`, `wave_light.png`,
 `wave_stress.png`.
 
-## 10. Open questions for the owner
+## 10. Owner answers and calls
 
-1. **Operator colours.** The showcase uses the page's colours (Kin orange,
-   Tide green, Echo blue-violet, Prism pink to cyan). The game's decision 2
-   keeps `#f59e0b / #06b6d4 / #ec4899 / #10b981`: Echo and Prism would swap
-   their hue families. Which set wins? The aura colours are constants in the
-   page's functions; game colours would mean changing them.
-2. **Violet glow.** The page's stage has none. The showcase can add the
-   game's violet in the form of the page's face glow (the "Violet" toggle, V),
-   off by default so the default picture is the page's. Keep it?
-3. **Grain under reduced motion**: still (as the page), or off (as the game
-   does today)?
-4. **Reflection**: the page reflects only pills (a soft shape under the floor
-   line, not a mirror). The game mirrors every piece of the bottom row. Which?
-5. **Web and phones**: the port needs one measurement on the web export and on
-   a real phone before Full can be the default anywhere but desktop.
-6. **Rotated operators**: does the aura turn with the pill, or stay upright?
-7. **Pill content**: the page's pill has a sign, an icon, a name and two
-   words. A board cell has room for the sign only. Is that enough?
-8. **Wave strength**: one front's peak is 0.2 linear light. Brighter reads
-   better on a phone in daylight but changes the board more; is 0.2 right?
+Answers of the owner, 2026-11-24:
+
+1. **Operator colours**: the page's set everywhere (board, tray, tutorial, HUD,
+   result screen), meaning the colours of the aura shaders (`tintOf`: Kin
+   `#ff7838`, Tide `#0fdb9e`, Echo `#6b78ff`, Prism `#ff5cad`). Where one fails
+   a hard rule of `test_ui_style` the nearest passing value in the same hue
+   family is taken and recorded. Measured (scratch scripts, CIE76 with the
+   Machado simulation, the rules of `test_ui_style`): the page's set fails
+   (stage.chaos 26° of hue from Echo; deuteranopia ΔE 12.4-18.7 to
+   status.warn, accent, stage.fill; protanopia ΔE 10.5 star.fill to Tide;
+   tritanopia 14.8 status.warn to Prism). The nearest passing set, recorded:
+   **Kin `#ff901f`** (ΔE 18.8 from the page's, hue 30°: the largest move, an
+   orange that stays orange), **Tide `#13c788`** (7.6), **Echo `#5672fb`**
+   (4.1), **Prism `#f64ca0`** (4.7). Text contrast on `surface.panel`: 8.5,
+   8.8, 4.8, 5.9. *Built (T1):* Echo `#5672fb` read only 4.31:1 as text on
+   the high-contrast `bg.base` (`#1a1a1a`), so the build takes **Echo
+   `#5a76fe`** (ΔE 3.2 from the page's, 1.7 from `#5672fb`), the nearest
+   value found that passes every rule in both contrast modes;
+   `test_operator_colours_from_the_page` checks the set. *T1 review:* that set is normal vision's; in colour-blind modes Echo was ΔE 6.3 from the Frequency particle (deuteranopia, protanopia), Kin 3.1 / 6.4 from Amplitude and Tide 8.8 from Frequency (tritanopia), and no value within ΔE 20 of the page's colour passes all modes at once (best: Kin 5.4, Tide 12.6, Echo 8.6). So each colour-blind mode has its own set, like the particles (`OP_COLORS_DEUTERANOPIA` / `_PROTANOPIA` / `_TRITANOPIA`, `op_color(op, mode)`): deuteranopia Kin `#ffa24e`, Echo `#998afc`; protanopia Kin `#ff7851`, Echo `#9f99ff`; tritanopia Tide `#21e4a5`; the others as in normal vision, each the nearest passing value in its hue family for that mode (ΔE 12-24 from the page's); `test_operators_are_far_from_particles_in_every_vision_mode` checks ΔE 15 to every particle and operator in every colour vision. The aura shaders keep the page's own light colours; only the
+   flat identifying colour (`GameTypes.OP_COLORS`) is the recorded set.
+   *T4 review:* the pill (board, tray, tutorial, hints, result screen) is an
+   identifying surface too, so its page values (five fill stops, two sheens,
+   idle glow) are rebased onto the recorded colour of each mode
+   (`PillColors.rebase()`: hue, saturation and value relative to the page's
+   body stop), so the lit body is exactly `op_color(kind, mode)` (Kin an
+   orange, never the page's red next to Amplitude). Where a rebased value is
+   still under ΔE 15 from a particle, the nearest passing value within 15° of
+   hue is recorded in `PillColors.NEAREST_PASSING`: normal Kin light stop
+   `#ffb03d` (was ΔE 9.4 from Decay); Echo idle glow deuteranopia `#9270e0`
+   (9.3), protanopia `#997fdb` (7.7); tritanopia Kin light stop `#f0a81d`
+   (11.6) and sheen `#d98fff` (8.3), Tide idle glow `#3ce69e` (9.5), sheen
+   `#8fe5ff` (14.8) and shadow stop `#003d2d` (4.4).
+   `test_pill_colours_are_far_from_particles_in_every_vision_mode` checks all
+   of them in every colour vision.
+2. **Graphics**: Full / Light, Full the default everywhere, with the one-time
+   slow-frame switch to Light (section 5).
+3. **Refused move**: the rose-red edge `#ff4d6a` (section 7).
+4. **Reduced motion**: the grain stays visible but still. A rotated operator's
+   aura turns with the pill; the floor fade uses the pill's real extent.
+
+Calls of the controller (the owner may overrule them):
+
+- **Violet glow**: off by default, as on the page.
+- **Reflection**: the page's pill-only soft reflection under the board; it
+  replaces the bottom-row mirror (`board_reflection.gd` goes).
+- **Wave strength**: 0.2 linear light at the peak of one front, with the
+  showcase's soft cap 1.2 where fronts overlap.
+- **Pill content**: a pill on a board cell shows its sign only (and the
+  direction chevron, which is a rule of the game).
+- **Observer rings** (T4 review): the sample board's rings (0.34 / 0.22 of
+  the cell) hold only an icon; the game's Observer holds its accepted types
+  and its count, so the track is at 0.395 and the inner ring at 0.335, and
+  `GridCell.observer_layout()` keeps the icons and the count inside the
+  inner ring (the text shrinks, the icons draw in, only on cells too small).
+  The waiting marks (larger, 0.05 of the cell) sit in a window that the
+  track, the inner ring and the fill arc leave at the bottom, on board.bg.
+- **High-contrast Barrier** (T4 review): `wall.fill` `#7a7a80`, 3:1 against
+  the `#26262b` cell, so a Barrier is told by its fill as well as its hatch;
+  the high-contrast board edges are in `UiStyle.CONTRAST_PAIRS_HIGH` and the
+  cell pairs (text, focus ring, fill arc, marks on `cell.glass`, measured as
+  drawn over board.bg) in `CONTRAST_PAIRS`.
+- **Web and phones** (former question 5): Full is the default; the slow-frame
+  switch is the safety net instead of a measurement before shipping.

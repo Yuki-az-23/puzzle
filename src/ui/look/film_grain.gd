@@ -19,11 +19,16 @@ extends RefCounted
 ##
 ## Making a tile costs about a third of a second at 1x, four times that at 2x
 ## and nine times at 3x, too long for a frame. So the tiles of 1x, 2x and 3x
-## are BAKED: grain/grain_220.png, grain_440.png, grain_660.png and
-## grain/stats.json, written by `bake()` (run bake_grain.gd). The folder has a
-## .gdignore, so the editor never imports the PNGs (an import would fix the
-## alpha border and spoil the premultiplied values); they are read back as
-## plain files, lossless.
+## are BAKED: grain_220.png, grain_440.png, grain_660.png and stats.json,
+## written by `bake()` (run screens/look_showcase/bake_grain.gd). The game
+## reads them from BAKED_DIR (assets/look/grain/), where the PNGs use the
+## "image" importer: an Image resource holding the PNG's own bytes, so no
+## compression, no mipmaps and no alpha-border fix touch the premultiplied
+## values, and the export carries them (the Web preset's include filter adds
+## stats.json). The bake tool also writes a copy into the showcase's own
+## grain folder (with a .gdignore: plain PNGs to open from Finder).
+## `baked_image()` takes the imported Image when there is one, else reads the
+## PNG as a plain file; both are lossless.
 ##
 ## `request(dpr)` is what a frame calls: the cached texture, else the baked
 ## one (read once, a few milliseconds), else null while a worker thread
@@ -46,7 +51,7 @@ const _RAND_A: int = 16807
 const _RAND_Q: int = 127773
 const _RAND_R: int = 2836
 
-const BAKED_DIR: String = "res://screens/look_showcase/grain/"
+const BAKED_DIR: String = "res://assets/look/grain/"
 const BAKED_SIDES: Array[int] = [220, 440, 660]
 
 ## Texel count -> ImageTexture, texel count -> stats, and texel count ->
@@ -93,7 +98,7 @@ static func request(dpr: float = 1.0) -> Texture2D:
 
 
 static func is_baked(dpr: float = 1.0) -> bool:
-	return FileAccess.file_exists(_baked_path(texels(dpr)))
+	return ResourceLoader.exists(_baked_path(texels(dpr))) or FileAccess.file_exists(_baked_path(texels(dpr)))
 
 
 static func stats(dpr: float = 1.0) -> Dictionary:
@@ -118,21 +123,30 @@ static func bake(dir: String = BAKED_DIR) -> Error:
 	return OK
 
 
-## The image a bake wrote for `side`, read back as a file; null if none.
-static func baked_image(side: int) -> Image:
-	var bytes: PackedByteArray = FileAccess.get_file_as_bytes(_baked_path(side))
-	if bytes.is_empty():
-		return null
-	var image: Image = Image.new()
-	if image.load_png_from_buffer(bytes) != OK:
-		return null
+## The image a bake wrote for `side` in `dir`: the imported Image resource
+## when the folder is imported (BAKED_DIR), else the PNG read as a plain file
+## (the showcase's copy, or a fresh bake not yet imported); null if none.
+static func baked_image(side: int, dir: String = BAKED_DIR) -> Image:
+	var path: String = _baked_path(side, dir)
+	var image: Image = null
+	if ResourceLoader.exists(path, "Image"):
+		var loaded: Image = load(path) as Image
+		if loaded != null:
+			image = loaded.duplicate() as Image
+	if image == null:
+		var bytes: PackedByteArray = FileAccess.get_file_as_bytes(path)
+		if bytes.is_empty():
+			return null
+		image = Image.new()
+		if image.load_png_from_buffer(bytes) != OK:
+			return null
 	if image.get_format() != Image.FORMAT_RGBA8:
 		image.convert(Image.FORMAT_RGBA8)
 	return image
 
 
-static func _baked_path(side: int) -> String:
-	return BAKED_DIR.path_join("grain_%d.png" % side)
+static func _baked_path(side: int, dir: String = BAKED_DIR) -> String:
+	return dir.path_join("grain_%d.png" % side)
 
 
 static func _load_baked(side: int) -> bool:

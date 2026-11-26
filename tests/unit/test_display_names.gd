@@ -60,7 +60,7 @@ const OLD_GENERIC_WORDS: Array[String] = ["kind", "kinds"]
 ## Level-file keys whose value is a text the player reads. "level_cue" is the
 ## level's own top-level "cue" (spec 15.30, a text); a tutorial step's "cue"
 ## is an id (LEVEL_ID_KEYS), so _scan_level_value() renames the top-level one.
-const LEVEL_TEXT_KEYS: Array[String] = ["name", "intro", "hint", "caption", "caption_touch", "level_cue"]
+const LEVEL_TEXT_KEYS: Array[String] = ["name", "intro", "hint", "caption", "caption_touch", "alt", "level_cue"]
 ## Level-file keys whose value is an id, never a text.
 const LEVEL_ID_KEYS: Array[String] = [
 	"id", "type", "direction", "accepts", "dir", "cue", "op", "required_combos", "point",

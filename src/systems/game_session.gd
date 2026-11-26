@@ -761,7 +761,10 @@ func _simulate(commit: bool) -> TurnResult:
 	result.is_preview = not commit
 
 	# Turn score (15.5).
-	result.perfect = result.collected_count > 0 and result.lost_count == 0 and working_entropy.in_equilibrium()
+	# Density destroyed by the cap of 9 is a loss too (spec 15.5): a wave
+	# that threw density away is not perfect.
+	result.perfect = result.collected_count > 0 and result.lost_count == 0 \
+		and result.capped_density == 0 and working_entropy.in_equilibrium()
 	result.perfect_bonus = GameTypes.PERFECT_TURN_BONUS if result.perfect else 0
 	var gained: int = ScoreManager.turn_score(result.collected_points, result.multiplier, result.combo_bonus, result.perfect)
 
@@ -920,7 +923,8 @@ static func _same_ops(a: Array, b: Array) -> bool:
 ##     reason + cell + type. `cell` is the last cell inside the grid the
 ##     particle stood on (the collector itself for &"rejected"); `at` is the
 ##     event's own position (outside the grid for &"exit").
-##   capped: [{cell, units}] density destroyed by the cap of 9, per Adder.
+##   capped: [{cell, units, type}] density destroyed by the cap of 9, per
+##     Adder and particle type.
 ##   endings: [{chain: Array[int], cell, end: String, count, waves}]
 ##     operator history of particles that were collected ("collect") or lost
 ##     (the loss reason), grouped by chain + the cell of the last operator
@@ -946,7 +950,8 @@ func _record_turn(result: TurnResult, in_band: bool) -> Dictionary:
 	var op_of: Dictionary[int, Vector2i] = {}
 	var wave_of: Dictionary[int, int] = {}
 	var losses: Dictionary[String, Dictionary] = {}
-	var capped: Dictionary[Vector2i, int] = {}
+	# Keyed by (x, y, particle type).
+	var capped: Dictionary[Vector3i, int] = {}
 	var endings: Dictionary[String, Dictionary] = {}
 	var combos: Array = []
 	for event: Dictionary in result.all_events():
@@ -987,7 +992,12 @@ func _record_turn(result: TurnResult, in_band: bool) -> Dictionary:
 				for action: Dictionary in actions:
 					var discarded: int = int(action.get("discarded", 0))
 					if discarded > 0:
-						capped[op_pos] = capped.get(op_pos, 0) + discarded
+						var merged_type: int = 0
+						var merged_ids: Array = action.get("outputs", [])
+						if not merged_ids.is_empty():
+							merged_type = type_of.get(int(merged_ids[0]), 0)
+						var cap_key: Vector3i = Vector3i(op_pos.x, op_pos.y, merged_type)
+						capped[cap_key] = capped.get(cap_key, 0) + discarded
 			&"combo":
 				var combo_pos: Vector2i = event["pos"]
 				combos.append({"id": String(event["id"]), "cell": [combo_pos.x, combo_pos.y]})
@@ -1023,8 +1033,8 @@ func _record_turn(result: TurnResult, in_band: bool) -> Dictionary:
 					waves[wave] = int(waves.get(wave, 0)) + 1
 
 	var capped_list: Array = []
-	for cap_cell: Vector2i in capped:
-		capped_list.append({"cell": [cap_cell.x, cap_cell.y], "units": capped[cap_cell]})
+	for cap_key: Vector3i in capped:
+		capped_list.append({"cell": [cap_key.x, cap_key.y], "units": capped[cap_key], "type": cap_key.z})
 	return {
 		"turn": result.turn,
 		"arrangement": arrangement,

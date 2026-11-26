@@ -474,7 +474,7 @@
 	"%s (x%d, +%d) was never triggered; the best known play reaches it.": "%s (x%d, +%d) nie zostało wywołane; najlepsze znane rozwiązanie je osiąga.",
 	"No perfect-turn bonus %s (+%d each): particles were lost.": "Brak premii za idealną turę %s (+%d za każdą): zgubiono cząstki.",
 	"No perfect-turn bonus %s (+%d each): nothing was collected.": "Brak premii za idealną turę %s (+%d za każdą): nic nie zebrano.",
-	"A turn with at least one collection, no losses and chaos in the %s zone earns +%d.": "Tura z co najmniej jednym zebraniem, bez strat i z chaosem w strefie %s daje +%d.",
+	"A turn with at least one collection, no lost particles or density and chaos in the %s zone earns +%d.": "Tura z co najmniej jednym zebraniem, bez straty cząstek i gęstości oraz z chaosem w strefie %s daje +%d.",
 	"Chaos ended at %s, not within %d of an edge of the %s zone (%s to %s), so the near-miss bonus (+%d) was missed.": "Chaos skończył na %s, dalej niż %d od krawędzi strefy %s (od %s do %s), więc premia „o włos” (+%d) przepadła.",
 	"On the last turn, finish with chaos just inside the zone: within %d of either edge.": "W ostatniej turze zakończ z chaosem tuż wewnątrz strefy: najwyżej %d od którejś krawędzi.",
 	"You placed %s operators more than the best known play needs; each operator left in stock is worth +%d.": [
@@ -640,13 +640,14 @@
 	"The level ended too early: on the turns after it, the best known play sends %s through %s. Keep the level going to reach them.": "Poziom skończył się za wcześnie: w kolejnych turach najlepsze znane rozwiązanie przepuszcza %s przez %s. Graj dalej, aby tam dotrzeć.",
 	"collected nothing": "nic nie zebrała",
 	"lost particles": "zgubiła cząstki",
+	"merged more than %d density into one particle": "scaliła ponad %d gęstości w jedną cząstkę",
 	"ended with chaos outside the %s zone": "skończyła z chaosem poza strefą %s",
 	"Perfect turn": "Idealna tura",
 	"Denser particles": "Gęstsze cząstki",
 	"Fewer operators": "Mniej operatorów",
 	"Near miss": "O włos",
-	"collect at least one particle, lose none and keep chaos in the %s zone": "zbierz co najmniej jedną cząstkę, nie zgub żadnej i utrzymaj chaos w strefie %s",
-	"collect at least one particle and lose none": "zbierz co najmniej jedną cząstkę i nie zgub żadnej",
+	"collect at least one particle, lose no particle or density and keep chaos in the %s zone": "zbierz co najmniej jedną cząstkę, nie zgub żadnej cząstki ani gęstości i utrzymaj chaos w strefie %s",
+	"collect at least one particle and lose no particle or density": "zbierz co najmniej jedną cząstkę i nie zgub żadnej cząstki ani gęstości",
 	"Make %s perfect: %s, for +%d each. The best known play does.": "Zagraj idealnie: %s – %s; +%d za każdą taką turę. Najlepsze znane rozwiązanie tak robi.",
 	"Make %s perfect: %s, for +%d each. The best known play does; this attempt %s.": "Zagraj idealnie: %s – %s; +%d za każdą taką turę. Najlepsze znane rozwiązanie tak robi; ta próba %s.",
 	"Finish with fewer operators placed: the best known play ends with %s more still in stock, worth +%d each. Look for an operator that does not change where the particles go.": [
@@ -1436,7 +1437,7 @@
 	"%s %d got %d of %d": "%s %d dostał %d z %d",
 	"Try guiding more particles into an %s, or place %s after %s so the copies are resolved again.": "Spróbuj kierować więcej cząstek do: %s albo postaw %s za %s, aby kopie znów zostały wygaszone.",
 	"The %s in %s received %d of %d density.": "%s (%s) otrzymał %d z %d gęstości.",
-	"Check that particles reach each %s and that it accepts their type. An %s counts density, so merging particles with %s before they arrive loses nothing.": "Sprawdź, czy cząstki docierają do każdego elementu %s i czy przyjmuje on ich typ. %s liczy gęstość, więc scalanie cząstek przez %s przed dotarciem nic nie traci.",
+	"Check that particles reach each %s and that it accepts their type. An %s counts density, so merging particles with %s before they arrive loses nothing while the sum is %d or less; density over %d is destroyed.": "Sprawdź, czy cząstki docierają do każdego elementu %s i czy przyjmuje on ich typ. %s liczy gęstość, więc scalanie cząstek przez %s przed dotarciem nic nie traci, dopóki suma wynosi %d lub mniej; gęstość ponad %d przepada.",
 	"The %s at %s%s received %d of %d density.": "%s na polu %s%s otrzymał %d z %d gęstości.",
 	"This %s received %d of %d density.": "Ten %s otrzymał %d z %d gęstości.",
 	"%s ran into a %s after %s %s.": "%s – uderzenie w %s za polem (%s) %s.",
@@ -1504,6 +1505,8 @@
 		"Fala %d z %d skończona. Zebrano %d, zgubiono %d. Minus %d punkty.",
 		"Fala %d z %d skończona. Zebrano %d, zgubiono %d. Minus %d punktów."
 	],
+	"This pulse would destroy %d density here: a particle holds at most %d.": "Ten impuls zniszczy tu %d gęstości: cząstka mieści najwyżej %d.",
+	"It needs %d more density, and merges over %d destroyed %d density of a type it accepts: keep those stacks apart, so they do not merge into more than %d.": "Potrzebuje jeszcze %d gęstości, a scalenia ponad %d zniszczyły %d gęstości przyjmowanego typu: rozdziel te stosy, żeby nie scalały się w więcej niż %d.",
 	"Here is how this level works.": "Tak działa ten poziom.",
 	"The tutorial opens while you plan a wave.": "Samouczek otwiera się, gdy planujesz falę.",
 	"You can open the tutorial on your next try.": "Samouczek możesz otworzyć przy następnej próbie.",
@@ -1518,5 +1521,27 @@
 	"New: Prism [/].": "Nowość: Prism [/].",
 	"New: notes move along a cycle.": "Nowość: nuty przesuwają się w cyklu.",
 	"New: Observers that wait.": "Nowość: Observers, które czekają.",
-	"New: a timer on every wave.": "Nowość: licznik czasu przy każdej fali."
+	"New: a timer on every wave.": "Nowość: licznik czasu przy każdej fali.",
+	"Graphics": "Grafika",
+	"Full (graphics level)": "Pełna",
+	"Light (graphics level)": "Lekka",
+	"Graphics, %s": "Grafika, %s",
+	"Graphics: %s.": "Grafika: %s.",
+	"Light uses simpler light and grain, for slower devices.": "Lekka grafika używa prostszego światła i ziarna, dla wolniejszych urządzeń.",
+	"Graphics set to Light: the game was running slowly. You can change this in Settings.": "Grafika ustawiona na lekką: gra działała wolno. Możesz to zmienić w Ustawieniach.",
+	"Drag a [adder:Kin] | to move it": "Przeciągnij [adder:Kin], | aby go przenieść",
+	"The first wave falls onto a Kin, which turns it to the Observer. The second wave falls in another column, so the Kin is moved under it. By keyboard, remove the Kin with {keys:remove_operator} and place it again.": "Pierwsza fala spada na Kin, który kieruje ją do Observer. Druga fala spada w innej kolumnie, więc Kin zostaje przeniesiony pod nią. Z klawiatury: zdejmij Kin klawiszem {keys:remove_operator} i postaw go ponownie.",
+	"Remove a [adder:Kin]: | hold it, or {key:remove_operator}": "Zdejmij [adder:Kin]: | przytrzymaj go lub {key:remove_operator}",
+	"Remove a [adder:Kin]: | hold it": "Zdejmij [adder:Kin]: | przytrzymaj go",
+	"Waiting cost %d points.": [
+		"Czekanie kosztowało %d punkt.",
+		"Czekanie kosztowało %d punkty.",
+		"Czekanie kosztowało %d punktów."
+	],
+	"Care gave back %d points.": [
+		"Troska oddała %d punkt.",
+		"Troska oddała %d punkty.",
+		"Troska oddała %d punktów."
+	],
+	"Combo multiplier %d.": "Mnożnik kombo %d."
 }

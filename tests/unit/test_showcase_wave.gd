@@ -1,9 +1,9 @@
 extends "res://tests/test_base.gd"
-## The look showcase's sample pulse (screens/look_showcase/showcase_wave.gd):
+## The look showcase's sample pulse (src/ui/look/look_wave.gd):
 ## the real rules, the operators' light in sync with the arrivals, and the
 ## forward waves' timing, shape and safety.
 
-const ShowcaseWave := preload("res://screens/look_showcase/showcase_wave.gd")
+const ShowcaseWave := preload("res://src/ui/look/look_wave.gd")
 const StageLight := preload("res://src/ui/stage_light.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const SampleBoard := preload("res://screens/look_showcase/sample_board.gd")
