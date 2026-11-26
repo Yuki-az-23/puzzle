@@ -23,7 +23,8 @@ extends Control
 ##   |                  input. It draws every cell's ground and glass (or
 ##   |                  Barrier) itself, under the cells, as ONE GridGlass
 ##   |                  mesh (src/grid/grid_glass.gd; built again only when
-##   |                  its key changes, grid_glass_mesh() for tests): a
+##   |                  its key changes; grid_glass_mesh() and
+##   |                  grid_glass_stats() for tests): a
 ##   |                  cell drawing them was ~8 draw calls each
 ##   |- PathLayer       socket marks, predicted paths and the debug heatmap
 ##   |- WaveLayer       src/ui/look/wave_layer.gd: the forward waves of a
@@ -473,6 +474,9 @@ var _grid: GridContainer = null
 ## The cells' ground and glass as one mesh (GridGlass) and what it was built for.
 var _glass_mesh: Dictionary = {}
 var _glass_key: String = ""
+## How often the grid was asked to draw, built the mesh again and drew it
+## (grid_glass_stats(); tests).
+var _glass_stats: Dictionary = {"redraws": 0, "builds": 0, "draws": 0}
 var _path_layer: Control = null
 var _operator_layer: Control = null
 var _particle_layer: ParticleSpawner = null
@@ -1937,6 +1941,7 @@ func _build_grid() -> void:
 ## when GridGlass.key() changes; nothing in wireframe, where each cell
 ## draws its own outline.
 func _draw_grid_glass() -> void:
+	_glass_stats["redraws"] = int(_glass_stats["redraws"]) + 1
 	if _wireframe or _cells.is_empty():
 		return
 	var walls: Dictionary = {}
@@ -1948,12 +1953,21 @@ func _draw_grid_glass() -> void:
 	if key != _glass_key:
 		_glass_key = key
 		_glass_mesh = GridGlass.build(_cell_size, _grid_size, walls, high_contrast)
+		_glass_stats["builds"] = int(_glass_stats["builds"]) + 1
+	_glass_stats["draws"] = int(_glass_stats["draws"]) + 1
 	GridGlass.draw(_grid.get_canvas_item(), _glass_mesh)
 
 
 ## The grid's ground-and-glass mesh as last built (GridGlass.build(); tests).
 func grid_glass_mesh() -> Dictionary:
 	return _glass_mesh
+
+
+## Counts since the board was built (tests): "redraws" (the grid's draw
+## signal), "builds" (GridGlass.build() because the key changed) and
+## "draws" (the mesh drawn; never in wireframe).
+func grid_glass_stats() -> Dictionary:
+	return _glass_stats.duplicate()
 
 
 func _neighbor_path(cell: GridCell, target: Vector2i) -> NodePath:

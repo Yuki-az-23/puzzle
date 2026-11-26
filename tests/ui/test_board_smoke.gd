@@ -1730,8 +1730,9 @@ func _free_framed_board(board: Control) -> void:
 ## The grid's static glass (light-perf fix): on level 4 (it has Barriers)
 ## every cell leaves its ground and glass to the GridContainer, which draws
 ## them for the whole board as one GridGlass mesh, the same one GridGlass
-## builds for that board; the mesh follows high contrast, is kept while
-## nothing it depends on changes, and in wireframe each cell draws itself.
+## builds for that board; the mesh follows high contrast, is kept (drawn,
+## not built again) on a redraw while nothing it depends on changes, and in
+## wireframe the grid is redrawn without it and each cell draws itself.
 func _test_grid_glass() -> void:
 	print("")
 	print("--- level 4: the grid's glass in one draw ---")
@@ -1754,7 +1755,14 @@ func _test_grid_glass() -> void:
 	_check((mesh.get("points", PackedVector2Array()) as PackedVector2Array).size() > 0, "the grid built its mesh")
 	_check(mesh.get("points") == expected["points"] and mesh.get("colors") == expected["colors"], "it is GridGlass.build() of this board")
 	await _frames(2)
-	_check(board.call("grid_glass_mesh") == mesh, "nothing changed, the mesh is kept")
+	# A redraw with nothing changed draws the kept mesh, it does not build it.
+	var before: Dictionary = board.call("grid_glass_stats")
+	var grid: Control = board.get("_grid")
+	grid.queue_redraw()
+	await _frames(2)
+	var after: Dictionary = board.call("grid_glass_stats")
+	_check(int(after["redraws"]) > int(before["redraws"]) and int(after["draws"]) > int(before["draws"]), "a redraw of the grid draws the mesh (%s -> %s)" % [before, after])
+	_check(int(after["builds"]) == int(before["builds"]), "nothing changed, the mesh is kept, not built again (%s -> %s)" % [before, after])
 	_set_setting("high_contrast_mode", &"high_contrast", true)
 	await _frames(2)
 	var contrast: Dictionary = board.call("grid_glass_mesh")
@@ -1762,10 +1770,20 @@ func _test_grid_glass() -> void:
 	_set_setting("high_contrast_mode", &"high_contrast", false)
 	await _frames(2)
 	_check(board.call("grid_glass_mesh").get("colors") == expected["colors"], "and back")
+	# Wireframe: the grid is drawn again (set_wireframe() asks for it) and
+	# leaves its mesh out, so only each cell's own outline is under the
+	# wireframe; and back, the mesh again.
+	var plain: Dictionary = board.call("grid_glass_stats")
 	board.call("set_wireframe", true)
-	await _frames(1)
+	await _frames(2)
+	var wired: Dictionary = board.call("grid_glass_stats")
+	_check(int(wired["redraws"]) > int(plain["redraws"]), "wireframe on: the grid is drawn again (%s -> %s)" % [plain, wired])
+	_check(int(wired["draws"]) == int(plain["draws"]), "wireframe on: the grid leaves its mesh out (%s -> %s)" % [plain, wired])
 	_check((cells.values()[0] as GridCell).wireframe, "wireframe: each cell draws its own outline")
 	board.call("set_wireframe", false)
+	await _frames(2)
+	var back: Dictionary = board.call("grid_glass_stats")
+	_check(int(back["draws"]) > int(wired["draws"]), "wireframe off: the mesh is drawn again (%s -> %s)" % [wired, back])
 	await _free_framed_board(board)
 
 

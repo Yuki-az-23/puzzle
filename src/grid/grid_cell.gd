@@ -4,6 +4,13 @@ extends Control
 ## source direction, particle shape in its type colour, how many it emits on
 ## the upcoming turn) or collector (accepted types, delivered / need and, for
 ## a waiting Observer, its waiting marks; spec 15.29).
+## On the board the cells' ground and glass (and a Barrier's whole picture)
+## are not the cell's: the board sets `glass_by_grid`, and the GridContainer
+## draws them for every cell at once (src/grid/grid_glass.gd, GridGlass), so
+## an empty cell or a Barrier draws nothing in _draw() and an Emitter or
+## Observer only its Glow, Content and Refused children. The tutorial's
+## cells (and wireframe) still draw all of it here; GridGlass follows the
+## shapes and tokens of LOOK below, so a change to them goes in both.
 ## Operators and particles are drawn by other layers on top.
 ##
 ## The cell is the keyboard cursor: it takes focus, the movement keys (ui_up
@@ -18,7 +25,9 @@ extends Control
 ##     const GridCell := preload("res://src/grid/grid_cell.gd")
 ##
 ## LOOK (Dark Stage, docs/superpowers/specs/2026-11-20-game-look-design.md)
-##   The landing page's sample board (look port T4). Every cell has board.bg
+##   The landing page's sample board (look port T4). The ground, glass and
+##   Barrier below are drawn by GridGlass on the board and by this cell
+##   only where `glass_by_grid` is false. Every cell has board.bg
 ##   under it and, inset by GLASS_INSET of the cell, a rounded square
 ##   (radius GLASS_RADIUS of the cell; glass_rect(), rounded_points()): a
 ##   cell.glass fill (white 5 %), a 1 px cell.edge (7 %) and a 1 px cell.top

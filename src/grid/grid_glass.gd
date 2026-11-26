@@ -25,11 +25,16 @@ extends RefCounted
 ## their order (row by row) and each cell's parts keep the order GridCell
 ## drew them in, so blending gives the same pixels. An antialiased line is
 ## its core at full alpha plus FEATHER px on each side fading to 0, mitred
-## joints and ends that run on FEATHER px: what the renderer's own
-## antialiased polyline draws, pixel for pixel (checked against
-## draw_polyline() in a SubViewport). Nothing of it moves, glows or changes in a frame: the board builds
-## it again only when the cell size, the board, the contrast mode or the
-## colours change (`key()`), never per frame.
+## joints and ends that run on FEATHER px: the geometry of the renderer's
+## own antialiased polyline. That it gives the same pixels was checked once
+## by hand (2026-11-26, a screenshot diff against draw_polyline() in a
+## SubViewport); no test repeats it, because a headless run has no
+## renderer. tests/unit/test_grid_glass.gd guards only the geometry (the
+## feather's reach, the mitres, the ends, the parts and their colours), so a
+## change to FEATHER, the mitre clamp or the ends needs that screenshot
+## check again. Nothing of it moves, glows or changes in a frame: the board
+## builds it again only when the cell size, the board, the contrast mode or
+## the colours change (`key()`), never per frame.
 ##
 ## Pure: static functions, no scene tree. The colours come from UiStyle.
 
