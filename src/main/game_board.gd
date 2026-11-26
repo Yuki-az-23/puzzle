@@ -20,7 +20,11 @@ extends Control
 ##   |                  edge in high contrast (see LOOK)
 ##   |- GridContainer   one GridCell per cell (glass squares, Emitter orbs,
 ##   |                  Observer rings; grid_cell.gd); also catches pointer
-##   |                  input
+##   |                  input. It draws every cell's ground and glass (or
+##   |                  Barrier) itself, under the cells, as ONE GridGlass
+##   |                  mesh (src/grid/grid_glass.gd; built again only when
+##   |                  its key changes, grid_glass_mesh() for tests): a
+##   |                  cell drawing them was ~8 draw calls each
 ##   |- PathLayer       socket marks, predicted paths and the debug heatmap
 ##   |- WaveLayer       src/ui/look/wave_layer.gd: the forward waves of a
 ##   |                  replayed pulse (see LIGHT IN SYNC)
@@ -344,6 +348,7 @@ const TurnResult := preload("res://src/systems/turn_result.gd")
 const OperatorBase := preload("res://src/operators/operator_base.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const GridCell := preload("res://src/grid/grid_cell.gd")
+const GridGlass := preload("res://src/grid/grid_glass.gd")
 const OperatorView := preload("res://src/operators/operator_view.gd")
 const LightTextures := preload("res://src/ui/light_textures.gd")
 const Particle := preload("res://src/particles/particle.gd")
@@ -465,6 +470,9 @@ var _built: bool = false
 
 # Nodes.
 var _grid: GridContainer = null
+## The cells' ground and glass as one mesh (GridGlass) and what it was built for.
+var _glass_mesh: Dictionary = {}
+var _glass_key: String = ""
 var _path_layer: Control = null
 var _operator_layer: Control = null
 var _particle_layer: ParticleSpawner = null
@@ -1091,6 +1099,7 @@ func set_wireframe(on: bool) -> void:
 		var cell: GridCell = _cells[pos]
 		cell.wireframe = on
 		cell.queue_redraw()
+	_grid.queue_redraw()
 	for pos: Vector2i in _op_views:
 		var view: OperatorView = _op_views[pos]
 		view.wireframe = on
@@ -1667,6 +1676,8 @@ func _build_ui() -> void:
 	_grid.add_theme_constant_override(&"v_separation", 0)
 	_grid.gui_input.connect(_on_grid_gui_input)
 	_grid.mouse_exited.connect(_on_grid_mouse_exited)
+	# Every cell's ground and glass in one draw command, under the cells.
+	_grid.draw.connect(_draw_grid_glass)
 	add_child(_grid)
 
 	_path_layer = _make_layer("PathLayer")
@@ -1860,6 +1871,7 @@ func _clear_grid() -> void:
 	_path_ends.clear()
 	_heat.clear()
 	_grid_size = Vector2i.ZERO
+	_grid.queue_redraw()
 	_stage_dirty = true
 	_path_layer.queue_redraw()
 	_overlay.queue_redraw()
@@ -1884,6 +1896,7 @@ func _build_grid() -> void:
 			var cell: GridCell = GRID_CELL_SCENE.instantiate() as GridCell
 			cell.configure(pos)
 			cell.wireframe = _wireframe
+			cell.glass_by_grid = true
 			match session.grid.cell_kind(pos):
 				GameTypes.CellKind.WALL:
 					cell.set_wall()
@@ -1903,6 +1916,7 @@ func _build_grid() -> void:
 			cell.focus_exited.connect(_on_cell_focus_exited)
 			_grid.add_child(cell)
 			_cells[pos] = cell
+	_grid.queue_redraw()
 	# Arrow keys walk the grid and stay inside it; Tab leaves it.
 	var first: Control = _hud.first_focus()
 	var info_last: Control = _hud.info_last_focus()
@@ -1916,6 +1930,30 @@ func _build_grid() -> void:
 			cell.focus_next = cell.get_path_to(first)
 		if info_last != null:
 			cell.focus_previous = cell.get_path_to(info_last)
+
+
+## The GridContainer's own drawing: every cell's ground and glass (or
+## Barrier) in one command (GridGlass), under the cells. Built again only
+## when GridGlass.key() changes; nothing in wireframe, where each cell
+## draws its own outline.
+func _draw_grid_glass() -> void:
+	if _wireframe or _cells.is_empty():
+		return
+	var walls: Dictionary = {}
+	for pos: Vector2i in _cells:
+		if (_cells[pos] as GridCell).kind == GameTypes.CellKind.WALL:
+			walls[pos] = true
+	var high_contrast: bool = ThemePalette.high_contrast()
+	var key: String = GridGlass.key(_cell_size, _grid_size, walls, high_contrast)
+	if key != _glass_key:
+		_glass_key = key
+		_glass_mesh = GridGlass.build(_cell_size, _grid_size, walls, high_contrast)
+	GridGlass.draw(_grid.get_canvas_item(), _glass_mesh)
+
+
+## The grid's ground-and-glass mesh as last built (GridGlass.build(); tests).
+func grid_glass_mesh() -> Dictionary:
+	return _glass_mesh
 
 
 func _neighbor_path(cell: GridCell, target: Vector2i) -> NodePath:
@@ -2013,6 +2051,7 @@ func _layout() -> void:
 		var cell: GridCell = _cells[pos]
 		cell.custom_minimum_size = Vector2(_cell_size, _cell_size)
 		cell.queue_redraw()
+	_grid.queue_redraw()
 	for pos: Vector2i in _op_views:
 		_place_view(_op_views[pos])
 	_particle_layer.set_cell_size(_cell_size)
@@ -4809,6 +4848,7 @@ func _on_setting_changed(_key: StringName, _value: Variant) -> void:
 	for pos: Vector2i in _cells:
 		var cell: GridCell = _cells[pos]
 		cell.queue_redraw()
+	_grid.queue_redraw()
 	for pos: Vector2i in _op_views:
 		var view: OperatorView = _op_views[pos]
 		view.queue_redraw()

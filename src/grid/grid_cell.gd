@@ -81,7 +81,9 @@ extends Control
 ##   the Observer's fill stays in every mode.
 ##
 ## DRAW ORDER (Emitter and Observer cells)
-##   The cell's _draw() paints board.bg and the glass; then the "Glow" child
+##   The cell's _draw() paints board.bg and the glass (on the board the
+##   GridContainer paints them for all cells at once, under the cells:
+##   `glass_by_grid`, GridGlass); then the "Glow" child
 ##   adds the halo; then the last child, "Content" (CellContent), draws the
 ##   orb, the rings, the arrow, the icons and the counts through
 ##   _draw_content(), so the light sits behind them. Content redraws whenever
@@ -178,6 +180,11 @@ var _waiting_marks: int = 0
 var show_index: bool = false
 ## Debug wireframe mode: border and text labels only.
 var wireframe: bool = false
+## The board draws this cell's ground and glass (or Barrier) for every
+## cell at once (src/grid/grid_glass.gd, GridGlass); the cell then draws
+## neither, only its Glow, Content and refused children. The tutorial's
+## cells keep false and draw their own. Ignored in wireframe.
+var glass_by_grid: bool = false
 
 var _observer_light: float = 0.0
 var _glow_level: float = 0.0
@@ -708,6 +715,8 @@ func _draw() -> void:
 		_draw_wireframe(center, extent)
 		return
 
+	if glass_by_grid:
+		return
 	draw_rect(rect, ThemePalette.board_background(), true)
 	if kind == GameTypes.CellKind.WALL:
 		_draw_wall(extent)

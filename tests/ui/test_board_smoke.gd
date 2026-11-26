@@ -20,6 +20,8 @@ extends SceneTree
 ## Skip, reopening from the Hint panel, no tutorial on restart or resume,
 ## screen-reader announcements, and font scale 2.0 + high contrast.
 ## Part 4: the board inside Main (navigation, Escape).
+## The grid's glass (light-perf fix): every cell's ground and glass is one
+## GridGlass mesh the GridContainer draws, rebuilt for high contrast.
 ## Action log (spec 15.28): every board action, each through the input path
 ## a player uses, is one event of the board's ActionLog (kind, wave, input
 ## kind, its own keys); the log survives Settings (and a log that cannot be
@@ -125,6 +127,8 @@ const ActionLog := preload("res://src/systems/action_log.gd")
 const PlayReport := preload("res://src/systems/play_report.gd")
 const WavePacer := preload("res://src/main/wave_pacer.gd")
 const ReplayLightPlan := preload("res://src/systems/replay_light_plan.gd")
+const GridGlass := preload("res://src/grid/grid_glass.gd")
+const GridCell := preload("res://src/grid/grid_cell.gd")
 
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
 const SCRATCH_SAVE: String = "user://test_board_smoke_save.cfg"
@@ -307,6 +311,7 @@ func _run() -> void:
 		await _test_first_win_repeat()
 		await _test_action_log()
 		await _test_action_log_leaving()
+	await _test_grid_glass()
 	await _test_operator_pills()
 	await _test_crystal_accessibility()
 	await _test_divider_split()
@@ -1720,6 +1725,48 @@ func _free_framed_board(board: Control) -> void:
 	holder.queue_free()
 	await _frames(3)
 	UiStyle.set_portrait_form(false)
+
+
+## The grid's static glass (light-perf fix): on level 4 (it has Barriers)
+## every cell leaves its ground and glass to the GridContainer, which draws
+## them for the whole board as one GridGlass mesh, the same one GridGlass
+## builds for that board; the mesh follows high contrast, is kept while
+## nothing it depends on changes, and in wireframe each cell draws itself.
+func _test_grid_glass() -> void:
+	print("")
+	print("--- level 4: the grid's glass in one draw ---")
+	var board: Control = await _make_framed_board(4, Vector2(1280.0, 720.0), false)
+	var cells: Dictionary = board.get("_cells")
+	var by_grid: int = 0
+	var walls: Dictionary = {}
+	for pos: Vector2i in cells:
+		var cell: GridCell = cells[pos]
+		if cell.glass_by_grid:
+			by_grid += 1
+		if cell.kind == GameTypes.CellKind.WALL:
+			walls[pos] = true
+	_check(not cells.is_empty() and by_grid == cells.size(), "every cell leaves its glass to the grid (%d of %d)" % [by_grid, cells.size()])
+	_check(not walls.is_empty(), "level 4 has Barriers (%d)" % walls.size())
+	var cell_px: float = float(board.get("_cell_size"))
+	var grid_size: Vector2i = board.get("_grid_size")
+	var mesh: Dictionary = board.call("grid_glass_mesh")
+	var expected: Dictionary = GridGlass.build(cell_px, grid_size, walls, false)
+	_check((mesh.get("points", PackedVector2Array()) as PackedVector2Array).size() > 0, "the grid built its mesh")
+	_check(mesh.get("points") == expected["points"] and mesh.get("colors") == expected["colors"], "it is GridGlass.build() of this board")
+	await _frames(2)
+	_check(board.call("grid_glass_mesh") == mesh, "nothing changed, the mesh is kept")
+	_set_setting("high_contrast_mode", &"high_contrast", true)
+	await _frames(2)
+	var contrast: Dictionary = board.call("grid_glass_mesh")
+	_check(contrast.get("colors") == GridGlass.build(cell_px, grid_size, walls, true)["colors"], "high contrast builds the high-contrast mesh")
+	_set_setting("high_contrast_mode", &"high_contrast", false)
+	await _frames(2)
+	_check(board.call("grid_glass_mesh").get("colors") == expected["colors"], "and back")
+	board.call("set_wireframe", true)
+	await _frames(1)
+	_check((cells.values()[0] as GridCell).wireframe, "wireframe: each cell draws its own outline")
+	board.call("set_wireframe", false)
+	await _free_framed_board(board)
 
 
 ## Dark Stage: an Observer keeps the light it collects. On level 1, after a
