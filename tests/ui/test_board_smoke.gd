@@ -1829,7 +1829,8 @@ func _test_waiting_marks() -> void:
 		_check(row.accessibility_description.contains("has waited"), "the row says how long it waited (%s)" % row.accessibility_description)
 		var wave_lines: String = " | ".join(_announced.slice(said))
 		_check(wave_lines.contains("%s waits for you" % Names.observer_tag(index)), "the wave's announcement has the wave-end line (%s)" % wave_lines)
-		_check(wave_lines.contains("Waiting: -"), "and the care line")
+		_check(wave_lines.contains("Waiting cost %d points." % GameTypes.CARE_POINTS), "and the care line, spoken as a sentence (%s)" % wave_lines)
+		_check(not wave_lines.contains("Waiting: -"), "not the written form")
 		for word: String in ["hungry", "starving", "neglected", "ignored", "abandoned", "should", "failed", "punished", "debt"]:
 			_check(not wave_lines.to_lower().contains(word), "no \"%s\" in the wave's words" % word)
 		# The ring on the real cell: a rise in need eases it down.
