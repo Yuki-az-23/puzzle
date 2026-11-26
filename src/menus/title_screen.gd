@@ -71,8 +71,9 @@ extends Control
 ##                   compact) from the window edge;
 ##   FIT_TIGHT       gaps SPACE_1, the panel SPACE_1 from the edge with
 ##                   SPACE_3 / SPACE_2 padding, and the pitch and the key hint
-##                   wrap as wide as PITCH_WIDTH x font scale (or the window)
-##                   allows, so they take fewer lines;
+##                   wrap as wide as PITCH_WIDTH x font scale (never less
+##                   than PITCH_WIDTH; or the window) allows, so they take
+##                   fewer lines;
 ##   FIT_TITLE_STEP  the game name at the "title" step instead of "display";
 ##   FIT_NO_DECOR    the operator tiles, the rule and the subtitle ("Quantum
 ##                   Equilibrium State of Notion") are hidden (decoration);
@@ -660,7 +661,9 @@ func _apply_fit(view: Vector2, tier: int) -> float:
 	# The room inside the panel, less a scroll bar's width.
 	var box: StyleBox = _panel.get_theme_stylebox(&"panel")
 	var room: float = view.x - 2.0 * float(edge) - (box.get_minimum_size().x if box != null else 0.0) - float(UiStyle.SPACE_3)
-	var text_width: float = PITCH_WIDTH * (UiStyle.font_scale() if tight else 1.0)
+	# Never narrower than at font scale 1.0: at 0.8 a narrower column wraps
+	# the pitch onto more lines and makes the panel taller (Russian, 960x540).
+	var text_width: float = PITCH_WIDTH * (maxf(1.0, UiStyle.font_scale()) if tight else 1.0)
 	var wrap_width: float = minf(text_width, maxf(120.0, room))
 	_pitch.custom_minimum_size = Vector2(wrap_width, 0.0)
 	_subtitle.custom_minimum_size = Vector2(wrap_width, 0.0)

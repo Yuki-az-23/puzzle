@@ -228,7 +228,9 @@ extends Control
 ##   the rewind buttons). set_tutorial_available() hides it on a level with
 ##   nothing to show; otherwise it is always on screen. In landscape it
 ##   costs the rail no line where it can: after Hint when that adds no line
-##   to the button row, else the same without its own keycap (PILL CAP),
+##   to the button row and it shares Hint's line there (TALL CAP: on another
+##   line its keycap would make that line taller), else the same without
+##   its own keycap (PILL CAP),
 ##   else at the end of the edit row (Rotate / Remove / mistakes toggle;
 ##   1280x720 and 960x540 at font scale 1.0 in English), with or without its
 ##   keycap, else with the keycaps of Rotate, Remove and Hint off too (BARE
@@ -2407,8 +2409,9 @@ func _tighten_button_row(tight: bool) -> void:
 ## the info block scroll at 1280x720 on level 23, and at font scale 2.0
 ## pushes Pulse off a 960x540 screen). The first of these that adds no line
 ## is used:
-##   1. after Hint in the button row; 2. the same with the pill's own keycap
-##   off (PILL CAP); 3. at the end of the edit row (after Remove, or the
+##   1. after Hint in the button row, when it shares Hint's line there (TALL
+##   CAP: on another line its keycap would make that line taller); 2. the
+##   same with the pill's own keycap off (PILL CAP); 3. at the end of the edit row (after Remove, or the
 ##   compact mistakes toggle); 4. the same with PILL CAP; 5. and 6. after
 ##   Hint, then in the edit row, with the keycaps of Rotate, Remove and Hint
 ##   off too (BARE CAPS; 960x540 with the mistakes toggle); 7. after Hint
@@ -2454,6 +2457,12 @@ func _home_tutorial_pill(inner: float) -> void:
 		_set_bare_caps(attempt.x == 2)
 		_set_pill_bare(attempt.x == 1)
 		if attempt.y == 0 and _row_lines(_button_row, inner, true) <= base_buttons:
+			# TALL CAP: with its keycap the pill is taller than Restart, Menu
+			# and Settings. On a line without Hint it would make that line
+			# taller (Russian at font scale 2.0: 2 px too many at 960x540),
+			# so there it goes without its keycap (the next attempt).
+			if attempt.x == 0 and _caps_shown_now() and not _pill_shares_hint_line(inner):
+				continue
 			_place(tutorial_button, _button_row, hint_button.get_index() + 1)
 			return
 		if attempt.y == 1 and _row_lines(_edit_row, inner, true) <= base_edit:
@@ -2501,6 +2510,26 @@ func _row_lines(row: Container, inner: float, with_pill: bool) -> int:
 	if widths.is_empty():
 		return 0
 	return flow_lines(widths, inner, float(row.get_theme_constant(&"h_separation"))).back() + 1
+
+
+## Landscape, TALL CAP in _home_tutorial_pill(): whether the Tutorial pill,
+## placed after Hint in the button row at `inner`, is on Hint's flow line
+## (true too while Hint is not in that row or is hidden).
+func _pill_shares_hint_line(inner: float) -> bool:
+	var widths: Array[float] = []
+	var hint_at: int = -1
+	for child: Node in _button_row.get_children():
+		var control: Control = child as Control
+		if control == null or control == tutorial_button or not control.visible:
+			continue
+		widths.append(control.get_combined_minimum_size().x)
+		if control == hint_button:
+			hint_at = widths.size() - 1
+			widths.append(tutorial_button.get_combined_minimum_size().x)
+	if hint_at < 0:
+		return true
+	var lines: Array = flow_lines(widths, inner, float(_button_row.get_theme_constant(&"h_separation")))
+	return lines[hint_at] == lines[hint_at + 1]
 
 
 ## The Tutorial pill was clicked, tapped or activated while disabled (a
