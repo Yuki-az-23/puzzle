@@ -2,10 +2,12 @@ extends "res://tests/test_base.gd"
 ## StageLight (src/ui/stage_light.gd): the pure timing rules of the Dark Stage
 ## lights. Checks the rise and fall times, that no frame rate beats the
 ## minimum ease, the one-shot envelope, the Observer fill, the reflection rule
-## and the Emitter breath.
+## the Emitter breath, and that a particle's rings (ParticleRings) keep the
+## minimum ease.
 
 const StageLight := preload("res://src/ui/stage_light.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
+const ParticleRings := preload("res://src/ui/look/particle_rings.gd")
 
 
 func test_rises_over_half_a_second() -> void:
@@ -113,3 +115,13 @@ func test_breath_period_and_range() -> void:
 	for i: int in 61:
 		var b: float = StageLight.breath(i * 0.1)
 		assert_true(b >= 0.0 and b <= 1.0, "within 0..1")
+
+
+func test_particle_rings_keep_the_minimum_ease() -> void:
+	# Spec 15.33: a ring rises from dark to its peak inside a turn, and comes
+	# in on a new bead, over at least LIGHT_EASE_MIN (the quickest turn is the
+	# Excited one).
+	for state: int in [GameTypes.ParticleState.DRIFTING, GameTypes.ParticleState.EXCITED, GameTypes.ParticleState.DENSE]:
+		assert_true(ParticleRings.rise_seconds(state) >= UiStyle.LIGHT_EASE_MIN, "state %d rises over %.2f s" % [state, ParticleRings.rise_seconds(state)])
+	assert_true(ParticleRings.BIRTH_SECONDS >= UiStyle.LIGHT_EASE_MIN, "a new bead's rings come in over the minimum ease")
+	assert_near(ParticleRings.alpha(0.3, 0.0), 0.0, "and start dark")

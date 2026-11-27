@@ -25,16 +25,36 @@ extends Node2D
 ##   Dense       RIM (a heavier line round it), BODY a little darker, SHEEN
 ##   Refined     BODY, SHEEN, FACETS (pale)
 ##   Fragmented  BODY and SHEEN each cut in four quarters that sit apart
-## and in LAYER_LIGHT one halo quad when halo_alpha() says so. How much of
+## and in LAYER_LIGHT one halo quad when halo_alpha() says so, and the rings
+## (below). How much of
 ## that a bead of a given size shows is bead_detail(radius):
 ##   DETAIL_FULL   12 px and more: the atlas's big tiles, everything
 ##   DETAIL_SMALL  9 to 12 px: the small tiles, everything
 ##   DETAIL_PLAIN  6 to 9 px: the same quads (the sheen reads as a lighter
-##                 top); rings (a later task) are held to one
+##                 top); one ring at most
 ##   DETAIL_TINY   under 6 px: BODY and a thin rim only, whatever the state,
-##                 and no droplets
+##                 no droplets and no rings
 ## Under reduced motion the bead is still (no pulse: static_labels) and the
 ## state letters are written, as before.
+##
+## THE RINGS (spec 15.33; the rules are the pure ParticleRings,
+## src/ui/look/particle_rings.gd). A particle NODE that leads its stack
+## sends out thin rings of its own shape: ring_quads() appends one RING tile
+## per ring to LAYER_LIGHT (additive, drawn by the LightLayer with the
+## halo). Up to 3 at Full, 1 at Light, none under reduced motion, in high
+## contrast, in the wireframe or on an icon (draw_icon() never draws one).
+## The node keeps the state and steps it in _process() (step_rings()): its
+## ring time in turns, the seconds since it appeared (a new bead's rings
+## start dark), the slots that are on, and how much it is under way (the
+## rings of a moving or Excited bead fall behind it). Two values come from
+## outside: `ring_lead` (the board: only the lead of a stack has rings) and
+## `ring_crowd` (the spawner: particles on the board, settled once per
+## cascade step). The count is ParticleRings.count_for() of those, the look
+## level and the drawn radius (with the stack's scale); it takes effect only
+## where a ring is dark (ParticleRings.settle()), so a ring is never cut and
+## never pops in. Only a level with no rings at all (a settings change) cuts
+## them at once, as it cuts the halo. rings_on(), ring_count() and
+## ring_light() tell the tests what is lit.
 ##
 ## THE HIGH CONTRAST DRAWING (the drawing every level had before 15.33):
 ## the flat shape with its fill pattern (circle solid, square diagonal
@@ -85,6 +105,7 @@ const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const LightTextures := preload("res://src/ui/light_textures.gd")
 const LookLevel := preload("res://src/ui/look/look_level.gd")
 const BeadTextures := preload("res://src/ui/look/bead_textures.gd")
+const ParticleRings := preload("res://src/ui/look/particle_rings.gd")
 
 ## Layer ids of a bead's quads: additive light (the halo), and the bead.
 const LAYER_LIGHT: int = 0
@@ -121,6 +142,12 @@ const DROPLET_ALPHAS: Array[float] = [0.8, 0.5]
 ## Fragmented: each quarter is pushed this far out (bead radii) and shrunk.
 const QUARTER_PUSH: float = 0.2
 const QUARTER_SCALE: float = 0.84
+
+## A ring fainter than this (alpha) is not drawn.
+const RING_MIN_ALPHA: float = 0.004
+## Seconds over which a bead's rings start to fall behind when it sets off,
+## and come back round it when it stops (a movement, not a light).
+const RING_LAG_EASE: float = 0.25
 
 ## Share of the shape radius that the light core takes (at least CORE_MIN px).
 const CORE_SHARE: float = 0.22
@@ -175,7 +202,7 @@ class Quads extends RefCounted:
 			center + Vector2(half, half), center + Vector2(-half, half), uv, color)
 
 
-## The additive light layer of one particle: draws its halo behind the body
+## The additive light layer of one particle: draws its halo and rings behind the body
 ## (show_behind_parent), with the shared additive material.
 class LightLayer extends Node2D:
 	var particle: Node2D = null
@@ -215,8 +242,21 @@ var move_to: Vector2 = Vector2.ZERO
 var stack_offset: Vector2 = Vector2.ZERO
 ## False: an Excited bead draws no droplets (a stack shows them on one bead).
 var show_droplets: bool = true
+## Rings: only the lead of a stack has them (the board sets this where it
+## places a stack; a particle alone is its own lead).
+var ring_lead: bool = true
+## Rings: particles on the board, which lowers the count on a crowded board
+## (ParticleSpawner.settle_rings(), once per cascade step).
+var ring_crowd: int = 1
 
 var _phase: float = 0.0
+# Rings (step_rings()): the ring time in turns, seconds since the bead
+# appeared, the slots that are on (empty until the first step), and 0..1 how
+# much the bead is under way.
+var _ring_turn: float = 0.0
+var _ring_age: float = 0.0
+var _ring_on: Array[bool] = []
+var _ring_moving: float = 0.0
 # crystallize(): seconds hidden before the facets show, seconds left, total
 # seconds and the facet colour. Real seconds (the raw _process delta): the
 # board passes real seconds too (fragment_form_seconds() and the facets come
@@ -241,6 +281,7 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_phase += delta
+	step_rings(delta)
 	if _hidden_left > 0.0:
 		_hidden_left = maxf(0.0, _hidden_left - delta)
 		if _hidden_left <= 0.0:
@@ -309,6 +350,74 @@ func describe() -> String:
 	return GameTypes.describe_particle(type, density, state)
 
 
+# ----------------------------------------------------------------------------
+# Rings (the state; the rules are ParticleRings)
+# ----------------------------------------------------------------------------
+
+## The radius the bead is drawn at: radius() with the stack's scale.
+func drawn_radius() -> float:
+	return radius() * absf(scale.x)
+
+
+## Rings this particle should have now (ParticleRings.count_for()); 0 in
+## the wireframe.
+func rings_wanted() -> int:
+	if wireframe:
+		return 0
+	return ParticleRings.count_for(LookLevel.of_settings(ThemePalette.settings()), ring_crowd, drawn_radius(), ring_lead)
+
+
+## One frame of the rings (called by _process(); tests call it directly).
+## The first call is the bead's birth: its slots start with its count.
+func step_rings(delta: float) -> void:
+	var seconds: float = maxf(delta, 0.0)
+	var wanted: int = rings_wanted()
+	if _ring_on.is_empty():
+		_ring_on = ParticleRings.born(wanted)
+	var before: float = _ring_turn
+	_ring_turn += seconds / ParticleRings.period(state)
+	_ring_age += seconds
+	_ring_on = ParticleRings.settle(_ring_on, wanted, before, _ring_turn, particle_id)
+	var under_way: bool = state == GameTypes.ParticleState.EXCITED or position.distance_squared_to(move_to) > 0.25
+	_ring_moving = move_toward(_ring_moving, 1.0 if under_way else 0.0, seconds / RING_LAG_EASE)
+
+
+## Slots that are on (lit or about to be; a slot goes on and off only where
+## its ring is dark).
+func rings_on() -> int:
+	return _ring_on.count(true)
+
+
+## Seconds since the bead appeared, as the rings count them.
+func ring_age() -> float:
+	return _ring_age
+
+
+## Rings drawn now: the quads ring_quads() appends for this particle (none
+## in the wireframe or at a level without a bead).
+func ring_count() -> int:
+	if wireframe or _ring_on.is_empty():
+		return 0
+	var most: int = LookLevel.rings_per_particle(LookLevel.of_settings(ThemePalette.settings()))
+	var count: int = 0
+	for slot: int in mini(most, _ring_on.size()):
+		if _ring_on[slot] and ParticleRings.alpha(ParticleRings.phase(_ring_turn, slot, particle_id), _ring_age) > RING_MIN_ALPHA:
+			count += 1
+	return count
+
+
+## The alpha of the strongest ring drawn now (0 when there is none).
+func ring_light() -> float:
+	if wireframe or _ring_on.is_empty():
+		return 0.0
+	var most: int = LookLevel.rings_per_particle(LookLevel.of_settings(ThemePalette.settings()))
+	var light: float = 0.0
+	for slot: int in mini(most, _ring_on.size()):
+		if _ring_on[slot]:
+			light = maxf(light, ParticleRings.alpha(ParticleRings.phase(_ring_turn, slot, particle_id), _ring_age))
+	return light
+
+
 ## Called by the LightLayer: the light quads _draw() made this frame.
 func _draw_light(canvas: CanvasItem) -> void:
 	draw_bead(canvas, _quads, LAYER_LIGHT)
@@ -325,6 +434,9 @@ func _draw() -> void:
 		draw_icon(self, Vector2.ZERO, body, type, state, str(density), 1.0, wireframe, Vector2(dir), sub_label, density, false)
 	else:
 		bead_quads(_quads, Vector2.ZERO, body, type, state, 1.0, Vector2(dir), bead_detail(body), look, density, show_droplets)
+		# The rings keep the bead's own radius: they do not breathe with it.
+		ring_quads(_quads, Vector2.ZERO, radius(), type, state, 1.0, Vector2(dir), look,
+			_ring_on, _ring_turn, particle_id, _ring_age, cell_size, _ring_moving)
 		draw_bead(self, _quads, LAYER_BEAD)
 		draw_labels(self, Vector2.ZERO, body, str(density), sub_label, 1.0)
 	if _light != null:
@@ -540,6 +652,39 @@ static func _add_quarters(out: Quads, center: Vector2, radius_px: float, half: f
 			uv.position + Vector2(0.0 if sign_x < 0.0 else uv_half.x, 0.0 if sign_y < 0.0 else uv_half.y), uv_half)
 		var a: Vector2 = center + top_left
 		out.add(LAYER_BEAD, a, a + Vector2(extent, 0.0), a + Vector2(extent, extent), a + Vector2(0.0, extent), quarter_uv, color)
+
+
+## Appends the rings of one particle to `out` (LAYER_LIGHT, one RING tile
+## each; see THE RINGS in the header). Nothing at a level without rings.
+##   radius_px  the body radius in pixels, without the pulse
+##   trail_dir  travel direction: the rings fall behind it
+##   on         the slots that are on (ParticleRings.SLOTS; fewer is fine)
+##   turn, id   the ring time in turns and the particle id (the phase)
+##   age        seconds since the bead appeared (a new bead's rings are dark)
+##   cell_px    the cell size the ring's growth is held to
+##   moving     0..1 how much the bead is under way (ParticleRings.lag())
+static func ring_quads(
+		out: Quads, center: Vector2, radius_px: float, p_type: int, p_state: int, alpha: float,
+		trail_dir: Vector2, look: StringName, on: Array[bool], turn: float, id: int, age: float,
+		cell_px: float, moving: float = 0.0) -> void:
+	var most: int = mini(LookLevel.rings_per_particle(look), on.size())
+	if most <= 0 or radius_px < 2.0:
+		return
+	var shape: StringName = GameTypes.particle_shape(p_type)
+	var color: Color = ParticleRings.tint(ThemePalette.particle_color(p_type), p_state)
+	var back: Vector2 = -trail_dir.normalized() if trail_dir != Vector2.ZERO else Vector2.ZERO
+	var half_side: float = BeadTextures.half_side(BeadTextures.Part.RING)
+	for slot: int in most:
+		if not on[slot]:
+			continue
+		var p: float = ParticleRings.phase(turn, slot, id)
+		var ring_alpha: float = ParticleRings.alpha(p, age)
+		if ring_alpha <= RING_MIN_ALPHA:
+			continue
+		var ring_radius: float = radius_px * ParticleRings.scale(p, p_state, radius_px, cell_px)
+		out.add_square(LAYER_LIGHT, center + back * ParticleRings.lag(p, p_state, radius_px, moving),
+			ring_radius * half_side, BeadTextures.tile(shape, BeadTextures.Part.RING, ring_radius),
+			Color(color.r, color.g, color.b, ring_alpha * alpha))
 
 
 ## Draws the quads of `layer` in `out` on `canvas` (call it from that item's

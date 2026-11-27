@@ -87,8 +87,10 @@ extends SceneTree
 ## motion keeps the still stage without grain, spec 11); after a rewind no
 ## light rises and every lit one only falls to 0; on level 25 at the
 ## fastest cascade speed the visible light quads (_visible_light_quads())
-## never exceed operators + particles + 12 (spec 15.33: a particle's only
-## light is its halo; an Excited bead's droplets are not light).
+## never exceed operators + (1 + rings per particle) x particles + 12 (spec
+## 15.33: a particle's light is its halo and its rings, LookLevel.
+## rings_per_particle() at most; an Excited bead's droplets are not light),
+## only a lead has rings, and rings showed.
 ##
 ## Nothing here depends on the layout of a particular level: cells are picked
 ## from the session (free cells, the first source, the first collector).
@@ -2547,9 +2549,10 @@ func _step_lights(board: Control, delta: float = LIGHT_DT) -> void:
 
 ## The additive lights on screen now, by source: "auras" (views whose
 ## aura_visible()), "halos" (shown particles, not in wireframe, with
-## halo_alpha() > 0.01) and "effects" (particle-layer effects with
-## effect_alpha() > 0); "listed" is every effect EFFECT_KINDS found, lit or
-## not. "droplets" (the droplets behind shown Excited beads, droplet_count()
+## halo_alpha() > 0.01), "rings" (the rings those particles draw now,
+## Particle.ring_count(); "ringed" is the most on one particle) and "effects"
+## (particle-layer effects with effect_alpha() > 0); "listed" is every
+## effect EFFECT_KINDS found, lit or not. "droplets" (the droplets behind shown Excited beads, droplet_count()
 ## each; none in high contrast, where there is no bead) are counted for
 ## information only: they are not light (spec 15.33), as the solid ghost
 ## trail of an Excited particle in high contrast is not.
@@ -2561,6 +2564,8 @@ func _light_quad_parts(board: Control) -> Dictionary:
 		if view.aura_visible():
 			auras += 1
 	var halos: int = 0
+	var rings: int = 0
+	var ringed: int = 0
 	var droplets: int = 0
 	var bead: bool = LookLevel.bead_shown(LookLevel.of_settings(ThemePalette.settings()))
 	var layer: ParticleSpawner = board.get_node("ParticleLayer") as ParticleSpawner
@@ -2569,6 +2574,8 @@ func _light_quad_parts(board: Control) -> Dictionary:
 			continue
 		if Particle.halo_alpha(particle.density, particle.state, reduced, high) > 0.01:
 			halos += 1
+		rings += particle.ring_count()
+		ringed = maxi(ringed, particle.ring_count())
 		if bead:
 			droplets += Particle.droplet_count(
 				particle.state, Vector2(particle.dir), Particle.bead_detail(particle.radius()), particle.show_droplets)
@@ -2579,13 +2586,13 @@ func _light_quad_parts(board: Control) -> Dictionary:
 			listed += 1
 			if ParticleSpawner.effect_alpha(effect) > 0.0:
 				effects += 1
-	return {"auras": auras, "halos": halos, "droplets": droplets, "effects": effects, "listed": listed}
+	return {"auras": auras, "halos": halos, "rings": rings, "ringed": ringed, "droplets": droplets, "effects": effects, "listed": listed}
 
 
-## The visible lights: auras + halos + lit effects.
+## The visible lights: auras + halos + rings + lit effects.
 func _visible_light_quads(board: Control) -> int:
 	var parts: Dictionary = _light_quad_parts(board)
-	return int(parts["auras"]) + int(parts["halos"]) + int(parts["effects"])
+	return int(parts["auras"]) + int(parts["halos"]) + int(parts["rings"]) + int(parts["effects"])
 
 
 ## Lit on act, then setting flips mid-replay. The Echo stays dark until
@@ -2688,7 +2695,7 @@ func _test_lit_on_act_and_modes(echo: Dictionary, frame: Vector2, portrait: bool
 		else:
 			_check(backdrop.stage_shown() and backdrop.grain_shown() and not backdrop.grain_steps(), "%s, %s: the stage stays, its grain shown and still (answer 4)" % [label, property])
 		var parts: Dictionary = _light_quad_parts(board)
-		_check(int(parts["auras"]) + int(parts["halos"]) == 0, "%s, %s: no aura or halo quad (%s)" % [label, property, str(parts)])
+		_check(int(parts["auras"]) + int(parts["halos"]) + int(parts["rings"]) == 0, "%s, %s: no aura, halo or ring quad (%s)" % [label, property, str(parts)])
 		await _step_lights(board)
 		var nodes_hidden: bool = true
 		for each: OperatorView in _views_of(board):
@@ -2696,7 +2703,7 @@ func _test_lit_on_act_and_modes(echo: Dictionary, frame: Vector2, portrait: bool
 			nodes_hidden = nodes_hidden and node != null and not node.visible
 		parts = _light_quad_parts(board)
 		_check(nodes_hidden and view.light_level() > 0.0, "%s, %s: after a step every Aura node is hidden and the Echo keeps its light (%.3f)" % [label, property, view.light_level()])
-		_check(int(parts["auras"]) + int(parts["halos"]) == 0, "%s, %s: still no aura or halo quad after a step (%s)" % [label, property, str(parts)])
+		_check(int(parts["auras"]) + int(parts["halos"]) + int(parts["rings"]) == 0, "%s, %s: still no aura, halo or ring quad after a step (%s)" % [label, property, str(parts)])
 		_set_setting(property, key, false)
 		await _step_lights(board)
 		_check(view.aura_visible() and aura_node.visible, "%s, %s off: the aura is back (%.3f)" % [label, property, view.light_level()])
@@ -2842,11 +2849,13 @@ func _test_removed_light_fades(echo: Dictionary, frame: Vector2, portrait: bool,
 
 ## The light budget on the busiest level (25; the last level that exists
 ## otherwise), at the fastest cascade speed, every wave stepped at 1/60 s:
-## _visible_light_quads() never exceeds operators + particles + 12 (one
-## aura per operator, one halo per particle, a dozen effects; the rings of
-## spec 15.33 raise the limit in the task that draws them), and no bead has
-## more than Particle.DROPLETS droplets. The most droplets on screen is
-## printed for information (they are not light).
+## _visible_light_quads() never exceeds operators + (1 + rings) x particles
+## + 12 (one aura per operator, one halo and LookLevel.rings_per_particle()
+## rings per particle, a dozen effects), no particle draws more rings than
+## that, and no bead has more than Particle.DROPLETS droplets. The most
+## rings and droplets on screen are printed for information (droplets are
+## not light; the rings are far fewer than the limit allows, since only the
+## lead of a stack has them).
 func _test_light_budget(frame: Vector2, portrait: bool, label: String) -> void:
 	var n: int = 0
 	for candidate: int in range(int(_levels.call("get_level_count")), 0, -1):
@@ -2872,6 +2881,9 @@ func _test_light_budget(frame: Vector2, portrait: bool, label: String) -> void:
 	var lit_seen: bool = false
 	var droplets_peak: int = 0
 	var many_droplets: int = 0
+	var rings_most: int = LookLevel.rings_per_particle(LookLevel.of_settings(ThemePalette.settings()))
+	var rings_peak: int = 0
+	var many_rings: int = 0
 	while session != null and not session.is_finished and waves < 10:
 		if not board.call("play_solution_step") or not board.call("start_pulse"):
 			break
@@ -2881,7 +2893,10 @@ func _test_light_budget(frame: Vector2, portrait: bool, label: String) -> void:
 			frames += 1
 			var parts: Dictionary = _light_quad_parts(board)
 			var quads: int = _visible_light_quads(board)
-			var limit: int = session.operators_placed().size() + layer.count() + 12
+			var limit: int = session.operators_placed().size() + (1 + rings_most) * layer.count() + 12
+			if int(parts["ringed"]) > rings_most:
+				many_rings += 1
+			rings_peak = maxi(rings_peak, int(parts["rings"]))
 			if quads > limit and over.size() < 5:
 				over.append("frame %d: %d > %d %s, %d particles" % [frames, quads, limit, str(parts), layer.count()])
 			if int(parts["droplets"]) > Particle.DROPLETS * layer.count():
@@ -2896,13 +2911,14 @@ func _test_light_budget(frame: Vector2, portrait: bool, label: String) -> void:
 	_check(session.is_finished, "%s: level %d played to its end (%d waves, %d frames)" % [label, n, waves, frames])
 	_check(lit_seen, "%s: auras showed during the replays" % label)
 	_check(unlisted == 0, "%s: EFFECT_KINDS covers every effect the layer plays (%d frames short)" % [label, unlisted])
-	_check(over.is_empty(), "%s: visible light quads never exceed operators + particles + 12 (peak %d %s)%s" % [
+	_check(over.is_empty(), "%s: visible light quads never exceed operators + (1 + rings) x particles + 12 (peak %d %s)%s" % [
 		label, peak, str(peak_parts), "" if over.is_empty() else ": " + "; ".join(over)])
 	var dropped: Dictionary[StringName, int] = layer.dropped_effects()
 	dropped.erase(ParticleSpawner.EFFECT_SPAWN)
 	_check(dropped.is_empty(), "%s: at 64x too, only spawn glints give way; every other effect plays, some after a wait (%s)" % [label, str(layer.dropped_effects())])
 	_check(many_droplets == 0 and Particle.DROPLETS == 2, "%s: every Excited bead draws at most %d droplets (%d frames over)" % [label, Particle.DROPLETS, many_droplets])
-	print("  (info) %s: most droplets on screen (not light): %d" % [label, droplets_peak])
+	_check(many_rings == 0, "%s: no particle draws more than %d rings (%d frames over)" % [label, rings_most, many_rings])
+	print("  (info) %s: most rings on screen: %d; most droplets (not light): %d" % [label, rings_peak, droplets_peak])
 	_check_no_errors("%s: the light budget on level %d" % [label, n])
 	await _free_framed_board(board)
 
@@ -2911,6 +2927,10 @@ func _test_light_budget(frame: Vector2, portrait: bool, label: String) -> void:
 ## `n` played to its end at cascade speed 1, stepped at 1/60 s, normal or
 ## under reduced motion (no glow to bound, a flash on every step). No
 ## effect is left out and none has to wait for a place among the dozen.
+## The rings (spec 15.33) are watched on the same run: at this speed they
+## show, no particle draws more than LookLevel.rings_per_particle(), a
+## particle in its first frame draws none (its rings start dark), and under
+## reduced motion there is never one.
 func _test_no_effect_dropped(n: int, reduced: bool, label: String) -> void:
 	var name: String = "%s, level %d at 1x%s" % [label, n, " under reduced motion" if reduced else ""]
 	if reduced:
@@ -2924,6 +2944,10 @@ func _test_no_effect_dropped(n: int, reduced: bool, label: String) -> void:
 	var frames: int = 0
 	var most: int = 0
 	var waited: int = 0
+	var rings_most: int = LookLevel.rings_per_particle(LookLevel.of_settings(ThemePalette.settings()))
+	var rings_peak: int = 0
+	var rings_over: int = 0
+	var rings_at_birth: int = 0
 	while session != null and not session.is_finished and waves < 10:
 		if not board.call("play_solution_step") or not board.call("start_pulse"):
 			break
@@ -2933,6 +2957,19 @@ func _test_no_effect_dropped(n: int, reduced: bool, label: String) -> void:
 			frames += 1
 			most = maxi(most, layer.effect_count())
 			waited = maxi(waited, layer.waiting_count())
+			var rings: int = 0
+			for particle: Particle in layer.all_particles():
+				rings += particle.ring_count()
+				if particle.ring_count() > rings_most:
+					rings_over += 1
+				if particle.ring_age() <= LIGHT_DT * 1.5 and particle.ring_light() > Particle.ParticleRings.PEAK * 0.1:
+					rings_at_birth += 1
+			rings_peak = maxi(rings_peak, rings)
+	_check(rings_over == 0 and rings_at_birth == 0, "%s: at most %d rings per particle, none lit on a new bead (%d over, %d at birth)" % [name, rings_most, rings_over, rings_at_birth])
+	if reduced:
+		_check(rings_most == 0 and rings_peak == 0, "%s: no ring under reduced motion (%d)" % [name, rings_peak])
+	else:
+		_check(rings_most > 0 and rings_peak > 0, "%s: lead particles send out rings (%d at most at once, %d per particle)" % [name, rings_peak, rings_most])
 	var dropped: Dictionary[StringName, int] = layer.dropped_effects()
 	var meaningful: Dictionary[StringName, int] = dropped.duplicate()
 	meaningful.erase(ParticleSpawner.EFFECT_SPAWN)

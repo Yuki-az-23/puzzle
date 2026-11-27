@@ -18,6 +18,9 @@ extends Node2D
 ## The board feeds it TurnResult events: spawn() for "spawn" events and for
 ## new "operate" outputs, remove() for collected / lost / consumed particles.
 ## Positions are pixels inside the board (cell (0, 0) starts at the origin).
+## Once per cascade step it calls settle_rings(), which tells the particles
+## how many are on the board (their rings thin out on a crowded board, spec
+## 15.33; the particles draw their own rings).
 ##
 ## LIGHT (Dark Stage, spec "no flash"): every effect lasts at least
 ## StageLight.effect_seconds(duration) (1.0 s) and its colour alpha is
@@ -150,6 +153,7 @@ func spawn(snapshot: Dictionary, offset: Vector2 = Vector2.ZERO) -> Particle:
 	particle.cell_size = cell_size
 	particle.wireframe = wireframe
 	particle.static_labels = static_labels
+	particle.ring_crowd = _particles.size() + 1
 	particle.apply_snapshot(snapshot)
 	var pos: Vector2i = snapshot.get("pos", Vector2i.ZERO)
 	particle.cell = pos
@@ -215,6 +219,17 @@ func particles_in_cell(cell: Vector2i) -> Array[Particle]:
 		if particle.cell == cell:
 			result.append(particle)
 	return result
+
+
+## Tells every particle how many are on the board, which lowers the number
+## of rings each lead sends out on a crowded board (ParticleRings.count_for();
+## spec 15.33). Call it once per cascade step, not per frame, so the count
+## is steady during a step. A new particle is told the number at its spawn.
+func settle_rings() -> void:
+	var on_board: int = _particles.size()
+	for id: int in _particles:
+		var particle: Particle = _particles[id]
+		particle.ring_crowd = on_board
 
 
 ## Cells that currently hold at least one particle.

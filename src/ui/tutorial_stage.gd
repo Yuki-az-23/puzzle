@@ -1061,6 +1061,7 @@ func _start_step(index: int) -> void:
 		particle.cell = to
 		particle.stack_offset = _stack_offset(slot, total)
 		particle.scale = _stack_scale(total)
+		particle.ring_lead = slot == 0
 		particle.move_from = particle.position
 		particle.move_to = _particles.cell_center(to) + particle.stack_offset
 		_moves.append(particle)
@@ -1139,6 +1140,7 @@ func _restack(pos: Vector2i) -> void:
 		var particle: Particle = here[index]
 		particle.stack_offset = _stack_offset(index, here.size())
 		particle.scale = _stack_scale(here.size())
+		particle.ring_lead = index == 0
 		particle.position = _particles.cell_center(pos) + particle.stack_offset
 		particle.move_from = particle.position
 		particle.move_to = particle.position
