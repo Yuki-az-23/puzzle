@@ -50,8 +50,9 @@ Anti-goals (a failure even if it works):
 - Anything that flashes, strobes or pops: every glow rises and falls over at
   least 0.5 s (the landing page's rule; WCAG 2.3.1; trauma-affected players).
 - Red alarms for imbalance. Imbalance is gentle tension.
-- Colour as the only cue. Particles keep their shapes and patterns (spec
-  14.3), operators their symbols and direction arrows, focus its shape.
+- Colour as the only cue. Particles keep their shapes (spec 14.3; their
+  fill patterns are the high contrast drawing since spec 15.33, amended
+  2026-11-27), operators their symbols and direction arrows, focus its shape.
 - A busy board that hides what the player must read: cell kinds, counts,
   directions, the cursor.
 - A look that only works on a desktop GPU.
@@ -242,6 +243,17 @@ by `halo_alpha()`, so high contrast and reduced motion turn it off as
 today) and the Excited trail becomes 4-6 fading halo copies along the path
 (none under reduced motion, as today).
 
+**Amended 2026-11-27** (spec 15.33, approved by the owner with the mock
+`.superpowers/mocks/2026-11-26/particles.html`): outside high contrast a
+particle is a glass bead. Its shape, size and states stay and so does what
+its halo means, but the fill pattern and the core are drawn in high contrast
+only (there the paragraph above still holds), the Excited trail of halo
+copies becomes two droplets behind the bead (bead quads, not light), a lead
+particle sends out thin rings, an operator's action is shown on the bead
+itself, and two particles of different types that meet share a little
+colour. Section 11's Particle row and the Light budget below are amended
+with it.
+
 **Reflection**: a `BoardReflection` node under the grid draws the operator
 pills, their lit fills, the Emitter orbs and the Observer rings again,
 mirrored about the board's bottom edge, at 20-25 % alpha, faded to nothing
@@ -340,6 +352,26 @@ The counts as they ship (checked against `src/ui/look/` on 2026-11-26):
   after a change of level. This loop is described in the port design
   (section 9a) but is not named in the approved wording of its section 6:
   **it waits for the owner's confirmation** as part of this exception.
+
+**Amended 2026-11-27** (spec 15.33): "at most one halo plus the trail per
+particle" becomes, per particle: at most one halo (strength from
+`halo_alpha()`, as before); up to 3 thin ring quads at Full and 1 at Light,
+on the lead of a stack only (2 per lead above 20 particles on the board, 1
+above 36; at most 1 on a bead under 9 px, none under 6 px), none under
+reduced motion, in high contrast or on an icon; and 2 droplets behind an
+Excited bead in place of the trail's halo copies (they are not light and
+are not counted). On the board as a whole: at most 6 meetings alive at Full
+and 3 at Light (each a thread and two faint halos at Full, the halos only at
+Light), none under reduced motion or in high contrast. The four operator
+effects that replace the merge, shatter, ping and fragment bursts are
+ordinary spawner effects: they count toward the dozen lit effects, and each
+lives 1.5 s (rise 0.5 s, hold 0.5 s, fall 0.5 s) so that it peaks on the
+landing. What Tide leaves behind (a ghost or a shed ring) is at most 8
+alive. Every one of these is a textured quad from one committed atlas: no
+shader and no shader loop is added, no `SubViewport`, no
+`hint_screen_texture`, and `tests/unit/test_shader_loops.gd`'s list does not
+change. The numbers are the plan's; the task that builds each part measures
+it and corrects this paragraph if it ships another number.
 
 **Board colours**: the board's own colours in `game_types.gd`
 (`BOARD_BACKGROUND`, grid lines) move into `UiStyle` tokens (`board.bg`,
@@ -470,6 +502,7 @@ rises and falls over at least `LIGHT_EASE_MIN` = 0.5 s (new constant).
 | Operator idle | black glass pill | solid pill, white edge | as normal | game's colour-blind operator colours |
 | Operator lit | fill + aura | fill only, no aura | fill only, no aura motion | fill + aura |
 | Particle | core, halo, trail | shape only, dense ring | halo off (today's rule), no trail | shapes and patterns as today |
+| Particle since spec 15.33 | glass bead, halo, rings, droplets when Excited | flat shape, fill pattern, thick outline, core, dense ring, as before | bead, still; no halo, no rings; state letters | beads in the mode's colours, shape first |
 | Observer | ring fills, halo when full | ring fills, no halo | ring fills at once | as normal |
 | Reflection | shown where room | off | off | shown |
 | Focus | ring + brighter fill + halo | yellow ring, no halo | ring + brighter fill, no halo | as normal |
