@@ -250,7 +250,9 @@ static func _candidate(arrangement: StringName, tier: int, upright: bool, touch:
 
 ## The stage band (see THE STAGE BAND): {fits, rect, baseline_y (int), cell
 ## (int), origin_x (the left edge of column 0), lane (TitleStage.LANE_*),
-## columns (int)}. `column_rect` is the laid
+## columns (int), mirrored (the SIDE band of a right to left title: left of
+## the column, so the faint grid fades in from the right; the inside stays
+## left to right)}. `column_rect` is the laid
 ## out column (SIDE; unused upright), `title_baseline_y` the game name's
 ## text baseline in the window (SIDE), `scale` the font scale (the label
 ## line), `small` the TOP band at STAGE_SMALL_CELL (or the width's cell
@@ -286,7 +288,7 @@ static func stage_band(view: Vector2, column_rect: Rect2, title_baseline_y: floa
 	var rect: Rect2 = Rect2(start, float(baseline - above), width, float(above + below))
 	var origin: float = rect.get_center().x - 0.5 * float(columns * cell)
 	return {&"fits": fits, &"rect": rect, &"baseline_y": baseline, &"cell": cell, &"origin_x": origin,
-		&"lane": lane, &"columns": columns}
+		&"lane": lane, &"columns": columns, &"mirrored": rtl and not upright}
 
 
 ## The SIDE band's margin to the window's far edge (BAND_FAR_EDGE, or

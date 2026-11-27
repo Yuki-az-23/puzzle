@@ -78,8 +78,10 @@ extends Control
 ## travel line by StackLine (head on, each take on its own side), drawn
 ## with Particle.draw_icon() at the board's radius for the look cell. The
 ## pills that acted stand lit, as in the mock (THE STILL LIGHTS;
-## OperatorView.set_still_light(), eased to over UiStyle.LIGHT_EASE_MIN on a
-## live change); in high contrast they stay unlit. An operate of a replay
+## OperatorView.set_still_light(); set at once on a fresh start(), a new
+## lane or a new cell, else eased: up over UiStyle.LIGHT_EASE_MIN, down over
+## StageLight.FALL_SECONDS, so a live settings change never cuts or snaps a
+## light); in high contrast they stay unlit. An operate of a replay
 ## that still runs under a fade lights nothing. Nothing moves, and the view
 ## stops processing once settled.
 ##
@@ -168,9 +170,12 @@ const STREAM_END_INSET: float = 0.42
 ## above and below it: GridGlass.cell_template() cells (no ground) in one
 ## triangle list, alpha GRID_ALPHA x (1 - |row| / reach) on the lane's
 ## GRID_ROWS (first row, last row, reach, counted from the stream's row);
-## the wide lane's grid also fades in from the left over GRID_FADE_IN
-## columns and runs one column past the row, that column's row cell at
-## GRID_PAST_ALPHA (the mock's). Cells under GRID_MIN_ALPHA are left out.
+## the wide lane's grid also fades in from the menu column's side over
+## GRID_FADE_IN columns and runs one column past the row on the window
+## edge's side, that column's row cell at GRID_PAST_ALPHA (the mock's). In
+## a mirrored band (Hebrew: the band left of the column) both mirror: the
+## past column is column -1 and the fade comes in from the right, so the
+## fade always faces the menu column and the past column the window edge. Cells under GRID_MIN_ALPHA are left out.
 ## High contrast: the row alone, its cells black with the 2 px cell.edge
 ## (white). Built when the cell, the lane, the contrast or the colours
 ## change (glass_key()), never per frame; no shader, no loop per pixel.
@@ -201,6 +206,7 @@ var self_clocked: bool = true
 var _kind: StringName = LookLevel.TITLE_LIVING
 var _visit: int = 0
 var _lane: StringName = TitleStage.LANE_NARROW
+var _mirrored: bool = false
 var _mesh: Dictionary = {}
 var _mesh_key: String = ""
 # THE ENDS: 0 Emitter (from the left), 1 Emitter (from the right), 2
@@ -321,6 +327,12 @@ func set_band(band: Dictionary) -> void:
 	_band = band.duplicate()
 	var rect: Rect2 = band[&"rect"]
 	var lane: StringName = TitleStage.lane_of(band.get(&"lane", TitleStage.LANE_NARROW))
+	var new_cell: float = float(int(band[&"cell"]))
+	# Another lane or cell is a new picture: the still lights are set at
+	# once (start() sets them at once too); anything else (a settings
+	# change) eases them in step().
+	var fresh: bool = lane != _lane or not is_equal_approx(new_cell, _cell)
+	_mirrored = bool(band.get(&"mirrored", false))
 	if lane != _lane:
 		# Another lane is another miniature level: the model starts again
 		# with its lead of dark.
@@ -330,7 +342,7 @@ func set_band(band: Dictionary) -> void:
 		_played_index = -1
 		_shown_cycle = -2
 		_configure_ends()
-	_cell = float(int(band[&"cell"]))
+	_cell = new_cell
 	_look = look_cell_for(_cell)
 	_origin_x = float(band[&"origin_x"]) - rect.position.x
 	_baseline = float(int(band[&"baseline_y"])) - rect.position.y
@@ -353,7 +365,8 @@ func set_band(band: Dictionary) -> void:
 	_short_labels = not _signed_labels_fit(_cell, UiStyle.font_scale(), _lane)
 	_build_still()
 	_refresh_ends()
-	_apply_still_lights(true)
+	_apply_still_lights(fresh)
+	_update_processing()
 	queue_redraw()
 	_still.queue_redraw()
 	_labels.queue_redraw()
@@ -421,9 +434,12 @@ func step(delta: float) -> void:
 	for i: int in _pills.size():
 		var pill: OperatorView = _pills[i]
 		if still:
-			# THE STILL LIGHTS: a lit pill eases to its level and stands.
-			if pill.light_level() != _still_lights[i]:
-				pill.set_still_light(move_toward(pill.light_level(), _still_lights[i], seconds / UiStyle.LIGHT_EASE_MIN))
+			# THE STILL LIGHTS: a lit pill eases to its level and stands
+			# (up over LIGHT_EASE_MIN, down over StageLight.FALL_SECONDS).
+			var level: float = pill.light_level()
+			if level != _still_lights[i]:
+				var pace: float = UiStyle.LIGHT_EASE_MIN if _still_lights[i] > level else StageLight.FALL_SECONDS
+				pill.set_still_light(move_toward(level, _still_lights[i], seconds / pace))
 			continue
 		if pill.light_level() > 0.0 or _hit[i]:
 			# The view clocks its pills itself (never their own _process).
@@ -982,7 +998,7 @@ func _end_settled(end: GridCell) -> bool:
 
 
 # THE STILL LIGHTS: the targets for the still cycle; `at_once` sets them on
-# the pills (a fresh start or a new band). Leaving still, the lit pills fall.
+# the pills (a fresh start, a new lane or cell), else step() eases to them. Leaving still, the lit pills fall.
 func _apply_still_lights(at_once: bool) -> void:
 	_still_lights = [0.0, 0.0, 0.0, 0.0]
 	if _kind != LookLevel.TITLE_STILL:
@@ -1027,7 +1043,7 @@ func glass_key() -> String:
 	var tokens: PackedStringArray = PackedStringArray()
 	for token: StringName in [&"cell.glass", &"cell.edge", &"cell.top"]:
 		tokens.append(UiStyle.color(token).to_html())
-	return "%s|%s|%s|%s|%s|%s" % [_cell, _origin_x, _baseline, _lane, ThemePalette.high_contrast(), ",".join(tokens)]
+	return "%s|%s|%s|%s|%s|%s|%s" % [_cell, _origin_x, _baseline, _lane, _mirrored, ThemePalette.high_contrast(), ",".join(tokens)]
 
 
 func _ensure_glass() -> void:
@@ -1035,12 +1051,13 @@ func _ensure_glass() -> void:
 	if key == _mesh_key:
 		return
 	_mesh_key = key
-	_mesh = build_glass(_cell, _lane, Vector2(_origin_x, _baseline - 0.5 * _cell), ThemePalette.high_contrast())
+	_mesh = build_glass(_cell, _lane, Vector2(_origin_x, _baseline - 0.5 * _cell), ThemePalette.high_contrast(), _mirrored)
 
 
 ## THE GLASS for a row of `lane` whose first cell's top left corner is
-## `row_at` (px), cells of `cell` px.
-static func build_glass(cell: float, lane: StringName, row_at: Vector2, high_contrast: bool) -> Dictionary:
+## `row_at` (px), cells of `cell` px; `mirrored` puts the past column at -1
+## and fades the grid in from the right (a band left of the menu column).
+static func build_glass(cell: float, lane: StringName, row_at: Vector2, high_contrast: bool, mirrored: bool = false) -> Dictionary:
 	var points: PackedVector2Array = PackedVector2Array()
 	var colors: PackedColorArray = PackedColorArray()
 	var cells: Array[Dictionary] = []
@@ -1064,14 +1081,19 @@ static func build_glass(cell: float, lane: StringName, row_at: Vector2, high_con
 	for row: int in range(int(rows[0]), int(rows[1]) + 1):
 		if high_contrast and row != 0:
 			continue
-		for column: int in range(0, count + (1 if wide and not high_contrast else 0)):
+		var past: int = 1 if wide and not high_contrast else 0
+		var first: int = -past if mirrored else 0
+		var last: int = count - 1 if mirrored else count - 1 + past
+		for column: int in range(first, last + 1):
+			# Columns counted from the faded side (the menu column's).
+			var inward: float = float(count - 1 - column) if mirrored else float(column)
 			var alpha: float = 1.0
 			if row == 0:
-				alpha = 1.0 if column < count else GRID_PAST_ALPHA
+				alpha = 1.0 if column >= 0 and column < count else GRID_PAST_ALPHA
 			else:
 				alpha = GRID_ALPHA * maxf(0.0, 1.0 - absf(float(row)) / reach)
 				if wide:
-					alpha *= smoothstep(0.0, 1.0, (float(column) + 0.5) / GRID_FADE_IN)
+					alpha *= smoothstep(0.0, 1.0, (inward + 0.5) / GRID_FADE_IN)
 			if alpha <= GRID_MIN_ALPHA:
 				continue
 			cells.append({"column": column, "row": row, "alpha": alpha})

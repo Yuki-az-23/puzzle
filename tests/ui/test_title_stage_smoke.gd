@@ -595,11 +595,13 @@ func _test_guard() -> void:
 
 
 ## Follows a fade for `seconds`: lights cut, new rises (a pill that rises
-## after a frame where it did not), the largest step of the layer's fade
-## and of the still picture's.
+## after a frame where it did not), lights that snap up (a rise of more
+## than FRAME / LIGHT_EASE_MIN in one frame), the largest step of the
+## layer's fade and of the still picture's.
 func _follow_fade(view: TitleStageView, seconds: float) -> Dictionary:
 	var cut: Array[String] = []
 	var rises: Array[String] = []
+	var snaps: Array[String] = []
 	var jump: float = 0.0
 	var last_alpha: float = view.living_alpha()
 	var last_still: float = view.still_alpha()
@@ -620,12 +622,14 @@ func _follow_fade(view: TitleStageView, seconds: float) -> Dictionary:
 			var drop: float = last_levels[p] - level
 			if drop > FRAME / StageLight.FALL_SECONDS + 0.001 and cut.size() < 5:
 				cut.append("pill %d fell %.3f in one frame" % [p, drop])
+			if level - last_levels[p] > FRAME / UiStyle.LIGHT_EASE_MIN + 0.001 and snaps.size() < 5:
+				snaps.append("pill %d rose %.3f in one frame" % [p, level - last_levels[p]])
 			var up: bool = level > last_levels[p] + 0.0001
 			if up and not rising[p] and rises.size() < 5:
 				rises.append("pill %d at frame %d" % [p, i])
 			rising[p] = up
 			last_levels[p] = level
-	return {"cut": cut, "rises": rises, "jump": jump}
+	return {"cut": cut, "rises": rises, "snaps": snaps, "jump": jump}
 
 
 ## A resize to an arrangement with no stage while beads are out (font scale
@@ -698,14 +702,19 @@ func _test_live_change() -> void:
 	_check(view.get_global_rect().is_equal_approx(band_rect), "the band does not move (%s, was %s)" % [str(view.get_global_rect()), str(band_rect)])
 	_check(screen.get_viewport().gui_get_focus_owner() == focus, "the focus stays where it was")
 	var cut: Array[String] = []
+	var snapped: Array[String] = []
 	var pills_now: Array[OperatorView] = view.pills()
 	for p: int in levels_before.size():
 		if levels_before[p] > 0.05 and pills_now[p].light_level() <= 0.0:
 			cut.append("pill %d cut while the setting changed" % p)
+		if pills_now[p].light_level() - levels_before[p] > 0.3:
+			snapped.append("pill %d %.2f -> %.2f" % [p, levels_before[p], pills_now[p].light_level()])
+	_check(snapped.is_empty(), "no still light snaps up while the setting changes %s" % str(snapped))
 	var fade: Dictionary = _follow_fade(view, 2.5)
 	cut.append_array(fade["cut"] as Array)
 	var jump: float = float(fade["jump"])
 	_check(cut.is_empty(), "no light is cut: the pills fall at their own pace %s" % str(cut))
+	_check((fade["snaps"] as Array).is_empty(), "the still lights rise over LIGHT_EASE_MIN %s" % str(fade["snaps"]))
 	_check((fade["rises"] as Array).is_empty(), "no pill lights again after the change (the replay under the fade lights nothing) %s" % str(fade["rises"]))
 	_check(jump <= FRAME / StageLight.FALL_SECONDS + 0.001, "the particle layer fades out, the still picture fades in (largest step %.3f)" % jump)
 	_check(view.settled() and view.living_alpha() == 0.0 and view.still_alpha() == 1.0 and view.spawner().count() == 0,
@@ -715,6 +724,29 @@ func _test_live_change() -> void:
 	_check(not view.is_processing(), "the still stage stops processing")
 	_check_still(view, "reduced motion")
 	_check_static_layout(view, "reduced motion")
+	# Still -> still: high contrast on while reduced motion is on. The lit
+	# pills fall at their own pace (never cut), then rise again when it goes.
+	for contrast: bool in [true, false]:
+		var where: String = "high contrast %s under reduced motion" % ("on" if contrast else "off")
+		var before: Array[float] = []
+		for pill: OperatorView in view.pills():
+			before.append(pill.light_level())
+		await _set_setting(&"high_contrast_mode", &"high_contrast_mode", contrast)
+		await _frames(2)
+		_take_over(view)
+		_check(_view() == view and view.kind() == LookLevel.TITLE_STILL, "%s: the same still view" % where)
+		var jumped: Array[String] = []
+		var after: Array[OperatorView] = view.pills()
+		for p: int in before.size():
+			if absf(after[p].light_level() - before[p]) > 0.3:
+				jumped.append("pill %d %.2f -> %.2f" % [p, before[p], after[p].light_level()])
+		_check(jumped.is_empty(), "%s: no still light is cut or snaps while the setting changes %s" % [where, str(jumped)])
+		var eased: Dictionary = _follow_fade(view, 2.5)
+		_check((eased["cut"] as Array).is_empty() and (eased["snaps"] as Array).is_empty(),
+			"%s: the still lights ease %s %s" % [where, str(eased["cut"]), str(eased["snaps"])])
+		_check(view.settled(), "%s: then the still picture stands" % where)
+		_check_still(view, where)
+	view.self_clocked = true
 	await _set_setting(&"reduced_motion", &"reduced_motion", false)
 	await _frames(2)
 	_check(_view().kind() == LookLevel.TITLE_LIVING and _view().is_processing(), "motion on again: the living stage plays")
@@ -816,6 +848,7 @@ func _test_hebrew() -> void:
 	var visit_before: int = int(screen.get(&"stage_visit"))
 	var column: Control = screen.find_child("Column", true, false) as Control
 	_check(view.get_global_rect().position.x >= column.get_global_rect().end.x - 0.5, "English: the band is right of the column")
+	_check_glass_clear(view, column.get_global_rect(), "English")
 	_settings.call(&"set_language", "he")
 	await _frames(6)
 	screen = _screen()
@@ -829,9 +862,37 @@ func _test_hebrew() -> void:
 		_check(int(screen.get(&"stage_visit")) == visit_before, "a language change is not a new visit: the same takes (visit %d, was %d)" % [int(screen.get(&"stage_visit")), visit_before])
 		var hebrew: Dictionary = _inside(view)
 		_check(str(hebrew) == str(english), "Hebrew: pills, stream and labels placed as in English")
+		_check_glass_clear(view, column.get_global_rect(), "Hebrew")
 	_settings.call(&"set_language", I18n.ENGLISH)
 	await _frames(6)
 	I18n.clear_cache()
+
+
+# THE GLASS stays clear of the menu column, and its faint grid fades in
+# from the column's side (the past column faces the window's edge).
+func _check_glass_clear(view: TitleStageView, column_rect: Rect2, where: String) -> void:
+	var mesh: Dictionary = view.glass()
+	var cell: float = view.cell()
+	var origin: Vector2 = view.get_global_rect().position + Vector2(view.column_x(0) - 0.5 * cell, view.baseline() - 0.5 * cell)
+	var inside: Array[String] = []
+	var near_alpha: float = 0.0
+	var far_alpha: float = 0.0
+	var count: int = TitleStage.columns_of(view.lane())
+	var column_left: bool = column_rect.get_center().x < view.get_global_rect().get_center().x
+	for glass_cell: Dictionary in mesh["cells"]:
+		var column: int = glass_cell["column"]
+		var row: int = glass_cell["row"]
+		var rect: Rect2 = Rect2(origin + Vector2(float(column), float(row)) * cell, Vector2(cell, cell))
+		if rect.grow(-0.5).intersects(column_rect) and inside.size() < 5:
+			inside.append("%d,%d" % [column, row])
+		if row == 1:
+			if column == (0 if column_left else count - 1):
+				near_alpha = glass_cell["alpha"]
+			elif column == (count - 1 if column_left else 0):
+				far_alpha = glass_cell["alpha"]
+	_check(inside.is_empty(), "%s: no glass cell lies on the menu column %s" % [where, str(inside)])
+	if view.lane() == TitleStage.LANE_WIDE and not ThemePalette.high_contrast():
+		_check(near_alpha < far_alpha, "%s: the grid fades in from the menu column's side (%.2f there, %.2f at the far end)" % [where, near_alpha, far_alpha])
 
 
 # Where the inside of the band is, relative to the band.
