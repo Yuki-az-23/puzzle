@@ -1,7 +1,7 @@
 extends "res://tests/test_base.gd"
 ## LookLevel (src/ui/look/look_level.gd): the table of the look port design,
 ## section 8, row by row, and the order high contrast > reduced motion >
-## Light > Full.
+## Light > Full; and the particle rows of spec 15.33 (bead, rings, meetings).
 
 const LookLevel := preload("res://src/ui/look/look_level.gd")
 
@@ -71,6 +71,37 @@ func test_wave_and_stage_rows() -> void:
 	_row(LookLevel.stage_shader, [true, true, true, false], "stage shader (else flat)")
 	_row(LookLevel.stage_time_held, [false, false, true, false], "stage time held")
 	_row(LookLevel.stage_operators, [true, false, false, false], "stage lights operators")
+
+
+## Spec 15.33: glass beads everywhere but high contrast, which keeps the
+## flat shape with its fill pattern.
+func test_bead_row() -> void:
+	_row(LookLevel.bead_shown, [true, true, true, false], "glass bead (else the flat shape)")
+
+
+## Spec 15.33: 3 rings at Full, 1 at Light, none otherwise (a ring is light).
+func test_rings_row() -> void:
+	var levels: Array[StringName] = [F, L, R, C]
+	var expected: Array[int] = [3, 1, 0, 0]
+	for i: int in levels.size():
+		assert_eq(LookLevel.rings_per_particle(levels[i]), expected[i],
+			"rings per particle at %s" % levels[i])
+	assert_eq(LookLevel.rings_per_particle(F), LookLevel.RINGS_FULL)
+	assert_eq(LookLevel.rings_per_particle(L), LookLevel.RINGS_LIGHT)
+	assert_true(LookLevel.RINGS_LIGHT < LookLevel.RINGS_FULL, "Light draws fewer rings")
+	assert_eq(LookLevel.rings_per_particle(&"ultra"), 0, "an unknown level draws no ring")
+
+
+## Spec 15.33: a meeting is a thread, a tint and a ring colour at Full, the
+## tint only at Light, nothing under reduced motion or in high contrast.
+func test_meeting_rows() -> void:
+	_row(LookLevel.meeting_thread, [true, false, false, false], "meeting thread")
+	_row(LookLevel.meeting_tint, [true, true, false, false], "meeting tint")
+	for level: StringName in LookLevel.LEVELS:
+		if LookLevel.meeting_thread(level):
+			assert_true(LookLevel.meeting_tint(level), "a thread never without the tint at %s" % level)
+		if LookLevel.meeting_tint(level) or LookLevel.rings_per_particle(level) > 0:
+			assert_true(LookLevel.halos_shown(level), "rings and meetings are light: only where halos are, at %s" % level)
 
 
 func test_labels() -> void:

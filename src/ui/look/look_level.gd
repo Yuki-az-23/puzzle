@@ -30,6 +30,17 @@ extends RefCounted
 ##   stage_time_held     no        no        yes       -
 ##   stage_operators     yes       no        no        no   (the stage shader's
 ##                                                          per-operator light)
+##
+## Particles (design spec 15.33, game-look spec section 7 as amended
+## 2026-11-27):
+##                       FULL      LIGHT     REDUCED   CONTRAST
+##   bead_shown          yes       yes       yes (still)  no (the flat shape,
+##                                                          fill pattern, core)
+##   rings_per_particle  3         1         0         0    (the lead of a stack;
+##                                                          the caller lowers it
+##                                                          for small or many)
+##   meeting_thread      yes       no        no        no   (thread, ring colour)
+##   meeting_tint        yes       yes       no        no   (the other's halo tint)
 
 const I18n := preload("res://src/systems/i18n.gd")
 
@@ -46,6 +57,10 @@ const LEVELS: Array[StringName] = [FULL, LIGHT, REDUCED, CONTRAST]
 
 ## Steps a second of the stepping grain at Full (the page's own rate).
 const GRAIN_STEPS_PER_SEC: float = 14.0
+
+## Rings round a lead particle (spec 15.33): the most a level draws.
+const RINGS_FULL: int = 3
+const RINGS_LIGHT: int = 1
 
 
 ## The level to draw at: high contrast, then reduced motion, then the
@@ -133,3 +148,31 @@ static func stage_time_held(level: StringName) -> bool:
 ## Light; no aura at all under reduced motion or high contrast).
 static func stage_operators(level: StringName) -> bool:
 	return level == FULL
+
+
+## A particle is the glass bead (spec 15.33); else today's flat shape with
+## its fill pattern, thick outline and core, which high contrast keeps.
+static func bead_shown(level: StringName) -> bool:
+	return level == FULL or level == LIGHT or level == REDUCED
+
+
+## The most rings round one lead particle: RINGS_FULL, RINGS_LIGHT, or none
+## (a ring is additive light, so none under reduced motion or in high
+## contrast). The caller draws fewer on a small bead or a crowded board.
+static func rings_per_particle(level: StringName) -> int:
+	if level == FULL:
+		return RINGS_FULL
+	if level == LIGHT:
+		return RINGS_LIGHT
+	return 0
+
+
+## Two particles of different types that meet are joined by a thread, and
+## their rings lean to each other's colour.
+static func meeting_thread(level: StringName) -> bool:
+	return level == FULL
+
+
+## Two particles that meet each take a halo tint of the other's colour.
+static func meeting_tint(level: StringName) -> bool:
+	return level == FULL or level == LIGHT
