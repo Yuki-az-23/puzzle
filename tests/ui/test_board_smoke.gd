@@ -82,13 +82,13 @@ extends SceneTree
 ## its own shader quad turned with the pill, at Light the texture aura; look
 ## port T4), and an operator that only lets particles
 ## pass stays dark; a high-contrast or reduced-motion flip mid-replay hides
-## every aura, halo and trail and the reflection on the next frame with the
+## every aura and halo and the reflection on the next frame with the
 ## light levels unchanged (high contrast also drops the stage; reduced
 ## motion keeps the still stage without grain, spec 11); after a rewind no
 ## light rises and every lit one only falls to 0; on level 25 at the
-## fastest cascade speed the visible light quads (_visible_light_quads(), a
-## trail counted once) never exceed operators + 2 x particles + 12, and no
-## trail draws more than Particle.TRAIL_COPIES copies.
+## fastest cascade speed the visible light quads (_visible_light_quads())
+## never exceed operators + particles + 12 (spec 15.33: a particle's only
+## light is its halo; an Excited bead's droplets are not light).
 ##
 ## Nothing here depends on the layout of a particular level: cells are picked
 ## from the session (free cells, the first source, the first collector).
@@ -2547,12 +2547,12 @@ func _step_lights(board: Control, delta: float = LIGHT_DT) -> void:
 
 ## The additive lights on screen now, by source: "auras" (views whose
 ## aura_visible()), "halos" (shown particles, not in wireframe, with
-## halo_alpha() > 0.01), "trails" (moving shown particles with a light
-## trail: one each, the spec's "one halo plus the trail per particle"),
-## "copies" (the halo copies those trails draw, trail_copies() each) and
-## "effects" (particle-layer effects with effect_alpha() > 0); "listed" is
-## every effect EFFECT_KINDS found, lit or not. The solid ghost trail of an
-## Excited particle in high contrast is not light and is not counted.
+## halo_alpha() > 0.01) and "effects" (particle-layer effects with
+## effect_alpha() > 0); "listed" is every effect EFFECT_KINDS found, lit or
+## not. "droplets" (the droplets behind shown Excited beads, droplet_count()
+## each; none in high contrast, where there is no bead) are counted for
+## information only: they are not light (spec 15.33), as the solid ghost
+## trail of an Excited particle in high contrast is not.
 func _light_quad_parts(board: Control) -> Dictionary:
 	var reduced: bool = ThemePalette.reduced_motion()
 	var high: bool = ThemePalette.high_contrast()
@@ -2561,18 +2561,17 @@ func _light_quad_parts(board: Control) -> Dictionary:
 		if view.aura_visible():
 			auras += 1
 	var halos: int = 0
-	var trails: int = 0
-	var copies: int = 0
+	var droplets: int = 0
+	var bead: bool = LookLevel.bead_shown(LookLevel.of_settings(ThemePalette.settings()))
 	var layer: ParticleSpawner = board.get_node("ParticleLayer") as ParticleSpawner
 	for particle: Particle in layer.all_particles():
 		if not particle.is_visible_in_tree() or particle.wireframe:
 			continue
 		if Particle.halo_alpha(particle.density, particle.state, reduced, high) > 0.01:
 			halos += 1
-		var trail: int = Particle.trail_copies(particle.state, reduced, high)
-		if particle.dir != Vector2i.ZERO and trail > 0:
-			trails += 1
-			copies += trail
+		if bead:
+			droplets += Particle.droplet_count(
+				particle.state, Vector2(particle.dir), Particle.bead_detail(particle.radius()), particle.show_droplets)
 	var effects: int = 0
 	var listed: int = 0
 	for kind: StringName in EFFECT_KINDS:
@@ -2580,20 +2579,19 @@ func _light_quad_parts(board: Control) -> Dictionary:
 			listed += 1
 			if ParticleSpawner.effect_alpha(effect) > 0.0:
 				effects += 1
-	return {"auras": auras, "halos": halos, "trails": trails, "copies": copies, "effects": effects, "listed": listed}
+	return {"auras": auras, "halos": halos, "droplets": droplets, "effects": effects, "listed": listed}
 
 
-## The visible lights: auras + halos + trails + lit effects (a trail counts
-## once, as the light budget counts it; _light_quad_parts() has its copies).
+## The visible lights: auras + halos + lit effects.
 func _visible_light_quads(board: Control) -> int:
 	var parts: Dictionary = _light_quad_parts(board)
-	return int(parts["auras"]) + int(parts["halos"]) + int(parts["trails"]) + int(parts["effects"])
+	return int(parts["auras"]) + int(parts["halos"]) + int(parts["effects"])
 
 
 ## Lit on act, then setting flips mid-replay. The Echo stays dark until
 ## RISE_SECONDS before its operate event, rises to its peak on it (look port
 ## T5), then its light_level() falls step after step and its aura shows. While that aura shows, high contrast (then reduced motion) turns
-## on: by the next frame no view's aura_visible(), no halo, trail or aura
+## on: by the next frame no view's aura_visible(), no halo or aura
 ## quad, no reflection wanted, light levels unchanged; the Aura nodes hide on
 ## the next step while the light keeps its level. High contrast drops the
 ## stage and its grain; reduced motion keeps the stage with its grain, still
@@ -2690,7 +2688,7 @@ func _test_lit_on_act_and_modes(echo: Dictionary, frame: Vector2, portrait: bool
 		else:
 			_check(backdrop.stage_shown() and backdrop.grain_shown() and not backdrop.grain_steps(), "%s, %s: the stage stays, its grain shown and still (answer 4)" % [label, property])
 		var parts: Dictionary = _light_quad_parts(board)
-		_check(int(parts["auras"]) + int(parts["halos"]) + int(parts["copies"]) == 0, "%s, %s: no aura, halo or trail quad (%s)" % [label, property, str(parts)])
+		_check(int(parts["auras"]) + int(parts["halos"]) == 0, "%s, %s: no aura or halo quad (%s)" % [label, property, str(parts)])
 		await _step_lights(board)
 		var nodes_hidden: bool = true
 		for each: OperatorView in _views_of(board):
@@ -2698,7 +2696,7 @@ func _test_lit_on_act_and_modes(echo: Dictionary, frame: Vector2, portrait: bool
 			nodes_hidden = nodes_hidden and node != null and not node.visible
 		parts = _light_quad_parts(board)
 		_check(nodes_hidden and view.light_level() > 0.0, "%s, %s: after a step every Aura node is hidden and the Echo keeps its light (%.3f)" % [label, property, view.light_level()])
-		_check(int(parts["auras"]) + int(parts["halos"]) + int(parts["copies"]) == 0, "%s, %s: still no aura, halo or trail quad after a step (%s)" % [label, property, str(parts)])
+		_check(int(parts["auras"]) + int(parts["halos"]) == 0, "%s, %s: still no aura or halo quad after a step (%s)" % [label, property, str(parts)])
 		_set_setting(property, key, false)
 		await _step_lights(board)
 		_check(view.aura_visible() and aura_node.visible, "%s, %s off: the aura is back (%.3f)" % [label, property, view.light_level()])
@@ -2844,10 +2842,11 @@ func _test_removed_light_fades(echo: Dictionary, frame: Vector2, portrait: bool,
 
 ## The light budget on the busiest level (25; the last level that exists
 ## otherwise), at the fastest cascade speed, every wave stepped at 1/60 s:
-## _visible_light_quads() never exceeds operators + 2 x particles + 12 (one
-## aura per operator, a halo plus the trail per particle, a dozen effects),
-## and no trail draws more than Particle.TRAIL_COPIES halo copies (spec:
-## 4-6). The peak with every copy counted is printed for information.
+## _visible_light_quads() never exceeds operators + particles + 12 (one
+## aura per operator, one halo per particle, a dozen effects; the rings of
+## spec 15.33 raise the limit in the task that draws them), and no bead has
+## more than Particle.DROPLETS droplets. The most droplets on screen is
+## printed for information (they are not light).
 func _test_light_budget(frame: Vector2, portrait: bool, label: String) -> void:
 	var n: int = 0
 	for candidate: int in range(int(_levels.call("get_level_count")), 0, -1):
@@ -2871,8 +2870,8 @@ func _test_light_budget(frame: Vector2, portrait: bool, label: String) -> void:
 	var over: Array[String] = []
 	var unlisted: int = 0
 	var lit_seen: bool = false
-	var copies_peak: int = 0
-	var long_trails: int = 0
+	var droplets_peak: int = 0
+	var many_droplets: int = 0
 	while session != null and not session.is_finished and waves < 10:
 		if not board.call("play_solution_step") or not board.call("start_pulse"):
 			break
@@ -2882,12 +2881,12 @@ func _test_light_budget(frame: Vector2, portrait: bool, label: String) -> void:
 			frames += 1
 			var parts: Dictionary = _light_quad_parts(board)
 			var quads: int = _visible_light_quads(board)
-			var limit: int = session.operators_placed().size() + 2 * layer.count() + 12
+			var limit: int = session.operators_placed().size() + layer.count() + 12
 			if quads > limit and over.size() < 5:
 				over.append("frame %d: %d > %d %s, %d particles" % [frames, quads, limit, str(parts), layer.count()])
-			if int(parts["copies"]) > Particle.TRAIL_COPIES * int(parts["trails"]):
-				long_trails += 1
-			copies_peak = maxi(copies_peak, quads - int(parts["trails"]) + int(parts["copies"]))
+			if int(parts["droplets"]) > Particle.DROPLETS * layer.count():
+				many_droplets += 1
+			droplets_peak = maxi(droplets_peak, int(parts["droplets"]))
 			if quads > peak:
 				peak = quads
 				peak_parts = parts
@@ -2897,13 +2896,13 @@ func _test_light_budget(frame: Vector2, portrait: bool, label: String) -> void:
 	_check(session.is_finished, "%s: level %d played to its end (%d waves, %d frames)" % [label, n, waves, frames])
 	_check(lit_seen, "%s: auras showed during the replays" % label)
 	_check(unlisted == 0, "%s: EFFECT_KINDS covers every effect the layer plays (%d frames short)" % [label, unlisted])
-	_check(over.is_empty(), "%s: visible light quads never exceed operators + 2 x particles + 12 (peak %d %s)%s" % [
+	_check(over.is_empty(), "%s: visible light quads never exceed operators + particles + 12 (peak %d %s)%s" % [
 		label, peak, str(peak_parts), "" if over.is_empty() else ": " + "; ".join(over)])
 	var dropped: Dictionary[StringName, int] = layer.dropped_effects()
 	dropped.erase(ParticleSpawner.EFFECT_SPAWN)
 	_check(dropped.is_empty(), "%s: at 64x too, only spawn glints give way; every other effect plays, some after a wait (%s)" % [label, str(layer.dropped_effects())])
-	_check(long_trails == 0 and Particle.TRAIL_COPIES >= 4 and Particle.TRAIL_COPIES <= 6, "%s: every trail draws at most %d copies (%d frames over)" % [label, Particle.TRAIL_COPIES, long_trails])
-	print("  (info) %s: peak with every trail copy counted: %d quads" % [label, copies_peak])
+	_check(many_droplets == 0 and Particle.DROPLETS == 2, "%s: every Excited bead draws at most %d droplets (%d frames over)" % [label, Particle.DROPLETS, many_droplets])
+	print("  (info) %s: most droplets on screen (not light): %d" % [label, droplets_peak])
 	_check_no_errors("%s: the light budget on level %d" % [label, n])
 	await _free_framed_board(board)
 

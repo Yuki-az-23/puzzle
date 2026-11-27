@@ -4,13 +4,49 @@ extends Node2D
 ##
 ##     const Particle := preload("res://src/particles/particle.gd")
 ##
-## A particle is identified by SHAPE and PATTERN first, colour second
-## (spec 14.3): red = circle, solid fill, thick border; blue = square,
-## diagonal hatch; green = triangle, dots; yellow = diamond, horizontal
-## stripes. Density is shown as size plus a number. State is shown as:
-## Drifting = gentle pulse, Excited = trail behind it and fast pulse,
-## Dense = glow (a ring where there is no glow), Refined = crystalline
-## outline, Fragmented = split into shards.
+## A particle is identified by SHAPE first, colour second (spec 14.3 as
+## amended by 15.33): Amplitude (red) = circle, Frequency (blue) = square,
+## Resonance (green) = triangle, Decay (yellow) = diamond. Density is shown
+## as size plus a number (a "1" too). There are two drawings, and
+## LookLevel.bead_shown() picks:
+##
+## THE GLASS BEAD (Full, Light, reduced motion; spec 15.33). A few textured
+## quads from the one atlas of BeadTextures, tinted by the vertex colour: no
+## fill pattern, no outline, no core (the sheen is the bead's light), no
+## shader. bead_quads() is the ONE description of it: a pure static function
+## that appends quads to a Quads (plain packed arrays), each with a layer
+## id, LAYER_LIGHT (additive light: the halo) or LAYER_BEAD. draw_bead()
+## flushes one layer on any CanvasItem as one textured triangle array (one
+## draw call). In draw order:
+##   Drifting    BODY, SHEEN
+##   Excited     droplet_count() droplets behind it (small BODY tiles on the
+##               side it came from; they replace the old halo trail and are
+##               not light), then BODY, SHEEN
+##   Dense       RIM (a heavier line round it), BODY a little darker, SHEEN
+##   Refined     BODY, SHEEN, FACETS (pale)
+##   Fragmented  BODY and SHEEN each cut in four quarters that sit apart
+## and in LAYER_LIGHT one halo quad when halo_alpha() says so. How much of
+## that a bead of a given size shows is bead_detail(radius):
+##   DETAIL_FULL   12 px and more: the atlas's big tiles, everything
+##   DETAIL_SMALL  9 to 12 px: the small tiles, everything
+##   DETAIL_PLAIN  6 to 9 px: the same quads (the sheen reads as a lighter
+##                 top); rings (a later task) are held to one
+##   DETAIL_TINY   under 6 px: BODY and a thin rim only, whatever the state,
+##                 and no droplets
+## Under reduced motion the bead is still (no pulse: static_labels) and the
+## state letters are written, as before.
+##
+## THE HIGH CONTRAST DRAWING (the drawing every level had before 15.33):
+## the flat shape with its fill pattern (circle solid, square diagonal
+## hatch, triangle dots, diamond stripes), a thick outline, a Solus core
+## (core_shown(): never under a label, never on an icon smaller than
+## CORE_MIN_ICON px), a solid ring for Dense (dense_ring()), a solid ghost
+## trail for Excited (solid_trail()), a pale outline with facets for
+## Refined, shards for Fragmented. It has no glow at all.
+##
+## The digit is the same in both: DIGIT_COLOR with a DIGIT_OUTLINE outline,
+## which (not the body) is what guarantees it reads on every type
+## (tests/unit/test_ui_style.gd).
 ##
 ## DENSITY AND WEIGHT (spec 4: "density controls size, glow intensity";
 ## Dense: "larger, brighter glow, heavier movement"). Everything is driven by
@@ -19,10 +55,8 @@ extends Node2D
 ##                  growing to density 9; Dense adds to it.
 ##   halo_alpha()   the halo actually drawn: glow_alpha(), or none under
 ##                  reduced motion or in high contrast (style rule: no glow
-##                  there). A Dense particle without its halo gets a solid
-##                  ring in its own colour around the shape instead
-##                  (dense_ring()), so the state still reads without glow;
-##                  under reduced motion its "DN" label is written too.
+##                  there). The halo is one quad of the atlas's HALO tile,
+##                  tinted by the particle colour.
 ##   pulse_scale()  the body's breathing: Dense breathes slowly and deeply,
 ##                  heavier particles breathe slower; none under reduced
 ##                  motion (static_labels).
@@ -34,30 +68,59 @@ extends Node2D
 ## the input's crystal forms, then the fragments appear and the shards fly).
 ## The board never calls it under reduced motion.
 ##
-## LIGHT (Dark Stage): a particle has a core, a disc of core_radius() in the
-## Solus light colour at its centre, in every mode (it is not glow). The core
-## is drawn only where it covers nothing (core_shown()): never under a
-## density label (the digit is the exact density and white on cream does not
-## read), and never on an icon smaller than CORE_MIN_ICON px (it would cover
-## the pattern, the type cue, or turn a small solid disc into a ring). It has
-## a thin rim in the board background, so it keeps 3:1 against the shape's
-## fill in every vision mode. The halo is one LightTextures.halo() quad tinted by the
-## particle colour (same alpha and reach as before), and the Excited trail is
-## trail_copies() fading halo quads behind it. Halo and trail are glow: off in
-## high contrast and under reduced motion, and not drawn in wireframe. In high
-## contrast an Excited particle keeps the old solid ghost trail instead
-## (solid_trail(), as dense_ring() covers Dense); under reduced motion the
-## "EX" label is its cue. The Particle node draws them on a child LightLayer with the additive material;
-## draw_icon() on any other canvas (the HUD wave preview) draws them itself
-## with that canvas's own blending (normal blending where it has no additive
-## material).
+## The Particle node builds its quads once a frame (_draw()), draws the bead
+## layer itself and the light layer on a child LightLayer with the additive
+## material, behind the body. `show_droplets` (true) lets a stack give the
+## droplets to one of its beads only. The debug wireframe is an outline and
+## letters, with no bead and no light.
 ##
-## The static draw_icon() draws the same picture on any CanvasItem (used by
-## the wave preview, the collectors and the sources).
+## The static draw_icon() draws the same picture on any CanvasItem (the wave
+## preview, the Observers, the Emitters, captions): the bead through
+## bead_quads() / draw_bead(), with the halo on that canvas's own blending,
+## or the high contrast drawing. Call it from that item's _draw(), and not
+## under a draw_set_transform(): the bead's triangles ignore it.
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const LightTextures := preload("res://src/ui/light_textures.gd")
+const LookLevel := preload("res://src/ui/look/look_level.gd")
+const BeadTextures := preload("res://src/ui/look/bead_textures.gd")
+
+## Layer ids of a bead's quads: additive light (the halo), and the bead.
+const LAYER_LIGHT: int = 0
+const LAYER_BEAD: int = 1
+
+## bead_detail(): how much of the bead a radius shows (see the header).
+const DETAIL_TINY: int = 0
+const DETAIL_PLAIN: int = 1
+const DETAIL_SMALL: int = 2
+const DETAIL_FULL: int = 3
+## Radii (px) where the detail changes. SMALL_TILE_BELOW is the atlas's own
+## threshold (BeadTextures.SMALL_BELOW; a test compares them).
+const SMALL_TILE_BELOW: float = 12.0
+const PLAIN_BELOW: float = 9.0
+const TINY_BELOW: float = 6.0
+
+## The digit and its outline (also the state letters).
+const DIGIT_COLOR: Color = Color(1.0, 1.0, 1.0)
+const DIGIT_OUTLINE: Color = Color(0.0, 0.0, 0.0)
+
+## How much the bead's parts lighten or darken the particle colour.
+const BODY_LIGHTEN: float = 0.12
+const DENSE_DARKEN: float = 0.2
+const RIM_LIGHTEN: float = 0.25
+## Tint of the Refined facets.
+const FACETS_TINT: Color = Color(0.88, 0.97, 1.0)
+## Alpha of the thin rim of a bead under TINY_BELOW px.
+const TINY_RIM_ALPHA: float = 0.55
+## Droplets behind an Excited bead: [distance back, radius] in bead radii,
+## and each one's alpha. The nearest first.
+const DROPLETS: int = 2
+const DROPLET_SHAPES: Array[Vector2] = [Vector2(1.55, 0.42), Vector2(2.25, 0.26)]
+const DROPLET_ALPHAS: Array[float] = [0.8, 0.5]
+## Fragmented: each quarter is pushed this far out (bead radii) and shrunk.
+const QUARTER_PUSH: float = 0.2
+const QUARTER_SCALE: float = 0.84
 
 ## Share of the shape radius that the light core takes (at least CORE_MIN px).
 const CORE_SHARE: float = 0.22
@@ -66,12 +129,54 @@ const CORE_MIN: float = 1.5
 const CORE_MIN_ICON: float = 6.0
 ## Width of the core's rim in the board background.
 const CORE_RIM: float = 1.0
-## Halo quads of the Excited trail.
-const TRAIL_COPIES: int = 5
 
 
-## The additive light layer of one particle: draws its halo and trail behind
-## the body (show_behind_parent), with the shared additive material.
+## Quads of beads as plain packed arrays: per quad four points, four UVs
+## (into BeadTextures.texture()), one colour (written on each corner) and a
+## layer id. bead_quads() appends; draw_bead() flushes one layer.
+class Quads extends RefCounted:
+	var points: PackedVector2Array = PackedVector2Array()
+	var uvs: PackedVector2Array = PackedVector2Array()
+	var colors: PackedColorArray = PackedColorArray()
+	var layers: PackedInt32Array = PackedInt32Array()
+
+	func clear() -> void:
+		points.clear()
+		uvs.clear()
+		colors.clear()
+		layers.clear()
+
+	func count() -> int:
+		return layers.size()
+
+	func count_in(layer: int) -> int:
+		return layers.count(layer)
+
+	## A quad with its corners given: top left, top right, bottom right,
+	## bottom left, showing the UV rect `uv`.
+	func add(layer: int, a: Vector2, b: Vector2, c: Vector2, d: Vector2, uv: Rect2, color: Color) -> void:
+		points.append(a)
+		points.append(b)
+		points.append(c)
+		points.append(d)
+		uvs.append(uv.position)
+		uvs.append(Vector2(uv.end.x, uv.position.y))
+		uvs.append(uv.end)
+		uvs.append(Vector2(uv.position.x, uv.end.y))
+		colors.append(color)
+		colors.append(color)
+		colors.append(color)
+		colors.append(color)
+		layers.append(layer)
+
+	## A square quad of half side `half` around `center`.
+	func add_square(layer: int, center: Vector2, half: float, uv: Rect2, color: Color) -> void:
+		add(layer, center + Vector2(-half, -half), center + Vector2(half, -half),
+			center + Vector2(half, half), center + Vector2(-half, half), uv, color)
+
+
+## The additive light layer of one particle: draws its halo behind the body
+## (show_behind_parent), with the shared additive material.
 class LightLayer extends Node2D:
 	var particle: Node2D = null
 
@@ -81,6 +186,8 @@ class LightLayer extends Node2D:
 
 
 var _light: LightLayer = null
+# The quads of this frame (_draw() fills them, the light layer reads them).
+var _quads: Quads = Quads.new()
 
 ## Particle id inside the turn (TurnResult event "id").
 var particle_id: int = 0
@@ -106,6 +213,8 @@ var move_from: Vector2 = Vector2.ZERO
 var move_to: Vector2 = Vector2.ZERO
 ## Offset inside the cell when several particles share it.
 var stack_offset: Vector2 = Vector2.ZERO
+## False: an Excited bead draws no droplets (a stack shows them on one bead).
+var show_droplets: bool = true
 
 var _phase: float = 0.0
 # crystallize(): seconds hidden before the facets show, seconds left, total
@@ -200,14 +309,9 @@ func describe() -> String:
 	return GameTypes.describe_particle(type, density, state)
 
 
-## Called by the LightLayer: the halo and trail of this particle.
+## Called by the LightLayer: the light quads _draw() made this frame.
 func _draw_light(canvas: CanvasItem) -> void:
-	if wireframe:
-		return
-	var body: float = radius()
-	if not static_labels:
-		body *= pulse_scale(state, density, _phase)
-	draw_light(canvas, Vector2.ZERO, body, type, state, 1.0, Vector2(dir), density)
+	draw_bead(canvas, _quads, LAYER_LIGHT)
 
 
 func _draw() -> void:
@@ -215,7 +319,14 @@ func _draw() -> void:
 	if not static_labels and not wireframe:
 		body *= pulse_scale(state, density, _phase)
 	var sub_label: String = GameTypes.state_abbreviation(state) if static_labels else ""
-	draw_icon(self, Vector2.ZERO, body, type, state, str(density), 1.0, wireframe, Vector2(dir), sub_label, density, false)
+	_quads.clear()
+	var look: StringName = LookLevel.of_settings(ThemePalette.settings())
+	if wireframe or not LookLevel.bead_shown(look) or body < 2.0:
+		draw_icon(self, Vector2.ZERO, body, type, state, str(density), 1.0, wireframe, Vector2(dir), sub_label, density, false)
+	else:
+		bead_quads(_quads, Vector2.ZERO, body, type, state, 1.0, Vector2(dir), bead_detail(body), look, density, show_droplets)
+		draw_bead(self, _quads, LAYER_BEAD)
+		draw_labels(self, Vector2.ZERO, body, str(density), sub_label, 1.0)
 	if _light != null:
 		_light.queue_redraw()
 	if _crystal_left > 0.0 and not wireframe:
@@ -298,53 +409,173 @@ static func core_radius(shape_radius: float) -> float:
 	return maxf(CORE_MIN, shape_radius * CORE_SHARE)
 
 
-## True when the light core is drawn: the icon is big enough that the core
-## leaves its pattern readable, and no density label sits on the centre.
-static func core_shown(icon_radius: float, has_label: bool) -> bool:
-	return icon_radius >= CORE_MIN_ICON and not has_label
+## True when the light core is drawn: never on a bead (`is_bead`; only the
+## high contrast drawing has a core), and there only when the icon is big
+## enough that the core leaves its pattern readable and no density label
+## sits on the centre.
+static func core_shown(icon_radius: float, has_label: bool, is_bead: bool = false) -> bool:
+	return not is_bead and icon_radius >= CORE_MIN_ICON and not has_label
 
 
-## Halo quads of the trail: 5 for Excited when glow is allowed, else 0.
-static func trail_copies(p_state: int, is_reduced: bool, is_high_contrast: bool) -> int:
-	if p_state == GameTypes.ParticleState.EXCITED and not is_reduced and not is_high_contrast:
-		return TRAIL_COPIES
-	return 0
-
-
-## True when an Excited particle shows the solid ghost trail instead of the
-## glow trail: in high contrast (no glow there) without reduced motion, so the
-## state still reads. Under reduced motion the "EX" label is the cue.
+## True when an Excited particle shows the solid ghost trail: in high
+## contrast (where there is no bead and so no droplets) without reduced
+## motion, so the state still reads. Under reduced motion the "EX" label is
+## the cue.
 static func solid_trail(p_state: int, is_reduced: bool, is_high_contrast: bool) -> bool:
 	return p_state == GameTypes.ParticleState.EXCITED and is_high_contrast and not is_reduced
 
 
-## Draws the halo and the Excited trail (glow) on `canvas`, with the
-## canvas's own blending. Nothing when glow is off.
-static func draw_light(
-		canvas: CanvasItem, center: Vector2, icon_radius: float, p_type: int, p_state: int,
-		alpha: float, trail_dir: Vector2, p_density: int) -> void:
-	if icon_radius < 2.0:
+# ----------------------------------------------------------------------------
+# The glass bead (pure but for the particle colour)
+# ----------------------------------------------------------------------------
+
+## How much of the bead a drawn radius (px) shows: DETAIL_FULL from 12 px,
+## DETAIL_SMALL from 9, DETAIL_PLAIN from 6, DETAIL_TINY below.
+static func bead_detail(radius_px: float) -> int:
+	if radius_px >= SMALL_TILE_BELOW:
+		return DETAIL_FULL
+	if radius_px >= PLAIN_BELOW:
+		return DETAIL_SMALL
+	if radius_px >= TINY_BELOW:
+		return DETAIL_PLAIN
+	return DETAIL_TINY
+
+
+## Droplets behind a bead: DROPLETS for an Excited one that has a direction,
+## is at least TINY_BELOW px and whose caller wants them (`wanted`: a stack
+## shows them on one bead only); else 0.
+static func droplet_count(p_state: int, trail_dir: Vector2, detail: int, wanted: bool = true) -> int:
+	if p_state != GameTypes.ParticleState.EXCITED or not wanted:
+		return 0
+	if detail <= DETAIL_TINY or trail_dir == Vector2.ZERO:
+		return 0
+	return DROPLETS
+
+
+## The vertex colour of the BODY tile for a particle colour: lightened (the
+## tile's ramp darkens it again towards the bottom); Dense a little darker.
+static func body_tint(color: Color, p_state: int) -> Color:
+	var tint: Color = color.lightened(BODY_LIGHTEN)
+	if p_state == GameTypes.ParticleState.DENSE:
+		tint = tint.darkened(DENSE_DARKEN)
+	return tint
+
+
+## Appends the quads of one bead to `out` (see the header's table). Nothing
+## at a level that draws no bead (LookLevel.bead_shown()) or under 2 px.
+##   radius     the body radius in pixels (radius_for(), with any pulse)
+##   alpha      overall opacity
+##   trail_dir  travel direction: the droplets sit behind it
+##   detail     bead_detail(radius)
+##   look       the effective look level (LookLevel.of_settings())
+##   p_density  > 0: a halo whose strength follows the density; 0 (icons):
+##              only Dense glows, as at density 5 (halo_alpha())
+##   droplets   false: no droplets (droplet_count()'s `wanted`)
+static func bead_quads(
+		out: Quads, center: Vector2, radius_px: float, p_type: int, p_state: int, alpha: float,
+		trail_dir: Vector2, detail: int, look: StringName, p_density: int = 0, droplets: bool = true) -> void:
+	if radius_px < 2.0 or not LookLevel.bead_shown(look):
 		return
-	var is_reduced: bool = ThemePalette.reduced_motion()
-	var is_high_contrast: bool = ThemePalette.high_contrast()
-	var fill: Color = ThemePalette.particle_color(p_type)
-	var texture: Texture2D = LightTextures.halo()
-	var halo: float = halo_alpha(p_density, p_state, is_reduced, is_high_contrast)
+	var shape: StringName = GameTypes.particle_shape(p_type)
+	var color: Color = ThemePalette.particle_color(p_type)
+
+	# Light: one halo.
+	var halo: float = halo_alpha(p_density, p_state, not LookLevel.halos_shown(look), false)
 	if halo > 0.01:
 		var reach: float = 1.5 if p_state == GameTypes.ParticleState.DENSE else 1.4
-		_draw_halo_quad(canvas, texture, center, icon_radius * reach, Color(fill.r, fill.g, fill.b, halo * alpha))
-	var copies: int = trail_copies(p_state, is_reduced, is_high_contrast)
-	if copies > 0 and trail_dir != Vector2.ZERO:
+		out.add_square(LAYER_LIGHT, center, radius_px * reach, BeadTextures.halo_uv(), Color(color.r, color.g, color.b, halo * alpha))
+
+	var body: Color = body_tint(color, p_state)
+	body.a = alpha
+	var white: Color = Color(1.0, 1.0, 1.0, alpha)
+	var body_uv: Rect2 = BeadTextures.tile(shape, BeadTextures.Part.BODY, radius_px)
+	var half: float = radius_px * BeadTextures.half_side(BeadTextures.Part.BODY)
+
+	if detail <= DETAIL_TINY:
+		out.add_square(LAYER_BEAD, center, half, body_uv, body)
+		out.add_square(LAYER_BEAD, center, half, BeadTextures.tile(shape, BeadTextures.Part.RING, radius_px),
+			Color(1.0, 1.0, 1.0, TINY_RIM_ALPHA * alpha))
+		return
+
+	var count: int = droplet_count(p_state, trail_dir, detail, droplets)
+	if count > 0:
 		var back: Vector2 = -trail_dir.normalized()
-		for i: int in range(copies, 0, -1):
-			var fade: float = 1.0 - float(i) / float(copies + 1)
-			_draw_halo_quad(
-				canvas, texture, center + back * icon_radius * 0.6 * float(i),
-				icon_radius * (1.25 - 0.1 * float(i)), Color(fill.r, fill.g, fill.b, 0.4 * fade * alpha))
+		for i: int in range(count - 1, -1, -1):
+			var drop: float = radius_px * DROPLET_SHAPES[i].y
+			out.add_square(LAYER_BEAD, center + back * radius_px * DROPLET_SHAPES[i].x,
+				drop * BeadTextures.half_side(BeadTextures.Part.BODY),
+				BeadTextures.tile(shape, BeadTextures.Part.BODY, drop), Color(body.r, body.g, body.b, DROPLET_ALPHAS[i] * alpha))
+
+	var sheen_uv: Rect2 = BeadTextures.tile(shape, BeadTextures.Part.SHEEN, radius_px)
+	match p_state:
+		GameTypes.ParticleState.FRAGMENTED:
+			_add_quarters(out, center, radius_px, half, body_uv, body)
+			_add_quarters(out, center, radius_px, half, sheen_uv, white)
+			return
+		GameTypes.ParticleState.DENSE:
+			var rim: Color = color.lightened(RIM_LIGHTEN)
+			rim.a = alpha
+			out.add_square(LAYER_BEAD, center, half * BeadTextures.RIM_SCALE,
+				BeadTextures.tile(shape, BeadTextures.Part.RIM, radius_px * BeadTextures.RIM_SCALE), rim)
+	out.add_square(LAYER_BEAD, center, half, body_uv, body)
+	out.add_square(LAYER_BEAD, center, half, sheen_uv, white)
+	if p_state == GameTypes.ParticleState.REFINED:
+		out.add_square(LAYER_BEAD, center, radius_px * BeadTextures.half_side(BeadTextures.Part.FACETS),
+			BeadTextures.tile(shape, BeadTextures.Part.FACETS, radius_px), Color(FACETS_TINT, alpha))
 
 
-static func _draw_halo_quad(canvas: CanvasItem, texture: Texture2D, center: Vector2, reach: float, tint: Color) -> void:
-	canvas.draw_texture_rect(texture, Rect2(center - Vector2(reach, reach), Vector2(reach, reach) * 2.0), false, tint)
+# One tile as four quarter quads (cut at its centre lines), each shrunk to
+# QUARTER_SCALE about its own middle and pushed QUARTER_PUSH radii outwards.
+static func _add_quarters(out: Quads, center: Vector2, radius_px: float, half: float, uv: Rect2, color: Color) -> void:
+	var uv_half: Vector2 = uv.size * 0.5
+	for index: int in 4:
+		var sign_x: float = -1.0 if index % 2 == 0 else 1.0
+		var sign_y: float = -1.0 if index < 2 else 1.0
+		var side: Vector2 = Vector2(sign_x, sign_y)
+		var corner: Vector2 = Vector2(minf(sign_x, 0.0), minf(sign_y, 0.0)) * half  # the quarter's top left
+		var middle: Vector2 = side * radius_px * 0.5
+		var top_left: Vector2 = middle + (corner - middle) * QUARTER_SCALE + side.normalized() * radius_px * QUARTER_PUSH
+		var extent: float = half * QUARTER_SCALE
+		var quarter_uv: Rect2 = Rect2(
+			uv.position + Vector2(0.0 if sign_x < 0.0 else uv_half.x, 0.0 if sign_y < 0.0 else uv_half.y), uv_half)
+		var a: Vector2 = center + top_left
+		out.add(LAYER_BEAD, a, a + Vector2(extent, 0.0), a + Vector2(extent, extent), a + Vector2(0.0, extent), quarter_uv, color)
+
+
+## Draws the quads of `layer` in `out` on `canvas` (call it from that item's
+## _draw()) as one textured triangle array: one draw call.
+static func draw_bead(canvas: CanvasItem, out: Quads, layer: int) -> void:
+	var indices: PackedInt32Array = PackedInt32Array()
+	for quad: int in out.layers.size():
+		if out.layers[quad] != layer:
+			continue
+		var first: int = quad * 4
+		indices.append(first)
+		indices.append(first + 1)
+		indices.append(first + 2)
+		indices.append(first)
+		indices.append(first + 2)
+		indices.append(first + 3)
+	if indices.is_empty():
+		return
+	RenderingServer.canvas_item_add_triangle_array(
+		canvas.get_canvas_item(), indices, out.points, out.colors, out.uvs,
+		PackedInt32Array(), PackedFloat32Array(), BeadTextures.texture().get_rid())
+
+
+## The density digit (`label`) on the particle and the small text under it
+## (`sub_label`, the state abbreviation), in both drawings.
+static func draw_labels(canvas: CanvasItem, center: Vector2, icon_radius: float, label: String, sub_label: String, alpha: float) -> void:
+	if not label.is_empty():
+		var label_size: int = maxi(8, roundi(icon_radius * 1.15))
+		ThemePalette.draw_text_centered(
+			canvas, center, label, label_size, Color(DIGIT_COLOR, alpha),
+			maxi(3, label_size / 4), Color(DIGIT_OUTLINE, alpha))
+	if not sub_label.is_empty():
+		var sub_size: int = maxi(8, roundi(icon_radius * 0.7))
+		ThemePalette.draw_text_centered(
+			canvas, center + Vector2(0.0, icon_radius * 1.25 + float(sub_size) * 0.5), sub_label, sub_size,
+			Color(DIGIT_COLOR, alpha), 3, Color(DIGIT_OUTLINE, alpha))
 
 
 ## Body radius for a density on a cell of `p_cell_size` pixels: density 1 is
@@ -381,11 +612,12 @@ static func shape_points(shape: StringName, shape_radius: float, center: Vector2
 	return points
 
 
-## Draws one particle on `canvas` (call it from that item's _draw).
+## Draws one particle on `canvas` (call it from that item's _draw): the
+## glass bead, or the high contrast drawing where LookLevel says so.
 ##   label      text in the middle (usually the density), "" for none
 ##   alpha      overall opacity
-##   trail_dir  travel direction, used for the Excited trail
-##   p_light    draw the halo and trail here (false: the caller's light layer does)
+##   trail_dir  travel direction: the Excited droplets (or ghost trail) sit behind it
+##   p_light    draw the halo here (false: the caller's light layer does)
 ##   sub_label  small text under the particle (state abbreviation)
 ##   p_density  > 0: a halo whose strength follows the density (glow_alpha());
 ##              0 (icons): only the Dense state glows, as at density 5
@@ -405,7 +637,6 @@ static func draw_icon(
 	var points: PackedVector2Array = shape_points(shape, icon_radius, center)
 	var closed: PackedVector2Array = points.duplicate()
 	closed.append(points[0])
-	var label_size: int = maxi(8, roundi(icon_radius * 1.15))
 
 	if p_wireframe:
 		canvas.draw_polyline(closed, fill, 1.5)
@@ -415,6 +646,17 @@ static func draw_icon(
 		ThemePalette.draw_text_centered(canvas, center, wire_text, maxi(8, roundi(icon_radius * 0.8)), Color(1.0, 1.0, 1.0, alpha))
 		return
 
+	var look: StringName = LookLevel.of_settings(ThemePalette.settings())
+	if LookLevel.bead_shown(look):
+		var quads: Quads = Quads.new()
+		bead_quads(quads, center, icon_radius, p_type, p_state, alpha, trail_dir, bead_detail(icon_radius), look, p_density)
+		if p_light:
+			draw_bead(canvas, quads, LAYER_LIGHT)
+		draw_bead(canvas, quads, LAYER_BEAD)
+		draw_labels(canvas, center, icon_radius, label, sub_label, alpha)
+		return
+
+	# The high contrast drawing: no glow, so nothing for a light layer.
 	var is_reduced: bool = ThemePalette.reduced_motion()
 	var is_high_contrast: bool = ThemePalette.high_contrast()
 	if dense_ring(p_state, is_reduced, is_high_contrast):
@@ -423,8 +665,6 @@ static func draw_icon(
 		var ring: PackedVector2Array = shape_points(shape, icon_radius * 1.32, center)
 		ring.append(ring[0])
 		canvas.draw_polyline(ring, fill, maxf(2.0, outline_width * 1.3), true)
-	if p_light:
-		draw_light(canvas, center, icon_radius, p_type, p_state, alpha, trail_dir, p_density)
 	if solid_trail(p_state, is_reduced, is_high_contrast) and trail_dir != Vector2.ZERO:
 		var back: Vector2 = -trail_dir.normalized()
 		for i: int in range(3, 0, -1):
@@ -460,18 +700,10 @@ static func draw_icon(
 		solus.a *= alpha
 		canvas.draw_circle(center, core, solus)
 
-	if not label.is_empty():
-		ThemePalette.draw_text_centered(
-			canvas, center, label, label_size, Color(1.0, 1.0, 1.0, alpha),
-			maxi(3, label_size / 4), Color(0.0, 0.0, 0.0, alpha))
-	if not sub_label.is_empty():
-		var sub_size: int = maxi(8, roundi(icon_radius * 0.7))
-		ThemePalette.draw_text_centered(
-			canvas, center + Vector2(0.0, icon_radius * 1.25 + float(sub_size) * 0.5), sub_label, sub_size,
-			Color(1.0, 1.0, 1.0, alpha), 3, Color(0.0, 0.0, 0.0, alpha))
+	draw_labels(canvas, center, icon_radius, label, sub_label, alpha)
 
 
-## The fill pattern of a shape (14.3). Amplitude circles are solid: nothing to add.
+## The fill pattern of a shape (14.3; the high contrast drawing). Amplitude circles are solid: nothing to add.
 static func _draw_pattern(canvas: CanvasItem, shape: StringName, center: Vector2, shape_radius: float, color: Color) -> void:
 	var line_width: float = maxf(1.0, shape_radius * 0.09)
 	match shape:

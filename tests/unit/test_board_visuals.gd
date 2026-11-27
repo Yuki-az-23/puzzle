@@ -1,5 +1,7 @@
 extends "res://tests/test_base.gd"
 ## Board visuals that are pure: particle glow and weight (Particle), the
+## glass bead (spec 15.33: bead_detail() sizes, bead_quads() per state and
+## look level, droplets, no core outside high contrast), the
 ## halo rules (no glow under reduced motion or in high contrast, the Dense
 ## ring instead), crystallize() with its reveal delay, the crystal effect
 ## timing and restyle (CrystalField), the fragment / crystal effects
@@ -34,6 +36,7 @@ const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const EntropyBackdrop := preload("res://src/ui/entropy_backdrop.gd")
 const FilmLayer := preload("res://src/ui/look/film_layer.gd")
 const LookLevel := preload("res://src/ui/look/look_level.gd")
+const BeadTextures := preload("res://src/ui/look/bead_textures.gd")
 
 const SETTINGS_PATH: String = "user://test_board_visuals_settings.cfg"
 
@@ -1012,16 +1015,84 @@ func test_glass_shape() -> void:
 		assert_true(rect.grow(0.01).has_point(point), "inside the inset")
 
 
-func test_every_particle_has_a_core() -> void:
+func test_only_the_high_contrast_drawing_has_a_core() -> void:
 	assert_near(Particle.core_radius(20.0), 4.4, "22 % of the shape radius", 0.01)
 	assert_eq(Particle.core_radius(2.0), 1.5)
+	assert_true(Particle.core_shown(20.0, false, false), "the high contrast drawing keeps its core")
+	assert_false(Particle.core_shown(20.0, false, true), "a bead has no core: the sheen is its light (spec 15.33)")
+	assert_false(Particle.core_shown(40.0, false, true), "none on a big bead either")
 
 
-func test_only_excited_has_a_trail() -> void:
-	assert_eq(Particle.trail_copies(GameTypes.ParticleState.EXCITED, false, false), 5)
-	assert_eq(Particle.trail_copies(GameTypes.ParticleState.DRIFTING, false, false), 0)
-	assert_eq(Particle.trail_copies(GameTypes.ParticleState.EXCITED, true, false), 0)
-	assert_eq(Particle.trail_copies(GameTypes.ParticleState.EXCITED, false, true), 0)
+func test_bead_detail_thresholds() -> void:
+	assert_eq(Particle.bead_detail(40.0), Particle.DETAIL_FULL)
+	assert_eq(Particle.bead_detail(12.0), Particle.DETAIL_FULL, "from 12 px: the big tiles, everything")
+	assert_eq(Particle.bead_detail(11.9), Particle.DETAIL_SMALL)
+	assert_eq(Particle.bead_detail(9.0), Particle.DETAIL_SMALL, "9 to 12 px: the small tiles, everything")
+	assert_eq(Particle.bead_detail(8.9), Particle.DETAIL_PLAIN)
+	assert_eq(Particle.bead_detail(6.0), Particle.DETAIL_PLAIN, "6 to 9 px: the sheen stays")
+	assert_eq(Particle.bead_detail(5.9), Particle.DETAIL_TINY, "under 6 px: body and a thin rim")
+	assert_eq(Particle.bead_detail(2.0), Particle.DETAIL_TINY)
+	assert_eq(Particle.SMALL_TILE_BELOW, BeadTextures.SMALL_BELOW, "the detail and the atlas agree on the small tiles")
+
+
+## Quads of one bead per layer: [light, bead].
+func _bead_counts(radius: float, state: int, look: StringName, dir: Vector2 = Vector2.RIGHT, density: int = 0, droplets: bool = true) -> Array[int]:
+	var quads: Particle.Quads = Particle.Quads.new()
+	Particle.bead_quads(quads, Vector2(50.0, 50.0), radius, GameTypes.ParticleType.BLUE, state, 1.0, dir, Particle.bead_detail(radius), look, density, droplets)
+	assert_eq(quads.points.size(), quads.count() * 4, "four points a quad")
+	assert_eq(quads.uvs.size(), quads.count() * 4, "four UVs a quad")
+	assert_eq(quads.colors.size(), quads.count() * 4, "one colour a quad, on each corner")
+	assert_eq(quads.layers.size(), quads.count(), "one layer id a quad")
+	for uv: Vector2 in quads.uvs:
+		assert_true(uv.x >= 0.0 and uv.x <= 1.0 and uv.y >= 0.0 and uv.y <= 1.0, "UVs inside the atlas")
+	return [quads.count_in(Particle.LAYER_LIGHT), quads.count_in(Particle.LAYER_BEAD)]
+
+
+func test_bead_quads_per_state() -> void:
+	var states: Dictionary[int, int] = {
+		GameTypes.ParticleState.DRIFTING: 2,    # BODY, SHEEN
+		GameTypes.ParticleState.EXCITED: 4,     # two droplets, BODY, SHEEN
+		GameTypes.ParticleState.DENSE: 3,       # RIM, BODY, SHEEN
+		GameTypes.ParticleState.REFINED: 3,     # BODY, SHEEN, FACETS
+		GameTypes.ParticleState.FRAGMENTED: 8,  # BODY and SHEEN in quarters
+	}
+	for look: StringName in [LookLevel.FULL, LookLevel.LIGHT, LookLevel.REDUCED]:
+		for state: int in states:
+			for radius: float in [20.0, 10.0]:
+				assert_eq(_bead_counts(radius, state, look)[1], states[state], "%s, state %d at %.0f px" % [look, state, radius])
+	for state: int in states:
+		assert_eq(_bead_counts(20.0, state, LookLevel.CONTRAST), [0, 0] as Array[int], "high contrast draws no bead (state %d)" % state)
+		assert_eq(_bead_counts(5.0, state, LookLevel.FULL)[1], 2, "under 6 px every state is a body and a thin rim (state %d)" % state)
+	assert_eq(_bead_counts(7.0, DRIFTING, LookLevel.FULL)[1], 2, "6 to 9 px keeps the sheen")
+
+
+func test_bead_halo_is_the_only_light() -> void:
+	assert_eq(_bead_counts(20.0, DRIFTING, LookLevel.FULL, Vector2.RIGHT, 0)[0], 0, "an icon has no halo")
+	assert_eq(_bead_counts(20.0, DRIFTING, LookLevel.FULL, Vector2.RIGHT, 1)[0], 0, "none at density 1")
+	assert_eq(_bead_counts(20.0, DRIFTING, LookLevel.FULL, Vector2.RIGHT, 6)[0], 1, "one halo")
+	assert_eq(_bead_counts(20.0, DENSE, LookLevel.LIGHT, Vector2.RIGHT, 0)[0], 1, "a Dense icon glows")
+	assert_eq(_bead_counts(20.0, GameTypes.ParticleState.EXCITED, LookLevel.FULL, Vector2.RIGHT, 9)[0], 1, "Excited: one halo, the droplets are not light")
+	assert_eq(_bead_counts(20.0, DENSE, LookLevel.REDUCED, Vector2.RIGHT, 9)[0], 0, "no glow under reduced motion")
+
+
+func test_only_excited_has_droplets() -> void:
+	var excited: int = GameTypes.ParticleState.EXCITED
+	assert_eq(Particle.DROPLETS, 2)
+	assert_eq(Particle.droplet_count(excited, Vector2.RIGHT, Particle.DETAIL_FULL), 2)
+	assert_eq(Particle.droplet_count(excited, Vector2.RIGHT, Particle.DETAIL_PLAIN), 2)
+	assert_eq(Particle.droplet_count(excited, Vector2.RIGHT, Particle.DETAIL_TINY), 0, "none under 6 px")
+	assert_eq(Particle.droplet_count(excited, Vector2.ZERO, Particle.DETAIL_FULL), 0, "none without a direction")
+	assert_eq(Particle.droplet_count(excited, Vector2.RIGHT, Particle.DETAIL_FULL, false), 0, "none when the caller says so (a stack: only its last bead)")
+	for state: int in [DRIFTING, DENSE, GameTypes.ParticleState.REFINED, GameTypes.ParticleState.FRAGMENTED]:
+		assert_eq(Particle.droplet_count(state, Vector2.RIGHT, Particle.DETAIL_FULL), 0, "state %d" % state)
+	assert_eq(_bead_counts(20.0, excited, LookLevel.FULL, Vector2.ZERO)[1], 2, "an Excited icon with no direction is a plain bead")
+	assert_eq(_bead_counts(20.0, excited, LookLevel.FULL, Vector2.RIGHT, 0, false)[1], 2)
+	# The droplets are behind the bead: drawn first, and on the side it came from.
+	var quads: Particle.Quads = Particle.Quads.new()
+	Particle.bead_quads(quads, Vector2(50.0, 50.0), 20.0, GameTypes.ParticleType.BLUE, excited, 1.0, Vector2.RIGHT, Particle.DETAIL_FULL, LookLevel.FULL)
+	for i: int in 8:
+		assert_true(quads.points[i].x < 50.0, "droplet corner %d is behind the centre" % i)
+	assert_true(quads.colors[0].a < quads.colors[4].a, "the far droplet is fainter")
 
 
 func test_excited_keeps_a_solid_trail_in_high_contrast() -> void:
@@ -1300,6 +1371,7 @@ func test_refused_strokes_stay_inside_small_cells() -> void:
 
 
 func test_core_is_not_drawn_over_a_label_or_a_small_pattern() -> void:
+	# The high contrast drawing (the only one with a core since spec 15.33).
 	assert_false(Particle.core_shown(20.0, true), "no core under a density number")
 	assert_false(Particle.core_shown(40.0, true), "none under a number on a big icon either")
 	assert_true(Particle.core_shown(20.0, false), "a big icon without a label has its core")
@@ -1307,8 +1379,13 @@ func test_core_is_not_drawn_over_a_label_or_a_small_pattern() -> void:
 	assert_false(Particle.core_shown(Particle.CORE_MIN_ICON - 0.1, false), "none just under the threshold")
 	assert_true(Particle.core_shown(Particle.CORE_MIN_ICON, false), "from the threshold up")
 	assert_true(Particle.core_radius(Particle.CORE_MIN_ICON) < Particle.CORE_MIN_ICON * 0.5, "the core leaves most of a small icon's pattern visible")
+	for radius: float in [2.5, 6.0, 20.0, 40.0]:
+		for has_label: bool in [false, true]:
+			assert_false(Particle.core_shown(radius, has_label, true), "never on a bead (%.1f px, label %s)" % [radius, has_label])
 
 
+## The core is drawn in high contrast only (spec 15.33); the rule is kept
+## for both contrast modes, as the tokens are.
 func test_core_rim_keeps_three_to_one_against_every_particle_fill() -> void:
 	var modes: Array = [&"off"]
 	modes.append_array(UiStyle.COLOR_BLIND_OVERRIDES.keys())

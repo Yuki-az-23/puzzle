@@ -12,6 +12,8 @@ const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const GlassPillBox := preload("res://src/ui/glass_pill_box.gd")
 const WaveIndicator := preload("res://src/ui/wave_indicator.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
+const Particle := preload("res://src/particles/particle.gd")
+const BeadTextures := preload("res://src/ui/look/bead_textures.gd")
 
 const STAGE_TOKENS: Array[StringName] = [&"board.bg", &"board.grid", &"surface.glass", &"glass.highlight",
 	&"light.solus", &"stage.fill", &"stage.chaos", &"stage.muted"]
@@ -682,3 +684,31 @@ func test_compact_sizes_keep_targets_and_text() -> void:
 	assert_eq(UiStyle.COMPACT_MIN_HEIGHT, 540.0, "and 540 px high")
 	for step: StringName in UiStyle.TYPE_SCALE:
 		assert_true(UiStyle.type_px_at(step, 0.8) >= UiStyle.MIN_TEXT_PX, "%s never goes below MIN_TEXT_PX" % step)
+
+
+# ----------------------------------------------------------------------------
+# The digit on a glass bead (spec 15.33)
+# ----------------------------------------------------------------------------
+
+## The guarantee: the digit is white with a dark outline, whatever is under it.
+func test_bead_digit_outline_against_the_digit() -> void:
+	var ratio: float = UiStyle.contrast_ratio(Particle.DIGIT_OUTLINE, Particle.DIGIT_COLOR)
+	assert_true(ratio >= 4.5, "digit outline against the digit: %.2f" % ratio)
+
+
+## And without the outline: white on the bead's body where the digit sits
+## (the middle of the BODY ramp, tinted as bead_quads() tints it) keeps 3:1
+## for every type and state tint in every vision mode.
+func test_bead_digit_against_the_body() -> void:
+	var tile: Image = BeadTextures.bake_tile(&"circle", BeadTextures.Part.BODY, false)
+	var middle: Color = tile.get_pixel(tile.get_width() / 2, tile.get_height() / 2)
+	assert_near(middle.a, 1.0, "the middle of the body is solid")
+	var modes: Array = [&"off"]
+	modes.append_array(UiStyle.COLOR_BLIND_OVERRIDES.keys())
+	for mode: StringName in modes:
+		for type: int in GameTypes.PARTICLE_TYPE_COUNT:
+			for state: int in [GameTypes.ParticleState.DRIFTING, GameTypes.ParticleState.DENSE]:
+				var tint: Color = Particle.body_tint(GameTypes.particle_color(type, mode), state)
+				var body: Color = Color(tint.r * middle.r, tint.g * middle.g, tint.b * middle.b)
+				var ratio: float = UiStyle.contrast_ratio(Particle.DIGIT_COLOR, body)
+				assert_true(ratio >= 3.0, "%s type %d state %d: the digit on the body is %.2f" % [str(mode), type, state, ratio])
