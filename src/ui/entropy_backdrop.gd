@@ -56,7 +56,10 @@ extends ColorRect
 ##     second at Full (`grain_steps()`) and stands still at Light and under
 ##     reduced motion, where it stays visible (owner answer 4). The step is
 ##     a whole number 0..GRAIN_CYCLE-1 that only moves the hash.
-##   - High contrast: the stage gives way to flat bg.base. `flat_level()`
+##   - High contrast: the stage gives way to a flat ground, bg.base (spec
+##     14.6's #1a1a1a screen) unless `flat_token` names another token (the
+##     title sets board.bg: its mock's high contrast is a pure black
+##     ground). `flat_level()`
 ##     (u_flat) rises over FALL_SECONDS (0.8 s) into high contrast and falls
 ##     over RISE_SECONDS (0.5 s) out of it: no frame changes it by more than
 ##     1 / LIGHT_EASE_MIN of its range per second.
@@ -148,6 +151,10 @@ var _pills: Array[Dictionary] = []
 var _flat: float = 0.0
 var _op_gate: float = 1.0
 var _reflect: float = 0.0
+## The UiStyle token of the ground (the node's colour and the shader's
+## base_color, which high contrast shows flat). Set it before the node
+## enters the tree, or call apply_theme() after.
+var flat_token: StringName = &"bg.base"
 var _levels_set: bool = false
 var _grain_time: float = 0.0
 var _grain_value: int = 0
@@ -452,8 +459,8 @@ func apply_theme() -> void:
 		return
 	var high_contrast: bool = ThemePalette.high_contrast()
 	var color_blind: bool = ThemePalette.color_blind_mode() != &"off"
-	color = ThemePalette.background()
-	_shader_material.set_shader_parameter(&"base_color", ThemePalette.background())
+	color = UiStyle.color(flat_token)
+	_shader_material.set_shader_parameter(&"base_color", color)
 	_shader_material.set_shader_parameter(&"order_tint", ThemePalette.order_color())
 	_shader_material.set_shader_parameter(&"chaos_tint", ThemePalette.chaos_color().lerp(UiStyle.color(&"status.warn"), 0.35))
 	_shader_material.set_shader_parameter(&"calm_tint", ThemePalette.good())

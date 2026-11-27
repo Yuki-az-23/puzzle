@@ -744,6 +744,16 @@ func _test_high_contrast() -> void:
 		"high contrast: the stage band shows the still picture")
 	_check(view.settled() and view.spawner().count() == 0, "high contrast: nothing moves")
 	_check_still(view, "high contrast")
+	# The mock's high contrast ground is pure black: the title's ground
+	# flattens to board.bg, not the menus' bg.base (#1a1a1a), and Main's
+	# cover fade takes the same colour.
+	var ground: ColorRect = screen.get_node_or_null("Ground") as ColorRect
+	var black: Color = Color(0.0, 0.0, 0.0, 1.0)
+	_check(ground != null and ground.color.is_equal_approx(black)
+		and (ground.material as ShaderMaterial).get_shader_parameter(&"base_color").is_equal_approx(black),
+		"high contrast: the title's ground is pure black (board.bg)")
+	_check((screen.call(&"ground_color") as Color).is_equal_approx(black),
+		"high contrast: the title gives Main's cover fade a black ground")
 	await _set_setting(&"high_contrast_mode", &"high_contrast_mode", false)
 	await _frames(2)
 

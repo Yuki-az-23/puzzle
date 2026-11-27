@@ -82,6 +82,7 @@ extends SceneTree
 ## --only text matched no shot). Progress and settings go to
 ## scratch files; the player's files are never written.
 
+const MainScript := preload("res://src/main/main.gd")
 const LayoutMeasurer := preload("res://screens/layout_measurer.gd")
 const GameSession := preload("res://src/systems/game_session.gd")
 const AttemptAnalysis := preload("res://src/systems/attempt_analysis.gd")
@@ -451,6 +452,9 @@ func _visit_all() -> void:
 		_settings.call(&"set_graphics", &"light", false)
 		_settings.call(&"set_reduced_motion", false)
 		await _navigate(&"title")
+		# Motion is on here, so Main's cover fade runs: wait it out, or the
+		# picture is the screen half way under the cover.
+		await create_timer(MainScript.FADE_SEC + 0.1).timeout
 		await _shoot("title_quiet", &"title")
 		_settings.call(&"set_reduced_motion", true)
 		_settings.call(&"set_graphics", graphics, false)

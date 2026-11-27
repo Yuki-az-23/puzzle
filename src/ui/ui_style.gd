@@ -332,8 +332,9 @@ const CONTRAST_PAIRS: Array = [
 	# The refused-move edge (look port T5) on the board and on a glass cell.
 	[&"board.refused", &"board.bg", 3.0], [&"board.refused", &"cell.glass", 3.0],
 	# The title (entry menu plan T3a): its text, the symbol's lights and the
-	# filled Play pill straight on its ground, which is bg.base in high
-	# contrast (the pairs against board.bg are above).
+	# filled Play pill straight on its ground, which is board.bg in both
+	# modes (the pairs against board.bg are above); held against bg.base
+	# too, as the other menu screens' ground.
 	[&"stage.ink", &"bg.base", 4.5], [&"stage.muted", &"bg.base", 4.5],
 	[&"light.solus", &"bg.base", 3.0], [&"stage.fill", &"bg.base", 3.0],
 ]

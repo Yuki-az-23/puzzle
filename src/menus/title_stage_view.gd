@@ -127,8 +127,10 @@ const STREAM_UNDER_MIN: float = 3.0
 const STREAM_DASH: float = 0.07
 const STREAM_GAP: float = 0.09
 ## The dots' alpha (light.solus: the mock's 0.8 of a line at 0.5) and the
-## dark under-line's (the mock's 0.7 at 0.5).
+## dark under-line's (the mock's 0.7 at 0.5). In high contrast the dots are
+## opaque (STREAM_ALPHA_HIGH_CONTRAST: the mock draws #fff at alpha 1).
 const STREAM_ALPHA: float = 0.4
+const STREAM_ALPHA_HIGH_CONTRAST: float = 1.0
 const STREAM_UNDER_ALPHA: float = 0.35
 ## Cells over which the stream fades out at each end.
 const STREAM_FADE_CELLS: float = 1.0
@@ -656,6 +658,7 @@ func _draw_stream() -> void:
 	var under: float = maxf(STREAM_UNDER_MIN, _look * STREAM_UNDER)
 	var fade: float = maxf(1.0, STREAM_FADE_CELLS * _cell)
 	var dots: Color = UiStyle.color(&"light.solus")
+	var dots_alpha: float = STREAM_ALPHA_HIGH_CONTRAST if ThemePalette.high_contrast() else STREAM_ALPHA
 	var ground: Color = Color.BLACK
 	var along: Vector2 = (to - from) / total
 	# The dark under-line, in pieces so it fades like the dots.
@@ -669,7 +672,7 @@ func _draw_stream() -> void:
 	while at < total:
 		var end: float = minf(at + dash, total)
 		var edge: float = clampf(minf(0.5 * (at + end), total - 0.5 * (at + end)) / fade, 0.0, 1.0)
-		draw_line(from + along * at, from + along * end, Color(dots, STREAM_ALPHA * edge), width)
+		draw_line(from + along * at, from + along * end, Color(dots, dots_alpha * edge), width)
 		at = end + gap
 
 

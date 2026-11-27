@@ -41,7 +41,8 @@ extends Control
 ##
 ## THE TREE (children of this screen, back to front):
 ##   Ground      an EntropyBackdrop (configure(null): the stage alone, no
-##               floor), the board's own ground;
+##               floor), the board's own ground, flat board.bg (#000) in
+##               high contrast (flat_token), as the mock's;
 ##   Stage       a TitleStageView (src/menus/title_stage_view.gd) on the
 ##               stage band (stage_band_rect()), shown while the arrangement
 ##               has a stage: the four upright pills with their names drawn
@@ -606,9 +607,18 @@ func _add_part(part: Control, key: StringName) -> void:
 	_flow_keys.append(key)
 
 
+## The screen's ground colour (board.bg), which Main's cover fade takes.
+func ground_color() -> Color:
+	return UiStyle.color(&"board.bg")
+
+
 func _build() -> void:
 	_ground = EntropyBackdrop.new()
 	_ground.name = "Ground"
+	# The mock's ground in both contrast modes (--stage: #030304, high
+	# contrast #000): board.bg, not the Synth Console screens' bg.base
+	# (#1a1a1a in high contrast, spec 14.6).
+	_ground.flat_token = &"board.bg"
 	add_child(_ground)
 	_ground.configure(null)
 	_ground.set_floor(EntropyBackdrop.NO_FLOOR, 48.0, 0.0)

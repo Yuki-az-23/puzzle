@@ -24,6 +24,11 @@ extends Control
 ## An unknown screen, or one whose scene is missing or broken, logs a warning
 ## and shows the title screen instead.
 ##
+## The cover fade (FADE_SEC, none under reduced motion) is the screen's
+## ground colour: the token `background` (bg.base), or what the screen's
+## optional ground_color() gives (the title: board.bg, pure black in high
+## contrast), so the cover never lays another ground over a screen.
+##
 ## The splash: the first screen is start_screen(). It is the creator splash
 ## when Main was launched as the game, that is when Main is the tree's
 ## current scene (the project's main scene, or a change_scene_to_file() to
@@ -476,7 +481,7 @@ func _play_fade() -> void:
 	if _fade_tween != null and _fade_tween.is_valid():
 		_fade_tween.kill()
 	_fade_tween = null
-	var base: Color = color(&"background")
+	var base: Color = _cover_color()
 	# The splash has its own ground (the loading screen's near black) and its
 	# own arrival, with Continue whole from the first frame: no cover over it.
 	if is_reduced_motion() or current_screen_id == SCREEN_SPLASH:
@@ -485,6 +490,15 @@ func _play_fade() -> void:
 	_fade.color = Color(base, 1.0)
 	_fade_tween = create_tween()
 	_fade_tween.tween_property(_fade, ^"color:a", 0.0, FADE_SEC)
+
+
+# The cover fade's colour: the current screen's ground (see the header).
+func _cover_color() -> Color:
+	if current_screen != null and current_screen.has_method(&"ground_color"):
+		var ground: Variant = current_screen.call(&"ground_color")
+		if ground is Color:
+			return ground
+	return color(&"background")
 
 
 func _on_navigate(screen: StringName, params: Dictionary) -> void:
@@ -496,7 +510,7 @@ func _on_setting_changed(key: StringName, _value: Variant) -> void:
 		_apply_theme()
 	if key == SettingsScript.SETTING_HIGH_CONTRAST or key == SettingsScript.SETTING_COLOR_BLIND_MODE:
 		_background.color = color(&"background")
-		_fade.color = Color(_background.color, _fade.color.a)
+		_fade.color = Color(_cover_color(), _fade.color.a)
 	elif key == SettingsScript.SETTING_REDUCED_MOTION and is_reduced_motion():
 		if _fade_tween != null and _fade_tween.is_valid():
 			_fade_tween.kill()
