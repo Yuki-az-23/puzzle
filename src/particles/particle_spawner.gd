@@ -36,6 +36,8 @@ extends Node2D
 ## dir, alpha} per operator cell that holds a bead in its glass. `sign_lit`
 ## (a Callable: cell -> 0..1) tells how lit that pill is, so the sign has
 ## the pill's own colour; without it the sign is drawn lit.
+## `signs_facing` false draws every sign (also one over a Tide's ghost) with
+## no facing, for pills that have none (the title's stage).
 ##
 ## THE OPERATORS' LIGHT (spec 15.33, particles plan T8b): four effect kinds,
 ## one per operator, started by the replay's driver (ReplayLooks.light_up())
@@ -249,6 +251,8 @@ var static_labels: bool = false
 ## SIGNS: how lit the pill of a cell is (func(cell: Vector2i) -> float, the
 ## `lit` of OperatorView.draw_marks()). Not set: lit.
 var sign_lit: Callable = Callable()
+## SIGNS: false draws the signs with no facing (upright pills, no arrow).
+var signs_facing: bool = true
 
 var _particles: Dictionary[int, Particle] = {}
 var _effects: Array[Dictionary] = []
@@ -538,7 +542,7 @@ func _draw_signs() -> void:
 			lit = float(sign_lit.call(cell))
 		OperatorView.draw_marks(
 			_signs_node, Rect2(Vector2(cell) * cell_size, Vector2(cell_size, cell_size)),
-			int(entry["op"]), entry.get("dir", Vector2i.ZERO), alpha, lit)
+			int(entry["op"]), entry.get("dir", Vector2i.ZERO) if signs_facing else Vector2i.ZERO, alpha, lit)
 
 
 ## Tells every particle how many are on the board, which lowers the number

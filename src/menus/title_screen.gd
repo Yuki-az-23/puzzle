@@ -33,9 +33,11 @@ extends Control
 ## THE TREE (children of this screen, back to front):
 ##   Ground      an EntropyBackdrop (configure(null): the stage alone, no
 ##               floor), the board's own ground;
-##   Stage       an empty Control at the stage band (stage_band_rect()), shown
-##               while the arrangement has a stage; the miniature level of
-##               TitleStage is drawn in it (task T3c);
+##   Stage       a TitleStageView (src/menus/title_stage_view.gd) on the
+##               stage band (stage_band_rect()), shown while the arrangement
+##               has a stage: the four upright pills with their names drawn
+##               under them, the stream, and the two pulses of TitleStage
+##               (living) or its still picture; stage_view() returns it;
 ##   FilmLayer   the vignette and the fixed grain;
 ##   Scroll      a vertical ScrollContainer (a safety net; it follows the
 ##               focus) holding Frame (a MarginContainer) and Column: Symbol
@@ -146,6 +148,7 @@ const EntropyBackdrop := preload("res://src/ui/entropy_backdrop.gd")
 const FilmLayer := preload("res://src/ui/look/film_layer.gd")
 const BrandSymbol := preload("res://src/ui/brand_symbol.gd")
 const OperatorView := preload("res://src/operators/operator_view.gd")
+const TitleStageView := preload("res://src/menus/title_stage_view.gd")
 const BalancedText := preload("res://src/ui/balanced_text.gd")
 
 const GAME_NAME: String = Names.GAME_TITLE
@@ -184,7 +187,7 @@ static var stage_visit_override: int = -1
 static var _visit_count: int = 0
 
 var _ground: EntropyBackdrop = null
-var _stage: Control = null
+var _stage: TitleStageView = null
 var _film: FilmLayer = null
 var _scroll: ScrollContainer = null
 var _frame: MarginContainer = null
@@ -409,6 +412,11 @@ func stage_band() -> Dictionary:
 	return _band.duplicate() if stage_shown() else {}
 
 
+## The stage band's view (TitleStageView; hidden for QUIET).
+func stage_view() -> TitleStageView:
+	return _stage
+
+
 ## True while the QUIET pills light one after another.
 func pills_turning() -> bool:
 	if fit_arrangement != TitleLayout.QUIET or _pill_views.is_empty() or not _pill_views[0].is_visible_in_tree():
@@ -547,13 +555,12 @@ func _build() -> void:
 	_ground.configure(null)
 	_ground.set_floor(EntropyBackdrop.NO_FLOOR, 48.0, 0.0)
 
-	_stage = Control.new()
-	_stage.name = "Stage"
-	_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_stage.focus_mode = Control.FOCUS_NONE
-	# The miniature level reads left to right in every language.
-	_stage.layout_direction = Control.LAYOUT_DIRECTION_LTR
+	# The miniature level reads left to right in every language (the view
+	# pins itself so); a play data card holds it (no new cycle starts).
+	_stage = TitleStageView.new()
 	_stage.visible = false
+	_stage.hold_check = func() -> bool: return consent_dialog() != null
+	_stage.start(stage_visit, _current_stage_kind())
 	add_child(_stage)
 
 	_film = FilmLayer.new()
@@ -748,6 +755,8 @@ func _fit() -> void:
 		var rect: Rect2 = _band[&"rect"]
 		_stage.position = rect.position
 		_stage.size = rect.size
+		_stage.set_kind(_current_stage_kind())
+		_stage.set_band(_band)
 	else:
 		_band = {}
 	if upright:

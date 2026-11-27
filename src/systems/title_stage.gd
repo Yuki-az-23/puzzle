@@ -22,8 +22,8 @@ extends RefCounted
 ## played by the real GameSession (level_dict(), play()), whose four operators
 ## face THAT take's direction of travel; the view draws the shared pills
 ## upright, with no facing arrow, so both takes are true at once. A pill
-## lights whenever either take's operator acts there (the view builds one
-## ReplayLightPlan per take). An operator sends everything out along its own
+## lights whenever either take's operator acts there (the view lights it
+## from the merged log, THE MERGED LOG below). An operator sends everything out along its own
 ## facing, so two opposite pulses can never be one session: that is why a
 ## cycle is two.
 ##
@@ -158,6 +158,8 @@ const MAX_BEADS: int = 12
 const CROSS_X: float = 5.5
 ## Meeting pairs per cycle (the particle layer's cap at Full).
 const MEETINGS_MAX: int = 6
+## How far into the step after still_step() the still picture is.
+const STILL_PART: float = 0.5
 ## Draws of a pairing before still_cycle() plays instead.
 const PAIR_TRIES: int = 32
 ## Added to the left take's particle ids in the merged log.
@@ -692,6 +694,63 @@ static func merged_meetings(made: Cycle) -> Array[Dictionary]:
 		var step: int = clampi(ceili(t / STEP_SECONDS - 0.0001) - 1, 0, last)
 		out.append({"step": step, "a": int(meeting["a"]), "b": int(meeting["b"]) + LEFT_ID_OFFSET})
 	return out
+
+
+## The beads on the stage at the end of step `last` of a merged log:
+## [{id, pos: Vector2i, at: Vector2 (cell units, the centre of pos moved
+## `part` of the way along its move in step last + 1), type, density,
+## state, dir: Vector2i}], in the order they appeared. Spawns and operate
+## outputs add, moves move, collects, losses and an operate's removed take
+## away.
+static func beads_after(log: TurnResult, last: int, part: float = 0.0) -> Array[Dictionary]:
+	var live: Dictionary[int, Dictionary] = {}
+	if log == null:
+		return []
+	for k: int in mini(last + 1, log.steps.size()):
+		for event: Dictionary in log.steps[k]:
+			var kind: StringName = event["t"]
+			match kind:
+				&"spawn":
+					live[int(event["id"])] = {"id": int(event["id"]), "pos": event["pos"] as Vector2i,
+						"type": int(event["type"]), "density": int(event["density"]),
+						"state": int(event["state"]), "dir": event["dir"] as Vector2i}
+				&"move":
+					var id: int = event["id"]
+					if live.has(id):
+						live[id]["pos"] = event["to"] as Vector2i
+				&"collect", &"lost":
+					live.erase(int(event["id"]))
+				&"operate":
+					for removed: Variant in event["removed"]:
+						live.erase(int(removed))
+					for output: Dictionary in event["outputs"]:
+						live[int(output["id"])] = {"id": int(output["id"]), "pos": output["pos"] as Vector2i,
+							"type": int(output["type"]), "density": int(output["density"]),
+							"state": int(output["state"]), "dir": output["dir"] as Vector2i}
+	var next: Dictionary[int, Vector2i] = {}
+	if last + 1 < log.steps.size():
+		for event: Dictionary in log.steps[last + 1]:
+			if StringName(event["t"]) == &"move":
+				next[int(event["id"])] = event["to"] as Vector2i
+	var out: Array[Dictionary] = []
+	for id: int in live:
+		var bead: Dictionary = live[id]
+		var from: Vector2 = Vector2(bead["pos"] as Vector2i) + Vector2(0.5, 0.5)
+		var to: Vector2 = Vector2(next[id]) + Vector2(0.5, 0.5) if next.has(id) else from
+		bead["at"] = from.lerp(to, clampf(part, 0.0, 1.0))
+		out.append(bead)
+	return out
+
+
+## The step the still picture shows: the one before the first meeting of
+## `made`, or the middle of its log. The picture is STILL_PART of the way
+## into the next step (beads_after(log, still_step(made), STILL_PART)): the
+## two pulses about to cross between two pills, none in a pill's glass.
+static func still_step(made: Cycle) -> int:
+	var meetings: Array[Dictionary] = merged_meetings(made)
+	if not meetings.is_empty():
+		return maxi(0, int(meetings[0]["step"]) - 1)
+	return maxi(0, merged(made).steps.size() / 2)
 
 
 # A copy of `event` with every particle id moved up by `offset`.

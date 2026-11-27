@@ -143,6 +143,10 @@ const REMAINS_REACH: float = 0.45
 ## MEETINGS: false finds none (for the tests that prove nothing but the
 ## picture depends on them).
 static var meetings_enabled: bool = true
+## False: start_step() finds no meetings for THIS replay; its driver hands
+## its own pairs to the spawner (the title's stage, whose meetings are
+## TitleStage.merged_meetings()). The static flag above still wins.
+var find_meetings: bool = true
 
 var _plan: OperatorEffectPlan = null
 var _spawner: ParticleSpawner = null
@@ -171,7 +175,7 @@ func begin(plan: OperatorEffectPlan, spawner: ParticleSpawner, land_fraction: fl
 ## position is where they are, move_to where they land). Finds the step's
 ## meetings (MEETINGS in the header), once per step, never per frame.
 func start_step(_step: int) -> void:
-	if not meetings_enabled or _spawner == null or not is_instance_valid(_spawner):
+	if not meetings_enabled or not find_meetings or _spawner == null or not is_instance_valid(_spawner):
 		return
 	if ParticleMeetings.cap_for(LookLevel.of_settings(ThemePalette.settings())) <= 0:
 		return

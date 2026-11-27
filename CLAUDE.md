@@ -147,6 +147,17 @@ $GODOT --headless --path . --script res://tests/ui/test_rotation_smoke.gd
 # of real time on the splash, so it takes about 20 s
 $GODOT --headless --path . --script res://tests/ui/test_splash_smoke.gd
 
+# Title stage (entry menu T4b, src/menus/title_stage_view.gd) driven with
+# step(): the lead of dark, both pulses of a cycle as one replay (at most 12
+# beads, on the baseline, in the band), pills upright that light only when
+# their operator acts, signs with no facing, each meeting once, the next
+# cycle after the gap; no GameEvents signal and no telemetry request; a play
+# data card holds it; Light = QUIET; a live change to reduced motion fades
+# (no light cut, column and focus still) into the still picture, also in
+# high contrast; drawn labels at 1280x720, 960x540 and 390x664; Hebrew
+# mirrors the band only; a source scan of the view
+$GODOT --headless --path . --script res://tests/ui/test_title_stage_smoke.gd
+
 # Screenshots + layout measurer (style spec 5.4): creator splash, title, the title
 # with the play data question (title_consent) and its age and terms cards
 # (title_age, title_terms; their text may scroll inside the card), level select, every
@@ -159,7 +170,8 @@ $GODOT --headless --path . --script res://tests/ui/test_splash_smoke.gd
 # no shot). Run it at both sizes: the default 1280x720 and --size 960x540
 # (compact layout). Headless it only measures; with a display it also saves
 # PNGs (default user://shots/). Options after --: --out DIR, --size WxH,
-# --only a,b (shot names: splash, title_consent, title_age, title_terms, result_win3, mistakes, settings_sound, step_2, board_cue, board_tutorial_pill, ...),
+# --only a,b (shot names: splash, title_still, title_living (the living stage
+# frozen with TitleStageView.freeze_at()), title_consent, title_age, title_terms, result_win3, mistakes, settings_sound, step_2, board_cue, board_tutorial_pill, ...),
 # --scales a,b, --level N, --tutorial N, --lang CODE (spec 15.22: the game in
 # that language; PNG names then start with CODE_), --touch (spec 15.23: key
 # hints hidden as on a touch phone; no Controls tab shot; PNG names start

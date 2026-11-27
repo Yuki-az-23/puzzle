@@ -10,7 +10,9 @@ extends SceneTree
 ## contrast (reduced motion on, so every picture is still):
 ##   the creator splash, title (its still stage picture; title_still the
 ##   same, named), the title at Light graphics with motion on (title_quiet:
-##   no stage, the Quiet layout), the title with the play data question
+##   no stage, the Quiet layout), the living stage frozen just before its
+##   pulses cross (title_living: Full graphics, motion on,
+##   TitleStageView.freeze_at(STAGE_FREEZE_AT)), the title with the play data question
 ##   (title_consent, spec 15.21; its age card title_age and terms card
 ##   title_terms, spec 15.28), level select, settings (each of its six
 ##   tabs), a board level (planning, --level, default 25), a board with
@@ -82,6 +84,10 @@ const GameSession := preload("res://src/systems/game_session.gd")
 const AttemptAnalysis := preload("res://src/systems/attempt_analysis.gd")
 const GameTypes := preload("res://src/systems/game_types.gd")
 const KeyHints := preload("res://src/ui/key_hints.gd")
+const TitleStage := preload("res://src/systems/title_stage.gd")
+## Where title_living freezes the stage: the lead of dark, then five steps
+## (the pulses in the glass, about to cross).
+const STAGE_FREEZE_AT: float = TitleStage.LEAD_SECONDS + 5.0 * TitleStage.STEP_SECONDS
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const TitleScreen := preload("res://src/menus/title_screen.gd")
 
@@ -343,7 +349,7 @@ func _run() -> void:
 		if not _only_matched.has(part):
 			unmatched.append(part)
 	if not unmatched.is_empty():
-		print("FAIL  --only %s matched no shot (names: splash, title, title_quiet, title_still, title_consent, title_age, title_terms, level_select, settings_<tab>, game_level_NN, board_waiting, board_cue, board_tutorial_pill, result_<fail|win|win3>_<summary|mistakes>, tutorial_level_NN_step_N)" % ",".join(unmatched))
+		print("FAIL  --only %s matched no shot (names: splash, title, title_quiet, title_still, title_living, title_consent, title_age, title_terms, level_select, settings_<tab>, game_level_NN, board_waiting, board_cue, board_tutorial_pill, result_<fail|win|win3>_<summary|mistakes>, tutorial_level_NN_step_N)" % ",".join(unmatched))
 		quit(253)
 		return
 	quit(mini(_short, 250))
@@ -408,12 +414,24 @@ func _screen() -> Control:
 	return node as Control if node is Control else null
 
 
+# The title's stage (TitleStageView.freeze_at()) stopped at `seconds` after
+# a fresh start, so its picture is the same on every run.
+func _freeze_stage(seconds: float) -> void:
+	var screen: Control = _screen()
+	if screen == null or not screen.has_method(&"stage_view"):
+		return
+	var view: Control = screen.call(&"stage_view") as Control
+	if view != null and view.has_method(&"freeze_at"):
+		view.call(&"freeze_at", seconds)
+
+
 func _visit_all() -> void:
 	if _wanted("splash"):
 		await _navigate(&"splash")
 		await _shoot("splash", &"splash")
 	if _wanted("title"):
 		await _navigate(&"title")
+		_freeze_stage(0.0)
 		await _shoot("title", &"title")
 	# The title without a stage (Light graphics, motion on: the Quiet layout,
 	# its pills lighting in turn) and with its one still picture (reduced
@@ -431,7 +449,21 @@ func _visit_all() -> void:
 	if _wanted("title_still"):
 		_settings.call(&"set_reduced_motion", true)
 		await _navigate(&"title")
+		_freeze_stage(0.0)
 		await _shoot("title_still", &"title")
+	# The living stage (Full graphics, motion on) frozen at STAGE_FREEZE_AT:
+	# both pulses in the glass, just before they cross.
+	if _wanted("title_living"):
+		var graphics_now: StringName = _settings.get(&"graphics")
+		_settings.call(&"set_graphics", &"full", false)
+		_settings.call(&"set_reduced_motion", false)
+		await _navigate(&"title")
+		_freeze_stage(STAGE_FREEZE_AT)
+		await _frames(1)
+		await _shoot("title_living", &"title")
+		_settings.call(&"set_reduced_motion", true)
+		_settings.call(&"set_graphics", graphics_now, false)
+		await _frames(2)
 	if _wanted("title_consent"):
 		await _navigate(&"title")
 		var title_screen: Control = _screen()

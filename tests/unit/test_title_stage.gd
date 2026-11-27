@@ -403,6 +403,57 @@ func test_merged_meetings_fall_in_the_step_where_the_beads_pass() -> void:
 				assert_eq(int(list[i]["a"]), int(made.meetings[i]["a"]))
 
 
+func test_beads_after_follows_the_merged_log() -> void:
+	var made: TitleStage.Cycle = TitleStage.still_cycle()
+	var log: TurnResult = TitleStage.merged(made)
+	# After the spawns: the right take's beads on column 0, the left's on 9.
+	var first: Array[Dictionary] = TitleStage.beads_after(log, 0)
+	var on_zero: int = 0
+	var on_nine: int = 0
+	for bead: Dictionary in first:
+		var pos: Vector2i = bead["pos"]
+		if pos.x == 0:
+			on_zero += 1
+		elif pos.x == TitleStage.COLUMNS - 1:
+			on_nine += 1
+		assert_eq(pos.y, TitleStage.ROW)
+		assert_eq(bead["at"], Vector2(pos) + Vector2(0.5, 0.5), "part 0: at is the cell centre")
+		assert_true(bead.has("type") and bead.has("density") and bead.has("state") and bead.has("dir") and bead.has("id"))
+	assert_eq(on_zero, TitleStage.STILL_RIGHT[1], "the right take's spawns rest on column 0")
+	var left_spawns: int = TitleStage.STILL_LEFT[1] if TitleStage.step_of(made.left_start) == 0 else 0
+	assert_eq(on_nine, left_spawns, "the left take's spawns rest on column 9 once it has started")
+	# After the last step nothing is left on the stage.
+	assert_true(TitleStage.beads_after(log, log.steps.size() - 1).is_empty(), "every bead was collected or lost")
+	# At every step at most MAX_BEADS, and an operate's outputs replace its removed.
+	for k: int in log.steps.size():
+		var beads: Array[Dictionary] = TitleStage.beads_after(log, k)
+		assert_true(beads.size() <= TitleStage.MAX_BEADS, "step %d: %d beads" % [k, beads.size()])
+
+
+func test_the_still_step_is_the_step_before_the_first_meeting() -> void:
+	var made: TitleStage.Cycle = TitleStage.still_cycle()
+	var meetings: Array[Dictionary] = TitleStage.merged_meetings(made)
+	assert_false(meetings.is_empty(), "the still cycle has a meeting")
+	var step: int = TitleStage.still_step(made)
+	assert_eq(step, maxi(0, int(meetings[0]["step"]) - 1))
+	var beads: Array[Dictionary] = TitleStage.beads_after(TitleStage.merged(made), step)
+	assert_true(beads.size() >= 2 and beads.size() <= TitleStage.MAX_BEADS, "%d beads in the still picture" % beads.size())
+	var right: bool = false
+	var left: bool = false
+	for bead: Dictionary in beads:
+		if int(bead["id"]) >= TitleStage.LEFT_ID_OFFSET:
+			left = true
+		else:
+			right = true
+	assert_true(right and left, "both takes are in the still picture")
+	# Half way into the meeting step: no bead in a pill's glass.
+	for bead: Dictionary in TitleStage.beads_after(TitleStage.merged(made), step, TitleStage.STILL_PART):
+		var at: Vector2 = bead["at"]
+		assert_eq(at.y, float(TitleStage.ROW) + 0.5)
+		for column: int in TitleStage.PILL_COLUMNS:
+			assert_true(absf(at.x - (float(column) + 0.5)) >= 0.45, "bead at %s is clear of the pill on column %d" % [str(at), column])
+
+
 # ----------------------------------------------------------------------------
 # Purity
 # ----------------------------------------------------------------------------

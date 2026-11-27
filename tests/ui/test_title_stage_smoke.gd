@@ -1,0 +1,619 @@
+extends SceneTree
+## Headless smoke test of the title's stage band (entry menu plan T4b,
+## src/menus/title_stage_view.gd, the owner's answers of 2026-11-27).
+##
+##   godot --headless --path . --script res://tests/ui/test_title_stage_smoke.gd
+##
+## It runs res://src/main/main.tscn with the real autoloads, opens the title
+## at 1280x720 (SIDE) and drives the stage by hand (self_clocked off,
+## step(delta) at 60 frames a second, no real waits):
+##   - nothing shows in the lead of dark; then both takes of a cycle play
+##     as one replay, at most TitleStage.MAX_BEADS beads at any moment, every
+##     bead on the baseline, inside the band;
+##   - the pills stand upright (no facing), on the baseline, and light only
+##     once an operator of the replay has acted (never before the first
+##     real operate step), every pill of the cycle at some point; the signs
+##     drawn over beads in the glass have no facing;
+##   - the stream lies on the baseline, its ends on columns 0 and 9;
+##   - the labels are drawn (no Label node in the stage), at least 12 px,
+##     under the pills, inside the band, apart from each other; also at
+##     960x540 and upright at 390x664 (TOP);
+##   - each meeting pair of the cycle is handed to the particle layer at
+##     most once, and at least one is shown;
+##   - a second cycle follows after the gap;
+##   - no GameEvents signal is emitted and nothing reaches a recording
+##     telemetry platform while the stage plays (web behaviour forced);
+##   - with a play data card open the stage holds: the cycle that plays
+##     ends and no new one starts; after the answer it plays again;
+##   - Light graphics: the QUIET arrangement, the stage hidden;
+##   - a live change to reduced motion: the particle layer fades (never a
+##     jump), the pills' lights fall on their own, the still picture fades
+##     in, then nothing moves and the view stops processing; the column and
+##     the focus do not move; the still picture has at most MAX_BEADS beads
+##     on the baseline; high contrast shows the still picture too;
+##   - Hebrew: the band moves to the other side of the column, everything
+##     inside it is placed as in English;
+##   - a source scan: the view names no SaveManager, PlayTelemetry,
+##     ActionLog, Haptics, AudioManager or GameEvents.
+## Any engine or script error logged on the way fails the run.
+##
+## SaveManager and SettingsManager are pointed at scratch files; everything
+## is put back at the end. Exit code = number of failed checks (99 = hung).
+
+const UiStyle := preload("res://src/ui/ui_style.gd")
+const I18n := preload("res://src/systems/i18n.gd")
+const TitleStage := preload("res://src/systems/title_stage.gd")
+const TitleStageView := preload("res://src/menus/title_stage_view.gd")
+const LookLevel := preload("res://src/ui/look/look_level.gd")
+const StageLight := preload("res://src/ui/stage_light.gd")
+const GameTypes := preload("res://src/systems/game_types.gd")
+const TurnResult := preload("res://src/systems/turn_result.gd")
+const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
+const OperatorView := preload("res://src/operators/operator_view.gd")
+const Particle := preload("res://src/particles/particle.gd")
+
+const MAIN_SCENE: String = "res://src/main/main.tscn"
+const SCRATCH_SAVE: String = "user://test_title_stage_smoke_save.cfg"
+const SCRATCH_SETTINGS: String = "user://test_title_stage_smoke_settings.cfg"
+const WATCHDOG_SEC: float = 240.0
+const FRAME: float = 1.0 / 60.0
+const VIEW_SCRIPT: String = "res://src/menus/title_stage_view.gd"
+const BANNED: Array[String] = ["SaveManager", "PlayTelemetry", "ActionLog", "Haptics", "AudioManager", "GameEvents", "emit_signal"]
+
+
+class ErrorCatcher:
+	extends Logger
+	var messages: PackedStringArray = PackedStringArray()
+
+	func _log_error(function: String, file: String, line: int, code: String, rationale: String, _editor_notify: bool, error_type: int, _script_backtraces: Array[ScriptBacktrace]) -> void:
+		if error_type == ERROR_TYPE_WARNING:
+			return
+		var text: String = rationale if not rationale.is_empty() else code
+		messages.append("%s (%s:%d in %s)" % [text, file, line, function])
+
+	func _log_message(_message: String, _error: bool) -> void:
+		pass
+
+
+class TelemetryRecorder:
+	extends PlayTelemetry.Platform
+	var requests: Array[Array] = []
+
+	func send(id: int, method: String, path: String, body: String) -> bool:
+		requests.append([id, method, path, body])
+		return true
+
+	func read_signup_token() -> String:
+		return ""
+
+
+var _failures: int = 0
+var _checks: int = 0
+var _catcher: ErrorCatcher = null
+var _events: Node = null
+var _settings: Node = null
+var _save: Node = null
+var _main: Control = null
+var _signals_seen: Dictionary[String, int] = {}
+var _counting: bool = false
+# English placements of the band's inside, for the Hebrew pass.
+var _english_inside: Dictionary = {}
+
+
+func _initialize() -> void:
+	process_frame.connect(_run, CONNECT_ONE_SHOT)
+	create_timer(WATCHDOG_SEC).timeout.connect(_on_watchdog)
+
+
+func _on_watchdog() -> void:
+	print("  FAIL  the run did not finish within %d seconds" % int(WATCHDOG_SEC))
+	quit(99)
+
+
+func _check(condition: bool, what: String) -> void:
+	_checks += 1
+	if condition:
+		print("  ok    %s" % what)
+	else:
+		_failures += 1
+		print("  FAIL  %s" % what)
+
+
+func _frames(count: int = 2) -> void:
+	for i: int in count:
+		await process_frame
+
+
+func _section(title: String) -> void:
+	print("")
+	print("--- %s ---" % title)
+
+
+func _screen() -> Control:
+	var node: Variant = _main.get(&"current_screen")
+	return node as Control if node is Control else null
+
+
+func _navigate(screen: StringName, params: Dictionary = {}) -> void:
+	_events.emit_signal(&"navigate", screen, params)
+	await _frames(4)
+
+
+func _set_setting(property: StringName, key: StringName, value: Variant) -> void:
+	_settings.set(property, value)
+	_settings.emit_signal(&"setting_changed", key, value)
+	await _frames(2)
+
+
+func _view() -> TitleStageView:
+	var screen: Control = _screen()
+	if screen == null or not screen.has_method(&"stage_view"):
+		return null
+	return screen.call(&"stage_view") as TitleStageView
+
+
+# The view is driven by hand from here on.
+func _take_over(view: TitleStageView) -> void:
+	view.self_clocked = false
+	view.set_process(false)
+
+
+func _on_any_signal(signal_name: String) -> void:
+	if _counting:
+		_signals_seen[signal_name] = _signals_seen.get(signal_name, 0) + 1
+
+
+func _run() -> void:
+	print("")
+	print("=== title stage smoke test ===")
+	_catcher = ErrorCatcher.new()
+	OS.add_logger(_catcher)
+	_events = root.get_node_or_null("GameEvents")
+	_settings = root.get_node_or_null("SettingsManager")
+	_save = root.get_node_or_null("SaveManager")
+	if _events == null or _settings == null or _save == null:
+		print("  FAIL  the autoloads are missing")
+		quit(1)
+		return
+
+	var real_save_path: String = _save.get(&"save_path")
+	var real_settings_path: String = _settings.get(&"settings_path")
+	var real_settings: Dictionary = {}
+	for property: StringName in [&"high_contrast_mode", &"font_scale", &"reduced_motion", &"color_blind_mode", &"graphics"]:
+		real_settings[property] = _settings.get(property)
+	for path: String in [SCRATCH_SAVE, SCRATCH_SETTINGS]:
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(path)
+	_save.set(&"save_path", SCRATCH_SAVE)
+	_save.call(&"load_from_disk")
+	_settings.set(&"settings_path", SCRATCH_SETTINGS)
+	_settings.call(&"load_from_disk")
+	_settings.set(&"high_contrast_mode", false)
+	_settings.set(&"font_scale", 1.0)
+	_settings.set(&"reduced_motion", false)
+	_settings.set(&"color_blind_mode", &"off")
+	_settings.set(&"graphics", &"full")
+	# The play data question was answered (it would hold the stage).
+	_settings.set(&"play_data_asked", true)
+
+	for entry: Dictionary in _events.get_signal_list():
+		var signal_name: String = entry["name"]
+		var argc: int = (entry["args"] as Array).size()
+		var counter: Callable = _on_any_signal.bind(signal_name)
+		_events.connect(signal_name, counter.unbind(argc) if argc > 0 else counter)
+
+	_main = (load(MAIN_SCENE) as PackedScene).instantiate() as Control
+	root.add_child(_main)
+	await _frames(4)
+
+	root.size = Vector2i(1280, 720)
+	await _frames(3)
+	await _navigate(&"title")
+
+	await _test_living()
+	await _test_hold()
+	await _test_light()
+	await _test_live_change()
+	await _test_high_contrast()
+	await _test_labels_at(Vector2i(960, 540), "960x540")
+	await _test_labels_at(Vector2i(390, 664), "390x664 upright")
+	root.size = Vector2i(1280, 720)
+	await _frames(4)
+	await _test_hebrew()
+	_test_source_scan()
+
+	_section("teardown")
+	_main.queue_free()
+	await _frames(2)
+	for property: StringName in real_settings:
+		_settings.set(property, real_settings[property])
+	_save.call(&"flush")
+	_save.set(&"save_path", real_save_path)
+	_save.call(&"load_from_disk")
+	_settings.call(&"flush")
+	_settings.set(&"settings_path", real_settings_path)
+	_settings.call(&"load_from_disk")
+	for path: String in [SCRATCH_SAVE, SCRATCH_SETTINGS]:
+		if FileAccess.file_exists(path):
+			DirAccess.remove_absolute(path)
+	_check(_catcher.messages.is_empty(), "no engine or script errors were logged (%d)" % _catcher.messages.size())
+	for message: String in _catcher.messages:
+		print("        error: %s" % message)
+	print("")
+	print("=== %d checks, %d failed ===" % [_checks, _failures])
+	quit(mini(_failures, 98))
+
+
+# ----------------------------------------------------------------------------
+# Living
+# ----------------------------------------------------------------------------
+
+func _test_living() -> void:
+	_section("living stage at 1280x720")
+	var screen: Control = _screen()
+	var view: TitleStageView = _view()
+	if view == null:
+		_check(false, "the title has a TitleStageView")
+		return
+	_check(view.name == "Stage" and view.is_visible_in_tree(), "the stage band shows the TitleStageView \"Stage\"")
+	_check(screen.get(&"fit_arrangement") == &"side", "sideways: the SIDE arrangement (%s)" % str(screen.get(&"fit_arrangement")))
+	_check(view.kind() == LookLevel.TITLE_LIVING and screen.call(&"stage_running"), "Full graphics: the living stage plays")
+	_check(view.is_processing(), "the living stage processes itself")
+	_check(view.layout_direction == Control.LAYOUT_DIRECTION_LTR, "the stage is pinned left to right")
+	_check(view.find_children("*", "Label", true, false).is_empty(), "no Label node in the stage: the labels are drawn")
+	_take_over(view)
+	_check_static_layout(view, "1280x720")
+
+	var telemetry: PlayTelemetry = _main.get_node_or_null("PlayTelemetry") as PlayTelemetry
+	var recorder: TelemetryRecorder = TelemetryRecorder.new()
+	PlayTelemetry.web_override = 1
+	if telemetry != null:
+		telemetry.use_platform(recorder)
+	_signals_seen = {}
+	_counting = true
+
+	# A fresh model so the lead of dark is seen from its start.
+	view.start(0, LookLevel.TITLE_LIVING)
+	var made: TitleStage.Cycle = view.model().cycle()
+	var merged: TurnResult = TitleStage.merged(made)
+	var first_act: int = _first_act_step(merged)
+	var acting: Dictionary[int, bool] = _acting_columns(merged)
+	var lead_frames: int = int(floor(TitleStage.LEAD_SECONDS / FRAME)) - 1
+	var dark: bool = true
+	for i: int in lead_frames:
+		view.step(FRAME)
+		if view.spawner().count() > 0 or view.played_index() >= 0:
+			dark = false
+	_check(dark, "nothing plays in the lead of dark (%.1f s)" % TitleStage.LEAD_SECONDS)
+
+	var most: int = 0
+	var off_line: Array[String] = []
+	var outside: Array[String] = []
+	var early_light: Array[String] = []
+	var faced_signs: int = 0
+	var lit_ever: Dictionary[int, bool] = {}
+	# Columns 0 and 9 sit on the band's edges (TitleLayout.STAGE_SPAN_CELLS):
+	# a bead resting there may reach half a cell past them, never into the
+	# title's column.
+	var band: Rect2 = Rect2(Vector2.ZERO, view.size).grow_individual(0.5 * view.cell(), 0.5, 0.5 * view.cell(), 0.5)
+	var column_node: Control = screen.find_child("Column", true, false) as Control
+	var column_rect: Rect2 = column_node.get_global_rect() if column_node != null else Rect2()
+	var into_column: int = 0
+	var frames: int = int(ceil((made.duration + 0.5) / FRAME)) + 4
+	for i: int in frames:
+		view.step(FRAME)
+		if view.played_index() != 0:
+			continue
+		var count: int = view.spawner().count()
+		most = maxi(most, count)
+		for particle: Particle in view.spawner().all_particles():
+			var at: Vector2 = view.spawner().position + particle.position
+			if absf(at.y - view.baseline()) > 0.5 and off_line.size() < 5:
+				off_line.append("#%d at %s" % [particle.particle_id, str(at)])
+			if not band.has_point(at) and outside.size() < 5:
+				outside.append("#%d at %s" % [particle.particle_id, str(at)])
+			if column_rect.has_point(view.get_global_rect().position + at):
+				into_column += 1
+		if view.spawner().signs_facing:
+			faced_signs += view.spawner().signs().size()
+		var pills: Array[OperatorView] = view.pills()
+		for p: int in pills.size():
+			if pills[p].light_level() > 0.0:
+				lit_ever[TitleStage.PILL_COLUMNS[p]] = true
+				if view.replay().current_step() < first_act and early_light.size() < 5:
+					early_light.append("column %d at step %d" % [TitleStage.PILL_COLUMNS[p], view.replay().current_step()])
+	_check(view.played_index() == 0, "the first cycle was played")
+	_check(most > 0 and most <= TitleStage.MAX_BEADS, "at most %d beads at once, both takes together (most %d)" % [TitleStage.MAX_BEADS, most])
+	_check(off_line.is_empty(), "every bead stays on the baseline %s" % str(off_line))
+	_check(outside.is_empty(), "every bead stays inside the band (half a cell past the end columns) %s" % str(outside))
+	_check(into_column == 0, "no bead reaches into the title's column (%d)" % into_column)
+	_check(early_light.is_empty(), "no pill lights before an operator acts (first real operate at step %d) %s" % [first_act, str(early_light)])
+	var lit_columns: Array[int] = []
+	lit_columns.assign(lit_ever.keys())
+	lit_columns.sort()
+	var acting_columns: Array[int] = []
+	acting_columns.assign(acting.keys())
+	acting_columns.sort()
+	_check(lit_columns == acting_columns, "the pills that lit are those whose operator acted (%s, acted %s)" % [str(lit_columns), str(acting_columns)])
+	_check(faced_signs == 0, "the signs over beads in the glass have no facing (%d faced)" % faced_signs)
+	var pairs: int = TitleStage.merged_meetings(made).size()
+	_check(view.meetings_added() >= 1 and view.meetings_added() <= pairs,
+		"the meetings of the cycle are shown, each pair at most once (%d of %d)" % [view.meetings_added(), pairs])
+
+	var gap_frames: int = int(ceil((TitleStage.GAP_SECONDS + 1.0) / FRAME))
+	for i: int in gap_frames:
+		view.step(FRAME)
+	_check(view.played_index() == 1, "after the gap the next cycle plays (%d)" % view.played_index())
+
+	_counting = false
+	var seen: Array[String] = []
+	seen.assign(_signals_seen.keys())
+	_check(seen.is_empty(), "no GameEvents signal while the stage plays %s" % str(seen))
+	_check(recorder.requests.is_empty(), "nothing reaches the telemetry platform (%d requests)" % recorder.requests.size())
+	PlayTelemetry.web_override = -1
+	if telemetry != null:
+		telemetry.use_platform(PlayTelemetry.Platform.new())
+
+
+func _first_act_step(log: TurnResult) -> int:
+	for k: int in log.steps.size():
+		for event: Dictionary in log.steps[k]:
+			if StringName(event["t"]) == &"operate":
+				for action: Dictionary in event["actions"]:
+					if action["kind"] != GameTypes.KIND_PASS:
+						return k
+	return log.steps.size()
+
+
+func _acting_columns(log: TurnResult) -> Dictionary[int, bool]:
+	var out: Dictionary[int, bool] = {}
+	for step: Array in log.steps:
+		for event: Dictionary in step:
+			if StringName(event["t"]) == &"operate":
+				for action: Dictionary in event["actions"]:
+					if action["kind"] != GameTypes.KIND_PASS:
+						out[(event["pos"] as Vector2i).x] = true
+	return out
+
+
+# Pills upright on the baseline, the stream on it, the labels under them.
+func _check_static_layout(view: TitleStageView, where: String) -> void:
+	var band: Rect2 = Rect2(Vector2.ZERO, view.size)
+	var pills: Array[OperatorView] = view.pills()
+	var wrong: Array[String] = []
+	for i: int in pills.size():
+		var pill: OperatorView = pills[i]
+		var center: Vector2 = pill.position + pill.size * 0.5
+		if pill.dir != Vector2i.ZERO or pill.op_type != TitleStage.ORDER[i] \
+				or absf(center.y - view.baseline()) > 0.5 or absf(center.x - view.column_x(TitleStage.PILL_COLUMNS[i])) > 0.5 \
+				or not band.grow(0.5).encloses(Rect2(pill.position, pill.size)):
+			wrong.append("%d: %s dir %s at %s" % [i, str(pill.op_type), str(pill.dir), str(center)])
+	_check(wrong.is_empty(), "%s: Tide, Kin, Prism, Echo stand upright on the baseline in the band %s" % [where, str(wrong)])
+	var ends: PackedVector2Array = view.stream_ends()
+	_check(absf(ends[0].y - view.baseline()) < 0.5 and absf(ends[1].y - view.baseline()) < 0.5
+		and absf(ends[0].x - view.column_x(0)) < 0.5 and absf(ends[1].x - view.column_x(TitleStage.COLUMNS - 1)) < 0.5,
+		"%s: the stream runs on the baseline from column 0 to column 9" % where)
+	var labels: Array[Dictionary] = view.labels()
+	var bad: Array[String] = []
+	for i: int in labels.size():
+		var plate: Rect2 = labels[i]["rect"]
+		var px: int = labels[i]["px"]
+		var pill_bottom: float = pills[i].position.y + pills[i].size.y
+		if px < UiStyle.MIN_TEXT_PX or plate.position.y < pill_bottom - 0.5 or not band.grow(0.5).encloses(plate):
+			bad.append("%s %s px %d" % [labels[i]["text"], str(plate), px])
+		if i > 0 and (labels[i - 1]["rect"] as Rect2).intersects(plate):
+			bad.append("%s overlaps %s" % [labels[i]["text"], labels[i - 1]["text"]])
+	_check(bad.is_empty() and labels.size() == 4, "%s: four labels of at least 12 px under the pills, inside the band, apart %s" % [where, str(bad)])
+
+
+# ----------------------------------------------------------------------------
+# Hold, Light, the live change, high contrast
+# ----------------------------------------------------------------------------
+
+func _test_hold() -> void:
+	_section("a play data card holds the stage")
+	var screen: Control = _screen()
+	var view: TitleStageView = _view()
+	_take_over(view)
+	view.start(0, LookLevel.TITLE_LIVING)
+	for i: int in int(ceil((TitleStage.LEAD_SECONDS + 1.0) / FRAME)):
+		view.step(FRAME)
+	_check(view.played_index() == 0, "a cycle plays before the card opens")
+	var dialog: Control = screen.call(&"show_consent") as Control
+	await _frames(2)
+	_take_over(view)
+	_check(dialog != null and not screen.call(&"stage_running"), "with the card open the stage does not run")
+	var cycle_seconds: float = view.model().cycle().duration
+	for i: int in int(ceil((cycle_seconds + TitleStage.GAP_SECONDS + 4.0) / FRAME)):
+		view.step(FRAME)
+	_check(view.played_index() == 0 and not view.replay().is_running(), "the cycle that played ended and no new one started (%d)" % view.played_index())
+	if dialog != null:
+		dialog.call(&"cancel")
+	await _frames(3)
+	_take_over(view)
+	_check(screen.call(&"consent_dialog") == null and screen.call(&"stage_running"), "after the answer the stage runs again")
+	for i: int in int(ceil((TitleStage.GAP_SECONDS + 0.5) / FRAME)):
+		view.step(FRAME)
+	_check(view.played_index() == 1, "and the next cycle plays (%d)" % view.played_index())
+	_settings.set(&"share_play_data", &"off")
+
+
+func _test_light() -> void:
+	_section("Light graphics: the quiet title")
+	var screen: Control = _screen()
+	await _set_setting(&"graphics", &"graphics", &"light")
+	await _frames(2)
+	var view: TitleStageView = _view()
+	_check(screen.get(&"fit_arrangement") == &"quiet", "Light: the QUIET arrangement (%s)" % str(screen.get(&"fit_arrangement")))
+	_check(view != null and not view.is_visible_in_tree() and not view.is_processing(), "Light: no stream, the stage is hidden and still")
+	await _set_setting(&"graphics", &"graphics", &"full")
+	await _frames(2)
+	_check(screen.get(&"fit_arrangement") == &"side" and _view().is_visible_in_tree(), "Full again: the stage is back")
+
+
+func _test_live_change() -> void:
+	_section("a live change to reduced motion")
+	var screen: Control = _screen()
+	var view: TitleStageView = _view()
+	_take_over(view)
+	view.start(0, LookLevel.TITLE_LIVING)
+	var lit: bool = false
+	for i: int in int(ceil((TitleStage.LEAD_SECONDS + view.model().cycle().duration) / FRAME)):
+		view.step(FRAME)
+		for pill: OperatorView in view.pills():
+			if pill.light_level() > 0.6:
+				lit = true
+		if lit and view.spawner().count() > 0:
+			break
+	_check(lit, "a pill is lit and beads are out when the setting changes")
+	var column: Control = screen.find_child("Column", true, false) as Control
+	var column_rect: Rect2 = column.get_global_rect() if column != null else Rect2()
+	var band_rect: Rect2 = view.get_global_rect()
+	var focus: Control = screen.get_viewport().gui_get_focus_owner()
+	var levels_before: Array[float] = []
+	for pill: OperatorView in view.pills():
+		levels_before.append(pill.light_level())
+	await _set_setting(&"reduced_motion", &"reduced_motion", true)
+	await _frames(2)
+	_take_over(view)
+	_check(_view() == view and view.kind() == LookLevel.TITLE_STILL, "the same view turns still (%s)" % str(view.kind()))
+	_check(column != null and column.get_global_rect().is_equal_approx(column_rect), "the column does not move")
+	_check(view.get_global_rect().is_equal_approx(band_rect), "the band does not move")
+	_check(screen.get_viewport().gui_get_focus_owner() == focus, "the focus stays where it was")
+	var cut: Array[String] = []
+	var jump: float = 0.0
+	var last_alpha: float = view.living_alpha()
+	var last_still: float = view.still_alpha()
+	var last_levels: Array[float] = []
+	for pill: OperatorView in view.pills():
+		last_levels.append(pill.light_level())
+	for p: int in levels_before.size():
+		if levels_before[p] > 0.05 and last_levels[p] <= 0.0:
+			cut.append("pill %d cut while the setting changed" % p)
+	for i: int in int(ceil(2.5 / FRAME)):
+		view.step(FRAME)
+		jump = maxf(jump, last_alpha - view.living_alpha())
+		jump = maxf(jump, view.still_alpha() - last_still - FRAME / UiStyle.LIGHT_EASE_MIN)
+		last_alpha = view.living_alpha()
+		last_still = view.still_alpha()
+		var pills: Array[OperatorView] = view.pills()
+		for p: int in pills.size():
+			var drop: float = last_levels[p] - pills[p].light_level()
+			if drop > FRAME / StageLight.FALL_SECONDS + 0.001 and cut.size() < 5:
+				cut.append("pill %d fell %.3f in one frame" % [p, drop])
+			last_levels[p] = pills[p].light_level()
+	_check(cut.is_empty(), "no light is cut: the pills fall at their own pace %s" % str(cut))
+	_check(jump <= FRAME / StageLight.FALL_SECONDS + 0.001, "the particle layer fades out, the still picture fades in (largest step %.3f)" % jump)
+	_check(view.settled() and view.living_alpha() == 0.0 and view.still_alpha() == 1.0 and view.spawner().count() == 0,
+		"then the still picture alone shows and the layer is empty")
+	view.self_clocked = true
+	view.step(0.0)
+	_check(not view.is_processing(), "the still stage stops processing")
+	_check_still(view, "reduced motion")
+	_check_static_layout(view, "reduced motion")
+	await _set_setting(&"reduced_motion", &"reduced_motion", false)
+	await _frames(2)
+	_check(_view().kind() == LookLevel.TITLE_LIVING and _view().is_processing(), "motion on again: the living stage plays")
+
+
+func _check_still(view: TitleStageView, where: String) -> void:
+	var beads: Array[Dictionary] = view.still_beads()
+	var bad: Array[String] = []
+	var band: Rect2 = Rect2(Vector2.ZERO, view.size)
+	var types: Dictionary[int, bool] = {}
+	for bead: Dictionary in beads:
+		var at: Vector2 = bead["at"]
+		types[int(bead["type"])] = true
+		if absf(at.y - view.baseline()) > 0.5 or not band.has_point(at):
+			bad.append(str(at))
+	_check(beads.size() > 0 and beads.size() <= TitleStage.MAX_BEADS, "%s: the still picture has 1 to %d beads (%d)" % [where, TitleStage.MAX_BEADS, beads.size()])
+	_check(bad.is_empty(), "%s: every still bead is on the baseline in the band %s" % [where, str(bad)])
+	_check(types.size() >= 2, "%s: the still picture shows both takes' types (%d)" % [where, types.size()])
+	var lit: float = 0.0
+	for pill: OperatorView in view.pills():
+		lit = maxf(lit, pill.light_level())
+	_check(lit == 0.0, "%s: the pills are unlit in the still picture" % where)
+
+
+func _test_high_contrast() -> void:
+	_section("high contrast: the still picture")
+	var screen: Control = _screen()
+	await _set_setting(&"high_contrast_mode", &"high_contrast_mode", true)
+	await _frames(2)
+	var view: TitleStageView = _view()
+	_take_over(view)
+	for i: int in int(ceil(2.0 / FRAME)):
+		view.step(FRAME)
+	_check(screen.call(&"stage_shown") and not screen.call(&"stage_running") and view.kind() == LookLevel.TITLE_STILL,
+		"high contrast: the stage band shows the still picture")
+	_check(view.settled() and view.spawner().count() == 0, "high contrast: nothing moves")
+	_check_still(view, "high contrast")
+	await _set_setting(&"high_contrast_mode", &"high_contrast_mode", false)
+	await _frames(2)
+
+
+func _test_labels_at(size: Vector2i, where: String) -> void:
+	_section("labels at %s" % where)
+	root.size = size
+	await _frames(6)
+	var screen: Control = _screen()
+	var view: TitleStageView = _view()
+	if screen == null or view == null:
+		_check(false, "%s: the title is open" % where)
+		return
+	if not screen.call(&"stage_shown"):
+		_check(true, "%s: no stage in this arrangement (%s)" % [where, str(screen.get(&"fit_arrangement"))])
+		return
+	_check(view.size.x > 0.0 and view.size.y > 0.0 and view.is_visible_in_tree(), "%s: the stage shows on its band (%s)" % [where, str(view.size)])
+	_check_static_layout(view, where)
+	_check(view.find_children("*", "Label", true, false).is_empty(), "%s: no Label node in the stage" % where)
+
+
+func _test_hebrew() -> void:
+	_section("Hebrew: the band mirrors, its inside does not")
+	var view: TitleStageView = _view()
+	var screen: Control = _screen()
+	var english: Dictionary = _inside(view)
+	var column: Control = screen.find_child("Column", true, false) as Control
+	_check(view.get_global_rect().position.x >= column.get_global_rect().end.x - 0.5, "English: the band is right of the column")
+	_settings.call(&"set_language", "he")
+	await _frames(6)
+	screen = _screen()
+	view = _view()
+	column = screen.find_child("Column", true, false) as Control if screen != null else null
+	if view == null or column == null:
+		_check(false, "Hebrew: the title reopened with its stage")
+	else:
+		_check(view.get_global_rect().end.x <= column.get_global_rect().position.x + 0.5, "Hebrew: the band is left of the column")
+		_check(view.is_layout_rtl() == false, "Hebrew: the stage stays left to right")
+		var hebrew: Dictionary = _inside(view)
+		_check(str(hebrew) == str(english), "Hebrew: pills, stream and labels placed as in English")
+	_settings.call(&"set_language", I18n.ENGLISH)
+	await _frames(6)
+	I18n.clear_cache()
+
+
+# Where the inside of the band is, relative to the band.
+func _inside(view: TitleStageView) -> Dictionary:
+	var pills: Array[String] = []
+	for pill: OperatorView in view.pills():
+		pills.append("%d@%s" % [pill.op_type, str(pill.position)])
+	var labels: Array[String] = []
+	for label: Dictionary in view.labels():
+		labels.append("%s@%s" % [label["text"], str(label["rect"])])
+	return {"pills": pills, "stream": str(view.stream_ends()), "labels": labels, "baseline": view.baseline()}
+
+
+func _test_source_scan() -> void:
+	_section("the view touches nothing outside itself")
+	var text: String = FileAccess.get_file_as_string(VIEW_SCRIPT)
+	var code: PackedStringArray = PackedStringArray()
+	for line: String in text.split("\n"):
+		if not line.strip_edges().begins_with("#"):
+			code.append(line)
+	var joined: String = "\n".join(code)
+	var named: Array[String] = []
+	for word: String in BANNED:
+		if joined.contains(word):
+			named.append(word)
+	_check(not text.is_empty() and named.is_empty(), "title_stage_view.gd names none of %s %s" % [str(BANNED), str(named)])
