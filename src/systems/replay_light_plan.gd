@@ -9,6 +9,7 @@ extends RefCounted
 ##     const ReplayLightPlan := preload("res://src/systems/replay_light_plan.gd")
 ##     var plan: ReplayLightPlan = ReplayLightPlan.build(result, step_seconds, grid_size, reduced, clock)
 ##     for cell: Vector2i in plan.take_due(clock_now): view_at(cell).light_up()
+##     for hit: Dictionary in plan.take_due_hits(clock_now): ...  # {cell, key, arrival}
 ##     plan.rebuild_from(clock_now, step_index, step_fraction, landed, new_step_seconds, reduced)
 ##
 ## CLOCK. Times are seconds on the caller's clock (the board's look clock,
@@ -30,7 +31,9 @@ extends RefCounted
 ## exactly on the arrival; an arrival less than RISE_SECONDS after the plan
 ## was made peaks late, never faster (photosensitive players first: no light
 ## from 0 to full in under UiStyle.LIGHT_EASE_MIN). `take_due(now)` returns
-## the cells whose hit is due, each once.
+## the cells whose hit is due, each once; `take_due_hits(now)` returns the
+## same hits with their key and arrival (see it). A key is
+## `key_of(step, index)`: the step and the event's index in it.
 ##
 ## FRONTS. `fronts` holds one forward wave per distinct outgoing direction of
 ## each acting operate event (its incoming direction when nothing leaves),
@@ -146,6 +149,18 @@ func skip(now: float) -> void:
 ## The cells whose light is due at `now` and was not given out before.
 func take_due(now: float) -> Array[Vector2i]:
 	var out: Array[Vector2i] = []
+	for hit: Dictionary in take_due_hits(now):
+		out.append(hit["cell"])
+	return out
+
+
+## The hits due at `now` that were not given out before, each once, as
+## {cell: Vector2i, key: String, arrival: float}: the board lights the pill
+## at `cell` and starts the effect of `key` with the same hit, so both peak
+## on `arrival`. take_due() gives the same hits out as cells only; a hit
+## given out by either is never given out by the other.
+func take_due_hits(now: float) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
 	for hit: Dictionary in hits:
 		if float(hit["time"]) > now:
 			break
@@ -153,7 +168,7 @@ func take_due(now: float) -> Array[Vector2i]:
 		if _fired.has(key):
 			continue
 		_fired[key] = true
-		out.append(hit["cell"])
+		out.append({"cell": hit["cell"], "key": key, "arrival": hit["arrival"]})
 	return out
 
 
@@ -257,11 +272,13 @@ func _read_moves() -> void:
 					var from: Vector2i = came_from.get(id, Vector2i.ZERO)
 					if from != Vector2i.ZERO and not dirs.has(from):
 						dirs.append(from)
-				_in_dirs[_key(n, i)] = dirs
+				_in_dirs[key_of(n, i)] = dirs
 		_moving[n] = 1 if moving else 0
 
 
-static func _key(step: int, index: int) -> String:
+## The key of the operate event at `index` of step `step`: a hit's `key`,
+## the first part of a front's key, and OperatorEffectPlan's entry key.
+static func key_of(step: int, index: int) -> String:
 	return "%d:%d" % [step, index]
 
 
@@ -287,7 +304,7 @@ func _fill(now: float, step_index: int, fraction: float, landed: bool, p_step_se
 			var event: Dictionary = step[i]
 			if StringName(event["t"]) != &"operate" or not acts(event):
 				continue
-			var key: String = _key(n, i)
+			var key: String = key_of(n, i)
 			var cell: Vector2i = event["pos"]
 			if not _fired.has(key):
 				hits.append({"time": maxf(now, arrival - StageLight.RISE_SECONDS), "cell": cell, "arrival": arrival, "key": key})

@@ -276,3 +276,44 @@ func test_rebuilt_fronts_start_dark() -> void:
 	assert_true(made >= 1, "some fronts were made again (%d)" % made)
 	plan.rebuild_from(now + 0.5, 3, 0.0, false, 0.35 / 4.0, true)
 	_assert_fronts_start_dark(plan, now + 0.5, "rebuilt under reduced motion")
+
+
+func test_key_of_names_the_operate_event() -> void:
+	assert_eq(ReplayLightPlan.key_of(3, 7), "3:7", "step, then the event's index in it")
+	var turn: TurnResult = _turn()
+	var plan: ReplayLightPlan = ReplayLightPlan.build(turn, 0.35, GRID, false, 0.0)
+	var wanted: Dictionary = {}
+	for n: int in turn.steps.size():
+		var events: Array = turn.steps[n]
+		for i: int in events.size():
+			var event: Dictionary = events[i]
+			if event["t"] == &"operate" and ReplayLightPlan.acts(event):
+				wanted[ReplayLightPlan.key_of(n, i)] = event["pos"]
+	assert_eq(plan.hits.size(), wanted.size(), "one hit per key")
+	for hit: Dictionary in plan.hits:
+		assert_true(wanted.has(hit["key"]), "hit key %s is an acting operate event" % hit["key"])
+		assert_eq(hit["cell"], wanted.get(hit["key"]), "and its cell")
+	for front: Dictionary in plan.fronts:
+		assert_true(wanted.has(String(front["key"]).get_slice("/", 0)), "a front's key starts with its event's key")
+
+
+func test_take_due_hits_gives_cell_key_and_arrival_once() -> void:
+	var turn: TurnResult = _turn()
+	var plan: ReplayLightPlan = ReplayLightPlan.build(turn, 0.35, GRID, false, 0.0)
+	var cells: ReplayLightPlan = ReplayLightPlan.build(turn, 0.35, GRID, false, 0.0)
+	var seen: Dictionary = {}
+	var t: float = 0.0
+	while t < 8.0:
+		t += 0.05
+		var got: Array[Dictionary] = plan.take_due_hits(t)
+		var same: Array[Vector2i] = cells.take_due(t)
+		assert_eq(got.size(), same.size(), "the same hits as take_due() at %.2f" % t)
+		for k: int in got.size():
+			var hit: Dictionary = got[k]
+			assert_eq(hit["cell"], same[k], "in the same order")
+			assert_false(seen.has(hit["key"]), "key %s given once" % hit["key"])
+			seen[hit["key"]] = true
+			assert_true(float(hit["arrival"]) >= t - 0.05 - 0.0001, "given out before its arrival (%.3f at %.2f)" % [hit["arrival"], t])
+			assert_true(float(hit["arrival"]) - t <= StageLight.RISE_SECONDS + 0.0001, "at most one rise ahead")
+	assert_eq(seen.size(), plan.hits.size(), "every hit given out")
+	assert_true(plan.take_due(100.0).is_empty(), "a hit given out with its key is not given out again as a cell")
