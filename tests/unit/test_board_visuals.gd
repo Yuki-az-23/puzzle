@@ -1284,8 +1284,7 @@ func test_excited_keeps_a_solid_trail_in_high_contrast() -> void:
 # ----------------------------------------------------------------------------
 
 const EFFECT_KINDS: Array[StringName] = [
-	ParticleSpawner.EFFECT_MERGE, ParticleSpawner.EFFECT_SHATTER, ParticleSpawner.EFFECT_RING,
-	ParticleSpawner.EFFECT_PING, ParticleSpawner.EFFECT_SHARDS, ParticleSpawner.EFFECT_COLLECT,
+	ParticleSpawner.EFFECT_RING, ParticleSpawner.EFFECT_COLLECT,
 	ParticleSpawner.EFFECT_LOST, ParticleSpawner.EFFECT_SPAWN, ParticleSpawner.EFFECT_FLASH,
 	ParticleSpawner.EFFECT_TEXT, ParticleSpawner.EFFECT_CRYSTAL,
 	ParticleSpawner.EFFECT_GATHER, ParticleSpawner.EFFECT_SHED, ParticleSpawner.EFFECT_ECHO, ParticleSpawner.EFFECT_SPLIT,

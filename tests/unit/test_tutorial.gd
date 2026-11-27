@@ -6,13 +6,19 @@ extends "res://tests/test_base.gd"
 ## step loads cleanly, each demo plays as written, and what each demo really
 ## does agrees with the words of its caption. On the stage itself
 ## (src/ui/tutorial_stage.gd), a demo action that turns an operator does not
-## light its pill: only an act on a particle does (Dark Stage).
+## light its pill: only an act on a particle does (Dark Stage). The stage
+## shows what an operator does as the board does (spec 15.33, particles plan
+## T9): it drives the same ReplayLooks from its own queue clock, starts the
+## operators' lights at the landing and leaves a Tide's remains; the old
+## effect kinds (merge, shatter, ping, shards) are gone from the spawner.
 
 const TutorialData := preload("res://src/levels/tutorial_data.gd")
 const TutorialDemo := preload("res://src/systems/tutorial_demo.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const TutorialStage := preload("res://src/ui/tutorial_stage.gd")
 const Names := preload("res://src/systems/names.gd")
+const ParticleSpawner := preload("res://src/particles/particle_spawner.gd")
+const Particle := preload("res://src/particles/particle.gd")
 
 ## Levels whose captions are held to 2-7 words here. World 5 (21-25) is
 ## written separately; the parser still warns there above MAX_CAPTION_WORDS.
@@ -684,3 +690,122 @@ func test_waiting_step_shows_a_mark_that_shrinks() -> void:
 		assert_eq(cell.waiting_marks(), 0, "after wave 2 it is gone")
 	tree.root.remove_child(stage)
 	stage.free()
+
+
+# ----------------------------------------------------------------------------
+# The stage shows what operators do (spec 15.33, particles plan T9)
+# ----------------------------------------------------------------------------
+
+## Plays `run` on a stage frame by frame (1/60 s) and returns what was seen:
+##   kinds        every effect kind that played {kind: true}
+##   changed      a particle's look was not neutral at some frame
+##   counted      a digit other than the real one was shown at some frame
+##   over         a shown digit was above the particle's real density
+##   signs        a sign was drawn over a bead at some frame
+##   remains      the most remains alive at once
+##   crossed      a look was not neutral in a later queue entry than the one
+##                it began in (the window crosses from step to step)
+##   end_neutral  every particle was neutral on the last frame with particles
+##   frames       frames played; `finished` whether the stage said so
+func _watch_stage(run: TutorialDemo) -> Dictionary:
+	var seen: Dictionary = {
+		"kinds": {}, "changed": false, "counted": false, "over": false, "signs": false,
+		"remains": 0, "crossed": false, "end_neutral": true, "frames": 0, "finished": false,
+	}
+	var stage: TutorialStage = TutorialStage.new()
+	tree.root.add_child(stage)
+	if stage._ops_root == null:
+		stage._ready()
+	stage.size = Vector2(640.0, 360.0)
+	stage.finished.connect(func() -> void: seen["finished"] = true)
+	stage.show_run(run, true, 0.05)
+	var spawner: ParticleSpawner = stage._particles
+	var began_in: Dictionary[int, int] = {}
+	var entries: int = 0
+	var last_entry: Dictionary = {}
+	while stage.is_playing() and int(seen["frames"]) < 6000:
+		stage._process(1.0 / 60.0)
+		spawner._process(1.0 / 60.0)
+		seen["frames"] = int(seen["frames"]) + 1
+		if not is_same(stage._entry, last_entry):
+			last_entry = stage._entry
+			entries += 1
+		for effect: Dictionary in spawner._effects:
+			(seen["kinds"] as Dictionary)[effect["kind"]] = true
+		if not spawner.signs().is_empty():
+			seen["signs"] = true
+		seen["remains"] = maxi(int(seen["remains"]), spawner.remains_count())
+		var all: Array[Particle] = spawner.all_particles()
+		if not all.is_empty():
+			seen["end_neutral"] = true
+		for particle: Particle in all:
+			if particle.look_is_neutral():
+				began_in.erase(particle.particle_id)
+				continue
+			seen["changed"] = true
+			seen["end_neutral"] = false
+			if not began_in.has(particle.particle_id):
+				began_in[particle.particle_id] = entries
+			elif began_in[particle.particle_id] != entries:
+				seen["crossed"] = true
+			if particle.shown_density >= 0 and particle.shown_density != particle.density:
+				seen["counted"] = true
+			if particle.shown_density > particle.density:
+				seen["over"] = true
+	tree.root.remove_child(stage)
+	stage.free()
+	return seen
+
+
+func test_stage_shows_a_merge_on_the_bead_and_lights_the_operator() -> void:
+	var run: TutorialDemo = _run_step({"caption": "Together | they add up", "demo": _demo({
+		"sources": [{"position": [0, 0], "type": "red", "direction": "right", "wave": [3]}],
+		"collection_zones": [{"position": [3, 2], "accepts": ["red"], "required": 3}],
+		"operators": [{"type": "adder", "pos": [3, 0], "dir": "down"}],
+	})})
+	assert_true(run.is_ok(), str(run.problems))
+	var seen: Dictionary = _watch_stage(run)
+	assert_true(seen["finished"], "the animation ends (%d frames)" % seen["frames"])
+	var kinds: Dictionary = seen["kinds"]
+	assert_true(kinds.has(ParticleSpawner.EFFECT_GATHER), "the operator's own light plays: %s" % [kinds.keys()])
+	for old: StringName in [&"merge", &"shatter", &"ping", &"shards"]:
+		assert_false(kinds.has(old), "the old effect '%s' is not played" % old)
+	assert_true(seen["changed"], "the bead shows the change")
+	assert_true(seen["counted"], "the digit counts through the partial sums")
+	assert_false(seen["over"], "a shown digit is never above the real density")
+	assert_true(seen["signs"], "the operator's sign is drawn over the bead in its glass")
+	assert_true(seen["crossed"], "the window crosses from one step entry into the next")
+	assert_true(seen["end_neutral"], "every look is neutral again before the picture settles")
+
+
+func test_stage_leaves_what_a_shatter_leaves_behind() -> void:
+	var run: TutorialDemo = _run_step({"caption": "The [subtractor:Tide] | takes it", "demo": _demo({
+		"operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}],
+		"collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 1}],
+	})})
+	var shatters: int = 0
+	for event: Dictionary in run.beats[0].result.events_of(&"operate"):
+		if event["kind"] == GameTypes.KIND_SHATTER:
+			shatters += 1
+	assert_eq(shatters, 1, "the demo shatters one particle: %s" % [run.problems])
+	var seen: Dictionary = _watch_stage(run)
+	var kinds: Dictionary = seen["kinds"]
+	assert_true(seen["finished"], "the animation ends")
+	assert_true(kinds.has(ParticleSpawner.EFFECT_SHED), "the operator's own light plays: %s" % [kinds.keys()])
+	assert_eq(seen["remains"], 1, "one ghost is left behind")
+	assert_true(seen["changed"], "the bead goes into the glass before it is gone")
+
+
+## Risk "three replay copies": everything new is in ReplayLooks, and the
+## board and the stage make the same calls. The old operator effects are gone.
+func test_stage_and_board_drive_the_same_looks() -> void:
+	var stage_source: String = FileAccess.get_file_as_string("res://src/ui/tutorial_stage.gd")
+	var board_source: String = FileAccess.get_file_as_string("res://src/main/game_board.gd")
+	for call: String in ["_looks.begin(", "_looks.start_step(", "_looks.land_step(", "_looks.frame(", "_looks.finish(", "_looks.light_up("]:
+		assert_true(stage_source.contains(call), "the stage calls %s" % call)
+		assert_true(board_source.contains(call), "the board calls %s" % call)
+	var constants: Dictionary = (ParticleSpawner as Script).get_script_constant_map()
+	for old: String in ["EFFECT_MERGE", "EFFECT_SHATTER", "EFFECT_PING", "EFFECT_SHARDS"]:
+		assert_false(constants.has(old), "the spawner has no %s any more" % old)
+		assert_false(stage_source.contains(old), "the stage does not name %s" % old)
+	assert_true(constants.has("EFFECT_RING"), "the combo's ring stays")

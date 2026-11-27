@@ -19,6 +19,12 @@ extends SceneTree
 ## keys (arrows, W A S D, rebound keys, Confirm, Escape), pointer and touch,
 ## Skip, reopening from the Hint panel, no tutorial on restart or resume,
 ## screen-reader announcements, and font scale 2.0 + high contrast.
+## What operators show on the tutorial stage (spec 15.33, plan T9): the
+## first tutorial step whose demo merges, played to its end in real frames:
+## the Kin's own light plays (and no kind outside EFFECT_KINDS), a bead's
+## look changes, the sign is drawn over the bead in the glass, and nothing
+## is left on the settled picture; in high contrast the bead still changes
+## and no operator light is added.
 ## Part 4: the board inside Main (navigation, Escape).
 ## The grid's glass (light-perf fix): every cell's ground and glass is one
 ## GridGlass mesh the GridContainer draws, rebuilt for high contrast.
@@ -138,6 +144,7 @@ const TurnResult := preload("res://src/systems/turn_result.gd")
 const OperatorBase := preload("res://src/operators/operator_base.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
 const TutorialData := preload("res://src/levels/tutorial_data.gd")
+const TutorialDemo := preload("res://src/systems/tutorial_demo.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const AttemptAnalysis := preload("res://src/systems/attempt_analysis.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
@@ -182,8 +189,7 @@ const BEAD_FRAMES: Dictionary[int, Array] = {
 }
 ## Every effect the particle layer plays (the light budget counts them all).
 const EFFECT_KINDS: Array[StringName] = [
-	ParticleSpawner.EFFECT_MERGE, ParticleSpawner.EFFECT_SHATTER, ParticleSpawner.EFFECT_RING,
-	ParticleSpawner.EFFECT_PING, ParticleSpawner.EFFECT_SHARDS, ParticleSpawner.EFFECT_COLLECT,
+	ParticleSpawner.EFFECT_RING, ParticleSpawner.EFFECT_COLLECT,
 	ParticleSpawner.EFFECT_LOST, ParticleSpawner.EFFECT_SPAWN, ParticleSpawner.EFFECT_FLASH,
 	ParticleSpawner.EFFECT_TEXT, ParticleSpawner.EFFECT_CRYSTAL,
 	ParticleSpawner.EFFECT_GATHER, ParticleSpawner.EFFECT_SHED, ParticleSpawner.EFFECT_ECHO, ParticleSpawner.EFFECT_SPLIT,
@@ -3954,9 +3960,93 @@ func _test_tutorials() -> void:
 	await _test_tutorial_controls(first)
 	await _test_tutorial_reopen(first)
 	await _test_tutorial_large_text(first)
+	await _test_tutorial_looks()
 	_check(with_gauge > 0, "a tutorial demo shows the chaos gauge")
 	if with_gauge > 0 and with_gauge != first:
 		await _test_tutorial_large_text(with_gauge)
+
+
+## Plan T9: the stage shows what operators do, through the board's own
+## ReplayLooks (see the header).
+func _test_tutorial_looks() -> void:
+	var found: int = 0
+	var found_step: int = -1
+	for n: int in range(1, GameTypes.LEVEL_COUNT + 1):
+		if not _levels.call("has_level", n):
+			continue
+		var level: LevelData = _levels.call("load_level", n)
+		if level == null or not level.tutorial.has_steps():
+			continue
+		for i: int in level.tutorial.steps.size():
+			var step: TutorialData.Step = level.tutorial.steps[i]
+			if step.demo == null or found > 0:
+				continue
+			var run: TutorialDemo = TutorialDemo.run(step.demo, step.cue)
+			for beat: TutorialDemo.Beat in run.beats:
+				if beat.result == null:
+					continue
+				for event: Dictionary in beat.result.events_of(&"operate"):
+					if event["kind"] == GameTypes.KIND_MERGE:
+						found = n
+						found_step = i
+		if found > 0:
+			break
+	_check(found > 0, "a tutorial demo merges particles (level %d, step %d)" % [found, found_step + 1])
+	if found <= 0:
+		return
+	for contrast: bool in [false, true]:
+		var label: String = "level %d step %d%s" % [found, found_step + 1, ", high contrast" if contrast else ""]
+		print("")
+		print("--- tutorial stage, what operators show: %s ---" % label)
+		_set_setting("high_contrast_mode", &"high_contrast", contrast)
+		var board: Control = _make_board({"level_number": found})
+		await _frames(3)
+		await _open_tutorial_by_key(board)
+		var player: Control = _tutorial_of(board)
+		for i: int in found_step:
+			player.call("finish_animation")
+			player.call("next")
+			await _frames(1)
+		var stage: Control = player.call("get_stage")
+		var spawner: ParticleSpawner = stage.get_node("Board/Particles") as ParticleSpawner
+		var lights: Dictionary[StringName, bool] = {}
+		var unlisted: Dictionary[StringName, bool] = {}
+		var changed: bool = false
+		var signed: bool = false
+		var over: bool = false
+		var deadline: int = Time.get_ticks_msec() + 30000
+		await _frames(2)
+		_check(player.call("is_animating"), "%s: the step animates" % label)
+		while player.call("is_animating") and Time.get_ticks_msec() < deadline:
+			for kind: StringName in OPERATOR_EFFECTS:
+				if not spawner.effects_of(kind).is_empty():
+					lights[kind] = true
+			for kind: StringName in [&"merge", &"shatter", &"ping", &"shards"]:
+				if not spawner.effects_of(kind).is_empty():
+					unlisted[kind] = true
+			if not spawner.signs().is_empty():
+				signed = true
+			for particle: Particle in spawner.all_particles():
+				if not particle.look_is_neutral():
+					changed = true
+				if particle.shown_density > particle.density:
+					over = true
+			await process_frame
+		_check(not player.call("is_animating"), "%s: the animation ends by itself" % label)
+		_check(changed, "%s: a bead shows what the operator does" % label)
+		_check(not over, "%s: no digit above the real density" % label)
+		_check(signed, "%s: the operator's sign is drawn over the bead in its glass" % label)
+		_check(unlisted.is_empty(), "%s: none of the old effects plays %s" % [label, unlisted.keys()])
+		if contrast:
+			_check(lights.is_empty(), "%s: no operator light %s" % [label, lights.keys()])
+		else:
+			_check(lights.has(ParticleSpawner.EFFECT_GATHER), "%s: the operator's own light plays %s" % [label, lights.keys()])
+		_check(spawner.count() == 0 and spawner.signs().is_empty() and spawner.remains_count() == 0,
+			"%s: the settled picture keeps no particle, sign or remains" % label)
+		_check_no_errors("on the tutorial stage, %s" % label)
+		await _free_board(board)
+	_set_setting("high_contrast_mode", &"high_contrast", false)
+	await _frames(1)
 
 
 func _has_gauge_demo(level: LevelData) -> bool:

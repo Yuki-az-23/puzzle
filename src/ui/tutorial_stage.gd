@@ -19,6 +19,30 @@ extends Control
 ## shown. When everything has played the stage settles on the static
 ## illustration and emits `finished`.
 ##
+## WHAT OPERATORS SHOW (spec 15.33, particles plan T9): as on the board, the
+## beads themselves show what an operator does (into the glass under its
+## sign, the digit that counts, the peel, the fan), its own light plays and
+## a Tide leaves its ghost or skin. All of it is the board's driver,
+## src/particles/replay_looks.gd (ReplayLooks), fed from this stage's queue
+## clock; nothing of it is copied here. The calls, each next to the board's:
+##   begin()       at the first "step" entry of a beat, with the
+##                 OperatorEffectPlan of that beat's TurnResult
+##   start_step()  in _start_step()
+##   light_up()    in _land_step(), for each acting operator of the step,
+##                 with lead 0: the stage has no ReplayLightPlan, so the
+##                 light starts AT the landing, as its pill's does, and
+##                 peaks half a second later
+##   land_step()   in _land_step(), after the events and the restack
+##   frame()       every frame of a "step" entry with _entry_t / seconds, so
+##                 a window crosses from one step entry into the next; after
+##                 a beat's last step the "marks" entry feeds it on (the
+##                 last step, fraction 1 + its own time in steps), so a
+##                 window still open eases to its end there and is never cut
+##   finish()      at the next beat's "plan" entry, in _show_final() and in
+##                 _stop()
+## The settled picture and reduced motion show none of it (the words do).
+## The floating word of each act ("merge", "max 9: -3") stays as it was.
+##
 ## STATIC (reduced motion, or finish()): TutorialDemo.Frame drawn as one
 ## picture - the operators, a dotted path with arrow heads where particles
 ## went, one drawing of each particle on its way (those on one spot on
@@ -55,6 +79,9 @@ const OperatorView := preload("res://src/operators/operator_view.gd")
 const Particle := preload("res://src/particles/particle.gd")
 const ParticleSpawner := preload("res://src/particles/particle_spawner.gd")
 const StackLine := preload("res://src/particles/stack_line.gd")
+const ReplayLooks := preload("res://src/particles/replay_looks.gd")
+const OperatorEffectPlan := preload("res://src/systems/operator_effect_plan.gd")
+const PillColors := preload("res://src/ui/look/pill_colors.gd")
 const EntropyGauge := preload("res://src/ui/entropy_gauge.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 const GRID_CELL_SCENE: PackedScene = preload("res://src/grid/grid_cell.tscn")
@@ -96,6 +123,11 @@ var _cue_done: bool = true
 var _result: TurnResult = null
 var _landed: bool = true
 var _moves: Array[Particle] = []
+# WHAT OPERATORS SHOW: the driver, the plan of the beat being replayed (null
+# between beats) and the step it was last told.
+var _looks: ReplayLooks = ReplayLooks.new()
+var _effect_plan: OperatorEffectPlan = null
+var _looks_step: int = 0
 var _delivered: PackedInt32Array = PackedInt32Array()
 var _chaos_shown: float = 0.0
 var _taps: Array[Dictionary] = []
@@ -136,6 +168,7 @@ func _ready() -> void:
 	_board.add_child(_ops_root)
 	_particles = ParticleSpawner.new()
 	_particles.name = "Particles"
+	_particles.sign_lit = _sign_lit
 	_board.add_child(_particles)
 	_top = _plain("Top")
 	_top.draw.connect(_draw_top)
@@ -319,6 +352,7 @@ func _stop() -> void:
 	_entry_t = 0.0
 	_cue_done = true
 	_result = null
+	_end_looks()
 	_landed = true
 	_moves.clear()
 	_taps.clear()
@@ -553,6 +587,7 @@ func _show_final() -> void:
 	if _run == null or _run.beats.is_empty():
 		return
 	var last: TutorialDemo.Beat = _run.beats[_run.beats.size() - 1]
+	_end_looks()
 	_particles.clear(true)
 	_moves.clear()
 	_taps.clear()
@@ -964,6 +999,7 @@ func _enter(entry: Dictionary) -> void:
 	match kind:
 		&"plan":
 			var beat_index: int = entry["beat"]
+			_end_looks()
 			_particles.clear(false)
 			_show_plan(_run.beats[beat_index])
 		&"tap":
@@ -990,6 +1026,10 @@ func _enter(entry: Dictionary) -> void:
 			var step_index: int = entry["step"]
 			_action_mark = {}
 			_result = _run.beats[beat_index].result
+			if _effect_plan == null or step_index == 0:
+				# WHAT OPERATORS SHOW: a new beat's replay begins.
+				_effect_plan = OperatorEffectPlan.build(_result)
+				_looks.begin(_effect_plan, _particles, MOVE_FRACTION)
 			_start_step(step_index)
 		&"marks":
 			var beat_index: int = entry["beat"]
@@ -1038,6 +1078,35 @@ func _process(delta: float) -> void:
 			_frame_alpha = 1.0
 			_top.queue_redraw()
 		_advance()
+	_feed_looks()
+
+
+# WHAT OPERATORS SHOW: the replay position of this frame, from the queue
+# clock. A "step" entry is its step and the part of it that has passed; the
+# "marks" entry after a beat's last step runs that step on past its end.
+func _feed_looks() -> void:
+	if _effect_plan == null or not _playing:
+		return
+	var kind: StringName = _entry.get("k", &"wait")
+	var seconds: float = maxf(0.01, _entry.get("s", 0.0))
+	if kind == &"step":
+		_looks.frame(_looks_step, clampf(_entry_t / seconds, 0.0, 1.0), _landed)
+	elif kind == &"marks":
+		_looks.frame(_looks_step, 1.0 + _entry_t / STEP_SECONDS, true)
+
+
+# Ends the looks at once: every bead neutral, no sign (ReplayLooks.finish()).
+func _end_looks() -> void:
+	_looks.finish()
+	_effect_plan = null
+	_looks_step = 0
+
+
+# SIGNS (ParticleSpawner): how lit the pill of `cell` is, as its own sign is
+# drawn (the board's _sign_lit()).
+func _sign_lit(cell: Vector2i) -> float:
+	var view: OperatorView = _views.get(cell)
+	return PillColors.page_ease(view.light_level()) if view != null else 0.0
 
 
 ## Everything moves first; particles heading for the same cell line up on
@@ -1046,6 +1115,8 @@ func _start_step(index: int) -> void:
 	_landed = false
 	_moves.clear()
 	_entry["step"] = index
+	_looks_step = index
+	_looks.start_step(index)
 	var step: Array = _result.steps[index]
 	var heading: Dictionary[Vector2i, Array] = {}
 	for event: Dictionary in step:
@@ -1136,6 +1207,13 @@ func _land_step() -> void:
 				_show_chaos(chaos, text_size)
 	for pos: Vector2i in touched:
 		_restack(pos)
+	if _effect_plan != null:
+		# WHAT OPERATORS SHOW: each acting operator's own light starts here,
+		# with its pill's (lead 0); then, after the restack, the looks read
+		# where the outputs' slots are and a Tide leaves what it leaves.
+		for acted: Dictionary in _effect_plan.of_step(step_index):
+			_looks.light_up(acted["key"], 0.0, STEP_SECONDS)
+		_looks.land_step(step_index)
 	_reach_cue(beat_index, -1, step_index)
 
 
@@ -1150,7 +1228,6 @@ func _restack(pos: Vector2i) -> void:
 
 func _show_operate(event: Dictionary, text_size: int) -> void:
 	var pos: Vector2i = event["pos"]
-	var op_type: int = event["op"]
 	var removed: Array = event["removed"]
 	var outputs: Array = event["outputs"]
 	var kind: StringName = event["kind"]
@@ -1167,26 +1244,10 @@ func _show_operate(event: Dictionary, text_size: int) -> void:
 	var view: OperatorView = _views.get(pos)
 	if kind == GameTypes.KIND_PASS:
 		return
-	var color: Color = ThemePalette.operator_color(op_type)
 	var at: Vector2 = _center(pos)
 	var word: String = TutorialDemo.operate_word(event)
-	if word == I18n.t(TutorialDemo.UNBROKEN_WORD):
-		# A Divider that broke nothing: a ping, not shards.
-		kind = GameTypes.KIND_DUPLICATE
-	match kind:
-		GameTypes.KIND_MERGE:
-			_particles.add_effect(ParticleSpawner.EFFECT_MERGE, at, color, "", 0.55)
-		GameTypes.KIND_SHATTER:
-			_particles.add_effect(ParticleSpawner.EFFECT_SHATTER, at, color, "", 0.55)
-		GameTypes.KIND_REFINE:
-			_particles.add_effect(ParticleSpawner.EFFECT_RING, at, Color(0.82, 0.96, 1.0), "", 0.5)
-		GameTypes.KIND_COLLAPSE:
-			_particles.add_effect(ParticleSpawner.EFFECT_RING, at, color, "", 0.6)
-			_particles.add_effect(ParticleSpawner.EFFECT_SHATTER, at, Color(0.82, 0.96, 1.0), "", 0.55)
-		GameTypes.KIND_DUPLICATE:
-			_particles.add_effect(ParticleSpawner.EFFECT_PING, at, color, "", 0.55)
-		GameTypes.KIND_FRAGMENT:
-			_particles.add_effect(ParticleSpawner.EFFECT_SHARDS, at, color, "", 0.55)
+	# The pill lights at the landing; the operator's own light and what the
+	# beads show come from ReplayLooks (_land_step()).
 	if view != null:
 		view.light_up()
 	# The word for what happened, in step with it.

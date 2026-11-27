@@ -92,7 +92,7 @@ extends Node2D
 ## multiplied by effect_alpha() = StageLight.envelope(age, dur): it rises
 ## over UiStyle.LIGHT_EASE_MIN, holds and falls over LIGHT_EASE_MIN. An
 ## effect's "age" (its light and its life) runs in real seconds, never
-## scaled by time_scale; its "motion" (the spiral, the shards, the rings:
+## scaled by time_scale; its "motion" (the ring that grows, the word that rises:
 ## its shape, t = motion / shape, held at its end) runs at time_scale. No
 ## effect pops to full and none shakes anything; the board never asks for
 ## red.
@@ -138,11 +138,7 @@ const LookLevel := preload("res://src/ui/look/look_level.gd")
 ## Effects at which an ambient effect gives way (THE DOZEN).
 const MAX_LIT_EFFECTS: int = 12
 
-const EFFECT_MERGE: StringName = &"merge"
-const EFFECT_SHATTER: StringName = &"shatter"
 const EFFECT_RING: StringName = &"ring"
-const EFFECT_PING: StringName = &"ping"
-const EFFECT_SHARDS: StringName = &"shards"
 const EFFECT_COLLECT: StringName = &"collect"
 const EFFECT_LOST: StringName = &"lost"
 const EFFECT_SPAWN: StringName = &"spawn"
@@ -569,7 +565,7 @@ func _add_effect(kind: StringName, at: Vector2, color: Color, text: String, dura
 		if held and kind == EFFECT_SPAWN:
 			_dropped[kind] = _dropped.get(kind, 0) + 1
 			return {}
-		effect = {"kind": kind, "pos": at, "seed": float(_effects.size()) * 1.37 + at.x * 0.013}
+		effect = {"kind": kind, "pos": at}
 		_effects.append(effect)
 		effect["age"] = 0.0
 		effect["waiting"] = held
@@ -831,50 +827,14 @@ func _draw_effects() -> void:
 		var color: Color = effect["color"]
 		var motion: float = effect["motion"]
 		var duration: float = effect["shape"]
-		var phase: float = effect["seed"]
 		# Shape progress at the replay speed, held at its end; the light
 		# (every alpha) from the real-seconds envelope.
 		var t: float = clampf(motion / duration, 0.0, 1.0)
 		var fade: float = 1.0 - t
 		var light: float = effect_alpha(effect)
 		match kind:
-			EFFECT_MERGE:
-				# Dots spiral inwards, then a flash at the merge point.
-				for i: int in 6:
-					var angle: float = TAU * float(i) / 6.0 + t * 5.0 + phase
-					var point: Vector2 = pos + Vector2(cos(angle), sin(angle)) * reach * 0.95 * fade
-					canvas.draw_circle(point, maxf(1.5, reach * 0.09), Color(color.r, color.g, color.b, 0.9 * light))
-				if t > 0.6:
-					# A soft glow where they meet, eased like every light.
-					canvas.draw_circle(pos, reach * 0.6 * (t - 0.6) / 0.4, Color(color.r, color.g, color.b, 0.35 * light))
-			EFFECT_SHATTER:
-				for i: int in 9:
-					var angle: float = TAU * float(i) / 9.0 + phase
-					var direction: Vector2 = Vector2(cos(angle), sin(angle))
-					var start: Vector2 = pos + direction * reach * (0.2 + 0.9 * t)
-					canvas.draw_line(start, start + direction * reach * 0.16, Color(color.r, color.g, color.b, light), 2.0)
-					canvas.draw_circle(start + direction * reach * 0.2, 1.5, Color(1.0, 1.0, 1.0, light))
 			EFFECT_RING:
 				canvas.draw_arc(pos, reach * (0.3 + 1.0 * t), 0.0, TAU, 32, Color(color.r, color.g, color.b, light), maxf(1.5, 4.0 * fade), true)
-			EFFECT_PING:
-				canvas.draw_arc(pos, reach * (0.2 + 0.8 * t), 0.0, TAU, 28, Color(1.0, 1.0, 1.0, light), 2.0, true)
-				canvas.draw_arc(pos, reach * (0.1 + 0.5 * t), 0.0, TAU, 24, Color(color.r, color.g, color.b, light), 3.0, true)
-				for i: int in 4:
-					var angle: float = TAU * float(i) / 4.0 + PI * 0.25
-					var sparkle: Vector2 = pos + Vector2(cos(angle), sin(angle)) * reach * (0.5 + 0.4 * t)
-					canvas.draw_line(sparkle - Vector2(3.0, 0.0), sparkle + Vector2(3.0, 0.0), Color(1.0, 1.0, 1.0, light), 1.5)
-					canvas.draw_line(sparkle - Vector2(0.0, 3.0), sparkle + Vector2(0.0, 3.0), Color(1.0, 1.0, 1.0, light), 1.5)
-			EFFECT_SHARDS:
-				for i: int in 6:
-					var angle: float = TAU * float(i) / 6.0 + phase
-					var direction: Vector2 = Vector2(cos(angle), sin(angle))
-					var side: Vector2 = Vector2(-direction.y, direction.x)
-					var middle: Vector2 = pos + direction * reach * (0.15 + 0.95 * t)
-					var shard_size: float = maxf(2.0, reach * 0.2 * (1.0 - 0.5 * t))
-					var shard: PackedVector2Array = PackedVector2Array([
-						middle + direction * shard_size, middle + side * shard_size * 0.5, middle - side * shard_size * 0.5,
-					])
-					canvas.draw_colored_polygon(shard, Color(color.r, color.g, color.b, light))
 			EFFECT_CRYSTAL:
 				var grow: float = minf(1.0, t / 0.35)
 				Particle.draw_crystal(canvas, pos, reach * (0.35 + 0.35 * grow), color, light)
