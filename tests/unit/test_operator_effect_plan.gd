@@ -203,6 +203,26 @@ func test_next_landing_of_an_output() -> void:
 	assert_near(OperatorEffectPlan.out_steps(last, 77), OperatorEffectPlan.OUT_STEPS, "an id that is not an output")
 
 
+func test_an_act_that_changes_nothing_still_ends_the_window() -> void:
+	# A density 2 Amplitude is fragmented by a Prism at step 1 (it stays one
+	# bead, now Fragmented) and fragmented again, unchanged, by a second
+	# Prism at step 2; it is lost at step 4.
+	var chain: TurnResult = _result([
+		[_spawn(1, 0, 2, _c(0))],
+		[_move(1, _c(0), _c(1)), _operate(_c(1), GameTypes.OpType.DIVIDER, &"fragment", [1], [], [_snap(1, 0, 2, FRAGMENTED, _c(1))], [{"kind": &"fragment", "inputs": [1], "outputs": [1]}])],
+		[_move(1, _c(1), _c(2)), _operate(_c(2), GameTypes.OpType.DIVIDER, &"fragment", [1], [], [_snap(1, 0, 2, FRAGMENTED, _c(2))], [{"kind": &"fragment", "inputs": [1], "outputs": [1]}])],
+		[_move(1, _c(2), _c(3))],
+		[_move(1, _c(3), _c(4)), {"t": &"lost", "id": 1, "pos": _c(4), "reason": &"exit"}],
+	])
+	var plan: OperatorEffectPlan = OperatorEffectPlan.build(chain)
+	assert_eq(plan.entries.size(), 2, "both Prisms act")
+	var first: Dictionary = plan.entries[0]
+	var second: Dictionary = plan.entries[1]
+	assert_eq(first["next"], {1: 2}, "the second Prism's act ends the first window, though it changes nothing")
+	assert_near(OperatorEffectPlan.out_steps(first, 1), 1.0, "a bead that goes straight into the next operator: 1 step")
+	assert_eq(second["next"], {1: 4}, "the second window has its own next landing")
+
+
 func test_window_constants() -> void:
 	var free: float = (OperatorEffectPlan.IN_STEPS + OperatorEffectPlan.OUT_STEPS) * GameBoard.STEP_SECONDS
 	assert_true(free >= UiStyle.LIGHT_EASE_MIN, "a free bead changes over %.3f s, at least LIGHT_EASE_MIN" % free)

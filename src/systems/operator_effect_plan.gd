@@ -39,9 +39,10 @@ extends RefCounted
 ## `passes` lists the ids the operator let through unchanged in this event:
 ## they get nothing (they are not "in the glass", they have no effect).
 ## `next` maps every output id of the parts to the step of the first later
-## landing that removes it (collect, lost, merged, split, shattered) or
-## changes its type, density or state; -1 when the turn ends first. A pass
-## through an operator is not a change. (It equals `step` itself only when
+## landing that removes it (collect, lost, merged, split, shattered),
+## changes its type, density or state, or is an operator acting on it again
+## (a Prism after a Prism, which keeps a Fragmented 1-2 as it is); -1 when
+## the turn ends first. A pass through an operator is not a change. (It equals `step` itself only when
 ## the particle cap ends the cascade on the very step that made the output.)
 ##
 ## THE WINDOW of a bead's change, in steps relative to the landing L of the
@@ -243,6 +244,15 @@ func _read_operate(event: Dictionary, n: int, i: int, known: Dictionary[int, Dic
 	for id: int in inputs:
 		if out_snapshots.has(id) and known.has(id) and _changed(known[id], out_snapshots[id]):
 			_landed(waiting, id, n)
+	# An operator that acts on it again ends the window too, even when the
+	# act changes nothing (a Prism after a Prism keeps a Fragmented 1-2).
+	var acted: Array = event["actions"]
+	for action: Dictionary in acted:
+		if StringName(action.get("kind", &"")) == GameTypes.KIND_PASS:
+			continue
+		var acted_on: Array = action.get("inputs", [])
+		for id: int in acted_on:
+			_landed(waiting, int(id), n)
 
 	if ReplayLightPlan.acts(event):
 		var made: Dictionary = {
