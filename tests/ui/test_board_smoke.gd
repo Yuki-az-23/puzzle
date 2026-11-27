@@ -56,6 +56,13 @@ extends SceneTree
 ## ground over 0.8 s (sampled with step(), never faster than LIGHT_EASE_MIN).
 ## A lit Echo removed after its wave fades out of the stage (a ghost in
 ## EntropyBackdrop) over at least 0.8 s, its stage light never cut.
+## One baseline (spec 15.33, plan T6b): levels 19 and 22 (stacks of 12) and
+## level 10 (two axes in a cell) replayed to their end, and in every stepped
+## frame every particle's offset from its cell centre is on its travel axis,
+## its bead is inside its cell, it slides to its cell centre plus that
+## offset, each line of a cell has one lead (rings), one last bead
+## (droplets) and the lead is the last one drawn; a string of five or more
+## equal particles writes one number; the effects stay above the particles.
 ## Board visuals and accessibility: on every level, every focusable grid cell
 ## has a name and a non-empty description at the start and after every turn
 ## (spec 14.1); a perfect turn starts the crystal flood (spec 4); winning
@@ -131,6 +138,7 @@ const WavePacer := preload("res://src/main/wave_pacer.gd")
 const ReplayLightPlan := preload("res://src/systems/replay_light_plan.gd")
 const GridGlass := preload("res://src/grid/grid_glass.gd")
 const GridCell := preload("res://src/grid/grid_cell.gd")
+const StackLine := preload("res://src/particles/stack_line.gd")
 
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
 const SCRATCH_SAVE: String = "user://test_board_smoke_save.cfg"
@@ -320,6 +328,7 @@ func _run() -> void:
 	await _test_divider_split()
 	await _test_stage_lights()
 	await _test_wave_in_sync()
+	await _test_stack_lines()
 	if _detail > 0:
 		await _test_particle_cell_descriptions()
 	await _test_missing_level()
@@ -2980,6 +2989,134 @@ func _test_no_effect_dropped(n: int, reduced: bool, label: String) -> void:
 	if reduced:
 		_set_setting("reduced_motion", &"reduced_motion", false)
 		await _frames(2)
+	_check_no_errors(name)
+
+
+## One baseline (spec 15.33): see the header. `want_long` asks for a string
+## (5 or more on one line), `want_cross` for two axes in one cell.
+func _test_stack_lines() -> void:
+	print("")
+	print("--- One baseline: stacks on their travel line ---")
+	var count: int = _levels.call("get_level_count")
+	for want: Array in [[19, true, false], [22, true, false], [10, false, true]]:
+		var n: int = want[0]
+		var want_long: bool = want[1]
+		var want_cross: bool = want[2]
+		if n > count or not _levels.call("has_level", n):
+			continue
+		await _test_stack_lines_on(n, want_long, want_cross)
+
+
+func _test_stack_lines_on(n: int, want_long: bool, want_cross: bool) -> void:
+	var name: String = "one baseline, level %d" % n
+	var board: Control = await _make_framed_board(n, Vector2(1280.0, 1280.0), false)
+	board.set_process(false)
+	board.call("set_cascade_speed", 2.0)
+	var session: GameSession = _session_of(board)
+	var layer: ParticleSpawner = board.get_node("ParticleLayer") as ParticleSpawner
+	var effects_node: Node = layer.get_node_or_null("Effects")
+	var waves: int = 0
+	var frames: int = 0
+	var seen: int = 0
+	var off_axis: int = 0
+	var outside: int = 0
+	var off_target: int = 0
+	var bad_leads: int = 0
+	var bad_lasts: int = 0
+	var bad_order: int = 0
+	var bad_digits: int = 0
+	var effects_under: int = 0
+	var longest: int = 0
+	var strings: int = 0
+	var crossings: int = 0
+	var first_bad: String = ""
+	while session != null and not session.is_finished and waves < 10:
+		if not board.call("play_solution_step") or not board.call("start_pulse"):
+			break
+		waves += 1
+		while board.call("is_replaying") and frames < 40000:
+			await _step_lights(board)
+			frames += 1
+			# lines[cell][dir] = particles, in any order.
+			var lines: Dictionary = {}
+			var top_particle: int = -1
+			for particle: Particle in layer.all_particles():
+				seen += 1
+				top_particle = maxi(top_particle, particle.get_index())
+				var cell_px: float = layer.cell_size
+				var offset: Vector2 = particle.stack_offset
+				var along: float = offset.x if particle.dir.x != 0 else offset.y
+				var cross: float = offset.y if particle.dir.x != 0 else offset.x
+				if absf(cross) > 0.01:
+					off_axis += 1
+					if first_bad.is_empty():
+						first_bad = "particle %d at %s dir %s offset %s" % [particle.particle_id, particle.cell, particle.dir, offset]
+				if absf(along) + StackLine.radius(particle.density, cell_px, particle.scale.x) > cell_px * 0.5 + 0.01:
+					outside += 1
+				if not particle.move_to.is_equal_approx(layer.cell_center(particle.cell) + offset):
+					off_target += 1
+				if not lines.has(particle.cell):
+					lines[particle.cell] = {}
+				var of_cell: Dictionary = lines[particle.cell]
+				if not of_cell.has(particle.dir):
+					var new_line: Array[Particle] = []
+					of_cell[particle.dir] = new_line
+				var line: Array[Particle] = of_cell[particle.dir]
+				line.append(particle)
+			if effects_node != null and top_particle > effects_node.get_index():
+				effects_under += 1
+			for cell: Vector2i in lines:
+				var of_cell: Dictionary = lines[cell]
+				var horizontal: bool = false
+				var vertical: bool = false
+				for dir: Vector2i in of_cell:
+					horizontal = horizontal or dir.x != 0
+					vertical = vertical or dir.y != 0
+					var line: Array[Particle] = of_cell[dir]
+					longest = maxi(longest, line.size())
+					var leads: int = 0
+					var lasts: int = 0
+					var digits: int = 0
+					var lead: Particle = null
+					var equal: bool = true
+					for particle: Particle in line:
+						if particle.ring_lead:
+							leads += 1
+							lead = particle
+						lasts += 1 if particle.show_droplets else 0
+						digits += 1 if particle.show_digit else 0
+						equal = equal and particle.density == line[0].density
+					if leads != 1:
+						bad_leads += 1
+						if first_bad.is_empty():
+							first_bad = "cell %s dir %s: %d leads of %d" % [cell, dir, leads, line.size()]
+					if lasts != 1:
+						bad_lasts += 1
+					if lead != null:
+						for particle: Particle in line:
+							if particle != lead and particle.get_index() > lead.get_index():
+								bad_order += 1
+					if line.size() >= StackLine.STRING_FROM:
+						strings += 1
+						if (equal and digits != 1) or lead == null or not lead.show_digit:
+							bad_digits += 1
+					elif digits != line.size():
+						bad_digits += 1
+				if horizontal and vertical:
+					crossings += 1
+	_check(session.is_finished and seen > 0, "%s: played to its end (%d waves, %d frames, %d particle frames)" % [name, waves, frames, seen])
+	_check(off_axis == 0, "%s: every particle's offset is on its travel axis (%d off; %s)" % [name, off_axis, first_bad])
+	_check(outside == 0, "%s: no bead leaves its cell (%d)" % [name, outside])
+	_check(off_target == 0, "%s: every particle slides to its cell centre plus its offset (%d)" % [name, off_target])
+	_check(bad_leads == 0 and bad_lasts == 0, "%s: each line has one lead and one last bead (%d, %d; %s)" % [name, bad_leads, bad_lasts, first_bad])
+	_check(bad_order == 0, "%s: a line's lead is drawn last (%d)" % [name, bad_order])
+	_check(bad_digits == 0, "%s: a string of equal particles writes one number, a short line all of them (%d)" % [name, bad_digits])
+	_check(effects_node != null and effects_under == 0, "%s: the effects stay above the particles (%d)" % [name, effects_under])
+	if want_long:
+		_check(longest >= StackLine.STRING_FROM and strings > 0, "%s: a string of beads was on the board (longest line %d)" % [name, longest])
+	if want_cross:
+		_check(crossings > 0, "%s: two axes shared a cell (%d frames)" % [name, crossings])
+	await _free_framed_board(board)
 	_check_no_errors(name)
 
 

@@ -21,7 +21,8 @@ extends Control
 ##
 ## STATIC (reduced motion, or finish()): TutorialDemo.Frame drawn as one
 ## picture - the operators, a dotted path with arrow heads where particles
-## went, one drawing of each particle on its way, a word next to every
+## went, one drawing of each particle on its way (those on one spot on
+## their travel line, StackLine, as in the animation), a word next to every
 ## operator that acted ("merge", "split", "max 9: -3"), a tick where particles
 ## were collected and a cross with "lost" where they were lost, and the gauge
 ## at its final value with "inside / outside the zone" written out. A waiting
@@ -53,6 +54,7 @@ const GridCell := preload("res://src/grid/grid_cell.gd")
 const OperatorView := preload("res://src/operators/operator_view.gd")
 const Particle := preload("res://src/particles/particle.gd")
 const ParticleSpawner := preload("res://src/particles/particle_spawner.gd")
+const StackLine := preload("res://src/particles/stack_line.gd")
 const EntropyGauge := preload("res://src/ui/entropy_gauge.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 const GRID_CELL_SCENE: PackedScene = preload("res://src/grid/grid_cell.tscn")
@@ -691,31 +693,54 @@ func _draw_frame(canvas: Control, picture: TutorialDemo.Frame, alpha: float) -> 
 		ThemePalette.draw_dotted_line(canvas, start, end, color, width, dash, dash)
 		ThemePalette.draw_arrow_head(canvas, start.lerp(end, 0.66), end - start, _cell * 0.13, _cell * 0.13, color)
 
-	# One drawing of every particle on its way (shape, pattern, density).
-	# Different particles on the same spot fan out, like a stack on the board.
-	var sharing: Dictionary[Vector2, int] = {}
+	# One drawing of every particle on its way (shape, density). Different
+	# particles on the same spot sit on their travel line, like a stack on
+	# the board (StackLine), each line drawn from its back.
+	var spots: Array[Vector2] = []
+	var sharing: Dictionary[Vector2, Array] = {}
 	for ghost: Dictionary in picture.ghosts:
 		var spot: Vector2 = ghost["at"]
-		sharing[spot] = sharing.get(spot, 0) + 1
-	var placed: Dictionary[Vector2, int] = {}
-	for ghost: Dictionary in picture.ghosts:
-		var at_cells: Vector2 = ghost["at"]
-		var ghost_type: int = ghost["type"]
-		var density: int = ghost["density"]
-		var state: int = ghost["state"]
-		var count: int = ghost["count"]
-		var dir: Vector2i = ghost["dir"]
-		var together: int = sharing.get(at_cells, 1)
-		var slot: int = placed.get(at_cells, 0)
-		placed[at_cells] = slot + 1
-		var radius: float = Particle.radius_for(density, _cell) * 0.9 * _stack_scale(together).x
-		var at: Vector2 = at_cells * _cell + _stack_offset(slot, together) * 1.15
-		at = Vector2(clampf(at.x, radius, _pixels_x() - radius), clampf(at.y, radius, _pixels_y() - radius))
-		Particle.draw_icon(canvas, at, radius, ghost_type, state, str(density), alpha, false, Vector2(dir))
-		if count > 1:
-			ThemePalette.draw_text_centered(
-				canvas, at + Vector2(radius * 1.05, radius * 1.0), "x%d" % count, text_size,
-				Color(UiStyle.color(&"text.primary"), alpha), 5, Color(UiStyle.color(&"bg.base"), alpha))
+		if not sharing.has(spot):
+			var new_group: Array[Dictionary] = []
+			sharing[spot] = new_group
+			spots.append(spot)
+		var group: Array[Dictionary] = sharing[spot]
+		group.append(ghost)
+	for spot: Vector2 in spots:
+		var group: Array[Dictionary] = sharing[spot]
+		var together: int = group.size()
+		var ghost_scale: float = 0.9 * ParticleSpawner.stack_scale(together).x
+		var dirs: Array[Vector2i] = []
+		var densities: Array[int] = []
+		for ghost: Dictionary in group:
+			var ghost_dir: Vector2i = ghost["dir"]
+			var ghost_density: int = ghost["density"]
+			dirs.append(ghost_dir)
+			densities.append(ghost_density)
+		var slots: Array[Dictionary] = StackLine.slots(dirs, densities, _cell, ghost_scale)
+		var by_order: Array[int] = []
+		by_order.resize(together)
+		for index: int in together:
+			var order: int = slots[index]["order"]
+			by_order[order] = index
+		for index: int in by_order:
+			var ghost: Dictionary = group[index]
+			var slot: Dictionary = slots[index]
+			var ghost_type: int = ghost["type"]
+			var density: int = ghost["density"]
+			var state: int = ghost["state"]
+			var count: int = ghost["count"]
+			var dir: Vector2i = ghost["dir"]
+			var offset: Vector2 = slot["offset"]
+			var digit: bool = slot["digit"]
+			var radius: float = Particle.radius_for(density, _cell) * ghost_scale
+			var at: Vector2 = spot * _cell + offset
+			at = Vector2(clampf(at.x, radius, _pixels_x() - radius), clampf(at.y, radius, _pixels_y() - radius))
+			Particle.draw_icon(canvas, at, radius, ghost_type, state, str(density) if digit else "", alpha, false, Vector2(dir))
+			if count > 1:
+				ThemePalette.draw_text_centered(
+					canvas, at + Vector2(radius * 1.05, radius * 1.0), "x%d" % count, text_size,
+					Color(UiStyle.color(&"text.primary"), alpha), 5, Color(UiStyle.color(&"bg.base"), alpha))
 
 	# Where they ended: a tick on a collector, a cross and "lost" elsewhere.
 	for end_mark: Dictionary in picture.ends:
@@ -1015,37 +1040,14 @@ func _process(delta: float) -> void:
 		_advance()
 
 
-func _stack_offset(index: int, count: int) -> Vector2:
-	if count <= 1:
-		return Vector2.ZERO
-	var reach: float = _cell * (0.2 if count <= 4 else 0.26)
-	var angle: float = TAU * float(index) / float(count) - PI * 0.5
-	return Vector2(cos(angle), sin(angle)) * reach
-
-
-static func _stack_scale(count: int) -> Vector2:
-	if count <= 1:
-		return Vector2.ONE
-	if count == 2:
-		return Vector2(0.9, 0.9)
-	if count <= 4:
-		return Vector2(0.78, 0.78)
-	return Vector2(0.62, 0.62)
-
-
-## Everything moves first; particles heading for the same cell fan out.
+## Everything moves first; particles heading for the same cell line up on
+## their travel line (ParticleSpawner.line_up(), as on the board).
 func _start_step(index: int) -> void:
 	_landed = false
 	_moves.clear()
 	_entry["step"] = index
 	var step: Array = _result.steps[index]
-	var heading: Dictionary[Vector2i, int] = {}
-	for event: Dictionary in step:
-		var kind: StringName = event["t"]
-		if kind == &"move":
-			var to: Vector2i = event["to"]
-			heading[to] = heading.get(to, 0) + 1
-	var arrived: Dictionary[Vector2i, int] = {}
+	var heading: Dictionary[Vector2i, Array] = {}
 	for event: Dictionary in step:
 		var kind: StringName = event["t"]
 		if kind != &"move":
@@ -1055,16 +1057,19 @@ func _start_step(index: int) -> void:
 		var particle: Particle = _particles.get_particle(id)
 		if particle == null:
 			continue
-		var slot: int = arrived.get(to, 0)
-		arrived[to] = slot + 1
-		var total: int = heading.get(to, 1)
 		particle.cell = to
-		particle.stack_offset = _stack_offset(slot, total)
-		particle.scale = _stack_scale(total)
-		particle.ring_lead = slot == 0
-		particle.move_from = particle.position
-		particle.move_to = _particles.cell_center(to) + particle.stack_offset
-		_moves.append(particle)
+		if not heading.has(to):
+			var new_group: Array[Particle] = []
+			heading[to] = new_group
+		var group: Array[Particle] = heading[to]
+		group.append(particle)
+	for to: Vector2i in heading:
+		var group: Array[Particle] = heading[to]
+		_particles.line_up(group)
+		for particle: Particle in group:
+			particle.move_from = particle.position
+			particle.move_to = _particles.cell_center(to) + particle.stack_offset
+			_moves.append(particle)
 	if _moves.is_empty():
 		_land_step()
 
@@ -1136,11 +1141,8 @@ func _land_step() -> void:
 
 func _restack(pos: Vector2i) -> void:
 	var here: Array[Particle] = _particles.particles_in_cell(pos)
-	for index: int in here.size():
-		var particle: Particle = here[index]
-		particle.stack_offset = _stack_offset(index, here.size())
-		particle.scale = _stack_scale(here.size())
-		particle.ring_lead = index == 0
+	_particles.line_up(here)
+	for particle: Particle in here:
 		particle.position = _particles.cell_center(pos) + particle.stack_offset
 		particle.move_from = particle.position
 		particle.move_to = particle.position

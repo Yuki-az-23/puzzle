@@ -91,8 +91,10 @@ extends Node2D
 ## The Particle node builds its quads once a frame (_draw()), draws the bead
 ## layer itself and the light layer on a child LightLayer with the additive
 ## material, behind the body. `show_droplets` (true) lets a stack give the
-## droplets to one of its beads only. The debug wireframe is an outline and
-## letters, with no bead and no light.
+## droplets to one of its beads only, and `show_digit` (true) lets a string
+## of beads write one number (digit_label(); ParticleSpawner.line_up() sets
+## both, with `ring_lead`, from StackLine). The debug wireframe is an outline
+## and letters, with no bead and no light, and always writes the density.
 ##
 ## The static draw_icon() draws the same picture on any CanvasItem (the wave
 ## preview, the Observers, the Emitters, captions): the bead through
@@ -242,6 +244,10 @@ var move_to: Vector2 = Vector2.ZERO
 var stack_offset: Vector2 = Vector2.ZERO
 ## False: an Excited bead draws no droplets (a stack shows them on one bead).
 var show_droplets: bool = true
+## False: the density is not written on the bead (a string of equal beads
+## shows one number, StackLine DIGITS). The wireframe writes it anyway, and
+## describe() always tells it.
+var show_digit: bool = true
 ## Rings: only the lead of a stack has them (the board sets this where it
 ## places a stack; a particle alone is its own lead).
 var ring_lead: bool = true
@@ -345,6 +351,11 @@ func radius() -> float:
 	return radius_for(density, cell_size)
 
 
+## The density as drawn on the particle: "" while a stack hides the digit.
+func digit_label() -> String:
+	return str(density) if show_digit or wireframe else ""
+
+
 ## "Amplitude circle particle, density 5, drifting".
 func describe() -> String:
 	return GameTypes.describe_particle(type, density, state)
@@ -431,14 +442,14 @@ func _draw() -> void:
 	_quads.clear()
 	var look: StringName = LookLevel.of_settings(ThemePalette.settings())
 	if wireframe or not LookLevel.bead_shown(look) or body < 2.0:
-		draw_icon(self, Vector2.ZERO, body, type, state, str(density), 1.0, wireframe, Vector2(dir), sub_label, density, false)
+		draw_icon(self, Vector2.ZERO, body, type, state, digit_label(), 1.0, wireframe, Vector2(dir), sub_label, density, false)
 	else:
 		bead_quads(_quads, Vector2.ZERO, body, type, state, 1.0, Vector2(dir), bead_detail(body), look, density, show_droplets)
 		# The rings keep the bead's own radius: they do not breathe with it.
 		ring_quads(_quads, Vector2.ZERO, radius(), type, state, 1.0, Vector2(dir), look,
 			_ring_on, _ring_turn, particle_id, _ring_age, cell_size, _ring_moving)
 		draw_bead(self, _quads, LAYER_BEAD)
-		draw_labels(self, Vector2.ZERO, body, str(density), sub_label, 1.0)
+		draw_labels(self, Vector2.ZERO, body, digit_label(), sub_label, 1.0)
 	if _light != null:
 		_light.queue_redraw()
 	if _crystal_left > 0.0 and not wireframe:

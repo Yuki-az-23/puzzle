@@ -177,6 +177,16 @@ extends Control
 ##           with the play report's extras (spec 15.21),
 ##           a banner is shown and the board navigates to &"level_complete".
 ##
+## THE STACK (spec 15.33, "one baseline")
+##   Particles that share a cell sit on their own travel line through the
+##   cell centre, so a stack stays on the stream's path: _start_step() hands
+##   the particles heading for each cell, and _restack() the particles of a
+##   cell where something spawned or an operator acted, to
+##   ParticleSpawner.line_up() (the rule is the pure StackLine) and then
+##   sets where they are or slide to. From five on a line it is a string of
+##   beads with the number on its lead. A look only: the cell's accessible
+##   text and the cell inspector keep telling every density.
+##
 ## REWIND AND STAMINA (spec 15.19)
 ##   While planning a wave (never during the replay, after the end or under a
 ##   dialog) the player can go back: rewind(false) to the planning of the
@@ -4441,26 +4451,6 @@ func _spawned_wave(result: TurnResult) -> Array[Dictionary]:
 	return wave
 
 
-func _stack_offset(index: int, count: int) -> Vector2:
-	if count <= 1:
-		return Vector2.ZERO
-	var reach: float = _cell_size * (0.2 if count <= 4 else 0.26)
-	var angle: float = TAU * float(index) / float(count) - PI * 0.5
-	return Vector2(cos(angle), sin(angle)) * reach
-
-
-## Particles that share a cell are drawn smaller so the stack stays readable
-## (the number on each one still gives its density).
-func _stack_scale(count: int) -> Vector2:
-	if count <= 1:
-		return Vector2.ONE
-	if count == 2:
-		return Vector2(0.9, 0.9)
-	if count <= 4:
-		return Vector2(0.78, 0.78)
-	return Vector2(0.62, 0.62)
-
-
 func _emit_cascade(event: Dictionary) -> void:
 	var events: GameEventsScript = _events()
 	if events != null:
@@ -4476,14 +4466,9 @@ func _start_step(index: int) -> void:
 	if not _replay_instant:
 		_set_status(I18n.t("Cascade step %d of %d.") % [index, maxi(1, _replay_result.step_count)] if index > 0 else I18n.t("Particles enter the grid."))
 
-	# Everything moves first. Particles heading for the same cell fan out.
-	var heading: Dictionary[Vector2i, int] = {}
-	for event: Dictionary in step:
-		var kind: StringName = event["t"]
-		if kind == &"move":
-			var to: Vector2i = event["to"]
-			heading[to] = heading.get(to, 0) + 1
-	var arrived: Dictionary[Vector2i, int] = {}
+	# Everything moves first. Particles heading for the same cell line up on
+	# their travel line (THE STACK in the header; ParticleSpawner.line_up()).
+	var heading: Dictionary[Vector2i, Array] = {}
 	for event: Dictionary in step:
 		var kind: StringName = event["t"]
 		if kind != &"move":
@@ -4494,16 +4479,19 @@ func _start_step(index: int) -> void:
 		var particle: Particle = _particle_layer.get_particle(id)
 		if particle == null:
 			continue
-		var slot: int = arrived.get(to, 0)
-		arrived[to] = slot + 1
-		var total: int = heading.get(to, 1)
 		particle.cell = to
-		particle.stack_offset = _stack_offset(slot, total)
-		particle.scale = _stack_scale(total)
-		particle.ring_lead = slot == 0
-		particle.move_from = particle.position
-		particle.move_to = _particle_layer.cell_center(to) + particle.stack_offset
-		_replay_moves.append(particle)
+		if not heading.has(to):
+			var new_group: Array[Particle] = []
+			heading[to] = new_group
+		var group: Array[Particle] = heading[to]
+		group.append(particle)
+	for to: Vector2i in heading:
+		var group: Array[Particle] = heading[to]
+		_particle_layer.line_up(group)
+		for particle: Particle in group:
+			particle.move_from = particle.position
+			particle.move_to = _particle_layer.cell_center(to) + particle.stack_offset
+			_replay_moves.append(particle)
 	# The rings' count follows the number on the board, once per step.
 	_particle_layer.settle_rings()
 
@@ -4557,11 +4545,8 @@ func _land_step() -> void:
 
 func _restack(pos: Vector2i) -> void:
 	var here: Array[Particle] = _particle_layer.particles_in_cell(pos)
-	for index: int in here.size():
-		var particle: Particle = here[index]
-		particle.stack_offset = _stack_offset(index, here.size())
-		particle.scale = _stack_scale(here.size())
-		particle.ring_lead = index == 0
+	_particle_layer.line_up(here)
+	for particle: Particle in here:
 		particle.position = _particle_layer.cell_center(pos) + particle.stack_offset
 		particle.move_from = particle.position
 		particle.move_to = particle.position

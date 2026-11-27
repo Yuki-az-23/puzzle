@@ -18,6 +18,15 @@ extends Node2D
 ## The board feeds it TurnResult events: spawn() for "spawn" events and for
 ## new "operate" outputs, remove() for collected / lost / consumed particles.
 ## Positions are pixels inside the board (cell (0, 0) starts at the origin).
+##
+## STACKS (spec 15.33 "one baseline"): the particles that share a cell sit on
+## their own travel line, never in a ring. Whoever moves particles (the
+## board's replay, the tutorial stage) hands the particles of ONE cell, in
+## the order they arrive, to line_up(): it asks StackLine where each goes
+## and sets its stack_offset, scale (stack_scale()), ring_lead,
+## show_droplets and show_digit, and orders them as children so a line is
+## drawn from its back and its lead is whole. The caller then sets the
+## positions (cell_center(cell) + stack_offset).
 ## Once per cascade step it calls settle_rings(), which tells the particles
 ## how many are on the board (their rings thin out on a crowded board, spec
 ## 15.33; the particles draw their own rings).
@@ -64,6 +73,7 @@ const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const Particle := preload("res://src/particles/particle.gd")
 const StageLight := preload("res://src/ui/stage_light.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
+const StackLine := preload("res://src/particles/stack_line.gd")
 
 ## Effects at which an ambient effect gives way (THE DOZEN).
 const MAX_LIT_EFFECTS: int = 12
@@ -219,6 +229,56 @@ func particles_in_cell(cell: Vector2i) -> Array[Particle]:
 		if particle.cell == cell:
 			result.append(particle)
 	return result
+
+
+## Particles that share a cell are drawn smaller so the stack stays readable.
+static func stack_scale(count: int) -> Vector2:
+	if count <= 1:
+		return Vector2.ONE
+	if count == 2:
+		return Vector2(0.9, 0.9)
+	if count <= 4:
+		return Vector2(0.78, 0.78)
+	return Vector2(0.62, 0.62)
+
+
+## Places the particles of ONE cell on their travel lines (STACKS in the
+## header). `group` is every particle of that cell in the order they arrive;
+## the cell size is this layer's. It sets each one's stack_offset, scale,
+## ring_lead, show_droplets and show_digit and the draw order inside the
+## group (the group ends up above the other particles, under the effects).
+## It does not move anything: the caller sets position / move_to.
+func line_up(group: Array[Particle]) -> void:
+	var count: int = group.size()
+	if count == 0:
+		return
+	var scale_now: Vector2 = stack_scale(count)
+	var dirs: Array[Vector2i] = []
+	var densities: Array[int] = []
+	for particle: Particle in group:
+		dirs.append(particle.dir)
+		densities.append(particle.density)
+	var slots: Array[Dictionary] = StackLine.slots(dirs, densities, cell_size, scale_now.x)
+	var by_order: Array[Particle] = []
+	by_order.resize(count)
+	for index: int in count:
+		var particle: Particle = group[index]
+		var slot: Dictionary = slots[index]
+		var order: int = slot["order"]
+		particle.stack_offset = slot["offset"]
+		particle.scale = scale_now
+		particle.ring_lead = slot["lead"]
+		particle.show_droplets = slot["last"]
+		particle.show_digit = slot["digit"]
+		particle.queue_redraw()
+		by_order[order] = particle
+	if count == 1:
+		return
+	for particle: Particle in by_order:
+		if particle != null and particle.get_parent() == self:
+			move_child(particle, -1)
+	if _effects_node != null:
+		move_child(_effects_node, -1)
 
 
 ## Tells every particle how many are on the board, which lowers the number
