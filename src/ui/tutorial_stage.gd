@@ -42,7 +42,9 @@ extends Control
 ##                 window still open eases to its end there and is never cut
 ##   finish()      at the next beat's "plan" entry, in _show_final() and in
 ##                 _stop()
-## The settled picture and reduced motion show none of it (the words do).
+## The settled picture and reduced motion show none of it (the words do);
+## a light or remains still lit when the picture settles falls on its own
+## (_show_final() clears the particles without `effects_too`).
 ## The floating word of each act ("merge", "max 9: -3") stays as it was.
 ##
 ## STATIC (reduced motion, or finish()): TutorialDemo.Frame drawn as one
@@ -590,7 +592,9 @@ func _show_final() -> void:
 		return
 	var last: TutorialDemo.Beat = _run.beats[_run.beats.size() - 1]
 	_end_looks()
-	_particles.clear(true)
+	# Lit lights and remains fall on their own; waiting ones were never lit.
+	_particles.clear()
+	_particles.drop_waiting()
 	_moves.clear()
 	_taps.clear()
 	_action_mark = {}

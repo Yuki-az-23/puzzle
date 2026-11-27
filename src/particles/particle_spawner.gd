@@ -83,9 +83,12 @@ extends Node2D
 ## falls to nothing over StageLight.FALL_SECONDS of real time
 ## (remains_alpha()). They are drawn by the first child "Remains", under
 ## the particles; while a ghost is over its operator's cell the pill's sign
-## is drawn again over it (SIGNS). effect_count(), effects_of() and
-## dropped_effects() do not count them. Nothing is drawn of them under
-## reduced motion or in high contrast (the driver adds none there).
+## is drawn again over it (SIGNS), until the operators change
+## (drop_remains_signs()). effect_count(), effects_of() and
+## dropped_effects() do not count them. In high contrast each is drawn as a
+## fading outline of the particle's shape in its colour (no fill, no tint;
+## remains_outline()). Nothing is drawn of them under reduced motion, with
+## high contrast or without (remains_shown_at(); the driver adds none there).
 ##
 ## THE MEETINGS (spec 15.33 "Meetings are a look, never a rule"; the rules
 ## are the pure ParticleMeetings, src/ui/look/particle_meetings.gd). When
@@ -103,8 +106,11 @@ extends Node2D
 ## its fall. Drawn on the additive "Lights" child, under the beads:
 ##   Full   a thread: one soft quad between the two centres, the first
 ##          particle's colour at its end and the second's at the other,
-##          alpha MEETING_THREAD_ALPHA x light x (1 - length /
-##          MEETING_THREAD_CELLS cells); on each bead a HALO quad of the
+##          alpha meeting_thread_alpha(): MEETING_THREAD_ALPHA x light x
+##          near, where near eases (at the light rate, 1 / LIGHT_EASE_MIN a
+##          second) toward 1 - length / MEETING_THREAD_CELLS cells, so a
+##          bead that jumps (a restack, a collect) never cuts the thread;
+##          under 1 px between the centres only the span is skipped; on each bead a HALO quad of the
 ##          OTHER's colour, MEETING_HALO_REACH radii wide, alpha
 ##          MEETING_HALO_ALPHA x light; and each bead's rings lean halfway
 ##          to the other's colour (Particle.ring_lean; no new ring)
@@ -732,6 +738,18 @@ func add_remains(key: String, spec: Dictionary) -> bool:
 	return true
 
 
+## The operators changed (placed, removed, moved or turned while remains
+## still fall after a replay): no remains draws its operator's sign again,
+## because the sign it remembers may no longer be on its cell. The remains
+## themselves fall on as before.
+func drop_remains_signs() -> void:
+	var had: bool = false
+	for left: Dictionary in _remains:
+		had = left.erase("op") or had
+	if had and _signs_node != null:
+		_signs_node.queue_redraw()
+
+
 ## Things left behind that are still on screen.
 func remains_count() -> int:
 	return _remains.size()
@@ -755,30 +773,74 @@ static func remains_place(entry: Dictionary) -> Vector2:
 	return (entry["pos"] as Vector2) + (entry.get("drift", Vector2.ZERO) as Vector2) * (1.0 - (1.0 - t) * (1.0 - t))
 
 
-# Remains are drawn only where a bead is and motion is on (Full, Light).
+## Whether what is left behind is added and drawn at look level `look` with
+## the reduced motion setting `reduced`: whenever motion is on (Full, Light
+## and high contrast); never under reduced motion, with high contrast or
+## without (high contrast beats reduced motion in the look level, but not
+## for motion).
+static func remains_shown_at(look: StringName, reduced: bool) -> bool:
+	return look != LookLevel.REDUCED and not reduced
+
+
+## True when what is left behind is drawn as a fading outline of the
+## particle's shape, no fill and no tint (high contrast); else as a glass
+## ghost or ring.
+static func remains_outline(look: StringName) -> bool:
+	return look == LookLevel.CONTRAST
+
+
+## The closed outline (layer pixels) of one of remains() now, as high
+## contrast draws it: the particle type's shape at its place and size.
+static func remains_outline_points(entry: Dictionary) -> PackedVector2Array:
+	var points: PackedVector2Array = Particle.shape_points(
+		GameTypes.particle_shape(int(entry.get("type", 0))), remains_radius(entry), remains_place(entry))
+	if not points.is_empty():
+		points.append(points[0])
+	return points
+
+
+## The radius (pixels) one of remains() is drawn at now: a ghost shrinks to
+## GHOST_END_SCALE, a skin grows to SKIN_END_SCALE, over its fall.
+static func remains_radius(entry: Dictionary) -> float:
+	var t: float = clampf(float(entry.get("age", 0.0)) / StageLight.FALL_SECONDS, 0.0, 1.0)
+	var end: float = SKIN_END_SCALE if entry.get("kind", REMAINS_GHOST) == REMAINS_SKIN else GHOST_END_SCALE
+	return float(entry.get("radius", 0.0)) * lerpf(1.0, end, t)
+
+
+# Remains are drawn whenever motion is on (remains_shown_at()).
 func _remains_shown() -> bool:
-	return not _remains.is_empty() and LookLevel.halos_shown(LookLevel.of_settings(ThemePalette.settings()))
+	return not _remains.is_empty() and remains_shown_at(LookLevel.of_settings(ThemePalette.settings()), ThemePalette.reduced_motion())
 
 
 func _draw_remains() -> void:
 	if not _remains_shown():
 		return
 	var look: StringName = LookLevel.of_settings(ThemePalette.settings())
+	if remains_outline(look):
+		# High contrast: a fading outline in the particle's colour, no fill.
+		for left: Dictionary in _remains:
+			var fade: float = remains_alpha(left) / Particle.GLASS_ALPHA
+			if fade <= 0.0:
+				continue
+			var color: Color = ThemePalette.particle_color(int(left.get("type", 0)))
+			color.a = fade
+			_remains_node.draw_polyline(remains_outline_points(left), color,
+				ThemePalette.particle_outline_width(remains_radius(left)), true)
+		return
 	_remains_quads.clear()
 	for left: Dictionary in _remains:
 		var alpha: float = remains_alpha(left)
 		if alpha <= 0.0:
 			continue
-		var t: float = clampf(float(left["age"]) / StageLight.FALL_SECONDS, 0.0, 1.0)
 		var at: Vector2 = remains_place(left)
 		var type: int = int(left.get("type", 0))
 		if left["kind"] == REMAINS_SKIN:
-			var ring: float = float(left["radius"]) * lerpf(1.0, SKIN_END_SCALE, t)
+			var ring: float = remains_radius(left)
 			var color: Color = ThemePalette.particle_color(type)
 			_remains_quads.add_square(Particle.LAYER_BEAD, at, ring * BeadTextures.half_side(BeadTextures.Part.RING),
 				BeadTextures.tile(GameTypes.particle_shape(type), BeadTextures.Part.RING, ring), Color(color.r, color.g, color.b, alpha))
 		else:
-			var body: float = float(left["radius"]) * lerpf(1.0, GHOST_END_SCALE, t)
+			var body: float = remains_radius(left)
 			Particle.bead_quads(_remains_quads, at, body, type, GameTypes.ParticleState.DRIFTING, alpha,
 				Vector2.ZERO, Particle.bead_detail(body), look, 0, false)
 	Particle.draw_bead(_remains_node, _remains_quads, Particle.LAYER_BEAD)
@@ -806,6 +868,7 @@ func add_meeting(a: int, b: int) -> bool:
 		"pos_a": first.position + first.nudge, "pos_b": second.position + second.nudge,
 		"radius_a": first.drawn_radius(), "radius_b": second.drawn_radius(),
 		"age": 0.0, "dur": StageLight.effect_seconds(MEETING_SECONDS),
+		"near": _meeting_near_target(first.position + first.nudge, second.position + second.nudge),
 	})
 	set_process(true)
 	return true
@@ -833,7 +896,8 @@ func meeting_busy() -> Dictionary[int, bool]:
 
 
 ## Copies of the meetings alive ({a, b, type_a, type_b, pos_a, pos_b (layer
-## pixels), radius_a, radius_b (pixels), age, dur}), oldest first, for tests.
+## pixels), radius_a, radius_b (pixels), age, dur, near}), oldest first, for
+## tests.
 func meetings() -> Array[Dictionary]:
 	return _meetings.duplicate(true)
 
@@ -842,6 +906,18 @@ func meetings() -> Array[Dictionary]:
 ## real-seconds age (it rises over 0.5 s and falls over 0.5 s).
 static func meeting_alpha(entry: Dictionary) -> float:
 	return StageLight.envelope(float(entry.get("age", 0.0)), float(entry.get("dur", 0.0)))
+
+
+## The thread's alpha of one of meetings(): MEETING_THREAD_ALPHA x
+## meeting_alpha() x its eased nearness (0..1).
+static func meeting_thread_alpha(entry: Dictionary) -> float:
+	return MEETING_THREAD_ALPHA * meeting_alpha(entry) * clampf(float(entry.get("near", 0.0)), 0.0, 1.0)
+
+
+# How near two bead centres are for the thread: 1 together, 0 at
+# MEETING_THREAD_CELLS cells or more.
+func _meeting_near_target(pos_a: Vector2, pos_b: Vector2) -> float:
+	return clampf(1.0 - pos_a.distance_to(pos_b) / (MEETING_THREAD_CELLS * cell_size), 0.0, 1.0)
 
 
 # One frame of the meetings: each ages in real seconds, follows its two
@@ -863,6 +939,9 @@ func _step_meetings(seconds: float) -> void:
 			meeting["radius_" + side[0]] = particle.drawn_radius()
 			var other: Color = ThemePalette.particle_color(int(meeting["type_" + side[1]]))
 			particle.ring_lean = Color(other.r, other.g, other.b, light)
+		# The nearness eases at the light rate: a jump never cuts the thread.
+		var target: float = _meeting_near_target(meeting["pos_a"], meeting["pos_b"])
+		meeting["near"] = move_toward(float(meeting.get("near", target)), target, seconds / UiStyle.LIGHT_EASE_MIN)
 		if over:
 			_meetings.remove_at(at)
 

@@ -63,10 +63,12 @@ extends RefCounted
 ## per operator cell that has a bead in its glass whose centre is on that
 ## cell (over_cell()), at the deepest immerse there. A bead that has slid
 ## on still eases out of the glass, but it covers no sign. Under
-## reduced motion (LookLevel.REDUCED) nothing is shown: every look is
-## neutral and no sign is drawn (the board lands at once and writes the
-## action word, as before). In high contrast the values are written and the
-## particle draws size, digit and place only.
+## reduced motion nothing is shown: every look is neutral and no sign is
+## drawn (the board lands at once and writes the action word, as before).
+## That is the reduced motion setting itself, also with high contrast on
+## (where the look level is CONTRAST). In high contrast without reduced
+## motion the values are written and the particle draws size, digit and
+## place only.
 ##
 ## THE LIGHT (ParticleSpawner THE OPERATORS' LIGHT). light_up(key, lead,
 ## step_seconds) is called with the light hit of the entry `key` (the board:
@@ -93,7 +95,9 @@ extends RefCounted
 ## it never reads as a particle lost on the next cell.
 ## Each has the key "<entry key>:<particle id>", so it is added once and a
 ## later act never restarts it. They are real-seconds things of the spawner
-## and play on after finish(). None at a level without halos.
+## and play on after finish(). In high contrast the spawner draws them as a
+## fading outline; none under reduced motion
+## (ParticleSpawner.remains_shown_at()).
 ##
 ## MEETINGS (spec 15.33 "Meetings are a look, never a rule"; ParticleSpawner
 ## THE MEETINGS). start_step() asks the pure ParticleMeetings, once per
@@ -339,7 +343,7 @@ func land_step(step: int) -> void:
 	if _plan == null or _spawner == null or not is_instance_valid(_spawner):
 		return
 	var cell_px: float = maxf(_spawner.cell_size, 0.001)
-	var leaves: bool = LookLevel.halos_shown(LookLevel.of_settings(ThemePalette.settings()))
+	var leaves: bool = ParticleSpawner.remains_shown_at(LookLevel.of_settings(ThemePalette.settings()), ThemePalette.reduced_motion())
 	for entry: Dictionary in _plan.of_step(step):
 		if leaves:
 			_leave_remains(entry, cell_px)
@@ -378,7 +382,9 @@ func frame(step: int, fraction: float, landed: bool) -> void:
 			after = maxf(after, 0.0) if landed else minf(after, -0.000001)
 		_spawner.set_act_progress(key, after)
 	var now: Dictionary[int, Dictionary] = {}
-	if LookLevel.of_settings(ThemePalette.settings()) != LookLevel.REDUCED:
+	# The reduced motion setting itself, not the look level: high contrast
+	# beats reduced motion there, but never brings the motion back.
+	if not ThemePalette.reduced_motion():
 		now = values(step, fraction, landed)
 	for id: int in _touched:
 		if not now.has(id):

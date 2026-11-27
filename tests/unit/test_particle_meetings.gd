@@ -380,6 +380,37 @@ func test_a_meeting_outlives_its_particles_and_keeps_its_place() -> void:
 	layer.queue_free()
 
 
+func test_the_thread_eases_when_the_beads_jump() -> void:
+	var layer: ParticleSpawner = _spawner()
+	var a: Particle = layer.spawn(_snap(1, RED, Vector2i(0, 0)))
+	var b: Particle = layer.spawn(_snap(2, BLUE, Vector2i(1, 0)))
+	assert_true(layer.add_meeting(1, 2))
+	var dt: float = 1.0 / 60.0
+	# Two lights in one (the envelope and the nearness) may each move at the
+	# light rate: never faster than twice it, and never a cut.
+	var most: float = ParticleSpawner.MEETING_THREAD_ALPHA * 2.0 * dt / UiStyle.LIGHT_EASE_MIN + 0.0005
+	var last: float = ParticleSpawner.meeting_thread_alpha(layer.meetings()[0])
+	var steepest: float = 0.0
+	var thread_seen: float = 0.0
+	for frame: int in 70:
+		# Half way through the beads jump apart (a restack, a collect), then
+		# one passes right through the other.
+		if frame == 30:
+			b.position = a.position + Vector2(layer.cell_size * 1.8, 0.0)
+		if frame == 40:
+			b.position = a.position
+		layer.call("_process", dt)
+		if layer.meeting_count() == 0:
+			break
+		var now: float = ParticleSpawner.meeting_thread_alpha(layer.meetings()[0])
+		steepest = maxf(steepest, absf(now - last))
+		thread_seen = maxf(thread_seen, now)
+		last = now
+	assert_true(thread_seen > 0.1, "the thread shows (%.2f)" % thread_seen)
+	assert_true(steepest <= most, "the thread never jumps: %.4f a frame, at most %.4f" % [steepest, most])
+	layer.queue_free()
+
+
 func test_the_cap_in_the_spawner() -> void:
 	var layer: ParticleSpawner = _spawner()
 	for id: int in 20:

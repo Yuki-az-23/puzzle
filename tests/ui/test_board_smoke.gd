@@ -2180,16 +2180,90 @@ func _test_operator_lights() -> void:
 	_check(totals["rays"] > 0 and totals["rings"] > 0 and totals["motes"] > 0, "a split had rays, a copy rings, a merge motes (%d, %d, %d)" % [totals["rays"], totals["rings"], totals["motes"]])
 	_check(totals["ghost_signs"] > 0, "a ghost over its operator's cell was under that operator's sign (%d frames)" % totals["ghost_signs"])
 	if 20 <= count and _levels.call("has_level", 20):
-		for mode: StringName in [&"contrast", &"reduced"]:
+		# High contrast: no light, but a Tide still leaves its remains (drawn
+		# as a fading outline). Reduced motion, with high contrast or
+		# without: neither.
+		for mode: StringName in [&"contrast", &"reduced", &"contrast_reduced"]:
 			var none: Dictionary = {"lit": {}, "remains": {}, "rays": 0, "rings": 0, "motes": 0, "ghost_signs": 0, "frames": 0}
-			var property: String = "high_contrast_mode" if mode == &"contrast" else "reduced_motion"
-			var key: StringName = &"high_contrast" if mode == &"contrast" else &"reduced_motion"
-			_set_setting(property, key, true)
+			var contrast: bool = mode != &"reduced"
+			var reduced: bool = mode != &"contrast"
+			_set_setting("high_contrast_mode", &"high_contrast", contrast)
+			_set_setting("reduced_motion", &"reduced_motion", reduced)
 			await _test_operator_lights_on(20, mode, none)
-			_set_setting(property, key, false)
+			_set_setting("high_contrast_mode", &"high_contrast", false)
+			_set_setting("reduced_motion", &"reduced_motion", false)
 			await _frames(2)
-			_check((none["lit"] as Dictionary).is_empty() and (none["remains"] as Dictionary).is_empty() and int(none["frames"]) == 0,
-				"%s: no operator light and nothing left behind (%s)" % [mode, none])
+			_check((none["lit"] as Dictionary).is_empty(), "%s: no operator light (%s)" % [mode, none["lit"]])
+			if reduced:
+				_check((none["remains"] as Dictionary).is_empty() and int(none["frames"]) == 0,
+					"%s: nothing left behind (%s)" % [mode, none])
+			else:
+				_check(not (none["remains"] as Dictionary).is_empty(), "%s: a Tide leaves its outline behind (%s)" % [mode, none["remains"]])
+		await _test_skip_lets_lights_fall(20)
+
+
+## A skip in the middle of a lit replay (level `n`) lets the operators'
+## lights and what was left behind fall on their own: nothing goes from lit
+## to nothing in one frame.
+func _test_skip_lets_lights_fall(n: int) -> void:
+	var name: String = "skip with lights on, level %d" % n
+	var board: Control = await _make_framed_board(n, Vector2(1280.0, 1280.0), false)
+	board.set_process(false)
+	board.call("set_cascade_speed", 1.0)
+	var layer: ParticleSpawner = board.get_node("ParticleLayer") as ParticleSpawner
+	var lit: float = 0.0
+	var frames: int = 0
+	if board.call("play_solution_step") and board.call("start_pulse"):
+		while board.call("is_replaying") and frames < 4000 and lit < 0.5:
+			await _step_lights(board)
+			frames += 1
+			for kind: StringName in OPERATOR_EFFECTS:
+				for effect: Dictionary in layer.effects_of(kind):
+					lit = maxf(lit, ParticleSpawner.effect_alpha(effect))
+	_check(lit >= 0.5 and board.call("is_replaying"), "%s: an operator light is lit mid-replay (%.2f)" % [name, lit])
+	var remains_before: int = layer.remains_count()
+	board.call("skip_replay")
+	_check(not board.call("is_replaying"), "%s: the replay ended" % name)
+	var after: float = 0.0
+	for kind: StringName in OPERATOR_EFFECTS:
+		for effect: Dictionary in layer.effects_of(kind):
+			after = maxf(after, ParticleSpawner.effect_alpha(effect))
+	_check(after >= lit - 0.05, "%s: the light is not cut by the skip (%.2f before, %.2f after)" % [name, lit, after])
+	_check(layer.remains_count() >= remains_before, "%s: what was left behind plays on (%d before, %d after)" % [name, remains_before, layer.remains_count()])
+	var left: int = 0
+	while layer.effect_count() + layer.remains_count() + layer.meeting_count() > 0 and left < 600:
+		await _step_lights(board)
+		left += 1
+	_check(layer.effect_count() == 0 and layer.remains_count() == 0 and layer.meeting_count() == 0,
+		"%s: they fall to nothing on their own (%d frames)" % [name, left])
+	# Skipped while a Tide's ghost falls, then an operator edit: the ghost
+	# falls on, but draws no sign the grid no longer has.
+	var session: GameSession = _session_of(board)
+	var signed_cell: Vector2i = Vector2i(-1, -1)
+	var waves: int = 0
+	while signed_cell.x < 0 and session != null and not session.is_finished and waves < 6:
+		if not board.call("play_solution_step") or not board.call("start_pulse"):
+			break
+		waves += 1
+		frames = 0
+		while board.call("is_replaying") and frames < 4000 and signed_cell.x < 0:
+			await _step_lights(board)
+			frames += 1
+			for remains_entry: Dictionary in layer.remains():
+				if remains_entry.has("op") and session.grid.get_operator(remains_entry["cell"]) != null:
+					signed_cell = remains_entry["cell"]
+		board.call("skip_replay")
+		await _step_lights(board)
+	_check(signed_cell.x >= 0 and layer.remains_count() > 0, "%s: a skip mid-replay keeps a Tide's falling ghost (on %s)" % [name, signed_cell])
+	if signed_cell.x >= 0 and not session.is_finished:
+		_check(session.remove_operator(signed_cell), "%s: the Tide under the falling ghost is removed" % name)
+		var stale: int = 0
+		for remains_entry: Dictionary in layer.remains():
+			if remains_entry.has("op"):
+				stale += 1
+		_check(stale == 0 and layer.remains_count() > 0, "%s: after the edit the ghosts fall on without a sign (%d with one)" % [name, stale])
+	await _free_framed_board(board)
+	_check_no_errors(name)
 
 
 ## Level `n` played to its end at cascade speed 1, stepped at 1/60 s.
@@ -4188,8 +4262,15 @@ func _test_tutorial_looks() -> void:
 			_check(lights.is_empty(), "%s: no operator light %s" % [label, lights.keys()])
 		else:
 			_check(lights.has(ParticleSpawner.EFFECT_GATHER), "%s: the operator's own light plays %s" % [label, lights.keys()])
-		_check(spawner.count() == 0 and spawner.signs().is_empty() and spawner.remains_count() == 0,
-			"%s: the settled picture keeps no particle, sign or remains" % label)
+		_check(spawner.count() == 0 and spawner.signs().is_empty(),
+			"%s: the settled picture keeps no particle or sign" % label)
+		var falls: int = 0
+		var until: int = Time.get_ticks_msec() + 3000
+		while spawner.remains_count() + spawner.meeting_count() > 0 and Time.get_ticks_msec() < until:
+			await process_frame
+			falls += 1
+		_check(spawner.remains_count() == 0 and spawner.meeting_count() == 0,
+			"%s: what was left behind falls on its own after the settle (%d frames)" % [label, falls])
 		_check_no_errors("on the tutorial stage, %s" % label)
 		await _free_board(board)
 	_set_setting("high_contrast_mode", &"high_contrast", false)

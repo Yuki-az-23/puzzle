@@ -100,7 +100,9 @@ extends Control
 ##   the wave shader at Full, vertex bands at Light, none under reduced
 ##   motion or in high contrast), its crest leaving with the light's peak.
 ##   A speed change rebuilds the plan from now (_replan_lights()); a skip
-##   lets the lit pills and live fronts fall (_end_replay_lights()); a
+##   lets the lit pills and live fronts fall (_end_replay_lights()), and
+##   the operators' lights, remains and meetings on the particle layer fall
+##   on their own too (_finish_replay() clears it without `effects_too`); a
 ##   rewind fades both. The particles move on the same step clock
 ##   (_process_replay()), so they land on the plan's arrivals.
 ##
@@ -3032,6 +3034,9 @@ func _on_operators_changed() -> void:
 	if _armed >= 0 and not session.ignore_stock and session.stock_remaining(_armed) <= 0:
 		_armed = -1
 	_sync_operator_views(true)
+	# A Tide's ghost still falling must not draw a sign the grid no longer has.
+	if _particle_layer != null:
+		_particle_layer.drop_remains_signs()
 	_refresh_stock()
 	_mark_preview_dirty()
 	_recompute_hint()
@@ -4824,7 +4829,9 @@ func _finish_replay() -> void:
 	_replay_moves.clear()
 	_replay_landed = true
 	_looks.finish()
-	_particle_layer.clear(skipped)
+	# A skip too: lit lights, remains and meetings fall on their own (never
+	# cut from lit to nothing); the ones still waiting were never lit and go.
+	_particle_layer.clear()
 	_particle_layer.drop_waiting()
 	var had_particles: Dictionary[Vector2i, bool] = _particle_cells
 	_particle_cells = {}

@@ -1914,6 +1914,34 @@ func _split_turn() -> TurnResult:
 	])
 
 
+func test_a_breathing_bead_keeps_one_drawing() -> void:
+	# A density 1 Excited bead on a 32 px cell (a portrait board) breathes
+	# across TINY_BELOW: its detail and its tiles must not switch with it.
+	var particle: Particle = Particle.new()
+	particle.cell_size = 32.0
+	particle.density = 1
+	particle.state = GameTypes.ParticleState.EXCITED
+	var lowest: float = INF
+	var highest: float = 0.0
+	var details: Dictionary[int, bool] = {}
+	var drawings: Dictionary[String, bool] = {}
+	for i: int in 60:
+		particle._phase = TAU / 14.0 * float(i) / 60.0
+		var radii: Vector2 = particle.bead_radii()
+		lowest = minf(lowest, radii.x)
+		highest = maxf(highest, radii.x)
+		assert_near(radii.y, Particle.radius_for(1, 32.0), "the steady radius has no pulse")
+		var detail: int = Particle.bead_detail(radii.y)
+		details[detail] = true
+		var quads: Particle.Quads = Particle.Quads.new()
+		Particle.bead_quads(quads, Vector2.ZERO, radii.x, particle.type, particle.state, 1.0, Vector2.RIGHT, detail, LookLevel.FULL, 1, true, 1.0, Color(0.0, 0.0, 0.0, 0.0), radii.y)
+		drawings["%d %s" % [quads.count(), str(quads.uvs)]] = true
+	assert_true(lowest < Particle.TINY_BELOW and highest > Particle.TINY_BELOW, "the breath crosses the threshold (%.2f-%.2f px)" % [lowest, highest])
+	assert_eq(details.size(), 1, "one detail through the breath")
+	assert_eq(drawings.size(), 1, "the same quads and tiles through the breath")
+	particle.free()
+
+
 func test_look_values_are_neutral_by_default_and_only_drawn() -> void:
 	var particle: Particle = Particle.new()
 	particle.density = 7
@@ -2058,6 +2086,32 @@ func test_replay_looks_are_neutral_outside_the_window() -> void:
 	looks.frame(1, GameBoard.MOVE_FRACTION, true)
 	assert_true(particle.look_is_neutral(), "and nothing after it")
 	layer.free()
+
+
+func test_reduced_motion_keeps_the_beads_still_in_high_contrast_too() -> void:
+	var entry: Array = _theme_settings()
+	var node: Node = entry[0]
+	var was_contrast: bool = node.get(&"high_contrast_mode")
+	var was_reduced: bool = node.get(&"reduced_motion")
+	var turn: TurnResult = _free_turn()
+	# [high contrast, reduced motion, looks shown]
+	for mode: Array in [[false, false, true], [true, false, true], [false, true, false], [true, true, false]]:
+		node.set(&"high_contrast_mode", mode[0])
+		node.set(&"reduced_motion", mode[1])
+		var layer: ParticleSpawner = _looks_layer(turn)
+		var particle: Particle = layer.get_particle(1)
+		var looks: ReplayLooks = ReplayLooks.new()
+		looks.begin(OperatorEffectPlan.build(turn), layer, GameBoard.MOVE_FRACTION)
+		particle.apply_snapshot(turn.steps[1][1]["outputs"][0])
+		particle.position = layer.cell_center(Vector2i(1, 0))
+		looks.land_step(1)
+		looks.frame(1, GameBoard.MOVE_FRACTION, true)
+		var label: String = "contrast %s, reduced %s" % [mode[0], mode[1]]
+		assert_eq(not particle.look_is_neutral(), mode[2], "%s: the bead's look" % label)
+		assert_eq(not layer.signs().is_empty(), mode[2], "%s: the sign over it" % label)
+		looks.finish()
+		layer.free()
+	_drop_theme_settings(entry, was_contrast, was_reduced)
 
 
 func test_chained_look_window_ends_on_the_next_landing() -> void:
@@ -2296,14 +2350,25 @@ func test_tide_leaves_remains_at_the_landing() -> void:
 		var from_x: float = (left["pos"] as Vector2).x - centre.x
 		assert_true(absf(from_x) <= 0.5 * cell and absf(from_x + (left["drift"] as Vector2).x) <= 0.5 * cell, "it stays within half a cell of the pill")
 	layer.free()
-	# Nothing is left behind under reduced motion or in high contrast.
-	for mode: Array in [[true, false], [false, true]]:
+	# High contrast leaves the same things (drawn as a fading outline, no
+	# fill); reduced motion leaves nothing, with high contrast or without.
+	# [high contrast, reduced motion, remains]
+	for mode: Array in [[true, false, 3], [false, true, 0], [true, true, 0]]:
 		node.set(&"high_contrast_mode", mode[0])
 		node.set(&"reduced_motion", mode[1])
 		layer = _looks_layer(turn)
 		tree.root.add_child(layer)
 		looks.begin(OperatorEffectPlan.build(turn), layer, GameBoard.MOVE_FRACTION)
+		layer.clear()
 		looks.land_step(1)
-		assert_eq(layer.remains_count(), 0, "nothing left behind with contrast %s, reduced %s" % [mode[0], mode[1]])
+		var label: String = "contrast %s, reduced %s" % [mode[0], mode[1]]
+		assert_eq(layer.remains_count(), mode[2], "%s: what is left behind" % label)
+		assert_eq(ParticleSpawner.remains_shown_at(LookLevel.of_settings(node), node.get(&"reduced_motion")), mode[2] > 0, "%s: drawn" % label)
 		layer.free()
 	_drop_theme_settings(entry, was_contrast, was_reduced)
+	assert_false(ParticleSpawner.remains_outline(LookLevel.FULL), "a bead ghost at Full")
+	assert_false(ParticleSpawner.remains_outline(LookLevel.LIGHT), "a bead ghost at Light")
+	assert_true(ParticleSpawner.remains_outline(LookLevel.CONTRAST), "an outline in high contrast")
+	var ghost_line: PackedVector2Array = ParticleSpawner.remains_outline_points({"kind": ParticleSpawner.REMAINS_GHOST, "type": 1, "radius": 10.0, "pos": Vector2(40.0, 20.0), "age": 0.0})
+	assert_eq(ghost_line.size(), Particle.shape_points(GameTypes.particle_shape(1), 10.0).size() + 1, "the type's shape, closed")
+	assert_true(ghost_line[0].is_equal_approx(ghost_line[ghost_line.size() - 1]), "a closed outline")

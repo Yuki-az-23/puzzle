@@ -494,26 +494,41 @@ func _draw_light(canvas: CanvasItem) -> void:
 	draw_bead(canvas, _quads, LAYER_LIGHT)
 
 
-func _draw() -> void:
+## The bead's radii now (pixels): x = as drawn (radius() with the pulse,
+## look_scale and glass_scale()), y = the same without the pulse. The
+## detail and the atlas tile are chosen from y, so a bead near a threshold
+## does not switch drawings with every breath.
+func bead_radii() -> Vector2:
 	var body: float = radius()
+	var steady: float = body
 	if not static_labels and not wireframe:
 		body *= pulse_scale(state, density, _phase)
-	var sub_label: String = GameTypes.state_abbreviation(state) if static_labels else ""
-	# The look values: size and place in both drawings, never in the wireframe.
-	var center: Vector2 = Vector2.ZERO
 	if not wireframe:
 		var stack: float = maxf(absf(scale.x), 0.001)
 		body *= look_scale
 		body *= glass_scale(body * stack, cell_size, immerse)
-		center = nudge / stack
+		steady *= look_scale
+		steady *= glass_scale(steady * stack, cell_size, immerse)
+	return Vector2(body, steady)
+
+
+func _draw() -> void:
+	var radii: Vector2 = bead_radii()
+	var body: float = radii.x
+	var steady: float = radii.y
+	var sub_label: String = GameTypes.state_abbreviation(state) if static_labels else ""
+	# The look values: size and place in both drawings, never in the wireframe.
+	var center: Vector2 = Vector2.ZERO
+	if not wireframe:
+		center = nudge / maxf(absf(scale.x), 0.001)
 	_quads.clear()
 	var look: StringName = LookLevel.of_settings(ThemePalette.settings())
 	if wireframe or not LookLevel.bead_shown(look) or body < 2.0:
 		draw_icon(self, center, body, type, state, digit_label(), 1.0, wireframe, Vector2(dir), sub_label, density, false)
 	else:
 		var alpha: float = lerpf(1.0, GLASS_ALPHA, immerse)
-		bead_quads(_quads, center, body, type, state, alpha, Vector2(dir), bead_detail(body), look, density, show_droplets,
-			mark, Color(immerse_color.r, immerse_color.g, immerse_color.b, GLASS_TINT * immerse))
+		bead_quads(_quads, center, body, type, state, alpha, Vector2(dir), bead_detail(steady), look, density, show_droplets,
+			mark, Color(immerse_color.r, immerse_color.g, immerse_color.b, GLASS_TINT * immerse), steady)
 		# The rings keep the bead's own radius: they do not breathe with it.
 		ring_quads(_quads, center, radius(), type, state, 1.0, Vector2(dir), look,
 			_ring_on, _ring_turn, particle_id, _ring_age, cell_size, _ring_moving, ring_lean)
@@ -668,12 +683,16 @@ static func body_tint(color: Color, p_state: int, p_mark: float = 1.0) -> Color:
 ##              sit apart (at 0 they join into the whole bead)
 ##   glass      the body leans to this colour by its alpha (the look value
 ##              `immerse`: the operator colour); the halo keeps its own
+##   tile_px    the radius the atlas tiles are chosen for (> 0; else
+##              radius_px): the bead's size without its pulse, so the tile
+##              stays the same through a breath (Particle.bead_radii())
 static func bead_quads(
 		out: Quads, center: Vector2, radius_px: float, p_type: int, p_state: int, alpha: float,
 		trail_dir: Vector2, detail: int, look: StringName, p_density: int = 0, droplets: bool = true,
-		p_mark: float = 1.0, glass: Color = Color(0.0, 0.0, 0.0, 0.0)) -> void:
+		p_mark: float = 1.0, glass: Color = Color(0.0, 0.0, 0.0, 0.0), tile_px: float = -1.0) -> void:
 	if radius_px < 2.0 or not LookLevel.bead_shown(look):
 		return
+	var pick: float = tile_px if tile_px > 0.0 else radius_px
 	var shape: StringName = GameTypes.particle_shape(p_type)
 	var color: Color = ThemePalette.particle_color(p_type)
 	var shows: float = clampf(p_mark, 0.0, 1.0)
@@ -689,12 +708,12 @@ static func bead_quads(
 	var body: Color = body_tint(color, p_state, shows)
 	body.a = alpha
 	var white: Color = Color(1.0, 1.0, 1.0, alpha)
-	var body_uv: Rect2 = BeadTextures.tile(shape, BeadTextures.Part.BODY, radius_px)
+	var body_uv: Rect2 = BeadTextures.tile(shape, BeadTextures.Part.BODY, pick)
 	var half: float = radius_px * BeadTextures.half_side(BeadTextures.Part.BODY)
 
 	if detail <= DETAIL_TINY:
 		out.add_square(LAYER_BEAD, center, half, body_uv, body)
-		out.add_square(LAYER_BEAD, center, half, BeadTextures.tile(shape, BeadTextures.Part.RING, radius_px),
+		out.add_square(LAYER_BEAD, center, half, BeadTextures.tile(shape, BeadTextures.Part.RING, pick),
 			Color(1.0, 1.0, 1.0, TINY_RIM_ALPHA * alpha))
 		return
 
@@ -705,9 +724,9 @@ static func bead_quads(
 			var drop: float = radius_px * DROPLET_SHAPES[i].y
 			out.add_square(LAYER_BEAD, center + back * radius_px * DROPLET_SHAPES[i].x,
 				drop * BeadTextures.half_side(BeadTextures.Part.BODY),
-				BeadTextures.tile(shape, BeadTextures.Part.BODY, drop), Color(body.r, body.g, body.b, DROPLET_ALPHAS[i] * alpha * shows))
+				BeadTextures.tile(shape, BeadTextures.Part.BODY, pick * DROPLET_SHAPES[i].y), Color(body.r, body.g, body.b, DROPLET_ALPHAS[i] * alpha * shows))
 
-	var sheen_uv: Rect2 = BeadTextures.tile(shape, BeadTextures.Part.SHEEN, radius_px)
+	var sheen_uv: Rect2 = BeadTextures.tile(shape, BeadTextures.Part.SHEEN, pick)
 	match p_state:
 		GameTypes.ParticleState.FRAGMENTED:
 			_add_quarters(out, center, radius_px, half, body_uv, body, shows)
@@ -717,12 +736,12 @@ static func bead_quads(
 			var rim: Color = color.lightened(RIM_LIGHTEN)
 			rim.a = alpha * shows
 			out.add_square(LAYER_BEAD, center, half * BeadTextures.RIM_SCALE,
-				BeadTextures.tile(shape, BeadTextures.Part.RIM, radius_px * BeadTextures.RIM_SCALE), rim)
+				BeadTextures.tile(shape, BeadTextures.Part.RIM, pick * BeadTextures.RIM_SCALE), rim)
 	out.add_square(LAYER_BEAD, center, half, body_uv, body)
 	out.add_square(LAYER_BEAD, center, half, sheen_uv, white)
 	if p_state == GameTypes.ParticleState.REFINED:
 		out.add_square(LAYER_BEAD, center, radius_px * BeadTextures.half_side(BeadTextures.Part.FACETS),
-			BeadTextures.tile(shape, BeadTextures.Part.FACETS, radius_px), Color(FACETS_TINT, alpha * shows))
+			BeadTextures.tile(shape, BeadTextures.Part.FACETS, pick), Color(FACETS_TINT, alpha * shows))
 
 
 # One tile as four quarter quads (cut at its centre lines), each shrunk to
