@@ -15,7 +15,9 @@ extends Control
 ##
 ## Tabs (TABS; ids in this order):
 ##   display        High contrast, Font scale, Colour-blind mode (with the four
-##                  particle shapes in the current colours, "ParticlePreview",
+##                  particle types as the board draws them, Particle.draw_icon():
+##                  glass beads in the current colours, the flat patterned
+##                  shapes in high contrast; "ParticlePreview",
 ##                  beside the option, or above it at font scales over
 ##                  BINDING_WRAP_SCALE so the row fits a 960 px window),
 ##                  Language (spec 15.22): "LanguageRow" holds the seven flags of
@@ -230,6 +232,7 @@ const HEADER_READOUT_SHARE: float = 0.45
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const GameTypes := preload("res://src/systems/game_types.gd")
+const Particle := preload("res://src/particles/particle.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
 const KeyHints := preload("res://src/ui/key_hints.gd")
@@ -275,7 +278,11 @@ const PORTRAIT_TAB_COLUMNS: int = 3
 const PORTRAIT_SLIDER_MIN: float = 120.0
 ## Portrait: px kept free beside a row's widest content (_portrait_row_room()).
 const PORTRAIT_ROOM_SLACK: float = 2.0
+## The colour-blind preview: px per particle type, and the bead's body radius
+## as a share of it (12 px and more, so the bead shows all of itself:
+## Particle.bead_detail()).
 const PREVIEW_CELL: float = 34.0
+const PREVIEW_RADIUS: float = 0.36
 const SWITCH_SIZE: Vector2 = Vector2(52.0, 28.0)
 const SWITCH_ICONS: Array[StringName] = [
 	&"checked", &"unchecked", &"checked_disabled", &"unchecked_disabled",
@@ -1976,18 +1983,25 @@ func _style_row(row: PanelContainer) -> void:
 	row.add_theme_stylebox_override(&"panel", box)
 
 
-## The four particle types in the current colours, so a colour-blind mode can
-## be judged without starting a level.
+## The four particle types as the board draws them (spec 15.33: the glass
+## bead in the current colours, the flat patterned shape in high contrast),
+## so a colour-blind mode can be judged without starting a level. Still
+## icons: no digit, no rings, no halo.
 func _draw_preview() -> void:
-	var hc: bool = Shell.is_high_contrast()
 	var count: int = GameTypes.PARTICLE_COLORS.size()
 	var cell: float = _preview.size.x / float(maxi(count, 1))
-	var radius: float = minf(cell, _preview.size.y) * 0.36
+	var radius: float = preview_radius(_preview.size, count)
 	for type: int in count:
 		var center: Vector2 = Vector2(cell * (float(type) + 0.5), _preview.size.y * 0.5)
-		var fill: Color = Shell.particle_color(type)
-		var outline: Color = Color.WHITE if hc else fill.lightened(0.45)
-		Shell.draw_particle(_preview, type, center, radius, fill, outline, 2.0 if hc else 1.5)
+		Particle.draw_icon(_preview, center, radius, type)
+
+
+## Body radius (px) of one particle of the preview, for a preview of `size`
+## that shows `count` types side by side (0 when there is none).
+static func preview_radius(size: Vector2, count: int) -> float:
+	if count <= 0:
+		return 0.0
+	return minf(size.x / float(count), size.y) * PREVIEW_RADIUS
 
 
 ## The focusable controls of page `index` that are shown, top to bottom.

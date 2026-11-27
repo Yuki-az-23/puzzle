@@ -1,7 +1,9 @@
 extends "res://tests/test_base.gd"
 ## Board visuals that are pure: particle glow and weight (Particle), the
 ## glass bead (spec 15.33: bead_detail() sizes, bead_quads() per state and
-## look level, droplets, no core outside high contrast), the
+## look level, droplets, no core outside high contrast; the settings
+## preview draws it through Particle.draw_icon() at a size that shows
+## everything), the
 ## halo rules (no glow under reduced motion or in high contrast, the Dense
 ## ring instead), crystallize() with its reveal delay, the crystal effect
 ## timing and restyle (CrystalField), the fragment / crystal effects
@@ -37,6 +39,7 @@ const EntropyBackdrop := preload("res://src/ui/entropy_backdrop.gd")
 const FilmLayer := preload("res://src/ui/look/film_layer.gd")
 const LookLevel := preload("res://src/ui/look/look_level.gd")
 const BeadTextures := preload("res://src/ui/look/bead_textures.gd")
+const AccessibilitySettings := preload("res://src/ui/accessibility_settings.gd")
 
 const SETTINGS_PATH: String = "user://test_board_visuals_settings.cfg"
 
@@ -1382,6 +1385,25 @@ func test_core_is_not_drawn_over_a_label_or_a_small_pattern() -> void:
 	for radius: float in [2.5, 6.0, 20.0, 40.0]:
 		for has_label: bool in [false, true]:
 			assert_false(Particle.core_shown(radius, has_label, true), "never on a bead (%.1f px, label %s)" % [radius, has_label])
+
+
+## The colour-blind preview in Settings shows what the board shows (spec
+## 15.33): the real bead, or the high contrast drawing, through
+## Particle.draw_icon(), never a flat shape of its own.
+func test_settings_preview_draws_the_real_bead() -> void:
+	var path: String = "res://src/ui/accessibility_settings.gd"
+	var source: String = FileAccess.get_file_as_string(path)
+	assert_true(source.contains("Particle.draw_icon("), "the preview draws with Particle.draw_icon()")
+	assert_false(source.contains("draw_particle("), "and no longer with the menus' flat shape")
+	var count: int = GameTypes.PARTICLE_TYPE_COUNT
+	var cell: float = AccessibilitySettings.PREVIEW_CELL
+	var radius: float = AccessibilitySettings.preview_radius(Vector2(cell * float(count), cell), count)
+	assert_eq(Particle.bead_detail(radius), Particle.DETAIL_FULL, "at its own size the preview shows the whole bead (%.2f px)" % radius)
+	assert_true(radius * 2.0 <= cell, "a bead stays inside its place")
+	# Each bead's tile (sheen and rim) keeps clear of its neighbour's shape.
+	assert_true(radius * BeadTextures.half_side(BeadTextures.Part.BODY) <= cell - radius, "a bead's tile does not reach the next bead")
+	assert_near(AccessibilitySettings.preview_radius(Vector2(400.0, 20.0), count), AccessibilitySettings.preview_radius(Vector2(80.0, 20.0), count), "the shorter side decides")
+	assert_near(AccessibilitySettings.preview_radius(Vector2(100.0, 34.0), 0), 0.0, "no types, nothing to size")
 
 
 ## The core is drawn in high contrast only (spec 15.33); the rule is kept
