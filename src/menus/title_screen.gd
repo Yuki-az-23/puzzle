@@ -1,9 +1,16 @@
 extends Control
 ## Title screen: the game name, a one-line pitch and the main menu on the
-## Dark Stage ground (entry menu plan T3b, sections 1.1 to 1.4; the mock
+## Dark Stage ground, with a stage band where two pulses of the real rules
+## pass each other through four upright pills (Dark Stage Phase 3, first
+## slice: the title and its play data cards; the game look spec's section 8
+## keeps the status; the entry menu plan, sections 1 to 4; the mock
 ## .superpowers/mocks/2026-11-26/title.html). The layout rules are the pure
-## TitleLayout (src/menus/title_layout.gd); this screen builds the nodes,
-## measures them and keeps the first arrangement that fits.
+## TitleLayout (src/menus/title_layout.gd), the takes the pure TitleStage
+## (src/systems/title_stage.gd), played by TitleStageView; this screen
+## builds the nodes, measures them and keeps the first arrangement that
+## fits. Level select, Settings and the result screen keep Synth Console.
+## On a slow device GraphicsGuard (src/main/graphics_guard.gd) switches Full
+## to Light here too: it is announced, and the screen fits again as QUIET.
 ##
 ## Play continues at the highest unlocked level that has a level file (the
 ## level select opens instead when there is none). Quit is shown on desktop

@@ -1014,42 +1014,6 @@ static func particle_color(type: int) -> Color:
 	return GameTypes.particle_color(type, color_blind_mode())
 
 
-## Draws the shape of a particle type (circle, square, triangle, diamond:
-## shape, not colour, identifies the type) centred on `center`.
-static func draw_particle(canvas: CanvasItem, type: int, center: Vector2, radius: float, fill: Color, outline: Color = Color(0, 0, 0, 0), outline_width: float = 0.0) -> void:
-	# Nothing to see below half a pixel, and a collapsed polygon makes the
-	# renderer log a triangulation error.
-	if radius < 0.5:
-		return
-	var points: PackedVector2Array = PackedVector2Array()
-	match GameTypes.particle_shape(type):
-		&"circle":
-			canvas.draw_circle(center, radius, fill)
-			if outline_width > 0.0:
-				canvas.draw_arc(center, radius, 0.0, TAU, 32, outline, outline_width, true)
-			return
-		&"square":
-			var half: float = radius * 0.86
-			points = PackedVector2Array([
-				center + Vector2(-half, -half), center + Vector2(half, -half),
-				center + Vector2(half, half), center + Vector2(-half, half),
-			])
-		&"triangle":
-			points = PackedVector2Array([
-				center + Vector2(0.0, -radius), center + Vector2(radius * 0.92, radius * 0.72),
-				center + Vector2(-radius * 0.92, radius * 0.72),
-			])
-		_:
-			points = PackedVector2Array([
-				center + Vector2(0.0, -radius), center + Vector2(radius, 0.0),
-				center + Vector2(0.0, radius), center + Vector2(-radius, 0.0),
-			])
-	canvas.draw_colored_polygon(points, fill)
-	if outline_width > 0.0:
-		points.append(points[0])
-		canvas.draw_polyline(points, outline, outline_width, true)
-
-
 ## A row of stars drawn in code (the default font has no star glyph that is
 ## safe on every platform). `earned` of `total` are filled; `reveal` animates
 ## them in (0 = none shown yet, `total` = all shown).

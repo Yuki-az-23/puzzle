@@ -19,7 +19,9 @@ extends SceneTree
 ##      test follows level redesigns.
 ##      One level is played with reduced motion (replays run on their own,
 ##      the board moves on by itself), one with high contrast + font scale 2.0
-##      + a colour-blind mode (the shell and the board share one palette).
+##      + a colour-blind mode (the shell and the board share one palette;
+##      the title is the Dark Stage: Play the filled pill with a focus ring
+##      apart from its fill, the other menu buttons glass pills).
 ##   2. A deliberate failure (no operators placed): the result screen shows
 ##      "What went wrong", and "Retry and show my mistakes" opens the board
 ##      with the markers.
@@ -47,6 +49,7 @@ const OperatorBase := preload("res://src/operators/operator_base.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
+const GlassPillBox := preload("res://src/ui/glass_pill_box.gd")
 const AriaSupport := preload("res://src/ui/aria_support.gd")
 const Shell := preload("res://src/main/main.gd")
 const TutorialPolicy := preload("res://src/systems/tutorial_policy.gd")
@@ -492,6 +495,7 @@ func _test_all_levels() -> void:
 			_set_setting(&"font_scale", &"font_scale", 2.0)
 			_set_setting(&"color_blind_mode", &"color_blind_mode", &"deuteranopia")
 			_check_one_look("title (high contrast)")
+			_check_title_look("title (high contrast)")
 
 		var board: Control = await _open_level_from_title(n)
 		if board == null:
@@ -564,6 +568,26 @@ func _check_one_look(where: String) -> void:
 		var focus: ChamferStyleBox = button.get_theme_stylebox(&"focus") as ChamferStyleBox
 		_check(normal != null and normal.bg_color.is_equal_approx(UiStyle.color(&"action.primary")), "%s: %s is filled with the action.primary token" % [where, button.name])
 		_check(focus != null and not focus.border_color.is_equal_approx(normal.bg_color), "%s: %s has a focus ring that differs from its fill" % [where, button.name])
+
+
+## The title's own look (Dark Stage Phase 3, first slice): Play is the
+## filled pill (stage.fill) and its focus ring differs from that fill; the
+## other menu buttons are glass pills; the title has no chamfered primary.
+func _check_title_look(where: String) -> void:
+	var play: Button = _find_button("PlayButton")
+	if not _check(play != null, "%s: Play is there" % where):
+		return
+	_check(play.theme_type_variation == UiStyle.BUTTON_PULSE or play.theme_type_variation == UiStyle.BUTTON_PULSE_COMPACT, "%s: Play is the Pulse pill (%s)" % [where, play.theme_type_variation])
+	var normal: GlassPillBox = play.get_theme_stylebox(&"normal") as GlassPillBox
+	var focus: GlassPillBox = play.get_theme_stylebox(&"focus") as GlassPillBox
+	_check(normal != null and normal.fill.is_equal_approx(UiStyle.color(&"stage.fill")), "%s: Play is filled with the stage.fill token" % where)
+	_check(focus != null and focus.ring.a > 0.0 and not focus.ring.is_equal_approx(normal.fill if normal != null else Color.TRANSPARENT), "%s: Play has a focus ring that differs from its fill" % where)
+	for button_name: String in ["LevelSelectButton", "SettingsButton"]:
+		var button: Button = _find_button(button_name)
+		_check(button != null and button.theme_type_variation == UiStyle.BUTTON_GLASS and button.get_theme_stylebox(&"normal") is GlassPillBox, "%s: %s is a glass pill" % [where, button_name])
+	var primaries: Array[Button] = []
+	_collect_primaries(_screen(), primaries)
+	_check(primaries.is_empty(), "%s: no chamfered primary button on the title" % where)
 
 
 func _collect_primaries(node: Node, into: Array[Button]) -> void:

@@ -486,6 +486,28 @@ setting rows as dark glass with no bordered box (their outline token
 their aura one at a time. The creator splash keeps its drawing and its two
 tokens.
 
+**Phase 3 status (2026-11-27).**
+- *Done, creator splash*: Dark Stage, no box, on `board.bg`; Continue the
+  filled pill; the drawing keeps its two tokens.
+- *Done, first slice* (the title and its play data cards; plan
+  `entry-menu`, mock `.superpowers/mocks/2026-11-26/title.html`): the
+  board's ground (`EntropyBackdrop`, no floor) and `FilmLayer`; the brand
+  symbol; Play the filled pill, the other menu buttons black glass
+  (`UiStyle.BUTTON_GLASS`); the language bar one glass pill with a
+  `light.solus` ring and LED on the active flag; a stage band (SIDE
+  sideways, TOP upright, QUIET when there is no room or at Light) where
+  two pulses of the real rules pass each other through four upright pills
+  (`TitleStage`, `TitleStageView`, played by `LogReplay`), a still picture
+  under reduced motion and in high contrast; `GraphicsGuard` watches the
+  title too. The cards: a `calm.shade` scrim, a calm card (high contrast:
+  a 2 px `line.control` edge), glass buttons, `stage.ink` text. The
+  "operator tiles that breathe their aura one at a time" became the QUIET
+  row of pills that light in turn. No token changed (`accent`,
+  `action.primary`, `bg.base` stay for the Synth Console screens).
+- *Next*: level select, then settings, then the result screen; the token
+  changes and the fold of `stage.fill` into `action.primary` come with the
+  last of them.
+
 ## 10. `UiStyle` tokens and boxes
 
 New and changed tokens (both `TOKENS_NORMAL` and `TOKENS_HIGH_CONTRAST`;
