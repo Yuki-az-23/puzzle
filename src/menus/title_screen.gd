@@ -181,6 +181,7 @@ const BrandSymbol := preload("res://src/ui/brand_symbol.gd")
 const OperatorView := preload("res://src/operators/operator_view.gd")
 const TitleStageView := preload("res://src/menus/title_stage_view.gd")
 const BalancedText := preload("res://src/ui/balanced_text.gd")
+const AriaSupport := preload("res://src/ui/aria_support.gd")
 
 const GAME_NAME: String = Names.GAME_TITLE
 const GAME_SUBTITLE: String = Names.GAME_SUBTITLE
@@ -1124,7 +1125,7 @@ func _move_part(part: Control, to_footer: bool) -> void:
 	var index: int = _flow_parts.find(part)
 	if to_footer:
 		if part.get_parent() != _footer:
-			part.reparent(_footer, false)
+			AriaSupport.move_subtree(part, _footer, false)
 		var at: int = 0 if part == _stars_row else _footer_fill.get_index()
 		_footer.move_child(part, mini(at, _footer.get_child_count() - 1))
 		_footer.move_child(_footer_fill, _footer.get_child_count() - 1)
@@ -1132,7 +1133,7 @@ func _move_part(part: Control, to_footer: bool) -> void:
 		if part == _stars_row and _key_hint_caps.get_parent() == _footer:
 			_footer.move_child(_key_hint_caps, _stars_row.get_index() + 1)
 	elif part.get_parent() != _column:
-		part.reparent(_column, false)
+		AriaSupport.move_subtree(part, _column, false)
 		var gap: Control = _flow_gaps[index]
 		_column.move_child(part, gap.get_index() + 1 if gap != null else 0)
 	if part == _stars_row:
@@ -1277,7 +1278,7 @@ func _set_menu_row(row: bool) -> void:
 	var buttons: Array[Button] = [_level_select_button, _settings_button, _quit_button]
 	for i: int in buttons.size():
 		var button: Button = buttons[i]
-		button.reparent(_menu_row if row else _menu, false)
+		AriaSupport.move_subtree(button, _menu_row if row else _menu, false)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL if row else Control.SIZE_FILL
 		if not row:
 			_menu.move_child(button, i + 1)

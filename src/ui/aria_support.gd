@@ -26,6 +26,15 @@ extends Node
 ## described as "Operators: Merges particles ...". Pure, so it is tested
 ## without the addon (tests/ui/test_hud_layout_smoke.gd).
 ##
+## REPARENT: the addon gives a node its element once, when the node enters
+## the tree, and never looks for one it gave before. A control subtree moved
+## with Node.reparent() leaves and enters the tree again, so its old addon
+## node connects the control's signals a second time (six "already
+## connected" errors per Label), waits for a frame outside the tree
+## ("data.tree is null"), and the addon adds a second one beside it.
+## move_subtree() frees the old ones first (freeing removes their HTML element);
+## the addon then adds one fresh node per control as it re-enters.
+##
 ## Contract: never required. Without the addon, outside the web, or for a
 ## control the addon did not mirror, every function does nothing and returns
 ## false. The addon's node is found by duck typing (a child with
@@ -68,12 +77,42 @@ func _exit_tree() -> void:
 		get_viewport().gui_focus_changed.disconnect(_on_focus_changed)
 
 
+## Moves `node` under `new_parent` like Node.reparent(), and first frees
+## every addon node in its subtree (REPARENT). Use it for every reparent of
+## a control subtree in the game. Without the addon it is Node.reparent().
+## Freeing is safe outside the tree too: the addon adds a fresh node to each
+## control whenever it enters the tree.
+static func move_subtree(node: Node, new_parent: Node, keep_global_transform: bool = true) -> void:
+	for module: Node in modules_in(node):
+		module.get_parent().remove_child(module)
+		module.free()
+	node.reparent(new_parent, keep_global_transform)
+
+
+## Every addon node in the subtree of `root` (`root`'s own included), found
+## by duck typing like find_module().
+static func modules_in(root: Node) -> Array[Node]:
+	var found: Array[Node] = []
+	for child: Node in root.get_children(true):
+		if is_module(child):
+			found.append(child)
+		else:
+			found.append_array(modules_in(child))
+	return found
+
+
+## True when `node` looks like the addon's node: update_property() and a
+## "label" property.
+static func is_module(node: Node) -> bool:
+	return node.has_method(&"update_property") and &"label" in node
+
+
 ## The addon's node attached to `control`, or null.
 static func find_module(control: Control) -> Node:
 	if control == null or not is_instance_valid(control):
 		return null
 	for child: Node in control.get_children(true):
-		if child.has_method(&"update_property") and &"label" in child:
+		if is_module(child):
 			return child
 	return null
 

@@ -435,6 +435,7 @@ signal hint_visibility_changed(visible: bool)
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const Names := preload("res://src/systems/names.gd")
+const AriaSupport := preload("res://src/ui/aria_support.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
 const GameSession := preload("res://src/systems/game_session.gd")
 const TurnResult := preload("res://src/systems/turn_result.gd")
@@ -2438,7 +2439,7 @@ func _page_nodes() -> Array[Node]:
 func _move_page_nodes(home: Control) -> void:
 	var focused: Control = get_viewport().gui_get_focus_owner()
 	for node: Node in _page_nodes():
-		node.reparent(home, false)
+		AriaSupport.move_subtree(node, home, false)
 	_frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_film.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

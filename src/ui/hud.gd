@@ -1354,7 +1354,7 @@ func _build() -> void:
 func _build_portrait() -> void:
 	_panel.name = "ControlPanel"
 	# The info strip: the info block's ScrollContainer, at the top of the HUD.
-	_info_scroll.reparent(self, false)
+	AriaSupport.move_subtree(_info_scroll, self, false)
 	_info_scroll.name = "InfoStrip"
 	# The strip is placed left to right like the board; its lines follow the
 	# language (Hebrew mirrors them, spec 15.22).
@@ -1367,7 +1367,7 @@ func _build_portrait() -> void:
 	# Its first line: the level name over the wave readout, the language
 	# button beside both (TitleRow). Under it the StripFlow (STRIP ORDER in
 	# PORTRAIT).
-	wave_indicator.reparent(_title_column, false)
+	AriaSupport.move_subtree(wave_indicator, _title_column, false)
 	entropy_gauge.thin = true
 	_strip_flow = HFlowContainer.new()
 	_strip_flow.name = "StripFlow"
@@ -1378,7 +1378,7 @@ func _build_portrait() -> void:
 	_info.move_child(_title_column.get_parent(), 0)
 	_info.move_child(_strip_flow, 1)
 	for part: Control in _strip_parts_all():
-		part.reparent(_strip_flow, false)
+		AriaSupport.move_subtree(part, _strip_flow, false)
 		part.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		part.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		part.minimum_size_changed.connect(_on_strip_lines_changed)
@@ -1402,13 +1402,13 @@ func _build_portrait() -> void:
 	_status_row.add_theme_constant_override(&"separation", UiStyle.COMPACT_GAP)
 	_column.add_child(_status_row)
 	_column.move_child(_status_row, 0)
-	_status_label.reparent(_status_row, false)
+	AriaSupport.move_subtree(_status_label, _status_row, false)
 	_status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_status_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	pulse_timer.reparent(_status_row, false)
-	rewind_control.reparent(_edit_row, false)
+	AriaSupport.move_subtree(pulse_timer, _status_row, false)
+	AriaSupport.move_subtree(rewind_control, _edit_row, false)
 	rewind_control.wide = false
-	_button_row.reparent(_pulse_row, false)
+	AriaSupport.move_subtree(_button_row, _pulse_row, false)
 	_pulse_row.vertical = false
 	_pulse_line.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_pulse_line.size_flags_vertical = Control.SIZE_FILL
@@ -1738,7 +1738,7 @@ func _place(control: Control, home: Container, index: int) -> void:
 		var had_focus: bool = focused != null and (focused == control or control.is_ancestor_of(focused))
 		if control == rewind_control:
 			rewind_control.cancel_press()
-		control.reparent(home, false)
+		AriaSupport.move_subtree(control, home, false)
 		if had_focus and focused.is_visible_in_tree():
 			focused.grab_focus.call_deferred()
 	if control.get_index() != index:
@@ -1888,8 +1888,8 @@ func _set_tray_line(on: bool, edit_w: float) -> void:
 		_column.move_child(_tray_line, _status_row.get_index() + 1)
 		_tray_line.visible = true
 		if operator_tray.get_parent() != _tray_line:
-			operator_tray.reparent(_tray_line, false)
-			_edit_row.reparent(_tray_line, false)
+			AriaSupport.move_subtree(operator_tray, _tray_line, false)
+			AriaSupport.move_subtree(_edit_row, _tray_line, false)
 			moved = true
 		_tray_line.move_child(operator_tray, 0)
 		_edit_row.layout_direction = Control.LAYOUT_DIRECTION_APPLICATION_LOCALE
@@ -1899,8 +1899,8 @@ func _set_tray_line(on: bool, edit_w: float) -> void:
 	else:
 		if operator_tray.get_parent() == _tray_line:
 			var at: int = _tray_line.get_index()
-			operator_tray.reparent(_column, false)
-			_edit_row.reparent(_column, false)
+			AriaSupport.move_subtree(operator_tray, _column, false)
+			AriaSupport.move_subtree(_edit_row, _column, false)
 			_column.move_child(operator_tray, at)
 			_column.move_child(_edit_row, at + 1)
 			moved = true
@@ -2521,7 +2521,7 @@ func _place_rewind(inner: float, pulse_width: float) -> void:
 			if button.has_focus():
 				focused = button
 		rewind_control.cancel_press()
-		rewind_control.reparent(home, false)
+		AriaSupport.move_subtree(rewind_control, home, false)
 		if focused != null and focused.is_visible_in_tree():
 			focused.grab_focus.call_deferred()
 	if in_buttons:
@@ -2775,7 +2775,7 @@ func _apply_compact(compact: bool, force: bool = false) -> void:
 	if mistakes_button.get_parent() != mistakes_home:
 		# Leaving the tree drops the focus: give it back after the move.
 		var had_focus: bool = mistakes_button.has_focus()
-		mistakes_button.reparent(mistakes_home, false)
+		AriaSupport.move_subtree(mistakes_button, mistakes_home, false)
 		if not compact:
 			_button_row.move_child(mistakes_button, settings_button.get_index())
 		if had_focus and mistakes_button.is_visible_in_tree():

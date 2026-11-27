@@ -305,6 +305,7 @@ const InputMode := preload("res://src/ui/input_mode.gd")
 const KeyHints := preload("res://src/ui/key_hints.gd")
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const I18n := preload("res://src/systems/i18n.gd")
+const AriaSupport := preload("res://src/ui/aria_support.gd")
 
 ## Tab ids, in tab-bar order, and their titles.
 const TAB_SUMMARY: StringName = &"summary"
@@ -985,13 +986,13 @@ func _move_notes_to_pages(summary_body: VBoxContainer, mistakes_body: VBoxContai
 	for note_name: String in ["Best", "StarHint"]:
 		var note: Node = _outcome_box.get_node_or_null(note_name)
 		if note != null:
-			note.reparent(summary_body, false)
+			AriaSupport.move_subtree(note, summary_body, false)
 			summary_body.move_child(note, at)
 			at += 1
 	var lead: Node = _outcome_box.get_node_or_null("Lead")
 	if lead != null:
 		var body: VBoxContainer = mistakes_body if mistakes_body.get_child_count() > 0 else summary_body
-		lead.reparent(body, false)
+		AriaSupport.move_subtree(lead, body, false)
 		body.move_child(lead, 0)
 
 
