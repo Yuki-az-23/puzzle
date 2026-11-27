@@ -82,11 +82,6 @@ extends Node2D
 ##                  motion (static_labels).
 ##   travel_ease()  the slide curve the board's replay uses: Dense particles
 ##                  start slow and catch up late (heavier), others smoothstep.
-## crystallize() briefly overlays crystal facets (draw_crystal()) that fade
-## out: the Divider's fragments crystallize before they shatter apart. With
-## a `delay` the particle stays hidden that long first (the board's split:
-## the input's crystal forms, then the fragments appear and the shards fly).
-## The board never calls it under reduced motion.
 ##
 ## THE LOOK VALUES (spec 15.33 "what operators show"; particles plan T8a).
 ## While an operator changes a particle, the replay's driver (ReplayLooks,
@@ -302,15 +297,6 @@ var _ring_turn: float = 0.0
 var _ring_age: float = 0.0
 var _ring_on: Array[bool] = []
 var _ring_moving: float = 0.0
-# crystallize(): seconds hidden before the facets show, seconds left, total
-# seconds and the facet colour. Real seconds (the raw _process delta): the
-# board passes real seconds too (fragment_form_seconds() and the facets come
-# from its _step_seconds, already divided by the cascade speed), so they stay
-# in step with the replay at any debug speed.
-var _hidden_left: float = 0.0
-var _crystal_left: float = 0.0
-var _crystal_total: float = 1.0
-var _crystal_color: Color = Color.WHITE
 
 
 func _ready() -> void:
@@ -321,47 +307,13 @@ func _ready() -> void:
 	_light.material = LightTextures.additive_material()
 	add_child(_light)
 	_phase = float(particle_id) * 0.7
-	set_process(not static_labels or _crystal_left > 0.0 or _hidden_left > 0.0)
+	set_process(not static_labels)
 
 
 func _process(delta: float) -> void:
 	_phase += delta
 	step_rings(delta)
-	if _hidden_left > 0.0:
-		_hidden_left = maxf(0.0, _hidden_left - delta)
-		if _hidden_left <= 0.0:
-			visible = true
-	elif _crystal_left > 0.0:
-		_crystal_left = maxf(0.0, _crystal_left - delta)
-	if _crystal_left <= 0.0 and _hidden_left <= 0.0 and static_labels:
-		set_process(false)
 	queue_redraw()
-
-
-## Overlays crystal facets in `color` that fade out over `seconds`. With a
-## `delay` (seconds) the particle is hidden first and appears, crystallized,
-## when it has passed.
-func crystallize(seconds: float, color: Color, delay: float = 0.0) -> void:
-	_crystal_total = maxf(0.01, seconds)
-	_crystal_left = _crystal_total
-	_crystal_color = color
-	_hidden_left = maxf(0.0, delay)
-	if _hidden_left > 0.0:
-		visible = false
-	set_process(true)
-	queue_redraw()
-
-
-## True while crystallize() is under way: hidden for its delay or showing
-## its facets.
-func is_crystallized() -> bool:
-	return _crystal_left > 0.0 or _hidden_left > 0.0
-
-
-## Seconds the particle stays hidden before it appears (crystallize()'s
-## delay); 0 once it shows.
-func reveal_delay() -> float:
-	return _hidden_left
 
 
 ## Copies type, density, state and dir from a TurnResult "spawn" event or an
@@ -381,7 +333,7 @@ func apply_snapshot(snapshot: Dictionary) -> void:
 ## Turns pulsing off / on (reduced motion) and shows the state abbreviation.
 func set_static_labels(enabled: bool) -> void:
 	static_labels = enabled
-	set_process(not enabled or _crystal_left > 0.0 or _hidden_left > 0.0)
+	set_process(not enabled)
 	queue_redraw()
 
 
@@ -538,8 +490,6 @@ func _draw() -> void:
 		draw_labels(self, center, body, digit_label(), sub_label, alpha)
 	if _light != null:
 		_light.queue_redraw()
-	if _crystal_left > 0.0 and not wireframe:
-		draw_crystal(self, center, body * 1.35, _crystal_color, _crystal_left / _crystal_total)
 
 
 # ----------------------------------------------------------------------------
@@ -1022,7 +972,7 @@ static func _draw_shards(
 
 ## Crystal facets around `center`: a hexagon of `crystal_radius` with lines
 ## from each corner towards the middle, in `color` at `alpha` (0-1). Used by
-## crystallize() and by the board's crystal effects.
+## the spawner's crystal effect (a perfect turn).
 static func draw_crystal(canvas: CanvasItem, center: Vector2, crystal_radius: float, color: Color, alpha: float = 1.0) -> void:
 	if crystal_radius < 2.0 or alpha <= 0.0:
 		return

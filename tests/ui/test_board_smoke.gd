@@ -83,11 +83,20 @@ extends SceneTree
 ## keyboard cursor ring is 3 px, 4 px in high contrast (style spec 5.2), and
 ## the finale and the perfect flood are static and lightless under reduced
 ## motion and without glow in high contrast, and restyle when those settings
-## (or a colour-blind mode) change mid-flood. A Divider split (spec 4
-## "Fragment") plays EFFECT_FRAGMENT on the real board: shards in each
-## fragment's colour, the fragments crystallized and hidden while the crystal
-## forms (checked while the crystal is still forming), the crystal in the
-## split particle's own colour, then shown within the step; nothing of it
+## (or a colour-blind mode) change mid-flood. The operators' light and what
+## is left behind (spec 15.33, plan T8b): levels 7 and 20 replayed frame by
+## frame at speed 1. Every operator light on screen (EFFECT_GATHER, _SHED,
+## _ECHO, _SPLIT) belongs to an entry of the board's effect plan, is of that
+## operator's kind and sits on its cell; it started before its landing and
+## is at its peak on it (but for the first arrivals of a pulse, which come
+## sooner than a light may rise); its shape's progress is the replay's
+## (nothing of the outcome before the landing); it never rises faster than
+## LIGHT_EASE_MIN. What a Tide leaves behind (ghosts and skins) is at most
+## REMAINS_MAX, never brighter than a bead in the glass, never started
+## over, within half a cell of its operator, and carries that operator for
+## the sign; lights and remains are under the particles, and no particle is
+## ever hidden (the old crystal hid a split's outputs). Nothing of it in
+## high contrast or
 ## under reduced motion. A source cell and a collector cell with particles on
 ## them keep their role in their description.
 ## Dark Stage operators (glass pills): during the animated replay an
@@ -176,7 +185,12 @@ const EFFECT_KINDS: Array[StringName] = [
 	ParticleSpawner.EFFECT_MERGE, ParticleSpawner.EFFECT_SHATTER, ParticleSpawner.EFFECT_RING,
 	ParticleSpawner.EFFECT_PING, ParticleSpawner.EFFECT_SHARDS, ParticleSpawner.EFFECT_COLLECT,
 	ParticleSpawner.EFFECT_LOST, ParticleSpawner.EFFECT_SPAWN, ParticleSpawner.EFFECT_FLASH,
-	ParticleSpawner.EFFECT_TEXT, ParticleSpawner.EFFECT_FRAGMENT, ParticleSpawner.EFFECT_CRYSTAL,
+	ParticleSpawner.EFFECT_TEXT, ParticleSpawner.EFFECT_CRYSTAL,
+	ParticleSpawner.EFFECT_GATHER, ParticleSpawner.EFFECT_SHED, ParticleSpawner.EFFECT_ECHO, ParticleSpawner.EFFECT_SPLIT,
+]
+## The operators' own lights (spec 15.33), one kind per operator.
+const OPERATOR_EFFECTS: Array[StringName] = [
+	ParticleSpawner.EFFECT_GATHER, ParticleSpawner.EFFECT_SHED, ParticleSpawner.EFFECT_ECHO, ParticleSpawner.EFFECT_SPLIT,
 ]
 
 
@@ -349,7 +363,7 @@ func _run() -> void:
 	await _test_grid_glass()
 	await _test_operator_pills()
 	await _test_crystal_accessibility()
-	await _test_divider_split()
+	await _test_operator_lights()
 	await _test_stage_lights()
 	await _test_wave_in_sync()
 	await _test_stack_lines()
@@ -2130,179 +2144,183 @@ func _test_crystal_accessibility() -> void:
 	_check_no_errors("with the crystal effects")
 
 
-## The first level whose stored solution has a Divider split into two or
-## more fragments: [level, turn], or [0, 0].
-func _first_divider_split() -> Array[int]:
+## The operators' light and what is left behind (spec 15.33, plan T8b) on
+## the real board: see the header.
+func _test_operator_lights() -> void:
+	print("")
+	print("--- The operators' light and what a Tide leaves behind ---")
 	var count: int = _levels.call("get_level_count")
-	for n: int in range(1, count + 1):
-		if not _levels.call("has_level", n):
+	var totals: Dictionary = {"lit": {}, "remains": {}, "rays": 0, "rings": 0, "motes": 0, "ghost_signs": 0, "frames": 0}
+	for n: int in [7, 20]:
+		if n > count or not _levels.call("has_level", n):
 			continue
-		var level: LevelData = _levels.call("load_level", n)
-		var session: GameSession = GameSession.create(level)
-		while not session.is_finished:
-			var turn: int = session.turn_index
-			if not session.apply_actions(session.solution_actions_for_current_turn()):
-				break
-			var result: TurnResult = session.resolve_pulse()
-			if result == null:
-				break
-			if not _split_events(result).is_empty():
-				return [n, turn]
-	return [0, 0]
+		await _test_operator_lights_on(n, &"full", totals)
+	var lit: Dictionary = totals["lit"]
+	for kind: StringName in OPERATOR_EFFECTS:
+		_check(int(lit.get(kind, 0)) > 0, "the light %s played (%d landings)" % [kind, int(lit.get(kind, 0))])
+	var left: Dictionary = totals["remains"]
+	_check(int(left.get(ParticleSpawner.REMAINS_GHOST, 0)) > 0 and int(left.get(ParticleSpawner.REMAINS_SKIN, 0)) > 0, "a Tide left ghosts and skins behind (%s)" % left)
+	_check(totals["rays"] > 0 and totals["rings"] > 0 and totals["motes"] > 0, "a split had rays, a copy rings, a merge motes (%d, %d, %d)" % [totals["rays"], totals["rings"], totals["motes"]])
+	_check(totals["ghost_signs"] > 0, "a ghost over its operator's cell was under that operator's sign (%d frames)" % totals["ghost_signs"])
+	if 20 <= count and _levels.call("has_level", 20):
+		for mode: StringName in [&"contrast", &"reduced"]:
+			var none: Dictionary = {"lit": {}, "remains": {}, "rays": 0, "rings": 0, "motes": 0, "ghost_signs": 0, "frames": 0}
+			var property: String = "high_contrast_mode" if mode == &"contrast" else "reduced_motion"
+			var key: StringName = &"high_contrast" if mode == &"contrast" else &"reduced_motion"
+			_set_setting(property, key, true)
+			await _test_operator_lights_on(20, mode, none)
+			_set_setting(property, key, false)
+			await _frames(2)
+			_check((none["lit"] as Dictionary).is_empty() and (none["remains"] as Dictionary).is_empty() and int(none["frames"]) == 0,
+				"%s: no operator light and nothing left behind (%s)" % [mode, none])
 
 
-## The fragment actions with two or more outputs in `result`, each as
-## {outputs: [snapshots], ids: [int], input_type: int}. input_type is the
-## type of the particle that was split, followed through the turn's events
-## (its spawn, then every operator output that carried its id); -1 when it
-## cannot be found.
-func _split_events(result: TurnResult) -> Array[Dictionary]:
-	var found: Array[Dictionary] = []
-	var types: Dictionary = {}
-	for step: Array in result.steps:
-		for event: Dictionary in step:
-			if event["t"] == &"spawn":
-				types[int(event["id"])] = int(event["type"])
-				continue
-			if event["t"] != &"operate":
-				continue
-			var actions: Array = event["actions"]
-			var snapshots: Array = event["outputs"]
-			for action: Dictionary in actions:
-				var ids: Array = action["outputs"]
-				var inputs: Array = action["inputs"]
-				if action["kind"] != GameTypes.KIND_FRAGMENT or ids.size() < 2:
-					continue
-				var outputs: Array = []
-				for snapshot: Dictionary in snapshots:
-					if ids.has(snapshot["id"]):
-						outputs.append(snapshot)
-				var input_type: int = int(types.get(int(inputs[0]), -1)) if inputs.size() == 1 else -1
-				found.append({"outputs": outputs, "ids": ids, "input_type": input_type})
-			for snapshot: Dictionary in snapshots:
-				types[int(snapshot["id"])] = int(snapshot["type"])
-	return found
-
-
-## Plays level `n` with skipped replays up to the start of `turn`, then
-## applies its solution step. Returns the board.
-func _board_at_turn(n: int, turn: int) -> Control:
-	var board: Control = _make_board({"level_number": n})
-	await _frames(3)
+## Level `n` played to its end at cascade speed 1, stepped at 1/60 s.
+func _test_operator_lights_on(n: int, mode: StringName, totals: Dictionary) -> void:
+	var name: String = "operator lights, level %d (%s)" % [n, mode]
+	var board: Control = await _make_framed_board(n, Vector2(1280.0, 1280.0), false)
+	board.set_process(false)
+	board.call("set_cascade_speed", 1.0)
 	var session: GameSession = _session_of(board)
-	while session != null and not session.is_finished and session.turn_index < turn:
+	var layer: ParticleSpawner = board.get_node("ParticleLayer") as ParticleSpawner
+	var lights_node: Node = layer.get_node_or_null("Lights")
+	var remains_node: Node = layer.get_node_or_null("Remains")
+	var cell_px: float = layer.cell_size
+	var step_seconds: float = 0.0
+	var waves: int = 0
+	var strangers: int = 0
+	var misplaced: int = 0
+	var dark_landings: int = 0
+	var early: int = 0
+	var fast: int = 0
+	var hidden: int = 0
+	var over: int = 0
+	var bright: int = 0
+	var far: int = 0
+	var restarted: int = 0
+	var above: int = 0
+	var first_bad: String = ""
+	while session != null and not session.is_finished and waves < 12:
 		if not board.call("play_solution_step") or not board.call("start_pulse"):
 			break
-		board.call("skip_replay")
-	board.call("play_solution_step")
-	return board
-
-
-## Divider split on the real board (spec 4 "Fragment"): EFFECT_FRAGMENT
-## plays with a crystal in the input's colour and one shard colour per
-## fragment, the fragments are crystallized and hidden while the crystal
-## forms, and they show before the next step. Nothing of it under reduced
-## motion.
-func _test_divider_split() -> void:
-	print("")
-	print("--- Divider split: crystallize, then shatter ---")
-	var found: Array[int] = _first_divider_split()
-	var n: int = found[0]
-	var turn: int = found[1]
-	_check(n > 0, "a level's stored solution splits a particle with the Divider (level %d, turn %d)" % [n, turn + 1])
-	if n == 0:
-		return
-	var board: Control = await _board_at_turn(n, turn)
-	var session: GameSession = _session_of(board)
-	board.call("set_cascade_speed", 1.0)
-	_check(board.call("start_pulse"), "level %d turn %d: start_pulse()" % [n, turn + 1])
-	var splits: Array[Dictionary] = _split_events(session.last_result)
-	var layer: Node = board.get_node("ParticleLayer")
-	var effect: Dictionary = {}
-	var deadline: int = Time.get_ticks_msec() + 20000
-	while board.call("is_replaying") and Time.get_ticks_msec() < deadline:
-		await process_frame
-		var playing: Array[Dictionary] = layer.call("effects_of", ParticleSpawner.EFFECT_FRAGMENT)
-		if not playing.is_empty():
-			effect = playing[0]
-			break
-	_check(not effect.is_empty(), "EFFECT_FRAGMENT plays on the Divider split")
-	if not effect.is_empty() and not splits.is_empty():
-		var split: Dictionary = splits[0]
-		var outputs: Array = split["outputs"]
-		var ids: Array = split["ids"]
-		var wanted: Array[Color] = []
-		var distinct: Dictionary = {}
-		for snapshot: Dictionary in outputs:
-			var color: Color = ThemePalette.particle_color(int(snapshot["type"]))
-			wanted.append(color)
-			distinct[color] = true
-		var colors: Array = effect.get("colors", [])
-		_check(colors == wanted, "each shard takes its fragment's own colour (%s, wanted %s)" % [str(colors), str(wanted)])
-		_check(distinct.size() >= 2, "the odd output changed type, so the shards differ in colour")
-		var input_type: int = int(split["input_type"])
-		var input_color: Color = ThemePalette.particle_color(input_type) if input_type >= 0 else Color(0, 0, 0, 0)
-		_check(input_type >= 0 and effect.get("color") == input_color,
-			"the crystal is in the input particle's colour (type %d: %s, drawn %s)" % [input_type, str(input_color), str(effect.get("color"))])
-		var crystal_part: float = float(effect.get("split", 0.0))
-		_check(crystal_part > 0.0 and crystal_part < 1.0, "the crystal forms before it shatters (split %.2f)" % crystal_part)
-		var form_seconds: float = board.call("fragment_form_seconds")
-		var step_left: float = float(board.get("_step_seconds")) * (1.0 - float(board.get("MOVE_FRACTION")))
-		_check(form_seconds > 0.0 and form_seconds < step_left, "the crystal phase fits in the step (%.3f s of %.3f s)" % [form_seconds, step_left])
-		var crystallized: bool = true
-		var hidden: bool = true
-		for id: Variant in ids:
-			var fragment: Node2D = layer.call("get_particle", int(id))
-			if fragment == null:
-				crystallized = false
-				continue
-			crystallized = crystallized and bool(fragment.call("is_crystallized"))
-			hidden = hidden and not fragment.visible
-		_check(crystallized, "the fragments are crystallized")
-		# Sampled on the first frame the effect plays, so the crystal must
-		# still be forming; otherwise the hidden check below would prove nothing.
-		var still_forming: bool = float(effect.get("motion", 1.0)) < crystal_part * float(effect.get("dur", 0.0))
-		_check(still_forming, "the crystal is still forming when the fragments are sampled (motion %.3f of %.3f s)" % [float(effect.get("motion", -1.0)), crystal_part * float(effect.get("dur", 0.0))])
-		_check(still_forming and hidden, "the fragments are hidden while the crystal forms (hidden %s)" % hidden)
-		var step_now: int = board.get("_replay_step")
-		var shown: bool = false
-		deadline = Time.get_ticks_msec() + 5000
-		while board.call("is_replaying") and int(board.get("_replay_step")) == step_now and Time.get_ticks_msec() < deadline:
-			var all_visible: bool = true
-			for id: Variant in ids:
-				var fragment: Node2D = layer.call("get_particle", int(id))
-				if fragment != null and not fragment.visible:
-					all_visible = false
-			if all_visible:
-				shown = true
+		waves += 1
+		step_seconds = float(board.get("_step_seconds"))
+		var plan: OperatorEffectPlan = board.call("effect_plan")
+		var landed_keys: Dictionary[String, bool] = {}
+		var seen_before_landing: Dictionary[String, bool] = {}
+		var last_alpha: Dictionary[Vector2, float] = {}
+		var ages: Dictionary[String, float] = {}
+		var frames: int = 0
+		while board.call("is_replaying") and frames < 40000:
+			await _step_lights(board)
+			frames += 1
+			if not board.call("is_replaying"):
 				break
-			await process_frame
-		_check(shown, "the fragments appear within the split's step")
-	board.call("skip_replay")
-	await _free_board(board)
-
-	_set_setting("reduced_motion", &"reduced_motion", true)
-	board = await _board_at_turn(n, turn)
-	board.call("set_cascade_speed", 1.0)
-	board.call("start_pulse")
-	layer = board.get_node("ParticleLayer")
-	var any_effect: bool = false
-	var any_crystal: bool = false
-	var any_hidden: bool = false
-	deadline = Time.get_ticks_msec() + 20000
-	while board.call("is_replaying") and Time.get_ticks_msec() < deadline:
-		var playing: Array[Dictionary] = layer.call("effects_of", ParticleSpawner.EFFECT_FRAGMENT)
-		any_effect = any_effect or not playing.is_empty()
-		for particle: Node2D in layer.call("all_particles"):
-			any_crystal = any_crystal or bool(particle.call("is_crystallized"))
-			any_hidden = any_hidden or not particle.visible
-		await process_frame
-	_check(not any_effect and not any_crystal and not any_hidden, "reduced motion: no split effect, no crystals, no hidden fragments")
-	board.call("skip_replay")
-	await _free_board(board)
-	_set_setting("reduced_motion", &"reduced_motion", false)
-	await _frames(2)
-	_check_no_errors("with the Divider split")
+			var where: Dictionary = board.call("replay_position")
+			var step: int = where["step"]
+			var landed: bool = where["landed"]
+			var top_under: int = maxi(lights_node.get_index() if lights_node != null else 99, remains_node.get_index() if remains_node != null else 99)
+			for particle: Particle in layer.all_particles():
+				if not particle.visible:
+					hidden += 1
+				if particle.get_index() < top_under:
+					above += 1
+			# Every operator light on screen belongs to an entry of the plan.
+			var now_alpha: Dictionary[Vector2, float] = {}
+			for kind: StringName in OPERATOR_EFFECTS:
+				for effect: Dictionary in layer.effects_of(kind):
+					totals["frames"] += 1
+					var alpha: float = ParticleSpawner.effect_alpha(effect)
+					var pos: Vector2 = effect["pos"]
+					now_alpha[pos] = alpha
+					if alpha - float(last_alpha.get(pos, 0.0)) > LIGHT_DT / UiStyle.LIGHT_EASE_MIN + 0.001:
+						fast += 1
+					var acts: Array = effect["acts"]
+					for act: Dictionary in acts:
+						var key: String = act["key"]
+						var entry: Dictionary = plan.entry(key)
+						if entry.is_empty() or ReplayLooks.effect_kind(int(entry["op"])) != kind:
+							strangers += 1
+							continue
+						if not pos.is_equal_approx(layer.cell_center(entry["cell"])):
+							misplaced += 1
+						var after: float = float(step) + float(where["fraction"]) - (float(entry["step"]) + float(where["land_fraction"]))
+						if int(entry["step"]) > step or (int(entry["step"]) == step and not landed):
+							seen_before_landing[key] = true
+							# Nothing of the outcome shows before the landing.
+							if float(act["u"]) >= 0.0:
+								early += 1
+						elif absf(float(act["u"]) - maxf(after, 0.0)) > 0.02:
+							early += 1
+							if first_bad.is_empty():
+								first_bad = "%s: u %.3f, the replay is %.3f steps after its landing" % [key, float(act["u"]), after]
+						if act.has("rays") and float(act["u"]) > 0.3:
+							totals["rays"] += (act["rays"] as Array).size()
+						if int(act.get("rings", 0)) > 0 and float(act["u"]) > 0.3:
+							totals["rings"] += 1
+						if int(act.get("motes", 0)) > 0 and float(act["u"]) < 0.0 and float(act["age"]) > 0.1:
+							totals["motes"] += 1
+			last_alpha = now_alpha
+			# On its landing each acting operator's light is at its peak.
+			if landed:
+				for entry: Dictionary in plan.of_step(step):
+					var key: String = entry["key"]
+					if landed_keys.has(key):
+						continue
+					landed_keys[key] = true
+					var kind: StringName = ReplayLooks.effect_kind(int(entry["op"]))
+					var found: float = -1.0
+					for effect: Dictionary in layer.effects_of(kind):
+						if (effect["pos"] as Vector2).is_equal_approx(layer.cell_center(entry["cell"])):
+							found = ParticleSpawner.effect_alpha(effect)
+					if found >= 0.0:
+						var lit: Dictionary = totals["lit"]
+						lit[kind] = int(lit.get(kind, 0)) + 1
+					# The first arrivals of a pulse come sooner than a light may rise.
+					var in_time: bool = (float(step) + float(where["land_fraction"])) * step_seconds >= StageLight.RISE_SECONDS
+					if mode == &"full" and (found < 0.0 or (in_time and found < 0.95) or (in_time and not seen_before_landing.has(key))):
+						dark_landings += 1
+						if first_bad.is_empty():
+							first_bad = "%s (%s) at its landing: light %.2f, seen before %s" % [key, kind, found, seen_before_landing.has(key)]
+			# What is left behind.
+			var remains: Array[Dictionary] = layer.remains()
+			if remains.size() > ParticleSpawner.REMAINS_MAX:
+				over += 1
+			var seen: Dictionary[String, float] = {}
+			for left: Dictionary in remains:
+				totals["frames"] += 1
+				var key: String = left["key"]
+				var age: float = left["age"]
+				seen[key] = age
+				if ages.has(key) and age < ages[key]:
+					restarted += 1
+				if not ages.has(key):
+					var by_kind: Dictionary = totals["remains"]
+					by_kind[left["kind"]] = int(by_kind.get(left["kind"], 0)) + 1
+				if ParticleSpawner.remains_alpha(left) > Particle.GLASS_ALPHA + 0.001:
+					bright += 1
+				var at: Vector2 = ParticleSpawner.remains_place(left)
+				var home: Vector2 = layer.cell_center(left["cell"])
+				if at.distance_to(home) > cell_px * 0.5 + 0.5:
+					far += 1
+				var op: OperatorBase = session.grid.get_operator(left["cell"])
+				if op == null or op.type != GameTypes.OpType.SUBTRACTOR:
+					strangers += 1
+				elif left["kind"] == ParticleSpawner.REMAINS_GHOST and int(left["op"]) == op.type and (left["dir"] as Vector2i) == op.dir:
+					totals["ghost_signs"] += 1
+			ages = seen
+	_check(session.is_finished and waves > 0, "%s: played to its end (%d waves)" % [name, waves])
+	_check(hidden == 0, "%s: no particle is ever hidden (%d)" % [name, hidden])
+	if mode == &"full":
+		_check(strangers == 0 and misplaced == 0, "%s: every operator light and everything left behind belongs to an acting operator, on its cell (%d, %d)" % [name, strangers, misplaced])
+		_check(dark_landings == 0, "%s: each acting operator's light started before its landing and peaks on it (%d; %s)" % [name, dark_landings, first_bad])
+		_check(early == 0, "%s: a light's shape follows the replay: nothing of the outcome before the landing (%d; %s)" % [name, early, first_bad])
+		_check(fast == 0, "%s: no operator light rises faster than LIGHT_EASE_MIN (%d)" % [name, fast])
+		_check(over == 0 and bright == 0 and restarted == 0, "%s: at most %d things left behind, none brighter than a bead in the glass, none started over (%d, %d, %d)" % [name, ParticleSpawner.REMAINS_MAX, over, bright, restarted])
+		_check(far == 0, "%s: what is left behind stays within half a cell of its operator (%d)" % [name, far])
+		_check(above == 0 and lights_node != null and remains_node != null, "%s: the light and the remains are under the particles (%d)" % [name, above])
+	await _free_framed_board(board)
+	_check_no_errors(name)
 
 
 # ----------------------------------------------------------------------------

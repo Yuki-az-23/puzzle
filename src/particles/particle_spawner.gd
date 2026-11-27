@@ -1,17 +1,12 @@
 extends Node2D
 ## The board's "ParticleLayer": creates and owns the particle visuals of the
-## cascade replay and draws the short effects around them (merge spiral,
-## shatter sparkles, shockwave ring, duplicate ping, fragment shards, collect,
-## lost, floating texts, crystals).
+## cascade replay and draws the short effects around them (collect, lost,
+## floating texts, the perfect turn's crystal, the operators' light) and
+## what a Tide leaves behind.
 ##
-## EFFECT_FRAGMENT (the Divider, spec 4 "Fragment"): a crystal forms on the
-## cell, then breaks into shards that fly apart. add_fragment() plays it with
-## the crystal in the input particle's colour, each shard in the colour of
-## one output fragment (they take turns) and its own crystal and shatter
-## times; through add_effect() the crystal takes FRAGMENT_CRYSTAL_PART of
-## the time and everything is in the one colour. EFFECT_CRYSTAL (a perfect turn, spec 4 "Equilibrium
-## Wave"): a crystal grows where a particle was collected and fades. Both are
-## motion: the board does not play them under reduced motion.
+## EFFECT_CRYSTAL (a perfect turn, spec 4 "Equilibrium Wave"): a crystal
+## grows where a particle was collected and fades. It is motion: the board
+## does not play it under reduced motion.
 ##
 ##     const ParticleSpawner := preload("res://src/particles/particle_spawner.gd")
 ##
@@ -41,6 +36,57 @@ extends Node2D
 ## (a Callable: cell -> 0..1) tells how lit that pill is, so the sign has
 ## the pill's own colour; without it the sign is drawn lit.
 ##
+## THE OPERATORS' LIGHT (spec 15.33, particles plan T8b): four effect kinds,
+## one per operator, started by the replay's driver (ReplayLooks.light_up())
+## with the pill's own light hit, so both rise together and peak on the
+## landing. add_operator_effect() plays one for OPERATOR_EFFECT_SECONDS
+## (1.5 s: rise 0.5 s to the landing, hold 0.5 s, fall 0.5 s; with the usual
+## 1.0 s it would fall from the landing on). They are ordinary effects (ONE
+## PER SPOT, THE DOZEN, drop_waiting()) drawn on the additive child
+## "Lights", which is UNDER the particles (the beads ride over the light):
+##   EFFECT_GATHER  Kin: one HALO quad in the particle type's colour on the
+##                  pill, GATHER_REACH x 2 cells wide, alpha GATHER_ALPHA,
+##                  and up to 4 small motes of that type's shape that ride
+##                  in from the sides the inputs came from and are gone by
+##                  the landing
+##   EFFECT_SHED    Tide: a pale halo of the operator colour, alpha SHED_ALPHA
+##   EFFECT_ECHO    Echo: a halo in the operator colour and up to 3 thin
+##                  rings of the particle's shape that grow out of the pill
+##                  towards the way out, one after the other, after the landing
+##   EFFECT_SPLIT   Prism: a thin pale line from the entry side to the pill
+##                  centre before the landing, then a ray from the centre
+##                  towards each output's place in the fan (at most 5,
+##                  SPLIT_RAY cell long), each in its output's own colour,
+##                  alpha SPLIT_ALPHA
+## The halo follows effect_alpha(). Each HIT of a spot also adds an ACT (the
+## effect's "acts", at most ACTS_MAX): the shape of that one landing, with
+## its own key (the light plan's), its own real-seconds age and envelope
+## (act_alpha(), the same 1.5 s) and its own progress `u`, in cascade steps
+## since its landing (negative before it). So a second hit never starts the
+## first one's shape over and never cuts it; a hit over ACTS_MAX only makes
+## the halo rise on. `u` runs by itself (a step every `step_seconds` given
+## at the hit), but while the replay's driver sets the exact value each
+## frame (set_act_progress(); the frame it was told, it does not run), a
+## speed change keeps the shapes with the beads.
+## Only geometry reads `u` (how far a ring or a ray has grown, held at its
+## end); every alpha is an envelope on real seconds. What comes before the
+## landing (the motes, the entry line) follows the act's own rise.
+##
+## WHAT IS LEFT BEHIND (spec 15.33): a Tide's shed ghost (REMAINS_GHOST: a
+## bead with no digit) and shed skin (REMAINS_SKIN: one ring of the
+## particle's shape). They are NOT effects: add_remains() puts each in its
+## own short list under its own key, the board's driver adds them at the
+## landing (ReplayLooks.land_step()), a second hit adds its own and
+## restarts none, and at most REMAINS_MAX (8) are alive (one more is not
+## drawn). Each starts at Particle.GLASS_ALPHA, the alpha the bead had in
+## the glass, drifts by its `drift`, a ghost shrinks to GHOST_END_SCALE, and
+## falls to nothing over StageLight.FALL_SECONDS of real time
+## (remains_alpha()). They are drawn by the first child "Remains", under
+## the particles; while a ghost is over its operator's cell the pill's sign
+## is drawn again over it (SIGNS). effect_count(), effects_of() and
+## dropped_effects() do not count them. Nothing is drawn of them under
+## reduced motion or in high contrast (the driver adds none there).
+##
 ## LIGHT (Dark Stage, spec "no flash"): every effect lasts at least
 ## StageLight.effect_seconds(duration) (1.0 s) and its colour alpha is
 ## multiplied by effect_alpha() = StageLight.envelope(age, dur): it rises
@@ -54,8 +100,8 @@ extends Node2D
 ## ONE PER SPOT (the light budget): an effect asked for where one of the
 ## same kind still plays (same kind, same pixel) is hit again instead of
 ## stacked, like a StageLight hit while lit: it takes the new colour, text,
-## size and duration (a fragment its new shard colours and split), its
-## shape starts over, and its light rises on from where it is (its age is
+## size and duration, its shape starts over (an operator's light gets one
+## more act instead), and its light rises on from where it is (its age is
 ## set on the rising side of the envelope at its current alpha, and its
 ## "dur" is that age plus a whole new life), so it never dips and never
 ## pops. Effects live 1.0 s of real time; at a fast cascade speed one
@@ -85,6 +131,9 @@ const StageLight := preload("res://src/ui/stage_light.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const StackLine := preload("res://src/particles/stack_line.gd")
 const OperatorView := preload("res://src/operators/operator_view.gd")
+const BeadTextures := preload("res://src/ui/look/bead_textures.gd")
+const LightTextures := preload("res://src/ui/light_textures.gd")
+const LookLevel := preload("res://src/ui/look/look_level.gd")
 
 ## Effects at which an ambient effect gives way (THE DOZEN).
 const MAX_LIT_EFFECTS: int = 12
@@ -99,10 +148,48 @@ const EFFECT_LOST: StringName = &"lost"
 const EFFECT_SPAWN: StringName = &"spawn"
 const EFFECT_FLASH: StringName = &"flash"
 const EFFECT_TEXT: StringName = &"text"
-const EFFECT_FRAGMENT: StringName = &"fragment"
 const EFFECT_CRYSTAL: StringName = &"crystal"
-## Part of an EFFECT_FRAGMENT spent as a crystal before it shatters.
-const FRAGMENT_CRYSTAL_PART: float = 0.4
+## THE OPERATORS' LIGHT: one kind per operator (ids, never shown as text).
+const EFFECT_GATHER: StringName = &"gather"
+const EFFECT_SHED: StringName = &"shed"
+const EFFECT_ECHO: StringName = &"echo_rings"
+const EFFECT_SPLIT: StringName = &"split"
+## Real seconds an operator's light lives (rise, hold, fall: 0.5 s each).
+const OPERATOR_EFFECT_SECONDS: float = 1.5
+## Shapes (acts) one operator's light holds at once.
+const ACTS_MAX: int = 3
+## Half width of an operator's halo (cells) and each kind's alpha.
+const GATHER_REACH: float = 0.6
+const GATHER_ALPHA: float = 0.35
+const SHED_ALPHA: float = 0.25
+const ECHO_ALPHA: float = 0.25
+const ECHO_RING_ALPHA: float = 0.45
+const SPLIT_ALPHA: float = 0.4
+## The Kin's motes: radius (cells), most at once, and how far apart they
+## ride side by side (cells).
+const MOTE_RADIUS: float = 0.045
+const MOTES_MAX: int = 4
+const MOTE_GAP: float = 0.1
+## The Echo's rings: most at once, the first one's final radius and how much
+## wider each next one ends (cells), how far they follow the outputs
+## (cells), the steps between two rings and the steps one takes to grow.
+const ECHO_RINGS_MAX: int = 3
+const ECHO_RING_RADIUS: float = 0.3
+const ECHO_RING_WIDER: float = 0.07
+const ECHO_RING_TRAVEL: float = 0.3
+const ECHO_RING_APART: float = 0.2
+const SHAPE_STEPS: float = 0.85
+## The Prism's rays: most at once and their length (cells).
+const SPLIT_RAYS_MAX: int = 5
+const SPLIT_RAY: float = 0.6
+
+## WHAT IS LEFT BEHIND: the two kinds, the most alive at once, and the share
+## of its size a ghost shrinks to.
+const REMAINS_GHOST: StringName = &"ghost"
+const REMAINS_SKIN: StringName = &"skin"
+const REMAINS_MAX: int = 8
+const GHOST_END_SCALE: float = 0.3
+const SKIN_END_SCALE: float = 1.2
 
 ## Pixel size of one grid cell. Change it with set_cell_size().
 var cell_size: float = 64.0
@@ -122,9 +209,25 @@ var _dropped: Dictionary[StringName, int] = {}
 var _effects_node: Node2D = null
 var _signs_node: Node2D = null
 var _signs: Array[Dictionary] = []
+var _lights_node: Node2D = null
+var _remains_node: Node2D = null
+var _remains: Array[Dictionary] = []
+# The quads of the operators' light and of the remains (one draw call each).
+var _light_quads: Particle.Quads = Particle.Quads.new()
+var _remains_quads: Particle.Quads = Particle.Quads.new()
 
 
 func _ready() -> void:
+	# Under the particles: what is left behind, then the operators' light.
+	_remains_node = Node2D.new()
+	_remains_node.name = "Remains"
+	add_child(_remains_node)
+	_remains_node.draw.connect(_draw_remains)
+	_lights_node = Node2D.new()
+	_lights_node.name = "Lights"
+	_lights_node.material = LightTextures.additive_material()
+	add_child(_lights_node)
+	_lights_node.draw.connect(_draw_lights)
 	_signs_node = Node2D.new()
 	_signs_node.name = "Signs"
 	add_child(_signs_node)
@@ -152,14 +255,43 @@ func _process(delta: float) -> void:
 		age += seconds
 		effect["age"] = age
 		effect["motion"] = motion + motion_step
+		if effect.has("acts"):
+			_step_acts(effect["acts"], seconds)
 		if age >= duration:
 			_effects.remove_at(index)
 		index -= 1
 	_start_waiting()
-	if _effects_node != null:
-		_effects_node.queue_redraw()
-	if _effects.is_empty():
+	for at: int in range(_remains.size() - 1, -1, -1):
+		var left: Dictionary = _remains[at]
+		left["age"] = float(left["age"]) + seconds
+		if float(left["age"]) >= StageLight.FALL_SECONDS:
+			_remains.remove_at(at)
+	_redraw_overlays()
+	if _effects.is_empty() and _remains.is_empty():
 		set_process(false)
+
+
+# One frame of an operator light's acts: each on its own real seconds and
+# its own steps; an act that has gone dark is dropped.
+func _step_acts(acts: Array, seconds: float) -> void:
+	for at: int in range(acts.size() - 1, -1, -1):
+		var act: Dictionary = acts[at]
+		act["age"] = float(act["age"]) + seconds
+		if act.get("told", false):
+			act["told"] = false  # the driver gave this frame's place
+		else:
+			act["u"] = float(act["u"]) + seconds / maxf(float(act["step"]), 0.001)
+		if float(act["age"]) >= float(act["dur"]):
+			acts.remove_at(at)
+
+
+func _redraw_overlays() -> void:
+	for node: Node2D in [_remains_node, _lights_node, _effects_node]:
+		if node != null:
+			node.queue_redraw()
+	# A ghost over its operator's cell has the pill's sign drawn over it.
+	if _signs_node != null and not _remains.is_empty():
+		_signs_node.queue_redraw()
 
 
 # ----------------------------------------------------------------------------
@@ -216,16 +348,18 @@ func remove(id: int) -> void:
 		particle.queue_free()
 
 
-## Removes every particle (and so every sign). Effects keep playing unless
-## `effects_too`.
+## Removes every particle (and so every sign). Effects and what is left
+## behind keep playing unless `effects_too`.
 func clear(effects_too: bool = false) -> void:
 	for id: int in _particles.keys():
 		remove(id)
 	set_signs([] as Array[Dictionary])
 	if effects_too:
 		_effects.clear()
-		if _effects_node != null:
-			_effects_node.queue_redraw()
+		_remains.clear()
+		_redraw_overlays()
+		if _signs_node != null:
+			_signs_node.queue_redraw()
 
 
 ## Number of particles on screen.
@@ -301,7 +435,8 @@ func line_up(group: Array[Particle]) -> void:
 	_raise_overlays()
 
 
-# The signs, then the effects, are the last children (drawn on top).
+# The signs, then the effects, are the last children (drawn on top). The
+# remains and the operators' light stay the first two (under the particles).
 func _raise_overlays() -> void:
 	if _signs_node != null:
 		move_child(_signs_node, -1)
@@ -326,11 +461,21 @@ func signs() -> Array[Dictionary]:
 
 
 func _draw_signs() -> void:
-	for entry: Dictionary in _signs:
+	var drawn: Dictionary[Vector2i, bool] = {}
+	var list: Array[Dictionary] = _signs.duplicate()
+	# A ghost that is still over its operator's cell covers the sign too.
+	if _remains_shown():
+		for left: Dictionary in _remains:
+			if left.has("op") and Rect2(Vector2(left["cell"] as Vector2i) * cell_size, Vector2(cell_size, cell_size)).has_point(remains_place(left)):
+				list.append({"cell": left["cell"], "op": left["op"], "dir": left.get("dir", Vector2i.ZERO), "alpha": remains_alpha(left) / Particle.GLASS_ALPHA})
+	for entry: Dictionary in list:
 		var alpha: float = clampf(float(entry.get("alpha", 0.0)), 0.0, 1.0)
 		if alpha <= 0.0:
 			continue
 		var cell: Vector2i = entry["cell"]
+		if drawn.has(cell):
+			continue
+		drawn[cell] = true
 		var lit: float = 1.0
 		if sign_lit.is_valid():
 			lit = float(sign_lit.call(cell))
@@ -377,6 +522,11 @@ func set_cell_size(new_size: float) -> void:
 	for effect: Dictionary in _effects:
 		var pos: Vector2 = effect["pos"]
 		effect["pos"] = pos * ratio
+	for left: Dictionary in _remains:
+		left["pos"] = (left["pos"] as Vector2) * ratio
+		left["drift"] = (left["drift"] as Vector2) * ratio
+		left["radius"] = float(left["radius"]) * ratio
+	_redraw_overlays()
 	if _signs_node != null:
 		_signs_node.queue_redraw()
 
@@ -387,8 +537,7 @@ func refresh_style() -> void:
 		var particle: Particle = _particles[id]
 		particle.wireframe = wireframe
 		particle.set_static_labels(static_labels)
-	if _effects_node != null:
-		_effects_node.queue_redraw()
+	_redraw_overlays()
 	if _signs_node != null:
 		_signs_node.queue_redraw()
 
@@ -428,8 +577,6 @@ func _add_effect(kind: StringName, at: Vector2, color: Color, text: String, dura
 		# Hit again: on the rising side at the light it has now (no dip, no
 		# pop), with a whole new life still ahead of it.
 		effect["age"] = effect_alpha(effect) * UiStyle.LIGHT_EASE_MIN
-		effect.erase("split")
-		effect.erase("colors")
 	effect["color"] = color
 	effect["text"] = text
 	effect["size"] = text_size
@@ -442,21 +589,162 @@ func _add_effect(kind: StringName, at: Vector2, color: Color, text: String, dura
 	return effect
 
 
-## Plays EFFECT_FRAGMENT at `at`: a crystal in `crystal_color` forms for
-## `crystal_seconds`, then shatters for `shatter_seconds` into shards that
-## take the colours of `shard_colors` in turn (one per output fragment).
-## Seconds are motion time (scaled by time_scale): the crystal is the first
-## `crystal_seconds` of motion. The light follows effect_alpha().
-func add_fragment(at: Vector2, crystal_color: Color, shard_colors: Array[Color], crystal_seconds: float, shatter_seconds: float) -> void:
-	var crystal: float = maxf(0.01, crystal_seconds)
-	var total: float = crystal + maxf(0.05, shatter_seconds)
-	var effect: Dictionary = _add_effect(EFFECT_FRAGMENT, at, crystal_color, "", total, 0)
+## THE OPERATORS' LIGHT: plays `kind` (EFFECT_GATHER, _SHED, _ECHO or
+## _SPLIT) on pixel `at` (the operator's cell centre) for
+## OPERATOR_EFFECT_SECONDS, and adds the act `key` (the light plan's key of
+## that landing) with its shape:
+##   spec          what the shape shows, all optional, directions as unit
+##                 Vector2 and nothing in pixels:
+##                   gather  {type: int, motes: int, sides: Array[Vector2]
+##                           (where the inputs came FROM)}
+##                   echo    {type: int, rings: int, out: Vector2}
+##                   split   {from: Vector2 (the entry side), rays: Array of
+##                           {dir: Vector2, color: Color}}
+##   lead          real seconds until the landing (StageLight.RISE_SECONDS on
+##                 the board; 0 where the light starts at the landing)
+##   step_seconds  real seconds of one cascade step now
+## One still playing on that spot is hit again (ONE PER SPOT): its halo
+## rises on and the act is added next to the others (a key only once; none
+## over ACTS_MAX). Over the dozen it waits (THE DOZEN).
+func add_operator_effect(kind: StringName, at: Vector2, color: Color, key: String, spec: Dictionary = {}, lead: float = 0.0, step_seconds: float = 0.35) -> void:
+	var effect: Dictionary = _add_effect(kind, at, color, "", OPERATOR_EFFECT_SECONDS, 0)
 	if effect.is_empty():
 		return
-	var life: float = effect["shape"]
-	effect["split"] = crystal / life
-	effect["colors"] = shard_colors.duplicate()
+	if not effect.has("acts"):
+		effect["acts"] = []
+	var acts: Array = effect["acts"]
+	for act: Dictionary in acts:
+		if act["key"] == key:
+			return
+	if acts.size() >= ACTS_MAX:
+		return
+	var step: float = maxf(step_seconds, 0.001)
+	var wait: float = maxf(lead, 0.0)
+	var act: Dictionary = spec.duplicate(true)
+	act["key"] = key
+	act["age"] = 0.0
+	act["dur"] = StageLight.effect_seconds(OPERATOR_EFFECT_SECONDS)
+	act["lead"] = wait
+	act["step"] = step
+	act["u"] = -wait / step
+	acts.append(act)
 
+
+## The keys of every act alive (playing or waiting), in the order asked.
+func act_keys() -> Array[String]:
+	var keys: Array[String] = []
+	for effect: Dictionary in _effects:
+		var acts: Array = effect.get("acts", [])
+		for act: Dictionary in acts:
+			keys.append(String(act["key"]))
+	return keys
+
+
+## Sets the progress of the act `key`: cascade steps since its landing
+## (negative before it). The replay's driver calls it each frame, and the
+## next _process() keeps that value; without it the act runs on by itself.
+## Nothing for a key that is not alive.
+func set_act_progress(key: String, u: float) -> void:
+	for effect: Dictionary in _effects:
+		var acts: Array = effect.get("acts", [])
+		for act: Dictionary in acts:
+			if act["key"] == key:
+				act["u"] = u
+				act["told"] = true
+				return
+
+
+## The light 0..1 of one act of an operator's light (one of an effect's
+## "acts"): StageLight.envelope() of its own real-seconds age.
+static func act_alpha(act: Dictionary) -> float:
+	return StageLight.envelope(float(act.get("age", 0.0)), float(act.get("dur", 0.0)))
+
+
+# ----------------------------------------------------------------------------
+# What is left behind
+# ----------------------------------------------------------------------------
+
+## WHAT IS LEFT BEHIND: adds one thing a Tide left, under `key` (unique per
+## act and particle: a key that is alive is not added again). `spec`:
+##   {kind: REMAINS_GHOST or REMAINS_SKIN, pos: Vector2 (layer pixels),
+##    drift: Vector2 (pixels it moves in all), type: int (the particle type),
+##    radius: float (pixels at the start),
+##    and, for the sign over a ghost: cell: Vector2i, op: int, dir: Vector2i}
+## False when it was not added (the key is alive, or REMAINS_MAX are).
+func add_remains(key: String, spec: Dictionary) -> bool:
+	if _remains.size() >= REMAINS_MAX:
+		return false
+	for left: Dictionary in _remains:
+		if left["key"] == key:
+			return false
+	var entry: Dictionary = spec.duplicate(true)
+	entry["key"] = key
+	entry["age"] = 0.0
+	if not entry.has("kind"):
+		entry["kind"] = REMAINS_GHOST
+	if not entry.has("drift"):
+		entry["drift"] = Vector2.ZERO
+	_remains.append(entry)
+	set_process(true)
+	_redraw_overlays()
+	return true
+
+
+## Things left behind that are still on screen.
+func remains_count() -> int:
+	return _remains.size()
+
+
+## Copies of them ({key, kind, pos, drift, type, radius, age, ...}), oldest
+## first, for tests.
+func remains() -> Array[Dictionary]:
+	return _remains.duplicate(true)
+
+
+## The alpha of one of remains(): Particle.GLASS_ALPHA at its start, falling
+## evenly to 0 over StageLight.FALL_SECONDS of real time.
+static func remains_alpha(entry: Dictionary) -> float:
+	return Particle.GLASS_ALPHA * clampf(1.0 - float(entry.get("age", 0.0)) / StageLight.FALL_SECONDS, 0.0, 1.0)
+
+
+## Where one of remains() is drawn now (layer pixels): it eases along its drift.
+static func remains_place(entry: Dictionary) -> Vector2:
+	var t: float = clampf(float(entry.get("age", 0.0)) / StageLight.FALL_SECONDS, 0.0, 1.0)
+	return (entry["pos"] as Vector2) + (entry.get("drift", Vector2.ZERO) as Vector2) * (1.0 - (1.0 - t) * (1.0 - t))
+
+
+# Remains are drawn only where a bead is and motion is on (Full, Light).
+func _remains_shown() -> bool:
+	return not _remains.is_empty() and LookLevel.halos_shown(LookLevel.of_settings(ThemePalette.settings()))
+
+
+func _draw_remains() -> void:
+	if not _remains_shown():
+		return
+	var look: StringName = LookLevel.of_settings(ThemePalette.settings())
+	_remains_quads.clear()
+	for left: Dictionary in _remains:
+		var alpha: float = remains_alpha(left)
+		if alpha <= 0.0:
+			continue
+		var t: float = clampf(float(left["age"]) / StageLight.FALL_SECONDS, 0.0, 1.0)
+		var at: Vector2 = remains_place(left)
+		var type: int = int(left.get("type", 0))
+		if left["kind"] == REMAINS_SKIN:
+			var ring: float = float(left["radius"]) * lerpf(1.0, SKIN_END_SCALE, t)
+			var color: Color = ThemePalette.particle_color(type)
+			_remains_quads.add_square(Particle.LAYER_BEAD, at, ring * BeadTextures.half_side(BeadTextures.Part.RING),
+				BeadTextures.tile(GameTypes.particle_shape(type), BeadTextures.Part.RING, ring), Color(color.r, color.g, color.b, alpha))
+		else:
+			var body: float = float(left["radius"]) * lerpf(1.0, GHOST_END_SCALE, t)
+			Particle.bead_quads(_remains_quads, at, body, type, GameTypes.ParticleState.DRIFTING, alpha,
+				Vector2.ZERO, Particle.bead_detail(body), look, 0, false)
+	Particle.draw_bead(_remains_node, _remains_quads, Particle.LAYER_BEAD)
+
+
+# ----------------------------------------------------------------------------
+# The dozen
+# ----------------------------------------------------------------------------
 
 ## True when a new effect at a new spot is held back (THE DOZEN): the light
 ## is on and MAX_LIT_EFFECTS play (or wait already, so the order is kept).
@@ -494,8 +782,7 @@ func drop_waiting() -> void:
 	for index: int in range(_effects.size() - 1, -1, -1):
 		if _effects[index].get("waiting", false):
 			_effects.remove_at(index)
-	if _effects_node != null:
-		_effects_node.queue_redraw()
+	_redraw_overlays()
 
 
 ## Effects asked for that wait for one of the dozen to end (THE DOZEN).
@@ -516,8 +803,8 @@ func effect_count() -> int:
 
 ## Copies of the effects of `kind` still playing ({kind, pos, color, age,
 ## motion, dur, shape, ...}: "dur" is the light's whole life in real
-## seconds, "shape" the motion time its shape takes; a fragment also has
-## "split" and "colors"), for tests.
+## seconds, "shape" the motion time its shape takes; an operator's light
+## also has "acts": {key, age, dur, lead, step, u, ...its spec}), for tests.
 func effects_of(kind: StringName) -> Array[Dictionary]:
 	var found: Array[Dictionary] = []
 	for effect: Dictionary in _effects:
@@ -588,31 +875,6 @@ func _draw_effects() -> void:
 						middle + direction * shard_size, middle + side * shard_size * 0.5, middle - side * shard_size * 0.5,
 					])
 					canvas.draw_colored_polygon(shard, Color(color.r, color.g, color.b, light))
-			EFFECT_FRAGMENT:
-				var split: float = effect.get("split", FRAGMENT_CRYSTAL_PART)
-				var shard_colors: Array = effect.get("colors", [])
-				if t < split:
-					# The crystal forms: grows in and brightens.
-					var form: float = t / split
-					Particle.draw_crystal(canvas, pos, reach * (0.45 + 0.25 * form), color, light)
-				else:
-					# ... then breaks: six facets fly apart and fade, each in
-					# the colour of one fragment in turn.
-					var burst: float = (t - split) / maxf(0.001, 1.0 - split)
-					for i: int in 6:
-						var shard_color: Color = color
-						if not shard_colors.is_empty():
-							shard_color = shard_colors[i % shard_colors.size()]
-						var angle: float = TAU * float(i) / 6.0 - PI * 0.5 + phase * 0.1
-						var direction: Vector2 = Vector2(cos(angle), sin(angle))
-						var side: Vector2 = Vector2(-direction.y, direction.x)
-						var middle: Vector2 = pos + direction * reach * (0.55 + 0.75 * burst)
-						var shard_size: float = maxf(2.0, reach * 0.24 * (1.0 - 0.4 * burst))
-						var shard: PackedVector2Array = PackedVector2Array([
-							middle + direction * shard_size, middle + side * shard_size * 0.45,
-							middle - direction * shard_size * 0.35, middle - side * shard_size * 0.45,
-						])
-						canvas.draw_colored_polygon(shard, Color(shard_color.r, shard_color.g, shard_color.b, light))
 			EFFECT_CRYSTAL:
 				var grow: float = minf(1.0, t / 0.35)
 				Particle.draw_crystal(canvas, pos, reach * (0.35 + 0.35 * grow), color, light)
@@ -640,3 +902,117 @@ func _draw_effects() -> void:
 				ThemePalette.draw_text_centered(
 					canvas, pos + rise, text, size, Color(color.r, color.g, color.b, alpha),
 					maxi(3, size / 4), Color(0.0, 0.0, 0.0, alpha))
+
+
+# THE OPERATORS' LIGHT, on the additive "Lights" child: every halo, mote and
+# ring as one triangle array, then the Prism's lines.
+func _draw_lights() -> void:
+	if not LookLevel.halos_shown(LookLevel.of_settings(ThemePalette.settings())):
+		return
+	var canvas: Node2D = _lights_node
+	var cell: float = cell_size
+	var halo_uv: Rect2 = BeadTextures.halo_uv()
+	_light_quads.clear()
+	var lines: Array[Array] = []
+	for effect: Dictionary in _effects:
+		if effect.get("waiting", false):
+			continue
+		var kind: StringName = effect["kind"]
+		var halo: float = 0.0
+		match kind:
+			EFFECT_GATHER:
+				halo = GATHER_ALPHA
+			EFFECT_SHED:
+				halo = SHED_ALPHA
+			EFFECT_ECHO:
+				halo = ECHO_ALPHA
+			EFFECT_SPLIT:
+				halo = 0.0
+			_:
+				continue
+		var pos: Vector2 = effect["pos"]
+		var color: Color = effect["color"]
+		var light: float = effect_alpha(effect)
+		if halo > 0.0 and light > 0.0:
+			_light_quads.add_square(Particle.LAYER_LIGHT, pos, cell * GATHER_REACH, halo_uv, Color(color.r, color.g, color.b, halo * light))
+		var acts: Array = effect.get("acts", [])
+		for act: Dictionary in acts:
+			var lit: float = act_alpha(act)
+			if lit <= 0.0:
+				continue
+			var u: float = act["u"]
+			# 0..1 of the way to the landing, on the act's own rise.
+			var lead: float = act["lead"]
+			var coming: float = clampf(float(act["age"]) / lead, 0.0, 1.0) if lead > 0.01 else 1.0
+			match kind:
+				EFFECT_GATHER:
+					_add_motes(act, pos, cell, coming, minf(lit, (1.0 - coming) * minf(1.0, lead / StageLight.RISE_SECONDS)))
+				EFFECT_ECHO:
+					_add_echo_rings(act, pos, cell, u, Color(color.r, color.g, color.b, ECHO_RING_ALPHA * lit))
+				EFFECT_SPLIT:
+					_add_split_lines(lines, act, pos, cell, u, coming, SPLIT_ALPHA * lit)
+	Particle.draw_bead(canvas, _light_quads, Particle.LAYER_LIGHT)
+	for line: Array in lines:
+		canvas.draw_line(line[0], line[1], line[2], line[3], true)
+
+
+# The Kin's motes: they ride in from the sides the inputs came from at
+# `alpha` (they rise with the act's light and fall towards the landing, both
+# never faster than a light may) and are gone at the landing.
+func _add_motes(act: Dictionary, pos: Vector2, cell: float, coming: float, alpha: float) -> void:
+	var count: int = mini(int(act.get("motes", 0)), MOTES_MAX)
+	var sides: Array = act.get("sides", [])
+	if count <= 0 or sides.is_empty() or alpha <= 0.0:
+		return
+	var type: int = int(act.get("type", 0))
+	var shape: StringName = GameTypes.particle_shape(type)
+	var color: Color = ThemePalette.particle_color(type)
+	var radius: float = maxf(1.5, cell * MOTE_RADIUS)
+	var eased: float = coming * coming * (3.0 - 2.0 * coming)
+	for index: int in count:
+		var side: Vector2 = sides[index % sides.size()]
+		var across: Vector2 = Vector2(-side.y, side.x)
+		var row: int = index / sides.size()
+		var rows: int = (count - 1) / sides.size() + 1
+		var at: Vector2 = pos + side * cell * 0.5 * (1.0 - eased) + across * cell * MOTE_GAP * (float(row) - float(rows - 1) * 0.5)
+		_light_quads.add_square(Particle.LAYER_LIGHT, at, radius * BeadTextures.half_side(BeadTextures.Part.BODY),
+			BeadTextures.tile(shape, BeadTextures.Part.BODY, radius), Color(color.r, color.g, color.b, alpha))
+
+
+# The Echo's rings: after the landing each grows out of the pill, one after
+# the other, and follows the outputs a little; `color` carries the alpha.
+func _add_echo_rings(act: Dictionary, pos: Vector2, cell: float, u: float, color: Color) -> void:
+	var count: int = mini(int(act.get("rings", 0)), ECHO_RINGS_MAX)
+	if count <= 0:
+		return
+	var shape: StringName = GameTypes.particle_shape(int(act.get("type", 0)))
+	var out: Vector2 = act.get("out", Vector2.ZERO)
+	for index: int in count:
+		var grown: float = clampf((u - ECHO_RING_APART * float(index)) / SHAPE_STEPS, 0.0, 1.0)
+		grown = 1.0 - (1.0 - grown) * (1.0 - grown)
+		var radius: float = cell * (ECHO_RING_RADIUS + ECHO_RING_WIDER * float(index)) * grown
+		if radius < 2.0:
+			continue
+		_light_quads.add_square(Particle.LAYER_LIGHT, pos + out * cell * ECHO_RING_TRAVEL * grown,
+			radius * BeadTextures.half_side(BeadTextures.Part.RING), BeadTextures.tile(shape, BeadTextures.Part.RING, radius), color)
+
+
+# The Prism's lines ([from, to, colour, width] each): the pale line comes
+# in from the entry side with the act's rise; after the landing a ray grows
+# from the centre towards each output's place in the fan.
+func _add_split_lines(lines: Array[Array], act: Dictionary, pos: Vector2, cell: float, u: float, coming: float, alpha: float) -> void:
+	var from: Vector2 = act.get("from", Vector2.ZERO)
+	if from != Vector2.ZERO and coming > 0.0:
+		var edge: Vector2 = pos + from * cell * 0.5
+		var pale: Color = ThemePalette.solus()
+		lines.append([edge, edge.lerp(pos, coming * coming * (3.0 - 2.0 * coming)), Color(pale.r, pale.g, pale.b, alpha), maxf(1.0, cell * 0.02)])
+	var grown: float = clampf(u / SHAPE_STEPS, 0.0, 1.0)
+	grown = 1.0 - (1.0 - grown) * (1.0 - grown)
+	var reach: float = cell * SPLIT_RAY * grown
+	if reach < 1.0:
+		return
+	var rays: Array = act.get("rays", [])
+	for index: int in mini(rays.size(), SPLIT_RAYS_MAX):
+		var ray: Dictionary = rays[index]
+		var color: Color = ray.get("color", Color.WHITE)
+		lines.append([pos, pos + (ray.get("dir", Vector2.ZERO) as Vector2) * reach, Color(color.r, color.g, color.b, alpha), maxf(1.5, cell * 0.04)])

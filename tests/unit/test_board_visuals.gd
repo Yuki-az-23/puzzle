@@ -126,63 +126,227 @@ func test_pulse_scale() -> void:
 	assert_true(deepest_dense < 0.1, "but stays subtle")
 
 
-func test_crystallize_fades() -> void:
+func test_particle_has_no_crystal_of_its_own() -> void:
+	# The Prism's split is a fan (spec 15.33): a particle is never hidden and
+	# never wears crystal facets. The perfect turn's crystal is the spawner's.
 	var particle: Particle = Particle.new()
-	assert_false(particle.is_crystallized())
-	particle.crystallize(0.2, Color.WHITE)
-	assert_true(particle.is_crystallized())
-	particle._process(0.1)
-	assert_true(particle.is_crystallized(), "still showing halfway")
-	particle._process(0.15)
-	assert_false(particle.is_crystallized(), "gone after its time")
+	for gone: StringName in [&"crystallize", &"is_crystallized", &"reveal_delay"]:
+		assert_false(particle.has_method(gone), "Particle.%s() is gone" % gone)
 	particle.free()
-
-
-func test_crystallize_with_delay_hides_first() -> void:
-	var particle: Particle = Particle.new()
-	particle.crystallize(0.2, Color.WHITE, 0.1)
-	assert_false(particle.visible, "hidden while the crystal forms")
-	assert_true(particle.is_crystallized())
-	assert_near(particle.reveal_delay(), 0.1)
-	particle._process(0.05)
-	assert_false(particle.visible, "still hidden halfway through the delay")
-	particle._process(0.06)
-	assert_true(particle.visible, "appears when the delay has passed")
-	assert_near(particle.reveal_delay(), 0.0)
-	assert_true(particle.is_crystallized(), "and shows its facets")
-	particle._process(0.15)
-	assert_true(particle.is_crystallized(), "the facets time starts when it appears")
-	particle._process(0.1)
-	assert_false(particle.is_crystallized(), "gone after its time")
-	particle.free()
+	var board_script: Script = GameBoard
+	var constants: Dictionary = board_script.get_script_constant_map()
+	for gone: String in ["FRAGMENT_CRYSTAL_SECONDS", "FRAGMENT_FORM_SECONDS", "FRAGMENT_FORM_PART", "FRAGMENT_SHATTER_SECONDS"]:
+		assert_false(gone in constants, "GameBoard.%s is gone" % gone)
+	var spawner_script: Script = ParticleSpawner
+	assert_false("EFFECT_FRAGMENT" in spawner_script.get_script_constant_map(), "no crystal-then-shards effect")
+	assert_false("FRAGMENT_CRYSTAL_PART" in spawner_script.get_script_constant_map())
 
 
 # ----------------------------------------------------------------------------
-# ParticleSpawner: fragment and crystal effects
+# ParticleSpawner: the crystal effect, the operators' light, what is left behind
 # ----------------------------------------------------------------------------
 
-func test_fragment_and_crystal_effects_play_and_end() -> void:
+func test_crystal_effect_plays_and_ends() -> void:
 	var spawner: ParticleSpawner = ParticleSpawner.new()
-	spawner.add_effect(ParticleSpawner.EFFECT_FRAGMENT, Vector2(32, 32), Color.RED, "", 0.6)
+	tree.root.add_child(spawner)
 	spawner.add_effect(ParticleSpawner.EFFECT_CRYSTAL, Vector2(32, 32), Color.GREEN, "", 0.9)
-	assert_eq(spawner.effect_count(), 2)
-	assert_true(ParticleSpawner.FRAGMENT_CRYSTAL_PART > 0.0 and ParticleSpawner.FRAGMENT_CRYSTAL_PART < 1.0, "crystal first, then shatter")
+	assert_eq(spawner.effect_count(), 1)
+	for i: int in 70:
+		spawner._process(1.0 / 60.0)
+	assert_eq(spawner.effect_count(), 0, "gone after its 1.0 s")
 	spawner.free()
 
 
-func test_fragment_shards_take_each_fragment_colour() -> void:
+const OPERATOR_EFFECTS: Array[StringName] = [
+	ParticleSpawner.EFFECT_GATHER, ParticleSpawner.EFFECT_SHED, ParticleSpawner.EFFECT_ECHO, ParticleSpawner.EFFECT_SPLIT,
+]
+
+
+func test_operator_effects_live_one_and_a_half_seconds_on_the_envelope() -> void:
+	assert_near(ParticleSpawner.OPERATOR_EFFECT_SECONDS, 1.5, "rise 0.5 s to the landing, hold 0.5 s, fall 0.5 s")
+	var step: float = 1.0 / 60.0
+	var limit: float = step / UiStyle.LIGHT_EASE_MIN + 0.001
+	for kind: StringName in OPERATOR_EFFECTS:
+		var spawner: ParticleSpawner = ParticleSpawner.new()
+		tree.root.add_child(spawner)
+		spawner.time_scale = 8.0
+		spawner.add_operator_effect(kind, Vector2(32, 32), Color.WHITE, "3:1", {}, StageLight.RISE_SECONDS, 0.35)
+		var effect: Dictionary = spawner.effects_of(kind)[0]
+		assert_near(float(effect["dur"]), 1.5, "%s lives 1.5 s" % kind)
+		var acts: Array = effect["acts"]
+		assert_eq(acts.size(), 1, "%s: one act" % kind)
+		assert_eq(acts[0]["key"], "3:1")
+		assert_near(float(acts[0]["u"]), -StageLight.RISE_SECONDS / 0.35, "%s: the landing is 0.5 s away, in steps" % kind)
+		assert_near(ParticleSpawner.act_alpha(acts[0]), 0.0, "%s: its shape starts dark" % kind)
+		var last: float = 0.0
+		var worst_rise: float = 0.0
+		var worst_fall: float = 0.0
+		var at_landing: float = -1.0
+		var at_one: float = -1.0
+		var dark_at: float = -1.0
+		for i: int in 120:
+			spawner._process(step)
+			var alpha: float = _only_effect_alpha(spawner)
+			var shape: float = 0.0
+			if spawner.effect_count() > 0:
+				var now: Array = spawner.effects_of(kind)[0]["acts"]
+				shape = ParticleSpawner.act_alpha(now[0]) if not now.is_empty() else 0.0
+			assert_near(shape, alpha, "%s: its shape is lit as its halo is (frame %d)" % [kind, i], 0.001)
+			worst_rise = maxf(worst_rise, alpha - last)
+			worst_fall = maxf(worst_fall, last - alpha)
+			last = alpha
+			if i == 29:
+				at_landing = alpha
+			if i == 59:
+				at_one = alpha
+			if alpha <= 0.0 and dark_at < 0.0:
+				dark_at = float(i + 1) * step
+		assert_true(worst_rise <= limit and worst_fall <= limit, "%s: never faster than LIGHT_EASE_MIN (%.4f up, %.4f down)" % [kind, worst_rise, worst_fall])
+		assert_near(at_landing, 1.0, "%s peaks on the landing, 0.5 s after the hit" % kind, 0.02)
+		assert_near(at_one, 1.0, "%s still holds at 1.0 s (a 1.0 s life would be dark)" % kind, 0.02)
+		assert_true(dark_at >= 1.5 - 0.001, "%s goes dark at 1.5 s (%.3f), at any replay speed" % [kind, dark_at])
+		assert_eq(spawner.effect_count(), 0, "%s has ended" % kind)
+		spawner.free()
+
+
+func test_operator_effect_hit_again_is_one_effect_with_an_act_per_hit() -> void:
+	var step: float = 1.0 / 60.0
+	for kind: StringName in OPERATOR_EFFECTS:
+		var spawner: ParticleSpawner = ParticleSpawner.new()
+		tree.root.add_child(spawner)
+		spawner.add_operator_effect(kind, Vector2(32, 32), Color.WHITE, "1:0", {}, 0.5, 0.35)
+		var last: float = 0.0
+		var worst_dip: float = 0.0
+		for i: int in 21:
+			spawner._process(step)
+			last = _only_effect_alpha(spawner)
+		var first_age: float = float(spawner.effects_of(kind)[0]["acts"][0]["age"])
+		spawner.add_operator_effect(kind, Vector2(32, 32), Color.WHITE, "2:0", {}, 0.5, 0.35)
+		spawner.add_operator_effect(kind, Vector2(32, 32), Color.WHITE, "2:0", {}, 0.5, 0.35)
+		assert_eq(spawner.effects_of(kind).size(), 1, "%s: one effect on one spot" % kind)
+		var acts: Array = spawner.effects_of(kind)[0]["acts"]
+		assert_eq(acts.size(), 2, "%s: each act has its own shape, a key only once" % kind)
+		assert_near(float(acts[0]["age"]), first_age, "%s: the first act's shape is not started over" % kind)
+		assert_near(float(acts[1]["age"]), 0.0, "%s: the second starts dark" % kind)
+		assert_eq(spawner.act_keys(), ["1:0", "2:0"] as Array[String])
+		for i: int in 60:
+			spawner._process(step)
+			var alpha: float = _only_effect_alpha(spawner)
+			worst_dip = maxf(worst_dip, last - alpha)
+			last = alpha
+		assert_near(worst_dip, 0.0, "%s: a new hit never dips the light" % kind)
+		# More hits than ACTS_MAX: the light rises on, no further shape is added.
+		for i: int in ParticleSpawner.ACTS_MAX + 2:
+			spawner.add_operator_effect(kind, Vector2(32, 32), Color.WHITE, "9:%d" % i, {}, 0.5, 0.35)
+		acts = spawner.effects_of(kind)[0]["acts"]
+		assert_eq(acts.size(), ParticleSpawner.ACTS_MAX, "%s: at most %d shapes on one spot" % [kind, ParticleSpawner.ACTS_MAX])
+		spawner.add_operator_effect(kind, Vector2(96, 32), Color.WHITE, "1:1", {}, 0.5, 0.35)
+		assert_eq(spawner.effects_of(kind).size(), 2, "%s: another spot gets its own" % kind)
+		spawner.free()
+
+
+func test_operator_effect_progress_runs_in_steps_and_can_be_set() -> void:
 	var spawner: ParticleSpawner = ParticleSpawner.new()
-	var colors: Array[Color] = [Color.RED, Color.BLUE, Color.RED]
-	spawner.add_fragment(Vector2(32, 32), Color.RED, colors, 0.1, 0.4)
-	var effects: Array[Dictionary] = spawner.effects_of(ParticleSpawner.EFFECT_FRAGMENT)
-	assert_eq(effects.size(), 1)
-	var effect: Dictionary = effects[0]
-	var shard_colors: Array = effect["colors"]
-	assert_eq(shard_colors.size(), 3, "one colour per fragment")
-	assert_eq(shard_colors[1], Color.BLUE, "the odd output's changed type")
-	assert_eq(effect["color"], Color.RED, "the crystal in the input's colour")
-	assert_near(float(effect["dur"]), StageLight.effect_seconds(0.5), "crystal + shatter, at least the light's 1.0 s")
-	assert_near(float(effect["split"]) * float(effect["dur"]), 0.1, "the crystal forms first (0.1 s of motion), then it shatters")
+	tree.root.add_child(spawner)
+	spawner.add_operator_effect(ParticleSpawner.EFFECT_SPLIT, Vector2(32, 32), Color.WHITE, "1:0", {}, 0.5, 0.25)
+	for i: int in 30:
+		spawner._process(1.0 / 60.0)
+	var act: Dictionary = spawner.effects_of(ParticleSpawner.EFFECT_SPLIT)[0]["acts"][0]
+	assert_near(float(act["u"]), 0.0, "after the lead the landing is now (u in steps since the landing)", 0.001)
+	spawner.set_act_progress("1:0", 0.75)
+	spawner.set_act_progress("7:7", 0.2)
+	act = spawner.effects_of(ParticleSpawner.EFFECT_SPLIT)[0]["acts"][0]
+	assert_near(float(act["u"]), 0.75, "the replay's driver sets the exact place")
+	spawner._process(0.125)
+	act = spawner.effects_of(ParticleSpawner.EFFECT_SPLIT)[0]["acts"][0]
+	assert_near(float(act["u"]), 0.75, "the frame it was told its place, it keeps it")
+	spawner._process(0.125)
+	act = spawner.effects_of(ParticleSpawner.EFFECT_SPLIT)[0]["acts"][0]
+	assert_near(float(act["u"]), 1.25, "and it runs on from there, a step every 0.25 s")
+	spawner.free()
+
+
+func test_operator_effects_wait_behind_the_dozen() -> void:
+	var entry: Array = _theme_settings()
+	var node: Node = entry[0]
+	var was_contrast: bool = node.get(&"high_contrast_mode")
+	var was_reduced: bool = node.get(&"reduced_motion")
+	node.set(&"high_contrast_mode", false)
+	node.set(&"reduced_motion", false)
+	var spawner: ParticleSpawner = ParticleSpawner.new()
+	tree.root.add_child(spawner)
+	for i: int in ParticleSpawner.MAX_LIT_EFFECTS:
+		spawner.add_effect(ParticleSpawner.EFFECT_COLLECT, Vector2(32.0 * i, 32.0), Color.WHITE)
+	for index: int in OPERATOR_EFFECTS.size():
+		spawner.add_operator_effect(OPERATOR_EFFECTS[index], Vector2(32.0 * index, 96.0), Color.WHITE, "1:%d" % index, {}, 0.5, 0.35)
+	assert_eq(spawner.waiting_count(), OPERATOR_EFFECTS.size(), "over the dozen an operator's light waits")
+	assert_true(spawner.dropped_effects().is_empty(), "none is left out")
+	for i: int in 30:
+		spawner._process(1.0 / 60.0)
+	for kind: StringName in OPERATOR_EFFECTS:
+		var waiting: Dictionary = spawner.effects_of(kind)[0]
+		assert_true(bool(waiting["waiting"]) and is_zero_approx(ParticleSpawner.effect_alpha(waiting)), "%s waits dark" % kind)
+		assert_near(float(waiting["acts"][0]["age"]), 0.0, "%s: and its shape waits with it" % kind)
+	for i: int in 45:
+		spawner._process(1.0 / 60.0)
+	for kind: StringName in OPERATOR_EFFECTS:
+		var playing: Dictionary = spawner.effects_of(kind)[0]
+		assert_true(not bool(playing["waiting"]) and ParticleSpawner.effect_alpha(playing) > 0.0, "%s plays once the dozen has ended" % kind)
+	spawner.drop_waiting()
+	assert_eq(spawner.effect_count(), OPERATOR_EFFECTS.size())
+	spawner.free()
+	_drop_theme_settings(entry, was_contrast, was_reduced)
+
+
+func _ghost(at: Vector2) -> Dictionary:
+	return {"kind": ParticleSpawner.REMAINS_GHOST, "pos": at, "drift": Vector2(20.0, 0.0), "type": 1, "radius": 12.0}
+
+
+func test_remains_are_added_never_restarted() -> void:
+	var spawner: ParticleSpawner = ParticleSpawner.new()
+	tree.root.add_child(spawner)
+	assert_true(spawner.add_remains("1:0:5", _ghost(Vector2(32, 32))))
+	assert_near(ParticleSpawner.remains_alpha(spawner.remains()[0]), Particle.GLASS_ALPHA, "it starts at the alpha the bead had in the glass")
+	for i: int in 24:
+		spawner._process(1.0 / 60.0)
+	assert_near(float(spawner.remains()[0]["age"]), 0.4, "on real seconds")
+	assert_near(ParticleSpawner.remains_alpha(spawner.remains()[0]), Particle.GLASS_ALPHA * 0.5, "half gone at half of FALL_SECONDS")
+	assert_false(spawner.add_remains("1:0:5", _ghost(Vector2(32, 32))), "the same act's remains are not added twice")
+	assert_true(spawner.add_remains("2:0:6", _ghost(Vector2(32, 32))), "a second hit on the same spot adds its own")
+	assert_eq(spawner.remains_count(), 2)
+	assert_near(float(spawner.remains()[0]["age"]), 0.4, "and restarts none")
+	assert_near(float(spawner.remains()[1]["age"]), 0.0)
+	assert_true(spawner.add_remains("2:0:7", {"kind": ParticleSpawner.REMAINS_SKIN, "pos": Vector2(32, 32), "drift": Vector2(-10.0, 0.0), "type": 2, "radius": 12.0}))
+	assert_eq(spawner.effect_count(), 0, "remains are not effects: the dozen and effects_of() do not count them")
+	spawner.time_scale = 64.0
+	for i: int in 23:
+		spawner._process(1.0 / 60.0)
+	assert_eq(spawner.remains_count(), 3, "0.78 s: all still there, whatever the replay speed")
+	for i: int in 3:
+		spawner._process(1.0 / 60.0)
+	assert_eq(spawner.remains_count(), 2, "the first is gone after FALL_SECONDS (%.1f s)" % StageLight.FALL_SECONDS)
+	for entry: Dictionary in spawner.remains():
+		assert_true(ParticleSpawner.remains_alpha(entry) < Particle.GLASS_ALPHA and ParticleSpawner.remains_alpha(entry) > 0.0)
+	spawner.clear(true)
+	assert_eq(spawner.remains_count(), 0, "a skip clears them with the effects")
+	spawner.free()
+
+
+func test_at_most_eight_remains() -> void:
+	assert_eq(ParticleSpawner.REMAINS_MAX, 8)
+	var spawner: ParticleSpawner = ParticleSpawner.new()
+	tree.root.add_child(spawner)
+	for i: int in ParticleSpawner.REMAINS_MAX:
+		assert_true(spawner.add_remains("1:0:%d" % i, _ghost(Vector2(32.0 * i, 32.0))))
+	assert_false(spawner.add_remains("1:0:99", _ghost(Vector2(0.0, 96.0))), "a ninth is not drawn")
+	assert_eq(spawner.remains_count(), ParticleSpawner.REMAINS_MAX)
+	spawner.set_cell_size(spawner.cell_size * 2.0)
+	var grown: Dictionary = spawner.remains()[1]
+	assert_true((grown["pos"] as Vector2).is_equal_approx(Vector2(64.0, 64.0)) and is_equal_approx(float(grown["radius"]), 24.0) and (grown["drift"] as Vector2).is_equal_approx(Vector2(40.0, 0.0)), "they follow a resize")
+	for i: int in 50:
+		spawner._process(1.0 / 60.0)
+	assert_eq(spawner.remains_count(), 0)
+	assert_true(spawner.add_remains("2:0:1", _ghost(Vector2(32, 32))), "room again once they have gone")
 	spawner.free()
 
 
@@ -1123,7 +1287,8 @@ const EFFECT_KINDS: Array[StringName] = [
 	ParticleSpawner.EFFECT_MERGE, ParticleSpawner.EFFECT_SHATTER, ParticleSpawner.EFFECT_RING,
 	ParticleSpawner.EFFECT_PING, ParticleSpawner.EFFECT_SHARDS, ParticleSpawner.EFFECT_COLLECT,
 	ParticleSpawner.EFFECT_LOST, ParticleSpawner.EFFECT_SPAWN, ParticleSpawner.EFFECT_FLASH,
-	ParticleSpawner.EFFECT_TEXT, ParticleSpawner.EFFECT_FRAGMENT, ParticleSpawner.EFFECT_CRYSTAL,
+	ParticleSpawner.EFFECT_TEXT, ParticleSpawner.EFFECT_CRYSTAL,
+	ParticleSpawner.EFFECT_GATHER, ParticleSpawner.EFFECT_SHED, ParticleSpawner.EFFECT_ECHO, ParticleSpawner.EFFECT_SPLIT,
 ]
 
 
@@ -1968,3 +2133,178 @@ func test_split_fans_out_and_is_back_on_the_line() -> void:
 		assert_true(particle.nudge.is_zero_approx(), "particle %d is back on the line (%s)" % [particle.particle_id, particle.nudge])
 		assert_false(particle.look_is_neutral(), "its mark still eases")
 	layer.free()
+
+
+# ----------------------------------------------------------------------------
+# The operators' light and what is left behind (spec 15.33, plan T8b)
+# ----------------------------------------------------------------------------
+
+## A Tide at (1,0) shatters three Amplitude 1 (ids 1, 2, 3) on step 1 and
+## refines nothing; nothing leaves.
+func _shatter_turn() -> TurnResult:
+	var actions: Array[Dictionary] = []
+	for id: int in [1, 2, 3]:
+		actions.append({"kind": &"shatter", "inputs": [id], "outputs": []})
+	return _log_result([
+		[_log_spawn(1, 0, 1, Vector2i(0, 0)), _log_spawn(2, 0, 1, Vector2i(0, 0)), _log_spawn(3, 0, 2, Vector2i(0, 0))],
+		[
+			_log_move(1, Vector2i(0, 0), Vector2i(1, 0)), _log_move(2, Vector2i(0, 0), Vector2i(1, 0)), _log_move(3, Vector2i(0, 0), Vector2i(1, 0)),
+			_log_operate(Vector2i(1, 0), GameTypes.OpType.SUBTRACTOR, &"shatter", [1, 2, 3], [1, 2, 3], [], actions),
+		],
+	])
+
+
+func test_each_operator_has_its_own_light() -> void:
+	assert_eq(ReplayLooks.effect_kind(GameTypes.OpType.ADDER), ParticleSpawner.EFFECT_GATHER)
+	assert_eq(ReplayLooks.effect_kind(GameTypes.OpType.SUBTRACTOR), ParticleSpawner.EFFECT_SHED)
+	assert_eq(ReplayLooks.effect_kind(GameTypes.OpType.MULTIPLIER), ParticleSpawner.EFFECT_ECHO)
+	assert_eq(ReplayLooks.effect_kind(GameTypes.OpType.DIVIDER), ParticleSpawner.EFFECT_SPLIT)
+	# The split: a ray per output, in that output's own colour, fanned
+	# round the way out; the line comes in from the entry side.
+	var split: Dictionary = OperatorEffectPlan.build(_split_turn()).entries[0]
+	var spec: Dictionary = ReplayLooks.effect_spec(split)
+	var rays: Array = spec["rays"]
+	assert_eq(rays.size(), 3, "a ray per output")
+	assert_eq(rays[0]["color"], ThemePalette.particle_color(1))
+	assert_eq(rays[1]["color"], ThemePalette.particle_color(2), "the odd output's changed type")
+	assert_near((rays[1]["dir"] as Vector2).angle(), 0.0, "the middle ray goes straight out")
+	assert_true((rays[0]["dir"] as Vector2).y * (rays[2]["dir"] as Vector2).y < 0.0, "the outer rays to both sides")
+	for ray: Dictionary in rays:
+		assert_near((ray["dir"] as Vector2).length(), 1.0)
+		assert_true((ray["dir"] as Vector2).x > 0.7, "all towards the way out")
+	assert_eq(spec["from"], Vector2.LEFT, "the particle came in from the left")
+	# The merge: the output's colour and type, motes from where the inputs came.
+	var merge: Dictionary = OperatorEffectPlan.build(_chained_turn()).entries[0]
+	var gather: Dictionary = ReplayLooks.effect_spec(merge)
+	assert_eq(gather["color"], ThemePalette.particle_color(0), "the halo in the particle type's colour")
+	assert_eq(gather["type"], 0)
+	assert_eq(gather["motes"], 2, "a mote per input, at most %d" % ReplayLooks.MOTES_MAX)
+	assert_eq(gather["sides"], [Vector2.LEFT] as Array[Vector2], "from the side the inputs came from")
+	var tide: Dictionary = ReplayLooks.effect_spec(OperatorEffectPlan.build(_free_turn()).entries[0])
+	assert_true((tide["color"] as Color).get_luminance() > ThemePalette.operator_color(GameTypes.OpType.SUBTRACTOR).get_luminance(), "a pale halo of the operator's colour")
+
+
+func test_replay_looks_start_the_operators_light() -> void:
+	var entry: Array = _theme_settings()
+	var node: Node = entry[0]
+	var was_contrast: bool = node.get(&"high_contrast_mode")
+	var was_reduced: bool = node.get(&"reduced_motion")
+	node.set(&"high_contrast_mode", false)
+	node.set(&"reduced_motion", false)
+	var turn: TurnResult = _chained_turn()
+	var plan: OperatorEffectPlan = OperatorEffectPlan.build(turn)
+	var layer: ParticleSpawner = _looks_layer(turn)
+	tree.root.add_child(layer)
+	var looks: ReplayLooks = ReplayLooks.new()
+	looks.begin(plan, layer, GameBoard.MOVE_FRACTION)
+	var kin: String = plan.entries[0]["key"]
+	var tide: String = plan.entries[1]["key"]
+	looks.light_up("9:9", 0.5, 0.35)
+	assert_eq(layer.effect_count(), 0, "no light for a key the plan does not hold")
+	looks.light_up(kin, 0.5, 0.35)
+	var gathers: Array[Dictionary] = layer.effects_of(ParticleSpawner.EFFECT_GATHER)
+	assert_eq(gathers.size(), 1, "the Kin's light starts with its hit")
+	assert_true((gathers[0]["pos"] as Vector2).is_equal_approx(layer.cell_center(Vector2i(1, 0))), "on the operator's cell")
+	assert_near(float(gathers[0]["dur"]), ParticleSpawner.OPERATOR_EFFECT_SECONDS)
+	assert_eq(gathers[0]["acts"][0]["key"], kin)
+	looks.light_up(tide, 0.5, 0.35)
+	assert_eq(layer.effects_of(ParticleSpawner.EFFECT_SHED).size(), 1)
+	# The replay position sets each shape's place: steps since its landing.
+	looks.frame(1, GameBoard.MOVE_FRACTION + 0.25, true)
+	assert_near(float(layer.effects_of(ParticleSpawner.EFFECT_GATHER)[0]["acts"][0]["u"]), 0.25, "0.25 step after the Kin's landing")
+	assert_near(float(layer.effects_of(ParticleSpawner.EFFECT_SHED)[0]["acts"][0]["u"]), -0.75, "0.75 step before the Tide's")
+	# finish() leaves the lights to fall on their own.
+	looks.finish()
+	assert_eq(layer.effect_count(), 2, "a skip or the end cuts no light")
+	layer.clear(true)
+	# No light under reduced motion or in high contrast.
+	for mode: Array in [[true, false], [false, true]]:
+		node.set(&"high_contrast_mode", mode[0])
+		node.set(&"reduced_motion", mode[1])
+		looks.begin(plan, layer, GameBoard.MOVE_FRACTION)
+		looks.light_up(kin, 0.5, 0.35)
+		assert_eq(layer.effect_count(), 0, "no operator light with contrast %s, reduced %s" % [mode[0], mode[1]])
+		looks.finish()
+	layer.free()
+	_drop_theme_settings(entry, was_contrast, was_reduced)
+
+
+func test_tide_leaves_remains_at_the_landing() -> void:
+	var entry: Array = _theme_settings()
+	var node: Node = entry[0]
+	var was_contrast: bool = node.get(&"high_contrast_mode")
+	var was_reduced: bool = node.get(&"reduced_motion")
+	node.set(&"high_contrast_mode", false)
+	node.set(&"reduced_motion", false)
+	var cell: float = 64.0
+	# Refine: a skin ring slips off backwards.
+	var turn: TurnResult = _free_turn()
+	var layer: ParticleSpawner = _looks_layer(turn)
+	tree.root.add_child(layer)
+	var looks: ReplayLooks = ReplayLooks.new()
+	looks.begin(OperatorEffectPlan.build(turn), layer, GameBoard.MOVE_FRACTION)
+	var particle: Particle = layer.get_particle(1)
+	particle.position = layer.cell_center(Vector2i(1, 0))
+	looks.land_step(0)
+	assert_eq(layer.remains_count(), 0, "nothing where no operator acts")
+	looks.land_step(1)
+	assert_eq(layer.remains_count(), 1)
+	var skin: Dictionary = layer.remains()[0]
+	assert_eq(skin["kind"], ParticleSpawner.REMAINS_SKIN)
+	assert_eq(skin["type"], 2)
+	assert_true((skin["pos"] as Vector2).is_equal_approx(particle.position), "round the bead")
+	assert_true((skin["drift"] as Vector2).x < 0.0 and is_zero_approx((skin["drift"] as Vector2).y), "it slips off backwards along the line")
+	looks.land_step(1)
+	assert_eq(layer.remains_count(), 1, "one landing, one skin")
+	looks.finish()
+	assert_eq(layer.remains_count(), 1, "what is left behind plays on after the replay")
+	layer.free()
+	# Collapse: a ghost of what was lost, floor(7 / 2) = 3, going back.
+	turn = _chained_turn()
+	layer = _looks_layer(turn)
+	tree.root.add_child(layer)
+	looks.begin(OperatorEffectPlan.build(turn), layer, GameBoard.MOVE_FRACTION)
+	layer.remove(1)
+	layer.remove(2)
+	var merged: Particle = layer.spawn(turn.steps[2][1]["outputs"][0])
+	looks.land_step(1)
+	assert_eq(layer.remains_count(), 0, "a Kin leaves nothing behind")
+	looks.land_step(2)
+	assert_eq(layer.remains_count(), 1)
+	var ghost: Dictionary = layer.remains()[0]
+	assert_eq(ghost["kind"], ParticleSpawner.REMAINS_GHOST)
+	assert_true((ghost["pos"] as Vector2).is_equal_approx(merged.position))
+	assert_near(float(ghost["radius"]), Particle.radius_for(3, cell), "sized for the density that was lost")
+	assert_near((ghost["drift"] as Vector2).x, -ReplayLooks.GHOST_BACK * cell, "0.4 cell back along the line")
+	assert_eq(ghost["cell"], Vector2i(2, 0))
+	layer.free()
+	# Shatter: ghosts of the beads that are gone, drifting on; a stack shows
+	# a few, never one per bead.
+	turn = _shatter_turn()
+	layer = _looks_layer(turn)
+	tree.root.add_child(layer)
+	looks.begin(OperatorEffectPlan.build(turn), layer, GameBoard.MOVE_FRACTION)
+	layer.clear()
+	looks.land_step(1)
+	assert_eq(layer.remains_count(), 3, "three shattered, three ghosts")
+	assert_true(ReplayLooks.GHOSTS_MAX >= 3 and ReplayLooks.GHOSTS_MAX < ParticleSpawner.REMAINS_MAX, "one act never fills the list")
+	var centre: Vector2 = layer.cell_center(Vector2i(1, 0))
+	for left: Dictionary in layer.remains():
+		assert_eq(left["kind"], ParticleSpawner.REMAINS_GHOST)
+		assert_near((left["drift"] as Vector2).x, ReplayLooks.GHOST_ON * cell, "0.35 cell on along the stream")
+		assert_true(float(left["radius"]) * 2.0 <= OperatorView.PILL_WIDTH * cell, "as big as the bead was in the glass")
+		assert_near((left["pos"] as Vector2).y, centre.y, "on the line")
+		var from_x: float = (left["pos"] as Vector2).x - centre.x
+		assert_true(absf(from_x) <= 0.5 * cell and absf(from_x + (left["drift"] as Vector2).x) <= 0.5 * cell, "it stays within half a cell of the pill")
+	layer.free()
+	# Nothing is left behind under reduced motion or in high contrast.
+	for mode: Array in [[true, false], [false, true]]:
+		node.set(&"high_contrast_mode", mode[0])
+		node.set(&"reduced_motion", mode[1])
+		layer = _looks_layer(turn)
+		tree.root.add_child(layer)
+		looks.begin(OperatorEffectPlan.build(turn), layer, GameBoard.MOVE_FRACTION)
+		looks.land_step(1)
+		assert_eq(layer.remains_count(), 0, "nothing left behind with contrast %s, reduced %s" % [mode[0], mode[1]])
+		layer.free()
+	_drop_theme_settings(entry, was_contrast, was_reduced)

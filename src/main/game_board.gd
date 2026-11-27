@@ -93,8 +93,9 @@ extends Control
 ##   (src/systems/replay_light_plan.gd, pure) from the TurnResult and the
 ##   step seconds, on the look clock (`_look_clock`, real seconds that only
 ##   move forward). Each acting operator's pill is lit RISE_SECONDS before
-##   its particle lands (_fire_lights()), so its light peaks on the arrival;
-##   _show_operate() keeps the effects, sounds and events. Each act sends a
+##   its particle lands (_fire_lights()), so its light peaks on the arrival,
+##   and the same hit starts the operator's own light (WHAT OPERATORS SHOW);
+##   _show_operate() keeps the words, sounds and events. Each act sends a
 ##   forward wave in the operator's colour to the grid's edge (WaveLayer:
 ##   the wave shader at Full, vertex bands at Light, none under reduced
 ##   motion or in high contrast), its crest leaving with the light's peak.
@@ -187,7 +188,7 @@ extends Control
 ##   beads with the number on its lead. A look only: the cell's accessible
 ##   text and the cell inspector keep telling every density.
 ##
-## WHAT OPERATORS SHOW (spec 15.33; particles plan T8a)
+## WHAT OPERATORS SHOW (spec 15.33; particles plan T8a, T8b)
 ##   What an operator does is shown on the beads themselves. At the press of
 ##   Pulse the board builds an OperatorEffectPlan from the TurnResult (next
 ##   to the light plan; effect_plan()) and hands it to its ReplayLooks
@@ -202,6 +203,15 @@ extends Control
 ##   on the replay position, so the replay is not one frame longer and a
 ##   speed change needs nothing; a skip and the end of a replay call its
 ##   finish(). Nothing under reduced motion (the action word, as before).
+##   The same driver starts each operator's light with the pill's own light
+##   hit (_fire_lights() -> ReplayLooks.light_up(): the Kin gathers, the
+##   Tide sheds, the Echo sends rings, the Prism splits a line into a ray
+##   per output; ParticleSpawner THE OPERATORS' LIGHT, 1.5 s, peaking on the
+##   landing) and adds at the landing what a Tide leaves behind (a ghost of
+##   what was shattered or lost, a shed skin; they fade over 0.8 s of real
+##   time and play on after the replay). _show_operate() plays no effect of
+##   its own any more. No light and nothing left behind under reduced motion
+##   or in high contrast, where the bead's size, digit and place tell it.
 ##   A look only: describe(), the cells' accessible texts, the points and
 ##   every rule read the real particle the whole time.
 ##
@@ -328,7 +338,7 @@ extends Control
 ##   the warn colour (status.warn). The cell gets no cue: red is kept for
 ##   the edge of a refused move (GridCell.refused(), spec 15.31).
 ##
-## CRYSTAL EFFECTS (spec 8.2 "Equilibrium Wave" / "Fragment", spec 7 level 25)
+## CRYSTAL EFFECTS (spec 8.2 "Equilibrium Wave", spec 7 level 25)
 ##   A perfect turn floods the grid with light from the middle outwards and
 ##   crystallizes it (CrystalLayer, MODE_PERFECT), and a crystal grows where
 ##   each particle of the turn was collected; both fade out. When level 25
@@ -337,14 +347,10 @@ extends Control
 ##   it. The colour is ThemePalette.good() (UiStyle status.good). Reduced
 ##   motion: no wave, no light and no particle crystals, only static facets
 ##   (the finale's at once, held). High contrast: facets only, no glow.
-##   A Divider split reads as crystallize THEN shatter: a crystal in the
-##   input particle's colour forms on the cell (ParticleSpawner
-##   add_fragment()) while the fragments stay hidden, then, still inside the
-##   step's time after landing, the fragments appear wearing crystal facets
-##   for a moment (Particle.crystallize() with a delay) and the shards fly
-##   apart, each shard in one fragment's own colour (the Divider changes
-##   the type of odd outputs); not under reduced motion. Particle slides use
-##   Particle.travel_ease(), so Dense particles move heavier.
+##   A Divider split is no crystal (spec 15.33 amends 8.2): its outputs fan
+##   out of the pill and a ray leaves for each in its own colour (WHAT
+##   OPERATORS SHOW). Particle slides use Particle.travel_ease(), so Dense
+##   particles move heavier.
 ##
 ## ACCESSIBILITY (spec 14.1, 14.2)
 ##   Every grid cell has a name and a non-empty description: an empty cell
@@ -511,14 +517,6 @@ const END_SECONDS_REDUCED: float = 0.9
 const FINALE_LEVEL: int = 25
 ## How long the board shows the finale before the result screen opens.
 const FINALE_END_SECONDS: float = CrystalField.FINALE_SECONDS + 0.8
-## Seconds the crystal facets of a Divider's fragments show (at most).
-const FRAGMENT_CRYSTAL_SECONDS: float = 0.3
-## Seconds a Divider's crystal forms before it shatters (at most); never
-## more than FRAGMENT_FORM_PART of the time left in the step after landing.
-const FRAGMENT_FORM_SECONDS: float = 0.15
-const FRAGMENT_FORM_PART: float = 0.45
-## Effect seconds the shards of a Divider split fly apart.
-const FRAGMENT_SHATTER_SECONDS: float = 0.4
 const BANNER_SECONDS: float = 2.6
 ## The end-of-level tint's alpha once it has risen (over LIGHT_EASE_MIN).
 const FLASH_TINT_ALPHA: float = 0.18
@@ -4646,7 +4644,6 @@ func _show_lost(event: Dictionary, show: bool) -> void:
 
 func _show_operate(event: Dictionary, show: bool) -> void:
 	var pos: Vector2i = event["pos"]
-	var op_type: int = event["op"]
 	var removed: Array = event["removed"]
 	var outputs: Array = event["outputs"]
 	var actions: Array = event["actions"]
@@ -4662,35 +4659,16 @@ func _show_operate(event: Dictionary, show: bool) -> void:
 			_particle_layer.spawn(snapshot)
 	if not show:
 		return
-	var color: Color = ThemePalette.operator_color(op_type)
 	var at: Vector2 = _cell_center(pos)
-	var kinds: Dictionary[StringName, bool] = {}
+	var acted: bool = false
 	for action: Dictionary in actions:
 		var action_kind: StringName = action["kind"]
-		kinds[action_kind] = true
-	var acted: bool = false
-	for action_kind: StringName in kinds:
-		if action_kind == GameTypes.KIND_PASS:
-			continue
-		acted = true
-		if _reduced():
-			continue
-		match action_kind:
-			GameTypes.KIND_MERGE:
-				_effect(ParticleSpawner.EFFECT_MERGE, at, color, 0.5)
-			GameTypes.KIND_SHATTER:
-				_effect(ParticleSpawner.EFFECT_SHATTER, at, color, 0.5)
-			GameTypes.KIND_REFINE:
-				_effect(ParticleSpawner.EFFECT_RING, at, Color(0.82, 0.96, 1.0), 0.45)
-			GameTypes.KIND_COLLAPSE:
-				_effect(ParticleSpawner.EFFECT_RING, at, color, 0.55)
-				_effect(ParticleSpawner.EFFECT_SHATTER, at, Color(0.82, 0.96, 1.0), 0.5)
-			GameTypes.KIND_DUPLICATE:
-				_effect(ParticleSpawner.EFFECT_PING, at, color, 0.5)
-			GameTypes.KIND_FRAGMENT:
-				_show_fragment(actions, at)
-	# The pill was lit by the light plan (LIGHT IN SYNC), so that its light
-	# peaks on this arrival; only a real act lights it (ReplayLightPlan.acts()).
+		acted = acted or action_kind != GameTypes.KIND_PASS
+	# What the operator did shows on the beads, in its light and in what is
+	# left behind (WHAT OPERATORS SHOW): no effect is played from here. The
+	# pill and that light were started by the light plan (LIGHT IN SYNC), so
+	# that they peak on this arrival; only a real act lights them
+	# (ReplayLightPlan.acts()).
 	# CAP LOSS: density over 9 was destroyed here. Said in words in every
 	# motion mode. No cell cue: refused() is the red edge of a refused move.
 	var destroyed: int = TutorialDemo.discarded_density(event)
@@ -4704,43 +4682,6 @@ func _show_operate(event: Dictionary, show: bool) -> void:
 		var dominant: StringName = event["kind"]
 		var word: String = I18n.t(ACTION_WORDS[dominant]) if ACTION_WORDS.has(dominant) else String(dominant)
 		_float_text(at - Vector2(0.0, _cell_size * 0.3), word, ThemePalette.text(), 0.7)
-
-
-## A Divider split (spec 8.2 "Fragment"): crystallize THEN shatter. Per split
-## particle, a crystal in the input's colour (the first output keeps the
-## input type) forms on the cell for fragment_form_seconds() while the
-## fragments are hidden; then they appear wearing crystal facets for a
-## moment and the shards fly apart, each in one fragment's own colour.
-## Not called under reduced motion.
-func _show_fragment(actions: Array, at: Vector2) -> void:
-	var facets: float = clampf(_step_seconds * 0.6, 0.08, FRAGMENT_CRYSTAL_SECONDS)
-	var form: float = fragment_form_seconds()
-	var effect_scale: float = maxf(0.05, _particle_layer.time_scale)
-	for action: Dictionary in actions:
-		var action_kind: StringName = action["kind"]
-		if action_kind != GameTypes.KIND_FRAGMENT:
-			continue
-		var outputs: Array = action["outputs"]
-		var shard_colors: Array[Color] = []
-		for out_id: int in outputs:
-			var fragment: Particle = _particle_layer.get_particle(out_id)
-			if fragment == null:
-				continue
-			var shard_color: Color = ThemePalette.particle_color(fragment.type)
-			shard_colors.append(shard_color)
-			fragment.crystallize(facets, shard_color.lightened(0.45), form)
-		if shard_colors.is_empty():
-			continue
-		_particle_layer.add_fragment(
-			at, shard_colors[0], shard_colors, form * effect_scale, FRAGMENT_SHATTER_SECONDS)
-
-
-## Real seconds a Divider's crystal forms before the fragments appear: part
-## of the time the step has left after landing (MOVE_FRACTION), at most
-## FRAGMENT_FORM_SECONDS, so the fragments always show before the next step.
-func fragment_form_seconds() -> float:
-	var left: float = _step_seconds * (1.0 - MOVE_FRACTION)
-	return minf(left * FRAGMENT_FORM_PART, FRAGMENT_FORM_SECONDS)
 
 
 func _show_combo(event: Dictionary, show: bool) -> void:
@@ -4784,10 +4725,14 @@ func _update_particle_a11y() -> void:
 func _fire_lights() -> void:
 	if _light_plan == null:
 		return
-	for cell: Vector2i in _light_plan.take_due(_look_clock):
+	for hit: Dictionary in _light_plan.take_due_hits(_look_clock):
+		var cell: Vector2i = hit["cell"]
 		var view: OperatorView = _op_views.get(cell)
 		if view != null:
 			view.light_up()
+		# The operator's own light rises with the pill's (THE OPERATORS' LIGHT).
+		if _replaying and not _replay_instant:
+			_looks.light_up(hit["key"], float(hit["arrival"]) - _look_clock, _step_seconds)
 
 
 ## A new step length mid-replay (a speed change, reduced motion): the plan

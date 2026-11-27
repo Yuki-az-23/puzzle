@@ -1,17 +1,20 @@
 extends RefCounted
 ## ReplayLooks: the driver that shows on the beads what each operator of a
 ## replayed turn does (design spec 15.33 "Particles and what operators
-## show"; particles plan 2026-11-26 T8a). It turns the replay position (step
-## index, fraction of the step, landed or not) into the particles' look
-## values (Particle THE LOOK VALUES: look_scale, shown_density, immerse,
-## mark, nudge) and into the signs the spawner draws over a bead in an
-## operator's glass. It has no clock of its own: a speed change or a skip
-## needs no rebuild, and the replay is not one frame longer. It reads the
-## OperatorEffectPlan and never the rules; it changes nothing but drawing.
+## show"; particles plan 2026-11-26 T8a and T8b). It turns the replay
+## position (step index, fraction of the step, landed or not) into the
+## particles' look values (Particle THE LOOK VALUES: look_scale,
+## shown_density, immerse, mark, nudge) and into the signs the spawner draws
+## over a bead in an operator's glass; it starts each operator's light
+## (light_up()) and adds what a Tide leaves behind (land_step()). It has no
+## clock of its own: a speed change or a skip needs no rebuild, and the
+## replay is not one frame longer. It reads the OperatorEffectPlan and never
+## the rules; it changes nothing but drawing.
 ##
 ##     const ReplayLooks := preload("res://src/particles/replay_looks.gd")
 ##     var looks: ReplayLooks = ReplayLooks.new()
 ##     looks.begin(OperatorEffectPlan.build(result), particle_layer, MOVE_FRACTION)
+##     looks.light_up(key, lead, step_seconds) # with the pill's light hit
 ##     looks.start_step(i)                     # when step i starts
 ##     looks.land_step(i)                      # after the landing's events
 ##                                             # and the restack of step i
@@ -62,6 +65,33 @@ extends RefCounted
 ## neutral and no sign is drawn (the board lands at once and writes the
 ## action word, as before). In high contrast the values are written and the
 ## particle draws size, digit and place only.
+##
+## THE LIGHT (ParticleSpawner THE OPERATORS' LIGHT). light_up(key, lead,
+## step_seconds) is called with the light hit of the entry `key` (the board:
+## ReplayLightPlan.take_due_hits(), `lead` = seconds until the arrival, so
+## the effect rises with the pill and peaks on the landing; where the light
+## starts at the landing, lead 0). It starts the operator's kind
+## (effect_kind()) on its cell with the shape effect_spec() reads from the
+## entry, and frame() then tells the spawner each live shape's exact place
+## (steps since its landing). A light is never cut: finish() leaves it to
+## fall. No light at a level without halos (reduced motion, high contrast).
+##
+## WHAT IS LEFT BEHIND (ParticleSpawner WHAT IS LEFT BEHIND). land_step()
+## adds, once per landing, for each part of a Tide's entry:
+##   shatter   a ghost of the bead that is gone, as big as it was in the
+##             glass, that drifts GHOST_ON cell on, the way the operator
+##             faces; a stack that shatters at once leaves them one behind
+##             the other on the line (GHOST_GAP)
+##   collapse  a ghost sized for the density that was lost
+##             (OperatorEffectPlan.ghost_density()), that drifts GHOST_BACK
+##             cell back the way the bead came, from under the bead
+##   refine    a skin: one ring round the bead that slips SKIN_BACK cell back
+## One act leaves at most GHOSTS_MAX things (a stack of twelve is not twelve
+## ghosts), and each ends within REMAINS_REACH cell of the pill's centre, so
+## it never reads as a particle lost on the next cell.
+## Each has the key "<entry key>:<particle id>", so it is added once and a
+## later act never restarts it. They are real-seconds things of the spawner
+## and play on after finish(). None at a level without halos.
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const OperatorEffectPlan := preload("res://src/systems/operator_effect_plan.gd")
@@ -76,6 +106,22 @@ const PEEL_FROM_SCALE: float = 0.6
 const FAN_SPREAD: float = 0.22
 ## Steps back from the current one whose entries can still be in their window.
 const BACK_STEPS: int = 2
+## THE LIGHT: most motes a Kin's light shows, how far the Prism's rays lean
+## forward for a sideways FAN_SPREAD (cells), and how much paler than the
+## operator colour a Tide's halo is.
+const MOTES_MAX: int = 4
+const RAY_FORWARD: float = 0.35
+const SHED_PALE: float = 0.5
+## WHAT IS LEFT BEHIND (cells): how far a shatter's ghost drifts on, a
+## collapse's ghost back, a refine's skin back; most things one act leaves
+## and the gap between a stack's ghosts on the line; how far from the cell
+## centre one may end.
+const GHOST_ON: float = 0.35
+const GHOST_BACK: float = 0.4
+const SKIN_BACK: float = 0.3
+const GHOSTS_MAX: int = 3
+const GHOST_GAP: float = 0.14
+const REMAINS_REACH: float = 0.45
 
 var _plan: OperatorEffectPlan = null
 var _spawner: ParticleSpawner = null
@@ -103,13 +149,166 @@ func start_step(_step: int) -> void:
 	pass
 
 
+## The light hit of the entry `key` is due (THE LIGHT in the header): starts
+## that operator's light on its cell. `lead` = real seconds until its
+## landing, `step_seconds` = real seconds of one cascade step now.
+func light_up(key: String, lead: float, step_seconds: float) -> void:
+	if _plan == null or _spawner == null or not is_instance_valid(_spawner) or not _plan.has(key):
+		return
+	if not LookLevel.halos_shown(LookLevel.of_settings(ThemePalette.settings())):
+		return
+	var entry: Dictionary = _plan.entry(key)
+	var kind: StringName = effect_kind(int(entry["op"]))
+	if kind == &"":
+		return
+	var spec: Dictionary = effect_spec(entry)
+	_spawner.add_operator_effect(kind, _spawner.cell_center(entry["cell"]), spec["color"], key, spec, lead, step_seconds)
+
+
+## The light of an operator type: ParticleSpawner.EFFECT_GATHER (Kin),
+## _SHED (Tide), _ECHO (Echo) or _SPLIT (Prism); &"" for anything else.
+static func effect_kind(op: int) -> StringName:
+	match op:
+		GameTypes.OpType.ADDER:
+			return ParticleSpawner.EFFECT_GATHER
+		GameTypes.OpType.SUBTRACTOR:
+			return ParticleSpawner.EFFECT_SHED
+		GameTypes.OpType.MULTIPLIER:
+			return ParticleSpawner.EFFECT_ECHO
+		GameTypes.OpType.DIVIDER:
+			return ParticleSpawner.EFFECT_SPLIT
+	return &""
+
+
+## What the light of `entry` (one of the plan's) shows, for
+## ParticleSpawner.add_operator_effect(): `color` (the halo) and the shape
+## of its kind. Pure but for the palette.
+##   Kin    color = the first merged particle's type colour; type; motes = a
+##          mote per merged input (at most MOTES_MAX); sides = where the
+##          inputs came from
+##   Tide   color = the operator colour, paler
+##   Echo   color = the operator colour; type = the first copied particle's;
+##          rings = its copies less one; out = the way out
+##   Prism  color = the first split particle's type colour; from = the entry
+##          side; rays = per output of the first split {dir (leaning forward
+##          by RAY_FORWARD, sideways by its place in the fan), color (its type)}
+static func effect_spec(entry: Dictionary) -> Dictionary:
+	var op: int = int(entry["op"])
+	var out: Vector2 = Vector2(entry["out_dir"] as Vector2i)
+	var across: Vector2 = Vector2(-out.y, out.x)
+	var sides: Array[Vector2] = []
+	var in_dirs: Array = entry.get("in_dirs", [])
+	for dir: Vector2i in in_dirs:
+		sides.append(-Vector2(dir))
+	var parts: Array = entry["parts"]
+	var spec: Dictionary = {"color": ThemePalette.operator_color(op)}
+	match op:
+		GameTypes.OpType.ADDER:
+			var motes: int = 0
+			for part: Dictionary in parts:
+				if part["kind"] != GameTypes.KIND_MERGE:
+					continue
+				var inputs: Array = part["inputs"]
+				var outputs: Array = part["outputs"]
+				if motes == 0 and not outputs.is_empty():
+					spec["type"] = int(outputs[0]["type"])
+					spec["color"] = ThemePalette.particle_color(int(outputs[0]["type"]))
+				motes += inputs.size()
+			spec["motes"] = mini(motes, MOTES_MAX)
+			spec["sides"] = sides
+		GameTypes.OpType.SUBTRACTOR:
+			spec["color"] = ThemePalette.operator_color(op).lightened(SHED_PALE)
+		GameTypes.OpType.MULTIPLIER:
+			for part: Dictionary in parts:
+				var outputs: Array = part["outputs"]
+				if part["kind"] == GameTypes.KIND_DUPLICATE and not outputs.is_empty():
+					spec["type"] = int(outputs[0]["type"])
+					spec["rings"] = maxi(1, outputs.size() - 1)
+					break
+			spec["out"] = out
+		GameTypes.OpType.DIVIDER:
+			var rays: Array[Dictionary] = []
+			for part: Dictionary in parts:
+				var outputs: Array = part["outputs"]
+				if part["kind"] != GameTypes.KIND_FRAGMENT or outputs.is_empty():
+					continue
+				var inputs: Array = part["inputs"]
+				if not inputs.is_empty():
+					spec["color"] = ThemePalette.particle_color(int(inputs[0]["type"]))
+				var count: int = outputs.size()
+				for index: int in count:
+					var lean: float = lerpf(-FAN_SPREAD, FAN_SPREAD, float(index) / float(count - 1)) if count > 1 else 0.0
+					rays.append({"dir": (out * RAY_FORWARD + across * lean).normalized(), "color": ThemePalette.particle_color(int(outputs[index]["type"]))})
+				break
+			spec["rays"] = rays
+			spec["from"] = sides[0] if not sides.is_empty() else -out
+	return spec
+
+
+# WHAT IS LEFT BEHIND: adds the remains of a Tide's `entry` at its landing.
+func _leave_remains(entry: Dictionary, cell_px: float) -> void:
+	if int(entry["op"]) != GameTypes.OpType.SUBTRACTOR:
+		return
+	var cell: Vector2i = entry["cell"]
+	var centre: Vector2 = _spawner.cell_center(cell)
+	var facing: Vector2 = Vector2(entry["out_dir"] as Vector2i)
+	var parts: Array = entry["parts"]
+	var gone: int = 0
+	for part: Dictionary in parts:
+		if part["kind"] == GameTypes.KIND_SHATTER:
+			gone += (part["inputs"] as Array).size()
+	var stack: float = ParticleSpawner.stack_scale(gone).x
+	var ghosts: int = 0
+	for part: Dictionary in parts:
+		var kind: StringName = part["kind"]
+		var inputs: Array = part["inputs"]
+		for record: Dictionary in inputs:
+			var id: int = int(record["id"])
+			var came: Vector2 = Vector2(record.get("dir", entry["out_dir"]) as Vector2i)
+			var spec: Dictionary = {"type": int(record["type"]), "cell": cell, "op": int(entry["op"]), "dir": entry["out_dir"]}
+			match kind:
+				GameTypes.KIND_SHATTER:
+					if ghosts >= GHOSTS_MAX:
+						continue
+					var drawn: float = Particle.radius_for(int(record["density"]), cell_px) * stack
+					spec["kind"] = ParticleSpawner.REMAINS_GHOST
+					spec["pos"] = centre - facing * cell_px * GHOST_GAP * float(ghosts)
+					spec["drift"] = facing * cell_px * GHOST_ON
+					spec["radius"] = drawn * Particle.glass_scale(drawn, cell_px, 1.0)
+					ghosts += 1
+				GameTypes.KIND_COLLAPSE, GameTypes.KIND_REFINE:
+					var particle: Particle = _spawner.get_particle(id)
+					if particle == null or ghosts >= GHOSTS_MAX:
+						continue
+					ghosts += 1
+					spec["pos"] = particle.position
+					if kind == GameTypes.KIND_COLLAPSE:
+						spec["kind"] = ParticleSpawner.REMAINS_GHOST
+						spec["drift"] = -came * cell_px * GHOST_BACK
+						spec["radius"] = Particle.radius_for(OperatorEffectPlan.ghost_density(part), cell_px) * absf(particle.scale.x)
+					else:
+						spec["kind"] = ParticleSpawner.REMAINS_SKIN
+						spec["drift"] = -came * cell_px * SKIN_BACK
+						spec["radius"] = particle.drawn_radius()
+				_:
+					continue
+			# It ends inside REMAINS_REACH of the pill, wherever its bead sat.
+			var ends: Vector2 = (spec["pos"] as Vector2) + (spec["drift"] as Vector2) - centre
+			spec["drift"] = centre + ends.limit_length(cell_px * REMAINS_REACH) - (spec["pos"] as Vector2)
+			_spawner.add_remains("%s:%d" % [entry["key"], id], spec)
+
+
 ## Step `step` has landed and the board has applied its events and lined
-## the cell up again: reads where each peeling or fanning output's slot is.
+## the cell up again: reads where each peeling or fanning output's slot is,
+## and adds what a Tide left behind (WHAT IS LEFT BEHIND in the header).
 func land_step(step: int) -> void:
 	if _plan == null or _spawner == null or not is_instance_valid(_spawner):
 		return
 	var cell_px: float = maxf(_spawner.cell_size, 0.001)
+	var leaves: bool = LookLevel.halos_shown(LookLevel.of_settings(ThemePalette.settings()))
 	for entry: Dictionary in _plan.of_step(step):
+		if leaves:
+			_leave_remains(entry, cell_px)
 		var facing: Vector2 = Vector2(entry["out_dir"] as Vector2i)
 		var across: Vector2 = Vector2(-facing.y, facing.x)
 		var parts: Array = entry["parts"]
@@ -135,6 +334,15 @@ func land_step(step: int) -> void:
 func frame(step: int, fraction: float, landed: bool) -> void:
 	if _plan == null or _spawner == null or not is_instance_valid(_spawner):
 		return
+	# THE LIGHT: each live shape is told its place, in steps since its landing.
+	for key: String in _spawner.act_keys():
+		if not _plan.has(key):
+			continue
+		var n: int = int(_plan.entry(key)["step"])
+		var after: float = float(step) + fraction - (float(n) + _land)
+		if n == step:
+			after = maxf(after, 0.0) if landed else minf(after, -0.000001)
+		_spawner.set_act_progress(key, after)
 	var now: Dictionary[int, Dictionary] = {}
 	if LookLevel.of_settings(ThemePalette.settings()) != LookLevel.REDUCED:
 		now = values(step, fraction, landed)
@@ -166,7 +374,9 @@ func frame(step: int, fraction: float, landed: bool) -> void:
 
 
 ## Ends the looks at once (a skip, the end of a replay): every particle is
-## neutral, no sign is drawn, and frame() does nothing until the next begin().
+## neutral, no sign is drawn, and frame() does nothing until the next
+## begin(). The operators' lights and what was left behind are the
+## spawner's and are not touched.
 func finish() -> void:
 	if _spawner != null and is_instance_valid(_spawner):
 		for id: int in _touched:
