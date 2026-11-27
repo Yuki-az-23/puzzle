@@ -31,6 +31,16 @@ extends Node2D
 ## how many are on the board (their rings thin out on a crowded board, spec
 ## 15.33; the particles draw their own rings).
 ##
+## SIGNS (spec 15.33 "in the glass"): this layer is drawn over the
+## operators, so a bead on an operator's cell covers the pill's sign, which
+## is the operator's cue that is not colour. The child "Signs" (above the
+## particles, under the effects) draws the sign again over such a bead, with
+## the pill's own OperatorView.draw_marks(). The replay's driver
+## (ReplayLooks) hands the list each frame with set_signs(): one {cell, op,
+## dir, alpha} per operator cell that holds a bead in its glass. `sign_lit`
+## (a Callable: cell -> 0..1) tells how lit that pill is, so the sign has
+## the pill's own colour; without it the sign is drawn lit.
+##
 ## LIGHT (Dark Stage, spec "no flash"): every effect lasts at least
 ## StageLight.effect_seconds(duration) (1.0 s) and its colour alpha is
 ## multiplied by effect_alpha() = StageLight.envelope(age, dur): it rises
@@ -74,6 +84,7 @@ const Particle := preload("res://src/particles/particle.gd")
 const StageLight := preload("res://src/ui/stage_light.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const StackLine := preload("res://src/particles/stack_line.gd")
+const OperatorView := preload("res://src/operators/operator_view.gd")
 
 ## Effects at which an ambient effect gives way (THE DOZEN).
 const MAX_LIT_EFFECTS: int = 12
@@ -101,14 +112,23 @@ var time_scale: float = 1.0
 var wireframe: bool = false
 ## Reduced motion: particles do not pulse and show their state abbreviation.
 var static_labels: bool = false
+## SIGNS: how lit the pill of a cell is (func(cell: Vector2i) -> float, the
+## `lit` of OperatorView.draw_marks()). Not set: lit.
+var sign_lit: Callable = Callable()
 
 var _particles: Dictionary[int, Particle] = {}
 var _effects: Array[Dictionary] = []
 var _dropped: Dictionary[StringName, int] = {}
 var _effects_node: Node2D = null
+var _signs_node: Node2D = null
+var _signs: Array[Dictionary] = []
 
 
 func _ready() -> void:
+	_signs_node = Node2D.new()
+	_signs_node.name = "Signs"
+	add_child(_signs_node)
+	_signs_node.draw.connect(_draw_signs)
 	_effects_node = Node2D.new()
 	_effects_node.name = "Effects"
 	add_child(_effects_node)
@@ -173,10 +193,9 @@ func spawn(snapshot: Dictionary, offset: Vector2 = Vector2.ZERO) -> Particle:
 	particle.move_to = particle.position
 	particle.name = "Particle%d" % id
 	add_child(particle)
-	# Effects draw above the particles but, unlike a z_index, stay below the
-	# HUD and the dialogs that come after this layer in the tree.
-	if _effects_node != null:
-		move_child(_effects_node, -1)
+	# Signs and effects draw above the particles but, unlike a z_index, stay
+	# below the HUD and the dialogs that come after this layer in the tree.
+	_raise_overlays()
 	_particles[id] = particle
 	return particle
 
@@ -197,10 +216,12 @@ func remove(id: int) -> void:
 		particle.queue_free()
 
 
-## Removes every particle. Effects keep playing unless `effects_too`.
+## Removes every particle (and so every sign). Effects keep playing unless
+## `effects_too`.
 func clear(effects_too: bool = false) -> void:
 	for id: int in _particles.keys():
 		remove(id)
+	set_signs([] as Array[Dictionary])
 	if effects_too:
 		_effects.clear()
 		if _effects_node != null:
@@ -277,8 +298,45 @@ func line_up(group: Array[Particle]) -> void:
 	for particle: Particle in by_order:
 		if particle != null and particle.get_parent() == self:
 			move_child(particle, -1)
+	_raise_overlays()
+
+
+# The signs, then the effects, are the last children (drawn on top).
+func _raise_overlays() -> void:
+	if _signs_node != null:
+		move_child(_signs_node, -1)
 	if _effects_node != null:
 		move_child(_effects_node, -1)
+
+
+## SIGNS: the operator signs to draw over beads in the glass, one
+## {cell: Vector2i, op: int (GameTypes.OpType), dir: Vector2i, alpha: float}
+## per operator cell. An empty list draws none.
+func set_signs(list: Array[Dictionary]) -> void:
+	if list.is_empty() and _signs.is_empty():
+		return
+	_signs = list.duplicate()
+	if _signs_node != null:
+		_signs_node.queue_redraw()
+
+
+## Copies of the signs drawn now (set_signs()), for tests.
+func signs() -> Array[Dictionary]:
+	return _signs.duplicate(true)
+
+
+func _draw_signs() -> void:
+	for entry: Dictionary in _signs:
+		var alpha: float = clampf(float(entry.get("alpha", 0.0)), 0.0, 1.0)
+		if alpha <= 0.0:
+			continue
+		var cell: Vector2i = entry["cell"]
+		var lit: float = 1.0
+		if sign_lit.is_valid():
+			lit = float(sign_lit.call(cell))
+		OperatorView.draw_marks(
+			_signs_node, Rect2(Vector2(cell) * cell_size, Vector2(cell_size, cell_size)),
+			int(entry["op"]), entry.get("dir", Vector2i.ZERO), alpha, lit)
 
 
 ## Tells every particle how many are on the board, which lowers the number
@@ -314,10 +372,13 @@ func set_cell_size(new_size: float) -> void:
 		particle.move_from *= ratio
 		particle.move_to *= ratio
 		particle.stack_offset *= ratio
+		particle.nudge *= ratio
 		particle.queue_redraw()
 	for effect: Dictionary in _effects:
 		var pos: Vector2 = effect["pos"]
 		effect["pos"] = pos * ratio
+	if _signs_node != null:
+		_signs_node.queue_redraw()
 
 
 ## Applies the wireframe / reduced-motion flags to existing particles.
@@ -328,6 +389,8 @@ func refresh_style() -> void:
 		particle.set_static_labels(static_labels)
 	if _effects_node != null:
 		_effects_node.queue_redraw()
+	if _signs_node != null:
+		_signs_node.queue_redraw()
 
 
 # ----------------------------------------------------------------------------

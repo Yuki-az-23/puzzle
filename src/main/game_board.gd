@@ -187,6 +187,24 @@ extends Control
 ##   beads with the number on its lead. A look only: the cell's accessible
 ##   text and the cell inspector keep telling every density.
 ##
+## WHAT OPERATORS SHOW (spec 15.33; particles plan T8a)
+##   What an operator does is shown on the beads themselves. At the press of
+##   Pulse the board builds an OperatorEffectPlan from the TurnResult (next
+##   to the light plan; effect_plan()) and hands it to its ReplayLooks
+##   (src/particles/replay_looks.gd), which it tells when a step starts
+##   (_start_step()), when it has landed and been restacked (_land_step())
+##   and, every frame of the replay, where the replay is (_process_replay();
+##   replay_position() for tests). The driver sets the particles' look
+##   values (a bead goes into the pill's glass at the end of its slide and
+##   comes out changed: size, a counting digit, the state's mark, a peel or
+##   a fan) and the signs the particle layer draws over a bead in the glass
+##   (the layer's `sign_lit` is _sign_lit(): the pill's own light). It runs
+##   on the replay position, so the replay is not one frame longer and a
+##   speed change needs nothing; a skip and the end of a replay call its
+##   finish(). Nothing under reduced motion (the action word, as before).
+##   A look only: describe(), the cells' accessible texts, the points and
+##   every rule read the real particle the whole time.
+##
 ## REWIND AND STAMINA (spec 15.19)
 ##   While planning a wave (never during the replay, after the end or under a
 ##   dialog) the player can go back: rewind(false) to the planning of the
@@ -411,6 +429,7 @@ const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const GridCell := preload("res://src/grid/grid_cell.gd")
 const GridGlass := preload("res://src/grid/grid_glass.gd")
 const OperatorView := preload("res://src/operators/operator_view.gd")
+const PillColors := preload("res://src/ui/look/pill_colors.gd")
 const LightTextures := preload("res://src/ui/light_textures.gd")
 const LookLevel := preload("res://src/ui/look/look_level.gd")
 const Particle := preload("res://src/particles/particle.gd")
@@ -429,6 +448,8 @@ const EntropyBackdrop := preload("res://src/ui/entropy_backdrop.gd")
 const FilmLayer := preload("res://src/ui/look/film_layer.gd")
 const WaveLayer := preload("res://src/ui/look/wave_layer.gd")
 const ReplayLightPlan := preload("res://src/systems/replay_light_plan.gd")
+const OperatorEffectPlan := preload("res://src/systems/operator_effect_plan.gd")
+const ReplayLooks := preload("res://src/particles/replay_looks.gd")
 const WavePacer := preload("res://src/main/wave_pacer.gd")
 const HintPlanner := preload("res://src/systems/hint_planner.gd")
 const TutorialDemo := preload("res://src/systems/tutorial_demo.gd")
@@ -564,6 +585,9 @@ var _film: FilmLayer = null
 ## (its operator lights and fronts) and the look clock both run on.
 var _wave_layer: WaveLayer = null
 var _light_plan: ReplayLightPlan = null
+# WHAT OPERATORS SHOW: the turn's effect plan and the driver of the beads' looks.
+var _effect_plan: OperatorEffectPlan = null
+var _looks: ReplayLooks = ReplayLooks.new()
 var _look_clock: float = 0.0
 ## The stage's pills need sending (a layout, an operator placed, turned or
 ## removed), and whether a light was still moving the last time they went.
@@ -1212,6 +1236,7 @@ func skip_replay(by_player: bool = true) -> void:
 			_log_add("skip", {"step": _replay_step + 1, "steps": _replay_result.steps.size()})
 		_replay_instant = true
 		_end_replay_lights()
+		_looks.finish()
 		if not _replay_landed:
 			_land_step()
 		var last: int = _replay_result.steps.size() - 1
@@ -1911,6 +1936,7 @@ func _build_ui() -> void:
 
 	_particle_layer = ParticleSpawner.new()
 	_particle_layer.name = "ParticleLayer"
+	_particle_layer.sign_lit = _sign_lit
 	add_child(_particle_layer)
 
 	_rewind_fx = RewindEffect.new()  # over the particles, under the cursor
@@ -4417,6 +4443,8 @@ func _begin_replay(result: TurnResult) -> void:
 	_step_seconds = _compute_step_seconds(result.steps.size())
 	_light_plan = ReplayLightPlan.build(result, _step_seconds, _grid_size, _reduced(), _look_clock)
 	_wave_layer.show_plan(_light_plan)
+	_effect_plan = OperatorEffectPlan.build(result)
+	_looks.begin(_effect_plan, _particle_layer, MOVE_FRACTION)
 	_path_layer.queue_redraw()
 	_overlay.queue_redraw()
 	_start_step(0)
@@ -4494,6 +4522,7 @@ func _start_step(index: int) -> void:
 			_replay_moves.append(particle)
 	# The rings' count follows the number on the board, once per step.
 	_particle_layer.settle_rings()
+	_looks.start_step(index)
 
 	if _replay_instant or _reduced() or _replay_moves.is_empty():
 		_land_step()
@@ -4536,6 +4565,8 @@ func _land_step() -> void:
 	for pos: Vector2i in touched:
 		_restack(pos)
 	if show:
+		# After the restack: the looks read where the outputs' slots are.
+		_looks.land_step(_replay_step)
 		_update_particle_a11y()
 		if _reduced():
 			# Reduced motion: a brief highlight where something is, no sliding.
@@ -4792,6 +4823,25 @@ func wave_layer() -> WaveLayer:
 	return _wave_layer
 
 
+## The effect plan of the pulse being replayed (or the last one; null before
+## the first pulse): what each acting operator did (WHAT OPERATORS SHOW).
+func effect_plan() -> OperatorEffectPlan:
+	return _effect_plan
+
+
+## The replay position, for tests: {step: int, fraction: float (0..1 of the
+## step), landed: bool, land_fraction: float (MOVE_FRACTION)}.
+func replay_position() -> Dictionary:
+	return {"step": _replay_step, "fraction": _replay_t, "landed": _replay_landed, "land_fraction": MOVE_FRACTION}
+
+
+# SIGNS (ParticleSpawner): how lit the pill of `cell` is, as its own sign
+# is drawn (OperatorView._draw()).
+func _sign_lit(cell: Vector2i) -> float:
+	var view: OperatorView = _op_views.get(cell)
+	return PillColors.page_ease(view.light_level()) if view != null else 0.0
+
+
 func _process_replay(delta: float) -> void:
 	_replay_t += delta / _step_seconds
 	if not _replay_landed:
@@ -4808,6 +4858,9 @@ func _process_replay(delta: float) -> void:
 			_finish_replay()
 		else:
 			_start_step(_replay_step + 1)
+	# WHAT OPERATORS SHOW: the beads' looks follow the replay position.
+	if _replaying:
+		_looks.frame(_replay_step, _replay_t, _replay_landed)
 
 
 func _finish_replay() -> void:
@@ -4817,6 +4870,7 @@ func _finish_replay() -> void:
 	_replay_instant = false
 	_replay_moves.clear()
 	_replay_landed = true
+	_looks.finish()
 	_particle_layer.clear(skipped)
 	_particle_layer.drop_waiting()
 	var had_particles: Dictionary[Vector2i, bool] = _particle_cells

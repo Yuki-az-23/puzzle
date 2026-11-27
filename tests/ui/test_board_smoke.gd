@@ -63,6 +63,19 @@ extends SceneTree
 ## offset, each line of a cell has one lead (rings), one last bead
 ## (droplets) and the lead is the last one drawn; a string of five or more
 ## equal particles writes one number; the effects stay above the particles.
+## What operators show on the bead (spec 15.33, plan T8a): levels 10, 18 and
+## 21 replayed frame by frame at speed 1. Every wave takes exactly the
+## frames it took before the beads changed (BEAD_FRAMES). In every frame
+## each particle's density is the log's real one (walked from the
+## TurnResult) and describe() tells it, whatever digit is drawn; a merged
+## bead's digit is never above the real one and is the real one from
+## COUNT_STEPS after the landing; a split's outputs are back on the line
+## from PLACE_STEPS on, after a fan that was seen; while a bead in the
+## glass is on its operator's cell the layer's "Signs" child (above the
+## particles, under the effects) draws that operator's sign, and never a
+## sign where no operator is. A skip leaves no sign and no look. Under
+## reduced motion no look and no sign at all; in high contrast the looks and
+## signs are there and the frame counts are the same.
 ## Board visuals and accessibility: on every level, every focusable grid cell
 ## has a name and a non-empty description at the start and after every turn
 ## (spec 14.1); a perfect turn starts the crystal flood (spec 4); winning
@@ -139,6 +152,8 @@ const ReplayLightPlan := preload("res://src/systems/replay_light_plan.gd")
 const GridGlass := preload("res://src/grid/grid_glass.gd")
 const GridCell := preload("res://src/grid/grid_cell.gd")
 const StackLine := preload("res://src/particles/stack_line.gd")
+const OperatorEffectPlan := preload("res://src/systems/operator_effect_plan.gd")
+const ReplayLooks := preload("res://src/particles/replay_looks.gd")
 
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
 const SCRATCH_SAVE: String = "user://test_board_smoke_save.cfg"
@@ -147,6 +162,15 @@ const NO_CELL: Vector2i = Vector2i(-1, -1)
 const TYPE_KEYS: Array[Key] = [KEY_1, KEY_2, KEY_3, KEY_4]
 ## One frame of the Dark Stage light checks (_step_lights()).
 const LIGHT_DT: float = 1.0 / 60.0
+## Frames (at LIGHT_DT, cascade speed 1) each wave's replay of the stored
+## solution took BEFORE the beads showed what operators do (recorded
+## 2026-11-27 on commit 3de09ee): the looks must not make a replay one frame
+## longer or shorter. A level whose solution or steps change needs new counts.
+const BEAD_FRAMES: Dictionary[int, Array] = {
+	10: [210, 210, 210, 210, 210],
+	18: [231, 231, 168],
+	21: [273, 273, 273],
+}
 ## Every effect the particle layer plays (the light budget counts them all).
 const EFFECT_KINDS: Array[StringName] = [
 	ParticleSpawner.EFFECT_MERGE, ParticleSpawner.EFFECT_SHATTER, ParticleSpawner.EFFECT_RING,
@@ -329,6 +353,7 @@ func _run() -> void:
 	await _test_stage_lights()
 	await _test_wave_in_sync()
 	await _test_stack_lines()
+	await _test_bead_changes()
 	if _detail > 0:
 		await _test_particle_cell_descriptions()
 	await _test_missing_level()
@@ -3116,6 +3141,207 @@ func _test_stack_lines_on(n: int, want_long: bool, want_cross: bool) -> void:
 		_check(longest >= StackLine.STRING_FROM and strings > 0, "%s: a string of beads was on the board (longest line %d)" % [name, longest])
 	if want_cross:
 		_check(crossings > 0, "%s: two axes shared a cell (%d frames)" % [name, crossings])
+	await _free_framed_board(board)
+	_check_no_errors(name)
+
+
+func _test_bead_changes() -> void:
+	print("")
+	print("--- What operators show on the bead ---")
+	var count: int = _levels.call("get_level_count")
+	var totals: Dictionary = {"counting": 0, "fanned": 0, "signs": 0, "changed": 0}
+	for n: int in BEAD_FRAMES:
+		if n > count or not _levels.call("has_level", n):
+			continue
+		await _test_bead_changes_on(n, &"full", totals)
+	_check(totals["changed"] > 0, "beads changed during the replays (%d particle frames)" % totals["changed"])
+	_check(totals["counting"] > 0, "a merged bead's digit counted (%d frames below the real density)" % totals["counting"])
+	_check(totals["fanned"] > 0, "a split's outputs fanned out (%d particle frames off the line)" % totals["fanned"])
+	_check(totals["signs"] > 0, "signs were drawn over beads in the glass (%d frames)" % totals["signs"])
+	if 18 <= count and _levels.call("has_level", 18):
+		var contrast: Dictionary = {"counting": 0, "fanned": 0, "signs": 0, "changed": 0}
+		_set_setting("high_contrast_mode", &"high_contrast", true)
+		await _test_bead_changes_on(18, &"contrast", contrast)
+		_set_setting("high_contrast_mode", &"high_contrast", false)
+		_check(contrast["changed"] > 0 and contrast["signs"] > 0 and contrast["fanned"] > 0, "high contrast: size, digit and place change and the sign is drawn (%s)" % contrast)
+		var reduced: Dictionary = {"counting": 0, "fanned": 0, "signs": 0, "changed": 0}
+		_set_setting("reduced_motion", &"reduced_motion", true)
+		await _test_bead_changes_on(18, &"reduced", reduced)
+		_set_setting("reduced_motion", &"reduced_motion", false)
+		_check(reduced["changed"] == 0 and reduced["signs"] == 0, "reduced motion: no look and no sign (%s)" % reduced)
+		await _test_bead_skip(18)
+
+
+## The real density of every particle alive at this point of the replay of
+## `result`: every event of the steps before `step`, and of `step` itself
+## its spawns and operator outputs once it has landed.
+func _real_densities(result: TurnResult, step: int, landed: bool) -> Dictionary[int, int]:
+	var real: Dictionary[int, int] = {}
+	for n: int in mini(step + 1, result.steps.size()):
+		if n == step and not landed:
+			break
+		var events: Array = result.steps[n]
+		for event: Dictionary in events:
+			if event["t"] == &"spawn":
+				real[int(event["id"])] = int(event["density"])
+			elif event["t"] == &"operate":
+				var outputs: Array = event["outputs"]
+				for snapshot: Dictionary in outputs:
+					real[int(snapshot["id"])] = int(snapshot["density"])
+	return real
+
+
+func _test_bead_changes_on(n: int, mode: StringName, totals: Dictionary) -> void:
+	var name: String = "bead changes, level %d (%s)" % [n, mode]
+	var board: Control = await _make_framed_board(n, Vector2(1280.0, 1280.0), false)
+	board.set_process(false)
+	board.call("set_cascade_speed", 1.0)
+	var session: GameSession = _session_of(board)
+	var layer: ParticleSpawner = board.get_node("ParticleLayer") as ParticleSpawner
+	var signs_node: Node = layer.get_node_or_null("Signs")
+	var effects_node: Node = layer.get_node_or_null("Effects")
+	var frame_counts: Array = []
+	var wrong_density: int = 0
+	var wrong_words: int = 0
+	var above_real: int = 0
+	var late_count: int = 0
+	var off_line_late: int = 0
+	var missing_signs: int = 0
+	var stray_signs: int = 0
+	var signs_under: int = 0
+	var first_bad: String = ""
+	while session != null and not session.is_finished and frame_counts.size() < 12:
+		if not board.call("play_solution_step") or not board.call("start_pulse"):
+			break
+		var frames: int = 0
+		while board.call("is_replaying") and frames < 40000:
+			await _step_lights(board)
+			frames += 1
+			if not board.call("is_replaying"):
+				break
+			var plan: OperatorEffectPlan = board.call("effect_plan")
+			var where: Dictionary = board.call("replay_position")
+			var step: int = where["step"]
+			var landed: bool = where["landed"]
+			var at: float = float(step) + float(where["fraction"])
+			var real: Dictionary[int, int] = _real_densities(board.get("_replay_result") as TurnResult, step, landed)
+			var top_particle: int = -1
+			var in_glass: Dictionary[Vector2i, bool] = {}
+			for particle: Particle in layer.all_particles():
+				top_particle = maxi(top_particle, particle.get_index())
+				if not particle.look_is_neutral():
+					totals["changed"] += 1
+				var id: int = particle.particle_id
+				if not real.has(id) or particle.density != real[id]:
+					wrong_density += 1
+					if first_bad.is_empty():
+						first_bad = "particle %d has density %d, the log says %s" % [id, particle.density, real.get(id)]
+				elif not String(particle.describe()).contains("density %d" % real[id]):
+					wrong_words += 1
+				if particle.shown_density >= 0 and particle.shown_density < particle.density:
+					totals["counting"] += 1
+			# Every bead in an operator's glass whose centre is on that
+			# operator's cell (what the driver computes for this position).
+			var looks: ReplayLooks = board.get("_looks") as ReplayLooks
+			var now: Dictionary[int, Dictionary] = looks.values(step, float(where["fraction"]), landed)
+			if mode == &"reduced":
+				now = {}  # the driver shows nothing under reduced motion
+			for id: int in now:
+				var held: Particle = layer.get_particle(id)
+				var glass_cell: Vector2i = now[id]["cell"]
+				if held == null or float(now[id]["immerse"]) <= 0.0:
+					continue
+				if absf(held.immerse - float(now[id]["immerse"])) > 0.001:
+					wrong_words += 1
+				var under: Vector2i = Vector2i(((held.position + held.nudge) / layer.cell_size).floor())
+				if under == glass_cell:
+					in_glass[under] = true
+			# The entries of this step and the one before, as the driver reads them.
+			for back: int in 2:
+				for entry: Dictionary in plan.of_step(step - back):
+					var after: float = at - (float(entry["step"]) + float(where["land_fraction"]))
+					if back == 0:
+						after = maxf(after, 0.0) if landed else -1.0
+					if after < 0.0:
+						continue
+					var parts: Array = entry["parts"]
+					for part: Dictionary in parts:
+						var outputs: Array = part["outputs"]
+						for record: Dictionary in outputs:
+							var out: Particle = layer.get_particle(int(record["id"]))
+							if out == null or out.density != int(record["density"]):
+								continue
+							if part["kind"] == GameTypes.KIND_MERGE:
+								if out.shown_density > int(record["density"]):
+									above_real += 1
+								if after >= OperatorEffectPlan.COUNT_STEPS and out.shown_density >= 0 and out.shown_density != out.density:
+									late_count += 1
+							if part["kind"] == GameTypes.KIND_FRAGMENT and outputs.size() > 1:
+								if not out.nudge.is_zero_approx():
+									if after >= OperatorEffectPlan.PLACE_STEPS:
+										off_line_late += 1
+										if first_bad.is_empty():
+											first_bad = "particle %d nudged %s at %.2f steps after its split" % [out.particle_id, out.nudge, after]
+									else:
+										totals["fanned"] += 1
+			var drawn: Array[Dictionary] = layer.signs()
+			if not drawn.is_empty():
+				totals["signs"] += 1
+			var signed: Dictionary[Vector2i, bool] = {}
+			for sign: Dictionary in drawn:
+				var cell: Vector2i = sign["cell"]
+				signed[cell] = true
+				var op: OperatorBase = session.grid.get_operator(cell)
+				if op == null or op.type != int(sign["op"]) or op.dir != (sign["dir"] as Vector2i) or float(sign["alpha"]) <= 0.0:
+					stray_signs += 1
+			for cell: Vector2i in in_glass:
+				if not signed.has(cell):
+					missing_signs += 1
+					if first_bad.is_empty():
+						first_bad = "no sign on %s at step %d (%.2f)" % [cell, step, float(where["fraction"])]
+			if signs_node == null or effects_node == null or signs_node.get_index() < top_particle or signs_node.get_index() > effects_node.get_index():
+				signs_under += 1
+		frame_counts.append(frames)
+	_check(session.is_finished and not frame_counts.is_empty(), "%s: played to its end (%d waves)" % [name, frame_counts.size()])
+	if mode != &"reduced":
+		_check(frame_counts == BEAD_FRAMES[n], "%s: every wave's replay takes the frames it took before (%s, recorded %s)" % [name, frame_counts, BEAD_FRAMES[n]])
+	_check(wrong_density == 0 and wrong_words == 0, "%s: every particle keeps the log's real density, and describe() tells it (%d, %d; %s)" % [name, wrong_density, wrong_words, first_bad])
+	_check(above_real == 0 and late_count == 0, "%s: a merged bead's digit is never above the real one and is the real one from %.1f step after the landing (%d, %d)" % [name, OperatorEffectPlan.COUNT_STEPS, above_real, late_count])
+	_check(off_line_late == 0, "%s: a split's outputs are back on the line %.2f step after the landing (%d; %s)" % [name, OperatorEffectPlan.PLACE_STEPS, off_line_late, first_bad])
+	_check(missing_signs == 0 and stray_signs == 0, "%s: a bead in the glass on an operator's cell is under that operator's sign (%d missing, %d stray; %s)" % [name, missing_signs, stray_signs, first_bad])
+	_check(signs_under == 0, "%s: the signs are above the particles and under the effects (%d)" % [name, signs_under])
+	await _free_framed_board(board)
+	_check_no_errors(name)
+
+
+## A skip in the middle of a change leaves no look and no sign.
+func _test_bead_skip(n: int) -> void:
+	var name: String = "bead changes, level %d, skip" % n
+	var board: Control = await _make_framed_board(n, Vector2(1280.0, 1280.0), false)
+	board.set_process(false)
+	board.call("set_cascade_speed", 1.0)
+	var layer: ParticleSpawner = board.get_node("ParticleLayer") as ParticleSpawner
+	board.call("play_solution_step")
+	board.call("start_pulse")
+	var frames: int = 0
+	while board.call("is_replaying") and layer.signs().is_empty() and frames < 4000:
+		await _step_lights(board)
+		frames += 1
+	_check(board.call("is_replaying") and not layer.signs().is_empty(), "%s: a bead is in the glass mid-replay (frame %d)" % [name, frames])
+	board.call("skip_replay")
+	var changed: int = 0
+	for particle: Particle in layer.all_particles():
+		if not particle.look_is_neutral():
+			changed += 1
+	_check(not board.call("is_replaying") and layer.signs().is_empty() and changed == 0, "%s: no sign and no look after the skip (%d signs, %d particles)" % [name, layer.signs().size(), changed])
+	# The next wave starts clean and shows its changes again.
+	var again: bool = bool(board.call("play_solution_step")) and bool(board.call("start_pulse"))
+	frames = 0
+	while again and board.call("is_replaying") and layer.signs().is_empty() and frames < 4000:
+		await _step_lights(board)
+		frames += 1
+	_check(again and not layer.signs().is_empty(), "%s: the next wave shows its changes" % name)
+	board.call("skip_replay")
 	await _free_framed_board(board)
 	_check_no_errors(name)
 

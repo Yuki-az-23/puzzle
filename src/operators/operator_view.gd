@@ -443,7 +443,7 @@ func _draw() -> void:
 		var outline: PackedVector2Array = pill_points(Rect2(Vector2.ZERO, size), dir)
 		outline.append(outline[0])
 		draw_polyline(outline, Color(1.0, 1.0, 1.0, alpha), edge_width(extent, true), true)
-	_draw_marks(self, Rect2(Vector2.ZERO, size), op_type, dir, alpha, PillColors.page_ease(_light.level))
+	draw_marks(self, Rect2(Vector2.ZERO, size), op_type, dir, alpha, PillColors.page_ease(_light.level))
 
 
 ## The pill's turn for `p_dir`: 0 standing (UP, or no facing), PI / 2 for
@@ -574,12 +574,14 @@ static func draw_operator(
 	var outline: PackedVector2Array = points.duplicate()
 	outline.append(points[0])
 	canvas.draw_polyline(outline, edge, edge_width(extent, p_selected), true)
-	_draw_marks(canvas, rect, p_type, p_dir, alpha, amount)
+	draw_marks(canvas, rect, p_type, p_dir, alpha, amount)
 
 
 ## The sign (PillColors.sign_color(), with a dark shadow) and, for a
-## facing, the white chevron with its dark outline.
-static func _draw_marks(canvas: CanvasItem, rect: Rect2, p_type: int, p_dir: Vector2i, alpha: float, lit: float) -> void:
+## facing, the white chevron with its dark outline, in the cell `rect`.
+## Public: the particle layer draws it again over a bead that is in the
+## pill's glass (ParticleSpawner SIGNS), so the sign is never a copy.
+static func draw_marks(canvas: CanvasItem, rect: Rect2, p_type: int, p_dir: Vector2i, alpha: float, lit: float) -> void:
 	var extent: float = minf(rect.size.x, rect.size.y)
 	var center: Vector2 = rect.get_center()
 	var facing: Vector2 = Vector2(p_dir)

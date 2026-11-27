@@ -88,6 +88,29 @@ extends Node2D
 ## the input's crystal forms, then the fragments appear and the shards fly).
 ## The board never calls it under reduced motion.
 ##
+## THE LOOK VALUES (spec 15.33 "what operators show"; particles plan T8a).
+## While an operator changes a particle, the replay's driver (ReplayLooks,
+## src/particles/replay_looks.gd) sets five values through set_look(); all
+## are neutral by default (clear_look()), only DRAWING reads them, and no
+## rule, text or score ever does (describe(), `density`, `state` and
+## `position` stay the simulation's):
+##   look_scale     the bead's size x this (a merged bead grows from the size
+##                  of its largest input)
+##   shown_density  the digit written instead of the real one while it
+##                  counts; -1 = the real one (digit_label())
+##   immerse        0..1 "in the glass" of an operator: the bead is scaled
+##                  to fit inside the pill (glass_scale(): never wider than
+##                  GLASS_FIT_CELL x 2 of the cell), drawn at GLASS_ALPHA and
+##                  leaning GLASS_TINT towards `immerse_color` (the operator
+##                  colour). The spawner draws the pill's sign over it.
+##   mark           0..1 how much of the state's mark shows (the Dense rim
+##                  and darker body, the facets, the droplets, how far the
+##                  Fragmented quarters sit apart); 1 = all of it
+##   nudge          a drawing offset in layer pixels (peel, fan)
+## The high contrast drawing takes size, digit and place only: no alpha, no
+## tint, no easing mark. The wireframe takes none. The halo and the rings
+## follow the nudge and are otherwise left alone (a light is never cut).
+##
 ## The Particle node builds its quads once a frame (_draw()), draws the bead
 ## layer itself and the light layer on a child LightLayer with the additive
 ## material, behind the body. `show_droplets` (true) lets a stack give the
@@ -144,6 +167,15 @@ const DROPLET_ALPHAS: Array[float] = [0.8, 0.5]
 ## Fragmented: each quarter is pushed this far out (bead radii) and shrunk.
 const QUARTER_PUSH: float = 0.2
 const QUARTER_SCALE: float = 0.84
+
+## In the glass (immerse 1): the bead's alpha, how far its body leans to the
+## operator colour, and its size: at most GLASS_FIT_MAX of its own, and a
+## radius of at most GLASS_FIT_CELL of the cell (the pill is
+## OperatorView.PILL_WIDTH = 0.54 cell wide; a test compares them).
+const GLASS_ALPHA: float = 0.55
+const GLASS_TINT: float = 0.35
+const GLASS_FIT_MAX: float = 0.88
+const GLASS_FIT_CELL: float = 0.24
 
 ## A ring fainter than this (alpha) is not drawn.
 const RING_MIN_ALPHA: float = 0.004
@@ -254,6 +286,13 @@ var ring_lead: bool = true
 ## Rings: particles on the board, which lowers the count on a crowded board
 ## (ParticleSpawner.settle_rings(), once per cascade step).
 var ring_crowd: int = 1
+## The look values (THE LOOK VALUES in the header). Set them with set_look().
+var look_scale: float = 1.0
+var shown_density: int = -1
+var immerse: float = 0.0
+var immerse_color: Color = Color.WHITE
+var mark: float = 1.0
+var nudge: Vector2 = Vector2.ZERO
 
 var _phase: float = 0.0
 # Rings (step_rings()): the ring time in turns, seconds since the bead
@@ -351,9 +390,47 @@ func radius() -> float:
 	return radius_for(density, cell_size)
 
 
-## The density as drawn on the particle: "" while a stack hides the digit.
+## The density as drawn on the particle: "" while a stack hides the digit;
+## `shown_density` while an operator's count is under way (never in the
+## wireframe, which always writes the real one).
 func digit_label() -> String:
-	return str(density) if show_digit or wireframe else ""
+	if wireframe:
+		return str(density)
+	if not show_digit:
+		return ""
+	return str(shown_density if shown_density >= 0 else density)
+
+
+## Sets the look values (THE LOOK VALUES in the header) and redraws.
+func set_look(p_scale: float, p_shown_density: int, p_immerse: float, p_immerse_color: Color, p_mark: float, p_nudge: Vector2) -> void:
+	look_scale = maxf(0.05, p_scale)
+	shown_density = p_shown_density
+	immerse = clampf(p_immerse, 0.0, 1.0)
+	immerse_color = p_immerse_color
+	mark = clampf(p_mark, 0.0, 1.0)
+	nudge = p_nudge
+	queue_redraw()
+
+
+## Puts every look value back to neutral.
+func clear_look() -> void:
+	if look_is_neutral():
+		return
+	set_look(1.0, -1, 0.0, Color.WHITE, 1.0, Vector2.ZERO)
+
+
+## True when no look value changes the drawing.
+func look_is_neutral() -> bool:
+	return is_equal_approx(look_scale, 1.0) and shown_density < 0 and immerse <= 0.0 and mark >= 1.0 and nudge == Vector2.ZERO
+
+
+## The scale that brings a bead of `radius_px` (as drawn: with the stack's
+## scale and its look_scale) into the glass of a pill on a cell of `cell_px`
+## at `p_immerse` 0..1: 1 outside, and inside at most GLASS_FIT_MAX and never
+## a radius above GLASS_FIT_CELL of the cell.
+static func glass_scale(radius_px: float, cell_px: float, p_immerse: float) -> float:
+	var fit: float = minf(GLASS_FIT_MAX, GLASS_FIT_CELL * cell_px / maxf(radius_px, 0.001))
+	return lerpf(1.0, fit, clampf(p_immerse, 0.0, 1.0))
 
 
 ## "Amplitude circle particle, density 5, drifting".
@@ -439,21 +516,30 @@ func _draw() -> void:
 	if not static_labels and not wireframe:
 		body *= pulse_scale(state, density, _phase)
 	var sub_label: String = GameTypes.state_abbreviation(state) if static_labels else ""
+	# The look values: size and place in both drawings, never in the wireframe.
+	var center: Vector2 = Vector2.ZERO
+	if not wireframe:
+		var stack: float = maxf(absf(scale.x), 0.001)
+		body *= look_scale
+		body *= glass_scale(body * stack, cell_size, immerse)
+		center = nudge / stack
 	_quads.clear()
 	var look: StringName = LookLevel.of_settings(ThemePalette.settings())
 	if wireframe or not LookLevel.bead_shown(look) or body < 2.0:
-		draw_icon(self, Vector2.ZERO, body, type, state, digit_label(), 1.0, wireframe, Vector2(dir), sub_label, density, false)
+		draw_icon(self, center, body, type, state, digit_label(), 1.0, wireframe, Vector2(dir), sub_label, density, false)
 	else:
-		bead_quads(_quads, Vector2.ZERO, body, type, state, 1.0, Vector2(dir), bead_detail(body), look, density, show_droplets)
+		var alpha: float = lerpf(1.0, GLASS_ALPHA, immerse)
+		bead_quads(_quads, center, body, type, state, alpha, Vector2(dir), bead_detail(body), look, density, show_droplets,
+			mark, Color(immerse_color.r, immerse_color.g, immerse_color.b, GLASS_TINT * immerse))
 		# The rings keep the bead's own radius: they do not breathe with it.
-		ring_quads(_quads, Vector2.ZERO, radius(), type, state, 1.0, Vector2(dir), look,
+		ring_quads(_quads, center, radius(), type, state, 1.0, Vector2(dir), look,
 			_ring_on, _ring_turn, particle_id, _ring_age, cell_size, _ring_moving)
 		draw_bead(self, _quads, LAYER_BEAD)
-		draw_labels(self, Vector2.ZERO, body, digit_label(), sub_label, 1.0)
+		draw_labels(self, center, body, digit_label(), sub_label, alpha)
 	if _light != null:
 		_light.queue_redraw()
 	if _crystal_left > 0.0 and not wireframe:
-		draw_crystal(self, Vector2.ZERO, body * 1.35, _crystal_color, _crystal_left / _crystal_total)
+		draw_crystal(self, center, body * 1.35, _crystal_color, _crystal_left / _crystal_total)
 
 
 # ----------------------------------------------------------------------------
@@ -576,11 +662,12 @@ static func droplet_count(p_state: int, trail_dir: Vector2, detail: int, wanted:
 
 
 ## The vertex colour of the BODY tile for a particle colour: lightened (the
-## tile's ramp darkens it again towards the bottom); Dense a little darker.
-static func body_tint(color: Color, p_state: int) -> Color:
+## tile's ramp darkens it again towards the bottom); Dense a little darker,
+## by `p_mark` 0..1 of the whole (the look value `mark`).
+static func body_tint(color: Color, p_state: int, p_mark: float = 1.0) -> Color:
 	var tint: Color = color.lightened(BODY_LIGHTEN)
 	if p_state == GameTypes.ParticleState.DENSE:
-		tint = tint.darkened(DENSE_DARKEN)
+		tint = tint.darkened(DENSE_DARKEN * clampf(p_mark, 0.0, 1.0))
 	return tint
 
 
@@ -594,13 +681,21 @@ static func body_tint(color: Color, p_state: int) -> Color:
 ##   p_density  > 0: a halo whose strength follows the density; 0 (icons):
 ##              only Dense glows, as at density 5 (halo_alpha())
 ##   droplets   false: no droplets (droplet_count()'s `wanted`)
+##   p_mark     0..1 how much of the state's mark shows (the look value
+##              `mark`): the Dense rim and darkening, the facets and the
+##              droplets by alpha, the Fragmented quarters by how far they
+##              sit apart (at 0 they join into the whole bead)
+##   glass      the body leans to this colour by its alpha (the look value
+##              `immerse`: the operator colour); the halo keeps its own
 static func bead_quads(
 		out: Quads, center: Vector2, radius_px: float, p_type: int, p_state: int, alpha: float,
-		trail_dir: Vector2, detail: int, look: StringName, p_density: int = 0, droplets: bool = true) -> void:
+		trail_dir: Vector2, detail: int, look: StringName, p_density: int = 0, droplets: bool = true,
+		p_mark: float = 1.0, glass: Color = Color(0.0, 0.0, 0.0, 0.0)) -> void:
 	if radius_px < 2.0 or not LookLevel.bead_shown(look):
 		return
 	var shape: StringName = GameTypes.particle_shape(p_type)
 	var color: Color = ThemePalette.particle_color(p_type)
+	var shows: float = clampf(p_mark, 0.0, 1.0)
 
 	# Light: one halo.
 	var halo: float = halo_alpha(p_density, p_state, not LookLevel.halos_shown(look), false)
@@ -608,7 +703,9 @@ static func bead_quads(
 		var reach: float = 1.5 if p_state == GameTypes.ParticleState.DENSE else 1.4
 		out.add_square(LAYER_LIGHT, center, radius_px * reach, BeadTextures.halo_uv(), Color(color.r, color.g, color.b, halo * alpha))
 
-	var body: Color = body_tint(color, p_state)
+	if glass.a > 0.0:
+		color = color.lerp(Color(glass.r, glass.g, glass.b, color.a), clampf(glass.a, 0.0, 1.0))
+	var body: Color = body_tint(color, p_state, shows)
 	body.a = alpha
 	var white: Color = Color(1.0, 1.0, 1.0, alpha)
 	var body_uv: Rect2 = BeadTextures.tile(shape, BeadTextures.Part.BODY, radius_px)
@@ -621,35 +718,37 @@ static func bead_quads(
 		return
 
 	var count: int = droplet_count(p_state, trail_dir, detail, droplets)
-	if count > 0:
+	if count > 0 and shows > 0.0:
 		var back: Vector2 = -trail_dir.normalized()
 		for i: int in range(count - 1, -1, -1):
 			var drop: float = radius_px * DROPLET_SHAPES[i].y
 			out.add_square(LAYER_BEAD, center + back * radius_px * DROPLET_SHAPES[i].x,
 				drop * BeadTextures.half_side(BeadTextures.Part.BODY),
-				BeadTextures.tile(shape, BeadTextures.Part.BODY, drop), Color(body.r, body.g, body.b, DROPLET_ALPHAS[i] * alpha))
+				BeadTextures.tile(shape, BeadTextures.Part.BODY, drop), Color(body.r, body.g, body.b, DROPLET_ALPHAS[i] * alpha * shows))
 
 	var sheen_uv: Rect2 = BeadTextures.tile(shape, BeadTextures.Part.SHEEN, radius_px)
 	match p_state:
 		GameTypes.ParticleState.FRAGMENTED:
-			_add_quarters(out, center, radius_px, half, body_uv, body)
-			_add_quarters(out, center, radius_px, half, sheen_uv, white)
+			_add_quarters(out, center, radius_px, half, body_uv, body, shows)
+			_add_quarters(out, center, radius_px, half, sheen_uv, white, shows)
 			return
 		GameTypes.ParticleState.DENSE:
 			var rim: Color = color.lightened(RIM_LIGHTEN)
-			rim.a = alpha
+			rim.a = alpha * shows
 			out.add_square(LAYER_BEAD, center, half * BeadTextures.RIM_SCALE,
 				BeadTextures.tile(shape, BeadTextures.Part.RIM, radius_px * BeadTextures.RIM_SCALE), rim)
 	out.add_square(LAYER_BEAD, center, half, body_uv, body)
 	out.add_square(LAYER_BEAD, center, half, sheen_uv, white)
 	if p_state == GameTypes.ParticleState.REFINED:
 		out.add_square(LAYER_BEAD, center, radius_px * BeadTextures.half_side(BeadTextures.Part.FACETS),
-			BeadTextures.tile(shape, BeadTextures.Part.FACETS, radius_px), Color(FACETS_TINT, alpha))
+			BeadTextures.tile(shape, BeadTextures.Part.FACETS, radius_px), Color(FACETS_TINT, alpha * shows))
 
 
 # One tile as four quarter quads (cut at its centre lines), each shrunk to
-# QUARTER_SCALE about its own middle and pushed QUARTER_PUSH radii outwards.
-static func _add_quarters(out: Quads, center: Vector2, radius_px: float, half: float, uv: Rect2, color: Color) -> void:
+# QUARTER_SCALE about its own middle and pushed QUARTER_PUSH radii outwards,
+# both by `apart` 0..1 of the whole (at 0 the four make the whole tile).
+static func _add_quarters(out: Quads, center: Vector2, radius_px: float, half: float, uv: Rect2, color: Color, apart: float = 1.0) -> void:
+	var shrink: float = lerpf(1.0, QUARTER_SCALE, apart)
 	var uv_half: Vector2 = uv.size * 0.5
 	for index: int in 4:
 		var sign_x: float = -1.0 if index % 2 == 0 else 1.0
@@ -657,8 +756,8 @@ static func _add_quarters(out: Quads, center: Vector2, radius_px: float, half: f
 		var side: Vector2 = Vector2(sign_x, sign_y)
 		var corner: Vector2 = Vector2(minf(sign_x, 0.0), minf(sign_y, 0.0)) * half  # the quarter's top left
 		var middle: Vector2 = side * radius_px * 0.5
-		var top_left: Vector2 = middle + (corner - middle) * QUARTER_SCALE + side.normalized() * radius_px * QUARTER_PUSH
-		var extent: float = half * QUARTER_SCALE
+		var top_left: Vector2 = middle + (corner - middle) * shrink + side.normalized() * radius_px * QUARTER_PUSH * apart
+		var extent: float = half * shrink
 		var quarter_uv: Rect2 = Rect2(
 			uv.position + Vector2(0.0 if sign_x < 0.0 else uv_half.x, 0.0 if sign_y < 0.0 else uv_half.y), uv_half)
 		var a: Vector2 = center + top_left

@@ -21,7 +21,14 @@ extends "res://tests/test_base.gd"
 ## board's stage (EntropyBackdrop, look port T3: the pills it keeps, bottom
 ## row first and at most 8, the violet glow off, the grain that steps 14
 ## times a second at Full and stands still under reduced motion, the eased
-## high-contrast ground) and its film layer (FilmLayer: eased out over 0.8 s).
+## high-contrast ground) and its film layer (FilmLayer: eased out over 0.8 s),
+## and what operators show on the bead (spec 15.33, particles plan T8a): the
+## particle's look values (neutral by default, drawing only; the bead in the
+## glass never wider than the pill; the state's mark eases in) and their
+## driver ReplayLooks, stepped by hand over hand-written logs (neutral
+## before In, after Out and after finish(); a chained window ends on the
+## next landing; a merge counts through real partial sums; a split fans out
+## and is back on the line; the spawner's signs).
 
 const Particle := preload("res://src/particles/particle.gd")
 const ParticleSpawner := preload("res://src/particles/particle_spawner.gd")
@@ -40,6 +47,8 @@ const FilmLayer := preload("res://src/ui/look/film_layer.gd")
 const LookLevel := preload("res://src/ui/look/look_level.gd")
 const BeadTextures := preload("res://src/ui/look/bead_textures.gd")
 const AccessibilitySettings := preload("res://src/ui/accessibility_settings.gd")
+const OperatorEffectPlan := preload("res://src/systems/operator_effect_plan.gd")
+const ReplayLooks := preload("res://src/particles/replay_looks.gd")
 
 const SETTINGS_PATH: String = "user://test_board_visuals_settings.cfg"
 
@@ -1661,3 +1670,301 @@ func test_pill_box_follows_the_facing() -> void:
 		for point: Vector2 in points:
 			bounds = bounds.expand(point)
 		assert_true(bounds.grow(0.01).encloses(box) and box.grow(0.01).encloses(bounds), "%s: the box of the drawn capsule" % dir)
+
+
+# ----------------------------------------------------------------------------
+# What operators show on the bead (spec 15.33, plan T8a)
+# ----------------------------------------------------------------------------
+
+func _log_spawn(id: int, type: int, density: int, pos: Vector2i, state: int = DRIFTING) -> Dictionary:
+	return {"t": &"spawn", "id": id, "type": type, "density": density, "state": state, "pos": pos, "dir": RIGHT, "source_index": 0}
+
+
+func _log_move(id: int, from: Vector2i, to: Vector2i) -> Dictionary:
+	return {"t": &"move", "id": id, "from": from, "to": to, "path": [to]}
+
+
+func _log_snap(id: int, type: int, density: int, state: int, pos: Vector2i) -> Dictionary:
+	return {"id": id, "type": type, "density": density, "state": state, "pos": pos, "dir": RIGHT, "chain": PackedInt32Array(), "speed": 1, "source_index": 0}
+
+
+func _log_operate(pos: Vector2i, op: int, kind: StringName, inputs: Array[int], removed: Array[int], outputs: Array[Dictionary], actions: Array[Dictionary]) -> Dictionary:
+	return {"t": &"operate", "pos": pos, "op": op, "dir": RIGHT, "kind": kind, "inputs": inputs, "removed": removed, "outputs": outputs, "actions": actions}
+
+
+func _log_result(steps: Array) -> TurnResult:
+	var turn: TurnResult = TurnResult.new()
+	turn.steps = steps
+	turn.step_count = steps.size() - 1
+	return turn
+
+
+## A Resonance 4 refined by a Tide at (1,0) on step 1, which then runs free
+## and leaves the grid on step 4.
+func _free_turn() -> TurnResult:
+	return _log_result([
+		[_log_spawn(1, 2, 4, Vector2i(0, 0))],
+		[_log_move(1, Vector2i(0, 0), Vector2i(1, 0)), _log_operate(Vector2i(1, 0), GameTypes.OpType.SUBTRACTOR, &"refine", [1], [], [_log_snap(1, 2, 4, REFINED, Vector2i(1, 0))], [{"kind": &"refine", "inputs": [1], "outputs": [1]}])],
+		[_log_move(1, Vector2i(1, 0), Vector2i(2, 0))],
+		[_log_move(1, Vector2i(2, 0), Vector2i(3, 0))],
+		[_log_move(1, Vector2i(3, 0), Vector2i(4, 0)), {"t": &"lost", "id": 1, "pos": Vector2i(4, 0), "reason": &"exit"}],
+	])
+
+
+## Kin at (1,0): Amplitude 3 + 4 merge to 7 (Dense), which goes straight
+## into a Tide at (2,0) (collapse to 4, Refined) and is collected at (3,0).
+func _chained_turn() -> TurnResult:
+	return _log_result([
+		[_log_spawn(1, 0, 3, Vector2i(0, 0)), _log_spawn(2, 0, 4, Vector2i(0, 0))],
+		[
+			_log_move(1, Vector2i(0, 0), Vector2i(1, 0)), _log_move(2, Vector2i(0, 0), Vector2i(1, 0)),
+			_log_operate(Vector2i(1, 0), GameTypes.OpType.ADDER, &"merge", [1, 2], [1, 2],
+				[_log_snap(5, 0, 7, DENSE, Vector2i(1, 0))], [{"kind": &"merge", "inputs": [1, 2], "outputs": [5], "discarded": 0}]),
+		],
+		[
+			_log_move(5, Vector2i(1, 0), Vector2i(2, 0)),
+			_log_operate(Vector2i(2, 0), GameTypes.OpType.SUBTRACTOR, &"collapse", [5], [],
+				[_log_snap(5, 0, 4, REFINED, Vector2i(2, 0))], [{"kind": &"collapse", "inputs": [5], "outputs": [5]}]),
+		],
+		[
+			_log_move(5, Vector2i(2, 0), Vector2i(3, 0)),
+			{"t": &"collect", "id": 5, "pos": Vector2i(3, 0), "zone_index": 0, "points": 150, "density": 4, "refined": true, "type": 0},
+		],
+	])
+
+
+## A Prism at (1,0) splits a Frequency 6 into three of density 2 (ids 2, 3,
+## 4; the middle one takes the next type), which run on.
+func _split_turn() -> TurnResult:
+	var fragmented: int = GameTypes.ParticleState.FRAGMENTED
+	return _log_result([
+		[_log_spawn(1, 1, 6, Vector2i(0, 0))],
+		[
+			_log_move(1, Vector2i(0, 0), Vector2i(1, 0)),
+			_log_operate(Vector2i(1, 0), GameTypes.OpType.DIVIDER, &"fragment", [1], [1],
+				[_log_snap(2, 1, 2, fragmented, Vector2i(1, 0)), _log_snap(3, 2, 2, fragmented, Vector2i(1, 0)), _log_snap(4, 1, 2, fragmented, Vector2i(1, 0))],
+				[{"kind": &"fragment", "inputs": [1], "outputs": [2, 3, 4]}]),
+		],
+		[_log_move(2, Vector2i(1, 0), Vector2i(2, 0)), _log_move(3, Vector2i(1, 0), Vector2i(2, 0)), _log_move(4, Vector2i(1, 0), Vector2i(2, 0))],
+		[_log_move(2, Vector2i(2, 0), Vector2i(3, 0)), _log_move(3, Vector2i(2, 0), Vector2i(3, 0)), _log_move(4, Vector2i(2, 0), Vector2i(3, 0))],
+	])
+
+
+func test_look_values_are_neutral_by_default_and_only_drawn() -> void:
+	var particle: Particle = Particle.new()
+	particle.density = 7
+	particle.state = DENSE
+	assert_true(particle.look_is_neutral(), "a new particle has neutral looks")
+	assert_eq(particle.digit_label(), "7")
+	particle.set_look(0.8, 3, 0.5, Color.RED, 0.25, Vector2(4.0, 0.0))
+	assert_false(particle.look_is_neutral())
+	assert_eq(particle.digit_label(), "3", "the counting digit is drawn")
+	assert_eq(particle.density, 7, "the real density is untouched")
+	assert_eq(particle.describe(), GameTypes.describe_particle(particle.type, 7, DENSE), "describe() tells the real particle")
+	assert_near(particle.radius(), Particle.radius_for(7, particle.cell_size), "radius() is the real one")
+	particle.wireframe = true
+	assert_eq(particle.digit_label(), "7", "the wireframe writes the real density")
+	particle.wireframe = false
+	particle.show_digit = false
+	assert_eq(particle.digit_label(), "", "a hidden digit stays hidden")
+	particle.clear_look()
+	assert_true(particle.look_is_neutral(), "clear_look() puts them back")
+	particle.free()
+
+
+func test_bead_in_the_glass_fits_the_pill() -> void:
+	var cell: float = 64.0
+	for density: int in range(1, GameTypes.MAX_DENSITY + 1):
+		for count: int in [1, 2, 4, 12]:
+			for look_scale: float in [0.6, 1.0, 1.6]:
+				var drawn: float = Particle.radius_for(density, cell) * ParticleSpawner.stack_scale(count).x * look_scale
+				assert_near(Particle.glass_scale(drawn, cell, 0.0), 1.0, "outside the glass the bead keeps its size")
+				var inside: float = drawn * Particle.glass_scale(drawn, cell, 1.0)
+				assert_true(inside * 2.0 <= OperatorView.PILL_WIDTH * cell, "density %d x%d x%.1f: %.1f px across in a pill %.1f px wide" % [density, count, look_scale, inside * 2.0, OperatorView.PILL_WIDTH * cell])
+				assert_true(inside <= drawn * Particle.GLASS_FIT_MAX + 0.001, "it always shrinks a little")
+				var half: float = Particle.glass_scale(drawn, cell, 0.5)
+				assert_true(half < 1.0 and half > Particle.glass_scale(drawn, cell, 1.0), "half way in is in between")
+	assert_true(Particle.GLASS_FIT_CELL * 2.0 < OperatorView.PILL_WIDTH, "the glass radius is inside the pill's width")
+
+
+func test_state_mark_eases_in() -> void:
+	var blue: int = GameTypes.ParticleType.BLUE
+	var plain: Particle.Quads = Particle.Quads.new()
+	Particle.bead_quads(plain, Vector2(50.0, 50.0), 20.0, blue, DRIFTING, 1.0, Vector2.RIGHT, Particle.DETAIL_FULL, LookLevel.FULL)
+	# Dense (a halo quad first, then RIM, BODY, SHEEN): the rim is clear and
+	# the body is the Drifting one at mark 0.
+	var dense: Particle.Quads = Particle.Quads.new()
+	Particle.bead_quads(dense, Vector2(50.0, 50.0), 20.0, blue, DENSE, 1.0, Vector2.RIGHT, Particle.DETAIL_FULL, LookLevel.FULL, 0, true, 0.0)
+	assert_eq(dense.layers[0], Particle.LAYER_LIGHT, "the halo is the first quad")
+	assert_eq(dense.count_in(Particle.LAYER_BEAD), 3, "the quads stay: RIM, BODY, SHEEN")
+	assert_near(dense.colors[4].a, 0.0, "no rim at mark 0")
+	assert_true(dense.colors[8].is_equal_approx(plain.colors[0]), "the body is not darker yet")
+	var half: Particle.Quads = Particle.Quads.new()
+	Particle.bead_quads(half, Vector2(50.0, 50.0), 20.0, blue, DENSE, 1.0, Vector2.RIGHT, Particle.DETAIL_FULL, LookLevel.FULL, 0, true, 0.5)
+	assert_near(half.colors[4].a, 0.5, "half a rim at mark 0.5")
+	var whole: Particle.Quads = Particle.Quads.new()
+	Particle.bead_quads(whole, Vector2(50.0, 50.0), 20.0, blue, DENSE, 1.0, Vector2.RIGHT, Particle.DETAIL_FULL, LookLevel.FULL)
+	assert_near(whole.colors[4].a, 1.0, "the whole rim by default")
+	assert_true(whole.colors[8].is_equal_approx(Particle.body_tint(ThemePalette.particle_color(blue), DENSE)), "and the darker body")
+	# Refined: the facets by alpha.
+	var refined: Particle.Quads = Particle.Quads.new()
+	Particle.bead_quads(refined, Vector2(50.0, 50.0), 20.0, blue, REFINED, 1.0, Vector2.RIGHT, Particle.DETAIL_FULL, LookLevel.FULL, 0, true, 0.25)
+	assert_near(refined.colors[8].a, 0.25, "the facets at a quarter")
+	# Excited: the droplets by alpha, none at 0.
+	assert_eq(_bead_counts(20.0, GameTypes.ParticleState.EXCITED, LookLevel.FULL)[1], 4)
+	var excited: Particle.Quads = Particle.Quads.new()
+	Particle.bead_quads(excited, Vector2(50.0, 50.0), 20.0, blue, GameTypes.ParticleState.EXCITED, 1.0, Vector2.RIGHT, Particle.DETAIL_FULL, LookLevel.FULL, 0, true, 0.0)
+	assert_eq(excited.count_in(Particle.LAYER_BEAD), 2, "no droplets at mark 0")
+	# Fragmented: at mark 0 the four quarters make the whole tile.
+	var joined: Particle.Quads = Particle.Quads.new()
+	Particle.bead_quads(joined, Vector2(50.0, 50.0), 20.0, blue, GameTypes.ParticleState.FRAGMENTED, 1.0, Vector2.RIGHT, Particle.DETAIL_FULL, LookLevel.FULL, 0, true, 0.0)
+	assert_eq(joined.count_in(Particle.LAYER_BEAD), 8)
+	assert_true(joined.points[0].is_equal_approx(plain.points[0]), "the first quarter starts at the tile's corner")
+	assert_true(joined.points[2].is_equal_approx(Vector2(50.0, 50.0)), "and ends at its centre")
+	assert_true(joined.points[14].is_equal_approx(plain.points[2]), "the last quarter ends at the tile's far corner")
+	# In the glass: the body leans to the operator colour, the halo does not.
+	var glass: Particle.Quads = Particle.Quads.new()
+	Particle.bead_quads(glass, Vector2(50.0, 50.0), 20.0, blue, DRIFTING, 0.55, Vector2.RIGHT, Particle.DETAIL_FULL, LookLevel.FULL, 9, true, 1.0, Color(1.0, 0.0, 0.0, 0.5))
+	var halo: Particle.Quads = Particle.Quads.new()
+	Particle.bead_quads(halo, Vector2(50.0, 50.0), 20.0, blue, DRIFTING, 0.55, Vector2.RIGHT, Particle.DETAIL_FULL, LookLevel.FULL, 9)
+	assert_true(glass.colors[0].is_equal_approx(halo.colors[0]), "the halo keeps the particle's colour")
+	assert_true(glass.colors[4].r > halo.colors[4].r, "the body leans to the glass colour")
+	assert_near(glass.colors[4].a, 0.55, "at the alpha asked for")
+
+
+## A spawner outside the tree with the particles of a log's first step.
+func _looks_layer(turn: TurnResult) -> ParticleSpawner:
+	var layer: ParticleSpawner = ParticleSpawner.new()
+	var first: Array = turn.steps[0]
+	for event: Dictionary in first:
+		layer.spawn(event)
+	return layer
+
+
+func test_replay_looks_are_neutral_outside_the_window() -> void:
+	var turn: TurnResult = _free_turn()
+	var layer: ParticleSpawner = _looks_layer(turn)
+	var particle: Particle = layer.get_particle(1)
+	var looks: ReplayLooks = ReplayLooks.new()
+	looks.begin(OperatorEffectPlan.build(turn), layer, GameBoard.MOVE_FRACTION)
+	looks.start_step(0)
+	looks.frame(0, 0.9, true)
+	assert_true(particle.look_is_neutral(), "nothing on the step before")
+	looks.start_step(1)
+	looks.frame(1, GameBoard.MOVE_FRACTION - OperatorEffectPlan.IN_STEPS - 0.02, false)
+	assert_true(particle.look_is_neutral() and layer.signs().is_empty(), "nothing before In")
+	looks.frame(1, GameBoard.MOVE_FRACTION - OperatorEffectPlan.IN_STEPS * 0.5, false)
+	assert_true(particle.immerse > 0.0 and particle.immerse < 1.0, "going into the glass (%.2f)" % particle.immerse)
+	assert_near(particle.mark, 1.0, "nothing else changes on the way in")
+	assert_eq(particle.shown_density, -1)
+	assert_true(layer.signs().is_empty(), "no sign while the bead's centre is not on the operator's cell yet")
+	particle.position = layer.cell_center(Vector2i(1, 0)) - Vector2(layer.cell_size * 0.2, 0.0)
+	looks.frame(1, GameBoard.MOVE_FRACTION - OperatorEffectPlan.IN_STEPS * 0.5, false)
+	assert_eq(layer.signs().size(), 1, "the sign is drawn over the bead")
+	var sign: Dictionary = layer.signs()[0]
+	assert_eq(sign["cell"], Vector2i(1, 0))
+	assert_eq(sign["op"], GameTypes.OpType.SUBTRACTOR)
+	assert_eq(sign["dir"], RIGHT)
+	assert_near(sign["alpha"], particle.immerse, "at the bead's immerse")
+	assert_true(particle.immerse_color.is_equal_approx(ThemePalette.operator_color(GameTypes.OpType.SUBTRACTOR)), "tinted by the operator colour")
+	# The landing: the board applies the output, then the looks.
+	particle.apply_snapshot(turn.steps[1][1]["outputs"][0])
+	particle.position = layer.cell_center(Vector2i(1, 0))
+	looks.land_step(1)
+	looks.frame(1, GameBoard.MOVE_FRACTION, true)
+	assert_near(particle.immerse, 1.0, "in the glass at the landing")
+	assert_near(particle.mark, 0.0, "the facets have not grown yet")
+	assert_eq(particle.shown_density, -1, "a refine does not count")
+	assert_eq(layer.signs().size(), 1)
+	looks.start_step(2)
+	particle.position = layer.cell_center(Vector2i(2, 0))
+	looks.frame(2, 0.2, false)
+	assert_true(particle.mark > 0.0 and particle.mark < 1.0 and particle.immerse > 0.0 and particle.immerse < 1.0, "half way out")
+	assert_true(layer.signs().is_empty(), "a bead that has slid on covers no sign")
+	var last: float = GameBoard.MOVE_FRACTION + OperatorEffectPlan.OUT_STEPS
+	looks.frame(2, last - 1.0 - 0.01, true)
+	assert_false(particle.look_is_neutral(), "still changing just before Out ends")
+	looks.frame(2, last - 1.0 + 0.01, true)
+	assert_true(particle.look_is_neutral() and layer.signs().is_empty(), "neutral after Out")
+	# finish() from the middle of a window.
+	looks.frame(1, GameBoard.MOVE_FRACTION, true)
+	assert_false(particle.look_is_neutral())
+	looks.finish()
+	assert_true(particle.look_is_neutral() and layer.signs().is_empty(), "neutral after finish()")
+	looks.frame(1, GameBoard.MOVE_FRACTION, true)
+	assert_true(particle.look_is_neutral(), "and nothing after it")
+	layer.free()
+
+
+func test_chained_look_window_ends_on_the_next_landing() -> void:
+	var turn: TurnResult = _chained_turn()
+	var plan: OperatorEffectPlan = OperatorEffectPlan.build(turn)
+	var looks: ReplayLooks = ReplayLooks.new()
+	looks.begin(plan, null, GameBoard.MOVE_FRACTION)
+	var land: float = GameBoard.MOVE_FRACTION
+	# The merge counts through real partial sums and grows from its largest input.
+	var at_landing: Dictionary = looks.values(1, land, true)
+	assert_true(at_landing.has(5) and not at_landing.has(1), "the output, not the removed inputs")
+	assert_eq(at_landing[5]["density"], 3, "the count starts on the first input")
+	assert_near(at_landing[5]["scale"], Particle.radius_for(4, 1.0) / Particle.radius_for(7, 1.0), "the size of the largest input")
+	assert_near(at_landing[5]["immerse"], 1.0)
+	assert_near(at_landing[5]["mark"], 0.0)
+	for fraction: float in [land, 0.8, 0.99]:
+		var shown: int = looks.values(1, fraction, true)[5]["density"]
+		assert_true(shown == -1 or (shown >= 3 and shown <= 7), "never above the real 7 (%d)" % shown)
+	assert_eq(looks.values(2, land + OperatorEffectPlan.COUNT_STEPS - 1.0, false)[5]["density"], -1, "the real digit from COUNT_STEPS on")
+	# Just before the next landing both operators hold it: still not whole
+	# from the Kin, going into the Tide.
+	var before: Dictionary = looks.values(2, land - 0.001, false)[5]
+	assert_true(before["mark"] < 1.0 and before["mark"] > 0.9, "the Kin's change is almost done (%.3f)" % before["mark"])
+	assert_near(before["immerse"], 1.0, "in the Tide's glass", 0.01)
+	assert_eq(before["op"], GameTypes.OpType.SUBTRACTOR, "under the Tide's sign")
+	assert_eq(before["cell"], Vector2i(2, 0))
+	# On the landing the Kin's window is over: only the Tide's values.
+	var after: Dictionary = looks.values(2, land, true)[5]
+	assert_near(after["mark"], 0.0, "the Tide's mark starts")
+	assert_eq(after["density"], 7, "the collapse counts down from 7")
+	assert_near(after["scale"], Particle.radius_for(7, 1.0) / Particle.radius_for(4, 1.0), "from the old size")
+	assert_eq(looks.values(3, land - OperatorEffectPlan.IN_STEPS, false).get(5, {}).get("density", -1), -1)
+	assert_true(looks.values(3, land, true).is_empty(), "the Tide's window ends on the collect")
+	assert_true(looks.values(0, 0.5, true).is_empty(), "nothing before the first operator")
+	# In: the inputs go into the glass, nothing else.
+	var going_in: Dictionary = looks.values(1, land - OperatorEffectPlan.IN_STEPS * 0.5, false)
+	assert_true(going_in.has(1) and going_in.has(2) and not going_in.has(5))
+	assert_near(going_in[1]["scale"], 1.0)
+	assert_near(going_in[1]["mark"], 1.0)
+	assert_true(going_in[1]["immerse"] > 0.0 and going_in[1]["immerse"] < 1.0)
+
+
+func test_split_fans_out_and_is_back_on_the_line() -> void:
+	var turn: TurnResult = _split_turn()
+	var layer: ParticleSpawner = _looks_layer(turn)
+	var looks: ReplayLooks = ReplayLooks.new()
+	looks.begin(OperatorEffectPlan.build(turn), layer, GameBoard.MOVE_FRACTION)
+	var land: float = GameBoard.MOVE_FRACTION
+	# The landing, as the board does it: input removed, outputs spawned and lined up.
+	layer.remove(1)
+	var group: Array[Particle] = []
+	for snapshot: Dictionary in turn.steps[1][1]["outputs"]:
+		group.append(layer.spawn(snapshot))
+	layer.line_up(group)
+	for particle: Particle in group:
+		particle.position = layer.cell_center(particle.cell) + particle.stack_offset
+	looks.land_step(1)
+	looks.frame(1, land, true)
+	for particle: Particle in group:
+		var drawn: Vector2 = particle.position + particle.nudge
+		assert_true(drawn.is_equal_approx(layer.cell_center(Vector2i(1, 0))), "particle %d starts on the pill's centre (%s)" % [particle.particle_id, particle.nudge])
+		assert_eq(particle.shown_density, -1, "each in its real density from the first frame")
+	# Half way: fanned out sideways, the outer two to opposite sides.
+	looks.frame(1, land + OperatorEffectPlan.PLACE_STEPS * 0.5, true)
+	assert_true(group[0].nudge.y * group[2].nudge.y < 0.0, "the outer two fan to opposite sides (%s, %s)" % [group[0].nudge, group[2].nudge])
+	assert_near(group[1].nudge.y, 0.0, "the middle one stays on the line")
+	for particle: Particle in group:
+		assert_true(absf(particle.nudge.y) <= ReplayLooks.FAN_SPREAD * layer.cell_size + 0.01, "inside the fan")
+	# From PLACE_STEPS on every output sits on the line, in its slot.
+	looks.frame(2, land + OperatorEffectPlan.PLACE_STEPS - 1.0, false)
+	for particle: Particle in group:
+		assert_true(particle.nudge.is_zero_approx(), "particle %d is back on the line (%s)" % [particle.particle_id, particle.nudge])
+		assert_false(particle.look_is_neutral(), "its mark still eases")
+	layer.free()
