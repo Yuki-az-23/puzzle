@@ -97,7 +97,7 @@ func test_automatic_switch_is_not_the_players_full() -> void:
 	assert_true(settings.graphics_chosen_full_this_launch, "the player's Full is")
 
 
-## A guard on the board screen (the only screen it counts on).
+## A guard on the board screen (one of the two screens it counts on).
 func _guard() -> GraphicsGuard:
 	var guard: GraphicsGuard = GraphicsGuard.new()
 	guard.screen = GraphicsGuard.BOARD_SCREEN
@@ -187,14 +187,18 @@ func test_guard_counts_only_at_an_effective_full() -> void:
 	assert_eq(settings.graphics, LookLevel.LIGHT)
 
 
-## Review of T2: the switch must be written on a status line, and only the
-## board has one; slow frames on a menu screen never switch.
-func test_guard_counts_only_on_the_board() -> void:
+## Review of T2, widened by the entry menu plan (T4c, section 2.6): the
+## guard counts on the two screens that draw the Full look, the board and
+## the title (its stage, film, pills and auras); slow frames on any other
+## screen never switch.
+func test_guard_counts_on_the_board_and_the_title_only() -> void:
+	assert_eq(GraphicsGuard.WATCHED_SCREENS, [GraphicsGuard.BOARD_SCREEN, GraphicsGuard.TITLE_SCREEN],
+			"the board and the title are the watched screens")
 	var settings: SettingsScript = _settings()
 	var guard: GraphicsGuard = _guard()
 	guard.settings_override = settings
 	guard.budget.settle(0.0)
-	for menu: StringName in [&"splash", &"title", &"level_select", &"settings", &"level_complete"]:
+	for menu: StringName in [&"splash", &"level_select", &"settings", &"level_complete", &""]:
 		guard.call(&"_on_screen_changed", menu)
 		guard.budget.settle(0.0)
 		assert_eq(_feed(guard, 0.0, 12.0, 0.045), 0, "%s: no switch" % menu)
@@ -202,3 +206,23 @@ func test_guard_counts_only_on_the_board() -> void:
 	guard.call(&"_on_screen_changed", GraphicsGuard.BOARD_SCREEN)
 	guard.budget.settle(0.0)
 	assert_eq(_feed(guard, 0.0, 12.0, 0.045), 1, "the board: it switches")
+
+
+## T4c: on the title the guard switches too, stores Light, announces the
+## same text (the title has no status line; the stage goes dark through the
+## setting change) and emits switched_to_light once.
+func test_guard_switches_on_the_title() -> void:
+	var settings: SettingsScript = _settings()
+	var guard: GraphicsGuard = _guard()
+	guard.settings_override = settings
+	var heard: Array[String] = []
+	guard.switched_to_light.connect(func(text: String) -> void: heard.append(text))
+	guard.call(&"_on_screen_changed", GraphicsGuard.TITLE_SCREEN)
+	guard.budget.settle(0.0)
+	assert_eq(_feed(guard, 0.0, 4.0, 0.016), 0, "fast frames on the title: no switch")
+	assert_eq(_feed(guard, 4.0, 12.0, 0.045), 1, "slow frames on the title: one switch")
+	assert_eq(settings.graphics, LookLevel.LIGHT, "the guard stored Light")
+	assert_eq(heard.size(), 1, "switched_to_light once")
+	assert_true(heard[0].begins_with("Graphics set to Light"), "the one switch text")
+	guard.call(&"_on_screen_changed", GraphicsGuard.BOARD_SCREEN)
+	assert_eq(_feed(guard, 16.0, 12.0, 0.045), 0, "never a second time, not on the board either")

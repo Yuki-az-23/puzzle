@@ -26,6 +26,8 @@ extends SceneTree
 ##   - with a play data card open the stage holds: the cycle that plays
 ##     ends and no new one starts; after the answer it plays again;
 ##   - Light graphics: the QUIET arrangement, the stage hidden;
+##   - GraphicsGuard on the title: slow frames switch to Light once, the
+##     switch is announced, the title shows QUIET and keeps the focus;
 ##   - a live change to reduced motion: the particle layer fades (never a
 ##     jump), the pills' lights fall on their own, the still picture fades
 ##     in, then nothing moves and the view stops processing; the column and
@@ -213,6 +215,7 @@ func _run() -> void:
 	await _test_living()
 	await _test_hold()
 	await _test_light()
+	await _test_guard()
 	await _test_live_change()
 	await _test_high_contrast()
 	await _test_labels_at(Vector2i(960, 540), "960x540")
@@ -449,6 +452,44 @@ func _test_light() -> void:
 	await _set_setting(&"graphics", &"graphics", &"full")
 	await _frames(2)
 	_check(screen.get(&"fit_arrangement") == &"side" and _view().is_visible_in_tree(), "Full again: the stage is back")
+
+
+## T4c (entry menu plan 2.6): GraphicsGuard counts on the title too. Slow
+## frames there switch Full to Light once; the guard announces it (the title
+## has no status line) and the title shows QUIET, with the focus kept.
+func _test_guard() -> void:
+	_section("GraphicsGuard on the title")
+	var screen: Control = _screen()
+	var guard: Node = _main.get_node_or_null("GraphicsGuard")
+	_check(guard != null, "Main has the GraphicsGuard node")
+	if guard == null or screen == null:
+		return
+	_check(guard.get(&"screen") == &"title", "the guard knows the title is on screen (%s)" % str(guard.get(&"screen")))
+	var focus_before: Control = screen.get_viewport().gui_get_focus_owner()
+	var announced: Array[String] = []
+	var on_announce: Callable = func(text: String) -> void: announced.append(text)
+	_events.connect(&"announce", on_announce)
+	var budget: RefCounted = guard.get(&"budget") as RefCounted
+	budget.call(&"settle", 0.0)
+	var now: float = 0.0
+	var switched: bool = false
+	for i: int in 600:
+		now += 0.045
+		if guard.call(&"step", 0.045, now, true):
+			switched = true
+			break
+	_events.disconnect(&"announce", on_announce)
+	_check(switched, "slow frames on the title: the guard switched (after %.1f s)" % now)
+	_check(_settings.get(&"graphics") == &"light", "the guard stored Light")
+	_check(announced.size() == 1 and announced[0].begins_with("Graphics set to Light"), "it was announced once (%d)" % announced.size())
+	await _frames(3)
+	_check(screen.get(&"fit_arrangement") == &"quiet", "the title now shows QUIET (%s)" % str(screen.get(&"fit_arrangement")))
+	_check(not screen.call(&"stage_running"), "the stage no longer runs")
+	_check(focus_before != null and screen.get_viewport().gui_get_focus_owner() == focus_before, "the focus stayed where it was (%s)" % (str(focus_before.name) if focus_before != null else "none"))
+	_check(not guard.call(&"step", 0.045, now + 0.045, true), "it never switches a second time")
+	await _set_setting(&"graphics", &"graphics", &"full")
+	await _frames(2)
+	_check(screen.get(&"fit_arrangement") == &"side", "Full again for the next passes")
 
 
 func _test_live_change() -> void:

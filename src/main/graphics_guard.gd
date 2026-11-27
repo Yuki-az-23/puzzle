@@ -13,8 +13,11 @@ extends Node
 ## test runs; a test drives step() itself), and while it COUNTS: the
 ## effective look level (LookLevel.of_settings(): high contrast and reduced
 ## motion win over the setting) is Full, so a switch changes what is drawn,
-## and the board is the screen (Main's screen_changed with &"game"), the one
-## screen that draws the look and has a status line to say the switch on.
+## and the screen (Main's screen_changed) is one of WATCHED_SCREENS: the
+## board (&"game") or the title (&"title"), the two screens that draw the
+## Full look (the title's stage, film, pills and auras since the entry menu
+## plan, section 2.6, T4c). Other screens draw no Full shader, so slow
+## frames there would switch nothing.
 ## The effective level is read again only on setting_changed, never per
 ## frame. Anything that makes frames slow for a moment without the device
 ## being slow settles the count: the guard's own start, Main's
@@ -26,7 +29,10 @@ extends Node
 ## When FrameBudget.should_switch() answers true it calls
 ## SettingsManager.set_graphics(&"light", false) once, announces TEXT to
 ## screen readers (GameEvents.announce) and emits switched_to_light(TEXT);
-## the board (the screen on screen) writes it on its status line. It never switches back, and it
+## the board writes it on its status line. The title has no status line: the
+## announcement is all it says, and its stage goes dark through the setting
+## change (TitleScreen fits again; the stage view fades, never cuts), so the
+## title shows QUIET, now and on every later visit. It never switches back, and it
 ## is disarmed for the rest of the launch once it switched or once the
 ## player has chosen Full (SettingsManager.graphics_chosen_full_this_launch).
 
@@ -39,6 +45,10 @@ const I18n := preload("res://src/systems/i18n.gd")
 const GROUP: StringName = &"graphics_guard"
 ## Main's screen id of the board (main.gd SCREEN_GAME).
 const BOARD_SCREEN: StringName = &"game"
+## Main's screen id of the title (main.gd SCREEN_TITLE).
+const TITLE_SCREEN: StringName = &"title"
+## The screens the guard counts on (see the header).
+const WATCHED_SCREENS: Array[StringName] = [BOARD_SCREEN, TITLE_SCREEN]
 const NODE_NAME: String = "GraphicsGuard"
 ## A frame this long is a hidden tab coming back, not a slow device.
 const HITCH_SEC: float = 1.0
@@ -102,7 +112,7 @@ func step(delta: float, now: float, watching: bool) -> bool:
 	if delta > HITCH_SEC:
 		budget.settle(now)
 		return false
-	budget.feed(delta, now, watching and screen == BOARD_SCREEN and _is_full())
+	budget.feed(delta, now, watching and WATCHED_SCREENS.has(screen) and _is_full())
 	if not budget.should_switch():
 		return false
 	_switched = true
