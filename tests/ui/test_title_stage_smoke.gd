@@ -63,6 +63,7 @@ const TurnResult := preload("res://src/systems/turn_result.gd")
 const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
 const OperatorView := preload("res://src/operators/operator_view.gd")
 const Particle := preload("res://src/particles/particle.gd")
+const ThemePalette := preload("res://src/ui/theme_palette.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://test_title_stage_smoke_save.cfg"
@@ -348,9 +349,9 @@ func _test_living() -> void:
 		var pills: Array[OperatorView] = view.pills()
 		for p: int in pills.size():
 			if pills[p].light_level() > 0.0:
-				lit_ever[TitleStage.PILL_COLUMNS[p]] = true
+				lit_ever[view.pill_columns()[p]] = true
 				if view.replay().current_step() < first_act and early_light.size() < 5:
-					early_light.append("column %d at step %d" % [TitleStage.PILL_COLUMNS[p], view.replay().current_step()])
+					early_light.append("column %d at step %d" % [view.pill_columns()[p], view.replay().current_step()])
 	_check(view.played_index() == 0, "the first cycle was played")
 	_check(most > 0 and most <= TitleStage.MAX_BEADS, "at most %d beads at once, both takes together (most %d)" % [TitleStage.MAX_BEADS, most])
 	_check(off_line.is_empty(), "every bead stays on the baseline %s" % str(off_line))
@@ -424,14 +425,21 @@ func _check_static_layout(view: TitleStageView, where: String) -> void:
 		var pill: OperatorView = pills[i]
 		var center: Vector2 = pill.position + pill.size * 0.5
 		if pill.dir != Vector2i.ZERO or pill.op_type != TitleStage.ORDER[i] \
-				or absf(center.y - view.baseline()) > 0.5 or absf(center.x - view.column_x(TitleStage.PILL_COLUMNS[i])) > 0.5 \
+				or absf(center.y - view.baseline()) > 0.5 or absf(center.x - view.column_x(view.pill_columns()[i])) > 0.5 \
 				or not band.grow(0.5).encloses(Rect2(pill.position, pill.size)):
 			wrong.append("%d: %s dir %s at %s" % [i, str(pill.op_type), str(pill.dir), str(center)])
 	_check(wrong.is_empty(), "%s: Tide, Kin, Prism, Echo stand upright on the baseline in the band %s" % [where, str(wrong)])
+	var lane: StringName = view.lane()
+	var last: int = TitleStage.columns_of(lane) - 1
+	var inset: float = TitleStageView.STREAM_END_INSET * view.cell()
 	var ends: PackedVector2Array = view.stream_ends()
 	_check(absf(ends[0].y - view.baseline()) < 0.5 and absf(ends[1].y - view.baseline()) < 0.5
-		and absf(ends[0].x - view.column_x(0)) < 0.5 and absf(ends[1].x - view.column_x(TitleStage.COLUMNS - 1)) < 0.5,
-		"%s: the stream runs on the baseline from column 0 to column 9" % where)
+		and absf(ends[0].x - view.column_x(0) - inset) < 0.5 and absf(ends[1].x - view.column_x(last) + inset) < 0.5,
+		"%s: the stream runs on the baseline between the two Observers' rings" % where)
+	_check_ends(view, where)
+	_check_glass(view, where)
+	_check(view.look_cell() == view.cell() and is_equal_approx(view.spawner().look_scale, 1.0),
+		"%s: pills and beads are drawn at board scale for the row's cell (look %.0f, cell %.0f)" % [where, view.look_cell(), view.cell()])
 	var labels: Array[Dictionary] = view.labels()
 	var bad: Array[String] = []
 	for i: int in labels.size():
@@ -725,10 +733,35 @@ func _check_still(view: TitleStageView, where: String) -> void:
 	_check(beads.size() > 0 and beads.size() <= TitleStage.MAX_BEADS, "%s: the still picture has 1 to %d beads (%d)" % [where, TitleStage.MAX_BEADS, beads.size()])
 	_check(bad.is_empty(), "%s: every still bead is on the baseline in the band %s" % [where, str(bad)])
 	_check(types.size() >= 2, "%s: the still picture shows both takes' types (%d)" % [where, types.size()])
-	var lit: float = 0.0
+	# THE STILL LIGHTS: the pills that acted stand lit, as in the mock; in
+	# high contrast they stay unlit.
+	var levels: Array[float] = []
 	for pill: OperatorView in view.pills():
-		lit = maxf(lit, pill.light_level())
-	_check(lit == 0.0, "%s: the pills are unlit in the still picture" % where)
+		levels.append(pill.light_level())
+	if ThemePalette.high_contrast():
+		_check(levels == [0.0, 0.0, 0.0, 0.0], "%s: the pills are unlit in high contrast %s" % [where, str(levels)])
+	else:
+		var wanted: Array[float] = TitleStageView.still_light_levels(TitleStage.still_cycle(view.lane()), view.lane())
+		_check(levels == wanted and wanted.max() == 1.0,
+			"%s: the pills that acted stand lit in the still picture %s (wanted %s)" % [where, str(levels), str(wanted)])
+	# Board scale: each bead has the board's radius for the row's cell (or
+	# less, in a stack), and beads of different spots never overlap.
+	var cell: float = view.cell()
+	var sized: Array[String] = []
+	var overlaps: Array[String] = []
+	for i: int in beads.size():
+		var bead: Dictionary = beads[i]
+		var full: float = Particle.radius_for(int(bead["density"]), cell)
+		var radius: float = bead["radius"]
+		if radius > full + 0.01 or radius < 0.5 * full:
+			sized.append("density %d radius %.1f (board %.1f)" % [int(bead["density"]), radius, full])
+		for j: int in range(i + 1, beads.size()):
+			var other: Dictionary = beads[j]
+			var apart: float = (bead["at"] as Vector2).distance_to(other["at"])
+			if apart > 0.5 * cell and apart < radius + float(other["radius"]) - 0.01:
+				overlaps.append("%d and %d %.1f apart" % [i, j, apart])
+	_check(sized.is_empty(), "%s: every still bead has the board's size for the row's cell %s" % [where, str(sized)])
+	_check(overlaps.is_empty(), "%s: no two still beads of different spots overlap %s" % [where, str(overlaps)])
 
 
 func _test_high_contrast() -> void:
@@ -825,3 +858,58 @@ func _test_source_scan() -> void:
 		if joined.contains(word):
 			named.append(word)
 	_check(not text.is_empty() and named.is_empty(), "title_stage_view.gd names none of %s %s" % [str(BANNED), str(named)])
+
+
+# THE ENDS: an Emitter beside an Observer at each end of the lane, on the
+# baseline, with the count plate and the Observer's count.
+func _check_ends(view: TitleStageView, where: String) -> void:
+	var lane: StringName = view.lane()
+	var ends: Array[Dictionary] = view.ends()
+	var wanted: Array[int] = [
+		TitleStage.emitter_column(lane, TitleStage.RIGHT), TitleStage.emitter_column(lane, TitleStage.LEFT),
+		TitleStage.observer_column(lane, TitleStage.RIGHT), TitleStage.observer_column(lane, TitleStage.LEFT),
+	]
+	var bad: Array[String] = []
+	for i: int in ends.size():
+		var end: Dictionary = ends[i]
+		var rect: Rect2 = end["rect"]
+		var node: Control = end["node"]
+		var kind: int = GameTypes.CellKind.SOURCE if i < 2 else GameTypes.CellKind.COLLECTOR
+		if int(end["column"]) != wanted[i] or absf(rect.get_center().x - view.column_x(wanted[i])) > 0.5 \
+				or absf(rect.get_center().y - view.baseline()) > 0.5 or not is_equal_approx(rect.size.x, view.cell()) \
+				or int(node.get(&"kind")) != kind or node.focus_mode != Control.FOCUS_NONE or not bool(node.get(&"glass_by_grid")):
+			bad.append("%d: %s" % [i, str(end)])
+		if i < 2 and int(end["count"]) < 1:
+			bad.append("%d: no count plate" % i)
+		if i >= 2 and (int(end["need"]) < 1 or int(end["delivered"]) > int(end["need"])):
+			bad.append("%d: count %d/%d" % [i, int(end["delivered"]), int(end["need"])])
+	_check(ends.size() == 4 and bad.is_empty(), "%s: an Emitter with its count plate beside an Observer with its count at each end %s" % [where, str(bad)])
+	_check(ends[0]["facing"] == GameTypes.DIR_RIGHT and ends[1]["facing"] == GameTypes.DIR_LEFT,
+		"%s: each Emitter faces into the row" % where)
+
+
+# THE GLASS: every cell of the row at full alpha; a faint grid off the row
+# that fades out (none in high contrast); one triangle list.
+func _check_glass(view: TitleStageView, where: String) -> void:
+	var mesh: Dictionary = view.glass()
+	var count: int = TitleStage.columns_of(view.lane())
+	var row: Dictionary[int, float] = {}
+	var off_row: int = 0
+	var faded: bool = true
+	for cell: Dictionary in mesh["cells"]:
+		var alpha: float = cell["alpha"]
+		if int(cell["row"]) == 0:
+			row[int(cell["column"])] = alpha
+		else:
+			off_row += 1
+			faded = faded and alpha < TitleStageView.GRID_ALPHA + 0.001
+	var whole: bool = true
+	for column: int in count:
+		whole = whole and is_equal_approx(row.get(column, 0.0), 1.0)
+	_check(whole, "%s: the row is %d glass cells" % [where, count])
+	_check((mesh["points"] as PackedVector2Array).size() == (mesh["colors"] as PackedColorArray).size()
+		and (mesh["points"] as PackedVector2Array).size() % 3 == 0, "%s: the glass is one triangle list" % where)
+	if ThemePalette.high_contrast():
+		_check(off_row == 0, "%s: high contrast: the row alone" % where)
+	else:
+		_check(off_row > 0 and faded, "%s: a faint grid fades out off the row (%d cells)" % [where, off_row])

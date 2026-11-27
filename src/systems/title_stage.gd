@@ -5,18 +5,21 @@ extends RefCounted
 ## The same seed and visit give the same stage on every machine.
 ##
 ##     const TitleStage := preload("res://src/systems/title_stage.gd")
-##     var stage: TitleStage = TitleStage.new(TitleStage.SEED, visit)  # visit: nth title of this launch
+##     var stage: TitleStage = TitleStage.new(TitleStage.SEED, visit, lane)  # visit: nth title of this launch
 ##     stage.step(delta)            # the only clock
 ##     stage.cycle()                # TitleStage.Cycle: the two takes on screen (or next, in the gap)
 ##     stage.cycle_time()           # seconds into it; negative in the dark before it
 ##     stage.running()              # true while a cycle plays
 ##     stage.hold = true            # no new cycle starts; the one that plays finishes
-##     TitleStage.still_cycle()     # the fixed cycle the still picture shows
+##     TitleStage.still_cycle(lane) # the fixed cycle the still picture shows
+##     TitleStage.lane_for_width(px) # LANE_WIDE or LANE_NARROW for a band
 ##     TitleStage.meeting_pairs(cycle)
 ##
 ## TRUTHFUL BY CONSTRUCTION. Four upright pills stand on one row, in ORDER
-## (Tide, Kin, Prism, Echo from the left) on PILL_COLUMNS of a 10 x 3
-## miniature level (row ROW). Every CYCLE holds TWO takes that play at the
+## (Tide, Kin, Prism, Echo from the left), on the pill columns of a lane
+## (THE LANES at the constants: 11 x 3 narrow, 16 x 3 wide, row ROW) with
+## an Observer on each end column and an Emitter EMITTER_INSET in from each
+## end, as on the board. Every CYCLE holds TWO takes that play at the
 ## same time: one pulse from the left (direction RIGHT, Tide first) and one
 ## from the right (LEFT, Echo first). Each take is its own miniature level
 ## played by the real GameSession (level_dict(), play()), whose four operators
@@ -34,7 +37,7 @@ extends RefCounted
 ## ([count, density]) that obey the deck rules for every particle type.
 ##
 ## THE DECK RULES (rules(); tests/unit/test_title_stage.gd checks every deck
-## entry x four types): all four operators act (an operate event with only
+## entry x four types on both lanes, which keep the same decks): all four operators act (an operate event with only
 ## &"pass" actions does not count), at least one particle is collected, none
 ## is lost, at most MAX_BEADS particles are alive in a step. A cycle adds:
 ## at most MAX_BEADS alive across BOTH takes at any moment (beads_alive()),
@@ -51,8 +54,9 @@ extends RefCounted
 ## particle's track; Cycle.start_of() gives each take's start.
 ##
 ## THE CROSSING. The two takes are timed so that their fronts (the particle
-## furthest along each way) reach CROSS_X (5.5, the middle of column 5,
-## between Kin and Prism) at the same moment, Cycle.cross_time: the two
+## furthest along each way) reach the lane's crossing (CROSS_X 5.5 narrow,
+## WIDE_CROSS_X 8.0 wide: the lane's middle, between Kin and Prism) at the
+## same moment, Cycle.cross_time: the two
 ## pulses pass each other between two pills. The pulse from the left has met
 ## only Tide and Kin there, so it carries only its own type; the pulse from
 ## the right has passed Echo and Prism and may carry two. Their source types
@@ -114,12 +118,26 @@ const Self := preload("res://src/systems/title_stage.gd")
 const SEED: int = 20261126
 const VISIT_STRIDE: int = 7919
 
-## The miniature level: 10 columns, 3 rows, the stream on row 1.
-const COLUMNS: int = 10
+## THE LANES. The narrow lane (the phone mock's and every band narrower
+## than WIDE_MIN_CELL x WIDE_COLUMNS): 11 columns, an Observer on columns 0
+## and 10, an Emitter on 1 and 9, the pills on PILL_COLUMNS. The wide lane
+## (the desktop mock's): 16 columns, Observers on 0 and 15, Emitters on 1
+## and 14, the pills three apart on WIDE_PILL_COLUMNS. 3 rows, the stream on
+## row 1, in both.
+const LANE_NARROW: StringName = &"narrow"
+const LANE_WIDE: StringName = &"wide"
+const COLUMNS: int = 11
+const WIDE_COLUMNS: int = 16
 const ROWS: int = 3
 const ROW: int = 1
 ## Where the pills stand, from the left, and which operator stands there.
 const PILL_COLUMNS: Array[int] = [2, 4, 6, 8]
+const WIDE_PILL_COLUMNS: Array[int] = [3, 6, 9, 12]
+## The Emitter's column counted from its own end (the Observer stands on
+## the end column, behind it).
+const EMITTER_INSET: int = 1
+## The smallest band cell that takes the wide lane (TitleLayout).
+const WIDE_MIN_CELL: int = 44
 const ORDER: Array[int] = [
 	GameTypes.OpType.SUBTRACTOR, GameTypes.OpType.ADDER, GameTypes.OpType.DIVIDER, GameTypes.OpType.MULTIPLIER,
 ]
@@ -155,9 +173,12 @@ const GAP_SECONDS: float = 1.8
 const LEAD_SECONDS: float = 1.0
 ## Particles alive at once, both takes together.
 const MAX_BEADS: int = 12
-## Cells: where the two fronts pass each other (the middle of column 5,
-## between the pills on columns 4 and 6).
+## Cells: where the two fronts pass each other: the narrow lane's middle
+## of column 5 (between the pills on columns 4 and 6), the wide lane's edge
+## between columns 7 and 8 (between the pills on 6 and 9). Both are the
+## middle of their lane.
 const CROSS_X: float = 5.5
+const WIDE_CROSS_X: float = 8.0
 ## Meeting pairs per cycle (the particle layer's cap at Full).
 const MEETINGS_MAX: int = 6
 ## How far into the step after still_step() the still picture is.
@@ -186,9 +207,11 @@ class Take:
 	var density: int = 1
 	## The pills from the left (OpTypes).
 	var order: Array[int] = []
+	## LANE_NARROW or LANE_WIDE.
+	var lane: StringName = &"narrow"
 	## The resolved turn; null when the level could not be built.
 	var result: TurnResult = null
-	var grid_size: Vector2i = Vector2i(10, 3)
+	var grid_size: Vector2i = Vector2i(11, 3)
 	## Why the miniature level could not be played (developer text).
 	var errors: PackedStringArray = PackedStringArray()
 	## Particle id -> keys Array[Vector3] (x: seconds from the take's start,
@@ -316,10 +339,12 @@ class Cycle:
 
 
 static var _plays: Dictionary = {}
-static var _still: Cycle = null
+static var _still: Dictionary[StringName, Cycle] = {}
 
 var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var visit: int = 0
+## The lane this stage plays on (LANE_NARROW or LANE_WIDE).
+var lane: StringName = LANE_NARROW
 ## No new cycle starts while true; the one that plays finishes.
 var hold: bool = false
 var _index: int = 0
@@ -327,8 +352,9 @@ var _cycle: Cycle = null
 var _time: float = -LEAD_SECONDS
 
 
-func _init(p_seed: int = SEED, p_visit: int = 0) -> void:
+func _init(p_seed: int = SEED, p_visit: int = 0, p_lane: StringName = LANE_NARROW) -> void:
 	visit = p_visit
+	lane = p_lane if p_lane == LANE_WIDE else LANE_NARROW
 	rng.seed = p_seed + p_visit * VISIT_STRIDE
 	_cycle = _draw_cycle()
 
@@ -378,33 +404,74 @@ func _draw_cycle() -> Cycle:
 		var start_right: Array = DECK_RIGHT[rng.randi_range(0, DECK_RIGHT.size() - 1)]
 		var start_left: Array = DECK_LEFT[rng.randi_range(0, DECK_LEFT.size() - 1)]
 		var made: Cycle = pair(
-			play(RIGHT, type_right, int(start_right[0]), int(start_right[1])),
-			play(LEFT, type_left, int(start_left[0]), int(start_left[1])))
+			play(RIGHT, type_right, int(start_right[0]), int(start_right[1]), ORDER, lane),
+			play(LEFT, type_left, int(start_left[0]), int(start_left[1]), ORDER, lane))
 		if made.is_ok():
 			return made
-	var still: Cycle = pair(still_cycle().right, still_cycle().left)
+	var still: Cycle = pair(still_cycle(lane).right, still_cycle(lane).left)
 	still.fallback = true
 	return still
 
 
-## The fixed cycle the still picture shows (STILL_RIGHT, STILL_LEFT).
-static func still_cycle() -> Cycle:
-	if _still == null:
-		_still = pair(
-			play(RIGHT, STILL_RIGHT[0], STILL_RIGHT[1], STILL_RIGHT[2]),
-			play(LEFT, STILL_LEFT[0], STILL_LEFT[1], STILL_LEFT[2]))
-	return _still
+## The fixed cycle the still picture shows (STILL_RIGHT, STILL_LEFT) on
+## `p_lane`.
+static func still_cycle(p_lane: StringName = LANE_NARROW) -> Cycle:
+	var key: StringName = lane_of(p_lane)
+	if not _still.has(key):
+		_still[key] = pair(
+			play(RIGHT, STILL_RIGHT[0], STILL_RIGHT[1], STILL_RIGHT[2], ORDER, key),
+			play(LEFT, STILL_LEFT[0], STILL_LEFT[1], STILL_LEFT[2], ORDER, key))
+	return _still[key]
 
 
-## The miniature level of one take: a source at the start end of row ROW,
-## an Observer that accepts every type at the other end, one of each
-## operator in stock (placed by play(), facing `direction`).
-static func level_dict(direction: int, type: int, count: int, density: int) -> Dictionary:
-	var start_x: int = 0 if direction == RIGHT else COLUMNS - 1
-	var end_x: int = COLUMNS - 1 - start_x
+## LANE_WIDE, or LANE_NARROW for anything else.
+static func lane_of(p_lane: StringName) -> StringName:
+	return LANE_WIDE if p_lane == LANE_WIDE else LANE_NARROW
+
+
+## The lane's width in columns.
+static func columns_of(p_lane: StringName) -> int:
+	return WIDE_COLUMNS if p_lane == LANE_WIDE else COLUMNS
+
+
+## The lane's pill columns, from the left (ORDER stands on them).
+static func pill_columns_of(p_lane: StringName) -> Array[int]:
+	return WIDE_PILL_COLUMNS if p_lane == LANE_WIDE else PILL_COLUMNS
+
+
+## Where the lane's two fronts pass (CROSS_X, WIDE_CROSS_X).
+static func cross_x_of(p_lane: StringName) -> float:
+	return WIDE_CROSS_X if p_lane == LANE_WIDE else CROSS_X
+
+
+## The column of the Emitter of the take travelling `direction`.
+static func emitter_column(p_lane: StringName, direction: int) -> int:
+	return EMITTER_INSET if direction == RIGHT else columns_of(p_lane) - 1 - EMITTER_INSET
+
+
+## The column of the Observer that the take travelling `direction` feeds
+## (the far end column).
+static func observer_column(p_lane: StringName, direction: int) -> int:
+	return columns_of(p_lane) - 1 if direction == RIGHT else 0
+
+
+## The lane a band `width` px wide takes: wide when the wide lane's
+## columns fit at WIDE_MIN_CELL px or more.
+static func lane_for_width(width: float) -> StringName:
+	return LANE_WIDE if floori(width / float(WIDE_COLUMNS)) >= WIDE_MIN_CELL else LANE_NARROW
+
+
+## The miniature level of one take: a source EMITTER_INSET from the start
+## end of row ROW, an Observer that accepts every type on the other end
+## column, one of each operator in stock (placed by play(), facing
+## `direction`). The other take's Emitter and Observer are not in it: each
+## take plays on its own level, and the row shows both.
+static func level_dict(direction: int, type: int, count: int, density: int, p_lane: StringName = LANE_NARROW) -> Dictionary:
+	var start_x: int = emitter_column(p_lane, direction)
+	var end_x: int = observer_column(p_lane, direction)
 	return {
 		"id": "title_stage", "number": 1, "name": "Title stage", "world": 1,
-		"grid_size": [COLUMNS, ROWS],
+		"grid_size": [columns_of(p_lane), ROWS],
 		"operators_available": {"adder": 1, "subtractor": 1, "multiplier": 1, "divider": 1},
 		"sources": [{
 			"position": [start_x, ROW], "type": TYPE_KEYS[type],
@@ -417,11 +484,13 @@ static func level_dict(direction: int, type: int, count: int, density: int) -> D
 	}
 
 
-## One take played by the real GameSession, its operators in `order` from
-## the left on PILL_COLUMNS, all facing `direction`. Takes in ORDER are
-## cached (they never change).
-static func play(direction: int, type: int, count: int, density: int, order: Array[int] = ORDER) -> Take:
-	var key: String = "%d:%d:%d:%d" % [direction, type, count, density]
+## One take played by the real GameSession on `p_lane`, its operators in
+## `order` from the left on the lane's pill columns, all facing `direction`.
+## Takes in ORDER are cached (they never change).
+static func play(direction: int, type: int, count: int, density: int, order: Array[int] = ORDER,
+		p_lane: StringName = LANE_NARROW) -> Take:
+	var lane_key: StringName = lane_of(p_lane)
+	var key: String = "%s:%d:%d:%d:%d" % [lane_key, direction, type, count, density]
 	var cached: bool = order == ORDER
 	if cached and _plays.has(key):
 		return _plays[key]
@@ -431,15 +500,17 @@ static func play(direction: int, type: int, count: int, density: int, order: Arr
 	take.count = count
 	take.density = density
 	take.order = order.duplicate()
-	take.grid_size = Vector2i(COLUMNS, ROWS)
-	var level: LevelData = LevelData.from_dict(level_dict(direction, type, count, density))
+	take.lane = lane_key
+	take.grid_size = Vector2i(columns_of(lane_key), ROWS)
+	var pills: Array[int] = pill_columns_of(lane_key)
+	var level: LevelData = LevelData.from_dict(level_dict(direction, type, count, density, lane_key))
 	if not level.is_valid():
 		take.errors.append("invalid level: %s" % str(level.errors))
 	else:
 		var session: GameSession = GameSession.create(level)
 		for i: int in order.size():
-			if not session.place_operator(order[i], Vector2i(PILL_COLUMNS[i], ROW), take.facing()):
-				take.errors.append("placement refused: %s on column %d" % [OP_KEYS[order[i]], PILL_COLUMNS[i]])
+			if not session.place_operator(order[i], Vector2i(pills[i], ROW), take.facing()):
+				take.errors.append("placement refused: %s on column %d" % [OP_KEYS[order[i]], pills[i]])
 		if take.errors.is_empty():
 			take.result = session.resolve_pulse()
 			_trace(take)
@@ -514,7 +585,7 @@ static func rules(take: Take) -> PackedStringArray:
 		if out.is_empty():
 			out.append("not played")
 		return out
-	if take.acted_columns.size() != PILL_COLUMNS.size():
+	if take.acted_columns.size() != pill_columns_of(take.lane).size():
 		out.append("only %d of 4 operators act" % take.acted_columns.size())
 	if take.collected < 1:
 		out.append("nothing is collected")
@@ -539,10 +610,13 @@ static func pair(right: Take, left: Take) -> Cycle:
 			made.problems.append("%s take: %s" % ["right" if take == right else "left", problem])
 	if right.direction != RIGHT or left.direction != LEFT:
 		made.problems.append("a cycle is one take each way")
+	if right.lane != left.lane:
+		made.problems.append("both takes play on one lane")
 	if not made.problems.is_empty():
 		return made
-	var t_right: float = right.front_time(CROSS_X)
-	var t_left: float = left.front_time(CROSS_X)
+	var cross: float = cross_x_of(right.lane)
+	var t_right: float = right.front_time(cross)
+	var t_left: float = left.front_time(cross)
 	if is_inf(t_right) or is_inf(t_left):
 		made.problems.append("a front never reaches the crossing")
 		return made

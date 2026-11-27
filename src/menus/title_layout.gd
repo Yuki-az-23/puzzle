@@ -61,16 +61,18 @@ extends RefCounted
 ##          heading step; FIT_MENU_ROW the menu row. After the last the page
 ##          may scroll upright above font scale 1.0 (spec 15.25).
 ##
-## THE STAGE BAND (1.3), stage_band(). The miniature level of TitleStage is
-## COLUMNS (10) wide; its ten columns are centred in the band (cell_x()),
-## each column's whole cell inside it: the stream runs from the centre of
-## column 0 to the centre of column 9 and fades out over one cell at each
-## end (owner's answer 3: no Emitter, Observer or count plates), but the
-## beads that start or end on columns 0 and 9 stand as a stack round that
-## centre and reach half a cell past it (the fit sweep of plan T6 measured
-## exactly 0.5 cell), and the band touches the window's edge (TOP, and
-## SIDE's far side), so the end cells are kept whole. cell =
-## clamp(floor(band width / 10), STAGE_CELL_MIN, STAGE_CELL_MAX). ONE BASELINE: baseline_y is one whole
+## THE STAGE BAND (1.3), stage_band(). The band takes one of TitleStage's
+## two lanes (TitleStage.lane_for_width(): the wide lane's 16 columns when
+## they get WIDE_MIN_CELL px or more, else the narrow lane's 11; the
+## mock's desktop and phone rows), named in the answer's `lane` and
+## `columns`. Its columns are centred in the band (cell_x()), each
+## column's whole glass cell inside it, an Observer on each end column and
+## an Emitter one in from each end: the stream runs between the two
+## Observers, and the band touches the window's edge (TOP, and SIDE's far
+## side), so the end cells are kept whole. cell = clamp(floor(band width /
+## columns), STAGE_CELL_MIN, STAGE_CELL_MAX). The faint glass grid that
+## fades out above and below the row (TitleStageView) lies outside the
+## band and is no part of what it reserves. ONE BASELINE: baseline_y is one whole
 ## pixel row, and the stream, the pill centres, every bead, ring and effect
 ## use it. The band reaches band_above(cell) (1.3 cells, rounded up: an
 ## aura ends 1.29 cells from its pill) over the baseline and band_below()
@@ -123,9 +125,10 @@ const TOP_SMALL_BAND: int = 2
 const TOP_TITLE_STEP: int = 3
 const TOP_NO_DECOR: int = 4
 
-## The stage band's cell bounds in px, and the narrowest band (the ten
-## columns whole: 10 cells of 36, so a 360 px wide phone keeps its band).
-const STAGE_CELL_MIN: int = 36
+## The stage band's cell bounds in px, and the narrowest band (the narrow
+## lane's eleven columns whole: 11 cells of 32, so a 360 px wide phone keeps
+## its band).
+const STAGE_CELL_MIN: int = 32
 const STAGE_CELL_MAX: int = 84
 const STAGE_SPAN_CELLS: int = TitleStage.COLUMNS
 ## The small TOP band's cell (TOP tier 2): the labels "Prism" and "Echo" at
@@ -137,8 +140,9 @@ const STAGE_MIN_WIDTH: int = STAGE_SPAN_CELLS * STAGE_CELL_MIN
 const STAGE_HALF_CELLS: float = 1.3
 ## The TOP band's height in cells (plus the label line).
 const STAGE_BAND_CELLS: float = 2.0 * STAGE_HALF_CELLS
-## Between the SIDE column and its band.
-const BAND_GAP: int = UiStyle.SPACE_12
+## Between the SIDE column and its band (with COLUMN_WIDTH, the row starts
+## at x 420 of 1280, as the desktop mock's).
+const BAND_GAP: int = UiStyle.SPACE_2
 
 ## The labels drawn under the stage's pills: type step, the gap above them
 ## and the padding of their dark plate.
@@ -147,7 +151,7 @@ const LABEL_GAP: int = UiStyle.SPACE_1
 const LABEL_PLATE_PAD: int = 2
 
 ## The column (SIDE), the menu and the pitch's widest wrap (QUIET, TOP).
-const COLUMN_WIDTH: int = 360
+const COLUMN_WIDTH: int = 340
 const MENU_WIDTH: float = 320.0
 ## Upright the menu may be wider (the phone mock's menu spans its column).
 const MENU_WIDTH_UPRIGHT: float = 360.0
@@ -229,7 +233,8 @@ static func _candidate(arrangement: StringName, tier: int, upright: bool, touch:
 
 
 ## The stage band (see THE STAGE BAND): {fits, rect, baseline_y (int), cell
-## (int), origin_x (the left edge of column 0)}. `column_rect` is the laid
+## (int), origin_x (the left edge of column 0), lane (TitleStage.LANE_*),
+## columns (int)}. `column_rect` is the laid
 ## out column (SIDE; unused upright), `title_baseline_y` the game name's
 ## text baseline in the window (SIDE), `scale` the font scale (the label
 ## line), `small` the TOP band at STAGE_SMALL_CELL (or the width's cell
@@ -244,7 +249,11 @@ static func stage_band(view: Vector2, column_rect: Rect2, title_baseline_y: floa
 		else:
 			start = column_rect.end.x + float(BAND_GAP)
 	var width: float = maxf(0.0, end - start)
-	var cell: int = clampi(floori(width / float(STAGE_SPAN_CELLS)), STAGE_CELL_MIN, STAGE_CELL_MAX)
+	var lane: StringName = TitleStage.lane_for_width(width)
+	if upright and small:
+		lane = TitleStage.LANE_NARROW
+	var columns: int = TitleStage.columns_of(lane)
+	var cell: int = clampi(floori(width / float(columns)), STAGE_CELL_MIN, STAGE_CELL_MAX)
 	if upright and small:
 		cell = mini(cell, STAGE_SMALL_CELL)
 	var above: int = band_above(cell)
@@ -256,8 +265,9 @@ static func stage_band(view: Vector2, column_rect: Rect2, title_baseline_y: floa
 		baseline = clampi(roundi(title_baseline_y), above, maxi(above, lowest))
 		fits = fits and lowest >= above
 	var rect: Rect2 = Rect2(start, float(baseline - above), width, float(above + below))
-	var origin: float = rect.get_center().x - 0.5 * float(TitleStage.COLUMNS * cell)
-	return {&"fits": fits, &"rect": rect, &"baseline_y": baseline, &"cell": cell, &"origin_x": origin}
+	var origin: float = rect.get_center().x - 0.5 * float(columns * cell)
+	return {&"fits": fits, &"rect": rect, &"baseline_y": baseline, &"cell": cell, &"origin_x": origin,
+		&"lane": lane, &"columns": columns}
 
 
 ## The x of column `column`'s centre in a band from stage_band().

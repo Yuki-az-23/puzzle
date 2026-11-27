@@ -96,7 +96,7 @@ const EXPECTED: Dictionary = {
 	"430x740 font 2.0": ["quiet", 3],  # view 430x740
 	"768x1024 font 0.8": ["top", 0],  # view 668x890
 	"768x1024 font 1.0": ["top", 0],  # view 668x890
-	"768x1024 font 1.5": ["top", 1],  # view 668x890
+	"768x1024 font 1.5": ["top", 0],  # view 668x890
 	"768x1024 font 2.0": ["top", 4],  # view 668x890
 }
 
@@ -120,7 +120,6 @@ const VARIANTS: Dictionary = {
 	"360x560 font 1.5 touch": ["quiet", 3],
 	"430x740 font 1.5 touch": ["top", 4],
 	"430x740 font 2.0 touch": ["quiet", 3],
-	"768x1024 font 1.5 touch": ["top", 0],
 	"768x1024 font 2.0 touch": ["top", 2],
 	"1280x720 font 2.0 he": ["side", 2],
 	"1024x600 font 2.0 he": ["quiet", 3],
@@ -146,7 +145,6 @@ const VARIANTS: Dictionary = {
 	"360x560 font 1.5 he touch": ["quiet", 3],
 	"430x740 font 1.5 he touch": ["top", 3],
 	"430x740 font 2.0 he touch": ["quiet", 3],
-	"768x1024 font 1.5 he touch": ["top", 0],
 	"768x1024 font 2.0 he touch": ["top", 2],
 }
 

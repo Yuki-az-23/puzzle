@@ -69,12 +69,14 @@ static func build(cell_px: float, grid_size: Vector2i, walls: Dictionary, high_c
 
 
 ## One cell of `cell_px` at the origin: a Barrier when `is_wall`, else a
-## glass cell (the same triangle list as build()).
-static func cell_template(cell_px: float, is_wall: bool, high_contrast: bool) -> Dictionary:
+## glass cell (the same triangle list as build()). `ground` false leaves
+## out the board.bg ground (the title's glass row stands on the stage).
+static func cell_template(cell_px: float, is_wall: bool, high_contrast: bool, ground: bool = true) -> Dictionary:
 	var points: PackedVector2Array = PackedVector2Array()
 	var colors: PackedColorArray = PackedColorArray()
 	var size: Vector2 = Vector2(cell_px, cell_px)
-	_add_rect(points, colors, Rect2(Vector2.ZERO, size), UiStyle.color(&"board.bg"))
+	if ground:
+		_add_rect(points, colors, Rect2(Vector2.ZERO, size), UiStyle.color(&"board.bg"))
 	var inner: Rect2 = GridCell.glass_rect(size)
 	var shape: PackedVector2Array = GridCell.rounded_points(inner, cell_px * GridCell.GLASS_RADIUS)
 	var outline: PackedVector2Array = shape.duplicate()

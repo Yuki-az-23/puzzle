@@ -193,14 +193,18 @@ func test_side_band_is_beside_the_column_and_inside_the_view() -> void:
 			var rect: Rect2 = band[&"rect"]
 			assert_true(Rect2(Vector2.ZERO, view).encloses(rect), where + ": inside the view")
 			assert_true(rect.position.x >= column.end.x + float(TitleLayout.BAND_GAP) - 0.01, where + ": clear of the column")
-			assert_true(rect.size.x >= float(TitleLayout.STAGE_MIN_WIDTH), where + ": at least 10 cells of 36")
+			assert_true(rect.size.x >= float(TitleLayout.STAGE_MIN_WIDTH), where + ": at least 11 cells of 32")
 			assert_true(rect.end.y <= view.y - TitleLayout.footer_height() + 0.01, where + ": above the footer")
 			var cell: int = band[&"cell"]
 			assert_true(cell >= TitleLayout.STAGE_CELL_MIN and cell <= TitleLayout.STAGE_CELL_MAX, where + ": cell %d in bounds" % cell)
-			assert_eq(cell, clampi(floori(rect.size.x / 10.0), TitleLayout.STAGE_CELL_MIN, TitleLayout.STAGE_CELL_MAX), where + ": cell from the width")
+			var lane: StringName = band[&"lane"]
+			var columns: int = band[&"columns"]
+			assert_eq(lane, TitleStage.lane_for_width(rect.size.x), where + ": the lane from the width")
+			assert_eq(columns, TitleStage.columns_of(lane), where + ": the lane's columns")
+			assert_eq(cell, clampi(floori(rect.size.x / float(columns)), TitleLayout.STAGE_CELL_MIN, TitleLayout.STAGE_CELL_MAX), where + ": cell from the width")
 			_assert_whole_columns(band, where)
-			assert_near(TitleLayout.cell_x(band, TitleStage.COLUMNS - 1) - TitleLayout.cell_x(band, 0), 9.0 * float(cell), where + ": 9 cells end to end")
-			assert_near((TitleLayout.cell_x(band, 0) + TitleLayout.cell_x(band, TitleStage.COLUMNS - 1)) * 0.5, rect.get_center().x, where + ": centred", 0.01)
+			assert_near(TitleLayout.cell_x(band, columns - 1) - TitleLayout.cell_x(band, 0), float((columns - 1) * cell), where + ": the lane end to end")
+			assert_near((TitleLayout.cell_x(band, 0) + TitleLayout.cell_x(band, columns - 1)) * 0.5, rect.get_center().x, where + ": centred", 0.01)
 
 
 func test_side_baseline_is_the_title_baseline_unless_clamped() -> void:
@@ -241,15 +245,16 @@ func test_side_band_mirrors_in_right_to_left() -> void:
 
 func test_side_band_does_not_fit_without_room() -> void:
 	var view: Vector2 = Vector2(960, 540)
-	var wide: Rect2 = _side_column(view, false, 560.0)
+	var wide: Rect2 = _side_column(view, false, 600.0)
 	var band: Dictionary = TitleLayout.stage_band(view, wide, 200.0, false, false, 1.0)
-	assert_false(band[&"fits"], "a 560 px column leaves under 360 px for the band")
+	assert_false(band[&"fits"], "a 600 px column leaves under STAGE_MIN_WIDTH for the band")
 	var short: Dictionary = TitleLayout.stage_band(Vector2(1280, 200), _side_column(Vector2(1280, 200), false), 100.0, false, false, 1.0)
 	assert_false(short[&"fits"], "a window too short for the band's height")
 
 
 func test_top_band_across_the_width() -> void:
-	var expected: Dictionary = {Vector2(390, 664): 39, Vector2(360, 560): 36, Vector2(668, 890): 66}
+	# Upright: the narrow lane (11 columns; 668 wide is under 16 x 44).
+	var expected: Dictionary = {Vector2(390, 664): 35, Vector2(360, 560): 32, Vector2(668, 890): 60}
 	for view: Vector2 in UPRIGHT:
 		for scale: float in SCALES:
 			for small: bool in [false, true]:
@@ -266,7 +271,8 @@ func test_top_band_across_the_width() -> void:
 				assert_true(rect.size.y <= view.y, where + ": inside the view")
 				_assert_whole_columns(band, where)
 				if small:
-					var wide: int = clampi(floori(view.x / 10.0), TitleLayout.STAGE_CELL_MIN, TitleLayout.STAGE_CELL_MAX)
+					assert_eq(band[&"lane"], TitleStage.LANE_NARROW, where + ": the small band keeps the narrow lane")
+					var wide: int = clampi(floori(view.x / float(TitleStage.COLUMNS)), TitleLayout.STAGE_CELL_MIN, TitleLayout.STAGE_CELL_MAX)
 					assert_eq(cell, mini(wide, TitleLayout.STAGE_SMALL_CELL), where + ": the small band")
 				elif expected.has(view):
 					assert_eq(cell, expected[view], where + ": the cell")
@@ -274,7 +280,7 @@ func test_top_band_across_the_width() -> void:
 				var rtl: Dictionary = TitleLayout.stage_band(view, Rect2(), 0.0, true, true, scale, small)
 				assert_eq(rtl[&"rect"], rect, where + ": right to left the same")
 	var narrow: Dictionary = TitleLayout.stage_band(Vector2(320, 560), Rect2(), 0.0, true, false, 1.0)
-	assert_false(narrow[&"fits"], "320 wide: under 10 cells of 36")
+	assert_false(narrow[&"fits"], "320 wide: under 11 cells of 32")
 
 
 # Every column's whole cell lies inside the band: a stack of beads on an
@@ -285,9 +291,9 @@ func _assert_whole_columns(band: Dictionary, where: String) -> void:
 	var rect: Rect2 = band[&"rect"]
 	var cell: float = float(int(band[&"cell"]))
 	var first: float = TitleLayout.cell_x(band, 0) - 0.5 * cell
-	var last: float = TitleLayout.cell_x(band, TitleStage.COLUMNS - 1) + 0.5 * cell
+	var last: float = TitleLayout.cell_x(band, int(band[&"columns"]) - 1) + 0.5 * cell
 	assert_true(first >= rect.position.x - 0.01 and last <= rect.end.x + 0.01,
-		where + ": columns 0 to 9 whole inside the band (%.1f..%.1f in %s)" % [first, last, str(rect)])
+		where + ": every column of the lane whole inside the band (%.1f..%.1f in %s)" % [first, last, str(rect)])
 
 
 func test_the_aura_stays_inside_the_band() -> void:

@@ -984,10 +984,10 @@ func _apply(view: Vector2, c: Dictionary, upright: bool) -> bool:
 			var col_x: float = view.x - float(edge) - width if rtl else float(edge)
 			var baseline: float = col_top + _height_before(_title, column) + _title_ascent()
 			_band = TitleLayout.stage_band(view, Rect2(col_x, col_top, width, needed), baseline, false, rtl, scale)
-			fits = bool(_band[&"fits"]) and TitleStageView.labels_fit(float(int(_band[&"cell"])), scale)
+			fits = bool(_band[&"fits"]) and TitleStageView.labels_fit(float(int(_band[&"cell"])), scale, _band.get(&"lane", &"narrow"))
 		TitleLayout.TOP:
 			_band = TitleLayout.stage_band(view, Rect2(), 0.0, true, is_layout_rtl(), scale, bool(c[&"small_band"]))
-			fits = bool(_band[&"fits"]) and TitleStageView.labels_fit(float(int(_band[&"cell"])), scale)
+			fits = bool(_band[&"fits"]) and TitleStageView.labels_fit(float(int(_band[&"cell"])), scale, _band.get(&"lane", &"narrow"))
 			var rect: Rect2 = _band[&"rect"]
 			top = rect.end.y + float(UiStyle.SPACE_2 if tight else UiStyle.SPACE_4)
 		_:

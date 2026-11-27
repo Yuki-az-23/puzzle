@@ -11,7 +11,8 @@ extends Control
 ## particle, never on a pass-through) makes the light rise over
 ## StageLight.RISE_SECONDS and fall over FALL_SECONDS (src/ui/stage_light.gd);
 ## `fade_light()` stops a rise so it only falls (the board calls it on every
-## view when it rewinds); `light_level()` is the light 0..1. The lights run
+## view when it rewinds); `light_level()` is the light 0..1;
+## `set_still_light()` holds it at a level (a still picture's lit pill). The lights run
 ## on the real seconds of `_process`, never on the cascade speed.
 ## `appear()` fades a placed operator in from alpha 0 over
 ## UiStyle.LIGHT_EASE_MIN, with no scale, under reduced motion too.
@@ -248,6 +249,17 @@ func appear() -> void:
 ## Stops any rise: the light only falls from where it is (never cut).
 func fade_light() -> void:
 	_light.fade_out()
+
+
+## Holds the light at `level` (0..1) with no rise and no fall: a still
+## picture's lit pill (the title's still stage). The pill's fill shows it in
+## every mode; the aura only where aura_visible(). The next light_up(),
+## fade_light() or stepped frame moves the light again.
+func set_still_light(level: float) -> void:
+	_light.reset()
+	_light.level = clampf(level, 0.0, 1.0)
+	_update_aura()
+	queue_redraw()
 
 
 ## The light, 0..1.

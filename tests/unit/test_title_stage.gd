@@ -37,8 +37,19 @@ func test_the_order_is_the_mocks() -> void:
 	assert_eq(TitleStage.ORDER, [GameTypes.OpType.SUBTRACTOR, GameTypes.OpType.ADDER, GameTypes.OpType.DIVIDER, GameTypes.OpType.MULTIPLIER],
 		"Tide, Kin, Prism, Echo from the left")
 	assert_eq(TitleStage.PILL_COLUMNS, [2, 4, 6, 8])
-	assert_eq(TitleStage.COLUMNS, 10)
+	assert_eq(TitleStage.COLUMNS, 11)
 	assert_eq(TitleStage.ROW, 1)
+	# The mock's two lanes: Observer, Emitter, the pills, Emitter, Observer.
+	for lane: StringName in [TitleStage.LANE_NARROW, TitleStage.LANE_WIDE]:
+		var columns: int = TitleStage.columns_of(lane)
+		assert_eq(TitleStage.observer_column(lane, TitleStage.LEFT), 0, "%s: an Observer on column 0" % lane)
+		assert_eq(TitleStage.emitter_column(lane, TitleStage.RIGHT), 1, "%s: an Emitter beside it" % lane)
+		assert_eq(TitleStage.emitter_column(lane, TitleStage.LEFT), columns - 2, "%s: an Emitter at the other end" % lane)
+		assert_eq(TitleStage.observer_column(lane, TitleStage.RIGHT), columns - 1, "%s: and an Observer beside it" % lane)
+	assert_eq(TitleStage.columns_of(TitleStage.LANE_WIDE), 16)
+	assert_eq(TitleStage.pill_columns_of(TitleStage.LANE_WIDE), [3, 6, 9, 12])
+	assert_eq(TitleStage.lane_for_width(16.0 * 44.0), TitleStage.LANE_WIDE)
+	assert_eq(TitleStage.lane_for_width(16.0 * 44.0 - 1.0), TitleStage.LANE_NARROW)
 
 
 func test_key_order_has_no_start_from_the_right() -> void:
@@ -93,18 +104,24 @@ func test_every_deck_entry_and_type_obeys_the_rules() -> void:
 
 
 func test_level_dict_is_a_valid_miniature_level() -> void:
-	for direction: int in [TitleStage.RIGHT, TitleStage.LEFT]:
-		var data: Dictionary = TitleStage.level_dict(direction, 2, 2, 5)
-		var level: LevelData = LevelData.from_dict(data)
-		assert_true(level.is_valid(), str(level.errors))
-		assert_eq(data["grid_size"], [10, 3])
-		var source: Dictionary = (data["sources"] as Array)[0]
-		var zone: Dictionary = (data["collection_zones"] as Array)[0]
-		assert_eq(source["position"], [0 if direction == TitleStage.RIGHT else 9, 1], "the source at the start end")
-		assert_eq(zone["position"], [9 if direction == TitleStage.RIGHT else 0, 1], "the Observer at the other end")
-		assert_false(zone.has("accepts"), "the Observer accepts every type")
-		assert_eq(source["type"], "green")
-		assert_eq(source["wave"], [2])
+	for lane: StringName in [TitleStage.LANE_NARROW, TitleStage.LANE_WIDE]:
+		var last: int = TitleStage.columns_of(lane) - 1
+		for direction: int in [TitleStage.RIGHT, TitleStage.LEFT]:
+			_check_level_dict(lane, direction, last)
+
+
+func _check_level_dict(lane: StringName, direction: int, last: int) -> void:
+	var data: Dictionary = TitleStage.level_dict(direction, 2, 2, 5, lane)
+	var level: LevelData = LevelData.from_dict(data)
+	assert_true(level.is_valid(), str(level.errors))
+	assert_eq(data["grid_size"], [last + 1, 3])
+	var source: Dictionary = (data["sources"] as Array)[0]
+	var zone: Dictionary = (data["collection_zones"] as Array)[0]
+	assert_eq(source["position"], [1 if direction == TitleStage.RIGHT else last - 1, 1], "%s: the Emitter beside its end's Observer" % lane)
+	assert_eq(zone["position"], [last if direction == TitleStage.RIGHT else 0, 1], "%s: the Observer at the other end" % lane)
+	assert_false(zone.has("accepts"), "the Observer accepts every type")
+	assert_eq(source["type"], "green")
+	assert_eq(source["wave"], [2])
 
 
 # ----------------------------------------------------------------------------
@@ -435,22 +452,23 @@ func test_merged_meetings_fall_in_the_step_where_the_beads_pass() -> void:
 func test_beads_after_follows_the_merged_log() -> void:
 	var made: TitleStage.Cycle = TitleStage.still_cycle()
 	var log: TurnResult = TitleStage.merged(made)
-	# After the spawns: the right take's beads on column 0, the left's on 9.
+	# After the spawns: the right take's beads on its Emitter's column, the
+	# left's on the other Emitter's.
 	var first: Array[Dictionary] = TitleStage.beads_after(log, 0)
 	var on_zero: int = 0
 	var on_nine: int = 0
 	for bead: Dictionary in first:
 		var pos: Vector2i = bead["pos"]
-		if pos.x == 0:
+		if pos.x == TitleStage.emitter_column(TitleStage.LANE_NARROW, TitleStage.RIGHT):
 			on_zero += 1
-		elif pos.x == TitleStage.COLUMNS - 1:
+		elif pos.x == TitleStage.emitter_column(TitleStage.LANE_NARROW, TitleStage.LEFT):
 			on_nine += 1
 		assert_eq(pos.y, TitleStage.ROW)
 		assert_eq(bead["at"], Vector2(pos) + Vector2(0.5, 0.5), "part 0: at is the cell centre")
 		assert_true(bead.has("type") and bead.has("density") and bead.has("state") and bead.has("dir") and bead.has("id"))
-	assert_eq(on_zero, TitleStage.STILL_RIGHT[1], "the right take's spawns rest on column 0")
+	assert_eq(on_zero, TitleStage.STILL_RIGHT[1], "the right take's spawns rest on its Emitter")
 	var left_spawns: int = TitleStage.STILL_LEFT[1] if TitleStage.step_of(made.left_start) == 0 else 0
-	assert_eq(on_nine, left_spawns, "the left take's spawns rest on column 9 once it has started")
+	assert_eq(on_nine, left_spawns, "the left take's spawns rest on its Emitter once it has started")
 	# After the last step nothing is left on the stage.
 	assert_true(TitleStage.beads_after(log, log.steps.size() - 1).is_empty(), "every bead was collected or lost")
 	# At every step at most MAX_BEADS, and an operate's outputs replace its removed.
@@ -497,3 +515,31 @@ func test_the_model_is_pure() -> void:
 	for word: String in ["Time.", "randf(", "randi(", "randomize(", "GameEvents", "SaveManager", "PlayTelemetry",
 			"ActionLog", "Haptics", "AudioManager", "get_tree", "Engine.", "res://src/ui/", "res://src/particles/"]:
 		assert_false(source.contains(word), "title_stage.gd names no %s" % word)
+
+
+func test_the_wide_lane_has_the_same_decks_and_cycles() -> void:
+	var lane: StringName = TitleStage.LANE_WIDE
+	for direction: int in [TitleStage.RIGHT, TitleStage.LEFT]:
+		var deck: Array = TitleStage.DECK_RIGHT if direction == TitleStage.RIGHT else TitleStage.DECK_LEFT
+		var expected: Array = []
+		for count: int in [1, 2, 3]:
+			for density: int in range(1, 10):
+				var ok: bool = true
+				for type: int in 4:
+					var take: TitleStage.Take = TitleStage.play(direction, type, count, density, TitleStage.ORDER, lane)
+					if not TitleStage.rules(take).is_empty():
+						ok = false
+					elif take.acted_columns != TitleStage.pill_columns_of(lane):
+						ok = false
+				if ok:
+					expected.append([count, density])
+		assert_eq(deck, expected, "wide lane: deck %d is all the valid starts" % direction)
+	var still: TitleStage.Cycle = TitleStage.still_cycle(lane)
+	assert_true(still.is_ok(), str(still.problems))
+	assert_eq(still.right.lane, lane)
+	var stage: TitleStage = TitleStage.new(TitleStage.SEED, 0, lane)
+	for i: int in 6:
+		while stage.cycle_index() == i:
+			stage.step(0.25)
+		assert_true(stage.cycle().is_ok(), "wide lane cycle %d: %s" % [i, str(stage.cycle().problems)])
+		assert_eq(stage.cycle().right.lane, lane)

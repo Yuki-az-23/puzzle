@@ -1,11 +1,16 @@
 extends Control
 ## TitleStageView: the title's stage band (entry menu plan T4b, owner's
-## answers of 2026-11-27). It shows the pure TitleStage model: four upright
-## pills on one baseline (ORDER: Tide, Kin, Prism, Echo, on PILL_COLUMNS),
-## each with its name drawn as text under it, a faint stream along the
-## baseline that fades out at both ends, and the two pulses of each cycle
-## travelling at once, one from each side, that pass between Kin and Prism.
-## There is no Emitter, no Observer and no count plate.
+## answers of 2026-11-27; the mock row, 2026-11-26/title.html). It shows the
+## pure TitleStage model on its lane (TitleStage.LANE_*, the band's): a row
+## of glass cells (the board's own, GridGlass) with a faint glass grid that
+## fades out above and below it, an Emitter at each end beside an Observer
+## (GridCells), four upright pills on the baseline (ORDER: Tide, Kin, Prism,
+## Echo, on the lane's pill columns), each with its name drawn as text under
+## it, a faint stream along the baseline between the two Observers, and the
+## two pulses of each cycle travelling at once, one from each side, that
+## pass between Kin and Prism. Everything is drawn at board scale: a pill
+## and a bead are the board's in a cell of the band's cell (THE LOOK CELL),
+## and the beads stand where the simulation puts them, a cell apart.
 ##
 ##     const TitleStageView := preload("res://src/menus/title_stage_view.gd")
 ##     var view: TitleStageView = TitleStageView.new()
@@ -21,13 +26,28 @@ extends Control
 ## level reads left to right in every language; in Hebrew only the band's
 ## place mirrors, TitleLayout.stage_band()).
 ##
-## THE TREE: the view draws the stream itself (_draw); its children, back
-## to front: Pill_0..Pill_3 (OperatorViews, configured with no facing, so
-## they stand upright with no chevron), Particles (a ParticleSpawner, the
-## board's particle layer), Still (a Node2D that draws the still picture)
-## and Labels (a Node2D that draws the labels on their plates). Labels is
-## last, so the pills' additive auras and the beads' halos are drawn under
-## the plates and never over the text.
+## THE TREE: the view draws the glass (THE GLASS, one triangle list) and
+## the stream itself (_draw); its children, back to front: Emitter_0,
+## Emitter_1, Observer_0, Observer_1 (GridCells with glass_by_grid, no
+## focus; THE ENDS), Pill_0..Pill_3 (OperatorViews, configured with no
+## facing, so they stand upright with no chevron), Particles (a
+## ParticleSpawner, the board's particle layer), Still (a Node2D that draws
+## the still picture) and Labels (a Node2D that draws the labels on their
+## plates). Labels is last, so the pills' additive auras and the beads'
+## halos are drawn under the plates and never over the text.
+##
+## THE ENDS: Emitter_0 (the pulse from the left, TitleStage.emitter_column
+## RIGHT) and Emitter_1 (from the right) show the cycle's type, facing and
+## density with the board's "x" count plate (GridCell.set_next_count(), spec
+## 15.32: a stream badge would never show, a pill stands in each stream's
+## first two cells); Observer_0 (right end, fed by the pulse from the left)
+## and Observer_1 (column 0) accept the take's type and show "delivered /
+## need", need the density the take delivers. Living: a new cycle shows its
+## takes with nothing delivered (the fills ease down), each collect adds its
+## density (the fill eases up). Still: the still cycle as it stands at the
+## still picture, at once. The view clocks the cells (their own _process
+## never runs): an Emitter breathes only on the living stage; an Observer's
+## fill eases in every kind.
 ##
 ## LIVING (Full graphics). One LogReplay plays TitleStage.merged() of each
 ## cycle on Particles, from the moment the model's cycle_time() reaches 0
@@ -53,15 +73,21 @@ extends Control
 ## STILL (reduced motion, high contrast). One still picture: the beads of
 ## TitleStage.still_cycle() half way into the step where the pulses cross
 ## (TitleStage.beads_after() of the merged log at still_step() and
-## STILL_PART: at most MAX_BEADS, none in a pill's glass), beads on one spot laid out on their travel line by StackLine (head on,
-## each take on its own side), drawn with Particle.draw_icon(). The pills
-## stay unlit (an operate of a replay that still runs under a fade lights
-## nothing). Nothing moves, and the view stops processing once settled.
+## STILL_PART: at most MAX_BEADS, none in a pill's glass), each at its
+## simulation spot (cells apart), beads on one spot laid out on their
+## travel line by StackLine (head on, each take on its own side), drawn
+## with Particle.draw_icon() at the board's radius for the look cell. The
+## pills that acted stand lit, as in the mock (THE STILL LIGHTS;
+## OperatorView.set_still_light(), eased to over UiStyle.LIGHT_EASE_MIN on a
+## live change); in high contrast they stay unlit. An operate of a replay
+## that still runs under a fade lights nothing. Nothing moves, and the view
+## stops processing once settled.
 ##
 ## NONE (Light graphics while the band is on screen: GraphicsGuard switched
 ## while the title was open; the title keeps its arrangement until the next
 ## fit that is not a setting change). The band goes dark: as for still, but
-## no still picture fades in; the stream and the labels stay.
+## no still picture fades in; the glass, the ends, the stream and the
+## labels stay (the Emitters do not breathe).
 ##
 ## stop() (the title hides the band: a resize to an arrangement with no
 ## stage) drops the replay, clears the particle layer and forgets the
@@ -103,23 +129,26 @@ const Particle := preload("res://src/particles/particle.gd")
 const ParticleSpawner := preload("res://src/particles/particle_spawner.gd")
 const StackLine := preload("res://src/particles/stack_line.gd")
 const LogReplay := preload("res://src/particles/log_replay.gd")
+const GridCell := preload("res://src/grid/grid_cell.gd")
+const GridGlass := preload("res://src/grid/grid_glass.gd")
 
 ## The slide's share of a step (the tutorial stage's).
 const MOVE_FRACTION: float = 0.6
 ## THE LOOK CELL: the pills, the beads, their signs and lights are drawn
-## for a cell of look_cell() px (LOOK_SHARE of the band's cell, at most
-## LOOK_MAX), centred on their columns, which keep the band's cell: the
-## mock's pills stand three of their own cells apart (title.html: cell 52 on
-## a desktop, 34 on a phone), the band's columns two.
-const LOOK_SHARE: float = 0.87
-const LOOK_MAX: float = 52.0
+## for a cell of look_cell() px, centred on their columns: the band's own
+## cell (LOOK_SHARE 1, at most LOOK_MAX), so a pill and a bead are the
+## board's in a glass cell of the row (title.html: cell 52 on a desktop, 34
+## on a phone).
+const LOOK_SHARE: float = 1.0
+const LOOK_MAX: float = float(TitleLayout.STAGE_CELL_MAX)
 ## The pills' signs (OperatorView.sign_scale): the mock's sign is a 12 px
 ## glyph on a 24 px wide pill, smaller and lighter than the board's.
 const SIGN_SCALE: float = 0.62
 ## The stream (the mock's): light.solus dots STREAM_WIDTH x look cell wide
 ## (at least STREAM_WIDTH_MIN px), dashes and gaps of STREAM_DASH and
 ## STREAM_GAP look cells, over a dark line STREAM_UNDER x look cell wide (at
-## least STREAM_UNDER_MIN px), from column 0's centre to the last column's.
+## least STREAM_UNDER_MIN px), between the two Observers' rings
+## (STREAM_END_INSET cells in from each Observer's centre, the mock's).
 const STREAM_WIDTH: float = 0.04
 const STREAM_WIDTH_MIN: float = 2.0
 const STREAM_UNDER: float = 0.07
@@ -132,8 +161,30 @@ const STREAM_GAP: float = 0.09
 const STREAM_ALPHA: float = 0.4
 const STREAM_ALPHA_HIGH_CONTRAST: float = 1.0
 const STREAM_UNDER_ALPHA: float = 0.35
-## Cells over which the stream fades out at each end.
-const STREAM_FADE_CELLS: float = 1.0
+## Cells over which the stream fades out at each end, and where it ends.
+const STREAM_FADE_CELLS: float = 0.25
+const STREAM_END_INSET: float = 0.42
+## THE GLASS: the row's cells at full alpha and a faint grid that fades out
+## above and below it: GridGlass.cell_template() cells (no ground) in one
+## triangle list, alpha GRID_ALPHA x (1 - |row| / reach) on the lane's
+## GRID_ROWS (first row, last row, reach, counted from the stream's row);
+## the wide lane's grid also fades in from the left over GRID_FADE_IN
+## columns and runs one column past the row, that column's row cell at
+## GRID_PAST_ALPHA (the mock's). Cells under GRID_MIN_ALPHA are left out.
+## High contrast: the row alone, its cells black with the 2 px cell.edge
+## (white). Built when the cell, the lane, the contrast or the colours
+## change (glass_key()), never per frame; no shader, no loop per pixel.
+const GRID_ALPHA: float = 0.62
+const GRID_ROWS: Dictionary = {&"wide": [-3, 9, 7], &"narrow": [-4, 2, 3]}
+const GRID_FADE_IN: float = 4.5
+const GRID_PAST_ALPHA: float = 0.5
+const GRID_MIN_ALPHA: float = 0.02
+## THE STILL LIGHTS: in the still picture a pill whose last real operate
+## (up to still_step()) is less than STILL_LIT_STEPS steps old stands lit
+## at 1, one that acted earlier at STILL_LIT_EARLIER, one that has not yet
+## acted dark; all dark in high contrast (the mock's).
+const STILL_LIT_STEPS: int = 2
+const STILL_LIT_EARLIER: float = 0.6
 ## Px the labels sit lower than LABEL_GAP under the look cell (the mock's
 ## label line is 16 px under the pill's cell; it stays inside the band, which
 ## reserves the whole band cell).
@@ -149,6 +200,15 @@ var self_clocked: bool = true
 
 var _kind: StringName = LookLevel.TITLE_LIVING
 var _visit: int = 0
+var _lane: StringName = TitleStage.LANE_NARROW
+var _mesh: Dictionary = {}
+var _mesh_key: String = ""
+# THE ENDS: 0 Emitter (from the left), 1 Emitter (from the right), 2
+# Observer (right end), 3 Observer (column 0).
+var _ends: Array[GridCell] = []
+# The cycle the ends show: a model cycle index, -1 the still cycle, -2 none.
+var _shown_cycle: int = -2
+var _still_lights: Array[float] = [0.0, 0.0, 0.0, 0.0]
 var _model: TitleStage = null
 var _band: Dictionary = {}
 var _cell: float = float(TitleLayout.STAGE_CELL_MIN)
@@ -176,10 +236,18 @@ func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	focus_mode = Control.FOCUS_NONE
 	layout_direction = Control.LAYOUT_DIRECTION_LTR
+	for i: int in 4:
+		var end: GridCell = GridCell.new()
+		end.glass_by_grid = true
+		end.focus_mode = Control.FOCUS_NONE
+		end.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(end)
+		_ends.append(end)
+	_configure_ends()
 	for i: int in TitleStage.ORDER.size():
 		var pill: OperatorView = OperatorView.new()
 		pill.name = "Pill_%d" % i
-		pill.configure(TitleStage.ORDER[i], Vector2i.ZERO, Vector2i(TitleStage.PILL_COLUMNS[i], TitleStage.ROW))
+		pill.configure(TitleStage.ORDER[i], Vector2i.ZERO, Vector2i(pill_columns()[i], TitleStage.ROW))
 		pill.sign_scale = SIGN_SCALE
 		add_child(pill)
 		_pills.append(pill)
@@ -200,6 +268,7 @@ func _init() -> void:
 	_replay = LogReplay.new(_spawner, TitleStage.STEP_SECONDS, MOVE_FRACTION)
 	_replay.looks().find_meetings = false
 	_replay.on_operate = _on_operate
+	_replay.on_collect = _on_collect
 	set_process(false)
 
 
@@ -218,6 +287,9 @@ func start(visit: int, kind: StringName) -> void:
 	_living_alpha = 1.0 if _kind == LookLevel.TITLE_LIVING else 0.0
 	_still_alpha = 1.0 if _kind == LookLevel.TITLE_STILL else 0.0
 	_apply_alphas()
+	_shown_cycle = -2
+	_refresh_ends()
+	_apply_still_lights(true)
 	_update_processing()
 
 
@@ -248,22 +320,40 @@ func set_band(band: Dictionary) -> void:
 		return
 	_band = band.duplicate()
 	var rect: Rect2 = band[&"rect"]
+	var lane: StringName = TitleStage.lane_of(band.get(&"lane", TitleStage.LANE_NARROW))
+	if lane != _lane:
+		# Another lane is another miniature level: the model starts again
+		# with its lead of dark.
+		_lane = lane
+		_drop_replay()
+		_model = null
+		_played_index = -1
+		_shown_cycle = -2
+		_configure_ends()
 	_cell = float(int(band[&"cell"]))
 	_look = look_cell_for(_cell)
 	_origin_x = float(band[&"origin_x"]) - rect.position.x
 	_baseline = float(int(band[&"baseline_y"])) - rect.position.y
 	var layer_at: Vector2 = Vector2(_origin_x, _baseline - (float(TitleStage.ROW) + 0.5) * _cell)
+	var columns: Array[int] = pill_columns()
 	for i: int in _pills.size():
 		var pill: OperatorView = _pills[i]
+		if pill.grid_pos.x != columns[i]:
+			pill.configure(TitleStage.ORDER[i], Vector2i.ZERO, Vector2i(columns[i], TitleStage.ROW))
 		pill.size = Vector2(_look, _look)
-		pill.position = Vector2(column_x(TitleStage.PILL_COLUMNS[i]), _baseline) - Vector2(_look, _look) * 0.5
+		pill.position = Vector2(column_x(columns[i]), _baseline) - Vector2(_look, _look) * 0.5
+	for end: GridCell in _ends:
+		end.size = Vector2(_cell, _cell)
+		end.position = Vector2(_origin_x + float(end.grid_pos.x) * _cell, _baseline - 0.5 * _cell)
 	_spawner.position = layer_at
 	_still.position = layer_at
 	if not is_equal_approx(_spawner.cell_size, _cell):
 		_spawner.set_cell_size(_cell)
 	_spawner.set_look_scale(_look / _cell)
-	_short_labels = not _signed_labels_fit(_cell, UiStyle.font_scale())
+	_short_labels = not _signed_labels_fit(_cell, UiStyle.font_scale(), _lane)
 	_build_still()
+	_refresh_ends()
+	_apply_still_lights(true)
 	queue_redraw()
 	_still.queue_redraw()
 	_labels.queue_redraw()
@@ -279,6 +369,8 @@ func set_kind(kind: StringName) -> void:
 	if _kind == LookLevel.TITLE_LIVING:
 		_model = null
 		_played_index = -1
+	_refresh_ends()
+	_apply_still_lights(false)
 	_update_processing()
 
 
@@ -291,6 +383,7 @@ func stop() -> void:
 	_meetings = []
 	_model = null
 	_played_index = -1
+	_shown_cycle = -2
 	for pill: OperatorView in _pills:
 		pill.fade_light()
 	set_process(false)
@@ -314,6 +407,8 @@ func step(delta: float) -> void:
 		var stage: TitleStage = model()
 		stage.hold = _held()
 		stage.step(seconds)
+		if _shown_cycle != _model.cycle_index():
+			_refresh_ends()
 		if _model.running() and _played_index != _model.cycle_index():
 			_play_cycle(_model.cycle(), _model.cycle_time())
 		elif _replay.is_running():
@@ -322,14 +417,21 @@ func step(delta: float) -> void:
 		_replay.step(seconds)
 	if _replay.has_plan():
 		_hand_meetings()
+	var still: bool = _kind == LookLevel.TITLE_STILL
 	for i: int in _pills.size():
 		var pill: OperatorView = _pills[i]
+		if still:
+			# THE STILL LIGHTS: a lit pill eases to its level and stands.
+			if pill.light_level() != _still_lights[i]:
+				pill.set_still_light(move_toward(pill.light_level(), _still_lights[i], seconds / UiStyle.LIGHT_EASE_MIN))
+			continue
 		if pill.light_level() > 0.0 or _hit[i]:
 			# The view clocks its pills itself (never their own _process).
 			pill._process(seconds)
 			pill.set_process(false)
 			if seconds > 0.0:
 				_hit[i] = false
+	_step_ends(seconds, living)
 	_step_fades(seconds)
 	_update_processing()
 
@@ -341,7 +443,7 @@ func step(delta: float) -> void:
 ## The model (TitleStage) that plays; built on first use.
 func model() -> TitleStage:
 	if _model == null:
-		_model = TitleStage.new(TitleStage.SEED, _visit)
+		_model = TitleStage.new(TitleStage.SEED, _visit, _lane)
 	return _model
 
 
@@ -390,6 +492,40 @@ func look_cell() -> float:
 	return _look
 
 
+## The lane the stage plays on (TitleStage.LANE_*: the band's).
+func lane() -> StringName:
+	return _lane
+
+
+## The lane's pill columns, from the left.
+func pill_columns() -> Array[int]:
+	return TitleStage.pill_columns_of(_lane)
+
+
+## THE ENDS as shown: [{kind (&"emitter" / &"observer"), column, rect (this
+## view's px), type, facing, count (an Emitter's "x" count), accepts,
+## delivered, need, light (an Observer's fill), node (the GridCell)}],
+## Emitter_0, Emitter_1, Observer_0, Observer_1.
+func ends() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for i: int in _ends.size():
+		var end: GridCell = _ends[i]
+		out.append({
+			"kind": &"emitter" if i < 2 else &"observer", "column": end.grid_pos.x,
+			"rect": Rect2(end.position, end.size), "type": end.source_type, "facing": end.source_dir,
+			"count": end.source_next_count, "accepts": end.collector_accepts.duplicate(),
+			"delivered": end.delivered, "need": end.need, "light": end.observer_light(), "node": end,
+		})
+	return out
+
+
+## THE GLASS as built: {points, colors (a GridGlass triangle list, this
+## view's px), cells: [{column, row (from the stream's row), alpha}]}.
+func glass() -> Dictionary:
+	_ensure_glass()
+	return _mesh
+
+
 ## The look cell for a band cell of `cell` px.
 static func look_cell_for(cell: float) -> float:
 	return minf(roundf(cell * LOOK_SHARE), LOOK_MAX)
@@ -421,9 +557,12 @@ func still_beads() -> Array[Dictionary]:
 	return out
 
 
-## The stream's two ends (this view's px), on the baseline.
+## The stream's two ends (this view's px), on the baseline: STREAM_END_INSET
+## cells in from the two Observers' centres.
 func stream_ends() -> PackedVector2Array:
-	return PackedVector2Array([Vector2(column_x(0), _baseline), Vector2(column_x(TitleStage.COLUMNS - 1), _baseline)])
+	var inset: float = STREAM_END_INSET * _cell
+	var last: int = TitleStage.columns_of(_lane) - 1
+	return PackedVector2Array([Vector2(column_x(0) + inset, _baseline), Vector2(column_x(last) - inset, _baseline)])
 
 
 ## The labels as drawn: [{text, rect (the plate, this view's px), px}].
@@ -436,7 +575,7 @@ func labels() -> Array[Dictionary]:
 	for i: int in TitleStage.ORDER.size():
 		var text: String = _label_text(TitleStage.ORDER[i], _short_labels)
 		var width: float = face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x + 2.0 * float(UiStyle.SPACE_1)
-		var plate: Rect2 = Rect2(column_x(TitleStage.PILL_COLUMNS[i]) - 0.5 * width, top, width, float(px) + 2.0 * pad)
+		var plate: Rect2 = Rect2(column_x(pill_columns()[i]) - 0.5 * width, top, width, float(px) + 2.0 * pad)
 		out.append({"text": text, "rect": plate, "px": px})
 	return out
 
@@ -448,8 +587,15 @@ func settled() -> bool:
 	var living: bool = _kind == LookLevel.TITLE_LIVING
 	if living and (not _held() or (_model != null and _model.running())):
 		return false
+	var still: bool = _kind == LookLevel.TITLE_STILL
 	for i: int in _pills.size():
-		if _pills[i].light_level() > 0.0 or _hit[i]:
+		if still:
+			if _pills[i].light_level() != _still_lights[i]:
+				return false
+		elif _pills[i].light_level() > 0.0 or _hit[i]:
+			return false
+	for end: GridCell in _ends.slice(2):
+		if not _end_settled(end):
 			return false
 	if _replay.is_running():
 		return false
@@ -501,7 +647,7 @@ func _on_operate(event: Dictionary) -> void:
 	if not acted:
 		return
 	var column: int = (event["pos"] as Vector2i).x
-	var index: int = TitleStage.PILL_COLUMNS.find(column)
+	var index: int = pill_columns().find(column)
 	if index >= 0:
 		_pills[index].light_up()
 		_pills[index].set_process(false)
@@ -527,7 +673,7 @@ func _hand_meetings() -> void:
 
 # SIGNS: how lit the pill on `cell` is.
 func _sign_lit(at: Vector2i) -> float:
-	var index: int = TitleStage.PILL_COLUMNS.find(at.x)
+	var index: int = pill_columns().find(at.x)
 	return PillColors.page_ease(_pills[index].light_level()) if index >= 0 else 0.0
 
 
@@ -571,7 +717,7 @@ static func _shown_kind(kind: StringName) -> StringName:
 
 func _build_still() -> void:
 	_still_beads = []
-	var made: TitleStage.Cycle = TitleStage.still_cycle()
+	var made: TitleStage.Cycle = TitleStage.still_cycle(_lane)
 	var spots: Array[Vector2] = []
 	var sharing: Dictionary[Vector2, Array] = {}
 	for bead: Dictionary in TitleStage.beads_after(TitleStage.merged(made), TitleStage.still_step(made), TitleStage.STILL_PART):
@@ -622,6 +768,8 @@ func _draw_still() -> void:
 func _draw() -> void:
 	if _band.is_empty():
 		return
+	_ensure_glass()
+	GridGlass.draw(get_canvas_item(), _mesh)
 	_draw_stream()
 
 
@@ -691,29 +839,246 @@ static func _label_text(op: int, short: bool) -> String:
 
 ## True when the labels' plates in their short form (Names.operator()) keep
 ## at least UiStyle.SPACE_1 between neighbours in a band of `cell` at font
-## scale `scale`; the title screen does not take a band whose labels would
-## overlap (entry menu plan T6).
-static func labels_fit(cell: float, scale: float) -> bool:
+## scale `scale` on lane `lane`; the title screen does not take a band whose
+## labels would overlap (entry menu plan T6).
+static func labels_fit(cell: float, scale: float, lane: StringName = TitleStage.LANE_NARROW) -> bool:
+	var columns: Array[int] = TitleStage.pill_columns_of(lane)
 	var px: int = TitleLayout.label_px(scale)
 	var face: Font = label_font()
 	var widths: Array[float] = []
 	for op: int in TitleStage.ORDER:
 		widths.append(face.get_string_size(_label_text(op, true), HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x + 2.0 * float(UiStyle.SPACE_1))
 	for i: int in range(1, widths.size()):
-		var apart: float = float(TitleStage.PILL_COLUMNS[i] - TitleStage.PILL_COLUMNS[i - 1]) * cell
+		var apart: float = float(columns[i] - columns[i - 1]) * cell
 		if 0.5 * (widths[i - 1] + widths[i]) > apart - float(UiStyle.SPACE_1):
 			return false
 	return true
 
 
 # Signed labels fit when each, with its plate, is narrower than the room
-# between two pills (two cells, less a gap).
-static func _signed_labels_fit(cell: float, scale: float) -> bool:
+# between two pills (the lane's pill spacing in cells, less a gap).
+static func _signed_labels_fit(cell: float, scale: float, lane: StringName = TitleStage.LANE_NARROW) -> bool:
 	var px: int = TitleLayout.label_px(scale)
 	var face: Font = label_font()
-	var room: float = 2.0 * cell - float(UiStyle.SPACE_2)
+	var columns: Array[int] = TitleStage.pill_columns_of(lane)
+	var room: float = float(columns[1] - columns[0]) * cell - float(UiStyle.SPACE_2)
 	for op: int in TitleStage.ORDER:
 		var width: float = face.get_string_size(_label_text(op, false), HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x + 2.0 * float(UiStyle.SPACE_1)
 		if width > room:
 			return false
 	return true
+
+
+# ----------------------------------------------------------------------------
+# The ends and the glass
+# ----------------------------------------------------------------------------
+
+# Puts the four cells on the lane's columns (as empty cells until shown).
+func _configure_ends() -> void:
+	var columns: Array[int] = [
+		TitleStage.emitter_column(_lane, TitleStage.RIGHT), TitleStage.emitter_column(_lane, TitleStage.LEFT),
+		TitleStage.observer_column(_lane, TitleStage.RIGHT), TitleStage.observer_column(_lane, TitleStage.LEFT),
+	]
+	var names: Array[String] = ["Emitter_0", "Emitter_1", "Observer_0", "Observer_1"]
+	for i: int in _ends.size():
+		var end: GridCell = _ends[i]
+		end.configure(Vector2i(columns[i], TitleStage.ROW))
+		end.name = names[i]
+		end.delivered = 0
+
+
+# Shows the cycle the stage is on: the model's on the living stage (once it
+# is built), else the still cycle at the still picture.
+func _refresh_ends() -> void:
+	if _kind == LookLevel.TITLE_LIVING and _model != null:
+		var first: bool = _shown_cycle == -2
+		_shown_cycle = _model.cycle_index()
+		_show_ends(_model.cycle(), -1, first)
+		return
+	var first_still: bool = _shown_cycle == -2
+	_shown_cycle = -1
+	var made: TitleStage.Cycle = TitleStage.still_cycle(_lane)
+	var upto: int = TitleStage.still_step(made) if _kind == LookLevel.TITLE_STILL else -1
+	_show_ends(made, upto, first_still or _kind == LookLevel.TITLE_STILL)
+
+
+# The ends for cycle `made`, with what was delivered up to step `upto` of
+# its merged log (-1: nothing yet); `at_once` sets the fills without an ease.
+func _show_ends(made: TitleStage.Cycle, upto: int, at_once: bool) -> void:
+	if made == null or made.right == null or made.left == null:
+		return
+	var log: TurnResult = TitleStage.merged(made)
+	var total: Vector2i = _deliveries(log, log.steps.size() - 1)
+	var got: Vector2i = _deliveries(log, upto)
+	var takes: Array = [made.right, made.left]
+	for i: int in 2:
+		var take: TitleStage.Take = takes[i]
+		var emitter: GridCell = _ends[i]
+		emitter.set_source(i, take.type, take.facing(), take.density)
+		emitter.set_process(false)
+		emitter.set_next_count(take.count)
+		var observer: GridCell = _ends[2 + i]
+		var need: int = maxi(1, total[i])
+		var accepts: Array[int] = [take.type]
+		var delivered: int = got[i]
+		if at_once or observer.kind != GameTypes.CellKind.COLLECTOR:
+			observer.delivered = delivered
+			observer.set_collector(i, accepts, need)
+		else:
+			observer.collector_accepts = accepts
+			observer.set_delivered(delivered)
+			observer.set_need(need, 0)
+		observer.set_process(false)
+		observer.queue_redraw()
+
+
+# Density collected at each end up to step `upto` of a merged log: x the
+# right end's Observer (the pulse from the left), y column 0's.
+func _deliveries(log: TurnResult, upto: int) -> Vector2i:
+	var out: Vector2i = Vector2i.ZERO
+	var half: float = 0.5 * float(TitleStage.columns_of(_lane))
+	for k: int in mini(upto + 1, log.steps.size()):
+		for event: Dictionary in log.steps[k]:
+			if StringName(event["t"]) != &"collect":
+				continue
+			if float((event["pos"] as Vector2i).x) >= half:
+				out.x += int(event["density"])
+			else:
+				out.y += int(event["density"])
+	return out
+
+
+# A particle of either take reached its Observer (living only): the fill
+# eases up by its density.
+func _on_collect(event: Dictionary) -> void:
+	if _kind != LookLevel.TITLE_LIVING:
+		return
+	var right_end: bool = float((event["pos"] as Vector2i).x) >= 0.5 * float(TitleStage.columns_of(_lane))
+	var observer: GridCell = _ends[2 if right_end else 3]
+	observer.set_delivered(mini(observer.delivered + int(event["density"]), maxi(observer.need, 1)))
+	observer.set_process(false)
+
+
+# The view clocks the ends: the Emitters breathe on the living stage only,
+# an Observer's fill eases until it stands.
+func _step_ends(seconds: float, living: bool) -> void:
+	for i: int in _ends.size():
+		var end: GridCell = _ends[i]
+		if i < 2:
+			if living and seconds > 0.0:
+				end._process(seconds)
+				end.set_process(false)
+		elif not _end_settled(end):
+			end._process(seconds)
+			end.set_process(false)
+
+
+func _end_settled(end: GridCell) -> bool:
+	if end.kind != GameTypes.CellKind.COLLECTOR:
+		return true
+	var target: float = StageLight.observer_fill(end.delivered, end.need)
+	var glow_target: float = 1.0 if end.observer_light() >= 1.0 else 0.0
+	return end.observer_light() == target and end._glow_level == glow_target
+
+
+# THE STILL LIGHTS: the targets for the still cycle; `at_once` sets them on
+# the pills (a fresh start or a new band). Leaving still, the lit pills fall.
+func _apply_still_lights(at_once: bool) -> void:
+	_still_lights = [0.0, 0.0, 0.0, 0.0]
+	if _kind != LookLevel.TITLE_STILL:
+		for pill: OperatorView in _pills:
+			if pill.light_level() > 0.0:
+				pill.fade_light()
+		return
+	if not ThemePalette.high_contrast():
+		_still_lights = still_light_levels(TitleStage.still_cycle(_lane), _lane)
+	if at_once:
+		for i: int in _pills.size():
+			_pills[i].set_still_light(_still_lights[i])
+
+
+## THE STILL LIGHTS of cycle `made` on lane `lane`, one level per pill
+## (ORDER), from the real operates of its merged log up to still_step().
+static func still_light_levels(made: TitleStage.Cycle, lane: StringName) -> Array[float]:
+	var out: Array[float] = [0.0, 0.0, 0.0, 0.0]
+	var columns: Array[int] = TitleStage.pill_columns_of(lane)
+	var log: TurnResult = TitleStage.merged(made)
+	var now: int = TitleStage.still_step(made)
+	var last: Array[int] = [-1, -1, -1, -1]
+	for k: int in mini(now + 1, log.steps.size()):
+		for event: Dictionary in log.steps[k]:
+			if StringName(event["t"]) != &"operate":
+				continue
+			var index: int = columns.find((event["pos"] as Vector2i).x)
+			if index < 0:
+				continue
+			for action: Dictionary in event["actions"]:
+				if action["kind"] != GameTypes.KIND_PASS:
+					last[index] = k
+	for i: int in out.size():
+		if last[i] < 0:
+			continue
+		out[i] = 1.0 if now - last[i] < STILL_LIT_STEPS else STILL_LIT_EARLIER
+	return out
+
+
+## What THE GLASS depends on; it is built again when this changes.
+func glass_key() -> String:
+	var tokens: PackedStringArray = PackedStringArray()
+	for token: StringName in [&"cell.glass", &"cell.edge", &"cell.top"]:
+		tokens.append(UiStyle.color(token).to_html())
+	return "%s|%s|%s|%s|%s|%s" % [_cell, _origin_x, _baseline, _lane, ThemePalette.high_contrast(), ",".join(tokens)]
+
+
+func _ensure_glass() -> void:
+	var key: String = glass_key()
+	if key == _mesh_key:
+		return
+	_mesh_key = key
+	_mesh = build_glass(_cell, _lane, Vector2(_origin_x, _baseline - 0.5 * _cell), ThemePalette.high_contrast())
+
+
+## THE GLASS for a row of `lane` whose first cell's top left corner is
+## `row_at` (px), cells of `cell` px.
+static func build_glass(cell: float, lane: StringName, row_at: Vector2, high_contrast: bool) -> Dictionary:
+	var points: PackedVector2Array = PackedVector2Array()
+	var colors: PackedColorArray = PackedColorArray()
+	var cells: Array[Dictionary] = []
+	var out: Dictionary = {"points": points, "colors": colors, "cells": cells}
+	if cell < GridGlass.MIN_EXTENT:
+		return out
+	var key: StringName = TitleStage.lane_of(lane)
+	var wide: bool = key == TitleStage.LANE_WIDE
+	var count: int = TitleStage.columns_of(key)
+	var template: Dictionary = GridGlass.cell_template(cell, false, high_contrast, false)
+	var base_points: PackedVector2Array = template["points"]
+	var base_colors: PackedColorArray = template["colors"]
+	if high_contrast:
+		# Black glass under the white edge.
+		var glass_color: Color = UiStyle.color(&"cell.glass")
+		for i: int in base_colors.size():
+			if base_colors[i].is_equal_approx(glass_color):
+				base_colors[i] = Color.BLACK
+	var rows: Array = GRID_ROWS[key]
+	var reach: float = float(rows[2])
+	for row: int in range(int(rows[0]), int(rows[1]) + 1):
+		if high_contrast and row != 0:
+			continue
+		for column: int in range(0, count + (1 if wide and not high_contrast else 0)):
+			var alpha: float = 1.0
+			if row == 0:
+				alpha = 1.0 if column < count else GRID_PAST_ALPHA
+			else:
+				alpha = GRID_ALPHA * maxf(0.0, 1.0 - absf(float(row)) / reach)
+				if wide:
+					alpha *= smoothstep(0.0, 1.0, (float(column) + 0.5) / GRID_FADE_IN)
+			if alpha <= GRID_MIN_ALPHA:
+				continue
+			cells.append({"column": column, "row": row, "alpha": alpha})
+			var move: Transform2D = Transform2D(0.0, row_at + Vector2(float(column), float(row)) * cell)
+			points.append_array(move * base_points)
+			for color: Color in base_colors:
+				colors.append(Color(color, color.a * alpha))
+	out["points"] = points
+	out["colors"] = colors
+	return out
