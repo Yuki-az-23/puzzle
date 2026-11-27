@@ -4,7 +4,8 @@ extends "res://tests/test_base.gd"
 ## asking iOS Safari for "playback" audio, or a phone on silent plays nothing
 ## (spec 15.24); its PWA orientation must be "any", so a phone held upright
 ## gets the portrait layout (spec 15.25); its exclude filter must leave the
-## npm and build folders (deploy/, services/, build/) out of index.pck.
+## npm and build folders (deploy/, services/, build/) out of index.pck; the
+## baked look textures (grain tiles, the glass bead atlas) must go in.
 
 
 func test_web_head_include_asks_for_playback_audio() -> void:
@@ -87,6 +88,31 @@ func test_grain_tiles_are_exported() -> void:
 		var import: ConfigFile = ConfigFile.new()
 		assert_eq(import.load(path + ".import"), OK)
 		assert_eq(str(import.get_value("remap", "importer", "")), "image", "%s uses the image importer" % path)
+
+
+# The glass bead atlas (spec 15.33) is one imported Image: the preset exports
+# every imported resource, so it needs no include line, but it must not be
+# excluded, and it must keep the "image" importer (the PNG's own bytes).
+func test_bead_atlas_is_exported() -> void:
+	var cfg: ConfigFile = ConfigFile.new()
+	assert_eq(cfg.load("res://export_presets.cfg"), OK)
+	var section: String = ""
+	for each: String in cfg.get_sections():
+		if each.begins_with("preset.") and not each.ends_with(".options") and cfg.get_value(each, "name", "") == "Web":
+			section = each
+	assert_true(section != "", "a Web preset")
+	assert_eq(str(cfg.get_value(section, "export_filter", "")), "all_resources", "every imported resource is exported")
+	var path: String = "res://assets/look/beads.png"
+	for pattern: String in str(cfg.get_value(section, "exclude_filter", "")).split(",", false):
+		var each: String = pattern.strip_edges()
+		assert_false(path.trim_prefix("res://").matchn(each), "%s is not excluded by %s" % [path, each])
+	assert_true(FileAccess.file_exists(path), "%s is in the project" % path)
+	assert_true(ResourceLoader.exists(path, "Image"), "%s is an imported Image" % path)
+	var import: ConfigFile = ConfigFile.new()
+	assert_eq(import.load(path + ".import"), OK)
+	assert_eq(str(import.get_value("remap", "importer", "")), "image", "%s uses the image importer" % path)
+	# Nothing the game draws with comes from screens/, which is left out.
+	assert_false(FileAccess.get_file_as_string("res://src/ui/look/bead_textures.gd").contains("res://screens/"))
 
 
 func _collect(dir_path: String, out: PackedStringArray) -> void:
