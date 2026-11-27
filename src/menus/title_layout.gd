@@ -37,7 +37,8 @@ extends RefCounted
 ##   legend       the one-line legend of four labels (SIDE, TOP)
 ##   pills        the QUIET row of four upright pills
 ##   menu_row     Level select, Settings and Quit in one row (QUIET only)
-##   small_band   the TOP band at STAGE_CELL_MIN
+##   small_band   the TOP band at STAGE_SMALL_CELL (less on a phone whose
+##                width gives a smaller cell)
 ##   key_hint     PLACE_FOOTER, PLACE_COLUMN or PLACE_NONE (a touch phone)
 ##   stars        PLACE_COLUMN (SIDE, under the menu) or PLACE_FOOTER (the
 ##                footer's start; every arrangement on a touch phone)
@@ -50,7 +51,7 @@ extends RefCounted
 ##   SIDE   0 roomy  1 tight gaps, the column may widen (the band keeps
 ##          STAGE_MIN_WIDTH)  2 symbol and legend hidden  3 the name at the
 ##          title step  -> QUIET from FIT_TIGHT.
-##   TOP    0 roomy  1 tight gaps  2 the band at STAGE_CELL_MIN  3 the name
+##   TOP    0 roomy  1 tight gaps  2 the band at STAGE_SMALL_CELL  3 the name
 ##          at the title step  4 subtitle and symbol hidden  -> QUIET from
 ##          FIT_TIGHT.
 ##   QUIET  the title screen's FIT_* tiers, same order and values:
@@ -61,11 +62,15 @@ extends RefCounted
 ##          may scroll upright above font scale 1.0 (spec 15.25).
 ##
 ## THE STAGE BAND (1.3), stage_band(). The miniature level of TitleStage is
-## COLUMNS (10) wide; the centres of its columns 0 and 9 are 9 cells apart
-## and centred in the band (cell_x()); the stream fades out over one cell at
-## each end, so nothing is drawn past them (owner's answer 3: no Emitter,
-## Observer or count plates). cell = clamp(floor(band width / 9),
-## STAGE_CELL_MIN, STAGE_CELL_MAX). ONE BASELINE: baseline_y is one whole
+## COLUMNS (10) wide; its ten columns are centred in the band (cell_x()),
+## each column's whole cell inside it: the stream runs from the centre of
+## column 0 to the centre of column 9 and fades out over one cell at each
+## end (owner's answer 3: no Emitter, Observer or count plates), but the
+## beads that start or end on columns 0 and 9 stand as a stack round that
+## centre and reach half a cell past it (the fit sweep of plan T6 measured
+## exactly 0.5 cell), and the band touches the window's edge (TOP, and
+## SIDE's far side), so the end cells are kept whole. cell =
+## clamp(floor(band width / 10), STAGE_CELL_MIN, STAGE_CELL_MAX). ONE BASELINE: baseline_y is one whole
 ## pixel row, and the stream, the pill centres, every bead, ring and effect
 ## use it. The band reaches band_above(cell) (1.3 cells, rounded up: an
 ## aura ends 1.29 cells from its pill) over the baseline and band_below()
@@ -118,10 +123,15 @@ const TOP_SMALL_BAND: int = 2
 const TOP_TITLE_STEP: int = 3
 const TOP_NO_DECOR: int = 4
 
-## The stage band's cell bounds in px, and the narrowest band (9 cells).
-const STAGE_CELL_MIN: int = 40
+## The stage band's cell bounds in px, and the narrowest band (the ten
+## columns whole: 10 cells of 36, so a 360 px wide phone keeps its band).
+const STAGE_CELL_MIN: int = 36
 const STAGE_CELL_MAX: int = 84
-const STAGE_SPAN_CELLS: int = TitleStage.COLUMNS - 1
+const STAGE_SPAN_CELLS: int = TitleStage.COLUMNS
+## The small TOP band's cell (TOP tier 2): the labels "Prism" and "Echo" at
+## font scale 2.0 still fit two cells apart (the screen checks the labels
+## of every band too, TitleStageView.labels_fit()).
+const STAGE_SMALL_CELL: int = 40
 const STAGE_MIN_WIDTH: int = STAGE_SPAN_CELLS * STAGE_CELL_MIN
 ## The band's reach over (and under) the baseline, in cells.
 const STAGE_HALF_CELLS: float = 1.3
@@ -218,7 +228,8 @@ static func _candidate(arrangement: StringName, tier: int, upright: bool, touch:
 ## (int), origin_x (the left edge of column 0)}. `column_rect` is the laid
 ## out column (SIDE; unused upright), `title_baseline_y` the game name's
 ## text baseline in the window (SIDE), `scale` the font scale (the label
-## line), `small` the TOP band at STAGE_CELL_MIN.
+## line), `small` the TOP band at STAGE_SMALL_CELL (or the width's cell
+## when that is smaller).
 static func stage_band(view: Vector2, column_rect: Rect2, title_baseline_y: float, upright: bool,
 		rtl: bool, scale: float, small: bool = false) -> Dictionary:
 	var start: float = 0.0
@@ -231,7 +242,7 @@ static func stage_band(view: Vector2, column_rect: Rect2, title_baseline_y: floa
 	var width: float = maxf(0.0, end - start)
 	var cell: int = clampi(floori(width / float(STAGE_SPAN_CELLS)), STAGE_CELL_MIN, STAGE_CELL_MAX)
 	if upright and small:
-		cell = STAGE_CELL_MIN
+		cell = mini(cell, STAGE_SMALL_CELL)
 	var above: int = band_above(cell)
 	var below: int = band_below(cell, scale)
 	var fits: bool = width >= float(STAGE_MIN_WIDTH)

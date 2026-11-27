@@ -447,7 +447,9 @@ func _test_card_fit() -> void:
 ## The arrangement and tier the title settles on at each size and font
 ## scale of _test_title_fit() (TitleLayout ARRANGEMENTS; Full graphics, so
 ## the stage is shown when it fits). A change here is a design change: the
-## stage drops (to QUIET) only where this table says so.
+## stage drops (to QUIET) only where this table says so. The whole
+## matrix (more sizes, Hebrew, touch, progress) is
+## tests/ui/test_title_fit_sweep.gd, whose EXPECTED agrees with this.
 const STAGE_DROPPED: Dictionary = {
 	"1280x720 font 0.8": ["side", 0],
 	"1280x720 font 1.0": ["side", 0],
@@ -466,10 +468,10 @@ const STAGE_DROPPED: Dictionary = {
 	"portrait 390x664 (view 390x664) font 1.0 high contrast": ["top", 3],
 	"portrait 390x664 (view 390x664) font 2.0 high contrast": ["quiet", 4],
 	"portrait 360x560 (view 360x560) font 0.8": ["top", 4],
-	"portrait 360x560 (view 360x560) font 1.0": ["quiet", 3],
+	"portrait 360x560 (view 360x560) font 1.0": ["top", 4],
 	"portrait 360x560 (view 360x560) font 2.0": ["quiet", 4],
 	"portrait 360x560 (view 360x560) font 0.8 high contrast": ["top", 4],
-	"portrait 360x560 (view 360x560) font 1.0 high contrast": ["quiet", 3],
+	"portrait 360x560 (view 360x560) font 1.0 high contrast": ["top", 4],
 	"portrait 360x560 (view 360x560) font 2.0 high contrast": ["quiet", 4],
 	"portrait 430x740 (view 430x740) font 0.8": ["top", 0],
 	"portrait 430x740 (view 430x740) font 1.0": ["top", 0],
@@ -479,10 +481,10 @@ const STAGE_DROPPED: Dictionary = {
 	"portrait 430x740 (view 430x740) font 2.0 high contrast": ["quiet", 4],
 	"portrait 768x1024 (view 668x890) font 0.8": ["top", 0],
 	"portrait 768x1024 (view 668x890) font 1.0": ["top", 0],
-	"portrait 768x1024 (view 668x890) font 2.0": ["top", 4],
+	"portrait 768x1024 (view 668x890) font 2.0": ["quiet", 3],
 	"portrait 768x1024 (view 668x890) font 0.8 high contrast": ["top", 0],
 	"portrait 768x1024 (view 668x890) font 1.0 high contrast": ["top", 0],
-	"portrait 768x1024 (view 668x890) font 2.0 high contrast": ["top", 4],
+	"portrait 768x1024 (view 668x890) font 2.0 high contrast": ["quiet", 3],
 }
 
 

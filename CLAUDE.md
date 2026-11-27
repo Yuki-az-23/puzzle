@@ -157,6 +157,17 @@ $GODOT --headless --path . --script res://tests/ui/test_splash_smoke.gd
 # high contrast; drawn labels at 1280x720, 960x540 and 390x664; Hebrew
 # mirrors the band only; a source scan of the view
 $GODOT --headless --path . --script res://tests/ui/test_title_stage_smoke.gd
+# Title fit sweep with the stage drawn (entry menu T6): 1280x720, 1024x600,
+# 960x540, 1366x1024, 390x664, 360x560, 430x740, 768x1024 x font 0.8-2.0 x
+# both contrast modes x en / he x touch x progress; the arrangement and tier
+# of each state against EXPECTED / VARIANTS (test_menus_smoke's STAGE_DROPPED
+# agrees), fit, 44 px, 12 px, the band apart from column, footer and language
+# bar, labels apart, and one living cycle whose beads stay in the band. The
+# band holds the ten columns whole (TitleLayout.STAGE_SPAN_CELLS, cell 36-84,
+# the small band at most STAGE_SMALL_CELL 40), and a band whose labels would
+# overlap is not taken (TitleStageView.labels_fit()). ~4 min; -- --print
+# prints the measured tables, -- 960x540 runs one size
+$GODOT --headless --path . --script res://tests/ui/test_title_fit_sweep.gd
 
 # Screenshots + layout measurer (style spec 5.4): creator splash, title, the title
 # with the play data question (title_consent) and its age and terms cards

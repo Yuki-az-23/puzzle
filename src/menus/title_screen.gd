@@ -58,7 +58,8 @@ extends Control
 ## Full, none at Light, still under reduced motion and in high contrast).
 ## _fit() asks TitleLayout.candidates() and applies them in order; the
 ## first whose column fits the window's height (and whose stage band fits,
-## TitleLayout.stage_band()) wins:
+## TitleLayout.stage_band(), with room for the pills' labels at least in
+## their short form, TitleStageView.labels_fit()) wins:
 ##   SIDE   sideways with a stage: the column at the start side (left; right
 ##          in Hebrew), its text start aligned, the band beside it on the
 ##          game name's baseline, the stars under the menu, the key hint in
@@ -886,10 +887,10 @@ func _apply(view: Vector2, c: Dictionary, upright: bool) -> bool:
 			var col_x: float = view.x - float(edge) - width if rtl else float(edge)
 			var baseline: float = col_top + _height_before(_title, column) + _title_ascent()
 			_band = TitleLayout.stage_band(view, Rect2(col_x, col_top, width, needed), baseline, false, rtl, scale)
-			fits = bool(_band[&"fits"])
+			fits = bool(_band[&"fits"]) and TitleStageView.labels_fit(float(int(_band[&"cell"])), scale)
 		TitleLayout.TOP:
 			_band = TitleLayout.stage_band(view, Rect2(), 0.0, true, is_layout_rtl(), scale, bool(c[&"small_band"]))
-			fits = bool(_band[&"fits"])
+			fits = bool(_band[&"fits"]) and TitleStageView.labels_fit(float(int(_band[&"cell"])), scale)
 			var rect: Rect2 = _band[&"rect"]
 			top = rect.end.y + float(UiStyle.SPACE_2 if tight else UiStyle.SPACE_4)
 		_:

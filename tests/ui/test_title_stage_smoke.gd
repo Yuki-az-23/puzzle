@@ -295,10 +295,10 @@ func _test_living() -> void:
 	var early_light: Array[String] = []
 	var faced_signs: int = 0
 	var lit_ever: Dictionary[int, bool] = {}
-	# Columns 0 and 9 sit on the band's edges (TitleLayout.STAGE_SPAN_CELLS):
-	# a bead resting there may reach half a cell past them, never into the
-	# title's column.
-	var band: Rect2 = Rect2(Vector2.ZERO, view.size).grow_individual(0.5 * view.cell(), 0.5, 0.5 * view.cell(), 0.5)
+	# The band holds columns 0 to 9 whole (TitleLayout.STAGE_SPAN_CELLS): a
+	# stack resting on an end column stays inside it, never in the title's
+	# column (tests/ui/test_title_fit_sweep.gd checks every bead's disc).
+	var band: Rect2 = Rect2(Vector2.ZERO, view.size).grow(0.5)
 	var column_node: Control = screen.find_child("Column", true, false) as Control
 	var column_rect: Rect2 = column_node.get_global_rect() if column_node != null else Rect2()
 	var into_column: int = 0
@@ -328,7 +328,7 @@ func _test_living() -> void:
 	_check(view.played_index() == 0, "the first cycle was played")
 	_check(most > 0 and most <= TitleStage.MAX_BEADS, "at most %d beads at once, both takes together (most %d)" % [TitleStage.MAX_BEADS, most])
 	_check(off_line.is_empty(), "every bead stays on the baseline %s" % str(off_line))
-	_check(outside.is_empty(), "every bead stays inside the band (half a cell past the end columns) %s" % str(outside))
+	_check(outside.is_empty(), "every bead stays inside the band %s" % str(outside))
 	_check(into_column == 0, "no bead reaches into the title's column (%d)" % into_column)
 	_check(early_light.is_empty(), "no pill lights before an operator acts (first real operate at step %d) %s" % [first_act, str(early_light)])
 	var lit_columns: Array[int] = []

@@ -60,7 +60,8 @@ extends Control
 ## band, the title's column or the focus.
 ##
 ## LABELS: Names.signed() ("Kin [+]") under each pill, or Names.operator()
-## ("Kin") when a signed label would not fit between two pills; size
+## ("Kin") when a signed label would not fit between two pills (the title
+## takes no band where even those would not, labels_fit()); size
 ## TitleLayout.label_px(), stage.ink on a dark rounded plate whose top is
 ## TitleLayout.LABEL_GAP under the pill's cell. They are drawn, not Label
 ## nodes, so they never take focus or move with the theme.
@@ -209,7 +210,7 @@ func set_band(band: Dictionary) -> void:
 	_still.position = layer_at
 	if not is_equal_approx(_spawner.cell_size, _cell):
 		_spawner.set_cell_size(_cell)
-	_short_labels = not _signed_labels_fit()
+	_short_labels = not _signed_labels_fit(_cell, UiStyle.font_scale())
 	_build_still()
 	queue_redraw()
 	_still.queue_redraw()
@@ -565,12 +566,29 @@ static func _label_text(op: int, short: bool) -> String:
 	return Names.operator(op) if short else Names.signed(op)
 
 
+## True when the labels' plates in their short form (Names.operator()) keep
+## at least UiStyle.SPACE_1 between neighbours in a band of `cell` at font
+## scale `scale`; the title screen does not take a band whose labels would
+## overlap (entry menu plan T6).
+static func labels_fit(cell: float, scale: float) -> bool:
+	var px: int = TitleLayout.label_px(scale)
+	var face: Font = UiStyle.font(UiStyle.WEIGHT_SEMIBOLD)
+	var widths: Array[float] = []
+	for op: int in TitleStage.ORDER:
+		widths.append(face.get_string_size(_label_text(op, true), HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x + 2.0 * float(UiStyle.SPACE_1))
+	for i: int in range(1, widths.size()):
+		var apart: float = float(TitleStage.PILL_COLUMNS[i] - TitleStage.PILL_COLUMNS[i - 1]) * cell
+		if 0.5 * (widths[i - 1] + widths[i]) > apart - float(UiStyle.SPACE_1):
+			return false
+	return true
+
+
 # Signed labels fit when each, with its plate, is narrower than the room
 # between two pills (two cells, less a gap).
-func _signed_labels_fit() -> bool:
-	var px: int = TitleLayout.label_px(UiStyle.font_scale())
-	var face: Font = _label_font()
-	var room: float = 2.0 * _cell - float(UiStyle.SPACE_2)
+static func _signed_labels_fit(cell: float, scale: float) -> bool:
+	var px: int = TitleLayout.label_px(scale)
+	var face: Font = UiStyle.font(UiStyle.WEIGHT_SEMIBOLD)
+	var room: float = 2.0 * cell - float(UiStyle.SPACE_2)
 	for op: int in TitleStage.ORDER:
 		var width: float = face.get_string_size(_label_text(op, false), HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x + 2.0 * float(UiStyle.SPACE_1)
 		if width > room:

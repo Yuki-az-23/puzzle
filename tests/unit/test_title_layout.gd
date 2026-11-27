@@ -193,15 +193,12 @@ func test_side_band_is_beside_the_column_and_inside_the_view() -> void:
 			var rect: Rect2 = band[&"rect"]
 			assert_true(Rect2(Vector2.ZERO, view).encloses(rect), where + ": inside the view")
 			assert_true(rect.position.x >= column.end.x + float(TitleLayout.BAND_GAP) - 0.01, where + ": clear of the column")
-			assert_true(rect.size.x >= float(TitleLayout.STAGE_MIN_WIDTH), where + ": at least 9 cells of 40")
+			assert_true(rect.size.x >= float(TitleLayout.STAGE_MIN_WIDTH), where + ": at least 10 cells of 36")
 			assert_true(rect.end.y <= view.y - TitleLayout.footer_height() + 0.01, where + ": above the footer")
 			var cell: int = band[&"cell"]
 			assert_true(cell >= TitleLayout.STAGE_CELL_MIN and cell <= TitleLayout.STAGE_CELL_MAX, where + ": cell %d in bounds" % cell)
-			assert_eq(cell, clampi(floori(rect.size.x / 9.0), TitleLayout.STAGE_CELL_MIN, TitleLayout.STAGE_CELL_MAX), where + ": cell from the width")
-			# Every column's centre (both ends, where the stream fades) is inside.
-			for c: int in TitleStage.COLUMNS:
-				var x: float = TitleLayout.cell_x(band, c)
-				assert_true(x >= rect.position.x - 0.01 and x <= rect.end.x + 0.01, where + ": column %d inside" % c)
+			assert_eq(cell, clampi(floori(rect.size.x / 10.0), TitleLayout.STAGE_CELL_MIN, TitleLayout.STAGE_CELL_MAX), where + ": cell from the width")
+			_assert_whole_columns(band, where)
 			assert_near(TitleLayout.cell_x(band, TitleStage.COLUMNS - 1) - TitleLayout.cell_x(band, 0), 9.0 * float(cell), where + ": 9 cells end to end")
 			assert_near((TitleLayout.cell_x(band, 0) + TitleLayout.cell_x(band, TitleStage.COLUMNS - 1)) * 0.5, rect.get_center().x, where + ": centred", 0.01)
 
@@ -252,7 +249,7 @@ func test_side_band_does_not_fit_without_room() -> void:
 
 
 func test_top_band_across_the_width() -> void:
-	var expected: Dictionary = {Vector2(390, 664): 43, Vector2(360, 560): 40, Vector2(668, 890): 74}
+	var expected: Dictionary = {Vector2(390, 664): 39, Vector2(360, 560): 36, Vector2(668, 890): 66}
 	for view: Vector2 in UPRIGHT:
 		for scale: float in SCALES:
 			for small: bool in [false, true]:
@@ -267,15 +264,30 @@ func test_top_band_across_the_width() -> void:
 				assert_true(rect.size.y >= TitleLayout.STAGE_BAND_CELLS * float(cell) + float(TitleLayout.label_line(scale)) - 0.01, where + ": 2.6 cells and the label line")
 				assert_eq(band[&"baseline_y"], TitleLayout.band_above(cell), where + ": 1.3 cells under its top")
 				assert_true(rect.size.y <= view.y, where + ": inside the view")
+				_assert_whole_columns(band, where)
 				if small:
-					assert_eq(cell, TitleLayout.STAGE_CELL_MIN, where + ": the small band")
+					var wide: int = clampi(floori(view.x / 10.0), TitleLayout.STAGE_CELL_MIN, TitleLayout.STAGE_CELL_MAX)
+					assert_eq(cell, mini(wide, TitleLayout.STAGE_SMALL_CELL), where + ": the small band")
 				elif expected.has(view):
 					assert_eq(cell, expected[view], where + ": the cell")
 				# The same answer in right to left: the band spans the width.
 				var rtl: Dictionary = TitleLayout.stage_band(view, Rect2(), 0.0, true, true, scale, small)
 				assert_eq(rtl[&"rect"], rect, where + ": right to left the same")
 	var narrow: Dictionary = TitleLayout.stage_band(Vector2(320, 560), Rect2(), 0.0, true, false, 1.0)
-	assert_false(narrow[&"fits"], "320 wide: under 9 cells of 40")
+	assert_false(narrow[&"fits"], "320 wide: under 10 cells of 36")
+
+
+# Every column's whole cell lies inside the band: a stack of beads on an
+# end column (the Emitter's group, the collected beads) reaches half a cell
+# past the column's centre, and the band touches the window's edge (TOP,
+# and SIDE's far side), so nothing of it is cut off (entry menu plan T6).
+func _assert_whole_columns(band: Dictionary, where: String) -> void:
+	var rect: Rect2 = band[&"rect"]
+	var cell: float = float(int(band[&"cell"]))
+	var first: float = TitleLayout.cell_x(band, 0) - 0.5 * cell
+	var last: float = TitleLayout.cell_x(band, TitleStage.COLUMNS - 1) + 0.5 * cell
+	assert_true(first >= rect.position.x - 0.01 and last <= rect.end.x + 0.01,
+		where + ": columns 0 to 9 whole inside the band (%.1f..%.1f in %s)" % [first, last, str(rect)])
 
 
 func test_the_aura_stays_inside_the_band() -> void:
