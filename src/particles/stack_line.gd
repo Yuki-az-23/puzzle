@@ -31,18 +31,27 @@ extends RefCounted
 ## THE LINE. Particles sit on the line through the cell centre along their
 ## travel axis, so a stack stays on the stream's path line:
 ##   - One direction: centred on the centre, the lead in front, the others
-##     behind it in the order they arrived, spacing() cells apart: up to 4
-##     min(SPACING_MAX, LINE_CELLS / count); from STRING_FROM (5) on a string
-##     of beads LINE_CELLS (0.8 cell) long, LINE_CELLS / (count - 1) apart.
+##     behind it in the order they arrived. A SHORT LINE (up to 4 on the
+##     axis) is a row of beads that do not cover each other: neighbours'
+##     centres are their two radii plus BEAD_GAP cell apart, and the row is
+##     centred (its two outer edges are as far from the centre). So no bead
+##     hides another's digit and four small squares never read as one bar
+##     (particles polish; the mock's "3 3"). fit_scale() is the scale at
+##     which such a row fits its cell (the caller draws the stack with it).
+##     From STRING_FROM (5) on it is a string of beads LINE_CELLS (0.8 cell)
+##     long, spacing() = LINE_CELLS / (count - 1) apart, that may overlap.
 ##   - Both directions of one axis (a head-on meeting): one centred line; each
 ##     group keeps the side it came from, its lead nearest the other group.
 ##   - Two axes in one cell: each axis keeps its own line. A line with one
 ##     direction then ends CROSS_BACK cell before the centre (its lead has not
 ##     reached it), so the two leads are not drawn on top of each other.
+##     These lines keep the old spacing (min(SPACING_MAX, LINE_CELLS /
+##     count)): there is no room for a row of whole beads on both.
 ##   - THE CELL BOUND: no bead's edge leaves its cell. A line of big beads is
-##     shortened (never below one point) until its end beads fit. Up to 4
-##     beads of density 1 keep the spacing above; a string of them at the
-##     board's scale 0.62 is 0.774 cell long, not 0.8.
+##     shortened (never below one point) until its end beads fit: a row
+##     drawn above its fit_scale() closes up evenly (and overlaps), a
+##     string of density 1 at the board's scale 0.62 is 0.774 cell long,
+##     not 0.8.
 ##
 ## DIGITS. Up to 4 on an axis every digit is drawn. In a string (5 and more)
 ## a lead shows its digit, and a bead behind shows one only when its density
@@ -56,8 +65,13 @@ extends RefCounted
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 
-## The widest gap between two neighbours of a short line, in cells.
+## The widest gap between two neighbours of a short line on a crossed cell,
+## in cells.
 const SPACING_MAX: float = 0.3
+## The clear gap between two whole beads of a short line, in cells.
+const BEAD_GAP: float = 0.03
+## fit_scale() never goes below this (a row of four big beads then overlaps).
+const FIT_SCALE_MIN: float = 0.45
 ## The length a line may take, in cells: a string of beads is this long.
 const LINE_CELLS: float = 0.8
 ## From this many on one axis the line is a string of beads.
@@ -74,7 +88,8 @@ const DIGIT_PER_RADIUS: float = 1.15
 
 
 ## The gap between neighbours of `count` particles on one axis, in cells
-## (before the cell bound).
+## (before the cell bound): a string's, and a short line's on a crossed
+## cell. A short line on its own keeps its beads whole instead (THE LINE).
 static func spacing(count: int) -> float:
 	if count <= 1:
 		return 0.0
@@ -92,6 +107,33 @@ static func radius(density: int, cell: float, scale: float = 1.0) -> float:
 static func digit_width(density: int, cell: float, scale: float = 1.0) -> float:
 	var unscaled: float = cell * (RADIUS_BASE + RADIUS_PER_DENSITY * float(clampi(density, 1, GameTypes.MAX_DENSITY)))
 	return maxf(DIGIT_MIN_PX, roundf(unscaled * DIGIT_PER_RADIUS)) * DIGIT_ASPECT * scale
+
+
+## The largest scale, at most `scale`, at which each short line of one
+## cell (THE LINE: up to 4 on an axis that no other axis crosses) is a row of
+## whole beads inside the cell: 2 x the sum of their radii plus the gaps is
+## one cell. Never below FIT_SCALE_MIN, and `scale` itself for one particle,
+## a string or a crossed cell.
+static func fit_scale(dirs: Array[Vector2i], densities: Array[int], cell: float, scale: float = 1.0) -> float:
+	var sums: Array[float] = [0.0, 0.0]
+	var counts: Array[int] = [0, 0]
+	for index: int in dirs.size():
+		var dir: Vector2i = dirs[index]
+		if not GameTypes.DIRECTIONS.has(dir):
+			dir = GameTypes.DIR_RIGHT
+		var axis: int = 0 if dir.x != 0 else 1
+		counts[axis] += 1
+		sums[axis] += radius(_density(densities, index), 1.0, 1.0)
+	if counts[0] > 0 and counts[1] > 0:
+		return scale
+	var fit: float = scale
+	for axis: int in 2:
+		var count: int = counts[axis]
+		if count < 2 or count >= STRING_FROM:
+			continue
+		var room: float = 1.0 - BEAD_GAP * float(count - 1)
+		fit = minf(fit, room / (2.0 * sums[axis]))
+	return clampf(fit, minf(FIT_SCALE_MIN, scale), scale)
 
 
 ## See the header. One Dictionary {offset, lead, last, digit, order} per
@@ -143,12 +185,16 @@ static func slots(dirs: Array[Vector2i], densities: Array[int], cell: float, sca
 			first = gap * float(on_axis - 1) * 0.5
 		# Those going minus came from the plus side and keep it, lead innermost
 		# (the highest slot of theirs); those going plus take the rest, lead first.
+		var row: PackedFloat32Array = PackedFloat32Array()
+		if not crossed and on_axis >= 2 and on_axis < STRING_FROM:
+			row = _row(groups[axis], densities, scale)
 		for side: int in 2:
 			var group: Array = groups[axis][side]
 			var size: int = group.size()
 			for rank: int in size:
 				var index: int = group[rank]
 				var slot: int = minus.size() - 1 - rank if side == 1 else minus.size() + rank
+				var place: float = row[slot] if not row.is_empty() else first - gap * float(slot)
 				var digit: bool = true
 				if on_axis >= STRING_FROM and rank > 0:
 					var density: int = _density(densities, index)
@@ -156,7 +202,7 @@ static func slots(dirs: Array[Vector2i], densities: Array[int], cell: float, sca
 					digit = density != _density(densities, ahead) \
 							and gap * cell >= digit_width(density, cell, scale)
 				result[index] = {
-					"offset": unit * ((first - gap * float(slot)) * cell),
+					"offset": unit * (place * cell),
 					"lead": rank == 0,
 					"last": rank == size - 1,
 					"digit": digit,
@@ -164,6 +210,41 @@ static func slots(dirs: Array[Vector2i], densities: Array[int], cell: float, sca
 				}
 			order += size
 	return result
+
+
+# A short line's row (THE LINE): the place of each slot along the axis in
+# cells, slot 0 the most plus. Neighbours are their radii plus BEAD_GAP
+# apart, the row's outer edges are as far from the centre, and a row that
+# does not fit (drawn above its fit_scale()) closes up evenly about the
+# centre until every bead's edge is inside the cell.
+static func _row(sides: Array, densities: Array[int], scale: float) -> PackedFloat32Array:
+	var plus: Array = sides[0]
+	var minus: Array = sides[1]
+	var count: int = plus.size() + minus.size()
+	var radii: PackedFloat32Array = PackedFloat32Array()
+	radii.resize(count)
+	for rank: int in minus.size():
+		radii[minus.size() - 1 - rank] = radius(_density(densities, minus[rank]), 1.0, scale)
+	for rank: int in plus.size():
+		radii[minus.size() + rank] = radius(_density(densities, plus[rank]), 1.0, scale)
+	var places: PackedFloat32Array = PackedFloat32Array()
+	places.resize(count)
+	places[0] = 0.0
+	for slot: int in range(1, count):
+		places[slot] = places[slot - 1] - radii[slot - 1] - radii[slot] - BEAD_GAP
+	var middle: float = (places[0] + radii[0] + places[count - 1] - radii[count - 1]) * 0.5
+	var squeeze: float = 1.0
+	for slot: int in count:
+		places[slot] -= middle
+		var reach: float = absf(places[slot])
+		if reach > 0.000001:
+			squeeze = minf(squeeze, maxf(0.0, 0.5 - radii[slot]) / reach)
+	if squeeze < 1.0:
+		# Closing up keeps the order; the bead that was furthest out now
+		# touches the cell's edge.
+		for slot: int in count:
+			places[slot] *= squeeze
+	return places
 
 
 static func _axis_count(sides: Array) -> int:

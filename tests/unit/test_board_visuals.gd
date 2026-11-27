@@ -1964,6 +1964,22 @@ func test_look_values_are_neutral_by_default_and_only_drawn() -> void:
 	particle.free()
 
 
+func test_digit_fades_in_the_glass() -> void:
+	# Particles polish: under the pill's sign a digit made the cell hard to
+	# read. Outside the glass it is whole, half way in it is still read, and
+	# deep in the glass only the sign is.
+	assert_near(Particle.glass_digit_alpha(0.0), 1.0, "outside: whole")
+	assert_near(Particle.glass_digit_alpha(Particle.GLASS_DIGIT_FROM), lerpf(1.0, Particle.GLASS_ALPHA, Particle.GLASS_DIGIT_FROM), "until it fades: the bead's own alpha")
+	assert_near(Particle.glass_digit_alpha(Particle.GLASS_DIGIT_GONE), 0.0, "deep in: gone")
+	assert_near(Particle.glass_digit_alpha(1.0), 0.0, "in the glass: gone")
+	var before: float = 2.0
+	for step: int in 21:
+		var alpha: float = Particle.glass_digit_alpha(float(step) / 20.0)
+		assert_true(alpha <= before + 0.000001, "it only fades as the bead goes in (%d)" % step)
+		before = alpha
+	assert_near(Particle.glass_digit_alpha(-1.0), 1.0, "clamped")
+
+
 func test_bead_in_the_glass_fits_the_pill() -> void:
 	var cell: float = 64.0
 	for density: int in range(1, GameTypes.MAX_DENSITY + 1):

@@ -750,7 +750,6 @@ func _draw_frame(canvas: Control, picture: TutorialDemo.Frame, alpha: float) -> 
 	for spot: Vector2 in spots:
 		var group: Array[Dictionary] = sharing[spot]
 		var together: int = group.size()
-		var ghost_scale: float = 0.9 * ParticleSpawner.stack_scale(together).x
 		var dirs: Array[Vector2i] = []
 		var densities: Array[int] = []
 		for ghost: Dictionary in group:
@@ -758,6 +757,7 @@ func _draw_frame(canvas: Control, picture: TutorialDemo.Frame, alpha: float) -> 
 			var ghost_density: int = ghost["density"]
 			dirs.append(ghost_dir)
 			densities.append(ghost_density)
+		var ghost_scale: float = StackLine.fit_scale(dirs, densities, _cell, 0.9 * ParticleSpawner.stack_scale(together).x)
 		var slots: Array[Dictionary] = StackLine.slots(dirs, densities, _cell, ghost_scale)
 		var by_order: Array[int] = []
 		by_order.resize(together)

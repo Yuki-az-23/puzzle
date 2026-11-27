@@ -18,7 +18,8 @@ extends Node2D
 ## their own travel line, never in a ring. Whoever moves particles (the
 ## board's replay, the tutorial stage) hands the particles of ONE cell, in
 ## the order they arrive, to line_up(): it asks StackLine where each goes
-## and sets its stack_offset, scale (stack_scale()), ring_lead,
+## and sets its stack_offset, scale (line_scale(): stack_scale(), smaller
+## where a short line must fit as a row of whole beads), ring_lead,
 ## show_droplets and show_digit, and orders them as children so a line is
 ## drawn from its back and its lead is whole. The caller then sets the
 ## positions (cell_center(cell) + stack_offset).
@@ -54,10 +55,11 @@ extends Node2D
 ##                  rings of the particle's shape that grow out of the pill
 ##                  towards the way out, one after the other, after the landing
 ##   EFFECT_SPLIT   Prism: a thin pale line from the entry side to the pill
-##                  centre before the landing, then a ray from the centre
-##                  towards each output's place in the fan (at most 5,
-##                  SPLIT_RAY cell long), each in its output's own colour,
-##                  alpha SPLIT_ALPHA
+##                  centre before the landing, then a thin ray from the
+##                  pill's end towards each output's place in the fan (at
+##                  most 5, SPLIT_RAY cell long, its outer half fainter),
+##                  each in its output's own colour, alpha SPLIT_ALPHA; the
+##                  Prism's aura fans the same way (aura_prism.gdshaderinc)
 ## The halo follows effect_alpha(). Each HIT of a spot also adds an ACT (the
 ## effect's "acts", at most ACTS_MAX): the shape of that one landing, with
 ## its own key (the light plan's), its own real-seconds age and envelope
@@ -208,9 +210,14 @@ const ECHO_RING_WIDER: float = 0.07
 const ECHO_RING_TRAVEL: float = 0.3
 const ECHO_RING_APART: float = 0.2
 const SHAPE_STEPS: float = 0.85
-## The Prism's rays: most at once and their length (cells).
+## The Prism's rays: most at once, their length and where they start (cells
+## from the centre: the pill's end), their width (cells) and how bright
+## their outer half is.
 const SPLIT_RAYS_MAX: int = 5
 const SPLIT_RAY: float = 0.6
+const SPLIT_RAY_FROM: float = 0.4
+const SPLIT_RAY_WIDTH: float = 0.018
+const SPLIT_RAY_TAIL: float = 0.45
 
 ## WHAT IS LEFT BEHIND: the two kinds, the most alive at once, and the share
 ## of its size a ghost shrinks to.
@@ -440,6 +447,13 @@ static func stack_scale(count: int) -> Vector2:
 	return Vector2(0.62, 0.62)
 
 
+## The scale line_up() draws one cell's particles with: stack_scale(), made
+## smaller where a short line would not fit as a row of whole beads
+## (StackLine.fit_scale(), THE LINE).
+static func line_scale(dirs: Array[Vector2i], densities: Array[int], cell: float) -> float:
+	return StackLine.fit_scale(dirs, densities, cell, stack_scale(dirs.size()).x)
+
+
 ## Places the particles of ONE cell on their travel lines (STACKS in the
 ## header). `group` is every particle of that cell in the order they arrive;
 ## the cell size is this layer's. It sets each one's stack_offset, scale,
@@ -450,12 +464,12 @@ func line_up(group: Array[Particle]) -> void:
 	var count: int = group.size()
 	if count == 0:
 		return
-	var scale_now: Vector2 = stack_scale(count)
 	var dirs: Array[Vector2i] = []
 	var densities: Array[int] = []
 	for particle: Particle in group:
 		dirs.append(particle.dir)
 		densities.append(particle.density)
+	var scale_now: Vector2 = Vector2.ONE * line_scale(dirs, densities, cell_size)
 	var slots: Array[Dictionary] = StackLine.slots(dirs, densities, cell_size, scale_now.x)
 	var by_order: Array[Particle] = []
 	by_order.resize(count)
@@ -1200,14 +1214,17 @@ func _add_echo_rings(act: Dictionary, pos: Vector2, cell: float, u: float, color
 
 
 # The Prism's lines ([from, to, colour, width] each): the pale line comes
-# in from the entry side with the act's rise; after the landing a ray grows
-# from the centre towards each output's place in the fan.
+# in from the entry side with the act's rise; after the landing a thin ray
+# grows from the pill's end (SPLIT_RAY_FROM cell out of the centre) towards
+# each output's place in the fan, its outer half fainter (SPLIT_RAY_TAIL),
+# so it fades out as the mock's rays do instead of ending in a bar.
 func _add_split_lines(lines: Array[Array], act: Dictionary, pos: Vector2, cell: float, u: float, coming: float, alpha: float) -> void:
 	var from: Vector2 = act.get("from", Vector2.ZERO)
+	var thin: float = maxf(1.0, cell * SPLIT_RAY_WIDTH)
 	if from != Vector2.ZERO and coming > 0.0:
 		var edge: Vector2 = pos + from * cell * 0.5
 		var pale: Color = ThemePalette.solus()
-		lines.append([edge, edge.lerp(pos, coming * coming * (3.0 - 2.0 * coming)), Color(pale.r, pale.g, pale.b, alpha), maxf(1.0, cell * 0.02)])
+		lines.append([edge, edge.lerp(pos, coming * coming * (3.0 - 2.0 * coming)), Color(pale.r, pale.g, pale.b, alpha * SPLIT_RAY_TAIL), thin])
 	var grown: float = clampf(u / SHAPE_STEPS, 0.0, 1.0)
 	grown = 1.0 - (1.0 - grown) * (1.0 - grown)
 	var reach: float = cell * SPLIT_RAY * grown
@@ -1217,4 +1234,8 @@ func _add_split_lines(lines: Array[Array], act: Dictionary, pos: Vector2, cell: 
 	for index: int in mini(rays.size(), SPLIT_RAYS_MAX):
 		var ray: Dictionary = rays[index]
 		var color: Color = ray.get("color", Color.WHITE)
-		lines.append([pos, pos + (ray.get("dir", Vector2.ZERO) as Vector2) * reach, Color(color.r, color.g, color.b, alpha), maxf(1.5, cell * 0.04)])
+		var dir: Vector2 = ray.get("dir", Vector2.ZERO)
+		var start: Vector2 = pos + dir * cell * SPLIT_RAY_FROM
+		var middle: Vector2 = start + dir * reach * 0.5
+		lines.append([start, middle, Color(color.r, color.g, color.b, alpha), thin])
+		lines.append([middle, start + dir * reach, Color(color.r, color.g, color.b, alpha * SPLIT_RAY_TAIL), thin])

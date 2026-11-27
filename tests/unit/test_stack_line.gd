@@ -2,7 +2,9 @@ extends "res://tests/test_base.gd"
 ## StackLine (src/particles/stack_line.gd, spec 15.33 "one baseline"): the
 ## pure rule that puts the particles of one cell on their own travel line.
 ## Checks: one particle sits on the centre; n on one axis are on the line,
-## centred, evenly spaced, the lead in front; the spacing table; two travel
+## centred, evenly spaced, the lead in front; the spacing table; a short line
+## is a row of whole beads (BEAD_GAP apart, centred, the digits clear) at
+## fit_scale(), and fit_scale()'s values; two travel
 ## axes keep two lines that do not sit on each other; two directions on one
 ## axis face each other; no bead leaves the cell for 1 to 16 particles of any
 ## density; which digits are drawn (4, 12 equal, 12 with two densities, a
@@ -33,6 +35,12 @@ func _all(density: int, count: int) -> Array[int]:
 ## The scale the board draws a stack of `count` with (GameBoard._stack_scale()).
 func _scale(count: int) -> float:
 	return 1.0 if count <= 1 else (0.9 if count == 2 else (0.78 if count <= 4 else 0.62))
+
+
+## The scale ParticleSpawner.line_up() draws these with: the stack's scale,
+## made smaller where a short line would not fit as a row of whole beads.
+func _drawn(dirs: Array[Vector2i], densities: Array[int]) -> float:
+	return StackLine.fit_scale(dirs, densities, CELL, _scale(dirs.size()))
 
 
 func _offset(slot: Dictionary) -> Vector2:
@@ -75,13 +83,18 @@ func test_spacing_table() -> void:
 func test_n_on_one_axis_are_on_the_line_centred_lead_first() -> void:
 	for dir: Vector2i in GameTypes.DIRECTIONS:
 		for count: int in range(2, 13):
-			var slots: Array[Dictionary] = StackLine.slots(_dirs(dir, count), _all(1, count), CELL, _scale(count))
+			var scale: float = _drawn(_dirs(dir, count), _all(1, count))
+			var slots: Array[Dictionary] = StackLine.slots(_dirs(dir, count), _all(1, count), CELL, scale)
 			assert_eq(slots.size(), count)
 			var along: Vector2 = Vector2(dir)
 			var sum: float = 0.0
 			var before: float = INF
 			var step: float = (_offset(slots[0]) - _offset(slots[1])).dot(along)
-			assert_true(step > 0.0 and step <= StackLine.spacing(count) * CELL + 0.001, "never wider than the table: %d" % count)
+			if count < StackLine.STRING_FROM:
+				var whole: float = 2.0 * StackLine.radius(1, CELL, scale) + StackLine.BEAD_GAP * CELL
+				assert_near(step, whole, "a short line of %d is a row of whole beads" % count, 0.001)
+			else:
+				assert_true(step > 0.0 and step <= StackLine.spacing(count) * CELL + 0.001, "never wider than the table: %d" % count)
 			for index: int in count:
 				var offset: Vector2 = _offset(slots[index])
 				var t: float = offset.dot(along)
@@ -171,18 +184,64 @@ func test_never_outside_the_cell() -> void:
 
 
 func test_small_beads_keep_the_planned_spacing() -> void:
-	# The cell bound shortens a line of big beads. Up to 4 of density 1 keep
-	# the table; a string of them loses under 4 % (its end beads touch the
-	# cell's edge), and a string of density 9 is still a line.
-	for count: int in range(2, 13):
+	# The cell bound shortens a line of big beads. A string of density 1
+	# loses under 4 % (its end beads touch the cell's edge), and a string of
+	# density 9 is still a line. (Short lines: the row tests below.)
+	for count: int in range(StackLine.STRING_FROM, 13):
 		var slots: Array[Dictionary] = StackLine.slots(_dirs(RIGHT, count), _all(1, count), CELL, _scale(count))
 		var step: float = _offset(slots[0]).x - _offset(slots[1]).x
-		if count < StackLine.STRING_FROM:
-			assert_near(step, StackLine.spacing(count) * CELL, "%d" % count, 0.001)
-		else:
-			assert_true(step >= StackLine.spacing(count) * CELL * 0.96, "%d: %.2f px" % [count, step])
+		assert_true(step >= StackLine.spacing(count) * CELL * 0.96, "%d: %.2f px" % [count, step])
 	var big: Array[Dictionary] = StackLine.slots(_dirs(RIGHT, 5), _all(9, 5), CELL, _scale(5))
 	assert_true(_offset(big[0]).x - _offset(big[4]).x >= CELL * 0.5, "five of density 9 still spread over half a cell")
+
+
+func test_a_short_line_is_a_row_of_whole_beads() -> void:
+	# Particles polish: two beads of 9 going one way drew "9 9" with one digit
+	# cut off, and four small beads read as one blue bar. Up to 4 on one axis
+	# (no other axis in the cell), drawn at fit_scale(), are whole beads
+	# BEAD_GAP apart, centred, every digit clear of its neighbour.
+	var cases: Array = [[9, 9], [1, 1, 1, 1], [9, 1], [1, 9, 4], [5, 5, 5], [2, 9, 2, 9], [4, 4]]
+	for densities_raw: Array in cases:
+		var densities: Array[int] = []
+		for density: int in densities_raw:
+			densities.append(density)
+		for dir: Vector2i in GameTypes.DIRECTIONS:
+			var dirs: Array[Vector2i] = _dirs(dir, densities.size())
+			var scale: float = _drawn(dirs, densities)
+			var slots: Array[Dictionary] = StackLine.slots(dirs, densities, CELL, scale)
+			var along: Vector2 = Vector2(dir)
+			var front: float = _offset(slots[0]).dot(along) + StackLine.radius(densities[0], CELL, scale)
+			var last: int = densities.size() - 1
+			var back: float = _offset(slots[last]).dot(along) - StackLine.radius(densities[last], CELL, scale)
+			if scale > StackLine.FIT_SCALE_MIN:
+				assert_near(front + back, 0.0, "%s %s: the row is centred" % [densities, dir], 0.001)
+			assert_true(back >= -CELL * 0.5 - 0.001, "%s %s: inside the cell behind" % [densities, dir])
+			assert_true(front <= CELL * 0.5 + 0.001, "%s %s: inside the cell" % [densities, dir])
+			for index: int in range(1, densities.size()):
+				var apart: float = (_offset(slots[index - 1]) - _offset(slots[index])).dot(along)
+				var edges: float = StackLine.radius(densities[index - 1], CELL, scale) + StackLine.radius(densities[index], CELL, scale)
+				var digits: float = (StackLine.digit_width(densities[index - 1], CELL, scale) + StackLine.digit_width(densities[index], CELL, scale)) * 0.5
+				if scale > StackLine.FIT_SCALE_MIN:
+					assert_near(apart - edges, StackLine.BEAD_GAP * CELL, "%s %s: %d and %d just apart" % [densities, dir, index - 1, index], 0.001)
+				assert_true(apart > digits, "%s %s: the digits of %d and %d are clear" % [densities, dir, index - 1, index])
+				assert_true(slots[index]["digit"], "%s: every digit of a short line is drawn" % [densities])
+
+
+func test_fit_scale() -> void:
+	var one: float = StackLine.radius(1, 1.0)
+	var nine: float = StackLine.radius(9, 1.0)
+	var pair: Array[int] = [9, 9]
+	assert_near(StackLine.fit_scale(_dirs(RIGHT, 2), pair, CELL, 0.9), (1.0 - StackLine.BEAD_GAP) / (4.0 * nine), "two of 9")
+	assert_near(StackLine.fit_scale(_dirs(UP, 4), _all(1, 4), CELL, 0.78), (1.0 - 3.0 * StackLine.BEAD_GAP) / (8.0 * one), "four of 1")
+	assert_near(StackLine.fit_scale(_dirs(RIGHT, 2), _all(1, 2), CELL, 0.9), 0.9, "two small beads fit at the stack's scale")
+	assert_near(StackLine.fit_scale(_dirs(RIGHT, 4), _all(9, 4), CELL, 0.78), StackLine.FIT_SCALE_MIN, "never below the floor")
+	assert_near(StackLine.fit_scale(_dirs(RIGHT, 1), _all(9, 1), CELL, 1.0), 1.0, "one particle keeps its size")
+	assert_near(StackLine.fit_scale(_dirs(RIGHT, 5), _all(9, 5), CELL, 0.62), 0.62, "a string keeps the stack's scale")
+	var crossed: Array[Vector2i] = [RIGHT, DOWN, RIGHT]
+	assert_near(StackLine.fit_scale(crossed, _all(9, 3), CELL, 0.78), 0.78, "a crossed cell keeps the stack's scale")
+	var meeting: Array[Vector2i] = [RIGHT, LEFT]
+	assert_near(StackLine.fit_scale(meeting, pair, CELL, 0.9), (1.0 - StackLine.BEAD_GAP) / (4.0 * nine), "a head-on pair is a row too")
+	assert_near(StackLine.fit_scale(_dirs(RIGHT, 2), pair, CELL, 0.5), 0.5, "never larger than asked")
 
 
 func test_digits_up_to_four_are_all_drawn() -> void:

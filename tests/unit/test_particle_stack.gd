@@ -40,7 +40,13 @@ func _slots_of(group: Array[Particle], scale: float) -> Array[Dictionary]:
 
 
 func _check_group(layer: ParticleSpawner, group: Array[Particle], label: String) -> void:
-	var scale: Vector2 = ParticleSpawner.stack_scale(group.size())
+	var dirs: Array[Vector2i] = []
+	var densities: Array[int] = []
+	for particle: Particle in group:
+		dirs.append(particle.dir)
+		densities.append(particle.density)
+	var scale: Vector2 = Vector2.ONE * StackLine.fit_scale(dirs, densities, CELL, ParticleSpawner.stack_scale(group.size()).x)
+	assert_true(scale.x <= ParticleSpawner.stack_scale(group.size()).x, "%s: never larger than the stack's scale" % label)
 	var slots: Array[Dictionary] = _slots_of(group, scale.x)
 	for index: int in group.size():
 		var particle: Particle = group[index]

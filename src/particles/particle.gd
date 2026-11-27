@@ -101,7 +101,10 @@ extends Node2D
 ##                  to fit inside the pill (glass_scale(): never wider than
 ##                  GLASS_FIT_CELL x 2 of the cell), drawn at GLASS_ALPHA and
 ##                  leaning GLASS_TINT towards `immerse_color` (the operator
-##                  colour). The spawner draws the pill's sign over it.
+##                  colour). The spawner draws the pill's sign over it, and
+##                  the digit fades out as it goes in (glass_digit_alpha():
+##                  gone from GLASS_DIGIT_GONE, so the sign reads alone, as
+##                  in the mock; the digit is back as the bead comes out).
 ##   mark           0..1 how much of the state's mark shows (the Dense rim
 ##                  and darker body, the facets, the droplets, how far the
 ##                  Fragmented quarters sit apart); 1 = all of it
@@ -175,6 +178,10 @@ const GLASS_ALPHA: float = 0.55
 const GLASS_TINT: float = 0.35
 const GLASS_FIT_MAX: float = 0.88
 const GLASS_FIT_CELL: float = 0.24
+## The digit of a bead going into the glass fades between these immerse
+## values (glass_digit_alpha()).
+const GLASS_DIGIT_FROM: float = 0.35
+const GLASS_DIGIT_GONE: float = 0.85
 
 ## A ring fainter than this (alpha) is not drawn.
 const RING_MIN_ALPHA: float = 0.004
@@ -405,6 +412,15 @@ func clear_look() -> void:
 ## True when no look value changes the drawing.
 func look_is_neutral() -> bool:
 	return is_equal_approx(look_scale, 1.0) and shown_density < 0 and immerse <= 0.0 and mark >= 1.0 and nudge == Vector2.ZERO
+
+
+## The alpha of a bead's digit (and state letters) `p_immerse` 0..1 in the
+## glass: the bead's own alpha, fading out between GLASS_DIGIT_FROM and
+## GLASS_DIGIT_GONE, so in the glass only the pill's sign is read. (The high
+## contrast drawing does not ease: it keeps its digit.)
+static func glass_digit_alpha(p_immerse: float) -> float:
+	var inside: float = clampf(p_immerse, 0.0, 1.0)
+	return lerpf(1.0, GLASS_ALPHA, inside) * (1.0 - smoothstep(GLASS_DIGIT_FROM, GLASS_DIGIT_GONE, inside))
 
 
 ## The scale that brings a bead of `radius_px` (as drawn: with the stack's
