@@ -87,6 +87,32 @@ extends Node2D
 ## dropped_effects() do not count them. Nothing is drawn of them under
 ## reduced motion or in high contrast (the driver adds none there).
 ##
+## THE MEETINGS (spec 15.33 "Meetings are a look, never a rule"; the rules
+## are the pure ParticleMeetings, src/ui/look/particle_meetings.gd). When
+## two particles of different types pass near each other or travel together
+## each takes a little of the other's colour for MEETING_SECONDS (1.0 s of
+## real time, the usual envelope: rise 0.5 s, fall 0.5 s). The replay's
+## driver finds the pairs once per cascade step (ReplayLooks.start_step())
+## and calls add_meeting(a, b). They are their own short list, NOT effects:
+## effect_count(), effects_of() and dropped_effects() do not count them, and
+## they take nothing from the dozen. At most ParticleMeetings.cap_for() are
+## alive (6 at Full, 3 at Light; meeting_room()); one more is not added
+## (its moment passes, so it cannot wait). A particle is in one at a time
+## (meeting_busy()). Each frame a meeting follows its two beads; when one is
+## collected or removed that end stays where it was and the light finishes
+## its fall. Drawn on the additive "Lights" child, under the beads:
+##   Full   a thread: one soft quad between the two centres, the first
+##          particle's colour at its end and the second's at the other,
+##          alpha MEETING_THREAD_ALPHA x light x (1 - length /
+##          MEETING_THREAD_CELLS cells); on each bead a HALO quad of the
+##          OTHER's colour, MEETING_HALO_REACH radii wide, alpha
+##          MEETING_HALO_ALPHA x light; and each bead's rings lean halfway
+##          to the other's colour (Particle.ring_lean; no new ring)
+##   Light  the two halos only
+##   reduced motion, high contrast: none is added and none is drawn
+## Only the two particles' own colours: no white, no red, nothing shakes. A
+## bead's body, shape and digit are never recoloured.
+##
 ## LIGHT (Dark Stage, spec "no flash"): every effect lasts at least
 ## StageLight.effect_seconds(duration) (1.0 s) and its colour alpha is
 ## multiplied by effect_alpha() = StageLight.envelope(age, dur): it rises
@@ -134,6 +160,7 @@ const OperatorView := preload("res://src/operators/operator_view.gd")
 const BeadTextures := preload("res://src/ui/look/bead_textures.gd")
 const LightTextures := preload("res://src/ui/light_textures.gd")
 const LookLevel := preload("res://src/ui/look/look_level.gd")
+const ParticleMeetings := preload("res://src/ui/look/particle_meetings.gd")
 
 ## Effects at which an ambient effect gives way (THE DOZEN).
 const MAX_LIT_EFFECTS: int = 12
@@ -187,6 +214,17 @@ const REMAINS_MAX: int = 8
 const GHOST_END_SCALE: float = 0.3
 const SKIN_END_SCALE: float = 1.2
 
+## THE MEETINGS: real seconds one lasts; the thread's alpha, the length
+## (cells) at which it is gone and its half width (cells; at least
+## MEETING_THREAD_MIN_PX); the tint halo's alpha and its half side in bead radii.
+const MEETING_SECONDS: float = 1.0
+const MEETING_THREAD_ALPHA: float = 0.4
+const MEETING_THREAD_CELLS: float = 2.0
+const MEETING_THREAD_HALF: float = 0.05
+const MEETING_THREAD_MIN_PX: float = 2.0
+const MEETING_HALO_ALPHA: float = 0.3
+const MEETING_HALO_REACH: float = 2.4
+
 ## Pixel size of one grid cell. Change it with set_cell_size().
 var cell_size: float = 64.0
 ## Effect playback speed (the board's cascade speed).
@@ -208,6 +246,7 @@ var _signs: Array[Dictionary] = []
 var _lights_node: Node2D = null
 var _remains_node: Node2D = null
 var _remains: Array[Dictionary] = []
+var _meetings: Array[Dictionary] = []
 # The quads of the operators' light and of the remains (one draw call each).
 var _light_quads: Particle.Quads = Particle.Quads.new()
 var _remains_quads: Particle.Quads = Particle.Quads.new()
@@ -262,8 +301,9 @@ func _process(delta: float) -> void:
 		left["age"] = float(left["age"]) + seconds
 		if float(left["age"]) >= StageLight.FALL_SECONDS:
 			_remains.remove_at(at)
+	_step_meetings(seconds)
 	_redraw_overlays()
-	if _effects.is_empty() and _remains.is_empty():
+	if _effects.is_empty() and _remains.is_empty() and _meetings.is_empty():
 		set_process(false)
 
 
@@ -344,8 +384,8 @@ func remove(id: int) -> void:
 		particle.queue_free()
 
 
-## Removes every particle (and so every sign). Effects and what is left
-## behind keep playing unless `effects_too`.
+## Removes every particle (and so every sign). Effects, what is left
+## behind and meetings keep playing unless `effects_too`.
 func clear(effects_too: bool = false) -> void:
 	for id: int in _particles.keys():
 		remove(id)
@@ -353,6 +393,7 @@ func clear(effects_too: bool = false) -> void:
 	if effects_too:
 		_effects.clear()
 		_remains.clear()
+		_meetings.clear()
 		_redraw_overlays()
 		if _signs_node != null:
 			_signs_node.queue_redraw()
@@ -522,6 +563,11 @@ func set_cell_size(new_size: float) -> void:
 		left["pos"] = (left["pos"] as Vector2) * ratio
 		left["drift"] = (left["drift"] as Vector2) * ratio
 		left["radius"] = float(left["radius"]) * ratio
+	for meeting: Dictionary in _meetings:
+		for key: String in ["pos_a", "pos_b"]:
+			meeting[key] = (meeting[key] as Vector2) * ratio
+		for key: String in ["radius_a", "radius_b"]:
+			meeting[key] = float(meeting[key]) * ratio
 	_redraw_overlays()
 	if _signs_node != null:
 		_signs_node.queue_redraw()
@@ -739,6 +785,122 @@ func _draw_remains() -> void:
 
 
 # ----------------------------------------------------------------------------
+# The meetings
+# ----------------------------------------------------------------------------
+
+## THE MEETINGS: the particles `a` and `b` (ids) meet. False when it was not
+## added: one of them is not on the board or is in a meeting already, they
+## are the same particle or type, or there is no room (meeting_room()).
+func add_meeting(a: int, b: int) -> bool:
+	if a == b or meeting_room() <= 0:
+		return false
+	var first: Particle = get_particle(a)
+	var second: Particle = get_particle(b)
+	if first == null or second == null or first.type == second.type:
+		return false
+	for meeting: Dictionary in _meetings:
+		if int(meeting["a"]) == a or int(meeting["b"]) == a or int(meeting["a"]) == b or int(meeting["b"]) == b:
+			return false
+	_meetings.append({
+		"a": a, "b": b, "type_a": first.type, "type_b": second.type,
+		"pos_a": first.position + first.nudge, "pos_b": second.position + second.nudge,
+		"radius_a": first.drawn_radius(), "radius_b": second.drawn_radius(),
+		"age": 0.0, "dur": StageLight.effect_seconds(MEETING_SECONDS),
+	})
+	set_process(true)
+	return true
+
+
+## Meetings alive.
+func meeting_count() -> int:
+	return _meetings.size()
+
+
+## How many more may start now: ParticleMeetings.cap_for() of the look level
+## (6 at Full, 3 at Light, none under reduced motion or in high contrast)
+## less the ones alive; never under 0.
+func meeting_room() -> int:
+	return maxi(0, ParticleMeetings.cap_for(LookLevel.of_settings(ThemePalette.settings())) - _meetings.size())
+
+
+## The ids of the particles that are in a meeting now.
+func meeting_busy() -> Dictionary[int, bool]:
+	var busy: Dictionary[int, bool] = {}
+	for meeting: Dictionary in _meetings:
+		busy[int(meeting["a"])] = true
+		busy[int(meeting["b"])] = true
+	return busy
+
+
+## Copies of the meetings alive ({a, b, type_a, type_b, pos_a, pos_b (layer
+## pixels), radius_a, radius_b (pixels), age, dur}), oldest first, for tests.
+func meetings() -> Array[Dictionary]:
+	return _meetings.duplicate(true)
+
+
+## The light 0..1 of one of meetings(): StageLight.envelope() of its
+## real-seconds age (it rises over 0.5 s and falls over 0.5 s).
+static func meeting_alpha(entry: Dictionary) -> float:
+	return StageLight.envelope(float(entry.get("age", 0.0)), float(entry.get("dur", 0.0)))
+
+
+# One frame of the meetings: each ages in real seconds, follows its two
+# beads while they are there, and tells them how far their rings lean.
+func _step_meetings(seconds: float) -> void:
+	if _meetings.is_empty():
+		return
+	var leans: bool = LookLevel.meeting_thread(LookLevel.of_settings(ThemePalette.settings()))
+	for at: int in range(_meetings.size() - 1, -1, -1):
+		var meeting: Dictionary = _meetings[at]
+		meeting["age"] = float(meeting["age"]) + seconds
+		var over: bool = float(meeting["age"]) >= float(meeting["dur"])
+		var light: float = 0.0 if over or not leans else meeting_alpha(meeting)
+		for side: Array in [["a", "b"], ["b", "a"]]:
+			var particle: Particle = get_particle(int(meeting[side[0]]))
+			if particle == null or not is_instance_valid(particle):
+				continue
+			meeting["pos_" + side[0]] = particle.position + particle.nudge
+			meeting["radius_" + side[0]] = particle.drawn_radius()
+			var other: Color = ThemePalette.particle_color(int(meeting["type_" + side[1]]))
+			particle.ring_lean = Color(other.r, other.g, other.b, light)
+		if over:
+			_meetings.remove_at(at)
+
+
+# THE MEETINGS on the "Lights" child: the two tint halos, and at Full the
+# thread between the two beads.
+func _add_meeting_quads(cell: float) -> void:
+	var look: StringName = LookLevel.of_settings(ThemePalette.settings())
+	if _meetings.is_empty() or not LookLevel.meeting_tint(look):
+		return
+	var thread: bool = LookLevel.meeting_thread(look)
+	var halo_uv: Rect2 = BeadTextures.halo_uv()
+	var middle: float = halo_uv.position.x + halo_uv.size.x * 0.5
+	var across_uv: Rect2 = Rect2(middle, halo_uv.position.y, 0.0, halo_uv.size.y)
+	for meeting: Dictionary in _meetings:
+		var light: float = meeting_alpha(meeting)
+		if light <= 0.0:
+			continue
+		var pos_a: Vector2 = meeting["pos_a"]
+		var pos_b: Vector2 = meeting["pos_b"]
+		var color_a: Color = ThemePalette.particle_color(int(meeting["type_a"]))
+		var color_b: Color = ThemePalette.particle_color(int(meeting["type_b"]))
+		# Each bead takes a faint halo of the other's colour.
+		_light_quads.add_square(Particle.LAYER_LIGHT, pos_a, float(meeting["radius_a"]) * MEETING_HALO_REACH, halo_uv,
+			Color(color_b.r, color_b.g, color_b.b, MEETING_HALO_ALPHA * light))
+		_light_quads.add_square(Particle.LAYER_LIGHT, pos_b, float(meeting["radius_b"]) * MEETING_HALO_REACH, halo_uv,
+			Color(color_a.r, color_a.g, color_a.b, MEETING_HALO_ALPHA * light))
+		if not thread:
+			continue
+		var length: float = pos_a.distance_to(pos_b)
+		var alpha: float = MEETING_THREAD_ALPHA * light * (1.0 - length / (MEETING_THREAD_CELLS * cell))
+		if length < 1.0 or alpha <= 0.0:
+			continue
+		_light_quads.add_span(Particle.LAYER_LIGHT, pos_a, pos_b, maxf(MEETING_THREAD_MIN_PX, cell * MEETING_THREAD_HALF), across_uv,
+			Color(color_a.r, color_a.g, color_a.b, alpha), Color(color_b.r, color_b.g, color_b.b, alpha))
+
+
+# ----------------------------------------------------------------------------
 # The dozen
 # ----------------------------------------------------------------------------
 
@@ -911,6 +1073,7 @@ func _draw_lights() -> void:
 					_add_echo_rings(act, pos, cell, u, Color(color.r, color.g, color.b, ECHO_RING_ALPHA * lit))
 				EFFECT_SPLIT:
 					_add_split_lines(lines, act, pos, cell, u, coming, SPLIT_ALPHA * lit)
+	_add_meeting_quads(cell)
 	Particle.draw_bead(canvas, _light_quads, Particle.LAYER_LIGHT)
 	for line: Array in lines:
 		canvas.draw_line(line[0], line[1], line[2], line[3], true)

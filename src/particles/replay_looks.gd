@@ -6,7 +6,8 @@ extends RefCounted
 ## particles' look values (Particle THE LOOK VALUES: look_scale,
 ## shown_density, immerse, mark, nudge) and into the signs the spawner draws
 ## over a bead in an operator's glass; it starts each operator's light
-## (light_up()) and adds what a Tide leaves behind (land_step()). It has no
+## (light_up()), adds what a Tide leaves behind (land_step()) and finds the
+## meetings of each step (start_step()). It has no
 ## clock of its own: a speed change or a skip needs no rebuild, and the
 ## replay is not one frame longer. It reads the OperatorEffectPlan and never
 ## the rules; it changes nothing but drawing.
@@ -15,7 +16,8 @@ extends RefCounted
 ##     var looks: ReplayLooks = ReplayLooks.new()
 ##     looks.begin(OperatorEffectPlan.build(result), particle_layer, MOVE_FRACTION)
 ##     looks.light_up(key, lead, step_seconds) # with the pill's light hit
-##     looks.start_step(i)                     # when step i starts
+##     looks.start_step(i)                     # when step i starts, after
+##                                             # its particles got move_to
 ##     looks.land_step(i)                      # after the landing's events
 ##                                             # and the restack of step i
 ##     looks.frame(step, fraction, landed)     # every frame of the replay
@@ -92,6 +94,16 @@ extends RefCounted
 ## Each has the key "<entry key>:<particle id>", so it is added once and a
 ## later act never restarts it. They are real-seconds things of the spawner
 ## and play on after finish(). None at a level without halos.
+##
+## MEETINGS (spec 15.33 "Meetings are a look, never a rule"; ParticleSpawner
+## THE MEETINGS). start_step() asks the pure ParticleMeetings, once per
+## cascade step, which particles of different types come within
+## ParticleMeetings.REACH of each other during the step, from where every
+## particle is and where it lands, and hands the spawner the pairs it has
+## room for. Each pair has its moment once in a replay (begin() and
+## finish() forget them). A meeting is the spawner's, on real seconds: it
+## plays on after finish(). None under reduced motion or in high contrast.
+## Call start_step() after the step's particles were given their move_to.
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const OperatorEffectPlan := preload("res://src/systems/operator_effect_plan.gd")
@@ -99,6 +111,7 @@ const Particle := preload("res://src/particles/particle.gd")
 const ParticleSpawner := preload("res://src/particles/particle_spawner.gd")
 const LookLevel := preload("res://src/ui/look/look_level.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
+const ParticleMeetings := preload("res://src/ui/look/particle_meetings.gd")
 
 ## An Echo's later outputs start at this share of their size.
 const PEEL_FROM_SCALE: float = 0.6
@@ -123,6 +136,10 @@ const GHOSTS_MAX: int = 3
 const GHOST_GAP: float = 0.14
 const REMAINS_REACH: float = 0.45
 
+## MEETINGS: false finds none (for the tests that prove nothing but the
+## picture depends on them).
+static var meetings_enabled: bool = true
+
 var _plan: OperatorEffectPlan = null
 var _spawner: ParticleSpawner = null
 var _land: float = 0.6
@@ -132,6 +149,9 @@ var _peel: Dictionary[int, Vector2] = {}
 var _fan: Dictionary[int, Vector2] = {}
 # ids whose look was set by the last frame().
 var _touched: Dictionary[int, bool] = {}
+# MEETINGS: the pairs (lower id, higher id) that have had their moment in
+# this replay.
+var _met: Dictionary[Vector2i, bool] = {}
 
 
 ## Starts a replay: `plan` of its turn, the `spawner` that holds its
@@ -143,10 +163,24 @@ func begin(plan: OperatorEffectPlan, spawner: ParticleSpawner, land_fraction: fl
 	_land = clampf(land_fraction, 0.0, 1.0)
 
 
-## Step `step` starts (its particles set off). Nothing to do yet; the
-## meetings of plan T10 are found here, once per step.
+## Step `step` starts: its particles have been told where they go (their
+## position is where they are, move_to where they land). Finds the step's
+## meetings (MEETINGS in the header), once per step, never per frame.
 func start_step(_step: int) -> void:
-	pass
+	if not meetings_enabled or _spawner == null or not is_instance_valid(_spawner):
+		return
+	if ParticleMeetings.cap_for(LookLevel.of_settings(ThemePalette.settings())) <= 0:
+		return
+	var cell_px: float = maxf(_spawner.cell_size, 0.001)
+	var all: Array[Particle] = _spawner.all_particles()
+	var moves: Array[Dictionary] = []
+	# The leads of the stacks first: they stand for their cell.
+	for leads: bool in [true, false]:
+		for particle: Particle in all:
+			if particle.ring_lead == leads:
+				moves.append({"id": particle.particle_id, "type": particle.type, "from": particle.position / cell_px, "to": particle.move_to / cell_px})
+	for pair: Dictionary in ParticleMeetings.find(moves, ParticleMeetings.REACH, _spawner.meeting_room(), _spawner.meeting_busy(), _met):
+		_spawner.add_meeting(int(pair["a"]), int(pair["b"]))
 
 
 ## The light hit of the entry `key` is due (THE LIGHT in the header): starts
@@ -387,6 +421,7 @@ func finish() -> void:
 	_touched = {}
 	_peel = {}
 	_fan = {}
+	_met = {}
 	_plan = null
 	_spawner = null
 

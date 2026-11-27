@@ -55,6 +55,10 @@ extends Node2D
 ## never pops in. Only a level with no rings at all (a settings change) cuts
 ## them at once, as it cuts the halo. rings_on(), ring_count() and
 ## ring_light() tell the tests what is lit.
+## While the particle meets one of another type (ParticleSpawner THE
+## MEETINGS) the layer sets `ring_lean`: the rings lean halfway (RING_LEAN)
+## to the other's ring colour and back, with the meeting's light. No ring is
+## added, and the body, the shape and the digit are never recoloured.
 ##
 ## THE HIGH CONTRAST DRAWING (the drawing every level had before 15.33):
 ## the flat shape with its fill pattern (circle solid, square diagonal
@@ -177,6 +181,9 @@ const RING_MIN_ALPHA: float = 0.004
 ## Seconds over which a bead's rings start to fall behind when it sets off,
 ## and come back round it when it stops (a movement, not a light).
 const RING_LAG_EASE: float = 0.25
+## How far a ring leans to the colour of a particle this one meets, at the
+## meeting's peak (`ring_lean`).
+const RING_LEAN: float = 0.5
 
 ## Share of the shape radius that the light core takes (at least CORE_MIN px).
 const CORE_SHARE: float = 0.22
@@ -223,6 +230,25 @@ class Quads extends RefCounted:
 		colors.append(color)
 		colors.append(color)
 		colors.append(color)
+		layers.append(layer)
+
+	## A band from `from` to `to`, `half_width` to each side, with `uv` laid
+	## across it (its top on one edge, its bottom on the other, the same all
+	## along) and the colour going from `color_from` to `color_to`.
+	func add_span(layer: int, from: Vector2, to: Vector2, half_width: float, uv: Rect2, color_from: Color, color_to: Color) -> void:
+		var side: Vector2 = (to - from).orthogonal().normalized() * half_width
+		points.append(from - side)
+		points.append(to - side)
+		points.append(to + side)
+		points.append(from + side)
+		uvs.append(uv.position)
+		uvs.append(Vector2(uv.end.x, uv.position.y))
+		uvs.append(uv.end)
+		uvs.append(Vector2(uv.position.x, uv.end.y))
+		colors.append(color_from)
+		colors.append(color_to)
+		colors.append(color_to)
+		colors.append(color_from)
 		layers.append(layer)
 
 	## A square quad of half side `half` around `center`.
@@ -281,6 +307,11 @@ var ring_lead: bool = true
 ## Rings: particles on the board, which lowers the count on a crowded board
 ## (ParticleSpawner.settle_rings(), once per cascade step).
 var ring_crowd: int = 1
+## A MEETING (spec 15.33; ParticleSpawner THE MEETINGS): the colour of the
+## particle this one meets, its alpha the meeting's light 0..1. The rings
+## lean RING_LEAN x that alpha towards it; alpha 0: no meeting. The layer
+## sets it each frame; the body, shape and digit never take it.
+var ring_lean: Color = Color(0.0, 0.0, 0.0, 0.0)
 ## The look values (THE LOOK VALUES in the header). Set them with set_look().
 var look_scale: float = 1.0
 var shown_density: int = -1
@@ -485,7 +516,7 @@ func _draw() -> void:
 			mark, Color(immerse_color.r, immerse_color.g, immerse_color.b, GLASS_TINT * immerse))
 		# The rings keep the bead's own radius: they do not breathe with it.
 		ring_quads(_quads, center, radius(), type, state, 1.0, Vector2(dir), look,
-			_ring_on, _ring_turn, particle_id, _ring_age, cell_size, _ring_moving)
+			_ring_on, _ring_turn, particle_id, _ring_age, cell_size, _ring_moving, ring_lean)
 		draw_bead(self, _quads, LAYER_BEAD)
 		draw_labels(self, center, body, digit_label(), sub_label, alpha)
 	if _light != null:
@@ -723,15 +754,21 @@ static func _add_quarters(out: Quads, center: Vector2, radius_px: float, half: f
 ##   age        seconds since the bead appeared (a new bead's rings are dark)
 ##   cell_px    the cell size the ring's growth is held to
 ##   moving     0..1 how much the bead is under way (ParticleRings.lag())
+##   lean       the colour of a particle this one meets, alpha 0..1 = the
+##              meeting's light: the rings lean RING_LEAN x alpha towards its
+##              ring colour (no new ring, the alpha stays the ring's own)
 static func ring_quads(
 		out: Quads, center: Vector2, radius_px: float, p_type: int, p_state: int, alpha: float,
 		trail_dir: Vector2, look: StringName, on: Array[bool], turn: float, id: int, age: float,
-		cell_px: float, moving: float = 0.0) -> void:
+		cell_px: float, moving: float = 0.0, lean: Color = Color(0.0, 0.0, 0.0, 0.0)) -> void:
 	var most: int = mini(LookLevel.rings_per_particle(look), on.size())
 	if most <= 0 or radius_px < 2.0:
 		return
 	var shape: StringName = GameTypes.particle_shape(p_type)
 	var color: Color = ParticleRings.tint(ThemePalette.particle_color(p_type), p_state)
+	if lean.a > 0.0:
+		var other: Color = ParticleRings.tint(Color(lean.r, lean.g, lean.b), GameTypes.ParticleState.DRIFTING)
+		color = color.lerp(other, RING_LEAN * clampf(lean.a, 0.0, 1.0))
 	var back: Vector2 = -trail_dir.normalized() if trail_dir != Vector2.ZERO else Vector2.ZERO
 	var half_side: float = BeadTextures.half_side(BeadTextures.Part.RING)
 	for slot: int in most:

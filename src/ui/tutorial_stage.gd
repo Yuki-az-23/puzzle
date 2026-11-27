@@ -27,7 +27,9 @@ extends Control
 ## clock; nothing of it is copied here. The calls, each next to the board's:
 ##   begin()       at the first "step" entry of a beat, with the
 ##                 OperatorEffectPlan of that beat's TurnResult
-##   start_step()  in _start_step()
+##   start_step()  at the end of _start_step(), once the step's particles
+##                 know where they go: the step's meetings are found from
+##                 that (ParticleSpawner THE MEETINGS; a look only)
 ##   light_up()    in _land_step(), for each acting operator of the step,
 ##                 with lead 0: the stage has no ReplayLightPlan, so the
 ##                 light starts AT the landing, as its pill's does, and
@@ -1116,7 +1118,6 @@ func _start_step(index: int) -> void:
 	_moves.clear()
 	_entry["step"] = index
 	_looks_step = index
-	_looks.start_step(index)
 	var step: Array = _result.steps[index]
 	var heading: Dictionary[Vector2i, Array] = {}
 	for event: Dictionary in step:
@@ -1141,6 +1142,8 @@ func _start_step(index: int) -> void:
 			particle.move_from = particle.position
 			particle.move_to = _particles.cell_center(to) + particle.stack_offset
 			_moves.append(particle)
+	# After the moves are known: the step's meetings are found from them.
+	_looks.start_step(index)
 	if _moves.is_empty():
 		_land_step()
 

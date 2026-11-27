@@ -122,10 +122,19 @@ extends SceneTree
 ## motion keeps the still stage without grain, spec 11); after a rewind no
 ## light rises and every lit one only falls to 0; on level 25 at the
 ## fastest cascade speed the visible light quads (_visible_light_quads())
-## never exceed operators + (1 + rings per particle) x particles + 12 (spec
-## 15.33: a particle's light is its halo and its rings, LookLevel.
-## rings_per_particle() at most; an Excited bead's droplets are not light),
-## only a lead has rings, and rings showed.
+## never exceed operators + (1 + rings per particle) x particles + 12 + 6
+## (spec 15.33: a particle's light is its halo and its rings, LookLevel.
+## rings_per_particle() at most; an Excited bead's droplets are not light;
+## the 6 are the live meetings), only a lead has rings, and rings showed.
+## Meetings (spec 15.33 "a look, never a rule", plan T10; _test_meetings()):
+## levels 17, 20 and 25 played to their end at Full show meetings (level
+## 17's are its Prism pairs, which leave one cell together), never more
+## alive than ParticleMeetings.cap_for(), a particle in one at a time, only
+## between two types, the light never faster than LIGHT_EASE_MIN, rings lean
+## only at Full (at Light a meeting is the halo tint), none in high contrast
+## or under reduced motion; level 20 played with ReplayLooks.meetings_enabled
+## off shows none and ends with the same score, stars, attempt record and
+## action log (its events without their times); dropped_effects() holds spawn glints only.
 ##
 ## Nothing here depends on the layout of a particular level: cells are picked
 ## from the session (free cells, the first source, the first collector).
@@ -170,6 +179,7 @@ const GridCell := preload("res://src/grid/grid_cell.gd")
 const StackLine := preload("res://src/particles/stack_line.gd")
 const OperatorEffectPlan := preload("res://src/systems/operator_effect_plan.gd")
 const ReplayLooks := preload("res://src/particles/replay_looks.gd")
+const ParticleMeetings := preload("res://src/ui/look/particle_meetings.gd")
 
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
 const SCRATCH_SAVE: String = "user://test_board_smoke_save.cfg"
@@ -374,6 +384,7 @@ func _run() -> void:
 	await _test_wave_in_sync()
 	await _test_stack_lines()
 	await _test_bead_changes()
+	await _test_meetings()
 	if _detail > 0:
 		await _test_particle_cell_descriptions()
 	await _test_missing_level()
@@ -2610,7 +2621,8 @@ func _step_lights(board: Control, delta: float = LIGHT_DT) -> void:
 ## halo_alpha() > 0.01), "rings" (the rings those particles draw now,
 ## Particle.ring_count(); "ringed" is the most on one particle) and "effects"
 ## (particle-layer effects with effect_alpha() > 0); "listed" is every
-## effect EFFECT_KINDS found, lit or not. "droplets" (the droplets behind shown Excited beads, droplet_count()
+## effect EFFECT_KINDS found, lit or not; "meetings" the live meetings
+## (ParticleSpawner.meeting_count(); not effects). "droplets" (the droplets behind shown Excited beads, droplet_count()
 ## each; none in high contrast, where there is no bead) are counted for
 ## information only: they are not light (spec 15.33), as the solid ghost
 ## trail of an Excited particle in high contrast is not.
@@ -2644,13 +2656,14 @@ func _light_quad_parts(board: Control) -> Dictionary:
 			listed += 1
 			if ParticleSpawner.effect_alpha(effect) > 0.0:
 				effects += 1
-	return {"auras": auras, "halos": halos, "rings": rings, "ringed": ringed, "droplets": droplets, "effects": effects, "listed": listed}
+	return {"auras": auras, "halos": halos, "rings": rings, "ringed": ringed, "droplets": droplets, "effects": effects, "listed": listed,
+		"meetings": layer.meeting_count()}
 
 
-## The visible lights: auras + halos + rings + lit effects.
+## The visible lights: auras + halos + rings + lit effects + live meetings.
 func _visible_light_quads(board: Control) -> int:
 	var parts: Dictionary = _light_quad_parts(board)
-	return int(parts["auras"]) + int(parts["halos"]) + int(parts["rings"]) + int(parts["effects"])
+	return int(parts["auras"]) + int(parts["halos"]) + int(parts["rings"]) + int(parts["effects"]) + int(parts["meetings"])
 
 
 ## Lit on act, then setting flips mid-replay. The Echo stays dark until
@@ -2905,11 +2918,141 @@ func _test_removed_light_fades(echo: Dictionary, frame: Vector2, portrait: bool,
 	await _free_framed_board(board)
 
 
+## Meetings (spec 15.33, plan T10) on the real board: see the header.
+func _test_meetings() -> void:
+	print("")
+	print("--- Meetings: a look, never a rule ---")
+	var count: int = _levels.call("get_level_count")
+	var with: Dictionary = {}
+	for n: int in [17, 20, 25]:
+		if n > count or not _levels.call("has_level", n):
+			continue
+		var got: Dictionary = await _test_meetings_on(n, &"full")
+		_check(int(got["started"]) >= 1, "level %d: meetings showed at Full (%d)" % [n, int(got["started"])])
+		_check(int(got["leaned"]) > 0, "level %d: rings leaned to the other's colour (%d frames)" % [n, int(got["leaned"])])
+		if n == 17:
+			_check(int(got["together"]) >= 1, "level 17: a Prism's two types met as they left it (%d)" % int(got["together"]))
+		if n == 20:
+			with = got
+	if not (20 <= count and _levels.call("has_level", 20)):
+		return
+	ReplayLooks.meetings_enabled = false
+	var without: Dictionary = await _test_meetings_on(20, &"off")
+	ReplayLooks.meetings_enabled = true
+	_check(int(without["started"]) == 0, "switched off: no meeting (%d)" % int(without["started"]))
+	for key: String in ["score", "stars", "outcome", "record", "log"]:
+		_check(with.get(key) == without.get(key), "level 20: the %s is the same with meetings and without" % key)
+	_check(with.get("frames") == without.get("frames"), "level 20: the replays are as long with meetings as without (%s, %s frames)" % [with.get("frames"), without.get("frames")])
+	_set_setting("graphics", &"graphics", LookLevel.LIGHT)
+	var light: Dictionary = await _test_meetings_on(20, &"light")
+	_set_setting("graphics", &"graphics", LookLevel.FULL)
+	_check(int(light["started"]) >= 1 and int(light["leaned"]) == 0, "Light: meetings are the halo tint only, no ring leans (%d meetings, %d frames leaning)" % [int(light["started"]), int(light["leaned"])])
+	for mode: StringName in [&"contrast", &"reduced"]:
+		var property: String = "high_contrast_mode" if mode == &"contrast" else "reduced_motion"
+		var key: StringName = &"high_contrast" if mode == &"contrast" else &"reduced_motion"
+		_set_setting(property, key, true)
+		var none: Dictionary = await _test_meetings_on(20, mode)
+		_set_setting(property, key, false)
+		await _frames(2)
+		_check(int(none["started"]) == 0 and int(none["leaned"]) == 0, "%s: no meeting (%d)" % [mode, int(none["started"])])
+		for key_same: String in ["score", "stars", "outcome", "record"]:
+			_check(with.get(key_same) == none.get(key_same), "%s: level 20 ends with the same %s" % [mode, key_same])
+
+
+## Level `n` played to its end at cascade speed 1, stepped at 1/60 s.
+## Returns {started (meetings seen starting), together (of them between two
+## particles that were in one cell), leaned (frames with a leaning ring),
+## frames, score, stars, outcome, record, log}.
+func _test_meetings_on(n: int, mode: StringName) -> Dictionary:
+	var name: String = "meetings, level %d (%s)" % [n, mode]
+	var board: Control = await _make_framed_board(n, Vector2(1280.0, 1280.0), false)
+	board.set_process(false)
+	board.call("set_cascade_speed", 1.0)
+	var session: GameSession = _session_of(board)
+	var layer: ParticleSpawner = board.get_node("ParticleLayer") as ParticleSpawner
+	var cap: int = ParticleMeetings.cap_for(LookLevel.of_settings(ThemePalette.settings()))
+	var waves: int = 0
+	var frames: int = 0
+	var started: int = 0
+	var together: int = 0
+	var leaned: int = 0
+	var over_cap: int = 0
+	var twice: int = 0
+	var same_type: int = 0
+	var fast: int = 0
+	var stray_lean: int = 0
+	var known: Dictionary[Vector2i, float] = {}
+	while session != null and not session.is_finished and waves < 12:
+		if not board.call("play_solution_step") or not board.call("start_pulse"):
+			break
+		waves += 1
+		while board.call("is_replaying") and frames < 60000:
+			await _step_lights(board)
+			frames += 1
+			var live: Array[Dictionary] = layer.meetings()
+			if live.size() > cap:
+				over_cap += 1
+			var busy: Dictionary[int, Color] = {}
+			var now: Dictionary[Vector2i, float] = {}
+			for meeting: Dictionary in live:
+				var a: int = meeting["a"]
+				var b: int = meeting["b"]
+				var pair: Vector2i = Vector2i(a, b)
+				var alpha: float = ParticleSpawner.meeting_alpha(meeting)
+				if busy.has(a) or busy.has(b):
+					twice += 1
+				busy[a] = ThemePalette.particle_color(int(meeting["type_b"]))
+				busy[b] = ThemePalette.particle_color(int(meeting["type_a"]))
+				if int(meeting["type_a"]) == int(meeting["type_b"]):
+					same_type += 1
+				if not known.has(pair):
+					started += 1
+					if (meeting["pos_a"] as Vector2).distance_to(meeting["pos_b"]) < layer.cell_size * 0.9 and float(meeting["age"]) < 0.05:
+						together += 1
+				if absf(alpha - float(known.get(pair, 0.0))) > LIGHT_DT / UiStyle.LIGHT_EASE_MIN + 0.001:
+					fast += 1
+				now[pair] = alpha
+			known.merge(now, true)
+			for particle: Particle in layer.all_particles():
+				if particle.ring_lean.a > 0.001:
+					leaned += 1
+					if not busy.has(particle.particle_id):
+						stray_lean += 1
+	_check(session != null and session.is_finished, "%s: played to its end (%d waves, %d frames)" % [name, waves, frames])
+	_check(over_cap == 0, "%s: never more than %d meetings alive (%d frames over)" % [name, cap, over_cap])
+	_check(twice == 0, "%s: a particle is in one meeting at a time (%d)" % [name, twice])
+	_check(same_type == 0, "%s: only two types meet (%d)" % [name, same_type])
+	_check(fast == 0, "%s: a meeting's light is never faster than LIGHT_EASE_MIN (%d frames)" % [name, fast])
+	_check(stray_lean == 0, "%s: rings lean only while their particle meets (%d)" % [name, stray_lean])
+	var dropped: Dictionary[StringName, int] = layer.dropped_effects()
+	dropped.erase(ParticleSpawner.EFFECT_SPAWN)
+	_check(dropped.is_empty(), "%s: dropped_effects() holds spawn glints only (%s)" % [name, str(layer.dropped_effects())])
+	var log: ActionLog = board.call("get_action_log")
+	var result: Dictionary = {
+		"started": started, "together": together, "leaned": leaned, "frames": frames,
+		"score": session.score if session != null else -1, "stars": session.stars if session != null else -1,
+		"outcome": session.outcome if session != null else &"",
+		"record": session.get_attempt_record() if session != null else {},
+		"log": [],
+	}
+	# The action log without its times: the board ran real frames while it
+	# was made, so the clock differs from run to run by itself.
+	if log != null:
+		var events: Array[Dictionary] = log.events()
+		for event: Dictionary in events:
+			event.erase("t")
+		result["log"] = [events, log.overflow()]
+	_check_no_errors(name)
+	await _free_framed_board(board)
+	return result
+
+
 ## The light budget on the busiest level (25; the last level that exists
 ## otherwise), at the fastest cascade speed, every wave stepped at 1/60 s:
 ## _visible_light_quads() never exceeds operators + (1 + rings) x particles
-## + 12 (one aura per operator, one halo and LookLevel.rings_per_particle()
-## rings per particle, a dozen effects), no particle draws more rings than
+## + 12 + 6 (one aura per operator, one halo and LookLevel.rings_per_particle()
+## rings per particle, a dozen effects, ParticleMeetings.CAP_FULL meetings),
+## no more meetings alive than the level's cap, no particle draws more rings than
 ## that, and no bead has more than Particle.DROPLETS droplets. The most
 ## rings and droplets on screen are printed for information (droplets are
 ## not light; the rings are far fewer than the limit allows, since only the
@@ -2942,6 +3085,7 @@ func _test_light_budget(frame: Vector2, portrait: bool, label: String) -> void:
 	var rings_most: int = LookLevel.rings_per_particle(LookLevel.of_settings(ThemePalette.settings()))
 	var rings_peak: int = 0
 	var many_rings: int = 0
+	var meetings_peak: int = 0
 	while session != null and not session.is_finished and waves < 10:
 		if not board.call("play_solution_step") or not board.call("start_pulse"):
 			break
@@ -2951,7 +3095,8 @@ func _test_light_budget(frame: Vector2, portrait: bool, label: String) -> void:
 			frames += 1
 			var parts: Dictionary = _light_quad_parts(board)
 			var quads: int = _visible_light_quads(board)
-			var limit: int = session.operators_placed().size() + (1 + rings_most) * layer.count() + 12
+			var limit: int = session.operators_placed().size() + (1 + rings_most) * layer.count() + 12 + ParticleMeetings.CAP_FULL
+			meetings_peak = maxi(meetings_peak, int(parts["meetings"]))
 			if int(parts["ringed"]) > rings_most:
 				many_rings += 1
 			rings_peak = maxi(rings_peak, int(parts["rings"]))
@@ -2969,13 +3114,15 @@ func _test_light_budget(frame: Vector2, portrait: bool, label: String) -> void:
 	_check(session.is_finished, "%s: level %d played to its end (%d waves, %d frames)" % [label, n, waves, frames])
 	_check(lit_seen, "%s: auras showed during the replays" % label)
 	_check(unlisted == 0, "%s: EFFECT_KINDS covers every effect the layer plays (%d frames short)" % [label, unlisted])
-	_check(over.is_empty(), "%s: visible light quads never exceed operators + (1 + rings) x particles + 12 (peak %d %s)%s" % [
+	_check(over.is_empty(), "%s: visible light quads never exceed operators + (1 + rings) x particles + 12 + 6 (peak %d %s)%s" % [
 		label, peak, str(peak_parts), "" if over.is_empty() else ": " + "; ".join(over)])
 	var dropped: Dictionary[StringName, int] = layer.dropped_effects()
 	dropped.erase(ParticleSpawner.EFFECT_SPAWN)
 	_check(dropped.is_empty(), "%s: at 64x too, only spawn glints give way; every other effect plays, some after a wait (%s)" % [label, str(layer.dropped_effects())])
 	_check(many_droplets == 0 and Particle.DROPLETS == 2, "%s: every Excited bead draws at most %d droplets (%d frames over)" % [label, Particle.DROPLETS, many_droplets])
 	_check(many_rings == 0, "%s: no particle draws more than %d rings (%d frames over)" % [label, rings_most, many_rings])
+	var cap: int = ParticleMeetings.cap_for(LookLevel.of_settings(ThemePalette.settings()))
+	_check(meetings_peak <= cap, "%s: at most %d meetings alive (%d)" % [label, cap, meetings_peak])
 	print("  (info) %s: most rings on screen: %d; most droplets (not light): %d" % [label, rings_peak, droplets_peak])
 	_check_no_errors("%s: the light budget on level %d" % [label, n])
 	await _free_framed_board(board)

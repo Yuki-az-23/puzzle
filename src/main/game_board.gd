@@ -203,6 +203,12 @@ extends Control
 ##   on the replay position, so the replay is not one frame longer and a
 ##   speed change needs nothing; a skip and the end of a replay call its
 ##   finish(). Nothing under reduced motion (the action word, as before).
+##   MEETINGS (spec 15.33 "a look, never a rule"; plan T10): start_step(),
+##   called at the end of _start_step() once the step's particles know
+##   where they go, also finds which particles of different types come near
+##   each other in the step (the pure ParticleMeetings) and the particle
+##   layer shows them (ParticleSpawner THE MEETINGS). A skipped replay asks
+##   for none. No rule, score, sound, announcement or log event reads them.
 ##   The same driver starts each operator's light with the pill's own light
 ##   hit (_fire_lights() -> ReplayLooks.light_up(): the Kin gathers, the
 ##   Tide sheds, the Echo sends rings, the Prism splits a line into a ray
@@ -4520,7 +4526,9 @@ func _start_step(index: int) -> void:
 			_replay_moves.append(particle)
 	# The rings' count follows the number on the board, once per step.
 	_particle_layer.settle_rings()
-	_looks.start_step(index)
+	# The step's meetings (a look only); a skipped replay shows none.
+	if not _replay_instant:
+		_looks.start_step(index)
 
 	if _replay_instant or _reduced() or _replay_moves.is_empty():
 		_land_step()
