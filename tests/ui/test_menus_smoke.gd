@@ -37,7 +37,7 @@ extends SceneTree
 ## under 12 px, and at font scale 1.0 the title fits without scrolling and
 ## every control is inside the window; the language bar fits open and
 ## folded; the iPhone browser note puts its Dismiss button under its text,
-## inside the window and clear of the menu panel; the play data question
+## inside the window and clear of the menu; the play data question
 ## is at most the window less 32 px wide, its body ("Body") is a
 ## ScrollContainer that scrolls when it must (it does at 360x560, font
 ## 2.0) and its title and three buttons stay on screen. While Body
@@ -172,7 +172,7 @@ func _run() -> void:
 	var real_unlock_all: bool = _save.get(&"unlock_all")
 	var real_settings_path: String = _settings.get(&"settings_path")
 	var real_settings: Dictionary = {}
-	for property: StringName in [&"high_contrast_mode", &"font_scale", &"reduced_motion", &"color_blind_mode"]:
+	for property: StringName in [&"high_contrast_mode", &"font_scale", &"reduced_motion", &"color_blind_mode", &"graphics"]:
 		real_settings[property] = _settings.get(property)
 	for path: String in [SCRATCH_SAVE, SCRATCH_SETTINGS]:
 		if FileAccess.file_exists(path):
@@ -225,28 +225,37 @@ func _run() -> void:
 
 func _test_title() -> void:
 	_section("title screen")
-	_check(_variation("MenuPanel") == UiStyle.PANEL_CHAMFER, "the menu panel is a chamfered panel (%s)" % _variation("MenuPanel"))
+	root.size = Vector2i(1280, 720)
+	await _frames(3)
+	await _navigate(&"title")
+	_check(_find("MenuPanel") == null and _find("PanelTrace") == null, "no menu panel or circuit trace: the column stands on the stage")
+	_check(_find("Ground") != null and _find("FilmLayer") != null, "the title has the board's ground and film layer")
+	_check(_find("Stage") != null, "the title has its stage band")
 	_check(_variation("Title") == UiStyle.HEADER_DISPLAY, "the game name uses the display type")
-	_check(_variation("Pitch") == UiStyle.LABEL_MUTED, "the pitch is muted body text")
-	_check(_variation("PlayButton") == UiStyle.BUTTON_PRIMARY, "Play is the primary button")
+	_check(_variation("Pitch") == UiStyle.LABEL_BODY, "the pitch is body text")
+	_check(_variation("PlayButton") == UiStyle.BUTTON_PULSE, "Play is the filled Pulse pill (%s, view %s)" % [_variation("PlayButton"), str(root.get_visible_rect().size)])
 	var play: Button = _find("PlayButton") as Button
-	_check(play != null and play.size.y >= UiStyle.SIZE_BUTTON_PRIMARY, "the primary button is at least %d px tall" % UiStyle.SIZE_BUTTON_PRIMARY)
+	_check(play != null and play.size.y >= UiStyle.SIZE_BUTTON_PRIMARY, "the primary button is at least %d px tall (%.0f)" % [UiStyle.SIZE_BUTTON_PRIMARY, play.size.y if play != null else -1.0])
 	var level_select: Button = _find("LevelSelectButton") as Button
 	_check(level_select != null and level_select.text == "Level select", "the level select button is in sentence case")
-	_check(_find("PanelTrace") != null, "the panel has its circuit trace")
+	_check(_variation("LevelSelectButton") == UiStyle.BUTTON_GLASS, "the secondary buttons are glass pills")
 	var caps: RichTextLabel = _find("KeyHintCaps") as RichTextLabel
 	_check(caps != null and caps.is_visible_in_tree() and caps.get_parsed_text().length() > 0, "the key hint is shown as keycaps")
 	_check(caps != null and caps.accessibility_name == _screen().call(&"key_hint_text"), "the keycap hint reads as the plain sentence")
 	_check(_find("KeyHint") == null, "no hidden duplicate of the hint")
-	var tile: Control = _find("Operator_0") as Control
-	var box: StyleBox = tile.get_theme_stylebox(&"panel") if tile is PanelContainer else null
-	_check(tile != null, "the operator sockets are there")
-	_check(box != null, "an operator socket has a socket box")
+	_check(_find("Operator_0") != null, "the operator names are there")
 	var screen: Node = _screen()
-	_check(screen != null and screen.is_processing(), "the title animates with motion on")
+	_check(screen != null and screen.get(&"fit_arrangement") == &"side", "1280x720: the side arrangement (%s)" % str(screen.get(&"fit_arrangement")))
+	_check(screen != null and screen.call(&"stage_running"), "the stage plays with motion on")
 	await _set_setting(&"reduced_motion", &"reduced_motion", true)
-	_check(screen != null and not screen.is_processing(), "the title holds still under reduced motion")
+	_check(screen != null and not screen.call(&"stage_running") and screen.call(&"stage_shown"), "under reduced motion the stage holds one still picture")
 	await _set_setting(&"reduced_motion", &"reduced_motion", false)
+	await _set_setting(&"graphics", &"graphics", &"light")
+	screen = _screen()
+	_check(screen != null and screen.get(&"fit_arrangement") == &"quiet", "Light graphics: the quiet arrangement (%s)" % str(screen.get(&"fit_arrangement")))
+	var pill: Control = _find("PillView") as Control
+	_check(pill != null and pill.is_visible_in_tree() and screen.call(&"pills_turning"), "Light graphics: the four pills light in turn")
+	await _set_setting(&"graphics", &"graphics", &"full")
 
 
 func _test_level_select() -> void:
@@ -333,7 +342,7 @@ func _test_high_contrast() -> void:
 	_check(UiStyle.glow_color(UiStyle.color(&"accent"), 0.0).a == 0.0, "glow is transparent in high contrast")
 	await _navigate(&"title")
 	var title: Node = _screen()
-	_check(title != null and not title.is_processing(), "the title has no drift in high contrast")
+	_check(title != null and not title.call(&"stage_running"), "the title's stage holds still in high contrast")
 	await _set_setting(&"high_contrast_mode", &"high_contrast_mode", false)
 
 
@@ -425,8 +434,50 @@ func _test_card_fit() -> void:
 	await _frames(3)
 
 
-## The title fits without scrolling at every size and font scale (FIT tiers
-## of src/menus/title_screen.gd).
+## The arrangement and tier the title settles on at each size and font
+## scale of _test_title_fit() (TitleLayout ARRANGEMENTS; Full graphics, so
+## the stage is shown when it fits). A change here is a design change: the
+## stage drops (to QUIET) only where this table says so.
+const STAGE_DROPPED: Dictionary = {
+	"1280x720 font 0.8": ["side", 0],
+	"1280x720 font 1.0": ["side", 0],
+	"1280x720 font 1.5": ["side", 1],
+	"1280x720 font 2.0": ["quiet", 3],
+	"1280x720 font 2.0 high contrast": ["quiet", 3],
+	"960x540 font 0.8": ["side", 0],
+	"960x540 font 1.0": ["side", 1],
+	"960x540 font 1.5": ["quiet", 3],
+	"960x540 font 2.0": ["quiet", 5],
+	"960x540 font 2.0 high contrast": ["quiet", 5],
+	"portrait 390x664 (view 390x664) font 0.8": ["top", 0],
+	"portrait 390x664 (view 390x664) font 1.0": ["top", 3],
+	"portrait 390x664 (view 390x664) font 2.0": ["quiet", 4],
+	"portrait 390x664 (view 390x664) font 0.8 high contrast": ["top", 0],
+	"portrait 390x664 (view 390x664) font 1.0 high contrast": ["top", 3],
+	"portrait 390x664 (view 390x664) font 2.0 high contrast": ["quiet", 4],
+	"portrait 360x560 (view 360x560) font 0.8": ["top", 4],
+	"portrait 360x560 (view 360x560) font 1.0": ["quiet", 3],
+	"portrait 360x560 (view 360x560) font 2.0": ["quiet", 4],
+	"portrait 360x560 (view 360x560) font 0.8 high contrast": ["top", 4],
+	"portrait 360x560 (view 360x560) font 1.0 high contrast": ["quiet", 3],
+	"portrait 360x560 (view 360x560) font 2.0 high contrast": ["quiet", 4],
+	"portrait 430x740 (view 430x740) font 0.8": ["top", 0],
+	"portrait 430x740 (view 430x740) font 1.0": ["top", 0],
+	"portrait 430x740 (view 430x740) font 2.0": ["quiet", 4],
+	"portrait 430x740 (view 430x740) font 0.8 high contrast": ["top", 0],
+	"portrait 430x740 (view 430x740) font 1.0 high contrast": ["top", 0],
+	"portrait 430x740 (view 430x740) font 2.0 high contrast": ["quiet", 4],
+	"portrait 768x1024 (view 668x890) font 0.8": ["top", 0],
+	"portrait 768x1024 (view 668x890) font 1.0": ["top", 0],
+	"portrait 768x1024 (view 668x890) font 2.0": ["top", 4],
+	"portrait 768x1024 (view 668x890) font 0.8 high contrast": ["top", 0],
+	"portrait 768x1024 (view 668x890) font 1.0 high contrast": ["top", 0],
+	"portrait 768x1024 (view 668x890) font 2.0 high contrast": ["top", 4],
+}
+
+
+## The title fits without scrolling at every size and font scale (the
+## arrangements and tiers of src/menus/title_screen.gd).
 func _test_title_fit() -> void:
 	_section("title fit at large font scales")
 	for frame: Vector2i in [Vector2i(1280, 720), Vector2i(960, 540)]:
@@ -455,8 +506,11 @@ func _test_title_fit() -> void:
 				if label.is_visible_in_tree() and label.get_theme_font_size(&"font_size") < UiStyle.MIN_TEXT_PX:
 					small.append(String(label.name))
 			_check(small.is_empty(), "%s: no title text under %d px %s" % [where, UiStyle.MIN_TEXT_PX, str(small)])
+			var arrangement: String = String(_screen().get(&"fit_arrangement"))
+			var wanted: Array = STAGE_DROPPED.get(where, [])
+			_check(wanted == [arrangement, tier], "%s: arrangement %s tier %d (STAGE_DROPPED %s)" % [where, arrangement, tier, str(wanted)])
 			if frame == Vector2i(1280, 720) and scale == 1.0:
-				_check(tier == 0 and (_find("OperatorRow") as Control).visible, "%s: the plain layout, operator tiles shown" % where)
+				_check(tier == 0 and arrangement == "side" and (_find("OperatorRow") as Control).visible, "%s: the roomy side layout, operator names shown" % where)
 	# A live font scale change moves the buttons into one row; the focus stays.
 	root.size = Vector2i(960, 540)
 	_settings.set(&"high_contrast_mode", false)
@@ -575,6 +629,9 @@ func _check_title_portrait(where: String, view: Rect2, scale: float) -> void:
 	var wanted: float = minf(360.0, column.size.x)
 	_check(absf(menu.size.x - wanted) <= 0.5, "%s: the menu is min(360, column) wide (%.0f, column %.0f)" % [where, menu.size.x, column.size.x])
 	_check(_buttons_fit(view), "%s: every button is on screen across and at least 44 px tall" % where)
+	var measured: Array = [String(screen.get(&"fit_arrangement")), int(screen.get(&"fit_tier"))]
+	var pinned: Array = STAGE_DROPPED.get(where, [])
+	_check(pinned == measured, "%s: arrangement %s tier %d (STAGE_DROPPED %s)" % [where, measured[0], measured[1], str(pinned)])
 	var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
 	var bar: VScrollBar = scroll.get_v_scroll_bar() if scroll != null else null
 	var overflow: float = (bar.max_value - bar.page) if bar != null else 999.0
@@ -629,7 +686,7 @@ func _check_bar_portrait(where: String, view: Rect2, scale: float) -> void:
 
 
 ## The iPhone browser note upright: Dismiss under its text, inside the
-## window, above the bar and clear of the menu panel.
+## window, above the bar and clear of the menu.
 func _check_note_portrait(where: String, view: Rect2, scale: float) -> void:
 	var screen: Control = _screen() as Control
 	screen.call(&"show_browser_note", screen.call(&"browser_note", "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"))
@@ -641,7 +698,7 @@ func _check_note_portrait(where: String, view: Rect2, scale: float) -> void:
 		text = _find("NoteLabel") as Control
 	var dismiss: Control = _find("DismissNoteButton") as Control
 	var picker: Control = screen.get(&"language_picker") as Control
-	var panel: Control = _find("MenuPanel") as Control
+	var panel: Control = _find("Menu") as Control
 	if note == null or text == null or dismiss == null:
 		_check(false, "%s: the browser note is there" % where)
 		return
@@ -664,7 +721,7 @@ func _check_note_portrait(where: String, view: Rect2, scale: float) -> void:
 	var bar: VScrollBar = scroll.get_v_scroll_bar() if scroll != null else null
 	var scrolls: bool = bar != null and bar.max_value - bar.page > 0.5
 	if not scrolls:
-		_check(panel.get_global_rect().end.y <= note_rect.position.y + 0.5, "%s: the menu panel ends above the note (%.0f <= %.0f)" % [where, panel.get_global_rect().end.y, note_rect.position.y])
+		_check(panel.get_global_rect().end.y <= note_rect.position.y + 0.5, "%s: the menu ends above the note (%.0f <= %.0f)" % [where, panel.get_global_rect().end.y, note_rect.position.y])
 	else:
 		var margin: int = (_find("Frame") as Control).get_theme_constant(&"margin_bottom")
 		_check(float(margin) >= view.end.y - note_rect.position.y - 0.5, "%s: scrolled to its end, the menu clears the note (margin %d)" % [where, margin])

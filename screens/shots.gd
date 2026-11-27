@@ -8,7 +8,9 @@ extends SceneTree
 ## Runs res://src/main/main.tscn with the real autoloads and visits every
 ## screen at font scales 0.8, 1.0, 1.5 and 2.0, in normal and in high
 ## contrast (reduced motion on, so every picture is still):
-##   the creator splash, title, the title with the play data question
+##   the creator splash, title (its still stage picture; title_still the
+##   same, named), the title at Light graphics with motion on (title_quiet:
+##   no stage, the Quiet layout), the title with the play data question
 ##   (title_consent, spec 15.21; its age card title_age and terms card
 ##   title_terms, spec 15.28), level select, settings (each of its six
 ##   tabs), a board level (planning, --level, default 25), a board with
@@ -81,6 +83,7 @@ const AttemptAnalysis := preload("res://src/systems/attempt_analysis.gd")
 const GameTypes := preload("res://src/systems/game_types.gd")
 const KeyHints := preload("res://src/ui/key_hints.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
+const TitleScreen := preload("res://src/menus/title_screen.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://shots_save.cfg"
@@ -304,6 +307,8 @@ func _run() -> void:
 		(KeyHints.shared() as KeyHints).reset()
 		print("touch: key hints hidden (KeyHints)")
 
+	# The title's stage picks its takes from the visit count: pin it.
+	TitleScreen.stage_visit_override = 0
 	root.size = _size
 	UiStyle.set_portrait_form(UiStyle.is_portrait(Vector2(_size), false))
 	await _frames(2)
@@ -338,13 +343,14 @@ func _run() -> void:
 		if not _only_matched.has(part):
 			unmatched.append(part)
 	if not unmatched.is_empty():
-		print("FAIL  --only %s matched no shot (names: splash, title, title_consent, title_age, title_terms, level_select, settings_<tab>, game_level_NN, board_waiting, board_cue, board_tutorial_pill, result_<fail|win|win3>_<summary|mistakes>, tutorial_level_NN_step_N)" % ",".join(unmatched))
+		print("FAIL  --only %s matched no shot (names: splash, title, title_quiet, title_still, title_consent, title_age, title_terms, level_select, settings_<tab>, game_level_NN, board_waiting, board_cue, board_tutorial_pill, result_<fail|win|win3>_<summary|mistakes>, tutorial_level_NN_step_N)" % ",".join(unmatched))
 		quit(253)
 		return
 	quit(mini(_short, 250))
 
 
 func _restore() -> void:
+	TitleScreen.stage_visit_override = -1
 	if _touch:
 		KeyHints.touch_override = -1
 		(KeyHints.shared() as KeyHints).reset()
@@ -409,6 +415,23 @@ func _visit_all() -> void:
 	if _wanted("title"):
 		await _navigate(&"title")
 		await _shoot("title", &"title")
+	# The title without a stage (Light graphics, motion on: the Quiet layout,
+	# its pills lighting in turn) and with its one still picture (reduced
+	# motion; the "title" shot above is taken so too, since shots run with
+	# reduced motion on).
+	if _wanted("title_quiet"):
+		var graphics: StringName = _settings.get(&"graphics")
+		_settings.call(&"set_graphics", &"light", false)
+		_settings.call(&"set_reduced_motion", false)
+		await _navigate(&"title")
+		await _shoot("title_quiet", &"title")
+		_settings.call(&"set_reduced_motion", true)
+		_settings.call(&"set_graphics", graphics, false)
+		await _frames(2)
+	if _wanted("title_still"):
+		_settings.call(&"set_reduced_motion", true)
+		await _navigate(&"title")
+		await _shoot("title_still", &"title")
 	if _wanted("title_consent"):
 		await _navigate(&"title")
 		var title_screen: Control = _screen()

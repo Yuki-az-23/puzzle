@@ -7,7 +7,7 @@ extends SceneTree
 ## Covers, all with the keyboard (InputEventAction / push_input):
 ##   - the title's language bar at the bottom edge: open on the first title
 ##     of a launch (seven flags in I18n.LANGUAGES order, exactly the active
-##     one marked, a row, left to right, below the menu panel), folded after
+##     one marked, a row, left to right, below the menu), folded after
 ##     FIRST_SHOW_SECONDS (driven with step()), the countdown waiting while
 ##     a flag has the focus; Escape folds an open bar; the folded bar is one
 ##     button with the active flag; Down from Quit reaches it, Up goes back;
@@ -292,10 +292,8 @@ func _test_title_bar() -> void:
 	var bar_rect: Rect2 = (picker as Control).get_global_rect()
 	var view: Vector2 = (_screen() as Control).size
 	_check(bar_rect.end.y <= view.y + 0.5 and bar_rect.end.y >= view.y - 40.0, "the bar sits at the bottom edge (%.0f of %.0f)" % [bar_rect.end.y, view.y])
-	_check(absf(bar_rect.get_center().x - view.x * 0.5) < 2.0, "the bar is centred (%.0f of %.0f)" % [bar_rect.get_center().x, view.x])
-	var panel: Control = _find("MenuPanel") as Control
-	if panel == null:
-		panel = (_find("PlayButton") as Control).get_parent().get_parent() as Control
+	var edge: float = float(int(_screen().get(&"_edge")))
+	_check(absf(bar_rect.end.x - (view.x - edge)) < 2.0, "the bar sits at the footer's right end (%.0f of %.0f, edge %.0f)" % [bar_rect.end.x, view.x, edge])
 	var play: Button = _find("PlayButton") as Button
 	var quit_button: Button = _find("QuitButton") as Button
 	var last_menu: Button = quit_button if quit_button != null and quit_button.is_visible_in_tree() else _find("SettingsButton") as Button
@@ -319,7 +317,7 @@ func _test_title_bar() -> void:
 	_check(toggle != null and toggle.is_visible_in_tree() and _code_of(toggle) == I18n.ENGLISH, "the folded bar is one button with the English flag")
 	_check(toggle != null and toggle.size.x >= 43.5 and toggle.size.y >= 43.5, "the folded button is at least 44 x 44")
 	var folded_rect: Rect2 = (picker as Control).get_global_rect()
-	_check(absf(folded_rect.get_center().x - view.x * 0.5) < 2.0 and folded_rect.end.y <= view.y + 0.5, "the folded bar is centred at the bottom too")
+	_check(absf(folded_rect.end.x - (view.x - edge)) < 2.0 and folded_rect.end.y <= view.y + 0.5, "the folded bar stays at the footer's right end (%.0f)" % folded_rect.end.x)
 
 	_section("title: the folded bar by keyboard")
 	last_menu.grab_focus()
@@ -484,7 +482,7 @@ func _test_title_portrait() -> void:
 	await _frames(2)
 
 
-## The bar (all seven flags) and the menu panel at font scale 2.0, open and
+## The bar (all seven flags) and the menu at font scale 2.0, open and
 ## folded: at 960x540 and at an upright phone size (390x664).
 func _test_title_fit() -> void:
 	var window: Window = root

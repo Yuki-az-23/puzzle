@@ -1,6 +1,9 @@
 extends Control
-## Title screen: the game name, a one-line pitch and the main menu, in the
-## Synth Console look (visual style spec, section 4.1; spec 15.15).
+## Title screen: the game name, a one-line pitch and the main menu on the
+## Dark Stage ground (entry menu plan T3b, sections 1.1 to 1.4; the mock
+## .superpowers/mocks/2026-11-26/title.html). The layout rules are the pure
+## TitleLayout (src/menus/title_layout.gd); this screen builds the nodes,
+## measures them and keeps the first arrangement that fits.
 ##
 ## Play continues at the highest unlocked level that has a level file (the
 ## level select opens instead when there is none). Quit is shown on desktop
@@ -24,95 +27,110 @@ extends Control
 ## from a player who shared asks the server to delete what this browser
 ## sent; the card is gone when the answer comes, so the title says it when
 ## that delete did not reach the server (PlayDataConsent.AGE_DELETE_FAILED;
-## PlayTelemetry sends it again by itself).
+## PlayTelemetry sends it again by itself). While a card is open the stage
+## does not run (stage_running()).
+##
+## THE TREE (children of this screen, back to front):
+##   Ground      an EntropyBackdrop (configure(null): the stage alone, no
+##               floor), the board's own ground;
+##   Stage       an empty Control at the stage band (stage_band_rect()), shown
+##               while the arrangement has a stage; the miniature level of
+##               TitleStage is drawn in it (task T3c);
+##   FilmLayer   the vignette and the fixed grain;
+##   Scroll      a vertical ScrollContainer (a safety net; it follows the
+##               focus) holding Frame (a MarginContainer) and Column: Symbol
+##               (BrandSymbol), Title, Subtitle, Pitch, OperatorRow (four
+##               Operator_N, each a PillView OperatorView and a Name label),
+##               Menu (Play, Level select, Settings, Quit, MenuRow), and,
+##               when the arrangement puts them there, StarsRow and
+##               KeyHintCaps. Each part has a spacer "Gap_<part>" before it,
+##               so every gap is its own (TitleLayout.gaps());
+##   Footer      a strip at the bottom edge (TitleLayout.footer_height(), or
+##               taller for a two-line key hint): StarsRow and KeyHintCaps
+##               when they are placed there, and BarRoom, the room the
+##               language bar is laid over;
+##   LanguageBar, BrowserNote, PlayDataConsent (while open).
+##
+## ARRANGEMENTS (TitleLayout ARRANGEMENTS; fit_arrangement, fit_tier): the
+## stage kind is LookLevel.title_stage() of the current settings (living at
+## Full, none at Light, still under reduced motion and in high contrast).
+## _fit() asks TitleLayout.candidates() and applies them in order; the
+## first whose column fits the window's height (and whose stage band fits,
+## TitleLayout.stage_band()) wins:
+##   SIDE   sideways with a stage: the column at the start side (left; right
+##          in Hebrew), its text start aligned, the band beside it on the
+##          game name's baseline, the stars under the menu, the key hint in
+##          the footer;
+##   TOP    upright with a stage: the band across the top, the column
+##          centred under it, the stars in the footer, the key hint in the
+##          column;
+##   QUIET  no stage: the centred column, whose operator row shows the four
+##          upright pills over their names; they light one after another
+##          (PILL_TURN_SECONDS apart), except under reduced motion and in
+##          high contrast. Its tiers are FIT_* below (the old title's tiers,
+##          same order and values).
+## The key hint goes into the column instead of the footer when it would
+## take more than two lines beside the stars and the language bar. If no
+## candidate fits, the last one tried stays (QUIET FIT_MENU_ROW; it stops at
+## FIT_HEADING when the menu row would not fit the column) and the page may
+## scroll. Buttons stay at least 44 px tall and no text goes below
+## MIN_TEXT_PX; the game name shrinks until it fits the column on one line.
 ##
 ## LANGUAGE (spec 15.22): a bar of flags (LanguagePicker, collapsible form)
-## sits centred at the bottom edge, outside the menu panel, pinned left to
-## right in Hebrew. Collapsed it is one button, the active flag; pressing it
-## opens the seven flags in place, and a pick folds it back. It opens by itself
-## on the first title of a launch for LanguagePicker.FIRST_SHOW_SECONDS. The
-## fit counts it: the frame's bottom margin keeps the panel above the bar,
-## and the browser note sits above it too. Down from the last menu button
-## (the last of the secondary row in the menu row tier) goes to the bar, Up
-## from any bar button back to it; Left / Right move along the open row.
-## Escape folds an open bar (handle_back()). The play data question blocks
-## it with the menu. After a language change Main reopens this screen and
-## calls focus_language_picker(), which focuses the folded bar.
+## laid over the footer's end (right; left in Hebrew), pinned left to right.
+## Upright it sits at the footer's end folded and centred while open (the
+## stars are hidden meanwhile). Collapsed it is one button, the active
+## flag; pressing it opens the seven flags in place, and a pick folds it
+## back. It opens by itself on the first title of a launch for
+## LanguagePicker.FIRST_SHOW_SECONDS. The footer keeps the open bar's width
+## free sideways (BarRoom), so nothing moves when it opens. Down from the
+## last menu button (the last of the secondary row in the menu row tier, or
+## Dismiss) goes to the bar, Up from any bar button back to it; Left / Right
+## move along the open row. Escape folds an open bar (handle_back()). The
+## play data question blocks it with the menu. After a language change Main
+## reopens this screen and calls focus_language_picker(), which focuses the
+## folded bar.
 ##
-## LOOK
-##   Everything comes from the UiStyle Theme that Main sets (type variations,
-##   chamfered boxes, the focus ring) and from UiStyle colour tokens, so high
-##   contrast, the colour-blind modes and the font scale follow live. The menu
-##   panel ("MenuPanel", PANEL_CHAMFER) carries a PanelTrace on top: faint
-##   static scanlines and two lit accent traces along its cut corners, with a
-##   signal LED at the end of the top one. The traces and the LED breathe
-##   with UiStyle.glow_level() (one slow breath per half music phrase, never a
-##   flash). The operator tiles are lit sockets in their operator colour.
+## LOOK: the Theme's type variations (HEADER_DISPLAY, LABEL_BODY, ...), the
+## filled pill of the HUD's Pulse for Play (UiStyle.BUTTON_PULSE, the compact
+## form in a compact window) and black-glass pills for the rest
+## (UiStyle.BUTTON_GLASS). The pitch, the operator names and the stars count
+## are stage.ink; the subtitle is upper case, letter spaced, stage.muted;
+## the key hint is stage.muted. The wrapping texts get a balanced width
+## (BalancedText). High contrast, the colour-blind modes and the font scale
+## follow live (a setting change fits again, deferred).
 ##
-## The background (a faint grid with particles drifting along its lines, and
-## static scanlines) is drawn in code. It stands still when reduced motion is
-## on, and then the glow and the scanlines are left out (design call 2: glow
-## is decoration, so reduced motion drops it); in high contrast the
-## particles, glow and scanlines are left out.
-##
-## The key hint under the menu names the keys as they are bound right now:
-## "KeyHintCaps" draws them as keycaps (key_hint_caps_text()); its
-## accessibility_name is the same sentence as plain text (key_hint_text()).
-## It follows rebinding. While key hints are hidden (a touch phone with no
-## key pressed yet; KeyHints, spec 15.23) the whole line is hidden, and it
-## comes back with the first key press (KeyHints.changed); meanwhile the
-## entry announcement (entry_announcement()) ends with key_hint_text().
-##
-## FIT (windows below 1280x720 are compact, UiStyle.is_compact(); spec
-## 15.16; visual style spec 4.1 "As built" and 5.4): the title screen never
-## scrolls. _fit_compact() tries these tiers in order and keeps the first one
-## whose panel fits the window's height (fit_tier, FIT_*):
-##   FIT_NORMAL      gaps SPACE_3 (SPACE_2 compact), the panel SPACE_3 (SPACE_1
-##                   compact) from the window edge;
-##   FIT_TIGHT       gaps SPACE_1, the panel SPACE_1 from the edge with
-##                   SPACE_3 / SPACE_2 padding, and the pitch and the key hint
-##                   wrap as wide as PITCH_WIDTH x font scale (never less
-##                   than PITCH_WIDTH; or the window) allows, so they take
-##                   fewer lines;
-##   FIT_TITLE_STEP  the game name at the "title" step instead of "display";
-##   FIT_NO_DECOR    the operator tiles, the rule and the subtitle ("Quantum
-##                   Equilibrium State of Notion") are hidden (decoration);
-##   FIT_HEADING     the game name at the "heading" step;
-##   FIT_MENU_ROW    Level select, Settings and Quit side by side in one row
-##                   ("MenuRow") under Play, when they fit the column's width
-##                   (Up/Down still walk the menu in order, Left/Right walk
-##                   the row; a focused button keeps the focus).
-## With these, the menu fits 1280x720 and 960x540 at every font scale (0.8
-## to 2.0). Buttons stay at least 44 px tall and no text goes below
-## MIN_TEXT_PX. The ScrollContainer stays as a safety net only (it scrolls
-## only vertically, and follows the focus). On every window the panel keeps
-## inside the window's width: the title's type shrinks further until it fits
-## on one line, and the pitch wraps narrower than PITCH_WIDTH when it must.
+## The key hint names the keys as they are bound right now: "KeyHintCaps"
+## draws them as keycaps (key_hint_caps_text()); its accessibility_name is
+## the same sentence as plain text (key_hint_text()). It follows rebinding.
+## While key hints are hidden (a touch phone with no key pressed yet;
+## KeyHints, spec 15.23) the line is hidden, and it comes back with the
+## first key press (KeyHints.changed); meanwhile the entry announcement
+## (entry_announcement()) ends with key_hint_text().
 ##
 ## PORTRAIT (spec 15.25, UiStyle.portrait_form(); Main reopens the screen
-## when the form flips): the same tiers, with the menu min(MENU_WIDTH, the
-## room inside the panel) wide (portrait_menu_width()), so it fits a 360 px
-## wide window; at font scale 1.0 it fits 360x560 and up without
-## scrolling; above 1.0 the ScrollContainer may scroll (spec 15.25 allows a
-## page scroll there). The language bar's flags grow less with the font
-## scale so the open row fits the window (LanguagePicker.max_row_width).
-## The browser note stacks its Dismiss button under its text (one line,
-## never wrapped: its one-word label keeps its width), is
-## NOTE_PORTRAIT_SHARE of the window high at most (its text scrolls inside
-## "NoteScroll" beyond that) and, while shown, its height is kept free under
-## the panel (the frame's bottom margin), so the menu never sits under it.
-## The stars line wraps when it is wider than the panel's room
-## (_fit_stars_label()), and the fit measures the wrapping texts at their
-## new width (_needed_height() clears the cached minimum sizes upright).
-## The play data question survives a flip: reload_params() carries it
-## ({"consent": true, "consent_mode": its mode, "consent_age_for": the
-## choice its age question waits for, if any}) and setup() opens it again.
-## focus_default() (Main, after a flip) puts the focus on the question's
-## default button while it is open, else on Play.
+## when the form flips): TOP, then QUIET; the menu is min(MENU_WIDTH, the
+## column) wide; at font scale 1.0 it fits 360x560 and up without
+## scrolling; above 1.0 the ScrollContainer may scroll. The language bar's
+## flags grow less with the font scale so the open row fits the window
+## (LanguagePicker.max_row_width). The browser note stacks its Dismiss
+## button under its text, is NOTE_PORTRAIT_SHARE of the window high at most
+## (its text scrolls inside "NoteScroll" beyond that) and, while shown, its
+## height is kept free under the column (note_room()). The stars line wraps
+## when it is wider than its room (_fit_stars_label()). The play data
+## question survives a flip: reload_params() carries it ({"consent": true,
+## "consent_mode": its mode, "consent_age_for": the choice its age question
+## waits for, if any}) and setup() opens it again. focus_default() (Main,
+## after a flip) puts the focus on the question's default button while it
+## is open, else on Play.
+##
+## VISITS: `stage_visit` counts the titles shown in this launch (0 first);
+## the stage picks its takes from it. A tool sets the static
+## `stage_visit_override` (>= 0) to pin it, and puts it back to -1.
 
 const Shell := preload("res://src/main/main.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
-const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
+const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
 const KeyHints := preload("res://src/ui/key_hints.gd")
 const GameTypes := preload("res://src/systems/game_types.gd")
@@ -122,6 +140,13 @@ const PlayDataConsent := preload("res://src/ui/play_data_consent.gd")
 const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
 const LanguagePicker := preload("res://src/ui/language_picker.gd")
 const I18n := preload("res://src/systems/i18n.gd")
+const TitleLayout := preload("res://src/menus/title_layout.gd")
+const LookLevel := preload("res://src/ui/look/look_level.gd")
+const EntropyBackdrop := preload("res://src/ui/entropy_backdrop.gd")
+const FilmLayer := preload("res://src/ui/look/film_layer.gd")
+const BrandSymbol := preload("res://src/ui/brand_symbol.gd")
+const OperatorView := preload("res://src/operators/operator_view.gd")
+const BalancedText := preload("res://src/ui/balanced_text.gd")
 
 const GAME_NAME: String = Names.GAME_TITLE
 const GAME_SUBTITLE: String = Names.GAME_SUBTITLE
@@ -132,33 +157,47 @@ const NOTE_IOS: String = "On iPhone and iPad every browser uses Safari's engine,
 const NOTE_SECTION: String = "web"
 const NOTE_KEY: String = "browser_note_dismissed"
 
-const MENU_WIDTH: float = 360.0
-const PITCH_WIDTH: float = 600.0
+const MENU_WIDTH: float = TitleLayout.MENU_WIDTH
+const PITCH_WIDTH: float = float(TitleLayout.PITCH_WIDTH)
 ## Upright, the browser note is at most this share of the window's height.
 const NOTE_PORTRAIT_SHARE: float = 0.45
 
-## Fit tiers of _fit_compact() (see FIT in the header), in the order tried.
-const FIT_NORMAL: int = 0
-const FIT_TIGHT: int = 1
-const FIT_TITLE_STEP: int = 2
-const FIT_NO_DECOR: int = 3
-const FIT_HEADING: int = 4
-const FIT_MENU_ROW: int = 5
+## QUIET's fit tiers (TitleLayout), in the order tried.
+const FIT_NORMAL: int = TitleLayout.FIT_NORMAL
+const FIT_TIGHT: int = TitleLayout.FIT_TIGHT
+const FIT_TITLE_STEP: int = TitleLayout.FIT_TITLE_STEP
+const FIT_NO_DECOR: int = TitleLayout.FIT_NO_DECOR
+const FIT_HEADING: int = TitleLayout.FIT_HEADING
+const FIT_MENU_ROW: int = TitleLayout.FIT_MENU_ROW
 
-const GRID_STEP: float = 64.0
-const DRIFT_COUNT: int = 18
-const DRIFT_RADIUS: float = 9.0
+## The QUIET pills' cell at font scale 1.0 (UiStyle.px()).
+const PILL_CELL: int = 52
+## Seconds between two QUIET pills lighting.
+const PILL_TURN_SECONDS: float = 3.0
+## The subtitle's letter spacing in px.
+const SUBTITLE_SPACING: int = 2
+## The symbol's width at font scale 1.0.
+const SYMBOL_WIDTH: float = BrandSymbol.BASE_WIDTH
 
+## Pins stage_visit when >= 0 (screenshots); -1: count the visits.
+static var stage_visit_override: int = -1
+static var _visit_count: int = 0
+
+var _ground: EntropyBackdrop = null
+var _stage: Control = null
+var _film: FilmLayer = null
 var _scroll: ScrollContainer = null
 var _frame: MarginContainer = null
+var _column: VBoxContainer = null
+var _symbol: BrandSymbol = null
 var _title: Label = null
 var _pitch: Label = null
 var _subtitle: Label = null
-var _column: VBoxContainer = null
+var _legend_row: GridContainer = null
+var _legend_labels: Array[Label] = []
+var _pill_views: Array[OperatorView] = []
 var _menu: VBoxContainer = null
 var _menu_row: HBoxContainer = null
-var _panel: PanelContainer = null
-var _trace: PanelTrace = null
 var _play_button: Button = null
 var _level_select_button: Button = null
 var _settings_button: Button = null
@@ -168,19 +207,39 @@ var _note_panel: PanelContainer = null
 var _note_label: Label = null
 ## Upright only: the note's text scrolls in here when it is too tall.
 var _note_scroll: ScrollContainer = null
+var _stars_row: HBoxContainer = null
 var _stars_label: Label = null
 var _star_icon: Shell.StarRow = null
 var _key_hint_caps: RichTextLabel = null
-var _tile_row: HBoxContainer = null
-var _rule: HSeparator = null
-var _tiles: Array[PanelContainer] = []
-var _tile_labels: Array[Label] = []
+var _footer: HBoxContainer = null
+var _footer_fill: Control = null
+var _bar_room: Control = null
 var _consent: PlayDataConsent = null
-## The seven flags in a bar at the bottom edge (spec 15.22).
+## The seven flags in a bar at the footer (spec 15.22).
 var language_picker: LanguagePicker = null
 
-## The fit tier _fit_compact() chose last (FIT_*; see the header).
+## The column's parts in order, the spacer before each and its gap key.
+var _flow_parts: Array[Control] = []
+var _flow_gaps: Array[Control] = []
+var _flow_keys: Array[StringName] = []
+
+## What _fit() chose last (TitleLayout.SIDE / TOP / QUIET) and its tier.
+var fit_arrangement: StringName = TitleLayout.QUIET
 var fit_tier: int = FIT_NORMAL
+## The stage band of the chosen arrangement ({} for QUIET).
+var _band: Dictionary = {}
+var _footer_h: float = TitleLayout.footer_height()
+var _edge: int = UiStyle.SPACE_4
+var _hint_place: StringName = TitleLayout.PLACE_FOOTER
+var _stars_place: StringName = TitleLayout.PLACE_FOOTER
+var _fitting: bool = false
+## The column width of the candidate applied last.
+var _column_w: float = 0.0
+
+## Which title of this launch this is (see VISITS in the header).
+var stage_visit: int = 0
+var _pill_clock: float = 0.0
+var _pill_next: int = 0
 
 ## Level the Play button starts (0: open the level select instead).
 var _continue_level: int = 0
@@ -189,22 +248,16 @@ var _reopen_consent: bool = false
 var _reopen_mode: StringName = &""
 var _reopen_age_for: StringName = &""
 
-var _drift_pos: PackedVector2Array = PackedVector2Array()
-var _drift_dir: PackedVector2Array = PackedVector2Array()
-var _drift_speed: PackedFloat32Array = PackedFloat32Array()
-var _drift_type: PackedInt32Array = PackedInt32Array()
-var _drift_area: Vector2 = Vector2.ZERO
-
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	stage_visit = stage_visit_override if stage_visit_override >= 0 else _visit_count
+	_visit_count += 1
 	_build()
 	_refresh_progress()
 	_apply_settings()
-	resized.connect(_seed_drift)
-	resized.connect(_fit_compact)
-	_fit_compact()
-	_seed_drift()
+	resized.connect(_fit)
+	_fit()
 	var settings_node: Shell.SettingsScript = Shell.settings()
 	if settings_node != null:
 		settings_node.setting_changed.connect(_on_setting_changed)
@@ -331,46 +384,60 @@ func handle_back() -> bool:
 	return false
 
 
+## True while the arrangement has a stage band (SIDE, TOP).
+func stage_shown() -> bool:
+	return fit_arrangement != TitleLayout.QUIET
+
+
+## True while the stage plays: it is shown, the stage kind is the living one
+## (Full graphics, no reduced motion, no high contrast) and no play data
+## question is open.
+func stage_running() -> bool:
+	return stage_shown() and _current_stage_kind() == LookLevel.TITLE_LIVING and consent_dialog() == null
+
+
+## The stage band in this screen's coordinates (Rect2() for QUIET).
+func stage_band_rect() -> Rect2:
+	if _band.is_empty() or not stage_shown():
+		return Rect2()
+	var rect: Rect2 = _band[&"rect"]
+	return rect
+
+
+## The stage band's whole TitleLayout.stage_band() answer ({} for QUIET).
+func stage_band() -> Dictionary:
+	return _band.duplicate() if stage_shown() else {}
+
+
+## True while the QUIET pills light one after another.
+func pills_turning() -> bool:
+	if fit_arrangement != TitleLayout.QUIET or _pill_views.is_empty() or not _pill_views[0].is_visible_in_tree():
+		return false
+	return not Shell.is_reduced_motion() and not Shell.is_high_contrast()
+
+
+func _current_stage_kind() -> StringName:
+	return LookLevel.title_stage(LookLevel.of_settings(ThemePalette.settings()))
+
+
 func _process(delta: float) -> void:
-	var count: int = _drift_pos.size()
-	var margin: float = DRIFT_RADIUS * 2.0
-	for i: int in count:
-		var pos: Vector2 = _drift_pos[i] + _drift_dir[i] * _drift_speed[i] * delta
-		if pos.x > _drift_area.x + margin:
-			pos.x = -margin
-		elif pos.x < -margin:
-			pos.x = _drift_area.x + margin
-		if pos.y > _drift_area.y + margin:
-			pos.y = -margin
-		elif pos.y < -margin:
-			pos.y = _drift_area.y + margin
-		_drift_pos[i] = pos
-	queue_redraw()
-	if _trace != null:
-		_trace.queue_redraw()
+	step(delta)
 
 
-func _draw() -> void:
-	var hc: bool = Shell.is_high_contrast()
-	var grid_color: Color = Shell.color(&"grid")
-	# One pixel in high contrast too: the grid token is already strong there,
-	# and the backdrop must not compete with the panel.
-	var width: float = 1.0
-	var offset: Vector2 = _grid_offset()
-	var x: float = offset.x
-	while x <= size.x:
-		draw_line(Vector2(x, 0.0), Vector2(x, size.y), grid_color, width)
-		x += GRID_STEP
-	var y: float = offset.y
-	while y <= size.y:
-		draw_line(Vector2(0.0, y), Vector2(size.x, y), grid_color, width)
-		y += GRID_STEP
-	if hc:
+## One frame of the QUIET pills' turn (tests call it with _process off).
+func step(delta: float) -> void:
+	if not pills_turning():
 		return
-	UiStyle.draw_scanlines(self, Rect2(Vector2.ZERO, size))
-	for i: int in _drift_pos.size():
-		var fill: Color = Color(Shell.particle_color(_drift_type[i]), 0.42)
-		Shell.draw_particle(self, _drift_type[i], _drift_pos[i], DRIFT_RADIUS, fill)
+	_pill_clock -= delta
+	if _pill_clock > 0.0:
+		return
+	_pill_views[_pill_next].light_up()
+	_pill_next = (_pill_next + 1) % _pill_views.size()
+	_pill_clock = PILL_TURN_SECONDS
+
+
+func _update_processing() -> void:
+	set_process(pills_turning())
 
 
 ## "Move with the arrow keys, W A S D or Tab. Select with Enter or Space.",
@@ -424,8 +491,7 @@ func show_browser_note(text: String) -> void:
 	_note_panel.visible = not text.is_empty()
 	_note_label.text = text
 	_link_focus()
-	if UiStyle.portrait_form():
-		_fit_compact.call_deferred()
+	_fit.call_deferred()
 
 
 ## A Theme-styled label: `variation` is a UiStyle LABEL_* / HEADER_* name.
@@ -437,25 +503,64 @@ static func _label(text: String, variation: StringName) -> Label:
 
 
 ## A Shell button (sounds, accessibility, 44 px target) that takes its look
-## from the Theme variation `variation` ("" = plain Button) instead of the
-## Shell kit's per-node overrides.
+## from the Theme variation `variation` instead of the Shell kit's per-node
+## overrides. _fit() gives Play its own height.
 static func _button(text: String, variation: StringName, description: String) -> Button:
 	var button: Button = Shell.make_button(text, &"button", description)
 	button.remove_meta(Shell.META_FONT)
 	button.remove_meta(Shell.META_KIND)
 	button.theme_type_variation = variation
-	var tall: bool = variation == UiStyle.BUTTON_PRIMARY
-	button.custom_minimum_size = Vector2(UiStyle.SIZE_TARGET, UiStyle.SIZE_BUTTON_PRIMARY if tall else UiStyle.SIZE_BUTTON)
+	button.custom_minimum_size = Vector2(UiStyle.SIZE_TARGET, UiStyle.SIZE_BUTTON)
 	# Upright a label that is wider than the menu wraps instead of widening
-	# the panel past the window (spec 15.25).
+	# the column past the window (spec 15.25).
 	if UiStyle.portrait_form():
 		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	return button
 
 
+## A spacer before a column part (its height is the part's gap).
+func _gap(part_name: String) -> Control:
+	var gap: Control = Control.new()
+	gap.name = "Gap_%s" % part_name
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	gap.focus_mode = Control.FOCUS_NONE
+	return gap
+
+
+## Adds `part` to the column after its spacer (`key`: its TitleLayout gap;
+## &"" for the first part, which has none).
+func _add_part(part: Control, key: StringName) -> void:
+	var gap: Control = null
+	if key != &"":
+		gap = _gap(str(part.name))
+		_column.add_child(gap)
+	_column.add_child(part)
+	_flow_parts.append(part)
+	_flow_gaps.append(gap)
+	_flow_keys.append(key)
+
+
 func _build() -> void:
-	# The menu is centred while it fits. At large font scales it can be taller
-	# than the window; then it scrolls, and the focused button stays in view.
+	_ground = EntropyBackdrop.new()
+	_ground.name = "Ground"
+	add_child(_ground)
+	_ground.configure(null)
+	_ground.set_floor(EntropyBackdrop.NO_FLOOR, 48.0, 0.0)
+
+	_stage = Control.new()
+	_stage.name = "Stage"
+	_stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_stage.focus_mode = Control.FOCUS_NONE
+	# The miniature level reads left to right in every language.
+	_stage.layout_direction = Control.LAYOUT_DIRECTION_LTR
+	_stage.visible = false
+	add_child(_stage)
+
+	_film = FilmLayer.new()
+	add_child(_film)
+
+	# A safety net: at large font scales the column can be taller than the
+	# window; then it scrolls, and the focused button stays in view.
 	_scroll = ScrollContainer.new()
 	_scroll.name = "Scroll"
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -463,142 +568,135 @@ func _build() -> void:
 	add_child(_scroll)
 	_scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
-	var center: CenterContainer = CenterContainer.new()
-	center.name = "Center"
-	center.mouse_filter = Control.MOUSE_FILTER_PASS
-	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_scroll.add_child(center)
+	_frame = MarginContainer.new()
+	_frame.name = "Frame"
+	_frame.mouse_filter = Control.MOUSE_FILTER_PASS
+	_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_scroll.add_child(_frame)
 
-	var frame: MarginContainer = MarginContainer.new()
-	frame.name = "Frame"
-	for side: StringName in [&"margin_left", &"margin_right", &"margin_top", &"margin_bottom"]:
-		frame.add_theme_constant_override(side, UiStyle.SPACE_3)
-	center.add_child(frame)
-	_frame = frame
+	_column = VBoxContainer.new()
+	_column.name = "Column"
+	_column.add_theme_constant_override(&"separation", 0)
+	_column.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_frame.add_child(_column)
 
-	_panel = PanelContainer.new()
-	_panel.name = "MenuPanel"
-	_panel.theme_type_variation = UiStyle.PANEL_CHAMFER
-	frame.add_child(_panel)
+	_symbol = BrandSymbol.new()
+	_symbol.base_width = SYMBOL_WIDTH
+	_add_part(_symbol, &"")
 
-	var column: VBoxContainer = VBoxContainer.new()
-	column.name = "Column"
-	column.add_theme_constant_override(&"separation", UiStyle.SPACE_3)
-	_panel.add_child(column)
-	_column = column
+	_title = _label(GAME_NAME, UiStyle.HEADER_DISPLAY)
+	_title.name = "Title"
+	_add_part(_title, &"symbol")
 
-	var tile_row: HBoxContainer = HBoxContainer.new()
-	tile_row.name = "OperatorRow"
-	tile_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	tile_row.add_theme_constant_override(&"separation", UiStyle.SPACE_3)
-	column.add_child(tile_row)
-	_tile_row = tile_row
+	_subtitle = _label(GAME_SUBTITLE, UiStyle.LABEL_CAPTION)
+	_subtitle.name = "Subtitle"
+	_subtitle.uppercase = true
+	_subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_add_part(_subtitle, &"subtitle")
+
+	_pitch = _label(I18n.t(PITCH) % Names.EQUILIBRIUM, UiStyle.LABEL_BODY)
+	_pitch.name = "Pitch"
+	_pitch.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_add_part(_pitch, &"pitch")
+
+	_legend_row = GridContainer.new()
+	_legend_row.name = "OperatorRow"
+	_legend_row.columns = GameTypes.OP_SYMBOLS.size()
+	_legend_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_legend_row.add_theme_constant_override(&"h_separation", UiStyle.SPACE_4)
+	_legend_row.add_theme_constant_override(&"v_separation", UiStyle.SPACE_2)
 	# The operators keep their key order (1 to 4) in every language.
-	tile_row.layout_direction = Control.LAYOUT_DIRECTION_LTR
+	_legend_row.layout_direction = Control.LAYOUT_DIRECTION_LTR
 	for op_type: int in GameTypes.OP_SYMBOLS.size():
-		var tile: PanelContainer = PanelContainer.new()
-		tile.name = "Operator_%d" % op_type
-		tile.custom_minimum_size = Vector2(UiStyle.SIZE_TARGET, UiStyle.SIZE_TARGET)
-		var symbol: Label = _label(GameTypes.op_symbol(op_type), UiStyle.LABEL_NUMERIC_LARGE)
-		symbol.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		symbol.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		tile.add_child(symbol)
-		tile_row.add_child(tile)
-		_tiles.append(tile)
-		_tile_labels.append(symbol)
+		var item: VBoxContainer = VBoxContainer.new()
+		item.name = "Operator_%d" % op_type
+		item.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		item.add_theme_constant_override(&"separation", UiStyle.SPACE_1)
+		var view: OperatorView = OperatorView.new()
+		view.name = "PillView"
+		view.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		view.configure(op_type, Vector2i.ZERO, Vector2i.ZERO)
+		item.add_child(view)
+		_pill_views.append(view)
+		var label: Label = _label(Names.signed(op_type), UiStyle.LABEL_CAPTION)
+		label.name = "Name"
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.accessibility_name = Names.spoken(op_type)
+		label.layout_direction = Control.LAYOUT_DIRECTION_APPLICATION_LOCALE
+		item.add_child(label)
+		_legend_labels.append(label)
+		_legend_row.add_child(item)
+	_add_part(_legend_row, &"legend")
 
-	var title: Label = _label(GAME_NAME, UiStyle.HEADER_DISPLAY)
-	title.name = "Title"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	column.add_child(title)
-	_title = title
+	_menu = VBoxContainer.new()
+	_menu.name = "Menu"
+	_add_part(_menu, &"menu")
 
-	# The subtitle is decoration: it goes with the tiles and the rule when
-	# the window is short (FIT_NO_DECOR), and it wraps like the pitch.
-	var subtitle: Label = _label(GAME_SUBTITLE, UiStyle.LABEL_MUTED)
-	subtitle.name = "Subtitle"
-	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	subtitle.custom_minimum_size = Vector2(PITCH_WIDTH, 0.0)
-	column.add_child(subtitle)
-	_subtitle = subtitle
-
-	var pitch: Label = _label(I18n.t(PITCH) % Names.EQUILIBRIUM, UiStyle.LABEL_MUTED)
-	pitch.name = "Pitch"
-	pitch.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	# Wraps inside the panel instead of widening it past the window.
-	pitch.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	pitch.custom_minimum_size = Vector2(PITCH_WIDTH, 0.0)
-	column.add_child(pitch)
-	_pitch = pitch
-
-	var menu: VBoxContainer = VBoxContainer.new()
-	menu.name = "Menu"
-	menu.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	menu.custom_minimum_size = Vector2(MENU_WIDTH, 0.0)
-	menu.add_theme_constant_override(&"separation", UiStyle.SPACE_2)
-	column.add_child(menu)
-	_menu = menu
-
-	_play_button = _button(I18n.t("Play"), UiStyle.BUTTON_PRIMARY, "")
+	_play_button = _button(I18n.t("Play"), UiStyle.BUTTON_PULSE, "")
 	_play_button.name = "PlayButton"
 	_play_button.pressed.connect(_on_play)
-	menu.add_child(_play_button)
+	_menu.add_child(_play_button)
 
-	_level_select_button = _button(I18n.t("Level select"), &"", I18n.t("Choose any unlocked level."))
+	_level_select_button = _button(I18n.t("Level select"), UiStyle.BUTTON_GLASS, I18n.t("Choose any unlocked level."))
 	_level_select_button.name = "LevelSelectButton"
 	_level_select_button.pressed.connect(_on_level_select)
-	menu.add_child(_level_select_button)
+	_menu.add_child(_level_select_button)
 
-	_settings_button = _button(I18n.t("Settings"), &"", I18n.t("Accessibility, audio and progress settings."))
+	_settings_button = _button(I18n.t("Settings"), UiStyle.BUTTON_GLASS, I18n.t("Accessibility, audio and progress settings."))
 	_settings_button.name = "SettingsButton"
 	_settings_button.pressed.connect(_on_settings)
-	menu.add_child(_settings_button)
+	_menu.add_child(_settings_button)
 
-	_quit_button = _button(I18n.t("Quit"), &"", I18n.t("Closes the game."))
+	_quit_button = _button(I18n.t("Quit"), UiStyle.BUTTON_GLASS, I18n.t("Closes the game."))
 	_quit_button.name = "QuitButton"
 	_quit_button.pressed.connect(_on_quit)
 	_quit_button.visible = not OS.has_feature("web") and not OS.has_feature("mobile")
-	menu.add_child(_quit_button)
+	_menu.add_child(_quit_button)
 
 	# FIT_MENU_ROW puts the three secondary buttons in here (see the header).
 	_menu_row = HBoxContainer.new()
 	_menu_row.name = "MenuRow"
 	_menu_row.add_theme_constant_override(&"separation", UiStyle.SPACE_2)
 	_menu_row.visible = false
-	menu.add_child(_menu_row)
+	_menu.add_child(_menu_row)
 
-	var rule: HSeparator = HSeparator.new()
-	rule.name = "Rule"
-	column.add_child(rule)
-	_rule = rule
-
-	var stars_row: HBoxContainer = HBoxContainer.new()
-	stars_row.name = "StarsRow"
-	stars_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	stars_row.add_theme_constant_override(&"separation", UiStyle.SPACE_2)
-	column.add_child(stars_row)
+	_stars_row = HBoxContainer.new()
+	_stars_row.name = "StarsRow"
+	_stars_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_stars_row.add_theme_constant_override(&"separation", UiStyle.SPACE_2)
 	_star_icon = Shell.StarRow.new()
 	_star_icon.total = 1
 	_star_icon.earned = 1
 	_star_icon.base_size = float(UiStyle.TYPE_SCALE[&"label"][0])
 	_star_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	stars_row.add_child(_star_icon)
+	_stars_row.add_child(_star_icon)
 	_stars_label = _label("", UiStyle.LABEL_NUMERIC)
 	_stars_label.name = "StarsLabel"
-	stars_row.add_child(_stars_label)
+	_stars_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_stars_row.add_child(_stars_label)
+	_add_part(_stars_row, &"stars")
 
 	_key_hint_caps = Keycap.make_rich_label(_step_px(&"caption"))
 	_key_hint_caps.name = "KeyHintCaps"
-	_key_hint_caps.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_key_hint_caps.custom_minimum_size = Vector2(MENU_WIDTH, 0.0)
-	column.add_child(_key_hint_caps)
+	_add_part(_key_hint_caps, &"stars")
 
-	# Last child of the panel, so it draws over the column (it takes no input).
-	_trace = PanelTrace.new()
-	_trace.name = "PanelTrace"
-	_panel.add_child(_trace)
+	_footer = HBoxContainer.new()
+	_footer.name = "Footer"
+	_footer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_footer.add_theme_constant_override(&"separation", UiStyle.SPACE_4)
+	add_child(_footer)
+	_footer.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	_footer.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_footer_fill = Control.new()
+	_footer_fill.name = "FooterFill"
+	_footer_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_footer_fill.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_footer.add_child(_footer_fill)
+	_bar_room = Control.new()
+	_bar_room.name = "BarRoom"
+	_bar_room.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_footer.add_child(_bar_room)
 
 	language_picker = LanguagePicker.new()
 	language_picker.name = "LanguageBar"
@@ -606,108 +704,321 @@ func _build() -> void:
 	# The flags keep their order in a right-to-left language too.
 	language_picker.layout_direction = Control.LAYOUT_DIRECTION_LTR
 	add_child(language_picker)
+	language_picker.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	language_picker.open_changed.connect(_on_bar_open_changed)
 	language_picker.minimum_size_changed.connect(_place_bar)
-	_place_bar()
 
 	_build_note()
 	_fill_key_hint()
 	_link_focus()
 
 
-## Picks the first fit tier (see FIT in the header) whose panel fits the
-## window's height, and keeps the panel inside the window's width.
-func _fit_compact() -> void:
-	var view: Vector2 = get_viewport_rect().size if size.x < 1.0 else size
-	if UiStyle.portrait_form():
+## The window in layout points.
+func _view() -> Vector2:
+	return get_viewport_rect().size if size.x < 1.0 else size
+
+
+## Applies the candidates of TitleLayout.candidates() in order and keeps the
+## first that fits (see ARRANGEMENTS in the header).
+func _fit() -> void:
+	if _column == null or _fitting or not is_inside_tree():
+		return
+	_fitting = true
+	var view: Vector2 = _view()
+	var upright: bool = UiStyle.portrait_form()
+	var touch: bool = not Keycap.hints_shown()
+	if upright:
 		language_picker.max_row_width = view.x - float(UiStyle.SPACE_2 * 2)
 		_fit_note(view)
-	var tier: int = FIT_NORMAL
-	while true:
-		var width: float = _apply_fit(view, tier)
-		var last: bool = tier >= FIT_MENU_ROW or (tier == FIT_HEADING and not _row_fits(width))
-		if last or _needed_height(width, tier >= FIT_MENU_ROW) <= view.y + 0.5:
+	var list: Array[Dictionary] = TitleLayout.candidates(view, upright, _current_stage_kind(), touch)
+	var chosen: Dictionary = list[list.size() - 1]
+	for candidate: Dictionary in list:
+		chosen = candidate
+		if _apply(view, candidate, upright):
 			break
-		tier += 1
-	fit_tier = tier
-	_set_menu_row(tier >= FIT_MENU_ROW)
-
-
-## Applies fit tier `tier` for a window of `view`; returns the width the
-## column will get (for _needed_height()).
-func _apply_fit(view: Vector2, tier: int) -> float:
-	var compact: bool = UiStyle.is_compact(view)
-	var tight: bool = tier >= FIT_TIGHT
-	var edge: int = UiStyle.SPACE_1 if compact or tight else UiStyle.SPACE_3
-	for side: StringName in [&"margin_left", &"margin_right", &"margin_top"]:
-		_frame.add_theme_constant_override(side, edge)
-	# The language bar at the bottom edge: the panel stays above it (and,
-	# upright, above the browser note).
-	_frame.add_theme_constant_override(&"margin_bottom", edge + bar_room() + note_room())
-	var gap: int = UiStyle.SPACE_1 if tight else (UiStyle.SPACE_2 if compact else UiStyle.SPACE_3)
-	_column.add_theme_constant_override(&"separation", gap)
-	if tight:
-		var padded: StyleBox = UiStyle.panel_box(&"panel")
-		padded.content_margin_left = float(UiStyle.SPACE_3)
-		padded.content_margin_right = float(UiStyle.SPACE_3)
-		padded.content_margin_top = float(UiStyle.SPACE_2)
-		padded.content_margin_bottom = float(UiStyle.SPACE_2)
-		_panel.add_theme_stylebox_override(&"panel", padded)
+		var quiet: bool = candidate[&"arrangement"] == TitleLayout.QUIET
+		if quiet and int(candidate[&"tier"]) == FIT_HEADING and not _row_fits(_column_w):
+			break
+	fit_arrangement = chosen[&"arrangement"]
+	fit_tier = int(chosen[&"tier"])
+	_set_menu_row(bool(chosen[&"menu_row"]))
+	var staged: bool = bool(chosen[&"stage"]) and not _band.is_empty()
+	_stage.visible = staged
+	if staged:
+		var rect: Rect2 = _band[&"rect"]
+		_stage.position = rect.position
+		_stage.size = rect.size
 	else:
-		_panel.remove_theme_stylebox_override(&"panel")
-	_tile_row.visible = tier < FIT_NO_DECOR
-	_rule.visible = tier < FIT_NO_DECOR
-	_subtitle.visible = tier < FIT_NO_DECOR
-	# The room inside the panel, less a scroll bar's width.
-	var box: StyleBox = _panel.get_theme_stylebox(&"panel")
-	var room: float = view.x - 2.0 * float(edge) - (box.get_minimum_size().x if box != null else 0.0) - float(UiStyle.SPACE_3)
-	# Never narrower than at font scale 1.0: at 0.8 a narrower column wraps
-	# the pitch onto more lines and makes the panel taller (Russian, 960x540).
-	var text_width: float = PITCH_WIDTH * (maxf(1.0, UiStyle.font_scale()) if tight else 1.0)
-	var wrap_width: float = minf(text_width, maxf(120.0, room))
-	_pitch.custom_minimum_size = Vector2(wrap_width, 0.0)
-	_subtitle.custom_minimum_size = Vector2(wrap_width, 0.0)
-	_key_hint_caps.custom_minimum_size = Vector2(wrap_width if tight else minf(MENU_WIDTH, wrap_width), 0.0)
-	if UiStyle.portrait_form():
-		_menu.custom_minimum_size = Vector2(portrait_menu_width(room), 0.0)
-		_fit_stars_label(room)
-	_title.remove_theme_font_size_override(&"font_size")
-	if tier >= FIT_HEADING:
-		_title.add_theme_font_size_override(&"font_size", UiStyle.type_px(&"heading"))
-	elif tier >= FIT_TITLE_STEP:
-		_title.add_theme_font_size_override(&"font_size", UiStyle.type_px(&"title"))
+		_band = {}
+	if upright:
+		_fit_note(view)
+	_place_bar()
+	_update_processing()
+	_fitting = false
+
+
+## Applies `c` (a TitleLayout candidate) for a window of `view`; true when
+## it fits. Leaves the nodes as `c` wants them either way.
+func _apply(view: Vector2, c: Dictionary, upright: bool) -> bool:
+	var arrangement: StringName = c[&"arrangement"]
+	var side: bool = arrangement == TitleLayout.SIDE
+	var tight: bool = bool(c[&"tight"])
+	var scale: float = UiStyle.font_scale()
+	var compact: bool = UiStyle.is_compact(view)
+	var edge: int = TitleLayout.edge_px(view, upright, tight)
+	_edge = edge
+	var gaps: Dictionary = TitleLayout.gaps(tight, compact)
+
+	_symbol.visible = bool(c[&"symbol"])
+	_subtitle.visible = bool(c[&"subtitle"])
+	var pills: bool = bool(c[&"pills"])
+	_legend_row.visible = pills or bool(c[&"legend"])
+	for view_node: OperatorView in _pill_views:
+		view_node.visible = pills
+		var cell: float = float(UiStyle.px(PILL_CELL))
+		view_node.custom_minimum_size = Vector2(cell, cell)
+
+	# The game name on one line, as wide as the column allows.
+	var px: int = TitleLayout.title_px(c[&"title_step"], scale)
+	_title.add_theme_font_size_override(&"font_size", px)
 	var font: Font = _title.get_theme_font(&"font")
-	var px: int = _title.get_theme_font_size(&"font_size")
-	var wide: float = font.get_string_size(_title.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x
-	if wide > room and room > 0.0:
-		_title.add_theme_font_size_override(&"font_size", maxi(UiStyle.MIN_TEXT_PX, floori(float(px) * room / wide * 0.98)))
-	var width: float = 0.0
+	var name_width: float = font.get_string_size(_title.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x
+	var column: float = TitleLayout.column_width(view, arrangement, upright, tight, name_width, scale)
+	if upright:
+		column = minf(column, view.x - 2.0 * float(edge) - float(UiStyle.SPACE_3))
+	column = floorf(maxf(UiStyle.SIZE_TARGET, column))
+	if name_width > column:
+		_title.add_theme_font_size_override(&"font_size", maxi(UiStyle.MIN_TEXT_PX, floori(float(px) * column / name_width * 0.98)))
+
+	var align: HorizontalAlignment = HORIZONTAL_ALIGNMENT_LEFT if side else HORIZONTAL_ALIGNMENT_CENTER
+	var flag: int = Control.SIZE_SHRINK_BEGIN if side else Control.SIZE_SHRINK_CENTER
+	for label: Label in [_title, _subtitle, _pitch]:
+		label.horizontal_alignment = align
+	for part: Control in [_symbol, _subtitle, _pitch, _legend_row, _menu, _stars_row]:
+		part.size_flags_horizontal = flag
+	_stars_row.alignment = BoxContainer.ALIGNMENT_BEGIN if side else BoxContainer.ALIGNMENT_CENTER
+	_column.size_flags_horizontal = flag
+	_column.custom_minimum_size = Vector2(column, 0.0)
+
+	# The menu: Play the filled pill, the rest glass pills.
+	# The menu row tier spreads the three secondary buttons over the column.
+	var menu_width: float = column if bool(c[&"menu_row"]) and not upright else TitleLayout.menu_width(column)
+	_column_w = column
+	_menu.custom_minimum_size = Vector2(menu_width, 0.0)
+	_menu.add_theme_constant_override(&"separation", int(gaps[&"buttons"]))
+	_menu_row.add_theme_constant_override(&"separation", int(gaps[&"buttons"]))
+	_play_button.theme_type_variation = UiStyle.BUTTON_PULSE_COMPACT if compact else UiStyle.BUTTON_PULSE
+	_play_button.custom_minimum_size = Vector2(UiStyle.SIZE_TARGET, TitleLayout.play_height(view))
+
+	# The wrapping texts at a balanced width inside the column.
+	_set_wrap(_pitch, _pitch.text, column)
+	_set_wrap(_subtitle, _subtitle.text.to_upper(), column)
+
+	# The legend: four across, or two by two when four are wider than the column.
+	_legend_row.columns = GameTypes.OP_SYMBOLS.size()
+	if _legend_row.get_combined_minimum_size().x > column + 0.5:
+		_legend_row.columns = 2
+
+	# The stars and the key hint: in the column or in the footer.
+	var hint_shown: bool = c[&"key_hint"] != TitleLayout.PLACE_NONE and Keycap.hints_shown()
+	var hint_place: StringName = c[&"key_hint"]
+	var stars_place: StringName = c[&"stars"]
+	var bar_reserve: float = _bar_reserve(upright)
+	var footer_room: float = view.x - 2.0 * float(edge) - bar_reserve - float(_footer.get_theme_constant(&"separation"))
+	_move_part(_stars_row, stars_place == TitleLayout.PLACE_FOOTER)
+	if stars_place == TitleLayout.PLACE_FOOTER:
+		_fit_stars_label(footer_room)
+		footer_room -= _stars_row.get_combined_minimum_size().x + float(_footer.get_theme_constant(&"separation"))
+	else:
+		_fit_stars_label(column)
+	var fh: float = TitleLayout.footer_height()
+	if hint_shown and hint_place == TitleLayout.PLACE_FOOTER:
+		var lines: float = _hint_height(footer_room)
+		var one: float = _hint_height(100000.0)
+		if footer_room < 120.0 or lines > 2.0 * one + 4.0:
+			hint_place = TitleLayout.PLACE_COLUMN
+		else:
+			fh = maxf(fh, lines + 2.0 * float(UiStyle.SPACE_2))
+	_hint_place = hint_place if hint_shown else TitleLayout.PLACE_NONE
+	_stars_place = stars_place
+	_key_hint_caps.visible = hint_shown
+	_move_part(_key_hint_caps, hint_place == TitleLayout.PLACE_FOOTER)
+	_footer_fill.visible = not (hint_shown and hint_place == TitleLayout.PLACE_FOOTER)
+	if hint_place == TitleLayout.PLACE_FOOTER:
+		_key_hint_caps.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		_key_hint_caps.custom_minimum_size = Vector2.ZERO
+		_key_hint_caps.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_key_hint_caps.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	else:
+		_key_hint_caps.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if side else HORIZONTAL_ALIGNMENT_CENTER
+		_key_hint_caps.custom_minimum_size = Vector2(column, 0.0)
+		_key_hint_caps.size_flags_horizontal = Control.SIZE_FILL
+	fh = maxf(fh, _stars_row.get_combined_minimum_size().y + 2.0 * float(UiStyle.SPACE_2))
+	# The bar's flags grow with the font scale: the footer keeps them inside.
+	var toggle: Control = language_picker.toggle_button()
+	var open_h: float = (toggle.get_combined_minimum_size().y if toggle != null else UiStyle.SIZE_TARGET) + 2.0 * LanguagePicker.BAR_PAD
+	fh = maxf(fh, maxf(open_h, language_picker.get_combined_minimum_size().y) + 2.0 * float(UiStyle.SPACE_1))
+	_footer_h = ceilf(fh)
+	_place_footer(view)
+
+	_layout_gaps(gaps)
+	var row: bool = bool(c[&"menu_row"])
+	var needed: float = _column_height(column, row)
+	var bottom: float = _footer_h + float(note_room())
+	var top: float = float(edge)
+	var fits: bool = true
+	_band = {}
+	match arrangement:
+		TitleLayout.SIDE:
+			var rtl: bool = is_layout_rtl()
+			var width: float = maxf(column, _column.get_combined_minimum_size().x)
+			var room: float = view.y - float(edge) - bottom
+			var col_top: float = float(edge) + maxf(0.0, (room - needed) * 0.5)
+			var col_x: float = view.x - float(edge) - width if rtl else float(edge)
+			var baseline: float = col_top + _height_before(_title, column) + _title_ascent()
+			_band = TitleLayout.stage_band(view, Rect2(col_x, col_top, width, needed), baseline, false, rtl, scale)
+			fits = bool(_band[&"fits"])
+		TitleLayout.TOP:
+			_band = TitleLayout.stage_band(view, Rect2(), 0.0, true, is_layout_rtl(), scale, bool(c[&"small_band"]))
+			fits = bool(_band[&"fits"])
+			var rect: Rect2 = _band[&"rect"]
+			top = rect.end.y + float(UiStyle.SPACE_2 if tight else UiStyle.SPACE_4)
+		_:
+			top = float(UiStyle.SPACE_2 if tight else edge)
+	_frame.add_theme_constant_override(&"margin_left", edge)
+	_frame.add_theme_constant_override(&"margin_right", edge)
+	_frame.add_theme_constant_override(&"margin_top", int(top))
+	_frame.add_theme_constant_override(&"margin_bottom", int(ceilf(bottom)))
+	return fits and top + needed + bottom <= view.y + 0.5
+
+
+## Gives a wrapping label the balanced width for `text` in `column`.
+func _set_wrap(label: Label, text: String, column: float) -> void:
+	var font: Font = label.get_theme_font(&"font")
+	var px: int = label.get_theme_font_size(&"font_size")
+	var width: float = minf(column, ceilf(BalancedText.balanced_width(text, font, px, column)))
+	label.custom_minimum_size = Vector2(width, 0.0)
+
+
+## The key hint's height at `width` (one line at a very large width).
+func _hint_height(width: float) -> float:
+	_key_hint_caps.custom_minimum_size = Vector2.ZERO
+	_key_hint_caps.size = Vector2(maxf(1.0, width), _key_hint_caps.size.y)
+	_key_hint_caps.update_minimum_size()
+	return _key_hint_caps.get_combined_minimum_size().y
+
+
+## The width the footer keeps free for the language bar: sideways the open
+## bar's (it opens in place), upright the folded one's (the open bar is
+## centred, over the hidden stars).
+func _bar_reserve(upright: bool) -> float:
+	var toggle: Control = language_picker.toggle_button()
+	var item: float = toggle.get_combined_minimum_size().x if toggle != null else UiStyle.SIZE_TARGET
+	var folded: float = language_picker.get_combined_minimum_size().x if not language_picker.is_open() else item
+	if upright:
+		return maxf(item, folded)
+	var open: float = LanguagePicker.bar_width(item, I18n.LANGUAGES.size(), float(LanguagePicker.BAR_GAP))
+	return ceilf(maxf(open, language_picker.get_combined_minimum_size().x))
+
+
+## Moves `part` (StarsRow or KeyHintCaps) into the footer or back into the
+## column after its spacer.
+func _move_part(part: Control, to_footer: bool) -> void:
+	var index: int = _flow_parts.find(part)
+	if to_footer:
+		if part.get_parent() != _footer:
+			part.reparent(_footer, false)
+		var at: int = 0 if part == _stars_row else _footer_fill.get_index()
+		_footer.move_child(part, mini(at, _footer.get_child_count() - 1))
+		_footer.move_child(_footer_fill, _footer.get_child_count() - 1)
+		_footer.move_child(_bar_room, _footer.get_child_count() - 1)
+		if part == _stars_row and _key_hint_caps.get_parent() == _footer:
+			_footer.move_child(_key_hint_caps, _stars_row.get_index() + 1)
+	elif part.get_parent() != _column:
+		part.reparent(_column, false)
+		var gap: Control = _flow_gaps[index]
+		_column.move_child(part, gap.get_index() + 1 if gap != null else 0)
+	if part == _stars_row:
+		part.size_flags_vertical = Control.SIZE_SHRINK_CENTER if to_footer else Control.SIZE_FILL
+
+
+## Puts the footer at the bottom edge, _footer_h high, `edge` in from the sides.
+func _place_footer(_view_size: Vector2) -> void:
+	_footer.offset_left = float(_edge)
+	_footer.offset_right = -float(_edge)
+	_footer.offset_bottom = 0.0
+	_footer.offset_top = -_footer_h
+	_bar_room.custom_minimum_size = Vector2(_bar_reserve(UiStyle.portrait_form()), 0.0)
+
+
+## Shows the spacer before every shown column part but the first, at its gap.
+func _layout_gaps(gaps: Dictionary) -> void:
+	var first: bool = true
+	for i: int in _flow_parts.size():
+		var part: Control = _flow_parts[i]
+		var shown: bool = part.visible and part.get_parent() == _column
+		var gap: Control = _flow_gaps[i]
+		if gap != null:
+			gap.visible = shown and not first
+			gap.custom_minimum_size = Vector2(0.0, float(int(gaps.get(_flow_keys[i], 0))))
+		if shown:
+			first = false
+
+
+## The column's height when it is `column` wide (`row`: the secondary
+## buttons side by side): its shown parts and spacers, the wrapping ones
+## measured at the width they will get.
+func _column_height(column: float, row: bool) -> float:
+	return _height_before(null, column, row)
+
+
+## The height of the column's shown children before `stop` (null: all).
+func _height_before(stop: Control, column: float, row: bool = false) -> float:
+	var total: float = 0.0
 	for child: Node in _column.get_children():
 		var part: Control = child as Control
-		if part != null and part.visible and part != _pitch and part != _subtitle and part != _key_hint_caps:
-			width = maxf(width, part.get_combined_minimum_size().x)
-	return maxf(width, maxf(_pitch.custom_minimum_size.x, _key_hint_caps.custom_minimum_size.x))
+		if part == stop:
+			break
+		if part == null or not part.visible:
+			continue
+		if part == _menu:
+			total += _menu_height(row)
+			continue
+		if part is Label and (part as Label).autowrap_mode != TextServer.AUTOWRAP_OFF:
+			var width: float = part.custom_minimum_size.x if part.size_flags_horizontal != Control.SIZE_FILL else column
+			part.size = Vector2(maxf(1.0, width), part.size.y)
+			part.update_minimum_size()
+		elif part == _key_hint_caps:
+			part.size = Vector2(column, part.size.y)
+			part.update_minimum_size()
+		total += part.get_combined_minimum_size().y
+	return total
 
 
-## Upright: the stars line wraps when it is wider than `room` beside its
-## star (a long translation at a large font scale, e.g. Hebrew at 360 wide
-## and font scale 2.0), so the panel never gets wider than the window.
+## From the top of the game name's label to its text baseline.
+func _title_ascent() -> float:
+	var font: Font = _title.get_theme_font(&"font")
+	var px: int = _title.get_theme_font_size(&"font_size")
+	var box: StyleBox = _title.get_theme_stylebox(&"normal")
+	return (box.get_margin(SIDE_TOP) if box != null else 0.0) + font.get_ascent(px)
+
+
+## The stars line wraps when it is wider than `room` beside its star (a long
+## translation at a large font scale), so it never pushes past the window.
 func _fit_stars_label(room: float) -> void:
 	var font: Font = _stars_label.get_theme_font(&"font")
 	var px: int = _stars_label.get_theme_font_size(&"font_size")
 	var natural: float = font.get_string_size(_stars_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x
-	var row: HBoxContainer = _stars_label.get_parent() as HBoxContainer
-	var beside: float = _star_icon.get_combined_minimum_size().x + float(row.get_theme_constant(&"separation") if row != null else 0)
+	var beside: float = _star_icon.get_combined_minimum_size().x + float(_stars_row.get_theme_constant(&"separation"))
 	var avail: float = floorf(room - beside)
 	var wrap: bool = natural > avail + 0.5 and avail > 0.0
 	_stars_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if wrap else TextServer.AUTOWRAP_OFF
 	_stars_label.custom_minimum_size = Vector2(avail if wrap else 0.0, 0.0)
 
 
-## The menu's width upright: MENU_WIDTH, or the room inside the panel
-## (`room`, as _apply_fit() measures it) when that is narrower.
+## The menu's width upright: MENU_WIDTH, or `room` when that is narrower.
 static func portrait_menu_width(room: float) -> float:
-	return floorf(minf(MENU_WIDTH, maxf(UiStyle.SIZE_TARGET, room)))
+	return TitleLayout.menu_width(room)
 
 
 ## The secondary menu buttons that are shown (Quit is desktop-only).
@@ -778,37 +1089,6 @@ func _set_menu_row(row: bool) -> void:
 		Shell.focus_silently(focused)
 
 
-## The height the scroll's content needs when the column is `width` wide
-## (`row`: the secondary buttons side by side): the frame margins, the
-## panel's padding, the visible parts and the gaps.
-func _needed_height(width: float, row: bool) -> float:
-	# The wrapping parts take their height from their width: give them the
-	# width the column will give them (the container lays them out again).
-	# A Control caches its combined minimum size, and a resize alone does
-	# not clear that cache, so a label that was wider before reports the
-	# line count of its old width. Upright that undercounts the pitch (360x560
-	# with key hints hidden scrolled by 15 px at font scale 1.0), so the
-	# cache is cleared there. Landscape keeps the measurement its fit tiers
-	# were tuned with (spec 15.25: no landscape layout value changes).
-	var fresh: bool = UiStyle.portrait_form()
-	for part: Control in [_pitch, _subtitle, _key_hint_caps]:
-		part.size = Vector2(width, part.size.y)
-		if fresh:
-			part.update_minimum_size()
-	var total: float = 0.0
-	var count: int = 0
-	for child: Node in _column.get_children():
-		var part: Control = child as Control
-		if part == null or not part.visible:
-			continue
-		total += _menu_height(row) if part == _menu else part.get_combined_minimum_size().y
-		count += 1
-	total += float(maxi(0, count - 1) * _column.get_theme_constant(&"separation"))
-	var box: StyleBox = _panel.get_theme_stylebox(&"panel")
-	total += box.get_minimum_size().y if box != null else 0.0
-	return total + float(_frame.get_theme_constant(&"margin_top") + _frame.get_theme_constant(&"margin_bottom"))
-
-
 ## The size of a TYPE_SCALE step at font scale 1.0 (Keycap scales it).
 static func _step_px(step: StringName) -> int:
 	var spec: Array = UiStyle.TYPE_SCALE[step]
@@ -819,7 +1099,6 @@ static func _step_px(step: StringName) -> int:
 func _build_note() -> void:
 	_note_panel = PanelContainer.new()
 	_note_panel.name = "BrowserNote"
-	_note_panel.theme_type_variation = UiStyle.PANEL_NOTE
 	_note_panel.visible = false
 	add_child(_note_panel)
 	_note_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
@@ -830,7 +1109,7 @@ func _build_note() -> void:
 	var side: float = float(UiStyle.SPACE_4 if portrait else UiStyle.SPACE_6)
 	_note_panel.offset_left = side
 	_note_panel.offset_right = -side
-	_note_panel.offset_bottom = -float(UiStyle.SPACE_4 + bar_room())
+	_note_panel.offset_bottom = -(_footer_h + float(UiStyle.SPACE_2))
 	_note_panel.offset_top = _note_panel.offset_bottom
 
 	var row: BoxContainer = VBoxContainer.new() if portrait else HBoxContainer.new()
@@ -852,7 +1131,7 @@ func _build_note() -> void:
 		_note_label.custom_minimum_size = Vector2(320.0, 0.0)
 		row.add_child(_note_label)
 
-	_dismiss_button = _button(I18n.t("Dismiss"), &"", I18n.t("Hides the browser recommendation."))
+	_dismiss_button = _button(I18n.t("Dismiss"), UiStyle.BUTTON_GLASS, I18n.t("Hides the browser recommendation."))
 	_dismiss_button.name = "DismissNoteButton"
 	_dismiss_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	if portrait:
@@ -912,13 +1191,14 @@ func _link_focus() -> void:
 		each.focus_neighbor_top = each.get_path_to(menu_last[0])
 
 
-## Upright: gives the note's text scroll the height of the text at the
-## note's width, at most what keeps the note NOTE_PORTRAIT_SHARE of `view`
-## high, and places the note above the bar.
+## Places the note above the footer; upright it also gives the note's text
+## scroll the height of the text at the note's width, at most what keeps the
+## note NOTE_PORTRAIT_SHARE of `view` high.
 func _fit_note(view: Vector2) -> void:
+	_note_panel.offset_bottom = -(_footer_h + float(UiStyle.SPACE_2))
 	if _note_scroll == null:
+		_note_panel.offset_top = _note_panel.offset_bottom
 		return
-	_note_panel.offset_bottom = -float(UiStyle.SPACE_4 + bar_room())
 	var box: StyleBox = _note_panel.get_theme_stylebox(&"panel")
 	var pad: Vector2 = box.get_minimum_size() if box != null else Vector2.ZERO
 	var inner: float = maxf(120.0, view.x - 2.0 * float(UiStyle.SPACE_4) - pad.x)
@@ -935,28 +1215,36 @@ func _fit_note(view: Vector2) -> void:
 	_note_panel.offset_top = _note_panel.offset_bottom - _note_panel.get_combined_minimum_size().y
 
 
-## The height the browser note keeps free under the menu panel: upright,
-## while it is shown, its height and a gap; 0 otherwise (in landscape it
-## sits over the window's lower edge as before).
+## The height the browser note keeps free under the column: upright, while
+## it is shown, its height and a gap; 0 otherwise (sideways it sits over
+## the window's lower part, above the footer).
 func note_room() -> int:
 	if not UiStyle.portrait_form() or _note_panel == null or not _note_panel.visible:
 		return 0
 	return int(ceilf(_note_panel.get_combined_minimum_size().y)) + UiStyle.SPACE_4 + UiStyle.SPACE_2
 
 
-## The height the language bar takes at the bottom edge, with its gap.
-func bar_room() -> int:
-	if language_picker == null:
-		return 0
-	return int(ceilf(language_picker.get_combined_minimum_size().y)) + UiStyle.SPACE_2
+## The height of the footer the language bar sits in.
+func footer_height() -> float:
+	return _footer_h
 
 
-## Centres the language bar at the bottom edge at its own size.
+## Lays the language bar over the footer (see LANGUAGE in the header).
 func _place_bar() -> void:
-	language_picker.reset_size()
-	language_picker.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, UiStyle.SPACE_2)
-	language_picker.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	language_picker.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	if language_picker == null or _footer == null:
+		return
+	var view: Vector2 = _view()
+	var bar_size: Vector2 = language_picker.get_combined_minimum_size()
+	var upright: bool = UiStyle.portrait_form()
+	var rtl: bool = is_layout_rtl()
+	var x: float = float(_edge) if rtl else view.x - float(_edge) - bar_size.x
+	if upright and language_picker.is_open():
+		x = (view.x - bar_size.x) * 0.5
+	var y: float = view.y - _footer_h * 0.5 - bar_size.y * 0.5
+	language_picker.size = bar_size
+	language_picker.position = Vector2(roundf(maxf(0.0, x)), roundf(y))
+	# Upright the open bar is centred over the stars: they step aside.
+	_stars_row.modulate.a = 0.0 if upright and language_picker.is_open() and _stars_row.get_parent() == _footer else 1.0
 
 
 func _on_bar_open_changed(_open: bool) -> void:
@@ -972,8 +1260,8 @@ func focus_language_picker() -> void:
 
 ## The key hint, plain and with keycaps, for the current bindings and look.
 func _fill_key_hint() -> void:
-	_key_hint_caps.visible = Keycap.hints_shown()
-	Keycap.fill_rich_text(_key_hint_caps, key_hint_caps_text(), _step_px(&"caption"), UiStyle.color(&"text.secondary"))
+	_key_hint_caps.visible = Keycap.hints_shown() and _hint_place != TitleLayout.PLACE_NONE
+	Keycap.fill_rich_text(_key_hint_caps, key_hint_caps_text(), _step_px(&"caption"), UiStyle.color(&"stage.muted"))
 
 
 ## Play label, continue target and the star total.
@@ -1010,76 +1298,43 @@ func _refresh_progress() -> void:
 	_stars_label.text = I18n.tn("%d of %d star", "%d of %d stars", max_stars) % [total_stars, max_stars]
 
 
-## Colours and boxes that are not in the Theme (operator tiles, the key hint
-## caps, the star icon), and whether the background animates.
+## Colours and boxes that are not in the Theme (the stage inks, the
+## subtitle's spacing, the note's calm box, the key hint caps), and whether
+## the QUIET pills turn.
 func _apply_settings() -> void:
 	Shell.style_tree(self)
-	var hc: bool = Shell.is_high_contrast()
-	for op_type: int in _tiles.size():
-		var tint: Color = GameTypes.op_color(op_type, Shell.color_blind_mode())
-		var fill: Color = UiStyle.color(&"surface.panel") if hc else UiStyle.color(&"surface.cell").lerp(tint, 0.10)
-		var edge: Color = UiStyle.color(&"line.control") if hc else tint
-		var socket: ChamferStyleBox = UiStyle.box(fill, edge, UiStyle.BORDER_CONTROL, UiStyle.CUT_M, float(UiStyle.SPACE_2), 0.0)
-		if not hc:
-			socket.glow_color = Color(tint, UiStyle.GLOW_ALPHA_MIN)
-			socket.glow_width = UiStyle.GLOW_WIDTH
-		_tiles[op_type].add_theme_stylebox_override(&"panel", socket)
-		_tile_labels[op_type].add_theme_color_override(&"font_color", UiStyle.color(&"text.primary") if hc else tint)
-	_stars_label.add_theme_color_override(&"font_color", UiStyle.color(&"text.secondary"))
+	var ink: Color = UiStyle.color(&"stage.ink")
+	var muted: Color = UiStyle.color(&"stage.muted")
+	_pitch.add_theme_color_override(&"font_color", ink)
+	_subtitle.add_theme_color_override(&"font_color", muted)
+	var base: Font = _subtitle.get_theme_font(&"font")
+	if base != null and not (base is FontVariation and (base as FontVariation).spacing_glyph == SUBTITLE_SPACING):
+		var spaced: FontVariation = FontVariation.new()
+		spaced.base_font = base
+		spaced.spacing_glyph = SUBTITLE_SPACING
+		_subtitle.add_theme_font_override(&"font", spaced)
+	for label: Label in _legend_labels:
+		label.add_theme_color_override(&"font_color", ink)
+	_stars_label.add_theme_color_override(&"font_color", ink)
+	_note_panel.add_theme_stylebox_override(&"panel", UiStyle.calm_box(float(UiStyle.SPACE_4), float(UiStyle.SPACE_3)))
 	_fill_key_hint()
-	set_process(not Shell.is_reduced_motion() and not hc)
-	queue_redraw()
-	_trace.queue_redraw()
-
-
-func _grid_offset() -> Vector2:
-	return Vector2(fmod(size.x * 0.5, GRID_STEP), fmod(size.y * 0.5, GRID_STEP))
-
-
-## Places the drifting particles on grid lines. The same seed every time, so
-## the still picture shown with reduced motion never changes.
-func _seed_drift() -> void:
-	_drift_area = size
-	_drift_pos.clear()
-	_drift_dir.clear()
-	_drift_speed.clear()
-	_drift_type.clear()
-	if size.x < GRID_STEP or size.y < GRID_STEP:
-		return
-	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
-	rng.seed = 20260514
-	var offset: Vector2 = _grid_offset()
-	var columns: int = int((size.x - offset.x) / GRID_STEP) + 1
-	var rows: int = int((size.y - offset.y) / GRID_STEP) + 1
-	for i: int in DRIFT_COUNT:
-		var horizontal: bool = i % 2 == 0
-		var forward: bool = rng.randf() < 0.5
-		if horizontal:
-			var line_y: float = offset.y + GRID_STEP * float(rng.randi_range(0, rows - 1))
-			_drift_pos.append(Vector2(rng.randf_range(0.0, size.x), line_y))
-			_drift_dir.append(Vector2.RIGHT if forward else Vector2.LEFT)
-		else:
-			var line_x: float = offset.x + GRID_STEP * float(rng.randi_range(0, columns - 1))
-			_drift_pos.append(Vector2(line_x, rng.randf_range(0.0, size.y)))
-			_drift_dir.append(Vector2.DOWN if forward else Vector2.UP)
-		_drift_speed.append(rng.randf_range(18.0, 46.0))
-		_drift_type.append(i % GameTypes.PARTICLE_COLORS.size())
-	queue_redraw()
+	_update_processing()
 
 
 func _on_setting_changed(_key: StringName, _value: Variant) -> void:
 	_apply_settings()
-	_fit_compact.call_deferred()
+	_fit.call_deferred()
 
 
 func _on_bindings_changed(_action: StringName) -> void:
 	_fill_key_hint()
+	_fit.call_deferred()
 
 
 ## Key hints came back (a key pressed on a touch phone): the key line shows.
 func _on_key_hints_changed() -> void:
 	_fill_key_hint()
-	_fit_compact.call_deferred()
+	_fit.call_deferred()
 
 
 ## A card was answered: the next question when there is one (age first,
@@ -1141,68 +1396,3 @@ func _on_dismiss_note() -> void:
 		save_node.set_value(NOTE_SECTION, NOTE_KEY, true)
 	show_browser_note("")
 	Shell.focus_silently(_play_button)
-
-
-## Drawn over the menu panel (its parent, a PanelContainer, lays it over the
-## content area; it draws over the whole panel rect): faint static scanlines,
-## and two lit accent traces that follow the panel's two cut corners, with a
-## signal LED where the top trace ends. The glow around the traces breathes
-## with UiStyle.glow_level(). Reduced motion leaves the glow and the
-## scanlines out (the traces and the LED stay, solid), and high contrast
-## draws the traces solid, with no glow and no scanlines.
-class PanelTrace:
-	extends Control
-
-	## Length of each trace along its edge, as a share of the panel width.
-	const RUN_SHARE: float = 0.22
-	const RUN_MAX: float = 200.0
-	const LED_RADIUS: float = 3.5
-
-	func _init() -> void:
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		focus_mode = Control.FOCUS_NONE
-
-	## The whole panel rect in this control's coordinates.
-	func panel_rect() -> Rect2:
-		var panel: Control = get_parent() as Control
-		if panel == null:
-			return Rect2(Vector2.ZERO, size)
-		return Rect2(-position, panel.size)
-
-	## The two trace polylines (top-left and bottom-right), for drawing and tests.
-	func trace_lines() -> Array[PackedVector2Array]:
-		var rect: Rect2 = panel_rect()
-		var cut: float = ChamferStyleBox.clamped_cut(rect, UiStyle.CUT_L)
-		var run: float = minf(rect.size.x * RUN_SHARE, RUN_MAX)
-		var inset: float = 1.0
-		var p: Vector2 = rect.position
-		var e: Vector2 = rect.end
-		var top: PackedVector2Array = PackedVector2Array([
-			Vector2(p.x + inset, p.y + cut + run * 0.35), Vector2(p.x + inset, p.y + cut),
-			Vector2(p.x + cut, p.y + inset), Vector2(p.x + cut + run, p.y + inset),
-		])
-		var bottom: PackedVector2Array = PackedVector2Array([
-			Vector2(e.x - inset, e.y - cut - run * 0.35), Vector2(e.x - inset, e.y - cut),
-			Vector2(e.x - cut, e.y - inset), Vector2(e.x - cut - run, e.y - inset),
-		])
-		var lines: Array[PackedVector2Array] = [top, bottom]
-		return lines
-
-	func _draw() -> void:
-		var rect: Rect2 = panel_rect()
-		if rect.size.x < 8.0 or rect.size.y < 8.0:
-			return
-		var hc: bool = UiStyle.high_contrast()
-		var inner: Rect2 = rect.grow(-float(UiStyle.BORDER_CONTROL))
-		UiStyle.draw_scanlines(self, inner)
-		var t: float = float(Time.get_ticks_msec()) / 1000.0
-		var lit: Color = UiStyle.color(&"accent")
-		var halo: Color = UiStyle.glow_color(lit, t)
-		var lines: Array[PackedVector2Array] = trace_lines()
-		for line: PackedVector2Array in lines:
-			if not hc and halo.a > 0.0:
-				draw_polyline(line, halo, float(UiStyle.BORDER_CONTROL) + UiStyle.GLOW_WIDTH * 2.0, true)
-			draw_polyline(line, lit, float(UiStyle.BORDER_CONTROL), true)
-		var top: PackedVector2Array = lines[0]
-		var led_at: Vector2 = top[top.size() - 1] + Vector2(LED_RADIUS * 3.0, LED_RADIUS * 0.0 + 1.0)
-		UiStyle.draw_led(self, led_at, LED_RADIUS, true, t)

@@ -446,9 +446,9 @@ func _test_title() -> void:
 	title_screen.call(&"show_browser_note", "")
 
 	_check(_find("Scroll") is ScrollContainer and (_find("Scroll") as Control).is_ancestor_of(_find("PlayButton")), "the menu scrolls when it does not fit (large text)")
-	_check(title_screen.is_processing(), "the background animates")
+	_check(bool(title_screen.call(&"stage_running")), "the stage plays")
 	_set_setting(&"reduced_motion", &"reduced_motion", true)
-	_check(not title_screen.is_processing(), "the background stands still with reduced motion")
+	_check(not bool(title_screen.call(&"stage_running")), "the stage stands still with reduced motion")
 	_set_setting(&"reduced_motion", &"reduced_motion", false)
 
 	# The hint names the current keys, and W A S D move like the arrows.
