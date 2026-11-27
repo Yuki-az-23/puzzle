@@ -373,6 +373,48 @@ shader and no shader loop is added, no `SubViewport`, no
 change. The numbers are the plan's; the task that builds each part measures
 it and corrects this paragraph if it ships another number.
 
+**Measured 2026-11-27** (particles plan, task T5: is one shared drawing
+layer for all particles needed?). **No: each `Particle` keeps drawing
+itself** (the plan's stage A), and the three shared items (`Lights`,
+`Beads`, `Digits`) were not built. How it was measured: level 25 played
+through `main.tscn` with its stored solution, vsync off, on a desktop
+(Apple M4, Compatibility renderer, a window with a display), once as it is
+and once with every `Particle` node hidden, so the difference is what the
+particles cost. Canvas draw calls are
+`Viewport.get_render_info(RENDER_INFO_TYPE_CANVAS,
+RENDER_INFO_DRAW_CALLS_IN_FRAME)`; a frame is the time between two
+`process_frame` signals; "busiest" means the frames with at least two
+thirds of the most particles alive.
+
+| Level 25, 1280x720 layout (2560x1440 pixels) | Particles alive | Draw calls, busiest (median) | Without particles | Frame, busiest (median) | Without particles |
+|---|---|---|---|---|---|
+| Stored solution, Full | 15 | 1492 | 1458 | 8.0 ms | 7.4 ms |
+| Stored solution, Light | 15 | 1496 | 1461 | 8.0 ms | 7.5 ms |
+| + 60 debug particles (12 stacks of 5), Full | 73 | 1743 | 1510 | 10.2 ms | 6.9 ms |
+| + 60 debug particles, Light | 73 | 1744 | 1512 | 9.5 ms | 6.6 ms |
+| + 60 debug particles, Full, 390x664 phone layout | 73 | 1453 | 1222 | 7.7 ms | 4.4 ms |
+
+What the numbers say:
+
+- A particle costs 2.3 to 3.2 draw calls and about 0.045 ms a frame on this
+  machine (3.3 ms for 73). The cost is the same in the small window, so it
+  is work on the CPU (the `_draw()` scripts and their commands), not pixels.
+- The board without any particle already makes about 770 canvas draw calls
+  while a wave is planned (620 upright) and about 1,460 during a replay.
+  The particles of a real level are about 2 % of the replay's draw calls,
+  and 73 particles are 13 %. One shared layer could save at most those,
+  and it would still build every quad in GDScript each frame.
+- `GraphicsGuard` did not switch in any run, and every median is far under
+  `FrameBudget.BUDGET_SEC` (25 ms).
+
+**Not measured: the web build on a phone.** No phone was at hand for this
+task, and a desktop's frame time says little about one. The phone check on
+level 25 (plan task T11, a human step) is still owed. If a phone is slow
+there, look at the board's other 1,460 draw calls before the particles; the
+shared layer is worth building only if a phone profile shows the particles'
+own `_draw()` time as the cost with far more particles than the stored
+solutions ever hold (18).
+
 **Board colours**: the board's own colours in `game_types.gd`
 (`BOARD_BACKGROUND`, grid lines) move into `UiStyle` tokens (`board.bg`,
 `line.grid` already exists) so paper can replace them later.
