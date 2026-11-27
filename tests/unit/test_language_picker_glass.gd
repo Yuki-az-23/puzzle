@@ -46,6 +46,29 @@ func test_folded_toggle_is_a_glass_pill() -> void:
 	assert_true(toggle.custom_minimum_size.y >= UiStyle.SIZE_TARGET - 0.5, "at least 44 tall")
 
 
+## NAMED: with toggle_name the folded toggle shows the active language's
+## own name and grows to hold the flag, the name and the caret; without it
+## it is the flag alone. The title's pills use the neutral stage edge.
+func test_named_toggle() -> void:
+	var picker: LanguagePicker = _make(true)
+	var toggle: LanguagePicker.FlagButton = picker.toggle_button()
+	assert_eq(toggle.label, "", "no name by default")
+	var plain: float = toggle.custom_minimum_size.x
+	picker.toggle_name = true
+	assert_eq(toggle.label, I18n.native_name(I18n.language()), "the language's own name")
+	assert_true(toggle.named(), "drawn with its name")
+	assert_true(toggle.custom_minimum_size.x > plain + 20.0, "wider, to hold the name")
+	assert_near(toggle.custom_minimum_size.x, picker.toggle_width(true), "toggle_width() measures it", 0.5)
+	assert_near(plain, picker.toggle_width(false), "and without the name", 0.5)
+	assert_true(toggle.flag_rect().end.x + LanguagePicker.FlagButton.NAME_GAP + LanguagePicker.FlagButton.label_width(toggle.label)
+		<= toggle.custom_minimum_size.x - LanguagePicker.FlagButton.NAME_PAD_END, "the name stays inside the pill")
+	assert_true(toggle.custom_minimum_size.y >= UiStyle.SIZE_TARGET - 0.5, "still 44 tall")
+	picker.toggle_name = false
+	assert_eq(toggle.label, "", "the name off again")
+	assert_near(toggle.custom_minimum_size.x, plain, "and the flag-only width back", 0.5)
+	assert_eq(toggle.edge_token, UiStyle.PILL_EDGE_STAGE, "the title's neutral edge")
+
+
 func test_open_bar_is_one_glass_pill() -> void:
 	var picker: LanguagePicker = _make(true)
 	var bar: PanelContainer = picker.get_node_or_null(^"FlagBar") as PanelContainer

@@ -277,3 +277,10 @@ func test_menu_glass_button() -> void:
 	assert_eq(theme.get_color(&"font_disabled_color", UiStyle.BUTTON_GLASS), UiStyle.color(&"text.disabled"))
 	var pulse: GlassPillBox = theme.get_stylebox(&"normal", UiStyle.BUTTON_PULSE) as GlassPillBox
 	assert_false(rest.fill.is_equal_approx(pulse.fill), "only Pulse is filled")
+	# The title's pills take the mock's neutral grey edge; the HUD's keep
+	# line.control (their approved look).
+	assert_eq(rest.edge, UiStyle.color(UiStyle.PILL_EDGE_STAGE), "the title's neutral edge")
+	var rail: GlassPillBox = theme.get_stylebox(&"normal", UiStyle.BUTTON_RAIL) as GlassPillBox
+	assert_eq(rail.edge, UiStyle.color(&"line.control"), "the HUD keeps line.control")
+	var hc_rest: GlassPillBox = UiStyle.pill_box_for(&"normal", true, false, &"glass", UiStyle.PILL_EDGE_STAGE)
+	assert_eq(hc_rest.edge, Color.WHITE, "white in high contrast")

@@ -165,6 +165,11 @@ const TOKENS_NORMAL: Dictionary = {
 	# ink on the one filled pill, Pulse (`on.stage`, on stage.fill).
 	&"stage.ink": Color("#c4beb3"),
 	&"on.stage": Color("#0a0806"),
+	# The title's controls on the stage (entry menu mock 2026-11-26): a
+	# neutral grey edge for its glass pills and keycaps (`line.stage`; the
+	# HUD keeps line.control) and the keycap's near-black face (`cap.stage`).
+	&"line.stage": Color("#73716d"),
+	&"cap.stage": Color("#131315"),
 }
 
 ## High contrast mode (spec 14.6: #1a1a1a screen, black panels, white edges,
@@ -228,6 +233,8 @@ const TOKENS_HIGH_CONTRAST: Dictionary = {
 	&"glass.black": Color("#000000"),
 	&"stage.ink": Color("#e6e6e6"),
 	&"on.stage": Color("#000000"),
+	&"line.stage": Color("#ffffff"),
+	&"cap.stage": Color("#000000"),
 }
 
 ## Colour-blind modes (spec 14.3) in which a chrome accent would look like a
@@ -337,6 +344,12 @@ const CONTRAST_PAIRS: Array = [
 	# too, as the other menu screens' ground.
 	[&"stage.ink", &"bg.base", 4.5], [&"stage.muted", &"bg.base", 4.5],
 	[&"light.solus", &"bg.base", 3.0], [&"stage.fill", &"bg.base", 3.0],
+	# The title's neutral control edge (its glass pills and keycaps) on the
+	# ground, on a hovered pill and round a keycap's face; the keycap's ink.
+	[&"line.stage", &"board.bg", 3.0], [&"line.stage", &"bg.base", 3.0],
+	[&"line.stage", &"calm.ground", 3.0], [&"line.stage", &"surface.hover", 3.0],
+	[&"line.stage", &"cap.stage", 3.0], [&"stage.ink", &"cap.stage", 4.5],
+	[&"text.primary", &"cap.stage", 4.5],
 ]
 
 ## Pairs that must meet their minimum in high contrast only: the edges and
@@ -1029,7 +1042,8 @@ static func calm_box_for(pad_h: float, pad_v: float, hc: bool) -> CalmShadeBox:
 
 ## A glass pill (Dark Stage Phase 2, game look spec sections 8 and 10).
 ## `kind` &"glass" (the default): a capsule of glass.black with a
-## glass.highlight line along its top and a line.control edge. &"filled":
+## glass.highlight line along its top and a line.control edge (or
+## `edge_token`: the title's line.stage, PILL_EDGE_STAGE). &"filled":
 ## the one filled pill, Pulse, in stage.fill (warm light) with its ink
 ## on.stage (pill_font_colors()). `state`: &"normal", &"hover", &"pressed"
 ## / &"hover_pressed" (a brighter fill; on glass also a BORDER_CONTROL
@@ -1044,20 +1058,22 @@ static func calm_box_for(pad_h: float, pad_v: float, hc: bool) -> CalmShadeBox:
 ## glass.highlight, brightens it). High contrast: opaque fills, a 2 px
 ## edge, the yellow ring only (no lift, no halo). Reduced motion keeps
 ## everything but the halo.
-static func pill_box(state: StringName = &"normal", kind: StringName = &"glass") -> GlassPillBox:
-	return pill_box_for(state, high_contrast(), reduced_motion(), kind)
+static func pill_box(state: StringName = &"normal", kind: StringName = &"glass", edge_token: StringName = &"line.control") -> GlassPillBox:
+	return pill_box_for(state, high_contrast(), reduced_motion(), kind, edge_token)
 
 
 ## pill_box() for a given contrast mode and motion setting (`still`:
-## reduced motion), in the current colour-blind mode (tests).
-static func pill_box_for(state: StringName, hc: bool, still: bool, kind: StringName = &"glass") -> GlassPillBox:
+## reduced motion), in the current colour-blind mode (tests). `edge_token`
+## is a glass pill's resting edge: line.control (the HUD), or line.stage
+## (the title's neutral grey, PILL_EDGE_STAGE).
+static func pill_box_for(state: StringName, hc: bool, still: bool, kind: StringName = &"glass", edge_token: StringName = &"line.control") -> GlassPillBox:
 	var mode: StringName = color_blind_mode()
 	var out: GlassPillBox = GlassPillBox.new()
 	var filled: bool = kind == &"filled"
 	var light: Color = color_for(&"stage.fill", hc, mode)
 	out.fill = light if filled else color_for(&"glass.black", hc, mode)
 	out.highlight = Color(0, 0, 0, 0) if filled else color_for(&"glass.highlight", hc, mode)
-	out.edge = light if filled else color_for(&"line.control", hc, mode)
+	out.edge = light if filled else color_for(edge_token, hc, mode)
 	out.edge_width = float(BORDER_CONTROL if hc else BORDER_SUBTLE)
 	match state:
 		&"hover":
@@ -1115,6 +1131,9 @@ const PILL_MIN_SHAPE: float = 2.0 * BORDER_CONTROL + CUT_M
 ## The button variations drawn as glass pills: the HUD's, and the title's
 ## menu buttons (the others stay chamfered until the rest of Phase 3).
 const PILL_BUTTON_VARIATIONS: Array[StringName] = [&"ButtonRail", &"ButtonPulse", &"ButtonPulseCompact", &"ButtonGlass"]
+## The resting edge of the title's glass pills (BUTTON_GLASS, the language
+## toggle and bar): the mock's neutral grey, not the HUD's line.control.
+const PILL_EDGE_STAGE: StringName = &"line.stage"
 
 
 ## A button's pill box: pill_box(state, kind) with `pad_h` / `pad_v` content
@@ -1122,8 +1141,8 @@ const PILL_BUTTON_VARIATIONS: Array[StringName] = [&"ButtonRail", &"ButtonPulse"
 ## (GlassPillBox.radius_for_pads(), or `max_radius` when that is smaller and
 ## 0 or more), and the minimum size of the chamfered box it replaces
 ## (PILL_MIN_SHAPE), so the button keeps its size.
-static func pill_button_box(kind: StringName, state: StringName, pad_h: float, pad_v: float, max_radius: float = -1.0) -> GlassPillBox:
-	var out: GlassPillBox = pill_box(state, kind)
+static func pill_button_box(kind: StringName, state: StringName, pad_h: float, pad_v: float, max_radius: float = -1.0, edge_token: StringName = &"line.control") -> GlassPillBox:
+	var out: GlassPillBox = pill_box(state, kind, edge_token)
 	out.content_margin_left = pad_h
 	out.content_margin_right = pad_h
 	out.content_margin_top = pad_v
@@ -1424,11 +1443,13 @@ static func _build_buttons(t: Theme) -> void:
 		[BUTTON_PULSE_COMPACT, &"filled", 16.0, 4.0],
 		# The title's menu: the plain button's padding, label step (set by
 		# _apply_button() above).
-		[BUTTON_GLASS, &"glass", 12.0, 8.0],
+		# Its edge is the title's neutral grey (PILL_EDGE_STAGE).
+		[BUTTON_GLASS, &"glass", 12.0, 8.0, PILL_EDGE_STAGE],
 	]
 	for spec: Array in pill_specs:
+		var edge_token: StringName = spec[4] if spec.size() > 4 else &"line.control"
 		for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled", &"focus"]:
-			t.set_stylebox(state, spec[0], pill_button_box(spec[1], state, spec[2], spec[3]))
+			t.set_stylebox(state, spec[0], pill_button_box(spec[1], state, spec[2], spec[3], -1.0, edge_token))
 		var pill_colors: Dictionary = pill_font_colors(spec[1])
 		for key: StringName in pill_colors.keys():
 			t.set_color(key, spec[0], pill_colors[key])

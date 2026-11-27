@@ -163,6 +163,10 @@ const PLAY_HEIGHT: float = 56.0
 const PLAY_HEIGHT_COMPACT: float = UiStyle.SIZE_TARGET
 ## The game name at the display step in a roomy sideways window.
 const DISPLAY_ROOMY_PX: float = 60.0
+## The game name at the display step on a phone held upright (a view at
+## most UiStyle.PORTRAIT_MAX_WIDTH wide): the mock's 42 px (b-phone), a
+## little under the 52 px display step. An upright tablet keeps the step.
+const DISPLAY_UPRIGHT_PX: float = 42.0
 
 ## The sideways edge at 1280 wide: the mock's 72 px.
 const EDGE_SHARE: float = 0.05625
@@ -302,12 +306,16 @@ static func title_px(step: StringName, scale: float) -> int:
 
 
 ## The game name in a window of `view`: title_px(), and at the display step
-## in a roomy sideways window DISPLAY_ROOMY_PX (the mock's 60) at scale 1.0.
-## The screen still shrinks it to its column.
+## in a roomy sideways window DISPLAY_ROOMY_PX (the mock's 60) at scale 1.0;
+## on an upright phone at the display step DISPLAY_UPRIGHT_PX (the mock's
+## 42), never under the title step; an upright tablet keeps the step. The screen still shrinks it to its column.
 static func title_px_at(step: StringName, scale: float, view: Vector2, upright: bool) -> int:
 	var px: int = title_px(step, scale)
-	if step == &"display" and not upright and not UiStyle.is_compact(view):
-		px = maxi(px, roundi(DISPLAY_ROOMY_PX * clampf(scale, UiStyle.FONT_SCALE_MIN, UiStyle.FONT_SCALE_MAX)))
+	var factor: float = clampf(scale, UiStyle.FONT_SCALE_MIN, UiStyle.FONT_SCALE_MAX)
+	if step == &"display" and upright and view.x <= UiStyle.PORTRAIT_MAX_WIDTH:
+		px = maxi(title_px(&"title", scale), mini(px, roundi(DISPLAY_UPRIGHT_PX * factor)))
+	elif step == &"display" and not upright and not UiStyle.is_compact(view):
+		px = maxi(px, roundi(DISPLAY_ROOMY_PX * factor))
 	return px
 
 

@@ -58,6 +58,13 @@ extends BoxContainer
 ##               focus ring inside the button for keyboard focus only.
 ##               bar_width() is the open bar's width; every flag and its
 ##               ring stay inside the bar's round ends.
+##               NAMED (the entry menu mock): with toggle_name set (the
+##               title, when its footer has room) the folded toggle shows
+##               the flag, the language's own name (I18n.native_name(),
+##               stage.ink, never translated) and a thin upward caret
+##               (stage.muted) in its glass pill; toggle_width() measures
+##               it with and without the name. The title's pills, flag rims
+##               and open bar use the neutral UiStyle.PILL_EDGE_STAGE edge.
 ##               UPRIGHT (spec 15.25): the title sets max_row_width to the
 ##               window's width, and the flags grow less with the font scale
 ##               so the six fit in one row (never below 44 px).
@@ -140,6 +147,13 @@ class FlagButton:
 	const RING_WIDTH: float = 2.0
 	const RING_RADIUS: float = 12.0
 	const RING_INSET: float = 1.0
+	## A named toggle (NAMED in the picker's header): the pill's padding
+	## before the flag and after the caret, the gaps round the name, and the
+	## name's size before the font scale (the mock's 10 / 14 / 8 / 13).
+	const NAME_PAD_START: float = 10.0
+	const NAME_PAD_END: float = 14.0
+	const NAME_GAP: float = 8.0
+	const NAME_TEXT_PX: int = 13
 
 	var code: StringName = &"en"
 	## The active language: thicker rim and the LED bar.
@@ -162,6 +176,18 @@ class FlagButton:
 		set(value):
 			bar_item = value
 			queue_redraw()
+	## The language's own name drawn right of the flag, before a thin caret
+	## (the title's toggle, NAMED in the picker's header); "" for none.
+	var label: String = "":
+		set(value):
+			label = value
+			queue_redraw()
+	## The glass pill's resting edge and the flag rims (line.control; the
+	## title's collapsible form: UiStyle.PILL_EDGE_STAGE).
+	var edge_token: StringName = &"line.control":
+		set(value):
+			edge_token = value
+			queue_redraw()
 
 	func _init() -> void:
 		flat = true
@@ -177,6 +203,8 @@ class FlagButton:
 	func flag_rect() -> Rect2:
 		if bar_item and not chevron:
 			return bar_flag_rect(size, flag_size)
+		if named():
+			return Rect2(Vector2(pill_rect().position.x + NAME_PAD_START, (size.y - flag_size.y) * 0.5).round(), flag_size.round())
 		var extra: float = flag_size.y * 0.7 if chevron else 0.0
 		var origin: Vector2 = (size - Vector2(flag_size.x + extra, flag_size.y)) * 0.5
 		if not glass:
@@ -205,6 +233,24 @@ class FlagButton:
 	static func ring_color(hc: bool) -> Color:
 		return UiStyleRef.color_for(&"light.solus", hc, UiStyleRef.color_blind_mode())
 
+	## Shows its label (a chevron toggle with a name).
+	func named() -> bool:
+		return chevron and not label.is_empty()
+
+	## The label's font size: the caption size, with the font scale.
+	static func label_px() -> int:
+		return UiStyleRef.text_px(NAME_TEXT_PX)
+
+	## The width of `text` at label_px().
+	static func label_width(text: String) -> float:
+		return ceilf(UiStyleRef.font(UiStyleRef.WEIGHT_MEDIUM).get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, label_px()).x)
+
+	## The least width of a named toggle with a `flag` picture (NAMED in the
+	## picker's header): the pads, the flag, the name and the caret.
+	static func named_width(flag: Vector2, text: String) -> float:
+		var caret: float = roundf(flag.y * 0.5)
+		return 4.0 + NAME_PAD_START + flag.x + NAME_GAP + label_width(text) + NAME_GAP + caret + NAME_PAD_END
+
 	## The glass pill's rect in the button (GLASS_INSET from the top and
 	## bottom, 2 px from the sides).
 	func pill_rect() -> Rect2:
@@ -232,7 +278,7 @@ class FlagButton:
 				state = &"disabled"
 			elif button_pressed or is_hovered():
 				state = &"hover"
-			UiStyleRef.pill_box(state).draw(ci, pill_rect())
+			UiStyleRef.pill_box(state, &"glass", edge_token).draw(ci, pill_rect())
 			if has_focus(true):
 				UiStyleRef.pill_box(&"focus").draw(ci, pill_rect())
 		elif is_hovered() and not has_focus():
@@ -240,9 +286,12 @@ class FlagButton:
 				ci, Rect2(Vector2(2.0, 2.0), size - Vector2(4.0, 4.0)))
 		var rect: Rect2 = flag_rect()
 		LanguageFlagsRef.draw_flag(self, code, rect)
+		if named():
+			_draw_name(rect)
+			return
 		# Rim: shows the edge of a white flag on any background.
 		var rim_width: float = 3.0 if active else 1.0
-		var rim: Color = UiStyleRef.color(&"text.primary") if active else UiStyleRef.color(&"line.control")
+		var rim: Color = UiStyleRef.color(&"text.primary") if active else UiStyleRef.color(edge_token)
 		draw_rect(rect.grow(rim_width * 0.5), rim, false, rim_width)
 		if active and not chevron:
 			var bar: Rect2 = Rect2(rect.position.x + rect.size.x * 0.2, rect.end.y + 4.0, rect.size.x * 0.6, maxf(3.0, rect.size.y * 0.16))
@@ -254,6 +303,27 @@ class FlagButton:
 				UiStyleRef.color(&"text.secondary"))
 		if has_focus() and not glass:
 			UiStyleRef.focus_box(UiStyleRef.CUT_S).draw(ci, Rect2(Vector2(2.0, 2.0), size - Vector2(4.0, 4.0)))
+
+	## A named toggle after its pill and flag: the flag's thin rim, the name
+	## in stage.ink and a thin upward caret in stage.muted (the mock's), and
+	## the focus ring for keyboard focus (drawn by the pill above).
+	func _draw_name(flag: Rect2) -> void:
+		var hc: bool = UiStyleRef.high_contrast()
+		var rim_width: float = 2.0 if hc else 1.0
+		draw_rect(flag.grow(rim_width * 0.5), UiStyleRef.color(edge_token), false, rim_width)
+		var face: Font = UiStyleRef.font(UiStyleRef.WEIGHT_MEDIUM)
+		var px: int = label_px()
+		var x: float = flag.end.x + NAME_GAP
+		var baseline: float = size.y * 0.5 + (face.get_ascent(px) - face.get_descent(px)) * 0.5
+		draw_string(face, Vector2(x, baseline).round(), label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px, UiStyleRef.color(&"stage.ink"))
+		var caret: float = roundf(flag_size.y * 0.5)
+		var cx: float = x + label_width(label) + NAME_GAP + caret * 0.5
+		var cy: float = size.y * 0.5
+		var half: float = caret * 0.5
+		var tip_y: float = cy - half * 0.5 * -chevron_dir.y
+		var arm_y: float = cy + half * 0.5 * -chevron_dir.y
+		draw_polyline(PackedVector2Array([Vector2(cx - half, arm_y), Vector2(cx, tip_y), Vector2(cx + half, arm_y)]),
+			UiStyleRef.color(&"stage.muted"), 2.0 if hc else 1.6, true)
 
 	## A flag on the glass bar: a faint glass light on hover, the flag and
 	## its thin rim, the active ring and LED, the focus ring inside the
@@ -267,7 +337,7 @@ class FlagButton:
 		var rect: Rect2 = flag_rect()
 		LanguageFlagsRef.draw_flag(self, code, rect)
 		var rim_width: float = 2.0 if hc else 1.0
-		draw_rect(rect.grow(rim_width * 0.5), UiStyleRef.color(&"line.control"), false, rim_width)
+		draw_rect(rect.grow(rim_width * 0.5), UiStyleRef.color(edge_token), false, rim_width)
 		if active:
 			var outline: PackedVector2Array = GlassPillBox.rounded_points(ring, RING_RADIUS)
 			outline.append(outline[0])
@@ -294,6 +364,18 @@ var collapsible: bool = false:
 		collapsible = value
 		if is_node_ready():
 			_rebuild()
+
+## The collapsible form's toggle shows the language's own name and a caret
+## beside its flag (NAMED in the header); the title sets it when there is
+## room.
+var toggle_name: bool = false:
+	set(value):
+		if value == toggle_name:
+			return
+		toggle_name = value
+		if _toggle != null:
+			_apply_toggle_name()
+			_size_buttons()
 
 ## The widest the flags in a row may be, 0 for no limit (the title's bar
 ## and the Settings row upright, spec 15.25): above font scale 1.0 the flags
@@ -590,7 +672,9 @@ func _rebuild() -> void:
 		_toggle.accessibility_description = "%s. %s" % [I18n.native_name(I18n.language()), I18n.t("Opens the list of languages.")]
 		_toggle.tooltip_text = I18n.t("Language: %s") % I18n.native_name(I18n.language())
 		_toggle.pressed.connect(open_row)
+		_toggle.edge_token = UiStyle.PILL_EDGE_STAGE
 		add_child(_toggle)
+		_apply_toggle_name()
 		_bar = PanelContainer.new()
 		_bar.name = "FlagBar"
 		_bar.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -625,12 +709,41 @@ func _apply_open() -> void:
 func _style_bar() -> void:
 	if _bar == null:
 		return
-	var pill: GlassPillBox = UiStyle.pill_box(&"normal")
+	var pill: GlassPillBox = UiStyle.pill_box(&"normal", &"glass", UiStyle.PILL_EDGE_STAGE)
 	pill.content_margin_left = BAR_PAD
 	pill.content_margin_right = BAR_PAD
 	pill.content_margin_top = BAR_PAD
 	pill.content_margin_bottom = BAR_PAD
 	_bar.add_theme_stylebox_override(&"panel", pill)
+
+
+## The toggle's name (NAMED in the header): the active language's own name
+## while toggle_name, else none.
+func _apply_toggle_name() -> void:
+	if _toggle != null:
+		_toggle.label = I18n.native_name(I18n.language()) if toggle_name else ""
+
+
+## The collapsible form's toggle width with its name shown (`named`) or
+## not, at the current font scale (the title asks before it sets
+## toggle_name).
+func toggle_width(named: bool) -> float:
+	if _toggle == null:
+		return 0.0
+	var flag: Vector2 = _toggle.flag_size
+	var height: float = maxf(ThemePalette.MIN_TOUCH_TARGET, flag.y + 20.0)
+	var extra: float = flag.y * 0.7
+	var width: float = maxf(flag.x + 14.0 + extra, FlagButton.glass_width(Vector2(flag.x + extra, flag.y), height))
+	if named:
+		width = maxf(width, FlagButton.named_width(flag, I18n.native_name(I18n.language())))
+	return maxf(ThemePalette.MIN_TOUCH_TARGET, width)
+
+
+## The width of one flag on the open bar (a bar item), for bar_width().
+func bar_item_width() -> float:
+	if _buttons.is_empty():
+		return ThemePalette.MIN_TOUCH_TARGET
+	return _buttons[0].custom_minimum_size.x
 
 
 ## The open bar's width for `count` flags `item_width` wide, `gap` apart.
@@ -676,6 +789,8 @@ func _fill(row: Container, own_row: bool) -> void:
 		var button: FlagButton = _make_button(code, false)
 		button.name = "Flag_%s" % code
 		button.bar_item = collapsible and own_row
+		if button.bar_item:
+			button.edge_token = UiStyle.PILL_EDGE_STAGE
 		button.active = code == I18n.language()
 		button.accessibility_name = I18n.t("Language: %s") % I18n.native_name(code)
 		button.accessibility_description = I18n.t("Active language.") if button.active else I18n.t("Switches the game to this language.")
@@ -803,6 +918,8 @@ func _size_buttons() -> void:
 		var width: float = flag.x + 14.0 + extra
 		if button.glass:
 			width = maxf(width, FlagButton.glass_width(Vector2(flag.x + extra, flag.y), height))
+		if button.named():
+			width = maxf(width, FlagButton.named_width(flag, button.label))
 		button.custom_minimum_size = Vector2(maxf(target, width), height)
 		button.queue_redraw()
 

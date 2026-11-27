@@ -98,7 +98,9 @@ extends Control
 ## laid over the footer's end (right; left in Hebrew), pinned left to right.
 ## Upright it sits at the footer's end folded and centred while open (the
 ## stars are hidden meanwhile). Collapsed it is one button, the active
-## flag; pressing it opens the seven flags in place, and a pick folds it
+## flag, with the language's own name and a caret when the footer has room
+## (_name_toggle(): sideways always, upright when it fits beside the stars;
+## LanguagePicker NAMED); pressing it opens the seven flags in place, and a pick folds it
 ## back. It opens by itself on the first title of a launch for
 ## LanguagePicker.FIRST_SHOW_SECONDS. The footer keeps the open bar's width
 ## free sideways (BarRoom), so nothing moves when it opens. Down from the
@@ -124,7 +126,9 @@ extends Control
 ## follow live (a setting change fits again, deferred).
 ##
 ## The key hint names the keys as they are bound right now: "KeyHintCaps"
-## draws them as keycaps (key_hint_caps_text()); its accessibility_name is
+## draws them as keycaps in the title's look (Keycap's `stage`: a near-black
+## face, the neutral line.stage edge; the glass buttons share that edge,
+## UiStyle.PILL_EDGE_STAGE) (key_hint_caps_text()); its accessibility_name is
 ## the same sentence as plain text (key_hint_text()). It follows rebinding.
 ## While key hints are hidden (a touch phone with no key pressed yet;
 ## KeyHints, spec 15.23) the line is hidden, and it comes back with the
@@ -926,6 +930,7 @@ func _apply(view: Vector2, c: Dictionary, upright: bool) -> bool:
 	var hint_shown: bool = c[&"key_hint"] != TitleLayout.PLACE_NONE and Keycap.hints_shown()
 	var hint_place: StringName = c[&"key_hint"]
 	var stars_place: StringName = c[&"stars"]
+	_name_toggle(view, edge, upright, stars_place)
 	var bar_reserve: float = _bar_reserve(upright)
 	var footer_room: float = view.x - 2.0 * float(edge) - bar_reserve - float(_footer.get_theme_constant(&"separation"))
 	_move_part(_stars_row, stars_place == TitleLayout.PLACE_FOOTER)
@@ -1058,13 +1063,28 @@ func _hint_height(width: float) -> float:
 ## bar's (it opens in place), upright the folded one's (the open bar is
 ## centred, over the hidden stars).
 func _bar_reserve(upright: bool) -> float:
-	var toggle: Control = language_picker.toggle_button()
-	var item: float = toggle.get_combined_minimum_size().x if toggle != null else UiStyle.SIZE_TARGET
-	var folded: float = language_picker.get_combined_minimum_size().x if not language_picker.is_open() else item
+	var toggle: float = language_picker.toggle_width(language_picker.toggle_name)
+	var folded: float = language_picker.get_combined_minimum_size().x if not language_picker.is_open() else toggle
 	if upright:
-		return maxf(item, folded)
-	var open: float = LanguagePicker.bar_width(item, I18n.LANGUAGES.size(), float(LanguagePicker.BAR_GAP))
-	return ceilf(maxf(open, language_picker.get_combined_minimum_size().x))
+		return maxf(toggle, folded)
+	var open: float = LanguagePicker.bar_width(language_picker.toggle_width(false), I18n.LANGUAGES.size(), float(LanguagePicker.BAR_GAP))
+	return ceilf(maxf(maxf(open, toggle), language_picker.get_combined_minimum_size().x))
+
+
+## Shows the language's name on the folded toggle (LanguagePicker NAMED)
+## when the footer has room for it: sideways always (the open bar it keeps
+## free is wider), upright when the stars on one line, the footer's gap and
+## the named toggle fit between the edges.
+func _name_toggle(view: Vector2, edge: int, upright: bool, stars_place: StringName) -> void:
+	var named: bool = true
+	if upright and stars_place == TitleLayout.PLACE_FOOTER:
+		var font: Font = _stars_label.get_theme_font(&"font")
+		var px: int = _stars_label.get_theme_font_size(&"font_size")
+		var stars: float = font.get_string_size(_stars_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x \
+			+ _star_icon.get_combined_minimum_size().x + float(_stars_row.get_theme_constant(&"separation"))
+		var need: float = stars + float(_footer.get_theme_constant(&"separation")) + language_picker.toggle_width(true)
+		named = need <= view.x - 2.0 * float(edge)
+	language_picker.toggle_name = named
 
 
 ## Moves `part` (StarsRow or KeyHintCaps) into the footer or back into the
@@ -1407,7 +1427,7 @@ func focus_language_picker() -> void:
 ## The key hint, plain and with keycaps, for the current bindings and look.
 func _fill_key_hint() -> void:
 	_key_hint_caps.visible = Keycap.hints_shown() and _hint_place != TitleLayout.PLACE_NONE
-	Keycap.fill_rich_text(_key_hint_caps, key_hint_caps_text(), _step_px(&"caption"), UiStyle.color(&"stage.muted"))
+	Keycap.fill_rich_text(_key_hint_caps, key_hint_caps_text(), _step_px(&"caption"), UiStyle.color(&"stage.muted"), Color.WHITE, true)
 
 
 ## Play label, continue target and the star total.

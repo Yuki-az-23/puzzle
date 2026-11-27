@@ -93,6 +93,9 @@ var action: StringName = &""
 var fixed_text: String = ""
 ## Font size of the key name before the font scale.
 var base_size: int = DEFAULT_BASE_SIZE
+## The title's look (draw_cap()'s `stage`): a near-black face and a neutral
+## grey edge instead of the console's.
+var stage_look: bool = false
 ## The key name drawn right now ("" = nothing; the texture is 0 x 0).
 var key_text: String = ""
 
@@ -117,10 +120,11 @@ static func for_action(p_action: StringName, p_base_size: int = DEFAULT_BASE_SIZ
 
 
 ## A keycap that shows the key name `text` ("Space").
-static func for_key(text: String, p_base_size: int = DEFAULT_BASE_SIZE) -> Self:
+static func for_key(text: String, p_base_size: int = DEFAULT_BASE_SIZE, stage: bool = false) -> Self:
 	var cap: Self = Self.new()
 	cap.fixed_text = text
 	cap.base_size = p_base_size
+	cap.stage_look = stage
 	cap._track()
 	cap.refresh()
 	return cap
@@ -206,15 +210,15 @@ func _is_pixel_opaque(_x: int, _y: int) -> bool:
 
 
 func _draw(to_canvas_item: RID, pos: Vector2, modulate: Color, _transpose: bool) -> void:
-	draw_cap(to_canvas_item, Rect2(pos, _extent), key_text, _font_px, modulate)
+	draw_cap(to_canvas_item, Rect2(pos, _extent), key_text, _font_px, modulate, stage_look)
 
 
 func _draw_rect(to_canvas_item: RID, rect: Rect2, _tile: bool, modulate: Color, _transpose: bool) -> void:
-	draw_cap(to_canvas_item, rect, key_text, _font_px, modulate)
+	draw_cap(to_canvas_item, rect, key_text, _font_px, modulate, stage_look)
 
 
 func _draw_rect_region(to_canvas_item: RID, rect: Rect2, _src_rect: Rect2, modulate: Color, _transpose: bool, _clip_uv: bool) -> void:
-	draw_cap(to_canvas_item, rect, key_text, _font_px, modulate)
+	draw_cap(to_canvas_item, rect, key_text, _font_px, modulate, stage_look)
 
 
 # ----------------------------------------------------------------------------
@@ -245,16 +249,23 @@ static func cap_size(text: String, font_px: int) -> Vector2:
 ## Draws a cap with `text` into `rect` of the canvas item `canvas` (a RID,
 ## e.g. control.get_canvas_item()). `modulate` tints and fades it. Returns
 ## whether it drew: false for an empty text, a rect too small, and while key
-## hints are hidden (TOUCH PHONES).
-static func draw_cap(canvas: RID, rect: Rect2, text: String, font_px: int, modulate: Color = Color.WHITE) -> bool:
+## hints are hidden (TOUCH PHONES). `stage`: the title's look (the entry
+## menu mock), a cap.stage face with a line.stage edge and text.primary
+## letters; in high contrast it is the same as the console's.
+static func draw_cap(canvas: RID, rect: Rect2, text: String, font_px: int, modulate: Color = Color.WHITE, stage: bool = false) -> bool:
 	if text.is_empty() or rect.size.x < 4.0 or rect.size.y < 4.0 or not hints_shown():
 		return false
 	var hc: bool = ThemePalette.high_contrast()
 	var ink: Color = ThemePalette.text() * modulate
 	var fill: Color = UiStyle.color(&"surface.panel" if hc else &"surface.hover") * modulate
+	var line: Color = ink
+	if stage and not hc:
+		ink = UiStyle.color(&"text.primary") * modulate
+		fill = UiStyle.color(&"cap.stage") * modulate
+		line = UiStyle.color(&"line.stage") * modulate
 	var edge: int = 2 if hc else 1
 	var raise: int = maxi(2, roundi(float(font_px) * 0.16))
-	var box: ChamferStyleBox = UiStyle.box(fill, ink, edge, clampf(roundf(float(font_px) * 0.28), 3.0, UiStyle.CUT_M), 0.0, 0.0)
+	var box: ChamferStyleBox = UiStyle.box(fill, line, edge, clampf(roundf(float(font_px) * 0.28), 3.0, UiStyle.CUT_M), 0.0, 0.0)
 	box.bottom_edge = raise
 	# The raised edge is drawn below the box, so the box leaves room for it.
 	box.draw(canvas, Rect2(rect.position, rect.size - Vector2(0.0, float(raise))))
@@ -403,8 +414,9 @@ static func make_rich_label(p_base_size: int = 16, width: float = 0.0) -> RichTe
 ## after a settings or bindings change. `cap_modulate` tints the caps only
 ## (the words keep `color`): a screen that fades its key hints out passes a
 ## lower alpha, and the text keeps its size and place. While key hints are
-## hidden the caps and their joints are left out (TOUCH PHONES).
-static func fill_rich_text(label: RichTextLabel, text: String, p_base_size: int = 16, color: Color = ThemePalette.DEFAULT_COLOR, cap_modulate: Color = Color.WHITE) -> void:
+## hidden the caps and their joints are left out (TOUCH PHONES). `stage`
+## draws the caps in the title's look (draw_cap()).
+static func fill_rich_text(label: RichTextLabel, text: String, p_base_size: int = 16, color: Color = ThemePalette.DEFAULT_COLOR, cap_modulate: Color = Color.WHITE, stage: bool = false) -> void:
 	var px: int = ThemePalette.font_size(p_base_size)
 	var ink: Color = ThemePalette.text() if color == ThemePalette.DEFAULT_COLOR else color
 	label.clear()
@@ -441,7 +453,7 @@ static func fill_rich_text(label: RichTextLabel, text: String, p_base_size: int 
 		for i: int in keys.size():
 			if i > 0:
 				label.add_text(joints[i - 1])
-			var cap: Self = for_key(keys[i], cap_base)
+			var cap: Self = for_key(keys[i], cap_base, stage)
 			label.add_image(cap, 0, 0, cap_modulate, INLINE_ALIGNMENT_CENTER, Rect2(), null, false, "", false, false, keys[i])
 	label.accessibility_name = plain_text(text)
 	label.set_meta(&"keycap_text", text)

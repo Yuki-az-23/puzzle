@@ -324,6 +324,24 @@ func test_no_text_under_12_and_no_target_under_44() -> void:
 	assert_eq(TitleLayout.menu_width(300.0), 300.0, "or the room")
 
 
+## The game name's size per form (the entry menu mock): 60 px in a roomy
+## sideways window, the display step compact, 42 px upright (b-phone),
+## never under the title step and following the font scale.
+func test_title_size_per_form() -> void:
+	assert_eq(TitleLayout.title_px_at(&"display", 1.0, Vector2(1280, 720), false), 60, "roomy sideways: 60")
+	assert_eq(TitleLayout.title_px_at(&"display", 1.0, Vector2(960, 540), false), TitleLayout.title_px(&"display", 1.0), "compact: the display step")
+	for view: Vector2 in UPRIGHT:
+		if view.x > UiStyle.PORTRAIT_MAX_WIDTH:
+			continue
+		assert_eq(TitleLayout.title_px_at(&"display", 1.0, view, true), 42, "%s upright: the mock's 42" % view)
+		assert_eq(TitleLayout.title_px_at(&"title", 1.0, view, true), TitleLayout.title_px(&"title", 1.0), "%s: the title step as it is" % view)
+	for scale: float in SCALES:
+		var px: int = TitleLayout.title_px_at(&"display", scale, UPRIGHT[0], true)
+		assert_true(px >= TitleLayout.title_px(&"title", scale), "upright at %.1f: never under the title step" % scale)
+		assert_true(px <= TitleLayout.title_px(&"display", scale), "upright at %.1f: never over the display step" % scale)
+	assert_eq(TitleLayout.title_px_at(&"display", 1.0, Vector2(668, 890), true), TitleLayout.title_px(&"display", 1.0), "upright tablet: the display step")
+
+
 func test_gaps_keep_their_hierarchy() -> void:
 	var roomy: Dictionary = TitleLayout.gaps(false, false)
 	var compact: Dictionary = TitleLayout.gaps(false, true)
