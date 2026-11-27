@@ -83,7 +83,7 @@ const EXPECTED: Dictionary = {
 	"1366x1024 font 1.5": ["side", 0],  # view 1280x960
 	"1366x1024 font 2.0": ["side", 0],  # view 1280x960
 	"390x664 font 0.8": ["top", 0],  # view 390x664
-	"390x664 font 1.0": ["top", 1],  # view 390x664
+	"390x664 font 1.0": ["top", 0],  # view 390x664
 	"390x664 font 1.5": ["quiet", 3],  # view 390x664
 	"390x664 font 2.0": ["quiet", 4],  # view 390x664
 	"360x560 font 0.8": ["top", 4],  # view 360x560
@@ -125,7 +125,6 @@ const VARIANTS: Dictionary = {
 	"1024x600 font 2.0 he": ["quiet", 3],
 	"960x540 font 1.0 he": ["side", 0],
 	"1366x1024 font 2.0 he": ["side", 0],
-	"390x664 font 1.0 he": ["top", 1],
 	"430x740 font 1.5 he": ["top", 4],
 	"430x740 font 2.0 he": ["quiet", 3],
 	"768x1024 font 2.0 he": ["top", 4],

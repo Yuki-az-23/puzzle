@@ -61,7 +61,9 @@ extends Control
 ##   Footer      a strip at the bottom edge (TitleLayout.footer_height(), or
 ##               taller for a two-line key hint): StarsRow and KeyHintCaps
 ##               when they are placed there, and BarRoom, the room the
-##               language bar is laid over;
+##               language bar is laid over; its margins are
+##               TitleLayout.footer_edges() (the mock's 72 / 32 in SIDE,
+##               32 / 32 in QUIET at 1280);
 ##   LanguageBar, BrowserNote, PlayDataConsent (while open).
 ##
 ## ARRANGEMENTS (TitleLayout ARRANGEMENTS; fit_arrangement, fit_tier): the
@@ -86,7 +88,9 @@ extends Control
 ##          upright pills over their names; they light one after another
 ##          (PILL_TURN_SECONDS apart), except under reduced motion and in
 ##          high contrast. Its tiers are FIT_* below (the old title's tiers,
-##          same order and values).
+##          same order and values); each tier with the pill row is tried
+##          with PILL_CELL (the mock's 46 x 74 pills) and then with
+##          PILL_CELL_SMALL before it gives way.
 ## The key hint goes into the column instead of the footer when it would
 ## take more than two lines beside the stars and the language bar. If no
 ## candidate fits, the last one tried stays (QUIET FIT_MENU_ROW; it stops at
@@ -200,8 +204,15 @@ const FIT_NO_DECOR: int = TitleLayout.FIT_NO_DECOR
 const FIT_HEADING: int = TitleLayout.FIT_HEADING
 const FIT_MENU_ROW: int = TitleLayout.FIT_MENU_ROW
 
-## The QUIET pills' cell at font scale 1.0 (UiStyle.px()).
-const PILL_CELL: int = 52
+## The QUIET pills' cell at font scale 1.0 (UiStyle.px()): a pill of
+## 74 x 46 (OperatorView.PILL_LENGTH of the cell), the mock's --pw 46.
+const PILL_CELL: int = 86
+## The smaller QUIET pill cell, tried before a tier gives way (a phone
+## with the Quit button and the key hint).
+const PILL_CELL_SMALL: int = 52
+## The QUIET pills' gap (with PILL_CELL the mock's 94 px from pill to pill);
+## the one-line legend keeps UiStyle.SPACE_4.
+const PILL_GAP: int = UiStyle.SPACE_2
 ## Seconds between two QUIET pills lighting.
 const PILL_TURN_SECONDS: float = 3.0
 ## The subtitle's letter spacing in px.
@@ -282,6 +293,12 @@ var fit_tier: int = FIT_NORMAL
 var _band: Dictionary = {}
 var _footer_h: float = TitleLayout.footer_height()
 var _edge: int = UiStyle.SPACE_4
+## The footer's margins at its start (the stars, the key hint) and its end
+## (the language bar): TitleLayout.footer_edges().
+## The QUIET pills' cell _fit() is trying (PILL_CELL or PILL_CELL_SMALL).
+var _pill_cell: int = PILL_CELL
+var _foot_start: int = UiStyle.SPACE_4
+var _foot_end: int = UiStyle.SPACE_4
 var _hint_place: StringName = TitleLayout.PLACE_FOOTER
 var _stars_place: StringName = TitleLayout.PLACE_FOOTER
 var _fitting: bool = false
@@ -822,7 +839,15 @@ func _fit() -> void:
 	var chosen: Dictionary = list[list.size() - 1]
 	for candidate: Dictionary in list:
 		chosen = candidate
-		if _apply(view, candidate, upright):
+		var fitted: bool = false
+		# The QUIET pills at the mock's size first, then at PILL_CELL_SMALL,
+		# before the candidate gives way to the next.
+		for cell: int in ([PILL_CELL, PILL_CELL_SMALL] if bool(candidate[&"pills"]) else [PILL_CELL]):
+			_pill_cell = cell
+			if _apply(view, candidate, upright):
+				fitted = true
+				break
+		if fitted:
 			break
 		var quiet: bool = candidate[&"arrangement"] == TitleLayout.QUIET
 		if quiet and int(candidate[&"tier"]) == FIT_HEADING and not _row_fits(_column_w):
@@ -865,6 +890,9 @@ func _apply(view: Vector2, c: Dictionary, upright: bool) -> bool:
 	var compact: bool = UiStyle.is_compact(view)
 	var edge: int = TitleLayout.edge_px(view, upright, tight)
 	_edge = edge
+	var foot: Vector2i = TitleLayout.footer_edges(edge, side)
+	_foot_start = foot.x
+	_foot_end = foot.y
 	var gaps: Dictionary = TitleLayout.gaps(tight, compact)
 
 	_symbol.visible = bool(c[&"symbol"])
@@ -873,8 +901,9 @@ func _apply(view: Vector2, c: Dictionary, upright: bool) -> bool:
 	_legend_row.visible = pills or bool(c[&"legend"])
 	for view_node: OperatorView in _pill_views:
 		view_node.visible = pills
-		var cell: float = float(UiStyle.px(PILL_CELL))
+		var cell: float = float(UiStyle.px(_pill_cell))
 		view_node.custom_minimum_size = Vector2(cell, cell)
+	_legend_row.add_theme_constant_override(&"h_separation", UiStyle.px(PILL_GAP) if pills else UiStyle.SPACE_4)
 
 	# The game name on one line, as wide as the column allows.
 	var px: int = TitleLayout.title_px_at(c[&"title_step"], scale, view, upright)
@@ -932,7 +961,7 @@ func _apply(view: Vector2, c: Dictionary, upright: bool) -> bool:
 	var stars_place: StringName = c[&"stars"]
 	_name_toggle(view, edge, upright, stars_place)
 	var bar_reserve: float = _bar_reserve(upright)
-	var footer_room: float = view.x - 2.0 * float(edge) - bar_reserve - float(_footer.get_theme_constant(&"separation"))
+	var footer_room: float = view.x - float(_foot_start + _foot_end) - bar_reserve - float(_footer.get_theme_constant(&"separation"))
 	_move_part(_stars_row, stars_place == TitleLayout.PLACE_FOOTER)
 	if stars_place == TitleLayout.PLACE_FOOTER:
 		_fit_stars_label(footer_room)
@@ -996,7 +1025,9 @@ func _apply(view: Vector2, c: Dictionary, upright: bool) -> bool:
 			var rect: Rect2 = _band[&"rect"]
 			top = rect.end.y + float(UiStyle.SPACE_2 if tight else UiStyle.SPACE_4)
 		_:
-			top = float(UiStyle.SPACE_2 if tight else edge)
+			# Sideways the QUIET column is centred in the whole height above
+			# the footer too (the desktop mock's), not below the edge.
+			top = float(UiStyle.SPACE_2 if tight else (edge if upright else mini(edge, COLUMN_TOP_MIN)))
 	_frame.add_theme_constant_override(&"margin_left", edge)
 	_frame.add_theme_constant_override(&"margin_right", edge)
 	_frame.add_theme_constant_override(&"margin_top", int(top))
@@ -1110,8 +1141,9 @@ func _move_part(part: Control, to_footer: bool) -> void:
 
 ## Puts the footer at the bottom edge, _footer_h high, `edge` in from the sides.
 func _place_footer(_view_size: Vector2) -> void:
-	_footer.offset_left = float(_edge)
-	_footer.offset_right = -float(_edge)
+	var rtl: bool = is_layout_rtl()
+	_footer.offset_left = float(_foot_end if rtl else _foot_start)
+	_footer.offset_right = -float(_foot_start if rtl else _foot_end)
 	_footer.offset_bottom = 0.0
 	_footer.offset_top = -_footer_h
 	_bar_room.custom_minimum_size = Vector2(_bar_reserve(UiStyle.portrait_form()), 0.0)
@@ -1403,7 +1435,7 @@ func _place_bar() -> void:
 	var bar_size: Vector2 = language_picker.get_combined_minimum_size()
 	var upright: bool = UiStyle.portrait_form()
 	var rtl: bool = is_layout_rtl()
-	var x: float = float(_edge) if rtl else view.x - float(_edge) - bar_size.x
+	var x: float = float(_foot_end) if rtl else view.x - float(_foot_end) - bar_size.x
 	if upright and language_picker.is_open():
 		x = (view.x - bar_size.x) * 0.5
 	var y: float = view.y - _footer_h * 0.5 - bar_size.y * 0.5

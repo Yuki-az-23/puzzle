@@ -68,9 +68,11 @@ extends RefCounted
 ## `columns`. Its columns are centred in the band (cell_x()), each
 ## column's whole glass cell inside it, an Observer on each end column and
 ## an Emitter one in from each end: the stream runs between the two
-## Observers, and the band touches the window's edge (TOP, and SIDE's far
-## side), so the end cells are kept whole. cell = clamp(floor(band width /
-## columns), STAGE_CELL_MIN, STAGE_CELL_MAX). The faint glass grid that
+## Observers, and the end cells are kept whole. The lane keeps a margin
+## from the window's edge: SIDE's band ends band_far_edge() before the far
+## edge (the desktop mock's 28 px), and TOP's lane is fitted to the width
+## less TOP_INSET on each side (the phone mock's 34 px cell at 390). cell =
+## clamp(floor(lane width / columns), STAGE_CELL_MIN, STAGE_CELL_MAX). The faint glass grid that
 ## fades out above and below the row (TitleStageView) lies outside the
 ## band and is no part of what it reserves. ONE BASELINE: baseline_y is one whole
 ## pixel row, and the stream, the pill centres, every bead, ring and effect
@@ -78,13 +80,14 @@ extends RefCounted
 ## aura ends 1.29 cells from its pill) over the baseline and band_below()
 ## (as much, plus label_line(): the drawn labels under the upright pills)
 ## under it.
-##   SIDE: from the column's end + BAND_GAP to the window's far edge
-##         (mirrored in right to left: from the window's start edge to the
+##   SIDE: from the column's end + BAND_GAP to band_far_edge() before the
+##         window's far edge (mirrored in right to left: from the window's start edge to the
 ##         column; the inside stays left to right). baseline_y = the game
 ##         name's text baseline, rounded, clamped so the band lies between
 ##         the top edge and the footer. fits: at least STAGE_MIN_WIDTH wide
 ##         and room for its height.
-##   TOP:  across the whole width from the top edge, STAGE_BAND_CELLS (2.6)
+##   TOP:  across the whole width from the top edge (its lane TOP_INSET in
+##         from each side), STAGE_BAND_CELLS (2.6)
 ##         cells plus the label line high; the column starts under it.
 ##         fits: at least STAGE_MIN_WIDTH wide.
 ## Every target is at least 44 px (play_height(), menu_width(),
@@ -143,6 +146,13 @@ const STAGE_BAND_CELLS: float = 2.0 * STAGE_HALF_CELLS
 ## Between the SIDE column and its band (with COLUMN_WIDTH, the row starts
 ## at x 420 of 1280, as the desktop mock's).
 const BAND_GAP: int = UiStyle.SPACE_2
+## The SIDE band's margin to the window's far edge in a roomy window (the
+## desktop mock's 28 px: the row of 16 cells of 52 ends at 1252 of 1280);
+## UiStyle.SPACE_4 in a compact one.
+const BAND_FAR_EDGE: int = 28
+## The TOP lane's margin to each side edge (the phone mock's 11 cells of 34
+## in 390).
+const TOP_INSET: int = UiStyle.SPACE_2
 
 ## The labels drawn under the stage's pills: type step, the gap above them
 ## and the padding of their dark plate.
@@ -173,6 +183,8 @@ const EDGE_SHARE: float = 0.05625
 const EDGE_MIN: int = UiStyle.SPACE_4
 const EDGE_UPRIGHT_MAX: int = UiStyle.SPACE_8
 const EDGE_SIDEWAYS_MAX: int = 72
+## The footer's margin at the language bar's side (footer_edges()).
+const FOOTER_END_MAX: int = UiStyle.SPACE_8
 
 
 ## The arrangements to try, in order (see ARRANGEMENTS and WHAT GIVES WAY
@@ -249,15 +261,18 @@ static func stage_band(view: Vector2, column_rect: Rect2, title_baseline_y: floa
 	var end: float = view.x
 	if not upright:
 		if rtl:
+			start = float(band_far_edge(view))
 			end = column_rect.position.x - float(BAND_GAP)
 		else:
 			start = column_rect.end.x + float(BAND_GAP)
+			end = view.x - float(band_far_edge(view))
 	var width: float = maxf(0.0, end - start)
-	var lane: StringName = TitleStage.lane_for_width(width)
+	var lane_width: float = maxf(0.0, width - 2.0 * float(TOP_INSET)) if upright else width
+	var lane: StringName = TitleStage.lane_for_width(lane_width)
 	if upright and small:
 		lane = TitleStage.LANE_NARROW
 	var columns: int = TitleStage.columns_of(lane)
-	var cell: int = clampi(floori(width / float(columns)), STAGE_CELL_MIN, STAGE_CELL_MAX)
+	var cell: int = clampi(floori(lane_width / float(columns)), STAGE_CELL_MIN, STAGE_CELL_MAX)
 	if upright and small:
 		cell = mini(cell, STAGE_SMALL_CELL)
 	var above: int = band_above(cell)
@@ -272,6 +287,12 @@ static func stage_band(view: Vector2, column_rect: Rect2, title_baseline_y: floa
 	var origin: float = rect.get_center().x - 0.5 * float(columns * cell)
 	return {&"fits": fits, &"rect": rect, &"baseline_y": baseline, &"cell": cell, &"origin_x": origin,
 		&"lane": lane, &"columns": columns}
+
+
+## The SIDE band's margin to the window's far edge (BAND_FAR_EDGE, or
+## UiStyle.SPACE_4 in a compact window).
+static func band_far_edge(view: Vector2) -> int:
+	return UiStyle.SPACE_4 if UiStyle.is_compact(view) else BAND_FAR_EDGE
 
 
 ## The x of column `column`'s centre in a band from stage_band().
@@ -354,6 +375,15 @@ static func edge_px(view: Vector2, upright: bool, tight: bool) -> int:
 	return clampi(roundi(view.x * EDGE_SHARE), UiStyle.SPACE_6, EDGE_SIDEWAYS_MAX)
 
 
+## The footer's margins, Vector2i(start, end): the language bar at the end
+## keeps FOOTER_END_MAX (the mock's 32 px) or the edge when smaller; the
+## start is the column's edge in SIDE (the mock's 72, under the column) and
+## the same as the end otherwise (the QUIET mock's 32 on both sides).
+static func footer_edges(edge: int, side: bool) -> Vector2i:
+	var end: int = mini(edge, FOOTER_END_MAX)
+	return Vector2i(edge if side else end, end)
+
+
 ## The footer strip's height: the 44 px language pill and its margins. It
 ## never gives way.
 static func footer_height() -> float:
@@ -373,7 +403,7 @@ static func column_width(view: Vector2, arrangement: StringName, upright: bool, 
 	if arrangement == SIDE:
 		var width: float = maxf(float(COLUMN_WIDTH), ceilf(name_width))
 		if tight:
-			var beside_band: float = view.x - edge - float(BAND_GAP) - float(STAGE_MIN_WIDTH)
+			var beside_band: float = view.x - edge - float(BAND_GAP) - float(band_far_edge(view)) - float(STAGE_MIN_WIDTH)
 			width = maxf(width, minf(float(COLUMN_WIDTH) * grow, beside_band))
 		return minf(width, room)
 	var wrap: float = float(PITCH_WIDTH) * (grow if tight or upright else 1.0)

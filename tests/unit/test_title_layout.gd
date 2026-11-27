@@ -207,6 +207,21 @@ func test_side_band_is_beside_the_column_and_inside_the_view() -> void:
 			assert_near((TitleLayout.cell_x(band, 0) + TitleLayout.cell_x(band, columns - 1)) * 0.5, rect.get_center().x, where + ": centred", 0.01)
 
 
+func test_side_band_matches_the_desktop_mock() -> void:
+	# The mock's desktop row: 16 cells of 52 from x 420, ending 28 px before
+	# the far edge (cell = 52, x0 = 1280 - 28 - 16 * 52).
+	var view: Vector2 = Vector2(1280, 720)
+	var column: Rect2 = Rect2(72.0, 80.0, float(TitleLayout.COLUMN_WIDTH), 500.0)
+	var band: Dictionary = TitleLayout.stage_band(view, column, 214.0, false, false, 1.0)
+	var rect: Rect2 = band[&"rect"]
+	assert_eq(band[&"lane"], TitleStage.LANE_WIDE, "the wide lane")
+	assert_eq(band[&"cell"], 52, "the mock's 52 px cell")
+	assert_near(float(band[&"origin_x"]), 420.0, "the row starts at x 420", 0.01)
+	assert_near(rect.end.x, view.x - float(TitleLayout.BAND_FAR_EDGE), "28 px clear of the far edge", 0.01)
+	var rtl: Dictionary = TitleLayout.stage_band(view, Rect2(view.x - 72.0 - column.size.x, 80.0, column.size.x, 500.0), 214.0, false, true, 1.0)
+	assert_near((rtl[&"rect"] as Rect2).position.x, float(TitleLayout.BAND_FAR_EDGE), "mirrored: 28 px clear of the start edge", 0.01)
+
+
 func test_side_baseline_is_the_title_baseline_unless_clamped() -> void:
 	var view: Vector2 = Vector2(1280, 720)
 	var column: Rect2 = _side_column(view, false)
@@ -254,7 +269,8 @@ func test_side_band_does_not_fit_without_room() -> void:
 
 func test_top_band_across_the_width() -> void:
 	# Upright: the narrow lane (11 columns; 668 wide is under 16 x 44).
-	var expected: Dictionary = {Vector2(390, 664): 35, Vector2(360, 560): 32, Vector2(668, 890): 60}
+	# The lane is fitted TOP_INSET in from each side (the phone mock: 34 at 390).
+	var expected: Dictionary = {Vector2(390, 664): 34, Vector2(360, 560): 32, Vector2(668, 890): 59}
 	for view: Vector2 in UPRIGHT:
 		for scale: float in SCALES:
 			for small: bool in [false, true]:
@@ -272,7 +288,7 @@ func test_top_band_across_the_width() -> void:
 				_assert_whole_columns(band, where)
 				if small:
 					assert_eq(band[&"lane"], TitleStage.LANE_NARROW, where + ": the small band keeps the narrow lane")
-					var wide: int = clampi(floori(view.x / float(TitleStage.COLUMNS)), TitleLayout.STAGE_CELL_MIN, TitleLayout.STAGE_CELL_MAX)
+					var wide: int = clampi(floori((view.x - 2.0 * float(TitleLayout.TOP_INSET)) / float(TitleStage.COLUMNS)), TitleLayout.STAGE_CELL_MIN, TitleLayout.STAGE_CELL_MAX)
 					assert_eq(cell, mini(wide, TitleLayout.STAGE_SMALL_CELL), where + ": the small band")
 				elif expected.has(view):
 					assert_eq(cell, expected[view], where + ": the cell")
