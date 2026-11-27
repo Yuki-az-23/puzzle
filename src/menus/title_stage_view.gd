@@ -518,7 +518,7 @@ func pill_columns() -> Array[int]:
 	return TitleStage.pill_columns_of(_lane)
 
 
-## THE ENDS as shown: [{kind (&"emitter" / &"observer"), column, rect (this
+## THE ENDS as shown: [{kind (&"source" / &"collector"), column, rect (this
 ## view's px), type, facing, count (an Emitter's "x" count), accepts,
 ## delivered, need, light (an Observer's fill), node (the GridCell)}],
 ## Emitter_0, Emitter_1, Observer_0, Observer_1.
@@ -527,7 +527,7 @@ func ends() -> Array[Dictionary]:
 	for i: int in _ends.size():
 		var end: GridCell = _ends[i]
 		out.append({
-			"kind": &"emitter" if i < 2 else &"observer", "column": end.grid_pos.x,
+			"kind": &"source" if i < 2 else &"collector", "column": end.grid_pos.x,
 			"rect": Rect2(end.position, end.size), "type": end.source_type, "facing": end.source_dir,
 			"count": end.source_next_count, "accepts": end.collector_accepts.duplicate(),
 			"delivered": end.delivered, "need": end.need, "light": end.observer_light(), "node": end,
