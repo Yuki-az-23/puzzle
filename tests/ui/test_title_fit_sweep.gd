@@ -66,78 +66,88 @@ const SCALES: Array[float] = [0.8, 1.0, 1.5, 2.0]
 ## plan (T6) are kept: 1280x720, 1024x600 and 960x540 keep the stage at
 ## font 1.0, and 390x664 keeps TOP.
 const EXPECTED: Dictionary = {
-	"1280x720 font 0.8": ["side", 0],
-	"1280x720 font 1.0": ["side", 0],
-	"1280x720 font 1.5": ["side", 1],
-	"1280x720 font 2.0": ["quiet", 3],
-	"1024x600 font 0.8": ["side", 0],
-	"1024x600 font 1.0": ["side", 0],
-	"1024x600 font 1.5": ["side", 3],
-	"1024x600 font 2.0": ["quiet", 5],
-	"960x540 font 0.8": ["side", 0],
-	"960x540 font 1.0": ["side", 1],
-	"960x540 font 1.5": ["quiet", 3],
-	"960x540 font 2.0": ["quiet", 5],
+	"1280x720 font 0.8": ["side", 0],  # view 1280x720
+	"1280x720 font 1.0": ["side", 0],  # view 1280x720
+	"1280x720 font 1.5": ["side", 1],  # view 1280x720
+	"1280x720 font 2.0": ["side", 3],  # view 1280x720
+	"1024x600 font 0.8": ["side", 0],  # view 1024x600
+	"1024x600 font 1.0": ["side", 0],  # view 1024x600
+	"1024x600 font 1.5": ["side", 3],  # view 1024x600
+	"1024x600 font 2.0": ["quiet", 4],  # view 1024x600
+	"960x540 font 0.8": ["side", 0],  # view 960x540
+	"960x540 font 1.0": ["side", 0],  # view 960x540
+	"960x540 font 1.5": ["quiet", 3],  # view 960x540
+	"960x540 font 2.0": ["quiet", 5],  # view 960x540
 	"1366x1024 font 0.8": ["side", 0],  # view 1280x960
 	"1366x1024 font 1.0": ["side", 0],  # view 1280x960
 	"1366x1024 font 1.5": ["side", 0],  # view 1280x960
-	"1366x1024 font 2.0": ["side", 1],  # view 1280x960
-	"390x664 font 0.8": ["top", 0],
-	"390x664 font 1.0": ["top", 3],
-	"390x664 font 1.5": ["quiet", 3],
-	"390x664 font 2.0": ["quiet", 4],
-	"360x560 font 0.8": ["top", 4],
-	"360x560 font 1.0": ["top", 4],
-	"360x560 font 1.5": ["quiet", 4],
-	"360x560 font 2.0": ["quiet", 4],
-	"430x740 font 0.8": ["top", 0],
-	"430x740 font 1.0": ["top", 0],
-	"430x740 font 1.5": ["quiet", 3],
-	"430x740 font 2.0": ["quiet", 4],
+	"1366x1024 font 2.0": ["side", 0],  # view 1280x960
+	"390x664 font 0.8": ["top", 0],  # view 390x664
+	"390x664 font 1.0": ["top", 1],  # view 390x664
+	"390x664 font 1.5": ["quiet", 3],  # view 390x664
+	"390x664 font 2.0": ["quiet", 4],  # view 390x664
+	"360x560 font 0.8": ["top", 4],  # view 360x560
+	"360x560 font 1.0": ["top", 4],  # view 360x560
+	"360x560 font 1.5": ["quiet", 4],  # view 360x560
+	"360x560 font 2.0": ["quiet", 4],  # view 360x560
+	"430x740 font 0.8": ["top", 0],  # view 430x740
+	"430x740 font 1.0": ["top", 0],  # view 430x740
+	"430x740 font 1.5": ["quiet", 3],  # view 430x740
+	"430x740 font 2.0": ["quiet", 3],  # view 430x740
 	"768x1024 font 0.8": ["top", 0],  # view 668x890
 	"768x1024 font 1.0": ["top", 0],  # view 668x890
 	"768x1024 font 1.5": ["top", 1],  # view 668x890
-	"768x1024 font 2.0": ["quiet", 3],  # view 668x890
+	"768x1024 font 2.0": ["top", 4],  # view 668x890
 }
 
 ## The states whose language or key hints give another tier, by
 ## "WxH font S he", "... touch" (key hints hidden) or "... he touch";
 ## every other state measures what EXPECTED says.
 const VARIANTS: Dictionary = {
+	"1280x720 font 1.5 touch": ["side", 0],
 	"1280x720 font 2.0 touch": ["side", 2],
-	"1024x600 font 1.5 touch": ["side", 2],
+	"1024x600 font 1.5 touch": ["side", 1],
 	"1024x600 font 2.0 touch": ["quiet", 3],
 	"960x540 font 1.0 touch": ["side", 0],
 	"960x540 font 1.5 touch": ["side", 2],
 	"960x540 font 2.0 touch": ["quiet", 3],
 	"1366x1024 font 2.0 touch": ["side", 0],
 	"390x664 font 1.0 touch": ["top", 0],
+	"390x664 font 1.5 touch": ["top", 4],
 	"390x664 font 2.0 touch": ["quiet", 3],
 	"360x560 font 0.8 touch": ["top", 1],
+	"360x560 font 1.0 touch": ["top", 3],
 	"360x560 font 1.5 touch": ["quiet", 3],
 	"430x740 font 1.5 touch": ["top", 4],
 	"430x740 font 2.0 touch": ["quiet", 3],
 	"768x1024 font 1.5 touch": ["top", 0],
-	"768x1024 font 2.0 touch": ["quiet", 2],
-	"1280x720 font 2.0 he": ["side", 3],
+	"768x1024 font 2.0 touch": ["top", 2],
+	"1280x720 font 2.0 he": ["side", 2],
 	"1024x600 font 2.0 he": ["quiet", 3],
+	"960x540 font 1.0 he": ["side", 0],
+	"1366x1024 font 2.0 he": ["side", 0],
+	"390x664 font 1.0 he": ["top", 1],
 	"430x740 font 1.5 he": ["top", 4],
 	"430x740 font 2.0 he": ["quiet", 3],
+	"768x1024 font 2.0 he": ["top", 4],
+	"1280x720 font 1.5 he touch": ["side", 0],
 	"1280x720 font 2.0 he touch": ["side", 2],
-	"1024x600 font 1.5 he touch": ["side", 2],
+	"1024x600 font 1.5 he touch": ["side", 1],
 	"1024x600 font 2.0 he touch": ["quiet", 3],
 	"960x540 font 1.0 he touch": ["side", 0],
 	"960x540 font 1.5 he touch": ["side", 2],
 	"960x540 font 2.0 he touch": ["quiet", 3],
 	"1366x1024 font 2.0 he touch": ["side", 0],
 	"390x664 font 1.0 he touch": ["top", 0],
+	"390x664 font 1.5 he touch": ["top", 4],
 	"390x664 font 2.0 he touch": ["quiet", 3],
 	"360x560 font 0.8 he touch": ["top", 1],
+	"360x560 font 1.0 he touch": ["top", 3],
 	"360x560 font 1.5 he touch": ["quiet", 3],
 	"430x740 font 1.5 he touch": ["top", 3],
 	"430x740 font 2.0 he touch": ["quiet", 3],
 	"768x1024 font 1.5 he touch": ["top", 0],
-	"768x1024 font 2.0 he touch": ["quiet", 2],
+	"768x1024 font 2.0 he touch": ["top", 2],
 }
 
 var _failures: int = 0

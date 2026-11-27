@@ -78,8 +78,9 @@ extends Control
 ## LABELS: Names.signed() ("Kin [+]") under each pill, or Names.operator()
 ## ("Kin") when a signed label would not fit between two pills (the title
 ## takes no band where even those would not, labels_fit()); size
-## TitleLayout.label_px(), stage.ink on a dark rounded plate whose top is
-## TitleLayout.LABEL_GAP under the pill's cell, the plate opaque and drawn
+## TitleLayout.label_px(), JetBrains Mono (label_font()) in stage.muted on a
+## dark rounded plate whose top is TitleLayout.LABEL_GAP under the pill's
+## look cell (THE LOOK CELL at the constants), the plate opaque and drawn
 ## over every light of the stage. They are drawn, not Label nodes, so they
 ## never take focus or move with the theme.
 ##
@@ -105,15 +106,36 @@ const LogReplay := preload("res://src/particles/log_replay.gd")
 
 ## The slide's share of a step (the tutorial stage's).
 const MOVE_FRACTION: float = 0.6
-## The stream: a STREAM_WIDTH px dotted line over a dark line
-## STREAM_UNDER px wide, from column 0's centre to the last column's.
-const STREAM_WIDTH: float = 3.0
-const STREAM_UNDER: float = 7.0
-## The stream's alpha (stage.muted) and its dark under-line's.
-const STREAM_ALPHA: float = 0.55
-const STREAM_UNDER_ALPHA: float = 0.7
+## THE LOOK CELL: the pills, the beads, their signs and lights are drawn
+## for a cell of look_cell() px (LOOK_SHARE of the band's cell, at most
+## LOOK_MAX), centred on their columns, which keep the band's cell: the
+## mock's pills stand three of their own cells apart (title.html: cell 52 on
+## a desktop, 34 on a phone), the band's columns two.
+const LOOK_SHARE: float = 0.87
+const LOOK_MAX: float = 52.0
+## The pills' signs (OperatorView.sign_scale): the mock's sign is a 12 px
+## glyph on a 24 px wide pill, smaller and lighter than the board's.
+const SIGN_SCALE: float = 0.62
+## The stream (the mock's): light.solus dots STREAM_WIDTH x look cell wide
+## (at least STREAM_WIDTH_MIN px), dashes and gaps of STREAM_DASH and
+## STREAM_GAP look cells, over a dark line STREAM_UNDER x look cell wide (at
+## least STREAM_UNDER_MIN px), from column 0's centre to the last column's.
+const STREAM_WIDTH: float = 0.04
+const STREAM_WIDTH_MIN: float = 2.0
+const STREAM_UNDER: float = 0.07
+const STREAM_UNDER_MIN: float = 3.0
+const STREAM_DASH: float = 0.07
+const STREAM_GAP: float = 0.09
+## The dots' alpha (light.solus: the mock's 0.8 of a line at 0.5) and the
+## dark under-line's (the mock's 0.7 at 0.5).
+const STREAM_ALPHA: float = 0.4
+const STREAM_UNDER_ALPHA: float = 0.35
 ## Cells over which the stream fades out at each end.
 const STREAM_FADE_CELLS: float = 1.0
+## Px the labels sit lower than LABEL_GAP under the look cell (the mock's
+## label line is 16 px under the pill's cell; it stays inside the band, which
+## reserves the whole band cell).
+const LABEL_DROP: int = UiStyle.SPACE_1
 ## The label plate's alpha (board.bg): opaque, so no light under it lowers
 ## the label's contrast.
 const PLATE_ALPHA: float = 1.0
@@ -128,6 +150,7 @@ var _visit: int = 0
 var _model: TitleStage = null
 var _band: Dictionary = {}
 var _cell: float = float(TitleLayout.STAGE_CELL_MIN)
+var _look: float = float(TitleLayout.STAGE_CELL_MIN)
 var _origin_x: float = 0.0
 var _baseline: float = 0.0
 var _short_labels: bool = false
@@ -155,12 +178,14 @@ func _init() -> void:
 		var pill: OperatorView = OperatorView.new()
 		pill.name = "Pill_%d" % i
 		pill.configure(TitleStage.ORDER[i], Vector2i.ZERO, Vector2i(TitleStage.PILL_COLUMNS[i], TitleStage.ROW))
+		pill.sign_scale = SIGN_SCALE
 		add_child(pill)
 		_pills.append(pill)
 	_spawner = ParticleSpawner.new()
 	_spawner.name = "Particles"
 	_spawner.sign_lit = _sign_lit
 	_spawner.signs_facing = false
+	_spawner.sign_scale = SIGN_SCALE
 	add_child(_spawner)
 	_still = Node2D.new()
 	_still.name = "Still"
@@ -222,17 +247,19 @@ func set_band(band: Dictionary) -> void:
 	_band = band.duplicate()
 	var rect: Rect2 = band[&"rect"]
 	_cell = float(int(band[&"cell"]))
+	_look = look_cell_for(_cell)
 	_origin_x = float(band[&"origin_x"]) - rect.position.x
 	_baseline = float(int(band[&"baseline_y"])) - rect.position.y
 	var layer_at: Vector2 = Vector2(_origin_x, _baseline - (float(TitleStage.ROW) + 0.5) * _cell)
 	for i: int in _pills.size():
 		var pill: OperatorView = _pills[i]
-		pill.size = Vector2(_cell, _cell)
-		pill.position = layer_at + Vector2(float(TitleStage.PILL_COLUMNS[i]) * _cell, float(TitleStage.ROW) * _cell)
+		pill.size = Vector2(_look, _look)
+		pill.position = Vector2(column_x(TitleStage.PILL_COLUMNS[i]), _baseline) - Vector2(_look, _look) * 0.5
 	_spawner.position = layer_at
 	_still.position = layer_at
 	if not is_equal_approx(_spawner.cell_size, _cell):
 		_spawner.set_cell_size(_cell)
+	_spawner.set_look_scale(_look / _cell)
 	_short_labels = not _signed_labels_fit(_cell, UiStyle.font_scale())
 	_build_still()
 	queue_redraw()
@@ -356,6 +383,16 @@ func cell() -> float:
 	return _cell
 
 
+## The look cell in px (THE LOOK CELL): what pills and beads are drawn for.
+func look_cell() -> float:
+	return _look
+
+
+## The look cell for a band cell of `cell` px.
+static func look_cell_for(cell: float) -> float:
+	return minf(roundf(cell * LOOK_SHARE), LOOK_MAX)
+
+
 ## The x of column `column`'s centre in this view's coordinates.
 func column_x(column: int) -> float:
 	return _origin_x + (float(column) + 0.5) * _cell
@@ -393,7 +430,7 @@ func labels() -> Array[Dictionary]:
 	var px: int = TitleLayout.label_px(UiStyle.font_scale())
 	var face: Font = _label_font()
 	var pad: float = float(TitleLayout.LABEL_PLATE_PAD)
-	var top: float = _baseline + 0.5 * _cell + float(TitleLayout.LABEL_GAP)
+	var top: float = _baseline + 0.5 * _look + float(TitleLayout.LABEL_GAP + LABEL_DROP)
 	for i: int in TitleStage.ORDER.size():
 		var text: String = _label_text(TitleStage.ORDER[i], _short_labels)
 		var width: float = face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x + 2.0 * float(UiStyle.SPACE_1)
@@ -550,8 +587,8 @@ func _build_still() -> void:
 		for ghost: Dictionary in group:
 			dirs.append(ghost["dir"] as Vector2i)
 			densities.append(int(ghost["density"]))
-		var fit: float = StackLine.fit_scale(dirs, densities, _cell, 0.9 * ParticleSpawner.stack_scale(group.size()).x)
-		var slots: Array[Dictionary] = StackLine.slots(dirs, densities, _cell, fit)
+		var fit: float = StackLine.fit_scale(dirs, densities, _look, 0.9 * ParticleSpawner.stack_scale(group.size()).x)
+		var slots: Array[Dictionary] = StackLine.slots(dirs, densities, _look, fit)
 		var by_order: Array[int] = []
 		by_order.resize(group.size())
 		for index: int in group.size():
@@ -562,7 +599,7 @@ func _build_still() -> void:
 			var density: int = ghost["density"]
 			_still_beads.append({
 				"at": spot * _cell + (slot["offset"] as Vector2),
-				"radius": Particle.radius_for(density, _cell) * fit,
+				"radius": Particle.radius_for(density, _look) * fit,
 				"type": int(ghost["type"]), "density": density, "state": int(ghost["state"]),
 				"dir": ghost["dir"] as Vector2i, "digit": bool(slot["digit"]),
 			})
@@ -590,7 +627,7 @@ func _draw() -> void:
 func _draw_labels() -> void:
 	if _band.is_empty():
 		return
-	var ink: Color = UiStyle.color(&"stage.ink")
+	var ink: Color = UiStyle.color(&"stage.muted")
 	var ground: Color = UiStyle.color(&"board.bg")
 	var face: Font = _label_font()
 	for label: Dictionary in labels():
@@ -613,28 +650,36 @@ func _draw_stream() -> void:
 	var total: float = from.distance_to(to)
 	if total < 1.0:
 		return
-	var dash: float = maxf(3.0, _cell * 0.07)
+	var dash: float = maxf(2.0, _look * STREAM_DASH)
+	var gap: float = maxf(2.0, _look * STREAM_GAP)
+	var width: float = maxf(STREAM_WIDTH_MIN, _look * STREAM_WIDTH)
+	var under: float = maxf(STREAM_UNDER_MIN, _look * STREAM_UNDER)
 	var fade: float = maxf(1.0, STREAM_FADE_CELLS * _cell)
-	var muted: Color = UiStyle.color(&"stage.muted")
-	var ground: Color = UiStyle.color(&"board.bg")
+	var dots: Color = UiStyle.color(&"light.solus")
+	var ground: Color = Color.BLACK
 	var along: Vector2 = (to - from) / total
 	# The dark under-line, in pieces so it fades like the dots.
 	var at: float = 0.0
 	while at < total:
 		var end: float = minf(at + dash, total)
 		var edge: float = clampf(minf(0.5 * (at + end), total - 0.5 * (at + end)) / fade, 0.0, 1.0)
-		draw_line(from + along * at, from + along * end, Color(ground, STREAM_UNDER_ALPHA * edge), STREAM_UNDER)
+		draw_line(from + along * at, from + along * end, Color(ground, STREAM_UNDER_ALPHA * edge), under)
 		at = end
 	at = 0.0
 	while at < total:
 		var end: float = minf(at + dash, total)
 		var edge: float = clampf(minf(0.5 * (at + end), total - 0.5 * (at + end)) / fade, 0.0, 1.0)
-		draw_line(from + along * at, from + along * end, Color(muted, STREAM_ALPHA * edge), STREAM_WIDTH)
-		at = end + dash
+		draw_line(from + along * at, from + along * end, Color(dots, STREAM_ALPHA * edge), width)
+		at = end + gap
 
 
 func _label_font() -> Font:
-	return UiStyle.font(UiStyle.WEIGHT_SEMIBOLD)
+	return label_font()
+
+
+## The labels' face: JetBrains Mono, medium (the mock's mono labels).
+static func label_font() -> Font:
+	return UiStyle.mono_font(UiStyle.WEIGHT_MEDIUM)
 
 
 static func _label_text(op: int, short: bool) -> String:
@@ -647,7 +692,7 @@ static func _label_text(op: int, short: bool) -> String:
 ## overlap (entry menu plan T6).
 static func labels_fit(cell: float, scale: float) -> bool:
 	var px: int = TitleLayout.label_px(scale)
-	var face: Font = UiStyle.font(UiStyle.WEIGHT_SEMIBOLD)
+	var face: Font = label_font()
 	var widths: Array[float] = []
 	for op: int in TitleStage.ORDER:
 		widths.append(face.get_string_size(_label_text(op, true), HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x + 2.0 * float(UiStyle.SPACE_1))
@@ -662,7 +707,7 @@ static func labels_fit(cell: float, scale: float) -> bool:
 # between two pills (two cells, less a gap).
 static func _signed_labels_fit(cell: float, scale: float) -> bool:
 	var px: int = TitleLayout.label_px(scale)
-	var face: Font = UiStyle.font(UiStyle.WEIGHT_SEMIBOLD)
+	var face: Font = label_font()
 	var room: float = 2.0 * cell - float(UiStyle.SPACE_2)
 	for op: int in TitleStage.ORDER:
 		var width: float = face.get_string_size(_label_text(op, false), HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x + 2.0 * float(UiStyle.SPACE_1)

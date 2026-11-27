@@ -142,19 +142,23 @@ const BAND_GAP: int = UiStyle.SPACE_12
 
 ## The labels drawn under the stage's pills: type step, the gap above them
 ## and the padding of their dark plate.
-const LABEL_STEP: StringName = &"caption"
+const LABEL_STEP: StringName = &"section"
 const LABEL_GAP: int = UiStyle.SPACE_1
 const LABEL_PLATE_PAD: int = 2
 
 ## The column (SIDE), the menu and the pitch's widest wrap (QUIET, TOP).
 const COLUMN_WIDTH: int = 360
-const MENU_WIDTH: float = 360.0
+const MENU_WIDTH: float = 320.0
+## Upright the menu may be wider (the phone mock's menu spans its column).
+const MENU_WIDTH_UPRIGHT: float = 360.0
 const PITCH_WIDTH: int = 600
 
 ## Play: the filled pill (UiStyle.BUTTON_PULSE), 44 px in a compact window
 ## (BUTTON_PULSE_COMPACT).
 const PLAY_HEIGHT: float = 56.0
 const PLAY_HEIGHT_COMPACT: float = UiStyle.SIZE_TARGET
+## The game name at the display step in a roomy sideways window.
+const DISPLAY_ROOMY_PX: float = 60.0
 
 ## The sideways edge at 1280 wide: the mock's 72 px.
 const EDGE_SHARE: float = 0.05625
@@ -287,6 +291,16 @@ static func title_px(step: StringName, scale: float) -> int:
 	return UiStyle.type_px_at(step, scale)
 
 
+## The game name in a window of `view`: title_px(), and at the display step
+## in a roomy sideways window DISPLAY_ROOMY_PX (the mock's 60) at scale 1.0.
+## The screen still shrinks it to its column.
+static func title_px_at(step: StringName, scale: float, view: Vector2, upright: bool) -> int:
+	var px: int = title_px(step, scale)
+	if step == &"display" and not upright and not UiStyle.is_compact(view):
+		px = maxi(px, roundi(DISPLAY_ROOMY_PX * clampf(scale, UiStyle.FONT_SCALE_MIN, UiStyle.FONT_SCALE_MAX)))
+	return px
+
+
 ## The gaps of the column in px: "symbol" (symbol -> name), "subtitle"
 ## (name -> subtitle), "pitch", "legend", "menu" (before the menu, the
 ## largest: the menu is set apart), "buttons" (between menu buttons),
@@ -348,10 +362,10 @@ static func column_width(view: Vector2, arrangement: StringName, upright: bool, 
 	return maxf(UiStyle.SIZE_TARGET, minf(wrap, room))
 
 
-## The menu's width in a column `column` px wide: MENU_WIDTH, or the column
-## when narrower (never under 44 px).
-static func menu_width(column: float) -> float:
-	return floorf(minf(MENU_WIDTH, maxf(UiStyle.SIZE_TARGET, column)))
+## The menu's width in a column `column` px wide: MENU_WIDTH (upright
+## MENU_WIDTH_UPRIGHT), or the column when narrower (never under 44 px).
+static func menu_width(column: float, upright: bool = false) -> float:
+	return floorf(minf(MENU_WIDTH_UPRIGHT if upright else MENU_WIDTH, maxf(UiStyle.SIZE_TARGET, column)))
 
 
 ## Play's height: PLAY_HEIGHT, or PLAY_HEIGHT_COMPACT in a compact window.

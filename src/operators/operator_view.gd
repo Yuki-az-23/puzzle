@@ -130,6 +130,13 @@ var lifted: bool = false:
 		if lifted != value:
 			lifted = value
 			queue_redraw()
+## The sign's size and stroke as a share of the board's (draw_marks()
+## `sign_scale`): 1 on the board; the title's smaller upright pills.
+var sign_scale: float = 1.0:
+	set(value):
+		if sign_scale != value:
+			sign_scale = value
+			queue_redraw()
 ## Px from the cell's centre down to the board's floor (NO_FLOOR: none).
 var floor_below: float = NO_FLOOR:
 	set(value):
@@ -443,7 +450,7 @@ func _draw() -> void:
 		var outline: PackedVector2Array = pill_points(Rect2(Vector2.ZERO, size), dir)
 		outline.append(outline[0])
 		draw_polyline(outline, Color(1.0, 1.0, 1.0, alpha), edge_width(extent, true), true)
-	draw_marks(self, Rect2(Vector2.ZERO, size), op_type, dir, alpha, PillColors.page_ease(_light.level))
+	draw_marks(self, Rect2(Vector2.ZERO, size), op_type, dir, alpha, PillColors.page_ease(_light.level), sign_scale)
 
 
 ## The pill's turn for `p_dir`: 0 standing (UP, or no facing), PI / 2 for
@@ -581,7 +588,8 @@ static func draw_operator(
 ## facing, the white chevron with its dark outline, in the cell `rect`.
 ## Public: the particle layer draws it again over a bead that is in the
 ## pill's glass (ParticleSpawner SIGNS), so the sign is never a copy.
-static func draw_marks(canvas: CanvasItem, rect: Rect2, p_type: int, p_dir: Vector2i, alpha: float, lit: float) -> void:
+## `sign_scale` shrinks the sign and its stroke (not the chevron).
+static func draw_marks(canvas: CanvasItem, rect: Rect2, p_type: int, p_dir: Vector2i, alpha: float, lit: float, sign_scale: float = 1.0) -> void:
 	var extent: float = minf(rect.size.x, rect.size.y)
 	var center: Vector2 = rect.get_center()
 	var facing: Vector2 = Vector2(p_dir)
@@ -590,9 +598,9 @@ static func draw_marks(canvas: CanvasItem, rect: Rect2, p_type: int, p_dir: Vect
 	var shadow: Color = Color(0.0, 0.0, 0.0, 0.85 * alpha)
 	# The symbol sits a little behind the centre so the chevron has room.
 	var symbol_center: Vector2 = center - facing * extent * 0.11
-	var arm: float = extent * (0.16 if p_dir != Vector2i.ZERO else 0.2)
-	var stroke: float = maxf(minf(2.5, extent * 0.15), extent * 0.075)
-	var shadow_extra: float = minf(3.0, extent * 0.12)
+	var arm: float = extent * (0.16 if p_dir != Vector2i.ZERO else 0.2) * sign_scale
+	var stroke: float = maxf(minf(2.5, extent * 0.15), extent * 0.075) * sign_scale
+	var shadow_extra: float = minf(3.0, extent * 0.12) * sign_scale
 	var strokes: Array[PackedVector2Array] = []
 	match p_type:
 		GameTypes.OpType.ADDER:

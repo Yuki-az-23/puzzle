@@ -242,6 +242,11 @@ const MEETING_HALO_REACH: float = 2.4
 
 ## Pixel size of one grid cell. Change it with set_cell_size().
 var cell_size: float = 64.0
+## The looks' share of a cell (set_look_scale()): beads, stacks, signs,
+## effects and lights are drawn for a cell of look_cell() px while the
+## positions keep cell_size. 1 on the board; the title's stage spaces its
+## pills wider than they are big.
+var look_scale: float = 1.0
 ## Effect playback speed (the board's cascade speed).
 var time_scale: float = 1.0
 ## Debug wireframe mode for new and existing particles.
@@ -253,6 +258,8 @@ var static_labels: bool = false
 var sign_lit: Callable = Callable()
 ## SIGNS: false draws the signs with no facing (upright pills, no arrow).
 var signs_facing: bool = true
+## SIGNS: the sign's scale (OperatorView.sign_scale of the pills).
+var sign_scale: float = 1.0
 
 var _particles: Dictionary[int, Particle] = {}
 var _effects: Array[Dictionary] = []
@@ -365,7 +372,7 @@ func spawn(snapshot: Dictionary, offset: Vector2 = Vector2.ZERO) -> Particle:
 	remove(id)
 	var particle: Particle = Particle.new()
 	particle.particle_id = id
-	particle.cell_size = cell_size
+	particle.cell_size = look_cell()
 	particle.wireframe = wireframe
 	particle.static_labels = static_labels
 	particle.ring_crowd = _particles.size() + 1
@@ -473,8 +480,8 @@ func line_up(group: Array[Particle]) -> void:
 	for particle: Particle in group:
 		dirs.append(particle.dir)
 		densities.append(particle.density)
-	var scale_now: Vector2 = Vector2.ONE * line_scale(dirs, densities, cell_size)
-	var slots: Array[Dictionary] = StackLine.slots(dirs, densities, cell_size, scale_now.x)
+	var scale_now: Vector2 = Vector2.ONE * line_scale(dirs, densities, look_cell())
+	var slots: Array[Dictionary] = StackLine.slots(dirs, densities, look_cell(), scale_now.x)
 	var by_order: Array[Particle] = []
 	by_order.resize(count)
 	for index: int in count:
@@ -540,9 +547,10 @@ func _draw_signs() -> void:
 		var lit: float = 1.0
 		if sign_lit.is_valid():
 			lit = float(sign_lit.call(cell))
+		var look: float = look_cell()
 		OperatorView.draw_marks(
-			_signs_node, Rect2(Vector2(cell) * cell_size, Vector2(cell_size, cell_size)),
-			int(entry["op"]), entry.get("dir", Vector2i.ZERO) if signs_facing else Vector2i.ZERO, alpha, lit)
+			_signs_node, Rect2(cell_center(cell) - Vector2(look, look) * 0.5, Vector2(look, look)),
+			int(entry["op"]), entry.get("dir", Vector2i.ZERO) if signs_facing else Vector2i.ZERO, alpha, lit, sign_scale)
 
 
 ## Tells every particle how many are on the board, which lowers the number
@@ -565,6 +573,26 @@ func occupied_cells() -> Dictionary[Vector2i, bool]:
 	return cells
 
 
+## The px size the looks are drawn for: cell_size x look_scale.
+func look_cell() -> float:
+	return cell_size * look_scale
+
+
+## Sets look_scale (0 < scale <= 1) and resizes the particles' looks; their
+## positions stay.
+func set_look_scale(new_scale: float) -> void:
+	new_scale = clampf(new_scale, 0.05, 1.0)
+	if is_equal_approx(new_scale, look_scale):
+		return
+	var ratio: float = new_scale / look_scale
+	look_scale = new_scale
+	for id: int in _particles:
+		var particle: Particle = _particles[id]
+		particle.cell_size = look_cell()
+		particle.stack_offset *= ratio
+		particle.queue_redraw()
+
+
 ## Rescales everything after the board was resized.
 func set_cell_size(new_size: float) -> void:
 	if new_size <= 0.0 or is_equal_approx(new_size, cell_size):
@@ -573,7 +601,7 @@ func set_cell_size(new_size: float) -> void:
 	cell_size = new_size
 	for id: int in _particles:
 		var particle: Particle = _particles[id]
-		particle.cell_size = new_size
+		particle.cell_size = look_cell()
 		particle.position *= ratio
 		particle.move_from *= ratio
 		particle.move_to *= ratio
@@ -1077,7 +1105,7 @@ static func effect_alpha(effect: Dictionary) -> float:
 
 func _draw_effects() -> void:
 	var canvas: Node2D = _effects_node
-	var reach: float = cell_size * 0.5
+	var reach: float = look_cell() * 0.5
 	for effect: Dictionary in _effects:
 		if effect.get("waiting", false):
 			continue
@@ -1114,9 +1142,9 @@ func _draw_effects() -> void:
 			EFFECT_TEXT:
 				var text: String = effect["text"]
 				var wanted: int = effect["size"]
-				var size: int = wanted if wanted > 0 else ThemePalette.fitted_font_size(cell_size, 0.3, 0.45)
+				var size: int = wanted if wanted > 0 else ThemePalette.fitted_font_size(look_cell(), 0.3, 0.45)
 				# Reduced motion: the label stays where it is and only fades.
-				var rise: Vector2 = Vector2.ZERO if static_labels else Vector2(0.0, -cell_size * 0.55 * t)
+				var rise: Vector2 = Vector2.ZERO if static_labels else Vector2(0.0, -look_cell() * 0.55 * t)
 				var alpha: float = light
 				ThemePalette.draw_text_centered(
 					canvas, pos + rise, text, size, Color(color.r, color.g, color.b, alpha),
@@ -1129,7 +1157,7 @@ func _draw_lights() -> void:
 	if not LookLevel.halos_shown(LookLevel.of_settings(ThemePalette.settings())):
 		return
 	var canvas: Node2D = _lights_node
-	var cell: float = cell_size
+	var cell: float = look_cell()
 	var halo_uv: Rect2 = BeadTextures.halo_uv()
 	_light_quads.clear()
 	var lines: Array[Array] = []

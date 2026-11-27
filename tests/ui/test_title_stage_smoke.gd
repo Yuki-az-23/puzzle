@@ -621,7 +621,7 @@ func _follow_fade(view: TitleStageView, seconds: float) -> Dictionary:
 
 
 ## A resize to an arrangement with no stage while beads are out (font scale
-## 2.0 at 1280x720 gives QUIET): the band is hidden, its layer cleared and
+## 2.0 at 960x540 gives QUIET; at 1280x720 the side stage now stays): the band is hidden, its layer cleared and
 ## nothing of it processes; back at 1.0 it starts again from its lead.
 func _test_hidden_mid_cycle() -> void:
 	_section("the band hidden in the middle of a cycle")
@@ -635,11 +635,12 @@ func _test_hidden_mid_cycle() -> void:
 			break
 	_check(view.spawner().count() > 0, "beads are out before the resize")
 	view.self_clocked = true
+	root.size = Vector2i(960, 540)
 	await _set_setting(&"font_scale", &"font_scale", 2.0)
 	await _frames(4)
 	_check(_screen() == screen and _view() == view, "the same title and band (a setting change does not reopen it)")
 	if screen.call(&"stage_shown"):
-		_check(false, "font scale 2.0 at 1280x720 should leave no stage band (%s)" % str(screen.get(&"fit_arrangement")))
+		_check(false, "font scale 2.0 at 960x540 should leave no stage band (%s)" % str(screen.get(&"fit_arrangement")))
 	else:
 		var busy: int = 0
 		for particle: Particle in view.spawner().all_particles():
@@ -649,6 +650,7 @@ func _test_hidden_mid_cycle() -> void:
 		_check(view.spawner().count() == 0 and busy == 0, "its layer is cleared: no bead left processing (%d, %d processing)" % [view.spawner().count(), busy])
 		_check(not view.replay().is_running() and not view.has_model(), "no replay runs and the model is forgotten")
 	await _set_setting(&"font_scale", &"font_scale", 1.0)
+	root.size = Vector2i(1280, 720)
 	await _frames(4)
 	_check(screen.call(&"stage_shown") and view.is_visible_in_tree() and view.played_index() == -1,
 		"back at 1.0 the band shows again from its lead of dark (%d)" % view.played_index())

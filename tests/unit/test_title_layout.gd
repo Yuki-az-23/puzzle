@@ -314,7 +314,7 @@ func test_no_text_under_12_and_no_target_under_44() -> void:
 	assert_eq(TitleLayout.play_height(Vector2(960, 540)), TitleLayout.PLAY_HEIGHT_COMPACT, "44 px compact")
 	assert_eq(TitleLayout.PLAY_HEIGHT_COMPACT, UiStyle.SIZE_TARGET)
 	assert_true(TitleLayout.footer_height() >= UiStyle.SIZE_TARGET + 2.0 * float(UiStyle.SPACE_2), "footer: the 44 px language pill and margins")
-	assert_eq(TitleLayout.menu_width(1000.0), TitleLayout.MENU_WIDTH, "the menu is at most 360 wide")
+	assert_eq(TitleLayout.menu_width(1000.0), TitleLayout.MENU_WIDTH, "the menu is at most 320 wide")
 	assert_eq(TitleLayout.menu_width(300.0), 300.0, "or the room")
 
 

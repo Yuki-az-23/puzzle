@@ -17,12 +17,20 @@ uniform vec2 u_res = vec2(1280., 720.);
 uniform float u_tile_px = 220.;
 uniform float u_grain_on = 1.;
 uniform float u_vig_on = 1.;
+// The page's values by default; the title screen gives its mock's own
+// (FilmLayer.use_title_film(): a quieter grain, vignette 75% 75% at the
+// centre, 55% -> 0.55).
+uniform float u_grain_k = .42;
+uniform vec2 u_vig_at = vec2(.5, .45);
+uniform vec2 u_vig_radii = vec2(1.2, .95);
+uniform float u_vig_from = .58;
+uniform float u_vig_max = .42;
 
 void fragment(){
-  vec4 g = texture(u_tile, FRAGCOORD.xy/u_tile_px)*.42*u_grain_on;
+  vec4 g = texture(u_tile, FRAGCOORD.xy/u_tile_px)*u_grain_k*u_grain_on;
   // radial-gradient(120% 95% at 50% 45%, rgba(0,0,0,0) 58%, rgba(0,0,0,0.42) 100%)
   vec2 uv = FRAGCOORD.xy/u_res;
-  float e = length((uv - vec2(.5,.45))/vec2(1.2,.95));
-  float av = .42*clamp((e - .58)/.42, 0., 1.)*u_vig_on;
+  float e = length((uv - u_vig_at)/u_vig_radii);
+  float av = u_vig_max*clamp((e - u_vig_from)/(1. - u_vig_from), 0., 1.)*u_vig_on;
   COLOR = vec4(g.rgb, 1. - (1.-av)*(1.-g.a));
 }

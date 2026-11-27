@@ -23,12 +23,22 @@ extends ColorRect
 ## the grain nor the vignette is ever cut in one frame. The node is hidden
 ## only while the gate is 0. `_process` runs only while the gate moves;
 ## `step(delta)` is the same for tests. It takes no input and no focus.
+##
+## `use_title_film()` gives the title screen its mock's film instead of the
+## page's (title.html: grain as strong as its 0.045, a vignette of 75% 75% at the centre
+## that starts at 55% and reaches 0.55): a quieter grain under reading text
+## and a deeper edge. The board keeps the page's values.
 
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const StageLight := preload("res://src/ui/stage_light.gd")
 const LookLevel := preload("res://src/ui/look/look_level.gd")
 const FilmGrain := preload("res://src/ui/look/film_grain.gd")
 const OVERLAY_SHADER: Shader = preload("res://src/ui/look/film_overlay.gdshader")
+
+## The grain's strength on the title. The mock's .grain is 0.045 of a
+## denser tile; 0.08 of ours gives the same measured speckle (a pixel
+## spread of about 2.6 of 255 on the ground).
+const TITLE_GRAIN := 0.08
 
 var _material: ShaderMaterial = null
 var _gate: float = 1.0
@@ -76,6 +86,15 @@ func set_graphics(look_level: StringName) -> void:
 		_gate = _target()
 	_push()
 	set_process(_gate != _target())
+
+
+## The title's film: the mock's grain strength and vignette (see header).
+func use_title_film() -> void:
+	_material.set_shader_parameter(&"u_grain_k", TITLE_GRAIN)
+	_material.set_shader_parameter(&"u_vig_at", Vector2(0.5, 0.5))
+	_material.set_shader_parameter(&"u_vig_radii", Vector2(0.75, 0.75))
+	_material.set_shader_parameter(&"u_vig_from", 0.55)
+	_material.set_shader_parameter(&"u_vig_max", 0.55)
 
 
 ## The film's gate 0..1 (grain and vignette together).

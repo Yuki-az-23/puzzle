@@ -72,6 +72,9 @@ extends SceneTree
 ##                    KeyHints.touch_override = 1, put back at the end): no
 ##                    keycaps, no key hint lines, no Controls settings tab
 ##                    (its shot is skipped); PNG names then start with touch_
+##   --stage-at a,b   also shoot the living title stage frozen after the
+##                    lead of dark plus each of these numbers of steps
+##                    (title_living_at_<steps>, e.g. 4.5; for look checks)
 ##   --verbose        print every region, not only the short ones
 ##
 ## Exit code = number of regions short by more than 0 (max 250; 251 = the
@@ -183,6 +186,7 @@ var _scales: Array[float] = DEFAULT_SCALES.duplicate()
 var _level: int = 25
 var _tutorial_level: int = 1
 var _verbose: bool = false
+var _stage_at: PackedStringArray = []
 ## --touch: key hints hidden as on a touch phone (KeyHints).
 var _touch: bool = false
 var _lang: String = "en"
@@ -243,6 +247,11 @@ func _parse_args(args: PackedStringArray) -> bool:
 				i += 1
 			"--lang":
 				_lang = value
+				i += 1
+			"--stage-at":
+				_stage_at.clear()
+				for part: String in value.split(",", false):
+					_stage_at.append(part)
 				i += 1
 			"--verbose":
 				_verbose = true
@@ -461,6 +470,10 @@ func _visit_all() -> void:
 		_freeze_stage(STAGE_FREEZE_AT)
 		await _frames(1)
 		await _shoot("title_living", &"title")
+		for steps: String in _stage_at:
+			_freeze_stage(TitleStage.LEAD_SECONDS + steps.to_float() * TitleStage.STEP_SECONDS)
+			await _frames(1)
+			await _shoot("title_living_at_%s" % steps, &"title")
 		_settings.call(&"set_reduced_motion", true)
 		_settings.call(&"set_graphics", graphics_now, false)
 		await _frames(2)

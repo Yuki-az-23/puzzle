@@ -346,7 +346,8 @@ func _leave_remains(entry: Dictionary, cell_px: float) -> void:
 func land_step(step: int) -> void:
 	if _plan == null or _spawner == null or not is_instance_valid(_spawner):
 		return
-	var cell_px: float = maxf(_spawner.cell_size, 0.001)
+	# The looks' cell (ParticleSpawner.look_cell(): the cell on the board).
+	var cell_px: float = maxf(_spawner.look_cell(), 0.001)
 	var leaves: bool = ParticleSpawner.remains_shown_at(LookLevel.of_settings(ThemePalette.settings()), ThemePalette.reduced_motion())
 	for entry: Dictionary in _plan.of_step(step):
 		if leaves:
@@ -395,7 +396,8 @@ func frame(step: int, fraction: float, landed: bool) -> void:
 			var gone: Particle = _spawner.get_particle(id)
 			if gone != null:
 				gone.clear_look()
-	var cell_px: float = _spawner.cell_size
+	# Nudges are looks (look_cell()); the cell test is a position (cell_size).
+	var cell_px: float = _spawner.look_cell()
 	var signs: Dictionary[Vector2i, Dictionary] = {}
 	var touched: Dictionary[int, bool] = {}
 	for id: int in now:
@@ -408,7 +410,7 @@ func frame(step: int, fraction: float, landed: bool) -> void:
 		particle.set_look(look["scale"], look["density"], immerse, ThemePalette.operator_color(op), look["mark"], (look["nudge"] as Vector2) * cell_px)
 		touched[id] = true
 		var cell: Vector2i = look["cell"]
-		if immerse > 0.0 and over_cell(particle.position + particle.nudge, cell, cell_px):
+		if immerse > 0.0 and over_cell(particle.position + particle.nudge, cell, _spawner.cell_size):
 			if not signs.has(cell) or float(signs[cell]["alpha"]) < immerse:
 				signs[cell] = {"cell": cell, "op": op, "dir": look["dir"], "alpha": immerse}
 	_touched = touched

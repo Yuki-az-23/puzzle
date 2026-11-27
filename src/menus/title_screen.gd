@@ -51,7 +51,8 @@ extends Control
 ##   Scroll      a vertical ScrollContainer (a safety net; it follows the
 ##               focus) holding Frame (a MarginContainer) and Column: Symbol
 ##               (BrandSymbol), Title, Subtitle, Pitch, OperatorRow (four
-##               Operator_N, each a PillView OperatorView and a Name label),
+##               Operator_N, each a PillView OperatorView and a Name
+##               RichTextLabel: the name, then its sign in mono),
 ##               Menu (Play, Level select, Settings, Quit, MenuRow), and,
 ##               when the arrangement puts them there, StarsRow and
 ##               KeyHintCaps. Each part has a spacer "Gap_<part>" before it,
@@ -110,9 +111,14 @@ extends Control
 ## LOOK: the Theme's type variations (HEADER_DISPLAY, LABEL_BODY, ...), the
 ## filled pill of the HUD's Pulse for Play (UiStyle.BUTTON_PULSE, the compact
 ## form in a compact window) and black-glass pills for the rest
-## (UiStyle.BUTTON_GLASS). The pitch, the operator names and the stars count
-## are stage.ink; the subtitle is upper case, letter spaced, stage.muted;
-## the key hint is stage.muted. The wrapping texts get a balanced width
+## (UiStyle.BUTTON_GLASS), BUTTON_HEIGHT high in a roomy window. The game
+## name is TitleLayout.title_px_at() (the mock's 60 px in a roomy sideways
+## window) with a little negative letter spacing (TITLE_SPACING). The pitch,
+## the operator names and the stars count are stage.ink; each name's sign
+## is JetBrains Mono in stage.muted (the mock's legend); the stars count is
+## mono at STARS_STEP beside a STARS_ICON_PX star; the subtitle is upper
+## case, medium weight, SUBTITLE_STEP, letter spaced, stage.muted; the key
+## hint is stage.muted at the caption size. The wrapping texts get a balanced width
 ## (BalancedText). High contrast, the colour-blind modes and the font scale
 ## follow live (a setting change fits again, deferred).
 ##
@@ -125,7 +131,7 @@ extends Control
 ## (entry_announcement()) ends with key_hint_text().
 ##
 ## PORTRAIT (spec 15.25, UiStyle.portrait_form(); Main reopens the screen
-## when the form flips): TOP, then QUIET; the menu is min(MENU_WIDTH, the
+## when the form flips): TOP, then QUIET; the menu is min(MENU_WIDTH_UPRIGHT, the
 ## column) wide; at font scale 1.0 it fits 360x560 and up without
 ## scrolling; above 1.0 the ScrollContainer may scroll. The language bar's
 ## flags grow less with the font scale so the open row fits the window
@@ -195,6 +201,25 @@ const PILL_CELL: int = 52
 const PILL_TURN_SECONDS: float = 3.0
 ## The subtitle's letter spacing in px.
 const SUBTITLE_SPACING: int = 2
+## The subtitle's type step (12 px at font scale 1.0, the mock's).
+const SUBTITLE_STEP: StringName = &"section"
+## The side column's least gap to the window's top (it is centred in the
+## height above the footer; the mock's side column has no top margin).
+const COLUMN_TOP_MIN: int = UiStyle.SPACE_4
+## The game name's letter spacing in px (the mock's -0.025 em of 60 px).
+const TITLE_SPACING: int = -1
+## The menu's glass buttons in a roomy window (the mock's 46 px).
+const BUTTON_HEIGHT: float = 46.0
+## Their text and Play's, in every layout (the mock's 16 and 18 px; the
+## weights stay the variations' own).
+const GLASS_TEXT_STEP: StringName = &"body"
+const PLAY_TEXT_STEP: StringName = &"label"
+## The stars count's type step (mono, 13 px) and its star's size.
+const STARS_STEP: StringName = &"numeric.small"
+const STARS_ICON_PX: float = 16.0
+## The legend: the name's px and weight, the sign's px (the mock's 13 / 12).
+const LEGEND_NAME_PX: int = 13
+const LEGEND_SIGN_STEP: StringName = &"section"
 ## The symbol's width at font scale 1.0.
 const SYMBOL_WIDTH: float = BrandSymbol.BASE_WIDTH
 
@@ -213,7 +238,8 @@ var _title: Label = null
 var _pitch: Label = null
 var _subtitle: Label = null
 var _legend_row: GridContainer = null
-var _legend_labels: Array[Label] = []
+var _legend_labels: Array[RichTextLabel] = []
+var _spaced_fonts: Dictionary[String, FontVariation] = {}
 var _pill_views: Array[OperatorView] = []
 var _menu: VBoxContainer = null
 var _menu_row: HBoxContainer = null
@@ -596,6 +622,7 @@ func _build() -> void:
 	add_child(_stage)
 
 	_film = FilmLayer.new()
+	_film.use_title_film()
 	add_child(_film)
 
 	# A safety net: at large font scales the column can be taller than the
@@ -658,9 +685,16 @@ func _build() -> void:
 		view.configure(op_type, Vector2i.ZERO, Vector2i.ZERO)
 		item.add_child(view)
 		_pill_views.append(view)
-		var label: Label = _label(Names.signed(op_type), UiStyle.LABEL_CAPTION)
+		var label: RichTextLabel = RichTextLabel.new()
 		label.name = "Name"
+		label.bbcode_enabled = false
+		label.fit_content = true
+		label.scroll_active = false
+		label.autowrap_mode = TextServer.AUTOWRAP_OFF
+		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		label.focus_mode = Control.FOCUS_NONE
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.set_meta(&"op_type", op_type)
 		label.accessibility_name = Names.spoken(op_type)
 		label.layout_direction = Control.LAYOUT_DIRECTION_APPLICATION_LOCALE
 		item.add_child(label)
@@ -707,10 +741,11 @@ func _build() -> void:
 	_star_icon = Shell.StarRow.new()
 	_star_icon.total = 1
 	_star_icon.earned = 1
-	_star_icon.base_size = float(UiStyle.TYPE_SCALE[&"label"][0])
+	_star_icon.base_size = STARS_ICON_PX
 	_star_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_stars_row.add_child(_star_icon)
 	_stars_label = _label("", UiStyle.LABEL_NUMERIC)
+	_stars_label.add_theme_font_override(&"font", UiStyle.mono_font(UiStyle.WEIGHT_MEDIUM))
 	_stars_label.name = "StarsLabel"
 	_stars_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_stars_row.add_child(_stars_label)
@@ -828,8 +863,9 @@ func _apply(view: Vector2, c: Dictionary, upright: bool) -> bool:
 		view_node.custom_minimum_size = Vector2(cell, cell)
 
 	# The game name on one line, as wide as the column allows.
-	var px: int = TitleLayout.title_px(c[&"title_step"], scale)
+	var px: int = TitleLayout.title_px_at(c[&"title_step"], scale, view, upright)
 	_title.add_theme_font_size_override(&"font_size", px)
+	_title.add_theme_font_override(&"font", _spaced(UiStyle.font(UiStyle.WEIGHT_BOLD), TITLE_SPACING))
 	var font: Font = _title.get_theme_font(&"font")
 	var name_width: float = font.get_string_size(_title.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x
 	var column: float = TitleLayout.column_width(view, arrangement, upright, tight, name_width, scale)
@@ -851,13 +887,21 @@ func _apply(view: Vector2, c: Dictionary, upright: bool) -> bool:
 
 	# The menu: Play the filled pill, the rest glass pills.
 	# The menu row tier spreads the three secondary buttons over the column.
-	var menu_width: float = column if bool(c[&"menu_row"]) and not upright else TitleLayout.menu_width(column)
+	var menu_width: float = column if bool(c[&"menu_row"]) and not upright else TitleLayout.menu_width(column, upright)
 	_column_w = column
 	_menu.custom_minimum_size = Vector2(menu_width, 0.0)
 	_menu.add_theme_constant_override(&"separation", int(gaps[&"buttons"]))
 	_menu_row.add_theme_constant_override(&"separation", int(gaps[&"buttons"]))
 	_play_button.theme_type_variation = UiStyle.BUTTON_PULSE_COMPACT if compact else UiStyle.BUTTON_PULSE
 	_play_button.custom_minimum_size = Vector2(UiStyle.SIZE_TARGET, TitleLayout.play_height(view))
+	var glass_h: float = float(UiStyle.SIZE_BUTTON) if compact else maxf(float(UiStyle.SIZE_BUTTON), BUTTON_HEIGHT)
+	for button: Button in [_level_select_button, _settings_button, _quit_button]:
+		button.custom_minimum_size = Vector2(UiStyle.SIZE_TARGET, glass_h)
+		button.add_theme_font_size_override(&"font_size", UiStyle.type_px_at(GLASS_TEXT_STEP, scale))
+	_play_button.add_theme_font_size_override(&"font_size", UiStyle.type_px_at(PLAY_TEXT_STEP, scale))
+	_subtitle.add_theme_font_size_override(&"font_size", UiStyle.type_px_at(SUBTITLE_STEP, scale))
+	_stars_label.add_theme_font_size_override(&"font_size", UiStyle.type_px_at(STARS_STEP, scale))
+	_fill_legend()
 
 	# The wrapping texts at a balanced width inside the column.
 	_set_wrap(_pitch, _pitch.text, column)
@@ -921,8 +965,12 @@ func _apply(view: Vector2, c: Dictionary, upright: bool) -> bool:
 		TitleLayout.SIDE:
 			var rtl: bool = is_layout_rtl()
 			var width: float = maxf(column, _column.get_combined_minimum_size().x)
-			var room: float = view.y - float(edge) - bottom
-			var col_top: float = float(edge) + maxf(0.0, (room - needed) * 0.5)
+			# The column is centred in the whole height above the footer, as
+			# the mock's side column is, not below the edge: COLUMN_TOP_MIN keeps
+			# it off the window's top when it is tall.
+			top = float(mini(edge, COLUMN_TOP_MIN))
+			var room: float = view.y - top - bottom
+			var col_top: float = top + maxf(0.0, (room - needed) * 0.5)
 			var col_x: float = view.x - float(edge) - width if rtl else float(edge)
 			var baseline: float = col_top + _height_before(_title, column) + _title_ascent()
 			_band = TitleLayout.stage_band(view, Rect2(col_x, col_top, width, needed), baseline, false, rtl, scale)
@@ -939,6 +987,45 @@ func _apply(view: Vector2, c: Dictionary, upright: bool) -> bool:
 	_frame.add_theme_constant_override(&"margin_top", int(top))
 	_frame.add_theme_constant_override(&"margin_bottom", int(ceilf(bottom)))
 	return fits and top + needed + bottom <= view.y + 0.5
+
+
+## A copy of `base` with `spacing` px between glyphs (cached per base).
+func _spaced(base: Font, spacing: int) -> FontVariation:
+	var key: String = "%d:%d" % [base.get_instance_id(), spacing]
+	if _spaced_fonts.has(key):
+		return _spaced_fonts[key]
+	var spaced: FontVariation = FontVariation.new()
+	spaced.base_font = base
+	# An outer variation does not inherit the inner one's axes: copy the
+	# weight, or the font falls back to the file's default.
+	if base is FontVariation:
+		spaced.variation_opentype = (base as FontVariation).variation_opentype
+	spaced.spacing_glyph = spacing
+	_spaced_fonts[key] = spaced
+	return spaced
+
+
+## Writes the legend's names: the name (Space Grotesk, semibold, stage.ink)
+## and its sign in brackets (JetBrains Mono, stage.muted), at the font scale.
+func _fill_legend() -> void:
+	var scale: float = UiStyle.font_scale()
+	var name_px: int = maxi(UiStyle.MIN_TEXT_PX, roundi(float(LEGEND_NAME_PX) * scale))
+	var sign_px: int = UiStyle.type_px_at(LEGEND_SIGN_STEP, scale)
+	var ink: Color = UiStyle.color(&"stage.ink")
+	var muted: Color = UiStyle.color(&"stage.muted")
+	for label: RichTextLabel in _legend_labels:
+		var op_type: int = int(label.get_meta(&"op_type", 0))
+		label.clear()
+		label.push_font(UiStyle.font(UiStyle.WEIGHT_SEMIBOLD), name_px)
+		label.push_color(ink)
+		label.add_text(Names.operator(op_type))
+		label.pop()
+		label.pop()
+		label.push_font(UiStyle.mono_font(UiStyle.WEIGHT_MEDIUM), sign_px)
+		label.push_color(muted)
+		label.add_text(" [%s]" % Names.sign_of(op_type))
+		label.pop()
+		label.pop()
 
 
 ## Gives a wrapping label the balanced width for `text` in `column`.
@@ -1065,9 +1152,9 @@ func _fit_stars_label(room: float) -> void:
 	_stars_label.custom_minimum_size = Vector2(avail if wrap else 0.0, 0.0)
 
 
-## The menu's width upright: MENU_WIDTH, or `room` when that is narrower.
+## The menu's width upright: MENU_WIDTH_UPRIGHT, or `room` when that is narrower.
 static func portrait_menu_width(room: float) -> float:
-	return TitleLayout.menu_width(room)
+	return TitleLayout.menu_width(room, true)
 
 
 ## The secondary menu buttons that are shown (Quit is desktop-only).
@@ -1356,12 +1443,8 @@ func _apply_settings() -> void:
 	var muted: Color = UiStyle.color(&"stage.muted")
 	_pitch.add_theme_color_override(&"font_color", ink)
 	_subtitle.add_theme_color_override(&"font_color", muted)
-	var base: Font = _subtitle.get_theme_font(&"font")
-	if base != null and not (base is FontVariation and (base as FontVariation).spacing_glyph == SUBTITLE_SPACING):
-		var spaced: FontVariation = FontVariation.new()
-		spaced.base_font = base
-		spaced.spacing_glyph = SUBTITLE_SPACING
-		_subtitle.add_theme_font_override(&"font", spaced)
+	_subtitle.add_theme_font_override(&"font", _spaced(UiStyle.font(UiStyle.WEIGHT_MEDIUM), SUBTITLE_SPACING))
+	_title.add_theme_font_override(&"font", _spaced(UiStyle.font(UiStyle.WEIGHT_BOLD), TITLE_SPACING))
 	# Each operator name sits on an opaque plate of the ground, drawn after
 	# its pill (and so over the pill's aura), so a lit pill never lowers the
 	# name's contrast.
@@ -1369,9 +1452,9 @@ func _apply_settings() -> void:
 	plate.bg_color = UiStyle.color(&"board.bg")
 	plate.set_corner_radius_all(6)
 	plate.set_content_margin_all(0.0)
-	for label: Label in _legend_labels:
-		label.add_theme_color_override(&"font_color", ink)
+	for label: RichTextLabel in _legend_labels:
 		label.add_theme_stylebox_override(&"normal", plate)
+	_fill_legend()
 	_stars_label.add_theme_color_override(&"font_color", ink)
 	_note_panel.add_theme_stylebox_override(&"panel", UiStyle.calm_box(float(UiStyle.SPACE_4), float(UiStyle.SPACE_3)))
 	_fill_key_hint()
