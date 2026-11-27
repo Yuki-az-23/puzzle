@@ -107,3 +107,15 @@ func test_meeting_rows() -> void:
 func test_labels() -> void:
 	assert_eq(LookLevel.graphics_label(F), "Full")
 	assert_eq(LookLevel.graphics_label(L), "Light")
+
+
+## The title's stage (entry menu plan 1.2): living at Full, none at Light
+## (the centred Quiet layout), the one still picture under reduced motion
+## and in high contrast.
+func test_title_stage_row() -> void:
+	assert_eq(LookLevel.title_stage(F), LookLevel.TITLE_LIVING)
+	assert_eq(LookLevel.title_stage(L), LookLevel.TITLE_NONE)
+	assert_eq(LookLevel.title_stage(R), LookLevel.TITLE_STILL)
+	assert_eq(LookLevel.title_stage(C), LookLevel.TITLE_STILL)
+	assert_eq(LookLevel.title_stage(&"ultra"), LookLevel.TITLE_LIVING, "unknown reads as Full")
+	assert_eq(LookLevel.TITLE_STAGES, [LookLevel.TITLE_LIVING, LookLevel.TITLE_NONE, LookLevel.TITLE_STILL] as Array[StringName])

@@ -1,6 +1,7 @@
 extends "res://tests/test_base.gd"
 ## The pure rules of the creator splash's layout (src/menus/creator_splash.gd):
-## balanced wrapping (smallest_width(), balanced_width(), line_count(): a
+## balanced wrapping (src/ui/balanced_text.gd, which the splash calls:
+## smallest_width(), balanced_width(), line_count(): a
 ## wrapped label gets the smallest width that keeps its number of lines, so
 ## no line ends in one orphaned word where the text can be shared out; in
 ## English and Hebrew, at every font scale), the room at the window's edges
@@ -14,6 +15,7 @@ extends "res://tests/test_base.gd"
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const CreatorSplash := preload("res://src/menus/creator_splash.gd")
 const BlanketIllustration := preload("res://src/ui/blanket_illustration.gd")
+const BalancedText := preload("res://src/ui/balanced_text.gd")
 
 const HE_CATALOG: String = "res://locale/he.json"
 const SCALES: Array[float] = [0.8, 1.0, 1.5, 2.0]
@@ -70,7 +72,7 @@ func test_smallest_width_is_the_smallest_with_the_same_lines() -> void:
 	var lines_at: Callable = func(width: float) -> int: return _greedy_lines(words, space, width)
 	for column: float in [120.0, 180.0, 300.0, 372.0, 500.0]:
 		var lines: int = _greedy_lines(words, space, column)
-		var width: float = CreatorSplash.smallest_width(column, lines_at)
+		var width: float = BalancedText.smallest_width(column, lines_at)
 		assert_true(width <= column, "column %.0f: never wider than the column (%.0f)" % [column, width])
 		assert_eq(_greedy_lines(words, space, width), lines, "column %.0f: the same %d line(s) at %.0f px" % [column, lines, width])
 		if width > 1.0:
@@ -83,21 +85,21 @@ func test_smallest_width_shares_an_orphan_out() -> void:
 	var space: float = 5.0
 	assert_eq(_greedy_lines(words, space, 300.0), 2)
 	assert_near(_greedy_last(words, space, 300.0), 28.0, "the orphan at the column width")
-	var width: float = CreatorSplash.smallest_width(300.0, func(at: float) -> int: return _greedy_lines(words, space, at))
+	var width: float = BalancedText.smallest_width(300.0, func(at: float) -> int: return _greedy_lines(words, space, at))
 	assert_true(width < 300.0, "the balanced width is narrower (%.0f)" % width)
 	assert_true(_greedy_last(words, space, width) > 28.0 + 30.0, "the last line now holds more than the orphan (%.0f px)" % _greedy_last(words, space, width))
 
 
 func test_smallest_width_edge_cases() -> void:
 	var one_line: Callable = func(_width: float) -> int: return 1
-	assert_near(CreatorSplash.smallest_width(200.0, one_line), 1.0, "a text that never wraps: the search goes to its floor")
-	assert_near(CreatorSplash.smallest_width(0.4, one_line), 0.4, "a column under 1 px is returned as it is")
+	assert_near(BalancedText.smallest_width(200.0, one_line), 1.0, "a text that never wraps: the search goes to its floor")
+	assert_near(BalancedText.smallest_width(0.4, one_line), 0.4, "a column under 1 px is returned as it is")
 	# A text of one long word: every width gives one line more than fits.
 	var calls: Array[int] = [0]
 	var counting: Callable = func(width: float) -> int:
 		calls[0] += 1
 		return 1 if width >= 150.0 else 2
-	assert_near(CreatorSplash.smallest_width(1000.0, counting), 150.0, "the step is found exactly")
+	assert_near(BalancedText.smallest_width(1000.0, counting), 150.0, "the step is found exactly")
 	assert_true(calls[0] <= 12, "by a binary search (%d calls)" % calls[0])
 
 
@@ -111,13 +113,13 @@ func test_balanced_width_holds_for_every_splash_text() -> void:
 			var font_size: int = UiStyle.type_px_at(step, scale)
 			for column: float in COLUMNS:
 				for text: String in texts:
-					var lines: int = CreatorSplash.line_count(text, font, font_size, column)
-					var width: float = CreatorSplash.balanced_width(text, font, font_size, column)
+					var lines: int = BalancedText.line_count(text, font, font_size, column)
+					var width: float = BalancedText.balanced_width(text, font, font_size, column)
 					var where: String = "\"%s\" %s x%.1f in %.0f px" % [text, step, scale, column]
 					assert_true(width <= column and width >= 1.0, "%s: within the column (%.0f)" % [where, width])
-					assert_eq(CreatorSplash.line_count(text, font, font_size, width), lines, "%s: the same %d line(s) at %.0f px" % [where, lines, width])
+					assert_eq(BalancedText.line_count(text, font, font_size, width), lines, "%s: the same %d line(s) at %.0f px" % [where, lines, width])
 					if width > 1.0:
-						assert_true(CreatorSplash.line_count(text, font, font_size, width - 1.0) > lines, "%s: one px less needs another line" % where)
+						assert_true(BalancedText.line_count(text, font, font_size, width - 1.0) > lines, "%s: one px less needs another line" % where)
 					if lines > 1:
 						wrapped += 1
 	assert_true(wrapped > 100, "many of the cases wrap (%d)" % wrapped)
@@ -131,8 +133,8 @@ func test_balanced_width_leaves_no_orphan_on_a_phone() -> void:
 	for i: int in [0, 2, 3]:
 		var text: String = CreatorSplash.LINES[i]
 		var column: float = 318.0
-		assert_eq(CreatorSplash.line_count(text, font, font_size, column), 2, "\"%s\" wraps to two lines" % text)
-		var width: float = CreatorSplash.balanced_width(text, font, font_size, column)
+		assert_eq(BalancedText.line_count(text, font, font_size, column), 2, "\"%s\" wraps to two lines" % text)
+		var width: float = BalancedText.balanced_width(text, font, font_size, column)
 		var whole: float = font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x
 		assert_true(width < whole * 0.75, "\"%s\": the two lines are near halves (%.0f of %.0f px in one line)" % [text, width, whole])
 		assert_true(whole - width > whole * 0.3, "\"%s\": the last line holds a third of the text or more" % text)
@@ -140,10 +142,10 @@ func test_balanced_width_leaves_no_orphan_on_a_phone() -> void:
 
 func test_balanced_width_guards() -> void:
 	var font: Font = UiStyle.font_for(&"body")
-	assert_near(CreatorSplash.balanced_width("", font, 16, 200.0), 200.0, "no text: the column")
-	assert_near(CreatorSplash.balanced_width("word", null, 16, 200.0), 200.0, "no font: the column")
-	assert_near(CreatorSplash.balanced_width("word", font, 16, 0.0), 0.0, "no room: the column")
-	var one: float = CreatorSplash.balanced_width("Find a quiet spot.", font, 16, 400.0)
+	assert_near(BalancedText.balanced_width("", font, 16, 200.0), 200.0, "no text: the column")
+	assert_near(BalancedText.balanced_width("word", null, 16, 200.0), 200.0, "no font: the column")
+	assert_near(BalancedText.balanced_width("word", font, 16, 0.0), 0.0, "no room: the column")
+	var one: float = BalancedText.balanced_width("Find a quiet spot.", font, 16, 400.0)
 	var natural: float = font.get_string_size("Find a quiet spot.", HORIZONTAL_ALIGNMENT_LEFT, -1.0, 16).x
 	assert_true(absf(one - natural) <= 2.0, "a one-line text gets its own width (%.0f of %.0f)" % [one, natural])
 

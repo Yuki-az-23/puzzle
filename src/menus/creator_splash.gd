@@ -64,9 +64,10 @@ extends Control
 ##
 ##   BALANCED WRAPPING. A wrapped label is never left at the column's width
 ##   when a narrower one keeps the same number of lines: each label gets
-##   balanced_width() (the smallest width with the line count it has at the
-##   column width; smallest_width() is the pure search), so no line ends in
-##   one orphaned word where the text could be shared out evenly. The label
+##   BalancedText.balanced_width() (src/ui/balanced_text.gd: the smallest
+##   width with the line count it has at the column width; smallest_width()
+##   is the pure search), so no line ends in one orphaned word where the
+##   text could be shared out evenly. The label
 ##   is then centred in the column (stacked) or sits at its start (beside
 ##   the drawing; the right in Hebrew). A label that would not shape as
 ##   measured keeps the column width.
@@ -113,6 +114,7 @@ const UiStyle := preload("res://src/ui/ui_style.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const BlanketIllustration := preload("res://src/ui/blanket_illustration.gd")
+const BalancedText := preload("res://src/ui/balanced_text.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 const KeyHints := preload("res://src/ui/key_hints.gd")
 
@@ -397,56 +399,6 @@ static func gaps(tight: bool) -> Dictionary:
 	}
 
 
-## The smallest whole width from 1 to `column` at which `lines_at` (a
-## Callable: width in px -> number of lines) gives the same number of lines
-## as at `column`; `column` itself when it is under 1. `lines_at` must never
-## give more lines for a wider width. Pure: this is the whole rule of
-## BALANCED WRAPPING.
-static func smallest_width(column: float, lines_at: Callable) -> float:
-	var high: int = floori(column)
-	if high < 1:
-		return column
-	var lines: int = int(lines_at.call(float(high)))
-	var low: int = 1
-	while low < high:
-		@warning_ignore("integer_division")
-		var middle: int = (low + high) / 2
-		if int(lines_at.call(float(middle))) <= lines:
-			high = middle
-		else:
-			low = middle + 1
-	return float(high)
-
-
-## A paragraph of `text` shaped as a Label with AUTOWRAP_WORD_SMART shapes it.
-static func _paragraph(text: String, font: Font, font_size: int) -> TextParagraph:
-	var paragraph: TextParagraph = TextParagraph.new()
-	paragraph.break_flags = TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE \
-			| TextServer.BREAK_TRIM_START_EDGE_SPACES | TextServer.BREAK_TRIM_END_EDGE_SPACES
-	paragraph.add_string(text, font, font_size)
-	return paragraph
-
-
-## The number of lines `text` wraps to at `width` px.
-static func line_count(text: String, font: Font, font_size: int, width: float) -> int:
-	var paragraph: TextParagraph = _paragraph(text, font, font_size)
-	paragraph.width = width
-	return paragraph.get_line_count()
-
-
-## The width to give a wrapping label of `text` in a column `column` px
-## wide: the smallest width that keeps the number of lines it has at
-## `column` (see BALANCED WRAPPING), never more than `column`.
-static func balanced_width(text: String, font: Font, font_size: int, column: float) -> float:
-	if font == null or text.is_empty() or column < 1.0:
-		return column
-	var paragraph: TextParagraph = _paragraph(text, font, font_size)
-	var lines_at: Callable = func(width: float) -> int:
-		paragraph.width = width
-		return paragraph.get_line_count()
-	return minf(smallest_width(column, lines_at), column)
-
-
 ## A Theme-styled label that wraps inside the text column.
 static func _label(text: String, variation: StringName) -> Label:
 	var label: Label = Label.new()
@@ -716,9 +668,9 @@ func _size_label(label: Label, column: float) -> float:
 	var box: StyleBox = label.get_theme_stylebox(&"normal")
 	var pad: float = box.get_minimum_size().x if box != null else 0.0
 	var inner: float = maxf(1.0, column - pad)
-	var lines: int = line_count(label.text, font, font_size, inner)
+	var lines: int = BalancedText.line_count(label.text, font, font_size, inner)
 	# One px more than measured: a label lays its text out on whole pixels.
-	var width: float = minf(column, ceilf(balanced_width(label.text, font, font_size, inner)) + 1.0 + pad)
+	var width: float = minf(column, ceilf(BalancedText.balanced_width(label.text, font, font_size, inner)) + 1.0 + pad)
 	_set_label_width(label, width)
 	if width < column and label.get_line_count() > lines:
 		# The label shapes this text another way than measured: no balancing.

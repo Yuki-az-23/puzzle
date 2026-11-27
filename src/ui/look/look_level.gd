@@ -41,6 +41,13 @@ extends RefCounted
 ##                                                          for small or many)
 ##   meeting_thread      yes       no        no        no   (thread, ring colour)
 ##   meeting_tint        yes       yes       no        no   (the other's halo tint)
+##
+## The title screen (entry menu plan 1.2, owner's answer 2):
+##                       FULL      LIGHT     REDUCED   CONTRAST
+##   title_stage         living    none      still     still
+##     living: the stage band with two takes passing each other (TitleStage);
+##     none:   no stage, the centred Quiet layout whose four pills light in
+##             turn; still: the stage band with one still picture.
 
 const I18n := preload("res://src/systems/i18n.gd")
 
@@ -57,6 +64,12 @@ const LEVELS: Array[StringName] = [FULL, LIGHT, REDUCED, CONTRAST]
 
 ## Steps a second of the stepping grain at Full (the page's own rate).
 const GRAIN_STEPS_PER_SEC: float = 14.0
+
+## What the title screen's stage shows (title_stage()).
+const TITLE_LIVING: StringName = &"living"
+const TITLE_NONE: StringName = &"none"
+const TITLE_STILL: StringName = &"still"
+const TITLE_STAGES: Array[StringName] = [TITLE_LIVING, TITLE_NONE, TITLE_STILL]
 
 ## Rings round a lead particle (spec 15.33): the most a level draws.
 const RINGS_FULL: int = 3
@@ -176,3 +189,14 @@ static func meeting_thread(level: StringName) -> bool:
 ## Two particles that meet each take a halo tint of the other's colour.
 static func meeting_tint(level: StringName) -> bool:
 	return level == FULL or level == LIGHT
+
+
+## What the title screen's stage shows (TITLE_STAGES): the living stage at
+## Full, none at Light (the Quiet layout), the still picture under reduced
+## motion and in high contrast. An unknown level reads as Full.
+static func title_stage(level: StringName) -> StringName:
+	if level == LIGHT:
+		return TITLE_NONE
+	if level == REDUCED or level == CONTRAST:
+		return TITLE_STILL
+	return TITLE_LIVING

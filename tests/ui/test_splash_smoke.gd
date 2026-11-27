@@ -71,6 +71,7 @@ const Keycap := preload("res://src/ui/keycap.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const BlanketIllustration := preload("res://src/ui/blanket_illustration.gd")
 const CreatorSplash := preload("res://src/menus/creator_splash.gd")
+const BalancedText := preload("res://src/ui/balanced_text.gd")
 const LayoutMeasurer := preload("res://screens/layout_measurer.gd")
 const GlassPillBox := preload("res://src/ui/glass_pill_box.gd")
 
@@ -723,7 +724,7 @@ func _check_fit(where: String, view: Rect2, scale: float, may_scroll: bool = fal
 		if label != null and label.get_line_count() > 1:
 			var font: Font = label.get_theme_font(&"font")
 			var font_size: int = label.get_theme_font_size(&"font_size")
-			if CreatorSplash.line_count(label.text, font, font_size, label.size.x - 3.0) <= label.get_line_count():
+			if BalancedText.line_count(label.text, font, font_size, label.size.x - 3.0) <= label.get_line_count():
 				unbalanced.append("%s (%d lines in %.0f px)" % [node_name, label.get_line_count(), label.size.x])
 	_check(close.is_empty(), "%s: %d px or more between the note and the window's edges %s" % [where, CreatorSplash.EDGE_MIN, str(close)])
 	_check(unbalanced.is_empty(), "%s: every wrapped label has its balanced width %s" % [where, str(unbalanced)])
