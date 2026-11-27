@@ -3,13 +3,17 @@
 // p: pill units (origin = pill centre, 1 = half the pill's height, y UP),
 // a: half width / half height of the pill, t: seconds. Returns linear light
 // that the caller adds before the tone curve. Needs landing_lib.gdshaderinc.
+// Particles polish (2026-11-27): on the board, at a cell's size, the page's
+// sparks filled one and a half cells around the pill and read as busy. They
+// now keep within about one pill length (`near`) and fewer of them are lit
+// (step(.5, h) where the page has step(.22, h)); the glow round the glass
+// is the page's.
 
 // KIN [+]  merge, gather: drops and streams pulled together into the pill
 vec3 auraKin(vec2 p, float a, float t){
   float d = sdPill(p, a);
   if(d > 2.8 || d < -.12) return vec3(0.);
   float dd = max(d, 0.);
-  float fade = 1.-smoothstep(1.5, 2.7, dd);
   vec3 gold = vec3(1.,.52,.22);
   vec3 hot = vec3(1.,.90,.72);
   float ang = atan(p.y, p.x);
@@ -18,7 +22,8 @@ vec3 auraKin(vec2 p, float a, float t){
   float r2 = vnoise(cs*11. + vec2(0., -t*.09));
   float rays = r1*r1*r1*1.5 + r2*r2*r2*r2*1.2;
   vec3 col = hot*exp(-dd*26.)*1.1 + gold*exp(-dd*4.2)*.5;
-  col += gold*rays*exp(-dd*1.3)*.6*fade;
+  float near = 1.-smoothstep(.7, 1.5, dd);
+  col += gold*rays*exp(-dd*1.3)*.45*near;
   float fr = vnoise(cs*16. + vec2(t*.3, -t*.2));
   float fr2 = vnoise(cs*41. + vec2(-t*.4, t*.25));
   col += mix(gold, hot, .45)*exp(-dd*(7.+20.*fr))*.55 + hot*exp(-dd*(14.+40.*fr2))*.35;
@@ -40,8 +45,8 @@ vec3 auraKin(vec2 p, float a, float t){
     float tail = exp(-x*4.5)*smoothstep(0., .03, x);
     float hx = (x-.035)/fq;
     float drop = exp(-(hx*hx + wAbs*wAbs)*1500.);
-    acc += (tail*line*.8 + drop*1.6)*step(.22, h)*exp(-dd*.95);
+    acc += (tail*line*.8 + drop*1.6)*step(.5, h)*exp(-dd*.95);
   }
-  col += (gold*.7 + hot*.5)*acc*fade;
+  col += (gold*.7 + hot*.5)*acc*near*.8;
   return col;
 }

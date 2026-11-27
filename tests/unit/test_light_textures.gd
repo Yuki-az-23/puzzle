@@ -130,7 +130,9 @@ func test_kin_is_a_burst_of_thin_streaks() -> void:
 	var image: Image = LightTextures.aura(GameTypes.OpType.ADDER).get_image()
 	for r: float in [0.45, 0.6, 0.85]:
 		var ring: PackedFloat32Array = _ring(image, r)
-		assert_true(_crossings(ring) >= 14, "Kin ring %.2f: %d streaks" % [r, _crossings(ring)])
+		# Particles polish: half the page's sparks are lit (step(.5, h)), so a
+		# burst, not a crowd: at least 10 streaks round the ring.
+		assert_true(_crossings(ring) >= 10, "Kin ring %.2f: %d streaks" % [r, _crossings(ring)])
 		assert_true(_cv(ring) >= 0.35, "Kin ring %.2f: variance %.2f" % [r, _cv(ring)])
 	var near_rim: float = image.get_pixel(64 + 17, 64).a
 	assert_true(near_rim > _mean(_ring(image, 0.6)), "Kin: warm core at the pill's rim")
@@ -208,14 +210,23 @@ func test_echo_is_mirror_symmetric() -> void:
 		"the right half is the left mirrored")
 
 
-func test_prism_fans_out_of_one_side() -> void:
+## The game's Prism (particles polish): the fan leaves the pill's leading
+## end (the top of the upright texture: the Aura node turns it to the
+## facing) and the white beam comes in from behind, so neither crosses the
+## neighbouring cells beside the pill; a few short rays, not a sunburst.
+func test_prism_fans_out_of_the_leading_end() -> void:
 	var image: Image = LightTextures.aura(GameTypes.OpType.DIVIDER).get_image()
-	# Below the beam (it comes in on the right, a little above the middle).
-	var fan: float = _box(image, Rect2i(8, 72, 30, 28))
-	var other: float = _box(image, Rect2i(90, 72, 30, 28))
-	assert_true(fan > other * 2.0, "Prism: fan %.3f over the beam side %.3f" % [fan, other])
-	var ring: PackedFloat32Array = _ring(image, 0.6)
-	assert_true(_crossings(ring) >= 8, "Prism: %d rays" % _crossings(ring))
+	var ahead: float = _box(image, Rect2i(49, 2, 30, 22))
+	var behind: float = _box(image, Rect2i(49, 104, 30, 22))
+	var left: float = _box(image, Rect2i(2, 49, 22, 30))
+	var right: float = _box(image, Rect2i(104, 49, 22, 30))
+	assert_true(ahead > behind * 2.0, "Prism: fan %.3f over the beam side %.3f" % [ahead, behind])
+	assert_true(ahead > (left + right) * 2.0, "Prism: fan %.3f over the sides %.3f + %.3f" % [ahead, left, right])
+	# The upper half of a ring round the pill (image y down: sin < 0).
+	var ring: PackedFloat32Array = _ring(image, 0.7)
+	var arc: PackedFloat32Array = ring.slice(360, 720)
+	var rays: int = _crossings(arc)
+	assert_true(rays >= 2 and rays <= 6, "Prism: %d rays" % rays)
 
 
 ## Kin's alpha at `p` in pill space, as `_make()` writes it.

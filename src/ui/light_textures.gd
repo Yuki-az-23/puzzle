@@ -11,7 +11,7 @@ extends RefCounted
 ##   Kin (ADDER): a warm core and a burst of thin radial spark streaks.
 ##   Tide (SUBTRACTOR): dashed streamlines flowing round the pill.
 ##   Echo (MULTIPLIER): rings rippling out and ghost copies left and right.
-##   Prism (DIVIDER): a fan of narrow rays out of one side, a thin white beam
+##   Prism (DIVIDER): a few short rays out of the leading end, a thin white beam
 ##   in on the other.
 ##   Lines finer than a texture pixel are widened to LINE_SIGMA_PX; detail
 ##   finer than that (Tide's fine lines, Echo's dust) is left out. For Kin
@@ -259,13 +259,15 @@ static func _kin(p: Vector2) -> float:
 	if d > 2.8 or d < -0.12:
 		return 0.0
 	var dd: float = maxf(d, 0.0)
-	var fade: float = 1.0 - smoothstep(1.5, 2.7, dd)
+	# As aura_kin (particles polish): the sparks keep within `near`, and
+	# fewer are lit.
+	var near: float = 1.0 - smoothstep(0.7, 1.5, dd)
 	var ang: float = atan2(p.y, p.x)
 	var r1: float = _kin_noise(0, ang)
 	var r2: float = _kin_noise(1, ang)
 	var rays: float = r1 * r1 * r1 * 1.5 + r2 * r2 * r2 * r2 * 1.2
 	var light: float = LUM_HOT * exp(-dd * 26.0) * 1.1 + LUM_GOLD * exp(-dd * 4.2) * 0.5
-	light += LUM_GOLD * rays * exp(-dd * 1.3) * 0.6 * fade
+	light += LUM_GOLD * rays * exp(-dd * 1.3) * 0.45 * near
 	var fr: float = _kin_noise(2, ang)
 	var fr2: float = _kin_noise(3, ang)
 	light += lerpf(LUM_GOLD, LUM_HOT, 0.45) * _soft_exp(dd, 7.0 + 20.0 * fr) * 0.55 \
@@ -280,7 +282,7 @@ static func _kin(p: Vector2) -> float:
 		var ci: float = floorf(cu)
 		var cf: float = _fract(cu) - 0.5
 		var h: float = _hash11(ci + fk * 57.0)
-		if h < 0.22:
+		if h < 0.5:
 			continue
 		var h2: float = _hash11(ci * 1.73 + 9.1 + fk * 13.0)
 		var fq: float = 0.55 + 0.6 * h2
@@ -297,7 +299,7 @@ static func _kin(p: Vector2) -> float:
 		var drop: float = _soft_gauss(hx, 1500.0) * _soft_gauss(w_abs, 1500.0)
 		acc += (tail * line * 0.8 + drop * 1.6) * exp(-dd * 0.95)
 	# KIN_STREAK_BOOST gives the widened streaks back the light they lost.
-	light += (LUM_GOLD * 0.7 + LUM_HOT * 0.5) * acc * fade * KIN_STREAK_BOOST
+	light += (LUM_GOLD * 0.7 + LUM_HOT * 0.5) * acc * near * 0.8 * KIN_STREAK_BOOST
 	return light
 
 
@@ -390,49 +392,54 @@ static func _echo(p: Vector2) -> float:
 	return light
 
 
-## Prism [/] (aura_prism): a fan of narrow rays out of one side of the pill
-## (two sets, 5.2 and 13 to a radian), a soft glow, and one thin white beam
-## coming in on the other side.
+## Prism [/] (aura_prism, the game's frame): a few short rays fanning out
+## of the pill's leading end (the top of the upright pill; two sets, 2.6 and
+## 13 to a radian, the second faint), a soft glow, and one thin white beam
+## coming in from behind. The page lays its fan and beam across a standing
+## pill (its light runs sideways); the board's pill lies along its facing, so
+## the frame is turned (q = (p.y, p.x)) and the reach shortened, so the rays
+## lead the way the outputs go and stay off the cells beside the pill
+## (particles polish, spec 15.33). The shader does the same.
 static func _prism(p: Vector2) -> float:
 	var t: float = FROZEN_T
 	var d: float = _sd_pill(p, PILL_A)
 	if d > 3.0 or d < -0.12:
 		return 0.0
-	p.x = -p.x
+	p = Vector2(p.y, p.x)
 	var dd: float = maxf(d, 0.0)
-	var fade: float = 1.0 - smoothstep(1.7, 2.9, dd)
+	var fade: float = 1.0 - smoothstep(0.8, 1.5, dd)
 	var ang: float = atan2(p.y, p.x)
 	var r: float = maxf(p.length(), PX)
-	var fan: float = 1.0 - smoothstep(0.95, 1.5, absf(ang))
+	var fan: float = 1.0 - smoothstep(0.45, 0.8, absf(ang))
 	var light: float = LUM_WHITE * exp(-dd * 28.0) \
 		+ (LUM_PINK * 0.5 + LUM_CYAN * 0.2 + LUM_WHITE * 0.2) * exp(-dd * 4.5) * 0.3
-	light += lerpf(LUM_CYAN, LUM_PINK, 0.5 + 0.5 * sin(ang * 3.0 + t * 0.2)) * exp(-dd * 7.0) * 0.4 * fan
+	light += lerpf(LUM_CYAN, LUM_PINK, 0.5 + 0.5 * sin(ang * 3.0 + t * 0.2)) * exp(-dd * 7.0) * 0.3 * fan
 	if fan > 0.0:
-		# cf is in sectors (1 / 5.2 radian): a width in pill units is cf / 5.2 x r.
-		var cu: float = ang * 5.2 + 0.25 * sin(t * 0.17) + 100.0
+		# cf is in sectors (1 / 2.6 radian): a width in pill units is cf / 2.6 x r.
+		var cu: float = ang * 2.6 + 0.25 * sin(t * 0.17) + 100.0
 		var ci: float = floorf(cu)
 		var cf: float = _fract(cu) - 0.5
 		var h: float = _hash11(ci + 11.0)
 		var rc: float = lerpf(LUM_CYAN, LUM_PINK, fmod(ci, 2.0))
-		var length: float = 0.7 + 1.5 * h
+		var length: float = 0.45 + 0.6 * h
 		var shim: float = 0.78 + 0.22 * sin(t * (0.35 + 0.5 * h) + h * 40.0)
-		var sector: float = r / 5.2
-		var core: float = _soft_gauss(cf * sector, 70.0 / (sector * sector))
-		var soft: float = _soft_gauss(cf * sector, 7.0 / (sector * sector))
-		light += rc * (core * 0.95 + soft * 0.28) * fan * exp(-dd * 1.7 / length) * shim \
+		var sector: float = r / 2.6
+		var core: float = _soft_gauss(cf * sector, 280.0 / (sector * sector))
+		var soft: float = _soft_gauss(cf * sector, 28.0 / (sector * sector))
+		light += rc * (core * 0.6 + soft * 0.12) * fan * exp(-dd * 1.7 / length) * shim \
 			* smoothstep(0.0, 0.04, dd) * fade
-		light += LUM_WHITE * core * fan * exp(-dd * 5.0) * 0.5
+		light += LUM_WHITE * core * fan * exp(-dd * 5.0) * 0.3
 		var cu2: float = ang * 13.0 - 0.2 * sin(t * 0.13) + 50.0
 		var ci2: float = floorf(cu2)
 		var cf2: float = _fract(cu2) - 0.5
 		var h3: float = _hash11(ci2 + 71.0)
 		var sector2: float = r / 13.0
 		light += lerpf(LUM_CYAN, LUM_PINK, fmod(ci2, 2.0)) \
-			* _soft_gauss(cf2 * sector2, 40.0 / (sector2 * sector2)) * fan * exp(-dd * (2.2 + 2.5 * h3)) * 0.35
+			* _soft_gauss(cf2 * sector2, 40.0 / (sector2 * sector2)) * fan * exp(-dd * (2.2 + 2.5 * h3)) * 0.08 * fade
 	var b: Vector2 = Vector2(-1.0, 0.2).normalized()
 	var along_b: float = p.dot(b)
 	var perp: float = p.dot(Vector2(-b.y, b.x))
-	var in_b: float = smoothstep(0.0, 0.3, along_b) * (1.0 - smoothstep(1.7, 2.8, along_b))
+	var in_b: float = smoothstep(0.0, 0.3, along_b) * (1.0 - smoothstep(0.9, 1.5, along_b))
 	var pulse: float = 0.75 + 0.25 * sin(along_b * 8.0 + t * 1.6)
-	light += LUM_WHITE * (_soft_gauss(perp, 260.0) * 0.9 * pulse + exp(-perp * perp * 26.0) * 0.16) * in_b
+	light += LUM_WHITE * (_soft_gauss(perp, 260.0) * 0.5 * pulse + exp(-perp * perp * 26.0) * 0.08) * in_b
 	return light
