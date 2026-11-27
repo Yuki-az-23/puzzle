@@ -46,6 +46,18 @@ extends BoxContainer
 ##               flag_buttons() is empty while it is folded. Opening fades
 ##               the flags in over UiStyle.MOTION_FAST (not under reduced
 ##               motion or high contrast); folding is immediate.
+##               GLASS (Dark Stage Phase 3, entry menu plan T3a): the toggle
+##               is a black-glass pill (FlagButton.glass, as the HUD's
+##               opener); the open row is one glass pill, "FlagBar" (a
+##               PanelContainer with a GlassPillBox padded by BAR_PAD,
+##               holding the HBoxContainer "Flags"), and its flags are bar
+##               items (FlagButton.bar_item): no box of their own, a faint
+##               glass light on hover, the active one ringed in light.solus
+##               (ring_rect(), RING_WIDTH, RING_RADIUS) with a light.solus
+##               LED bar under the flag (a shape, not colour alone), the
+##               focus ring inside the button for keyboard focus only.
+##               bar_width() is the open bar's width; every flag and its
+##               ring stay inside the bar's round ends.
 ##               UPRIGHT (spec 15.25): the title sets max_row_width to the
 ##               window's width, and the flags grow less with the font scale
 ##               so the six fit in one row (never below 44 px).
@@ -62,6 +74,9 @@ extends BoxContainer
 ## language_chosen(code). Main hears the setting and reopens the screen in
 ## the new language (main.gd, "Language"); the picker itself changes nothing
 ## else. Without the autoload (a --script test) only the signal is emitted.
+##
+## The row form (Settings) and the compact form's popup keep the Synth
+## Console look below until the rest of Phase 3.
 ##
 ## Accessibility: each flag button is a real Button of at least 44 x 44
 ## (ThemePalette.MIN_TOUCH_TARGET), reached with Tab and the arrow keys,
@@ -88,11 +103,16 @@ const UiStyle := preload("res://src/ui/ui_style.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 const LanguageFlags := preload("res://src/ui/language_flags.gd")
+const GlassPillBox := preload("res://src/ui/glass_pill_box.gd")
 
 ## Flag picture size before the font scale (3:2).
 const FLAG_BASE: Vector2 = Vector2(30.0, 20.0)
 ## How long the collapsible form stays open on its first show.
 const FIRST_SHOW_SECONDS: float = 4.0
+## The collapsible form's open bar: the glass pill's padding round the
+## flags, and the gap between two flags.
+const BAR_PAD: float = 6.0
+const BAR_GAP: int = 2
 
 ## The collapsible form has had its first show in this launch.
 static var _first_show_done: bool = false
@@ -106,6 +126,7 @@ class FlagButton:
 	const UiStyleRef := preload("res://src/ui/ui_style.gd")
 	const LanguageFlagsRef := preload("res://src/ui/language_flags.gd")
 	const ThemePaletteRef := preload("res://src/ui/theme_palette.gd")
+	const GlassPillBox := preload("res://src/ui/glass_pill_box.gd")
 
 	## The glass pill's inset from the button's top and bottom, the flag
 	## rim's reach past the flag, and the room kept between the rim and the
@@ -113,6 +134,12 @@ class FlagButton:
 	const GLASS_INSET: float = 4.0
 	const GLASS_RIM: float = 2.0
 	const GLASS_ROOM: float = 2.0
+	## A bar item's active ring (GLASS in the picker's header): its width,
+	## its corners' radius (both at its centre line) and its inset from the
+	## button's edge to the ring's outer side.
+	const RING_WIDTH: float = 2.0
+	const RING_RADIUS: float = 12.0
+	const RING_INSET: float = 1.0
 
 	var code: StringName = &"en"
 	## The active language: thicker rim and the LED bar.
@@ -129,6 +156,12 @@ class FlagButton:
 		set(value):
 			glass = value
 			queue_redraw()
+	## A flag on the collapsible form's glass bar (GLASS in the picker's
+	## header): no box of its own, the light.solus ring and LED when active.
+	var bar_item: bool = false:
+		set(value):
+			bar_item = value
+			queue_redraw()
 
 	func _init() -> void:
 		flat = true
@@ -142,11 +175,35 @@ class FlagButton:
 			sig.connect(queue_redraw)
 
 	func flag_rect() -> Rect2:
+		if bar_item and not chevron:
+			return bar_flag_rect(size, flag_size)
 		var extra: float = flag_size.y * 0.7 if chevron else 0.0
 		var origin: Vector2 = (size - Vector2(flag_size.x + extra, flag_size.y)) * 0.5
 		if not glass:
 			origin.y -= flag_size.y * 0.12  # room for the LED bar underneath
 		return Rect2(origin.round(), flag_size.round())
+
+	## A bar item's flag in a button of `button_size`: centred, raised a
+	## little to leave room for the LED bar under it.
+	static func bar_flag_rect(button_size: Vector2, flag: Vector2) -> Rect2:
+		var origin: Vector2 = (button_size - flag) * 0.5
+		origin.y -= flag.y * 0.12
+		return Rect2(origin.round(), flag.round())
+
+	## The LED bar under a flag drawn at `flag`.
+	static func led_rect(flag: Rect2) -> Rect2:
+		return Rect2(flag.position.x + flag.size.x * 0.2, flag.end.y + 4.0, flag.size.x * 0.6, maxf(3.0, flag.size.y * 0.16))
+
+	## A bar item's active ring along its centre line in a button of
+	## `button_size` (corners of RING_RADIUS).
+	static func ring_rect(button_size: Vector2) -> Rect2:
+		var inset: float = RING_INSET + RING_WIDTH * 0.5
+		return Rect2(Vector2(inset, inset), button_size - Vector2(inset, inset) * 2.0)
+
+	## The active ring's colour: light.solus in the given contrast mode and
+	## the current colour-blind mode.
+	static func ring_color(hc: bool) -> Color:
+		return UiStyleRef.color_for(&"light.solus", hc, UiStyleRef.color_blind_mode())
 
 	## The glass pill's rect in the button (GLASS_INSET from the top and
 	## bottom, 2 px from the sides).
@@ -164,13 +221,20 @@ class FlagButton:
 
 	func _draw() -> void:
 		var ci: RID = get_canvas_item()
+		if bar_item:
+			_draw_bar_item(ci)
+			return
 		if glass:
+			# The state box, then the focus box over it (the focus box paints
+			# no fill or edge of its own, UiStyle.pill_box()).
 			var state: StringName = &"normal"
-			if has_focus(true):
-				state = &"focus"
+			if disabled:
+				state = &"disabled"
 			elif button_pressed or is_hovered():
 				state = &"hover"
 			UiStyleRef.pill_box(state).draw(ci, pill_rect())
+			if has_focus(true):
+				UiStyleRef.pill_box(&"focus").draw(ci, pill_rect())
 		elif is_hovered() and not has_focus():
 			UiStyleRef.box(UiStyleRef.color(&"surface.hover"), Color(0, 0, 0, 0), 0, UiStyleRef.CUT_S, 0.0, 0.0).draw(
 				ci, Rect2(Vector2(2.0, 2.0), size - Vector2(4.0, 4.0)))
@@ -190,6 +254,31 @@ class FlagButton:
 				UiStyleRef.color(&"text.secondary"))
 		if has_focus() and not glass:
 			UiStyleRef.focus_box(UiStyleRef.CUT_S).draw(ci, Rect2(Vector2(2.0, 2.0), size - Vector2(4.0, 4.0)))
+
+	## A flag on the glass bar: a faint glass light on hover, the flag and
+	## its thin rim, the active ring and LED, the focus ring inside the
+	## button (keyboard focus only).
+	func _draw_bar_item(ci: RID) -> void:
+		var hc: bool = UiStyleRef.high_contrast()
+		var ring: Rect2 = ring_rect(size)
+		if is_hovered() and not disabled:
+			var light: PackedVector2Array = GlassPillBox.rounded_points(ring, RING_RADIUS)
+			draw_colored_polygon(light, Color(UiStyleRef.color(&"surface.hover"), 1.0 if hc else 0.8))
+		var rect: Rect2 = flag_rect()
+		LanguageFlagsRef.draw_flag(self, code, rect)
+		var rim_width: float = 2.0 if hc else 1.0
+		draw_rect(rect.grow(rim_width * 0.5), UiStyleRef.color(&"line.control"), false, rim_width)
+		if active:
+			var outline: PackedVector2Array = GlassPillBox.rounded_points(ring, RING_RADIUS)
+			outline.append(outline[0])
+			draw_polyline(outline, ring_color(hc), RING_WIDTH, true)
+			draw_rect(led_rect(rect), ring_color(hc), true)
+		if has_focus(true):
+			var focus: GlassPillBox = UiStyleRef.pill_box(&"focus")
+			var inset: float = focus.ring_gap + focus.ring_width
+			focus.max_radius = maxf(2.0, RING_RADIUS + RING_WIDTH * 0.5 + RING_INSET - inset)
+			focus.halo = Color(0, 0, 0, 0)
+			focus.draw(ci, Rect2(Vector2(inset, inset), size - Vector2(inset, inset) * 2.0))
 
 
 ## One button that opens the popup (HUD) instead of the row of seven.
@@ -223,6 +312,9 @@ var max_row_width: float = 0.0:
 var _buttons: Array[FlagButton] = []
 var _opener: FlagButton = null
 var _toggle: FlagButton = null
+## The collapsible form's glass bar and the row of flags on it.
+var _bar: PanelContainer = null
+var _bar_row: HBoxContainer = null
 ## The collapsible form shows its seven flags.
 var _open: bool = false
 ## Seconds left of the first show; below 0: no countdown.
@@ -478,6 +570,8 @@ func _rebuild() -> void:
 	_wrapped = false
 	_opener = null
 	_toggle = null
+	_bar = null
+	_bar_row = null
 	if compact:
 		_opener = _make_button(I18n.language(), true)
 		_opener.name = "LanguageButton"
@@ -490,13 +584,23 @@ func _rebuild() -> void:
 	elif collapsible:
 		_toggle = _make_button(I18n.language(), true)
 		_toggle.name = "LanguageToggle"
+		_toggle.glass = true
 		_toggle.chevron_dir = Vector2.UP
 		_toggle.accessibility_name = I18n.t("Language")
 		_toggle.accessibility_description = "%s. %s" % [I18n.native_name(I18n.language()), I18n.t("Opens the list of languages.")]
 		_toggle.tooltip_text = I18n.t("Language: %s") % I18n.native_name(I18n.language())
 		_toggle.pressed.connect(open_row)
 		add_child(_toggle)
-		_fill(self, true)
+		_bar = PanelContainer.new()
+		_bar.name = "FlagBar"
+		_bar.mouse_filter = Control.MOUSE_FILTER_PASS
+		_style_bar()
+		add_child(_bar)
+		_bar_row = HBoxContainer.new()
+		_bar_row.name = "Flags"
+		_bar_row.add_theme_constant_override(&"separation", BAR_GAP)
+		_bar.add_child(_bar_row)
+		_fill(_bar_row, true)
 		_apply_open()
 	else:
 		_fill(self, true)
@@ -510,8 +614,28 @@ func _apply_open() -> void:
 		return
 	if _toggle != null:
 		_toggle.visible = not _open
+	if _bar != null:
+		_bar.visible = _open
 	for button: FlagButton in _buttons:
 		button.visible = _open
+
+
+## The open bar's glass pill (follows high contrast and the colour-blind
+## modes; set again on a setting change).
+func _style_bar() -> void:
+	if _bar == null:
+		return
+	var pill: GlassPillBox = UiStyle.pill_box(&"normal")
+	pill.content_margin_left = BAR_PAD
+	pill.content_margin_right = BAR_PAD
+	pill.content_margin_top = BAR_PAD
+	pill.content_margin_bottom = BAR_PAD
+	_bar.add_theme_stylebox_override(&"panel", pill)
+
+
+## The open bar's width for `count` flags `item_width` wide, `gap` apart.
+static func bar_width(item_width: float, count: int, gap: float) -> float:
+	return float(count) * item_width + gap * float(count - 1) + 2.0 * BAR_PAD
 
 
 func _fade_in() -> void:
@@ -551,6 +675,7 @@ func _fill(row: Container, own_row: bool) -> void:
 	for code: StringName in I18n.LANGUAGES:
 		var button: FlagButton = _make_button(code, false)
 		button.name = "Flag_%s" % code
+		button.bar_item = collapsible and own_row
 		button.active = code == I18n.language()
 		button.accessibility_name = I18n.t("Language: %s") % I18n.native_name(code)
 		button.accessibility_description = I18n.t("Active language.") if button.active else I18n.t("Switches the game to this language.")
@@ -648,6 +773,7 @@ func _size_buttons() -> void:
 	if max_row_width > 0.0:
 		var count: int = I18n.LANGUAGES.size()
 		var gap: float = float(get_theme_constant(&"separation"))
+		var room: float = max_row_width
 		if not compact and not collapsible:
 			# The Settings row: lines of equal length when one row of 44 px
 			# flags is wider than the room.
@@ -658,8 +784,15 @@ func _size_buttons() -> void:
 			_arrange_lines(per_line)
 			if per_line > 0:
 				count = per_line
-		var each: float = (max_row_width - gap * float(count - 1)) / float(count)
-		scale = clampf(minf(scale, floorf((each - 14.0) / FLAG_BASE.x * 100.0) / 100.0), 1.0, 1.5)
+		# The collapsible form's bar: its padding is not room for flags, and
+		# a flag's width is rounded, so half a pixel more is kept per flag.
+		var slack: float = 14.0
+		if collapsible:
+			gap = float(BAR_GAP)
+			room -= 2.0 * BAR_PAD
+			slack = 14.5
+		var each: float = (room - gap * float(count - 1)) / float(count)
+		scale = clampf(minf(scale, floorf((each - slack) / FLAG_BASE.x * 100.0) / 100.0), 1.0, 1.5)
 	elif not compact and not collapsible:
 		_arrange_lines(0)
 	var flag: Vector2 = (FLAG_BASE * scale).round()
@@ -681,6 +814,7 @@ func _on_popup_hidden() -> void:
 
 
 func _on_setting_changed(_key: StringName, _value: Variant) -> void:
+	_style_bar()
 	_size_buttons()
 	for button: FlagButton in _buttons:
 		button.queue_redraw()

@@ -45,7 +45,8 @@ extends RefCounted
 ##                  and board use variations too (BUTTON_RAIL, BUTTON_PULSE /
 ##                  BUTTON_PULSE_COMPACT, PANEL_RAIL / PANEL_RAIL_COMPACT,
 ##                  LABEL_STATUS(_ERROR), LABEL_READOUT_*, LABEL_STEP)
-##                  instead of per-control overrides. The rail has no
+##                  instead of per-control overrides; the title's menu
+##                  buttons are BUTTON_GLASS (glass pills, label step). The rail has no
 ##                  section titles (style spec 4.3 item 5); the "section"
 ##                  type step is the size of the small mono headings that
 ##                  widgets draw themselves (the wave readout's "NEXT WAVE").
@@ -330,6 +331,11 @@ const CONTRAST_PAIRS: Array = [
 	[&"collector.fill", &"cell.glass", 3.0], [&"light.solus", &"cell.glass", 3.0],
 	# The refused-move edge (look port T5) on the board and on a glass cell.
 	[&"board.refused", &"board.bg", 3.0], [&"board.refused", &"cell.glass", 3.0],
+	# The title (entry menu plan T3a): its text, the symbol's lights and the
+	# filled Play pill straight on its ground, which is bg.base in high
+	# contrast (the pairs against board.bg are above).
+	[&"stage.ink", &"bg.base", 4.5], [&"stage.muted", &"bg.base", 4.5],
+	[&"light.solus", &"bg.base", 3.0], [&"stage.fill", &"bg.base", 3.0],
 ]
 
 ## Pairs that must meet their minimum in high contrast only: the edges and
@@ -509,6 +515,10 @@ const BUTTON_RAIL: StringName = &"ButtonRail"
 ## The Pulse key of the compact HUD: BUTTON_PULSE with 4 px vertical padding,
 ## so its row is SIZE_TARGET (44 px) tall.
 const BUTTON_PULSE_COMPACT: StringName = &"ButtonPulseCompact"
+## The title's menu buttons (Dark Stage Phase 3, entry menu plan T3a): a
+## black-glass pill at the label type step with the plain button's padding
+## (12 x 8 px), so it keeps the size of the button it replaces.
+const BUTTON_GLASS: StringName = &"ButtonGlass"
 const PANEL_CHAMFER: StringName = &"PanelChamfer"
 const PANEL_RAIL: StringName = &"PanelRail"
 ## The rail with COMPACT_RAIL_PAD / COMPACT_RAIL_PAD_Y padding (compact layout).
@@ -544,7 +554,7 @@ const LABEL_STEP: StringName = &"LabelStep"
 const BUTTON_VARIATIONS: Dictionary = {
 	&"ButtonPrimary": &"primary", &"ButtonPulse": &"pulse", &"ButtonDanger": &"danger",
 	&"ButtonQuiet": &"quiet", &"ButtonCard": &"card", &"ButtonCardDim": &"card_dim",
-	&"ButtonTab": &"tab", &"ButtonRail": &"button",
+	&"ButtonTab": &"tab", &"ButtonRail": &"button", &"ButtonGlass": &"button",
 }
 ## variation -> panel kind of panel_box().
 const PANEL_VARIATIONS: Dictionary = {
@@ -1101,9 +1111,9 @@ const PILL_DISABLED_DASH: float = 4.0
 ## (its outline and its cut corners): a pill button reports at least this
 ## (GlassPillBox.min_size), so no row of the HUD changes size.
 const PILL_MIN_SHAPE: float = 2.0 * BORDER_CONTROL + CUT_M
-## The HUD's button variations drawn as glass pills (the others stay
-## chamfered until Phase 3).
-const PILL_BUTTON_VARIATIONS: Array[StringName] = [&"ButtonRail", &"ButtonPulse", &"ButtonPulseCompact"]
+## The button variations drawn as glass pills: the HUD's, and the title's
+## menu buttons (the others stay chamfered until the rest of Phase 3).
+const PILL_BUTTON_VARIATIONS: Array[StringName] = [&"ButtonRail", &"ButtonPulse", &"ButtonPulseCompact", &"ButtonGlass"]
 
 
 ## A button's pill box: pill_box(state, kind) with `pad_h` / `pad_v` content
@@ -1411,6 +1421,9 @@ static func _build_buttons(t: Theme) -> void:
 		[BUTTON_RAIL, &"glass", 12.0, 6.0],
 		[BUTTON_PULSE, &"filled", 16.0, 8.0],
 		[BUTTON_PULSE_COMPACT, &"filled", 16.0, 4.0],
+		# The title's menu: the plain button's padding, label step (set by
+		# _apply_button() above).
+		[BUTTON_GLASS, &"glass", 12.0, 8.0],
 	]
 	for spec: Array in pill_specs:
 		for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled", &"focus"]:

@@ -134,6 +134,23 @@ func test_stage_graphics_meet_three_to_one_on_the_board() -> void:
 				assert_true(ratio >= 3.0, "%s %.2f:1 (hc=%s, %s)" % [token, ratio, hc, mode])
 
 
+## The title (entry menu plan T3a) puts the stage's text, lights and the
+## filled pill straight on its ground, which in high contrast is bg.base:
+## those pairs are listed (test_contrast_pairs_pass_in_every_mode checks
+## them in both contrast modes and every colour-blind mode).
+func test_stage_tokens_on_the_menu_ground_are_listed() -> void:
+	var wanted: Array = [
+		[&"stage.ink", &"bg.base", 4.5], [&"stage.muted", &"bg.base", 4.5],
+		[&"light.solus", &"bg.base", 3.0], [&"stage.fill", &"bg.base", 3.0],
+	]
+	for pair: Array in wanted:
+		var found: bool = false
+		for listed: Array in UiStyle.CONTRAST_PAIRS:
+			if listed[0] == pair[0] and listed[1] == pair[1] and float(listed[2]) >= float(pair[2]):
+				found = true
+		assert_true(found, "%s on %s at %.1f:1 is a contrast pair" % pair)
+
+
 func test_stage_chaos_is_not_red() -> void:
 	var hue: float = UiStyle.TOKENS_NORMAL[&"stage.chaos"].h * 360.0
 	assert_true(hue > 200.0 and hue < 330.0, "violet, not red (%.0f)" % hue)

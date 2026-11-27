@@ -9,7 +9,9 @@ extends "res://tests/test_base.gd"
 ## under reduced motion; a focus box that paints nothing hiding the state
 ## under it; disabled by shape (a dashed edge) and alpha; pressed by a
 ## heavier edge), the filled Pulse pill and its ink, and the Theme: the HUD's button
-## variations are pills, its rail panels the calm backing.
+## variations are pills, its rail panels the calm backing. The title's menu
+## buttons (BUTTON_GLASS, entry menu plan T3a) are the same black glass at
+## the label type step.
 
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const GlassPillBox := preload("res://src/ui/glass_pill_box.gd")
@@ -19,8 +21,9 @@ const OperatorTray := preload("res://src/ui/operator_tray.gd")
 
 const STATES: Array[StringName] = [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled", &"focus"]
 ## [pad_h, pad_v] of the HUD's pill buttons: rail, tight row, Pulse,
-## compact Pulse, the rewind buttons (narrow, wide), the tray.
-const PADS: Array = [[12.0, 6.0], [6.0, 6.0], [16.0, 8.0], [16.0, 4.0], [5.0, 3.0], [8.0, 3.0], [3.0, 3.0]]
+## compact Pulse, the rewind buttons (narrow, wide), the tray, the title's
+## menu buttons (BUTTON_GLASS).
+const PADS: Array = [[12.0, 6.0], [6.0, 6.0], [16.0, 8.0], [16.0, 4.0], [5.0, 3.0], [8.0, 3.0], [3.0, 3.0], [12.0, 8.0]]
 
 
 func _inside(point: Vector2, polygon: PackedVector2Array) -> bool:
@@ -247,3 +250,30 @@ func test_tray_pills_take_the_page_colours() -> void:
 	var sign: Color = PillColors.sign_color(OperatorTray.ARMED_LIGHT)
 	assert_true(sign.get_luminance() > 0.75, "armed: the sign is light (%s)" % sign)
 	assert_true(PillColors.sign_color(0.0).get_luminance() > 0.7, "idle: the sign is light")
+
+
+## The title's menu buttons (entry menu plan T3a): a black-glass pill at
+## the label type step, the size of the plain console button it replaces,
+## a capsule at 44 px, and every pill rule above (the loops over
+## PILL_BUTTON_VARIATIONS cover its focus box and its states).
+func test_menu_glass_button() -> void:
+	assert_true(UiStyle.PILL_BUTTON_VARIATIONS.has(UiStyle.BUTTON_GLASS), "a pill variation")
+	assert_true(UiStyle.BUTTON_VARIATIONS.has(UiStyle.BUTTON_GLASS), "and a Button variation")
+	var theme: Theme = UiStyle.build_theme()
+	assert_eq(theme.get_type_variation_base(UiStyle.BUTTON_GLASS), &"Button")
+	for state: StringName in STATES:
+		assert_true(theme.get_stylebox(state, UiStyle.BUTTON_GLASS) is GlassPillBox, "%s is a pill" % state)
+	var rest: GlassPillBox = theme.get_stylebox(&"normal", UiStyle.BUTTON_GLASS) as GlassPillBox
+	assert_eq(rest.fill, UiStyle.color(&"glass.black"), "black glass, not the filled pill")
+	assert_true(rest.ring.a == 0.0 and rest.halo.a == 0.0, "no ring at rest")
+	var plain: StyleBox = UiStyle.button_box(&"button", &"normal")
+	assert_eq(rest.get_minimum_size(), plain.get_minimum_size(), "the size of the plain button it replaces")
+	for side: Side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
+		assert_eq(rest.get_margin(side), plain.get_margin(side), "same padding")
+	assert_near(rest.corner_radius(Rect2(0, 0, 320, UiStyle.SIZE_TARGET)), UiStyle.SIZE_TARGET * 0.5, "a capsule at 44 px")
+	assert_eq(theme.get_font_size(&"font_size", UiStyle.BUTTON_GLASS), UiStyle.type_px(&"label"), "the label type step")
+	assert_true(theme.get_font_size(&"font_size", UiStyle.BUTTON_GLASS) >= UiStyle.MIN_TEXT_PX, "never under 12 px")
+	assert_eq(theme.get_color(&"font_color", UiStyle.BUTTON_GLASS), UiStyle.color(&"text.primary"))
+	assert_eq(theme.get_color(&"font_disabled_color", UiStyle.BUTTON_GLASS), UiStyle.color(&"text.disabled"))
+	var pulse: GlassPillBox = theme.get_stylebox(&"normal", UiStyle.BUTTON_PULSE) as GlassPillBox
+	assert_false(rest.fill.is_equal_approx(pulse.fill), "only Pulse is filled")
