@@ -83,7 +83,9 @@ extends RefCounted
 ## the next; cycle() already gives the next cycle during the gap, and
 ## cycle_time() counts up to 0 from minus the gap. While `hold` is true no
 ## new cycle starts: at the end of the one that plays the clock waits on its
-## last moment; when hold is released, the gap begins. step(a); step(b)
+## last moment; when hold is released, the gap begins. Held in the dark (the
+## lead or a gap) the clock waits where it is, and the rest of the dark
+## follows the release. step(a); step(b)
 ## equals step(a + b) while hold does not change.
 ##
 ## THE MERGED LOG (merged(), merged_meetings(); entry menu plan T4b). The
@@ -334,6 +336,10 @@ func _init(p_seed: int = SEED, p_visit: int = 0) -> void:
 ## Advances the stage by `delta` seconds (the only clock).
 func step(delta: float) -> void:
 	if delta <= 0.0:
+		return
+	# Held in the dark (the lead or a gap): the clock waits where it is, so
+	# no cycle starts under a card.
+	if hold and _time < 0.0:
 		return
 	_time += delta
 	while _time >= _cycle.duration:

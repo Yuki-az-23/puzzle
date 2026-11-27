@@ -299,6 +299,35 @@ func test_hold_lets_the_cycle_finish_and_starts_none() -> void:
 	assert_near(stage.cycle_time(), -TitleStage.GAP_SECONDS + 0.25, "after the whole gap", 0.0001)
 
 
+func test_hold_in_the_lead_starts_no_cycle() -> void:
+	var stage: TitleStage = TitleStage.new()
+	stage.hold = true
+	stage.step(TitleStage.LEAD_SECONDS + 5.0)
+	assert_false(stage.running(), "held from the start: the first cycle does not start")
+	assert_near(stage.cycle_time(), -TitleStage.LEAD_SECONDS, "the dark waits where it was")
+	stage.hold = false
+	stage.step(TitleStage.LEAD_SECONDS + 0.01)
+	assert_true(stage.running(), "released: the rest of the lead, then the cycle")
+	assert_eq(stage.cycle_index(), 0)
+
+
+func test_hold_in_the_gap_starts_no_cycle() -> void:
+	var stage: TitleStage = TitleStage.new()
+	stage.step(TitleStage.LEAD_SECONDS + stage.cycle().duration + 0.1)
+	assert_eq(stage.cycle_index(), 1)
+	assert_false(stage.running(), "in the gap")
+	var at: float = stage.cycle_time()
+	stage.hold = true
+	for i: int in 300:
+		stage.step(0.05)
+	assert_false(stage.running(), "held in the gap: the next cycle does not start")
+	assert_near(stage.cycle_time(), at, "the gap waits where it was", 0.0001)
+	assert_eq(stage.cycle_index(), 1)
+	stage.hold = false
+	stage.step(-at + 0.01)
+	assert_true(stage.running(), "released: the rest of the gap, then the cycle")
+
+
 func test_times_against_the_light_rules() -> void:
 	assert_true(TitleStage.GAP_SECONDS >= StageLight.FALL_SECONDS + 2.0 * UiStyle.LIGHT_EASE_MIN - 0.0001,
 		"every light has fallen in the gap")

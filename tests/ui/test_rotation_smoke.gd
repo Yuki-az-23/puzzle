@@ -694,10 +694,12 @@ func _test_consent() -> void:
 	screen.call(&"show_consent")
 	await _frames(2)
 	_check(screen.call(&"consent_dialog") != null, "the play data question is shown")
+	var visit: int = int(screen.get(&"stage_visit"))
 	for form: String in ["portrait", "landscape"]:
 		var went: String = await _flip()
 		var now: Control = _screen()
 		_check(went == form and _screen_id() == &"title" and now != screen, "-> %s: the title was reopened" % form)
+		_check(int(now.get(&"stage_visit")) == visit, "-> %s: a flip is not a new visit (stage visit %d, was %d)" % [form, int(now.get(&"stage_visit")), visit])
 		var dialog: Object = now.call(&"consent_dialog")
 		_check(dialog != null, "-> %s: the question is shown again" % form)
 		var buttons: Array = dialog.get(&"buttons") if dialog != null else []

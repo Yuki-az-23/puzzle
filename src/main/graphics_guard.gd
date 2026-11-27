@@ -31,8 +31,8 @@ extends Node
 ## screen readers (GameEvents.announce) and emits switched_to_light(TEXT);
 ## the board writes it on its status line. The title has no status line: the
 ## announcement is all it says, and its stage goes dark through the setting
-## change (TitleScreen fits again; the stage view fades, never cuts), so the
-## title shows QUIET, now and on every later visit. It never switches back, and it
+## change (the title keeps its arrangement and the stage view fades to its
+## dark kind, never cuts); the next visit opens QUIET. It never switches back, and it
 ## is disarmed for the rest of the launch once it switched or once the
 ## player has chosen Full (SettingsManager.graphics_chosen_full_this_launch).
 

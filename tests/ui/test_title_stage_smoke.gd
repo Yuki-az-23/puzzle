@@ -19,22 +19,32 @@ extends SceneTree
 ##     under the pills, inside the band, apart from each other; also at
 ##     960x540 and upright at 390x664 (TOP);
 ##   - each meeting pair of the cycle is handed to the particle layer at
-##     most once, and at least one is shown;
+##     most once (by the pairs' ids), only pairs of the cycle, and at least
+##     one is shown;
+##   - the labels are drawn by the stage's last child (over every aura);
 ##   - a second cycle follows after the gap;
 ##   - no GameEvents signal is emitted and nothing reaches a recording
 ##     telemetry platform while the stage plays (web behaviour forced);
 ##   - with a play data card open the stage holds: the cycle that plays
-##     ends and no new one starts; after the answer it plays again;
-##   - Light graphics: the QUIET arrangement, the stage hidden;
+##     ends and no new one starts; a card opened in the lead of dark starts
+##     none at all; the held stage stops processing; after the answer it
+##     plays again;
+##   - Light graphics (a new visit): the QUIET arrangement, the stage hidden
+##     and without a model;
 ##   - GraphicsGuard on the title: slow frames switch to Light once, the
-##     switch is announced, the title shows QUIET and keeps the focus;
+##     switch is announced, the arrangement and the focus stay, the band
+##     eases dark (no light cut, no new rise), then stops processing; the
+##     next visit shows QUIET;
+##   - a resize (font scale 2.0) to an arrangement with no stage while beads
+##     are out: the layer is cleared and nothing of it processes; back again,
+##     the stage starts from its lead of dark;
 ##   - a live change to reduced motion: the particle layer fades (never a
-##     jump), the pills' lights fall on their own, the still picture fades
+##     jump), the pills' lights fall on their own and none rises again, the still picture fades
 ##     in, then nothing moves and the view stops processing; the column and
 ##     the focus do not move; the still picture has at most MAX_BEADS beads
 ##     on the baseline; high contrast shows the still picture too;
 ##   - Hebrew: the band moves to the other side of the column, everything
-##     inside it is placed as in English;
+##     inside it is placed as in English; the reopened title keeps its visit;
 ##   - a source scan: the view names no SaveManager, PlayTelemetry,
 ##     ActionLog, Haptics, AudioManager or GameEvents.
 ## Any engine or script error logged on the way fails the run.
@@ -216,6 +226,7 @@ func _run() -> void:
 	await _test_hold()
 	await _test_light()
 	await _test_guard()
+	await _test_hidden_mid_cycle()
 	await _test_live_change()
 	await _test_high_contrast()
 	await _test_labels_at(Vector2i(960, 540), "960x540")
@@ -264,6 +275,12 @@ func _test_living() -> void:
 	_check(view.is_processing(), "the living stage processes itself")
 	_check(view.layout_direction == Control.LAYOUT_DIRECTION_LTR, "the stage is pinned left to right")
 	_check(view.find_children("*", "Label", true, false).is_empty(), "no Label node in the stage: the labels are drawn")
+	var labels_node: Node = view.get_node_or_null("Labels")
+	_check(labels_node != null and labels_node.get_index() == view.get_child_count() - 1
+		and view.get_node("Labels").get_index() > view.get_node("Particles").get_index()
+		and labels_node.get_index() > view.get_node("Pill_3").get_index(),
+		"the labels are drawn by the stage's last child, over the pills' auras and the beads")
+	_check(is_equal_approx(TitleStageView.PLATE_ALPHA, 1.0), "the label plates are opaque")
 	_take_over(view)
 	_check_static_layout(view, "1280x720")
 
@@ -302,11 +319,20 @@ func _test_living() -> void:
 	var column_node: Control = screen.find_child("Column", true, false) as Control
 	var column_rect: Rect2 = column_node.get_global_rect() if column_node != null else Rect2()
 	var into_column: int = 0
+	var handed: Dictionary[String, int] = {}
+	var alive_before: Dictionary[String, bool] = {}
 	var frames: int = int(ceil((made.duration + 0.5) / FRAME)) + 4
 	for i: int in frames:
 		view.step(FRAME)
 		if view.played_index() != 0:
 			continue
+		var alive_now: Dictionary[String, bool] = {}
+		for meeting: Dictionary in view.spawner().meetings():
+			var key: String = "%d-%d" % [int(meeting["a"]), int(meeting["b"])]
+			alive_now[key] = true
+			if not alive_before.has(key):
+				handed[key] = handed.get(key, 0) + 1
+		alive_before = alive_now
 		var count: int = view.spawner().count()
 		most = maxi(most, count)
 		for particle: Particle in view.spawner().all_particles():
@@ -340,8 +366,18 @@ func _test_living() -> void:
 	_check(lit_columns == acting_columns, "the pills that lit are those whose operator acted (%s, acted %s)" % [str(lit_columns), str(acting_columns)])
 	_check(faced_signs == 0, "the signs over beads in the glass have no facing (%d faced)" % faced_signs)
 	var pairs: int = TitleStage.merged_meetings(made).size()
-	_check(view.meetings_added() >= 1 and view.meetings_added() <= pairs,
-		"the meetings of the cycle are shown, each pair at most once (%d of %d)" % [view.meetings_added(), pairs])
+	var known: Dictionary[String, bool] = {}
+	for meeting: Dictionary in TitleStage.merged_meetings(made):
+		known["%d-%d" % [int(meeting["a"]), int(meeting["b"])]] = true
+	var twice: Array[String] = []
+	var strange: Array[String] = []
+	for key: String in handed:
+		if handed[key] > 1:
+			twice.append(key)
+		if not known.has(key):
+			strange.append(key)
+	_check(handed.size() >= 1 and handed.size() == view.meetings_added() and twice.is_empty() and strange.is_empty(),
+		"the meetings of the cycle are shown, each pair at most once (%d pairs of %d; twice %s, not of the cycle %s)" % [handed.size(), pairs, str(twice), str(strange)])
 
 	var gap_frames: int = int(ceil((TitleStage.GAP_SECONDS + 1.0) / FRAME))
 	for i: int in gap_frames:
@@ -438,25 +474,52 @@ func _test_hold() -> void:
 	for i: int in int(ceil((TitleStage.GAP_SECONDS + 0.5) / FRAME)):
 		view.step(FRAME)
 	_check(view.played_index() == 1, "and the next cycle plays (%d)" % view.played_index())
+
+	# A card opened in the lead of dark (the web's first title) starts none.
+	view.start(0, LookLevel.TITLE_LIVING)
+	view.step(FRAME)
+	dialog = screen.call(&"show_consent") as Control
+	await _frames(2)
+	_take_over(view)
+	for i: int in int(ceil((TitleStage.LEAD_SECONDS + TitleStage.GAP_SECONDS + 3.0) / FRAME)):
+		view.step(FRAME)
+	_check(view.played_index() == -1 and view.spawner().count() == 0 and not view.model().running(),
+		"a card opened in the lead of dark: no cycle starts under it (%d)" % view.played_index())
+	_check(view.settled(), "the held stage has nothing left to move")
+	view.self_clocked = true
+	view.step(0.0)
+	_check(not view.is_processing(), "the held stage stops processing")
+	if dialog != null:
+		dialog.call(&"cancel")
+	await _frames(3)
+	_check(view.is_processing(), "after the answer it processes again")
+	_take_over(view)
+	for i: int in int(ceil((TitleStage.LEAD_SECONDS + 0.5) / FRAME)):
+		view.step(FRAME)
+	_check(view.played_index() == 0, "and the first cycle plays (%d)" % view.played_index())
+	view.self_clocked = true
 	_settings.set(&"share_play_data", &"off")
 
 
 func _test_light() -> void:
 	_section("Light graphics: the quiet title")
-	var screen: Control = _screen()
 	await _set_setting(&"graphics", &"graphics", &"light")
-	await _frames(2)
+	await _navigate(&"title")
+	var screen: Control = _screen()
 	var view: TitleStageView = _view()
 	_check(screen.get(&"fit_arrangement") == &"quiet", "Light: the QUIET arrangement (%s)" % str(screen.get(&"fit_arrangement")))
 	_check(view != null and not view.is_visible_in_tree() and not view.is_processing(), "Light: no stream, the stage is hidden and still")
+	_check(view != null and not view.has_model(), "Light: no stage model was built")
 	await _set_setting(&"graphics", &"graphics", &"full")
-	await _frames(2)
-	_check(screen.get(&"fit_arrangement") == &"side" and _view().is_visible_in_tree(), "Full again: the stage is back")
+	await _navigate(&"title")
+	screen = _screen()
+	_check(screen.get(&"fit_arrangement") == &"side" and _view().is_visible_in_tree(), "Full again (a new visit): the stage is back")
 
 
 ## T4c (entry menu plan 2.6): GraphicsGuard counts on the title too. Slow
 ## frames there switch Full to Light once; the guard announces it (the title
-## has no status line) and the title shows QUIET, with the focus kept.
+## has no status line); the arrangement and the focus stay, the band eases
+## dark; the next visit shows QUIET.
 func _test_guard() -> void:
 	_section("GraphicsGuard on the title")
 	var screen: Control = _screen()
@@ -465,6 +528,21 @@ func _test_guard() -> void:
 	if guard == null or screen == null:
 		return
 	_check(guard.get(&"screen") == &"title", "the guard knows the title is on screen (%s)" % str(guard.get(&"screen")))
+	var view: TitleStageView = _view()
+	_take_over(view)
+	view.start(0, LookLevel.TITLE_LIVING)
+	var lit: bool = false
+	for i: int in int(ceil((TitleStage.LEAD_SECONDS + view.model().cycle().duration) / FRAME)):
+		view.step(FRAME)
+		for pill: OperatorView in view.pills():
+			if pill.light_level() > 0.6:
+				lit = true
+		if lit and view.spawner().count() > 0:
+			break
+	_check(lit and view.spawner().count() > 0, "a pill is lit and beads are out when the guard switches")
+	var column: Control = screen.find_child("Column", true, false) as Control
+	var column_rect: Rect2 = column.get_global_rect() if column != null else Rect2()
+	var band_rect: Rect2 = view.get_global_rect()
 	var focus_before: Control = screen.get_viewport().gui_get_focus_owner()
 	var announced: Array[String] = []
 	var on_announce: Callable = func(text: String) -> void: announced.append(text)
@@ -483,13 +561,101 @@ func _test_guard() -> void:
 	_check(_settings.get(&"graphics") == &"light", "the guard stored Light")
 	_check(announced.size() == 1 and announced[0].begins_with("Graphics set to Light"), "it was announced once (%d)" % announced.size())
 	await _frames(3)
-	_check(screen.get(&"fit_arrangement") == &"quiet", "the title now shows QUIET (%s)" % str(screen.get(&"fit_arrangement")))
+	_take_over(view)
+	_check(screen.get(&"fit_arrangement") == &"side", "the arrangement stays while the title is open (%s)" % str(screen.get(&"fit_arrangement")))
+	_check(_view() == view and view.is_visible_in_tree() and view.kind() == LookLevel.TITLE_NONE, "the same band stays and turns dark (%s)" % str(view.kind()))
+	_check(column != null and column.get_global_rect().is_equal_approx(column_rect), "the column does not move")
+	_check(view.get_global_rect().is_equal_approx(band_rect), "the band does not move (%s, was %s)" % [str(view.get_global_rect()), str(band_rect)])
 	_check(not screen.call(&"stage_running"), "the stage no longer runs")
 	_check(focus_before != null and screen.get_viewport().gui_get_focus_owner() == focus_before, "the focus stayed where it was (%s)" % (str(focus_before.name) if focus_before != null else "none"))
+	_check(view.living_alpha() > 0.5, "the particle layer was not cut (alpha %.2f)" % view.living_alpha())
+	var fade: Dictionary = _follow_fade(view, 2.5)
+	_check((fade["cut"] as Array).is_empty(), "no light is cut: the pills fall at their own pace %s" % str(fade["cut"]))
+	_check((fade["rises"] as Array).is_empty(), "no pill lights again after the switch %s" % str(fade["rises"]))
+	_check(float(fade["jump"]) <= FRAME / StageLight.FALL_SECONDS + 0.001, "the particle layer fades out (largest step %.3f)" % float(fade["jump"]))
+	_check(view.settled() and view.living_alpha() == 0.0 and view.still_alpha() == 0.0 and view.spawner().count() == 0,
+		"then the band is dark: no still picture, the layer empty")
+	view.self_clocked = true
+	view.step(0.0)
+	_check(not view.is_processing(), "the dark band stops processing")
 	_check(not guard.call(&"step", 0.045, now + 0.045, true), "it never switches a second time")
+	await _navigate(&"title")
+	_check(_screen().get(&"fit_arrangement") == &"quiet", "the next visit shows QUIET (%s)" % str(_screen().get(&"fit_arrangement")))
 	await _set_setting(&"graphics", &"graphics", &"full")
-	await _frames(2)
-	_check(screen.get(&"fit_arrangement") == &"side", "Full again for the next passes")
+	await _navigate(&"title")
+	_check(_screen().get(&"fit_arrangement") == &"side", "Full again for the next passes")
+
+
+## Follows a fade for `seconds`: lights cut, new rises (a pill that rises
+## after a frame where it did not), the largest step of the layer's fade
+## and of the still picture's.
+func _follow_fade(view: TitleStageView, seconds: float) -> Dictionary:
+	var cut: Array[String] = []
+	var rises: Array[String] = []
+	var jump: float = 0.0
+	var last_alpha: float = view.living_alpha()
+	var last_still: float = view.still_alpha()
+	var last_levels: Array[float] = []
+	var rising: Array[bool] = []
+	for pill: OperatorView in view.pills():
+		last_levels.append(pill.light_level())
+		rising.append(true)
+	for i: int in int(ceil(seconds / FRAME)):
+		view.step(FRAME)
+		jump = maxf(jump, last_alpha - view.living_alpha())
+		jump = maxf(jump, view.still_alpha() - last_still - FRAME / UiStyle.LIGHT_EASE_MIN)
+		last_alpha = view.living_alpha()
+		last_still = view.still_alpha()
+		var pills: Array[OperatorView] = view.pills()
+		for p: int in pills.size():
+			var level: float = pills[p].light_level()
+			var drop: float = last_levels[p] - level
+			if drop > FRAME / StageLight.FALL_SECONDS + 0.001 and cut.size() < 5:
+				cut.append("pill %d fell %.3f in one frame" % [p, drop])
+			var up: bool = level > last_levels[p] + 0.0001
+			if up and not rising[p] and rises.size() < 5:
+				rises.append("pill %d at frame %d" % [p, i])
+			rising[p] = up
+			last_levels[p] = level
+	return {"cut": cut, "rises": rises, "jump": jump}
+
+
+## A resize to an arrangement with no stage while beads are out (font scale
+## 2.0 at 1280x720 gives QUIET): the band is hidden, its layer cleared and
+## nothing of it processes; back at 1.0 it starts again from its lead.
+func _test_hidden_mid_cycle() -> void:
+	_section("the band hidden in the middle of a cycle")
+	var screen: Control = _screen()
+	var view: TitleStageView = _view()
+	_take_over(view)
+	view.start(0, LookLevel.TITLE_LIVING)
+	for i: int in int(ceil((TitleStage.LEAD_SECONDS + view.model().cycle().duration) / FRAME)):
+		view.step(FRAME)
+		if view.spawner().count() > 0:
+			break
+	_check(view.spawner().count() > 0, "beads are out before the resize")
+	view.self_clocked = true
+	await _set_setting(&"font_scale", &"font_scale", 2.0)
+	await _frames(4)
+	_check(_screen() == screen and _view() == view, "the same title and band (a setting change does not reopen it)")
+	if screen.call(&"stage_shown"):
+		_check(false, "font scale 2.0 at 1280x720 should leave no stage band (%s)" % str(screen.get(&"fit_arrangement")))
+	else:
+		var busy: int = 0
+		for particle: Particle in view.spawner().all_particles():
+			if particle.is_processing():
+				busy += 1
+		_check(not view.is_visible_in_tree() and not view.is_processing(), "the band is hidden and does not process")
+		_check(view.spawner().count() == 0 and busy == 0, "its layer is cleared: no bead left processing (%d, %d processing)" % [view.spawner().count(), busy])
+		_check(not view.replay().is_running() and not view.has_model(), "no replay runs and the model is forgotten")
+	await _set_setting(&"font_scale", &"font_scale", 1.0)
+	await _frames(4)
+	_check(screen.call(&"stage_shown") and view.is_visible_in_tree() and view.played_index() == -1,
+		"back at 1.0 the band shows again from its lead of dark (%d)" % view.played_index())
+	# A live font change can leave the band a few px off until the next fit
+	# (never seen in play: the font scale changes on the Settings screen); the
+	# next passes start from a fresh title.
+	await _navigate(&"title")
 
 
 func _test_live_change() -> void:
@@ -506,7 +672,7 @@ func _test_live_change() -> void:
 				lit = true
 		if lit and view.spawner().count() > 0:
 			break
-	_check(lit, "a pill is lit and beads are out when the setting changes")
+	_check(lit and view.spawner().count() > 0, "a pill is lit and beads are out when the setting changes")
 	var column: Control = screen.find_child("Column", true, false) as Control
 	var column_rect: Rect2 = column.get_global_rect() if column != null else Rect2()
 	var band_rect: Rect2 = view.get_global_rect()
@@ -519,31 +685,18 @@ func _test_live_change() -> void:
 	_take_over(view)
 	_check(_view() == view and view.kind() == LookLevel.TITLE_STILL, "the same view turns still (%s)" % str(view.kind()))
 	_check(column != null and column.get_global_rect().is_equal_approx(column_rect), "the column does not move")
-	_check(view.get_global_rect().is_equal_approx(band_rect), "the band does not move")
+	_check(view.get_global_rect().is_equal_approx(band_rect), "the band does not move (%s, was %s)" % [str(view.get_global_rect()), str(band_rect)])
 	_check(screen.get_viewport().gui_get_focus_owner() == focus, "the focus stays where it was")
 	var cut: Array[String] = []
-	var jump: float = 0.0
-	var last_alpha: float = view.living_alpha()
-	var last_still: float = view.still_alpha()
-	var last_levels: Array[float] = []
-	for pill: OperatorView in view.pills():
-		last_levels.append(pill.light_level())
+	var pills_now: Array[OperatorView] = view.pills()
 	for p: int in levels_before.size():
-		if levels_before[p] > 0.05 and last_levels[p] <= 0.0:
+		if levels_before[p] > 0.05 and pills_now[p].light_level() <= 0.0:
 			cut.append("pill %d cut while the setting changed" % p)
-	for i: int in int(ceil(2.5 / FRAME)):
-		view.step(FRAME)
-		jump = maxf(jump, last_alpha - view.living_alpha())
-		jump = maxf(jump, view.still_alpha() - last_still - FRAME / UiStyle.LIGHT_EASE_MIN)
-		last_alpha = view.living_alpha()
-		last_still = view.still_alpha()
-		var pills: Array[OperatorView] = view.pills()
-		for p: int in pills.size():
-			var drop: float = last_levels[p] - pills[p].light_level()
-			if drop > FRAME / StageLight.FALL_SECONDS + 0.001 and cut.size() < 5:
-				cut.append("pill %d fell %.3f in one frame" % [p, drop])
-			last_levels[p] = pills[p].light_level()
+	var fade: Dictionary = _follow_fade(view, 2.5)
+	cut.append_array(fade["cut"] as Array)
+	var jump: float = float(fade["jump"])
 	_check(cut.is_empty(), "no light is cut: the pills fall at their own pace %s" % str(cut))
+	_check((fade["rises"] as Array).is_empty(), "no pill lights again after the change (the replay under the fade lights nothing) %s" % str(fade["rises"]))
 	_check(jump <= FRAME / StageLight.FALL_SECONDS + 0.001, "the particle layer fades out, the still picture fades in (largest step %.3f)" % jump)
 	_check(view.settled() and view.living_alpha() == 0.0 and view.still_alpha() == 1.0 and view.spawner().count() == 0,
 		"then the still picture alone shows and the layer is empty")
@@ -603,7 +756,7 @@ func _test_labels_at(size: Vector2i, where: String) -> void:
 		_check(false, "%s: the title is open" % where)
 		return
 	if not screen.call(&"stage_shown"):
-		_check(true, "%s: no stage in this arrangement (%s)" % [where, str(screen.get(&"fit_arrangement"))])
+		_check(false, "%s: the title shows a stage band for the labels pass (%s)" % [where, str(screen.get(&"fit_arrangement"))])
 		return
 	_check(view.size.x > 0.0 and view.size.y > 0.0 and view.is_visible_in_tree(), "%s: the stage shows on its band (%s)" % [where, str(view.size)])
 	_check_static_layout(view, where)
@@ -615,6 +768,7 @@ func _test_hebrew() -> void:
 	var view: TitleStageView = _view()
 	var screen: Control = _screen()
 	var english: Dictionary = _inside(view)
+	var visit_before: int = int(screen.get(&"stage_visit"))
 	var column: Control = screen.find_child("Column", true, false) as Control
 	_check(view.get_global_rect().position.x >= column.get_global_rect().end.x - 0.5, "English: the band is right of the column")
 	_settings.call(&"set_language", "he")
@@ -627,6 +781,7 @@ func _test_hebrew() -> void:
 	else:
 		_check(view.get_global_rect().end.x <= column.get_global_rect().position.x + 0.5, "Hebrew: the band is left of the column")
 		_check(view.is_layout_rtl() == false, "Hebrew: the stage stays left to right")
+		_check(int(screen.get(&"stage_visit")) == visit_before, "a language change is not a new visit: the same takes (visit %d, was %d)" % [int(screen.get(&"stage_visit")), visit_before])
 		var hebrew: Dictionary = _inside(view)
 		_check(str(hebrew) == str(english), "Hebrew: pills, stream and labels placed as in English")
 	_settings.call(&"set_language", I18n.ENGLISH)

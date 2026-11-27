@@ -257,15 +257,117 @@ func _test_title() -> void:
 	var screen: Node = _screen()
 	_check(screen != null and screen.get(&"fit_arrangement") == &"side", "1280x720: the side arrangement (%s)" % str(screen.get(&"fit_arrangement")))
 	_check(screen != null and screen.call(&"stage_running"), "the stage plays with motion on")
+	var view: Control = screen.call(&"stage_view") as Control
+	_check(view != null and view.is_processing() and _stage_moves(view), "the stage view processes and its clock moves")
 	await _set_setting(&"reduced_motion", &"reduced_motion", true)
 	_check(screen != null and not screen.call(&"stage_running") and screen.call(&"stage_shown"), "under reduced motion the stage holds one still picture")
+	_check(view != null and _stage_settles(view), "under reduced motion the stage view settles and stops processing")
 	await _set_setting(&"reduced_motion", &"reduced_motion", false)
+	_check(view != null and view.is_processing(), "motion on again: the stage view processes")
 	await _set_setting(&"graphics", &"graphics", &"light")
+	await _navigate(&"title")
 	screen = _screen()
 	_check(screen != null and screen.get(&"fit_arrangement") == &"quiet", "Light graphics: the quiet arrangement (%s)" % str(screen.get(&"fit_arrangement")))
 	var pill: Control = _find("PillView") as Control
-	_check(pill != null and pill.is_visible_in_tree() and screen.call(&"pills_turning"), "Light graphics: the four pills light in turn")
+	_check(pill != null and pill.is_visible_in_tree() and screen.call(&"pills_turning") and screen.is_processing(), "Light graphics: the pills turn and the title processes")
+	await _check_pills_turn(screen)
 	await _set_setting(&"graphics", &"graphics", &"full")
+	await _navigate(&"title")
+
+
+# The living stage's clock moves: a few frames of the view's own stepping
+# move the model's time.
+func _stage_moves(view: Control) -> bool:
+	var model: Object = view.call(&"model")
+	var before: float = float(model.call(&"cycle_time")) + float(model.call(&"cycle_index")) * 1000.0
+	view.call(&"step", 0.1)
+	var after: float = float(model.call(&"cycle_time")) + float(model.call(&"cycle_index")) * 1000.0
+	return after > before
+
+
+# Steps the view by hand for 3 s, then lets it decide: settled, no processing.
+func _stage_settles(view: Control) -> bool:
+	view.set(&"self_clocked", false)
+	view.set_process(false)
+	for i: int in 180:
+		view.call(&"step", 1.0 / 60.0)
+	view.set(&"self_clocked", true)
+	view.call(&"step", 0.0)
+	return bool(view.call(&"settled")) and not view.is_processing()
+
+
+# The QUIET pills light one after another, each in turn, all four; none
+# lights under reduced motion, in high contrast or behind a play data card.
+func _check_pills_turn(screen: Node) -> void:
+	var pills: Array[Control] = []
+	for i: int in 4:
+		var item: Node = _find("Operator_%d" % i)
+		pills.append(item.find_child("PillView", false, false) as Control if item != null else null)
+	if pills.has(null):
+		_check(false, "the four QUIET pills are there")
+		return
+	screen.set_process(false)
+	_settle_pills(pills)
+	var order: Array[int] = []
+	for turn: int in 5:
+		screen.call(&"step", float(screen.get(&"PILL_TURN_SECONDS")) + 0.01)
+		var lit: Array[int] = _lit_after(pills, 0.1)
+		order.append_array(lit)
+		_settle_pills(pills)
+	var in_turn: bool = order.size() == 5
+	for k: int in range(1, order.size()):
+		if order[k] != (order[k - 1] + 1) % 4:
+			in_turn = false
+	_check(in_turn, "Light graphics: the four pills light in turn, one at a time (%s)" % str(order))
+	for mode: Array in [[&"reduced_motion", "reduced motion"], [&"high_contrast_mode", "high contrast"]]:
+		await _set_setting(mode[0], mode[0], true)
+		_check(not screen.call(&"pills_turning") and not screen.is_processing(), "%s: the QUIET pills stop turning" % mode[1])
+		_check(not await _a_pill_rises(screen, pills), "%s: no QUIET pill lights" % mode[1])
+		await _set_setting(mode[0], mode[0], false)
+	var dialog: Node = screen.call(&"show_consent") as Node
+	await _frames(2)
+	_check(dialog != null and not screen.call(&"pills_turning") and not screen.is_processing(), "behind a play data card the QUIET pills stop turning")
+	_check(not await _a_pill_rises(screen, pills), "behind a play data card no QUIET pill lights")
+	if dialog != null:
+		dialog.call(&"cancel")
+	await _frames(3)
+	_check(screen.call(&"pills_turning") and screen.is_processing(), "after the answer they turn again")
+	_settings.set(&"share_play_data", &"off")
+
+
+func _a_pill_rises(screen: Node, pills: Array[Control]) -> bool:
+	screen.set_process(false)
+	_settle_pills(pills)
+	var rose: bool = false
+	for i: int in 3:
+		screen.call(&"step", float(screen.get(&"PILL_TURN_SECONDS")) + 0.01)
+		if not _lit_after(pills, 0.1).is_empty():
+			rose = true
+		_settle_pills(pills)
+	await _frames(1)
+	screen.call(&"_update_processing")
+	return rose
+
+
+# The pills are clocked by hand here: every light runs out (2 s).
+func _settle_pills(pills: Array[Control]) -> void:
+	for i: int in 120:
+		for pill: Control in pills:
+			pill.call(&"_process", 1.0 / 60.0)
+			pill.set_process(false)
+
+
+# The pills whose light is up `seconds` after now.
+func _lit_after(pills: Array[Control], seconds: float) -> Array[int]:
+	for i: int in int(ceil(seconds * 60.0)):
+		for pill: Control in pills:
+			pill.call(&"_process", 1.0 / 60.0)
+			pill.set_process(false)
+	var lit: Array[int] = []
+	for p: int in pills.size():
+		if float(pills[p].call(&"light_level")) > 0.0:
+			lit.append(p)
+	return lit
 
 
 func _test_level_select() -> void:
@@ -353,6 +455,8 @@ func _test_high_contrast() -> void:
 	await _navigate(&"title")
 	var title: Node = _screen()
 	_check(title != null and not title.call(&"stage_running"), "the title's stage holds still in high contrast")
+	var title_view: Control = title.call(&"stage_view") as Control if title != null else null
+	_check(title_view != null and _stage_settles(title_view), "the title's stage view settles and stops processing in high contrast")
 	await _set_setting(&"high_contrast_mode", &"high_contrast_mode", false)
 
 

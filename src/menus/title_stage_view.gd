@@ -21,11 +21,13 @@ extends Control
 ## level reads left to right in every language; in Hebrew only the band's
 ## place mirrors, TitleLayout.stage_band()).
 ##
-## THE TREE: the view draws the stream and the labels itself (_draw); its
-## children, back to front: Pill_0..Pill_3 (OperatorViews, configured with
-## no facing, so they stand upright with no chevron), Particles (a
-## ParticleSpawner, the board's particle layer) and Still (a Node2D that
-## draws the still picture).
+## THE TREE: the view draws the stream itself (_draw); its children, back
+## to front: Pill_0..Pill_3 (OperatorViews, configured with no facing, so
+## they stand upright with no chevron), Particles (a ParticleSpawner, the
+## board's particle layer), Still (a Node2D that draws the still picture)
+## and Labels (a Node2D that draws the labels on their plates). Labels is
+## last, so the pills' additive auras and the beads' halos are drawn under
+## the plates and never over the text.
 ##
 ## LIVING (Full graphics). One LogReplay plays TitleStage.merged() of each
 ## cycle on Particles, from the moment the model's cycle_time() reaches 0
@@ -42,16 +44,30 @@ extends Control
 ## stage owns. The signs drawn over a bead (or a Tide's ghost) in the glass
 ## get no facing (ParticleSpawner.signs_facing false), like the pills. The model's `hold` follows
 ## hold_check (the title: a play data card is open): the cycle that plays
-## finishes, no new one starts.
+## finishes, no new one starts (also not in the lead or a gap). Once the
+## held stage has nothing left to move it stops processing; the title calls
+## refresh_processing() when the card closes. The model is built the first
+## time the living stage steps (model() builds it too), never for a stage
+## that is still, dark or hidden.
 ##
 ## STILL (reduced motion, high contrast). One still picture: the beads of
 ## TitleStage.still_cycle() half way into the step where the pulses cross
 ## (TitleStage.beads_after() of the merged log at still_step() and
 ## STILL_PART: at most MAX_BEADS, none in a pill's glass), beads on one spot laid out on their travel line by StackLine (head on,
 ## each take on its own side), drawn with Particle.draw_icon(). The pills
-## stay unlit. Nothing moves, and the view stops processing once settled.
+## stay unlit (an operate of a replay that still runs under a fade lights
+## nothing). Nothing moves, and the view stops processing once settled.
 ##
-## A LIVE CHANGE of kind never cuts a light. Living -> still: no new cycle,
+## NONE (Light graphics while the band is on screen: GraphicsGuard switched
+## while the title was open; the title keeps its arrangement until the next
+## fit that is not a setting change). The band goes dark: as for still, but
+## no still picture fades in; the stream and the labels stay.
+##
+## stop() (the title hides the band: a resize to an arrangement with no
+## stage) drops the replay, clears the particle layer and forgets the
+## model; the next start() begins again with its lead of dark.
+##
+## A LIVE CHANGE of kind never cuts a light. Living -> still or none: no new cycle,
 ## the particle layer fades out over StageLight.FALL_SECONDS while the
 ## replay runs on under it, the pills' lights fall on their own, and the
 ## still picture fades in over UiStyle.LIGHT_EASE_MIN; then the replay is
@@ -63,8 +79,9 @@ extends Control
 ## ("Kin") when a signed label would not fit between two pills (the title
 ## takes no band where even those would not, labels_fit()); size
 ## TitleLayout.label_px(), stage.ink on a dark rounded plate whose top is
-## TitleLayout.LABEL_GAP under the pill's cell. They are drawn, not Label
-## nodes, so they never take focus or move with the theme.
+## TitleLayout.LABEL_GAP under the pill's cell, the plate opaque and drawn
+## over every light of the stage. They are drawn, not Label nodes, so they
+## never take focus or move with the theme.
 ##
 ## It never touches anything outside itself: no GameEvents signal, no save,
 ## no play data, no sound, no vibration (a source scan in
@@ -97,8 +114,9 @@ const STREAM_ALPHA: float = 0.55
 const STREAM_UNDER_ALPHA: float = 0.7
 ## Cells over which the stream fades out at each end.
 const STREAM_FADE_CELLS: float = 1.0
-## The label plate's alpha (board.bg).
-const PLATE_ALPHA: float = 0.82
+## The label plate's alpha (board.bg): opaque, so no light under it lowers
+## the label's contrast.
+const PLATE_ALPHA: float = 1.0
 
 ## Called each step; true holds the model (no new cycle starts).
 var hold_check: Callable = Callable()
@@ -118,6 +136,7 @@ var _pills: Array[OperatorView] = []
 var _hit: Array[bool] = [false, false, false, false]
 var _spawner: ParticleSpawner = null
 var _still: Node2D = null
+var _labels: Node2D = null
 var _replay: LogReplay = null
 var _played_index: int = -1
 var _meetings: Array[Dictionary] = []
@@ -147,10 +166,13 @@ func _init() -> void:
 	_still.name = "Still"
 	_still.draw.connect(_draw_still)
 	add_child(_still)
+	_labels = Node2D.new()
+	_labels.name = "Labels"
+	_labels.draw.connect(_draw_labels)
+	add_child(_labels)
 	_replay = LogReplay.new(_spawner, TitleStage.STEP_SECONDS, MOVE_FRACTION)
 	_replay.looks().find_meetings = false
 	_replay.on_operate = _on_operate
-	_model = TitleStage.new(TitleStage.SEED, 0)
 	set_process(false)
 
 
@@ -162,12 +184,12 @@ func _notification(what: int) -> void:
 ## Starts the stage for the `visit`-th title of this launch in `kind`.
 func start(visit: int, kind: StringName) -> void:
 	_visit = visit
-	_model = TitleStage.new(TitleStage.SEED, _visit)
+	_model = null
 	_played_index = -1
 	_drop_replay()
 	_kind = _shown_kind(kind)
 	_living_alpha = 1.0 if _kind == LookLevel.TITLE_LIVING else 0.0
-	_still_alpha = 1.0 - _living_alpha
+	_still_alpha = 1.0 if _kind == LookLevel.TITLE_STILL else 0.0
 	_apply_alphas()
 	_update_processing()
 
@@ -189,6 +211,7 @@ func freeze_at(seconds: float) -> void:
 	set_process(false)
 	queue_redraw()
 	_still.queue_redraw()
+	_labels.queue_redraw()
 
 
 ## Places everything for a band from TitleLayout.stage_band() (screen
@@ -214,18 +237,38 @@ func set_band(band: Dictionary) -> void:
 	_build_still()
 	queue_redraw()
 	_still.queue_redraw()
+	_labels.queue_redraw()
 
 
-## The stage kind (LookLevel.title_stage()): living, or still; none shows
-## the still picture's ground only (the title hides the view then).
+## The stage kind (LookLevel.title_stage()): living, still, or none (the
+## band goes dark; see NONE in the header). Eased, never cut.
 func set_kind(kind: StringName) -> void:
 	var shown: StringName = _shown_kind(kind)
 	if shown == _kind:
 		return
 	_kind = shown
 	if _kind == LookLevel.TITLE_LIVING:
-		_model = TitleStage.new(TitleStage.SEED, _visit)
+		_model = null
 		_played_index = -1
+	_update_processing()
+
+
+## The title hides the band: drops the replay and the particle layer and
+## forgets the model (see stop() in the header).
+func stop() -> void:
+	if _replay.has_plan() or _replay.is_running():
+		_replay.finish()
+	_spawner.clear(true)
+	_meetings = []
+	_model = null
+	_played_index = -1
+	for pill: OperatorView in _pills:
+		pill.fade_light()
+	set_process(false)
+
+
+## Asks again whether the view must process (the title: a card closed).
+func refresh_processing() -> void:
 	_update_processing()
 
 
@@ -239,8 +282,9 @@ func step(delta: float) -> void:
 	var seconds: float = maxf(0.0, delta)
 	var living: bool = _kind == LookLevel.TITLE_LIVING
 	if living:
-		_model.hold = hold_check.is_valid() and bool(hold_check.call())
-		_model.step(seconds)
+		var stage: TitleStage = model()
+		stage.hold = _held()
+		stage.step(seconds)
 		if _model.running() and _played_index != _model.cycle_index():
 			_play_cycle(_model.cycle(), _model.cycle_time())
 		elif _replay.is_running():
@@ -265,9 +309,16 @@ func step(delta: float) -> void:
 # Queries (tests, the title screen)
 # ----------------------------------------------------------------------------
 
-## The model (TitleStage) that plays.
+## The model (TitleStage) that plays; built on first use.
 func model() -> TitleStage:
+	if _model == null:
+		_model = TitleStage.new(TitleStage.SEED, _visit)
 	return _model
+
+
+## True when a model has been built since the last start() / stop().
+func has_model() -> bool:
+	return _model != null
 
 
 func kind() -> StringName:
@@ -351,14 +402,25 @@ func labels() -> Array[Dictionary]:
 	return out
 
 
-## True when nothing of the stage is moving or easing (no processing).
+## True when nothing of the stage is moving or easing (no processing): a
+## still or dark stage once its fades ended, or a living one held by
+## hold_check with no cycle playing.
 func settled() -> bool:
-	if _kind == LookLevel.TITLE_LIVING:
+	var living: bool = _kind == LookLevel.TITLE_LIVING
+	if living and (not _held() or (_model != null and _model.running())):
 		return false
 	for i: int in _pills.size():
 		if _pills[i].light_level() > 0.0 or _hit[i]:
 			return false
-	return not _replay.is_running() and _living_alpha <= 0.0 and _still_alpha >= 1.0
+	if _replay.is_running():
+		return false
+	var living_target: float = 1.0 if living else 0.0
+	var still_target: float = 1.0 if _kind == LookLevel.TITLE_STILL else 0.0
+	return _living_alpha == living_target and _still_alpha == still_target
+
+
+func _held() -> bool:
+	return hold_check.is_valid() and bool(hold_check.call())
 
 
 # ----------------------------------------------------------------------------
@@ -387,8 +449,12 @@ func _drop_replay() -> void:
 	_meetings = []
 
 
-# An operate of either take landed: its pill lights when it really acted.
+# An operate of either take landed: its pill lights when it really acted,
+# and only on the living stage (a replay running on under a fade to still
+# or dark lights nothing).
 func _on_operate(event: Dictionary) -> void:
+	if _kind != LookLevel.TITLE_LIVING:
+		return
 	var acted: bool = false
 	for action: Dictionary in event["actions"]:
 		if action["kind"] != GameTypes.KIND_PASS:
@@ -434,7 +500,8 @@ func _step_fades(seconds: float) -> void:
 	var living: bool = _kind == LookLevel.TITLE_LIVING
 	var living_target: float = 1.0 if living else 0.0
 	_living_alpha = move_toward(_living_alpha, living_target, seconds / StageLight.FALL_SECONDS)
-	_still_alpha = move_toward(_still_alpha, 1.0 - living_target, seconds / UiStyle.LIGHT_EASE_MIN)
+	var still_target: float = 1.0 if _kind == LookLevel.TITLE_STILL else 0.0
+	_still_alpha = move_toward(_still_alpha, still_target, seconds / UiStyle.LIGHT_EASE_MIN)
 	if not living and _living_alpha <= 0.0 and _replay.has_plan():
 		_drop_replay()
 	_apply_alphas()
@@ -454,7 +521,9 @@ func _update_processing() -> void:
 
 
 static func _shown_kind(kind: StringName) -> StringName:
-	return LookLevel.TITLE_LIVING if kind == LookLevel.TITLE_LIVING else LookLevel.TITLE_STILL
+	if kind == LookLevel.TITLE_LIVING or kind == LookLevel.TITLE_NONE:
+		return kind
+	return LookLevel.TITLE_STILL
 
 
 # ----------------------------------------------------------------------------
@@ -515,6 +584,12 @@ func _draw() -> void:
 	if _band.is_empty():
 		return
 	_draw_stream()
+
+
+# The labels on their plates, drawn by the last child (over every light).
+func _draw_labels() -> void:
+	if _band.is_empty():
+		return
 	var ink: Color = UiStyle.color(&"stage.ink")
 	var ground: Color = UiStyle.color(&"board.bg")
 	var face: Font = _label_font()
@@ -524,10 +599,10 @@ func _draw() -> void:
 		var box: StyleBoxFlat = StyleBoxFlat.new()
 		box.bg_color = Color(ground, PLATE_ALPHA)
 		box.set_corner_radius_all(int(minf(plate.size.y * 0.5, 6.0)))
-		draw_style_box(box, plate)
+		_labels.draw_style_box(box, plate)
 		var text: String = label["text"]
 		var baseline_y: float = plate.get_center().y + (face.get_ascent(px) - face.get_descent(px)) * 0.5
-		draw_string(face, Vector2(plate.position.x + float(UiStyle.SPACE_1), baseline_y), text,
+		_labels.draw_string(face, Vector2(plate.position.x + float(UiStyle.SPACE_1), baseline_y), text,
 			HORIZONTAL_ALIGNMENT_LEFT, -1.0, px, ink)
 
 

@@ -6,9 +6,10 @@ extends "res://tests/test_base.gd"
 ## offset, lead, last, digit and draw order StackLine.slots() names (a short
 ## line, a string of 12, two axes in a cell); stack_scale()'s table; a
 ## particle whose digit is hidden writes none, except in the debug
-## wireframe; and that game_board.gd, tutorial_stage.gd and its replay loop
-## (log_replay.gd) have no ring fan
-## of their own left (no _stack_offset, they call line_up()).
+## wireframe; and that game_board.gd and tutorial_stage.gd have no ring fan
+## of their own left (no _stack_offset). The board calls line_up() itself;
+## the tutorial stage lines its stacks up through its replay loop,
+## LogReplay (src/particles/log_replay.gd), which calls line_up().
 
 const StackLine := preload("res://src/particles/stack_line.gd")
 const Particle := preload("res://src/particles/particle.gd")

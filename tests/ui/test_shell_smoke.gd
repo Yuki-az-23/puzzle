@@ -446,10 +446,21 @@ func _test_title() -> void:
 	title_screen.call(&"show_browser_note", "")
 
 	_check(_find("Scroll") is ScrollContainer and (_find("Scroll") as Control).is_ancestor_of(_find("PlayButton")), "the menu scrolls when it does not fit (large text)")
-	_check(bool(title_screen.call(&"stage_running")), "the stage plays")
+	var stage_view: Control = title_screen.call(&"stage_view") as Control
+	_check(bool(title_screen.call(&"stage_running")) and stage_view.is_processing(), "the stage plays: its view processes")
 	_set_setting(&"reduced_motion", &"reduced_motion", true)
 	_check(not bool(title_screen.call(&"stage_running")), "the stage stands still with reduced motion")
+	await _frames(2)
+	stage_view.set(&"self_clocked", false)
+	stage_view.set_process(false)
+	for i: int in 180:
+		stage_view.call(&"step", 1.0 / 60.0)
+	stage_view.set(&"self_clocked", true)
+	stage_view.call(&"step", 0.0)
+	_check(bool(stage_view.call(&"settled")) and not stage_view.is_processing(), "with reduced motion the stage view settles and stops processing")
 	_set_setting(&"reduced_motion", &"reduced_motion", false)
+	await _frames(2)
+	_check(stage_view.is_processing(), "motion on again: the stage view processes")
 
 	# The hint names the current keys, and W A S D move like the arrows.
 	_check(_caps_hint_text() == "Move with the arrow keys, W A S D or Tab. Select with Enter or Space.", "the key hint names the keys (%s)" % _caps_hint_text())

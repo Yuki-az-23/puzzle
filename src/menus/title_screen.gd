@@ -10,7 +10,8 @@ extends Control
 ## builds the nodes, measures them and keeps the first arrangement that
 ## fits. Level select, Settings and the result screen keep Synth Console.
 ## On a slow device GraphicsGuard (src/main/graphics_guard.gd) switches Full
-## to Light here too: it is announced, and the screen fits again as QUIET.
+## to Light here too: it is announced, the band goes dark (eased, the stage
+## kind none) and the arrangement stays; the next visit opens QUIET.
 ##
 ## Play continues at the highest unlocked level that has a level file (the
 ## level select opens instead when there is none). Quit is shown on desktop
@@ -35,7 +36,8 @@ extends Control
 ## sent; the card is gone when the answer comes, so the title says it when
 ## that delete did not reach the server (PlayDataConsent.AGE_DELETE_FAILED;
 ## PlayTelemetry sends it again by itself). While a card is open the stage
-## does not run (stage_running()).
+## does not run (stage_running()): no new take starts, not even in the lead
+## of dark, and the QUIET pills do not light (pills_turning()).
 ##
 ## THE TREE (children of this screen, back to front):
 ##   Ground      an EntropyBackdrop (configure(null): the stage alone, no
@@ -63,6 +65,10 @@ extends Control
 ## ARRANGEMENTS (TitleLayout ARRANGEMENTS; fit_arrangement, fit_tier): the
 ## stage kind is LookLevel.title_stage() of the current settings (living at
 ## Full, none at Light, still under reduced motion and in high contrast).
+## The arrangement is chosen with the kind of the screen's entry or its last
+## resize (layout_kind): a setting change while the title is open (the
+## guard's switch to Light) changes what the band shows, eased, and never
+## moves the layout; the next visit or resize picks the new arrangement.
 ## _fit() asks TitleLayout.candidates() and applies them in order; the
 ## first whose column fits the window's height (and whose stage band fits,
 ## TitleLayout.stage_band(), with room for the pills' labels at least in
@@ -135,8 +141,10 @@ extends Control
 ## is open, else on Play.
 ##
 ## VISITS: `stage_visit` counts the titles shown in this launch (0 first);
-## the stage picks its takes from it. A tool sets the static
-## `stage_visit_override` (>= 0) to pin it, and puts it back to -1.
+## the stage picks its takes from it. A reopen (a layout flip, a language
+## change) is not a new visit: reload_params() carries "stage_visit" and
+## setup() keeps it. A tool sets the static `stage_visit_override` (>= 0) to
+## pin it, and puts it back to -1.
 
 const Shell := preload("res://src/main/main.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
@@ -234,6 +242,8 @@ var _flow_parts: Array[Control] = []
 var _flow_gaps: Array[Control] = []
 var _flow_keys: Array[StringName] = []
 
+## The stage kind the arrangement is chosen with (see ARRANGEMENTS).
+var layout_kind: StringName = LookLevel.TITLE_LIVING
 ## What _fit() chose last (TitleLayout.SIDE / TOP / QUIET) and its tier.
 var fit_arrangement: StringName = TitleLayout.QUIET
 var fit_tier: int = FIT_NORMAL
@@ -258,16 +268,24 @@ var _continue_level: int = 0
 var _reopen_consent: bool = false
 var _reopen_mode: StringName = &""
 var _reopen_age_for: StringName = &""
+## The visit a reopened screen keeps (-1: a new visit).
+var _reopen_visit: int = -1
 
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	stage_visit = stage_visit_override if stage_visit_override >= 0 else _visit_count
-	_visit_count += 1
+	if stage_visit_override >= 0:
+		stage_visit = stage_visit_override
+	elif _reopen_visit >= 0:
+		stage_visit = _reopen_visit
+	else:
+		stage_visit = _visit_count
+		_visit_count += 1
+	layout_kind = _current_stage_kind()
 	_build()
 	_refresh_progress()
 	_apply_settings()
-	resized.connect(_fit)
+	resized.connect(_on_resized)
 	_fit()
 	var settings_node: Shell.SettingsScript = Shell.settings()
 	if settings_node != null:
@@ -295,15 +313,17 @@ func setup(params: Dictionary) -> void:
 	if _reopen_mode not in [PlayDataConsent.MODE_CHOICES, PlayDataConsent.MODE_AGE, PlayDataConsent.MODE_TERMS]:
 		_reopen_mode = PlayDataConsent.MODE_NONE
 	_reopen_age_for = StringName(str(params.get("consent_age_for", "")))
+	_reopen_visit = int(params.get("stage_visit", -1))
 
 
 ## What Main reopens this screen with (a layout flip, a language change):
-## the open play data question stays open until it is answered.
+## the visit (the same takes), and the open play data question stays open
+## until it is answered.
 func reload_params() -> Dictionary:
 	var dialog: PlayDataConsent = consent_dialog()
 	if dialog == null:
-		return {}
-	var params: Dictionary = {"consent": true, "consent_mode": String(dialog.mode)}
+		return {"stage_visit": stage_visit}
+	var params: Dictionary = {"stage_visit": stage_visit, "consent": true, "consent_mode": String(dialog.mode)}
 	if dialog.age_for != &"":
 		params["consent_age_for"] = String(dialog.age_for)
 	return params
@@ -346,6 +366,7 @@ func show_consent(mode: StringName = &"", age_for: StringName = &"") -> PlayData
 		driver.delete_finished.connect(_on_play_delete_finished)
 	add_child(_consent)
 	_block_menu(true)
+	_update_processing()
 	return _consent
 
 
@@ -425,9 +446,12 @@ func stage_view() -> TitleStageView:
 	return _stage
 
 
-## True while the QUIET pills light one after another.
+## True while the QUIET pills light one after another (not while a play
+## data card is open).
 func pills_turning() -> bool:
 	if fit_arrangement != TitleLayout.QUIET or _pill_views.is_empty() or not _pill_views[0].is_visible_in_tree():
+		return false
+	if consent_dialog() != null:
 		return false
 	return not Shell.is_reduced_motion() and not Shell.is_high_contrast()
 
@@ -745,7 +769,7 @@ func _fit() -> void:
 	if upright:
 		language_picker.max_row_width = view.x - float(UiStyle.SPACE_2 * 2)
 		_fit_note(view)
-	var list: Array[Dictionary] = TitleLayout.candidates(view, upright, _current_stage_kind(), touch)
+	var list: Array[Dictionary] = TitleLayout.candidates(view, upright, layout_kind, touch)
 	var chosen: Dictionary = list[list.size() - 1]
 	for candidate: Dictionary in list:
 		chosen = candidate
@@ -758,14 +782,22 @@ func _fit() -> void:
 	fit_tier = int(chosen[&"tier"])
 	_set_menu_row(bool(chosen[&"menu_row"]))
 	var staged: bool = bool(chosen[&"stage"]) and not _band.is_empty()
+	var was_shown: bool = _stage.visible
 	_stage.visible = staged
 	if staged:
 		var rect: Rect2 = _band[&"rect"]
 		_stage.position = rect.position
 		_stage.size = rect.size
-		_stage.set_kind(_current_stage_kind())
+		# A band that comes back starts again from its lead of dark; one that
+		# stays eases to the new kind.
+		if was_shown:
+			_stage.set_kind(_current_stage_kind())
+		else:
+			_stage.start(stage_visit, _current_stage_kind())
 		_stage.set_band(_band)
 	else:
+		if was_shown:
+			_stage.stop()
 		_band = {}
 	if upright:
 		_fit_note(view)
@@ -1330,8 +1362,16 @@ func _apply_settings() -> void:
 		spaced.base_font = base
 		spaced.spacing_glyph = SUBTITLE_SPACING
 		_subtitle.add_theme_font_override(&"font", spaced)
+	# Each operator name sits on an opaque plate of the ground, drawn after
+	# its pill (and so over the pill's aura), so a lit pill never lowers the
+	# name's contrast.
+	var plate: StyleBoxFlat = StyleBoxFlat.new()
+	plate.bg_color = UiStyle.color(&"board.bg")
+	plate.set_corner_radius_all(6)
+	plate.set_content_margin_all(0.0)
 	for label: Label in _legend_labels:
 		label.add_theme_color_override(&"font_color", ink)
+		label.add_theme_stylebox_override(&"normal", plate)
 	_stars_label.add_theme_color_override(&"font_color", ink)
 	_note_panel.add_theme_stylebox_override(&"panel", UiStyle.calm_box(float(UiStyle.SPACE_4), float(UiStyle.SPACE_3)))
 	_fill_key_hint()
@@ -1341,6 +1381,13 @@ func _apply_settings() -> void:
 func _on_setting_changed(_key: StringName, _value: Variant) -> void:
 	_apply_settings()
 	_fit.call_deferred()
+
+
+## A resize picks the arrangement of the look as it is now (see
+## ARRANGEMENTS in the header).
+func _on_resized() -> void:
+	layout_kind = _current_stage_kind()
+	_fit()
 
 
 func _on_bindings_changed(_action: StringName) -> void:
@@ -1367,6 +1414,8 @@ func _on_consent_answered(_choice: StringName) -> void:
 		show_consent(next)
 		return
 	_block_menu(false)
+	_stage.refresh_processing()
+	_update_processing()
 	Shell.focus_silently(_play_button)
 
 
