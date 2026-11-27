@@ -1,18 +1,25 @@
 extends Control
 ## The play data questions (spec 15.21, 15.28 4.4) over the title screen,
-## asked on the web version, in the Synth Console look. One card asks one of
+## asked on the web version, in the Dark Stage look (entry menu, plan 1.6:
+## the title's first slice of Dark Stage Phase 3). One card asks one of
 ## three questions (`mode`, one of the MODE_ constants):
 ##
 ##     const PlayDataConsent := preload("res://src/ui/play_data_consent.gd")
 ##     if PlayDataConsent.should_ask(): add_child(PlayDataConsent.new())
 ##
-## A full-window overlay ("PlayDataConsent"): a scrim in the bg.base token
-## that takes every pointer event, and a centred PANEL_CHAMFER panel with a
-## title ("ConsentTitle"), the texts in a ScrollContainer "Body" (a column
-## "BodyText" of "ConsentBody", "ConsentDetail" and the last line
-## "ConsentLink", LINK_TEXT, each shown where the question has it) and its
-## buttons of the same kind and weight in one wrapping row ("Choices").
-## None is styled as the main one.
+## A full-window overlay ("PlayDataConsent"): a scrim (scrim_color(): the
+## calm.shade token, near-black at 0.86 so the title's stage shows faintly
+## through it; opaque black in high contrast) that takes every pointer
+## event, and a centred card "ConsentPanel" with no chamfer and no border
+## (card_box(): UiStyle.calm_box(), the soft calm shade; in high contrast,
+## where shade and scrim are both black, a flat box with a 2 px line.control
+## edge) holding a title ("ConsentTitle", HEADER_LARGE, text.primary), the
+## texts in a ScrollContainer "Body" (a column "BodyText" of "ConsentBody",
+## "ConsentDetail" and the last line "ConsentLink", LINK_TEXT, each shown
+## where the question has it; LABEL_BODY in stage.ink) and its buttons in
+## one wrapping row ("Choices"): black-glass pills (UiStyle.BUTTON_GLASS)
+## of the same kind and weight. None is styled as the main one: no filled
+## pill on a card.
 ##
 ##   MODE_CHOICES "Help test <game>?", BODY, LINK_TEXT; from least to most data:
 ##     "CountsOnlyButton"     "Level counts only"    -> share_play_data counts
@@ -172,7 +179,6 @@ const TERMS_BODY: String = "New in Detailed: every action on the board with its 
 const TERMS_SHARE: String = "Share everything, with the new data"
 const TERMS_KEEP: String = "Keep what I share now"
 const PANEL_WIDTH: float = 560.0
-const SCRIM_ALPHA: float = 0.86
 ## The gutters and the panel's padding where the normal ones would make the
 ## body scroll on a compact landscape window (FIT in the header).
 const TIGHT: int = UiStyle.SPACE_2
@@ -266,7 +272,31 @@ func _ready() -> void:
 
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color(UiStyle.color(&"bg.base"), SCRIM_ALPHA))
+	draw_rect(Rect2(Vector2.ZERO, size), scrim_color())
+
+
+## The scrim's colour: calm.shade (see the header).
+static func scrim_color() -> Color:
+	return UiStyle.color(&"calm.shade")
+
+
+## The card's box with `pad` px inside its edge (see the header): the calm
+## shade, or in high contrast (`hc`) a flat calm.shade box with a 2 px
+## line.control edge, so the card is told from the black scrim by its edge.
+static func card_box(pad: float) -> StyleBox:
+	return card_box_for(pad, UiStyle.high_contrast())
+
+
+## card_box() for a given contrast mode (tests).
+static func card_box_for(pad: float, hc: bool) -> StyleBox:
+	if not hc:
+		return UiStyle.calm_box_for(pad, pad, false)
+	var flat: StyleBoxFlat = StyleBoxFlat.new()
+	flat.bg_color = UiStyle.color_for(&"calm.shade", true, UiStyle.color_blind_mode())
+	flat.border_color = UiStyle.color_for(&"line.control", true, UiStyle.color_blind_mode())
+	flat.set_border_width_all(UiStyle.BORDER_CONTROL)
+	flat.set_content_margin_all(pad)
+	return flat
 
 
 ## The question on screen now: MODE_CHOICES, MODE_AGE (also the choices
@@ -412,7 +442,7 @@ func _build() -> void:
 
 	_panel = PanelContainer.new()
 	_panel.name = "ConsentPanel"
-	_panel.theme_type_variation = UiStyle.PANEL_CHAMFER
+	_panel.add_theme_stylebox_override(&"panel", card_box(float(UiStyle.SPACE_6)))
 	center.add_child(_panel)
 
 	_column = VBoxContainer.new()
@@ -527,7 +557,7 @@ func _add_button(node_name: String, text: String, description: String, action: C
 	var button: Button = Shell.make_button(text, &"button", description)
 	button.remove_meta(Shell.META_FONT)
 	button.remove_meta(Shell.META_KIND)
-	button.theme_type_variation = &""
+	button.theme_type_variation = UiStyle.BUTTON_GLASS
 	button.name = node_name
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.custom_minimum_size = Vector2(UiStyle.SIZE_TARGET, UiStyle.SIZE_BUTTON)
@@ -577,6 +607,9 @@ func _link_focus() -> void:
 
 func _apply_look() -> void:
 	Shell.style_tree(self)
+	var ink: Color = UiStyle.color(&"stage.ink")
+	for label: Label in [_body, _detail, _link]:
+		label.add_theme_color_override(&"font_color", ink)
 	queue_redraw()
 
 
@@ -625,14 +658,7 @@ func _fit_with(view: Vector2, gutter: float, pad: int, close: bool = false) -> v
 	_set_text_width(inner)
 	# Above and below, a panel that is `close` keeps only SPACE_1 of gutter.
 	_fit_body(view, inner, float(pad), float(_column.get_theme_constant(&"separation")), float(UiStyle.SPACE_1) if close else gutter)
-	var box: StyleBox = _panel.get_theme_stylebox(&"panel")
-	if box != null:
-		var padded: StyleBox = box.duplicate()
-		padded.content_margin_left = pad
-		padded.content_margin_right = pad
-		padded.content_margin_top = pad
-		padded.content_margin_bottom = pad
-		_panel.add_theme_stylebox_override(&"panel", padded)
+	_panel.add_theme_stylebox_override(&"panel", card_box(float(pad)))
 
 
 ## A wrapped button knows its height only after its first sort at its new
@@ -808,6 +834,5 @@ static func _button_height(button: Button, width: float) -> float:
 func _on_setting_changed(key: StringName, _value: Variant) -> void:
 	if key == &"share_play_data" or String(key).begins_with("play_data") or key == &"tester_id":
 		return
-	_panel.remove_theme_stylebox_override(&"panel")
 	_apply_look()
 	_fit.call_deferred()

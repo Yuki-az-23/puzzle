@@ -61,6 +61,14 @@ extends SceneTree
 ## further; the same walk in Hebrew with Left/Right mirrored; a flip
 ## reopens the level select with the focus on a card (focus_default()).
 ## Landscape keeps its walk: Down from level 1 to level 6, Up to Back.
+## The play data cards (choices, age, terms) and the browser note in the
+## Dark Stage look (entry menu plan 1.6), at 1280x720 and 960x540 in both
+## contrast modes and on every portrait pass: the scrim is calm.shade, the
+## card no chamfered panel (a calm shade; a 2 px line.control edge in high
+## contrast), its buttons glass pills of one kind (one height in
+## landscape), at least 44 px, the body in stage.ink, the card at most the
+## window - 32 wide; focus on the least data and Escape answer as before;
+## the note a calm shade with a glass Dismiss.
 ## Any engine or script error logged on the way fails the run.
 ##
 ## SaveManager and SettingsManager are pointed at scratch files, and the
@@ -70,6 +78,7 @@ extends SceneTree
 
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const I18n := preload("res://src/systems/i18n.gd")
+const CalmShadeBox := preload("res://src/ui/calm_shade_box.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://test_menus_smoke_save.cfg"
@@ -192,6 +201,7 @@ func _run() -> void:
 	await _frames(4)
 
 	await _test_title()
+	await _test_consent_look()
 	await _test_level_select()
 	await _test_high_contrast()
 	await _test_compact()
@@ -476,6 +486,92 @@ const STAGE_DROPPED: Dictionary = {
 }
 
 
+## The play data cards and the browser note in the Dark Stage look (entry
+## menu plan 1.6) on the landscape sizes, both contrast modes: see
+## _check_card_look(); the focus starts on the least data and Escape still
+## answers each card. The note is a calm shade with a glass Dismiss pill.
+func _test_consent_look() -> void:
+	_section("play data cards and browser note, Dark Stage look")
+	for frame: Vector2i in [Vector2i(1280, 720), Vector2i(960, 540)]:
+		root.size = frame
+		await _frames(3)
+		for hc: bool in [false, true]:
+			await _set_setting(&"high_contrast_mode", &"high_contrast_mode", hc)
+			await _navigate(&"title")
+			await _frames(2)
+			var view: Rect2 = root.get_visible_rect()
+			var where: String = "%dx%d%s" % [frame.x, frame.y, " high contrast" if hc else ""]
+			var screen: Control = _screen() as Control
+			for mode: StringName in [&"choices", &"age", &"terms"]:
+				var dialog: Control = screen.call(&"show_consent", mode) as Control
+				await _frames(3)
+				var at: String = "%s %s card" % [where, mode]
+				_check_card_look(at, dialog, view, hc)
+				var buttons: Array = dialog.get(&"buttons")
+				var least: Button = buttons[0] as Button
+				_check(String(least.name) in ["CountsOnlyButton", "AgeNoButton", "KeepButton"] and least.has_focus(),
+					"%s: the focus starts on the least data (%s)" % [at, least.name])
+				_key(KEY_ESCAPE)
+				await _frames(2)
+				_check(screen.call(&"consent_dialog") == null, "%s: Escape answers it" % at)
+				_settings.set(&"play_data_age_ok", -1)
+				_settings.set(&"play_data_terms_seen", 0)
+			screen.call(&"show_browser_note", screen.call(&"browser_note", "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"))
+			await _frames(3)
+			var note: PanelContainer = _find("BrowserNote") as PanelContainer
+			var note_box: StyleBox = note.get_theme_stylebox(&"panel") if note != null else null
+			_check(note_box is CalmShadeBox, "%s: the browser note is a calm shade, no chamfered panel (%s)" % [where, note_box.get_class() if note_box != null else "none"])
+			_check(_variation("DismissNoteButton") == UiStyle.BUTTON_GLASS, "%s: Dismiss is a glass pill" % where)
+			screen.call(&"show_browser_note", "")
+			await _frames(2)
+	await _set_setting(&"high_contrast_mode", &"high_contrast_mode", false)
+	root.size = Vector2i(1280, 720)
+	await _frames(3)
+	await _navigate(&"title")
+
+
+## One open card's look (entry menu plan 1.6): the scrim is calm.shade
+## (opaque in high contrast), the card has no chamfered panel (a calm shade;
+## in high contrast a flat box with a 2 px line.control edge), its buttons
+## are glass pills of one kind (none filled, none the main one), one height
+## in landscape, at least 44 px, its body text stage.ink, and the card is
+## at most the window - 32 wide and inside it.
+func _check_card_look(where: String, dialog: Control, view: Rect2, hc: bool) -> void:
+	var panel: PanelContainer = dialog.find_child("ConsentPanel", true, false) as PanelContainer
+	if panel == null:
+		_check(false, "%s: the card is there" % where)
+		return
+	var scrim: Color = dialog.call(&"scrim_color")
+	_check(scrim == UiStyle.color(&"calm.shade") and (not hc or is_equal_approx(scrim.a, 1.0)), "%s: the scrim is calm.shade%s (%s)" % [where, ", opaque" if hc else "", str(scrim)])
+	_check(panel.theme_type_variation != UiStyle.PANEL_CHAMFER, "%s: the card is not a PANEL_CHAMFER panel" % where)
+	var box: StyleBox = panel.get_theme_stylebox(&"panel")
+	var chamfered: bool = box != null and box.get_script() != null and str(box.get_script().resource_path).ends_with("chamfer_stylebox.gd")
+	_check(box != null and not chamfered, "%s: no chamfer box on the card" % where)
+	if hc:
+		var flat: StyleBoxFlat = box as StyleBoxFlat
+		_check(flat != null and flat.border_width_left == 2 and flat.border_width_top == 2 and flat.border_color == UiStyle.color(&"line.control"),
+			"%s: high contrast, a 2 px line.control edge (%s)" % [where, box.get_class() if box != null else "none"])
+	else:
+		_check(box is CalmShadeBox, "%s: the card is a calm shade (%s)" % [where, box.get_class() if box != null else "none"])
+	var rect: Rect2 = panel.get_global_rect()
+	_check(rect.size.x <= view.size.x - 32.0 + 0.5 and view.grow(0.5).encloses(rect), "%s: at most the window - 32 wide and inside it (%s)" % [where, str(rect)])
+	var kinds: Dictionary = {}
+	var heights: Dictionary = {}
+	var small: PackedStringArray = PackedStringArray()
+	for button: Button in dialog.get(&"buttons"):
+		kinds[button.theme_type_variation] = true
+		heights[roundi(button.size.y)] = true
+		if button.size.y < UiStyle.SIZE_TARGET - 0.5 or button.size.x < UiStyle.SIZE_TARGET - 0.5:
+			small.append("%s %s" % [button.name, str(button.size)])
+	_check(kinds.size() == 1 and kinds.has(UiStyle.BUTTON_GLASS), "%s: every button is a glass pill, none filled (%s)" % [where, str(kinds.keys())])
+	if not UiStyle.portrait_form():
+		_check(heights.size() == 1, "%s: the buttons are one height (%s)" % [where, str(heights.keys())])
+	_check(small.is_empty(), "%s: every button is at least 44 px %s" % [where, str(small)])
+	var body: Label = dialog.find_child("ConsentBody", true, false) as Label
+	if body != null and body.is_visible_in_tree():
+		_check(body.get_theme_color(&"font_color") == UiStyle.color(&"stage.ink"), "%s: the body text is stage.ink" % where)
+
+
 ## The title fits without scrolling at every size and font scale (the
 ## arrangements and tiers of src/menus/title_screen.gd).
 func _test_title_fit() -> void:
@@ -752,6 +848,7 @@ func _check_consent_portrait(where: String, view: Rect2, _scale: float, must_scr
 		elif part is Button and part.size.y < UiStyle.SIZE_TARGET - 0.5:
 			off.append("%s %.0f tall" % [name, part.size.y])
 	_check(off.is_empty(), "%s: the title and the three buttons are on screen %s" % [where, str(off)])
+	_check_card_look(where, dialog, view, bool(_settings.get(&"high_contrast_mode")))
 	var text: Control = body.get_child(0) as Control
 	var need: float = text.get_combined_minimum_size().y if text != null else 0.0
 	var wide: bool = text != null and text.get_combined_minimum_size().x > body.size.x + 0.5
@@ -792,6 +889,7 @@ func _check_card_portrait(where: String, view: Rect2, mode: StringName, must_scr
 		elif part is Button and part.size.y < UiStyle.SIZE_TARGET - 0.5:
 			off.append("%s %.0f tall" % [part.name, part.size.y])
 	_check(off.is_empty(), "%s: the title and the buttons are on screen %s" % [at, str(off)])
+	_check_card_look(at, dialog, view, bool(_settings.get(&"high_contrast_mode")))
 	var overflows: bool = false
 	if body.visible:
 		var text: Control = body.get_child(0) as Control
