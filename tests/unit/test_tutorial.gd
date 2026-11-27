@@ -797,12 +797,16 @@ func test_stage_leaves_what_a_shatter_leaves_behind() -> void:
 
 
 ## Risk "three replay copies": everything new is in ReplayLooks, and the
-## board and the stage make the same calls. The old operator effects are gone.
+## board and the stage make the same calls (the stage through its replay
+## loop, src/particles/log_replay.gd, entry-menu plan T4a). The old
+## operator effects are gone.
 func test_stage_and_board_drive_the_same_looks() -> void:
 	var stage_source: String = FileAccess.get_file_as_string("res://src/ui/tutorial_stage.gd")
+	var loop_source: String = FileAccess.get_file_as_string("res://src/particles/log_replay.gd")
 	var board_source: String = FileAccess.get_file_as_string("res://src/main/game_board.gd")
+	assert_true(stage_source.contains("LogReplay.new("), "the stage replays through LogReplay")
 	for call: String in ["_looks.begin(", "_looks.start_step(", "_looks.land_step(", "_looks.frame(", "_looks.finish(", "_looks.light_up("]:
-		assert_true(stage_source.contains(call), "the stage calls %s" % call)
+		assert_true(loop_source.contains(call), "the stage's loop calls %s" % call)
 		assert_true(board_source.contains(call), "the board calls %s" % call)
 	var constants: Dictionary = (ParticleSpawner as Script).get_script_constant_map()
 	for old: String in ["EFFECT_MERGE", "EFFECT_SHATTER", "EFFECT_PING", "EFFECT_SHARDS"]:

@@ -19,29 +19,29 @@ extends Control
 ## shown. When everything has played the stage settles on the static
 ## illustration and emits `finished`.
 ##
+## THE REPLAY LOOP is src/particles/log_replay.gd (LogReplay), shared with
+## the title's stage (entry-menu plan T4a): it moves, lines up, lands and
+## restacks the particles of each cascade step and drives the board's
+## ReplayLooks (src/particles/replay_looks.gd). This stage owns the time (its
+## queue) and drives the replay: the first "step" entry of a beat begin()s it
+## with that beat's TurnResult, each "step" entry start_step()s its step and
+## advance_step()s it every frame, the "marks" entry after a beat's last step
+## is the replay's tail (begin_tail() / advance_tail(): the looks run on from
+## the end of the last step, so a window still open eases to its end and is
+## never cut), and feed() writes the looks every frame after the queue moved
+## on, so a window crosses from one step entry into the next. finish() comes
+## at the next beat's "plan" entry, in _show_final() and in _stop().
+##
 ## WHAT OPERATORS SHOW (spec 15.33, particles plan T9): as on the board, the
 ## beads themselves show what an operator does (into the glass under its
-## sign, the digit that counts, the peel, the fan), its own light plays and
-## a Tide leaves its ghost or skin. All of it is the board's driver,
-## src/particles/replay_looks.gd (ReplayLooks), fed from this stage's queue
-## clock; nothing of it is copied here. The calls, each next to the board's:
-##   begin()       at the first "step" entry of a beat, with the
-##                 OperatorEffectPlan of that beat's TurnResult
-##   start_step()  at the end of _start_step(), once the step's particles
-##                 know where they go: the step's meetings are found from
-##                 that (ParticleSpawner THE MEETINGS; a look only)
-##   light_up()    in _land_step(), for each acting operator of the step,
-##                 with lead 0: the stage has no ReplayLightPlan, so the
-##                 light starts AT the landing, as its pill's does, and
-##                 peaks half a second later
-##   land_step()   in _land_step(), after the events and the restack
-##   frame()       every frame of a "step" entry with _entry_t / seconds, so
-##                 a window crosses from one step entry into the next; after
-##                 a beat's last step the "marks" entry feeds it on (the
-##                 last step, fraction 1 + its own time in steps), so a
-##                 window still open eases to its end there and is never cut
-##   finish()      at the next beat's "plan" entry, in _show_final() and in
-##                 _stop()
+## sign, the digit that counts, the peel, the fan), its own light plays (at
+## the landing, lead 0: the stage has no ReplayLightPlan, so the light
+## starts AT the landing, as its pill's does, and peaks half a second later)
+## and a Tide leaves its ghost or skin. Nothing of it is copied here. What
+## the stage adds lives in the replay's callbacks: the spawn sparkle, the
+## collector's count and flash, the "lost" mark and the refused edge, the
+## operator's pill light and floating word, the combo ring, the gauge, and
+## the cue.
 ## The settled picture and reduced motion show none of it (the words do);
 ## a light or remains still lit when the picture settles falls on its own
 ## (_show_final() clears the particles without `effects_too`).
@@ -83,8 +83,7 @@ const OperatorView := preload("res://src/operators/operator_view.gd")
 const Particle := preload("res://src/particles/particle.gd")
 const ParticleSpawner := preload("res://src/particles/particle_spawner.gd")
 const StackLine := preload("res://src/particles/stack_line.gd")
-const ReplayLooks := preload("res://src/particles/replay_looks.gd")
-const OperatorEffectPlan := preload("res://src/systems/operator_effect_plan.gd")
+const LogReplay := preload("res://src/particles/log_replay.gd")
 const PillColors := preload("res://src/ui/look/pill_colors.gd")
 const EntropyGauge := preload("res://src/ui/entropy_gauge.gd")
 const I18n := preload("res://src/systems/i18n.gd")
@@ -93,7 +92,7 @@ const GRID_CELL_SCENE: PackedScene = preload("res://src/grid/grid_cell.tscn")
 ## Seconds per cascade step (slower than the board: this is for reading).
 const STEP_SECONDS: float = 0.55
 ## Part of a step spent sliding; the rest shows what happened on arrival.
-const MOVE_FRACTION: float = 0.6
+const MOVE_FRACTION: float = LogReplay.MOVE_FRACTION
 const TAP_SECONDS: float = 0.45
 const ACTION_SECONDS: float = 0.6
 const BEAT_PAUSE: float = 0.55
@@ -124,14 +123,8 @@ var _queue: Array[Dictionary] = []
 var _entry: Dictionary = {}
 var _entry_t: float = 0.0
 var _cue_done: bool = true
-var _result: TurnResult = null
-var _landed: bool = true
-var _moves: Array[Particle] = []
-# WHAT OPERATORS SHOW: the driver, the plan of the beat being replayed (null
-# between beats) and the step it was last told.
-var _looks: ReplayLooks = ReplayLooks.new()
-var _effect_plan: OperatorEffectPlan = null
-var _looks_step: int = 0
+# THE REPLAY LOOP: plays the beat's TurnResult on _particles (made in _ready()).
+var _replay: LogReplay = null
 var _delivered: PackedInt32Array = PackedInt32Array()
 var _chaos_shown: float = 0.0
 var _taps: Array[Dictionary] = []
@@ -174,6 +167,14 @@ func _ready() -> void:
 	_particles.name = "Particles"
 	_particles.sign_lit = _sign_lit
 	_board.add_child(_particles)
+	_replay = LogReplay.new(_particles, STEP_SECONDS, MOVE_FRACTION)
+	_replay.on_spawn = _on_spawn
+	_replay.on_collect = _on_collect
+	_replay.on_lost = _on_lost
+	_replay.on_operate = _on_operate
+	_replay.on_combo = _on_combo
+	_replay.on_entropy = _on_entropy
+	_replay.on_landed = _on_landed
 	_top = _plain("Top")
 	_top.draw.connect(_draw_top)
 	_board.add_child(_top)
@@ -355,10 +356,7 @@ func _stop() -> void:
 	_entry = {}
 	_entry_t = 0.0
 	_cue_done = true
-	_result = null
 	_end_looks()
-	_landed = true
-	_moves.clear()
 	_taps.clear()
 	_action_mark = {}
 	_frame = null
@@ -595,7 +593,6 @@ func _show_final() -> void:
 	# Lit lights and remains fall on their own; waiting ones were never lit.
 	_particles.clear()
 	_particles.drop_waiting()
-	_moves.clear()
 	_taps.clear()
 	_action_mark = {}
 	_show_plan(last)
@@ -1031,14 +1028,13 @@ func _enter(entry: Dictionary) -> void:
 			var beat_index: int = entry["beat"]
 			var step_index: int = entry["step"]
 			_action_mark = {}
-			_result = _run.beats[beat_index].result
-			if _effect_plan == null or step_index == 0:
-				# WHAT OPERATORS SHOW: a new beat's replay begins.
-				_effect_plan = OperatorEffectPlan.build(_result)
-				_looks.begin(_effect_plan, _particles, MOVE_FRACTION)
-			_start_step(step_index)
+			if not _replay.has_plan() or step_index == 0:
+				# A new beat's replay begins.
+				_replay.begin(_run.beats[beat_index].result)
+			_replay.start_step(step_index)
 		&"marks":
 			var beat_index: int = entry["beat"]
+			_replay.begin_tail()
 			_show_waiting(_run.beats[beat_index].waiting_after)
 		&"settle":
 			_show_final()
@@ -1066,20 +1062,16 @@ func _process(delta: float) -> void:
 	var seconds: float = _entry.get("s", 0.0)
 	match kind:
 		&"step":
-			if not _landed:
-				var travelled: float = clampf(_entry_t / (seconds * MOVE_FRACTION), 0.0, 1.0)
-				var eased: float = travelled * travelled * (3.0 - 2.0 * travelled)
-				for particle: Particle in _moves:
-					if is_instance_valid(particle):
-						particle.position = particle.move_from.lerp(particle.move_to, eased)
-				if travelled >= 1.0:
-					_land_step()
+			# The slide, then the landing (LogReplay).
+			_replay.advance_step(delta)
+		&"marks":
+			_replay.advance_tail(delta)
 		&"settle":
 			_frame_alpha = clampf(_entry_t / maxf(0.01, seconds), 0.0, 1.0)
 			_top.queue_redraw()
 	if _entry_t >= seconds:
-		if kind == &"step" and not _landed:
-			_land_step()
+		if kind == &"step" and not _replay.is_landed():
+			_replay.land()
 		if kind == &"settle":
 			_frame_alpha = 1.0
 			_top.queue_redraw()
@@ -1087,25 +1079,21 @@ func _process(delta: float) -> void:
 	_feed_looks()
 
 
-# WHAT OPERATORS SHOW: the replay position of this frame, from the queue
-# clock. A "step" entry is its step and the part of it that has passed; the
-# "marks" entry after a beat's last step runs that step on past its end.
+# The replay position of this frame, from the queue clock (LogReplay.feed():
+# a "step" entry is its step and the part of it that has passed; the "marks"
+# entry after a beat's last step runs that step on past its end).
 func _feed_looks() -> void:
-	if _effect_plan == null or not _playing:
+	if not _playing or _replay == null:
 		return
 	var kind: StringName = _entry.get("k", &"wait")
-	var seconds: float = maxf(0.01, _entry.get("s", 0.0))
-	if kind == &"step":
-		_looks.frame(_looks_step, clampf(_entry_t / seconds, 0.0, 1.0), _landed)
-	elif kind == &"marks":
-		_looks.frame(_looks_step, 1.0 + _entry_t / STEP_SECONDS, true)
+	if kind == &"step" or kind == &"marks":
+		_replay.feed()
 
 
-# Ends the looks at once: every bead neutral, no sign (ReplayLooks.finish()).
+# Ends the looks at once: every bead neutral, no sign (LogReplay.finish()).
 func _end_looks() -> void:
-	_looks.finish()
-	_effect_plan = null
-	_looks_step = 0
+	if _replay != null:
+		_replay.finish()
 
 
 # SIGNS (ParticleSpawner): how lit the pill of `cell` is, as its own sign is
@@ -1115,153 +1103,80 @@ func _sign_lit(cell: Vector2i) -> float:
 	return PillColors.page_ease(view.light_level()) if view != null else 0.0
 
 
-## Everything moves first; particles heading for the same cell line up on
-## their travel line (ParticleSpawner.line_up(), as on the board).
-func _start_step(index: int) -> void:
-	_landed = false
-	_moves.clear()
-	_entry["step"] = index
-	_looks_step = index
-	var step: Array = _result.steps[index]
-	var heading: Dictionary[Vector2i, Array] = {}
-	for event: Dictionary in step:
-		var kind: StringName = event["t"]
-		if kind != &"move":
-			continue
-		var id: int = event["id"]
-		var to: Vector2i = event["to"]
-		var particle: Particle = _particles.get_particle(id)
-		if particle == null:
-			continue
-		particle.cell = to
-		if not heading.has(to):
-			var new_group: Array[Particle] = []
-			heading[to] = new_group
-		var group: Array[Particle] = heading[to]
-		group.append(particle)
-	for to: Vector2i in heading:
-		var group: Array[Particle] = heading[to]
-		_particles.line_up(group)
-		for particle: Particle in group:
-			particle.move_from = particle.position
-			particle.move_to = _particles.cell_center(to) + particle.stack_offset
-			_moves.append(particle)
-	# After the moves are known: the step's meetings are found from them.
-	_looks.start_step(index)
-	if _moves.is_empty():
-		_land_step()
+# ----------------------------------------------------------------------------
+# What the stage adds to the replay (LogReplay callbacks)
+# ----------------------------------------------------------------------------
+
+func _text_size() -> int:
+	return ThemePalette.fitted_font_size(_cell, 0.23, 0.32)
 
 
-## The particles have arrived: everything else of the step happens.
-func _land_step() -> void:
-	_landed = true
-	for particle: Particle in _moves:
-		if is_instance_valid(particle):
-			particle.position = particle.move_to
-	_moves.clear()
-	var step_index: int = _entry.get("step", 0)
-	var beat_index: int = _entry.get("beat", 0)
-	var touched: Dictionary[Vector2i, bool] = {}
-	var step: Array = _result.steps[step_index]
-	var text_size: int = ThemePalette.fitted_font_size(_cell, 0.23, 0.32)
-	for event: Dictionary in step:
-		var kind: StringName = event["t"]
-		match kind:
-			&"spawn":
-				var spawned: Particle = _particles.spawn(event)
-				_particles.add_effect(ParticleSpawner.EFFECT_SPAWN, spawned.position, ThemePalette.particle_color(spawned.type), "", 0.4)
-				var spawn_pos: Vector2i = event["pos"]
-				touched[spawn_pos] = true
-			&"collect":
-				var collect_id: int = event["id"]
-				var collect_pos: Vector2i = event["pos"]
-				var zone_index: int = event["zone_index"]
-				var density: int = event["density"]
-				_particles.remove(collect_id)
-				if zone_index >= 0 and zone_index < _delivered.size():
-					_delivered[zone_index] += density
-				_show_delivered(_delivered)
-				var collector_cell: GridCell = _cells.get(collect_pos)
-				if collector_cell != null:
-					collector_cell.collected()
-				_particles.add_effect(ParticleSpawner.EFFECT_COLLECT, _center(collect_pos), ThemePalette.good(), "", 0.5)
-			&"lost":
-				var lost_id: int = event["id"]
-				var lost_pos: Vector2i = event["pos"]
-				var lost: Particle = _particles.get_particle(lost_id)
-				var at: Vector2 = lost.position if lost != null else _center(lost_pos)
-				at = _clamp_to_board(at, 0.12)
-				_particles.remove(lost_id)
-				_particles.add_effect(ParticleSpawner.EFFECT_LOST, at, ThemePalette.stage_muted(), "", 0.8)
-				_particles.add_effect(ParticleSpawner.EFFECT_TEXT, at + Vector2(0.0, _cell * 0.3), ThemePalette.stage_muted(), I18n.t("lost"), 1.1, text_size)
-				var lost_cell: GridCell = _cells.get(lost_pos)
-				if lost_cell != null and lost_cell.kind != GameTypes.CellKind.EMPTY:
-					lost_cell.refused()
-			&"operate":
-				_show_operate(event, text_size)
-				var op_pos: Vector2i = event["pos"]
-				touched[op_pos] = true
-			&"combo":
-				var combo_name: String = GameTypes.combo_title(event)
-				var multiplier: int = event["multiplier"]
-				var combo_pos: Vector2i = event["pos"]
-				_particles.add_effect(ParticleSpawner.EFFECT_RING, _center(combo_pos), UiStyle.color(&"status.warn"), "", 0.8)
-				_particles.add_effect(
-					ParticleSpawner.EFFECT_TEXT, _center(combo_pos) - Vector2(0.0, _cell * 0.75),
-					UiStyle.color(&"status.warn"), "%s x%d" % [combo_name, multiplier], 1.6, text_size)
-			&"entropy":
-				var chaos: float = event["chaos"]
-				_show_chaos(chaos, text_size)
-	for pos: Vector2i in touched:
-		_restack(pos)
-	if _effect_plan != null:
-		# WHAT OPERATORS SHOW: each acting operator's own light starts here,
-		# with its pill's (lead 0); then, after the restack, the looks read
-		# where the outputs' slots are and a Tide leaves what it leaves.
-		for acted: Dictionary in _effect_plan.of_step(step_index):
-			_looks.light_up(acted["key"], 0.0, STEP_SECONDS)
-		_looks.land_step(step_index)
-	_reach_cue(beat_index, -1, step_index)
+func _on_spawn(spawned: Particle, _event: Dictionary) -> void:
+	_particles.add_effect(ParticleSpawner.EFFECT_SPAWN, spawned.position, ThemePalette.particle_color(spawned.type), "", 0.4)
 
 
-func _restack(pos: Vector2i) -> void:
-	var here: Array[Particle] = _particles.particles_in_cell(pos)
-	_particles.line_up(here)
-	for particle: Particle in here:
-		particle.position = _particles.cell_center(pos) + particle.stack_offset
-		particle.move_from = particle.position
-		particle.move_to = particle.position
+func _on_collect(event: Dictionary) -> void:
+	var collect_pos: Vector2i = event["pos"]
+	var zone_index: int = event["zone_index"]
+	var density: int = event["density"]
+	if zone_index >= 0 and zone_index < _delivered.size():
+		_delivered[zone_index] += density
+	_show_delivered(_delivered)
+	var collector_cell: GridCell = _cells.get(collect_pos)
+	if collector_cell != null:
+		collector_cell.collected()
+	_particles.add_effect(ParticleSpawner.EFFECT_COLLECT, _center(collect_pos), ThemePalette.good(), "", 0.5)
 
 
-func _show_operate(event: Dictionary, text_size: int) -> void:
+func _on_lost(event: Dictionary, where: Vector2) -> void:
+	var lost_pos: Vector2i = event["pos"]
+	var at: Vector2 = _clamp_to_board(where, 0.12)
+	_particles.add_effect(ParticleSpawner.EFFECT_LOST, at, ThemePalette.stage_muted(), "", 0.8)
+	_particles.add_effect(ParticleSpawner.EFFECT_TEXT, at + Vector2(0.0, _cell * 0.3), ThemePalette.stage_muted(), I18n.t("lost"), 1.1, _text_size())
+	var lost_cell: GridCell = _cells.get(lost_pos)
+	if lost_cell != null and lost_cell.kind != GameTypes.CellKind.EMPTY:
+		lost_cell.refused()
+
+
+## After LogReplay has removed the inputs and applied the outputs: the pill
+## lights at the landing and the word for what happened floats over it (the
+## operator's own light and what the beads show come from ReplayLooks).
+func _on_operate(event: Dictionary) -> void:
 	var pos: Vector2i = event["pos"]
-	var removed: Array = event["removed"]
-	var outputs: Array = event["outputs"]
 	var kind: StringName = event["kind"]
-	for removed_id: int in removed:
-		_particles.remove(removed_id)
-	for snapshot: Dictionary in outputs:
-		var out_id: int = snapshot["id"]
-		var existing: Particle = _particles.get_particle(out_id)
-		if existing != null:
-			existing.apply_snapshot(snapshot)
-			existing.cell = pos
-		else:
-			_particles.spawn(snapshot)
-	var view: OperatorView = _views.get(pos)
 	if kind == GameTypes.KIND_PASS:
 		return
+	var view: OperatorView = _views.get(pos)
 	var at: Vector2 = _center(pos)
 	var word: String = TutorialDemo.operate_word(event)
-	# The pill lights at the landing; the operator's own light and what the
-	# beads show come from ReplayLooks (_land_step()).
 	if view != null:
 		view.light_up()
 	# The word for what happened, in step with it.
 	var word_color: Color = ThemePalette.text()
 	if TutorialDemo.discarded_density(event) > 0:
 		word_color = ThemePalette.stage_muted()
-	_particles.add_effect(ParticleSpawner.EFFECT_TEXT, at - Vector2(0.0, _cell * 0.42), word_color, word, 1.3, text_size)
+	_particles.add_effect(ParticleSpawner.EFFECT_TEXT, at - Vector2(0.0, _cell * 0.42), word_color, word, 1.3, _text_size())
+
+
+func _on_combo(event: Dictionary) -> void:
+	var combo_name: String = GameTypes.combo_title(event)
+	var multiplier: int = event["multiplier"]
+	var combo_pos: Vector2i = event["pos"]
+	_particles.add_effect(ParticleSpawner.EFFECT_RING, _center(combo_pos), UiStyle.color(&"status.warn"), "", 0.8)
+	_particles.add_effect(
+		ParticleSpawner.EFFECT_TEXT, _center(combo_pos) - Vector2(0.0, _cell * 0.75),
+		UiStyle.color(&"status.warn"), "%s x%d" % [combo_name, multiplier], 1.6, _text_size())
+
+
+func _on_entropy(event: Dictionary) -> void:
+	var chaos: float = event["chaos"]
+	_show_chaos(chaos, _text_size())
+
+
+## The step has landed: the cue may be reached.
+func _on_landed(step_index: int) -> void:
+	var beat_index: int = _entry.get("beat", 0)
+	_reach_cue(beat_index, -1, step_index)
 
 
 ## The gauge follows the cascade, and says by how much it just moved.

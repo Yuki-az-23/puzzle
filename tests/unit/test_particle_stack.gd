@@ -6,7 +6,8 @@ extends "res://tests/test_base.gd"
 ## offset, lead, last, digit and draw order StackLine.slots() names (a short
 ## line, a string of 12, two axes in a cell); stack_scale()'s table; a
 ## particle whose digit is hidden writes none, except in the debug
-## wireframe; and that game_board.gd and tutorial_stage.gd have no ring fan
+## wireframe; and that game_board.gd, tutorial_stage.gd and its replay loop
+## (log_replay.gd) have no ring fan
 ## of their own left (no _stack_offset, they call line_up()).
 
 const StackLine := preload("res://src/particles/stack_line.gd")
@@ -158,11 +159,14 @@ func test_a_hidden_digit_writes_nothing() -> void:
 
 
 func test_board_and_tutorial_have_no_fan_of_their_own() -> void:
-	for path: String in ["res://src/main/game_board.gd", "res://src/ui/tutorial_stage.gd"]:
+	# The tutorial stage replays through LogReplay (entry-menu plan T4a),
+	# which lines the stacks up for it.
+	for path: String in ["res://src/main/game_board.gd", "res://src/ui/tutorial_stage.gd", "res://src/particles/log_replay.gd"]:
 		var source: String = FileAccess.get_file_as_string(path)
 		assert_false(source.is_empty(), "%s can be read" % path)
 		assert_eq(source.find("_stack_offset("), -1, "%s has no ring fan" % path)
 		assert_eq(source.find("func _stack_scale("), -1, "%s has no scale table of its own" % path)
-		assert_true(source.find(".line_up(") >= 0, "%s lines its stacks up with the ParticleSpawner" % path)
+		if not path.ends_with("tutorial_stage.gd"):
+			assert_true(source.find(".line_up(") >= 0, "%s lines its stacks up with the ParticleSpawner" % path)
 	var stage: String = FileAccess.get_file_as_string("res://src/ui/tutorial_stage.gd")
 	assert_true(stage.find("StackLine.slots(") >= 0, "the tutorial's still picture uses StackLine too")
