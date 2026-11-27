@@ -258,6 +258,21 @@ func frame(index: int = -1) -> Frame:
 	return picture
 
 
+## The static illustration of one resolved turn on its own (no demo, no
+## beat): its particle part (segments, ghosts, ends, labels, emitted) from
+## `result`'s event log, and `layout` as the operators it met. frame() fills
+## the same parts the same way; the title's still picture (entry menu plan
+## 2.4, item 6) is drawn from this. Pure.
+static func frame_of(result: TurnResult, grid_size: Vector2i, layout: Array[Dictionary] = []) -> Frame:
+	var picture: Frame = Frame.new()
+	picture.layout = layout.duplicate(true)
+	if result == null:
+		return picture
+	picture.pulsed = true
+	_trace(result, picture, grid_size)
+	return picture
+
+
 ## The whole demo as sentences for a screen reader: what is placed, what each
 ## operator does, what is collected and lost, where the gauge ends.
 func describe() -> String:

@@ -324,6 +324,86 @@ func test_the_still_cycle_is_fixed_and_shows_two_types() -> void:
 
 
 # ----------------------------------------------------------------------------
+# The merged log (THE MERGED LOG)
+# ----------------------------------------------------------------------------
+
+func test_every_take_starts_on_a_whole_step() -> void:
+	for visit: int in VISITS:
+		for made: TitleStage.Cycle in _cycles_of(visit, CYCLES):
+			assert_true(TitleStage.starts_on_steps(made), "visit %d: %s starts at %.3f / %.3f s" % [visit, _signature(made), made.right_start, made.left_start])
+
+
+func test_the_merged_log_holds_both_takes_step_by_step() -> void:
+	for visit: int in 3:
+		for made: TitleStage.Cycle in _cycles_of(visit, 6):
+			var log: TurnResult = TitleStage.merged(made)
+			var shift_r: int = TitleStage.step_of(made.right_start)
+			var shift_l: int = TitleStage.step_of(made.left_start)
+			var wanted: int = maxi(shift_r + made.right.result.steps.size(), shift_l + made.left.result.steps.size())
+			assert_eq(log.steps.size(), wanted, "as many steps as the later take ends on")
+			assert_near(float(log.steps.size()) * TitleStage.STEP_SECONDS, made.duration, "the merged log lasts the cycle", 0.001)
+			for i: int in log.steps.size():
+				var expected: int = 0
+				for pair: Array in [[made.right, shift_r], [made.left, shift_l]]:
+					var take: TitleStage.Take = pair[0]
+					var k: int = i - int(pair[1])
+					if k >= 0 and k < take.result.steps.size():
+						expected += (take.result.steps[k] as Array).size()
+				assert_eq((log.steps[i] as Array).size(), expected, "step %d has the events of both takes" % i)
+			assert_eq(log.collected_count, made.right.result.collected_count + made.left.result.collected_count)
+
+
+func test_the_left_takes_ids_are_moved_up_and_nothing_else_changes() -> void:
+	var made: TitleStage.Cycle = TitleStage.still_cycle()
+	var log: TurnResult = TitleStage.merged(made)
+	var shift: int = TitleStage.step_of(made.left_start)
+	var right_ids: Dictionary[int, bool] = {}
+	for step: Array in made.right.result.steps:
+		for event: Dictionary in step:
+			if event.has("id") and StringName(event["t"]) != &"combo":
+				right_ids[int(event["id"])] = true
+	for k: int in made.left.result.steps.size():
+		var source: Array = made.left.result.steps[k]
+		var merged_step: Array = log.steps[k + shift]
+		var left_part: Array = merged_step.slice(merged_step.size() - source.size())
+		for j: int in source.size():
+			var before: Dictionary = source[j]
+			var after: Dictionary = left_part[j]
+			assert_eq(after["t"], before["t"], "the same event")
+			match StringName(before["t"]):
+				&"spawn", &"move", &"collect", &"lost":
+					assert_eq(int(after["id"]), int(before["id"]) + TitleStage.LEFT_ID_OFFSET)
+					assert_false(right_ids.has(int(after["id"])), "no id is shared with the other take")
+				&"operate":
+					assert_eq(after["pos"], before["pos"])
+					assert_eq(after["dir"], before["dir"], "an operate keeps its own take's facing")
+					for i: int in (before["inputs"] as Array).size():
+						assert_eq(int(after["inputs"][i]), int(before["inputs"][i]) + TitleStage.LEFT_ID_OFFSET)
+					for i: int in (before["outputs"] as Array).size():
+						assert_eq(int(after["outputs"][i]["id"]), int(before["outputs"][i]["id"]) + TitleStage.LEFT_ID_OFFSET)
+					for a: int in (before["actions"] as Array).size():
+						for i: int in (before["actions"][a]["outputs"] as Array).size():
+							assert_eq(int(after["actions"][a]["outputs"][i]), int(before["actions"][a]["outputs"][i]) + TitleStage.LEFT_ID_OFFSET)
+	# The take's own log is not changed by the merge.
+	var first: Dictionary = made.left.result.steps[0][0]
+	assert_true(int(first["id"]) < TitleStage.LEFT_ID_OFFSET, "the take keeps its own ids")
+
+
+func test_merged_meetings_fall_in_the_step_where_the_beads_pass() -> void:
+	for visit: int in 3:
+		for made: TitleStage.Cycle in _cycles_of(visit, 6):
+			var list: Array[Dictionary] = TitleStage.merged_meetings(made)
+			assert_eq(list.size(), made.meetings.size())
+			for i: int in list.size():
+				var t: float = made.meetings[i]["t"]
+				var step: int = list[i]["step"]
+				assert_true(t >= float(step) * TitleStage.STEP_SECONDS - 0.0001 and t <= float(step + 1) * TitleStage.STEP_SECONDS + 0.0001,
+					"meeting at %.3f s is in step %d" % [t, step])
+				assert_eq(int(list[i]["b"]), int(made.meetings[i]["b"]) + TitleStage.LEFT_ID_OFFSET)
+				assert_eq(int(list[i]["a"]), int(made.meetings[i]["a"]))
+
+
+# ----------------------------------------------------------------------------
 # Purity
 # ----------------------------------------------------------------------------
 

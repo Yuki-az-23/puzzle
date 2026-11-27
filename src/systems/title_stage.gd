@@ -86,6 +86,20 @@ extends RefCounted
 ## last moment; when hold is released, the gap begins. step(a); step(b)
 ## equals step(a + b) while hold does not change.
 ##
+## THE MERGED LOG (merged(), merged_meetings(); entry menu plan T4b). The
+## view replays both takes as ONE event log on one particle layer, so one
+## replay, one light plan and one effect plan serve both: merged step i
+## holds the events of the right take's step i - step_of(right_start) and
+## of the left take's step i - step_of(left_start) (every start is a whole
+## number of steps; the test checks it), right take first. The left take's
+## particle ids are moved up by LEFT_ID_OFFSET (in "spawn", "move",
+## "collect" and "lost", in an "operate"'s inputs, removed, outputs and
+## actions), so no id is shared. Nothing else of an event changes: each
+## operate keeps its own take's facing. merged_meetings() gives the
+## meetings as {step, a, b} in merged ids: `step` is the merged step in
+## whose window the two beads pass (the view hands the pair to the particle
+## layer when that step starts).
+##
 ## It never touches anything outside itself: no GameEvents signal, no save,
 ## no play data, no sound, no vibration (a source scan in the test).
 
@@ -146,6 +160,8 @@ const CROSS_X: float = 5.5
 const MEETINGS_MAX: int = 6
 ## Draws of a pairing before still_cycle() plays instead.
 const PAIR_TRIES: int = 32
+## Added to the left take's particle ids in the merged log.
+const LEFT_ID_OFFSET: int = 1000
 
 const OP_KEYS: Dictionary = {
 	GameTypes.OpType.ADDER: "adder", GameTypes.OpType.SUBTRACTOR: "subtractor",
@@ -622,3 +638,82 @@ static func _crossing(made: Cycle, a: int, b: int) -> Dictionary:
 # How far bead `a` (going right) stands beyond bead `b` (going left) at `t`.
 static func _gap(made: Cycle, a: int, b: int, t: float) -> float:
 	return made.right.x_at(a, t - made.right_start) - made.left.x_at(b, t - made.left_start)
+
+
+## The whole number of steps `seconds` is (see THE MERGED LOG).
+static func step_of(seconds: float) -> int:
+	return roundi(seconds / STEP_SECONDS)
+
+
+## True when both takes of `made` start on a whole step.
+static func starts_on_steps(made: Cycle) -> bool:
+	for start: float in [made.right_start, made.left_start]:
+		if absf(start / STEP_SECONDS - float(step_of(start))) > 0.0001:
+			return false
+	return true
+
+
+## Both takes of `made` as one event log (THE MERGED LOG in the header).
+## An empty TurnResult when a take was not played.
+static func merged(made: Cycle) -> TurnResult:
+	var out: TurnResult = TurnResult.new()
+	if made == null or made.right == null or made.left == null or made.right.result == null or made.left.result == null:
+		return out
+	var count: int = 0
+	for take: Take in made.takes():
+		count = maxi(count, step_of(made.start_of(take)) + take.result.steps.size())
+	var steps: Array = []
+	for i: int in count:
+		steps.append([])
+	for take: Take in made.takes():
+		var shift: int = step_of(made.start_of(take))
+		var offset: int = 0 if take == made.right else LEFT_ID_OFFSET
+		for k: int in take.result.steps.size():
+			var into: Array = steps[k + shift]
+			for event: Dictionary in take.result.steps[k]:
+				into.append(_moved_ids(event, offset))
+		out.emitted_count += take.result.emitted_count
+		out.collected_count += take.result.collected_count
+		out.lost_count += take.result.lost_count
+	out.steps = steps
+	out.step_count = maxi(0, count - 1)
+	return out
+
+
+## The meetings of `made` in merged ids: [{step, a, b}], in the order of
+## Cycle.meetings.
+static func merged_meetings(made: Cycle) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if made == null:
+		return out
+	var last: int = maxi(0, merged(made).steps.size() - 1)
+	for meeting: Dictionary in made.meetings:
+		var t: float = meeting["t"]
+		var step: int = clampi(ceili(t / STEP_SECONDS - 0.0001) - 1, 0, last)
+		out.append({"step": step, "a": int(meeting["a"]), "b": int(meeting["b"]) + LEFT_ID_OFFSET})
+	return out
+
+
+# A copy of `event` with every particle id moved up by `offset`.
+static func _moved_ids(event: Dictionary, offset: int) -> Dictionary:
+	var copy: Dictionary = event.duplicate(true)
+	if offset == 0:
+		return copy
+	var kind: StringName = copy["t"]
+	match kind:
+		&"spawn", &"move", &"collect", &"lost":
+			copy["id"] = int(copy["id"]) + offset
+		&"operate":
+			_move_list(copy["inputs"], offset)
+			_move_list(copy["removed"], offset)
+			for output: Dictionary in copy["outputs"]:
+				output["id"] = int(output["id"]) + offset
+			for action: Dictionary in copy["actions"]:
+				_move_list(action["inputs"], offset)
+				_move_list(action["outputs"], offset)
+	return copy
+
+
+static func _move_list(ids: Array, offset: int) -> void:
+	for i: int in ids.size():
+		ids[i] = int(ids[i]) + offset

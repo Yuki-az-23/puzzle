@@ -587,6 +587,34 @@ func test_every_level_tutorial_loads_plays_and_matches_its_captions() -> void:
 	assert_true(levels_with_tutorial >= SHORT_CAPTION_LEVELS, "levels 1-%d have a tutorial (%d found)" % [SHORT_CAPTION_LEVELS, levels_with_tutorial])
 
 
+## frame_of() is frame()'s particle part for a turn on its own (the title's
+## still picture, entry menu plan 2.4 item 6).
+func test_frame_of_draws_a_turn_as_frame_does() -> void:
+	var level: LevelData = LevelData.load_from_file(_path(1))
+	var compared: int = 0
+	for step: TutorialData.Step in level.tutorial.steps:
+		if step.demo == null:
+			continue
+		var run: TutorialDemo = TutorialDemo.run(step.demo, step.cue)
+		for index: int in run.beats.size():
+			var beat: TutorialDemo.Beat = run.beats[index]
+			if beat.result == null:
+				continue
+			var whole: TutorialDemo.Frame = run.frame(index)
+			var alone: TutorialDemo.Frame = TutorialDemo.frame_of(beat.result, run.level.grid_size, beat.layout)
+			assert_eq(str(alone.segments), str(whole.segments))
+			assert_eq(str(alone.ghosts), str(whole.ghosts))
+			assert_eq(str(alone.ends), str(whole.ends))
+			assert_eq(str(alone.labels), str(whole.labels))
+			assert_eq(str(alone.layout), str(whole.layout))
+			assert_true(alone.pulsed)
+			compared += 1
+	assert_true(compared > 0, "level 1 has a demo that pulses")
+	var empty: TutorialDemo.Frame = TutorialDemo.frame_of(null, Vector2i(5, 3))
+	assert_false(empty.pulsed)
+	assert_true(empty.ghosts.is_empty())
+
+
 func test_mismatch_check_catches_a_wrong_caption() -> void:
 	# The consistency check above must be able to fail.
 	var level: LevelData = _level_with([{"caption": "The [subtractor:Tide] | [bad:shatters] it", "demo": _demo()}])
