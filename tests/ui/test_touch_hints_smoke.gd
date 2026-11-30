@@ -9,7 +9,7 @@ extends SceneTree
 ## It instantiates res://src/main/main.tscn with the real autoloads and
 ## drives it through GameEvents.navigate. Checks, at 1280x720 and at 960x540
 ## (the compact layout):
-##   - the HUD of level 1 (and level 23, the fullest rail): no button shows a
+##   - the HUD of level 2 (and level 23, the fullest rail): no button shows a
 ##     keycap (its icon is empty), every accessible description still names
 ##     the shortcut, and every essential HUD control lies inside the window
 ##     its tooltip has no "Shortcut:" and no keycap tooltip; the rewind
@@ -18,7 +18,7 @@ extends SceneTree
 ##     hint overlay's Hide and Restart buttons show no cap
 ##   - the operator tray draws no key numbers (what its last draw put on each
 ##     button, last_drawn_key()) and its tooltips name no key
-##   - level 1's tutorial draws its "caption_touch" on every step that has
+##   - level 2's tutorial (opened on request) draws its "caption_touch" on every step that has
 ##     one (the words the caption control was given), the keyed caption is
 ##     still what the tutorial says aloud, and its buttons show no cap and
 ##     no "Shortcut:" tooltip
@@ -30,7 +30,7 @@ extends SceneTree
 ##   - the result screen opens with no key hints (alpha 0, the Ctrl+Tab hint
 ##     hidden) even for a keyboard player (InputMode keyboard)
 ##   - the splash's Continue button shows no cap
-##   - touch help on level 1 (spec 15.23): a selected operator's status
+##   - touch help on level 2 (spec 15.23): a selected operator's status
 ##     reads "Tap again to turn, hold to remove, drag to move." with no key,
 ##     spoken with the keys; the hold ring (GameBoard.hold_ring_progress(),
 ##     the board's _process driven by hand) is hidden for the first
@@ -179,7 +179,7 @@ func _run() -> void:
 		var where: String = "%dx%d" % [size.x, size.y]
 		await _test_tutorial(where)
 		await _test_cue(where)
-		await _test_hud(1, where)
+		await _test_hud(2, where)
 		await _test_hud(23, where)
 		await _test_title(where)
 		await _test_settings(where)
@@ -265,11 +265,15 @@ func _start_level(n: int) -> Control:
 # ----------------------------------------------------------------------------
 
 func _test_tutorial(where: String) -> void:
-	_section("level 1 tutorial %s" % where)
-	# Spec 15.30: level 1 opens its tutorial on the first visit only.
+	_section("level 2 tutorial %s" % where)
+	# Spec 15.30 (simpler start): no level opens its tutorial by itself on
+	# the first visit; the Tutorial pill / key opens it. Level 2's first
+	# step has a caption_touch.
 	_saves.call("reset_tutorials")
-	var board: Control = await _start_level(1)
-	if not _check(board != null and bool(board.call("is_tutorial_open")), "%s: level 1 opens its tutorial" % where):
+	var board: Control = await _start_level(2)
+	if board != null:
+		board.call("request_tutorial")
+	if not _check(board != null and bool(board.call("is_tutorial_open")), "%s: level 2's tutorial opens on request" % where):
 		return
 	var tutorial: Control = board.call("get_tutorial")
 	var steps: Array = (board.get("level") as LevelData).tutorial.steps
@@ -377,7 +381,7 @@ func _test_hud(n: int, where: String) -> void:
 	await _frames(2)
 	_check(status != null and status.accessibility_name != status.text and status.accessibility_name.find(KeyBindings.label(KeyBindings.SELECT_OPS[0])) >= 0,
 		"%s level %d: the plan status is written without keys and spoken with them ('%s' / '%s')" % [where, n, status.text if status != null else "", status.accessibility_name if status != null else ""])
-	if n == 1:
+	if n == 2:
 		board.call("show_hint")
 		await _frames(3)
 		var overlay: Control = board.call("get_hint_overlay")
@@ -387,7 +391,8 @@ func _test_hud(n: int, where: String) -> void:
 		await _test_touch_help(board, hud, where)
 
 
-## The touch status line and the hold ring on level 1 (see the header).
+## The touch status line and the hold ring on level 2 (see the header;
+## level 1 is guided, where a placed Kin says "Now Pulse." instead).
 func _test_touch_help(board: Control, hud: Control, where: String) -> void:
 	_section("touch help %s" % where)
 	board.set_process(false)
@@ -750,8 +755,10 @@ func _test_key_press() -> void:
 		_section("a key press in the open tutorial (%s)" % how)
 		await _hide_again()
 		_saves.call("reset_tutorials")
-		var tutorial_board: Control = await _start_level(1)
-		if not _check(tutorial_board != null and bool(tutorial_board.call("is_tutorial_open")), "level 1 opens its tutorial"):
+		var tutorial_board: Control = await _start_level(2)
+		if tutorial_board != null:
+			tutorial_board.call("request_tutorial")
+		if not _check(tutorial_board != null and bool(tutorial_board.call("is_tutorial_open")), "level 2's tutorial opens on request"):
 			continue
 		var tutorial: Control = tutorial_board.call("get_tutorial")
 		var before: int = int((tutorial.call("state") as Dictionary).get("step", 0))

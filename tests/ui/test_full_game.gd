@@ -25,6 +25,10 @@ extends SceneTree
 ##   2. A deliberate failure (no operators placed): the result screen shows
 ##      "What went wrong", and "Retry and show my mistakes" opens the board
 ##      with the markers.
+##   2b. Two fails (spec 15.30): level 2 played from the title twice with
+##      nothing placed; the third fresh start opens its tutorial (the one
+##      start in this run that does, since no level opens it on the first
+##      visit), and its Skip button closes it.
 ##   3. Settings round trip from the board: a key is rebound in the Controls
 ##      section, Back returns to the same playthrough, and the new key works
 ##      on the board while the old one does not.
@@ -433,6 +437,7 @@ func _run() -> void:
 
 	await _test_all_levels()
 	await _test_failure_and_mistakes()
+	await _test_two_fails()
 	await _test_aria_absent()
 	await _test_aria_simulated()
 
@@ -711,6 +716,48 @@ func _test_settings_round_trip(board: Control) -> void:
 	_check(session.get_operator(pos).dir == GameTypes.rotate_cw(before), "the new key Q rotates the operator")
 	_bindings.reset_all()
 	_check(_bindings.is_all_default() and KeyBindings.label(KeyBindings.ROTATE) == "R", "the keys are back to their defaults")
+	await _back_to_title()
+
+
+# ----------------------------------------------------------------------------
+# 2b. Two tries that are not won open the tutorial on the next fresh start
+# ----------------------------------------------------------------------------
+
+func _test_two_fails() -> void:
+	_section("two fails open the tutorial (spec 15.30)")
+	var n: int = 2
+	await _back_to_title()
+	var fails_before: int = int(_save.call(&"get_fails", n))
+	_check(fails_before == 0 and not bool(_save.call(&"tutorial_popped", n)), "level %d: no fail yet (%d)" % [n, fails_before])
+	for attempt: int in 2:
+		var board: Control = await _open_level_from_title(n)
+		if board == null:
+			return
+		_check(_expect_start != TutorialPolicy.SHOW_TUTORIAL, "level %d, try %d: the tutorial is not due yet (%s)" % [n, attempt + 1, _expect_start])
+		await _close_start_panel(board, n, true)
+		var session: GameSession = _session_of(board)
+		var pulse_key: Key = _bound_key(KeyBindings.PULSE)
+		var guard: int = 0
+		while not session.is_finished and guard < 64:
+			guard += 1
+			await _key(pulse_key)
+			board.call(&"skip_replay")
+			await process_frame
+		_check(session.is_finished and session.outcome != GameTypes.OUTCOME_WIN, "level %d, try %d: an empty board does not win (%s)" % [n, attempt + 1, session.outcome])
+		await _back_to_title()
+	_check(int(_save.call(&"get_fails", n)) == fails_before + 2, "level %d: two fails are saved (%d)" % [n, int(_save.call(&"get_fails", n))])
+	var third: Control = await _open_level_from_title(n)
+	if third == null:
+		return
+	_check(_expect_start == TutorialPolicy.SHOW_TUTORIAL, "level %d: the third fresh start is due to open the tutorial (%s)" % [n, _expect_start])
+	await _close_start_panel(third, n, true)
+	_check(bool(_save.call(&"tutorial_popped", n)), "level %d: the opening is saved, once per level" % n)
+	await _back_to_title()
+	var fourth: Control = await _open_level_from_title(n)
+	if fourth == null:
+		return
+	_check(_expect_start != TutorialPolicy.SHOW_TUTORIAL, "level %d: once per level: the next start opens nothing (%s)" % [n, _expect_start])
+	await _close_start_panel(fourth, n, true)
 	await _back_to_title()
 
 

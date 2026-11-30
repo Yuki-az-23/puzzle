@@ -157,11 +157,13 @@ func test_waiting_levels() -> void:
 
 
 ## Spec 15.30: the levels that bring something new carry a one-line cue,
-## and only they: 6 (Tide), 7 (the gauge), 11 (Echo), 16 (Prism), 17 (notes),
+## and only they: 1-5 (World 1, one new limit per level: a Kin turns,
+## turning it, two streams in one Kin, an Observer's own type, Barriers and
+## the cap of 9), 6 (Tide), 7 (the gauge), 11 (Echo), 16 (Prism), 17 (notes),
 ## 19 (waiting Observers), 21 (the auto-pulse timer). Level 19 keeps its
 ## waiting Observers and its six tutorial steps (step 5 is waiting_trail).
 func test_cue_levels() -> void:
-	const CUE_LEVELS: Array[int] = [6, 7, 11, 16, 17, 19, 21]
+	const CUE_LEVELS: Array[int] = [1, 2, 3, 4, 5, 6, 7, 11, 16, 17, 19, 21]
 	var found: Array[int] = []
 	for n: int in range(1, GameTypes.LEVEL_COUNT + 1):
 		var path: String = "res://src/levels/data/world_%d/level_%02d.json" % [GameTypes.world_of(n), n]

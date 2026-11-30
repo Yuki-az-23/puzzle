@@ -533,12 +533,13 @@ func _test_level_select() -> void:
 		_check(_label_text("DetailLabel").contains("Level %d" % blocked), "it explains why instead")
 
 	# Progress shows up live.
-	_save.call(&"record_result", 1, 390, 3)
+	# Level 1's best play scores 230 (3 stars from 210).
+	_save.call(&"record_result", 1, 230, 3)
 	await _frames(2)
 	_check(_label_text("TotalStars") == "3 of 75 stars", "total stars follow SaveManager (got '%s')" % _label_text("TotalStars"))
 	var first: Button = _find("Level_01") as Button
 	_check(first != null and first.accessibility_name.contains("3 stars"), "level 1 shows 3 stars")
-	_check(first != null and first.accessibility_description.contains("390"), "level 1 shows its best score")
+	_check(first != null and first.accessibility_description.contains("230"), "level 1 shows its best score")
 
 	# Large text: the cards stack their lines and grow instead of clipping.
 	var height_before: float = first.custom_minimum_size.y

@@ -25,7 +25,7 @@ extends SceneTree
 ##   (each with an analysis: a failure, a win below 3 stars and a 3-star win;
 ##   both tabs, Summary and What went wrong, where the screen has them: a
 ##   3-star win has only Summary), and every step of a tutorial (--tutorial,
-##   default level 1).
+##   default level 5: three steps, one with key and touch captions).
 ## On each it runs the layout measurer (screens/layout_measurer.gd): one row
 ## per fixed region ("page", "squeeze", "parent", every scroll, "text"), each
 ## "short by N" px. On the board and the tutorial it also checks the HUD rail
@@ -51,8 +51,9 @@ extends SceneTree
 ## win3 and tab summary or mistakes (e.g. normal_1.0_result_win_mistakes);
 ## --only result_win3 picks the 3-star win, --only mistakes every "What went
 ## wrong" tab, --only result every result shot.
-## The attempts are played by the real GameSession: the failure is level 1
-## with nothing placed, the 3-star win level 1's stored solution, and the win
+## The attempts are played by the real GameSession: the failure is level
+## ATTEMPT_LEVEL (5) with nothing placed, the 3-star win its stored solution
+## (level 1 is guided and a one-move board, so its result says little), and the win
 ## below 3 stars the first level whose first-turn arrangement, left in place,
 ## wins short of 3 stars (spec 15.12 escalation; found at run time).
 ##
@@ -65,7 +66,7 @@ extends SceneTree
 ##                    a text that matches no shot fails the run (exit 253)
 ##   --scales a,b     font scales (default 0.8,1.0,1.5,2.0)
 ##   --level N        the board level (default 25)
-##   --tutorial N     the tutorial level (default 1)
+##   --tutorial N     the tutorial level (default 5)
 ##   --lang CODE      the game's language (spec 15.22; an I18n.LANGUAGES
 ##                    code, default en); PNG names then start with CODE_
 ##   --touch          a touch phone with no key pressed (spec 15.23:
@@ -103,6 +104,8 @@ const DEFAULT_SCALES: Array[float] = [0.8, 1.0, 1.5, 2.0]
 const WATCHDOG_SEC: float = 900.0
 ## The result attempts and tabs, in shot names result_<tag>_<tab>.
 const RESULT_TAGS: Array[String] = ["fail", "win", "win3"]
+## The level of the failure and the 3-star win, and the default tutorial.
+const ATTEMPT_LEVEL: int = 5
 const RESULT_TABS: Array[String] = ["summary", "mistakes"]
 const MAX_TUTORIAL_STEPS: int = 12
 const SETTINGS_TABS: Array[StringName] = [&"display", &"motion", &"sound", &"screen_reader", &"controls", &"progress"]
@@ -185,7 +188,7 @@ var _size: Vector2i = Vector2i(1280, 720)
 var _only: PackedStringArray = PackedStringArray()
 var _scales: Array[float] = DEFAULT_SCALES.duplicate()
 var _level: int = 25
-var _tutorial_level: int = 1
+var _tutorial_level: int = ATTEMPT_LEVEL
 var _verbose: bool = false
 var _stage_at: PackedStringArray = []
 ## --touch: key hints hidden as on a touch phone (KeyHints).
@@ -300,7 +303,10 @@ func _run() -> void:
 	_saves.set(&"save_path", _scratch_save)
 	_saves.call(&"load_from_disk")
 	_saves.call(&"reset_progress")
-	_saves.call(&"record_result", 1, 390, 2)
+	# Levels 1 (3 stars) and 2 (2 stars) won, level 3 open: scores inside
+	# their own star bands.
+	_saves.call(&"record_result", 1, 230, 3)
+	_saves.call(&"record_result", 2, 170, 2)
 	_real_settings_path = _settings.get(&"settings_path")
 	if FileAccess.file_exists(_scratch_settings):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(_scratch_settings))
@@ -645,7 +651,7 @@ func _play(number: int, plan: String) -> GameSession:
 ## "fail", "win" (below 3 stars) and "win3". A missing one counts as short.
 func _result_attempts() -> Array[Array]:
 	var attempts: Array[Array] = []
-	var fail: GameSession = _play(1, "none")
+	var fail: GameSession = _play(ATTEMPT_LEVEL, "none")
 	if fail != null and fail.outcome != GameTypes.OUTCOME_WIN:
 		attempts.append(["fail", fail])
 	else:
@@ -660,7 +666,7 @@ func _result_attempts() -> Array[Array]:
 		attempts.append(["win", partial])
 	else:
 		_report_missing("result_win")
-	var full: GameSession = _play(1, "solution")
+	var full: GameSession = _play(ATTEMPT_LEVEL, "solution")
 	if full != null and full.outcome == GameTypes.OUTCOME_WIN and full.stars == 3:
 		attempts.append(["win3", full])
 	else:

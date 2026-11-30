@@ -19,12 +19,13 @@ const OperatorBase := preload("res://src/operators/operator_base.gd")
 ## Levels where no spoilt play of the generator below wins with 1 or 2 stars.
 ## A level that stops yielding one must be added here, with its reason, by
 ## hand.
-## None today. (12 Double Time was here: its 1-star win, its _design's "one
+## 1 First Pulse: it requires every particle (3 of 3), so its only win is
+## the full line, 3 stars; a Kin one pulse late fails. (12 Double Time was here: its 1-star win, its _design's "one
 ## synced turn plus 2 from an unsynced turn", needs a turn arrangement the
 ## stored solution never uses, so the generator now also plays each level's
 ## _design_note_plans(). 19 Hot and Cold was here until the generator learnt
 ## to exchange two operators for one turn: its _design's 2-star line.)
-const NO_SUB_THREE_STAR_WIN: Array[int] = []
+const NO_SUB_THREE_STAR_WIN: Array[int] = [1]
 ## The generator's failures that get no pattern ({}, MissedPattern header
 ## "WHEN {} IS STILL POSSIBLE"), as "level N, how". None today: the level 7
 ## failures that tie every turn and lose only on the final chaos get the
@@ -349,6 +350,17 @@ func _spoilt(level: LevelData, turn: int, index: int) -> GameSession:
 		plan.erase(turn)
 	else:
 		(plan[turn] as Array).remove_at(index)
+	return _play_plan(level, plan)
+
+
+## The stored solution played one pulse late: each turn's actions on the
+## next turn, the last turn's dropped.
+func _late(level: LevelData) -> GameSession:
+	var plan: Dictionary = {}
+	var base: Dictionary = _base_plan(level)
+	for turn: int in base:
+		if turn + 1 < level.turns:
+			plan[turn + 1] = base[turn]
 	return _play_plan(level, plan)
 
 
@@ -767,62 +779,67 @@ func test_a_missed_near_miss_gets_its_pattern() -> void:
 # The kinds without operators (fallbacks)
 # ----------------------------------------------------------------------------
 
-## Level 1 without its second first-turn action, and level 4 without its
-## third-turn change: the same operator chains as the best known play, but
-## turn 3 loses a particle, so it is not a perfect turn.
+## Level 2 with its one Kin placed a pulse late: the same operator chain
+## as the best known play, but turn 1 loses its particle, so it is not a
+## perfect turn. (No single dropped action of World 1 wins below 3 stars
+## with this pattern: a late action is the natural slip there.)
 func test_perfect_turn_when_the_chains_match() -> void:
-	for case: Array in [[1, 0, 1], [4, 2, 0]]:
-		var level: LevelData = _level(int(case[0]))
-		var session: GameSession = _spoilt(level, int(case[1]), int(case[2]))
-		var context: String = "level %d" % level.number
-		assert_true(session.outcome == GameTypes.OUTCOME_WIN and session.stars < 3, "%s: a win below 3 stars" % context)
-		var pattern: Dictionary = MissedPattern.find(level, session.get_attempt_record())
-		_assert_pattern(pattern, context)
-		assert_eq(pattern.get("kind"), MissedPattern.KIND_PERFECT, context)
-		assert_eq(pattern.get("name"), MissedPattern.NAME_PERFECT, context)
-		assert_eq(pattern.get("turns"), [3], "%s: turn 3" % context)
-		var reference: Dictionary = MissedPattern.reference_patterns(level)
-		var deficit: int = int(reference["score"]) - session.score
-		assert_true(int(pattern.get("points", 0)) > 0 and int(pattern.get("points", 0)) <= deficit, "%s: capped at the deficit %d" % [context, deficit])
-		assert_true(int(pattern.get("points", 0)) <= _turn_gap_sum(reference, session.get_attempt_record()), "%s: no more than the turn gaps" % context)
-		var change: String = str(pattern.get("change", ""))
-		assert_true(change.begins_with("Make turn 3 perfect: collect at least one particle"), "%s: '%s'" % [context, change])
-		assert_true(change.ends_with("this attempt lost particles."), "%s: says why: '%s'" % [context, change])
-		assert_eq(pattern.get("sequence"), [], "%s: no operators" % context)
+	var level: LevelData = _level(2)
+	var session: GameSession = _late(level)
+	var context: String = "level %d" % level.number
+	assert_true(session.outcome == GameTypes.OUTCOME_WIN and session.stars < 3, "%s: a win below 3 stars" % context)
+	var pattern: Dictionary = MissedPattern.find(level, session.get_attempt_record())
+	_assert_pattern(pattern, context)
+	assert_eq(pattern.get("kind"), MissedPattern.KIND_PERFECT, context)
+	assert_eq(pattern.get("name"), MissedPattern.NAME_PERFECT, context)
+	assert_eq(pattern.get("turns"), [1], "%s: turn 1" % context)
+	var reference: Dictionary = MissedPattern.reference_patterns(level)
+	var deficit: int = int(reference["score"]) - session.score
+	assert_true(int(pattern.get("points", 0)) > 0 and int(pattern.get("points", 0)) <= deficit, "%s: capped at the deficit %d" % [context, deficit])
+	assert_true(int(pattern.get("points", 0)) <= _turn_gap_sum(reference, session.get_attempt_record()), "%s: no more than the turn gaps" % context)
+	var change: String = str(pattern.get("change", ""))
+	assert_true(change.begins_with("Make turn 1 perfect: collect at least one particle"), "%s: '%s'" % [context, change])
+	assert_true(change.ends_with("this attempt collected nothing and lost particles."), "%s: says why: '%s'" % [context, change])
+	assert_eq(pattern.get("sequence"), [], "%s: no operators" % context)
 
 
-## Level 1 without the second first-turn action is 70 points behind the best
-## known play in all (it keeps one more operator in stock, +50): the
-## "Points behind" row says 70 and the pattern says about 70, not 120.
+## Level 2 with its Kin a pulse late is 110 points behind the best known
+## play, all of it on turn 1: the "Points behind" row and the pattern agree.
 func test_pattern_points_agree_with_the_turn_gaps() -> void:
-	var level: LevelData = _level(1)
-	var analysis: Dictionary = AttemptAnalysis.analyse_session(_spoilt(level, 0, 1))
+	var level: LevelData = _level(2)
+	var analysis: Dictionary = AttemptAnalysis.analyse_session(_late(level))
 	var gap_sum: int = 0
 	for gap: Dictionary in analysis["turn_gaps"]:
 		gap_sum += int(gap["gap"])
 	var pattern: Dictionary = analysis["pattern"]
-	assert_eq(gap_sum, 70, "the turn gaps: " + str(analysis["turn_gap_text"]))
-	assert_eq(int(pattern.get("points", 0)), 70, "the pattern's points")
-	assert_eq(str(pattern.get("points_text", "")), "about 70 more points")
+	assert_eq(gap_sum, 110, "the turn gaps: " + str(analysis["turn_gap_text"]))
+	assert_eq(int(pattern.get("points", 0)), 110, "the pattern's points")
+	assert_eq(str(pattern.get("points_text", "")), "about 110 more points")
 
 
 ## A fallback whose advice is already a mistake row on the same tab points to
-## that row instead of repeating it (level 1 and 4: perfect turn; level 9: an
+## that row instead of repeating it (level 2 a pulse late and level 9 without
+## its second third-turn action: perfect turn; level 9 without the first: an
 ## extra operator), and keeps its name and points.
 func test_a_fallback_does_not_repeat_a_mistake_row() -> void:
-	for case: Array in [[1, 0, 1, MissedPattern.KIND_PERFECT], [4, 2, 0, MissedPattern.KIND_PERFECT], [9, 2, 0, MissedPattern.KIND_EFFICIENCY]]:
+	var cases: Array = [
+		[2, _late(_level(2)), MissedPattern.KIND_PERFECT],
+		[9, _spoilt(_level(9), 2, 1), MissedPattern.KIND_PERFECT],
+		[9, _spoilt(_level(9), 2, 0), MissedPattern.KIND_EFFICIENCY],
+	]
+	for case: Array in cases:
 		var level: LevelData = _level(int(case[0]))
-		var analysis: Dictionary = AttemptAnalysis.analyse_session(_spoilt(level, int(case[1]), int(case[2])))
+		var analysis: Dictionary = AttemptAnalysis.analyse_session(case[1])
 		var context: String = "level %d" % level.number
 		var pattern: Dictionary = analysis["pattern"]
-		assert_eq(pattern.get("kind"), case[3], context)
+		assert_eq(pattern.get("kind"), case[2], context)
 		var mistakes: Array = analysis["mistakes"]
 		var number: int = int(pattern.get("mistake", 0))
 		assert_true(number >= 1 and number <= mistakes.size(), "%s: points to a mistake row (%d)" % [context, number])
 		if number < 1 or number > mistakes.size():
 			continue
 		var row: Dictionary = mistakes[number - 1]
-		assert_eq(str(row["kind"]), str(AttemptAnalysis.PATTERN_MISTAKE_KINDS[case[3]]), "%s: the row of the same kind" % context)
+		assert_eq(str(row["kind"]), str(AttemptAnalysis.PATTERN_MISTAKE_KINDS[case[2]]), "%s: the row of the same kind" % context)
 		var change: String = str(pattern["change"])
 		assert_eq(change, "Mistake %d above is this pattern: fix that one first." % number, context)
 		assert_false(change.contains(str(row["try"])) or str(pattern["text"]).contains(str(row["try"])), "%s: the row's advice is not repeated" % context)

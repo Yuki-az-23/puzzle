@@ -31,14 +31,13 @@ extends SceneTree
 ##     release is a tap (one wave back, as for any player), then the board
 ##     flips;
 ##   - the result screen with "What went wrong" open, Settings on its fourth
-##     tab (Screen reader), level 1's tutorial at step 3, level 7's cue
+##     tab (Screen reader), level 5's tutorial at step 3, level 7's cue
 ##     (spec 15.30), the title with the
 ##     play data question open: each comes back with that tab, step or
 ##     question, both ways; so do the age card, the choices card waiting at
 ##     its age question (age_for) and the terms card (spec 15.28, 4.4), with
 ##     the focus on No / No / Keep;
-##   - a guided level 1 (simpler start; GameBoard.guide_override until the
-##     level file sets "guide"): landscape -> portrait -> landscape keeps the
+##   - a guided level 1 (simpler start; its file sets "guide"): landscape -> portrait -> landscape keeps the
 ##     guide glow's cell, the silently armed Kin, the cursor on the glow and
 ##     the facing (right, as after a fresh load);
 ##   - 390x664 -> 390x750 -> 390x664 (Safari's toolbar) mid-wave: the base
@@ -665,12 +664,10 @@ func _test_cue_flip() -> void:
 ## cursor and the facing across a flip (until the first placement only).
 func _test_guided_flip() -> void:
 	_section("a guided level 1 across a flip")
-	GameBoardScript.guide_override = 1
 	await _turn(LANDSCAPE)
 	await _navigate(&"game", {"level_number": 1})
 	var board: Control = _screen()
 	if not _check(_screen_id() == &"game" and board != null, "level 1 opens"):
-		GameBoardScript.guide_override = -1
 		return
 	board.call(&"close_dialog")
 	_hold_time(board)
@@ -691,16 +688,18 @@ func _test_guided_flip() -> void:
 		_check(now.get(&"_place_dir") == GameTypes.DIR_RIGHT, "-> %s: the Kin is placed facing right (%s)" % [form, now.get(&"_place_dir")])
 		_check_board_focus(now, "-> %s" % form)
 		board = now
-	GameBoardScript.guide_override = -1
 
 
 func _test_tutorial_step() -> void:
-	_section("level 1's tutorial at step 3")
-	# Spec 15.30: level 1 opens its tutorial on the first visit only.
+	_section("level 5's tutorial at step 3")
+	# Spec 15.30 (simpler start): no level opens its tutorial by itself; the
+	# Tutorial key opens it. Level 5's has three steps.
 	_save.call(&"reset_tutorials")
-	await _navigate(&"game", {"level_number": 1})
+	await _navigate(&"game", {"level_number": 5})
 	var board: Control = _screen()
-	if not _check(_screen_id() == &"game" and board != null and bool(board.call(&"is_tutorial_open")), "level 1 opens its tutorial"):
+	if board != null:
+		board.call(&"request_tutorial", &"key")
+	if not _check(_screen_id() == &"game" and board != null and bool(board.call(&"is_tutorial_open")), "level 5's tutorial opens on request"):
 		return
 	_hold_time(board)
 	var tutorial: Object = board.call(&"get_tutorial")
@@ -717,7 +716,7 @@ func _test_tutorial_step() -> void:
 		var open: bool = bool(now.call(&"is_tutorial_open"))
 		var step: int = int((now.call(&"get_tutorial") as Object).call(&"step_index")) if open else -1
 		_check(open and step == 2, "-> %s: the tutorial is open at step 3 (%d)" % [form, step + 1])
-		# The action log (spec 15.28): the tutorial was opened once, by the level.
+		# The action log (spec 15.28): the tutorial was opened once.
 		var kinds: Array = _log_kinds(_log_events(now))
 		_check(kinds.count("tut_open") == 1 and kinds.count("tut_step") == 3 and kinds.count("tut_close") == 0 and kinds[-1] == "flip",
 			"-> %s: the flip adds no second tut_open and no tut_step to the action log (%s)" % [form, kinds])

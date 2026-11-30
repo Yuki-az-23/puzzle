@@ -177,8 +177,11 @@ const STRIP_FALLBACKS: PackedStringArray = [
 const STRIP_LANGUAGES: Array[StringName] = [&"en", &"rm", &"ru", &"he"]
 ## The cue pass (spec 15.30, amendment 2026-11-25): every level with a cue,
 ## upright on the phones and the base of 768x1024 (668x890), named by the
-## device size.
-const CUE_LEVELS: Array[int] = [6, 7, 11, 16, 17, 19, 21]
+## device size. Levels 1-5 carry their one new limit as a cue with no
+## Tutorial sentence (GameBoard.cue_has_suffix()); measured 2026-11-30, each
+## shows whole in every frame, so none is in CUE_CUT, and their info strips
+## add no STRIP_FALLBACKS case (level 1 is the strip pass's first level).
+const CUE_LEVELS: Array[int] = [1, 2, 3, 4, 5, 6, 7, 11, 16, 17, 19, 21]
 const CUE_FRAMES: Dictionary = {
 	"390x664": Vector2(390.0, 664.0), "402x679": Vector2(402.0, 679.0),
 	"360x560": Vector2(360.0, 560.0), "768x1024": Vector2(668.0, 890.0),

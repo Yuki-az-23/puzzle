@@ -35,7 +35,7 @@ extends SceneTree
 ## face changes at once under reduced motion, and the
 ## page scrolls an opened card into view: its top edge is on the page and as
 ## much of it as the page can hold, at font scale 1.0 and at 2.0 (where a
-## card is taller than the page: the 2-star win of level 1, Mistake1 clicked
+## card is taller than the page: the win below 3 stars of level 2, Mistake1 clicked
 ## and the last card opened). A real mouse click (through Input, so the left
 ## button counts as pressed) on an unfocused card announces its name and then
 ## its advice, never the stale "Closed. Press ...".
@@ -1208,15 +1208,17 @@ func _failed_session(level_number: int) -> GameSession:
 	return session
 
 
-## Level 1's stored solution without the second action of its first turn: a
-## win below 3 stars whose missed pattern is a perfect turn (no operators).
+## Level 2's stored solution played one wave late (the Kin placed before
+## wave 2, not wave 1): a 1-star win whose missed pattern is a perfect turn
+## (no operators). Level 3 played late misses a sequence instead, and no
+## World 1 level has a dropped action that leaves a perfect-turn win.
 func _perfect_turn_session() -> GameSession:
-	var level: Variant = _levels.call(&"load_level", 1)
+	var level: Variant = _levels.call(&"load_level", 2)
 	var session: GameSession = GameSession.create(level)
 	while not session.is_finished:
-		var actions: Array = session.level.solution_actions(session.turn_index).duplicate()
-		if session.turn_index == 0 and actions.size() > 1:
-			actions.remove_at(1)
+		var actions: Array = []
+		if session.turn_index >= 1:
+			actions = session.level.solution_actions(session.turn_index - 1).duplicate()
 		session.apply_actions(actions)
 		session.resolve_pulse()
 		if not session.is_finished:
@@ -1618,7 +1620,7 @@ func _test_pattern_without_operators() -> void:
 	if screen == null:
 		_check(false, "the result screen is shown")
 		return
-	_check(screen.call(&"current_tab") == &"mistakes", "a 2-star win opens on What went wrong")
+	_check(screen.call(&"current_tab") == &"mistakes", "a win below 3 stars opens on What went wrong")
 	await _check_pattern_block("at font scale 1.0", pattern)
 	_check_fits("with a pattern without operators")
 	var announcement: String = str(screen.call(&"_announcement"))

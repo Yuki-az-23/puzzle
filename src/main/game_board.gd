@@ -153,8 +153,7 @@ extends Control
 ##     a type the player armed is disarmed first.
 ##   - Facing: every load and restart (_stop_everything(), load_level())
 ##     places facing right again.
-##   - The glow: on a guided level (LevelData.guide; tests may force it with
-##     the static guide_override) the first cell of the stored solution's
+##   - The glow: on a guided level (LevelData.guide) the first cell of the stored solution's
 ##     wave-1 arrangement (HintPlanner.target_arrangement(level, 0)) glows
 ##     while wave 1 is planned on an empty board (guide_cell()). The first
 ##     placement of a try puts it out for good (_on_operators_changed(); a
@@ -662,9 +661,6 @@ var _guide_glow: Node2D = null
 var _guide_level: float = 0.0
 var _guide_glow_cell: Vector2i = Vector2i(-1, -1)
 var _guide_time: float = 0.0
-## Tests only (GUIDE): 1 marks every loaded level as guided, 0 as not, -1
-## (the default) keeps the level file's "guide". Put it back to -1.
-static var guide_override: int = -1
 var _banner_holder: CenterContainer = null
 ## Portrait form at a font scale above 1.0 only: the page that scrolls the
 ## board screen as one (see NODES) and its content.
@@ -1007,8 +1003,6 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 			loaded = LevelData.load_from_file(path)
 	var new_session: GameSession = null
 	if loaded != null and loaded.is_valid():
-		if guide_override >= 0:
-			loaded.guide = guide_override == 1
 		new_session = GameSession.create(loaded)
 	if new_session == null:
 		_show_load_error(n)

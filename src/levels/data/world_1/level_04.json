@@ -1,104 +1,70 @@
 {
   "id": "level_04",
   "number": 4,
-  "name": "Two Gaps",
+  "name": "Its Own Type",
   "world": 1,
-  "intro": "Barriers destroy every particle that hits them. Turn a blocked stream onto another stream's path and the two can share the same Kin from there on.",
-  "hint": "On the shared row, Amplitude reaches the left gap first and Frequency the right one. When both fly at once, a Kin that turns one type down a gap turns the other type too.",
+  "intro": "Each Observer takes its own type.",
+  "hint": "Read the wave preview: when Frequency wakes, move the Kin to Frequency's own corner.",
+  "cue": "New: each Observer takes one type.",
   "tutorial": [
     {
-      "caption": "[wall:Barriers] destroy | every particle",
+      "caption": "An [collector:Observer] takes | its own [red:type]",
       "demo": {
         "grid_size": [5, 3],
         "sources": [{"position": [0, 1], "type": "red", "direction": "right"}],
-        "collection_zones": [{"position": [4, 1], "accepts": ["red"]}],
-        "obstacles": [{"position": [3, 1], "type": "wall"}]
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"]}]
       }
     },
     {
-      "caption": "Turn a blocked stream | onto another's path",
-      "cue": "turn",
+      "caption": "[blue:Any other type] | is [bad:lost]",
       "demo": {
-        "grid_size": [5, 4],
-        "sources": [
-          {"position": [0, 0], "type": "red", "direction": "right"},
-          {"position": [0, 2], "type": "red", "direction": "right"}
-        ],
-        "collection_zones": [{"position": [4, 3], "accepts": ["red"], "required": 2}],
-        "obstacles": [{"position": [4, 0], "type": "wall"}],
-        "operators": [{"type": "adder", "pos": [4, 2], "dir": "down"}],
-        "turns": [
-          {"actions": [{"op": "place", "type": "adder", "pos": [2, 0], "dir": "down"}, {"op": "place", "type": "adder", "pos": [2, 2], "dir": "right"}]}
-        ]
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "blue", "direction": "right"}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"]}]
       }
     },
     {
-      "caption": "Then both share | the same [adder:Kin]",
-      "cue": "collect",
+      "caption": "Drag a [adder:Kin] | to move it",
+      "alt": "The first wave falls onto a Kin, which turns it to the Observer. The second wave falls in another column, so the Kin is moved under it. By keyboard, remove the Kin with {keys:remove_operator} and place it again.",
+      "cue": "place",
       "demo": {
-        "grid_size": [5, 4],
+        "grid_size": [5, 3],
         "sources": [
-          {"position": [0, 0], "type": "red", "direction": "right"},
-          {"position": [0, 2], "type": "red", "direction": "right"}
+          {"position": [1, 0], "type": "red", "direction": "down", "wave": [1, 0]},
+          {"position": [3, 0], "type": "red", "direction": "down", "wave": [0, 1]}
         ],
-        "collection_zones": [{"position": [4, 3], "accepts": ["red"], "required": 2}],
-        "obstacles": [{"position": [4, 0], "type": "wall"}],
-        "operators": [
-          {"type": "adder", "pos": [2, 0], "dir": "down"},
-          {"type": "adder", "pos": [2, 2], "dir": "right"},
-          {"type": "adder", "pos": [4, 2], "dir": "down"}
-        ]
+        "collection_zones": [{"position": [4, 2], "accepts": ["red"], "required": 2}],
+        "operators": [{"type": "adder", "pos": [1, 2], "dir": "right"}],
+        "turns": [{"actions": []}, {"actions": [{"op": "move", "from": [1, 2], "to": [3, 2]}]}]
       }
     }
   ],
-  "grid_size": [7, 7],
+  "grid_size": [5, 5],
   "operators_available": {
-    "adder": 5,
+    "adder": 1,
     "subtractor": 0,
     "multiplier": 0,
     "divider": 0
   },
   "sources": [
-    {"position": [0, 1], "type": "red", "direction": "right", "density": 1, "wave": [3, 0, 0, 5]},
-    {"position": [6, 1], "type": "blue", "direction": "left", "density": 1, "wave": [0, 4, 3, 5]},
-    {"position": [3, 0], "type": "blue", "direction": "down", "density": 2, "wave": [0, 0, 1, 0]},
-    {"position": [1, 0], "type": "red", "direction": "down", "density": 1, "wave": [0, 0, 0, 2]}
+    {"position": [0, 1], "type": "red", "direction": "right", "density": 1, "wave": [2, 0, 0]},
+    {"position": [4, 1], "type": "blue", "direction": "left", "density": 1, "wave": [0, 2, 3]}
   ],
   "collection_zones": [
-    {"position": [6, 4], "accepts": ["red"], "required": 7},
-    {"position": [0, 5], "accepts": ["blue"], "required": 8}
+    {"position": [2, 4], "accepts": ["red"], "required": 2},
+    {"position": [1, 4], "accepts": ["blue"], "required": 3}
   ],
-  "obstacles": [
-    {"position": [0, 3], "type": "wall"},
-    {"position": [2, 3], "type": "wall"},
-    {"position": [3, 3], "type": "wall"},
-    {"position": [4, 3], "type": "wall"},
-    {"position": [6, 3], "type": "wall"}
-  ],
+  "obstacles": [],
   "entropy": null,
-  "turns": 4,
+  "turns": 3,
   "stars": {
-    "1_star": 280,
-    "2_star": 460,
-    "3_star": 650
+    "1_star": 150,
+    "2_star": 250,
+    "3_star": 330
   },
-  "_design": "A wall across row 3 with gaps in columns 1 and 5; red and blue fly at each other along row 1, red's collector is bottom right and blue's bottom left. Five Adders in stock. Round 1 (3/3/1/1): red alone, down the left gap ([1,1] down, [1,4] right). Round 2 (4/4/1/1, new: blue): on row 1 blue reaches column 5 first, so it takes the right gap ([5,1] down, [5,5] left). Round 3 (4/5/2/1, new: a density-2 blue stack falling onto the wall in column 3): turned onto blue's row ([3,1] right) it shares blue's Adders from there. Round 4 (12/12/3/2, new: a red stack above the left gap that falls onto red's Adder and merges with red): both colours at once. The stored solution borrows red's [1,4] for [3,1] in round 3 (red is silent) and puts it back in round 4, so it never needs the fifth Adder: best 690 = 220 density points + 4 perfect turns + 50. One arrangement held all level wins too: the four gap Adders (570, the stack hits the wall), the same plus [3,1] right (640, every pulse perfect), or red round the bottom ([1,6] right, [6,6] up) with blue's gap (520). All of them get 2 stars: 3 stars needs the saved Adder. Few random boards win: every winner sends each colour through its own gap. Required 7 of 10 red, 8 of 14 blue. Stars 280/460/650 = 41/67/94% of 690 (3 stars sits above the 640 static board).",
+  "_design": "One new idea: an Observer takes only its own type, and a Kin turns every type. Both Emitters share row 1, Amplitude flying right, Frequency flying left. Round 1 (Amplitude 2): the one Kin at [2,1] facing down sends it to the Amplitude Observer at [2,4]. Round 2 (new: Frequency 2 wakes): left in place, that Kin turns Frequency into the Amplitude Observer, where it is lost; moved to [1,1] facing down it sends Frequency to its own Observer at [1,4] (Frequency passes [2,1] untouched once the Kin is gone). Round 3 (more: Frequency 3) keeps the moved Kin. Best 370 = 20 + 100 + 20 + 100 + 30 + 100. The round-1 arrangement held all level delivers no Frequency and fails (required 2 of 2 Amplitude, 3 of 5 Frequency); moving the Kin one wave late still wins, 20 + 100 + 0 + 30 + 100 = 250, 2 stars. Doing nothing delivers nothing. Stars 150/250/330 = 41/68/89% of 370.",
   "solution": [
-    {
-      "turn": 0,
-      "actions": [
-        {"op": "place", "type": "adder", "pos": [1, 1], "dir": "down"},
-        {"op": "place", "type": "adder", "pos": [1, 4], "dir": "right"}
-      ]
-    },
-    {
-      "turn": 1,
-      "actions": [
-        {"op": "place", "type": "adder", "pos": [5, 1], "dir": "down"},
-        {"op": "place", "type": "adder", "pos": [5, 5], "dir": "left"}
-      ]
-    },
-    {"turn": 2, "actions": [{"op": "move", "from": [1, 4], "to": [3, 1]}]},
-    {"turn": 3, "actions": [{"op": "move", "from": [3, 1], "to": [1, 4]}]}
+    {"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [2, 1], "dir": "down"}]},
+    {"turn": 1, "actions": [{"op": "move", "from": [2, 1], "to": [1, 1]}]}
   ]
 }

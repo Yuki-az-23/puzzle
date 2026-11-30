@@ -1,96 +1,59 @@
 {
   "id": "level_02",
   "number": 2,
-  "name": "Crossed Lines",
+  "name": "Turn",
   "world": 1,
-  "intro": "Each Observer accepts only its own type of particle, such as Amplitude or Frequency; any other particle that enters is lost. A Kin turns every particle that reaches it, whatever its type.",
-  "hint": "Read the wave preview before every pulse. A Kin that serves one Emitter also turns every other type that reaches it, so a new Emitter may need its own way to its Observer.",
+  "intro": "The Observer is round the corner.",
+  "hint": "Place the Kin where the row meets the Observer's column, then turn it to face down.",
+  "cue": "New: turn a Kin to aim it.",
   "tutorial": [
     {
-      "caption": "An [collector:Observer] takes | its own [red:type]",
+      "caption": "Tap again, or {key:rotate_operator}: | it turns",
+      "caption_touch": "Tap again: | it turns",
+      "cue": "end",
       "demo": {
         "grid_size": [5, 3],
-        "sources": [{"position": [0, 1], "type": "red", "direction": "right"}],
-        "collection_zones": [{"position": [4, 1], "accepts": ["red"]}]
+        "sources": [{"position": [0, 0], "type": "red", "direction": "right"}],
+        "collection_zones": [{"position": [3, 2], "accepts": ["red"]}],
+        "operators": [{"type": "adder", "pos": [3, 0], "dir": "right"}],
+        "turns": [{"actions": [{"op": "rotate", "pos": [3, 0], "dir": "down"}]}],
+        "pulse": false
       }
     },
     {
-      "caption": "[blue:Any other type] | is [bad:lost]",
+      "caption": "A [adder:Kin] | turns them its way",
       "demo": {
         "grid_size": [5, 3],
-        "sources": [{"position": [0, 1], "type": "blue", "direction": "right"}],
-        "collection_zones": [{"position": [4, 1], "accepts": ["red"]}]
-      }
-    },
-    {
-      "caption": "A [adder:Kin] turns | every type",
-      "cue": "turn",
-      "demo": {
-        "grid_size": [5, 4],
-        "sources": [
-          {"position": [0, 1], "type": "red", "direction": "right"},
-          {"position": [4, 1], "type": "blue", "direction": "left"}
-        ],
-        "collection_zones": [{"position": [2, 3], "accepts": ["red"]}],
-        "operators": [{"type": "adder", "pos": [2, 1], "dir": "down"}]
-      }
-    },
-    {
-      "caption": "Drag a [adder:Kin] | to move it",
-      "alt": "The first wave falls onto a Kin, which turns it to the Observer. The second wave falls in another column, so the Kin is moved under it. By keyboard, remove the Kin with {keys:remove_operator} and place it again.",
-      "cue": "place",
-      "demo": {
-        "grid_size": [5, 3],
-        "sources": [
-          {"position": [1, 0], "type": "red", "direction": "down", "wave": [1, 0]},
-          {"position": [3, 0], "type": "red", "direction": "down", "wave": [0, 1]}
-        ],
-        "collection_zones": [{"position": [4, 2], "accepts": ["red"], "required": 2}],
-        "operators": [{"type": "adder", "pos": [1, 2], "dir": "right"}],
-        "turns": [{"actions": []}, {"actions": [{"op": "move", "from": [1, 2], "to": [3, 2]}]}]
-      }
-    },
-    {
-      "caption": "Remove a [adder:Kin]: | hold it, or {key:remove_operator}",
-      "caption_touch": "Remove a [adder:Kin]: | hold it",
-      "cue": "place",
-      "demo": {
-        "grid_size": [5, 3],
-        "sources": [{"position": [0, 1], "type": "red", "direction": "right"}],
-        "collection_zones": [{"position": [4, 1], "accepts": ["red"]}],
-        "operators": [{"type": "adder", "pos": [2, 1], "dir": "down"}],
-        "turns": [{"actions": [{"op": "remove", "pos": [2, 1]}]}]
+        "sources": [{"position": [0, 0], "type": "red", "direction": "right"}],
+        "collection_zones": [{"position": [3, 2], "accepts": ["red"]}],
+        "operators": [{"type": "adder", "pos": [3, 0], "dir": "down"}]
       }
     }
   ],
-  "grid_size": [6, 6],
+  "grid_size": [5, 5],
   "operators_available": {
-    "adder": 4,
+    "adder": 1,
     "subtractor": 0,
     "multiplier": 0,
     "divider": 0
   },
   "sources": [
-    {"position": [0, 2], "type": "red", "direction": "right", "density": 1, "wave": [2, 0, 3]},
-    {"position": [3, 0], "type": "blue", "direction": "down", "density": 1, "wave": [0, 4, 0]},
-    {"position": [5, 2], "type": "blue", "direction": "left", "density": 1, "wave": [0, 0, 3]}
+    {"position": [0, 1], "type": "red", "direction": "right", "density": 1, "wave": [1, 2]}
   ],
   "collection_zones": [
-    {"position": [3, 5], "accepts": ["red"], "required": 3},
-    {"position": [5, 4], "accepts": ["blue"], "required": 4}
+    {"position": [3, 4], "accepts": ["red"], "required": 2}
   ],
   "obstacles": [],
   "entropy": null,
-  "turns": 3,
+  "turns": 2,
   "stars": {
-    "1_star": 190,
-    "2_star": 320,
-    "3_star": 430
+    "1_star": 90,
+    "2_star": 160,
+    "3_star": 210
   },
-  "_design": "Three pulses, three different questions, four Adders in stock. Round 1 (2/2/1/1): red only, one Adder at [3,2] facing down. Round 2 (4/4/1/1, new: blue): the top blue source falls down column 3 through the red Adder into the red collector, so it needs [3,4] facing right. Round 3 (6/6/2/2, new: the right-hand blue source): red and the second blue fly at each other along row 2; the stored solution bends that blue down at [4,2] and right at [4,4] (moving [3,4] there), so it uses three Adders and keeps one: best 470 = 120 density points + 3 perfect turns + 50. One arrangement held all level also wins: with four Adders red takes its own bend before column 3 ([1,2] or [2,2] down, then right along row 5) and both blues share [3,2] down + [3,4] right (420, every pulse perfect); three or four Adders that let one blue source go still meet the 4 blue (290-340). All static boards get 1-2 stars, 3 stars needs the saved Adder, and few random boards win (fewer than 0.1% of random layouts along the paths: 3 of 6000 sampled). Required 3 of 5 red, 4 of 7 blue. Stars 190/320/430 = 40/68/91% of 470.",
+  "allow_static": true,
+  "_design": "One new idea: a Kin points the way it faces, and a new Kin faces right. The Emitter sends 1 then 2 Amplitude right along row 1; the Observer is at the bottom of column 3, so the only winning arrangement is the Kin at [3,1] turned to face down. Facing right (the default) or any other cell sends the stream off the board. Best 230 = 10 + 100 (perfect) + 20 + 100. Required 2 of 3, so a Kin set right only for the second pulse still wins: 120 points, 1 star; both pulses delivered is the 3-star play. Stars 90/160/210 = 39/70/91% of 230 (allow_static: one arrangement is the lesson).",
   "solution": [
-    {"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [3, 2], "dir": "down"}]},
-    {"turn": 1, "actions": [{"op": "place", "type": "adder", "pos": [3, 4], "dir": "right"}]},
-    {"turn": 2, "actions": [{"op": "move", "from": [3, 4], "to": [4, 4]}, {"op": "place", "type": "adder", "pos": [4, 2], "dir": "down"}]}
+    {"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [3, 1], "dir": "down"}]}
   ]
 }

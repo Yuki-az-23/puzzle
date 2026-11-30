@@ -196,7 +196,8 @@ func test_every_key_caption_has_a_key_free_touch_caption() -> void:
 			var touch: String = str(entry.get("caption_touch", ""))
 			assert_false(touch.strip_edges().is_empty(), "level %d step %d names a key and needs a caption_touch" % [n, i + 1])
 			assert_false(touch.contains("{key:") or touch.contains("{keys:"), "level %d step %d: caption_touch names no key" % [n, i + 1])
-	assert_true(checked >= 4, "level 1's four key captions are checked (%d)" % checked)
+	# Levels 2 (turn) and 5 (remove) and one later level name a key today.
+	assert_true(checked >= 3, "the key captions of levels 2, 5 and later are checked (%d)" % checked)
 
 
 func test_point_step() -> void:

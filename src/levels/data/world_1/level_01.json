@@ -3,8 +3,9 @@
   "number": 1,
   "name": "First Pulse",
   "world": 1,
-  "intro": "Particles fly straight out of the Emitter. A Kin [+] sends everything that reaches it the way it points, and adds particles that arrive together into one denser particle.",
-  "hint": "The Kin belongs somewhere in the particles' row: which cell lines up with the Observer? Then read the wave preview: a second, heavier Emitter joins on the last pulse.",
+  "intro": "Particles fly straight.",
+  "hint": "Put the Kin in the Emitter's column, level with the Observer, facing it.",
+  "cue": "New: a Kin turns a stream.",
   "tutorial": [
     {
       "caption": "[red:Particles] fly straight | and [bad:miss]",
@@ -22,72 +23,33 @@
         "collection_zones": [{"position": [3, 2], "accepts": ["red"]}],
         "turns": [{"actions": [{"op": "place", "type": "adder", "pos": [3, 0], "dir": "down"}]}]
       }
-    },
-    {
-      "caption": "Arriving together, | they [adder:add up]",
-      "demo": {
-        "grid_size": [5, 3],
-        "sources": [{"position": [0, 0], "type": "red", "direction": "right", "wave": [3]}],
-        "collection_zones": [{"position": [3, 2], "accepts": ["red"], "required": 3}],
-        "operators": [{"type": "adder", "pos": [3, 0], "dir": "down"}]
-      }
-    },
-    {"caption": "Pick one: tap, or {key:select_op_1}", "caption_touch": "Pick one: tap", "point": "tray"},
-    {
-      "caption": "Tap a cell, or {key:ui_accept}",
-      "caption_touch": "Tap a cell",
-      "demo": {
-        "grid_size": [5, 3],
-        "sources": [{"position": [0, 0], "type": "red", "direction": "right"}],
-        "collection_zones": [{"position": [3, 2], "accepts": ["red"]}],
-        "turns": [{"actions": [{"op": "place", "type": "adder", "pos": [3, 0], "dir": "right"}]}],
-        "pulse": false
-      }
-    },
-    {
-      "caption": "Tap again, or {key:rotate_operator}: | it turns",
-      "caption_touch": "Tap again: | it turns",
-      "cue": "end",
-      "demo": {
-        "grid_size": [5, 3],
-        "sources": [{"position": [0, 0], "type": "red", "direction": "right"}],
-        "collection_zones": [{"position": [3, 2], "accepts": ["red"]}],
-        "operators": [{"type": "adder", "pos": [3, 0], "dir": "right"}],
-        "turns": [{"actions": [{"op": "rotate", "pos": [3, 0], "dir": "down"}]}],
-        "pulse": false
-      }
-    },
-    {"caption": "Then [good:Pulse]: tap, or {key:start_pulse}", "caption_touch": "Then [good:Pulse]: tap", "point": "pulse"}
+    }
   ],
-  "grid_size": [6, 6],
+  "grid_size": [5, 5],
   "operators_available": {
-    "adder": 2,
+    "adder": 1,
     "subtractor": 0,
     "multiplier": 0,
     "divider": 0
   },
   "sources": [
-    {"position": [0, 2], "type": "red", "direction": "right", "density": 1, "wave": [1, 2, 2]},
-    {"position": [5, 0], "type": "red", "direction": "left", "density": 2, "wave": [0, 0, 1]}
+    {"position": [1, 0], "type": "red", "direction": "down", "density": 1, "wave": [1, 2]}
   ],
-  "collection_zones": [{"position": [4, 5], "accepts": ["red"], "required": 4}],
+  "collection_zones": [
+    {"position": [4, 3], "accepts": ["red"], "required": 3}
+  ],
   "obstacles": [],
   "entropy": null,
-  "turns": 3,
+  "turns": 2,
   "stars": {
-    "1_star": 150,
-    "2_star": 250,
-    "3_star": 330
+    "1_star": 90,
+    "2_star": 160,
+    "3_star": 210
   },
+  "guide": true,
   "allow_static": true,
-  "_design": "Gentle first contact (allow_static: the round-1 arrangement may win). Rounds 1/1/1/1, 2/2/1/1 (more), 3/4/2/1 (new: a density-2 source on the top row wakes in round 3). One Adder at [4,2] facing down serves the left source every round; the top source flies left along row 0 and is lost unless the second Adder at [4,0] turns it down column 4, through the first Adder, into the collector, so the second Adder pays off only in round 3. Best 370 = 70 density points + 3 perfect turns, both Adders on the board (the stored solution places both in round 1, the same score as placing the second in round 3). One Adder only: 300 (2 stars; required 4 of 7 forgives the lost heavy particle and a missed first pulse). Fairness check (all 8580 layouts played): 118 win (1.4%), so random boards still fail; a bend in any of columns 1-4 ([x,2] down, [x,5] right) wins with 250, 2 stars; [4,0]v + [4,2]v is the only 3-star arrangement. Stars 150/250/330 = 41/68/89% of 370.",
+  "_design": "One idea: particles fly straight, a Kin turns them. The Emitter drops 1 then 2 Amplitude down column 1; the Observer sits at the end of row 3, so the one Kin belongs at [1,3] facing right (the guide glow shows the cell, the tray arms the Kin by itself). Doing nothing loses all 3. Required 3 of 3, so the only win is both pulses delivered: 10 + 100 (perfect) + 20 + 100 = 230 points, always 3 stars; a Kin placed only for the second pulse delivers 2 of 3 and fails, which is the one way to lose. The second pulse merges the stack of 2 in the Kin, so the solution completes a pattern. No sub-3-star win exists (test_missed_pattern lists level 1). Stars 90/160/210 = 39/70/91% of 230 (allow_static: the one arrangement is the whole level).",
   "solution": [
-    {
-      "turn": 0,
-      "actions": [
-        {"op": "place", "type": "adder", "pos": [4, 2], "dir": "down"},
-        {"op": "place", "type": "adder", "pos": [4, 0], "dir": "down"}
-      ]
-    }
+    {"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [1, 3], "dir": "right"}]}
   ]
 }

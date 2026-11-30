@@ -1,79 +1,59 @@
 {
   "id": "level_03",
   "number": 3,
-  "name": "Meeting Point",
+  "name": "Together",
   "world": 1,
-  "intro": "Particles of one type that reach a Kin at the same moment merge into one denser particle. A different type arriving with them is turned the same way but never merged.",
-  "hint": "Frequency reaches the Kin that turns Amplitude at the very moment Amplitude does and is turned with it, so give Frequency its own turn before it gets there. Each new wave may need a different answer.",
+  "intro": "One Kin [+] for two streams.",
+  "hint": "Put the Kin where the two streams cross, facing the Observer.",
+  "cue": "New: two streams share one Kin.",
   "tutorial": [
     {
-      "caption": "Same moment, same type: | [adder:merged]",
+      "caption": "Arriving together, | they [adder:add up]",
       "demo": {
         "grid_size": [5, 3],
-        "sources": [
-          {"position": [0, 0], "type": "red", "direction": "right"},
-          {"position": [4, 0], "type": "red", "direction": "left"}
-        ],
-        "collection_zones": [{"position": [2, 2], "accepts": ["red"], "required": 2}],
-        "operators": [{"type": "adder", "pos": [2, 0], "dir": "down"}]
+        "sources": [{"position": [0, 0], "type": "red", "direction": "right", "wave": [3]}],
+        "collection_zones": [{"position": [3, 2], "accepts": ["red"], "required": 3}],
+        "operators": [{"type": "adder", "pos": [3, 0], "dir": "down"}]
       }
     },
     {
-      "caption": "A step apart: | no merge",
-      "cue": "collect",
+      "caption": "Same step: | the [adder:Kin] merges all",
       "demo": {
-        "grid_size": [5, 3],
+        "grid_size": [5, 4],
         "sources": [
-          {"position": [0, 0], "type": "red", "direction": "right"},
-          {"position": [3, 0], "type": "red", "direction": "left"}
+          {"position": [0, 1], "type": "red", "direction": "right"},
+          {"position": [2, 0], "type": "red", "direction": "down"}
         ],
-        "collection_zones": [{"position": [2, 2], "accepts": ["red"], "required": 2}],
-        "operators": [{"type": "adder", "pos": [2, 0], "dir": "down"}]
-      }
-    },
-    {
-      "caption": "A [blue:different type] | never merges",
-      "cue": "turn",
-      "demo": {
-        "grid_size": [5, 3],
-        "sources": [
-          {"position": [0, 0], "type": "red", "direction": "right"},
-          {"position": [4, 0], "type": "blue", "direction": "left"}
-        ],
-        "collection_zones": [{"position": [2, 2], "accepts": ["red", "blue"], "required": 2}],
-        "operators": [{"type": "adder", "pos": [2, 0], "dir": "down"}]
+        "collection_zones": [{"position": [2, 3], "accepts": ["red"], "required": 2}],
+        "operators": [{"type": "adder", "pos": [2, 1], "dir": "down"}]
       }
     }
   ],
-  "grid_size": [7, 7],
+  "grid_size": [5, 5],
   "operators_available": {
-    "adder": 3,
+    "adder": 1,
     "subtractor": 0,
     "multiplier": 0,
     "divider": 0
   },
   "sources": [
-    {"position": [0, 3], "type": "red", "direction": "right", "density": 1, "wave": [2, 2, 2]},
-    {"position": [6, 3], "type": "red", "direction": "left", "density": 1, "wave": [0, 0, 2]},
-    {"position": [3, 0], "type": "blue", "direction": "down", "density": 1, "wave": [0, 3, 0]},
-    {"position": [0, 6], "type": "blue", "direction": "right", "density": 1, "wave": [0, 0, 4]}
+    {"position": [1, 2], "type": "red", "direction": "right", "density": 1, "wave": [1, 2]},
+    {"position": [3, 0], "type": "red", "direction": "down", "density": 1, "wave": [1, 2]}
   ],
   "collection_zones": [
-    {"position": [3, 6], "accepts": ["red"], "required": 6},
-    {"position": [6, 1], "accepts": ["blue"], "required": 3}
+    {"position": [3, 4], "accepts": ["red"], "required": 4}
   ],
   "obstacles": [],
   "entropy": null,
-  "turns": 3,
+  "turns": 2,
   "stars": {
-    "1_star": 180,
-    "2_star": 300,
-    "3_star": 410
+    "1_star": 100,
+    "2_star": 170,
+    "3_star": 240
   },
-  "_design": "Round 1 (2/2/1/1): a red pair from the left merges on one Adder at [3,3] facing down. Round 2 (5/5/2/2, new: blue): the top blue source falls down column 3 and reaches [3,3] in the same step as red; it is turned with red, never merged, and lost in the red collector, so blue needs its own Adder at [3,1] facing right. Round 3 (8/8/3/2, new: a second red pair from the right and a blue stack on the bottom row): the two reds meet and merge on [3,3]; the bottom blue would run into the red collector, so the stored solution makes it climb column 1 and run along row 1 ([1,6] up, [1,1] right), which takes the round-2 Adder. Best 450 = 150 density points + 3 perfect turns. Required 6 of 8 red and 3 of 7 blue leave room, so one arrangement held all level also wins: [3,3] down + [3,1] right (360, the bottom blue is lost), red down column 1 or 5 and back along row 6 with [3,1] right (310), or [3,3] down with blue up column 1 and along row 1 (320). These get 2 stars, never 3; fewer than 0.1% of random layouts along the paths win (1 of 6000 sampled), and sending blue with red always loses it. Stars 180/300/410 = 40/67/91% of 450.",
+  "allow_static": true,
+  "_design": "One new idea: two streams that reach a Kin on the same step merge into one particle. The left Emitter flies right along row 2, the top one falls down column 3, and both reach [3,2] on step 2; the Observer is below at [3,4]. Doing nothing delivers only the top stream (3 of 6) and fails, because 4 are required. The Kin at [3,2] facing down merges both: 20 + 100 + 40 + 100 = 260. A Kin placed only for the second pulse still wins, 10 + 140 = 150, 1 star (the sub-3-star win the result screen tests use); there is no 2-star play on this small board. Stars 100/170/240 = 38/65/92% of 260 (allow_static: one arrangement is the lesson).",
   "solution": [
-    {"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [3, 3], "dir": "down"}]},
-    {"turn": 1, "actions": [{"op": "place", "type": "adder", "pos": [3, 1], "dir": "right"}]},
-    {"turn": 2, "actions": [{"op": "move", "from": [3, 1], "to": [1, 1]}, {"op": "place", "type": "adder", "pos": [1, 6], "dir": "up"}]}
+    {"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [3, 2], "dir": "down"}]}
   ]
 }

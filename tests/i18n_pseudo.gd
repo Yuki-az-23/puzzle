@@ -38,8 +38,8 @@ extends SceneTree
 ## its mark, need and waiting sentence, "Waiting: -50", the wave-end line)
 ## and game_waiting_back (the next wave feeds it: "Care: +50", "You came
 ## back to ...");
-## for the attempts fail (level 1, nothing placed), win (the first level whose
-## first-turn layout left in place wins below 3 stars) and win3 (level 1's
+## for the attempts fail (level 5, nothing placed), win (the first level whose
+## first-turn layout left in place wins below 3 stars) and win3 (level 5's
 ## solution), each played on the real board: board_ending_<tag>,
 ## result_<tag>_summary, result_<tag>_mistakes, result_<tag>_card_open (the
 ## first card turned to its advice), and game_retry_mistakes (Retry and show
@@ -259,7 +259,10 @@ func _run() -> void:
 	_saves.set(&"save_path", SCRATCH_SAVE)
 	_saves.call(&"load_from_disk")
 	_saves.call(&"reset_progress")
-	_saves.call(&"record_result", 1, 390, 2)
+	# Levels 1 (3 stars) and 2 (2 stars) won, level 3 open: scores inside
+	# their own star bands.
+	_saves.call(&"record_result", 1, 230, 3)
+	_saves.call(&"record_result", 2, 170, 2)
 	_real_settings_path = _settings.get(&"settings_path")
 	if FileAccess.file_exists(SCRATCH_SETTINGS):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(SCRATCH_SETTINGS))
@@ -704,14 +707,19 @@ func _visit_tutorial(board: Control, prefix: String) -> void:
 ## The attempts, played on the real board: [tag, level, plan] with plan
 ## "none", "static" (the first turn's solution actions, left in place) or
 ## "solution".
+## Level 1 is guided and a one-move board: the failure and the 3-star win are
+## played on level 5 (Barriers, three waves, a cap) instead.
+const ATTEMPT_LEVEL: int = 5
+
+
 func _attempts() -> Array[Array]:
-	var attempts: Array[Array] = [["fail", 1, "none"]]
+	var attempts: Array[Array] = [["fail", ATTEMPT_LEVEL, "none"]]
 	for number: int in range(1, 26):
 		var tried: GameSession = _play_headless(number)
 		if tried != null and tried.outcome == GameTypes.OUTCOME_WIN and tried.stars < 3:
 			attempts.append(["win", number, "static"])
 			break
-	attempts.append(["win3", 1, "solution"])
+	attempts.append(["win3", ATTEMPT_LEVEL, "solution"])
 	return attempts
 
 

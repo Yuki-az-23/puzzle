@@ -1,11 +1,21 @@
 {
   "id": "level_05",
   "number": 5,
-  "name": "Critical Mass",
+  "name": "Barrier",
   "world": 1,
-  "intro": "A particle holds at most 9 density: merge more than that and the surplus is destroyed. One arrangement will not last all five pulses: watch the wave preview, and move a Kin or two when it changes.",
-  "hint": "When the two Amplitude stacks add up to more than 9, keep them from reaching a Kin at the same moment: give one a longer road, or its own way into the Observer.",
+  "intro": "Barriers stop everything.",
+  "hint": "Two Amplitude stacks meeting in one Kin pass 9 and lose the rest: give one its own road.",
+  "cue": "New: Barriers, and at most 9.",
   "tutorial": [
+    {
+      "caption": "[wall:Barriers] destroy | every particle",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right"}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"]}],
+        "obstacles": [{"position": [3, 1], "type": "wall"}]
+      }
+    },
     {
       "caption": "At most 9: | the rest is [bad:destroyed]",
       "demo": {
@@ -18,76 +28,68 @@
         "operators": [{"type": "adder", "pos": [2, 0], "dir": "down"}]
       }
     },
-    {"caption": "Every wave differs: | read the preview", "point": "wave"},
     {
-      "caption": "When the wave changes, move a [adder:Kin]",
+      "caption": "Remove a [adder:Kin]: | hold it, or {key:remove_operator}",
+      "caption_touch": "Remove a [adder:Kin]: | hold it",
+      "cue": "place",
       "demo": {
-        "grid_size": [4, 3],
-        "sources": [
-          {"position": [0, 0], "type": "red", "direction": "right", "wave": [1, 0]},
-          {"position": [0, 2], "type": "red", "direction": "right", "wave": [0, 1]}
-        ],
-        "collection_zones": [{"position": [3, 1], "accepts": ["red"], "required": 2}],
-        "turns": [
-          {"actions": [{"op": "place", "type": "adder", "pos": [3, 0], "dir": "down"}]},
-          {"actions": [{"op": "move", "from": [3, 0], "to": [3, 2]}, {"op": "rotate", "pos": [3, 2], "dir": "up"}]}
-        ]
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right"}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"]}],
+        "operators": [{"type": "adder", "pos": [2, 1], "dir": "down"}],
+        "turns": [{"actions": [{"op": "remove", "pos": [2, 1]}]}]
       }
     }
   ],
-  "grid_size": [8, 8],
+  "grid_size": [7, 7],
   "operators_available": {
-    "adder": 4,
+    "adder": 3,
     "subtractor": 0,
     "multiplier": 0,
     "divider": 0
   },
   "sources": [
-    {"position": [0, 3], "type": "red", "direction": "right", "density": 1, "wave": [3, 5, 6, 7, 4]},
-    {"position": [3, 0], "type": "red", "direction": "down", "density": 1, "wave": [0, 4, 8, 7, 5]},
-    {"position": [7, 5], "type": "blue", "direction": "left", "density": 1, "wave": [3, 0, 0, 2, 3]},
-    {"position": [0, 6], "type": "green", "direction": "right", "density": 2, "wave": [0, 0, 1, 0, 4]}
+    {"position": [0, 3], "type": "red", "direction": "right", "density": 1, "wave": [3, 6, 0]},
+    {"position": [3, 0], "type": "red", "direction": "down", "density": 1, "wave": [0, 8, 4]},
+    {"position": [6, 1], "type": "blue", "direction": "left", "density": 1, "wave": [2, 0, 3]},
+    {"position": [0, 5], "type": "blue", "direction": "right", "density": 1, "wave": [0, 0, 3]}
   ],
   "collection_zones": [
-    {"position": [6, 6], "accepts": ["red"], "required": 41},
-    {"position": [1, 7], "accepts": ["blue"], "required": 5},
-    {"position": [4, 0], "accepts": ["green"], "required": 8}
+    {"position": [3, 6], "accepts": ["red"], "required": 17},
+    {"position": [1, 6], "accepts": ["blue"], "required": 5}
   ],
-  "obstacles": [{"position": [5, 6], "type": "wall"}],
+  "obstacles": [
+    {"position": [2, 5], "type": "wall"},
+    {"position": [4, 5], "type": "wall"}
+  ],
   "entropy": null,
-  "turns": 5,
+  "turns": 3,
   "stars": {
-    "1_star": 470,
-    "2_star": 790,
-    "3_star": 1050
+    "1_star": 240,
+    "2_star": 400,
+    "3_star": 530
   },
-  "_design": "Four Adders cannot keep the two reds apart AND serve blue and green: separate red roads cost 3 Adders, merged reds ([3,3] right, [6,3] down) cost 2, blue ([1,5] down) and green ([4,6] up) 1 each, and the two reds reach [3,3] in the same step, so merging them overflows 9 whenever their stacks add up to more. Round 1 (6/6/2/2): red and blue, [6,3] down + [1,5] down. Round 2 (9/9/2/1, new: the top red): 5 + 4 red, exactly 9, may merge on [3,3] facing right. Round 3 (15/16/3/2, new: green, density 2): 6 + 8 red would overflow, so the top red needs its own road ([3,7] right, [6,7] up; the stored solution staggers it via [3,3] up, [3,1] right, [6,1] down instead) and green is lifted ([4,6] up). Round 4 (16/16/3/2, more): 7 + 7 red still too many, blue instead of green. Round 5 (16/20/4/3, more): everything at once, so the reds merge again, 4 + 5, exactly to the cap. Best 1170 = 670 density points + 5 perfect turns, the stored solution re-planning every round. Required 41 of 49 red (one overflow of 5 is forgiven, a second is not: merging the reds every round ends 39/41 and fails), 5 of 8 blue (any two blue pulses), 8 of 10 green (the last green pulse is needed). Re-arranging is the lesson, and the intro says one or two moves are enough: no arrangement held all level wins (full search of up to 4 Adders), but keeping the reds apart with blue served ([6,3] down, [3,7] right, [6,7] up, [1,5] down) from round 2 or 3 and then moving blue's Adder to [4,6] facing up before the last pulse wins (920, 2 stars); merging in round 2 and overflowing once in round 3 still wins (870); bringing the reds back to [3,3] for the last pulse instead reaches 1050, 3 stars. Stars 470/790/1050 = 40/68/90% of 1170.",
+  "_design": "One new idea: Barriers stop everything, and a Kin from an earlier wave can be in the way later. Three Kins, two types. Round 1 (Amplitude 3 from the left, Frequency 2 from the right): a Kin at [3,3] facing down sends Amplitude down column 3 to its Observer at [3,6], a Kin at [1,1] facing down sends Frequency to its Observer at [1,6]. Round 2 (new: the top Amplitude Emitter, 8, while the left one sends 6): both Amplitude stacks reach [3,3] on step 3, so the round-1 Kin there would merge 14 and destroy 5 (a particle holds at most 9; the board's CAP LOSS test uses this wave, the second of three, so its wave banner shows). It has to go: the top stream then falls straight in, and the left stream takes the long road, [3,3] moved to [6,3] and the third Kin at [6,6] facing left (the Barrier at [4,5] closes the shorter [4,3] road). Round 3 (new: a second Frequency Emitter, 3, on row 5; the top Amplitude 4, Frequency 3 from the right): the row-5 Frequency hits the Barrier at [2,5] unless a Kin at [1,5] turns it down, and the [6,6] Kin is free to move there. Best 590 = 50 + 100 + 140 + 100 + 100 + 100, re-planning twice. Required 17 of 21 Amplitude, so one overflow of 5 fails (16), and 5 of 8 Frequency, so the row-5 Frequency may be left to its Barrier: that still wins, 460, 2 stars. No arrangement held all level wins (level_slack: 0 of 9797 static layouts, 0 of 5368 one-move lines), and the round-1 arrangement held fails, 310. Doing nothing delivers 12 Amplitude and fails. Stars 240/400/530 = 41/68/90% of 590.",
   "solution": [
     {
       "turn": 0,
       "actions": [
-        {"op": "place", "type": "adder", "pos": [6, 3], "dir": "down"},
-        {"op": "place", "type": "adder", "pos": [1, 5], "dir": "down"}
+        {"op": "place", "type": "adder", "pos": [3, 3], "dir": "down"},
+        {"op": "place", "type": "adder", "pos": [1, 1], "dir": "down"}
       ]
     },
-    {"turn": 1, "actions": [{"op": "move", "from": [1, 5], "to": [3, 3]}, {"op": "rotate", "pos": [3, 3], "dir": "right"}]},
+    {
+      "turn": 1,
+      "actions": [
+        {"op": "move", "from": [3, 3], "to": [6, 3]},
+        {"op": "place", "type": "adder", "pos": [6, 6], "dir": "left"}
+      ]
+    },
     {
       "turn": 2,
       "actions": [
-        {"op": "rotate", "pos": [3, 3], "dir": "up"},
-        {"op": "move", "from": [6, 3], "to": [6, 1]},
-        {"op": "place", "type": "adder", "pos": [3, 1], "dir": "right"},
-        {"op": "place", "type": "adder", "pos": [4, 6], "dir": "up"}
-      ]
-    },
-    {"turn": 3, "actions": [{"op": "move", "from": [4, 6], "to": [1, 5]}, {"op": "rotate", "pos": [1, 5], "dir": "down"}]},
-    {
-      "turn": 4,
-      "actions": [
-        {"op": "rotate", "pos": [3, 3], "dir": "right"},
-        {"op": "move", "from": [6, 1], "to": [6, 3]},
-        {"op": "move", "from": [3, 1], "to": [4, 6]},
-        {"op": "rotate", "pos": [4, 6], "dir": "up"}
+        {"op": "move", "from": [6, 6], "to": [1, 5]},
+        {"op": "rotate", "pos": [1, 5], "dir": "down"}
       ]
     }
   ]

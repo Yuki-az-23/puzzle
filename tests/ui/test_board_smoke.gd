@@ -767,12 +767,11 @@ func _play_level(n: int) -> void:
 	if n == 1:
 		_check_synth_look(board)
 	# Spec 15.30: the per-level loop runs on fresh tutorial facts (no fails,
-	# nothing seen), so only levels 1 and 2 open their tutorial; from level 3
-	# a level with a cue shows it, every other level opens on the board.
-	_check(board.call("is_tutorial_open") == (n <= 2), "level %d: the tutorial is %s at the first start" % [n, "open" if n <= 2 else "closed"])
-	if n >= 3:
-		_check(not board.call("is_dialog_open"), "level %d: no panel at the start" % n)
-		_check(board.call("is_cue_shown") == session.level.has_cue(), "level %d: the cue is %s" % [n, "shown" if session.level.has_cue() else "not shown"])
+	# nothing seen), so no level opens its tutorial; a level with a cue shows
+	# it, every other level opens on the board.
+	_check(not board.call("is_tutorial_open"), "level %d: the tutorial is closed at the first start" % n)
+	_check(not board.call("is_dialog_open"), "level %d: no panel at the start" % n)
+	_check(board.call("is_cue_shown") == session.level.has_cue(), "level %d: the cue is %s" % [n, "shown" if session.level.has_cue() else "not shown"])
 	var gauge: Control = board.get_node("HUD").get("entropy_gauge")
 	_check(gauge.visible == session.entropy_enabled, "level %d: entropy gauge %s" % [n, "shown" if session.entropy_enabled else "hidden"])
 	var unnamed: Array[Vector2i] = _cells_without_description(board)
@@ -1297,14 +1296,17 @@ func _test_keyboard_input() -> void:
 ## Keys the player rebound (spec 15.9): the board acts on the new keys, not
 ## on the old ones, and every hint names them.
 func _test_rebound_keys() -> void:
+	# Level 1 is guided: with its one Kin placed the status says "Now Pulse."
+	# instead of naming the rotate key, so this pass uses level 2 there.
+	var n: int = 2 if _detail == 1 else _detail
 	print("")
-	print("--- level %d: rebound keys ---" % _detail)
+	print("--- level %d: rebound keys ---" % n)
 	_bindings.rebind(KeyBindings.ROTATE, KEY_Q)
 	_bindings.rebind(KeyBindings.REMOVE, KEY_Z)
 	_bindings.rebind(KeyBindings.MOVE_RIGHT, KEY_L)
 	_bindings.clear(KeyBindings.PULSE)
 	_bindings.add_key(KeyBindings.ACCEPT, KEY_E)
-	var board: Control = _make_board({"level_number": _detail})
+	var board: Control = _make_board({"level_number": n})
 	await _frames(3)
 	var session: GameSession = _session_of(board)
 	var grid: Node = board.get_node("GridContainer")
@@ -1357,7 +1359,7 @@ func _test_rebound_keys() -> void:
 		focus = root.gui_get_focus_owner()
 		_check(focus != null and focus.get("grid_pos") == moved, "the arrow keys always work")
 	else:
-		print("  skip  level %d has no operator stock or no free cell" % _detail)
+		print("  skip  level %d has no operator stock or no free cell" % n)
 
 	var pulses_before: int = _pulses
 	_key(KEY_P)
@@ -1856,8 +1858,8 @@ func _free_framed_board(board: Control) -> void:
 ## wireframe the grid is redrawn without it and each cell draws itself.
 func _test_grid_glass() -> void:
 	print("")
-	print("--- level 4: the grid's glass in one draw ---")
-	var board: Control = await _make_framed_board(4, Vector2(1280.0, 720.0), false)
+	print("--- level 5: the grid's glass in one draw ---")
+	var board: Control = await _make_framed_board(5, Vector2(1280.0, 720.0), false)
 	var cells: Dictionary = board.get("_cells")
 	var by_grid: int = 0
 	var walls: Dictionary = {}
@@ -1868,7 +1870,7 @@ func _test_grid_glass() -> void:
 		if cell.kind == GameTypes.CellKind.WALL:
 			walls[pos] = true
 	_check(not cells.is_empty() and by_grid == cells.size(), "every cell leaves its glass to the grid (%d of %d)" % [by_grid, cells.size()])
-	_check(not walls.is_empty(), "level 4 has Barriers (%d)" % walls.size())
+	_check(not walls.is_empty(), "level 5 has Barriers (%d)" % walls.size())
 	var cell_px: float = float(board.get("_cell_size"))
 	var grid_size: Vector2i = board.get("_grid_size")
 	var mesh: Dictionary = board.call("grid_glass_mesh")
@@ -3787,8 +3789,8 @@ func _test_lost_particle_is_not_red() -> void:
 	_check_no_errors("with a lost particle")
 
 
-## CAP LOSS (spec 15.5): level 5's third wave sends 6 and 8 red density to
-## [3, 3] at the same moment. A Kin there merges 14 into 9: the preview
+## CAP LOSS (spec 15.5): level 5's second wave (of three, so the wave banner
+## shows) sends 6 and 8 red density to [3, 3] at the same moment. A Kin there merges 14 into 9: the preview
 ## names the 5 destroyed before the pulse, the replay, the banner and the
 ## announcement name it after, and the wave is not a perfect wave.
 func _test_cap_loss_is_shown() -> void:
@@ -3805,11 +3807,10 @@ func _test_cap_loss_is_shown() -> void:
 		board.call("close_dialog")
 		board.call("set_cascade_speed", 1.0)
 		var session: GameSession = _session_of(board)
-		for _wave: int in 2:
-			board.call("start_pulse")
-			board.call("skip_replay", false)
-			await _frames(3)
-		_check(session.turn_index == 2 and not session.is_finished, "%s: the third wave is planned (turn %d)" % [mode, session.turn_index])
+		board.call("start_pulse")
+		board.call("skip_replay", false)
+		await _frames(3)
+		_check(session.turn_index == 1 and not session.is_finished, "%s: the second wave is planned (turn %d)" % [mode, session.turn_index])
 		var empty: Dictionary = board.call("cap_marks")
 		_check(empty.is_empty(), "%s: no Kin, no cap mark (%s)" % [mode, str(empty)])
 		var at: Vector2i = Vector2i(3, 3)
@@ -3944,36 +3945,38 @@ func _test_start_policy() -> void:
 	print("")
 	print("--- tutorials closed by default (spec 15.30) ---")
 	_saves.call("reset_tutorials")
-	# 1. Level 1: the first visit opens it, restart and the next visit do not.
+	# 1. Level 1 (simpler start): the first visit opens no tutorial, nor does
+	# a restart; the Tutorial key opens it on demand, as a player's action.
 	var board: Control = _make_board({"level_number": 1})
 	await _frames(3)
-	_check(board.call("is_tutorial_open"), "level 1: the first visit opens the tutorial")
-	_check(_saves.call("tutorial_seen", 1), "level 1: the tutorial is saved as seen")
+	_check(not board.call("is_tutorial_open"), "level 1: the first visit opens no tutorial")
 	var log: ActionLog = board.call("get_action_log")
-	_check(log != null and not log.has_player_action(), "level 1: the game's own opening is no player action")
+	_check(log != null and not log.has_player_action(), "level 1: the fresh load is no player action")
 	_check(board.call("restart_level"), "level 1: restart_level()")
 	await _frames(2)
 	_check(not board.call("is_dialog_open"), "level 1: no tutorial after a restart")
+	_check(board.call("request_tutorial", &"key"), "level 1: request_tutorial() opens it")
+	_check(board.call("is_tutorial_open") and _saves.call("tutorial_seen", 1), "level 1: open and saved as seen")
+	log = board.call("get_action_log")
+	_check(log.has_player_action(), "level 1: opening it on demand is a player action")
+	board.call("close_dialog")
 	await _free_board(board)
-	board = _make_board({"level_number": 1})
-	await _frames(3)
-	_check(not board.call("is_dialog_open"), "level 1: no tutorial on the second visit")
-	await _free_board(board)
-	# 2. Level 2 the same.
+	# 2. Level 2 the same: nothing on the first visit.
 	board = _make_board({"level_number": 2})
 	await _frames(3)
-	_check(board.call("is_tutorial_open"), "level 2: the first visit opens the tutorial")
+	_check(not board.call("is_dialog_open"), "level 2: the first visit opens no tutorial")
 	await _free_board(board)
-	board = _make_board({"level_number": 2})
-	await _frames(3)
-	_check(not board.call("is_dialog_open"), "level 2: no tutorial on the second visit")
-	await _free_board(board)
-	# 3. Level 3 opens on the board.
+	# 3. Level 3 opens on the board with its cue, and the cue is the level's
+	# own line exactly: no tutorial sentence on levels 1-5.
 	board = _make_board({"level_number": 3})
 	await _frames(3)
 	var status: Label = _status_label_of(board)
+	var level_3: LevelData = board.get("level")
 	_check(not board.call("is_dialog_open") and _grid_has_focus(board), "level 3: opens on the board with the grid focused")
-	_check(not board.call("is_cue_shown") and status.text == board.call("_plan_status"), "level 3: no cue, the plan status ('%s')" % status.text)
+	_check(level_3 != null and level_3.has_cue() and board.call("cue_text") == level_3.cue,
+		"level 3: cue_text() is the level's cue exactly ('%s')" % board.call("cue_text"))
+	_check(board.call("cue_text", false) == level_3.cue, "level 3: the spoken cue is the same line ('%s')" % board.call("cue_text", false))
+	_check(board.call("is_cue_shown") and status.text == level_3.cue, "level 3: the cue is on the status line ('%s')" % status.text)
 	await _free_board(board)
 	# 4. Level 7: the cue, until the first board action.
 	board = _make_board({"level_number": 7})
@@ -4108,14 +4111,12 @@ func _test_start_policy() -> void:
 ## on the first visit, the one stocked type armed silently (no player event,
 ## no hint counted), the guide glow on the stored solution's first cell with
 ## the cursor on it, facing right again after a rotate and a restart, the
-## glow put out by the first placement and back after a restart. Until the
-## level file sets "guide" itself (Task 5) the board's guide_override marks
-## the loaded level as guided.
+## glow put out by the first placement and back after a restart. Level 1's
+## file sets "guide"; level 2's does not.
 func _test_guided_start() -> void:
 	print("")
 	print("--- the guided start (simpler start) on level 1 ---")
 	_saves.call("reset_tutorials")
-	GameBoardScript.guide_override = 1
 	var board: Control = _make_board({"level_number": 1})
 	await _frames(3)
 	var session: GameSession = _session_of(board)
@@ -4177,7 +4178,7 @@ func _test_guided_start() -> void:
 	await _frames(2)
 	session = _session_of(board)
 	_check(board.call("place_operator_at", target), "level 1: the Kin is placed again after the restart")
-	_check(_status_label_of(board).text != "Now Pulse.", "level 1: one Kin of two placed does not say 'Now Pulse.'")
+	_check(_status_label_of(board).text == "Now Pulse.", "level 1: 'Now Pulse.' again once the one Kin is placed ('%s')" % _status_label_of(board).text)
 	# The cue suffix (simpler start): none on levels 1-5.
 	var board_script: GDScript = board.get_script()
 	_check(not board_script.call("cue_has_suffix", 1) and not board_script.call("cue_has_suffix", 5), "cue_has_suffix: false for levels 1 and 5")
@@ -4185,6 +4186,7 @@ func _test_guided_start() -> void:
 	# A removal does not light it again.
 	_check(board.call("remove_operator_at", target), "level 1: the Kin is removed again")
 	_check(board.call("guide_cell") == NO_CELL, "level 1: a removal does not light the glow again")
+	_check(_status_label_of(board).text != "Now Pulse.", "level 1: with the Kin back in stock the status no longer says 'Now Pulse.'")
 	_check(int(session.hints_used) == 0, "level 1: no hint was counted (%d)" % int(session.hints_used))
 	# High contrast: an edge, no halo; reduced motion: steady.
 	_settings.set("high_contrast_mode", true)
@@ -4228,13 +4230,13 @@ func _test_guided_start() -> void:
 		_check(board.call("guide_cell") == NO_CELL, "level %d: no glow after a rewind to wave 1" % n)
 		await _free_board(board)
 		break
-	# Without the guide no glow, and the cursor keeps its old place.
-	GameBoardScript.guide_override = 0
-	board = _make_board({"level_number": 1})
+	# Without the guide (level 2's file has none) no glow.
+	board = _make_board({"level_number": 2})
 	await _frames(3)
-	_check(board.call("guide_cell") == NO_CELL, "level 1 unguided: no glow")
+	var level_2: LevelData = board.get("level")
+	_check(level_2 != null and not level_2.guide, "level 2: the loaded level is not guided")
+	_check(board.call("guide_cell") == NO_CELL, "level 2 unguided: no glow")
 	await _free_board(board)
-	GameBoardScript.guide_override = -1
 
 
 ## The HUD's Tutorial pill (spec 15.30): next to Hint, it opens the
@@ -4933,13 +4935,19 @@ func _log_size(board: Control) -> int:
 	return actions.size() if actions != null else 0
 
 
+## The level of the action log pass: three Kin in stock, so the moves, swaps
+## and removals all have operators to work with, and three tutorial steps.
+## (Level 4 has one Kin, which skips most of the pass.)
+const ACTION_LOG_LEVEL: int = 5
+
+
 ## Every board action goes into the ActionLog, each through the input path a
 ## player uses (spec 15.28, section 4.1).
 func _test_action_log() -> void:
 	print("")
-	print("--- level %d: action log (spec 15.28) ---" % _detail)
+	print("--- level %d: action log (spec 15.28) ---" % ACTION_LOG_LEVEL)
 	_saves.call("reset_tutorials")
-	var board: Control = _make_board({"level_number": _detail})
+	var board: Control = _make_board({"level_number": ACTION_LOG_LEVEL})
 	await _frames(3)
 	var session: GameSession = _session_of(board)
 	_check(_log_of(board) != null, "the board has an action log (get_action_log())")
@@ -4951,14 +4959,15 @@ func _test_action_log() -> void:
 	var level: LevelData = board.get("level")
 	var at: int = 0
 
-	# A fresh load, and the tutorial. Spec 15.30: it opens by itself only on
-	# a first visit of level 1 or 2, so this board's level was made unseen
-	# above (reset_tutorials()); there it must have opened.
-	var auto_opens: bool = _detail <= 2 and level.tutorial.has_steps()
-	if auto_opens:
-		_check(board.call("is_tutorial_open"), "level %d (unseen): the fresh load opened the tutorial" % _detail)
+	# A fresh load, and the tutorial. Spec 15.30 (simpler start): no level
+	# opens it by itself on the first visit, so this board's level, made
+	# unseen above (reset_tutorials()), opens straight onto the board; the
+	# Tutorial key opens it (a player's open: again true).
+	_check(not board.call("is_tutorial_open"), "level %d (unseen): the fresh load opens no tutorial" % ACTION_LOG_LEVEL)
+	if level.tutorial.has_steps() and level.tutorial.steps.size() >= 3:
+		_check(board.call("request_tutorial", &"key"), "level %d: the Tutorial key opens it" % ACTION_LOG_LEVEL)
 	if level.tutorial.has_steps() and level.tutorial.steps.size() >= 3 and board.call("is_tutorial_open"):
-		_check_added(board, 0, [["plan", {"w": 1}], ["tut_open", {"again": false}], ["tut_step", {"step": 0}]], "a fresh load of a level with a tutorial: plan, tut_open, tut_step")
+		_check_added(board, 0, [["plan", {"w": 1}], ["tut_open", {"again": true}], ["tut_step", {"step": 0}]], "a fresh load, then the Tutorial key: plan, tut_open {again: true}, tut_step")
 		at = _log_size(board)
 		player.call("next")
 		player.call("skip")
@@ -4987,7 +4996,7 @@ func _test_action_log() -> void:
 	var op_type: int = _stocked_type(session)
 	var free: Array[Vector2i] = _free_cells(session, 4)
 	if op_type < 0 or free.size() < 4 or session.stock_remaining(op_type) < 2:
-		print("  skip  level %d has fewer than 2 operators of a type or fewer than 4 free cells" % _detail)
+		print("  skip  level %d has fewer than 2 operators of a type or fewer than 4 free cells" % ACTION_LOG_LEVEL)
 		await _free_board(board)
 		return
 	var op_key: String = GameTypes.op_type_key(op_type)
@@ -5185,12 +5194,12 @@ func _test_action_log() -> void:
 	await _free_board(board)
 
 	# The mistakes toggle.
-	var failed: GameSession = GameSession.create(_levels.call("load_level", _detail))
+	var failed: GameSession = GameSession.create(_levels.call("load_level", ACTION_LOG_LEVEL))
 	while not failed.is_finished:
 		failed.resolve_pulse()
 	var markers: Array = AttemptAnalysis.analyse_session(failed)["markers"]
 	if not markers.is_empty():
-		var marked: Control = _make_board({"level_number": _detail, "mistakes": markers})
+		var marked: Control = _make_board({"level_number": ACTION_LOG_LEVEL, "mistakes": markers})
 		await _frames(3)
 		marked.call("close_dialog")
 		await _frames(1)
