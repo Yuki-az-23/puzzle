@@ -331,7 +331,7 @@ func _run() -> void:
 
 	# The title's stage picks its takes from the visit count: pin it.
 	TitleScreen.stage_visit_override = 0
-	root.size = _size
+	root.size = Vector2i(Vector2(_size) * DisplayServer.screen_get_scale())
 	UiStyle.set_portrait_form(UiStyle.is_portrait(Vector2(_size), false))
 	await _frames(2)
 	_main = (load(MAIN_SCENE) as PackedScene).instantiate() as Control
