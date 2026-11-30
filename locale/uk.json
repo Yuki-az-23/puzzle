@@ -1567,6 +1567,8 @@
 	"The last wave | is bigger": "Остання хвиля | більша",
 	"Decay comes last, | from a new side": "Decay приходить останнім, | з нового боку",
 	"Show all controls": "Показувати всі кнопки",
+	"All controls shown.": "Показано всі кнопки.",
+	"Controls follow the level.": "Кнопки залежать від рівня.",
 	"Show every button from the first level.": "Показувати всі кнопки з першого рівня.",
 	"{key:rotate_operator} turn": "{key:rotate_operator} повернути",
 	"{key:remove_operator} remove": "{key:remove_operator} прибрати",

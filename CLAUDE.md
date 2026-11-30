@@ -58,7 +58,7 @@ $GODOT --headless --path . --script res://tests/smoke_autoloads.gd
 # levels 19, 22, 10; the bead's changes, the operators' lights and remains, the
 # tutorial stage's looks, the meetings; and the level start of spec 15.30: no level opens the tutorial
 # on the first visit, a cue level shows its cue, two tries that were not won
-# open it once; levels 1-2 start guided (silent arming, guide glow); the Tutorial key and pill, refused during a replay)
+# open it once; level 1 starts guided (silent arming and the guide glow; level 2 arms but has no glow), a tap on the silently armed tile keeps it armed; the Tutorial key and pill, refused during a replay)
 $GODOT --headless --path . --script res://tests/ui/test_board_smoke.gd
 $GODOT --headless --path . --script res://tests/ui/test_shell_smoke.gd
 $GODOT --headless --path . --script res://tests/ui/test_debug_smoke.gd
@@ -122,7 +122,7 @@ $GODOT --headless --path . --script res://tests/ui/test_language_smoke.gd
 
 # Key hints on touch phones (spec 15.23): with KeyHints forced to a touch
 # phone, no keycaps on the HUD (which still fits 1280x720 and 960x540), no
-# tray numbers, level 1's caption_touch, no title / settings key line, no
+# tray numbers, level 2's caption_touch (opened on request), no title / settings key line, no
 # Controls tab, a result screen with no key hints, no keyed tooltips; a key
 # press (also one a screen consumes) brings them back on every screen; the
 # touch status line ("Tap again to turn, hold to remove, drag to move") and

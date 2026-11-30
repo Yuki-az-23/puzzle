@@ -255,7 +255,7 @@ extends Control
 ##   (_fit_tall_rail()). 16:9 and wider screens keep the full-height rail.
 ##
 ## TUTORIAL PILL (spec 15.30; `tutorial_button`, "TutorialButton")
-##   A round black-glass icon button (ICON BUTTONS: the book) named
+##   A round black-glass icon button (ICON BUTTONS: ? in a circle) named
 ##   "Tutorial", the Tutorial key (KeyBindings.TUTORIAL, default T) in its
 ##   tooltip and description; it emits tutorial_pressed and the board opens
 ##   the level's tutorial (GameBoard.request_tutorial(&"button")). Like Hint
@@ -3058,9 +3058,8 @@ func _status_text_lines(text: String, width: float) -> int:
 	return maxi(1, ceili(height / font.get_height(px) - 0.05))
 
 
-## Compact: the status line may take a second line when its text needs one
-## and the info block still fits without scrolling; otherwise one line, cut
-## with "...". Normal layout: no limit.
+## Fits the key line on the next idle frame (once, however often it is
+## asked in a frame).
 func _queue_fit_key_line() -> void:
 	if _fit_queued:
 		return
@@ -3074,6 +3073,9 @@ func _fit_key_line_deferred() -> void:
 		_fit_key_line()
 
 
+## Compact: the status line may take a second line when its text needs one
+## and the info block still fits without scrolling; otherwise one line, cut
+## with "...". Normal layout: no limit.
 func _fit_status_lines() -> void:
 	if _status_label == null:
 		return

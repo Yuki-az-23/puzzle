@@ -423,13 +423,18 @@ func _test_show_all_controls() -> void:
 	await _tap(&"ui_down")
 	_check(_focus_name() == "ShowAllControlsToggle", "Down returns to the toggle (%s)" % _focus_name())
 	await _tap(&"ui_down")
-	_check(_focus_name().begins_with("Flag") or _focus_name().to_lower().contains("lang") or _focus_name() != "ShowAllControlsToggle",
+	var language_row: Node = _find("LanguageRow")
+	var focus_now: Control = root.gui_get_focus_owner()
+	_check(language_row != null and focus_now != null and language_row.is_ancestor_of(focus_now),
 		"Down from the toggle moves on to the Language row (%s)" % _focus_name())
 	toggle.grab_focus()
 	await _tap(&"ui_accept")
 	_check(bool(_settings.get(&"show_all_controls")) and toggle.button_pressed, "Confirm turns it on")
+	var status_label: Label = _find("StatusLabel") as Label
+	_check(status_label != null and status_label.text == "All controls shown.", "turning it on is reported (%s)" % (status_label.text if status_label != null else "-"))
 	await _tap(&"ui_accept")
 	_check(not bool(_settings.get(&"show_all_controls")) and not toggle.button_pressed, "Confirm turns it off again")
+	_check(status_label != null and status_label.text == "Controls follow the level.", "turning it off is reported (%s)" % (status_label.text if status_label != null else "-"))
 	_check(toggle.accessibility_name.begins_with("Show all controls"), "it is named for screen readers (%s)" % toggle.accessibility_name)
 
 

@@ -1,7 +1,7 @@
 {
 	"_status": "draft: machine translation, not yet checked by a native speaker",
 	"_language": "Romansh",
-	"_notes": "Rumantsch Grischun, informal 'ti'. The story names are proper names and are never translated, in any language: Amplitude, Frequency, Resonance, Decay (the four particles) and Emitter(s), Observer(s), Barrier(s) (the board pieces), like Kin, Tide, Echo, Prism, Basis, Overlord and Equilibrium. A particle phrase (e.g. 'Amplitude circle', one key per type) keeps the name and translates only the shape word. World headings (Hum, Surge, Feedback, Undertow, Stillness) are translated. The colour names red, blue, green, yellow and the words source, collector and wall are no longer in player text. Each particle phrase puts the shape first, as Romansh does: 'Circul Amplitude'. The content note renders \"grief\" as everyday sorrow, never as mourning a death (spec A.11 rule 1), and \"guilt\" as the feeling of guilt, never as debt or blame. Native check needed: 'led' for grief in the content note (the alternative is 'cordoli'), 'sentiment da culpa' for the feeling of guilt, and the world heading 'Auzada' for Surge.",
+	"_notes": "Rumantsch Grischun, informal 'ti'. The story names are proper names and are never translated, in any language: Amplitude, Frequency, Resonance, Decay (the four particles) and Emitter(s), Observer(s), Barrier(s) (the board pieces), like Kin, Tide, Echo, Prism, Basis, Overlord and Equilibrium. A particle phrase (e.g. 'Amplitude circle', one key per type) keeps the name and translates only the shape word. World headings (Hum, Surge, Feedback, Undertow, Stillness) are translated. The colour names red, blue, green, yellow and the words source, collector and wall are no longer in player text. Each particle phrase puts the shape first, as Romansh does: 'Circul Amplitude'. The content note renders \"grief\" as everyday sorrow, never as mourning a death (spec A.11 rule 1), and \"guilt\" as the feeling of guilt, never as debt or blame. Native check needed: 'led' for grief in the content note (the alternative is 'cordoli'), 'sentiment da culpa' for the feeling of guilt, the world heading 'Auzada' for Surge, and 'Turnar enavos' for the Rewind button (kept apart from 'Enavos', Back).",
 	"_glossary": {
 		"pulse": "puls (m)",
 		"auto-pulse": "auto-puls",
@@ -1078,7 +1078,7 @@
 	"Planning %s": "Planisaziun %s",
 	"%s (paused)": "%s (pausa)",
 	"%s timer": "Temp: %s",
-	"Rewind": "Enavos",
+	"Rewind": "Turnar enavos",
 	"To wave 1": "A l'unda 1",
 	"Rewind is not available.": "Turnar enavos n'è betg disponibel.",
 	"Shortcut: %s; hold it for wave 1.": "Scursanida: %s; tegna smatgà per l'unda 1.",
@@ -1534,6 +1534,8 @@
 	"The last wave | is bigger": "L'ultima unda | è pli gronda",
 	"Decay comes last, | from a new side": "Decay vegn ultim, | d'ina nova vart",
 	"Show all controls": "Mussar tut ils buttuns",
+	"All controls shown.": "Tut ils buttuns èn visibels.",
+	"Controls follow the level.": "Ils buttuns sa drizzan tenor il nivel.",
 	"Show every button from the first level.": "Mussar mintga buttun a partir dal emprim livel.",
 	"{key:rotate_operator} turn": "{key:rotate_operator} girar",
 	"{key:remove_operator} remove": "{key:remove_operator} davent",

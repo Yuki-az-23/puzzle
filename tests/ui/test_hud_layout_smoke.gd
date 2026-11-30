@@ -725,10 +725,10 @@ func _check_rewind(board: Control, label: String, in_pulse_row: bool, want_wide:
 		return
 	# REVEAL: with no wave timer nothing shares Pulse's compact row, so the
 	# rewind buttons stay beside Pulse there too (Hud._place_rewind()).
-	var any_wide: bool = false
+	var beside_free: bool = false
 	if not in_pulse_row and not _revealed(board, &"PulseTimer"):
 		in_pulse_row = true
-		any_wide = true
+		beside_free = true
 	var panel: Rect2 = _part(hud, "Panel").get_global_rect()
 	var bad: PackedStringArray = PackedStringArray()
 	for button: Button in [rewind, first]:
@@ -741,14 +741,23 @@ func _check_rewind(board: Control, label: String, in_pulse_row: bool, want_wide:
 	var wide: bool = control.get("wide")
 	var need: Vector2 = control.call("wide_size") if wide else control.call("narrow_size")
 	_check(rewind.size.x >= need.x - 0.5 and rewind.size.y >= need.y - 0.5,
-		"%s: the Rewind button holds its pips and number (%s, needs %s)" % [label, str(rewind.size), str(need)])
+		"%s: the Rewind button holds its word and pips (%s, needs %s)" % [label, str(rewind.size), str(need)])
 	var pulse: Control = _part(hud, "PulseButton")
 	var settings: Control = hud.get("settings_button") as Control
 	if in_pulse_row:
 		_check(control.get_parent() == pulse.get_parent() and rewind.get_global_rect().end.x <= pulse.get_global_rect().position.x + 0.5
 			and control.size.y <= pulse.size.y + 0.5 and absf(control.global_position.y - pulse.global_position.y) < 0.5,
 			"%s: the rewind buttons sit left of the Pulse button and are no taller (%.0f of %.0f px)" % [label, control.size.y, pulse.size.y])
-		_check(any_wide or wide == want_wide, "%s: the Rewind button %s the word and the keycap" % [label, "shows" if want_wide else "leaves out"])
+		if beside_free:
+			# Moved beside Pulse because no timer shares its row: the word
+			# shows exactly when the wide form fits beside Pulse's minimum
+			# width and is no taller than Pulse (Hud._place_rewind()).
+			var line: Control = pulse.get_parent() as Control
+			var gap: float = float(line.get_theme_constant(&"separation"))
+			var pulse_min: Vector2 = pulse.get_combined_minimum_size()
+			var wide_need: Vector2 = control.call("wide_size")
+			want_wide = float(control.call("wide_width")) + gap + pulse_min.x <= line.size.x + 0.5 and wide_need.y <= pulse_min.y + 0.5
+		_check(wide == want_wide, "%s: the Rewind button %s the word" % [label, "shows" if want_wide else "leaves out"])
 	else:
 		var row: Control = _part(hud, "ButtonRow")
 		_check(control.get_parent() == row and control.get_index() == settings.get_index() - 1 and row.size.y <= 44.5 and not wide,
@@ -2303,8 +2312,8 @@ func _test_focus_walk(n: int, frame: Vector2) -> void:
 				hidden.append(str(owner.name))
 			else:
 				seen[str(owner.name)] = true
-		_check(hidden.is_empty() and lost == 0,
-			"Tab walk level %d %s%s: the focus is on a visible control after every press (hidden %s, lost %d; visited %s)"
+		_check(hidden.is_empty() and lost == 0 and seen.size() >= 3,
+			"Tab walk level %d %s%s: the focus is on a visible control after every press and moves (at least 3 controls; hidden %s, lost %d; visited %s)"
 			% [n, at, " (Shift)" if shift else "", str(hidden), lost, ", ".join(PackedStringArray(seen.keys()))])
 	_check_no_errors("in the Tab walk, level %d at %s" % [n, at])
 	if upright:

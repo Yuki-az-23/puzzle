@@ -4191,6 +4191,26 @@ func _test_guided_start() -> void:
 	_check(board.get("_place_dir") == GameTypes.DIR_RIGHT, "level 1: a restart places facing right again (%s)" % board.get("_place_dir"))
 	_check(board.call("guide_cell") == target, "level 1: the glow is back after a restart")
 	_check(int(board.call("get_armed_operator")) == GameTypes.OpType.ADDER, "level 1: Kin is armed again after a restart")
+	# A tap on the already lit Kin tile keeps it armed (the player's choice
+	# now, logged as a select); the guide cell then takes one Kin. A second
+	# tap disarms, as always.
+	var tray: Node = board.get_node("HUD").get("operator_tray")
+	var told: int = _announcements
+	tray.call("_on_button_pressed", GameTypes.OpType.ADDER)
+	_check(int(board.call("get_armed_operator")) == GameTypes.OpType.ADDER, "level 1: a tap on the silently armed Kin tile keeps it armed (%d)" % int(board.call("get_armed_operator")))
+	_check(_announcements > told, "level 1: that tap is announced")
+	var select_logged: bool = false
+	for event: Dictionary in (board.call("get_action_log") as ActionLog).events():
+		if str(event["k"]) == "select":
+			select_logged = true
+	_check(select_logged, "level 1: that tap is a select in the action log")
+	board.call("_activate_cell", target)
+	_check(session.get_operator(target) != null, "level 1: the guide cell then takes one Kin (%d on the board)" % session.operators_placed().size())
+	tray.call("_on_button_pressed", GameTypes.OpType.ADDER)
+	_check(int(board.call("get_armed_operator")) == -1, "level 1: a second tap disarms")
+	_check(board.call("restart_level"), "level 1: restart_level() after the tray pass")
+	await _frames(2)
+	session = _session_of(board)
 	# One placement on the guide cell: a Kin facing right, and the glow goes out.
 	var heard: int = _announcements
 	_check(board.call("place_operator_at", target), "level 1: one place_operator_at(guide_cell())")

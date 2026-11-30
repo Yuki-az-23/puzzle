@@ -2254,7 +2254,6 @@ func _set_row_active(row: PanelContainer, active: bool) -> void:
 	_style_row(row)
 
 
-## Shows `text` on the status line and announces it.
 ## Shows `text` on the status line and announces it. The announcer speaks an
 ## operator's sign in words ("Select Kin [+]" is heard as "Select Kin, plus").
 func _report(text: String) -> void:
@@ -2660,6 +2659,7 @@ func _on_show_all_toggled(on: bool) -> void:
 	if settings_node != null:
 		settings_node.set_show_all_controls(on)
 	_sync()
+	_report(I18n.t("All controls shown.") if on else I18n.t("Controls follow the level."))
 
 
 func _on_color_blind_selected(index: int) -> void:

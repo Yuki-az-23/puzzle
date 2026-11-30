@@ -1512,6 +1512,8 @@
 	"The last wave | is bigger": "הגל האחרון | גדול יותר",
 	"Decay comes last, | from a new side": "Decay מגיע אחרון, | מצד חדש",
 	"Show all controls": "הצג את כל הכפתורים",
+	"All controls shown.": "כל הכפתורים מוצגים.",
+	"Controls follow the level.": "הכפתורים מותאמים לשלב.",
 	"Show every button from the first level.": "הצג כל כפתור כבר מהשלב הראשון.",
 	"{key:rotate_operator} turn": "{key:rotate_operator} סיבוב",
 	"{key:remove_operator} remove": "{key:remove_operator} הסרה",

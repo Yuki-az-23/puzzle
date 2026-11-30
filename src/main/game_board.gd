@@ -150,7 +150,10 @@ extends Control
 ##     with no announcement, no status line of its own, no ActionLog event
 ##     and no hint counted; the status line says what the plan status says
 ##     anyway. Escape does not count it (_armed_silent): one press leaves, as before;
-##     a type the player armed is disarmed first.
+##     a type the player armed is disarmed first. A tray press or number key
+##     on the silently armed type does not toggle it off: it makes it the
+##     player's own choice (arm_operator(): announced and logged), and only a
+##     second press disarms.
 ##   - Facing: every load and restart (_stop_everything(), load_level())
 ##     places facing right again.
 ##   - The glow: on a guided level (LevelData.guide) the first cell of the stored solution's
@@ -158,8 +161,9 @@ extends Control
 ##     while wave 1 is planned on an empty board (guide_cell()). The first
 ##     placement of a try puts it out for good (_on_operators_changed(); a
 ##     removal does not light it again, "guide_spent" in the resume state
-##     keeps that over a flip or Settings; a rewind does not light it
-##     again either); a restart lights it again. It is a GuideGlow halo that rises over
+##     keeps that over a flip or Settings; a rewind to an empty wave 1 lights
+##     it again only when no placement was made in this try, as after a
+##     Pulse on an empty board); a restart lights it again. It is a GuideGlow halo that rises over
 ##     StageLight.RISE_SECONDS and falls over FALL_SECONDS, as
 ##     LookLevel.guide_glow() says: a breath at Full and Light, steady under
 ##     reduced motion, a focus.ring edge round the cell's glass in high
@@ -1511,9 +1515,20 @@ func get_cell_rect(pos: Vector2i) -> Rect2:
 
 ## Arms an operator type for placement (GameTypes.OpType). The armed type, or
 ## anything outside 0-3, disarms. Same as pressing a tray button or 1-4.
+## A press on the type that silent arming chose (GUIDE) does not disarm: it
+## arms it as the player's own choice (announced, logged), and only a
+## second press disarms.
 func arm_operator(op_type: int) -> void:
 	if not _can_edit():
 		_log_refuse("select", _log_edit_block())
+		return
+	if op_type >= 0 and op_type == _armed and _armed_silent:
+		_armed_silent = false
+		_set_plan_status()
+		_announce(I18n.t("%s armed, facing %s. %d left.") % [
+			GameTypes.op_name(op_type), GameTypes.dir_word(_place_dir), session.stock_remaining(op_type)])
+		_log_add("select", {"op": GameTypes.op_type_key(op_type)})
+		_hud.operator_tray.set_armed(_armed)
 		return
 	if op_type < 0 or op_type >= GameTypes.OP_TYPE_COUNT or op_type == _armed:
 		if _armed >= 0:

@@ -1519,6 +1519,8 @@
 	"The last wave | is bigger": "De laatste golf | is groter",
 	"Decay comes last, | from a new side": "Decay komt als laatste, | van een nieuwe kant",
 	"Show all controls": "Alle knoppen tonen",
+	"All controls shown.": "Alle knoppen getoond.",
+	"Controls follow the level.": "De knoppen volgen het level.",
 	"Show every button from the first level.": "Toon elke knop vanaf het eerste level.",
 	"{key:rotate_operator} turn": "{key:rotate_operator} draai",
 	"{key:remove_operator} remove": "{key:remove_operator} weghalen",
