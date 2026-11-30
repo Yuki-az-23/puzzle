@@ -180,6 +180,8 @@ const StackLine := preload("res://src/particles/stack_line.gd")
 const OperatorEffectPlan := preload("res://src/systems/operator_effect_plan.gd")
 const ReplayLooks := preload("res://src/particles/replay_looks.gd")
 const ParticleMeetings := preload("res://src/ui/look/particle_meetings.gd")
+const HintPlanner := preload("res://src/systems/hint_planner.gd")
+const GameBoardScript := preload("res://src/main/game_board.gd")
 
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
 const SCRATCH_SAVE: String = "user://test_board_smoke_save.cfg"
@@ -392,6 +394,7 @@ func _run() -> void:
 	await _test_lost_particle_is_not_red()
 	await _test_cap_loss_is_shown()
 	await _test_start_policy()
+	await _test_guided_start()
 	await _test_tutorial_pill()
 	await _test_tutorials()
 	if _detail > 0:
@@ -539,6 +542,15 @@ func _touch(pressed: bool, at: Vector2, index: int = 0) -> void:
 	event.pressed = pressed
 	event.position = at
 	root.push_input(event, true)
+
+
+## Since the simpler start a level with one stocked type starts with it
+## armed (GameBoard._arm_silently(), at the load and every new wave). The
+## passes that test arming from nothing clear it first, as silently as it
+## came: no Escape, so no action log event and no status line.
+func _unarm(board: Control) -> void:
+	board.set("_armed", -1)
+	board.call("_refresh_selection")
 
 
 ## arm_operator() toggles, so only call it when the type is not armed yet.
@@ -1019,6 +1031,7 @@ func _test_pointer_input() -> void:
 	var session: GameSession = _session_of(board)
 	board.call("close_dialog")
 	await _frames(1)
+	_unarm(board)
 	var op_type: int = _stocked_type(session)
 	var free: Array[Vector2i] = _free_cells(session, 3)
 	if op_type < 0 or free.size() < 3:
@@ -1208,6 +1221,7 @@ func _test_keyboard_input() -> void:
 		var stock: int = session.stock_remaining(op_type)
 		var op_name: String = GameTypes.op_name(op_type)
 		var cell: Vector2i = free[0]
+		_unarm(board)
 		_grid_cell(board, cell).grab_focus()
 		_key(TYPE_KEYS[op_type])
 		_check(board.call("get_armed_operator") == op_type, "%d arms the %s" % [op_type + 1, op_name])
@@ -1269,6 +1283,10 @@ func _test_keyboard_input() -> void:
 	_check(not board.call("is_replaying") and session.turn_index == 1, "Space skips the replay")
 	if not session.is_finished:
 		_navigations.clear()
+		if int(board.call("get_armed_operator")) >= 0:
+			# The one stocked type is armed again for the new wave (simpler start).
+			_key(KEY_ESCAPE)
+			_check(board.call("get_armed_operator") == -1 and _navigations_to(&"level_select") == 0, "Escape first disarms the type armed again for wave 2")
 		_key(KEY_ESCAPE)
 		_check(_navigations_to(&"level_select") == 1, "Escape with nothing armed goes back to the level select")
 	await _frames(2)
@@ -1303,6 +1321,7 @@ func _test_rebound_keys() -> void:
 	var free: Array[Vector2i] = _free_cells(session, 1)
 	if op_type >= 0 and not free.is_empty():
 		var cell: Vector2i = free[0]
+		_unarm(board)
 		_grid_cell(board, cell).grab_focus()
 		_key(TYPE_KEYS[op_type])
 		_check(String(_grid_cell(board, cell).accessibility_description).begins_with("Press E to place"), "an empty cell names the player's Confirm key ('%s')" % _grid_cell(board, cell).accessibility_description)
@@ -4084,6 +4103,91 @@ func _test_start_policy() -> void:
 	await _free_board(board)
 
 
+## The guided start (simpler start, GameBoard GUIDE) on level 1: no tutorial
+## on the first visit, the one stocked type armed silently (no player event,
+## no hint counted), the guide glow on the stored solution's first cell with
+## the cursor on it, facing right again after a rotate and a restart, the
+## glow put out by the first placement and back after a restart. Until the
+## level file sets "guide" itself (Task 5) the board's guide_override marks
+## the loaded level as guided.
+func _test_guided_start() -> void:
+	print("")
+	print("--- the guided start (simpler start) on level 1 ---")
+	_saves.call("reset_tutorials")
+	GameBoardScript.guide_override = 1
+	var board: Control = _make_board({"level_number": 1})
+	await _frames(3)
+	var session: GameSession = _session_of(board)
+	var level: LevelData = board.get("level")
+	_check(level != null and level.guide, "level 1: the loaded level is guided")
+	_check(not board.call("is_tutorial_open") and not board.call("is_dialog_open"), "level 1: no tutorial opens on the first visit")
+	_check(int(board.call("get_armed_operator")) == GameTypes.OpType.ADDER, "level 1: Kin is armed by itself (%d)" % int(board.call("get_armed_operator")))
+	var log: ActionLog = board.call("get_action_log")
+	var kinds: Array[String] = []
+	for event: Dictionary in log.events():
+		kinds.append(str(event["k"]))
+	_check(not log.has_player_action() and not kinds.has("select"), "level 1: the silent arming is no player event (%s)" % [kinds])
+	var target: Vector2i = HintPlanner.target_arrangement(level, 0)[0]["pos"]
+	var guide: Vector2i = board.call("guide_cell")
+	_check(guide == target and guide != NO_CELL, "level 1: the guide glow is on the solution's first cell (%s, want %s)" % [guide, target])
+	_check(board.get("_cursor") == guide, "level 1: the cursor starts on the guide cell (%s)" % board.get("_cursor"))
+	_check(_grid_has_focus(board) and root.gui_get_focus_owner() == (board.get("_cells") as Dictionary).get(guide), "level 1: the guide cell has the focus")
+	# The glow rises like every light: never 0 to full in under 0.5 s.
+	board.set_process(false)
+	board.set("_guide_level", 0.0)
+	board.call("_process", 0.25)
+	var half_way: float = board.call("guide_glow_level")
+	board.call("_process", 0.3)
+	_check(half_way > 0.0 and half_way < 1.0 and is_equal_approx(float(board.call("guide_glow_level")), 1.0),
+		"level 1: the glow rises over StageLight.RISE_SECONDS (%.2f after 0.25 s)" % half_way)
+	_check(board.get_node("Overlay/GuideGlow").visible, "level 1: the GuideGlow halo shows at Full")
+	board.set_process(true)
+	# A rotate with the Kin armed turns the placement; a restart faces right again.
+	board.call("_rotate_target")
+	_check(board.get("_place_dir") != GameTypes.DIR_RIGHT, "level 1: a rotate turns the armed Kin (%s)" % board.get("_place_dir"))
+	_check(board.call("restart_level"), "level 1: restart_level()")
+	await _frames(2)
+	session = _session_of(board)
+	_check(board.get("_place_dir") == GameTypes.DIR_RIGHT, "level 1: a restart places facing right again (%s)" % board.get("_place_dir"))
+	_check(board.call("guide_cell") == target, "level 1: the glow is back after a restart")
+	_check(int(board.call("get_armed_operator")) == GameTypes.OpType.ADDER, "level 1: Kin is armed again after a restart")
+	# One placement on the guide cell: a Kin facing right, and the glow goes out.
+	var heard: int = _announcements
+	_check(board.call("place_operator_at", target), "level 1: one place_operator_at(guide_cell())")
+	var op: OperatorBase = session.get_operator(target)
+	_check(op != null and op.type == GameTypes.OpType.ADDER and op.dir == GameTypes.DIR_RIGHT, "level 1: a Kin facing right stands on the guide cell")
+	_check(board.call("guide_cell") == NO_CELL, "level 1: the first placement puts the glow out")
+	_check(_announcements > heard, "level 1: the placement itself is announced as always")
+	# Task 4 check: the status line says "Now Pulse." once every operator in
+	# stock is placed on a guided level's first wave. Task 4 turns this note
+	# into a real assert.
+	var status_text: String = _status_label_of(board).text
+	if status_text == "Now Pulse.":
+		print("  ok    level 1: the status line says Now Pulse. (Task 4 check)")
+	else:
+		print("  NOTE  level 1: the status line is '%s', not 'Now Pulse.' yet (Task 4 check, pending)" % status_text)
+	# A removal does not light it again.
+	_check(board.call("remove_operator_at", target), "level 1: the Kin is removed again")
+	_check(board.call("guide_cell") == NO_CELL, "level 1: a removal does not light the glow again")
+	_check(int(session.hints_used) == 0, "level 1: no hint was counted (%d)" % int(session.hints_used))
+	# High contrast: an edge, no halo; reduced motion: steady.
+	_settings.set("high_contrast_mode", true)
+	_check(board.call("guide_glow_mode") == LookLevel.GUIDE_EDGE, "high contrast: the glow is an edge")
+	_settings.set("high_contrast_mode", false)
+	_settings.set("reduced_motion", true)
+	_check(board.call("guide_glow_mode") == LookLevel.GUIDE_STEADY, "reduced motion: the glow is steady")
+	_settings.set("reduced_motion", false)
+	_check_no_errors("in the guided start")
+	await _free_board(board)
+	# Without the guide no glow, and the cursor keeps its old place.
+	GameBoardScript.guide_override = 0
+	board = _make_board({"level_number": 1})
+	await _frames(3)
+	_check(board.call("guide_cell") == NO_CELL, "level 1 unguided: no glow")
+	await _free_board(board)
+	GameBoardScript.guide_override = -1
+
+
 ## The HUD's Tutorial pill (spec 15.30): next to Hint, it opens the
 ## tutorial while planning and is disabled during a replay; on level 19 it
 ## reaches the Waiting Observers step (5 of 6, the waiting_trail demo).
@@ -4710,6 +4814,10 @@ func _test_inside_main() -> void:
 	_check(board != null, "a new board for a second game")
 	if board != null:
 		board.call("close_dialog")
+		if int(board.call("get_armed_operator")) >= 0:
+			# The one stocked type starts armed (simpler start): Escape disarms it first.
+			_key(KEY_ESCAPE)
+			_check(board.call("get_armed_operator") == -1 and main.get("current_screen") == board, "Escape first disarms the type armed at the start")
 		_key(KEY_ESCAPE)
 		await _frames(3)
 		_check(main.get("current_screen_id") == &"level_select", "Escape with nothing to cancel goes to the level select")
@@ -4844,7 +4952,8 @@ func _test_action_log() -> void:
 	var source_pos: Vector2i = session.grid.sources[0].pos
 	var collector_pos: Vector2i = session.grid.collectors[0].pos
 
-	# Arming.
+	# Arming (from nothing: the silent arming of a one-type level is cleared).
+	_unarm(board)
 	at = _log_size(board)
 	_grid_cell(board, empty).grab_focus()
 	_key(TYPE_KEYS[op_type])

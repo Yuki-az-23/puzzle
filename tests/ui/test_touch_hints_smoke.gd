@@ -359,7 +359,12 @@ func _test_hud(n: int, where: String) -> void:
 	_check(_tray_drawn_keys(tray).is_empty(), "%s level %d: the tray draws no key numbers %s" % [where, n, str(_tray_drawn_keys(tray))])
 	_check(_tray_keyed_tips(tray).is_empty(), "%s level %d: the tray tooltips name no key %s" % [where, n, str(_tray_keyed_tips(tray))])
 	# An armed operator: the status says "Tap an empty cell to place it.",
-	# without "(R turns it)".
+	# without "(R turns it)". A level with one stocked type starts with it
+	# armed (simpler start, GameBoard._arm_silently()); arm_operator()
+	# toggles, so that is cleared first, as silently as it came.
+	if int(board.call("get_armed_operator")) >= 0:
+		board.set("_armed", -1)
+		board.call("_refresh_selection")
 	board.call("arm_operator", GameTypes.OpType.ADDER)
 	await _frames(2)
 	var status: Label = hud.find_child("Status", true, false) as Label

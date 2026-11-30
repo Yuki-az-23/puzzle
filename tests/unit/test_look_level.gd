@@ -104,6 +104,16 @@ func test_meeting_rows() -> void:
 			assert_true(LookLevel.halos_shown(level), "rings and meetings are light: only where halos are, at %s" % level)
 
 
+## The guide glow on a guided level's first cell (simpler start): a breath
+## at Full and Light, a steady light under reduced motion, an edge in high
+## contrast.
+func test_guide_glow() -> void:
+	var expected: Array[StringName] = [&"breath", &"breath", &"steady", &"edge"]
+	for i: int in LookLevel.LEVELS.size():
+		assert_eq(LookLevel.guide_glow(LookLevel.LEVELS[i]), expected[i], "guide glow at %s" % LookLevel.LEVELS[i])
+	assert_eq(LookLevel.guide_glow(&"unknown"), &"breath", "an unknown level reads as Full")
+
+
 func test_labels() -> void:
 	assert_eq(LookLevel.graphics_label(F), "Full")
 	assert_eq(LookLevel.graphics_label(L), "Light")

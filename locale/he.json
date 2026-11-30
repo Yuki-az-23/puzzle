@@ -120,6 +120,7 @@
 	"Selection cleared.": "הבחירה בוטלה.",
 	"Game board, level %d: %s": "לוח המשחק, שלב %d: %s",
 	"Level %d: %s. Wave %d of %d.": "שלב %d: %s. גל %d מתוך %d.",
+	"Level %d: %s. Wave %d of %d. Start on %s.": "שלב %d: %s. גל %d מתוך %d. מתחילים ב%s.",
 	"Level %d: %s": "שלב %d: %s",
 	"Start": "התחלה",
 	"Stamina back: %s.": "הסיבולת עלתה: %s.",

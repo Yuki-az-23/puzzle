@@ -40,6 +40,8 @@ extends Control
 ##   |- Overlay         keyboard cursor, placement ghost, drag preview
 ##   |  |- CursorHalo   the cursor's soft light.solus halo (additive, behind
 ##   |                  the Overlay's drawing; _step_cursor_halo())
+##   |  |- GuideGlow    the guide glow's light.solus halo on a guided level
+##   |                  (see GUIDE; _step_guide_glow())
 ##   |- HUD             hud.tscn
 ##   |- Banner / Flash / Dialog
 ##   In the portrait form at a font scale above 1.0, when the grid at 24 px
@@ -138,6 +140,32 @@ extends Control
 ##   resume state taken while the tutorial was open ("tutorial_step", spec
 ##   15.25: a layout flip or a language change) opens it again at that step,
 ##   and one taken while the cue showed ("cue") writes the cue again.
+##
+## GUIDE (simpler start: silent arming, facing reset, guide glow)
+##   - Silent arming (_arm_silently()): on a level that offers exactly one
+##     operator type (LevelData.stock_of(); a level fact, not what is left
+##     this wave, so a rewind gives back exactly the wave's first planning),
+##     every load, every new wave (_enter_plan()) and every rewind arms it
+##     while some of it is left, as the tray would (get_armed_operator()),
+##     with no announcement, no status line of its own, no ActionLog event
+##     and no hint counted; the status line says what the plan status says
+##     anyway. Escape then disarms it first, as for any armed type.
+##   - Facing: every load and restart (_stop_everything(), load_level())
+##     places facing right again.
+##   - The glow: on a guided level (LevelData.guide; tests may force it with
+##     the static guide_override) the first cell of the stored solution's
+##     wave-1 arrangement (HintPlanner.target_arrangement(level, 0)) glows
+##     while wave 1 is planned on an empty board (guide_cell()). The first
+##     placement of a try puts it out for good (_on_operators_changed(); a
+##     removal does not light it again, "guide_spent" in the resume state
+##     keeps that over a flip or Settings); a restart or a rewind to wave 1
+##     lights it again. It is a GuideGlow halo that rises over
+##     StageLight.RISE_SECONDS and falls over FALL_SECONDS, as
+##     LookLevel.guide_glow() says: a breath at Full and Light, steady under
+##     reduced motion, a focus.ring edge round the cell's glass in high
+##     contrast (_draw_guide_edge(); never red). The keyboard cursor starts on
+##     that cell (_default_cursor()), and the level's entry announcement
+##     names it ("... Start on row 3, column 5.").
 ##
 ## VISUAL HINT (spec 15.17)
 ##   The Hint action and the HUD's Hint button work on every level, as often
@@ -447,6 +475,7 @@ const OperatorView := preload("res://src/operators/operator_view.gd")
 const PillColors := preload("res://src/ui/look/pill_colors.gd")
 const LightTextures := preload("res://src/ui/light_textures.gd")
 const LookLevel := preload("res://src/ui/look/look_level.gd")
+const StageLight := preload("res://src/ui/stage_light.gd")
 const Particle := preload("res://src/particles/particle.gd")
 const ParticleSpawner := preload("res://src/particles/particle_spawner.gd")
 const Hud := preload("res://src/ui/hud.gd")
@@ -510,6 +539,11 @@ const BOARD_MARGIN: float = 16.0
 ## alpha at full (Dark Stage; it eases over UiStyle.LIGHT_EASE_MIN).
 const CURSOR_HALO_SCALE: float = 1.3
 const CURSOR_HALO_ALPHA: float = 0.3
+## The guide glow (GUIDE): its halo's side as a share of the cell, its alpha
+## at full, and how low its breath dips (never to 0: a breath, not a blink).
+const GUIDE_HALO_SCALE: float = 1.6
+const GUIDE_HALO_ALPHA: float = 0.45
+const GUIDE_BREATH_FLOOR: float = 0.55
 ## The largest cell on a phone or a 16:9 screen; tablets scale it up
 ## (max_cell_for(), spec 15.25 / 15.16 amendments 2026-11-22).
 const MAX_CELL_SIZE: float = 104.0
@@ -617,6 +651,19 @@ var _frame: Control = null
 var _cursor_halo: Node2D = null
 var _cursor_halo_level: float = 0.0
 var _cursor_halo_cell: Vector2i = Vector2i(-1, -1)
+## GUIDE: the stored solution's first cell on a guided level (NO_CELL on
+## any other), whether a placement has put the glow out for this try, the
+## glow's additive halo (a sibling of CursorHalo), its level 0..1, the cell
+## it last lit and its breath clock (real seconds).
+var _guide_target: Vector2i = Vector2i(-1, -1)
+var _guide_spent: bool = false
+var _guide_glow: Node2D = null
+var _guide_level: float = 0.0
+var _guide_glow_cell: Vector2i = Vector2i(-1, -1)
+var _guide_time: float = 0.0
+## Tests only (GUIDE): 1 marks every loaded level as guided, 0 as not, -1
+## (the default) keeps the level file's "guide". Put it back to -1.
+static var guide_override: int = -1
 var _banner_holder: CenterContainer = null
 ## Portrait form at a font scale above 1.0 only: the page that scrolls the
 ## board screen as one (see NODES) and its content.
@@ -956,6 +1003,8 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 			loaded = LevelData.load_from_file(path)
 	var new_session: GameSession = null
 	if loaded != null and loaded.is_valid():
+		if guide_override >= 0:
+			loaded.guide = guide_override == 1
 		new_session = GameSession.create(loaded)
 	if new_session == null:
 		_show_load_error(n)
@@ -977,6 +1026,11 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 	else:
 		_stamina.begin_attempt(level_number)
 	session.operators_changed.connect(_on_operators_changed)
+	# GUIDE: every load faces right; the glow is lit again unless a resumed
+	# try had already placed.
+	_place_dir = GameTypes.DIR_RIGHT
+	_guide_target = _find_guide_target()
+	_guide_spent = resumed and bool(resume.get("guide_spent", false))
 	_cursor = _default_cursor()
 
 	var events: GameEventsScript = _events()
@@ -996,12 +1050,19 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 	_refresh_hint_note()
 	_link_tab_order()
 	_mark_preview_dirty()
+	# Before the cell texts, so they say "Press Enter to place" for it.
+	_arm_silently()
 	_update_all_cell_a11y()
 	var level_name: String = I18n.t_data(level.name)
 	accessibility_name = I18n.t("Game board, level %d: %s") % [level.number, level_name]
 	accessibility_description = _board_description()
 	_set_plan_status()
-	_announce(I18n.t("Level %d: %s. Wave %d of %d.") % [level.number, level_name, session.turn_index + 1, session.turns_total])
+	var guided: Vector2i = guide_cell()
+	if guided != NO_CELL:
+		_announce(I18n.t("Level %d: %s. Wave %d of %d. Start on %s.") % [
+			level.number, level_name, session.turn_index + 1, session.turns_total, _where(guided)])
+	else:
+		_announce(I18n.t("Level %d: %s. Wave %d of %d.") % [level.number, level_name, session.turn_index + 1, session.turns_total])
 	# A resumed board opens the tutorial only when it was open (spec 15.25).
 	var tutorial_step: Variant = resume.get("tutorial_step", -1) if resumed else -1
 	if show_intro and not resumed:
@@ -1476,6 +1537,56 @@ func get_selected_cell() -> Vector2i:
 	return _selected
 
 
+## GUIDE: the cell the guide glow lights, or NO_CELL while it shows none.
+## Only on a guided level (LevelData.guide), while wave 1 is planned with
+## no operator on the board and before this try's first placement.
+func guide_cell() -> Vector2i:
+	if _guide_target == NO_CELL or _guide_spent or level == null or not level.guide or session == null:
+		return NO_CELL
+	if session.is_finished or session.turn_index != 0 or session.phase != GameSession.PHASE_PLAN:
+		return NO_CELL
+	if session.grid.operator_count() > 0:
+		return NO_CELL
+	return _guide_target
+
+
+## The guide glow's level 0..1 (tests): it rises over StageLight.RISE_SECONDS
+## and falls over FALL_SECONDS, before its breath.
+func guide_glow_level() -> float:
+	return _guide_level
+
+
+## GUIDE: on a level that offers exactly one operator type, arms it while
+## some of it is left, as the tray would, but silently: no announcement, no
+## status line, no action-log event (the caller writes the status line it
+## would anyway).
+func _arm_silently() -> void:
+	if session == null or session.is_finished or level == null:
+		return
+	var only: int = -1
+	for op_type: int in GameTypes.OP_TYPE_COUNT:
+		if level.stock_of(op_type) > 0:
+			if only >= 0:
+				return
+			only = op_type
+	if only < 0 or session.stock_remaining(only) <= 0:
+		return
+	_armed = only
+	_selected = NO_CELL
+	_refresh_selection()
+
+
+## GUIDE: the first cell of the stored solution's wave-1 arrangement on a
+## guided level, else NO_CELL.
+func _find_guide_target() -> Vector2i:
+	if level == null or not level.guide:
+		return NO_CELL
+	var arrangement: Array[Dictionary] = HintPlanner.target_arrangement(level, 0)
+	if arrangement.is_empty():
+		return NO_CELL
+	return arrangement[0]["pos"]
+
+
 ## Places an operator on `pos` like a player would: with feedback, sounds and
 ## announcements. `op_type` -1 uses the armed type, `dir` ZERO the current
 ## placement direction. A refused placement flashes the cell and emits
@@ -1701,6 +1812,7 @@ func get_resume_state() -> Dictionary:
 	state["hint_mark"] = _hint_mark()
 	state["tutorial_step"] = _tutorial.step_index() if is_tutorial_open() and _tutorial != null else -1
 	state["cue"] = _cue_shown
+	state["guide_spent"] = _guide_spent
 	_log_save(state)
 	return state
 
@@ -1818,6 +1930,10 @@ func rewind(to_first: bool = false) -> bool:
 	_refresh_hud()
 	_pacer.rewound(session)
 	_log_rewound(target)
+	# GUIDE: back on wave 1 the glow may light again (on an empty board).
+	if target == 0:
+		_guide_spent = false
+	_arm_silently()
 	_refresh_selection()
 	_mark_preview_dirty()
 	_update_all_cell_a11y()
@@ -1960,6 +2076,13 @@ func _build_ui() -> void:
 	_cursor_halo.visible = false
 	_cursor_halo.draw.connect(_draw_cursor_halo)
 	_overlay.add_child(_cursor_halo)
+	_guide_glow = Node2D.new()
+	_guide_glow.name = "GuideGlow"
+	_guide_glow.material = LightTextures.additive_material()
+	_guide_glow.show_behind_parent = true  # like CursorHalo: under the ring
+	_guide_glow.visible = false
+	_guide_glow.draw.connect(_draw_guide_glow)
+	_overlay.add_child(_guide_glow)
 	_build_hint()  # drawn under the cursor, over the operators (spec 15.17)
 
 	_hud = HUD_SCENE.instantiate() as Hud
@@ -2251,6 +2374,9 @@ func _link_tab_order() -> void:
 
 
 func _default_cursor() -> Vector2i:
+	var guided: Vector2i = guide_cell()
+	if guided != NO_CELL:
+		return guided
 	if session != null and not session.grid.sources.is_empty():
 		var source: LevelData.SourceDef = session.grid.sources[0]
 		var ahead: Vector2i = source.pos + source.dir
@@ -2673,6 +2799,7 @@ func _stop_everything() -> void:
 	_dragging = false
 	_long_press_done = false
 	_armed = -1
+	_place_dir = GameTypes.DIR_RIGHT
 	_selected = NO_CELL
 	_hover = NO_CELL
 	_history.clear()
@@ -3034,6 +3161,10 @@ func _on_operators_changed() -> void:
 		_selected = NO_CELL
 	if _armed >= 0 and not session.ignore_stock and session.stock_remaining(_armed) <= 0:
 		_armed = -1
+	# GUIDE: the first placement of a try puts the glow out for good, by
+	# any route (a removal does not light it again).
+	if session.grid.operator_count() > 0:
+		_guide_spent = true
 	_sync_operator_views(true)
 	# A Tide's ghost still falling must not draw a sign the grid no longer has.
 	if _particle_layer != null:
@@ -4335,6 +4466,7 @@ func _draw_overlay() -> void:
 
 	_draw_mistakes(layer)
 	_draw_hold_ring(layer)
+	_draw_guide_edge(layer)
 
 	# Keyboard cursor: a rounded ring inside the cell's glass square, on a
 	# dark backing (its halo is the CursorHalo child, behind this drawing).
@@ -4401,6 +4533,73 @@ func _step_cursor_halo(delta: float) -> void:
 func _draw_cursor_halo() -> void:
 	var half: float = float(LightTextures.SIZE) * 0.5
 	_cursor_halo.draw_texture_rect(LightTextures.halo(), Rect2(-half, -half, half * 2.0, half * 2.0), false)
+
+
+## How the guide glow is drawn now (LookLevel.guide_glow(): breath, steady
+## or edge).
+func guide_glow_mode() -> StringName:
+	return LookLevel.guide_glow(LookLevel.of_settings(ThemePalette.settings()))
+
+
+## GUIDE: eases the glow towards guide_cell(): up over
+## StageLight.RISE_SECONDS, down over FALL_SECONDS (never a cut), on the
+## cell it last lit. At Full and Light its halo breathes (StageLight.breath(),
+## never below GUIDE_BREATH_FLOOR), under reduced motion it is steady, in
+## high contrast it is the focus.ring edge the Overlay draws instead.
+func _step_guide_glow(delta: float) -> void:
+	if _guide_glow == null:
+		return
+	var step: float = maxf(delta, 0.0)
+	var cell: Vector2i = guide_cell()
+	if cell != NO_CELL:
+		_guide_glow_cell = cell
+	var before: float = _guide_level
+	if cell != NO_CELL:
+		_guide_level = move_toward(_guide_level, 1.0, step / StageLight.RISE_SECONDS)
+	else:
+		_guide_level = move_toward(_guide_level, 0.0, step / StageLight.FALL_SECONDS)
+	_guide_time += step
+	var mode: StringName = guide_glow_mode()
+	if mode == LookLevel.GUIDE_EDGE and before != _guide_level and _overlay != null:
+		_overlay.queue_redraw()
+	var shown: bool = (mode != LookLevel.GUIDE_EDGE and not _wireframe and _guide_level > 0.0
+		and _guide_glow_cell != NO_CELL and _cell_size > 0.0)
+	if _guide_glow.visible != shown:
+		_guide_glow.visible = shown
+	if not shown:
+		return
+	var breath: float = 1.0
+	if mode == LookLevel.GUIDE_BREATH:
+		breath = lerpf(GUIDE_BREATH_FLOOR, 1.0, StageLight.breath(_guide_time))
+	var solus: Color = ThemePalette.solus()
+	_guide_glow.position = _cell_center(_guide_glow_cell)
+	_guide_glow.scale = Vector2.ONE * (_cell_size * GUIDE_HALO_SCALE / float(LightTextures.SIZE))
+	_guide_glow.modulate = Color(solus.r, solus.g, solus.b, GUIDE_HALO_ALPHA * _guide_level * breath)
+
+
+func _draw_guide_glow() -> void:
+	var half: float = float(LightTextures.SIZE) * 0.5
+	_guide_glow.draw_texture_rect(LightTextures.halo(), Rect2(-half, -half, half * 2.0, half * 2.0), false)
+
+
+## GUIDE in high contrast: a focus.ring edge just outside the cell's glass
+## square (the keyboard cursor's ring sits inside it), at the glow's level.
+## Never red.
+func _draw_guide_edge(layer: Control) -> void:
+	if _guide_level <= 0.0 or _guide_glow_cell == NO_CELL or guide_glow_mode() != LookLevel.GUIDE_EDGE:
+		return
+	var cell_rect: Rect2 = _cell_rect(_guide_glow_cell)
+	var width: float = cursor_ring_width()
+	var glass: Rect2 = GridCell.glass_rect(cell_rect.size)
+	glass.position += cell_rect.position
+	var room: float = minf(cell_rect.size.x, cell_rect.size.y) * GridCell.GLASS_INSET
+	var grow: float = minf(width * 0.5, maxf(0.0, room - width * 0.5))
+	var ring: Rect2 = glass.grow(grow)
+	var radius: float = maxf(0.0, _cell_size * GridCell.GLASS_RADIUS + grow)
+	var points: PackedVector2Array = GridCell.rounded_points(ring, radius)
+	points.append(points[0])
+	var ring_color: Color = ThemePalette.focus()
+	layer.draw_polyline(points, Color(ring_color, ring_color.a * _guide_level), width, true)
 
 
 # ----------------------------------------------------------------------------
@@ -4947,6 +5146,7 @@ func _enter_plan(status: String = "", spoken: String = "") -> void:
 	_hud.set_mode(Hud.MODE_PLAN)
 	_refresh_turn_info()
 	_refresh_stock()
+	_arm_silently()
 	_refresh_selection()
 	_mark_preview_dirty()
 	_update_all_cell_a11y()
@@ -5268,6 +5468,7 @@ func _process(delta: float) -> void:
 	if _ring_drawn or hold_ring_progress() >= 0.0:
 		_overlay.queue_redraw()
 	_step_cursor_halo(delta)
+	_step_guide_glow(delta)
 	_look_clock += maxf(delta, 0.0)
 	_fire_lights()
 	if _replaying:

@@ -104,6 +104,7 @@
 	"Selection cleared.": "Выбор снят.",
 	"Game board, level %d: %s": "Игровое поле, уровень %d: %s",
 	"Level %d: %s. Wave %d of %d.": "Уровень %d: %s. Волна %d из %d.",
+	"Level %d: %s. Wave %d of %d. Start on %s.": "Уровень %d: %s. Волна %d из %d. Начните с клетки: %s.",
 	"Level %d: %s": "Уровень %d: %s",
 	"Start": "Старт",
 	"Stamina back: %s.": "Выносливость восстановлена: %s.",

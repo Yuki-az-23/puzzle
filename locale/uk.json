@@ -127,6 +127,7 @@
 	"Selection cleared.": "Вибір знято.",
 	"Game board, level %d: %s": "Ігрове поле, рівень %d: %s",
 	"Level %d: %s. Wave %d of %d.": "Рівень %d: %s. Хвиля %d з %d.",
+	"Level %d: %s. Wave %d of %d. Start on %s.": "Рівень %d: %s. Хвиля %d з %d. Почніть із клітинки: %s.",
 	"Level %d: %s": "Рівень %d: %s",
 	"Start": "Старт",
 	"Stamina back: %s.": "Витривалість відновлено: %s.",

@@ -127,6 +127,7 @@
 	"Selection cleared.": "Selectie gewist.",
 	"Game board, level %d: %s": "Spelbord, level %d: %s",
 	"Level %d: %s. Wave %d of %d.": "Level %d: %s. Golf %d van %d.",
+	"Level %d: %s. Wave %d of %d. Start on %s.": "Level %d: %s. Golf %d van %d. Begin op %s.",
 	"Level %d: %s": "Level %d: %s",
 	"Start": "Start",
 	"Stamina back: %s.": "Uithouding terug: %s.",

@@ -42,6 +42,11 @@ extends RefCounted
 ##   meeting_thread      yes       no        no        no   (thread, ring colour)
 ##   meeting_tint        yes       yes       no        no   (the other's halo tint)
 ##
+## The board's guide glow on a guided level (simpler start, GameBoard GUIDE):
+##                       FULL      LIGHT     REDUCED   CONTRAST
+##   guide_glow          breath    breath    steady    edge (focus.ring on the
+##                                                          cell's glass)
+##
 ## The title screen (entry menu plan 1.2, owner's answer 2):
 ##                       FULL      LIGHT     REDUCED   CONTRAST
 ##   title_stage         living    none      still     still
@@ -70,6 +75,12 @@ const TITLE_LIVING: StringName = &"living"
 const TITLE_NONE: StringName = &"none"
 const TITLE_STILL: StringName = &"still"
 const TITLE_STAGES: Array[StringName] = [TITLE_LIVING, TITLE_NONE, TITLE_STILL]
+
+## How the guide glow is drawn (guide_glow()).
+const GUIDE_BREATH: StringName = &"breath"
+const GUIDE_STEADY: StringName = &"steady"
+const GUIDE_EDGE: StringName = &"edge"
+const GUIDE_GLOWS: Array[StringName] = [GUIDE_BREATH, GUIDE_STEADY, GUIDE_EDGE]
 
 ## Rings round a lead particle (spec 15.33): the most a level draws.
 const RINGS_FULL: int = 3
@@ -189,6 +200,17 @@ static func meeting_thread(level: StringName) -> bool:
 ## Two particles that meet each take a halo tint of the other's colour.
 static func meeting_tint(level: StringName) -> bool:
 	return level == FULL or level == LIGHT
+
+
+## How a guided level's guide glow is drawn (simpler start; GUIDE_GLOWS):
+## a slow breath at Full and Light, a steady light under reduced motion, an
+## edge on the cell's glass in high contrast. An unknown level reads as Full.
+static func guide_glow(level: StringName) -> StringName:
+	if level == CONTRAST:
+		return GUIDE_EDGE
+	if level == REDUCED:
+		return GUIDE_STEADY
+	return GUIDE_BREATH
 
 
 ## What the title screen's stage shows (TITLE_STAGES): the living stage at

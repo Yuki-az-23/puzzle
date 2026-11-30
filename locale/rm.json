@@ -142,6 +142,7 @@
 	"Selection cleared.": "Selecziun stizzada.",
 	"Game board, level %d: %s": "Champ da gieu, nivel %d: %s",
 	"Level %d: %s. Wave %d of %d.": "Nivel %d: %s. Unda %d da %d.",
+	"Level %d: %s. Wave %d of %d. Start on %s.": "Nivel %d: %s. Unda %d da %d. Cumenza sin %s.",
 	"Level %d: %s": "Nivel %d: %s",
 	"Start": "Cumenzar",
 	"Stamina back: %s.": "Energia turnada: %s.",

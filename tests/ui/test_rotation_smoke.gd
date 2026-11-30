@@ -37,6 +37,10 @@ extends SceneTree
 ##     question, both ways; so do the age card, the choices card waiting at
 ##     its age question (age_for) and the terms card (spec 15.28, 4.4), with
 ##     the focus on No / No / Keep;
+##   - a guided level 1 (simpler start; GameBoard.guide_override until the
+##     level file sets "guide"): landscape -> portrait -> landscape keeps the
+##     guide glow's cell, the silently armed Kin, the cursor on the glow and
+##     the facing (right, as after a fresh load);
 ##   - 390x664 -> 390x750 -> 390x664 (Safari's toolbar) mid-wave: the base
 ##     re-fits, the screen is the same node and the focus owner is the same;
 ##   - after every reload the focus owner is the screen's default control:
@@ -54,6 +58,8 @@ const UiStyle := preload("res://src/ui/ui_style.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const RewindStamina := preload("res://src/systems/rewind_stamina.gd")
+const GameBoardScript := preload("res://src/main/game_board.gd")
+const GameTypes := preload("res://src/systems/game_types.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://test_rotation_smoke_save.cfg"
@@ -266,6 +272,7 @@ func _run() -> void:
 	await _test_settings_tab()
 	await _test_tutorial_step()
 	await _test_cue_flip()
+	await _test_guided_flip()
 	await _test_consent()
 
 	_section("teardown")
@@ -652,6 +659,39 @@ func _test_cue_flip() -> void:
 		_hold_time(now)
 		_check(bool(now.call(&"is_cue_shown")), "-> %s: the cue is still on the status line" % form)
 		board = now
+
+
+## Simpler start: a guided level 1 keeps its glow, its armed Kin, the
+## cursor and the facing across a flip (until the first placement only).
+func _test_guided_flip() -> void:
+	_section("a guided level 1 across a flip")
+	GameBoardScript.guide_override = 1
+	await _turn(LANDSCAPE)
+	await _navigate(&"game", {"level_number": 1})
+	var board: Control = _screen()
+	if not _check(_screen_id() == &"game" and board != null, "level 1 opens"):
+		GameBoardScript.guide_override = -1
+		return
+	board.call(&"close_dialog")
+	_hold_time(board)
+	await _frames(2)
+	var glow: Vector2i = board.call(&"guide_cell")
+	var armed: int = int(board.call(&"get_armed_operator"))
+	_check(glow != GameBoardScript.NO_CELL and armed == GameTypes.OpType.ADDER and board.get(&"_cursor") == glow,
+		"landscape: the glow is on %s, the Kin is armed (%d), the cursor is on the glow (%s)" % [glow, armed, board.get(&"_cursor")])
+	for form: String in ["portrait", "landscape"]:
+		var went: String = await _flip()
+		var now: Control = _screen()
+		if not _check(went == form and _screen_id() == &"game" and now != board, "-> %s: the board was reopened" % form):
+			break
+		_hold_time(now)
+		_check(now.call(&"guide_cell") == glow, "-> %s: the glow is on the same cell (%s)" % [form, now.call(&"guide_cell")])
+		_check(int(now.call(&"get_armed_operator")) == armed, "-> %s: the Kin is still armed (%d)" % [form, int(now.call(&"get_armed_operator"))])
+		_check(now.get(&"_cursor") == glow, "-> %s: the cursor is on the glow (%s)" % [form, now.get(&"_cursor")])
+		_check(now.get(&"_place_dir") == GameTypes.DIR_RIGHT, "-> %s: the Kin is placed facing right (%s)" % [form, now.get(&"_place_dir")])
+		_check_board_focus(now, "-> %s" % form)
+		board = now
+	GameBoardScript.guide_override = -1
 
 
 func _test_tutorial_step() -> void:

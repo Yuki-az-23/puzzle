@@ -98,6 +98,7 @@
 	"Selection cleared.": "Zaznaczenie anulowane.",
 	"Game board, level %d: %s": "Plansza, poziom %d: %s",
 	"Level %d: %s. Wave %d of %d.": "Poziom %d: %s. Fala %d z %d.",
+	"Level %d: %s. Wave %d of %d. Start on %s.": "Poziom %d: %s. Fala %d z %d. Zacznij od pola: %s.",
 	"Level %d: %s": "Poziom %d: %s",
 	"Start": "Start",
 	"Stamina back: %s.": "Wytrzymałość odnowiona: %s.",
