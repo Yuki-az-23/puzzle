@@ -1850,7 +1850,7 @@ func _free_framed_board(board: Control) -> void:
 	UiStyle.set_portrait_form(false)
 
 
-## The grid's static glass (light-perf fix): on level 4 (it has Barriers)
+## The grid's static glass (light-perf fix): on level 5 (it has Barriers)
 ## every cell leaves its ground and glass to the GridContainer, which draws
 ## them for the whole board as one GridGlass mesh, the same one GridGlass
 ## builds for that board; the mesh follows high contrast, is kept (drawn,

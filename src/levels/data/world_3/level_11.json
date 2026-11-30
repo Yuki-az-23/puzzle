@@ -26,6 +26,15 @@
         "entropy": {"start": 50}
       }
     },
+    {
+      "caption": "A second [multiplier:Echo] | doubles them again",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right"}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 4}],
+        "operators": [{"type": "multiplier", "pos": [1, 1], "dir": "right"}, {"type": "multiplier", "pos": [3, 1], "dir": "right"}]
+      }
+    },
     {"caption": "Make only | what you need", "point": "gauge"}
   ],
   "grid_size": [8, 8],

@@ -44,7 +44,7 @@
       }
     },
     {
-      "caption": "Waited? It asks for more | Come back",
+      "caption": "Unfed: one more. | Fed: one back.",
       "cue": "place",
       "demo": {
         "grid_size": [5, 3],

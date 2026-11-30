@@ -27,6 +27,10 @@
     },
     {
       "caption": "Count steps, | not cells"
+    },
+    {
+      "caption": "Wave 2: new row, | move the Kin",
+      "point": "wave"
     }
   ],
   "grid_size": [8, 8],

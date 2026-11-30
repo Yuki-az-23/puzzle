@@ -104,9 +104,9 @@ const DEFAULT_SCALES: Array[float] = [0.8, 1.0, 1.5, 2.0]
 const WATCHDOG_SEC: float = 900.0
 ## The result attempts and tabs, in shot names result_<tag>_<tab>.
 const RESULT_TAGS: Array[String] = ["fail", "win", "win3"]
-## The level of the failure and the 3-star win, and the default tutorial.
-const ATTEMPT_LEVEL: int = 5
 const RESULT_TABS: Array[String] = ["summary", "mistakes"]
+## The level of the failure and the 3-star win (level 1 is guided and one move).
+const ATTEMPT_LEVEL: int = 5
 const MAX_TUTORIAL_STEPS: int = 12
 const SETTINGS_TABS: Array[StringName] = [&"display", &"motion", &"sound", &"screen_reader", &"controls", &"progress"]
 ## ScrollContainer names that may scroll vertically, per screen kind.

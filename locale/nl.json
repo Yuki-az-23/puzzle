@@ -1207,7 +1207,6 @@
 	"The whole turn | scores [combo:x3]": "De hele beurt | scoort [combo:x3]",
 	"Hot and Cold": "Warm en koud",
 	"Two limits: | [chaos:too hot], [order:too cold]": "Twee grenzen: | [chaos:te warm], [order:te koud]",
-	"Waited? It asks for more | Come back": "Gewacht? Hij vraagt om meer | Kom terug",
 	"The [subtractor:Tide] cools: | too cold is [bad:Basis]": "De [subtractor:Tide] koelt: | te koud is [bad:Basis]",
 	"The [multiplier:Echo] heats: | too hot is [bad:Overlord]": "De [multiplier:Echo] verwarmt: | te warm is [bad:Overlord]",
 	"Too small? | A [divider:Prism] just turns it": "Te klein? | Een [divider:Prism] draait het alleen",
@@ -1507,5 +1506,14 @@
 	"Three waves from three sides: rebuild between every wave.": "Drie golven vanaf drie kanten: herbouw tussen elke golf.",
 	"Full Spectrum scores x5 but heats the gauge: keep it for the last wave. Give Frequency a cooler combo, an Echo straight into a Tide. Then move three and turn two.": "Volledig Spectrum scoort x5 maar verhit de meter: bewaar het voor de laatste golf. Geef Frequency een koelere combo, een Echo recht in een Tide. Verplaats dan drie en draai twee.",
 	"Four types, one of each operator: make the Full Spectrum.": "Vier typen, één van elke operator: maak het Volledig Spectrum.",
-	"The board starts too calm: add some chaos. Amplitude, Frequency and Resonance cross near four cells. Decay comes last from a new side: move the Prism where it crosses Frequency, facing down.": "Het bord begint te rustig: voeg wat chaos toe. Amplitude, Frequency en Resonance kruisen bij vier cellen. Decay komt als laatste van een nieuwe kant: verplaats de Prism naar waar hij Frequency kruist, naar beneden gericht."
+	"The board starts too calm: add some chaos. Amplitude, Frequency and Resonance cross near four cells. Decay comes last from a new side: move the Prism where it crosses Frequency, facing down.": "Het bord begint te rustig: voeg wat chaos toe. Amplitude, Frequency en Resonance kruisen bij vier cellen. Decay komt als laatste van een nieuwe kant: verplaats de Prism naar waar hij Frequency kruist, naar beneden gericht.",
+	"Too high: Overlord. | Too low: Basis.": "Te hoog: Overlord. | Te laag: Basis.",
+	"Every particle in | pushes [chaos:chaos] up": "Elk deeltje dat binnenkomt | duwt de [chaos:chaos] omhoog",
+	"A second [multiplier:Echo] | doubles them again": "Een tweede [multiplier:Echo] | verdubbelt ze opnieuw",
+	"Wave 2: new row, | move the Kin": "Golf 2: nieuwe rij, | verplaats de Kin",
+	"Small: [adder:merge]. Big: [multiplier:split]. | Then [subtractor:refine]": "Klein: [adder:samenvoegen]. Groot: [multiplier:splitsen]. | Dan [subtractor:verfijnen]",
+	"Unfed: one more. | Fed: one back.": "Niet gevoed: één erbij. | Gevoed: één terug.",
+	"[blue:Frequency] Observer unfed: | asks for one more": "[blue:Frequency] Observer niet gevoed: | vraagt er één erbij",
+	"The last wave | is bigger": "De laatste golf | is groter",
+	"Decay comes last, | from a new side": "Decay komt als laatste, | van een nieuwe kant"
 }

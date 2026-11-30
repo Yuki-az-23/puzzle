@@ -689,6 +689,8 @@ func _make_text(text: String) -> Label:
 func _add_section(title: String) -> void:
 	var label: Label = _make_label(title.to_upper(), UiStyle.color(&"text.secondary"))
 	label.add_theme_font_size_override(&"font_size", FONT_SIZE - 2)
+	# The debug tools stay English, also where a heading equals a catalog key.
+	label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	_body.add_child(label)
 
 

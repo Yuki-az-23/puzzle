@@ -704,14 +704,14 @@ func _visit_tutorial(board: Control, prefix: String) -> void:
 	await _frames(1)
 
 
-## The attempts, played on the real board: [tag, level, plan] with plan
-## "none", "static" (the first turn's solution actions, left in place) or
-## "solution".
 ## Level 1 is guided and a one-move board: the failure and the 3-star win are
 ## played on level 5 (Barriers, three waves, a cap) instead.
 const ATTEMPT_LEVEL: int = 5
 
 
+## The attempts, played on the real board: [tag, level, plan] with plan
+## "none", "static" (the first turn's solution actions, left in place) or
+## "solution".
 func _attempts() -> Array[Array]:
 	var attempts: Array[Array] = [["fail", ATTEMPT_LEVEL, "none"]]
 	for number: int in range(1, 26):

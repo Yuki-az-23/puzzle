@@ -1222,7 +1222,6 @@
 	"The whole turn | scores [combo:x3]": "L'entira runda | dumbra [combo:x3]",
 	"Hot and Cold": "Chaud e fraid",
 	"Two limits: | [chaos:too hot], [order:too cold]": "Dus limits: | [chaos:memia chaud], [order:memia fraid]",
-	"Waited? It asks for more | Come back": "Spetgà? El dumonda dapli | Turna tar el",
 	"The [subtractor:Tide] cools: | too cold is [bad:Basis]": "Il [subtractor:Tide] sfraida: | memia fraid è [bad:Basis]",
 	"The [multiplier:Echo] heats: | too hot is [bad:Overlord]": "L'[multiplier:Echo] scalda: | memia chaud è [bad:Overlord]",
 	"Too small? | A [divider:Prism] just turns it": "Memia pitschna? | In [divider:Prism] la gira mo",
@@ -1522,5 +1521,14 @@
 	"Three waves from three sides: rebuild between every wave.": "Trais undas da trais varts: construescha danovamain tranter mintga unda.",
 	"Full Spectrum scores x5 but heats the gauge: keep it for the last wave. Give Frequency a cooler combo, an Echo straight into a Tide. Then move three and turn two.": "Spectrum cumplet dat x5, ma chaudenta la scala: reserva el per l'ultima unda. Dai a Frequency ina combo pli fraida: in Echo directamain en in Tide. Lura mida trais e gira dus.",
 	"Four types, one of each operator: make the Full Spectrum.": "Quatter tips, in operatur da mintga sort: fa il Spectrum cumplet.",
-	"The board starts too calm: add some chaos. Amplitude, Frequency and Resonance cross near four cells. Decay comes last from a new side: move the Prism where it crosses Frequency, facing down.": "La maisa entscheiva memia quieta: agiunscha enzacontas caos. Amplitude, Frequency e Resonance sa cruschan datiers da quatter tgaulas. Decay vegn ultim d'ina nova vart: mida il Prism là nua ch'el cruscha Frequency, drizzà engiu."
+	"The board starts too calm: add some chaos. Amplitude, Frequency and Resonance cross near four cells. Decay comes last from a new side: move the Prism where it crosses Frequency, facing down.": "La maisa entscheiva memia quieta: agiunscha enzacontas caos. Amplitude, Frequency e Resonance sa cruschan datiers da quatter tgaulas. Decay vegn ultim d'ina nova vart: mida il Prism là nua ch'el cruscha Frequency, drizzà engiu.",
+	"Too high: Overlord. | Too low: Basis.": "Memia aut: Overlord. | Memia bass: Basis.",
+	"Every particle in | pushes [chaos:chaos] up": "Mintga particla che entra | auza il [chaos:caos]",
+	"A second [multiplier:Echo] | doubles them again": "Ina segunda [multiplier:Echo] | las dubla puspè",
+	"Wave 2: new row, | move the Kin": "Unda 2: nova retscha, | mova la Kin",
+	"Small: [adder:merge]. Big: [multiplier:split]. | Then [subtractor:refine]": "Pitschen: [adder:unir]. Grond: [multiplier:parter]. | Lura [subtractor:raffinar]",
+	"Unfed: one more. | Fed: one back.": "Betg nutrì: ina dapli. | Nutrì: ina enavos.",
+	"[blue:Frequency] Observer unfed: | asks for one more": "[blue:Frequency] Observer betg nutrì: | dumonda ina dapli",
+	"The last wave | is bigger": "L'ultima unda | è pli gronda",
+	"Decay comes last, | from a new side": "Decay vegn ultim, | d'ina nova vart"
 }

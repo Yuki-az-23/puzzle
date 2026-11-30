@@ -34,8 +34,8 @@
       "demo": {
         "grid_size": [5, 3],
         "sources": [
-          {"position": [0, 0], "type": "red", "direction": "right", "wave": [5]},
-          {"position": [4, 0], "type": "red", "direction": "left", "wave": [5]}
+          {"position": [0, 0], "type": "red", "direction": "right", "wave": [6]},
+          {"position": [4, 0], "type": "red", "direction": "left", "wave": [8]}
         ],
         "collection_zones": [{"position": [2, 2], "accepts": ["red"], "required": 9}],
         "operators": [{"type": "adder", "pos": [2, 0], "dir": "down"}]

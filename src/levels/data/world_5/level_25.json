@@ -22,6 +22,10 @@
     {
       "caption": "Too calm: add [chaos:chaos] | to reach the [good:zone]",
       "point": "gauge"
+    },
+    {
+      "caption": "Decay comes last, | from a new side",
+      "point": "wave"
     }
   ],
   "grid_size": [12, 12],

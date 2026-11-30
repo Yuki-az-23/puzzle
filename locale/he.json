@@ -1200,7 +1200,6 @@
 	"The whole turn | scores [combo:x3]": "ניקוד כל התור | [combo:x3]",
 	"Hot and Cold": "חם וקר",
 	"Two limits: | [chaos:too hot], [order:too cold]": "שני גבולות: | [chaos:חם מדי], [order:קר מדי]",
-	"Waited? It asks for more | Come back": "חיכה? הוא מבקש עוד | לחזור אליו",
 	"The [subtractor:Tide] cools: | too cold is [bad:Basis]": "[subtractor:Tide] מקרר: | קר מדי זה [bad:Basis]",
 	"The [multiplier:Echo] heats: | too hot is [bad:Overlord]": "[multiplier:Echo] מחמם: | חם מדי זה [bad:Overlord]",
 	"Too small? | A [divider:Prism] just turns it": "קטן מדי? | [divider:Prism] רק מפנה אותו",
@@ -1500,5 +1499,14 @@
 	"Three waves from three sides: rebuild between every wave.": "שלושה גלים משלוש רוחות: בנו מחדש בין כל גל.",
 	"Full Spectrum scores x5 but heats the gauge: keep it for the last wave. Give Frequency a cooler combo, an Echo straight into a Tide. Then move three and turn two.": "ספקטרום מלא מניב x5 אך מחמם את המד: שמרו אותו לגל האחרון. תנו ל־Frequency קומבו קריר יותר, Echo ישר לתוך Tide. אחר כך הזיזו שלושה וסובבו שניים.",
 	"Four types, one of each operator: make the Full Spectrum.": "ארבעה סוגים, אחד מכל אופרטור: צרו את הספקטרום המלא.",
-	"The board starts too calm: add some chaos. Amplitude, Frequency and Resonance cross near four cells. Decay comes last from a new side: move the Prism where it crosses Frequency, facing down.": "הלוח מתחיל רגוע מדי: הוסיפו קצת כאוס. Amplitude, Frequency ו־Resonance נחתכים ליד ארבעה תאים. Decay מגיע אחרון מצד חדש: הזיזו את ה־Prism למקום שבו הוא חותך את Frequency, פונה מטה."
+	"The board starts too calm: add some chaos. Amplitude, Frequency and Resonance cross near four cells. Decay comes last from a new side: move the Prism where it crosses Frequency, facing down.": "הלוח מתחיל רגוע מדי: הוסיפו קצת כאוס. Amplitude, Frequency ו־Resonance נחתכים ליד ארבעה תאים. Decay מגיע אחרון מצד חדש: הזיזו את ה־Prism למקום שבו הוא חותך את Frequency, פונה מטה.",
+	"Too high: Overlord. | Too low: Basis.": "גבוה מדי: Overlord. | נמוך מדי: Basis.",
+	"Every particle in | pushes [chaos:chaos] up": "כל חלקיק שנכנס | מעלה את [chaos:הכאוס]",
+	"A second [multiplier:Echo] | doubles them again": "[multiplier:Echo] שני | מכפיל אותם שוב",
+	"Wave 2: new row, | move the Kin": "גל 2: שורה חדשה, | הזיזו את Kin",
+	"Small: [adder:merge]. Big: [multiplier:split]. | Then [subtractor:refine]": "קטנים: [adder:למזג]. גדולים: [multiplier:לפצל]. | ואז [subtractor:לזקק]",
+	"Unfed: one more. | Fed: one back.": "בלי הזנה: עוד אחד. | מוזן: אחד חוזר.",
+	"[blue:Frequency] Observer unfed: | asks for one more": "[blue:Frequency] Observer בלי הזנה: | מבקש עוד אחד",
+	"The last wave | is bigger": "הגל האחרון | גדול יותר",
+	"Decay comes last, | from a new side": "Decay מגיע אחרון, | מצד חדש"
 }

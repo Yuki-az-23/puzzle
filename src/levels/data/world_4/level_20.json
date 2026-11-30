@@ -30,6 +30,11 @@
       }
     },
     {
+      "caption": "[blue:Frequency] Observer unfed: | asks for one more",
+      "cue": "place",
+      "demo": {"grid_size": [5, 3], "sources": [{"position": [0, 1], "type": "blue", "direction": "right", "wave": [1, 1, 1]}], "collection_zones": [{"position": [4, 1], "accepts": ["blue"], "required": 1}, {"position": [2, 0], "accepts": ["blue"], "required": 2, "waiting": true}], "turns": [{"actions": []}, {"actions": [{"op": "place", "type": "adder", "pos": [2, 1], "dir": "up"}]}, {"actions": []}]}
+    },
+    {
       "caption": "Each wave: | who needs the [multiplier:Echo]?",
       "point": "wave"
     }

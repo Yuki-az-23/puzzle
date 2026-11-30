@@ -29,6 +29,15 @@
       }
     },
     {
+      "caption": "Small: [adder:merge]. Big: [multiplier:split]. | Then [subtractor:refine]",
+      "demo": {
+        "grid_size": [7, 3],
+        "sources": [{"position": [0, 1], "type": "blue", "direction": "right", "density": 2, "wave": [3]}],
+        "collection_zones": [{"position": [6, 1], "accepts": ["blue"], "required": 6}],
+        "operators": [{"type": "adder", "pos": [1, 1], "dir": "right"}, {"type": "multiplier", "pos": [3, 1], "dir": "right"}, {"type": "subtractor", "pos": [5, 1], "dir": "right"}]
+      }
+    },
+    {
       "caption": "An [multiplier:Echo] can stand | in the path",
       "cue": "combo",
       "demo": {

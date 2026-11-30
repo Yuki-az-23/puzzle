@@ -1373,7 +1373,6 @@
 	"The whole turn | scores [combo:x3]": "Весь хід | приносить [combo:x3]",
 	"Hot and Cold": "Гаряче й холодно",
 	"Two limits: | [chaos:too hot], [order:too cold]": "Дві межі: | [chaos:гаряче], [order:холодно]",
-	"Waited? It asks for more | Come back": "Чекав? Він просить більше | Поверніться",
 	"The [subtractor:Tide] cools: | too cold is [bad:Basis]": "[subtractor:Tide] охолоджує: | надто холодно — [bad:Basis]",
 	"The [multiplier:Echo] heats: | too hot is [bad:Overlord]": "[multiplier:Echo] гріє: | надто гаряче — [bad:Overlord]",
 	"Too small? | A [divider:Prism] just turns it": "Замала? | [divider:Prism] лише поверне",
@@ -1547,5 +1546,14 @@
 	"Three waves from three sides: rebuild between every wave.": "Три хвилі з трьох боків: перебудовуйте між кожною хвилею.",
 	"Full Spectrum scores x5 but heats the gauge: keep it for the last wave. Give Frequency a cooler combo, an Echo straight into a Tide. Then move three and turn two.": "«Повний спектр» приносить x5, але розігріває шкалу: лишіть його на останню хвилю. Дайте Frequency прохолодніше комбо: Echo прямо в Tide. Потім перемістіть три й поверніть два.",
 	"Four types, one of each operator: make the Full Spectrum.": "Чотири типи, по одному оператору кожного виду: зберіть «Повний спектр».",
-	"The board starts too calm: add some chaos. Amplitude, Frequency and Resonance cross near four cells. Decay comes last from a new side: move the Prism where it crosses Frequency, facing down.": "Дошка починається надто спокійно: додайте хаосу. Amplitude, Frequency і Resonance перетинаються біля чотирьох клітинок. Decay приходить останнім з нового боку: перемістіть Prism туди, де він перетинає Frequency, обличчям вниз."
+	"The board starts too calm: add some chaos. Amplitude, Frequency and Resonance cross near four cells. Decay comes last from a new side: move the Prism where it crosses Frequency, facing down.": "Дошка починається надто спокійно: додайте хаосу. Amplitude, Frequency і Resonance перетинаються біля чотирьох клітинок. Decay приходить останнім з нового боку: перемістіть Prism туди, де він перетинає Frequency, обличчям вниз.",
+	"Too high: Overlord. | Too low: Basis.": "Занадто високо: Overlord. | Занадто низько: Basis.",
+	"Every particle in | pushes [chaos:chaos] up": "Кожна частинка на вході | піднімає [chaos:хаос]",
+	"A second [multiplier:Echo] | doubles them again": "Другий [multiplier:Echo] | знову подвоює їх",
+	"Wave 2: new row, | move the Kin": "Хвиля 2: новий ряд, | посуньте Kin",
+	"Small: [adder:merge]. Big: [multiplier:split]. | Then [subtractor:refine]": "Малі: [adder:злити]. Великі: [multiplier:поділити]. | Потім [subtractor:очистити]",
+	"Unfed: one more. | Fed: one back.": "Не нагодований: ще одна. | Нагодований: одна назад.",
+	"[blue:Frequency] Observer unfed: | asks for one more": "[blue:Frequency] Observer не нагодований: | просить ще одну",
+	"The last wave | is bigger": "Остання хвиля | більша",
+	"Decay comes last, | from a new side": "Decay приходить останнім, | з нового боку"
 }

@@ -1233,7 +1233,6 @@
 	"The whole turn | scores [combo:x3]": "Cała tura | daje [combo:x3]",
 	"Hot and Cold": "Gorąco i zimno",
 	"Two limits: | [chaos:too hot], [order:too cold]": "Dwie granice: | [chaos:za gorąco], [order:za zimno]",
-	"Waited? It asks for more | Come back": "Czekał? Prosi o więcej | Wróć do niego",
 	"The [subtractor:Tide] cools: | too cold is [bad:Basis]": "[subtractor:Tide] chłodzi: | za zimno to [bad:Basis]",
 	"The [multiplier:Echo] heats: | too hot is [bad:Overlord]": "[multiplier:Echo] grzeje: | za gorąco to [bad:Overlord]",
 	"Too small? | A [divider:Prism] just turns it": "Za mała? | [divider:Prism] tylko ją kieruje",
@@ -1539,5 +1538,14 @@
 	"Three waves from three sides: rebuild between every wave.": "Trzy fale z trzech stron: przebudowuj między każdą falą.",
 	"Full Spectrum scores x5 but heats the gauge: keep it for the last wave. Give Frequency a cooler combo, an Echo straight into a Tide. Then move three and turn two.": "Pełne Spektrum daje x5, ale rozgrzewa skalę: zostaw je na ostatnią falę. Daj Frequency chłodniejsze kombo: Echo prosto w Tide. Potem przesuń trzy i obróć dwa.",
 	"Four types, one of each operator: make the Full Spectrum.": "Cztery typy, po jednym operatorze każdego rodzaju: zbuduj Pełne Spektrum.",
-	"The board starts too calm: add some chaos. Amplitude, Frequency and Resonance cross near four cells. Decay comes last from a new side: move the Prism where it crosses Frequency, facing down.": "Plansza zaczyna zbyt spokojnie: dodaj chaosu. Amplitude, Frequency i Resonance krzyżują się w pobliżu czterech komórek. Decay przychodzi ostatni z nowej strony: przesuń Prism tam, gdzie przecina Frequency, zwrócony w dół."
+	"The board starts too calm: add some chaos. Amplitude, Frequency and Resonance cross near four cells. Decay comes last from a new side: move the Prism where it crosses Frequency, facing down.": "Plansza zaczyna zbyt spokojnie: dodaj chaosu. Amplitude, Frequency i Resonance krzyżują się w pobliżu czterech komórek. Decay przychodzi ostatni z nowej strony: przesuń Prism tam, gdzie przecina Frequency, zwrócony w dół.",
+	"Too high: Overlord. | Too low: Basis.": "Za wysoko: Overlord. | Za nisko: Basis.",
+	"Every particle in | pushes [chaos:chaos] up": "Każda cząstka na wejściu | podnosi [chaos:chaos]",
+	"A second [multiplier:Echo] | doubles them again": "Drugi [multiplier:Echo] | podwaja je ponownie",
+	"Wave 2: new row, | move the Kin": "Fala 2: nowy rząd, | przesuń Kin",
+	"Small: [adder:merge]. Big: [multiplier:split]. | Then [subtractor:refine]": "Małe: [adder:scal]. Duże: [multiplier:podziel]. | Potem [subtractor:oczyść]",
+	"Unfed: one more. | Fed: one back.": "Niedokarmiony: jeszcze jedna. | Nakarmiony: jedna wraca.",
+	"[blue:Frequency] Observer unfed: | asks for one more": "[blue:Frequency] Observer niedokarmiony: | prosi o jeszcze jedną",
+	"The last wave | is bigger": "Ostatnia fala | jest większa",
+	"Decay comes last, | from a new side": "Decay przychodzi ostatni, | z nowej strony"
 }
