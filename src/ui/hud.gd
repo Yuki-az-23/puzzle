@@ -355,10 +355,16 @@ extends Control
 ## each, joined through one more; HudReveal says which are shown; an action
 ## with no key is left out). It follows refresh_key_hints() (bindings, key
 ## hints coming or going), apply_reveal(), the language and the theme. It is
-## hidden while key hints are (a touch phone), upright and in the compact
-## layout (960x540): there is no room, and nothing is cut for it. In the
-## landscape rail it gives way first: it is shown only while the info block
-## fits above it (_fit_key_line()).
+## hidden while key hints are (a touch phone). In the landscape rail it gives
+## way first: it is shown only while the info block fits above it
+## (_fit_key_line(), from the column's room, so showing it never changes
+## the answer; a snug tall rail grows for it while it fits the window);
+## in the compact layout (960x540) also before the status
+## line's second line. Upright it is the panel's last row, under Pulse's row,
+## shown only where the board keeps its cell and the strip what it shows
+## (the board's margins may give way; _layout_portrait()): only where the
+## width limits the grid, as on a tall phone (390x844), not where the
+## height does (390x664, the 768x1024 tablet on level 5).
 ## refresh_key_hints() reads the keys from KeyBindings. It runs when the
 ## HUD is built and whenever the mode changes; call it after the bindings
 ## change and when key hints come back (the board does both). While key
@@ -544,10 +550,10 @@ var rewind_control: RewindControl = null
 var key_line: RichTextLabel = null
 var _key_line_wanted: bool = false
 var _fit_queued: bool = false
-## The line stepped aside for lack of room (_fit_key_line()).
+## The line is wanted but has no room (_fit_key_line()).
 var _key_line_yielded: bool = false
-## The height the shown line took, with its gap (0 until it was shown and laid out).
-var _key_line_h: float = 0.0
+## _key_line_height()'s last measure: {text, width, height}.
+var _key_line_measure: Dictionary = {}
 
 var _panel: PanelContainer = null
 var _column: VBoxContainer = null
@@ -1191,21 +1197,73 @@ func key_line_text() -> String:
 
 ## KEY LINE: the line gives way before anything else in the rail: it is shown
 ## only while the info block fits above it (the status keeps its lines and
-## nothing scrolls). Runs with every fit of the status lines. The height it
-## last took is kept (`_key_line_h`), so it comes back only when it fits.
+## nothing scrolls). Runs with every fit of the status lines. The room is
+## worked out from the column (_key_line_room(), the info block's height
+## without the line), never from the info block's current size, so showing
+## or hiding the line never changes the answer: a line shown and then taken
+## back would let the info block's scroll bar come and go, and its wrapped
+## labels follow one sort late, without end. In the compact layout not while
+## the status line is cut to one line. A snug tall rail grows for it while
+## it still fits the window.
 func _fit_key_line() -> void:
-	if key_line == null or _info == null or _info_scroll == null or _info_scroll.size.y <= 0.0 or not _key_line_wanted:
+	if key_line == null or _info == null or _column == null or _column.size.x < 60.0 or not _key_line_wanted:
 		return
-	var overflow: float = _info.get_combined_minimum_size().y - _info_scroll.size.y
-	if key_line.visible:
-		if key_line.size.y > 0.0 and key_line.size.x >= 60.0:
-			_key_line_h = key_line.size.y + float(SEPARATION)
-		if overflow > 0.5:
-			_key_line_yielded = true
-			key_line.visible = false
-	elif _key_line_yielded and _key_line_h > 0.0 and overflow + _key_line_h <= 0.0:
-		_key_line_yielded = false
-		key_line.visible = true
+	var needed: float = _key_line_height(_column.size.x)
+	var gap: float = float(_column.get_theme_constant(&"separation"))
+	var fits: bool = false
+	if _rail_snug:
+		# TALL RAIL: the rail is as tall as its parts; the line fits while
+		# the rail with it still fits the window.
+		var shown: float = key_line.custom_minimum_size.y + gap if key_line.visible else 0.0
+		var need: float = ceilf(_panel.get_combined_minimum_size().y) - shown
+		fits = need + needed + gap <= size.y - edge_for(size) * 2.0 + 0.5
+	else:
+		var room: float = _key_line_room()
+		fits = room > 0.0 and _info.get_combined_minimum_size().y + needed + gap <= room + 0.5 \
+			and not (_compact and _status_label != null and _status_label.max_lines_visible == 1)
+	_key_line_yielded = not fits
+	if fits:
+		_show_key_line(needed)
+	else:
+		key_line.visible = false
+
+
+## KEY LINE: the height the column gives the info block while the key line
+## is hidden: its height less every other shown row and the gaps between.
+func _key_line_room() -> float:
+	var gap: float = float(_column.get_theme_constant(&"separation"))
+	var room: float = _column.size.y
+	var rows: int = 0
+	for child: Node in _column.get_children():
+		var row: Control = child as Control
+		if row == null or not row.visible or row.is_set_as_top_level() or row == key_line:
+			continue
+		rows += 1
+		if row != _info_scroll:
+			room -= row.get_combined_minimum_size().y
+	return room - gap * float(maxi(0, rows - 1))
+
+
+## KEY LINE: the height of the line at `width` px (its words wrap). Kept
+## per text and width: measuring wakes the label's layout, which would
+## otherwise call the fits that ask again, without end.
+func _key_line_height(width: float) -> float:
+	var text: String = key_line.get_parsed_text()
+	if _key_line_measure.get(&"text", "") == text and is_equal_approx(float(_key_line_measure.get(&"width", -1.0)), width):
+		return float(_key_line_measure[&"height"])
+	if not is_equal_approx(key_line.size.x, width):
+		key_line.size = Vector2(maxf(1.0, width), key_line.size.y)
+	var height: float = ceilf(float(key_line.get_content_height()))
+	_key_line_measure = {&"text": text, &"width": width, &"height": height}
+	return height
+
+
+## KEY LINE: shows the line `height` px tall (its own minimum, not
+## fit_content: a label that sizes itself from its width would be laid out
+## once at a narrower width's height first).
+func _show_key_line(height: float) -> void:
+	key_line.custom_minimum_size = Vector2(0.0, height)
+	key_line.visible = true
 
 
 ## KEY LINE: writes the line again (after a reveal, a binding, the language
@@ -1214,15 +1272,25 @@ func _refresh_key_line() -> void:
 	if key_line == null:
 		return
 	var text: String = key_line_text()
-	# Upright and in the compact layout (960x540) the rail has no room for it.
-	_key_line_wanted = Keycap.hints_shown() and not text.is_empty() and not _portrait and not _compact
+	_key_line_wanted = Keycap.hints_shown() and not text.is_empty()
 	_key_line_yielded = _key_line_yielded and _key_line_wanted
-	key_line.visible = _key_line_wanted and not _key_line_yielded
+	if _portrait:
+		# Upright the panel's layout decides (_layout_portrait(), KEY LINE);
+		# every caller lays out again after this.
+		if not _key_line_wanted:
+			key_line.visible = false
 	if text.is_empty():
 		key_line.clear()
 		key_line.accessibility_name = ""
-		return
-	Keycap.fill_rich_text(key_line, text, KEY_LINE_PX)
+	else:
+		Keycap.fill_rich_text(key_line, text, KEY_LINE_PX)
+	if not _portrait:
+		if not _key_line_wanted:
+			key_line.visible = false
+		elif not key_line.visible:
+			# It comes in through _fit_key_line(), measured (KEY LINE).
+			_key_line_yielded = true
+			_queue_fit_key_line()
 
 
 ## REVEAL: whether the control with node name `id` is shown by the last
@@ -1541,6 +1609,8 @@ func _build() -> void:
 
 	key_line = Keycap.make_rich_label(KEY_LINE_PX)
 	key_line.name = "KeyLine"
+	# Its height is measured and set where it is shown (_show_key_line()).
+	key_line.fit_content = false
 	# Words follow the language (Hebrew mirrors them), like the rail.
 	key_line.layout_direction = Control.LAYOUT_DIRECTION_APPLICATION_LOCALE
 	key_line.visible = false
@@ -2451,6 +2521,24 @@ func _layout_portrait(notify: bool = true) -> void:
 		_status_label.text = shown
 		# The timer keeps the narrower slot while the cue is shown, cut or not.
 		_cue_fit = {&"lines": need_lines, &"stacked": stack, &"taken": taken, &"short": shown != _status_full, &"beside_w": beside_w, &"tried_cell": tried, &"floor": tried_floor}
+	# KEY LINE upright: under the last row, only where the board keeps its
+	# cell (its margins may give way) and the strip what it shows: a smaller
+	# board would cost a touch target, the banner's room and the tablet's
+	# width. Decided after the status and cue lines, which come first.
+	var key_shown: bool = false
+	if key_line != null and _key_line_wanted:
+		var key_h: float = _key_line_height(inner)
+		if key_h > 0.0:
+			var key_floor: float = float(choice[&"cell"])
+			var with_key: Dictionary = strip_keep(bottoms, int(choice[&"cut"]), view.y - edge * 2.0 - panel_h - key_h - gap,
+				rows, width_cell, margin, key_floor)
+			key_shown = float(with_key[&"cell"]) >= key_floor - 0.001
+			if key_shown:
+				panel_h += key_h + gap
+				choice = with_key
+				_show_key_line(key_h)
+	if key_line != null and not key_shown:
+		key_line.visible = false
 	var margin_v: float = float(choice[&"margin_v"])
 	var strip_h: float = float(choice[&"strip_h"])
 	_strip_cut = cut
@@ -2985,7 +3073,15 @@ func _fit_status_lines() -> void:
 	_status_label.max_lines_visible = 2
 	if _info == null or _info_scroll == null or _info_scroll.size.y <= 0.0:
 		return
-	if _info.get_combined_minimum_size().y > _info_scroll.size.y + 0.5:
+	# The key line gives way before the status line's second line: it is
+	# fitted first, with the status at two lines (KEY LINE).
+	_fit_key_line()
+	var avail: float = _info_scroll.size.y
+	if key_line != null and _column != null and not _rail_snug and _column.size.x >= 60.0:
+		avail = _key_line_room()
+		if key_line.visible:
+			avail -= key_line.custom_minimum_size.y + float(_column.get_theme_constant(&"separation"))
+	if _info.get_combined_minimum_size().y > avail + 0.5:
 		_status_label.max_lines_visible = 1
 
 

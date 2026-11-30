@@ -1061,13 +1061,28 @@ func _test_key_hints() -> void:
 			await _frames(4)
 			var kl: Control = hud_five.get("key_line") as Control if hud_five != null else null
 			_check(kl != null and kl.is_visible_in_tree(), "the key line is visible on a landscape keyboard board")
-			# The deviation is pinned: no key line upright or compact (see the
-			# KEY LINE note in hud.gd).
+			# The compact layout (960x540) keeps it under the rail's last row.
+			root.size = Vector2i(960, 540)
+			await _frames(8)
+			_check(kl != null and kl.is_visible_in_tree(), "the key line is visible in the compact layout (960x540)")
+			# Upright: the panel's last row, under Pulse's row (KEY LINE in
+			# hud.gd), only where the board keeps its cell: level 5 at 390x664
+			# has no room for it, a taller phone (390x844) has.
 			root.size = Vector2i(390, 664)
+			await _frames(8)
+			var hud_phone: Control = _find("HUD") as Control
+			var kl_phone: Control = hud_phone.get("key_line") as Control if hud_phone != null else null
+			_check(kl_phone != null and not kl_phone.is_visible_in_tree(), "level 5 at 390x664: the board keeps its cell, no key line")
+			root.size = Vector2i(390, 844)
 			await _frames(8)
 			var hud_up: Control = _find("HUD") as Control
 			var kl_up: Control = hud_up.get("key_line") as Control if hud_up != null else null
-			_check(kl_up != null and not kl_up.is_visible_in_tree(), "no key line upright (390x664)")
+			var pulse_up: Control = hud_up.get("pulse_button") as Control if hud_up != null else null
+			var panel_up: Control = hud_up.find_child("ControlPanel", true, false) as Control if hud_up != null else null
+			_check(kl_up != null and kl_up.is_visible_in_tree() and pulse_up != null and panel_up != null
+				and kl_up.get_global_rect().position.y >= pulse_up.get_global_rect().end.y - 0.5
+				and kl_up.get_global_rect().end.y <= panel_up.get_global_rect().end.y + 0.5,
+				"upright the key line is the panel's last row, under Pulse (390x844)")
 			root.size = old_size
 			await _frames(2)
 	else:

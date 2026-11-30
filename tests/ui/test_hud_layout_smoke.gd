@@ -70,7 +70,8 @@ extends SceneTree
 ## board and a ControlPanel under it; the grid lies between them and inside
 ## the window's width, the panel ends inside the window, there is no
 ## PageScroll at font scale 1.0, Pulse is the bottom right control of the
-## panel (bottom left in Hebrew, where the grid stays left to right), the
+## panel (bottom left in Hebrew, where the grid stays left to right; above
+## the key line where that is shown, which is then the panel's last row), the
 ## status line is visible, cells are at least 44 px on levels 1-12 and 28 px
 ## on all at 390x664, 24 px at 360x560, every HUD button is at least 44 x 44,
 ## the strip shows the level line and the wave readout, the cells keep their
@@ -1301,7 +1302,16 @@ func _check_portrait(board: Control, label: String, n: int, frame: Vector2, rtl:
 	var inner: Rect2 = Rect2(panel_rect.position + Vector2(box.get_margin(SIDE_LEFT), box.get_margin(SIDE_TOP)),
 		panel_rect.size - box.get_minimum_size())
 	var at_side: bool = absf(pulse_rect.position.x - inner.position.x) < 1.0 if rtl else absf(pulse_rect.end.x - inner.end.x) < 1.0
-	_check(at_side and absf(pulse_rect.end.y - inner.end.y) < 1.0,
+	# The key line (KEY LINE in hud.gd), where shown, is the panel's last
+	# row, under Pulse's row: Pulse ends one gap above it.
+	var rows_end: float = inner.end.y
+	var key_line: Control = hud.get("key_line") as Control
+	if key_line != null and key_line.is_visible_in_tree():
+		var key_rect: Rect2 = key_line.get_global_rect()
+		_check(absf(key_rect.end.y - inner.end.y) < 1.0 and key_rect.position.y >= pulse_rect.end.y - 0.5,
+			"%s: the key line %s is the panel's last row, under Pulse (%s)" % [label, str(key_rect), str(inner)])
+		rows_end = key_rect.position.y - float(UiStyle.COMPACT_GAP)
+	_check(at_side and absf(pulse_rect.end.y - rows_end) < 1.0,
 		"%s: Pulse %s sits at the panel's bottom %s (%s)" % [label, str(pulse_rect), "left" if rtl else "right", str(inner)])
 	var widest: float = 0.0
 	var tallest: float = 0.0
