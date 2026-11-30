@@ -15,19 +15,18 @@ extends HBoxContainer
 ##                      HUD's rewind icon (HudIcons &"rewind", an arrow
 ##                      turning back to the left; never mirrored), three
 ##                      pips (lit = a point of stamina, hollow = spent; filled
-##                      against hollow, so never colour alone) and the number
-##                      ("2 of 3"). In the WIDE form (`wide`, set by the HUD
-##                      when the row has room) the icon has the word
-##                      "Rewind" beside it, with the pips and the number on a
-##                      second line under them. The key is never on the
+##                      against hollow, so never colour alone). No number is
+##                      drawn: the count is in the accessible description
+##                      ("2 of 3 left"). The NARROW form is the word
+##                      "Rewind" over the pips; in the WIDE form (`wide`, set
+##                      by the HUD when the row has room) the icon has the
+##                      word beside it, with the pips on a second line. The key is never on the
 ##                      button: it is in the tooltip (drawn as a keycap) and
 ##                      in the accessible description.
 ##   RewindFirstButton  "To wave 1": the to-wave-1 icon (HudIcons
-##                      &"to_first", a bar and a triangle pointing left) and, under
-##                      it, its COST: one stamina pip and the number (2; 1
-##                      while wave 2 is planned, where it is the same as a
-##                      tap), so the price is on the button and not only in
-##                      the tooltip (touch has none). The second way to the
+##                      &"to_first", a bar and a triangle pointing left), alone:
+##                      its cost (2; 1 while wave 2 is planned) is in the
+##                      tooltip and the accessible description. The second way to the
 ##                      hold action, for players who cannot hold (switch
 ##                      access, a screen reader, some touch users): one
 ##                      activation does what holding does.
@@ -104,7 +103,7 @@ const HudIcons := preload("res://src/ui/hud_icons.gd")
 ## catalog key; shown through I18n.t()).
 const REWIND_WORD: String = "Rewind"
 
-## Text size of the number ("2 of 3") before the font scale.
+## Text size of the word on the narrow button before the font scale.
 const NUMBER_PX: int = 12
 ## Pictogram height, pip size and gaps before the font scale.
 const GLYPH_PX: float = 12.0
@@ -320,25 +319,24 @@ func refresh_key_hints() -> void:
 	_refresh()
 
 
-## Size of the narrow Rewind button at the current font scale.
+## Size of the narrow Rewind button at the current font scale: the word
+## over the pips.
 func narrow_size() -> Vector2:
-	var face: Font = ThemePalette.font(UiStyle.WEIGHT_MEDIUM)
-	var number: Vector2 = face.get_string_size(_sample_number(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, _number_px())
-	var content: float = maxf(maxf(number.x, _pips_width()), _glyph_width())
-	var tall: float = PAD_Y * 2.0 + _unit(GLYPH_PX) + 2.0 + _unit(PIP_HEIGHT) + 1.0 + ceilf(face.get_height(_number_px()))
+	var face: Font = UiStyle.font(UiStyle.WEIGHT_SEMIBOLD)
+	var word: Vector2 = face.get_string_size(label_text(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, _number_px())
+	var content: float = maxf(word.x, _pips_width())
+	var tall: float = PAD_Y * 2.0 + ceilf(face.get_height(_number_px())) + 3.0 + _unit(PIP_HEIGHT)
 	return Vector2(maxf(UiStyle.SIZE_TARGET, ceilf(content + PAD_X * 2.0)), maxf(UiStyle.SIZE_TARGET, ceilf(tall)))
 
 
 ## Size of the wide Rewind button at the current font scale: the icon and
-## the word on one line, the pips and the number on a second.
+## the word on one line, the pips on a second.
 func wide_size() -> Vector2:
 	var face: Font = UiStyle.font(UiStyle.WEIGHT_SEMIBOLD)
-	var top: Vector2 = face.get_string_size(I18n.t(REWIND_WORD), HORIZONTAL_ALIGNMENT_LEFT, -1.0, _label_px())
+	var top: Vector2 = face.get_string_size(label_text(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, _label_px())
 	top.y = face.get_height(_label_px())
 	top.x += _wide_icon_side() + _unit(4.0)
-	var number_face: Font = ThemePalette.font(UiStyle.WEIGHT_MEDIUM)
-	var number: Vector2 = number_face.get_string_size(_sample_number(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, _number_px())
-	var bottom: Vector2 = Vector2(_pips_width() + _unit(5.0) + number.x, ceilf(number_face.get_height(_number_px())))
+	var bottom: Vector2 = Vector2(_pips_width(), _unit(PIP_HEIGHT))
 	return Vector2(
 		maxf(UiStyle.SIZE_TARGET, ceilf(maxf(top.x, bottom.x) + WIDE_PAD_X * 2.0)),
 		maxf(UiStyle.SIZE_TARGET, ceilf(top.y + 2.0 + bottom.y + PAD_Y * 2.0)))
@@ -502,14 +500,10 @@ func _wide_icon_side() -> float:
 	return roundf(UiStyle.font(UiStyle.WEIGHT_SEMIBOLD).get_height(_label_px()))
 
 
-## The widest number the readout can show (digits have one width in the mono
-## face only, so the size is measured on the full text).
-func _sample_number() -> String:
-	return I18n.t("%d of %d") % [RewindStamina.MAX_STAMINA, RewindStamina.MAX_STAMINA]
-
-
-func _number_text() -> String:
-	return I18n.t("%d of %d") % [0, RewindStamina.MAX_STAMINA] if stamina == null else stamina.count_text()
+## The word drawn on the Rewind button (over the pips in the narrow form,
+## beside the icon in the wide one), in the active language.
+func label_text() -> String:
+	return I18n.t(REWIND_WORD)
 
 
 func _pips_width() -> float:
@@ -522,13 +516,7 @@ func _glyph_width() -> float:
 
 
 func _first_width() -> float:
-	return maxf(UiStyle.SIZE_TARGET, ceilf(maxf(_glyph_width() + _unit(3.0), _cost_width(str(RewindStamina.COST_FIRST))) + PAD_X * 2.0))
-
-
-## Width of the cost line of the To wave 1 button: one pip, a gap, `text`.
-func _cost_width(text: String) -> float:
-	var face: Font = UiStyle.mono_font(UiStyle.WEIGHT_MEDIUM)
-	return _unit(PIP_WIDTH) + _unit(2.0) + face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, _number_px()).x
+	return maxf(UiStyle.SIZE_TARGET, ceilf(_glyph_width() + _unit(3.0) + PAD_X * 2.0))
 
 
 ## The cost shown on the To wave 1 button ("2"; "1" while wave 2 is planned).
@@ -564,51 +552,38 @@ func _draw_pips(canvas: Control, at: Vector2, dim: bool) -> void:
 			canvas.draw_rect(rect.grow(-0.5), UiStyle.color(&"line.control"), false, 1.0)
 
 
-func _draw_number(canvas: Control, center_x: float, top: float, ink: Color) -> void:
-	var face: Font = ThemePalette.font(UiStyle.WEIGHT_MEDIUM)
-	var px: int = _number_px()
-	var text: String = _number_text()
-	var width: float = face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x
-	canvas.draw_string(face, Vector2(center_x - width * 0.5, top + face.get_ascent(px)).round(), text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px, ink)
-
-
 func _draw_rewind() -> void:
 	var button: Button = rewind_button
 	var area: Vector2 = button.size
 	var ink: Color = _ink(button)
-	var glyph: float = _unit(GLYPH_PX)
 	var pip_height: float = _unit(PIP_HEIGHT)
-	var number_face: Font = ThemePalette.font(UiStyle.WEIGHT_MEDIUM)
-	var number_height: float = ceilf(number_face.get_height(_number_px()))
 	if wide:
-		# Line 1: the icon and the word. Line 2: the pips and the number.
+		# Line 1: the icon and the word. Line 2: the pips.
 		var face: Font = UiStyle.font(UiStyle.WEIGHT_SEMIBOLD)
 		var px: int = _label_px()
-		var word_text: String = I18n.t(REWIND_WORD)
+		var word_text: String = label_text()
 		var word: float = face.get_string_size(word_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x
 		var icon: float = _wide_icon_side()
 		var top_width: float = icon + _unit(4.0) + word
 		var top_height: float = face.get_height(px)
-		var total: float = top_height + 2.0 + number_height
+		var total: float = top_height + 2.0 + pip_height
 		var y: float = maxf(PAD_Y, (area.y - total) * 0.5)
 		var x: float = (area.x - top_width) * 0.5
 		_draw_glyph(button, &"rewind", Rect2(Vector2(x, y + (top_height - icon) * 0.5).round(), Vector2(icon, icon)), ink)
 		var baseline: float = y + top_height * 0.5 + (face.get_ascent(px) - face.get_descent(px)) * 0.5
 		button.draw_string(face, Vector2(x + icon + _unit(4.0), baseline).round(), word_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px, ink)
 		y += top_height + 2.0
-		var number_width: float = number_face.get_string_size(_number_text(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, _number_px()).x
-		var low_width: float = _pips_width() + _unit(5.0) + number_width
-		var low_x: float = (area.x - low_width) * 0.5
-		_draw_pips(button, Vector2(low_x, y + (number_height - pip_height) * 0.5).round(), button.disabled)
-		_draw_number(button, low_x + _pips_width() + _unit(5.0) + number_width * 0.5, y, ink)
-	else:
-		var stack: float = glyph + 2.0 + pip_height + 1.0 + number_height
-		var y: float = maxf(PAD_Y, (area.y - stack) * 0.5)
-		_draw_glyph(button, &"rewind", Rect2(Vector2((area.x - _glyph_width()) * 0.5, y).round(), Vector2(_glyph_width(), glyph)), ink)
-		y += glyph + 2.0
 		_draw_pips(button, Vector2((area.x - _pips_width()) * 0.5, y).round(), button.disabled)
-		y += pip_height + 1.0
-		_draw_number(button, area.x * 0.5, y, ink)
+	else:
+		# Narrow: the word over the pips.
+		var face: Font = UiStyle.font(UiStyle.WEIGHT_SEMIBOLD)
+		var px: int = _number_px()
+		var word_text: String = label_text()
+		var word: float = face.get_string_size(word_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x
+		var word_height: float = ceilf(face.get_height(px))
+		var y: float = maxf(PAD_Y, (area.y - word_height - 3.0 - pip_height) * 0.5)
+		button.draw_string(face, Vector2((area.x - word) * 0.5, y + face.get_ascent(px)).round(), word_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px, ink)
+		_draw_pips(button, Vector2((area.x - _pips_width()) * 0.5, y + word_height + 3.0).round(), button.disabled)
 	_draw_hold_bar(button)
 
 
@@ -624,27 +599,12 @@ func _draw_hold_bar(button: Button) -> void:
 	button.draw_rect(track.grow(-0.5), UiStyle.color(&"line.control"), false, 1.0)
 
 
-## The to-wave-1 icon (a bar and a triangle pointing left) and, under it, the cost: one
-## stamina pip (the same filled shape as on the Rewind button, so it is the
-## shape that says "stamina", not the colour) and the number.
+## The to-wave-1 icon (a bar and a triangle pointing left), centred. The cost
+## is not drawn: it is in the tooltip and the accessible description.
 func _draw_first() -> void:
 	var button: Button = first_button
 	var area: Vector2 = button.size
-	var ink: Color = _ink(button)
 	var glyph: float = _unit(GLYPH_PX)
-	var face: Font = UiStyle.mono_font(UiStyle.WEIGHT_MEDIUM)
-	var px: int = _number_px()
-	var line: float = ceilf(face.get_height(px))
-	var stack: float = glyph + 2.0 + line
-	var y: float = maxf(PAD_Y, (area.y - stack) * 0.5)
 	var x: float = roundf((area.x - _glyph_width()) * 0.5)
-	_draw_glyph(button, &"to_first", Rect2(Vector2(x, roundf(y)), Vector2(_glyph_width(), glyph)), ink)
-	var text: String = first_cost_text()
-	var pip: Vector2 = Vector2(_unit(PIP_WIDTH), _unit(PIP_HEIGHT))
-	var low_x: float = roundf((area.x - _cost_width(text)) * 0.5)
-	var low_y: float = y + glyph + 2.0
-	var lit: Color = UiStyle.color(&"light.solus")
-	if button.disabled:
-		lit = lit.lerp(UiStyle.color(&"text.disabled"), 0.5)
-	button.draw_rect(Rect2(Vector2(low_x, roundf(low_y + (line - pip.y) * 0.5)), pip), lit, true)
-	button.draw_string(face, Vector2(low_x + pip.x + _unit(2.0), low_y + face.get_ascent(px)).round(), text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px, ink)
+	_draw_glyph(button, &"to_first", Rect2(Vector2(x, roundf((area.y - glyph) * 0.5)), Vector2(_glyph_width(), glyph)), _ink(button))
+	_refresh()

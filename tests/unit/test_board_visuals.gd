@@ -2388,3 +2388,20 @@ func test_tide_leaves_remains_at_the_landing() -> void:
 	var ghost_line: PackedVector2Array = ParticleSpawner.remains_outline_points({"kind": ParticleSpawner.REMAINS_GHOST, "type": 1, "radius": 10.0, "pos": Vector2(40.0, 20.0), "age": 0.0})
 	assert_eq(ghost_line.size(), Particle.shape_points(GameTypes.particle_shape(1), 10.0).size() + 1, "the type's shape, closed")
 	assert_true(ghost_line[0].is_equal_approx(ghost_line[ghost_line.size() - 1]), "a closed outline")
+
+
+func test_drifting_has_no_tag() -> void:
+	var drifting: Particle = Particle.new()
+	drifting.set_static_labels(true)
+	drifting.state = GameTypes.ParticleState.DRIFTING
+	assert_eq(drifting.sub_label_text(), "", "a Drifting particle under reduced motion has no tag")
+	var excited: Particle = Particle.new()
+	excited.set_static_labels(true)
+	excited.state = GameTypes.ParticleState.EXCITED
+	assert_eq(excited.sub_label_text(), GameTypes.state_abbreviation(GameTypes.ParticleState.EXCITED), "an Excited one keeps its letter")
+	var moving: Particle = Particle.new()
+	moving.state = GameTypes.ParticleState.EXCITED
+	assert_eq(moving.sub_label_text(), "", "no tag when the bead breathes")
+	drifting.free()
+	excited.free()
+	moving.free()

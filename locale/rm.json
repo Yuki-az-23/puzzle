@@ -1533,5 +1533,12 @@
 	"The last wave | is bigger": "L'ultima unda | è pli gronda",
 	"Decay comes last, | from a new side": "Decay vegn ultim, | d'ina nova vart",
 	"Show all controls": "Mussar tut ils buttuns",
-	"Show every button from the first level.": "Mussar mintga buttun a partir dal emprim livel."
+	"Show every button from the first level.": "Mussar mintga buttun a partir dal emprim livel.",
+	"{key:rotate_operator} turn": "{key:rotate_operator} girar",
+	"{key:remove_operator} remove": "{key:remove_operator} davent",
+	"{key:rewind_wave} rewind": "{key:rewind_wave} enavos",
+	"{key:show_hint} hint": "{key:show_hint} cussegl",
+	"{key:open_tutorial} tutorial": "{key:open_tutorial} tutorial",
+	"{key:restart_level} restart": "{key:restart_level} da nov",
+	"%s · %s (key hint list)": "%s · %s (key hint list)"
 }

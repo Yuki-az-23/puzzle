@@ -725,8 +725,12 @@ func _test_key_press() -> void:
 	await _frames(2)
 	var hud: Control = board.get_node_or_null("HUD") as Control
 	var tray: Control = hud.find_child("OperatorTray", true, false) as Control
+	var line_before: RichTextLabel = hud.get("key_line") as RichTextLabel
+	_check(line_before != null and not line_before.visible, "the key line is hidden on a touch phone")
 	await _press(KEY_SHIFT)
 	_check(KeyHints.shown(), "a real key press shows the key hints")
+	_check(line_before != null and line_before.visible and Keycap.plain_text(str(hud.call("key_line_text"))).contains("R turn"),
+		"the key line comes back after a key press (%s)" % str(hud.call("key_line_text")))
 	var keyed: Array[Button] = _keyed_buttons(hud)
 	var bare: PackedStringArray = PackedStringArray()
 	var plain_tips: PackedStringArray = PackedStringArray()

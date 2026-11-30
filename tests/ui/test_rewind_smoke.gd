@@ -1272,16 +1272,17 @@ func _test_disabled_says_why() -> void:
 	_check(not _said("Not enough", mark) and _session_of(board).turn_index == 0, "an enabled To wave 1 just works")
 	await _free_board(board)
 
-	# The cost on the To wave 1 button: a pip and the number, at both sizes.
+	# The cost is words, not drawn: To wave 1 has no cost glyph and the Rewind button no
+	# "3 of 3"; the narrow form is the word over the pips.
 	for frame_size: Vector2 in [Vector2(1280.0, 720.0), Vector2(960.0, 540.0)]:
 		for scale: float in [1.0, 2.0]:
 			_settings.call("set_font_scale", scale)
 			board = await _make_board(LEVEL_PLAIN, frame_size)
 			control = _control_of(board)
-			var need: float = float(control.call("_cost_width", control.first_cost_text())) + RewindControl.PAD_X * 2.0
-			_check(control.first_cost_text() == str(RewindStamina.COST_FIRST) and control.first_button.size.x >= need - 0.5,
-				"%dx%d font %.1f: To wave 1 shows its cost '%s' with a pip and has room for it (%.0f px, needs %.0f)" % [
-					roundi(frame_size.x), roundi(frame_size.y), scale, control.first_cost_text(), control.first_button.size.x, need])
+			_check(control.first_cost_text() == str(RewindStamina.COST_FIRST) and control.first_button.accessibility_description.contains("Costs 2 stamina"),
+				"%dx%d font %.1f: To wave 1 keeps its cost in words ('%s')" % [roundi(frame_size.x), roundi(frame_size.y), scale, control.first_button.accessibility_description])
+			_check(control.label_text() == "Rewind" and control.first_button.size.x >= control.call("_first_width") - 0.5,
+				"%dx%d font %.1f: the Rewind word is '%s' and To wave 1 fits its icon" % [roundi(frame_size.x), roundi(frame_size.y), scale, control.label_text()])
 			await _free_board(board)
 	_settings.call("set_font_scale", 1.0)
 	_check_no_errors("with disabled buttons")
@@ -1303,7 +1304,7 @@ func _test_sizes(frame_size: Vector2) -> void:
 			_check(small.is_empty(), "level %d %s font %.1f: both buttons are on screen and at least 44 x 44 %s" % [n, at, scale, str(small)])
 			var need: Vector2 = control.wide_size() if control.wide else control.narrow_size()
 			_check(control.rewind_button.size.x >= need.x - 0.5 and control.rewind_button.size.y >= need.y - 0.5,
-				"level %d %s font %.1f: the pips and the number fit on the button (%s, needs %s)" % [n, at, scale, str(control.rewind_button.size), str(need)])
+				"level %d %s font %.1f: the word and the pips fit on the button (%s, needs %s)" % [n, at, scale, str(control.rewind_button.size), str(need)])
 			var hud: Control = _hud_of(board)
 			var last: Control = hud.call("last_focus") as Control
 			_check(last == hud.get("settings_button"), "level %d %s font %.1f: Settings is still the last control of the Tab order" % [n, at, scale])

@@ -1558,5 +1558,12 @@
 	"The last wave | is bigger": "Остання хвиля | більша",
 	"Decay comes last, | from a new side": "Decay приходить останнім, | з нового боку",
 	"Show all controls": "Показувати всі кнопки",
-	"Show every button from the first level.": "Показувати всі кнопки з першого рівня."
+	"Show every button from the first level.": "Показувати всі кнопки з першого рівня.",
+	"{key:rotate_operator} turn": "{key:rotate_operator} повернути",
+	"{key:remove_operator} remove": "{key:remove_operator} прибрати",
+	"{key:rewind_wave} rewind": "{key:rewind_wave} перемотка",
+	"{key:show_hint} hint": "{key:show_hint} підказка",
+	"{key:open_tutorial} tutorial": "{key:open_tutorial} навчання",
+	"{key:restart_level} restart": "{key:restart_level} заново",
+	"%s · %s (key hint list)": "%s · %s (key hint list)"
 }

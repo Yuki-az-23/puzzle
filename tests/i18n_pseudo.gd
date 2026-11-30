@@ -133,7 +133,6 @@ const DRAWN_PROBES: Dictionary = {
 	"entropy_gauge.gd": ["describe"],
 	"wave_preview.gd": ["describe"],
 	"score_display.gd": ["star_marks_text"],
-	"rewind_control.gd": ["first_cost_text"],
 }
 ## Script paths whose nodes (and subtrees) are never read.
 const SKIPPED_SCRIPT_DIRS: Array[String] = ["res://src/debug/", "res://addons/"]

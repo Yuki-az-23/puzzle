@@ -1511,5 +1511,12 @@
 	"The last wave | is bigger": "הגל האחרון | גדול יותר",
 	"Decay comes last, | from a new side": "Decay מגיע אחרון, | מצד חדש",
 	"Show all controls": "הצג את כל הכפתורים",
-	"Show every button from the first level.": "הצג כל כפתור כבר מהשלב הראשון."
+	"Show every button from the first level.": "הצג כל כפתור כבר מהשלב הראשון.",
+	"{key:rotate_operator} turn": "{key:rotate_operator} סיבוב",
+	"{key:remove_operator} remove": "{key:remove_operator} הסרה",
+	"{key:rewind_wave} rewind": "{key:rewind_wave} אחורה",
+	"{key:show_hint} hint": "{key:show_hint} רמז",
+	"{key:open_tutorial} tutorial": "{key:open_tutorial} הדרכה",
+	"{key:restart_level} restart": "{key:restart_level} מחדש",
+	"%s · %s (key hint list)": "%s · %s (key hint list)"
 }

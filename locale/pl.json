@@ -1550,5 +1550,12 @@
 	"The last wave | is bigger": "Ostatnia fala | jest większa",
 	"Decay comes last, | from a new side": "Decay przychodzi ostatni, | z nowej strony",
 	"Show all controls": "Pokaż wszystkie przyciski",
-	"Show every button from the first level.": "Pokaż każdy przycisk od pierwszego poziomu."
+	"Show every button from the first level.": "Pokaż każdy przycisk od pierwszego poziomu.",
+	"{key:rotate_operator} turn": "{key:rotate_operator} obróć",
+	"{key:remove_operator} remove": "{key:remove_operator} zdejmij",
+	"{key:rewind_wave} rewind": "{key:rewind_wave} cofnij",
+	"{key:show_hint} hint": "{key:show_hint} podpowiedź",
+	"{key:open_tutorial} tutorial": "{key:open_tutorial} samouczek",
+	"{key:restart_level} restart": "{key:restart_level} od nowa",
+	"%s · %s (key hint list)": "%s · %s (key hint list)"
 }

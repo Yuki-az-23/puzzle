@@ -1025,6 +1025,11 @@ func _test_key_hints() -> void:
 		if adder_tip != null:
 			adder_tip.free()
 		_check(hint != null and HudIcons.icon_of(hint) == &"hint" and not hint.accessibility_description.contains("Shortcut") and not hint.tooltip_text.contains("Shortcut"), "an action without a key shows none (%s)" % (hint.tooltip_text if hint != null else ""))
+		# KEY LINE (hud.gd): only the shown controls, with the bound keys.
+		var hud_one: Control = _find("HUD") as Control
+		var line_one: String = Keycap.plain_text(str(hud_one.call(&"key_line_text"))) if hud_one != null else ""
+		_check(line_one.contains("F5 restart") and not line_one.contains("B ") and not line_one.contains("Q turn") and not line_one.contains("remove"),
+			"level 1's key line names only the shown controls (%s)" % line_one)
 		_check(restart != null and restart.accessibility_description.ends_with("Shortcut: F5."), "Restart names F5")
 		_check(menu != null and menu.accessibility_description.ends_with("Shortcut: Escape."), "Menu names Escape")
 		_check(adder != null and adder.tooltip_text.begins_with("Kin [+] (U)") and adder.accessibility_description.ends_with("Shortcut: key U."), "the tray names the key that arms the Adder (%s)" % (adder.tooltip_text if adder != null else ""))
@@ -1045,6 +1050,12 @@ func _test_key_hints() -> void:
 		var overlay: Control = board.call(&"get_hint_overlay") as Control
 		_check(overlay != null and overlay.accessibility_description == "Press Y, or X, Delete or Backspace.", "the hint overlay describes it the same way (%s)" % (overlay.accessibility_description if overlay != null else "missing"))
 		board.call(&"hide_hint")
+		if bool(_levels.call(&"has_level", 5)):
+			await _navigate(&"game", {"level_number": 5})
+			var hud_five: Control = _find("HUD") as Control
+			var line_five: String = Keycap.plain_text(str(hud_five.call(&"key_line_text"))) if hud_five != null else ""
+			_check(line_five.contains("Y turn") and line_five.contains("B rewind") and line_five.contains("remove"),
+				"level 5's key line names turn and rewind with the bound keys (%s)" % line_five)
 	else:
 		print("  skip  the game board or level 1 is not there")
 	_bindings.reset_all()

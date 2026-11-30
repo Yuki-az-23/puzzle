@@ -349,6 +349,16 @@ extends Control
 ## operator. Shortcut: R"); the accessible descriptions say the keys in
 ## plain text ("Shortcut: X, Delete or Backspace."). The icons that mean
 ## time (play, skip, rewind, to wave 1) are never mirrored in Hebrew.
+## KEY LINE (simpler start): `key_line` ("KeyLine"), the last row of the rail,
+## writes the keys of the controls shown now as "R turn · X remove · B rewind
+## · H hint · T tutorial · F5 restart" (KEY_LINE_TEMPLATES, one catalog key
+## each, joined through one more; HudReveal says which are shown; an action
+## with no key is left out). It follows refresh_key_hints() (bindings, key
+## hints coming or going), apply_reveal(), the language and the theme. It is
+## hidden while key hints are (a touch phone), upright and in the compact
+## layout (960x540): there is no room, and nothing is cut for it. In the
+## landscape rail it gives way first: it is shown only while the info block
+## fits above it (_fit_key_line()).
 ## refresh_key_hints() reads the keys from KeyBindings. It runs when the
 ## HUD is built and whenever the mode changes; call it after the bindings
 ## change and when key hints come back (the board does both). While key
@@ -416,6 +426,22 @@ const LanguagePicker := preload("res://src/ui/language_picker.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 const Shell := preload("res://src/main/main.gd")
 const HudReveal := preload("res://src/systems/hud_reveal.gd")
+## KEY LINE: the text size (before the font scale) and the items, in order:
+## the control's reveal id, its action and its template with the key token
+## (catalog keys, each a whole phrase of its own).
+const KEY_LINE_PX: int = 12
+const KEY_LINE_IDS: Array[StringName] = [
+	&"RotateButton", &"RemoveButton", &"RewindControl", &"HintButton",
+	&"TutorialButton", &"RestartButton",
+]
+const KEY_LINE_ACTIONS: Array[StringName] = [
+	KeyBindings.ROTATE, KeyBindings.REMOVE, KeyBindings.REWIND, KeyBindings.HINT,
+	KeyBindings.TUTORIAL, KeyBindings.RESTART,
+]
+const KEY_LINE_TEMPLATES: Array[String] = [
+	"{key:rotate_operator} turn", "{key:remove_operator} remove", "{key:rewind_wave} rewind",
+	"{key:show_hint} hint", "{key:open_tutorial} tutorial", "{key:restart_level} restart",
+]
 const HudIcons := preload("res://src/ui/hud_icons.gd")
 
 ## Plan phase: everything enabled, the main button says "Pulse".
@@ -512,6 +538,16 @@ var remove_button: Button = null
 var mistakes_button: Button = null
 ## The rewind buttons and the stamina readout (spec 15.19).
 var rewind_control: RewindControl = null
+
+## The key-hint line under the last row (KEY LINE): the keys of the shown
+## controls, written as words with caps; hidden while key hints are.
+var key_line: RichTextLabel = null
+var _key_line_wanted: bool = false
+var _fit_queued: bool = false
+## The line stepped aside for lack of room (_fit_key_line()).
+var _key_line_yielded: bool = false
+## The height the shown line took, with its gap (0 until it was shown and laid out).
+var _key_line_h: float = 0.0
 
 var _panel: PanelContainer = null
 var _column: VBoxContainer = null
@@ -1013,6 +1049,7 @@ func refresh_key_hints() -> void:
 			Keycap.set_tooltip(button, bare[button], "")
 	operator_tray.refresh_key_hints()
 	rewind_control.refresh_key_hints()
+	_refresh_key_line()
 	if _panel != null and size.x > 0.0:
 		# A word of another width can change which form of a row fits.
 		if _portrait:
@@ -1132,8 +1169,60 @@ func apply_reveal(shown: Array[StringName]) -> void:
 		for control: Control in [score_display, combo_goals, entropy_gauge, wave_indicator]:
 			control.focus_previous = NodePath()
 	_sync_edit_row()
+	_refresh_key_line()
 	if _panel != null and size.x > 0.0:
 		_layout_panel()
+
+
+## KEY LINE: the text of the line for the controls shown now ("" when
+## none): one template per item, an item whose action has no key left out,
+## joined with " · ".
+func key_line_text() -> String:
+	var text: String = ""
+	for index: int in KEY_LINE_IDS.size():
+		var id: StringName = KEY_LINE_IDS[index]
+		var shown: bool = _tutorial_shown() if id == &"TutorialButton" else revealed(id)
+		if not shown or KeyBindings.label(KEY_LINE_ACTIONS[index]).is_empty():
+			continue
+		var words: String = I18n.t(KEY_LINE_TEMPLATES[index])
+		text = words if text.is_empty() else I18n.t_noted("%s · %s (key hint list)") % [text, words]
+	return text
+
+
+## KEY LINE: the line gives way before anything else in the rail: it is shown
+## only while the info block fits above it (the status keeps its lines and
+## nothing scrolls). Runs with every fit of the status lines. The height it
+## last took is kept (`_key_line_h`), so it comes back only when it fits.
+func _fit_key_line() -> void:
+	if key_line == null or _info == null or _info_scroll == null or _info_scroll.size.y <= 0.0 or not _key_line_wanted:
+		return
+	var overflow: float = _info.get_combined_minimum_size().y - _info_scroll.size.y
+	if key_line.visible:
+		if key_line.size.y > 0.0 and key_line.size.x >= 60.0:
+			_key_line_h = key_line.size.y + float(SEPARATION)
+		if overflow > 0.5:
+			_key_line_yielded = true
+			key_line.visible = false
+	elif _key_line_yielded and _key_line_h > 0.0 and overflow + _key_line_h <= 0.0:
+		_key_line_yielded = false
+		key_line.visible = true
+
+
+## KEY LINE: writes the line again (after a reveal, a binding, the language
+## or key hints coming or going) and shows it only while key hints show.
+func _refresh_key_line() -> void:
+	if key_line == null:
+		return
+	var text: String = key_line_text()
+	# Upright and in the compact layout (960x540) the rail has no room for it.
+	_key_line_wanted = Keycap.hints_shown() and not text.is_empty() and not _portrait and not _compact
+	_key_line_yielded = _key_line_yielded and _key_line_wanted
+	key_line.visible = _key_line_wanted and not _key_line_yielded
+	if text.is_empty():
+		key_line.clear()
+		key_line.accessibility_name = ""
+		return
+	Keycap.fill_rich_text(key_line, text, KEY_LINE_PX)
 
 
 ## REVEAL: whether the control with node name `id` is shown by the last
@@ -1220,6 +1309,7 @@ func apply_theme() -> void:
 	wave_indicator.apply_theme()
 	pulse_timer.apply_theme()
 	rewind_control.apply_theme()
+	_refresh_key_line()
 	# The tight boxes hold the old colours; _apply_compact() makes them again.
 	_buttons_tight = false
 	_size_zone_rows()
@@ -1265,6 +1355,8 @@ func _build() -> void:
 	_info = info
 	_info_scroll = scroll
 	scroll.resized.connect(_fit_status_lines)
+	# The info block grows (a longer status, a wave list) without the scroll moving.
+	info.minimum_size_changed.connect(_queue_fit_key_line)
 
 	_level_label = Label.new()
 	_level_label.text = I18n.t("Level")
@@ -1446,6 +1538,13 @@ func _build() -> void:
 		if not HudIcons.is_icon_only(button):
 			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button_row.add_child(button)
+
+	key_line = Keycap.make_rich_label(KEY_LINE_PX)
+	key_line.name = "KeyLine"
+	# Words follow the language (Hebrew mirrors them), like the rail.
+	key_line.layout_direction = Control.LAYOUT_DIRECTION_APPLICATION_LOCALE
+	key_line.visible = false
+	column.add_child(key_line)
 
 
 ## The portrait form (PORTRAIT in the header): the same nodes as the rail,
@@ -2730,6 +2829,7 @@ func set_tutorial_available(available: bool) -> void:
 		return
 	_tutorial_available = available
 	tutorial_button.visible = _tutorial_shown()
+	_refresh_key_line()
 	if _panel != null and size.x > 0.0:
 		_layout_panel()
 
@@ -2817,6 +2917,7 @@ func _apply_compact(compact: bool, force: bool = false) -> void:
 	else:
 		_status_label.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 		_status_label.custom_minimum_size = Vector2(0.0, ceilf(line * 2.0 + 2.0))
+	_refresh_key_line()
 	_fit_status_lines()
 
 
@@ -2859,11 +2960,25 @@ func _status_text_lines(text: String, width: float) -> int:
 ## Compact: the status line may take a second line when its text needs one
 ## and the info block still fits without scrolling; otherwise one line, cut
 ## with "...". Normal layout: no limit.
+func _queue_fit_key_line() -> void:
+	if _fit_queued:
+		return
+	_fit_queued = true
+	_fit_key_line_deferred.call_deferred()
+
+
+func _fit_key_line_deferred() -> void:
+	_fit_queued = false
+	if not _portrait:
+		_fit_key_line()
+
+
 func _fit_status_lines() -> void:
 	if _status_label == null:
 		return
 	if _portrait:
 		return  # _layout_portrait() sets the lines
+	_queue_fit_key_line()
 	if not _compact:
 		_status_label.max_lines_visible = -1
 		return

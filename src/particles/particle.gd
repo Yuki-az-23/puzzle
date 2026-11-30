@@ -528,11 +528,21 @@ func bead_radii() -> Vector2:
 	return Vector2(body, steady)
 
 
+## The small state letter under the digit (reduced motion, where the state's
+## movement is not shown): "" for Drifting, which is the plain state and has
+## no tag, the state's letter for Excited, Refined and Fragmented. The
+## wireframe and the debug commands keep GameTypes.state_abbreviation().
+func sub_label_text() -> String:
+	if not static_labels or state == GameTypes.ParticleState.DRIFTING:
+		return ""
+	return GameTypes.state_abbreviation(state)
+
+
 func _draw() -> void:
 	var radii: Vector2 = bead_radii()
 	var body: float = radii.x
 	var steady: float = radii.y
-	var sub_label: String = GameTypes.state_abbreviation(state) if static_labels else ""
+	var sub_label: String = sub_label_text()
 	# The look values: size and place in both drawings, never in the wireframe.
 	var center: Vector2 = Vector2.ZERO
 	if not wireframe:
