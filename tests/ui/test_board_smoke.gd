@@ -1284,9 +1284,9 @@ func _test_keyboard_input() -> void:
 	if not session.is_finished:
 		_navigations.clear()
 		if int(board.call("get_armed_operator")) >= 0:
-			# The one stocked type is armed again for the new wave (simpler start).
-			_key(KEY_ESCAPE)
-			_check(board.call("get_armed_operator") == -1 and _navigations_to(&"level_select") == 0, "Escape first disarms the type armed again for wave 2")
+			# The one stocked type is armed again for the new wave (simpler start):
+			# silently, so Escape leaves in one press, as before.
+			_check(board.call("get_armed_operator") >= 0, "the one stocked type is armed again for wave 2")
 		_key(KEY_ESCAPE)
 		_check(_navigations_to(&"level_select") == 1, "Escape with nothing armed goes back to the level select")
 	await _frames(2)
@@ -4193,8 +4193,41 @@ func _test_guided_start() -> void:
 	_settings.set("reduced_motion", true)
 	_check(board.call("guide_glow_mode") == LookLevel.GUIDE_STEADY, "reduced motion: the glow is steady")
 	_settings.set("reduced_motion", false)
+	# One Escape on the silently armed level leaves, as before the simpler start.
+	_check(board.call("restart_level"), "level 1: restart_level() for Escape")
+	await _frames(2)
+	_check(int(board.call("get_armed_operator")) >= 0 and not board.call("handle_back"),
+		"level 1: Escape on the silent arming is not taken by the board (one press leaves)")
+	# Placing on a cell other than the guide cell also puts the glow out.
+	var guide_now: Vector2i = board.call("guide_cell")
+	var other: Vector2i = NO_CELL
+	var grid_size: Vector2i = _session_of(board).grid.size
+	for y: int in grid_size.y:
+		for x: int in grid_size.x:
+			var c: Vector2i = Vector2i(x, y)
+			if other == NO_CELL and c != guide_now and _session_of(board).can_place(GameTypes.OpType.ADDER, c):
+				other = c
+	_check(other != NO_CELL and guide_now != NO_CELL, "level 1: another cell can take the Kin")
+	_check(board.call("place_operator_at", other) and board.call("guide_cell") == NO_CELL,
+		"level 1: placing on another cell puts the glow out too")
 	_check_no_errors("in the guided start")
 	await _free_board(board)
+	# A rewind to wave 1 does not light the glow again (wave 1's operators return).
+	_levels.set("rewind_stamina", RewindStamina.new())
+	for n: int in range(1, 6):
+		board = _make_board({"level_number": n})
+		await _frames(3)
+		if int(_session_of(board).turns_total) < 2:
+			await _free_board(board)
+			continue
+		_check(board.call("guide_cell") != NO_CELL, "level %d: guided, the glow shows" % n)
+		_check(board.call("play_solution_step") and board.call("start_pulse"), "level %d: pulsed wave 1" % n)
+		board.call("skip_replay")
+		_check(board.call("rewind", true), "level %d: rewound to wave 1" % n)
+		await _frames(2)
+		_check(board.call("guide_cell") == NO_CELL, "level %d: no glow after a rewind to wave 1" % n)
+		await _free_board(board)
+		break
 	# Without the guide no glow, and the cursor keeps its old place.
 	GameBoardScript.guide_override = 0
 	board = _make_board({"level_number": 1})
@@ -4806,6 +4839,7 @@ func _test_inside_main() -> void:
 		_check(not board.call("is_dialog_open") and main.get("current_screen") == board, "Escape closes the intro, the board stays")
 	var op_type: int = _stocked_type(session)
 	if op_type >= 0:
+		_unarm(board)
 		_arm(board, op_type)
 		_key(KEY_ESCAPE)
 		_check(board.call("get_armed_operator") == -1 and main.get("current_screen") == board, "Escape disarms, the board stays")
@@ -4830,10 +4864,6 @@ func _test_inside_main() -> void:
 	_check(board != null, "a new board for a second game")
 	if board != null:
 		board.call("close_dialog")
-		if int(board.call("get_armed_operator")) >= 0:
-			# The one stocked type starts armed (simpler start): Escape disarms it first.
-			_key(KEY_ESCAPE)
-			_check(board.call("get_armed_operator") == -1 and main.get("current_screen") == board, "Escape first disarms the type armed at the start")
 		_key(KEY_ESCAPE)
 		await _frames(3)
 		_check(main.get("current_screen_id") == &"level_select", "Escape with nothing to cancel goes to the level select")

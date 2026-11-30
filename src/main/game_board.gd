@@ -149,7 +149,8 @@ extends Control
 ##     while some of it is left, as the tray would (get_armed_operator()),
 ##     with no announcement, no status line of its own, no ActionLog event
 ##     and no hint counted; the status line says what the plan status says
-##     anyway. Escape then disarms it first, as for any armed type.
+##     anyway. Escape does not count it (_armed_silent): one press leaves, as before;
+##     a type the player armed is disarmed first.
 ##   - Facing: every load and restart (_stop_everything(), load_level())
 ##     places facing right again.
 ##   - The glow: on a guided level (LevelData.guide; tests may force it with
@@ -158,8 +159,8 @@ extends Control
 ##     while wave 1 is planned on an empty board (guide_cell()). The first
 ##     placement of a try puts it out for good (_on_operators_changed(); a
 ##     removal does not light it again, "guide_spent" in the resume state
-##     keeps that over a flip or Settings); a restart or a rewind to wave 1
-##     lights it again. It is a GuideGlow halo that rises over
+##     keeps that over a flip or Settings; a rewind does not light it
+##     again either); a restart lights it again. It is a GuideGlow halo that rises over
 ##     StageLight.RISE_SECONDS and falls over FALL_SECONDS, as
 ##     LookLevel.guide_glow() says: a breath at Full and Light, steady under
 ##     reduced motion, a focus.ring edge round the cell's glass in high
@@ -696,6 +697,9 @@ var _origin: Vector2 = Vector2.ZERO
 
 # Plan-phase interaction.
 var _armed: int = -1
+## GUIDE: _armed came from _arm_silently(), not from the player: Escape
+## leaves instead of disarming it.
+var _armed_silent: bool = false
 var _place_dir: Vector2i = GameTypes.DIR_RIGHT
 var _selected: Vector2i = NO_CELL
 ## Whether the Overlay's last draw showed the hold ring (_draw_hold_ring), so
@@ -956,7 +960,7 @@ func handle_back() -> bool:
 	if _dragging or _pointer_down:
 		_cancel_pointer()
 		return true
-	if _armed >= 0 or _selected != NO_CELL:
+	if (_armed >= 0 and not _armed_silent) or _selected != NO_CELL:
 		_armed = -1
 		_selected = NO_CELL
 		_refresh_selection()
@@ -1030,6 +1034,8 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 	# try had already placed.
 	_place_dir = GameTypes.DIR_RIGHT
 	_guide_target = _find_guide_target()
+	_guide_level = 0.0
+	_guide_glow_cell = NO_CELL
 	_guide_spent = resumed and bool(resume.get("guide_spent", false))
 	_cursor = _default_cursor()
 
@@ -1530,6 +1536,7 @@ func arm_operator(op_type: int) -> void:
 		_log_refuse("select", &"unavailable" if session.grid.stock_total(op_type) <= 0 else &"no_stock")
 		return
 	_armed = op_type
+	_armed_silent = false
 	_selected = NO_CELL
 	_refresh_selection()
 	_set_plan_status()
@@ -1582,8 +1589,10 @@ func _arm_silently() -> void:
 			only = op_type
 	if only < 0 or session.stock_remaining(only) <= 0:
 		return
+	if _armed != only:
+		_selected = NO_CELL
 	_armed = only
-	_selected = NO_CELL
+	_armed_silent = true
 	_refresh_selection()
 
 
@@ -1944,9 +1953,7 @@ func rewind(to_first: bool = false) -> bool:
 	_refresh_hud()
 	_pacer.rewound(session)
 	_log_rewound(target)
-	# GUIDE: back on wave 1 the glow may light again (on an empty board).
-	if target == 0:
-		_guide_spent = false
+	# GUIDE: the glow does not come back (wave 1's operators return too).
 	_arm_silently()
 	_refresh_selection()
 	_mark_preview_dirty()
@@ -4572,8 +4579,10 @@ func guide_glow_mode() -> StringName:
 func _step_guide_glow(delta: float) -> void:
 	if _guide_glow == null:
 		return
-	var step: float = maxf(delta, 0.0)
 	var cell: Vector2i = guide_cell()
+	if cell == NO_CELL and _guide_level <= 0.0:
+		return
+	var step: float = maxf(delta, 0.0)
 	if cell != NO_CELL:
 		_guide_glow_cell = cell
 	var before: float = _guide_level
