@@ -1061,6 +1061,13 @@ func _test_key_hints() -> void:
 			await _frames(4)
 			var kl: Control = hud_five.get("key_line") as Control if hud_five != null else null
 			_check(kl != null and kl.is_visible_in_tree(), "the key line is visible on a landscape keyboard board")
+			# The deviation is pinned: no key line upright or compact (see the
+			# KEY LINE note in hud.gd).
+			root.size = Vector2i(390, 664)
+			await _frames(8)
+			var hud_up: Control = _find("HUD") as Control
+			var kl_up: Control = hud_up.get("key_line") as Control if hud_up != null else null
+			_check(kl_up != null and not kl_up.is_visible_in_tree(), "no key line upright (390x664)")
 			root.size = old_size
 			await _frames(2)
 	else:
