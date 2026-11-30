@@ -238,7 +238,11 @@ extends Control
 ##   the panel shorter, TrayLine counted (_portrait_rest()). The board's cell may grow past 104 px with
 ##   the width and keeps room for its edge marks (GameBoard.board_cell_for(),
 ##   max_cell_for()). A phone (600 points or narrower) is laid out exactly
-##   as before: no TrayLine, the same rows.
+##   as before: no TrayLine, the same rows, except that Pulse is one row
+##   (PULSE ROW, _phone_width(): SIZE_SHRINK_CENTER at its own minimum height,
+##   not the row's, which was up to 272 px at font 2.0) and capped at
+##   TABLET_PULSE_MAX wide like a tablet's. STRIP_FALLBACKS measured again
+##   after it: unchanged (32 cases).
 ##   The landscape rail and its rules below are untouched in this form.
 ##
 ## TALL RAIL (spec 15.16 amendment 2026-11-22): on a sideways screen taller
@@ -1683,7 +1687,9 @@ func _build_portrait() -> void:
 	_pulse_line.layout_direction = Control.LAYOUT_DIRECTION_APPLICATION_LOCALE
 	_button_row.size_flags_horizontal = Control.SIZE_FILL
 	_button_row.layout_direction = Control.LAYOUT_DIRECTION_APPLICATION_LOCALE
-	pulse_button.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	# PULSE ROW: on a phone Pulse is one row tall (at least its primary
+	# height), centred in the last row; the room above it goes to the board.
+	pulse_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER if _phone_width() else Control.SIZE_EXPAND_FILL
 	# Room the panel keeps for the tallest Pulse label goes to the last row,
 	# so Pulse stays at the bottom edge in every mode.
 	_pulse_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -2393,7 +2399,7 @@ func _layout_portrait(notify: bool = true) -> void:
 	# TABLET PANEL: Pulse at most TABLET_PULSE_MAX wide (its label's width
 	# when wider); the last row's buttons keep the room left, at its start.
 	var pulse_cap: float = ceilf(maxf(pulse_w, TABLET_PULSE_MAX))
-	var capped: bool = wide and inner - buttons_w - gap > pulse_cap + 0.5
+	var capped: bool = inner - buttons_w - gap > pulse_cap + 0.5
 	_pulse_line.size_flags_horizontal = Control.SIZE_FILL if capped else Control.SIZE_EXPAND_FILL
 	_pulse_line.custom_minimum_size.x = pulse_cap if capped else 0.0
 	_button_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL if capped else Control.SIZE_FILL
@@ -2926,6 +2932,11 @@ func set_tutorial_available(available: bool) -> void:
 ## play triangle with "Pulse", the skip sign with "Skip", and each icon
 ## alone), so the Pulse row does not change shape between planning and
 ## replay. Notes each form's width; the face shown is put back.
+## True upright at the width of a phone (600 points or narrower).
+func _phone_width() -> bool:
+	return UiStyle.portrait_form() and size.x <= UiStyle.PORTRAIT_MAX_WIDTH + 0.5
+
+
 func _pulse_button_widest() -> float:
 	var forms: Array[Array] = [
 		[&"play", I18n.t("Pulse")],

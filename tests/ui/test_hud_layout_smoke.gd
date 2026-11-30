@@ -158,6 +158,7 @@ const SCRATCH_SETTINGS: String = "user://test_hud_layout_settings.cfg"
 const REPLAY_LANGUAGES: Array[StringName] = [&"en", &"ru", &"uk", &"nl", &"pl", &"rm", &"he"]
 ## Portrait frames (spec 15.25): an iPhone's page area in Safari and the floor.
 const PORTRAIT_FRAMES: Array[Vector2] = [Vector2(390.0, 664.0), Vector2(360.0, 560.0)]
+const PULSE_ROW_FRAMES: Array[Vector2] = [Vector2(390.0, 664.0), Vector2(360.0, 560.0), Vector2(402.0, 679.0), Vector2(384.0, 682.0)]
 ## The info strip pass (spec 15.25, amendment 2026-11-21): phone frames,
 ## levels and languages (the longest words: Romansh and Russian; Hebrew right
 ## to left).
@@ -375,6 +376,12 @@ func _run() -> void:
 		for n: int in range(1, count + 1):
 			await _test_portrait_level(n, frame)
 	await _test_portrait_level(10, PORTRAIT_FRAMES[0], &"he")
+	for scale: float in [1.0, 2.0]:
+		_settings.call("set_font_scale", scale)
+		for frame: Vector2 in PULSE_ROW_FRAMES:
+			for n: int in [1, 21]:
+				await _test_pulse_one_row(n, frame)
+	_settings.call("set_font_scale", 1.0)
 	# The mistakes toggle shown ("Retry and show my mistakes"): the widest
 	# boards and a small one at both sizes.
 	for frame: Vector2 in PORTRAIT_FRAMES:
@@ -1355,6 +1362,28 @@ func _check_portrait(board: Control, label: String, n: int, frame: Vector2, rtl:
 	var picker: Control = hud.get("language_picker") as Control
 	_check(picker != null and strip.is_ancestor_of(picker), "%s: the language button is in the strip" % label)
 	_check_tutorial_pill(board, label)
+
+
+## Pulse is one row on a phone (spec 15.25 amendment, Task 11): at font scale
+## 1.0 and 2.0 it is at most px(SIZE_BUTTON_PRIMARY) tall and at most TABLET_PULSE_MAX
+## wide. The L1 cell at 384x682 is printed (the spec estimates 52 px).
+func _test_pulse_one_row(n: int, frame: Vector2) -> void:
+	var at: String = "%dx%d x%.1f" % [roundi(frame.x), roundi(frame.y), float(_settings.get("font_scale"))]
+	_section("level %d pulse one row %s" % [n, at])
+	var board: Control = await _make_portrait_board(n, frame)
+	var hud: Control = _any_hud(board)
+	if hud == null:
+		_check(false, "level %d %s: the HUD exists" % [n, at])
+		await _free_portrait_board(board)
+		return
+	var pulse: Control = hud.get("pulse_button") as Control
+	_check(pulse.size.y <= UiStyle.px(UiStyle.SIZE_BUTTON_PRIMARY) + 1.0,
+		"level %d %s: Pulse is one row tall (%.0f of %.0f px)" % [n, at, pulse.size.y, UiStyle.px(UiStyle.SIZE_BUTTON_PRIMARY)])
+	_check(pulse.size.x <= float(hud.get("TABLET_PULSE_MAX")) + 1.0,
+		"level %d %s: Pulse is at most TABLET_PULSE_MAX wide (%.0f px)" % [n, at, pulse.size.x])
+	if n == 1 and frame.x == 384.0 and is_equal_approx(float(_settings.get("font_scale")), 1.0):
+		print("  L1 cell at %s: %.0f px" % [at, (board.call("get_cell_rect", Vector2i.ZERO) as Rect2).size.x])
+	await _free_portrait_board(board)
 
 
 func _test_portrait_level(n: int, frame: Vector2, language: StringName = &"en", mistakes: bool = false) -> void:
