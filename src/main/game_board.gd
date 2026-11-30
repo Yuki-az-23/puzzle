@@ -3377,6 +3377,12 @@ func _refresh_turn_info() -> void:
 			cell.set_next_count(-1 if session.is_finished else source.count_for_turn(wave_turn))
 
 
+## The player's "Show all controls" setting (false without SettingsManager).
+func _show_all_controls() -> bool:
+	var node: Node = ThemePalette.settings()
+	return node != null and bool(node.get("show_all_controls"))
+
+
 ## Everything in the HUD from the session's current state.
 func _refresh_hud() -> void:
 	var world_name: String = ""
@@ -3396,10 +3402,10 @@ func _refresh_hud() -> void:
 	_refresh_turn_info()
 	_refresh_zones(_delivered_now())
 	_refresh_stock()
-	# The controls this level introduces (HudReveal; "Show all controls"
-	# comes with its setting). After the stock, which hides the tiles the
+	# The controls this level introduces (HudReveal; every one with the
+	# "Show all controls" setting). After the stock, which hides the tiles the
 	# level does not offer, so the HUD lays out once with both.
-	_hud.apply_reveal(HudReveal.shown_controls(level, false))
+	_hud.apply_reveal(HudReveal.shown_controls(level, _show_all_controls()))
 	if session.is_finished:
 		_hud.set_mode(Hud.MODE_LOCKED)
 	else:
@@ -5537,8 +5543,13 @@ func _process(delta: float) -> void:
 # Settings
 # ----------------------------------------------------------------------------
 
-func _on_setting_changed(_key: StringName, _value: Variant) -> void:
+func _on_setting_changed(key: StringName, _value: Variant) -> void:
 	if not _built:
+		return
+	if key == &"show_all_controls":
+		# The HUD's controls only: no reload, so the wave and the placed
+		# operators stay as they are.
+		_refresh_hud()
 		return
 	theme = UiStyle.theme()
 	_hud.apply_theme()

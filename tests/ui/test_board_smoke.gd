@@ -395,6 +395,7 @@ func _run() -> void:
 	await _test_cap_loss_is_shown()
 	await _test_start_policy()
 	await _test_guided_start()
+	await _test_show_all_controls()
 	await _test_tutorial_pill()
 	await _test_tutorials()
 	if _detail > 0:
@@ -2614,6 +2615,35 @@ func _test_restart_stops_the_wave() -> void:
 	_check(lit_after <= StageLight.FALL_SECONDS + 3.0 * LIGHT_DT, "level 10 restart: no front shows after the fade (last %.2f s)" % lit_after)
 	_check(bool(waves.call("is_idle")), "level 10 restart: the wave layer is idle after its fade")
 	_check_no_errors("level 10: restart mid-replay")
+	await _free_framed_board(board)
+
+
+## "Show all controls" (simpler start, Task 8) on level 1 in its second wave:
+## turning it on shows Remove on the next frame (no reload), and the wave
+## and the placed operators stay as they were; turning it off hides it again.
+func _test_show_all_controls() -> void:
+	print("")
+	print("--- Show all controls on level 1, mid-wave 2 ---")
+	_settings.call("set_show_all_controls", false)
+	var board: Control = await _driven_board(1, 1, Vector2(1280.0, 720.0), false)
+	var session: GameSession = _session_of(board)
+	var remove: Control = board.find_child("RemoveButton", true, false) as Control
+	_check(remove != null, "level 1: the HUD has a Remove button")
+	_check(session.turn_index == 1, "level 1: the second wave is planned (turn %d)" % session.turn_index)
+	var placed: int = session.operators_placed().size()
+	_check(placed > 0, "level 1: operators of wave 1 are on the board (%d)" % placed)
+	_check(remove != null and not remove.is_visible_in_tree(), "level 1: Remove is hidden by default")
+	var level: LevelData = board.get("level")
+	_settings.call("set_show_all_controls", true)
+	await _frames(1)
+	_check(remove != null and remove.is_visible_in_tree(), "level 1: Remove shows on the next frame once the setting is on")
+	_check(board.get("level") == level and _session_of(board) == session, "level 1: no reload (same level and session)")
+	_check(session.turn_index == 1 and session.operators_placed().size() == placed,
+		"level 1: the wave and the placed operators are unchanged (turn %d, %d operators)" % [session.turn_index, session.operators_placed().size()])
+	_settings.call("set_show_all_controls", false)
+	await _frames(1)
+	_check(remove != null and not remove.is_visible_in_tree(), "level 1: Remove is hidden again with the setting off")
+	_check_no_errors("level 1: Show all controls")
 	await _free_framed_board(board)
 
 

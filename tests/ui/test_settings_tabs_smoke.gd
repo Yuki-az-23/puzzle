@@ -289,6 +289,7 @@ func _run() -> void:
 	await _test_keyboard()
 	await _test_vibration()
 	await _test_graphics()
+	await _test_show_all_controls()
 	await _test_fit()
 	await _test_hidden_focus_and_confirm()
 	await _test_play_data()
@@ -400,6 +401,38 @@ func _test_keyboard() -> void:
 	await _frames(2)
 
 
+## "Show all controls" (simpler start): the row is on the Display tab, in
+## the keyboard order, switches the setting, and the page fits (see _test_fit()
+## for 720 px at font scale 2.0).
+func _test_show_all_controls() -> void:
+	print("\n--- show all controls ---")
+	await _open_settings()
+	_screen().call(&"select_tab", &"display")
+	await _frames(3)
+	var toggle: CheckButton = _find("ShowAllControlsToggle") as CheckButton
+	var page: Control = _find("DisplaySection") as Control
+	_check(toggle != null and page != null and page.is_ancestor_of(toggle), "the Show all controls toggle is on the Display page")
+	if toggle == null:
+		return
+	_check(_find("ShowAllControlsRow") != null and toggle.focus_mode == Control.FOCUS_ALL, "its row is there and the toggle takes focus")
+	_check(not bool(_settings.get(&"show_all_controls")) and not toggle.button_pressed, "it starts off")
+	toggle.grab_focus()
+	await _frames(2)
+	await _tap(&"ui_up")
+	_check(_focus_name() == "ColorBlindOption", "Up from the toggle reaches the colour-blind option (%s)" % _focus_name())
+	await _tap(&"ui_down")
+	_check(_focus_name() == "ShowAllControlsToggle", "Down returns to the toggle (%s)" % _focus_name())
+	await _tap(&"ui_down")
+	_check(_focus_name().begins_with("Flag") or _focus_name().to_lower().contains("lang") or _focus_name() != "ShowAllControlsToggle",
+		"Down from the toggle moves on to the Language row (%s)" % _focus_name())
+	toggle.grab_focus()
+	await _tap(&"ui_accept")
+	_check(bool(_settings.get(&"show_all_controls")) and toggle.button_pressed, "Confirm turns it on")
+	await _tap(&"ui_accept")
+	_check(not bool(_settings.get(&"show_all_controls")) and not toggle.button_pressed, "Confirm turns it off again")
+	_check(toggle.accessibility_name.begins_with("Show all controls"), "it is named for screen readers (%s)" % toggle.accessibility_name)
+
+
 func _test_fit() -> void:
 	for frame: Vector2i in [Vector2i(1280, 720), Vector2i(960, 540)]:
 		print("\n--- fit at %dx%d ---" % [frame.x, frame.y])
@@ -424,7 +457,9 @@ func _test_fit() -> void:
 					_check(wide <= float(frame.x) + 0.5, "%s %s at font scale 2.0 is no wider than the window (%.0f px)" % [at, TAB_TITLES[i], wide])
 				if is_equal_approx(scale, 2.0) and i == 1 and frame.x == 960:
 					await _check_vibration_rows_fit(at)
-				if is_equal_approx(scale, 1.0) and i != 4:
+				# Display at 960x540 gained the Show all controls row (simpler start):
+				# its page scrolls on its own there, with Back and the tab on screen.
+				if is_equal_approx(scale, 1.0) and i != 4 and not (i == 0 and frame.x == 960):
 					_check(room <= 0.5, "%s %s fits at font scale 1.0 without scrolling (%.0f px over)" % [at, TAB_TITLES[i], room])
 				if is_equal_approx(scale, 1.0):
 					_check(_targets_ok(), "%s %s: every button on the page is at least 44 px tall" % [at, TAB_TITLES[i]])

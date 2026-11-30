@@ -28,6 +28,8 @@ extends Control
 ##                  the active flag is the row's stop. Choosing a flag sets
 ##                  SettingsManager.language; Main reopens this screen in the
 ##                  new language and calls focus_language_picker().
+##   display        also "ShowAllControlsToggle" (SettingsManager.show_all_controls,
+##                  simpler start): every HUD button from level 1.
 ##   motion         Reduced motion; Graphics (look port design section 5):
 ##                  "GraphicsOption" chooses Full (the default) or Light
 ##                  (SettingsManager.graphics, LookLevel.GRAPHICS_LEVELS);
@@ -372,6 +374,8 @@ var _high_contrast: CheckButton = null
 var _font_slider: HSlider = null
 var _font_value: Label = null
 var _reduced_motion: CheckButton = null
+## "Show all controls" toggle (Display tab; simpler start).
+var _show_all: CheckButton = null
 var _color_blind: OptionButton = null
 ## Auto-pulse timer choice, in WaveClock.TIMER_MODES order.
 var _auto_pulse_timer: OptionButton = null
@@ -1101,6 +1105,11 @@ func _build_display(page: VBoxContainer) -> void:
 	_add_row(page, "ColorBlindRow", I18n.t("Colour-blind mode"),
 		I18n.t("Changes the particle colours. Particles also always differ by shape."), option_box, _color_blind)
 
+	_show_all = _make_toggle("ShowAllControlsToggle", I18n.t("Show all controls"))
+	_show_all.toggled.connect(_on_show_all_toggled)
+	_add_row(page, "ShowAllControlsRow", I18n.t("Show all controls"),
+		I18n.t("Show every button from the first level."), _show_all, _show_all)
+
 	_build_language_row(page)
 
 
@@ -1685,6 +1694,7 @@ func _sync() -> void:
 		_high_contrast.set_pressed_no_signal(settings_node.high_contrast_mode)
 		_font_slider.set_value_no_signal(settings_node.font_scale)
 		_reduced_motion.set_pressed_no_signal(settings_node.reduced_motion)
+		_show_all.set_pressed_no_signal(settings_node.show_all_controls)
 		var index: int = Shell.SettingsScript.COLOR_BLIND_MODES.find(settings_node.color_blind_mode)
 		_color_blind.select(maxi(index, 0))
 		_auto_pulse_timer.select(maxi(WaveClock.TIMER_MODES.find(settings_node.auto_pulse_timer), 0))
@@ -1710,7 +1720,7 @@ func _sync() -> void:
 
 
 func _update_texts() -> void:
-	for toggle: CheckButton in [_high_contrast, _reduced_motion, _sr_toggle, _toast_toggle, _mute_toggle]:
+	for toggle: CheckButton in [_high_contrast, _reduced_motion, _show_all, _sr_toggle, _toast_toggle, _mute_toggle]:
 		toggle.text = I18n.t("On") if toggle.button_pressed else I18n.t("Off")
 		toggle.queue_redraw()
 	_font_value.text = _percent(_font_slider.value * 100.0)
@@ -2643,6 +2653,13 @@ func _on_reduced_motion_toggled(on: bool) -> void:
 		settings_node.set_reduced_motion(on)
 	_sync()
 	_report(I18n.t("Reduced motion on.") if on else I18n.t("Reduced motion off."))
+
+
+func _on_show_all_toggled(on: bool) -> void:
+	var settings_node: Shell.SettingsScript = Shell.settings()
+	if settings_node != null:
+		settings_node.set_show_all_controls(on)
+	_sync()
 
 
 func _on_color_blind_selected(index: int) -> void:

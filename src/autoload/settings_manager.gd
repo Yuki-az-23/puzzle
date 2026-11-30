@@ -21,6 +21,10 @@ extends Node
 ## At startup a file made under the game's working name is copied in first,
 ## once (src/systems/legacy_user_data.gd, spec 15.20).
 ##
+## show_all_controls (simpler start): the HUD shows every button from level 1
+## instead of the ones the level introduces (HudReveal). Off by default;
+## stored in section "display"; a non-bool in the file reads as off.
+##
 ## auto_pulse_timer (spec 15.14, WCAG 2.2.1): how long the countdown of an
 ## auto-pulse level runs, one of WaveClock.TIMER_MODES: &"standard" (the
 ## level's time, the default), &"long" (x2), &"very_long" (x4) or &"off" (no
@@ -113,6 +117,7 @@ const WebValue := preload("res://src/systems/web_value.gd")
 const SETTINGS_PATH: String = "user://settings.cfg"
 const SECTION: String = "accessibility"
 const SECTION_CONTROLS: String = "controls"
+const SECTION_DISPLAY: String = "display"
 const SECTION_PLAY_DATA: String = "play_data"
 const SAVE_DEBOUNCE_SEC: float = 0.5
 const FONT_SCALE_MIN: float = 0.8
@@ -129,6 +134,7 @@ const SETTING_SR_ANNOUNCEMENTS: StringName = &"sr_announcements"
 const SETTING_AUTO_PULSE_TIMER: StringName = &"auto_pulse_timer"
 const SETTING_HAPTICS: StringName = &"haptics"
 const SETTING_GRAPHICS: StringName = &"graphics"
+const SETTING_SHOW_ALL_CONTROLS: StringName = &"show_all_controls"
 const SETTING_LANGUAGE: StringName = &"language"
 const SETTING_SHARE_PLAY_DATA: StringName = &"share_play_data"
 const SETTING_PLAY_DATA_ASKED: StringName = &"play_data_asked"
@@ -159,6 +165,8 @@ var haptics: StringName = HapticsPlan.LEVEL_DEFAULT
 var graphics: StringName = LookLevel.GRAPHICS_DEFAULT
 ## The player picked Full in this launch (see the header). Never saved.
 var graphics_chosen_full_this_launch: bool = false
+## "Show all controls" (see the header): every HUD button from level 1.
+var show_all_controls: bool = false
 ## The game's language (see the header); an I18n.LANGUAGES value.
 var language: StringName = I18n.ENGLISH
 
@@ -286,6 +294,14 @@ func set_graphics(level: StringName, by_player: bool = true) -> void:
 	_commit(SETTING_GRAPHICS, level, changed)
 
 
+## "Show all controls" (simpler start): the HUD shows every button from the
+## first level (HudReveal.shown_controls). Stored in section "display".
+func set_show_all_controls(on: bool) -> void:
+	var changed: bool = show_all_controls != on
+	show_all_controls = on
+	_commit(SETTING_SHOW_ALL_CONTROLS, on, changed)
+
+
 ## One of I18n.LANGUAGES; anything else is refused with a warning. Applies
 ## the language (I18n.apply()) before listeners hear of it.
 func set_language(code: StringName) -> void:
@@ -396,6 +412,7 @@ func load_from_disk() -> void:
 	auto_pulse_timer = WaveClock.TIMER_STANDARD
 	haptics = HapticsPlan.LEVEL_DEFAULT
 	graphics = LookLevel.GRAPHICS_DEFAULT
+	show_all_controls = false
 	language = I18n.ENGLISH
 	share_play_data = PlayReport.DETAIL_OFF
 	play_data_asked = false
@@ -465,10 +482,12 @@ func _save_settings() -> void:
 		SETTING_HAPTICS: String(haptics),
 		SETTING_GRAPHICS: String(graphics),
 		SETTING_LANGUAGE: String(language),
+		SETTING_SHOW_ALL_CONTROLS: show_all_controls,
 	}
 	var config := ConfigFile.new()
 	for key: StringName in _overrides:
-		config.set_value(SECTION, String(key), values[key])
+		var section: String = SECTION_DISPLAY if key == SETTING_SHOW_ALL_CONTROLS else SECTION
+		config.set_value(section, String(key), values[key])
 	var bindings: Dictionary = key_bindings.to_data()
 	for action: String in bindings:
 		config.set_value(SECTION_CONTROLS, action, bindings[action])
@@ -557,6 +576,14 @@ func _load_settings() -> void:
 			_overrides[SETTING_GRAPHICS] = true
 		else:
 			push_warning("SettingsManager: ignoring unknown graphics level '%s'" % look)
+
+	if config.has_section_key(SECTION_DISPLAY, String(SETTING_SHOW_ALL_CONTROLS)):
+		value = config.get_value(SECTION_DISPLAY, String(SETTING_SHOW_ALL_CONTROLS))
+		if value is bool:
+			show_all_controls = value
+			_overrides[SETTING_SHOW_ALL_CONTROLS] = true
+		else:
+			push_warning("SettingsManager: ignoring 'show_all_controls' with unexpected type")
 
 	value = _read(config, SETTING_LANGUAGE, [TYPE_STRING, TYPE_STRING_NAME])
 	if value != null:

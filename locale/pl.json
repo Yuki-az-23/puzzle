@@ -1547,5 +1547,7 @@
 	"Unfed: one more. | Fed: one back.": "Niedokarmiony: jeszcze jedna. | Nakarmiony: jedna wraca.",
 	"[blue:Frequency] Observer unfed: | asks for one more": "[blue:Frequency] Observer niedokarmiony: | prosi o jeszcze jedną",
 	"The last wave | is bigger": "Ostatnia fala | jest większa",
-	"Decay comes last, | from a new side": "Decay przychodzi ostatni, | z nowej strony"
+	"Decay comes last, | from a new side": "Decay przychodzi ostatni, | z nowej strony",
+	"Show all controls": "Pokaż wszystkie przyciski",
+	"Show every button from the first level.": "Pokaż każdy przycisk od pierwszego poziomu."
 }

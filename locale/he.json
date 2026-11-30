@@ -1508,5 +1508,7 @@
 	"Unfed: one more. | Fed: one back.": "בלי הזנה: עוד אחד. | מוזן: אחד חוזר.",
 	"[blue:Frequency] Observer unfed: | asks for one more": "[blue:Frequency] Observer בלי הזנה: | מבקש עוד אחד",
 	"The last wave | is bigger": "הגל האחרון | גדול יותר",
-	"Decay comes last, | from a new side": "Decay מגיע אחרון, | מצד חדש"
+	"Decay comes last, | from a new side": "Decay מגיע אחרון, | מצד חדש",
+	"Show all controls": "הצג את כל הכפתורים",
+	"Show every button from the first level.": "הצג כל כפתור כבר מהשלב הראשון."
 }

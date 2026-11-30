@@ -1553,5 +1553,7 @@
 	"Unfed: one more. | Fed: one back.": "Не накормлен: ещё одна. | Накормлен: одна назад.",
 	"[blue:Frequency] Observer unfed: | asks for one more": "[blue:Frequency] Observer не накормлен: | просит ещё одну",
 	"The last wave | is bigger": "Последняя волна | больше",
-	"Decay comes last, | from a new side": "Decay приходит последним, | с новой стороны"
+	"Decay comes last, | from a new side": "Decay приходит последним, | с новой стороны",
+	"Show all controls": "Показывать все кнопки",
+	"Show every button from the first level.": "Показывать все кнопки с первого уровня."
 }
