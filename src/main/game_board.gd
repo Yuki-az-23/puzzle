@@ -508,6 +508,7 @@ const ActionLog := preload("res://src/systems/action_log.gd")
 const PlayReport := preload("res://src/systems/play_report.gd")
 const SettingsScript := preload("res://src/autoload/settings_manager.gd")
 const TutorialPolicy := preload("res://src/systems/tutorial_policy.gd")
+const HudReveal := preload("res://src/systems/hud_reveal.gd")
 const GRID_CELL_SCENE: PackedScene = preload("res://src/grid/grid_cell.tscn")
 const HUD_SCENE: PackedScene = preload("res://src/ui/hud.tscn")
 
@@ -1049,6 +1050,9 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 	_hud.set_tutorial_available(has_tutorial_content())
 	_refresh_hint_note()
 	_link_tab_order()
+	# The grid's Tab goes to the first shown tray tile, which the stock just
+	# set (the grid was built before it).
+	_link_hint_tab()
 	_mark_preview_dirty()
 	# Before the cell texts, so they say "Press Enter to place" for it.
 	_arm_silently()
@@ -3392,6 +3396,10 @@ func _refresh_hud() -> void:
 	_refresh_turn_info()
 	_refresh_zones(_delivered_now())
 	_refresh_stock()
+	# The controls this level introduces (HudReveal; "Show all controls"
+	# comes with its setting). After the stock, which hides the tiles the
+	# level does not offer, so the HUD lays out once with both.
+	_hud.apply_reveal(HudReveal.shown_controls(level, false))
 	if session.is_finished:
 		_hud.set_mode(Hud.MODE_LOCKED)
 	else:

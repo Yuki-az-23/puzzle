@@ -141,6 +141,7 @@ const KeyHints := preload("res://src/ui/key_hints.gd")
 const Hud := preload("res://src/ui/hud.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const EntropyBackdrop := preload("res://src/ui/entropy_backdrop.gd")
+const HudReveal := preload("res://src/systems/hud_reveal.gd")
 
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
 const SCRATCH_SAVE: String = "user://test_hud_layout_save.cfg"
@@ -197,9 +198,11 @@ const CUE_FRAMES: Dictionary = {
 ## tried_cell under its floor). The line shows the whole cue cut with "..."
 ## (its own words first); its tooltip and accessible name carry it whole.
 ## The pass fails when the list differs.
+## Simpler start (HudReveal): only a level with a wave timer (21 and up)
+## shows one, so levels 7, 19 and 17 now show their short form whole on the
+## full width; level 21 keeps its timer and its cut.
 const CUE_CUT: PackedStringArray = [
-	"390x664 en L7", "390x664 en L19", "390x664 en L21", "360x560 en L17",
-	"390x664 he L7", "390x664 he L19", "390x664 he L21", "360x560 he L17",
+	"390x664 en L21", "390x664 he L21",
 ]
 ## Waiting Observers (spec 15.29): per level with one, the actions that,
 ## applied after wave 1's stored solution, leave its waiting Observer
@@ -209,6 +212,11 @@ const WAITING_UNFED: Dictionary = {
 	19: [{"op": "remove", "pos": [4, 7]}],
 	20: [{"op": "move", "from": [4, 6], "to": [3, 6]}],
 }
+## The reveal pass (HudReveal): the levels and frames it measures.
+const REVEAL_LEVELS: Array[int] = [1, 2, 5, 21]
+const REVEAL_FRAMES: Array[Vector2] = [
+	Vector2(1280.0, 720.0), Vector2(960.0, 540.0), Vector2(390.0, 664.0), Vector2(360.0, 560.0),
+]
 ## Portrait levels measured again with the mistakes toggle shown.
 const PORTRAIT_MISTAKE_LEVELS: Array[int] = [1, 13, 23, 25]
 ## Upright tablets (spec 15.25 amendment 2026-11-22): the layout bases of
@@ -234,6 +242,14 @@ const FIXED: Array[String] = [
 	"OperatorTray", "EditRow", "PulseTimer", "PulseButton", "ButtonRow",
 	"RewindButton", "RewindFirstButton", "TutorialButton",
 ]
+## REVEAL (simpler start, HudReveal): the reveal id that decides whether a
+## name of ESSENTIAL / FIXED is on screen on a level; a name not listed is
+## shown on every level. The edit row is there from level 2 (Rotate).
+const REVEAL_OF: Dictionary = {
+	"ScoreDisplay": &"ScoreDisplay", "WavePreview": &"WavePreview", "PulseTimer": &"PulseTimer",
+	"RewindButton": &"RewindControl", "RewindFirstButton": &"RewindControl",
+	"TutorialButton": &"TutorialButton", "EditRow": &"RotateButton",
+}
 
 
 ## Counts engine errors (not warnings) logged while the test runs.
@@ -380,6 +396,13 @@ func _run() -> void:
 		await _test_tall_to_wide(scale)
 	# The info strip shows all of itself unless the board's cell floor stops it.
 	await _test_portrait_strip()
+	# REVEAL (simpler start): what each level shows, and Tab never lands on
+	# a hidden control.
+	for frame: Vector2 in REVEAL_FRAMES:
+		for n: int in REVEAL_LEVELS:
+			await _test_reveal(n, frame)
+	for frame: Vector2 in [Vector2(1280.0, 720.0), Vector2(390.0, 664.0)]:
+		await _test_focus_walk(1, frame)
 	# The level cue upright shows whole (spec 15.30, amendment 2026-11-25).
 	await _test_portrait_cue()
 	# Waiting Observers (spec 15.29): an unfed wave and a starved one.
@@ -465,6 +488,44 @@ func _part(hud: Control, node_name: String) -> Control:
 	return hud.find_child(node_name, true, false) as Control
 
 
+## REVEAL: the names of `names` that `level` shows (HudReveal.shown_controls()).
+func _shown_names(names: Array[String], level: LevelData) -> Array[String]:
+	var shown: Array[StringName] = HudReveal.shown_controls(level, false)
+	var result: Array[String] = []
+	for node_name: String in names:
+		if not REVEAL_OF.has(node_name) or shown.has(REVEAL_OF[node_name]):
+			result.append(node_name)
+	return result
+
+
+## REVEAL: whether the board's level shows the control with reveal id `id`.
+func _revealed(board: Control, id: StringName) -> bool:
+	return HudReveal.shown_controls(board.get("level") as LevelData, false).has(id)
+
+
+## The fixed controls `board`'s level shows.
+func _fixed(board: Control) -> Array[String]:
+	return _shown_names(FIXED, board.get("level") as LevelData)
+
+
+## REVEAL: every id of HudReveal.CONTROL_IDS the level does not show is not
+## on screen (the tiles by their tray, the rest anywhere in the HUD).
+func _check_hidden(board: Control, label: String, level: LevelData) -> void:
+	var hud: Control = _any_hud(board)
+	var shown: Array[StringName] = HudReveal.shown_controls(level, false)
+	var wrong: PackedStringArray = PackedStringArray()
+	for id: StringName in HudReveal.CONTROL_IDS:
+		var node: Control = hud.find_child(String(id), true, false) as Control
+		if node == null:
+			wrong.append("%s missing" % id)
+		elif node.is_visible_in_tree() != shown.has(id):
+			# The Tutorial pill is also hidden on a level with no tutorial,
+			# and ComboGoals while it has no goals: shown ids may be hidden.
+			if not shown.has(id) or not (id == &"TutorialButton" or id == &"ComboGoals"):
+				wrong.append("%s %s" % [id, "hidden" if shown.has(id) else "shown"])
+	_check(wrong.is_empty(), "%s: the HUD shows exactly what HudReveal says %s" % [label, str(wrong)])
+
+
 ## Every essential control is visible and lies inside `bottom` and inside the
 ## visible part of the info block; the info block needs no scrolling.
 func _check_fits(board: Control, label: String, bottom: float, level: LevelData) -> void:
@@ -473,7 +534,7 @@ func _check_fits(board: Control, label: String, bottom: float, level: LevelData)
 	var info: Control = _part(hud, "Info")
 	var content: float = info.get_combined_minimum_size().y
 	_check(content <= scroll.size.y + 0.5, "%s: the info block fits without scrolling (needs %.0f of %.0f px)" % [label, content, scroll.size.y])
-	var names: Array[String] = ESSENTIAL.duplicate()
+	var names: Array[String] = _shown_names(ESSENTIAL, level)
 	if level.entropy_enabled:
 		names.append("EntropyGauge")
 	if not level.required_combos.is_empty():
@@ -493,6 +554,7 @@ func _check_fits(board: Control, label: String, bottom: float, level: LevelData)
 		elif not FIXED.has(node_name) and rect.end.y > scroll_rect.end.y + 0.5:
 			outside.append("%s ends at %.0f, under the info block (%.0f)" % [node_name, rect.end.y, scroll_rect.end.y])
 	_check(outside.is_empty(), "%s: every essential control is on screen %s" % [label, str(outside)])
+	_check_hidden(board, label, level)
 	_check_tutorial_pill(board, label)
 
 
@@ -515,6 +577,8 @@ func _check_tutorial_pill(board: Control, label: String) -> void:
 		# in landscape (only the pill's own cap may give way, PILL CAP).
 		var bare: PackedStringArray = PackedStringArray()
 		for button: Button in [hud.get("rotate_button"), hud.get("remove_button"), hint]:
+			if not button.visible:
+				continue  # REVEAL: not on this level
 			if Keycap.hints_shown() and Keycap.key_of(button).is_empty() and not KeyBindings.label(_action_of(hud, button)).is_empty():
 				bare.append(str(button.name))
 		_check(bare.is_empty(), "%s: Rotate, Remove and Hint keep their keycaps %s" % [label, str(bare)])
@@ -578,7 +642,7 @@ func _test_crowded_pill(n: int, frame: Vector2, scale: float, code: StringName, 
 	_check(pill.is_visible_in_tree() and rect.size.x >= 43.5 and rect.size.y >= 43.5 and panel.grow(0.5).encloses(rect),
 		"%s: the pill is visible, at least 44 x 44 and inside the rail (%s in %s)" % [where, str(rect), str(panel)])
 	var outside: PackedStringArray = PackedStringArray()
-	for node_name: String in FIXED:
+	for node_name: String in _fixed(board):
 		var node: Control = _part(hud, node_name)
 		if node == null or not node.is_visible_in_tree() or node.get_global_rect().end.y > frame.y + 0.5 or node.get_global_rect().end.x > frame.x + 0.5:
 			outside.append(node_name)
@@ -608,6 +672,16 @@ func _check_rewind(board: Control, label: String, in_pulse_row: bool, want_wide:
 	if control == null or rewind == null or first == null:
 		_check(false, "%s: the HUD has the rewind buttons" % label)
 		return
+	if not _revealed(board, &"RewindControl"):
+		# REVEAL: levels 1-4 show no rewind buttons (the key still works).
+		_check(not control.is_visible_in_tree(), "%s: no rewind buttons before level %d" % [label, HudReveal.BY_LEVEL[&"RewindControl"]])
+		return
+	# REVEAL: with no wave timer nothing shares Pulse's compact row, so the
+	# rewind buttons stay beside Pulse there too (Hud._place_rewind()).
+	var any_wide: bool = false
+	if not in_pulse_row and not _revealed(board, &"PulseTimer"):
+		in_pulse_row = true
+		any_wide = true
 	var panel: Rect2 = _part(hud, "Panel").get_global_rect()
 	var bad: PackedStringArray = PackedStringArray()
 	for button: Button in [rewind, first]:
@@ -627,7 +701,7 @@ func _check_rewind(board: Control, label: String, in_pulse_row: bool, want_wide:
 		_check(control.get_parent() == pulse.get_parent() and rewind.get_global_rect().end.x <= pulse.get_global_rect().position.x + 0.5
 			and control.size.y <= pulse.size.y + 0.5 and absf(control.global_position.y - pulse.global_position.y) < 0.5,
 			"%s: the rewind buttons sit left of the Pulse button and are no taller (%.0f of %.0f px)" % [label, control.size.y, pulse.size.y])
-		_check(wide == want_wide, "%s: the Rewind button %s the word and the keycap" % [label, "shows" if want_wide else "leaves out"])
+		_check(any_wide or wide == want_wide, "%s: the Rewind button %s the word and the keycap" % [label, "shows" if want_wide else "leaves out"])
 	else:
 		var row: Control = _part(hud, "ButtonRow")
 		_check(control.get_parent() == row and control.get_index() == settings.get_index() - 1 and row.size.y <= 44.5 and not wide,
@@ -651,7 +725,9 @@ func _check_rail(board: Control, label: String, n: int, level: LevelData, compac
 	# tray button's description on the web (AriaSupport.described()).
 	var tray_buttons: Array[Node] = []
 	if tray != null:
-		tray_buttons = tray.find_children("*", "Button", true, false)
+		# REVEAL: only the tiles the level offers are shown and described.
+		tray_buttons = tray.find_children("*", "Button", true, false).filter(
+			func(node: Node) -> bool: return (node as Control).visible)
 	var first_ok: bool = not tray_buttons.is_empty() and AriaSupport.described(tray_buttons[0] as Control).begins_with("Operators: ")
 	var rest_ok: bool = true
 	for i: int in range(1, tray_buttons.size()):
@@ -914,7 +990,7 @@ func _test_small_frame(n: int) -> void:
 	var board: Control = await _make_board(n, Vector2(1024.0, 600.0))
 	var hud: Control = _hud(board)
 	var outside: PackedStringArray = PackedStringArray()
-	for node_name: String in FIXED:
+	for node_name: String in _fixed(board):
 		var node: Control = _part(hud, node_name)
 		if node == null or not node.is_visible_in_tree() or node.get_global_rect().end.y > 600.5:
 			outside.append(node_name)
@@ -947,7 +1023,7 @@ func _test_large_font(n: int, frame: Vector2) -> void:
 	var scroll: ScrollContainer = _part(hud, "InfoScroll") as ScrollContainer
 	_check(scroll.follow_focus, "%s font 2.0: the info block follows the focus" % where)
 	var outside: PackedStringArray = PackedStringArray()
-	for node_name: String in FIXED:
+	for node_name: String in _fixed(board):
 		var node: Control = _part(hud, node_name)
 		if node == null or not node.is_visible_in_tree() or node.get_global_rect().end.y > frame.y + 0.5 or node.get_global_rect().end.x > frame.x + 0.5:
 			outside.append(node_name)
@@ -1018,7 +1094,7 @@ func _test_replay_fit(n: int, code: StringName) -> void:
 	_check(line.get_combined_minimum_size().x <= line.size.x + 0.5 and pulse.get_global_rect().end.x <= panel.end.x + 0.5,
 		"%s: the Pulse row needs %.0f of %.0f px" % [where, line.get_combined_minimum_size().x, line.size.x])
 	var outside: PackedStringArray = PackedStringArray()
-	for node_name: String in FIXED:
+	for node_name: String in _fixed(board):
 		var node: Control = _part(hud, node_name)
 		if node == null or not node.is_visible_in_tree():
 			outside.append("%s missing" % node_name)
@@ -1162,6 +1238,7 @@ func _check_portrait(board: Control, label: String, n: int, frame: Vector2, rtl:
 	var panel: Control = hud.get_node_or_null("ControlPanel") as Control
 	_check(strip is ScrollContainer and panel is PanelContainer and hud.get_node_or_null("Panel") == null,
 		"%s: the HUD is an InfoStrip and a ControlPanel, no rail" % label)
+	_check_hidden(board, label, level)
 	if strip == null or panel == null:
 		return
 	var strip_rect: Rect2 = strip.get_global_rect()
@@ -1341,12 +1418,18 @@ func _check_tablet(board: Control, label: String, n: int, frame: Vector2, rtl: b
 	_check(room >= cell * TABLET_CLEARANCE, "%s: the grid keeps %.0f px beside it (cell %.0f, at least %.2f cell)" % [label, room, cell, TABLET_CLEARANCE])
 	var fit: float = floorf(minf((frame.x - UiStyle.COMPACT_BOARD_MARGIN * 2.0) / float(level.grid_size.x), 104.0))
 	_check(cell >= minf(fit, 104.0) * 0.8, "%s: the cell (%.0f) uses the width (%.0f)" % [label, cell, fit])
-	_check(line != null and line.visible and tray.get_parent() == line,
-		"%s: the tray and the edit row share one line" % label)
+	var edit_row: Control = _part(hud, "EditRow")
+	if edit_row != null and not edit_row.visible:
+		# REVEAL: an empty edit row (level 1) is hidden; the tray has its line.
+		var shown: Array[Node] = edit_row.get_children().filter(func(node: Node) -> bool: return (node as Control).visible)
+		_check(shown.is_empty(), "%s: the hidden edit row has nothing shown in it %s" % [label, str(shown)])
+	else:
+		_check(line != null and line.visible and tray.get_parent() == line,
+			"%s: the tray and the edit row share one line" % label)
 	var pulse: Rect2 = _part(hud, "PulseButton").get_global_rect()
 	var widest: float = maxf(float(hud.get("TABLET_PULSE_MAX")), maxf(float(hud.get("_pulse_planning_width")), float(hud.get("_skip_bare_width"))))
 	_check(pulse.size.x <= ceilf(widest) + 1.0, "%s: Pulse is %.0f wide, at most %.0f" % [label, pulse.size.x, widest])
-	if line != null and line.visible:
+	if line != null and line.visible and edit_row != null and edit_row.visible:
 		var tray_rect: Rect2 = tray.get_global_rect()
 		var edit_rect: Rect2 = _part(hud, "EditRow").get_global_rect()
 		var mirrored: bool = tray_rect.position.x > edit_rect.position.x
@@ -1469,7 +1552,7 @@ func _test_portrait_large_font(n: int) -> void:
 	var last: Rect2 = board.call("get_cell_rect", level.grid_size - Vector2i.ONE)
 	_check(reach.grow(0.5).encloses(Rect2(first.position, last.end - first.position)),
 		"%s: the grid lies on the page (%s in %s)" % [label, str(last), str(reach)])
-	for node_name: String in ["PulseButton", "OperatorTray", "RewindButton", "SettingsButton", "Status"]:
+	for node_name: String in _shown_names(["PulseButton", "OperatorTray", "RewindButton", "SettingsButton", "Status"], level):
 		var part: Control = hud.find_child(node_name, true, false) as Control
 		var rect: Rect2 = part.get_global_rect() if part != null else Rect2()
 		var nested: ScrollContainer = _scroll_between(part, board) if part != null else null
@@ -1729,7 +1812,10 @@ func _check_cue_case(n: int, frame: Vector2, label: String, rtl: bool, scale: fl
 		_check(float(fit.get(&"tried_cell", 0.0)) < float(fit.get(&"floor", 0.0)) - 0.001,
 			"%s: CUE_CUT's reason holds, margins at 0 leave %.0f px under the %.0f px floor" % [label, float(fit.get(&"tried_cell", 0.0)), float(fit.get(&"floor", 0.0))])
 	else:
-		_check(whole and count == int(fit.get(&"lines", -1)),
+		# At most the lines the fit planned: it measures a pixel short (so a
+		# planned fit never wraps), and a cue on the full width with no timer
+		# (HudReveal) can draw in one line what it planned two for.
+		_check(whole and count <= int(fit.get(&"lines", -1)),
 			"%s: the whole cue shows, %d of %d line(s), no '...' (%s)" % [label, status.get_visible_line_count(), count, str(fit)])
 		_check(status.size.y >= font.get_height(px) * float(count) - 0.5,
 			"%s: the status line is %.0f px tall for %d line(s)" % [label, status.size.y, count])
@@ -1740,9 +1826,11 @@ func _check_cue_case(n: int, frame: Vector2, label: String, rtl: bool, scale: fl
 	# The timer beside the cue (its narrower slot, PulseTimer cue_slot):
 	# its line is drawn whole, at 12 px or more, in its own rect, also held.
 	var timer: Control = hud.get("pulse_timer") as Control
-	_check(timer != null and bool(timer.get("cue_slot")),
-		"%s: the timer has the cue's narrower slot while the cue is shown" % label)
-	if timer != null:
+	# REVEAL: a level with no wave timer (before level 21) shows none.
+	var timed: bool = _revealed(board, &"PulseTimer")
+	_check(timer != null and (bool(timer.get("cue_slot")) or not timed) and timer.visible == timed,
+		"%s: the timer %s" % [label, "has the cue's narrower slot while the cue is shown" if timed else "is hidden"])
+	if timer != null and timed:
 		var pacer: Node = board.find_child("WavePacer", true, false)
 		for held: bool in [false, true]:
 			if pacer != null:
@@ -1772,7 +1860,7 @@ func _check_cue_case(n: int, frame: Vector2, label: String, rtl: bool, scale: fl
 		if page != null:
 			var content: Control = page.get_child(0) as Control
 			reach = Rect2(content.global_position, content.size)
-		for node_name: String in ["PulseButton", "OperatorTray", "RewindButton", "SettingsButton", "TutorialButton", "Status"]:
+		for node_name: String in _shown_names(["PulseButton", "OperatorTray", "RewindButton", "SettingsButton", "TutorialButton", "Status"], board.get("level") as LevelData):
 			var part: Control = hud.find_child(node_name, true, false) as Control
 			var nested: ScrollContainer = _scroll_between(part, board) if part != null else null
 			_check(part != null and part.is_visible_in_tree() and reach.grow(0.5).encloses(part.get_global_rect()) and (nested == null or nested == page),
@@ -1988,7 +2076,7 @@ func _test_waiting(n: int, frame: Vector2, scale: float, starved: bool) -> void:
 			_check_portrait(board, label, n, frame, false)
 		elif scale > 1.0:
 			var outside: PackedStringArray = PackedStringArray()
-			for node_name: String in FIXED:
+			for node_name: String in _fixed(board):
 				var node: Control = _part(hud, node_name)
 				if node == null or not node.is_visible_in_tree() or node.get_global_rect().end.y > frame.y + 0.5 or node.get_global_rect().end.x > frame.x + 0.5:
 					outside.append(node_name)
@@ -2018,3 +2106,88 @@ func _free_waiting_board(board: Control, portrait: bool) -> void:
 	else:
 		await _free_board(board)
 	_settings.call("set_font_scale", 1.0)
+
+
+# ----------------------------------------------------------------------------
+# REVEAL (simpler start, HudReveal)
+# ----------------------------------------------------------------------------
+
+## Level `n` at `frame` (upright when taller than wide): every id of
+## HudReveal.shown_controls() is visible, every other id of CONTROL_IDS is
+## not, and the essential controls the level shows are on screen.
+func _test_reveal(n: int, frame: Vector2) -> void:
+	var upright: bool = frame.y > frame.x
+	var at: String = "%dx%d" % [roundi(frame.x), roundi(frame.y)]
+	_section("reveal: level %d at %s" % [n, at])
+	if upright:
+		UiStyle.set_portrait_form(true)
+	var board: Control = await _make_board(n, frame)
+	var hud: Control = _any_hud(board)
+	var level: LevelData = board.get("level") as LevelData
+	var shown: Array[StringName] = HudReveal.shown_controls(level, false)
+	var wrong: PackedStringArray = PackedStringArray()
+	for id: StringName in HudReveal.CONTROL_IDS:
+		var node: Control = hud.find_child(String(id), true, false) as Control
+		if node == null:
+			wrong.append("%s missing" % id)
+		elif node.is_visible_in_tree() != shown.has(id):
+			wrong.append("%s %s" % [id, "hidden" if shown.has(id) else "shown"])
+	_check(wrong.is_empty(), "reveal level %d %s: visible exactly %s %s" % [n, at, str(shown), str(wrong)])
+	var label: String = "reveal level %d %s" % [n, at]
+	if upright:
+		_check_portrait(board, label, n, frame, false)
+	else:
+		_check_fits(board, label, frame.y, level)
+	_check_no_errors("in the reveal pass, level %d at %s" % [n, at])
+	if upright:
+		await _free_portrait_board(board)
+	else:
+		await _free_board(board)
+
+
+## Review Focus 2: 40 Tab presses and 40 Shift+Tab presses on level `n` at
+## `frame`; after each the focus owner is visible (never a hidden control).
+func _test_focus_walk(n: int, frame: Vector2) -> void:
+	var upright: bool = frame.y > frame.x
+	var at: String = "%dx%d" % [roundi(frame.x), roundi(frame.y)]
+	_section("reveal: Tab walk on level %d at %s" % [n, at])
+	if upright:
+		UiStyle.set_portrait_form(true)
+	var board: Control = await _make_board(n, frame)
+	await _frames(2)
+	var start: Control = root.gui_get_focus_owner()
+	if start == null:
+		(_any_hud(board).call("first_focus") as Control).grab_focus()
+		await _frames(1)
+	for shift: bool in [false, true]:
+		var hidden: PackedStringArray = PackedStringArray()
+		var lost: int = 0
+		var seen: Dictionary = {}
+		for i: int in 40:
+			_tab(shift)
+			await _frames(1)
+			var owner: Control = root.gui_get_focus_owner()
+			if owner == null:
+				lost += 1
+			elif not owner.is_visible_in_tree():
+				hidden.append(str(owner.name))
+			else:
+				seen[str(owner.name)] = true
+		_check(hidden.is_empty() and lost == 0,
+			"Tab walk level %d %s%s: the focus is on a visible control after every press (hidden %s, lost %d; visited %s)"
+			% [n, at, " (Shift)" if shift else "", str(hidden), lost, ", ".join(PackedStringArray(seen.keys()))])
+	_check_no_errors("in the Tab walk, level %d at %s" % [n, at])
+	if upright:
+		await _free_portrait_board(board)
+	else:
+		await _free_board(board)
+
+
+func _tab(shift: bool) -> void:
+	for pressed: bool in [true, false]:
+		var event: InputEventKey = InputEventKey.new()
+		event.keycode = KEY_TAB
+		event.physical_keycode = KEY_TAB
+		event.shift_pressed = shift
+		event.pressed = pressed
+		root.push_input(event, true)

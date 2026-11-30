@@ -25,6 +25,15 @@ extends HBoxContainer
 ## and, outside high contrast and reduced motion, the warm halo. Disabled
 ## (the replay) and out of stock draw the pill at 0.35 alpha.
 ##
+## SHOWN TILES (simpler start, HudReveal): a type the level does not offer
+## at all (its total stock is 0, set_stock()) has no tile: the button is
+## hidden, not dimmed, and its number key still refuses it on the board as
+## before. Until the first set_stock() every tile is shown. The tiles keep
+## their own width (they stretch across the tray only while all four are
+## shown), compact_width() counts the shown tiles, first_shown() is the
+## first of them (the HUD's first_focus()), and the "Operators: " group name
+## goes on its description.
+##
 ## COMPACT (`compact`, set by the HUD's compact layout when compact_width()
 ## fits the rail): each button is a short wide key, the tile at the left and
 ## the count beside it with the keycap under the count (never over the tile),
@@ -33,8 +42,8 @@ extends HBoxContainer
 ##
 ## Each button's accessibility_name is "Kin, plus, operator, 2 remaining. Press to
 ## select." (spec 14.2) and is updated by set_stock(). When the tray has an
-## accessibility_name (the HUD names it "Operators"), the first button's
-## accessibility_description starts with it: "Operators: Merges ...".
+## accessibility_name (the HUD names it "Operators"), the first shown
+## button's accessibility_description starts with it: "Operators: Merges ...".
 ## Every text is in the active language (I18n, spec 15.22); the HUD passes
 ## the tray's name translated.
 
@@ -80,6 +89,8 @@ var _remaining: Array[int] = [0, 0, 0, 0]
 var _totals: Array[int] = [0, 0, 0, 0]
 var _armed: int = -1
 var _locked: bool = false
+## False until the first set_stock(): every tile is shown (SHOWN TILES).
+var _stock_known: bool = false
 ## The compact form (see the header).
 var compact: bool = false:
 	set(value):
@@ -114,7 +125,50 @@ func set_stock(remaining: Array[int], totals: Array[int]) -> void:
 	for op_type: int in GameTypes.OP_TYPE_COUNT:
 		_remaining[op_type] = remaining[op_type] if op_type < remaining.size() else 0
 		_totals[op_type] = totals[op_type] if op_type < totals.size() else 0
+	_stock_known = true
+	_show_tiles()
 	_refresh()
+
+
+## Whether the tile of `op_type` is shown (SHOWN TILES): the level offers
+## that type, or no stock was set yet.
+func tile_shown(op_type: int) -> bool:
+	if op_type < 0 or op_type >= GameTypes.OP_TYPE_COUNT:
+		return false
+	return not _stock_known or _totals[op_type] > 0
+
+
+## The shown tiles' count.
+func shown_count() -> int:
+	var count: int = 0
+	for op_type: int in GameTypes.OP_TYPE_COUNT:
+		if tile_shown(op_type):
+			count += 1
+	return count
+
+
+## The first shown tile's button (the Tab order's first HUD stop), or null
+## when the level offers no operator at all.
+func first_shown() -> Button:
+	for op_type: int in _buttons.size():
+		if tile_shown(op_type):
+			return _buttons[op_type]
+	return null
+
+
+## Hides the tiles of the types the level does not offer (SHOWN TILES). When
+## that changes which tiles show, every tile forgets its Tab link back
+## (the board links the new first tile again).
+func _show_tiles() -> void:
+	var all_shown: bool = shown_count() == GameTypes.OP_TYPE_COUNT
+	for op_type: int in _buttons.size():
+		var button: Button = _buttons[op_type]
+		var shown: bool = tile_shown(op_type)
+		if button.visible != shown:
+			button.visible = shown
+			for other: Button in _buttons:
+				other.focus_previous = NodePath()
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL if all_shown else Control.SIZE_FILL
 
 
 ## Highlights the armed operator type (-1 for none).
@@ -179,14 +233,17 @@ func compact_button_size() -> Vector2:
 	return Vector2(ceilf(tall - 8.0 + count_w + 16.0), tall)
 
 
-## The width the compact tray needs (all buttons and the gaps between them).
+## The width the compact tray needs (the shown buttons and the gaps between
+## them).
 func compact_width() -> float:
-	return compact_button_size().x * float(GameTypes.OP_TYPE_COUNT) + float(get_theme_constant(&"separation")) * float(GameTypes.OP_TYPE_COUNT - 1)
+	var count: int = maxi(1, shown_count())
+	return compact_button_size().x * float(count) + float(get_theme_constant(&"separation")) * float(count - 1)
 
 
 ## Re-reads font scale and colours.
 func apply_theme() -> void:
-	# Grows with the font scale, but four buttons must still fit the HUD panel.
+	# Grows with the font scale, but four buttons must still fit the HUD
+	# panel (also where fewer are shown: a level's tiles keep one size).
 	var side: float = clampf(44.0 * ThemePalette.font_scale() + 12.0, ThemePalette.MIN_TOUCH_TARGET + 12.0, 78.0)
 	var button_size: Vector2 = compact_button_size() if compact else Vector2(side, side + 10.0)
 	for op_type: int in _buttons.size():
@@ -218,7 +275,7 @@ func _refresh() -> void:
 		# name ("Operators: ...") on every platform, so a desktop screen
 		# reader that does not announce the container still hears it.
 		# AriaSupport.described() leaves an existing prefix alone on the web.
-		if op_type == 0 and not accessibility_name.strip_edges().is_empty():
+		if _buttons[op_type] == first_shown() and not accessibility_name.strip_edges().is_empty():
 			description = "%s: %s" % [accessibility_name.strip_edges(), description]
 		button.accessibility_description = description
 		# The tooltip names the key only while key hints show (spec 15.23).

@@ -231,6 +231,7 @@ func _run() -> void:
 	# title's first button reads "Play" again, as on a fresh start.
 	_save.call(&"reset_progress")
 	await _test_back_to_english()
+	await _test_reveal_after_reload()
 
 	_section("teardown")
 	_main.queue_free()
@@ -1004,6 +1005,30 @@ func _test_back_to_english() -> void:
 		_check(column != null and not column.is_layout_rtl(), "the HUD rail column is left to right again")
 		var opener: Button = hud.get(&"language_picker").call(&"opener") if hud != null else null
 		_check(opener != null and _code_of(opener) == I18n.ENGLISH, "the HUD language button shows the English flag")
+
+
+## Simpler start (HudReveal): a language change reopens the board, and the
+## reopened HUD shows what its level reveals: on level 2 Rotate, not Remove.
+func _test_reveal_after_reload() -> void:
+	_section("the reveal survives a language change (level 2)")
+	await _navigate(&"game", {"level_number": 2})
+	_check_reveal_two("in English")
+	for to: StringName in [&"he", I18n.ENGLISH]:
+		_settings.call(&"set_language", to)
+		await _await_reload()
+		_check(I18n.language() == to, "the language is %s (%s)" % [to, I18n.language()])
+		_check_reveal_two("after the change to %s" % to)
+
+
+func _check_reveal_two(when: String) -> void:
+	var board: Control = _screen() as Control
+	if not _check(_screen_id() == &"game" and board != null, "level 2 is open %s" % when):
+		return
+	board.call(&"close_dialog")
+	var rotate: Control = board.find_child("RotateButton", true, false) as Control
+	var remove: Control = board.find_child("RemoveButton", true, false) as Control
+	_check(rotate != null and rotate.is_visible_in_tree(), "level 2 shows Rotate %s" % when)
+	_check(remove != null and not remove.is_visible_in_tree(), "level 2 hides Remove %s" % when)
 
 
 ## The board's action log (spec 15.28): its events, and their kinds.

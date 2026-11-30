@@ -1,0 +1,93 @@
+extends "res://tests/test_base.gd"
+## HudReveal: the HUD controls each level shows (simpler start, Task 7).
+
+const HudReveal := preload("res://src/systems/hud_reveal.gd")
+
+const LAST_LEVEL: int = 25
+
+
+func _level(n: int) -> LevelData:
+	var path: String = "res://src/levels/data/world_%d/level_%02d.json" % [GameTypes.world_of(n), n]
+	var level: LevelData = LevelData.load_from_file(path)
+	assert_true(level.is_valid(), "level %d loads" % n)
+	return level
+
+
+func test_level_one_exact() -> void:
+	var level: LevelData = _level(1)
+	var expected: Array[StringName] = HudReveal.ALWAYS.duplicate()
+	expected.append(&"AdderButton")
+	var shown: Array[StringName] = HudReveal.shown_controls(level)
+	expected.sort()
+	shown.sort()
+	assert_eq(shown, expected)
+	for id: StringName in HudReveal.CONTROL_IDS:
+		assert_eq(HudReveal.shown(id, level), expected.has(id), "%s on level 1" % id)
+
+
+func test_number_rows_are_monotone() -> void:
+	for n: int in range(1, LAST_LEVEL):
+		var here: LevelData = _level(n)
+		var next: LevelData = _level(n + 1)
+		for id: StringName in HudReveal.BY_LEVEL:
+			if HudReveal.shown(id, here):
+				assert_true(HudReveal.shown(id, next), "%s shown on %d stays on %d" % [id, n, n + 1])
+
+
+func test_new_on_gives_the_table() -> void:
+	assert_eq(HudReveal.new_on(1), [] as Array[StringName], "level 1 adds nothing to the always row")
+	assert_eq(HudReveal.new_on(2), [&"RotateButton"] as Array[StringName])
+	assert_eq(HudReveal.new_on(3), [&"ScoreDisplay"] as Array[StringName])
+	assert_eq(HudReveal.new_on(4), [&"WavePreview"] as Array[StringName])
+	assert_eq(HudReveal.new_on(5), [&"RemoveButton", &"RewindControl"] as Array[StringName])
+	assert_eq(HudReveal.new_on(6), [] as Array[StringName])
+
+
+func test_every_tutorial_point_is_shown() -> void:
+	var pointed: int = 0
+	for n: int in range(1, LAST_LEVEL + 1):
+		var level: LevelData = _level(n)
+		var shown: Array[StringName] = HudReveal.shown_controls(level)
+		for step: Variant in level.tutorial.steps:
+			var point: StringName = step.point
+			if point == &"":
+				continue
+			pointed += 1
+			assert_true(HudReveal.POINT_TARGET_IDS.has(point), "level %d: point '%s' has an id" % [n, point])
+			var id: StringName = HudReveal.POINT_TARGET_IDS.get(point, &"")
+			assert_true(HudReveal.shown(id, level), "level %d points at %s (%s), which it shows" % [n, point, id])
+			if HudReveal.CONTROL_IDS.has(id):
+				assert_true(shown.has(id), "level %d: %s in shown_controls" % [n, id])
+	assert_true(pointed > 0, "some tutorial points at the HUD")
+
+
+func test_show_all() -> void:
+	var level: LevelData = _level(1)
+	for id: StringName in [&"RemoveButton", &"RotateButton", &"ScoreDisplay", &"WavePreview", &"RewindControl"]:
+		assert_false(HudReveal.shown(id, level), "%s hidden on level 1" % id)
+		assert_true(HudReveal.shown(id, level, true), "%s shown with show_all" % id)
+		assert_true(HudReveal.shown_controls(level, true).has(id), "%s in the list with show_all" % id)
+	assert_false(HudReveal.shown(&"PulseTimer", level, true), "the timer stays data-driven")
+	assert_false(HudReveal.shown(&"SubtractorButton", level, true), "the tiles stay data-driven")
+
+
+func test_timer_only_on_auto_pulse_levels() -> void:
+	for n: int in range(1, LAST_LEVEL + 1):
+		var level: LevelData = _level(n)
+		assert_eq(HudReveal.shown(&"PulseTimer", level), n >= 21, "level %d" % n)
+
+
+func test_data_rows_follow_the_level() -> void:
+	for n: int in range(1, LAST_LEVEL + 1):
+		var level: LevelData = _level(n)
+		assert_eq(HudReveal.shown(&"EntropyGauge", level), level.entropy_enabled, "gauge on %d" % n)
+		assert_eq(HudReveal.shown(&"ComboGoals", level), not level.required_combos.is_empty(), "combos on %d" % n)
+		for op_type: int in GameTypes.OP_TYPE_COUNT:
+			var id: StringName = HudReveal.TILE_IDS[op_type]
+			assert_eq(HudReveal.shown(id, level), level.stock_of(op_type) > 0, "%s on %d" % [id, n])
+
+
+func test_every_list_is_known_ids() -> void:
+	for n: int in [1, 7, 13, 25]:
+		for id: StringName in HudReveal.shown_controls(_level(n), true):
+			assert_true(HudReveal.CONTROL_IDS.has(id), "%s is a known id" % id)

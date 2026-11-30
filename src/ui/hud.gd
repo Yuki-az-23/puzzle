@@ -41,6 +41,23 @@ extends Control
 ## mistakes_toggled). The board's WavePacer drives WaveIndicator and
 ## PulseTimer. There is no separate turn counter: a turn is a wave.
 ##
+## REVEAL (simpler start, src/systems/hud_reveal.gd): the board calls
+## apply_reveal(HudReveal.shown_controls(level, show_all)) with the ids
+## (node names) of the controls this level shows; every other managed
+## control is hidden (Rotate from level 2, the score from 3, the wave list
+## from 4, Remove and the rewind buttons from 5; the wave timer only on
+## auto-pulse levels; the gauge and the combo goals by the level's data).
+## The tray hides the tiles of types the level does not offer itself
+## (OperatorTray SHOWN TILES). Hidden controls take no room: the portrait
+## rows (_portrait_rows()) and the strip skip them, the edit row hides
+## itself when nothing in it is shown (_sync_edit_row()), the status line
+## takes the timer's room when there is no timer (CUE LINES too), and the
+## Tutorial pill shows only while it is both revealed and available
+## (_tutorial_shown()). first_focus() and info_first_focus() give the first
+## shown control, so Tab never lands on a hidden one. Before the first
+## apply_reveal() everything is shown. The keys of a hidden control still
+## work; the board decides them as before.
+##
 ## The info part (LevelLabel to Status) sits in a ScrollContainer (InfoScroll)
 ## that only scrolls when it must (large font scale, a window shorter than the
 ## 1280x720 design size). It follows the keyboard focus, so Tab to a read-only
@@ -409,6 +426,7 @@ const RewindStamina := preload("res://src/systems/rewind_stamina.gd")
 const LanguagePicker := preload("res://src/ui/language_picker.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 const Shell := preload("res://src/main/main.gd")
+const HudReveal := preload("res://src/systems/hud_reveal.gd")
 
 ## Plan phase: everything enabled, the main button says "Pulse".
 const MODE_PLAN: StringName = &"plan"
@@ -486,6 +504,12 @@ var tutorial_button: Button = null
 ## The level has a tutorial to open (set_tutorial_available()); the pill is
 ## shown exactly then (TUTORIAL PILL in the header).
 var _tutorial_available: bool = true
+## REVEAL: the managed ids (HudReveal.CONTROL_IDS) the last apply_reveal()
+## hid; empty before it (everything shown).
+var _reveal_hidden: Dictionary[StringName, bool] = {}
+## What the board last asked of the gauge (set_entropy_visible()), before
+## the reveal is applied to it.
+var _entropy_wanted: bool = true
 var restart_button: Button = null
 var menu_button: Button = null
 var settings_button: Button = null
@@ -1086,14 +1110,84 @@ func _on_mistakes_toggled(shown: bool) -> void:
 	mistakes_toggled.emit(shown)
 
 
-## Shows or hides the entropy gauge (levels with "entropy": null have none).
+## Shows or hides the entropy gauge (levels with "entropy": null have none;
+## the reveal may hide it too).
 func set_entropy_visible(shown: bool) -> void:
-	entropy_gauge.visible = shown
+	_entropy_wanted = shown
+	entropy_gauge.visible = shown and revealed(&"EntropyGauge")
 
 
-## First control of the Tab order after the grid (the first tray button).
+## REVEAL: shows the managed controls (HudReveal.CONTROL_IDS) whose ids are
+## in `shown` and hides the others, then lays the HUD out again. The tray
+## tiles follow the level's stock (OperatorTray SHOWN TILES); the gauge and
+## the combo goals are only ever hidden here (they show themselves by their
+## data); the Tutorial pill also needs set_tutorial_available().
+func apply_reveal(shown: Array[StringName]) -> void:
+	var hidden: Dictionary[StringName, bool] = {}
+	for id: StringName in HudReveal.CONTROL_IDS:
+		if not shown.has(id):
+			hidden[id] = true
+	var changed: bool = hidden != _reveal_hidden
+	_reveal_hidden = hidden
+	for control: Control in [pulse_button, hint_button, restart_button, menu_button, settings_button,
+			wave_indicator, rotate_button, score_display, wave_preview, remove_button, rewind_control, pulse_timer]:
+		control.visible = revealed(StringName(control.name))
+	entropy_gauge.visible = _entropy_wanted and revealed(&"EntropyGauge")
+	if not revealed(&"ComboGoals"):
+		combo_goals.visible = false
+	if tutorial_button != null:
+		tutorial_button.visible = _tutorial_shown()
+	if changed:
+		# The first info control may be another one now: the board links it
+		# again (GameBoard._link_tab_order()).
+		for control: Control in [score_display, combo_goals, entropy_gauge, wave_indicator]:
+			control.focus_previous = NodePath()
+	_sync_edit_row()
+	if _panel != null and size.x > 0.0:
+		_layout_panel()
+
+
+## REVEAL: whether the control with node name `id` is shown by the last
+## apply_reveal() (true for every id before it, and for ids it does not
+## manage).
+func revealed(id: StringName) -> bool:
+	return not _reveal_hidden.has(id)
+
+
+## The Tutorial pill is shown: the level has something to show and the
+## reveal shows it.
+func _tutorial_shown() -> bool:
+	return _tutorial_available and revealed(&"TutorialButton")
+
+
+## REVEAL: the edit row hides itself while none of its children is shown
+## (level 1 has neither Rotate nor Remove), so its line and gap go.
+func _sync_edit_row() -> void:
+	if _edit_row == null:
+		return
+	var any: bool = false
+	for child: Node in _edit_row.get_children():
+		var control: Control = child as Control
+		if control != null and control.visible:
+			any = true
+			break
+	_edit_row.visible = any
+
+
+## The visible controls of `controls`, in order.
+static func _shown_only(controls: Array[Control]) -> Array[Control]:
+	var result: Array[Control] = []
+	for control: Control in controls:
+		if control != null and control.visible:
+			result.append(control)
+	return result
+
+
+## First control of the Tab order after the grid: the first shown tray tile
+## (REVEAL; Pulse when the tray shows none, a level that failed to load).
 func first_focus() -> Control:
-	return operator_tray.button_for(0)
+	var tile: Button = operator_tray.first_shown()
+	return tile if tile != null else pulse_button
 
 
 ## Last button of the Tab order (the Settings button).
@@ -1101,10 +1195,17 @@ func last_focus() -> Control:
 	return settings_button
 
 
-## First read-only info control (the score). The board links it after the
-## Settings button, so Tab goes grid -> tray -> buttons -> info -> grid.
+## First read-only info control (the score; the first shown one of the
+## score, the combo goals, the gauge and the wave readout while the reveal
+## hides the score). The board links it after the Settings button, so Tab
+## goes grid -> tray -> buttons -> info -> grid.
 func info_first_focus() -> Control:
-	return wave_indicator if _portrait else score_display
+	if _portrait:
+		return wave_indicator
+	for control: Control in [score_display, combo_goals, entropy_gauge]:
+		if control.visible:
+			return control
+	return wave_indicator
 
 
 ## Last read-only info control (the collector progress list).
@@ -1729,6 +1830,34 @@ static func line_width(controls: Array[Control], gap: float) -> float:
 	return total + gap * float(maxi(0, controls.size() - 1))
 
 
+## PORTRAIT, REVEAL: the buttons of `row` (laid out as `controls` in
+## `width`) stretch along their line unless one would then cover more than
+## `pulse_area`, the Pulse button's area; then they keep their own widths,
+## centred, so Pulse stays the largest button.
+func _limit_stretch(row: FlowContainer, controls: Array[Control], width: float, gap: float, pulse_area: float) -> void:
+	var widths: Array[float] = []
+	for control: Control in controls:
+		widths.append(control.get_combined_minimum_size().x)
+	var lines: Array[int] = flow_lines(widths, width, gap)
+	var stretch: bool = true
+	for line: int in (lines.back() + 1 if not lines.is_empty() else 0):
+		var used: float = -gap
+		var count: int = 0
+		for index: int in lines.size():
+			if lines[index] == line:
+				used += widths[index] + gap
+				count += 1
+		for index: int in lines.size():
+			if lines[index] == line:
+				var stretched: float = widths[index] + (width - used) / float(count)
+				if stretched * controls[index].get_combined_minimum_size().y > pulse_area + 0.5:
+					stretch = false
+	row.alignment = FlowContainer.ALIGNMENT_BEGIN if stretch else FlowContainer.ALIGNMENT_CENTER
+	for control: Control in controls:
+		if control is Button:
+			control.size_flags_horizontal = Control.SIZE_EXPAND_FILL if stretch else Control.SIZE_FILL
+
+
 ## Puts `control` into `home` at `index` (keeping a focused button's focus).
 func _place(control: Control, home: Container, index: int) -> void:
 	if control == rewind_control and _keep_rewind_put():
@@ -1762,20 +1891,22 @@ func _portrait_rows(inner: float, gap: float, pulse_w: float, caps: bool, with_m
 		for button: Button in _cap_buttons():
 			saved[button] = button.icon
 			button.icon = null
-	var edit: Array[Control] = [rotate_button, remove_button]
+	# REVEAL: hidden controls take no room in either row.
+	var edit: Array[Control] = _shown_only([rotate_button, remove_button])
 	if mistakes_button.visible and with_mistakes:
 		edit.append(mistakes_button)
-	edit.append(rewind_control)
-	var last: Array[Control] = [hint_button, restart_button, menu_button, settings_button]
-	var candidates: Array[Control] = [hint_button, restart_button, menu_button]
+	if rewind_control.visible:
+		edit.append(rewind_control)
+	var last: Array[Control] = _shown_only([hint_button, restart_button, menu_button, settings_button])
+	var candidates: Array[Control] = _shown_only([hint_button, restart_button, menu_button])
 	# TUTORIAL PILL in PORTRAIT: at the end of the edit row when it adds no
 	# line there (and on an upright tablet does not take the tray's line),
 	# else in the last row after Hint, where it may move up like Hint.
-	if _tutorial_available:
+	if _tutorial_shown():
 		var edit_widths: Array[float] = []
 		for control: Control in edit:
 			edit_widths.append(control.get_combined_minimum_size().x)
-		var lines_before: int = flow_lines(edit_widths, inner, gap).back() + 1
+		var lines_before: int = 0 if edit_widths.is_empty() else flow_lines(edit_widths, inner, gap).back() + 1
 		var pill_w: float = tutorial_button.get_combined_minimum_size().x
 		edit_widths.append(pill_w)
 		var keeps_line: bool = flow_lines(edit_widths, inner, gap).back() + 1 == lines_before
@@ -1799,7 +1930,7 @@ func _portrait_rows(inner: float, gap: float, pulse_w: float, caps: bool, with_m
 		var widths: Array[float] = []
 		for control: Control in edit:
 			widths.append(control.get_combined_minimum_size().x)
-		var before: int = flow_lines(widths, inner, gap).back() + 1
+		var before: int = 0 if widths.is_empty() else flow_lines(widths, inner, gap).back() + 1
 		widths.append(candidate.get_combined_minimum_size().x)
 		if flow_lines(widths, inner, gap).back() + 1 == before:
 			# Hint stays before the pill when both are up there.
@@ -1811,7 +1942,7 @@ func _portrait_rows(inner: float, gap: float, pulse_w: float, caps: bool, with_m
 	# TABLET PANEL in PORTRAIT: on an upright tablet the rewind buttons go
 	# to the last row (before Settings) when that lets the tray and the edit
 	# row share a line and the last row still fits beside Pulse.
-	if size.x > UiStyle.PORTRAIT_MAX_WIDTH + 0.5:
+	if size.x > UiStyle.PORTRAIT_MAX_WIDTH + 0.5 and edit.has(rewind_control):
 		var tray_w: float = operator_tray.get_combined_minimum_size().x
 		var tray_gap: float = float(TRAY_LINE_GAP)
 		var without: Array[Control] = edit.duplicate()
@@ -1853,7 +1984,9 @@ func _portrait_rest(rows: Dictionary, inner: float, gap: float, tray_h: float) -
 	if size.x > UiStyle.PORTRAIT_MAX_WIDTH + 0.5 \
 			and tray_line_fits(operator_tray.get_combined_minimum_size().x, float(rows[&"edit_w"]), inner, float(TRAY_LINE_GAP)):
 		return box_y + gap * 2.0 + maxf(tray_h, float(rows[&"edit_h"])) + float(rows[&"last_h"])
-	return box_y + tray_h + gap * 3.0 + float(rows[&"edit_h"]) + float(rows[&"last_h"])
+	# An edit row with nothing shown is hidden (REVEAL): no gap for it.
+	var gaps: float = 3.0 if not (rows[&"edit"] as Array).is_empty() else 2.0
+	return box_y + tray_h + gap * gaps + float(rows[&"edit_h"]) + float(rows[&"last_h"])
 
 
 ## TABLET PANEL (pure): whether the tray (`tray_w` wide) and the edit row
@@ -1975,6 +2108,8 @@ func _fit_last_row_font(room: float) -> bool:
 	while px > UiStyle.MIN_TEXT_PX:
 		var widest: float = 0.0
 		for button: Button in buttons:
+			if not button.visible:
+				continue
 			# Without its keycap: the row that is measured is the bare one.
 			var icon: Texture2D = button.icon
 			button.icon = null
@@ -2044,7 +2179,7 @@ func _layout_portrait(notify: bool = true) -> void:
 	# _portrait_rows() places the Tutorial pill; a landscape fit made before
 	# the form was known may have taken its keycap off (PILL CAP).
 	if tutorial_button != null:
-		tutorial_button.visible = _tutorial_available
+		tutorial_button.visible = _tutorial_shown()
 		_set_pill_bare(false)
 	# The rows with the keycaps of Rotate, Remove, Hint and Tutorial, and without them
 	# (BARE CAPS in PORTRAIT): they go only when that gives the board a
@@ -2098,12 +2233,14 @@ func _layout_portrait(notify: bool = true) -> void:
 	pulse_timer.width_limit = inner
 	# The usual slot first; the cue's narrower one is chosen below (CUE LINES).
 	pulse_timer.cue_slot = false
-	var timer: Vector2 = pulse_timer.get_combined_minimum_size()
+	# REVEAL: a level with no wave timer gives the status line its room.
+	var timer_shown: bool = pulse_timer.visible
+	var timer: Vector2 = pulse_timer.get_combined_minimum_size() if timer_shown else Vector2.ZERO
 	# Above the timer when it leaves the line too little; with two lines on a
 	# touch phone also when the touch help line would not fit them beside it
 	# (one line cuts that line anyway).
-	var stacked_one: bool = inner - timer.x - gap < inner * STATUS_MIN_SHARE
-	var stacked_two: bool = stacked_one or not _touch_line_fits(inner - timer.x - gap)
+	var stacked_one: bool = timer_shown and inner - timer.x - gap < inner * STATUS_MIN_SHARE
+	var stacked_two: bool = timer_shown and (stacked_one or not _touch_line_fits(inner - timer.x - gap))
 	var status_one: float = line + gap + timer.y if stacked_one else maxf(line, timer.y)
 	# Two lines are two line heights and the label's line spacing.
 	var line_two: float = line * 2.0 + float(_status_label.get_theme_constant(&"line_spacing"))
@@ -2148,6 +2285,7 @@ func _layout_portrait(notify: bool = true) -> void:
 		_place(all_edit[index], _edit_row, index)
 	for index: int in last.size():
 		_place(last[index], _button_row, index)
+	_sync_edit_row()
 	var buttons_w: float = chosen[&"buttons_w"]
 	_button_row.custom_minimum_size = Vector2(buttons_w, 0.0)
 	# TABLET PANEL: Pulse at most TABLET_PULSE_MAX wide (its label's width
@@ -2166,6 +2304,12 @@ func _layout_portrait(notify: bool = true) -> void:
 	var panel_rest: float = rest_for.call(chosen)
 	var edit_w: float = line_width(edit, gap)
 	_set_tray_line(wide and tray_line_fits(operator_tray.get_combined_minimum_size().x, edit_w, inner, float(TRAY_LINE_GAP)), edit_w)
+	# REVEAL: a row with few buttons (levels 1-4) would stretch them wider
+	# than Pulse, which stays the largest button: they keep their width then.
+	var pulse_area: float = (pulse_cap if capped else maxf(pulse_w, room)) * float(chosen[&"last_h"])
+	if _tray_line == null or not _tray_line.visible:
+		_limit_stretch(_edit_row, edit, inner, gap, pulse_area)
+	_limit_stretch(_button_row, last, buttons_w, gap, pulse_area)
 	var panel_one: float = panel_rest + status_one
 	var panel_two: float = panel_rest + status_two
 	# Pulse at the right end (the left end right to left).
@@ -2208,11 +2352,12 @@ func _layout_portrait(notify: bool = true) -> void:
 		# The timer's narrower slot (PulseTimer cue_slot): sized for what
 		# planning shows, not for "(paused)".
 		pulse_timer.cue_slot = true
-		var cue_timer: Vector2 = pulse_timer.get_combined_minimum_size()
+		var cue_timer: Vector2 = pulse_timer.get_combined_minimum_size() if timer_shown else Vector2.ZERO
 		var spacing: float = float(_status_label.get_theme_constant(&"line_spacing"))
 		var lines_for: Callable = func(count: int) -> float:
 			return line * float(count) + spacing * float(maxi(0, count - 1))
-		var beside_w: float = inner - cue_timer.x - gap
+		# No timer (REVEAL): the cue has the whole width, never stacked.
+		var beside_w: float = inner - cue_timer.x - gap if timer_shown else inner
 		# The whole cue, else its shorter form (set_status() `cue_short`).
 		var forms: Array[String] = [_status_full]
 		if not _status_cue_short.is_empty():
@@ -2230,7 +2375,7 @@ func _layout_portrait(notify: bool = true) -> void:
 			var above: int = _status_text_lines(form, inner)
 			var beside_h: float = maxf(lines_for.call(beside), cue_timer.y)
 			var above_h: float = lines_for.call(above) + gap + cue_timer.y
-			stack = stacked_one or above_h < beside_h - 0.5
+			stack = timer_shown and (stacked_one or above_h < beside_h - 0.5)
 			need_lines = above if stack else beside
 			var cue_status: float = above_h if stack else beside_h
 			taken = need_lines <= status_lines and stack == _status_row.vertical
@@ -2459,7 +2604,10 @@ func _fit_pulse_row(panel_width: float) -> void:
 		var box: StyleBox = _panel.get_theme_stylebox(&"panel")
 		_place_rewind(panel_width - box.get_margin(SIDE_LEFT) - box.get_margin(SIDE_RIGHT), button)
 		return
-	_pulse_row.vertical = pulse_timer.compact_width() + float(UiStyle.COMPACT_GAP) + maxf(button, UiStyle.SIZE_TARGET * 2.0) > inner
+	# No timer (REVEAL): nothing shares Pulse's row, so the rewind buttons
+	# stay beside it (_place_rewind()).
+	_pulse_row.vertical = not pulse_timer.visible \
+		or pulse_timer.compact_width() + float(UiStyle.COMPACT_GAP) + maxf(button, UiStyle.SIZE_TARGET * 2.0) > inner
 	_place_rewind(inner, button)
 
 
@@ -2497,6 +2645,10 @@ func _place_rewind(inner: float, pulse_width: float) -> void:
 	rewind_control.wide = false
 	var line_gap: float = float(_pulse_line.get_theme_constant(&"separation"))
 	var narrow: float = rewind_control.get_combined_minimum_size().x
+	if not rewind_control.visible:
+		# REVEAL: hidden, it takes no room beside Pulse.
+		line_gap = 0.0
+		narrow = 0.0
 	var beside: bool = narrow + line_gap + _pulse_planning_width <= inner + 0.5
 	var in_buttons: bool = _compact and (not _pulse_row.vertical or not beside)
 	# The replay label: the room the Pulse button has in its row.
@@ -2583,6 +2735,7 @@ func _place_tutorial_pill(inner: float) -> void:
 	if tutorial_button == null or _portrait:
 		return
 	_home_tutorial_pill(inner)
+	_sync_edit_row()
 	# Trying the keycaps and text sizes may have resized buttons while a row
 	# was sorting (a sort asked for then is dropped): sort the rows again.
 	for row: Container in [_edit_row, _button_row]:
@@ -2594,15 +2747,18 @@ func _home_tutorial_pill(inner: float) -> void:
 	_set_pill_bare(false)
 	_set_bare_caps(false)
 	_fit_row_text(0)
-	tutorial_button.visible = _tutorial_available
+	tutorial_button.visible = _tutorial_shown()
 	if mistakes_button.visible:
 		# A press switches "Show mistakes" / "Hide mistakes": the toggle keeps
 		# the wider width, so the rows measured here never wrap anew.
 		_fit_mistakes_width()
-	if not _tutorial_available:
+	if not _tutorial_shown():
 		_place(tutorial_button, _button_row, hint_button.get_index() + 1 if hint_button.get_parent() == _button_row else 0)
 		return
-	# The rows as they are without the pill: the pill may not add a line.
+	# The rows as they are without the pill: the pill may not add a line. An
+	# edit row with nothing shown (REVEAL, level 1) counts its one line, the
+	# height the rail always gave it, so the pill may stand there alone with
+	# its keycap rather than take Hint's.
 	var base_buttons: int = _row_lines(_button_row, inner, false)
 	var base_edit: int = maxi(1, _row_lines(_edit_row, inner, false))
 	# Keycaps: 0 all shown, 1 the pill's own off (PILL CAP), 2 Rotate's,
@@ -2722,7 +2878,7 @@ func set_tutorial_available(available: bool) -> void:
 	if tutorial_button == null or _tutorial_available == available:
 		return
 	_tutorial_available = available
-	tutorial_button.visible = available
+	tutorial_button.visible = _tutorial_shown()
 	if _panel != null and size.x > 0.0:
 		_layout_panel()
 

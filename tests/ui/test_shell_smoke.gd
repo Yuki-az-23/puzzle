@@ -1006,6 +1006,10 @@ func _test_key_hints() -> void:
 		var restart: Button = _find("RestartButton") as Button
 		var menu: Button = _find("MenuButton") as Button
 		var adder: Button = _find("AdderButton") as Button
+		# Simpler start (HudReveal): level 1 hides Rotate and Remove; they keep
+		# their keys and keycaps for when they appear.
+		_check(rotate != null and remove != null and not rotate.is_visible_in_tree() and not remove.is_visible_in_tree(),
+			"level 1 hides Rotate and Remove")
 		_check(rotate != null and rotate.text == "Rotate" and Keycap.key_of(rotate) == "Q" and rotate.accessibility_description.ends_with("Shortcut: Q."), "the Rotate button shows Q as a keycap (%s)" % (Keycap.key_of(rotate) if rotate != null else ""))
 		_check(remove != null and Keycap.key_of(remove) == "X" and remove.accessibility_description.ends_with("Shortcut: X, Delete or Backspace."), "the Remove button names its three keys")
 		_check(pulse != null and Keycap.key_of(pulse) == "P" and pulse.tooltip_text.ends_with("Shortcut: P."), "the Pulse button names P")

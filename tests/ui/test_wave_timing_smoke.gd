@@ -55,6 +55,10 @@ const SCRATCH_SAVE: String = "user://test_wave_timing_save.cfg"
 const SCRATCH_SETTINGS: String = "user://test_wave_timing_settings.cfg"
 ## The Standard planning time injected for the auto-pulse tests.
 const AUTO_SECONDS: int = 20
+## REVEAL (simpler start, HudReveal): the wave timer is shown only on a level
+## with an auto-pulse (World 5), so the timer's own cases run on level 21,
+## the first of them; its stopwatch with the player's timer setting Off.
+const TIMED_LEVEL: int = 21
 
 
 ## Counts engine errors (not warnings) logged while the test runs.
@@ -330,9 +334,11 @@ func _test_every_level() -> void:
 			and indicator.caption_text() == "Next wave" and indicator.accessibility_name.contains("Wave 1 of %d" % total),
 			"%s: heading '%s', the per-source list '%s' and the accessible text '%s'" % [label, indicator.caption_text(),
 				"" if preview == null else String(preview.get("accessibility_name")).left(50), indicator.accessibility_name.left(60)])
-		_check(indicator.focus_mode == Control.FOCUS_ALL and timer.is_visible_in_tree(), "%s: the indicator is focusable, the timer shown" % label)
-		# Spec 15.12: World 5 (levels 21-25) is timed, the levels before it are not.
+		# Spec 15.12: World 5 (levels 21-25) is timed, the levels before it are
+		# not; the timer shows only on a timed level (REVEAL).
 		var timed: bool = n >= 21
+		_check(indicator.focus_mode == Control.FOCUS_ALL and timer.is_visible_in_tree() == timed,
+			"%s: the indicator is focusable, the timer %s" % [label, "shown" if timed else "hidden"])
 		_check(pacer.clock.is_auto() == timed and timer.is_auto() == timed,
 			"%s: %s" % [label, "counts down to an auto-pulse" if timed else "has no auto-pulse"])
 		_navigations.clear()
@@ -378,7 +384,9 @@ func _test_every_level() -> void:
 
 func _test_timing_metric() -> void:
 	_section("timing metric")
-	var board: Control = await _make_board({"level_number": 1})
+	# The stopwatch: a timed level with the player's timer setting Off.
+	_settings.call("set_auto_pulse_timer", WaveClock.TIMER_OFF)
+	var board: Control = await _make_board({"level_number": TIMED_LEVEL})
 	var pacer: WavePacer = _pacer_of(board)
 	var timer: PulseTimer = _timer_of(board)
 	var indicator: WaveIndicator = _indicator_of(board)
@@ -393,7 +401,7 @@ func _test_timing_metric() -> void:
 	board.call("close_dialog")
 	pacer.step(3.0)
 	timer.refresh()
-	_check(is_equal_approx(pacer.clock.plan_elapsed, 3.0) and timer.main_text() == "Planning 0:03",
+	_check(timer.is_visible_in_tree() and is_equal_approx(pacer.clock.plan_elapsed, 3.0) and timer.main_text() == "Planning 0:03",
 		"planning time counts: '%s'" % timer.main_text())
 	_check(indicator.accessibility_name.contains("Planning time 3 seconds"), "the indicator says the planning time ('%s')" % indicator.accessibility_name)
 	board.call("show_hint")
@@ -426,14 +434,16 @@ func _test_timing_metric() -> void:
 	_check(state.has("timing"), "the resume state carries the timing")
 	await _free(board)
 	_check(not is_instance_valid(pacer), "the pacer is freed with the board")
-	var resumed: Control = await _make_board({"level_number": 1, "resume": state})
+	var resumed: Control = await _make_board({"level_number": TIMED_LEVEL, "resume": state})
 	var again: WavePacer = _pacer_of(resumed)
 	again.set_process(false)
 	# (A couple of real frames pass before the frame loop is turned off.)
 	_check(again.clock.records.size() == 1 and again.clock.wave == 1 and absf(again.clock.plan_elapsed - 2.0) < 0.25,
 		"the resumed board continues the clock (wave %d, plan %.1f, %d record)" % [again.clock.wave + 1, again.clock.plan_elapsed, again.clock.records.size()])
 	_check(_indicator_of(resumed).title_text() == "Wave 2 of %d" % _session_of(resumed).turns_total, "the resumed indicator is on wave 2")
+	_check(_timer_of(resumed).is_visible_in_tree(), "the resumed level shows its timer")
 	await _free(resumed)
+	_settings.call("set_auto_pulse_timer", WaveClock.TIMER_STANDARD)
 	_check_no_errors("in the timing metric tests")
 
 
@@ -443,15 +453,18 @@ func _test_timing_metric() -> void:
 
 func _test_auto_pulse_fires() -> void:
 	_section("auto-pulse fires at zero")
-	var board: Control = await _make_board({"level_number": 1})
+	var board: Control = await _make_board({"level_number": TIMED_LEVEL})
 	var session: GameSession = _session_of(board)
 	var quiet_height: float = _timer_of(board).custom_minimum_size.y
 	var pacer: WavePacer = _inject_auto(board, AUTO_SECONDS)
+	# Level 21 ends in chaos on an empty wave: the auto-pulse plays wave 1's
+	# stored solution (placing it holds nothing).
+	board.call("play_solution_step")
 	var timer: PulseTimer = _timer_of(board)
 	timer.refresh()
 	_check(quiet_height > 0.0 and is_equal_approx(timer.custom_minimum_size.y, quiet_height),
 		"the countdown line is as tall as the quiet line (%.0f / %.0f px), so a timed level fits the HUD" % [timer.custom_minimum_size.y, quiet_height])
-	_check(pacer.clock.is_auto() and is_equal_approx(pacer.clock.limit, float(AUTO_SECONDS)) and pacer.clock.phase == WaveClock.PHASE_BREAK,
+	_check(timer.is_visible_in_tree() and pacer.clock.is_auto() and is_equal_approx(pacer.clock.limit, float(AUTO_SECONDS)) and pacer.clock.phase == WaveClock.PHASE_BREAK,
 		"the injected level counts down %d s after a break" % AUTO_SECONDS)
 	pacer.step(1.0)
 	timer.refresh()
@@ -497,8 +510,9 @@ func _test_auto_pulse_fires() -> void:
 
 func _test_last_moment_and_early_pulse() -> void:
 	_section("pulse at the last moment, early pulse")
-	var board: Control = await _make_board({"level_number": 1})
+	var board: Control = await _make_board({"level_number": TIMED_LEVEL})
 	var pacer: WavePacer = _inject_auto(board, AUTO_SECONDS)
+	board.call("play_solution_step")
 	pacer.step(WaveClock.BREAK_SECONDS + float(AUTO_SECONDS) - 0.05)
 	var pulses_before: int = _pulses
 	_check(pacer.fired_count == 0 and pacer.clock.time_left() > 0.0, "50 ms left (%.2f)" % pacer.clock.time_left())
@@ -509,6 +523,7 @@ func _test_last_moment_and_early_pulse() -> void:
 	board.call("skip_replay")
 	_check(pacer.clock.records.size() == 1 and not bool(pacer.clock.records[0]["auto"]), "the wave is recorded as the player's pulse")
 	# Early pulse in wave 2.
+	board.call("play_solution_step")
 	pacer.step(WaveClock.BREAK_SECONDS + 3.0)
 	_check(bool(board.call("start_pulse")), "an early pulse with %d s left" % pacer.clock.seconds_left())
 	pacer.step(500.0)
@@ -534,7 +549,7 @@ func _test_cue_holds_nothing() -> void:
 
 func _test_holds() -> void:
 	_section("the countdown pauses")
-	var board: Control = await _make_board({"level_number": 1})
+	var board: Control = await _make_board({"level_number": TIMED_LEVEL})
 	var pacer: WavePacer = _inject_auto(board, AUTO_SECONDS)
 	pacer.step(WaveClock.BREAK_SECONDS + 5.0)
 	var left: float = pacer.clock.time_left()
@@ -582,7 +597,7 @@ func _test_holds() -> void:
 
 func _test_timer_settings() -> void:
 	_section("timer settings")
-	var board: Control = await _make_board({"level_number": 1})
+	var board: Control = await _make_board({"level_number": TIMED_LEVEL})
 	var pacer: WavePacer = _inject_auto(board, AUTO_SECONDS)
 	var timer: PulseTimer = _timer_of(board)
 	var expected: Dictionary = {WaveClock.TIMER_STANDARD: 20.0, WaveClock.TIMER_LONG: 40.0, WaveClock.TIMER_VERY_LONG: 80.0, WaveClock.TIMER_OFF: 0.0}
@@ -598,12 +613,14 @@ func _test_timer_settings() -> void:
 	# A new level under Long starts with 40 s.
 	_settings.call("set_auto_pulse_timer", WaveClock.TIMER_LONG)
 	pacer = _inject_auto(board, AUTO_SECONDS)
+	board.call("play_solution_step")
 	pacer.step(WaveClock.BREAK_SECONDS + 39.5)
 	_check(pacer.fired_count == 0, "Long: nothing after 39.5 s")
 	pacer.step(1.0)
 	_check(pacer.fired_count == 1, "Long: the pulse fires at 40 s")
 	board.call("skip_replay")
 	_settings.call("set_auto_pulse_timer", WaveClock.TIMER_VERY_LONG)
+	board.call("play_solution_step")
 	pacer.step(WaveClock.BREAK_SECONDS + 79.5)
 	_check(pacer.fired_count == 1, "Very long, applied mid-level: nothing after 79.5 s")
 	pacer.step(1.0)
@@ -617,7 +634,7 @@ func _test_timer_settings() -> void:
 func _test_reduced_motion() -> void:
 	_section("reduced motion")
 	_settings.call("set_reduced_motion", true)
-	var board: Control = await _make_board({"level_number": 1})
+	var board: Control = await _make_board({"level_number": TIMED_LEVEL})
 	var pacer: WavePacer = _inject_auto(board, AUTO_SECONDS)
 	var timer: PulseTimer = _timer_of(board)
 	pacer.step(WaveClock.BREAK_SECONDS + 0.4)

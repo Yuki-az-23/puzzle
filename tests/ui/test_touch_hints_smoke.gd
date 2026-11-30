@@ -70,6 +70,7 @@ const LevelData := preload("res://src/levels/level_data.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
+const HudReveal := preload("res://src/systems/hud_reveal.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://test_touch_hints_save.cfg"
@@ -80,6 +81,12 @@ const ESSENTIAL: Array[String] = [
 	"OperatorTray", "EditRow", "PulseTimer", "PulseButton", "ButtonRow",
 	"RewindButton", "RewindFirstButton",
 ]
+## ESSENTIAL nodes the level's HudReveal decides (simpler start): the rest
+## are always shown.
+const REVEAL_OF: Dictionary = {
+	"ScoreDisplay": &"ScoreDisplay", "WavePreview": &"WavePreview", "PulseTimer": &"PulseTimer",
+	"RewindButton": &"RewindControl", "RewindFirstButton": &"RewindControl", "EditRow": &"RotateButton",
+}
 
 
 class ErrorCatcher:
@@ -348,7 +355,10 @@ func _test_hud(n: int, where: String) -> void:
 		"%s level %d: the rewind control draws no key and its tooltip names none ('%s')" % [where, n, rewind_button.tooltip_text if rewind_button != null else ""])
 	var view: Rect2 = root.get_visible_rect()
 	var outside: PackedStringArray = PackedStringArray()
+	var level: LevelData = _levels.call(&"load_level", n)
 	for node_name: String in ESSENTIAL:
+		if REVEAL_OF.has(node_name) and not HudReveal.shown(REVEAL_OF[node_name], level):
+			continue
 		var node: Control = hud.find_child(node_name, true, false) as Control
 		if node == null or not node.is_visible_in_tree():
 			outside.append("%s missing" % node_name)
@@ -666,10 +676,13 @@ func _check_capless(node: Node, names: Array, what: String) -> void:
 	_check(wrong.is_empty(), "%s: no cap and no keyed tooltip on %s %s" % [what, str(names), str(wrong)])
 
 
-## The ops whose tray button's last draw put a key on it.
+## The ops whose tray button's last draw put a key on it (the tiles the
+## level shows; a hidden tile draws nothing).
 func _tray_drawn_keys(tray: Control) -> PackedStringArray:
 	var drawn: PackedStringArray = PackedStringArray()
 	for op: int in GameTypes.OP_TYPE_COUNT:
+		if not bool(tray.call(&"tile_shown", op)):
+			continue
 		if not bool(tray.call(&"was_drawn", op)):
 			drawn.append("%d never drawn" % op)
 		elif str(tray.call(&"last_drawn_key", op)) != "":
@@ -722,6 +735,8 @@ func _test_key_press() -> void:
 		"the Tutorial pill has its cap back")
 	var redrawn: bool = true
 	for op: int in GameTypes.OP_TYPE_COUNT:
+		if not bool(tray.call(&"tile_shown", op)):
+			continue
 		redrawn = redrawn and str(tray.call(&"last_drawn_key", op)) == OperatorTray.shortcut_key(op)
 	_check(redrawn, "the tray redraws its key numbers")
 	_check(str(hud.get("rewind_control").call(&"_key_text")) == KeyBindings.label(KeyBindings.REWIND), "the rewind control draws its key again")
