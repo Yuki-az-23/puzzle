@@ -26,6 +26,17 @@ const BANNED: PackedStringArray = [
 	"дробл", "Дробл", "дробит", "Дробит", "дробить", "Дробить",
 	"осколк", "уламк",
 	"разбива", "Разбей", "розбива", "Розбий",
+	# Kin merges («сливает» / «зливає»), never adds up. The stems leave «сложена»
+	# / «складено» (the splash picture "is made of" lines) alone.
+	"сложил", "Сложил", "складыва", "Складыва",
+	"склал", "Склал", "складає", "Складає", "складат", "Складат",
+]
+
+## Tide 5+ is «сжимает вдвое» / «стискає вдвічі»; «коллапс» / «колапс» stays
+## only inside these proper names (a combo and the level 8 name).
+const COLLAPSE_NAMES: PackedStringArray = [
+	"Квантовый коллапс", "Коллапс волны",
+	"Квантовий колапс", "Колапс хвилі",
 ]
 
 ## "turn" in the round sense, as a whole word (a capital "Ход " too). Russian
@@ -120,6 +131,22 @@ func test_no_banned_word() -> void:
 		assert_true(found.is_empty(), "old words:\n" + "\n".join(found))
 
 
+func _stray_collapse(value: String) -> String:
+	var rest: String = value
+	for name: String in COLLAPSE_NAMES:
+		rest = rest.replace(name, "")
+	for word: String in ["оллапс", "олапс"]:
+		if rest.to_lower().contains(word):
+			return "«%s» outside a name in «%s»" % [word, value]
+	return ""
+
+
+func test_collapse_only_in_names() -> void:
+	for code: StringName in CODES:
+		var found: PackedStringArray = _offenders(code, _stray_collapse, PackedStringArray())
+		assert_true(found.is_empty(), "«коллапс» for Tide:\n" + "\n".join(found))
+
+
 func test_a_round_is_a_wave() -> void:
 	for code: StringName in CODES:
 		var pattern: RegEx = RegEx.create_from_string(str(ROUND_WORD[code]))
@@ -138,6 +165,8 @@ func test_the_replay_is_a_flight() -> void:
 		assert_true(str(entries.get("Replay %s", "")).to_lower().begins_with("пол"), "%s Replay %%s is a flight" % code)
 
 
+## Only keys with a capital "Pulse" (the button) are checked here; a lowercase
+## "pulse" in a sentence ("when you pulse") is covered by the «импульс» ban.
 func test_pulse_is_pusk() -> void:
 	for code: StringName in CODES:
 		var entries: Dictionary = I18n.catalog(code)
