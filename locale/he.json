@@ -1518,5 +1518,5 @@
 	"{key:show_hint} hint": "{key:show_hint} רמז",
 	"{key:open_tutorial} tutorial": "{key:open_tutorial} הדרכה",
 	"{key:restart_level} restart": "{key:restart_level} מחדש",
-	"%s · %s (key hint list)": "%s · %s (key hint list)"
+	"%s · %s (key hint list)": "%s · %s"
 }

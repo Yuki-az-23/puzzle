@@ -1028,7 +1028,7 @@ func _test_key_hints() -> void:
 		# KEY LINE (hud.gd): only the shown controls, with the bound keys.
 		var hud_one: Control = _find("HUD") as Control
 		var line_one: String = Keycap.plain_text(str(hud_one.call(&"key_line_text"))) if hud_one != null else ""
-		_check(line_one.contains("F5 restart") and not line_one.contains("B ") and not line_one.contains("Q turn") and not line_one.contains("remove"),
+		_check(line_one.contains("F5 restart") and not line_one.contains("rewind") and not line_one.contains("Q turn") and not line_one.contains("remove"),
 			"level 1's key line names only the shown controls (%s)" % line_one)
 		_check(restart != null and restart.accessibility_description.ends_with("Shortcut: F5."), "Restart names F5")
 		_check(menu != null and menu.accessibility_description.ends_with("Shortcut: Escape."), "Menu names Escape")
@@ -1056,6 +1056,13 @@ func _test_key_hints() -> void:
 			var line_five: String = Keycap.plain_text(str(hud_five.call(&"key_line_text"))) if hud_five != null else ""
 			_check(line_five.contains("Y turn") and line_five.contains("B rewind") and line_five.contains("remove"),
 				"level 5's key line names turn and rewind with the bound keys (%s)" % line_five)
+			var old_size: Vector2i = root.size
+			root.size = Vector2i(1280, 720)
+			await _frames(4)
+			var kl: Control = hud_five.get("key_line") as Control if hud_five != null else null
+			_check(kl != null and kl.is_visible_in_tree(), "the key line is visible on a landscape keyboard board")
+			root.size = old_size
+			await _frames(2)
 	else:
 		print("  skip  the game board or level 1 is not there")
 	_bindings.reset_all()

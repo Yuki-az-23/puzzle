@@ -607,4 +607,3 @@ func _draw_first() -> void:
 	var glyph: float = _unit(GLYPH_PX)
 	var x: float = roundf((area.x - _glyph_width()) * 0.5)
 	_draw_glyph(button, &"to_first", Rect2(Vector2(x, roundf((area.y - glyph) * 0.5)), Vector2(_glyph_width(), glyph)), _ink(button))
-	_refresh()

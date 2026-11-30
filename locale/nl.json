@@ -1525,5 +1525,5 @@
 	"{key:show_hint} hint": "{key:show_hint} hint",
 	"{key:open_tutorial} tutorial": "{key:open_tutorial} tutorial",
 	"{key:restart_level} restart": "{key:restart_level} herstart",
-	"%s · %s (key hint list)": "%s · %s (key hint list)"
+	"%s · %s (key hint list)": "%s · %s"
 }
