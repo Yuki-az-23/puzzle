@@ -3982,6 +3982,7 @@ func _test_start_policy() -> void:
 	var session: GameSession = _session_of(board)
 	_check(not board.call("is_dialog_open") and board.call("is_cue_shown"), "level 7: the cue shows, no panel")
 	_check(status.text.contains("New: the gauge") and status.text.contains("Press T for the tutorial."), "level 7: the cue names the key ('%s')" % status.text)
+	_check(str(board.call("cue_text", true)).ends_with("Press T for the tutorial."), "level 7: the cue still ends with the suffix")
 	_check(status.accessibility_name == board.call("cue_text", false), "level 7: the spoken cue ('%s')" % status.accessibility_name)
 	var cue_line: String = status.text
 	var cell: Vector2i = _free_cells(session, 1)[0]
@@ -4158,14 +4159,29 @@ func _test_guided_start() -> void:
 	_check(op != null and op.type == GameTypes.OpType.ADDER and op.dir == GameTypes.DIR_RIGHT, "level 1: a Kin facing right stands on the guide cell")
 	_check(board.call("guide_cell") == NO_CELL, "level 1: the first placement puts the glow out")
 	_check(_announcements > heard, "level 1: the placement itself is announced as always")
-	# Task 4 check: the status line says "Now Pulse." once every operator in
-	# stock is placed on a guided level's first wave. Task 4 turns this note
-	# into a real assert.
+	# Every operator in stock is placed on the first wave: the status says what to do.
+	for extra: Dictionary in HintPlanner.target_arrangement(level, 0):
+		if session.operators_unused() > 0 and extra["pos"] != target:
+			board.call("place_operator_at", extra["pos"])
+	_check(session.operators_unused() == 0, "level 1: every Kin in stock is placed (%d left)" % session.operators_unused())
 	var status_text: String = _status_label_of(board).text
-	if status_text == "Now Pulse.":
-		print("  ok    level 1: the status line says Now Pulse. (Task 4 check)")
-	else:
-		print("  NOTE  level 1: the status line is '%s', not 'Now Pulse.' yet (Task 4 check, pending)" % status_text)
+	_check(status_text == "Now Pulse.", "level 1: the status line says 'Now Pulse.' once the Kin is placed ('%s')" % status_text)
+	# During the replay: plain words on screen, the step count for screen readers.
+	board.call("start_pulse")
+	var replay_label: Label = _status_label_of(board)
+	_check(board.call("is_replaying") and replay_label.text == "Watch the pulse.", "level 1: the replay status says 'Watch the pulse.' ('%s')" % replay_label.text)
+	_check(replay_label.accessibility_name.begins_with("Cascade step") or replay_label.accessibility_name.begins_with("Particles enter"),
+		"level 1: the replay status is spoken as the step ('%s')" % replay_label.accessibility_name)
+	await _wait_for_replay(board, 20.0)
+	_check(board.call("restart_level"), "level 1: restart_level() after the replay")
+	await _frames(2)
+	session = _session_of(board)
+	_check(board.call("place_operator_at", target), "level 1: the Kin is placed again after the restart")
+	_check(_status_label_of(board).text != "Now Pulse.", "level 1: one Kin of two placed does not say 'Now Pulse.'")
+	# The cue suffix (simpler start): none on levels 1-5.
+	var board_script: GDScript = board.get_script()
+	_check(not board_script.call("cue_has_suffix", 1) and not board_script.call("cue_has_suffix", 5), "cue_has_suffix: false for levels 1 and 5")
+	_check(board_script.call("cue_has_suffix", 6) and board_script.call("cue_has_suffix", 21), "cue_has_suffix: true for levels 6 and 21")
 	# A removal does not light it again.
 	_check(board.call("remove_operator_at", target), "level 1: the Kin is removed again")
 	_check(board.call("guide_cell") == NO_CELL, "level 1: a removal does not light the glow again")

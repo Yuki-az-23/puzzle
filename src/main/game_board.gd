@@ -1202,6 +1202,12 @@ func is_cue_shown() -> bool:
 	return _cue_shown
 
 
+## Whether a level's cue ends with the pointer to the tutorial ("Press T for
+## the tutorial."): not on levels 1-5, where the guided start teaches by doing.
+static func cue_has_suffix(level_number: int) -> bool:
+	return level_number > 5
+
+
 ## The cue line of this level ("" when it has none): the level's cue and how
 ## to see more. `written`: the status line's text, without the key while key
 ## hints are hidden (spec 15.23); else the spoken form, with the key.
@@ -1209,6 +1215,8 @@ func cue_text(written: bool = true) -> String:
 	if level == null or not level.has_cue():
 		return ""
 	var cue: String = I18n.t_data(level.cue).strip_edges()
+	if not cue_has_suffix(level.number):
+		return cue
 	var key: String = KeyBindings.label(KeyBindings.TUTORIAL)
 	if not key.is_empty() and (not written or Keycap.hints_shown()):
 		return I18n.t("%s Press %s for the tutorial.") % [cue, key]
@@ -1222,7 +1230,10 @@ func cue_text(written: bool = true) -> String:
 func cue_short_text() -> String:
 	if level == null or not level.has_cue() or Keycap.hints_shown():
 		return ""
-	return I18n.t("%s Tap Tutorial.") % I18n.t_data(level.cue).strip_edges()
+	var cue: String = I18n.t_data(level.cue).strip_edges()
+	if not cue_has_suffix(level.number):
+		return cue
+	return I18n.t("%s Tap Tutorial.") % cue
 
 
 ## True while the animated tutorial is open (is_dialog_open() is true too).
@@ -1620,7 +1631,10 @@ func place_operator_at(pos: Vector2i, op_type: int = -1, dir: Vector2i = Vector2
 	var rotate_key: String = _shown_key(_key_rotate)
 	var tap: String = I18n.t("Tap it to rotate.") if rotate_key.is_empty() else I18n.t("Tap it or press %s to rotate.") % rotate_key
 	var tap_spoken: String = I18n.t("Tap it to rotate.") if _key_rotate.is_empty() else I18n.t("Tap it or press %s to rotate.") % _key_rotate
-	_set_status(text + " " + tap, false, text + " " + tap_spoken)
+	if _guided_ready_to_pulse():
+		_set_plan_status()
+	else:
+		_set_status(text + " " + tap, false, text + " " + tap_spoken)
 	_announce(text)
 	_log_add("place", {"op": GameTypes.op_type_key(type), "cell": ActionLog.cell(pos), "dir": GameTypes.DIRECTIONS.find(facing)})
 	return true
@@ -3080,6 +3094,8 @@ func _plan_status(written: bool = true) -> String:
 	var rotate_key: String = _shown_key(_key_rotate) if written else _key_rotate
 	var remove_key: String = _shown_key(_key_remove) if written else _key_remove
 	var select_key: String = _shown_key(_key_select) if written else _key_select
+	if _guided_ready_to_pulse():
+		return I18n.t("Now Pulse.")
 	if _armed >= 0:
 		var op_name: String = GameTypes.op_name(_armed)
 		var facing: String = GameTypes.dir_word(_place_dir)
@@ -3103,6 +3119,13 @@ func _plan_status(written: bool = true) -> String:
 			return I18n.t("Pick an operator, place it, then press Pulse.")
 		return I18n.t("Pick an operator (keys %s), place it, then press Pulse.") % select_key
 	return I18n.t("Press Pulse to send this wave.")
+
+
+## GUIDE: a guided level's first wave with every operator in stock placed.
+func _guided_ready_to_pulse() -> bool:
+	return level != null and level.guide and session != null and not session.is_finished \
+		and session.turn_index == 0 and session.phase == GameSession.PHASE_PLAN \
+		and session.operators_unused() == 0 and session.grid.operator_count() > 0
 
 
 func _board_description() -> String:
@@ -4701,7 +4724,7 @@ func _start_step(index: int) -> void:
 	_replay_moves.clear()
 	var step: Array = _replay_result.steps[index]
 	if not _replay_instant:
-		_set_status(I18n.t("Cascade step %d of %d.") % [index, maxi(1, _replay_result.step_count)] if index > 0 else I18n.t("Particles enter the grid."))
+		_set_status(I18n.t("Watch the pulse."), false, I18n.t("Cascade step %d of %d.") % [index, maxi(1, _replay_result.step_count)] if index > 0 else I18n.t("Particles enter the grid."))
 
 	# Everything moves first. Particles heading for the same cell line up on
 	# their travel line (THE STACK in the header; ParticleSpawner.line_up()).
