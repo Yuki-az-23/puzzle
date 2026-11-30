@@ -141,9 +141,13 @@ extends RefCounted
 ##   "allow_static": false,         optional (spec 15.12). true tells the level
 ##                                  verifier that reaching 3 stars while keeping
 ##                                  the solution's round-1 arrangement for every
-##                                  round is intended. Meant for level 1 at
-##                                  most; every other level must make the player
+##                                  round is intended. Meant for levels 1-3
+##                                  at most; every other level must make the player
 ##                                  re-plan between pulses.
+##
+##   "guide": false,                optional (simpler start). true marks a
+##                                  guided level: the board walks the player
+##                                  through it. Not true or false = a warning.
 ##
 ##   "auto_pulse": {                optional (spec 15.12); null or missing = the
 ##     "plan_seconds": 40           player fires every pulse. Otherwise the board
@@ -311,7 +315,7 @@ const KNOWN_KEYS: Array[String] = [
 	"id", "number", "name", "world", "intro", "hint", "cue", "grid_size",
 	"operators_available", "sources", "collection_zones", "obstacles", "entropy",
 	"turns", "required_combos", "stars", "allow_trivial", "solution", "tutorial",
-	"allow_static", "auto_pulse",
+	"allow_static", "auto_pulse", "guide",
 ]
 ## "auto_pulse".plan_seconds must be within this range (spec 15.12).
 const AUTO_PULSE_MIN_SECONDS: int = 10
@@ -381,8 +385,10 @@ var star_3: int = 0
 ## The level may be won without placing any operator (verifier hint).
 var allow_trivial: bool = false
 ## Reaching 3 stars with the round-1 arrangement left in place is intended
-## (verifier hint, spec 15.12; level 1 at most).
+## (verifier hint, spec 15.12; levels 1-3 at most).
 var allow_static: bool = false
+## A guided level (simpler start): the board walks the player through it.
+var guide: bool = false
 ## Auto-pulse (spec 15.12): seconds of Plan phase, at the Standard timer
 ## setting, after which the board fires the pulse itself. 0 = the player fires
 ## every pulse (no "auto_pulse" in the file). See has_auto_pulse().
@@ -564,6 +570,11 @@ func _parse(data: Dictionary) -> void:
 			allow_static = data["allow_static"]
 		else:
 			errors.append("allow_static: must be true or false")
+	if data.has("guide"):
+		if typeof(data["guide"]) == TYPE_BOOL:
+			guide = data["guide"]
+		else:
+			warnings.append("guide: must be true or false")
 	_parse_auto_pulse(data)
 
 

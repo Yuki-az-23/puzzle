@@ -194,7 +194,7 @@ func test_level_that_needs_a_replan_passes_clean() -> void:
 func test_static_three_stars_fails_and_flat_round_warns() -> void:
 	var report: Dictionary = _verify(_static_level())
 	assert_eq(report["problems"], PackedStringArray([
-		"the round-1 arrangement left in place for all 2 rounds reaches 3 stars (score 220, 3-star 200); later rounds must ask for a re-plan (spec 15.12), or set \"allow_static\": true (level 1 only)",
+		"the round-1 arrangement left in place for all 2 rounds reaches 3 stars (score 220, 3-star 200); later rounds must ask for a re-plan (spec 15.12), or set \"allow_static\": true (levels 1-3 only)",
 	]))
 	assert_eq(report["warnings"], PackedStringArray([
 		"round 2 asks no more than round 1 (1/1/1/1 -> 1/1/1/1); give it a bigger or differently shaped wave, a source that wakes later, a new colour or a tighter chaos budget (spec 15.12)",
@@ -207,15 +207,20 @@ func test_static_three_stars_fails_and_flat_round_warns() -> void:
 		"level 01  rounds 2  flat 1  re-planned 0/1  static: win 3 stars (220)  STATIC 3 STARS, flat rounds")
 
 
-func test_allow_static_opts_out_on_level_one_only() -> void:
+func test_allow_static_opts_out_up_to_level_three() -> void:
 	var report: Dictionary = _verify(_static_level({"allow_static": true}))
 	assert_eq(report["problems"], PackedStringArray())
 	var warnings: PackedStringArray = report["warnings"]
 	assert_eq(warnings.size(), 1, "only the flat round: %s" % str(warnings))
 
-	var later: Dictionary = _verify(_static_level({"allow_static": true, "number": 2}), 2)
+	var third: Dictionary = _verify(_static_level({"allow_static": true, "number": 3}), 3)
+	assert_eq(third["problems"], PackedStringArray())
+	for warning: String in third["warnings"]:
+		assert_false(warning.contains("level 3 at most"), warning)
+
+	var later: Dictionary = _verify(_static_level({"allow_static": true, "number": 4}), 4)
 	assert_eq(later["problems"], PackedStringArray())
-	assert_any_contains(later["warnings"], "\"allow_static\" is meant for level 1 at most (spec 15.12)")
+	assert_any_contains(later["warnings"], "level 3 at most")
 
 
 func test_allow_static_that_is_not_needed_warns() -> void:

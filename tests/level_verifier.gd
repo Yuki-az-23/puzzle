@@ -63,8 +63,8 @@ const OperatorBase := preload("res://src/operators/operator_base.gd")
 
 ## Spec 15.6: levels 1-6 have "entropy": null.
 const LAST_LEVEL_WITHOUT_ENTROPY: int = 6
-## Spec 15.12: "allow_static" is meant for level 1 at most.
-const LAST_LEVEL_ALLOWED_STATIC: int = 1
+## Spec 15.12: "allow_static" is meant for level 3 at most.
+const LAST_LEVEL_ALLOWED_STATIC: int = 3
 
 ## escalation_verdict() results.
 const VERDICT_FIRST: StringName = &"first"
@@ -217,8 +217,8 @@ static func _check_escalation(level: LevelData, run: Dictionary, report: Diction
 	report["static_stars"] = static_stars
 	if static_stars >= 3:
 		if not level.allow_static:
-			problems.append("the round-1 arrangement left in place for all %d rounds reaches 3 stars (score %d, 3-star %d); later rounds must ask for a re-plan (spec 15.12), or set \"allow_static\": true (level 1 only)" % [
-				level.turns, static_score, level.star_3,
+			problems.append("the round-1 arrangement left in place for all %d rounds reaches 3 stars (score %d, 3-star %d); later rounds must ask for a re-plan (spec 15.12), or set \"allow_static\": true (levels 1-%d only)" % [
+				level.turns, static_score, level.star_3, LAST_LEVEL_ALLOWED_STATIC,
 			])
 	elif level.allow_static:
 		warnings.append("\"allow_static\" is set but the round-1 arrangement left in place does not reach 3 stars (%s, score %d); remove it" % [

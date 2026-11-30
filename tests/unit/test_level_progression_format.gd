@@ -97,6 +97,17 @@ func test_allow_static() -> void:
 	assert_eq(_errors({"allow_static": 1}), PackedStringArray(["allow_static: must be true or false"]))
 
 
+func test_guide() -> void:
+	var level: LevelData = _load({"guide": true})
+	assert_true(level.is_valid())
+	assert_true(level.guide)
+	assert_eq(level.warnings, PackedStringArray(), "a known key gives no warning")
+	assert_false(_load({}).guide, "false without the key")
+	var bad: LevelData = _load({"guide": "yes"})
+	assert_false(bad.guide)
+	assert_eq(bad.warnings.size(), 1, str(bad.warnings))
+
+
 ## Spec 15.12: auto-pulse belongs to World 5 (and, at most, the end of
 ## World 4), starts generous and tightens gently. The shipped levels: none
 ## before level 20, every World 5 level timed, never longer than the level
