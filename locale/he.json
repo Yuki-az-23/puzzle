@@ -357,6 +357,8 @@
 	"Retry and show my mistakes": "לנסות שוב עם סימון טעויות",
 	"Plays level %d again and marks the cells where this attempt went wrong.": "משחק שוב את שלב %d ומסמן את התאים שבהם הניסיון הזה השתבש.",
 	"Level select": "בחירת שלב",
+	"Levels": "שלבים",
+	"Level %d · %s": "שלב %d · %s",
 	"Returns to the level select.": "חוזר לבחירת השלב.",
 	"Level %d is not available yet. More levels are coming soon.": "שלב %d עוד לא זמין. עוד שלבים בדרך.",
 	"Level %d is still locked.": "שלב %d עדיין נעול.",
@@ -417,7 +419,6 @@
 	"Dismiss": "סגירה",
 	"Hides the browser recommendation.": "מסתיר את המלצת הדפדפן.",
 	"Opens the level select.": "פותח את בחירת השלב.",
-	"Continue: Level %d": "המשך: שלב %d",
 	"%s, operator facing %s, row %d, column %d": "%s, אופרטור שפונה %s, שורה %d, עמודה %d",
 	"And %s more smaller mistakes.": [
 		"ועוד %s טעות קטנה יותר.",

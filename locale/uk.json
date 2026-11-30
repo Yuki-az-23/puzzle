@@ -378,6 +378,8 @@
 	"Retry and show my mistakes": "Ще раз з мітками помилок",
 	"Plays level %d again and marks the cells where this attempt went wrong.": "Запускає рівень %d знову й позначає клітинки, де ця спроба пішла не так.",
 	"Level select": "Рівні",
+	"Levels": "Рівні",
+	"Level %d · %s": "Рівень %d · %s",
 	"Returns to the level select.": "Повертає до вибору рівня.",
 	"Level %d is not available yet. More levels are coming soon.": "Рівень %d поки недоступний. Незабаром будуть нові рівні.",
 	"Level %d is still locked.": "Рівень %d поки закритий.",
@@ -441,7 +443,6 @@
 	"Dismiss": "Сховати",
 	"Hides the browser recommendation.": "Ховає пораду щодо браузера.",
 	"Opens the level select.": "Відкриває вибір рівня.",
-	"Continue: Level %d": "Продовжити: рівень %d",
 	"%s, operator facing %s, row %d, column %d": "%s, оператор, дивиться %s, рядок %d, стовпець %d",
 	"And %s more smaller mistakes.": [
 		"І ще %s дрібна помилка.",

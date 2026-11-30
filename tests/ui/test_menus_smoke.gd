@@ -79,6 +79,7 @@ extends SceneTree
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 const CalmShadeBox := preload("res://src/ui/calm_shade_box.gd")
+const HudIcons := preload("res://src/ui/hud_icons.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://test_menus_smoke_save.cfg"
@@ -201,6 +202,7 @@ func _run() -> void:
 	await _frames(4)
 
 	await _test_title()
+	await _test_title_progress()
 	await _test_consent_look()
 	await _test_level_select()
 	await _test_high_contrast()
@@ -247,8 +249,8 @@ func _test_title() -> void:
 	var play: Button = _find("PlayButton") as Button
 	_check(play != null and play.size.y >= UiStyle.SIZE_BUTTON_PRIMARY, "the primary button is at least %d px tall (%.0f)" % [UiStyle.SIZE_BUTTON_PRIMARY, play.size.y if play != null else -1.0])
 	var level_select: Button = _find("LevelSelectButton") as Button
-	_check(level_select != null and level_select.text == "Level select", "the level select button is in sentence case")
-	_check(_variation("LevelSelectButton") == UiStyle.BUTTON_GLASS, "the secondary buttons are glass pills")
+	_check(level_select != null and not level_select.visible, "a fresh save: no Levels button")
+	_check(_variation("SettingsButton") == UiStyle.BUTTON_GLASS, "the icon row's buttons are glass pills")
 	var caps: RichTextLabel = _find("KeyHintCaps") as RichTextLabel
 	_check(caps != null and caps.is_visible_in_tree() and caps.get_parsed_text().length() > 0, "the key hint is shown as keycaps")
 	_check(caps != null and caps.accessibility_name == _screen().call(&"key_hint_text"), "the keycap hint reads as the plain sentence")
@@ -272,6 +274,63 @@ func _test_title() -> void:
 	_check(pill != null and pill.is_visible_in_tree() and screen.call(&"pills_turning") and screen.is_processing(), "Light graphics: the pills turn and the title processes")
 	await _check_pills_turn(screen)
 	await _set_setting(&"graphics", &"graphics", &"full")
+	await _navigate(&"title")
+
+
+## One Play with the next level under it and the icon row (spec "simpler
+## start", the title; Review Focus 5). A fresh save: Levels and the stars
+## hidden, Play focused, its subline "Level 1 · First Pulse". A save with
+## old records on levels 1-3: Levels and the stars shown, the subline names
+## level 4. Both at 1280x720, 960x540 and 390x664. Progress is reset after.
+func _test_title_progress() -> void:
+	_section("title: Play, its subline and the icon row by progress")
+	_save.call(&"reset_progress")
+	for seeded: bool in [false, true]:
+		if seeded:
+			for n: int in [1, 2, 3]:
+				_save.call(&"record_result", n, 500 + n, 2)
+		for frame: Vector2i in [Vector2i(1280, 720), Vector2i(960, 540), Vector2i(390, 664)]:
+			root.size = frame
+			await _frames(4)
+			await _navigate(&"title")
+			await _frames(2)
+			var where: String = "%dx%d %s" % [frame.x, frame.y, "old records on 1-3" if seeded else "fresh save"]
+			var screen: Node = _screen()
+			var play: Button = _find("PlayButton") as Button
+			var levels: Button = _find("LevelSelectButton") as Button
+			var settings: Button = _find("SettingsButton") as Button
+			var stars: Control = _find("StarsRow") as Control
+			if screen == null or play == null or levels == null or settings == null or stars == null:
+				_check(false, "%s: the title is open with its menu" % where)
+				continue
+			_check(play.text == "Play" and play.has_focus(), "%s: Play reads Play and has the focus (%s)" % [where, play.text])
+			var wanted: String = "Level 4 · Its Own Type" if seeded else "Level 1 · First Pulse"
+			_check(String(screen.call(&"play_subline")) == wanted, "%s: Play's subline is %s (%s)" % [where, wanted, screen.call(&"play_subline")])
+			var subline: Control = _find("PlaySubline") as Control
+			_check(subline != null and subline.is_visible_in_tree() and subline.get_global_rect().position.y >= play.get_global_rect().end.y - 0.5,
+				"%s: the subline is shown under Play" % where)
+			_check(levels.is_visible_in_tree() == seeded, "%s: Levels is %s" % [where, "shown" if seeded else "hidden"])
+			_check(stars.is_visible_in_tree() == seeded, "%s: the stars are %s" % [where, "shown" if seeded else "hidden"])
+			_check(settings.is_visible_in_tree() and settings.get_parent().name == "IconRow", "%s: Settings is in the icon row" % where)
+			for button: Button in [levels, settings]:
+				if button.is_visible_in_tree():
+					_check(button.text.is_empty() and HudIcons.word_of(button) != "" and button.accessibility_name == HudIcons.word_of(button)
+						and button.size.x >= UiStyle.SIZE_TARGET - 0.5 and button.size.y >= UiStyle.SIZE_TARGET - 0.5,
+						"%s: %s is an icon over its word, named by it, at least 44 px (%s)" % [where, button.name, str(button.size)])
+			_check(HudIcons.icon_of(levels) == &"levels" and HudIcons.icon_of(settings) == &"settings" and HudIcons.word_of(levels) == "Levels",
+				"%s: the icons are levels and settings, the word Levels" % where)
+			var below: Node = play.get_node_or_null(play.focus_neighbor_bottom)
+			_check(below == (levels if seeded else settings), "%s: Down from Play goes to %s (%s)" % [where, "Levels" if seeded else "Settings", below.name if below != null else "none"])
+			if seeded:
+				_check(String(screen.call(&"entry_announcement")).contains("Starts level 4, Its Own Type."), "%s: the announcement names level 4" % where)
+			var scroll: ScrollContainer = _find("Scroll") as ScrollContainer
+			var bar: VScrollBar = scroll.get_v_scroll_bar() if scroll != null else null
+			_check(bar != null and bar.max_value - bar.page <= 0.5, "%s: the title fits without scrolling" % where)
+			_check(_buttons_fit(root.get_visible_rect()), "%s: every title button is on screen and at least 44 px tall" % where)
+	_save.call(&"reset_progress")
+	root.size = Vector2i(1280, 720)
+	await _frames(4)
+	UiStyle.set_portrait_form(false)
 	await _navigate(&"title")
 
 
@@ -557,25 +616,25 @@ func _test_card_fit() -> void:
 const STAGE_DROPPED: Dictionary = {
 	"1280x720 font 0.8": ["side", 0],
 	"1280x720 font 1.0": ["side", 0],
-	"1280x720 font 1.5": ["side", 1],
-	"1280x720 font 2.0": ["side", 3],
-	"1280x720 font 2.0 high contrast": ["side", 3],
+	"1280x720 font 1.5": ["side", 0],
+	"1280x720 font 2.0": ["quiet", 3],
+	"1280x720 font 2.0 high contrast": ["quiet", 3],
 	"960x540 font 0.8": ["side", 0],
 	"960x540 font 1.0": ["side", 0],
-	"960x540 font 1.5": ["quiet", 3],
+	"960x540 font 1.5": ["side", 3],
 	"960x540 font 2.0": ["quiet", 5],
 	"960x540 font 2.0 high contrast": ["quiet", 5],
 	"portrait 390x664 (view 390x664) font 0.8": ["top", 0],
 	"portrait 390x664 (view 390x664) font 1.0": ["top", 0],
-	"portrait 390x664 (view 390x664) font 2.0": ["quiet", 4],
+	"portrait 390x664 (view 390x664) font 2.0": ["quiet", 5],
 	"portrait 390x664 (view 390x664) font 0.8 high contrast": ["top", 0],
 	"portrait 390x664 (view 390x664) font 1.0 high contrast": ["top", 0],
-	"portrait 390x664 (view 390x664) font 2.0 high contrast": ["quiet", 4],
-	"portrait 360x560 (view 360x560) font 0.8": ["top", 4],
-	"portrait 360x560 (view 360x560) font 1.0": ["top", 4],
+	"portrait 390x664 (view 390x664) font 2.0 high contrast": ["quiet", 5],
+	"portrait 360x560 (view 360x560) font 0.8": ["top", 0],
+	"portrait 360x560 (view 360x560) font 1.0": ["top", 3],
 	"portrait 360x560 (view 360x560) font 2.0": ["quiet", 4],
-	"portrait 360x560 (view 360x560) font 0.8 high contrast": ["top", 4],
-	"portrait 360x560 (view 360x560) font 1.0 high contrast": ["top", 4],
+	"portrait 360x560 (view 360x560) font 0.8 high contrast": ["top", 0],
+	"portrait 360x560 (view 360x560) font 1.0 high contrast": ["top", 3],
 	"portrait 360x560 (view 360x560) font 2.0 high contrast": ["quiet", 4],
 	"portrait 430x740 (view 430x740) font 0.8": ["top", 0],
 	"portrait 430x740 (view 430x740) font 1.0": ["top", 0],
@@ -585,10 +644,10 @@ const STAGE_DROPPED: Dictionary = {
 	"portrait 430x740 (view 430x740) font 2.0 high contrast": ["quiet", 3],
 	"portrait 768x1024 (view 668x890) font 0.8": ["top", 0],
 	"portrait 768x1024 (view 668x890) font 1.0": ["top", 0],
-	"portrait 768x1024 (view 668x890) font 2.0": ["top", 4],
+	"portrait 768x1024 (view 668x890) font 2.0": ["top", 3],
 	"portrait 768x1024 (view 668x890) font 0.8 high contrast": ["top", 0],
 	"portrait 768x1024 (view 668x890) font 1.0 high contrast": ["top", 0],
-	"portrait 768x1024 (view 668x890) font 2.0 high contrast": ["top", 4],
+	"portrait 768x1024 (view 668x890) font 2.0 high contrast": ["top", 3],
 }
 
 
@@ -713,25 +772,27 @@ func _test_title_fit() -> void:
 			_check(wanted == [arrangement, tier], "%s: arrangement %s tier %d (STAGE_DROPPED %s)" % [where, arrangement, tier, str(wanted)])
 			if frame == Vector2i(1280, 720) and scale == 1.0:
 				_check(tier == 0 and arrangement == "side" and (_find("OperatorRow") as Control).visible, "%s: the roomy side layout, operator names shown" % where)
-	# A live font scale change moves the buttons into one row; the focus stays.
+	# The icon row stays a row through a live font scale change; the focus
+	# stays on Settings, and Left / Right walk the row (with progress:
+	# Levels, Settings, Quit).
 	root.size = Vector2i(960, 540)
 	_settings.set(&"high_contrast_mode", false)
 	await _set_setting(&"font_scale", &"font_scale", 1.0)
 	await _navigate(&"title")
 	var settings_button: Button = _find("SettingsButton") as Button
 	settings_button.grab_focus()
-	await _set_setting(&"font_scale", &"font_scale", 2.0)
-	await _frames(2)
-	var row: Control = _find("MenuRow") as Control
-	_check(row != null and row.visible and settings_button.get_parent() == row, "960x540 font 2.0: the secondary buttons share one row")
-	_check(settings_button.has_focus(), "the Settings button keeps the focus when it moves into the row")
-	var right: Node = settings_button.get_node_or_null(settings_button.focus_neighbor_right)
-	var left: Node = settings_button.get_node_or_null(settings_button.focus_neighbor_left)
-	_check(right != null and right.name == "QuitButton" and left != null and left.name == "LevelSelectButton", "Left/Right walk the row")
-	await _set_setting(&"font_scale", &"font_scale", 1.0)
-	await _frames(2)
-	_check(row != null and not row.visible and settings_button.get_parent() != row and settings_button.has_focus(),
-		"back at font 1.0 the buttons are a column again, the focus kept")
+	for scale: float in [2.0, 1.0]:
+		await _set_setting(&"font_scale", &"font_scale", scale)
+		await _frames(2)
+		var row: Control = _find("IconRow") as Control
+		var lines: Array = _screen().call(&"icon_lines")
+		_check(row != null and row.visible and settings_button.get_parent() == row and lines.size() == 1, "960x540 font %.1f: the icon buttons share one line (%d)" % [scale, lines.size()])
+		_check(settings_button.has_focus(), "960x540 font %.1f: the Settings button keeps the focus" % scale)
+		var right: Node = settings_button.get_node_or_null(settings_button.focus_neighbor_right)
+		var left: Node = settings_button.get_node_or_null(settings_button.focus_neighbor_left)
+		_check(right != null and right.name == "QuitButton" and left != null and left.name == "LevelSelectButton", "960x540 font %.1f: Left/Right walk the row" % scale)
+		var up: Node = settings_button.get_node_or_null(settings_button.focus_neighbor_top)
+		_check(up != null and up.name == "PlayButton", "960x540 font %.1f: Up from the row goes to Play" % scale)
 	root.size = Vector2i(1280, 720)
 	await _frames(3)
 

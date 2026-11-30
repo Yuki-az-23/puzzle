@@ -379,6 +379,8 @@
 	"Retry and show my mistakes": "Repeter e mussar mes sbagls",
 	"Plays level %d again and marks the cells where this attempt went wrong.": "Giuga anc ina giada il nivel %d e marca las cellas nua che quest emprov è ì mal.",
 	"Level select": "Nivels",
+	"Levels": "Nivels",
+	"Level %d · %s": "Nivel %d · %s",
 	"Returns to the level select.": "Turna a la tscherna dals nivels.",
 	"Level %d is not available yet. More levels are coming soon.": "Il nivel %d n'è anc betg disponibel. Ulteriurs nivels vegnan prest.",
 	"Level %d is still locked.": "Il nivel %d è anc bloccà.",
@@ -439,7 +441,6 @@
 	"Dismiss": "Serrar",
 	"Hides the browser recommendation.": "Zuppa la recumandaziun dal navigatur.",
 	"Opens the level select.": "Avra la tscherna dals nivels.",
-	"Continue: Level %d": "Cuntinuar: nivel %d",
 	"%s, operator facing %s, row %d, column %d": "%s, operatur orientà %s, lingia %d, colonna %d",
 	"And %s more smaller mistakes.": [
 		"Ed anc %s sbagl pli pitschen.",

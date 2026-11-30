@@ -36,7 +36,10 @@ extends RefCounted
 ##   subtitle     the subtitle is shown
 ##   legend       the one-line legend of four labels (SIDE, TOP)
 ##   pills        the QUIET row of four upright pills
-##   menu_row     Level select, Settings and Quit in one row (QUIET only)
+##   menu_row     the menu as wide as the column sideways, and the icon
+##                row's words beside their icons (one line lower), so the
+##                icon row (Levels, Settings, Quit) keeps one short line
+##                (QUIET only)
 ##   small_band   the TOP band at STAGE_SMALL_CELL (less on a phone whose
 ##                width gives a smaller cell)
 ##   key_hint     PLACE_FOOTER, PLACE_COLUMN or PLACE_NONE (a touch phone)
@@ -58,7 +61,8 @@ extends RefCounted
 ##          FIT_NORMAL roomy, pill row, symbol; FIT_TIGHT tight gaps, wider
 ##          wrap; FIT_TITLE_STEP the name at the title step; FIT_NO_DECOR
 ##          pill row, symbol and subtitle hidden; FIT_HEADING the name at the
-##          heading step; FIT_MENU_ROW the menu row. After the last the page
+##          heading step; FIT_MENU_ROW the wide menu, words beside the
+##          icons. After the last the page
 ##          may scroll upright above font scale 1.0 (spec 15.25).
 ##
 ## THE STAGE BAND (1.3), stage_band(). The band takes one of TitleStage's

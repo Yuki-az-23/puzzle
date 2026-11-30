@@ -13,9 +13,22 @@ extends Control
 ## to Light here too: it is announced, the band goes dark (eased, the stage
 ## kind none) and the arrangement stays; the next visit opens QUIET.
 ##
-## Play continues at the highest unlocked level that has a level file (the
-## level select opens instead when there is none). Quit is shown on desktop
-## builds only. On Safari (web) a note recommends another browser; it never
+## MENU (spec "simpler start", the title): one Play (the filled pill, its
+## word always "Play") with a subline under it, PlaySubline, "Level %d · %s"
+## naming the level Play starts (Play and the subline share PlayGroup, a
+## small gap of their own): the highest unlocked level that has a
+## level file (the level select opens instead when there is none; then the
+## subline is hidden). Under it the icon row, IconRow (an HFlowContainer,
+## centred; at the start side in SIDE): Levels (LevelSelectButton, icon
+## levels), Settings (icon settings) and Quit (icon quit), each a glass pill
+## with its icon over one small word (HudIcons.attach_labelled()); a row
+## that is wider than the menu wraps into lines (icon_lines()). The word is
+## each button's accessibility_name; the tooltip and the description stay
+## the button's own sentence. On a fresh save (SaveManager.total_stars()
+## == 0) Levels and the whole StarsRow are hidden; both appear with the
+## first star (progress_changed refreshes, links and fits again), so a save
+## with old stars shows them at once. Quit is shown on desktop builds only.
+## On Safari (web) a note recommends another browser; it never
 ## blocks the game and can be dismissed.
 ##
 ## PLAY DATA (spec 15.21, 15.28 4.4): on the web version, while
@@ -54,7 +67,8 @@ extends Control
 ##               (BrandSymbol), Title, Subtitle, Pitch, OperatorRow (four
 ##               Operator_N, each a PillView OperatorView and a Name
 ##               RichTextLabel: the name, then its sign in mono),
-##               Menu (Play, Level select, Settings, Quit, MenuRow), and,
+##               Menu (PlayGroup: PlayButton, PlaySubline; IconRow:
+##               LevelSelectButton, SettingsButton, QuitButton), and,
 ##               when the arrangement puts them there, StarsRow and
 ##               KeyHintCaps. Each part has a spacer "Gap_<part>" before it,
 ##               so every gap is its own (TitleLayout.gaps());
@@ -93,10 +107,12 @@ extends Control
 ##          PILL_CELL_SMALL before it gives way.
 ## The key hint goes into the column instead of the footer when it would
 ## take more than two lines beside the stars and the language bar. If no
-## candidate fits, the last one tried stays (QUIET FIT_MENU_ROW; it stops at
-## FIT_HEADING when the menu row would not fit the column) and the page may
-## scroll. Buttons stay at least 44 px tall and no text goes below
-## MIN_TEXT_PX; the game name shrinks until it fits the column on one line.
+## candidate fits, the last one tried stays (QUIET FIT_MENU_ROW, where the
+## icon row's words sit beside their icons, _set_icon_form(); it stops at
+## FIT_HEADING when the icon row would not fit the column on one line) and
+## the page may scroll. Buttons stay at least 44 px tall and no text goes
+## below MIN_TEXT_PX; the game name shrinks until it fits the column on one
+## line.
 ##
 ## LANGUAGE (spec 15.22): a bar of flags (LanguagePicker, collapsible form)
 ## laid over the footer's end (right; left in Hebrew), pinned left to right.
@@ -107,18 +123,21 @@ extends Control
 ## LanguagePicker NAMED); pressing it opens the seven flags in place, and a pick folds it
 ## back. It opens by itself on the first title of a launch for
 ## LanguagePicker.FIRST_SHOW_SECONDS. The footer keeps the open bar's width
-## free sideways (BarRoom), so nothing moves when it opens. Down from the
-## last menu button (the last of the secondary row in the menu row tier, or
-## Dismiss) goes to the bar, Up from any bar button back to it; Left / Right
-## move along the open row. Escape folds an open bar (handle_back()). The
+## free sideways (BarRoom), so nothing moves when it opens. Down from Play
+## goes to the icon row's first button, Left / Right move along the icon
+## row's lines, Up / Down between them (Main.link_lines()). Down from the
+## icon row's last line (or Dismiss) goes to the bar, Up from any bar button
+## to the last of them (Quit on desktop); Left / Right move along the open
+## row. Escape folds an open bar (handle_back()). The
 ## play data question blocks it with the menu. After a language change Main
 ## reopens this screen and calls focus_language_picker(), which focuses the
 ## folded bar.
 ##
 ## LOOK: the Theme's type variations (HEADER_DISPLAY, LABEL_BODY, ...), the
 ## filled pill of the HUD's Pulse for Play (UiStyle.BUTTON_PULSE, the compact
-## form in a compact window) and black-glass pills for the rest
-## (UiStyle.BUTTON_GLASS), BUTTON_HEIGHT high in a roomy window. The game
+## form in a compact window), its subline in stage.muted at SUBLINE_STEP,
+## and black-glass pills (UiStyle.BUTTON_GLASS) with an icon over a word
+## (HudIcons' labelled form, its own size) for the icon row. The game
 ## name is TitleLayout.title_px_at() (the mock's 60 px in a roomy sideways
 ## window) with a little negative letter spacing (TITLE_SPACING). The pitch,
 ## the operator names and the stars count are stage.ink; each name's sign
@@ -182,6 +201,7 @@ const OperatorView := preload("res://src/operators/operator_view.gd")
 const TitleStageView := preload("res://src/menus/title_stage_view.gd")
 const BalancedText := preload("res://src/ui/balanced_text.gd")
 const AriaSupport := preload("res://src/ui/aria_support.gd")
+const HudIcons := preload("res://src/ui/hud_icons.gd")
 
 const GAME_NAME: String = Names.GAME_TITLE
 const GAME_SUBTITLE: String = Names.GAME_SUBTITLE
@@ -225,12 +245,12 @@ const SUBTITLE_STEP: StringName = &"section"
 const COLUMN_TOP_MIN: int = UiStyle.SPACE_4
 ## The game name's letter spacing in px (the mock's -0.025 em of 60 px).
 const TITLE_SPACING: int = -1
-## The menu's glass buttons in a roomy window (the mock's 46 px).
-const BUTTON_HEIGHT: float = 46.0
-## Their text and Play's, in every layout (the mock's 16 and 18 px; the
-## weights stay the variations' own).
-const GLASS_TEXT_STEP: StringName = &"body"
+## Play's text in every layout (the mock's 18 px; the weight stays the
+## variation's own) and its subline's (14 px).
 const PLAY_TEXT_STEP: StringName = &"label"
+const SUBLINE_STEP: StringName = &"caption"
+## Text step of the icon row's words when they sit beside their icons.
+const WORD_BESIDE_STEP: StringName = &"body"
 ## The stars count's type step (mono, 13 px) and its star's size.
 const STARS_STEP: StringName = &"numeric.small"
 const STARS_ICON_PX: float = 16.0
@@ -259,7 +279,12 @@ var _legend_labels: Array[RichTextLabel] = []
 var _spaced_fonts: Dictionary[String, FontVariation] = {}
 var _pill_views: Array[OperatorView] = []
 var _menu: VBoxContainer = null
-var _menu_row: HBoxContainer = null
+## Under Play: "Level %d · %s", the level Play starts (MENU in the header).
+var _play_subline: Label = null
+var _play_group: VBoxContainer = null
+var _words_beside: bool = false
+## The icon row: Levels, Settings, Quit (MENU in the header).
+var _icon_row: HFlowContainer = null
 var _play_button: Button = null
 var _level_select_button: Button = null
 var _settings_button: Button = null
@@ -394,6 +419,9 @@ func focus_default() -> void:
 ## sentence, so a screen reader still hears it.
 func entry_announcement() -> String:
 	var text: String = I18n.t("%s. %s. Title screen. %s") % [GAME_NAME, GAME_SUBTITLE, _play_button.accessibility_name]
+	# The level Play starts, as its subline shows it.
+	if _continue_level > 0:
+		text = "%s %s" % [text, _play_button.accessibility_description]
 	if not Keycap.hints_shown():
 		text = "%s %s" % [text, key_hint_text()]
 	return text
@@ -607,6 +635,45 @@ static func _button(text: String, variation: StringName, description: String) ->
 	return button
 
 
+## A button of the icon row: a glass pill with `id`'s icon over `word`
+## (HudIcons.attach_labelled()); `word` is its accessibility_name too.
+func _icon_button(word: String, id: StringName, description: String) -> Button:
+	var button: Button = _button(word, UiStyle.BUTTON_GLASS, description)
+	button.autowrap_mode = TextServer.AUTOWRAP_OFF
+	button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_icon_row.add_child(button)
+	HudIcons.attach_labelled(button, id, word)
+	return button
+
+
+## The icon row's form: the icon over its word, or (`beside`, the menu row
+## tier, the last resort of a crowded title) the icon then the word on one
+## line, which is a line lower. The words stay the buttons' own.
+func _set_icon_form(beside: bool, scale: float) -> void:
+	_words_beside = beside
+	for button: Button in [_level_select_button, _settings_button, _quit_button]:
+		var word: String = HudIcons.word_of(button)
+		var id: StringName = HudIcons.icon_of(button)
+		button.custom_minimum_size = Vector2.ZERO
+		if not beside:
+			button.remove_theme_font_size_override(&"font_size")
+			HudIcons.attach_labelled(button, id, word)
+			continue
+		# The word at the body step, the pill one text line high (44 px at
+		# least); attach_with_word() sets the width.
+		var px: int = UiStyle.type_px_at(WORD_BESIDE_STEP, scale)
+		button.add_theme_font_size_override(&"font_size", px)
+		HudIcons.attach_with_word(button, id, word)
+		var box: StyleBox = button.get_theme_stylebox(&"normal")
+		var pads: float = 0.0 if box == null else box.get_margin(SIDE_TOP) + box.get_margin(SIDE_BOTTOM)
+		button.custom_minimum_size.y = maxf(float(UiStyle.SIZE_TARGET), ceilf(button.get_theme_font(&"font").get_height(px) + pads))
+
+
+## Whether the icon row shows each word beside its icon (_set_icon_form()).
+func icon_words_beside() -> bool:
+	return _words_beside
+
+
 ## A spacer before a column part (its height is the part's gap).
 func _gap(part_name: String) -> Control:
 	var gap: Control = Control.new()
@@ -741,30 +808,41 @@ func _build() -> void:
 	_play_button = _button(I18n.t("Play"), UiStyle.BUTTON_PULSE, "")
 	_play_button.name = "PlayButton"
 	_play_button.pressed.connect(_on_play)
-	_menu.add_child(_play_button)
+	# Play and its subline are one group with a small gap of their own, so
+	# the subline reads as Play's (MENU in the header).
+	_play_group = VBoxContainer.new()
+	_play_group.name = "PlayGroup"
+	_play_group.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_menu.add_child(_play_group)
+	_play_group.add_child(_play_button)
 
-	_level_select_button = _button(I18n.t("Level select"), UiStyle.BUTTON_GLASS, I18n.t("Choose any unlocked level."))
+	# The level Play starts, under it (MENU in the header); Play's
+	# description says the same to a screen reader.
+	_play_subline = _label("", UiStyle.LABEL_CAPTION)
+	_play_subline.name = "PlaySubline"
+	_play_subline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_play_subline.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_play_subline.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_play_group.add_child(_play_subline)
+
+	_icon_row = HFlowContainer.new()
+	_icon_row.name = "IconRow"
+	_icon_row.alignment = FlowContainer.ALIGNMENT_CENTER
+	_icon_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_menu.add_child(_icon_row)
+
+	_level_select_button = _icon_button(I18n.t("Levels"), &"levels", I18n.t("Choose any unlocked level."))
 	_level_select_button.name = "LevelSelectButton"
 	_level_select_button.pressed.connect(_on_level_select)
-	_menu.add_child(_level_select_button)
 
-	_settings_button = _button(I18n.t("Settings"), UiStyle.BUTTON_GLASS, I18n.t("Accessibility, audio and progress settings."))
+	_settings_button = _icon_button(I18n.t("Settings"), &"settings", I18n.t("Accessibility, audio and progress settings."))
 	_settings_button.name = "SettingsButton"
 	_settings_button.pressed.connect(_on_settings)
-	_menu.add_child(_settings_button)
 
-	_quit_button = _button(I18n.t("Quit"), UiStyle.BUTTON_GLASS, I18n.t("Closes the game."))
+	_quit_button = _icon_button(I18n.t("Quit"), &"quit", I18n.t("Closes the game."))
 	_quit_button.name = "QuitButton"
 	_quit_button.pressed.connect(_on_quit)
 	_quit_button.visible = not OS.has_feature("web") and not OS.has_feature("mobile")
-	_menu.add_child(_quit_button)
-
-	# FIT_MENU_ROW puts the three secondary buttons in here (see the header).
-	_menu_row = HBoxContainer.new()
-	_menu_row.name = "MenuRow"
-	_menu_row.add_theme_constant_override(&"separation", UiStyle.SPACE_2)
-	_menu_row.visible = false
-	_menu.add_child(_menu_row)
 
 	_stars_row = HBoxContainer.new()
 	_stars_row.name = "StarsRow"
@@ -855,7 +933,7 @@ func _fit() -> void:
 			break
 	fit_arrangement = chosen[&"arrangement"]
 	fit_tier = int(chosen[&"tier"])
-	_set_menu_row(bool(chosen[&"menu_row"]))
+	_link_focus()
 	var staged: bool = bool(chosen[&"stage"]) and not _band.is_empty()
 	var was_shown: bool = _stage.visible
 	_stage.visible = staged
@@ -926,23 +1004,26 @@ func _apply(view: Vector2, c: Dictionary, upright: bool) -> bool:
 	for part: Control in [_symbol, _subtitle, _pitch, _legend_row, _menu, _stars_row]:
 		part.size_flags_horizontal = flag
 	_stars_row.alignment = BoxContainer.ALIGNMENT_BEGIN if side else BoxContainer.ALIGNMENT_CENTER
+	_icon_row.alignment = FlowContainer.ALIGNMENT_BEGIN if side else FlowContainer.ALIGNMENT_CENTER
 	_column.size_flags_horizontal = flag
 	_column.custom_minimum_size = Vector2(column, 0.0)
 
-	# The menu: Play the filled pill, the rest glass pills.
-	# The menu row tier spreads the three secondary buttons over the column.
+	# The menu: Play the filled pill, its subline, the icon row of glass
+	# pills. The menu row tier gives the menu the whole column sideways and
+	# puts each word beside its icon (one line lower).
 	var menu_width: float = column if bool(c[&"menu_row"]) and not upright else TitleLayout.menu_width(column, upright)
 	_column_w = column
 	_menu.custom_minimum_size = Vector2(menu_width, 0.0)
 	_menu.add_theme_constant_override(&"separation", int(gaps[&"buttons"]))
-	_menu_row.add_theme_constant_override(&"separation", int(gaps[&"buttons"]))
+	_play_group.add_theme_constant_override(&"separation", UiStyle.px(UiStyle.SPACE_1))
+	_icon_row.add_theme_constant_override(&"h_separation", int(gaps[&"buttons"]))
+	_icon_row.add_theme_constant_override(&"v_separation", int(gaps[&"buttons"]))
 	_play_button.theme_type_variation = UiStyle.BUTTON_PULSE_COMPACT if compact else UiStyle.BUTTON_PULSE
 	_play_button.custom_minimum_size = Vector2(UiStyle.SIZE_TARGET, TitleLayout.play_height(view))
-	var glass_h: float = float(UiStyle.SIZE_BUTTON) if compact else maxf(float(UiStyle.SIZE_BUTTON), BUTTON_HEIGHT)
-	for button: Button in [_level_select_button, _settings_button, _quit_button]:
-		button.custom_minimum_size = Vector2(UiStyle.SIZE_TARGET, glass_h)
-		button.add_theme_font_size_override(&"font_size", UiStyle.type_px_at(GLASS_TEXT_STEP, scale))
+	_set_icon_form(bool(c[&"menu_row"]), scale)
 	_play_button.add_theme_font_size_override(&"font_size", UiStyle.type_px_at(PLAY_TEXT_STEP, scale))
+	_play_subline.add_theme_font_size_override(&"font_size", UiStyle.type_px_at(SUBLINE_STEP, scale))
+	_play_subline.custom_minimum_size = Vector2(menu_width, 0.0)
 	_subtitle.add_theme_font_size_override(&"font_size", UiStyle.type_px_at(SUBTITLE_STEP, scale))
 	_stars_label.add_theme_font_size_override(&"font_size", UiStyle.type_px_at(STARS_STEP, scale))
 	_fill_legend()
@@ -964,11 +1045,13 @@ func _apply(view: Vector2, c: Dictionary, upright: bool) -> bool:
 	var bar_reserve: float = _bar_reserve(upright)
 	var footer_room: float = view.x - float(_foot_start + _foot_end) - bar_reserve - float(_footer.get_theme_constant(&"separation"))
 	_move_part(_stars_row, stars_place == TitleLayout.PLACE_FOOTER)
-	if stars_place == TitleLayout.PLACE_FOOTER:
-		_fit_stars_label(footer_room)
-		footer_room -= _stars_row.get_combined_minimum_size().x + float(_footer.get_theme_constant(&"separation"))
-	else:
-		_fit_stars_label(column)
+	# A hidden stars row (a fresh save) takes no room and is not fitted.
+	if _stars_row.visible:
+		if stars_place == TitleLayout.PLACE_FOOTER:
+			_fit_stars_label(footer_room)
+			footer_room -= _stars_row.get_combined_minimum_size().x + float(_footer.get_theme_constant(&"separation"))
+		else:
+			_fit_stars_label(column)
 	var fh: float = TitleLayout.footer_height()
 	if hint_shown and hint_place == TitleLayout.PLACE_FOOTER:
 		var lines: float = _hint_height(footer_room)
@@ -991,7 +1074,8 @@ func _apply(view: Vector2, c: Dictionary, upright: bool) -> bool:
 		_key_hint_caps.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if side else HORIZONTAL_ALIGNMENT_CENTER
 		_key_hint_caps.custom_minimum_size = Vector2(column, 0.0)
 		_key_hint_caps.size_flags_horizontal = Control.SIZE_FILL
-	fh = maxf(fh, _stars_row.get_combined_minimum_size().y + 2.0 * float(UiStyle.SPACE_2))
+	if _stars_row.visible:
+		fh = maxf(fh, _stars_row.get_combined_minimum_size().y + 2.0 * float(UiStyle.SPACE_2))
 	# The bar's flags grow with the font scale: the footer keeps them inside.
 	var toggle: Control = language_picker.toggle_button()
 	var open_h: float = (toggle.get_combined_minimum_size().y if toggle != null else UiStyle.SIZE_TARGET) + 2.0 * LanguagePicker.BAR_PAD
@@ -1000,8 +1084,7 @@ func _apply(view: Vector2, c: Dictionary, upright: bool) -> bool:
 	_place_footer(view)
 
 	_layout_gaps(gaps)
-	var row: bool = bool(c[&"menu_row"])
-	var needed: float = _column_height(column, row)
+	var needed: float = _column_height(column)
 	var bottom: float = _footer_h + float(note_room())
 	var top: float = float(edge)
 	var fits: bool = true
@@ -1106,10 +1189,10 @@ func _bar_reserve(upright: bool) -> float:
 ## Shows the language's name on the folded toggle (LanguagePicker NAMED)
 ## when the footer has room for it: sideways always (the open bar it keeps
 ## free is wider), upright when the stars on one line, the footer's gap and
-## the named toggle fit between the edges.
+## the named toggle fit between the edges (or no stars are shown).
 func _name_toggle(view: Vector2, edge: int, upright: bool, stars_place: StringName) -> void:
 	var named: bool = true
-	if upright and stars_place == TitleLayout.PLACE_FOOTER:
+	if upright and stars_place == TitleLayout.PLACE_FOOTER and _stars_row.visible:
 		var font: Font = _stars_label.get_theme_font(&"font")
 		var px: int = _stars_label.get_theme_font_size(&"font_size")
 		var stars: float = font.get_string_size(_stars_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x \
@@ -1164,15 +1247,14 @@ func _layout_gaps(gaps: Dictionary) -> void:
 			first = false
 
 
-## The column's height when it is `column` wide (`row`: the secondary
-## buttons side by side): its shown parts and spacers, the wrapping ones
-## measured at the width they will get.
-func _column_height(column: float, row: bool) -> float:
-	return _height_before(null, column, row)
+## The column's height when it is `column` wide: its shown parts and
+## spacers, the wrapping ones measured at the width they will get.
+func _column_height(column: float) -> float:
+	return _height_before(null, column)
 
 
 ## The height of the column's shown children before `stop` (null: all).
-func _height_before(stop: Control, column: float, row: bool = false) -> float:
+func _height_before(stop: Control, column: float) -> float:
 	var total: float = 0.0
 	for child: Node in _column.get_children():
 		var part: Control = child as Control
@@ -1181,7 +1263,7 @@ func _height_before(stop: Control, column: float, row: bool = false) -> float:
 		if part == null or not part.visible:
 			continue
 		if part == _menu:
-			total += _menu_height(row)
+			total += _menu_height()
 			continue
 		if part is Label and (part as Label).autowrap_mode != TextServer.AUTOWRAP_OFF:
 			var width: float = part.custom_minimum_size.x if part.size_flags_horizontal != Control.SIZE_FILL else column
@@ -1220,72 +1302,64 @@ static func portrait_menu_width(room: float) -> float:
 	return TitleLayout.menu_width(room, true)
 
 
-## The secondary menu buttons that are shown (Quit is desktop-only).
-func _secondary_buttons() -> Array[Button]:
-	var buttons: Array[Button] = []
+## The icon row's buttons that are shown (Levels after the first star,
+## Quit on desktop builds only).
+func _icon_buttons() -> Array[Control]:
+	var buttons: Array[Control] = []
 	for button: Button in [_level_select_button, _settings_button, _quit_button]:
 		if button.visible:
 			buttons.append(button)
 	return buttons
 
 
-## True when the secondary buttons fit side by side in a column `width` wide.
+## The icon row's shown buttons in the lines they take in a menu `width`
+## wide (the HFlowContainer's own wrapping: a button goes on the next line
+## when it would end past the width); one line when they all fit.
+func icon_lines(width: float = -1.0) -> Array[Array]:
+	if width < 0.0:
+		width = maxf(_menu.custom_minimum_size.x, _icon_row.size.x)
+	var gap: float = float(_icon_row.get_theme_constant(&"h_separation"))
+	var lines: Array[Array] = []
+	var line: Array[Control] = []
+	var used: float = 0.0
+	for button: Control in _icon_buttons():
+		var w: float = button.get_combined_minimum_size().x
+		if not line.is_empty() and used + gap + w > width + 0.5:
+			lines.append(line)
+			line = []
+			used = 0.0
+		used += (gap if not line.is_empty() else 0.0) + w
+		line.append(button)
+	if not line.is_empty():
+		lines.append(line)
+	return lines
+
+
+## True when the icon row takes one line in a menu `width` wide.
 func _row_fits(width: float) -> bool:
-	var total: float = 0.0
-	var buttons: Array[Button] = _secondary_buttons()
-	for button: Button in buttons:
-		total += _one_line_width(button)
-	total += float(maxi(0, buttons.size() - 1) * _menu_row.get_theme_constant(&"separation"))
-	return total <= width + 0.5
+	return icon_lines(width).size() <= 1
 
 
-## The width `button` needs to show its text on one line (its minimum width;
-## a wrapping button upright measures its text, since its minimum ignores it).
-static func _one_line_width(button: Button) -> float:
-	var least: float = button.get_combined_minimum_size().x
-	if button.autowrap_mode == TextServer.AUTOWRAP_OFF:
-		return least
-	var font: Font = button.get_theme_font(&"font")
-	var box: StyleBox = button.get_theme_stylebox(&"normal")
-	var text_width: float = font.get_string_size(button.text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, button.get_theme_font_size(&"font_size")).x
-	return maxf(least, ceilf(text_width) + (box.get_minimum_size().x if box != null else 0.0))
-
-
-## The menu's height: Play over the secondary buttons, in a column or (with
-## `row`) side by side.
-func _menu_height(row: bool) -> float:
+## The menu's height at its width: Play, its subline (when shown) and the
+## icon row's lines.
+func _menu_height() -> float:
+	var width: float = _menu.custom_minimum_size.x
 	var gap: float = float(_menu.get_theme_constant(&"separation"))
 	var height: float = _play_button.get_combined_minimum_size().y
-	var buttons: Array[Button] = _secondary_buttons()
-	if buttons.is_empty():
+	if _play_subline.visible:
+		_play_subline.size = Vector2(maxf(1.0, width), _play_subline.size.y)
+		_play_subline.update_minimum_size()
+		height += float(_play_group.get_theme_constant(&"separation")) + _play_subline.get_combined_minimum_size().y
+	var lines: Array[Array] = icon_lines(width)
+	if lines.is_empty():
 		return height
-	var tallest: float = 0.0
-	for button: Button in buttons:
-		var h: float = button.get_combined_minimum_size().y
-		tallest = maxf(tallest, h)
-		if not row:
-			height += h + gap
-	return height + (tallest + gap if row else 0.0)
-
-
-## Moves the secondary buttons into MenuRow (`row`) or back into the menu
-## column, keeping the keyboard focus where it was.
-func _set_menu_row(row: bool) -> void:
-	if _menu_row.visible == row:
-		return
-	var viewport: Viewport = get_viewport()
-	var focused: Control = viewport.gui_get_focus_owner() if viewport != null else null
-	var buttons: Array[Button] = [_level_select_button, _settings_button, _quit_button]
-	for i: int in buttons.size():
-		var button: Button = buttons[i]
-		AriaSupport.move_subtree(button, _menu_row if row else _menu, false)
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL if row else Control.SIZE_FILL
-		if not row:
-			_menu.move_child(button, i + 1)
-	_menu_row.visible = row
-	_link_focus()
-	if focused != null and focused in buttons:
-		Shell.focus_silently(focused)
+	height += gap + float(lines.size() - 1) * float(_icon_row.get_theme_constant(&"v_separation"))
+	for line: Array in lines:
+		var tallest: float = 0.0
+		for button: Control in line:
+			tallest = maxf(tallest, button.get_combined_minimum_size().y)
+		height += tallest
+	return height
 
 
 ## The size of a TYPE_SCALE step at font scale 1.0 (Keycap scales it).
@@ -1354,40 +1428,51 @@ func _build_note() -> void:
 		show_browser_note(browser_note(agent_text))
 
 
+## The focus links of the menu (LANGUAGE in the header): Play, the icon
+## row's lines, Dismiss, top to bottom (wrapping round), Left / Right along
+## each icon line; then Down from the lowest of them to the bar.
 func _link_focus() -> void:
-	var order: Array[Control] = []
-	for button: Button in [_play_button, _level_select_button, _settings_button, _quit_button, _dismiss_button]:
-		if button != null and button.is_visible_in_tree():
-			order.append(button)
+	if _icon_row == null:
+		return
+	var lines: Array[Array] = icon_lines()
+	var dismiss: Control = _dismiss_button if _dismiss_button != null and _dismiss_button.is_visible_in_tree() else null
+	var order: Array[Control] = [_play_button]
+	for line: Array in lines:
+		order.append(line[0] as Control)
+	if dismiss != null:
+		order.append(dismiss)
 	Shell.link_column(order, true)
-	if _menu_row != null and _menu_row.visible:
-		var row: Array[Control] = []
-		for button: Button in _secondary_buttons():
-			row.append(button)
-		Shell.link_row(row, false)
+	if not lines.is_empty():
+		Shell.link_lines(lines)
+		var above: Control = _play_button
+		var below: Control = dismiss if dismiss != null else _play_button
+		for button: Control in lines[0]:
+			button.focus_neighbor_top = button.get_path_to(above)
+		for button: Control in lines[lines.size() - 1]:
+			button.focus_neighbor_bottom = button.get_path_to(below)
+		_play_button.focus_neighbor_bottom = _play_button.get_path_to(lines[0][0] as Control)
+		if dismiss != null:
+			dismiss.focus_neighbor_top = dismiss.get_path_to(lines[lines.size() - 1][0] as Control)
+		else:
+			_play_button.focus_neighbor_top = _play_button.get_path_to(lines[lines.size() - 1][0] as Control)
 	if language_picker == null or language_picker.focus_target() == null:
 		return
-	# Down from the bottom of the menu reaches the bar, Up from the bar
-	# returns there. The note's Dismiss button is below the menu, so the
-	# last menu button is the one above the bar, not the column's last.
+	# Down from the bottom line of the menu reaches the bar, Up from the bar
+	# returns to the last menu button (Quit on desktop). The note's Dismiss
+	# button is below the menu, so then it is the one above the bar.
 	var menu_last: Array[Control] = []
-	if _menu_row != null and _menu_row.visible:
-		for button: Button in _secondary_buttons():
+	if not lines.is_empty():
+		for button: Control in lines[lines.size() - 1]:
 			menu_last.append(button)
 	else:
-		for button: Button in [_quit_button, _settings_button, _level_select_button, _play_button]:
-			if button != null and button.is_visible_in_tree():
-				menu_last.append(button)
-				break
-	if _dismiss_button != null and _dismiss_button.is_visible_in_tree():
-		menu_last = [_dismiss_button]
-	if menu_last.is_empty():
-		return
+		menu_last = [_play_button]
+	if dismiss != null:
+		menu_last = [dismiss]
 	var bar: Control = language_picker.focus_target()
 	for control: Control in menu_last:
 		control.focus_neighbor_bottom = control.get_path_to(bar)
 	for each: Button in language_picker.all_buttons():
-		each.focus_neighbor_top = each.get_path_to(menu_last[0])
+		each.focus_neighbor_top = each.get_path_to(menu_last[menu_last.size() - 1])
 
 
 ## Places the note above the footer; upright it also gives the note's text
@@ -1463,38 +1548,52 @@ func _fill_key_hint() -> void:
 	Keycap.fill_rich_text(_key_hint_caps, key_hint_caps_text(), _step_px(&"caption"), UiStyle.color(&"stage.muted"), Color.WHITE, true)
 
 
-## Play label, continue target and the star total.
+## Play's subline and description, the continue target, the star total,
+## and what a fresh save hides (MENU in the header). A change while the
+## title is open links and fits it again.
 func _refresh_progress() -> void:
 	var save_node: Shell.SaveScript = Shell.saves()
 	var level_node: Shell.LevelsScript = Shell.levels()
 	_continue_level = 0
 	var total_stars: int = 0
 	var max_stars: int = GameTypes.LEVEL_COUNT * 3
-	var has_progress: bool = false
 	if save_node != null and level_node != null:
 		total_stars = save_node.total_stars()
 		max_stars = level_node.get_level_count() * 3
-		has_progress = total_stars > 0 or save_node.get_best_score(1) > 0
 		for n: int in range(level_node.get_level_count(), 0, -1):
 			if save_node.is_unlocked(n) and level_node.has_level(n):
 				_continue_level = n
 				break
 
+	_play_button.text = I18n.t("Play")
+	_play_button.accessibility_name = I18n.t("Play")
 	if _continue_level == 0:
-		_play_button.text = I18n.t("Play")
-		_play_button.accessibility_name = I18n.t("Play")
 		_play_button.accessibility_description = I18n.t("Opens the level select.")
+		_play_subline.text = ""
 	else:
 		var meta: Dictionary = level_node.get_level_meta(_continue_level)
 		var level_name: String = str(meta.get("name", "Level %d" % _continue_level))
 		# The fallback name of a level without a file is a template of its own
 		# (as in level_select.gd); a name from a level file is level data.
 		level_name = (I18n.t("Level %d") % _continue_level) if level_name == "Level %d" % _continue_level else I18n.t_data(level_name)
-		_play_button.text = (I18n.t("Continue: Level %d") % _continue_level) if has_progress else I18n.t("Play")
-		_play_button.accessibility_name = _play_button.text
 		_play_button.accessibility_description = I18n.t("Starts level %d, %s.") % [_continue_level, level_name]
+		_play_subline.text = I18n.t("Level %d · %s") % [_continue_level, level_name]
+	_play_subline.visible = not _play_subline.text.is_empty()
 	_play_button.tooltip_text = _play_button.accessibility_description
 	_stars_label.text = I18n.tn("%d of %d star", "%d of %d stars", max_stars) % [total_stars, max_stars]
+	# Levels and the stars wait for the first star (a fresh save).
+	var won: bool = total_stars > 0
+	var changed: bool = _level_select_button.visible != won or _stars_row.visible != won
+	_level_select_button.visible = won
+	_stars_row.visible = won
+	if changed and is_inside_tree():
+		_link_focus()
+		_fit.call_deferred()
+
+
+## The text under Play ("" when it is hidden).
+func play_subline() -> String:
+	return _play_subline.text if _play_subline.visible else ""
 
 
 ## Colours and boxes that are not in the Theme (the stage inks, the
@@ -1519,6 +1618,7 @@ func _apply_settings() -> void:
 		label.add_theme_stylebox_override(&"normal", plate)
 	_fill_legend()
 	_stars_label.add_theme_color_override(&"font_color", ink)
+	_play_subline.add_theme_color_override(&"font_color", muted)
 	_note_panel.add_theme_stylebox_override(&"panel", UiStyle.calm_box(float(UiStyle.SPACE_4), float(UiStyle.SPACE_3)))
 	_fill_key_hint()
 	_update_processing()

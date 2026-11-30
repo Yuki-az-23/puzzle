@@ -345,6 +345,8 @@
 	"Retry and show my mistakes": "Jeszcze raz i pokaż błędy",
 	"Plays level %d again and marks the cells where this attempt went wrong.": "Zaczyna poziom %d jeszcze raz i oznacza pola, na których ta próba poszła źle.",
 	"Level select": "Poziomy",
+	"Levels": "Poziomy",
+	"Level %d · %s": "Poziom %d · %s",
 	"Returns to the level select.": "Wraca do wyboru poziomu.",
 	"Level %d is not available yet. More levels are coming soon.": "Poziom %d nie jest jeszcze dostępny. Wkrótce pojawią się kolejne poziomy.",
 	"Level %d is still locked.": "Poziom %d jest wciąż zablokowany.",
@@ -408,7 +410,6 @@
 	"Dismiss": "Zamknij",
 	"Hides the browser recommendation.": "Ukrywa zalecenie dotyczące przeglądarki.",
 	"Opens the level select.": "Otwiera wybór poziomu.",
-	"Continue: Level %d": "Graj dalej: poziom %d",
 	"%s, operator facing %s, row %d, column %d": "%s, operator skierowany %s, wiersz %d, kolumna %d",
 	"And %s more smaller mistakes.": [
 		"I jeszcze %s mniejszy błąd.",

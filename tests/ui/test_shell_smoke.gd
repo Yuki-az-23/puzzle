@@ -419,6 +419,13 @@ func _test_startup() -> void:
 		_check(overlay == null, "no debug overlay without its scene")
 
 
+## The title button under Play: Levels once there is a star, else Settings
+## (spec "simpler start").
+func _below_play() -> String:
+	var levels: Control = _find("LevelSelectButton") as Control
+	return "LevelSelectButton" if levels != null and levels.visible else "SettingsButton"
+
+
 func _test_title() -> void:
 	_section("title screen")
 	_check(_label_text("Title") == "Equilibrium", "the game name is shown")
@@ -465,22 +472,28 @@ func _test_title() -> void:
 
 	# The hint names the current keys, and W A S D move like the arrows.
 	_check(_caps_hint_text() == "Move with the arrow keys, W A S D or Tab. Select with Enter or Space.", "the key hint names the keys (%s)" % _caps_hint_text())
+	# A fresh save: no Levels button (spec "simpler start"), so the icon
+	# row starts with Settings.
+	_check(not (_find("LevelSelectButton") as Control).visible, "a fresh save shows no Levels button")
 	await _key(KEY_S)
-	_check(_focus_name() == "LevelSelectButton", "S moves focus down (got %s)" % _focus_name())
+	_check(_focus_name() == _below_play(), "S moves focus down (got %s)" % _focus_name())
 	await _key(KEY_W)
 	_check(_focus_name() == "PlayButton", "W moves focus up (got %s)" % _focus_name())
 	await _key(KEY_DOWN)
 	await _key(KEY_UP)
 	_check(_focus_name() == "PlayButton", "the arrow keys still move (got %s)" % _focus_name())
 
-	# Keyboard only: Down moves to Level Select, Enter opens it.
+	# Keyboard only: Down moves to Settings (the first of the icon row on a
+	# fresh save), Enter opens it; the level select is then opened directly.
 	var focus_before: int = _focus_count
 	var pressed_before: int = _pressed_count
 	await _tap(&"ui_down")
-	_check(_focus_name() == "LevelSelectButton", "Down moves focus to Level Select (got %s)" % _focus_name())
+	_check(_focus_name() == "SettingsButton", "Down moves focus to Settings (got %s)" % _focus_name())
 	_check(_focus_count == focus_before + 1, "moving focus emits GameEvents.ui_focus_moved")
 	await _tap(&"ui_accept")
 	_check(_pressed_count == pressed_before + 1, "activating a button emits GameEvents.ui_pressed")
+	_check_screen(&"settings", "AccessibilitySettings")
+	await _navigate(&"level_select", {})
 	_check_screen(&"level_select", "LevelSelect")
 
 
@@ -579,7 +592,9 @@ func _test_level_select() -> void:
 	await _tap(&"ui_cancel")
 	_check_screen(&"title", "TitleScreen")
 	var play: Button = _find("PlayButton") as Button
-	_check(play != null and play.text.begins_with("Continue"), "Play turns into Continue once there is progress (got '%s')" % (play.text if play != null else ""))
+	_check(play != null and play.text == "Play", "Play always reads Play (got '%s')" % (play.text if play != null else ""))
+	var subline: String = String(_screen().call(&"play_subline"))
+	_check(subline.begins_with("Level ") and subline.contains(" · "), "its subline names the level it starts (got '%s')" % subline)
 
 
 func _test_settings() -> void:
@@ -990,9 +1005,10 @@ func _test_key_hints() -> void:
 	await _navigate(&"title", {})
 	_check(_caps_hint_text() == "Move with the arrow keys, I J K L or Tab. Select with Enter, Space or E.", "the title hint (%s)" % _caps_hint_text())
 	await _key(KEY_K)
-	_check(_focus_name() == "LevelSelectButton", "K moves down on the title screen (got %s)" % _focus_name())
+	var below: String = _below_play()
+	_check(_focus_name() == below, "K moves down on the title screen (got %s)" % _focus_name())
 	await _key(KEY_S)
-	_check(_focus_name() == "LevelSelectButton", "S does nothing any more (got %s)" % _focus_name())
+	_check(_focus_name() == below, "S does nothing any more (got %s)" % _focus_name())
 	await _key(KEY_I)
 	_check(_focus_name() == "PlayButton", "I moves up (got %s)" % _focus_name())
 

@@ -8,14 +8,18 @@ extends SceneTree
 ## It runs res://src/main/main.tscn with the real autoloads and opens the
 ## title in every state of the matrix: the sizes of SIZES (sideways, tall
 ## sideways, upright) x font scale 0.8 / 1.0 / 1.5 / 2.0 x both contrast
-## modes x English / Hebrew x key hints shown / hidden (a touch phone) x no
-## progress / progress (Play reads "Continue: Level N", the stars count).
+## modes x English / Hebrew x key hints shown / hidden (a touch phone) x a
+## fresh save (no Levels button, no stars row) / progress (records on levels
+## 1-11: Levels and the stars shown, Play's subline names level 12).
 ## Graphics are Full and motion is on, so the stage is living in normal
 ## contrast and the still picture in high contrast. In each state:
 ##   - the arrangement and tier are those of EXPECTED for the size and font
-##     scale (English, keys shown), or of VARIANTS where Hebrew or hidden
-##     key hints (one row less) measure another; the contrast mode and the
-##     progress never change them;
+##     scale (English, keys shown, progress; test_menus_smoke's
+##     STAGE_DROPPED agrees), or of VARIANTS where Hebrew, hidden key hints
+##     (one row less) or a fresh save (no stars row) measure another; the
+##     contrast mode never changes them;
+##   - Levels and the stars row are shown exactly with progress, and Play's
+##     subline names a level;
 ##   - the title fits without scrolling (upright above font scale 1.0 the
 ##     page may scroll, spec 15.25), every button is on screen and at least
 ##     44 px tall, no text is under 12 px, nothing sticks out at the side;
@@ -60,91 +64,109 @@ const SIZES: Array[Vector2i] = [
 const SCALES: Array[float] = [0.8, 1.0, 1.5, 2.0]
 
 ## The measured arrangement and tier per "WxH font S" in English with the
-## key hints shown, with the stage drawn; high contrast and progress never
-## change them. Where the stage gives way the window
+## key hints shown and progress, with the stage drawn; high contrast never
+## changes them. Where the stage gives way the window
 ## has no room for the band beside or above the column; the targets of the
 ## plan (T6) are kept: 1280x720, 1024x600 and 960x540 keep the stage at
 ## font 1.0, and 390x664 keeps TOP.
 const EXPECTED: Dictionary = {
 	"1280x720 font 0.8": ["side", 0],  # view 1280x720
 	"1280x720 font 1.0": ["side", 0],  # view 1280x720
-	"1280x720 font 1.5": ["side", 1],  # view 1280x720
-	"1280x720 font 2.0": ["side", 3],  # view 1280x720
+	"1280x720 font 1.5": ["side", 0],  # view 1280x720
+	"1280x720 font 2.0": ["quiet", 3],  # view 1280x720
 	"1024x600 font 0.8": ["side", 0],  # view 1024x600
 	"1024x600 font 1.0": ["side", 0],  # view 1024x600
-	"1024x600 font 1.5": ["side", 3],  # view 1024x600
-	"1024x600 font 2.0": ["quiet", 4],  # view 1024x600
+	"1024x600 font 1.5": ["side", 2],  # view 1024x600
+	"1024x600 font 2.0": ["quiet", 5],  # view 1024x600
 	"960x540 font 0.8": ["side", 0],  # view 960x540
 	"960x540 font 1.0": ["side", 0],  # view 960x540
-	"960x540 font 1.5": ["quiet", 3],  # view 960x540
+	"960x540 font 1.5": ["side", 3],  # view 960x540
 	"960x540 font 2.0": ["quiet", 5],  # view 960x540
 	"1366x1024 font 0.8": ["side", 0],  # view 1280x960
 	"1366x1024 font 1.0": ["side", 0],  # view 1280x960
 	"1366x1024 font 1.5": ["side", 0],  # view 1280x960
-	"1366x1024 font 2.0": ["side", 0],  # view 1280x960
+	"1366x1024 font 2.0": ["side", 2],  # view 1280x960
 	"390x664 font 0.8": ["top", 0],  # view 390x664
 	"390x664 font 1.0": ["top", 0],  # view 390x664
 	"390x664 font 1.5": ["quiet", 3],  # view 390x664
-	"390x664 font 2.0": ["quiet", 4],  # view 390x664
-	"360x560 font 0.8": ["top", 4],  # view 360x560
-	"360x560 font 1.0": ["top", 4],  # view 360x560
-	"360x560 font 1.5": ["quiet", 4],  # view 360x560
+	"390x664 font 2.0": ["quiet", 5],  # view 390x664
+	"360x560 font 0.8": ["top", 0],  # view 360x560
+	"360x560 font 1.0": ["top", 3],  # view 360x560
+	"360x560 font 1.5": ["quiet", 3],  # view 360x560
 	"360x560 font 2.0": ["quiet", 4],  # view 360x560
 	"430x740 font 0.8": ["top", 0],  # view 430x740
 	"430x740 font 1.0": ["top", 0],  # view 430x740
-	"430x740 font 1.5": ["quiet", 3],  # view 430x740
+	"430x740 font 1.5": ["top", 4],  # view 430x740
 	"430x740 font 2.0": ["quiet", 3],  # view 430x740
 	"768x1024 font 0.8": ["top", 0],  # view 668x890
 	"768x1024 font 1.0": ["top", 0],  # view 668x890
 	"768x1024 font 1.5": ["top", 0],  # view 668x890
-	"768x1024 font 2.0": ["top", 4],  # view 668x890
+	"768x1024 font 2.0": ["top", 3],  # view 668x890
 }
 
-## The states whose language or key hints give another tier, by
-## "WxH font S he", "... touch" (key hints hidden) or "... he touch";
-## every other state measures what EXPECTED says.
+## The states whose language, key hints or save give another tier, by
+## "WxH font S" plus, in this order, "he", "touch" (key hints hidden) and
+## "fresh" (no star yet), e.g. "... he touch fresh"; every other state
+## measures what EXPECTED says.
 const VARIANTS: Dictionary = {
-	"1280x720 font 1.5 touch": ["side", 0],
+	"1280x720 font 2.0 fresh": ["side", 2],
+	"1024x600 font 2.0 fresh": ["quiet", 3],
+	"960x540 font 1.5 fresh": ["side", 2],
+	"1366x1024 font 2.0 fresh": ["side", 0],
+	"360x560 font 2.0 fresh": ["quiet", 5],
+	"1280x720 font 2.0 touch fresh": ["side", 1],
+	"1024x600 font 1.5 touch fresh": ["side", 1],
+	"1024x600 font 2.0 touch fresh": ["quiet", 3],
+	"960x540 font 1.5 touch fresh": ["side", 2],
+	"960x540 font 2.0 touch fresh": ["quiet", 3],
+	"1366x1024 font 2.0 touch fresh": ["side", 0],
+	"390x664 font 1.5 touch fresh": ["top", 4],
+	"390x664 font 2.0 touch fresh": ["quiet", 3],
+	"360x560 font 1.0 touch fresh": ["top", 0],
+	"360x560 font 2.0 touch fresh": ["quiet", 3],
+	"430x740 font 1.5 touch fresh": ["top", 3],
+	"768x1024 font 2.0 touch fresh": ["top", 1],
+	"1280x720 font 2.0 he fresh": ["side", 2],
+	"1024x600 font 2.0 he fresh": ["quiet", 3],
+	"960x540 font 1.5 he fresh": ["side", 2],
+	"1366x1024 font 2.0 he fresh": ["side", 0],
+	"360x560 font 2.0 he fresh": ["quiet", 5],
+	"1280x720 font 2.0 he touch fresh": ["side", 1],
+	"1024x600 font 1.5 he touch fresh": ["side", 1],
+	"1024x600 font 2.0 he touch fresh": ["quiet", 3],
+	"960x540 font 1.5 he touch fresh": ["side", 2],
+	"960x540 font 2.0 he touch fresh": ["quiet", 3],
+	"1366x1024 font 2.0 he touch fresh": ["side", 0],
+	"390x664 font 1.5 he touch fresh": ["top", 4],
+	"390x664 font 2.0 he touch fresh": ["quiet", 3],
+	"360x560 font 1.0 he touch fresh": ["top", 0],
+	"360x560 font 2.0 he touch fresh": ["quiet", 3],
+	"430x740 font 1.5 he touch fresh": ["top", 0],
+	"768x1024 font 2.0 he touch fresh": ["top", 1],
 	"1280x720 font 2.0 touch": ["side", 2],
 	"1024x600 font 1.5 touch": ["side", 1],
 	"1024x600 font 2.0 touch": ["quiet", 3],
-	"960x540 font 1.0 touch": ["side", 0],
 	"960x540 font 1.5 touch": ["side", 2],
-	"960x540 font 2.0 touch": ["quiet", 3],
 	"1366x1024 font 2.0 touch": ["side", 0],
-	"390x664 font 1.0 touch": ["top", 0],
 	"390x664 font 1.5 touch": ["top", 4],
 	"390x664 font 2.0 touch": ["quiet", 3],
-	"360x560 font 0.8 touch": ["top", 1],
-	"360x560 font 1.0 touch": ["top", 3],
-	"360x560 font 1.5 touch": ["quiet", 3],
-	"430x740 font 1.5 touch": ["top", 4],
-	"430x740 font 2.0 touch": ["quiet", 3],
-	"768x1024 font 2.0 touch": ["top", 2],
+	"360x560 font 1.0 touch": ["top", 0],
+	"430x740 font 1.5 touch": ["top", 3],
+	"768x1024 font 2.0 touch": ["top", 1],
 	"1280x720 font 2.0 he": ["side", 2],
 	"1024x600 font 2.0 he": ["quiet", 3],
-	"960x540 font 1.0 he": ["side", 0],
 	"1366x1024 font 2.0 he": ["side", 0],
-	"430x740 font 1.5 he": ["top", 4],
-	"430x740 font 2.0 he": ["quiet", 3],
-	"768x1024 font 2.0 he": ["top", 4],
-	"1280x720 font 1.5 he touch": ["side", 0],
-	"1280x720 font 2.0 he touch": ["side", 2],
+	"1280x720 font 2.0 he touch": ["side", 1],
 	"1024x600 font 1.5 he touch": ["side", 1],
 	"1024x600 font 2.0 he touch": ["quiet", 3],
-	"960x540 font 1.0 he touch": ["side", 0],
 	"960x540 font 1.5 he touch": ["side", 2],
 	"960x540 font 2.0 he touch": ["quiet", 3],
 	"1366x1024 font 2.0 he touch": ["side", 0],
-	"390x664 font 1.0 he touch": ["top", 0],
 	"390x664 font 1.5 he touch": ["top", 4],
 	"390x664 font 2.0 he touch": ["quiet", 3],
-	"360x560 font 0.8 he touch": ["top", 1],
-	"360x560 font 1.0 he touch": ["top", 3],
-	"360x560 font 1.5 he touch": ["quiet", 3],
-	"430x740 font 1.5 he touch": ["top", 3],
-	"430x740 font 2.0 he touch": ["quiet", 3],
-	"768x1024 font 2.0 he touch": ["top", 2],
+	"360x560 font 1.0 he touch": ["top", 0],
+	"430x740 font 1.5 he touch": ["top", 0],
+	"768x1024 font 2.0 he touch": ["top", 1],
 }
 
 var _failures: int = 0
@@ -343,15 +365,20 @@ func _state(size: Vector2i, scale: float, hc: bool, language: String, touch: boo
 	var tier: int = int(screen.get(&"fit_tier"))
 	var measured: String = "%s %d" % [arrangement, tier]
 	var size_key: String = "%dx%d font %.1f" % [size.x, size.y, scale]
-	var variant: String = ("he" if language != I18n.ENGLISH else "") + (" touch" if touch else "")
+	var variant: String = ("he" if language != I18n.ENGLISH else "") + (" touch" if touch else "") + ("" if progress else " fresh")
 	var variant_key: String = "%s %s" % [size_key, variant.strip_edges()]
-	if variant.is_empty() and not hc and not progress:
+	if variant.is_empty() and not hc:
 		_table.append("\t\"%s\": [\"%s\", %d],  # view %dx%d" % [size_key, arrangement, tier, int(view_rect.size.x), int(view_rect.size.y)])
-	elif not variant.is_empty() and not hc and not progress and [arrangement, tier] != EXPECTED.get(size_key, []):
+	elif not variant.is_empty() and not hc and [arrangement, tier] != EXPECTED.get(size_key, []):
 		_variant_table.append("\t\"%s\": [\"%s\", %d]," % [variant_key, arrangement, tier])
 	var listed: bool = not variant.is_empty() and VARIANTS.has(variant_key)
 	var pinned: Array = VARIANTS[variant_key] if listed else EXPECTED.get(size_key, [])
 	_check(pinned == [arrangement, tier], "%s: arrangement %s (%s %s)" % [where, measured, "VARIANTS" if listed else "EXPECTED", str(pinned)])
+	var levels: Control = screen.find_child("LevelSelectButton", true, false) as Control
+	var stars: Control = screen.find_child("StarsRow", true, false) as Control
+	_check(levels != null and stars != null and levels.visible == progress and stars.visible == progress, "%s: Levels and the stars are shown exactly with progress" % where)
+	var subline: String = String(screen.call(&"play_subline"))
+	_check(subline.begins_with(I18n.t("Level %d · %s").get_slice("%d", 0)) and subline.length() > 4, "%s: Play's subline names a level (%s)" % [where, subline])
 
 	var upright: bool = UiStyle.portrait_form()
 	var scroll: ScrollContainer = screen.find_child("Scroll", true, false) as ScrollContainer

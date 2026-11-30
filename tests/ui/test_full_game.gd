@@ -6,7 +6,8 @@ extends SceneTree
 ## Boots res://src/main/main.tscn with the real autoloads and plays the game
 ## the way a keyboard player does, screen by screen:
 ##   1. For EVERY level (LevelManager.get_level_count()): title -> "Level
-##      select" -> the level's card -> game board. What the board shows at
+##      select" -> the level's card -> game board (on a save with no star the
+##      title has no Levels button, so level 1 opens through Play). What the board shows at
 ##      the start follows the tutorial policy (spec 15.30, TutorialPolicy with
 ##      the scratch save's facts): an opened tutorial is closed with Escape
 ##      or its Skip button, a cue level shows its cue; each turn
@@ -317,13 +318,22 @@ func _open_level_from_title(n: int) -> Control:
 	if _screen_id() != &"title":
 		_check(false, "level %d: starts from the title screen (on '%s')" % [n, _screen_id()])
 		return null
-	if not await _press(_find_button("LevelSelectButton"), "title: Level select"):
-		return null
-	_check(_screen_id() == &"level_select", "level %d: title -> level select" % n)
-	var card: Button = _find_button("Level_%02d" % n)
-	_expect_start = _policy_for(n)
-	if not await _press(card, "level select: the card of level %d" % n):
-		return null
+	var levels: Button = _find_button("LevelSelectButton")
+	if levels != null and not levels.visible:
+		# No star yet: the title shows no Levels button (spec "simpler
+		# start"), and Play starts the next level, which is level 1.
+		_check(n == 1 and String(_screen().call(&"play_subline")).begins_with("Level 1 "), "level %d: a save with no star opens level 1 through Play" % n)
+		_expect_start = _policy_for(n)
+		if not await _press(_find_button("PlayButton"), "title: Play"):
+			return null
+	else:
+		if not await _press(levels, "title: Level select"):
+			return null
+		_check(_screen_id() == &"level_select", "level %d: title -> level select" % n)
+		var card: Button = _find_button("Level_%02d" % n)
+		_expect_start = _policy_for(n)
+		if not await _press(card, "level select: the card of level %d" % n):
+			return null
 	await _frames(2)
 	var board: Control = _board()
 	if not _check(board != null and int(board.get(&"level_number")) == n, "level %d: level select -> game board for level %d" % [n, n]):

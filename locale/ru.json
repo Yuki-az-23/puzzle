@@ -351,6 +351,8 @@
 	"Retry and show my mistakes": "Ещё раз с метками ошибок",
 	"Plays level %d again and marks the cells where this attempt went wrong.": "Запускает уровень %d заново и отмечает клетки, где эта попытка пошла не так.",
 	"Level select": "Уровни",
+	"Levels": "Уровни",
+	"Level %d · %s": "Уровень %d · %s",
 	"Returns to the level select.": "Возвращает к выбору уровня.",
 	"Level %d is not available yet. More levels are coming soon.": "Уровень %d пока недоступен. Скоро будут новые уровни.",
 	"Level %d is still locked.": "Уровень %d пока закрыт.",
@@ -414,7 +416,6 @@
 	"Dismiss": "Скрыть",
 	"Hides the browser recommendation.": "Скрывает совет о браузере.",
 	"Opens the level select.": "Открывает выбор уровня.",
-	"Continue: Level %d": "Продолжить: уровень %d",
 	"%s, operator facing %s, row %d, column %d": "%s, оператор, смотрит %s, ряд %d, столбец %d",
 	"And %s more smaller mistakes.": [
 		"И ещё %s мелкая ошибка.",

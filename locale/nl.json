@@ -364,6 +364,8 @@
 	"Retry and show my mistakes": "Opnieuw en toon mijn fouten",
 	"Plays level %d again and marks the cells where this attempt went wrong.": "Speelt level %d opnieuw en markeert de vakken waar deze poging misging.",
 	"Level select": "Levelkeuze",
+	"Levels": "Levels",
+	"Level %d · %s": "Level %d · %s",
 	"Returns to the level select.": "Terug naar de levelkeuze.",
 	"Level %d is not available yet. More levels are coming soon.": "Level %d is nog niet beschikbaar. Er komen binnenkort meer levels.",
 	"Level %d is still locked.": "Level %d is nog op slot.",
@@ -424,7 +426,6 @@
 	"Dismiss": "Sluiten",
 	"Hides the browser recommendation.": "Verbergt het browseradvies.",
 	"Opens the level select.": "Opent de levelkeuze.",
-	"Continue: Level %d": "Doorgaan: level %d",
 	"%s, operator facing %s, row %d, column %d": "%s, operator die %s wijst, rij %d, kolom %d",
 	"And %s more smaller mistakes.": [
 		"En nog %s kleinere fout.",
