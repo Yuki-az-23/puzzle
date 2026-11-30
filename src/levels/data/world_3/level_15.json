@@ -3,8 +3,8 @@
   "number": 15,
   "name": "Controlled Explosion",
   "world": 3,
-  "intro": "Boss: four waves. Echoes create the density you need but push chaos up, and the Tide calms it again. Between waves, add or remove one Echo to decide how big each wave goes: one or two such changes are enough. The gauge must end inside the Equilibrium zone.",
-  "hint": "Double a wave of three or five before merging it; a wave of six splits into threes on its own, and a density 4 particle should reach the Tide without touching an Echo. Watch the predicted chaos before the last pulse.",
+  "intro": "Four waves: add or remove an Echo to size each wave.",
+  "hint": "Echoes add density and chaos; the Tide calms it. Double a wave of three or five before merging; six splits into threes alone; send a 4 to the Tide untouched. End in Equilibrium.",
   "tutorial": [
     {
       "caption": "Double, merge, split, | then [subtractor:refine]",

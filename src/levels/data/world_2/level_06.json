@@ -3,8 +3,8 @@
   "number": 6,
   "name": "Clean Cut",
   "world": 2,
-  "intro": "New operator: Tide [-]. It shatters particles of density 1 or 2 and turns density 3 or 4 into Refined particles, which score three times as much.",
-  "hint": "A Kin steers junk as well as Amplitude particles. Read the wave before every pulse: the junk does not always come from the same side, and a merged pair is still too small to survive the Tide.",
+  "intro": "Tide [-] shatters small particles and refines 3s and 4s.",
+  "hint": "Refined particles score three times as much. A Kin steers junk too. Read each wave: junk changes sides, and a merged pair still shatters in the Tide.",
   "cue": "New: Tide [-].",
   "tutorial": [
     {

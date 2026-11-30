@@ -3,8 +3,8 @@
   "number": 10,
   "name": "Balance Act",
   "world": 2,
-  "intro": "Boss: five waves, two Amplitude streams and Frequency junk. Keep the streams apart and refine both for the most points; merging them into one mass is calmer but delivers less. End inside the Equilibrium zone.",
-  "hint": "Keep the two Amplitude streams apart and refine both in one Tide next to the Observer. Junk merged into a stack of three survives the Tide and heats the gauge.",
+  "intro": "Five waves: keep both Amplitude streams apart, and end in Equilibrium.",
+  "hint": "Refine both streams in one Tide next to the Observer; one merged mass is calmer but delivers less. Junk merged into three survives the Tide and heats the gauge.",
   "tutorial": [
     {
       "caption": "Apart: | more density [good:delivered]",

@@ -3,8 +3,8 @@
   "number": 8,
   "name": "Wave Collapse",
   "world": 2,
-  "intro": "Kin, then Tide on the same particles is the Perfect Loop combo: the whole turn scores x2. A particle of density 5 or more collapses in the Tide to half its density, rounded up, so two 4s are worth more than one 8.",
-  "hint": "Watch each wave: a pair of Amplitude particles shatters in the Tide unless it is merged into a 4 first, and two 4s deliver more apart than one 8. A Kin merges Frequency only with Frequency.",
+  "intro": "Kin, then Tide, on the same particles: Perfect Loop, x2.",
+  "hint": "Density 5 or more collapses in the Tide to half, rounded up: two 4s beat one 8. Merge Amplitude pairs into 4s first. A Kin merges Frequency only with Frequency.",
   "tutorial": [
     {
       "caption": "[adder:Kin], then [subtractor:Tide]: | [combo:Perfect Loop]",
@@ -28,6 +28,18 @@
     {
       "caption": "Two 4s deliver more | than one 8",
       "point": "collectors"
+    },
+    {
+      "caption": "At most 9: | the rest is [bad:destroyed]",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [
+          {"position": [0, 0], "type": "red", "direction": "right", "wave": [5]},
+          {"position": [4, 0], "type": "red", "direction": "left", "wave": [5]}
+        ],
+        "collection_zones": [{"position": [2, 2], "accepts": ["red"], "required": 9}],
+        "operators": [{"type": "adder", "pos": [2, 0], "dir": "down"}]
+      }
     },
     {
       "caption": "Each type merges | [good:separately]",

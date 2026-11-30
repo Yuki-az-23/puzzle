@@ -3,8 +3,8 @@
   "number": 9,
   "name": "Close Call",
   "world": 2,
-  "intro": "Too much order loses as well: chaos has to end inside the Equilibrium zone, not below it. Ending within 5 points of either edge of the zone earns a near-miss bonus of 200.",
-  "hint": "The heavy particle collapsing in the Tide is what drains the gauge: on one or two turns, send it to the Observer on a path that goes round the Tide.",
+  "intro": "End near an Equilibrium edge for a 200 bonus.",
+  "hint": "Below Equilibrium loses too. A heavy particle collapsing in the Tide drains the gauge: on one or two waves, route it round the Tide to the Observer.",
   "tutorial": [
     {
       "caption": "A heavy particle [subtractor:collapsing] | drains the [chaos:gauge]",

@@ -3,8 +3,8 @@
   "number": 18,
   "name": "Fragment, Gather, Resolve",
   "world": 4,
-  "intro": "Prism, then Kin, then Tide on the same particles is the Fragment-Gather-Resolve combo: the whole turn scores x3, and this level needs it once. The Tide shatters the small leftovers, so nothing is lost and the gauge stays calm.",
-  "hint": "Put the Prism where the Amplitude and the Frequency paths cross: they arrive there together. Then the Kin, then the Tide on the way to the Observer. On the last pulse only a new Frequency stream fires: move the Prism and the Kin onto its path, in front of the Tide.",
+  "intro": "Prism, Kin, then Tide on the same particles: combo x3, needed once.",
+  "hint": "The Tide shatters the leftovers, so the gauge stays calm. Put the Prism where Amplitude and Frequency cross. On the last wave, move Prism and Kin onto the new Frequency path, before the Tide.",
   "tutorial": [
     {
       "caption": "[divider:Prism], [adder:Kin], [subtractor:Tide]: | [combo:combo x3]",

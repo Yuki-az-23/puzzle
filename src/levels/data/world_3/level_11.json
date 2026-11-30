@@ -3,8 +3,8 @@
   "number": 11,
   "name": "Echo",
   "world": 3,
-  "intro": "New operator: Echo [*]. A density 1 particle that enters it leaves as two copies, and a second Echo doubles them again. Every copy pushes chaos up, so spend copies only where an Observer needs them.",
-  "hint": "Give each stream its own Echo, facing its Observer. Chaos starts low and must end between 30 and 80. The Frequency Emitter wakes on turn 2.",
+  "intro": "Echo [*] copies a density 1 particle; every copy adds chaos.",
+  "hint": "A second Echo doubles them again. Give each stream its own Echo, facing its Observer. Chaos starts low and must end between 30 and 80. Frequency wakes on wave 2.",
   "cue": "New: Echo [*].",
   "tutorial": [
     {

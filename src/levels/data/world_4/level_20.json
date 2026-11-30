@@ -3,8 +3,8 @@
   "number": 20,
   "name": "All Four",
   "world": 4,
-  "intro": "Boss: three streams and only one of each operator. Prism, Kin, Echo, Tide in that order on the same particles is the Full Spectrum: the whole turn scores x5. The Decay stream needs the Echo too, so the Full Spectrum costs a move. The Frequency Observer waits: after a wave that brings Frequency and does not reach it, it asks for one more, and each wave that reaches it again takes one back.",
-  "hint": "Break Amplitude with the Prism where Frequency meets it, gather with the Kin, and finish with the Tide; the Echo turns Decay to its Observer. On the pulse that has no Decay, move the Echo between the Kin and the Tide, then move it back.",
+  "intro": "Prism, Kin, Echo, Tide in order: Full Spectrum, x5.",
+  "hint": "One of each operator. Decay needs the Echo too, and the Frequency Observer waits. Break Amplitude where Frequency meets it; on the wave with no Decay, move the Echo between Kin and Tide.",
   "tutorial": [
     {
       "caption": "Three streams, | one of each operator",

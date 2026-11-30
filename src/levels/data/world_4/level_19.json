@@ -3,8 +3,8 @@
   "number": 19,
   "name": "Hot and Cold",
   "world": 4,
-  "intro": "Here both ends of the gauge are close: rise to Overlord and chaos rules, fall into Basis and the board is all order. The Echo heats, the Tide cools, and the Prism only turns particles that are too small to break. One arrangement will not do it all: swap two operators before the last pulse. The Amplitude Observer waits: after a wave that brings Amplitude and does not reach it, it asks for one more, and each wave that reaches it again takes one back.",
-  "hint": "Cool Frequency with the Tide and double Amplitude with the Echo. The Tide halves the density of Frequency, so Frequency falls short: before the last pulse, which brings one Frequency particle, move the Echo onto the Frequency path and let the Prism turn Amplitude.",
+  "intro": "An Observer you leave waiting asks for one more.",
+  "hint": "Both gauge ends are close: Echo heats, Tide cools, a Prism turns particles too small to break. Feed the waiting Amplitude Observer. Before the last wave, move the Echo onto Frequency.",
   "cue": "New: Observers that wait.",
   "tutorial": [
     {

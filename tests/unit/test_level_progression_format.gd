@@ -160,10 +160,10 @@ func test_waiting_levels() -> void:
 ## and only they: 1-5 (World 1, one new limit per level: a Kin turns,
 ## turning it, two streams in one Kin, an Observer's own type, Barriers and
 ## the cap of 9), 6 (Tide), 7 (the gauge), 11 (Echo), 16 (Prism), 17 (notes),
-## 19 (waiting Observers), 21 (the auto-pulse timer). Level 19 keeps its
+## 14 (Resonance), 19 (waiting Observers), 21 (the auto-pulse timer). Level 19 keeps its
 ## waiting Observers and its six tutorial steps (step 5 is waiting_trail).
 func test_cue_levels() -> void:
-	const CUE_LEVELS: Array[int] = [1, 2, 3, 4, 5, 6, 7, 11, 16, 17, 19, 21]
+	const CUE_LEVELS: Array[int] = [1, 2, 3, 4, 5, 6, 7, 11, 14, 16, 17, 19, 21]
 	var found: Array[int] = []
 	for n: int in range(1, GameTypes.LEVEL_COUNT + 1):
 		var path: String = "res://src/levels/data/world_%d/level_%02d.json" % [GameTypes.world_of(n), n]
@@ -179,3 +179,22 @@ func test_cue_levels() -> void:
 	var waiting: LevelData = LevelData.load_from_file("res://src/levels/data/world_4/level_19.json")
 	assert_true(waiting.has_waiting(), "level 19 keeps its waiting Observer")
 	assert_eq(waiting.tutorial.steps.size(), 6, "level 19 keeps its six tutorial steps")
+
+
+## Simpler start: a level's intro is one short sentence and its hint is
+## short. Levels 1-5: intro <= 15 words, hint <= 20. Levels 6-25: intro one
+## sentence of <= 12 words, hint <= 40.
+func test_intro_one_sentence() -> void:
+	for n: int in range(1, GameTypes.LEVEL_COUNT + 1):
+		var path: String = "res://src/levels/data/world_%d/level_%02d.json" % [GameTypes.world_of(n), n]
+		var level: LevelData = LevelData.load_from_file(path)
+		assert_true(level.is_valid(), "level %d loads" % n)
+		var intro_words: int = level.intro.split(" ", false).size()
+		var hint_words: int = level.hint.split(" ", false).size()
+		if n <= 5:
+			assert_true(intro_words <= 15, "level %d intro has %d words, at most 15" % [n, intro_words])
+			assert_true(hint_words <= 20, "level %d hint has %d words, at most 20" % [n, hint_words])
+		else:
+			assert_true(intro_words <= 12, "level %d intro has %d words, at most 12" % [n, intro_words])
+			assert_false(level.intro.contains(". "), "level %d intro is one sentence: %s" % [n, level.intro])
+			assert_true(hint_words <= 40, "level %d hint has %d words, at most 40" % [n, hint_words])

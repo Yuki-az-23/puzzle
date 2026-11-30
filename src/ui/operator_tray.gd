@@ -54,7 +54,7 @@ const UiStyle := preload("res://src/ui/ui_style.gd")
 const OPERATOR_HELP: Array[String] = [
 	"Merges particles of the same type that arrive together.",
 	"Shatters density 1 to 2, refines 3 to 4, collapses 5 and above into a refined particle.",
-	"Duplicates a particle into excited copies.",
+	"Duplicates a particle into fast copies.",
 	"Splits a particle into fragments of density 1 to 2, alternating types.",
 ]
 

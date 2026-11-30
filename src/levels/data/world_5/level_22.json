@@ -3,8 +3,8 @@
   "number": 22,
   "name": "High Water",
   "world": 5,
-  "intro": "These waves are too large to keep whole: a Kin holds at most 9, and every particle you keep pushes chaos up. Both streams may pass through the same operators, so one chain built where they cross can serve them both.",
-  "hint": "A Tide right in front of an Emitter shatters a whole wave of light particles without moving the gauge. Save your chaos for the last wave.",
+  "intro": "Waves too big to keep: let one chain serve both streams.",
+  "hint": "A Kin holds at most 9, and every particle kept adds chaos. A Tide right in front of an Emitter shatters a light wave calmly. Save chaos for the last wave.",
   "_design": "Teaches planning across waves when the waves are too big to keep. Zone 30-52, start 22. Best play found that keeps the slack (6350, ends 44): turn 1 a Subtractor on the blue source's path plus Divider, Adder, Multiplier, Subtractor where the streams cross; turn 2 move that Subtractor in front of the red source; turn 3 remove it and keep everything. Holding the turn-1 board all level wins with 2 stars (5000); many other static layouts win with 1-2 stars (best found 5100, ending 34-52), but about 99 in 100 random layouts fail. Keeping more in early waves scores more and ends nearer the top edge (about 7000 at 50), which is the risk the level is about; the hint route takes that line (it keeps the turn-1 board for turn 2). Stars 2800/4700/6200 are 40/67/89% of that 7000: the stored line (6350) and the hint line reach 3 stars, the held turn-1 board (5000) stays at 2. Required is 18 of about 30 delivered. Auto-pulse 165 s per wave (World 5 tightens by 15 s a level): wave 1 places five operators where the streams cross, later waves move one.",
   "tutorial": [
     {

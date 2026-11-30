@@ -3,8 +3,8 @@
   "number": 16,
   "name": "Break It Down",
   "world": 4,
-  "intro": "New operator: Prism [/]. It breaks a particle into pieces of density 2, and every second piece shifts to the next type (Amplitude becomes Frequency). Extra pieces add chaos, and this grid starts too calm to win without them.",
-  "hint": "Turn each cluster to the Observer on its side of the Barrier. Whole clusters barely warm the gauge, so the Prism must break one of them. For the best score, move the Prism to the side where the next cluster comes from.",
+  "intro": "Prism [/] breaks a particle into 2s; every second piece shifts type.",
+  "hint": "Extra pieces add chaos, and this board starts too calm. Turn each cluster to the Observer on its side of the Barrier; move the Prism to where the next cluster comes.",
   "cue": "New: Prism [/].",
   "tutorial": [
     {
