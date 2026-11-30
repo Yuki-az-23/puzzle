@@ -119,6 +119,11 @@ extends SceneTree
 ## mark and the final score is floored at 0): no mark shows, the layout still
 ## fits, and the gain is never drawn in the danger colour, nor the status
 ## line as an error.
+## Icon buttons (ICON BUTTONS in hud.gd; _check_icon_buttons(),
+## _test_icon_review()): wherever the Tutorial pill is checked, every icon
+## button is round, at least 44 x 44, inside the window, has no keycap and
+## names its key in its tooltip; levels 1, 13 and 25 once more at 360x560 in
+## Hebrew at font scale 2.0 on a touch phone, with Pulse's play sign alone.
 ## A check also fails when the engine logs an error. Exit code = number of
 ## failed checks (max 100). Settings go to a scratch file; the player's files
 ## are never written.
@@ -136,6 +141,7 @@ const LayoutMeasurer := preload("res://screens/layout_measurer.gd")
 const AriaSupport := preload("res://src/ui/aria_support.gd")
 const LanguagePicker := preload("res://src/ui/language_picker.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
+const HudIcons := preload("res://src/ui/hud_icons.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 const KeyHints := preload("res://src/ui/key_hints.gd")
 const Hud := preload("res://src/ui/hud.gd")
@@ -161,19 +167,14 @@ const STRIP_LEVELS: Array[int] = [1, 7, 13, 21, 25]
 ## 2026-11-21, hud.gd PORTRAIT): the pass fails when the fallbacks differ,
 ## so the list written in the spec and in hud.gd is checked.
 const STRIP_FALLBACKS: PackedStringArray = [
-	"402x679 en keys L25", "390x664 en keys L25", "360x560 en keys L13", "360x560 en keys L21",
-	"360x560 en keys L25", "402x679 rm keys L25", "390x664 rm keys L25", "360x560 rm keys L13",
-	"360x560 rm keys L21", "360x560 rm keys L25", "402x679 ru keys L7", "402x679 ru keys L21",
-	"402x679 ru keys L25", "390x664 ru keys L7", "390x664 ru keys L21", "390x664 ru keys L25",
-	"360x560 ru keys L13", "360x560 ru keys L21", "360x560 ru keys L25", "402x679 he keys L25",
-	"390x664 he keys L25", "360x560 he keys L13", "360x560 he keys L21", "360x560 he keys L25",
+	"402x679 en keys L25", "390x664 en keys L25", "360x560 en keys L21", "360x560 en keys L25",
+	"402x679 rm keys L25", "390x664 rm keys L25", "360x560 rm keys L21", "360x560 rm keys L25",
+	"402x679 ru keys L25", "390x664 ru keys L25", "360x560 ru keys L21", "360x560 ru keys L25",
+	"402x679 he keys L25", "390x664 he keys L25", "360x560 he keys L21", "360x560 he keys L25",
 	"402x679 en touch L25", "390x664 en touch L25", "360x560 en touch L21", "360x560 en touch L25",
 	"402x679 rm touch L25", "390x664 rm touch L25", "360x560 rm touch L21", "360x560 rm touch L25",
-	"402x679 ru touch L7", "402x679 ru touch L21", "402x679 ru touch L25", "390x664 ru touch L7",
-	"390x664 ru touch L21", "390x664 ru touch L25", "360x560 ru touch L13", "360x560 ru touch L21",
-	"360x560 ru touch L25", "402x679 he touch L25", "390x664 he touch L25", "360x560 he touch L21",
-	"360x560 he touch L25", "360x560 ru keys L7", "430x740 ru keys L25", "360x560 ru touch L7",
-	"430x740 ru touch L25"
+	"402x679 ru touch L25", "390x664 ru touch L25", "360x560 ru touch L21", "360x560 ru touch L25",
+	"402x679 he touch L25", "390x664 he touch L25", "360x560 he touch L21", "360x560 he touch L25"
 ]
 const STRIP_LANGUAGES: Array[StringName] = [&"en", &"rm", &"ru", &"he"]
 ## The cue pass (spec 15.30, amendment 2026-11-25): every level with a cue,
@@ -379,6 +380,8 @@ func _run() -> void:
 		for n: int in PORTRAIT_MISTAKE_LEVELS:
 			await _test_portrait_level(n, frame, &"en", true)
 	await _test_portrait_large_font(25)
+	for n: int in [1, 13, 25]:
+		await _test_icon_review(n)
 	# Tablets (amendments 2026-11-22): upright and tall sideways.
 	for frame: Vector2 in TABLET_FRAMES:
 		for n: int in TABLET_LEVELS:
@@ -571,20 +574,10 @@ func _check_tutorial_pill(board: Control, label: String) -> void:
 	if pill == null or hint == null:
 		_check(false, "%s: the HUD has the Tutorial pill" % label)
 		return
-	var mistakes: Button = hud.get("mistakes_button") as Button
-	if not bool(hud.call("is_portrait")) and not mistakes.visible:
-		# Without the mistakes toggle Rotate, Remove and Hint keep their keycaps
-		# in landscape (only the pill's own cap may give way, PILL CAP).
-		var bare: PackedStringArray = PackedStringArray()
-		for button: Button in [hud.get("rotate_button"), hud.get("remove_button"), hint]:
-			if not button.visible:
-				continue  # REVEAL: not on this level
-			if Keycap.hints_shown() and Keycap.key_of(button).is_empty() and not KeyBindings.label(_action_of(hud, button)).is_empty():
-				bare.append(str(button.name))
-		_check(bare.is_empty(), "%s: Rotate, Remove and Hint keep their keycaps %s" % [label, str(bare)])
+	_check_icon_buttons(board, label)
 	var rect: Rect2 = pill.get_global_rect()
 	var window: Rect2 = board.get_global_rect()
-	_check(pill.is_visible_in_tree() and rect.size.x >= 43.5 and rect.size.y >= 43.5 and window.grow(0.5).encloses(rect) and pill.text == I18n.t("Tutorial"),
+	_check(pill.is_visible_in_tree() and rect.size.x >= 43.5 and rect.size.y >= 43.5 and window.grow(0.5).encloses(rect) and HudIcons.icon_of(pill) == &"tutorial",
 		"%s: the Tutorial pill is visible, at least 44 x 44, inside the window (%s)" % [label, str(rect)])
 	var home: String = str(pill.get_parent().name)
 	_check((pill.get_parent() == hint.get_parent() and pill.get_index() == hint.get_index() + 1) or home == "EditRow",
@@ -603,11 +596,50 @@ func _check_tutorial_pill(board: Control, label: String) -> void:
 		_check((rect.position.x < hint_rect.position.x) == rtl, "%s: the pill is drawn %s of Hint" % [label, "left" if rtl else "right"])
 
 
+## ICON BUTTONS (hud.gd, src/ui/hud_icons.gd): every icon button on screen
+## is round (its width equals its height within 1 px), at least 44 x 44,
+## inside the window, has no keycap on it, and, while key hints are shown,
+## names its key in its tooltip.
+func _check_icon_buttons(board: Control, label: String, reach: Rect2 = Rect2()) -> void:
+	var hud: Control = _any_hud(board)
+	# `reach`: the board's page where it scrolls (font scale above 1.0).
+	var window: Rect2 = (reach if reach.has_area() else board.get_global_rect()).grow(0.5)
+	var wrong: PackedStringArray = PackedStringArray()
+	for key: String in ["rotate_button", "remove_button", "hint_button", "tutorial_button", "restart_button", "menu_button", "settings_button"]:
+		var button: Button = hud.get(key) as Button
+		if button == null or not button.is_visible_in_tree():
+			continue  # REVEAL: not on this level
+		var rect: Rect2 = button.get_global_rect()
+		var fault: String = ""
+		if not HudIcons.is_icon_only(button):
+			fault = "no icon"
+		elif rect.size.x < 43.5 or rect.size.y < 43.5:
+			fault = "smaller than 44"
+		elif absf(rect.size.x - rect.size.y) > 1.0:
+			fault = "not round"
+		elif not window.encloses(rect):
+			fault = "outside"
+		elif button.icon != null or not Keycap.key_of(button).is_empty():
+			fault = "a keycap"
+		elif button != hud.get("settings_button") and Keycap.hints_shown() and not KeyBindings.label(_action_of(hud, button)).is_empty() \
+				and not button.tooltip_text.contains(KeyBindings.label(_action_of(hud, button))):
+			fault = "no key in the tooltip"
+		if not fault.is_empty():
+			wrong.append("%s %s %s" % [button.name, fault, str(rect)])
+	_check(wrong.is_empty(), "%s: the icon buttons are round, at least 44 x 44, inside the window, keyed in the tooltip %s" % [label, str(wrong)])
+
+
 func _action_of(hud: Control, button: Button) -> StringName:
 	if button == hud.get("rotate_button"):
 		return &"rotate_operator"
 	if button == hud.get("remove_button"):
 		return &"remove_operator"
+	if button == hud.get("tutorial_button"):
+		return KeyBindings.TUTORIAL
+	if button == hud.get("restart_button"):
+		return KeyBindings.RESTART
+	if button == hud.get("menu_button"):
+		return KeyBindings.BACK
 	return &"show_hint"
 
 
@@ -1103,13 +1135,14 @@ func _test_replay_fit(n: int, code: StringName) -> void:
 		if rect.end.y > window.end.y + 0.5 or rect.position.x < panel.position.x - 0.5 or rect.end.x > panel.end.x + 0.5:
 			outside.append("%s at %s" % [node_name, str(rect)])
 	_check(outside.is_empty(), "%s: tray, Rotate / Remove, timer, Pulse, rewind and buttons fit the rail %s" % [where, str(outside)])
-	var key: String = Keycap.key_of(pulse)
+	_check(HudIcons.icon_of(pulse) == &"skip" and Keycap.key_of(pulse).is_empty(),
+		"%s: Pulse shows the skip sign and no keycap during the replay" % where)
 	_check(pulse.accessibility_description.contains(I18n.t("Shortcut: %s.").get_slice("%s", 0)) and not pulse.tooltip_text.is_empty(),
-		"%s: the keycap is %s, the description still names the keys ('%s')" % [where, "shown" if not key.is_empty() else "left out", pulse.accessibility_description])
+		"%s: the description still names the keys ('%s')" % [where, pulse.accessibility_description])
 	board.call("skip_replay")
 	await _frames(3)
-	_check(control.get_parent() == plan_home and not Keycap.key_of(pulse).is_empty(),
-		"%s: after the replay the rewind buttons are back in %s and Pulse shows its keycap" % [where, plan_home.name])
+	_check(control.get_parent() == plan_home and HudIcons.icon_of(pulse) == &"play",
+		"%s: after the replay the rewind buttons are back in %s and Pulse shows its play sign" % [where, plan_home.name])
 	_check_no_errors(where)
 	await _free_board(board)
 	_settings.call("set_language", I18n.ENGLISH)
@@ -1272,8 +1305,13 @@ func _check_portrait(board: Control, label: String, n: int, frame: Vector2, rtl:
 		"%s: Pulse %s sits at the panel's bottom %s (%s)" % [label, str(pulse_rect), "left" if rtl else "right", str(inner)])
 	var widest: float = 0.0
 	var tallest: float = 0.0
+	# Pulse without its word (ICON BUTTONS in hud.gd) is outsized by the
+	# mistakes toggle's words alone; it stays larger than every icon button.
+	var pulse_bare: bool = HudIcons.word_of(pulse).is_empty()
 	for node: Node in panel.find_children("*", "Button", true, false):
 		var button: Button = node as Button
+		if pulse_bare and button == hud.get("mistakes_button"):
+			continue
 		if button != pulse and button.is_visible_in_tree():
 			widest = maxf(widest, button.size.x)
 			tallest = maxf(tallest, button.size.y)
@@ -1590,6 +1628,43 @@ func _test_portrait_large_font(n: int) -> void:
 	_check_no_errors(label)
 	await _free_portrait_board(board)
 	_settings.call("set_font_scale", 1.0)
+
+
+## Icon buttons on the smallest phone at their hardest (simpler start, task
+## 9 review focus 4): 360x560, Hebrew, font scale 2.0, a touch phone. Every
+## icon button is round, at least 44 x 44 and on the page (the board's
+## PageScroll content when it scrolls, else the window); Pulse shows its
+## play sign without its word (the view is under PULSE_WORD_MIN_WIDTH), is
+## at least 44 x 44 and on the page too.
+func _test_icon_review(n: int) -> void:
+	var frame: Vector2 = Vector2(360.0, 560.0)
+	var label: String = "level %d icons 360x560 he font 2.0 touch" % n
+	_section(label)
+	KeyHints.touch_override = 1
+	KeyHints.shared().reset()
+	_settings.call("set_font_scale", 2.0)
+	_settings.call("set_language", &"he")
+	var board: Control = await _make_portrait_board(n, frame)
+	await _frames(3)
+	var hud: Control = _any_hud(board)
+	var page: ScrollContainer = board.find_child("PageScroll", true, false) as ScrollContainer
+	var reach: Rect2 = Rect2(board.global_position, frame)
+	if page != null and page.get_child_count() > 0:
+		var content: Control = page.get_child(0) as Control
+		reach = Rect2(content.global_position.x, content.global_position.y, page.size.x, content.size.y)
+	_check_icon_buttons(board, label, reach)
+	var pulse: Button = hud.get("pulse_button") as Button
+	var rect: Rect2 = pulse.get_global_rect()
+	_check(HudIcons.icon_of(pulse) == &"play" and HudIcons.word_of(pulse).is_empty(),
+		"%s: Pulse shows its play sign alone ('%s')" % [label, HudIcons.word_of(pulse)])
+	_check(rect.size.x >= 43.5 and rect.size.y >= 43.5 and reach.grow(0.5).encloses(rect),
+		"%s: Pulse %s is at least 44 x 44 and on the page %s" % [label, str(rect), str(reach)])
+	_check_no_errors(label)
+	await _free_portrait_board(board)
+	_settings.call("set_language", I18n.ENGLISH)
+	_settings.call("set_font_scale", 1.0)
+	KeyHints.touch_override = -1
+	KeyHints.shared().reset()
 
 
 ## The turn banner after the first replay (when the level goes on) lies over

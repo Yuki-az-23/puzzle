@@ -1066,6 +1066,7 @@
 	"Selected. %s": "Wybrany. %s",
 	"Not available on this level. %s": "Niedostępny na tym poziomie. %s",
 	"%s: %s (operator name, what it does)": "%s: %s",
+	"%s: %s (button name, what it does)": "%s: %s",
 	"%s (%s): %s (operator name, key, what it does)": "%s (%s): %s",
 	"%s {key:%s}: %s": "%s {key:%s}: %s",
 	"%s %s Three choices: %s, %s, %s.": "%s %s Trzy możliwości: %s, %s, %s.",

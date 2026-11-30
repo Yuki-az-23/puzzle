@@ -1059,6 +1059,7 @@
 	"Selected. %s": "Tschernì. %s",
 	"Not available on this level. %s": "Betg disponibel en quest nivel. %s",
 	"%s: %s (operator name, what it does)": "%s: %s",
+	"%s: %s (button name, what it does)": "%s: %s",
 	"%s (%s): %s (operator name, key, what it does)": "%s (%s): %s",
 	"%s {key:%s}: %s": "%s {key:%s}: %s",
 	"%s %s Three choices: %s, %s, %s.": "%s %s Trais pussaivladads: %s, %s, %s.",

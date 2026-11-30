@@ -167,13 +167,11 @@ extends Control
 ##   gives it one more line; with key hints only where it costs no cell. Measured at font scale 1.0
 ##   (tests/ui/test_hud_layout_smoke.gd checks the list, STRIP_FALLBACKS;
 ##   levels 1, 7, 13, 21, 25 in en, rm, ru, he, with key hints and on a
-##   touch phone; 49 of 160 cases fall back): at 430x740 everything fits
-##   but Russian level 25; at 402x679 and 390x664 level 25 falls back, and
-##   in Russian levels 7 and 21 too; at 360x560 levels 21 and 25 always
-##   fall back, 13 with key hints and in Russian, and Russian level 7. The
-##   four Russian cases at 430x740 and at 360x560 level 7 came with the
-##   Tutorial pill (spec 15.30), whose control panel row costs the board
-##   2-10 px there. Level 1 fits everywhere. (2) the cell is floor(min(w / cols,
+##   touch phone; 32 of 160 cases fall back): at 430x740 everything fits;
+##   at 402x679 and 390x664 level 25 falls back; at 360x560 levels 21 and
+##   25. The round icon buttons (ICON BUTTONS) made the control panel's rows
+##   shorter: the Russian cases of levels 7, 13 and 21 and level 13 with key
+##   hints fit since (49 before). Level 1 fits everywhere. (2) the cell is floor(min(w / cols,
 ##   h / rows)) (at least UiStyle.PORTRAIT_MIN_CELL; under it the board's
 ##   margins give way to 0, so the grid stays between the strip and the
 ##   panel); (3) above font scale 1.0 the board screen may scroll as one
@@ -210,17 +208,11 @@ extends Control
 ##   the panel minus the board margin; set_grid_size() tells the HUD the
 ##   grid; board_area_changed tells the board to lay out again. Pulse and the
 ##   tray are never in a region that scrolls on its own.
-##   BARE CAPS (also a step of the compact landscape rail's Tutorial pill,
-##   TUTORIAL PILL): the keycaps of Rotate, Remove, Hint and Tutorial go when the rows
-##   without them give the board a larger cell (360x560 with key hints
-##   shown), and Pulse's planning keycap goes when Pulse does not fit beside
-##   the last row with it (font scale 2.0 at 360 wide). The tooltips and
-##   accessible descriptions keep the keys, as for the replay's bare "Skip".
-##   LONG WORDS: when a button of the last row is wider than the room
-##   beside the narrowest Pulse even on a line of its own (a long translated
-##   "Settings" at font scale 2.0), the text of that row's buttons gets
-##   smaller (Tutorial's too), the same for all, until it fits (_fit_last_row_font();
-##   never below UiStyle.MIN_TEXT_PX). Their names stay as they are.
+##   PULSE WORD: Pulse shows its play triangle with the word "Pulse" (and
+##   the replay's skip sign with "Skip"), and the icon alone when the view
+##   is narrower than PULSE_WORD_MIN_WIDTH (400) or Pulse does not fit
+##   beside the last row with its word (ICON BUTTONS). The tooltips and
+##   accessible descriptions keep the name and the keys.
 ##   MISTAKES TOGGLE (shown after "Retry and show my mistakes"): it joins the
 ##   edit row when that adds no line to the panel; otherwise it sits in the
 ##   strip's top line between the level lines and the language button (only
@@ -259,8 +251,9 @@ extends Control
 ##   (_fit_tall_rail()). 16:9 and wider screens keep the full-height rail.
 ##
 ## TUTORIAL PILL (spec 15.30; `tutorial_button`, "TutorialButton")
-##   A black-glass pill "Tutorial" with the Tutorial key (KeyBindings.TUTORIAL,
-##   default T) as its keycap; it emits tutorial_pressed and the board opens
+##   A round black-glass icon button (ICON BUTTONS: the book) named
+##   "Tutorial", the Tutorial key (KeyBindings.TUTORIAL, default T) in its
+##   tooltip and description; it emits tutorial_pressed and the board opens
 ##   the level's tutorial (GameBoard.request_tutorial(&"button")). Like Hint
 ##   it is disabled outside planning (set_mode()), and a press of it while
 ##   disabled (a click, a tap, Enter / Space) still emits tutorial_pressed,
@@ -268,23 +261,14 @@ extends Control
 ##   the rewind buttons). set_tutorial_available() hides it on a level with
 ##   nothing to show; otherwise it is always on screen. In landscape it
 ##   costs the rail no line where it can: after Hint when that adds no line
-##   to the button row and it shares Hint's line there (TALL CAP: on another
-##   line its keycap would make that line taller), else the same without
-##   its own keycap (PILL CAP),
-##   else at the end of the edit row (Rotate / Remove / mistakes toggle;
-##   1280x720 and 960x540 at font scale 1.0 in English), with or without its
-##   keycap, else with the keycaps of Rotate, Remove and Hint off too (BARE
-##   CAPS; 960x540 with the mistakes toggle), else after Hint with the row's
-##   text a little smaller (ROW TEXT: long languages, font scale 2.0), and
-##   only when no size fits does the row wrap (_place_tutorial_pill(),
-##   after the rewind buttons are placed). In
+##   to the button row, else at the end of the edit row (Rotate / Remove /
+##   mistakes toggle), and only when neither fits does the button row wrap
+##   (_place_tutorial_pill(), after the rewind buttons are placed). In
 ##   portrait it ends the edit row when it adds no line there (on an
 ##   upright tablet only when the tray still shares that line), else it is
-##   the second button of the last row, after Hint, and takes part in BARE
-##   CAPS and LONG WORDS like the row's other buttons; Pulse's keycap also
-##   goes when that alone puts the last row on one line (360x560). On a
-##   touch phone it has no keycap and its tooltip no "Shortcut:" sentence;
-##   its accessible description always keeps the key.
+##   the second button of the last row, after Hint. On a touch phone its
+##   tooltip has no "Shortcut:" sentence; its accessible description always
+##   keeps the key.
 ##
 ## REWIND (spec 15.19; src/ui/rewind_control.gd, `rewind_control`)
 ##   Two buttons: RewindButton (tap = one wave back, hold 0.7 s = to wave 1;
@@ -297,14 +281,15 @@ extends Control
 ##     the Pulse button has width to spare (1280x720 at every font scale, and
 ##     the compact layout whenever the timer is above the Pulse button). At
 ##     font scale 1.0 on the 1280x720 rail the Rewind button has room for its
-##     wide form: the word "Rewind" and the rewind key as a keycap;
+##     wide form: the rewind arrow with the word "Rewind";
 ##   - in the compact layout with the timer LEFT of the Pulse button
 ##     (960x540 at font scale 1.0) that row is full, so they move into the
 ##     button row, before Settings (which stays the last control of the Tab
 ##     order). They move there too whenever even their narrow form does not
-##     fit beside the Pulse button's planning label (a long translation at a
-##     large font scale, e.g. Polish "Impuls" at 960x540 and font scale 2.0). The four text buttons of that row then use 6 px side padding
-##     and the row 4 px gaps (_tighten_button_row()), so it stays one row.
+##     fit beside the Pulse button's planning face (a long translation at a
+##     large font scale, e.g. Polish "Impuls" at 960x540 and font scale 2.0).
+##     The row's word buttons then use 6 px side padding and the row 4 px
+##     gaps (_tighten_button_row()), so it stays one row.
 ##   A focused rewind button keeps the focus when it moves between rows.
 ##   While a press of it (or of the rewind key) is down
 ##   (RewindControl.press_down()) it does not move at all: a layout then
@@ -313,11 +298,11 @@ extends Control
 ##   15.25) never drops the press half-way.
 ##
 ## REPLAY LABEL (_place_rewind())
-##   During the replay the Pulse button says "Skip" with the Space keycap.
+##   During the replay the Pulse button shows the skip sign with "Skip".
 ##   When that does not fit the button's room in its row (960x540 at font
-##   scale 2.0, in English too), the keycap is left out of the visible label;
-##   the tooltip and the accessible description still name the keys
-##   ("Shortcut: ..."). When even "Skip" alone does not fit beside the rewind
+##   scale 2.0, in English too), the word is left out and the sign stays;
+##   the tooltip and the accessible description still name it and the keys
+##   ("Shortcut: ..."). When even the sign alone does not fit beside the rewind
 ##   buttons (compact layout), they move into the button row while the
 ##   replay runs, as they do for planning, and come back after it.
 ##
@@ -354,18 +339,22 @@ extends Control
 ##   contrast). The gauge colours, the banner and flash, the dialogs and the
 ##   tutorial stage keep the Synth Console look for now (spec section 8).
 ##
-## Buttons name the keys as they are bound right now: Pulse, Rotate, Remove
-## and Hint show theirs as a keycap after the label ("Rotate [R]", see
-## src/ui/keycap.gd), every tooltip draws the keys as keycaps, and the
-## accessible descriptions say them in plain text ("Shortcut: X, Delete or
-## Backspace."). refresh_key_hints() reads them from KeyBindings. It runs
-## when the HUD is built and whenever the mode changes; call it after the
-## bindings change and when key hints come back (the board does both).
-## While key hints are hidden (a touch phone with no key pressed yet,
-## KeyHints, spec 15.23) the buttons show no keycap (Keycap.set_button_key
-## leaves the icon off, so the fit code measures the plain label), the tray
-## and the rewind buttons draw none, and the tooltips leave "Shortcut:" out;
-## the accessible descriptions are the same.
+## ICON BUTTONS (src/ui/hud_icons.gd, HudIcons): Menu, Restart, Settings,
+## Hint, Tutorial, Rotate and Remove are round 44 px icon buttons
+## (UiStyle.BUTTON_ICON) with no word and no keycap on them; Pulse is the
+## play triangle with "Pulse" (the skip sign with "Skip" in the replay;
+## PULSE WORD), and the mistakes toggle keeps its word. Each keeps its
+## name as its accessible name, and its tooltip names it, says what it
+## does and draws the keys as keycaps ("Rotate: Turns the selected
+## operator. Shortcut: R"); the accessible descriptions say the keys in
+## plain text ("Shortcut: X, Delete or Backspace."). The icons that mean
+## time (play, skip, rewind, to wave 1) are never mirrored in Hebrew.
+## refresh_key_hints() reads the keys from KeyBindings. It runs when the
+## HUD is built and whenever the mode changes; call it after the bindings
+## change and when key hints come back (the board does both). While key
+## hints are hidden (a touch phone with no key pressed yet, KeyHints, spec
+## 15.23) the tray and the rewind buttons draw no keys and the tooltips
+## leave "Shortcut:" out; the accessible descriptions are the same.
 ##
 ## Languages (spec 15.22): every text the HUD writes is in the active
 ## language (I18n). Texts handed in (the level and world name, the status
@@ -427,6 +416,7 @@ const LanguagePicker := preload("res://src/ui/language_picker.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 const Shell := preload("res://src/main/main.gd")
 const HudReveal := preload("res://src/systems/hud_reveal.gd")
+const HudIcons := preload("res://src/ui/hud_icons.gd")
 
 ## Plan phase: everything enabled, the main button says "Pulse".
 const MODE_PLAN: StringName = &"plan"
@@ -447,8 +437,9 @@ const SEPARATION: int = 6
 ## compact).
 const EDGE: float = 8.0
 ## Keycap size on the rail buttons and on Pulse.
-const RAIL_CAP: int = UiStyle.RAIL_BUTTON_PX - 1
-const PULSE_CAP: int = 21
+## Below this view width (points) Pulse and Skip show their icon only
+## (ICON BUTTONS in the header).
+const PULSE_WORD_MIN_WIDTH: float = 400.0
 ## Most segments of a collector's LED meter.
 const METER_MAX_SEGMENTS: int = 16
 ## Gap between the buttons of the edit row and of the button row.
@@ -537,31 +528,25 @@ var _pulse_row: BoxContainer = null
 var _pulse_line: HBoxContainer = null
 ## True while the button row's text buttons use TIGHT_PAD.
 var _buttons_tight: bool = false
-## The Pulse button's minimum width with its planning label ("Pulse" and its
-## keycap), measured by _pulse_button_widest().
+## The Pulse button's minimum width with its planning face (the play
+## triangle and "Pulse"), measured by _pulse_button_widest().
 var _pulse_planning_width: float = 0.0
-## The same with "Pulse" alone (portrait, BARE CAPS).
+## The same with the triangle alone (PULSE WORD).
 var _pulse_planning_bare_width: float = 0.0
-## The Pulse button's minimum width with its replay label: "Skip" and the
-## Space keycap, and "Skip" alone (_pulse_button_widest()).
+## The Pulse button's minimum width with its replay face: the skip sign
+## and "Skip", and the sign alone (_pulse_button_widest()).
 var _skip_full_width: float = 0.0
 var _skip_bare_width: float = 0.0
 ## The Pulse button's tallest minimum height over those labels (portrait: the
 ## panel keeps one height between planning and replay).
 var _pulse_tallest: float = 0.0
-## True when the replay label leaves out its keycap because "Skip" and the
-## Space keycap do not fit the Pulse button's room (_place_rewind()).
+## True when the replay face leaves out "Skip" because the sign and the
+## word do not fit the Pulse button's room (_place_rewind()).
 var _skip_bare: bool = false
 ## A layout left the rewind control in its row because a press was down
 ## (REWIND in the header); it is placed again when the press is over.
 var _rewind_move_waiting: bool = false
-## The keycaps of Rotate, Remove, Hint and Tutorial are off (BARE CAPS: portrait,
-## and a step of the compact landscape rail's Tutorial pill).
-var _bare_caps: bool = false
-## Landscape: the Tutorial pill's own keycap is off (PILL CAP, see
-## _place_tutorial_pill()).
-var _pill_bare: bool = false
-## Portrait: Pulse's planning keycap is off (BARE CAPS).
+## Portrait: Pulse shows its triangle without "Pulse" (PULSE WORD).
 var _pulse_bare: bool = false
 var _compact: bool = false
 ## The breathing halo around the Pulse button (drawn by _draw_pulse_glow()).
@@ -956,68 +941,72 @@ func set_mode(mode: StringName) -> void:
 func refresh_key_hints() -> void:
 	if pulse_button == null:
 		return
-	# The label is plain text; the key is drawn after it as a keycap
-	# (Keycap.set_button_key) and the tooltip draws the keys as caps too. The
+	# ICON BUTTONS: no button shows a keycap. Each icon button's tooltip
+	# names it ("Rotate: Turns ..."), with its keys drawn as caps; the
 	# accessible names and descriptions stay plain text.
 	var tooltips: Dictionary[Button, String] = {}
 	# The tooltips without their "Shortcut:" sentence, for a touch phone.
 	var bare: Dictionary[Button, String] = {}
+	var named: Callable = func(word: String, text: String) -> String:
+		return I18n.t_noted("%s: %s (button name, what it does)") % [word, text]
 	if _mode == MODE_REPLAY:
 		# Confirm (Space, Enter) and the pulse key both skip.
-		pulse_button.text = I18n.t("Skip")
-		Keycap.set_button_key(pulse_button, "" if _skip_bare else KeyBindings.display_label(KEY_SPACE), PULSE_CAP)
 		pulse_button.accessibility_name = I18n.t("Skip the cascade animation")
-		var skip_text: String = I18n.t("Finishes the replay of this turn at once.")
-		pulse_button.accessibility_description = skip_text + shortcut_text(KeyBindings.ACCEPT)
+		var skip_text: String = named.call(I18n.t("Skip"), I18n.t("Finishes the replay of this turn at once."))
+		pulse_button.accessibility_description = I18n.t("Finishes the replay of this turn at once.") + shortcut_text(KeyBindings.ACCEPT)
 		tooltips[pulse_button] = skip_text + shortcut_tokens(KeyBindings.ACCEPT)
 		bare[pulse_button] = skip_text
 	else:
-		pulse_button.text = I18n.t("Pulse")
-		Keycap.set_button_key(pulse_button, "" if _pulse_bare else KeyBindings.label(KeyBindings.PULSE), PULSE_CAP)
 		pulse_button.accessibility_name = I18n.t("Start pulse")
 		var pulse_text: String = I18n.t("Emits the wave and runs the cascade for this turn.")
 		pulse_button.accessibility_description = pulse_text + shortcut_text(KeyBindings.PULSE)
-		tooltips[pulse_button] = pulse_text + shortcut_tokens(KeyBindings.PULSE)
-		bare[pulse_button] = pulse_text
-	rotate_button.text = I18n.t("Rotate")
-	Keycap.set_button_key(rotate_button, _cap_key(KeyBindings.ROTATE), RAIL_CAP)
+		tooltips[pulse_button] = named.call(I18n.t("Pulse"), pulse_text) + shortcut_tokens(KeyBindings.PULSE)
+		bare[pulse_button] = named.call(I18n.t("Pulse"), pulse_text)
+	_show_pulse_face()
 	var rotate_text: String = I18n.t("Turns the selected operator clockwise.")
 	rotate_button.accessibility_description = rotate_text + shortcut_text(KeyBindings.ROTATE)
-	tooltips[rotate_button] = rotate_text + shortcut_tokens(KeyBindings.ROTATE)
-	bare[rotate_button] = rotate_text
-	remove_button.text = I18n.t("Remove")
-	Keycap.set_button_key(remove_button, _cap_key(KeyBindings.REMOVE), RAIL_CAP)
+	tooltips[rotate_button] = named.call(I18n.t("Rotate"), rotate_text) + shortcut_tokens(KeyBindings.ROTATE)
+	bare[rotate_button] = named.call(I18n.t("Rotate"), rotate_text)
 	var remove_text: String = I18n.t("Returns the selected operator to the tray.")
 	remove_button.accessibility_description = remove_text + shortcut_text(KeyBindings.REMOVE)
-	tooltips[remove_button] = remove_text + shortcut_tokens(KeyBindings.REMOVE)
-	bare[remove_button] = remove_text
-	hint_button.text = I18n.t("Hint")
-	Keycap.set_button_key(hint_button, _cap_key(KeyBindings.HINT), RAIL_CAP)
+	tooltips[remove_button] = named.call(I18n.t("Remove"), remove_text) + shortcut_tokens(KeyBindings.REMOVE)
+	bare[remove_button] = named.call(I18n.t("Remove"), remove_text)
 	# The hint is drawn on the board (spec 15.17); the level's own hint text
 	# only reaches the screen reader, through set_hint_note().
 	var hint_note: String = "" if _hint_note.is_empty() else " %s" % _hint_note
 	var hint_text: String = I18n.t("Shows a hint on the board; each press shows more. Hints are free.")
 	hint_button.accessibility_description = hint_text + shortcut_text(KeyBindings.HINT) + hint_note
-	tooltips[hint_button] = hint_text + shortcut_tokens(KeyBindings.HINT)
-	bare[hint_button] = hint_text
-	tutorial_button.text = I18n.t("Tutorial")
-	Keycap.set_button_key(tutorial_button, _cap_key(KeyBindings.TUTORIAL), RAIL_CAP)
+	tooltips[hint_button] = named.call(I18n.t("Hint"), hint_text) + shortcut_tokens(KeyBindings.HINT)
+	bare[hint_button] = named.call(I18n.t("Hint"), hint_text)
 	var tutorial_text: String = I18n.t("Shows how this level works, step by step.")
 	tutorial_button.accessibility_description = tutorial_text + shortcut_text(KeyBindings.TUTORIAL)
-	tooltips[tutorial_button] = tutorial_text + shortcut_tokens(KeyBindings.TUTORIAL)
-	bare[tutorial_button] = tutorial_text
+	tooltips[tutorial_button] = named.call(I18n.t("Tutorial"), tutorial_text) + shortcut_tokens(KeyBindings.TUTORIAL)
+	bare[tutorial_button] = named.call(I18n.t("Tutorial"), tutorial_text)
 	var restart_text: String = I18n.t("Starts this level again.")
 	restart_button.accessibility_description = restart_text + shortcut_text(KeyBindings.RESTART)
-	tooltips[restart_button] = restart_text + shortcut_tokens(KeyBindings.RESTART)
-	bare[restart_button] = restart_text
+	tooltips[restart_button] = named.call(I18n.t("Restart"), restart_text) + shortcut_tokens(KeyBindings.RESTART)
+	bare[restart_button] = named.call(I18n.t("Restart"), restart_text)
 	var menu_text: String = I18n.t("Back to the level select screen.")
 	menu_button.accessibility_description = menu_text + shortcut_text(KeyBindings.BACK)
-	tooltips[menu_button] = menu_text + shortcut_tokens(KeyBindings.BACK)
-	bare[menu_button] = menu_text
+	tooltips[menu_button] = named.call(I18n.t("Menu"), menu_text) + shortcut_tokens(KeyBindings.BACK)
+	bare[menu_button] = named.call(I18n.t("Menu"), menu_text)
+	var settings_text: String = I18n.t("Opens the accessibility settings.")
+	settings_button.accessibility_description = settings_text
+	tooltips[settings_button] = named.call(I18n.t("Settings"), settings_text)
+	bare[settings_button] = named.call(I18n.t("Settings"), settings_text)
+	# The plain tooltip (also what tests and screen readers read) names the
+	# keys in words.
+	var keyed: Dictionary[Button, StringName] = {
+		pulse_button: KeyBindings.ACCEPT if _mode == MODE_REPLAY else KeyBindings.PULSE,
+		rotate_button: KeyBindings.ROTATE, remove_button: KeyBindings.REMOVE,
+		hint_button: KeyBindings.HINT, tutorial_button: KeyBindings.TUTORIAL,
+		restart_button: KeyBindings.RESTART, menu_button: KeyBindings.BACK,
+	}
 	var hints: bool = Keycap.hints_shown()
 	for button: Button in tooltips:
 		if hints:
-			Keycap.set_tooltip(button, button.accessibility_description, tooltips[button])
+			var plain: String = bare[button] + (shortcut_text(keyed[button]) if keyed.has(button) else "")
+			Keycap.set_tooltip(button, plain, tooltips[button] if keyed.has(button) else "")
 		else:
 			# Key hints hidden (a touch phone, spec 15.23): no "Shortcut:"
 			# on screen; the accessible description keeps it.
@@ -1025,7 +1014,7 @@ func refresh_key_hints() -> void:
 	operator_tray.refresh_key_hints()
 	rewind_control.refresh_key_hints()
 	if _panel != null and size.x > 0.0:
-		# A keycap of another width can change which form of a row fits.
+		# A word of another width can change which form of a row fits.
 		if _portrait:
 			_layout_portrait()
 		else:
@@ -1053,7 +1042,7 @@ func set_hint_note(text: String) -> void:
 
 
 ## "Rotate (R)", or just "Rotate" when `key` is empty. Plain text only: the
-## HUD buttons show their key as a keycap instead (Keycap.set_button_key).
+## HUD's buttons show no key (ICON BUTTONS); their tooltips draw it as a cap.
 static func with_key(text: String, key: String) -> String:
 	return text if key.is_empty() else "%s (%s)" % [text, key]
 
@@ -1373,12 +1362,12 @@ func _build() -> void:
 	# Key names in the labels and descriptions come from refresh_key_hints().
 	rotate_button = _rail_button(I18n.t("Rotate"), I18n.t("Rotate operator"), "")
 	rotate_button.name = "RotateButton"
-	rotate_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	HudIcons.attach(rotate_button, &"rotate")
 	rotate_button.pressed.connect(_emit_pressed.bind(&"rotate_pressed"))
 	edit_row.add_child(rotate_button)
 	remove_button = _rail_button(I18n.t("Remove"), I18n.t("Remove operator"), "")
 	remove_button.name = "RemoveButton"
-	remove_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	HudIcons.attach(remove_button, &"remove")
 	remove_button.pressed.connect(_emit_pressed.bind(&"remove_pressed"))
 	edit_row.add_child(remove_button)
 
@@ -1394,7 +1383,6 @@ func _build() -> void:
 	_pulse_row.add_child(pulse_timer)
 
 	pulse_button = Keycap.KeyButton.new()
-	pulse_button.text = I18n.t("Pulse")
 	pulse_button.focus_mode = Control.FOCUS_ALL
 	pulse_button.accessibility_name = I18n.t("Start pulse")
 	pulse_button.name = "PulseButton"
@@ -1402,6 +1390,8 @@ func _build() -> void:
 	pulse_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pulse_button.custom_minimum_size = Vector2(UiStyle.SIZE_TARGET, UiStyle.SIZE_BUTTON_PRIMARY)
 	pulse_button.draw.connect(_draw_pulse_glow)
+	# The play triangle and the word (ICON BUTTONS); the glow is drawn first.
+	HudIcons.attach_with_word(pulse_button, &"play", I18n.t("Pulse"))
 	pulse_button.pressed.connect(_emit_pressed.bind(&"pulse_pressed"))
 	# The Pulse button's row: the rewind buttons sit left of it (spec 15.19),
 	# or in the button row when this row is full (_place_rewind()).
@@ -1423,19 +1413,24 @@ func _build() -> void:
 	_button_row = button_row
 	hint_button = _rail_button(I18n.t("Hint"), I18n.t("Hint"), "")
 	hint_button.name = "HintButton"
+	HudIcons.attach(hint_button, &"hint")
 	hint_button.pressed.connect(_emit_pressed.bind(&"hint_pressed"))
 	tutorial_button = _rail_button(I18n.t("Tutorial"), I18n.t("Tutorial"), "")
 	tutorial_button.name = "TutorialButton"
+	HudIcons.attach(tutorial_button, &"tutorial")
 	tutorial_button.pressed.connect(_emit_pressed.bind(&"tutorial_pressed"))
 	tutorial_button.gui_input.connect(_on_tutorial_disabled_input)
 	restart_button = _rail_button(I18n.t("Restart"), I18n.t("Restart level"), "")
 	restart_button.name = "RestartButton"
+	HudIcons.attach(restart_button, &"restart")
 	restart_button.pressed.connect(_emit_pressed.bind(&"restart_pressed"))
 	menu_button = _rail_button(I18n.t("Menu"), I18n.t("Menu"), "")
 	menu_button.name = "MenuButton"
+	HudIcons.attach(menu_button, &"menu")
 	menu_button.pressed.connect(_emit_pressed.bind(&"menu_pressed"))
 	settings_button = _rail_button(I18n.t("Settings"), I18n.t("Settings"), I18n.t("Opens the accessibility settings."))
 	settings_button.name = "SettingsButton"
+	HudIcons.attach(settings_button, &"settings")
 	settings_button.pressed.connect(_emit_pressed.bind(&"settings_pressed"))
 	mistakes_button = _rail_button(I18n.t("Hide mistakes"), I18n.t("Mistake markers"), "")
 	mistakes_button.name = "MistakesButton"
@@ -1446,7 +1441,10 @@ func _build() -> void:
 	_refresh_mistakes_button()
 	# Settings stays last: it is the end of the Tab order (last_focus()).
 	for button: Button in [hint_button, tutorial_button, restart_button, menu_button, mistakes_button, settings_button]:
-		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		# The icon buttons stay round (ICON BUTTONS); the mistakes toggle
+		# keeps its word and stretches.
+		if not HudIcons.is_icon_only(button):
+			button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button_row.add_child(button)
 
 
@@ -1854,7 +1852,8 @@ func _limit_stretch(row: FlowContainer, controls: Array[Control], width: float, 
 					stretch = false
 	row.alignment = FlowContainer.ALIGNMENT_BEGIN if stretch else FlowContainer.ALIGNMENT_CENTER
 	for control: Control in controls:
-		if control is Button:
+		# An icon button stays a round 44 px pill (ICON BUTTONS).
+		if control is Button and not HudIcons.is_icon_only(control):
 			control.size_flags_horizontal = Control.SIZE_EXPAND_FILL if stretch else Control.SIZE_FILL
 
 
@@ -1874,23 +1873,15 @@ func _place(control: Control, home: Container, index: int) -> void:
 		home.move_child(control, index)
 
 
-## The control panel's button rows for `inner` px with `gap` gaps, with the
-## keycaps of Rotate, Remove, Hint and Tutorial (`caps`) or without them (measured with
-## the icons taken off for a moment). The edit row holds Rotate, Remove, the
+## The control panel's button rows for `inner` px with `gap` gaps. The edit row holds Rotate, Remove, the
 ## mistakes toggle (while it is visible and `with_mistakes`; else it is in
 ## the strip, MISTAKES TOGGLE in PORTRAIT) and the rewind buttons; the last
 ## row the other buttons beside Pulse (`pulse_w` wide). While that row does not fit on one line, a
 ## button of it (never Settings) that fits on the edit row's last line
 ## without a new line moves there. Returns edit, last (Array[Control]),
 ## buttons_w (the last row's width), edit_h, last_h, one_line (the last
-## row fits beside Pulse on one line) and edit_w (the edit row on one line,
-## measured with or without the keycaps as asked).
-func _portrait_rows(inner: float, gap: float, pulse_w: float, caps: bool, with_mistakes: bool = true) -> Dictionary:
-	var saved: Dictionary[Button, Texture2D] = {}
-	if not caps:
-		for button: Button in _cap_buttons():
-			saved[button] = button.icon
-			button.icon = null
+## row fits beside Pulse on one line) and edit_w (the edit row on one line).
+func _portrait_rows(inner: float, gap: float, pulse_w: float, with_mistakes: bool = true) -> Dictionary:
 	# REVEAL: hidden controls take no room in either row.
 	var edit: Array[Control] = _shown_only([rotate_button, remove_button])
 	if mistakes_button.visible and with_mistakes:
@@ -1970,8 +1961,6 @@ func _portrait_rows(inner: float, gap: float, pulse_w: float, caps: bool, with_m
 		&"one_line": one_line + gap + pulse_w <= inner + 0.5,
 		&"edit_w": line_width(edit, gap),
 	}
-	for button: Button in saved:
-		button.icon = saved[button]
 	return result
 
 
@@ -2059,101 +2048,70 @@ func _fit_mistakes_width() -> void:
 		mistakes_button.custom_minimum_size.x = width
 
 
-## Portrait: the panel's rows beside Pulse with its planning keycap or
-## without it (`bare`): {bare, pulse_w, with_caps, no_caps (the
-## _portrait_rows() results with and without the keycaps of the rail
-## buttons), fits: the narrowest last row fits beside Pulse (wrapped if it
-## must), one_line: on one line}.
+## Portrait: the panel's rows beside Pulse with its word or with its icon
+## only (`bare`): {bare, pulse_w, rows (the _portrait_rows() result), fits:
+## the narrowest last row fits beside Pulse (wrapped if it must), one_line:
+## on one line}.
 func _portrait_pulse_rows(inner: float, gap: float, bare: bool, with_mistakes: bool = true) -> Dictionary:
 	var pulse_w: float = maxf(UiStyle.SIZE_TARGET * 2.0, maxf(_pulse_planning_bare_width if bare else _pulse_planning_width, _skip_bare_width))
-	var with_caps: Dictionary = _portrait_rows(inner, gap, pulse_w, true, with_mistakes)
-	var no_caps: Dictionary = with_caps
-	if _caps_shown_now():
-		no_caps = _portrait_rows(inner, gap, pulse_w, false, with_mistakes)
+	var rows: Dictionary = _portrait_rows(inner, gap, pulse_w, with_mistakes)
 	return {
 		&"bare": bare,
 		&"pulse_w": pulse_w,
-		&"with_caps": with_caps,
-		&"no_caps": no_caps,
-		&"fits": float(no_caps[&"buttons_w"]) + gap + pulse_w <= inner + 0.5,
-		&"one_line": bool(no_caps[&"one_line"]),
+		&"rows": rows,
+		&"fits": float(rows[&"buttons_w"]) + gap + pulse_w <= inner + 0.5,
+		&"one_line": bool(rows[&"one_line"]),
 	}
 
 
-## Portrait: Pulse with its planning keycap, unless the narrowest last row
-## does not fit beside it at all, or fits on one line only without it (the
-## Tutorial pill on a 360 px phone). A _portrait_pulse_rows() result; the
-## mistakes toggle counts in the edit row with `with_mistakes`.
+## Portrait: Pulse with its word, unless the view is narrower than
+## PULSE_WORD_MIN_WIDTH, or the last row does not fit beside it at all, or
+## fits on one line only without the word, or takes less height without it. A _portrait_pulse_rows() result;
+## the mistakes toggle counts in the edit row with `with_mistakes`.
 func _pick_pulse_rows(inner: float, gap: float, with_mistakes: bool) -> Dictionary:
+	if _pulse_word_dropped():
+		return _portrait_pulse_rows(inner, gap, true, with_mistakes)
 	var pick: Dictionary = _portrait_pulse_rows(inner, gap, false, with_mistakes)
 	if not bool(pick[&"one_line"]):
 		var bare_pick: Dictionary = _portrait_pulse_rows(inner, gap, true, with_mistakes)
-		if bool(bare_pick[&"one_line"]) or not bool(pick[&"fits"]):
+		if bool(bare_pick[&"one_line"]) or not bool(pick[&"fits"]) or _rows_height(bare_pick) < _rows_height(pick) - 0.5:
 			pick = bare_pick
 	return pick
 
 
-## Portrait, LONG WORDS in the header: the text of Hint, Tutorial, Restart,
-## Menu and Settings at the size at which the widest of them is at most `room` wide
-## (never below UiStyle.MIN_TEXT_PX; the same size for all of them), or, with
-## `room` 0, at the theme's size again. Returns whether the size changed.
-func _fit_last_row_font(room: float) -> bool:
-	var buttons: Array[Button] = [hint_button, tutorial_button, restart_button, menu_button, settings_button]
-	if room <= 0.0:
-		for button: Button in buttons:
-			button.remove_theme_font_size_override(&"font_size")
-		return false
-	var px: int = settings_button.get_theme_font_size(&"font_size")
-	var changed: bool = false
-	while px > UiStyle.MIN_TEXT_PX:
-		var widest: float = 0.0
-		for button: Button in buttons:
-			if not button.visible:
-				continue
-			# Without its keycap: the row that is measured is the bare one.
-			var icon: Texture2D = button.icon
-			button.icon = null
-			widest = maxf(widest, button.get_combined_minimum_size().x)
-			button.icon = icon
-		if widest <= room + 0.5:
-			break
-		px -= 1
-		changed = true
-		for button: Button in buttons:
-			button.add_theme_font_size_override(&"font_size", px)
-	return changed
+## The height of a _portrait_pulse_rows() result's two rows.
+static func _rows_height(pick: Dictionary) -> float:
+	var rows: Dictionary = pick[&"rows"]
+	return float(rows[&"edit_h"]) + float(rows[&"last_h"])
 
 
-## The rail buttons whose keycap goes first (BARE CAPS: portrait, and the
-## compact landscape rail's Tutorial pill).
-func _cap_buttons() -> Array[Button]:
-	return [rotate_button, remove_button, hint_button, tutorial_button]
+## True while the view is too narrow for Pulse's and Skip's word
+## (PULSE_WORD_MIN_WIDTH).
+func _pulse_word_dropped() -> bool:
+	var width: float = _view_width()
+	return width > 0.0 and width < PULSE_WORD_MIN_WIDTH - 0.5
 
 
-## Whether those buttons show their keycaps right now (they do not while key
-## hints are hidden on a touch phone, or while BARE CAPS took them off).
-func _caps_shown_now() -> bool:
-	return Keycap.hints_shown()
+## The width of the board's view: the HUD's own width, or the board's
+## PageScroll's when the HUD is on its page (its scroll bar would make the
+## HUD narrower, and the word must not come and go with the page).
+func _view_width() -> float:
+	var page: Node = get_parent()
+	if page != null and page.get_parent() is ScrollContainer:
+		return (page.get_parent() as ScrollContainer).size.x
+	return size.x
 
 
-## BARE CAPS: takes the keycaps of Rotate, Remove, Hint and Tutorial off (`bare`) or
-## puts them back. The tooltips and accessible descriptions keep the keys.
-func _set_bare_caps(bare: bool) -> void:
-	if bare == _bare_caps:
+## Shows Pulse's face for the mode: the play triangle and "Pulse" while
+## planning, the skip sign and "Skip" during the replay, each without its
+## word where it has no room (_pulse_bare / _skip_bare, ICON BUTTONS).
+func _show_pulse_face() -> void:
+	if pulse_button == null:
 		return
-	_bare_caps = bare
-	Keycap.set_button_key(rotate_button, _cap_key(KeyBindings.ROTATE), RAIL_CAP)
-	Keycap.set_button_key(remove_button, _cap_key(KeyBindings.REMOVE), RAIL_CAP)
-	Keycap.set_button_key(hint_button, _cap_key(KeyBindings.HINT), RAIL_CAP)
-	Keycap.set_button_key(tutorial_button, _cap_key(KeyBindings.TUTORIAL), RAIL_CAP)
-
-
-## The keycap text of a rail button's `action`: "" while BARE CAPS holds
-## (and for the Tutorial pill while PILL CAP holds).
-func _cap_key(action: StringName) -> String:
-	if _bare_caps or (_pill_bare and action == KeyBindings.TUTORIAL):
-		return ""
-	return KeyBindings.label(action)
+	var replay: bool = _mode == MODE_REPLAY
+	var dropped: bool = _pulse_word_dropped() or (_skip_bare if replay else _pulse_bare)
+	HudIcons.set_icon(pulse_button, &"skip" if replay else &"play")
+	HudIcons.set_word(pulse_button, "" if dropped else (I18n.t("Skip") if replay else I18n.t("Pulse")))
 
 
 ## The portrait layout (PORTRAIT in the header): places the strip and the
@@ -2172,33 +2130,19 @@ func _layout_portrait(notify: bool = true) -> void:
 	var inner: float = maxf(UiStyle.SIZE_TARGET, view.x - edge * 2.0 - panel_box.get_minimum_size().x)
 	operator_tray.compact = operator_tray.compact_width() <= inner
 	var tray_h: float = operator_tray.get_combined_minimum_size().y
-	# Pulse: room for its planning label and the replay's "Skip" (keycap
-	# only when it fits, see REPLAY LABEL).
+	# Pulse: room for its planning word and the replay's "Skip" (each only
+	# when it fits, see REPLAY LABEL and ICON BUTTONS).
 	_tighten_button_row(true)
 	_pulse_button_widest()
-	# _portrait_rows() places the Tutorial pill; a landscape fit made before
-	# the form was known may have taken its keycap off (PILL CAP).
+	# _portrait_rows() places the Tutorial pill.
 	if tutorial_button != null:
 		tutorial_button.visible = _tutorial_shown()
-		_set_pill_bare(false)
-	# The rows with the keycaps of Rotate, Remove, Hint and Tutorial, and without them
-	# (BARE CAPS in PORTRAIT): they go only when that gives the board a
-	# larger cell. Pulse's own keycap goes only when Pulse does not fit
-	# beside the narrowest last row with it.
-	_set_bare_caps(false)
-	_fit_last_row_font(0.0)
+	# Pulse's word goes only when Pulse does not fit beside the last row
+	# with it (or the view is narrower than PULSE_WORD_MIN_WIDTH).
 	var pulse_pick: Dictionary = _pick_pulse_rows(inner, gap, true)
 	_pulse_bare = pulse_pick[&"bare"]
 	var pulse_w: float = pulse_pick[&"pulse_w"]
-	var with_caps: Dictionary = pulse_pick[&"with_caps"]
-	var no_caps: Dictionary = pulse_pick[&"no_caps"]
-	# LONG WORDS: a button of the last row that is wider than the room
-	# beside Pulse even on a line of its own.
-	if float(no_caps[&"buttons_w"]) + gap + pulse_w > inner + 0.5 and _fit_last_row_font(inner - pulse_w - gap):
-		with_caps = _portrait_rows(inner, gap, pulse_w, true)
-		no_caps = with_caps
-		if _caps_shown_now():
-			no_caps = _portrait_rows(inner, gap, pulse_w, false)
+	var rows_now: Dictionary = pulse_pick[&"rows"]
 	# The mistakes toggle (MISTAKES TOGGLE in PORTRAIT): in the edit row when
 	# it adds no line to the panel there, else in the strip's top line.
 	var title_row: Container = _title_column.get_parent() as Container
@@ -2207,21 +2151,18 @@ func _layout_portrait(notify: bool = true) -> void:
 	if mistakes_button.visible:
 		_fit_mistakes_width()
 		var out_pick: Dictionary = _pick_pulse_rows(inner, gap, false)
-		var out_caps: Dictionary = out_pick[&"with_caps"]
-		var out_bare: Dictionary = out_pick[&"no_caps"]
+		var out_rows: Dictionary = out_pick[&"rows"]
 		var strip_inner: float = view.x - edge * 2.0 - box_margins(strip_box).x
 		var title_room: float = strip_inner - language_picker.get_combined_minimum_size().x \
 			- mistakes_button.get_combined_minimum_size().x - float(ROW_GAP) * 2.0
-		in_strip = minf(_portrait_rest(out_caps, inner, gap, tray_h), _portrait_rest(out_bare, inner, gap, tray_h)) \
-			< minf(_portrait_rest(with_caps, inner, gap, tray_h), _portrait_rest(no_caps, inner, gap, tray_h)) - 0.5 \
+		in_strip = _portrait_rest(out_rows, inner, gap, tray_h) < _portrait_rest(rows_now, inner, gap, tray_h) - 0.5 \
 			and title_room >= strip_inner * STATUS_MIN_SHARE
 		if in_strip:
-			with_caps = out_caps
-			no_caps = out_bare
+			rows_now = out_rows
 			_pulse_bare = out_pick[&"bare"]
 			pulse_w = out_pick[&"pulse_w"]
 	if _mode != MODE_REPLAY:
-		Keycap.set_button_key(pulse_button, "" if _pulse_bare else KeyBindings.label(KeyBindings.PULSE), PULSE_CAP)
+		_show_pulse_face()
 	if in_strip:
 		mistakes_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		mistakes_button.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
@@ -2265,15 +2206,7 @@ func _layout_portrait(notify: bool = true) -> void:
 	# row share a line where they fit.
 	var wide: bool = view.x > UiStyle.PORTRAIT_MAX_WIDTH + 0.5
 	var rest_for: Callable = _portrait_rest.bind(inner, gap, tray_h)
-	var caps_rest: float = rest_for.call(with_caps)
-	var bare_rest: float = rest_for.call(no_caps)
-	# The keycaps also go when the last row with them is wider than the room
-	# beside Pulse (LONG WORDS fits the bare row only: "Podpowiedź" with its
-	# keycap at font scale 2.0 on 390x664).
-	var caps_fit: bool = float(with_caps[&"buttons_w"]) + gap + pulse_w <= inner + 0.5
-	var use_bare: bool = not caps_fit or room_for.call(bare_rest + status_one) > room_for.call(caps_rest + status_one)
-	var chosen: Dictionary = no_caps if use_bare else with_caps
-	_set_bare_caps(use_bare)
+	var chosen: Dictionary = rows_now
 	var edit: Array[Control] = chosen[&"edit"]
 	var last: Array[Control] = chosen[&"last"]
 	var all_edit: Array[Control] = []
@@ -2300,7 +2233,7 @@ func _layout_portrait(notify: bool = true) -> void:
 	if bare != _skip_bare:
 		_skip_bare = bare
 		if _mode == MODE_REPLAY:
-			Keycap.set_button_key(pulse_button, "" if bare else KeyBindings.display_label(KEY_SPACE), PULSE_CAP)
+			_show_pulse_face()
 	var panel_rest: float = rest_for.call(chosen)
 	var edit_w: float = line_width(edit, gap)
 	_set_tray_line(wide and tray_line_fits(operator_tray.get_combined_minimum_size().x, edit_w, inner, float(TRAY_LINE_GAP)), edit_w)
@@ -2445,8 +2378,8 @@ func _layout_portrait(notify: bool = true) -> void:
 	_panel.offset_right = -edge
 	_panel.offset_top = -edge - panel_h
 	_panel.offset_bottom = -edge
-	# Measuring the rows with and without keycaps may have let a container
-	# sort in between: sort them again with the sizes kept.
+	# Measuring Pulse's forms may have let a container sort in between: sort
+	# them again with the sizes kept.
 	for row: Container in [_edit_row, _button_row, _pulse_line, _pulse_row, _status_row, _column]:
 		row.queue_sort()
 	var area: Rect2 = Rect2(margin, edge + strip_h + margin_v,
@@ -2461,8 +2394,8 @@ func _layout_portrait(notify: bool = true) -> void:
 			board_area_changed.emit()
 
 
-## A small rail button (BUTTON_RAIL) that can show a keycap (Keycap's
-## KeyButton draws its tooltip with keycaps), at least 44 x 44.
+## A small rail button (BUTTON_RAIL; Keycap's KeyButton draws its tooltip
+## with keycaps), at least 44 x 44.
 func _rail_button(text_value: String, a11y_name: String, a11y_description: String) -> Button:
 	var button: Button = Keycap.KeyButton.new()
 	button.text = text_value
@@ -2634,14 +2567,14 @@ func _on_rewind_press_released() -> void:
 ## header): left of the Pulse button, or, while the compact timer shares that
 ## row, in the button row before Settings. `inner` is the rail's inner width,
 ## `pulse_width` the Pulse button's widest minimum width. Also picks the
-## replay label's form (REPLAY LABEL in the header): "Skip" with the Space
-## keycap when it fits the Pulse button's room, else "Skip" alone; and when
+## replay face (REPLAY LABEL in the header): the skip sign with "Skip"
+## when it fits the Pulse button's room, else the sign alone; and when
 ## even that does not fit beside the rewind buttons, they move to the button
 ## row while the replay runs.
 func _place_rewind(inner: float, pulse_width: float) -> void:
 	# Compact: the button row also when even the narrow form does not fit
-	# beside the Pulse button's planning label (a long translated "Pulse" and
-	# its keycap at a large font scale, spec 15.22). English always fits.
+	# beside the Pulse button's planning face (a long translated "Pulse" at a
+	# large font scale, spec 15.22). English always fits.
 	rewind_control.wide = false
 	var line_gap: float = float(_pulse_line.get_theme_constant(&"separation"))
 	var narrow: float = rewind_control.get_combined_minimum_size().x
@@ -2660,7 +2593,7 @@ func _place_rewind(inner: float, pulse_width: float) -> void:
 	if bare != _skip_bare:
 		_skip_bare = bare
 		if _mode == MODE_REPLAY:
-			Keycap.set_button_key(pulse_button, "" if bare else KeyBindings.display_label(KEY_SPACE), PULSE_CAP)
+			_show_pulse_face()
 	pulse_width = maxf(_pulse_planning_width, _skip_bare_width if bare else _skip_full_width)
 	var home: Container = _button_row if in_buttons else _pulse_line
 	if _keep_rewind_put():
@@ -2684,7 +2617,7 @@ func _place_rewind(inner: float, pulse_width: float) -> void:
 	elif rewind_control.get_index() != 0:
 		_pulse_line.move_child(rewind_control, 0)
 	var gap: float = float(_pulse_line.get_theme_constant(&"separation"))
-	# The wide form (word, keycap) when it fits beside the Pulse button and is
+	# The wide form (arrow and word) when it fits beside the Pulse button and is
 	# no taller than it, so the row keeps its height.
 	rewind_control.wide = (not in_buttons and rewind_control.wide_width() + gap + pulse_width <= inner + 0.5
 		and rewind_control.wide_size().y <= pulse_button.get_combined_minimum_size().y + 0.5)
@@ -2693,7 +2626,7 @@ func _place_rewind(inner: float, pulse_width: float) -> void:
 	_place_tutorial_pill(inner)
 
 
-## The button row's text buttons with TIGHT_PAD side padding and 4 px gaps
+## The button row's word buttons with TIGHT_PAD side padding and 4 px gaps
 ## (`tight`), so the rewind buttons fit beside them in one row; or their
 ## normal BUTTON_RAIL look.
 func _tighten_button_row(tight: bool) -> void:
@@ -2705,6 +2638,9 @@ func _tighten_button_row(tight: bool) -> void:
 	if _portrait:
 		buttons.append_array([rotate_button, remove_button, mistakes_button])
 	for button: Button in buttons:
+		# An icon button keeps its round box (ICON BUTTONS).
+		if HudIcons.is_icon_only(button):
+			continue
 		for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled", &"focus"]:
 			if not tight:
 				button.remove_theme_stylebox_override(state)
@@ -2714,39 +2650,24 @@ func _tighten_button_row(tight: bool) -> void:
 
 ## Landscape rail (TUTORIAL PILL in the header): the Tutorial pill is always
 ## shown on a level with a tutorial, and costs the button row and the edit
-## row no line against the rail without it where it can (one more line makes
-## the info block scroll at 1280x720 on level 23, and at font scale 2.0
-## pushes Pulse off a 960x540 screen). The first of these that adds no line
-## is used:
-##   1. after Hint in the button row, when it shares Hint's line there (TALL
-##   CAP: on another line its keycap would make that line taller); 2. the
-##   same with the pill's own keycap off (PILL CAP); 3. at the end of the edit row (after Remove, or the
-##   compact mistakes toggle); 4. the same with PILL CAP; 5. and 6. after
-##   Hint, then in the edit row, with the keycaps of Rotate, Remove and Hint
-##   off too (BARE CAPS; 960x540 with the mistakes toggle); 7. after Hint
-##   with the text of the button row's buttons (Hint, Tutorial, Restart,
-##   Menu, Settings) smaller, the same size for all, never below
-##   UiStyle.MIN_TEXT_PX (ROW TEXT: long languages, large font scales);
-##   8. after Hint anyway, and the row wraps.
-## Tooltips and accessible descriptions always keep the keys. `inner` is the
-## rail's inner width. A focused pill keeps the focus when it moves
-## (_place()).
+## row no line against the rail without it where it can. The first of these
+## that adds no line is used: 1. after Hint in the button row; 2. at the end
+## of the edit row (after Remove, or the compact mistakes toggle); 3. after
+## Hint anyway, and the row wraps. `inner` is the rail's inner width. A
+## focused pill keeps the focus when it moves (_place()).
 func _place_tutorial_pill(inner: float) -> void:
 	if tutorial_button == null or _portrait:
 		return
 	_home_tutorial_pill(inner)
 	_sync_edit_row()
-	# Trying the keycaps and text sizes may have resized buttons while a row
-	# was sorting (a sort asked for then is dropped): sort the rows again.
+	# Measuring may have resized buttons while a row was sorting (a sort
+	# asked for then is dropped): sort the rows again.
 	for row: Container in [_edit_row, _button_row]:
 		row.queue_sort.call_deferred()
 
 
 ## _place_tutorial_pill() without the sorts after it.
 func _home_tutorial_pill(inner: float) -> void:
-	_set_pill_bare(false)
-	_set_bare_caps(false)
-	_fit_row_text(0)
 	tutorial_button.visible = _tutorial_shown()
 	if mistakes_button.visible:
 		# A press switches "Show mistakes" / "Hide mistakes": the toggle keeps
@@ -2757,52 +2678,17 @@ func _home_tutorial_pill(inner: float) -> void:
 		return
 	# The rows as they are without the pill: the pill may not add a line. An
 	# edit row with nothing shown (REVEAL, level 1) counts its one line, the
-	# height the rail always gave it, so the pill may stand there alone with
-	# its keycap rather than take Hint's.
+	# height the rail always gave it.
 	var base_buttons: int = _row_lines(_button_row, inner, false)
 	var base_edit: int = maxi(1, _row_lines(_edit_row, inner, false))
-	# Keycaps: 0 all shown, 1 the pill's own off (PILL CAP), 2 Rotate's,
-	# Remove's and Hint's off too (BARE CAPS). Beside Hint first: the pill
-	# without its keycap there wins over the edit row.
-	for attempt: Vector2i in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1), Vector2i(2, 0), Vector2i(2, 1)]:
-		if attempt.x > 0 and not _caps_shown_now():
-			continue
-		_set_bare_caps(attempt.x == 2)
-		_set_pill_bare(attempt.x == 1)
-		if attempt.y == 0 and _row_lines(_button_row, inner, true) <= base_buttons:
-			# TALL CAP: with its keycap the pill is taller than Restart, Menu
-			# and Settings. On a line without Hint it would make that line
-			# taller (Russian at font scale 2.0: 2 px too many at 960x540),
-			# so there it goes without its keycap (the next attempt).
-			if attempt.x == 0 and _caps_shown_now() and not _pill_shares_hint_line(inner):
-				continue
-			_place(tutorial_button, _button_row, hint_button.get_index() + 1)
-			return
-		if attempt.y == 1 and _row_lines(_edit_row, inner, true) <= base_edit:
-			_place(tutorial_button, _edit_row, _edit_row.get_child_count() - (1 if tutorial_button.get_parent() == _edit_row else 0))
-			return
-	# ROW TEXT: the button row's text a little smaller, keycaps as they are.
+	if _row_lines(_button_row, inner, true) <= base_buttons:
+		_place(tutorial_button, _button_row, hint_button.get_index() + 1)
+		return
+	if _row_lines(_edit_row, inner, true) <= base_edit:
+		_place(tutorial_button, _edit_row, _edit_row.get_child_count() - (1 if tutorial_button.get_parent() == _edit_row else 0))
+		return
+	# Nothing fits: after Hint, and the row wraps.
 	_place(tutorial_button, _button_row, hint_button.get_index() + 1)
-	var px: int = settings_button.get_theme_font_size(&"font_size")
-	while px > UiStyle.MIN_TEXT_PX:
-		px -= 1
-		_fit_row_text(px)
-		if _row_lines(_button_row, inner, true) <= base_buttons:
-			return
-	# Nothing fits: the row wraps, with the theme's text and the keycaps.
-	_fit_row_text(0)
-	_set_bare_caps(false)
-	_set_pill_bare(false)
-
-
-## Landscape, ROW TEXT in _place_tutorial_pill(): the text of the button
-## row's buttons at `px`, or with 0 at the theme's size again.
-func _fit_row_text(px: int) -> void:
-	for button: Button in [hint_button, tutorial_button, restart_button, menu_button, settings_button]:
-		if px <= 0:
-			button.remove_theme_font_size_override(&"font_size")
-		else:
-			button.add_theme_font_size_override(&"font_size", px)
 
 
 ## Landscape: the flow lines `row` (the button row or the edit row) needs at
@@ -2825,26 +2711,6 @@ func _row_lines(row: Container, inner: float, with_pill: bool) -> int:
 	return flow_lines(widths, inner, float(row.get_theme_constant(&"h_separation"))).back() + 1
 
 
-## Landscape, TALL CAP in _home_tutorial_pill(): whether the Tutorial pill,
-## placed after Hint in the button row at `inner`, is on Hint's flow line
-## (true too while Hint is not in that row or is hidden).
-func _pill_shares_hint_line(inner: float) -> bool:
-	var widths: Array[float] = []
-	var hint_at: int = -1
-	for child: Node in _button_row.get_children():
-		var control: Control = child as Control
-		if control == null or control == tutorial_button or not control.visible:
-			continue
-		widths.append(control.get_combined_minimum_size().x)
-		if control == hint_button:
-			hint_at = widths.size() - 1
-			widths.append(tutorial_button.get_combined_minimum_size().x)
-	if hint_at < 0:
-		return true
-	var lines: Array = flow_lines(widths, inner, float(_button_row.get_theme_constant(&"h_separation")))
-	return lines[hint_at] == lines[hint_at + 1]
-
-
 ## The Tutorial pill was clicked, tapped or activated while disabled (a
 ## replay, the level's end): emits tutorial_pressed anyway, so the board says
 ## why (GameBoard.request_tutorial() refuses gently; touch has no tooltip).
@@ -2855,21 +2721,6 @@ func _on_tutorial_disabled_input(event: InputEvent) -> void:
 	var click: bool = mouse != null and mouse.pressed and mouse.button_index == MOUSE_BUTTON_LEFT
 	if click or (event.is_action_pressed(&"ui_accept") and not event.is_echo()):
 		tutorial_pressed.emit()
-
-
-## Landscape, PILL CAP: takes the Tutorial pill's own keycap off (`bare`) or
-## puts it back. Its tooltip and accessible description keep the key.
-func _set_pill_bare(bare: bool) -> void:
-	if bare == _pill_bare:
-		return
-	_pill_bare = bare
-	Keycap.set_button_key(tutorial_button, _cap_key(KeyBindings.TUTORIAL), RAIL_CAP)
-
-
-## True while the Tutorial pill shows no keycap because the compact rail had
-## no room for it (PILL CAP in _place_tutorial_pill()), or BARE CAPS holds.
-func tutorial_pill_bare() -> bool:
-	return _pill_bare or _bare_caps
 
 
 ## Shows the Tutorial pill, or hides it on a level that has neither tutorial
@@ -2883,33 +2734,38 @@ func set_tutorial_available(available: bool) -> void:
 		_layout_panel()
 
 
-## The Pulse button's minimum width with its widest label ("Skip" and the
-## Space keycap during the replay), so the Pulse row does not change shape
-## between planning and replay.
+## The Pulse button's minimum width with its widest face (ICON BUTTONS: the
+## play triangle with "Pulse", the skip sign with "Skip", and each icon
+## alone), so the Pulse row does not change shape between planning and
+## replay. Notes each form's width; the face shown is put back.
 func _pulse_button_widest() -> float:
-	var widest: float = pulse_button.get_combined_minimum_size().x
-	_pulse_tallest = pulse_button.get_combined_minimum_size().y
-	var saved_text: String = pulse_button.text
-	var saved_key: String = Keycap.key_of(pulse_button)
 	var forms: Array[Array] = [
-		[I18n.t("Pulse"), KeyBindings.label(KeyBindings.PULSE)],
-		[I18n.t("Skip"), KeyBindings.display_label(KEY_SPACE)],
-		[I18n.t("Skip"), ""],
-		[I18n.t("Pulse"), ""],
+		[&"play", I18n.t("Pulse")],
+		[&"skip", I18n.t("Skip")],
+		[&"skip", ""],
+		[&"play", ""],
 	]
+	# Out of the tree (the HUD is moved with the board's page) the theme is
+	# not the window's: keep the widths measured in the tree.
+	if not pulse_button.is_inside_tree() and _pulse_planning_width > 0.0:
+		return maxf(maxf(_pulse_planning_width, _skip_full_width), maxf(_skip_bare_width, _pulse_planning_bare_width))
+	var widest: float = 0.0
+	_pulse_tallest = 0.0
 	for index: int in forms.size():
-		pulse_button.text = forms[index][0]
-		Keycap.set_button_key(pulse_button, forms[index][1], PULSE_CAP)
-		var width: float = pulse_button.get_combined_minimum_size().x
+		HudIcons.set_icon(pulse_button, forms[index][0])
+		HudIcons.set_word(pulse_button, forms[index][1])
+		# Read the size from its parts, not get_combined_minimum_size(): its
+		# cache is renewed only on the next layout pass.
+		var least: Vector2 = pulse_button.custom_minimum_size.max(pulse_button.get_minimum_size()) if pulse_button.is_inside_tree() else pulse_button.get_combined_minimum_size()
+		var width: float = least.x
 		widest = maxf(widest, width)
-		_pulse_tallest = maxf(_pulse_tallest, pulse_button.get_combined_minimum_size().y)
+		_pulse_tallest = maxf(_pulse_tallest, least.y)
 		match index:
 			0: _pulse_planning_width = width
 			1: _skip_full_width = width
 			2: _skip_bare_width = width
 			3: _pulse_planning_bare_width = width
-	pulse_button.text = saved_text
-	Keycap.set_button_key(pulse_button, saved_key, PULSE_CAP)
+	_show_pulse_face()
 	return widest
 
 
@@ -2942,12 +2798,14 @@ func _apply_compact(compact: bool, force: bool = false) -> void:
 	combo_goals.compact = compact
 	entropy_gauge.compact = compact
 	wave_preview.compact = compact
+	# Pulse's variation first: its width (HudIcons.fit_width()) follows the
+	# variation's font.
+	pulse_button.theme_type_variation = UiStyle.BUTTON_PULSE_COMPACT if compact else UiStyle.BUTTON_PULSE
+	pulse_button.custom_minimum_size.y = UiStyle.COMPACT_BUTTON_PRIMARY if compact else UiStyle.SIZE_BUTTON_PRIMARY
 	_fit_pulse_row(panel_width_for(size.x, size.y))
 	pulse_timer.compact = compact
 	pulse_timer.size_flags_horizontal = Control.SIZE_FILL if compact else Control.SIZE_EXPAND_FILL
 	pulse_timer.size_flags_vertical = Control.SIZE_SHRINK_CENTER if compact else Control.SIZE_FILL
-	pulse_button.theme_type_variation = UiStyle.BUTTON_PULSE_COMPACT if compact else UiStyle.BUTTON_PULSE
-	pulse_button.custom_minimum_size = Vector2(UiStyle.SIZE_TARGET, UiStyle.COMPACT_BUTTON_PRIMARY if compact else UiStyle.SIZE_BUTTON_PRIMARY)
 	# The status line: two lines tall, or (compact) one line that grows to a
 	# second only when the text needs it, cut with "..." after that (the full
 	# text is the tooltip and the accessible name).

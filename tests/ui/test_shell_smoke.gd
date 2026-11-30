@@ -52,6 +52,7 @@ const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const AttemptAnalysis := preload("res://src/systems/attempt_analysis.gd")
 const GameTypes := preload("res://src/systems/game_types.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
+const HudIcons := preload("res://src/ui/hud_icons.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
 
@@ -1007,12 +1008,14 @@ func _test_key_hints() -> void:
 		var menu: Button = _find("MenuButton") as Button
 		var adder: Button = _find("AdderButton") as Button
 		# Simpler start (HudReveal): level 1 hides Rotate and Remove; they keep
-		# their keys and keycaps for when they appear.
+		# their keys for when they appear. ICON BUTTONS (hud.gd): an icon
+		# button draws no keycap; its key is in its tooltip and description.
 		_check(rotate != null and remove != null and not rotate.is_visible_in_tree() and not remove.is_visible_in_tree(),
 			"level 1 hides Rotate and Remove")
-		_check(rotate != null and rotate.text == "Rotate" and Keycap.key_of(rotate) == "Q" and rotate.accessibility_description.ends_with("Shortcut: Q."), "the Rotate button shows Q as a keycap (%s)" % (Keycap.key_of(rotate) if rotate != null else ""))
-		_check(remove != null and Keycap.key_of(remove) == "X" and remove.accessibility_description.ends_with("Shortcut: X, Delete or Backspace."), "the Remove button names its three keys")
-		_check(pulse != null and Keycap.key_of(pulse) == "P" and pulse.tooltip_text.ends_with("Shortcut: P."), "the Pulse button names P")
+		_check(rotate != null and HudIcons.icon_of(rotate) == &"rotate" and Keycap.key_of(rotate).is_empty() and rotate.text.is_empty()
+			and rotate.accessibility_description.ends_with("Shortcut: Q.") and rotate.tooltip_text.contains("Q"), "the Rotate button names Q in its tooltip and description (%s)" % (rotate.tooltip_text if rotate != null else ""))
+		_check(remove != null and Keycap.key_of(remove).is_empty() and remove.accessibility_description.ends_with("Shortcut: X, Delete or Backspace."), "the Remove button names its three keys")
+		_check(pulse != null and HudIcons.icon_of(pulse) == &"play" and HudIcons.word_of(pulse) == "Pulse" and pulse.tooltip_text.contains("P") and pulse.accessibility_description.ends_with("Shortcut: P."), "the Pulse button names P")
 		var tip: Control = rotate.call(&"_make_custom_tooltip", rotate.tooltip_text) as Control if rotate != null else null
 		_check(tip is RichTextLabel and str(tip.accessibility_name).ends_with("Shortcut: Q."), "the Rotate tooltip draws its key as a keycap and reads it as text (%s)" % (tip.accessibility_name if tip != null else "none"))
 		if tip != null:
@@ -1021,7 +1024,7 @@ func _test_key_hints() -> void:
 		_check(adder_tip != null and str(adder_tip.accessibility_name).begins_with("Kin [+] U:"), "the tray tooltip draws its key as a keycap (%s)" % (adder_tip.accessibility_name if adder_tip != null else "none"))
 		if adder_tip != null:
 			adder_tip.free()
-		_check(hint != null and hint.text == "Hint" and not hint.accessibility_description.contains("Shortcut"), "an action without a key shows none (%s)" % (hint.text if hint != null else ""))
+		_check(hint != null and HudIcons.icon_of(hint) == &"hint" and not hint.accessibility_description.contains("Shortcut") and not hint.tooltip_text.contains("Shortcut"), "an action without a key shows none (%s)" % (hint.tooltip_text if hint != null else ""))
 		_check(restart != null and restart.accessibility_description.ends_with("Shortcut: F5."), "Restart names F5")
 		_check(menu != null and menu.accessibility_description.ends_with("Shortcut: Escape."), "Menu names Escape")
 		_check(adder != null and adder.tooltip_text.begins_with("Kin [+] (U)") and adder.accessibility_description.ends_with("Shortcut: key U."), "the tray names the key that arms the Adder (%s)" % (adder.tooltip_text if adder != null else ""))
@@ -1032,7 +1035,7 @@ func _test_key_hints() -> void:
 		level_data.hint = "Press {key:rotate_operator}, or {keys:remove_operator}."
 		# A change while the board is open reaches its texts as well.
 		_bindings.rebind(KeyBindings.ROTATE, KEY_Y)
-		_check(Keycap.key_of(rotate) == "Y", "a change while the board is open reaches the HUD keycap (%s)" % Keycap.key_of(rotate))
+		_check(rotate.accessibility_description.ends_with("Shortcut: Y.") and rotate.tooltip_text.contains("Y"), "a change while the board is open reaches the HUD tooltip and description (%s)" % rotate.accessibility_description)
 		# The hint is drawn on the board (spec 15.17); the level's hint text
 		# only reaches the screen reader, with its {key:...} tokens filled in.
 		board.call(&"close_dialog")

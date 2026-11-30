@@ -157,6 +157,7 @@ const TutorialDemo := preload("res://src/systems/tutorial_demo.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const AttemptAnalysis := preload("res://src/systems/attempt_analysis.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
+const HudIcons := preload("res://src/ui/hud_icons.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const GlassPillBox := preload("res://src/ui/glass_pill_box.gd")
 const CalmShadeBox := preload("res://src/ui/calm_shade_box.gd")
@@ -1210,10 +1211,15 @@ func _test_keyboard_input() -> void:
 	var hud: Node = board.get_node("HUD")
 	var rotate_button: Button = hud.get("rotate_button")
 	var pulse_button: Button = hud.get("pulse_button")
-	# The label is plain text and the key is a keycap after it.
-	_check(rotate_button.text == "Rotate" and Keycap.key_of(rotate_button) == "R" and pulse_button.text == "Pulse" and Keycap.key_of(pulse_button) == "P",
-		"the HUD shows the default keys as keycaps ('%s' [%s], '%s' [%s])" % [rotate_button.text, Keycap.key_of(rotate_button), pulse_button.text, Keycap.key_of(pulse_button)])
-	_check(rotate_button.icon is Keycap and rotate_button.icon.get_width() > 0, "the keycap is drawn on the button")
+	# ICON BUTTONS: no keycap on a button; the name and the key are in the
+	# tooltip and the accessible description.
+	_check(HudIcons.icon_of(rotate_button) == &"rotate" and rotate_button.text == "" and rotate_button.accessibility_name == "Rotate operator"
+		and HudIcons.icon_of(pulse_button) == &"play" and HudIcons.word_of(pulse_button) == "Pulse",
+		"the HUD shows Rotate as an icon and Pulse as the play icon with its word ('%s', '%s')" % [HudIcons.icon_of(rotate_button), HudIcons.word_of(pulse_button)])
+	_check(Keycap.key_of(rotate_button) == "" and Keycap.key_of(pulse_button) == "" and rotate_button.icon == null and pulse_button.icon == null,
+		"no keycap is drawn on the buttons")
+	_check(rotate_button.tooltip_text.begins_with("Rotate: ") and rotate_button.tooltip_text.contains("Shortcut: R") and pulse_button.tooltip_text.contains("Shortcut: P"),
+		"the tooltips name the button and its default key ('%s')" % rotate_button.tooltip_text)
 
 	var op_type: int = _stocked_type(session)
 	var free: Array[Vector2i] = _free_cells(session, 1)
@@ -1317,8 +1323,10 @@ func _test_rebound_keys() -> void:
 	var rotate_button: Button = hud.get("rotate_button")
 	var remove_button: Button = hud.get("remove_button")
 	var pulse_button: Button = hud.get("pulse_button")
-	_check(Keycap.key_of(rotate_button) == "Q" and Keycap.key_of(remove_button) == "Z", "the HUD keycaps show the new keys ('%s', '%s')" % [Keycap.key_of(rotate_button), Keycap.key_of(remove_button)])
-	_check(pulse_button.text == "Pulse" and pulse_button.icon == null and not pulse_button.accessibility_description.contains("Shortcut"), "an action without a key shows no keycap ('%s')" % pulse_button.text)
+	_check(rotate_button.tooltip_text.contains("Shortcut: Q") and remove_button.tooltip_text.contains("Shortcut: Z") and rotate_button.accessibility_description.contains("Shortcut: Q"),
+		"the HUD tooltips name the new keys ('%s', '%s')" % [rotate_button.tooltip_text, remove_button.tooltip_text])
+	_check(HudIcons.word_of(pulse_button) == "Pulse" and pulse_button.icon == null and not pulse_button.accessibility_description.contains("Shortcut") and not pulse_button.tooltip_text.contains("Shortcut"),
+		"an action without a key names no key ('%s')" % pulse_button.tooltip_text)
 
 	var op_type: int = _stocked_type(session)
 	var free: Array[Vector2i] = _free_cells(session, 1)
@@ -1371,7 +1379,7 @@ func _test_rebound_keys() -> void:
 
 	# Back to the defaults while the board is open: keys and hints follow.
 	_bindings.reset_all()
-	_check(Keycap.key_of(rotate_button) == "R" and Keycap.key_of(remove_button) == "X", "after a reset the HUD keycaps show the defaults again ('%s')" % Keycap.key_of(rotate_button))
+	_check(rotate_button.tooltip_text.contains("Shortcut: R") and remove_button.tooltip_text.contains("Shortcut: X"), "after a reset the HUD tooltips name the defaults again ('%s')" % rotate_button.tooltip_text)
 	if not session.is_finished:
 		pulses_before = _pulses
 		_key(KEY_P)
@@ -4280,8 +4288,8 @@ func _test_tutorial_pill() -> void:
 	var hud: Control = board.get_node("HUD")
 	var pill: Button = hud.get("tutorial_button") as Button
 	var hint: Button = hud.get("hint_button") as Button
-	_check(pill != null and pill.name == "TutorialButton" and pill.is_visible_in_tree() and pill.text == "Tutorial",
-		"level 9: the HUD shows the Tutorial pill")
+	_check(pill != null and pill.name == "TutorialButton" and pill.is_visible_in_tree() and HudIcons.icon_of(pill) == &"tutorial" and pill.tooltip_text.begins_with("Tutorial: "),
+		"level 9: the HUD shows the Tutorial pill (an icon named in its tooltip)")
 	if pill == null:
 		await _free_board(board)
 		return

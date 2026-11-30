@@ -533,6 +533,10 @@ const BUTTON_PULSE_COMPACT: StringName = &"ButtonPulseCompact"
 ## black-glass pill at the label type step with the plain button's padding
 ## (12 x 8 px), so it keeps the size of the button it replaces.
 const BUTTON_GLASS: StringName = &"ButtonGlass"
+## The HUD's icon buttons (HudIcons.attach(), task 9 of "simpler start"): a
+## round black-glass pill, icon_button_side() square (44 px at least, grown
+## with the font scale), no content margins; the icon is drawn on it.
+const BUTTON_ICON: StringName = &"ButtonIcon"
 const PANEL_CHAMFER: StringName = &"PanelChamfer"
 const PANEL_RAIL: StringName = &"PanelRail"
 ## The rail with COMPACT_RAIL_PAD / COMPACT_RAIL_PAD_Y padding (compact layout).
@@ -569,6 +573,7 @@ const BUTTON_VARIATIONS: Dictionary = {
 	&"ButtonPrimary": &"primary", &"ButtonPulse": &"pulse", &"ButtonDanger": &"danger",
 	&"ButtonQuiet": &"quiet", &"ButtonCard": &"card", &"ButtonCardDim": &"card_dim",
 	&"ButtonTab": &"tab", &"ButtonRail": &"button", &"ButtonGlass": &"button",
+	&"ButtonIcon": &"button",
 }
 ## variation -> panel kind of panel_box().
 const PANEL_VARIATIONS: Dictionary = {
@@ -1130,7 +1135,7 @@ const PILL_DISABLED_DASH: float = 4.0
 const PILL_MIN_SHAPE: float = 2.0 * BORDER_CONTROL + CUT_M
 ## The button variations drawn as glass pills: the HUD's, and the title's
 ## menu buttons (the others stay chamfered until the rest of Phase 3).
-const PILL_BUTTON_VARIATIONS: Array[StringName] = [&"ButtonRail", &"ButtonPulse", &"ButtonPulseCompact", &"ButtonGlass"]
+const PILL_BUTTON_VARIATIONS: Array[StringName] = [&"ButtonRail", &"ButtonPulse", &"ButtonPulseCompact", &"ButtonGlass", &"ButtonIcon"]
 ## The resting edge of the title's glass pills (BUTTON_GLASS, the language
 ## toggle and bar): the mock's neutral grey, not the HUD's line.control.
 const PILL_EDGE_STAGE: StringName = &"line.stage"
@@ -1150,6 +1155,27 @@ static func pill_button_box(kind: StringName, state: StringName, pad_h: float, p
 	var fit: float = GlassPillBox.radius_for_pads(pad_h, pad_v)
 	out.max_radius = fit if max_radius < 0.0 else minf(fit, max_radius)
 	out.min_size = Vector2(maxf(pad_h * 2.0, PILL_MIN_SHAPE), maxf(pad_v * 2.0, PILL_MIN_SHAPE))
+	return out
+
+
+## Side of a round icon button (BUTTON_ICON): SIZE_TARGET (44 px) grown with
+## the font scale, never smaller.
+static func icon_button_side() -> float:
+	return maxf(float(SIZE_TARGET), float(px(SIZE_TARGET)))
+
+
+## The box of a round icon button in `state`: a glass pill with no content
+## margins whose round is a full circle (max_radius -1) at its
+## icon_button_side() square minimum size.
+static func icon_button_box(state: StringName) -> GlassPillBox:
+	var out: GlassPillBox = pill_box(state, &"glass")
+	out.content_margin_left = 0.0
+	out.content_margin_right = 0.0
+	out.content_margin_top = 0.0
+	out.content_margin_bottom = 0.0
+	out.max_radius = -1.0
+	var side: float = icon_button_side()
+	out.min_size = Vector2(side, side)
 	return out
 
 
@@ -1446,6 +1472,15 @@ static func _build_buttons(t: Theme) -> void:
 		# Its edge is the title's neutral grey (PILL_EDGE_STAGE).
 		[BUTTON_GLASS, &"glass", 12.0, 8.0, PILL_EDGE_STAGE],
 	]
+	# The icon buttons: round, no margins, an icon_button_side() square.
+	for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled", &"focus"]:
+		t.set_stylebox(state, BUTTON_ICON, icon_button_box(state))
+	var icon_colors: Dictionary = pill_font_colors(&"glass")
+	for key: StringName in icon_colors.keys():
+		t.set_color(key, BUTTON_ICON, icon_colors[key])
+	# An empty text still counts one line of the font: keep it small, so the
+	# box's minimum size, not the font, sets the size.
+	t.set_font_size(&"font_size", BUTTON_ICON, MIN_TEXT_PX)
 	for spec: Array in pill_specs:
 		var edge_token: StringName = spec[4] if spec.size() > 4 else &"line.control"
 		for state: StringName in [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled", &"focus"]:

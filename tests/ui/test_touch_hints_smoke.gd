@@ -12,8 +12,9 @@ extends SceneTree
 ##   - the HUD of level 2 (and level 23, the fullest rail): no button shows a
 ##     keycap (its icon is empty), every accessible description still names
 ##     the shortcut, and every essential HUD control lies inside the window
-##     its tooltip has no "Shortcut:" and no keycap tooltip; the rewind
-##     control draws no key and its tooltip names none; the status line is
+##     its tooltip has no "Shortcut:" and no keycap tooltip (the HUD's icon
+##     buttons, HudIcons, never draw a cap: their key is in the tooltip
+##     only); the rewind button's tooltip names no key; the status line is
 ##     written without key names, and its accessible name keeps them; the
 ##     hint overlay's Hide and Restart buttons show no cap
 ##   - the operator tray draws no key numbers (what its last draw put on each
@@ -46,7 +47,7 @@ extends SceneTree
 ##     LONG_PRESS_SECONDS (0.5 s) removes it, as in landscape
 ##   - a key press (a real InputEventKey through the root viewport) shows
 ##     the hints again, without reopening the screen, on: the HUD (caps,
-##     tooltips, tray numbers, rewind key), the title, settings (the
+##     keyed tooltips, tray numbers, the rewind key in its tooltip), the title, settings (the
 ##     Controls tab is back and selectable), an open tutorial (the keyed
 ##     caption), the result screen and the splash; and a key that a screen
 ##     consumes in its own _input() (Right in the tutorial, Ctrl+Tab in
@@ -60,6 +61,7 @@ extends SceneTree
 
 const KeyHints := preload("res://src/ui/key_hints.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
+const HudIcons := preload("res://src/ui/hud_icons.gd")
 const InputMode := preload("res://src/ui/input_mode.gd")
 const OperatorTray := preload("res://src/ui/operator_tray.gd")
 const GameTypes := preload("res://src/systems/game_types.gd")
@@ -248,12 +250,17 @@ func _find(node_name: String) -> Node:
 	return screen.find_child(node_name, true, false) if screen != null else null
 
 
-## Buttons of `node` that were given a keycap (Keycap.set_button_key).
+## Buttons of `node` that were given a keycap (Keycap.set_button_key), and
+## the HUD's icon buttons with a key (HudIcons; ICON BUTTONS in hud.gd: their
+## key is only in the tooltip and the accessible description, never a cap).
 func _keyed_buttons(node: Node) -> Array[Button]:
 	var found: Array[Button] = []
 	for child: Node in node.find_children("*", "Button", true, false):
-		if child.has_meta(Keycap.META_KEYCAP) and (child as Button).is_visible_in_tree():
-			found.append(child as Button)
+		var button: Button = child as Button
+		if not button.is_visible_in_tree():
+			continue
+		if button.has_meta(Keycap.META_KEYCAP) or (button.has_meta(HudIcons.META) and button.accessibility_description.contains("Shortcut")):
+			found.append(button)
 	return found
 
 
@@ -350,9 +357,9 @@ func _test_hud(n: int, where: String) -> void:
 		"%s level %d: the Tutorial pill shows and says its key to screen readers ('%s')" % [where, n, pill.accessibility_description if pill != null else ""])
 	var rewind: Node = hud.get("rewind_control")
 	var rewind_button: Control = hud.find_child("RewindButton", true, false) as Control
-	_check(rewind != null and str(rewind.call(&"_key_text")) == "" and rewind_button != null
+	_check(rewind != null and rewind_button != null
 		and rewind_button.tooltip_text.find("Shortcut") < 0 and not rewind_button.has_meta(Keycap.META_TOOLTIP),
-		"%s level %d: the rewind control draws no key and its tooltip names none ('%s')" % [where, n, rewind_button.tooltip_text if rewind_button != null else ""])
+		"%s level %d: the rewind button's tooltip names no key ('%s')" % [where, n, rewind_button.tooltip_text if rewind_button != null else ""])
 	var view: Rect2 = root.get_visible_rect()
 	var outside: PackedStringArray = PackedStringArray()
 	var level: LevelData = _levels.call(&"load_level", n)
@@ -724,22 +731,24 @@ func _test_key_press() -> void:
 	var bare: PackedStringArray = PackedStringArray()
 	var plain_tips: PackedStringArray = PackedStringArray()
 	for button: Button in keyed:
-		if button.icon == null:
+		# Icon buttons never draw a cap (ICON BUTTONS in hud.gd).
+		if button.icon == null and not button.has_meta(HudIcons.META):
 			bare.append(button.name)
 		if Keycap.make_tooltip(button, button.tooltip_text) == null:
 			plain_tips.append(button.name)
-	_check(keyed.size() >= 3 and bare.is_empty(), "the HUD buttons have their caps back (%d) %s" % [keyed.size(), str(bare)])
+	_check(keyed.size() >= 3 and bare.is_empty(), "the HUD buttons have their caps or keyed tooltips back (%d) %s" % [keyed.size(), str(bare)])
 	_check(plain_tips.is_empty(), "the HUD tooltips draw their keys again %s" % str(plain_tips))
 	var pill_back: Button = hud.find_child("TutorialButton", true, false) as Button
-	_check(pill_back != null and pill_back.icon != null and Keycap.key_of(pill_back) == KeyBindings.label(KeyBindings.TUTORIAL),
-		"the Tutorial pill has its cap back")
+	_check(pill_back != null and pill_back.icon == null and Keycap.make_tooltip(pill_back, pill_back.tooltip_text) != null,
+		"the Tutorial pill's tooltip names its key again")
 	var redrawn: bool = true
 	for op: int in GameTypes.OP_TYPE_COUNT:
 		if not bool(tray.call(&"tile_shown", op)):
 			continue
 		redrawn = redrawn and str(tray.call(&"last_drawn_key", op)) == OperatorTray.shortcut_key(op)
 	_check(redrawn, "the tray redraws its key numbers")
-	_check(str(hud.get("rewind_control").call(&"_key_text")) == KeyBindings.label(KeyBindings.REWIND), "the rewind control draws its key again")
+	var rewind_back: Button = hud.find_child("RewindButton", true, false) as Button
+	_check(rewind_back != null and Keycap.make_tooltip(rewind_back, rewind_back.tooltip_text) != null, "the rewind button's tooltip names its key again")
 
 	_section("a key press on the title")
 	await _hide_again()

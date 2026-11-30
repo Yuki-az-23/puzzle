@@ -1037,6 +1037,7 @@
 	"Selected. %s": "נבחר. %s",
 	"Not available on this level. %s": "לא זמין בשלב הזה. %s",
 	"%s: %s (operator name, what it does)": "%s: %s",
+	"%s: %s (button name, what it does)": "%s: %s",
 	"%s (%s): %s (operator name, key, what it does)": "%s (%s): %s",
 	"%s {key:%s}: %s": "%s {key:%s}: %s",
 	"%s %s Three choices: %s, %s, %s.": "%s %s שלוש אפשרויות: %s, %s, %s.",

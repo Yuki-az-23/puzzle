@@ -18,6 +18,8 @@ const GlassPillBox := preload("res://src/ui/glass_pill_box.gd")
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const CalmShadeBox := preload("res://src/ui/calm_shade_box.gd")
 const OperatorTray := preload("res://src/ui/operator_tray.gd")
+const SettingsScript := preload("res://src/autoload/settings_manager.gd")
+const SCRATCH_SETTINGS: String = "user://test_hud_pills_settings.cfg"
 
 const STATES: Array[StringName] = [&"normal", &"hover", &"pressed", &"hover_pressed", &"disabled", &"focus"]
 ## [pad_h, pad_v] of the HUD's pill buttons: rail, tight row, Pulse,
@@ -284,3 +286,56 @@ func test_menu_glass_button() -> void:
 	assert_eq(rail.edge, UiStyle.color(&"line.control"), "the HUD keeps line.control")
 	var hc_rest: GlassPillBox = UiStyle.pill_box_for(&"normal", true, false, &"glass", UiStyle.PILL_EDGE_STAGE)
 	assert_eq(hc_rest.edge, Color.WHITE, "white in high contrast")
+
+
+## The icon buttons (BUTTON_ICON, HudIcons): a round glass pill at least
+## 44 px square at every font scale, its box a circle (radius half its
+## height), and a pill in every state like the other HUD buttons.
+func test_icon_button_is_round_and_44_px() -> void:
+	for scale: float in [1.0, 2.0]:
+		var entry: Array = _font_scale_settings(scale)
+		var side: float = UiStyle.icon_button_side()
+		assert_true(side >= 44.0, "icon side %.0f at font %.1f" % [side, scale])
+		for state: StringName in STATES:
+			var box: GlassPillBox = UiStyle.icon_button_box(state)
+			var minimum: Vector2 = box.get_minimum_size()
+			assert_true(minimum.x >= 44.0 and minimum.y >= 44.0, "%s minimum %s at font %.1f" % [state, str(minimum), scale])
+			assert_near(minimum.x, minimum.y, "%s is square" % state)
+			var rect: Rect2 = Rect2(Vector2.ZERO, minimum)
+			assert_true(box.corner_radius(rect) >= rect.size.y * 0.5 - 0.01, "%s is round" % state)
+		if scale > 1.0:
+			assert_true(side >= 88.0 - 0.5, "the icon side grows with the font scale")
+		_drop_font_scale_settings(entry)
+	if FileAccess.file_exists(SCRATCH_SETTINGS):
+		DirAccess.remove_absolute(SCRATCH_SETTINGS)
+	assert_true(UiStyle.PILL_BUTTON_VARIATIONS.has(UiStyle.BUTTON_ICON), "an icon button is a pill variation")
+	var theme: Theme = UiStyle.build_theme()
+	var normal: StyleBox = theme.get_stylebox(&"normal", UiStyle.BUTTON_ICON)
+	assert_true(normal is GlassPillBox, "the theme's icon button is a glass pill")
+	assert_true((normal as GlassPillBox).max_radius < 0.0, "a full circle, no corner cap")
+
+
+## The SettingsManager that UiStyle.font_scale() reads, at font scale
+## `scale` in memory only: the autoload when it is in the tree, else a
+## scratch one on a scratch file. Returns [node, added here, old scale].
+func _font_scale_settings(scale: float) -> Array:
+	var node: Node = tree.root.get_node_or_null(^"SettingsManager")
+	var added: bool = false
+	if node == null:
+		node = SettingsScript.new()
+		node.set(&"settings_path", SCRATCH_SETTINGS)
+		node.call(&"load_from_disk")
+		node.name = "SettingsManager"
+		tree.root.add_child(node)
+		added = true
+	var old: float = float(node.get(&"font_scale"))
+	node.set(&"font_scale", scale)
+	return [node, added, old]
+
+
+func _drop_font_scale_settings(entry: Array) -> void:
+	var node: Node = entry[0]
+	node.set(&"font_scale", entry[2])
+	if entry[1]:
+		tree.root.remove_child(node)
+		node.free()

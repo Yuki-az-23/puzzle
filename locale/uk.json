@@ -1199,6 +1199,7 @@
 	"Selected. %s": "Вибрано. %s",
 	"Not available on this level. %s": "Недоступний на цьому рівні. %s",
 	"%s: %s (operator name, what it does)": "%s: %s",
+	"%s: %s (button name, what it does)": "%s: %s",
 	"%s (%s): %s (operator name, key, what it does)": "%s (%s): %s",
 	"%s {key:%s}: %s": "%s {key:%s}: %s",
 	"%s %s Three choices: %s, %s, %s.": "%s %s Три варіанти: %s, %s, %s.",
