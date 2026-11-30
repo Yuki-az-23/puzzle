@@ -4,11 +4,10 @@ extends "res://tests/test_base.gd"
 const TutorialPolicy := preload("res://src/systems/tutorial_policy.gd")
 
 
-func test_level_one_and_two_open_on_the_first_visit_only() -> void:
-	for n: int in [1, 2]:
-		assert_eq(TutorialPolicy.at_start(n, false, 0, false, true, false), TutorialPolicy.SHOW_TUTORIAL, "level %d unseen" % n)
-		assert_eq(TutorialPolicy.open_reason(n, false, 0, false, true), TutorialPolicy.REASON_FIRST_VISIT)
-		assert_eq(TutorialPolicy.at_start(n, true, 0, false, true, false), TutorialPolicy.SHOW_NONE, "level %d seen" % n)
+func test_no_level_opens_on_the_first_visit() -> void:
+	for n: int in [1, 2, 3, 5, 25]:
+		assert_eq(TutorialPolicy.open_reason(n, false, 0, false, true), TutorialPolicy.REASON_NONE, "level %d" % n)
+		assert_eq(TutorialPolicy.at_start(n, false, 0, false, true, false), TutorialPolicy.SHOW_NONE, "level %d at_start" % n)
 
 
 func test_level_three_on_opens_on_the_board() -> void:
@@ -29,9 +28,9 @@ func test_two_fails_open_it_once() -> void:
 	assert_eq(TutorialPolicy.at_start(6, false, 5, true, true, true), TutorialPolicy.SHOW_CUE, "popped cue level: the cue again")
 
 
-func test_first_visit_wins_over_after_fails() -> void:
-	assert_eq(TutorialPolicy.open_reason(1, false, 3, false, true), TutorialPolicy.REASON_FIRST_VISIT)
-	assert_eq(TutorialPolicy.open_reason(2, true, 2, false, true), TutorialPolicy.REASON_AFTER_FAILS)
+func test_after_fails_opens_level_one_once() -> void:
+	assert_eq(TutorialPolicy.open_reason(1, false, 2, false, true), TutorialPolicy.REASON_AFTER_FAILS)
+	assert_eq(TutorialPolicy.open_reason(1, false, 2, true, true), TutorialPolicy.REASON_NONE)
 
 
 func test_a_level_without_a_tutorial_never_opens_one() -> void:

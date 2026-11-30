@@ -14,10 +14,10 @@ extends RefCounted
 ## and a resume (Settings, a language change, a layout flip) never ask.
 ##
 ## THE RULES
-##   Levels 1 and 2 (AUTO_LEVELS) open the tutorial on the first visit only:
-##   `seen` (SaveManager.tutorial_seen(n)) is set whenever the tutorial is
-##   opened on that level, by any route (a save from before spec 15.30 reads
-##   a level already finished once as seen).
+##   No level opens its tutorial on the first visit (AUTO_LEVELS is empty;
+##   spec 15.30 as amended). `seen` (SaveManager.tutorial_seen(n)) is still
+##   set whenever the tutorial is opened on a level, by any route, and still
+##   passed in, but no rule reads it now.
 ##   After FAILS_TO_OPEN (2) finished tries that were not won (overload,
 ##   stasis, goal not met; SaveManager.get_fails(n)), the next fresh start
 ##   opens the tutorial, once per level: `popped`
@@ -27,14 +27,13 @@ extends RefCounted
 ##   A level with no tutorial (no steps and no intro text) never opens one.
 ##   A negative fail count counts as 0.
 
-const AUTO_LEVELS: Array[int] = [1, 2]
+const AUTO_LEVELS: Array[int] = []
 const FAILS_TO_OPEN: int = 2
 
 const SHOW_TUTORIAL: StringName = &"tutorial"
 const SHOW_CUE: StringName = &"cue"
 const SHOW_NONE: StringName = &"none"
 
-const REASON_FIRST_VISIT: StringName = &"first_visit"
 const REASON_AFTER_FAILS: StringName = &"after_fails"
 const REASON_NONE: StringName = &""
 
@@ -54,12 +53,9 @@ static func at_start(level: int, seen: bool, fails: int, popped: bool, has_tutor
 
 
 ## Why at_start() gives SHOW_TUTORIAL; REASON_NONE when it does not.
-## REASON_FIRST_VISIT wins over REASON_AFTER_FAILS.
 static func open_reason(level: int, seen: bool, fails: int, popped: bool, has_tutorial: bool) -> StringName:
 	if not has_tutorial:
 		return REASON_NONE
-	if AUTO_LEVELS.has(level) and not seen:
-		return REASON_FIRST_VISIT
 	if maxi(fails, 0) >= FAILS_TO_OPEN and not popped:
 		return REASON_AFTER_FAILS
 	return REASON_NONE
