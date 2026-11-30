@@ -158,6 +158,8 @@ const SCRATCH_SETTINGS: String = "user://test_hud_layout_settings.cfg"
 const REPLAY_LANGUAGES: Array[StringName] = [&"en", &"ru", &"uk", &"nl", &"pl", &"rm", &"he"]
 ## Portrait frames (spec 15.25): an iPhone's page area in Safari and the floor.
 const PORTRAIT_FRAMES: Array[Vector2] = [Vector2(390.0, 664.0), Vector2(360.0, 560.0)]
+## The frame whose level 1 cell size is printed (a measurement, not an assert).
+const PULSE_CELL_FRAME_X: float = 384.0
 const PULSE_ROW_FRAMES: Array[Vector2] = [Vector2(390.0, 664.0), Vector2(360.0, 560.0), Vector2(402.0, 679.0), Vector2(384.0, 682.0)]
 ## The info strip pass (spec 15.25, amendment 2026-11-21): phone frames,
 ## levels and languages (the longest words: Romansh and Russian; Hebrew right
@@ -381,6 +383,11 @@ func _run() -> void:
 		for frame: Vector2 in PULSE_ROW_FRAMES:
 			for n: int in [1, 21]:
 				await _test_pulse_one_row(n, frame)
+	# Hebrew at the floor and the largest font (mirrored row).
+	_settings.call("set_language", &"he")
+	_settings.call("set_font_scale", 2.0)
+	await _test_pulse_one_row(21, PULSE_ROW_FRAMES[1])
+	_settings.call("set_language", I18n.ENGLISH)
 	_settings.call("set_font_scale", 1.0)
 	# The mistakes toggle shown ("Retry and show my mistakes"): the widest
 	# boards and a small one at both sizes.
@@ -1381,7 +1388,12 @@ func _test_pulse_one_row(n: int, frame: Vector2) -> void:
 		"level %d %s: Pulse is one row tall (%.0f of %.0f px)" % [n, at, pulse.size.y, UiStyle.px(UiStyle.SIZE_BUTTON_PRIMARY)])
 	_check(pulse.size.x <= float(hud.get("TABLET_PULSE_MAX")) + 1.0,
 		"level %d %s: Pulse is at most TABLET_PULSE_MAX wide (%.0f px)" % [n, at, pulse.size.x])
-	if n == 1 and frame.x == 384.0 and is_equal_approx(float(_settings.get("font_scale")), 1.0):
+	_check(pulse.size.y >= UiStyle.SIZE_TARGET - 1.0,
+		"level %d %s: Pulse keeps its 44 px target (%.0f px)" % [n, at, pulse.size.y])
+	var panel_rect: Rect2 = (hud.get("_panel") as Control).get_global_rect()
+	_check(pulse.get_global_rect().end.y <= panel_rect.end.y + 1.0 and pulse.get_global_rect().end.y >= panel_rect.end.y - UiStyle.px(UiStyle.SIZE_BUTTON_PRIMARY) - 40.0,
+		"level %d %s: Pulse sits at the bottom of the panel" % [n, at])
+	if n == 1 and frame.x == PULSE_CELL_FRAME_X and is_equal_approx(float(_settings.get("font_scale")), 1.0) and is_equal_approx(float(_settings.get("font_scale")), 1.0):
 		print("  L1 cell at %s: %.0f px" % [at, (board.call("get_cell_rect", Vector2i.ZERO) as Rect2).size.x])
 	await _free_portrait_board(board)
 
@@ -1459,6 +1471,10 @@ func _test_tablet_level(n: int, frame: Vector2, language: StringName = &"en", mi
 		hud.call("set_mistakes_available", true, true)
 		await _frames(4)
 	_check(bool(hud.call("is_portrait")), "%s: the HUD uses its portrait form" % label)
+	# Width 600 and under is a phone's (UiStyle.PORTRAIT_MAX_WIDTH).
+	if frame.x > UiStyle.PORTRAIT_MAX_WIDTH:
+		_check((hud.get("pulse_button") as Control).size_flags_vertical == Control.SIZE_EXPAND_FILL,
+			"%s: Pulse still fills its row on a tablet" % label)
 	_check_tablet(board, label, n, frame, rtl)
 	if mistakes:
 		var cell: float = (board.call("get_cell_rect", Vector2i.ZERO) as Rect2).size.x

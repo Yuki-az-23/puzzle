@@ -2298,6 +2298,7 @@ func _layout_portrait(notify: bool = true) -> void:
 		return
 	_laying_out = true
 	var view: Vector2 = size
+	pulse_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER if _phone_width() else Control.SIZE_EXPAND_FILL
 	var edge: float = PORTRAIT_EDGE
 	var margin: float = UiStyle.COMPACT_BOARD_MARGIN
 	var gap: float = float(UiStyle.COMPACT_GAP)
@@ -2928,15 +2929,16 @@ func set_tutorial_available(available: bool) -> void:
 		_layout_panel()
 
 
-## The Pulse button's minimum width with its widest face (ICON BUTTONS: the
-## play triangle with "Pulse", the skip sign with "Skip", and each icon
-## alone), so the Pulse row does not change shape between planning and
-## replay. Notes each form's width; the face shown is put back.
-## True upright at the width of a phone (600 points or narrower).
+## True upright at the width of a phone (600 points or narrower). Decided in
+## _layout_portrait() from the size it lays out for, so a resize follows.
 func _phone_width() -> bool:
 	return UiStyle.portrait_form() and size.x <= UiStyle.PORTRAIT_MAX_WIDTH + 0.5
 
 
+## The Pulse button's minimum width with its widest face (ICON BUTTONS: the
+## play triangle with "Pulse", the skip sign with "Skip", and each icon
+## alone), so the Pulse row does not change shape between planning and
+## replay. Notes each form's width; the face shown is put back.
 func _pulse_button_widest() -> float:
 	var forms: Array[Array] = [
 		[&"play", I18n.t("Pulse")],
