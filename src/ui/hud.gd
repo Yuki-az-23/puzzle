@@ -1208,7 +1208,10 @@ func _build() -> void:
 			tile.button_down.connect(_on_tray_button_down)
 			tile.button_up.connect(_on_tray_button_up)
 			# A press whose release is lost (focus moved away, the tile hidden)
-			# must not hold every later re-fit back.
+			# must not hold every later re-fit back. A focus loss mid-press is
+			# safe to end the wait on: BaseButton itself drops the press when
+			# it loses focus (it ends press_attempt and emits button_up), so
+			# no pressed tile is left to re-parent.
 			tile.focus_exited.connect(_drop_tray_press)
 			tile.visibility_changed.connect(_drop_tray_press)
 	rewind_control = RewindControl.new()

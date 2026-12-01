@@ -1268,6 +1268,15 @@ func _test_refit_keeps_the_press() -> void:
 	await _free_board(board)
 
 
+## The first tray tile on screen, or null.
+func _visible_tray_tile(tray: Control) -> Button:
+	for op_type: int in GameTypes.OP_TYPE_COUNT:
+		var candidate: Button = tray.call(&"button_for", op_type) as Button
+		if candidate != null and candidate.is_visible_in_tree():
+			return candidate
+	return null
+
+
 ## A press of a tray tile whose release never arrives (the window loses
 ## focus mid-press: Godot sends no button_up) must not hold later re-fits
 ## back (hud.gd WINGS, _drop_tray_press()).
@@ -1277,12 +1286,7 @@ func _test_lost_tray_release() -> void:
 	var hud: Control = _hud_of(board)
 	var frame: Control = board.get_parent() as Control
 	var tray: Control = hud.get("operator_tray") as Control
-	var tile: Button = null
-	for op_type: int in GameTypes.OP_TYPE_COUNT:
-		var candidate: Button = tray.call(&"button_for", op_type) as Button
-		if candidate != null and candidate.is_visible_in_tree():
-			tile = candidate
-			break
+	var tile: Button = _visible_tray_tile(tray)
 	_check(tile != null, "a tray tile to press")
 	if tile == null:
 		await _free_board(board)
@@ -1309,12 +1313,7 @@ func _test_lost_tray_release() -> void:
 		"the next resize is followed: wings for 1024x600 (%s, %s)" % [str(hud.get("_plan_for")), str(hud.call("arrangement"))])
 	# The same for the application, and for a tile that loses focus.
 	for how: String in ["application focus out", "the tile loses focus"]:
-		tile = null
-		for op_type: int in GameTypes.OP_TYPE_COUNT:
-			var candidate: Button = tray.call(&"button_for", op_type) as Button
-			if candidate != null and candidate.is_visible_in_tree():
-				tile = candidate
-				break
+		tile = _visible_tray_tile(tray)
 		at = tile.get_global_rect().get_center()
 		_mouse_button(at, true)
 		await _frames(1)
