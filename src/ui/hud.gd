@@ -605,10 +605,9 @@ func show_help_for(text: String, seconds: float) -> void:
 	_help_loan_left = maxf(seconds, 0.0)
 	_help_loan_id += 1
 	if is_inside_tree() and seconds > 0.0:
-		var id: int = _help_loan_id
-		get_tree().create_timer(seconds).timeout.connect(func() -> void:
-			if id == _help_loan_id:
-				step(seconds + 1.0))
+		# A bound method, not a lambda: a HUD freed before the timer fires
+		# loses the connection with it, so nothing runs on a freed HUD.
+		get_tree().create_timer(seconds).timeout.connect(_end_help_loan.bind(_help_loan_id))
 
 
 ## Advances the loan of show_help_for() by `delta` seconds.
@@ -618,6 +617,18 @@ func step(delta: float) -> void:
 	_help_loan_left -= delta
 	if _help_loan_left > 0.0:
 		return
+	_finish_help_loan()
+
+
+## The tree timer of loan `id` ran out: ends it, unless a newer loan or a
+## set_status() has replaced it.
+func _end_help_loan(id: int) -> void:
+	if id == _help_loan_id and _help_loan_left >= 0.0:
+		_finish_help_loan()
+
+
+## Puts back the help sentence from before the loan.
+func _finish_help_loan() -> void:
 	_help_loan_left = -1.0
 	var before: Array = _help_before
 	set_status(before[0] as String, before[1] as bool, before[2] as String, before[3] as bool)

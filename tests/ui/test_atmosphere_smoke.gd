@@ -499,9 +499,30 @@ func _test_gauge_tap(n: int) -> void:
 	_check(help.text == expected, "it is still there after 3.9 s")
 	hud.call("step", 0.2)
 	_check(help.text == before, "it is back after 4 s (%s)" % help.text)
+	# A touch reaches the gauge twice: as itself and as an emulated mouse
+	# press. Only the touch is a tap.
+	var taps: Array[int] = [0]
+	var count_tap: Callable = func() -> void: taps[0] += 1
+	gauge.tapped.connect(count_tap)
+	var emulated: InputEventMouseButton = InputEventMouseButton.new()
+	emulated.button_index = MOUSE_BUTTON_LEFT
+	emulated.pressed = true
+	emulated.device = InputEvent.DEVICE_ID_EMULATION
+	gauge.call("_gui_input", emulated)
+	_check(taps[0] == 0, "an emulated mouse press is not a second tap")
+	var touch: InputEventScreenTouch = InputEventScreenTouch.new()
+	touch.pressed = true
+	gauge.call("_gui_input", touch)
+	_check(taps[0] == 1, "the touch itself is one tap")
+	gauge.tapped.disconnect(count_tap)
+	# A board freed while the readout is shown: its tree timer still runs
+	# out, and nothing runs on the freed HUD (real seconds).
+	gauge.tapped.emit()
 	KeyHints.set("touch_override", -1)
 	KeyHints.call("shared").call("reset")
 	await _free_framed_board(board)
+	await create_timer(4.5).timeout
+	_check_no_errors("after the readout's timer outlived its board")
 
 
 func _test_thin_gauge(n: int) -> void:

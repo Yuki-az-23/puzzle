@@ -38,17 +38,26 @@ extends Control
 ## (Equilibrium, Basis, Overlord) come from Names and stay as they are.
 ##
 ## THIN (spec 15.25; the clean board's gauge, spec 15.34 draft): `thin =
-## true` draws one row HEIGHT px tall at font scale 1.0, BoardLayout's
-## GAUGE_H, growing with the font scale as the plan's row does: "45%" in the chaos colour, then a single bar (chaos fill from
-## the left over the order track) with the band, the two ticks, the
-## prediction diamond above it and the current value's arrow head under it,
-## and at the end the advice pictogram alone (its words are in the
-## description and the tooltip). On a board WORDS_MIN_WIDTH px wide or more
-## the words BASIS / EQUILIBRIUM / OVERLORD (Names) take the row's top and
-## the bar its bottom (words_shown()). readout_text() is what a tap on touch
-## writes into the help sentence; step() drives the gauge's own clock. The accessible texts, the announcements
-## and the settling are the same as in the full form. drawn_marks() tells
-## what the last draw put on screen (both forms), for tests.
+## true` draws one row HEIGHT px tall at font scale 1.0 (BoardLayout's
+## GAUGE_H; it grows with the font scale as the plan's row does): "45%" in
+## the chaos colour, then a single bar (chaos fill from the left over the
+## order track) with the Equilibrium band, the two end ticks, the current
+## value as a line through the band (the now tick; no arrow head, the row
+## has no room for one) and the prediction as a hollow diamond, and at the
+## end the advice pictogram alone (its words are in the description and the
+## tooltip). thin_layout() places every part, so a test can measure it.
+## The row is split in two: a top strip and the bar zone under it.
+## - On a board WORDS_MIN_WIDTH x font scale px wide or more
+##   (words_shown()), the top strip holds the words BASIS / EQUILIBRIUM /
+##   OVERLORD (Names; EQUILIBRIUM centred over the band, kept between the
+##   other two) and the diamond sits on the bar's line. Words that would
+##   touch each other are left out (thin_layout() measures them).
+## - Else the top strip holds the diamond, above the bar.
+## Nothing in the top strip reaches the bar zone. readout_text() is what a
+## tap on touch writes into the help sentence; step() drives the gauge's own
+## clock. The accessible texts, the announcements and the settling are the
+## same as in the full form. drawn_marks() tells what the last draw put on
+## screen (both forms), for tests.
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const Names := preload("res://src/systems/names.gd")
@@ -72,13 +81,16 @@ const COMPACT_BAR_GAP: float = 3.0
 ## The thin form's row height at font scale 1.0 (BoardLayout.GAUGE_H) and
 ## its bar's thickness.
 const HEIGHT: float = 18.0
-const THIN_BAR: float = 7.0
-## The board width from which the three words (Basis, Equilibrium, Overlord)
-## are drawn in the row (words_shown()).
+## The board width at font scale 1.0 from which the three words (Basis,
+## Equilibrium, Overlord) are drawn in the row (words_shown()).
 const WORDS_MIN_WIDTH: float = 360.0
-## The bar's thickness and the tick overhang while the words are shown (the
-## words take the row's top, the bar the bottom).
-const WORDS_BAR: float = 5.0
+## Space Grotesk's cap height over its size (OS/2 capHeight 700 of 1000
+## units): the words are capitals, so this is how tall they are drawn.
+const CAP_RATIO: float = 0.7
+## The smallest gap between two of the words, in px at font scale 1.0.
+const WORDS_GAP: float = 8.0
+## Width of the dark outline round the thin form's diamond.
+const DIAMOND_OUTLINE: float = 3.0
 
 var equilibrium_min: float = GameTypes.DEFAULT_EQUILIBRIUM_MIN
 var equilibrium_max: float = GameTypes.DEFAULT_EQUILIBRIUM_MAX
@@ -130,7 +142,9 @@ func _init() -> void:
 
 func _gui_input(event: InputEvent) -> void:
 	var button: InputEventMouseButton = event as InputEventMouseButton
-	if button != null and button.pressed and button.button_index == MOUSE_BUTTON_LEFT:
+	# A touch arrives here itself and again as an emulated mouse press: the
+	# emulated one is not a second tap.
+	if button != null and button.pressed and button.button_index == MOUSE_BUTTON_LEFT and button.device != InputEvent.DEVICE_ID_EMULATION:
 		tapped.emit()
 		return
 	var touch: InputEventScreenTouch = event as InputEventScreenTouch
@@ -242,9 +256,10 @@ static func advice_text(direction: int) -> String:
 	return I18n.t("In balance.")
 
 
-## True when a board `width` px wide has room for the three words.
-static func words_shown(width: float) -> bool:
-	return width >= WORDS_MIN_WIDTH
+## True when a board `width` px wide has room for the three words at
+## `font_scale` (the words grow with the text, so the width needed does too).
+static func words_shown(width: float, font_scale: float = 1.0) -> bool:
+	return width >= WORDS_MIN_WIDTH * maxf(font_scale, 1.0)
 
 
 ## The touch readout the HUD writes into the help sentence: "Chaos 45% ·
@@ -565,74 +580,143 @@ func _draw_advice_icon(left: float, mid_y: float, icon: float, direction: int, t
 	_marks[&"advice"] = direction
 
 
-## The thin form (THIN in the header): "45%", the bar, the advice pictogram.
+## Where the thin form (THIN in the header) puts its parts in a row `width`
+## x `height` px with text of `font_size` px. `balance_hints` reserves the
+## advice pictogram's slot; `band_min` / `band_max` are the Equilibrium zone
+## and `predicted` the diamond's chaos value (NAN: none). Keys:
+## &"number_x" / &"number_base" ("45%"), &"left" / &"bar_w" (the bar's
+## span), &"zone_top" (the bar zone's top), &"bar" / &"band" (Rect2, drawn
+## rects), &"band_ink" (the band with its outline), &"tick_top" /
+## &"tick_bottom" (the ticks and the now tick), &"diamond" (bool),
+## &"diamond_center", &"diamond_radius", &"diamond_ink" (Rect2 with the
+## outline), &"icon" / &"icon_x" (the advice pictogram), &"words" (bool),
+## &"word_texts" (Array of String), &"word_pos" (Array of Vector2, their
+## baselines' left ends) and &"word_rects" (Array of Rect2, their capitals).
+static func thin_layout(width: float, height: float, font_size: int, balance_hints: bool, band_min: float, band_max: float, predicted: float) -> Dictionary:
+	var face: Font = ThemePalette.font()
+	var scale: float = float(font_size) / 12.0
+	var number_w: float = face.get_string_size(I18n.t_noted("%d%% (a percentage)") % 100, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x
+	var icon: float = float(font_size)
+	var icon_w: float = icon * 1.6 if balance_hints else 0.0
+	var left: float = number_w + 8.0
+	var right: float = width - (icon_w + 8.0 if balance_hints else 4.0)
+	var bar_w: float = maxf(right - left, 10.0)
+	var band_left: float = left + bar_w * band_min / GameTypes.CHAOS_MAX
+	var band_right: float = left + bar_w * band_max / GameTypes.CHAOS_MAX
+	var out: Dictionary = {
+		&"number_x": 0.0,
+		&"number_base": height * 0.5 + (face.get_ascent(font_size) - face.get_descent(font_size)) * 0.5,
+		&"left": left, &"bar_w": bar_w, &"icon": icon, &"icon_x": width - icon_w,
+		&"words": false, &"word_texts": [], &"word_pos": [], &"word_rects": [],
+	}
+
+	# The words, measured: BASIS at the bar's left end, OVERLORD at its right
+	# end, EQUILIBRIUM centred over the band and kept clear of both.
+	var cap: float = float(font_size) * CAP_RATIO
+	var word_top: float = 0.5
+	var word_base: float = ceilf(word_top + cap)
+	var words: bool = words_shown(width, scale)
+	if words:
+		var gap: float = WORDS_GAP * scale
+		var texts: Array = [Names.BASIS.to_upper(), Names.EQUILIBRIUM.to_upper(), Names.OVERLORD.to_upper()]
+		var widths: Array[float] = []
+		for text: String in texts:
+			widths.append(face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x)
+		var basis_x: float = left
+		var overlord_x: float = left + bar_w - widths[2]
+		var zone_x: float = clampf((band_left + band_right - widths[1]) * 0.5, basis_x + widths[0] + gap, overlord_x - gap - widths[1])
+		if basis_x + widths[0] + gap <= zone_x and zone_x + widths[1] + gap <= overlord_x:
+			var xs: Array[float] = [basis_x, zone_x, overlord_x]
+			for i: int in 3:
+				out[&"word_pos"].append(Vector2(xs[i], word_base))
+				out[&"word_rects"].append(Rect2(xs[i], word_base - cap, widths[i], cap))
+			out[&"word_texts"] = texts
+		else:
+			words = false
+	out[&"words"] = words
+
+	# The top strip (the words, or the diamond) and the bar zone under it.
+	var radius: float = clampf(height * 0.17, 2.5, 4.5)
+	var ink: float = radius + DIAMOND_OUTLINE * 0.5
+	var zone_top: float = word_base + 1.0 if words else ceilf(ink * 2.0)
+	var zone_h: float = maxf(height - zone_top, 4.0)
+	if words:
+		radius = clampf(zone_h * 0.5 - DIAMOND_OUTLINE * 0.5, 2.0, 4.5)
+		ink = radius + DIAMOND_OUTLINE * 0.5
+	var bar_h: float = maxf(2.0, roundf(zone_h * 0.5))
+	var bar_top: float = zone_top + (zone_h - bar_h) * 0.5
+	out[&"zone_top"] = zone_top
+	out[&"bar"] = Rect2(left, bar_top, bar_w, bar_h)
+	# The band's 2 px outline is drawn inside the zone: its rect is inset by 1.
+	var band: Rect2 = Rect2(band_left, zone_top + 1.0, band_right - band_left, zone_h - 2.0)
+	out[&"band"] = band
+	out[&"band_ink"] = band.grow(1.0)
+	out[&"tick_top"] = zone_top + 1.0
+	out[&"tick_bottom"] = zone_top + zone_h - 1.0
+	var has_prediction: bool = balance_hints and not is_nan(predicted)
+	out[&"diamond"] = has_prediction
+	if has_prediction:
+		var center: Vector2 = Vector2(left + bar_w * predicted / GameTypes.CHAOS_MAX, zone_top + zone_h * 0.5 if words else zone_top * 0.5)
+		out[&"diamond_center"] = center
+		out[&"diamond_radius"] = radius
+		out[&"diamond_ink"] = Rect2(center - Vector2(ink, ink), Vector2(ink, ink) * 2.0)
+	return out
+
+
+## The thin form (THIN in the header), placed by thin_layout().
 func _draw_thin() -> void:
 	var width: float = size.x
 	var height: float = size.y
 	var face: Font = ThemePalette.font()
 	var small: int = ThemePalette.font_size(12)
-	var mid: float = height * 0.5
 	var chaos_color: Color = ThemePalette.chaos_color()
 	var order_color: Color = ThemePalette.order_color()
 	var text_color: Color = ThemePalette.text()
 	var good: Color = ThemePalette.good()
+	var plan: Dictionary = thin_layout(width, height, small, balance_hints, equilibrium_min, equilibrium_max, _predicted)
+	var left: float = plan[&"left"]
+	var bar_w: float = plan[&"bar_w"]
 
 	# The chaos number, in a slot as wide as "100%" so the bar never moves.
-	var number_w: float = face.get_string_size(I18n.t_noted("%d%% (a percentage)") % 100, HORIZONTAL_ALIGNMENT_LEFT, -1.0, small).x
-	var baseline: float = mid + (face.get_ascent(small) - face.get_descent(small)) * 0.5
-	draw_string(face, Vector2(0.0, baseline), I18n.t_noted("%d%% (a percentage)") % roundi(_shown), HORIZONTAL_ALIGNMENT_LEFT, -1.0, small, chaos_color.lightened(0.25))
-	var icon: float = float(small)
-	var icon_w: float = icon * 1.6 if balance_hints else 0.0
-	var left: float = number_w + 8.0
-	var right: float = width - (icon_w + 8.0 if balance_hints else 4.0)
-	var bar_w: float = maxf(right - left, 10.0)
+	draw_string(face, Vector2(plan[&"number_x"], plan[&"number_base"]), I18n.t_noted("%d%% (a percentage)") % roundi(_shown), HORIZONTAL_ALIGNMENT_LEFT, -1.0, small, chaos_color.lightened(0.25))
 
 	# One bar: order track, chaos fill from the left up to the value.
-	var words: bool = words_shown(width)
-	var bar_h: float = WORDS_BAR if words else THIN_BAR
-	var top: float = height - bar_h - 4.0 if words else mid - bar_h * 0.5 + 1.0
-	var bar: Rect2 = Rect2(left, top, bar_w, bar_h)
+	var bar: Rect2 = plan[&"bar"]
 	var meet: float = left + bar_w * _shown / GameTypes.CHAOS_MAX
 	draw_rect(bar, order_color.darkened(0.25), true)
 	if meet - left > 0.5:
-		draw_rect(Rect2(left, top, meet - left, bar_h), chaos_color, true)
+		draw_rect(Rect2(left, bar.position.y, meet - left, bar.size.y), chaos_color, true)
 	if ThemePalette.high_contrast():
 		draw_rect(bar, UiStyle.color(&"text.primary"), false, 2.0)
-	var band_left: float = left + bar_w * equilibrium_min / GameTypes.CHAOS_MAX
-	var band_right: float = left + bar_w * equilibrium_max / GameTypes.CHAOS_MAX
-	var band: Rect2 = Rect2(band_left, top - 2.0, band_right - band_left, bar_h + 4.0)
+	var band: Rect2 = plan[&"band"]
 	draw_rect(band, Color(good.r, good.g, good.b, 0.22), true)
 	draw_rect(band, good, false, 2.0)
-	var tick_top: float = top - 3.0
-	var tick_bottom: float = top + bar_h + 3.0
+	var tick_top: float = plan[&"tick_top"]
+	var tick_bottom: float = plan[&"tick_bottom"]
 	for end: Array in [[overload_threshold, ThemePalette.danger()], [stagnation_threshold, ThemePalette.muted().lightened(0.3)]]:
 		var x: float = left + bar_w * float(end[0]) / GameTypes.CHAOS_MAX
 		draw_line(Vector2(x, tick_top), Vector2(x, tick_bottom), end[1] as Color, 2.0)
 
-	# The three words over the bar, from Names, when the board is wide enough.
+	# The three words in the top strip (text tokens with a CONTRAST_PAIRS
+	# entry on board.bg: stage.muted, and status.good for the zone's name).
+	var words: bool = plan[&"words"]
 	if words:
-		var word_color: Color = ThemePalette.muted().lightened(0.2)
-		var word_base: float = face.get_ascent(small) - 1.0
-		var basis: String = Names.BASIS.to_upper()
-		var overlord: String = Names.OVERLORD.to_upper()
-		var zone: String = Names.EQUILIBRIUM.to_upper()
-		draw_string(face, Vector2(left, word_base), basis, HORIZONTAL_ALIGNMENT_LEFT, -1.0, small, word_color)
-		draw_string(face, Vector2(left, word_base), overlord, HORIZONTAL_ALIGNMENT_RIGHT, bar_w, small, word_color)
-		var zone_w: float = face.get_string_size(zone, HORIZONTAL_ALIGNMENT_LEFT, -1.0, small).x
-		draw_string(face, Vector2((band_left + band_right - zone_w) * 0.5, word_base), zone, HORIZONTAL_ALIGNMENT_LEFT, -1.0, small, good.lightened(0.2))
+		var texts: Array = plan[&"word_texts"]
+		var spots: Array = plan[&"word_pos"]
+		for i: int in texts.size():
+			var tint: Color = good if i == 1 else UiStyle.color(&"stage.muted")
+			draw_string(face, spots[i] as Vector2, texts[i] as String, HORIZONTAL_ALIGNMENT_LEFT, -1.0, small, tint)
 
-	# The prediction: a hollow diamond above the bar.
-	var has_prediction: bool = balance_hints and not is_nan(_predicted)
-	if has_prediction:
-		var px: float = left + bar_w * _predicted / GameTypes.CHAOS_MAX
-		var predicted_in: bool = _predicted >= equilibrium_min and _predicted <= equilibrium_max
-		var radius: float = clampf(tick_top * 0.5, 3.0, 4.5)
-		_draw_diamond(Vector2(px, tick_top - radius + 1.0), radius, good.lightened(0.2) if predicted_in else text_color)
-
-	# The current value: a line through the bar and an arrow head under it.
+	# The current value: the now tick, a line through the band.
 	var marker_color: Color = good if (_shown >= equilibrium_min and _shown <= equilibrium_max) else text_color
 	draw_line(Vector2(meet, tick_top), Vector2(meet, tick_bottom), marker_color, 2.0)
-	ThemePalette.draw_arrow_head(self, Vector2(meet, tick_bottom - 1.0), Vector2.UP, 6.0, minf(8.0, height - tick_bottom + 1.0), marker_color)
+
+	# The prediction: a hollow diamond (on the bar's line with the words,
+	# above the bar without them).
+	var has_prediction: bool = plan[&"diamond"]
+	if has_prediction:
+		var predicted_in: bool = _predicted >= equilibrium_min and _predicted <= equilibrium_max
+		_draw_diamond(plan[&"diamond_center"], plan[&"diamond_radius"], good.lightened(0.2) if predicted_in else text_color, DIAMOND_OUTLINE)
 	_marks = {&"bar": true, &"marker": true, &"diamond": has_prediction, &"advice": -99, &"words": words}
 
 	if balance_hints:
@@ -642,16 +726,16 @@ func _draw_thin() -> void:
 			tint = order_color.lightened(0.35)
 		elif direction == EntropyMood.PUSH_CHAOS:
 			tint = chaos_color.lightened(0.3)
-		_draw_advice_icon(width - icon_w, mid, icon, direction, tint)
+		_draw_advice_icon(plan[&"icon_x"], height * 0.5, plan[&"icon"], direction, tint)
 
 	if has_focus(true):
 		UiStyle.focus_box(UiStyle.CUT_S).draw(get_canvas_item(), Rect2(Vector2.ZERO, size))
 
 
-func _draw_diamond(center: Vector2, radius: float, tint: Color) -> void:
+func _draw_diamond(center: Vector2, radius: float, tint: Color, outline: float = 4.0) -> void:
 	var points: PackedVector2Array = PackedVector2Array([
 		center + Vector2(0.0, -radius), center + Vector2(radius, 0.0),
 		center + Vector2(0.0, radius), center + Vector2(-radius, 0.0), center + Vector2(0.0, -radius),
 	])
-	draw_polyline(points, Color(UiStyle.color(&"bg.base"), 0.6), 4.0)
+	draw_polyline(points, Color(UiStyle.color(&"bg.base"), 0.6), outline)
 	draw_polyline(points, tint, 2.0)

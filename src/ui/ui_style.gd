@@ -333,6 +333,9 @@ const CONTRAST_PAIRS: Array = [
 	# The creator splash, straight on the stage: its muted eyebrow line is
 	# text, so it is held to 4.5:1 there (the 3:1 entry above is for marks).
 	[&"stage.muted", &"board.bg", 4.5],
+	# The thin gauge's words over the board (spec 15.34 draft, B.3): BASIS
+	# and OVERLORD in stage.muted (above), EQUILIBRIUM in status.good.
+	[&"status.good", &"board.bg", 4.5],
 	# The board's glass cells (look port T4 review): the counts, tags and
 	# focus ring on a cell, the Observer's fill arc and the waiting marks'
 	# wedge. A translucent token is measured as drawn (over_board()).
