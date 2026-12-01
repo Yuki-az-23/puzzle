@@ -955,7 +955,6 @@
 	"%s: %s. (combo name, its operators)": "%s: %s.",
 	"%s: %s. (wave preview: its heading, the particles)": "%s: %s.",
 	"Combos this level needs to be won: operators acting on one particle in this order. %s": "קומבו שנדרשים כדי לנצח בשלב: אופרטורים שפועלים על חלקיק אחד בסדר הזה. %s",
-	"Needs": "צריך",
 	"More order needed.": "צריך יותר סדר.",
 	"More chaos needed.": "צריך יותר כאוס.",
 	"In balance.": "מאוזן.",
@@ -1335,7 +1334,6 @@
 	"entered an %s that does not accept that type": "נכנסו ל־%s שלא מקבל את הסוג הזה",
 	"Nothing reaches an %s.": "שום דבר לא מגיע ל־%s.",
 	"%s: %s. (HUD delivery list: its heading, each one's progress)": "%s: %s.",
-	"Density that each %s still needs to win the level.": "הצפיפות שכל %s עוד צריך כדי לנצח בשלב.",
 	"%s %d for %s, %d of %d delivered": "%s %d עבור %s, נמסרו %d מתוך %d",
 	"The %s are highlighted.": "ה־%s מודגשים.",
 	"Waves of this level: which one comes next and how many are left. The particles it brings are listed below, per %s.": "הגלים של השלב: איזה גל בא עכשיו וכמה נשארו. החלקיקים שהוא מביא מופיעים למטה, לפי %s.",
@@ -1523,5 +1521,8 @@
 	"Notes: shown": "הערות: מוצגות",
 	"Notes: hidden": "הערות: מוסתרות",
 	"Shows or hides the notes from your last try on the cells.": "מציג או מסתיר בתאים את ההערות מהניסיון האחרון שלך.",
-	"Notes": "הערות"
+	"Notes": "הערות",
+	"Needs: %s": "צריך: %s",
+	"%s waits": "%s מחכה",
+	"%s: %d of %d satisfied.": "%s: %d מתוך %d מרוצים."
 }

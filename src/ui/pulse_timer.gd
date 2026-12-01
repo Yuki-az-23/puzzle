@@ -308,11 +308,7 @@ func _lead_at(px: int) -> float:
 func _update_min_size() -> void:
 	var face: Font = ThemePalette.font()
 	if compact:
-		var small: int = _compact_px()
-		var tall: float = face.get_height(small) + 4.0
-		if is_auto():
-			tall = maxf(_compact_ring(), tall + (BAR_HEIGHT if uses_bar() else 0.0))
-		custom_minimum_size = Vector2(compact_width(), ceilf(tall))
+		custom_minimum_size = Vector2(compact_width(), _compact_height(face))
 		return
 	# One line in every state: the countdown costs the HUD no more height
 	# than the quiet stopwatch line (the HUD fits every level at 1280x720
@@ -326,10 +322,13 @@ func _update_min_size() -> void:
 ## (compact_samples() / cue_samples() and the line shown now), on an
 ## auto-pulse level in the full form also the timer setting beside it, at
 ## most `max_width` (the setting gives way first). The width stays the same all level long, so the line never
-## rewraps when the countdown starts.
+## rewraps when the countdown starts. In the compact form it is that form's
+## own size (compact_width(), the ring's height), the size it really takes.
 func strip_size(max_width: float) -> Vector2:
-	var px: int = _small_px()
 	var face: Font = ThemePalette.font()
+	if compact:
+		return Vector2(minf(ceilf(compact_width()), max_width), _compact_height(face))
+	var px: int = _small_px()
 	var samples: Array[String] = compact_samples() + cue_samples(true) + cue_samples(false)
 	samples.append(main_text())
 	var widest: float = 0.0
@@ -342,6 +341,15 @@ func strip_size(max_width: float) -> Vector2:
 		var small: int = maxi(UiStyle.MIN_TEXT_PX, px - 1)
 		width += 12.0 + face.get_string_size(_setting_label(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, small).x
 	return Vector2(minf(ceilf(width), max_width), ceilf(_line_height()))
+
+
+## Height of the compact form: its text line, on an auto-pulse level at
+## least the ring, or the line plus the reduced-motion bar.
+func _compact_height(face: Font) -> float:
+	var tall: float = face.get_height(_compact_px()) + 4.0
+	if is_auto():
+		tall = maxf(_compact_ring(), tall + (BAR_HEIGHT if uses_bar() else 0.0))
+	return ceilf(tall)
 
 
 ## Height of the full (non-compact) form, the same with and without auto-pulse:

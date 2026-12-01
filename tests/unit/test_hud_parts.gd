@@ -8,7 +8,8 @@ extends "res://tests/test_base.gd"
 ## its padding, flat in high contrast) and UiStyle.pill_box() (the glass
 ## pill, focus ring with a gap, no halo in high contrast or under reduced
 ## motion), the language button's glass width (the flag inside the pill's
-## round ends), and the waiting Observer's row. The layout itself (which
+## round ends), and the waiting Observer in the HUD's Observers readout
+## (its own rules: test_observers_readout). The layout itself (which
 ## part goes where, what gives way) is BoardLayout's: test_board_layout.
 
 const Hud := preload("res://src/ui/hud.gd")
@@ -185,41 +186,42 @@ func _built_hud() -> Hud:
 	return hud
 
 
-func test_waiting_row_never_widens() -> void:
+## The width the HUD's Observers readout asks for (its strip_size(); the
+## cached combined minimum size follows a frame later).
+func _readout_w(hud: Hud) -> float:
+	return hud.observers_readout.strip_size(1000.0).x
+
+
+func test_waiting_readout_never_widens() -> void:
 	var hud: Hud = _built_hud()
 	hud.set_level_title(16, "Test")
 	hud.set_zones([_zone(9, 0, true)] as Array[Dictionary])
-	var first: Vector2 = hud._zones_strip_size(1000.0)
+	var first: float = _readout_w(hud)
 	assert_eq(hud.zone_waiting_marks(0), 0)
 	for marks: int in [1, 2, 3, 2, 1, 0, 3]:
 		hud.set_zones([_zone(9, marks, true, marks)] as Array[Dictionary])
-		assert_eq(hud.zone_waiting_marks(0), marks, "the row keeps the marks it was given")
-		assert_eq(hud._zones_strip_size(1000.0), first, "need %d with %d marks keeps the first wave's size" % [9 + marks, marks])
-	# A waiting row reserves "12/12" and three marks from the start: wider
-	# than the same Observer when it does not wait.
+		assert_eq(hud.zone_waiting_marks(0), marks, "the readout keeps the marks it was given")
+		assert_eq(_readout_w(hud), first, "need %d with %d marks keeps the first wave's width" % [9 + marks, marks])
+	# A waiting level reserves the wait chip with three marks from the start:
+	# wider than the same Observer when it does not wait.
 	hud.set_level_title(17, "Plain")
 	hud.set_zones([_zone(9, 0, false)] as Array[Dictionary])
-	var plain: Vector2 = hud._zones_strip_size(1000.0)
-	assert_true(first.x > plain.x, "a waiting row is wider than a plain one (%s vs %s)" % [str(first), str(plain)])
-	# A new level starts its reserve again.
-	hud.set_level_title(18, "Small")
-	hud.set_zones([_zone(2, 0, true)] as Array[Dictionary])
-	assert_true(hud._zones_strip_size(1000.0).x < first.x, "a new level forgets the last one's reserve")
+	var plain: float = _readout_w(hud)
+	assert_true(first > plain, "a waiting readout is wider than a plain one (%.1f vs %.1f)" % [first, plain])
 	hud.free()
 
 
-func test_waiting_row_says_how_long_it_waited() -> void:
+func test_waiting_readout_says_how_long_it_waited() -> void:
 	var hud: Hud = _built_hud()
 	hud.set_level_title(16, "Test")
 	hud.set_zones([_zone(4, 0, true)] as Array[Dictionary])
-	var row: Control = hud.info_last_focus().get_child(0) as Control
-	assert_false(row.accessibility_description.contains("waited"), "no marks, no waiting sentence")
+	var readout: Control = hud.observers_readout
+	assert_false(readout.accessibility_description.contains("waited"), "no marks, no waiting sentence")
 	hud.set_zones([_zone(4, 2, true, 1)] as Array[Dictionary])
-	assert_eq(row.accessibility_description, "O1 has waited 2 waves; it now asks for 6.")
-	assert_true(row.accessibility_name.contains("1 of 6"), "the row counts against the need (%s)" % row.accessibility_name)
-	assert_true(hud.info_last_focus().accessibility_name.contains("has waited 2 waves"), "the list says it too")
+	assert_true(readout.accessibility_description.contains("O1 has waited 2 waves; it now asks for 6."), readout.accessibility_description)
+	assert_true(readout.accessibility_description.contains("1 of 6"), "it counts against the need (%s)" % readout.accessibility_description)
 	hud.set_zones([_zone(4, 1, true, 3)] as Array[Dictionary])
-	assert_eq(row.accessibility_description, "O1 has waited 1 wave; it now asks for 5.")
+	assert_true(readout.accessibility_description.contains("O1 has waited 1 wave; it now asks for 5."), readout.accessibility_description)
 	hud.free()
 
 

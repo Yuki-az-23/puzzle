@@ -1122,7 +1122,6 @@
 	", then ": ", потім ",
 	"%s: %s. (combo name, its operators)": "%s: %s.",
 	"Combos this level needs to be won: operators acting on one particle in this order. %s": "Комбо, без яких рівень не виграти: оператори діють на одну частинку в такому порядку. %s",
-	"Needs": "Потрібно",
 	"More order needed.": "Потрібно більше порядку.",
 	"More chaos needed.": "Потрібно більше хаосу.",
 	"In balance.": "У балансі.",
@@ -1158,7 +1157,6 @@
 	"%s. World: %s.": "%s. Світ: %s.",
 	"Lv %d: %s": "Рів. %d: %s",
 	"%s: %s. (HUD delivery list: its heading, each one's progress)": "%s: %s.",
-	"Density that each %s still needs to win the level.": "Скільки щільності ще потрібно кожному %s для перемоги.",
 	"Skip": "Пропустити",
 	"Skip the cascade animation": "Пропустити політ частинок",
 	"Finishes the replay of this turn at once.": "Одразу завершує політ цієї хвилі.",
@@ -1578,5 +1576,8 @@
 	"Notes: shown": "Нотатки: показано",
 	"Notes: hidden": "Нотатки: сховано",
 	"Shows or hides the notes from your last try on the cells.": "Показує або ховає в клітинках нотатки про останню спробу.",
-	"Notes": "Нотатки"
+	"Notes": "Нотатки",
+	"Needs: %s": "Потрібно: %s",
+	"%s waits": "%s чекає",
+	"%s: %d of %d satisfied.": "%s: задоволені %d з %d."
 }

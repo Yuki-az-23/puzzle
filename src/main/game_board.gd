@@ -1146,7 +1146,7 @@ func open_tutorial(step: int = 0) -> bool:
 	_dialog_mode = DIALOG_TUTORIAL
 	var targets: Dictionary[StringName, Control] = {
 		&"tray": _hud.operator_tray, &"wave": _hud.wave_preview, &"pulse": _hud.pulse_button,
-		&"gauge": _hud.entropy_gauge, &"score": _hud.score_display, &"collectors": _hud.info_last_focus(),
+		&"gauge": _hud.entropy_gauge, &"score": _hud.score_display, &"collectors": _hud.observers_readout,
 		&"hint": _hud.hint_button,
 	}
 	if not _tutorial.open(level, targets, step):
@@ -2388,8 +2388,10 @@ func _neighbor_path(cell: GridCell, target: Vector2i) -> NodePath:
 	return cell.get_path_to(other)
 
 
-## Tab order: grid -> tray -> buttons -> score / gauge / wave / collectors ->
-## grid. The grid end of the chain is the cursor cell.
+## Tab order: grid -> tray -> buttons -> score / gauge / wave readout ->
+## Observers readout / combos -> grid. The grid end of the chain is the
+## cursor cell, linked both ways: Hud.info_last_focus() may change with the
+## reveal and the level's combos after the grid was built (_build_grid()).
 func _link_tab_order() -> void:
 	var cell: GridCell = _cells.get(_cursor)
 	if cell == null or not cell.is_inside_tree():
@@ -2404,6 +2406,7 @@ func _link_tab_order() -> void:
 	last.focus_next = last.get_path_to(info_first)
 	info_first.focus_previous = info_first.get_path_to(last)
 	info_last.focus_next = info_last.get_path_to(cell)
+	cell.focus_previous = cell.get_path_to(info_last)
 
 
 func _default_cursor() -> Vector2i:
@@ -3374,11 +3377,6 @@ static func shown_gain(raw_after: int, score_gained: int, finished: bool) -> int
 	return maxi(0, raw_after) - (raw_after - score_gained)
 
 
-## A wave's points with their sign for the score display: "+120", "-50".
-static func signed_points(points: int) -> String:
-	return "-%d" % -points if points < 0 else "+%d" % points
-
-
 func _refresh_turn_info() -> void:
 	# The turn itself is the HUD's WaveIndicator, which the WavePacer drives.
 	if session.is_finished:
@@ -3411,7 +3409,7 @@ func _refresh_hud() -> void:
 	_hud.score_display.set_thresholds(level.star_2, level.star_3)
 	_hud.score_display.set_score(session.score, false)
 	_hud.score_display.set_multiplier(1)
-	_hud.score_display.set_gain_text("")
+	_hud.score_display.clear_gain()
 	_hud.score_display.set_won(session.outcome == GameTypes.OUTCOME_WIN)
 	_hud.set_entropy_visible(session.entropy_enabled)
 	if session.entropy_enabled:
@@ -4131,7 +4129,7 @@ func _show_load_error(n: int) -> void:
 		_hud.score_display.set_thresholds(0, 0)
 		_hud.score_display.set_score(0, false)
 		_hud.score_display.set_multiplier(1)
-		_hud.score_display.set_gain_text("")
+		_hud.score_display.clear_gain()
 		_hud.score_display.set_won(false)
 		_hud.wave_preview.set_wave([])
 		_hud.set_zones([])
@@ -4699,7 +4697,7 @@ func _begin_replay(result: TurnResult) -> void:
 	_refresh_selection()
 	_hud.set_mode(Hud.MODE_REPLAY)
 	_hud.score_display.set_multiplier(1)
-	_hud.score_display.set_gain_text("")
+	_hud.score_display.clear_gain()
 	_hud.wave_preview.set_wave(_spawned_wave(result), I18n.t("This wave"))
 	_banner_left = 0.0
 	_banner_holder.visible = false
@@ -4888,7 +4886,7 @@ func _show_collect(event: Dictionary, show: bool) -> void:
 	_float_text(at - Vector2(0.0, _cell_size * 0.2), "+%d" % points, ThemePalette.good())
 	_refresh_zones(_shown_delivered)
 	_update_cell_a11y(pos)
-	_hud.score_display.set_gain_text("+%d" % (_shown_points * _shown_multiplier))
+	_hud.score_display.set_gain(_shown_points * _shown_multiplier)
 
 
 func _show_lost(event: Dictionary, show: bool) -> void:
@@ -4967,7 +4965,7 @@ func _show_combo(event: Dictionary, show: bool) -> void:
 	if not show:
 		return
 	_hud.score_display.set_multiplier(_shown_multiplier)
-	_hud.score_display.set_gain_text("+%d" % (_shown_points * _shown_multiplier))
+	_hud.score_display.set_gain(_shown_points * _shown_multiplier)
 	var text: String = "%s x%d" % [combo_name, multiplier]
 	_float_text(
 		_cell_center(pos) - Vector2(0.0, _cell_size * 0.45), text, UiStyle.color(&"status.warn"), 1.3,
@@ -5099,7 +5097,7 @@ func _finish_replay() -> void:
 	_hud.score_display.set_multiplier(result.multiplier)
 	_hud.score_display.set_score(session.score, true)
 	var raw_score: int = session.scoring.score if session.scoring != null else session.score
-	_hud.score_display.set_gain_text(signed_points(shown_gain(raw_score, result.score_gained, session.is_finished)))
+	_hud.score_display.set_gain(shown_gain(raw_score, result.score_gained, session.is_finished))
 	if session.entropy_enabled:
 		_hud.entropy_gauge.set_chaos(session.chaos, not skipped)
 		_backdrop.set_chaos(session.chaos, not skipped)

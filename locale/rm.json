@@ -977,7 +977,6 @@
 	"%s: %s. (combo name, its operators)": "%s: %s.",
 	"%s: %s. (wave preview: its heading, the particles)": "%s: %s.",
 	"Combos this level needs to be won: operators acting on one particle in this order. %s": "Combos che quest nivel basegna per vegnir gudagnà: operaturs che ageschan sin ina particla en quest urden. %s",
-	"Needs": "Basegna",
 	"More order needed.": "Dapli urden necessari.",
 	"More chaos needed.": "Dapli caos necessari.",
 	"In balance.": "En equiliber.",
@@ -1357,7 +1356,6 @@
 	"entered an %s that does not accept that type": "en in %s che n'accepta betg quel tip",
 	"Nothing reaches an %s.": "Nagut na cuntanscha in %s.",
 	"%s: %s. (HUD delivery list: its heading, each one's progress)": "%s: %s.",
-	"Density that each %s still needs to win the level.": "Densitad che mintga %s basegna anc per gudagnar il nivel.",
 	"%s %d for %s, %d of %d delivered": "%s %d per %s, %d da %d furnì",
 	"The %s are highlighted.": "Ils %s èn marcads.",
 	"Waves of this level: which one comes next and how many are left. The particles it brings are listed below, per %s.": "Undas da quest nivel: tgenina che vegn sco proxima e quantas che restan. Las particlas ch'ella porta èn enumeradas sutvart, per %s.",
@@ -1545,5 +1543,8 @@
 	"Notes: shown": "Remartgas: mussadas",
 	"Notes: hidden": "Remartgas: zuppadas",
 	"Shows or hides the notes from your last try on the cells.": "Mussa u zuppa las remartgas da tes davos emprov sin las cellas.",
-	"Notes": "Remartgas"
+	"Notes": "Remartgas",
+	"Needs: %s": "Basegna: %s",
+	"%s waits": "%s spetga",
+	"%s: %d of %d satisfied.": "%s: %d da %d cuntents."
 }

@@ -79,7 +79,7 @@ const SCRATCH_SAVE: String = "user://test_touch_hints_save.cfg"
 const SCRATCH_SETTINGS: String = "user://test_touch_hints_settings.cfg"
 const WATCHDOG_SEC: float = 120.0
 const ESSENTIAL: Array[String] = [
-	"LevelLabel", "ScoreDisplay", "WaveIndicator", "WavePreview", "ZoneProgress", "Status",
+	"LevelLabel", "ScoreDisplay", "WaveIndicator", "WavePreview", "ObserversReadout", "Status",
 	"OperatorTray", "RotateButton", "HintButton", "TutorialButton", "PulseTimer", "PulseButton",
 	"RewindButton", "RewindFirstButton",
 ]

@@ -1,40 +1,50 @@
 extends HFlowContainer
-## Score, combo multiplier and star progress, in two blocks side by side:
-##   ScoreColumn   "Score 3,279" and under it, smaller, the ComboLine with the
-##                 combo multiplier ("x5 combo") and the last gain ("+4175")
+## Score, its last gain and star progress, in two blocks side by side (spec
+## 15.34 draft, the count line, design B.3):
+##   ScoreRow      "Score 3,279" and beside it, smaller, the last gain
+##                 ("+4,175", GainLabel) for GAIN_SECONDS after a change
 ##   Stars         the three stars with their score marks under them
-## The ComboLine keeps its height while it is empty, so the display has the
-## same height whether a combo is shown or not: the HUD below it never jumps
-## during a replay. The two blocks wrap onto two rows only when a large font
-## scale makes them wider than the HUD panel.
+## The gain's slot is reserved (as wide as the widest gain the level can
+## show), so nothing moves when it appears or leaves. It appears at once and
+## leaves after GAIN_SECONDS: with motion it fades out over GAIN_FADE (alpha
+## only, never its place), under reduced motion it just goes. There is no
+## combo line any more: the combo's name is in the spoken announcement and
+## the banner, and the multiplier only in the accessible name. The two blocks
+## wrap onto two rows only when a large font scale makes them wider than the
+## line.
 ##
 ##     const ScoreDisplay := preload("res://src/ui/score_display.gd")
 ##     score_display.set_thresholds(level.star_2, level.star_3)
 ##     score_display.set_score(session.score)
-##     score_display.set_multiplier(result.multiplier)
+##     score_display.set_multiplier(result.multiplier)   # spoken only
+##     score_display.set_gain(4175)                       # "+4,175" for 1.5 s
+##     score_display.clear_gain()
+##
+## TIME. _process(delta) calls step(delta), which drives the count-up and
+## the gain's clock; a test calls set_process(false) and step() itself.
 ##
 ## The three stars fill as the score passes the level's 2-star and 3-star
 ## thresholds (the first star is earned by completing the level, so it shows
 ## as an outline until then). Under each star its mark is written small:
-## "win" for the first, then the 2-star and 3-star scores ("1,900"), so the
-## player sees during play what each star needs (right to left, Hebrew, the
-## stars run from the right and sit at the left edge). A star that is earned
-## and its mark light in light.solus (Dark Stage Phase 2), the others are
-## stage.muted outlines; the filled star shape tells them apart without
-## colour. The score, the combo line and the marks are JetBrains Mono
-## readouts.
+## "win" for the first, then the 2-star and 3-star scores ("1,900",
+## I18n.group_digits()), so the player sees during play what each star
+## needs (right to left, Hebrew, the stars run from the right and sit at the
+## left edge). A star that is earned and its mark light in light.solus (Dark
+## Stage Phase 2), the others are stage.muted outlines; the filled star
+## shape tells them apart without colour. The score, the gain and the marks
+## are JetBrains Mono readouts.
 ## The labels use UiStyle type variations (LABEL_NUMERIC_LARGE for the
-## score, LABEL_READOUT_ACCENT / LABEL_READOUT_GOOD for the combo line), so
-## they need the UiStyle Theme above them (the HUD sets it).
+## score, LABEL_READOUT_GOOD for the gain), so they need the UiStyle Theme
+## above them (the HUD sets it).
 ## COMPACT (`compact`, set by the HUD's compact layout): the score is a
 ## LABEL_NUMERIC readout (16 px) instead of LABEL_NUMERIC_LARGE.
-## STRIP (the HUD's portrait info strip): strip_size(max_width) is the size
-## the display needs in a row at most `max_width` wide. Its width is that of
-## the widest score the level can show (stable_width()), so the strip does
-## not move while the score counts up.
-## Focusable; accessibility_name reads the score, the description the
-## three marks (star_marks_text()). Every text is in the active language
-## (I18n, spec 15.22).
+## STRIP (the HUD's header lines): strip_size(max_width) is the size the
+## display needs in a row at most `max_width` wide. Its width is that of the
+## widest score and gain the level can show (stable_width()), so the line
+## does not move while the score counts up.
+## Focusable; accessibility_name reads the score (and the multiplier while
+## it is above 1), the description the three marks (star_marks_text()).
+## Every text is in the active language (I18n, spec 15.22).
 
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
@@ -44,6 +54,12 @@ const I18n := preload("res://src/systems/i18n.gd")
 const COUNT_SECONDS: float = 0.6
 ## Base font size of the star marks under the stars.
 const MARK_FONT: int = 11
+## How long a gain stays beside the score.
+const GAIN_SECONDS: float = 1.5
+## With motion, the last part of GAIN_SECONDS in which the gain fades out.
+const GAIN_FADE: float = 0.3
+## Gap between the score and its gain.
+const GAIN_GAP: int = 8
 
 var _score: int = 0
 var _shown: float = 0.0
@@ -54,10 +70,10 @@ var _star_2: int = 0
 var _star_3: int = 0
 var _won: bool = false
 var _gain_text: String = ""
+## Seconds the gain still shows (0: none).
+var _gain_left: float = 0.0
 
 var _score_label: Label = null
-var _combo_line: HBoxContainer = null
-var _multiplier_label: Label = null
 var _gain_label: Label = null
 var _stars: Control = null
 ## The compact form (see the header).
@@ -77,30 +93,22 @@ func _init() -> void:
 
 
 func _ready() -> void:
-	var column: VBoxContainer = VBoxContainer.new()
-	column.name = "ScoreColumn"
-	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	column.add_theme_constant_override(&"separation", 0)
-	add_child(column)
+	var row: HBoxContainer = HBoxContainer.new()
+	row.name = "ScoreRow"
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_theme_constant_override(&"separation", GAIN_GAP)
+	add_child(row)
 	_score_label = Label.new()
 	_score_label.text = I18n.t("Score %s") % "0"
 	_score_label.name = "ScoreLabel"
 	_score_label.theme_type_variation = UiStyle.LABEL_NUMERIC if compact else UiStyle.LABEL_NUMERIC_LARGE
-	column.add_child(_score_label)
-	_combo_line = HBoxContainer.new()
-	_combo_line.name = "ComboLine"
-	_combo_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_combo_line.add_theme_constant_override(&"separation", 8)
-	column.add_child(_combo_line)
-	_multiplier_label = Label.new()
-	_multiplier_label.name = "MultiplierLabel"
-	_multiplier_label.theme_type_variation = UiStyle.LABEL_READOUT_ACCENT
-	_combo_line.add_child(_multiplier_label)
+	row.add_child(_score_label)
 	_gain_label = Label.new()
 	_gain_label.name = "GainLabel"
 	_gain_label.theme_type_variation = UiStyle.LABEL_READOUT_GOOD
-	_combo_line.add_child(_gain_label)
+	_gain_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(_gain_label)
 	_stars = Control.new()
 	_stars.name = "Stars"
 	_stars.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -118,24 +126,77 @@ func set_score(value: int, animate: bool = false) -> void:
 	if animate and not ThemePalette.reduced_motion() and is_inside_tree() and not is_equal_approx(_shown, float(value)):
 		_count_from = _shown
 		_count_left = COUNT_SECONDS
-		set_process(true)
 	else:
 		_shown = float(value)
 		_count_left = 0.0
-		set_process(false)
+	_update_process()
 	_refresh()
 
 
-## Shows the combo multiplier of the current turn ("x3 combo"); 1 hides it.
+## The combo multiplier of the current turn: spoken in the accessible name
+## while above 1 ("Score 120. Combo multiplier 3."), never drawn.
 func set_multiplier(value: int) -> void:
 	_multiplier = maxi(1, value)
 	_refresh()
 
 
-## Short text next to the score, e.g. "+130" after a turn ("" hides it).
-func set_gain_text(text: String) -> void:
-	_gain_text = text
+## Shows `points` beside the score ("+4,175", "-50") for GAIN_SECONDS; a
+## new gain starts the time again. 0 shows nothing.
+func set_gain(points: int) -> void:
+	if points == 0:
+		clear_gain()
+		return
+	_gain_text = gain_text_for(points)
+	_gain_left = GAIN_SECONDS
+	_update_process()
 	_refresh()
+
+
+## Takes the gain away at once.
+func clear_gain() -> void:
+	_gain_text = ""
+	_gain_left = 0.0
+	_update_process()
+	_refresh()
+
+
+## "+4,175" / "-50": a signed gain with grouped digits.
+static func gain_text_for(points: int) -> String:
+	return ("+%s" if points >= 0 else "-%s") % I18n.group_digits(absi(points))
+
+
+## The gain shown now ("" when none).
+func gain_text() -> String:
+	return _gain_text
+
+
+## The gain's opacity now (1 while it shows, fading with motion at the end).
+func gain_alpha() -> float:
+	if _gain_text.is_empty():
+		return 0.0
+	if ThemePalette.reduced_motion() or _gain_left >= GAIN_FADE:
+		return 1.0
+	return clampf(_gain_left / GAIN_FADE, 0.0, 1.0)
+
+
+## TIME: advances the count-up and the gain's clock by `delta` seconds.
+func step(delta: float) -> void:
+	if _count_left > 0.0:
+		_count_left = maxf(0.0, _count_left - delta)
+		var t: float = 1.0 - _count_left / COUNT_SECONDS
+		_shown = lerpf(_count_from, float(_score), t)
+		if _count_left <= 0.0:
+			_shown = float(_score)
+	if _gain_left > 0.0:
+		_gain_left = maxf(0.0, _gain_left - delta)
+		if _gain_left <= 0.0:
+			_gain_text = ""
+	_update_process()
+	_refresh()
+
+
+func _update_process() -> void:
+	set_process(_count_left > 0.0 or _gain_left > 0.0)
 
 
 ## Score needed for 2 and 3 stars.
@@ -173,27 +234,34 @@ func apply_theme() -> void:
 	if _stars == null:
 		return
 	_stars.custom_minimum_size = _stars_size()
-	# The combo line is one line tall even while it is empty.
-	_combo_line.custom_minimum_size = Vector2(0.0, UiStyle.font_for(&"numeric.small").get_height(UiStyle.type_px(&"numeric.small")))
+	_gain_label.custom_minimum_size = Vector2(_gain_width(), 0.0)
 	_stars.queue_redraw()
 
 
-## Width of the score column for the widest score this level shows: digits
-## for at least 9,999 (or twice the 3-star score), the longest combo line.
-## Stable while the score counts.
+## The widest score this level shows: at least 9,999, or twice the 3-star
+## score.
+func _widest_score() -> int:
+	return maxi(9999, _star_3 * 2)
+
+
+## Width of the score row for the widest score and gain this level shows.
+## Stable while the score counts and a gain comes and goes.
 func stable_width() -> float:
 	if _score_label == null:
 		return 0.0
-	var widest: int = maxi(9999, _star_3 * 2)
 	var face: Font = _score_label.get_theme_font(&"font")
 	var px: int = _score_label.get_theme_font_size(&"font_size")
-	var score_w: float = face.get_string_size(I18n.t("Score %s") % I18n.group_digits(widest), HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x
-	var line_face: Font = _multiplier_label.get_theme_font(&"font")
-	var line_px: int = _multiplier_label.get_theme_font_size(&"font_size")
-	var combo_w: float = line_face.get_string_size(I18n.t("x%d combo") % 99, HORIZONTAL_ALIGNMENT_LEFT, -1.0, line_px).x \
-		+ float(_combo_line.get_theme_constant(&"separation")) \
-		+ line_face.get_string_size("+%s" % I18n.group_digits(widest), HORIZONTAL_ALIGNMENT_LEFT, -1.0, line_px).x
-	return ceilf(maxf(score_w, combo_w))
+	var score_w: float = face.get_string_size(I18n.t("Score %s") % I18n.group_digits(_widest_score()), HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x
+	return ceilf(score_w + float(GAIN_GAP) + _gain_width())
+
+
+## The gain's reserved slot: its widest text this level ("+19,998").
+func _gain_width() -> float:
+	if _gain_label == null:
+		return 0.0
+	var face: Font = _gain_label.get_theme_font(&"font")
+	var px: int = _gain_label.get_theme_font_size(&"font_size")
+	return ceilf(face.get_string_size(gain_text_for(_widest_score()), HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x + 2.0)
 
 
 ## Size the display needs in a row at most `max_width` wide (STRIP in the
@@ -202,7 +270,7 @@ func strip_size(max_width: float) -> Vector2:
 	if _stars == null:
 		return Vector2.ZERO
 	var column: Control = _score_label.get_parent() as Control
-	var column_h: float = column.get_combined_minimum_size().y
+	var column_h: float = maxf(column.get_combined_minimum_size().y, _score_label.get_combined_minimum_size().y)
 	var stars: Vector2 = _stars_size()
 	var gap: float = float(get_theme_constant(&"h_separation"))
 	var one_line: float = stable_width() + gap + stars.x
@@ -234,23 +302,20 @@ func _slot_widths() -> Array[float]:
 
 
 func _process(delta: float) -> void:
-	_count_left = maxf(0.0, _count_left - delta)
-	var t: float = 1.0 - _count_left / COUNT_SECONDS
-	_shown = lerpf(_count_from, float(_score), t)
-	if _count_left <= 0.0:
-		_shown = float(_score)
-		set_process(false)
-	_refresh()
+	step(delta)
 
 
 func _refresh() -> void:
 	if _score_label == null:
 		return
 	_score_label.text = I18n.t("Score %s") % I18n.group_digits(roundi(_shown))
-	_multiplier_label.text = I18n.t("x%d combo") % _multiplier if _multiplier > 1 else ""
-	_multiplier_label.visible = _multiplier > 1
+	# The gain's slot stays (its reserved width); only its text and alpha
+	# change, so nothing moves.
 	_gain_label.text = _gain_text
-	_gain_label.visible = not _gain_text.is_empty()
+	_gain_label.modulate.a = gain_alpha()
+	var gain_w: float = _gain_width()
+	if not is_equal_approx(_gain_label.custom_minimum_size.x, gain_w):
+		_gain_label.custom_minimum_size = Vector2(gain_w, 0.0)
 	_stars.queue_redraw()
 	var text: String = I18n.t("Score %d.") % _score
 	if _multiplier > 1:

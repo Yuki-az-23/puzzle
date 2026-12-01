@@ -479,7 +479,7 @@ func _state(board: Control) -> Dictionary:
 		"hud wave title": indicator.title_text(),
 		"hud score": (hud.get("score_display") as Node).call("get_score"),
 		"hud wave list": (hud.get("wave_preview") as Control).accessibility_name,
-		"hud collectors": (hud.find_child("ZoneProgress", true, false) as Control).accessibility_name,
+		"hud collectors": (hud.find_child("ObserversReadout", true, false) as Control).accessibility_name,
 		"hud gauge shown": (hud.get("entropy_gauge") as Control).visible,
 		"hud gauge chaos": (hud.get("entropy_gauge") as Node).call("get_chaos") if session.entropy_enabled else 0.0,
 		"hud combos": (hud.get("combo_goals") as Control).accessibility_name,
@@ -634,18 +634,20 @@ func _test_exact_state(n: int) -> void:
 
 
 ## The marks, the need and the waiting sentence of the waiting Observer as
-## the session, the HUD row and the board cell show them.
+## the session, the HUD's Observers readout and the board cell show them.
 func _waiting_shown(board: Control) -> Dictionary:
 	var session: GameSession = _session_of(board)
 	var hud: Control = _hud_of(board)
 	var cells: Dictionary = board.get("_cells")
 	var cell: Control = cells.get(session.level.collectors[WAITING_ZONE].pos) as Control
-	var row: Control = hud.call("zone_row", WAITING_ZONE) as Control
+	var readout: Control = hud.get("observers_readout") as Control
 	return {
 		"session marks": session.zone_waiting(WAITING_ZONE),
 		"session need": session.zone_need(WAITING_ZONE),
 		"hud marks": int(hud.call("zone_waiting_marks", WAITING_ZONE)),
-		"hud sentence": row.accessibility_description if row != null else "?",
+		# The readout speaks every Observer; its waiting sentence is there
+		# only while an Observer waits.
+		"hud sentence": (readout.accessibility_description if readout.accessibility_description.contains("has waited") else "") if readout != null else "?",
 		"cell marks": int(cell.call("waiting_marks")) if cell != null else -1,
 		"cell need": int(cell.get("need")) if cell != null else -1,
 	}

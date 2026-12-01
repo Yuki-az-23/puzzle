@@ -984,7 +984,6 @@
 	"%s: %s. (combo name, its operators)": "%s: %s.",
 	"%s: %s. (wave preview: its heading, the particles)": "%s: %s.",
 	"Combos this level needs to be won: operators acting on one particle in this order. %s": "Kombo potrzebne do wygrania tego poziomu: operatory działające na jedną cząstkę w tej kolejności. %s",
-	"Needs": "Wymagane",
 	"More order needed.": "Potrzeba więcej porządku.",
 	"More chaos needed.": "Potrzeba więcej chaosu.",
 	"In balance.": "W równowadze.",
@@ -1370,7 +1369,6 @@
 	"entered an %s that does not accept that type": "wejście do: %s, który nie przyjmuje tego typu",
 	"Nothing reaches an %s.": "Nic nie dociera do: %s.",
 	"%s: %s. (HUD delivery list: its heading, each one's progress)": "%s: %s.",
-	"Density that each %s still needs to win the level.": "Gęstość, której każdy %s jeszcze potrzebuje do wygrania poziomu.",
 	"%s %d for %s, %d of %d delivered": "%s %d dla: %s, dostarczono %d z %d",
 	"The %s are highlighted.": "Podświetlone: %s.",
 	"Waves of this level: which one comes next and how many are left. The particles it brings are listed below, per %s.": "Fale tego poziomu: która jest następna i ile zostało. Cząstki, które przyniesie, są wypisane niżej, według elementów %s.",
@@ -1562,5 +1560,8 @@
 	"Notes: shown": "Notatki: widoczne",
 	"Notes: hidden": "Notatki: ukryte",
 	"Shows or hides the notes from your last try on the cells.": "Pokazuje lub ukrywa na polach notatki z ostatniej próby.",
-	"Notes": "Notatki"
+	"Notes": "Notatki",
+	"Needs: %s": "Wymagane: %s",
+	"%s waits": "%s czeka",
+	"%s: %d of %d satisfied.": "%s: zadowolone %d z %d."
 }

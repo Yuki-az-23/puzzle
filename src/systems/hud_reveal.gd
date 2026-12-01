@@ -32,8 +32,8 @@ extends RefCounted
 ## type the level does not offer as before); hiding changes the screen only.
 ##
 ## POINT_TARGET_IDS maps each TutorialData.POINT_TARGETS id to the HUD node
-## a tutorial step highlights. "tray" and "collectors" point at containers
-## (OperatorTray, ZoneProgress) that are always shown and are not ids of
+## a tutorial step highlights. "tray" and "collectors" point at parts
+## (OperatorTray, ObserversReadout) that are always shown and are not ids of
 ## the reveal: shown() is true for them (FIXED_IDS).
 
 const LevelData := preload("res://src/levels/level_data.gd")
@@ -73,7 +73,7 @@ const CONTROL_IDS: Array[StringName] = [
 ]
 
 ## Containers that are always shown and that the reveal never hides.
-const FIXED_IDS: Array[StringName] = [&"OperatorTray", &"ZoneProgress"]
+const FIXED_IDS: Array[StringName] = [&"OperatorTray", &"ObserversReadout"]
 
 ## TutorialData.POINT_TARGETS id -> the HUD node name it highlights (as the
 ## board's GameBoard.open_tutorial() maps them).
@@ -83,7 +83,7 @@ const POINT_TARGET_IDS: Dictionary = {
 	&"pulse": &"PulseButton",
 	&"gauge": &"EntropyGauge",
 	&"score": &"ScoreDisplay",
-	&"collectors": &"ZoneProgress",
+	&"collectors": &"ObserversReadout",
 	&"hint": &"HintButton",
 }
 

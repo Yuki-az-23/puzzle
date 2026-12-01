@@ -962,7 +962,6 @@
 	"%s: %s. (combo name, its operators)": "%s: %s.",
 	"%s: %s. (wave preview: its heading, the particles)": "%s: %s.",
 	"Combos this level needs to be won: operators acting on one particle in this order. %s": "Combo's die dit level nodig heeft om te winnen: operators die in deze volgorde op één deeltje werken. %s",
-	"Needs": "Nodig",
 	"More order needed.": "Meer orde nodig.",
 	"More chaos needed.": "Meer chaos nodig.",
 	"In balance.": "In balans.",
@@ -1342,7 +1341,6 @@
 	"entered an %s that does not accept that type": "in een %s beland die dat type niet aanneemt",
 	"Nothing reaches an %s.": "Niets bereikt een %s.",
 	"%s: %s. (HUD delivery list: its heading, each one's progress)": "%s: %s.",
-	"Density that each %s still needs to win the level.": "Dichtheid die elke %s nog nodig heeft om het level te winnen.",
 	"%s %d for %s, %d of %d delivered": "%s %d voor %s, %d van %d geleverd",
 	"The %s are highlighted.": "De %s zijn gemarkeerd.",
 	"Waves of this level: which one comes next and how many are left. The particles it brings are listed below, per %s.": "Golven van dit level: welke de volgende is en hoeveel er nog over zijn. De deeltjes die hij brengt staan hieronder, per %s.",
@@ -1530,5 +1528,8 @@
 	"Notes: shown": "Aantekeningen: getoond",
 	"Notes: hidden": "Aantekeningen: verborgen",
 	"Shows or hides the notes from your last try on the cells.": "Toont of verbergt de aantekeningen van je laatste poging op de vakken.",
-	"Notes": "Aantekeningen"
+	"Notes": "Aantekeningen",
+	"Needs: %s": "Nodig: %s",
+	"%s waits": "%s wacht",
+	"%s: %d of %d satisfied.": "%s: %d van %d tevreden."
 }

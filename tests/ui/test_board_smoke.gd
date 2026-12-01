@@ -1281,7 +1281,7 @@ func _test_keyboard_input() -> void:
 		_check(focus == _grid_cell(board, cell), "Shift+Tab returns to the grid cursor")
 		_key(KEY_TAB, true)
 		focus = root.gui_get_focus_owner()
-		_check(focus != null and focus.name == "ZoneProgress" and focus.accessibility_name.begins_with("Observers:"), "Shift+Tab from the grid reaches the collector progress ('%s')" % (focus.accessibility_name if focus != null else ""))
+		_check(focus != null and focus == hud.call("info_last_focus") and focus.accessibility_name.begins_with("Observers:"), "Shift+Tab from the grid reaches the Observers readout ('%s')" % (focus.accessibility_name if focus != null else ""))
 		_grid_cell(board, cell).grab_focus()
 	else:
 		print("  skip  level %d has no operator stock or no free cell" % _detail)
@@ -2034,8 +2034,8 @@ func _test_waiting_marks() -> void:
 		_check(int(cell.call("waiting_marks")) == 1, "the cell shows one mark")
 		_check(int(cell.get("need")) == collector.required + 1, "the cell counts against the need (%d)" % int(cell.get("need")))
 		_check(hud.zone_waiting_marks(index) == 1, "the HUD row shows one mark")
-		var row: Control = hud.info_last_focus().get_child(index) as Control
-		_check(row.accessibility_description.contains("has waited"), "the row says how long it waited (%s)" % row.accessibility_description)
+		var readout: Control = hud.get("observers_readout") as Control
+		_check(readout.accessibility_description.contains("has waited"), "the Observers readout says how long it waited (%s)" % readout.accessibility_description)
 		var wave_lines: String = " | ".join(_announced.slice(said))
 		_check(wave_lines.contains("%s waits for you" % Names.observer_tag(index)), "the wave's announcement has the wave-end line (%s)" % wave_lines)
 		_check(wave_lines.contains("Waiting cost %d points." % GameTypes.CARE_POINTS), "and the care line, spoken as a sentence (%s)" % wave_lines)

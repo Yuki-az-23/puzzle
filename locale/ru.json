@@ -998,7 +998,6 @@
 	"%s: %s. (combo name, its operators)": "%s: %s.",
 	"%s: %s. (wave preview: its heading, the particles)": "%s: %s.",
 	"Combos this level needs to be won: operators acting on one particle in this order. %s": "Комбо, без которых уровень не выиграть: операторы действуют на одну частицу в таком порядке. %s",
-	"Needs": "Нужно",
 	"More order needed.": "Нужно больше порядка.",
 	"More chaos needed.": "Нужно больше хаоса.",
 	"In balance.": "В балансе.",
@@ -1384,7 +1383,6 @@
 	"entered an %s that does not accept that type": "вход в %s, который не принимает этот тип",
 	"Nothing reaches an %s.": "До %s ничего не доходит.",
 	"%s: %s. (HUD delivery list: its heading, each one's progress)": "%s: %s.",
-	"Density that each %s still needs to win the level.": "Сколько плотности ещё нужно каждому %s для победы.",
 	"%s %d for %s, %d of %d delivered": "%s %d (%s), доставлено %d из %d",
 	"The %s are highlighted.": "Подсвечены %s.",
 	"Waves of this level: which one comes next and how many are left. The particles it brings are listed below, per %s.": "Волны этого уровня: какая идёт следующей и сколько осталось. Частицы, которые она приносит, перечислены ниже по каждому %s.",
@@ -1576,5 +1574,8 @@
 	"Notes: shown": "Заметки: показаны",
 	"Notes: hidden": "Заметки: скрыты",
 	"Shows or hides the notes from your last try on the cells.": "Показывает или скрывает в клетках заметки о прошлой попытке.",
-	"Notes": "Заметки"
+	"Notes": "Заметки",
+	"Needs: %s": "Нужно: %s",
+	"%s waits": "%s ждёт",
+	"%s: %d of %d satisfied.": "%s: довольны %d из %d."
 }

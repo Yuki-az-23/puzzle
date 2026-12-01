@@ -1,8 +1,11 @@
 extends Control
 ## Required combos of the level (spec 15.4, level key "required_combos"),
-## shown in the HUD under the score while the level is played. One line:
-## a "NEEDS" heading, then one entry per required combo, each a status mark
-## and the combo's name. The entries wrap onto more rows when the panel is
+## shown in the HUD's header (its own row under the count line, spec 15.34
+## draft, design B.3) while the level is played. One line, the sentence
+## "Needs: %s" with one entry per required combo in its slot, each the
+## combo's name and then its status mark ("Needs: Full Spectrum ○"). The
+## words before and after the slot are the template's own (SENTENCE). The
+## entries wrap onto more rows, under the first entry, when the line is
 ## narrow. Hidden on levels that require no combo.
 ##
 ##     const ComboGoals := preload("res://src/ui/combo_goals.gd")
@@ -24,10 +27,13 @@ extends Control
 ## COMPACT (`compact`, set by the HUD's compact layout): the names at 12 px
 ## (UiStyle.MIN_TEXT_PX) and a COMPACT_GAP between entries, so the rows are
 ## shorter.
+## SENTENCE. The template is one catalog key, I18n.t("Needs: %s"); the text
+## before its "%s" is drawn before the first entry, the text after it after
+## the last (sentence_parts()), in the dim text colour.
 ## Every text is in the active language (I18n, spec 15.22); the combo and
 ## operator names come from GameTypes.combo_name() and Names. Right to left
-## (is_layout_rtl(), Hebrew) the line is mirrored: heading at the right, each
-## mark right of its name.
+## (is_layout_rtl(), Hebrew) the line is mirrored: the sentence starts at the
+## right, each mark left of its name.
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const Names := preload("res://src/systems/names.gd")
@@ -36,7 +42,6 @@ const I18n := preload("res://src/systems/i18n.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 
 const BASE_FONT: int = 14
-const HEADING_FONT: int = 12
 const GAP: float = 12.0
 const COMPACT_FONT: int = 12
 const COMPACT_GAP: float = 8.0
@@ -153,22 +158,35 @@ func _font_px() -> int:
 	return ThemePalette.font_size(COMPACT_FONT if compact else BASE_FONT)
 
 
-func _heading() -> String:
-	return I18n.t("Needs").to_upper()
+## SENTENCE: the template's text before and after its "%s" (["Needs: ",
+## ""] in English).
+static func sentence_parts() -> PackedStringArray:
+	var template: String = I18n.t("Needs: %s")
+	var at: int = template.find("%s")
+	if at < 0:
+		return PackedStringArray([template + " ", ""])
+	return PackedStringArray([template.substr(0, at), template.substr(at + 2)])
 
 
-## {line_h, heading_w, entries: [Rect2], height} for width `width`.
+## {line_h, heading_w (the text before the slot), tail_w (after it),
+## entries: [Rect2], height} for width `width`. The last entry's rect
+## carries the tail.
 func _layout(width: float) -> Dictionary:
 	var face: Font = ThemePalette.font()
 	var font_px: int = _font_px()
 	var line_h: float = face.get_height(font_px) + 2.0
 	var mark: float = _mark_size()
-	var heading_w: float = face.get_string_size(_heading(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, ThemePalette.font_size(HEADING_FONT)).x + 8.0
+	var parts: PackedStringArray = sentence_parts()
+	var heading_w: float = face.get_string_size(parts[0], HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_px).x
+	var tail_w: float = face.get_string_size(parts[1], HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_px).x if not parts[1].is_empty() else 0.0
 	var x: float = heading_w
 	var y: float = 0.0
 	var entries: Array[Rect2] = []
-	for combo_id: StringName in goals:
-		var w: float = mark + 6.0 + face.get_string_size(GameTypes.combo_name(combo_id), HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_px).x
+	for index: int in goals.size():
+		var combo_id: StringName = goals[index]
+		var w: float = face.get_string_size(GameTypes.combo_name(combo_id), HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_px).x + 6.0 + mark
+		if index == goals.size() - 1:
+			w += tail_w
 		if x > heading_w and x + w > width:
 			x = heading_w
 			y += line_h
@@ -180,11 +198,11 @@ func _layout(width: float) -> Dictionary:
 			var rect: Rect2 = entries[index]
 			rect.position.x = width - rect.end.x
 			entries[index] = rect
-	return {"line_h": line_h, "heading_w": heading_w, "entries": entries, "height": y + line_h}
+	return {"line_h": line_h, "heading_w": heading_w, "tail_w": tail_w, "entries": entries, "height": y + line_h}
 
 
 ## Size the goals need in a row at most `max_width` wide (the HUD's portrait
-## info strip): the heading and every goal on one line when they fit, else
+## header): the sentence and every goal on one line when they fit, else
 ## `max_width` with the goals wrapped. Zero while hidden (no goals).
 func strip_size(max_width: float) -> Vector2:
 	if goals.is_empty():
@@ -221,13 +239,14 @@ func _draw() -> void:
 	var font_px: int = _font_px()
 	var layout: Dictionary = _layout(size.x)
 	var line_h: float = float(layout["line_h"])
-	var heading_px: int = ThemePalette.font_size(HEADING_FONT)
 	var baseline: float = line_h * 0.5 + (face.get_ascent(font_px) - face.get_descent(font_px)) * 0.5
 	var rtl: bool = is_layout_rtl()
-	var heading_x: float = 0.0
-	if rtl:
-		heading_x = size.x - face.get_string_size(_heading(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, heading_px).x
-	draw_string(face, Vector2(heading_x, baseline), _heading(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, heading_px, ThemePalette.text_dim())
+	var parts: PackedStringArray = sentence_parts()
+	var heading_w: float = float(layout["heading_w"])
+	var tail_w: float = float(layout["tail_w"])
+	var heading_x: float = size.x - heading_w if rtl else 0.0
+	if not parts[0].is_empty():
+		draw_string(face, Vector2(heading_x, baseline), parts[0], HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_px, ThemePalette.text_dim())
 	var entries: Array[Rect2] = []
 	entries.assign(layout["entries"])
 	var mark: float = _mark_size()
@@ -235,13 +254,18 @@ func _draw() -> void:
 		var rect: Rect2 = entries[index]
 		var combo_id: StringName = goals[index]
 		var finished: bool = is_done(combo_id)
-		# The mark leads: left of the name, or right of it right to left.
-		var mark_x: float = rect.end.x - mark * 0.5 if rtl else rect.position.x + mark * 0.5
-		var text_x: float = rect.position.x if rtl else rect.position.x + mark + 6.0
-		var center: Vector2 = Vector2(mark_x, rect.position.y + line_h * 0.5)
-		_draw_mark(center, mark * 0.5, finished)
-		draw_string(face, Vector2(text_x, rect.position.y + baseline), GameTypes.combo_name(combo_id),
+		var name_text: String = GameTypes.combo_name(combo_id)
+		var name_w: float = face.get_string_size(name_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_px).x
+		var last: bool = index == goals.size() - 1
+		# The name leads, its mark after it (left of it right to left).
+		var text_x: float = rect.end.x - name_w if rtl else rect.position.x
+		var mark_x: float = text_x - 6.0 - mark * 0.5 if rtl else text_x + name_w + 6.0 + mark * 0.5
+		draw_string(face, Vector2(text_x, rect.position.y + baseline), name_text,
 			HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_px, ThemePalette.good() if finished else ThemePalette.text())
+		_draw_mark(Vector2(mark_x, rect.position.y + line_h * 0.5), mark * 0.5, finished)
+		if last and tail_w > 0.0:
+			var tail_x: float = rect.position.x if rtl else rect.end.x - tail_w
+			draw_string(face, Vector2(tail_x, rect.position.y + baseline), parts[1], HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_px, ThemePalette.text_dim())
 	if has_focus(true):
 		UiStyle.focus_box(UiStyle.CUT_S).draw(get_canvas_item(), Rect2(Vector2.ZERO, size))
 

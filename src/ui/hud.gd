@@ -12,16 +12,16 @@ extends Control
 ##                  "..." (short_level_title()). The accessible name is
 ##                  always the full title and the world; the tooltip the
 ##                  line's whole text and the world
-##   CountLine      (an HFlowContainer) the wave readout (WaveIndicator,
-##                  "NEXT WAVE 4 of 5" and one pip per wave, spec 15.14),
-##                  the score with its stars and their marks (ScoreDisplay)
-##                  and the wave timer (PulseTimer)
-##   ComboLine      (an HFlowContainer) the required combos (ComboGoals),
-##                  the wave per source (WavePreview, until Task 16 of the
-##                  plan drops it) and ZoneProgress: one row per Observer
-##                  (tag, accepted types, LED meter, "delivered/need"; a
-##                  waiting Observer, spec 15.29, also up to three waiting
-##                  marks, see ZONE ROWS)
+##   CountLine      (an HFlowContainer) in this order: the wave readout
+##                  (WaveIndicator, "NEXT WAVE 4 of 5" and one pip per
+##                  wave, spec 15.14), the score with its last gain and the
+##                  three stars with their targets written under them
+##                  (ScoreDisplay), the Observers readout ("◎ 1/2",
+##                  ObserversReadout, OBSERVERS below) and the wave timer
+##                  (PulseTimer)
+##   ComboLine      (an HFlowContainer) the combo row: the required combos
+##                  (ComboGoals, "Needs: Full Spectrum ○") and the wave per
+##                  source (WavePreview, until Task 16 of the plan drops it)
 ##   Status         the help sentence (help_label()), centred above the
 ##                  board, at most two lines, cut with "..." after that (one
 ##                  line when the plan takes help_one_line); its tooltip and
@@ -192,21 +192,21 @@ extends Control
 ## line, the hint note) are shown as given, so the caller translates them.
 ## Right to left (Hebrew) the plan is mirrored (Levels top right, Pulse
 ## bottom left upright), the text parts follow the language, and the drawn
-## rows mirror their own drawing (the ZoneProgress rows, _row_x(); the wave
+## parts mirror their own drawing (the Observers readout, the wave
 ## indicator, combo goals, stars and pulse timer). The operator tray stays
 ## left to right.
 ##
-## ZONE ROWS (spec 15.29): set_zones() takes the board's entries with
-## `need` (required + waiting marks), `waiting` (the marks) and `waits` (a
-## waiting Observer). Each row's width is reserved per level: the widest
-## count it may show (need = required + GameTypes.WAITING_CAP on a waiting
-## row, else its need) plus, on a waiting row, room for three marks. The
-## reserve only grows and starts again with set_level_title() (or when the
-## number of rows changes), so the combo line never widens mid-level.
-## Each row's accessibility_name is its progress sentence and its
-## accessibility_description the waiting sentence ("O2 has waited 2 waves;
-## it now asks for 6.", "" without marks); the list's name says both.
-## zone_waiting_marks(index) gives the marks a row shows (for tests).
+## OBSERVERS (spec 15.34 draft, design B.3; spec 15.29): set_zones() hands
+## the board's entries (`need` = required + waiting marks, `waiting` the
+## marks, `waits` a waiting Observer) to the count line's Observers readout
+## (src/ui/observers_readout.gd, node "ObserversReadout"): "◎ 1/2", each
+## Observer's progress and waiting sentence as its accessible description.
+## Its width is reserved per level (set_level_title() starts it again), so
+## the count line never widens mid-level. After each plan, on a waiting
+## level whose cell is under ObserversReadout.WAIT_CHIP_BELOW (48 px, where
+## the cell draws no marks), the readout shows the wait chip "O2 waits ◔◔"
+## instead (_relayout()). It is the tutorial's `collectors` target.
+## zone_waiting_marks(index) gives the marks it holds (for tests).
 
 signal pulse_pressed()
 signal hint_pressed()
@@ -227,8 +227,6 @@ signal board_area_changed()
 
 const GameTypes := preload("res://src/systems/game_types.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
-const Particle := preload("res://src/particles/particle.gd")
-const GridCell := preload("res://src/grid/grid_cell.gd")
 const EntropyGauge := preload("res://src/ui/entropy_gauge.gd")
 const WavePreview := preload("res://src/ui/wave_preview.gd")
 const OperatorTray := preload("res://src/ui/operator_tray.gd")
@@ -239,6 +237,7 @@ const Names := preload("res://src/systems/names.gd")
 const WaveIndicator := preload("res://src/ui/wave_indicator.gd")
 const PulseTimer := preload("res://src/ui/pulse_timer.gd")
 const ComboGoals := preload("res://src/ui/combo_goals.gd")
+const ObserversReadout := preload("res://src/ui/observers_readout.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const BoardLayout := preload("res://src/ui/board_layout.gd")
 const GlassPillBox := preload("res://src/ui/glass_pill_box.gd")
@@ -295,17 +294,10 @@ const GLOW_FPS: float = 20.0
 ## comfortable size; a longer label keeps its own width. BoardLayout's
 ## number (spec 15.34 draft), aliased here.
 const TABLET_PULSE_MAX: float = BoardLayout.TABLET_PULSE_MAX
-const ZONE_ROW_GAP: int = 12
 ## LAYOUT: the gap between the parts of a header line, and the help
 ## sentence's widest width (before the font scale).
 const HEADER_GAP: int = 12
 const HELP_MAX_W: int = 640
-## Smallest width of an Observer row's LED meter in the combo line.
-const ZONE_METER_MIN: float = 48.0
-## A waiting mark in an Observer row (ZONE ROWS): its radius as a share of
-## the row's height, and the gap after each mark.
-const ZONE_MARK_RADIUS: float = 0.18
-const ZONE_MARK_GAP: float = 3.0
 var entropy_gauge: EntropyGauge = null
 var wave_preview: WavePreview = null
 var operator_tray: OperatorTray = null
@@ -314,6 +306,8 @@ var score_display: ScoreDisplay = null
 var wave_indicator: WaveIndicator = null
 ## Required combos with their state (hidden when the level needs none).
 var combo_goals: ComboGoals = null
+## "◎ 1/2" in the count line (OBSERVERS in the header).
+var observers_readout: ObserversReadout = null
 ## Planning time / auto-pulse countdown above the Pulse button (spec 15.14).
 var pulse_timer: PulseTimer = null
 var pulse_button: Button = null
@@ -374,12 +368,8 @@ var _level_number: int = 0
 var _level_name: String = ""
 var _world_name: String = ""
 var _status_label: Label = null
-## The Observer rows: an HFlowContainer in the combo line (rows side by
-## side where they fit).
-var _zones_box: Container = null
+## The board's last zone entries (OBSERVERS).
 var _zones: Array[Dictionary] = []
-## Per row, the count it reserves width for this level (ZONE ROWS).
-var _zone_reserve: PackedInt32Array = PackedInt32Array()
 var _mode: StringName = MODE_PLAN
 var _status_is_error: bool = false
 ## True while the status line shows the level's cue (spec 15.30, set_status()
@@ -503,8 +493,8 @@ func set_level_title(number: int, level_name: String, world_name: String = "") -
 	_level_label.accessibility_name = title if world_name.is_empty() else I18n.t("%s. World: %s.") % [title, world_name]
 	_level_label.tooltip_text = level_tooltip(title, world_name)
 	_fit_level_title()
-	# ZONE ROWS: a new level reserves its rows' widths again.
-	_zone_reserve = PackedInt32Array()
+	# OBSERVERS: a new level reserves the readout's width again.
+	observers_readout.reset_reserve()
 	# The cell floor follows the level (BoardLayout.cell_floor()); the
 	# wave list's strip size starts again (WavePreview STRIP).
 	wave_preview.reset_strip_size()
@@ -550,66 +540,30 @@ func set_required_combos(required: Array[StringName], triggered: Array[StringNam
 
 ## Per-collector progress: the Array from GameSession.zone_progress()
 ## ({zone_index, pos, accepts, delivered, required, waiting, need, met}),
-## plus `waits` (bool) from the board (ZONE ROWS in the header).
+## plus `waits` (bool) from the board (OBSERVERS in the header).
 func set_zones(progress: Array[Dictionary]) -> void:
-	var rebuild: bool = progress.size() != _zones.size()
+	var resized: bool = progress.size() != _zones.size()
 	_zones = progress.duplicate()
-	if rebuild:
+	observers_readout.set_zones(_zones)
+	_fit_wait_chip()
+	if resized:
 		_queue_relayout()
-	if rebuild or _zone_reserve.size() != _zones.size():
-		_zone_reserve.resize(_zones.size())
-		_zone_reserve.fill(0)
-	for index: int in _zones.size():
-		_zone_reserve[index] = maxi(_zone_reserve[index], zone_reserve_count(_zones[index]))
-	if rebuild:
-		for child: Node in _zones_box.get_children():
-			_zones_box.remove_child(child)
-			child.queue_free()
-		for index: int in _zones.size():
-			var row: Control = Control.new()
-			row.name = "Zone%d" % (index + 1)
-			row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			row.draw.connect(_draw_zone_row.bind(row, index))
-			_zones_box.add_child(row)
-	_size_zone_rows()
-	var parts: PackedStringArray = PackedStringArray()
-	for zone: Dictionary in _zones:
-		parts.append(_zone_text(zone))
-	_zones_box.accessibility_name = I18n.t_noted("%s: %s. (HUD delivery list: its heading, each one's progress)") % [Names.OBSERVERS, "; ".join(parts)]
-	_zones_box.accessibility_description = I18n.t("Density that each %s still needs to win the level.") % Names.OBSERVER
-	var row_index: int = 0
-	for child: Node in _zones_box.get_children():
-		if child is Control:
-			var row: Control = child as Control
-			if row_index < _zones.size():
-				row.accessibility_name = _zone_progress_text(_zones[row_index])
-				row.accessibility_description = _zone_waited_text(_zones[row_index])
-			row_index += 1
-			row.queue_redraw()
 
 
-## The waiting marks row `index` shows (0 for an unknown row; spec 15.29).
+## The waiting marks Observer `index` holds in the readout (0 for an
+## unknown one; spec 15.29).
 func zone_waiting_marks(index: int) -> int:
-	if index < 0 or index >= _zones.size():
-		return 0
-	return clampi(int(_zones[index].get("waiting", 0)), 0, GameTypes.WAITING_CAP)
+	return observers_readout.waiting_marks(index)
 
 
-## Observer row `index` of the delivery list (named "Zone<index + 1>"), or
-## null for an unknown row; its accessibility_description is the waiting
-## sentence (spec 15.29).
-func zone_row(index: int) -> Control:
-	return _zones_box.get_node_or_null("Zone%d" % (index + 1)) as Control
-
-
-## The largest count a zone entry's row may show over its level: required +
-## GameTypes.WAITING_CAP on a waiting row, else its need (ZONE ROWS). Pure.
-static func zone_reserve_count(zone: Dictionary) -> int:
-	var required: int = zone.get("required", 0)
-	if bool(zone.get("waits", false)):
-		return required + GameTypes.WAITING_CAP
-	return maxi(required, int(zone.get("need", required)))
+## OBSERVERS: the readout shows the wait chip while the plan's cell is under
+## ObserversReadout.WAIT_CHIP_BELOW on a waiting level. Its width covers
+## both forms, so this never moves the count line.
+func _fit_wait_chip() -> void:
+	if observers_readout == null:
+		return
+	var cell: float = float(_plan.get(&"cell", 0.0))
+	observers_readout.set_chip_form(cell > 0.0 and ObserversReadout.chip_form_for(_zones, cell))
 
 
 ## One line of feedback above the board ("Kin armed...", "Cannot place
@@ -843,10 +797,11 @@ func apply_reveal(shown: Array[StringName]) -> void:
 	if tutorial_button != null:
 		tutorial_button.visible = _tutorial_shown()
 	if changed:
-		# The first info control may be another one now: the board links it
-		# again (GameBoard._link_tab_order()).
+		# The first and last info controls may be others now: the board
+		# links them again (GameBoard._link_tab_order()).
 		for control: Control in [score_display, combo_goals, entropy_gauge, wave_indicator]:
 			control.focus_previous = NodePath()
+		_unlink_info_last()
 	_refresh_key_line()
 	_layout_panel()
 
@@ -936,11 +891,29 @@ func info_first_focus() -> Control:
 	return wave_indicator
 
 
-## Last read-only info control (the Observers' progress list): the header
-## reads top to bottom, the count line (wave readout, score, timer), then the
-## combo line (combos, wave list, Observers).
+## Last read-only info control: the header reads top to bottom, the count
+## line (wave readout, score, Observers readout; the timer takes no focus),
+## then the combo row (combos, wave list), so it is the last of those that
+## is shown (the Observers readout when the combo row shows nothing).
 func info_last_focus() -> Control:
-	return _zones_box
+	for control: Control in _info_tail():
+		if control != null and control.visible:
+			return control
+	return observers_readout
+
+
+## The info controls that can end the Tab order, last first.
+func _info_tail() -> Array[Control]:
+	return [wave_preview, combo_goals, observers_readout, score_display, wave_indicator] as Array[Control]
+
+
+## Forgets the Tab links out of the info controls that can end the order,
+## so a control that is no longer last does not jump back to the grid (the
+## board links the new last one again).
+func _unlink_info_last() -> void:
+	for control: Control in _info_tail():
+		if control != null:
+			control.focus_next = NodePath()
 
 
 ## Re-reads font scale, contrast and colours for the whole HUD.
@@ -958,12 +931,9 @@ func apply_theme() -> void:
 	wave_indicator.apply_theme()
 	pulse_timer.apply_theme()
 	rewind_control.apply_theme()
+	observers_readout.apply_theme()
 	_refresh_key_line()
-	_size_zone_rows()
 	_apply_compact(_compact, true)
-	for child: Node in _zones_box.get_children():
-		if child is Control:
-			(child as Control).queue_redraw()
 	_layout_panel()
 
 
@@ -1001,7 +971,8 @@ func _build() -> void:
 	_level_label.resized.connect(_fit_level_title)
 	add_child(_level_label)
 
-	# The count line: the wave readout, the score and the wave timer.
+	# The count line: the wave readout, the score (its gain and the star
+	# targets), the Observers readout and the wave timer.
 	_count_line = _header_flow("CountLine")
 	wave_indicator = WaveIndicator.new()
 	wave_indicator.name = "WaveIndicator"
@@ -1010,13 +981,15 @@ func _build() -> void:
 	score_display = ScoreDisplay.new()
 	score_display.name = "ScoreDisplay"
 	_count_line.add_child(score_display)
+	observers_readout = ObserversReadout.new()
+	observers_readout.name = "ObserversReadout"
+	_count_line.add_child(observers_readout)
 	pulse_timer = PulseTimer.new()
 	pulse_timer.name = "PulseTimer"
 	_count_line.add_child(pulse_timer)
 
-	# The combo line: the required combos, the wave list (until Task 16 of
-	# the plan) and the Observers' rows (each starts with its "O1" tag; the
-	# accessible name says "Observers: ...").
+	# The combo row: the required combos and the wave list (until Task 16
+	# of the plan).
 	_combo_line = _header_flow("ComboLine")
 	combo_goals = ComboGoals.new()
 	combo_goals.name = "ComboGoals"
@@ -1025,15 +998,6 @@ func _build() -> void:
 	wave_preview.name = "WavePreview"
 	wave_preview.content_changed.connect(_queue_relayout)
 	_combo_line.add_child(wave_preview)
-	_zones_box = HFlowContainer.new()
-	_zones_box.add_theme_constant_override(&"h_separation", ZONE_ROW_GAP)
-	_zones_box.add_theme_constant_override(&"v_separation", 4)
-	_zones_box.name = "ZoneProgress"
-	_zones_box.focus_mode = Control.FOCUS_ALL
-	_zones_box.draw.connect(_draw_zone_focus)
-	_zones_box.focus_entered.connect(_zones_box.queue_redraw)
-	_zones_box.focus_exited.connect(_zones_box.queue_redraw)
-	_combo_line.add_child(_zones_box)
 
 	_status_label = Label.new()
 	_status_label.theme_type_variation = UiStyle.LABEL_STATUS
@@ -1338,6 +1302,7 @@ func _relayout(notify: bool = true) -> void:
 	_plan = plan
 	_plan_for = view
 	_apply_plan(plan, fs)
+	_fit_wait_chip()
 	var rects: Dictionary = plan.get(&"rects", {}) as Dictionary
 	var area: Rect2 = Rect2()
 	if rects.has(&"board"):
@@ -1371,8 +1336,8 @@ func _measure_parts(view: Vector2, form: StringName, fs: float) -> Dictionary:
 	if language_picker.visible:
 		parts[&"corners"] = language_picker.get_combined_minimum_size()
 	parts[&"level_line"] = _level_line_size()
-	parts[&"count_line"] = _line_size([wave_indicator, score_display, pulse_timer] as Array[Control], inner, float(HEADER_GAP))
-	parts[&"combo_line"] = _line_size([combo_goals, wave_preview, _zones_box] as Array[Control], inner, float(HEADER_GAP))
+	parts[&"count_line"] = _line_size([wave_indicator, score_display, observers_readout, pulse_timer] as Array[Control], inner, float(HEADER_GAP))
+	parts[&"combo_line"] = _line_size([combo_goals, wave_preview] as Array[Control], inner, float(HEADER_GAP))
 	var line: float = _status_line_height()
 	var help_w: float = minf(inner, ceilf(_bpx(HELP_MAX_W, fs)))
 	parts[&"help"] = Vector2(help_w, line * 2.0)
@@ -1435,7 +1400,7 @@ func _key_line_size(inner: float) -> Vector2:
 ## A wrapping line of `controls` (the shown ones) at most `max_w` wide,
 ## `gap` apart: its natural size (the widest of its lines, the lines'
 ## heights and `v_gap` between them, the flow's v_separation). A part with a strip size (the score, the
-## combos, the wave list, the Observers' rows) is given that width.
+## Observers readout, the combos, the wave list) is given that width.
 func _line_size(controls: Array[Control], max_w: float, gap: float, v_gap: float = 4.0) -> Vector2:
 	var widths: Array[float] = []
 	var heights: Array[float] = []
@@ -1443,21 +1408,24 @@ func _line_size(controls: Array[Control], max_w: float, gap: float, v_gap: float
 		if part == null or not part.visible:
 			continue
 		var want: Vector2 = Vector2.ZERO
-		if part == _zones_box:
-			want = _zones_strip_size(max_w)
-		elif part.has_method(&"strip_size"):
+		if part.has_method(&"strip_size"):
 			want = part.call(&"strip_size", max_w)
 		else:
 			want = part.get_combined_minimum_size()
 		if want.x <= 0.0 or want.y <= 0.0:
 			continue
 		want.x = minf(ceilf(want.x), max_w)
-		if part == _zones_box or part.has_method(&"strip_size"):
+		if part.has_method(&"strip_size"):
 			if not is_equal_approx(part.custom_minimum_size.x, want.x):
 				part.custom_minimum_size.x = want.x
 		var least: Vector2 = part.get_combined_minimum_size()
 		widths.append(ceilf(maxf(want.x, least.x)))
-		heights.append(maxf(want.y, least.y))
+		# A strip size is the part's own height at that width. Its cached
+		# combined minimum size lags a frame behind a new width (a wave
+		# readout just widened from 0 still reports its wrapped height), so
+		# it is not taken here: a stale height flipped the board into a
+		# page scroll while that page was being built.
+		heights.append(want.y if part.has_method(&"strip_size") else maxf(want.y, least.y))
 	if widths.is_empty():
 		return Vector2.ZERO
 	var lines: Array[int] = flow_lines(widths, max_w, gap)
@@ -1646,112 +1614,9 @@ func _on_operator_chosen(op_type: int) -> void:
 
 
 # ----------------------------------------------------------------------------
-# Collector progress rows
+# The LED meter rule (kept for its tests; the Observer rows that drew it gave
+# way to the Observers readout, spec 15.34 draft)
 # ----------------------------------------------------------------------------
-
-func _size_zone_rows() -> void:
-	var height: float = _zone_row_height()
-	var index: int = 0
-	for child: Node in _zones_box.get_children():
-		if child is Control:
-			# Rows side by side need their own width (tag, types, the
-			# smallest meter, the count).
-			(child as Control).custom_minimum_size = Vector2(_zone_row_width(index), height)
-			index += 1
-
-
-func _zone_row_height() -> float:
-	return maxf(24.0, float(ThemePalette.font_size(14)) * 1.7)
-
-
-## Width a collector row needs with a meter ZONE_METER_MIN wide: its tag, its
-## types (or "any"), the meter, the count at its level's widest ("12/12",
-## ZONE ROWS) and, on a waiting row, three marks.
-func _zone_row_width(index: int) -> float:
-	if index < 0 or index >= _zones.size():
-		return 0.0
-	var zone: Dictionary = _zones[index]
-	var font_size: int = ThemePalette.font_size(14)
-	var face: Font = UiStyle.mono_font(UiStyle.WEIGHT_MEDIUM)
-	var width: float = face.get_string_size(Names.observer_tag(index), HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x + 8.0
-	var accepts: Array[int] = _zone_accepts(zone)
-	if accepts.is_empty() or accepts.size() >= GameTypes.PARTICLE_TYPE_COUNT:
-		width += face.get_string_size(I18n.t("any"), HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x + 8.0
-	else:
-		width += float(accepts.size()) * (_zone_row_height() * 0.6 + 6.0) + 2.0
-	var reserved: int = _zone_reserve[index] if index < _zone_reserve.size() else zone_reserve_count(zone)
-	var count: String = "%d/%d" % [reserved, reserved]
-	width += ZONE_METER_MIN + 10.0 + face.get_string_size(count, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x
-	if bool(zone.get("waits", false)):
-		width += _zone_marks_width()
-	return ceilf(width)
-
-
-## Room for three waiting marks before the count on a waiting row.
-func _zone_marks_width() -> float:
-	var radius: float = _zone_row_height() * ZONE_MARK_RADIUS
-	return float(GameTypes.WAITING_CAP) * (radius * 2.0 + ZONE_MARK_GAP) + ZONE_MARK_GAP
-
-
-## Size the Observer rows need in a line at most `max_width` wide (the
-## combo line): side by side while they fit, ZONE_ROW_GAP apart.
-func _zones_strip_size(max_width: float) -> Vector2:
-	var widths: Array[float] = []
-	for index: int in _zones.size():
-		widths.append(minf(_zone_row_width(index), max_width))
-	if widths.is_empty():
-		return Vector2.ZERO
-	var lines: Array[int] = flow_lines(widths, max_width, float(ZONE_ROW_GAP))
-	var widest: float = 0.0
-	var x: float = 0.0
-	for index: int in widths.size():
-		x = widths[index] if index == 0 or lines[index] != lines[index - 1] else x + float(ZONE_ROW_GAP) + widths[index]
-		widest = maxf(widest, x)
-	var count: int = lines[lines.size() - 1] + 1
-	return Vector2(ceilf(widest), _zone_row_height() * float(count) + 4.0 * float(count - 1))
-
-
-func _zone_accepts(zone: Dictionary) -> Array[int]:
-	var accepts: Array[int] = []
-	var raw: Array = zone.get("accepts", [])
-	for value: Variant in raw:
-		if value is int:
-			accepts.append(value)
-	return accepts
-
-
-## A row's whole spoken text: its progress and, with marks, the waiting
-## sentence.
-func _zone_text(zone: Dictionary) -> String:
-	var waited: String = _zone_waited_text(zone)
-	var progress: String = _zone_progress_text(zone)
-	return progress if waited.is_empty() else "%s %s" % [progress, waited]
-
-
-## "O2 has waited 2 waves; it now asks for 6." ("" without marks).
-func _zone_waited_text(zone: Dictionary) -> String:
-	var marks: int = clampi(int(zone.get("waiting", 0)), 0, GameTypes.WAITING_CAP)
-	if marks <= 0:
-		return ""
-	var required: int = zone.get("required", 0)
-	return GridCell.waited_text(int(zone.get("zone_index", 0)), marks, int(zone.get("need", required + marks)))
-
-
-## "Observer 1 for Amplitude, 3 of 6 delivered" (of its need).
-func _zone_progress_text(zone: Dictionary) -> String:
-	var index: int = zone.get("zone_index", 0)
-	var delivered: int = zone.get("delivered", 0)
-	var required: int = zone.get("required", 0)
-	var need: int = zone.get("need", required)
-	var accepts: Array[int] = _zone_accepts(zone)
-	var names: PackedStringArray = PackedStringArray()
-	for type: int in accepts:
-		names.append(GameTypes.particle_type_name(type))
-	var accepts_text: String = I18n.t("any type")
-	if not names.is_empty() and names.size() < GameTypes.PARTICLE_TYPE_COUNT:
-		accepts_text = I18n.join_list(names)
-	return I18n.t("%s %d for %s, %d of %d delivered") % [Names.OBSERVER, index + 1, accepts_text, delivered, need]
-
 
 ## Segments of a collector's LED meter for `required` (one per particle up
 ## to METER_MAX_SEGMENTS, at least 1) and how many of them are lit.
@@ -1762,99 +1627,3 @@ static func meter_segments(delivered: int, required: int) -> Vector2i:
 	if delivered > 0 and lit == 0:
 		lit = 1
 	return Vector2i(count, lit)
-
-
-func _draw_zone_row(row: Control, index: int) -> void:
-	if index < 0 or index >= _zones.size():
-		return
-	var zone: Dictionary = _zones[index]
-	var delivered: int = zone.get("delivered", 0)
-	var required: int = zone.get("required", 0)
-	var need: int = zone.get("need", required)
-	var met: bool = zone.get("met", false)
-	var accepts: Array[int] = _zone_accepts(zone)
-	var any_type: bool = accepts.is_empty() or accepts.size() >= GameTypes.PARTICLE_TYPE_COUNT
-	var area: Vector2 = row.size
-	var font_size: int = ThemePalette.font_size(14)
-	var face: Font = UiStyle.mono_font(UiStyle.WEIGHT_MEDIUM)
-	var baseline: float = area.y * 0.5 + (face.get_ascent(font_size) - face.get_descent(font_size)) * 0.5
-	var x: float = 0.0
-	# Right to left (Hebrew) the row is mirrored (_row_x()).
-	var rtl: bool = row.is_layout_rtl()
-	# Observer number ("O1"), then the accepted types as shapes.
-	var tag: String = Names.observer_tag(index)
-	var tag_width: float = face.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x
-	row.draw_string(face, Vector2(_row_x(rtl, area.x, x, tag_width), baseline), tag, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, ThemePalette.text_dim())
-	x += tag_width + 8.0
-	var icon_radius: float = area.y * 0.3
-	if any_type:
-		var any_text: String = I18n.t("any")
-		var any_width: float = face.get_string_size(any_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x
-		row.draw_string(face, Vector2(_row_x(rtl, area.x, x, any_width), baseline), any_text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, ThemePalette.text())
-		x += any_width + 8.0
-	else:
-		for type: int in accepts:
-			Particle.draw_icon(row, Vector2(_row_x(rtl, area.x, x, icon_radius * 2.0) + icon_radius, area.y * 0.5), icon_radius, type)
-			x += icon_radius * 2.0 + 6.0
-		x += 2.0
-	# Count at the far end (mono), the LED meter in between.
-	var progress: String = "%d/%d" % [delivered, need]
-	var progress_width: float = face.get_string_size(progress, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size).x
-	var color: Color = ThemePalette.good() if met else ThemePalette.text()
-	row.draw_string(face, Vector2(_row_x(rtl, area.x, area.x - progress_width, progress_width), baseline), progress, HORIZONTAL_ALIGNMENT_LEFT, -1.0, font_size, color)
-	var end: float = area.x - progress_width
-	# A waiting row keeps room for three marks before the count and draws
-	# the ones it has, nearest the count first (ZONE ROWS).
-	if bool(zone.get("waits", false)):
-		var radius: float = area.y * ZONE_MARK_RADIUS
-		var marks_room: float = _zone_marks_width()
-		var marks: int = zone_waiting_marks(index)
-		for k: int in marks:
-			var left: float = end - float(k + 1) * (radius * 2.0 + ZONE_MARK_GAP)
-			GridCell.draw_waiting_mark(row, Vector2(_row_x(rtl, area.x, left, radius * 2.0) + radius, area.y * 0.5), radius)
-		end -= marks_room
-	var meter_width: float = end - 10.0 - x
-	var meter: Rect2 = Rect2(_row_x(rtl, area.x, x, meter_width), area.y * 0.5 - 5.0, meter_width, 10.0)
-	if meter.size.x > 8.0:
-		_draw_meter(row, meter, delivered, need, met, rtl)
-
-
-## Where something `w` wide whose left edge is `left` in a left-to-right row
-## `row_width` wide is drawn: there, or mirrored right to left.
-static func _row_x(rtl: bool, row_width: float, left: float, w: float) -> float:
-	return row_width - left - w if rtl else left
-
-
-## An LED segment meter in `rect`: a dark socket strip with one segment per
-## particle (at most METER_MAX_SEGMENTS); lit segments light in light.solus
-## (Dark Stage Phase 2; the count beside it turns status.good once the
-## collector is satisfied). Unlit segments keep a rim,
-## so the count of lit ones reads without colour. `from_right` (right to
-## left) lights the segments from the right end.
-func _draw_meter(row: Control, rect: Rect2, delivered: int, required: int, met: bool, from_right: bool = false) -> void:
-	var segments: Vector2i = meter_segments(delivered, required)
-	UiStyle.panel_box(&"inset").draw(row.get_canvas_item(), rect)
-	var gap: float = 2.0
-	var inner: Rect2 = rect.grow(-2.0)
-	var width: float = (inner.size.x - gap * float(segments.x - 1)) / float(segments.x)
-	if width < 1.5:
-		# Too narrow for segments: one bar.
-		var fraction: float = clampf(float(delivered) / float(maxi(1, required)), 0.0, 1.0)
-		var lit_width: float = inner.size.x * fraction
-		var start: float = inner.end.x - lit_width if from_right else inner.position.x
-		row.draw_rect(Rect2(start, inner.position.y, lit_width, inner.size.y), UiStyle.color(&"light.solus"), true)
-		return
-	# Dark Stage Phase 2: the LEDs light in light.solus (the count beside
-	# them turns status.good once the Observer is satisfied).
-	var lit_color: Color = UiStyle.color(&"light.solus")
-	var off_color: Color = UiStyle.color(&"signal.off")
-	for k: int in segments.x:
-		var offset: float = float(k) * (width + gap)
-		var cell_x: float = inner.end.x - offset - width if from_right else inner.position.x + offset
-		var cell: Rect2 = Rect2(cell_x, inner.position.y, width, inner.size.y)
-		row.draw_rect(cell, lit_color if k < segments.y else off_color, true)
-
-
-func _draw_zone_focus() -> void:
-	if _zones_box.has_focus(true):
-		UiStyle.focus_box(UiStyle.CUT_S).draw(_zones_box.get_canvas_item(), Rect2(Vector2.ZERO, _zones_box.size))

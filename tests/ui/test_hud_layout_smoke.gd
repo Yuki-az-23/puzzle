@@ -52,6 +52,7 @@ const Hud := preload("res://src/ui/hud.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const HudReveal := preload("res://src/systems/hud_reveal.gd")
 const BoardLayout := preload("res://src/ui/board_layout.gd")
+const ObserversReadout := preload("res://src/ui/observers_readout.gd")
 
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
 const SCRATCH_SAVE: String = "user://test_hud_layout_save.cfg"
@@ -77,19 +78,14 @@ const LAYOUT_FALLBACKS: PackedStringArray = [
 	"1280x720 12 level_line_in_corners stacked until the wings (Task 14)",
 	"1280x720 13 level_line_in_corners stacked until the wings (Task 14)",
 	"1280x720 13 help_one_line stacked until the wings (Task 14)",
-	"1280x720 13 cell_to_floor stacked until the wings (Task 14)",
 	"1280x720 14 level_line_in_corners stacked until the wings (Task 14)",
 	"1280x720 14 help_one_line stacked until the wings (Task 14)",
-	"1280x720 14 cell_to_floor stacked until the wings (Task 14)",
 	"1280x720 15 level_line_in_corners stacked until the wings (Task 14)",
 	"1280x720 15 help_one_line stacked until the wings (Task 14)",
-	"1280x720 15 cell_to_floor stacked until the wings (Task 14)",
 	"1280x720 16 level_line_in_corners stacked until the wings (Task 14)",
 	"1280x720 16 help_one_line stacked until the wings (Task 14)",
-	"1280x720 16 cell_to_floor stacked until the wings (Task 14)",
 	"1280x720 17 level_line_in_corners stacked until the wings (Task 14)",
 	"1280x720 17 help_one_line stacked until the wings (Task 14)",
-	"1280x720 17 cell_to_floor stacked until the wings (Task 14)",
 	"1280x720 18 level_line_in_corners stacked until the wings (Task 14)",
 	"1280x720 18 help_one_line stacked until the wings (Task 14)",
 	"1280x720 18 cell_to_floor stacked until the wings (Task 14)",
@@ -133,7 +129,6 @@ const LAYOUT_FALLBACKS: PackedStringArray = [
 	"1024x600 25 help_one_line stacked until the wings (Task 14)",
 	"1024x600 25 cell_to_floor stacked until the wings (Task 14)",
 	"1024x600 25 page_scroll stacked until the wings (Task 14)",
-	"960x540 3 level_line_in_corners stacked until the wings (Task 14)",
 	"960x540 4 level_line_in_corners stacked until the wings (Task 14)",
 	"960x540 5 level_line_in_corners stacked until the wings (Task 14)",
 	"960x540 5 help_one_line stacked until the wings (Task 14)",
@@ -201,7 +196,6 @@ const LAYOUT_FALLBACKS: PackedStringArray = [
 	"960x540 25 page_scroll stacked until the wings (Task 14)",
 	"390x664 1 level_line_in_corners header lines until Tasks 10 and 16",
 	"390x664 1 help_one_line header lines until Tasks 10 and 16",
-	"390x664 1 cell_to_floor the upright target is the width cell",
 	"390x664 5 level_line_in_corners header lines until Tasks 10 and 16",
 	"390x664 5 help_one_line header lines until Tasks 10 and 16",
 	"390x664 5 cell_to_floor header lines until Tasks 10 and 16",
@@ -213,7 +207,6 @@ const LAYOUT_FALLBACKS: PackedStringArray = [
 	"390x664 13 level_line_in_corners header lines until Tasks 10 and 16",
 	"390x664 13 help_one_line header lines until Tasks 10 and 16",
 	"390x664 13 cell_to_floor header lines until Tasks 10 and 16",
-	"390x664 13 page_scroll header lines until Tasks 10 and 16",
 	"390x664 18 level_line_in_corners header lines until Tasks 10 and 16",
 	"390x664 18 help_one_line header lines until Tasks 10 and 16",
 	"390x664 18 cell_to_floor header lines until Tasks 10 and 16",
@@ -409,6 +402,10 @@ func _run() -> void:
 			await _test_reveal(n, frame)
 	for frame: Vector2 in [Vector2(1280.0, 720.0), Vector2(390.0, 664.0)]:
 		await _test_focus_walk(1, frame)
+	# The count line (spec 15.34 draft, design B.3): wave, score, star
+	# marks, the Observers readout; the score's gain; the wait chip.
+	for frame: Vector2 in [Vector2(1280.0, 720.0), Vector2(390.0, 664.0)]:
+		await _test_count_line(19, frame)
 	# Waiting Observers (spec 15.29): an unfed wave and a starved one.
 	for n: int in WAITING_UNFED:
 		for frame: Vector2 in [Vector2(1280.0, 720.0), Vector2(960.0, 540.0)]:
@@ -963,17 +960,17 @@ func _check_score_marks(board: Control, label: String, level: LevelData) -> void
 
 
 ## The ScoreDisplay keeps its height when a combo multiplier and a gain
-## appear (the worst case: a large score, "x9 combo", a five-digit gain).
+## appear (the worst case: a large score, a x9 combo, a five-digit gain).
 func _check_score_height(board: Control, label: String) -> void:
 	var score: ScoreDisplay = _any_hud(board).get("score_display") as ScoreDisplay
 	var plain: float = score.get_combined_minimum_size().y
 	var before: int = score.get_score()
 	score.set_score(99999)
 	score.set_multiplier(9)
-	score.set_gain_text("+99999")
+	score.set_gain(99999)
 	var with_combo: float = score.get_combined_minimum_size().y
 	score.set_multiplier(1)
-	score.set_gain_text("")
+	score.clear_gain()
 	score.set_score(before)
 	_check(is_equal_approx(plain, with_combo), "%s: the score keeps its height with a combo shown (%.0f / %.0f px)" % [label, plain, with_combo])
 
@@ -1143,8 +1140,8 @@ func _test_portrait_popup(frame: Vector2, scale: float) -> void:
 ## Level `n` on `frame` at font scale `scale` (upright when the frame is):
 ## wave 1 leaves its waiting Observer unfed (WAITING_UNFED) and the stored
 ## solution plays on, or (`starved`) wave 1 is fired with nothing placed.
-## After each replay the marks show on the HUD row and the cell, the rows
-## never widen, and the size's layout rules hold.
+## After each replay the marks show on the HUD readout and the cell, the
+## readout never widens, and the size's layout rules hold.
 func _test_waiting(n: int, frame: Vector2, scale: float, starved: bool) -> void:
 	var at: String = "%dx%d" % [roundi(frame.x), roundi(frame.y)]
 	var portrait: bool = UiStyle.is_portrait(frame, false)
@@ -1168,7 +1165,8 @@ func _test_waiting(n: int, frame: Vector2, scale: float, starved: bool) -> void:
 	if session == null or hud == null or index < 0:
 		await _free_waiting_board(board, portrait)
 		return
-	var rows: Vector2 = hud.call("_zones_strip_size", 100000.0)
+	var readout: Control = hud.get("observers_readout") as Control
+	var rows: Vector2 = readout.call("strip_size", 100000.0)
 	var cells: Dictionary = board.get("_cells")
 	var cell: Control = cells.get(level.collectors[index].pos) as Control
 	var most: int = 0
@@ -1192,11 +1190,11 @@ func _test_waiting(n: int, frame: Vector2, scale: float, starved: bool) -> void:
 			_check(marks == 1, "%s: the unfed Observer holds one mark (%d)" % [label, marks])
 		elif wave == 1:
 			_check(marks == 0, "%s: a wave that ends the level gives no mark (%d)" % [label, marks])
-		_check(int(hud.call("zone_waiting_marks", index)) == marks, "%s: the HUD row shows %d mark(s)" % [label, marks])
+		_check(int(hud.call("zone_waiting_marks", index)) == marks, "%s: the HUD readout holds %d mark(s)" % [label, marks])
 		_check(cell != null and int(cell.call("waiting_marks")) == marks and int(cell.get("need")) == session.zone_need(index),
 			"%s: the cell shows %d mark(s) and need %d" % [label, marks, session.zone_need(index)])
-		var now: Vector2 = hud.call("_zones_strip_size", 100000.0)
-		_check(now.is_equal_approx(rows), "%s: the Observer rows keep their size (%s, at the start %s)" % [label, str(now), str(rows)])
+		var now: Vector2 = readout.call("strip_size", 100000.0)
+		_check(now.is_equal_approx(rows), "%s: the Observers readout keeps its size (%s, at the start %s)" % [label, str(now), str(rows)])
 		_check_clean(board, label, n, frame)
 		if starved:
 			_check(session.is_finished and session.score == 0, "%s: nothing placed ends the level with the score floored at 0 (%d)" % [label, session.score])
@@ -1208,6 +1206,100 @@ func _test_waiting(n: int, frame: Vector2, scale: float, starved: bool) -> void:
 			_check(status.theme_type_variation != UiStyle.LABEL_STATUS_ERROR, "%s: the status line '%s' is no error" % [label, status.text])
 	if n == 19 and not starved:
 		_check(most == GameTypes.WAITING_CAP, "%s: the marks reach the cap (%d)" % [where, most])
+	_check_no_errors(where)
+	await _free_waiting_board(board, portrait)
+
+
+## COUNT LINE: level `n` at `frame` (upright when taller than wide). The
+## count line holds the wave readout, the score and the Observers readout in
+## that order; the readout takes the focus and speaks spoken_for() of the
+## zones; upright the wait chip carries the marks once the cell is under
+## WAIT_CHIP_BELOW; a wave's end shows a "+" gain for GAIN_SECONDS (driven
+## with step()) that never moves the score, and under reduced motion
+## nothing moves at all.
+func _test_count_line(n: int, frame: Vector2) -> void:
+	var at: String = "%dx%d" % [roundi(frame.x), roundi(frame.y)]
+	var portrait: bool = UiStyle.is_portrait(frame, false)
+	var where: String = "count line: level %d at %s" % [n, at]
+	_section(where)
+	var board: Control = null
+	if portrait:
+		board = await _make_portrait_board(n, frame)
+	else:
+		board = await _make_board(n, frame)
+	var session: GameSession = board.get("session") as GameSession
+	var hud: Hud = _any_hud(board) as Hud
+	_check(session != null and hud != null, "%s: board, session and HUD exist" % where)
+	if session == null or hud == null:
+		await _free_waiting_board(board, portrait)
+		return
+	var readout: ObserversReadout = hud.observers_readout
+	var score: ScoreDisplay = hud.score_display
+	# The order of the count line.
+	var line: Control = hud.get("_count_line") as Control
+	var order: Array[Control] = []
+	for child: Node in line.get_children():
+		if child is Control and (child as Control).visible:
+			order.append(child as Control)
+	var want: Array[Control] = [hud.wave_indicator, score, readout]
+	_check(order.slice(0, 3) == want, "%s: the count line reads wave, score, Observers (%s)" % [where, ", ".join(order.map(func(c: Control) -> String: return String(c.name)))])
+	var level: LevelData = board.get("level") as LevelData
+	_check(score.star_marks() == PackedStringArray([I18n.t("win"), I18n.group_digits(level.star_2), I18n.group_digits(level.star_3)]),
+		"%s: the star marks stand with the score (%s)" % [where, ", ".join(score.star_marks())])
+	# The readout: focusable, and it speaks every Observer.
+	var zones: Array[Dictionary] = hud.get("_zones")
+	_check(readout.visible and readout.focus_mode == Control.FOCUS_ALL, "%s: the Observers readout is shown and takes the focus" % where)
+	_check(readout.accessibility_description == ObserversReadout.spoken_for(zones),
+		"%s: its description is spoken_for() of the zones (%s)" % [where, readout.accessibility_description])
+	_check(readout.shown_text() == ObserversReadout.text_for(ObserversReadout.satisfied(zones), zones.size()),
+		"%s: it shows %s" % [where, readout.shown_text()])
+	readout.grab_focus()
+	await _frames(1)
+	_check(readout.has_focus(), "%s: the readout holds the focus" % where)
+	# One wave with the waiting Observer left unfed, then the gain.
+	board.call("play_solution_step")
+	session.apply_actions(WAITING_UNFED[n])
+	board.call("refresh_from_session")
+	await _frames(1)
+	var score_at: Vector2 = score.get_node("ScoreRow/ScoreLabel").global_position if score.has_node("ScoreRow/ScoreLabel") else Vector2.ZERO
+	var gain_label: Label = score.find_child("GainLabel", true, false) as Label
+	var gain_at: Vector2 = gain_label.global_position
+	board.call("start_pulse")
+	await _frames(2)
+	board.call("skip_replay")
+	score.set_process(false)
+	await _frames(3)
+	zones = hud.get("_zones")
+	var cell: float = float(hud.layout_plan().get(&"cell", 0.0))
+	_check(readout.chip_form() == ObserversReadout.chip_form_for(zones, cell), "%s: the chip form follows the cell (%.0f px)" % [where, cell])
+	if portrait:
+		_check(cell < ObserversReadout.WAIT_CHIP_BELOW and readout.chip_form(), "%s: upright the cell is under %.0f px and the wait chip shows (%.0f)" % [where, ObserversReadout.WAIT_CHIP_BELOW, cell])
+		_check(readout.shown_text().contains("waits"), "%s: the chip names the waiting Observer (%s)" % [where, readout.shown_text()])
+	_check(readout.accessibility_description == ObserversReadout.spoken_for(zones) and readout.accessibility_description.contains("has waited"),
+		"%s: after the unfed wave it still speaks every Observer and the wait (%s)" % [where, readout.accessibility_description])
+	_check(score.gain_text().begins_with("+"), "%s: the wave's end shows a gain (%s)" % [where, score.gain_text()])
+	_check(gain_label.text == score.gain_text() and is_equal_approx(gain_label.modulate.a, 1.0), "%s: the gain is drawn whole" % where)
+	await _frames(1)
+	_check(gain_label.global_position.is_equal_approx(gain_at), "%s: the gain has its slot from the start (%s, %s)" % [where, str(gain_label.global_position), str(gain_at)])
+	if score.has_node("ScoreRow/ScoreLabel"):
+		_check(score.get_node("ScoreRow/ScoreLabel").global_position.is_equal_approx(score_at), "%s: the score does not move for the gain" % where)
+	score.step(1.0)
+	_check(not score.gain_text().is_empty(), "%s: after 1.0 s the gain still shows" % where)
+	score.step(ScoreDisplay.GAIN_SECONDS - 1.0 + 0.05)
+	_check(score.gain_text().is_empty() and gain_label.text.is_empty(), "%s: after %.1f s the gain is gone" % [where, ScoreDisplay.GAIN_SECONDS])
+	# Under reduced motion: the gain does not fade and the score jumps.
+	_settings.call("set_reduced_motion", true)
+	score.set_gain(4175)
+	_check(score.gain_text() == "+4,175", "%s: digits are grouped (%s)" % [where, score.gain_text()])
+	score.step(ScoreDisplay.GAIN_SECONDS - 0.1)
+	_check(is_equal_approx(score.gain_alpha(), 1.0) and is_equal_approx(gain_label.modulate.a, 1.0), "%s: reduced motion: no fade (%.2f)" % [where, score.gain_alpha()])
+	score.step(0.2)
+	_check(score.gain_text().is_empty(), "%s: reduced motion: the gain just goes" % where)
+	var before: int = score.get_score()
+	score.set_score(before + 500, true)
+	var shown: String = (score.get_node("ScoreRow/ScoreLabel") as Label).text
+	_check(shown.contains(I18n.group_digits(before + 500)) and not score.is_processing(), "%s: reduced motion: the score does not count up (%s)" % [where, shown])
+	_settings.call("set_reduced_motion", false)
 	_check_no_errors(where)
 	await _free_waiting_board(board, portrait)
 
