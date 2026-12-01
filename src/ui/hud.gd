@@ -152,8 +152,8 @@ extends Control
 ##   spec 15.25 as amended on 2026-11-21: (1) the strip shows ALL of itself,
 ##   with no scroll bar, and the board gives way, down to the cell floor
 ##   portrait_floor() (44 px on levels 1-12 and 28 px after them; 24 px,
-##   UiStyle.PORTRAIT_MIN_CELL, on a phone smaller than PORTRAIT_SMALL such
-##   as 360x560; never above what the width allows). STRIP PLAN
+##   UiStyle.PORTRAIT_MIN_CELL, on a phone under SMALL_PHONE_MIN_W x
+##   SMALL_PHONE_MIN_H (360 x 600) such as 360x560; never above what the width allows). STRIP PLAN
 ##   (strip_plan(), _plan_strip()) gives the strip's height line by line;
 ##   STRIP CUT (strip_cut()) drops the board's margins first, and only when
 ##   the cell would still fall under the floor do the strip's last lines go,
@@ -1870,9 +1870,12 @@ static func strip_plan(title_h: float, items: Array[Vector2], width: float, h_ga
 	return {&"lines": lines, &"heights": heights, &"bottoms": bottoms, &"full": bottoms[bottoms.size() - 1]}
 
 
-## Upright windows smaller than this (either side) are small phones: the
-## cell floor there is UiStyle.PORTRAIT_MIN_CELL (portrait_floor()).
-const PORTRAIT_SMALL: Vector2 = Vector2(375.0, 640.0)
+## Upright windows narrower than SMALL_PHONE_MIN_W or shorter than
+## SMALL_PHONE_MIN_H are small phones: the cell floor there is
+## UiStyle.PORTRAIT_MIN_CELL (portrait_floor()). 360 wide is the common
+## Android, and 375x635 an iPhone with Safari's bars; both keep 44 (spec 15.35).
+const SMALL_PHONE_MIN_W: float = 360.0
+const SMALL_PHONE_MIN_H: float = 600.0
 ## The cell floors the strip gives way to (spec 15.25 amendment 2026-11-21).
 const PORTRAIT_FLOOR_EARLY: float = 44.0
 const PORTRAIT_FLOOR_LATE: float = 28.0
@@ -1881,9 +1884,9 @@ const PORTRAIT_FLOOR_LAST_EARLY: int = 12
 
 ## The cell floor (pure): the strip shows all of itself while the board's
 ## cell stays at least this. UiStyle.PORTRAIT_MIN_CELL (24) on a small phone
-## (`view` under PORTRAIT_SMALL), else 44 on levels 1-12 and 28 after them.
+## (`view` under SMALL_PHONE_MIN_W x SMALL_PHONE_MIN_H), else 44 on levels 1-12 and 28 after them.
 static func portrait_floor(view: Vector2, level: int) -> float:
-	if view.x < PORTRAIT_SMALL.x or view.y < PORTRAIT_SMALL.y:
+	if view.x < SMALL_PHONE_MIN_W or view.y < SMALL_PHONE_MIN_H:
 		return UiStyle.PORTRAIT_MIN_CELL
 	return PORTRAIT_FLOOR_EARLY if level <= PORTRAIT_FLOOR_LAST_EARLY else PORTRAIT_FLOOR_LATE
 
