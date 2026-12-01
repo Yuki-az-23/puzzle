@@ -2778,6 +2778,8 @@ func _test_wave_in_sync() -> void:
 	var rising: Dictionary[Vector2i, bool] = {}
 	var before: Dictionary[Vector2i, float] = {}
 	var peaks: Dictionary[Vector2i, Array] = {}
+	# Every frame's light per pill: Vector2(look clock, level).
+	var series: Dictionary[Vector2i, Array] = {}
 	var waves_lit: int = 0
 	var frames: int = 0
 	var end_at: float = pulse_at
@@ -2792,6 +2794,9 @@ func _test_wave_in_sync() -> void:
 		for view: OperatorView in _views_of(board):
 			var cell: Vector2i = view.grid_pos
 			var level: float = view.light_level()
+			if not series.has(cell):
+				series[cell] = []
+			series[cell].append(Vector2(now, level))
 			var last: float = before.get(cell, 0.0)
 			if level > last + 0.000001:
 				rising[cell] = true
@@ -2803,23 +2808,50 @@ func _test_wave_in_sync() -> void:
 				peaks[cell].append(Vector2(prev_clock - LIGHT_DT, now))
 			before[cell] = level
 	var checked: int = 0
+	var lit_checked: int = 0
 	for hit: Dictionary in hits:
 		var arrival: float = hit["arrival"]
 		if arrival - pulse_at < StageLight.RISE_SECONDS:
 			continue
 		var cell: Vector2i = hit["cell"]
-		# Only a hit whose rise starts on a dark pill is checked: a hit that
-		# starts while an earlier hit on the same pill is still lit rises
-		# from that level (StageLight.hit(): no dip), so it reaches full
-		# sooner than its arrival, or is taken into the earlier rise.
-		# Level 10 since spec 15.38: the Tide at (5, 3) acts at 0.90, 1.80
-		# and 1.96 s after the press.
+		# A hit whose rise starts on a dark pill must peak on its arrival
+		# (the check after this block). A hit that starts while an earlier
+		# hit on the same pill is still lit rises from that level
+		# (StageLight.hit(): no dip), so it reaches full sooner than its
+		# arrival and may start to fall before it. Level 10 since spec
+		# 15.38: the Tide at (5, 3) acts at 0.91 and 1.96 s after the press;
+		# the second rise starts at 1.46 on a pill still falling from the
+		# first, peaks at 1.80 and is at 0.78 on its arrival. That early peak
+		# is an owner look question (Task 23 report, fix round 1). Such a
+		# hit is held to the weaker true rules instead, so a light that
+		# comes late or is cut is still caught: the pill peaks within its
+		# rise before the arrival (never after it), and from that peak to
+		# the arrival it falls no faster than FALL_SECONDS allows (one frame
+		# of slack).
 		var on_lit_pill: bool = false
 		for other: Dictionary in hits:
 			var other_arrival: float = other["arrival"]
 			on_lit_pill = on_lit_pill or (other["cell"] == cell and other_arrival < arrival - 0.0001
 					and arrival - StageLight.RISE_SECONDS < other_arrival + StageLight.FALL_SECONDS)
 		if on_lit_pill:
+			var peak_at: float = -1.0
+			for span: Vector2 in peaks.get(cell, []):
+				if span.y >= arrival - StageLight.RISE_SECONDS - 0.0001 and span.x <= arrival + LIGHT_DT + 0.0001:
+					peak_at = maxf(peak_at, span.x)
+			var at_arrival: float = -1.0
+			var worst_step: float = 0.0
+			var prior: float = -1.0
+			for sample: Vector2 in series.get(cell, []):
+				if peak_at < 0.0 or sample.x < peak_at - 0.0001 or sample.x > arrival + LIGHT_DT + 0.0001:
+					continue
+				if prior >= 0.0:
+					worst_step = maxf(worst_step, prior - sample.y)
+				prior = sample.y
+				at_arrival = sample.y
+			var least_left: float = 1.0 - (arrival - peak_at + LIGHT_DT) / StageLight.FALL_SECONDS - 0.001
+			_check(peak_at >= 0.0 and at_arrival >= least_left and worst_step <= LIGHT_DT / StageLight.FALL_SECONDS + 0.0001,
+				"level 10: the still-lit operator at %s peaks within the rise before its arrival %.3f, never after, and falls no faster than FALL_SECONDS (peak %.3f, %.3f on arrival of at least %.3f, worst %.4f a frame)" % [cell, arrival - pulse_at, peak_at - pulse_at, at_arrival, least_left, worst_step])
+			lit_checked += 1
 			continue
 		var near: bool = false
 		for span: Vector2 in peaks.get(cell, []):
@@ -2827,6 +2859,7 @@ func _test_wave_in_sync() -> void:
 		_check(near, "level 10: the operator at %s peaks within one frame of its arrival %.3f (peaks %s)" % [cell, arrival - pulse_at, str(peaks.get(cell, []))])
 		checked += 1
 	_check(checked >= 1, "level 10: arrivals after 0.5 s checked (%d)" % checked)
+	_check(lit_checked >= 1, "level 10: hits on a still-lit pill checked by the weaker rule (%d)" % lit_checked)
 	_check(waves_lit > 0, "level 10: the wave lit (%d fronts at once)" % waves_lit)
 	board.call("skip_replay")
 	var falling: bool = true

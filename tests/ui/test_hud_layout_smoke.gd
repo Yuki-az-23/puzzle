@@ -183,7 +183,7 @@ const LAYOUT_FALLBACKS: PackedStringArray = [
 	"375x635 1,5,9,11,13,18,23,25 help_one_line upright: the help sentence keeps one line before the board shrinks",
 	"375x635 5,9,11,13,18,23,25 board_margins upright: the board's margins give way before the cell shrinks",
 	"375x635 11,13,18,23,25 cell_to_floor upright: the width cell does not fit the height; the cell gives way toward the floor",
-	"375x635 11 page_scroll upright: the floor does not fit under the header and rows; the page scrolls",
+	"375x635 11 page_scroll upright: 8 rows at the 42 px width cell (under the 44 px floor) need 336 px; the header (181) and rows (136) leave 318; 18 px short with no margins",
 	"375x635 18 page_scroll upright: 10 rows at the 28 px floor need 280 px; the header (239) and rows (136) leave 260; 20 px short with no margins",
 	"375x635 23 page_scroll upright: 10 rows at the 28 px floor need 280 px; the header (257) and rows with the tray's own row (200) leave 178; 102 px short with no margins",
 	"375x635 25 page_scroll upright: 12 rows at the 28 px floor need 336 px; the header (260) and rows with the tray's own row (200) leave 175; 161 px short with no margins",

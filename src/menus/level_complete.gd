@@ -87,7 +87,11 @@ extends Control
 ## is always in its accessible name.
 ## The pattern you missed (spec 15.17, "MissedPattern" with "PatternStrip")
 ## comes after them: operators in order, its name, about how many points, the
-## kind of change, never a cell or a direction; none on 3 stars.
+## kind of change, never a cell or a direction; none on 3 stars. Above the
+## text (font scale over DISPLAY_MAX_SCALE, and always upright, where a card
+## is too narrow for a strip beside its text) the strip takes the card's width
+## and its tiles shrink to fit it (down to PATTERN_MIN_SIDE), so it never
+## widens the page on a narrow phone.
 ##
 ## CARDS: a card has two faces. The advice of a card (a mistake's "Try: ..."
 ## line, node "Try"; the pattern's kind of change, node "PatternChange") is
@@ -346,6 +350,9 @@ const OUTCOME_SHARE: float = 0.4
 const OUTCOME_MIN_COMPACT: float = 220.0
 ## Above this font scale the outcome heading uses the title step, not display.
 const DISPLAY_MAX_SCALE: float = 1.25
+## The smallest operator tile of the pattern strip when it stands above the
+## text and shrinks to the card's width (_strip_side()).
+const PATTERN_MIN_SIDE: float = 32.0
 ## The main button (Next level / Retry): larger than the others.
 const PRIMARY_MIN_WIDTH: float = 240.0
 const SIDE_MIN_WIDTH: float = 150.0
@@ -1861,7 +1868,7 @@ func _build_pattern(body: VBoxContainer) -> void:
 	row.focus_mode = Control.FOCUS_ALL
 	row.mouse_filter = Control.MOUSE_FILTER_PASS
 	body.add_child(row)
-	# Strip beside the text; above it at large font scales (_restyle()).
+	# Strip beside the text; above it at large font scales and upright (_restyle()).
 	var line: BoxContainer = BoxContainer.new()
 	line.add_theme_constant_override(&"separation", UiStyle.SPACE_4)
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1875,6 +1882,7 @@ func _build_pattern(body: VBoxContainer) -> void:
 		_pattern_strip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		_pattern_strip.set_meta(&"sequence", sequence)
 		_pattern_strip.draw.connect(_draw_pattern_strip)
+		_pattern_strip.resized.connect(_size_pattern_strip)
 		_size_pattern_strip()
 		line.add_child(_pattern_strip)
 	else:
@@ -1938,13 +1946,43 @@ func _pattern_side() -> float:
 	return roundf(40.0 * Shell.font_scale())
 
 
+## The strip's width in tiles: each tile 1, each chevron gap between two 0.5.
+func _strip_span(count: int) -> float:
+	return float(count) + 0.5 * float(maxi(0, count - 1))
+
+
+## The tile side the strip draws at. Beside the text it is _pattern_side().
+## Above the text (large font scales, upright) the strip fills the card's width and
+## its tiles shrink to fit that width (never above _pattern_side(), never
+## below PATTERN_MIN_SIDE), so a long pattern at font 2.0 on a narrow phone
+## stays on screen instead of widening the page.
+func _strip_side() -> float:
+	var side: float = _pattern_side()
+	if _pattern_strip == null or not is_instance_valid(_pattern_strip):
+		return side
+	if _pattern_line == null or not _pattern_line.vertical:
+		return side
+	var sequence: Array[int] = _pattern_strip.get_meta(&"sequence", [] as Array[int])
+	var span: float = _strip_span(sequence.size())
+	if span <= 0.0 or _pattern_strip.size.x <= 0.0:
+		return side
+	return floorf(clampf(_pattern_strip.size.x / span, minf(side, PATTERN_MIN_SIDE), side))
+
+
 func _size_pattern_strip() -> void:
 	if _pattern_strip == null or not is_instance_valid(_pattern_strip):
 		return
 	var sequence: Array[int] = _pattern_strip.get_meta(&"sequence", [] as Array[int])
-	var side: float = _pattern_side()
-	var count: int = sequence.size()
-	_pattern_strip.custom_minimum_size = Vector2(side * float(count) + side * 0.5 * float(maxi(0, count - 1)), side)
+	var span: float = _strip_span(sequence.size())
+	var natural: float = _pattern_side()
+	var minimum: Vector2 = Vector2(natural * span, natural)
+	if _pattern_line != null and _pattern_line.vertical:
+		# Above the text: ask only for the smallest tiles; the line gives the
+		# strip its whole width and _strip_side() fits the tiles to it.
+		var side: float = _strip_side()
+		minimum = Vector2(minf(natural, PATTERN_MIN_SIDE) * span, side)
+	if _pattern_strip.custom_minimum_size != minimum:
+		_pattern_strip.custom_minimum_size = minimum
 	_pattern_strip.queue_redraw()
 
 
@@ -1952,7 +1990,7 @@ func _size_pattern_strip() -> void:
 ## joined by chevrons that read left to right.
 func _draw_pattern_strip() -> void:
 	var sequence: Array[int] = _pattern_strip.get_meta(&"sequence", [] as Array[int])
-	var side: float = _pattern_side()
+	var side: float = _strip_side()
 	var gap: float = side * 0.5
 	var ink: Color = UiStyle.color(&"text.secondary")
 	for i: int in sequence.size():
@@ -2752,7 +2790,7 @@ func _restyle() -> void:
 	for grid: Node in find_children("*", "GridContainer", true, false):
 		_fit_value_grid(grid as GridContainer)
 	if _pattern_line != null:
-		_pattern_line.vertical = scale > DISPLAY_MAX_SCALE
+		_pattern_line.vertical = scale > DISPLAY_MAX_SCALE or UiStyle.portrait_form()
 	for icon: MistakePictogram in _pictograms:
 		if is_instance_valid(icon):
 			var token: StringName = icon.get_meta(&"mistake_token", &"accent")

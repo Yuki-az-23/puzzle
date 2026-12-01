@@ -20,7 +20,7 @@ extends SceneTree
 ## repeating it, an accessible name that starts "A pattern to try", and
 ## fits at both sizes and at font scale 2.0. Every other kind without
 ## operators is rendered once too (denser particles and fewer operators from
-## level 9's spoilt plays, a near miss from a made-up analysis), and a
+## the old Close Call board's spoilt plays (level 9 before spec 15.38), a near miss from a made-up analysis), and a
 ## failure whose pattern has no points (level 19's natural start) shows no
 ## points line. No mistake row ever shares the pattern's pictogram, and no
 ## mistake row's advice is repeated in the pattern's accessible name.
@@ -35,7 +35,7 @@ extends SceneTree
 ## face changes at once under reduced motion, and the
 ## page scrolls an opened card into view: its top edge is on the page and as
 ## much of it as the page can hold, at font scale 1.0 and at 2.0 (where a
-## card is taller than the page: the win below 3 stars of level 2, Mistake1 clicked
+## card is taller than the page: the perfect-turn win of the old Close Call board, Mistake1 clicked
 ## and the last card opened). A real mouse click (through Input, so the left
 ## button counts as pressed) on an unfocused card announces its name and then
 ## its advice, never the stale "Closed. Press ...".
@@ -69,7 +69,9 @@ extends SceneTree
 ## ways) and puts the focus on the main button; reload_params() carries the
 ## open tab and setup() honours it. Then at 390x664 the tab, card and flip
 ## tests run again, and at 390x664 and 360x560, font scale 1.0 and 2.0,
-## English and Hebrew, a failure, a 2-star win and a 3-star win are stacked:
+## English and Hebrew, a failure, a 2-star win, a 2-star win whose pattern
+## has four operators (its strip above the text, inside its card and the
+## view, tiles fitted to its width) and a 3-star win are stacked:
 ## the outcome on top and outside any scroll, the tabs under it (whole
 ## words, never cut), the page under them with room to scroll inside, the
 ## footer on screen with the main button full width and the others two per
@@ -85,6 +87,8 @@ extends SceneTree
 const GameSession := preload("res://src/systems/game_session.gd")
 const AttemptAnalysis := preload("res://src/systems/attempt_analysis.gd")
 const MissedPattern := preload("res://src/systems/missed_pattern.gd")
+const GameTypes := preload("res://src/systems/game_types.gd")
+const LevelData := preload("res://src/levels/level_data.gd")
 const MistakePictogram := preload("res://src/ui/mistake_pictogram.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const LevelComplete := preload("res://src/menus/level_complete.gd")
@@ -1208,28 +1212,39 @@ func _failed_session(level_number: int) -> GameSession:
 	return session
 
 
-## Level 2's stored solution played one wave late (the Kin placed before
-## wave 2, not wave 1): a 1-star win whose missed pattern is a perfect turn
-## (no operators). Level 3 played late misses a sequence instead, and no
-## World 1 level has a dropped action that leaves a perfect-turn win.
+## A win below 3 stars whose missed pattern is a perfect turn (no
+## operators): the old Close Call board's solution with the second action of
+## its third turn dropped. No shipped level has a spoilt win with a pattern
+## that has no operators since spec 15.38 rebuilt levels 1-10 (the levels
+## with one are listed by test_missed_pattern, which keeps the same board).
 func _perfect_turn_session() -> GameSession:
-	var level: Variant = _levels.call(&"load_level", 2)
-	var session: GameSession = GameSession.create(level)
-	while not session.is_finished:
-		var actions: Array = []
-		if session.turn_index >= 1:
-			actions = session.level.solution_actions(session.turn_index - 1).duplicate()
-		session.apply_actions(actions)
-		session.resolve_pulse()
-		if not session.is_finished:
-			session.begin_plan()
-	return session
+	return _spoilt_session(_close_call_board(), 2, 1)
 
 
-## Level `number`'s stored solution with action `index` of `turn` dropped
+## The board of level 9 before spec 15.38 ("Close Call", 8 x 8; the same
+## board as test_missed_pattern's _close_call_board()): its spoilt third
+## turns give the perfect-turn, denser particles and fewer operators
+## patterns. It keeps its old number 9, so the result screen names level 9.
+func _close_call_board() -> LevelData:
+	var level: LevelData = LevelData.from_dict({
+		"number": 9,
+		"name": "Close Call (old board)",
+		"grid_size": [8, 8],
+		"operators_available": {"adder": 2, "subtractor": 1, "multiplier": 0, "divider": 0},
+		"sources": [{"position": [3, 0], "type": "red", "direction": "down", "density": 6, "wave": [1, 1, 1, 1]}, {"position": [0, 5], "type": "red", "direction": "right", "density": 1, "wave": [3, 3, 3, 4]}],
+		"collection_zones": [{"position": [6, 7], "accepts": ["red"], "required": 20}],
+		"entropy": {"equilibrium_min": 30, "equilibrium_max": 70, "overload_threshold": 95, "stagnation_threshold": 5, "start": 44},
+		"turns": 4,
+		"stars": {"1_star": 900, "2_star": 1500, "3_star": 2000},
+		"solution": [{"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [2, 5], "dir": "right"}, {"op": "place", "type": "subtractor", "pos": [6, 5], "dir": "down"}, {"op": "place", "type": "adder", "pos": [3, 7], "dir": "right"}]}, {"turn": 2, "actions": [{"op": "remove", "pos": [3, 7]}, {"op": "move", "from": [2, 5], "to": [3, 5]}]}],
+	})
+	_check(level.is_valid(), "the old Close Call board is a valid level %s" % str(level.errors))
+	return level
+
+
+## `level`'s stored solution with action `index` of `turn` dropped
 ## (-1: every action of that turn).
-func _spoilt_session(number: int, turn: int, index: int) -> GameSession:
-	var level: Variant = _levels.call(&"load_level", number)
+func _spoilt_session(level: LevelData, turn: int, index: int) -> GameSession:
 	var session: GameSession = GameSession.create(level)
 	while not session.is_finished:
 		var actions: Array = session.level.solution_actions(session.turn_index).duplicate()
@@ -1646,15 +1661,15 @@ func _test_pattern_without_operators() -> void:
 
 
 ## The other kinds without operators, once each: denser particles and fewer
-## operators (level 9 spoilt), near miss (made up: no shipped solution earns
+## operators (the old Close Call board spoilt), near miss (made up: no shipped solution earns
 ## it), and a failure's pattern without points (level 19's natural start).
 func _test_other_pattern_kinds() -> void:
 	_section("the other patterns without operators")
 	var cases: Array = [
-		[MissedPattern.KIND_VALUE, _params(_spoilt_session(9, 2, -1), true), true],
-		[MissedPattern.KIND_EFFICIENCY, _params(_spoilt_session(9, 2, 0), true), true],
+		[MissedPattern.KIND_VALUE, _params(_spoilt_session(_close_call_board(), 2, -1), true), true],
+		[MissedPattern.KIND_EFFICIENCY, _params(_spoilt_session(_close_call_board(), 2, 0), true), true],
 	]
-	var near: Dictionary = _params(_spoilt_session(9, 2, 0), true)
+	var near: Dictionary = _params(_spoilt_session(_close_call_board(), 2, 0), true)
 	var near_pattern: Dictionary = {"kind": MissedPattern.KIND_NEAR_MISS, "id": "", "name": MissedPattern.NAME_NEAR_MISS,
 		"sequence": [], "wave": -1, "points": 200, "points_text": "about 200 more points", "turns": [],
 		"change": MissedPattern.near_miss_text()}
@@ -1826,7 +1841,16 @@ func _test_portrait() -> void:
 	# The win unlocks the next level, so the 2-star footer has Next level and
 	# three buttons under it (the scratch save; reset at the start).
 	_saves.call(&"record_result", int(two["level_number"]), 640, 2)
-	var kinds: Array = [["failure", params], ["2-star win", two], ["3-star win", three]]
+	# A 2-star win whose "A pattern to try" has four operators: at font 2.0
+	# its strip stands above the text and must shrink to the card's width,
+	# never widen the page (the checks of _check_portrait()).
+	var long_chain: Array[int] = [GameTypes.OpType.ADDER, GameTypes.OpType.SUBTRACTOR, GameTypes.OpType.MULTIPLIER, GameTypes.OpType.DIVIDER]
+	var long_pattern: Dictionary = {"kind": MissedPattern.KIND_SEQUENCE, "id": "", "name": MissedPattern.sequence_name(long_chain),
+		"sequence": long_chain, "wave": -1, "points": 200, "points_text": "about 200 more points", "turns": [], "change": ""}
+	long_pattern["text"] = MissedPattern.spoken(long_pattern)
+	var two_long: Dictionary = two.duplicate(true)
+	(two_long["analysis"] as Dictionary)["pattern"] = long_pattern
+	var kinds: Array = [["failure", params], ["2-star win", two], ["2-star win, four-operator pattern", two_long], ["3-star win", three]]
 	for language: StringName in [&"en", &"he"]:
 		if language != &"en":
 			_settings.call(&"set_language", language)
@@ -1843,6 +1867,8 @@ func _test_portrait() -> void:
 					await _frames(8)
 					var where: String = "%s %s %dx%d font %.1f" % [language, kind[0], frame.x, frame.y, scale]
 					_check_portrait(where, language == &"en")
+					if kind[1] == two_long:
+						await _check_pattern_strip_fits(where)
 					var current: Control = _screen()
 					if current != null and current.call(&"tab_ids").size() > 1:
 						current.call(&"cycle_tab", 1)
@@ -1859,6 +1885,27 @@ func _test_portrait() -> void:
 	await _navigate(&"level_complete", params)
 	_check(_find("OutcomeScroll") != null and _find("LeftSlot") != null, "the landscape result screen is back")
 	_check_fits("back in landscape")
+
+
+## The four-operator pattern strip is shown, inside the view and inside its
+## card, with tiles at least LevelComplete.PATTERN_MIN_SIDE.
+func _check_pattern_strip_fits(where: String) -> void:
+	var screen: Control = _screen()
+	if screen != null and screen.call(&"current_tab") != &"mistakes":
+		screen.call(&"open_tab", &"mistakes")
+		await _frames(3)
+	var strip: Control = _find("PatternStrip") as Control
+	var row: Control = _find("MissedPattern") as Control
+	if strip == null or row == null:
+		_check(false, "%s: the pattern strip is shown" % where)
+		return
+	var view: Rect2 = root.get_visible_rect()
+	var rect: Rect2 = strip.get_global_rect()
+	var side: float = float(screen.call(&"_strip_side"))
+	_check(rect.position.x >= view.position.x - 0.5 and rect.end.x <= view.end.x + 0.5 and row.get_global_rect().grow(0.5).encloses(rect),
+		"%s: the pattern strip stays inside its card and the view (%s)" % [where, str(rect)])
+	_check(side >= LevelComplete.PATTERN_MIN_SIDE and side * 5.5 <= rect.size.x + 0.5,
+		"%s: its four tiles fit its width at %.0f px" % [where, side])
 
 
 ## Whether `control` lies inside a ScrollContainer of the screen.
