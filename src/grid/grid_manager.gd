@@ -213,7 +213,7 @@ func placement_problem(op_type: int, pos: Vector2i) -> String:
 	if not in_bounds(pos):
 		return I18n.t("outside the grid")
 	if _operators.has(pos):
-		return I18n.t("cell already holds an operator")
+		return I18n.t("This cell is taken. Pick an empty cell, or move the operator first.")
 	match cell_kind(pos):
 		GameTypes.CellKind.WALL:
 			return I18n.t("cell is a %s") % Names.BARRIER

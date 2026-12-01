@@ -1633,7 +1633,7 @@ func _test_mistake_markers() -> void:
 	var toggle: Button = hud.get("mistakes_button")
 	var shown: Array = board.call("get_mistake_markers")
 	_check(board.call("mistakes_shown") and not shown.is_empty(), "the board marks the cells of turn 1 (%d markers)" % shown.size())
-	_check(toggle != null and toggle.visible and toggle.button_pressed and toggle.text == "Hide mistakes", "the HUD offers 'Hide mistakes'")
+	_check(toggle != null and toggle.visible and toggle.button_pressed and toggle.text == "Hide notes", "the HUD offers 'Hide notes'")
 	var marker: Dictionary = shown[0]
 	var cells: Array = marker["cells"]
 	var pos: Vector2i = cells[0]
@@ -1652,7 +1652,7 @@ func _test_mistake_markers() -> void:
 	toggle.button_pressed = false
 	await _frames(1)
 	_check(not board.call("mistakes_shown") and (board.call("get_mistake_markers") as Array).is_empty(), "the toggle hides the markers")
-	_check(toggle.text == "Show mistakes" and _last_announcement == "Mistake markers hidden.", "and says so")
+	_check(toggle.text == "Show notes" and _last_announcement == "Notes hidden.", "and says so")
 	_check(not str(cell.accessibility_description).contains(note), "the description drops the note while hidden")
 	toggle.button_pressed = true
 	await _frames(1)

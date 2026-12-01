@@ -35,7 +35,7 @@ extends Control
 ## countdown) right above the Pulse button, the rewind buttons with the
 ## stamina (RewindControl, spec 15.19, see REWIND below) left of the Pulse
 ## button, and the Hint, Tutorial (TUTORIAL PILL below), Restart, Menu and
-## Settings buttons, plus a "Hide mistakes" / "Show mistakes" toggle
+## Settings buttons, plus a "Hide notes" / "Show notes" toggle
 ## (MistakesButton) that is only visible while the board marks the mistakes
 ## of the last attempt (spec 15.11, set_mistakes_available(); it emits
 ## mistakes_toggled). The board's WavePacer drives WaveIndicator and
@@ -1135,9 +1135,9 @@ func mistakes_shown() -> bool:
 
 func _refresh_mistakes_button() -> void:
 	var shown: bool = mistakes_button.button_pressed
-	mistakes_button.text = I18n.t("Hide mistakes") if shown else I18n.t("Show mistakes")
-	mistakes_button.accessibility_name = I18n.t("Mistake markers: shown") if shown else I18n.t("Mistake markers: hidden")
-	mistakes_button.accessibility_description = I18n.t("Shows or hides the marks on the cells where your last attempt went wrong.")
+	mistakes_button.text = I18n.t("Hide notes") if shown else I18n.t("Show notes")
+	mistakes_button.accessibility_name = I18n.t("Notes: shown") if shown else I18n.t("Notes: hidden")
+	mistakes_button.accessibility_description = I18n.t("Shows or hides the notes from your last try on the cells.")
 	mistakes_button.tooltip_text = mistakes_button.accessibility_description
 
 
@@ -1596,7 +1596,7 @@ func _build() -> void:
 	settings_button.name = "SettingsButton"
 	HudIcons.attach(settings_button, &"settings")
 	settings_button.pressed.connect(_emit_pressed.bind(&"settings_pressed"))
-	mistakes_button = _rail_button(I18n.t("Hide mistakes"), I18n.t("Mistake markers"), "")
+	mistakes_button = _rail_button(I18n.t("Hide notes"), I18n.t("Notes"), "")
 	mistakes_button.name = "MistakesButton"
 	mistakes_button.toggle_mode = true
 	mistakes_button.button_pressed = true
@@ -2209,15 +2209,15 @@ func _set_tray_line(on: bool, edit_w: float) -> void:
 		focused.grab_focus.call_deferred()
 
 
-## The mistakes toggle keeps the width of its wider label ("Show mistakes" /
-## "Hide mistakes"), so a press never makes its row wrap anew (portrait, and
+## The mistakes toggle keeps the width of its wider label ("Show notes" /
+## "Hide notes"), so a press never makes its row wrap anew (portrait, and
 ## the landscape rows the Tutorial pill is measured against).
 func _fit_mistakes_width() -> void:
 	var face: Font = mistakes_button.get_theme_font(&"font")
 	var px: int = mistakes_button.get_theme_font_size(&"font_size")
 	var text_w: Callable = func(text: String) -> float:
 		return face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
-	var widest: float = maxf(text_w.call(I18n.t("Show mistakes")), text_w.call(I18n.t("Hide mistakes")))
+	var widest: float = maxf(text_w.call(I18n.t("Show notes")), text_w.call(I18n.t("Hide notes")))
 	var width: float = ceilf(mistakes_button.get_minimum_size().x - float(text_w.call(mistakes_button.text)) + widest)
 	if not is_equal_approx(mistakes_button.custom_minimum_size.x, width):
 		mistakes_button.custom_minimum_size.x = width
@@ -2315,6 +2315,8 @@ func _layout_portrait(notify: bool = true) -> void:
 		tutorial_button.visible = _tutorial_shown()
 	# Pulse's word goes only when Pulse does not fit beside the last row
 	# with it (or the view is narrower than PULSE_WORD_MIN_WIDTH).
+	if mistakes_button.visible:
+		_fit_mistakes_width()
 	var pulse_pick: Dictionary = _pick_pulse_rows(inner, gap, true)
 	_pulse_bare = pulse_pick[&"bare"]
 	var pulse_w: float = pulse_pick[&"pulse_w"]
@@ -2325,7 +2327,6 @@ func _layout_portrait(notify: bool = true) -> void:
 	var strip_box: StyleBox = _info_scroll.get_theme_stylebox(&"panel")
 	var in_strip: bool = false
 	if mistakes_button.visible:
-		_fit_mistakes_width()
 		var out_pick: Dictionary = _pick_pulse_rows(inner, gap, false)
 		var out_rows: Dictionary = out_pick[&"rows"]
 		var strip_inner: float = view.x - edge * 2.0 - box_margins(strip_box).x
@@ -2864,7 +2865,7 @@ func _place_tutorial_pill(inner: float) -> void:
 func _home_tutorial_pill(inner: float) -> void:
 	tutorial_button.visible = _tutorial_shown()
 	if mistakes_button.visible:
-		# A press switches "Show mistakes" / "Hide mistakes": the toggle keeps
+		# A press switches "Show notes" / "Hide notes": the toggle keeps
 		# the wider width, so the rows measured here never wrap anew.
 		_fit_mistakes_width()
 	if not _tutorial_shown():

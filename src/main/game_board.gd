@@ -1916,8 +1916,8 @@ func rewind(to_first: bool = false) -> bool:
 	var target: int = 0 if to_first else session.turn_index - 1
 	var fresh: GameSession = _rebuild_session(target)
 	if fresh == null:
-		_set_status(I18n.t("Rewind failed: the earlier waves could not be played again."), true)
-		_announce(I18n.t("Rewind failed. Nothing was changed."))
+		_set_status(I18n.t("Rewind did not work: the earlier waves could not be played again. Nothing was changed."), true)
+		_announce(I18n.t("Rewind did not work. Nothing was changed."))
 		_log_rewind_refused(&"other")
 		return false
 	if not _stamina.spend(to_first, session.turn_index):
@@ -3083,7 +3083,7 @@ func _block_reason(pos: Vector2i) -> String:
 	if not session.grid.in_bounds(pos):
 		return I18n.t("outside the grid")
 	if session.grid.has_operator(pos):
-		return I18n.t("cell already holds an operator")
+		return I18n.t("This cell is taken. Pick an empty cell, or move the operator first.")
 	match session.grid.cell_kind(pos):
 		GameTypes.CellKind.WALL:
 			return I18n.t("cell is a %s") % Names.BARRIER
@@ -5273,16 +5273,16 @@ func _begin_ending() -> void:
 				spoken += " " + I18n.t("The grid crystallizes.")
 		GameTypes.OUTCOME_OVERLOAD:
 			_show_flash(I18n.t(Names.ENDING_OVERLORD).to_upper(), ThemePalette.stage_chaos())
-			spoken = I18n.t("%s at %d percent: chaos rules. Level failed.") % [I18n.t(Names.ENDING_OVERLORD), roundi(session.chaos)]
+			spoken = I18n.t("%s at %d percent: chaos rules. This try is over; Retry starts fresh.") % [I18n.t(Names.ENDING_OVERLORD), roundi(session.chaos)]
 		GameTypes.OUTCOME_STASIS:
 			_show_flash(I18n.t(Names.ENDING_BASIS).to_upper(), GameTypes.COLOR_STASIS)
 			# Everything greys out.
 			_grid.modulate = Color(0.55, 0.57, 0.62)
 			_operator_layer.modulate = Color(0.55, 0.57, 0.62)
-			spoken = I18n.t("%s at %d percent chaos: the board is all order. Level failed.") % [I18n.t(Names.ENDING_BASIS), roundi(session.chaos)]
+			spoken = I18n.t("%s at %d percent chaos: the board is all order. This try is over; Retry starts fresh.") % [I18n.t(Names.ENDING_BASIS), roundi(session.chaos)]
 		_:
-			_show_flash(I18n.t("INCOMPLETE"), ThemePalette.text_dim())
-			spoken = I18n.t("Level not completed. %s") % _incomplete_reason(summary)
+			_show_flash(I18n.t("NOT YET"), ThemePalette.text_dim())
+			spoken = I18n.t("Not yet. %s") % _incomplete_reason(summary)
 	_announce(spoken)
 	_end_left = END_SECONDS_REDUCED if reduced else END_SECONDS
 	if _crystal.mode == CrystalField.MODE_FINALE and not reduced:
@@ -5605,7 +5605,7 @@ func _on_mistakes_toggled(shown: bool) -> void:
 	_ui_pressed()
 	_show_mistakes = shown
 	_after_mistakes_changed()
-	_announce(I18n.t("Mistake markers shown.") if shown else I18n.t("Mistake markers hidden."))
+	_announce(I18n.t("Notes shown.") if shown else I18n.t("Notes hidden."))
 	_log_add("marks", {"on": shown})
 
 
@@ -5877,6 +5877,15 @@ func _on_hint_restart_pressed() -> void:
 	restart_level()
 
 
+## What the status line says when the hint knows no way to win (spec 15.39):
+## the way back it names is one the level shows (Rewind from level 5, or on
+## every level with "Show all controls"), else only Restart.
+static func dead_end_words(p_level: LevelData, show_all: bool) -> String:
+	if HudReveal.shown(&"RewindControl", p_level, show_all):
+		return I18n.t("This try can't be won from here. Rewind a wave or restart.")
+	return I18n.t("This try can't be won from here. Restart for a fresh start.")
+
+
 ## One sentence for the status line when a new turn starts, the player has
 ## used a hint in this attempt and the board as it stands is not what the
 ## hint would pulse with ("" otherwise): the hints of a level are not over
@@ -5892,7 +5901,7 @@ func _hint_nudge(written: bool = true) -> String:
 		key = _shown_key(key)
 	var ask: String = "" if key.is_empty() else " " + I18n.t("Press %s for the hint.") % key
 	if tier == HintPlanner.TIER_LOST:
-		return I18n.t("The hint knows no way to win from here.") + ask
+		return dead_end_words(level, _show_all_controls()) + ask
 	if tier == HintPlanner.TIER_BROAD or tier == HintPlanner.TIER_CELL:
 		return I18n.t("This wave needs a new arrangement.") + ask
 	return ""

@@ -1281,7 +1281,7 @@ func _test_level_complete() -> void:
 	_check(lost.get("outcome", &"") == &"incomplete", "level 1 without operators ends incomplete")
 	await _navigate(&"level_complete", _complete_params(1, lost))
 	_check_screen(&"level_complete", "LevelComplete")
-	_check(_label_text("Heading") == "Level not completed", "the heading reads 'Level not completed'")
+	_check(_label_text("Heading") == "Not yet", "the heading reads 'Not yet'")
 	# The amount comes from the level file: level 1 has been rebalanced before
 	# (7, then 3), and this check is about the sentence, not about the number.
 	var needed: int = _level_one_required()
@@ -1331,7 +1331,7 @@ func _test_level_complete() -> void:
 	# Junk params must not break the screen.
 	await _navigate(&"level_complete", {"level_number": "x", "outcome": 12, "score": null, "summary": "nope"})
 	_check_screen(&"level_complete", "LevelComplete")
-	_check(_label_text("Heading") == "Level not completed", "junk params are treated as an incomplete level")
+	_check(_label_text("Heading") == "Not yet", "junk params are treated as an incomplete level")
 
 	# Back: Escape, then the button.
 	await _tap(&"ui_cancel")
@@ -1431,7 +1431,7 @@ func _test_what_went_wrong() -> void:
 	_check(not mistakes.is_empty(), "the analysis lists mistakes for a failure (%d)" % mistakes.size())
 	await _navigate(&"level_complete", params)
 	_check_screen(&"level_complete", "LevelComplete")
-	_check(_label_text("Heading") == "Level not completed", "the failure heading is kept")
+	_check(_label_text("Heading") == "Not yet", "the failure heading is kept")
 	_check(_find("Lead") != null, "the lead is kept")
 	_check(_find("MistakesTitle") != null and _label_text("MistakesTitle") == "What happened", "a 'What happened' section is shown")
 	_check(_find("Reason1") == null and _find("Tip1") == null, "the specific mistakes replace the generic reasons and tips")

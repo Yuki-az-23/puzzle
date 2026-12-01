@@ -658,7 +658,7 @@ func _test_failure_and_mistakes() -> void:
 		await _key(KEY_ESCAPE)
 	var hud: Node = board.get_node_or_null("HUD")
 	var toggle: Button = hud.get(&"mistakes_button") as Button if hud != null else null
-	_check(toggle != null and toggle.is_visible_in_tree(), "the HUD offers Show / Hide mistakes")
+	_check(toggle != null and toggle.is_visible_in_tree(), "the HUD offers Show / Hide notes")
 	var marks_now: Array = board.call(&"get_mistake_markers", 0)
 	_check(board.call(&"mistakes_shown") and not marks_now.is_empty() or _first_marked_turn(markers) > 1, "the board shows the mistake markers")
 

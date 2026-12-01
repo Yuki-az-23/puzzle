@@ -66,7 +66,7 @@ func test_placement_problem_messages() -> void:
 	assert_eq(grid.placement_problem(ADDER, Vector2i(9, 9)), "outside the grid")
 	assert_eq(grid.placement_problem(DIVIDER, Vector2i(1, 1)), "no Prism left in stock")
 	grid.place(ADDER, Vector2i(1, 1), UP)
-	assert_eq(grid.placement_problem(ADDER, Vector2i(1, 1)), "cell already holds an operator")
+	assert_eq(grid.placement_problem(ADDER, Vector2i(1, 1)), "This cell is taken. Pick an empty cell, or move the operator first.")
 
 
 func test_placement_code_agrees_with_placement_problem() -> void:

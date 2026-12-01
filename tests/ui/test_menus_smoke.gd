@@ -472,6 +472,11 @@ func _test_level_select() -> void:
 	var status3: Label = (_find("Level_03") as Node).find_child("Status", true, false) as Label
 	_check(status3 != null and not status3.visible, "a locked card has no 'Locked' word on it")
 	_check(String((_find("Level_03") as Button).accessibility_name).contains("locked"), "the accessible name still says locked")
+	var lock3: Label = (_find("Level_03") as Node).find_child("LockCaption", true, false) as Label
+	_check(lock3 != null and lock3.is_visible_in_tree() and lock3.text == "Earn at least one star on level 2 to unlock it.", "a locked card shows the unlock caption for its level (%s)" % (lock3.text if lock3 != null else "missing"))
+	_check(lock3 != null and lock3.size.x >= 120.0, "the caption has room to read (%.0f px wide)" % (lock3.size.x if lock3 != null else 0.0))
+	var lock1: Label = (_find("Level_01") as Node).find_child("LockCaption", true, false) as Label
+	_check(lock1 != null and not lock1.visible, "an open card shows no unlock caption")
 	var stars1: Control = screen.call(&"stars_for", 1)
 	_check(stars1 != null and int(stars1.get(&"earned")) == 2 and int(stars1.get(&"total")) == 3, "level 1 shows 2 of 3 star LEDs")
 	var stars3: Control = screen.call(&"stars_for", 3)
@@ -1217,6 +1222,18 @@ func _check_select_portrait(where: String, view: Rect2, expect_two: bool) -> voi
 			short.append(String(control.name))
 	_check(outside.is_empty(), "%s: nothing sticks out at the side %s" % [where, str(outside)])
 	_check(short.is_empty(), "%s: every card is at least 44 px tall %s" % [where, str(short)])
+	var captions: int = 0
+	var bad_captions: PackedStringArray = PackedStringArray()
+	for node: Node in screen.find_children("Level_*", "Button", true, false):
+		var caption: Label = node.find_child("LockCaption", true, false) as Label
+		if caption == null or not caption.is_visible_in_tree():
+			continue
+		captions += 1
+		var number: int = int(String(node.name).trim_prefix("Level_"))
+		var inside: bool = (node as Control).get_global_rect().grow(0.5).encloses(caption.get_global_rect())
+		if caption.text != "Earn at least one star on level %d to unlock it." % (number - 1) or not inside:
+			bad_captions.append("%s '%s'" % [node.name, caption.text])
+	_check(captions > 0 and bad_captions.is_empty(), "%s: a locked card shows its unlock caption inside the card (%d, %s)" % [where, captions, str(bad_captions)])
 
 
 ## The arrow keys walk the visual rows at 390x664 (two columns, worlds of

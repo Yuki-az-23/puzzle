@@ -153,7 +153,7 @@ func test_solution_with_an_illegal_action() -> void:
 			{"op": "place", "type": "adder", "pos": [3, 3], "dir": "left"},
 		]}],
 	})
-	assert_eq(twice, PackedStringArray(["solution turn 0: action 1: place adder at [3, 3]: cell already holds an operator"]))
+	assert_eq(twice, PackedStringArray(["solution turn 0: action 1: place adder at [3, 3]: This cell is taken. Pick an empty cell, or move the operator first."]))
 
 	var nothing_there: PackedStringArray = _problems({"solution": [{"turn": 0, "actions": [
 		{"op": "place", "type": "adder", "pos": [3, 3], "dir": "down"},

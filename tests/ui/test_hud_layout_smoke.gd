@@ -1621,7 +1621,7 @@ func _check_portrait_mistakes(board: Control, label: String, cell: float) -> voi
 	toggle.button_pressed = false
 	await _frames(3)
 	var after: Rect2 = board.call("get_cell_rect", Vector2i.ZERO)
-	_check(toggle.text == "Show mistakes" and after.is_equal_approx(first_before)
+	_check(toggle.text == "Show notes" and after.is_equal_approx(first_before)
 		and panel.get_global_rect().is_equal_approx(panel_before)
 		and strip.get_global_rect().is_equal_approx(strip_before)
 		and toggle.get_global_rect().is_equal_approx(rect),

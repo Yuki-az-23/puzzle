@@ -768,7 +768,7 @@ func _on_tab_toggled(pressed: bool, index: int) -> void:
 static func explain_failure(p_outcome: StringName, p_summary: Dictionary, limits: Dictionary = {}) -> Dictionary:
 	var reasons: Array[String] = []
 	var tips: Array[String] = []
-	var heading: String = I18n.t("Level not completed")
+	var heading: String = I18n.t("Not yet")
 	var lead: String = ""
 	var has_chaos: bool = p_summary.has("chaos") and bool(p_summary.get("entropy_enabled", true))
 	var chaos: float = _number(p_summary, "chaos", 50.0)

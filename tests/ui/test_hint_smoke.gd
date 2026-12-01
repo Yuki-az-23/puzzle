@@ -50,6 +50,7 @@ const HintFollower := preload("res://tests/hint_follower.gd")
 const LevelArgs := preload("res://tests/level_args.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 
+const GameBoard := preload("res://src/main/game_board.gd")
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
 const SCRATCH_SAVE: String = "user://test_hint_smoke_save.cfg"
 const SCRATCH_SETTINGS: String = "user://test_hint_smoke_settings.cfg"
@@ -148,6 +149,7 @@ func _run() -> void:
 	_check(not levels.is_empty(), "shipped levels with solutions exist")
 
 	await _test_ready(levels)
+	_test_dead_end_words(levels)
 	await _test_lost(levels)
 	await _test_following(levels)
 	await _test_chip(levels)
@@ -254,6 +256,27 @@ func _test_ready(levels: Array[LevelData]) -> void:
 # ----------------------------------------------------------------------------
 # Part 2: lost, and Restart
 # ----------------------------------------------------------------------------
+
+## The dead-end words (spec 15.39) name Rewind only where the level shows it.
+func _test_dead_end_words(levels: Array[LevelData]) -> void:
+	print("")
+	print("--- dead end: the words name a way back the level shows ---")
+	var three: LevelData = null
+	var ten: LevelData = null
+	for level: LevelData in levels:
+		if level.number == 3:
+			three = level
+		elif level.number == 10:
+			ten = level
+	_check(three != null and ten != null, "levels 3 and 10 are loaded")
+	if three == null or ten == null:
+		return
+	var restart_form: String = "This try can't be won from here. Restart for a fresh start."
+	var rewind_form: String = "This try can't be won from here. Rewind a wave or restart."
+	_check(GameBoard.dead_end_words(three, false) == restart_form, "level 3 (no Rewind) says Restart only")
+	_check(GameBoard.dead_end_words(ten, false) == rewind_form, "level 10 says Rewind a wave or restart")
+	_check(GameBoard.dead_end_words(three, true) == rewind_form, "Show all controls puts Rewind into level 3's words")
+
 
 func _test_lost(levels: Array[LevelData]) -> void:
 	print("")
