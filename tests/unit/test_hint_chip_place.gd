@@ -127,3 +127,27 @@ func test_chip_band_is_between_the_parts_above_and_below_the_board() -> void:
 			assert_false(band.intersects(rects[id] as Rect2), "the band is under no %s" % String(id))
 	assert_eq(GameBoard.call(&"chip_band", {}, 360.0, 8.0, Rect2(1.0, 2.0, 3.0, 4.0)), Rect2(1.0, 2.0, 3.0, 4.0),
 		"no plan: the fallback area")
+
+
+# The room for the stage's floor under the grid (GameBoard.floor_room(),
+# spec 15.34 draft): down to the nearest part below the grid's bottom edge,
+# the board area's end when none is below it, never negative.
+func test_floor_room_reaches_the_nearest_part_below_the_grid() -> void:
+	var GameBoard: GDScript = load("res://src/main/game_board.gd") as GDScript
+	var rects: Dictionary = {
+		&"levels": Rect2(16.0, 16.0, 44.0, 44.0),
+		&"board": Rect2(100.0, 150.0, 160.0, 160.0),
+		&"key_line": Rect2(16.0, 470.0, 300.0, 16.0),
+		&"row_1": Rect2(16.0, 360.0, 300.0, 44.0),
+		&"pulse": Rect2(250.0, 420.0, 94.0, 60.0),
+	}
+	assert_near(float(GameBoard.call(&"floor_room", rects, 310.0, 500.0)), 50.0,
+		"from the grid's bottom to the control row's top, the nearest part below", 0.001)
+	assert_near(float(GameBoard.call(&"floor_room", {&"board": Rect2(0.0, 0.0, 10.0, 10.0), &"levels": Rect2(0.0, 0.0, 44.0, 44.0)}, 310.0, 500.0)), 190.0,
+		"no part below the grid: down to the board area's end", 0.001)
+	assert_near(float(GameBoard.call(&"floor_room", {}, 310.0, 300.0)), 0.0,
+		"an area that ends above the grid gives no room, never less than 0", 0.001)
+	# A part that starts half a pixel above the grid's bottom still counts as
+	# below it (rounding of the plan's rects).
+	assert_near(float(GameBoard.call(&"floor_room", {&"row_1": Rect2(0.0, 309.7, 10.0, 10.0)}, 310.0, 500.0)), 0.0,
+		"a part touching the grid's bottom leaves no room", 0.001)

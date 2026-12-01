@@ -120,9 +120,9 @@ extends Control
 ##       with "Here is how this level works." on the status line behind it;
 ##     - otherwise a level with a "cue" shows it on the status line
 ##       (_show_cue(): the cue plus "Press T for the tutorial.", key-free
-##       while key hints are hidden; upright the HUD may show the shorter
-##       cue_short_text() where the whole cue cannot get its lines, Hud
-##       CUE LINES); it holds nothing (the wave clock runs)
+##       while key hints are hidden; the HUD's help sentence shows it in
+##       at most two lines, whole in its tooltip); it holds nothing (the
+##       wave clock runs)
 ##       and the first board action ends it (_log_add() -> _dismiss_cue();
 ##       any other status line replaces it too);
 ##     - every other level opens straight onto the board.
@@ -1230,9 +1230,10 @@ func cue_text(written: bool = true) -> String:
 
 
 ## The cue's shorter written form while key hints are hidden ("" with keys
-## shown or without a cue): "New: Echo [*]. Tap Tutorial." The upright HUD
-## shows it only where the whole cue_text() cannot get its lines (spec 15.30,
-## amendment 2026-11-25; Hud CUE LINES); screen readers keep cue_text(false).
+## shown or without a cue): "New: Echo [*]. Tap Tutorial." (spec 15.30,
+## amendment 2026-11-25). It is passed to Hud.set_status(), which does not
+## show it since the help sentence has one rule for every line (spec 15.34
+## draft); screen readers keep cue_text(false).
 func cue_short_text() -> String:
 	if level == null or not level.has_cue() or Keycap.hints_shown():
 		return ""

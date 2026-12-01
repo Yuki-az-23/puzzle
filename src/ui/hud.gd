@@ -121,9 +121,13 @@ extends Control
 ##   places them in the control row and passes the board's state on
 ##   (set_rewind_state()); the board connects to the control's signals. They
 ##   never change parents. While a press of it (or of the rewind key) is
-##   down (RewindControl.press_down()) a re-fit waits for press_released,
-##   so a window re-fitted or turned mid-press (spec 15.25) never drops the
-##   press half-way.
+##   down (RewindControl.press_down()) a re-fit waits for press_released
+##   (_relayout() returns at once, _keep_rewind_put(); board_area(),
+##   layout_plan() and page_min_height() give the last plan meanwhile), so
+##   a window re-fitted or turned mid-press (spec 15.25) never slides the
+##   control row from under the pointer and never drops the press half-way.
+##   The release lays the HUD out again, deferred, and emits
+##   board_area_changed when the area moved.
 ##
 ## PULSE WORD: Pulse shows its play triangle with the word "Pulse" (and the
 ##   replay's skip sign with "Skip"), and the icon alone where its widest
@@ -286,7 +290,7 @@ const METER_MAX_SEGMENTS: int = 16
 const ROW_GAP: int = 8
 ## Redraws of the Pulse button's halo per second (it breathes slowly).
 const GLOW_FPS: float = 20.0
-## Upright tablets (TABLET PANEL in PORTRAIT): Pulse's widest width in
+## Upright tablets (BoardLayout, Pulse's rect): Pulse's widest width in
 ## points (253 px at 1024x1366), so the largest tablet keeps a Pulse of a
 ## comfortable size; a longer label keeps its own width. BoardLayout's
 ## number (spec 15.34 draft), aliased here.
@@ -351,9 +355,6 @@ var _pulse_planning_bare_width: float = 0.0
 ## and "Skip", and the sign alone (_pulse_button_widest()).
 var _skip_full_width: float = 0.0
 var _skip_bare_width: float = 0.0
-## The Pulse button's tallest minimum height over those labels (portrait: the
-## panel keeps one height between planning and replay).
-var _pulse_tallest: float = 0.0
 ## True when the replay face leaves out "Skip" because the sign and the
 ## word do not fit the Pulse button's room (_place_rewind()).
 var _skip_bare: bool = false
@@ -382,12 +383,10 @@ var _zone_reserve: PackedInt32Array = PackedInt32Array()
 var _mode: StringName = MODE_PLAN
 var _status_is_error: bool = false
 ## True while the status line shows the level's cue (spec 15.30, set_status()
-## with `cue`): upright it then shows the whole cue (CUE LINES in PORTRAIT).
+## with `cue`).
 var _status_cue: bool = false
-## The status line's text as given to set_status() (the label may show the
-## cue's shorter form instead, CUE LINES) and the cue's shorter form.
+## The status line's text as given to set_status().
 var _status_full: String = ""
-var _status_cue_short: String = ""
 ## The level's hint text, read only by the screen reader (set_hint_note()).
 var _hint_note: String = ""
 ## Portrait form (spec 15.25), fixed when the HUD is built: Main reopens the
@@ -617,15 +616,15 @@ static func zone_reserve_count(zone: Dictionary) -> int:
 ## here: cell is a wall"). `spoken`: the line's screen-reader name when it
 ## differs from `text` (the board leaves key names out of the written line on
 ## a touch phone and keeps them in the spoken one, spec 15.23); "" = `text`.
-## `cue`: the line is the level's cue (spec 15.30); upright the status line
-## then takes as many lines as the whole cue needs (CUE LINES in PORTRAIT),
-## and the next status line without it goes back to the normal rule.
-## `cue_short`: with `cue`, the cue's shorter form (a shorter ending), shown
-## upright only where the whole `text` cannot get its lines (CUE LINES).
-func set_status(text: String, is_error: bool = false, spoken: String = "", cue: bool = false, cue_short: String = "") -> void:
+## `cue`: the line is the level's cue (spec 15.30; status_cue_shown()). The
+## help sentence shows it like any other line: at most two lines, cut with
+## "..." after that, whole in its tooltip and accessible name.
+## `_cue_short`: the cue's shorter form (GameBoard.cue_short_text()); kept in
+## the signature for its callers, not shown since the help sentence has one
+## rule for every line (spec 15.34 draft, B.1).
+func set_status(text: String, is_error: bool = false, spoken: String = "", cue: bool = false, _cue_short: String = "") -> void:
 	_status_cue = cue and not text.is_empty()
 	_status_full = text
-	_status_cue_short = cue_short if _status_cue else ""
 	_status_is_error = is_error
 	_status_label.text = text
 	_status_label.accessibility_name = text if spoken.is_empty() else spoken
@@ -950,7 +949,7 @@ func apply_theme() -> void:
 	ThemePalette.restyle_tree(self)
 	_style_rail()
 	set_process(_mode == MODE_PLAN and not UiStyle.reduced_motion() and not UiStyle.high_contrast())
-	set_status(_status_full, _status_is_error, _status_label.accessibility_name, _status_cue, _status_cue_short)
+	set_status(_status_full, _status_is_error, _status_label.accessibility_name, _status_cue)
 	entropy_gauge.apply_theme()
 	wave_preview.apply_theme()
 	operator_tray.apply_theme()
@@ -1208,20 +1207,6 @@ static func flow_lines(widths: Array[float], width: float, gap: float) -> Array[
 	return lines
 
 
-## The mistakes toggle keeps the width of its wider label ("Show notes" /
-## "Hide notes"), so a press never makes its row wrap anew (portrait, and
-## the landscape rows the Tutorial pill is measured against).
-func _fit_mistakes_width() -> void:
-	var face: Font = mistakes_button.get_theme_font(&"font")
-	var px: int = mistakes_button.get_theme_font_size(&"font_size")
-	var text_w: Callable = func(text: String) -> float:
-		return face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
-	var widest: float = maxf(text_w.call(I18n.t("Show notes")), text_w.call(I18n.t("Hide notes")))
-	var width: float = ceilf(mistakes_button.get_minimum_size().x - float(text_w.call(mistakes_button.text)) + widest)
-	if not is_equal_approx(mistakes_button.custom_minimum_size.x, width):
-		mistakes_button.custom_minimum_size.x = width
-
-
 ## True while the view is too narrow for Pulse's and Skip's word
 ## (PULSE_WORD_MIN_WIDTH).
 func _pulse_word_dropped() -> bool:
@@ -1334,6 +1319,11 @@ static func _plan_form() -> StringName:
 ## area moved, unless `notify` is false (the board is asking).
 func _relayout(notify: bool = true) -> void:
 	if _laying_out or pulse_button == null:
+		return
+	# A press of the rewind control is down: the re-fit waits for its
+	# release (REWIND in the header), or the control row would slide from
+	# under the pointer and the hold would stop counting.
+	if not _plan.is_empty() and _keep_rewind_put():
 		return
 	var view: Vector2 = _view_size()
 	if view.x < 1.0 or view.y < 1.0:
@@ -1609,7 +1599,6 @@ func _pulse_button_widest() -> float:
 	if not pulse_button.is_inside_tree() and _pulse_planning_width > 0.0:
 		return maxf(maxf(_pulse_planning_width, _skip_full_width), maxf(_skip_bare_width, _pulse_planning_bare_width))
 	var widest: float = 0.0
-	_pulse_tallest = 0.0
 	for index: int in forms.size():
 		HudIcons.set_icon(pulse_button, forms[index][0])
 		HudIcons.set_word(pulse_button, forms[index][1])
@@ -1618,7 +1607,6 @@ func _pulse_button_widest() -> float:
 		var least: Vector2 = pulse_button.custom_minimum_size.max(pulse_button.get_minimum_size()) if pulse_button.is_inside_tree() else pulse_button.get_combined_minimum_size()
 		var width: float = least.x
 		widest = maxf(widest, width)
-		_pulse_tallest = maxf(_pulse_tallest, least.y)
 		match index:
 			0: _pulse_planning_width = width
 			1: _skip_full_width = width
@@ -1647,21 +1635,6 @@ func _apply_compact(compact: bool, force: bool = false) -> void:
 	# variation's font.
 	pulse_button.theme_type_variation = UiStyle.BUTTON_PULSE_COMPACT if compact else UiStyle.BUTTON_PULSE
 	_refresh_key_line()
-
-
-## Lines `text` takes in the status line at `width` (its font, word wrap as
-## the label's; a pixel less room, so a measured fit never wraps on
-## screen). At least 1.
-func _status_text_lines(text: String, width: float) -> int:
-	if text.is_empty() or width <= 1.0:
-		return 1
-	var font: Font = _status_label.get_theme_font(&"font")
-	var px: int = _status_label.get_theme_font_size(&"font_size")
-	var style: StyleBox = _status_label.get_theme_stylebox(&"normal")
-	var room: float = width - (style.get_minimum_size().x if style != null else 0.0) - 1.0
-	var flags: int = TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE
-	var height: float = font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, room, px, -1, flags).y
-	return maxi(1, ceili(height / font.get_height(px) - 0.05))
 
 
 func _emit_pressed(signal_name: StringName) -> void:

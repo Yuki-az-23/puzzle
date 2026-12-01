@@ -4,7 +4,7 @@ extends "res://tests/test_base.gd"
 ## squeezed controls, children outside their parent, scroll regions (allowed
 ## to scroll down or not, never sideways), cut text (labels with uppercase,
 ## buttons, rich text; tooltips that carry the whole text; settings help text
-## above font scale 1.0) and the HUD rail width rule (style spec 4.3).
+## above font scale 1.0).
 ## Plain Controls with set rects are added to the test tree and freed again.
 
 const LayoutMeasurer := preload("res://screens/layout_measurer.gd")
@@ -284,27 +284,3 @@ func test_a_rich_text_label_that_does_not_fit_its_content_is_cut() -> void:
 	rich.size = Vector2(300, 10)
 	assert_eq(LayoutMeasurer.rich_cut(rich), 0.0, "fit_content grows with its text")
 
-
-func test_an_upright_view_has_no_rail() -> void:
-	for view: Vector2 in [Vector2(390, 664), Vector2(360, 560), Vector2(768, 1024)]:
-		var row: Dictionary = LayoutMeasurer.rail_row(0.0, 2.0, view)
-		assert_eq(row["short_by"], 0.0, "portrait %s: no rail to measure" % str(view))
-		assert_eq(row["detail"], "portrait: no rail")
-		assert_eq(row["region"], "rail")
-	assert_eq(LayoutMeasurer.rail_row(0.0, 1.0, Vector2(1280, 720))["short_by"], 392.0, "a landscape view keeps the rule")
-
-
-func test_the_rail_rule_of_style_spec_4_3() -> void:
-	var base: Vector2 = Vector2(1280, 720)
-	assert_eq(LayoutMeasurer.rail_row(392.0, 1.0, base)["short_by"], 0.0)
-	assert_eq(LayoutMeasurer.rail_row(392.0, 0.8, base)["short_by"], 0.0)
-	assert_eq(LayoutMeasurer.rail_row(400.0, 1.0, base)["short_by"], 8.0, "wider than 392 at 1.0")
-	assert_eq(LayoutMeasurer.rail_row(380.0, 1.0, base)["short_by"], 12.0, "narrower than 392 at 1.0")
-	assert_eq(LayoutMeasurer.rail_row(480.0, 2.0, base)["short_by"], 0.0)
-	assert_eq(LayoutMeasurer.rail_row(436.0, 1.25, base)["short_by"], 0.0)
-	assert_eq(LayoutMeasurer.rail_row(500.0, 2.0, base)["short_by"], 20.0, "never past 480")
-	assert_eq(LayoutMeasurer.rail_row(370.0, 1.5, base)["short_by"], 22.0, "never under 392 at a large scale")
-	assert_eq(LayoutMeasurer.rail_row(500.0, 1.5, Vector2(1920, 1080))["short_by"], 20.0, "the same rule on a larger window")
-	assert_eq(LayoutMeasurer.rail_row(400.0, 1.0, Vector2(960, 540))["short_by"], 0.0, "a compact rail has its own width")
-	assert_eq(LayoutMeasurer.rail_row(490.0, 2.0, Vector2(960, 540))["short_by"], 10.0, "but is capped at 480 too")
-	assert_eq(LayoutMeasurer.rail_row(400.0, 1.0, base)["region"], "rail")

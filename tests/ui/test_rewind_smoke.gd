@@ -225,6 +225,7 @@ func _run() -> void:
 	await _test_views_after_rewind()
 	await _test_controls()
 	await _test_slide_off()
+	await _test_refit_mid_press()
 	await _test_lost_release()
 	await _test_disabled_says_why()
 	await _test_sizes(Vector2(1280.0, 720.0))
@@ -1149,6 +1150,42 @@ func _test_slide_off() -> void:
 	await _frames(1)
 	_check(_session_of(board).turn_index == 1 and _stamina.stamina == 1, "Space pressed and released on the button is a tap")
 	_check_no_errors("in the slide-off cases")
+	await _free_board(board)
+
+
+## A re-fit while the Rewind button is pressed waits for the release (Hud
+## REWIND): the button stays under the pointer and the hold completes.
+func _test_refit_mid_press() -> void:
+	_section("controls: a re-fit mid-press waits for the release")
+	var board: Control = await _board_on_wave_three()
+	var control: RewindControl = _control_of(board)
+	var hud: Control = _hud_of(board)
+	var frame: Control = board.get_parent() as Control
+	var before: Rect2 = control.rewind_button.get_global_rect()
+	var on_button: Vector2 = before.get_center()
+	_mouse_button(on_button, true)
+	_check(control.is_holding(), "the press starts on the button")
+	control.step(0.3)
+	frame.size = Vector2(1024.0, 600.0)
+	await _frames(3)
+	_check(hud.size.is_equal_approx(Vector2(1024.0, 600.0)), "the HUD took the new size (%s)" % str(hud.size))
+	_check(control.rewind_button.get_global_rect().is_equal_approx(before),
+		"the button stays where it was pressed (%s, was %s)" % [str(control.rewind_button.get_global_rect()), str(before)])
+	_check(control.is_holding(), "the press is still down")
+	control.step(0.45)
+	_check(_session_of(board).turn_index == 0 and _stamina.stamina == 1, "the hold completes: wave 1 (wave %d)" % [_session_of(board).turn_index + 1])
+	_mouse_button(on_button, false)
+	await _frames(3)
+	var plan: Dictionary = hud.call("layout_plan") as Dictionary
+	var rects: Dictionary = plan.get(&"rects", {}) as Dictionary
+	var inside: bool = true
+	for id: Variant in rects:
+		var rect: Rect2 = rects[id]
+		inside = inside and rect.end.x <= 1024.5 and rect.end.y <= 600.5
+	_check(not rects.is_empty() and inside and is_equal_approx((hud.get("_plan_for") as Vector2).x, 1024.0),
+		"after the release the HUD is laid out for the new size")
+	_check(int(board.call("get_rewinds_used")) == 1, "the release adds nothing")
+	_check_no_errors("in the re-fit mid-press case")
 	await _free_board(board)
 
 

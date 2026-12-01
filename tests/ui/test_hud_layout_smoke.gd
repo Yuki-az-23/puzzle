@@ -1260,6 +1260,11 @@ func _test_focus_walk(n: int, frame: Vector2) -> void:
 		UiStyle.set_form(UiStyle.FORM_UPRIGHT)
 	var board: Control = await _make_board(n, frame)
 	await _frames(2)
+	if upright:
+		var hud: Control = _any_hud(board)
+		var info_first: Control = hud.call("info_first_focus") as Control
+		_check(info_first == hud.get("wave_indicator") and info_first.is_visible_in_tree(),
+			"upright level %d %s: the header's first focus is the wave readout, on screen (%s)" % [n, at, str(info_first.name) if info_first != null else "none"])
 	var start: Control = root.gui_get_focus_owner()
 	if start == null:
 		(_any_hud(board).call("first_focus") as Control).grab_focus()

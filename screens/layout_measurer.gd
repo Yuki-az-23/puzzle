@@ -45,17 +45,8 @@ extends RefCounted
 ## is read node by node while walking down from `screen` (a hidden parent
 ## hides its subtree), so it also works on a tree not yet inside a SceneTree.
 ##
-## rail_row(width, font_scale, view) checks the HUD rail rule of style spec
-## 4.3 / 5.4: at BASE_VIEW (1280x720) and up the rail is RAIL_BASE (392) wide
-## at font scale 1.0 and below and grows with the font scale to at most
-## RAIL_MAX (480); a compact window is only held to RAIL_MAX. An upright
-## view (UiStyle.is_portrait(view, false), the portrait layout) has no rail:
-## the row is short by 0 with the detail "portrait: no rail".
-##
 ## Pure measuring on an existing tree: it changes nothing, so the unit test
 ## (tests/unit/test_layout_measurer.gd) builds plain Controls with set rects.
-
-const UiStyle := preload("res://src/ui/ui_style.gd")
 
 const SLACK: float = 0.5
 ## The "parent" row ignores overflows up to this many px: containers place
@@ -67,11 +58,6 @@ const TOOLTIP_DEPTH: int = 5
 ## Settings help labels (accessibility_settings.gd): above font scale 1.0 a
 ## tooltip never excuses cutting them (style spec 5.4).
 const HELP_LABEL_NAMES: PackedStringArray = ["RowHelp", "ControlsHelp"]
-## The HUD rail width at font scale 1.0 and its largest width (spec 4.3, 5.4).
-const RAIL_BASE: float = 392.0
-const RAIL_MAX: float = 480.0
-## The base layout size; smaller windows use the compact layout (spec 15.16).
-const BASE_VIEW: Vector2 = Vector2(1280.0, 720.0)
 
 
 ## Measures `screen` against `view` (global coordinates). `scroll_ok` lists
@@ -120,32 +106,6 @@ static func squeeze(control: Control) -> float:
 static func shortfall(minimum: Vector2, size: Vector2) -> float:
 	var need: Vector2 = minimum - size
 	return maxf(0.0, maxf(need.x, need.y))
-
-
-## The rail rule of style spec 4.3 / 5.4 for a rail `width` px wide at
-## `font_scale` in a `view` sized window: region "rail", short by how far the
-## width is off the allowed range. An upright view has no rail (portrait
-## layout): short by 0, detail "portrait: no rail".
-static func rail_row(width: float, font_scale: float, view: Vector2) -> Dictionary:
-	var row: Dictionary = {"region": "rail", "short_by": 0.0, "detail": ""}
-	if UiStyle.is_portrait(view, false):
-		row["detail"] = "portrait: no rail"
-		return row
-	var low: float = 0.0
-	var high: float = RAIL_MAX
-	var rule: String = "at most %d" % int(RAIL_MAX)
-	if view.x >= BASE_VIEW.x and view.y >= BASE_VIEW.y:
-		low = RAIL_BASE
-		if font_scale <= 1.0 + 0.001:
-			high = RAIL_BASE
-			rule = "%d at font scale %.1f" % [int(RAIL_BASE), font_scale]
-		else:
-			rule = "%d to %d at font scale %.1f" % [int(RAIL_BASE), int(RAIL_MAX), font_scale]
-	var off: float = maxf(low - width, width - high)
-	if off > SLACK:
-		row["short_by"] = off
-		row["detail"] = "rail %.0f px wide, the rule is %s" % [width, rule]
-	return row
 
 
 ## How many pixels the text of `control` (a Label, Button or RichTextLabel) is
