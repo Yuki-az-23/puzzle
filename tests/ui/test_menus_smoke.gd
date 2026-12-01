@@ -80,6 +80,21 @@ const UiStyle := preload("res://src/ui/ui_style.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 const CalmShadeBox := preload("res://src/ui/calm_shade_box.gd")
 const HudIcons := preload("res://src/ui/hud_icons.gd")
+const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
+const PlayDataConsent := preload("res://src/ui/play_data_consent.gd")
+
+
+## Records what the sender would send (the "Not now" pass): nothing goes out.
+class TelemetryRecorder:
+	extends PlayTelemetry.Platform
+	var requests: Array[Array] = []
+
+	func send(id: int, method: String, path: String, body: String) -> bool:
+		requests.append([id, method, path, body])
+		return true
+
+	func read_signup_token() -> String:
+		return ""
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const SCRATCH_SAVE: String = "user://test_menus_smoke_save.cfg"
@@ -204,6 +219,7 @@ func _run() -> void:
 	await _test_title()
 	await _test_title_progress()
 	await _test_consent_look()
+	await _test_consent_not_now()
 	await _test_level_select()
 	await _test_high_contrast()
 	await _test_compact()
@@ -679,13 +695,16 @@ func _test_consent_look() -> void:
 				_check_card_look(at, dialog, view, hc)
 				var buttons: Array = dialog.get(&"buttons")
 				var least: Button = buttons[0] as Button
-				_check(String(least.name) in ["CountsOnlyButton", "AgeNoButton", "KeepButton"] and least.has_focus(),
+				_check(String(least.name) in ["NotNowButton", "AgeNoButton", "KeepButton"] and least.has_focus(),
 					"%s: the focus starts on the least data (%s)" % [at, least.name])
+				if mode == &"choices":
+					_check_four_equal(at, dialog)
 				_key(KEY_ESCAPE)
 				await _frames(2)
 				_check(screen.call(&"consent_dialog") == null, "%s: Escape answers it" % at)
 				_settings.set(&"play_data_age_ok", -1)
 				_settings.set(&"play_data_terms_seen", 0)
+				_settings.set(&"play_data_not_now", 0)
 			screen.call(&"show_browser_note", screen.call(&"browser_note", "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"))
 			await _frames(3)
 			var note: PanelContainer = _find("BrowserNote") as PanelContainer
@@ -697,6 +716,86 @@ func _test_consent_look() -> void:
 	await _set_setting(&"high_contrast_mode", &"high_contrast_mode", false)
 	root.size = Vector2i(1280, 720)
 	await _frames(3)
+	await _navigate(&"title")
+
+
+## The choices card's four buttons (spec 15.37): Not now first, then the
+## three sharing choices, all of one width (within 1 px) and at least 44 px.
+func _check_four_equal(at: String, dialog: Control) -> void:
+	var names: Array[String] = []
+	var widths: Array[float] = []
+	for button: Button in dialog.get(&"buttons"):
+		names.append(String(button.name))
+		widths.append(button.size.x)
+	_check(names == ["NotNowButton", "CountsOnlyButton", "ShareResultsButton", "ShareDetailedButton"],
+		"%s: four buttons, Not now first (%s)" % [at, str(names)])
+	var narrowest: float = widths.min() if not widths.is_empty() else 0.0
+	var widest: float = widths.max() if not widths.is_empty() else 0.0
+	_check(widest - narrowest <= 1.0 and narrowest >= UiStyle.SIZE_TARGET - 0.5, "%s: the four buttons are one width (%s)" % [at, str(widths)])
+
+
+## "Not now" on the web's play data card (spec 15.37): at 1280x720, 960x540
+## and 390x664 the title asks on its own, the card has four buttons of one
+## width that fit with 44 px targets, the focus is on "Not now", and Escape
+## answers "Not now": the card closes, only the count is stored (sharing
+## stays off, the question stays unanswered), nothing is sent, and the menu
+## works again; the title does not ask again in the same launch.
+func _test_consent_not_now() -> void:
+	_section("play data card: Not now (spec 15.37)")
+	var telemetry: PlayTelemetry = _main.get_node_or_null("PlayTelemetry") as PlayTelemetry
+	var recorder: TelemetryRecorder = TelemetryRecorder.new()
+	var real_platform: PlayTelemetry.Platform = telemetry.platform if telemetry != null else null
+	var real_queue: String = telemetry.queue_path if telemetry != null else ""
+	if telemetry != null:
+		telemetry.use_platform(recorder)
+		telemetry.queue_path = "user://test_menus_smoke_queue.json"
+	PlayTelemetry.web_override = 1
+	for frame: Vector2i in [Vector2i(1280, 720), Vector2i(960, 540), Vector2i(390, 664)]:
+		_settings.set(&"share_play_data", &"off")
+		_settings.set(&"play_data_asked", false)
+		_settings.set(&"play_data_not_now", 0)
+		PlayDataConsent.asked_this_launch = false
+		await _resize(frame)
+		await _navigate(&"title")
+		await _frames(3)
+		var where: String = "web %dx%d" % [frame.x, frame.y]
+		var screen: Control = _screen() as Control
+		var dialog: Control = screen.call(&"consent_dialog") as Control if screen != null else null
+		_check(dialog != null, "%s: the title asks" % where)
+		if dialog == null:
+			continue
+		var view: Rect2 = root.get_visible_rect()
+		_check_four_equal(where, dialog)
+		var off: PackedStringArray = PackedStringArray()
+		for button: Button in dialog.get(&"buttons"):
+			var rect: Rect2 = button.get_global_rect()
+			if not view.grow(0.5).encloses(rect) or rect.size.y < UiStyle.SIZE_TARGET - 0.5 or rect.size.x < UiStyle.SIZE_TARGET - 0.5:
+				off.append("%s %s" % [button.name, str(rect)])
+		_check(off.is_empty(), "%s: the four buttons are on screen with 44 px targets %s" % [where, str(off)])
+		var focus: Control = root.gui_get_focus_owner()
+		_check(focus != null and focus.name == "NotNowButton", "%s: the focus is on Not now (%s)" % [where, focus.name if focus != null else "none"])
+		var play: Button = _find("PlayButton") as Button
+		_check(play != null and play.disabled, "%s: the menu waits for the answer" % where)
+		_key(KEY_ESCAPE)
+		await _frames(3)
+		_check(screen.call(&"consent_dialog") == null, "%s: Escape closes the card" % where)
+		_check(int(_settings.get(&"play_data_not_now")) == 1 and _settings.get(&"share_play_data") == &"off" and not bool(_settings.get(&"play_data_asked")),
+			"%s: Escape is Not now: only the count is stored (%d, %s, asked %s)" % [where, int(_settings.get(&"play_data_not_now")),
+			str(_settings.get(&"share_play_data")), str(_settings.get(&"play_data_asked"))])
+		play = _find("PlayButton") as Button
+		_check(play != null and not play.disabled and play.focus_mode == Control.FOCUS_ALL and play.has_focus(), "%s: the menu works again, Play focused" % where)
+		await _navigate(&"title")
+		await _frames(2)
+		_check((_screen() as Control).call(&"consent_dialog") == null, "%s: not asked again in the same launch" % where)
+	_check(recorder.requests.is_empty(), "Not now sends nothing (%s)" % str(recorder.requests))
+	PlayTelemetry.web_override = -1
+	PlayDataConsent.asked_this_launch = false
+	_settings.set(&"play_data_not_now", 0)
+	if telemetry != null:
+		telemetry.use_platform(real_platform)
+		telemetry.queue_path = real_queue
+	await _resize(Vector2i(1280, 720))
+	UiStyle.set_portrait_form(false)
 	await _navigate(&"title")
 
 
@@ -875,7 +974,7 @@ func _test_title_portrait() -> void:
 	await _frames(2)
 	await _resize(PORTRAIT_FRAMES[0])
 	await _frames(2)
-	var first: Control = _find("CountsOnlyButton") as Control
+	var first: Control = _find("NotNowButton") as Control
 	_check(first != null and first.has_focus(), "a flip with the play data question open keeps it, focus on its first button")
 	var dialog: Node = _screen().call(&"consent_dialog") if _screen() != null else null
 	if dialog != null:
@@ -1013,13 +1112,13 @@ func _check_consent_portrait(where: String, view: Rect2, _scale: float, must_scr
 	_check(rect.size.x <= view.size.x - 32.0 + 0.5, "%s: the question is at most the window - 32 wide (%.0f)" % [where, rect.size.x])
 	_check(view.grow(0.5).encloses(rect), "%s: the question is inside the window (%s)" % [where, str(rect)])
 	var off: PackedStringArray = PackedStringArray()
-	for name: String in ["ConsentTitle", "CountsOnlyButton", "ShareResultsButton", "ShareDetailedButton"]:
+	for name: String in ["ConsentTitle", "NotNowButton", "CountsOnlyButton", "ShareResultsButton", "ShareDetailedButton"]:
 		var part: Control = dialog.find_child(name, true, false) as Control
 		if part == null or not view.grow(0.5).encloses(part.get_global_rect()) or not rect.grow(0.5).encloses(part.get_global_rect()):
 			off.append(name)
 		elif part is Button and part.size.y < UiStyle.SIZE_TARGET - 0.5:
 			off.append("%s %.0f tall" % [name, part.size.y])
-	_check(off.is_empty(), "%s: the title and the three buttons are on screen %s" % [where, str(off)])
+	_check(off.is_empty(), "%s: the title and the four buttons are on screen %s" % [where, str(off)])
 	_check_card_look(where, dialog, view, bool(_settings.get(&"high_contrast_mode")))
 	var text: Control = body.get_child(0) as Control
 	var need: float = text.get_combined_minimum_size().y if text != null else 0.0
@@ -1087,14 +1186,15 @@ func _check_body_keys(where: String, dialog: Control, body: ScrollContainer) -> 
 	var bar: VScrollBar = body.get_v_scroll_bar()
 	var end: int = int(bar.max_value - bar.page)
 	# Every card starts on its first button, the one that shares the least
-	# (Level counts only; Keep what I share now on the terms card).
-	_check(first.has_focus() and first.name in [&"CountsOnlyButton", &"KeepButton"], "%s: the focus starts on the first button, the least data (%s)" % [where, first.name])
+	# (Not now on the choices card, spec 15.37; No on the age card; Keep
+	# what I share now on the terms card).
+	_check(first.has_focus() and first.name in [&"NotNowButton", &"AgeNoButton", &"KeepButton"], "%s: the focus starts on the first button, the least data (%s)" % [where, first.name])
 	_key(KEY_TAB, true)
 	await _frames(1)
 	_check(body.has_focus(), "%s: Shift+Tab from the first button reaches Body" % where)
 	_key(KEY_TAB)
 	await _frames(1)
-	_check(first.has_focus(), "%s: Tab from Body reaches Level counts only" % where)
+	_check(first.has_focus(), "%s: Tab from Body reaches the first button" % where)
 	_key(KEY_UP)
 	await _frames(1)
 	_check(body.has_focus() and body.scroll_vertical == 0, "%s: Up from the first button reaches Body at its top" % where)
@@ -1104,7 +1204,8 @@ func _check_body_keys(where: String, dialog: Control, body: ScrollContainer) -> 
 	_check(body.has_focus() and after_down > 0, "%s: Down scrolls a focused Body (%d)" % [where, after_down])
 	_key(KEY_PAGEDOWN)
 	await _frames(1)
-	_check(body.has_focus() and body.scroll_vertical > after_down, "%s: Page Down scrolls further (%d)" % [where, body.scroll_vertical])
+	# A Body only a line or so short is at its end after one Down already.
+	_check(body.has_focus() and (body.scroll_vertical > after_down or after_down == end), "%s: Page Down scrolls further (%d of %d)" % [where, body.scroll_vertical, end])
 	_key(KEY_UP)
 	await _frames(1)
 	_check(body.has_focus() and body.scroll_vertical < end, "%s: Up scrolls back" % where)
@@ -1113,7 +1214,7 @@ func _check_body_keys(where: String, dialog: Control, body: ScrollContainer) -> 
 	_check(body.has_focus() and body.scroll_vertical == end, "%s: End scrolls to the end (%d of %d)" % [where, body.scroll_vertical, end])
 	_key(KEY_DOWN)
 	await _frames(1)
-	_check(first.has_focus(), "%s: Down at Body's end moves to Level counts only" % where)
+	_check(first.has_focus(), "%s: Down at Body's end moves to the first button" % where)
 	_key(KEY_UP)
 	await _frames(1)
 	_key(KEY_HOME)

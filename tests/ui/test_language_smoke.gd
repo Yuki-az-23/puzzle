@@ -752,7 +752,8 @@ func _test_rtl_arrows() -> void:
 	var consent: Node = title.call(&"show_consent")
 	await _frames(3)
 	var choices: Array = consent.get(&"buttons") if consent != null else []
-	if _check(choices.size() == 3, "the play data question has its three buttons (%d)" % choices.size()):
+	if _check(choices.size() == 4, "the play data question has its four buttons (%d)" % choices.size()):
+		# Not now and Level counts only (spec 15.37).
 		var counts: Control = choices[0]
 		var results: Control = choices[1]
 		_check(counts.is_layout_rtl() and counts.get_global_rect().position.x > results.get_global_rect().position.x, "play data question: the first button is drawn on the right")

@@ -98,7 +98,8 @@ extends Control
 ##                  Lowering the share level while a batch is on its way says
 ##                  that batch may still arrive. Reset progress also gives a
 ##                  new tester id (PlayTelemetry keeps the old one, so Delete
-##                  still reaches its data).
+##                  still reaches its data) and sets the title's "Not now"
+##                  count back to 0 (spec 15.37).
 ##                  Spec 15.28, 4.4: choosing Results only or Detailed while
 ##                  the 16-and-over answer is not "Yes" opens "AgeConfirm"
 ##                  below the row ("Are you 16 or older?", "AgeNoButton" /
@@ -2965,6 +2966,9 @@ func _on_reset_confirmed() -> void:
 	var settings_node: Shell.SettingsScript = Shell.settings()
 	if settings_node != null and not settings_node.tester_id.is_empty():
 		settings_node.renew_tester_id()
+	# The title's "Not now" count starts again (spec 15.37).
+	if settings_node != null:
+		settings_node.set_play_data_not_now(0)
 	_close_confirmation(_reset_confirmation, I18n.t("Progress reset. All stars and best scores were erased."))
 
 
