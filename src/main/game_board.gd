@@ -1162,7 +1162,7 @@ func open_tutorial(step: int = 0) -> bool:
 	_dialog.visible = false
 	_dialog_mode = DIALOG_TUTORIAL
 	var targets: Dictionary[StringName, Control] = {
-		&"tray": _hud.operator_tray, &"wave": _hud.wave_preview, &"pulse": _hud.pulse_button,
+		&"tray": _hud.operator_tray, &"wave": _hud.wave_indicator, &"pulse": _hud.pulse_button,
 		&"gauge": _hud.entropy_gauge, &"score": _hud.score_display, &"collectors": _hud.observers_readout,
 		&"hint": _hud.hint_button,
 	}
@@ -3441,9 +3441,9 @@ static func shown_gain(raw_after: int, score_gained: int, finished: bool) -> int
 func _refresh_turn_info() -> void:
 	# The turn itself is the HUD's WaveIndicator, which the WavePacer drives.
 	if session.is_finished:
-		_hud.wave_preview.set_wave([], I18n.t("Waves"), I18n.t("No more waves."))
+		_hud.wave_indicator.set_wave_particles([], I18n.t("Waves"), I18n.t("No more waves."))
 	else:
-		_hud.wave_preview.set_wave(session.get_wave_preview())
+		_hud.wave_indicator.set_wave_particles(session.get_wave_preview())
 	_hud.set_required_combos(level.required_combos, session.combo_ids_triggered)
 	var wave_turn: int = session.turn_index
 	if session.god_mode and session.turns_total > 0:
@@ -4259,7 +4259,7 @@ func _show_load_error(n: int) -> void:
 		_hud.score_display.set_multiplier(1)
 		_hud.score_display.clear_gain()
 		_hud.score_display.set_won(false)
-		_hud.wave_preview.set_wave([])
+		_hud.wave_indicator.set_wave_particles([] as Array[Dictionary])
 		_hud.set_zones([])
 		_hud.operator_tray.set_stock([0, 0, 0, 0], [0, 0, 0, 0])
 		_hud.operator_tray.set_armed(-1)
@@ -4826,7 +4826,7 @@ func _begin_replay(result: TurnResult) -> void:
 	_hud.set_mode(Hud.MODE_REPLAY)
 	_hud.score_display.set_multiplier(1)
 	_hud.score_display.clear_gain()
-	_hud.wave_preview.set_wave(_spawned_wave(result), I18n.t("This wave"))
+	_hud.wave_indicator.set_wave_particles(_spawned_wave(result), I18n.t("This wave"))
 	_banner_left = 0.0
 	_banner_holder.visible = false
 	_particle_layer.clear(true)
@@ -4843,7 +4843,7 @@ func _begin_replay(result: TurnResult) -> void:
 	_start_step(0)
 
 
-## The wave of the turn being replayed, in WavePreview format.
+## The wave of the turn being replayed, in GameSession.get_wave_preview() format.
 func _spawned_wave(result: TurnResult) -> Array[Dictionary]:
 	var by_source: Dictionary[Vector3i, Dictionary] = {}
 	var order: Array[Vector3i] = []

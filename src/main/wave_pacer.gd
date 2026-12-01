@@ -92,7 +92,7 @@ var _level: LevelData = null
 var _auto_firing: bool = false
 var _stopped: bool = true
 ## Per-type totals of the wave being planned, for the spoken "Next: wave
-## ..." line (the HUD's WavePreview shows the wave per source).
+## ..." line (the WaveIndicator's description speaks the wave per source).
 var _types: Array[Dictionary] = []
 var _settings_connected: bool = false
 

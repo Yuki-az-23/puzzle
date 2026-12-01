@@ -5,8 +5,8 @@ extends SceneTree
 ##   godot --headless --path . --script res://tests/ui/test_wave_timing_smoke.gd
 ##
 ## Part 1, every level: the HUD has a WaveIndicator ("NEXT WAVE 1 of M", one
-## pip per wave, "THIS WAVE" during the replay) over the per-source
-## WavePreview, and the countdown on Pulse (PulseFace, shown on the timed
+## pip per wave, "THIS WAVE" during the replay) which also speaks the
+## per-source wave, and the countdown on Pulse (PulseFace, shown on the timed
 ## levels only; level 1 draws no stopwatch); playing the
 ## stored solution moves the indicator wave by wave, the turn banner and its
 ## announcement carry the wave's time, and the &"level_complete" navigation
@@ -340,14 +340,13 @@ func _test_every_level() -> void:
 			and indicator.title_text() == "Wave 1 of %d" % total and indicator.pip_state(0) == WaveIndicator.STATE_CURRENT \
 			and (total < 2 or indicator.pip_state(1) == WaveIndicator.STATE_UPCOMING)
 		_check(ok_start, "%s: '%s', current pip first (%d waves)" % [label, indicator.title_text(), total])
-		# The particles of the wave are listed once, per source, by the HUD's
-		# WavePreview under the indicator's "NEXT WAVE" heading.
-		var preview: Node = board.find_child("HUD", true, false).get("wave_preview") if board.find_child("HUD", true, false) != null else null
-		var expected_speech: String = "Next wave: %s" % ("nothing enters the grid." if session.get_wave_preview().is_empty() else "")
-		_check(preview != null and String(preview.get("accessibility_name")).begins_with(expected_speech)
+		# The particles of the wave are spoken once, per source, by the
+		# readout's description (the chips are gone, spec 15.34).
+		var expected_speech: String = WaveIndicator.next_wave_spoken(session)
+		_check(indicator.accessibility_description == expected_speech and expected_speech.begins_with("Next wave: ")
 			and indicator.caption_text() == "Next wave" and indicator.accessibility_name.contains("Wave 1 of %d" % total),
-			"%s: heading '%s', the per-source list '%s' and the accessible text '%s'" % [label, indicator.caption_text(),
-				"" if preview == null else String(preview.get("accessibility_name")).left(50), indicator.accessibility_name.left(60)])
+			"%s: heading '%s', the wave '%s' and the accessible text '%s'" % [label, indicator.caption_text(),
+				indicator.accessibility_description.left(50), indicator.accessibility_name.left(60)])
 		# Spec 15.12: World 5 (levels 21-25) is timed, the levels before it are
 		# not; the countdown shows on Pulse only on a timed level (REVEAL), and
 		# no stopwatch is drawn on the others.

@@ -954,6 +954,15 @@ Part B). Overrides 15.16's rail sentences, 15.25's strip and panel, 15.14's
 "HUD fit" list, 15.19's rewind placement, 15.29's HUD row and 15.30's pill
 place.
 
+Amends 5.3 and 15.14 (owner decided, item 3, 2026-12-01): the per-source
+wave chips (`WavePreview`) are gone. The Emitter plates show the counts (15.32)
+and the wave readout speaks the whole wave: its accessible description reads
+"Next wave: 3 Amplitude circle particles from Emitter 1, moving down; ..." while
+planning, "This wave: ..." during the replay and "No more waves." once the level
+is over (`WaveIndicator.set_wave_particles()`, `next_wave_spoken()`). The
+tutorial's `wave` point highlights the readout. Nothing about the wave is lost
+to a keyboard or screen-reader player.
+
 The board screen has no side panel, strip or panel box. A header (level line;
 count line with wave readout and pips, score, three star marks with written
 targets, the Observers readout, combo goals where the level asks for them;

@@ -79,7 +79,7 @@ const SCRATCH_SAVE: String = "user://test_touch_hints_save.cfg"
 const SCRATCH_SETTINGS: String = "user://test_touch_hints_settings.cfg"
 const WATCHDOG_SEC: float = 120.0
 const ESSENTIAL: Array[String] = [
-	"LevelLabel", "ScoreDisplay", "WaveIndicator", "WavePreview", "ObserversReadout", "Status",
+	"LevelLabel", "ScoreDisplay", "WaveIndicator", "ObserversReadout", "Status",
 	"OperatorTray", "HintButton", "TutorialButton", "PulseButton",
 	"RewindButton", "RewindFirstButton",
 ]
@@ -88,7 +88,7 @@ const ESSENTIAL: Array[String] = [
 ## only while one is selected (CONTEXT BUTTONS, spec 15.34 draft), which
 ## _test_touch_help() checks on touch.
 const REVEAL_OF: Dictionary = {
-	"ScoreDisplay": &"ScoreDisplay", "WavePreview": &"WavePreview",
+	"ScoreDisplay": &"ScoreDisplay",
 	"RewindButton": &"RewindControl", "RewindFirstButton": &"RewindControl",
 }
 

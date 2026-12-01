@@ -385,6 +385,7 @@ func _run() -> void:
 	await _test_operator_lights()
 	await _test_stage_lights()
 	await _test_wave_in_sync()
+	await _test_wave_readout_speaks_next_wave()
 	await _test_stack_lines()
 	await _test_bead_changes()
 	await _test_meetings()
@@ -2516,6 +2517,30 @@ func _test_stage_lights() -> void:
 ## peak within one frame of its particle's arrival (ReplayLightPlan's
 ## arrivals, which follow the board's steps), the wave's fronts crest on
 ## the same arrivals and light, and a skip lets every light fall.
+## Spec 15.34 (the wave chips are gone): the wave readout speaks the whole
+## next wave, one sentence per Emitter (the chips' own words, captured from
+## the build that still had the chips), and the HUD has no WavePreview.
+func _test_wave_readout_speaks_next_wave() -> void:
+	print("")
+	print("--- the wave readout speaks the next wave (level 10) ---")
+	var board: Control = await _make_board({"level_number": 10})
+	await _frames(4)
+	var hud: Node = board.get_node("HUD")
+	var indicator: Control = hud.find_child("WaveIndicator", true, false) as Control
+	_check(board.find_child("WavePreview", true, false) == null, "level 10: no WavePreview chips on the board")
+	var first: String = "Next wave: 3 Amplitude circle particles from Emitter 1, moving down; 2 Amplitude circle particles from Emitter 2, moving right; 1 Frequency square particle from Emitter 3, moving right."
+	var second: String = "Next wave: 4 Amplitude circle particles from Emitter 1, moving down; 4 Amplitude circle particles from Emitter 2, moving right; 2 Frequency square particles from Emitter 3, moving right."
+	_check(indicator != null and indicator.accessibility_description == first,
+		"level 10: the readout's description is the whole wave ('%s')" % ("" if indicator == null else indicator.accessibility_description.left(60)))
+	board.call("play_solution_step")
+	board.call("start_pulse")
+	board.call("skip_replay")
+	await _frames(4)
+	_check(indicator != null and indicator.accessibility_description == second,
+		"level 10: after one pulse it speaks the next wave ('%s')" % ("" if indicator == null else indicator.accessibility_description.left(60)))
+	await _free_board(board)
+
+
 func _test_wave_in_sync() -> void:
 	print("")
 	print("--- Pulse, wave and lights in sync (level 10) ---")

@@ -44,7 +44,6 @@ const GameSession := preload("res://src/systems/game_session.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
 const GameTypes := preload("res://src/systems/game_types.gd")
 const WaveIndicator := preload("res://src/ui/wave_indicator.gd")
-const WavePreview := preload("res://src/ui/wave_preview.gd")
 const ComboGoals := preload("res://src/ui/combo_goals.gd")
 const ScoreDisplay := preload("res://src/ui/score_display.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
@@ -77,44 +76,18 @@ const GONE: Array[String] = ["Panel", "ControlPanel", "InfoStrip", "StripFlow", 
 ## English with key hints: "size level step reason", the size the window's.
 ## The pass fails when the steps the plans took differ from this list.
 const LAYOUT_FALLBACKS: PackedStringArray = [
-	"1280x720 8 level_line_in_corners stacked: the header gives way, the board keeps 44",
-	"1280x720 9 level_line_in_corners stacked: the header gives way, the board keeps 44",
-	"1280x720 10 level_line_in_corners stacked: the header gives way, the board keeps 44",
-	"1280x720 11 level_line_in_corners stacked: the header gives way, the board keeps 44",
-	"1280x720 12 level_line_in_corners stacked: the header gives way, the board keeps 44",
+	"1024x600 5 level_line_in_corners stacked: the header gives way, the board keeps 44",
 	"1280x720 13 level_line_in_corners stacked: the header gives way, the board keeps 44",
-	"1280x720 13 help_one_line stacked: the header gives way, the board keeps 44",
 	"1280x720 14 level_line_in_corners stacked: the header gives way, the board keeps 44",
-	"1280x720 14 help_one_line stacked: the header gives way, the board keeps 44",
 	"1280x720 15 level_line_in_corners stacked: the header gives way, the board keeps 44",
-	"1280x720 15 help_one_line stacked: the header gives way, the board keeps 44",
 	"1280x720 16 level_line_in_corners stacked: the header gives way, the board keeps 44",
-	"1280x720 16 help_one_line stacked: the header gives way, the board keeps 44",
 	"1280x720 17 level_line_in_corners stacked: the header gives way, the board keeps 44",
-	"1280x720 17 help_one_line stacked: the header gives way, the board keeps 44",
-	"1024x600 18 help_one_line wings: the left wing is taller than the view",
-	"1024x600 23 help_one_line wings: the left wing is taller than the view",
-	"1024x600 23 tray_44 wings: the tray's tiles take 44 px",
-	"1024x600 25 help_one_line wings: the left wing is taller than the view",
-	"1024x600 25 tray_44 wings: the tray's tiles take 44 px",
-	"960x540 4 level_line_in_corners stacked: the header gives way, the board keeps 44",
-	"960x540 13 help_one_line wings: the left wing is taller than the view",
-	"960x540 14 help_one_line wings: the left wing is taller than the view",
-	"960x540 18 help_one_line wings: the left wing is taller than the view",
-	"960x540 18 tray_44 wings: the tray's tiles take 44 px",
-	"960x540 20 help_one_line wings: the left wing is taller than the view",
 	"960x540 23 help_one_line wings: the left wing is taller than the view",
-	"960x540 23 tray_44 wings: the tray's tiles take 44 px",
-	"960x540 23 combo_icons wings: no icons form of the combo goals yet (Task 17), nothing drawn",
-	"960x540 25 help_one_line wings: the left wing is taller than the view",
-	"960x540 25 tray_44 wings: the tray's tiles take 44 px",
-	"960x540 25 combo_icons wings: no icons form of the combo goals yet (Task 17), nothing drawn",
 	"390x664 1 level_line_in_corners header lines until Tasks 10 and 16",
 	"390x664 1 help_one_line header lines until Tasks 10 and 16",
 	"390x664 5 level_line_in_corners header lines until Tasks 10 and 16",
 	"390x664 5 help_one_line header lines until Tasks 10 and 16",
 	"390x664 5 cell_to_floor header lines until Tasks 10 and 16",
-	"390x664 5 page_scroll header lines until Tasks 10 and 16",
 	"390x664 9 level_line_in_corners header lines until Tasks 10 and 16",
 	"390x664 9 help_one_line header lines until Tasks 10 and 16",
 	"390x664 9 cell_to_floor header lines until Tasks 10 and 16",
@@ -143,7 +116,6 @@ const LAYOUT_FALLBACKS: PackedStringArray = [
 	"360x560 9 level_line_in_corners header lines until Tasks 10 and 16",
 	"360x560 9 help_one_line header lines until Tasks 10 and 16",
 	"360x560 9 cell_to_floor header lines until Tasks 10 and 16",
-	"360x560 9 page_scroll header lines until Tasks 10 and 16",
 	"360x560 13 level_line_in_corners header lines until Tasks 10 and 16",
 	"360x560 13 help_one_line header lines until Tasks 10 and 16",
 	"360x560 13 cell_to_floor header lines until Tasks 10 and 16",
@@ -529,8 +501,8 @@ func _test_clean_board(n: int, window: Vector2) -> void:
 	_check_clean(board, "%s won" % where, n, window)
 	if english:
 		_check_combos(board, "%s won" % where, level, true)
-		var preview: WavePreview = _any_hud(board).get("wave_preview") as WavePreview
-		_check(preview.accessibility_name == "No more waves.", "%s: the wave list says '%s' at the end" % [where, preview.accessibility_name])
+		var indicator_end: Control = _any_hud(board).get("wave_indicator") as Control
+		_check(indicator_end.accessibility_description == "No more waves.", "%s: the wave readout says '%s' at the end" % [where, indicator_end.accessibility_description])
 	_check_no_errors(where)
 	await _free_any_board(board)
 
@@ -951,24 +923,22 @@ func _action_of(hud: Control, button: Button) -> StringName:
 	return &"show_hint"
 
 
-## One wave / turn readout and one per-source wave list.
+## One wave / turn readout (it speaks the wave; the chips are gone).
 func _check_one_readout(board: Control, label: String, caption: String) -> void:
 	var hud: Control = _any_hud(board)
 	var indicators: Array[Node] = hud.find_children("*", "Control", true, false).filter(
 		func(node: Node) -> bool: return node.get_script() == WaveIndicator)
-	var previews: Array[Node] = hud.find_children("*", "Control", true, false).filter(
-		func(node: Node) -> bool: return node.get_script() == WavePreview)
+	var previews: Array[Node] = hud.find_children("WavePreview", "Control", true, false)
 	var extra: PackedStringArray = PackedStringArray()
 	for node: Node in hud.find_children("*", "Label", true, false):
 		var text: String = (node as Label).text
 		if text.begins_with("Turn ") or text.to_upper() == "NEXT WAVE" or text.begins_with("Wave "):
 			extra.append(text)
-	_check(indicators.size() == 1 and previews.size() == 1 and extra.is_empty() and _part(hud, "TurnLabel") == null,
-		"%s: one wave readout, one wave list, no other turn or wave label %s" % [label, str(extra)])
+	_check(indicators.size() == 1 and previews.is_empty() and extra.is_empty() and _part(hud, "TurnLabel") == null,
+		"%s: one wave readout, no wave chips, no other turn or wave label %s" % [label, str(extra)])
 	var indicator: WaveIndicator = hud.get("wave_indicator") as WaveIndicator
-	var preview: WavePreview = hud.get("wave_preview") as WavePreview
-	_check(indicator.caption_text() == caption and preview.accessibility_name.begins_with(caption),
-		"%s: the heading says '%s' and the wave list reads '%s'" % [label, indicator.caption_text(), preview.accessibility_name.left(48)])
+	_check(indicator.caption_text() == caption and indicator.accessibility_description.begins_with(caption),
+		"%s: the heading says '%s' and the readout speaks '%s'" % [label, indicator.caption_text(), indicator.accessibility_description.left(48)])
 
 
 func _check_score_marks(board: Control, label: String, level: LevelData) -> void:

@@ -19,8 +19,9 @@ extends Control
 ##                  (ScoreDisplay), the Observers readout ("◎ 1/2",
 ##                  ObserversReadout, OBSERVERS below)
 ##   ComboLine      (an HFlowContainer) the combo row: the required combos
-##                  (ComboGoals, "Needs: Full Spectrum ○") and the wave per
-##                  source (WavePreview, until Task 16 of the plan drops it)
+##                  (ComboGoals, "Needs: Full Spectrum ○"). The wave per
+##                  source is not drawn: the Emitters' plates show the
+##                  counts and the WaveIndicator speaks the wave (spec 15.34)
 ##   Status         the help sentence (help_label()), centred above the
 ##                  board, at most two lines, cut with "..." after that (one
 ##                  line when the plan takes help_one_line); its tooltip and
@@ -89,8 +90,8 @@ extends Control
 ## REVEAL (simpler start, src/systems/hud_reveal.gd): the board calls
 ## apply_reveal(HudReveal.shown_controls(level, show_all)) with the ids
 ## (node names) of the controls this level shows; every other managed
-## control is hidden (Rotate from level 2, the score from 3, the wave list
-## from 4, Remove and the rewind buttons from 5; the countdown on Pulse
+## control is hidden (Rotate from level 2, the score from 3,
+## Remove and the rewind buttons from 5; the countdown on Pulse
 ## (the id &"PulseTimer", pulse_face.revealed) only on auto-pulse levels;
 ## the gauge and the combo goals by the level's data).
 ## The tray hides the tiles of types the level does not offer itself
@@ -117,7 +118,7 @@ extends Control
 ##
 ## COMPACT LAYOUT (spec 15.16): when the view is smaller than 1280x720 or
 ## upright (UiStyle.is_compact()) the level name is HEADER_SMALL, the
-## score, combos, gauge, wave chips and timer use their `compact` forms
+## score, combos, gauge and timer use their `compact` forms
 ## and Pulse BUTTON_PULSE_COMPACT. Targets stay 44 px and text 12 px.
 ##
 ## TUTORIAL PILL (spec 15.30; `tutorial_button`, "TutorialButton")
@@ -285,7 +286,6 @@ const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const EntropyGauge := preload("res://src/ui/entropy_gauge.gd")
 ## Seconds the gauge's touch readout stays in the help sentence.
 const HELP_READOUT_SEC: float = 4.0
-const WavePreview := preload("res://src/ui/wave_preview.gd")
 const OperatorTray := preload("res://src/ui/operator_tray.gd")
 const ScoreDisplay := preload("res://src/ui/score_display.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
@@ -357,10 +357,9 @@ const TABLET_PULSE_MAX: float = BoardLayout.TABLET_PULSE_MAX
 const HEADER_GAP: int = 12
 const HELP_MAX_W: int = 640
 var entropy_gauge: EntropyGauge = null
-var wave_preview: WavePreview = null
 var operator_tray: OperatorTray = null
 var score_display: ScoreDisplay = null
-## The wave / turn readout and heading of the wave list (spec 15.14).
+## The wave / turn readout (spec 15.14); it speaks the whole wave (spec 15.34).
 var wave_indicator: WaveIndicator = null
 ## Required combos with their state (hidden when the level needs none).
 var combo_goals: ComboGoals = null
@@ -576,9 +575,7 @@ func set_level_title(number: int, level_name: String, world_name: String = "") -
 	_fit_level_title()
 	# OBSERVERS: a new level reserves the readout's width again.
 	observers_readout.reset_reserve()
-	# The cell floor follows the level (BoardLayout.cell_floor()); the
-	# wave list's strip size starts again (WavePreview STRIP).
-	wave_preview.reset_strip_size()
+	# The cell floor follows the level (BoardLayout.cell_floor()).
 	_queue_relayout()
 
 
@@ -942,7 +939,7 @@ func apply_reveal(shown: Array[StringName]) -> void:
 	var changed: bool = hidden != _reveal_hidden
 	_reveal_hidden = hidden
 	for control: Control in [pulse_button, hint_button, restart_button, menu_button, settings_button,
-			wave_indicator, rotate_button, score_display, wave_preview, remove_button, rewind_control]:
+			wave_indicator, rotate_button, score_display, remove_button, rewind_control]:
 		control.visible = revealed(StringName(control.name))
 	pulse_face.revealed = revealed(&"PulseTimer")
 	pulse_face.refresh()
@@ -1050,7 +1047,7 @@ func info_first_focus() -> Control:
 
 ## Last read-only info control: the header reads top to bottom, the count
 ## line (wave readout, score, Observers readout; the timer takes no focus),
-## then the combo row (combos, wave list), so it is the last of those that
+## then the combo row (the combos), so it is the last of those that
 ## is shown (the Observers readout when the combo row shows nothing).
 func info_last_focus() -> Control:
 	for control: Control in _info_tail():
@@ -1061,7 +1058,7 @@ func info_last_focus() -> Control:
 
 ## The info controls that can end the Tab order, last first.
 func _info_tail() -> Array[Control]:
-	return [wave_preview, combo_goals, observers_readout, score_display, wave_indicator] as Array[Control]
+	return [combo_goals, observers_readout, score_display, wave_indicator] as Array[Control]
 
 
 ## Forgets the Tab links out of the info controls that can end the order,
@@ -1081,7 +1078,6 @@ func apply_theme() -> void:
 	set_process(_mode == MODE_PLAN and not UiStyle.reduced_motion() and not UiStyle.high_contrast())
 	set_status(_status_full, _status_is_error, _status_label.accessibility_name, _status_cue)
 	entropy_gauge.apply_theme()
-	wave_preview.apply_theme()
 	operator_tray.apply_theme()
 	score_display.apply_theme()
 	combo_goals.apply_theme()
@@ -1143,16 +1139,11 @@ func _build() -> void:
 	observers_readout.name = "ObserversReadout"
 	_count_line.add_child(observers_readout)
 
-	# The combo row: the required combos and the wave list (until Task 16
-	# of the plan).
+	# The combo row: the required combos.
 	_combo_line = _header_flow("ComboLine")
 	combo_goals = ComboGoals.new()
 	combo_goals.name = "ComboGoals"
 	_combo_line.add_child(combo_goals)
-	wave_preview = WavePreview.new()
-	wave_preview.name = "WavePreview"
-	wave_preview.content_changed.connect(_queue_relayout)
-	_combo_line.add_child(wave_preview)
 
 	_status_label = Label.new()
 	_status_label.theme_type_variation = UiStyle.LABEL_STATUS
@@ -1519,7 +1510,7 @@ func _measure_parts(view: Vector2, form: StringName, fs: float) -> Dictionary:
 		parts[&"corners"] = language_picker.get_combined_minimum_size()
 	parts[&"level_line"] = _level_line_size()
 	parts[&"count_line"] = _line_size([wave_indicator, score_display, observers_readout] as Array[Control], inner, float(HEADER_GAP))
-	parts[&"combo_line"] = _line_size([combo_goals, wave_preview] as Array[Control], inner, float(HEADER_GAP))
+	parts[&"combo_line"] = _line_size([combo_goals] as Array[Control], inner, float(HEADER_GAP))
 	var line: float = _status_line_height()
 	var help_w: float = minf(inner, ceilf(_bpx(HELP_MAX_W, fs)))
 	parts[&"help"] = Vector2(help_w, line * 2.0)
@@ -1548,7 +1539,7 @@ func _measure_parts(view: Vector2, form: StringName, fs: float) -> Dictionary:
 		var sizes: Dictionary = {operator_tray: operator_tray.grid_size(GameTypes.OP_TYPE_COUNT, false)}
 		parts[&"row"] = _line_size(row, maxf(1.0, inner - gap - _bpx(BoardLayout.PULSE_MAX_W, fs)), float(ROW_GAP), float(SEPARATION), sizes)
 		parts[&"count_line"] = _line_size([wave_indicator, score_display, observers_readout] as Array[Control], inner, float(HEADER_GAP))
-		parts[&"combo_line"] = _line_size([combo_goals, wave_preview] as Array[Control], inner, float(HEADER_GAP))
+		parts[&"combo_line"] = _line_size([combo_goals] as Array[Control], inner, float(HEADER_GAP))
 	if _key_line_wanted:
 		parts[&"key_line"] = _key_line_size(inner)
 	return parts
@@ -1586,7 +1577,7 @@ func _key_line_size(inner: float) -> Vector2:
 ## A wrapping line of `controls` (the shown ones) at most `max_w` wide,
 ## `gap` apart: its natural size (the widest of its lines, the lines'
 ## heights and `v_gap` between them, the flow's v_separation). A part with a strip size (the score, the
-## Observers readout, the combos, the wave list) is given that width. A
+## Observers readout, the combos) is given that width. A
 ## part in `sizes` (Control -> Vector2) is measured at that size instead.
 func _line_size(controls: Array[Control], max_w: float, gap: float, v_gap: float = 4.0, sizes: Dictionary = {}) -> Vector2:
 	var widths: Array[float] = []
@@ -1706,7 +1697,7 @@ func _measure_wings(parts: Dictionary, fs: float) -> void:
 	items.append([&"count_line", _line_size([wave_indicator, score_display, observers_readout] as Array[Control], left_w, float(HEADER_GAP))])
 	# The combo goals have no icons form yet (the sideways form, Task 17):
 	# combo_icons gives them nothing.
-	var combo: Vector2 = _line_size([combo_goals, wave_preview] as Array[Control], left_w, float(HEADER_GAP))
+	var combo: Vector2 = _line_size([combo_goals] as Array[Control], left_w, float(HEADER_GAP))
 	items.append([&"combo_line", combo, combo])
 	if entropy_gauge.visible:
 		items.append([&"gauge", Vector2(left_w, _bpx(BoardLayout.GAUGE_H, fs))])
@@ -1732,7 +1723,7 @@ func _apply_wings(plan: Dictionary, fs: float) -> void:
 	var steps: Array = plan.get(&"steps", []) as Array
 	var left: Rect2 = rects.get(&"wing_left", Rect2())
 	_line_size([wave_indicator, score_display, observers_readout] as Array[Control], left.size.x, float(HEADER_GAP))
-	_line_size([combo_goals, wave_preview] as Array[Control], left.size.x, float(HEADER_GAP))
+	_line_size([combo_goals] as Array[Control], left.size.x, float(HEADER_GAP))
 	_put(menu_button, parts.get(&"levels"))
 	_put(settings_button, parts.get(&"settings"))
 	if parts.has(&"flag"):
@@ -1943,7 +1934,6 @@ func _apply_compact(compact: bool, force: bool = false) -> void:
 	score_display.compact = compact
 	combo_goals.compact = compact
 	entropy_gauge.compact = compact
-	wave_preview.compact = compact
 	# Pulse's variation first: its width (HudIcons.fit_width()) follows the
 	# variation's font.
 	pulse_button.theme_type_variation = UiStyle.BUTTON_PULSE_COMPACT if compact else UiStyle.BUTTON_PULSE

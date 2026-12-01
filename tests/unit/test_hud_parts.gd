@@ -13,11 +13,11 @@ extends "res://tests/test_base.gd"
 ## part goes where, what gives way) is BoardLayout's: test_board_layout.
 
 const Hud := preload("res://src/ui/hud.gd")
+const WaveIndicator := preload("res://src/ui/wave_indicator.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const GlassPillBox := preload("res://src/ui/glass_pill_box.gd")
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const CalmShadeBox := preload("res://src/ui/calm_shade_box.gd")
-const WavePreview := preload("res://src/ui/wave_preview.gd")
 const LanguagePicker := preload("res://src/ui/language_picker.gd")
 
 
@@ -61,31 +61,21 @@ func _wave(count: int) -> Array[Dictionary]:
 	return out
 
 
-## The tests run before the tree processes, so a node added to it does not
-## get _ready(): build the preview by hand and rebuild its chips.
-func _show_wave(preview: WavePreview, entries: Array[Dictionary], caption: String = WavePreview.DEFAULT_CAPTION, empty: String = WavePreview.EMPTY_TEXT) -> void:
-	preview.set_wave(entries, caption, empty)
-	preview._rebuild()
-
-
-func test_wave_list_strip_size_only_grows_until_reset() -> void:
-	var preview: WavePreview = WavePreview.new()
-	preview._ready()
-	_show_wave(preview, _wave(4))
-	var wrapped: Vector2 = preview.strip_size(130.0)
-	_show_wave(preview, _wave(1))
-	var one_chip: Vector2 = preview.strip_size(130.0)
-	assert_true(wrapped.y > 30.0, "four chips in 130 px wrap (%s)" % str(wrapped))
-	assert_true(one_chip.y >= wrapped.y and one_chip.x >= wrapped.x,
-		"a wave after a wrapped one keeps its size (%s, then %s)" % [str(wrapped), str(one_chip)])
-	_show_wave(preview, [] as Array[Dictionary], "Waves", "No more waves.")
-	assert_true(preview.strip_size(130.0).y >= wrapped.y, "nor does the end of the waves shrink it")
-	var other: Vector2 = preview.strip_size(1000.0)
-	assert_true(other.y < wrapped.y, "kept per width: at another width it is its own size (%s)" % str(other))
-	preview.reset_strip_size()
-	_show_wave(preview, _wave(1))
-	assert_true(preview.strip_size(130.0).y < wrapped.y, "a new level forgets it")
-	preview.free()
+func test_wave_readout_speaks_the_wave() -> void:
+	var entries: Array[Dictionary] = _wave(2)
+	entries[1]["density"] = 2
+	entries[1]["count"] = 1
+	var indicator: WaveIndicator = WaveIndicator.new()
+	indicator.set_wave_particles(entries)
+	assert_eq(indicator.accessibility_description,
+		"Next wave: 3 Amplitude circle particles from Emitter 1, moving right; 1 Frequency square particle of density 2 from Emitter 2, moving right.")
+	indicator.set_wave_particles(entries, "This wave")
+	assert_true(indicator.accessibility_description.begins_with("This wave: "), "the replay's caption")
+	indicator.set_wave_particles([] as Array[Dictionary])
+	assert_eq(indicator.accessibility_description, "Next wave: nothing enters the grid.")
+	indicator.set_wave_particles([] as Array[Dictionary], "Waves", "No more waves.")
+	assert_eq(indicator.accessibility_description, "No more waves.", "a level that is over")
+	indicator.free()
 
 
 func test_calm_box_is_never_bordered() -> void:

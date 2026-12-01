@@ -38,7 +38,9 @@ func test_new_on_gives_the_table() -> void:
 	assert_eq(HudReveal.new_on(1), [] as Array[StringName], "level 1 adds nothing to the always row")
 	assert_eq(HudReveal.new_on(2), [&"RotateButton"] as Array[StringName])
 	assert_eq(HudReveal.new_on(3), [&"ScoreDisplay"] as Array[StringName])
-	assert_eq(HudReveal.new_on(4), [&"WavePreview"] as Array[StringName])
+	assert_eq(HudReveal.new_on(4), [] as Array[StringName], "the wave chips are gone (spec 15.34): level 4 adds nothing")
+	assert_false(HudReveal.CONTROL_IDS.has(&"WavePreview"), "WavePreview is not a control any more")
+	assert_eq(HudReveal.POINT_TARGET_IDS[&"wave"], &"WaveIndicator", "the wave point is the readout")
 	assert_eq(HudReveal.new_on(5), [&"RemoveButton", &"RewindControl"] as Array[StringName])
 	assert_eq(HudReveal.new_on(6), [] as Array[StringName])
 
@@ -63,7 +65,7 @@ func test_every_tutorial_point_is_shown() -> void:
 
 func test_show_all() -> void:
 	var level: LevelData = _level(1)
-	for id: StringName in [&"RemoveButton", &"RotateButton", &"ScoreDisplay", &"WavePreview", &"RewindControl"]:
+	for id: StringName in [&"RemoveButton", &"RotateButton", &"ScoreDisplay", &"RewindControl"]:
 		assert_false(HudReveal.shown(id, level), "%s hidden on level 1" % id)
 		assert_true(HudReveal.shown(id, level, true), "%s shown with show_all" % id)
 		assert_true(HudReveal.shown_controls(level, true).has(id), "%s in the list with show_all" % id)

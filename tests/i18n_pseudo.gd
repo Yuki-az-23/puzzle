@@ -131,7 +131,6 @@ const DRAWN_PROBES: Dictionary = {
 	"wave_indicator.gd": ["title_text", "caption_text", "short_title_text", "describe"],
 	"combo_goals.gd": ["describe", "recipe_text", "recipe_spoken"],
 	"entropy_gauge.gd": ["describe"],
-	"wave_preview.gd": ["describe"],
 	"score_display.gd": ["star_marks_text"],
 }
 ## Script paths whose nodes (and subtrees) are never read.

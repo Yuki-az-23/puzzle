@@ -14,7 +14,6 @@ extends RefCounted
 ##   SettingsButton, WaveIndicator        always (ALWAYS)
 ##   RotateButton                          from level 2
 ##   ScoreDisplay                          from level 3
-##   WavePreview                           from level 4
 ##   RemoveButton, RewindControl           from level 5 (BY_LEVEL)
 ##   AdderButton, SubtractorButton, MultiplierButton, DividerButton
 ##                                         the tray tiles (TILE_IDS): while
@@ -37,7 +36,8 @@ extends RefCounted
 ## POINT_TARGET_IDS maps each TutorialData.POINT_TARGETS id to the HUD node
 ## a tutorial step highlights. "tray" and "collectors" point at parts
 ## (OperatorTray, ObserversReadout) that are always shown and are not ids of
-## the reveal: shown() is true for them (FIXED_IDS).
+## the reveal: shown() is true for them (FIXED_IDS). "wave" points at the
+## WaveIndicator, which speaks the whole wave (the chips were dropped, spec 15.34).
 
 const LevelData := preload("res://src/levels/level_data.gd")
 const GameTypes := preload("res://src/systems/game_types.gd")
@@ -52,7 +52,6 @@ const ALWAYS: Array[StringName] = [
 const BY_LEVEL: Dictionary[StringName, int] = {
 	&"RotateButton": 2,
 	&"ScoreDisplay": 3,
-	&"WavePreview": 4,
 	&"RemoveButton": 5,
 	&"RewindControl": 5,
 }
@@ -70,7 +69,7 @@ const DATA_IDS: Array[StringName] = [&"EntropyGauge", &"ComboGoals", &"PulseTime
 const CONTROL_IDS: Array[StringName] = [
 	&"PulseButton", &"HintButton", &"TutorialButton", &"RestartButton",
 	&"MenuButton", &"SettingsButton", &"WaveIndicator",
-	&"RotateButton", &"ScoreDisplay", &"WavePreview", &"RemoveButton", &"RewindControl",
+	&"RotateButton", &"ScoreDisplay", &"RemoveButton", &"RewindControl",
 	&"AdderButton", &"SubtractorButton", &"MultiplierButton", &"DividerButton",
 	&"EntropyGauge", &"ComboGoals", &"PulseTimer",
 ]
@@ -82,7 +81,7 @@ const FIXED_IDS: Array[StringName] = [&"OperatorTray", &"ObserversReadout"]
 ## board's GameBoard.open_tutorial() maps them).
 const POINT_TARGET_IDS: Dictionary = {
 	&"tray": &"OperatorTray",
-	&"wave": &"WavePreview",
+	&"wave": &"WaveIndicator",
 	&"pulse": &"PulseButton",
 	&"gauge": &"EntropyGauge",
 	&"score": &"ScoreDisplay",

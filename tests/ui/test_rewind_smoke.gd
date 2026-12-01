@@ -482,7 +482,7 @@ func _state(board: Control) -> Dictionary:
 		"hud wave": indicator.current,
 		"hud wave title": indicator.title_text(),
 		"hud score": (hud.get("score_display") as Node).call("get_score"),
-		"hud wave list": (hud.get("wave_preview") as Control).accessibility_name,
+		"hud wave list": (hud.get("wave_indicator") as Control).accessibility_description,
 		"hud collectors": (hud.find_child("ObserversReadout", true, false) as Control).accessibility_name,
 		"hud gauge shown": (hud.get("entropy_gauge") as Control).visible,
 		"hud gauge chaos": (hud.get("entropy_gauge") as Node).call("get_chaos") if session.entropy_enabled else 0.0,
