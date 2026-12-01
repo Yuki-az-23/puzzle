@@ -432,7 +432,7 @@ static func _reference_perfect(has_reference: bool, reference_turns: Array, turn
 
 
 ## The particle types accepted by an Observer that ended a played-out level
-## short of its need (the level was lost as "incomplete"); [] otherwise.
+## short of its need (the level ended "incomplete"); [] otherwise.
 static func _short_types(level: LevelData, attempt: Dictionary) -> Array[int]:
 	var types: Array[int] = []
 	if bool(attempt.get("won", false)) or str(attempt.get("outcome", "")) != String(GameTypes.OUTCOME_INCOMPLETE):

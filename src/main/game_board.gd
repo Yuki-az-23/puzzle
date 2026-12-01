@@ -6164,7 +6164,8 @@ func _on_hint_tutorial_pressed() -> void:
 	_tutorial_by_player = false
 
 
-## The chip's Restart button (shown when the hint says the level is lost).
+## The chip's Restart button (shown when the hint says this try can't be won
+## from here).
 func _on_hint_restart_pressed() -> void:
 	_ui_pressed()
 	restart_level()

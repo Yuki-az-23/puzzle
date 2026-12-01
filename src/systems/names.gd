@@ -121,7 +121,7 @@ const EQUILIBRIUM: String = "Equilibrium"
 const BASIS: String = "Basis"
 ## The high end of the gauge: chaos rules, the level ends.
 const OVERLORD: String = "Overlord"
-## The two losing endings as a clause ("Chaos reached Overlord at 97%.").
+## The two endings that end a try as a clause ("Chaos reached Overlord at 97%.").
 const ENDING_OVERLORD: String = "Chaos reached Overlord"
 const ENDING_BASIS: String = "Order fell into Basis"
 
