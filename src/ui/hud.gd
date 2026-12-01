@@ -428,6 +428,7 @@ const WaveIndicator := preload("res://src/ui/wave_indicator.gd")
 const PulseTimer := preload("res://src/ui/pulse_timer.gd")
 const ComboGoals := preload("res://src/ui/combo_goals.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
+const BoardLayout := preload("res://src/ui/board_layout.gd")
 const GlassPillBox := preload("res://src/ui/glass_pill_box.gd")
 const AriaSupport := preload("res://src/ui/aria_support.gd")
 const RewindControl := preload("res://src/ui/rewind_control.gd")
@@ -496,8 +497,9 @@ const PORTRAIT_PAD_V: float = 4.0
 const TRAY_LINE_GAP: int = 12
 ## Upright tablets (TABLET PANEL in PORTRAIT): Pulse's widest width in
 ## points (253 px at 1024x1366), so the largest tablet keeps a Pulse of a
-## comfortable size; a longer label keeps its own width.
-const TABLET_PULSE_MAX: float = 220.0
+## comfortable size; a longer label keeps its own width. BoardLayout's
+## number (spec 15.34 draft), aliased here.
+const TABLET_PULSE_MAX: float = BoardLayout.TABLET_PULSE_MAX
 ## Portrait: the least share of the control panel's width the status line
 ## keeps beside the wave timer; with less the timer goes under it.
 const STATUS_MIN_SHARE: float = 0.4
@@ -1874,21 +1876,21 @@ static func strip_plan(title_h: float, items: Array[Vector2], width: float, h_ga
 ## SMALL_PHONE_MIN_H are small phones: the cell floor there is
 ## UiStyle.PORTRAIT_MIN_CELL (portrait_floor()). 360 wide is the common
 ## Android, and 375x635 an iPhone with Safari's bars; both keep 44 (spec 15.35).
-const SMALL_PHONE_MIN_W: float = 360.0
-const SMALL_PHONE_MIN_H: float = 600.0
+## The numbers live in BoardLayout (spec 15.34 draft); these are aliases.
+const SMALL_PHONE_MIN_W: float = BoardLayout.SMALL_PHONE_MIN_W
+const SMALL_PHONE_MIN_H: float = BoardLayout.SMALL_PHONE_MIN_H
 ## The cell floors the strip gives way to (spec 15.25 amendment 2026-11-21).
-const PORTRAIT_FLOOR_EARLY: float = 44.0
-const PORTRAIT_FLOOR_LATE: float = 28.0
-const PORTRAIT_FLOOR_LAST_EARLY: int = 12
+const PORTRAIT_FLOOR_EARLY: float = BoardLayout.FLOOR
+const PORTRAIT_FLOOR_LATE: float = BoardLayout.FLOOR_LATE
+const PORTRAIT_FLOOR_LAST_EARLY: int = BoardLayout.FLOOR_LAST_EARLY
 
 
 ## The cell floor (pure): the strip shows all of itself while the board's
 ## cell stays at least this. UiStyle.PORTRAIT_MIN_CELL (24) on a small phone
 ## (`view` under SMALL_PHONE_MIN_W x SMALL_PHONE_MIN_H), else 44 on levels 1-12 and 28 after them.
+## BoardLayout.cell_floor() for the upright form holds the rule.
 static func portrait_floor(view: Vector2, level: int) -> float:
-	if view.x < SMALL_PHONE_MIN_W or view.y < SMALL_PHONE_MIN_H:
-		return UiStyle.PORTRAIT_MIN_CELL
-	return PORTRAIT_FLOOR_EARLY if level <= PORTRAIT_FLOOR_LAST_EARLY else PORTRAIT_FLOOR_LATE
+	return BoardLayout.cell_floor(view, UiStyle.FORM_UPRIGHT, level)
 
 
 ## STRIP CUT (pure): how much of the strip shows. `bottoms` from

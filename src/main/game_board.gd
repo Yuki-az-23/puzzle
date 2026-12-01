@@ -503,6 +503,7 @@ const HintPlanner := preload("res://src/systems/hint_planner.gd")
 const TutorialDemo := preload("res://src/systems/tutorial_demo.gd")
 const HintOverlay := preload("res://src/ui/hint_overlay.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
+const BoardLayout := preload("res://src/ui/board_layout.gd")
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const CrystalField := preload("res://src/ui/crystal_field.gd")
 const RewindStamina := preload("res://src/systems/rewind_stamina.gd")
@@ -550,14 +551,15 @@ const GUIDE_HALO_SCALE: float = 1.6
 const GUIDE_HALO_ALPHA: float = 0.45
 const GUIDE_BREATH_FLOOR: float = 0.55
 ## The largest cell on a phone or a 16:9 screen; tablets scale it up
-## (max_cell_for(), spec 15.25 / 15.16 amendments 2026-11-22).
-const MAX_CELL_SIZE: float = 104.0
+## (max_cell_for(), spec 15.25 / 15.16 amendments 2026-11-22). BoardLayout's
+## number (spec 15.34 draft), aliased here.
+const MAX_CELL_SIZE: float = BoardLayout.MAX_CELL
 const MIN_CELL_SIZE: float = 12.0
 ## How far, in cells, a lost particle's grey cross reaches past the grid's
 ## edge (_clamp_to_board() lets it sit 0.25 cell out, its arms 0.175 more,
 ## and the line's width). A tall sideways screen keeps this much room
-## beside the grid on every side (board_cell_for()).
-const LOST_MARK_REACH: float = 0.45
+## beside the grid on every side (board_cell_for()). BoardLayout's number.
+const LOST_MARK_REACH: float = BoardLayout.LOST_MARK_REACH
 ## How long the result banner stays before the level-complete screen opens.
 const END_SECONDS: float = 1.7
 const END_SECONDS_REDUCED: float = 0.9
