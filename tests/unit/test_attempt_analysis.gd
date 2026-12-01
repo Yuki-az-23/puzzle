@@ -11,6 +11,7 @@ extends "res://tests/test_base.gd"
 ## required), so they do not depend on one particular level file.
 
 const AttemptAnalysis := preload("res://src/systems/attempt_analysis.gd")
+const LevelComplete := preload("res://src/menus/level_complete.gd")
 
 
 # ----------------------------------------------------------------------------
@@ -159,7 +160,7 @@ func test_rejected_loss_from_a_real_session() -> void:
 	assert_true(str(rejected["what"]).contains("turned away 1 Amplitude circle particle"))
 	assert_true(str(rejected["try"]).contains("Amplitude circle"))
 	assert_true(str(rejected["try"]).contains("to an Observer that accepts them"))
-	assert_eq(rejected["label"], "Wrong Observer")
+	assert_eq(rejected["label"], "Observer of another type")
 
 
 # ----------------------------------------------------------------------------
@@ -522,7 +523,21 @@ func _strings_in(value: Variant, out: PackedStringArray) -> void:
 			_strings_in(item, out)
 
 
-## Spec 15.39 (Part F): the analysis speaks of notes, never of blame.
+## Words that blame the player (spec 15.39, design Part F). "Lost" stays a
+## particle term, so only the level being lost is checked.
+const BLAME_WORDS: Array[String] = ["mistake", "wrong", "failed", "level is lost", "level was lost"]
+
+
+## Fails `texts` when one of them holds a BLAME_WORDS entry.
+func _expect_no_blame(texts: PackedStringArray, what: String) -> void:
+	var joined: String = " ".join(texts).to_lower()
+	for word: String in BLAME_WORDS:
+		assert_false(joined.contains(word), "no '%s' in %s: %s" % [word, what, joined.left(300)])
+
+
+## Spec 15.39 (Part F): the analysis speaks of notes, never of blame. The
+## sample holds every loss kind that has its own words (wall, exit, an
+## Observer that turns particles away, a loop) and both chaos endings.
 func test_no_blame_words() -> void:
 	var losses: Array = []
 	for x: int in 3:
@@ -534,11 +549,49 @@ func test_no_blame_words() -> void:
 	_strings_in(analysis.get("mistakes", []), texts)
 	texts.append(str(analysis.get("star_line", "")))
 	texts.append(str(analysis.get("more_text", "")))
+	var others: Array = [
+		{"reason": "rejected", "cell": [6, 3], "at": [6, 3], "type": BLUE, "count": 1, "density": 1},
+		{"reason": "exit", "cell": [6, 1], "at": [7, 1], "type": BLUE, "count": 1, "density": 1},
+	]
+	var other_record: Dictionary = _record(0, {"lost": others.size(), "perfect": false, "losses": others, "timed_out": true})
+	var other: Dictionary = AttemptAnalysis.analyse(make_level(), _attempt([other_record]))
+	for kind: String in ["rejected", "exit"]:
+		assert_false(_find(other, kind).is_empty(), "the sample has a %s loss: %s" % [kind, _kinds(other)])
+	_strings_in(other.get("mistakes", []), texts)
 	texts.append(AttemptAnalysis.star_line(false, 0, 0, 1000, 2000))
 	texts.append(AttemptAnalysis.star_line(true, 3, 3000, 1000, 2850))
-	var joined: String = " ".join(texts).to_lower()
-	for word: String in ["mistake", "wrong", "failed"]:
-		assert_false(joined.contains(word), "no '%s' in the analysis text: %s" % [word, joined.left(300)])
+	for ending: Array in [["overload", 97.0], ["stasis", 3.0]]:
+		var ended: Dictionary = AttemptAnalysis.analyse(make_level({"entropy": entropy_dict()}),
+				_attempt([_record(0), _record(1)], {"outcome": ending[0], "chaos": ending[1], "entropy_enabled": true}))
+		assert_false(_find(ended, str(ending[0])).is_empty(), "the sample has a %s ending" % ending[0])
+		_strings_in(ended.get("mistakes", []), texts)
+		texts.append(str(ended.get("star_line", "")))
+	_expect_no_blame(texts, "the analysis text")
+
+
+## Spec 15.39: the result screen's explanation of a try that was not won
+## says the level ended, never that it was lost.
+func test_failure_explanation_has_no_blame_words() -> void:
+	var summaries: Array[Dictionary] = [
+		{"chaos": 97.0, "turns_played": 2, "turns_total": 3, "lost_total": 2},
+		{"chaos": 97.0, "lost_total": 0},
+		{"chaos": 3.0, "turns_played": 2, "turns_total": 3},
+		{"chaos": 3.0},
+		{},
+	]
+	for outcome: StringName in [GameTypes.OUTCOME_OVERLOAD, GameTypes.OUTCOME_STASIS]:
+		for summary: Dictionary in summaries:
+			var told: Dictionary = LevelComplete.explain_failure(outcome, summary)
+			var texts: PackedStringArray = PackedStringArray([str(told["heading"]), str(told["lead"])])
+			for line: String in told["reasons"]:
+				texts.append(line)
+			for line: String in told["tips"]:
+				texts.append(line)
+			_expect_no_blame(texts, "explain_failure(%s, %s)" % [outcome, summary])
+	var over: Dictionary = LevelComplete.explain_failure(GameTypes.OUTCOME_OVERLOAD, summaries[0])
+	assert_true(str(over["reasons"][0]).contains("a level ends there as soon as chaos is that high"), str(over["reasons"]))
+	var under: Dictionary = LevelComplete.explain_failure(GameTypes.OUTCOME_STASIS, summaries[2])
+	assert_true(str(under["reasons"][0]).contains("a level ends there as soon as chaos is that low"), str(under["reasons"]))
 
 
 func test_analysis_is_deterministic() -> void:

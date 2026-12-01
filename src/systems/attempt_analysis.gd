@@ -122,7 +122,7 @@ const KIND_LABELS: Dictionary = {
 	"balance": "Chaos out of balance",
 	"wall": "Hit a %s",
 	"exit": "Left the grid",
-	"rejected": "Wrong %s",
+	"rejected": "%s of another type",
 	"timeout": "Caught in a loop",
 	"cap": "Density over 9 lost",
 	"half_combo": "Combo left half done",

@@ -872,3 +872,26 @@ func test_stage_and_board_drive_the_same_looks() -> void:
 		assert_false(constants.has(old), "the spawner has no %s any more" % old)
 		assert_false(stage_source.contains(old), "the stage does not name %s" % old)
 	assert_true(constants.has("EFFECT_RING"), "the combo's ring stays")
+
+
+## Spec 15.39 (Part F): a demo that ends in Overlord or Basis tells screen
+## readers that the level ends, never that it is lost. Every shipped step
+## that ends a miniature level is checked (level 19 has both endings).
+func test_demo_endings_say_the_level_ends() -> void:
+	var endings: Dictionary = {}
+	for n: int in range(1, GameTypes.LEVEL_COUNT + 1):
+		if not FileAccess.file_exists(_path(n)):
+			continue
+		var level: LevelData = LevelData.load_from_file(_path(n))
+		for step: TutorialData.Step in level.tutorial.steps:
+			if step.demo == null:
+				continue
+			var run: TutorialDemo = TutorialDemo.run(step.demo, step.cue)
+			if run.outcome != GameTypes.OUTCOME_OVERLOAD and run.outcome != GameTypes.OUTCOME_STASIS:
+				continue
+			endings[run.outcome] = true
+			var told: String = run.describe().to_lower()
+			assert_false(told.contains("is lost"), "level %d: %s" % [n, told])
+			assert_true(told.contains("and the level ends."), "level %d: %s" % [n, told])
+	assert_true(endings.has(GameTypes.OUTCOME_OVERLOAD), "a shipped demo ends in Overlord")
+	assert_true(endings.has(GameTypes.OUTCOME_STASIS), "a shipped demo ends in Basis")

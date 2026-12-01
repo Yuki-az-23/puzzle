@@ -864,7 +864,7 @@ static func _broad_text(where: String, path: Dictionary) -> String:
 		&"wall":
 			return I18n.t("Hint: %s, where %s particles hit a %s.") % [where, particle, Names.BARRIER]
 		&"rejected":
-			return I18n.t("Hint: %s, where %s particles reach the wrong %s.") % [where, particle, Names.OBSERVER]
+			return I18n.t("Hint: %s, where %s particles reach an %s of another type.") % [where, particle, Names.OBSERVER]
 		&"timeout":
 			return I18n.t("Hint: %s, where %s particles never arrive.") % [where, particle]
 	return I18n.t("Hint: %s.") % where

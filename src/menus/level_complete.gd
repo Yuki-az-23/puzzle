@@ -817,9 +817,9 @@ static func explain_failure(p_outcome: StringName, p_summary: Dictionary, limits
 			heading = Names.OVERLORD
 			lead = I18n.t("%s: chaos rules, so the level ended early.") % I18n.t(Names.ENDING_OVERLORD)
 			if has_chaos and turn_known:
-				reasons.append(I18n.t("Chaos was at %s when turn %d of %d ended. %s begins at %s: the level is lost as soon as chaos is that high at the end of a turn.") % [_percent(chaos), turns_played, turns_total, Names.OVERLORD, _percent(overload_at)])
+				reasons.append(I18n.t("Chaos was at %s when turn %d of %d ended. %s begins at %s: a level ends there as soon as chaos is that high at the end of a turn.") % [_percent(chaos), turns_played, turns_total, Names.OVERLORD, _percent(overload_at)])
 			elif has_chaos:
-				reasons.append(I18n.t("Chaos was at %s at the end of a turn. %s begins at %s: the level is lost as soon as chaos is that high at the end of a turn.") % [_percent(chaos), Names.OVERLORD, _percent(overload_at)])
+				reasons.append(I18n.t("Chaos was at %s at the end of a turn. %s begins at %s: a level ends there as soon as chaos is that high at the end of a turn.") % [_percent(chaos), Names.OVERLORD, _percent(overload_at)])
 			else:
 				reasons.append(I18n.t("Chaos was at %s or higher at the end of a turn, and that is where %s begins.") % [_percent(overload_at), Names.OVERLORD])
 			if lost > 0:
@@ -832,9 +832,9 @@ static func explain_failure(p_outcome: StringName, p_summary: Dictionary, limits
 			heading = Names.BASIS
 			lead = I18n.t("%s: the board is all order, so the level ended early.") % I18n.t(Names.ENDING_BASIS)
 			if has_chaos and turn_known:
-				reasons.append(I18n.t("Chaos was at %s when turn %d of %d ended. %s begins at %s: the level is lost as soon as chaos is that low at the end of a turn.") % [_percent(chaos), turns_played, turns_total, Names.BASIS, _percent(stasis_at)])
+				reasons.append(I18n.t("Chaos was at %s when turn %d of %d ended. %s begins at %s: a level ends there as soon as chaos is that low at the end of a turn.") % [_percent(chaos), turns_played, turns_total, Names.BASIS, _percent(stasis_at)])
 			elif has_chaos:
-				reasons.append(I18n.t("Chaos was at %s at the end of a turn. %s begins at %s: the level is lost as soon as chaos is that low at the end of a turn.") % [_percent(chaos), Names.BASIS, _percent(stasis_at)])
+				reasons.append(I18n.t("Chaos was at %s at the end of a turn. %s begins at %s: a level ends there as soon as chaos is that low at the end of a turn.") % [_percent(chaos), Names.BASIS, _percent(stasis_at)])
 			else:
 				reasons.append(I18n.t("Chaos was at %s or lower at the end of a turn, and that is where %s begins.") % [_percent(stasis_at), Names.BASIS])
 			tips.append(I18n.t("Collecting particles, merging them with %s and resolving them with %s all lower chaos.") % [kin, tide])

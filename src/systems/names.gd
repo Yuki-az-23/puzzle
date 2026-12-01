@@ -117,9 +117,9 @@ const SPOKEN_JOIN: String = "%s, %s (operator name, sign word)"
 ## The middle band of the gauge: hold it to win. Player text writes
 ## "the %s zone" into its own template.
 const EQUILIBRIUM: String = "Equilibrium"
-## The low end of the gauge: the board is all order, the level is lost.
+## The low end of the gauge: the board is all order, the level ends.
 const BASIS: String = "Basis"
-## The high end of the gauge: chaos rules, the level is lost.
+## The high end of the gauge: chaos rules, the level ends.
 const OVERLORD: String = "Overlord"
 ## The two losing endings as a clause ("Chaos reached Overlord at 97%.").
 const ENDING_OVERLORD: String = "Chaos reached Overlord"
