@@ -877,6 +877,12 @@ func _check_hidden(board: Control, label: String, level: LevelData) -> void:
 	var shown: Array[StringName] = HudReveal.shown_controls(level, false)
 	var wrong: PackedStringArray = PackedStringArray()
 	for id: StringName in HudReveal.CONTROL_IDS:
+		if id == &"PulseTimer":
+			# The countdown is drawn on Pulse (PulseFace), not a node of its own.
+			var face: Object = hud.get(&"pulse_face") as Object
+			if face == null or bool(face.get(&"revealed")) != shown.has(id):
+				wrong.append("%s %s" % [id, "missing" if face == null else ("hidden" if shown.has(id) else "shown")])
+			continue
 		var node: Control = hud.find_child(String(id), true, false) as Control
 		if node == null:
 			wrong.append("%s missing" % id)
@@ -1334,6 +1340,13 @@ func _test_reveal(n: int, frame: Vector2) -> void:
 	var shown: Array[StringName] = HudReveal.shown_controls(level, false)
 	var wrong: PackedStringArray = PackedStringArray()
 	for id: StringName in HudReveal.CONTROL_IDS:
+		if id == &"PulseTimer":
+			# The countdown is drawn on Pulse now (PulseFace, spec 15.34 / 15.36
+			# draft, Part D), not a node of its own.
+			var face: Object = hud.get("pulse_face") as Object
+			if face == null or bool(face.get("revealed")) != shown.has(id):
+				wrong.append("%s %s" % [id, "missing" if face == null else ("hidden" if shown.has(id) else "shown")])
+			continue
 		var node: Control = hud.find_child(String(id), true, false) as Control
 		if node == null:
 			wrong.append("%s missing" % id)

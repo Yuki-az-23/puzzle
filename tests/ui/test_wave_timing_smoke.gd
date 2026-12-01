@@ -6,7 +6,8 @@ extends SceneTree
 ##
 ## Part 1, every level: the HUD has a WaveIndicator ("NEXT WAVE 1 of M", one
 ## pip per wave, "THIS WAVE" during the replay) over the per-source
-## WavePreview, and a PulseTimer; playing the
+## WavePreview, and the countdown on Pulse (PulseFace, shown on the timed
+## levels only; level 1 draws no stopwatch); playing the
 ## stored solution moves the indicator wave by wave, the turn banner and its
 ## announcement carry the wave's time, and the &"level_complete" navigation
 ## carries a "timing" summary with one record per wave.
@@ -16,17 +17,20 @@ extends SceneTree
 ## Part 1 also checks that exactly levels 21-25 (World 5) count down to an
 ## auto-pulse (spec 15.12).
 ## Part 3, auto-pulse, injected into level 1's loaded LevelData with a short
-## time (AUTO_SECONDS) so every mark is reached quickly: the countdown line
-## is as tall as the quiet line, the break, the 10 / 5 second announcements, the
+## time (AUTO_SECONDS) so every mark is reached quickly: the Pulse face
+## (spec 15.34 / 15.36 draft, Part D) keeps Pulse's width and accessible
+## name, shows the full time in the break, the time, "0:10!" and its
+## warning shape in the last 10 s, "‖" while the hint holds the clock and
+## "Skip" with no time in the replay; the 10 / 5 second announcements, the
 ## ticks, the pulse at zero exactly once, a pulse at the last moment, an early
 ## pulse, the holds (hint, tutorial, the HUD language popup, debug console
-## inside Main), every timer
-## setting including Off, and reduced motion (static bar). Then level 21
-## (180 s) at 1280x720 and 960x540, plain, with reduced motion, with high
-## contrast and with both: the seconds are in the drawn text, the bar as
-## drawn (PulseTimer's draw_log test hook) has a 2 px line.control outline
-## under the text, "Standard timer" shows on the full form only (and at font
-## scale 2.0 exactly when the drawn text leaves room), nothing overflows.
+## inside Main), every timer setting including Off (no time on Pulse), and
+## reduced motion (the line steps in whole seconds). Then level 21 (180 s)
+## at 1280x720 and 960x540, plain, with reduced motion, with high contrast
+## and with both: the seconds are drawn on Pulse (PulseFace's draw_log test
+## hook), the line under them inside Pulse, its look from
+## LookLevel.pulse_line(), and in high contrast a 2 px line.control outline
+## round the track; at font scale 2.0 everything drawn stays inside Pulse.
 ## Part 4, the shell: the "Auto-pulse timer" setting round trip through a
 ## scratch settings file and the settings screen, and the result screen's
 ## time rows (WaveTimes), also through Main (game -> Settings -> game ->
@@ -43,7 +47,9 @@ const LevelData := preload("res://src/levels/level_data.gd")
 const WaveClock := preload("res://src/systems/wave_clock.gd")
 const WavePacer := preload("res://src/main/wave_pacer.gd")
 const WaveIndicator := preload("res://src/ui/wave_indicator.gd")
-const PulseTimer := preload("res://src/ui/pulse_timer.gd")
+const PulseFace := preload("res://src/ui/pulse_face.gd")
+const HudIcons := preload("res://src/ui/hud_icons.gd")
+const LookLevel := preload("res://src/ui/look/look_level.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 
@@ -111,20 +117,20 @@ func _check(condition: bool, what: String) -> void:
 		print("  FAIL  %s" % what)
 
 
-## The reduced-motion bar outline as drawn (PulseTimer.draw_log): "sides"
+## The high contrast track outline as drawn (PulseFace.draw_log): "sides"
 ## (number of outline rects), "frame" (their union), "thickness" (the
 ## thinnest side), "color" (the side colour; sides of differing colours
 ## make "sides" negative) and "track" (the drawn track rect).
-func _drawn_bar_outline(entries: Array[Dictionary]) -> Dictionary:
+func _drawn_track_outline(entries: Array[Dictionary]) -> Dictionary:
 	var sides: int = 0
 	var frame: Rect2 = Rect2()
 	var thickness: float = INF
 	var color: Variant = null
 	var track: Rect2 = Rect2()
 	for entry: Dictionary in entries:
-		if entry["kind"] == "bar_track":
+		if entry["kind"] == "track":
 			track = entry["rect"] as Rect2
-		if entry["kind"] != "bar_edge":
+		if entry["kind"] != "track_edge":
 			continue
 		var rect: Rect2 = entry["rect"] as Rect2
 		frame = rect if sides == 0 else frame.merge(rect)
@@ -266,9 +272,17 @@ func _indicator_of(board: Control) -> WaveIndicator:
 	return hud.get("wave_indicator") as WaveIndicator if hud != null else null
 
 
-func _timer_of(board: Control) -> PulseTimer:
+func _face_of(board: Control) -> PulseFace:
 	var hud: Node = board.find_child("HUD", true, false)
-	return hud.get("pulse_timer") as PulseTimer if hud != null else null
+	return hud.get("pulse_face") as PulseFace if hud != null else null
+
+
+## The first entry of `kind` in a face's draw_log ({} when none).
+func _drawn(face: PulseFace, kind: String) -> Dictionary:
+	for entry: Dictionary in face.draw_log:
+		if entry["kind"] == kind:
+			return entry
+	return {}
 
 
 func _banner_text(board: Control) -> String:
@@ -314,11 +328,11 @@ func _test_every_level() -> void:
 		var board: Control = await _make_board({"level_number": n})
 		var session: GameSession = _session_of(board)
 		var indicator: WaveIndicator = _indicator_of(board)
-		var timer: PulseTimer = _timer_of(board)
+		var face: PulseFace = _face_of(board)
 		var pacer: WavePacer = _ready_to_plan(board)
 		var label: String = "level %d" % n
-		if session == null or indicator == null or timer == null or pacer == null:
-			_check(false, "%s: board, session, WaveIndicator, PulseTimer and WavePacer exist" % label)
+		if session == null or indicator == null or face == null or pacer == null:
+			_check(false, "%s: board, session, WaveIndicator, PulseFace and WavePacer exist" % label)
 			await _free(board)
 			continue
 		var total: int = session.turns_total
@@ -335,11 +349,13 @@ func _test_every_level() -> void:
 			"%s: heading '%s', the per-source list '%s' and the accessible text '%s'" % [label, indicator.caption_text(),
 				"" if preview == null else String(preview.get("accessibility_name")).left(50), indicator.accessibility_name.left(60)])
 		# Spec 15.12: World 5 (levels 21-25) is timed, the levels before it are
-		# not; the timer shows only on a timed level (REVEAL).
+		# not; the countdown shows on Pulse only on a timed level (REVEAL), and
+		# no stopwatch is drawn on the others.
 		var timed: bool = n >= 21
-		_check(indicator.focus_mode == Control.FOCUS_ALL and timer.is_visible_in_tree() == timed,
-			"%s: the indicator is focusable, the timer %s" % [label, "shown" if timed else "hidden"])
-		_check(pacer.clock.is_auto() == timed and timer.is_auto() == timed,
+		face.refresh()
+		_check(indicator.focus_mode == Control.FOCUS_ALL and face.revealed == timed and face.time_line_text().is_empty() != timed,
+			"%s: the indicator is focusable, the countdown on Pulse %s ('%s')" % [label, "shown" if timed else "not drawn", face.time_line_text()])
+		_check(pacer.clock.is_auto() == timed and face.is_auto() == timed,
 			"%s: %s" % [label, "counts down to an auto-pulse" if timed else "has no auto-pulse"])
 		_navigations.clear()
 		var moved: bool = true
@@ -388,7 +404,7 @@ func _test_timing_metric() -> void:
 	_settings.call("set_auto_pulse_timer", WaveClock.TIMER_OFF)
 	var board: Control = await _make_board({"level_number": TIMED_LEVEL})
 	var pacer: WavePacer = _pacer_of(board)
-	var timer: PulseTimer = _timer_of(board)
+	var face: PulseFace = _face_of(board)
 	var indicator: WaveIndicator = _indicator_of(board)
 	pacer.set_process(false)
 	# The tutorial is open: nothing counts. Spec 15.30: it opens by itself
@@ -400,14 +416,14 @@ func _test_timing_metric() -> void:
 		"nothing counts while the level's tutorial / intro is open (%s)" % pacer.hold_reason())
 	board.call("close_dialog")
 	pacer.step(3.0)
-	timer.refresh()
-	_check(timer.is_visible_in_tree() and is_equal_approx(pacer.clock.plan_elapsed, 3.0) and timer.main_text() == "Planning 0:03",
-		"planning time counts: '%s'" % timer.main_text())
+	face.refresh()
+	_check(face.revealed and is_equal_approx(pacer.clock.plan_elapsed, 3.0) and face.time_line_text().is_empty() and face.track_rect() == Rect2(),
+		"planning time counts (%.1f s); with the timer Off Pulse shows no time and no line ('%s')" % [pacer.clock.plan_elapsed, face.time_line_text()])
 	_check(indicator.accessibility_name.contains("Planning time 3 seconds"), "the indicator says the planning time ('%s')" % indicator.accessibility_name)
 	board.call("show_hint")
 	pacer.step(7.0)
-	_check(pacer.hold_reason() == WavePacer.HOLD_HINT and is_equal_approx(pacer.clock.plan_elapsed, 3.0)
-		and timer.main_text().contains("paused"), "the hint panel holds the clock ('%s')" % timer.main_text())
+	_check(pacer.hold_reason() == WavePacer.HOLD_HINT and is_equal_approx(pacer.clock.plan_elapsed, 3.0) and pacer.clock.held,
+		"the hint panel holds the clock (%s)" % pacer.hold_reason())
 	board.call("close_dialog")
 	pacer.hold_for_test = true
 	pacer.step(4.0)
@@ -420,8 +436,8 @@ func _test_timing_metric() -> void:
 	board.call("play_solution_step")
 	board.call("start_pulse")
 	pacer.step(1.5)
-	timer.refresh()
-	_check(is_equal_approx(pacer.clock.replay_elapsed, 1.5) and timer.main_text() == "Replay 0:01", "replay time counts: '%s'" % timer.main_text())
+	face.refresh()
+	_check(is_equal_approx(pacer.clock.replay_elapsed, 1.5) and face.time_line_text().is_empty(), "replay time counts (%.1f s)" % pacer.clock.replay_elapsed)
 	board.call("skip_replay")
 	var records: Array[Dictionary] = pacer.clock.records
 	_check(records.size() == 1 and is_equal_approx(float(records[0]["plan"]), 3.0) and is_equal_approx(float(records[0]["replay"]), 1.5)
@@ -441,7 +457,7 @@ func _test_timing_metric() -> void:
 	_check(again.clock.records.size() == 1 and again.clock.wave == 1 and absf(again.clock.plan_elapsed - 2.0) < 0.25,
 		"the resumed board continues the clock (wave %d, plan %.1f, %d record)" % [again.clock.wave + 1, again.clock.plan_elapsed, again.clock.records.size()])
 	_check(_indicator_of(resumed).title_text() == "Wave 2 of %d" % _session_of(resumed).turns_total, "the resumed indicator is on wave 2")
-	_check(_timer_of(resumed).is_visible_in_tree(), "the resumed level shows its timer")
+	_check(_face_of(resumed).revealed, "the resumed level reveals its countdown on Pulse")
 	await _free(resumed)
 	_settings.call("set_auto_pulse_timer", WaveClock.TIMER_STANDARD)
 	_check_no_errors("in the timing metric tests")
@@ -455,31 +471,51 @@ func _test_auto_pulse_fires() -> void:
 	_section("auto-pulse fires at zero")
 	var board: Control = await _make_board({"level_number": TIMED_LEVEL})
 	var session: GameSession = _session_of(board)
-	var quiet_height: float = _timer_of(board).custom_minimum_size.y
+	var face: PulseFace = _face_of(board)
+	var pulse: Button = face.button
+	var pulse_width: float = pulse.size.x
+	var pulse_name: String = pulse.accessibility_name
 	var pacer: WavePacer = _inject_auto(board, AUTO_SECONDS)
 	# Level 21 ends in chaos on an empty wave: the auto-pulse plays wave 1's
 	# stored solution (placing it holds nothing).
 	board.call("play_solution_step")
-	var timer: PulseTimer = _timer_of(board)
-	timer.refresh()
-	_check(quiet_height > 0.0 and is_equal_approx(timer.custom_minimum_size.y, quiet_height),
-		"the countdown line is as tall as the quiet line (%.0f / %.0f px), so a timed level fits the HUD" % [timer.custom_minimum_size.y, quiet_height])
-	_check(timer.is_visible_in_tree() and pacer.clock.is_auto() and is_equal_approx(pacer.clock.limit, float(AUTO_SECONDS)) and pacer.clock.phase == WaveClock.PHASE_BREAK,
+	face.refresh()
+	await _frames(1)
+	_check(pulse_width > 0.0 and is_equal_approx(pulse.size.x, pulse_width) and pulse.size.x + 0.5 >= PulseFace.time_size().x,
+		"Pulse keeps its width with the countdown on it (%.0f / %.0f px)" % [pulse.size.x, pulse_width])
+	_check(face.revealed and pacer.clock.is_auto() and is_equal_approx(pacer.clock.limit, float(AUTO_SECONDS)) and pacer.clock.phase == WaveClock.PHASE_BREAK,
 		"the injected level counts down %d s after a break" % AUTO_SECONDS)
 	pacer.step(1.0)
-	timer.refresh()
-	_check(timer.is_auto() and timer.main_text() == "Next wave in 1" and timer.number_text() == str(AUTO_SECONDS),
-		"the break is visible: '%s' (%s)" % [timer.main_text(), timer.number_text()])
+	face.refresh()
+	_check(face.is_auto() and face.time_line_text() == "0:%02d" % AUTO_SECONDS and is_equal_approx(float(face.current_state()[&"line"]), 1.0),
+		"the break shows the full time and a full line: '%s'" % face.time_line_text())
 	_announced.clear()
 	pacer.step(1.5)  # break over, 0.5 s counted: 19.5 s left, shown as 20
 	_check(pacer.clock.phase == WaveClock.PHASE_PLAN and _last_announcement().contains("Auto-pulse in 20 seconds"),
 		"the countdown starts and is announced ('%s')" % _last_announcement())
-	timer.refresh()
-	_check(timer.main_text() == "Auto-pulse in 0:20" and not timer.is_warning() and not timer.uses_bar(), "the ring shows '%s'" % timer.main_text())
+	face.refresh()
+	_check(face.time_line_text() == "0:20" and not bool(face.current_state()[&"warn"]), "Pulse shows '%s'" % face.time_line_text())
 	pacer.step(9.6)  # 9.9 s left
 	_check(_last_announcement() == "10 seconds left before the auto-pulse.", "announced at 10 s: '%s'" % _last_announcement())
-	timer.refresh()
-	_check(timer.is_warning() and timer.main_text() == "Pulse in 0:10!", "the warning is not colour alone: '%s'" % timer.main_text())
+	face.refresh()
+	face.record_draws = true
+	pulse.queue_redraw()
+	await _frames(1)
+	_check(bool(face.current_state()[&"warn"]) and face.time_line_text() == "0:10!" and not _drawn(face, "warn_shape").is_empty()
+		and String(_drawn(face, "time").get("text", "")) == "0:10!",
+		"the warning is not colour alone: '%s' and a warning shape are drawn" % face.time_line_text())
+	_check(pulse.accessibility_name == pulse_name, "Pulse's accessible name does not change with the seconds ('%s')" % pulse.accessibility_name)
+	# A held clock: "‖" and the time (the hint panel holds it).
+	board.call("show_hint")
+	pacer.step(0.5)
+	face.refresh()
+	_check(pacer.clock.held and face.time_line_text() == "‖ 0:10", "while the hint holds the clock Pulse shows '%s'" % face.time_line_text())
+	board.call("close_dialog")
+	board.call("hide_hint", "player")
+	pacer.step(0.0)
+	face.refresh()
+	_check(face.time_line_text() == "0:10!", "and the countdown again when it runs ('%s')" % face.time_line_text())
+	face.record_draws = false
 	pacer.step(5.0)  # 4.9 s left
 	_check(_last_announcement() == "5 seconds left before the auto-pulse.", "announced at 5 s: '%s'" % _last_announcement())
 	var ticks: int = pacer.tick_count
@@ -493,6 +529,9 @@ func _test_auto_pulse_fires() -> void:
 	pacer.step(1.0)
 	_check(pacer.fired_count == 1 and _pulses == pulses_before + 1 and session.turn_index == turn_before + 1 and bool(board.call("is_replaying")),
 		"at zero the pulse fires once (turn %d -> %d)" % [turn_before + 1, session.turn_index + 1])
+	face.refresh()
+	_check(HudIcons.word_of(pulse) == "Skip" and face.time_line_text().is_empty() and face.track_rect() == Rect2(),
+		"in the replay Pulse is '%s' with no time and no line" % HudIcons.word_of(pulse))
 	pacer.step(100.0)
 	_check(not bool(board.call("start_pulse")), "a player pulse during the replay starts no second pulse")
 	_check(pacer.fired_count == 1 and _pulses == pulses_before + 1, "no second pulse in the same wave")
@@ -599,7 +638,7 @@ func _test_timer_settings() -> void:
 	_section("timer settings")
 	var board: Control = await _make_board({"level_number": TIMED_LEVEL})
 	var pacer: WavePacer = _inject_auto(board, AUTO_SECONDS)
-	var timer: PulseTimer = _timer_of(board)
+	var face: PulseFace = _face_of(board)
 	var expected: Dictionary = {WaveClock.TIMER_STANDARD: 20.0, WaveClock.TIMER_LONG: 40.0, WaveClock.TIMER_VERY_LONG: 80.0, WaveClock.TIMER_OFF: 0.0}
 	for mode: StringName in WaveClock.TIMER_MODES:
 		_settings.call("set_auto_pulse_timer", mode)
@@ -607,9 +646,9 @@ func _test_timer_settings() -> void:
 	# Off: the level plays like any other.
 	_check(not pacer.clock.is_auto(), "Off: no countdown")
 	pacer.step(1000.0)
-	timer.refresh()
-	_check(pacer.fired_count == 0 and not bool(board.call("is_replaying")) and timer.main_text().begins_with("Planning"),
-		"Off: nothing fires, the timer only measures ('%s')" % timer.main_text())
+	face.refresh()
+	_check(pacer.fired_count == 0 and not bool(board.call("is_replaying")) and face.time_line_text().is_empty() and pacer.clock.plan_elapsed > 0.0,
+		"Off: nothing fires, Pulse shows no time, the clock only measures ('%s')" % face.time_line_text())
 	# A new level under Long starts with 40 s.
 	_settings.call("set_auto_pulse_timer", WaveClock.TIMER_LONG)
 	pacer = _inject_auto(board, AUTO_SECONDS)
@@ -636,32 +675,32 @@ func _test_reduced_motion() -> void:
 	_settings.call("set_reduced_motion", true)
 	var board: Control = await _make_board({"level_number": TIMED_LEVEL})
 	var pacer: WavePacer = _inject_auto(board, AUTO_SECONDS)
-	var timer: PulseTimer = _timer_of(board)
+	var face: PulseFace = _face_of(board)
 	pacer.step(WaveClock.BREAK_SECONDS + 0.4)
-	timer.refresh()
-	var first: float = timer.shown_fraction()
+	var first: float = float(face.current_state()[&"line"])
 	pacer.step(0.3)
-	timer.refresh()
-	_check(timer.uses_bar() and is_equal_approx(first, timer.shown_fraction()) and is_equal_approx(first, 1.0),
-		"the bar does not move within a second (%.3f)" % timer.shown_fraction())
+	var second: float = float(face.current_state()[&"line"])
+	_check(PulseFace.line_look() == LookLevel.PULSE_LINE_STEP and is_equal_approx(first, second) and is_equal_approx(first, 1.0),
+		"the line does not move within a second (%.3f)" % second)
 	pacer.step(0.5)
-	timer.refresh()
-	_check(is_equal_approx(timer.shown_fraction(), 19.0 / 20.0), "the bar steps in whole seconds (%.3f)" % timer.shown_fraction())
+	_check(is_equal_approx(float(face.current_state()[&"line"]), 19.0 / 20.0), "the line steps in whole seconds (%.3f)" % float(face.current_state()[&"line"]))
 	_settings.call("set_reduced_motion", false)
 	await _frames(1)
-	_check(not timer.uses_bar(), "the ring is back without reduced motion")
+	_check(PulseFace.line_look() == LookLevel.PULSE_LINE_DRAIN and is_equal_approx(float(face.current_state()[&"line"]), pacer.clock.fraction_left()),
+		"the line drains smoothly without reduced motion")
 	await _free(board)
 	_check_no_errors("in the reduced motion tests")
 
 
 ## Level 21 (a real timed level, 180 s) on a 1280x720 and a 960x540 frame,
 ## plain, with reduced motion, with high contrast, and with both: the
-## seconds left are in the drawn text beside the ring / above the bar, the
-## reduced-motion bar has its 2 px line.control outline (>= 3:1 on the panel)
-## under the text, the timer setting shows only where the header says, and
-## nothing the timer draws leaves the timer or the window.
+## seconds left are drawn on Pulse (PulseFace.draw_log), the line under them
+## stays inside Pulse, its look comes from LookLevel.pulse_line() (a drain,
+## whole-second steps under reduced motion), in high contrast the track has
+## a 2 px line.control outline (>= 3:1 on Pulse's fill), and nothing the
+## face draws leaves Pulse or the window; at font scale 2.0 too.
 func _test_timed_level_looks() -> void:
-	_section("level 21: the countdown with reduced motion and high contrast")
+	_section("level 21: the countdown on Pulse with reduced motion and high contrast")
 	var modes: Array[Dictionary] = [
 		{"name": "plain", "motion": false, "hc": false},
 		{"name": "reduced motion", "motion": true, "hc": false},
@@ -676,95 +715,73 @@ func _test_timed_level_looks() -> void:
 			frame.size = frame_size
 			root.add_child(frame)
 			var board: Control = await _make_board({"level_number": 21}, frame)
-			var pacer: WavePacer = _ready_to_plan(board)
-			var timer: PulseTimer = _timer_of(board)
 			var label: String = "%dx%d %s" % [int(frame_size.x), int(frame_size.y), mode["name"]]
-			pacer.step(WaveClock.BREAK_SECONDS + 1.5)
-			timer.record_draws = true
-			timer.refresh()
-			timer.queue_redraw()
-			await _frames(1)
-			var seconds: String = timer.number_text()
-			var text: Rect2 = timer.text_rect()
-			var box: Rect2 = Rect2(Vector2.ZERO, timer.size)
-			_check(timer.is_auto() and pacer.clock.phase == WaveClock.PHASE_PLAN and not seconds.is_empty()
-				and timer.main_text() == "Auto-pulse in %s" % WaveClock.clock_text(float(seconds.to_int())),
-				"%s: the seconds left (%s) are in the text '%s'" % [label, seconds, timer.main_text()])
-			_check(text.has_area() and box.grow(0.5).encloses(text),
-				"%s: the text is drawn inside the timer (%s in %s)" % [label, str(text), str(box)])
-			var global: Rect2 = timer.get_global_rect()
-			_check(timer.is_visible_in_tree() and Rect2(Vector2.ZERO, frame_size).grow(0.5).encloses(global),
-				"%s: the timer is inside the window (%s)" % [label, str(global)])
-			_check(timer.compact == (frame_size.x < 1280.0), "%s: compact form %s" % [label, str(timer.compact)])
-			var bar: Rect2 = timer.bar_rect()
-			if bool(mode["motion"]):
-				_check(timer.uses_bar() and bar.has_area() and box.grow(0.5).encloses(bar) and bar.position.y >= text.end.y - 0.5,
-					"%s: a static bar under the text, inside the timer (%s, text ends at %.0f)" % [label, str(bar), text.end.y])
-				var outline: Dictionary = _drawn_bar_outline(timer.draw_log)
-				var drawn_edge: Color = outline.get("color", Color(0, 0, 0, 0)) as Color
-				var ratio: float = UiStyle.contrast_ratio(drawn_edge, UiStyle.color(&"surface.panel"))
-				_check(int(outline.get("sides", 0)) == 4 and (outline["frame"] as Rect2).is_equal_approx(bar)
-					and is_equal_approx(float(outline["thickness"]), 2.0)
-					and (outline["track"] as Rect2).has_area()
-					and drawn_edge == UiStyle.color(&"line.control") and ratio >= 3.0,
-					"%s: the drawn bar has a 2 px line.control outline around a visible track, %.2f:1 on the panel (%s)" % [label, ratio, str(outline)])
-			else:
-				_check(not timer.uses_bar() and not bar.has_area(), "%s: the ring, no bar" % label)
-			if timer.compact:
-				_check(not timer.shows_setting_label(), "%s: no timer setting in the compact form" % label)
-			else:
-				var layout: Dictionary = timer.line_layout()
-				var sub: Rect2 = layout.get("sub_rect", Rect2()) as Rect2
-				_check(timer.shows_setting_label() and String(layout["sub"]) == "Standard timer" and box.grow(0.5).encloses(sub),
-					"%s: 'Standard timer' fits beside the text at font scale 1.0 (%s)" % [label, str(sub)])
+			await _check_face_drawn(board, label, bool(mode["hc"]), bool(mode["motion"]))
 			await _free(frame)
 	_settings.call("set_reduced_motion", false)
 	_settings.call("set_high_contrast", false)
-	# At font scale 2.0 the setting gives way when the row has no room; the
-	# text and the ring still fit.
 	_settings.call("set_font_scale", 2.0)
 	var big_frame: Control = Control.new()
 	big_frame.size = Vector2(1280.0, 720.0)
 	root.add_child(big_frame)
 	var big: Control = await _make_board({"level_number": 21}, big_frame)
-	var big_pacer: WavePacer = _ready_to_plan(big)
-	var big_timer: PulseTimer = _timer_of(big)
-	big_pacer.step(WaveClock.BREAK_SECONDS + 1.5)
-	big_timer.record_draws = true
-	big_timer.refresh()
-	big_timer.queue_redraw()
-	await _frames(1)
-	# Measured from what was drawn, not from line_layout(): every string ends
-	# inside the timer, the main text is drawn, and the setting is drawn
-	# exactly when the text, a 12 px gap and the setting (measured here) fit.
-	var big_texts: Array[Dictionary] = []
-	for entry: Dictionary in big_timer.draw_log:
-		if entry["kind"] == "text":
-			big_texts.append(entry)
-	var big_width: float = big_timer.size.x
-	var all_inside: bool = not big_texts.is_empty()
-	var main_drawn: Dictionary = {}
-	var setting_drawn: bool = false
-	for entry: Dictionary in big_texts:
-		var pos: Vector2 = entry["pos"] as Vector2
-		all_inside = all_inside and pos.x >= 0.0 and pos.x + float(entry["width"]) <= big_width + 0.5
-		if String(entry["text"]) == big_timer.main_text():
-			main_drawn = entry
-		elif String(entry["text"]) == "Standard timer":
-			setting_drawn = true
-	var face: Font = ThemePalette.font()
-	var main_px: int = ThemePalette.font_size(PulseTimer.SMALL_FONT)
-	var room_needed: float = -1.0
-	if not main_drawn.is_empty():
-		var setting_px: int = maxi(UiStyle.MIN_TEXT_PX, main_px - 1)
-		room_needed = (main_drawn["pos"] as Vector2).x + face.get_string_size(big_timer.main_text(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, main_px).x \
-			+ 12.0 + face.get_string_size("Standard timer", HORIZONTAL_ALIGNMENT_LEFT, -1.0, setting_px).x
-	_check(not main_drawn.is_empty() and int(main_drawn["px"]) == main_px and all_inside
-		and setting_drawn == (room_needed <= big_width),
-		"font scale 2.0: the drawn text fits (%d string(s) inside %.0f px), the setting drawn: %s, needs %.0f px" % [big_texts.size(), big_width, str(setting_drawn), room_needed])
+	await _check_face_drawn(big, "font scale 2.0", false, false)
 	await _free(big_frame)
 	_settings.call("set_font_scale", 1.0)
 	_check_no_errors("in the level 21 look tests")
+
+
+## One timed board's Pulse face as drawn, a little into wave 1's plan.
+func _check_face_drawn(board: Control, label: String, high_contrast: bool, reduced: bool) -> void:
+	var pacer: WavePacer = _ready_to_plan(board)
+	var face: PulseFace = _face_of(board)
+	var pulse_name: String = face.button.accessibility_name
+	pacer.step(WaveClock.BREAK_SECONDS + 1.5)
+	face.record_draws = true
+	face.refresh()
+	face.button.queue_redraw()
+	await _frames(1)
+	var pulse: Button = face.button
+	var box: Rect2 = Rect2(Vector2.ZERO, pulse.size)
+	var seconds: String = WaveClock.clock_text(float(ceili(pacer.clock.time_left() - 0.0001)))
+	var time: Dictionary = _drawn(face, "time")
+	_check(face.is_auto() and pacer.clock.phase == WaveClock.PHASE_PLAN and String(time.get("text", "")) == seconds,
+		"%s: the seconds left (%s) are drawn on Pulse ('%s')" % [label, seconds, String(time.get("text", ""))])
+	var text_rect: Rect2 = Rect2()
+	if not time.is_empty():
+		var font: Font = PulseFace.time_font()
+		var px: int = int(time["px"])
+		var pos: Vector2 = time["pos"] as Vector2
+		text_rect = Rect2(pos.x, pos.y - font.get_ascent(px), float(time["width"]), font.get_height(px))
+	_check(text_rect.has_area() and box.grow(0.5).encloses(text_rect),
+		"%s: the time is drawn inside Pulse (%s in %s)" % [label, str(text_rect), str(box)])
+	_check(HudIcons.word_of(pulse) == "Pulse" and pulse.accessibility_name == pulse_name,
+		"%s: Pulse keeps its word and name ('%s', '%s')" % [label, HudIcons.word_of(pulse), pulse.accessibility_name])
+	# At font scale 2.0 the rail may scroll (as before the face), so only the
+	# face's own drawing is checked there.
+	var global: Rect2 = pulse.get_global_rect()
+	if is_equal_approx(float(_settings.get("font_scale")), 1.0):
+		_check(pulse.is_visible_in_tree() and Rect2(Vector2.ZERO, (board.get_parent() as Control).size).grow(0.5).encloses(global),
+			"%s: Pulse is inside the window (%s)" % [label, str(global)])
+	var track: Dictionary = _drawn(face, "track")
+	var track_rect: Rect2 = track.get("rect", Rect2()) as Rect2
+	_check(track_rect.has_area() and box.grow(0.5).encloses(track_rect.grow(float(PulseFace.TRACK_OUTLINE)))
+		and track_rect.position.y >= text_rect.end.y - 0.5,
+		"%s: the line is under the time, inside Pulse (%s)" % [label, str(track_rect)])
+	var expected_look: StringName = LookLevel.PULSE_LINE_OUTLINED if high_contrast else (LookLevel.PULSE_LINE_STEP if reduced else LookLevel.PULSE_LINE_DRAIN)
+	_check(PulseFace.line_look() == expected_look, "%s: the line's look is %s" % [label, PulseFace.line_look()])
+	var outline: Dictionary = _drawn_track_outline(face.draw_log)
+	if high_contrast:
+		var drawn_edge: Color = outline.get("color", Color(0, 0, 0, 0)) as Color
+		var fill: Color = UiStyle.color(&"stage.fill")
+		var ratio: float = UiStyle.contrast_ratio(drawn_edge, fill)
+		_check(int(outline.get("sides", 0)) == 4 and (outline["frame"] as Rect2).is_equal_approx(track_rect.grow(2.0))
+			and is_equal_approx(float(outline["thickness"]), 2.0)
+			and drawn_edge == PulseFace.outline_color(fill, true) and ratio >= 3.0,
+			"%s: the track has a 2 px outline (line.control, or Pulse's ink where it would not show), %.2f:1 on Pulse (%s)" % [label, ratio, str(outline)])
+	else:
+		_check(int(outline.get("sides", 0)) == 0, "%s: no outline outside high contrast" % label)
+	face.record_draws = false
 
 
 # ----------------------------------------------------------------------------

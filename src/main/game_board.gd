@@ -416,8 +416,8 @@ extends Control
 ##
 ## WAVES AND TIME (spec 15.14)
 ##   The WavePacer child (src/main/wave_pacer.gd) measures each wave's
-##   planning and replay time, drives the HUD's WaveIndicator and PulseTimer
-##   and, on a level with "auto_pulse", fires the pulse when the countdown
+##   planning and replay time, drives the HUD's WaveIndicator and the
+##   countdown on Pulse (PulseFace) and, on a level with "auto_pulse", fires the pulse when the countdown
 ##   runs out (start_pulse(), once per wave). Its clock is held while a
 ##   dialog, the tutorial or the debug console is open. The times are UI
 ##   state only: they go into the turn banner and its announcement, the
@@ -2178,7 +2178,7 @@ func _build_ui() -> void:
 	_pacer = WavePacer.new()
 	_pacer.name = "WavePacer"
 	add_child(_pacer)
-	_pacer.attach(self, _hud.wave_indicator, _hud.pulse_timer)
+	_pacer.attach(self, _hud.wave_indicator, _hud.pulse_face)
 
 	_banner_holder = CenterContainer.new()
 	_banner_holder.name = "Banner"

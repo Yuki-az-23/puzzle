@@ -401,3 +401,25 @@ func test_aliases() -> void:
 		if line.contains("preload(\"") and not line.strip_edges().begins_with("#"):
 			preloads.append(line.strip_edges())
 	assert_eq(preloads, PackedStringArray(["const UiStyle := preload(\"res://src/ui/ui_style.gd\")"]), "only ui_style.gd")
+
+
+## Pulse's face (PulseFace, spec Part D) keeps its time at 12 px however small
+## the font scale, so at 0.8 its least width can be over PULSE_MIN_W scaled:
+## the plan takes &"pulse_least" as Pulse's least width.
+func test_upright_pulse_takes_its_least_width() -> void:
+	var view: Vector2 = _view(Vector2(360, 560), UiStyle.FORM_UPRIGHT)
+	var parts: Dictionary = PARTS_UPRIGHT.duplicate()
+	parts[&"tray"] = Vector2(76 * 4 + 12 * 3, 56)
+	parts[&"tray_bare"] = Vector2(56 * 4 + 12 * 3, 56)
+	parts[&"tray_types"] = 4
+	# At 0.8 the edge is 8 and the gap 10: 254 px of buttons leave Pulse 80,
+	# over PULSE_MIN_W scaled (77) but under the face's 90.
+	parts[&"row_upright"] = Vector2(254, 44)
+	parts[&"pulse_least"] = Vector2(90, 44)
+	var result: Dictionary = BoardLayout.plan(view, UiStyle.FORM_UPRIGHT, Vector2i(5, 5), 25, 0.8, parts)
+	var pulse: Rect2 = result[&"rects"][&"pulse"]
+	assert_true(pulse.size.x >= 90.0 - 0.5, "Pulse is at least its face's width (%.0f)" % pulse.size.x)
+	assert_true(pulse.end.x <= view.x - 8.0 + 0.5, "and inside the view (%s)" % str(pulse))
+	for id: StringName in [&"row", &"row_2", &"row_3"]:
+		if result[&"rects"].has(id):
+			assert_false((result[&"rects"][id] as Rect2).intersects(pulse), "%s does not overlap Pulse" % id)

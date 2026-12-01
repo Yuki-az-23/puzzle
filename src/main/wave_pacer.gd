@@ -2,7 +2,8 @@ extends Node
 ## WavePacer: the board's wave clock (spec 15.14). A child node of the game
 ## board ("WavePacer") that owns a WaveClock (src/systems/wave_clock.gd), moves
 ## it on every frame, and turns it into UI: the HUD's WaveIndicator and
-## PulseTimer, screen-reader announcements, the soft countdown tick and, on an
+## Pulse face (the countdown on the Pulse button, src/ui/pulse_face.gd),
+## screen-reader announcements, the soft countdown tick and, on an
 ## auto-pulse level, the pulse itself. All of this is UI state: the simulation
 ## never sees the clock, and the times only travel in the board's resume
 ## state and the "timing" navigate param of &"level_complete".
@@ -10,7 +11,7 @@ extends Node
 ##     const WavePacer := preload("res://src/main/wave_pacer.gd")
 ##     _pacer = WavePacer.new()
 ##     add_child(_pacer)
-##     _pacer.attach(self, _hud.wave_indicator, _hud.pulse_timer)
+##     _pacer.attach(self, _hud.wave_indicator, _hud.pulse_face)
 ##     _pacer.level_loaded(session, level, resume.get("timing"))   # load_level()
 ##     _pacer.pulse_started()                    # start_pulse(), after resolve_pulse()
 ##     var lines: Dictionary = _pacer.replay_finished()   # _finish_replay(): {banner, spoken}
@@ -54,7 +55,7 @@ extends Node
 
 const WaveClock := preload("res://src/systems/wave_clock.gd")
 const WaveIndicator := preload("res://src/ui/wave_indicator.gd")
-const PulseTimer := preload("res://src/ui/pulse_timer.gd")
+const PulseFace := preload("res://src/ui/pulse_face.gd")
 const GameSession := preload("res://src/systems/game_session.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
 const I18n := preload("res://src/systems/i18n.gd")
@@ -75,7 +76,7 @@ const HOLD_LANGUAGE: StringName = &"language"
 
 var clock: WaveClock = WaveClock.new()
 var indicator: WaveIndicator = null
-var timer_view: PulseTimer = null
+var timer_view: PulseFace = null
 ## Holds the clock (tests).
 var hold_for_test: bool = false
 ## Pulses the countdown fired (tests).
@@ -97,7 +98,7 @@ var _settings_connected: bool = false
 
 
 ## Connects the pacer to its board and the two HUD views.
-func attach(host: Node, p_indicator: WaveIndicator, p_timer: PulseTimer) -> void:
+func attach(host: Node, p_indicator: WaveIndicator, p_timer: PulseFace) -> void:
 	_host = host
 	indicator = p_indicator
 	timer_view = p_timer

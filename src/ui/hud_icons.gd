@@ -28,6 +28,13 @@ extends RefCounted
 ##                       button keeps its own variation (Pulse its filled
 ##                       pill). The button's minimum width is set to hold both
 ##                       (fit_width()); set_word(button, "") leaves the icon.
+##                       set_sub_line(button, size, shown) reserves a line
+##                       of `size` under the icon and the word (Pulse's
+##                       countdown, src/ui/pulse_face.gd): its width counts
+##                       in fit_width() whether shown or not (so the button
+##                       keeps its width), and while shown the icon and word
+##                       move up so both lines are centred together;
+##                       sub_rect() is where the caller draws it.
 ##   attach_labelled()   the icon over one small word (the title's icon row);
 ##                       the button keeps its variation.
 ## The word is drawn by HudIcons, so the caller passes it translated
@@ -66,6 +73,10 @@ class Painter extends RefCounted:
 	var id: StringName = &""
 	var word: String = ""
 	var form: StringName = &"icon"
+	## The word form's reserved line under the icon and the word
+	## (set_sub_line()); `sub_shown` moves the first line up for it.
+	var sub_size: Vector2 = Vector2.ZERO
+	var sub_shown: bool = false
 
 	func refit() -> void:
 		if button != null and form != FORM_ICON:
@@ -84,9 +95,9 @@ class Painter extends RefCounted:
 			var font: Font = button.get_theme_font(&"font")
 			var px: int = button.get_theme_font_size(&"font_size")
 			var side: float = HudIconsScript.word_icon_side(button)
-			var total: float = HudIconsScript.content_width(button)
+			var total: float = HudIconsScript._first_line_width(button)
 			var x: float = roundf((area.size.x - total) * 0.5)
-			var mid: float = area.size.y * 0.5
+			var mid: float = HudIconsScript.word_line_mid(button)
 			var rect: Rect2 = Rect2(Vector2(x, roundf(mid - side * 0.5)), Vector2(side, side))
 			HudIconsScript.draw_icon(button, id, rect, ink, HudIconsScript.stroke_width(side))
 			if not word.is_empty():
@@ -295,6 +306,49 @@ static func refit(button: Button) -> void:
 		button.custom_minimum_size = labelled_size(button)
 
 
+## Reserves a line of `size` under a word form's icon and word (FORMS in the
+## header); `shown` moves the first line up for it. A zero size removes it.
+static func set_sub_line(button: Button, size: Vector2, shown: bool) -> void:
+	if not button.has_meta(META):
+		return
+	var painter: Painter = button.get_meta(META) as Painter
+	var fit: bool = not painter.sub_size.is_equal_approx(size)
+	painter.sub_size = size
+	painter.sub_shown = shown and size.y > 0.0
+	if fit:
+		refit(button)
+	button.queue_redraw()
+
+
+## Where a word form's reserved line is drawn: the button's width, under the
+## icon and the word; Rect2() while it is not shown.
+static func sub_rect(button: Button) -> Rect2:
+	if not button.has_meta(META):
+		return Rect2()
+	var painter: Painter = button.get_meta(META) as Painter
+	if not painter.sub_shown:
+		return Rect2()
+	var line: float = _word_line_height(button)
+	var top: float = roundf((button.size.y - line - painter.sub_size.y) * 0.5)
+	return Rect2(0.0, top + line, button.size.x, painter.sub_size.y)
+
+
+## The vertical middle of a word form's first line (the icon and the word):
+## the button's middle, or higher while a reserved line is shown under it.
+static func word_line_mid(button: Button) -> float:
+	var painter: Painter = button.get_meta(META) as Painter if button.has_meta(META) else null
+	if painter == null or not painter.sub_shown:
+		return button.size.y * 0.5
+	var line: float = _word_line_height(button)
+	return roundf((button.size.y - line - painter.sub_size.y) * 0.5) + line * 0.5
+
+
+static func _word_line_height(button: Button) -> float:
+	var font: Font = button.get_theme_font(&"font")
+	var px: int = button.get_theme_font_size(&"font_size")
+	return maxf(word_icon_side(button), ceilf(font.get_height(px)))
+
+
 ## Changes the icon of an attached button.
 static func set_icon(button: Button, id: StringName) -> void:
 	if button.has_meta(META):
@@ -343,8 +397,14 @@ static func label_icon_side() -> float:
 	return float(UiStyle.px(22))
 
 
-## Width of what the word form draws: the icon, the gap and the word.
+## Width of what the word form draws: the icon, the gap and the word, or the
+## reserved line under them when that is wider (set_sub_line()).
 static func content_width(button: Button) -> float:
+	var reserved: float = (button.get_meta(META) as Painter).sub_size.x if button.has_meta(META) else 0.0
+	return maxf(_first_line_width(button), reserved)
+
+
+static func _first_line_width(button: Button) -> float:
 	var side: float = word_icon_side(button)
 	var word: String = word_of(button)
 	if word.is_empty():

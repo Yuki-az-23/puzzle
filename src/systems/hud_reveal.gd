@@ -21,7 +21,10 @@ extends RefCounted
 ##                                         the level's stock of that type > 0
 ##   EntropyGauge                          while level.entropy_enabled
 ##   ComboGoals                            while the level requires combos
-##   PulseTimer                            while level.has_auto_pulse() (the
+##   PulseTimer                            the countdown on the Pulse button
+##                                         (src/ui/pulse_face.gd; the id
+##                                         kept its old node's name): while
+##                                         level.has_auto_pulse() (the
 ##                                         level's data, never the player's
 ##                                         timer setting)
 ## `show_all` (the player's "Show all controls", Task 8) shows every BY_LEVEL

@@ -47,6 +47,15 @@ extends RefCounted
 ##   guide_glow          breath    breath    steady    edge (focus.ring on the
 ##                                                          cell's glass)
 ##
+## The countdown line on the Pulse button (spec 15.34 / 15.36 draft, Part D;
+## src/ui/pulse_face.gd):
+##                       FULL      LIGHT     REDUCED   CONTRAST
+##   pulse_line          drain     drain     step      outlined (the empty
+##                                                     track has a 2 px
+##                                                     line.control outline)
+##     step: the line moves in whole seconds. The face takes the step from
+##     the reduced motion setting itself, so it steps in high contrast too.
+##
 ## The title screen (entry menu plan 1.2, owner's answer 2):
 ##                       FULL      LIGHT     REDUCED   CONTRAST
 ##   title_stage         living    none      still     still
@@ -69,6 +78,12 @@ const LEVELS: Array[StringName] = [FULL, LIGHT, REDUCED, CONTRAST]
 
 ## Steps a second of the stepping grain at Full (the page's own rate).
 const GRAIN_STEPS_PER_SEC: float = 14.0
+
+## How the countdown line on Pulse is drawn (pulse_line()).
+const PULSE_LINE_DRAIN: StringName = &"drain"
+const PULSE_LINE_STEP: StringName = &"step"
+const PULSE_LINE_OUTLINED: StringName = &"outlined"
+const PULSE_LINES: Array[StringName] = [PULSE_LINE_DRAIN, PULSE_LINE_STEP, PULSE_LINE_OUTLINED]
 
 ## What the title screen's stage shows (title_stage()).
 const TITLE_LIVING: StringName = &"living"
@@ -211,6 +226,18 @@ static func guide_glow(level: StringName) -> StringName:
 	if level == REDUCED:
 		return GUIDE_STEADY
 	return GUIDE_BREATH
+
+
+## How the countdown line on Pulse is drawn (PULSE_LINES): it drains at Full
+## and Light, steps in whole seconds under reduced motion, and its track is
+## outlined in high contrast. Never a pulse or a flash. An unknown level
+## reads as Full.
+static func pulse_line(level: StringName) -> StringName:
+	if level == CONTRAST:
+		return PULSE_LINE_OUTLINED
+	if level == REDUCED:
+		return PULSE_LINE_STEP
+	return PULSE_LINE_DRAIN
 
 
 ## What the title screen's stage shows (TITLE_STAGES): the living stage at

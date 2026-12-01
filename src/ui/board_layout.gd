@@ -31,6 +31,9 @@ extends RefCounted
 ##   &"tray"        upright: the tray tiles in one line with their words;
 ##   &"tray_bare"   upright: the same without the words (icon + count);
 ##   &"key_line"    the key line (absent or zero on touch);
+##   &"pulse_least" upright: Pulse's least size (its face, PulseFace, keeps
+##                  12 px text at every font scale); Pulse is never
+##                  narrower than its width nor than PULSE_MIN_W scaled;
 ##   &"wing_left" / &"wing_right"  each wing's natural width and height in
 ##                  the wings arrangement (B.2).
 ## and one int, &"tray_types" (the number of tray tiles; 1 when absent),
@@ -439,7 +442,7 @@ static func _stacked_rects(view: Vector2, window_form: StringName, g: Vector2i, 
 static func _upright_rows(view: Vector2, edge: float, font_scale: float, parts: Dictionary, steps: Array[StringName]) -> Dictionary:
 	var avail: float = view.x - 2.0 * edge
 	var gap: float = _px(GAP, font_scale)
-	var pulse_min: float = _px(PULSE_MIN_W, font_scale)
+	var pulse_min: float = maxf(_px(PULSE_MIN_W, font_scale), _size(parts, &"pulse_least").x)
 	var pulse_cap: float = TABLET_PULSE_MAX if view.x > UiStyle.PORTRAIT_MAX_WIDTH else _px(PULSE_MAX_W, font_scale)
 	var pulse_h: float = _px(TRAY_TILE, font_scale)
 	var tray: Vector2 = _size(parts, &"tray")

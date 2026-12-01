@@ -1,0 +1,356 @@
+extends RefCounted
+## PulseFace: the wave countdown on the Pulse button (spec 15.34 / 15.36
+## draft, design docs/superpowers/specs/2026-11-30-first-run-clean-board-design.md
+## Part D). It took over from the HUD's separate wave timer (PulseTimer):
+## the time left and a thin line that drains are part of Pulse itself.
+##
+##     const PulseFace := preload("res://src/ui/pulse_face.gd")
+##     var face: PulseFace = PulseFace.new()
+##     face.attach(pulse_button)      # after HudIcons.attach_with_word()
+##     face.revealed = true           # HudReveal's &"PulseTimer"
+##     face.clock = pacer.clock       # the board's WavePacer sets it ...
+##     face.refresh()                 # ... and calls this every frame (cheap)
+##
+## PURE RULES (static, plain values)
+##   state(seconds_left, limit, held, replay, timer_off, reduced_motion)
+##     -> {&"time": "0:42" ("" when off, with no limit or in the replay),
+##         &"mark": "" / "!" in the last WARN_SECONDS / "‖" while held (held
+##                  wins; the warning shape stays),
+##         &"warn": true in the last WARN_SECONDS,
+##         &"line": the fraction of the countdown left, 0-1; under reduced
+##                  motion in whole seconds (41.6 of 60 -> 42/60); -1 for no
+##                  line,
+##         &"word": "Pulse", or "Skip" in the replay (English; the view
+##                  translates it)}
+##   time_line(state)  the time line as drawn: "0:42", "0:08!", "‖ 0:42", ""
+##   drop_word(width)  true on a view narrower than WORD_MIN_WIDTH: narrow
+##                     phones drop Pulse's word before the time (the time is
+##                     the information)
+##   time_size() / time_width() / time_samples()  the reserved line's size:
+##                     the widest time line Pulse can show ("‖ 10:00",
+##                     "10:00!" with the warning triangle) in TIME_PX mono,
+##                     plus the gap and the line under it
+##
+## THE VIEW (an instance; not a node). attach() connects to the button's
+## `draw` signal after HudIcons, which draws the icon and the word, and
+## reserves the time line under them with HudIcons.set_sub_line(): its width
+## counts in Pulse's minimum width whether the time shows or not, so Pulse
+## keeps its width between planning and the replay; while the time shows the
+## icon and the word move up. It draws, in the button's own ink
+## (HudIcons.ink_of(), on.stage on the filled pill):
+##   - the time line in mono, centred, in the reserved line;
+##   - in the last WARN_SECONDS a small warning triangle before it and "!"
+##     after it, and the line drawn heavier: shape, never colour alone. The
+##     warn colour is not used on the pill: status.warn on stage.fill is
+##     under 3:1;
+##   - the line along the pill's bottom edge, inset from the round ends: a
+##     faint track and the part left over it. LookLevel.pulse_line() decides
+##     its look: it drains (Full, Light), steps in whole seconds (reduced
+##     motion; the step comes from the setting itself, so it also steps in
+##     high contrast), and in high contrast the track has a TRACK_OUTLINE px
+##     line.control outline (outline_color(): Pulse's own ink where
+##     line.control would not reach 3:1 on Pulse's fill, as in high contrast,
+##     where both are white). No pulsing, no flashing.
+## Nothing is drawn while `revealed` is false (HudReveal: until Task 29 of the
+## plan only on auto-pulse levels), with the timer setting Off (no time, no
+## line: Pulse shows its word only), once the level is over, and in the
+## replay (Pulse is "Skip" there, set by the HUD).
+## The break between waves shows the full time and a full line.
+##
+## SPEECH: Pulse's accessible name never changes with the seconds; WavePacer
+## speaks the countdown at the wave start and at 10 and 5 s, as before.
+##
+## TEST HOOK: with `record_draws` on, each redraw fills `draw_log`:
+## {"kind": "time", "text", "pos", "px", "width"}, {"kind": "warn_shape",
+## "rect"}, {"kind": "track", "rect", "color"}, {"kind": "line", "rect",
+## "color"} and, in high contrast, {"kind": "track_edge", "rect", "color"}
+## (one per outline side). Off by default.
+
+const UiStyle := preload("res://src/ui/ui_style.gd")
+const ThemePalette := preload("res://src/ui/theme_palette.gd")
+const WaveClock := preload("res://src/systems/wave_clock.gd")
+const HudIcons := preload("res://src/ui/hud_icons.gd")
+const LookLevel := preload("res://src/ui/look/look_level.gd")
+
+## The warning starts with this many seconds left (shown time 0:10).
+const WARN_SECONDS: float = 10.0
+## A view narrower than this drops Pulse's word (narrow phones; it was the
+## HUD's PULSE_WORD_MIN_WIDTH).
+const WORD_MIN_WIDTH: float = 400.0
+## Text size of the time before the font scale (mono).
+const TIME_PX: int = 12
+## The line's height, its gap under the time and its distance from the
+## pill's bottom edge, before the font scale.
+const LINE_PX: int = 3
+const LINE_GAP_PX: int = 2
+const LINE_BOTTOM_PX: int = 4
+## The line keeps this share of the pill's height away from each round end.
+const LINE_INSET_SHARE: float = 0.45
+## Width of the track's outline in high contrast.
+const TRACK_OUTLINE: int = UiStyle.BORDER_CONTROL
+## The marks.
+const MARK_WARN: String = "!"
+const MARK_HELD: String = "‖"
+## The meta on the Pulse button that holds its face (read by tests and by
+## the pseudo-locale sweep).
+const META: StringName = &"pulse_face"
+
+## Emitted when the time line is reserved or freed (its width counts in
+## Pulse's minimum width): the HUD lays itself out again.
+signal reserve_changed
+
+## Set by the HUD from HudReveal (&"PulseTimer").
+var revealed: bool = false:
+	set(value):
+		if revealed != value:
+			revealed = value
+			_shown_key = "-"
+var clock: WaveClock = null
+var button: Button = null
+var record_draws: bool = false
+var draw_log: Array[Dictionary] = []
+
+var _shown_key: String = "-"
+var _reserve: Vector2 = Vector2.ZERO
+var _state: Dictionary = {}
+
+
+# ----------------------------------------------------------------------------
+# Pure rules
+# ----------------------------------------------------------------------------
+
+## What the face shows (header, PURE RULES).
+static func state(seconds_left: float, limit: float, held: bool, replay: bool, timer_off: bool, reduced_motion: bool) -> Dictionary:
+	var out: Dictionary = {&"time": "", &"mark": "", &"warn": false, &"line": -1.0, &"word": "Skip" if replay else "Pulse"}
+	if replay or timer_off or limit <= 0.0 or not is_finite(seconds_left):
+		return out
+	var left: float = clampf(seconds_left, 0.0, limit)
+	var whole: int = ceili(left - 0.0001)
+	var warn: bool = float(whole) <= WARN_SECONDS
+	out[&"time"] = WaveClock.clock_text(float(whole))
+	out[&"warn"] = warn
+	out[&"mark"] = MARK_HELD if held else (MARK_WARN if warn else "")
+	out[&"line"] = clampf((float(whole) if reduced_motion else left) / limit, 0.0, 1.0)
+	return out
+
+
+## The time line as drawn ("0:42", "0:08!", "‖ 0:42"; "" for no time).
+static func time_line(face_state: Dictionary) -> String:
+	var time: String = String(face_state.get(&"time", ""))
+	if time.is_empty():
+		return ""
+	var mark: String = String(face_state.get(&"mark", ""))
+	if mark == MARK_HELD:
+		return "%s %s" % [MARK_HELD, time]
+	return time + mark
+
+
+## True on a view too narrow for Pulse's word (0 = not measured: keep it).
+static func drop_word(width: float) -> bool:
+	return width > 0.0 and width < WORD_MIN_WIDTH - 0.5
+
+
+## The widest time lines Pulse can show (minutes up to 10).
+static func time_samples() -> Array[String]:
+	return ["%s 10:00" % MARK_HELD, "10:00" + MARK_WARN, "%s 0:00" % MARK_HELD, "0:00" + MARK_WARN]
+
+
+static func time_px() -> int:
+	return UiStyle.text_px(TIME_PX)
+
+
+static func time_font() -> Font:
+	return UiStyle.mono_font(UiStyle.WEIGHT_BOLD)
+
+
+## The side of the warning triangle and its gap before the time.
+static func warn_shape_side() -> float:
+	return roundf(float(time_px()) * 0.8)
+
+
+static func warn_shape_gap() -> float:
+	return roundf(float(time_px()) * 0.3)
+
+
+## Width of `line` as drawn, the warning triangle included when it ends with
+## the warning mark.
+static func time_width(line: String) -> float:
+	var width: float = ceilf(time_font().get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1.0, time_px()).x)
+	if line.ends_with(MARK_WARN):
+		width += warn_shape_side() + warn_shape_gap()
+	return width
+
+
+## The reserved line under Pulse's icon and word: the widest sample, and the
+## time's height plus the line under it.
+static func time_size() -> Vector2:
+	var widest: float = 0.0
+	for sample: String in time_samples():
+		widest = maxf(widest, time_width(sample))
+	var tall: float = ceilf(time_font().get_height(time_px())) + float(UiStyle.px(LINE_GAP_PX) + UiStyle.px(LINE_PX) + UiStyle.px(LINE_BOTTOM_PX))
+	return Vector2(widest, tall)
+
+
+# ----------------------------------------------------------------------------
+# The view
+# ----------------------------------------------------------------------------
+
+## Draws on `p_button` from now on (after HudIcons' own drawing).
+func attach(p_button: Button) -> void:
+	button = p_button
+	button.set_meta(META, self)
+	button.draw.connect(_paint)
+	_shown_key = "-"
+
+
+## Re-reads the clock; reserves or frees the time line, redraws on a change.
+func refresh() -> void:
+	if button == null or not is_instance_valid(button):
+		return
+	_state = current_state()
+	var reserve: Vector2 = time_size() if has_time() else Vector2.ZERO
+	var shown: bool = not String(_state[&"time"]).is_empty()
+	var key: String = "%s|%s|%s|%s" % [str(reserve), time_line(_state), str(_state[&"warn"]), _line_key()]
+	if key == _shown_key:
+		return
+	_shown_key = key
+	var moved: bool = not _reserve.is_equal_approx(reserve)
+	_reserve = reserve
+	HudIcons.set_sub_line(button, reserve, shown)
+	button.queue_redraw()
+	if moved:
+		reserve_changed.emit()
+
+
+## Re-reads the font scale (the reserved size) on a theme change.
+func apply_theme() -> void:
+	_shown_key = "-"
+	refresh()
+
+
+## True while the countdown has its place on Pulse: revealed, the timer
+## setting on and the level not over (also during the replay, so Pulse
+## keeps its width).
+func has_time() -> bool:
+	return revealed and is_auto()
+
+
+## True when the clock counts down to an auto-pulse.
+func is_auto() -> bool:
+	return clock != null and clock.is_auto() and clock.phase != WaveClock.PHASE_ENDED
+
+
+## The face's state now (state() over the clock); no time while not
+## has_time().
+func current_state() -> Dictionary:
+	var replay: bool = clock != null and clock.phase == WaveClock.PHASE_REPLAY
+	if clock == null or not has_time():
+		return state(0.0, 0.0, false, replay, true, false)
+	return state(clock.time_left(), clock.limit, clock.held, replay, false, ThemePalette.reduced_motion())
+
+
+## The time line on Pulse now ("" when none).
+func time_line_text() -> String:
+	return time_line(current_state())
+
+
+## Texts the face draws (the pseudo-locale sweep reads them): Pulse's word
+## (drawn by HudIcons) and the time line.
+func drawn_texts() -> PackedStringArray:
+	var out: PackedStringArray = PackedStringArray()
+	if button != null:
+		out.append(HudIcons.word_of(button))
+	out.append(time_line_text())
+	return out
+
+
+## Where the line (its track) is drawn on the button; Rect2() without one.
+func track_rect() -> Rect2:
+	if button == null or float(current_state()[&"line"]) < 0.0:
+		return Rect2()
+	var area: Vector2 = button.size
+	var inset: float = roundf(area.y * LINE_INSET_SHARE)
+	var tall: float = float(UiStyle.px(LINE_PX))
+	return Rect2(inset, area.y - float(UiStyle.px(LINE_BOTTOM_PX)) - tall, maxf(0.0, area.x - inset * 2.0), tall)
+
+
+## The colour of the track's outline on a Pulse filled with `fill`:
+## line.control (spec Part D), or Pulse's ink (on.stage) where line.control
+## would be under 3:1 on the fill (high contrast: both are white).
+static func outline_color(fill: Color, hc: bool) -> Color:
+	var mode: StringName = UiStyle.color_blind_mode()
+	var edge: Color = UiStyle.color_for(&"line.control", hc, mode)
+	if UiStyle.contrast_ratio(edge, fill) >= 3.0:
+		return edge
+	return UiStyle.color_for(&"on.stage", hc, mode)
+
+
+## The line's look for the current settings (LookLevel.pulse_line()).
+static func line_look() -> StringName:
+	return LookLevel.pulse_line(LookLevel.of_settings(ThemePalette.settings()))
+
+
+func _line_key() -> String:
+	var line: float = float(_state.get(&"line", -1.0))
+	if line < 0.0:
+		return "none"
+	# The line moves smoothly: about 240 steps over the whole countdown.
+	return "%d|%s" % [roundi(line * 240.0), line_look()]
+
+
+func _paint() -> void:
+	if record_draws:
+		draw_log.clear()
+	var face: Dictionary = current_state()
+	var text: String = time_line(face)
+	if text.is_empty():
+		return
+	var ink: Color = HudIcons.ink_of(button)
+	var sub: Rect2 = HudIcons.sub_rect(button)
+	var font: Font = time_font()
+	var px: int = time_px()
+	var warn: bool = bool(face[&"warn"])
+	var width: float = time_width(text)
+	var x: float = roundf((button.size.x - width) * 0.5)
+	if warn:
+		var side: float = warn_shape_side()
+		var top: float = sub.position.y + roundf((font.get_height(px) - side) * 0.5)
+		var tri: PackedVector2Array = PackedVector2Array([
+			Vector2(x + side * 0.5, top), Vector2(x + side, top + side), Vector2(x, top + side)])
+		button.draw_colored_polygon(tri, ink)
+		_log({"kind": "warn_shape", "rect": Rect2(x, top, side, side)})
+		x += side + warn_shape_gap()
+	var pos: Vector2 = Vector2(x, sub.position.y + font.get_ascent(px)).round()
+	button.draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px, ink)
+	_log({"kind": "time", "text": text, "pos": pos, "px": px,
+		"width": font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x})
+	var track: Rect2 = track_rect()
+	if not track.has_area():
+		return
+	var look: StringName = line_look()
+	var track_color: Color = Color(ink, 0.18)
+	button.draw_rect(track, track_color)
+	_log({"kind": "track", "rect": track, "color": track_color})
+	var left: Rect2 = Rect2(track.position, Vector2(roundf(track.size.x * float(face[&"line"])), track.size.y))
+	var line_color: Color = Color(ink, 0.95 if warn else 0.6)
+	if look == LookLevel.PULSE_LINE_OUTLINED:
+		line_color = Color(ink, 1.0)
+	if left.has_area():
+		button.draw_rect(left, line_color)
+		_log({"kind": "line", "rect": left, "color": line_color})
+	if look == LookLevel.PULSE_LINE_OUTLINED:
+		var edge: Color = outline_color(UiStyle.color(&"stage.fill"), UiStyle.high_contrast())
+		var t: float = float(TRACK_OUTLINE)
+		var outer: Rect2 = track.grow(t)
+		for side_rect: Rect2 in [
+				Rect2(outer.position, Vector2(outer.size.x, t)),
+				Rect2(outer.position.x, outer.end.y - t, outer.size.x, t),
+				Rect2(outer.position.x, outer.position.y + t, t, outer.size.y - t * 2.0),
+				Rect2(outer.end.x - t, outer.position.y + t, t, outer.size.y - t * 2.0)]:
+			button.draw_rect(side_rect, edge)
+			_log({"kind": "track_edge", "rect": side_rect, "color": edge})
+
+
+func _log(entry: Dictionary) -> void:
+	if record_draws:
+		draw_log.append(entry)

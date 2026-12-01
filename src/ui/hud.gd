@@ -17,8 +17,7 @@ extends Control
 ##                  wave, spec 15.14), the score with its last gain and the
 ##                  three stars with their targets written under them
 ##                  (ScoreDisplay), the Observers readout ("◎ 1/2",
-##                  ObserversReadout, OBSERVERS below) and the wave timer
-##                  (PulseTimer)
+##                  ObserversReadout, OBSERVERS below)
 ##   ComboLine      (an HFlowContainer) the combo row: the required combos
 ##                  (ComboGoals, "Needs: Full Spectrum ○") and the wave per
 ##                  source (WavePreview, until Task 16 of the plan drops it)
@@ -40,12 +39,13 @@ extends Control
 ##                  sideways (the tray first), "ButtonRow" upright, where the
 ##                  tray has its own row
 ##   PulseButton    the one filled pill: sideways at the control row's end,
-##                  upright in the bottom trailing corner
+##                  upright in the bottom trailing corner. It carries the
+##                  wave countdown (PULSE FACE)
 ##   KeyLine        the keys of the shown controls (KEY LINE)
 ##   ContextButtons Rotate ("Turn") and Remove beside the operator they act
 ##                  on (CONTEXT BUTTONS), not in any row
-## The board's WavePacer drives WaveIndicator and PulseTimer. There is no
-## separate turn counter: a turn is a wave.
+## The board's WavePacer drives WaveIndicator and the Pulse face (pulse_face).
+## There is no separate turn counter: a turn is a wave.
 ##
 ## LAYOUT (spec 15.34 draft; src/ui/board_layout.gd, BoardLayout)
 ##   On every re-fit (a resize, a part that changed its size, a reveal, the
@@ -73,8 +73,9 @@ extends Control
 ## apply_reveal(HudReveal.shown_controls(level, show_all)) with the ids
 ## (node names) of the controls this level shows; every other managed
 ## control is hidden (Rotate from level 2, the score from 3, the wave list
-## from 4, Remove and the rewind buttons from 5; the wave timer only on
-## auto-pulse levels; the gauge and the combo goals by the level's data).
+## from 4, Remove and the rewind buttons from 5; the countdown on Pulse
+## (the id &"PulseTimer", pulse_face.revealed) only on auto-pulse levels;
+## the gauge and the combo goals by the level's data).
 ## The tray hides the tiles of types the level does not offer itself
 ## (OperatorTray SHOWN TILES). Hidden controls take no room (the lines are
 ## measured without them), and the Tutorial pill shows only while it is
@@ -134,7 +135,20 @@ extends Control
 ## PULSE WORD: Pulse shows its play triangle with the word "Pulse" (and the
 ##   replay's skip sign with "Skip"), and the icon alone where its widest
 ##   face with the word does not fit its rect (_fit_pulse()). The tooltips
-##   and accessible descriptions keep the name and the keys.
+##   and accessible descriptions keep the name and the keys. A view narrower
+##   than PulseFace.WORD_MIN_WIDTH drops the word too (PulseFace.drop_word():
+##   the time is the information).
+##
+## PULSE FACE (spec 15.34 / 15.36 draft, Part D; src/ui/pulse_face.gd): the
+##   wave countdown is drawn on Pulse itself: the time left ("0:42", "‖ 0:42"
+##   while the clock is held, a warning triangle and "0:08!" in the last 10
+##   s) on a small line under the icon and the word, and a thin line along
+##   the pill's bottom edge that drains. Its width counts in Pulse's minimum
+##   width (HudIcons.set_sub_line()), so the bare and worded forms above
+##   account for it. Upright the plan gets Pulse's least size as
+##   &"pulse_least" (the time keeps 12 px at font scale 0.8, so the face can
+##   be wider than PULSE_MIN_W scaled). Pulse's accessible name never
+##   changes with the seconds.
 ##
 ## DARK STAGE LOOK (game look spec sections 8, 10 and 11; Phase 2)
 ##   The HUD floats on the stage: no panel, no box and no calm backing
@@ -195,7 +209,7 @@ extends Control
 ## Right to left (Hebrew) the plan is mirrored (Levels top right, Pulse
 ## bottom left upright), the text parts follow the language, and the drawn
 ## parts mirror their own drawing (the Observers readout, the wave
-## indicator, combo goals, stars and pulse timer). The operator tray stays
+## indicator, combo goals and stars; the Pulse face is centred). The operator tray stays
 ## left to right.
 ##
 ## OBSERVERS (spec 15.34 draft, design B.3; spec 15.29): set_zones() hands
@@ -251,7 +265,7 @@ const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
 const Names := preload("res://src/systems/names.gd")
 const WaveIndicator := preload("res://src/ui/wave_indicator.gd")
-const PulseTimer := preload("res://src/ui/pulse_timer.gd")
+const PulseFace := preload("res://src/ui/pulse_face.gd")
 const ComboGoals := preload("res://src/ui/combo_goals.gd")
 const ObserversReadout := preload("res://src/ui/observers_readout.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
@@ -298,8 +312,8 @@ const LEVEL_PREFIX_SHORT: String = "Lv %d: %s"
 const SEPARATION: int = 6
 ## Keycap size on the small buttons and on Pulse.
 ## Below this view width (points) Pulse and Skip show their icon only
-## (ICON BUTTONS in the header).
-const PULSE_WORD_MIN_WIDTH: float = 400.0
+## (PULSE WORD in the header; PulseFace.drop_word()).
+const PULSE_WORD_MIN_WIDTH: float = PulseFace.WORD_MIN_WIDTH
 ## Most segments of a collector's LED meter.
 const METER_MAX_SEGMENTS: int = 16
 ## Gap between the buttons of the button row.
@@ -326,7 +340,8 @@ var combo_goals: ComboGoals = null
 ## "◎ 1/2" in the count line (OBSERVERS in the header).
 var observers_readout: ObserversReadout = null
 ## Planning time / auto-pulse countdown above the Pulse button (spec 15.14).
-var pulse_timer: PulseTimer = null
+## The wave countdown drawn on Pulse (PULSE FACE); WavePacer drives it.
+var pulse_face: PulseFace = null
 var pulse_button: Button = null
 var hint_button: Button = null
 ## The Tutorial pill next to Hint (spec 15.30, TUTORIAL PILL in the header).
@@ -885,8 +900,10 @@ func apply_reveal(shown: Array[StringName]) -> void:
 	var changed: bool = hidden != _reveal_hidden
 	_reveal_hidden = hidden
 	for control: Control in [pulse_button, hint_button, restart_button, menu_button, settings_button,
-			wave_indicator, rotate_button, score_display, wave_preview, remove_button, rewind_control, pulse_timer]:
+			wave_indicator, rotate_button, score_display, wave_preview, remove_button, rewind_control]:
 		control.visible = revealed(StringName(control.name))
+	pulse_face.revealed = revealed(&"PulseTimer")
+	pulse_face.refresh()
 	entropy_gauge.visible = _entropy_wanted and revealed(&"EntropyGauge")
 	# CONTEXT BUTTONS: the pair takes the size of the buttons it shows now.
 	context_buttons.refit()
@@ -1027,7 +1044,7 @@ func apply_theme() -> void:
 	score_display.apply_theme()
 	combo_goals.apply_theme()
 	wave_indicator.apply_theme()
-	pulse_timer.apply_theme()
+	pulse_face.apply_theme()
 	rewind_control.apply_theme()
 	observers_readout.apply_theme()
 	_refresh_key_line()
@@ -1071,7 +1088,7 @@ func _build() -> void:
 	add_child(_level_label)
 
 	# The count line: the wave readout, the score (its gain and the star
-	# targets), the Observers readout and the wave timer.
+	# targets) and the Observers readout.
 	_count_line = _header_flow("CountLine")
 	wave_indicator = WaveIndicator.new()
 	wave_indicator.name = "WaveIndicator"
@@ -1083,9 +1100,6 @@ func _build() -> void:
 	observers_readout = ObserversReadout.new()
 	observers_readout.name = "ObserversReadout"
 	_count_line.add_child(observers_readout)
-	pulse_timer = PulseTimer.new()
-	pulse_timer.name = "PulseTimer"
-	_count_line.add_child(pulse_timer)
 
 	# The combo row: the required combos and the wave list (until Task 16
 	# of the plan).
@@ -1181,6 +1195,10 @@ func _build() -> void:
 	pulse_button.draw.connect(_draw_pulse_glow)
 	# The play triangle and the word (ICON BUTTONS); the glow is drawn first.
 	HudIcons.attach_with_word(pulse_button, &"play", I18n.t("Pulse"))
+	# The countdown under them (PULSE FACE), drawn after the icon and word.
+	pulse_face = PulseFace.new()
+	pulse_face.attach(pulse_button)
+	pulse_face.reserve_changed.connect(_on_pulse_reserve_changed)
 	pulse_button.pressed.connect(_emit_pressed.bind(&"pulse_pressed"))
 	add_child(pulse_button)
 
@@ -1277,7 +1295,7 @@ static func flow_lines(widths: Array[float], width: float, gap: float) -> Array[
 ## (PULSE_WORD_MIN_WIDTH).
 func _pulse_word_dropped() -> bool:
 	var width: float = _view_width()
-	return width > 0.0 and width < PULSE_WORD_MIN_WIDTH - 0.5
+	return PulseFace.drop_word(width)
 
 
 ## The width of the board's view: the HUD's own width, or the board's
@@ -1300,6 +1318,13 @@ func _show_pulse_face() -> void:
 	var dropped: bool = _pulse_word_dropped() or (_skip_bare if replay else _pulse_bare)
 	HudIcons.set_icon(pulse_button, &"skip" if replay else &"play")
 	HudIcons.set_word(pulse_button, "" if dropped else (I18n.t("Skip") if replay else I18n.t("Pulse")))
+
+
+## The countdown took or gave back its line on Pulse (PULSE FACE): Pulse's
+## widths changed, so the HUD is laid out again (deferred).
+func _on_pulse_reserve_changed() -> void:
+	if is_inside_tree():
+		_layout_panel.call_deferred()
 
 
 ## A small rail button (BUTTON_RAIL; Keycap's KeyButton draws its tooltip
@@ -1438,7 +1463,7 @@ func _measure_parts(view: Vector2, form: StringName, fs: float) -> Dictionary:
 	if language_picker.visible:
 		parts[&"corners"] = language_picker.get_combined_minimum_size()
 	parts[&"level_line"] = _level_line_size()
-	parts[&"count_line"] = _line_size([wave_indicator, score_display, observers_readout, pulse_timer] as Array[Control], inner, float(HEADER_GAP))
+	parts[&"count_line"] = _line_size([wave_indicator, score_display, observers_readout] as Array[Control], inner, float(HEADER_GAP))
 	parts[&"combo_line"] = _line_size([combo_goals, wave_preview] as Array[Control], inner, float(HEADER_GAP))
 	var line: float = _status_line_height()
 	var help_w: float = minf(inner, ceilf(_bpx(HELP_MAX_W, fs)))
@@ -1452,6 +1477,8 @@ func _measure_parts(view: Vector2, form: StringName, fs: float) -> Dictionary:
 		for child: Node in _button_row.get_children():
 			buttons.append(child as Control)
 		parts[&"row_upright"] = _line_size(buttons, inner, float(ROW_GAP), float(SEPARATION))
+		# The Pulse face's time keeps 12 px at every font scale (PulseFace).
+		parts[&"pulse_least"] = pulse_button.get_combined_minimum_size()
 		if operator_tray.visible:
 			operator_tray.width_limit = inner
 			parts[&"tray"] = operator_tray.get_combined_minimum_size()
@@ -1700,7 +1727,6 @@ func _apply_compact(compact: bool, force: bool = false) -> void:
 	combo_goals.compact = compact
 	entropy_gauge.compact = compact
 	wave_preview.compact = compact
-	pulse_timer.compact = compact
 	# Pulse's variation first: its width (HudIcons.fit_width()) follows the
 	# variation's font.
 	pulse_button.theme_type_variation = UiStyle.BUTTON_PULSE_COMPACT if compact else UiStyle.BUTTON_PULSE

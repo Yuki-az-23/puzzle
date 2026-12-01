@@ -80,7 +80,7 @@ const SCRATCH_SETTINGS: String = "user://test_touch_hints_settings.cfg"
 const WATCHDOG_SEC: float = 120.0
 const ESSENTIAL: Array[String] = [
 	"LevelLabel", "ScoreDisplay", "WaveIndicator", "WavePreview", "ObserversReadout", "Status",
-	"OperatorTray", "HintButton", "TutorialButton", "PulseTimer", "PulseButton",
+	"OperatorTray", "HintButton", "TutorialButton", "PulseButton",
 	"RewindButton", "RewindFirstButton",
 ]
 ## ESSENTIAL nodes the level's HudReveal decides (simpler start): the rest
@@ -88,7 +88,7 @@ const ESSENTIAL: Array[String] = [
 ## only while one is selected (CONTEXT BUTTONS, spec 15.34 draft), which
 ## _test_touch_help() checks on touch.
 const REVEAL_OF: Dictionary = {
-	"ScoreDisplay": &"ScoreDisplay", "WavePreview": &"WavePreview", "PulseTimer": &"PulseTimer",
+	"ScoreDisplay": &"ScoreDisplay", "WavePreview": &"WavePreview",
 	"RewindButton": &"RewindControl", "RewindFirstButton": &"RewindControl",
 }
 
