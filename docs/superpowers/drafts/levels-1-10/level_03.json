@@ -1,0 +1,71 @@
+{
+  "id": "level_03",
+  "number": 3,
+  "name": "Together",
+  "world": 1,
+  "intro": "One Kin [+] for two streams.",
+  "hint": "Put the Kin where the two streams cross, facing the Observer.",
+  "cue": "New: two streams can share one Kin.",
+  "tutorial": [
+    {
+      "caption": "One [adder:Kin] here | turns [bad:one stream]",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [
+          {"position": [2, 1], "type": "red", "direction": "right"},
+          {"position": [4, 2], "type": "red", "direction": "up"}
+        ],
+        "collection_zones": [{"position": [0, 1], "accepts": ["red"], "required": 2}],
+        "operators": [{"type": "adder", "pos": [3, 1], "dir": "left"}]
+      }
+    },
+    {
+      "caption": "Put it where | streams cross",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [
+          {"position": [2, 1], "type": "red", "direction": "right"},
+          {"position": [4, 2], "type": "red", "direction": "up"}
+        ],
+        "collection_zones": [{"position": [0, 1], "accepts": ["red"], "required": 2}],
+        "operators": [{"type": "adder", "pos": [4, 1], "dir": "left"}]
+      }
+    }
+  ],
+  "grid_size": [4, 4],
+  "operators_available": {
+    "adder": 2,
+    "subtractor": 0,
+    "multiplier": 0,
+    "divider": 0
+  },
+  "sources": [
+    {"position": [1, 1], "type": "red", "direction": "right", "density": 1, "wave": [1, 2]},
+    {"position": [3, 3], "type": "red", "direction": "up", "density": 1, "wave": [1, 2]}
+  ],
+  "collection_zones": [
+    {"position": [0, 1], "accepts": ["red"], "required": 6}
+  ],
+  "obstacles": [],
+  "entropy": null,
+  "turns": 2,
+  "stars": {
+    "1_star": 110,
+    "2_star": 200,
+    "3_star": 280
+  },
+  "allow_static": true,
+  "_design": {
+    "shape": "crossing merge, 1 Kin",
+    "idea": "Merging (spec 15.38, Part E row 3): two streams that reach one Kin in the same step leave it as one particle, so one Kin serves two Emitters.",
+    "board": "4x4, one Observer [0,1] asking for 6. Emitter A [1,1] sends Amplitude right along row 1, away from the Observer; Emitter B [3,3] sends Amplitude up column 3. Both reach [3,1] at step 2, so a Kin there facing left merges them and sends the merged particle back along row 1, through A's own Emitter cell, into the Observer. 1 and 2 particles per Emitter (wave 1, wave 2). Stock 2 Kins, par 1: the spare Kin is worth 50 at the end.",
+    "trap": "The obvious cell: a Kin right after A's Emitter, at [2,1] facing left, turns A's stream back but B's stream passes by in column 3 and leaves the board.",
+    "trap_trace": "verify_levels --trace-file, Kin at [2,1] facing left: 'lost #2 @[3,-1] (exit)' in wave 1 and '#3, #4' in wave 2; the Observer gets 3 of 6, outcome incomplete, 30 points (2026-12-01).",
+    "trace": "Wave 1: step 2 the Kin at [3,1] merges #1 and #2 into density 2, step 5 collected: 20 + 100 (perfect). Wave 2: the merge is density 4: 40 + 100 + 50 (unused Kin) = 190. Total 310.",
+    "score": "Solution 310 (120 + 190). Two Kins (the second anywhere harmless) 260 = 2 stars. Stars 110 / 200 / 280; 3_star 280 > 310 - 50.",
+    "slack": "level_slack --file (2026-12-01): all 1300 static layouts played, 43 win: the stored one (310, 3 stars) and 42 with a second, idle Kin (260, 2 stars). Stars 35% / 65% / 90% of best 310."
+  },
+  "solution": [
+    {"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [3, 1], "dir": "left"}]}
+  ]
+}

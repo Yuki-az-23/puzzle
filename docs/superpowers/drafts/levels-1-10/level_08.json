@@ -1,0 +1,96 @@
+{
+  "id": "level_08",
+  "number": 8,
+  "name": "Wave Collapse",
+  "world": 2,
+  "intro": "Kin, then Tide, on the same particles: Perfect Loop, x2.",
+  "hint": "Merge the busier stream with a Kin, then refine it with the Tide. When the other stream gets busier, move both to it: the Tide halves density 5 or more.",
+  "cue": "New: Kin, then Tide: a Perfect Loop.",
+  "tutorial": [
+    {
+      "caption": "The [subtractor:Tide] | [bad:shatters] small particles",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [3]}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 3}],
+        "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}]
+      }
+    },
+    {
+      "caption": "[adder:Kin], then [subtractor:Tide]: | [combo:Perfect Loop]",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [3]}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 3}],
+        "operators": [
+          {"type": "adder", "pos": [1, 1], "dir": "right"},
+          {"type": "subtractor", "pos": [3, 1], "dir": "right"}
+        ]
+      }
+    },
+    {
+      "caption": "5 or more | [subtractor:collapses] to half",
+      "cue": "collect",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [6]}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 3}],
+        "operators": [
+          {"type": "adder", "pos": [1, 1], "dir": "right"},
+          {"type": "subtractor", "pos": [3, 1], "dir": "right"}
+        ]
+      }
+    }
+  ],
+  "grid_size": [5, 5],
+  "operators_available": {
+    "adder": 2,
+    "subtractor": 1,
+    "multiplier": 0,
+    "divider": 0
+  },
+  "sources": [
+    {"position": [0, 4], "type": "red", "direction": "right", "density": 1, "wave": [3, 1, 2]},
+    {"position": [4, 0], "type": "red", "direction": "down", "density": 1, "wave": [1, 6, 8]}
+  ],
+  "collection_zones": [
+    {"position": [4, 4], "accepts": ["red"], "required": 14}
+  ],
+  "obstacles": [],
+  "entropy": {
+    "equilibrium_min": 40,
+    "equilibrium_max": 60,
+    "overload_threshold": 70,
+    "stagnation_threshold": 30,
+    "start": 45
+  },
+  "turns": 3,
+  "required_combos": ["perfect_loop"],
+  "stars": {
+    "1_star": 450,
+    "2_star": 790,
+    "3_star": 1140
+  },
+  "_design": {
+    "shape": "Sharpen, moved: the Kin-Tide pair follows the busier stream to the second Emitter",
+    "idea": "The Perfect Loop (spec 15.38, Part E row 8): a Kin merges a stack, the Tide refines the merged particle on the same history, and the turn's points double. A Tide halves density 5 or more.",
+    "board": "5x5, no Barrier, one Observer in the corner [4,4] asking for 14, Perfect Loop required once. Emitter A [0,4] sends single Amplitude right along row 4 (3, 1, 2); Emitter B [4,0] sends them down column 4 (1, 6, 8). Each stream reaches the Observer on its own. Wave 1: A is the busier stream: Kin [1,4] right merges the 3, Tide [3,4] right refines them (Perfect Loop). Wave 2: B is busier: both move to column 4, Kin [4,1] down merges the 6, Tide [4,3] down collapses them to a refined 3 (and 8 to 4 in wave 3); A's lone particles now go straight in. Stock 2 Kins + 1 Tide; the second Kin is the spare (+50). Zone 40-60, Overlord 70, Basis 30, start 45.",
+    "trap": "The Tide straight on the busier stream in wave 1 (row 4, no Kin before it): it meets three single particles and shatters them, and no Perfect Loop ever happens. Keeping the wave-1 pair on row 4 instead lets B's 6 and 8 in unrefined, and chaos ends at 62, above the zone.",
+    "trap_trace": "verify_levels --trace-file, Tide [2,4] right from wave 1: 'operate [-]@[2,4]> shatter in: #1,#2,#3 out: nothing', outcome incomplete: 'required combo perfect_loop was never triggered', 450 points (2026-12-01). The wave-1 pair kept: chaos 47, 53, 62, outcome incomplete, 720 points.",
+    "trace": "Wave 1: merge 3, refine, x2: 350 (chaos 47). Wave 2: merge 6, collapse to a refined 3, x2, plus A's single: 350 (48). Wave 3: merge 8, collapse to 4, x2, plus A's 2 singles, plus the spare Kin: 480 (52). Total 1180.",
+    "score": "Solution 1180. The spare Kin placed on column 4 instead of moving the row's Kin: 1130 = 2 stars. Stars 450 / 790 / 1140; 3_star 1140 > 1180 - 50 (the par convention puts it at 97%).",
+    "slack": "level_slack --file (2026-12-01): ends 12 above the zone minimum and 8 below its maximum, 18 from Overlord, 17 from Basis (ok); 6000 sampled + 2073 searched + 295 near-stored static layouts: 0 win; 2626 one-move lines: 0 win (the move is two operators). Stars 38% / 67% / 97% of best 1180."
+  },
+  "solution": [
+    {"turn": 0, "actions": [
+      {"op": "place", "type": "adder", "pos": [1, 4], "dir": "right"},
+      {"op": "place", "type": "subtractor", "pos": [3, 4], "dir": "right"}
+    ]},
+    {"turn": 1, "actions": [
+      {"op": "move", "from": [1, 4], "to": [4, 1]},
+      {"op": "rotate", "pos": [4, 1], "dir": "down"},
+      {"op": "move", "from": [3, 4], "to": [4, 3]},
+      {"op": "rotate", "pos": [4, 3], "dir": "down"}
+    ]}
+  ]
+}

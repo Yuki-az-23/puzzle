@@ -1,5 +1,5 @@
 {
-  "_status": "draft 2026-12-01 (Task 20): the texts of the draft levels 1, 2, 4, 5 and 6 that no catalog has yet, in all six languages. Not merged into locale/*.json now: i18n_catalog.gd reads only res://src/levels/data, so a key no shipped level uses is stale and fails test_i18n. Task 22 merges these with the levels (English text -> {code: translation}); ru / uk follow test_ru_glossary; names stay English. Every other text of these drafts is already in the catalogs.",
+  "_status": "draft 2026-12-01 (Tasks 20 and 21): the texts of the draft levels 1-10 that no catalog has yet, in all six languages. Not merged into locale/*.json now: i18n_catalog.gd reads only res://src/levels/data, so a key no shipped level uses is stale and fails test_i18n. Task 22 merges these with the levels (English text -> {code: translation}); ru / uk follow test_ru_glossary; names stay English. Every other text of these drafts is already in the catalogs.",
   "Put a Kin before the corner and turn it down, then a second Kin facing the Observer.": {
     "nl": "Zet een Kin vóór de hoek en draai hem naar beneden, dan een tweede Kin die naar de Observer kijkt.",
     "he": "שימו Kin לפני הפינה וסובבו אותו כלפי מטה, ואז Kin שני הפונה אל ה-Observer.",
@@ -95,5 +95,93 @@
     "pl": "Nowość: Tide rozbija małe cząstki.",
     "uk": "Нове: Tide розколює дрібні частинки.",
     "rm": "Nov: in Tide sfratga particlas pitschnas."
+  },
+  "New: two streams can share one Kin.": {
+    "nl": "Nieuw: twee stromen kunnen één Kin delen.",
+    "he": "חדש: שני זרמים יכולים לחלוק Kin אחד.",
+    "ru": "Новое: два потока могут делить один Kin.",
+    "pl": "Nowość: dwa strumienie mogą dzielić jeden Kin.",
+    "uk": "Нове: два потоки можуть ділити один Kin.",
+    "rm": "Nov: dus flums pon parter in Kin."
+  },
+  "One [adder:Kin] here | turns [bad:one stream]": {
+    "nl": "Eén [adder:Kin] hier | draait [bad:één stroom]",
+    "he": "[adder:Kin] אחד כאן | מסובב [bad:זרם אחד]",
+    "ru": "Один [adder:Kin] здесь | поворачивает [bad:один поток]",
+    "pl": "Jeden [adder:Kin] tutaj | obraca [bad:jeden strumień]",
+    "uk": "Один [adder:Kin] тут | повертає [bad:один потік]",
+    "rm": "In [adder:Kin] qua | volva [bad:in flum]"
+  },
+  "New: too much chaos loses.": {
+    "nl": "Nieuw: te veel chaos verliest.",
+    "he": "חדש: יותר מדי כאוס מפסיד.",
+    "ru": "Новое: слишком много хаоса — проигрыш.",
+    "pl": "Nowość: za dużo chaosu przegrywa.",
+    "uk": "Нове: забагато хаосу — програш.",
+    "rm": "Nov: memia caos perda."
+  },
+  "Every particle that arrives heats the gauge; a Tide cools it.": {
+    "nl": "Elk deeltje dat aankomt verwarmt de meter; een Tide koelt hem af.",
+    "he": "כל חלקיק שמגיע מחמם את המד; Tide מקרר אותו.",
+    "ru": "Каждая прибывшая частица нагревает шкалу; Tide её охлаждает.",
+    "pl": "Każda cząstka, która dociera, grzeje wskaźnik; Tide go chłodzi.",
+    "uk": "Кожна частинка, що прибуває, нагріває шкалу; Tide її охолоджує.",
+    "rm": "Mintga particla che arriva scauda l'indicatur; in Tide al sfradenta."
+  },
+  "Wave 1 needs three Kins in a loop. When the dense particles come, swap one Kin of the loop for the Tide: refined particles cool the gauge.": {
+    "nl": "Golf 1 heeft drie Kins in een lus nodig. Als de dichte deeltjes komen, ruil één Kin van de lus voor de Tide: verfijnde deeltjes koelen de meter af.",
+    "he": "גל 1 צריך שלושה Kins בלולאה. כשהחלקיקים הדחוסים מגיעים, החליפו Kin אחד בלולאה ב־Tide: חלקיקים מזוקקים מקררים את המד.",
+    "ru": "Волне 1 нужны три Kin в петле. Когда придут плотные частицы, замените один Kin петли на Tide: очищенные частицы охлаждают шкалу.",
+    "pl": "Fala 1 potrzebuje trzech Kinów w pętli. Gdy nadejdą gęste cząstki, zamień jeden Kin pętli na Tide: oczyszczone cząstki chłodzą wskaźnik.",
+    "uk": "Хвилі 1 потрібні три Kin у петлі. Коли прийдуть щільні частинки, замініть один Kin петлі на Tide: очищені частинки охолоджують шкалу.",
+    "rm": "L'unda 1 dovra trais Kins en in cicl. Cur che las particlas densas vegnan, barattai in Kin dal cicl cun il Tide: particlas raffinadas sfradentan l'indicatur."
+  },
+  "New: Kin, then Tide: a Perfect Loop.": {
+    "nl": "Nieuw: Kin, dan Tide: een Perfecte Lus.",
+    "he": "חדש: Kin ואז Tide: לולאה מושלמת.",
+    "ru": "Новое: Kin, затем Tide — «Идеальная петля».",
+    "pl": "Nowość: Kin, potem Tide: Idealna Pętla.",
+    "uk": "Нове: Kin, потім Tide — «Ідеальна петля».",
+    "rm": "Nov: Kin, lura Tide: in Cicl perfetg."
+  },
+  "Merge the busier stream with a Kin, then refine it with the Tide. When the other stream gets busier, move both to it: the Tide halves density 5 or more.": {
+    "nl": "Voeg de drukkere stroom samen met een Kin en verfijn hem dan met de Tide. Als de andere stroom drukker wordt, verplaats ze allebei daarheen: de Tide halveert dichtheid 5 of meer.",
+    "he": "מזגו את הזרם העמוס יותר עם Kin, ואז זקקו אותו עם ה־Tide. כשהזרם השני נעשה עמוס יותר, העבירו את שניהם אליו: ה־Tide מחצה צפיפות 5 ומעלה.",
+    "ru": "Слейте более плотный поток с помощью Kin, затем очистите его с помощью Tide. Когда другой поток станет плотнее, перенесите оба к нему: Tide вдвое уменьшает плотность 5 и больше.",
+    "pl": "Scal bardziej ruchliwy strumień Kinem, potem oczyść go Tide'em. Gdy drugi strumień zrobi się ruchliwszy, przenieś oba do niego: Tide zmniejsza o połowę gęstość 5 lub więcej.",
+    "uk": "Злийте щільніший потік за допомогою Kin, потім очистьте його за допомогою Tide. Коли інший потік стане щільнішим, перенесіть обидва до нього: Tide удвічі зменшує щільність 5 і більше.",
+    "rm": "Unì il flum pli plain cun in Kin, lura raffinai el cun il Tide. Cur che l'auter flum daventa pli plain, spustai omadus tar el: il Tide dimezza la densitad 5 u dapli."
+  },
+  "New: too much order loses too.": {
+    "nl": "Nieuw: te veel orde verliest ook.",
+    "he": "חדש: גם יותר מדי סדר מפסיד.",
+    "ru": "Новое: слишком много порядка — тоже проигрыш.",
+    "pl": "Nowość: za dużo porządku też przegrywa.",
+    "uk": "Нове: забагато порядку — теж програш.",
+    "rm": "Nov: memia urden perda era."
+  },
+  "The Tide cools the first burst. Then take it away, or the gauge sinks to Basis. End the last wave just inside the top edge for the near-miss bonus.": {
+    "nl": "De Tide koelt de eerste golf af. Haal hem dan weg, anders zakt de meter naar Basis. Eindig de laatste golf net binnen de bovenrand voor de randbonus.",
+    "he": "ה־Tide מקרר את הפרץ הראשון. אחר כך הסירו אותו, אחרת המד שוקע ל־Basis. סיימו את הגל האחרון ממש בתוך הקצה העליון לבונוס הקצה.",
+    "ru": "Tide охлаждает первый всплеск. Потом уберите его, иначе шкала опустится до Basis. Закончите последнюю волну у самого верхнего края — получите бонус «на грани».",
+    "pl": "Tide chłodzi pierwszy wybuch. Potem go zabierz, bo wskaźnik opadnie do Basis. Zakończ ostatnią falę tuż pod górną krawędzią, a dostaniesz premię „o włos”.",
+    "uk": "Tide охолоджує перший сплеск. Потім приберіть його, інакше шкала опуститься до Basis. Завершіть останню хвилю біля самого верхнього краю — отримайте бонус «на межі».",
+    "rm": "Il Tide sfradenta il emprim sbrinzl. Lura al prendai davent, uschiglio croda l'indicatur fin a Basis. Finì l'ultima unda gist entaifer l'ur sura per il bonus per pauc."
+  },
+  "Frequency has no Observer here; past 9, split the streams.": {
+    "nl": "Frequency heeft hier geen Observer; boven 9 splits je de stromen.",
+    "he": "ל־Frequency אין כאן Observer; מעבר ל־9, פצלו את הזרמים.",
+    "ru": "У Frequency здесь нет Observer; больше 9 — разделите потоки.",
+    "pl": "Frequency nie ma tu Observera; powyżej 9 rozdziel strumienie.",
+    "uk": "Frequency тут не має Observer; понад 9 — розділіть потоки.",
+    "rm": "Frequency n'ha nagin Observer qua; sur 9, separai ils flums."
+  },
+  "Merge both Amplitude streams in one Kin; the Tide on the Observer's column refines them and shatters Frequency. In wave 3 they would pass 9: step the Kin back one cell and give the other stream its own Kin.": {
+    "nl": "Voeg beide Amplitude-stromen samen in één Kin; de Tide in de kolom van de Observer verfijnt ze en verbrijzelt Frequency. In golf 3 zouden ze boven 9 komen: zet de Kin één vakje terug en geef de andere stroom een eigen Kin.",
+    "he": "מזגו את שני זרמי ה־Amplitude ב־Kin אחד; ה־Tide בעמודה של ה־Observer מזקק אותם ומנפץ את Frequency. בגל 3 הם יעברו את 9: הזיזו את ה־Kin משבצת אחת אחורה ותנו לזרם השני Kin משלו.",
+    "ru": "Слейте оба потока Amplitude в одном Kin; Tide в столбце Observer очищает их и раскалывает Frequency. В волне 3 они превысили бы 9: сдвиньте Kin на клетку назад и дайте другому потоку свой Kin.",
+    "pl": "Scal oba strumienie Amplitude w jednym Kinie; Tide w kolumnie Observera oczyszcza je i rozbija Frequency. W fali 3 przekroczyłyby 9: cofnij Kin o jedno pole i daj drugiemu strumieniowi własny Kin.",
+    "uk": "Злийте обидва потоки Amplitude в одному Kin; Tide у стовпці Observer очищає їх і розколює Frequency. У хвилі 3 вони перевищили б 9: посуньте Kin на клітинку назад і дайте іншому потоку власний Kin.",
+    "rm": "Unì omadus flums d'Amplitude en in Kin; il Tide en la colonna da l'Observer als raffinescha e sfratga Frequency. En l'unda 3 surpassassan els 9: spustai il Kin ina chaschetta enavos e dai a l'auter flum ses agen Kin."
   }
 }
