@@ -7,7 +7,8 @@ extends "res://tests/test_base.gd"
 ## Levels come from the shipped data at run time. The broad checks play many
 ## spoilt versions of every level's stored solution (_spoilt_attempts()) and
 ## ask every 1- or 2-star WIN and every FAILURE for its pattern; a few tests
-## use the exact spoilt plays of levels 1, 4 and 9 that once had no pattern
+## use the exact spoilt plays of fixed boards that once had no pattern (the
+## corner board and the old boards of levels 7-9, _old_boards())
 ## (the fallback kinds: perfect turn, denser particles, fewer operators) and
 ## the plans of levels 12 and 19 that their _design notes describe.
 
@@ -25,9 +26,12 @@ const OperatorBase := preload("res://src/operators/operator_base.gd")
 ## stored solution never uses, so the generator now also plays each level's
 ## _design_note_plans(). 19 Hot and Cold was here until the generator learnt
 ## to exchange two operators for one turn: its _design's 2-star line.)
-const NO_SUB_THREE_STAR_WIN: Array[int] = [1]
+## 6 Clean Cut (spec 15.38): par 2 = stock, so no spare operator, and its
+## only wins are the Kin-Tide chain in either of two rows, both 340 points,
+## 3 stars (its _design's slack: 7 one-move wins, all 340).
+const NO_SUB_THREE_STAR_WIN: Array[int] = [1, 6]
 ## The generator's failures that get no pattern ({}, MissedPattern header
-## "WHEN {} IS STILL POSSIBLE"), as "level N, how". None today: the level 7
+## "WHEN {} IS STILL POSSIBLE"), as "level N, how". None today: the old level 7
 ## failures that tie every turn and lose only on the final chaos get the
 ## "balance" pattern (test_a_chaos_only_failure_gets_the_balance_pattern).
 ## A failure that lands here needs its reason, by hand.
@@ -385,6 +389,65 @@ func _corner_board() -> LevelData:
 	})
 
 
+## The boards of levels 7, 8 and 9 before spec 15.38 (levels 6-10 rebuilt).
+## The new levels have no line like these, so the tests of the kinds below
+## keep them here: Pressure (7 x 7, four waves) has the two chaos-only
+## failures, the late near-miss escape and endings shared by two waves;
+## Wave Collapse (8 x 8) has a Perfect Loop that two waves carry; Close Call
+## (8 x 8) has the spoilt third turns that give the perfect-turn, denser
+## particles and fewer operators fallbacks. Each keeps its old number and
+## says "(old board)" in its name; _cached_attempts() keys by both.
+func _pressure_board() -> LevelData:
+	return make_level({
+		"number": 7,
+		"name": "Pressure (old board)",
+		"grid_size": [7, 7],
+		"operators_available": {"adder": 2, "subtractor": 1, "multiplier": 0, "divider": 0},
+		"sources": [{"position": [0, 2], "type": "red", "direction": "right", "density": 1, "wave": [3, 4, 4, 4]}, {"position": [2, 0], "type": "blue", "direction": "down", "density": 1, "wave": [2, 0, 2, 2]}, {"position": [6, 5], "type": "blue", "direction": "left", "density": 1, "wave": [0, 3, 3, 3]}],
+		"collection_zones": [{"position": [6, 2], "accepts": ["red"], "required": 15}],
+		"entropy": {"equilibrium_min": 30, "equilibrium_max": 70, "overload_threshold": 95, "stagnation_threshold": 5, "start": 38},
+		"turns": 4,
+		"stars": {"1_star": 620, "2_star": 1000, "3_star": 1390},
+		"solution": [{"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [2, 1], "dir": "right"}, {"op": "place", "type": "adder", "pos": [2, 2], "dir": "up"}, {"op": "place", "type": "subtractor", "pos": [6, 1], "dir": "down"}]}, {"turn": 1, "actions": [{"op": "move", "from": [2, 2], "to": [1, 2]}, {"op": "rotate", "pos": [1, 2], "dir": "right"}, {"op": "move", "from": [6, 1], "to": [2, 2]}, {"op": "rotate", "pos": [2, 2], "dir": "right"}, {"op": "move", "from": [2, 1], "to": [1, 5]}, {"op": "rotate", "pos": [1, 5], "dir": "up"}]}, {"turn": 2, "actions": [{"op": "rotate", "pos": [1, 5], "dir": "right"}]}],
+	})
+
+
+func _collapse_board() -> LevelData:
+	return make_level({
+		"number": 8,
+		"name": "Wave Collapse (old board)",
+		"grid_size": [8, 8],
+		"operators_available": {"adder": 2, "subtractor": 1, "multiplier": 0, "divider": 0},
+		"sources": [{"position": [0, 2], "type": "red", "direction": "right", "density": 1, "wave": [2, 4, 8, 5]}, {"position": [5, 7], "type": "red", "direction": "up", "density": 1, "wave": [2, 4, 2, 3]}, {"position": [0, 5], "type": "blue", "direction": "right", "density": 1, "wave": [0, 0, 0, 4]}],
+		"collection_zones": [{"position": [7, 5], "accepts": ["red", "blue"], "required": 21}],
+		"entropy": {"equilibrium_min": 30, "equilibrium_max": 70, "overload_threshold": 95, "stagnation_threshold": 5, "start": 42},
+		"turns": 4,
+		"required_combos": ["perfect_loop"],
+		"stars": {"1_star": 950, "2_star": 1600, "3_star": 2130},
+		"solution": [{"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [5, 2], "dir": "right"}, {"op": "place", "type": "adder", "pos": [6, 2], "dir": "down"}, {"op": "place", "type": "subtractor", "pos": [6, 5], "dir": "right"}]}, {"turn": 1, "actions": [{"op": "rotate", "pos": [5, 2], "dir": "down"}, {"op": "move", "from": [6, 2], "to": [5, 5]}, {"op": "rotate", "pos": [5, 5], "dir": "right"}]}],
+	})
+
+
+func _close_call_board() -> LevelData:
+	return make_level({
+		"number": 9,
+		"name": "Close Call (old board)",
+		"grid_size": [8, 8],
+		"operators_available": {"adder": 2, "subtractor": 1, "multiplier": 0, "divider": 0},
+		"sources": [{"position": [3, 0], "type": "red", "direction": "down", "density": 6, "wave": [1, 1, 1, 1]}, {"position": [0, 5], "type": "red", "direction": "right", "density": 1, "wave": [3, 3, 3, 4]}],
+		"collection_zones": [{"position": [6, 7], "accepts": ["red"], "required": 20}],
+		"entropy": {"equilibrium_min": 30, "equilibrium_max": 70, "overload_threshold": 95, "stagnation_threshold": 5, "start": 44},
+		"turns": 4,
+		"stars": {"1_star": 900, "2_star": 1500, "3_star": 2000},
+		"solution": [{"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [2, 5], "dir": "right"}, {"op": "place", "type": "subtractor", "pos": [6, 5], "dir": "down"}, {"op": "place", "type": "adder", "pos": [3, 7], "dir": "right"}]}, {"turn": 2, "actions": [{"op": "remove", "pos": [3, 7]}, {"op": "move", "from": [2, 5], "to": [3, 5]}]}],
+	})
+
+
+## The old boards above, for the generator's broad checks.
+func _old_boards() -> Array[LevelData]:
+	return [_pressure_board(), _collapse_board(), _close_call_board()] as Array[LevelData]
+
+
 ## The checks every found pattern must pass.
 func _assert_pattern(pattern: Dictionary, context: String) -> void:
 	assert_false(pattern.is_empty(), "%s: a pattern" % context)
@@ -488,9 +551,10 @@ static var _attempt_cache: Dictionary = {}
 
 
 func _cached_attempts(level: LevelData) -> Array[Dictionary]:
-	if not _attempt_cache.has(level.number):
-		_attempt_cache[level.number] = _spoilt_attempts(level)
-	var cached: Array[Dictionary] = _attempt_cache[level.number]
+	var key: String = "%d %s" % [level.number, level.name]
+	if not _attempt_cache.has(key):
+		_attempt_cache[key] = _spoilt_attempts(level)
+	var cached: Array[Dictionary] = _attempt_cache[key]
 	return cached
 
 
@@ -514,10 +578,14 @@ func test_every_sub_three_star_win_has_a_pattern() -> void:
 	var without: Array[int] = []
 	var total: int = 0
 	var kinds: Dictionary = {}
-	for level: LevelData in levels:
+	# The old boards of levels 7-9 too: their spoilt wins are where the
+	# 'value' kind shows (no shipped level has such a win since spec 15.38).
+	var boards: Array[LevelData] = levels.duplicate()
+	boards.append_array(_old_boards())
+	for level: LevelData in boards:
 		var reference: Dictionary = MissedPattern.reference_patterns(level)
 		var wins: Array[Dictionary] = _wins(_cached_attempts(level))
-		if wins.is_empty():
+		if wins.is_empty() and levels.has(level):
 			without.append(level.number)
 		for win: Dictionary in wins:
 			total += 1
@@ -609,13 +677,13 @@ func test_every_failure_has_a_pattern() -> void:
 	assert_eq(empty, EMPTY_PATTERN_FAILURES, "failures without a pattern")
 
 
-## Level 7's failures that play every turn with the turn-0 layout tie the
+## The old level 7 board's failures that play every turn with the turn-0 layout tie the
 ## best known play on every turn's score and patterns and lose only on the
 ## final chaos: the block names that ("Chaos in balance"), and on the result
 ## screen it points at the "Chaos out of balance" mistake row instead of
 ## saying it twice.
 func test_a_chaos_only_failure_gets_the_balance_pattern() -> void:
-	var level: LevelData = _level(7)
+	var level: LevelData = _pressure_board()
 	var seen: Array[String] = []
 	for found: Dictionary in _cached_attempts(level):
 		var how: String = str(found["how"])
@@ -636,7 +704,7 @@ func test_a_chaos_only_failure_gets_the_balance_pattern() -> void:
 		assert_true(number >= 1, "%s: points at a mistake row" % how)
 		if number >= 1:
 			assert_eq(str((result["mistakes"] as Array)[number - 1].get("kind", "")), AttemptAnalysis.KIND_BALANCE, "%s: the chaos row" % how)
-	assert_eq(seen.size(), 2, "the generator still makes both level 7 chaos-only failures")
+	assert_eq(seen.size(), 2, "the generator still makes both old level 7 chaos-only failures")
 	# Not on a win, not without entropy, not when the best known play's last
 	# turn is outside the zone too.
 	var reference: Dictionary = MissedPattern.reference_patterns(level)
@@ -760,14 +828,14 @@ func test_the_last_resort_names_no_turn() -> void:
 	_assert_no_spoiler(text, "last resort")
 
 
-## Level 7's stored line lets the right-hand junk escape from turn 3 (1-based) to end
+## The old level 7 board's stored line lets the right-hand junk escape from turn 3 (1-based) to end
 ## at 65, inside the top edge, for the near-miss bonus (1500). The same line
 ## that waits until turn 4 to do it plays every turn at least as well but
 ## ends at 63: 1350, 2 stars. Its pattern is "Near miss", worth the deficit
 ## (150), not the full +200, and AttemptAnalysis points it at the near-miss
 ## mistake row.
 func test_a_missed_near_miss_gets_its_pattern() -> void:
-	var level: LevelData = _level(7)
+	var level: LevelData = _pressure_board()
 	var reference: Dictionary = MissedPattern.reference_patterns(level)
 	assert_eq(int(reference["near_miss_bonus"]), GameTypes.NEAR_MISS_BONUS, "the stored line earns the near-miss bonus")
 	var plan: Dictionary = {0: level.solution_actions(0), 1: level.solution_actions(1), 3: level.solution_actions(2)}
@@ -775,7 +843,7 @@ func test_a_missed_near_miss_gets_its_pattern() -> void:
 	assert_true(session.outcome == GameTypes.OUTCOME_WIN and session.stars == 2, "a 2-star win (%d)" % session.score)
 	assert_eq(int(session.get_summary()["near_miss_bonus"]), 0, "no near-miss bonus")
 	var pattern: Dictionary = MissedPattern.find(level, session.get_attempt_record())
-	_assert_pattern(pattern, "level 7, late escape")
+	_assert_pattern(pattern, "old level 7, late escape")
 	assert_eq(pattern.get("kind"), MissedPattern.KIND_NEAR_MISS)
 	assert_eq(pattern.get("name"), MissedPattern.NAME_NEAR_MISS)
 	assert_eq(int(pattern.get("points", 0)), int(reference["score"]) - session.score, "capped at the deficit")
@@ -836,14 +904,14 @@ func test_pattern_points_agree_with_the_turn_gaps() -> void:
 
 
 ## A fallback whose advice is already a mistake row on the same tab points to
-## that row instead of repeating it (the corner board a pulse late and level 9 without
-## its second third-turn action: perfect turn; level 9 without the first: an
-## extra operator), and keeps its name and points.
+## that row instead of repeating it (the corner board a pulse late and the old
+## level 9 board without its second third-turn action: perfect turn; without the
+## first: an extra operator), and keeps its name and points.
 func test_a_fallback_does_not_repeat_a_mistake_row() -> void:
 	var cases: Array = [
 		[_corner_board(), _late(_corner_board()), MissedPattern.KIND_PERFECT],
-		[9, _spoilt(_level(9), 2, 1), MissedPattern.KIND_PERFECT],
-		[9, _spoilt(_level(9), 2, 0), MissedPattern.KIND_EFFICIENCY],
+		[_close_call_board(), _spoilt(_close_call_board(), 2, 1), MissedPattern.KIND_PERFECT],
+		[_close_call_board(), _spoilt(_close_call_board(), 2, 0), MissedPattern.KIND_EFFICIENCY],
 	]
 	for case: Array in cases:
 		var level: LevelData = case[0] if case[0] is LevelData else _level(int(case[0]))
@@ -863,20 +931,20 @@ func test_a_fallback_does_not_repeat_a_mistake_row() -> void:
 		assert_false(change.contains(str(row["try"])) or str(pattern["text"]).contains(str(row["try"])), "%s: the row's advice is not repeated" % context)
 		assert_true(str(pattern["text"]).begins_with("A pattern to try: %s, about " % pattern["name"]), "%s: name and points stay: %s" % [context, pattern["text"]])
 	# Denser particles has no mistake row of its own: it keeps its change.
-	var value: Dictionary = AttemptAnalysis.analyse_session(_spoilt(_level(9), 2, -1))["pattern"]
+	var value: Dictionary = AttemptAnalysis.analyse_session(_spoilt(_close_call_board(), 2, -1))["pattern"]
 	assert_eq(value.get("kind"), MissedPattern.KIND_VALUE)
 	assert_false(value.has("mistake"), "no row to point to")
 	assert_true(str(value["change"]).begins_with("Same patterns, less density"), str(value["change"]))
 
 
-## Level 9 without its re-plan before turn 3: the same combos and chains,
+## The old level 9 board without its re-plan before turn 3: the same combos and chains,
 ## every turn perfect, but less density reaches the collectors.
 func test_denser_particles_when_the_patterns_and_perfect_turns_match() -> void:
-	var level: LevelData = _level(9)
+	var level: LevelData = _close_call_board()
 	var session: GameSession = _spoilt(level, 2, -1)
 	assert_true(session.outcome == GameTypes.OUTCOME_WIN and session.stars < 3, "a win below 3 stars")
 	var pattern: Dictionary = MissedPattern.find(level, session.get_attempt_record())
-	_assert_pattern(pattern, "level 9, no re-plan")
+	_assert_pattern(pattern, "old level 9, no re-plan")
 	assert_eq(pattern.get("kind"), MissedPattern.KIND_VALUE)
 	assert_eq(pattern.get("name"), MissedPattern.NAME_VALUE)
 	assert_eq(pattern.get("turns"), [3, 4])
@@ -886,14 +954,14 @@ func test_denser_particles_when_the_patterns_and_perfect_turns_match() -> void:
 	assert_true(int(pattern["reference_count"]) > int(pattern["attempt_count"]), "more density in the best known play")
 
 
-## Level 9 without its first third-turn change: everything matches turn by
+## The old level 9 board without its first third-turn change: everything matches turn by
 ## turn, the attempt only ends with one operator fewer in stock.
 func test_fewer_operators_when_only_the_end_bonus_differs() -> void:
-	var level: LevelData = _level(9)
+	var level: LevelData = _close_call_board()
 	var session: GameSession = _spoilt(level, 2, 0)
 	assert_true(session.outcome == GameTypes.OUTCOME_WIN and session.stars < 3, "a win below 3 stars")
 	var pattern: Dictionary = MissedPattern.find(level, session.get_attempt_record())
-	_assert_pattern(pattern, "level 9, a spare operator")
+	_assert_pattern(pattern, "old level 9, a spare operator")
 	assert_eq(pattern.get("kind"), MissedPattern.KIND_EFFICIENCY)
 	assert_eq(pattern.get("name"), MissedPattern.NAME_EFFICIENCY)
 	assert_eq(int(pattern.get("points", 0)), GameTypes.UNUSED_OPERATOR_BONUS)
@@ -1032,10 +1100,10 @@ func test_names_and_words() -> void:
 
 ## The attempt record groups endings by end + chain + last operator cell
 ## only: the wave is a split of the count, never a second row (two rows
-## doubled the "Combo left half done" cost in AttemptAnalysis). Level 7's
+## doubled the "Combo left half done" cost in AttemptAnalysis). The old level 7 board's
 ## solution without its first action sends two waves out past one Adder.
 func test_endings_split_their_count_by_wave_without_new_rows() -> void:
-	var level: LevelData = _level(7)
+	var level: LevelData = _pressure_board()
 	var first: Array = level.solution_actions(0).duplicate(true)
 	first.remove_at(0)
 	var session: GameSession = _play_plan(level, {0: first})
@@ -1095,20 +1163,26 @@ func test_shards_of_two_debug_spawns_keep_their_own_waves() -> void:
 
 ## A combo's wave is the wave of the particles its operation acted on, and
 ## a combo that two waves trigger names none. Traced by hand on the stored
-## solutions: level 8's Perfect Loop is once carried by blue, level 13's
-## Quantum Collapse once by blue, level 22's Full Spectrum and level 24's
-## Quantum Collapse by another wave on a later turn; level 23's Perfect Loop
-## is always red (a chain-based guess once said green).
+## solutions: the old level 8 board's Perfect Loop is once carried by blue
+## ("old 8"), level 13's Quantum Collapse once by blue, level 22's Full
+## Spectrum and level 24's Quantum Collapse by another wave on a later turn;
+## level 23's Perfect Loop is always red (a chain-based guess once said
+## green), and so are the Perfect Loops of the new levels 8 and 10, whose
+## particles are all Amplitude.
 func test_a_combo_names_a_wave_only_when_one_wave_carries_it() -> void:
 	var waves: Dictionary = {}
-	for level: LevelData in _levels():
+	var boards: Array[LevelData] = _levels()
+	boards.append(_collapse_board())
+	for level: LevelData in boards:
+		var prefix: String = ("old %d" if level.name.ends_with("(old board)") else "%d") % level.number
 		var reference: Dictionary = MissedPattern.reference_patterns(level)
 		for pattern: Dictionary in reference["patterns"]:
 			if String(pattern["kind"]) == MissedPattern.KIND_COMBO:
-				waves["%d %s" % [level.number, pattern["id"]]] = int(pattern["wave"])
-	for unnamed: String in ["8 perfect_loop", "13 quantum_collapse", "22 full_spectrum", "24 quantum_collapse"]:
+				waves["%s %s" % [prefix, pattern["id"]]] = int(pattern["wave"])
+	for unnamed: String in ["old 8 perfect_loop", "13 quantum_collapse", "22 full_spectrum", "24 quantum_collapse"]:
 		assert_eq(waves.get(unnamed, -2), -1, "%s names no wave" % unnamed)
-	assert_eq(waves.get("23 perfect_loop", -2), int(GameTypes.ParticleType.RED), "level 23's Perfect Loop is red")
+	for red_loop: String in ["8 perfect_loop", "10 perfect_loop", "23 perfect_loop"]:
+		assert_eq(waves.get(red_loop, -2), int(GameTypes.ParticleType.RED), "%s is red" % red_loop)
 	# Bystander inputs of the same Merger (the other wave's particle, or a
 	# pass-through) do not trigger the combo, so they must not clear its wave.
 	assert_eq(waves.get("18 fragment_gather_resolve", -2), int(GameTypes.ParticleType.BLUE), "level 18's is blue")

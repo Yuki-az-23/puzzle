@@ -196,8 +196,10 @@ const LIGHT_DT: float = 1.0 / 60.0
 ## solution took BEFORE the beads showed what operators do (recorded
 ## 2026-11-27 on commit 3de09ee): the looks must not make a replay one frame
 ## longer or shorter. A level whose solution or steps change needs new counts.
+## Level 10 was rebuilt (spec 15.38): its stored solution takes 9 cascade
+## steps a wave (verify_levels.gd -- --trace 10), 9 x 0.35 s x 60 = 189.
 const BEAD_FRAMES: Dictionary[int, Array] = {
-	10: [210, 210, 210, 210, 210],
+	10: [189, 189, 189],
 	18: [231, 231, 168],
 	21: [273, 273, 273],
 }
@@ -2727,8 +2729,11 @@ func _test_wave_readout_speaks_next_wave() -> void:
 	var hud: Node = board.get_node("HUD")
 	var indicator: Control = hud.find_child("WaveIndicator", true, false) as Control
 	_check(board.find_child("WavePreview", true, false) == null, "level 10: no WavePreview chips on the board")
-	var first: String = "Next wave: 3 Amplitude circle particles from Emitter 1, moving down; 2 Amplitude circle particles from Emitter 2, moving right; 1 Frequency square particle from Emitter 3, moving right."
-	var second: String = "Next wave: 4 Amplitude circle particles from Emitter 1, moving down; 4 Amplitude circle particles from Emitter 2, moving right; 2 Frequency square particles from Emitter 3, moving right."
+	# Written from level 10's sources (spec 15.38 board): waves [2, 2, 5]
+	# right, [2, 2, 6] up, [1, 3, 0] up, and a fourth Emitter silent until
+	# wave 3, which a wave without it leaves out.
+	var first: String = "Next wave: 2 Amplitude circle particles from Emitter 1, moving right; 2 Amplitude circle particles from Emitter 2, moving up; 1 Frequency square particle from Emitter 3, moving up."
+	var second: String = "Next wave: 2 Amplitude circle particles from Emitter 1, moving right; 2 Amplitude circle particles from Emitter 2, moving up; 3 Frequency square particles from Emitter 3, moving up."
 	_check(indicator != null and indicator.accessibility_description == first,
 		"level 10: the readout's description is the whole wave ('%s')" % ("" if indicator == null else indicator.accessibility_description.left(60)))
 	board.call("play_solution_step")
@@ -2803,6 +2808,19 @@ func _test_wave_in_sync() -> void:
 		if arrival - pulse_at < StageLight.RISE_SECONDS:
 			continue
 		var cell: Vector2i = hit["cell"]
+		# Only a hit whose rise starts on a dark pill is checked: a hit that
+		# starts while an earlier hit on the same pill is still lit rises
+		# from that level (StageLight.hit(): no dip), so it reaches full
+		# sooner than its arrival, or is taken into the earlier rise.
+		# Level 10 since spec 15.38: the Tide at (5, 3) acts at 0.90, 1.80
+		# and 1.96 s after the press.
+		var on_lit_pill: bool = false
+		for other: Dictionary in hits:
+			var other_arrival: float = other["arrival"]
+			on_lit_pill = on_lit_pill or (other["cell"] == cell and other_arrival < arrival - 0.0001
+					and arrival - StageLight.RISE_SECONDS < other_arrival + StageLight.FALL_SECONDS)
+		if on_lit_pill:
+			continue
 		var near: bool = false
 		for span: Vector2 in peaks.get(cell, []):
 			near = near or (arrival >= span.x - LIGHT_DT - 0.0001 and arrival <= span.y + LIGHT_DT + 0.0001)
@@ -4425,7 +4443,7 @@ func _test_start_policy() -> void:
 	status = _status_label_of(board)
 	var session: GameSession = _session_of(board)
 	_check(not board.call("is_dialog_open") and board.call("is_cue_shown"), "level 7: the cue shows, no panel")
-	_check(status.text.contains("New: the gauge") and status.text.contains("Press T for the tutorial."), "level 7: the cue names the key ('%s')" % status.text)
+	_check(status.text.begins_with((board.get("level") as LevelData).cue) and status.text.contains("Press T for the tutorial."), "level 7: the cue names the key ('%s')" % status.text)
 	_check(str(board.call("cue_text", true)).ends_with("Press T for the tutorial."), "level 7: the cue still ends with the suffix")
 	_check(status.accessibility_name == board.call("cue_text", false), "level 7: the spoken cue ('%s')" % status.accessibility_name)
 	var cue_line: String = status.text

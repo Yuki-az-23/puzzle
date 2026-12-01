@@ -4,14 +4,14 @@
   "name": "Clean Cut",
   "world": 2,
   "intro": "Tide [-] shatters small particles and refines 3s and 4s.",
-  "hint": "Refined particles score three times as much. A Kin steers junk too. Read each wave: junk changes sides, and a merged pair still shatters in the Tide.",
-  "cue": "New: Tide [-].",
+  "hint": "Wave 1 needs only the Kin. In wave 2, add the Tide where the dense particle must turn toward the Kin.",
+  "cue": "New: a Tide shatters small particles.",
   "tutorial": [
     {
       "caption": "The [subtractor:Tide] | [bad:shatters] small particles",
       "demo": {
         "grid_size": [5, 3],
-        "sources": [{"position": [0, 1], "type": "blue", "direction": "right", "density": 2}],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [2]}],
         "collection_zones": [{"position": [4, 1], "accepts": ["red"]}],
         "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}]
       }
@@ -20,89 +20,50 @@
       "caption": "Density 3 or 4 | leaves [good:Refined]",
       "demo": {
         "grid_size": [5, 3],
-        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 3}],
-        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 3}],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 4}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 4}],
         "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}]
       }
     },
     {
       "caption": "[good:Refined] scores | three times as much",
       "point": "score"
-    },
-    {
-      "caption": "[adder:Merge] first, | then [subtractor:refine]",
-      "cue": "collect",
-      "demo": {
-        "grid_size": [5, 3],
-        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "wave": [3]}],
-        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 3}],
-        "operators": [{"type": "adder", "pos": [1, 1], "dir": "right"}, {"type": "subtractor", "pos": [3, 1], "dir": "right"}]
-      }
-    },
-    {
-      "caption": "New junk lane: | move the [subtractor:Tide]",
-      "cue": "place",
-      "demo": {
-        "grid_size": [5, 3],
-        "sources": [{"position": [0, 0], "type": "blue", "direction": "right", "wave": [1, 0]}, {"position": [0, 2], "type": "blue", "direction": "right", "wave": [0, 1]}],
-        "collection_zones": [{"position": [4, 1], "accepts": ["red"]}],
-        "operators": [{"type": "subtractor", "pos": [2, 0], "dir": "right"}],
-        "turns": [{"actions": []}, {"actions": [{"op": "move", "from": [2, 0], "to": [2, 2]}]}]
-      }
-    },
-    {
-      "caption": "Remove a [adder:Kin]: | hold it, or {key:remove_operator}",
-      "caption_touch": "Remove a [adder:Kin]: | hold it",
-      "cue": "place",
-      "demo": {
-        "grid_size": [5, 3],
-        "sources": [{"position": [0, 1], "type": "red", "direction": "right"}],
-        "collection_zones": [{"position": [4, 1], "accepts": ["red"]}],
-        "operators": [{"type": "adder", "pos": [2, 1], "dir": "down"}],
-        "turns": [{"actions": [{"op": "remove", "pos": [2, 1]}]}]
-      }
     }
   ],
-  "grid_size": [7, 7],
+  "grid_size": [4, 3],
   "operators_available": {
-    "adder": 2,
+    "adder": 1,
     "subtractor": 1,
     "multiplier": 0,
     "divider": 0
   },
   "sources": [
-    {"position": [0, 1], "type": "red", "direction": "right", "density": 1, "wave": [3, 4, 2]},
-    {"position": [3, 0], "type": "blue", "direction": "down", "density": 2, "wave": [1, 2, 2]},
-    {"position": [6, 3], "type": "blue", "direction": "left", "density": 1, "wave": [0, 0, 3]}
+    {"position": [0, 0], "type": "red", "direction": "right", "density": 1, "wave": [2, 0]},
+    {"position": [2, 2], "type": "red", "direction": "up", "density": 4, "wave": [0, 1]}
   ],
   "collection_zones": [
-    {"position": [6, 5], "accepts": ["red"], "required": 8}
+    {"position": [3, 2], "accepts": ["red"], "required": 6}
   ],
   "obstacles": [],
   "entropy": null,
-  "turns": 3,
+  "turns": 2,
   "stars": {
-    "1_star": 350,
-    "2_star": 600,
-    "3_star": 800
+    "1_star": 140,
+    "2_star": 230,
+    "3_star": 300
   },
-  "_design": "Blue has no collector: it is junk that costs the perfect-turn bonus unless the Subtractor shatters it. Waves (reds, junk from the top, junk from the right): 3+1+0, 4+2+0, 2+2+3, so every pulse is bigger than the one before. Turns 0 and 1: Adder [1,1] right merges the reds into a Subtractor at [3,1], which also catches the junk column where it crosses the red row, and Adder [6,1] turns the refined reds down to the collector (720). Turn 2: a second junk source wakes on the far side, firing left along row 3, and only two reds come: merged they are density 2 and would shatter. The Subtractor moves to [3,3], where both junk lanes cross, and the reds go home unrefined through the Adder at [6,1] (+170): 890, the best line found by exhaustive search over all layouts of up to 3 operators with every turn re-planned. Required is 8 of the 9 reds, so one stray red is forgiven, but the turn-0 layout left in place shatters the last pair and ends Incomplete at 7. Static layouts win (1455 of 58818 along the paths, 90 to 440 points), all at 1 star: the lesson is moving the Subtractor. Stars from 890: 350 / 600 / 800; the next best lines found score 840 and 790.",
+  "_design": {
+    "shape": "chain added later: Tide before the Kin",
+    "idea": "Tide (spec 15.38, Part E row 6): a Tide shatters small particles and refines 3s and 4s, and it turns particles like a Kin.",
+    "board": "4x3, one Observer [3,2] asking for 6. Emitter 1 [0,0] sends 2 Amplitude right along row 0 in wave 1; a Kin at [3,0] facing down merges them and turns them into column 3. Emitter 2 [2,2] wakes in wave 2 with one Amplitude of density 4 going up column 2; a Tide at [2,0] facing right refines it and turns it into the Kin, which turns it down. The Kin stays where it is: the chain grows by one link. Stock 1 Kin + 1 Tide, par 2 = stock: no spare by design.",
+    "why_two": "Emitter 2's particle needs two turns (up -> right -> down), so neither the Kin alone nor the Tide alone (with the Kin removed for the stock bonus) brings it in. A Kin moved to [3,1] facing down with the Tide at [2,1] facing right is the same chain one row lower (same score).",
+    "trap": "The Tide placed in wave 1 on row 0 meets Emitter 1's single particles before the Kin merges them.",
+    "trap_trace": "verify_levels --trace-file, Kin and Tide both placed in wave 1: 'operate [-]@[2,0] shatter in: #1,#2 out: nothing'; the Observer gets 4 of 6, outcome incomplete, 220 points (2026-12-01).",
+    "score": "Solution 120 + 220 = 340 (the density-4 particle refined: 4 x 10 x 3 = 120, plus the perfect turn). Stars 140 / 230 / 300; 3_star 300 > 340 - 50.",
+    "slack": "level_slack --file (2026-12-01): all 1224 static layouts played, 0 win (best 83% of a win). One move before wave 2: 552 lines, 7 win, all 340 (the chain at [2,0]+[3,0], or one row lower at [2,1]+[3,1]). Stars 41% / 68% / 88% of best 340."
+  },
   "solution": [
-    {
-      "turn": 0,
-      "actions": [
-        {"op": "place", "type": "adder", "pos": [1, 1], "dir": "right"},
-        {"op": "place", "type": "subtractor", "pos": [3, 1], "dir": "right"},
-        {"op": "place", "type": "adder", "pos": [6, 1], "dir": "down"}
-      ]
-    },
-    {
-      "turn": 2,
-      "actions": [
-        {"op": "remove", "pos": [1, 1]},
-        {"op": "move", "from": [3, 1], "to": [3, 3]},
-        {"op": "rotate", "pos": [3, 3], "dir": "up"}
-      ]
-    }
+    {"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [3, 0], "dir": "down"}]},
+    {"turn": 1, "actions": [{"op": "place", "type": "subtractor", "pos": [2, 0], "dir": "right"}]}
   ]
 }

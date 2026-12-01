@@ -3,16 +3,13 @@ extends "res://tests/test_base.gd"
 ## "allow_static" and "auto_pulse": {"plan_seconds": int}, with the exact
 ## message a level designer gets for each mistake.
 
-## The new levels 1-10 (spec 15.38 draft) are checked once they land. Task 22
-## flips WORLD_ONE_LANDED (levels 1-5), Task 23 flips NEW_LEVELS_LANDED
-## (levels 1-10) and then drops the old cue list below.
+## The new levels 1-10 (spec 15.38) have landed: WORLD_ONE_LANDED (levels 1-5,
+## Task 22) and NEW_LEVELS_LANDED (levels 1-10, Task 23) are both true.
 const WORLD_ONE_LANDED: bool = true
-const NEW_LEVELS_LANDED: bool = false
+const NEW_LEVELS_LANDED: bool = true
 const NEW_LEVELS_LAST: int = 10
-## Levels with a cue once the new levels land (21 leaves in Task 28).
+## Levels with a cue (21 leaves in Task 28).
 const CUE_LEVELS: Array[int] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 14, 16, 17, 19, 21]
-## The cue levels of the shipped (old) levels, checked until they land.
-const CUE_LEVELS_OLD: Array[int] = [1, 2, 3, 4, 5, 6, 7, 11, 14, 16, 17, 19, 21]
 
 
 func _level_path(n: int) -> String:
@@ -180,11 +177,12 @@ func test_waiting_levels() -> void:
 ## Spec 15.30: the levels that bring something new carry a one-line cue,
 ## and only they: 1-5 (World 1, one new limit per level: a Kin turns,
 ## turning it, two streams in one Kin, an Observer's own type, Barriers and
-## the cap of 9), 6 (Tide), 7 (the gauge), 11 (Echo), 16 (Prism), 17 (notes),
+## the cap of 9), 6 (Tide), 7 (the gauge's chaos end), 8 (the Perfect
+## Loop), 9 (the gauge's order end), 11 (Echo), 16 (Prism), 17 (notes),
 ## 14 (Resonance), 19 (waiting Observers), 21 (the auto-pulse timer). Level 19 keeps its
 ## waiting Observers and its six tutorial steps (step 5 is waiting_trail).
 func test_cue_levels() -> void:
-	var expected: Array[int] = CUE_LEVELS if NEW_LEVELS_LANDED else CUE_LEVELS_OLD
+	var expected: Array[int] = CUE_LEVELS
 	var found: Array[int] = []
 	for n: int in range(1, GameTypes.LEVEL_COUNT + 1):
 		var path: String = "res://src/levels/data/world_%d/level_%02d.json" % [GameTypes.world_of(n), n]
