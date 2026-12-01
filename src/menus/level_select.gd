@@ -11,7 +11,8 @@ extends Control
 ##   - coming soon: its file does not exist (LevelManager.has_level is false).
 ## The status pip (StatusPip) is a lit signal LED on an open level with at
 ## least one star, a dark socket LED on an open level not cleared yet, and a
-## lock pictogram on a locked level; a coming-soon level says "Soon" in words.
+## lock pictogram on a locked level, which also carries a visible caption
+## ("LockCaption": the star that unlocks it); a coming-soon level says "Soon".
 ## Every card shows its three star sockets (empty until earned), and every
 ## card takes the height of the tallest card content (_fit_card), so all
 ## cards are one size.
@@ -571,6 +572,30 @@ func _make_card(n: int) -> Button:
 	name_label.clip_text = true
 	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	box.add_child(name_label)
+	# A locked card says why in words (spec 15.39): the rule is one star on
+	# the level before. Hidden on every other card, so they keep their height.
+	# Upright the page scrolls, so the whole sentence wraps in its own line
+	# under the name. Sideways the five worlds must fit 1280x720 without a
+	# scroll and the card has no spare line: the caption takes the free
+	# width of the top row, in one line at the smallest text size, trimmed
+	# with "..."; the whole sentence is the card's description and tooltip.
+	var lock_label: Label = _label("", UiStyle.LABEL_CAPTION)
+	lock_label.name = "LockCaption"
+	lock_label.visible = false
+	if UiStyle.portrait_form():
+		lock_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		box.add_child(lock_label)
+	else:
+		lock_label.clip_text = true
+		lock_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		lock_label.add_theme_font_size_override(&"font_size", UiStyle.text_px(UiStyle.MIN_TEXT_PX))
+		lock_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		lock_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		# The number keeps its width and gives the rest to the caption while
+		# it shows; alone, it expands as before and the pip stays at the end.
+		number_label.size_flags_stretch_ratio = 0.01
+		top.add_child(lock_label)
+		top.move_child(lock_label, status_label.get_index())
 
 	# Bottom: stars and best score. A plain BoxContainer: it turns vertical
 	# when the text is large or the card narrow (see _apply_settings), so the
@@ -697,6 +722,8 @@ func _refresh() -> void:
 		_star_rows[n - 1].earned = stars
 		_best_labels[n - 1].text = (I18n.t("Best %s") % Shell.format_score(best)) if (state == CardState.OPEN and best > 0) else ""
 		var pip: StatusPip = _pips[n - 1]
+		var lock_caption: Label = card.find_child("LockCaption", true, false) as Label
+		lock_caption.text = ""
 		match state:
 			CardState.OPEN:
 				_status_labels[n - 1].text = ""
@@ -708,6 +735,7 @@ func _refresh() -> void:
 				# The lock pictogram replaces the word on the card; the
 				# accessible name still says "locked".
 				_status_labels[n - 1].text = ""
+				lock_caption.text = I18n.t("Earn at least one star on level %d to unlock it.") % (n - 1)
 				pip.mode = StatusPip.Mode.LOCK
 				card.theme_type_variation = UiStyle.BUTTON_CARD_DIM
 				card.accessibility_name = I18n.t("Level %d, %s, locked") % [n, level_name]
@@ -721,6 +749,7 @@ func _refresh() -> void:
 		card.tooltip_text = I18n.t_noted("%s. %s (level card tooltip: name, description)") % [card.accessibility_name, card.accessibility_description]
 		# An empty label would still take up a line once the card is stacked.
 		_status_labels[n - 1].visible = not _status_labels[n - 1].text.is_empty()
+		lock_caption.visible = not lock_caption.text.is_empty()
 		pip.visible = pip.mode != StatusPip.Mode.NONE
 
 	for world: int in _world_star_labels:

@@ -299,9 +299,9 @@ mono, section 12 mono bold.
   `var scale := DisplayServer.screen_get_scale(window.current_screen)`;
   `var points := Vector2(window.size) / maxf(1.0, scale)`;
   `var portrait := UiStyle.is_portrait(points, _portrait)`;
-  `window.content_scale_size = UiStyle.content_base_size(Vector2(window.size), scale, portrait)`.
-  Keep `_portrait` in the showcase; do not call `UiStyle.set_portrait_form()`
-  (a static the game owns) unless you put it back to false on exit.
+  `window.content_scale_size = UiStyle.content_base_size(Vector2(window.size), scale, UiStyle.FORM_UPRIGHT if portrait else UiStyle.FORM_LANDSCAPE)`.
+  Keep `_portrait` in the showcase; do not call `UiStyle.set_form()`
+  (a static the game owns) unless you put it back to `UiStyle.FORM_LANDSCAPE` on exit.
   `UiStyle.is_compact(size)` is true below 1280x720.
 - PNG (shots.gd 573-577): `await RenderingServer.frame_post_draw`, then
   `get_viewport().get_texture().get_image().save_png(path)`. Verified in a

@@ -205,8 +205,8 @@ const HudIcons := preload("res://src/ui/hud_icons.gd")
 
 const GAME_NAME: String = Names.GAME_TITLE
 const GAME_SUBTITLE: String = Names.GAME_SUBTITLE
-## The pitch line; %s is Names.EQUILIBRIUM (filled after translation).
-const PITCH: String = "Place operators, send the pulse, and steer chaos into %s."
+## The pitch line (spec 15.39); it names nothing, so it has no placeholder.
+const PITCH: String = "Guide light into calm. Your first win takes a minute."
 const NOTE_SAFARI: String = "Safari has known WebGL 2 problems and supports single-finger touch only. The game still runs, but Chrome, Firefox or Edge will give you a smoother experience."
 const NOTE_IOS: String = "On iPhone and iPad every browser uses Safari's engine, which has known WebGL 2 problems and supports single-finger touch only. The game still runs; a desktop browser gives the smoothest experience."
 const NOTE_SECTION: String = "web"
@@ -760,7 +760,7 @@ func _build() -> void:
 	_subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_add_part(_subtitle, &"subtitle")
 
-	_pitch = _label(I18n.t(PITCH) % Names.EQUILIBRIUM, UiStyle.LABEL_BODY)
+	_pitch = _label(I18n.t(PITCH), UiStyle.LABEL_BODY)
 	_pitch.name = "Pitch"
 	_pitch.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_add_part(_pitch, &"pitch")

@@ -4,21 +4,11 @@
   "name": "Close Call",
   "world": 2,
   "intro": "End near an Equilibrium edge for a 200 bonus.",
-  "hint": "Below Equilibrium loses too. A heavy particle collapsing in the Tide drains the gauge: on one or two waves, route it round the Tide to the Observer.",
+  "hint": "The Tide cools the first burst. Then take it away, or the gauge sinks to Basis. End the last wave just inside the top edge for the near-miss bonus.",
+  "cue": "New: too much order loses too.",
   "tutorial": [
     {
-      "caption": "A heavy particle [subtractor:collapsing] | drains the [chaos:gauge]",
-      "demo": {
-        "grid_size": [5, 3],
-        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 6}],
-        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 3}],
-        "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}],
-        "entropy": {"start": 50}
-      }
-    },
-    {
-      "caption": "Below the [good:Equilibrium zone] | [bad:fails] too",
-      "cue": "end",
+      "caption": "The [subtractor:Tide] cools: | too cold is [bad:Basis]",
       "demo": {
         "grid_size": [5, 3],
         "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 6}],
@@ -28,54 +18,73 @@
       }
     },
     {
+      "caption": "Remove the [subtractor:Tide]: | hold it, or {key:remove_operator}",
+      "caption_touch": "Remove the [subtractor:Tide]: | hold it",
+      "cue": "place",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 6, "wave": [1, 1]}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"]}],
+        "operators": [{"type": "subtractor", "pos": [2, 1], "dir": "right"}],
+        "turns": [{"actions": []}, {"actions": [{"op": "remove", "pos": [2, 1]}]}]
+      }
+    },
+    {
+      "caption": "Every particle in | pushes [chaos:chaos] up",
+      "demo": {
+        "grid_size": [5, 3],
+        "sources": [{"position": [0, 1], "type": "red", "direction": "right", "density": 6}],
+        "collection_zones": [{"position": [4, 1], "accepts": ["red"], "required": 3}],
+        "entropy": {"start": 33}
+      }
+    },
+    {
       "caption": "End near its edge: | [good:near-miss bonus]",
       "point": "gauge"
     }
   ],
-  "grid_size": [8, 8],
+  "grid_size": [5, 5],
   "operators_available": {
-    "adder": 2,
+    "adder": 0,
     "subtractor": 1,
     "multiplier": 0,
     "divider": 0
   },
   "sources": [
-    {"position": [3, 0], "type": "red", "direction": "down", "density": 6, "wave": [1, 1, 1, 1]},
-    {"position": [0, 5], "type": "red", "direction": "right", "density": 1, "wave": [3, 3, 3, 4]}
+    {"position": [0, 2], "type": "red", "direction": "right", "density": 6, "wave": [5, 2, 3]},
+    {"position": [4, 4], "type": "red", "direction": "up", "density": 1, "wave": [9, 2, 5]},
+    {"position": [4, 0], "type": "red", "direction": "down", "density": 1, "wave": [0, 2, 2]}
   ],
   "collection_zones": [
-    {"position": [6, 7], "accepts": ["red"], "required": 20}
+    {"position": [4, 2], "accepts": ["red"], "required": 40}
   ],
   "obstacles": [],
   "entropy": {
-    "equilibrium_min": 30,
-    "equilibrium_max": 70,
-    "overload_threshold": 95,
-    "stagnation_threshold": 5,
-    "start": 44
+    "equilibrium_min": 40,
+    "equilibrium_max": 60,
+    "overload_threshold": 70,
+    "stagnation_threshold": 30,
+    "start": 60
   },
-  "turns": 4,
+  "turns": 3,
+  "auto_pulse": {"plan_seconds": 55},
   "stars": {
-    "1_star": 900,
-    "2_star": 1500,
-    "3_star": 2000
+    "1_star": 590,
+    "2_star": 1040,
+    "3_star": 1460
   },
-  "_design": "Too much order loses. One density 6 falls from [3,0] every turn and three light reds (four on the last turn) run along row 5; collector [6,7], required 20 of up to 37. Everything through the Subtractor (Adder [3,5] right, Subtractor [6,5] down) is the best-scoring turn but drains the gauge (-4, -3 on the last turn): held all level it ends at 29, below the band, and loses. Sending the heavy home unrefined (Adder [2,5] right merges only the light reds, Adder [3,7] right takes the heavy round the Subtractor) scores less and adds +2. Stored line: that layout on turns 0-1, then one change (remove [3,7], move [2,5] to [3,5]) for turns 2-3: 2030, chaos 46, 48, 44, 41 (11 above the band, 29 below the top). Holding the turn-0 layout all level wins 1860 (2 stars, ends 52); refining on three turns ends 35 with the near-miss bonus, the best line found (2290). Waves only grow (the last turn adds a fourth light red), so no round is flat. Exhaustive search over all layouts of up to 3 operators: 536 static layouts win (8 outcomes, 640 to 1860 points); stars from 2290: 900 / 1500 / 2000.",
+  "_design": {
+    "shape": "Subtract: the Tide removed in wave 2",
+    "idea": "The Basis end and the near-miss bonus (spec 15.38, Part E row 9): a Tide that keeps refining cools the gauge too far, and too much order ends the try. A level that ends within 5 of an Equilibrium edge earns 200.",
+    "board": "5x5, no Barrier, one Observer [4,2] asking for 40. Emitter D [0,2] sends dense Amplitude (density 6) right along row 2 (5, 2, 3). Emitter H [4,4] sends single Amplitude up column 4 (9, 2, 5); Emitter V [4,0] wakes in wave 2 and sends singles down column 4 (2, 2). All three reach the Observer with no operator. The gauge starts at 60, the top edge: wave 1 with no Tide ends at 72, Overlord. A Tide on row 2 collapses each density 6 to a refined 3 (-5 chaos each) and wave 1 ends at 42. Then it must go: with no Tide, waves 2 and 3 add 6 and 10 and the level ends at 58, 2 inside the top edge (+200). Stock: one Tide, no Kin: par 1 with no spare operator, on purpose (a spare Kin opened a 1880 Perfect Loop line, see slack). Zone 40-60, Overlord 70, Basis 30.",
+    "trap": "The L7 habit: the Tide that saved wave 1 is kept. It refines every dense particle, the gauge sinks 42, 36, 28 and the try ends in Basis after wave 3. Taking it away one wave late wins with 46, no bonus, 2 stars.",
+    "trap_trace": "verify_levels --trace-file, the Tide [2,2] kept all level: 'operate [-]@[2,2]> collapse in: #1,#2,#3 out: ... red d3 Refined' each wave, 'chaos 36 -> 28, total score 1200, outcome: stasis' (2026-12-01). Removed in wave 3 instead: chaos 42, 36, 46, win, 1260, 2 stars.",
+    "trace": "Wave 1: the Tide collapses 5 x density 6 to 5 x 3, all 14 delivered: 640 (chaos 60 -> 42). Wave 2, no operator: 6 delivered, 260 (48). Wave 3: 10 delivered, 400 + 200 near-miss bonus (58, 2 below the top edge): 600. Total 1500.",
+    "score": "Solution 1500. Moving the Tide onto H's or V's line in wave 3 instead of removing it: 1390 / 1360 = 2 stars. The late removal 1260 = 2 stars. Stars 590 / 1040 / 1460; 3_star 1460 > 1500 - 50.",
+    "slack": "level_slack --file (2026-12-01): ends 18 above the zone minimum and 2 below its maximum (TOO TIGHT by the F3 rule of 8, which the near-miss bonus needs: the bonus is the level's lesson); 12 from Overlord and from Basis (ok). All 84 static layouts: 0 win; 592 one-move lines: 93 win, best 1500 (the stored line with the Tide one cell earlier). Stars 39% / 69% / 97% of best 1500. A first draft with a Kin in stock let a Kin-Tide Perfect Loop on V's column reach 1880, so the Kin was taken out."
+  },
   "solution": [
-    {
-      "turn": 0,
-      "actions": [
-        {"op": "place", "type": "adder", "pos": [2, 5], "dir": "right"},
-        {"op": "place", "type": "subtractor", "pos": [6, 5], "dir": "down"},
-        {"op": "place", "type": "adder", "pos": [3, 7], "dir": "right"}
-      ]
-    },
-    {
-      "turn": 2,
-      "actions": [
-        {"op": "remove", "pos": [3, 7]},
-        {"op": "move", "from": [2, 5], "to": [3, 5]}
-      ]
-    }
+    {"turn": 0, "actions": [{"op": "place", "type": "subtractor", "pos": [2, 2], "dir": "right"}]},
+    {"turn": 1, "actions": [{"op": "remove", "pos": [2, 2]}]}
   ]
 }

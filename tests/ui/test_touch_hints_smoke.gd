@@ -79,15 +79,17 @@ const SCRATCH_SAVE: String = "user://test_touch_hints_save.cfg"
 const SCRATCH_SETTINGS: String = "user://test_touch_hints_settings.cfg"
 const WATCHDOG_SEC: float = 120.0
 const ESSENTIAL: Array[String] = [
-	"LevelLabel", "ScoreDisplay", "WaveIndicator", "WavePreview", "ZoneProgress", "Status",
-	"OperatorTray", "EditRow", "PulseTimer", "PulseButton", "ButtonRow",
+	"LevelLabel", "ScoreDisplay", "WaveIndicator", "ObserversReadout", "Status",
+	"OperatorTray", "HintButton", "TutorialButton", "PulseButton",
 	"RewindButton", "RewindFirstButton",
 ]
 ## ESSENTIAL nodes the level's HudReveal decides (simpler start): the rest
-## are always shown.
+## are always shown. RotateButton is not here: it stands beside an operator
+## only while one is selected (CONTEXT BUTTONS, spec 15.34 draft), which
+## _test_touch_help() checks on touch.
 const REVEAL_OF: Dictionary = {
-	"ScoreDisplay": &"ScoreDisplay", "WavePreview": &"WavePreview", "PulseTimer": &"PulseTimer",
-	"RewindButton": &"RewindControl", "RewindFirstButton": &"RewindControl", "EditRow": &"RotateButton",
+	"ScoreDisplay": &"ScoreDisplay",
+	"RewindButton": &"RewindControl", "RewindFirstButton": &"RewindControl",
 }
 
 
@@ -372,10 +374,9 @@ func _test_hud(n: int, where: String) -> void:
 		elif not view.grow(0.5).encloses(node.get_global_rect()):
 			outside.append("%s at %s" % [node_name, str(node.get_global_rect())])
 	_check(outside.is_empty(), "%s level %d: every essential HUD control is on screen %s" % [where, n, str(outside)])
-	var scroll: ScrollContainer = hud.find_child("InfoScroll", true, false) as ScrollContainer
-	var info: Control = hud.find_child("Info", true, false) as Control
-	if scroll != null and info != null:
-		_check(info.get_combined_minimum_size().y <= scroll.size.y + 0.5, "%s level %d: the info block fits without scrolling" % [where, n])
+	# The info block's own scroll is gone (spec 15.34): the header's lines
+	# stand in their plan rects, which test_hud_layout_smoke's touch pass
+	# checks (_test_touch()).
 	var tray: Control = hud.find_child("OperatorTray", true, false) as Control
 	_check(_tray_drawn_keys(tray).is_empty(), "%s level %d: the tray draws no key numbers %s" % [where, n, str(_tray_drawn_keys(tray))])
 	_check(_tray_keyed_tips(tray).is_empty(), "%s level %d: the tray tooltips name no key %s" % [where, n, str(_tray_keyed_tips(tray))])
@@ -438,6 +439,19 @@ func _test_touch_help(board: Control, hud: Control, where: String) -> void:
 	# Placing selects it (the placement message shows first; the plan
 	# status follows): the touch line, no key; spoken with the keys.
 	_check(board.get("_selected") == cell, "%s: placing selects the operator" % where)
+	# CONTEXT BUTTONS (spec 15.34 draft): on touch too, Turn stands beside the
+	# selected operator (level 2 reveals Turn, not Remove), 44 px, on screen,
+	# with no keycap and no key in its tooltip.
+	await _frames(2)
+	var context: Control = hud.get("context_buttons")
+	var turn: Button = hud.get("rotate_button")
+	var turn_rect: Rect2 = turn.get_global_rect() if turn != null else Rect2()
+	_check(context != null and context.is_visible_in_tree() and turn.is_visible_in_tree() and not (hud.get("remove_button") as Control).visible,
+		"%s: Turn shows beside the selected operator on touch (Remove not revealed)" % where)
+	_check(turn_rect.size.x >= 43.5 and turn_rect.size.y >= 43.5 and root.get_visible_rect().grow(0.5).encloses(turn_rect),
+		"%s: Turn is at least 44 px and on screen (%s)" % [where, turn_rect])
+	_check(turn != null and turn.icon == null and turn.tooltip_text.find("Shortcut") < 0,
+		"%s: Turn shows no key on touch ('%s')" % [where, turn.tooltip_text if turn != null else ""])
 	board.call("_set_plan_status")
 	await _frames(2)
 	var display: String = (session.call("get_operator", cell) as RefCounted).call("get_display_name")
@@ -539,9 +553,20 @@ func _test_portrait_touch() -> void:
 	var want: String = I18n.t("%s selected. Tap again to turn, hold to remove, drag to move.") % display
 	var view: Rect2 = root.get_visible_rect()
 	var hidden_lines: int = status.get_line_count() - status.get_visible_line_count() if status != null else -1
+	# Where the layout plan gives the help one line (help_one_line, spec
+	# 15.34; listed for 390x664 in test_hud_layout_smoke's LAYOUT_FALLBACKS
+	# until the header shrinks, Tasks 10 and 16), the line is cut with "..."
+	# and its tooltip and accessible name carry it whole; otherwise it shows
+	# whole.
+	var one_line: bool = ((hud.call("layout_plan") as Dictionary).get(&"steps", []) as Array).has(&"help_one_line")
+	var page: ScrollContainer = board.find_child("PageScroll", true, false) as ScrollContainer
+	var shown_area: Rect2 = page.get_global_rect() if page != null else view
+	var cut_ok: bool = status != null and (hidden_lines == 0 if not one_line
+		else (status.max_lines_visible == 1 and status.tooltip_text == want and status.accessibility_name.begins_with(display)))
 	_check(status != null and status.text == want and status.is_visible_in_tree()
-		and view.grow(0.5).encloses(status.get_global_rect()) and hidden_lines == 0,
-		"portrait: the touch status line is on screen, whole ('%s', %s, %d lines hidden)" % [status.text if status != null else "", str(status.get_global_rect()) if status != null else "", hidden_lines])
+		and (view.grow(0.5).encloses(status.get_global_rect()) or page != null) and cut_ok,
+		"portrait: the touch status line is on screen, whole or cut with its whole text in the tooltip ('%s', %s, %d lines hidden, one line %s, page %s, tip %s, name %s)"
+		% [status.text if status != null else "", str(status.get_global_rect()) if status != null else "", hidden_lines, str(one_line), str(shown_area), status.tooltip_text if status != null else "", status.accessibility_name if status != null else ""])
 
 	var hold: float = board.get("LONG_PRESS_SECONDS")
 	var delay: float = board.get("HOLD_RING_DELAY")

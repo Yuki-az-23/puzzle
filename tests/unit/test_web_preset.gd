@@ -175,3 +175,19 @@ func test_icon_is_the_symbol_not_the_engine_logo() -> void:
 	assert_true(icon.contains("#fff4e0") and icon.contains("#030304"), "the symbol's light on the stage's ground")
 	assert_true(icon.contains("width=\"512\""), "drawn at 512 px, so the installed app's icons are not scaled up")
 	assert_false(icon.contains("#478cbf"), "not the engine's blue logo")
+
+
+# The page behind the canvas is the stage's near black, so the strip a phone
+# shows around the canvas (rounded corners, Safari's bars) is not white.
+# No viewport-fit=cover: the canvas stays inside the safe area.
+func test_page_ground_is_the_stage_colour() -> void:
+	var cfg: ConfigFile = ConfigFile.new()
+	assert_eq(cfg.load("res://export_presets.cfg"), OK)
+	var section: String = ""
+	for each: String in cfg.get_sections():
+		if each.begins_with("preset.") and not each.ends_with(".options") and cfg.get_value(each, "name", "") == "Web":
+			section = each + ".options"
+	assert_true(section != "", "a Web preset")
+	var head: String = str(cfg.get_value(section, "html/head_include", ""))
+	assert_true(head.contains("html,body{background:#030304}"), "page ground")
+	assert_false(head.contains("viewport-fit"), "no viewport-fit")

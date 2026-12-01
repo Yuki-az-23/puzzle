@@ -16,6 +16,8 @@ const TutorialData := preload("res://src/levels/tutorial_data.gd")
 const TutorialDemo := preload("res://src/systems/tutorial_demo.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const TutorialStage := preload("res://src/ui/tutorial_stage.gd")
+const TutorialCaption := preload("res://src/ui/tutorial_caption.gd")
+const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const Names := preload("res://src/systems/names.gd")
 const ParticleSpawner := preload("res://src/particles/particle_spawner.gd")
 const Particle := preload("res://src/particles/particle.gd")
@@ -98,6 +100,34 @@ func test_caption_markup_is_split_into_words() -> void:
 	assert_eq(step.word_count(), 5)
 	# Markup removed, a full stop instead of the trailing comma.
 	assert_eq(step.plain_caption(), "A Kin turns them (collected).")
+
+
+## SIDEWAYS PHONES (tutorial_player.gd): a caption given max_height shrinks
+## its font until it fits that height, never below min_shrink; with no
+## limit it keeps the font its lines allow.
+func test_caption_shrinks_to_max_height() -> void:
+	var level: LevelData = _level_with([{"caption": "Lost particles | push [chaos:chaos] up"}])
+	assert_true(level.is_valid(), str(level.errors))
+	var words: Array[TutorialData.Word] = level.tutorial.steps[0].words
+	var caption: TutorialCaption = TutorialCaption.new()
+	caption.max_lines = 2
+	caption.set_words(words)
+	caption.fit_width(400.0)
+	var free_height: float = caption.custom_minimum_size.y
+	var free_font: int = caption.font_pixels()
+	assert_true(free_height > 0.0, "the caption has a height (%.0f)" % free_height)
+	caption.max_height = free_height - 20.0
+	assert_true(caption.custom_minimum_size.y <= free_height - 20.0 + 0.01,
+		"the caption fits max_height (%.0f <= %.0f)" % [caption.custom_minimum_size.y, free_height - 20.0])
+	assert_true(caption.font_pixels() < free_font, "the font shrank (%d < %d)" % [caption.font_pixels(), free_font])
+	assert_eq(caption.height_for(words, 400.0), caption.custom_minimum_size.y, "height_for() follows max_height")
+	# An impossible limit stops at the shrink floor.
+	caption.max_height = 1.0
+	var floor_px: int = maxi(ThemePalette.font_size(14), roundi(float(ThemePalette.font_size(TutorialCaption.BASE_FONT_SIZE)) * caption.min_shrink))
+	assert_eq(caption.font_pixels(), floor_px, "never below min_shrink or the text floor")
+	caption.max_height = 0.0
+	assert_eq(caption.font_pixels(), free_font, "no limit: the font its lines allow")
+	caption.free()
 
 
 func test_multi_word_emphasis_counts_every_word() -> void:
@@ -842,3 +872,26 @@ func test_stage_and_board_drive_the_same_looks() -> void:
 		assert_false(constants.has(old), "the spawner has no %s any more" % old)
 		assert_false(stage_source.contains(old), "the stage does not name %s" % old)
 	assert_true(constants.has("EFFECT_RING"), "the combo's ring stays")
+
+
+## Spec 15.39 (Part F): a demo that ends in Overlord or Basis tells screen
+## readers that the level ends, never that it is lost. Every shipped step
+## that ends a miniature level is checked (level 19 has both endings).
+func test_demo_endings_say_the_level_ends() -> void:
+	var endings: Dictionary = {}
+	for n: int in range(1, GameTypes.LEVEL_COUNT + 1):
+		if not FileAccess.file_exists(_path(n)):
+			continue
+		var level: LevelData = LevelData.load_from_file(_path(n))
+		for step: TutorialData.Step in level.tutorial.steps:
+			if step.demo == null:
+				continue
+			var run: TutorialDemo = TutorialDemo.run(step.demo, step.cue)
+			if run.outcome != GameTypes.OUTCOME_OVERLOAD and run.outcome != GameTypes.OUTCOME_STASIS:
+				continue
+			endings[run.outcome] = true
+			var told: String = run.describe().to_lower()
+			assert_false(told.contains("is lost"), "level %d: %s" % [n, told])
+			assert_true(told.contains("and the level ends."), "level %d: %s" % [n, told])
+	assert_true(endings.has(GameTypes.OUTCOME_OVERLOAD), "a shipped demo ends in Overlord")
+	assert_true(endings.has(GameTypes.OUTCOME_STASIS), "a shipped demo ends in Basis")

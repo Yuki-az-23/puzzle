@@ -1,0 +1,228 @@
+extends "res://tests/test_base.gd"
+## The HUD parts' pure rules: flow_lines() matches HFlowContainer (the
+## header's count and combo lines are HFlowContainers), portrait_floor() the
+## cell floor an upright board keeps, the wave readout's spoken wave, and the level line's short
+## form ("Lv 25: ...") only when the full one does not fit. Also the Dark
+## Stage boxes: UiStyle.calm_box() (never bordered, a soft edge no wider than
+## its padding, flat in high contrast) and UiStyle.pill_box() (the glass
+## pill, focus ring with a gap, no halo in high contrast or under reduced
+## motion), the language button's glass width (the flag inside the pill's
+## round ends), and the waiting Observer in the HUD's Observers readout
+## (its own rules: test_observers_readout). The layout itself (which
+## part goes where, what gives way) is BoardLayout's: test_board_layout.
+
+const Hud := preload("res://src/ui/hud.gd")
+const WaveIndicator := preload("res://src/ui/wave_indicator.gd")
+const UiStyle := preload("res://src/ui/ui_style.gd")
+const GlassPillBox := preload("res://src/ui/glass_pill_box.gd")
+const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
+const CalmShadeBox := preload("res://src/ui/calm_shade_box.gd")
+const LanguagePicker := preload("res://src/ui/language_picker.gd")
+
+
+func test_flow_lines_wrap_like_hflowcontainer() -> void:
+	var widths: Array[float] = [100.0, 100.0, 100.0]
+	assert_eq(Hud.flow_lines(widths, 320.0, 10.0), [0, 0, 0] as Array[int], "100 + 10 + 100 + 10 + 100 = 320 fits")
+	assert_eq(Hud.flow_lines(widths, 319.0, 10.0), [0, 0, 1] as Array[int], "one pixel less wraps the last")
+	assert_eq(Hud.flow_lines(widths, 319.6, 10.0), [0, 0, 0] as Array[int], "half a pixel of rounding fits")
+	var wide: Array[float] = [400.0, 50.0]
+	assert_eq(Hud.flow_lines(wide, 300.0, 10.0), [0, 1] as Array[int], "a line's first part always goes on it")
+	assert_eq(Hud.flow_lines([] as Array[float], 300.0, 10.0), [] as Array[int])
+
+
+func test_portrait_floor_by_phone_and_level() -> void:
+	var phone: Vector2 = Vector2(390.0, 664.0)
+	for level: int in [1, 7, 12]:
+		assert_eq(Hud.portrait_floor(phone, level), 44.0, "level %d keeps 44 px cells" % level)
+	for level: int in [13, 21, 25]:
+		assert_eq(Hud.portrait_floor(phone, level), 28.0, "level %d keeps 28 px cells" % level)
+	for small: Vector2 in [Vector2(360.0, 560.0), Vector2(375.0, 553.0), Vector2(320.0, 460.0)]:
+		for level: int in [1, 25]:
+			assert_eq(Hud.portrait_floor(small, level), UiStyle.PORTRAIT_MIN_CELL, "%s level %d" % [str(small), level])
+	assert_eq(UiStyle.PORTRAIT_MIN_CELL, 24.0)
+
+
+# Small-phone rule (spec 15.35 draft): small is under 360 wide or under 600
+# tall. A 360-wide Android, and a 375x635 iPhone with Safari's bars, keep 44.
+func test_small_phone_rule() -> void:
+	assert_eq(Hud.portrait_floor(Vector2(360.0, 664.0), 1), 44.0, "360x664 level 1")
+	assert_eq(Hud.portrait_floor(Vector2(360.0, 612.0), 1), 44.0, "360x612 level 1")
+	assert_eq(Hud.portrait_floor(Vector2(375.0, 553.0), 1), 24.0, "375x553 level 1")
+	assert_eq(Hud.portrait_floor(Vector2(320.0, 460.0), 1), 24.0, "320x460 level 1")
+	assert_eq(Hud.portrait_floor(Vector2(390.0, 664.0), 13), 28.0, "390x664 level 13")
+	assert_eq(Hud.portrait_floor(Vector2(375.0, 635.0), 1), 44.0, "375x635 level 1")
+
+
+func _wave(count: int) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for i: int in count:
+		out.append({"source_index": i, "type": i % 4, "count": 3, "density": 1, "pos": Vector2i(0, i), "dir": GameTypes.DIR_RIGHT})
+	return out
+
+
+func test_wave_readout_speaks_the_wave() -> void:
+	var entries: Array[Dictionary] = _wave(2)
+	entries[1]["density"] = 2
+	entries[1]["count"] = 1
+	var indicator: WaveIndicator = WaveIndicator.new()
+	indicator.set_wave_particles(entries)
+	assert_eq(indicator.accessibility_description,
+		"Next wave: 3 Amplitude circle particles from Emitter 1, moving right; 1 Frequency square particle of density 2 from Emitter 2, moving right.")
+	indicator.set_wave_particles(entries, "This wave")
+	assert_true(indicator.accessibility_description.begins_with("This wave: "), "the replay's caption")
+	indicator.set_wave_particles([] as Array[Dictionary])
+	assert_eq(indicator.accessibility_description, "Next wave: nothing enters the grid.")
+	indicator.set_wave_particles([] as Array[Dictionary], "Waves", "No more waves.")
+	assert_eq(indicator.accessibility_description, "No more waves.", "a level that is over")
+	indicator.free()
+
+
+func test_calm_box_is_never_bordered() -> void:
+	var box: CalmShadeBox = UiStyle.calm_box_for(8.0, 6.0, false)
+	assert_near(box.get_margin(SIDE_LEFT), 8.0, "its padding")
+	assert_near(box.get_margin(SIDE_TOP), 6.0)
+	assert_true(box.feather > 0.0, "a soft edge")
+	assert_true(box.feather <= 6.0 + 0.001, "no wider than the padding: text sits on the full shade")
+	assert_true(box.shade.a < 1.0, "a shade, not a panel")
+	assert_eq(box.shade, UiStyle.color_for(&"calm.shade", false), "in calm.shade")
+	assert_false("border_width" in box, "a CalmShadeBox has no border at all")
+	var small: CalmShadeBox = UiStyle.calm_box_for(4.0, 3.0, false)
+	assert_near(small.feather, 3.0, "the padding caps the soft edge")
+
+
+func test_calm_box_in_high_contrast_is_flat_calm_shade() -> void:
+	var box: CalmShadeBox = UiStyle.calm_box_for(4.0, 4.0, true)
+	assert_eq(box.feather, 0.0, "no soft edge")
+	assert_eq(box.shade, UiStyle.color_for(&"calm.shade", true), "calm.shade, the colour the contrast pairs check (calm.ground)")
+	assert_eq(UiStyle.color_for(&"calm.shade", true), UiStyle.color_for(&"calm.ground", true))
+
+
+func test_calm_shade_outline_stays_in_the_rect() -> void:
+	var rect: Rect2 = Rect2(Vector2(0.0, 0.0), Vector2(300.0, 80.0))
+	var points: PackedVector2Array = CalmShadeBox.rounded_points(rect, 8.0)
+	assert_eq(points.size(), 4 * (CalmShadeBox.ARC_POINTS + 1), "same count at any radius (bands join)")
+	for point: Vector2 in points:
+		assert_true(rect.grow(0.01).has_point(point), "%s inside %s" % [str(point), str(rect)])
+	assert_false(points.has(Vector2.ZERO), "round corners: the corner itself is not on the outline")
+
+
+func test_pill_box_has_no_halo_in_high_contrast_or_reduced_motion() -> void:
+	var lit: GlassPillBox = UiStyle.pill_box_for(&"focus", false, false)
+	assert_true(lit.halo.a > 0.0 and lit.halo_width > 0.0, "a halo in the normal mode")
+	for case: Array in [[true, false], [false, true], [true, true]]:
+		var box: GlassPillBox = UiStyle.pill_box_for(&"focus", case[0], case[1])
+		assert_eq(box.halo.a, 0.0, "no halo (high contrast %s, reduced motion %s)" % [str(case[0]), str(case[1])])
+		assert_true(box.ring.a > 0.0, "the focus ring stays")
+	var hc: GlassPillBox = UiStyle.pill_box_for(&"normal", true, false)
+	assert_eq(hc.fill.a, 1.0, "an opaque fill in high contrast")
+	assert_eq(hc.edge_width, float(UiStyle.BORDER_CONTROL))
+
+
+func test_glass_flag_stays_inside_the_pill() -> void:
+	# The HUD's language button: a 30 x 20 flag and its chevron (14 px), 44 high.
+	var content: Vector2 = Vector2(44.0, 20.0)
+	var height: float = 44.0
+	var width: float = LanguagePicker.FlagButton.glass_width(content, height)
+	var size: Vector2 = Vector2(width, height)
+	var pill: Rect2 = Rect2(Vector2(2.0, LanguagePicker.FlagButton.GLASS_INSET), size - Vector2(4.0, LanguagePicker.FlagButton.GLASS_INSET * 2.0))
+	var shape: PackedVector2Array = GlassPillBox.capsule_points(pill)
+	var origin: Vector2 = ((size - content) * 0.5).round()
+	var rim: Rect2 = Rect2(origin, Vector2(30.0, 20.0)).grow(LanguagePicker.FlagButton.GLASS_RIM)
+	for corner: Vector2 in [rim.position, Vector2(rim.end.x, rim.position.y), Vector2(rim.position.x, rim.end.y)]:
+		assert_true(Geometry2D.is_point_in_polygon(corner, shape), "flag corner %s inside the pill %s" % [str(corner), str(pill)])
+	assert_true(width > 58.0, "wider than the old 58 px button (%.1f)" % width)
+
+
+func test_pill_box_rings_focus_with_a_gap() -> void:
+	var normal: GlassPillBox = UiStyle.pill_box(&"normal")
+	var focus: GlassPillBox = UiStyle.pill_box(&"focus")
+	assert_eq(normal.ring.a, 0.0, "no ring without focus")
+	assert_true(focus.ring_width >= float(UiStyle.BORDER_FOCUS), "a focus ring")
+	assert_eq(focus.ring, UiStyle.color(&"focus.ring"), "in focus.ring")
+	assert_eq(focus.gap_color, UiStyle.color(&"focus.gap"), "with focus.gap inside it")
+	assert_true(focus.ring_gap > 0.0)
+	assert_true(normal.edge_width >= 1.0, "an edge on the pill")
+	assert_eq(normal.fill, UiStyle.color(&"glass.black"), "black glass")
+
+
+func test_capsule_points_stay_in_the_rect() -> void:
+	var rect: Rect2 = Rect2(Vector2(2.0, 4.0), Vector2(60.0, 36.0))
+	var points: PackedVector2Array = GlassPillBox.capsule_points(rect)
+	assert_true(points.size() > 8)
+	for point: Vector2 in points:
+		assert_true(rect.grow(0.01).has_point(point), "%s inside %s" % [str(point), str(rect)])
+
+
+## One zone entry as the board gives it to Hud.set_zones() (spec 15.29:
+## `waits` marks a waiting Observer, `waiting` its marks, `need` required +
+## marks).
+func _zone(required: int, marks: int, waits: bool, delivered: int = 0) -> Dictionary:
+	var accepts: Array[int] = [0]
+	return {
+		"zone_index": 0, "pos": Vector2i(1, 1), "accepts": accepts, "delivered": delivered,
+		"required": required, "waiting": marks, "need": required + marks,
+		"met": delivered >= required + marks, "waits": waits,
+	}
+
+
+## A landscape HUD, built by hand (the test runner's tree does not call
+## _ready() on what a test adds).
+func _built_hud() -> Hud:
+	var hud: Hud = Hud.new()
+	tree.root.add_child(hud)
+	if not hud.is_node_ready():
+		hud._ready()
+	return hud
+
+
+## The width the HUD's Observers readout asks for (its strip_size(); the
+## cached combined minimum size follows a frame later).
+func _readout_w(hud: Hud) -> float:
+	return hud.observers_readout.strip_size(1000.0).x
+
+
+func test_waiting_readout_never_widens() -> void:
+	var hud: Hud = _built_hud()
+	hud.set_level_title(16, "Test")
+	hud.set_zones([_zone(9, 0, true)] as Array[Dictionary])
+	var first: float = _readout_w(hud)
+	assert_eq(hud.zone_waiting_marks(0), 0)
+	for marks: int in [1, 2, 3, 2, 1, 0, 3]:
+		hud.set_zones([_zone(9, marks, true, marks)] as Array[Dictionary])
+		assert_eq(hud.zone_waiting_marks(0), marks, "the readout keeps the marks it was given")
+		assert_eq(_readout_w(hud), first, "need %d with %d marks keeps the first wave's width" % [9 + marks, marks])
+	# A waiting level reserves the wait chip with three marks from the start:
+	# wider than the same Observer when it does not wait.
+	hud.set_level_title(17, "Plain")
+	hud.set_zones([_zone(9, 0, false)] as Array[Dictionary])
+	var plain: float = _readout_w(hud)
+	assert_true(first > plain, "a waiting readout is wider than a plain one (%.1f vs %.1f)" % [first, plain])
+	hud.free()
+
+
+func test_waiting_readout_says_how_long_it_waited() -> void:
+	var hud: Hud = _built_hud()
+	hud.set_level_title(16, "Test")
+	hud.set_zones([_zone(4, 0, true)] as Array[Dictionary])
+	var readout: Control = hud.observers_readout
+	assert_false(readout.accessibility_description.contains("waited"), "no marks, no waiting sentence")
+	hud.set_zones([_zone(4, 2, true, 1)] as Array[Dictionary])
+	assert_true(readout.accessibility_description.contains("O1 has waited 2 waves; it now asks for 6."), readout.accessibility_description)
+	assert_true(readout.accessibility_description.contains("1 of 6"), "it counts against the need (%s)" % readout.accessibility_description)
+	hud.set_zones([_zone(4, 1, true, 3)] as Array[Dictionary])
+	assert_true(readout.accessibility_description.contains("O1 has waited 1 wave; it now asks for 5."), readout.accessibility_description)
+	hud.free()
+
+
+func test_level_title_shortens_only_when_it_does_not_fit() -> void:
+	var font: Font = UiStyle.font(UiStyle.WEIGHT_BOLD)
+	var px: int = 24
+	var name_text: String = "Fragment, Gather, Resolve"
+	var full: String = "Level 25: %s" % name_text
+	var full_width: float = font.get_string_size(full, HORIZONTAL_ALIGNMENT_LEFT, -1.0, px).x
+	assert_eq(Hud.short_level_title(25, name_text, font, px, full_width + 10.0), full, "fits: full form")
+	assert_eq(Hud.short_level_title(25, name_text, font, px, full_width - 10.0), "Lv 25: %s" % name_text, "too wide: short form")
+	assert_eq(Hud.short_level_title(25, name_text, font, px, 20.0), "Lv 25: %s" % name_text, "far too wide: short form (the label adds ...)")
+	assert_eq(Hud.short_level_title(3, "Two Gaps", null, px, 10.0), "Level 3: Two Gaps", "no font yet: full form")
+	assert_eq(Hud.short_level_title(3, "Two Gaps", font, px, 0.0), "Level 3: Two Gaps", "not laid out yet: full form")
+

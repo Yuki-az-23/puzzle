@@ -43,14 +43,14 @@ extends RefCounted
 ##                  buttons, option buttons, popups, line edits, progress bars,
 ##                  rich text and tooltips are styled as base types. The HUD
 ##                  and board use variations too (BUTTON_RAIL, BUTTON_PULSE /
-##                  BUTTON_PULSE_COMPACT, PANEL_RAIL / PANEL_RAIL_COMPACT,
+##                  BUTTON_PULSE_COMPACT,
 ##                  LABEL_STATUS(_ERROR), LABEL_READOUT_*, LABEL_STEP)
 ##                  instead of per-control overrides; the title's menu
 ##                  buttons are BUTTON_GLASS (glass pills, label step). The rail has no
 ##                  section titles (style spec 4.3 item 5); the "section"
 ##                  type step is the size of the small mono headings that
 ##                  widgets draw themselves (the wave readout's "NEXT WAVE").
-##   Compact layout content_base_size(window_px, screen_scale, portrait) is the logical
+##   Compact layout content_base_size(window_px, screen_scale, window_form) is the logical
 ##                  size Main gives the window (measured in points, so HiDPI
 ##                  screens behave like any other); is_compact(view) is true below 1280x720 (down
 ##                  to COMPACT_MIN_WIDTH x COMPACT_MIN_HEIGHT, spec 15.16, and
@@ -59,11 +59,16 @@ extends RefCounted
 ##                  the COMPACT_* constants are the compact rail, gaps, board
 ##                  margin and primary button height (never below SIZE_TARGET).
 ##   Portrait       (spec 15.25) is_portrait(view, was_portrait) is the form
-##                  with hysteresis (PORTRAIT_ENTER_RATIO); portrait_form() /
-##                  set_portrait_form() the form Main uses now (a static flag,
-##                  false by default; screens that build another tree upright
-##                  ask it); the PORTRAIT_* constants are the base size range
-##                  and the smallest board cell upright.
+##                  with hysteresis (PORTRAIT_ENTER_RATIO); form_for(points,
+##                  was, touch_only) the whole form rule (spec 15.35 draft:
+##                  upright, else the sideways phone form on a touch-only
+##                  device under SIDEWAYS_ENTER_H, kept under
+##                  SIDEWAYS_LEAVE_H, else landscape); form() / set_form()
+##                  the window form Main uses now (FORM_LANDSCAPE by
+##                  default); portrait_form() is form() ==
+##                  FORM_UPRIGHT (screens that build another tree upright ask
+##                  it); the PORTRAIT_* constants are the base size range and
+##                  the smallest board cell upright.
 ##   Motion         motion(sec) is 0 under reduced motion; glow_level(t) is the
 ##                  slow breathing of lit chrome (one cycle per half music
 ##                  phrase, never a flash; constant under reduced motion);
@@ -331,6 +336,9 @@ const CONTRAST_PAIRS: Array = [
 	# The creator splash, straight on the stage: its muted eyebrow line is
 	# text, so it is held to 4.5:1 there (the 3:1 entry above is for marks).
 	[&"stage.muted", &"board.bg", 4.5],
+	# The thin gauge's words over the board (spec 15.34 draft, B.3): BASIS
+	# and OVERLORD in stage.muted (above), EQUILIBRIUM in status.good.
+	[&"status.good", &"board.bg", 4.5],
 	# The board's glass cells (look port T4 review): the counts, tags and
 	# focus ring on a cell, the Observer's fill arc and the waiting marks'
 	# wedge. A translucent token is measured as drawn (over_board()).
@@ -450,15 +458,16 @@ const COMPACT_EDGE: float = 4.0
 ## PORTRAIT_ENTER_RATIO times its width enters the portrait form; it returns
 ## to landscape when its width is at least its height, and in between it
 ## keeps the form it has (is_portrait()). The portrait base is the window's
-## own size in points while it is 360-600 wide and at least 560 high
-## (PORTRAIT_MIN, PORTRAIT_MAX_WIDTH); smaller windows are scaled down.
+## own size in points while it is 320-600 wide and at least 540 high
+## (PORTRAIT_MIN, spec 15.35 draft; PORTRAIT_MAX_WIDTH); smaller windows are
+## scaled down.
 ## Wider ones (tablets, amendment 2026-11-22, "board first") are laid out
 ## at their own width at a scale of clamp(width / 600, 1, PORTRAIT_TABLET_SCALE)
 ## (portrait_scale()), so up to 690 points they keep the 600-wide phone base
 ## and above that the base grows past 600 while controls are drawn at most
 ## 1.15 times their size. PORTRAIT_MIN_CELL is the smallest board cell upright.
 const PORTRAIT_ENTER_RATIO: float = 1.15
-const PORTRAIT_MIN: Vector2 = Vector2(360, 560)
+const PORTRAIT_MIN: Vector2 = Vector2(320, 540)
 const PORTRAIT_MAX_WIDTH: float = 600.0
 const PORTRAIT_TABLET_SCALE: float = 1.15
 const PORTRAIT_MIN_CELL: float = 24.0
@@ -538,9 +547,6 @@ const BUTTON_GLASS: StringName = &"ButtonGlass"
 ## with the font scale), no content margins; the icon is drawn on it.
 const BUTTON_ICON: StringName = &"ButtonIcon"
 const PANEL_CHAMFER: StringName = &"PanelChamfer"
-const PANEL_RAIL: StringName = &"PanelRail"
-## The rail with COMPACT_RAIL_PAD / COMPACT_RAIL_PAD_Y padding (compact layout).
-const PANEL_RAIL_COMPACT: StringName = &"PanelRailCompact"
 const PANEL_ROW: StringName = &"PanelRow"
 const PANEL_ROW_ACTIVE: StringName = &"PanelRowActive"
 const PANEL_NOTE: StringName = &"PanelNote"
@@ -577,9 +583,9 @@ const BUTTON_VARIATIONS: Dictionary = {
 }
 ## variation -> panel kind of panel_box().
 const PANEL_VARIATIONS: Dictionary = {
-	&"PanelChamfer": &"panel", &"PanelRail": &"rail", &"PanelRow": &"row",
+	&"PanelChamfer": &"panel", &"PanelRow": &"row",
 	&"PanelRowActive": &"row_active", &"PanelNote": &"note", &"PanelInset": &"inset",
-	&"Chip": &"chip", &"PanelRailCompact": &"rail_compact",
+	&"Chip": &"chip",
 }
 ## variation -> [type step, colour token].
 const LABEL_VARIATIONS: Dictionary = {
@@ -604,9 +610,22 @@ const LABEL_VARIATIONS: Dictionary = {
 	&"LabelStep": [&"numeric", &"text.primary"],
 }
 
-## The layout form Main uses now (spec 15.25): true upright. Main sets it
-## (set_portrait_form()); tests that set it put it back to false.
-static var _portrait_form: bool = false
+## The window forms (spec 15.35 draft, C.3): landscape, upright (spec 15.25)
+## and the sideways phone (laid out at its own size, with wings).
+const FORM_LANDSCAPE: StringName = &"landscape"
+const FORM_UPRIGHT: StringName = &"upright"
+const FORM_SIDEWAYS: StringName = &"sideways"
+## The sideways phone form (C.3): a touch-only device lower than
+## SIDEWAYS_ENTER_H points enters it, one in it leaves it at
+## SIDEWAYS_LEAVE_H (hysteresis, as upright has); it is laid out at its own
+## size down to SIDEWAYS_MIN_H points high, scaled down below that.
+const SIDEWAYS_ENTER_H: float = 540.0
+const SIDEWAYS_LEAVE_H: float = 560.0
+const SIDEWAYS_MIN_H: float = 280.0
+
+## The window form Main uses now (one of the FORM_* names). Main sets it
+## (set_form()); tests that set it put it back to FORM_LANDSCAPE.
+static var _form: StringName = FORM_LANDSCAPE
 static var _fonts: Dictionary = {}
 static var _font_files: Dictionary = {}
 static var _theme: Theme = null
@@ -834,15 +853,21 @@ static func text_px(base: int) -> int:
 ## (is_tall_landscape(), spec 15.16 amendment 2026-11-22) keeps its own shape:
 ## at scale 1 while it is 960-1280 points wide, 1280 wide above that and 960
 ## wide below it (what the window's "expand" aspect gave before, now stated).
-## `portrait` (spec 15.25): the window
-## itself at scale 1 while it is 360-600 points wide and at least 560 high;
-## narrower or shorter, scaled down uniformly to at least 360x560 (the
-## window's aspect kept); wider than 600, at its own width at the scale
-## portrait_scale() (at most PORTRAIT_TABLET_SCALE). Pure.
-static func content_base_size(window_px: Vector2, screen_scale: float = 1.0, portrait: bool = false) -> Vector2i:
+## `window_form` is one of the FORM_* names. FORM_UPRIGHT (spec 15.25,
+## 15.35 draft): the window itself at scale 1 while it is 320-600 points wide
+## and at least 540 high; narrower or shorter, scaled down uniformly to at
+## least 320x540 (PORTRAIT_MIN, the window's aspect kept); wider than 600, at
+## its own width at the scale portrait_scale() (at most
+## PORTRAIT_TABLET_SCALE). FORM_SIDEWAYS (15.35 draft, C.3): the window
+## itself at scale 1 down to SIDEWAYS_MIN_H points high; lower, scaled down
+## uniformly to that height (568x270 -> 589x280). Pure.
+static func content_base_size(window_px: Vector2, screen_scale: float = 1.0, window_form: StringName = FORM_LANDSCAPE) -> Vector2i:
 	var points: Vector2 = window_px / maxf(1.0, screen_scale)
-	if portrait:
+	if window_form == FORM_UPRIGHT:
 		return _portrait_base(points)
+	if window_form == FORM_SIDEWAYS:
+		var k: float = maxf(1.0, SIDEWAYS_MIN_H / maxf(1.0, points.y))
+		return Vector2i(roundi(points.x * k), roundi(points.y * k))
 	if is_tall_landscape(points):
 		var k: float = clampf(points.x / BASE_WIDTH, COMPACT_MIN_WIDTH / BASE_WIDTH, 1.0) * BASE_WIDTH / points.x
 		return Vector2i(roundi(points.x * k), roundi(points.y * k))
@@ -889,16 +914,40 @@ static func is_portrait(view: Vector2, was_portrait: bool) -> bool:
 	return view.y >= view.x * PORTRAIT_ENTER_RATIO
 
 
-## The layout form Main uses now: true upright (spec 15.25). Screens that
-## build a different tree upright ask this.
+## The form for a window of `points` (spec 15.35 draft, C.3), given the
+## form it is in now (`was`) and whether the device is touch only
+## (KeyHints.is_touch_only()): upright by is_portrait(); else the sideways
+## phone form on a touch-only device lower than SIDEWAYS_ENTER_H, kept while
+## it was sideways and lower than SIDEWAYS_LEAVE_H; else landscape. A
+## desktop window is never sideways, however low. Pure.
+static func form_for(points: Vector2, was: StringName, touch_only: bool) -> StringName:
+	if is_portrait(points, was == FORM_UPRIGHT):
+		return FORM_UPRIGHT
+	if touch_only:
+		if points.y < SIDEWAYS_ENTER_H:
+			return FORM_SIDEWAYS
+		if was == FORM_SIDEWAYS and points.y < SIDEWAYS_LEAVE_H:
+			return FORM_SIDEWAYS
+	return FORM_LANDSCAPE
+
+
+## The window form Main uses now (one of the FORM_* names; FORM_LANDSCAPE
+## by default).
+static func form() -> StringName:
+	return _form
+
+
+## Sets the window form (Main, when the window flips; tests, which put it
+## back to FORM_LANDSCAPE).
+static func set_form(value: StringName) -> void:
+	_form = value
+
+
+## True in the upright form (spec 15.25): form() == FORM_UPRIGHT. Screens
+## that build a different tree upright ask this; the sideways form is not
+## upright.
 static func portrait_form() -> bool:
-	return _portrait_form
-
-
-## Sets the layout form (Main, when the window flips; tests, which put it
-## back to false).
-static func set_portrait_form(on: bool) -> void:
-	_portrait_form = on
+	return _form == FORM_UPRIGHT
 
 
 ## True when a screen of logical size `view` is smaller than the 1280x720
@@ -1338,12 +1387,12 @@ static func button_font_colors(kind: StringName = &"button") -> Dictionary:
 ## &"rail" (HUD; padding 16), &"rail_compact" (the HUD in the compact
 ## layout: COMPACT_RAIL_PAD / COMPACT_RAIL_PAD_Y, CUT_M), &"row", &"row_active" (a focused/selected row:
 ## focus.ring edge), &"row_back" / &"row_back_active" (the back face of a
-## card that flips, the result screen's "What went wrong" cards: the same
+## card that flips, the result screen's "What happened" cards: the same
 ## fills, padding and edge colours as the row kinds, so nothing moves and the
 ## contrast is the same, but a heavier edge and only ROW_BACK_CORNERS cut,
 ## larger: a different shape, not a different colour), &"note" (accent
 ## edge), &"inset" (a dark socket),
-## &"chip" (wave chips, tags), &"keycap", &"tooltip", &"clear".
+## &"chip" (tags), &"keycap", &"tooltip", &"clear".
 static func panel_box(kind: StringName = &"panel") -> ChamferStyleBox:
 	var hc: bool = high_contrast()
 	var subtle_width: int = BORDER_CONTROL if hc else BORDER_SUBTLE
@@ -1530,10 +1579,6 @@ static func _build_panels(t: Theme) -> void:
 	for variation: StringName in PANEL_VARIATIONS.keys():
 		t.set_type_variation(variation, &"PanelContainer")
 		t.set_stylebox(&"panel", variation, panel_box(PANEL_VARIATIONS[variation]))
-	# The HUD floats on the stage (Dark Stage Phase 2): its rail is the calm
-	# backing, with the rail's padding, never a bordered box.
-	t.set_stylebox(&"panel", PANEL_RAIL, calm_box(float(SPACE_4), float(SPACE_4)))
-	t.set_stylebox(&"panel", PANEL_RAIL_COMPACT, calm_box(COMPACT_RAIL_PAD, COMPACT_RAIL_PAD_Y))
 	var line: StyleBoxLine = StyleBoxLine.new()
 	line.color = color(&"line.control") if high_contrast() else color(&"line.subtle")
 	line.thickness = BORDER_CONTROL if high_contrast() else BORDER_SUBTLE

@@ -4,8 +4,8 @@
   "name": "Its Own Type",
   "world": 1,
   "intro": "Each Observer takes its own type.",
-  "hint": "Read the wave preview: when Frequency wakes, move the Kin to Frequency's own corner.",
-  "cue": "New: each Observer takes one type.",
+  "hint": "When Frequency wakes, turn the Kin to face Frequency's Observer.",
+  "cue": "New: an Observer takes one type.",
   "tutorial": [
     {
       "caption": "An [collector:Observer] takes | its own [red:type]",
@@ -24,47 +24,59 @@
       }
     },
     {
-      "caption": "Drag a [adder:Kin] | to move it",
-      "alt": "The first wave falls onto a Kin, which turns it to the Observer. The second wave falls in another column, so the Kin is moved under it. By keyboard, remove the Kin with {keys:remove_operator} and place it again.",
+      "caption": "Tap again, or {key:rotate_operator}: | it turns",
+      "caption_touch": "Tap again: | it turns",
       "cue": "place",
       "demo": {
         "grid_size": [5, 3],
         "sources": [
-          {"position": [1, 0], "type": "red", "direction": "down", "wave": [1, 0]},
-          {"position": [3, 0], "type": "red", "direction": "down", "wave": [0, 1]}
+          {"position": [0, 1], "type": "red", "direction": "right", "wave": [1, 0]},
+          {"position": [2, 2], "type": "blue", "direction": "up", "wave": [0, 1]}
         ],
-        "collection_zones": [{"position": [4, 2], "accepts": ["red"], "required": 2}],
-        "operators": [{"type": "adder", "pos": [1, 2], "dir": "right"}],
-        "turns": [{"actions": []}, {"actions": [{"op": "move", "from": [1, 2], "to": [3, 2]}]}]
+        "collection_zones": [
+          {"position": [2, 0], "accepts": ["red"]},
+          {"position": [4, 1], "accepts": ["blue"]}
+        ],
+        "operators": [{"type": "adder", "pos": [2, 1], "dir": "up"}],
+        "turns": [{"actions": []}, {"actions": [{"op": "rotate", "pos": [2, 1], "dir": "right"}]}]
       }
     }
   ],
-  "grid_size": [5, 5],
+  "grid_size": [4, 4],
   "operators_available": {
-    "adder": 1,
+    "adder": 2,
     "subtractor": 0,
     "multiplier": 0,
     "divider": 0
   },
   "sources": [
-    {"position": [0, 1], "type": "red", "direction": "right", "density": 1, "wave": [2, 0, 0]},
-    {"position": [4, 1], "type": "blue", "direction": "left", "density": 1, "wave": [0, 2, 3]}
+    {"position": [0, 1], "type": "red", "direction": "right", "density": 1, "wave": [2, 0]},
+    {"position": [2, 3], "type": "blue", "direction": "up", "density": 1, "wave": [0, 3]}
   ],
   "collection_zones": [
-    {"position": [2, 4], "accepts": ["red"], "required": 2},
-    {"position": [1, 4], "accepts": ["blue"], "required": 3}
+    {"position": [2, 0], "accepts": ["red"], "required": 2},
+    {"position": [3, 1], "accepts": ["blue"], "required": 3}
   ],
   "obstacles": [],
   "entropy": null,
-  "turns": 3,
+  "turns": 2,
+  "auto_pulse": {"plan_seconds": 60},
   "stars": {
-    "1_star": 150,
-    "2_star": 250,
-    "3_star": 330
+    "1_star": 110,
+    "2_star": 200,
+    "3_star": 270
   },
-  "_design": "One new idea: an Observer takes only its own type, and a Kin turns every type. Both Emitters share row 1, Amplitude flying right, Frequency flying left. Round 1 (Amplitude 2): the one Kin at [2,1] facing down sends it to the Amplitude Observer at [2,4]. Round 2 (new: Frequency 2 wakes): left in place, that Kin turns Frequency into the Amplitude Observer, where it is lost; moved to [1,1] facing down it sends Frequency to its own Observer at [1,4] (Frequency passes [2,1] untouched once the Kin is gone). Round 3 (more: Frequency 3) keeps the moved Kin. Best 370 = 20 + 100 + 20 + 100 + 30 + 100. The round-1 arrangement held all level delivers no Frequency and fails (required 2 of 2 Amplitude, 3 of 5 Frequency); moving the Kin one wave late still wins, 20 + 100 + 0 + 30 + 100 = 250, 2 stars. Doing nothing delivers nothing. Stars 150/250/330 = 41/68/89% of 370.",
+  "_design": {
+    "shape": "one cell, turned between waves",
+    "idea": "One type per Observer (spec 15.38, Part E row 4). Amplitude comes in wave 1 along row 1, Frequency in wave 2 up column 2; both pass [2,1], the one cell next to both Observers.",
+    "board": "4x4. Amplitude Emitter [0,1] facing right (2, then 0); Frequency Emitter [2,3] facing up (0, then 3). The Amplitude Observer [2,0] asks for 2, the Frequency Observer [3,1] for 3. Solution: wave 1 a Kin at [2,1] facing up; wave 2 the same Kin turned to face right. Stock 2, par 1: one spare.",
+    "trap": "The wave-1 facing held into wave 2 sends Frequency up into the Amplitude Observer.",
+    "trap_trace": "verify_levels --trace-file, the Kin at [2,1] facing up held into wave 2: 'lost #4 @[2,0] (rejected)', the Frequency Observer gets 0 of 3, outcome incomplete, 120 points (2026-12-01).",
+    "score": "Solution 120 + 130 + 50 (one Kin left in stock) = 300. Two-Kin lines = 250. Stars 110 / 200 / 270; 3_star 270 > 300 - 50.",
+    "slack": "level_slack --file (2026-12-01): all 1104 static layouts played, 0 win (best 74% of a win). One move before wave 2: 652 lines, 14 win, all 250 with 2 Kins (2 stars). Stars 37% / 67% / 90% of best 300."
+  },
   "solution": [
-    {"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [2, 1], "dir": "down"}]},
-    {"turn": 1, "actions": [{"op": "move", "from": [2, 1], "to": [1, 1]}]}
+    {"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [2, 1], "dir": "up"}]},
+    {"turn": 1, "actions": [{"op": "rotate", "pos": [2, 1], "dir": "right"}]}
   ]
 }

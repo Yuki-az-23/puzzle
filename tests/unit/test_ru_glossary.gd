@@ -68,8 +68,6 @@ const REPLAY_NOUN_ALLOWED: PackedStringArray = [
 const PULSE_NOT_BUTTON: PackedStringArray = [
 	# A beat of a tutorial demo ("Pulse 2: ..."): one wave, «Волна 2» / «Хвиля 2».
 	"Pulse %d: %s",
-	# The timer while particles fly: the replay, «Идёт полёт» / «Триває політ».
-	"Pulse running",
 ]
 
 ## The state abbreviations drawn on a bead under reduced motion.
@@ -161,8 +159,12 @@ func test_the_replay_is_a_flight() -> void:
 		assert_true(pattern.is_valid(), "pattern of %s" % code)
 		var found: PackedStringArray = _offenders(code, _pattern_hit.bind(pattern), REPLAY_NOUN_ALLOWED)
 		assert_true(found.is_empty(), "«показ» for the replay:\n" + "\n".join(found))
+		# "Replay %s" (the old timer's replay line) went with PulseTimer (spec
+		# 15.34 / 15.36, Part D); the replay's own spoken line carries the
+		# flight now.
 		var entries: Dictionary = I18n.catalog(code)
-		assert_true(str(entries.get("Replay %s", "")).to_lower().begins_with("пол"), "%s Replay %%s is a flight" % code)
+		var flight: RegEx = RegEx.create_from_string("пол[её]т|політ")
+		assert_true(flight.search(str(entries.get("Replay running.", "")).to_lower()) != null, "%s Replay running. is a flight" % code)
 
 
 ## Only keys with a capital "Pulse" (the button) are checked here; a lowercase

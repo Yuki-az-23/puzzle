@@ -35,7 +35,6 @@ const ParticleSpawner := preload("res://src/particles/particle_spawner.gd")
 const CrystalField := preload("res://src/ui/crystal_field.gd")
 const GridCell := preload("res://src/grid/grid_cell.gd")
 const Names := preload("res://src/systems/names.gd")
-const WavePreview := preload("res://src/ui/wave_preview.gd")
 const OperatorView := preload("res://src/operators/operator_view.gd")
 const SettingsScript := preload("res://src/autoload/settings_manager.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
@@ -521,9 +520,6 @@ func test_index_tags_name_the_pieces() -> void:
 	cell.configure(Vector2i(2, 0))
 	assert_eq(cell.index_tag(), "", "an empty cell has no tag")
 	cell.free()
-	var preview: WavePreview = WavePreview.new()
-	assert_eq(preview._chip_text({"count": 3, "density": 1, "source_index": 1}), "x3 E2", "a wave chip names its Emitter")
-	preview.free()
 
 
 # ----------------------------------------------------------------------------

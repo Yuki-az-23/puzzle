@@ -160,6 +160,7 @@ func _run() -> void:
 		await _test_real_turn(chaotic)
 		await _test_still_and_muted(chaotic)
 		await _test_thin_gauge(chaotic)
+		await _test_gauge_tap(chaotic)
 	_finish()
 
 
@@ -430,7 +431,7 @@ func _test_still_and_muted(n: int) -> void:
 ## A board of level `n` in a `frame` sized window, in the portrait form or
 ## not (the form is put back to landscape by the caller).
 func _make_framed_board(n: int, frame: Vector2, portrait: bool) -> Control:
-	UiStyle.set_portrait_form(portrait)
+	UiStyle.set_form(UiStyle.FORM_UPRIGHT if portrait else UiStyle.FORM_LANDSCAPE)
 	var holder: Control = Control.new()
 	holder.size = frame
 	root.add_child(holder)
@@ -450,7 +451,7 @@ func _free_framed_board(board: Control) -> void:
 	var holder: Node = board.get_parent()
 	holder.queue_free()
 	await _frames(3)
-	UiStyle.set_portrait_form(false)
+	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
 
 
 ## The gauge's announcements for a fixed run of chaos values (high, back,
@@ -476,6 +477,54 @@ func _gauge_of_any(board: Control) -> EntropyGauge:
 	return board.find_child("HUD", true, false).get("entropy_gauge") as EntropyGauge
 
 
+## A tap on the gauge on touch writes its readout into the help sentence for
+## 4 s (Hud.show_help_for()); a tap with key hints shown does nothing.
+func _test_gauge_tap(n: int) -> void:
+	print("")
+	print("--- level %d at 390x664: a tap on the gauge on touch ---" % n)
+	var KeyHints: GDScript = load("res://src/ui/key_hints.gd") as GDScript
+	KeyHints.set("touch_override", 1)
+	KeyHints.call("shared").call("reset")
+	var board: Control = await _make_framed_board(n, Vector2(390.0, 664.0), true)
+	var hud: Control = board.find_child("HUD", true, false) as Control
+	var gauge: EntropyGauge = _gauge_of_any(board)
+	var help: Label = hud.call("help_label") as Label
+	var before: String = help.text
+	gauge.set_chaos(45.0, false)
+	gauge.set_predicted(52.0)
+	var expected: String = EntropyGauge.readout_text(45, 52, gauge.advice())
+	gauge.tapped.emit()
+	_check(help.text == expected, "the tap writes the readout into the help sentence (%s)" % help.text)
+	hud.call("step", 3.9)
+	_check(help.text == expected, "it is still there after 3.9 s")
+	hud.call("step", 0.2)
+	_check(help.text == before, "it is back after 4 s (%s)" % help.text)
+	# A touch reaches the gauge twice: as itself and as an emulated mouse
+	# press. Only the touch is a tap.
+	var taps: Array[int] = [0]
+	var count_tap: Callable = func() -> void: taps[0] += 1
+	gauge.tapped.connect(count_tap)
+	var emulated: InputEventMouseButton = InputEventMouseButton.new()
+	emulated.button_index = MOUSE_BUTTON_LEFT
+	emulated.pressed = true
+	emulated.device = InputEvent.DEVICE_ID_EMULATION
+	gauge.call("_gui_input", emulated)
+	_check(taps[0] == 0, "an emulated mouse press is not a second tap")
+	var touch: InputEventScreenTouch = InputEventScreenTouch.new()
+	touch.pressed = true
+	gauge.call("_gui_input", touch)
+	_check(taps[0] == 1, "the touch itself is one tap")
+	gauge.tapped.disconnect(count_tap)
+	# A board freed while the readout is shown: its tree timer still runs
+	# out, and nothing runs on the freed HUD (real seconds).
+	gauge.tapped.emit()
+	KeyHints.set("touch_override", -1)
+	KeyHints.call("shared").call("reset")
+	await _free_framed_board(board)
+	await create_timer(4.5).timeout
+	_check_no_errors("after the readout's timer outlived its board")
+
+
 func _test_thin_gauge(n: int) -> void:
 	print("")
 	print("--- level %d upright: the thin gauge ---" % n)
@@ -490,14 +539,17 @@ func _test_thin_gauge(n: int) -> void:
 		await _free_framed_board(board)
 		return
 	_check(gauge.is_visible_in_tree() and gauge.size.y <= 24.0 + 0.01, "it is at most 24 px tall (%.1f)" % gauge.size.y)
-	# The strip lays its parts out in a flow under the title row (spec 15.25,
-	# amendment 2026-11-21); the gauge follows the score in it.
-	var strip: Control = board.find_child("InfoStrip", true, false) as Control
-	var flow: Control = board.find_child("StripFlow", true, false) as Control
-	var score: Control = board.find_child("ScoreDisplay", true, false) as Control
-	_check(strip != null and flow != null and score != null and strip.is_ancestor_of(gauge)
-		and gauge.get_parent() == flow and gauge.get_index() == score.get_index() + 1,
-		"it is in the info strip's flow, right after the score")
+	# No info strip any more (spec 15.34): the gauge stands in its plan
+	# rect, between the help sentence and the board.
+	var hud_up: Control = board.find_child("HUD", true, false) as Control
+	var rects: Dictionary = (hud_up.call("layout_plan") as Dictionary).get(&"rects", {}) if hud_up != null else {}
+	var gauge_rect: Variant = rects.get(&"gauge")
+	var board_rect: Variant = rects.get(&"board")
+	var got: Rect2 = Rect2(gauge.global_position - hud_up.global_position, gauge.size) if hud_up != null else Rect2()
+	_check(gauge_rect is Rect2 and board_rect is Rect2
+		and (got.position - (gauge_rect as Rect2).position).abs().x <= 1.0 and (got.position - (gauge_rect as Rect2).position).abs().y <= 1.0
+		and (gauge_rect as Rect2).end.y <= (board_rect as Rect2).position.y + 0.5,
+		"it is in its plan rect, above the board (%s, plan %s)" % [str(got), str(gauge_rect)])
 	var portrait: Array = await _gauge_story(board)
 	await _frames(2)
 	var marks: Dictionary = gauge.call("drawn_marks")
@@ -505,6 +557,8 @@ func _test_thin_gauge(n: int) -> void:
 	_check(int(marks.get(&"advice", -99)) == gauge.advice() and gauge.advice() != EntropyMood.PUSH_NONE,
 		"it draws the advice arrow (%s, advice %d)" % [str(marks), gauge.advice()])
 	_check(marks.get(&"marker", false) == true, "it draws the current value's marker")
+	_check(marks.get(&"words", false) == EntropyGauge.words_shown(gauge.size.x),
+		"it draws the three words exactly when the board is %d px wide or more (%.0f)" % [int(EntropyGauge.WORDS_MIN_WIDTH), gauge.size.x])
 	_check(not (landscape[0] as PackedStringArray).is_empty() and portrait[0] == landscape[0],
 		"it announces what the landscape gauge announces (%s / %s)" % [str(portrait[0]), str(landscape[0])])
 	_check(portrait[1] == landscape[1] and portrait[2] == landscape[2], "it keeps the accessible name and description")

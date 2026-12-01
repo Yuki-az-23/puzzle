@@ -50,6 +50,7 @@ const HintFollower := preload("res://tests/hint_follower.gd")
 const LevelArgs := preload("res://tests/level_args.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 
+const GameBoard := preload("res://src/main/game_board.gd")
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
 const SCRATCH_SAVE: String = "user://test_hint_smoke_save.cfg"
 const SCRATCH_SETTINGS: String = "user://test_hint_smoke_settings.cfg"
@@ -148,6 +149,7 @@ func _run() -> void:
 	_check(not levels.is_empty(), "shipped levels with solutions exist")
 
 	await _test_ready(levels)
+	_test_dead_end_words(levels)
 	await _test_lost(levels)
 	await _test_following(levels)
 	await _test_chip(levels)
@@ -254,6 +256,27 @@ func _test_ready(levels: Array[LevelData]) -> void:
 # ----------------------------------------------------------------------------
 # Part 2: lost, and Restart
 # ----------------------------------------------------------------------------
+
+## The dead-end words (spec 15.39) name Rewind only where the level shows it.
+func _test_dead_end_words(levels: Array[LevelData]) -> void:
+	print("")
+	print("--- dead end: the words name a way back the level shows ---")
+	var three: LevelData = null
+	var ten: LevelData = null
+	for level: LevelData in levels:
+		if level.number == 3:
+			three = level
+		elif level.number == 10:
+			ten = level
+	_check(three != null and ten != null, "levels 3 and 10 are loaded")
+	if three == null or ten == null:
+		return
+	var restart_form: String = "This try can't be won from here. Restart for a fresh start."
+	var rewind_form: String = "This try can't be won from here. Rewind a wave or restart."
+	_check(GameBoard.dead_end_words(three, false) == restart_form, "level 3 (no Rewind) says Restart only")
+	_check(GameBoard.dead_end_words(ten, false) == rewind_form, "level 10 says Rewind a wave or restart")
+	_check(GameBoard.dead_end_words(three, true) == rewind_form, "Show all controls puts Rewind into level 3's words")
+
 
 func _test_lost(levels: Array[LevelData]) -> void:
 	print("")
@@ -521,14 +544,35 @@ func _compact_chip_problem(board: Control, overlay: Control, frame_size: Vector2
 	if area.has_area() and not area.grow(1.0).encloses(local):
 		return "outside its area (chip %s, area %s)" % [str(local), str(area)]
 	var chip_rect: Rect2 = chip.get_global_rect()
-	var panel: Control = board.get_node_or_null("HUD/Panel") as Control
-	if panel != null and panel.get_global_rect().intersects(chip_rect):
-		return "under the HUD panel (chip %s, panel %s)" % [str(chip_rect), str(panel.get_global_rect())]
+	# No side panel any more (spec 15.34 draft): the chip and its buttons are
+	# under no part of the HUD's layout plan, and on screen, which under the
+	# plan's page_scroll step is the scrolled page (the HUD's own rect).
+	var hud: Control = board.find_child("HUD", true, false) as Control
+	var plan: Dictionary = hud.call("layout_plan")
 	var screen: Rect2 = Rect2(Vector2.ZERO, frame_size).grow(0.5)
+	if (plan.get(&"steps", []) as Array).has(&"page_scroll"):
+		screen = hud.get_global_rect().grow(0.5)
+	var part: String = _plan_part_under(hud, plan, chip_rect)
+	if not part.is_empty():
+		return "under the HUD's %s (chip %s)" % [part, str(chip_rect)]
 	for button: Button in overlay.call("focus_buttons"):
 		var rect: Rect2 = button.get_global_rect()
-		if not screen.encloses(rect) or (panel != null and panel.get_global_rect().intersects(rect)):
+		if not screen.encloses(rect) or not _plan_part_under(hud, plan, rect).is_empty():
 			return "button %s off screen or under the HUD (%s)" % [button.name, str(rect)]
+	return ""
+
+
+## The first part of the HUD's layout `plan` (other than the board) that
+## `global_rect` overlaps, or "".
+func _plan_part_under(hud: Control, plan: Dictionary, global_rect: Rect2) -> String:
+	var rects: Dictionary = plan.get(&"rects", {})
+	for part_id: Variant in rects:
+		if part_id == &"board":
+			continue
+		var local_rect: Rect2 = rects[part_id]
+		var part_rect: Rect2 = Rect2(hud.get_global_transform() * local_rect.position, local_rect.size)
+		if part_rect.intersects(global_rect):
+			return String(part_id)
 	return ""
 
 
@@ -543,7 +587,7 @@ func _test_portrait_chip(levels: Array[LevelData]) -> void:
 	var shown: int = 0
 	for frame_size: Vector2 in [Vector2(390.0, 664.0), Vector2(360.0, 560.0)]:
 		for level: LevelData in levels:
-			UiStyle.set_portrait_form(true)
+			UiStyle.set_form(UiStyle.FORM_UPRIGHT)
 			var frame: Control = Control.new()
 			frame.size = frame_size
 			root.add_child(frame)
@@ -570,29 +614,32 @@ func _test_portrait_chip(levels: Array[LevelData]) -> void:
 					problems.append("%s tier %d: %s" % [at, tier, problem])
 			frame.queue_free()
 			await _frames(2)
-			UiStyle.set_portrait_form(false)
+			UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
 	_check(shown >= levels.size() * 2, "the hint was shown upright on every level at both sizes (%d times)" % shown)
-	_check(problems.is_empty(), "upright the chip and its buttons stay between the strip and the panel%s" % ("" if problems.is_empty() else ": " + "; ".join(problems)))
+	_check(problems.is_empty(), "upright the chip and its buttons stay between the header and the control row%s" % ("" if problems.is_empty() else ": " + "; ".join(problems)))
 	_check_no_errors("while placing the chip upright")
 
 
 func _portrait_chip_problem(board: Control, overlay: Control) -> String:
 	var hud: Control = board.find_child("HUD", true, false) as Control
-	var local_area: Rect2 = hud.call("board_area")
-	var area: Rect2 = Rect2(hud.get_global_transform() * local_area.position, local_area.size).grow(1.0)
+	# The chip's area is the band between the header and the control row
+	# (GameBoard.chip_band() of the HUD's layout plan, spec 15.34 draft).
+	var plan: Dictionary = hud.call("layout_plan")
+	var local_band: Rect2 = board.call(&"chip_band", plan.get(&"rects", {}), board.size.x, float(board.call("board_margin")) * 0.5, hud.call("board_area"))
+	var area: Rect2 = Rect2(hud.get_global_transform() * local_band.position, local_band.size).grow(1.0)
 	var chip_area: Rect2 = overlay.get("chip_area")
 	var global_chip_area: Rect2 = Rect2(overlay.get_global_transform() * chip_area.position, chip_area.size)
 	if not chip_area.has_area() or not area.encloses(global_chip_area):
-		return "its area %s is not inside the board area %s" % [str(global_chip_area), str(area)]
+		return "its area %s is not inside the band %s" % [str(global_chip_area), str(area)]
 	var chip_rect: Rect2 = (overlay.get_node("HintChip") as Control).get_global_rect()
 	if not area.encloses(chip_rect):
-		return "the chip %s is not inside the board area %s" % [str(chip_rect), str(area)]
-	for part_name: String in ["InfoStrip", "ControlPanel"]:
-		var part: Control = hud.get_node_or_null(part_name) as Control
-		if part != null and part.get_global_rect().intersects(chip_rect):
-			return "the chip %s is under the %s" % [str(chip_rect), part_name]
+		return "the chip %s is not inside the band %s" % [str(chip_rect), str(area)]
+	# The HUD's parts are where its layout plan puts them (no side panel or
+	# info strip any more): the chip is under none of them.
+	var part: String = _plan_part_under(hud, plan, chip_rect)
+	if not part.is_empty():
+		return "the chip %s is under the %s" % [str(chip_rect), part]
 	for button: Button in overlay.call("focus_buttons"):
 		if not area.encloses(button.get_global_rect()):
-			return "button %s %s is outside the board area" % [button.name, str(button.get_global_rect())]
+			return "button %s %s is outside the band" % [button.name, str(button.get_global_rect())]
 	return ""
-

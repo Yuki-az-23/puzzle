@@ -289,3 +289,65 @@ func test_tutorial_flags_of_another_type_read_false() -> void:
 	manager.call("mark_tutorial_popped", 3)
 	assert_true(manager.call("tutorial_popped", 3))
 	assert_eq(typeof(manager.call("get_value", "tutorial", "popped_3")), TYPE_BOOL)
+
+
+## A save from before levels_version 2: stars on 1-10, tutorial facts on 1-12.
+func _seed_old_save() -> void:
+	var config: ConfigFile = ConfigFile.new()
+	for n: int in range(1, 11):
+		config.set_value("progress", "stars_%d" % n, 2)
+		config.set_value("progress", "best_%d" % n, 100 + n)
+	for n: int in range(1, 13):
+		config.set_value("tutorial", "seen_%d" % n, true)
+		config.set_value("tutorial", "popped_%d" % n, true)
+		config.set_value("progress", "fails_%d" % n, 3)
+	config.save(TEST_PATH)
+
+
+func _has(save: Node, section: String, key: String) -> bool:
+	return save.get_value(section, key, null) != null
+
+
+func test_new_levels_reset_tutorial_flags_once() -> void:
+	_seed_old_save()
+	var save: Node = _manager()
+	for n: int in range(1, 11):
+		assert_false(_has(save, "tutorial", "seen_%d" % n), "seen_%d" % n)
+		assert_false(_has(save, "tutorial", "popped_%d" % n), "popped_%d" % n)
+		assert_false(_has(save, "progress", "fails_%d" % n), "fails_%d" % n)
+	for n: int in range(11, 13):
+		assert_true(_has(save, "tutorial", "seen_%d" % n), "seen_%d kept" % n)
+		assert_true(_has(save, "tutorial", "popped_%d" % n), "popped_%d kept" % n)
+		assert_eq(save.get_fails(n), 3, "fails_%d kept" % n)
+	assert_eq(save.get_value("meta", "levels_version", 0), 2)
+
+
+func test_new_levels_keep_progress() -> void:
+	_seed_old_save()
+	var save: Node = _manager()
+	for n: int in range(1, 11):
+		assert_eq(save.get_stars(n), 2, "stars %d" % n)
+		assert_eq(save.get_best_score(n), 100 + n, "best %d" % n)
+	for n: int in range(1, 12):
+		assert_true(save.is_unlocked(n), "unlocked %d" % n)
+	assert_false(save.is_unlocked(12))
+
+
+func test_new_levels_reset_runs_once() -> void:
+	_seed_old_save()
+	var first: Node = _manager()
+	first.mark_tutorial_seen(3)
+	first.flush()
+	var second: Node = _manager()
+	assert_true(second.tutorial_seen(3), "kept on the second load")
+	assert_true(_has(second, "tutorial", "seen_3"))
+
+
+func test_fresh_save_is_untouched() -> void:
+	var save: Node = _manager()
+	assert_eq(save.get_value("meta", "levels_version", 0), 2)
+	save.flush()
+	var config: ConfigFile = ConfigFile.new()
+	assert_eq(config.load(TEST_PATH), OK, "stored")
+	assert_eq(config.get_sections().size(), 1)
+	assert_eq(config.get_section_keys("meta").size(), 1)

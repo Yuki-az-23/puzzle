@@ -60,6 +60,9 @@ extends SceneTree
 ##     too, and a delete after it still sends DELETE for the id used before
 ##     the reset
 ##   - opening the screen again shows the tab selected last
+##   - upright at 412x795, font scale 0.8, the Progress tab's Reset row
+##     settles (it once went beside and under its text without end, as the
+##     page's scroll bar came and went, until the engine crashed)
 ##   - portrait (spec 15.25) at 390x664 and 360x560, font scale 1.0 and 2.0,
 ##     both contrast modes, English and Hebrew: a flip keeps the tab and puts
 ##     the focus on its first setting; every tab page fits its width (nothing
@@ -874,11 +877,13 @@ func _test_play_data() -> void:
 		"attempt_no": 1, "rewinds_used": 0, "attempt_record": {"turns": []}})
 	_check(recorder.requests.size() == 2 and str(recorder.requests[1][3]).contains(new_id), "an attempt goes under the new id")
 	recorder.on_done.call(int(recorder.requests[1][0]), 200)
+	_settings.call(&"set_play_data_not_now", 2)
 	(_find("ResetButton") as Button).emit_signal(&"pressed")
 	await _frames(2)
 	(_find("ConfirmResetButton") as Button).emit_signal(&"pressed")
 	await _frames(2)
 	_check(String(_settings.call(&"get_tester_id")) != new_id, "Reset progress gives a new tester id too")
+	_check(int(_settings.get(&"play_data_not_now")) == 0, "Reset progress sets the title's Not now count back to 0 (spec 15.37)")
 	delete.emit_signal(&"pressed")
 	await _frames(2)
 	(_find("ConfirmDeleteButton") as Button).emit_signal(&"pressed")
@@ -1019,16 +1024,47 @@ func _test_portrait() -> void:
 	KeyHints.touch_override = -1
 	(KeyHints.shared() as KeyHints).reset()
 	await _open_settings()
+	await _check_row_settles()
 
 	await _resize(Vector2i(1280, 720))
 	_check(not UiStyle.portrait_form(), "back to landscape at 1280x720")
-	UiStyle.set_portrait_form(false)
+	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
 	await _open_settings()
 	await _frames(2)
 	lines = _tab_lines()
 	_check(lines == [6], "landscape again: the tab bar is one line (%s)" % str(lines))
 	var margin: MarginContainer = _find("Margin") as MarginContainer
 	_check(margin != null and margin.get_theme_constant(&"margin_left") == UiStyle.SPACE_12, "landscape again: side margins 48")
+
+
+## The row loop (accessibility_settings.gd _fit_row(), _row_side_failed):
+## at 412x795, font scale 0.8, the Progress tab's Reset row fitted beside its
+## text only while the page had no scroll bar, and going beside brought the
+## scroll bar back: the rows sorted without end until the engine's message
+## queue ran out (a crash in screens/shots.gd -- --size 412x795). The row
+## must settle: the same arrangement over the last frames.
+func _check_row_settles() -> void:
+	await _resize(Vector2i(412, 795))
+	await _set_scale_and_contrast(0.8, false)
+	await _open_settings()
+	_screen().call(&"select_tab", &"progress")
+	await _frames(6)
+	var box: BoxContainer = _find("ResetRow").find_child("RowBox", false, false) as BoxContainer if _find("ResetRow") != null else null
+	_check(box != null, "412x795 font 0.8: the Progress tab has its Reset row")
+	if box != null:
+		var seen: Array = []
+		for i: int in 8:
+			await _frames(1)
+			seen.append(box.vertical)
+		_check(not seen.has(not seen[0]), "412x795 font 0.8: the Reset row settles, beside or under its text, and stays (%s)" % str(seen))
+	# A settings or font change forgets the rows held under their text
+	# (their widths were measured with the old font): a mark no row can
+	# have (id -1) is gone after the font scale changes.
+	(_screen().get(&"_row_side_failed") as Dictionary)[-1] = 9999.0
+	await _set_scale_and_contrast(1.0, false)
+	_check(not (_screen().get(&"_row_side_failed") as Dictionary).has(-1), "a font scale change forgets the rows held under their text")
+	await _resize(PORTRAIT_FRAMES[0])
+	await _open_settings()
 
 
 ## How many tab buttons each visual line of the tab bar holds, top to bottom.

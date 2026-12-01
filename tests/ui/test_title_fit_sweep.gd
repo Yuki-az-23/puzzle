@@ -107,11 +107,13 @@ const EXPECTED: Dictionary = {
 ## The states whose language, key hints or save give another tier, by
 ## "WxH font S" plus, in this order, "he", "touch" (key hints hidden) and
 ## "fresh" (no star yet), e.g. "... he touch fresh"; every other state
-## measures what EXPECTED says.
+## measures what EXPECTED says. The 960x540 font 2.0 tiers depend on how
+## many lines the title pitch takes (a longer pitch gives another tier).
 const VARIANTS: Dictionary = {
 	"1280x720 font 2.0 fresh": ["side", 2],
 	"1024x600 font 2.0 fresh": ["quiet", 3],
 	"960x540 font 1.5 fresh": ["side", 2],
+	"960x540 font 2.0 fresh": ["quiet", 3],
 	"1366x1024 font 2.0 fresh": ["side", 0],
 	"360x560 font 2.0 fresh": ["quiet", 5],
 	"1280x720 font 2.0 touch fresh": ["side", 1],
@@ -124,11 +126,12 @@ const VARIANTS: Dictionary = {
 	"390x664 font 2.0 touch fresh": ["quiet", 3],
 	"360x560 font 1.0 touch fresh": ["top", 0],
 	"360x560 font 2.0 touch fresh": ["quiet", 3],
-	"430x740 font 1.5 touch fresh": ["top", 3],
+	"430x740 font 1.5 touch fresh": ["top", 0],
 	"768x1024 font 2.0 touch fresh": ["top", 1],
 	"1280x720 font 2.0 he fresh": ["side", 2],
 	"1024x600 font 2.0 he fresh": ["quiet", 3],
 	"960x540 font 1.5 he fresh": ["side", 2],
+	"960x540 font 2.0 he fresh": ["quiet", 3],
 	"1366x1024 font 2.0 he fresh": ["side", 0],
 	"360x560 font 2.0 he fresh": ["quiet", 5],
 	"1280x720 font 2.0 he touch fresh": ["side", 1],
@@ -147,14 +150,16 @@ const VARIANTS: Dictionary = {
 	"1024x600 font 1.5 touch": ["side", 1],
 	"1024x600 font 2.0 touch": ["quiet", 3],
 	"960x540 font 1.5 touch": ["side", 2],
+	"960x540 font 2.0 touch": ["quiet", 4],
 	"1366x1024 font 2.0 touch": ["side", 0],
 	"390x664 font 1.5 touch": ["top", 4],
 	"390x664 font 2.0 touch": ["quiet", 3],
 	"360x560 font 1.0 touch": ["top", 0],
-	"430x740 font 1.5 touch": ["top", 3],
+	"430x740 font 1.5 touch": ["top", 0],
 	"768x1024 font 2.0 touch": ["top", 1],
 	"1280x720 font 2.0 he": ["side", 2],
 	"1024x600 font 2.0 he": ["quiet", 3],
+	"960x540 font 2.0 he": ["quiet", 3],
 	"1366x1024 font 2.0 he": ["side", 0],
 	"1280x720 font 2.0 he touch": ["side", 1],
 	"1024x600 font 1.5 he touch": ["side", 1],

@@ -37,6 +37,11 @@ extends RefCounted
 ##     name on its card, spec 15.16) and is not counted, except the settings
 ##     help texts (HELP_LABEL_NAMES) above font scale 1.0: spec 5.4 says
 ##     those rows wrap their help text instead of eliding it.
+## `scrolled` lists controls that scroll inside a region their parent draws
+## itself, not a ScrollContainer (the HUD's wing scroll, spec 15.35, which the
+## caller passes only where the layout plan took it): each, with what is
+## under it, counts as inside an allowed scroll, so it is left out of "page"
+## and "squeeze", and its own "parent" check is skipped.
 ## Every row's `detail` names the worst control, plus "(+N more)" when other
 ## controls are short in the same region.
 ## A row: {region: String, short_by: float, detail: String}. A screen that
@@ -45,17 +50,8 @@ extends RefCounted
 ## is read node by node while walking down from `screen` (a hidden parent
 ## hides its subtree), so it also works on a tree not yet inside a SceneTree.
 ##
-## rail_row(width, font_scale, view) checks the HUD rail rule of style spec
-## 4.3 / 5.4: at BASE_VIEW (1280x720) and up the rail is RAIL_BASE (392) wide
-## at font scale 1.0 and below and grows with the font scale to at most
-## RAIL_MAX (480); a compact window is only held to RAIL_MAX. An upright
-## view (UiStyle.is_portrait(view, false), the portrait layout) has no rail:
-## the row is short by 0 with the detail "portrait: no rail".
-##
 ## Pure measuring on an existing tree: it changes nothing, so the unit test
 ## (tests/unit/test_layout_measurer.gd) builds plain Controls with set rects.
-
-const UiStyle := preload("res://src/ui/ui_style.gd")
 
 const SLACK: float = 0.5
 ## The "parent" row ignores overflows up to this many px: containers place
@@ -67,17 +63,12 @@ const TOOLTIP_DEPTH: int = 5
 ## Settings help labels (accessibility_settings.gd): above font scale 1.0 a
 ## tooltip never excuses cutting them (style spec 5.4).
 const HELP_LABEL_NAMES: PackedStringArray = ["RowHelp", "ControlsHelp"]
-## The HUD rail width at font scale 1.0 and its largest width (spec 4.3, 5.4).
-const RAIL_BASE: float = 392.0
-const RAIL_MAX: float = 480.0
-## The base layout size; smaller windows use the compact layout (spec 15.16).
-const BASE_VIEW: Vector2 = Vector2(1280.0, 720.0)
 
 
 ## Measures `screen` against `view` (global coordinates). `scroll_ok` lists
 ## the ScrollContainer names allowed to scroll vertically; `font_scale` is the
 ## player's font scale (it decides whether help texts may be elided).
-static func measure(screen: Control, view: Rect2, scroll_ok: PackedStringArray, font_scale: float = 1.0) -> Array[Dictionary]:
+static func measure(screen: Control, view: Rect2, scroll_ok: PackedStringArray, font_scale: float = 1.0, scrolled: Array[Control] = []) -> Array[Dictionary]:
 	var rows: Array[Dictionary] = []
 	var found: Dictionary = {
 		"page": _new_row("page"),
@@ -86,7 +77,7 @@ static func measure(screen: Control, view: Rect2, scroll_ok: PackedStringArray, 
 		"text": _new_row("text"),
 	}
 	var scrolls: Array[ScrollContainer] = []
-	_walk(screen, screen, false, view, font_scale, found, scrolls)
+	_walk(screen, screen, false, view, font_scale, found, scrolls, scrolled)
 	rows.append(_finish(found["page"]))
 	rows.append(_finish(found["squeeze"]))
 	rows.append(_finish(found["parent"]))
@@ -120,32 +111,6 @@ static func squeeze(control: Control) -> float:
 static func shortfall(minimum: Vector2, size: Vector2) -> float:
 	var need: Vector2 = minimum - size
 	return maxf(0.0, maxf(need.x, need.y))
-
-
-## The rail rule of style spec 4.3 / 5.4 for a rail `width` px wide at
-## `font_scale` in a `view` sized window: region "rail", short by how far the
-## width is off the allowed range. An upright view has no rail (portrait
-## layout): short by 0, detail "portrait: no rail".
-static func rail_row(width: float, font_scale: float, view: Vector2) -> Dictionary:
-	var row: Dictionary = {"region": "rail", "short_by": 0.0, "detail": ""}
-	if UiStyle.is_portrait(view, false):
-		row["detail"] = "portrait: no rail"
-		return row
-	var low: float = 0.0
-	var high: float = RAIL_MAX
-	var rule: String = "at most %d" % int(RAIL_MAX)
-	if view.x >= BASE_VIEW.x and view.y >= BASE_VIEW.y:
-		low = RAIL_BASE
-		if font_scale <= 1.0 + 0.001:
-			high = RAIL_BASE
-			rule = "%d at font scale %.1f" % [int(RAIL_BASE), font_scale]
-		else:
-			rule = "%d to %d at font scale %.1f" % [int(RAIL_BASE), int(RAIL_MAX), font_scale]
-	var off: float = maxf(low - width, width - high)
-	if off > SLACK:
-		row["short_by"] = off
-		row["detail"] = "rail %.0f px wide, the rule is %s" % [width, rule]
-	return row
 
 
 ## How many pixels the text of `control` (a Label, Button or RichTextLabel) is
@@ -297,7 +262,7 @@ static func _finish(row: Dictionary) -> Dictionary:
 	return {"region": row["region"], "short_by": float(row["short_by"]), "detail": detail}
 
 
-static func _walk(node: Node, screen: Control, in_scroll: bool, view: Rect2, font_scale: float, found: Dictionary, scrolls: Array[ScrollContainer]) -> void:
+static func _walk(node: Node, screen: Control, in_scroll: bool, view: Rect2, font_scale: float, found: Dictionary, scrolls: Array[ScrollContainer], scrolled: Array[Control] = []) -> void:
 	if node is Viewport:
 		return
 	var inside: bool = in_scroll
@@ -305,6 +270,10 @@ static func _walk(node: Node, screen: Control, in_scroll: bool, view: Rect2, fon
 		var control: Control = node as Control
 		if not control.visible:
 			return
+		var wing_part: bool = scrolled.has(control)
+		if wing_part:
+			in_scroll = true
+			inside = true
 		var rect: Rect2 = control.get_global_rect()
 		if rect.size.x >= 1.0 and rect.size.y >= 1.0:
 			if not in_scroll:
@@ -312,7 +281,7 @@ static func _walk(node: Node, screen: Control, in_scroll: bool, view: Rect2, fon
 				_note(found["squeeze"], squeeze(control), "%s %s, needs %s" % [
 					_path(control), str(control.size.round()), str(control.get_combined_minimum_size().round())])
 			var parent: Node = control.get_parent()
-			if node != screen and parent != screen and parent is Control and not (parent is ScrollContainer) and not control.top_level:
+			if not wing_part and node != screen and parent != screen and parent is Control and not (parent is ScrollContainer) and not control.top_level:
 				var parent_rect: Rect2 = (parent as Control).get_global_rect()
 				if parent_rect.size.x >= 1.0 and parent_rect.size.y >= 1.0:
 					var out: float = overflow(rect, parent_rect)
@@ -329,7 +298,7 @@ static func _walk(node: Node, screen: Control, in_scroll: bool, view: Rect2, fon
 	elif node is CanvasLayer and not (node as CanvasLayer).visible:
 		return
 	for child: Node in node.get_children():
-		_walk(child, screen, inside, view, font_scale, found, scrolls)
+		_walk(child, screen, inside, view, font_scale, found, scrolls, scrolled)
 
 
 static func _shown_text(control: Control) -> String:

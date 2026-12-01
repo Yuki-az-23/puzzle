@@ -24,7 +24,7 @@ extends SceneTree
 ##      the title is the Dark Stage: Play the filled pill with a focus ring
 ##      apart from its fill, the other menu buttons glass pills).
 ##   2. A deliberate failure (no operators placed): the result screen shows
-##      "What went wrong", and "Retry and show my mistakes" opens the board
+##      "What happened", and "Retry with notes on the board" opens the board
 ##      with the markers.
 ##   2b. Two fails (spec 15.30): level 2 played from the title twice with
 ##      nothing placed; the third fresh start opens its tutorial (the one
@@ -566,7 +566,7 @@ func _check_result_screen(n: int, stars: int, score: int, count: int) -> void:
 	var analysis: Dictionary = screen.get(&"analysis")
 	if stars >= 3:
 		var none: Control = _find("NoMistakes") as Control
-		_check(bool(analysis.get("full_score", false)) and none != null and none.is_visible_in_tree(), "level %d: a 3-star win says 'No mistakes.'" % n)
+		_check(bool(analysis.get("full_score", false)) and none != null and none.is_visible_in_tree(), "level %d: a 3-star win says 'Nothing to note.'" % n)
 
 
 ## The menus and the board take their colours from one palette (UiStyle
@@ -615,7 +615,7 @@ func _collect_primaries(node: Node, into: Array[Button]) -> void:
 
 
 # ----------------------------------------------------------------------------
-# 2. A failure, "What went wrong", Retry with mistakes, Settings round trip
+# 2. A failure, "What happened", Retry with mistakes, Settings round trip
 # ----------------------------------------------------------------------------
 
 func _test_failure_and_mistakes() -> void:
@@ -640,7 +640,7 @@ func _test_failure_and_mistakes() -> void:
 		return
 	_check(int(_save.call(&"get_stars", n)) == stars_before, "a failure keeps the stars already earned")
 	var section: Control = _find("WhatWentWrong") as Control
-	_check(section != null and section.is_visible_in_tree(), "'What went wrong' is shown")
+	_check(section != null and section.is_visible_in_tree(), "'What happened' is shown")
 	var first_row: Control = _find("Mistake1") as Control
 	if first_row == null:
 		first_row = _find("Mistake0") as Control
@@ -649,16 +649,16 @@ func _test_failure_and_mistakes() -> void:
 	var markers: Array = analysis.get("markers", [])
 	var retry: Button = _find_button("RetryMistakesButton")
 	_check(not markers.is_empty(), "the analysis has board markers (%d)" % markers.size())
-	if not await _press(retry, "Retry and show my mistakes"):
+	if not await _press(retry, "Retry with notes on the board"):
 		return
 	board = _board()
-	if not _check(board != null and int(board.get(&"level_number")) == n, "Retry and show my mistakes opens level %d" % n):
+	if not _check(board != null and int(board.get(&"level_number")) == n, "Retry with notes on the board opens level %d" % n):
 		return
 	if board.call(&"is_dialog_open"):
 		await _key(KEY_ESCAPE)
 	var hud: Node = board.get_node_or_null("HUD")
 	var toggle: Button = hud.get(&"mistakes_button") as Button if hud != null else null
-	_check(toggle != null and toggle.is_visible_in_tree(), "the HUD offers Show / Hide mistakes")
+	_check(toggle != null and toggle.is_visible_in_tree(), "the HUD offers Show / Hide notes")
 	var marks_now: Array = board.call(&"get_mistake_markers", 0)
 	_check(board.call(&"mistakes_shown") and not marks_now.is_empty() or _first_marked_turn(markers) > 1, "the board shows the mistake markers")
 

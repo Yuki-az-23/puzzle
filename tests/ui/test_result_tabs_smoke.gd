@@ -5,7 +5,7 @@ extends SceneTree
 ##   godot --headless --path . --script res://tests/ui/test_result_tabs_smoke.gd
 ##
 ## Checks: which tabs exist and which one opens (a failure with an analysis
-## opens on "What went wrong", a 3-star win shows Summary only and no tab
+## opens on "What happened", a 3-star win shows Summary only and no tab
 ## bar, a failure without an analysis keeps the generic reasons on its own
 ## tab); the tabs' screen-reader names ("..., tab 2 of 2, selected");
 ## Ctrl+Tab / Ctrl+Shift+Tab from anywhere; Left/Right on the tab bar and
@@ -17,10 +17,10 @@ extends SceneTree
 ## win whose missed pattern has no operators (a perfect turn, spec 15.17)
 ## shows the pattern block with the pattern pictogram and no strip, its name
 ## and points, a change that points to the perfect-turn mistake row instead of
-## repeating it, an accessible name that starts "Pattern you missed", and
+## repeating it, an accessible name that starts "A pattern to try", and
 ## fits at both sizes and at font scale 2.0. Every other kind without
 ## operators is rendered once too (denser particles and fewer operators from
-## level 9's spoilt plays, a near miss from a made-up analysis), and a
+## the old Close Call board's spoilt plays (level 9 before spec 15.38), a near miss from a made-up analysis), and a
 ## failure whose pattern has no points (level 19's natural start) shows no
 ## points line. No mistake row ever shares the pattern's pictogram, and no
 ## mistake row's advice is repeated in the pattern's accessible name.
@@ -35,7 +35,7 @@ extends SceneTree
 ## face changes at once under reduced motion, and the
 ## page scrolls an opened card into view: its top edge is on the page and as
 ## much of it as the page can hold, at font scale 1.0 and at 2.0 (where a
-## card is taller than the page: the win below 3 stars of level 2, Mistake1 clicked
+## card is taller than the page: the perfect-turn win of the old Close Call board, Mistake1 clicked
 ## and the last card opened). A real mouse click (through Input, so the left
 ## button counts as pressed) on an unfocused card announces its name and then
 ## its advice, never the stale "Closed. Press ...".
@@ -69,7 +69,9 @@ extends SceneTree
 ## ways) and puts the focus on the main button; reload_params() carries the
 ## open tab and setup() honours it. Then at 390x664 the tab, card and flip
 ## tests run again, and at 390x664 and 360x560, font scale 1.0 and 2.0,
-## English and Hebrew, a failure, a 2-star win and a 3-star win are stacked:
+## English and Hebrew, a failure, a 2-star win, a 2-star win whose pattern
+## has four operators (its strip above the text, inside its card and the
+## view, tiles fitted to its width) and a 3-star win are stacked:
 ## the outcome on top and outside any scroll, the tabs under it (whole
 ## words, never cut), the page under them with room to scroll inside, the
 ## footer on screen with the main button full width and the others two per
@@ -85,6 +87,8 @@ extends SceneTree
 const GameSession := preload("res://src/systems/game_session.gd")
 const AttemptAnalysis := preload("res://src/systems/attempt_analysis.gd")
 const MissedPattern := preload("res://src/systems/missed_pattern.gd")
+const GameTypes := preload("res://src/systems/game_types.gd")
+const LevelData := preload("res://src/levels/level_data.gd")
 const MistakePictogram := preload("res://src/ui/mistake_pictogram.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
 const LevelComplete := preload("res://src/menus/level_complete.gd")
@@ -215,6 +219,7 @@ func _run() -> void:
 	await _test_entry_mode()
 	await _test_failure_without_analysis()
 	await _test_three_star_win()
+	await _test_par_line()
 	await _test_pattern_without_operators()
 	await _test_other_pattern_kinds()
 	await _test_large_font_and_contrast()
@@ -234,6 +239,7 @@ func _run() -> void:
 	await _test_entry_mode()
 	await _test_failure_without_analysis()
 	await _test_three_star_win()
+	await _test_par_line()
 	await _test_pattern_without_operators()
 	await _test_other_pattern_kinds()
 	await _test_large_font_and_contrast()
@@ -245,7 +251,7 @@ func _finish() -> void:
 	if _done:
 		return
 	_done = true
-	UiStyle.set_portrait_form(false)
+	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
 	if _main != null and is_instance_valid(_main):
 		_main.queue_free()
 	if _saves != null:
@@ -1208,28 +1214,39 @@ func _failed_session(level_number: int) -> GameSession:
 	return session
 
 
-## Level 2's stored solution played one wave late (the Kin placed before
-## wave 2, not wave 1): a 1-star win whose missed pattern is a perfect turn
-## (no operators). Level 3 played late misses a sequence instead, and no
-## World 1 level has a dropped action that leaves a perfect-turn win.
+## A win below 3 stars whose missed pattern is a perfect turn (no
+## operators): the old Close Call board's solution with the second action of
+## its third turn dropped. No shipped level has a spoilt win with a pattern
+## that has no operators since spec 15.38 rebuilt levels 1-10 (the levels
+## with one are listed by test_missed_pattern, which keeps the same board).
 func _perfect_turn_session() -> GameSession:
-	var level: Variant = _levels.call(&"load_level", 2)
-	var session: GameSession = GameSession.create(level)
-	while not session.is_finished:
-		var actions: Array = []
-		if session.turn_index >= 1:
-			actions = session.level.solution_actions(session.turn_index - 1).duplicate()
-		session.apply_actions(actions)
-		session.resolve_pulse()
-		if not session.is_finished:
-			session.begin_plan()
-	return session
+	return _spoilt_session(_close_call_board(), 2, 1)
 
 
-## Level `number`'s stored solution with action `index` of `turn` dropped
+## The board of level 9 before spec 15.38 ("Close Call", 8 x 8; the same
+## board as test_missed_pattern's _close_call_board()): its spoilt third
+## turns give the perfect-turn, denser particles and fewer operators
+## patterns. It keeps its old number 9, so the result screen names level 9.
+func _close_call_board() -> LevelData:
+	var level: LevelData = LevelData.from_dict({
+		"number": 9,
+		"name": "Close Call (old board)",
+		"grid_size": [8, 8],
+		"operators_available": {"adder": 2, "subtractor": 1, "multiplier": 0, "divider": 0},
+		"sources": [{"position": [3, 0], "type": "red", "direction": "down", "density": 6, "wave": [1, 1, 1, 1]}, {"position": [0, 5], "type": "red", "direction": "right", "density": 1, "wave": [3, 3, 3, 4]}],
+		"collection_zones": [{"position": [6, 7], "accepts": ["red"], "required": 20}],
+		"entropy": {"equilibrium_min": 30, "equilibrium_max": 70, "overload_threshold": 95, "stagnation_threshold": 5, "start": 44},
+		"turns": 4,
+		"stars": {"1_star": 900, "2_star": 1500, "3_star": 2000},
+		"solution": [{"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [2, 5], "dir": "right"}, {"op": "place", "type": "subtractor", "pos": [6, 5], "dir": "down"}, {"op": "place", "type": "adder", "pos": [3, 7], "dir": "right"}]}, {"turn": 2, "actions": [{"op": "remove", "pos": [3, 7]}, {"op": "move", "from": [2, 5], "to": [3, 5]}]}],
+	})
+	_check(level.is_valid(), "the old Close Call board is a valid level %s" % str(level.errors))
+	return level
+
+
+## `level`'s stored solution with action `index` of `turn` dropped
 ## (-1: every action of that turn).
-func _spoilt_session(number: int, turn: int, index: int) -> GameSession:
-	var level: Variant = _levels.call(&"load_level", number)
+func _spoilt_session(level: LevelData, turn: int, index: int) -> GameSession:
 	var session: GameSession = GameSession.create(level)
 	while not session.is_finished:
 		var actions: Array = session.level.solution_actions(session.turn_index).duplicate()
@@ -1319,14 +1336,14 @@ func _test_failure_with_analysis() -> void:
 	if screen == null:
 		return
 	var ids: Array = screen.call(&"tab_ids")
-	_check(ids == [&"summary", &"mistakes"], "two tabs, Summary then What went wrong (%s)" % str(ids))
-	_check(screen.call(&"current_tab") == &"mistakes", "a failure opens on What went wrong")
+	_check(ids == [&"summary", &"mistakes"], "two tabs, Summary then What happened (%s)" % str(ids))
+	_check(screen.call(&"current_tab") == &"mistakes", "a failure opens on What happened")
 	var summary_tab: Button = screen.call(&"tab_button", &"summary")
 	var mistakes_tab: Button = screen.call(&"tab_button", &"mistakes")
 	_check(summary_tab != null and mistakes_tab != null and (_find("Tabs") as Control).is_visible_in_tree(), "the tab bar is shown")
 	if summary_tab == null or mistakes_tab == null:
 		return
-	_check(str(mistakes_tab.accessibility_name) == "What went wrong, tab 2 of 2, selected", "the open tab's name ('%s')" % mistakes_tab.accessibility_name)
+	_check(str(mistakes_tab.accessibility_name) == "What happened, tab 2 of 2, selected", "the open tab's name ('%s')" % mistakes_tab.accessibility_name)
 	_check(str(summary_tab.accessibility_name) == "Summary, tab 1 of 2", "the other tab's name ('%s')" % summary_tab.accessibility_name)
 	_check(mistakes_tab.button_pressed and not summary_tab.button_pressed, "the open tab is the pressed one")
 	_check((_find("WhatWentWrong") as Control).is_visible_in_tree() and not (_find("SummaryBody") as Control).is_visible_in_tree(), "only the open page is shown")
@@ -1425,7 +1442,7 @@ func _test_cards() -> void:
 	if first == null or tip == null:
 		return
 	var name_before: String = str(first.accessibility_name)
-	_check(name_before.begins_with("Mistake 1 of %d. " % mistakes.size()), "the card's name is its title ('%s')" % name_before)
+	_check(name_before.begins_with("Note 1 of %d. " % mistakes.size()), "the card's name is its title ('%s')" % name_before)
 	var closed_text: String = str(first.accessibility_description)
 	_check(closed_text == "Closed. Press %s to show what to try." % keys, "the closed card says how to open it ('%s')" % closed_text)
 	# Measured with the focus on it (the focus alone shows what happened).
@@ -1510,7 +1527,7 @@ func _test_cards() -> void:
 	await _frames(5)
 	_check_card_top(last, page, "the page scrolls the opened card into view%s" % where)
 	var retry: Control = _find("RetryMistakesButton") as Control
-	_check(retry != null and retry.is_visible_in_tree(), "'Retry and show my mistakes' is still offered")
+	_check(retry != null and retry.is_visible_in_tree(), "'Retry with notes on the board' is still offered")
 
 
 func _test_failure_without_analysis() -> void:
@@ -1521,10 +1538,10 @@ func _test_failure_without_analysis() -> void:
 	if screen == null:
 		_check(false, "the result screen is shown")
 		return
-	_check(screen.call(&"current_tab") == &"mistakes", "the generic reasons get the What went wrong tab")
+	_check(screen.call(&"current_tab") == &"mistakes", "the generic reasons get the What happened tab")
 	var reason: Control = _find("Reason1") as Control
 	_check(reason != null and reason.is_visible_in_tree(), "the reasons are shown")
-	_check(_find("RetryMistakesButton") == null, "no 'Retry and show my mistakes' without markers")
+	_check(_find("RetryMistakesButton") == null, "no 'Retry with notes on the board' without markers")
 	_check_fits("without an analysis")
 
 
@@ -1541,13 +1558,43 @@ func _test_three_star_win() -> void:
 	_check(ids == [&"summary"], "only the Summary tab (%s)" % str(ids))
 	_check(not (_find("Tabs") as Control).is_visible_in_tree(), "one tab: no tab bar")
 	var clean: Control = _find("NoMistakes") as Control
-	_check(clean != null and clean.is_visible_in_tree(), "'No mistakes.' is shown")
+	_check(clean != null and clean.is_visible_in_tree(), "'Nothing to note.' is shown")
 	var primary: Button = screen.call(&"primary_button")
 	var primary_name: String = str(primary.name) if primary != null else "?"
 	_check(_focus_name() == primary_name, "the main button has the first focus (got %s)" % _focus_name())
 	await _ctrl_tab()
 	_check(screen.call(&"current_tab") == &"summary" and _focus_name() == primary_name, "Ctrl+Tab does nothing with one tab (focus %s)" % _focus_name())
 	_check_fits("on a 3-star win")
+
+
+## The par line (spec 15.38): level 2 played on the real board with its
+## stored solution, a 3-star win, opened with the board's own result params.
+## Summary says "You used 2; best is 2." and nothing of the solution's cells.
+func _test_par_line() -> void:
+	_section("par line on level 2")
+	await _navigate(&"game", {"level_number": 2})
+	var board: Control = _screen()
+	if board == null or not board.has_method(&"play_solution_step"):
+		_check(false, "the board of level 2 is shown")
+		return
+	var session: GameSession = _events.get("current_session") as GameSession
+	var guard: int = 0
+	while session != null and not session.is_finished and guard < 20:
+		board.call("play_solution_step")
+		board.call("start_pulse")
+		board.call("skip_replay")
+		session = _events.get("current_session") as GameSession
+		guard += 1
+	_check(session != null and session.is_finished and session.stars == 3, "level 2's stored solution is a 3-star win")
+	var params: Dictionary = board.call("level_complete_params")
+	_check(params.get("par", {}) == {"used": 2, "best": 2}, "the board sends par {used: 2, best: 2} (%s)" % str(params.get("par", {})))
+	await _navigate(&"level_complete", params)
+	var line: Label = _find("Par") as Label
+	_check(line != null and line.is_visible_in_tree() and line.text == "You used 2; best is 2.",
+		"Summary says 'You used 2; best is 2.' (%s)" % (line.text if line != null else "<none>"))
+	var summary: Node = _find("SummaryBody")
+	_check(summary != null and line != null and summary.is_ancestor_of(line), "the par line is on the Summary page")
+	_check_fits("with the par line")
 
 
 ## The pattern block of a pattern without operators: no PatternStrip, the
@@ -1600,7 +1647,7 @@ func _check_pattern_block(where: String, pattern: Dictionary, with_points: bool 
 		_check(_announced == change.text, "opening the block announces the change %s ('%s')" % [where, _announced])
 	_check(change != null and change.is_visible_in_tree() and change.text == str(pattern.get("change", "")), "the change is shown %s ('%s')" % [where, change.text if change != null else "?"])
 	_check(change != null and str(row.accessibility_description).begins_with("Open. " + change.text), "the open block's description holds the change %s ('%s')" % [where, row.accessibility_description])
-	_check(str(row.accessibility_name).begins_with("Pattern you missed: %s" % name), "the accessible name ('%s')" % row.accessibility_name)
+	_check(str(row.accessibility_name).begins_with("A pattern to try: %s" % name), "the accessible name ('%s')" % row.accessibility_name)
 	var view: Rect2 = root.get_visible_rect()
 	_check(row.get_global_rect().size.x <= view.size.x + 1.0, "the block is no wider than the window %s" % where)
 
@@ -1613,14 +1660,14 @@ func _test_pattern_without_operators() -> void:
 	var pattern: Dictionary = (params["analysis"] as Dictionary).get("pattern", {})
 	_check(str(pattern.get("kind", "")) == MissedPattern.KIND_PERFECT and (pattern.get("sequence", [0]) as Array).is_empty(),
 			"the analysis names a perfect turn without operators (%s)" % str(pattern.get("kind", "")))
-	_check(int(pattern.get("mistake", 0)) >= 1 and str(pattern.get("change", "")).begins_with("Mistake "),
+	_check(int(pattern.get("mistake", 0)) >= 1 and str(pattern.get("change", "")).begins_with("Note "),
 			"the perfect turn points to its mistake row ('%s')" % str(pattern.get("change", "")))
 	await _navigate(&"level_complete", params)
 	var screen: Control = _screen()
 	if screen == null:
 		_check(false, "the result screen is shown")
 		return
-	_check(screen.call(&"current_tab") == &"mistakes", "a win below 3 stars opens on What went wrong")
+	_check(screen.call(&"current_tab") == &"mistakes", "a win below 3 stars opens on What happened")
 	await _check_pattern_block("at font scale 1.0", pattern)
 	_check_fits("with a pattern without operators")
 	var announcement: String = str(screen.call(&"_announcement"))
@@ -1646,15 +1693,15 @@ func _test_pattern_without_operators() -> void:
 
 
 ## The other kinds without operators, once each: denser particles and fewer
-## operators (level 9 spoilt), near miss (made up: no shipped solution earns
+## operators (the old Close Call board spoilt), near miss (made up: no shipped solution earns
 ## it), and a failure's pattern without points (level 19's natural start).
 func _test_other_pattern_kinds() -> void:
 	_section("the other patterns without operators")
 	var cases: Array = [
-		[MissedPattern.KIND_VALUE, _params(_spoilt_session(9, 2, -1), true), true],
-		[MissedPattern.KIND_EFFICIENCY, _params(_spoilt_session(9, 2, 0), true), true],
+		[MissedPattern.KIND_VALUE, _params(_spoilt_session(_close_call_board(), 2, -1), true), true],
+		[MissedPattern.KIND_EFFICIENCY, _params(_spoilt_session(_close_call_board(), 2, 0), true), true],
 	]
-	var near: Dictionary = _params(_spoilt_session(9, 2, 0), true)
+	var near: Dictionary = _params(_spoilt_session(_close_call_board(), 2, 0), true)
 	var near_pattern: Dictionary = {"kind": MissedPattern.KIND_NEAR_MISS, "id": "", "name": MissedPattern.NAME_NEAR_MISS,
 		"sequence": [], "wave": -1, "points": 200, "points_text": "about 200 more points", "turns": [],
 		"change": MissedPattern.near_miss_text()}
@@ -1742,7 +1789,7 @@ func _test_large_font_and_contrast() -> void:
 	await _frames(3)
 	screen = _screen()
 	if screen != null:
-		_check_fits("on a failure's What went wrong at font scale 2.0 in normal contrast")
+		_check_fits("on a failure's What happened at font scale 2.0 in normal contrast")
 		await _open_all_cards()
 		_check(_all_cards_open(), "every card is open at font scale 2.0 in normal contrast")
 		_check_fits("with every card open at font scale 2.0 in normal contrast")
@@ -1806,11 +1853,11 @@ func _test_portrait() -> void:
 	await _frames(2)
 	await _resize(Vector2i(1280, 720))
 	_check(not UiStyle.portrait_form(), "back to landscape at 1280x720")
-	_check(_screen().call(&"current_tab") == &"mistakes", "a flip back keeps What went wrong open")
+	_check(_screen().call(&"current_tab") == &"mistakes", "a flip back keeps What happened open")
 	_check(_find("OutcomeScroll") != null, "in landscape the outcome column scrolls as before")
 	_check(_focus_name() == "RetryButton", "after the flip back the main button has the focus (%s)" % _focus_name())
 	await _resize(PORTRAIT_FRAMES[0])
-	_check(UiStyle.portrait_form() and _screen().call(&"current_tab") == &"mistakes", "upright again with What went wrong open")
+	_check(UiStyle.portrait_form() and _screen().call(&"current_tab") == &"mistakes", "upright again with What happened open")
 
 	# The tabs, the cards and the flip, as in landscape.
 	await _test_failure_with_analysis()
@@ -1826,7 +1873,16 @@ func _test_portrait() -> void:
 	# The win unlocks the next level, so the 2-star footer has Next level and
 	# three buttons under it (the scratch save; reset at the start).
 	_saves.call(&"record_result", int(two["level_number"]), 640, 2)
-	var kinds: Array = [["failure", params], ["2-star win", two], ["3-star win", three]]
+	# A 2-star win whose "A pattern to try" has four operators: at font 2.0
+	# its strip stands above the text and must shrink to the card's width,
+	# never widen the page (the checks of _check_portrait()).
+	var long_chain: Array[int] = [GameTypes.OpType.ADDER, GameTypes.OpType.SUBTRACTOR, GameTypes.OpType.MULTIPLIER, GameTypes.OpType.DIVIDER]
+	var long_pattern: Dictionary = {"kind": MissedPattern.KIND_SEQUENCE, "id": "", "name": MissedPattern.sequence_name(long_chain),
+		"sequence": long_chain, "wave": -1, "points": 200, "points_text": "about 200 more points", "turns": [], "change": ""}
+	long_pattern["text"] = MissedPattern.spoken(long_pattern)
+	var two_long: Dictionary = two.duplicate(true)
+	(two_long["analysis"] as Dictionary)["pattern"] = long_pattern
+	var kinds: Array = [["failure", params], ["2-star win", two], ["2-star win, four-operator pattern", two_long], ["3-star win", three]]
 	for language: StringName in [&"en", &"he"]:
 		if language != &"en":
 			_settings.call(&"set_language", language)
@@ -1843,6 +1899,8 @@ func _test_portrait() -> void:
 					await _frames(8)
 					var where: String = "%s %s %dx%d font %.1f" % [language, kind[0], frame.x, frame.y, scale]
 					_check_portrait(where, language == &"en")
+					if kind[1] == two_long:
+						await _check_pattern_strip_fits(where)
 					var current: Control = _screen()
 					if current != null and current.call(&"tab_ids").size() > 1:
 						current.call(&"cycle_tab", 1)
@@ -1859,6 +1917,27 @@ func _test_portrait() -> void:
 	await _navigate(&"level_complete", params)
 	_check(_find("OutcomeScroll") != null and _find("LeftSlot") != null, "the landscape result screen is back")
 	_check_fits("back in landscape")
+
+
+## The four-operator pattern strip is shown, inside the view and inside its
+## card, with tiles at least LevelComplete.PATTERN_MIN_SIDE.
+func _check_pattern_strip_fits(where: String) -> void:
+	var screen: Control = _screen()
+	if screen != null and screen.call(&"current_tab") != &"mistakes":
+		screen.call(&"open_tab", &"mistakes")
+		await _frames(3)
+	var strip: Control = _find("PatternStrip") as Control
+	var row: Control = _find("MissedPattern") as Control
+	if strip == null or row == null:
+		_check(false, "%s: the pattern strip is shown" % where)
+		return
+	var view: Rect2 = root.get_visible_rect()
+	var rect: Rect2 = strip.get_global_rect()
+	var side: float = float(screen.call(&"_strip_side"))
+	_check(rect.position.x >= view.position.x - 0.5 and rect.end.x <= view.end.x + 0.5 and row.get_global_rect().grow(0.5).encloses(rect),
+		"%s: the pattern strip stays inside its card and the view (%s)" % [where, str(rect)])
+	_check(side >= LevelComplete.PATTERN_MIN_SIDE and side * 5.5 <= rect.size.x + 0.5,
+		"%s: its four tiles fit its width at %.0f px" % [where, side])
 
 
 ## Whether `control` lies inside a ScrollContainer of the screen.
@@ -1998,7 +2077,7 @@ func _check_portrait_walk(where: String, failure: Dictionary, two: Dictionary) -
 	var rtl: bool = (_find("Buttons") as Control).is_layout_rtl()
 	var forward: StringName = &"ui_left" if rtl else &"ui_right"
 	var backward: StringName = &"ui_right" if rtl else &"ui_left"
-	# Next level | Retry, Level select | Retry and show my mistakes.
+	# Next level | Retry, Level select | Retry with notes on the board.
 	await _walk("NextButton", &"ui_down", ["RetryButton", "LevelSelectButton"], "%s: Down from Next level reaches the second line" % where)
 	await _walk("RetryButton", &"ui_down", ["RetryMistakesButton"], "%s: Down from Retry reaches the third line" % where)
 	await _walk("RetryMistakesButton", &"ui_up", ["RetryButton", "LevelSelectButton"], "%s: Up from the third line reaches the second" % where)
@@ -2011,7 +2090,7 @@ func _check_portrait_walk(where: String, failure: Dictionary, two: Dictionary) -
 	var last: String = str((rows[rows.size() - 1] as Control).name) if not rows.is_empty() else "?"
 	await _walk("NextButton", &"ui_up", [last, "MissedPattern"], "%s: Up from Next level enters the page" % where)
 	await _walk(last, &"ui_down", ["NextButton"], "%s: Down from the last card reaches Next level" % where)
-	# A failure: Retry | Retry and show my mistakes?, Level select.
+	# A failure: Retry | Retry with notes on the board?, Level select.
 	await _navigate(&"level_complete", failure)
 	await _frames(2)
 	var others: Array = []

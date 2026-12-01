@@ -20,9 +20,11 @@ extends RefCounted
 ##
 ## PHASES
 ##   idle    nothing measured yet (before begin_wave) or after finish()
-##   break   auto-pulse levels only: the short visible pause (BREAK_SECONDS)
-##           before the countdown of a wave starts. Planning time already
-##           counts; the countdown does not.
+##   break   auto-pulse levels only, from wave 2 on: the short visible pause
+##           (BREAK_SECONDS) before the countdown of a wave starts. Planning
+##           time already counts; the countdown does not. Wave 1 (index 0)
+##           has no break (spec 15.36): begin_wave(0), rewind_to(0) and
+##           restore(..., 0) go straight to plan.
 ##   plan    the player plans the wave. plan_elapsed grows; on an auto-pulse
 ##           level countdown_elapsed grows too, and at `limit` advance()
 ##           returns EVENT_FIRE, exactly once per wave.
@@ -38,7 +40,11 @@ extends RefCounted
 ## applies a change at once and keeps the time already used.
 ##
 ## EVENTS from advance(), each a Dictionary {kind: StringName, seconds: int}:
-##   EVENT_START  the break ended and the countdown runs (seconds = time left)
+##   EVENT_START  the countdown runs (seconds = time left): when the break of
+##                wave 2 or later ends, and for wave 1, which has no break, on
+##                the first advance() that is not held and moves time. Once
+##                per wave start (begin_wave, rewind_to, restore); a pulse
+##                before it cancels it.
 ##   EVENT_WARN   the countdown reached WARN_AT seconds (10, then 5)
 ##   EVENT_TICK   the countdown reached 3, 2 or 1 second (a soft tick)
 ##   EVENT_FIRE   time is up: the owner fires the pulse
@@ -49,8 +55,9 @@ extends RefCounted
 ## replay: float, auto: bool} in `records`; summary() adds the totals and is
 ## what travels to the turn banner and the result screen. to_data() /
 ## restore() carry the clock through the Settings round trip (the board's
-## resume state); a restored countdown starts with a break again and never
-## with less than RESUME_GRACE seconds left.
+## resume state); a restored countdown of wave 2 or later starts with a break
+## again, a restored wave 1 without one (its EVENT_START comes again on the
+## first advance()), and neither with less than RESUME_GRACE seconds left.
 
 const Self := preload("res://src/systems/wave_clock.gd")
 const I18n := preload("res://src/systems/i18n.gd")
@@ -122,6 +129,8 @@ var records: Array[Dictionary] = []
 
 var _fired: bool = false
 var _auto_pulse: bool = false
+## Wave 1 has no break: its EVENT_START waits for the first free advance().
+var _start_pending: bool = false
 
 
 ## Sets the level and the setting. Clears the records.
@@ -137,6 +146,7 @@ func configure(p_turns_total: int, p_base_seconds: int, p_timer_mode: StringName
 	replay_elapsed = 0.0
 	_fired = false
 	_auto_pulse = false
+	_start_pending = false
 	set_timer_mode(p_timer_mode)
 
 
@@ -177,7 +187,9 @@ func is_auto() -> bool:
 
 
 ## Starts planning wave `index` (0-based). On an auto-pulse level the
-## countdown first waits BREAK_SECONDS. A jump past waves that were never
+## countdown of wave 2 and later first waits BREAK_SECONDS; wave 1 (index 0)
+## starts in plan with no break, and its EVENT_START comes on the first
+## advance() that moves time. A jump past waves that were never
 ## recorded (debug skips) records them with the time measured so far.
 func begin_wave(index: int) -> void:
 	if phase == PHASE_ENDED:
@@ -192,14 +204,16 @@ func begin_wave(index: int) -> void:
 	replay_elapsed = 0.0
 	_fired = false
 	_auto_pulse = false
+	_start_pending = false
 	_start_break()
 
 
 ## The player rewound to the planning of wave `index` (0-based, not after the
 ## current wave; spec 15.19). The records of that wave and of every later one
 ## are dropped, so undone waves leave no time behind, and the wave starts as
-## new: planning time 0 and, on an auto-pulse level, the break and then the
-## full countdown again. Does nothing once the level is over.
+## new: planning time 0 and, on an auto-pulse level, the full countdown again
+## (after the break from wave 2 on; wave 1 has none, as in begin_wave()).
+## Does nothing once the level is over.
 func rewind_to(index: int) -> void:
 	if phase == PHASE_ENDED or index < 0 or index > wave:
 		return
@@ -209,7 +223,11 @@ func rewind_to(index: int) -> void:
 
 
 func _start_break() -> void:
-	if is_auto():
+	if is_auto() and wave == 0:
+		phase = PHASE_PLAN
+		break_left = 0.0
+		_start_pending = true
+	elif is_auto():
 		phase = PHASE_BREAK
 		break_left = BREAK_SECONDS
 	else:
@@ -237,6 +255,10 @@ func advance(delta: float, p_held: bool = false) -> Array[Dictionary]:
 			if spill > 0.0:
 				events.append_array(_count_down(spill, false))
 		PHASE_PLAN:
+			if _start_pending:
+				_start_pending = false
+				if is_auto() and not _fired:
+					events.append({"kind": EVENT_START, "seconds": seconds_left()})
 			events.append_array(_count_down(delta, true))
 		PHASE_REPLAY:
 			replay_elapsed += delta
@@ -276,6 +298,7 @@ func mark_pulse(auto: bool = false) -> void:
 		return
 	_auto_pulse = auto
 	_fired = true
+	_start_pending = false
 	break_left = 0.0
 	replay_elapsed = 0.0
 	phase = PHASE_REPLAY
@@ -305,6 +328,7 @@ func finish() -> void:
 		mark_replay_done()
 	phase = PHASE_ENDED
 	break_left = 0.0
+	_start_pending = false
 
 
 ## Seconds left on the countdown (the full limit during the break; 0 without

@@ -1,4 +1,4 @@
-extends HBoxContainer
+extends GridContainer
 ## Operator tray: one button per operator type showing its tile, its keyboard
 ## shortcut as a keycap in the corner (1-4 by default; the key currently
 ## bound to select_op_N, from KeyBindings; src/ui/keycap.gd) and how many are
@@ -40,6 +40,20 @@ extends HBoxContainer
 ## SIZE_TARGET (44 px) tall at font scale 1.0, instead of a tall tile with
 ## the keycap in its corner and the count under it.
 ##
+## LINES (`columns`, a GridContainer's): GameTypes.OP_TYPE_COUNT (one line)
+## by default; the HUD's wings set 2 (two tiles a line, spec 15.34 draft,
+## design B.2). Hidden tiles take no place. grid_size() gives the size of
+## the shown tiles in a number of columns, tall or compact, without changing
+## the tray.
+##
+## WIDTH LIMIT (`width_limit`, set by the HUD upright; 0 = none): the tall
+## tiles get narrower so four of them and their gaps fit that many px, never
+## under MIN_TOUCH_TARGET + 12 (the 44 px target and the corner keycap);
+## `tile_floor` (> 0, the HUD's upright rescue step tray_beside_pulse) is a
+## lower floor for that one form (BoardLayout.TRAY_TILE_BESIDE, a 9 px
+## corner for the keycap), and the tiles then keep the height of the
+## MIN_TOUCH_TARGET + 12 tile.
+##
 ## Each button's accessibility_name is "Kin, plus, operator, 2 remaining. Press to
 ## select." (spec 14.2) and is updated by set_stock(). When the tray has an
 ## accessibility_name (the HUD names it "Operators"), the first shown
@@ -80,6 +94,8 @@ const PILL_RADIUS: float = (KEY_INSET - UiStyle.BORDER_CONTROL) * 2.0 + 1.414213
 ## How far the armed type's pill is lit (below OperatorView's dark-ink
 ## threshold, so its symbol stays white).
 const ARMED_LIGHT: float = 0.45
+## The gap between tiles, along a line and between lines.
+const SEPARATION: int = 8
 
 ## op_type -> the key the last _draw_button() of that button drew ("" for
 ## none), for tests (last_drawn_key()).
@@ -98,11 +114,30 @@ var compact: bool = false:
 			compact = value
 			if is_inside_tree():
 				apply_theme()
+## The width four tall tiles must fit (see WIDTH LIMIT; 0 = none).
+var width_limit: float = 0.0:
+	set(value):
+		if not is_equal_approx(width_limit, value):
+			width_limit = value
+			if is_inside_tree():
+				apply_theme()
+
+
+## The tall tile's least width under a width limit (see WIDTH LIMIT; 0 =
+## MIN_TOUCH_TARGET + 12).
+var tile_floor: float = 0.0:
+	set(value):
+		if not is_equal_approx(tile_floor, value):
+			tile_floor = value
+			if is_inside_tree():
+				apply_theme()
 
 
 func _init() -> void:
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	add_theme_constant_override(&"separation", 8)
+	columns = GameTypes.OP_TYPE_COUNT
+	add_theme_constant_override(&"h_separation", SEPARATION)
+	add_theme_constant_override(&"v_separation", SEPARATION)
 
 
 func _ready() -> void:
@@ -237,15 +272,42 @@ func compact_button_size() -> Vector2:
 ## them).
 func compact_width() -> float:
 	var count: int = maxi(1, shown_count())
-	return compact_button_size().x * float(count) + float(get_theme_constant(&"separation")) * float(count - 1)
+	return compact_button_size().x * float(count) + float(SEPARATION) * float(count - 1)
+
+
+## The size of the shown tiles laid out `lines_of` to a line (at least 1),
+## tall (`compact_form` false) or compact, at the current font scale and
+## width limit (LINES; pure in the tray's state: the tray is not changed).
+func grid_size(lines_of: int, compact_form: bool) -> Vector2:
+	var count: int = maxi(1, shown_count())
+	var per_line: int = clampi(lines_of, 1, count)
+	var lines: int = ceili(float(count) / float(per_line))
+	var tile: Vector2 = tile_size(compact_form)
+	var gap: float = float(SEPARATION)
+	return Vector2(tile.x * float(per_line) + gap * float(per_line - 1), tile.y * float(lines) + gap * float(lines - 1))
+
+
+## One tile's size, tall or compact (see apply_theme()).
+func tile_size(compact_form: bool) -> Vector2:
+	if compact_form:
+		return compact_button_size()
+	# Grows with the font scale, but four buttons must still fit the HUD
+	# panel (also where fewer are shown: a level's tiles keep one size).
+	var side: float = clampf(44.0 * ThemePalette.font_scale() + 12.0, ThemePalette.MIN_TOUCH_TARGET + 12.0, 78.0)
+	var tall: float = side + 10.0
+	if width_limit > 0.0:
+		var fit: float = floorf((width_limit - 3.0 * float(SEPARATION)) / 4.0)
+		var least: float = ThemePalette.MIN_TOUCH_TARGET + 12.0
+		if tile_floor > 0.0:
+			least = maxf(ThemePalette.MIN_TOUCH_TARGET, minf(least, tile_floor))
+		side = maxf(least, minf(side, fit))
+		tall = maxf(side, ThemePalette.MIN_TOUCH_TARGET + 12.0) + 10.0 if tile_floor > 0.0 else side + 10.0
+	return Vector2(side, tall)
 
 
 ## Re-reads font scale and colours.
 func apply_theme() -> void:
-	# Grows with the font scale, but four buttons must still fit the HUD
-	# panel (also where fewer are shown: a level's tiles keep one size).
-	var side: float = clampf(44.0 * ThemePalette.font_scale() + 12.0, ThemePalette.MIN_TOUCH_TARGET + 12.0, 78.0)
-	var button_size: Vector2 = compact_button_size() if compact else Vector2(side, side + 10.0)
+	var button_size: Vector2 = tile_size(compact)
 	for op_type: int in _buttons.size():
 		var button: Button = _buttons[op_type]
 		button.custom_minimum_size = button_size

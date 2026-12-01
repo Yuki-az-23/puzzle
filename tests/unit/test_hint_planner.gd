@@ -559,3 +559,13 @@ func test_the_hints_never_promise_a_win_they_cannot_keep() -> void:
 				continue
 			var report: Dictionary = HintFollower.play(level, {"scramble": true, "seed": 3, "late": late})
 			assert_true(bool(report["won"]) or bool(report["told_lost"]), "level %d, hints from wave %d: %s" % [level.number, late + 1, HintFollower.summary_line(report)])
+
+
+## Spec 15.39 (Part F): the broad hint names where a path ends, never that
+## an Observer is wrong.
+func test_broad_text_never_calls_an_observer_wrong() -> void:
+	for end: StringName in [&"collect", &"exit", &"wall", &"rejected", &"timeout"]:
+		var text: String = HintPlanner._broad_text("row 2", {"cells": [[1, 1]], "type": 0, "end": end})
+		assert_false(text.to_lower().contains("wrong"), text)
+	var rejected: String = HintPlanner._broad_text("row 2", {"cells": [[1, 1]], "type": 0, "end": &"rejected"})
+	assert_true(rejected.ends_with("of another type."), rejected)

@@ -90,6 +90,13 @@ extends Node
 ##                    (PlayDataConsent, accessibility_settings.gd), and they
 ##                    are the only places that store terms 2 (both show the
 ##                    new Detailed text).
+##   play_data_not_now how many times the title's card was answered "Not
+##                    now" (spec 15.37), 0-PLAY_DATA_NOT_NOW_MAX (3; 0 the
+##                    default, written only when above 0; a stored value is
+##                    clamped, one of another type reads as 0). It is the only
+##                    thing "Not now" stores: note_not_now() adds one. At 3 the
+##                    title no longer asks (PlayDataConsent.mode_to_ask());
+##                    set_play_data_not_now(0) on Reset progress.
 ## These are not accessibility settings: no system preference sets them.
 ##
 ## language (spec 15.22): the game's language, one of I18n.LANGUAGES, stored
@@ -142,6 +149,9 @@ const SETTING_TESTER_ID: StringName = &"tester_id"
 const SETTING_PLAY_DATA_TERMS: StringName = &"play_data_terms"
 const SETTING_PLAY_DATA_TERMS_SEEN: StringName = &"play_data_terms_seen"
 const SETTING_PLAY_DATA_AGE_OK: StringName = &"play_data_age_ok"
+const SETTING_PLAY_DATA_NOT_NOW: StringName = &"play_data_not_now"
+## The most "Not now" answers counted (see the header).
+const PLAY_DATA_NOT_NOW_MAX: int = 3
 
 ## play_data_age_ok values (see the header).
 const AGE_UNKNOWN: int = -1
@@ -184,6 +194,8 @@ var play_data_terms: int = 0
 var play_data_terms_seen: int = 0
 ## AGE_UNKNOWN, AGE_NO or AGE_YES (see the header).
 var play_data_age_ok: int = AGE_UNKNOWN
+## "Not now" answers on the title's card, 0-PLAY_DATA_NOT_NOW_MAX (see the header).
+var play_data_not_now: int = 0
 
 ## Settings the player has explicitly chosen; only these are persisted.
 var _overrides: Dictionary[StringName, bool] = {}
@@ -366,6 +378,21 @@ func set_play_data_age_ok(ok: bool) -> void:
 		set_share_play_data(PlayReport.DETAIL_COUNTS)
 
 
+## Stores the "Not now" count, clamped to 0-PLAY_DATA_NOT_NOW_MAX (see the
+## header).
+func set_play_data_not_now(count: int) -> void:
+	var value: int = clampi(count, 0, PLAY_DATA_NOT_NOW_MAX)
+	var changed: bool = play_data_not_now != value
+	play_data_not_now = value
+	_commit_play_data(SETTING_PLAY_DATA_NOT_NOW, value, changed)
+
+
+## One more "Not now" on the title's card (spec 15.37), saved; nothing else
+## is stored.
+func note_not_now() -> void:
+	set_play_data_not_now(play_data_not_now + 1)
+
+
 ## The tester id, made (and saved) on first need.
 func get_tester_id() -> String:
 	if not PlayReport.is_uuid(tester_id):
@@ -420,6 +447,7 @@ func load_from_disk() -> void:
 	play_data_terms = 0
 	play_data_terms_seen = 0
 	play_data_age_ok = AGE_UNKNOWN
+	play_data_not_now = 0
 	_detect_system_preferences()
 	_load_settings()
 	I18n.apply(language)
@@ -503,6 +531,8 @@ func _save_settings() -> void:
 		config.set_value(SECTION_PLAY_DATA, String(SETTING_PLAY_DATA_TERMS_SEEN), play_data_terms_seen)
 	if play_data_age_ok != AGE_UNKNOWN:
 		config.set_value(SECTION_PLAY_DATA, String(SETTING_PLAY_DATA_AGE_OK), play_data_age_ok == AGE_YES)
+	if play_data_not_now > 0:
+		config.set_value(SECTION_PLAY_DATA, String(SETTING_PLAY_DATA_NOT_NOW), play_data_not_now)
 
 	var err: Error = config.save(settings_path)
 	if err != OK:
@@ -636,6 +666,11 @@ func _load_play_data(config: ConfigFile) -> void:
 		play_data_terms_seen = int(seen)
 	elif seen != null:
 		push_warning("SettingsManager: ignoring 'play_data_terms_seen' with unexpected value")
+	var not_now: Variant = _play_value(config, SETTING_PLAY_DATA_NOT_NOW)
+	if (not_now is int or not_now is float) and is_finite(float(not_now)):
+		play_data_not_now = clampi(int(not_now), 0, PLAY_DATA_NOT_NOW_MAX)
+	elif not_now != null:
+		push_warning("SettingsManager: ignoring 'play_data_not_now' with unexpected value")
 
 
 ## A value of section "play_data", or null when it is not there (a null

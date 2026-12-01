@@ -193,7 +193,7 @@ func can_place(op_type: int, pos: Vector2i) -> bool:
 ## Why can_place() is false, as a short sentence ("" when it is allowed).
 func placement_problem(op_type: int, pos: Vector2i) -> String:
 	if phase != PHASE_PLAN:
-		return I18n.t("operators are locked outside the plan phase")
+		return I18n.t("Operators can change once the pulse has finished.")
 	return grid.placement_problem(op_type, pos)
 
 

@@ -273,7 +273,7 @@ func test_operators_cannot_be_placed_on_blocked_cells() -> void:
 
 	assert_true(session.place_operator(ADDER, Vector2i(2, 2), RIGHT))
 	assert_false(session.can_place(SUBTRACTOR, Vector2i(2, 2)), "occupied")
-	assert_eq(session.placement_problem(SUBTRACTOR, Vector2i(2, 2)), "cell already holds an operator")
+	assert_eq(session.placement_problem(SUBTRACTOR, Vector2i(2, 2)), "This cell is taken. Pick an empty cell, or move the operator first.")
 	assert_false(session.place_operator(SUBTRACTOR, Vector2i(2, 2), RIGHT))
 	assert_eq(session.get_operator(Vector2i(2, 2)).type, ADDER, "the first operator stays")
 	assert_eq(session.stock_remaining(SUBTRACTOR), 1)
@@ -331,7 +331,7 @@ func test_everything_is_safe_after_the_level_ended() -> void:
 	assert_false(session.begin_plan())
 	assert_false(session.place_operator(ADDER, Vector2i(4, 4), UP))
 	assert_false(session.can_place(ADDER, Vector2i(4, 4)))
-	assert_eq(session.placement_problem(ADDER, Vector2i(4, 4)), "operators are locked outside the plan phase")
+	assert_eq(session.placement_problem(ADDER, Vector2i(4, 4)), "Operators can change once the pulse has finished.")
 	assert_false(session.remove_operator(Vector2i(2, 2)))
 	assert_false(session.rotate_operator(Vector2i(2, 2)))
 	assert_false(session.move_operator(Vector2i(2, 2), Vector2i(4, 4)))

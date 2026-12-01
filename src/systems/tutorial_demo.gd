@@ -297,9 +297,9 @@ func describe() -> String:
 			roundi(entropy.equilibrium_min), roundi(entropy.equilibrium_max)])
 		match outcome:
 			GameTypes.OUTCOME_OVERLOAD:
-				sentences.append(I18n.t("%s: chaos rules, and the level is lost.") % I18n.t(Names.ENDING_OVERLORD))
+				sentences.append(I18n.t("%s: chaos rules, and the level ends.") % I18n.t(Names.ENDING_OVERLORD))
 			GameTypes.OUTCOME_STASIS:
-				sentences.append(I18n.t("%s: the board is all order, and the level is lost.") % I18n.t(Names.ENDING_BASIS))
+				sentences.append(I18n.t("%s: the board is all order, and the level ends.") % I18n.t(Names.ENDING_BASIS))
 	return " ".join(sentences)
 
 

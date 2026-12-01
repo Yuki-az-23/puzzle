@@ -5,7 +5,7 @@
   "world": 5,
   "intro": "Particles arriving together form one group, for one combo only.",
   "hint": "Trigger Perfect Loop, Quantum Collapse and Fragment-Gather-Resolve. Each ends on a Tide; if two streams reach one Tide in the same step, give one its own Tide.",
-  "_design": "Teaches the three ending combos together (all required) and the same-step grouping rule. Zone 40-60, start 50; red wave grows from 4 to 5. Obvious build: red Adder turning down onto a shared Subtractor on row 3, blue Multiplier at its source turning right into it, green Divider then Adder turning up into it. The shared Subtractor on column 4, 8 or 9 wins as it is (3770, 2 stars, ends 49); on columns 5-7 two streams arrive together and Quantum Collapse is lost, which the second Subtractor fixes when placed right after the Multiplier (3720, 2 stars). 3 stars needs one move: start with the green-path Adder on the blue column at [3,7] (Full Spectrum on wave 1, 2575), then move it to [8,7] for wave 2 (4440, ends 52, 12 and 8 inside the edges). Random layouts never trigger all three combos. Required is 24 of about 30 delivered. Auto-pulse 150 s per wave: only two waves, each worth a careful look at the same-step grouping.",
+  "_design": "Teaches the three ending combos together (all required) and the same-step grouping rule. Zone 40-60, start 50; red wave grows from 4 to 5. Obvious build: red Adder turning down onto a shared Subtractor on row 3, blue Multiplier at its source turning right into it, green Divider then Adder turning up into it. The shared Subtractor on column 4, 8 or 9 wins as it is (3770, 2 stars, ends 49); on columns 5-7 two streams arrive together and Quantum Collapse is lost, which the second Subtractor fixes when placed right after the Multiplier (3720, 2 stars). 3 stars needs one move: start with the green-path Adder on the blue column at [3,7] (Full Spectrum on wave 1, 2575), then move it to [8,7] for wave 2 (4440, ends 52, 12 and 8 inside the edges). Random layouts never trigger all three combos. Required is 24 of about 30 delivered. Auto-pulse 80 s per wave (spec 15.36): only two waves, each worth a careful look at the same-step grouping. Stars amended 2026-12-01 (owner): 3_star raised from 3950 to 4440, the stored solution's score (4440) rounded down to 10, so par and the stars agree (spec 15.38); 1_star and 2_star unchanged, and a line above that says 3 stars with a lower score now gives 2.",
   "tutorial": [
     {
       "caption": "[adder:Kin], [subtractor:Tide]: | [combo:Perfect Loop]",
@@ -57,9 +57,9 @@
   "obstacles": [],
   "entropy": {"equilibrium_min": 40, "equilibrium_max": 60, "overload_threshold": 72, "stagnation_threshold": 28, "start": 50},
   "turns": 2,
-  "auto_pulse": {"plan_seconds": 150},
+  "auto_pulse": {"plan_seconds": 80},
   "required_combos": ["perfect_loop", "quantum_collapse", "fragment_gather_resolve"],
-  "stars": {"1_star": 1700, "2_star": 2900, "3_star": 3950},
+  "stars": {"1_star": 1700, "2_star": 2900, "3_star": 4440},
   "solution": [
     {"turn": 0, "actions": [
       {"op": "place", "type": "adder", "pos": [8, 1], "dir": "down"},

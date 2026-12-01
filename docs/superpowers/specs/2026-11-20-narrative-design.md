@@ -153,11 +153,16 @@ From the final rest the player begins **a new day**.
 
 **The new days.** The sanctuary keeps **full light**: on day 2 and after, every
 rest shows its full stage and Guilt and Grief stay beside the figure. The game
-gets harder: **timers**. From day 2 every level has an auto-pulse countdown, and
-it shortens as the days go on **[call: day 2 uses World 5's schedule (180 s →
-120 s); each later day multiplies it by 0.85, floor 60 s]**. The player's
-"Auto-pulse timer" setting is still honoured, including Off, because
-accessibility settings outrank difficulty.
+gets harder: **shorter timers**. Every level already has a wave countdown on
+day 1 (main spec 15.36), so the new days do not bring the timer; they shorten
+it **[owner decided 2026-12-01, item 12: Day N multiplies the day-1 table (the
+level's own `plan_seconds`) by 0.85^(N-1), floor 30 s]**. Examples at the
+Standard setting: level 1 (60 s) on day 2 is about 51 s; level 21 (90 s) on day
+2 is about 76 s; level 16 (45 s) on day 5 would be about 23 s, so it sits at the
+30 s floor. Rounding to whole seconds is left to Phase 4's builder
+(`new_day.gd`). The player's "Auto-pulse timer" setting is still honoured on
+top (Long x2, Very long x4), including Off, because accessibility settings
+outrank difficulty.
 
 **The white.** The more the player plays on new days, the brighter the light
 becomes, until it is all white. A white veil rises over the whole game: board,
@@ -302,7 +307,7 @@ The story fails, even if it works technically, if it:
 | Visual style spec, open question "light theme" | open; paper direction "Drafting Table" turned down | warm paper by day is chosen (Phase 5) |
 | 15.20 Basis/Overlord never characters | kept | kept: they become weather, still not characters |
 | Board end flash | "OVERLORD" / "BASIS" flash word, spoken "Level failed." | no words; spoken weather description (A.7) |
-| 15.12 / 15.14 auto-pulse | only levels 21-25 | every level from day 2, shortening per day (A.8) |
+| 15.12 / 15.14 / 15.36 auto-pulse | every level on day 1 (15.36, 2026-12-01; only levels 21-25 before) | shorter each new day: the day-1 seconds x 0.85^(N-1), floor 30 s (A.8) |
 | 15.21 play data | no personal data in the game | an optional email at the waking terminal, stored as a sign-up contact (A.11.5) |
 | Level 25 result | "Thank you for playing" paragraph, Retry as main button | final rest, then new days; after the white, a one-way ending screen |
 | A.11 earlier draft "content note" | four safety rules | five (the email rule added) |
@@ -456,9 +461,11 @@ word, and all earlier suites pass.
 
 - New days: `story.day` increments from the final rest. A pure
   `src/systems/new_day.gd` gives each level's auto-pulse seconds for a day
-  (World 5 schedule on day 2, × 0.85 per later day, floor 60 s) and the white
-  step; `WavePacer` / `WaveClock` take the auto-pulse from it when `day >= 2`
-  and the level has none of its own; the player's timer setting still applies.
+  (the level's own day-1 `plan_seconds` x 0.85^(N-1) on day N, floor 30 s,
+  rounded to whole seconds here) and the white step; `WavePacer` /
+  `WaveClock` take the auto-pulse from it when `day >= 2` (every level has
+  its own day-1 countdown, main spec 15.36); the player's timer setting
+  still applies.
 - The white: `story.white` (0-25 steps), +1 per level won on a day ≥ 2. A veil
   `src/ui/white_veil.gd` that Main keeps above every screen (not in the
   board), alpha from the step, capped 0.9 (0.6 in high contrast) until full,

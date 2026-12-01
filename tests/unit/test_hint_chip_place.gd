@@ -106,3 +106,63 @@ func test_a_piece_still_weighs_more_than_a_path_cell() -> void:
 	var rect: Rect2 = HintOverlay.choose_chip_rect(Vector2(60.0, 60.0), area, area, Rect2(),
 		[piece] as Array[Rect2], [] as Array[Rect2], 0.0, [clue] as Array[Rect2])
 	assert_false(_covers_any(rect, [piece] as Array[Rect2]), "it covers the path cell, not the piece (%s)" % str(rect))
+
+
+# The chip's area on the board screen (GameBoard.chip_band(), spec 15.34
+# draft): the band between the header parts above the board and the control
+# parts below it, across the whole width inside `side`, never under a part.
+func test_chip_band_is_between_the_parts_above_and_below_the_board() -> void:
+	var GameBoard: GDScript = load("res://src/main/game_board.gd") as GDScript
+	var rects: Dictionary = {
+		&"levels": Rect2(16.0, 16.0, 44.0, 44.0),
+		&"gauge": Rect2(100.0, 120.0, 160.0, 20.0),
+		&"board": Rect2(100.0, 150.0, 160.0, 160.0),
+		&"row_1": Rect2(16.0, 360.0, 300.0, 44.0),
+		&"pulse": Rect2(250.0, 420.0, 94.0, 60.0),
+	}
+	var band: Rect2 = GameBoard.call(&"chip_band", rects, 360.0, 8.0, Rect2(90.0, 140.0, 180.0, 180.0))
+	assert_eq(band, Rect2(8.0, 140.0, 344.0, 220.0), "from the gauge's bottom to the row's top, the width less the sides")
+	for id: Variant in rects:
+		if id != &"board":
+			assert_false(band.intersects(rects[id] as Rect2), "the band is under no %s" % String(id))
+	assert_eq(GameBoard.call(&"chip_band", {}, 360.0, 8.0, Rect2(1.0, 2.0, 3.0, 4.0)), Rect2(1.0, 2.0, 3.0, 4.0),
+		"no plan: the fallback area")
+
+
+# In wings (spec 15.34 draft B.2) the parts stand beside the board: the band
+# is the room between the wings, never over them.
+func test_chip_band_keeps_between_the_wings() -> void:
+	var GameBoard: GDScript = load("res://src/main/game_board.gd") as GDScript
+	var rects: Dictionary = {
+		&"wing_left": Rect2(16.0, 16.0, 186.0, 400.0),
+		&"board": Rect2(216.0, 6.0, 528.0, 528.0),
+		&"wing_right": Rect2(758.0, 16.0, 186.0, 508.0),
+	}
+	var band: Rect2 = GameBoard.call(&"chip_band", rects, 960.0, 3.0, Rect2(210.0, 0.0, 540.0, 540.0))
+	assert_eq(band, Rect2(205.0, 0.0, 550.0, 540.0), "between the wings, top to the fallback's bottom")
+	for id: StringName in [&"wing_left", &"wing_right"]:
+		assert_false(band.intersects(rects[id] as Rect2), "the band is under no %s" % String(id))
+
+
+# The room for the stage's floor under the grid (GameBoard.floor_room(),
+# spec 15.34 draft): down to the nearest part below the grid's bottom edge,
+# the board area's end when none is below it, never negative.
+func test_floor_room_reaches_the_nearest_part_below_the_grid() -> void:
+	var GameBoard: GDScript = load("res://src/main/game_board.gd") as GDScript
+	var rects: Dictionary = {
+		&"levels": Rect2(16.0, 16.0, 44.0, 44.0),
+		&"board": Rect2(100.0, 150.0, 160.0, 160.0),
+		&"key_line": Rect2(16.0, 470.0, 300.0, 16.0),
+		&"row_1": Rect2(16.0, 360.0, 300.0, 44.0),
+		&"pulse": Rect2(250.0, 420.0, 94.0, 60.0),
+	}
+	assert_near(float(GameBoard.call(&"floor_room", rects, 310.0, 500.0)), 50.0,
+		"from the grid's bottom to the control row's top, the nearest part below", 0.001)
+	assert_near(float(GameBoard.call(&"floor_room", {&"board": Rect2(0.0, 0.0, 10.0, 10.0), &"levels": Rect2(0.0, 0.0, 44.0, 44.0)}, 310.0, 500.0)), 190.0,
+		"no part below the grid: down to the board area's end", 0.001)
+	assert_near(float(GameBoard.call(&"floor_room", {}, 310.0, 300.0)), 0.0,
+		"an area that ends above the grid gives no room, never less than 0", 0.001)
+	# A part that starts half a pixel above the grid's bottom still counts as
+	# below it (rounding of the plan's rects).
+	assert_near(float(GameBoard.call(&"floor_room", {&"row_1": Rect2(0.0, 309.7, 10.0, 10.0)}, 310.0, 500.0)), 0.0,
+		"a part touching the grid's bottom leaves no room", 0.001)

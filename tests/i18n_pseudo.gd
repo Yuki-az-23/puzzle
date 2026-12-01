@@ -61,8 +61,9 @@ extends SceneTree
 ##                engine does not translate them)
 ##   drawn:<m>    texts that a widget draws itself (draw_string), read from
 ##                its public accessors in DRAWN_PROBES, the tutorial
-##                caption's words (drawn:caption), or from a
-##                `drawn_texts() -> PackedStringArray` method on any node
+##                caption's words (drawn:caption), the Pulse face's word
+##                and countdown (drawn:pulse_face, src/ui/pulse_face.gd), or
+##                from a `drawn_texts() -> PackedStringArray` method on any node
 ## plus every GameEvents.announce text of the state (property "announce",
 ## path "GameEvents").
 ##
@@ -128,10 +129,8 @@ const WAITING_FED: Array = [{"op": "place", "type": "multiplier", "pos": [4, 7],
 ## draws itself (draw_string), so the sweep can read it.
 const DRAWN_PROBES: Dictionary = {
 	"wave_indicator.gd": ["title_text", "caption_text", "short_title_text", "describe"],
-	"pulse_timer.gd": ["main_text", "number_text"],
 	"combo_goals.gd": ["describe", "recipe_text", "recipe_spoken"],
 	"entropy_gauge.gd": ["describe"],
-	"wave_preview.gd": ["describe"],
 	"score_display.gd": ["star_marks_text"],
 }
 ## Script paths whose nodes (and subtrees) are never read.
@@ -557,7 +556,7 @@ func _visit_boards() -> void:
 		if _wanted(prefix + "_tutorial_pill"):
 			# The HUD's Tutorial pill with the focus (spec 15.30).
 			_begin(prefix + "_tutorial_pill")
-			var pill_hud: Node = board.get_node_or_null("HUD")
+			var pill_hud: Node = board.find_child("HUD", true, false)
 			var pill: Control = pill_hud.get(&"tutorial_button") as Control if pill_hud != null else null
 			if pill != null and pill.is_visible_in_tree():
 				pill.grab_focus()
@@ -569,7 +568,7 @@ func _visit_boards() -> void:
 				_lines.append(no_pill)
 		if n == 1 and _wanted("hud_language_popup"):
 			_begin("hud_language_popup")
-			var hud: Node = board.get_node_or_null("HUD")
+			var hud: Node = board.find_child("HUD", true, false)
 			var picker: Object = hud.get(&"language_picker") if hud != null else null
 			if picker != null and picker.has_method(&"open_popup"):
 				picker.call(&"open_popup")
@@ -898,6 +897,13 @@ func _read_control(control: Control) -> int:
 					found.append(["drawn:" + method, str(control.call(method))])
 		if script.resource_path.get_file() == "tutorial_caption.gd":
 			found.append(["drawn:caption", _caption_text(control)])
+	# The Pulse face (src/ui/pulse_face.gd) draws Pulse's word and the
+	# countdown on the Pulse button.
+	if control.has_meta(&"pulse_face"):
+		var face: Object = control.get_meta(&"pulse_face") as Object
+		if face != null and face.has_method(&"drawn_texts"):
+			for text: String in face.call(&"drawn_texts"):
+				found.append(["drawn:pulse_face", text])
 	var read: int = 0
 	for pair: Array in found:
 		var text: String = pair[1]

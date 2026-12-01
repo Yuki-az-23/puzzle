@@ -20,12 +20,13 @@ extends SceneTree
 ##
 ## The play data question (spec 15.21) is shown with web behaviour forced
 ## (PlayTelemetry.web_override = 1): it opens over the title with the focus
-## on its first button, keeps the focus among its three buttons, fits
-## 1280x720 and 960x540 at font scales 1.0 and 2.0 in both contrast modes,
-## stores the answer, Escape answers "Level counts only", and it is not asked again.
+## on its first button, "Not now", keeps the focus among its four buttons,
+## fits 1280x720 and 960x540 at font scales 1.0 and 2.0 in both contrast
+## modes, stores the answer; Escape is "Not now" (spec 15.37), which stores
+## nothing but its count, and it is not asked again in the same launch.
 ## Spec 15.28, 4.4: Results only or Detailed asks "Are you 16 or older?" first
 ## (No is the first button and has the focus, Escape is No; "Yes" stores the
-## choice, "No" brings the three back with the two disabled and a line on the
+## choice, "No" brings the four back with the two disabled and a line on the
 ## card that says they are for players aged 16 and over); a stored Results
 ## only with no age answer opens on the age card, whose "No" moves to Level
 ## counts only and says that what was sent is being deleted, and when that
@@ -55,6 +56,7 @@ const Keycap := preload("res://src/ui/keycap.gd")
 const HudIcons := preload("res://src/ui/hud_icons.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const PlayTelemetry := preload("res://src/systems/play_telemetry.gd")
+const PlayDataConsent := preload("res://src/ui/play_data_consent.gd")
 
 const MAIN_SCENE: String = "res://src/main/main.tscn"
 const BOARD_SCENE: String = "res://src/main/game_board.tscn"
@@ -1044,7 +1046,7 @@ func _test_key_hints() -> void:
 		# KEY LINE (hud.gd): only the shown controls, with the bound keys.
 		var hud_one: Control = _find("HUD") as Control
 		var line_one: String = Keycap.plain_text(str(hud_one.call(&"key_line_text"))) if hud_one != null else ""
-		_check(line_one.contains("F5 restart") and not line_one.contains("rewind") and not line_one.contains("Q turn") and not line_one.contains("remove"),
+		_check(line_one.contains("U-4 pick") and line_one.contains("T tutorial") and line_one.contains("P pulse") and not line_one.contains("rewind") and not line_one.contains("Q turn") and not line_one.contains("remove"),
 			"level 1's key line names only the shown controls (%s)" % line_one)
 		_check(restart != null and restart.accessibility_description.ends_with("Shortcut: F5."), "Restart names F5")
 		_check(menu != null and menu.accessibility_description.ends_with("Shortcut: Escape."), "Menu names Escape")
@@ -1077,28 +1079,23 @@ func _test_key_hints() -> void:
 			await _frames(4)
 			var kl: Control = hud_five.get("key_line") as Control if hud_five != null else null
 			_check(kl != null and kl.is_visible_in_tree(), "the key line is visible on a landscape keyboard board")
-			# The compact layout (960x540) keeps it under the rail's last row.
-			root.size = Vector2i(960, 540)
-			await _frames(8)
-			_check(kl != null and kl.is_visible_in_tree(), "the key line is visible in the compact layout (960x540)")
-			# Upright: the panel's last row, under Pulse's row (KEY LINE in
-			# hud.gd), only where the board keeps its cell: level 5 at 390x664
-			# has no room for it, a taller phone (390x844) has.
-			root.size = Vector2i(390, 664)
-			await _frames(8)
-			var hud_phone: Control = _find("HUD") as Control
-			var kl_phone: Control = hud_phone.get("key_line") as Control if hud_phone != null else null
-			_check(kl_phone != null and not kl_phone.is_visible_in_tree(), "level 5 at 390x664: the board keeps its cell, no key line")
-			root.size = Vector2i(390, 844)
-			await _frames(8)
-			var hud_up: Control = _find("HUD") as Control
-			var kl_up: Control = hud_up.get("key_line") as Control if hud_up != null else null
-			var pulse_up: Control = hud_up.get("pulse_button") as Control if hud_up != null else null
-			var panel_up: Control = hud_up.find_child("ControlPanel", true, false) as Control if hud_up != null else null
-			_check(kl_up != null and kl_up.is_visible_in_tree() and pulse_up != null and panel_up != null
-				and kl_up.get_global_rect().position.y >= pulse_up.get_global_rect().end.y - 0.5
-				and kl_up.get_global_rect().end.y <= panel_up.get_global_rect().end.y + 0.5,
-				"upright the key line is the panel's last row, under Pulse (390x844)")
+			# The key line is the first part to give way (BoardLayout's
+			# key_line step, spec 15.34) and the wings have none (design B.2):
+			# at 960x540 (wings for level 5 since the wings of task 17),
+			# 390x664 and 390x844 it shows exactly when the plan places it
+			# (a &"key_line" rect), as the last row under the control row and
+			# Pulse.
+			for small: Vector2i in [Vector2i(960, 540), Vector2i(390, 664), Vector2i(390, 844)]:
+				root.size = small
+				await _frames(8)
+				var hud_small: Control = _find("HUD") as Control
+				var kl_small: Control = hud_small.get("key_line") as Control if hud_small != null else null
+				var pulse_small: Control = hud_small.get("pulse_button") as Control if hud_small != null else null
+				var kept: bool = hud_small != null and ((hud_small.call(&"layout_plan") as Dictionary).get(&"rects", {}) as Dictionary).has(&"key_line")
+				_check(kl_small != null and kl_small.is_visible_in_tree() == kept
+					and (not kept or (pulse_small != null and kl_small.get_global_rect().position.y >= pulse_small.get_global_rect().end.y - 0.5
+						and kl_small.get_global_rect().end.y <= hud_small.get_global_rect().end.y + 0.5)),
+					"level 5 at %dx%d: the key line shows as the last row exactly when the plan places it (placed: %s, %s)" % [small.x, small.y, str(kept), str((hud_small.call(&"layout_plan") as Dictionary).get(&"arrangement", &"")) if hud_small != null else ""])
 			root.size = old_size
 			await _frames(2)
 	else:
@@ -1281,7 +1278,7 @@ func _test_level_complete() -> void:
 	_check(lost.get("outcome", &"") == &"incomplete", "level 1 without operators ends incomplete")
 	await _navigate(&"level_complete", _complete_params(1, lost))
 	_check_screen(&"level_complete", "LevelComplete")
-	_check(_label_text("Heading") == "Level not completed", "the heading reads 'Level not completed'")
+	_check(_label_text("Heading") == "Not yet", "the heading reads 'Not yet'")
 	# The amount comes from the level file: level 1 has been rebalanced before
 	# (7, then 3), and this check is about the sentence, not about the number.
 	var needed: int = _level_one_required()
@@ -1331,7 +1328,7 @@ func _test_level_complete() -> void:
 	# Junk params must not break the screen.
 	await _navigate(&"level_complete", {"level_number": "x", "outcome": 12, "score": null, "summary": "nope"})
 	_check_screen(&"level_complete", "LevelComplete")
-	_check(_label_text("Heading") == "Level not completed", "junk params are treated as an incomplete level")
+	_check(_label_text("Heading") == "Not yet", "junk params are treated as an incomplete level")
 
 	# Back: Escape, then the button.
 	await _tap(&"ui_cancel")
@@ -1431,24 +1428,24 @@ func _test_what_went_wrong() -> void:
 	_check(not mistakes.is_empty(), "the analysis lists mistakes for a failure (%d)" % mistakes.size())
 	await _navigate(&"level_complete", params)
 	_check_screen(&"level_complete", "LevelComplete")
-	_check(_label_text("Heading") == "Level not completed", "the failure heading is kept")
+	_check(_label_text("Heading") == "Not yet", "the failure heading is kept")
 	_check(_find("Lead") != null, "the lead is kept")
-	_check(_find("MistakesTitle") != null and _label_text("MistakesTitle") == "What went wrong", "a 'What went wrong' section is shown")
+	_check(_find("MistakesTitle") != null and _label_text("MistakesTitle") == "What happened", "a 'What happened' section is shown")
 	_check(_find("Reason1") == null and _find("Tip1") == null, "the specific mistakes replace the generic reasons and tips")
 	var first: Control = _find("Mistake1") as Control
 	_check(first != null and first.focus_mode == Control.FOCUS_ALL, "each mistake is an entry that takes keyboard focus")
 	var head: Label = first.find_child("Head", true, false) as Label if first != null else null
 	_check(head != null and head.text.contains("Cost the win"), "the first mistake cost the win (%s)" % (head.text if head != null else "?"))
 	_check(first != null and first.find_child("Pictogram", true, false) != null, "it has a pictogram")
-	_check(first != null and str(first.accessibility_name).begins_with("Mistake 1 of %d." % mistakes.size()), "its accessible name counts it (%s)" % (first.accessibility_name if first != null else ""))
+	_check(first != null and str(first.accessibility_name).begins_with("Note 1 of %d." % mistakes.size()), "its accessible name counts it (%s)" % (first.accessibility_name if first != null else ""))
 	_check(_find("Mistake%d" % mistakes.size()) != null and _find("Mistake%d" % (mistakes.size() + 1)) == null, "one entry per listed mistake")
 	_check(_find("RetryButton") != null, "plain Retry stays")
 	var markers: Array = analysis["markers"]
-	_check((_find("RetryMistakesButton") != null) == not markers.is_empty(), "'Retry and show my mistakes' is offered when there are cells to mark (%d)" % markers.size())
+	_check((_find("RetryMistakesButton") != null) == not markers.is_empty(), "'Retry with notes on the board' is offered when there are cells to mark (%d)" % markers.size())
 	_check(_focus_name() == "RetryButton", "Retry still has the first focus (got %s)" % _focus_name())
 	var screen: Node = _screen()
 	var spoken: String = str(screen.call(&"_announcement")) if screen != null else ""
-	_check(spoken.contains("What went wrong, most costly first.") and spoken.contains("1: "), "the announcement reads the mistakes most costly first")
+	_check(spoken.contains("What happened, most costly first.") and spoken.contains("1: "), "the announcement reads the mistakes most costly first")
 	var first_what: String = str((mistakes[0] as Dictionary)["what"])
 	_check(spoken.find(first_what) >= 0 and (mistakes.size() < 2 or spoken.find(first_what) < spoken.find(str((mistakes[1] as Dictionary)["what"]))),
 		"the most costly mistake is announced first")
@@ -1458,20 +1455,20 @@ func _test_what_went_wrong() -> void:
 	var pattern: Dictionary = analysis.get("pattern", {})
 	_check(not pattern.is_empty(), "the analysis of a failure has a missed pattern")
 	var pattern_box: Control = _find("MissedPattern") as Control
-	_check(pattern_box != null and pattern_box.focus_mode == Control.FOCUS_ALL, "a 'Pattern you missed' entry is shown and takes focus")
+	_check(pattern_box != null and pattern_box.focus_mode == Control.FOCUS_ALL, "a 'A pattern to try' entry is shown and takes focus")
 	_check(_find("PatternStrip") != null, "it draws the operators in order")
 	_check(_label_text("PatternName") == str(pattern.get("name", "")), "it names the pattern (%s)" % _label_text("PatternName"))
 	_check(not _label_text("PatternChange").is_empty() and not _label_text("PatternChange").to_lower().contains("row "), "it says the kind of change, naming no cell")
-	_check(spoken.contains("Pattern you missed"), "the announcement includes the pattern")
+	_check(spoken.contains("A pattern to try"), "the announcement includes the pattern")
 
 	# Keyboard: Up from the buttons goes to the last entry (the pattern), Up
 	# again climbs to the mistakes, Down from the last entry comes back to Retry.
 	await _tap(&"ui_up")
 	_check(_focus_name() == "MissedPattern", "Up from the buttons focuses the missed pattern (got %s)" % _focus_name())
-	_check(_last_announcement().begins_with("Pattern you missed"), "the focused pattern is announced (%s)" % _last_announcement().left(60))
+	_check(_last_announcement().begins_with("A pattern to try"), "the focused pattern is announced (%s)" % _last_announcement().left(60))
 	await _tap(&"ui_up")
 	_check(_focus_name() == "Mistake%d" % mistakes.size(), "Up again focuses the last mistake (got %s)" % _focus_name())
-	_check(_last_announcement().begins_with("Mistake %d of %d" % [mistakes.size(), mistakes.size()]), "a focused mistake is announced (%s)" % _last_announcement().left(60))
+	_check(_last_announcement().begins_with("Note %d of %d" % [mistakes.size(), mistakes.size()]), "a focused mistake is announced (%s)" % _last_announcement().left(60))
 	if mistakes.size() > 1:
 		await _tap(&"ui_up")
 		_check(_focus_name() == "Mistake%d" % (mistakes.size() - 1), "Up moves to the mistake above (got %s)" % _focus_name())
@@ -1516,19 +1513,19 @@ func _test_what_went_wrong() -> void:
 		await _navigate(&"level_complete", win_params)
 		_check_screen(&"level_complete", "LevelComplete")
 		_check(_label_text("Heading") == "Level complete", "the win heading (level %d, %d stars)" % [partial.level.number, partial.stars])
-		_check(_find("MistakesTitle") != null, "a 'What went wrong' section is shown")
+		_check(_find("MistakesTitle") != null, "a 'What happened' section is shown")
 		_check(_label_text("StarLine").contains("short of %d stars" % (partial.stars + 1)), "it says how far the next star is (%s)" % _label_text("StarLine"))
 		_check(_find("Mistake1") != null, "at least one mistake is listed")
-		_check(_find("NoMistakes") == null, "no 'No mistakes' line")
+		_check(_find("NoMistakes") == null, "no 'Nothing to note' line")
 		var win_spoken: String = str(_screen().call(&"_announcement"))
-		_check(win_spoken.contains("What went wrong"), "the announcement includes the mistakes")
+		_check(win_spoken.contains("What happened"), "the announcement includes the mistakes")
 		var win_analysis: Dictionary = win_params["analysis"]
 		var win_pattern: Dictionary = win_analysis.get("pattern", {})
 		_check(not win_pattern.is_empty(), "a win below 3 stars misses a pattern")
-		_check(_find("MissedPattern") != null and _find("PatternStrip") != null, "the 'Pattern you missed' block is shown on a win below 3 stars")
+		_check(_find("MissedPattern") != null and _find("PatternStrip") != null, "the 'A pattern to try' block is shown on a win below 3 stars")
 		_check(_label_text("PatternName") == str(win_pattern.get("name", "")), "with the pattern's name (%s)" % _label_text("PatternName"))
 		_check(_label_text("PatternPoints").to_lower().contains("points"), "and the points it would add (%s)" % _label_text("PatternPoints"))
-		_check(win_spoken.contains("Pattern you missed"), "the announcement includes the pattern")
+		_check(win_spoken.contains("A pattern to try"), "the announcement includes the pattern")
 		_set_setting(&"font_scale", &"font_scale", 2.0)
 		_set_setting(&"high_contrast_mode", &"high_contrast", true)
 		await _frames(3)
@@ -1544,9 +1541,9 @@ func _test_what_went_wrong() -> void:
 	_check(perfect != null and perfect.outcome == GameTypes.OUTCOME_WIN and perfect.stars == 3, "level 1's solution gets 3 stars")
 	if perfect != null:
 		await _navigate(&"level_complete", _analysed_params(perfect))
-		_check(_label_text("NoMistakes") == "No mistakes.", "a 3-star win says only 'No mistakes.'")
+		_check(_label_text("NoMistakes") == "Nothing to note.", "a 3-star win says only 'Nothing to note.'")
 		_check(_find("MistakesTitle") == null and _find("Mistake1") == null and _find("RetryMistakesButton") == null, "and nothing else")
-		_check(_find("MissedPattern") == null and _find("PatternStrip") == null, "no 'Pattern you missed' block on 3 stars")
+		_check(_find("MissedPattern") == null and _find("PatternStrip") == null, "no 'A pattern to try' block on 3 stars")
 	await _navigate(&"title", {})
 	_check_screen(&"title", "TitleScreen")
 
@@ -1617,7 +1614,7 @@ func _button_names(dialog: Control) -> Array:
 
 
 ## The consent buttons, from least to most data.
-const CONSENT_BUTTONS: Array[String] = ["CountsOnlyButton", "ShareResultsButton", "ShareDetailedButton"]
+const CONSENT_BUTTONS: Array[String] = ["NotNowButton", "CountsOnlyButton", "ShareResultsButton", "ShareDetailedButton"]
 
 
 ## What a button looks like as drawn: its normal box (class, fill, border)
@@ -1652,6 +1649,7 @@ func _test_consent() -> void:
 	PlayTelemetry.web_override = 1
 	_settings.call(&"set_share_play_data", &"off")
 	_settings.call(&"set_play_data_asked", false)
+	_reset_play_data()
 	await _navigate(&"title")
 	await _frames(2)
 	var dialog: Control = _find("PlayDataConsent") as Control
@@ -1664,7 +1662,7 @@ func _test_consent() -> void:
 			telemetry.queue_path = real_queue
 		return
 	_check((dialog.find_child("ConsentTitle", true, false) as Label).text == "Help test Equilibrium?", "the question names the game")
-	_check(_focus_name() == "CountsOnlyButton", "the focus starts on Level counts only, the least data (%s)" % _focus_name())
+	_check(_focus_name() == "NotNowButton", "the focus starts on Not now, which shares nothing (%s)" % _focus_name())
 	_check(_last_announcement().begins_with("Help test Equilibrium?"), "the question is announced")
 	var body: String = (dialog.find_child("ConsentBody", true, false) as Label).text
 	_check(not body.contains("Nothing names you") and body.contains("sign-up"), "the text says when play is linked to a sign-up")
@@ -1684,7 +1682,7 @@ func _test_consent() -> void:
 		_check(button != null and not button.accessibility_name.is_empty() and not button.accessibility_description.is_empty(), "%s has a name and a description" % button_name)
 		if button != null:
 			looks.append(_button_look(button))
-	_check(looks.size() == 3 and looks[0] == looks[1] and looks[1] == looks[2], "the three buttons look alike, none is the main one (%s)" % str(looks))
+	_check(looks.size() == 4 and looks[0] == looks[1] and looks[1] == looks[2] and looks[2] == looks[3], "the four buttons look alike, none is the main one (%s)" % str(looks))
 	var title_screen: Node = _screen()
 	var play: Button = _find("PlayButton") as Button
 	_check(play != null and play.disabled and play.focus_mode == Control.FOCUS_NONE, "the menu under the question is disabled and out of the focus chain")
@@ -1694,32 +1692,34 @@ func _test_consent() -> void:
 	_check(_screen_id() == &"title" and _find("PlayDataConsent") != null, "Play pressed from behind the question (a screen reader's copy) does nothing")
 	_check(title_screen != null and bool(title_screen.call(&"menu_blocked")), "the title says its menu is blocked")
 	await _tap(&"ui_right")
-	_check(_focus_name() == "ShareResultsButton", "Right moves to the next answer (%s)" % _focus_name())
+	_check(_focus_name() == "CountsOnlyButton", "Right moves to the next answer (%s)" % _focus_name())
 	await _tap(&"ui_down")
 	await _tap(&"ui_down")
-	_check(_focus_name() == "CountsOnlyButton", "the focus stays among the three (%s)" % _focus_name())
+	await _tap(&"ui_down")
+	_check(_focus_name() == "NotNowButton", "the focus stays among the four (%s)" % _focus_name())
 	await _tap(&"ui_up")
 	_check(_focus_name() == "ShareDetailedButton", "Up from the first goes to the last (%s)" % _focus_name())
 	await _tap(&"ui_focus_next")
-	_check(_focus_name() == "CountsOnlyButton", "Tab from the last wraps to the first (%s)" % _focus_name())
+	_check(_focus_name() == "NotNowButton", "Tab from the last wraps to the first (%s)" % _focus_name())
 	await _tap(&"ui_focus_prev")
 	_check(_focus_name() == "ShareDetailedButton", "Shift+Tab from the first wraps to the last (%s)" % _focus_name())
 	await _tap(&"ui_focus_prev")
 	_check(_focus_name() == "ShareResultsButton", "Shift+Tab walks back (%s)" % _focus_name())
-	(dialog.find_child("CountsOnlyButton", true, false) as Button).grab_focus()
+	(dialog.find_child("NotNowButton", true, false) as Button).grab_focus()
 
 	await _check_consent_fits(dialog, "the choices")
 	_check(not bool(dialog.call(&"body_scrolls")), "at 1280x720 the choices' text does not scroll")
-	(dialog.find_child("CountsOnlyButton", true, false) as Button).grab_focus()
+	(dialog.find_child("NotNowButton", true, false) as Button).grab_focus()
 
 	await _tap(&"ui_cancel")
 	await _frames(2)
 	_check(_find("PlayDataConsent") == null, "Escape closes the question")
-	_check(_settings.get(&"share_play_data") == &"counts" and bool(_settings.get(&"play_data_asked")), "Escape is Level counts only, and the question was answered")
+	_check(_settings.get(&"share_play_data") == &"off" and not bool(_settings.get(&"play_data_asked")) and int(_settings.get(&"play_data_not_now")) == 1,
+		"Escape is Not now: sharing stays off, the question is not marked answered, one Not now is counted")
 	_check(_screen_id() == &"title" and _focus_name() == "PlayButton", "the title is still there with Play focused (%s)" % _focus_name())
 	await _navigate(&"title")
 	await _frames(2)
-	_check(_find("PlayDataConsent") == null, "it is not asked again")
+	_check(_find("PlayDataConsent") == null, "it is not asked again in this launch")
 
 	# Share results only asks the age first (spec 15.28, 4.4).
 	_reset_play_data()
@@ -1746,7 +1746,7 @@ func _test_consent() -> void:
 	play = _find("PlayButton") as Button
 	_check(play != null and not play.disabled and play.focus_mode == Control.FOCUS_ALL, "the menu works again after the answer")
 
-	# No (Escape): the three choices again, the two that send attempts disabled.
+	# No (Escape): the four choices again, the two that send attempts disabled.
 	_reset_play_data()
 	await _navigate(&"title")
 	await _frames(2)
@@ -1755,7 +1755,7 @@ func _test_consent() -> void:
 	await _frames(2)
 	await _tap(&"ui_cancel")
 	await _frames(2)
-	_check(_find("PlayDataConsent") == dialog and StringName(dialog.call(&"view")) == &"choices", "Escape on the age question is No, and the three choices come back")
+	_check(_find("PlayDataConsent") == dialog and StringName(dialog.call(&"view")) == &"choices", "Escape on the age question is No, and the four choices come back")
 	_check(int(_settings.get(&"play_data_age_ok")) == 0 and _settings.get(&"share_play_data") == &"off" and not bool(_settings.get(&"play_data_asked")),
 		"No is stored; no level yet")
 	var shut: bool = true
@@ -1770,10 +1770,12 @@ func _test_consent() -> void:
 	_check(note != null and note.is_visible_in_tree() and note.text == "Results only and Detailed are for players aged 16 and over.",
 		"the card says in a visible line why the two cannot be chosen (%s)" % (note.text if note != null else "-"))
 	_check(_last_announcement().contains("Results only and Detailed are for players aged 16 and over.")
-		and _last_announcement().ends_with("One choice: Level counts only.") and not _last_announcement().contains("Three choices"),
-		"and it is announced with the one choice left (%s)" % _last_announcement())
+		and _last_announcement().ends_with("Two choices: Not now, Level counts only.") and not _last_announcement().contains("Four choices"),
+		"and it is announced with the two choices left (%s)" % _last_announcement())
 	_consent_fits(dialog, root.get_visible_rect(), "the choices after a No")
-	_check(_focus_name() == "CountsOnlyButton", "the focus is on Level counts only (%s)" % _focus_name())
+	_check(_focus_name() == "NotNowButton", "the focus is on Not now (%s)" % _focus_name())
+	await _tap(&"ui_right")
+	_check(_focus_name() == "CountsOnlyButton", "Right reaches Level counts only (%s)" % _focus_name())
 	await _tap(&"ui_accept")
 	await _frames(2)
 	_check(_find("PlayDataConsent") == null and _settings.get(&"share_play_data") == &"counts", "Level counts only is still open to a No")
@@ -1785,14 +1787,16 @@ func _test_consent() -> void:
 	_check(_find("PlayDataConsent") != null, "asked again")
 	await _tap(&"ui_accept")
 	await _frames(2)
-	_check(_find("PlayDataConsent") == null and _settings.get(&"share_play_data") == &"counts" and bool(_settings.get(&"play_data_asked")),
-		"Confirm at once answers Level counts only (%s)" % str(_settings.get(&"share_play_data")))
+	_check(_find("PlayDataConsent") == null and _settings.get(&"share_play_data") == &"off" and not bool(_settings.get(&"play_data_asked"))
+		and int(_settings.get(&"play_data_not_now")) == 1,
+		"Confirm at once answers Not now: nothing is shared (%s)" % str(_settings.get(&"share_play_data")))
 	_reset_play_data()
 	await _navigate(&"title")
 	await _frames(2)
 	await _tap(&"ui_right")
 	await _tap(&"ui_right")
-	_check(_focus_name() == "ShareDetailedButton", "Right twice reaches Share detailed play (%s)" % _focus_name())
+	await _tap(&"ui_right")
+	_check(_focus_name() == "ShareDetailedButton", "Right three times reaches Share detailed play (%s)" % _focus_name())
 	await _tap(&"ui_accept")
 	await _frames(2)
 	_check(_focus_name() == "AgeNoButton", "Confirm on it asks the age, focus on No (%s)" % _focus_name())
@@ -1922,13 +1926,15 @@ func _test_consent() -> void:
 
 
 ## Every play data setting back to a new file's (the age has no setter back to
-## unknown).
+## unknown), and no card shown yet in this launch.
 func _reset_play_data() -> void:
 	_settings.set(&"share_play_data", &"off")
 	_settings.set(&"play_data_asked", false)
 	_settings.set(&"play_data_age_ok", -1)
 	_settings.set(&"play_data_terms", 0)
 	_settings.set(&"play_data_terms_seen", 0)
+	_settings.set(&"play_data_not_now", 0)
+	PlayDataConsent.asked_this_launch = false
 
 
 ## Answers the recorded DELETE requests, as the server would.

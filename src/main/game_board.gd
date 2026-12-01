@@ -44,23 +44,21 @@ extends Control
 ##   |                  (see GUIDE; _step_guide_glow())
 ##   |- HUD             hud.tscn
 ##   |- Banner / Flash / Dialog
-##   In the portrait form at a font scale above 1.0, when the grid at 24 px
-##   cells, the HUD's two-line strip and its control panel do not fit the
-##   height (Hud.portrait_min_height()), a PageScroll (ScrollContainer, its
-##   child Control "Page") holds BoardFrame, GridContainer, the layers up to
-##   Overlay, the HUD and Banner, and the board screen scrolls as one page
-##   (spec 15.25). It exists only then (_update_page()).
+##   When the HUD's layout plan gives way down to its last step
+##   (BoardLayout's page_scroll: the parts and the grid at its cell floor do
+##   not fit the height), a PageScroll (ScrollContainer, its child Control
+##   "Page") holds BoardFrame, GridContainer, the layers up to Overlay, the
+##   HUD and Banner, and the board screen scrolls as one page. It exists
+##   only then (_update_page(), Hud.page_min_height()).
 ##   |- Tutorial        tutorial_player.gd: the animated tutorial (spec 15.10)
 ##
-## GRID SIZE (_layout()): the largest whole cell that fits the grid area,
-##   at most MAX_CELL_SIZE (104 px) on phones and 16:9 screens. Tablets
-##   (spec 15.16 / 15.25 amendments 2026-11-22; board_cell_for(),
-##   max_cell_for()): on an upright window wider than 600 points and on a
-##   sideways one taller than 16:9 the cell may grow with the width (upright)
-##   or the height past 720 (sideways), and the grid keeps LOST_MARK_REACH
-##   cells free on every side, so the Emitter tags and the lost crosses at
-##   its edge stay in the window and clear of the rail. Sideways and tall,
-##   the grid is centred between the window's left edge and the rail.
+## GRID SIZE (_layout(), spec 15.34 draft): the HUD lays the board screen
+##   out with BoardLayout.plan() (Hud.layout_plan()); the cell is the plan's
+##   (at most MAX_CELL_SIZE, 104 px, never under the level's cell floor
+##   unless the plan says why) and the grid is centred in the plan's board
+##   rect, which keeps LOST_MARK_REACH cells free beside it, so the Emitter
+##   tags and the lost crosses at its edge stay in the window and clear of
+##   the header and the control row. There is no side panel.
 ##
 ## LOOK (visual style spec, direction C; spec 15.15, design call 5)
 ##   The board stays the hero: cells, operators and particles keep their own
@@ -122,9 +120,9 @@ extends Control
 ##       with "Here is how this level works." on the status line behind it;
 ##     - otherwise a level with a "cue" shows it on the status line
 ##       (_show_cue(): the cue plus "Press T for the tutorial.", key-free
-##       while key hints are hidden; upright the HUD may show the shorter
-##       cue_short_text() where the whole cue cannot get its lines, Hud
-##       CUE LINES); it holds nothing (the wave clock runs)
+##       while key hints are hidden; the HUD's help sentence shows it in
+##       at most two lines, whole in its tooltip); it holds nothing (the
+##       wave clock runs)
 ##       and the first board action ends it (_log_add() -> _dismiss_cue();
 ##       any other status line replaces it too);
 ##     - every other level opens straight onto the board.
@@ -140,6 +138,18 @@ extends Control
 ##   resume state taken while the tutorial was open ("tutorial_step", spec
 ##   15.25: a layout flip or a language change) opens it again at that step,
 ##   and one taken while the cue showed ("cue") writes the cue again.
+##
+## UPRIGHT LINE (spec 15.35 draft, C.3)
+##   In the sideways phone form only (UiStyle.FORM_SIDEWAYS; a desktop window
+##   is never in it), when the plan's cell is under its floor, the help
+##   sentence says UPRIGHT_LINE once per level visit (_maybe_upright_line(),
+##   checked after each layout, when the tutorial closes, when the cue
+##   ends and when a wave's planning begins with the plain status; also
+##   announced). It waits while the cue, the tutorial or a dialog shows, and
+##   during a replay. Any player action (_log_add()) or any other status line
+##   ends it. The resume state carries "upright_said" (it was shown on this
+##   visit: a flip or a language change does not show it again) and
+##   "upright" (it is on screen: written again, not announced).
 ##
 ## GUIDE (simpler start: silent arming, facing reset, guide glow)
 ##   - Silent arming (_arm_silently()): on a level that offers exactly one
@@ -170,6 +180,14 @@ extends Control
 ##     contrast (_draw_guide_edge(); never red). The keyboard cursor starts on
 ##     that cell (_default_cursor()), and the level's entry announcement
 ##     names it ("... Start on row 3, column 5.").
+##   - The guide hold (spec 15.36): on a guided level wave 1's countdown
+##     starts at the first placement; until then guide_hold() is true and
+##     the WavePacer holds the clock (WavePacer.HOLD_GUIDE; Pulse shows "‖"
+##     with the full time). Every load that is not a resume and every
+##     restart hold again; the first placement of the visit (by any route,
+##     _on_operators_changed()) releases it, and a removal or a move does not
+##     hold again. "guide_hold" in the resume state keeps it over Settings, a
+##     language change or a flip.
 ##
 ## VISUAL HINT (spec 15.17)
 ##   The Hint action and the HUD's Hint button work on every level, as often
@@ -278,7 +296,7 @@ extends Control
 ##   per fired wave, the hint state of its planning (hints used, the tier
 ##   reached), which is put back as well. Then every view is refreshed from
 ##   the new session (_refresh_hud(): score, stars, combo goals, gauge,
-##   backdrop, wave list, collectors, tray stock), the WavePacer drops the
+##   backdrop, wave readout, collectors, tray stock), the WavePacer drops the
 ##   times of the undone waves and starts the wave's planning time and
 ##   countdown afresh (WavePacer.rewound()), the path preview, the cell
 ##   descriptions and the mistake markers follow the wave, the result banner
@@ -351,6 +369,21 @@ extends Control
 ##   board or when another level is loaded. They never show the solution:
 ##   every cell comes from the player's own attempt.
 ##
+## CONTEXT BUTTONS (spec 15.34 draft, design B.3; src/ui/context_buttons.gd)
+##   Rotate ("Turn") and Remove are two round buttons beside the operator
+##   they act on (Hud.context_buttons), on every form, touch too. They show
+##   while planning when an operator is selected, or when the keyboard cursor
+##   rests on an operator's cell (the cell or one of the two buttons has the
+##   focus), and hide otherwise (a replay, a dialog or the tutorial, a drag,
+##   an empty cell, a level that reveals neither). context_target() is the
+##   operator they act on, NO_CELL while they are hidden; R and X still act
+##   on _edit_target() as before. _refresh_context() places them (trailing,
+##   else leading, else above; never over an operator) wherever the edit
+##   state changes (with Hud.set_edit_enabled()), after a layout and when the
+##   focus leaves the cell or the buttons. Tab runs cell -> Turn -> Remove ->
+##   the next stop (_link_tab_order(), TAB ORDER); a button that loses its target
+##   while it has the focus gives the focus back to the cursor cell.
+##
 ## THE STREAM (the wave, written where it will run)
 ##   While a wave is planned, each Emitter's predicted path is a dotted line
 ##   in its particle's colour over a dark line (STREAM_WIDTH, STREAM_ALPHA,
@@ -358,7 +391,7 @@ extends Control
 ##   On a stream that runs straight for two cells or more, with no operator
 ##   in either, the edge between its first and second cell carries a badge with the wave's count ("x3":
 ##   stream_badges(), pure; stream_badges_now() for tests): the number the
-##   HUD's wave list gives, at the place it will happen. Each Emitter shows
+##   HUD's wave readout gives, at the place it will happen. Each Emitter shows
 ##   the same count on a dark plate, and "x0" when it emits nothing this
 ##   wave (GridCell). The badges are drawn with the path lines only (not in
 ##   a replay, at the end, or with the paths switched off); they are
@@ -403,8 +436,8 @@ extends Control
 ##
 ## WAVES AND TIME (spec 15.14)
 ##   The WavePacer child (src/main/wave_pacer.gd) measures each wave's
-##   planning and replay time, drives the HUD's WaveIndicator and PulseTimer
-##   and, on a level with "auto_pulse", fires the pulse when the countdown
+##   planning and replay time, drives the HUD's WaveIndicator and the
+##   countdown on Pulse (PulseFace) and, on a level with "auto_pulse", fires the pulse when the countdown
 ##   runs out (start_pulse(), once per wave). Its clock is held while a
 ##   dialog, the tutorial or the debug console is open. The times are UI
 ##   state only: they go into the turn banner and its announcement, the
@@ -503,6 +536,7 @@ const HintPlanner := preload("res://src/systems/hint_planner.gd")
 const TutorialDemo := preload("res://src/systems/tutorial_demo.gd")
 const HintOverlay := preload("res://src/ui/hint_overlay.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
+const BoardLayout := preload("res://src/ui/board_layout.gd")
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const CrystalField := preload("res://src/ui/crystal_field.gd")
 const RewindStamina := preload("res://src/systems/rewind_stamina.gd")
@@ -513,6 +547,7 @@ const PlayReport := preload("res://src/systems/play_report.gd")
 const SettingsScript := preload("res://src/autoload/settings_manager.gd")
 const TutorialPolicy := preload("res://src/systems/tutorial_policy.gd")
 const HudReveal := preload("res://src/systems/hud_reveal.gd")
+const ParCount := preload("res://src/systems/par_count.gd")
 const GRID_CELL_SCENE: PackedScene = preload("res://src/grid/grid_cell.tscn")
 const HUD_SCENE: PackedScene = preload("res://src/ui/hud.tscn")
 
@@ -549,15 +584,17 @@ const CURSOR_HALO_ALPHA: float = 0.3
 const GUIDE_HALO_SCALE: float = 1.6
 const GUIDE_HALO_ALPHA: float = 0.45
 const GUIDE_BREATH_FLOOR: float = 0.55
-## The largest cell on a phone or a 16:9 screen; tablets scale it up
-## (max_cell_for(), spec 15.25 / 15.16 amendments 2026-11-22).
-const MAX_CELL_SIZE: float = 104.0
+## The largest cell (BoardLayout's number, spec 15.34 draft, aliased here).
+const MAX_CELL_SIZE: float = BoardLayout.MAX_CELL
 const MIN_CELL_SIZE: float = 12.0
+## UPRIGHT LINE (spec 15.35 draft, C.3): the help sentence once per level
+## in the sideways phone form when the cell is under its floor. Key-free.
+const UPRIGHT_LINE: String = "Turn your phone upright for a bigger board."
 ## How far, in cells, a lost particle's grey cross reaches past the grid's
 ## edge (_clamp_to_board() lets it sit 0.25 cell out, its arms 0.175 more,
-## and the line's width). A tall sideways screen keeps this much room
-## beside the grid on every side (board_cell_for()).
-const LOST_MARK_REACH: float = 0.45
+## and the line's width). The layout plan keeps this much room beside the
+## grid on every side. BoardLayout's number.
+const LOST_MARK_REACH: float = BoardLayout.LOST_MARK_REACH
 ## How long the result banner stays before the level-complete screen opens.
 const END_SECONDS: float = 1.7
 const END_SECONDS_REDUCED: float = 0.9
@@ -646,7 +683,7 @@ var _stage_weights: PackedFloat32Array = PackedFloat32Array()
 var _stage_keys: PackedInt32Array = PackedInt32Array()
 ## The page's scroll offset when the pills were last sent (-1: no page).
 var _stage_scroll: int = -1
-## The room under the grid's bottom edge inside the board area (_layout()).
+## The room under the grid's bottom edge (_layout(), floor_room()).
 var _floor_room: float = 0.0
 ## Under the grid (drawn by _draw_frame()): nothing in the normal look, the
 ## board's edge in high contrast.
@@ -662,6 +699,8 @@ var _cursor_halo_cell: Vector2i = Vector2i(-1, -1)
 ## it last lit and its breath clock (real seconds).
 var _guide_target: Vector2i = Vector2i(-1, -1)
 var _guide_spent: bool = false
+## GUIDE: the guide hold of the first countdown (guide_hold()).
+var _guide_hold: bool = false
 var _guide_glow: Node2D = null
 var _guide_level: float = 0.0
 var _guide_glow_cell: Vector2i = Vector2i(-1, -1)
@@ -671,6 +710,9 @@ var _banner_holder: CenterContainer = null
 ## board screen as one (see NODES) and its content.
 var _page_scroll: ScrollContainer = null
 var _page: Control = null
+## True while _update_page() owes a page change it held back for a press
+## (_page_held()); _process() makes it once the press has ended.
+var _page_pending: bool = false
 var _banner: PanelContainer = null
 var _banner_label: Label = null
 var _flash: ColorRect = null
@@ -765,6 +807,11 @@ var _particle_cells: Dictionary[Vector2i, bool] = {}
 var _turn_collect_cells: Dictionary[Vector2i, bool] = {}
 ## Operator layout at each resolved pulse (for get_resume_state()).
 var _history: Array = []
+## PAR (spec 15.38): one entry per `_history` entry, the most operators on
+## the board at once while that wave was planned (ParCount).
+var _par_peaks: Array[int] = []
+## PAR: the most operators on the board at once in the wave being planned.
+var _par_wave_peak: int = 0
 
 # End of level.
 var _ending: bool = false
@@ -777,6 +824,13 @@ var _cue_shown: bool = false
 ## True only while _show_cue() writes the status line (any other _set_status()
 ## replaces the cue).
 var _writing_cue: bool = false
+## UPRIGHT LINE: it was shown on this visit; it is on the status line now;
+## true only while _show_upright_line() writes it.
+var _upright_said: bool = false
+var _upright_shown: bool = false
+var _writing_upright: bool = false
+## UPRIGHT LINE: the level the line belongs to (a restart keeps the visit).
+var _upright_level: int = 0
 ## The tutorial being opened was asked for by the player (the Tutorial key or
 ## pill, the hint chip's or the Hint panel's button): its "tut_open" says
 ## again = true (spec 15.30). The automatic openings leave it false.
@@ -1036,6 +1090,14 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 	_guide_level = 0.0
 	_guide_glow_cell = NO_CELL
 	_guide_spent = resumed and bool(resume.get("guide_spent", false))
+	_guide_hold = bool(resume.get("guide_hold", false)) if resumed else true
+	# UPRIGHT LINE: once per visit of a level (a restart keeps the visit).
+	if resumed:
+		_upright_said = bool(resume.get("upright_said", false))
+	elif _upright_level != level.number:
+		_upright_said = false
+	_upright_level = level.number
+	_upright_shown = false
 	_cursor = _default_cursor()
 
 	var events: GameEventsScript = _events()
@@ -1053,10 +1115,9 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 	_hud.set_mistakes_available(not _mistakes.is_empty(), _show_mistakes)
 	_hud.set_tutorial_available(has_tutorial_content())
 	_refresh_hint_note()
+	# TAB ORDER: the whole chain, now that the stock, the reveal, Notes and
+	# the Tutorial pill are set (the grid was built before them).
 	_link_tab_order()
-	# The grid's Tab goes to the first shown tray tile, which the stock just
-	# set (the grid was built before it).
-	_link_hint_tab()
 	_mark_preview_dirty()
 	# Before the cell texts, so they say "Press Enter to place" for it.
 	_arm_silently()
@@ -1080,6 +1141,8 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 	else:
 		if resumed and resume.get("cue", false) == true:
 			_show_cue(false)
+		elif resumed and resume.get("upright", false) == true:
+			_show_upright_line(false)
 		_focus_cursor()
 	return true
 
@@ -1147,14 +1210,15 @@ func open_tutorial(step: int = 0) -> bool:
 	_dialog.visible = false
 	_dialog_mode = DIALOG_TUTORIAL
 	var targets: Dictionary[StringName, Control] = {
-		&"tray": _hud.operator_tray, &"wave": _hud.wave_preview, &"pulse": _hud.pulse_button,
-		&"gauge": _hud.entropy_gauge, &"score": _hud.score_display, &"collectors": _hud.info_last_focus(),
+		&"tray": _hud.operator_tray, &"wave": _hud.wave_indicator, &"pulse": _hud.pulse_button,
+		&"gauge": _hud.entropy_gauge, &"score": _hud.score_display, &"collectors": _hud.observers_readout,
 		&"hint": _hud.hint_button,
 	}
 	if not _tutorial.open(level, targets, step):
 		_dialog_mode = DIALOG_NONE
 		return false
 	_hud.set_edit_enabled(false)
+	_refresh_context()
 	_log_tutorial_opened()
 	_dismiss_cue()
 	var saves: SaveScript = _saves()
@@ -1232,9 +1296,10 @@ func cue_text(written: bool = true) -> String:
 
 
 ## The cue's shorter written form while key hints are hidden ("" with keys
-## shown or without a cue): "New: Echo [*]. Tap Tutorial." The upright HUD
-## shows it only where the whole cue_text() cannot get its lines (spec 15.30,
-## amendment 2026-11-25; Hud CUE LINES); screen readers keep cue_text(false).
+## shown or without a cue): "New: Echo [*]. Tap Tutorial." (spec 15.30,
+## amendment 2026-11-25). It is passed to Hud.set_status(), which does not
+## show it since the help sentence has one rule for every line (spec 15.34
+## draft); screen readers keep cue_text(false).
 func cue_short_text() -> String:
 	if level == null or not level.has_cue() or Keycap.hints_shown():
 		return ""
@@ -1272,6 +1337,7 @@ func start_pulse() -> bool:
 		session.begin_plan()
 	_history.append(_layout_snapshot())
 	_rewind_marks.append(_hint_mark())
+	_par_peaks.append(maxi(_par_wave_peak, _operators_now()))
 	_shown_delivered = _delivered_now()
 	_shown_waiting = _waiting_now()
 	var turn: int = session.turn_index
@@ -1283,7 +1349,10 @@ func start_pulse() -> bool:
 	if result == null:
 		_history.pop_back()
 		_rewind_marks.pop_back()
+		_par_peaks.pop_back()
 		return false
+	# PAR: the next wave starts with the operators that stay on the board.
+	_par_wave_peak = _operators_now()
 	# Stamina comes back for a wave further than any of this level before in
 	# this launch (spec 15.19); it is said with the wave's result.
 	if _stamina.note_wave_resolved(session.turn_index):
@@ -1568,6 +1637,26 @@ func get_selected_cell() -> Vector2i:
 	return _selected
 
 
+## CONTEXT BUTTONS (header): the operator the Turn and Remove buttons beside
+## it act on, or NO_CELL while they are hidden: the selected operator, else
+## the operator under the keyboard cursor while the cursor cell (or one of
+## the buttons) has the focus; only while planning, with no drag and at
+## least one of the two revealed.
+func context_target() -> Vector2i:
+	if not _can_edit() or _dragging or _hud == null or _hud.context_buttons == null:
+		return NO_CELL
+	if not _hud.context_buttons.has_shown_button():
+		return NO_CELL
+	if _selected != NO_CELL and session.get_operator(_selected) != null:
+		return _selected
+	if session.get_operator(_cursor) == null or not is_inside_tree():
+		return NO_CELL
+	var owner_now: Control = get_viewport().gui_get_focus_owner()
+	if owner_now != null and (owner_now == _cells.get(_cursor) or _hud.context_buttons.is_ancestor_of(owner_now)):
+		return _cursor
+	return NO_CELL
+
+
 ## GUIDE: the cell the guide glow lights, or NO_CELL while it shows none.
 ## Only on a guided level (LevelData.guide), while wave 1 is planned with
 ## no operator on the board and before this try's first placement.
@@ -1579,6 +1668,15 @@ func guide_cell() -> Vector2i:
 	if session.grid.operator_count() > 0:
 		return NO_CELL
 	return _guide_target
+
+
+## GUIDE: true while the WavePacer holds a guided level's first countdown
+## (WavePacer.HOLD_GUIDE, spec 15.36): wave 1 is planned and no operator has
+## been placed in this visit since the load or the last restart.
+func guide_hold() -> bool:
+	if not _guide_hold or level == null or not level.guide or session == null:
+		return false
+	return not session.is_finished and session.turn_index == 0
 
 
 ## The guide glow's level 0..1 (tests): it rises over StageLight.RISE_SECONDS
@@ -1846,9 +1944,15 @@ func get_resume_state() -> Dictionary:
 	# rewind after Settings still puts it back (spec 15.19).
 	state["rewind_marks"] = _rewind_marks.duplicate(true)
 	state["hint_mark"] = _hint_mark()
+	# PAR (spec 15.38): the wave peaks, so the chip keeps its count.
+	state["par_peaks"] = _par_peaks.duplicate()
+	state["par_wave_peak"] = _par_wave_peak
 	state["tutorial_step"] = _tutorial.step_index() if is_tutorial_open() and _tutorial != null else -1
 	state["cue"] = _cue_shown
+	state["upright_said"] = _upright_said
+	state["upright"] = _upright_shown
 	state["guide_spent"] = _guide_spent
+	state["guide_hold"] = guide_hold()
 	_log_save(state)
 	return state
 
@@ -1916,8 +2020,8 @@ func rewind(to_first: bool = false) -> bool:
 	var target: int = 0 if to_first else session.turn_index - 1
 	var fresh: GameSession = _rebuild_session(target)
 	if fresh == null:
-		_set_status(I18n.t("Rewind failed: the earlier waves could not be played again."), true)
-		_announce(I18n.t("Rewind failed. Nothing was changed."))
+		_set_status(I18n.t("Rewind did not work: the earlier waves could not be played again. Nothing was changed."), true)
+		_announce(I18n.t("Rewind did not work. Nothing was changed."))
 		_log_rewind_refused(&"other")
 		return false
 	if not _stamina.spend(to_first, session.turn_index):
@@ -1937,6 +2041,9 @@ func rewind(to_first: bool = false) -> bool:
 		events.current_session = session
 	_history.resize(target)
 	_rewind_marks.resize(target)
+	# PAR: the chip goes back to the count of the wave rewound to.
+	_par_wave_peak = maxi(_par_peaks[target] if target < _par_peaks.size() else 0, _operators_now())
+	_par_peaks.resize(target)
 	_hint_turn = int(mark.get("hint_turn", -1))
 	_hint_max_tier = int(mark.get("hint_max_tier", HintPlanner.TIER_NONE))
 	_stamina_note = ""
@@ -2131,15 +2238,18 @@ func _build_ui() -> void:
 	_hud.operator_chosen.connect(_on_operator_chosen)
 	_hud.rotate_pressed.connect(_on_rotate_pressed)
 	_hud.remove_pressed.connect(_on_remove_pressed)
+	for context_button: Button in [_hud.rotate_button, _hud.remove_button]:
+		context_button.focus_exited.connect(func() -> void: _refresh_context.call_deferred())
 	_hud.mistakes_toggled.connect(_on_mistakes_toggled)
 	_hud.board_area_changed.connect(_layout)
+	_hud.focus_order_changed.connect(_on_hud_focus_order_changed)
 	_hud.rewind_control.rewind_requested.connect(_on_rewind_requested)
 	_hud.rewind_control.refused.connect(_on_rewind_refused)
 	_wire_focus_sounds(_hud)
 	_pacer = WavePacer.new()
 	_pacer.name = "WavePacer"
 	add_child(_pacer)
-	_pacer.attach(self, _hud.wave_indicator, _hud.pulse_timer)
+	_pacer.attach(self, _hud.wave_indicator, _hud.pulse_face)
 
 	_banner_holder = CenterContainer.new()
 	_banner_holder.name = "Banner"
@@ -2333,7 +2443,8 @@ func _build_grid() -> void:
 			_grid.add_child(cell)
 			_cells[pos] = cell
 	_grid.queue_redraw()
-	# Arrow keys walk the grid and stay inside it; Tab leaves it.
+	# Arrow keys walk the grid and stay inside it; Tab leaves it (forward to
+	# the first stop after the board, backward to the last before it).
 	var first: Control = _hud.first_focus()
 	var info_last: Control = _hud.info_last_focus()
 	for pos: Vector2i in _cells:
@@ -2389,22 +2500,58 @@ func _neighbor_path(cell: GridCell, target: Vector2i) -> NodePath:
 	return cell.get_path_to(other)
 
 
-## Tab order: grid -> tray -> buttons -> score / gauge / wave / collectors ->
-## grid. The grid end of the chain is the cursor cell.
-func _link_tab_order() -> void:
+## TAB ORDER (spec 15.34 draft): Levels -> the count line in its drawn
+## order (wave readout, score, Observers readout, par chip) -> combo goals
+## -> gauge (Hud.info_chain()) -> the board
+## (the cursor cell) -> Turn -> Remove (while shown) -> the hint chip's
+## buttons (while shown) -> tray -> Rewind -> To wave 1 -> Hint -> Tutorial
+## -> Restart -> Notes -> Pulse -> flag -> Settings (Hud.control_chain())
+## -> Levels. Only shown stops; linked both ways, again whenever a part of
+## it shows or hides (the HUD's focus_order_changed, the context pair, the
+## chip). Every other cell links like the cursor cell, so Tab from any
+## cell leaves the board forward and Shift+Tab backward.
+func _on_hud_focus_order_changed() -> void:
+	if _hud == null or _cells.is_empty():
+		return
+	_link_tab_order()
+
+
+## TAB ORDER: the whole chain as it is now (above); empty before the grid.
+func tab_chain() -> Array[Control]:
+	var chain: Array[Control] = []
 	var cell: GridCell = _cells.get(_cursor)
-	if cell == null or not cell.is_inside_tree():
+	if _hud == null or cell == null or not cell.is_inside_tree():
+		return chain
+	chain.append_array(_hud.info_chain())
+	chain.append(cell)
+	if _hud.context_buttons != null and _hud.context_buttons.is_visible_in_tree():
+		for button: Button in _hud.context_buttons.shown_buttons():
+			chain.append(button)
+	if _hint != null:
+		for button: Button in _hint.focus_buttons():
+			if button.is_visible_in_tree():
+				chain.append(button)
+	chain.append_array(_hud.control_chain())
+	return chain
+
+
+func _link_tab_order() -> void:
+	var chain: Array[Control] = tab_chain()
+	if chain.size() < 2:
 		return
-	var first: Control = _hud.first_focus()
-	var last: Control = _hud.last_focus()
-	var info_first: Control = _hud.info_first_focus()
-	var info_last: Control = _hud.info_last_focus()
-	if first == null or last == null or info_first == null or info_last == null:
-		return
-	first.focus_previous = first.get_path_to(cell)
-	last.focus_next = last.get_path_to(info_first)
-	info_first.focus_previous = info_first.get_path_to(last)
-	info_last.focus_next = info_last.get_path_to(cell)
+	var count: int = chain.size()
+	var cell_at: int = chain.find(_cells.get(_cursor))
+	for index: int in count:
+		var control: Control = chain[index]
+		control.focus_next = control.get_path_to(chain[(index + 1) % count])
+		control.focus_previous = control.get_path_to(chain[(index - 1 + count) % count])
+	var after: Control = chain[(cell_at + 1) % count]
+	var before: Control = chain[(cell_at - 1 + count) % count]
+	for pos: Vector2i in _cells:
+		var other: GridCell = _cells[pos]
+		if other.is_inside_tree():
+			other.focus_next = other.get_path_to(after)
+			other.focus_previous = other.get_path_to(before)
 
 
 func _default_cursor() -> Vector2i:
@@ -2430,7 +2577,8 @@ func _layout() -> void:
 	var total: Vector2 = size
 	var portrait: bool = _hud != null and _hud.is_portrait()
 	if _tutorial != null:
-		_tutorial.right_margin = Hud.reserved_width_for(total)
+		# No side panel (spec 15.34 draft): the tutorial has the whole width.
+		_tutorial.right_margin = 0.0
 	if _dialog_text != null:
 		var text_width: float = clampf(total.x - 120.0, 200.0, 560.0)
 		if portrait:
@@ -2442,40 +2590,28 @@ func _layout() -> void:
 		_dialog_title.custom_minimum_size = _dialog_text.custom_minimum_size
 		_dialog_caps.custom_minimum_size = _dialog_text.custom_minimum_size
 		_fit_dialog_height()
-	if _grid_size.x <= 0 or _grid_size.y <= 0:
+	if _grid_size.x <= 0 or _grid_size.y <= 0 or _hud == null:
 		return
-	var area: Rect2
-	var least: float = MIN_CELL_SIZE
-	if _hud != null and _hud.is_portrait():
-		# Portrait (spec 15.25): the grid between the HUD's info strip and
-		# its control panel (in the page's coordinates when it scrolls).
-		_hud.set_grid_size(_grid_size)
-		_update_page()
-		area = _hud.board_area()
-		least = UiStyle.PORTRAIT_MIN_CELL
-		if _tutorial != null:
-			# The tutorial keeps the strip and the control panel clear when
-			# it fits between them (it may cover them otherwise); not on a
-			# page that scrolls, where they move.
-			var paged: bool = _page_scroll != null
-			_tutorial.top_margin = 0.0 if paged else area.position.y
-			_tutorial.bottom_margin = 0.0 if paged else maxf(0.0, total.y - area.end.y)
-	else:
-		var panel: float = Hud.reserved_width_for(total)
-		if UiStyle.is_tall_landscape(total):
-			# A tall sideways screen (spec 15.16 amendment 2026-11-22): the
-			# grid centred between the window's left edge and the rail.
-			panel -= Hud.edge_for(total)
-		var margin: float = board_margin()
-		area = Rect2(
-			margin, margin,
-			maxf(40.0, total.x - panel - margin * 2.0), maxf(40.0, total.y - margin * 2.0))
-	# Room for the edge marks on tablets (board_cell_for()); phones and
-	# 16:9 screens fit the grid as before.
-	var clear: bool = UiStyle.is_tall_landscape(total) if not portrait else total.x > UiStyle.PORTRAIT_MAX_WIDTH + 0.5
-	_cell_size = board_cell_for(area.size, _grid_size, clear, least, max_cell_for(total, portrait))
+	# LAYOUT (spec 15.34 draft): the HUD lays its parts out from
+	# BoardLayout.plan(); the cell and the grid's place are the plan's
+	# (rects.board is the grid without its margin, in the page's
+	# coordinates when the page scrolls). area is the board with its margin.
+	_hud.set_grid_size(_grid_size)
+	_update_page()
+	var plan: Dictionary = _hud.layout_plan()
+	var area: Rect2 = _hud.board_area()
+	var rects: Dictionary = plan.get("rects", {})
+	_cell_size = maxf(1.0, float(plan.get("cell", MIN_CELL_SIZE)))
+	var board_rect: Rect2 = rects.get(&"board", area) as Rect2
+	if _tutorial != null:
+		# Upright the tutorial keeps the header and the control rows clear
+		# when it fits between them (it may cover them otherwise); not on a
+		# page that scrolls, where they move.
+		var paged: bool = _page_scroll != null
+		_tutorial.top_margin = 0.0 if paged or not portrait else area.position.y
+		_tutorial.bottom_margin = 0.0 if paged or not portrait else maxf(0.0, total.y - area.end.y)
 	var pixels: Vector2 = Vector2(_grid_size) * _cell_size
-	_origin = (area.position + (area.size - pixels) * 0.5).floor()
+	_origin = (board_rect.position + (board_rect.size - pixels) * 0.5).floor()
 	for pos: Vector2i in _cells:
 		var cell: GridCell = _cells[pos]
 		cell.custom_minimum_size = Vector2(_cell_size, _cell_size)
@@ -2492,7 +2628,7 @@ func _layout() -> void:
 		_place_flash_label()
 	_frame.queue_redraw()
 	var bottom: float = _origin.y + pixels.y
-	_floor_room = maxf(0.0, area.end.y - bottom)
+	_floor_room = floor_room(rects, bottom, area.end.y)
 	# The floor and its reflection belong to the landscape stage.
 	if portrait:
 		_backdrop.set_floor(EntropyBackdrop.NO_FLOOR, _cell_size, 0.0)
@@ -2500,6 +2636,59 @@ func _layout() -> void:
 		_backdrop.set_floor(bottom, _cell_size, _floor_room)
 	_stage_dirty = true
 	queue_redraw()
+	_refresh_context()
+	if not _upright_said and UiStyle.form() == UiStyle.FORM_SIDEWAYS:
+		_maybe_upright_line.call_deferred()
+
+
+## The room under the grid's `bottom` edge, where the stage's floor and its
+## reflection lie (StageLight.reflection_shown()): down to the top of the
+## nearest part of the layout plan's `rects` below the grid (the control row,
+## Pulse, the key line), or to `area_end` (the board area's bottom) when no
+## part is below it. The stacked layout centres the board in the height it
+## has, so a tall window has room there (spec 15.34).
+static func floor_room(rects: Dictionary, bottom: float, area_end: float) -> float:
+	var below: float = INF
+	for id: Variant in rects:
+		if id == &"board":
+			continue
+		var rect: Rect2 = rects[id]
+		if rect.position.y >= bottom - 0.5:
+			below = minf(below, rect.position.y)
+	return maxf(0.0, (below if below < INF else area_end) - bottom)
+
+
+## Where the hint chip may go on the board screen: the band between the
+## lowest part of the layout plan's `rects` above the board and the highest
+## part below it (the header and the control row; the window's top or
+## `fallback`'s bottom when there is none), across `width` less `side` on
+## each side, so the chip is under no part of the HUD. Parts beside the
+## board (the wings, spec 15.34 draft B.2) narrow it to the room between
+## them. `fallback` when the plan has no board.
+static func chip_band(rects: Dictionary, width: float, side: float, fallback: Rect2) -> Rect2:
+	if not rects.has(&"board"):
+		return fallback
+	var board: Rect2 = rects[&"board"]
+	var top: float = 0.0
+	var bottom: float = INF
+	var left: float = 0.0
+	var right: float = width
+	for id: Variant in rects:
+		if id == &"board":
+			continue
+		var rect: Rect2 = rects[id]
+		if rect.end.y <= board.position.y + 0.5:
+			top = maxf(top, rect.end.y)
+		elif rect.position.y >= board.end.y - 0.5:
+			bottom = minf(bottom, rect.position.y)
+		elif rect.end.x <= board.position.x + 0.5:
+			# Beside the board (the wings, spec 15.34 draft B.2).
+			left = maxf(left, rect.end.x)
+		elif rect.position.x >= board.end.x - 0.5:
+			right = minf(right, rect.position.x)
+	if bottom == INF:
+		bottom = maxf(fallback.end.y, board.end.y)
+	return Rect2(left + side, top, maxf(40.0, right - left - 2.0 * side), maxf(0.0, bottom - top))
 
 
 ## Gives the stage (EntropyBackdrop.set_pills()) each operator's pill box
@@ -2551,14 +2740,21 @@ func _feed_stage(force: bool = false) -> void:
 		_backdrop.set_pill_levels(_stage_levels, _stage_weights)
 
 
-## Portrait form: makes the board screen one page that scrolls (see NODES)
-## while the font scale is above 1.0 and the screen is shorter than the HUD
-## needs for 24 px cells, and undoes it otherwise. The page is as tall as
-## that need.
+## Makes the board screen one page that scrolls (see NODES) while the HUD's
+## plan needs more height than the screen has (Hud.page_min_height(), the
+## plan's page_scroll step), and undoes it otherwise. The page is as tall as
+## that need. Making or undoing the page moves the grid and the HUD to
+## another parent, which would cancel a press on them (the release would
+## never come), so while a pointer is pressed (_page_held()) the change
+## waits and _process() makes it after the release. A re-fit within one
+## form does this, for example while a flip waits for the press to end.
 func _update_page() -> void:
-	var need: float = _hud.portrait_min_height()
-	var wanted: bool = ThemePalette.font_scale() > 1.0 + 0.001 and need > size.y + 0.5
-	if wanted and _page_scroll == null:
+	var need: float = _hud.page_min_height()
+	var wanted: bool = need > size.y + 0.5
+	_page_pending = wanted != (_page_scroll != null) and _page_held()
+	if _page_pending:
+		pass  # the change waits for the release (see above)
+	elif wanted and _page_scroll == null:
 		_page_scroll = ScrollContainer.new()
 		_page_scroll.name = "PageScroll"
 		_page_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -2590,6 +2786,11 @@ func _update_page() -> void:
 		_page.custom_minimum_size = Vector2(0.0, need)
 
 
+## True while a pointer press, a drag or a touch on the board is under way.
+func _page_held() -> bool:
+	return _pointer_down or _dragging or _touch_index >= 0
+
+
 ## The nodes the page holds, in their drawing order.
 func _page_nodes() -> Array[Node]:
 	return [_frame, _grid, _path_layer, _wave_layer, _operator_layer, _crystal, _particle_layer, _rewind_fx, _film, _overlay, _hud, _banner_holder]
@@ -2605,33 +2806,6 @@ func _move_page_nodes(home: Control) -> void:
 	_hud.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	if focused != null and is_instance_valid(focused) and focused.is_inside_tree() and focused.is_visible_in_tree():
 		focused.grab_focus.call_deferred()
-
-
-## The board's cell for a grid of `grid` cells in an area of `area` px
-## (pure): the largest whole cell that fits, between `least` and `most`.
-## `tall` (a tablet: a tall sideways screen, UiStyle.is_tall_landscape(),
-## or an upright one wider than UiStyle.PORTRAIT_MAX_WIDTH; spec 15.16 and
-## 15.25 amendments 2026-11-22): the grid also keeps LOST_MARK_REACH cells
-## free on every side, so the Emitter tags and the lost-particle crosses at
-## its edge stay inside the window and clear of the rail; the grid is
-## centred in the area, so that room is on both sides.
-static func board_cell_for(area: Vector2, grid: Vector2i, tall: bool, least: float, most: float) -> float:
-	var extra: float = LOST_MARK_REACH * 2.0 if tall else 0.0
-	var fit: float = floorf(minf(area.x / (float(maxi(1, grid.x)) + extra), area.y / (float(maxi(1, grid.y)) + extra)))
-	return clampf(fit, least, maxf(least, most))
-
-
-## The largest cell on a `view` sized board screen (pure): MAX_CELL_SIZE on a
-## phone and on 16:9 screens; on an upright tablet (wider than
-## UiStyle.PORTRAIT_MAX_WIDTH) it grows with the width, and on a tall
-## sideways screen with the height past 720, so a small grid fills a tablet
-## as it filled the old scaled-up base (amendments 2026-11-22).
-static func max_cell_for(view: Vector2, portrait: bool) -> float:
-	if portrait:
-		return floorf(MAX_CELL_SIZE * maxf(1.0, view.x / UiStyle.PORTRAIT_MAX_WIDTH))
-	if UiStyle.is_tall_landscape(view):
-		return floorf(MAX_CELL_SIZE * maxf(1.0, view.y / UiStyle.BASE_HEIGHT))
-	return MAX_CELL_SIZE
 
 
 ## The room around the grid area: BOARD_MARGIN, or
@@ -2752,6 +2926,8 @@ func _announce(text: String) -> void:
 func _set_status(text: String, is_error: bool = false, spoken: String = "") -> void:
 	if not _writing_cue:
 		_cue_shown = false
+	if not _writing_upright:
+		_upright_shown = false
 	if _hud != null:
 		_hud.set_status(text, is_error, spoken, _writing_cue, cue_short_text() if _writing_cue else "")
 
@@ -2770,6 +2946,47 @@ func _show_cue(announce: bool = true) -> void:
 		_announce(cue_text(false))
 
 
+## True while UPRIGHT_LINE is on the status line (UPRIGHT LINE).
+func is_upright_line_shown() -> bool:
+	return _upright_shown
+
+
+## UPRIGHT LINE: shows it when it is due (sideways, the cell under the
+## plan's floor, not yet said on this visit, nothing else on the status
+## line that it would replace, the board open for planning).
+func _maybe_upright_line() -> void:
+	if _upright_said or _upright_shown or _cue_shown or UiStyle.form() != UiStyle.FORM_SIDEWAYS:
+		return
+	if _hud == null or not _can_edit() or _grid_size.x <= 0:
+		return
+	var floor_px: float = float(_hud.layout_plan().get(&"floor", 0.0))
+	if _cell_size >= floor_px - 0.001:
+		return
+	_show_upright_line(true)
+
+
+## Writes UPRIGHT_LINE on the status line (`announce`: and to screen
+## readers).
+func _show_upright_line(announce: bool) -> void:
+	var line: String = I18n.t(UPRIGHT_LINE)
+	_writing_upright = true
+	_set_status(line)
+	_writing_upright = false
+	_upright_shown = true
+	_upright_said = true
+	if announce:
+		_announce(line)
+
+
+## A player action ends the upright line: the plan status comes back.
+func _dismiss_upright_line() -> void:
+	if not _upright_shown:
+		return
+	_upright_shown = false
+	if session != null and not session.is_finished and not _replaying and not _ending:
+		_set_plan_status()
+
+
 ## The first board action ends the cue: the plan status comes back, unless
 ## something else has already written the status line.
 func _dismiss_cue() -> void:
@@ -2778,6 +2995,9 @@ func _dismiss_cue() -> void:
 	_cue_shown = false
 	if session != null and not session.is_finished and not _replaying and not _ending:
 		_set_plan_status()
+	# The upright line waited for the cue (UPRIGHT LINE).
+	if not _upright_said and UiStyle.form() == UiStyle.FORM_SIDEWAYS:
+		_maybe_upright_line.call_deferred()
 
 
 ## GraphicsGuard switched to Light (it announced it already).
@@ -2838,6 +3058,8 @@ func _stop_everything() -> void:
 	_hover = NO_CELL
 	_history.clear()
 	_rewind_marks.clear()
+	_par_peaks.clear()
+	_par_wave_peak = 0
 	_stamina_note = ""
 	_rewind_key_down = false
 	_shown_points = 0
@@ -3050,6 +3272,8 @@ func _restore(resume: Dictionary) -> bool:
 	var layouts: Array = turns
 	var marks: Variant = resume.get("rewind_marks", [])
 	var mark_list: Array = marks if marks is Array else []
+	var peaks: Variant = resume.get("par_peaks", [])
+	var peak_list: Array = peaks if peaks is Array else []
 	for layout: Variant in layouts:
 		if not (layout is Array) or session.is_finished:
 			break
@@ -3059,16 +3283,22 @@ func _restore(resume: Dictionary) -> bool:
 		_history.append(_layout_snapshot())
 		var at: int = _rewind_marks.size()
 		_rewind_marks.append(_clean_mark(mark_list[at] if at < mark_list.size() else null))
+		var saved_peak: Variant = peak_list[at] if at < peak_list.size() else 0
+		_par_peaks.append(maxi(int(saved_peak) if saved_peak is int or saved_peak is float else 0, _operators_now()))
 		session.resolve_pulse()
 	if session.is_finished:
 		# A finished level cannot be continued: start it again instead.
 		session = GameSession.create(level)
 		_history.clear()
 		_rewind_marks.clear()
+		_par_peaks.clear()
+		_par_wave_peak = 0
 		return false
 	session.begin_plan()
 	var now: Array = current
 	_apply_layout(now)
+	var saved_wave_peak: Variant = resume.get("par_wave_peak", 0)
+	_par_wave_peak = maxi(int(saved_wave_peak) if saved_wave_peak is int or saved_wave_peak is float else 0, _operators_now())
 	# The hint state of the wave being planned (spec 15.19: a rewind after
 	# Settings puts back what was recorded before it).
 	if resume.has("hint_mark"):
@@ -3083,7 +3313,7 @@ func _block_reason(pos: Vector2i) -> String:
 	if not session.grid.in_bounds(pos):
 		return I18n.t("outside the grid")
 	if session.grid.has_operator(pos):
-		return I18n.t("cell already holds an operator")
+		return I18n.t("This cell is taken. Pick an empty cell, or move the operator first.")
 	match session.grid.cell_kind(pos):
 		GameTypes.CellKind.WALL:
 			return I18n.t("cell is a %s") % Names.BARRIER
@@ -3189,6 +3419,8 @@ func _on_key_bindings_changed(_action: StringName) -> void:
 	_update_all_cell_a11y()
 	if _cue_shown:
 		_show_cue(false)
+	elif _upright_shown:
+		_show_upright_line(false)
 	elif _can_edit():
 		_set_plan_status()
 
@@ -3208,6 +3440,10 @@ func _on_operators_changed() -> void:
 	# any route (a removal does not light it again).
 	if session.grid.operator_count() > 0:
 		_guide_spent = true
+		_guide_hold = false
+	# PAR: an operator placed and removed later still counts (ParCount).
+	_par_wave_peak = maxi(_par_wave_peak, _operators_now())
+	_refresh_par()
 	_sync_operator_views(true)
 	# A Tide's ghost still falling must not draw a sign the grid no longer has.
 	if _particle_layer != null:
@@ -3253,6 +3489,7 @@ func _refresh_selection() -> void:
 	if _hud != null:
 		_hud.operator_tray.set_armed(_armed)
 		_hud.set_edit_enabled(_can_edit() and (_edit_target() != NO_CELL or _armed >= 0))
+		_refresh_context()
 	if _overlay != null:
 		_overlay.queue_redraw()
 	_update_cell_a11y(_cursor)
@@ -3371,17 +3608,12 @@ static func shown_gain(raw_after: int, score_gained: int, finished: bool) -> int
 	return maxi(0, raw_after) - (raw_after - score_gained)
 
 
-## A wave's points with their sign for the score display: "+120", "-50".
-static func signed_points(points: int) -> String:
-	return "-%d" % -points if points < 0 else "+%d" % points
-
-
 func _refresh_turn_info() -> void:
 	# The turn itself is the HUD's WaveIndicator, which the WavePacer drives.
 	if session.is_finished:
-		_hud.wave_preview.set_wave([], I18n.t("Waves"), I18n.t("No more waves."))
+		_hud.wave_indicator.set_wave_particles([], I18n.t("Waves"), I18n.t("No more waves."))
 	else:
-		_hud.wave_preview.set_wave(session.get_wave_preview())
+		_hud.wave_indicator.set_wave_particles(session.get_wave_preview())
 	_hud.set_required_combos(level.required_combos, session.combo_ids_triggered)
 	var wave_turn: int = session.turn_index
 	if session.god_mode and session.turns_total > 0:
@@ -3398,6 +3630,35 @@ func _show_all_controls() -> bool:
 	return node != null and bool(node.get("show_all_controls"))
 
 
+## The player's "Auto-pulse timer" setting is Off (HudReveal hides the
+## countdown on Pulse then; false without SettingsManager).
+func _timer_off() -> bool:
+	var node: Node = ThemePalette.settings()
+	return node != null and StringName(str(node.get("auto_pulse_timer"))) == WavePacer.WaveClock.TIMER_OFF
+
+
+## PAR (spec 15.38): the number of operators on the board now.
+func _operators_now() -> int:
+	return session.grid.operator_count() if session != null else 0
+
+
+## PAR: the count the chip shows now (ParCount.used_so_far()).
+func par_used() -> int:
+	return ParCount.used_so_far(_par_peaks, maxi(_par_wave_peak, _operators_now()))
+
+
+## PAR: the stored solution's count (ParCount.of_solution()).
+func par_best() -> int:
+	return ParCount.of_solution(level)
+
+
+## PAR: writes the HUD's par chip again (HudReveal shows it from level 2).
+func _refresh_par() -> void:
+	if _hud == null or _hud.par_chip == null or level == null:
+		return
+	_hud.par_chip.set_par(ParCount.label_for(level), par_used(), par_best(), level.total_stock())
+
+
 ## Everything in the HUD from the session's current state.
 func _refresh_hud() -> void:
 	var world_name: String = ""
@@ -3408,7 +3669,7 @@ func _refresh_hud() -> void:
 	_hud.score_display.set_thresholds(level.star_2, level.star_3)
 	_hud.score_display.set_score(session.score, false)
 	_hud.score_display.set_multiplier(1)
-	_hud.score_display.set_gain_text("")
+	_hud.score_display.clear_gain()
 	_hud.score_display.set_won(session.outcome == GameTypes.OUTCOME_WIN)
 	_hud.set_entropy_visible(session.entropy_enabled)
 	if session.entropy_enabled:
@@ -3417,16 +3678,18 @@ func _refresh_hud() -> void:
 	_refresh_turn_info()
 	_refresh_zones(_delivered_now())
 	_refresh_stock()
+	_refresh_par()
 	# The controls this level introduces (HudReveal; every one with the
 	# "Show all controls" setting). After the stock, which hides the tiles the
 	# level does not offer, so the HUD lays out once with both.
-	_hud.apply_reveal(HudReveal.shown_controls(level, _show_all_controls()))
+	_hud.apply_reveal(HudReveal.shown_controls(level, _show_all_controls(), _timer_off()))
 	if session.is_finished:
 		_hud.set_mode(Hud.MODE_LOCKED)
 	else:
 		_hud.set_mode(Hud.MODE_PLAN)
 	_hud.operator_tray.set_armed(_armed)
 	_hud.set_edit_enabled(_can_edit() and (_edit_target() != NO_CELL or _armed >= 0))
+	_refresh_context()
 
 
 func _update_all_cell_a11y() -> void:
@@ -3601,6 +3864,7 @@ func _on_cell_focus_entered(pos: Vector2i) -> void:
 		_hint.set_cursor(pos)
 	if _hud != null:
 		_hud.set_edit_enabled(_can_edit() and (_edit_target() != NO_CELL or _armed >= 0))
+		_refresh_context()
 	if not _silent_focus:
 		var events: GameEventsScript = _events()
 		if events != null:
@@ -3614,6 +3878,42 @@ func _on_cell_focus_exited() -> void:
 	_overlay.queue_redraw()
 	if _hint != null:
 		_hint.set_cursor(NO_CELL)
+	# CONTEXT BUTTONS: once the focus has landed (on a button they stay).
+	_refresh_context.call_deferred()
+
+
+## CONTEXT BUTTONS (header): shows Turn and Remove beside context_target(),
+## or hides them; a button that had the focus gives it to the cursor cell.
+func _refresh_context() -> void:
+	if _hud == null or _hud.context_buttons == null or not is_inside_tree():
+		return
+	var target: Vector2i = context_target()
+	if target == NO_CELL or _cell_size <= 1.0:
+		var had_focus: bool = _hud.context_buttons.has_focus_inside()
+		_hud.hide_context()
+		_link_context_tab()
+		if had_focus:
+			_focus_cursor()
+		return
+	# Cell rects in the HUD's coordinates (the grid and the HUD share a
+	# parent, the board or the scrolling page; global rects keep it true).
+	var offset: Vector2 = _grid.get_global_rect().position - _hud.get_global_rect().position
+	var op: Rect2 = Rect2(offset + _cell_rect(target).position, Vector2(_cell_size, _cell_size))
+	var blocked: Array[Rect2] = []
+	for pos: Vector2i in _op_views:
+		if pos != target:
+			blocked.append(Rect2(offset + _cell_rect(pos).position, Vector2(_cell_size, _cell_size)))
+	_hud.show_context(op, _hud.board_area(), blocked)
+	_link_context_tab()
+
+
+## CONTEXT BUTTONS (header): Tab runs cursor cell -> Turn -> Remove -> the
+## next stop while the buttons show; cell -> next stop while they are hidden
+## (the whole chain: _link_tab_order()).
+func _link_context_tab() -> void:
+	if _hud == null or _hud.context_buttons == null or _cells.is_empty():
+		return
+	_link_tab_order()
 
 
 func _on_hud_focus_entered() -> void:
@@ -4045,6 +4345,7 @@ func _show_dialog(mode: StringName, title: String, body: String, button_text: St
 		_silent_focus = false
 	if _hud != null:
 		_hud.set_edit_enabled(false)
+		_refresh_context()
 
 
 ## Portrait form (spec 15.25): a body text taller than the window leaves
@@ -4105,6 +4406,7 @@ func _on_tutorial_closed() -> void:
 	if session != null and not session.is_finished:
 		_set_plan_status()
 		_announce(I18n.t("Tutorial closed. %s") % _plan_status(false))
+		_maybe_upright_line.call_deferred()
 
 
 func _on_dialog_tutorial_pressed() -> void:
@@ -4128,9 +4430,9 @@ func _show_load_error(n: int) -> void:
 		_hud.score_display.set_thresholds(0, 0)
 		_hud.score_display.set_score(0, false)
 		_hud.score_display.set_multiplier(1)
-		_hud.score_display.set_gain_text("")
+		_hud.score_display.clear_gain()
 		_hud.score_display.set_won(false)
-		_hud.wave_preview.set_wave([])
+		_hud.wave_indicator.set_wave_particles([] as Array[Dictionary])
 		_hud.set_zones([])
 		_hud.operator_tray.set_stock([0, 0, 0, 0], [0, 0, 0, 0])
 		_hud.operator_tray.set_armed(-1)
@@ -4696,8 +4998,8 @@ func _begin_replay(result: TurnResult) -> void:
 	_refresh_selection()
 	_hud.set_mode(Hud.MODE_REPLAY)
 	_hud.score_display.set_multiplier(1)
-	_hud.score_display.set_gain_text("")
-	_hud.wave_preview.set_wave(_spawned_wave(result), I18n.t("This wave"))
+	_hud.score_display.clear_gain()
+	_hud.wave_indicator.set_wave_particles(_spawned_wave(result), I18n.t("This wave"))
 	_banner_left = 0.0
 	_banner_holder.visible = false
 	_particle_layer.clear(true)
@@ -4714,7 +5016,7 @@ func _begin_replay(result: TurnResult) -> void:
 	_start_step(0)
 
 
-## The wave of the turn being replayed, in WavePreview format.
+## The wave of the turn being replayed, in GameSession.get_wave_preview() format.
 func _spawned_wave(result: TurnResult) -> Array[Dictionary]:
 	var by_source: Dictionary[Vector3i, Dictionary] = {}
 	var order: Array[Vector3i] = []
@@ -4885,7 +5187,7 @@ func _show_collect(event: Dictionary, show: bool) -> void:
 	_float_text(at - Vector2(0.0, _cell_size * 0.2), "+%d" % points, ThemePalette.good())
 	_refresh_zones(_shown_delivered)
 	_update_cell_a11y(pos)
-	_hud.score_display.set_gain_text("+%d" % (_shown_points * _shown_multiplier))
+	_hud.score_display.set_gain(_shown_points * _shown_multiplier)
 
 
 func _show_lost(event: Dictionary, show: bool) -> void:
@@ -4964,7 +5266,7 @@ func _show_combo(event: Dictionary, show: bool) -> void:
 	if not show:
 		return
 	_hud.score_display.set_multiplier(_shown_multiplier)
-	_hud.score_display.set_gain_text("+%d" % (_shown_points * _shown_multiplier))
+	_hud.score_display.set_gain(_shown_points * _shown_multiplier)
 	var text: String = "%s x%d" % [combo_name, multiplier]
 	_float_text(
 		_cell_center(pos) - Vector2(0.0, _cell_size * 0.45), text, UiStyle.color(&"status.warn"), 1.3,
@@ -5096,7 +5398,7 @@ func _finish_replay() -> void:
 	_hud.score_display.set_multiplier(result.multiplier)
 	_hud.score_display.set_score(session.score, true)
 	var raw_score: int = session.scoring.score if session.scoring != null else session.score
-	_hud.score_display.set_gain_text(signed_points(shown_gain(raw_score, result.score_gained, session.is_finished)))
+	_hud.score_display.set_gain(shown_gain(raw_score, result.score_gained, session.is_finished))
 	if session.entropy_enabled:
 		_hud.entropy_gauge.set_chaos(session.chaos, not skipped)
 		_backdrop.set_chaos(session.chaos, not skipped)
@@ -5207,6 +5509,9 @@ func _enter_plan(status: String = "", spoken: String = "") -> void:
 	_update_all_cell_a11y()
 	if status.is_empty():
 		_set_plan_status()
+		# A line that waited for the replay (UPRIGHT LINE).
+		if not _upright_said and UiStyle.form() == UiStyle.FORM_SIDEWAYS:
+			_maybe_upright_line.call_deferred()
 	else:
 		_set_status(status, false, spoken)
 	if is_inside_tree() and get_viewport().gui_get_focus_owner() == null:
@@ -5273,16 +5578,16 @@ func _begin_ending() -> void:
 				spoken += " " + I18n.t("The grid crystallizes.")
 		GameTypes.OUTCOME_OVERLOAD:
 			_show_flash(I18n.t(Names.ENDING_OVERLORD).to_upper(), ThemePalette.stage_chaos())
-			spoken = I18n.t("%s at %d percent: chaos rules. Level failed.") % [I18n.t(Names.ENDING_OVERLORD), roundi(session.chaos)]
+			spoken = I18n.t("%s at %d percent: chaos rules. This try is over; Retry starts fresh.") % [I18n.t(Names.ENDING_OVERLORD), roundi(session.chaos)]
 		GameTypes.OUTCOME_STASIS:
 			_show_flash(I18n.t(Names.ENDING_BASIS).to_upper(), GameTypes.COLOR_STASIS)
 			# Everything greys out.
 			_grid.modulate = Color(0.55, 0.57, 0.62)
 			_operator_layer.modulate = Color(0.55, 0.57, 0.62)
-			spoken = I18n.t("%s at %d percent chaos: the board is all order. Level failed.") % [I18n.t(Names.ENDING_BASIS), roundi(session.chaos)]
+			spoken = I18n.t("%s at %d percent chaos: the board is all order. This try is over; Retry starts fresh.") % [I18n.t(Names.ENDING_BASIS), roundi(session.chaos)]
 		_:
-			_show_flash(I18n.t("INCOMPLETE"), ThemePalette.text_dim())
-			spoken = I18n.t("Level not completed. %s") % _incomplete_reason(summary)
+			_show_flash(I18n.t("NOT YET"), ThemePalette.text_dim())
+			spoken = I18n.t("Not yet. %s") % _incomplete_reason(summary)
 	_announce(spoken)
 	_end_left = END_SECONDS_REDUCED if reduced else END_SECONDS
 	if _crystal.mode == CrystalField.MODE_FINALE and not reduced:
@@ -5329,13 +5634,19 @@ func _go_level_complete() -> void:
 		events.navigate.emit(&"level_complete", _level_complete_params())
 
 
+## The params of the result screen for the ended session (tests read them
+## here: test_result_tabs_smoke's par line).
+func level_complete_params() -> Dictionary:
+	return _level_complete_params()
+
+
 ## The params of the result screen for the ended session.
 func _level_complete_params() -> Dictionary:
 	var best: int = session.score
 	var saves: SaveScript = _saves()
 	if saves != null:
 		best = saves.get_best_score(level_number)
-	return {
+	var params: Dictionary = {
 		"level_number": level_number,
 		"outcome": session.outcome,
 		"score": session.score,
@@ -5352,6 +5663,10 @@ func _level_complete_params() -> Dictionary:
 		# when the language changes (spec 15.22).
 		"attempt_record": session.get_attempt_record(),
 	}
+	# PAR (spec 15.38): only where the chip shows (HudReveal from level 2).
+	if HudReveal.shown(&"ParChip", level, _show_all_controls()):
+		params["par"] = {"used": par_used(), "best": par_best()}
+	return params
 
 
 # ----------------------------------------------------------------------------
@@ -5513,6 +5828,8 @@ func _show_flash(text: String, color: Color) -> void:
 
 func _process(delta: float) -> void:
 	_log_tick(delta)
+	if _page_pending and not _page_held():
+		_update_page()
 	if _pointer_down and not _dragging and not _long_press_done:
 		_press_time += delta
 		if _press_time >= LONG_PRESS_SECONDS and _pointer_pos.distance_to(_press_pos) <= TAP_SLOP:
@@ -5561,14 +5878,15 @@ func _process(delta: float) -> void:
 func _on_setting_changed(key: StringName, _value: Variant) -> void:
 	if not _built:
 		return
-	if key == &"show_all_controls":
-		# The HUD's controls only: no reload, so the wave and the placed
+	if key == &"show_all_controls" or key == &"auto_pulse_timer":
+		# The HUD's controls only (the timer setting shows or hides the
+		# countdown on Pulse): no reload, so the wave and the placed
 		# operators stay as they are.
 		_refresh_hud()
 		return
 	theme = UiStyle.theme()
 	_hud.apply_theme()
-	# The HUD panel's width follows the font scale (Hud.panel_width_for()).
+	# The HUD's parts follow the font scale (Hud.layout_plan()).
 	_layout()
 	ThemePalette.restyle_tree(_dialog)
 	_fill_dialog_caps()
@@ -5605,7 +5923,7 @@ func _on_mistakes_toggled(shown: bool) -> void:
 	_ui_pressed()
 	_show_mistakes = shown
 	_after_mistakes_changed()
-	_announce(I18n.t("Mistake markers shown.") if shown else I18n.t("Mistake markers hidden."))
+	_announce(I18n.t("Notes shown.") if shown else I18n.t("Notes hidden."))
 	_log_add("marks", {"on": shown})
 
 
@@ -5739,21 +6057,17 @@ func _set_hint_tier(tier: int) -> void:
 
 
 ## Tells the hint overlay where the pieces are and where its chip may go:
-## the board's part of the screen left of the HUD panel, inside the margin,
-## in the overlay's coordinates (spec 15.17: the chip never covers a piece).
+## the board's band between the header and the control row (chip_band() of
+## the HUD's layout plan), across the width less half the board's margin
+## on each side, in the overlay's coordinates (spec 15.17: the chip never
+## covers a piece; spec 15.34 draft: nor a part of the HUD).
 func _tell_hint_board() -> void:
 	if _hint == null or _overlay == null:
 		return
-	var visible_area: Rect2
-	if _hud != null and _hud.is_portrait():
-		# Portrait (spec 15.25): between the info strip and the control
-		# panel, in the same coordinates as _origin.
-		visible_area = _hud.board_area()
-	else:
-		var panel: float = Hud.reserved_width_for(size)
-		var margin: float = board_margin()
-		visible_area = Rect2(Vector2(margin, margin) * 0.5,
-			Vector2(maxf(40.0, size.x - panel - margin), maxf(40.0, size.y - margin)))
+	var visible_area: Rect2 = _hud.board_area() if _hud != null else Rect2(Vector2.ZERO, size)
+	if _hud != null:
+		var rects: Dictionary = _hud.layout_plan().get(&"rects", {}) as Dictionary
+		visible_area = chip_band(rects, size.x, board_margin() * 0.5, visible_area)
 	visible_area.position -= _origin
 	var pieces: Array[Vector2i] = _piece_cells()
 	if session != null:
@@ -5826,34 +6140,13 @@ func _refresh_hint_note() -> void:
 		_hint.refresh_keys()
 
 
-## While the hint chip is shown, Tab goes grid -> chip buttons -> HUD;
-## otherwise grid -> HUD (as _build_grid() links it).
+## While the hint chip is shown, Tab goes grid (and Turn / Remove) -> chip
+## buttons -> tray; otherwise grid -> tray (the whole chain:
+## _link_tab_order()).
 func _link_hint_tab() -> void:
 	if _hud == null or _cells.is_empty():
 		return
-	var first: Control = _hud.first_focus()
-	if first == null:
-		return
-	var buttons: Array[Button] = [] if _hint == null else _hint.focus_buttons()
-	var after: Control = first if buttons.is_empty() else buttons[0]
-	for pos: Vector2i in _cells:
-		var cell: GridCell = _cells[pos]
-		if cell.is_inside_tree() and after.is_inside_tree():
-			cell.focus_next = cell.get_path_to(after)
-	var cursor_cell: GridCell = _cells.get(_cursor)
-	for index: int in buttons.size():
-		var button: Button = buttons[index]
-		if not button.is_inside_tree():
-			continue
-		if index == 0:
-			if cursor_cell != null:
-				button.focus_previous = button.get_path_to(cursor_cell)
-		else:
-			button.focus_previous = button.get_path_to(buttons[index - 1])
-		if index == buttons.size() - 1:
-			button.focus_next = button.get_path_to(first)
-		else:
-			button.focus_next = button.get_path_to(buttons[index + 1])
+	_link_tab_order()
 
 
 func _on_hint_hide_pressed() -> void:
@@ -5877,6 +6170,15 @@ func _on_hint_restart_pressed() -> void:
 	restart_level()
 
 
+## What the status line says when the hint knows no way to win (spec 15.39):
+## the way back it names is one the level shows (Rewind from level 5, or on
+## every level with "Show all controls"), else only Restart.
+static func dead_end_words(p_level: LevelData, show_all: bool) -> String:
+	if HudReveal.shown(&"RewindControl", p_level, show_all):
+		return I18n.t("This try can't be won from here. Rewind a wave or restart.")
+	return I18n.t("This try can't be won from here. Restart for a fresh start.")
+
+
 ## One sentence for the status line when a new turn starts, the player has
 ## used a hint in this attempt and the board as it stands is not what the
 ## hint would pulse with ("" otherwise): the hints of a level are not over
@@ -5892,7 +6194,7 @@ func _hint_nudge(written: bool = true) -> String:
 		key = _shown_key(key)
 	var ask: String = "" if key.is_empty() else " " + I18n.t("Press %s for the hint.") % key
 	if tier == HintPlanner.TIER_LOST:
-		return I18n.t("The hint knows no way to win from here.") + ask
+		return dead_end_words(level, _show_all_controls()) + ask
 	if tier == HintPlanner.TIER_BROAD or tier == HintPlanner.TIER_CELL:
 		return I18n.t("This wave needs a new arrangement.") + ask
 	return ""
@@ -5939,6 +6241,8 @@ func _log_add(kind: String, extra: Dictionary = {}) -> void:
 	# The first board action ends the level's cue (spec 15.30).
 	if _cue_shown and (kind == "pulse" or ActionLog.PLAYER_KINDS.has(kind)):
 		_dismiss_cue()
+	if _upright_shown and (kind == "pulse" or ActionLog.PLAYER_KINDS.has(kind)):
+		_dismiss_upright_line()
 	if _log != null:
 		_log.add(kind, _log_wave(), extra)
 

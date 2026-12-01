@@ -28,21 +28,23 @@ extends SceneTree
 ##   default level 5: three steps, one with key and touch captions).
 ## On each it runs the layout measurer (screens/layout_measurer.gd): one row
 ## per fixed region ("page", "squeeze", "parent", every scroll, "text"), each
-## "short by N" px. On the board and the tutorial it also checks the HUD rail
-## width, row "rail" (style spec 4.3 / 5.4, LayoutMeasurer.rail_row(): 392 at
-## font scale 1.0 and below, at most 480; an upright --size such as 390x664
-## uses the portrait layout, which has no rail: the row is short by 0,
-## "portrait: no rail"). The layout form follows --size
-## (UiStyle.set_portrait_form).
+## "short by N" px. On the board and the tutorial it also checks that the HUD
+## has no side rail (spec 15.34: row "rail", short by 1 while a HUD/Panel is
+## there). The layout form follows --size (UiStyle.form_for(); with --touch
+## a sideways size under 540 points tall is the sideways form, spec 15.35).
 ## Vertical scrolling is allowed only in the regions spec section 4 / 5.4
-## names (SCROLL_OK; the portrait info strip only where the HUD's
-## strip_scrolls() says it is cut, or above font scale 1.0; the result's
-## outcome column only above font scale 1.0;
+## names (SCROLL_OK; the board screen's PageScroll only where the HUD's
+## layout_plan() took page_scroll, or above font scale 1.0; the result's
+## outcome column only above font scale 1.0; the HUD's wing parts where its
+## plan took wing_scroll, spec 15.35;
 ## upright, above font scale 1.0, also the splash and title pages and the
 ## play data question's text, SCROLL_OK_PORTRAIT_LARGE; the play data
 ## cards' text where card_may_scroll() says so, SCROLL_OK_CARD, spec 15.28
 ## 4.4);
 ## every other region must be short by 0.
+## SIDEWAYS_TUTORIAL_PINS: with --touch, a named region of a pinned
+## tutorial level at a pinned sideways size may be short by at most its
+## pin at font scale 2.0 (printed as PIN, not in the exit code).
 ##
 ## With a rendering display (not --headless) it also saves one PNG per state
 ## to --out DIR (default user://shots/), named
@@ -115,8 +117,8 @@ const SCROLL_OK: Dictionary = {
 	&"title": [],
 	&"level_select": ["Scroll"],
 	&"settings": ["Scroll"],
-	&"game": ["InfoScroll"],
-	&"tutorial": ["InfoScroll"],
+	&"game": [],
+	&"tutorial": [],
 	&"level_complete": ["SummaryScroll", "Scroll"],
 }
 ## Extra scroll regions allowed above font scale 1.0 (spec 4.4: the outcome
@@ -159,6 +161,42 @@ const WAITING_LEVEL: int = 19
 const CUE_LEVEL: int = 7
 const PILL_LEVEL: int = 9
 const WAITING_UNFED: Array = [{"op": "remove", "pos": [4, 7]}]
+## Short regions the sideways phone tutorial may still have at font scale
+## 2.0 (spec 15.35), by name: size -> {tutorial level: {"<region> <node>":
+## px}}. The region is a measurer row ("page", "parent", "squeeze", "text")
+## and the node the path its detail names ("page Tutorial/Panel" for a row
+## "page short by 4 (Tutorial/Panel at ...)"); a row that names more than
+## one node ("+1 more") is never pinned. With --touch only. They may only
+## fall: a region short by more than its pin, or with no pin, fails;
+## test_hud_layout_smoke's SIDEWAYS TUTORIAL pass opens every step of every
+## level at SIDEWAYS_TUTORIAL_SIZES (font 1.0 and 2.0, en) and also fails a
+## pin that is no longer taken. Empty since the R3 pre-fix: on a sideways
+## phone the caption gives way last (tutorial_player.gd, SIDEWAYS PHONES),
+## so every step fits, the SE 1st gen (568x270) included.
+const SIDEWAYS_TUTORIAL_PINS: Dictionary = {}
+## The sideways phones of that gate: the Galaxy S20 (752x290), the iPhone
+## SE 2nd gen (667x325) and the named exception, the SE 1st gen (568x270).
+const SIDEWAYS_TUTORIAL_SIZES: Array[Vector2] = [Vector2(752.0, 290.0), Vector2(667.0, 325.0), Vector2(568.0, 270.0)]
+
+
+## The name a SIDEWAYS_TUTORIAL_PINS entry gives the measurer row `row`:
+## "<region> <node path>", or "" when the row names more than one node.
+static func pin_name(row: Dictionary) -> String:
+	var detail: String = String(row.get("detail", ""))
+	if detail.is_empty() or detail.contains("(+"):
+		return ""
+	return "%s %s" % [String(row.get("region", "")), detail.get_slice(" at ", 0)]
+
+
+## The px the tutorial of `level` may be short by in row `row` on the
+## sideways phone `size_key` ("752x290") at font scale `scale` (0 when it
+## has no pin; see SIDEWAYS_TUTORIAL_PINS).
+static func tutorial_pin(size_key: String, level: int, scale: float, row: Dictionary) -> float:
+	if scale < 2.0 - 0.01:
+		return 0.0
+	var pins: Dictionary = (SIDEWAYS_TUTORIAL_PINS.get(size_key, {}) as Dictionary).get(level, {}) as Dictionary
+	var name: String = pin_name(row)
+	return 0.0 if name.is_empty() else float(pins.get(name, 0.0))
 
 
 ## True when the play data card of `shot` may scroll its Body in `view` at
@@ -170,6 +208,46 @@ static func card_may_scroll(shot: String, view: Vector2, scale: float, portrait:
 		"title_consent":
 			return portrait or (UiStyle.is_compact(view) and scale > 1.0 + 0.01)
 	return false
+
+
+## The layout measurer's rows for `screen` (of kind `kind`, shot name
+## `shot`) in `view` at font scale `scale`, `portrait` in the upright form:
+## the scroll regions this screen may use (SCROLL_OK and the rules above),
+## and on the board and the tutorial the "rail" row. _shoot() measures with
+## it, and test_hud_layout_smoke's sideways tutorial gate too.
+static func measure_screen(screen: Control, view: Rect2, kind: StringName, shot: String, scale: float, portrait: bool) -> Array[Dictionary]:
+	var allowed: PackedStringArray = PackedStringArray(SCROLL_OK.get(kind, []))
+	if card_may_scroll(shot, view.size, scale, portrait):
+		allowed.append_array(PackedStringArray(SCROLL_OK_CARD))
+	# The board screen scrolls as one page only where its layout plan gave
+	# way that far (BoardLayout's page_scroll, spec 15.34), or above font
+	# scale 1.0 (SCROLL_OK_LARGE).
+	var hud: Node = screen.find_child("HUD", true, false)
+	if (kind == &"game" or kind == &"tutorial") and hud != null and hud.has_method(&"layout_plan") \
+			and (hud.call(&"layout_plan") as Dictionary).get(&"steps", []).has(&"page_scroll"):
+		allowed.append("PageScroll")
+	if scale > 1.0 + 0.01:
+		allowed.append_array(PackedStringArray(SCROLL_OK_LARGE.get(kind, [])))
+		if portrait:
+			allowed.append_array(PackedStringArray(SCROLL_OK_PORTRAIT_LARGE.get(kind, [])))
+	# A wing that scrolls (BoardLayout's wing_scroll, spec 15.35) moves its
+	# parts past the window's edges by design: they count as scrolled.
+	var scrolled: Array[Control] = []
+	if (kind == &"game" or kind == &"tutorial") and hud != null and hud.has_method(&"wing_scrolls"):
+		var wings: Dictionary = hud.call(&"wing_scrolls") as Dictionary
+		for id: Variant in wings:
+			for part: Control in ((wings[id] as Dictionary)["parts"] as Array[Control]):
+				scrolled.append(part)
+	var rows: Array[Dictionary] = LayoutMeasurer.measure(screen, view, allowed, scale, scrolled)
+	if kind == &"game" or kind == &"tutorial":
+		# No side rail any more (spec 15.34): the HUD's parts stand on the
+		# stage in their plan rects.
+		var rail: Control = screen.get_node_or_null("HUD/Panel") as Control
+		if rail == null:
+			rail = screen.find_child("ControlPanel", true, false) as Control
+		rows.append({"region": "rail", "short_by": 1.0 if rail != null else 0.0,
+			"detail": "a side panel %s is on the board" % rail.name if rail != null else "no side rail"})
+	return rows
 
 
 var _events: Node = null
@@ -200,6 +278,8 @@ var _states: int = 0
 ## The --only texts that matched at least one visited (or missing) shot.
 var _only_matched: Dictionary = {}
 var _short: int = 0
+## Short regions within a SIDEWAYS_TUTORIAL_PINS pin (not in the exit code).
+var _pinned: int = 0
 var _shots: int = 0
 var _scale: float = 1.0
 var _contrast: String = "normal"
@@ -332,7 +412,8 @@ func _run() -> void:
 	# The title's stage picks its takes from the visit count: pin it.
 	TitleScreen.stage_visit_override = 0
 	root.size = Vector2i(Vector2(_size) * DisplayServer.screen_get_scale())
-	UiStyle.set_portrait_form(UiStyle.is_portrait(Vector2(_size), false))
+	# With --touch a short sideways size is the sideways form (spec 15.35).
+	UiStyle.set_form(UiStyle.form_for(Vector2(_size), UiStyle.FORM_LANDSCAPE, _touch))
 	await _frames(2)
 	_main = (load(MAIN_SCENE) as PackedScene).instantiate() as Control
 	root.add_child(_main)
@@ -360,6 +441,8 @@ func _run() -> void:
 	_done = true
 	print("")
 	print("=== %d state(s) measured, %d PNG(s) saved, %d region(s) short by more than 0 ===" % [_states, _shots, _short])
+	if _pinned > 0:
+		print("    (%d more short region(s) within SIDEWAYS_TUTORIAL_PINS)" % _pinned)
 	var unmatched: PackedStringArray = PackedStringArray()
 	for part: String in _only:
 		if not _only_matched.has(part):
@@ -756,35 +839,16 @@ func _shoot(shot: String, kind: StringName) -> void:
 		return
 	_note_match(shot)
 	_states += 1
-	var allowed: PackedStringArray = PackedStringArray(SCROLL_OK.get(kind, []))
-	if card_may_scroll(shot, root.get_visible_rect().size, _scale, UiStyle.portrait_form()):
-		allowed.append_array(PackedStringArray(SCROLL_OK_CARD))
-	# The portrait info strip scrolls only where the HUD says it is cut (spec
-	# 15.25, amendment 2026-11-21: the board gives way down to its floor
-	# first), or above font scale 1.0.
-	var hud: Node = screen.find_child("HUD", true, false)
-	if (kind == &"game" or kind == &"tutorial") and UiStyle.portrait_form() \
-			and (_scale > 1.0 + 0.01 or (hud != null and hud.has_method(&"strip_scrolls") and bool(hud.call(&"strip_scrolls")))):
-		allowed.append("InfoStrip")
-	if _scale > 1.0 + 0.01:
-		allowed.append_array(PackedStringArray(SCROLL_OK_LARGE.get(kind, [])))
-		if UiStyle.portrait_form():
-			allowed.append_array(PackedStringArray(SCROLL_OK_PORTRAIT_LARGE.get(kind, [])))
-	var view: Rect2 = root.get_visible_rect()
-	var rows: Array[Dictionary] = LayoutMeasurer.measure(screen, view, allowed, _scale)
-	if (kind == &"game" or kind == &"tutorial") and UiStyle.portrait_form():
-		rows.append(LayoutMeasurer.rail_row(0.0, _scale, view.size))
-	elif kind == &"game" or kind == &"tutorial":
-		var rail: Control = screen.get_node_or_null("HUD/Panel") as Control
-		if rail == null:
-			rows.append({"region": "rail", "short_by": 1.0, "detail": "no HUD/Panel on the board"})
-		else:
-			rows.append(LayoutMeasurer.rail_row(rail.size.x, _scale, view.size))
+	var rows: Array[Dictionary] = measure_screen(screen, root.get_visible_rect(), kind, shot, _scale, UiStyle.portrait_form())
 	var name: String = "%s_%.1f_%s" % [_contrast, _scale, shot]
 	var short_here: int = 0
 	for row: Dictionary in rows:
 		var short_by: float = float(row["short_by"])
-		if short_by > LayoutMeasurer.SLACK:
+		var pin: float = tutorial_pin("%dx%d" % [_size.x, _size.y], _tutorial_level, _scale, row) if _touch and kind == &"tutorial" else 0.0
+		if short_by > LayoutMeasurer.SLACK and short_by <= pin + LayoutMeasurer.SLACK:
+			_pinned += 1
+			print("  PIN   %s: %s short by %.0f (%s), pinned at %.0f" % [name, row["region"], short_by, row["detail"], pin])
+		elif short_by > LayoutMeasurer.SLACK:
 			short_here += 1
 			print("  SHORT %s: %s short by %.0f (%s)" % [name, row["region"], short_by, row["detail"]])
 		elif _verbose:
@@ -800,3 +864,4 @@ func _shoot(shot: String, kind: StringName) -> void:
 			_shots += 1
 		else:
 			print("  could not save %s" % path)
+

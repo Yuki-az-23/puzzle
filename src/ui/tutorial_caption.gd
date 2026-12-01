@@ -45,7 +45,8 @@ const APPEAR_SECONDS: float = 0.26
 ## Font size before the font scale (spec 14.4) is applied.
 const BASE_FONT_SIZE: int = 30
 ## The caption shrinks its font, down to this share of the wanted size, to
-## stay within max_lines lines (MAX_LINES unless the player asks for fewer).
+## stay within max_lines lines (MAX_LINES unless the player asks for fewer)
+## and within max_height when that is set.
 ## Never below ThemePalette.font_size(14), the text floor.
 const MIN_SHRINK: float = 0.6
 ## The deeper share the player allows as its last resort (a phone held
@@ -81,6 +82,18 @@ var reserve_height: float = 0.0:
 var max_lines: int = MAX_LINES:
 	set(value):
 		max_lines = maxi(1, value)
+		_layout(_laid_out_width if _laid_out_width >= 0.0 else size.x)
+
+## The most height the caption asks for before it shrinks its font (0: no
+## limit). The tutorial player sets it on a sideways phone when the words
+## column is what keeps the panel from fitting (SIDEWAYS PHONES there); the
+## font still never goes below min_shrink or the text floor.
+var max_height: float = 0.0:
+	set(value):
+		value = maxf(0.0, value)
+		if is_equal_approx(max_height, value):
+			return
+		max_height = value
 		_layout(_laid_out_width if _laid_out_width >= 0.0 else size.x)
 
 ## How far the font may shrink to stay within max_lines: MIN_SHRINK, or
@@ -386,7 +399,7 @@ func _measure(words: Array[TutorialData.Word], width: float) -> Dictionary:
 	var smallest: int = maxi(ThemePalette.font_size(14), roundi(float(wanted) * min_shrink))
 	var font_px: int = wanted
 	var result: Dictionary = _wrap(words, maxf(60.0, width), font_px)
-	while int(result["lines"]) > max_lines and font_px > smallest:
+	while (int(result["lines"]) > max_lines or (max_height > 0.0 and float(result["height"]) > max_height + 0.01)) and font_px > smallest:
 		font_px = maxi(smallest, font_px - maxi(1, roundi(float(wanted) * 0.08)))
 		result = _wrap(words, maxf(60.0, width), font_px)
 	return result

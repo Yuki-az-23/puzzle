@@ -98,7 +98,8 @@ extends Control
 ##                  Lowering the share level while a batch is on its way says
 ##                  that batch may still arrive. Reset progress also gives a
 ##                  new tester id (PlayTelemetry keeps the old one, so Delete
-##                  still reaches its data).
+##                  still reaches its data) and sets the title's "Not now"
+##                  count back to 0 (spec 15.37).
 ##                  Spec 15.28, 4.4: choosing Results only or Detailed while
 ##                  the 16-and-over answer is not "Yes" opens "AgeConfirm"
 ##                  below the row ("Are you 16 or older?", "AgeNoButton" /
@@ -307,6 +308,9 @@ const COLOR_BLIND_LABELS: Dictionary = {
 const META_BINDING_ROW: StringName = &"settings_binding_row"
 ## Button metadata, portrait: its landscape minimum width (_portrait_button()).
 const META_WANTED: StringName = &"settings_wanted_width"
+## Portrait: on a RowBox, the width at which it last went beside its text
+## (_fit_row()).
+const META_SIDE_WIDTH: StringName = &"settings_side_width"
 ## The Share play data choices, in the order of PlayReport.DETAIL_LEVELS.
 const SHARE_LABELS: Array[String] = ["Off", "Level counts only", "Results only", "Detailed"]
 const SHARE_HELP: String = "What the web version sends to the test server. Level counts only: one added to a shared tally for each finished level (level, win or which loss, stars, first win, game version, day), with no number and nothing to trace back to you. Results only: the level counts, plus each level's result (win or which loss, stars, score, chaos, particles lost), waves played, tries, hints, rewinds, times, when you finished, the game version and your browser type, under a random tester number, never linked to a sign-up. Detailed: the same as results only, plus what you placed on each wave and what each wave collected and lost, and everything you do on the board in each try: every operator you pick, let go of, place, move, turn or remove, every press on the board that does nothing, every press the game does not accept, every pulse, hint, rewind, restart and tutorial step, each hint you close, each replay you skip, each time you show or hide your mistakes, each time you open Settings and each change of language or of upright or landscape, in order, with the time of each and whether you used touch, a mouse or keys. Also the game's language, upright or landscape, the small layout, text size, whether the device is touch only, reduced motion and the timer setting. A try you leave for the menu is sent too. Linked to your sign-up if you signed up on our site in this browser. Kept under your number for 3 months, then deleted; before that it is added to totals with no number in them, which we publish for anyone to use."
@@ -367,6 +371,12 @@ var _page_titles: Array = []
 var _building: int = 0
 ## Every setting row (PanelContainer), for styling.
 var _rows: Array[PanelContainer] = []
+## Portrait: RowBox instance id -> the width at which the row went beside
+## its text and then had to go under it again (the page's scroll bar came
+## and narrowed it). _fit_row() keeps such a row under its text at that
+## width; a new screen size (_on_resized()) and a settings or font change
+## (_on_setting_changed()) forget them.
+var _row_side_failed: Dictionary = {}
 ## Controls that show focus through their row's ring, not their own.
 var _ring_on_row: Array[Control] = []
 
@@ -1569,7 +1579,13 @@ func _text_min_width() -> float:
 ## control stays beside the text while the text keeps PORTRAIT_TEXT_MIN
 ## (scaled) and its title's whole width; otherwise it goes under the text,
 ## where it takes the row's full width (the default SIZE_FILL). Decided from
-## widths only, so the change of height it causes cannot flip it back.
+## widths only. One loop is left that widths alone cannot see: beside the
+## text, the help wraps narrower and the page grows; the page's scroll bar
+## then narrows the row under its need, the row goes under the text, the page
+## shrinks, the scroll bar goes and the row fits beside again (an endless
+## sort at 412x795, font 0.8, the Reset row). So a row that went beside at a
+## width and had to go under again stays under at that width
+## (_row_side_failed) until the screen's size or a setting changes.
 func _fit_row(box: BoxContainer) -> void:
 	if box.get_child_count() < 2 or box.size.x < 1.0:
 		return
@@ -1581,7 +1597,14 @@ func _fit_row(box: BoxContainer) -> void:
 		text_need = maxf(text_need, _label_natural_width(title))
 	var gap: float = float(box.get_theme_constant(&"separation"))
 	var stacked: bool = text_need + gap + _wanted_width(widget) > box.size.x
+	var id: int = box.get_instance_id()
+	if not stacked and box.vertical and _row_side_failed.has(id) and box.size.x <= float(_row_side_failed[id]) + 0.5:
+		stacked = true
 	if box.vertical != stacked:
+		if stacked and box.has_meta(META_SIDE_WIDTH):
+			_row_side_failed[id] = float(box.get_meta(META_SIDE_WIDTH))
+		if not stacked:
+			box.set_meta(META_SIDE_WIDTH, box.size.x)
 		box.vertical = stacked
 
 
@@ -1764,6 +1787,7 @@ func _update_reset_texts() -> void:
 
 ## A new window size: the compact layout follows it (see _apply_compact()).
 func _on_resized() -> void:
+	_row_side_failed.clear()
 	if _compact != _is_compact_view():
 		_apply_settings()
 	elif _portrait:
@@ -2634,6 +2658,9 @@ static func _stars_text(stars: int) -> String:
 # ----------------------------------------------------------------------------
 
 func _on_setting_changed(_key: StringName, _value: Variant) -> void:
+	# The widths the held rows were measured at belong to the old font and
+	# look (_fit_row()).
+	_row_side_failed.clear()
 	_sync()
 	_apply_settings()
 
@@ -2965,6 +2992,9 @@ func _on_reset_confirmed() -> void:
 	var settings_node: Shell.SettingsScript = Shell.settings()
 	if settings_node != null and not settings_node.tester_id.is_empty():
 		settings_node.renew_tester_id()
+	# The title's "Not now" count starts again (spec 15.37).
+	if settings_node != null:
+		settings_node.set_play_data_not_now(0)
 	_close_confirmation(_reset_confirmation, I18n.t("Progress reset. All stars and best scores were erased."))
 
 

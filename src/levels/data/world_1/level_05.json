@@ -1,21 +1,12 @@
 {
   "id": "level_05",
   "number": 5,
-  "name": "Barrier",
+  "name": "At Most Nine",
   "world": 1,
-  "intro": "Barriers stop everything.",
-  "hint": "Two Amplitude stacks meeting in one Kin pass 9 and lose the rest: give one its own road.",
-  "cue": "New: Barriers, and at most 9.",
+  "intro": "A particle holds at most 9.",
+  "hint": "Over 9, the rest is lost: give one stream its own road. Rewind takes back a wave.",
+  "cue": "New: at most 9; the rest is lost.",
   "tutorial": [
-    {
-      "caption": "[wall:Barriers] destroy | every particle",
-      "demo": {
-        "grid_size": [5, 3],
-        "sources": [{"position": [0, 1], "type": "red", "direction": "right"}],
-        "collection_zones": [{"position": [4, 1], "accepts": ["red"]}],
-        "obstacles": [{"position": [3, 1], "type": "wall"}]
-      }
-    },
     {
       "caption": "At most 9: | the rest is [bad:destroyed]",
       "demo": {
@@ -29,19 +20,28 @@
       }
     },
     {
-      "caption": "Remove a [adder:Kin]: | hold it, or {key:remove_operator}",
-      "caption_touch": "Remove a [adder:Kin]: | hold it",
-      "cue": "place",
+      "caption": "Give each stream | its own [adder:Kin]",
       "demo": {
         "grid_size": [5, 3],
-        "sources": [{"position": [0, 1], "type": "red", "direction": "right"}],
-        "collection_zones": [{"position": [4, 1], "accepts": ["red"]}],
-        "operators": [{"type": "adder", "pos": [2, 1], "dir": "down"}],
-        "turns": [{"actions": [{"op": "remove", "pos": [2, 1]}]}]
+        "sources": [
+          {"position": [0, 0], "type": "red", "direction": "right", "wave": [6]},
+          {"position": [4, 0], "type": "red", "direction": "left", "wave": [6]}
+        ],
+        "collection_zones": [
+          {"position": [1, 2], "accepts": ["red"], "required": 6},
+          {"position": [3, 2], "accepts": ["red"], "required": 6}
+        ],
+        "operators": [
+          {"type": "adder", "pos": [1, 0], "dir": "down"},
+          {"type": "adder", "pos": [3, 0], "dir": "down"}
+        ]
       }
+    },
+    {
+      "caption": "Rewind takes back | a wave"
     }
   ],
-  "grid_size": [7, 7],
+  "grid_size": [4, 4],
   "operators_available": {
     "adder": 3,
     "subtractor": 0,
@@ -49,48 +49,37 @@
     "divider": 0
   },
   "sources": [
-    {"position": [0, 3], "type": "red", "direction": "right", "density": 1, "wave": [3, 6, 0]},
-    {"position": [3, 0], "type": "red", "direction": "down", "density": 1, "wave": [0, 8, 4]},
-    {"position": [6, 1], "type": "blue", "direction": "left", "density": 1, "wave": [2, 0, 3]},
-    {"position": [0, 5], "type": "blue", "direction": "right", "density": 1, "wave": [0, 0, 3]}
+    {"position": [0, 2], "type": "red", "direction": "right", "density": 1, "wave": [3, 5, 6]},
+    {"position": [1, 1], "type": "red", "direction": "down", "density": 1, "wave": [4, 0, 0]},
+    {"position": [1, 3], "type": "red", "direction": "up", "density": 1, "wave": [0, 6, 6]}
   ],
   "collection_zones": [
-    {"position": [3, 6], "accepts": ["red"], "required": 17},
-    {"position": [1, 6], "accepts": ["blue"], "required": 5}
+    {"position": [3, 2], "accepts": ["red"], "required": 30}
   ],
-  "obstacles": [
-    {"position": [2, 5], "type": "wall"},
-    {"position": [4, 5], "type": "wall"}
-  ],
+  "obstacles": [],
   "entropy": null,
   "turns": 3,
+  "auto_pulse": {"plan_seconds": 60},
   "stars": {
-    "1_star": 240,
-    "2_star": 400,
-    "3_star": 530
+    "1_star": 260,
+    "2_star": 440,
+    "3_star": 610
   },
-  "_design": "One new idea: Barriers stop everything, and a Kin from an earlier wave can be in the way later. Three Kins, two types. Round 1 (Amplitude 3 from the left, Frequency 2 from the right): a Kin at [3,3] facing down sends Amplitude down column 3 to its Observer at [3,6], a Kin at [1,1] facing down sends Frequency to its Observer at [1,6]. Round 2 (new: the top Amplitude Emitter, 8, while the left one sends 6): both Amplitude stacks reach [3,3] on step 3, so the round-1 Kin there would merge 14 and destroy 5 (a particle holds at most 9; the board's CAP LOSS test uses this wave, the second of three, so its wave banner shows). It has to go: the top stream then falls straight in, and the left stream takes the long road, [3,3] moved to [6,3] and the third Kin at [6,6] facing left (the Barrier at [4,5] closes the shorter [4,3] road). Round 3 (new: a second Frequency Emitter, 3, on row 5; the top Amplitude 4, Frequency 3 from the right): the row-5 Frequency hits the Barrier at [2,5] unless a Kin at [1,5] turns it down, and the [6,6] Kin is free to move there. Best 590 = 50 + 100 + 140 + 100 + 100 + 100, re-planning twice. Required 17 of 21 Amplitude, so one overflow of 5 fails (16), and 5 of 8 Frequency, so the row-5 Frequency may be left to its Barrier: that still wins, 460, 2 stars. No arrangement held all level wins (level_slack: 0 of 9797 static layouts, 0 of 5368 one-move lines), and the round-1 arrangement held fails, 310. Doing nothing delivers 12 Amplitude and fails. Stars 240/400/530 = 41/68/90% of 590.",
+  "_design": {
+    "shape": "split: move one Kin, add a second",
+    "idea": "Cap of 9, and Rewind (spec 15.38, Part E row 5). Three Amplitude Emitters around one junction [1,2]; the junction is right in wave 1 and overflows from wave 2.",
+    "board": "4x4, one Observer [3,2] asking for 30. Emitter A [0,2] facing right (3, 5, 6); Emitter C [1,1] facing down (4, then nothing: the wave-1-only stream); Emitter B [1,3] facing up (wakes in wave 2 with 6, then 6). Wave 1: a Kin at [1,2] facing right merges A and C (7). Wave 2: that Kin moves to [1,0] (it keeps facing right) and a second Kin at [3,0] faces down, so B has its own road: up column 1, right along row 0, down column 3. Stock 3, par 2: one spare.",
+    "held_layout": "C emits only in wave 1, so the split layout cannot be set up from the start: held from wave 1 it lets C fall off the bottom past B's Emitter, and the junction layout held overflows. No arrangement held all level wins (the verifier's static play).",
+    "trap": "The wave-1 junction held into wave 2: A and B meet in the Kin at [1,2], 11 and then 12, both cut to 9.",
+    "trap_trace": "verify_levels --trace-file, the Kin at [1,2] held: wave 2 'operate [+]@[1,2] merge in: 11 particles out: red d9', wave 3 '12 particles out: red d9'; the Observer gets 25 of 30, outcome incomplete, 350 points (2026-12-01).",
+    "score": "Solution 170 + 210 + 270 (220 + 50 for the Kin left in stock) = 650; it collects exactly 30. Stars 260 / 440 / 610; 3_star 610 > 650 - 50 (the par rule beats the 88-92% aim here).",
+    "slack": "level_slack --file (2026-12-01): all 15184 static layouts played, 0 win (best 92% of a win); one move before a later wave: 2338 lines, 0 win. Stars 40% / 68% / 94% of best 650."
+  },
   "solution": [
-    {
-      "turn": 0,
-      "actions": [
-        {"op": "place", "type": "adder", "pos": [3, 3], "dir": "down"},
-        {"op": "place", "type": "adder", "pos": [1, 1], "dir": "down"}
-      ]
-    },
-    {
-      "turn": 1,
-      "actions": [
-        {"op": "move", "from": [3, 3], "to": [6, 3]},
-        {"op": "place", "type": "adder", "pos": [6, 6], "dir": "left"}
-      ]
-    },
-    {
-      "turn": 2,
-      "actions": [
-        {"op": "move", "from": [6, 6], "to": [1, 5]},
-        {"op": "rotate", "pos": [1, 5], "dir": "down"}
-      ]
-    }
+    {"turn": 0, "actions": [{"op": "place", "type": "adder", "pos": [1, 2], "dir": "right"}]},
+    {"turn": 1, "actions": [
+      {"op": "move", "from": [1, 2], "to": [1, 0]},
+      {"op": "place", "type": "adder", "pos": [3, 0], "dir": "down"}
+    ]}
   ]
 }

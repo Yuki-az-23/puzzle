@@ -18,7 +18,15 @@ extends Node
 ## a finished level as seen) and "popped_<n>" (it was
 ## opened once after two tries that were not won); TutorialPolicy
 ## (src/systems/tutorial_policy.gd) reads them. reset_progress() forgets both
-## sections; reset_tutorials() only the tutorial facts. Other code may keep its own values in other sections through
+## sections; reset_tutorials() only the tutorial facts. The "meta" section
+## holds "levels_version" (LEVELS_VERSION): a save below it that has any
+## progress loses the tutorial facts and fail counts of levels 1-10 once, as
+## those levels became new puzzles; stars, best scores, unlocks and levels
+## 11-25 are kept (migrate_levels()). The "timer" section holds "explained"
+## (spec 15.36, Task 29): the first countdown of this save has said
+## "Settings can give more time." (WavePacer), so later ones do not;
+## timer_explained() / mark_timer_explained(); reset_progress() forgets it
+## with the rest. Other code may keep its own values in other sections through
 ## get_value() / set_value(), e.g. set_value("audio", "sfx_volume", 0.8).
 
 ## Stars or best score of a level changed, or progress was reset.
@@ -29,6 +37,11 @@ const LegacyUserData := preload("res://src/systems/legacy_user_data.gd")
 const SAVE_PATH: String = "user://save.cfg"
 const SECTION_PROGRESS: String = "progress"
 const SECTION_TUTORIAL: String = "tutorial"
+const SECTION_META: String = "meta"
+const SECTION_TIMER: String = "timer"
+## Raised when levels are rebuilt; 2 = levels 1-10 are the new boards.
+const LEVELS_VERSION: int = 2
+const REBUILT_LEVELS_LAST: int = 10
 const SAVE_DEBOUNCE_SEC: float = 0.5
 const LEVEL_COUNT: int = 25
 const MAX_STARS: int = 3
@@ -182,6 +195,19 @@ func reset_tutorials() -> void:
 	_request_save()
 
 
+## True once the first countdown of this save has named Settings (spec 15.36).
+func timer_explained() -> bool:
+	return _read_flag(SECTION_TIMER, "explained")
+
+
+## Remembers that the first countdown of this save named Settings.
+func mark_timer_explained() -> void:
+	if timer_explained():
+		return
+	_config.set_value(SECTION_TIMER, "explained", true)
+	_request_save()
+
+
 ## Sum of the best stars of all levels (0-75).
 func total_stars() -> int:
 	var total: int = 0
@@ -199,13 +225,16 @@ func highest_unlocked() -> int:
 	return highest
 
 
-## Forgets all stars, best scores, attempt and fail counts and the tutorial
-## facts (seen, popped). Values in other sections are kept.
+## Forgets all stars, best scores, attempt and fail counts, the tutorial
+## facts (seen, popped) and the timer note (timer_explained()), so the save
+## is as fresh as a new one. Values in other sections are kept.
 func reset_progress() -> void:
 	if _config.has_section(SECTION_PROGRESS):
 		_config.erase_section(SECTION_PROGRESS)
 	if _config.has_section(SECTION_TUTORIAL):
 		_config.erase_section(SECTION_TUTORIAL)
+	if _config.has_section(SECTION_TIMER):
+		_config.erase_section(SECTION_TIMER)
 	_request_save()
 	progress_changed.emit()
 
@@ -217,8 +246,8 @@ func get_value(section: String, key: String, default: Variant = null) -> Variant
 	return _config.get_value(section, key)
 
 
-## Stores a value in any section (do not use the "progress" or "tutorial"
-## section) and
+## Stores a value in any section (do not use the "progress", "tutorial" or
+## "timer" section) and
 ## schedules a save.
 func set_value(section: String, key: String, value: Variant) -> void:
 	_config.set_value(section, key, value)
@@ -237,11 +266,34 @@ func load_from_disk() -> void:
 	_config = ConfigFile.new()
 	_save_pending = false
 	var err: Error = _config.load(save_path)
-	if err == ERR_FILE_NOT_FOUND:
-		return
-	if err != OK:
+	if err != OK and err != ERR_FILE_NOT_FOUND:
 		push_warning("SaveManager: could not read %s (%s), starting fresh" % [save_path, error_string(err)])
 		_config = ConfigFile.new()
+	_migrate_levels()
+
+
+## Runs once per save: below LEVELS_VERSION, a save with progress forgets the
+## tutorial facts and fail counts of levels 1-REBUILT_LEVELS_LAST; then the
+## version is stored so it never runs again (written at once after a
+## migration, debounced on a fresh save).
+func _migrate_levels() -> void:
+	var stored: Variant = get_value(SECTION_META, "levels_version", 0)
+	if typeof(stored) == TYPE_INT and stored >= LEVELS_VERSION:
+		return
+	var has_progress: bool = _config.has_section(SECTION_PROGRESS) \
+			and not _config.get_section_keys(SECTION_PROGRESS).is_empty()
+	if has_progress:
+		for n: int in range(1, REBUILT_LEVELS_LAST + 1):
+			for key: String in ["seen_%d" % n, "popped_%d" % n]:
+				if _config.has_section_key(SECTION_TUTORIAL, key):
+					_config.erase_section_key(SECTION_TUTORIAL, key)
+			if _config.has_section_key(SECTION_PROGRESS, "fails_%d" % n):
+				_config.erase_section_key(SECTION_PROGRESS, "fails_%d" % n)
+	_config.set_value(SECTION_META, "levels_version", LEVELS_VERSION)
+	if has_progress:
+		_write_to_disk()
+	else:
+		_request_save()
 
 
 func _request_save() -> void:

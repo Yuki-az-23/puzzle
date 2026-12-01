@@ -1,9 +1,8 @@
 extends Control
 ## Wave indicator of the HUD (spec 15.14, 5.3): the game's one wave / turn
-## readout. One line: a heading that also titles the HUD's per-source wave
-## list below it ("NEXT WAVE" while planning, "THIS WAVE" while that wave's
-## pulse replays, "WAVES" once the level is over), the wave number ("4 of 5")
-## and one pip per wave. Pure UI: the board's WavePacer
+## readout. One line: a heading ("NEXT WAVE" while planning, "THIS WAVE"
+## while that wave's pulse replays, "WAVES" once the level is over), the wave
+## number ("4 of 5") and one pip per wave. Pure UI: the board's WavePacer
 ## (src/main/wave_pacer.gd) feeds it.
 ##
 ##     const WaveIndicator := preload("res://src/ui/wave_indicator.gd")
@@ -13,10 +12,15 @@ extends Control
 ##     indicator.set_waves(total, total, false, true)                 # level over
 ##     indicator.extra_speech = "Auto-pulse in 23 seconds."           # optional
 ##
-## What the wave brings is NOT drawn here: the HUD's WavePreview
-## (src/ui/wave_preview.gd), right below, lists it per source. The static
-## helpers wave_types() / preview_types() / types_text() sum a wave per
-## particle type for spoken text (the pacer's "Next: wave 4 of 5, ...").
+## What the wave brings is SPOKEN here, not drawn (spec 15.34: the per-source
+## chips are gone; the Emitters' own plates show the counts on the board):
+## set_wave_particles(entries, caption, empty_text) takes the entries of
+## GameSession.get_wave_preview() and the accessibility_description reads
+## them, one sentence part per Emitter ("Next wave: 3 Amplitude circle
+## particles from Emitter 1, moving down; ..."); next_wave_spoken(session)
+## is the same text for a session's next wave. The static helpers
+## wave_types() / preview_types() / types_text() sum a wave per particle type
+## for spoken text (the pacer's "Next: wave 4 of 5, ...").
 ##
 ## THE PIPS (never colour alone, spec 14): Synth Console LEDs
 ##   done      a lit LED with a tick cut into it
@@ -30,20 +34,27 @@ extends Control
 ## Focusable (an info control of the HUD, reached by Tab after the score, the
 ## required combos and the entropy gauge, those that are shown). Its
 ## accessibility_name reads the readout, e.g. "Wave 3 of 8, next to pulse. 2
-## done, 5 to come." plus `extra_speech`; the particles are read by the
-## WavePreview. Sizes follow the font scale, colours the UiStyle tokens (high
+## done, 5 to come." plus `extra_speech`; its accessibility_description reads
+## the wave's particles. Sizes follow the font scale, colours the UiStyle tokens (high
 ## contrast, colour-blind modes). The heading is small JetBrains Mono Bold
 ## capitals at UiStyle's "section" type step (12 px at font scale 1.0, in
 ## text.secondary; the rail has no section titles since style spec 4.3 item
 ## 5), the readout ("4 of 5") JetBrains Mono; call apply_theme() after a
 ## change. The
-## height follows the width it is given (the pips wrap).
+## height follows the width it is given (the pips wrap). STRIP: the HUD's
+## count line gives it the width of strip_size() (the same all level long;
+## total_changed tells the HUD when it changes).
 ## Every text (heading, readout, speech) is in the active language (I18n,
 ## spec 15.22); `extra_speech` is read as given, so pass it translated.
 ## Right to left (is_layout_rtl(), Hebrew) the line is mirrored: heading at
 ## the right edge, the readout left of it, the pips running leftwards.
 
+## The number of waves changed: strip_size() changed (the HUD lays its
+## count line out again).
+signal total_changed
+
 const GameTypes := preload("res://src/systems/game_types.gd")
+const GameSession := preload("res://src/systems/game_session.gd")
 const ThemePalette := preload("res://src/ui/theme_palette.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
@@ -58,6 +69,11 @@ const BASE_FONT: int = 15
 ## The heading's size: UiStyle.TYPE_SCALE's "section" step (tested equal).
 const HEADING_FONT: int = 12
 const GAP: float = 6.0
+## The caption of a wave sentence when set_wave_particles() is given none.
+const DEFAULT_CAPTION: String = "Next wave"
+## The sentence of a level with no wave left (passed translated by callers
+## that give their own).
+const EMPTY_TEXT: String = "Nothing enters this turn."
 
 ## Waves of the level.
 var total: int = 0
@@ -75,6 +91,10 @@ var extra_speech: String = "":
 			_update_speech()
 
 var _layout_width: float = -1.0
+## The wave the description reads (set_wave_particles()).
+var _wave_entries: Array[Dictionary] = []
+var _wave_caption: String = DEFAULT_CAPTION
+var _wave_empty_text: String = EMPTY_TEXT
 
 
 func _init() -> void:
@@ -103,11 +123,59 @@ func _notification(what: int) -> void:
 ## Which wave is shown and how: `index` 0-based, `p_replaying` while its pulse
 ## replays, `p_finished` once the level is over.
 func set_waves(index: int, p_total: int, p_replaying: bool = false, p_finished: bool = false) -> void:
+	var was: int = total
 	total = maxi(0, p_total)
 	finished = p_finished
 	current = total if finished else clampi(index, 0, maxi(0, total - 1))
 	replaying = p_replaying and not finished
 	_refresh()
+	if total != was:
+		total_changed.emit()
+
+
+## The particles the description reads: the Array from
+## GameSession.get_wave_preview() ({source_index, type, count, density, pos,
+## dir} per emitting source). `caption` starts the sentence ("Next wave",
+## "This wave"; passed translated unless it is the default); `empty_text` is
+## read when `entries` is empty and is not the default.
+func set_wave_particles(entries: Array[Dictionary], caption: String = DEFAULT_CAPTION, empty_text: String = EMPTY_TEXT) -> void:
+	_wave_entries = entries.duplicate()
+	_wave_caption = caption
+	_wave_empty_text = empty_text
+	_update_speech()
+
+
+## The next wave of `session` as the description reads it.
+static func next_wave_spoken(session: GameSession) -> String:
+	if session == null:
+		return wave_spoken([] as Array[Dictionary])
+	return wave_spoken(session.get_wave_preview())
+
+
+## One wave as a sentence per Emitter: "Next wave: 3 Amplitude circle
+## particles from Emitter 1, moving down; ...", or "Next wave: nothing enters
+## the grid." (`empty_text`, when given and not the default, replaces it).
+static func wave_spoken(entries: Array[Dictionary], caption: String = DEFAULT_CAPTION, empty_text: String = EMPTY_TEXT) -> String:
+	var shown_caption: String = I18n.t(DEFAULT_CAPTION) if caption == DEFAULT_CAPTION else caption
+	if entries.is_empty():
+		if empty_text != EMPTY_TEXT:
+			return empty_text
+		return I18n.t("%s: nothing enters the grid.") % shown_caption
+	var parts: PackedStringArray = PackedStringArray()
+	for entry: Dictionary in entries:
+		var type: int = entry.get("type", 0)
+		var count: int = entry.get("count", 0)
+		var density: int = entry.get("density", 1)
+		var source_index: int = entry.get("source_index", -1)
+		var dir: Vector2i = entry.get("dir", GameTypes.DIR_RIGHT)
+		var text: String = I18n.tn("%d %s particle", "%d %s particles", count) % [count, GameTypes.particle_phrase(type)]
+		if density > 1:
+			text = I18n.t("%s of density %d") % [text, density]
+		if source_index >= 0:
+			text = I18n.t("%s from %s %d") % [text, Names.EMITTER, source_index + 1]
+		text = I18n.t("%s, moving %s") % [text, GameTypes.dir_word(dir)]
+		parts.append(text)
+	return I18n.t_noted("%s: %s. (wave preview: its heading, the particles)") % [shown_caption, "; ".join(parts)]
 
 
 ## Re-reads font scale and colours.
@@ -136,7 +204,7 @@ func title_text() -> String:
 
 
 ## The heading: "Next wave" / "This wave" / "Waves" (level over). Drawn in
-## capitals; it titles the HUD's per-source wave list too.
+## capitals.
 func caption_text() -> String:
 	if finished or total <= 0:
 		return I18n.t("Waves")
@@ -231,7 +299,7 @@ func _refresh() -> void:
 
 func _update_speech() -> void:
 	accessibility_name = describe()
-	accessibility_description = I18n.t("Waves of this level: which one comes next and how many are left. The particles it brings are listed below, per %s.") % Names.EMITTER
+	accessibility_description = wave_spoken(_wave_entries, _wave_caption, _wave_empty_text)
 	tooltip_text = accessibility_name
 
 
@@ -289,7 +357,32 @@ func _update_min_size() -> void:
 	_layout_width = size.x
 	var height: float = float(_layout(width)["height"])
 	if not is_equal_approx(custom_minimum_size.y, height):
-		custom_minimum_size = Vector2(0.0, height)
+		# The width is the HUD's (STRIP): only the height follows the layout.
+		custom_minimum_size = Vector2(custom_minimum_size.x, height)
+
+
+## STRIP: the size the HUD's count line gives it (Hud._line_size()): the
+## heading, the readout and every pip on one line, at most `max_width`
+## wide (the pips wrap inside that width). The same for every state of the
+## level (the widest heading and readout of planning, replay and level
+## over), so the count line does not move between waves.
+func strip_size(max_width: float) -> Vector2:
+	if total <= 0:
+		return Vector2.ZERO
+	var heading: float = 0.0
+	for caption: String in [I18n.t("Next wave"), I18n.t("This wave"), I18n.t("Waves")]:
+		heading = maxf(heading, _heading_face().get_string_size(caption.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1.0, _heading_px()).x)
+	var readouts: Array[String] = [I18n.t("%d of %d") % [total, total],
+		I18n.t("done") if total == 1 else I18n.tn("all %d done", "all %d done", total) % total]
+	var text_w: float = 0.0
+	for readout: String in readouts:
+		text_w = maxf(text_w, _number_face().get_string_size(readout, HORIZONTAL_ALIGNMENT_LEFT, -1.0, _font_px()).x)
+	var side: float = _pip_side()
+	# One current pip (2.2 sides wide), the rest one side, GAP apart, and the
+	# 2 px _layout() keeps at the end.
+	var width: float = ceilf(heading + 8.0 + text_w + 12.0 + side * (2.2 + float(total - 1)) + GAP * float(total - 1) + 2.0)
+	var fit: float = minf(width, maxf(1.0, max_width))
+	return Vector2(fit, float(_layout(fit)["height"]))
 
 
 ## The face of the heading: JetBrains Mono Bold (the "section" step's face).

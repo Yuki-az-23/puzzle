@@ -153,7 +153,7 @@ func test_solution_with_an_illegal_action() -> void:
 			{"op": "place", "type": "adder", "pos": [3, 3], "dir": "left"},
 		]}],
 	})
-	assert_eq(twice, PackedStringArray(["solution turn 0: action 1: place adder at [3, 3]: cell already holds an operator"]))
+	assert_eq(twice, PackedStringArray(["solution turn 0: action 1: place adder at [3, 3]: This cell is taken. Pick an empty cell, or move the operator first."]))
 
 	var nothing_there: PackedStringArray = _problems({"solution": [{"turn": 0, "actions": [
 		{"op": "place", "type": "adder", "pos": [3, 3], "dir": "down"},
@@ -351,3 +351,30 @@ func test_trace_of_an_invalid_level() -> void:
 	var lines: PackedStringArray = LevelVerifier.trace_lines(LevelData.from_dict({"number": 3, "name": "Broken"}))
 	assert_true(lines.has("--- trace of level 03 \"Broken\" ---"))
 	assert_true(lines.has("  (the level is invalid; nothing to trace)"))
+
+
+## Spec 15.38 (par chip): a level that shows par keeps its 3_star above
+## the solution's score - 50, or par and the stars could disagree. A
+## warning, never a problem.
+func test_par_three_star_warning() -> void:
+	var at_limit: Dictionary = LevelVerifier.verify_level(LevelData.from_dict(_level({
+		"number": 2, "stars": {"1_star": 0, "2_star": 50, "3_star": 60}})), 2)
+	assert_eq(at_limit["problems"], PackedStringArray())
+	assert_any_contains(at_limit["warnings"], "3_star 60 is not above the solution's score 110 - 50")
+	var above: Dictionary = LevelVerifier.verify_level(LevelData.from_dict(_level({
+		"number": 2, "stars": {"1_star": 0, "2_star": 50, "3_star": 61}})), 2)
+	for warning: String in above["warnings"]:
+		assert_false(warning.contains("3_star"), "no par warning at solution - 49: %s" % warning)
+	# Level 1 shows no par chip: no warning.
+	var level_one: Dictionary = _verify({"stars": {"1_star": 0, "2_star": 50, "3_star": 60}})
+	for warning: String in level_one["warnings"]:
+		assert_false(warning.contains("3_star"), "no par chip, no par warning: %s" % warning)
+	# Owner, 2026-12-01: stars fit par on levels 2-25, so the gap is a
+	# warning on the later levels too, never a note.
+	for number: int in [11, 25]:
+		var late: Dictionary = LevelVerifier.verify_level(LevelData.from_dict(_level({
+			"number": number, "stars": {"1_star": 0, "2_star": 50, "3_star": 60}})), number)
+		assert_eq(late["problems"], PackedStringArray())
+		assert_any_contains(late["warnings"], "3_star 60 is not above the solution's score 110 - 50")
+		for note: String in late["notes"]:
+			assert_false(note.contains("3_star"), "level %d: a warning, not a note: %s" % [number, note])

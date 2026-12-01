@@ -2,7 +2,8 @@ extends Node
 ## WavePacer: the board's wave clock (spec 15.14). A child node of the game
 ## board ("WavePacer") that owns a WaveClock (src/systems/wave_clock.gd), moves
 ## it on every frame, and turns it into UI: the HUD's WaveIndicator and
-## PulseTimer, screen-reader announcements, the soft countdown tick and, on an
+## Pulse face (the countdown on the Pulse button, src/ui/pulse_face.gd),
+## screen-reader announcements, the soft countdown tick and, on an
 ## auto-pulse level, the pulse itself. All of this is UI state: the simulation
 ## never sees the clock, and the times only travel in the board's resume
 ## state and the "timing" navigate param of &"level_complete".
@@ -10,7 +11,7 @@ extends Node
 ##     const WavePacer := preload("res://src/main/wave_pacer.gd")
 ##     _pacer = WavePacer.new()
 ##     add_child(_pacer)
-##     _pacer.attach(self, _hud.wave_indicator, _hud.pulse_timer)
+##     _pacer.attach(self, _hud.wave_indicator, _hud.pulse_face)
 ##     _pacer.level_loaded(session, level, resume.get("timing"))   # load_level()
 ##     _pacer.pulse_started()                    # start_pulse(), after resolve_pulse()
 ##     var lines: Dictionary = _pacer.replay_finished()   # _finish_replay(): {banner, spoken}
@@ -33,13 +34,22 @@ extends Node
 ##   &"console"  the debug console is open (Main's debug_overlay)
 ##   &"language" the HUD's language popup is open (spec 15.22; the HUD's
 ##               `language_popup_open()`)
+##   &"guide"    a guided level (level 1) before its first placement: the
+##               host's guide_hold() is true (spec 15.36: on level 1 only,
+##               wave 1's countdown starts at the first placement; until
+##               then the clock is held and Pulse shows "‖" with the full
+##               time)
 ##   &"test"     hold_for_test is true
 ## Settings and Menu free the board, which stops everything; Settings carries
 ## the clock over in the resume state (WaveClock.restore()).
 ##
 ## AUTO-PULSE. With LevelData.auto_pulse_seconds > 0 and the player's
-## "Auto-pulse timer" setting not Off, each wave starts with a short visible
-## break (WaveClock.BREAK_SECONDS), then counts down. At 10 and 5 seconds it
+## "Auto-pulse timer" setting not Off, wave 1 counts down from its first
+## unheld frame (no break; its start is announced then; the first countdown
+## of a save adds "Settings can give more time." once, spec 15.36, and
+## SaveManager.mark_timer_explained() remembers it) and every later wave
+## starts with a short visible break (WaveClock.BREAK_SECONDS), then counts
+## down. At 10 and 5 seconds it
 ## announces the time left, in the last 3 seconds it plays a soft tick
 ## (AudioManager "countdown_tick" when that sound exists, else a quieter,
 ## lower "ui_focus"), and at zero it calls host.start_pulse() exactly once.
@@ -54,7 +64,7 @@ extends Node
 
 const WaveClock := preload("res://src/systems/wave_clock.gd")
 const WaveIndicator := preload("res://src/ui/wave_indicator.gd")
-const PulseTimer := preload("res://src/ui/pulse_timer.gd")
+const PulseFace := preload("res://src/ui/pulse_face.gd")
 const GameSession := preload("res://src/systems/game_session.gd")
 const LevelData := preload("res://src/levels/level_data.gd")
 const I18n := preload("res://src/systems/i18n.gd")
@@ -72,10 +82,11 @@ const HOLD_HINT: StringName = &"hint"
 const HOLD_CONSOLE: StringName = &"console"
 const HOLD_TEST: StringName = &"test"
 const HOLD_LANGUAGE: StringName = &"language"
+const HOLD_GUIDE: StringName = &"guide"
 
 var clock: WaveClock = WaveClock.new()
 var indicator: WaveIndicator = null
-var timer_view: PulseTimer = null
+var timer_view: PulseFace = null
 ## Holds the clock (tests).
 var hold_for_test: bool = false
 ## Pulses the countdown fired (tests).
@@ -91,13 +102,13 @@ var _level: LevelData = null
 var _auto_firing: bool = false
 var _stopped: bool = true
 ## Per-type totals of the wave being planned, for the spoken "Next: wave
-## ..." line (the HUD's WavePreview shows the wave per source).
+## ..." line (the WaveIndicator's description speaks the wave per source).
 var _types: Array[Dictionary] = []
 var _settings_connected: bool = false
 
 
 ## Connects the pacer to its board and the two HUD views.
-func attach(host: Node, p_indicator: WaveIndicator, p_timer: PulseTimer) -> void:
+func attach(host: Node, p_indicator: WaveIndicator, p_timer: PulseFace) -> void:
 	_host = host
 	indicator = p_indicator
 	timer_view = p_timer
@@ -183,8 +194,8 @@ func replay_finished() -> Dictionary:
 ## The board rewound to the planning of an earlier wave and now plays on
 ## `session`, a rebuilt GameSession (spec 15.19). The clock drops the times of
 ## the undone waves and starts the wave returned to as new: planning time 0
-## and, on an auto-pulse level, the break and the full countdown again
-## (WaveClock.rewind_to()).
+## and, on an auto-pulse level, the full countdown again, after the break from
+## wave 2 on (WaveClock.rewind_to()).
 func rewound(session: GameSession) -> void:
 	_session = session
 	_auto_firing = false
@@ -258,6 +269,8 @@ func hold_reason() -> StringName:
 			return HOLD_CONSOLE
 		if _flag(_hud(), &"language_popup_open"):
 			return HOLD_LANGUAGE
+		if _host.has_method(&"guide_hold") and bool(_host.call(&"guide_hold")):
+			return HOLD_GUIDE
 	return HOLD_NONE
 
 
@@ -289,7 +302,12 @@ func _handle(event: Dictionary) -> void:
 	match kind:
 		WaveClock.EVENT_START:
 			if clock.wave == 0:
-				_speak(I18n.t("Auto-pulse in %s. Pulse earlier when you are ready.") % WaveClock.spoken_time(float(seconds)))
+				var text: String = I18n.t("Auto-pulse in %s. Pulse earlier when you are ready.") % WaveClock.spoken_time(float(seconds))
+				var saves: Node = _autoload(&"SaveManager")
+				if saves != null and saves.has_method(&"timer_explained") and not bool(saves.call(&"timer_explained")):
+					text += " " + I18n.t("Settings can give more time.")
+					saves.call(&"mark_timer_explained")
+				_speak(text)
 		WaveClock.EVENT_WARN:
 			_speak(I18n.t("%s left before the auto-pulse.") % WaveClock.spoken_time(float(seconds)))
 		WaveClock.EVENT_TICK:

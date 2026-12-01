@@ -22,7 +22,9 @@ extends SceneTree
 ##     no tween is running and the music has not started although it could
 ##     (synthesised, unlocked, enabled);
 ##   - Continue, Confirm (ui_accept, on the button and with nothing focused),
-##     Escape (ui_cancel) and a back request each lead to the title; the
+##     Escape (ui_cancel) and a back request each lead to level 1 on a save
+##     with no star and to the title on a save with one; a routed start
+##     survives Settings, a language change and a layout flip; the
 ##     music starts some frames after the first Continue, and no way of
 ##     leaving the splash keeps the music held;
 ##   - title -> settings -> title never shows it again;
@@ -66,6 +68,7 @@ extends SceneTree
 ##
 ## Exit code = number of failed checks (99 = the run hung).
 
+const I18n := preload("res://src/systems/i18n.gd")
 const UiStyle := preload("res://src/ui/ui_style.gd")
 const Keycap := preload("res://src/ui/keycap.gd")
 const KeyBindings := preload("res://src/systems/key_bindings.gd")
@@ -227,6 +230,8 @@ func _run() -> void:
 	await _test_harness_start()
 	await _test_normal_start()
 	await _test_continue_paths()
+	await _test_continue_with_a_star()
+	await _test_routed_start_survives_reloads()
 	await _test_shown_once()
 	await _test_arrival()
 	await _test_fit()
@@ -474,12 +479,19 @@ func _test_arrival() -> void:
 	await _navigate(&"title")
 
 
+## The board of level 1 is the screen: game, level 1 (as a routed start).
+func _on_level_one() -> bool:
+	var board: Control = _screen()
+	return _screen_id() == &"game" and board != null and int(board.get(&"level_number")) == 1
+
+
 func _test_continue_paths() -> void:
-	_section("continuing to the title")
+	_section("continuing to level 1 (a save with no star)")
+	_check(int(_save.call(&"total_stars")) == 0, "(the scratch save has no star)")
 	var button: Button = _find("ContinueButton") as Button
 	button.pressed.emit()
 	await _frames(3)
-	_check(_screen_id() == &"title", "pressing Continue opens the title")
+	_check(_on_level_one(), "pressing Continue opens level 1 (%s)" % _screen_id())
 	await _frames(5)
 	_check(not bool(_audio.call(&"is_music_held")) and bool(_audio.call(&"is_music_playing")), "some frames after Continue the music is playing")
 
@@ -487,29 +499,29 @@ func _test_continue_paths() -> void:
 	_check(_screen_id() == &"splash", "(the splash is open again)")
 	_check(bool(_audio.call(&"is_music_held")) and bool(_audio.call(&"is_music_playing")), "a hold does not stop music that already plays")
 	await _tap(&"ui_accept")
-	_check(_screen_id() == &"title", "Confirm on the focused button opens the title")
+	_check(_on_level_one(), "Confirm on the focused button opens level 1")
 
 	await _navigate(&"splash")
 	(_find("ContinueButton") as Button).release_focus()
 	await _frames(1)
 	await _tap(&"ui_accept")
-	_check(_screen_id() == &"title", "Confirm with nothing focused opens the title")
+	_check(_on_level_one(), "Confirm with nothing focused opens level 1")
 
 	await _navigate(&"splash")
 	await _tap(&"ui_cancel")
-	_check(_screen_id() == &"title", "Escape opens the title")
+	_check(_on_level_one(), "Escape opens level 1")
 
 	await _navigate(&"splash")
 	var handled: bool = _main.call(&"handle_back", true)
 	await _frames(3)
-	_check(handled and _screen_id() == &"title", "a back request opens the title (and does not quit)")
+	_check(handled and _on_level_one(), "a back request opens level 1 (and does not quit)")
 
 	await _navigate(&"splash")
 	var splash: Control = _screen()
-	splash.call(&"continue_to_title")
-	splash.call(&"continue_to_title")
+	splash.call(&"continue_on")
+	splash.call(&"continue_on")
 	await _frames(3)
-	_check(_screen_id() == &"title" and _screens_seen.back() == &"title", "continuing twice changes the screen once")
+	_check(_on_level_one() and _screens_seen.back() == &"game", "continuing twice changes the screen once")
 
 	# Leaving without Continue (any navigation, or the screen being freed)
 	# releases the hold too.
@@ -518,6 +530,92 @@ func _test_continue_paths() -> void:
 	await _navigate(&"level_select")
 	_check(_screen_id() == &"level_select" and not bool(_audio.call(&"is_music_held")), "leaving the splash another way releases the music hold")
 	await _navigate(&"title")
+
+
+func _test_continue_with_a_star() -> void:
+	_section("continuing with a star (the title)")
+	_save.call(&"record_result", 1, 100, 1)
+	_check(int(_save.call(&"total_stars")) >= 1, "(one star is saved)")
+	await _navigate(&"splash")
+	(_find("ContinueButton") as Button).pressed.emit()
+	await _frames(3)
+	_check(_screen_id() == &"title", "pressing Continue opens the title")
+	await _navigate(&"splash")
+	await _tap(&"ui_accept")
+	_check(_screen_id() == &"title", "Confirm opens the title")
+	await _navigate(&"splash")
+	await _tap(&"ui_cancel")
+	_check(_screen_id() == &"title", "Escape opens the title")
+	await _navigate(&"splash")
+	var handled: bool = _main.call(&"handle_back", true)
+	await _frames(3)
+	_check(handled and _screen_id() == &"title", "a back request opens the title")
+	await _navigate(&"splash")
+	var splash: Control = _screen()
+	splash.call(&"continue_on")
+	splash.call(&"continue_on")
+	await _frames(3)
+	_check(_screen_id() == &"title" and _screens_seen.back() == &"title", "continuing twice changes the screen once")
+	_save.call(&"reset_progress")
+	_check(int(_save.call(&"total_stars")) == 0, "(the scratch save is clean again)")
+	await _navigate(&"title")
+
+
+## A routed start is an ordinary board: Settings, a language change and a
+## layout flip keep the wave and the placed operator; back opens the levels.
+func _test_routed_start_survives_reloads() -> void:
+	_section("a routed start survives reloads")
+	await _navigate(&"splash")
+	(_find("ContinueButton") as Button).pressed.emit()
+	await _frames(5)
+	_check(_on_level_one(), "(level 1 is open)")
+	_check(not bool(_audio.call(&"is_music_held")), "the music hold is released")
+	var board: Control = _screen()
+	var cell: Vector2i = board.call(&"guide_cell")
+	_check(bool(board.call(&"place_operator_at", cell)), "an operator is placed on %s" % cell)
+	var placed: int = (board.call(&"get_resume_state") as Dictionary).get("current", []).size()
+	_check(placed == 1, "one operator is on the board (%d)" % placed)
+
+	var settings_button: Button = _find("SettingsButton") as Button
+	_check(settings_button != null, "(the HUD has its Settings button)")
+	if settings_button != null:
+		settings_button.pressed.emit()
+	await _frames(5)
+	_check(_screen_id() == &"settings", "Settings opens from the board")
+	_main.call(&"handle_back", false)
+	await _frames(5)
+	_check_kept_board(placed, "after Settings")
+
+	_settings.call(&"set_language", &"nl")
+	await _frames(6)
+	_check_kept_board(placed, "after a switch to nl")
+	_settings.call(&"set_language", I18n.ENGLISH)
+	I18n.clear_cache()
+	await _frames(6)
+	_check_kept_board(placed, "after back to English")
+
+	for size: Vector2i in [Vector2i(390, 664), Vector2i(1280, 720)]:
+		root.size = size
+		await _frames(8)
+		_check_kept_board(placed, "after %dx%d" % [size.x, size.y])
+
+	_main.call(&"handle_back", false)
+	await _frames(5)
+	_check(_screen_id() == &"level_select", "a back request opens the level select (%s)" % _screen_id())
+	root.size = Vector2i(1280, 720)
+	await _frames(3)
+	await _navigate(&"title")
+
+
+func _check_kept_board(placed: int, where: String) -> void:
+	_check(_on_level_one(), "%s: the board shows level 1 (%s)" % [where, _screen_id()])
+	var board: Control = _screen()
+	if board == null or _screen_id() != &"game":
+		return
+	var state: Dictionary = board.call(&"get_resume_state")
+	var session: Object = board.get(&"session")
+	_check(int(session.get(&"turn_index")) == 0, "%s: wave index 0" % where)
+	_check((state.get("current", []) as Array).size() == placed, "%s: the placed operator is kept" % where)
 
 
 func _test_shown_once() -> void:
@@ -639,7 +737,7 @@ func _test_portrait() -> void:
 	await _frames(4)
 	_check(not UiStyle.portrait_form(), "a 1280x720 window is the landscape form again")
 	_check(_screen_id() == &"splash" and root.gui_get_focus_owner() == _find("ContinueButton"), "after the flip back the focus is on Continue")
-	UiStyle.set_portrait_form(false)
+	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
 
 
 ## A note that scrolls, by keyboard, with the focus on Continue.

@@ -11,8 +11,8 @@ extends Control
 ##                         breakdown and for the explanation of a failure
 ##   analysis: Dictionary  AttemptAnalysis.analyse_session() of this attempt;
 ##                         optional (spec 15.11). With it, every result short
-##                         of a full score gets a "What went wrong" tab and a
-##                         3-star win the line "No mistakes."
+##                         of a full score gets a "What happened" tab and a
+##                         3-star win the line "Nothing to note."
 ##   timing: Dictionary    WaveClock.summary() of this attempt; optional (spec
 ##                         15.14). With it, the Summary tab has a "Time"
 ##                         section with the planning + replay time of every
@@ -21,8 +21,13 @@ extends Control
 ##   rewinds_used: int     rewinds of this attempt (spec 15.19); optional.
 ##                         Above 0 the Breakdown gets the row "Rewinds used"
 ##                         with the number. It never changes score or stars.
+##   par: Dictionary       {"used": int, "best": int} (spec 15.38); optional,
+##                         given only where the board shows the par chip.
+##                         With it, Summary opens with "You used 3; best is
+##                         2." ("Par", ParCount.result_text()). Display only:
+##                         never a cell, place or direction of the solution.
 ##   attempt_record: Dictionary   GameSession.get_attempt_record(); optional.
-##                         "Retry and show my mistakes" hands it to the board
+##                         "Retry with notes on the board" hands it to the board
 ##                         with the markers, so a language change there can
 ##                         write the markers' notes again (spec 15.22).
 ##   tab: StringName       the tab to open (TAB_SUMMARY / TAB_MISTAKES);
@@ -51,20 +56,22 @@ extends Control
 ##   One chamfered panel ("Panel") with three parts:
 ##   - Left, "Outcome" (in "OutcomeScroll", which scrolls only at large font
 ##     scales): an LED and the level ("LevelLine"), the outcome ("Heading"),
-##     then on a win the stars ("Stars", animated in unless reduced motion),
+##     then on a win the stars ("Stars", animated in unless reduced motion;
+##     never wider than the column, _fit_landscape_stars()),
 ##     the score ("Score", mono), the best score ("Best") and the next-star
 ##     hint; on a failure the plain-language lead ("Lead") and "Score".
 ##   - Right, the tabs ("Tabs", buttons with the ButtonTab look) over one
 ##     sunken page ("TabPanel"), each page its own scroll region:
-##       "Summary" (SummaryScroll / SummaryBody): "No mistakes." on a 3-star
+##       "Summary" (SummaryScroll / SummaryBody): "Nothing to note." on a 3-star
 ##         win, the ending text after the last level or the note that the
-##         next level is locked, "Breakdown" and "Time".
-##       "What went wrong" (Scroll / WhatWentWrong), only when there is
+##         next level is locked, the par line ("Par", with the "par"
+##         param), "Breakdown" and "Time".
+##       "What happened" (Scroll / WhatWentWrong), only when there is
 ##         something to show: the mistakes of an analysis and the pattern you
 ##         missed, or, on a failure without an analysis, the generic "What
 ##         happened" / "What to try" lists (explain_failure()).
 ##     A 3-star win (or any result without that tab) opens on Summary,
-##     everything else on What went wrong. A tab that would be empty is left
+##     everything else on What happened. A tab that would be empty is left
 ##     out (Summary gets "NoDetails" when it is the only tab); with one tab
 ##     the tab bar is hidden.
 ##   - Bottom, the buttons ("Buttons"), always on screen: the main action is
@@ -79,14 +86,18 @@ extends Control
 ##     record and the language, see attempt_record), so the board marks
 ##     the cells. The arrangement follows window resizes and font scale.
 ##
-## What went wrong (spec 15.11): the mistakes of THIS attempt, most costly
+## What happened (spec 15.11): the mistakes of THIS attempt, most costly
 ## first, each a focusable card ("Mistake1"...) with a pictogram, the turn and
 ## the place in words; the "what happened" sentence shows on the card's
 ## front face while the card has focus or the pointer (visual spec 4.5) and
 ## is always in its accessible name.
 ## The pattern you missed (spec 15.17, "MissedPattern" with "PatternStrip")
 ## comes after them: operators in order, its name, about how many points, the
-## kind of change, never a cell or a direction; none on 3 stars.
+## kind of change, never a cell or a direction; none on 3 stars. Above the
+## text (font scale over DISPLAY_MAX_SCALE, and always upright, where a card
+## is too narrow for a strip beside its text) the strip takes the card's width
+## and its tiles shrink to fit it (down to PATTERN_MIN_SIDE), so it never
+## widens the page on a narrow phone.
 ##
 ## CARDS: a card has two faces. The advice of a card (a mistake's "Try: ..."
 ## line, node "Try"; the pattern's kind of change, node "PatternChange") is
@@ -215,7 +226,7 @@ extends Control
 ## "Trace") is on top and never scrolls; its stars shrink to the width
 ## (_portrait_star_base()). The notes that sit under the score in landscape
 ## open a page instead, with their names and texts (_move_notes_to_pages()):
-## "Best" and "StarHint" on Summary, a failure's "Lead" on What went wrong.
+## "Best" and "StarHint" on Summary, a failure's "Lead" on What happened.
 ## At font scales above 1.0 the parts that never scroll (the outcome, the
 ## tabs and the footer) give up type, a step a frame, down to their size at
 ## font scale 1.0, until the screen fits the window with the page at least
@@ -255,7 +266,7 @@ extends Control
 ##   Confirm on a focused card turns it over to its advice and back (see
 ##   CARDS). Any key, also one of these, brings back the key hints that the
 ##   pointer dissolved, and does its own job as well (see KEY HINTS).
-## Screen readers: each tab's accessible name is "What went wrong, tab 2 of
+## Screen readers: each tab's accessible name is "What happened, tab 2 of
 ## 2, selected"; switching tabs is announced; the screen announcement on
 ## arrival is the result (heading, level, score or reasons, the titles of
 ## the mistakes most costly first and the pattern's name and points) and
@@ -306,11 +317,12 @@ const KeyHints := preload("res://src/ui/key_hints.gd")
 const ChamferStyleBox := preload("res://src/ui/chamfer_stylebox.gd")
 const I18n := preload("res://src/systems/i18n.gd")
 const AriaSupport := preload("res://src/ui/aria_support.gd")
+const ParCount := preload("res://src/systems/par_count.gd")
 
 ## Tab ids, in tab-bar order, and their titles.
 const TAB_SUMMARY: StringName = &"summary"
 const TAB_MISTAKES: StringName = &"mistakes"
-const TAB_TITLES: Dictionary = {&"summary": "Summary", &"mistakes": "What went wrong"}
+const TAB_TITLES: Dictionary = {&"summary": "Summary", &"mistakes": "What happened"}
 ## The pictogram (MistakePictogram kind) of every missed pattern without
 ## operators ("PatternIcon"); no mistake row uses it, so the block never looks
 ## like a repeat of a row above it.
@@ -322,6 +334,9 @@ const PAGE_MARGIN_V: float = 32.0
 const PANEL_PADDING: float = 24.0
 ## The panel's padding upright (spec 15.25), on every side.
 const PORTRAIT_PANEL_PADDING: float = float(UiStyle.SPACE_3)
+## The stars' size in landscape at font scale 1.0, px; less only when three
+## stars would be wider than the outcome column (_fit_landscape_stars()).
+const STAR_BASE: float = 56.0
 ## The largest star upright at font scale 1.0, px (_portrait_star_base()).
 const PORTRAIT_STAR_MAX: float = 40.0
 ## Upright: how much of their type the parts that never scroll give up per
@@ -342,6 +357,9 @@ const OUTCOME_SHARE: float = 0.4
 const OUTCOME_MIN_COMPACT: float = 220.0
 ## Above this font scale the outcome heading uses the title step, not display.
 const DISPLAY_MAX_SCALE: float = 1.25
+## The smallest operator tile of the pattern strip when it stands above the
+## text and shrinks to the card's width (_strip_side()).
+const PATTERN_MIN_SIDE: float = 32.0
 ## The main button (Next level / Retry): larger than the others.
 const PRIMARY_MIN_WIDTH: float = 240.0
 const SIDE_MIN_WIDTH: float = 150.0
@@ -384,6 +402,8 @@ var timing: Dictionary = {}
 var rewinds_used: int = 0
 ## The attempt record from setup() ({} without one).
 var attempt_record: Dictionary = {}
+## The "par" param (spec 15.38): {"used", "best"}, {} without one.
+var par: Dictionary = {}
 
 var _next_level: int = 0
 ## The params setup() was given, without "tab" (reload_params()).
@@ -444,7 +464,7 @@ var _right_slot: HBoxContainer = null
 var _more_row: HFlowContainer = null
 var _button_layout: StringName = &""
 var _tween: Tween = null
-## The focusable "What went wrong" entries, in ranked order.
+## The focusable "What happened" entries, in ranked order.
 var _mistake_rows: Array[PanelContainer] = []
 var _pictograms: Array[MistakePictogram] = []
 ## The card a pointer press started on, and where (a tap toggles it).
@@ -457,7 +477,7 @@ var _reveal_frames: int = 0
 ## Upright: the card that just got the focus, shown whole on the next frame
 ## (_reveal_focused_card()).
 var _focus_row: PanelContainer = null
-## The operator pictogram strip of "Pattern you missed" (null without one).
+## The operator pictogram strip of "A pattern to try" (null without one).
 var _pattern_strip: Control = null
 var _pattern_line: BoxContainer = null
 ## Seconds since the screen opened (the LED's breathing).
@@ -519,6 +539,10 @@ func setup(params: Dictionary) -> void:
 	rewinds_used = maxi(0, int(_number(params, "rewinds_used", 0.0)))
 	var record: Variant = params.get("attempt_record", {})
 	attempt_record = (record as Dictionary).duplicate(true) if record is Dictionary else {}
+	par = {}
+	var given_par: Variant = params.get("par", {})
+	if given_par is Dictionary and (given_par as Dictionary).has("used") and (given_par as Dictionary).has("best"):
+		par = {"used": maxi(0, int(_number(given_par, "used", 0.0))), "best": maxi(0, int(_number(given_par, "best", 0.0)))}
 
 
 func _ready() -> void:
@@ -715,7 +739,7 @@ func _select_tab(index: int, announce: bool) -> void:
 		Shell.announce(I18n.t("%s, tab %d of %d.") % [I18n.t(str(TAB_TITLES[_tab_ids[index]])), index + 1, _tab_ids.size()])
 
 
-## "What went wrong, tab 2 of 2, selected".
+## "What happened, tab 2 of 2, selected".
 func _tab_spoken(index: int) -> String:
 	var title: String = I18n.t(str(TAB_TITLES[_tab_ids[index]]))
 	if index == _current_tab:
@@ -727,7 +751,7 @@ func _open_page() -> ScrollContainer:
 	return _pages[_current_tab] if _current_tab >= 0 and _current_tab < _pages.size() else null
 
 
-## The focusable rows of the open page (only What went wrong has rows).
+## The focusable rows of the open page (only What happened has rows).
 func _open_rows() -> Array[PanelContainer]:
 	if current_tab() == TAB_MISTAKES:
 		return _mistake_rows
@@ -768,7 +792,7 @@ func _on_tab_toggled(pressed: bool, index: int) -> void:
 static func explain_failure(p_outcome: StringName, p_summary: Dictionary, limits: Dictionary = {}) -> Dictionary:
 	var reasons: Array[String] = []
 	var tips: Array[String] = []
-	var heading: String = I18n.t("Level not completed")
+	var heading: String = I18n.t("Not yet")
 	var lead: String = ""
 	var has_chaos: bool = p_summary.has("chaos") and bool(p_summary.get("entropy_enabled", true))
 	var chaos: float = _number(p_summary, "chaos", 50.0)
@@ -793,9 +817,9 @@ static func explain_failure(p_outcome: StringName, p_summary: Dictionary, limits
 			heading = Names.OVERLORD
 			lead = I18n.t("%s: chaos rules, so the level ended early.") % I18n.t(Names.ENDING_OVERLORD)
 			if has_chaos and turn_known:
-				reasons.append(I18n.t("Chaos was at %s when turn %d of %d ended. %s begins at %s: the level is lost as soon as chaos is that high at the end of a turn.") % [_percent(chaos), turns_played, turns_total, Names.OVERLORD, _percent(overload_at)])
+				reasons.append(I18n.t("Chaos was at %s when turn %d of %d ended. %s begins at %s: a level ends there as soon as chaos is that high at the end of a turn.") % [_percent(chaos), turns_played, turns_total, Names.OVERLORD, _percent(overload_at)])
 			elif has_chaos:
-				reasons.append(I18n.t("Chaos was at %s at the end of a turn. %s begins at %s: the level is lost as soon as chaos is that high at the end of a turn.") % [_percent(chaos), Names.OVERLORD, _percent(overload_at)])
+				reasons.append(I18n.t("Chaos was at %s at the end of a turn. %s begins at %s: a level ends there as soon as chaos is that high at the end of a turn.") % [_percent(chaos), Names.OVERLORD, _percent(overload_at)])
 			else:
 				reasons.append(I18n.t("Chaos was at %s or higher at the end of a turn, and that is where %s begins.") % [_percent(overload_at), Names.OVERLORD])
 			if lost > 0:
@@ -808,9 +832,9 @@ static func explain_failure(p_outcome: StringName, p_summary: Dictionary, limits
 			heading = Names.BASIS
 			lead = I18n.t("%s: the board is all order, so the level ended early.") % I18n.t(Names.ENDING_BASIS)
 			if has_chaos and turn_known:
-				reasons.append(I18n.t("Chaos was at %s when turn %d of %d ended. %s begins at %s: the level is lost as soon as chaos is that low at the end of a turn.") % [_percent(chaos), turns_played, turns_total, Names.BASIS, _percent(stasis_at)])
+				reasons.append(I18n.t("Chaos was at %s when turn %d of %d ended. %s begins at %s: a level ends there as soon as chaos is that low at the end of a turn.") % [_percent(chaos), turns_played, turns_total, Names.BASIS, _percent(stasis_at)])
 			elif has_chaos:
-				reasons.append(I18n.t("Chaos was at %s at the end of a turn. %s begins at %s: the level is lost as soon as chaos is that low at the end of a turn.") % [_percent(chaos), Names.BASIS, _percent(stasis_at)])
+				reasons.append(I18n.t("Chaos was at %s at the end of a turn. %s begins at %s: a level ends there as soon as chaos is that low at the end of a turn.") % [_percent(chaos), Names.BASIS, _percent(stasis_at)])
 			else:
 				reasons.append(I18n.t("Chaos was at %s or lower at the end of a turn, and that is where %s begins.") % [_percent(stasis_at), Names.BASIS])
 			tips.append(I18n.t("Collecting particles, merging them with %s and resolving them with %s all lower chaos.") % [kin, tide])
@@ -946,6 +970,7 @@ func _build() -> void:
 	else:
 		failure = explain_failure(outcome, summary, _limits())
 		_build_failure(mistakes_body, failure)
+	_build_par(summary_body)
 	_build_breakdown(summary_body)
 	_build_timing(summary_body)
 	if _portrait:
@@ -979,7 +1004,7 @@ func _build() -> void:
 
 ## Upright: the outcome keeps the heading, the stars and the score (spec
 ## 15.25); the notes under them go to the top of a page. The best score and
-## the next-star hint open Summary; a failure's lead opens What went wrong
+## the next-star hint open Summary; a failure's lead opens What happened
 ## (Summary when there is no such page). Their texts and names stay.
 func _move_notes_to_pages(summary_body: VBoxContainer, mistakes_body: VBoxContainer) -> void:
 	var at: int = 0
@@ -1112,7 +1137,7 @@ func _build_win(summary_body: VBoxContainer, mistakes_body: VBoxContainer) -> vo
 	_star_row.name = "Stars"
 	_star_row.total = 3
 	_star_row.earned = stars
-	_star_row.base_size = 56.0
+	_star_row.base_size = STAR_BASE
 	_star_row.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	_outcome_box.add_child(_star_row)
 
@@ -1150,7 +1175,7 @@ func _build_win(summary_body: VBoxContainer, mistakes_body: VBoxContainer) -> vo
 		waiting.name = "NoNextNote"
 		summary_body.add_child(waiting)
 	if stars >= 3 and bool(analysis.get("full_score", false)):
-		var clean: Label = _wrapped(I18n.t("No mistakes."), UiStyle.LABEL_GOOD)
+		var clean: Label = _wrapped(I18n.t("Nothing to note."), UiStyle.LABEL_GOOD)
 		clean.name = "NoMistakes"
 		summary_body.add_child(clean)
 	elif _has_mistakes():
@@ -1196,10 +1221,10 @@ func _build_generic_failure(body: VBoxContainer, failure: Dictionary) -> void:
 			body.add_child(tip)
 
 
-## "What went wrong": the star line, one focusable entry per mistake (most
+## "What happened": the star line, one focusable entry per mistake (most
 ## costly first), "and N more", and the gap to the best known play per turn.
 func _build_mistakes(body: VBoxContainer) -> void:
-	body.add_child(_section_title(I18n.t("What went wrong"), "MistakesTitle"))
+	body.add_child(_section_title(I18n.t("What happened"), "MistakesTitle"))
 	var star_text: String = str(analysis.get("star_line", ""))
 	if not star_text.is_empty():
 		var star_label: Label = _wrapped(star_text, UiStyle.LABEL_MUTED)
@@ -1261,7 +1286,7 @@ func _mistake_row(index: int, total: int, mistake: Dictionary) -> PanelContainer
 		_add_advice(row, texts, tip)
 	for child: Node in texts.get_children():
 		(child as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.accessibility_name = I18n.t("Mistake %d of %d. %s") % [index + 1, total, Names.spoken_text(mistake_title(mistake))]
+	row.accessibility_name = I18n.t("Note %d of %d. %s") % [index + 1, total, Names.spoken_text(mistake_title(mistake))]
 	_wire_row(row)
 	return row
 
@@ -1311,7 +1336,7 @@ func _add_advice(row: PanelContainer, texts: VBoxContainer, advice: Label) -> vo
 	row.set_meta(&"face_open", false)
 
 
-## The focusable cards of "What went wrong", in order (the mistakes, then
+## The focusable cards of "What happened", in order (the mistakes, then
 ## the pattern you missed).
 func card_rows() -> Array[PanelContainer]:
 	return _mistake_rows.duplicate()
@@ -1820,7 +1845,7 @@ func _has_mistakes() -> bool:
 
 
 # ----------------------------------------------------------------------------
-# Pattern you missed (spec 15.17)
+# A pattern to try (spec 15.17)
 # ----------------------------------------------------------------------------
 
 ## True when the result is short of 3 stars and the analysis names a pattern.
@@ -1846,7 +1871,7 @@ func _pattern_sequence() -> Array[int]:
 	return sequence
 
 
-## One focusable card: pictograms | "Pattern you missed" / name / points /
+## One focusable card: pictograms | "A pattern to try" / name / points /
 ## change / cue. The change is its advice: shown only while the card is open
 ## (see CARDS in the header). Joins the mistake cards for Up/Down.
 func _build_pattern(body: VBoxContainer) -> void:
@@ -1857,7 +1882,7 @@ func _build_pattern(body: VBoxContainer) -> void:
 	row.focus_mode = Control.FOCUS_ALL
 	row.mouse_filter = Control.MOUSE_FILTER_PASS
 	body.add_child(row)
-	# Strip beside the text; above it at large font scales (_restyle()).
+	# Strip beside the text; above it at large font scales and upright (_restyle()).
 	var line: BoxContainer = BoxContainer.new()
 	line.add_theme_constant_override(&"separation", UiStyle.SPACE_4)
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1871,6 +1896,7 @@ func _build_pattern(body: VBoxContainer) -> void:
 		_pattern_strip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		_pattern_strip.set_meta(&"sequence", sequence)
 		_pattern_strip.draw.connect(_draw_pattern_strip)
+		_pattern_strip.resized.connect(_size_pattern_strip)
 		_size_pattern_strip()
 		line.add_child(_pattern_strip)
 	else:
@@ -1887,7 +1913,7 @@ func _build_pattern(body: VBoxContainer) -> void:
 	texts.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	texts.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	line.add_child(texts)
-	var title: Label = _wrapped(I18n.t("Pattern you missed"), UiStyle.LABEL_CAPTION)
+	var title: Label = _wrapped(I18n.t("A pattern to try"), UiStyle.LABEL_CAPTION)
 	title.name = "PatternTitle"
 	title.uppercase = true
 	texts.add_child(title)
@@ -1926,7 +1952,7 @@ func _pattern_spoken() -> String:
 	var pattern: Dictionary = analysis.get("pattern", {})
 	var text: String = str(pattern.get("text", ""))
 	if text.is_empty():
-		text = I18n.t("Pattern you missed: %s.") % str(pattern.get("name", ""))
+		text = I18n.t("A pattern to try: %s.") % str(pattern.get("name", ""))
 	return text
 
 
@@ -1934,13 +1960,43 @@ func _pattern_side() -> float:
 	return roundf(40.0 * Shell.font_scale())
 
 
+## The strip's width in tiles: each tile 1, each chevron gap between two 0.5.
+func _strip_span(count: int) -> float:
+	return float(count) + 0.5 * float(maxi(0, count - 1))
+
+
+## The tile side the strip draws at. Beside the text it is _pattern_side().
+## Above the text (large font scales, upright) the strip fills the card's width and
+## its tiles shrink to fit that width (never above _pattern_side(), never
+## below PATTERN_MIN_SIDE), so a long pattern at font 2.0 on a narrow phone
+## stays on screen instead of widening the page.
+func _strip_side() -> float:
+	var side: float = _pattern_side()
+	if _pattern_strip == null or not is_instance_valid(_pattern_strip):
+		return side
+	if _pattern_line == null or not _pattern_line.vertical:
+		return side
+	var sequence: Array[int] = _pattern_strip.get_meta(&"sequence", [] as Array[int])
+	var span: float = _strip_span(sequence.size())
+	if span <= 0.0 or _pattern_strip.size.x <= 0.0:
+		return side
+	return floorf(clampf(_pattern_strip.size.x / span, minf(side, PATTERN_MIN_SIDE), side))
+
+
 func _size_pattern_strip() -> void:
 	if _pattern_strip == null or not is_instance_valid(_pattern_strip):
 		return
 	var sequence: Array[int] = _pattern_strip.get_meta(&"sequence", [] as Array[int])
-	var side: float = _pattern_side()
-	var count: int = sequence.size()
-	_pattern_strip.custom_minimum_size = Vector2(side * float(count) + side * 0.5 * float(maxi(0, count - 1)), side)
+	var span: float = _strip_span(sequence.size())
+	var natural: float = _pattern_side()
+	var minimum: Vector2 = Vector2(natural * span, natural)
+	if _pattern_line != null and _pattern_line.vertical:
+		# Above the text: ask only for the smallest tiles; the line gives the
+		# strip its whole width and _strip_side() fits the tiles to it.
+		var side: float = _strip_side()
+		minimum = Vector2(minf(natural, PATTERN_MIN_SIDE) * span, side)
+	if _pattern_strip.custom_minimum_size != minimum:
+		_pattern_strip.custom_minimum_size = minimum
 	_pattern_strip.queue_redraw()
 
 
@@ -1948,7 +2004,7 @@ func _size_pattern_strip() -> void:
 ## joined by chevrons that read left to right.
 func _draw_pattern_strip() -> void:
 	var sequence: Array[int] = _pattern_strip.get_meta(&"sequence", [] as Array[int])
-	var side: float = _pattern_side()
+	var side: float = _strip_side()
 	var gap: float = side * 0.5
 	var ink: Color = UiStyle.color(&"text.secondary")
 	for i: int in sequence.size():
@@ -1977,6 +2033,16 @@ static func clean_analysis(value: Variant) -> Dictionary:
 					kept.append(entry)
 		clean[key] = kept
 	return clean
+
+
+## The par line (spec 15.38): "You used 3; best is 2." Skipped without the
+## "par" param.
+func _build_par(body: VBoxContainer) -> void:
+	if par.is_empty():
+		return
+	var line: Label = _wrapped(ParCount.result_text(int(par["used"]), int(par["best"])), UiStyle.LABEL_BODY)
+	line.name = "Par"
+	body.add_child(line)
 
 
 ## Numbers from the summary, as two columns (labels, mono values). Skipped
@@ -2237,8 +2303,8 @@ func _build_buttons(layout: VBoxContainer) -> void:
 
 	var markers: Array = analysis.get("markers", [])
 	if not markers.is_empty() and not bool(analysis.get("full_score", false)):
-		_retry_mistakes_button = _make_button(I18n.t("Retry and show my mistakes"), false,
-				I18n.t("Plays level %d again and marks the cells where this attempt went wrong.") % level_number)
+		_retry_mistakes_button = _make_button(I18n.t("Retry with notes on the board"), false,
+				I18n.t("Plays level %d again and shows the notes from your last try on the cells.") % level_number)
 		_retry_mistakes_button.name = "RetryMistakesButton"
 		_retry_mistakes_button.pressed.connect(_on_retry_with_mistakes)
 
@@ -2541,6 +2607,25 @@ static func _portrait_star_base(scale: float, inner: float) -> float:
 	return maxf(8.0, minf(PORTRAIT_STAR_MAX, fit))
 
 
+## Landscape: the stars keep STAR_BASE unless three of them at the font
+## scale are wider than the outcome text width (_outcome_box's least width,
+## the column less the scroll bar's room); then they shrink to it, as they do
+## upright (_portrait_star_base()'s rule). Without it the stars at font scale
+## 2.0 (385 px) pushed the column past its width by the scroll bar's 8 px
+## (screens/shots.gd -- --size 1024x768, result_win3).
+func _fit_landscape_stars() -> void:
+	if _star_row == null or _portrait:
+		return
+	var scale: float = Shell.font_scale()
+	var width: float = _outcome_box.custom_minimum_size.x
+	var base: float = STAR_BASE
+	if width > 0.0:
+		base = maxf(8.0, minf(STAR_BASE, floorf(width / (3.0 + 2.0 * 0.22) / maxf(scale, 0.1))))
+	if not is_equal_approx(_star_row.base_size, base):
+		_star_row.base_size = base
+		_star_row.refresh(scale, UiStyle.high_contrast())
+
+
 ## Upright: the type of the parts that never scroll (the outcome, the tabs
 ## and the footer) at _squeeze of its size: the stars, the level line, the
 ## score, the buttons, the tabs and the heading.
@@ -2729,7 +2814,7 @@ func _restyle() -> void:
 	for grid: Node in find_children("*", "GridContainer", true, false):
 		_fit_value_grid(grid as GridContainer)
 	if _pattern_line != null:
-		_pattern_line.vertical = scale > DISPLAY_MAX_SCALE
+		_pattern_line.vertical = scale > DISPLAY_MAX_SCALE or UiStyle.portrait_form()
 	for icon: MistakePictogram in _pictograms:
 		if is_instance_valid(icon):
 			var token: StringName = icon.get_meta(&"mistake_token", &"accent")
@@ -2788,6 +2873,7 @@ func _fit_outcome_column(column: float, inner: float, compact: bool) -> void:
 				spare += hint_width
 				lacking = spare + 0.5 < column
 			clip = lacking
+	_fit_landscape_stars()
 	for tab: Button in _tabs:
 		if tab.clip_text != clip:
 			tab.clip_text = clip
@@ -2943,7 +3029,7 @@ func _announcement() -> String:
 		if _next_button == null and level_number >= GameTypes.LEVEL_COUNT:
 			text += " " + I18n.t("You have completed the final level.")
 		if stars >= 3 and bool(analysis.get("full_score", false)):
-			text += " " + I18n.t("No mistakes.")
+			text += " " + I18n.t("Nothing to note.")
 		elif _has_mistakes():
 			text += " " + _mistakes_announcement()
 		if _has_pattern():
@@ -2985,10 +3071,10 @@ func _has_advice() -> bool:
 	return false
 
 
-## "What went wrong, most costly first. 1: ... 2: ... And 2 more smaller
+## "What happened, most costly first. 1: ... 2: ... And 2 more smaller
 ## mistakes." The titles only: the advice is behind each card.
 func _mistakes_announcement() -> String:
-	var parts: PackedStringArray = PackedStringArray([I18n.t("What went wrong, most costly first.")])
+	var parts: PackedStringArray = PackedStringArray([I18n.t("What happened, most costly first.")])
 	var star_text: String = str(analysis.get("star_line", ""))
 	if not star_text.is_empty():
 		parts.append(star_text)

@@ -10,7 +10,7 @@ extends SceneTree
 ## recorded while planning wave 2 the first time, just before its pulse:
 ## score, stars, chaos, stock, operator layout, density delivered per
 ## collector, wave number, combos, the whole attempt record, the wave
-## preview, and the HUD (wave readout, score, combo goals, gauge, wave list,
+## preview, and the HUD (wave readout, score, combo goals, gauge,
 ## collectors), the WavePacer's clock, and what the screen reader and the
 ## eye get from the board itself: the board's accessibility_description, the
 ## name and description of every focusable cell, the path-preview data
@@ -95,6 +95,8 @@ const LEVEL_ENTROPY: int = 10
 const LEVEL_INTERIOR: int = 18
 const LEVEL_TIMED: int = 21
 const LEVEL_PLAIN: int = 5
+## A 12 by 10 grid: the wings at 1024x600 (design B.2).
+const LEVEL_WINGS: int = 23
 ## A level whose stored solution leaves operators in stock while wave 3 is
 ## planned (with entropy), so one more can be placed there.
 const LEVEL_SPARE: int = 16
@@ -225,6 +227,9 @@ func _run() -> void:
 	await _test_views_after_rewind()
 	await _test_controls()
 	await _test_slide_off()
+	await _test_refit_mid_press()
+	await _test_refit_keeps_the_press()
+	await _test_lost_tray_release()
 	await _test_lost_release()
 	await _test_disabled_says_why()
 	await _test_sizes(Vector2(1280.0, 720.0))
@@ -395,7 +400,7 @@ func _pacer_of(board: Control) -> WavePacer:
 
 
 func _hud_of(board: Control) -> Control:
-	return board.get_node_or_null("HUD") as Control
+	return board.find_child("HUD", true, false) as Control
 
 
 func _control_of(board: Control) -> RewindControl:
@@ -460,6 +465,9 @@ func _state(board: Control) -> Dictionary:
 		"selected": board.call("get_selected_cell"),
 		"score": session.score,
 		"stars": session.stars,
+		# The par chip (spec 15.38): the count it shows is the wave's own.
+		"par used": int(board.call("par_used")),
+		"par chip": int((hud.get("par_chip") as Control).call("used")),
 		"chaos": session.chaos,
 		"stock": stock,
 		"layout": layout,
@@ -477,8 +485,8 @@ func _state(board: Control) -> Dictionary:
 		"hud wave": indicator.current,
 		"hud wave title": indicator.title_text(),
 		"hud score": (hud.get("score_display") as Node).call("get_score"),
-		"hud wave list": (hud.get("wave_preview") as Control).accessibility_name,
-		"hud collectors": (hud.find_child("ZoneProgress", true, false) as Control).accessibility_name,
+		"hud wave description": (hud.get("wave_indicator") as Control).accessibility_description,
+		"hud collectors": (hud.find_child("ObserversReadout", true, false) as Control).accessibility_name,
 		"hud gauge shown": (hud.get("entropy_gauge") as Control).visible,
 		"hud gauge chaos": (hud.get("entropy_gauge") as Node).call("get_chaos") if session.entropy_enabled else 0.0,
 		"hud combos": (hud.get("combo_goals") as Control).accessibility_name,
@@ -597,6 +605,7 @@ func _test_exact_state(n: int) -> void:
 	board.call("play_solution_step")
 	_stamina.set_stamina(2)
 	_announced.clear()
+	var par_before: int = int(board.call("par_used"))
 	_check(bool(board.call("rewind", true)), "rewind(true) while planning wave 3")
 	session = _session_of(board)
 	var log_first: Array = _log_events(board)
@@ -608,6 +617,11 @@ func _test_exact_state(n: int) -> void:
 	_check(session.score == 0 and session.turn_index == 0 and session.turn_records.is_empty() and not session.operators_placed().is_empty(),
 		"wave 1 is planned again with the operators it was fired with (not a restart)")
 	_check(_stamina.stamina == 0, "back to wave 1 costs 2 stamina (%d left)" % _stamina.stamina)
+	if n == LEVEL_ENTROPY:
+		var chip: Control = _hud_of(board).get("par_chip") as Control
+		_check(chip != null and chip.visible and int(chip.call("used")) == int(planned[0]["par chip"]) and int(chip.call("used")) == int(board.call("par_used")),
+			"level %d: back to wave 1, the par chip counts wave 1's operators again (%d, wave 1 showed %d)" % [n, int(chip.call("used")) if chip != null else -1, int(planned[0]["par chip"])])
+		_check(par_before > int(planned[0]["par chip"]), "level %d: wave 3 had raised the count first (%d)" % [n, par_before])
 	_check(_said("Rewound to wave 1 of %d. Stamina 0 of 3." % session.turns_total), "it is announced (%s)" % _last_announcement())
 	_check(not bool(board.call("can_rewind", false)) and board.call("rewind_refusal", false) == RewindStamina.REASON_FIRST_WAVE,
 		"on wave 1 there is nothing to rewind to")
@@ -616,7 +630,9 @@ func _test_exact_state(n: int) -> void:
 	if n == LEVEL_TIMED:
 		var pacer: WavePacer = _pacer_of(board)
 		var fired: int = pacer.fired_count
-		pacer.step(WaveClock.BREAK_SECONDS + 0.5)
+		_check(pacer.clock.wave == 0 and pacer.clock.phase == WaveClock.PHASE_PLAN and is_equal_approx(pacer.clock.time_left(), pacer.clock.limit),
+			"back on wave 1 the countdown has no break before it (%s, %.0f s left)" % [pacer.clock.phase, pacer.clock.time_left()])
+		pacer.step(0.5)
 		pacer.step(float(level.auto_pulse_seconds) + 1.0)
 		_check(pacer.fired_count == fired + 1 and bool(board.call("is_replaying")), "the countdown of the wave returned to fires the pulse")
 		pacer.step(float(level.auto_pulse_seconds) + 1.0)
@@ -633,18 +649,20 @@ func _test_exact_state(n: int) -> void:
 
 
 ## The marks, the need and the waiting sentence of the waiting Observer as
-## the session, the HUD row and the board cell show them.
+## the session, the HUD's Observers readout and the board cell show them.
 func _waiting_shown(board: Control) -> Dictionary:
 	var session: GameSession = _session_of(board)
 	var hud: Control = _hud_of(board)
 	var cells: Dictionary = board.get("_cells")
 	var cell: Control = cells.get(session.level.collectors[WAITING_ZONE].pos) as Control
-	var row: Control = hud.call("zone_row", WAITING_ZONE) as Control
+	var readout: Control = hud.get("observers_readout") as Control
 	return {
 		"session marks": session.zone_waiting(WAITING_ZONE),
 		"session need": session.zone_need(WAITING_ZONE),
 		"hud marks": int(hud.call("zone_waiting_marks", WAITING_ZONE)),
-		"hud sentence": row.accessibility_description if row != null else "?",
+		# The readout speaks every Observer; its waiting sentence is there
+		# only while an Observer waits.
+		"hud sentence": (readout.accessibility_description if readout.accessibility_description.contains("has waited") else "") if readout != null else "?",
 		"cell marks": int(cell.call("waiting_marks")) if cell != null else -1,
 		"cell need": int(cell.get("need")) if cell != null else -1,
 	}
@@ -1152,6 +1170,187 @@ func _test_slide_off() -> void:
 	await _free_board(board)
 
 
+## A re-fit while the Rewind button is pressed waits for the release (Hud
+## REWIND): the button stays under the pointer and the hold completes.
+func _test_refit_mid_press() -> void:
+	_section("controls: a re-fit mid-press waits for the release")
+	var board: Control = await _board_on_wave_three()
+	var control: RewindControl = _control_of(board)
+	var hud: Control = _hud_of(board)
+	var frame: Control = board.get_parent() as Control
+	var before: Rect2 = control.rewind_button.get_global_rect()
+	var on_button: Vector2 = before.get_center()
+	_mouse_button(on_button, true)
+	_check(control.is_holding(), "the press starts on the button")
+	control.step(0.3)
+	frame.size = Vector2(1024.0, 600.0)
+	await _frames(3)
+	_check(hud.size.is_equal_approx(Vector2(1024.0, 600.0)), "the HUD took the new size (%s)" % str(hud.size))
+	_check(control.rewind_button.get_global_rect().is_equal_approx(before),
+		"the button stays where it was pressed (%s, was %s)" % [str(control.rewind_button.get_global_rect()), str(before)])
+	_check(control.is_holding(), "the press is still down")
+	control.step(0.45)
+	_check(_session_of(board).turn_index == 0 and _stamina.stamina == 1, "the hold completes: wave 1 (wave %d)" % [_session_of(board).turn_index + 1])
+	_mouse_button(on_button, false)
+	await _frames(3)
+	var plan: Dictionary = hud.call("layout_plan") as Dictionary
+	var rects: Dictionary = plan.get(&"rects", {}) as Dictionary
+	var inside: bool = true
+	for id: Variant in rects:
+		var rect: Rect2 = rects[id]
+		inside = inside and rect.end.x <= 1024.5 and rect.end.y <= 600.5
+	_check(not rects.is_empty() and inside and is_equal_approx((hud.get("_plan_for") as Vector2).x, 1024.0),
+		"after the release the HUD is laid out for the new size")
+	_check(int(board.call("get_rewinds_used")) == 1, "the release adds nothing")
+	_check_no_errors("in the re-fit mid-press case")
+	await _free_board(board)
+
+
+## A re-fit that changes the arrangement (wings at 1024x600, stacked at
+## 1280x960, design B.2) waits for a press too: the rewind hold completes,
+## and an operator dragged on the board lands where it is released.
+func _test_refit_keeps_the_press() -> void:
+	_section("controls: a re-fit across the wings keeps the press")
+	var sizes: Array[Vector2] = [Vector2(1280.0, 720.0), Vector2(1280.0, 960.0)]
+	# Wave 2 of level 23 (it has two waves), stamina full.
+	var board: Control = await _make_board(LEVEL_WINGS, Vector2(1024.0, 600.0))
+	_plan_and_pulse(board)
+	_stamina.set_stamina(RewindStamina.MAX_STAMINA)
+	var control: RewindControl = _control_of(board)
+	var hud: Control = _hud_of(board)
+	var frame: Control = board.get_parent() as Control
+	_check(hud.call("arrangement") == &"wings", "level %d at 1024x600 takes the wings (%s)" % [LEVEL_WINGS, str(hud.call("arrangement"))])
+	var on_button: Vector2 = control.rewind_button.get_global_rect().get_center()
+	_mouse_button(on_button, true)
+	_check(control.is_holding(), "the press starts on the button")
+	control.step(0.3)
+	for window: Vector2 in sizes:
+		frame.size = window
+		await _frames(3)
+		_check(control.is_holding(), "at %s the press is still down" % str(window))
+	control.step(0.45)
+	_check(_session_of(board).turn_index == 0 and _stamina.stamina == 2,
+		"the hold completes: wave 1 (wave %d, stamina %d)" % [_session_of(board).turn_index + 1, _stamina.stamina])
+	_mouse_button(on_button, false)
+	await _frames(3)
+	_check(hud.call("arrangement") == &"stacked" and is_equal_approx((hud.get("_plan_for") as Vector2).y, 960.0),
+		"after the release the HUD is stacked for 1280x960 (%s)" % str(hud.call("arrangement")))
+	_check(int(board.call("get_rewinds_used")) == 1, "the release adds nothing")
+	await _free_board(board)
+	# An operator dragged across the same re-fits.
+	board = await _make_board(LEVEL_WINGS, Vector2(1024.0, 600.0))
+	hud = _hud_of(board)
+	frame = board.get_parent() as Control
+	var from: Vector2i = _place_extra(board)
+	var cells: Dictionary = board.get("_cells") as Dictionary
+	var session: GameSession = _session_of(board)
+	var level: LevelData = board.get("level") as LevelData
+	var to: Vector2i = NO_CELL
+	for y: int in level.grid_size.y:
+		for x: int in level.grid_size.x:
+			var pos: Vector2i = Vector2i(x, y)
+			# The last free cell in reading order, far from the first.
+			if from != NO_CELL and pos != from and session.move_code(from, pos) == &"":
+				to = pos
+	_check(from != NO_CELL and to != NO_CELL, "an operator to drag (%s -> %s)" % [str(from), str(to)])
+	if from != NO_CELL and to != NO_CELL:
+		var start: Vector2 = (cells[from] as Control).get_global_rect().get_center()
+		_mouse_button(start, true)
+		_mouse_drag(start + Vector2(30.0, 0.0))
+		await _frames(1)
+		_check(bool(board.get("_dragging")), "the drag starts")
+		for window: Vector2 in sizes:
+			frame.size = window
+			await _frames(3)
+			_check(bool(board.get("_dragging")), "at %s the drag goes on" % str(window))
+			# A drag holds no layout back: the HUD follows each size (wings
+			# -> wings -> stacked, design B.2).
+			var wanted: StringName = &"wings" if window.y < 900.0 else &"stacked"
+			_check(hud.call("arrangement") == wanted and (hud.get("_plan_for") as Vector2).is_equal_approx(window),
+				"at %s the HUD is %s (%s)" % [str(window), wanted, str(hud.call("arrangement"))])
+		var end: Vector2 = (cells[to] as Control).get_global_rect().get_center()
+		_mouse_drag(end)
+		_mouse_button(end, false)
+		await _frames(2)
+		session = _session_of(board)
+		_check(session.get_operator(to) != null and session.get_operator(from) == null,
+			"the operator lands where it is released (%s)" % str(to))
+	_check_no_errors("in the re-fit across the wings")
+	await _free_board(board)
+
+
+## The first tray tile on screen, or null.
+func _visible_tray_tile(tray: Control) -> Button:
+	for op_type: int in GameTypes.OP_TYPE_COUNT:
+		var candidate: Button = tray.call(&"button_for", op_type) as Button
+		if candidate != null and candidate.is_visible_in_tree():
+			return candidate
+	return null
+
+
+## A press of a tray tile whose release never arrives (the window loses
+## focus mid-press: Godot sends no button_up) must not hold later re-fits
+## back (hud.gd WINGS, _drop_tray_press()).
+func _test_lost_tray_release() -> void:
+	_section("controls: a lost tray release does not hold the re-fit")
+	var board: Control = await _make_board(LEVEL_WINGS, Vector2(1024.0, 600.0))
+	var hud: Control = _hud_of(board)
+	var frame: Control = board.get_parent() as Control
+	var tray: Control = hud.get("operator_tray") as Control
+	var tile: Button = _visible_tray_tile(tray)
+	_check(tile != null, "a tray tile to press")
+	if tile == null:
+		await _free_board(board)
+		return
+	_check(hud.call("arrangement") == &"wings", "level %d at 1024x600 takes the wings (%s)" % [LEVEL_WINGS, str(hud.call("arrangement"))])
+	var at: Vector2 = tile.get_global_rect().get_center()
+	_mouse_button(at, true)
+	await _frames(1)
+	_check(bool(hud.get("_tray_press_down")), "the tile's press is down")
+	frame.size = Vector2(1280.0, 960.0)
+	await _frames(3)
+	_check(not (hud.get("_plan_for") as Vector2).is_equal_approx(Vector2(1280.0, 960.0)),
+		"while the press is down the re-fit waits (%s)" % str(hud.get("_plan_for")))
+	# The window loses focus; the release never comes.
+	hud.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	await _frames(3)
+	_check(not bool(hud.get("_tray_press_down")), "window focus out ends the tray's press")
+	_check((hud.get("_plan_for") as Vector2).is_equal_approx(Vector2(1280.0, 960.0)) and hud.call("arrangement") == &"stacked",
+		"the waiting re-fit runs: stacked for 1280x960 (%s, %s)" % [str(hud.get("_plan_for")), str(hud.call("arrangement"))])
+	# Later re-fits follow the window too.
+	frame.size = Vector2(1024.0, 600.0)
+	await _frames(3)
+	_check((hud.get("_plan_for") as Vector2).is_equal_approx(Vector2(1024.0, 600.0)) and hud.call("arrangement") == &"wings",
+		"the next resize is followed: wings for 1024x600 (%s, %s)" % [str(hud.get("_plan_for")), str(hud.call("arrangement"))])
+	# The same for the application, and for a tile that loses focus.
+	for how: String in ["application focus out", "the tile loses focus"]:
+		tile = _visible_tray_tile(tray)
+		_check(tile != null, "%s: a tray tile to press" % how)
+		if tile == null:
+			break
+		at = tile.get_global_rect().get_center()
+		_mouse_button(at, true)
+		await _frames(1)
+		_check(bool(hud.get("_tray_press_down")), "%s: the tile's press is down" % how)
+		frame.size = Vector2(1280.0, 960.0)
+		await _frames(3)
+		if how == "application focus out":
+			hud.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+		else:
+			tile.release_focus()
+		await _frames(3)
+		_check(not bool(hud.get("_tray_press_down")) and (hud.get("_plan_for") as Vector2).is_equal_approx(Vector2(1280.0, 960.0)),
+			"%s: the press ends and the HUD follows 1280x960 (%s)" % [how, str(hud.get("_plan_for"))])
+		_mouse_button(at, false)
+		await _frames(1)
+		frame.size = Vector2(1024.0, 600.0)
+		await _frames(3)
+	_mouse_button(at, false)
+	await _frames(1)
+	_check_no_errors("with a lost tray release")
+	await _free_board(board)
+
+
 ## A release that never arrives must not become "to wave 1".
 func _test_lost_release() -> void:
 	_section("controls: a lost release cancels the hold")
@@ -1297,9 +1496,16 @@ func _test_sizes(frame_size: Vector2) -> void:
 			var board: Control = await _make_board(n, frame_size)
 			var control: RewindControl = _control_of(board)
 			var small: PackedStringArray = PackedStringArray()
+			# Under BoardLayout's page_scroll step (spec 15.34) the page is
+			# taller than the window and scrolls: "on screen" is then inside
+			# the scrolled page, the HUD's own rect.
+			var hud_now: Control = _hud_of(board)
+			var bound: Vector2 = frame_size
+			if ((hud_now.call(&"layout_plan") as Dictionary).get(&"steps", []) as Array).has(&"page_scroll"):
+				bound = hud_now.get_global_rect().end
 			for button: Button in [control.rewind_button, control.first_button]:
 				var rect: Rect2 = button.get_global_rect()
-				if not button.is_visible_in_tree() or rect.size.x < 43.5 or rect.size.y < 43.5 or rect.end.x > frame_size.x + 0.5 or rect.end.y > frame_size.y + 0.5:
+				if not button.is_visible_in_tree() or rect.size.x < 43.5 or rect.size.y < 43.5 or rect.end.x > bound.x + 0.5 or rect.end.y > bound.y + 0.5:
 					small.append("%s %s" % [button.name, str(rect)])
 			_check(small.is_empty(), "level %d %s font %.1f: both buttons are on screen and at least 44 x 44 %s" % [n, at, scale, str(small)])
 			var need: Vector2 = control.wide_size() if control.wide else control.narrow_size()

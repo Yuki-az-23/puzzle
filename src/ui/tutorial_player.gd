@@ -57,6 +57,28 @@ extends Control
 ## screen readers still get the caption with its key. When the hints come
 ## back (KeyHints.changed) the step is shown again with its keys.
 ##
+## SIDEWAYS PHONES (spec 15.35): in the sideways phone form (UiStyle.form()
+## is FORM_SIDEWAYS; a flip reopens the board, so the panel is built once per
+## form) the panel is short and wide: the picture stands beside the words
+## (Column/Sides: Picture, then Caption, the words taking SIDE_WORDS_SHARE
+## of the width; Sides/Words holds the caption), and the buttons sit in the
+## foot row under both (Column/Foot), keeping one line at font scale 2.0 on
+## the SE 1st gen held sideways (568x270). The pips keep one line
+## (_place_pips()): beside the buttons in the foot when both fit the
+## panel's width, else under the words when the caption is shorter than
+## the picture and the words column is wide enough, else under the picture
+## (Sides/Picture). The picture shows the gauge in its one-row thin form
+## (TutorialStage.thin_gauge) and keeps the size its demo needs
+## (TutorialStage.least_size(run), the step's own run), the density steps
+## read the panel's real height (_panel_height()), and at density 3 the caption may
+## shrink to TutorialCaption.MIN_SHRINK_DEEP as upright. Last, when the
+## panel is still over the window and the words column is taller than the
+## picture, the caption gives way by what is over (TutorialCaption.max_height,
+## at most down to the picture's height; never below its font floor), so
+## every step fits at 752x290, 667x325 and 568x270 at font scale 2.0
+## (test_hud_layout_smoke, SIDEWAYS TUTORIAL). In right to left
+## the sides swap with the language; the picture stays left to right inside.
+##
 ## Tests drive it with next() / back() / replay() / skip() and read state().
 
 ## The tutorial was closed (skipped, finished, or close() was called).
@@ -101,6 +123,11 @@ const POINT_SENTENCES: Dictionary = {
 }
 const PANEL_MAX: Vector2 = Vector2(880.0, 680.0)
 const PANEL_MIN: Vector2 = Vector2(280.0, 260.0)
+## SIDEWAYS PHONES: the share of the panel's inner width the words column
+## takes beside the picture.
+const SIDE_WORDS_SHARE: float = 0.64
+## SIDEWAYS PHONES: the gap between the picture and the words.
+const SIDE_GAP: int = 12
 ## The least height of a demo picture with the compact spacing.
 const STAGE_MIN_COMPACT: float = 72.0
 ## A step ties at most this many emphasised words to things in the picture.
@@ -161,17 +188,30 @@ var _density: int = 0
 ## Upright: the buttons' keycaps are off because the panel was wider than
 ## the window with them (_layout_panel()).
 var _wide_bare: bool = false
-## Density 3: the buttons show no keycap (_key_of()).
+## The last step of _layout_panel_steps(): a panel still taller than the
+## window at density 3 shows the gauge in its thin form (one row, the note
+## on one line), as on a sideways phone.
+var _thin_fallback: bool = false
+## Density 3:the buttons show no keycap (_key_of()).
 var _bare_caps: bool = false
 var _header: HBoxContainer = null
 var _margin: MarginContainer = null
 var _column: VBoxContainer = null
+## SIDEWAYS PHONES: true when the picture stands beside the words.
+var _side_by_side: bool = false
 var _buttons: HFlowContainer = null
 
 var _dim: Control = null
 var _panel: PanelContainer = null
 var _title: Label = null
 var _progress: StepProgress = null
+## SIDEWAYS PHONES: the picture column (Sides/Picture), the words column
+## (Sides/Words) and the foot row (Column/Foot) the pips move between
+## (_place_pips()); null otherwise.
+var _picture: VBoxContainer = null
+var _words: VBoxContainer = null
+var _foot: HBoxContainer = null
+var _pips_flags: int = Control.SIZE_FILL
 var _caption: TutorialCaption = null
 var _stage: TutorialStage = null
 var _back_button: Button = null
@@ -435,10 +475,28 @@ func _build() -> void:
 	_title.clip_text = true
 	header.add_child(_title)
 
+	# SIDEWAYS PHONES (see the header): the picture beside the words.
+	_side_by_side = UiStyle.form() == UiStyle.FORM_SIDEWAYS
+	var sides: HBoxContainer = null
+	var picture: VBoxContainer = null
+	if _side_by_side:
+		sides = HBoxContainer.new()
+		sides.name = "Sides"
+		sides.mouse_filter = Control.MOUSE_FILTER_PASS
+		sides.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		sides.add_theme_constant_override(&"separation", SIDE_GAP)
+		column.add_child(sides)
+		picture = VBoxContainer.new()
+		picture.name = "Picture"
+		picture.mouse_filter = Control.MOUSE_FILTER_PASS
+		picture.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		picture.add_theme_constant_override(&"separation", 4)
+
 	_caption = TutorialCaption.new()
 	_caption.name = "Caption"
 	_caption.resized.connect(_redraw_leaders)
-	column.add_child(_caption)
+	if sides == null:
+		column.add_child(_caption)
 
 	_stage = TutorialStage.new()
 	_stage.name = "Stage"
@@ -446,13 +504,33 @@ func _build() -> void:
 	_stage.resized.connect(_redraw_leaders)
 	_stage.cue_reached.connect(_on_cue_reached)
 	_stage.finished.connect(_redraw_leaders)
-	column.add_child(_stage)
+	if sides != null:
+		_stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		picture.add_child(_stage)
+		sides.add_child(picture)
+		var words: VBoxContainer = VBoxContainer.new()
+		words.name = "Words"
+		words.mouse_filter = Control.MOUSE_FILTER_PASS
+		words.alignment = BoxContainer.ALIGNMENT_CENTER
+		words.add_theme_constant_override(&"separation", 4)
+		words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		words.size_flags_stretch_ratio = SIDE_WORDS_SHARE / (1.0 - SIDE_WORDS_SHARE)
+		sides.add_child(words)
+		_caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		words.add_child(_caption)
+		_words = words
+	else:
+		column.add_child(_stage)
 
 	# Step progress: centred under the picture, above the buttons.
 	_progress = StepProgress.new()
 	_progress.step_chosen.connect(_on_pip_chosen)
 	_progress.pip_focused.connect(_on_pip_focused)
-	column.add_child(_progress)
+	_pips_flags = _progress.size_flags_horizontal
+	if picture != null:
+		picture.add_child(_progress)
+	else:
+		column.add_child(_progress)
 
 	var buttons: HFlowContainer = HFlowContainer.new()
 	buttons.name = "Buttons"
@@ -460,7 +538,21 @@ func _build() -> void:
 	buttons.alignment = FlowContainer.ALIGNMENT_CENTER
 	buttons.add_theme_constant_override(&"h_separation", 10)
 	buttons.add_theme_constant_override(&"v_separation", 8)
-	column.add_child(buttons)
+	if picture != null:
+		# SIDEWAYS PHONES: the foot row, where the pips go beside the
+		# buttons when both fit one line (_place_pips()).
+		var foot: HBoxContainer = HBoxContainer.new()
+		foot.name = "Foot"
+		foot.mouse_filter = Control.MOUSE_FILTER_PASS
+		foot.alignment = BoxContainer.ALIGNMENT_CENTER
+		foot.add_theme_constant_override(&"separation", SIDE_GAP)
+		column.add_child(foot)
+		buttons.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		foot.add_child(buttons)
+		_foot = foot
+		_picture = picture
+	else:
+		column.add_child(buttons)
 	_buttons = buttons
 	_skip_button = Keycap.make_button(I18n.t("Skip"), I18n.t("Skip the tutorial"), "", 16)
 	_skip_button.name = "SkipButton"
@@ -496,9 +588,10 @@ func _apply_density(level: int) -> void:
 	var compact: bool = level > 0
 	_header.visible = level < 2
 	_caption.max_lines = 2 if level >= 2 else TutorialCaption.MAX_LINES
-	# Upright, density 3 also lets a long caption (nl, rm at font scale 2.0
-	# on 360x560) shrink further, to the text floor.
-	_caption.min_shrink = TutorialCaption.MIN_SHRINK_DEEP if level >= 3 and UiStyle.portrait_form() else TutorialCaption.MIN_SHRINK
+	# Upright and on a sideways phone, density 3 also lets a long caption
+	# (nl, rm at font scale 2.0 on 360x560; level 25 at 568x270) shrink
+	# further, to the text floor.
+	_caption.min_shrink = TutorialCaption.MIN_SHRINK_DEEP if level >= 3 and (UiStyle.portrait_form() or _side_by_side) else TutorialCaption.MIN_SHRINK
 	_progress.tight = level >= 3
 	var bare: bool = level >= 3 or _wide_bare
 	if _bare_caps != bare:
@@ -522,7 +615,11 @@ func _apply_density(level: int) -> void:
 ## large font scale) the buttons lose their keycaps and the pips shrink to
 ## the touch target (density 3, BARE CAPS: tooltips and descriptions keep
 ## the keys; upright, the name tag of a step without a demo is shorter too,
-## and the caption may shrink to TutorialCaption.MIN_SHRINK_DEEP).
+## and the caption may shrink to TutorialCaption.MIN_SHRINK_DEEP). A demo's
+## picture is never shorter than its demo needs (TutorialStage.least_size()
+## at the panel's inner width: the grid at MIN_CELL, the gauge and its
+## wrapped note); a gauge step whose panel is still too tall at density 3
+## shows the gauge in its thin one-row form (_thin_fallback).
 ##
 ## Upright (spec 15.25), a panel that is still wider than the window (a
 ## long translated button word with its keycap at a large font scale) drops
@@ -538,8 +635,19 @@ func _layout_panel() -> void:
 		_layout_panel_steps()
 
 
+## Whether the step on screen shows a demo with the chaos gauge.
+func _stage_has_gauge() -> bool:
+	var step: TutorialData.Step = current_step()
+	if step == null or step.kind() != TutorialData.KIND_DEMO:
+		return false
+	var run: TutorialDemo = _run_for(_index)
+	return run != null and run.entropy_enabled and run.entropy != null
+
+
 ## The steps of _layout_panel() from density 0 up.
 func _layout_panel_steps() -> void:
+	_caption.max_height = 0.0
+	_thin_fallback = false
 	if _density != 0 or _bare_caps != _wide_bare:
 		_apply_density(0)
 	var top: float = minf(top_margin, size.y * 0.5)
@@ -548,18 +656,43 @@ func _layout_panel_steps() -> void:
 	if not UiStyle.is_compact(size):
 		return
 	var room: float = size.y - top - bottom - 8.0
-	if _panel.size.y > room:
+	if _panel_height() > room:
 		_apply_density(1)
 		_layout_panel_in(size.x - right_margin, top, bottom)
-	if _panel.size.y > room:
+	if _panel_height() > room:
 		room = size.y - 8.0
 		_layout_panel_in(size.x)
-	if _panel.size.y > room:
+	if _panel_height() > room:
 		_apply_density(2)
 		_layout_panel_in(size.x)
-	if _panel.size.y > room:
+	if _panel_height() > room:
 		_apply_density(3)
 		_layout_panel_in(size.x)
+	# Still over (a gauge level at a large font scale on a small window):
+	# the gauge takes its thin one-row form, as on a sideways phone.
+	if not _side_by_side and _panel_height() > room and _stage_has_gauge():
+		_thin_fallback = true
+		_layout_panel_in(size.x)
+	# SIDEWAYS PHONES: last, a words column taller than the picture gives
+	# way: the caption shrinks (TutorialCaption.max_height) by what the
+	# panel is over, at most down to the picture's height.
+	for _pass: int in 2:
+		if not _side_by_side or _panel_height() <= room:
+			break
+		var over: float = _panel_height() - room
+		var spare: float = _words.get_combined_minimum_size().y - _picture.get_combined_minimum_size().y
+		if spare <= 0.5:
+			break
+		var caption_h: float = _caption.get_combined_minimum_size().y
+		_caption.max_height = maxf(1.0, caption_h - minf(over, spare))
+		_layout_panel_in(size.x)
+
+
+## The panel's height after a layout: its size, or its least height when a
+## sort after it made the content taller (a picture made wider by a row of
+## pips squeezes the words, which then wrap to more lines).
+func _panel_height() -> float:
+	return maxf(_panel.size.y, _panel.get_combined_minimum_size().y)
 
 
 ## Lays the panel out centred in the screen's `width` px from the left,
@@ -591,7 +724,35 @@ func _layout_panel_in(width: float, top: float = 0.0, bottom: float = 0.0) -> vo
 	# (TutorialStage.tight_chip, spec 15.25); landscape keeps its size.
 	_stage.tight_chip = _density >= 3 and UiStyle.portrait_form()
 	_stage.custom_minimum_size = Vector2(0.0, float(ThemePalette.font_size(20)) * _stage.chip_lines() + 8.0 if compact else (STAGE_MIN_COMPACT if _density > 0 else 110.0))
+	_stage.thin_gauge = _side_by_side or _thin_fallback
+	if _side_by_side and not compact:
+		# SIDEWAYS PHONES: the picture shares its column with the pips; it
+		# keeps the size its demo needs (TutorialStage.least_size()).
+		var least: Vector2 = _stage.least_size(_run_for(_index) if step != null and step.kind() == TutorialData.KIND_DEMO else null)
+		_stage.custom_minimum_size = Vector2(least.x, maxf(_stage.custom_minimum_size.y, least.y))
+	elif not compact:
+		# Upright and sideways the picture is as wide as the panel; it keeps
+		# the height its demo needs (the grid at MIN_CELL, the gauge and its
+		# note wrapped at that width, or beside the grid when that is
+		# shorter), above STAGE_MIN_COMPACT's 72 px.
+		var least_wide: Vector2 = _stage.least_size(_run_for(_index) if step != null and step.kind() == TutorialData.KIND_DEMO else null, _inner_width(wanted.x))
+		_stage.custom_minimum_size.y = maxf(_stage.custom_minimum_size.y, least_wide.y)
 	_panel.custom_minimum_size = Vector2.ZERO
+	if _side_by_side:
+		# SIDEWAYS PHONES: the pips keep one line: beside the buttons when
+		# both fit the panel's width, else under the words when they are
+		# shorter than the picture and wide enough, else under the picture.
+		_progress.custom_minimum_size.x = 0.0
+		var pips_w: float = _one_line_width(_progress)
+		_progress.custom_minimum_size.x = pips_w
+		var inner_w: float = _inner_width(wanted.x)
+		var words_w: float = _caption_width(wanted.x)
+		var place: Container = _foot
+		if inner_w - float(SIDE_GAP) - _one_line_width(_buttons) < pips_w:
+			place = _picture
+			if words_w >= pips_w and _caption.get_combined_minimum_size().y < _stage.custom_minimum_size.y:
+				place = _words
+		_place_pips(place)
 	# The flows (pips, buttons) and the caption are as tall as the width
 	# they were last sorted at, so sort now, at this width, before measuring
 	# (twice: a child's new height can change its parent's sort).
@@ -617,6 +778,44 @@ func _layout_panel_in(width: float, top: float = 0.0, bottom: float = 0.0) -> vo
 	_redraw_leaders()
 
 
+## SIDEWAYS PHONES: puts the pips in `target`: the foot row beside the
+## buttons (which saves the sides a row), under the words or under the
+## picture. A focused pip keeps the focus, and the Tab links are made again.
+func _place_pips(target: Container) -> void:
+	if target == null:
+		return
+	var in_foot: bool = target == _foot
+	if _progress.get_parent() == target:
+		return
+	var focused: int = -1
+	if is_inside_tree():
+		var owner_now: Control = get_viewport().gui_get_focus_owner()
+		focused = _progress.pips().find(owner_now as Button) if owner_now is Button else -1
+	_progress.get_parent().remove_child(_progress)
+	target.add_child(_progress)
+	# In the foot the buttons take the rest of the width; under the picture
+	# the pips fill its width (and centre inside it).
+	_progress.size_flags_horizontal = Control.SIZE_SHRINK_CENTER if in_foot else _pips_flags
+	_progress.size_flags_vertical = Control.SIZE_SHRINK_CENTER if in_foot else Control.SIZE_FILL
+	if in_foot:
+		_foot.move_child(_progress, 0)
+	_link_focus()
+	if focused >= 0 and focused < _progress.pips().size():
+		_progress.pips()[focused].grab_focus()
+
+
+## The width `flow` needs to show all its visible children on one line.
+static func _one_line_width(flow: FlowContainer) -> float:
+	var width: float = 0.0
+	var count: int = 0
+	for child: Node in flow.get_children():
+		var item: Control = child as Control
+		if item != null and item.visible:
+			width += item.get_combined_minimum_size().x
+			count += 1
+	return width + float(maxi(0, count - 1) * flow.get_theme_constant(&"h_separation"))
+
+
 ## Sorts `control` and every container below it now, top down, instead of
 ## in the deferred flush (whose order between nested containers is not
 ## fixed), so their minimum sizes are those of the size just given.
@@ -630,12 +829,22 @@ static func _sort_now(control: Control) -> void:
 
 
 ## The caption's width in a panel `panel_width` pixels wide: the panel's
-## box and the margins taken off.
+## box and the margins taken off (beside the picture, SIDEWAYS PHONES, only
+## the words column's share).
 func _caption_width(panel_width: float) -> float:
+	var inner: float = _inner_width(panel_width)
+	if _side_by_side:
+		inner = floorf((inner - float(SIDE_GAP)) * SIDE_WORDS_SHARE)
+	return maxf(60.0, inner)
+
+
+## The column's width in a panel `panel_width` pixels wide: the panel's box
+## and the margins taken off.
+func _inner_width(panel_width: float) -> float:
 	var box: StyleBox = _panel.get_theme_stylebox(&"panel")
 	var sides: float = box.get_minimum_size().x if box != null else 0.0
 	sides += float(_margin.get_theme_constant(&"margin_left") + _margin.get_theme_constant(&"margin_right"))
-	return maxf(60.0, panel_width - sides)
+	return panel_width - sides
 
 
 func _queue_relayout() -> void:

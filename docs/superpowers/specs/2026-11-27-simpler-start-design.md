@@ -76,9 +76,24 @@ Each new rule arrives as **one new limit** on a small board, in one sentence. Th
 | 4 Its Own Type | "Each Observer takes its own type." | a new Emitter wakes in wave 2: drag the Kin to it | wave preview |
 | 5 Barrier | "Barriers stop everything." | a Kin that helped in wave 1 now feeds a Barrier: remove it | Remove, Rewind |
 
-- The density cap of 9 leaves World 1. It is taught where heavy particles first matter, on level 8 ("5 or more" already lives there), as one more line of that level's tutorial. The builder checks with `level_slack.gd` that no stored solution in levels 6-10 depends on a player knowing the cap earlier; if one does, the cap becomes a cue line on that level instead. (our call)
+- ~~The density cap of 9 leaves World 1. It is taught where heavy particles first matter, on level 8 ("5 or more" already lives there), as one more line of that level's tutorial. The builder checks with `level_slack.gd` that no stored solution in levels 6-10 depends on a player knowing the cap earlier; if one does, the cap becomes a cue line on that level instead. (our call)~~ (Superseded 2026-11-30 by spec 15.38: the cap of 9 comes back into World 1 on level 5, see the Pacing amendment.)
 - Level 5 stays the World 1 exam: it uses every limit from 1-4 and needs a re-plan, so Rewind appears there.
 - The table in "How the three parts fit together" follows this one.
+
+**Amendment (2026-11-30): levels 1-10 rebuilt.** From the first run, clean board design (`2026-11-30-first-run-clean-board-design.md`, Part E; spec 15.38). The table above is replaced by this one for World 1, and levels 6-10 are rebuilt too (their boards, solutions and stars change; 11-25 keep theirs). The cap of 9 comes back into World 1 on level 5, which teaches Rewind; Barriers are shown on level 2 without a level of their own. From level 2 the header also shows par (the par chip).
+
+| Level | The new limit (its cue) | What the player does about it | Control it brings |
+|---|---|---|---|
+| 1 First Pulse (3x3, 1 wave) | "New: a Kin turns a stream." | place the one Kin on the glowing cell, Pulse | tray (Kin), Pulse |
+| 2 Turn (4x4, a Barrier) | "New: a Kin can face any way." | turn the Kins so the stream misses the Barrier (Z, 2 Kins) | Rotate, par |
+| 3 Together (4x4) | "New: two streams can share one Kin." | put one Kin where both streams cross, so they merge | score and stars |
+| 4 Its Own Type (4x4) | "New: an Observer takes one type." | turn the one Kin between waves for the second type | none (the wave preview list is gone, 15.34) |
+| 5 At Most Nine (4x4) | "New: at most 9; the rest is lost." | split the junction: move one Kin, add a second | Remove, Rewind and To wave 1 |
+| 6 Clean Cut (4x3) | "New: a Tide shatters small particles." | add the Tide in wave 2, before the Kin | Tide tile |
+| 7 Pressure (5x5) | "New: too much chaos loses." | a loop of Kin, Tide, Kin | gauge |
+| 8 Wave Collapse (5x5) | "New: Kin, then Tide: a Perfect Loop." | a Kin, then a Tide on the same particles | combo goal |
+| 9 Close Call (5x5) | "New: too much order loses too." | take the Tide away in wave 2; end near an edge | none |
+| 10 Balance Act (6x6) | no cue (practice) | rebuild every piece in wave 3 | none |
 
 **Levels 6-25: the same boards, one sentence each.** Their boards, solutions and stars do not change. Each level's `"intro"` becomes its one new limit in at most 12 words, in the style of "Your trail is a wall." ("Tide shatters small particles.", "Keep the gauge in Equilibrium."). The longer explanation that is there today moves to `"hint"` and the tutorial. A level with no new limit (a boss level) says what it asks of the player in one sentence ("Five waves. Keep both streams apart."). Text only: every changed key is translated in all six catalogs. (our call)
 
@@ -125,9 +140,11 @@ The parts below were drafted separately and then checked against the code. Where
 | 5 | Barriers, remove; the World 1 exam | Remove, Rewind and To wave 1 |
 | 6+ | as today | everything the level's data uses (operators, gauge, combos, timer) |
 
+**Amendment (2026-11-30):** with levels 1-10 rebuilt (spec 15.38), level 2 also brings the par chip (`HudReveal` id `ParChip`), level 4 brings nothing (the wave preview list is gone, spec 15.34), and level 5 teaches the cap of 9 and Rewind; see the amended Pacing table above.
+
 Keys of a control not yet shown still work (part 2). Rewind appears on level 5, where it first earns its place (our call). On levels 1-4 a touch player undoes with Restart or by dragging a Kin. This replaces part 2's "rewind from L1" risk note.
 
-**One line of news per level, from the level file only.** Levels 1-5 each get a hand-written cue of at most 40 characters that names the new limit, for example "New: Barriers. Hold a Kin to remove it.". `HudReveal` makes no player text: part 2's generated "New: %s." line and its `I18n.join_list()` are dropped. Level 8 gets no new line and stays off `CUE_LEVELS`. (our call)
+**One line of news per level, from the level file only.** Levels 1-5 each get a hand-written cue of at most 40 characters that names the new limit, for example "New: Barriers. Hold a Kin to remove it.". `HudReveal` makes no player text: part 2's generated "New: %s." line and its `I18n.join_list()` are dropped. ~~Level 8 gets no new line and stays off `CUE_LEVELS`.~~ (our call; superseded 2026-11-30, spec 15.38: level 8 has a cue and is in `CUE_LEVELS`.)
 
 **No tutorial suffix on levels 1-5.** Today `GameBoard.cue_text()` and `cue_short_text()` always add "Press T for the tutorial." / "Tap Tutorial.". On levels 1-5 the cue is shown alone: the Tutorial pill is on screen anyway, and the suffix would put the tutorial back on level 1 through another door. Levels 6+ keep the suffix. This replaces part 1's "while the Tutorial pill is hidden" rule. (our call)
 
@@ -235,6 +252,7 @@ Keys of a control not yet shown still work (part 2). Rewind appears on level 5, 
 - Hint and Restart are shown from L1. This keeps the "Tutorial pill next to Hint" rule (spec 15.30) and gives touch players help and a way out on the first levels. Hiding Hint on L1-2 would change that rule and its test. (our call; OWNER may choose to hide Hint)
 - Score and stars hidden on L1-2, shown from L3. Stars come from score thresholds, so this decides whether the L1 result screen shows stars the player never saw build. Tie it to the World 1 rewrite. (OWNER)
 - The timer shown only on `auto_pulse` levels (L21-25). Planning time is still measured and still reaches the result screen. This needs a spec 15.14 amendment, because spec 15.14 says the HUD shows "Planning 0:12". (OWNER)
+  - *Amendment (2026-12-01): superseded.* Every level now has a countdown (main spec 15.36, first run, clean board design Part D), so the countdown on the Pulse button shows on every level unless the player's timer setting is Off.
 - Pulse capped at one row and in width on phones. This needs a spec 15.25 amendment: the TABLET PANEL rule says a phone is "laid out exactly as before". (OWNER)
 - New controls get no fade-in. The HUD is built with the level's final set before its first frame, and the first minute needs no extra motion. (our call)
 - Under reduced motion, the default state (Drifting) carries no "Dr" tag. A unit test records Drifting as the unmarked default. (our call)

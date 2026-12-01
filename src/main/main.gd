@@ -12,11 +12,11 @@ extends Control
 ##   &"level_select"    {level_number: int}  optional: the level to focus
 ##   &"game"            {level_number: int}  optional: resume (the board's
 ##                       get_resume_state(), back from Settings) and mistakes
-##                       (AttemptAnalysis markers, "Retry and show my mistakes");
+##                       (AttemptAnalysis markers, "Retry with notes on the board");
 ##                       resume.timing carries the wave times (WavePacer)
 ##   &"level_complete"  {level_number, outcome: StringName, score, stars,
 ##                       best_score, summary: Dictionary, analysis: Dictionary
-##                       (AttemptAnalysis result, for "What went wrong"),
+##                       (AttemptAnalysis result, for "What happened"),
 ##                       timing: Dictionary (WaveClock.summary(), spec 15.14),
 ##                       rewinds_used: int (spec 15.19)}
 ##   &"settings"        {return_to: StringName, return_params: Dictionary}
@@ -35,8 +35,9 @@ extends Control
 ## main.tscn), and `show_splash` is true (the default). A Main that a test
 ## or tool instantiates and adds to the tree itself is not the current
 ## scene and starts on the title screen, as it always did. Nothing navigates
-## to the splash afterwards, so it is shown once per launch; "back" on it
-## leads to the title.
+## to the splash afterwards, so it is shown once per launch. Its Continue leads
+## to level 1 on a save with no star (spec 15.37 draft, first run) and to the
+## title otherwise; "back" on it is the same as Continue.
 ##
 ## The switch itself is synchronous: when navigate returns, the new screen is
 ## in the tree and `current_screen` points at it. The old screen is hidden,
@@ -61,13 +62,19 @@ extends Control
 ## points, so windows between 960x540 and 1280x720 points get the compact
 ## layout at scale 1 (spec 15.16).
 ##
-## Portrait (spec 15.25): Main also keeps the layout form, upright or not
-## (UiStyle.is_portrait() with hysteresis, published as
-## UiStyle.portrait_form()), and gives the window the base of that form.
+## Forms (spec 15.25, 15.35 draft C.3): Main also keeps the layout form,
+## landscape, upright or the sideways phone form (UiStyle.form_for() of the
+## window in points, the form it is in now and
+## KeyHints.shared().is_touch_only(), each with hysteresis; published as
+## UiStyle.form() / UiStyle.portrait_form()), and gives the window the base
+## of that form. A desktop window is never sideways, however low.
 ## When the form flips, Main opens the current screen again
 ## (_reload_for_layout(), the reload_params() contract of a language change)
 ## so it can build its tree for the new form, and then calls the screen's
 ## optional `focus_default()`. A size change within one form only re-fits.
+## The sideways form lays out only the board screen at the phone's own size;
+## the menus keep the landscape base there (base_form_for()), which Main sets
+## before each screen enters the tree.
 ## A flip waits while the screen's optional `layout_flip_blocked() -> bool`
 ## is true (the board: a replay, the end banner, a pointer press or a
 ## rewind hold): the window keeps the old form's base until then, and Main
@@ -200,7 +207,7 @@ func _ready() -> void:
 	_build()
 	set_process(false)
 	# The first form is decided from the window alone (no screen to reopen).
-	UiStyle.set_portrait_form(false)
+	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
 	_fit_window()
 	var window: Window = get_window()
 	if window != null and not window.size_changed.is_connected(_fit_window):
@@ -239,7 +246,7 @@ func _exit_tree() -> void:
 		_key_feed.queue_free()
 	_key_feed = null
 	# The form belongs to this Main; the next one decides again.
-	UiStyle.set_portrait_form(false)
+	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
 
 
 ## Puts KeyFeed at the end of the root (see the header), once.
@@ -300,6 +307,7 @@ func show_screen(screen: StringName, params: Dictionary = {}) -> void:
 	current_screen = instance
 	current_screen_id = shown
 	current_params = shown_params
+	_apply_base(shown)
 	add_child(instance)
 	move_child(instance, _background.get_index() + 1)
 	_play_fade()
@@ -405,33 +413,54 @@ func _apply_theme() -> void:
 ## (UiStyle.content_base_size() of the pixel size and the screen's scale, so
 ## a Retina or high-DPR window gets the compact layout at the same size in
 ## points as any other); nothing changes when it already matches. It also
-## keeps the layout form (spec 15.25, see the header): a flip sets the form
-## and the base and reopens the screen, unless the screen blocks it; then
-## the old form's base stays and the flip is pending.
+## keeps the layout form (spec 15.25, 15.35 draft, see the header): any
+## change of form (upright, sideways, landscape) is a flip, which sets the
+## form and the base and reopens the screen, unless the screen blocks it;
+## then the old form's base stays and the flip is pending.
 func _fit_window() -> void:
 	var window: Window = get_window()
 	if window == null:
 		return
 	var screen_scale: float = DisplayServer.screen_get_scale(window.current_screen)
 	var points: Vector2 = Vector2(window.size) / maxf(1.0, screen_scale)
-	var portrait: bool = UiStyle.portrait_form()
-	var wanted: bool = UiStyle.is_portrait(points, portrait)
+	var was: StringName = UiStyle.form()
+	var wanted: StringName = UiStyle.form_for(points, was, (KeyHints.shared() as KeyHints).is_touch_only())
 	var flipped: bool = false
-	if wanted == portrait:
+	if wanted == was:
 		_flip_pending = false
 	elif _flip_blocked():
 		_flip_pending = true
 	else:
 		_flip_pending = false
-		UiStyle.set_portrait_form(wanted)
-		portrait = wanted
+		UiStyle.set_form(wanted)
 		flipped = current_screen != null and is_instance_valid(current_screen)
 	set_process(_flip_pending)
-	var base: Vector2i = UiStyle.content_base_size(Vector2(window.size), screen_scale, portrait)
-	if window.content_scale_size != base:
-		window.content_scale_size = base
+	_apply_base(current_screen_id)
 	if flipped:
 		_reload_for_layout.call_deferred()
+
+
+## Gives the window the base of the form for `screen` (base_form_for()).
+## Called by _fit_window() and by show_screen() before the new screen enters
+## the tree, so it lays out at its own base from its first frame.
+func _apply_base(screen: StringName) -> void:
+	var window: Window = get_window()
+	if window == null:
+		return
+	var screen_scale: float = DisplayServer.screen_get_scale(window.current_screen)
+	var base: Vector2i = UiStyle.content_base_size(Vector2(window.size), screen_scale, base_form_for(UiStyle.form(), screen))
+	if window.content_scale_size != base:
+		window.content_scale_size = base
+
+
+## The form whose base `screen` is laid out on. The sideways phone form
+## (spec 15.35) lays out the board screen at the phone's own size, in wings;
+## the menu screens keep the landscape base there (today's scaled 960x540)
+## until each has a sideways layout of its own.
+static func base_form_for(form: StringName, screen: StringName) -> StringName:
+	if form == UiStyle.FORM_SIDEWAYS and screen != SCREEN_GAME:
+		return UiStyle.FORM_LANDSCAPE
+	return form
 
 
 ## True while the current screen asks a form flip to wait

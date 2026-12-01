@@ -5,7 +5,7 @@
   "world": 5,
   "intro": "Four types, one of each operator: make the Full Spectrum.",
   "hint": "The board starts too calm: add some chaos. Amplitude, Frequency and Resonance cross near four cells. Decay comes last from a new side: move the Prism where it crosses Frequency, facing down.",
-  "_design": "Finale: Full Spectrum (required) with all four colours, plus one re-plan. Zone 42-63, start 32 (below the band). Best play (10950, chaos 41, 49, 55): Divider, Adder, Multiplier, Subtractor around [5,6]-[6,7] so red runs the full chain while blue joins at the Adder and green at the Multiplier; for the last wave move the Divider to [6,3] facing down, where the new yellow stream (row 3, from the left) meets blue, so yellow runs the full chain too. Keeping the first arrangement loses the yellows and ends at 65, above the band. Static crosses with the Divider on the blue column win with 2 stars (7850 at [6,4], ends 49; 8050 at [6,3], ends 43). Required is 36 of 60 delivered. Auto-pulse 120 s per wave, the tightest in the game and still two minutes: four operators to place, then one move for the yellow wave.",
+  "_design": "Finale: Full Spectrum (required) with all four colours, plus one re-plan. Zone 42-63, start 32 (below the band). Best play (10950, chaos 41, 49, 55): Divider, Adder, Multiplier, Subtractor around [5,6]-[6,7] so red runs the full chain while blue joins at the Adder and green at the Multiplier; for the last wave move the Divider to [6,3] facing down, where the new yellow stream (row 3, from the left) meets blue, so yellow runs the full chain too. Keeping the first arrangement loses the yellows and ends at 65, above the band. Static crosses with the Divider on the blue column win with 2 stars (7850 at [6,4], ends 49; 8050 at [6,3], ends 43). Required is 36 of 60 delivered. Auto-pulse 60 s per wave (spec 15.36), the tightest in World 5 and still a full minute: four operators to place, then one move for the yellow wave. Stars amended 2026-12-01 (owner): 3_star raised from 9850 to 10850, the stored solution's score (10850) rounded down to 10, so par and the stars agree (spec 15.38); 1_star and 2_star unchanged, and a line above that says 3 stars with a lower score now gives 2.",
   "tutorial": [
     {
       "caption": "Four types, | four operators"
@@ -42,9 +42,9 @@
   "obstacles": [],
   "entropy": {"equilibrium_min": 42, "equilibrium_max": 63, "overload_threshold": 68, "stagnation_threshold": 24, "start": 32},
   "turns": 3,
-  "auto_pulse": {"plan_seconds": 120},
+  "auto_pulse": {"plan_seconds": 60},
   "required_combos": ["full_spectrum"],
-  "stars": {"1_star": 4400, "2_star": 7300, "3_star": 9850},
+  "stars": {"1_star": 4400, "2_star": 7300, "3_star": 10850},
   "solution": [
     {"turn": 0, "actions": [
       {"op": "place", "type": "divider", "pos": [5, 6], "dir": "right"},

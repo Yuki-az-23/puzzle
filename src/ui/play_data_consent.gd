@@ -22,19 +22,30 @@ extends Control
 ## pill on a card.
 ##
 ##   MODE_CHOICES "Help test <game>?", BODY, LINK_TEXT; from least to most data:
+##     "NotNowButton"         "Not now"              -> stores only a count
 ##     "CountsOnlyButton"     "Level counts only"    -> share_play_data counts
 ##     "ShareResultsButton"   "Share results only"   -> anonymous
 ##     "ShareDetailedButton"  "Share detailed play"  -> detailed
-##     Focus starts on "Level counts only", the least data, so a key pressed
-##     by habit right after the dialog opens never opts in to more. "Off" is
-##     not on the card; it is a choice in Settings. Escape is "Level counts
-##     only". Results only or Detailed while the 16-and-over answer is not
+##     Four buttons of one size (spec 15.37): upright they stack at the
+##     panel's full width; in landscape each is as wide as the widest needs,
+##     four, two or one to a row (_equal_widths()). Focus starts on "Not
+##     now", which shares nothing, so a key pressed by habit right after the
+##     dialog opens never opts in. Escape is "Not now" (not_now()). "Not now"
+##     stores nothing but SettingsManager.play_data_not_now (say_not_now()):
+##     sharing stays "off", play_data_asked stays false, the age and the
+##     terms are not touched, nothing is queued or sent; the title asks again
+##     on a later launch, never twice in one (asked_this_launch), and not
+##     after NOT_NOW_MAX answers (then only Settings, Progress asks). Its
+##     description says whether the question comes back (NOT_NOW_DESCRIPTIONS[0])
+##     or not (NOT_NOW_DESCRIPTIONS[1], the last time). "Off" is not on the
+##     card; it is a choice in Settings. Results only or Detailed while the
+##     16-and-over answer is not
 ##     "Yes" turns the same card into the age question (below) and remembers
 ##     the choice: "Yes" stores the age and then that choice; "No" stores the
-##     age and brings the three buttons back with the two disabled, focus on
-##     "Level counts only". The reason is then a line of the card,
+##     age and brings the four buttons back with the two disabled, focus on
+##     "Not now". The reason is then a line of the card,
 ##     "ConsentDetail" (AGE_ONLY_NOTE: a touch player has no tooltip), and in
-##     the announcement, which names the one choice left; each disabled
+##     the announcement, which names the two choices left; each disabled
 ##     button has the tooltip AGE_ONLY, and its description is AGE_ONLY and
 ##     then what that level would send. With a stored "No" the card opens
 ##     that way.
@@ -56,7 +67,7 @@ extends Control
 ##     is not asked again (answer_terms()).
 ## On every card the first button is the one that shares the least, and it
 ## has the focus; the announcements name the buttons in that order.
-## Every answer of the three choices stores play_data_terms and
+## Every answer of the three sharing choices stores play_data_terms and
 ## play_data_terms_seen = PlayReport.TERMS_VERSION before the level (so the
 ## sender knows the terms when the level changes) and play_data_asked; this
 ## card and Settings, Progress are the only places that store terms 2.
@@ -85,7 +96,9 @@ extends Control
 ##
 ## mode_to_ask(settings = null) (spec 15.28, 4.4): which question the title
 ## should ask now, on `settings` (null: the SettingsManager autoload).
-## MODE_NONE off the web; MODE_CHOICES when never asked; MODE_AGE when
+## MODE_NONE off the web; when never asked: MODE_NONE after NOT_NOW_MAX
+## "Not now" answers, or once a card was shown this launch
+## (asked_this_launch) after a "Not now", else MODE_CHOICES; MODE_AGE when
 ## sharing is "anonymous" or "detailed" and the 16-and-over answer is
 ## unknown; MODE_TERMS when sharing is "detailed" under terms below
 ## PlayReport.TERMS_VERSION and no terms question of that version was
@@ -127,7 +140,13 @@ extends Control
 ## only when the body would get less than its least height (SIZE_TARGET)
 ## and the panel would be taller than the window; the title, the body and
 ## the buttons are then SPACE_1 apart too, and SPACE_1 is all that is left
-## above and below the panel (the buttons keep their 44 px).
+## above and below the panel (the buttons keep their 44 px), and the
+## buttons' text takes the caption step (BUTTON_SMALL_STEP) instead of the
+## label step, still at least 12 px: the four stacked buttons of the choices
+## card (spec 15.37) at 360x560 and font scale 2.0 would leave no room
+## otherwise. The fit measures the buttons at the size the pass would give
+## them (_measure_px) and sets the size only once it has chosen the pass
+## (_apply_button_px()), so the two passes never undo each other.
 ## The gutters left and right of the panel never shrink upright: a dialog
 ## is at most the window - 32 wide there (spec 15.25).
 ## A wrapped button reports the height of its new width only later, so the
@@ -145,7 +164,8 @@ extends Control
 ## focus on instead. The focus still starts on the card's default button.
 ## Where the text fits, Body takes no focus and the ring is the buttons.
 
-## The player answered (one of PlayReport.DETAIL_LEVELS: the level stored).
+## The player answered (one of PlayReport.DETAIL_LEVELS: the level stored;
+## "off" after "Not now").
 signal answered(choice: StringName)
 
 const Shell := preload("res://src/main/main.gd")
@@ -178,12 +198,26 @@ const TERMS_TITLE: String = "New in Detailed"
 const TERMS_BODY: String = "New in Detailed: every action on the board with its time, and your language and display settings."
 const TERMS_SHARE: String = "Share everything, with the new data"
 const TERMS_KEEP: String = "Keep what I share now"
+## The fourth button of the choices card (spec 15.37) and its descriptions:
+## [0] while the question comes back, [1] on its last time
+## (_not_now_description_index()).
+const NOT_NOW: String = "Not now"
+const NOT_NOW_DESCRIPTIONS: Array[String] = [
+	"Shares nothing for now. The question comes back the next time you start the game, and you can choose at any time in Settings, Progress.",
+	"Shares nothing. The question is not asked again; you can choose at any time in Settings, Progress.",
+]
+## After this many "Not now" answers the title no longer asks (see the header).
+const NOT_NOW_MAX: int = Shell.SettingsScript.PLAY_DATA_NOT_NOW_MAX
 const PANEL_WIDTH: float = 560.0
 ## The gutters and the panel's padding where the normal ones would make the
 ## body scroll on a compact landscape window (FIT in the header).
 const TIGHT: int = UiStyle.SPACE_2
+## The text step of the buttons in the last, `close` fit (see FIT), and the
+## step they have otherwise (BUTTON_GLASS's).
+const BUTTON_SMALL_STEP: StringName = &"caption"
+const BUTTON_STEP: StringName = &"label"
 
-## The three buttons' texts and descriptions, in CHOICES order (translated
+## The three sharing buttons' texts and descriptions, in CHOICES order (translated
 ## where they are shown).
 const CHOICE_LABELS: Array[String] = ["Level counts only", "Share results only", "Share detailed play"]
 const CHOICE_DESCRIPTIONS: Array[String] = [
@@ -203,6 +237,10 @@ const MODE_NONE: StringName = &""
 const MODE_CHOICES: StringName = &"choices"
 const MODE_AGE: StringName = &"age"
 const MODE_TERMS: StringName = &"terms"
+
+## True once a card was shown in this launch (see the header); never saved.
+## A test puts it back to false.
+static var asked_this_launch: bool = false
 
 ## The question this card asks (see the header); set before it enters the tree.
 var mode: StringName = MODE_NONE
@@ -237,6 +275,9 @@ static func mode_to_ask(settings: Node = null) -> StringName:
 	if manager == null:
 		return MODE_NONE
 	if not bool(manager.get(&"play_data_asked")):
+		var not_now: int = int(manager.get(&"play_data_not_now"))
+		if not_now >= NOT_NOW_MAX or (asked_this_launch and not_now > 0):
+			return MODE_NONE
 		return MODE_CHOICES
 	var share: StringName = StringName(str(manager.get(&"share_play_data")))
 	if PlayReport.sends_attempts(share) and int(manager.get(&"play_data_age_ok")) == Shell.SettingsScript.AGE_UNKNOWN:
@@ -255,6 +296,7 @@ func _init() -> void:
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	asked_this_launch = true
 	if mode == MODE_NONE:
 		mode = mode_to_ask()
 	if mode == MODE_NONE:
@@ -319,6 +361,25 @@ func answer(choice: StringName) -> void:
 	_finish(choice, I18n.t("Play data: %s.") % _choice_text(choice))
 
 
+## "Not now" (see MODE_CHOICES in the header): stores only the count and
+## closes; sharing stays off.
+func not_now() -> void:
+	if _done:
+		return
+	say_not_now()
+	_finish(PlayReport.DETAIL_OFF, I18n.t("Play data: %s.") % I18n.t("Off"))
+
+
+## What "Not now" stores, on `settings` (null: the SettingsManager
+## autoload): one more in play_data_not_now, nothing else; and the card was
+## shown this launch.
+static func say_not_now(settings: Node = null) -> void:
+	asked_this_launch = true
+	var manager: Node = settings if settings != null else Shell.settings()
+	if manager != null:
+		manager.call(&"note_not_now")
+
+
 ## The age question's answer (see MODE_AGE and MODE_CHOICES in the header).
 func answer_age(ok: bool) -> void:
 	if _done:
@@ -375,7 +436,7 @@ func cancel() -> void:
 		MODE_TERMS:
 			answer_terms(false)
 		_:
-			answer(PlayReport.DETAIL_COUNTS)
+			not_now()
 
 
 func is_open() -> bool:
@@ -392,8 +453,8 @@ func focus_default() -> void:
 func _default_button() -> Button:
 	if buttons.is_empty():
 		return null
-	# The least data is the first button of every card: "Level counts
-	# only", "No", "Keep what I share now".
+	# The least data is the first button of every card: "Not now", "No",
+	# "Keep what I share now".
 	return buttons[0]
 
 
@@ -519,6 +580,7 @@ func _show_view(which: StringName) -> void:
 			if age_no:
 				# On screen, not only in a tooltip (touch has none).
 				_detail.text = I18n.t(AGE_ONLY_NOTE)
+			_add_button("NotNowButton", I18n.t(NOT_NOW), I18n.t(NOT_NOW_DESCRIPTIONS[_not_now_description_index()]), not_now)
 			for i: int in CHOICES.size():
 				var entry: Array = CHOICES[i]
 				var choice: StringName = entry[2]
@@ -528,9 +590,9 @@ func _show_view(which: StringName) -> void:
 					button.tooltip_text = I18n.t(AGE_ONLY)
 					button.accessibility_description = "%s. %s" % [I18n.t(AGE_ONLY), I18n.t(CHOICE_DESCRIPTIONS[i])]
 			if age_no:
-				spoken = I18n.t("%s %s One choice: %s.") % [_title.text, _body_spoken(), I18n.t(CHOICE_LABELS[0])]
+				spoken = I18n.t("%s %s Two choices: %s, %s.") % [_title.text, _body_spoken(), I18n.t(NOT_NOW), I18n.t(CHOICE_LABELS[0])]
 			else:
-				spoken = I18n.t("%s %s Three choices: %s, %s, %s.") % [_title.text, _body_spoken(),
+				spoken = I18n.t("%s %s Four choices: %s, %s, %s, %s.") % [_title.text, _body_spoken(), I18n.t(NOT_NOW),
 					I18n.t(CHOICE_LABELS[0]), I18n.t(CHOICE_LABELS[1]), I18n.t(CHOICE_LABELS[2])]
 	for label: Label in [_body, _detail, _link]:
 		label.visible = not label.text.is_empty()
@@ -542,6 +604,14 @@ func _show_view(which: StringName) -> void:
 	_fit()
 	focus_default()
 	Shell.announce(spoken)
+
+
+## The index in NOT_NOW_DESCRIPTIONS: 1 when this "Not now" would be the
+## last one counted (see the header), else 0.
+static func _not_now_description_index() -> int:
+	var settings: Node = Shell.settings()
+	var count: int = int(settings.get(&"play_data_not_now")) if settings != null else 0
+	return 1 if count + 1 >= NOT_NOW_MAX else 0
 
 
 ## The card's texts as one, for screen readers.
@@ -615,6 +685,8 @@ func _apply_look() -> void:
 
 ## The height _fit_body() last found for Body (may be negative).
 var _body_room_left: float = 0.0
+## The button text size the fit pass under way measures with (see FIT).
+var _measure_px: int = 0
 
 
 func _fit() -> void:
@@ -632,7 +704,16 @@ func _fit() -> void:
 		# stacked buttons leave it less than its least height. The gutters
 		# and the panel's edge give way (TIGHT).
 		_fit_with(view, float(TIGHT), TIGHT, UiStyle.portrait_form())
+	_apply_button_px(_measure_px)
 	queue_redraw()
+
+
+## Gives every button the text size `px`, only where it differs (a change
+## refits, through minimum_size_changed; the same size changes nothing).
+func _apply_button_px(px: int) -> void:
+	for button: Button in buttons:
+		if button.get_theme_font_size(&"font_size") != px:
+			button.add_theme_font_size_override(&"font_size", px)
 
 
 ## _fit() with `gutter` px between the panel and the window and `pad` px
@@ -642,6 +723,7 @@ func _fit() -> void:
 ## the panel is never wider than the window - 32 (spec 15.25).
 func _fit_with(view: Vector2, gutter: float, pad: int, close: bool = false) -> void:
 	var compact: bool = UiStyle.is_compact(view)
+	_measure_px = UiStyle.type_px(BUTTON_SMALL_STEP if close else BUTTON_STEP)
 	var side: float = maxf(gutter, float(UiStyle.SPACE_4)) if UiStyle.portrait_form() else gutter
 	var width: float = minf(float(UiStyle.px(int(PANEL_WIDTH))), view.x - side * 2.0)
 	_column.add_theme_constant_override(&"separation", UiStyle.SPACE_1 if close else (UiStyle.SPACE_2 if compact else UiStyle.SPACE_3))
@@ -649,16 +731,58 @@ func _fit_with(view: Vector2, gutter: float, pad: int, close: bool = false) -> v
 	_row.add_theme_constant_override(&"v_separation", UiStyle.SPACE_1 if close else UiStyle.SPACE_2)
 	var inner: float = maxf(width - float(pad) * 2.0, 120.0)
 	if UiStyle.portrait_form():
-		# Upright the three buttons stack, full width, and their text wraps.
+		# Upright the buttons stack, full width, and their text wraps.
 		for button: Button in buttons:
 			button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			button.custom_minimum_size = Vector2(inner, UiStyle.SIZE_BUTTON)
 			button.size = Vector2(inner, button.size.y)
+	elif _view == MODE_CHOICES:
+		_equal_widths(inner)
 	_title.custom_minimum_size = Vector2(inner, 0.0)
 	_set_text_width(inner)
 	# Above and below, a panel that is `close` keeps only SPACE_1 of gutter.
 	_fit_body(view, inner, float(pad), float(_column.get_theme_constant(&"separation")), float(UiStyle.SPACE_1) if close else gutter)
 	_panel.add_theme_stylebox_override(&"panel", card_box(float(pad)))
+
+
+## Landscape, the choices card: its four buttons of one size (spec 15.37),
+## each as wide as the widest text needs, four, two or one to a row of
+## `inner` px; the rest of the row is shared out evenly (expand). One to a
+## row wraps its text only when even that is too narrow. Changes a button
+## only when its value changes, so a fit that changes nothing settles.
+func _equal_widths(inner: float) -> void:
+	var gap: float = float(_row.get_theme_constant(&"h_separation"))
+	var widest: float = float(UiStyle.SIZE_TARGET)
+	for button: Button in buttons:
+		widest = maxf(widest, _button_width(button))
+	var count: int = buttons.size()
+	var per_row: int = 1
+	for fits: int in [count, 2]:
+		if fits > 1 and widest * float(fits) + gap * float(fits - 1) <= inner + 0.5:
+			per_row = fits
+			break
+	var width: float = floorf((inner - gap * float(per_row - 1)) / float(per_row))
+	var wrap: TextServer.AutowrapMode = TextServer.AUTOWRAP_WORD_SMART if widest > inner + 0.5 else TextServer.AUTOWRAP_OFF
+	for button: Button in buttons:
+		if button.autowrap_mode != wrap:
+			button.autowrap_mode = wrap
+		var wanted: Vector2 = Vector2(width, UiStyle.SIZE_BUTTON)
+		if button.custom_minimum_size != wanted:
+			button.custom_minimum_size = wanted
+
+
+## The width a button's text needs on one line at the fit's text size, with
+## its widest box's edges (as Button measures it; not get_minimum_size(),
+## which follows autowrap).
+func _button_width(button: Button) -> float:
+	var edge: Vector2 = Vector2.ZERO
+	for box_name: StringName in [&"normal", &"hover", &"pressed", &"disabled", &"focus"]:
+		var box: StyleBox = button.get_theme_stylebox(box_name)
+		if box != null:
+			edge = edge.max(box.get_minimum_size())
+	var font: Font = button.get_theme_font(&"font")
+	var text_width: float = font.get_string_size(button.atr(button.text), HORIZONTAL_ALIGNMENT_LEFT, -1.0, _measure_px).x
+	return ceilf(text_width) + edge.x
 
 
 ## A wrapped button knows its height only after its first sort at its new
@@ -739,7 +863,7 @@ func body_scrolls() -> bool:
 
 
 ## Makes Body a focus stop with a focus ring while it scrolls, before the
-## three buttons in the Tab and Up/Down order, or takes it out of the order.
+## buttons in the Tab and Up/Down order, or takes it out of the order.
 func _set_body_scrolls(scrolls: bool) -> void:
 	if scrolls == body_scrolls():
 		return
@@ -788,7 +912,7 @@ static func _wrapped_height(label: Control) -> float:
 	return maxf(label.get_minimum_size().y, label.custom_minimum_size.y)
 
 
-## The height of the three buttons wrapped into rows `inner` px wide (as the
+## The height of the buttons wrapped into rows `inner` px wide (as the
 ## HFlowContainer lays them out).
 func _choices_height(inner: float) -> float:
 	var h_gap: float = float(_row.get_theme_constant(&"h_separation"))
@@ -814,10 +938,10 @@ func _choices_height(inner: float) -> float:
 
 
 ## The height a button whose text wraps takes at `width` px, worked out as
-## Button does it (its text wrapped inside its widest box). The button's own
-## get_minimum_size() still gives the height of its last width until it is
-## shaped again, after the fit.
-static func _button_height(button: Button, width: float) -> float:
+## Button does it (its text wrapped inside its widest box), at the fit's
+## text size. The button's own get_minimum_size() still gives the height of
+## its last width and size until it is shaped again, after the fit.
+func _button_height(button: Button, width: float) -> float:
 	var edge: Vector2 = Vector2.ZERO
 	for box_name: StringName in [&"normal", &"hover", &"pressed", &"disabled", &"focus"]:
 		var box: StyleBox = button.get_theme_stylebox(box_name)
@@ -827,7 +951,7 @@ static func _button_height(button: Button, width: float) -> float:
 	var lines: TextParagraph = TextParagraph.new()
 	lines.break_flags = TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE | TextServer.BREAK_TRIM_START_EDGE_SPACES | TextServer.BREAK_TRIM_END_EDGE_SPACES
 	lines.width = maxf(width - edge.x, 1.0)
-	lines.add_string(text, button.get_theme_font(&"font"), button.get_theme_font_size(&"font_size"), button.language)
+	lines.add_string(text, button.get_theme_font(&"font"), _measure_px, button.language)
 	return maxf(ceilf(lines.get_size().y) + edge.y, button.custom_minimum_size.y)
 
 

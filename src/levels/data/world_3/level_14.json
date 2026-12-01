@@ -75,12 +75,13 @@
     "start": 55
   },
   "turns": 3,
+  "auto_pulse": {"plan_seconds": 50},
   "stars": {
     "1_star": 1200,
     "2_star": 2050,
-    "3_star": 2850
+    "3_star": 3110
   },
-  "_design": "The collector is entered along row 4 only. Red (small) comes down column 2, green (9) comes up column 6, blue (4) runs along row 4, so the obvious gate is the Subtractor on [6,4]: every stream passes it. The static board Adder [2,4] right (red merges to 3 or 4; blue passes it two steps earlier, alone), Multiplier in green's path below the gate ([6,5] to [6,7], facing up: three 3s), Subtractor [6,4] right refines everything: 37 of the 30 required, 2820 points, 2 stars, chaos 54. Other static winners: Multiplier [2,2] down + Adder [6,2] left (green turned into red's column) + Subtractor [2,4] right, 30 delivered, 2475; looser ones that let something be halved or lost win with 1 star. The same boards without the Multiplier halve green and deliver 29 (fail); the Multiplier used as the gate delivers everything raw and ends at 89 (fail). Stored solution (best known, 3110): the static board on turns 1 and 3; on turn 2 (two red, no green) the Multiplier moves to [2,4] facing right and the Adder to [3,4], so red becomes 4 copies that merge to 4 and blue is split and re-merged too (two Perfect Loops): 680 instead of 390. Scores 1185 + 680 + 1245, chaos 55 -> 54 -> 59 -> 59. Stars 1200/2050/2850 (39/66/92% of 3110); 3 stars needs the turn-2 trick.",
+  "_design": "The collector is entered along row 4 only. Red (small) comes down column 2, green (9) comes up column 6, blue (4) runs along row 4, so the obvious gate is the Subtractor on [6,4]: every stream passes it. The static board Adder [2,4] right (red merges to 3 or 4; blue passes it two steps earlier, alone), Multiplier in green's path below the gate ([6,5] to [6,7], facing up: three 3s), Subtractor [6,4] right refines everything: 37 of the 30 required, 2820 points, 2 stars, chaos 54. Other static winners: Multiplier [2,2] down + Adder [6,2] left (green turned into red's column) + Subtractor [2,4] right, 30 delivered, 2475; looser ones that let something be halved or lost win with 1 star. The same boards without the Multiplier halve green and deliver 29 (fail); the Multiplier used as the gate delivers everything raw and ends at 89 (fail). Stored solution (best known, 3110): the static board on turns 1 and 3; on turn 2 (two red, no green) the Multiplier moves to [2,4] facing right and the Adder to [3,4], so red becomes 4 copies that merge to 4 and blue is split and re-merged too (two Perfect Loops): 680 instead of 390. Scores 1185 + 680 + 1245, chaos 55 -> 54 -> 59 -> 59. Stars 1200/2050/2850 (39/66/92% of 3110); 3 stars needs the turn-2 trick. Stars amended 2026-12-01 (owner): 3_star raised from 2850 to 3110, the stored solution's score (3110) rounded down to 10, so par and the stars agree (spec 15.38); 1_star and 2_star unchanged, and a line above that says 3 stars with a lower score now gives 2.",
   "solution": [
     {
       "turn": 0,
