@@ -630,7 +630,9 @@ func _test_exact_state(n: int) -> void:
 	if n == LEVEL_TIMED:
 		var pacer: WavePacer = _pacer_of(board)
 		var fired: int = pacer.fired_count
-		pacer.step(WaveClock.BREAK_SECONDS + 0.5)
+		_check(pacer.clock.wave == 0 and pacer.clock.phase == WaveClock.PHASE_PLAN and is_equal_approx(pacer.clock.time_left(), pacer.clock.limit),
+			"back on wave 1 the countdown has no break before it (%s, %.0f s left)" % [pacer.clock.phase, pacer.clock.time_left()])
+		pacer.step(0.5)
 		pacer.step(float(level.auto_pulse_seconds) + 1.0)
 		_check(pacer.fired_count == fired + 1 and bool(board.call("is_replaying")), "the countdown of the wave returned to fires the pulse")
 		pacer.step(float(level.auto_pulse_seconds) + 1.0)

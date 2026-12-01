@@ -39,8 +39,10 @@ extends Node
 ## the clock over in the resume state (WaveClock.restore()).
 ##
 ## AUTO-PULSE. With LevelData.auto_pulse_seconds > 0 and the player's
-## "Auto-pulse timer" setting not Off, each wave starts with a short visible
-## break (WaveClock.BREAK_SECONDS), then counts down. At 10 and 5 seconds it
+## "Auto-pulse timer" setting not Off, wave 1 counts down from its first
+## unheld frame (no break; its start is announced then) and every later wave
+## starts with a short visible break (WaveClock.BREAK_SECONDS), then counts
+## down. At 10 and 5 seconds it
 ## announces the time left, in the last 3 seconds it plays a soft tick
 ## (AudioManager "countdown_tick" when that sound exists, else a quieter,
 ## lower "ui_focus"), and at zero it calls host.start_pulse() exactly once.
@@ -184,8 +186,8 @@ func replay_finished() -> Dictionary:
 ## The board rewound to the planning of an earlier wave and now plays on
 ## `session`, a rebuilt GameSession (spec 15.19). The clock drops the times of
 ## the undone waves and starts the wave returned to as new: planning time 0
-## and, on an auto-pulse level, the break and the full countdown again
-## (WaveClock.rewind_to()).
+## and, on an auto-pulse level, the full countdown again, after the break from
+## wave 2 on (WaveClock.rewind_to()).
 func rewound(session: GameSession) -> void:
 	_session = session
 	_auto_firing = false

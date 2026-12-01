@@ -300,12 +300,15 @@ func _ready_to_plan(board: Control) -> WavePacer:
 
 
 ## Injects an auto-pulse of `seconds` into the board's loaded level and
-## restarts the pacer on it, as if the file had said so.
+## restarts the pacer on it, as if the file had said so. level_loaded() turns
+## the pacer's frame loop on again, so it is turned off once more: wave 1 has
+## no break (spec 15.36 draft), and a real frame would start its countdown.
 func _inject_auto(board: Control, seconds: int) -> WavePacer:
 	var level: LevelData = _level_of(board)
 	level.auto_pulse_seconds = seconds
 	var pacer: WavePacer = _ready_to_plan(board)
 	pacer.level_loaded(_session_of(board), level)
+	pacer.set_process(false)
 	return pacer
 
 
@@ -482,16 +485,20 @@ func _test_auto_pulse_fires() -> void:
 	await _frames(1)
 	_check(pulse_width > 0.0 and is_equal_approx(pulse.size.x, pulse_width) and pulse.size.x + 0.5 >= PulseFace.time_size().x,
 		"Pulse keeps its width with the countdown on it (%.0f / %.0f px)" % [pulse.size.x, pulse_width])
-	_check(face.revealed and pacer.clock.is_auto() and is_equal_approx(pacer.clock.limit, float(AUTO_SECONDS)) and pacer.clock.phase == WaveClock.PHASE_BREAK,
-		"the injected level counts down %d s after a break" % AUTO_SECONDS)
-	pacer.step(1.0)
+	# Wave 1 has no break (spec 15.36 draft): it starts in plan.
+	_check(face.revealed and pacer.clock.is_auto() and is_equal_approx(pacer.clock.limit, float(AUTO_SECONDS)) and pacer.clock.phase == WaveClock.PHASE_PLAN,
+		"the injected level counts down %d s with no break before wave 1" % AUTO_SECONDS)
 	face.refresh()
 	_check(face.is_auto() and face.time_line_text() == "0:%02d" % AUTO_SECONDS and is_equal_approx(float(face.current_state()[&"line"]), 1.0),
-		"the break shows the full time and a full line: '%s'" % face.time_line_text())
+		"before the first frame Pulse shows the full time and a full line: '%s'" % face.time_line_text())
 	_announced.clear()
-	pacer.step(1.5)  # break over, 0.5 s counted: 19.5 s left, shown as 20
-	_check(pacer.clock.phase == WaveClock.PHASE_PLAN and _last_announcement().contains("Auto-pulse in 20 seconds"),
-		"the countdown starts and is announced ('%s')" % _last_announcement())
+	pacer.step(0.5)  # the first frame: 19.5 s left, shown as 20
+	var starts: int = 0
+	for line: String in _announced:
+		if line.contains("Auto-pulse in"):
+			starts += 1
+	_check(pacer.clock.phase == WaveClock.PHASE_PLAN and starts == 1 and _last_announcement().contains("Auto-pulse in 20 seconds"),
+		"the countdown starts and is announced once on the first frame ('%s')" % _last_announcement())
 	face.refresh()
 	_check(face.time_line_text() == "0:20" and not bool(face.current_state()[&"warn"]), "Pulse shows '%s'" % face.time_line_text())
 	pacer.step(9.6)  # 9.9 s left
@@ -551,7 +558,7 @@ func _test_last_moment_and_early_pulse() -> void:
 	var board: Control = await _make_board({"level_number": TIMED_LEVEL})
 	var pacer: WavePacer = _inject_auto(board, AUTO_SECONDS)
 	board.call("play_solution_step")
-	pacer.step(WaveClock.BREAK_SECONDS + float(AUTO_SECONDS) - 0.05)
+	pacer.step(float(AUTO_SECONDS) - 0.05)  # wave 1: no break
 	var pulses_before: int = _pulses
 	_check(pacer.fired_count == 0 and pacer.clock.time_left() > 0.0, "50 ms left (%.2f)" % pacer.clock.time_left())
 	_check(bool(board.call("start_pulse")), "the player pulses at the last moment")
@@ -589,7 +596,7 @@ func _test_holds() -> void:
 	_section("the countdown pauses")
 	var board: Control = await _make_board({"level_number": TIMED_LEVEL})
 	var pacer: WavePacer = _inject_auto(board, AUTO_SECONDS)
-	pacer.step(WaveClock.BREAK_SECONDS + 5.0)
+	pacer.step(5.0)
 	var left: float = pacer.clock.time_left()
 	board.call("show_hint")
 	pacer.step(500.0)
@@ -652,7 +659,7 @@ func _test_timer_settings() -> void:
 	_settings.call("set_auto_pulse_timer", WaveClock.TIMER_LONG)
 	pacer = _inject_auto(board, AUTO_SECONDS)
 	board.call("play_solution_step")
-	pacer.step(WaveClock.BREAK_SECONDS + 39.5)
+	pacer.step(39.5)  # wave 1: no break
 	_check(pacer.fired_count == 0, "Long: nothing after 39.5 s")
 	pacer.step(1.0)
 	_check(pacer.fired_count == 1, "Long: the pulse fires at 40 s")
@@ -675,7 +682,7 @@ func _test_reduced_motion() -> void:
 	var board: Control = await _make_board({"level_number": TIMED_LEVEL})
 	var pacer: WavePacer = _inject_auto(board, AUTO_SECONDS)
 	var face: PulseFace = _face_of(board)
-	pacer.step(WaveClock.BREAK_SECONDS + 0.4)
+	pacer.step(0.4)  # wave 1: no break
 	var first: float = float(face.current_state()[&"line"])
 	pacer.step(0.3)
 	var second: float = float(face.current_state()[&"line"])
@@ -735,7 +742,7 @@ func _check_face_drawn(board: Control, label: String, high_contrast: bool, reduc
 	var pacer: WavePacer = _ready_to_plan(board)
 	var face: PulseFace = _face_of(board)
 	var pulse_name: String = face.button.accessibility_name
-	pacer.step(WaveClock.BREAK_SECONDS + 1.5)
+	pacer.step(1.5)  # wave 1: no break
 	face.record_draws = true
 	face.refresh()
 	face.button.queue_redraw()
@@ -914,7 +921,7 @@ func _test_through_main() -> void:
 		await _free(main)
 		return
 	var pacer: WavePacer = _inject_auto(board, AUTO_SECONDS)
-	pacer.step(WaveClock.BREAK_SECONDS + 4.0)
+	pacer.step(4.0)  # wave 1: no break
 	var overlay: Node = main.get(&"debug_overlay") as Node
 	if overlay != null and overlay.has_method(&"toggle_console") and OS.is_debug_build():
 		overlay.call("toggle_console")
@@ -935,7 +942,7 @@ func _test_through_main() -> void:
 	board = main.get(&"current_screen") as Control
 	pacer = _pacer_of(board)
 	pacer.set_process(false)
-	_check(pacer.clock.timer_mode == WaveClock.TIMER_OFF and absf(pacer.clock.plan_elapsed - (WaveClock.BREAK_SECONDS + 4.0)) < 0.25,
+	_check(pacer.clock.timer_mode == WaveClock.TIMER_OFF and absf(pacer.clock.plan_elapsed - 4.0) < 0.25,
 		"back from Settings: the planning time is kept (%.1f s), the new setting applies" % pacer.clock.plan_elapsed)
 	board.call("close_dialog")
 	_navigations.clear()
@@ -953,7 +960,7 @@ func _test_through_main() -> void:
 		"the result screen shows a row per wave and the total (%d labels)" % (grid.get_child_count() if grid != null else -1))
 	if grid != null:
 		var first_value: Label = grid.get_child(1) as Label
-		_check(first_value != null and first_value.text.begins_with("0:08 planning"), "wave 1 kept its time across Settings ('%s')" % (first_value.text if first_value != null else ""))
+		_check(first_value != null and first_value.text.begins_with("0:06 planning"), "wave 1 kept its time across Settings ('%s')" % (first_value.text if first_value != null else ""))
 	_settings.call("set_auto_pulse_timer", WaveClock.TIMER_STANDARD)
 	await _free(main)
 	_check_no_errors("through Main")

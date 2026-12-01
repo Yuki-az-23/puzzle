@@ -2,7 +2,10 @@ extends "res://tests/test_base.gd"
 ## WaveClock (src/systems/wave_clock.gd, spec 15.14): per-wave planning and
 ## replay time, the auto-pulse countdown and its events, the timer setting
 ## (WCAG 2.2.1), holding, the Settings round trip and the texts. Time is
-## driven with advance(delta); nothing here waits for real seconds.
+## driven with advance(delta); nothing here waits for real seconds. Wave 1
+## (index 0) has no break (spec 15.36 draft): its countdown runs from the
+## first advance(), which also returns its one EVENT_START. Every later wave
+## keeps the break, so the break asserts use begin_wave(1) (_at_wave_two()).
 
 const WaveClock := preload("res://src/systems/wave_clock.gd")
 
@@ -12,6 +15,25 @@ func _clock(turns: int, seconds: int, mode: StringName = WaveClock.TIMER_STANDAR
 	clock.configure(turns, seconds, mode)
 	clock.begin_wave(0)
 	return clock
+
+
+## A clock whose wave 1 was pulsed early and whose wave 2 (index 1) is being
+## planned: the first wave that starts with a break.
+func _at_wave_two(turns: int, seconds: int, mode: StringName = WaveClock.TIMER_STANDARD) -> WaveClock:
+	var clock: WaveClock = _clock(turns, seconds, mode)
+	clock.advance(1.0)
+	clock.mark_pulse(false)
+	clock.mark_replay_done()
+	clock.begin_wave(1)
+	return clock
+
+
+func _starts(events: Array[Dictionary]) -> int:
+	var count: int = 0
+	for event: Dictionary in events:
+		if event["kind"] == WaveClock.EVENT_START:
+			count += 1
+	return count
 
 
 func _kinds(events: Array[Dictionary]) -> Array[StringName]:
@@ -41,19 +63,70 @@ func test_untimed_level_measures_planning_and_replay() -> void:
 
 func test_held_time_is_not_counted() -> void:
 	var clock: WaveClock = _clock(2, 20)
-	clock.advance(100.0, true)
+	assert_true(clock.advance(100.0, true).is_empty(), "held: no start yet")
 	assert_near(clock.plan_elapsed, 0.0, "held: nothing grows")
-	assert_eq(clock.phase, WaveClock.PHASE_BREAK)
+	assert_eq(clock.phase, WaveClock.PHASE_PLAN)
+	assert_eq(clock.seconds_left(), 20)
 	assert_true(clock.held)
-	clock.advance(WaveClock.BREAK_SECONDS + 1.0)
+	assert_eq(_starts(clock.advance(1.0)), 1, "the first free frame starts wave 1")
 	assert_false(clock.held)
 	assert_eq(clock.seconds_left(), 19)
 	clock.advance(50.0, true)
 	assert_eq(clock.seconds_left(), 19, "the countdown waits while held")
+	# A held break (wave 2 and later) waits too.
+	var later: WaveClock = _at_wave_two(3, 20)
+	later.advance(100.0, true)
+	assert_eq(later.phase, WaveClock.PHASE_BREAK)
+	assert_near(later.plan_elapsed, 0.0, "held: the break does not grow")
+	later.advance(WaveClock.BREAK_SECONDS + 1.0)
+	assert_eq(later.seconds_left(), 19)
+
+
+func test_wave_one_starts_in_plan() -> void:
+	var clock: WaveClock = _clock(3, 20)
+	assert_true(clock.is_auto())
+	assert_eq(clock.phase, WaveClock.PHASE_PLAN, "no break before wave 1")
+	assert_near(clock.break_left, 0.0)
+	assert_eq(clock.seconds_left(), 20)
+	assert_true(clock.is_counting())
+	clock.advance(0.5)
+	assert_near(clock.countdown_elapsed, 0.5, "the countdown runs from the first advance()")
+	assert_near(clock.plan_elapsed, 0.5)
+	clock.rewind_to(0)
+	assert_eq(clock.phase, WaveClock.PHASE_PLAN, "rewind_to(0): no break either")
+	assert_near(clock.countdown_elapsed, 0.0)
+	var resumed: WaveClock = WaveClock.new()
+	resumed.configure(3, 20)
+	resumed.restore(clock.to_data(), 0)
+	assert_eq(resumed.phase, WaveClock.PHASE_PLAN, "a restored wave 1 has no break")
+
+
+func test_wave_one_emits_start_once() -> void:
+	var clock: WaveClock = _clock(3, 20)
+	var first: Array[Dictionary] = clock.advance(0.1)
+	assert_eq(_starts(first), 1, "one EVENT_START on the first advance()")
+	assert_eq(int(first[0]["seconds"]), 20, "seconds = the whole limit")
+	assert_eq(_starts(clock.advance(0.1)), 0, "never a second one")
+	assert_eq(_starts(clock.advance(5.0)), 0)
+	clock.rewind_to(0)
+	var again: Array[Dictionary] = clock.advance(0.1)
+	assert_eq(_starts(again), 1, "rewind_to(0) starts wave 1 again, once")
+	assert_eq(int(again[0]["seconds"]), 20)
+	assert_eq(_starts(clock.advance(0.1)), 0)
+	var resumed: WaveClock = WaveClock.new()
+	resumed.configure(3, 20)
+	resumed.restore(clock.to_data(), 0)
+	assert_eq(_starts(resumed.advance(0.1)), 1, "a restored wave 1 says its start once")
+	assert_eq(_starts(resumed.advance(0.1)), 0)
+	var untimed: WaveClock = _clock(3, 0)
+	assert_eq(_starts(untimed.advance(0.1)), 0, "no countdown, no start")
+	var pulsed: WaveClock = _clock(3, 20)
+	pulsed.mark_pulse(false)
+	assert_eq(_starts(pulsed.advance(0.1)), 0, "a pulse before the first frame: no start")
 
 
 func test_break_then_countdown_fires_exactly_once() -> void:
-	var clock: WaveClock = _clock(3, 20)
+	var clock: WaveClock = _at_wave_two(3, 20)
 	assert_true(clock.is_auto())
 	assert_eq(clock.phase, WaveClock.PHASE_BREAK)
 	assert_eq(clock.seconds_left(), 20, "the break does not count down")
@@ -67,15 +140,14 @@ func test_break_then_countdown_fires_exactly_once() -> void:
 	assert_false(clock.is_counting())
 	clock.mark_pulse(true)
 	clock.mark_replay_done()
-	assert_true(bool(clock.records[0]["auto"]))
+	assert_true(bool(clock.records[1]["auto"]))
 
 
 func test_warnings_and_ticks() -> void:
 	var clock: WaveClock = _clock(3, 12)
-	clock.advance(WaveClock.BREAK_SECONDS)
 	var warn10: Array[Dictionary] = clock.advance(2.0)
-	assert_eq(_kinds(warn10), [WaveClock.EVENT_WARN] as Array[StringName])
-	assert_eq(int(warn10[0]["seconds"]), 10)
+	assert_eq(_kinds(warn10), [WaveClock.EVENT_START, WaveClock.EVENT_WARN] as Array[StringName], "wave 1: its start, then the mark")
+	assert_eq(int(warn10[1]["seconds"]), 10)
 	var warn5: Array[Dictionary] = clock.advance(5.0)
 	assert_eq(int(warn5[0]["seconds"]), 5)
 	assert_true(clock.advance(1.0).is_empty(), "4 is not a mark")
@@ -88,12 +160,12 @@ func test_warnings_and_ticks() -> void:
 
 func test_early_pulse_stops_the_countdown() -> void:
 	var clock: WaveClock = _clock(2, 15)
-	clock.advance(WaveClock.BREAK_SECONDS + 3.0)
+	clock.advance(3.0)
 	clock.mark_pulse(false)
 	assert_true(clock.advance(100.0).is_empty(), "no fire during the replay")
 	clock.mark_replay_done()
 	assert_false(bool(clock.records[0]["auto"]))
-	assert_near(float(clock.records[0]["plan"]), WaveClock.BREAK_SECONDS + 3.0)
+	assert_near(float(clock.records[0]["plan"]), 3.0)
 	assert_near(float(clock.records[0]["replay"]), 100.0)
 	clock.begin_wave(1)
 	assert_eq(clock.phase, WaveClock.PHASE_BREAK, "the next wave starts with a break")
@@ -116,7 +188,7 @@ func test_timer_settings_scale_the_limit() -> void:
 
 func test_changing_the_setting_keeps_used_time() -> void:
 	var clock: WaveClock = _clock(1, 20)
-	clock.advance(WaveClock.BREAK_SECONDS + 15.0)
+	clock.advance(15.0)
 	assert_eq(clock.seconds_left(), 5)
 	clock.set_timer_mode(WaveClock.TIMER_LONG)
 	assert_eq(clock.seconds_left(), 25)
@@ -126,14 +198,15 @@ func test_changing_the_setting_keeps_used_time() -> void:
 
 
 func test_off_during_the_break_skips_it() -> void:
-	var clock: WaveClock = _clock(1, 20)
+	var clock: WaveClock = _at_wave_two(3, 20)
+	assert_eq(clock.phase, WaveClock.PHASE_BREAK)
 	clock.set_timer_mode(WaveClock.TIMER_OFF)
 	assert_eq(clock.phase, WaveClock.PHASE_PLAN)
 
 
 func test_restore_after_settings() -> void:
 	var clock: WaveClock = _clock(4, 30)
-	clock.advance(WaveClock.BREAK_SECONDS + 4.0)
+	clock.advance(4.0)
 	clock.mark_pulse(false)
 	clock.advance(1.5)
 	clock.mark_replay_done()
@@ -144,9 +217,9 @@ func test_restore_after_settings() -> void:
 	copy.configure(4, 30)
 	copy.restore(data, 1)
 	assert_eq(copy.records.size(), 1, "earlier waves are kept")
-	assert_near(float(copy.records[0]["plan"]), WaveClock.BREAK_SECONDS + 4.0)
+	assert_near(float(copy.records[0]["plan"]), 4.0)
 	assert_eq(copy.wave, 1)
-	assert_eq(copy.phase, WaveClock.PHASE_BREAK, "a resumed countdown starts with a break")
+	assert_eq(copy.phase, WaveClock.PHASE_BREAK, "a resumed countdown of wave 2 or later starts with a break")
 	assert_true(copy.time_left() >= WaveClock.RESUME_GRACE - 0.001, "with a grace period")
 	assert_near(copy.plan_elapsed, WaveClock.BREAK_SECONDS + 27.0, "planning time continues")
 	var stale: WaveClock = WaveClock.new()
@@ -157,7 +230,7 @@ func test_restore_after_settings() -> void:
 	junk.configure(4, 30)
 	junk.restore("junk", 0)
 	assert_true(junk.records.is_empty())
-	assert_eq(junk.phase, WaveClock.PHASE_BREAK)
+	assert_eq(junk.phase, WaveClock.PHASE_PLAN, "wave 1 restored: no break (test_wave_one_starts_in_plan)")
 
 
 func test_skipped_waves_are_filled_in() -> void:
@@ -184,7 +257,7 @@ func test_finish_writes_the_running_replay() -> void:
 
 func test_summary_and_clean_summary() -> void:
 	var clock: WaveClock = _clock(2, 20, WaveClock.TIMER_LONG)
-	clock.advance(WaveClock.BREAK_SECONDS + 10.0)
+	clock.advance(10.0)
 	clock.mark_pulse(false)
 	clock.advance(3.0)
 	clock.mark_replay_done()
@@ -193,7 +266,7 @@ func test_summary_and_clean_summary() -> void:
 	assert_eq(int(summary["auto_pulse_seconds"]), 20)
 	assert_eq(str(summary["timer"]), "long")
 	assert_near(float(summary["limit"]), 40.0)
-	assert_near(float(summary["total"]), WaveClock.BREAK_SECONDS + 13.0)
+	assert_near(float(summary["total"]), 13.0)
 	var clean: Dictionary = WaveClock.clean_summary(summary)
 	assert_near(float(clean["total"]), float(summary["total"]))
 	assert_eq((clean["waves"] as Array).size(), 1)
