@@ -63,7 +63,7 @@ extends Control
 ## layout at scale 1 (spec 15.16).
 ##
 ## Portrait (spec 15.25): Main also keeps the layout form, upright or not
-## (UiStyle.is_portrait() with hysteresis, published as
+## (UiStyle.is_portrait() with hysteresis, published as UiStyle.form() /
 ## UiStyle.portrait_form()), and gives the window the base of that form.
 ## When the form flips, Main opens the current screen again
 ## (_reload_for_layout(), the reload_params() contract of a language change)
@@ -201,7 +201,7 @@ func _ready() -> void:
 	_build()
 	set_process(false)
 	# The first form is decided from the window alone (no screen to reopen).
-	UiStyle.set_portrait_form(false)
+	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
 	_fit_window()
 	var window: Window = get_window()
 	if window != null and not window.size_changed.is_connected(_fit_window):
@@ -240,7 +240,7 @@ func _exit_tree() -> void:
 		_key_feed.queue_free()
 	_key_feed = null
 	# The form belongs to this Main; the next one decides again.
-	UiStyle.set_portrait_form(false)
+	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
 
 
 ## Puts KeyFeed at the end of the root (see the header), once.
@@ -424,11 +424,11 @@ func _fit_window() -> void:
 		_flip_pending = true
 	else:
 		_flip_pending = false
-		UiStyle.set_portrait_form(wanted)
+		UiStyle.set_form(UiStyle.FORM_UPRIGHT if wanted else UiStyle.FORM_LANDSCAPE)
 		portrait = wanted
 		flipped = current_screen != null and is_instance_valid(current_screen)
 	set_process(_flip_pending)
-	var base: Vector2i = UiStyle.content_base_size(Vector2(window.size), screen_scale, portrait)
+	var base: Vector2i = UiStyle.content_base_size(Vector2(window.size), screen_scale, UiStyle.form())
 	if window.content_scale_size != base:
 		window.content_scale_size = base
 	if flipped:

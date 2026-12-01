@@ -336,7 +336,8 @@ func _fit_window() -> void:
 	var screen_scale: float = _screen_scale()
 	var points: Vector2 = Vector2(window.size) / maxf(1.0, screen_scale)
 	_portrait = UiStyle.is_portrait(points, _portrait)
-	var base: Vector2i = UiStyle.content_base_size(Vector2(window.size), screen_scale, _portrait)
+	var window_form: StringName = UiStyle.FORM_UPRIGHT if _portrait else UiStyle.FORM_LANDSCAPE
+	var base: Vector2i = UiStyle.content_base_size(Vector2(window.size), screen_scale, window_form)
 	if window.content_scale_size != base:
 		window.content_scale_size = base
 	_queue_rebuild()

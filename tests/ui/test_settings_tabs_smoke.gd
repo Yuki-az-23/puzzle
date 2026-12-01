@@ -1024,7 +1024,7 @@ func _test_portrait() -> void:
 
 	await _resize(Vector2i(1280, 720))
 	_check(not UiStyle.portrait_form(), "back to landscape at 1280x720")
-	UiStyle.set_portrait_form(false)
+	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
 	await _open_settings()
 	await _frames(2)
 	lines = _tab_lines()

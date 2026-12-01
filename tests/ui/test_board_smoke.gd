@@ -1836,7 +1836,7 @@ func _test_contrast_eases(board: Control, label: String) -> void:
 ## A board of level `n` in a `frame` sized holder, in the portrait form or
 ## not; _free_framed_board() puts the form back to landscape.
 func _make_framed_board(n: int, frame: Vector2, portrait: bool) -> Control:
-	UiStyle.set_portrait_form(portrait)
+	UiStyle.set_form(UiStyle.FORM_UPRIGHT if portrait else UiStyle.FORM_LANDSCAPE)
 	var holder: Control = Control.new()
 	holder.size = frame
 	root.add_child(holder)
@@ -1856,7 +1856,7 @@ func _free_framed_board(board: Control) -> void:
 	var holder: Node = board.get_parent()
 	holder.queue_free()
 	await _frames(3)
-	UiStyle.set_portrait_form(false)
+	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
 
 
 ## The grid's static glass (light-perf fix): on level 5 (it has Barriers)

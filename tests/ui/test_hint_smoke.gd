@@ -566,7 +566,7 @@ func _test_portrait_chip(levels: Array[LevelData]) -> void:
 	var shown: int = 0
 	for frame_size: Vector2 in [Vector2(390.0, 664.0), Vector2(360.0, 560.0)]:
 		for level: LevelData in levels:
-			UiStyle.set_portrait_form(true)
+			UiStyle.set_form(UiStyle.FORM_UPRIGHT)
 			var frame: Control = Control.new()
 			frame.size = frame_size
 			root.add_child(frame)
@@ -593,7 +593,7 @@ func _test_portrait_chip(levels: Array[LevelData]) -> void:
 					problems.append("%s tier %d: %s" % [at, tier, problem])
 			frame.queue_free()
 			await _frames(2)
-			UiStyle.set_portrait_form(false)
+			UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
 	_check(shown >= levels.size() * 2, "the hint was shown upright on every level at both sizes (%d times)" % shown)
 	_check(problems.is_empty(), "upright the chip and its buttons stay between the strip and the panel%s" % ("" if problems.is_empty() else ": " + "; ".join(problems)))
 	_check_no_errors("while placing the chip upright")

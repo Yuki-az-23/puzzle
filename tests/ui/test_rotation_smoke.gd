@@ -8,7 +8,7 @@ extends SceneTree
 ## window's size (1280x720 landscape, 390x664 upright) and Main's
 ## _fit_window() (on size_changed) decides the form, re-fits the base and,
 ## on a flip, reopens the screen. The test never calls
-## UiStyle.set_portrait_form() itself. Time moves only with the board's
+## UiStyle.set_form() itself. Time moves only with the board's
 ## _process(delta), WavePacer.step() and RewindControl.step(), driven by
 ## hand; nothing waits on real time.
 ##
@@ -279,7 +279,7 @@ func _run() -> void:
 	_check(not UiStyle.portrait_form(), "the landscape form at the end")
 	_main.queue_free()
 	await _frames(2)
-	UiStyle.set_portrait_form(false)
+	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
 	root.size = real_size
 	_levels.set(&"rewind_stamina", real_stamina)
 	_save.set(&"unlock_all", real_unlock_all)

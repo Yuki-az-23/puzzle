@@ -64,7 +64,7 @@ extends SceneTree
 ## frame at font scale 1.0 and 2.0: the tutorial panel and its buttons lie
 ## inside the frame, and the Next button is at least 44 px tall.
 ##
-## Portrait (spec 15.25, UiStyle.set_portrait_form(true), put back after):
+## Portrait (spec 15.25, UiStyle.set_form(UiStyle.FORM_UPRIGHT), put back after):
 ## every level at 390x664 and 360x560 (_test_portrait_level()), while
 ## planning and during the first replay: the HUD is an InfoStrip above the
 ## board and a ControlPanel under it; the grid lies between them and inside
@@ -1226,13 +1226,13 @@ func _test_tutorial_fit(n: int, frame: Vector2, scale: float) -> void:
 ## A portrait board: the form is set before the board is built (as Main does)
 ## and put back by _free_portrait_board().
 func _make_portrait_board(n: int, frame: Vector2) -> Control:
-	UiStyle.set_portrait_form(true)
+	UiStyle.set_form(UiStyle.FORM_UPRIGHT)
 	return await _make_board(n, frame)
 
 
 func _free_portrait_board(board: Control) -> void:
 	await _free_board(board)
-	UiStyle.set_portrait_form(false)
+	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
 
 
 ## The HUD wherever it is (a PageScroll moves it under the board's page).
@@ -1750,9 +1750,9 @@ func _check_portrait_banner(board: Control, label: String) -> void:
 
 ## Every step of level `n`'s tutorial upright (see _test_tutorial_fit()).
 func _test_portrait_tutorial(n: int, frame: Vector2, scale: float) -> void:
-	UiStyle.set_portrait_form(true)
+	UiStyle.set_form(UiStyle.FORM_UPRIGHT)
 	await _test_tutorial_fit(n, frame, scale)
-	UiStyle.set_portrait_form(false)
+	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
 
 
 ## The intro dialog (every level has a tutorial instead, so level 25's
@@ -1761,7 +1761,7 @@ func _test_portrait_tutorial(n: int, frame: Vector2, scale: float) -> void:
 func _test_portrait_dialog(frame: Vector2, scale: float) -> void:
 	var where: String = "dialog portrait %dx%d font %.1f" % [roundi(frame.x), roundi(frame.y), scale]
 	_section(where)
-	UiStyle.set_portrait_form(true)
+	UiStyle.set_form(UiStyle.FORM_UPRIGHT)
 	var holder: Control = Control.new()
 	holder.name = "Frame"
 	holder.size = frame
@@ -1782,7 +1782,7 @@ func _test_portrait_dialog(frame: Vector2, scale: float) -> void:
 	_check_no_errors(where)
 	holder.queue_free()
 	await _frames(2)
-	UiStyle.set_portrait_form(false)
+	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
 
 
 ## The HUD's language popup upright: inside the window, at most its width -
@@ -2259,7 +2259,7 @@ func _test_reveal(n: int, frame: Vector2) -> void:
 	var at: String = "%dx%d" % [roundi(frame.x), roundi(frame.y)]
 	_section("reveal: level %d at %s" % [n, at])
 	if upright:
-		UiStyle.set_portrait_form(true)
+		UiStyle.set_form(UiStyle.FORM_UPRIGHT)
 	var board: Control = await _make_board(n, frame)
 	var hud: Control = _any_hud(board)
 	var level: LevelData = board.get("level") as LevelData
@@ -2291,7 +2291,7 @@ func _test_focus_walk(n: int, frame: Vector2) -> void:
 	var at: String = "%dx%d" % [roundi(frame.x), roundi(frame.y)]
 	_section("reveal: Tab walk on level %d at %s" % [n, at])
 	if upright:
-		UiStyle.set_portrait_form(true)
+		UiStyle.set_form(UiStyle.FORM_UPRIGHT)
 	var board: Control = await _make_board(n, frame)
 	await _frames(2)
 	var start: Control = root.gui_get_focus_owner()

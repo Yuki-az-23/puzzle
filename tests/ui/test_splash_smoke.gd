@@ -737,7 +737,7 @@ func _test_portrait() -> void:
 	await _frames(4)
 	_check(not UiStyle.portrait_form(), "a 1280x720 window is the landscape form again")
 	_check(_screen_id() == &"splash" and root.gui_get_focus_owner() == _find("ContinueButton"), "after the flip back the focus is on Continue")
-	UiStyle.set_portrait_form(false)
+	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
 
 
 ## A note that scrolls, by keyboard, with the focus on Continue.

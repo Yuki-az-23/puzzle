@@ -430,7 +430,7 @@ func _test_still_and_muted(n: int) -> void:
 ## A board of level `n` in a `frame` sized window, in the portrait form or
 ## not (the form is put back to landscape by the caller).
 func _make_framed_board(n: int, frame: Vector2, portrait: bool) -> Control:
-	UiStyle.set_portrait_form(portrait)
+	UiStyle.set_form(UiStyle.FORM_UPRIGHT if portrait else UiStyle.FORM_LANDSCAPE)
 	var holder: Control = Control.new()
 	holder.size = frame
 	root.add_child(holder)
@@ -450,7 +450,7 @@ func _free_framed_board(board: Control) -> void:
 	var holder: Node = board.get_parent()
 	holder.queue_free()
 	await _frames(3)
-	UiStyle.set_portrait_form(false)
+	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
 
 
 ## The gauge's announcements for a fixed run of chaos values (high, back,

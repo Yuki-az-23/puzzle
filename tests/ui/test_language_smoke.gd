@@ -478,7 +478,7 @@ func _test_title_portrait() -> void:
 	root.size = old_size
 	await _frames(4)
 	_check(not bool(UiStyle.portrait_form()), "the landscape form again at %dx%d" % [old_size.x, old_size.y])
-	UiStyle.set_portrait_form(false)
+	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
 	await _navigate(&"title")
 	await _frames(2)
 
@@ -607,7 +607,7 @@ func _test_hud_portrait() -> void:
 	root.size = old_size
 	await _frames(4)
 	_check(not bool(UiStyle.portrait_form()), "the landscape form again at %dx%d" % [old_size.x, old_size.y])
-	UiStyle.set_portrait_form(false)
+	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
 	await _navigate(&"title")
 	await _frames(2)
 

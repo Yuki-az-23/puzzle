@@ -346,7 +346,7 @@ func _test_title_progress() -> void:
 	_save.call(&"reset_progress")
 	root.size = Vector2i(1280, 720)
 	await _frames(4)
-	UiStyle.set_portrait_form(false)
+	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
 	await _navigate(&"title")
 
 
@@ -795,7 +795,7 @@ func _test_consent_not_now() -> void:
 		telemetry.use_platform(real_platform)
 		telemetry.queue_path = real_queue
 	await _resize(Vector2i(1280, 720))
-	UiStyle.set_portrait_form(false)
+	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
 	await _navigate(&"title")
 
 
@@ -981,7 +981,7 @@ func _test_title_portrait() -> void:
 		dialog.call(&"cancel")
 	await _resize(Vector2i(1280, 720))
 	_check(not UiStyle.portrait_form(), "back to landscape at 1280x720")
-	UiStyle.set_portrait_form(false)
+	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
 	await _navigate(&"title")
 
 
@@ -1274,7 +1274,7 @@ func _test_level_select_portrait() -> void:
 	await _frames(4)
 	await _resize(Vector2i(1280, 720))
 	_check(not UiStyle.portrait_form(), "back to landscape at 1280x720")
-	UiStyle.set_portrait_form(false)
+	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
 	await _navigate(&"level_select")
 	await _frames(2)
 	screen = _screen()

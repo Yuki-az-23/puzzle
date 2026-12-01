@@ -50,7 +50,7 @@ extends RefCounted
 ##                  section titles (style spec 4.3 item 5); the "section"
 ##                  type step is the size of the small mono headings that
 ##                  widgets draw themselves (the wave readout's "NEXT WAVE").
-##   Compact layout content_base_size(window_px, screen_scale, portrait) is the logical
+##   Compact layout content_base_size(window_px, screen_scale, window_form) is the logical
 ##                  size Main gives the window (measured in points, so HiDPI
 ##                  screens behave like any other); is_compact(view) is true below 1280x720 (down
 ##                  to COMPACT_MIN_WIDTH x COMPACT_MIN_HEIGHT, spec 15.16, and
@@ -59,11 +59,13 @@ extends RefCounted
 ##                  the COMPACT_* constants are the compact rail, gaps, board
 ##                  margin and primary button height (never below SIZE_TARGET).
 ##   Portrait       (spec 15.25) is_portrait(view, was_portrait) is the form
-##                  with hysteresis (PORTRAIT_ENTER_RATIO); portrait_form() /
-##                  set_portrait_form() the form Main uses now (a static flag,
-##                  false by default; screens that build another tree upright
-##                  ask it); the PORTRAIT_* constants are the base size range
-##                  and the smallest board cell upright.
+##                  with hysteresis (PORTRAIT_ENTER_RATIO); form() / set_form()
+##                  the window form Main uses now (spec 15.35 draft: FORM_LANDSCAPE
+##                  by default, FORM_UPRIGHT, FORM_SIDEWAYS, which is laid out
+##                  as landscape for now); portrait_form() is form() ==
+##                  FORM_UPRIGHT (screens that build another tree upright ask
+##                  it); the PORTRAIT_* constants are the base size range and
+##                  the smallest board cell upright.
 ##   Motion         motion(sec) is 0 under reduced motion; glow_level(t) is the
 ##                  slow breathing of lit chrome (one cycle per half music
 ##                  phrase, never a flash; constant under reduced motion);
@@ -450,15 +452,16 @@ const COMPACT_EDGE: float = 4.0
 ## PORTRAIT_ENTER_RATIO times its width enters the portrait form; it returns
 ## to landscape when its width is at least its height, and in between it
 ## keeps the form it has (is_portrait()). The portrait base is the window's
-## own size in points while it is 360-600 wide and at least 560 high
-## (PORTRAIT_MIN, PORTRAIT_MAX_WIDTH); smaller windows are scaled down.
+## own size in points while it is 320-600 wide and at least 540 high
+## (PORTRAIT_MIN, spec 15.35 draft; PORTRAIT_MAX_WIDTH); smaller windows are
+## scaled down.
 ## Wider ones (tablets, amendment 2026-11-22, "board first") are laid out
 ## at their own width at a scale of clamp(width / 600, 1, PORTRAIT_TABLET_SCALE)
 ## (portrait_scale()), so up to 690 points they keep the 600-wide phone base
 ## and above that the base grows past 600 while controls are drawn at most
 ## 1.15 times their size. PORTRAIT_MIN_CELL is the smallest board cell upright.
 const PORTRAIT_ENTER_RATIO: float = 1.15
-const PORTRAIT_MIN: Vector2 = Vector2(360, 560)
+const PORTRAIT_MIN: Vector2 = Vector2(320, 540)
 const PORTRAIT_MAX_WIDTH: float = 600.0
 const PORTRAIT_TABLET_SCALE: float = 1.15
 const PORTRAIT_MIN_CELL: float = 24.0
@@ -604,9 +607,15 @@ const LABEL_VARIATIONS: Dictionary = {
 	&"LabelStep": [&"numeric", &"text.primary"],
 }
 
-## The layout form Main uses now (spec 15.25): true upright. Main sets it
-## (set_portrait_form()); tests that set it put it back to false.
-static var _portrait_form: bool = false
+## The window forms (spec 15.35 draft, C.3): landscape, upright (spec 15.25)
+## and the sideways phone (laid out as landscape until it gets its own base).
+const FORM_LANDSCAPE: StringName = &"landscape"
+const FORM_UPRIGHT: StringName = &"upright"
+const FORM_SIDEWAYS: StringName = &"sideways"
+
+## The window form Main uses now (one of the FORM_* names). Main sets it
+## (set_form()); tests that set it put it back to FORM_LANDSCAPE.
+static var _form: StringName = FORM_LANDSCAPE
 static var _fonts: Dictionary = {}
 static var _font_files: Dictionary = {}
 static var _theme: Theme = null
@@ -834,14 +843,16 @@ static func text_px(base: int) -> int:
 ## (is_tall_landscape(), spec 15.16 amendment 2026-11-22) keeps its own shape:
 ## at scale 1 while it is 960-1280 points wide, 1280 wide above that and 960
 ## wide below it (what the window's "expand" aspect gave before, now stated).
-## `portrait` (spec 15.25): the window
-## itself at scale 1 while it is 360-600 points wide and at least 560 high;
-## narrower or shorter, scaled down uniformly to at least 360x560 (the
-## window's aspect kept); wider than 600, at its own width at the scale
-## portrait_scale() (at most PORTRAIT_TABLET_SCALE). Pure.
-static func content_base_size(window_px: Vector2, screen_scale: float = 1.0, portrait: bool = false) -> Vector2i:
+## `window_form` is one of the FORM_* names. FORM_UPRIGHT (spec 15.25,
+## 15.35 draft): the window itself at scale 1 while it is 320-600 points wide
+## and at least 540 high; narrower or shorter, scaled down uniformly to at
+## least 320x540 (PORTRAIT_MIN, the window's aspect kept); wider than 600, at
+## its own width at the scale portrait_scale() (at most
+## PORTRAIT_TABLET_SCALE). FORM_SIDEWAYS is laid out as FORM_LANDSCAPE for
+## now. Pure.
+static func content_base_size(window_px: Vector2, screen_scale: float = 1.0, window_form: StringName = FORM_LANDSCAPE) -> Vector2i:
 	var points: Vector2 = window_px / maxf(1.0, screen_scale)
-	if portrait:
+	if window_form == FORM_UPRIGHT:
 		return _portrait_base(points)
 	if is_tall_landscape(points):
 		var k: float = clampf(points.x / BASE_WIDTH, COMPACT_MIN_WIDTH / BASE_WIDTH, 1.0) * BASE_WIDTH / points.x
@@ -889,16 +900,23 @@ static func is_portrait(view: Vector2, was_portrait: bool) -> bool:
 	return view.y >= view.x * PORTRAIT_ENTER_RATIO
 
 
-## The layout form Main uses now: true upright (spec 15.25). Screens that
-## build a different tree upright ask this.
+## The window form Main uses now (one of the FORM_* names; FORM_LANDSCAPE
+## by default).
+static func form() -> StringName:
+	return _form
+
+
+## Sets the window form (Main, when the window flips; tests, which put it
+## back to FORM_LANDSCAPE).
+static func set_form(value: StringName) -> void:
+	_form = value
+
+
+## True in the upright form (spec 15.25): form() == FORM_UPRIGHT. Screens
+## that build a different tree upright ask this; the sideways form is not
+## upright.
 static func portrait_form() -> bool:
-	return _portrait_form
-
-
-## Sets the layout form (Main, when the window flips; tests, which put it
-## back to false).
-static func set_portrait_form(on: bool) -> void:
-	_portrait_form = on
+	return _form == FORM_UPRIGHT
 
 
 ## True when a screen of logical size `view` is smaller than the 1280x720

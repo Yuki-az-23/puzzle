@@ -33,7 +33,7 @@ extends SceneTree
 ## font scale 1.0 and below, at most 480; an upright --size such as 390x664
 ## uses the portrait layout, which has no rail: the row is short by 0,
 ## "portrait: no rail"). The layout form follows --size
-## (UiStyle.set_portrait_form).
+## (UiStyle.set_form).
 ## Vertical scrolling is allowed only in the regions spec section 4 / 5.4
 ## names (SCROLL_OK; the portrait info strip only where the HUD's
 ## strip_scrolls() says it is cut, or above font scale 1.0; the result's
@@ -332,7 +332,7 @@ func _run() -> void:
 	# The title's stage picks its takes from the visit count: pin it.
 	TitleScreen.stage_visit_override = 0
 	root.size = Vector2i(Vector2(_size) * DisplayServer.screen_get_scale())
-	UiStyle.set_portrait_form(UiStyle.is_portrait(Vector2(_size), false))
+	UiStyle.set_form(UiStyle.FORM_UPRIGHT if UiStyle.is_portrait(Vector2(_size), false) else UiStyle.FORM_LANDSCAPE)
 	await _frames(2)
 	_main = (load(MAIN_SCENE) as PackedScene).instantiate() as Control
 	root.add_child(_main)

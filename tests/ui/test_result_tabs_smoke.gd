@@ -245,7 +245,7 @@ func _finish() -> void:
 	if _done:
 		return
 	_done = true
-	UiStyle.set_portrait_form(false)
+	UiStyle.set_form(UiStyle.FORM_LANDSCAPE)
 	if _main != null and is_instance_valid(_main):
 		_main.queue_free()
 	if _saves != null:
