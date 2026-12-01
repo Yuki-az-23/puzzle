@@ -207,6 +207,7 @@ func _run() -> void:
 	await _test_holds()
 	await _test_timer_settings()
 	await _test_level_one_countdown()
+	await _test_guide_hold()
 	await _test_auto_pulse_mid_drag()
 	await _test_reduced_motion()
 	await _test_timed_level_looks()
@@ -726,6 +727,8 @@ func _test_level_one_countdown() -> void:
 	# The second countdown says no more than before.
 	board = await _make_board({"level_number": 1})
 	pacer = _ready_to_plan(board)
+	# Level 1's countdown starts at the first placement (_test_guide_hold).
+	board.call("play_solution_step")
 	_announced.clear()
 	pacer.step(0.5)
 	var second: String = ""
@@ -756,6 +759,75 @@ func _test_level_one_countdown() -> void:
 	_check(face.revealed and face.has_time(), "a live change back to Standard shows the countdown again")
 	await _free(board)
 	_check_no_errors("in the level 1 countdown tests")
+
+
+## Spec 15.36: on level 1 only, wave 1's countdown starts at the first
+## placement; until then the clock is held (WavePacer.HOLD_GUIDE) and Pulse
+## shows "‖" with the full time. The hold does not come back in that visit
+## (a removal does not hold again); a restart holds again; the hold travels
+## in the resume state ("guide_hold", Settings round trip). Level 2 is not
+## guided: its countdown fires with no placement.
+func _test_guide_hold() -> void:
+	_section("level 1's countdown waits for the first placement")
+	_settings.call("set_auto_pulse_timer", WaveClock.TIMER_STANDARD)
+	_saves.call("reset_tutorials")
+	var board: Control = await _make_board({"level_number": 1})
+	var pacer: WavePacer = _ready_to_plan(board)
+	var face: PulseFace = _face_of(board)
+	_check(bool(board.call("guide_hold")), "level 1 loads with the guide hold")
+	pacer.step(120.0)
+	face.refresh()
+	var face_state: Dictionary = face.current_state()
+	_check(pacer.fired_count == 0 and not bool(board.call("is_replaying")), "no pulse after 120 s with no placement")
+	_check(pacer.hold_reason() == WavePacer.HOLD_GUIDE, "the hold is the guide's ('%s')" % pacer.hold_reason())
+	_check(face_state.get(&"mark", "") == PulseFace.MARK_HELD and is_equal_approx(pacer.clock.time_left(), 60.0)
+		and face.time_line_text() == "‖ 1:00", "Pulse shows held with 60 s ('%s')" % face.time_line_text())
+	# A Settings round trip keeps the hold.
+	var state: Dictionary = board.call("get_resume_state")
+	_check(state.get("guide_hold", false) == true, "the resume state carries guide_hold = true")
+	await _free(board)
+	board = await _make_board({"level_number": 1, "resume": state})
+	pacer = _ready_to_plan(board)
+	face = _face_of(board)
+	pacer.step(30.0)
+	_check(pacer.hold_reason() == WavePacer.HOLD_GUIDE and pacer.fired_count == 0 and is_equal_approx(pacer.clock.time_left(), 60.0),
+		"after Settings the clock is still held ('%s', %.1f s left)" % [pacer.hold_reason(), pacer.clock.time_left()])
+	# The first placement starts the countdown.
+	var target: Vector2i = board.call("guide_cell")
+	_check(bool(board.call("place_operator_at", target)), "one placement on level 1")
+	_check(pacer.hold_reason() != WavePacer.HOLD_GUIDE and not bool(board.call("guide_hold")), "the placement releases the hold ('%s')" % pacer.hold_reason())
+	pacer.step(10.0)
+	_check(is_equal_approx(pacer.clock.time_left(), 50.0), "10 s later 50 s are left (%.1f)" % pacer.clock.time_left())
+	# Removing it does not hold again.
+	_check(bool(board.call("remove_operator_at", target)), "the operator is removed")
+	pacer.step(10.0)
+	_check(pacer.hold_reason() != WavePacer.HOLD_GUIDE and is_equal_approx(pacer.clock.time_left(), 40.0),
+		"a removal does not hold again: 40 s left (%.1f, '%s')" % [pacer.clock.time_left(), pacer.hold_reason()])
+	# A Settings round trip after the release keeps it released.
+	state = board.call("get_resume_state")
+	_check(state.get("guide_hold", true) == false, "the resume state carries guide_hold = false after the placement")
+	await _free(board)
+	board = await _make_board({"level_number": 1, "resume": state})
+	pacer = _ready_to_plan(board)
+	_check(pacer.hold_reason() != WavePacer.HOLD_GUIDE and not bool(board.call("guide_hold")), "after Settings the clock is not held again")
+	# A restart (F5) holds again at 60 s.
+	_check(bool(board.call("restart_level")), "restart_level()")
+	pacer = _ready_to_plan(board)
+	face = _face_of(board)
+	pacer.step(10.0)
+	face.refresh()
+	_check(pacer.hold_reason() == WavePacer.HOLD_GUIDE and is_equal_approx(pacer.clock.time_left(), 60.0) and face.time_line_text() == "‖ 1:00",
+		"a restart holds again at 60 s ('%s', '%s')" % [pacer.hold_reason(), face.time_line_text()])
+	await _free(board)
+	# Level 2 is not guided: no hold, the pulse fires with no placement.
+	board = await _make_board({"level_number": 2})
+	pacer = _ready_to_plan(board)
+	_check(not bool(board.call("guide_hold")) and pacer.hold_reason() != WavePacer.HOLD_GUIDE, "level 2 has no guide hold")
+	pacer.step(61.0)
+	_check(pacer.fired_count == 1, "level 2: the pulse fires once with no placement (%d)" % pacer.fired_count)
+	board.call("skip_replay")
+	await _free(board)
+	_check_no_errors("in the guide hold tests")
 
 
 func _refusals(board: Control) -> int:

@@ -126,6 +126,19 @@ func test_guide() -> void:
 	assert_eq(bad.warnings.size(), 1, str(bad.warnings))
 
 
+## Spec 15.36: only level 1 is guided, so the guide hold of its first
+## countdown (WavePacer.HOLD_GUIDE) cannot spread to another level.
+func test_only_level_one_is_guided() -> void:
+	var guided: Array[int] = []
+	for n: int in range(1, GameTypes.LEVEL_COUNT + 1):
+		if not FileAccess.file_exists(_level_path(n)):
+			continue
+		var level: LevelData = LevelData.load_from_file(_level_path(n))
+		if level.guide:
+			guided.append(n)
+	assert_eq(guided, [1] as Array[int], "only level 1 sets \"guide\": true (%s)" % [guided])
+
+
 ## Spec 15.36 (Part D of the first-run design, owner's table): every level
 ## has a wave countdown. 60 s per wave on levels 1-5, 55 on 6-10, 50 on
 ## 11-15, 45 on 16-20 at the Standard setting; level 1 is 60; within

@@ -4659,6 +4659,10 @@ func _test_guided_start() -> void:
 	var guide: Vector2i = board.call("guide_cell")
 	_check(guide == target and guide != NO_CELL, "level 1: the guide glow is on the solution's first cell (%s, want %s)" % [guide, target])
 	_check(board.get("_cursor") == guide, "level 1: the cursor starts on the guide cell (%s)" % board.get("_cursor"))
+	# Spec 15.36: the clock is held until the first placement.
+	var guide_pacer: WavePacer = board.get_node("WavePacer") as WavePacer
+	_check(bool(board.call("guide_hold")) and guide_pacer.hold_reason() == WavePacer.HOLD_GUIDE,
+		"level 1: the clock is held until the first placement ('%s')" % guide_pacer.hold_reason())
 	_check(_grid_has_focus(board) and root.gui_get_focus_owner() == (board.get("_cells") as Dictionary).get(guide), "level 1: the guide cell has the focus")
 	# The glow rises like every light: never 0 to full in under 0.5 s.
 	board.set_process(false)
@@ -4705,6 +4709,9 @@ func _test_guided_start() -> void:
 	var op: OperatorBase = session.get_operator(target)
 	_check(op != null and op.type == GameTypes.OpType.ADDER and op.dir == GameTypes.DIR_RIGHT, "level 1: a Kin facing right stands on the guide cell")
 	_check(board.call("guide_cell") == NO_CELL, "level 1: the first placement puts the glow out")
+	var placed_pacer: WavePacer = board.get_node("WavePacer") as WavePacer
+	_check(not bool(board.call("guide_hold")) and placed_pacer.hold_reason() != WavePacer.HOLD_GUIDE,
+		"level 1: the first placement releases the clock ('%s')" % placed_pacer.hold_reason())
 	_check(_announcements > heard, "level 1: the placement itself is announced as always")
 	# Every operator in stock is placed on the first wave: the status says what to do.
 	for extra: Dictionary in HintPlanner.target_arrangement(level, 0):

@@ -180,6 +180,14 @@ extends Control
 ##     contrast (_draw_guide_edge(); never red). The keyboard cursor starts on
 ##     that cell (_default_cursor()), and the level's entry announcement
 ##     names it ("... Start on row 3, column 5.").
+##   - The guide hold (spec 15.36): on a guided level wave 1's countdown
+##     starts at the first placement; until then guide_hold() is true and
+##     the WavePacer holds the clock (WavePacer.HOLD_GUIDE; Pulse shows "‖"
+##     with the full time). Every load that is not a resume and every
+##     restart hold again; the first placement of the visit (by any route,
+##     _on_operators_changed()) releases it, and a removal or a move does not
+##     hold again. "guide_hold" in the resume state keeps it over Settings, a
+##     language change or a flip.
 ##
 ## VISUAL HINT (spec 15.17)
 ##   The Hint action and the HUD's Hint button work on every level, as often
@@ -691,6 +699,8 @@ var _cursor_halo_cell: Vector2i = Vector2i(-1, -1)
 ## it last lit and its breath clock (real seconds).
 var _guide_target: Vector2i = Vector2i(-1, -1)
 var _guide_spent: bool = false
+## GUIDE: the guide hold of the first countdown (guide_hold()).
+var _guide_hold: bool = false
 var _guide_glow: Node2D = null
 var _guide_level: float = 0.0
 var _guide_glow_cell: Vector2i = Vector2i(-1, -1)
@@ -1080,6 +1090,7 @@ func load_level(n: int, show_intro: bool = true, resume: Dictionary = {}) -> boo
 	_guide_level = 0.0
 	_guide_glow_cell = NO_CELL
 	_guide_spent = resumed and bool(resume.get("guide_spent", false))
+	_guide_hold = bool(resume.get("guide_hold", false)) if resumed else true
 	# UPRIGHT LINE: once per visit of a level (a restart keeps the visit).
 	if resumed:
 		_upright_said = bool(resume.get("upright_said", false))
@@ -1659,6 +1670,15 @@ func guide_cell() -> Vector2i:
 	return _guide_target
 
 
+## GUIDE: true while the WavePacer holds a guided level's first countdown
+## (WavePacer.HOLD_GUIDE, spec 15.36): wave 1 is planned and no operator has
+## been placed in this visit since the load or the last restart.
+func guide_hold() -> bool:
+	if not _guide_hold or level == null or not level.guide or session == null:
+		return false
+	return not session.is_finished and session.turn_index == 0
+
+
 ## The guide glow's level 0..1 (tests): it rises over StageLight.RISE_SECONDS
 ## and falls over FALL_SECONDS, before its breath.
 func guide_glow_level() -> float:
@@ -1932,6 +1952,7 @@ func get_resume_state() -> Dictionary:
 	state["upright_said"] = _upright_said
 	state["upright"] = _upright_shown
 	state["guide_spent"] = _guide_spent
+	state["guide_hold"] = guide_hold()
 	_log_save(state)
 	return state
 
@@ -3419,6 +3440,7 @@ func _on_operators_changed() -> void:
 	# any route (a removal does not light it again).
 	if session.grid.operator_count() > 0:
 		_guide_spent = true
+		_guide_hold = false
 	# PAR: an operator placed and removed later still counts (ParCount).
 	_par_wave_peak = maxi(_par_wave_peak, _operators_now())
 	_refresh_par()

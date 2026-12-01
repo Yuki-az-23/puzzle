@@ -34,6 +34,11 @@ extends Node
 ##   &"console"  the debug console is open (Main's debug_overlay)
 ##   &"language" the HUD's language popup is open (spec 15.22; the HUD's
 ##               `language_popup_open()`)
+##   &"guide"    a guided level (level 1) before its first placement: the
+##               host's guide_hold() is true (spec 15.36: on level 1 only,
+##               wave 1's countdown starts at the first placement; until
+##               then the clock is held and Pulse shows "‖" with the full
+##               time)
 ##   &"test"     hold_for_test is true
 ## Settings and Menu free the board, which stops everything; Settings carries
 ## the clock over in the resume state (WaveClock.restore()).
@@ -77,6 +82,7 @@ const HOLD_HINT: StringName = &"hint"
 const HOLD_CONSOLE: StringName = &"console"
 const HOLD_TEST: StringName = &"test"
 const HOLD_LANGUAGE: StringName = &"language"
+const HOLD_GUIDE: StringName = &"guide"
 
 var clock: WaveClock = WaveClock.new()
 var indicator: WaveIndicator = null
@@ -263,6 +269,8 @@ func hold_reason() -> StringName:
 			return HOLD_CONSOLE
 		if _flag(_hud(), &"language_popup_open"):
 			return HOLD_LANGUAGE
+		if _host.has_method(&"guide_hold") and bool(_host.call(&"guide_hold")):
+			return HOLD_GUIDE
 	return HOLD_NONE
 
 
