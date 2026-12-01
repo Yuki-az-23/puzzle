@@ -59,12 +59,15 @@ extends Control
 ##
 ## SIDEWAYS PHONES (spec 15.35): in the sideways phone form (UiStyle.form()
 ## is FORM_SIDEWAYS; a flip reopens the board, so the panel is built once per
-## form) the panel is short and wide: the picture (Stage) stands beside the
-## words (Column/Sides: Stage, then Caption, the words taking
-## SIDE_WORDS_SHARE of the width), and the pips and the buttons share one
-## row under both (Column/Foot) instead of all of them stacked. In right to
-## left the sides swap with the language; the picture stays left to right
-## inside.
+## form) the panel is short and wide: the picture stands beside the words
+## (Column/Sides: Picture, then Caption, the words taking SIDE_WORDS_SHARE
+## of the width), and the pips sit under the picture on one line
+## (Sides/Picture: Stage, then StepProgress), so the buttons have the
+## panel's whole width under both and keep one line at font scale 2.0 on
+## the SE 1st gen held sideways (568x270). The picture keeps the size its
+## demo needs (TutorialStage.least_size()), and at density 3 the caption may
+## shrink to TutorialCaption.MIN_SHRINK_DEEP as upright. In right to left
+## the sides swap with the language; the picture stays left to right inside.
 ##
 ## Tests drive it with next() / back() / replay() / skip() and read state().
 
@@ -454,7 +457,7 @@ func _build() -> void:
 	# SIDEWAYS PHONES (see the header): the picture beside the words.
 	_side_by_side = UiStyle.form() == UiStyle.FORM_SIDEWAYS
 	var sides: HBoxContainer = null
-	var foot: BoxContainer = column
+	var picture: VBoxContainer = null
 	if _side_by_side:
 		sides = HBoxContainer.new()
 		sides.name = "Sides"
@@ -462,10 +465,11 @@ func _build() -> void:
 		sides.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		sides.add_theme_constant_override(&"separation", SIDE_GAP)
 		column.add_child(sides)
-		foot = HBoxContainer.new()
-		foot.name = "Foot"
-		foot.mouse_filter = Control.MOUSE_FILTER_PASS
-		foot.add_theme_constant_override(&"separation", SIDE_GAP)
+		picture = VBoxContainer.new()
+		picture.name = "Picture"
+		picture.mouse_filter = Control.MOUSE_FILTER_PASS
+		picture.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		picture.add_theme_constant_override(&"separation", 4)
 
 	_caption = TutorialCaption.new()
 	_caption.name = "Caption"
@@ -480,13 +484,13 @@ func _build() -> void:
 	_stage.cue_reached.connect(_on_cue_reached)
 	_stage.finished.connect(_redraw_leaders)
 	if sides != null:
-		_stage.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		sides.add_child(_stage)
+		_stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		picture.add_child(_stage)
+		sides.add_child(picture)
 		_caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		_caption.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		_caption.size_flags_stretch_ratio = SIDE_WORDS_SHARE / (1.0 - SIDE_WORDS_SHARE)
 		sides.add_child(_caption)
-		column.add_child(foot)
 	else:
 		column.add_child(_stage)
 
@@ -494,10 +498,10 @@ func _build() -> void:
 	_progress = StepProgress.new()
 	_progress.step_chosen.connect(_on_pip_chosen)
 	_progress.pip_focused.connect(_on_pip_focused)
-	if _side_by_side:
-		_progress.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-		_progress.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	foot.add_child(_progress)
+	if picture != null:
+		picture.add_child(_progress)
+	else:
+		column.add_child(_progress)
 
 	var buttons: HFlowContainer = HFlowContainer.new()
 	buttons.name = "Buttons"
@@ -505,9 +509,7 @@ func _build() -> void:
 	buttons.alignment = FlowContainer.ALIGNMENT_CENTER
 	buttons.add_theme_constant_override(&"h_separation", 10)
 	buttons.add_theme_constant_override(&"v_separation", 8)
-	if _side_by_side:
-		buttons.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	foot.add_child(buttons)
+	column.add_child(buttons)
 	_buttons = buttons
 	_skip_button = Keycap.make_button(I18n.t("Skip"), I18n.t("Skip the tutorial"), "", 16)
 	_skip_button.name = "SkipButton"
@@ -543,9 +545,10 @@ func _apply_density(level: int) -> void:
 	var compact: bool = level > 0
 	_header.visible = level < 2
 	_caption.max_lines = 2 if level >= 2 else TutorialCaption.MAX_LINES
-	# Upright, density 3 also lets a long caption (nl, rm at font scale 2.0
-	# on 360x560) shrink further, to the text floor.
-	_caption.min_shrink = TutorialCaption.MIN_SHRINK_DEEP if level >= 3 and UiStyle.portrait_form() else TutorialCaption.MIN_SHRINK
+	# Upright and on a sideways phone, density 3 also lets a long caption
+	# (nl, rm at font scale 2.0 on 360x560; level 25 at 568x270) shrink
+	# further, to the text floor.
+	_caption.min_shrink = TutorialCaption.MIN_SHRINK_DEEP if level >= 3 and (UiStyle.portrait_form() or _side_by_side) else TutorialCaption.MIN_SHRINK
 	_progress.tight = level >= 3
 	var bare: bool = level >= 3 or _wide_bare
 	if _bare_caps != bare:
@@ -638,9 +641,14 @@ func _layout_panel_in(width: float, top: float = 0.0, bottom: float = 0.0) -> vo
 	# (TutorialStage.tight_chip, spec 15.25); landscape keeps its size.
 	_stage.tight_chip = _density >= 3 and UiStyle.portrait_form()
 	_stage.custom_minimum_size = Vector2(0.0, float(ThemePalette.font_size(20)) * _stage.chip_lines() + 8.0 if compact else (STAGE_MIN_COMPACT if _density > 0 else 110.0))
+	if _side_by_side and not compact:
+		# SIDEWAYS PHONES: the picture shares its column with the pips; it
+		# keeps the size its demo needs (TutorialStage.least_size()).
+		var least: Vector2 = _stage.least_size()
+		_stage.custom_minimum_size = Vector2(least.x, maxf(_stage.custom_minimum_size.y, least.y))
 	_panel.custom_minimum_size = Vector2.ZERO
 	if _side_by_side:
-		# SIDEWAYS PHONES: the pips keep one line beside the buttons.
+		# SIDEWAYS PHONES: the pips keep one line under the picture.
 		_progress.custom_minimum_size.x = 0.0
 		_progress.custom_minimum_size.x = _one_line_width(_progress)
 	# The flows (pips, buttons) and the caption are as tall as the width

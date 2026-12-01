@@ -315,26 +315,47 @@ func test_rule_prefers_stacked_on_ties() -> void:
 	assert_true(ties > 0, "the sweep found ties under the floor (%d)" % ties)
 
 
+## Ruling F7, width (awaits the controller's ratification): the sideways
+## boards whose column between the wings sets a cell under CELL_MIN
+## (the step cell_to_width), with the least cell each may take. Every other
+## sideways board is at least CELL_MIN_SIDEWAYS (cell_to_fit) or CELL_MIN.
+const SIDEWAYS_WIDTH_FLOORS: Dictionary = {
+	"568x270 sideways (8, 8)": 23.0,
+	"568x270 sideways (10, 10)": 18.0,
+	"568x270 sideways (12, 10)": 15.0,
+	"568x270 sideways (12, 12)": 15.0,
+	"667x325 sideways (12, 10)": 21.0,
+	"667x325 sideways (12, 12)": 21.0,
+}
+
+
 func test_cell_bounds() -> void:
+	var seen: Dictionary = {}
 	for case: Array in _cases():
 		for grid: Vector2i in GRIDS:
 			for level: int in [1, 13, 25]:
 				var view: Vector2 = case[1]
 				var result: Dictionary = BoardLayout.plan(view, case[2], grid, level, 1.0, _parts_for(view, case[2]))
 				var cell: float = float(result[&"cell"])
+				var steps: Array = result[&"steps"] as Array
+				var key: String = "%s %s" % [case[0], str(grid)]
 				# Sideways, a board whose rows do not fit at CELL_MIN takes
-				# the cell that fits, never under CELL_MIN_SIDEWAYS (F7).
-				# A board too wide for the column between the wings keeps the
-				# width's cell (test_rects_inside_and_apart: never under a wing).
+				# the cell that fits, never under CELL_MIN_SIDEWAYS (F7); one
+				# whose width sets the cell keeps the width's cell, at least
+				# its SIDEWAYS_WIDTH_FLOORS entry (it never runs under a wing).
 				var least: float = BoardLayout.CELL_MIN
-				if (result[&"steps"] as Array).has(BoardLayout.SIDEWAYS_FIT_STEP):
-					assert_eq(case[2], UiStyle.FORM_SIDEWAYS, "%s: only sideways takes the cell that fits" % case[0])
-					var rects: Dictionary = result[&"rects"]
-					var column: float = (rects[&"wing_right"] as Rect2).position.x - (rects[&"wing_left"] as Rect2).end.x
-					var width_cell: float = floorf((column - 2.0 * float(BoardLayout.EDGE_SIDEWAYS)) / float(grid.x))
-					least = minf(BoardLayout.CELL_MIN_SIDEWAYS, width_cell)
+				if steps.has(BoardLayout.SIDEWAYS_FIT_STEP):
+					assert_eq(case[2], UiStyle.FORM_SIDEWAYS, "%s: only sideways takes the cell that fits" % key)
+					least = BoardLayout.CELL_MIN_SIDEWAYS
+				if steps.has(BoardLayout.SIDEWAYS_WIDTH_STEP):
+					assert_eq(case[2], UiStyle.FORM_SIDEWAYS, "%s: only sideways takes the width's cell" % key)
+					assert_true(SIDEWAYS_WIDTH_FLOORS.has(key), "%s: a %.0f px cell set by the width is listed" % [key, cell])
+					least = float(SIDEWAYS_WIDTH_FLOORS.get(key, BoardLayout.CELL_MIN))
+					seen[key] = true
 				assert_true(cell >= least and cell <= BoardLayout.MAX_CELL,
-					"%s %s level %d: a %.0f px cell" % [case[0], str(grid), level, cell])
+					"%s level %d: a %.0f px cell (least %.0f)" % [key, level, cell, least])
+	for key: String in SIDEWAYS_WIDTH_FLOORS:
+		assert_true(seen.has(key), "%s: listed, so its width sets the cell" % key)
 
 
 func test_cell_floor() -> void:

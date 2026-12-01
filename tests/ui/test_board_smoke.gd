@@ -402,6 +402,7 @@ func _run() -> void:
 	await _test_context_buttons()
 	await _test_tutorial_pill()
 	await _test_upright_line()
+	await _test_wing_drag()
 	await _test_tutorials()
 	if _detail > 0:
 		await _test_inside_main()
@@ -1894,6 +1895,24 @@ func _test_upright_line() -> void:
 	_check(not bool(board.call("is_upright_line_shown")), "752x290 level 25: the line is said once per visit")
 	await _free_framed_board(board)
 
+	# A cue level (review fix round 1, Minor 1): the line waits for the cue
+	# and comes once the cue ends.
+	board = await _make_framed_board(11, Vector2(752.0, 290.0), false)
+	UiStyle.set_form(UiStyle.FORM_SIDEWAYS)
+	board.set("_cue_shown", true)
+	board.get_parent().size = Vector2(752.0, 291.0)
+	board.get_parent().size = Vector2(752.0, 290.0)
+	await _frames(4)
+	hud = board.get("_hud")
+	floor_px = float((hud.call("layout_plan") as Dictionary).get(&"floor", 0.0))
+	cell = float(board.get("_cell_size"))
+	_check(cell < floor_px, "752x290 level 11: the cell (%.1f) is under the floor (%.1f)" % [cell, floor_px])
+	_check(not bool(board.call("is_upright_line_shown")), "752x290 level 11: no upright line while the cue shows")
+	board.call("_dismiss_cue")
+	await _frames(2)
+	_check(bool(board.call("is_upright_line_shown")), "752x290 level 11: the upright line shows once the cue ends")
+	await _free_framed_board(board)
+
 	board = await _make_framed_board(1, Vector2(750.0, 340.0), false)
 	UiStyle.set_form(UiStyle.FORM_SIDEWAYS)
 	board.get_parent().size = Vector2(750.0, 341.0)
@@ -1916,6 +1935,113 @@ func _test_upright_line() -> void:
 	_check(not bool(board.call("is_upright_line_shown")), "900x400 desktop: no upright line")
 	await _free_framed_board(board)
 	_check_no_errors("the upright line")
+
+
+## A wing that scrolls on a sideways phone (752x290, level 13: the left
+## wing, Menu, the level lines and the tray; review fix round 1, Important
+## 2): a touch drag that starts on a tray tile scrolls the wing and does not
+## press the tile; the wheel scrolls it; a plain tap on the tile still
+## presses it.
+func _test_wing_drag() -> void:
+	print("")
+	print("--- a drag that scrolls a wing is not a press ---")
+	KeyHints.touch_override = 1
+	KeyHints.shared().reset()
+	var board: Control = await _make_framed_board(13, Vector2(752.0, 290.0), false)
+	UiStyle.set_form(UiStyle.FORM_SIDEWAYS)
+	board.get_parent().size = Vector2(752.0, 291.0)
+	board.get_parent().size = Vector2(752.0, 290.0)
+	await _frames(4)
+	var hud: Control = board.get("_hud") as Control
+	var wings: Dictionary = hud.get("_wing_scroll") as Dictionary
+	_check(wings.has(&"wing_left"), "752x290 level 13: the left wing scrolls")
+	if not wings.has(&"wing_left"):
+		await _free_framed_board(board)
+		return
+	var wing: Rect2 = (wings[&"wing_left"] as Dictionary)["rect"]
+	var tray: Control = hud.get("operator_tray") as Control
+	var tile: BaseButton = null
+	for child: Node in tray.get_children():
+		if child is BaseButton and (child as BaseButton).is_visible_in_tree():
+			tile = child as BaseButton
+			break
+	_check(tile != null, "752x290 level 13: the tray shows a tile")
+	if tile == null:
+		await _free_framed_board(board)
+		return
+	var presses: Array[int] = [0]
+	tile.pressed.connect(func() -> void: presses[0] += 1)
+	_check(float(hud.call("wing_scroll_offset", &"wing_left")) == 0.0, "752x290 level 13: the left wing starts at the top")
+	# The wheel scrolls the wing to its end, where the tray shows whole.
+	for i: int in 8:
+		var wheel: InputEventMouseButton = InputEventMouseButton.new()
+		wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+		wheel.pressed = true
+		wheel.factor = 1.0
+		wheel.position = wing.get_center()
+		wheel.global_position = wing.get_center()
+		root.push_input(wheel, true)
+		await _frames(1)
+	var end: float = float(hud.call("wing_scroll_offset", &"wing_left"))
+	_check(end > 0.0, "752x290 level 13: the wheel scrolls the left wing (to %.0f)" % end)
+	# A finger down on the tile drags the wing back: the tile follows the
+	# finger, so the release lands on it, and it must not be pressed.
+	var start: Vector2 = tile.get_global_rect().get_center()
+	_check(wing.has_point(start), "752x290 level 13: the tile is in the wing (%s)" % str(start))
+	_wing_touch(start, true)
+	await _frames(1)
+	var at: Vector2 = start
+	for i: int in 6:
+		at += Vector2(0.0, 8.0)
+		_wing_drag(at, Vector2(0.0, 8.0))
+		await _frames(1)
+	_check(bool(hud.call("wing_drag_scrolling")), "752x290 level 13: the drag scrolls the wing")
+	var moved: float = float(hud.call("wing_scroll_offset", &"wing_left"))
+	_check(moved < end, "752x290 level 13: the wing moved with the finger (%.0f -> %.0f)" % [end, moved])
+	_check(tile.get_global_rect().has_point(at), "752x290 level 13: the finger is still on the tile")
+	_wing_touch(at, false)
+	await _frames(3)
+	_check(presses[0] == 0, "752x290 level 13: the drag that started on a tile did not press it")
+	_check(not bool(hud.call("wing_drag_scrolling")), "752x290 level 13: the release ends the scroll")
+	# A plain tap on the tile still presses it.
+	var tap_at: Vector2 = tile.get_global_rect().get_center()
+	_wing_touch(tap_at, true)
+	await _frames(1)
+	_wing_touch(tap_at, false)
+	await _frames(3)
+	_check(presses[0] == 1, "752x290 level 13: a tap on the tile presses it (%d)" % presses[0])
+	await _free_framed_board(board)
+	KeyHints.touch_override = -1
+	KeyHints.shared().reset()
+	_check_no_errors("the wing drag")
+
+
+## Finger 0 down (`down`) or up at `at`, with the left mouse button the
+## engine's touch emulation sends with it (GUI buttons read the mouse).
+func _wing_touch(at: Vector2, down: bool) -> void:
+	_touch(down, at)
+	var mouse: InputEventMouseButton = InputEventMouseButton.new()
+	mouse.button_index = MOUSE_BUTTON_LEFT
+	mouse.pressed = down
+	mouse.button_mask = MOUSE_BUTTON_MASK_LEFT if down else 0
+	mouse.position = at
+	mouse.global_position = at
+	root.push_input(mouse, true)
+
+
+## Finger 0 moves by `relative` to `at`, with its emulated mouse motion.
+func _wing_drag(at: Vector2, relative: Vector2) -> void:
+	var drag: InputEventScreenDrag = InputEventScreenDrag.new()
+	drag.index = 0
+	drag.position = at
+	drag.relative = relative
+	root.push_input(drag, true)
+	var motion: InputEventMouseMotion = InputEventMouseMotion.new()
+	motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+	motion.position = at
+	motion.global_position = at
+	motion.relative = relative
+	root.push_input(motion, true)
 
 
 ## A board of level `n` in a `frame` sized holder, in the portrait form or

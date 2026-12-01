@@ -348,8 +348,14 @@ wings. The cell is never above `GameBoard.MAX_CELL_SIZE` (104 px) and never
 below 24 px, with one exception (amended 2026-12-01, ruling F7): in the
 sideways phone form a board whose rows do not fit at 24 px (a 12-row board at
 752x290) takes the cell that fits, at least `BoardLayout.CELL_MIN_SIDEWAYS`
-(22 px), bounded by the width as well; each such case is a `LAYOUT_FALLBACKS`
-entry and the tests assert cell >= min(24, fit). The upright line (15.35)
+(22 px) while its rows set it (step `cell_to_fit`). A board too wide for the
+column between the wings keeps the width's cell, which may be under 22 px
+(step `cell_to_width`: 12 columns give 21 px at 667x325 and 15 px at
+568x270; the board never runs under a wing). This width case is a draft
+reading of F7 that awaits the controller's ratification (fix round 1 of
+task 17). Each such case is a `LAYOUT_FALLBACKS` entry, and
+`test_board_layout::test_cell_bounds` pins the least cell of every width case
+(`SIDEWAYS_WIDTH_FLOORS`). The upright line (15.35)
 offers the bigger board. The arrangement is chosen at load and at each re-fit; a level may
 be stacked and the next one wings.
 
@@ -449,7 +455,10 @@ must not be re-done twice: coordinate with that work.
   `_LATE`, `hud.gd:1877-1878`), never below 24 (`PORTRAIT_MIN_CELL`).
 - The small-phone rule changes (Part C): 360-wide Androids are not small.
 - Sideways phone (Part C, amended 2026-12-01, F7): the cell that fits, never
-  below 22 px (`CELL_MIN_SIDEWAYS`); under the floor the upright line shows.
+  below 22 px (`CELL_MIN_SIDEWAYS`) while the rows set it; where the width
+  between the wings sets it, the width's cell (21 px at 667x325, down to 15 px
+  at 568x270 on 12 columns; awaits ratification); under the floor the upright
+  line shows.
 
 ### Part C — Phones, old to new
 
@@ -515,6 +524,12 @@ the screen reopens through `Main._reload_for_layout()` and waits while
 **Desktop guard.** A short desktop window is never a sideways phone: it keeps
 today's scaled landscape base and never shows the "turn upright" line. A
 touch laptop with a fine pointer is not touch-only, so it is landscape too.
+
+**Play data (no new schema).** The action log's `form` context and its flip
+event keep the two words "portrait" and "landscape"; the sideways form is
+logged as "landscape". So "landscape" in play data includes sideways phones,
+and a touch device that crosses 540 / 560 tall between landscape and
+sideways reopens the board without a logged flip.
 
 **Tests that change** (pinned today): `tests/unit/test_ui_style.gd:578` and
 `:671` (640x360 -> 960x540 stays true for a non-touch window; a new case for

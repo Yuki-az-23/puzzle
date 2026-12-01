@@ -483,6 +483,19 @@ func _layout() -> void:
 	_top.queue_redraw()
 
 
+## The least size that shows the current demo at MIN_CELL with the room
+## _layout() keeps around the grid, and its gauge and note below it at the
+## gauge's least width (Vector2.ZERO with no demo). The sideways tutorial
+## panel keeps its picture at least this size.
+func least_size() -> Vector2:
+	if _grid_size.x <= 0 or _grid_size.y <= 0:
+		return Vector2.ZERO
+	var least: Vector2 = Vector2((float(_grid_size.x) + 0.9) * MIN_CELL, (float(_grid_size.y) + 0.95) * MIN_CELL + MIN_CELL * 0.5)
+	if _gauge.visible:
+		least.x = maxf(least.x, _gauge_min_width())
+	return least.ceil()
+
+
 ## The gauge is never narrower than its two labels side by side, so they
 ## cannot overlap at a large font scale.
 func _gauge_min_width() -> float:

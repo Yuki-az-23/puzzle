@@ -81,8 +81,10 @@ extends RefCounted
 ## CELL_MIN takes the cell that fits, at least CELL_MIN_SIDEWAYS (22) while
 ## its rows set it (a board too wide for the column between the wings, 12
 ## columns at 568x270, keeps the width's cell, under 22: it never runs under
-## a wing), and the plan adds the step cell_to_fit (each such case is a
-## LAYOUT_FALLBACKS line in test_hud_layout_smoke).
+## a wing). The plan adds the step cell_to_fit when the rows set the cell
+## and cell_to_width when the width does (each such case is a
+## LAYOUT_FALLBACKS line in test_hud_layout_smoke; the width case awaits the
+## controller's ratification of F7).
 ##
 ## STACKED, top to bottom: the corner row (Levels left; flag and Settings
 ## right; ROUND tall, EDGE from the edges, EDGE_UPRIGHT upright), GAP, the
@@ -169,8 +171,11 @@ const CELL_MIN: float = 24.0
 ## The sideways phone form's least cell (ruling F7): a board whose rows do
 ## not fit at CELL_MIN takes the cell that fits, never under this.
 const CELL_MIN_SIDEWAYS: float = 22.0
-## The step a sideways plan takes when its cell is under CELL_MIN.
+## The step a sideways plan takes when its rows set a cell under CELL_MIN.
 const SIDEWAYS_FIT_STEP: StringName = &"cell_to_fit"
+## The step a sideways plan takes when the column between the wings sets a
+## cell under CELL_MIN (it may be under CELL_MIN_SIDEWAYS: ruling F7, width).
+const SIDEWAYS_WIDTH_STEP: StringName = &"cell_to_width"
 const MAX_CELL: float = 104.0
 const TABLET_PULSE_MAX: float = 220.0
 ## How far, in cells, a lost particle's grey cross reaches past the grid's
@@ -654,8 +659,10 @@ static func _wings(view: Vector2, window_form: StringName, g: Vector2i, font_sca
 		# for the column between the wings (12 columns at 568x270) keeps the
 		# width's cell: it never runs under a wing.
 		var width_cell: float = _fit(Vector2(area.x, INF), g, view, window_form)
+		var rows_cell: float = _fit(Vector2(INF, area.y), g, view, window_form)
 		cell = minf(maxf(fit, CELL_MIN_SIDEWAYS), width_cell)
-		steps.append(SIDEWAYS_FIT_STEP)
+		# The step names what set the cell: the width (cell_to_width) or the rows.
+		steps.append(SIDEWAYS_WIDTH_STEP if width_cell < rows_cell else SIDEWAYS_FIT_STEP)
 	var m: float = margin(view, window_form, cell)
 	var board_size: Vector2 = Vector2(g) * cell
 	var inner_l: float = edge + left.x

@@ -90,7 +90,9 @@ extends Control
 ##   page (&"wing_pages", its last give-way step wing_scroll) scrolls inside
 ##   itself: its parts keep their plan places less the wing's offset (no
 ##   container, so no part changes parent and the Tab links stay), a wheel
-##   or a touch drag over the wing moves it, a part that takes the keyboard
+##   or a touch drag over the wing moves it (a drag past WING_DRAG_DEADZONE
+##   cancels the press it started on, so a scroll never fires Pulse,
+##   Restart or a Rewind hold), a part that takes the keyboard
 ##   focus is scrolled into view, and a thin bar (WingScrollLeft /
 ##   WingScrollRight, drawn on the wing's inner side) shows where the wing
 ##   stands. wing_scroll_offset() gives the offset (tests). _arrange() moves the tray out of the
@@ -386,6 +388,9 @@ const HEADER_GAP: int = 12
 const WING_BAR_W: int = 3
 const WING_BAR_GAP: int = 2
 const WING_WHEEL_STEP: int = 40
+## WING SCROLL: how far (points) a finger travels on a wing before it is a
+## scroll and no longer a press (the press under it is cancelled).
+const WING_DRAG_DEADZONE: float = 10.0
 const HELP_MAX_W: int = 640
 var entropy_gauge: EntropyGauge = null
 var operator_tray: OperatorTray = null
@@ -502,6 +507,9 @@ var _relayout_queued: bool = false
 var _focus_key: Array[int] = []
 ## WING SCROLL: the wings that scroll (_setup_wing_scroll()) and their bars.
 var _wing_scroll: Dictionary = {}
+## WING SCROLL: the touches that started on a scrolling wing: touch index ->
+## {"id": wing id, "travel": points moved, "scrolling": past the deadzone}.
+var _wing_touches: Dictionary = {}
 var _wing_bars: Dictionary = {}
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1911,6 +1919,9 @@ func _wing_at(point: Vector2) -> StringName:
 
 ## A wheel or a touch drag over a wing that scrolls moves it (see WINGS).
 func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch and not (event as InputEventScreenTouch).pressed:
+		_wing_touches.erase((event as InputEventScreenTouch).index)
+		return
 	if _wing_scroll.is_empty() or not is_visible_in_tree():
 		return
 	var to_local: Transform2D = get_global_transform_with_canvas().affine_inverse()
@@ -1924,11 +1935,64 @@ func _input(event: InputEvent) -> void:
 		var step: float = _bpx(WING_WHEEL_STEP, ThemePalette.font_scale()) * maxf(1.0, button.factor)
 		_scroll_wing(id, step if button.button_index == MOUSE_BUTTON_WHEEL_DOWN else -step)
 		get_viewport().set_input_as_handled()
+	elif event is InputEventScreenTouch:
+		var touch: InputEventScreenTouch = event as InputEventScreenTouch
+		var id: StringName = _wing_at(to_local * touch.position)
+		if id != &"":
+			_wing_touches[touch.index] = {"id": id, "travel": 0.0, "scrolling": false}
 	elif event is InputEventScreenDrag:
 		var drag: InputEventScreenDrag = event as InputEventScreenDrag
-		var id: StringName = _wing_at(to_local * drag.position)
-		if id != &"":
-			_scroll_wing(id, -drag.relative.y)
+		var track: Dictionary = _wing_touches.get(drag.index, {}) as Dictionary
+		if track.is_empty():
+			var at: StringName = _wing_at(to_local * drag.position)
+			if at == &"":
+				return
+			track = {"id": at, "travel": 0.0, "scrolling": false}
+			_wing_touches[drag.index] = track
+		var id: StringName = track["id"]
+		if not _wing_scroll.has(id):
+			return
+		var dy: float = (to_local.basis_xform(drag.relative)).y
+		if not bool(track["scrolling"]):
+			track["travel"] = float(track["travel"]) + absf(dy)
+			if float(track["travel"]) < WING_DRAG_DEADZONE:
+				return
+			track["scrolling"] = true
+			_cancel_wing_presses(id)
+		_scroll_wing(id, -dy)
+
+
+## A finger that scrolls a wing is not a press: every button of the wing
+## that is held down under it lets go without firing (`pressed` is not
+## emitted on the release; a Rewind hold is dropped). Toggling `disabled`
+## is the one BaseButton call that forgets a press attempt for any focus
+## mode.
+func _cancel_wing_presses(id: StringName) -> void:
+	var entry: Dictionary = _wing_scroll.get(id, {}) as Dictionary
+	for part: Control in (entry.get("parts", []) as Array[Control]):
+		if not is_instance_valid(part):
+			continue
+		if part.has_method("cancel_press"):
+			part.call("cancel_press")
+		var stack: Array[Node] = [part]
+		while not stack.is_empty():
+			var node: Node = stack.pop_back()
+			stack.append_array(node.get_children())
+			var button: BaseButton = node as BaseButton
+			if button == null or button.disabled:
+				continue
+			var drawn: int = button.get_draw_mode()
+			if drawn == BaseButton.DRAW_PRESSED or drawn == BaseButton.DRAW_HOVER_PRESSED:
+				button.disabled = true
+				button.disabled = false
+
+
+## A scroll in progress on a wing (a touch past the deadzone; tests).
+func wing_drag_scrolling() -> bool:
+	for track: Dictionary in _wing_touches.values():
+		if bool(track["scrolling"]):
+			return true
+	return false
 
 
 ## A part of a scrolling wing that takes the focus is scrolled into view.

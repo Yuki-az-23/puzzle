@@ -143,7 +143,8 @@ extends Control
 ##   In the sideways phone form only (UiStyle.FORM_SIDEWAYS; a desktop window
 ##   is never in it), when the plan's cell is under its floor, the help
 ##   sentence says UPRIGHT_LINE once per level visit (_maybe_upright_line(),
-##   checked after each layout and when the tutorial closes; also
+##   checked after each layout, when the tutorial closes, when the cue
+##   ends and when a wave's planning begins with the plain status; also
 ##   announced). It waits while the cue, the tutorial or a dialog shows, and
 ##   during a replay. Any player action (_log_add()) or any other status line
 ##   ends it. The resume state carries "upright_said" (it was shown on this
@@ -2941,6 +2942,9 @@ func _dismiss_cue() -> void:
 	_cue_shown = false
 	if session != null and not session.is_finished and not _replaying and not _ending:
 		_set_plan_status()
+	# The upright line waited for the cue (UPRIGHT LINE).
+	if not _upright_said and UiStyle.form() == UiStyle.FORM_SIDEWAYS:
+		_maybe_upright_line.call_deferred()
 
 
 ## GraphicsGuard switched to Light (it announced it already).
@@ -5408,6 +5412,9 @@ func _enter_plan(status: String = "", spoken: String = "") -> void:
 	_update_all_cell_a11y()
 	if status.is_empty():
 		_set_plan_status()
+		# A line that waited for the replay (UPRIGHT LINE).
+		if not _upright_said and UiStyle.form() == UiStyle.FORM_SIDEWAYS:
+			_maybe_upright_line.call_deferred()
 	else:
 		_set_status(status, false, spoken)
 	if is_inside_tree() and get_viewport().gui_get_focus_owner() == null:
