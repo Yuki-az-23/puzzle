@@ -125,8 +125,9 @@ extends Control
 ## first apply_reveal() everything is shown. The keys of a hidden control
 ## still work; the board decides them as before.
 ##
-## TAB ORDER (spec 15.34 draft): Levels -> wave -> score -> Observers ->
-## combo goals -> par -> gauge (info_chain()) -> the board's stops (the cursor
+## TAB ORDER (spec 15.34 draft): Levels -> the count line in its drawn
+## order (wave, score, Observers, par where the GIVE-WAY put it) -> combo
+## goals -> gauge (info_chain()) -> the board's stops (the cursor
 ## cell, Turn and Remove, the hint chip; GameBoard._link_tab_order()) ->
 ## the tray's tiles -> Rewind -> To wave 1 -> Hint -> Tutorial -> Restart
 ## -> Notes -> Pulse -> the flag -> Settings (control_chain()) -> Levels.
@@ -1084,11 +1085,33 @@ static func _focus_stops(controls: Array[Control]) -> Array[Control]:
 
 
 ## TAB ORDER: the stops before the board, top of the screen first: Levels,
-## the wave readout, the score, the Observers readout, the combo goals, the
-## par chip, the gauge. Only the shown ones.
+## the count line's parts in their drawn order (the wave readout, the
+## score, the Observers readout and the par chip wherever its GIVE-WAY put
+## it: CountLine's child order), the combo goals, the gauge. Only the shown
+## ones.
 func info_chain() -> Array[Control]:
-	return _focus_stops([menu_button, wave_indicator, score_display, observers_readout,
-			combo_goals, par_chip, entropy_gauge] as Array[Control])
+	var list: Array[Control] = [menu_button]
+	list.append_array(_count_line_order())
+	list.append(combo_goals)
+	list.append(entropy_gauge)
+	return _focus_stops(list)
+
+
+## The count line's parts in CountLine's child order (the par chip moves
+## among them, _fit_par_chip()); before the header is built, _count_parts().
+func _count_line_order() -> Array[Control]:
+	var parts: Array[Control] = _count_parts()
+	if _count_line == null:
+		return parts
+	var ordered: Array[Control] = []
+	for child: Node in _count_line.get_children():
+		var control: Control = child as Control
+		if control != null and parts.has(control):
+			ordered.append(control)
+	for part: Control in parts:
+		if not ordered.has(part):
+			ordered.append(part)
+	return ordered
 
 
 ## TAB ORDER: the stops after the board (and its Turn / Remove pair and the

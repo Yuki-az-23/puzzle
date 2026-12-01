@@ -45,6 +45,8 @@ static func peak(per_wave_counts: Array[int]) -> int:
 static func of_solution(level: LevelData) -> int:
 	if level == null or not level.has_solution:
 		return 0
+	# Sorted by turn only: LevelData refuses a solution that lists a turn
+	# twice, so the order is total and the sort's stability does not matter.
 	var entries: Array[Dictionary] = level.solution.duplicate()
 	entries.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.get("turn", 0)) < int(b.get("turn", 0)))
 	var on_board: int = 0

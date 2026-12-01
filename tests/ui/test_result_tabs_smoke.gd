@@ -1586,7 +1586,7 @@ func _test_par_line() -> void:
 		session = _events.get("current_session") as GameSession
 		guard += 1
 	_check(session != null and session.is_finished and session.stars == 3, "level 2's stored solution is a 3-star win")
-	var params: Dictionary = board.call("_level_complete_params")
+	var params: Dictionary = board.call("level_complete_params")
 	_check(params.get("par", {}) == {"used": 2, "best": 2}, "the board sends par {used: 2, best: 2} (%s)" % str(params.get("par", {})))
 	await _navigate(&"level_complete", params)
 	var line: Label = _find("Par") as Label

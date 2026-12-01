@@ -1926,13 +1926,30 @@ func _test_tab_walk(n: int, frame: Vector2, notes: bool) -> void:
 
 
 ## TAB ORDER: the stops of the board screen in the order of spec 15.34's
-## draft: Levels, wave, score, Observers, combo goals, gauge, the board's
+## draft: Levels, the count line's parts in the order they are drawn (top
+## line first, then in reading order: wave, score, Observers and the par
+## chip where its give-way put it), combo goals, gauge, the board's
 ## cursor cell, Turn, Remove, the tray's tiles, Rewind, To wave 1, Hint,
 ## Tutorial, Restart, Notes, Pulse, the flag, Settings; the shown ones only.
 func _expected_tab_walk(board: Control) -> Array[Control]:
 	var hud: Control = _any_hud(board)
-	var list: Array[Control] = []
-	for id: String in ["menu_button", "wave_indicator", "score_display", "observers_readout", "combo_goals", "par_chip", "entropy_gauge"]:
+	var list: Array[Control] = [hud.get("menu_button") as Control]
+	var count_line: Array[Control] = []
+	for id: String in ["wave_indicator", "score_display", "observers_readout", "par_chip"]:
+		var part: Control = hud.get(id) as Control
+		if part != null and part.is_visible_in_tree():
+			count_line.append(part)
+	# Drawn order: by line (top first), then by reading direction.
+	var flow: Control = (hud.get("wave_indicator") as Control).get_parent() as Control
+	var rtl: bool = flow != null and flow.is_layout_rtl()
+	count_line.sort_custom(func(a: Control, b: Control) -> bool:
+		var ra: Rect2 = a.get_global_rect()
+		var rb: Rect2 = b.get_global_rect()
+		if absf(ra.position.y - rb.position.y) > 0.5 * minf(ra.size.y, rb.size.y):
+			return ra.position.y < rb.position.y
+		return ra.position.x > rb.position.x if rtl else ra.position.x < rb.position.x)
+	list.append_array(count_line)
+	for id: String in ["combo_goals", "entropy_gauge"]:
 		list.append(hud.get(id) as Control)
 	var cells: Dictionary = board.get("_cells") as Dictionary
 	list.append(cells.get(board.get("_cursor")) as Control)

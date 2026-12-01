@@ -2479,8 +2479,9 @@ func _neighbor_path(cell: GridCell, target: Vector2i) -> NodePath:
 	return cell.get_path_to(other)
 
 
-## TAB ORDER (spec 15.34 draft): Levels -> wave readout -> score ->
-## Observers readout -> combo goals -> gauge (Hud.info_chain()) -> the board
+## TAB ORDER (spec 15.34 draft): Levels -> the count line in its drawn
+## order (wave readout, score, Observers readout, par chip) -> combo goals
+## -> gauge (Hud.info_chain()) -> the board
 ## (the cursor cell) -> Turn -> Remove (while shown) -> the hint chip's
 ## buttons (while shown) -> tray -> Rewind -> To wave 1 -> Hint -> Tutorial
 ## -> Restart -> Notes -> Pulse -> flag -> Settings (Hud.control_chain())
@@ -5602,6 +5603,12 @@ func _go_level_complete() -> void:
 	var events: GameEventsScript = _events()
 	if events != null:
 		events.navigate.emit(&"level_complete", _level_complete_params())
+
+
+## The params of the result screen for the ended session (tests read them
+## here: test_result_tabs_smoke's par line).
+func level_complete_params() -> Dictionary:
+	return _level_complete_params()
 
 
 ## The params of the result screen for the ended session.
